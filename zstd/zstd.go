@@ -1,0 +1,976 @@
+// Package zstd implements a Zstandard decoder (RFC 8878) using only the Go
+// standard library. Dictionaries are not supported.
+package zstd
+
+import (
+	"bufio"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"math/bits"
+)
+
+// ErrCorrupt reports malformed Zstandard data.
+var ErrCorrupt = errors.New("zstd: corrupt stream")
+
+const (
+	frameMagic     = 0xFD2FB528
+	skippableMask  = 0xFFFFFFF0
+	skippableMagic = 0x184D2A50
+	maxBlockSize   = 128 << 10
+	maxWindowSize  = 1 << 27 // decoder limit, same as libzstd's default (ZSTD_WINDOWLOG_LIMIT_DEFAULT)
+)
+
+// NewReader returns a reader that decompresses one or more concatenated
+// Zstandard frames from r. Close it to release the decoder early.
+func NewReader(r io.Reader) io.ReadCloser {
+	pr, pw := io.Pipe()
+	go func() {
+		d := &decoder{r: bufio.NewReaderSize(r, 64<<10), w: pw}
+		pw.CloseWithError(d.run())
+	}()
+	return pr
+}
+
+// Decode decompresses a complete stream held in memory.
+func Decode(src []byte) ([]byte, error) {
+	r := NewReader(byteReader(src))
+	defer r.Close()
+	return io.ReadAll(r)
+}
+
+type sliceReader struct {
+	b []byte
+}
+
+func byteReader(b []byte) io.Reader { return &sliceReader{b} }
+
+func (s *sliceReader) Read(p []byte) (int, error) {
+	if len(s.b) == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p, s.b)
+	s.b = s.b[n:]
+	return n, nil
+}
+
+type decoder struct {
+	r *bufio.Reader
+	w io.Writer
+
+	hist    []byte // decoded data still needed as history (and not yet written past flushedTo)
+	written int    // bytes of hist already written out
+	window  int
+
+	block []byte
+
+	// state kept between blocks of a frame
+	huff     huffTable
+	haveHuff bool
+	llTable  fseTable
+	ofTable  fseTable
+	mlTable  fseTable
+	haveLL   bool
+	haveOF   bool
+	haveML   bool
+	rep      [3]int
+	literals []byte
+	checksum *xxh64
+}
+
+func (d *decoder) run() error {
+	first := true
+	for {
+		var mb [4]byte
+		if _, err := io.ReadFull(d.r, mb[:]); err != nil {
+			if err == io.EOF && !first {
+				return nil
+			}
+			if err == io.EOF {
+				return io.ErrUnexpectedEOF
+			}
+			return err
+		}
+		first = false
+		magic := binary.LittleEndian.Uint32(mb[:])
+		if magic&skippableMask == skippableMagic {
+			var sz [4]byte
+			if _, err := io.ReadFull(d.r, sz[:]); err != nil {
+				return io.ErrUnexpectedEOF
+			}
+			if _, err := io.CopyN(io.Discard, d.r, int64(binary.LittleEndian.Uint32(sz[:]))); err != nil {
+				return io.ErrUnexpectedEOF
+			}
+			continue
+		}
+		if magic != frameMagic {
+			return fmt.Errorf("zstd: invalid magic number 0x%08x", magic)
+		}
+		if err := d.frame(); err != nil {
+			return err
+		}
+	}
+}
+
+func (d *decoder) readByte() (byte, error) {
+	b, err := d.r.ReadByte()
+	if err == io.EOF {
+		err = io.ErrUnexpectedEOF
+	}
+	return b, err
+}
+
+func (d *decoder) readN(n int) (uint64, error) {
+	var v uint64
+	for i := 0; i < n; i++ {
+		b, err := d.readByte()
+		if err != nil {
+			return 0, err
+		}
+		v |= uint64(b) << (8 * i)
+	}
+	return v, nil
+}
+
+func (d *decoder) frame() error {
+	fhd, err := d.readByte()
+	if err != nil {
+		return err
+	}
+	fcsFlag := fhd >> 6
+	single := fhd&0x20 != 0
+	if fhd&0x08 != 0 {
+		return ErrCorrupt // reserved bit
+	}
+	hasChecksum := fhd&0x04 != 0
+	dictFlag := fhd & 3
+	window := 0
+	if !single {
+		wd, err := d.readByte()
+		if err != nil {
+			return err
+		}
+		exp := uint(wd >> 3)
+		base := uint64(1) << (10 + exp)
+		w := base + (base/8)*uint64(wd&7)
+		if w > maxWindowSize {
+			return errors.New("zstd: window size too large")
+		}
+		window = int(w)
+	}
+	dictSize := [4]int{0, 1, 2, 4}[dictFlag]
+	dictID, err := d.readN(dictSize)
+	if err != nil {
+		return err
+	}
+	if dictID != 0 {
+		return errors.New("zstd: dictionaries are not supported")
+	}
+	fcsSize := [4]int{0, 2, 4, 8}[fcsFlag]
+	if fcsFlag == 0 && single {
+		fcsSize = 1
+	}
+	fcs, err := d.readN(fcsSize)
+	if err != nil {
+		return err
+	}
+	if fcsSize == 2 {
+		fcs += 256
+	}
+	if single {
+		if fcs > maxWindowSize {
+			return errors.New("zstd: frame too large")
+		}
+		window = int(fcs)
+	}
+	d.window = max(window, 1)
+	d.hist = d.hist[:0]
+	d.written = 0
+	d.haveHuff, d.haveLL, d.haveOF, d.haveML = false, false, false, false
+	d.rep = [3]int{1, 4, 8}
+	d.checksum = nil
+	if hasChecksum {
+		d.checksum = newXXH64()
+	}
+	var produced uint64
+	for {
+		hdr, err := d.readN(3)
+		if err != nil {
+			return err
+		}
+		last := hdr&1 != 0
+		btype := (hdr >> 1) & 3
+		size := int(hdr >> 3)
+		blockMax := min(d.window, maxBlockSize)
+		before := len(d.hist)
+		switch btype {
+		case 0: // raw
+			if size > blockMax {
+				return ErrCorrupt
+			}
+			start := len(d.hist)
+			d.hist = append(d.hist, make([]byte, size)...)
+			if n, err := io.ReadFull(d.r, d.hist[start:]); err != nil {
+				// pass on the part of the block that did arrive, as
+				// libzstd's streaming decoder does
+				d.hist = d.hist[:start+n]
+				d.flush(true)
+				return io.ErrUnexpectedEOF
+			}
+		case 1: // RLE
+			if size > blockMax {
+				return ErrCorrupt
+			}
+			b, err := d.readByte()
+			if err != nil {
+				return err
+			}
+			for i := 0; i < size; i++ {
+				d.hist = append(d.hist, b)
+			}
+		case 2:
+			if size > blockMax {
+				return ErrCorrupt
+			}
+			if cap(d.block) < size {
+				d.block = make([]byte, size)
+			}
+			blk := d.block[:size]
+			if _, err := io.ReadFull(d.r, blk); err != nil {
+				return io.ErrUnexpectedEOF
+			}
+			if err := d.compressedBlock(blk, blockMax); err != nil {
+				return err
+			}
+		default:
+			return ErrCorrupt
+		}
+		produced += uint64(len(d.hist) - before)
+		if err := d.flush(false); err != nil {
+			return err
+		}
+		if last {
+			break
+		}
+	}
+	if err := d.flush(true); err != nil {
+		return err
+	}
+	if fcsSize > 0 && produced != fcs {
+		return errors.New("zstd: frame content size mismatch")
+	}
+	if hasChecksum {
+		want, err := d.readN(4)
+		if err != nil {
+			return err
+		}
+		if uint32(d.checksum.Sum64()) != uint32(want) {
+			return errors.New("zstd: checksum mismatch")
+		}
+	}
+	return nil
+}
+
+// flush writes out decoded bytes and trims history to the window.
+func (d *decoder) flush(all bool) error {
+	if d.written < len(d.hist) {
+		p := d.hist[d.written:]
+		if d.checksum != nil {
+			d.checksum.Write(p)
+		}
+		if _, err := d.w.Write(p); err != nil {
+			return err
+		}
+		d.written = len(d.hist)
+	}
+	if all {
+		return nil
+	}
+	if len(d.hist) > 2*d.window+maxBlockSize && len(d.hist) > 4<<20 {
+		keep := d.window
+		n := copy(d.hist, d.hist[len(d.hist)-keep:])
+		d.hist = d.hist[:n]
+		d.written = n
+	}
+	return nil
+}
+
+// ---- backward bit stream ----
+
+type revBits struct {
+	b   []byte
+	pos int // bits left to read; may go negative (reads then return zeros)
+}
+
+func newRevBits(b []byte) (revBits, error) {
+	if len(b) == 0 {
+		return revBits{}, ErrCorrupt
+	}
+	last := b[len(b)-1]
+	if last == 0 {
+		return revBits{}, ErrCorrupt
+	}
+	return revBits{b: b, pos: (len(b)-1)*8 + bits.Len8(last) - 1}, nil
+}
+
+func (r *revBits) peekAt(pos int, n uint) uint64 {
+	if n == 0 {
+		return 0
+	}
+	if pos < 0 {
+		k := uint(-pos)
+		if k >= n {
+			return 0
+		}
+		return r.peekAt(0, n-k) << k
+	}
+	i := pos >> 3
+	var u uint64
+	if i+8 <= len(r.b) {
+		u = binary.LittleEndian.Uint64(r.b[i:])
+	} else {
+		for j := 0; j < 8 && i+j < len(r.b); j++ {
+			u |= uint64(r.b[i+j]) << (8 * j)
+		}
+	}
+	return (u >> uint(pos&7)) & (1<<n - 1)
+}
+
+func (r *revBits) read(n uint) uint64 {
+	if n == 0 {
+		return 0
+	}
+	r.pos -= int(n)
+	if n > 56 {
+		hi := r.peekAt(r.pos+32, n-32)
+		return hi<<32 | r.peekAt(r.pos, 32)
+	}
+	return r.peekAt(r.pos, n)
+}
+
+func (r *revBits) peek(n uint) uint64 {
+	return r.peekAt(r.pos-int(n), n)
+}
+
+func (r *revBits) skip(n uint) { r.pos -= int(n) }
+
+// overflow reports reading past the start of the stream.
+func (r *revBits) overflow() bool { return r.pos < 0 }
+
+// ---- FSE ----
+
+type fseEntry struct {
+	sym      uint8
+	nbBits   uint8
+	baseline uint16
+}
+
+type fseTable struct {
+	log     uint
+	entries []fseEntry
+}
+
+// readNCount parses an FSE table description and returns bytes used.
+func readNCount(src []byte, maxSym int, maxLog uint) ([]int16, uint, int, error) {
+	if len(src) < 1 {
+		return nil, 0, 0, ErrCorrupt
+	}
+	bitPos := 0
+	get := func(n int) uint32 {
+		var v uint32
+		for i := 0; i < n; i++ {
+			byteI := (bitPos + i) >> 3
+			if byteI < len(src) {
+				v |= uint32(src[byteI]>>uint((bitPos+i)&7)&1) << uint(i)
+			}
+		}
+		return v
+	}
+	accLog := uint(get(4)) + 5
+	bitPos = 4
+	if accLog > maxLog {
+		return nil, 0, 0, ErrCorrupt
+	}
+	norm := make([]int16, maxSym+1)
+	remaining := int32(1)<<accLog + 1
+	threshold := int32(1) << accLog
+	nbBits := int(accLog) + 1
+	sym := 0
+	prev0 := false
+	for remaining > 1 && sym <= maxSym {
+		if prev0 {
+			n0 := sym
+			for get(16) == 0xFFFF {
+				n0 += 24
+				bitPos += 16
+			}
+			for get(2) == 3 {
+				n0 += 3
+				bitPos += 2
+			}
+			n0 += int(get(2))
+			bitPos += 2
+			if n0 > maxSym+1 {
+				return nil, 0, 0, ErrCorrupt
+			}
+			sym = n0 // skipped symbols stay 0
+			if sym > maxSym {
+				break
+			}
+		}
+		maxv := 2*threshold - 1 - remaining
+		var count int32
+		low := int32(get(nbBits - 1))
+		if low < maxv {
+			count = low
+			bitPos += nbBits - 1
+		} else {
+			count = int32(get(nbBits))
+			if count >= threshold {
+				count -= maxv
+			}
+			bitPos += nbBits
+		}
+		count--
+		if count < 0 {
+			remaining += count
+		} else {
+			remaining -= count
+		}
+		norm[sym] = int16(count)
+		sym++
+		prev0 = count == 0
+		for remaining < threshold {
+			nbBits--
+			threshold >>= 1
+		}
+	}
+	if remaining != 1 || bitPos > len(src)*8 {
+		return nil, 0, 0, ErrCorrupt
+	}
+	return norm[:sym], accLog, (bitPos + 7) >> 3, nil
+}
+
+func buildFSE(t *fseTable, norm []int16, accLog uint) error {
+	size := 1 << accLog
+	if cap(t.entries) >= size {
+		t.entries = t.entries[:size]
+	} else {
+		t.entries = make([]fseEntry, size)
+	}
+	t.log = accLog
+	mask := size - 1
+	high := size - 1
+	next := make([]uint16, len(norm))
+	for s, c := range norm {
+		if c == -1 {
+			t.entries[high].sym = uint8(s)
+			high--
+			next[s] = 1
+		} else {
+			next[s] = uint16(c)
+		}
+	}
+	step := (size >> 1) + (size >> 3) + 3
+	pos := 0
+	for s, c := range norm {
+		for i := 0; i < int(c); i++ {
+			t.entries[pos].sym = uint8(s)
+			pos = (pos + step) & mask
+			for pos > high {
+				pos = (pos + step) & mask
+			}
+		}
+	}
+	if pos != 0 {
+		return ErrCorrupt
+	}
+	for i := 0; i < size; i++ {
+		s := t.entries[i].sym
+		ns := next[s]
+		next[s]++
+		nb := accLog - uint(bits.Len16(ns)-1)
+		t.entries[i].nbBits = uint8(nb)
+		t.entries[i].baseline = uint16((uint(ns) << nb) - uint(size))
+	}
+	return nil
+}
+
+func rleFSE(t *fseTable, sym uint8) {
+	t.log = 0
+	t.entries = append(t.entries[:0], fseEntry{sym: sym})
+}
+
+// ---- Huffman literals ----
+
+type huffEntry struct {
+	sym    uint8
+	nbBits uint8
+}
+
+type huffTable struct {
+	log     uint
+	entries []huffEntry
+}
+
+func (d *decoder) readHuffTable(src []byte) (int, error) {
+	if len(src) < 1 {
+		return 0, ErrCorrupt
+	}
+	hb := int(src[0])
+	var weights [256]uint8
+	nw := 0
+	used := 0
+	if hb >= 128 {
+		nw = hb - 127
+		nbytes := (nw + 1) / 2
+		if 1+nbytes > len(src) {
+			return 0, ErrCorrupt
+		}
+		for i := 0; i < nw; i++ {
+			b := src[1+i/2]
+			if i%2 == 0 {
+				weights[i] = b >> 4
+			} else {
+				weights[i] = b & 15
+			}
+		}
+		used = 1 + nbytes
+	} else {
+		if 1+hb > len(src) {
+			return 0, ErrCorrupt
+		}
+		data := src[1 : 1+hb]
+		norm, accLog, n, err := readNCount(data, 255, 6)
+		if err != nil {
+			return 0, err
+		}
+		var t fseTable
+		if err := buildFSE(&t, norm, accLog); err != nil {
+			return 0, err
+		}
+		br, err := newRevBits(data[n:])
+		if err != nil {
+			return 0, err
+		}
+		s1 := br.read(accLog)
+		s2 := br.read(accLog)
+		for {
+			if nw >= 255 {
+				return 0, ErrCorrupt
+			}
+			e := t.entries[s1]
+			weights[nw] = e.sym
+			nw++
+			s1 = uint64(e.baseline) + br.read(uint(e.nbBits))
+			if br.overflow() {
+				weights[nw] = t.entries[s2].sym
+				nw++
+				break
+			}
+			if nw >= 255 {
+				return 0, ErrCorrupt
+			}
+			e = t.entries[s2]
+			weights[nw] = e.sym
+			nw++
+			s2 = uint64(e.baseline) + br.read(uint(e.nbBits))
+			if br.overflow() {
+				weights[nw] = t.entries[s1].sym
+				nw++
+				break
+			}
+		}
+		used = 1 + hb
+	}
+	if nw > 255 {
+		return 0, ErrCorrupt // no room left for the implied last weight
+	}
+	// implied last weight
+	total := 0
+	for i := 0; i < nw; i++ {
+		if weights[i] > 11 {
+			return 0, ErrCorrupt
+		}
+		if weights[i] > 0 {
+			total += 1 << (weights[i] - 1)
+		}
+	}
+	if total == 0 {
+		return 0, ErrCorrupt
+	}
+	maxBits := uint(bits.Len(uint(total)))
+	rest := (1 << maxBits) - total
+	if rest&(rest-1) != 0 || maxBits > 11 {
+		return 0, ErrCorrupt
+	}
+	weights[nw] = uint8(bits.Len(uint(rest)))
+	nw++
+	// build table
+	size := 1 << maxBits
+	t := &d.huff
+	t.log = maxBits
+	if cap(t.entries) >= size {
+		t.entries = t.entries[:size]
+	} else {
+		t.entries = make([]huffEntry, size)
+	}
+	var rankCount [13]int
+	for i := 0; i < nw; i++ {
+		rankCount[weights[i]]++
+	}
+	var rankStart [13]int
+	cur := 0
+	for w := 1; w <= int(maxBits); w++ {
+		rankStart[w] = cur
+		cur += rankCount[w] << (w - 1)
+	}
+	if cur != size {
+		return 0, ErrCorrupt
+	}
+	for s := 0; s < nw; s++ {
+		w := weights[s]
+		if w == 0 {
+			continue
+		}
+		l := 1 << (w - 1)
+		e := huffEntry{sym: uint8(s), nbBits: uint8(maxBits + 1 - uint(w))}
+		for j := rankStart[w]; j < rankStart[w]+l; j++ {
+			t.entries[j] = e
+		}
+		rankStart[w] += l
+	}
+	d.haveHuff = true
+	return used, nil
+}
+
+func (d *decoder) huffStream(dst []byte, src []byte) error {
+	br, err := newRevBits(src)
+	if err != nil {
+		return err
+	}
+	t := &d.huff
+	for i := range dst {
+		e := t.entries[br.peek(t.log)]
+		dst[i] = e.sym
+		br.skip(uint(e.nbBits))
+	}
+	if br.pos != 0 {
+		return ErrCorrupt
+	}
+	return nil
+}
+
+// literalsSection decodes the literals and returns bytes consumed.
+func (d *decoder) literalsSection(src []byte, blockMax int) (int, error) {
+	if len(src) < 1 {
+		return 0, ErrCorrupt
+	}
+	ltype := src[0] & 3
+	sf := (src[0] >> 2) & 3
+	switch ltype {
+	case 0, 1: // raw, RLE
+		var size, hl int
+		switch sf {
+		case 0, 2:
+			size, hl = int(src[0]>>3), 1
+		case 1:
+			if len(src) < 2 {
+				return 0, ErrCorrupt
+			}
+			size, hl = int(src[0]>>4)|int(src[1])<<4, 2
+		case 3:
+			if len(src) < 3 {
+				return 0, ErrCorrupt
+			}
+			size, hl = int(src[0]>>4)|int(src[1])<<4|int(src[2])<<12, 3
+		}
+		if size > blockMax {
+			return 0, ErrCorrupt
+		}
+		if ltype == 0 {
+			if hl+size > len(src) {
+				return 0, ErrCorrupt
+			}
+			d.literals = append(d.literals[:0], src[hl:hl+size]...)
+			return hl + size, nil
+		}
+		if hl+1 > len(src) {
+			return 0, ErrCorrupt
+		}
+		d.literals = d.literals[:0]
+		for i := 0; i < size; i++ {
+			d.literals = append(d.literals, src[hl])
+		}
+		return hl + 1, nil
+	}
+	// compressed or treeless
+	var regen, comp, hl int
+	streams := 4
+	if len(src) < 5 {
+		return 0, ErrCorrupt
+	}
+	switch sf {
+	case 0, 1:
+		if sf == 0 {
+			streams = 1
+		}
+		v := int(src[0]>>4) | int(src[1])<<4 | int(src[2])<<12
+		regen, comp, hl = v&0x3ff, v>>10, 3
+	case 2:
+		v := int(src[0]>>4) | int(src[1])<<4 | int(src[2])<<12 | int(src[3])<<20
+		regen, comp, hl = v&0x3fff, v>>14, 4
+	case 3:
+		v := uint64(src[0]>>4) | uint64(src[1])<<4 | uint64(src[2])<<12 | uint64(src[3])<<20 | uint64(src[4])<<28
+		regen, comp, hl = int(v&0x3ffff), int(v>>18), 5
+	}
+	if regen > blockMax || hl+comp > len(src) {
+		return 0, ErrCorrupt
+	}
+	data := src[hl : hl+comp]
+	if ltype == 2 {
+		n, err := d.readHuffTable(data)
+		if err != nil {
+			return 0, err
+		}
+		data = data[n:]
+	} else if !d.haveHuff {
+		return 0, ErrCorrupt
+	}
+	if cap(d.literals) < regen {
+		d.literals = make([]byte, regen)
+	}
+	d.literals = d.literals[:regen]
+	if streams == 1 {
+		if err := d.huffStream(d.literals, data); err != nil {
+			return 0, err
+		}
+		return hl + comp, nil
+	}
+	if len(data) < 6 {
+		return 0, ErrCorrupt
+	}
+	s1 := int(binary.LittleEndian.Uint16(data))
+	s2 := int(binary.LittleEndian.Uint16(data[2:]))
+	s3 := int(binary.LittleEndian.Uint16(data[4:]))
+	data = data[6:]
+	if s1+s2+s3 > len(data) {
+		return 0, ErrCorrupt
+	}
+	seg := (regen + 3) / 4
+	if 3*seg > regen {
+		return 0, ErrCorrupt
+	}
+	parts := [4][]byte{data[:s1], data[s1 : s1+s2], data[s1+s2 : s1+s2+s3], data[s1+s2+s3:]}
+	for i := 0; i < 4; i++ {
+		lo := i * seg
+		hi := min(lo+seg, regen)
+		if i == 3 {
+			hi = regen
+		}
+		if err := d.huffStream(d.literals[lo:hi], parts[i]); err != nil {
+			return 0, err
+		}
+	}
+	return hl + comp, nil
+}
+
+// ---- sequences ----
+
+var llBase = [36]uint32{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 28, 32, 40, 48, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536}
+var llBits = [36]uint8{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+var mlBase = [53]uint32{3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 37, 39, 41, 43, 47, 51, 59, 67, 83, 99, 131, 259, 515, 1027, 2051, 4099, 8195, 16387, 32771, 65539}
+var mlBits = [53]uint8{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
+
+var llDefault = []int16{4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1}
+var mlDefault = []int16{1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1, -1}
+var ofDefault = []int16{1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1}
+
+var predefLL, predefML, predefOF fseTable
+
+func init() {
+	buildFSE(&predefLL, llDefault, 6)
+	buildFSE(&predefML, mlDefault, 6)
+	buildFSE(&predefOF, ofDefault, 5)
+}
+
+func (d *decoder) seqTable(mode byte, t *fseTable, have *bool, predef *fseTable, maxSym int, maxLog uint, src []byte) (int, error) {
+	switch mode {
+	case 0:
+		t.log = predef.log
+		t.entries = append(t.entries[:0], predef.entries...)
+		*have = true
+		return 0, nil
+	case 1:
+		if len(src) < 1 || int(src[0]) > maxSym {
+			return 0, ErrCorrupt
+		}
+		rleFSE(t, src[0])
+		*have = true
+		return 1, nil
+	case 2:
+		norm, accLog, n, err := readNCount(src, maxSym, maxLog)
+		if err != nil {
+			return 0, err
+		}
+		if err := buildFSE(t, norm, accLog); err != nil {
+			return 0, err
+		}
+		*have = true
+		return n, nil
+	default:
+		if !*have {
+			return 0, ErrCorrupt
+		}
+		return 0, nil
+	}
+}
+
+func (d *decoder) compressedBlock(src []byte, blockMax int) error {
+	n, err := d.literalsSection(src, blockMax)
+	if err != nil {
+		return err
+	}
+	src = src[n:]
+	if len(src) < 1 {
+		return ErrCorrupt
+	}
+	nseq := int(src[0])
+	switch {
+	case nseq == 0:
+		src = src[1:]
+	case nseq < 128:
+		src = src[1:]
+	case nseq < 255:
+		if len(src) < 2 {
+			return ErrCorrupt
+		}
+		nseq = (nseq-128)<<8 + int(src[1])
+		src = src[2:]
+	default:
+		if len(src) < 3 {
+			return ErrCorrupt
+		}
+		nseq = int(src[1]) + int(src[2])<<8 + 0x7f00
+		src = src[3:]
+	}
+	start := len(d.hist)
+	if nseq == 0 {
+		if len(src) != 0 {
+			return ErrCorrupt // nothing may follow an empty sequences section
+		}
+		d.hist = append(d.hist, d.literals...)
+		if len(d.hist)-start > blockMax {
+			return ErrCorrupt
+		}
+		return nil
+	}
+	if len(src) < 1 {
+		return ErrCorrupt
+	}
+	modes := src[0]
+	if modes&3 != 0 {
+		return ErrCorrupt
+	}
+	src = src[1:]
+	n, err = d.seqTable(modes>>6, &d.llTable, &d.haveLL, &predefLL, 35, 9, src)
+	if err != nil {
+		return err
+	}
+	src = src[n:]
+	n, err = d.seqTable((modes>>4)&3, &d.ofTable, &d.haveOF, &predefOF, 31, 8, src)
+	if err != nil {
+		return err
+	}
+	src = src[n:]
+	n, err = d.seqTable((modes>>2)&3, &d.mlTable, &d.haveML, &predefML, 52, 9, src)
+	if err != nil {
+		return err
+	}
+	src = src[n:]
+	br, err := newRevBits(src)
+	if err != nil {
+		return err
+	}
+	ll, of, ml := &d.llTable, &d.ofTable, &d.mlTable
+	sLL := br.read(ll.log)
+	sOF := br.read(of.log)
+	sML := br.read(ml.log)
+	lits := d.literals
+	for i := 0; i < nseq; i++ {
+		ofCode := of.entries[sOF].sym
+		llCode := ll.entries[sLL].sym
+		mlCode := ml.entries[sML].sym
+		if ofCode > 31 || llCode > 35 || mlCode > 52 {
+			return ErrCorrupt
+		}
+		ofv := int(uint64(1)<<ofCode + br.read(uint(ofCode)))
+		mlen := int(mlBase[mlCode] + uint32(br.read(uint(mlBits[mlCode]))))
+		llen := int(llBase[llCode] + uint32(br.read(uint(llBits[llCode]))))
+		if i != nseq-1 {
+			e := ll.entries[sLL]
+			sLL = uint64(e.baseline) + br.read(uint(e.nbBits))
+			e = ml.entries[sML]
+			sML = uint64(e.baseline) + br.read(uint(e.nbBits))
+			e = of.entries[sOF]
+			sOF = uint64(e.baseline) + br.read(uint(e.nbBits))
+		}
+		// offset
+		var off int
+		if ofv > 3 {
+			off = ofv - 3
+			d.rep[2], d.rep[1], d.rep[0] = d.rep[1], d.rep[0], off
+		} else {
+			idx := ofv - 1
+			if llen == 0 {
+				idx++
+			}
+			if idx == 0 {
+				off = d.rep[0]
+			} else {
+				if idx == 3 {
+					off = d.rep[0] - 1
+				} else {
+					off = d.rep[idx]
+				}
+				if off == 0 {
+					off = 1
+				}
+				if idx != 1 {
+					d.rep[2] = d.rep[1]
+				}
+				d.rep[1] = d.rep[0]
+				d.rep[0] = off
+			}
+		}
+		if llen > len(lits) {
+			return ErrCorrupt
+		}
+		d.hist = append(d.hist, lits[:llen]...)
+		lits = lits[llen:]
+		// match: offset must stay within the window and the data decoded so far
+		if off > len(d.hist) || off <= 0 || off > max(d.window, 1<<10) {
+			return ErrCorrupt
+		}
+		p := len(d.hist) - off
+		if off >= mlen {
+			d.hist = append(d.hist, d.hist[p:p+mlen]...)
+		} else {
+			for j := 0; j < mlen; j++ {
+				d.hist = append(d.hist, d.hist[p+j])
+			}
+		}
+		if len(d.hist)-start > blockMax {
+			return ErrCorrupt
+		}
+	}
+	if br.pos != 0 {
+		return ErrCorrupt
+	}
+	d.hist = append(d.hist, lits...)
+	if len(d.hist)-start > blockMax {
+		return ErrCorrupt
+	}
+	return nil
+}

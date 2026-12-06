@@ -1,0 +1,641 @@
+// Package ssh is an SSH-2 client (RFC 4251-4254) with the algorithms
+// current OpenSSH servers use, built only on the standard library.
+package ssh
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+	"sync"
+)
+
+// ClientConfig configures a client connection.
+type ClientConfig struct {
+	User string
+	// Auth methods are tried in order until one succeeds.
+	Auth []AuthMethod
+	// HostKeyCallback checks the server's host key. Required.
+	HostKeyCallback func(hostname string, remote net.Addr, key PublicKey) error
+	// HostKeyAlgorithms overrides the host key algorithm preference.
+	HostKeyAlgorithms []string
+	// ClientVersion is the identification string, e.g. "SSH-2.0-gurl".
+	ClientVersion string
+	// BannerCallback receives SSH_MSG_USERAUTH_BANNER text.
+	BannerCallback func(string)
+	// Logf, if set, receives debug lines.
+	Logf func(format string, args ...any)
+}
+
+// AuthMethod is a user authentication method.
+type AuthMethod interface {
+	method() string
+}
+
+type passwordAuth string
+
+func (passwordAuth) method() string { return "password" }
+
+// Password authenticates with a password.
+func Password(p string) AuthMethod { return passwordAuth(p) }
+
+type publicKeysAuth struct{ signers func() ([]Signer, error) }
+
+func (publicKeysAuth) method() string { return "publickey" }
+
+// PublicKeys authenticates with private keys.
+func PublicKeys(s ...Signer) AuthMethod {
+	return publicKeysAuth{func() ([]Signer, error) { return s, nil }}
+}
+
+// PublicKeysCallback authenticates with keys obtained lazily (e.g. from an agent).
+func PublicKeysCallback(f func() ([]Signer, error)) AuthMethod { return publicKeysAuth{f} }
+
+// KeyboardInteractiveChallenge answers prompts.
+type KeyboardInteractiveChallenge func(name, instruction string, prompts []string, echo []bool) ([]string, error)
+
+type kbdAuth KeyboardInteractiveChallenge
+
+func (kbdAuth) method() string { return "keyboard-interactive" }
+
+// KeyboardInteractive authenticates by answering server prompts.
+func KeyboardInteractive(f KeyboardInteractiveChallenge) AuthMethod { return kbdAuth(f) }
+
+// AuthError is returned when every method was rejected.
+type AuthError struct {
+	Tried   []string
+	Allowed []string
+}
+
+func (e *AuthError) Error() string {
+	return fmt.Sprintf("ssh: authentication failed (tried %s; server allows %s)",
+		strings.Join(e.Tried, ","), strings.Join(e.Allowed, ","))
+}
+
+// Client is an authenticated SSH connection.
+type Client struct {
+	t        *transport
+	mu       sync.Mutex
+	chans    map[uint32]*Channel
+	nextID   uint32
+	err      error
+	done     chan struct{}
+	globalCh chan []byte
+}
+
+// NewClient performs the handshake and authentication over conn. addr is
+// the host name used for host key checking.
+func NewClient(conn net.Conn, addr string, cfg *ClientConfig) (*Client, error) {
+	t := &transport{conn: conn, br: bufio.NewReaderSize(conn, 64<<10), cfg: cfg, host: addr, remote: conn.RemoteAddr()}
+	if err := t.handshake(); err != nil {
+		return nil, err
+	}
+	if cfg.Logf != nil {
+		i := t.info
+		cfg.Logf("SSH server: %s", i.ServerVersion)
+		cfg.Logf("SSH kex %s, host key %s, cipher %s/%s, MAC %s/%s", i.Kex, i.HostKey, i.CipherCS, i.CipherSC, i.MACCS, i.MACSC)
+	}
+	c := &Client{t: t, chans: map[uint32]*Channel{}, done: make(chan struct{}), globalCh: make(chan []byte, 1)}
+	if err := c.authenticate(); err != nil {
+		return nil, err
+	}
+	go c.loop()
+	return c, nil
+}
+
+// Info returns the negotiated algorithms.
+func (c *Client) Info() HandshakeInfo { return c.t.info }
+
+// HostKey returns the server's host key blob.
+func (c *Client) HostKey() []byte { return c.t.hostKey }
+
+// Close closes the connection.
+func (c *Client) Close() error {
+	c.t.write(buf{msgDisconnect}.u32(11).str("bye").str(""))
+	return c.t.conn.Close()
+}
+
+func (c *Client) authenticate() error {
+	t := c.t
+	if err := t.write(buf{msgServiceRequest}.str("ssh-userauth")); err != nil {
+		return err
+	}
+	p, err := t.readPacket()
+	if err != nil {
+		return err
+	}
+	if p[0] != msgServiceAccept {
+		return fmt.Errorf("ssh: service request refused (message %d)", p[0])
+	}
+	user := t.cfg.User
+	// Ask which methods the server allows.
+	ok, allowed, err := c.authRequest(buf{msgUserauthRequest}.str(user).str("ssh-connection").str("none"), nil)
+	if err != nil || ok {
+		return err
+	}
+	var tried []string
+	for _, m := range t.cfg.Auth {
+		if !contains(allowed, m.method()) {
+			continue
+		}
+		var ok bool
+		var al []string
+		switch m := m.(type) {
+		case passwordAuth:
+			tried = append(tried, "password")
+			ok, al, err = c.authRequest(buf{msgUserauthRequest}.str(user).str("ssh-connection").str("password").bool(false).str(string(m)), nil)
+		case publicKeysAuth:
+			var signers []Signer
+			if signers, err = m.signers(); err != nil {
+				signers = nil
+			}
+			for _, s := range signers {
+				tried = append(tried, "publickey("+s.PublicKey().Type()+")")
+				ok, al, err = c.pubkeyAuth(user, s)
+				if ok || err != nil {
+					break
+				}
+				if len(al) > 0 {
+					allowed = al
+				}
+			}
+		case kbdAuth:
+			tried = append(tried, "keyboard-interactive")
+			ok, al, err = c.authRequest(buf{msgUserauthRequest}.str(user).str("ssh-connection").str("keyboard-interactive").str("").str(""), m)
+		}
+		if err != nil {
+			return err
+		}
+		if ok {
+			if t.cfg.Logf != nil {
+				t.cfg.Logf("SSH authentication succeeded (%s)", m.method())
+			}
+			return nil
+		}
+		if len(al) > 0 {
+			allowed = al
+		}
+	}
+	return &AuthError{Tried: tried, Allowed: allowed}
+}
+
+// authRequest sends an auth request and reads until success or failure.
+func (c *Client) authRequest(req []byte, kbd kbdAuth) (bool, []string, error) {
+	t := c.t
+	if err := t.write(req); err != nil {
+		return false, nil, err
+	}
+	for {
+		p, err := t.readPacket()
+		if err != nil {
+			return false, nil, err
+		}
+		switch p[0] {
+		case msgUserauthSuccess:
+			return true, nil, nil
+		case msgUserauthFailure:
+			r := &rd{b: p[1:]}
+			return false, r.names(), nil
+		case msgUserauthBanner:
+			r := &rd{b: p[1:]}
+			if t.cfg.BannerCallback != nil {
+				t.cfg.BannerCallback(r.str())
+			}
+		case msgUserauthPKOK:
+			if kbd == nil {
+				return false, nil, errors.New("ssh: unexpected auth message 60")
+			}
+			r := &rd{b: p[1:]}
+			name, instr := r.str(), r.str()
+			r.str() // language
+			n := r.u32()
+			if n > 64 {
+				return false, nil, errors.New("ssh: too many prompts")
+			}
+			prompts := make([]string, n)
+			echo := make([]bool, n)
+			for i := range prompts {
+				prompts[i], echo[i] = r.str(), r.bool()
+			}
+			if r.err != nil {
+				return false, nil, r.err
+			}
+			ans, err := kbd(name, instr, prompts, echo)
+			if err != nil {
+				return false, nil, err
+			}
+			if len(ans) != len(prompts) {
+				return false, nil, errors.New("ssh: keyboard-interactive: wrong number of answers")
+			}
+			b := buf{msgUserauthInfoResp}.u32(uint32(len(ans)))
+			for _, a := range ans {
+				b = b.str(a)
+			}
+			if err := t.write(b); err != nil {
+				return false, nil, err
+			}
+		default:
+			return false, nil, fmt.Errorf("ssh: unexpected message %d during authentication", p[0])
+		}
+	}
+}
+
+func (c *Client) sigAlgFor(k PublicKey) string {
+	if k.Type() != "ssh-rsa" {
+		return k.Type()
+	}
+	if len(c.t.sigAlgs) == 0 || contains(c.t.sigAlgs, "rsa-sha2-512") {
+		return "rsa-sha2-512"
+	}
+	if contains(c.t.sigAlgs, "rsa-sha2-256") {
+		return "rsa-sha2-256"
+	}
+	return "ssh-rsa"
+}
+
+func (c *Client) pubkeyAuth(user string, s Signer) (bool, []string, error) {
+	t := c.t
+	pub := s.PublicKey()
+	alg := c.sigAlgFor(pub)
+	// Query first so that agents and passphrase-protected keys are not used needlessly.
+	if err := t.write(buf{msgUserauthRequest}.str(user).str("ssh-connection").str("publickey").bool(false).str(alg).bytes(pub.Marshal())); err != nil {
+		return false, nil, err
+	}
+	for {
+		p, err := t.readPacket()
+		if err != nil {
+			return false, nil, err
+		}
+		if p[0] == msgUserauthBanner {
+			r := &rd{b: p[1:]}
+			if t.cfg.BannerCallback != nil {
+				t.cfg.BannerCallback(r.str())
+			}
+			continue
+		}
+		if p[0] == msgUserauthFailure {
+			r := &rd{b: p[1:]}
+			return false, r.names(), nil
+		}
+		if p[0] == msgUserauthSuccess {
+			return true, nil, nil
+		}
+		if p[0] == msgUserauthPKOK {
+			break
+		}
+		return false, nil, fmt.Errorf("ssh: unexpected message %d during authentication", p[0])
+	}
+	body := buf{msgUserauthRequest}.str(user).str("ssh-connection").str("publickey").bool(true).str(alg).bytes(pub.Marshal())
+	data := append(buf(nil).bytes(t.sid), body...)
+	sig, err := s.Sign(data, alg)
+	if err != nil {
+		return false, nil, err
+	}
+	return c.authRequest(body.bytes(sig), nil)
+}
+
+// --- connection layer ---
+
+const (
+	chanWindow    = 2 << 20
+	chanMaxPacket = 32 << 10
+)
+
+// Channel is a session channel.
+type Channel struct {
+	c          *Client
+	local      uint32
+	remote     uint32
+	mu         sync.Mutex
+	cond       *sync.Cond
+	rwin       uint32 // remote window
+	rmax       uint32
+	lwin       uint32 // window the peer may still fill
+	lwinUsed   uint32 // bytes consumed but not yet returned to the peer
+	stdout     []byte
+	stderr     []byte
+	eof        bool
+	closed     bool
+	exitStatus int
+	exitSet    bool
+	exitSignal string
+	openErr    error
+	opened     bool
+	replies    chan bool
+	err        error
+}
+
+func (c *Client) fail(err error) {
+	c.mu.Lock()
+	if c.err == nil {
+		c.err = err
+	}
+	chans := make([]*Channel, 0, len(c.chans))
+	for _, ch := range c.chans {
+		chans = append(chans, ch)
+	}
+	c.mu.Unlock()
+	for _, ch := range chans {
+		ch.mu.Lock()
+		if ch.err == nil {
+			ch.err = err
+		}
+		ch.cond.Broadcast()
+		ch.mu.Unlock()
+		select {
+		case ch.replies <- false:
+		default:
+		}
+	}
+}
+
+func (c *Client) loop() {
+	defer close(c.done)
+	for {
+		p, err := c.t.readPacket()
+		if err != nil {
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
+			c.fail(err)
+			return
+		}
+		r := &rd{b: p[1:]}
+		switch p[0] {
+		case msgGlobalRequest:
+			r.str()
+			if r.bool() {
+				c.t.write([]byte{msgRequestFailure})
+			}
+			continue
+		case msgRequestSuccess, msgRequestFailure:
+			continue
+		}
+		if p[0] < msgChannelOpenConfirm || p[0] > msgChannelFailure {
+			c.t.write(buf{msgUnimplemented}.u32(c.t.rseq - 1))
+			continue
+		}
+		id := r.u32()
+		c.mu.Lock()
+		ch := c.chans[id]
+		c.mu.Unlock()
+		if ch == nil {
+			continue
+		}
+		if err := ch.handle(p[0], r); err != nil {
+			c.fail(err)
+			c.t.conn.Close()
+			return
+		}
+	}
+}
+
+// maxStderrBuf bounds the stderr data kept for a reader that may never come.
+const maxStderrBuf = 256 << 10
+
+// credit returns n consumed bytes to the peer's window once enough have
+// accumulated. ch.mu is held.
+func (ch *Channel) credit(n int) {
+	ch.lwinUsed += uint32(n)
+	if ch.lwinUsed >= chanWindow/2 && !ch.closed {
+		adj := ch.lwinUsed
+		ch.lwinUsed = 0
+		ch.lwin += adj
+		ch.c.t.write(buf{msgChannelWindowAdjust}.u32(ch.remote).u32(adj))
+	}
+}
+
+// accept charges received data against our window. ch.mu is held.
+func (ch *Channel) accept(d []byte) error {
+	if uint32(len(d)) > ch.lwin {
+		return errors.New("ssh: server exceeded the channel window")
+	}
+	ch.lwin -= uint32(len(d))
+	return nil
+}
+
+func (ch *Channel) handle(typ byte, r *rd) error {
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	defer ch.cond.Broadcast()
+	switch typ {
+	case msgChannelOpenConfirm:
+		if ch.opened {
+			return errors.New("ssh: duplicate channel open confirmation")
+		}
+		ch.remote, ch.rwin, ch.rmax = r.u32(), r.u32(), r.u32()
+		if r.err != nil || ch.rmax == 0 {
+			return errors.New("ssh: malformed channel open confirmation")
+		}
+		ch.opened = true
+	case msgChannelOpenFailure:
+		code := r.u32()
+		ch.openErr = fmt.Errorf("ssh: channel open failed (%d): %s", code, r.str())
+	case msgChannelWindowAdjust:
+		if n := r.u32(); n > ^uint32(0)-ch.rwin {
+			ch.rwin = ^uint32(0)
+		} else {
+			ch.rwin += n
+		}
+	case msgChannelData:
+		d := r.bytes()
+		if err := ch.accept(d); err != nil {
+			return err
+		}
+		ch.stdout = append(ch.stdout, d...)
+	case msgChannelExtendedData:
+		code := r.u32()
+		d := r.bytes()
+		if err := ch.accept(d); err != nil {
+			return err
+		}
+		// Keep a bounded amount of stderr; anything else (and any other
+		// data type) is dropped and its window space returned at once.
+		keep := 0
+		if code == 1 {
+			keep = min(len(d), max(0, maxStderrBuf-len(ch.stderr)))
+			ch.stderr = append(ch.stderr, d[:keep]...)
+		}
+		ch.credit(len(d) - keep)
+	case msgChannelEOF:
+		ch.eof = true
+	case msgChannelClose:
+		ch.eof = true
+		if !ch.closed {
+			ch.closed = true
+			ch.c.t.write(buf{msgChannelClose}.u32(ch.remote))
+		}
+		ch.c.mu.Lock()
+		delete(ch.c.chans, ch.local)
+		ch.c.mu.Unlock()
+	case msgChannelRequest:
+		name := r.str()
+		want := r.bool()
+		switch name {
+		case "exit-status":
+			ch.exitStatus, ch.exitSet = int(r.u32()), true
+		case "exit-signal":
+			ch.exitSignal, ch.exitSet = r.str(), true
+			ch.exitStatus = 128
+		}
+		if want {
+			ch.c.t.write(buf{msgChannelFailure}.u32(ch.remote))
+		}
+	case msgChannelSuccess, msgChannelFailure:
+		select {
+		case ch.replies <- typ == msgChannelSuccess:
+		default:
+		}
+	}
+	return nil
+}
+
+// OpenSession opens a "session" channel.
+func (c *Client) OpenSession() (*Channel, error) {
+	c.mu.Lock()
+	if c.err != nil {
+		err := c.err
+		c.mu.Unlock()
+		return nil, err
+	}
+	ch := &Channel{c: c, local: c.nextID, lwin: chanWindow, replies: make(chan bool, 1)}
+	ch.cond = sync.NewCond(&ch.mu)
+	c.nextID++
+	c.chans[ch.local] = ch
+	c.mu.Unlock()
+	if err := c.t.write(buf{msgChannelOpen}.str("session").u32(ch.local).u32(chanWindow).u32(chanMaxPacket)); err != nil {
+		return nil, err
+	}
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	for !ch.opened && ch.openErr == nil && ch.err == nil {
+		ch.cond.Wait()
+	}
+	if ch.openErr != nil {
+		return nil, ch.openErr
+	}
+	return ch, ch.err
+}
+
+func (ch *Channel) request(name string, payload []byte) error {
+	if err := ch.c.t.write(append(buf{msgChannelRequest}.u32(ch.remote).str(name).bool(true), payload...)); err != nil {
+		return err
+	}
+	ok := <-ch.replies
+	if !ok {
+		ch.mu.Lock()
+		err := ch.err
+		ch.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("ssh: %s request refused", name)
+	}
+	return nil
+}
+
+// Exec starts a command.
+func (ch *Channel) Exec(cmd string) error { return ch.request("exec", buf(nil).str(cmd)) }
+
+// Subsystem starts a subsystem such as "sftp".
+func (ch *Channel) Subsystem(name string) error { return ch.request("subsystem", buf(nil).str(name)) }
+
+// Read reads stdout.
+func (ch *Channel) Read(p []byte) (int, error) { return ch.read(p, false) }
+
+// Stderr returns a reader for the extended (stderr) stream.
+func (ch *Channel) Stderr() io.Reader { return stderrReader{ch} }
+
+type stderrReader struct{ ch *Channel }
+
+func (s stderrReader) Read(p []byte) (int, error) { return s.ch.read(p, true) }
+
+func (ch *Channel) read(p []byte, stderr bool) (int, error) {
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	src := &ch.stdout
+	if stderr {
+		src = &ch.stderr
+	}
+	for len(*src) == 0 && !ch.eof && ch.err == nil {
+		ch.cond.Wait()
+	}
+	if len(*src) == 0 {
+		if ch.eof {
+			return 0, io.EOF
+		}
+		return 0, ch.err
+	}
+	n := copy(p, *src)
+	*src = (*src)[n:]
+	if len(*src) == 0 {
+		*src = nil
+	}
+	ch.credit(n)
+	return n, nil
+}
+
+// Write sends data on the channel, respecting the peer's window.
+func (ch *Channel) Write(p []byte) (int, error) {
+	n := 0
+	for len(p) > 0 {
+		ch.mu.Lock()
+		for ch.rwin == 0 && ch.err == nil && !ch.closed {
+			ch.cond.Wait()
+		}
+		if ch.err != nil || ch.closed {
+			err := ch.err
+			ch.mu.Unlock()
+			if err == nil {
+				err = io.ErrClosedPipe
+			}
+			return n, err
+		}
+		m := min(uint32(len(p)), ch.rwin, ch.rmax, chanMaxPacket)
+		ch.rwin -= m
+		ch.mu.Unlock()
+		if err := ch.c.t.write(buf{msgChannelData}.u32(ch.remote).bytes(p[:m])); err != nil {
+			return n, err
+		}
+		p = p[m:]
+		n += int(m)
+	}
+	return n, nil
+}
+
+// CloseWrite sends EOF.
+func (ch *Channel) CloseWrite() error {
+	return ch.c.t.write(buf{msgChannelEOF}.u32(ch.remote))
+}
+
+// Close closes the channel.
+func (ch *Channel) Close() error {
+	ch.mu.Lock()
+	if ch.closed {
+		ch.mu.Unlock()
+		return nil
+	}
+	ch.closed = true
+	ch.cond.Broadcast()
+	ch.mu.Unlock()
+	return ch.c.t.write(buf{msgChannelClose}.u32(ch.remote))
+}
+
+// Wait waits for the channel to close and returns the exit status (-1 if
+// none was sent).
+func (ch *Channel) Wait() (int, error) {
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	for !ch.eof && ch.err == nil {
+		ch.cond.Wait()
+	}
+	for !ch.exitSet && ch.err == nil && !ch.closed {
+		ch.cond.Wait()
+	}
+	if !ch.exitSet {
+		return -1, ch.err
+	}
+	return ch.exitStatus, nil
+}

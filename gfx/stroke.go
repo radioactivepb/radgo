@@ -45,8 +45,7 @@ func (s *Surface) Stroke(p *Path, st StrokeStyle, paint Paint) {
 	if p == nil || p.Empty() {
 		return
 	}
-	pt := s.painterFor(paint)
-	if pt == nil {
+	if paint == nil {
 		return
 	}
 	m := s.st.xf
@@ -61,7 +60,7 @@ func (s *Surface) Stroke(p *Path, st StrokeStyle, paint Paint) {
 			polys[i].pts[j] = m.Apply(q)
 		}
 	}
-	s.fillPolys(polys, NonZero, pt)
+	s.composePolys(polys, NonZero, paint)
 }
 
 // strokePolys converts polylines into fill polygons whose union is the

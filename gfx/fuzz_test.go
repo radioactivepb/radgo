@@ -2,6 +2,7 @@ package gfx
 
 import (
 	"encoding/binary"
+	"image"
 	"math"
 	"testing"
 )
@@ -84,6 +85,13 @@ func FuzzDraw(f *testing.F) {
 		if sel&8 != 0 {
 			s.ClipPath(&p)
 		}
+		if sel&16 != 0 {
+			s.SetAlpha(num())
+		}
+		if sel&32 != 0 {
+			s.SaveLayer(num(), BlendMode(sel>>8))
+		}
+		s.SetBlendMode(BlendMode(sel >> 26 % 27))
 		var c Paint = RGBA(200, 100, 50, uint8(sel>>8))
 		stops := []Stop{{num(), RGBA(1, 2, 3, uint8(sel>>40))}, {num(), RGB(200, 0, 9)}}
 		switch sel >> 48 % 5 {
@@ -105,6 +113,9 @@ func FuzzDraw(f *testing.F) {
 			s.DrawMask(m, int(int8(sel>>24)), int(int8(sel>>32)), c)
 			s.DrawMask(m, math.MaxInt32, math.MinInt32, c)
 		}
+		s.DrawShadow(&p, Pt(num(), num()), num(), RGBA(1, 2, 3, uint8(sel)))
+		s.Blur(image.Rect(int(int8(sel>>8)), int(int8(sel>>16)), int(int8(sel>>24)), int(int8(sel>>32))), num())
+		s.Restore()
 		p.Bounds()
 		src := NewSurface(3, 2)
 		s.DrawImage(src, Rect{num(), num(), num(), num()})

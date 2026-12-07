@@ -11,7 +11,10 @@
 // non-zero and even-odd fill rules, rectangular and anti-aliased path
 // clips, affine transforms and image drawing with bilinear filtering.
 // Shapes are painted with a Color, a LinearGradient, RadialGradient
-// (the canvas's two-circle model), ConicGradient, or an image Pattern. All drawing goes through the
+// (the canvas's two-circle model), ConicGradient, or an image Pattern,
+// with a global alpha and any of the W3C blend modes. SaveLayer groups
+// drawing for group opacity and blending; Blur and DrawShadow give
+// Gaussian blurs and soft shadows. All drawing goes through the
 // Canvas interface, which *Surface implements, so another renderer (for
 // example a GPU one) can be swapped in later.
 //

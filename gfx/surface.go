@@ -26,13 +26,16 @@ type Surface struct {
 	st    state
 	stack []state
 	ras   rasterizer
-	mp    maskedPainter // reused by masked
+	mp    maskedPainter // reused by wrap
+	layer *layer        // innermost SaveLayer target, nil for the surface
 }
 
 type state struct {
 	xf   Affine
 	clip image.Rectangle
 	cm   *clipMask // anti-aliased path clip within clip; nil for none
+	fade uint8     // 255 - global alpha
+	mode BlendMode
 }
 
 // NewSurface allocates a transparent w×h surface.
@@ -58,21 +61,26 @@ func NewSurfaceFrom(pix []byte, w, h, stride int) *Surface {
 // Size returns the surface size in pixels.
 func (s *Surface) Size() (w, h int) { return s.W, s.H }
 
-// Save pushes the current transform and clip.
+// Save pushes the current transform, clip, alpha and blend mode.
 func (s *Surface) Save() { s.stack = append(s.stack, s.st) }
 
-// Restore pops the transform and clip saved by the matching Save. Extra
-// calls are ignored.
+// Restore pops the state saved by the matching Save, and composites the
+// layer begun by a matching SaveLayer. Extra calls are ignored.
 func (s *Surface) Restore() {
 	if n := len(s.stack); n > 0 {
+		if s.layer != nil && s.layer.depth == n {
+			s.popLayer()
+		}
 		s.st = s.stack[n-1]
 		s.stack = s.stack[:n-1]
 	}
 }
 
-// ResetState drops every saved state and resets the transform to the
-// identity and the clip to the whole surface.
+// ResetState drops every saved state and unfinished layer, and resets
+// the transform to the identity, the clip to the whole surface, the
+// alpha to 1 and the blend mode to SrcOver.
 func (s *Surface) ResetState() {
+	s.layer = nil // unfinished layers are dropped
 	s.stack = s.stack[:0]
 	s.st = state{xf: Identity, clip: image.Rect(0, 0, s.W, s.H)}
 }
@@ -152,30 +160,30 @@ func (s *Surface) fillBox(b image.Rectangle, c pixel, replace bool) {
 	if b.Empty() {
 		return
 	}
-	if s.st.cm != nil {
-		var pt painter = solidPainter{c}
-		if replace {
-			pt = replacePainter{c}
-		}
-		s.paintBox(b, pt)
+	if replace && s.st.cm != nil {
+		s.paintBox(b, replacePainter{c}, false)
+		return
+	}
+	if !replace && (s.st.cm != nil || s.st.fade != 0 || s.st.mode != SrcOver) {
+		s.compose(b, func() { s.paintBox(b, solidPainter{c}, true) })
 		return
 	}
 	if !replace && c.a == 0 && c.r|c.g|c.b == 0 {
 		return
 	}
 	n := b.Dx() * 4
-	row0 := s.Pix[b.Min.Y*s.Stride+b.Min.X*4:][:n]
+	row0 := s.row(b.Min.X, b.Min.Y, b.Dx())
 	if replace || c.a == 255 {
 		for i := 0; i < n; i += 4 {
 			row0[i], row0[i+1], row0[i+2], row0[i+3] = c.b, c.g, c.r, c.a
 		}
 		for y := b.Min.Y + 1; y < b.Max.Y; y++ {
-			copy(s.Pix[y*s.Stride+b.Min.X*4:][:n], row0)
+			copy(s.row(b.Min.X, y, b.Dx()), row0)
 		}
 		return
 	}
 	for y := b.Min.Y; y < b.Max.Y; y++ {
-		row := s.Pix[y*s.Stride+b.Min.X*4:][:n]
+		row := s.row(b.Min.X, y, b.Dx())
 		for i := 0; i < n; i += 4 {
 			blendOver(row[i:i+4:i+4], c)
 		}
@@ -208,7 +216,16 @@ func (s *Surface) Fill(p *Path, paint Paint) {
 		return
 	}
 	polys := p.flatten(s.st.xf, s.tol())
-	s.fillPolys(polys, p.Rule, s.painterFor(paint))
+	s.composePolys(polys, p.Rule, paint)
+}
+
+// composePolys fills device polygons with paint under the blend mode.
+func (s *Surface) composePolys(polys []polyline, rule FillRule, paint Paint) {
+	box, ok := polyBounds(polys)
+	if !ok {
+		return
+	}
+	s.compose(box, func() { s.fillPolys(polys, rule, s.painterFor(paint)) })
 }
 
 func (s *Surface) tol() float64 {
@@ -248,7 +265,7 @@ func (s *Surface) fillPolys(polys []polyline, rule FillRule, pt painter) {
 	for _, pl := range polys {
 		s.ras.addPoly(pl.pts)
 	}
-	s.ras.render(s, rule, s.masked(pt))
+	s.ras.render(s, rule, s.wrap(pt))
 }
 
 // polyBounds returns the device-pixel box around the polygons.

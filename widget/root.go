@@ -104,6 +104,7 @@ type Root struct {
 	// hist holds the damage of the last frames, newest first, for
 	// redrawing framebuffers that are older than the last frame.
 	hist      [3]gfx.Rect
+	shadows   shadowCache
 	histN     int
 	lastW     int
 	lastH     int
@@ -744,7 +745,7 @@ func (r *Root) paint(c gfx.Canvas) { r.paintRegion(c, r.windowRect()) }
 // units, aligned to device pixels).
 func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 	scale := r.host.Scale()
-	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: scale}
+	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: scale, shadows: &r.shadows}
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Scale(scale, scale))
@@ -804,7 +805,7 @@ func overflows(w Widget) bool {
 
 // overflowMargin is how far an overflowing widget may draw outside its
 // rectangle (focus rings, shadows): damage around it grows by this.
-const overflowMargin = 24
+const overflowMargin = 32 // a dialog shadow (blur 18, dropped 6) fades out by 30
 
 // --- input ---
 

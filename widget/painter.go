@@ -17,6 +17,8 @@ type Painter struct {
 	Theme  *Theme
 	Scale  float64
 	path   gfx.Path
+
+	shadows *shadowCache
 }
 
 // Save and Restore push and pop the transform and clip.
@@ -96,23 +98,57 @@ func (p *Painter) StrokeCircle(cx, cy, r, w float64, c gfx.Color) {
 	p.Canvas.Stroke(&p.path, gfx.StrokeStyle{Width: w}, c)
 }
 
-// Shadow draws a soft drop shadow under a rounded rectangle: layered
-// translucent outlines, cheap on the CPU and good enough at UI sizes.
+// Shadow draws a soft drop shadow under a rounded rectangle: a Gaussian
+// blur (σ = blur/2, as for CSS box-shadow) of the shape, dropped by a
+// third of the blur. Blurred masks are cached by size, so a menu or
+// dialog that repaints does not blur again.
 func (p *Painter) Shadow(r gfx.Rect, rad, blur float64, c gfx.Color) {
-	if blur <= 0 || c.A == 0 {
+	if blur <= 0 || c.A == 0 || r.Empty() {
 		return
 	}
-	steps := int(math.Ceil(blur))
-	if steps > 8 {
-		steps = 8
+	m := p.Canvas.Transform()
+	if m.B != 0 || m.C != 0 {
+		// Rotated or skewed: draw it directly.
+		p.path.Reset()
+		p.path.RoundRect(r, min(rad, r.W/2, r.H/2))
+		p.Canvas.DrawShadow(&p.path, gfx.Pt(0, blur/3*m.D), blur*math.Sqrt(math.Abs(m.Det())), c)
+		return
 	}
-	for i := steps; i >= 1; i-- {
-		d := blur * float64(i) / float64(steps)
-		a := float64(c.A) * (1 - float64(i-1)/float64(steps)) / float64(steps)
-		col := c.WithAlpha(uint8(math.Min(255, a*1.6)))
-		rr := gfx.Rect{X: r.X - d/2, Y: r.Y - d/2 + d/3, W: r.W + d, H: r.H + d}
-		p.FillRound(rr, rad+d/2, col)
+	o := m.Apply(gfx.Pt(r.X, r.Y))
+	w, h := int(math.Round(r.W*m.A)), int(math.Round(r.H*m.D))
+	k := shadowKey{w: w, h: h, rad: int(math.Round(rad * m.A * 4)), blur: int(math.Round(blur * m.A * 4))}
+	mask := p.shadows.get(k)
+	if mask == nil {
+		var path gfx.Path
+		path.RoundRect(gfx.Rect{W: float64(w), H: float64(h)}, min(float64(k.rad)/4, float64(w)/2, float64(h)/2))
+		mask = gfx.BlurMask(gfx.RasterizeMask(&path, gfx.Identity, 0), float64(k.blur)/8)
+		p.shadows.put(k, mask)
 	}
+	p.Canvas.DrawMask(mask, int(math.Round(o.X)), int(math.Round(o.Y+blur/3*m.D)), c)
+}
+
+// shadowCache keeps blurred shadow masks by device size.
+type shadowCache struct {
+	m map[shadowKey]*gfx.Mask
+}
+
+type shadowKey struct{ w, h, rad, blur int } // rad and blur in quarter pixels
+
+func (c *shadowCache) get(k shadowKey) *gfx.Mask {
+	if c == nil {
+		return nil
+	}
+	return c.m[k]
+}
+
+func (c *shadowCache) put(k shadowKey, m *gfx.Mask) {
+	if c == nil {
+		return
+	}
+	if c.m == nil || len(c.m) >= 16 {
+		c.m = map[shadowKey]*gfx.Mask{}
+	}
+	c.m[k] = m
 }
 
 // DrawLayout draws laid-out text with its top left at (x, y).

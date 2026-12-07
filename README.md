@@ -256,6 +256,19 @@ png.Encode(f, s) // *Surface is an image.Image and a draw.Image
   interpolate with premultiplied alpha as CSS does
   (`Unpremultiplied: true` for the canvas's behaviour). Linear and radial
   gradients match cairo within two levels per channel.
+- **Compositing.** `SetAlpha` (the canvas's `globalAlpha`) and
+  `SetBlendMode` (all of `globalCompositeOperation`: the Porter-Duff
+  operators, `Plus`, and the separable and HSL blend modes) apply to
+  every drawing call; `copy`, `source-in`, `source-out`,
+  `destination-in` and `destination-atop` clear the rest of the clip as
+  in the canvas. `SaveLayer(alpha, mode)` draws into an offscreen layer
+  that `Restore` composites as one, for CSS `opacity` and
+  `mix-blend-mode`. Every mode matches cairo.
+- **Blur and shadows.** `Blur` blurs a device rectangle like CSS's
+  `blur()` (three box blurs from σ = 2, a true Gaussian below), and
+  `DrawShadow` paints a path's shadow with the canvas's `shadowBlur`
+  and `shadowOffset`. σ is capped at 256 device pixels. Widget shadows
+  use blurred masks cached by size.
 
 ## Text
 
@@ -363,8 +376,9 @@ useful under a headless compositor.
   xdg-desktop-portal on the session bus (standard on KDE and GNOME).
   Without it, dialogs answer `ErrNoFileDialogs` and the theme stays as
   set.
-- **gfx.** No blend modes other than source-over, no group opacity or
-  filters (blur, shadows), and gradients are not dithered.
+- **gfx.** Filters stop at blur (no colour matrix, drop-shadow filter
+  on arbitrary content, or backdrop filters yet), and gradients are not
+  dithered.
   Text has no gamma correction or stem darkening, so light text on a dark
   background looks slightly thin.
 
@@ -402,7 +416,7 @@ repaint.
 
 | Area | Checked against |
 |---|---|
-| `gfx` | Exact coverage for known shapes, fill rules, stroke joins, caps and dashes, clipping and transforms; linear and radial gradients against cairo goldens (`testdata/gradients.py`); `FuzzDraw` for arbitrary path data, paints, dashes and path clips. |
+| `gfx` | Exact coverage for known shapes, fill rules, stroke joins, caps and dashes, clipping and transforms; linear and radial gradients and all 26 blend modes against cairo goldens (`testdata/gradients.py`, `testdata/blend.py`); group opacity, blur spread and shadows; `FuzzDraw` for arbitrary path data, paints, dashes and path clips. |
 | `platform/wayland/xkb` | A golden suite of about 16,000 key, modifier and group results from libxkbcommon for the us, de, fr and us+ru layouts; fuzzed. |
 | `xkb/compose` | The system Compose tables when present; fuzzed. |
 | `text` | Kerned advances match `hb-shape` on the bundled test fonts. In review, 4,000 random layouts and 32,000 hit tests were compared between the fast paths and the straightforward ones. |

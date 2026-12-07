@@ -218,8 +218,7 @@ type painter interface {
 type solidPainter struct{ c pixel }
 
 func (p solidPainter) span(s *Surface, x, y int, cov []uint8) {
-	i := y*s.Stride + x*4
-	px := s.Pix[i : i+len(cov)*4 : i+len(cov)*4]
+	px := s.row(x, y, len(cov))
 	c := p.c
 	src := uint32(c.b) | uint32(c.g)<<8 | uint32(c.r)<<16 | uint32(c.a)<<24
 	for j, k := range cov {

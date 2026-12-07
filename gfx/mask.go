@@ -72,7 +72,12 @@ func (s *Surface) DrawMask(m *Mask, x, y int, paint Paint) {
 	if m == nil || m.W == 0 {
 		return
 	}
-	pt := s.masked(s.painterFor(paint))
+	box := image.Rect(x+m.X, y+m.Y, x+m.X+m.W, y+m.Y+m.H)
+	s.compose(box, func() { s.drawMask(m, x, y, paint) })
+}
+
+func (s *Surface) drawMask(m *Mask, x, y int, paint Paint) {
+	pt := s.wrap(s.painterFor(paint))
 	if pt == nil {
 		return
 	}

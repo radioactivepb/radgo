@@ -9,6 +9,10 @@ type Canvas interface {
 
 	Save()
 	Restore()
+	// SaveLayer is Save plus an offscreen layer composited at Restore.
+	SaveLayer(alpha float64, mode BlendMode)
+	SetAlpha(float64)
+	SetBlendMode(BlendMode)
 	Transform() Affine
 	SetTransform(Affine)
 	Concat(Affine)
@@ -29,6 +33,9 @@ type Canvas interface {
 	// DrawMask paints through a coverage mask placed at a device pixel,
 	// ignoring the transform. Text uses it for cached glyphs.
 	DrawMask(m *Mask, x, y int, paint Paint)
+	// DrawShadow paints a path's blurred shadow (offset and blur in
+	// device pixels, canvas semantics).
+	DrawShadow(p *Path, offset Point, blur float64, c Color)
 }
 
 var _ Canvas = (*Surface)(nil)

@@ -20,13 +20,17 @@ func (s *Surface) DrawImage(src *Surface, dst Rect) {
 		return
 	}
 	m := inv.Then(srcFromUser) // device -> src
-	if m.A == 1 && m.D == 1 && m.B == 0 && m.C == 0 && isInt(m.E) && isInt(m.F) && s.st.cm == nil {
+	if m.A == 1 && m.D == 1 && m.B == 0 && m.C == 0 && isInt(m.E) && isInt(m.F) && s.st.cm == nil && s.st.fade == 0 && s.st.mode == SrcOver {
 		s.blit(src, -toInt(m.E), -toInt(m.F))
 		return
 	}
 	var p Path
 	polys := p.Rect(dst).flatten(s.st.xf, s.tol())
-	s.fillPolys(polys, NonZero, &imagePainter{src: src, m: m})
+	box, ok := polyBounds(polys)
+	if !ok {
+		return
+	}
+	s.compose(box, func() { s.fillPolys(polys, NonZero, &imagePainter{src: src, m: m}) })
 }
 
 // blit composites src with its top-left corner at device pixel (x, y).
@@ -37,7 +41,7 @@ func (s *Surface) blit(src *Surface, x, y int) {
 	}
 	n := r.Dx() * 4
 	for dy := r.Min.Y; dy < r.Max.Y; dy++ {
-		d := s.Pix[dy*s.Stride+r.Min.X*4:][:n]
+		d := s.row(r.Min.X, dy, r.Dx())
 		sp := src.Pix[(dy-y)*src.Stride+(r.Min.X-x)*4:][:n]
 		for i := 0; i < n; i += 4 {
 			blendOver(d[i:i+4:i+4], pixel{sp[i], sp[i+1], sp[i+2], sp[i+3]})
@@ -52,8 +56,7 @@ type imagePainter struct {
 }
 
 func (p *imagePainter) span(s *Surface, x, y int, cov []uint8) {
-	i := y*s.Stride + x*4
-	px := s.Pix[i : i+len(cov)*4]
+	px := s.row(x, y, len(cov))
 	cy := float64(y) + 0.5
 	for j, k := range cov {
 		if k == 0 {

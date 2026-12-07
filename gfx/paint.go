@@ -193,8 +193,7 @@ type linearPainter struct {
 }
 
 func (p *linearPainter) span(s *Surface, x, y int, cov []uint8) {
-	i := y*s.Stride + x*4
-	px := s.Pix[i : i+len(cov)*4]
+	px := s.row(x, y, len(cov))
 	cy := float64(y) + 0.5
 	base := p.ay*cy + p.c
 	for j, k := range cov {
@@ -255,8 +254,7 @@ func (p *radialPainter) t(q Point) (float64, bool) {
 }
 
 func (p *radialPainter) span(s *Surface, x, y int, cov []uint8) {
-	i := y*s.Stride + x*4
-	px := s.Pix[i : i+len(cov)*4]
+	px := s.row(x, y, len(cov))
 	cy := float64(y) + 0.5
 	for j, k := range cov {
 		if k == 0 {
@@ -282,8 +280,7 @@ type conicPainter struct {
 }
 
 func (p *conicPainter) span(s *Surface, x, y int, cov []uint8) {
-	i := y*s.Stride + x*4
-	px := s.Pix[i : i+len(cov)*4]
+	px := s.row(x, y, len(cov))
 	cy := float64(y) + 0.5
 	for j, k := range cov {
 		if k == 0 {
@@ -354,8 +351,7 @@ func (p *patternPainter) sample(u, v float64) (uint32, bool) {
 }
 
 func (p *patternPainter) span(s *Surface, x, y int, cov []uint8) {
-	i := y*s.Stride + x*4
-	px := s.Pix[i : i+len(cov)*4]
+	px := s.row(x, y, len(cov))
 	cy := float64(y) + 0.5
 	for j, k := range cov {
 		if k == 0 {

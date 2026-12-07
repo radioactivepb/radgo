@@ -226,6 +226,11 @@ Done and on main, each with tests:
   interpolation), image patterns, stroke dashes with the canvas's
   rules, and anti-aliased path clips (`ClipPath`) that every drawing
   call respects. Gradients match cairo goldens within two levels.
+- **gfx compositing:** global alpha, all 26 canvas/CSS blend modes
+  (unbounded ones clear the clip as the canvas does), `SaveLayer` for
+  group opacity and blending, Gaussian `Blur`, `BlurMask` and
+  `DrawShadow`. Widget shadows are real blurred masks, cached by size;
+  the damage overflow margin grew to 32 for them.
 - **Testing:** `internal/wltest` drives sway headless with a virtual
   pointer, a fake input method and wlr-screencopy; e2e tests run with
   `RADUI_E2E=1`.
@@ -242,8 +247,8 @@ Done and on main, each with tests:
 4. Accessibility follow-ups: per-character extents and soft-wrapped
    lines in the Text interface, table roles, incremental tree updates
    for very large trees, NSAccessibility on macOS.
-5. `gfx`: blend modes, group opacity and blur (box shadows, canvas
-   filters); a GPU renderer later.
+5. `gfx`: colour-matrix and backdrop filters, gradient dithering; a GPU
+   renderer later.
 
 ### Later
 - GPU renderer behind `gfx.Canvas`.

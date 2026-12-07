@@ -104,23 +104,42 @@ func (w clipWriter) span(_ *Surface, x, y int, cov []uint8) {
 	copy(w.m.row(y)[x-w.m.box.Min.X:], cov)
 }
 
-// masked wraps pt so it also applies the path clip, if there is one.
-func (s *Surface) masked(pt painter) painter {
-	if pt == nil || s.st.cm == nil {
+// wrap makes pt also apply the path clip and the alpha, if any.
+func (s *Surface) wrap(pt painter) painter { return s.wrapAlpha(pt, true) }
+
+func (s *Surface) wrapAlpha(pt painter, alpha bool) painter {
+	a := uint8(255)
+	if alpha {
+		a = 255 - s.st.fade
+	}
+	if pt == nil || (s.st.cm == nil && a == 255) {
 		return pt
 	}
-	s.mp.pt, s.mp.m = pt, s.st.cm
+	s.mp.pt, s.mp.m, s.mp.a = pt, s.st.cm, a
 	return &s.mp
 }
 
-// maskedPainter multiplies coverage by a clip mask before painting.
+// maskedPainter multiplies coverage by a clip mask (if m is set) and an
+// alpha before painting.
 type maskedPainter struct {
 	pt  painter
 	m   *clipMask
+	a   uint8
 	buf []uint8
 }
 
 func (p *maskedPainter) span(s *Surface, x, y int, cov []uint8) {
+	if p.m == nil {
+		if cap(p.buf) < len(cov) {
+			p.buf = make([]uint8, len(cov))
+		}
+		buf := p.buf[:len(cov)]
+		for j, k := range cov {
+			buf[j] = mul255(k, p.a)
+		}
+		p.pt.span(s, x, y, buf)
+		return
+	}
 	b := p.m.box
 	if y < b.Min.Y || y >= b.Max.Y {
 		return
@@ -145,7 +164,7 @@ func (p *maskedPainter) span(s *Surface, x, y int, cov []uint8) {
 	buf := p.buf[:len(cov)]
 	row := p.m.row(y)[x-b.Min.X:]
 	for j, k := range cov {
-		buf[j] = mul255(k, row[j])
+		buf[j] = mul255(mul255(k, row[j]), p.a)
 	}
 	lo, hi := 0, len(buf)
 	for lo < hi && buf[lo] == 0 {
@@ -159,10 +178,10 @@ func (p *maskedPainter) span(s *Surface, x, y int, cov []uint8) {
 	}
 }
 
-// paintBox paints whole pixels of b (inside the clip) through pt and the
-// path clip.
-func (s *Surface) paintBox(b image.Rectangle, pt painter) {
-	pt = s.masked(pt)
+// paintBox paints whole pixels of b (inside the clip) through pt, the
+// path clip and, if alpha is set, the alpha.
+func (s *Surface) paintBox(b image.Rectangle, pt painter, alpha bool) {
+	pt = s.wrapAlpha(pt, alpha)
 	if cap(s.ras.cov) < b.Dx() {
 		s.ras.cov = make([]uint8, b.Dx())
 	}
@@ -180,8 +199,7 @@ func (s *Surface) paintBox(b image.Rectangle, pt painter) {
 type replacePainter struct{ c pixel }
 
 func (p replacePainter) span(s *Surface, x, y int, cov []uint8) {
-	i := y*s.Stride + x*4
-	px := s.Pix[i : i+len(cov)*4 : i+len(cov)*4]
+	px := s.row(x, y, len(cov))
 	c := p.c
 	src := uint32(c.b) | uint32(c.g)<<8 | uint32(c.r)<<16 | uint32(c.a)<<24
 	for j, k := range cov {

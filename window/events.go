@@ -30,7 +30,10 @@ type FocusEvent struct {
 	Focused bool
 }
 
-// KeyEvent reports a key press, release or auto-repeat.
+// KeyEvent reports a key press, release or auto-repeat. Keys still down
+// when the window loses focus are reported released before the
+// FocusEvent, and a release whose press happened before the window had
+// focus is not reported.
 type KeyEvent struct {
 	Window *Window
 	// Key is the logical key for the current layout (what is printed on
@@ -69,7 +72,11 @@ const (
 	PointerLeave
 )
 
-// ButtonEvent reports a mouse button press or release.
+// ButtonEvent reports a mouse button press or release. Every press the
+// app sees is followed by a release, even when the window system ends a
+// drag without one (another client grabbing the pointer, a workspace
+// switch): the window then reports the release itself, at the last known
+// position, before the PointerLeave.
 type ButtonEvent struct {
 	Window  *Window
 	Button  Button

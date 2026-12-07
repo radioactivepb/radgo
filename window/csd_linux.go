@@ -149,7 +149,17 @@ func (ww *wlWindow) pointerMoved() {
 }
 
 func (ww *wlWindow) pointerLeft() {
-	if ww.inContent {
+	// The compositor ended a drag that began over the content (a grab by
+	// another client, a workspace switch). Every press the app saw gets
+	// its release, so no widget is left believing a button is down.
+	if len(ww.held) > 0 {
+		x, y := ww.contentPos()
+		for i := len(ww.held) - 1; i >= 0; i-- {
+			ww.b.app.push(ButtonEvent{ww.w, ww.held[i].btn, false, x, y, ww.b.mods})
+		}
+		ww.held = ww.held[:0]
+	}
+	if ww.inContent || ww.grab > 0 {
 		x, y := ww.contentPos()
 		ww.b.app.push(PointerEvent{ww.w, PointerLeave, x, y, ww.b.mods})
 	}

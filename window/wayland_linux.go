@@ -50,6 +50,7 @@ type wlBackend struct {
 	repeatDelay int32
 	repeatCode  uint32
 	repeatNext  time.Time
+	keysDown    []uint32 // XKB keycodes pressed while focused
 
 	// Pointer.
 	ptrFocus    *wlWindow
@@ -266,7 +267,8 @@ type wlWindow struct {
 	maximized, fullscreen, tiled, activated bool
 	hover, press                            decoPart
 	inContent                               bool
-	grab                                    int // buttons held that went down over the content
+	grab                                    int          // buttons held that went down over the content
+	held                                    []heldButton // those buttons, to release on a cancelled grab
 	lastTitleClick                          time.Time
 	minW, minH                              int
 }
@@ -615,10 +617,16 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 	}
 	k.OnLeave = func(_, surf uint32) {
 		if ww := b.windows[surf]; ww != nil {
+			// Keys still down when focus goes are released, so the app
+			// never sees a modifier or key stuck down.
+			for _, code := range b.keysDown {
+				b.keyEvent(ww, code, false, false)
+			}
+			b.mods = 0
 			ww.w.focused = false
 			b.app.push(FocusEvent{ww.w, false})
 		}
-		b.kbFocus, b.repeatCode = nil, 0
+		b.kbFocus, b.repeatCode, b.keysDown = nil, 0, b.keysDown[:0]
 		b.compose.Reset()
 	}
 	k.OnModifiers = func(_, dep, lat, loc, group uint32) {
@@ -641,6 +649,9 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 		}
 		code := key + 8
 		pressed := state == wayland.KeyPressed
+		if !b.trackKey(code, pressed) {
+			return // a release of a key pressed before we had focus
+		}
 		b.keyEvent(ww, code, pressed, false)
 		if pressed && b.keymap != nil && b.repeats(code) && b.repeatRate > 0 {
 			b.repeatCode = code
@@ -691,6 +702,25 @@ func (b *wlBackend) keyEvent(ww *wlWindow, code uint32, pressed, repeat bool) {
 	}
 }
 
+// trackKey records a key going down or up, and reports whether the
+// event should reach the app: a release is dropped when its press went to
+// another window before focus arrived.
+func (b *wlBackend) trackKey(code uint32, pressed bool) bool {
+	for i, c := range b.keysDown {
+		if c == code {
+			if !pressed {
+				b.keysDown = append(b.keysDown[:i], b.keysDown[i+1:]...)
+			}
+			return true
+		}
+	}
+	if pressed {
+		b.keysDown = append(b.keysDown, code)
+		return true
+	}
+	return false
+}
+
 // repeats reports whether a key auto-repeats: everything but modifiers.
 func (b *wlBackend) repeats(code uint32) bool {
 	sym, _ := b.keymap.Lookup(code-8, b.xgroup, 0)
@@ -723,6 +753,11 @@ func (b *wlBackend) tickRepeat() {
 
 // --- pointer ---
 
+type heldButton struct {
+	code uint32 // evdev button code
+	btn  Button
+}
+
 // pointerButton routes a mouse button to the app or to the decorations.
 // While a button that went down over the content is held, the compositor
 // keeps sending this surface the pointer wherever it goes; those events,
@@ -753,7 +788,14 @@ func (ww *wlWindow) pointerButton(serial, button uint32, pressed bool) {
 	b.app.push(ButtonEvent{ww.w, btn, pressed, x, y, b.mods})
 	if pressed {
 		ww.grab++
+		ww.held = append(ww.held, heldButton{button, btn})
 	} else if ww.grab > 0 {
+		for i, h := range ww.held {
+			if h.code == button {
+				ww.held = append(ww.held[:i], ww.held[i+1:]...)
+				break
+			}
+		}
 		if ww.grab--; ww.grab == 0 {
 			ww.pointerMoved() // the pointer may have ended up elsewhere
 		}

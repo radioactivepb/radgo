@@ -182,3 +182,55 @@ func TestDragLeavesContent(t *testing.T) {
 		}
 	}
 }
+
+// When the compositor cancels a drag with wl_pointer.leave while buttons
+// are still down, the app gets a release for each press, then the leave.
+func TestLeaveDuringDragReleases(t *testing.T) {
+	for _, csd := range []bool{true, false} {
+		app := &App{}
+		w := &Window{width: 300, height: 200, scale: 1}
+		ww := &wlWindow{w: w, b: &wlBackend{app: app}, csd: csd}
+		b := ww.b
+		ox, oy := float64(ww.marginW()), float64(ww.marginW()+ww.titleH())
+		b.ptrX, b.ptrY = ox+20, oy+20
+		ww.pointerMoved()
+		ww.pointerButton(1, wayland.BtnLeft, true)
+		ww.pointerButton(2, wayland.BtnRight, true)
+		ww.pointerButton(3, wayland.BtnRight, false)
+		app.queue = nil
+		ww.pointerLeft()
+		var got []string
+		for _, e := range app.queue {
+			switch e := e.(type) {
+			case ButtonEvent:
+				if e.Pressed || e.Button != ButtonLeft {
+					t.Errorf("csd=%v: unexpected %+v", csd, e)
+				}
+				got = append(got, "up")
+			case PointerEvent:
+				if e.Kind == PointerLeave {
+					got = append(got, "leave")
+				}
+			}
+		}
+		if len(got) != 2 || got[0] != "up" || got[1] != "leave" {
+			t.Errorf("csd=%v: events %v, want [up leave]", csd, got)
+		}
+		if ww.grab != 0 || len(ww.held) != 0 {
+			t.Errorf("csd=%v: grab not cleared", csd)
+		}
+	}
+}
+
+func TestTrackKey(t *testing.T) {
+	b := &wlBackend{}
+	if b.trackKey(30, false) {
+		t.Error("release of a key pressed elsewhere reached the app")
+	}
+	if !b.trackKey(30, true) || !b.trackKey(30, true) || len(b.keysDown) != 1 {
+		t.Error("press not tracked once")
+	}
+	if !b.trackKey(30, false) || len(b.keysDown) != 0 {
+		t.Error("release not tracked")
+	}
+}

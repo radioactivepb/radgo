@@ -144,6 +144,7 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 |---|---|
 | `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. |
 | `font/shape` | OpenType text shaping, a port of HarfBuzz's OpenType shaper: GSUB and GPOS (every lookup type), script and language selection, normalization, Arabic, Syriac and N'Ko joining, Hebrew, Thai, Lao, Hangul, Indic, Khmer, Myanmar and Universal (USE) shapers, mark fallback positioning, `kern` tables, vertical text. Turns runes into positioned glyph IDs with clusters. |
+| `font/color` | Colour glyphs, a port of HarfBuzz's OpenType colour support and paint API: COLR version 0 and 1 (every paint format, clip boxes, composite modes), CPAL palettes with flags and names, CBDT/CBLC and `sbix` PNG bitmaps. Paints a glyph through a `Painter` interface with transforms, clips, solid fills, linear, radial and sweep gradients, groups and images, and computes painted extents. |
 | `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
 | `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
 
@@ -284,6 +285,28 @@ glyphs := shape.ShapeString(f, "مرحبا", &shape.Options{Features: []shape.Fe
 
 Script and direction are guessed from the text unless `Options` sets them;
 right-to-left runs come back in visual order, as from HarfBuzz.
+
+Colour glyphs (emoji, colour icon fonts) are painted through an interface
+that mirrors HarfBuzz's `hb_paint_funcs_t`; the renderer supplies the
+drawing:
+
+```go
+import fontcolor "git.radon.win/radon/radlib-go/font/color"
+
+cf := fontcolor.New(sf) // keep it with the sfnt.Font
+if cf.IsColorGlyph(g) {
+	opt := &fontcolor.PaintOptions{Palette: 0, Foreground: textColor, PPEM: 32}
+	cf.Paint(g, myPainter, opt)   // COLR first, then sbix/CBDT bitmaps
+	ext, _ := cf.Extents(g, opt)  // ink box in font units, y up
+	_ = ext
+}
+png := cf.PNG(g, 64) // raw PNG from the best bitmap strike, or nil
+```
+
+`Painter` gets transforms, glyph and rectangle clips, solid colours,
+gradients (with a `ColorLine` to read stops from), groups with a
+`CompositeMode`, and PNG `Image`s. `ReduceLinearAnchors` and
+`NormalizeColorLine` do the COLRv1 gradient geometry most renderers need.
 
 ### Decompression
 
@@ -472,6 +495,12 @@ package stops and returns an error instead.
   Lookups are parsed on first use, and parsing stops after 8 subtable
   references per byte of the table (HarfBuzz's sanitizer budget), so lookups
   that share one long subtable array cannot multiply the work.
+- **`font/color`** uses HarfBuzz's COLR limits: paint graphs nested at
+  most 64 deep, at most 16,384 paint edges and a budget of 2^24 per glyph
+  (a colour stop costs 16), with cycle detection on glyph and layer
+  references. Glyphs without a clip box are only painted if a first pass
+  shows they are bounded. At most 256 CBLC strikes and 8 `sbix` 'dupe'
+  hops are followed.
 - **`net/url`**, **`net/idna`**, **`net/psl`** and the **`unicode`** packages
   are linear in the input: megabyte data URLs, domains with a hundred
   thousand labels and thousands of combining marks on one character are all
@@ -511,6 +540,10 @@ package stops and returns an error instead.
   variations, no unsafe-to-break flags. Cross-stream `kern` subtables are
   ignored, and the PUA remapping for old Windows Arabic fonts (Simplified and
   Traditional Arabic) is missing.
+- `font/color`: no `SVG ` table, no font variations (variable COLR paints
+  use the default instance). Bitmaps are PNG only: uncompressed EBDT-style
+  CBDT formats and `sbix` JPEG or TIFF are found but not painted, as in
+  HarfBuzz.
 - `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
   punctuation; there is no dictionary breaker.
 - `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
@@ -553,6 +586,7 @@ How each area was verified beyond its unit tests:
 | `intl/*` | Node 22 (ICU 78.3, CLDR 48.2) as the reference, with generator scripts in each package's `testdata`: 14,442 locale tags, 18,144 plural cases, 68,472 number formats, 9,765 lists, 19,572 relative times, and 41,708 date/time cases (all locales, 82 option sets, 55 zones in 6 name styles, locale keywords, `resolvedOptions`). Known differences are listed in the tests and come from ICU's own data patches. |
 | `font/woff` | WOFF, WOFF2 and WOFF2-with-hmtx-transform files that fontTools made from all 109 installed fonts (324 files): every table equal to fontTools' own decoding, glyf compared glyph by glyph; `hmtx` also byte-equal to the original fonts where fontTools' decoder gets it wrong. |
 | `font/shape` | HarfBuzz's own shaping test suite (main branch, 5,288 cases with their fonts): 5,252 give identical glyphs, clusters and positions. The rest need AAT or cross-stream `kern`, the Arabic PUA remap, fonts `font/sfnt` cannot open (bitmap-only, CFF2, dfont), Unicode 18, or glyph IDs above 65,535. 1.3 million random Indic, Khmer, Myanmar and USE strings shaped over the 307 test fonts without a panic. Golden output from HarfBuzz on a DejaVu subset is in the unit tests. |
+| `font/color` | HarfBuzz main's paint traces (`test/api/results-paint`, printed the way `test-paint.c` does): 27 of 29 identical, the other 2 are CFF2 fonts `font/sfnt` cannot open. HarfBuzz's synthetic CBDT tests (overlapping index records, 256+ strikes). Golden paint traces and extents from HarfBuzz on fontTools-built COLRv0/v1 and `sbix` fonts, in two palettes, with and without synthetic slant. Fuzzed COLR, CPAL, CBDT/CBLC and `sbix`. |
 | `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
 | `image/apng` | Pillow-made APNGs (RGBA, palette, grey+alpha, every dispose and blend mode, hidden default image): every composited canvas equal to Pillow 13.0.0 where Pillow follows the spec. |
 | `image/gifanim` | Pillow's and Go's GIF test files (30) and Pillow-made animations: every canvas equal to Pillow, except where Pillow and Firefox differ (disposal to background, missing palettes, frames past the screen), where it follows Firefox's decoder source. Every truncation of the test files. |

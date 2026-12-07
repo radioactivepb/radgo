@@ -1,0 +1,1508 @@
+glyph 5 palette 0 slant 0
+fill glyph 1 solid 255 0 0 255
+fill glyph 2 solid 0 255 0 255
+fill glyph 3 solid 0 0 255 255
+
+glyph 5 palette 1 slant 0
+fill glyph 1 solid 51 102 153 255
+fill glyph 2 solid 204 153 102 64
+fill glyph 3 solid 0 0 0 255
+
+glyph 5 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  fill glyph 1 solid 255 0 0 255
+  fill glyph 2 solid 0 255 0 255
+  fill glyph 3 solid 0 0 255 255
+end transform
+
+glyph 6 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start clip rectangle 50 60 950 940
+    start transform 1 0 0 1 0 0
+      fill glyph 1 solid 0 255 0 128
+    end transform
+  end clip
+end transform
+
+glyph 6 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start clip rectangle 50 60 950 940
+    start transform 1 0 0 1 0 0
+      fill glyph 1 solid 204 153 102 32
+    end transform
+  end clip
+end transform
+
+glyph 6 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start clip rectangle 50 60 950 940
+      start transform 1 0 0 1 0 0
+        fill glyph 1 solid 0 255 0 128
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 7 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    start clip glyph 1
+      start transform 1 0 0 1 0 0
+        linear gradient
+          p0 100 100
+          p1 100 900
+          colors 0
+            0 255 0 0 255
+            0.5 0 255 0 128
+            1 0 0 255 255
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 7 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    start clip glyph 1
+      start transform 1 0 0 1 0 0
+        linear gradient
+          p0 100 100
+          p1 100 900
+          colors 0
+            0 51 102 153 255
+            0.5 204 153 102 32
+            1 0 0 0 255
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 7 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 255 0 0 255
+              0.5 0 255 0 128
+              1 0 0 255 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 8 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    start clip glyph 1
+      start transform 1 0 0 1 0 0
+        radial gradient
+          p0 500 500 radius 0
+          p1 500 500 radius 400
+          colors 1
+            0 0 0 255 255
+            1 255 255 0 128
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 8 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    start clip glyph 1
+      start transform 1 0 0 1 0 0
+        radial gradient
+          p0 500 500 radius 0
+          p1 500 500 radius 400
+          colors 1
+            0 0 0 0 255
+            1 255 255 255 255
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 8 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          radial gradient
+            p0 500 500 radius 0
+            p1 500 500 radius 400
+            colors 1
+              0 0 0 255 255
+              1 255 255 0 128
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 9 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    start clip glyph 3
+      start transform 1 0 0 1 0 0
+        sweep gradient
+          center 500 500
+          angles 0 6.28
+          colors 0
+            0 255 0 0 255
+            0.25 0 255 0 255
+            1 255 0 0 255
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 9 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    start clip glyph 3
+      start transform 1 0 0 1 0 0
+        sweep gradient
+          center 500 500
+          angles 0 6.28
+          colors 0
+            0 51 102 153 255
+            0.25 204 153 102 64
+            1 51 102 153 255
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 9 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 0 0 1 0 0
+      start clip glyph 3
+        start transform 1 0 0 1 0 0
+          sweep gradient
+            center 500 500
+            angles 0 6.28
+            colors 0
+              0 255 0 0 255
+              0.25 0 255 0 255
+              1 255 0 0 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 10 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.5 0.25 -0.25 1.5 30 -40
+    start transform 1 0 0 1 0 0
+      fill glyph 1 solid 0 0 255 255
+    end transform
+  end transform
+end transform
+
+glyph 10 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.5 0.25 -0.25 1.5 30 -40
+    start transform 1 0 0 1 0 0
+      fill glyph 1 solid 0 0 0 255
+    end transform
+  end transform
+end transform
+
+glyph 10 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 0.5 0.25 -0.25 1.5 30 -40
+      start transform 1 0 0 1 0 0
+        fill glyph 1 solid 0 0 255 255
+      end transform
+    end transform
+  end transform
+end transform
+
+glyph 11 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 100 -50
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 255 0 0 255
+              0.5 0 255 0 128
+              1 0 0 255 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 11 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 100 -50
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 51 102 153 255
+              0.5 204 153 102 32
+              1 0 0 0 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 11 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 0 0 1 100 -50
+      start transform 1 0 0 1 0 0
+        start clip glyph 1
+          start transform 1 0 0 1 0 0
+            linear gradient
+              p0 100 100
+              p1 100 900
+              colors 0
+                0 255 0 0 255
+                0.5 0 255 0 128
+                1 0 0 255 255
+          end transform
+        end clip
+      end transform
+    end transform
+  end transform
+end transform
+
+glyph 12 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.5 0 0 1.25 0 0
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 255 0 0 255
+              0.5 0 255 0 128
+              1 0 0 255 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 12 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.5 0 0 1.25 0 0
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 51 102 153 255
+              0.5 204 153 102 32
+              1 0 0 0 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 12 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 0.5 0 0 1.25 0 0
+      start transform 1 0 0 1 0 0
+        start clip glyph 1
+          start transform 1 0 0 1 0 0
+            linear gradient
+              p0 100 100
+              p1 100 900
+              colors 0
+                0 255 0 0 255
+                0.5 0 255 0 128
+                1 0 0 255 255
+          end transform
+        end clip
+      end transform
+    end transform
+  end transform
+end transform
+
+glyph 13 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.5 0 0 1.25 250 -75
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 255 0 0 255
+              0.5 0 255 0 128
+              1 0 0 255 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 13 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.5 0 0 1.25 250 -75
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 51 102 153 255
+              0.5 204 153 102 32
+              1 0 0 0 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 13 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 0.5 0 0 1.25 250 -75
+      start transform 1 0 0 1 0 0
+        start clip glyph 1
+          start transform 1 0 0 1 0 0
+            linear gradient
+              p0 100 100
+              p1 100 900
+              colors 0
+                0 255 0 0 255
+                0.5 0 255 0 128
+                1 0 0 255 255
+          end transform
+        end clip
+      end transform
+    end transform
+  end transform
+end transform
+
+glyph 14 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.75 0 0 0.75 0 0
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 255 0 0 255
+              0.5 0 255 0 128
+              1 0 0 255 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 14 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.75 0 0 0.75 0 0
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 51 102 153 255
+              0.5 204 153 102 32
+              1 0 0 0 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 14 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 0.75 0 0 0.75 0 0
+      start transform 1 0 0 1 0 0
+        start clip glyph 1
+          start transform 1 0 0 1 0 0
+            linear gradient
+              p0 100 100
+              p1 100 900
+              colors 0
+                0 255 0 0 255
+                0.5 0 255 0 128
+                1 0 0 255 255
+          end transform
+        end clip
+      end transform
+    end transform
+  end transform
+end transform
+
+glyph 15 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.75 0 0 0.75 125 125
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 255 0 0 255
+              0.5 0 255 0 128
+              1 0 0 255 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 15 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.75 0 0 0.75 125 125
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 51 102 153 255
+              0.5 204 153 102 32
+              1 0 0 0 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 15 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 0.75 0 0 0.75 125 125
+      start transform 1 0 0 1 0 0
+        start clip glyph 1
+          start transform 1 0 0 1 0 0
+            linear gradient
+              p0 100 100
+              p1 100 900
+              colors 0
+                0 255 0 0 255
+                0.5 0 255 0 128
+                1 0 0 255 255
+          end transform
+        end clip
+      end transform
+    end transform
+  end transform
+end transform
+
+glyph 16 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.866 0.5 -0.5 0.866 0 0
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 255 0 0 255
+              0.5 0 255 0 128
+              1 0 0 255 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 16 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.866 0.5 -0.5 0.866 0 0
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 51 102 153 255
+              0.5 204 153 102 32
+              1 0 0 0 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 16 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 0.866 0.5 -0.5 0.866 0 0
+      start transform 1 0 0 1 0 0
+        start clip glyph 1
+          start transform 1 0 0 1 0 0
+            linear gradient
+              p0 100 100
+              p1 100 900
+              colors 0
+                0 255 0 0 255
+                0.5 0 255 0 128
+                1 0 0 255 255
+          end transform
+        end clip
+      end transform
+    end transform
+  end transform
+end transform
+
+glyph 17 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.707 -0.707 0.707 0.707 -207 500
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 255 0 0 255
+              0.5 0 255 0 128
+              1 0 0 255 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 17 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 0.707 -0.707 0.707 0.707 -207 500
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 51 102 153 255
+              0.5 204 153 102 32
+              1 0 0 0 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 17 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 0.707 -0.707 0.707 0.707 -207 500
+      start transform 1 0 0 1 0 0
+        start clip glyph 1
+          start transform 1 0 0 1 0 0
+            linear gradient
+              p0 100 100
+              p1 100 900
+              colors 0
+                0 255 0 0 255
+                0.5 0 255 0 128
+                1 0 0 255 255
+          end transform
+        end clip
+      end transform
+    end transform
+  end transform
+end transform
+
+glyph 18 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 -0.176 -0.268 1 0 0
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 255 0 0 255
+              0.5 0 255 0 128
+              1 0 0 255 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 18 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 -0.176 -0.268 1 0 0
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 51 102 153 255
+              0.5 204 153 102 32
+              1 0 0 0 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 18 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 -0.176 -0.268 1 0 0
+      start transform 1 0 0 1 0 0
+        start clip glyph 1
+          start transform 1 0 0 1 0 0
+            linear gradient
+              p0 100 100
+              p1 100 900
+              colors 0
+                0 255 0 0 255
+                0.5 0 255 0 128
+                1 0 0 255 255
+          end transform
+        end clip
+      end transform
+    end transform
+  end transform
+end transform
+
+glyph 19 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0.0875 0.364 1 -72.8 -43.7
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 255 0 0 255
+              0.5 0 255 0 128
+              1 0 0 255 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 19 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0.0875 0.364 1 -72.8 -43.7
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 100 100
+            p1 100 900
+            colors 0
+              0 51 102 153 255
+              0.5 204 153 102 32
+              1 0 0 0 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 19 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 0.0875 0.364 1 -72.8 -43.7
+      start transform 1 0 0 1 0 0
+        start clip glyph 1
+          start transform 1 0 0 1 0 0
+            linear gradient
+              p0 100 100
+              p1 100 900
+              colors 0
+                0 255 0 0 255
+                0.5 0 255 0 128
+                1 0 0 255 255
+          end transform
+        end clip
+      end transform
+    end transform
+  end transform
+end transform
+
+glyph 20 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  push group
+    start transform 1 0 0 1 0 0
+      fill glyph 1 solid 255 0 0 255
+    end transform
+    push group
+      start transform 1 0 0 1 0 0
+        fill glyph 2 solid 255 255 0 128
+      end transform
+    pop group mode 5
+  pop group mode 3
+end transform
+
+glyph 20 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  push group
+    start transform 1 0 0 1 0 0
+      fill glyph 1 solid 51 102 153 255
+    end transform
+    push group
+      start transform 1 0 0 1 0 0
+        fill glyph 2 solid 255 255 255 255
+      end transform
+    pop group mode 5
+  pop group mode 3
+end transform
+
+glyph 20 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    push group
+      start transform 1 0 0 1 0 0
+        fill glyph 1 solid 255 0 0 255
+      end transform
+      push group
+        start transform 1 0 0 1 0 0
+          fill glyph 2 solid 255 255 0 128
+        end transform
+      pop group mode 5
+    pop group mode 3
+  end transform
+end transform
+
+glyph 21 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start clip rectangle 0 0 1e+03 1e+03
+    start transform 1 0 0 1 0 0
+      fill glyph 1 solid 255 0 0 255
+    end transform
+    start transform 1 0 0 1 0 0
+      start clip glyph 2
+        start transform 1 0 0 1 0 0
+          radial gradient
+            p0 500 500 radius 0
+            p1 500 500 radius 400
+            colors 1
+              0 0 0 255 255
+              1 255 255 0 128
+        end transform
+      end clip
+    end transform
+    start transform 1 0 0 1 0 0
+      fill glyph 3 solid 0 255 0 64
+    end transform
+  end clip
+end transform
+
+glyph 21 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start clip rectangle 0 0 1e+03 1e+03
+    start transform 1 0 0 1 0 0
+      fill glyph 1 solid 51 102 153 255
+    end transform
+    start transform 1 0 0 1 0 0
+      start clip glyph 2
+        start transform 1 0 0 1 0 0
+          radial gradient
+            p0 500 500 radius 0
+            p1 500 500 radius 400
+            colors 1
+              0 0 0 0 255
+              1 255 255 255 255
+        end transform
+      end clip
+    end transform
+    start transform 1 0 0 1 0 0
+      fill glyph 3 solid 204 153 102 16
+    end transform
+  end clip
+end transform
+
+glyph 21 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start clip rectangle 0 0 1e+03 1e+03
+      start transform 1 0 0 1 0 0
+        fill glyph 1 solid 255 0 0 255
+      end transform
+      start transform 1 0 0 1 0 0
+        start clip glyph 2
+          start transform 1 0 0 1 0 0
+            radial gradient
+              p0 500 500 radius 0
+              p1 500 500 radius 400
+              colors 1
+                0 0 0 255 255
+                1 255 255 0 128
+          end transform
+        end clip
+      end transform
+      start transform 1 0 0 1 0 0
+        fill glyph 3 solid 0 255 0 64
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 22 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    paint color glyph 21; acting as failed
+  end transform
+  start clip rectangle 0 0 1e+03 1e+03
+    start transform 1 0 0 1 0 0
+      fill glyph 1 solid 255 0 0 255
+    end transform
+    start transform 1 0 0 1 0 0
+      start clip glyph 2
+        start transform 1 0 0 1 0 0
+          radial gradient
+            p0 500 500 radius 0
+            p1 500 500 radius 400
+            colors 1
+              0 0 0 255 255
+              1 255 255 0 128
+        end transform
+      end clip
+    end transform
+    start transform 1 0 0 1 0 0
+      fill glyph 3 solid 0 255 0 64
+    end transform
+  end clip
+end transform
+
+glyph 22 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    paint color glyph 21; acting as failed
+  end transform
+  start clip rectangle 0 0 1e+03 1e+03
+    start transform 1 0 0 1 0 0
+      fill glyph 1 solid 51 102 153 255
+    end transform
+    start transform 1 0 0 1 0 0
+      start clip glyph 2
+        start transform 1 0 0 1 0 0
+          radial gradient
+            p0 500 500 radius 0
+            p1 500 500 radius 400
+            colors 1
+              0 0 0 0 255
+              1 255 255 255 255
+        end transform
+      end clip
+    end transform
+    start transform 1 0 0 1 0 0
+      fill glyph 3 solid 204 153 102 16
+    end transform
+  end clip
+end transform
+
+glyph 22 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 0 0 1 0 0
+      paint color glyph 21; acting as failed
+    end transform
+    start clip rectangle 0 0 1e+03 1e+03
+      start transform 1 0 0 1 0 0
+        fill glyph 1 solid 255 0 0 255
+      end transform
+      start transform 1 0 0 1 0 0
+        start clip glyph 2
+          start transform 1 0 0 1 0 0
+            radial gradient
+              p0 500 500 radius 0
+              p1 500 500 radius 400
+              colors 1
+                0 0 0 255 255
+                1 255 255 0 128
+          end transform
+        end clip
+      end transform
+      start transform 1 0 0 1 0 0
+        fill glyph 3 solid 0 255 0 64
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 23 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    paint color glyph 24; acting as failed
+  end transform
+  start transform 1 0 0 1 0 0
+    fill glyph 2 solid 0 0 255 255
+  end transform
+  start transform 1 0 0 1 0 0
+    paint color glyph 23; acting as failed
+  end transform
+end transform
+
+glyph 23 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    paint color glyph 24; acting as failed
+  end transform
+  start transform 1 0 0 1 0 0
+    fill glyph 2 solid 0 0 0 255
+  end transform
+  start transform 1 0 0 1 0 0
+    paint color glyph 23; acting as failed
+  end transform
+end transform
+
+glyph 23 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 0 0 1 0 0
+      paint color glyph 24; acting as failed
+    end transform
+    start transform 1 0 0 1 0 0
+      fill glyph 2 solid 0 0 255 255
+    end transform
+    start transform 1 0 0 1 0 0
+      paint color glyph 23; acting as failed
+    end transform
+  end transform
+end transform
+
+glyph 24 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    fill glyph 2 solid 0 0 255 255
+  end transform
+  start transform 1 0 0 1 0 0
+    paint color glyph 23; acting as failed
+  end transform
+  start transform 1 0 0 1 0 0
+    paint color glyph 24; acting as failed
+  end transform
+  start transform 1 0 0 1 0 0
+    fill glyph 2 solid 0 0 255 255
+  end transform
+end transform
+
+glyph 24 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    fill glyph 2 solid 0 0 0 255
+  end transform
+  start transform 1 0 0 1 0 0
+    paint color glyph 23; acting as failed
+  end transform
+  start transform 1 0 0 1 0 0
+    paint color glyph 24; acting as failed
+  end transform
+  start transform 1 0 0 1 0 0
+    fill glyph 2 solid 0 0 0 255
+  end transform
+end transform
+
+glyph 24 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 0 0 1 0 0
+      fill glyph 2 solid 0 0 255 255
+    end transform
+    start transform 1 0 0 1 0 0
+      paint color glyph 23; acting as failed
+    end transform
+    start transform 1 0 0 1 0 0
+      paint color glyph 24; acting as failed
+    end transform
+    start transform 1 0 0 1 0 0
+      fill glyph 2 solid 0 0 255 255
+    end transform
+  end transform
+end transform
+
+glyph 25 palette 0 slant 0
+start transform 1 0 0 1 0 0
+end transform
+
+glyph 25 palette 1 slant 0
+start transform 1 0 0 1 0 0
+end transform
+
+glyph 25 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+  end transform
+end transform
+
+glyph 26 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start clip rectangle 0 0 800 400
+    start transform 1 0 0 1 0 0
+      fill glyph 4 solid 255 255 0 128
+    end transform
+  end clip
+end transform
+
+glyph 26 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start clip rectangle 0 0 800 400
+    start transform 1 0 0 1 0 0
+      fill glyph 4 solid 255 255 255 255
+    end transform
+  end clip
+end transform
+
+glyph 26 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start clip rectangle 0 0 800 400
+      start transform 1 0 0 1 0 0
+        fill glyph 4 solid 255 255 0 128
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 27 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    fill glyph 3 solid 0 0 0 128
+  end transform
+end transform
+
+glyph 27 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    fill glyph 3 solid 0 0 0 128
+  end transform
+end transform
+
+glyph 27 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 0 0 1 0 0
+      fill glyph 3 solid 0 0 0 128
+    end transform
+  end transform
+end transform
+
+glyph 29 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    start clip glyph 1
+      start transform 1 0 0 1 0 0
+        linear gradient
+          p0 -250 -125
+          p1 500 250
+          colors 2
+            0 255 255 0 128
+            0.467 255 0 0 255
+            0.467 0 0 255 255
+            1 0 255 0 255
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 29 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    start clip glyph 1
+      start transform 1 0 0 1 0 0
+        linear gradient
+          p0 -250 -125
+          p1 500 250
+          colors 2
+            0 255 255 255 255
+            0.467 51 102 153 255
+            0.467 0 0 0 255
+            1 204 153 102 64
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 29 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          linear gradient
+            p0 -250 -125
+            p1 500 250
+            colors 2
+              0 255 255 0 128
+              0.467 255 0 0 255
+              0.467 0 0 255 255
+              1 0 255 0 255
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 30 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    start clip glyph 1
+      start transform 1 0 0 1 0 0
+        radial gradient
+          p0 300 400 radius 50
+          p1 600 500 radius 500
+          colors 2
+            0 255 0 0 0
+            0.025 0 255 0 64
+            0.05 0 0 255 128
+            0.075 255 255 0 96
+            0.1 255 0 0 255
+            0.125 0 255 0 0
+            0.15 0 0 255 64
+            0.175 255 255 0 64
+            0.2 255 0 0 191
+            0.225 0 255 0 255
+            0.25 0 0 255 0
+            0.275 255 255 0 32
+            0.3 255 0 0 128
+            0.325 0 255 0 191
+            0.35 0 0 255 255
+            0.375 255 255 0 0
+            0.4 255 0 0 64
+            0.425 0 255 0 128
+            0.45 0 0 255 191
+            0.475 255 255 0 128
+            0.5 255 0 0 0
+            0.525 0 255 0 64
+            0.55 0 0 255 128
+            0.575 255 255 0 96
+            0.6 255 0 0 255
+            0.625 0 255 0 0
+            0.65 0 0 255 64
+            0.675 255 255 0 64
+            0.7 255 0 0 191
+            0.725 0 255 0 255
+            0.75 0 0 255 0
+            0.775 255 255 0 32
+            0.8 255 0 0 128
+            0.825 0 255 0 191
+            0.85 0 0 255 255
+            0.875 255 255 0 0
+            0.9 255 0 0 64
+            0.925 0 255 0 128
+            0.95 0 0 255 191
+            0.975 255 255 0 128
+            1 255 0 0 0
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 30 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 0 0
+    start clip glyph 1
+      start transform 1 0 0 1 0 0
+        radial gradient
+          p0 300 400 radius 50
+          p1 600 500 radius 500
+          colors 2
+            0 51 102 153 0
+            0.025 204 153 102 16
+            0.05 0 0 0 128
+            0.075 255 255 255 191
+            0.1 51 102 153 255
+            0.125 204 153 102 0
+            0.15 0 0 0 64
+            0.175 255 255 255 128
+            0.2 51 102 153 191
+            0.225 204 153 102 64
+            0.25 0 0 0 0
+            0.275 255 255 255 64
+            0.3 51 102 153 128
+            0.325 204 153 102 48
+            0.35 0 0 0 255
+            0.375 255 255 255 0
+            0.4 51 102 153 64
+            0.425 204 153 102 32
+            0.45 0 0 0 191
+            0.475 255 255 255 255
+            0.5 51 102 153 0
+            0.525 204 153 102 16
+            0.55 0 0 0 128
+            0.575 255 255 255 191
+            0.6 51 102 153 255
+            0.625 204 153 102 0
+            0.65 0 0 0 64
+            0.675 255 255 255 128
+            0.7 51 102 153 191
+            0.725 204 153 102 64
+            0.75 0 0 0 0
+            0.775 255 255 255 64
+            0.8 51 102 153 128
+            0.825 204 153 102 48
+            0.85 0 0 0 255
+            0.875 255 255 255 0
+            0.9 51 102 153 64
+            0.925 204 153 102 32
+            0.95 0 0 0 191
+            0.975 255 255 255 255
+            1 51 102 153 0
+      end transform
+    end clip
+  end transform
+end transform
+
+glyph 30 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 0 0 1 0 0
+      start clip glyph 1
+        start transform 1 0 0 1 0 0
+          radial gradient
+            p0 300 400 radius 50
+            p1 600 500 radius 500
+            colors 2
+              0 255 0 0 0
+              0.025 0 255 0 64
+              0.05 0 0 255 128
+              0.075 255 255 0 96
+              0.1 255 0 0 255
+              0.125 0 255 0 0
+              0.15 0 0 255 64
+              0.175 255 255 0 64
+              0.2 255 0 0 191
+              0.225 0 255 0 255
+              0.25 0 0 255 0
+              0.275 255 255 0 32
+              0.3 255 0 0 128
+              0.325 0 255 0 191
+              0.35 0 0 255 255
+              0.375 255 255 0 0
+              0.4 255 0 0 64
+              0.425 0 255 0 128
+              0.45 0 0 255 191
+              0.475 255 255 0 128
+              0.5 255 0 0 0
+              0.525 0 255 0 64
+              0.55 0 0 255 128
+              0.575 255 255 0 96
+              0.6 255 0 0 255
+              0.625 0 255 0 0
+              0.65 0 0 255 64
+              0.675 255 255 0 64
+              0.7 255 0 0 191
+              0.725 0 255 0 255
+              0.75 0 0 255 0
+              0.775 255 255 0 32
+              0.8 255 0 0 128
+              0.825 0 255 0 191
+              0.85 0 0 255 255
+              0.875 255 255 0 0
+              0.9 255 0 0 64
+              0.925 0 255 0 128
+              0.95 0 0 255 191
+              0.975 255 255 0 128
+              1 255 0 0 0
+        end transform
+      end clip
+    end transform
+  end transform
+end transform
+
+glyph 31 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 10 20
+    start transform -4.37e-08 1 -1 -4.37e-08 0 0
+      push group
+        start transform 1 0 0 1 0 0
+          paint color glyph 20; acting as failed
+        end transform
+        push group
+          start transform 1 0 0 1 0 0
+            fill glyph 1 solid 255 0 0 255
+          end transform
+          push group
+            start transform 1 0 0 1 0 0
+              fill glyph 2 solid 255 255 0 128
+            end transform
+          pop group mode 5
+        pop group mode 3
+        push group
+          start transform 1 0 0 1 0 0
+            start clip glyph 3
+              start transform 1 0 0 1 0 0
+                sweep gradient
+                  center 500 500
+                  angles 0 6.28
+                  colors 0
+                    0 255 0 0 255
+                    0.25 0 255 0 255
+                    1 255 0 0 255
+              end transform
+            end clip
+          end transform
+        pop group mode 23
+      pop group mode 3
+    end transform
+  end transform
+end transform
+
+glyph 31 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 10 20
+    start transform -4.37e-08 1 -1 -4.37e-08 0 0
+      push group
+        start transform 1 0 0 1 0 0
+          paint color glyph 20; acting as failed
+        end transform
+        push group
+          start transform 1 0 0 1 0 0
+            fill glyph 1 solid 51 102 153 255
+          end transform
+          push group
+            start transform 1 0 0 1 0 0
+              fill glyph 2 solid 255 255 255 255
+            end transform
+          pop group mode 5
+        pop group mode 3
+        push group
+          start transform 1 0 0 1 0 0
+            start clip glyph 3
+              start transform 1 0 0 1 0 0
+                sweep gradient
+                  center 500 500
+                  angles 0 6.28
+                  colors 0
+                    0 51 102 153 255
+                    0.25 204 153 102 64
+                    1 51 102 153 255
+              end transform
+            end clip
+          end transform
+        pop group mode 23
+      pop group mode 3
+    end transform
+  end transform
+end transform
+
+glyph 31 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 0 0 1 10 20
+      start transform -4.37e-08 1 -1 -4.37e-08 0 0
+        push group
+          start transform 1 0 0 1 0 0
+            paint color glyph 20; acting as failed
+          end transform
+          push group
+            start transform 1 0 0 1 0 0
+              fill glyph 1 solid 255 0 0 255
+            end transform
+            push group
+              start transform 1 0 0 1 0 0
+                fill glyph 2 solid 255 255 0 128
+              end transform
+            pop group mode 5
+          pop group mode 3
+          push group
+            start transform 1 0 0 1 0 0
+              start clip glyph 3
+                start transform 1 0 0 1 0 0
+                  sweep gradient
+                    center 500 500
+                    angles 0 6.28
+                    colors 0
+                      0 255 0 0 255
+                      0.25 0 255 0 255
+                      1 255 0 0 255
+                end transform
+              end clip
+            end transform
+          pop group mode 23
+        pop group mode 3
+      end transform
+    end transform
+  end transform
+end transform
+
+glyph 32 palette 0 slant 0
+fill glyph 1 solid 0 0 0 255
+fill glyph 2 solid 255 255 0 128
+
+glyph 32 palette 1 slant 0
+fill glyph 1 solid 0 0 0 255
+fill glyph 2 solid 255 255 255 255
+
+glyph 32 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  fill glyph 1 solid 0 0 0 255
+  fill glyph 2 solid 255 255 0 128
+end transform
+
+glyph 33 palette 0 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 40 60
+    start transform 1 0 0 1 0 0
+      fill glyph 1 solid 0 0 255 191
+    end transform
+  end transform
+end transform
+
+glyph 33 palette 1 slant 0
+start transform 1 0 0 1 0 0
+  start transform 1 0 0 1 40 60
+    start transform 1 0 0 1 0 0
+      fill glyph 1 solid 0 0 0 191
+    end transform
+  end transform
+end transform
+
+glyph 33 palette 0 slant 0.25
+start transform 1 0 0.25 1 0 0
+  start transform 1 0 0 1 0 0
+    start transform 1 0 0 1 40 60
+      start transform 1 0 0 1 0 0
+        fill glyph 1 solid 0 0 255 191
+      end transform
+    end transform
+  end transform
+end transform
+
+glyph 1 palette 0 slant 0
+fill glyph 1 solid 0 0 0 255
+
+glyph 1 palette 1 slant 0
+fill glyph 1 solid 0 0 0 255
+

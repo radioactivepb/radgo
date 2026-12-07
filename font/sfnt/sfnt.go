@@ -236,7 +236,12 @@ func (f *Font) parseTables() error {
 	} else {
 		f.glyf, f.loca = f.tables[tag("glyf")], f.tables[tag("loca")]
 		if f.glyf == nil || f.loca == nil {
-			return fmt.Errorf("%w: glyf/loca or CFF", ErrMissing)
+			// Bitmap-only fonts, such as Noto Color Emoji, have no
+			// outlines; their glyphs load as empty outlines.
+			if !f.hasBitmaps() {
+				return fmt.Errorf("%w: glyf/loca or CFF", ErrMissing)
+			}
+			f.glyf, f.loca = nil, nil
 		}
 	}
 	f.kern = f.tables[tag("kern")]
@@ -268,6 +273,20 @@ func (f *Font) Table(t string) []byte {
 		return nil
 	}
 	return f.tables[tag(t)]
+}
+
+// HasOutlines reports whether the font has glyph outlines (glyf or CFF).
+// Bitmap-only fonts have none: every glyph loads as an empty outline, and
+// the bitmaps come from font/color.
+func (f *Font) HasOutlines() bool { return f.cff != nil || f.glyf != nil }
+
+func (f *Font) hasBitmaps() bool {
+	for _, t := range []string{"CBLC", "EBLC", "sbix", "bloc"} {
+		if f.tables[tag(t)] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // IsCFF reports whether outlines are cubic CFF charstrings rather than

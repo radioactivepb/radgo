@@ -101,30 +101,16 @@ Next, in order:
    cmap and GDEF caches, allocation-free matching and pooled buffers took
    900 characters of Latin from 250 to 100 µs (811 allocations to 4).
    PairPos class caches are the next step if it matters.
-2. **font/color** (IN PROGRESS when paused 2026-12-07 13:25 UTC): COLR v0/v1
-   + CPAL, CBDT/CBLC, sbix, as a port of HarfBuzz main's OT/Color and
-   hb-paint. API: `Font.Paint(g, Painter, *PaintOptions) bool` where
-   Painter mirrors hb_paint_funcs_t (transforms, clip glyph/rect, color,
-   fill glyph, image, linear/radial/sweep gradients, groups with
-   composite mode); plus Palette/PaletteFlags/Layers/IsColorGlyph and an
-   Extents port of hb-paint-extents. Variations ignored (default instance).
-   A draft (color.go, data.go, paint.go; colr.go and bitmap.go not yet
-   written, does not build) is saved in the project files as
-   radlib-wip/font-color-draft.tar.gz, not in the repo.
-   Remaining: colr.go (paint dispatch for formats 1-32, ClipList,
-   BaseGlyphList/LayerList, v0 records), bitmap.go (CBLC strike choice,
-   index formats 1/2/3/5, PNG formats 17/18/19, sbix strikes with dupe),
-   boundedPainter + extents painter, font/sfnt accepting bitmap-only fonts
-   (no glyf/loca/CFF but CBLC/sbix present; add HasOutlines), then tests.
-   Oracle: HarfBuzz main's test/api/results-paint traces (test-paint.c
-   prints them; fonts in test/api/fonts: test_glyphs-glyf_colr_1.ttf,
-   bad_colrv1.ttf, RocherColorGX.abc.ttf, cbdt-format19-*.ttf, sbix*.ttf).
-   Clone with `git clone --depth 1 --filter=blob:none --sparse
-   https://github.com/harfbuzz/harfbuzz` then `git sparse-checkout set src
-   test/api` (works through the sandbox proxy). Port hb_paint_bounded,
-   hb_decycler (done in draft), budgets (1<<24 per glyph, 16 per colour
-   stop), depth 64, edges 16384. Message the radui thread with the API
-   when it lands.
+2. **font/color**: DONE 2026-12-07. COLR v0/v1 + CPAL, CBDT/CBLC, sbix,
+   a port of HarfBuzz main's OT/Color and hb-paint (Painter mirrors
+   hb_paint_funcs_t; Extents ports hb-paint-extents; hb_paint_bounded and
+   hb_decycler ported; limits as HarfBuzz). font/sfnt now opens
+   bitmap-only fonts (HasOutlines). Verified: 27/29 HarfBuzz main
+   results-paint traces (2 CFF2 skipped; TestHarfBuzzPaint runs when
+   RADLIB_HB_API points at harfbuzz/test/api, sparse clone with
+   `git sparse-checkout set src test/api`), test-ot-color CBDT vectors,
+   uharfbuzz goldens from testdata/gen.py. Gaps: SVG table, variations,
+   non-PNG bitmaps.
 3. **image/icc**: ICC profile parsing and transforms to sRGB (matrix/TRC
    and LUT-based v2/v4 profiles), for JPEG/PNG/WebP embedded profiles.
    Verify against LittleCMS through Pillow's ImageCms.

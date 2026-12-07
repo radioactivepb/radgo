@@ -383,8 +383,9 @@ useful under a headless compositor.
   into Go, which `sys/ffi` can't do.
 - **Shaping.** Text is shaped with `radlib-go/font/shape`, a HarfBuzz
   port that covers the complex scripts too (Arabic, Indic, Khmer,
-  Myanmar, the Universal Shaping Engine scripts). Text is shaped about 2x slower than before shaping, around 0.4 µs a
-  character when wrapping. Line breaking measures text in blocks, so a
+  Myanmar, the Universal Shaping Engine scripts). Wrapping costs about
+  0.3 µs a character, 1.6x what plain cmap lookups and pair kerning
+  cost. Line breaking measures text in blocks, so a
   ligature or kern across a block edge can move a break by a fraction
   of a pixel; each line is then shaped whole.
 - **Fonts.** No colour emoji (CBDT, sbix, COLR), no CFF2, and variable

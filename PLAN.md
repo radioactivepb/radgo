@@ -258,9 +258,7 @@ Done and on main, each with tests:
 
 1. Damage follow-up: scrolling by copying pixels (damage is a list of
    up to eight rectangles since round 2).
-2. Colour emoji once radlib-go `font/color` lands; Indic and other
-   complex scripts as `font/shape` gains their shapers (nothing to do
-   here).
+2. Colour emoji once radlib-go `font/color` lands.
 3. macOS: run everything on a Mac; IME, drag and drop and accessibility
    need C-to-Go callbacks in `sys/ffi`.
 4. Accessibility follow-ups: per-character extents and soft-wrapped

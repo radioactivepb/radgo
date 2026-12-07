@@ -382,9 +382,8 @@ useful under a headless compositor.
   drag and drop or accessibility yet, because those need AppKit to call
   into Go, which `sys/ffi` can't do.
 - **Shaping.** Text is shaped with `radlib-go/font/shape`, a HarfBuzz
-  port. Its Indic, Khmer, Myanmar and Universal shapers are not done yet,
-  so those scripts use the default shaper and do not reorder correctly.
-  Text is shaped about 2x slower than before shaping, around 0.4 µs a
+  port that covers the complex scripts too (Arabic, Indic, Khmer,
+  Myanmar, the Universal Shaping Engine scripts). Text is shaped about 2x slower than before shaping, around 0.4 µs a
   character when wrapping. Line breaking measures text in blocks, so a
   ligature or kern across a block edge can move a break by a fraction
   of a pixel; each line is then shaped whole.

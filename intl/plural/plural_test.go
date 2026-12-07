@@ -68,7 +68,7 @@ func TestSamples(t *testing.T) {
 }
 
 // TestAgainstICU compares with Intl.PluralRules in Node 22 (ICU 78.3,
-// CLDR 48); see testdata/node_plural.js.
+// CLDR 48.2); see testdata/node_plural.js.
 func TestAgainstICU(t *testing.T) {
 	f, err := os.Open("testdata/node-icu78.tsv.gz")
 	if err != nil {

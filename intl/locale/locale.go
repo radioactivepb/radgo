@@ -2,7 +2,7 @@
 // identifiers (UTS #35, as used by ECMA-402 Intl): BCP 47 syntax with
 // Unicode extensions, CLDR alias replacement, likely subtags (Maximize and
 // Minimize), parent locales for data fallback, and lookup matching.
-// Data is CLDR 48.
+// Data is CLDR 48.2.
 package locale
 
 import (

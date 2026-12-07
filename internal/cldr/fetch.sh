@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# fetch.sh DIR: download the CLDR 48 JSON files the intl/ generators read,
+# fetch.sh DIR: download the CLDR 48.2 JSON files the intl/ generators read,
 # from the unicode-org/cldr-json mirror (cldr.unicode.org is not reachable
-# from every build machine). Locales: every "full" locale whose language
-# has modern coverage, plus und (root).
+# from every build machine). Locales: every "full" locale (roughly the set
+# ICU ships), plus und (root).
 set -euo pipefail
 dir=${1:?usage: fetch.sh DIR}
-ver=48.0.0
+ver=48.2.0
 base=https://raw.githubusercontent.com/unicode-org/cldr-json/$ver/cldr-json
 mkdir -p "$dir/supplemental" "$dir/main"
 supp=(likelySubtags plurals ordinals numberingSystems currencyData parentLocales
@@ -21,7 +21,7 @@ import json, sys
 d = sys.argv[1]
 cov = json.load(open(d + "/coverageLevels.json"))["coverageLevels"]
 full = json.load(open(d + "/availableLocales.json"))["availableLocales"]["full"]
-out = [l for l in full if cov.get(l) == "modern" or cov.get(l.split("-")[0]) == "modern"]
+out = full
 print("\n".join(["und"] + out))
 PY
 )
@@ -32,3 +32,7 @@ for loc in $locales; do
     echo "$base/${pf%%:*}/main/$loc/${pf##*:}.json $dir/main/$loc/${pf##*:}.json"
   done
 done | xargs -P 16 -n 2 sh -c 'curl -fsSL -o "$1" "$0" || echo "missing $0" >&2'
+mkdir -p "$dir/bcp47"
+for f in calendar collation currency measure number timezone transform transform-destination transform_hybrid transform_ime transform_keyboard transform_mt transform_private_use variant; do
+  curl -fsSL -o "$dir/bcp47/$f.json" "$base/cldr-bcp47/bcp47/$f.json" || echo "missing bcp47/$f" >&2
+done

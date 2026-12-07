@@ -7,12 +7,12 @@ import (
 	"testing"
 )
 
-// knownDiffs are tags where CLDR 48's JSON data, which this package uses,
+// knownDiffs are tags where CLDR 48.2's JSON data, which this package uses,
 // differs from the alias data built into ICU 78.
 var knownDiffs = map[string]bool{
-	"tw": true, "sgn-NO": true, "bh": true, // CLDR 48 aliases tw->ak, sgn-NO->nsi, bh->bho
+	"tw": true, "sgn-NO": true, "bh": true, // CLDR 48.2 aliases tw->ak, sgn-NO->nsi, bh->bho
 	"en-u-tz-cst6cdt": true, "en-u-tz-est5edt": true, // POSIX zones deprecated
-	"en-u-tz-mst7mdt": true, "en-u-tz-pst8pdt": true, // in CLDR 48 bcp47 data
+	"en-u-tz-mst7mdt": true, "en-u-tz-pst8pdt": true, // in CLDR 48.2 bcp47 data
 }
 
 // icuMinimizeQuirk reports tags ICU returns unchanged from minimize: "und"
@@ -30,7 +30,7 @@ type nodeCase struct {
 	Err   bool   `json:"err"`
 }
 
-// TestAgainstICU compares with Node 22's Intl (ICU 78.3, CLDR 48):
+// TestAgainstICU compares with Node 22's Intl (ICU 78.3, CLDR 48.2):
 // Intl.getCanonicalLocales and Intl.Locale maximize/minimize over every
 // alias and likely-subtags key plus random combinations. The expected
 // values were generated with testdata/node_locale.js.

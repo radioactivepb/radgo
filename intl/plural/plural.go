@@ -1,6 +1,6 @@
 // Package plural selects CLDR plural categories (UTS #35 Part 3 "Language
 // Plural Rules"), cardinal and ordinal, from a number's decimal form, and
-// resolves plural ranges. Data is CLDR 48.
+// resolves plural ranges. Data is CLDR 48.2.
 package plural
 
 import (

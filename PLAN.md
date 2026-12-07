@@ -233,6 +233,9 @@ Done and on main, each with tests:
   group opacity and blending, Gaussian `Blur`, `BlurMask` and
   `DrawShadow`. Widget shadows are real blurred masks, cached by size;
   the damage overflow margin grew to 32 for them.
+- **Window state:** `SetMaximized`, `SetFullscreen`, `Minimize`,
+  `State` and `StateEvent` on Wayland (xdg_toplevel) and macOS (zoom,
+  full screen, miniaturize). Checked against Weston and sway.
 - **Testing:** `internal/wltest` drives sway headless with a virtual
   pointer, a fake input method and wlr-screencopy; e2e tests run with
   `RADUI_E2E=1`.

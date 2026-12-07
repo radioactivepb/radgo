@@ -549,7 +549,30 @@ func (cw *cocoaWindow) sync() {
 		cw.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
 		w.frameReady = true
 	}
+	const styleFullScreen = 1 << 14 // NSWindowStyleMaskFullScreen
+	full := cw.win.SendUint("styleMask")&styleFullScreen != 0
+	w.setState(WindowState{
+		Maximized:  !full && cw.win.SendBool("isZoomed"),
+		Fullscreen: full,
+		Minimized:  cw.win.SendBool("isMiniaturized"),
+	})
 }
+
+func (cw *cocoaWindow) setMaximized(on bool) {
+	if cw.win.SendBool("isZoomed") != on {
+		cw.win.Send("zoom:", darwin.ID(0))
+	}
+	cw.sync()
+}
+
+func (cw *cocoaWindow) setFullscreen(on bool) {
+	const styleFullScreen = 1 << 14
+	if (cw.win.SendUint("styleMask")&styleFullScreen != 0) != on {
+		cw.win.Send("toggleFullScreen:", darwin.ID(0))
+	}
+}
+
+func (cw *cocoaWindow) minimize() { cw.win.Send("miniaturize:", darwin.ID(0)) }
 
 // pos returns the event's location in content coordinates, top-left
 // origin, and whether it is inside the content.

@@ -30,6 +30,21 @@ type FocusEvent struct {
 	Focused bool
 }
 
+// WindowState is how the window manager is showing a window.
+type WindowState struct {
+	Maximized  bool
+	Fullscreen bool
+	Tiled      bool // docked against screen edges by a tiling layout
+	Minimized  bool // macOS only: Wayland does not report it
+}
+
+// StateEvent reports that the window's state changed, by the user or
+// after SetMaximized, SetFullscreen or Minimize.
+type StateEvent struct {
+	Window *Window
+	State  WindowState
+}
+
 // KeyEvent reports a key press, release or auto-repeat. Keys still down
 // when the window loses focus are reported released before the
 // FocusEvent, and a release whose press happened before the window had
@@ -178,6 +193,7 @@ func (e CloseEvent) Target() *Window   { return e.Window }
 func (e ResizeEvent) Target() *Window  { return e.Window }
 func (e ScaleEvent) Target() *Window   { return e.Window }
 func (e FocusEvent) Target() *Window   { return e.Window }
+func (e StateEvent) Target() *Window   { return e.Window }
 func (e KeyEvent) Target() *Window     { return e.Window }
 func (e TextEvent) Target() *Window    { return e.Window }
 func (e PointerEvent) Target() *Window { return e.Window }

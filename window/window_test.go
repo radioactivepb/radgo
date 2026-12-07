@@ -45,6 +45,9 @@ func (f *fakeWindow) present(*gfx.Rect) error          { f.presents++; return ni
 func (f *fakeWindow) framebufferAge() int              { return 0 }
 func (f *fakeWindow) setTitle(string)                  {}
 func (f *fakeWindow) setCursor(Cursor)                 {}
+func (f *fakeWindow) setMaximized(on bool)             { f.w.setState(WindowState{Maximized: on}) }
+func (f *fakeWindow) setFullscreen(on bool)            { f.w.setState(WindowState{Fullscreen: on}) }
+func (f *fakeWindow) minimize()                        {}
 func (f *fakeWindow) close()                           { f.closed = true }
 func (f *fakeWindow) pending() bool                    { return false }
 func (f *fakeWindow) acceptDrop(string)                {}

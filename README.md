@@ -171,6 +171,15 @@ buttons, drag to move, double-click to maximize, a right-click window
 menu, resize borders with matching cursors, and a soft shadow. The app
 does not see any of it. Its framebuffer is the content area only.
 
+### Window state
+
+`Window.SetMaximized`, `SetFullscreen` and `Minimize` ask the desktop
+for a state, and `Window.State` reports what it granted (maximized,
+fullscreen, tiled, minimized on macOS). Each change arrives as a
+`StateEvent`, followed by a `ResizeEvent` when the size changes. The
+desktop may refuse: tiling compositors such as sway ignore maximize.
+Wayland has no way to read back "minimized".
+
 ## Widgets
 
 ```go
@@ -361,7 +370,7 @@ useful under a headless compositor.
 - **Fonts.** No colour emoji (CBDT, sbix, COLR), no CFF2, and variable
   fonts render their default instance.
 - **Window.** No touch or tablet input, popups or child windows (menus
-  and tooltips are drawn inside the window), or fullscreen API yet.
+  and tooltips are drawn inside the window).
 - **Damage.** The widget root tracks one damaged rectangle per frame, so
   two small changes far apart repaint the box around both. Widgets that
   paint their hover state implement `widget.HoverPainter`; the root

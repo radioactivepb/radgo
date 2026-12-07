@@ -190,6 +190,7 @@ type Window struct {
 	title         string
 	focused       bool
 	closed        bool
+	state         WindowState
 	frameReady    bool
 }
 
@@ -357,6 +358,40 @@ func (w *Window) Close() {
 }
 
 // Closed reports whether Close was called.
+// State returns how the window manager is showing the window.
+func (w *Window) State() WindowState { return w.state }
+
+// SetMaximized asks the window manager to maximize or restore the
+// window. It may refuse; a StateEvent reports what happened.
+func (w *Window) SetMaximized(on bool) {
+	if !w.closed {
+		w.be.setMaximized(on)
+	}
+}
+
+// SetFullscreen asks for the window to fill its screen without
+// decorations, or to leave fullscreen. A StateEvent reports the result.
+func (w *Window) SetFullscreen(on bool) {
+	if !w.closed {
+		w.be.setFullscreen(on)
+	}
+}
+
+// Minimize asks for the window to be hidden to the dock or task bar.
+func (w *Window) Minimize() {
+	if !w.closed {
+		w.be.minimize()
+	}
+}
+
+// setState records a state the backend saw and reports a change.
+func (w *Window) setState(s WindowState) {
+	if s != w.state {
+		w.state = s
+		w.app.push(StateEvent{w, s})
+	}
+}
+
 func (w *Window) Closed() bool { return w.closed }
 
 func (a *App) fail(err error) {
@@ -384,6 +419,9 @@ type windowBackend interface {
 	present(damage *gfx.Rect) error // nil: everything changed
 	setTitle(string)
 	setCursor(Cursor)
+	setMaximized(bool)
+	setFullscreen(bool)
+	minimize()
 	pending() bool
 	acceptDrop(mime string)
 	textInput(spec *TextInputSpec) // nil disables

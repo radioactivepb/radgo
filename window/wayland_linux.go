@@ -371,6 +371,24 @@ func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	return ww, nil
 }
 
+func (ww *wlWindow) setMaximized(on bool) {
+	if on {
+		ww.top.SetMaximized()
+	} else {
+		ww.top.UnsetMaximized()
+	}
+}
+
+func (ww *wlWindow) setFullscreen(on bool) {
+	if on {
+		ww.top.SetFullscreen(nil)
+	} else {
+		ww.top.UnsetFullscreen()
+	}
+}
+
+func (ww *wlWindow) minimize() { ww.top.SetMinimized() }
+
 func (ww *wlWindow) applyConfigure() {
 	w := ww.w
 	first := !ww.configured
@@ -386,6 +404,7 @@ func (ww *wlWindow) applyConfigure() {
 		ww.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
 	}
 	w.frameReady = true // decorations may need redrawing too
+	w.setState(WindowState{Maximized: ww.maximized, Fullscreen: ww.fullscreen, Tiled: ww.tiled})
 	ww.sendMinSize()
 	m := ww.marginW()
 	ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(w.width), int32(w.height+ww.titleH()))

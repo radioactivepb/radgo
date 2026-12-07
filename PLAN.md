@@ -112,7 +112,7 @@ involved.
   filtering.
 - `Canvas` interface implemented by `*Surface`.
 
-### Phase 2: Wayland input and output
+### Phase 2: Wayland input and output (done, except the binding generator)
 - `wl_seat`, `wl_pointer` (enter, leave, motion, button, axis, frame),
   `wl_keyboard` (keymap fd, enter, leave, key, modifiers, repeat info).
 - `xkb` keymap parser: keycodes, types, symbols, compat enough for
@@ -123,11 +123,25 @@ involved.
 - Binding generator over the protocol XML if the hand-written bindings
   start to sprawl.
 
-### Phase 3: `window` on Wayland
-- `App`, `Window`, `Options`, events (`KeyEvent`, `CharEvent`, pointer
-  events, `ResizeEvent`, `ScaleEvent`, `CloseEvent`, `FocusEvent`).
-- Framebuffer living in shm, `Present` with damage, frame pacing.
-- Example matching the API sketch above.
+### Phase 3: `window` on Wayland (done)
+- `App`, `Window`, `Options`, events (`KeyEvent`, `TextEvent`,
+  `PointerEvent`, `ButtonEvent`, `ScrollEvent`, `ResizeEvent`,
+  `ScaleEvent`, `CloseEvent`, `FocusEvent`).
+- Framebuffer living directly in shm (up to three buffers), `Present`
+  paced by frame callbacks so `Poll` sleeps until the next frame is due.
+- Integer and fractional scale (fractional-scale-v1 plus viewporter),
+  key repeat, server-side decorations where offered, cursor-shape-v1 with
+  a drawn fallback arrow.
+- `examples/demo` matches the API sketch above.
+
+### Phase 3b: client-side decorations
+- GNOME (mutter) and Weston do not offer xdg-decoration, so windows there
+  have no title bar. Draw our own: a title bar with close, maximize and
+  minimize, interactive move and resize edges, using `gfx`, in a
+  subsurface so the app's framebuffer stays content-only. Title text
+  needs phase 5, so start with buttons only.
+- Damage regions from the app (`PresentRect`) instead of full-frame
+  damage.
 
 ### Phase 4: macOS
 - `platform/darwin`: objc runtime (`objc_getClass`, `sel_registerName`,

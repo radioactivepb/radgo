@@ -14,12 +14,14 @@ and roadmap.
 | `platform/wayland` | Working | Wayland client speaking the wire protocol over a Unix socket: message encoding, fd passing, object ids, roundtrips, and hand-written bindings for the core objects and xdg-shell. Seat, pointer, keyboard, output, fractional scale, viewporter, xdg-decoration and cursor-shape. Shared memory comes from `radlib-go/memfd`. |
 | `platform/xkb` | Working | XKB keymap parser and keyboard state: keysyms, levels, groups, virtual modifiers, Caps Lock and Control transformations, text output. Golden-tested against libxkbcommon for us, de, fr and us+ru. |
 | `platform/darwin` | Planned | Objective-C runtime bridge over `radlib-go/ffi`, then AppKit. |
-| `window` | Planned | One cross-platform window and event API. |
+| `window` | Working on Wayland | One cross-platform window and event API: explicit poll loop, CPU framebuffer in shared memory, keyboard (with layouts and repeat), pointer, scroll, HiDPI including fractional scale. macOS backend is phase 4. No client-side decorations yet. |
 | `text` | Planned | Glyph rendering, shaping and line breaking over `radlib-go/sfnt` and `radlib-go/unicode`. |
 
 ## Examples
 
+    go run ./examples/demo                   # the API sketch: window, events, drawing
     go run ./examples/gfxdemo -o demo.png    # headless gfx sample
+    go run ./examples/wlinfo                 # list Wayland globals, outputs and seats
     go run ./examples/wlsolid                # Wayland window, colour-cycling framebuffer
     go run ./examples/wlsolid -frames 120
 

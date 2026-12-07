@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 	"syscall"
+	"time"
 )
 
 // Object is a protocol object known to a Conn.
@@ -222,6 +223,36 @@ func (c *Conn) Dispatch() error {
 		return err
 	}
 	return c.dispatchBuffered()
+}
+
+// DispatchTimeout waits up to timeout for events and dispatches every
+// complete event that arrived. A zero timeout only handles what is
+// already readable; a negative one waits indefinitely. It reports whether
+// anything was read.
+func (c *Conn) DispatchTimeout(timeout time.Duration) (bool, error) {
+	if c.err != nil {
+		return false, c.err
+	}
+	var deadline time.Time
+	if timeout >= 0 {
+		deadline = time.Now().Add(timeout)
+		if timeout == 0 {
+			deadline = time.Unix(1, 0) // already past: poll without blocking
+		}
+	}
+	if err := c.uc.SetReadDeadline(deadline); err != nil {
+		return false, err
+	}
+	err := c.read()
+	c.uc.SetReadDeadline(time.Time{})
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return false, nil
+	}
+	if err != nil {
+		c.err = err
+		return false, err
+	}
+	return true, c.dispatchBuffered()
 }
 
 func (c *Conn) dispatchBuffered() error {

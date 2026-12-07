@@ -1,0 +1,253 @@
+package window
+
+import (
+	"errors"
+	"iter"
+	"time"
+
+	"git.radon.win/radon/radui-go/gfx"
+)
+
+// ErrUnsupported is returned on platforms without a backend.
+var ErrUnsupported = errors.New("window: platform not supported")
+
+// Options configure a new window. Sizes are in logical units, which the
+// window's Scale converts to device pixels.
+type Options struct {
+	Title  string
+	Width  int // default 640
+	Height int // default 480
+	// AppID identifies the application to the desktop (Wayland app_id,
+	// used to match a .desktop file).
+	AppID               string
+	MinWidth, MinHeight int
+	MaxWidth, MaxHeight int // 0 means unlimited
+}
+
+// App owns the connection to the window system and every window opened
+// through it. Create one with NewApp, and use it from one goroutine; on
+// macOS that must be the main goroutine.
+type App struct {
+	be      backend
+	err     error
+	windows []*Window
+	queue   []Event
+	closed  bool
+}
+
+// NewApp connects to the window system. A connection error is reported by
+// Err and by the first NewWindow call, and Running then returns false.
+func NewApp() *App {
+	a := &App{}
+	a.be, a.err = newBackend(a)
+	return a
+}
+
+// Err returns the first fatal error, such as a lost connection.
+func (a *App) Err() error { return a.err }
+
+// Running reports whether the app should keep looping: it has a working
+// connection and at least one open window.
+func (a *App) Running() bool {
+	if a.err != nil || a.closed {
+		return false
+	}
+	return len(a.windows) > 0
+}
+
+// NewWindow opens a window.
+func (a *App) NewWindow(o Options) (*Window, error) {
+	if a.err != nil {
+		return nil, a.err
+	}
+	if o.Width <= 0 {
+		o.Width = 640
+	}
+	if o.Height <= 0 {
+		o.Height = 480
+	}
+	w := &Window{app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title}
+	wb, err := a.be.newWindow(w, o)
+	if err != nil {
+		return nil, err
+	}
+	w.be = wb
+	a.windows = append(a.windows, w)
+	return w, nil
+}
+
+// Poll returns the events that are ready. When nothing is pending it
+// waits until something happens: input, a window change, or a window
+// becoming ready for its next frame after Present. Use it as
+//
+//	for ev := range app.Poll() { ... }
+func (a *App) Poll() iter.Seq[Event] {
+	return a.PollTimeout(-1)
+}
+
+// PollTimeout is Poll with a limit on how long it waits; a negative
+// timeout waits indefinitely and zero never waits.
+func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
+	if a.err == nil && !a.closed && len(a.queue) == 0 && !a.frameDue() {
+		if err := a.be.wait(timeout); err != nil && a.err == nil {
+			a.err = err
+		}
+	} else if a.err == nil && !a.closed {
+		if err := a.be.wait(0); err != nil && a.err == nil {
+			a.err = err
+		}
+	}
+	for _, w := range a.windows {
+		w.frameReady = false
+	}
+	evs := a.queue
+	a.queue = nil
+	return func(yield func(Event) bool) {
+		for i, e := range evs {
+			if !yield(e) {
+				a.queue = append(evs[i+1:len(evs):len(evs)], a.queue...)
+				return
+			}
+		}
+	}
+}
+
+func (a *App) frameDue() bool {
+	for _, w := range a.windows {
+		if w.frameReady {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) push(e Event) { a.queue = append(a.queue, e) }
+
+// Close closes every window and the connection.
+func (a *App) Close() {
+	for len(a.windows) > 0 {
+		a.windows[0].Close()
+	}
+	if a.be != nil && !a.closed {
+		a.be.close()
+	}
+	a.closed = true
+}
+
+// Window is a top-level window with a CPU framebuffer.
+type Window struct {
+	app           *App
+	be            windowBackend
+	width, height int     // logical size
+	scale         float64 // device pixels per logical unit
+	title         string
+	focused       bool
+	closed        bool
+	frameReady    bool
+}
+
+// Size returns the window's content size in logical units.
+func (w *Window) Size() (width, height int) { return w.width, w.height }
+
+// Scale returns how many device pixels make one logical unit. It may be
+// fractional, for example 1.25.
+func (w *Window) Scale() float64 { return w.scale }
+
+// FramebufferSize returns the content size in device pixels.
+func (w *Window) FramebufferSize() (width, height int) {
+	return scaled(w.width, w.scale), scaled(w.height, w.scale)
+}
+
+func scaled(v int, s float64) int { return int(float64(v)*s + 0.5) }
+
+// Focused reports whether the window has keyboard focus.
+func (w *Window) Focused() bool { return w.focused }
+
+// Title returns the window title.
+func (w *Window) Title() string { return w.title }
+
+// SetTitle changes the window title.
+func (w *Window) SetTitle(t string) {
+	if w.closed {
+		return
+	}
+	w.title = t
+	w.be.setTitle(t)
+}
+
+// SetCursor changes the pointer image while it is over the window.
+func (w *Window) SetCursor(c Cursor) {
+	if !w.closed {
+		w.be.setCursor(c)
+	}
+}
+
+// Framebuffer returns the surface to draw the next frame into, sized in
+// device pixels (FramebufferSize). Its contents are an earlier frame, so
+// redraw everything you need. It stays valid until Present.
+func (w *Window) Framebuffer() *gfx.Surface {
+	if w.closed {
+		return gfx.NewSurface(0, 0)
+	}
+	fb, err := w.be.framebuffer()
+	if err != nil {
+		w.app.fail(err)
+		return gfx.NewSurface(0, 0)
+	}
+	return fb
+}
+
+// Present shows the framebuffer. The window becomes ready for another
+// frame when the compositor asks for one, which wakes Poll.
+func (w *Window) Present() error {
+	if w.closed {
+		return nil
+	}
+	if err := w.be.present(); err != nil {
+		w.app.fail(err)
+		return err
+	}
+	return nil
+}
+
+// Close closes the window. Running becomes false when the last one closes.
+func (w *Window) Close() {
+	if w.closed {
+		return
+	}
+	w.closed = true
+	w.be.close()
+	ws := w.app.windows
+	for i, x := range ws {
+		if x == w {
+			w.app.windows = append(ws[:i:i], ws[i+1:]...)
+			break
+		}
+	}
+}
+
+// Closed reports whether Close was called.
+func (w *Window) Closed() bool { return w.closed }
+
+func (a *App) fail(err error) {
+	if a.err == nil {
+		a.err = err
+	}
+}
+
+// backend is one platform's implementation.
+type backend interface {
+	newWindow(w *Window, o Options) (windowBackend, error)
+	// wait dispatches platform events, waiting up to timeout (negative:
+	// indefinitely) when nothing is pending.
+	wait(timeout time.Duration) error
+	close()
+}
+
+type windowBackend interface {
+	framebuffer() (*gfx.Surface, error)
+	present() error
+	setTitle(string)
+	setCursor(Cursor)
+	close()
+}

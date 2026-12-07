@@ -356,6 +356,19 @@ func (x *extractor) symlink(name, target string) error {
 	if t == "" || strings.HasPrefix(t, "/") || !filepath.IsLocal(filepath.FromSlash(path.Join(path.Dir(name), t))) {
 		return fmt.Errorf("%w: symlink %s -> %s", ErrUnsafePath, name, target)
 	}
+	// ".." may only lead the target. After a named component the real
+	// location can differ from the lexical one (the component may be a
+	// link that points upward), so "a/b/up/.." could leave the destination
+	// although it cleans to "a/b".
+	down := false
+	for _, part := range strings.Split(t, "/") {
+		if part == ".." && down {
+			return fmt.Errorf("%w: symlink %s -> %s", ErrUnsafePath, name, target)
+		}
+		if part != "" && part != "." && part != ".." {
+			down = true
+		}
+	}
 	if err := x.mkdirAll(path.Dir(name)); err != nil {
 		return err
 	}

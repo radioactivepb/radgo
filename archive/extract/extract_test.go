@@ -99,6 +99,9 @@ func TestUnsafeEntries(t *testing.T) {
 		// A symlink pointing out, then a file written through it.
 		{{name: "out", link: "../", typ: tar.TypeSymlink}, {name: "out/evil", body: "x", typ: tar.TypeReg}},
 		{{name: "h", link: "../outside", typ: tar.TypeLink}},
+		// A link up to the destination itself, then a link whose target
+		// cleans to "a/b" but really resolves to the destination's parent.
+		{{name: "a/b/s", link: "../..", typ: tar.TypeSymlink}, {name: "e", link: "a/b/s/..", typ: tar.TypeSymlink}},
 	}
 	for i, es := range cases {
 		parent := t.TempDir()

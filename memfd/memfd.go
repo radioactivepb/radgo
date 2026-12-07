@@ -7,6 +7,7 @@ package memfd
 
 import (
 	"fmt"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -42,6 +43,12 @@ func Create(name string, size int) (*File, error) {
 // Open calls memfd_create and returns the raw descriptor, unsized and
 // unmapped.
 func Open(name string, flags int) (int, error) {
+	if sysMemfdCreate == 0 {
+		return -1, fmt.Errorf("memfd: memfd_create: %w", syscall.ENOSYS)
+	}
+	if strings.IndexByte(name, 0) >= 0 {
+		return -1, fmt.Errorf("memfd: memfd_create: %w", syscall.EINVAL)
+	}
 	b := append([]byte(name), 0)
 	fd, _, errno := syscall.Syscall(sysMemfdCreate, uintptr(unsafe.Pointer(&b[0])), uintptr(flags), 0)
 	if errno != 0 {

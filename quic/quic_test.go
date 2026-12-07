@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"encoding/hex"
+	"math"
 	"math/rand/v2"
 	"net"
 	"testing"
@@ -235,7 +236,7 @@ func testConn() *Conn {
 		c.spaces[i] = newSpace(i)
 	}
 	c.rtt.init()
-	c.cwnd, c.ssthresh = initialCwnd, 1<<62
+	c.cwnd, c.ssthresh = initialCwnd, math.MaxInt
 	c.tls = tls.QUICClient(&tls.QUICConfig{TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13}})
 	c.peer = &transportParams{ackDelayExponent: 3, maxStreamDataBidiR: 1 << 20}
 	c.peerMaxBidi, c.peerMaxData = 10, 1<<20

@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"errors"
+	"math"
 	"net"
 	"sync"
 	"time"
@@ -185,7 +186,7 @@ func Dial(ctx context.Context, pc net.Conn, tlsConf *tls.Config, cfg *Config) (*
 	ck, sk := initialKeys(c.odcid)
 	c.spaces[spaceInitial].sendKeys, c.spaces[spaceInitial].recvKeys = ck, sk
 	c.rtt.init()
-	c.cwnd, c.ssthresh = initialCwnd, 1<<62
+	c.cwnd, c.ssthresh = initialCwnd, math.MaxInt
 	c.recvMaxData = connWindow
 	c.maxIncomingUni = c.cfg.MaxIncomingUniStreams
 	c.idleTimeout = c.cfg.MaxIdleTimeout

@@ -111,14 +111,21 @@ Next, in order:
    `git sparse-checkout set src test/api`), test-ot-color CBDT vectors,
    uharfbuzz goldens from testdata/gen.py. Gaps: SVG table, variations,
    non-PNG bitmaps.
-3. **image/icc**: ICC profile parsing and transforms to sRGB (matrix/TRC
-   and LUT-based v2/v4 profiles), for JPEG/PNG/WebP embedded profiles.
-   Verify against LittleCMS through Pillow's ImageCms.
-4. **image/avif**: later.
+3. **image/icc**: DONE 2026-12-07. Port of LittleCMS 2 (master): v2/v4
+   matrix/TRC and lut8/lut16/mAB/mBA profiles, any device space, XYZ/Lab
+   PCS, four intents, black point detection and compensation, built-in
+   sRGB/Lab profiles, Float/Bytes/Words/Image, ToSRGB. Verified with a C
+   harness over LittleCMS master (testdata/lcmsh.c; RADLIB_LCMS=<binary>
+   RADLIB_ICC_DIR=<profiles> RADLIB_ICC_ALLPAIRS=1 go test -run LittleCMS):
+   21,600 transforms within 2e-4. Pillow 13 bundles LittleCMS 2.19, which
+   has the black point neutrality bug fixed on master in 6a5a890, so
+   ibm-t61.icc perceptual/saturation differ from Pillow by up to 8 levels.
+   Next: DToBx/BToDx (mpet) float tags; named colour and v5 are not planned.
+4. **image/avif**: next after the float ICC tags.
 
 Known gaps: image/jpeg cannot decode arithmetic-coded or 12-bit JPEGs
-(jpegmeta reports them); APNG and GIF composite in 8-bit sRGB without
-colour management until image/icc lands.
+(jpegmeta reports them). apng/gifanim/webp return the ICC bytes; callers
+apply them with icc.ToSRGB.
 
 ## Round 2: compression and archives (2026-12-07)
 

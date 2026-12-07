@@ -166,6 +166,7 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 | `image/apng` | Animated PNG: frames, disposal, blending and colour chunks, decoded through the standard library's `image/png`. Falls back to the default image when the animation chunks are broken, as browsers do. |
 | `image/exif` | Reads EXIF tags (IFD0, Exif, GPS, Interop, thumbnail IFD) and rotates or mirrors an image for its Orientation tag. |
 | `image/gifanim` | Animated GIF into the `image/anim` model. Pixels come from the standard library's `image/gif`; this package adds the leniency Firefox shows (truncated files, frames past the screen, missing or short palettes, disposal 4). |
+| `image/icc` | ICC colour profiles (v2 and v4): matrix/TRC and LUT-based profiles of any colour space, all four rendering intents, black point compensation. A port of LittleCMS 2, so results agree with it. `ToSRGB` applies an embedded profile to a decoded image. |
 | `image/jpegmeta` | What `image/jpeg` does not report: progressive/arithmetic/12-bit frame type, the ICC profile (reassembled from its chunks), EXIF and Orientation, XMP, JFIF density and the Adobe transform. |
 | `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
 | `image/webp` | WebP decoder: lossy, lossless, alpha, animation, ICC/EXIF/XMP. Output matches libwebp bit for bit. Registers with `image.Decode`. |
@@ -317,6 +318,29 @@ png := cf.PNG(g, 64) // raw PNG from the best bitmap strike, or nil
 gradients (with a `ColorLine` to read stops from), groups with a
 `CompositeMode`, and PNG `Image`s. `ReduceLinearAnchors` and
 `NormalizeColorLine` do the COLRv1 gradient geometry most renderers need.
+
+### Colour management
+
+```go
+img, info, _ := jpegmeta.Decode(f)
+img, err := icc.ToSRGB(img, info.ICC) // no-op when the file has no profile
+```
+
+`image/webp` and `image/apng` report their embedded profiles the same
+way. For other conversions, build a transform once and reuse it:
+
+```go
+src, _ := icc.Parse(profileBytes)
+t, _ := icc.NewTransform(src, icc.SRGB(), icc.Perceptual, icc.BlackPointCompensation)
+t.Bytes(dst, src8)    // packed 8-bit pixels (RGB, CMYK, grey...)
+t.Words(dst16, src16) // 16-bit
+t.Float(out, in)      // float64: device 0..1, Lab in real units, XYZ with Y=1
+rgb, _ := t.Image(img)  // any image.Image, rows spread over GOMAXPROCS
+```
+
+`Float` follows LittleCMS's floating-point path. `Bytes` and `Words`
+precompute tables (curves, and a 33³ or 17⁴ grid for LUT profiles); a
+matrix profile to sRGB runs at about 17 ns a pixel.
 
 ### Decompression
 
@@ -524,6 +548,9 @@ package stops and returns an error instead.
   `Decoder.MaxPixels` (default 2^28). **`image/exif`** keeps at most 4096
   tags and 16 MB of values; **`image/jpegmeta`** accepts ICC profiles up to
   64 MB.
+- **`image/icc`** reads at most 100 tags, bounds every curve, CLUT and
+  text record by the tag's size before allocating, refuses CLUTs over 15
+  inputs, and stops black point detection after 4 nested profile links.
 - **`compress/brotli`**, **`compress/zstd`**, **`compress/lzma`**,
   **`compress/xz`**, **`compress/lz4`** and **`compress/deflate64`** do not
   limit output size. `Decode` returns everything in memory; use
@@ -563,8 +590,12 @@ package stops and returns an error instead.
 - The LZMA encoder parses greedily with lazy matching, not with xz's
   price-based optimal parser; it runs at about 4 MB/s at level 6.
 - JPEG: the standard library's `image/jpeg` cannot decode arithmetic-coded
-  or 12-bit files; `image/jpegmeta` reports them. Embedded ICC profiles are
-  returned but not yet applied (an ICC package is next).
+  or 12-bit files; `image/jpegmeta` reports them.
+- `image/icc`: no floating-point `DToBx`/`BToDx` tags (profiles that only
+  have those are refused), no named-colour profiles, no ICC v5. The 8-bit
+  path for LUT profiles interpolates a precomputed grid, so it can differ
+  from the exact result by a few levels (LittleCMS's own 8-bit path differs
+  by more).
 - `intl/datetime` formats the Gregorian calendar only (other `-u-ca`
   values resolve to `gregory`), and has no `formatRange` yet; neither has `intl/number`. There is no
   `Intl.Segmenter` (use `unicode/segment`) or
@@ -572,7 +603,7 @@ package stops and returns an error instead.
 - `sys/ffi` has never run on real hardware.
 - `sys/dbus` cannot pass file descriptors, so `sys/portal` lacks the portal calls that take one (OpenURI.OpenFile, OpenDirectory). `sys/portal` has been tested against a fake portal on a private bus, not yet against xdg-desktop-portal itself.
 
-[PLAN.md](PLAN.md) tracks what comes next: colour glyph tables and ICC colour management.
+[PLAN.md](PLAN.md) tracks what comes next: floating-point ICC tags, then AVIF.
 
 ## Testing
 
@@ -604,6 +635,7 @@ How each area was verified beyond its unit tests:
 | `image/apng` | Pillow-made APNGs (RGBA, palette, grey+alpha, every dispose and blend mode, hidden default image): every composited canvas equal to Pillow 13.0.0 where Pillow follows the spec. |
 | `image/gifanim` | Pillow's and Go's GIF test files (30) and Pillow-made animations: every canvas equal to Pillow, except where Pillow and Firefox differ (disposal to background, missing palettes, frames past the screen), where it follows Firefox's decoder source. Every truncation of the test files. |
 | `image/exif`, `image/jpegmeta` | Orientation transforms against Pillow's `exif_transpose`; Pillow-written progressive, CMYK and JFIF files; ICC profiles split over several APP2 segments, in and out of order. |
+| `image/icc` | LittleCMS master as a C harness (source in `testdata`): every pair of 63 profiles (the Compact-ICC set, 10 of which are committed in `testdata`, and the LittleCMS and Pillow test profiles) plus sRGB, in every intent with and without black point compensation: 21,600 transforms agree within 2×10⁻⁴ in `Float`, and both refuse the same 2,592. Golden results for the committed profiles are in the unit tests. Pillow 13 (LittleCMS 2.19) on 8-bit images: within 1 level for matrix profiles. LittleCMS 2.19 has a black point bug fixed later on master (commit 6a5a890); this package follows master. Fuzzed. |
 | `image/webp` | All 128 decodable files of libwebp-test-data (the VP8 conformance vectors, lossless vectors, alpha filters) and 219 files Pillow made across qualities, methods, sizes, palettes and animation: every pixel equal to libwebp 1.6.0's output. |
 | `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
 | `compress/lzma`, `compress/xz`, `compress/bcj` | Streams from xz 5 at presets 0-9e, unusual lc/lp/pb, 4-8 KiB dictionaries, end markers, uncompressed LZMA2 chunks, every check type, multithreaded output, every BCJ filter and Delta+x86 chains; xz decodes everything the encoders write. |

@@ -1,31 +1,31 @@
 # radui-go
 
-From-scratch Go packages for native UI: windowing, input and (later)
-graphics and text. Standard library only, and `CGO_ENABLED=0` always.
+From-scratch Go packages for native UI: windowing, input, a CPU rasterizer
+and (later) text and widgets. Standard library and
+[radlib-go](https://git.radon.win/radon/radlib-go) only, and
+`CGO_ENABLED=0` always.
 
-Targets: Linux on Wayland, and macOS.
+Targets: Linux on Wayland, and macOS. See [PLAN.md](PLAN.md) for the design
+and roadmap.
 
 | Package | Status | What it is |
 | --- | --- | --- |
-| `wayland` | Working | Wayland client speaking the wire protocol over a Unix socket. Message encoding, fd passing, object ids, roundtrips. Hand-written bindings for `wl_display`, `wl_registry`, `wl_compositor`, `wl_surface`, `wl_shm`, `wl_shm_pool`, `wl_buffer`, `wl_callback`, and xdg-shell `xdg_wm_base`, `xdg_surface`, `xdg_toplevel`. `ShmFile` wraps `memfd_create` + `mmap`. |
-| `ffi` | Untested | darwin only. Calls C functions without cgo: `dlopen`/`dlsym` via `//go:cgo_import_dynamic`, and amd64/arm64 assembly trampolines that load integer and float argument registers and stack slots, invoked through the runtime's libc call path. It compiles for both architectures but has not run on a Mac yet. |
+| `gfx` | Working | CPU rasterizer into a premultiplied BGRA framebuffer (Wayland `ARGB8888` layout). Paths with lines, quadratic/cubic Béziers and arcs; analytic anti-aliasing; non-zero and even-odd fills; strokes with miter/round/bevel joins and butt/round/square caps; rectangular clip stack; affine transforms; image drawing with bilinear filtering. `Surface` implements `image.Image`, `draw.Image` and the renderer-neutral `Canvas` interface. |
+| `platform/wayland` | Working | Wayland client speaking the wire protocol over a Unix socket: message encoding, fd passing, object ids, roundtrips, and hand-written bindings for the core objects and xdg-shell. Shared memory comes from `radlib-go/memfd`. Seat, keyboard, pointer and output are next. |
+| `platform/darwin` | Planned | Objective-C runtime bridge over `radlib-go/ffi`, then AppKit. |
+| `window` | Planned | One cross-platform window and event API. |
+| `text` | Planned | Glyph rendering, shaping and line breaking over `radlib-go/sfnt` and `radlib-go/unicode`. |
 
 ## Examples
 
-`examples/wlsolid` opens a toplevel window and presents a double-buffered,
-colour-cycling framebuffer driven by frame callbacks.
+    go run ./examples/gfxdemo -o demo.png    # headless gfx sample
+    go run ./examples/wlsolid                # Wayland window, colour-cycling framebuffer
+    go run ./examples/wlsolid -frames 120
 
-    CGO_ENABLED=0 go run ./examples/wlsolid            # until the window is closed
-    CGO_ENABLED=0 go run ./examples/wlsolid -frames 120
+## Building
 
-It has been verified against Weston 13 in headless mode.
+Both repositories are private, so the Go tool needs to know not to use the
+public proxy and how to authenticate:
 
-## Planned
-
-- `wayland`: binding generator over the protocol XML, `wl_seat` pointer and
-  keyboard, cursor shape, fractional scale, clipboard.
-- `xkb`: XKB keymap text parser (keycodes to keysyms and UTF-8).
-- `objc`, `appkit`: Objective-C runtime and AppKit/CoreGraphics wrappers over `ffi`.
-- `window`: one cross-platform window and event interface over both backends.
-- `raster`, `truetype`: software 2D rasterizer, font parsing and glyph rendering.
-- Later: GPU rendering, and Objective-C to Go callbacks on macOS.
+    go env -w GOPRIVATE=git.radon.win
+    # plus git credentials for git.radon.win, e.g. in ~/.netrc or a git credential helper

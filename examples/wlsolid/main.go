@@ -13,7 +13,8 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radui-go/wayland"
+	"git.radon.win/radon/radlib-go/memfd"
+	"git.radon.win/radon/radui-go/platform/wayland"
 )
 
 func main() {
@@ -30,7 +31,7 @@ type window struct {
 	surface *wayland.Surface
 
 	width, height int32
-	file          *wayland.ShmFile
+	file          *memfd.File
 	pool          *wayland.ShmPool
 	buffers       [2]*wayland.Buffer
 	busy          [2]bool
@@ -159,7 +160,7 @@ func (w *window) ensureBuffers() error {
 	}
 	stride := w.width * 4
 	size := int(stride * w.height)
-	f, err := wayland.NewShmFile(size * 2)
+	f, err := memfd.Create("wlsolid", size*2)
 	if err != nil {
 		return err
 	}

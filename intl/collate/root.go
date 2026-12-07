@@ -79,11 +79,19 @@ type scriptGroup struct {
 	codes []string
 }
 
+type hanRange struct {
+	lo, hi rune
+	off    int // position of lo in the Han order
+}
+
 type rootData struct {
 	m            map[rune]*mapping
-	han          [][2]rune // Unified_Ideograph ranges in implicit-weight order
+	han          [][2]rune // ideograph ranges in radical-stroke order
 	hanStart     []int     // index of the first ideograph of each range
+	hanByCP      []hanRange
 	hanCount     int
+	hanFirst     uint32 // primary of the first implicit Han ideograph
+	hanLast      uint32 // one step past the last one (as in ICU)
 	compressible [256]bool
 	digits       map[rune]int
 	groups       []scriptGroup
@@ -100,7 +108,12 @@ func getRoot() *rootData {
 	return root
 }
 
-const hanBasePrimary = 0x81020200 // FractionalUCA: HAN first primary
+// Implicit Han primaries are computed as ICU's genuca does
+// (CollationBaseDataBuilder::initHanRanges): three-byte primaries with
+// a gap of one between ideographs, in the lead bytes just below the
+// unassigned-implicit byte. FractionalUCA's "[U+4E00]" CEs refer to
+// them.
+const hanStep = 2
 
 func parseHex(s string) uint64 {
 	v, err := strconv.ParseUint(s, 16, 64)
@@ -182,6 +195,15 @@ func loadRoot() {
 		n += int(h[1]-h[0]) + 1
 	}
 	r.hanCount = n
+	for i, h := range r.han {
+		r.hanByCP = append(r.hanByCP, hanRange{h[0], h[1], r.hanStart[i]})
+	}
+	sort.Slice(r.hanByCP, func(i, j int) bool { return r.hanByCP[i].lo < r.hanByCP[j].lo })
+	numHan := n*hanStep + hanStep + 2
+	const perLead = 254 * 254
+	leads := (numHan + perLead - 1) / perLead
+	r.hanFirst = uint32(unassignedImplicitByte-leads)<<24 | 0x20200
+	r.hanLast = incThreeBytePrimaryByOffset(r.hanFirst, false, n*hanStep)
 	for _, p := range lines {
 		fs := strings.Fields(p.ces)
 		ces := make([]uint64, len(fs))
@@ -250,10 +272,9 @@ func sortContexts(ctx []context) {
 
 // hanIndex returns the position of c in the implicit Han order, or -1.
 func (r *rootData) hanIndex(c rune) int {
-	for i, h := range r.han {
-		if h[0] <= c && c <= h[1] {
-			return r.hanStart[i] + int(c-h[0])
-		}
+	i := sort.Search(len(r.hanByCP), func(i int) bool { return r.hanByCP[i].hi >= c })
+	if i < len(r.hanByCP) && r.hanByCP[i].lo <= c {
+		return r.hanByCP[i].off + int(c-r.hanByCP[i].lo)
 	}
 	return -1
 }
@@ -263,13 +284,13 @@ func (r *rootData) hanPrimary(c rune) uint32 {
 	if i < 0 {
 		return unassignedPrimary(c)
 	}
-	return incThreeBytePrimaryByOffset(hanBasePrimary, false, i+1)
+	return incThreeBytePrimaryByOffset(r.hanFirst, false, i*hanStep)
 }
 
 // implicitCE is the CE of a code point without a mapping.
 func (r *rootData) implicitCE(c rune) uint64 {
 	if i := r.hanIndex(c); i >= 0 {
-		return makeCE(incThreeBytePrimaryByOffset(hanBasePrimary, false, i+1))
+		return makeCE(incThreeBytePrimaryByOffset(r.hanFirst, false, i*hanStep))
 	}
 	return makeCE(unassignedPrimary(c))
 }
@@ -364,82 +385,104 @@ const (
 	primaryStepMask = 0x7f
 )
 
+// buildElements is a port of ICU's
+// CollationBaseDataBuilder::buildRootElementsTable, without the
+// compression of primary runs into ranges (except for Han).
 func (r *rootData) buildElements(all []uint64) {
-	type st = uint32
-	tertiaries := map[st]bool{}
-	secondaries := map[st]bool{}
-	prim := map[uint32]map[st]bool{}
+	set := map[uint64]bool{}
+	add := func(ce uint64) {
+		if ce == 0 {
+			return
+		}
+		ce &^= caseMask
+		p, secTer := uint32(ce>>32), uint32(ce)
+		if p == mergeSeparatorPri {
+			return
+		}
+		if r.hanFirst <= p && p <= r.hanLast && secTer == commonSecTerCE {
+			return // part of the Han range
+		}
+		set[ce] = true
+	}
 	for _, ce := range all {
+		add(ce)
+	}
+	add(makeCE(firstTrailingPrimary))
+	add(makeCE(0xfffd0000))
+	add(makeCE(maxPrimary))
+	ces := make([]uint64, 0, len(set)+1)
+	for ce := range set {
+		ces = append(ces, ce)
+	}
+	sort.Slice(ces, func(i, j int) bool { return ces[i] < ces[j] })
+	ces = append(ces, makeCE(primarySentinel))
+
+	e := make([]uint32, ixCount, len(ces)+16)
+	nextHan := r.hanFirst
+	var prev uint32
+	needCommon, hasDelta := false, false
+	for _, ce := range ces {
 		p := uint32(ce >> 32)
-		lower := uint32(ce) & 0xffff3f3f
-		switch {
-		case ce == 0:
-		case p == 0 && lower>>16 == 0:
-			tertiaries[lower] = true
-		case p == 0:
-			secondaries[lower] = true
-		case p == mergeSeparatorPri:
-		default:
-			m := prim[p]
-			if m == nil {
-				m = map[st]bool{}
-				prim[p] = m
+		secTer := uint32(ce) & 0xffff3f3f
+		if (p != prev || secTer > commonSecTerCE) && needCommon {
+			e = append(e, commonSecTerCE|secTerDeltaFlag)
+		}
+		if p != prev {
+			if p >= nextHan {
+				if p == nextHan {
+					e = append(e, p)
+					if p < r.hanLast {
+						nextHan = incThreeBytePrimaryByOffset(p, false, hanStep)
+					} else {
+						nextHan = 0xffffffff
+					}
+				} else {
+					e = append(e, nextHan)
+					switch {
+					case nextHan == r.hanLast:
+						nextHan = 0xffffffff
+						e = append(e, p)
+					case p < r.hanLast:
+						e = append(e, p|hanStep)
+						nextHan = incThreeBytePrimaryByOffset(p, false, hanStep)
+					case p == r.hanLast:
+						e = append(e, p|hanStep)
+						nextHan = 0xffffffff
+					default:
+						e = append(e, r.hanLast|hanStep)
+						nextHan = 0xffffffff
+						e = append(e, p)
+					}
+				}
+			} else {
+				e = append(e, p)
 			}
-			m[lower] = true
+			prev = p
+			needCommon, hasDelta = false, false
 		}
-	}
-	// The implicit Han primaries form one range with step 1.
-	hanFirst := incThreeBytePrimaryByOffset(hanBasePrimary, false, 1)
-	hanLast := incThreeBytePrimaryByOffset(hanBasePrimary, false, r.hanCount)
-	delete(prim, hanFirst)
-	for p := range prim {
-		if p > hanFirst && p <= hanLast && p>>24 < unassignedImplicitByte {
-			delete(prim, p)
-		}
-	}
-	sorted := func(m map[st]bool) []uint32 {
-		var s []uint32
-		for k := range m {
-			s = append(s, k)
-		}
-		sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
-		return s
-	}
-	e := make([]uint32, ixCount, len(all)/2)
-	e[ixFirstTertiary] = uint32(len(e))
-	for _, t := range sorted(tertiaries) {
-		e = append(e, t|secTerDeltaFlag)
-	}
-	e[ixFirstSecondary] = uint32(len(e))
-	for _, s := range sorted(secondaries) {
-		e = append(e, s|secTerDeltaFlag)
-	}
-	e[ixFirstPrimary] = uint32(len(e))
-	e[ixCommonSecTer] = commonSecTerCE
-	e[ixSecTerBoundaries] = 0x45<<24 | 0x80<<16 | 0x3c
-	var ps []uint32
-	for p := range prim {
-		ps = append(ps, p)
-	}
-	ps = append(ps, hanFirst)
-	sort.Slice(ps, func(i, j int) bool { return ps[i] < ps[j] })
-	for _, p := range ps {
-		if p&0xff != 0 {
-			panic("collate: four-byte root primary")
-		}
-		e = append(e, p)
-		if p == hanFirst {
-			e = append(e, hanLast|1)
+		if secTer == commonSecTerCE && !needCommon {
 			continue
 		}
-		sts := sorted(prim[p])
-		for i, s := range sts {
-			if i == 0 && s == commonSecTerCE {
-				continue
-			}
-			e = append(e, s|secTerDeltaFlag)
+		if secTer < commonSecTerCE {
+			needCommon = p != 0
+		} else if secTer == commonSecTerCE {
+			needCommon = false
 		}
+		e = append(e, secTer|secTerDeltaFlag)
+		hasDelta = true
 	}
-	e = append(e, primarySentinel)
+	_ = hasDelta
+	index := ixCount
+	e[ixFirstTertiary] = uint32(index)
+	for e[index]&0xffff0000 == 0 {
+		index++
+	}
+	e[ixFirstSecondary] = uint32(index)
+	for e[index]&secTerDeltaFlag != 0 {
+		index++
+	}
+	e[ixFirstPrimary] = uint32(index)
+	e[ixCommonSecTer] = commonSecTerCE
+	e[ixSecTerBoundaries] = 0x45<<24 | 0x80<<16 | 0x3c
 	r.elements = e
 }

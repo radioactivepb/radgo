@@ -2,8 +2,6 @@ package collate
 
 import "testing"
 
-// zh and ja fail to build ("primary tailoring gap too small" after
-// &[last regular] <* with thousands of ideographs); see PLAN.md.
 func TestQuickLocales(t *testing.T) {
 	cases := []struct {
 		loc  string
@@ -22,6 +20,11 @@ func TestQuickLocales(t *testing.T) {
 		{"en", Options{Sensitivity: "base"}, "a", "Á", 0},
 		{"cs", Options{}, "h", "ch", -1},
 		{"cs", Options{}, "ch", "i", -1},
+		{"zh", Options{}, "阿", "爸", -1},
+		{"zh", Options{Collation: "stroke"}, "一", "二", -1},
+		{"ja", Options{}, "あ", "ア", 0}, // kana differ only at the quaternary level, as in V8
+		{"ja", Options{}, "ア", "い", -1},
+		{"ja", Options{Sensitivity: "base"}, "あ", "ア", 0},
 	}
 	for _, c := range cases {
 		col, err := New([]string{c.loc}, c.o)

@@ -116,7 +116,7 @@ are embedded (about 3 MB compressed across the packages).
 | `intl/list` | `Intl.ListFormat`: conjunction, disjunction and unit lists in every width. |
 | `intl/reltime` | `Intl.RelativeTimeFormat`: "in 3 days", "yesterday", with `numeric: auto`. |
 | `intl/datetime` | `Intl.DateTimeFormat` for the Gregorian calendar: components and date/time styles, ICU's skeleton matcher, hour cycles, day periods, every time zone name style, `-u-hc`, `-u-nu`, `-u-rg` and `formatToParts`. Zone rules come from Go's tz database. |
-| `intl/collate` | `Intl.Collator` port, **in progress**: root collation passes CollationTest; locale tailoring is not finished. Do not rely on it yet (see PLAN.md). |
+| `intl/collate` | `Intl.Collator`: a port of ICU 78.3 collation (root table, rule parser, tailoring builder, CLDR locale tailorings and `-u-co` types such as `phonebk`, `pinyin`, `stroke`, `trad`), with every option (`usage`, `sensitivity`, `ignorePunctuation`, `numeric`, `caseFirst`, `collation`) and V8's `resolvedOptions`. `NewRules` builds a collator from ICU tailoring rule syntax. |
 
 ### text
 
@@ -524,7 +524,7 @@ package stops and returns an error instead.
   returned but not yet applied (an ICC package is next).
 - `intl/datetime` formats the Gregorian calendar only (other `-u-ca`
   values resolve to `gregory`), and has no `formatRange` yet; neither has `intl/number`. There is no
-  `Intl.Collator`, `Intl.Segmenter` (use `unicode/segment`) or
+  `Intl.Segmenter` (use `unicode/segment`) or
   `Intl.DisplayNames` yet.
 - `sys/ffi` has never run on real hardware.
 - `sys/dbus` cannot pass file descriptors, so `sys/portal` lacks the portal calls that take one (OpenURI.OpenFile, OpenDirectory). `sys/portal` has been tested against a fake portal on a private bus, not yet against xdg-desktop-portal itself.

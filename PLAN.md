@@ -172,43 +172,27 @@ model; zone rules come from Go's time package, so tzdata differences
 between Go and ICU show up as offset differences. POSIX-style zones
 (EST5EDT) stay canonical with no names, as in ICU.
 
-PAUSED 2026-12-07 13:30 UTC in the middle of intl/collate (Josh asked for a
-pause point). State of intl/collate (ICU 78.3 / CLDR 48.2 port, NFD input):
-- Done and tested: root table generator (gen.go, fetch.sh; FractionalUCA,
-  FDD0 entries are root-elements only), CE iterator with contractions,
-  prefixes, discontiguous matching and numeric CEs (iter.go), comparison
-  with all ICU settings and script reordering ranks (compare.go). Root
-  passes all lines of CollationTest_CLDR_NON_IGNORABLE/SHIFTED (needs
-  UCA_TEST_DIR, default /tmp/uca, from fetch.sh).
-- Written, lightly tested: ports of CollationWeights (weights.go),
-  CollationRootElements (elements.go), CollationBuilder (builder.go),
-  CollationRuleParser with [import]/[reorder]/[suppressContractions]
-  (parser.go), ICU's CollationLoader bundle/type fallback (load.go), and
-  the public API New/NewRules/Compare/Resolved with V8's option and
-  resolvedOptions model (collate.go). quick_test.go passes for en, de
-  phonebk, sv, da, es, cs, numeric, base sensitivity.
-- Resume here:
-  1. zh and ja fail to build: "primary tailoring gap too small" from
-     makeTailoredCEs after &[last regular] <* with thousands of ideographs.
-     Suspect weights.go (allocWeights with lengthening to 3/4-byte weights)
-     vs ICU collationweights.cpp; ICU sources for comparison were in
-     /tmp/icusrc (gone after the sandbox resets; re-fetch from
-     unicode-org/icu release-78.3 icu4c/source/i18n).
-  2. Node corpus generator in testdata (all available locales x options,
-     compare pairs and sorted word lists; resolvedOptions), then fix diffs.
-  3. Fuzz (rules parser and Compare), README intl table row, memory note.
-  4. Optional: sort keys (Key) matching compareCEs.
+intl/collate (done): ports ICU 78.3 collation over CLDR 48.2 rules
+(gen.go and fetch.sh build data/root.txt.gz from FractionalUCA and
+data/rules.txt.gz from ICU's coll/*.txt bundles). Input is NFD. Han
+implicit primaries follow ICU's radical-stroke (ucadata-unihan) order.
+Verified: all of CollationTest_CLDR_NON_IGNORABLE/SHIFTED (UCA_TEST_DIR,
+default /tmp/uca); 297,013 comparisons from Node 22 across all 151 locales
+Node lists, with random option sets and every valid co type, plus 2,587
+resolvedOptions records (testdata/node_collate.js regenerates both);
+fuzzed NewRules and Compare. Gaps: no sort keys (Intl has none; add a Key
+method matching compareCEs if a consumer needs one); [optimize] is parsed
+and ignored, as it only affects speed.
 
 Next, in order:
-1. intl/collation: finish (see above).
-2. Config formats: TOML 1.0 (toml-test suite), YAML 1.2 (yaml-test-suite),
+1. Config formats: TOML 1.0 (toml-test suite), YAML 1.2 (yaml-test-suite),
    INI.
-3. SQLite file-format reader (read-only B-tree walker, schema, records).
-4. Embedded KV store (single file, crash-safe).
-5. fs watching: inotify (Linux), kqueue (darwin).
-6. Standard paths: XDG base dirs and user dirs, macOS equivalents.
-7. Keyring over sys/dbus (Secret Service API).
-8. i18n message catalog (ICU MessageFormat on intl/plural and intl/number).
+2. SQLite file-format reader (read-only B-tree walker, schema, records).
+3. Embedded KV store (single file, crash-safe).
+4. fs watching: inotify (Linux), kqueue (darwin).
+5. Standard paths: XDG base dirs and user dirs, macOS equivalents.
+6. Keyring over sys/dbus (Secret Service API).
+7. i18n message catalog (ICU MessageFormat on intl/plural and intl/number).
 
 Gaps: intl/datetime is Gregorian only and lacks formatRange;
 intl/number lacks formatRange; no live HTTP/3 test in the sandbox (no UDP).
@@ -225,7 +209,7 @@ Checked on everything up to this commit: build, vet (amd64, 386, arm64,
 darwin), full tests, no cgo, no external deps, short fuzz runs of every
 decoder/parser with a fuzz target, input-sized allocations in the new
 decoders. Still to review when work resumes:
-- intl/collate once finished (currently WIP, not reviewed).
+- intl/collate (finished after this note; not reviewed yet).
 - font/shape: only mechanical checks and fuzzing so far; compare against
   hb-shape over the installed fonts as was done for font/sfnt.
 - image/webp against a reference decoder (none in the sandbox).

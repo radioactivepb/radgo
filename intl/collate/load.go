@@ -16,11 +16,10 @@ var rulesGz []byte
 
 // bundle is one ICU coll/*.txt resource bundle.
 type bundle struct {
-	alias    string // %%ALIAS target
-	parent   string // %%Parent
-	hasColls bool   // has a collations table
-	def      string // collations/default
-	types    map[string]string
+	alias  string // %%ALIAS target
+	parent string // %%Parent
+	def    string // collations/default
+	types  map[string]string
 }
 
 var (
@@ -61,7 +60,8 @@ func loadBundles() {
 		case "P":
 			get(f[1]).parent = f[2]
 		case "T":
-			get(f[1]).hasColls = true
+			// The bundle has a collations table. Lookup falls back to the
+			// parent bundle either way (ures_getByKey), so this is unused.
 		case "D":
 			get(f[1]).def = f[2]
 		case "R":
@@ -210,11 +210,9 @@ type loaded struct {
 
 // loadTailoring follows ICU's CollationLoader::loadTailoring.
 func loadTailoring(id, typ string) loaded {
+	// ures_getByKey(bundle, "collations") falls back to the parent
+	// bundles, so a bundle without its own table (fr, en) gets root's.
 	valid := openBundle(id)
-	b := getBundles()[valid]
-	if !b.hasColls {
-		return loaded{valid: valid}
-	}
 	def := defaultType(valid)
 	const (
 		triedSearch = 1 << iota
@@ -287,9 +285,6 @@ func importRules(tag string) (string, error) {
 		typ = strings.ToLower(legacyType(co))
 	}
 	id := openBundle(icuID(base))
-	if !getBundles()[id].hasColls {
-		return "", errors.New("no collations")
-	}
 	_, rules, ok := findType(id, typ)
 	if !ok {
 		return "", errors.New("no collation type " + typ)

@@ -121,7 +121,7 @@ func genRoot(path string) {
 	}
 	defer f.Close()
 	var out bytes.Buffer
-	var han string
+	var hanRanges [][2]rune
 	compress := map[int]bool{}
 	type group struct {
 		start  uint32
@@ -140,7 +140,23 @@ func genRoot(path string) {
 		line := sc.Text()
 		switch {
 		case strings.HasPrefix(line, "[Unified_Ideograph "):
-			han = strings.TrimSuffix(strings.TrimPrefix(line, "[Unified_Ideograph "), "]")
+			continue
+		case strings.HasPrefix(line, "[radical ") && line != "[radical end]":
+			// ICU's root data (ucadata-unihan) orders implicit Han
+			// primaries by radical and stroke, from these lines.
+			chars := []rune(line[strings.IndexByte(line, ':')+1 : strings.LastIndexByte(line, ']')])
+			for i := 0; i < len(chars); i++ {
+				lo, hi := chars[i], chars[i]
+				if i+2 < len(chars) && chars[i+1] == '-' {
+					hi = chars[i+2]
+					i += 2
+				}
+				if n := len(hanRanges); n > 0 && hanRanges[n-1][1]+1 == lo {
+					hanRanges[n-1][1] = hi
+				} else {
+					hanRanges = append(hanRanges, [2]rune{lo, hi})
+				}
+			}
 			continue
 		case strings.HasPrefix(line, "[top_byte"):
 			fs := strings.Fields(strings.Trim(strings.SplitN(line, "#", 2)[0], "[] "))
@@ -207,7 +223,15 @@ func genRoot(path string) {
 	if err := sc.Err(); err != nil {
 		log.Fatal(err)
 	}
-	fmt.Fprintf(&out, "H\t%s\n", han)
+	var han []string
+	for _, r := range hanRanges {
+		if r[0] == r[1] {
+			han = append(han, fmt.Sprintf("%X", r[0]))
+		} else {
+			han = append(han, fmt.Sprintf("%X..%X", r[0], r[1]))
+		}
+	}
+	fmt.Fprintf(&out, "H\t%s\n", strings.Join(han, " "))
 	var cb []string
 	for b := range compress {
 		cb = append(cb, fmt.Sprintf("%X", b))

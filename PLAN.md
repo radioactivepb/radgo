@@ -29,12 +29,12 @@ framebuffer, or eventually the widget toolkit.
 
 | Package | Purpose |
 | --- | --- |
-| `platform/wayland` | Pure-Go Wayland client: wire protocol over a Unix socket, fd passing, shm buffers (via `radlib-go/memfd`), `wl_compositor`, `xdg-shell`, `wl_seat`, keyboard, pointer, `wl_output`, and later fractional scale, cursor shape, clipboard and decorations. |
+| `platform/wayland` | Pure-Go Wayland client: wire protocol over a Unix socket, fd passing, shm buffers (via `radlib-go/sys/memfd`), `wl_compositor`, `xdg-shell`, `wl_seat`, keyboard, pointer, `wl_output`, and later fractional scale, cursor shape, clipboard and decorations. |
 | `platform/wayland/xkb` | Our own XKB keymap text parser: keycodes to keysyms, modifier state, UTF-8 output. `xkb/compose` reads X11 Compose tables. (Done, from RadTerm.) |
-| `platform/darwin` | Objective-C runtime bridge on top of `radlib-go/ffi` (dynamic imports plus assembly trampolines for `objc_msgSend`), then `NSApplication`, `NSWindow` and an `NSView` that shows a CPU-drawn bitmap through CoreGraphics. |
+| `platform/darwin` | Objective-C runtime bridge on top of `radlib-go/sys/ffi` (dynamic imports plus assembly trampolines for `objc_msgSend`), then `NSApplication`, `NSWindow` and an `NSView` that shows a CPU-drawn bitmap through CoreGraphics. |
 | `window` | One cross-platform API over both platforms. Apps never import `platform/...`. |
 | `gfx` | CPU rasterizer drawing into a premultiplied 32-bit framebuffer: paths, fills (non-zero and even-odd), strokes (joins, caps, dashes later), anti-aliasing, clipping, affine transforms, image blitting. |
-| `text` | Glyph rasterization and caching on top of a TTF/OTF parser, basic shaping (cmap, kerning, later GSUB/GPOS basics) and line breaking. The font *file parser* is general-purpose and lives in `radlib-go/sfnt`; segmentation, line breaking (UAX #14), bidi (UAX #9) and normalization come from `radlib-go/unicode/...`. |
+| `text` | Glyph rasterization and caching on top of a TTF/OTF parser, basic shaping (cmap, kerning, later GSUB/GPOS basics) and line breaking. The font *file parser* is general-purpose and lives in `radlib-go/font/sfnt`; segmentation, line breaking (UAX #14), bidi (UAX #9) and normalization come from `radlib-go/unicode/...`. |
 | `widget` | Later, optional: a minimal retained toolkit with layout, buttons, text input and scrolling. |
 
 Dependency direction: `widget → text → gfx`, `window → gfx + platform/*`.
@@ -85,7 +85,7 @@ for app.Running() {
   frame callbacks for pacing, buffer release tracking, and damage tracking
   so `Present` only uploads what changed.
 - **macOS bridge.** `objc_msgSend` has no fixed signature, so calls go through
-  `radlib-go/ffi`'s frame-based trampoline. AppKit must run on the main
+  `radlib-go/sys/ffi`'s frame-based trampoline. AppKit must run on the main
   thread; `window.NewApp` locks the calling goroutine to the main OS thread
   on darwin and documents that it must be called from `main`.
 - **Module access.** Both repos are private. Building outside this setup
@@ -153,10 +153,10 @@ involved.
   `NSApplication`, `NSWindow`, a view backed by a `CGImage` built from the
   framebuffer, and an event pump that polls `nextEventMatchingMask`.
 - `window` backend for darwin with the same events.
-- First run of `radlib-go/ffi` on real hardware: needs Josh's Mac.
+- First run of `radlib-go/sys/ffi` on real hardware: needs Josh's Mac.
 
 ### Phase 5: `text`
-- `radlib-go/sfnt`: TTF/OTF tables (`head`, `hhea`, `hmtx`, `maxp`,
+- `radlib-go/font/sfnt`: TTF/OTF tables (`head`, `hhea`, `hmtx`, `maxp`,
   `cmap`, `loca`, `glyf`, `CFF`, `kern`, `name`, `OS/2`).
 - `text`: glyph outlines to `gfx` paths, a glyph cache keyed by size and
   subpixel offset, simple shaping (cmap plus kerning), layout using

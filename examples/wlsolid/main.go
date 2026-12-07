@@ -13,7 +13,7 @@ import (
 	"log"
 	"os"
 
-	"git.radon.win/radon/radlib-go/memfd"
+	"git.radon.win/radon/radlib-go/sys/memfd"
 	"git.radon.win/radon/radui-go/platform/wayland"
 )
 

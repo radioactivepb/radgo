@@ -8,7 +8,7 @@ import (
 	"math"
 	"time"
 
-	"git.radon.win/radon/radlib-go/memfd"
+	"git.radon.win/radon/radlib-go/sys/memfd"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/platform/wayland"
 	"git.radon.win/radon/radui-go/platform/wayland/xkb"

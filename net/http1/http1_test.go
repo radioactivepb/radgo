@@ -28,7 +28,7 @@ func dial(t *testing.T, addr string) *ClientConn {
 }
 
 func get(path, host string, extra ...HeaderField) *Request {
-	f := []HeaderField{{":method", "GET"}, {":scheme", "http"}, {":authority", host}, {":path", path}}
+	f := []HeaderField{{Name: ":method", Value: "GET"}, {Name: ":scheme", Value: "http"}, {Name: ":authority", Value: host}, {Name: ":path", Value: path}}
 	return &Request{Fields: append(f, extra...)}
 }
 
@@ -103,7 +103,7 @@ func TestAgainstStdlibServer(t *testing.T) {
 	}
 
 	body := strings.NewReader("abc")
-	resp, err = cc.RoundTrip(ctx, &Request{Fields: []HeaderField{{":method", "POST"}, {":authority", host}, {":path", "/echo"}}, Body: body, ContentLength: 3})
+	resp, err = cc.RoundTrip(ctx, &Request{Fields: []HeaderField{{Name: ":method", Value: "POST"}, {Name: ":authority", Value: host}, {Name: ":path", Value: "/echo"}}, Body: body, ContentLength: 3})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,10 +112,10 @@ func TestAgainstStdlibServer(t *testing.T) {
 	}
 
 	resp, err = cc.RoundTrip(ctx, &Request{
-		Fields:        []HeaderField{{":method", "PUT"}, {":authority", host}, {":path", "/echo"}, {"trailer", "X-Sum"}},
+		Fields:        []HeaderField{{Name: ":method", Value: "PUT"}, {Name: ":authority", Value: host}, {Name: ":path", Value: "/echo"}, {Name: "trailer", Value: "X-Sum"}},
 		Body:          io.MultiReader(strings.NewReader("de"), strings.NewReader("fg")),
 		ContentLength: -1,
-		Trailer:       func() []HeaderField { return []HeaderField{{"X-Sum", "42"}} },
+		Trailer:       func() []HeaderField { return []HeaderField{{Name: "X-Sum", Value: "42"}} },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +131,7 @@ func TestAgainstStdlibServer(t *testing.T) {
 	if got := readAll(t, resp); got != "part0;part1;part2;part3;part4;" {
 		t.Fatalf("chunked: %q", got)
 	}
-	if len(resp.Body.Trailer) != 1 || resp.Body.Trailer[0] != (HeaderField{"x-done", "yes"}) {
+	if len(resp.Body.Trailer) != 1 || resp.Body.Trailer[0] != (HeaderField{Name: "x-done", Value: "yes"}) {
 		t.Fatalf("trailer: %v", resp.Body.Trailer)
 	}
 
@@ -144,7 +144,7 @@ func TestAgainstStdlibServer(t *testing.T) {
 			t.Fatal("expected empty body")
 		}
 	}
-	resp, err = cc.RoundTrip(ctx, &Request{Fields: []HeaderField{{":method", "HEAD"}, {":authority", host}, {":path", "/big"}}})
+	resp, err = cc.RoundTrip(ctx, &Request{Fields: []HeaderField{{Name: ":method", Value: "HEAD"}, {Name: ":authority", Value: host}, {Name: ":path", Value: "/big"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestExpectContinue(t *testing.T) {
 	host := srv.Listener.Addr().String()
 	cc := dial(t, host)
 	resp, err := cc.RoundTrip(context.Background(), &Request{
-		Fields: []HeaderField{{":method", "POST"}, {":authority", host}, {":path", "/ok"}, {"expect", "100-continue"}},
+		Fields: []HeaderField{{Name: ":method", Value: "POST"}, {Name: ":authority", Value: host}, {Name: ":path", Value: "/ok"}, {Name: "expect", Value: "100-continue"}},
 		Body:   strings.NewReader("data"), ContentLength: 4,
 	})
 	if err != nil {
@@ -218,7 +218,7 @@ func TestExpectContinue(t *testing.T) {
 		t.Fatalf("got %q interim %v", got, resp.Interim)
 	}
 	resp, err = cc.RoundTrip(context.Background(), &Request{
-		Fields: []HeaderField{{":method", "POST"}, {":authority", host}, {":path", "/reject"}, {"expect", "100-continue"}},
+		Fields: []HeaderField{{Name: ":method", Value: "POST"}, {Name: ":authority", Value: host}, {Name: ":path", Value: "/reject"}, {Name: "expect", Value: "100-continue"}},
 		Body:   strings.NewReader("data"), ContentLength: 4,
 	})
 	if err != nil {
@@ -246,7 +246,7 @@ func TestUpgrade(t *testing.T) {
 	defer srv.Close()
 	host := srv.Listener.Addr().String()
 	cc := dial(t, host)
-	resp, err := cc.RoundTrip(context.Background(), get("/", host, HeaderField{"connection", "upgrade"}, HeaderField{"upgrade", "echo"}))
+	resp, err := cc.RoundTrip(context.Background(), get("/", host, HeaderField{Name: "connection", Value: "upgrade"}, HeaderField{Name: "upgrade", Value: "echo"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,12 +342,12 @@ func TestRawResponses(t *testing.T) {
 func TestRequestValidation(t *testing.T) {
 	cc := NewClientConn(nil, nil)
 	bad := [][]HeaderField{
-		{{":method", "GET"}, {":path", "/"}, {"host", "x"}},
-		{{":method", "G T"}, {":path", "/"}},
-		{{":method", "GET"}, {":path", "/a b"}},
-		{{":method", "GET"}, {":path", "/"}, {"x", "a\r\nInjected: 1"}},
-		{{":method", "GET"}, {":path", "/"}, {"bad name", "1"}},
-		{{":method", "GET"}, {"x", "1"}, {":path", "/"}},
+		{{Name: ":method", Value: "GET"}, {Name: ":path", Value: "/"}, {Name: "host", Value: "x"}},
+		{{Name: ":method", Value: "G T"}, {Name: ":path", Value: "/"}},
+		{{Name: ":method", Value: "GET"}, {Name: ":path", Value: "/a b"}},
+		{{Name: ":method", Value: "GET"}, {Name: ":path", Value: "/"}, {Name: "x", Value: "a\r\nInjected: 1"}},
+		{{Name: ":method", Value: "GET"}, {Name: ":path", Value: "/"}, {Name: "bad name", Value: "1"}},
+		{{Name: ":method", Value: "GET"}, {Name: "x", Value: "1"}, {Name: ":path", Value: "/"}},
 	}
 	for i, f := range bad {
 		if _, err := cc.RoundTrip(context.Background(), &Request{Fields: f}); err == nil {
@@ -375,7 +375,7 @@ func FuzzResponse(f *testing.F) {
 	f.Add([]byte("HTTP/1.0 200 OK\r\n\r\nbody"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		cc := NewClientConn(&pipeConn{r: bytes.NewReader(data)}, &Config{MaxHeaderBytes: 4096, Lenient: true})
-		resp, err := cc.RoundTrip(context.Background(), &Request{Fields: []HeaderField{{":method", "GET"}, {":authority", "x"}, {":path", "/"}}})
+		resp, err := cc.RoundTrip(context.Background(), &Request{Fields: []HeaderField{{Name: ":method", Value: "GET"}, {Name: ":authority", Value: "x"}, {Name: ":path", Value: "/"}}})
 		if err != nil {
 			return
 		}

@@ -17,6 +17,7 @@ import (
 
 	"git.radon.win/radon/radlib-go/sys/dbus"
 	"git.radon.win/radon/radlib-go/unicode/segment"
+	"git.radon.win/radon/radui-go/gfx"
 )
 
 const (
@@ -885,7 +886,12 @@ func atspiStates(t target) (lo, hi uint32) {
 // window, 2 parent. Wayland never tells a client where its window is,
 // so screen coordinates are window coordinates.
 func (a *Adapter) bounds(t target, coordType uint32) (x, y, w, h int32) {
-	b := t.n.Bounds
+	return a.rel(t, t.n.Bounds, coordType)
+}
+
+// rel converts b, in window coordinates, to coordType: window for screen
+// (0) and window (1), the parent node's origin for parent (2).
+func (a *Adapter) rel(t target, b gfx.Rect, coordType uint32) (x, y, w, h int32) {
 	if coordType == 2 {
 		if p, ok := t.w.parent[t.n.ID]; ok {
 			pb := t.w.tree.Nodes[p].Bounds
@@ -1001,8 +1007,9 @@ func (a *Adapter) action(t target, member string, vs []any) (string, []any, *Req
 // --- Text ---
 
 // span finds the segment of granularity g around character offset off:
-// 0 character, 1 word, 2 sentence, 3 line, 4 paragraph.
-func span(s string, off int, g uint32) (start, end int) {
+// 0 character, 1 word, 2 sentence, 3 line, 4 paragraph. Lines are the
+// visual lines when the text is laid out; otherwise a line ends at "\n".
+func span(s string, lines []TextLine, off int, g uint32) (start, end int) {
 	n := utf8.RuneCountInString(s)
 	off = max(0, min(off, n))
 	if g == 0 {
@@ -1012,6 +1019,14 @@ func span(s string, off int, g uint32) (start, end int) {
 		return off, off + 1
 	}
 	b := bytesAt(s, off)
+	if g == 3 && len(lines) > 0 {
+		k := lineOf(lines, b)
+		st, en := lines[k].Start, len(s)
+		if k+1 < len(lines) {
+			en = lines[k+1].Start
+		}
+		return runes(s, st), runes(s, en)
+	}
 	var segs func(string) func(func(string) bool)
 	switch g {
 	case 1:
@@ -1082,24 +1097,24 @@ func (a *Adapter) text(t target, member string, vs []any) (string, []any, *Reque
 		r, _ := utf8.DecodeRuneInString(s[bytesAt(s, o):])
 		return "i", []any{int32(r)}, nil, true
 	case "GetStringAtOffset":
-		st, en := span(s, int(arg[int32](vs, 0)), arg[uint32](vs, 1))
+		st, en := span(s, tx.Lines, int(arg[int32](vs, 0)), arg[uint32](vs, 1))
 		return "sii", []any{sub(s, st, en), int32(st), int32(en)}, nil, true
 	case "GetTextAtOffset", "GetTextBeforeOffset", "GetTextAfterOffset":
 		g := boundary(arg[uint32](vs, 1))
 		off := int(arg[int32](vs, 0))
-		st, en := span(s, off, g)
+		st, en := span(s, tx.Lines, off, g)
 		switch member {
 		case "GetTextBeforeOffset":
 			if st == 0 {
 				st, en = 0, 0
 			} else {
-				st, en = span(s, st-1, g)
+				st, en = span(s, tx.Lines, st-1, g)
 			}
 		case "GetTextAfterOffset":
 			if en >= n {
 				st, en = n, n
 			} else {
-				st, en = span(s, en, g)
+				st, en = span(s, tx.Lines, en, g)
 			}
 		}
 		return "sii", []any{sub(s, st, en), int32(st), int32(en)}, nil, true
@@ -1136,14 +1151,39 @@ func (a *Adapter) text(t target, member string, vs []any) (string, []any, *Reque
 	case "GetAttributeValue":
 		return "s", []any{""}, nil, true
 	case "GetCharacterExtents", "GetRangeExtents":
-		// Per-character positions aren't in the tree; give the field's.
 		ct := arg[uint32](vs, 1)
+		st := clamp(arg[int32](vs, 0))
+		en := st + 1
 		if member == "GetRangeExtents" {
 			ct = arg[uint32](vs, 2)
+			en = clamp(arg[int32](vs, 1))
+			if en < st {
+				st, en = en, st
+			}
 		}
-		x, y, w, h := a.bounds(t, ct)
+		if len(tx.Lines) == 0 {
+			// No layout in the tree: give the field's bounds.
+			x, y, w, h := a.bounds(t, ct)
+			return "iiii", []any{x, y, w, h}, nil, true
+		}
+		r := charBox(tx, bytesAt(s, st))
+		for o := st + 1; o < en; o++ {
+			c := charBox(tx, bytesAt(s, o))
+			x0, y0 := min(r.X, c.X), min(r.Y, c.Y)
+			x1, y1 := max(r.X+r.W, c.X+c.W), max(r.Y+r.H, c.Y+c.H)
+			r = gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+		}
+		x, y, w, h := a.rel(t, r, ct)
 		return "iiii", []any{x, y, w, h}, nil, true
 	case "GetOffsetAtPoint":
+		x, y := float64(arg[int32](vs, 0)), float64(arg[int32](vs, 1))
+		if arg[uint32](vs, 2) == 2 {
+			ox, oy, _, _ := a.rel(t, gfx.Rect{}, 2)
+			x, y = x-float64(ox), y-float64(oy)
+		}
+		if b := offsetAt(tx, x, y); b >= 0 {
+			return "i", []any{int32(runes(s, b))}, nil, true
+		}
 		return "i", []any{int32(-1)}, nil, true
 	}
 	return "", nil, nil, false
@@ -1173,4 +1213,76 @@ func (a *Adapter) editable(t target, member string, vs []any) (string, []any, *R
 		return "", nil, nil, false
 	}
 	return "b", []any{true}, r, true
+}
+
+// lineOf returns the line holding byte offset b. An offset at a soft
+// wrap belongs to the line it starts.
+func lineOf(lines []TextLine, b int) int {
+	k := len(lines) - 1
+	for i, ln := range lines {
+		if b < ln.Start {
+			break
+		}
+		if b < ln.End {
+			return i
+		}
+		k = i
+		if b == ln.End && (i+1 == len(lines) || lines[i+1].Start > b) {
+			return i
+		}
+	}
+	return max(k, 0)
+}
+
+// charBox is the box of the character at byte offset b, in window
+// coordinates. A line break or the end of the text has zero width.
+func charBox(tx *Text, b int) gfx.Rect {
+	ln := &tx.Lines[lineOf(tx.Lines, b)]
+	l, r := ln.caretX(b), ln.caretX(b)
+	for i := max(b, ln.Start) + 1; b < ln.End && i <= ln.End; i++ {
+		if x := ln.at(i); !math.IsNaN(x) {
+			r = x
+			break
+		}
+	}
+	return gfx.Rect{X: min(l, r), Y: ln.Bounds.Y, W: math.Abs(r - l), H: ln.Bounds.H}
+}
+
+// at is the caret x before byte offset b of the line, NaN if unknown.
+func (ln *TextLine) at(b int) float64 {
+	if i := b - ln.Start; i >= 0 && i < len(ln.X) {
+		return ln.X[i]
+	}
+	return math.NaN()
+}
+
+// caretX is the caret x at b, or at the start of the cluster holding b.
+func (ln *TextLine) caretX(b int) float64 {
+	b = max(ln.Start, min(b, ln.End))
+	for i := b; i >= ln.Start; i-- {
+		if x := ln.at(i); !math.IsNaN(x) {
+			return x
+		}
+	}
+	return ln.Bounds.X
+}
+
+// offsetAt returns the byte offset of the character at (x, y) in window
+// coordinates, or -1 when the point is on no character.
+func offsetAt(tx *Text, x, y float64) int {
+	for _, ln := range tx.Lines {
+		if y < ln.Bounds.Y || y >= ln.Bounds.Y+ln.Bounds.H {
+			continue
+		}
+		for b := ln.Start; b < ln.End; b++ {
+			if math.IsNaN(ln.at(b)) {
+				continue
+			}
+			c := charBox(tx, b)
+			if x >= c.X && x < c.X+c.W {
+				return b
+			}
+		}
+	}
+	return -1
 }

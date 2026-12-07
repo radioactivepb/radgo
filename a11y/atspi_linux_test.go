@@ -4,6 +4,7 @@ package a11y
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -378,5 +379,51 @@ at Name
 	}
 	if !reflect.DeepEqual(got, wantReqs) {
 		t.Errorf("requests %+v", got)
+	}
+}
+
+func TestTextExtents(t *testing.T) {
+	nan := math.NaN()
+	// "ab cd\nxy": "ab " soft-wraps before "cd", then a hard break.
+	// "x" and "y" form one cluster, as in a ligature.
+	tx := &Text{Value: "ab cd\nxy", Lines: []TextLine{
+		{Start: 0, End: 3, Bounds: gfx.Rect{X: 10, Y: 20, W: 30, H: 10}, X: []float64{10, 20, 30, 40}},
+		{Start: 3, End: 5, Bounds: gfx.Rect{X: 10, Y: 30, W: 20, H: 10}, X: []float64{10, 20, 30}},
+		{Start: 6, End: 8, Bounds: gfx.Rect{X: 10, Y: 40, W: 20, H: 10}, X: []float64{10, nan, 30}},
+	}}
+	for _, c := range []struct {
+		b    int
+		want gfx.Rect
+	}{
+		{0, gfx.Rect{X: 10, Y: 20, W: 10, H: 10}},
+		{2, gfx.Rect{X: 30, Y: 20, W: 10, H: 10}},
+		{3, gfx.Rect{X: 10, Y: 30, W: 10, H: 10}}, // the wrap belongs to the next line
+		{5, gfx.Rect{X: 30, Y: 30, W: 0, H: 10}},  // hard line break
+		{6, gfx.Rect{X: 10, Y: 40, W: 20, H: 10}}, // whole cluster
+		{7, gfx.Rect{X: 10, Y: 40, W: 20, H: 10}},
+		{8, gfx.Rect{X: 30, Y: 40, W: 0, H: 10}}, // end of text
+	} {
+		if got := charBox(tx, c.b); got != c.want {
+			t.Errorf("charBox(%d) = %v, want %v", c.b, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		x, y float64
+		want int
+	}{
+		{15, 25, 0}, {35, 25, 2}, {12, 35, 3}, {25, 45, 6}, {5, 25, -1}, {45, 35, -1}, {15, 55, -1},
+	} {
+		if got := offsetAt(tx, c.x, c.y); got != c.want {
+			t.Errorf("offsetAt(%v, %v) = %d, want %d", c.x, c.y, got, c.want)
+		}
+	}
+	for _, c := range []struct{ off, st, en int }{{0, 0, 3}, {2, 0, 3}, {3, 3, 6}, {5, 3, 6}, {6, 6, 8}, {8, 6, 8}} {
+		if st, en := span(tx.Value, tx.Lines, c.off, 3); st != c.st || en != c.en {
+			t.Errorf("line span at %d = %d..%d, want %d..%d", c.off, st, en, c.st, c.en)
+		}
+	}
+	// Without a layout, lines end at line breaks.
+	if st, en := span(tx.Value, nil, 1, 3); st != 0 || en != 6 {
+		t.Errorf("unlaid-out line span %d..%d", st, en)
 	}
 }

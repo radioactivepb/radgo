@@ -384,6 +384,20 @@ func (l *Layout) Caret(i int) (x, top, bottom float64) {
 	return ln.endX(), top, bottom
 }
 
+// LineCarets returns the caret position, relative to the layout's left
+// edge, before each byte offset of line k's visible text: element i is
+// for offset Lines[k].Start+i, through the end of the text before the
+// line break. Offsets inside a grapheme cluster are NaN. It is one pass
+// over the line, for callers that need many positions (accessibility).
+func (l *Layout) LineCarets(k int) []float64 { return l.carets(&l.Lines[k]) }
+
+// LineEnd returns the end of line k's visible text: its End without a
+// trailing line break.
+func (l *Layout) LineEnd(k int) int {
+	ln := &l.Lines[k]
+	return trimNewline(l.Text, ln.Start, ln.End)
+}
+
 // endX is where the caret goes at the end of the line.
 func (ln *Line) endX() float64 {
 	if ln.RTL {

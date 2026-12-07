@@ -306,7 +306,9 @@ func (d *Dialog) Access(c *AccessContext) {
 }
 
 // editor accessibility, shared by TextField and TextArea.
-func (ed *editor) access(c *AccessContext, role a11y.Role, name string) {
+// origin is where the editor's layout starts, in the widget's
+// coordinates; ok is false when the text is not laid out.
+func (ed *editor) access(c *AccessContext, role a11y.Role, name string, origin gfx.Point, laidOut bool) {
 	n := c.Node
 	n.Role = role
 	n.Name = name
@@ -319,6 +321,20 @@ func (ed *editor) access(c *AccessContext, role a11y.Role, name string) {
 	} else {
 		a, b := ed.selection()
 		n.Text = &a11y.Text{Value: ed.text, Caret: ed.caret, SelStart: a, SelEnd: b}
+		if l := ed.lay; laidOut && ed.layOK && l != nil && ed.layText == ed.text {
+			wr := ed.owner.WindowRect()
+			ox, oy := wr.X+origin.X, wr.Y+origin.Y
+			for k, ln := range l.Lines {
+				xs := l.LineCarets(k)
+				for i := range xs {
+					xs[i] += ox
+				}
+				n.Text.Lines = append(n.Text.Lines, a11y.TextLine{
+					Start: ln.Start, End: l.LineEnd(k), X: xs,
+					Bounds: gfx.Rect{X: ox + ln.X, Y: oy + ln.Y - ln.Ascent, W: ln.Width, H: ln.Ascent + ln.Descent},
+				})
+			}
+		}
 	}
 	if ed.readOnly {
 		n.States |= a11y.ReadOnly
@@ -373,7 +389,12 @@ func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
 
 func (f *TextField) Access(c *AccessContext) {
 	name := f.Placeholder
-	f.ed.access(c, a11y.RoleTextField, name)
+	ok := f.Theme() != nil && !f.rect.Empty()
+	var x, y float64
+	if ok {
+		x, y = f.textOrigin()
+	}
+	f.ed.access(c, a11y.RoleTextField, name, gfx.Point{X: x, Y: y}, ok)
 }
 
 func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
@@ -391,7 +412,13 @@ func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
 }
 
 func (a *TextArea) Access(c *AccessContext) {
-	a.ed.access(c, a11y.RoleTextArea, a.Placeholder)
+	ok := a.Theme() != nil && !a.rect.Empty()
+	var x, y float64
+	if ok {
+		a.ed.layout(a.textWidth())
+		x, y = a.textOrigin()
+	}
+	a.ed.access(c, a11y.RoleTextArea, a.Placeholder, gfx.Point{X: x, Y: y}, ok)
 }
 
 func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {

@@ -213,6 +213,10 @@ Done and on main, each with tests:
   connects in the background and builds trees only while an assistive
   technology listens (`org.a11y.Status`, or any query; `RADUI_A11Y=1`
   forces it). Checked with pyatspi against the real at-spi2 registry.
+  Text fields and areas publish their laid-out lines (`a11y.TextLine`:
+  byte range, bounds, caret x per offset), so character and range
+  extents, offset at point and line boundaries follow soft wraps,
+  ligatures and clusters. Password fields publish none.
 - **Damage-region rendering:** each wl_shm buffer remembers when it
   was last shown, so `Window.FramebufferAge` reports EGL-style buffer
   age; `Window.PresentDamage` sends `damage_buffer` for the changed part
@@ -259,14 +263,24 @@ Done and on main, each with tests:
   `RADUI_E2E=1`.
   The desktop e2e test runs a fake portal on a private dbus-daemon.
 
+## Paused here (2026-12-07, Josh asked for a pause point)
+
+Everything is pushed; the working tree is clean. Resume with item 1
+below when radlib-go `font/color` exists (the fonts thread will say);
+otherwise item 3 (incremental a11y tree updates) or item 4 (`gfx`
+filters). Item 2 needs a Mac. Test setup is in the project notes:
+headless Weston for `go test ./...`, headless sway with `RADUI_E2E=1`
+for the e2e tests, `RADUI_PYATSPI=/usr/bin/python3.12` for the real
+AT-SPI check.
+
 ## Next
 
 1. Colour emoji once radlib-go `font/color` lands.
 2. macOS: run everything on a Mac; IME, drag and drop and accessibility
    need C-to-Go callbacks in `sys/ffi`.
-3. Accessibility follow-ups: per-character extents and soft-wrapped
-   lines in the Text interface, incremental tree updates
-   for very large trees, NSAccessibility on macOS.
+3. Accessibility follow-ups: incremental tree updates for very large
+   trees, NSAccessibility on macOS. (Per-character extents and
+   soft-wrapped lines are done.)
 4. `gfx`: colour-matrix and backdrop filters, gradient dithering; a GPU
    renderer later.
 

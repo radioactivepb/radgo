@@ -143,6 +143,20 @@ type Text struct {
 	Value            string
 	Caret            int
 	SelStart, SelEnd int // equal when nothing is selected
+	// Lines, if set, are the visual lines of the text as shown, soft
+	// wraps included, for character extents, hit testing and line
+	// navigation.
+	Lines []TextLine
+}
+
+// TextLine is one visual line of a Text. Offsets are bytes of Value.
+type TextLine struct {
+	Start, End int      // the line's text, without its line break
+	Bounds     gfx.Rect // in the window's content area, logical units
+	// X holds the caret position (window coordinates) before each byte
+	// offset from Start to End, NaN where an offset is inside a
+	// grapheme cluster.
+	X []float64
 }
 
 // Node is one element of the interface.

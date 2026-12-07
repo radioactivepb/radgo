@@ -405,8 +405,9 @@ useful under a headless compositor.
   repaints only those when the pointer moves. macOS presents whole
   frames.
 - **Accessibility.** AT-SPI on Linux only (macOS needs callbacks from
-  AppKit). Text exposes characters, words, sentences and hard lines, but
-  not per-character positions or soft-wrapped lines. The tree is
+  AppKit). Text exposes characters, words, sentences and visual lines
+  (soft wraps included), with character extents and offset-at-point
+  from the layout; password fields expose neither. The tree is
   rebuilt after each painted frame while an assistive technology
   listens; very large trees would want incremental updates.
 - **Desktop portal.** File dialogs and appearance need

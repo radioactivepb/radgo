@@ -248,3 +248,48 @@ func TestAccessMenusAndScrolling(t *testing.T) {
 	}
 	_ = gfx.Rect{}
 }
+
+func TestAccessTextLines(t *testing.T) {
+	area := NewTextArea()
+	area.Placeholder = "Notes"
+	area.SetText("the quick brown fox jumps over the lazy dog again and again\nsecond")
+	pw := NewPasswordField("Password")
+	pw.SetText("secret")
+	r, _ := newTestRoot(t, 160, 300, Column(area, pw).WithPadding(Pad(8)))
+	tr := r.AccessTree("Demo")
+
+	n := find(tr, a11y.RoleTextArea, "Notes")
+	if n == nil || n.Text == nil {
+		t.Fatalf("text area %+v\n%s", n, dump(tr))
+	}
+	ls := n.Text.Lines
+	if len(ls) < 3 {
+		t.Fatalf("want wrapped lines, got %+v", ls)
+	}
+	prev := -1
+	for k, ln := range ls {
+		if ln.Start < prev || ln.End < ln.Start || len(ln.X) != ln.End-ln.Start+1 {
+			t.Fatalf("line %d %+v", k, ln)
+		}
+		prev = ln.End
+		b := ln.Bounds
+		if b.X < n.Bounds.X || b.Y < n.Bounds.Y || b.X+b.W > n.Bounds.X+n.Bounds.W+0.5 || b.H <= 0 {
+			t.Errorf("line %d bounds %v outside %v", k, b, n.Bounds)
+		}
+		for i := 1; i < len(ln.X); i++ {
+			if ln.X[i] < ln.X[i-1] {
+				t.Errorf("line %d: x not increasing at %d: %v", k, i, ln.X)
+				break
+			}
+		}
+		if k > 0 && ln.Bounds.Y <= ls[k-1].Bounds.Y {
+			t.Errorf("line %d not below line %d", k, k-1)
+		}
+	}
+	if last := ls[len(ls)-1]; n.Text.Value[last.Start:last.End] != "second" {
+		t.Errorf("last line %q", n.Text.Value[last.Start:last.End])
+	}
+	if p := find(tr, a11y.RolePassword, "Password"); p != nil && p.Text != nil && len(p.Text.Lines) != 0 {
+		t.Error("password field exposes glyph positions")
+	}
+}

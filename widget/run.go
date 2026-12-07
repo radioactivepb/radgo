@@ -1,7 +1,11 @@
 package widget
 
 import (
+	"os"
+	"path/filepath"
 	"time"
+
+	"git.radon.win/radon/radui-go/a11y"
 
 	"git.radon.win/radon/radui-go/window"
 )
@@ -14,11 +18,33 @@ import (
 // with Root.Handle, Root.Frame and Root.Deadline.
 func Run(app *window.App, roots ...*Root) error {
 	byWin := map[*window.Window]*Root{}
-	for _, r := range roots {
+	for i, r := range roots {
 		if w, ok := r.host.(*window.Window); ok {
 			byWin[w] = r
 		}
+		r.accessWin = uint32(i + 1)
 	}
+	// Accessibility: connect in the background, since the bus may take
+	// a while to start the service, and describe the windows only while
+	// assistive technologies listen.
+	var adapter *a11y.Adapter
+	sent := make([]uint64, len(roots))
+	removed := make([]bool, len(roots))
+	go func() {
+		ad, err := a11y.Open(a11y.Options{
+			AppName:   filepath.Base(os.Args[0]),
+			OnRequest: func(r a11y.Request) { app.Post(accessRequest{r}) },
+			OnActive:  func(bool) { app.Post(accessRefresh{}) },
+		})
+		if err == nil {
+			app.Post(accessReady{ad})
+		}
+	}()
+	defer func() {
+		if adapter != nil {
+			adapter.Close()
+		}
+	}()
 	for app.Running() {
 		timeout := time.Duration(-1)
 		for _, r := range roots {
@@ -27,6 +53,21 @@ func Run(app *window.App, roots ...*Root) error {
 			}
 		}
 		for ev := range app.PollTimeout(timeout) {
+			switch e := ev.(type) {
+			case accessReady:
+				adapter = e.a
+				continue
+			case accessRefresh:
+				clear(sent)
+				continue
+			case accessRequest:
+				for _, r := range roots {
+					if r.accessWin == e.r.Window {
+						r.HandleAccess(e.r)
+					}
+				}
+				continue
+			}
 			w := ev.Target()
 			if w == nil {
 				// Settings and the app's own posted events concern
@@ -55,9 +96,39 @@ func Run(app *window.App, roots ...*Root) error {
 				return err
 			}
 		}
+		if adapter != nil && adapter.Active() {
+			for i, r := range roots {
+				w, _ := r.host.(*window.Window)
+				switch {
+				case w != nil && w.Closed():
+					if !removed[i] {
+						adapter.Remove(r.accessWin)
+						removed[i] = true
+					}
+				case r.accessStamp() != sent[i]:
+					title := ""
+					if w != nil {
+						title = w.Title()
+					}
+					adapter.Update(r.accessWin, r.AccessTree(title))
+					sent[i] = r.accessStamp()
+				}
+			}
+		}
 	}
 	return app.Err()
 }
+
+// Events Run posts to itself from the accessibility adapter.
+type (
+	accessReady   struct{ a *a11y.Adapter }
+	accessRefresh struct{}
+	accessRequest struct{ r a11y.Request }
+)
+
+func (accessReady) Target() *window.Window   { return nil }
+func (accessRefresh) Target() *window.Window { return nil }
+func (accessRequest) Target() *window.Window { return nil }
 
 // A window is a full host.
 var (

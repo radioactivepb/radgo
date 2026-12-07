@@ -74,6 +74,8 @@ type Base struct {
 	hovered, pressed bool
 	focused          bool
 
+	aid uint32 // accessibility id, from the root
+
 	// measure cache
 	mcOK bool
 	mcC  Constraints

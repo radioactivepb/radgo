@@ -1,0 +1,200 @@
+// Package a11y describes a user interface to assistive technologies such
+// as screen readers, and serves that description to the platform's
+// accessibility service: AT-SPI over D-Bus on Linux. Elsewhere Open
+// returns ErrUnsupported.
+//
+// The toolkit describes each window as a Tree of Nodes and hands a new
+// tree to the Adapter whenever it changes. The adapter answers the
+// assistive technology's questions from the latest tree on its own
+// goroutine, sends events for what changed between trees, and passes
+// the assistive technology's requests (press this button, move the
+// caret) back through a callback, which runs on the adapter's goroutine:
+// forward them to the UI goroutine (with window.App.Post, say).
+package a11y
+
+import (
+	"errors"
+
+	"git.radon.win/radon/radui-go/gfx"
+)
+
+// ErrUnsupported is returned by Open where there is no accessibility
+// service to talk to.
+var ErrUnsupported = errors.New("a11y: no accessibility service")
+
+// Role is what kind of thing a node is.
+type Role uint8
+
+const (
+	RoleNone         Role = iota // not exposed; its children take its place
+	RoleWindow                   // a top-level window; the root of a Tree
+	RoleGroup                    // a generic container worth exposing
+	RoleLabel                    // static text
+	RoleHeading                  // a heading (Level gives its level)
+	RoleButton                   // a push button
+	RoleToggleButton             // a button that stays pressed (switch)
+	RoleCheckBox
+	RoleRadioButton
+	RoleTextField // single-line editable text
+	RoleTextArea  // multi-line editable text
+	RolePassword  // a password field; its text is never exposed
+	RoleSlider
+	RoleProgressBar
+	RoleList
+	RoleListItem
+	RoleTree
+	RoleTreeItem
+	RoleTabList
+	RoleTab
+	RoleTabPanel
+	RoleMenuBar
+	RoleMenu
+	RoleMenuItem
+	RoleCheckMenuItem
+	RoleSeparator
+	RoleDialog
+	RoleAlert
+	RoleComboBox
+	RoleScrollView
+	RoleImage
+	RoleTooltip
+	RoleStatusBar
+	RoleLink
+)
+
+// State is a set of state flags.
+type State uint32
+
+const (
+	Focusable State = 1 << iota
+	Focused
+	Disabled
+	Checkable
+	Checked
+	Mixed // a checkbox that is neither checked nor unchecked
+	Selectable
+	Selected
+	Expandable
+	Expanded
+	Pressed
+	Editable
+	ReadOnly
+	Multiline
+	Modal
+	Default     // the default button of its window or dialog
+	HasPopup    // opens a menu or list
+	Busy        // an indeterminate progress bar
+	Active      // the window is the active one
+	Offscreen   // scrolled out of view
+	Horizontal  // a slider or separator's orientation
+	Vertical    //
+	MultiSelect // a list where several items can be selected
+)
+
+// Action is something an assistive technology can ask a node to do.
+type Action uint8
+
+const (
+	Click Action = iota + 1 // press a button, toggle a checkbox, pick an item
+	Focus
+	Increment
+	Decrement
+	Expand
+	Collapse
+	ShowMenu
+)
+
+func (a Action) String() string {
+	switch a {
+	case Click:
+		return "click"
+	case Focus:
+		return "focus"
+	case Increment:
+		return "increment"
+	case Decrement:
+		return "decrement"
+	case Expand:
+		return "expand"
+	case Collapse:
+		return "collapse"
+	case ShowMenu:
+		return "showmenu"
+	}
+	return ""
+}
+
+// Value is the numeric value of a slider or progress bar.
+type Value struct {
+	Min, Max, Step, Now float64
+	Text                string // how the value reads, if not just the number
+}
+
+// Text is the content of a text field or area. Offsets are in bytes of
+// Value; the adapter converts them to what the platform counts.
+type Text struct {
+	Value            string
+	Caret            int
+	SelStart, SelEnd int // equal when nothing is selected
+}
+
+// Node is one element of the interface.
+type Node struct {
+	ID          uint64 // unique within the tree and stable across trees
+	Role        Role
+	Name        string
+	Description string
+	States      State
+	// Bounds is the node's rectangle in the window's content area, in
+	// logical units.
+	Bounds   gfx.Rect
+	Children []uint64
+	Actions  []Action
+	Value    *Value // sliders and progress bars
+	Text     *Text  // editable text (never set for RolePassword's content)
+	Level    int    // heading level, or tree item depth from 1
+}
+
+// Tree is one window's interface. Nodes holds every node by ID; Root is
+// the window's node.
+type Tree struct {
+	Root  uint64
+	Nodes map[uint64]*Node
+	Focus uint64 // the focused node, or 0
+}
+
+// RequestKind says what a Request asks for.
+type RequestKind uint8
+
+const (
+	DoAction     RequestKind = iota + 1 // perform Action
+	SetValue                            // set a Value to Number
+	SetText                             // replace the text with Str
+	InsertText                          // insert Str at Start
+	DeleteText                          // delete Start to End
+	SetSelection                        // select Start to End (a caret when equal)
+)
+
+// Request is an assistive technology's request for a node. Text offsets
+// are in bytes, as in Text.
+type Request struct {
+	Window     uint32
+	Node       uint64
+	Kind       RequestKind
+	Action     Action
+	Number     float64
+	Str        string
+	Start, End int
+}
+
+// Options configures Open.
+type Options struct {
+	AppName string
+	Toolkit string // default "radui"
+	Version string
+	// OnRequest receives requests, on the adapter's goroutine.
+	OnRequest func(Request)
+	// OnActive, if set, is called (on the adapter's goroutine) when
+	// assistive technologies start or stop listening.
+	OnActive func(active bool)
+}

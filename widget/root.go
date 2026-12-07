@@ -136,6 +136,11 @@ type Root struct {
 
 	dialogs map[int]func(window.FileDialogEvent)
 
+	nextAID       uint32
+	accessWidgets map[uint32]Widget
+	paints        uint64 // frames painted, so Run knows when to refresh the accessibility tree
+	accessWin     uint32 // this root's window number for the accessibility adapter
+
 	dropMimes  []string
 	dropTarget Widget
 	dropMime   string
@@ -660,6 +665,7 @@ func (r *Root) Frame() error {
 	}
 	fb := r.host.Framebuffer()
 	r.paint(fb)
+	r.paints++
 	r.dirty = false
 	r.damaged = gfx.Rect{}
 	return r.host.Present()
@@ -1204,4 +1210,13 @@ func scrollParent(w Widget) (scroller, bool) {
 		}
 	}
 	return nil, false
+}
+
+// accessStamp changes whenever the accessibility tree may have.
+func (r *Root) accessStamp() uint64 {
+	s := r.paints << 1
+	if r.winFocus {
+		s |= 1
+	}
+	return s + 2 // never 0, which means "not sent"
 }

@@ -1,0 +1,382 @@
+//go:build linux
+
+package a11y
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radui-go/gfx"
+)
+
+// privateBus starts a dbus-daemon and points both the session and the
+// accessibility bus at it.
+func privateBus(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("dbus-daemon"); err != nil {
+		t.Skip("no dbus-daemon")
+	}
+	sock := filepath.Join(t.TempDir(), "bus")
+	d := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
+	if err := d.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Process.Kill(); d.Wait() })
+	addr := "unix:path=" + sock
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+	t.Setenv("AT_SPI_BUS_ADDRESS", addr)
+	for i := 0; ; i++ {
+		if c, err := dbus.Dial(); err == nil {
+			c.Close()
+			return addr
+		}
+		if i == 100 {
+			t.Fatal("dbus-daemon didn't come up")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// client is a test-side bus connection that collects signals.
+type client struct {
+	t   *testing.T
+	k   *conn
+	sig chan *dbus.Message
+}
+
+func newClient(t *testing.T, serve func(c *dbus.Conn, m *dbus.Message)) *client {
+	c, err := dbus.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cl := &client{t: t, sig: make(chan *dbus.Message, 256)}
+	cl.k = newConn(c, func(m *dbus.Message) {
+		if m.Type == dbus.Signal && m.Sender != "org.freedesktop.DBus" {
+			select {
+			case cl.sig <- m:
+			default:
+			}
+		} else if serve != nil {
+			serve(c, m)
+		}
+	})
+	t.Cleanup(cl.k.close)
+	return cl
+}
+
+func (c *client) call(dest, path, iface, member, sig string, args ...any) []any {
+	c.t.Helper()
+	vs, err := c.k.call(dest, path, iface, member, sig, args...)
+	if err != nil {
+		c.t.Fatalf("%s.%s on %s: %v", iface, member, path, err)
+	}
+	return vs
+}
+
+func (c *client) prop(dest, path, iface, name string) any {
+	c.t.Helper()
+	return c.call(dest, path, ifProps, "Get", "ss", iface, name)[0]
+}
+
+func sampleTree(name string, text string, focus uint64) *Tree {
+	t := &Tree{Root: 1, Focus: focus, Nodes: map[uint64]*Node{
+		1: {ID: 1, Role: RoleWindow, Name: "Window", States: Active, Bounds: gfx.Rect{W: 400, H: 300}, Children: []uint64{2, 3, 4}},
+		2: {ID: 2, Role: RoleButton, Name: name, States: Focusable | Default, Bounds: gfx.Rect{X: 10, Y: 10, W: 80, H: 30}, Actions: []Action{Click}},
+		3: {ID: 3, Role: RoleTextField, Name: "Name", States: Focusable | Editable, Bounds: gfx.Rect{X: 10, Y: 50, W: 200, H: 30},
+			Text: &Text{Value: text, Caret: len(text), SelStart: len(text), SelEnd: len(text)}},
+		4: {ID: 4, Role: RoleSlider, States: Focusable | Horizontal, Bounds: gfx.Rect{X: 10, Y: 90, W: 200, H: 20},
+			Value: &Value{Min: 0, Max: 10, Step: 1, Now: 3}, Actions: []Action{Increment, Decrement}},
+	}}
+	if n := t.Nodes[focus]; n != nil {
+		n.States |= Focused
+	}
+	return t
+}
+
+func TestAdapter(t *testing.T) {
+	privateBus(t)
+	t.Setenv("RADUI_A11Y", "1")
+	// The registry: answers Embed with the desktop's reference.
+	embedded := make(chan []any, 1)
+	reg := newClient(t, func(c *dbus.Conn, m *dbus.Message) {
+		if m.Member == "Embed" {
+			vs, _ := m.Values()
+			embedded <- vs
+			c.ReplyValues(m, "(so)", []any{c.Name, rootPath})
+		} else {
+			c.ReplyValues(m, "")
+		}
+	})
+	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
+
+	reqs := make(chan Request, 16)
+	a, err := Open(Options{AppName: "test app", Version: "1.0", OnRequest: func(r Request) { reqs <- r }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	app := a.bus.c.Name
+	select {
+	case vs := <-embedded:
+		if ref := vs[0].([]any); ref[0] != app || ref[1] != rootPath {
+			t.Errorf("embedded %v", ref)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no Embed")
+	}
+	if !a.Active() {
+		t.Error("not active with RADUI_A11Y=1")
+	}
+
+	cl := newClient(t, nil)
+	cl.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", "type='signal',sender='"+app+"'")
+	a.Update(7, sampleTree("OK", "héllo wörld", 2))
+	if m := <-cl.sig; m.Member != "ChildrenChanged" || m.Path != rootPath {
+		t.Errorf("first signal %s on %s", m.Member, m.Path)
+	}
+
+	// The application.
+	if v := cl.prop(app, rootPath, ifAcc, "Name"); v != "test app" {
+		t.Errorf("app name %v", v)
+	}
+	if v := cl.call(app, rootPath, ifAcc, "GetRole", "")[0]; v != uint32(75) {
+		t.Errorf("app role %v", v)
+	}
+	if v := cl.prop(app, rootPath, ifApp, "ToolkitName"); v != "radui" {
+		t.Errorf("toolkit %v", v)
+	}
+	kids := cl.call(app, rootPath, ifAcc, "GetChildren", "")[0].([]any)
+	if len(kids) != 1 || kids[0].([]any)[1] != nodePath(7, 1) {
+		t.Fatalf("app children %v", kids)
+	}
+	win := nodePath(7, 1)
+	if v := cl.prop(app, win, ifAcc, "Parent"); !reflect.DeepEqual(v, []any{app, rootPath}) {
+		t.Errorf("window parent %v", v)
+	}
+	if v := cl.call(app, win, ifAcc, "GetRoleName", "")[0]; v != "frame" {
+		t.Errorf("window role %v", v)
+	}
+
+	btn := nodePath(7, 2)
+	if v := cl.prop(app, btn, ifAcc, "Name"); v != "OK" {
+		t.Errorf("button name %v", v)
+	}
+	if v := cl.call(app, btn, ifAcc, "GetIndexInParent", "")[0]; v != int32(0) {
+		t.Errorf("index %v", v)
+	}
+	st := cl.call(app, btn, ifAcc, "GetState", "")[0].([]any)
+	lo := st[0].(uint32)
+	hi := st[1].(uint32)
+	for _, b := range []int{sFocusable, sFocused, sEnabled, sSensitive, sShowing, sVisible} {
+		if lo&(1<<b) == 0 {
+			t.Errorf("button lacks state %d (%b)", b, lo)
+		}
+	}
+	if hi&(1<<(sIsDefault-32)) == 0 {
+		t.Errorf("button not default (%b)", hi)
+	}
+	ifaces := cl.call(app, btn, ifAcc, "GetInterfaces", "")[0]
+	if !reflect.DeepEqual(ifaces, []string{ifAcc, ifComp, ifAction}) {
+		t.Errorf("interfaces %v", ifaces)
+	}
+	if v := cl.call(app, btn, ifComp, "GetExtents", "u", uint32(1))[0]; !reflect.DeepEqual(v, []any{int32(10), int32(10), int32(80), int32(30)}) {
+		t.Errorf("extents %v", v)
+	}
+	if v := cl.call(app, win, ifComp, "GetAccessibleAtPoint", "iiu", int32(20), int32(60), uint32(1))[0]; v.([]any)[1] != nodePath(7, 3) {
+		t.Errorf("at point %v", v)
+	}
+	if v := cl.call(app, btn, ifAction, "GetActions", "")[0]; !reflect.DeepEqual(v, []any{[]any{"click", "", ""}}) {
+		t.Errorf("actions %v", v)
+	}
+	if v := cl.call(app, btn, ifAction, "DoAction", "i", int32(0))[0]; v != true {
+		t.Errorf("DoAction %v", v)
+	}
+	if r := <-reqs; r != (Request{Window: 7, Node: 2, Kind: DoAction, Action: Click}) {
+		t.Errorf("request %+v", r)
+	}
+
+	// Text, in characters.
+	field := nodePath(7, 3)
+	if v := cl.prop(app, field, ifText, "CharacterCount"); v != int32(11) {
+		t.Errorf("character count %v", v)
+	}
+	if v := cl.prop(app, field, ifText, "CaretOffset"); v != int32(11) {
+		t.Errorf("caret %v", v)
+	}
+	if v := cl.call(app, field, ifText, "GetText", "ii", int32(1), int32(-1))[0]; v != "éllo wörld" {
+		t.Errorf("GetText %q", v)
+	}
+	if v := cl.call(app, field, ifText, "GetStringAtOffset", "iu", int32(8), uint32(1)); !reflect.DeepEqual(v, []any{"wörld", int32(6), int32(11)}) {
+		t.Errorf("word at 8: %v", v)
+	}
+	if v := cl.call(app, field, ifText, "GetTextAtOffset", "iu", int32(2), uint32(0)); !reflect.DeepEqual(v, []any{"l", int32(2), int32(3)}) {
+		t.Errorf("char at 2: %v", v)
+	}
+	if v := cl.call(app, field, ifText, "GetCharacterAtOffset", "i", int32(1))[0]; v != int32('é') {
+		t.Errorf("char %v", v)
+	}
+	cl.call(app, field, ifText, "SetSelection", "iii", int32(0), int32(1), int32(7))
+	if r := <-reqs; r.Kind != SetSelection || r.Start != len("h") || r.End != len("héllo w") {
+		t.Errorf("selection request %+v", r)
+	}
+	cl.call(app, field, ifEdit, "InsertText", "isi", int32(5), "!!", int32(1))
+	if r := <-reqs; r.Kind != InsertText || r.Start != len("héllo") || r.Str != "!" {
+		t.Errorf("insert request %+v", r)
+	}
+
+	// Value.
+	slider := nodePath(7, 4)
+	if v := cl.prop(app, slider, ifValue, "MaximumValue"); v != 10.0 {
+		t.Errorf("max %v", v)
+	}
+	cl.call(app, slider, ifProps, "Set", "ssv", ifValue, "CurrentValue", dbus.Variant{Sig: "d", Value: 6.5})
+	if r := <-reqs; r.Kind != SetValue || r.Number != 6.5 || r.Node != 4 {
+		t.Errorf("value request %+v", r)
+	}
+
+	// Errors for what isn't there.
+	if _, err := cl.k.call(app, pathPrefix+"7_99", ifAcc, "GetRole", ""); err == nil {
+		t.Error("missing node answered")
+	}
+	if _, err := cl.k.call(app, btn, ifText, "GetText", "ii", int32(0), int32(1)); err == nil {
+		t.Error("button answered as text")
+	}
+
+	// Events for a changed tree: focus moves to the field, the button
+	// is renamed, text is typed, the slider moves.
+	for len(cl.sig) > 0 {
+		<-cl.sig
+	}
+	next := sampleTree("Save", "héllo, wörld", 3)
+	next.Nodes[4].Value.Now = 4
+	a.Update(7, next)
+	var got []string
+	deadline := time.After(5 * time.Second)
+	for len(got) < 6 {
+		select {
+		case m := <-cl.sig:
+			vs, _ := m.Values()
+			got = append(got, strings.TrimPrefix(m.Path, pathPrefix)+" "+m.Member+":"+vs[0].(string)+":"+fmtArgs(vs[1:4]))
+		case <-deadline:
+			t.Fatalf("events so far: %q", got)
+		}
+	}
+	want := []string{
+		"7_2 StateChanged:focused:0 0 0",
+		"7_2 PropertyChange:accessible-name:0 0 Save",
+		"7_3 TextChanged:insert:5 1 ,",
+		"7_3 TextCaretMoved::12 0 0",
+		"7_3 TextSelectionChanged::0 0 0",
+		"7_4 PropertyChange:accessible-value:0 0 4",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("events\n got %q\nwant %q", got, want)
+	}
+	select {
+	case m := <-cl.sig:
+		vs, _ := m.Values()
+		if m.Path != field || m.Member != "StateChanged" || vs[0] != "focused" || vs[1] != int32(1) {
+			t.Errorf("last event %s %s %v", m.Path, m.Member, vs)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("no focus event")
+	}
+	a.Remove(7)
+	select {
+	case m := <-cl.sig:
+		vs, _ := m.Values()
+		if m.Member != "ChildrenChanged" || vs[0] != "remove" {
+			t.Errorf("remove event %s %v", m.Member, vs)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("no remove event")
+	}
+}
+
+func fmtArgs(vs []any) string {
+	var parts []string
+	for _, v := range vs {
+		parts = append(parts, fmt.Sprint(v))
+	}
+	return strings.Join(parts, " ")
+}
+
+// TestPyatspi checks the adapter against the real AT-SPI stack: the
+// at-spi bus launcher and registry, and libatspi through pyatspi, the
+// way Orca sees an app. It needs at-spi2-core and python3-pyatspi.
+func TestPyatspi(t *testing.T) {
+	launcher := "/usr/libexec/at-spi-bus-launcher"
+	py := os.Getenv("RADUI_PYATSPI") // a python with pyatspi
+	if py == "" {
+		py = "python3"
+	}
+	if _, err := os.Stat(launcher); err != nil {
+		t.Skip("no at-spi-bus-launcher")
+	}
+	if exec.Command(py, "-c", "import pyatspi").Run() != nil {
+		t.Skip("no pyatspi (set RADUI_PYATSPI to a python that has it)")
+	}
+	privateBus(t)
+	os.Unsetenv("AT_SPI_BUS_ADDRESS")
+	t.Setenv("RADUI_A11Y", "1")
+	home := t.TempDir() // the launcher keeps its socket under ~/.cache
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_RUNTIME_DIR", home)
+	l := exec.Command(launcher, "--launch-immediately")
+	l.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // to stop the bus and registry it starts too
+	if err := l.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Kill(-l.Process.Pid, syscall.SIGKILL); l.Wait() })
+	var a *Adapter
+	reqs := make(chan Request, 16)
+	for i := 0; a == nil; i++ {
+		a, _ = Open(Options{AppName: "pyatspi test", OnRequest: func(r Request) { reqs <- r }})
+		if i == 100 {
+			t.Fatal("couldn't register with the AT-SPI registry")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	defer a.Close()
+	a.Update(1, sampleTree("OK", "héllo wörld", 2))
+
+	out, err := exec.Command(py, "testdata/pyatspi_check.py").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	want := `application 'pyatspi test'
+  frame 'Window' 0,0,400,300 active
+    push button 'OK' 10,10,80,30 focused is default
+    entry 'Name' 10,50,200,30 editable
+    slider '' 10,90,200,20
+action click True
+text 'héllo wörld' 11 11
+word ('wörld', 6, 11)
+value 0.0 3.0 10.0
+parent Window 1
+at Name
+`
+	if got := string(out); got != want {
+		t.Errorf("pyatspi saw\n%s\nwant\n%s", got, want)
+	}
+	var got []Request
+	for len(reqs) > 0 {
+		got = append(got, <-reqs)
+	}
+	wantReqs := []Request{
+		{Window: 1, Node: 2, Kind: DoAction, Action: Click},
+		{Window: 1, Node: 3, Kind: SetText, Str: "new"},
+		{Window: 1, Node: 4, Kind: SetValue, Number: 6},
+	}
+	if !reflect.DeepEqual(got, wantReqs) {
+		t.Errorf("requests %+v", got)
+	}
+}

@@ -1,0 +1,1173 @@
+//go:build linux
+
+package a11y
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/sys/dbus"
+	"git.radon.win/radon/radlib-go/unicode/segment"
+)
+
+const (
+	pathPrefix = "/org/a11y/atspi/accessible/"
+	rootPath   = pathPrefix + "root"
+	nullPath   = "/org/a11y/atspi/null"
+	ifAcc      = "org.a11y.atspi.Accessible"
+	ifApp      = "org.a11y.atspi.Application"
+	ifComp     = "org.a11y.atspi.Component"
+	ifAction   = "org.a11y.atspi.Action"
+	ifValue    = "org.a11y.atspi.Value"
+	ifText     = "org.a11y.atspi.Text"
+	ifEdit     = "org.a11y.atspi.EditableText"
+	ifProps    = "org.freedesktop.DBus.Properties"
+	evObject   = "org.a11y.atspi.Event.Object"
+	evWindow   = "org.a11y.atspi.Event.Window"
+)
+
+// Adapter serves trees to AT-SPI.
+type Adapter struct {
+	o       Options
+	session *conn // for org.a11y.Status
+	bus     *conn // the accessibility bus
+	desktop []any // (so) of the registry's root, our parent
+
+	status  atomic.Bool // the desktop says assistive technologies run
+	queried atomic.Bool // something has asked us a question
+	appID   atomic.Int32
+
+	mu      sync.RWMutex
+	windows map[uint32]*window
+	order   []uint32
+}
+
+type window struct {
+	tree   *Tree
+	parent map[uint64]uint64
+}
+
+// conn is a D-Bus connection with a reader that matches replies to
+// calls and hands everything else to handle.
+type conn struct {
+	c       *dbus.Conn
+	mu      sync.Mutex
+	replies map[uint32]chan *dbus.Message
+	handle  func(*dbus.Message)
+	done    chan struct{}
+}
+
+func newConn(c *dbus.Conn, handle func(*dbus.Message)) *conn {
+	k := &conn{c: c, replies: map[uint32]chan *dbus.Message{}, handle: handle, done: make(chan struct{})}
+	go k.read()
+	return k
+}
+
+func (k *conn) read() {
+	defer close(k.done)
+	for {
+		m, err := k.c.Read()
+		if err != nil {
+			k.mu.Lock()
+			for s, ch := range k.replies {
+				close(ch)
+				delete(k.replies, s)
+			}
+			k.mu.Unlock()
+			return
+		}
+		if m.Type == dbus.MethodReturn || m.Type == dbus.Error {
+			k.mu.Lock()
+			ch := k.replies[m.ReplySerial]
+			delete(k.replies, m.ReplySerial)
+			k.mu.Unlock()
+			if ch != nil {
+				ch <- m
+			}
+			continue
+		}
+		k.handle(m)
+	}
+}
+
+func (k *conn) call(dest, path, iface, member, sig string, args ...any) ([]any, error) {
+	ch := make(chan *dbus.Message, 1)
+	k.mu.Lock()
+	serial, err := k.c.CallValues(dest, path, iface, member, sig, false, args...)
+	if err != nil {
+		k.mu.Unlock()
+		return nil, err
+	}
+	k.replies[serial] = ch
+	k.mu.Unlock()
+	select {
+	case m, ok := <-ch:
+		if !ok {
+			return nil, errors.New("a11y: connection closed")
+		}
+		if m.Type == dbus.Error {
+			return nil, fmt.Errorf("a11y: %s.%s: %s", iface, member, m.ErrorName)
+		}
+		return m.Values()
+	case <-time.After(5 * time.Second):
+		k.mu.Lock()
+		delete(k.replies, serial)
+		k.mu.Unlock()
+		return nil, fmt.Errorf("a11y: %s.%s timed out", iface, member)
+	}
+}
+
+func (k *conn) close() {
+	k.c.Close()
+	<-k.done
+}
+
+// Open connects to the accessibility bus and registers the application.
+// It fails when the desktop has no AT-SPI service.
+func Open(o Options) (*Adapter, error) {
+	if o.Toolkit == "" {
+		o.Toolkit = "radui"
+	}
+	a := &Adapter{o: o, windows: map[uint32]*window{}}
+	sc, err := dbus.Dial()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnsupported, err)
+	}
+	a.session = newConn(sc, a.sessionMessage)
+	addr := os.Getenv("AT_SPI_BUS_ADDRESS")
+	if addr == "" {
+		vs, err := a.session.call("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", "")
+		if err != nil || len(vs) != 1 {
+			a.session.close()
+			return nil, fmt.Errorf("%w: %v", ErrUnsupported, err)
+		}
+		addr, _ = vs[0].(string)
+	}
+	network, address, err := dbus.ParseAddress(addr)
+	if err == nil {
+		var bc *dbus.Conn
+		if bc, err = dbus.DialAddr(network, address); err == nil {
+			a.bus = newConn(bc, a.serve)
+		}
+	}
+	if err != nil {
+		a.session.close()
+		return nil, fmt.Errorf("%w: %v", ErrUnsupported, err)
+	}
+	vs, err := a.bus.call("org.a11y.atspi.Registry", rootPath, "org.a11y.atspi.Socket", "Embed", "(so)",
+		[]any{a.bus.c.Name, rootPath})
+	if err != nil || len(vs) != 1 {
+		a.Close()
+		return nil, fmt.Errorf("%w: registering: %v", ErrUnsupported, err)
+	}
+	a.desktop, _ = vs[0].([]any)
+	if len(a.desktop) != 2 {
+		a.desktop = nullRef()
+	}
+	// Assistive technologies set org.a11y.Status; follow it.
+	a.session.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s",
+		"type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/a11y/bus'")
+	on := os.Getenv("RADUI_A11Y") == "1"
+	for _, p := range []string{"IsEnabled", "ScreenReaderEnabled"} {
+		if vs, err := a.session.call("org.a11y.Bus", "/org/a11y/bus", ifProps, "Get", "ss", "org.a11y.Status", p); err == nil && len(vs) == 1 && vs[0] == true {
+			on = true
+		}
+	}
+	a.status.Store(on)
+	return a, nil
+}
+
+// Active reports whether assistive technologies are listening, so that
+// building trees is worth it.
+func (a *Adapter) Active() bool { return a.status.Load() || a.queried.Load() }
+
+func (a *Adapter) setActive() {
+	if !a.queried.Swap(true) && !a.status.Load() && a.o.OnActive != nil {
+		a.o.OnActive(true)
+	}
+}
+
+func (a *Adapter) sessionMessage(m *dbus.Message) {
+	if m.Type != dbus.Signal || m.Member != "PropertiesChanged" || m.Path != "/org/a11y/bus" {
+		return
+	}
+	vs, err := m.Values()
+	if err != nil || len(vs) < 2 || vs[0] != "org.a11y.Status" {
+		return
+	}
+	changed, _ := vs[1].(map[string]any)
+	on := a.status.Load()
+	for _, p := range []string{"IsEnabled", "ScreenReaderEnabled"} {
+		if v, ok := changed[p].(bool); ok {
+			on = v
+		}
+	}
+	if a.status.Swap(on) != on && a.o.OnActive != nil {
+		a.o.OnActive(a.Active())
+	}
+}
+
+// Close unregisters the application.
+func (a *Adapter) Close() {
+	if a.bus != nil {
+		a.bus.c.CallValues("org.a11y.atspi.Registry", rootPath, "org.a11y.atspi.Socket", "Unembed", "(so)", true,
+			[]any{a.bus.c.Name, rootPath})
+		a.bus.close()
+	}
+	a.session.close()
+}
+
+// Update replaces window win's tree. The adapter keeps t, so the caller
+// must not change it afterwards. Events for the differences from the
+// previous tree are sent when assistive technologies listen.
+func (a *Adapter) Update(win uint32, t *Tree) {
+	w := &window{tree: t, parent: map[uint64]uint64{}}
+	for id, n := range t.Nodes {
+		for _, c := range n.Children {
+			w.parent[c] = id
+		}
+	}
+	a.mu.Lock()
+	old := a.windows[win]
+	a.windows[win] = w
+	index := slices.Index(a.order, win)
+	if index < 0 {
+		index = len(a.order)
+		a.order = append(a.order, win)
+	}
+	a.mu.Unlock()
+	if !a.Active() {
+		return
+	}
+	if old == nil {
+		a.emit(rootPath, evObject, "ChildrenChanged", "add", int32(index), 0, dbus.Variant{Sig: "(so)", Value: a.ref(win, t.Root)})
+		return
+	}
+	a.diff(win, old, w)
+}
+
+// Remove forgets window win.
+func (a *Adapter) Remove(win uint32) {
+	a.mu.Lock()
+	w := a.windows[win]
+	index := slices.Index(a.order, win)
+	delete(a.windows, win)
+	if index >= 0 {
+		a.order = slices.Delete(a.order, index, index+1)
+	}
+	a.mu.Unlock()
+	if w != nil && a.Active() {
+		a.emit(rootPath, evObject, "ChildrenChanged", "remove", int32(index), 0, dbus.Variant{Sig: "(so)", Value: a.ref(win, w.tree.Root)})
+	}
+}
+
+func (a *Adapter) emit(path, iface, member, detail string, d1, d2 int32, data any) {
+	a.bus.c.EmitValues(path, iface, member, "siiva{sv}", detail, d1, d2, data, map[string]any{})
+}
+
+func nullRef() []any { return []any{"", nullPath} }
+
+func (a *Adapter) ref(win uint32, id uint64) []any {
+	return []any{a.bus.c.Name, nodePath(win, id)}
+}
+
+func nodePath(win uint32, id uint64) string {
+	return pathPrefix + strconv.FormatUint(uint64(win), 10) + "_" + strconv.FormatUint(id, 10)
+}
+
+func parsePath(p string) (win uint32, id uint64, ok bool) {
+	rest, found := strings.CutPrefix(p, pathPrefix)
+	if !found {
+		return 0, 0, false
+	}
+	ws, is, found := strings.Cut(rest, "_")
+	if !found {
+		return 0, 0, false
+	}
+	w, err1 := strconv.ParseUint(ws, 10, 32)
+	i, err2 := strconv.ParseUint(is, 10, 64)
+	return uint32(w), i, err1 == nil && err2 == nil
+}
+
+// --- events ---
+
+var stateEvents = []struct {
+	s    State
+	name string
+}{
+	{Focused, "focused"}, {Checked, "checked"}, {Mixed, "indeterminate"}, {Selected, "selected"},
+	{Expanded, "expanded"}, {Pressed, "pressed"}, {Busy, "busy"}, {Active, "active"},
+	{Editable, "editable"}, {ReadOnly, "read-only"},
+}
+
+func (a *Adapter) diff(win uint32, old, w *window) {
+	// Losing focus is reported before gaining it.
+	if old.tree.Focus != w.tree.Focus {
+		if n := old.tree.Nodes[old.tree.Focus]; n != nil && w.tree.Nodes[n.ID] != nil {
+			a.emit(nodePath(win, n.ID), evObject, "StateChanged", "focused", 0, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+		}
+	}
+	ids := make([]uint64, 0, len(w.tree.Nodes))
+	for id := range w.tree.Nodes {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	for _, id := range ids {
+		n, o := w.tree.Nodes[id], old.tree.Nodes[id]
+		if o == nil {
+			continue
+		}
+		path := nodePath(win, id)
+		if n.Name != o.Name {
+			a.emit(path, evObject, "PropertyChange", "accessible-name", 0, 0, dbus.Variant{Sig: "s", Value: n.Name})
+		}
+		if n.Description != o.Description {
+			a.emit(path, evObject, "PropertyChange", "accessible-description", 0, 0, dbus.Variant{Sig: "s", Value: n.Description})
+		}
+		if n.Role == RoleWindow && n.States&Active != o.States&Active {
+			member := "Deactivate"
+			if n.States&Active != 0 {
+				member = "Activate"
+			}
+			a.emit(path, evWindow, member, "", 0, 0, dbus.Variant{Sig: "s", Value: n.Name})
+		}
+		for _, se := range stateEvents {
+			if n.States&se.s == o.States&se.s {
+				continue
+			}
+			if se.s == Focused {
+				continue // follows Tree.Focus, below
+			}
+			on := int32(0)
+			if n.States&se.s != 0 {
+				on = 1
+			}
+			a.emit(path, evObject, "StateChanged", se.name, on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+		}
+		if n.States&Disabled != o.States&Disabled {
+			on := int32(1)
+			if n.States&Disabled != 0 {
+				on = 0
+			}
+			a.emit(path, evObject, "StateChanged", "enabled", on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+			a.emit(path, evObject, "StateChanged", "sensitive", on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+		}
+		if n.States&Offscreen != o.States&Offscreen {
+			on := int32(1)
+			if n.States&Offscreen != 0 {
+				on = 0
+			}
+			a.emit(path, evObject, "StateChanged", "showing", on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+		}
+		if !slices.Equal(n.Children, o.Children) {
+			for i := len(o.Children) - 1; i >= 0; i-- { // last first, so each index holds
+				if c := o.Children[i]; !slices.Contains(n.Children, c) {
+					a.emit(path, evObject, "ChildrenChanged", "remove", int32(i), 0, dbus.Variant{Sig: "(so)", Value: a.ref(win, c)})
+				}
+			}
+			for i, c := range n.Children {
+				if !slices.Contains(o.Children, c) {
+					a.emit(path, evObject, "ChildrenChanged", "add", int32(i), 0, dbus.Variant{Sig: "(so)", Value: a.ref(win, c)})
+				}
+			}
+		}
+		if n.Value != nil && o.Value != nil && n.Value.Now != o.Value.Now {
+			a.emit(path, evObject, "PropertyChange", "accessible-value", 0, 0, dbus.Variant{Sig: "d", Value: n.Value.Now})
+		}
+		if n.Text != nil && o.Text != nil {
+			a.textEvents(path, o.Text, n.Text)
+		}
+	}
+	// Gaining focus comes last, after the changes that led to it.
+	if f := w.tree.Focus; f != old.tree.Focus && w.tree.Nodes[f] != nil {
+		a.emit(nodePath(win, f), evObject, "StateChanged", "focused", 1, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+	}
+}
+
+// textEvents reports the changed middle of the text, in characters.
+func (a *Adapter) textEvents(path string, o, n *Text) {
+	if o.Value != n.Value {
+		ov, nv := []rune(o.Value), []rune(n.Value)
+		p := 0
+		for p < len(ov) && p < len(nv) && ov[p] == nv[p] {
+			p++
+		}
+		s := 0
+		for s < len(ov)-p && s < len(nv)-p && ov[len(ov)-1-s] == nv[len(nv)-1-s] {
+			s++
+		}
+		if del := ov[p : len(ov)-s]; len(del) > 0 {
+			a.emit(path, evObject, "TextChanged", "delete", int32(p), int32(len(del)), dbus.Variant{Sig: "s", Value: string(del)})
+		}
+		if ins := nv[p : len(nv)-s]; len(ins) > 0 {
+			a.emit(path, evObject, "TextChanged", "insert", int32(p), int32(len(ins)), dbus.Variant{Sig: "s", Value: string(ins)})
+		}
+	}
+	if o.Caret != n.Caret || o.Value != n.Value {
+		a.emit(path, evObject, "TextCaretMoved", "", int32(runes(n.Value, n.Caret)), 0, dbus.Variant{Sig: "i", Value: int32(0)})
+	}
+	if o.SelStart != n.SelStart || o.SelEnd != n.SelEnd {
+		a.emit(path, evObject, "TextSelectionChanged", "", 0, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+	}
+}
+
+// runes converts a byte offset in s to a character offset.
+func runes(s string, b int) int {
+	b = max(0, min(b, len(s)))
+	return utf8.RuneCountInString(s[:b])
+}
+
+// bytesAt converts a character offset in s to a byte offset.
+func bytesAt(s string, r int) int {
+	if r <= 0 {
+		return 0
+	}
+	for i := range s {
+		if r == 0 {
+			return i
+		}
+		r--
+	}
+	return len(s)
+}
+
+// --- serving ---
+
+type target struct {
+	root bool
+	win  uint32
+	w    *window
+	n    *Node
+}
+
+func (a *Adapter) lookup(path string) (target, bool) {
+	if path == rootPath {
+		return target{root: true}, true
+	}
+	win, id, ok := parsePath(path)
+	if !ok {
+		return target{}, false
+	}
+	w := a.windows[win]
+	if w == nil {
+		return target{}, false
+	}
+	n := w.tree.Nodes[id]
+	if n == nil {
+		return target{}, false
+	}
+	return target{win: win, w: w, n: n}, true
+}
+
+func (a *Adapter) serve(m *dbus.Message) {
+	if m.Type != dbus.MethodCall {
+		return
+	}
+	if m.Iface == "org.freedesktop.DBus.Peer" {
+		a.bus.c.ReplyValues(m, "")
+		return
+	}
+	a.setActive()
+	if m.Path == "/org/a11y/atspi/cache" && m.Iface == "org.a11y.atspi.Cache" && m.Member == "GetItems" {
+		// Clients fill their cache by asking each object instead.
+		a.bus.c.ReplyValues(m, "a((so)(so)(so)iiassusau)", []any{})
+		return
+	}
+	vs, err := m.Values()
+	if err != nil {
+		a.bus.c.ReplyError(m, "org.freedesktop.DBus.Error.InvalidArgs")
+		return
+	}
+	a.mu.RLock()
+	t, ok := a.lookup(m.Path)
+	var sig string
+	var out []any
+	var req *Request
+	if ok {
+		sig, out, req, ok = a.answer(t, m.Iface, m.Member, vs)
+	}
+	a.mu.RUnlock()
+	if !ok {
+		a.bus.c.ReplyError(m, "org.freedesktop.DBus.Error.UnknownMethod")
+		return
+	}
+	if err := a.bus.c.ReplyValues(m, sig, out...); err != nil {
+		a.bus.c.ReplyError(m, "org.freedesktop.DBus.Error.Failed")
+	}
+	if req != nil && a.o.OnRequest != nil {
+		a.o.OnRequest(*req)
+	}
+}
+
+func arg[T any](vs []any, i int) T {
+	var zero T
+	if i >= len(vs) {
+		return zero
+	}
+	v, _ := vs[i].(T)
+	return v
+}
+
+// interfaces lists what a node implements.
+func (a *Adapter) interfaces(t target) []string {
+	if t.root {
+		return []string{ifAcc, ifApp}
+	}
+	out := []string{ifAcc, ifComp}
+	if len(t.n.Actions) > 0 {
+		out = append(out, ifAction)
+	}
+	if t.n.Value != nil {
+		out = append(out, ifValue)
+	}
+	if t.n.Text != nil {
+		out = append(out, ifText)
+		if t.n.States&Editable != 0 {
+			out = append(out, ifEdit)
+		}
+	}
+	return out
+}
+
+func (a *Adapter) implements(t target, iface string) bool {
+	return slices.Contains(a.interfaces(t), iface)
+}
+
+// answer returns the reply for a call; ok is false for an unknown method.
+func (a *Adapter) answer(t target, iface, member string, vs []any) (sig string, out []any, req *Request, ok bool) {
+	if iface == ifProps {
+		switch member {
+		case "Get":
+			v, ok := a.property(t, arg[string](vs, 0), arg[string](vs, 1))
+			return "v", []any{v}, nil, ok
+		case "GetAll":
+			all := map[string]any{}
+			for _, p := range propertyNames[arg[string](vs, 0)] {
+				if v, ok := a.property(t, arg[string](vs, 0), p); ok {
+					all[p] = v
+				}
+			}
+			return "a{sv}", []any{all}, nil, true
+		case "Set":
+			switch arg[string](vs, 0) + "." + arg[string](vs, 1) {
+			case ifApp + ".Id":
+				id, _ := vs[2].(int32)
+				a.appID.Store(id)
+				return "", nil, nil, true
+			case ifValue + ".CurrentValue":
+				if t.n == nil || t.n.Value == nil {
+					return "", nil, nil, false
+				}
+				f, _ := vs[2].(float64)
+				return "", nil, &Request{Window: t.win, Node: t.n.ID, Kind: SetValue, Number: f}, true
+			}
+			return "", nil, nil, false
+		}
+		return "", nil, nil, false
+	}
+	if !a.implements(t, iface) {
+		return "", nil, nil, false
+	}
+	switch iface {
+	case ifAcc:
+		return a.accessible(t, member, vs)
+	case ifApp:
+		if member == "GetLocale" {
+			return "s", []any{locale()}, nil, true
+		}
+	case ifComp:
+		return a.component(t, member, vs)
+	case ifAction:
+		return a.action(t, member, vs)
+	case ifText:
+		return a.text(t, member, vs)
+	case ifEdit:
+		return a.editable(t, member, vs)
+	}
+	return "", nil, nil, false
+}
+
+var propertyNames = map[string][]string{
+	ifAcc:    {"Name", "Description", "Parent", "ChildCount", "Locale", "AccessibleId", "HelpText"},
+	ifApp:    {"ToolkitName", "Version", "AtspiVersion", "Id"},
+	ifAction: {"NActions"},
+	ifValue:  {"MinimumValue", "MaximumValue", "MinimumIncrement", "CurrentValue", "Text"},
+	ifText:   {"CharacterCount", "CaretOffset"},
+}
+
+func (a *Adapter) property(t target, iface, name string) (any, bool) {
+	if !a.implements(t, iface) {
+		return nil, false
+	}
+	switch iface + "." + name {
+	case ifAcc + ".Name":
+		if t.root {
+			return a.o.AppName, true
+		}
+		return t.n.Name, true
+	case ifAcc + ".Description":
+		if t.root {
+			return "", true
+		}
+		return t.n.Description, true
+	case ifAcc + ".HelpText":
+		return "", true
+	case ifAcc + ".Parent":
+		return dbus.Variant{Sig: "(so)", Value: a.parentRef(t)}, true
+	case ifAcc + ".ChildCount":
+		return int32(len(a.children(t))), true
+	case ifAcc + ".Locale":
+		return locale(), true
+	case ifAcc + ".AccessibleId":
+		if t.root {
+			return "", true
+		}
+		return strconv.FormatUint(t.n.ID, 10), true
+	case ifApp + ".ToolkitName":
+		return a.o.Toolkit, true
+	case ifApp + ".Version":
+		return a.o.Version, true
+	case ifApp + ".AtspiVersion":
+		return "2.1", true
+	case ifApp + ".Id":
+		return a.appID.Load(), true
+	case ifAction + ".NActions":
+		return int32(len(t.n.Actions)), true
+	case ifValue + ".MinimumValue":
+		return t.n.Value.Min, true
+	case ifValue + ".MaximumValue":
+		return t.n.Value.Max, true
+	case ifValue + ".MinimumIncrement":
+		return t.n.Value.Step, true
+	case ifValue + ".CurrentValue":
+		return t.n.Value.Now, true
+	case ifValue + ".Text":
+		return t.n.Value.Text, true
+	case ifText + ".CharacterCount":
+		return int32(utf8.RuneCountInString(t.n.Text.Value)), true
+	case ifText + ".CaretOffset":
+		return int32(runes(t.n.Text.Value, t.n.Text.Caret)), true
+	}
+	return nil, false
+}
+
+func locale() string {
+	for _, k := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return "C"
+}
+
+// children returns the refs of t's children.
+func (a *Adapter) children(t target) [][]any {
+	var out [][]any
+	if t.root {
+		for _, win := range a.order {
+			if w := a.windows[win]; w != nil {
+				out = append(out, a.ref(win, w.tree.Root))
+			}
+		}
+		return out
+	}
+	for _, c := range t.n.Children {
+		if t.w.tree.Nodes[c] != nil {
+			out = append(out, a.ref(t.win, c))
+		}
+	}
+	return out
+}
+
+func (a *Adapter) parentRef(t target) []any {
+	if t.root {
+		return a.desktop
+	}
+	if t.n.ID == t.w.tree.Root {
+		return []any{a.bus.c.Name, rootPath}
+	}
+	if p, ok := t.w.parent[t.n.ID]; ok {
+		return a.ref(t.win, p)
+	}
+	return nullRef()
+}
+
+func (a *Adapter) indexInParent(t target) int32 {
+	if t.root {
+		return -1
+	}
+	if t.n.ID == t.w.tree.Root {
+		return int32(slices.Index(a.order, t.win))
+	}
+	if p, ok := t.w.parent[t.n.ID]; ok {
+		return int32(slices.Index(t.w.tree.Nodes[p].Children, t.n.ID))
+	}
+	return -1
+}
+
+func anyRefs(refs [][]any) []any {
+	out := make([]any, len(refs))
+	for i, r := range refs {
+		out[i] = r
+	}
+	return out
+}
+
+func (a *Adapter) accessible(t target, member string, vs []any) (string, []any, *Request, bool) {
+	switch member {
+	case "GetChildAtIndex":
+		cs := a.children(t)
+		i := arg[int32](vs, 0)
+		if i < 0 || int(i) >= len(cs) {
+			return "(so)", []any{nullRef()}, nil, true
+		}
+		return "(so)", []any{cs[i]}, nil, true
+	case "GetChildren":
+		return "a(so)", []any{anyRefs(a.children(t))}, nil, true
+	case "GetIndexInParent":
+		return "i", []any{a.indexInParent(t)}, nil, true
+	case "GetRelationSet":
+		return "a(ua(so))", []any{[]any{}}, nil, true
+	case "GetRole":
+		return "u", []any{atspiRole(t)}, nil, true
+	case "GetRoleName", "GetLocalizedRoleName":
+		return "s", []any{roleNames[atspiRole(t)]}, nil, true
+	case "GetState":
+		lo, hi := atspiStates(t)
+		return "au", []any{[]uint32{lo, hi}}, nil, true
+	case "GetAttributes":
+		attrs := map[string]any{"toolkit": a.o.Toolkit}
+		if !t.root && t.n.Level > 0 {
+			attrs["level"] = strconv.Itoa(t.n.Level)
+		}
+		return "a{ss}", []any{attrs}, nil, true
+	case "GetApplication":
+		return "(so)", []any{[]any{a.bus.c.Name, rootPath}}, nil, true
+	case "GetInterfaces":
+		return "as", []any{a.interfaces(t)}, nil, true
+	}
+	return "", nil, nil, false
+}
+
+// atspiRole maps a node's role to AT-SPI's.
+func atspiRole(t target) uint32 {
+	if t.root {
+		return 75 // application
+	}
+	r := t.n.Role
+	if int(r) < len(roleMap) {
+		return roleMap[r]
+	}
+	return 67 // unknown
+}
+
+var roleMap = [...]uint32{
+	RoleNone: 39, RoleWindow: 23, RoleGroup: 39, RoleLabel: 29, RoleHeading: 83, RoleButton: 43,
+	RoleToggleButton: 62, RoleCheckBox: 7, RoleRadioButton: 44, RoleTextField: 79, RoleTextArea: 61,
+	RolePassword: 40, RoleSlider: 51, RoleProgressBar: 42, RoleList: 98, RoleListItem: 32, RoleTree: 65,
+	RoleTreeItem: 91, RoleTabList: 38, RoleTab: 37, RoleTabPanel: 39, RoleMenuBar: 34, RoleMenu: 33,
+	RoleMenuItem: 35, RoleCheckMenuItem: 8, RoleSeparator: 50, RoleDialog: 16, RoleAlert: 2,
+	RoleComboBox: 11, RoleScrollView: 49, RoleImage: 27, RoleTooltip: 64, RoleStatusBar: 54, RoleLink: 88,
+}
+
+var roleNames = map[uint32]string{
+	75: "application", 23: "frame", 39: "panel", 29: "label", 83: "heading", 43: "push button",
+	62: "toggle button", 7: "check box", 44: "radio button", 79: "entry", 61: "text", 40: "password text",
+	51: "slider", 42: "progress bar", 98: "list box", 32: "list item", 65: "tree", 91: "tree item",
+	38: "page tab list", 37: "page tab", 34: "menu bar", 33: "menu", 35: "menu item", 8: "check menu item",
+	50: "separator", 16: "dialog", 2: "alert", 11: "combo box", 49: "scroll pane", 27: "image",
+	64: "tool tip", 54: "status bar", 88: "link", 67: "unknown",
+}
+
+// AT-SPI state numbers.
+const (
+	sActive          = 1
+	sBusy            = 3
+	sChecked         = 4
+	sCollapsed       = 5
+	sEditable        = 7
+	sEnabled         = 8
+	sExpandable      = 9
+	sExpanded        = 10
+	sFocusable       = 11
+	sFocused         = 12
+	sHorizontal      = 14
+	sModal           = 16
+	sMultiLine       = 17
+	sMultiselectable = 18
+	sPressed         = 20
+	sResizable       = 21
+	sSelectable      = 22
+	sSelected        = 23
+	sSensitive       = 24
+	sShowing         = 25
+	sSingleLine      = 26
+	sVertical        = 29
+	sVisible         = 30
+	sIndeterminate   = 32
+	sSelectableText  = 38
+	sIsDefault       = 39
+	sCheckable       = 41
+	sHasPopup        = 42
+	sReadOnly        = 43
+)
+
+func atspiStates(t target) (lo, hi uint32) {
+	set := func(b int) {
+		if b < 32 {
+			lo |= 1 << b
+		} else {
+			hi |= 1 << (b - 32)
+		}
+	}
+	if t.root {
+		return
+	}
+	s := t.n.States
+	set(sVisible)
+	if s&Offscreen == 0 {
+		set(sShowing)
+	}
+	if s&Disabled == 0 {
+		set(sEnabled)
+		set(sSensitive)
+	}
+	flags := []struct {
+		f State
+		b int
+	}{
+		{Focusable, sFocusable}, {Focused, sFocused}, {Checkable, sCheckable}, {Checked, sChecked},
+		{Mixed, sIndeterminate}, {Selectable, sSelectable}, {Selected, sSelected}, {Expandable, sExpandable},
+		{Pressed, sPressed}, {Editable, sEditable}, {ReadOnly, sReadOnly}, {Multiline, sMultiLine},
+		{Modal, sModal}, {Default, sIsDefault}, {HasPopup, sHasPopup}, {Busy, sBusy}, {Active, sActive},
+		{Horizontal, sHorizontal}, {Vertical, sVertical}, {MultiSelect, sMultiselectable},
+	}
+	for _, f := range flags {
+		if s&f.f != 0 {
+			set(f.b)
+		}
+	}
+	if s&Busy != 0 {
+		set(sIndeterminate)
+	}
+	if s&Expandable != 0 && s&Expanded != 0 {
+		set(sExpanded)
+	} else if s&Expandable != 0 {
+		set(sCollapsed)
+	}
+	if t.n.Text != nil {
+		set(sSelectableText)
+		if s&Editable != 0 && s&Multiline == 0 {
+			set(sSingleLine)
+		}
+	}
+	if t.n.Role == RoleWindow {
+		set(sResizable)
+	}
+	return
+}
+
+// --- Component ---
+
+// bounds is the node's rectangle for a coordinate type: 0 screen, 1
+// window, 2 parent. Wayland never tells a client where its window is,
+// so screen coordinates are window coordinates.
+func (a *Adapter) bounds(t target, coordType uint32) (x, y, w, h int32) {
+	b := t.n.Bounds
+	if coordType == 2 {
+		if p, ok := t.w.parent[t.n.ID]; ok {
+			pb := t.w.tree.Nodes[p].Bounds
+			b.X -= pb.X
+			b.Y -= pb.Y
+		}
+	}
+	r := func(v float64) int32 { return int32(math.Round(max(-1e9, min(1e9, v)))) }
+	return r(b.X), r(b.Y), r(b.W), r(b.H)
+}
+
+func (a *Adapter) component(t target, member string, vs []any) (string, []any, *Request, bool) {
+	switch member {
+	case "GetExtents":
+		x, y, w, h := a.bounds(t, arg[uint32](vs, 0))
+		return "(iiii)", []any{[]any{x, y, w, h}}, nil, true
+	case "GetPosition":
+		x, y, _, _ := a.bounds(t, arg[uint32](vs, 0))
+		return "ii", []any{x, y}, nil, true
+	case "GetSize":
+		_, _, w, h := a.bounds(t, 1)
+		return "ii", []any{w, h}, nil, true
+	case "Contains":
+		px, py := arg[int32](vs, 0), arg[int32](vs, 1)
+		x, y, w, h := a.bounds(t, arg[uint32](vs, 2))
+		return "b", []any{px >= x && py >= y && px < x+w && py < y+h}, nil, true
+	case "GetAccessibleAtPoint":
+		px, py := float64(arg[int32](vs, 0)), float64(arg[int32](vs, 1))
+		if arg[uint32](vs, 2) == 2 {
+			px += t.n.Bounds.X
+			py += t.n.Bounds.Y
+		}
+		hit := a.hit(t, px, py)
+		if hit == 0 {
+			return "(so)", []any{nullRef()}, nil, true
+		}
+		return "(so)", []any{a.ref(t.win, hit)}, nil, true
+	case "GetLayer":
+		if t.n.Role == RoleWindow {
+			return "u", []any{uint32(7)}, nil, true
+		}
+		return "u", []any{uint32(3)}, nil, true
+	case "GetMDIZOrder":
+		return "n", []any{int16(0)}, nil, true
+	case "GetAlpha":
+		return "d", []any{1.0}, nil, true
+	case "GrabFocus":
+		if t.n.States&Focusable == 0 {
+			return "b", []any{false}, nil, true
+		}
+		return "b", []any{true}, &Request{Window: t.win, Node: t.n.ID, Kind: DoAction, Action: Focus}, true
+	case "SetExtents", "SetPosition", "SetSize", "ScrollTo", "ScrollToPoint":
+		return "b", []any{false}, nil, true
+	}
+	return "", nil, nil, false
+}
+
+// hit finds the deepest descendant of t (or t) containing the point.
+func (a *Adapter) hit(t target, x, y float64) uint64 {
+	n := t.n
+	in := func(n *Node) bool {
+		b := n.Bounds
+		return x >= b.X && y >= b.Y && x < b.X+b.W && y < b.Y+b.H
+	}
+	if !in(n) {
+		return 0
+	}
+	for depth := 0; depth < 1000; depth++ {
+		var next *Node
+		for i := len(n.Children) - 1; i >= 0; i-- { // the last child is on top
+			if c := t.w.tree.Nodes[n.Children[i]]; c != nil && in(c) {
+				next = c
+				break
+			}
+		}
+		if next == nil {
+			break
+		}
+		n = next
+	}
+	return n.ID
+}
+
+// --- Action ---
+
+func (a *Adapter) action(t target, member string, vs []any) (string, []any, *Request, bool) {
+	acts := t.n.Actions
+	i := int(arg[int32](vs, 0))
+	valid := i >= 0 && i < len(acts)
+	switch member {
+	case "GetName", "GetLocalizedName":
+		if !valid {
+			return "s", []any{""}, nil, true
+		}
+		return "s", []any{acts[i].String()}, nil, true
+	case "GetDescription", "GetKeyBinding":
+		return "s", []any{""}, nil, true
+	case "GetActions":
+		out := make([]any, len(acts))
+		for j, ac := range acts {
+			out[j] = []any{ac.String(), "", ""}
+		}
+		return "a(sss)", []any{out}, nil, true
+	case "DoAction":
+		if !valid {
+			return "b", []any{false}, nil, true
+		}
+		return "b", []any{true}, &Request{Window: t.win, Node: t.n.ID, Kind: DoAction, Action: acts[i]}, true
+	}
+	return "", nil, nil, false
+}
+
+// --- Text ---
+
+// span finds the segment of granularity g around character offset off:
+// 0 character, 1 word, 2 sentence, 3 line, 4 paragraph.
+func span(s string, off int, g uint32) (start, end int) {
+	n := utf8.RuneCountInString(s)
+	off = max(0, min(off, n))
+	if g == 0 {
+		if off >= n {
+			return n, n
+		}
+		return off, off + 1
+	}
+	b := bytesAt(s, off)
+	var segs func(string) func(func(string) bool)
+	switch g {
+	case 1:
+		segs = func(s string) func(func(string) bool) { return func(y func(string) bool) { segment.Words(s)(y) } }
+	case 2:
+		segs = func(s string) func(func(string) bool) { return func(y func(string) bool) { segment.Sentences(s)(y) } }
+	default:
+		segs = func(s string) func(func(string) bool) {
+			return func(y func(string) bool) {
+				for line := range strings.SplitAfterSeq(s, "\n") {
+					if !y(line) {
+						return
+					}
+				}
+			}
+		}
+	}
+	pos := 0
+	for seg := range segs(s) {
+		e := pos + len(seg)
+		if b < e || e == len(s) {
+			return runes(s, pos), runes(s, e)
+		}
+		pos = e
+	}
+	return n, n
+}
+
+// boundary maps GetTextAtOffset's boundary types onto granularities.
+func boundary(t uint32) uint32 {
+	switch t {
+	case 0:
+		return 0
+	case 1, 2:
+		return 1
+	case 3, 4:
+		return 2
+	}
+	return 3
+}
+
+func sub(s string, start, end int) string {
+	return s[bytesAt(s, start):bytesAt(s, end)]
+}
+
+func (a *Adapter) text(t target, member string, vs []any) (string, []any, *Request, bool) {
+	tx := t.n.Text
+	s := tx.Value
+	n := utf8.RuneCountInString(s)
+	clamp := func(v int32) int {
+		if v < 0 {
+			return n
+		}
+		return min(int(v), n)
+	}
+	switch member {
+	case "GetText":
+		start, end := clamp(arg[int32](vs, 0)), clamp(arg[int32](vs, 1))
+		if start > end {
+			start = end
+		}
+		return "s", []any{sub(s, start, end)}, nil, true
+	case "GetCharacterAtOffset":
+		o := int(arg[int32](vs, 0))
+		if o < 0 || o >= n {
+			return "i", []any{int32(0)}, nil, true
+		}
+		r, _ := utf8.DecodeRuneInString(s[bytesAt(s, o):])
+		return "i", []any{int32(r)}, nil, true
+	case "GetStringAtOffset":
+		st, en := span(s, int(arg[int32](vs, 0)), arg[uint32](vs, 1))
+		return "sii", []any{sub(s, st, en), int32(st), int32(en)}, nil, true
+	case "GetTextAtOffset", "GetTextBeforeOffset", "GetTextAfterOffset":
+		g := boundary(arg[uint32](vs, 1))
+		off := int(arg[int32](vs, 0))
+		st, en := span(s, off, g)
+		switch member {
+		case "GetTextBeforeOffset":
+			if st == 0 {
+				st, en = 0, 0
+			} else {
+				st, en = span(s, st-1, g)
+			}
+		case "GetTextAfterOffset":
+			if en >= n {
+				st, en = n, n
+			} else {
+				st, en = span(s, en, g)
+			}
+		}
+		return "sii", []any{sub(s, st, en), int32(st), int32(en)}, nil, true
+	case "SetCaretOffset":
+		o := bytesAt(s, clamp(arg[int32](vs, 0)))
+		return "b", []any{true}, &Request{Window: t.win, Node: t.n.ID, Kind: SetSelection, Start: o, End: o}, true
+	case "GetNSelections":
+		if tx.SelStart != tx.SelEnd {
+			return "i", []any{int32(1)}, nil, true
+		}
+		return "i", []any{int32(0)}, nil, true
+	case "GetSelection":
+		if tx.SelStart == tx.SelEnd || arg[int32](vs, 0) != 0 {
+			return "ii", []any{int32(0), int32(0)}, nil, true
+		}
+		return "ii", []any{int32(runes(s, tx.SelStart)), int32(runes(s, tx.SelEnd))}, nil, true
+	case "AddSelection", "SetSelection":
+		i := 0
+		if member == "SetSelection" {
+			if arg[int32](vs, 0) != 0 {
+				return "b", []any{false}, nil, true
+			}
+			i = 1
+		}
+		st, en := bytesAt(s, clamp(arg[int32](vs, i))), bytesAt(s, clamp(arg[int32](vs, i+1)))
+		return "b", []any{true}, &Request{Window: t.win, Node: t.n.ID, Kind: SetSelection, Start: st, End: en}, true
+	case "RemoveSelection":
+		c := tx.Caret
+		return "b", []any{true}, &Request{Window: t.win, Node: t.n.ID, Kind: SetSelection, Start: c, End: c}, true
+	case "GetAttributes", "GetAttributeRun":
+		return "a{ss}ii", []any{map[string]any{}, int32(0), int32(n)}, nil, true
+	case "GetDefaultAttributes", "GetDefaultAttributeSet":
+		return "a{ss}", []any{map[string]any{}}, nil, true
+	case "GetAttributeValue":
+		return "s", []any{""}, nil, true
+	case "GetCharacterExtents", "GetRangeExtents":
+		// Per-character positions aren't in the tree; give the field's.
+		ct := arg[uint32](vs, 1)
+		if member == "GetRangeExtents" {
+			ct = arg[uint32](vs, 2)
+		}
+		x, y, w, h := a.bounds(t, ct)
+		return "iiii", []any{x, y, w, h}, nil, true
+	case "GetOffsetAtPoint":
+		return "i", []any{int32(-1)}, nil, true
+	}
+	return "", nil, nil, false
+}
+
+func (a *Adapter) editable(t target, member string, vs []any) (string, []any, *Request, bool) {
+	s := t.n.Text.Value
+	n := utf8.RuneCountInString(s)
+	at := func(v int32) int { return bytesAt(s, max(0, min(int(v), n))) }
+	r := &Request{Window: t.win, Node: t.n.ID}
+	switch member {
+	case "SetTextContents":
+		r.Kind, r.Str = SetText, arg[string](vs, 0)
+	case "InsertText":
+		text := arg[string](vs, 1)
+		if l := int(arg[int32](vs, 2)); l >= 0 && l < utf8.RuneCountInString(text) {
+			text = text[:bytesAt(text, l)]
+		}
+		r.Kind, r.Start, r.Str = InsertText, at(arg[int32](vs, 0)), text
+	case "DeleteText":
+		r.Kind, r.Start, r.End = DeleteText, at(arg[int32](vs, 0)), at(arg[int32](vs, 1))
+	case "CopyText":
+		return "", nil, nil, true
+	case "CutText", "PasteText":
+		return "b", []any{false}, nil, true
+	default:
+		return "", nil, nil, false
+	}
+	return "b", []any{true}, r, true
+}

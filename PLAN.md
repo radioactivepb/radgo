@@ -202,22 +202,31 @@ Done and on main, each with tests:
   menus and menu bar, context menus, dialogs, dropdown, tooltips, scroll
   views, images, timers and animations. `Root.ShowFileDialog`,
   `Root.OnEvent` for the app's own posted events.
+- **Accessibility:** package `a11y` (node tree plus an AT-SPI adapter
+  over radlib-go `sys/dbus`): Accessible, Component, Action, Value,
+  Text, EditableText and Application interfaces, change events
+  (focus, states, names, children, text, caret, value, window
+  activation), and requests back to the widgets. Every widget describes
+  itself; menus, tabs and list rows are virtual nodes. `widget.Run`
+  connects in the background and builds trees only while an assistive
+  technology listens (`org.a11y.Status`, or any query; `RADUI_A11Y=1`
+  forces it). Checked with pyatspi against the real at-spi2 registry.
 - **Testing:** `internal/wltest` drives sway headless with a virtual
   pointer and a fake input method; e2e tests run with `RADUI_E2E=1`.
   The desktop e2e test runs a fake portal on a private dbus-daemon.
 
 ## Next
 
-1. Accessibility: AT-SPI over D-Bus on Linux (roles, names, states,
-   actions, text), from the widget tree. NSAccessibility needs callbacks
-   on macOS, so it waits for the ffi callback bridge.
-2. `PresentRect` and damage regions: the root already tracks a damaged
+1. `PresentRect` and damage regions: the root already tracks a damaged
    rect; pass it to `wl_surface.damage_buffer` and use buffer age to
    repaint only what changed.
-3. Ligatures, mark positioning and colour emoji once the fonts work
+2. Ligatures, mark positioning and colour emoji once the fonts work
    lands in radlib-go (`font/shape`, `font/color`).
-4. macOS: run everything on a Mac; IME, drag and drop and accessibility
+3. macOS: run everything on a Mac; IME, drag and drop and accessibility
    need C-to-Go callbacks in `sys/ffi`.
+4. Accessibility follow-ups: per-character extents and soft-wrapped
+   lines in the Text interface, table roles, incremental tree updates
+   for very large trees, NSAccessibility on macOS.
 5. Gradients and path clip masks in `gfx`; a GPU renderer later.
 
 ### Later

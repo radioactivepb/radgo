@@ -15,12 +15,13 @@ type Dialog struct {
 	OnCancel func()
 	// Default is clicked by Enter when focus is not on another button.
 	Default *Button
+	title   string
 }
 
 // NewDialog builds a dialog. Buttons are placed right-aligned in the
 // given order.
 func NewDialog(title string, body Widget, buttons ...*Button) *Dialog {
-	d := &Dialog{}
+	d := &Dialog{title: title}
 	h := NewHeading(title)
 	row := Row(append([]Widget{NewSpacer()}, toWidgets(buttons)...)...)
 	col := Column(h, body, row).WithPadding(Pad(20)).WithGap(16)

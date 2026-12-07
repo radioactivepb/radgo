@@ -53,6 +53,7 @@ go env -w GOPRIVATE=git.radon.win
 | `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, kerning, line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
 | `window` | Working on Wayland; written for macOS | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
 | `widget` | Working | Retained widget toolkit: flex rows and columns, light and dark themes that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, progress bars, text fields and areas (selection, undo, IME, clipboard), virtual lists, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. |
+| `a11y` | Working on Linux | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. `widget` builds the tree; `widget.Run` connects it. |
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3 and xdg-foreign-v2. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
 | `platform/wayland/xkb/compose` | Working | X11 Compose tables: dead keys and the Compose key, locale lookup, `~/.XCompose` with includes. |
@@ -323,7 +324,11 @@ useful under a headless compositor.
 - **Window.** No touch or tablet input, popups or child windows (menus
   and tooltips are drawn inside the window), or fullscreen API yet.
   `Present` damages the whole frame.
-- **Accessibility.** None yet; AT-SPI is next in [PLAN.md](PLAN.md).
+- **Accessibility.** AT-SPI on Linux only (macOS needs callbacks from
+  AppKit). Text exposes characters, words, sentences and hard lines, but
+  not per-character positions or soft-wrapped lines. The tree is
+  rebuilt after each painted frame while an assistive technology
+  listens; very large trees would want incremental updates.
 - **Desktop portal.** File dialogs and appearance need
   xdg-desktop-portal on the session bus (standard on KDE and GNOME).
   Without it, dialogs answer `ErrNoFileDialogs` and the theme stays as
@@ -352,7 +357,12 @@ WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman sway -c /dev
 RADUI_E2E=1 WAYLAND_DISPLAY=wayland-1 go test ./window
 ```
 
-They cover the clipboard and primary selection between two apps, IME
+`a11y` has a hermetic D-Bus test against a fake registry, and
+`TestPyatspi`, which runs the real at-spi bus launcher and registry and
+reads the app through libatspi as Orca does (it needs at-spi2-core and
+python3-pyatspi; point `RADUI_PYATSPI` at a Python that has pyatspi).
+
+The end-to-end window tests cover the clipboard and primary selection between two apps, IME
 through a fake input method, and the desktop portal (appearance, file
 dialogs, the xdg-foreign parent handle) against a fake portal on a
 private `dbus-daemon`.
@@ -364,7 +374,8 @@ private `dbus-daemon`.
 | `xkb/compose` | The system Compose tables when present; fuzzed. |
 | `text` | Kerned advances match `hb-shape` on the bundled test fonts. In review, 4,000 random layouts and 32,000 hit tests were compared between the fast paths and the straightforward ones. |
 | `window` | The poll loop and `Post` through a fake backend, keysym-to-key mapping, decoration hit testing and drawing, pointer capture and drag-leave releases. Run end to end under headless Weston at scale 1 and scale 2, and under sway for clipboard, IME and portal. |
-| `widget` | Every widget driven by synthetic input offscreen: editing, undo, selection, IME, drag and drop, menus, dialogs, focus order, layout. |
+| `widget` | Every widget driven by synthetic input offscreen: editing, undo, selection, IME, drag and drop, menus, dialogs, focus order, layout, and the accessibility tree and requests. |
+| `a11y` | A fake AT-SPI registry on a private bus (every interface, events for each kind of change), and the real at-spi2 registry read through pyatspi. The widget gallery was walked and driven with pyatspi too. |
 
 For an end-to-end run without a desktop, start a headless compositor and
 point the examples at it:

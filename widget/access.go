@@ -1,0 +1,600 @@
+package widget
+
+import (
+	"strings"
+
+	"git.radon.win/radon/radui-go/a11y"
+	"git.radon.win/radon/radui-go/gfx"
+)
+
+// Accessible widgets describe themselves to assistive technologies.
+// Widgets that don't (layout containers, spacers) are left out of the
+// accessibility tree and their children take their place.
+type Accessible interface {
+	Access(c *AccessContext)
+}
+
+// AccessActor widgets carry out assistive technologies' requests: key
+// is -1 for the widget itself, or the key of one of its virtual nodes.
+// It reports whether it handled the request.
+type AccessActor interface {
+	AccessRequest(key int, r a11y.Request) bool
+}
+
+// AccessContext is what Access fills in.
+type AccessContext struct {
+	// Node describes the widget. Its ID, bounds and children are set by
+	// the root; Base.Label, Base.Tooltip and the focus and enabled
+	// states are applied after Access returns.
+	Node *a11y.Node
+
+	root     *Root
+	origin   gfx.Point // the widget's top left in window coordinates
+	wid      uint64
+	virtual  []*a11y.Node
+	focusKey int // virtual node that has the focus when the widget does, or -1
+}
+
+// Virtual adds a child node for a part of the widget that is not a
+// widget itself (a menu item, a tab, a list row). key identifies it in
+// AccessRequest and must stay the same for the same part; bounds are in
+// the widget's coordinates. It returns the node to fill in.
+func (c *AccessContext) Virtual(key int, bounds gfx.Rect) *a11y.Node {
+	n := &a11y.Node{ID: c.wid | uint64(uint32(key+1)), Bounds: moved(bounds, c.origin.X, c.origin.Y)}
+	c.virtual = append(c.virtual, n)
+	return n
+}
+
+// FocusVirtual says that when the widget has the keyboard focus, the
+// virtual node key is what is focused (the hovered menu item, the
+// list's cursor row).
+func (c *AccessContext) FocusVirtual(key int) { c.focusKey = key }
+
+const accessWindowID = 1
+
+func (r *Root) accessIDOf(w Widget) uint64 {
+	b := w.WidgetBase()
+	if b.aid == 0 {
+		r.nextAID++
+		b.aid = r.nextAID
+	}
+	return uint64(b.aid) << 32
+}
+
+// AccessTree describes the window's interface for assistive
+// technologies. title names the window.
+func (r *Root) AccessTree(title string) *a11y.Tree {
+	r.Layout()
+	t := &a11y.Tree{Root: accessWindowID, Nodes: map[uint64]*a11y.Node{}}
+	w, h := r.host.Size()
+	win := &a11y.Node{ID: accessWindowID, Role: a11y.RoleWindow, Name: title,
+		Bounds: gfx.Rect{W: float64(w), H: float64(h)}}
+	if r.winFocus {
+		win.States |= a11y.Active
+	}
+	t.Nodes[win.ID] = win
+	if r.accessWidgets == nil {
+		r.accessWidgets = map[uint32]Widget{}
+	}
+	clear(r.accessWidgets)
+	view := r.windowRect()
+	if r.content != nil {
+		r.accessWalk(t, win, r.content, gfx.Point{}, view, false)
+	}
+	for _, l := range r.layers {
+		r.accessWalk(t, win, l.Widget, gfx.Point{}, view, false)
+	}
+	return t
+}
+
+func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Point, clip gfx.Rect, disabled bool) {
+	b := w.WidgetBase()
+	if b.hidden {
+		return
+	}
+	wr := moved(b.rect, at.X, at.Y)
+	disabled = disabled || b.disabled
+	id := r.accessIDOf(w)
+	r.accessWidgets[b.aid] = w
+	n := &a11y.Node{ID: id, Bounds: wr}
+	c := &AccessContext{Node: n, root: r, origin: gfx.Point{X: wr.X, Y: wr.Y}, wid: id, focusKey: -1}
+	if a, ok := w.(Accessible); ok {
+		a.Access(c)
+	}
+	if b.Label != "" {
+		n.Name = b.Label
+		if n.Role == a11y.RoleNone {
+			n.Role = a11y.RoleGroup
+		}
+	}
+	if n.Description == "" && b.Tooltip != "" {
+		n.Description = b.Tooltip
+	}
+	vis := wr.Intersect(clip)
+	off := vis.Empty()
+	states := a11y.State(0)
+	if disabled {
+		states |= a11y.Disabled
+	}
+	if off {
+		states |= a11y.Offscreen
+	}
+	focused := r.focus == w && r.winFocus
+	into := parent
+	if n.Role != a11y.RoleNone {
+		n.States |= states
+		if b.focusable && !disabled {
+			n.States |= a11y.Focusable
+		}
+		if focused && c.focusKey < 0 {
+			n.States |= a11y.Focused
+			t.Focus = n.ID
+		}
+		t.Nodes[n.ID] = n
+		parent.Children = append(parent.Children, n.ID)
+		into = n
+	}
+	for _, v := range c.virtual {
+		v.States |= states
+		if focused && v.ID == id|uint64(uint32(c.focusKey+1)) {
+			v.States |= a11y.Focused
+			t.Focus = v.ID
+		}
+		if v.Bounds.Intersect(clip).Empty() {
+			v.States |= a11y.Offscreen
+		}
+		t.Nodes[v.ID] = v
+		into.Children = append(into.Children, v.ID)
+	}
+	if b.clip {
+		clip = clip.Intersect(wr)
+	}
+	off2 := childOffset(w)
+	childAt := gfx.Point{X: wr.X + off2.X, Y: wr.Y + off2.Y}
+	for _, ch := range b.children {
+		r.accessWalk(t, into, ch, childAt, clip, disabled)
+	}
+}
+
+// HandleAccess carries out an assistive technology's request.
+func (r *Root) HandleAccess(req a11y.Request) {
+	w := r.accessWidgets[uint32(req.Node>>32)]
+	if w == nil || w.WidgetBase().root != r {
+		return
+	}
+	key := int(uint32(req.Node)) - 1
+	if a, ok := w.(AccessActor); ok && a.AccessRequest(key, req) {
+		return
+	}
+	if req.Kind == a11y.DoAction && req.Action == a11y.Focus && w.WidgetBase().Focusable() {
+		w.WidgetBase().Focus()
+	}
+}
+
+// --- the widgets ---
+
+func (l *Label) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleLabel
+	if l.Style == Bold && l.FontSize < 0 {
+		c.Node.Role = a11y.RoleHeading
+		c.Node.Level = 2
+	}
+	c.Node.Name = l.text
+}
+
+func (b *Button) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleButton
+	c.Node.Name = b.text
+	c.Node.Actions = []a11y.Action{a11y.Click}
+	if b.Kind == ButtonPrimary {
+		c.Node.States |= a11y.Default
+	}
+}
+
+func (b *Button) AccessRequest(key int, r a11y.Request) bool {
+	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !b.Disabled() {
+		if b.OnClick != nil {
+			b.OnClick()
+		}
+		return true
+	}
+	return false
+}
+
+func (d *Dropdown) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleComboBox
+	c.Node.Name = d.label()
+	c.Node.States |= a11y.HasPopup
+	c.Node.Actions = []a11y.Action{a11y.Click}
+}
+
+func (d *Dropdown) AccessRequest(key int, r a11y.Request) bool {
+	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !d.Disabled() {
+		d.open()
+		return true
+	}
+	return false
+}
+
+func (t *toggle) Access(c *AccessContext) {
+	switch t.kind {
+	case kindSwitch:
+		c.Node.Role = a11y.RoleToggleButton
+		if t.checked {
+			c.Node.States |= a11y.Pressed
+		}
+	case kindRadio:
+		c.Node.Role = a11y.RoleRadioButton
+	default:
+		c.Node.Role = a11y.RoleCheckBox
+	}
+	c.Node.Name = t.text
+	c.Node.States |= a11y.Checkable
+	if t.checked {
+		c.Node.States |= a11y.Checked
+	}
+	c.Node.Actions = []a11y.Action{a11y.Click}
+}
+
+func (t *toggle) AccessRequest(key int, r a11y.Request) bool {
+	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !t.Disabled() {
+		if t.onClick != nil {
+			t.onClick()
+		}
+		return true
+	}
+	return false
+}
+
+func (s *Slider) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleSlider
+	c.Node.States |= a11y.Horizontal
+	c.Node.Value = &a11y.Value{Min: s.Min, Max: s.Max, Step: s.keyStep(), Now: s.value}
+	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
+}
+
+func (s *Slider) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 || s.Disabled() {
+		return false
+	}
+	switch {
+	case r.Kind == a11y.SetValue:
+		s.change(r.Number)
+	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:
+		s.change(s.value + s.keyStep())
+	case r.Kind == a11y.DoAction && r.Action == a11y.Decrement:
+		s.change(s.value - s.keyStep())
+	default:
+		return false
+	}
+	return true
+}
+
+func (b *ProgressBar) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleProgressBar
+	if b.value < 0 {
+		c.Node.States |= a11y.Busy
+		return
+	}
+	c.Node.Value = &a11y.Value{Min: 0, Max: 1, Step: 0.01, Now: b.value}
+}
+
+func (s *Separator) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleSeparator
+	if s.Axis == Horizontal {
+		c.Node.States |= a11y.Horizontal
+	} else {
+		c.Node.States |= a11y.Vertical
+	}
+}
+
+func (s *ScrollView) Access(c *AccessContext) { c.Node.Role = a11y.RoleScrollView }
+
+func (i *Image) Access(c *AccessContext) { c.Node.Role = a11y.RoleImage }
+
+func (t *tooltip) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleTooltip
+	c.Node.Name = t.text
+}
+
+func (d *Dialog) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleDialog
+	c.Node.Name = d.title
+	if d.layer != nil && d.layer.Modal {
+		c.Node.States |= a11y.Modal
+	}
+}
+
+// editor accessibility, shared by TextField and TextArea.
+func (ed *editor) access(c *AccessContext, role a11y.Role, name string) {
+	n := c.Node
+	n.Role = role
+	n.Name = name
+	if ed.password {
+		n.Role = a11y.RolePassword
+		dots := strings.Repeat("•", len([]rune(ed.text)))
+		n.Text = &a11y.Text{Value: dots}
+		n.Text.Caret = len("•") * len([]rune(ed.text[:ed.caret]))
+		n.Text.SelStart, n.Text.SelEnd = n.Text.Caret, n.Text.Caret
+	} else {
+		a, b := ed.selection()
+		n.Text = &a11y.Text{Value: ed.text, Caret: ed.caret, SelStart: a, SelEnd: b}
+	}
+	if ed.readOnly {
+		n.States |= a11y.ReadOnly
+	} else {
+		n.States |= a11y.Editable
+	}
+	if ed.multiline {
+		n.States |= a11y.Multiline
+	}
+}
+
+// accessRequest applies a text request; it reports whether the text
+// changed.
+func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
+	if ed.password && r.Kind != a11y.SetText {
+		return false, false
+	}
+	clampB := func(i int) int {
+		i = max(0, min(i, len(ed.text)))
+		for i > 0 && i < len(ed.text) && ed.text[i]&0xc0 == 0x80 {
+			i--
+		}
+		return i
+	}
+	switch r.Kind {
+	case a11y.SetSelection:
+		ed.anchor, ed.caret = clampB(r.Start), clampB(r.End)
+		ed.layOK = false
+		ed.owner.Invalidate()
+		return false, true
+	}
+	if ed.readOnly {
+		return false, true
+	}
+	switch r.Kind {
+	case a11y.SetText:
+		ed.replace(0, len(ed.text), r.Str, kindNone)
+	case a11y.InsertText:
+		p := clampB(r.Start)
+		ed.replace(p, p, r.Str, kindNone)
+	case a11y.DeleteText:
+		a, b := clampB(r.Start), clampB(r.End)
+		if a > b {
+			a, b = b, a
+		}
+		ed.replace(a, b, "", kindNone)
+	default:
+		return false, false
+	}
+	return true, true
+}
+
+func (f *TextField) Access(c *AccessContext) {
+	name := f.Placeholder
+	f.ed.access(c, a11y.RoleTextField, name)
+}
+
+func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 || f.Disabled() {
+		return false
+	}
+	changed, ok := f.ed.accessRequest(r)
+	if changed {
+		f.reveal()
+		if f.OnChange != nil {
+			f.OnChange(f.ed.text)
+		}
+	}
+	return ok
+}
+
+func (a *TextArea) Access(c *AccessContext) {
+	a.ed.access(c, a11y.RoleTextArea, a.Placeholder)
+}
+
+func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 || a.Disabled() {
+		return false
+	}
+	changed, ok := a.ed.accessRequest(r)
+	if changed {
+		a.sync(true)
+		if a.OnChange != nil {
+			a.OnChange(a.ed.text)
+		}
+	}
+	return ok
+}
+
+// List rows drawn by the list itself become virtual list items; rows
+// that are widgets are exposed as those widgets.
+func (l *List) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleList
+	if l.Multi {
+		c.Node.States |= a11y.MultiSelect
+	}
+	if l.Row != nil {
+		return
+	}
+	l.accessRows(c, a11y.RoleListItem, func(i int) string {
+		if l.Text != nil {
+			return l.Text(i)
+		}
+		return ""
+	}, nil)
+}
+
+func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) string, more func(i int, n *a11y.Node)) {
+	first, last := l.visible()
+	h := l.rowH()
+	for i := first; i < last; i++ {
+		n := c.Virtual(i, gfx.Rect{Y: float64(i)*h - l.s.off.Y, W: l.rect.W, H: h})
+		n.Role = role
+		n.Name = name(i)
+		n.States |= a11y.Selectable
+		if l.selected[i] {
+			n.States |= a11y.Selected
+		}
+		n.Actions = []a11y.Action{a11y.Click}
+		if more != nil {
+			more(i, n)
+		}
+	}
+	if l.cursor >= first && l.cursor < last {
+		c.FocusVirtual(l.cursor)
+	}
+}
+
+func (l *List) AccessRequest(key int, r a11y.Request) bool {
+	if key < 0 || key >= l.count || l.Disabled() {
+		return false
+	}
+	if r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
+		l.pick(key, 0, false)
+		return true
+	}
+	return false
+}
+
+func (t *Tree[N]) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleTree
+	t.accessRows(c, a11y.RoleTreeItem, func(i int) string {
+		if i < len(t.flat) && t.Label != nil {
+			return t.Label(t.flat[i].node)
+		}
+		return ""
+	}, func(i int, n *a11y.Node) {
+		if i >= len(t.flat) {
+			return
+		}
+		row := t.flat[i]
+		n.Level = row.depth + 1
+		if row.kids {
+			n.States |= a11y.Expandable
+			if t.expanded[row.node] {
+				n.States |= a11y.Expanded
+				n.Actions = append(n.Actions, a11y.Collapse)
+			} else {
+				n.Actions = append(n.Actions, a11y.Expand)
+			}
+		}
+	})
+}
+
+func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool {
+	if key >= 0 && key < len(t.flat) && r.Kind == a11y.DoAction && (r.Action == a11y.Expand || r.Action == a11y.Collapse) {
+		t.SetExpanded(t.flat[key].node, r.Action == a11y.Expand)
+		return true
+	}
+	return t.List.AccessRequest(key, r)
+}
+
+func (t *Tabs) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleTabList
+	hh := t.headerH()
+	for i, title := range t.titles {
+		var x0, x1 float64
+		if i+1 < len(t.tabX) {
+			x0, x1 = t.tabX[i], t.tabX[i+1]
+		}
+		n := c.Virtual(i, gfx.Rect{X: x0, W: x1 - x0, H: hh})
+		n.Role = a11y.RoleTab
+		n.Name = title
+		n.States |= a11y.Selectable
+		if i == t.sel {
+			n.States |= a11y.Selected
+		}
+		n.Actions = []a11y.Action{a11y.Click}
+	}
+	c.FocusVirtual(t.sel)
+}
+
+func (t *Tabs) AccessRequest(key int, r a11y.Request) bool {
+	if key >= 0 && key < len(t.titles) && r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
+		t.change(key)
+		return true
+	}
+	return false
+}
+
+func (m *menu) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleMenu
+	for i, it := range m.items {
+		var y0, y1 float64
+		if i+1 < len(m.rowY) {
+			y0, y1 = m.rowY[i], m.rowY[i+1]
+		}
+		n := c.Virtual(i, gfx.Rect{Y: y0, W: m.rect.W, H: y1 - y0})
+		switch {
+		case it.Separator:
+			n.Role = a11y.RoleSeparator
+			continue
+		case it.Checked != nil:
+			n.Role = a11y.RoleCheckMenuItem
+			n.States |= a11y.Checkable
+			if *it.Checked {
+				n.States |= a11y.Checked
+			}
+		default:
+			n.Role = a11y.RoleMenuItem
+		}
+		n.Name = it.Label
+		if it.Shortcut != "" {
+			n.Description = it.Shortcut
+		}
+		if it.Disabled {
+			n.States |= a11y.Disabled
+		}
+		if it.Submenu != nil {
+			n.States |= a11y.HasPopup
+		}
+		n.States |= a11y.Selectable
+		if i == m.hover {
+			n.States |= a11y.Selected
+		}
+		n.Actions = []a11y.Action{a11y.Click}
+	}
+	if m.hover >= 0 {
+		c.FocusVirtual(m.hover)
+	}
+}
+
+func (m *menu) AccessRequest(key int, r a11y.Request) bool {
+	if key >= 0 && key < len(m.items) && r.Kind == a11y.DoAction && r.Action == a11y.Click {
+		m.activate(key)
+		return true
+	}
+	return false
+}
+
+func (b *MenuBar) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleMenuBar
+	for i, title := range b.titles {
+		var x0, x1 float64
+		if i+1 < len(b.x) {
+			x0, x1 = b.x[i], b.x[i+1]
+		} else if i < len(b.x) {
+			x0, x1 = b.x[i], b.rect.W
+		}
+		n := c.Virtual(i, gfx.Rect{X: x0, W: x1 - x0, H: b.rect.H})
+		n.Role = a11y.RoleMenuItem
+		n.Name = title
+		n.States |= a11y.HasPopup | a11y.Expandable
+		if i == b.open {
+			n.States |= a11y.Expanded
+		}
+		n.Actions = []a11y.Action{a11y.Click}
+	}
+}
+
+func (b *MenuBar) AccessRequest(key int, r a11y.Request) bool {
+	if key >= 0 && key < len(b.titles) && r.Kind == a11y.DoAction && r.Action == a11y.Click {
+		b.openMenu(key)
+		return true
+	}
+	return false
+}
+
+func moved(r gfx.Rect, dx, dy float64) gfx.Rect { r.X += dx; r.Y += dy; return r }

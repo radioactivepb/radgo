@@ -11,9 +11,10 @@
 // engine; the *String helpers accept UTF-8 and convert offsets.
 //
 // Patterns and inputs may be hostile. Set BacktrackLimit to bound the time
-// of a match. Stack use is always bounded: a match that nests too many
-// iterations of a repeated group fails with ErrStackLimit, and a pattern
-// that is nested too deeply or is too large is a SyntaxError.
+// of a match. Matching runs on a bytecode machine with an explicit
+// backtrack stack on the heap, so it never recurses; a match that needs
+// more backtracking state than ErrStackLimit describes fails with it, and
+// a pattern that is nested too deeply or is too large is a SyntaxError.
 package regex
 
 import (
@@ -26,7 +27,7 @@ import (
 type Regexp struct {
 	source []uint16
 	flags  Flags
-	m      matcher
+	prog   *prog
 	pf     *prefilter // nil when every position must be tried
 	ncap   int        // capturing groups, excluding group 0
 	names  []string   // names[k] is the name of group k+1, or ""
@@ -41,10 +42,10 @@ var ErrBacktrackLimit = errors.New("regex: backtracking limit exceeded")
 
 var errBacktrackLimit = ErrBacktrackLimit
 
-// ErrStackLimit is returned when a match nests more iterations of a
-// repeated group than the matcher's stack budget allows, for example
-// (?:a|b)* over hundreds of thousands of characters. Repeats of a single
-// character or class are not affected.
+// ErrStackLimit is returned when a match needs more backtracking state
+// than the matcher allows (16 million entries, 256 MB), for example
+// (?:a|b)* over several million characters, or when the input is longer
+// than 2^31-2 code units.
 var ErrStackLimit = errors.New("regex: match nests too deeply")
 
 var errStackLimit = ErrStackLimit
@@ -74,14 +75,13 @@ func CompileUTF16(pattern []uint16, flags string) (*Regexp, error) {
 	if err != nil {
 		return nil, err
 	}
-	if frames(n) > maxFrames {
-		return nil, &SyntaxError{Msg: "regular expression too large"}
-	}
 	cx := ctx{icase: f.IgnoreCase, multiline: f.Multiline, dotAll: f.DotAll,
 		unicode: f.Unicode || f.UnicodeSets, dir: 1}
-	cm := &compiler{ncap: ps.ncap}
-	m, _ := cm.compile(n, cx)
-	return &Regexp{source: append([]uint16(nil), pattern...), flags: f, m: m, pf: newPrefilter(n, cx),
+	p, err := compileProg(n, cx, ps.ncap)
+	if err != nil {
+		return nil, err
+	}
+	return &Regexp{source: append([]uint16(nil), pattern...), flags: f, prog: p, pf: newPrefilter(n, cx),
 		ncap: ps.ncap, names: ps.names}, nil
 }
 
@@ -130,11 +130,6 @@ func (m *Match) Named(name string) (int, int) {
 	return s, e
 }
 
-func acceptMatch(st *state, j int) bool {
-	st.caps[0], st.caps[1] = st.start, j
-	return true
-}
-
 // ExecUTF16 runs the expression on input as RegExpBuiltinExec does:
 // matching starts at lastIndex when the g or y flag is set and at 0
 // otherwise, and with y only a match starting at lastIndex counts. It
@@ -143,15 +138,9 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error)
 	if !re.flags.Global && !re.flags.Sticky {
 		lastIndex = 0
 	}
-	defer func() {
-		if r := recover(); r != nil {
-			if r == errBacktrackLimit || r == errStackLimit {
-				m, err = nil, r.(error)
-				return
-			}
-			panic(r)
-		}
-	}()
+	if len(input) > 1<<31-2 {
+		return nil, ErrStackLimit
+	}
 	full := re.flags.Unicode || re.flags.UnicodeSets
 	// With u or v the input is a sequence of code points, and matching
 	// starts at the code point that contains element lastIndex: an index
@@ -161,7 +150,7 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error)
 		input[lastIndex-1]&0xfc00 == 0xd800 {
 		lastIndex--
 	}
-	st := &state{in: input, caps: make([]int, 2*(re.ncap+1)), limit: re.BacktrackLimit}
+	st := &vm{p: re.prog, in: input, caps: make([]int, 2*(re.ncap+1)), regs: make([]int, re.prog.nreg), limit: re.BacktrackLimit}
 	for lastIndex <= len(input) {
 		if re.pf != nil && !re.flags.Sticky {
 			if lastIndex = re.pf.next(input, lastIndex); lastIndex > len(input) {
@@ -169,12 +158,14 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error)
 			}
 		}
 		st.steps = 0
-		st.start = lastIndex
 		for x := range st.caps {
 			st.caps[x] = -1
 		}
-		if re.m(st, lastIndex, acceptMatch) {
+		if st.run(lastIndex) {
 			return &Match{Groups: append([]int(nil), st.caps...), re: re}, nil
+		}
+		if st.err != nil {
+			return nil, st.err
 		}
 		if re.flags.Sticky {
 			return nil, nil

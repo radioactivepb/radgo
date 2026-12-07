@@ -58,27 +58,42 @@ func TestClassEscapeKWithNamedGroups(t *testing.T) {
 }
 
 // Nothing a pattern or an input can do may run the goroutine out of
-// stack, which Go cannot recover from.
+// stack, which Go cannot recover from. The matcher keeps its backtracking
+// state on the heap, so deep iteration works and only memory bounds it.
 func TestStackLimits(t *testing.T) {
 	a := make([]uint16, 1<<22)
 	for i := range a {
 		a[i] = 'a'
 	}
-	// Repeated groups recurse once per iteration and give up cleanly.
-	for _, pat := range []string{`(?:a|b)*c`, `(a)*c`, `(?:ab|a)*?$`, `(?:(?:a|b){1000}){1000}c`} {
-		if _, err := MustCompile(pat, "y").ExecUTF16(a, 0); err != ErrStackLimit {
-			t.Errorf("/%s/: err = %v, want ErrStackLimit", pat, err)
+	// Millions of iterations of a repeated group, as in V8.
+	for _, pat := range []string{`(?:a|b)*c`, `(a)*c`, `(?:ab|a)*?c`, `(?:(?:a|b){1000}){1000}c`} {
+		n := 1 << 20
+		if strings.Contains(pat, "1000") {
+			n = 1000 * 1000
+		}
+		in := append(append([]uint16(nil), a[:n]...), 'c')
+		m, err := MustCompile(pat, "y").ExecUTF16(in, 0)
+		if err != nil || m == nil || m.End() != len(in) {
+			t.Errorf("/%s/ on 2^20 characters: %v, %v", pat, m, err)
 		}
 	}
-	// The same patterns still work on inputs of a sensible size.
-	if m, err := MustCompile(`(?:a|b)*c`, "y").ExecUTF16(append(a[:100000:100000], 'c'), 0); err != nil || m == nil || m.End() != 100001 {
-		t.Errorf("(?:a|b)*c on 100000 characters: %v, %v", m, err)
+	// Past the backtrack stack budget the match fails cleanly.
+	big := make([]uint16, 6<<20)
+	copy(big, a)
+	copy(big[len(a):], a)
+	if _, err := MustCompile(`(?:a|b)*c`, "y").ExecUTF16(big, 0); err != ErrStackLimit {
+		t.Errorf("(?:a|b)*c on 6M characters: err = %v, want ErrStackLimit", err)
 	}
-	// Single-character repeats and long literals do not recurse at all.
+	// Single-character repeats and long literals use no backtrack state
+	// per character.
 	for _, pat := range []string{`a*$`, `[^b]*?$`, `.*$`, strings.Repeat("a", len(a))} {
 		if m, err := MustCompile(pat, "y").ExecUTF16(a, 0); err != nil || m == nil || m.End() != len(a) {
 			t.Errorf("/%.10s/: %v, %v", pat, m, err)
 		}
+	}
+	// Long runs of assertions are fine now.
+	if re, err := Compile(strings.Repeat(`\b`, 1<<20)+"a", ""); err != nil || !re.MatchString("a") {
+		t.Errorf("\\b x 2^20: %v", err)
 	}
 	// Patterns too deep or too large to match safely do not compile.
 	var se *SyntaxError
@@ -86,7 +101,6 @@ func TestStackLimits(t *testing.T) {
 		strings.Repeat("(", 1<<20) + strings.Repeat(")", 1<<20),
 		strings.Repeat("(?=", 1<<20) + strings.Repeat(")", 1<<20),
 		strings.Repeat("(a)?", 1<<20),
-		strings.Repeat(`\b`, 1<<20),
 	} {
 		if _, err := Compile(pat, ""); !errors.As(err, &se) {
 			t.Errorf("/%.10s.../: err = %v, want a SyntaxError", pat, err)

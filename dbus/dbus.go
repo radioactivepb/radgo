@@ -1,0 +1,501 @@
+// Package dbus is a minimal D-Bus client for the session bus (or any bus
+// address): enough to authenticate, call methods, emit signals, answer
+// calls, and read messages whose bodies hold strings, integers, doubles and
+// variants of those. Message bodies are built and read by hand with Msg and
+// Decoder rather than by reflection. It is meant for the small jobs desktop
+// programs need (notifications, the settings portal, accessibility) without
+// a full D-Bus library.
+package dbus
+
+import (
+	"bufio"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Conn is a connection to the session bus. Calls and reads may happen on
+// different goroutines, but each on one at a time.
+type Conn struct {
+	conn   net.Conn
+	r      *bufio.Reader
+	wmu    sync.Mutex // sends may come from several goroutines
+	serial uint32
+	// Name is the connection's unique bus name, as Hello gave it.
+	Name string
+}
+
+// SessionBusAddress returns where the session bus listens.
+func SessionBusAddress() (network, addr string, err error) {
+	a := os.Getenv("DBUS_SESSION_BUS_ADDRESS")
+	if a == "" {
+		if rt := os.Getenv("XDG_RUNTIME_DIR"); rt != "" {
+			return "unix", rt + "/bus", nil
+		}
+		return "", "", errors.New("no session bus")
+	}
+	return ParseAddress(a)
+}
+
+// ParseAddress reads a D-Bus server address (unix:path=... or
+// unix:abstract=...) into something net.Dial takes.
+func ParseAddress(a string) (network, addr string, err error) {
+	// Several addresses may be listed, separated by semicolons.
+	for _, one := range strings.Split(a, ";") {
+		kind, rest, ok := strings.Cut(one, ":")
+		if !ok || kind != "unix" {
+			continue
+		}
+		for _, kv := range strings.Split(rest, ",") {
+			k, v, _ := strings.Cut(kv, "=")
+			switch k {
+			case "path":
+				return "unix", unescape(v), nil
+			case "abstract":
+				return "unix", "@" + unescape(v), nil
+			}
+		}
+	}
+	return "", "", fmt.Errorf("unsupported bus address %q", a)
+}
+
+// unescape undoes D-Bus address escaping (%xx).
+func unescape(s string) string {
+	if !strings.Contains(s, "%") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) {
+			if v, err := strconv.ParseUint(s[i+1:i+3], 16, 8); err == nil {
+				b.WriteByte(byte(v))
+				i += 2
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+// Dial connects to the session bus and says Hello. The caller must keep
+// reading (Read, or Drain) so the bus never finds it not reading.
+func Dial() (*Conn, error) {
+	network, addr, err := SessionBusAddress()
+	if err != nil {
+		return nil, err
+	}
+	return DialAddr(network, addr)
+}
+
+// DialAddr connects to the bus at addr (see ParseAddress) and says Hello.
+func DialAddr(network, addr string) (*Conn, error) {
+	conn, err := net.DialTimeout(network, addr, 2*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	conn.SetDeadline(time.Now().Add(2 * time.Second))
+	uid := hex.EncodeToString([]byte(strconv.Itoa(os.Getuid())))
+	if _, err := conn.Write([]byte("\x00AUTH EXTERNAL " + uid + "\r\n")); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	r := bufio.NewReader(conn)
+	line, err := r.ReadString('\n')
+	if err != nil || !strings.HasPrefix(line, "OK ") {
+		conn.Close()
+		return nil, fmt.Errorf("d-bus authentication failed: %q %v", strings.TrimSpace(line), err)
+	}
+	if _, err := conn.Write([]byte("BEGIN\r\n")); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	c := &Conn{conn: conn, r: r}
+	// Every connection must say Hello first; the reply is our unique name.
+	hello, err := c.Call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello", "", nil, false)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	for c.Name == "" {
+		m, err := c.Read()
+		if err != nil {
+			conn.Close()
+			return nil, err
+		}
+		if m.Type == MethodReturn && m.ReplySerial == hello {
+			c.Name = m.Decoder().Str()
+			if c.Name == "" {
+				c.Name = "?"
+			}
+		}
+	}
+	conn.SetDeadline(time.Time{})
+	return c, nil
+}
+
+// Close closes the connection.
+func (c *Conn) Close() { c.conn.Close() }
+
+// Drain reads and drops everything the bus sends, until the connection
+// closes. For connections that only send.
+func (c *Conn) Drain() { io.Copy(io.Discard, c.r) }
+
+// Call sends a method call with the body sig, written by body (aligned as
+// if it started at offset 0, which it does since the header ends on an
+// 8-byte boundary). It returns the call's serial, to match its reply.
+func (c *Conn) Call(dest, path, iface, member, sig string, body func(*Msg), noReply bool) (uint32, error) {
+	flags := byte(0)
+	if noReply {
+		flags |= 1
+	}
+	return c.send(MethodCall, flags, func(field func(byte, string, any)) {
+		field(1, "o", path)
+		field(2, "s", iface)
+		field(3, "s", member)
+		field(6, "s", dest)
+	}, sig, body)
+}
+
+// Reply answers the method call m.
+func (c *Conn) Reply(m *Message, sig string, body func(*Msg)) error {
+	_, err := c.send(MethodReturn, 1, func(field func(byte, string, any)) {
+		field(5, "u", m.Serial)
+		if m.Sender != "" {
+			field(6, "s", m.Sender)
+		}
+	}, sig, body)
+	return err
+}
+
+// Emit sends a signal.
+func (c *Conn) Emit(path, iface, member, sig string, body func(*Msg)) error {
+	_, err := c.send(Signal, 1, func(field func(byte, string, any)) {
+		field(1, "o", path)
+		field(2, "s", iface)
+		field(3, "s", member)
+	}, sig, body)
+	return err
+}
+
+// AddMatch asks the bus for the signals that match rule.
+func (c *Conn) AddMatch(rule string) error {
+	_, err := c.Call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s",
+		func(m *Msg) { m.Str(rule) }, true)
+	return err
+}
+
+// ReplyError answers the method call m with the error name.
+func (c *Conn) ReplyError(m *Message, name string) error {
+	_, err := c.send(Error, 1, func(field func(byte, string, any)) {
+		field(4, "s", name)
+		field(5, "u", m.Serial)
+		if m.Sender != "" {
+			field(6, "s", m.Sender)
+		}
+	}, "", nil)
+	return err
+}
+
+func (c *Conn) send(typ, flags byte, fields func(field func(code byte, typ string, val any)), sig string, body func(*Msg)) (uint32, error) {
+	var bm Msg
+	if body != nil {
+		body(&bm)
+	}
+	c.wmu.Lock()
+	defer c.wmu.Unlock()
+	c.serial++
+	var h Msg
+	h.Byte('l')
+	h.Byte(typ)
+	h.Byte(flags)
+	h.Byte(1) // protocol version
+	h.U32(uint32(len(bm.b)))
+	h.U32(c.serial)
+	field := func(code byte, typ string, val any) {
+		h.Align(8)
+		h.Byte(code)
+		h.Sig(typ)
+		switch v := val.(type) {
+		case uint32:
+			h.U32(v)
+		case string:
+			if typ == "g" {
+				h.Sig(v)
+			} else {
+				h.Str(v)
+			}
+		}
+	}
+	h.Array(8, func() {
+		fields(field)
+		if sig != "" {
+			field(8, "g", sig)
+		}
+	})
+	h.Align(8)
+	_, err := c.conn.Write(append(h.b, bm.b...))
+	return c.serial, err
+}
+
+// Msg builds D-Bus wire data, little endian, with alignment counted from
+// its start.
+type Msg struct{ b []byte }
+
+// Align pads to a multiple of n.
+func (m *Msg) Align(n int) {
+	for len(m.b)%n != 0 {
+		m.b = append(m.b, 0)
+	}
+}
+
+// Byte appends a byte.
+func (m *Msg) Byte(v byte) { m.b = append(m.b, v) }
+
+// U32 appends a uint32 (or, with the same bits, an int32).
+func (m *Msg) U32(v uint32) {
+	m.Align(4)
+	m.b = binary.LittleEndian.AppendUint32(m.b, v)
+}
+
+// U64 appends a uint64 (or the bits of a double).
+func (m *Msg) U64(v uint64) {
+	m.Align(8)
+	m.b = binary.LittleEndian.AppendUint64(m.b, v)
+}
+
+// Str appends a string (or object path).
+func (m *Msg) Str(s string) {
+	m.U32(uint32(len(s)))
+	m.b = append(m.b, s...)
+	m.b = append(m.b, 0)
+}
+
+// Sig appends a signature.
+func (m *Msg) Sig(s string) {
+	m.b = append(m.b, byte(len(s)))
+	m.b = append(m.b, s...)
+	m.b = append(m.b, 0)
+}
+
+// Array appends an array whose elements align to elemAlign, filled by f.
+func (m *Msg) Array(elemAlign int, f func()) {
+	m.U32(0)
+	at := len(m.b) - 4
+	m.Align(elemAlign)
+	start := len(m.b)
+	f()
+	binary.LittleEndian.PutUint32(m.b[at:], uint32(len(m.b)-start))
+}
+
+// Message types.
+const (
+	MethodCall   = 1
+	MethodReturn = 2
+	Error        = 3
+	Signal       = 4
+)
+
+// Message is a message read from the bus.
+type Message struct {
+	Type                     byte
+	Serial, ReplySerial      uint32
+	Path, Iface, Member, Sig string
+	Sender                   string
+	Body                     []byte
+	bigEndian                bool
+}
+
+// maxMessage bounds what Read accepts (the protocol's own limit is 128 MB).
+const maxMessage = 1 << 20
+
+// Read reads the next message.
+func (c *Conn) Read() (*Message, error) {
+	var fixed [16]byte
+	if _, err := io.ReadFull(c.r, fixed[:]); err != nil {
+		return nil, err
+	}
+	var bo binary.ByteOrder = binary.LittleEndian
+	switch fixed[0] {
+	case 'l':
+	case 'B':
+		bo = binary.BigEndian
+	default:
+		return nil, fmt.Errorf("d-bus: bad endianness %q", fixed[0])
+	}
+	bodyLen, fieldsLen := bo.Uint32(fixed[4:]), bo.Uint32(fixed[12:])
+	if bodyLen > maxMessage || fieldsLen > maxMessage {
+		return nil, errors.New("d-bus: message too big")
+	}
+	pad := (8 - (16+fieldsLen)%8) % 8
+	rest := make([]byte, fieldsLen+pad+bodyLen)
+	if _, err := io.ReadFull(c.r, rest); err != nil {
+		return nil, err
+	}
+	m := &Message{Type: fixed[1], Serial: bo.Uint32(fixed[8:]), bigEndian: fixed[0] == 'B'}
+	// The fields: an array of (byte code, variant value), with offsets
+	// counted from the message start (16 bytes before them).
+	d := &Decoder{b: append(fixed[:], rest[:fieldsLen]...), pos: 16, bo: bo}
+	for d.pos < len(d.b) {
+		d.align(8)
+		if d.pos >= len(d.b) {
+			break
+		}
+		code := d.byte()
+		v, err := d.Variant()
+		if err != nil {
+			return nil, err
+		}
+		switch code {
+		case 1:
+			m.Path, _ = v.(string)
+		case 2:
+			m.Iface, _ = v.(string)
+		case 3:
+			m.Member, _ = v.(string)
+		case 5:
+			m.ReplySerial, _ = v.(uint32)
+		case 7:
+			m.Sender, _ = v.(string)
+		case 8:
+			m.Sig, _ = v.(string)
+		}
+	}
+	m.Body = rest[fieldsLen+pad:]
+	return m, nil
+}
+
+// Decoder reads a message body.
+func (m *Message) Decoder() *Decoder {
+	var bo binary.ByteOrder = binary.LittleEndian
+	if m.bigEndian {
+		bo = binary.BigEndian
+	}
+	return &Decoder{b: m.Body, bo: bo}
+}
+
+// Decoder reads D-Bus wire data. Reading past the end gives zero values
+// and sets Err.
+type Decoder struct {
+	b   []byte
+	pos int
+	bo  binary.ByteOrder
+	Err error
+}
+
+func (d *Decoder) fail() {
+	if d.Err == nil {
+		d.Err = errors.New("d-bus: short or malformed message")
+	}
+	d.pos = len(d.b)
+}
+
+// Align skips to a multiple of n, as before a struct (8).
+func (d *Decoder) Align(n int) { d.align(n) }
+
+func (d *Decoder) align(n int) {
+	d.pos = (d.pos + n - 1) / n * n
+	if d.pos > len(d.b) {
+		d.fail()
+	}
+}
+
+func (d *Decoder) byte() byte {
+	if d.pos >= len(d.b) {
+		d.fail()
+		return 0
+	}
+	d.pos++
+	return d.b[d.pos-1]
+}
+
+// U32 reads a uint32.
+func (d *Decoder) U32() uint32 {
+	d.align(4)
+	if d.pos+4 > len(d.b) {
+		d.fail()
+		return 0
+	}
+	d.pos += 4
+	return d.bo.Uint32(d.b[d.pos-4:])
+}
+
+// F64 reads a double.
+func (d *Decoder) F64() float64 {
+	d.align(8)
+	if d.pos+8 > len(d.b) {
+		d.fail()
+		return 0
+	}
+	d.pos += 8
+	return math.Float64frombits(d.bo.Uint64(d.b[d.pos-8:]))
+}
+
+// Str reads a string or object path.
+func (d *Decoder) Str() string {
+	n := int(d.U32())
+	if n < 0 || d.pos+n+1 > len(d.b) {
+		d.fail()
+		return ""
+	}
+	s := string(d.b[d.pos : d.pos+n])
+	d.pos += n + 1
+	return s
+}
+
+// Sig reads a signature.
+func (d *Decoder) Sig() string {
+	n := int(d.byte())
+	if d.pos+n+1 > len(d.b) {
+		d.fail()
+		return ""
+	}
+	s := string(d.b[d.pos : d.pos+n])
+	d.pos += n + 1
+	return s
+}
+
+// Variant reads a variant holding a string, object path, signature,
+// integer, boolean or another variant, and returns its value: a string,
+// uint32, int32, bool, or for a nested variant that variant's value.
+func (d *Decoder) Variant() (any, error) {
+	return d.variant(0)
+}
+
+func (d *Decoder) variant(depth int) (any, error) {
+	sig := d.Sig()
+	if d.Err != nil {
+		return nil, d.Err
+	}
+	if depth > 8 {
+		return nil, errors.New("d-bus: variants nested too deep")
+	}
+	switch sig {
+	case "s", "o":
+		return d.Str(), d.Err
+	case "g":
+		return d.Sig(), d.Err
+	case "u":
+		return d.U32(), d.Err
+	case "i":
+		return int32(d.U32()), d.Err
+	case "b":
+		return d.U32() != 0, d.Err
+	case "y":
+		return d.byte(), d.Err
+	case "d":
+		return d.F64(), d.Err
+	case "v":
+		return d.variant(depth + 1)
+	}
+	return nil, fmt.Errorf("d-bus: variant of type %q not supported", sig)
+}

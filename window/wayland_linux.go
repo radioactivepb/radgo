@@ -520,6 +520,19 @@ func (ww *wlWindow) framebuffer() (*gfx.Surface, error) {
 	}
 }
 
+func (ww *wlWindow) previousFrame() *gfx.Surface {
+	if ww.presents == 0 {
+		return nil
+	}
+	fw, fh, m, t := ww.layout()
+	for _, sb := range ww.buffers {
+		if sb.frame == ww.presents && sb.viewAt == [4]int{m, m + t, fw, fh} {
+			return sb.view
+		}
+	}
+	return nil
+}
+
 func (ww *wlWindow) framebufferAge() int {
 	if ww.cur == nil {
 		return 0

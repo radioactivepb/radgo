@@ -792,6 +792,10 @@ func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
 	return cw.curView, nil
 }
 
+// previousFrame is nil: the shown IOSurface may be in use by the window
+// server, so scrolled views redraw instead.
+func (cw *cocoaWindow) previousFrame() *gfx.Surface { return nil }
+
 func (cw *cocoaWindow) framebufferAge() int {
 	if cw.cur == nil {
 		return 0

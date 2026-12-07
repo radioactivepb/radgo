@@ -26,6 +26,9 @@ type scrollState struct {
 	dragOff  float64
 	stopAnim func()
 	onScroll func() // called after the offset changes
+	// area, if set, is the part of the owner (its coordinates) whose
+	// pixels move rigidly with the offset, so scrolling can copy them.
+	area func() gfx.Rect
 }
 
 const barThin, barWide, barGap = 4.0, 8.0, 2.0
@@ -47,8 +50,16 @@ func (s *scrollState) setOffset(p gfx.Point) bool {
 	if p == s.off {
 		return false
 	}
+	d := gfx.Point{X: p.X - s.off.X, Y: p.Y - s.off.Y}
 	s.off = p
-	s.owner.Invalidate()
+	if r := s.owner.root; s.area != nil && r != nil && r.scrolled(s.owner, s.area(), d) {
+		// The pixels move; the bars drawn over them do not.
+		wr := s.owner.WindowRect()
+		r.damage(gfx.Rect{X: wr.X + wr.W - barWide - barGap, Y: wr.Y, W: barWide + barGap, H: wr.H})
+		r.damage(gfx.Rect{X: wr.X, Y: wr.Y + wr.H - barWide - barGap, W: wr.W, H: barWide + barGap})
+	} else {
+		s.owner.Invalidate()
+	}
 	if s.onScroll != nil {
 		s.onScroll()
 	}
@@ -327,6 +338,7 @@ type ScrollView struct {
 func NewScrollView(w Widget) *ScrollView {
 	sv := &ScrollView{}
 	sv.s.owner = &sv.Base
+	sv.s.area = sv.Bounds
 	sv.s.v = true
 	sv.SetClip(true)
 	sv.SetChildren(w)

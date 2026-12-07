@@ -152,6 +152,7 @@ type Root struct {
 	}
 
 	pressLayers int // layers open when the buttons went down
+	shifts      []shift
 
 	timers  []*timer
 	timerID int
@@ -736,32 +737,66 @@ func (r *Root) Frame() error {
 		dmg = dmg.add(alignOut(d, scale))
 	}
 	dmg = dmg.clip(full)
-	if len(dmg) == 0 {
+	age := 0
+	if a, ok := r.host.(AgedHost); ok {
+		age = a.FramebufferAge()
+	}
+	// The last frame's pixels: kept by the host, or still in the
+	// framebuffer when it is the one shown last.
+	var prev *gfx.Surface
+	if fc, ok := r.host.(FrameCopier); ok {
+		if prev = fc.PreviousFrame(); prev != nil && (prev.W != fb.W || prev.H != fb.H) {
+			prev = nil
+		}
+	}
+	if prev == nil && age == 1 {
+		prev = fb
+	}
+	blits, dmg, moved := r.planShifts(prev != nil, scale, dmg)
+	if len(dmg) == 0 && len(moved) == 0 {
 		dmg = region{full} // dirty without saying where: be safe
 	}
 	// What the framebuffer lacks: this frame's damage, plus that of the
-	// frames since it was last shown.
+	// frames since it was last shown, which is copied from the last
+	// frame where the host keeps it and repainted otherwise.
 	paint := region{full}
-	if a, ok := r.host.(AgedHost); ok {
-		if age := a.FramebufferAge(); age >= 1 && age-1 <= r.histN {
-			paint = append(region(nil), dmg...)
-			for i := 0; i < age-1; i++ {
+	var copies region
+	switch {
+	case age >= 1 && age-1 <= r.histN:
+		paint = append(region(nil), dmg...)
+		for i := 0; i < age-1; i++ {
+			if prev != nil && prev != fb {
+				copies = copies.addAll(r.hist[i])
+			} else {
 				paint = paint.addAll(r.hist[i])
 			}
 		}
+	case prev != nil && prev != fb:
+		copies, paint = region{full}, append(region(nil), dmg...)
+	default:
+		blits = nil // the copies would land in a buffer about to be repainted
+	}
+	for _, c := range copies {
+		c = alignOut(c, scale)
+		x, y := int(math.Round(c.X*scale)), int(math.Round(c.Y*scale))
+		fb.CopyFrom(prev, x, y, int(math.Round(c.W*scale)), int(math.Round(c.H*scale)), x, y)
+	}
+	for _, b := range blits {
+		fb.CopyFrom(prev, b.sx, b.sy, b.w, b.h, b.dx, b.dy)
 	}
 	for _, rect := range paint {
 		r.paintRegion(fb, rect)
 	}
+	changed := append(region(nil), dmg...).addAll(moved)
 	copy(r.hist[1:], r.hist[:])
-	r.hist[0] = dmg
+	r.hist[0] = changed
 	r.histN = min(r.histN+1, len(r.hist))
 	r.paints++
 	r.lastRegion, r.lastRects = paint.bounds(), paint
 	r.dirty = false
 	r.damaged = nil
-	if d, ok := r.host.(DamagePresenter); ok && !dmg.covers(full) {
-		return d.PresentDamage(dmg...)
+	if d, ok := r.host.(DamagePresenter); ok && !changed.covers(full) {
+		return d.PresentDamage(changed...)
 	}
 	return r.host.Present()
 }

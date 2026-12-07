@@ -333,3 +333,38 @@ func FromImage(img image.Image) *Surface {
 	}
 	return s
 }
+
+// CopyFrom copies the w×h pixels at (sx, sy) of src to (dx, dy) of s,
+// clipped to both surfaces and ignoring transform, clip and blending.
+// src may be s itself, with overlapping rectangles, as when scrolling.
+func (s *Surface) CopyFrom(src *Surface, sx, sy, w, h, dx, dy int) {
+	// Clip the source, then the destination, moving both together.
+	if sx < 0 {
+		w, dx, sx = w+sx, dx-sx, 0
+	}
+	if sy < 0 {
+		h, dy, sy = h+sy, dy-sy, 0
+	}
+	if dx < 0 {
+		w, sx, dx = w+dx, sx-dx, 0
+	}
+	if dy < 0 {
+		h, sy, dy = h+dy, sy-dy, 0
+	}
+	w = min(w, src.W-sx, s.W-dx)
+	h = min(h, src.H-sy, s.H-dy)
+	if w <= 0 || h <= 0 {
+		return
+	}
+	n := w * 4
+	if src == s && dy > sy {
+		// Moving down within one surface: copy bottom rows first.
+		for y := h - 1; y >= 0; y-- {
+			copy(s.Pix[(dy+y)*s.Stride+dx*4:][:n], src.Pix[(sy+y)*src.Stride+sx*4:][:n])
+		}
+		return
+	}
+	for y := 0; y < h; y++ {
+		copy(s.Pix[(dy+y)*s.Stride+dx*4:][:n], src.Pix[(sy+y)*src.Stride+sx*4:][:n])
+	}
+}

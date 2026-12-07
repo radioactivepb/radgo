@@ -299,6 +299,18 @@ func (w *Window) FramebufferAge() int {
 	return w.be.framebufferAge()
 }
 
+// PreviousFrame returns the pixels of the frame presented last, when the
+// platform keeps them and the framebuffer size has not changed since;
+// nil otherwise. It may be the framebuffer itself (FramebufferAge 1).
+// Copying from it instead of redrawing is how a scrolled view moves its
+// pixels. Read it only, and only until the next Present.
+func (w *Window) PreviousFrame() *gfx.Surface {
+	if w.closed {
+		return nil
+	}
+	return w.be.previousFrame()
+}
+
 // SetClipboard puts text on the clipboard (App.SetClipboard).
 func (w *Window) SetClipboard(text string) { w.app.SetClipboard(text) }
 
@@ -443,6 +455,7 @@ type backend interface {
 type windowBackend interface {
 	framebuffer() (*gfx.Surface, error)
 	framebufferAge() int
+	previousFrame() *gfx.Surface
 	present(damage []gfx.Rect) error // nil: everything changed
 	setTitle(string)
 	setCursor(Cursor)

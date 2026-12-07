@@ -223,6 +223,7 @@ func NewTextArea() *TextArea {
 		}
 	}
 	a.s.owner = &a.Base
+	a.s.area = func() gfx.Rect { return fieldScrollArea(&a.Base) }
 	a.s.v = true
 	a.SetFocusable(true)
 	return a

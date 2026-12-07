@@ -225,6 +225,11 @@ Done and on main, each with tests:
   Measured on the damage test: about 90% of frames are partial. Damage
   is a list of up to eight rectangles (`widget/region.go`), presented
   with one `damage_buffer` each, so far-apart changes repaint apart.
+  Scrolling copies pixels (`widget/scrollblit.go`): scroll views, lists
+  and text areas name the part that moves rigidly, the root copies it
+  from `Window.PreviousFrame` (or in place at buffer age 1) and paints
+  the exposed strip; older buffers are brought up to date by copying
+  from the last frame instead of repainting.
 - **gfx paints and clips:** linear, two-circle radial and conic
   gradients (pad, repeat, reflect; premultiplied or canvas-style
   interpolation), image patterns, stroke dashes with the canvas's
@@ -256,15 +261,13 @@ Done and on main, each with tests:
 
 ## Next
 
-1. Damage follow-up: scrolling by copying pixels (damage is a list of
-   up to eight rectangles since round 2).
-2. Colour emoji once radlib-go `font/color` lands.
-3. macOS: run everything on a Mac; IME, drag and drop and accessibility
+1. Colour emoji once radlib-go `font/color` lands.
+2. macOS: run everything on a Mac; IME, drag and drop and accessibility
    need C-to-Go callbacks in `sys/ffi`.
-4. Accessibility follow-ups: per-character extents and soft-wrapped
-   lines in the Text interface, table roles, incremental tree updates
+3. Accessibility follow-ups: per-character extents and soft-wrapped
+   lines in the Text interface, incremental tree updates
    for very large trees, NSAccessibility on macOS.
-5. `gfx`: colour-matrix and backdrop filters, gradient dithering; a GPU
+4. `gfx`: colour-matrix and backdrop filters, gradient dithering; a GPU
    renderer later.
 
 ### Later

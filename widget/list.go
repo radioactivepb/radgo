@@ -58,6 +58,7 @@ type List struct {
 func NewList(n int, label func(i int) string) *List {
 	l := &List{count: n, Text: label, selected: map[int]bool{}, hoverRow: -1, rows: map[int]Widget{}}
 	l.s.owner = &l.Base
+	l.s.area = func() gfx.Rect { return fieldScrollArea(&l.Base) }
 	l.s.v = true
 	l.s.onScroll = l.syncRows
 	l.SetFocusable(true)

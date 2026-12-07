@@ -395,7 +395,11 @@ useful under a headless compositor.
   windows.
 - **Damage.** The widget root tracks up to eight damaged rectangles
   per frame, merging those whose bounding box wastes little. Scrolling
-  repaints the whole scrolled view rather than copying pixels. Widgets
+  copies the still-visible pixels from the last frame (Wayland keeps it
+  as `Window.PreviousFrame`) and repaints only the strip scrolled into
+  view; it repaints the view when the move is not whole device pixels
+  (odd offsets at 1.5x), under a layer drawn in the window, or on macOS
+  with more than one buffer in flight. Widgets
   that paint their hover state implement `widget.HoverPainter`; the root
   repaints only those when the pointer moves. macOS presents whole
   frames.

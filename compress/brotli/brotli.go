@@ -565,7 +565,7 @@ func (d *decoder) readContextMap(size, ntrees int) ([]uint8, error) {
 			mtf[i] = uint8(i)
 		}
 		for i, v := range m {
-			idx := v
+			idx := int(v) // int: idx+1 overflows uint8 when idx is 255
 			val := mtf[idx]
 			m[i] = val
 			copy(mtf[1:idx+1], mtf[:idx])

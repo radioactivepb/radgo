@@ -109,6 +109,10 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 | Package | What it does |
 |---|---|
 | `image/anim` | Animation model shared by the animated decoders (frames, disposal, blending) and a compositor that renders full canvases the way browsers do. |
+| `image/apng` | Animated PNG: frames, disposal, blending and colour chunks, decoded through the standard library's `image/png`. Falls back to the default image when the animation chunks are broken, as browsers do. |
+| `image/exif` | Reads EXIF tags (IFD0, Exif, GPS, Interop, thumbnail IFD) and rotates or mirrors an image for its Orientation tag. |
+| `image/gifanim` | Animated GIF into the `image/anim` model. Pixels come from the standard library's `image/gif`; this package adds the leniency Firefox shows (truncated files, frames past the screen, missing or short palettes, disposal 4). |
+| `image/jpegmeta` | What `image/jpeg` does not report: progressive/arithmetic/12-bit frame type, the ICC profile (reassembled from its chunks), EXIF and Orientation, XMP, JFIF density and the Adobe transform. |
 | `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
 | `image/webp` | WebP decoder: lossy, lossless, alpha, animation, ICC/EXIF/XMP. Output matches libwebp bit for bit. Registers with `image.Decode`. |
 
@@ -378,6 +382,10 @@ package stops and returns an error instead.
   refuses canvases or frames over `Decoder.MaxPixels` (default 2^28) and
   checks that a lossless stream can hold the prefix-code groups it declares
   before allocating them.
+- **`image/apng`** and **`image/gifanim`** refuse canvases plus frames over
+  `Decoder.MaxPixels` (default 2^28). **`image/exif`** keeps at most 4096
+  tags and 16 MB of values; **`image/jpegmeta`** accepts ICC profiles up to
+  64 MB.
 - **`compress/brotli`** and **`compress/zstd`** do not limit output size.
   `Decode` returns everything in memory; use `NewReader` and stop reading
   when you have enough.
@@ -393,6 +401,9 @@ package stops and returns an error instead.
 - `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
   dynamic table. `net/ssh` is a client only and has no port forwarding.
 - `compress/*` are decoders only.
+- JPEG: the standard library's `image/jpeg` cannot decode arithmetic-coded
+  or 12-bit files; `image/jpegmeta` reports them. Embedded ICC profiles are
+  returned but not yet applied (an ICC package is next).
 - `sys/ffi` has never run on real hardware.
 - `sys/dbus` cannot pass file descriptors, so `sys/portal` lacks the portal calls that take one (OpenURI.OpenFile, OpenDirectory). `sys/portal` has been tested against a fake portal on a private bus, not yet against xdg-desktop-portal itself.
 
@@ -420,6 +431,9 @@ How each area was verified beyond its unit tests:
 | `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. The bytecode matcher that replaced the recursive one agrees with it on 1.7 million further random cases. |
 | `font/woff` | WOFF, WOFF2 and WOFF2-with-hmtx-transform files that fontTools made from all 109 installed fonts (324 files): every table equal to fontTools' own decoding, glyf compared glyph by glyph; `hmtx` also byte-equal to the original fonts where fontTools' decoder gets it wrong. |
 | `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
+| `image/apng` | Pillow-made APNGs (RGBA, palette, grey+alpha, every dispose and blend mode, hidden default image): every composited canvas equal to Pillow 13.0.0 where Pillow follows the spec. |
+| `image/gifanim` | Pillow's and Go's GIF test files (30) and Pillow-made animations: every canvas equal to Pillow, except where Pillow and Firefox differ (disposal to background, missing palettes, frames past the screen), where it follows Firefox's decoder source. Every truncation of the test files. |
+| `image/exif`, `image/jpegmeta` | Orientation transforms against Pillow's `exif_transpose`; Pillow-written progressive, CMYK and JFIF files; ICC profiles split over several APP2 segments, in and out of order. |
 | `image/webp` | All 128 decodable files of libwebp-test-data (the VP8 conformance vectors, lossless vectors, alpha filters) and 219 files Pillow made across qualities, methods, sizes, palettes and animation: every pixel equal to libwebp 1.6.0's output. |
 | `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
 | `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
@@ -433,7 +447,7 @@ them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
 and `net/http3` is low, because there is no in-process server yet.
 
 Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
-brotli, zstd, webp, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+brotli, zstd, webp, apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
 regex, textenc, norm, segment, linebreak and bidi.
 
 ## Regenerating data

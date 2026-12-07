@@ -1,5 +1,5 @@
 // Package anim holds the animation model shared by the animated image
-// decoders (image/gif, image/png for APNG, image/webp) and a compositor
+// decoders (image/gifanim, image/apng, image/webp) and a compositor
 // that turns a sequence of frames into full canvases.
 //
 // A decoder returns each frame as it is stored: a rectangle of pixels at an
@@ -153,9 +153,9 @@ func copyRect(dst, src *image.NRGBA, r image.Rectangle) {
 	}
 }
 
-// Over composites src over dst inside r, both non-premultiplied. A
-// transparent destination pixel takes the source pixel unchanged, so
-// drawing on a cleared canvas is exact.
+// Over composites src over dst inside r, both non-premultiplied, with
+// exact rounding. A transparent destination pixel takes the source pixel
+// unchanged, so drawing on a cleared canvas is exact.
 func Over(dst, src *image.NRGBA, r image.Rectangle) {
 	r = r.Intersect(dst.Rect).Intersect(src.Rect)
 	for y := r.Min.Y; y < r.Max.Y; y++ {
@@ -168,15 +168,14 @@ func Over(dst, src *image.NRGBA, r image.Rectangle) {
 				copy(d[x:x+4], s[x:x+4])
 			case sa == 0:
 			default:
-				// Same integer approximation libwebp's animation
-				// decoder uses.
-				da := (uint32(d[x+3]) * (256 - sa)) >> 8
-				ba := sa + da
-				scale := (1 << 24) / ba
+				da := uint32(d[x+3])
+				// Alpha and colour scaled by 255, rounded once at the end.
+				oa := sa*255 + da*(255-sa)
 				for k := 0; k < 3; k++ {
-					d[x+k] = uint8(((uint32(s[x+k])*sa + uint32(d[x+k])*da) * scale) >> 24)
+					num := uint32(s[x+k])*sa*255 + uint32(d[x+k])*da*(255-sa)
+					d[x+k] = uint8((num + oa/2) / oa)
 				}
-				d[x+3] = uint8(ba)
+				d[x+3] = uint8((oa + 127) / 255)
 			}
 		}
 	}

@@ -1,0 +1,8 @@
+# file, then a truncated sha256 per composited frame of Pillow 13.0.0 output
+# (colour of transparent pixels zeroed). Blend-over files are checked by
+# value in apng_test.go because Pillow pastes instead of compositing.
+a_LA_d0_b0.png 7785e667225c8bcd 8f9328e139b0f7d4 de3858354e50dd4b bf77129d56baf7a4 38890f37b0626234
+a_P_d1_b0.png b235a21d761220bb aef6249981bcbcc1 31cc73f7665100c2 d76047cca38c878d 746f594d06f08f5c
+a_RGBA_d2_b0.png 1ca37a16434132a8 aef6249981bcbcc1 aa0e6a7a8c661e07 5365a215aed64e58 746f594d06f08f5c
+default_hidden.png aef6249981bcbcc1 e7f8b964a8a7ecd7 d76047cca38c878d
+still.png 1ca37a16434132a8

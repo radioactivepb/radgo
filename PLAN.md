@@ -26,6 +26,10 @@ Status as of 2026-12-07: **paused**. Pick up at "Next" below.
 | image/webp | WebP container, VP8, VP8L, ALPH, ANIM | bit-exact vs libwebp 1.6.0 on libwebp-test-data + generated files |
 | image/anim | animation model + compositor | unit tests; WebP animations vs libwebp |
 | font/woff | WOFF 1.0, WOFF 2.0 (+ collections, transforms) | 324 files from installed fonts vs fontTools |
+| image/apng | APNG frames on top of stdlib image/png | canvases vs Pillow 13.0.0; fuzzed |
+| image/gifanim | GIF to the anim model on top of stdlib image/gif, Firefox leniency | canvases vs Pillow on Pillow's and Go's GIF test files; fuzzed |
+| image/exif | EXIF/TIFF tags, orientation transform | orientation vs Pillow exif_transpose; fuzzed |
+| image/jpegmeta | JPEG markers before SOS: SOF type, ICC (multi-chunk), EXIF, XMP, JFIF, Adobe | Pillow-written files; fuzzed |
 
 Unicode data is 17.0.0. Regenerate tables with
 `internal/ucd/fetch.sh /tmp/ucd` and then `go run gen.go -ucd /tmp/ucd` in
@@ -59,23 +63,32 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
   single-character loops 100+ MB/s.
 - Possible follow-ups: test262 property-escape data as extra testdata.
 
-## Next (phase 2, not started)
+## Round 2: images and fonts (started 2026-12-07)
 
-1. **image/webp** (done 2026-12-07) decoder: VP8L lossless first, then VP8 lossy, then the
-   extended format (VP8X, alpha ALPH chunk, animation ANMF). Return
-   image.Image types from the standard library. Test against libwebp's
-   test images (fetch via GitHub mirror) by comparing decoded pixels with
-   reference PNGs.
-2. **font/woff** (done 2026-12-07) WOFF2 plus WOFF1: unwrap to plain sfnt bytes for font/sfnt
-   (owned by the radui thread; `sfnt.Parse` returns ErrUnsupported on
-   wOFF/wOF2 magic so callers unwrap first). WOFF1 uses zlib
-   (compress/zlib from the stdlib); WOFF2 uses radlib-go's compress/brotli and the glyf/loca and
-   hmtx transforms. Test with the W3C woff2 conformance files
-   (github.com/w3c/woff2-compiler or the WPT fonts) and round trip
-   through font/sfnt.
-3. Then, as needed by niton: CSS-adjacent general pieces only if they are
-   not browser-specific (for example a generic tokenizer helper), decided
-   with Josh.
+Rule from Josh: if the Go standard library has it, use it. PNG, JPEG
+(baseline and progressive) and GIF pixels come from image/png, image/jpeg
+and image/gif; radlib adds only what they lack.
+
+Done: image/webp, font/woff, regex bytecode VM, image/apng,
+image/gifanim, image/exif, image/jpegmeta (see the table above).
+
+Next, in order:
+1. **image/icc**: ICC profile parsing and transforms to sRGB (matrix/TRC
+   and LUT-based v2/v4 profiles), for JPEG/PNG/WebP embedded profiles.
+   Verify against LittleCMS through Pillow's ImageCms.
+2. **font/shape**: OpenType shaper on font/sfnt: GSUB (all lookup types),
+   GPOS (all lookup types incl. mark-to-base/mark, cursive), script and
+   language selection, Arabic joining, kern fallback. Verify against
+   HarfBuzz (uharfbuzz) glyph ids, clusters, advances and offsets on the
+   installed fonts. radui-go's text layer waits for it.
+3. **font/color**: COLR v0/v1 + CPAL, CBDT/CBLC, sbix (PNG bytes plus
+   metrics). font/sfnt must accept bitmap-only fonts such as
+   NotoColorEmoji (today it requires glyf/loca or CFF).
+4. **image/avif**: later.
+
+Known gaps: image/jpeg cannot decode arithmetic-coded or 12-bit JPEGs
+(jpegmeta reports them); APNG and GIF composite in 8-bit sRGB without
+colour management until image/icc lands.
 
 ## Checks before pushing
 

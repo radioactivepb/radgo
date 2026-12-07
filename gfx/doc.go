@@ -1,0 +1,19 @@
+// Package gfx is a CPU rasterizer that draws into a 32-bit framebuffer.
+//
+// A Surface holds premultiplied-alpha pixels in B, G, R, A byte order (a
+// little-endian 0xAARRGGBB word). That matches Wayland's ARGB8888 and
+// CoreGraphics' premultiplied-first, 32-bit little-endian layout, so a
+// window can hand its framebuffer to the compositor without converting it.
+// Surface also implements image.Image and draw.Image.
+//
+// Drawing covers filled and stroked paths made of lines, quadratic and
+// cubic Béziers and arcs, with analytic anti-aliasing, the non-zero and
+// even-odd fill rules, a rectangular clip stack, affine transforms and
+// image drawing with bilinear filtering. All drawing goes through the
+// Canvas interface, which *Surface implements, so another renderer (for
+// example a GPU one) can be swapped in later.
+//
+// Coordinates are float64 in device pixels before any transform. Pixel
+// (x, y) covers the square from (x, y) to (x+1, y+1), so a rectangle with
+// integer edges fills whole pixels exactly.
+package gfx

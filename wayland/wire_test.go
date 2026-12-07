@@ -1,0 +1,114 @@
+package wayland
+
+import (
+	"net"
+	"syscall"
+	"testing"
+)
+
+func TestEncodeDecodeRoundtrip(t *testing.T) {
+	var e Encoder
+	e.Uint(7)
+	e.Int(-3)
+	e.Fixed(FixedFrom(1.5))
+	e.String("xdg_wm_base")
+	e.Array([]byte{1, 2, 3})
+	if len(e.buf)%4 != 0 {
+		t.Fatalf("body not padded: %d bytes", len(e.buf))
+	}
+	d := Decoder{b: e.buf}
+	if v := d.Uint(); v != 7 {
+		t.Errorf("Uint = %d", v)
+	}
+	if v := d.Int(); v != -3 {
+		t.Errorf("Int = %d", v)
+	}
+	if v := d.Fixed().Float(); v != 1.5 {
+		t.Errorf("Fixed = %v", v)
+	}
+	if v := d.String(); v != "xdg_wm_base" {
+		t.Errorf("String = %q", v)
+	}
+	if v := d.Array(); string(v) != "\x01\x02\x03" {
+		t.Errorf("Array = %v", v)
+	}
+	if d.Err != nil || len(d.b) != 0 {
+		t.Errorf("err=%v rest=%d", d.Err, len(d.b))
+	}
+	d.Uint()
+	if d.Err != ErrShortMessage {
+		t.Errorf("read past end: err=%v", d.Err)
+	}
+}
+
+// fakeServer answers get_registry with one global and sync with done.
+func TestRegistryAndRoundtrip(t *testing.T) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := fileConn(t, fds[0])
+	server := fileConn(t, fds[1])
+	defer server.Close()
+
+	go func() {
+		buf := make([]byte, 4096)
+		var registry uint32
+		for {
+			n, err := server.Read(buf)
+			if err != nil {
+				return
+			}
+			for p := buf[:n]; len(p) >= 8; {
+				id, w := order.Uint32(p), order.Uint32(p[4:])
+				size, op := int(w>>16), uint16(w)
+				arg := order.Uint32(p[8:])
+				if id == 1 && op == 1 { // get_registry
+					registry = arg
+					var e Encoder
+					e.Uint(42)
+					e.String("wl_compositor")
+					e.Uint(6)
+					server.Write(msg(registry, 0, e.buf))
+				}
+				if id == 1 && op == 0 { // sync
+					var e Encoder
+					e.Uint(0)
+					server.Write(msg(arg, 0, e.buf))
+					server.Write(msg(1, 1, order.AppendUint32(nil, arg))) // delete_id
+				}
+				p = p[size:]
+			}
+		}
+	}()
+
+	d := NewConn(client)
+	reg, err := d.GetRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.conn.Roundtrip(); err != nil {
+		t.Fatal(err)
+	}
+	g, ok := reg.Find("wl_compositor")
+	if !ok || g.Name != 42 || g.Version != 6 {
+		t.Fatalf("global = %+v, %v", g, ok)
+	}
+}
+
+func msg(id uint32, op uint16, body []byte) []byte {
+	b := order.AppendUint32(nil, id)
+	b = order.AppendUint32(b, uint32(8+len(body))<<16|uint32(op))
+	return append(b, body...)
+}
+
+func fileConn(t *testing.T, fd int) *net.UnixConn {
+	t.Helper()
+	f := osNewFile(fd)
+	c, err := net.FileConn(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.(*net.UnixConn)
+}

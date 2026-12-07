@@ -1,0 +1,282 @@
+package wayland
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"syscall"
+)
+
+// Object is a protocol object known to a Conn.
+type Object interface {
+	ID() uint32
+	// Dispatch handles one event addressed to the object.
+	Dispatch(opcode uint16, d *Decoder) error
+}
+
+// Proxy is the client-side handle that every protocol object embeds.
+type Proxy struct {
+	conn *Conn
+	id   uint32
+}
+
+// ID returns the object's protocol id.
+func (p *Proxy) ID() uint32 { return p.id }
+
+// Conn returns the connection that owns the object.
+func (p *Proxy) Conn() *Conn { return p.conn }
+
+// Send writes a request for the object. build appends the arguments.
+func (p *Proxy) Send(opcode uint16, build func(e *Encoder)) error {
+	return p.conn.send(p.id, opcode, build)
+}
+
+// Conn is a connection to a Wayland compositor. It is not safe for
+// concurrent use except for Send, which serializes writers.
+type Conn struct {
+	uc *net.UnixConn
+
+	wmu  sync.Mutex
+	enc  Encoder
+	wbuf []byte
+
+	objects map[uint32]Object
+	nextID  uint32
+	freeIDs []uint32
+
+	rbuf []byte // unparsed bytes
+	rfds []int  // received, not yet claimed fds
+	oob  []byte
+	tmp  []byte
+
+	display *Display
+	err     error
+}
+
+// Dial connects to the compositor named by $WAYLAND_SOCKET or
+// $WAYLAND_DISPLAY (default "wayland-0") under $XDG_RUNTIME_DIR.
+func Dial() (*Display, error) {
+	if s := os.Getenv("WAYLAND_SOCKET"); s != "" {
+		var fd int
+		if _, err := fmt.Sscanf(s, "%d", &fd); err != nil {
+			return nil, fmt.Errorf("wayland: bad WAYLAND_SOCKET %q", s)
+		}
+		f := os.NewFile(uintptr(fd), "wayland")
+		c, err := net.FileConn(f)
+		f.Close()
+		if err != nil {
+			return nil, err
+		}
+		uc, ok := c.(*net.UnixConn)
+		if !ok {
+			c.Close()
+			return nil, errors.New("wayland: WAYLAND_SOCKET is not a Unix socket")
+		}
+		return NewConn(uc), nil
+	}
+	name := os.Getenv("WAYLAND_DISPLAY")
+	if name == "" {
+		name = "wayland-0"
+	}
+	path := name
+	if !filepath.IsAbs(name) {
+		dir := os.Getenv("XDG_RUNTIME_DIR")
+		if dir == "" {
+			return nil, errors.New("wayland: XDG_RUNTIME_DIR is not set")
+		}
+		path = filepath.Join(dir, name)
+	}
+	uc, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		return nil, fmt.Errorf("wayland: %w", err)
+	}
+	return NewConn(uc), nil
+}
+
+// NewConn wraps an established socket. It returns the wl_display object,
+// which always has id 1.
+func NewConn(uc *net.UnixConn) *Display {
+	c := &Conn{
+		uc:      uc,
+		objects: make(map[uint32]Object),
+		nextID:  1,
+		oob:     make([]byte, syscall.CmsgSpace(28*4)),
+		tmp:     make([]byte, 4096),
+	}
+	d := &Display{}
+	c.Register(&d.Proxy, d)
+	c.display = d
+	return d
+}
+
+// Register assigns the next free id to p and records obj as its event
+// handler. obj is normally the struct that embeds p.
+func (c *Conn) Register(p *Proxy, obj Object) {
+	var id uint32
+	if n := len(c.freeIDs); n > 0 {
+		id = c.freeIDs[n-1]
+		c.freeIDs = c.freeIDs[:n-1]
+	} else {
+		id = c.nextID
+		c.nextID++
+	}
+	p.conn = c
+	p.id = id
+	c.objects[id] = obj
+}
+
+// Lookup returns the object with the given id, or nil.
+func (c *Conn) Lookup(id uint32) Object { return c.objects[id] }
+
+// forget drops an id after the server confirms it with wl_display.delete_id.
+func (c *Conn) forget(id uint32) {
+	if _, ok := c.objects[id]; ok {
+		delete(c.objects, id)
+		c.freeIDs = append(c.freeIDs, id)
+	}
+}
+
+func (c *Conn) send(id uint32, opcode uint16, build func(e *Encoder)) error {
+	c.wmu.Lock()
+	defer c.wmu.Unlock()
+	c.enc.reset()
+	if build != nil {
+		build(&c.enc)
+	}
+	size := headerSize + len(c.enc.buf)
+	if size > 0xffff {
+		return errors.New("wayland: request too large")
+	}
+	b := c.wbuf[:0]
+	b = order.AppendUint32(b, id)
+	b = order.AppendUint32(b, uint32(size)<<16|uint32(opcode))
+	b = append(b, c.enc.buf...)
+	c.wbuf = b
+	var oob []byte
+	if len(c.enc.fds) > 0 {
+		oob = syscall.UnixRights(c.enc.fds...)
+	}
+	n, _, err := c.uc.WriteMsgUnix(b, oob, nil)
+	if err != nil {
+		return fmt.Errorf("wayland: write: %w", err)
+	}
+	if n != len(b) {
+		return errors.New("wayland: short write")
+	}
+	return nil
+}
+
+// read blocks until more bytes arrive and appends them to rbuf.
+func (c *Conn) read() error {
+	n, oobn, _, _, err := c.uc.ReadMsgUnix(c.tmp, c.oob)
+	if err != nil {
+		return fmt.Errorf("wayland: read: %w", err)
+	}
+	if n == 0 && oobn == 0 {
+		return errors.New("wayland: connection closed by compositor")
+	}
+	c.rbuf = append(c.rbuf, c.tmp[:n]...)
+	if oobn > 0 {
+		msgs, err := syscall.ParseSocketControlMessage(c.oob[:oobn])
+		if err != nil {
+			return err
+		}
+		for _, m := range msgs {
+			fds, err := syscall.ParseUnixRights(&m)
+			if err != nil {
+				continue
+			}
+			for _, fd := range fds {
+				syscall.CloseOnExec(fd)
+			}
+			c.rfds = append(c.rfds, fds...)
+		}
+	}
+	return nil
+}
+
+// Dispatch blocks until at least one event arrives, then dispatches every
+// complete event in the buffer.
+func (c *Conn) Dispatch() error {
+	if c.err != nil {
+		return c.err
+	}
+	if err := c.read(); err != nil {
+		c.err = err
+		return err
+	}
+	return c.dispatchBuffered()
+}
+
+func (c *Conn) dispatchBuffered() error {
+	for len(c.rbuf) >= headerSize {
+		id := order.Uint32(c.rbuf)
+		w := order.Uint32(c.rbuf[4:])
+		size := int(w >> 16)
+		opcode := uint16(w)
+		if size < headerSize {
+			c.err = fmt.Errorf("wayland: bad message size %d", size)
+			return c.err
+		}
+		if len(c.rbuf) < size {
+			break
+		}
+		d := Decoder{b: c.rbuf[headerSize:size], c: c}
+		if obj := c.objects[id]; obj != nil {
+			if err := obj.Dispatch(opcode, &d); err != nil {
+				c.err = err
+				return err
+			}
+			if d.Err != nil {
+				c.err = fmt.Errorf("wayland: event %d on object %d: %w", opcode, id, d.Err)
+				return c.err
+			}
+		}
+		c.rbuf = c.rbuf[size:]
+	}
+	// Keep the buffer from growing without bound.
+	if len(c.rbuf) == 0 {
+		c.rbuf = c.rbuf[:0:cap(c.rbuf)]
+	}
+	return c.err
+}
+
+// Roundtrip sends wl_display.sync and dispatches events until the server
+// answers, so every request sent before it has been processed.
+func (c *Conn) Roundtrip() error {
+	done := false
+	cb, err := c.display.Sync()
+	if err != nil {
+		return err
+	}
+	cb.OnDone = func(uint32) { done = true }
+	for !done {
+		if err := c.Dispatch(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Close closes the socket and any received file descriptors nobody claimed.
+func (c *Conn) Close() error {
+	for _, fd := range c.rfds {
+		syscall.Close(fd)
+	}
+	c.rfds = nil
+	return c.uc.Close()
+}
+
+// ProtocolError is a fatal error sent by the compositor.
+type ProtocolError struct {
+	ObjectID uint32
+	Code     uint32
+	Message  string
+}
+
+func (e *ProtocolError) Error() string {
+	return fmt.Sprintf("wayland: protocol error on object %d, code %d: %s", e.ObjectID, e.Code, e.Message)
+}

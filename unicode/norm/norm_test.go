@@ -141,6 +141,7 @@ func BenchmarkNFCMixed(b *testing.B) {
 		NFC.String(s)
 	}
 }
+
 var names = []string{"NFC", "NFD", "NFKC", "NFKD"}
 
 func FuzzNormalize(f *testing.F) {

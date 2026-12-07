@@ -118,6 +118,15 @@ are embedded (about 3 MB compressed across the packages).
 | `intl/datetime` | `Intl.DateTimeFormat` for the Gregorian calendar: components and date/time styles, ICU's skeleton matcher, hour cycles, day periods, every time zone name style, `-u-hc`, `-u-nu`, `-u-rg` and `formatToParts`. Zone rules come from Go's tz database. |
 | `intl/collate` | `Intl.Collator`: a port of ICU 78.3 collation (root table, rule parser, tailoring builder, CLDR locale tailorings and `-u-co` types such as `phonebk`, `pinyin`, `stroke`, `trad`), with every option (`usage`, `sensitivity`, `ignorePunctuation`, `numeric`, `caseFirst`, `collation`) and V8's `resolvedOptions`. `NewRules` builds a collator from ICU tailoring rule syntax. |
 
+### encoding
+
+Data formats the standard library's `encoding/` lacks, with the same
+`Marshal`/`Unmarshal` shape and struct tags as `encoding/json`.
+
+| Package | What it does |
+|---|---|
+| `encoding/toml` | TOML 1.1 and 1.0: `Parse` to maps, `Unmarshal` into structs (`toml` tags, embedded structs, `TextUnmarshaler`, `time.Duration`), `Marshal` back. Local dates and times have their own types. |
+
 ### text
 
 | Package | What it does |
@@ -584,6 +593,8 @@ How each area was verified beyond its unit tests:
 | `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
 | `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. The bytecode matcher that replaced the recursive one agrees with it on 1.7 million further random cases. |
 | `intl/*` | Node 22 (ICU 78.3, CLDR 48.2) as the reference, with generator scripts in each package's `testdata`: 14,442 locale tags, 18,144 plural cases, 68,472 number formats, 9,765 lists, 19,572 relative times, and 41,708 date/time cases (all locales, 82 option sets, 55 zones in 6 name styles, locale keywords, `resolvedOptions`). Known differences are listed in the tests and come from ICU's own data patches. |
+| `intl/collate` | ICU's CollationTest (UCA root, both variable-weighting modes, every line), and 297,013 comparisons plus 2,587 `resolvedOptions` records from Node 22 over its 151 collation locales, random option sets and every valid `co` type (`testdata/node_collate.js`). |
+| `encoding/toml` | Every test of toml-lang/toml-test for TOML 1.1 and 1.0 (218 and 208 valid, 502 and 509 invalid documents), with each valid document also encoded and parsed back; 100,000 mutated test files parsed by Python's `tomllib` (TOML 1.0) with the same accept/reject decision and values, except year 0000 and integers past int64, where `tomllib` is wrong. |
 | `font/woff` | WOFF, WOFF2 and WOFF2-with-hmtx-transform files that fontTools made from all 109 installed fonts (324 files): every table equal to fontTools' own decoding, glyf compared glyph by glyph; `hmtx` also byte-equal to the original fonts where fontTools' decoder gets it wrong. |
 | `font/shape` | HarfBuzz's own shaping test suite (main branch, 5,288 cases with their fonts): 5,252 give identical glyphs, clusters and positions. The rest need AAT or cross-stream `kern`, the Arabic PUA remap, fonts `font/sfnt` cannot open (bitmap-only, CFF2, dfont), Unicode 18, or glyph IDs above 65,535. 1.3 million random Indic, Khmer, Myanmar and USE strings shaped over the 307 test fonts without a panic. Golden output from HarfBuzz on a DejaVu subset is in the unit tests. |
 | `font/color` | HarfBuzz main's paint traces (`test/api/results-paint`, printed the way `test-paint.c` does): 27 of 29 identical, the other 2 are CFF2 fonts `font/sfnt` cannot open. HarfBuzz's synthetic CBDT tests (overlapping index records, 256+ strikes). Golden paint traces and extents from HarfBuzz on fontTools-built COLRv0/v1 and `sbix` fonts, in two palettes, with and without synthetic slant. Fuzzed COLR, CPAL, CBDT/CBLC and `sbix`. |
@@ -612,7 +623,8 @@ and `net/http3` is low, because there is no in-process server yet.
 Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
 brotli, zstd, deflate64, lz4, snappy, lzma, xz, bzip2 (round trip), 7z, webp,
 intl/number, intl/datetime (options and raw patterns), apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, shape (text and corrupted fonts), mimesniff,
-regex, textenc, norm, segment, linebreak and bidi.
+regex, textenc, norm, segment, linebreak, bidi, intl/collate (rules and
+comparison order) and toml (parse, encode and parse again).
 
 ## Regenerating data
 

@@ -1,0 +1,13 @@
+// Package toml reads and writes TOML 1.1 and 1.0 documents.
+//
+// Parse returns a document as nested map[string]any; Unmarshal and Marshal
+// map documents to Go values with "toml" struct tags, in the manner of
+// encoding/json. Offset date-times are time.Time; local date-times, dates
+// and times are LocalDateTime, LocalDate and LocalTime.
+//
+// The decoder accepts TOML 1.1 by default; Decoder.SetVersion(V1_0) makes
+// it reject the 1.1 additions. The encoder writes output that is valid in
+// both versions. The parser passes every test of toml-lang/toml-test for
+// both versions (testdata/toml-test.tar.gz), and encoding each valid test
+// document and parsing it again gives the same values.
+package toml

@@ -1,0 +1,405 @@
+package toml
+
+import (
+	"encoding"
+	"fmt"
+	"io"
+	"math"
+	"reflect"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Version selects the TOML specification a Decoder follows.
+type Version int
+
+const (
+	// V1_1 is TOML 1.1.0 (December 2025), the default.
+	V1_1 Version = iota
+	// V1_0 is TOML 1.0.0. It rejects the 1.1 additions: newlines and
+	// trailing commas in inline tables, \e and \xHH escapes, and times
+	// without seconds.
+	V1_0
+)
+
+// Unmarshaler is implemented by types that decode themselves from a TOML
+// value. The value is one of the types Parse returns.
+type Unmarshaler interface {
+	UnmarshalTOML(v any) error
+}
+
+// DecodeError reports a TOML value that does not fit the Go value it is
+// decoded into.
+type DecodeError struct {
+	Key string // dotted key of the value
+	Msg string
+}
+
+func (e *DecodeError) Error() string {
+	if e.Key == "" {
+		return "toml: " + e.Msg
+	}
+	return "toml: " + e.Key + ": " + e.Msg
+}
+
+// Parse parses a TOML 1.1 document into a map. Values are string, int64,
+// float64, bool, time.Time (offset date-times), LocalDateTime, LocalDate,
+// LocalTime, []any and map[string]any.
+func Parse(data []byte) (map[string]any, error) { return parse(data, true) }
+
+// Unmarshal parses TOML 1.1 data and stores the result in the value v
+// points to.
+//
+// Decoding follows encoding/json: struct fields match keys by the "toml"
+// tag name, then by exact field name, then case-insensitively; a tag of
+// "-" skips a field; embedded structs are flattened; unknown keys are
+// ignored. Integers decode into any integer or float type that holds them
+// exactly; offset date-times into time.Time; local date-times and dates
+// also decode into time.Time in time.Local. Strings decode into types that
+// implement encoding.TextUnmarshaler, and into time.Duration through
+// time.ParseDuration. Types implementing Unmarshaler get the raw value.
+func Unmarshal(data []byte, v any) error {
+	return (&Decoder{}).decode(data, v)
+}
+
+// Decoder reads and decodes a TOML document from an input stream.
+type Decoder struct {
+	r       io.Reader
+	version Version
+	strict  bool
+}
+
+// NewDecoder returns a decoder that reads from r.
+func NewDecoder(r io.Reader) *Decoder { return &Decoder{r: r} }
+
+// SetVersion selects the TOML version to accept (V1_1 by default).
+func (d *Decoder) SetVersion(v Version) *Decoder { d.version = v; return d }
+
+// DisallowUnknownFields makes Decode fail on keys that match no struct
+// field.
+func (d *Decoder) DisallowUnknownFields() *Decoder { d.strict = true; return d }
+
+// Decode reads the whole input and stores it in the value v points to.
+func (d *Decoder) Decode(v any) error {
+	data, err := io.ReadAll(d.r)
+	if err != nil {
+		return err
+	}
+	return d.decode(data, v)
+}
+
+func (d *Decoder) decode(data []byte, v any) error {
+	m, err := parse(data, d.version == V1_1)
+	if err != nil {
+		return err
+	}
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Pointer || rv.IsNil() {
+		return &DecodeError{Msg: fmt.Sprintf("Unmarshal needs a non-nil pointer, got %T", v)}
+	}
+	return (&decodeState{strict: d.strict}).value(nil, m, rv.Elem())
+}
+
+type decodeState struct {
+	strict bool
+}
+
+var (
+	timeType      = reflect.TypeFor[time.Time]()
+	durationType  = reflect.TypeFor[time.Duration]()
+	unmarshalType = reflect.TypeFor[Unmarshaler]()
+	textUnmType   = reflect.TypeFor[encoding.TextUnmarshaler]()
+)
+
+func keyPath(path []string) string { return join(path) }
+
+func typeName(v any) string {
+	switch v.(type) {
+	case string:
+		return "string"
+	case int64:
+		return "integer"
+	case float64:
+		return "float"
+	case bool:
+		return "boolean"
+	case time.Time:
+		return "offset date-time"
+	case LocalDateTime:
+		return "local date-time"
+	case LocalDate:
+		return "local date"
+	case LocalTime:
+		return "local time"
+	case []any:
+		return "array"
+	case map[string]any:
+		return "table"
+	}
+	return fmt.Sprintf("%T", v)
+}
+
+func (d *decodeState) mismatch(path []string, v any, t reflect.Type) error {
+	return &DecodeError{Key: keyPath(path), Msg: fmt.Sprintf("cannot decode %s into Go value of type %s", typeName(v), t)}
+}
+
+func (d *decodeState) value(path []string, v any, rv reflect.Value) error {
+	// Allocate pointers and look for decoding interfaces on the way down.
+	for {
+		if rv.Kind() == reflect.Interface && !rv.IsNil() && rv.NumMethod() == 0 {
+			e := rv.Elem()
+			if e.Kind() == reflect.Pointer && !e.IsNil() {
+				rv = e
+				continue
+			}
+		}
+		if rv.CanAddr() {
+			pv := rv.Addr()
+			if pv.Type().Implements(unmarshalType) {
+				return wrapErr(path, pv.Interface().(Unmarshaler).UnmarshalTOML(v))
+			}
+			if s, ok := v.(string); ok && pv.Type().Implements(textUnmType) {
+				return wrapErr(path, pv.Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(s)))
+			}
+		}
+		if rv.Kind() != reflect.Pointer {
+			break
+		}
+		if rv.IsNil() {
+			rv.Set(reflect.New(rv.Type().Elem()))
+		}
+		rv = rv.Elem()
+	}
+
+	t := rv.Type()
+	switch t {
+	case timeType:
+		switch x := v.(type) {
+		case time.Time:
+			rv.Set(reflect.ValueOf(x))
+		case LocalDateTime:
+			rv.Set(reflect.ValueOf(x.In(time.Local)))
+		case LocalDate:
+			rv.Set(reflect.ValueOf(x.In(time.Local)))
+		default:
+			return d.mismatch(path, v, t)
+		}
+		return nil
+	case durationType:
+		switch x := v.(type) {
+		case string:
+			dur, err := time.ParseDuration(x)
+			if err != nil {
+				return wrapErr(path, err)
+			}
+			rv.SetInt(int64(dur))
+			return nil
+		case int64:
+			rv.SetInt(x)
+			return nil
+		}
+		return d.mismatch(path, v, t)
+	}
+
+	if rv.Kind() == reflect.Interface {
+		if rv.NumMethod() != 0 {
+			return d.mismatch(path, v, t)
+		}
+		rv.Set(reflect.ValueOf(v))
+		return nil
+	}
+
+	switch x := v.(type) {
+	case string:
+		if rv.Kind() != reflect.String {
+			return d.mismatch(path, v, t)
+		}
+		rv.SetString(x)
+	case bool:
+		if rv.Kind() != reflect.Bool {
+			return d.mismatch(path, v, t)
+		}
+		rv.SetBool(x)
+	case int64:
+		switch rv.Kind() {
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			if rv.OverflowInt(x) {
+				return &DecodeError{Key: keyPath(path), Msg: fmt.Sprintf("%d overflows %s", x, t)}
+			}
+			rv.SetInt(x)
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+			if x < 0 || rv.OverflowUint(uint64(x)) {
+				return &DecodeError{Key: keyPath(path), Msg: fmt.Sprintf("%d overflows %s", x, t)}
+			}
+			rv.SetUint(uint64(x))
+		case reflect.Float32, reflect.Float64:
+			f := float64(x)
+			if int64(f) != x || f == math.Exp2(63) || rv.OverflowFloat(f) {
+				return &DecodeError{Key: keyPath(path), Msg: fmt.Sprintf("%d is not exact in %s", x, t)}
+			}
+			rv.SetFloat(f)
+		default:
+			return d.mismatch(path, v, t)
+		}
+	case float64:
+		switch rv.Kind() {
+		case reflect.Float32, reflect.Float64:
+			if rv.OverflowFloat(x) {
+				return &DecodeError{Key: keyPath(path), Msg: fmt.Sprintf("%g overflows %s", x, t)}
+			}
+			rv.SetFloat(x)
+		default:
+			return d.mismatch(path, v, t)
+		}
+	case time.Time, LocalDateTime, LocalDate, LocalTime:
+		if t != reflect.TypeOf(v) {
+			return d.mismatch(path, v, t)
+		}
+		rv.Set(reflect.ValueOf(v))
+	case []any:
+		return d.array(path, x, rv)
+	case map[string]any:
+		return d.table(path, x, rv)
+	default:
+		return d.mismatch(path, v, t)
+	}
+	return nil
+}
+
+func wrapErr(path []string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if _, ok := err.(*DecodeError); ok {
+		return err
+	}
+	return &DecodeError{Key: keyPath(path), Msg: err.Error()}
+}
+
+func extend(path []string, k string) []string {
+	return append(path[:len(path):len(path)], k)
+}
+
+func (d *decodeState) array(path []string, a []any, rv reflect.Value) error {
+	switch rv.Kind() {
+	case reflect.Slice:
+		s := reflect.MakeSlice(rv.Type(), len(a), len(a))
+		for i, x := range a {
+			if err := d.value(extend(path, strconv.Itoa(i)), x, s.Index(i)); err != nil {
+				return err
+			}
+		}
+		rv.Set(s)
+	case reflect.Array:
+		if len(a) != rv.Len() {
+			return &DecodeError{Key: keyPath(path), Msg: fmt.Sprintf("array of %d elements does not fit %s", len(a), rv.Type())}
+		}
+		for i, x := range a {
+			if err := d.value(extend(path, strconv.Itoa(i)), x, rv.Index(i)); err != nil {
+				return err
+			}
+		}
+	default:
+		return d.mismatch(path, a, rv.Type())
+	}
+	return nil
+}
+
+func (d *decodeState) table(path []string, m map[string]any, rv reflect.Value) error {
+	switch rv.Kind() {
+	case reflect.Map:
+		t := rv.Type()
+		if rv.IsNil() {
+			rv.Set(reflect.MakeMapWithSize(t, len(m)))
+		}
+		for k, x := range m {
+			kv := reflect.New(t.Key()).Elem()
+			if err := setMapKey(kv, k); err != nil {
+				return &DecodeError{Key: keyPath(extend(path, k)), Msg: err.Error()}
+			}
+			ev := reflect.New(t.Elem()).Elem()
+			if old := rv.MapIndex(kv); old.IsValid() {
+				ev.Set(old)
+			}
+			if err := d.value(extend(path, k), x, ev); err != nil {
+				return err
+			}
+			rv.SetMapIndex(kv, ev)
+		}
+	case reflect.Struct:
+		fs := cachedFields(rv.Type())
+		for k, x := range m {
+			f := fs.lookup(k)
+			if f == nil {
+				if d.strict {
+					return &DecodeError{Key: keyPath(extend(path, k)), Msg: "unknown field"}
+				}
+				continue
+			}
+			fv, err := fieldByIndex(rv, f.index)
+			if err != nil {
+				return &DecodeError{Key: keyPath(extend(path, k)), Msg: err.Error()}
+			}
+			if err := d.value(extend(path, k), x, fv); err != nil {
+				return err
+			}
+		}
+	default:
+		return d.mismatch(path, m, rv.Type())
+	}
+	return nil
+}
+
+func setMapKey(kv reflect.Value, k string) error {
+	if reflect.PointerTo(kv.Type()).Implements(textUnmType) {
+		return kv.Addr().Interface().(encoding.TextUnmarshaler).UnmarshalText([]byte(k))
+	}
+	switch kv.Kind() {
+	case reflect.String:
+		kv.SetString(k)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		n, err := strconv.ParseInt(k, 10, kv.Type().Bits())
+		if err != nil {
+			return fmt.Errorf("key is not a %s", kv.Type())
+		}
+		kv.SetInt(n)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		n, err := strconv.ParseUint(k, 10, kv.Type().Bits())
+		if err != nil {
+			return fmt.Errorf("key is not a %s", kv.Type())
+		}
+		kv.SetUint(n)
+	default:
+		return fmt.Errorf("unsupported map key type %s", kv.Type())
+	}
+	return nil
+}
+
+// fieldByIndex walks embedded fields, allocating nil embedded pointers.
+func fieldByIndex(v reflect.Value, index []int) (reflect.Value, error) {
+	for i, x := range index {
+		if i > 0 {
+			if v.Kind() == reflect.Pointer {
+				if v.IsNil() {
+					if !v.CanSet() {
+						return v, fmt.Errorf("cannot set embedded pointer to unexported struct %s", v.Type().Elem())
+					}
+					v.Set(reflect.New(v.Type().Elem()))
+				}
+				v = v.Elem()
+			}
+		}
+		v = v.Field(x)
+	}
+	return v, nil
+}
+
+// lookup finds the field for key k: exact name first, then a
+// case-insensitive match.
+func (fs *structFields) lookup(k string) *field {
+	if f, ok := fs.byName[k]; ok {
+		return f
+	}
+	return fs.byFold[strings.ToLower(k)]
+}

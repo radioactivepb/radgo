@@ -171,8 +171,8 @@ method matching compareCEs if a consumer needs one); [optimize] is parsed
 and ignored, as it only affects speed.
 
 Next, in order:
-1. Config formats: TOML 1.0 (toml-test suite), YAML 1.2 (yaml-test-suite),
-   INI.
+1. Config formats: encoding/toml done (TOML 1.1 + 1.0, toml-test, tomllib
+   differential); next YAML 1.2 (yaml-test-suite), then INI.
 2. SQLite file-format reader (read-only B-tree walker, schema, records).
 3. Embedded KV store (single file, crash-safe).
 4. fs watching: inotify (Linux), kqueue (darwin).

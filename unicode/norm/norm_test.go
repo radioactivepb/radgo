@@ -158,3 +158,22 @@ func FuzzNormalize(f *testing.F) {
 		}
 	})
 }
+
+// Long runs of combining marks ("zalgo" text) must reorder in better than
+// quadratic time, and stably: marks of equal class keep their order.
+func TestLongMarkRuns(t *testing.T) {
+	const n = 200000
+	in := "a" + strings.Repeat("\u0301\u0300", n) + strings.Repeat("\u0316\u0317", n)
+	want := "a" + strings.Repeat("\u0316\u0317", n) + strings.Repeat("\u0301\u0300", n)
+	if got := NFD.String(in); got != want {
+		t.Error("NFD of a long mark run is wrong")
+	}
+	// The first acute composes with the base; everything else stays put.
+	wantC := "\u00e1" + strings.Repeat("\u0316\u0317", n) + "\u0300" + strings.Repeat("\u0301\u0300", n-1)
+	if got := NFC.String(in); got != wantC {
+		t.Error("NFC of a long mark run is wrong")
+	}
+	if !NFD.IsNormalString(want) || NFD.IsNormalString(in) {
+		t.Error("IsNormalString on a long mark run")
+	}
+}

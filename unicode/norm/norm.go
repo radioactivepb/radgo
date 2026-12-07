@@ -6,6 +6,7 @@
 package norm
 
 import (
+	"slices"
 	"sync"
 	"unicode/utf8"
 )
@@ -250,29 +251,51 @@ func (f Form) normalize(dst []byte, s string) []byte {
 			dst = f.flush(dst, buf)
 			buf = buf[:0]
 		}
-		for _, c := range d {
-			buf = append(buf, c)
-			cc := cccTable.Lookup(c)
-			if cc == 0 {
-				continue
-			}
-			// Canonical ordering: bubble c left past higher classes.
-			for j := len(buf) - 1; j > 0; j-- {
-				pc := cccTable.Lookup(buf[j-1])
-				if pc <= cc {
-					break
-				}
-				buf[j], buf[j-1] = buf[j-1], buf[j]
-			}
-		}
+		buf = append(buf, d...)
 	}
 	return f.flush(dst, buf)
+}
+
+// reorder puts each run of non-starters into canonical order: a stable
+// sort by combining class.
+func reorder(buf []rune) {
+	for i := 0; i < len(buf); {
+		if cccTable.Lookup(buf[i]) == 0 {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(buf) && cccTable.Lookup(buf[j]) != 0 {
+			j++
+		}
+		run := buf[i:j]
+		i = j
+		if len(run) <= 16 {
+			// Nearly every run is a mark or two; insertion sort is
+			// fastest for those.
+			for a := 1; a < len(run); a++ {
+				c, cc := run[a], cccTable.Lookup(run[a])
+				b := a
+				for ; b > 0 && cccTable.Lookup(run[b-1]) > cc; b-- {
+					run[b] = run[b-1]
+				}
+				run[b] = c
+			}
+			continue
+		}
+		// Text can pile thousands of marks on one base ("zalgo"), and
+		// insertion sort is quadratic there.
+		slices.SortStableFunc(run, func(a, b rune) int {
+			return int(cccTable.Lookup(a)) - int(cccTable.Lookup(b))
+		})
+	}
 }
 
 func (f Form) flush(dst []byte, buf []rune) []byte {
 	if len(buf) == 0 {
 		return dst
 	}
+	reorder(buf)
 	if f.compose() {
 		buf = composeRunes(buf)
 	}

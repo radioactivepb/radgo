@@ -210,7 +210,8 @@ func parse(input string, base, u *URL, override state) bool {
 		st = stateSchemeStart
 	}
 	var buf []byte
-	var bufRunes []rune // used where the standard counts code points of buffer
+	var bufRunes []rune    // used where the standard counts code points of buffer
+	var userinfo [2][]byte // username and password seen so far in the authority
 	atSignSeen, insideBrackets, passwordTokenSeen := false, false, false
 	const eof = -1
 	for p := 0; p <= len(in); p++ {
@@ -387,12 +388,18 @@ func parse(input string, base, u *URL, override state) bool {
 						user = appendRune(user, cp, UserinfoSet)
 					}
 				}
-				u.Username += string(user)
-				u.Password += string(pass)
+				// Collected here and stored once the authority ends: adding
+				// to the URL's strings at every @ is quadratic in their count.
+				userinfo[0] = append(userinfo[0], user...)
+				userinfo[1] = append(userinfo[1], pass...)
 				bufRunes = bufRunes[:0]
 			} else if c == eof || c == '/' || c == '?' || c == '#' || u.special() && c == '\\' {
 				if atSignSeen && len(bufRunes) == 0 {
 					return false
+				}
+				if atSignSeen {
+					u.Username += string(userinfo[0])
+					u.Password += string(userinfo[1])
 				}
 				p -= len(bufRunes) + 1
 				bufRunes = bufRunes[:0]
@@ -620,14 +627,23 @@ func parse(input string, base, u *URL, override state) bool {
 			case c == '#':
 				u.Fragment = strp("")
 				st = stateFragment
-			case c == ' ':
-				if r := remaining(1); r == '?' || r == '#' {
-					u.Path[0] += "%20"
-				} else {
-					u.Path[0] += " "
-				}
 			case c != eof:
-				u.Path[0] += string(appendRune(nil, c, C0ControlSet))
+				// Take the whole run up to the query or fragment at once;
+				// growing the path a character at a time is quadratic, and
+				// data: URLs are routinely megabytes long.
+				b := []byte(u.Path[0])
+				for ; p < len(in) && in[p] != '?' && in[p] != '#'; p++ {
+					switch {
+					case in[p] != ' ':
+						b = appendRune(b, in[p], C0ControlSet)
+					case p+1 < len(in) && (in[p+1] == '?' || in[p+1] == '#'):
+						b = append(b, "%20"...)
+					default:
+						b = append(b, ' ')
+					}
+				}
+				u.Path[0] = string(b)
+				p-- // the loop's p++ lands on the ?, # or end of input
 			}
 
 		case stateQuery:
@@ -655,7 +671,12 @@ func parse(input string, base, u *URL, override state) bool {
 
 		case stateFragment:
 			if c != eof {
-				*u.Fragment += string(appendRune(nil, c, FragmentSet))
+				// Nothing ends the fragment state, so take the rest at once.
+				b := []byte(*u.Fragment)
+				for ; p < len(in); p++ {
+					b = appendRune(b, in[p], FragmentSet)
+				}
+				*u.Fragment = string(b)
 			}
 		}
 	}

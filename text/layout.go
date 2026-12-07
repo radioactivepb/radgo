@@ -68,8 +68,15 @@ func (f *Face) Layout(s string, o Options) *Layout {
 		s = f.truncate(s, o)
 	}
 	l := &Layout{Text: s, face: f}
-	res := bidi.Resolve(s, o.Dir)
-	paras := res.Paragraphs()
+	// Text with nothing at or above U+0590 has no right-to-left
+	// characters or bidi controls, so unless the caller forces a
+	// right-to-left base direction every line is one left-to-right run.
+	var res *bidi.Result
+	var paras []bidi.Paragraph
+	if o.Dir == bidi.RightToLeft || !belowHebrew(s) {
+		res = bidi.Resolve(s, o.Dir)
+		paras = res.Paragraphs()
+	}
 	maxW := o.MaxWidth
 	if o.Truncate {
 		maxW = 0
@@ -103,16 +110,24 @@ func (f *Face) Layout(s string, o Options) *Layout {
 		x := 0.0
 		trailing := 0.0
 		if vis > se[0] {
-			for _, r := range res.VisualRuns(se[0], vis) {
-				run := f.shape(s, r.Start, r.End, r.RTL(), nil)
+			runs := []bidi.Run{{Start: se[0], End: vis}}
+			if res != nil {
+				runs = res.VisualRuns(se[0], vis)
+			}
+			for _, r := range runs {
+				run := f.shape(s, r.Start, r.End, res != nil && r.RTL(), nil)
 				run.X = x
 				x += run.Advance
+				var lastFont *Font
 				for _, g := range run.Glyphs {
 					if g.Cluster >= ink {
 						trailing += g.Advance
 					}
-					fm := f.fontMetrics(g.Font)
-					ln.Ascent, ln.Descent = max(ln.Ascent, fm.Ascent), max(ln.Descent, fm.Descent)
+					if g.Font != lastFont {
+						lastFont = g.Font
+						fm := f.fontMetrics(g.Font)
+						ln.Ascent, ln.Descent = max(ln.Ascent, fm.Ascent), max(ln.Descent, fm.Descent)
+					}
 				}
 				ln.Runs = append(ln.Runs, run)
 			}
@@ -161,6 +176,18 @@ func (f *Face) Layout(s string, o Options) *Layout {
 	return l
 }
 
+// belowHebrew reports whether every character of s is below U+0590, the
+// start of the first right-to-left block. UTF-8 encodes those in at most
+// two bytes with a lead byte below 0xD6.
+func belowHebrew(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0xD6 {
+			return false
+		}
+	}
+	return true
+}
+
 func allLTR(ls []Line) bool {
 	for _, l := range ls {
 		if l.RTL {
@@ -174,39 +201,52 @@ func allLTR(ls []Line) bool {
 // maxWidth when it is positive.
 func breakLines(f *Face, s string, maxWidth float64) [][2]int {
 	var out [][2]int
+	var m *measurer
+	if maxWidth > 0 {
+		m = newMeasurer(f, s)
+	}
 	start, pos := 0, 0
-	w := 0.0 // width of s[start:pos], including trailing spaces
 	for seg := range linebreak.Segments(s) {
 		end := pos + len(seg.Text)
 		segStart := pos
 		if maxWidth > 0 {
 			inkEnd := trimSpace(s, pos, trimNewline(s, pos, end))
-			ink := f.Advance(s[pos:inkEnd])
 			// White space never starts a line: it hangs off the end of the
 			// one before, however far past the edge that already is.
-			if pos > start && pos < inkEnd && w+ink > maxWidth {
-				out = append(out, [2]int{start, pos})
-				start, w = pos, 0
+			if pos > start && pos < inkEnd {
+				if _, all := m.fit(start, inkEnd, maxWidth); !all {
+					out = append(out, [2]int{start, pos})
+					start = pos
+					m.startLine(start)
+				}
 			}
 			// A single segment wider than the line is broken between
-			// grapheme clusters. Each pass measures only about a line's
-			// worth of it, so a megabyte with no break opportunity (a
+			// grapheme clusters. The measurer shapes only about a line
+			// past the start, so a megabyte with no break opportunity (a
 			// data URL, say) still wraps in linear time.
-			for pos == start && ink > maxWidth {
-				cut := fitGraphemes(f, s[pos:inkEnd], maxWidth)
-				if cut >= inkEnd-pos {
-					break // what is left fits, or is one cluster
+			for pos == start && pos < inkEnd {
+				c, all := m.fit(pos, inkEnd, maxWidth)
+				if all {
+					break
 				}
-				out = append(out, [2]int{start, pos + cut})
-				pos += cut
-				start = pos
+				if c == pos {
+					c = pos + segment.FirstGrapheme(s[pos:]) // at least one cluster
+					if c >= inkEnd {
+						break
+					}
+				}
+				out = append(out, [2]int{start, c})
+				pos, start = c, c
+				m.startLine(start)
 			}
-			w += f.Advance(s[pos:end])
 		}
 		pos = end
 		if seg.Mandatory && (pos < len(s) || trimNewline(s, segStart, pos) != pos) {
 			out = append(out, [2]int{start, pos})
-			start, w = pos, 0
+			start = pos
+			if m != nil {
+				m.startLine(start)
+			}
 		}
 	}
 	out = append(out, [2]int{start, len(s)})

@@ -3,6 +3,7 @@ package text
 import (
 	"fmt"
 	"os"
+	"sync"
 
 	"git.radon.win/radon/radlib-go/font/sfnt"
 )
@@ -10,9 +11,64 @@ import (
 // Font is a parsed font file. It is immutable and safe to share between
 // faces, layouts and goroutines.
 type Font struct {
-	sf     *sfnt.Font
-	upem   float64
-	family string
+	sf      *sfnt.Font
+	upem    float64
+	family  string
+	metrics sfnt.Metrics
+
+	// Printable ASCII is most of what UI text shapes, so its glyphs,
+	// advances and kerning pairs are looked up once rather than through
+	// cmap, hmtx and GPOS coverage tables for every character.
+	ascii    [128]sfnt.GlyphID
+	asciiAdv [128]float64 // font units
+	kernOnce sync.Once
+	kernTab  []int16 // [(a-32)*95 + b-32] for printable a, b
+}
+
+const asciiLo, asciiN = 32, 95
+
+// glyph maps r to a glyph.
+func (f *Font) glyph(r rune) sfnt.GlyphID {
+	if r >= 0 && r < 128 {
+		return f.ascii[r]
+	}
+	return f.sf.GlyphIndex(r)
+}
+
+// advance returns the advance of glyph id, which r maps to, in font units.
+func (f *Font) advance(r rune, id sfnt.GlyphID) float64 {
+	if r >= 0 && r < 128 && f.ascii[r] == id {
+		return f.asciiAdv[r]
+	}
+	a, _ := f.sf.GlyphAdvance(id)
+	return float64(a)
+}
+
+// kern returns the kerning between glyphs a and b, which ra and rb map
+// to, in font units.
+func (f *Font) kern(ra, rb rune, a, b sfnt.GlyphID) int {
+	if ra >= asciiLo && ra < asciiLo+asciiN && rb >= asciiLo && rb < asciiLo+asciiN &&
+		f.ascii[ra] == a && f.ascii[rb] == b {
+		f.kernOnce.Do(f.buildKern)
+		return int(f.kernTab[int(ra-asciiLo)*asciiN+int(rb-asciiLo)])
+	}
+	return f.sf.Kern(a, b)
+}
+
+func (f *Font) buildKern() {
+	t := make([]int16, asciiN*asciiN)
+	for i := 0; i < asciiN; i++ {
+		a := f.ascii[asciiLo+i]
+		if a == 0 {
+			continue
+		}
+		for j := 0; j < asciiN; j++ {
+			if b := f.ascii[asciiLo+j]; b != 0 {
+				t[i*asciiN+j] = int16(max(-32768, min(32767, f.sf.Kern(a, b))))
+			}
+		}
+	}
+	f.kernTab = t
 }
 
 // Parse parses a TrueType or OpenType font. For a collection it returns the
@@ -62,7 +118,13 @@ func newFont(sf *sfnt.Font) *Font {
 	if fam == "" {
 		fam = sf.Name(sfnt.NameFamily)
 	}
-	return &Font{sf: sf, upem: upem, family: fam}
+	f := &Font{sf: sf, upem: upem, family: fam, metrics: sf.Metrics()}
+	for r := range f.ascii {
+		f.ascii[r] = sf.GlyphIndex(rune(r))
+		a, _ := sf.GlyphAdvance(f.ascii[r])
+		f.asciiAdv[r] = float64(a)
+	}
+	return f
 }
 
 // Sfnt returns the underlying font file.
@@ -72,4 +134,4 @@ func (f *Font) Sfnt() *sfnt.Font { return f.sf }
 func (f *Font) Family() string { return f.family }
 
 // Has reports whether the font maps r to a glyph.
-func (f *Font) Has(r rune) bool { return f.sf.GlyphIndex(r) != 0 }
+func (f *Font) Has(r rune) bool { return f.glyph(r) != 0 }

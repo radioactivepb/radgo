@@ -43,7 +43,7 @@ func (f *Face) Metrics() Metrics {
 }
 
 func (f *Face) fontMetrics(fo *Font) Metrics {
-	m := fo.sf.Metrics()
+	m := fo.metrics
 	k := f.Size / fo.upem
 	return Metrics{
 		Ascent:    float64(m.Ascent) * k,
@@ -61,6 +61,7 @@ type Glyph struct {
 	X, Y    float64 // pen position relative to the start of the run, y down
 	Advance float64
 	Cluster int // byte offset in the source string of the character it shows
+	r       rune
 }
 
 // Run is a shaped stretch of text in one direction. Glyphs are in visual
@@ -90,6 +91,9 @@ func (f *Face) Shape(s string, rtl bool) Run {
 
 // shape shapes s[start:end], appending glyphs to buf.
 func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
+	if cap(buf) < end-start {
+		buf = make([]Glyph, 0, end-start) // at most one glyph per byte
+	}
 	run := Run{Start: start, End: end, RTL: rtl, Size: f.Size, Glyphs: buf[:0]}
 	if len(f.Fonts) == 0 {
 		return run
@@ -109,16 +113,16 @@ func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
 					r = m
 				}
 			}
-			id := fo.sf.GlyphIndex(r)
+			id := fo.glyph(r)
 			if id == 0 && ignorable(r) {
 				continue // ZWJ, variation selectors and the like
 			}
 			if id == 0 && (r == '\t' || r == '\n' || r == '\r' || r == 0x2028 || r == 0x2029 || r == 0x85) {
-				id = fo.sf.GlyphIndex(' ') // line ends are hidden by Layout
+				r = ' ' // line ends are hidden by Layout
+				id = fo.glyph(r)
 			}
-			adv, _ := fo.sf.GlyphAdvance(id)
 			run.Glyphs = append(run.Glyphs, Glyph{
-				Font: fo, ID: id, Advance: float64(adv) * f.Size / fo.upem, Cluster: off + i,
+				Font: fo, ID: id, Advance: fo.advance(r, id) * f.Size / fo.upem, Cluster: off + i, r: r,
 			})
 		}
 		c.n = len(run.Glyphs) - c.first
@@ -140,7 +144,7 @@ func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
 		if i > 0 {
 			p := &run.Glyphs[i-1]
 			if p.Font == g.Font {
-				if k := g.Font.sf.Kern(p.ID, g.ID); k != 0 {
+				if k := g.Font.kern(p.r, g.r, p.ID, g.ID); k != 0 {
 					kk := float64(k) * f.Size / g.Font.upem
 					p.Advance += kk
 					x += kk
@@ -158,6 +162,17 @@ func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
 // grapheme cluster g, or failing that the first that has its base
 // character, or the primary font.
 func (f *Face) pick(g string) *Font {
+	if len(g) == 1 && g[0] < 128 {
+		b := g[0]
+		if b > ' ' && b != 0x7f {
+			for _, fo := range f.Fonts {
+				if fo.ascii[b] != 0 {
+					return fo
+				}
+			}
+		}
+		return f.Fonts[0]
+	}
 	base, _ := utf8.DecodeRuneInString(g)
 	var baseFont *Font
 	for _, fo := range f.Fonts {

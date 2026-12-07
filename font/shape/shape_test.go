@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 
@@ -187,4 +189,35 @@ func FuzzFont(f *testing.F) {
 			ShapeString(font, s, &Options{Direction: TTB})
 		}
 	})
+}
+
+// TestConcurrentShape shapes from several goroutines at once: fonts are
+// shared, and their caches and the buffer pool must not mix results.
+func TestConcurrentShape(t *testing.T) {
+	f := loadTestFont(t)
+	texts := []string{"office affluent", "سلام عليكم", "שָׁלוֹם", "ក្រុម", "AVATAR To Wa", "ຄຳ ẹ́"}
+	want := make([][]Glyph, len(texts))
+	for i, s := range texts {
+		want[i] = ShapeString(f, s, nil)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan string, 8)
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for n := 0; n < 300; n++ {
+				i := (g + n) % len(texts)
+				if got := ShapeString(f, texts[i], nil); !slices.Equal(got, want[i]) {
+					errs <- texts[i]
+					return
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
+	close(errs)
+	for s := range errs {
+		t.Errorf("concurrent shaping of %q differs", s)
+	}
 }

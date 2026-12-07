@@ -96,9 +96,11 @@ font/shape (every HarfBuzz OpenType shaper).
   open (dfont, CFF2, bitmap-only), Unicode 18, glyph IDs over 16 bits.
 
 Next, in order:
-1. **font/shape speed**: radui-go measured line wrapping 2.3x slower
-   than its old cmap+kern path; profile and cut allocations. Arabic PUA
-   fonts and cross-stream kern when convenient.
+1. **font/shape**: Arabic PUA fonts and cross-stream kern when convenient.
+   Speed (2026-12-07): HarfBuzz-style set digests per lookup and subtable,
+   cmap and GDEF caches, allocation-free matching and pooled buffers took
+   900 characters of Latin from 250 to 100 µs (811 allocations to 4).
+   PairPos class caches are the next step if it matters.
 2. **font/color**: COLR v0/v1 + CPAL, CBDT/CBLC, sbix (PNG bytes plus
    metrics). font/sfnt must accept bitmap-only fonts such as
    NotoColorEmoji (today it requires glyf/loca or CFF).

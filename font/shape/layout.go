@@ -29,6 +29,10 @@ type lookup struct {
 	typ       uint16 // with Extension resolved
 	props     uint32 // flag | markFilteringSet<<16
 	subtables []data
+	// digest is the union of subDigests; subDigests[i] filters the glyphs
+	// subtables[i] can apply at.
+	digest     digest
+	subDigests []digest
 }
 
 // layoutTable is a GSUB or GPOS table. Lookups are parsed on first use:
@@ -47,6 +51,9 @@ type layoutTable struct {
 	// HarfBuzz's sanitizer bounds its work to 8 operations per table byte:
 	// lookups may share one long subtable array.
 	budget atomic.Int64
+	// digestBudget bounds the coverage entries read to build digests:
+	// many subtables can share one large coverage table.
+	digestBudget atomic.Int64
 }
 
 func parseLayout(d data, isGPOS bool) *layoutTable {
@@ -61,6 +68,7 @@ func parseLayout(d data, isGPOS bool) *layoutTable {
 	}
 	t.cache = make([]atomic.Pointer[lookup], t.n)
 	t.budget.Store(int64(max(8*len(d), 16384)))
+	t.digestBudget.Store(int64(max(8*len(d), 1<<20)))
 	return t
 }
 
@@ -121,6 +129,7 @@ func (t *layoutTable) parseLookup(i int) *lookup {
 			lk.subtables = append(lk.subtables, st)
 		}
 	}
+	lk.setDigests(t.isGPOS, &t.digestBudget)
 	return lk
 }
 
@@ -297,6 +306,7 @@ type gdefTable struct {
 	markSets     data
 	hasClasses   bool
 	markSetCount int
+	propsCache   dmCache
 }
 
 func parseGDEF(d data) *gdefTable {
@@ -317,15 +327,20 @@ func parseGDEF(d data) *gdefTable {
 }
 
 func (g *gdefTable) glyphProps(gid uint32) uint16 {
+	if p, ok := g.propsCache.get(gid); ok {
+		return uint16(p)
+	}
+	var p uint16
 	switch classOf(g.classDef, gid) {
 	case 1:
-		return glyphPropsBase
+		p = glyphPropsBase
 	case 2:
-		return glyphPropsLigature
+		p = glyphPropsLigature
 	case 3:
-		return glyphPropsMark | uint16(classOf(g.markAttach, gid))<<8
+		p = glyphPropsMark | uint16(classOf(g.markAttach, gid))<<8
 	}
-	return 0
+	g.propsCache.set(gid, uint32(p))
+	return p
 }
 
 func (g *gdefTable) markSetCovers(set int, gid uint32) bool {

@@ -75,6 +75,8 @@ type Font struct {
 
 	mu    sync.Mutex
 	plans map[string]*plan
+
+	cmapCache dmCache
 }
 
 // NewFont prepares f for shaping.
@@ -116,8 +118,15 @@ func (f *Font) numGlyphs() int { return f.sf.NumGlyphs() }
 
 // nominalGlyph maps a character to a glyph.
 func (f *Font) nominalGlyph(r rune) (uint32, bool) {
-	g := f.sf.GlyphIndex(r)
-	return uint32(g), g != 0
+	if r < 0 {
+		return 0, false
+	}
+	if g, ok := f.cmapCache.get(uint32(r)); ok {
+		return g, g != 0
+	}
+	g := uint32(f.sf.GlyphIndex(r))
+	f.cmapCache.set(uint32(r), g)
+	return g, g != 0
 }
 
 func (f *Font) hasGlyph(r rune) bool {

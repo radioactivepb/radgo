@@ -142,7 +142,8 @@ func (c *applyCtx) applyLigature(lig data) bool {
 	if count > maxContextLen {
 		return false
 	}
-	pos, end, total, ok := c.matchInput(count, matchGlyph(lig, 4), true)
+	pos, end, total, ok := c.matchInput(count, matchGlyph(lig, 4), true, c.posBuf())
+	defer c.releasePosBuf()
 	if !ok {
 		return false
 	}

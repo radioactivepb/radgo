@@ -37,6 +37,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 
 	"git.radon.win/radon/radlib-go/font/sfnt"
 )
@@ -197,27 +198,52 @@ const (
 
 // Shape shapes text. Glyph clusters are indices into text.
 func Shape(f *Font, text []rune, opt *Options) []Glyph {
-	info := make([]glyphInfo, len(text))
+	b := getBuffer()
+	info := b.info[:0]
 	for i, r := range text {
 		if r < 0 || r > 0x10FFFF || (r >= 0xD800 && r <= 0xDFFF) {
 			r = 0xFFFD
 		}
-		info[i] = glyphInfo{cp: uint32(r), cluster: i}
+		info = append(info, glyphInfo{cp: uint32(r), cluster: i})
 	}
-	return shapeInfo(f, info, opt)
+	return shapeInfo(f, b, info, opt)
 }
 
 // ShapeString shapes UTF-8 text. Glyph clusters are byte offsets into s;
 // invalid bytes shape as U+FFFD.
 func ShapeString(f *Font, s string, opt *Options) []Glyph {
-	info := make([]glyphInfo, 0, len(s))
+	b := getBuffer()
+	info := b.info[:0]
 	for i, r := range s {
 		info = append(info, glyphInfo{cp: uint32(r), cluster: i})
 	}
-	return shapeInfo(f, info, opt)
+	return shapeInfo(f, b, info, opt)
 }
 
-func shapeInfo(f *Font, info []glyphInfo, opt *Options) []Glyph {
+// bufferPool keeps shaping buffers between calls: their glyph arrays are
+// the main allocation of a shaping call.
+var bufferPool sync.Pool
+
+func getBuffer() *buffer {
+	if b, ok := bufferPool.Get().(*buffer); ok {
+		return b
+	}
+	return &buffer{}
+}
+
+// maxPooledGlyphs keeps a single huge paragraph from pinning its buffers.
+const maxPooledGlyphs = 1 << 14
+
+func putBuffer(b *buffer) {
+	if cap(b.info) > maxPooledGlyphs || cap(b.out) > maxPooledGlyphs || cap(b.pos) > maxPooledGlyphs {
+		return
+	}
+	*b = buffer{info: b.info[:0], out: b.out[:0], pos: b.pos[:0], posBufs: b.posBufs}
+	bufferPool.Put(b)
+}
+
+func shapeInfo(f *Font, b *buffer, info []glyphInfo, opt *Options) []Glyph {
+	defer putBuffer(b)
 	if opt == nil {
 		opt = &Options{}
 	}
@@ -237,8 +263,8 @@ func shapeInfo(f *Font, info []glyphInfo, opt *Options) []Glyph {
 		}
 	}
 	n := len(info)
-	b := &buffer{
-		info: info, dir: props.dir, script: props.script, clusterLevel: opt.ClusterLevel,
+	*b = buffer{
+		info: info, out: b.out[:0], pos: b.pos[:0], posBufs: b.posBufs, dir: props.dir, script: props.script, clusterLevel: opt.ClusterLevel,
 		bot: opt.BeginningOfText, eot: opt.EndOfText,
 		preserveDI: opt.PreserveDefaultIgnorables, removeDI: opt.RemoveDefaultIgnorables,
 		noDotted: opt.NoDottedCircle, invisible: uint32(opt.Invisible), notFound: uint32(opt.NotFound),

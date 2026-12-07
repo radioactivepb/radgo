@@ -84,6 +84,11 @@ type buffer struct {
 	maxLen      int
 	successful  bool
 	randomState uint32
+
+	// posBufs[d] holds matched positions for contextual lookups nested d
+	// deep; see applyCtx.posBuf.
+	posBufs  [][]int
+	posDepth int
 }
 
 func (b *buffer) cur() *glyphInfo  { return &b.info[b.idx] }

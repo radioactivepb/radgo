@@ -1,5 +1,7 @@
 package shape
 
+import "sync/atomic"
+
 import "sync"
 
 // The Arabic shaper (Arabic, Syriac, and the joining scripts that the USE
@@ -439,6 +441,9 @@ func newArabicFallback(p *plan, f *Font) *arabicFallback {
 			l = synthLigature(f, arabicMarkLigatures, 0)
 		}
 		if l != nil {
+			var budget atomic.Int64
+			budget.Store(1 << 20)
+			l.setDigests(false, &budget)
 			fb.masks = append(fb.masks, mask)
 			fb.lt.synth = append(fb.lt.synth, *l)
 		}

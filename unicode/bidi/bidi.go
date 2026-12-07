@@ -81,7 +81,22 @@ func search(data string, r rune) (rune, bool) {
 
 // Mirror returns the Bidi_Mirroring_Glyph of r: the character to display
 // in place of r at an odd (right-to-left) level, such as ')' for '('.
-func Mirror(r rune) (rune, bool) { return search(mirrorData, r) }
+func Mirror(r rune) (rune, bool) {
+	if r < 0 || r > 0x10FFFF || mirrorBlocks[r>>14]&(1<<((r>>8)&63)) == 0 {
+		return 0, false
+	}
+	return search(mirrorData, r)
+}
+
+// mirrorBlocks has a bit for each 256-character block holding a mirrored
+// character, so text without mirrored characters skips the search.
+var mirrorBlocks = func() (b [0x110000 >> 14]uint64) {
+	for i := 0; i+6 <= len(mirrorData); i += 6 {
+		r := rune(mirrorData[i])<<16 | rune(mirrorData[i+1])<<8 | rune(mirrorData[i+2])
+		b[r>>14] |= 1 << ((r >> 8) & 63)
+	}
+	return
+}()
 
 // Direction selects how a paragraph's base level is chosen.
 type Direction int

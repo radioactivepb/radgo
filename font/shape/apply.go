@@ -22,6 +22,20 @@ type applyCtx struct {
 	lastBaseUntil     int
 }
 
+// posBuf returns an empty slice with capacity maxContextLen for matched
+// positions, valid until the matching releasePosBuf. Nested lookups take
+// the next one, so rules don't allocate or zero a fresh array each time.
+func (c *applyCtx) posBuf() []int {
+	b := c.b
+	if b.posDepth == len(b.posBufs) {
+		b.posBufs = append(b.posBufs, make([]int, 0, maxContextLen))
+	}
+	b.posDepth++
+	return b.posBufs[b.posDepth-1][:0]
+}
+
+func (c *applyCtx) releasePosBuf() { c.b.posDepth-- }
+
 func newApplyCtx(table int, f *Font, b *buffer) *applyCtx {
 	c := &applyCtx{table: table, font: f, b: b, gdef: f.gdef, dir: b.dir,
 		lookupMask: 1, nestingLeft: maxNestingLevel, autoZWNJ: true, autoZWJ: true,
@@ -135,7 +149,11 @@ func (c *applyCtx) recurse(li int) bool {
 
 // applyLookupAt tries each subtable of l at the current glyph.
 func (c *applyCtx) applyLookupAt(l *lookup) bool {
-	for _, st := range l.subtables {
+	g := c.b.cur().cp
+	for i, st := range l.subtables {
+		if !l.subDigests[i].mayHave(g) {
+			continue
+		}
 		var ok bool
 		if c.table == 0 {
 			ok = c.applyGSUB(l.typ, st)
@@ -151,7 +169,34 @@ func (c *applyCtx) applyLookupAt(l *lookup) bool {
 
 // Matching.
 
-type matchFunc func(gi *glyphInfo, k int) bool
+// matcher tests the k-th glyph of a context sequence against a rule: a
+// glyph ID, a class or a coverage table read from the font at d[off+2k].
+// It is a value, not a closure, so matching allocates nothing.
+type matcher struct {
+	kind uint8
+	d    data
+	off  int
+	cd   data // ClassDef for matchKindClass
+}
+
+const (
+	matchKindNone = iota
+	matchKindGlyph
+	matchKindClass
+	matchKindCoverage
+)
+
+func (m *matcher) match(gi *glyphInfo, k int) bool {
+	switch m.kind {
+	case matchKindGlyph:
+		return gi.cp == uint32(m.d.u16(m.off+2*k))
+	case matchKindClass:
+		return classOf(m.cd, gi.cp) == uint32(m.d.u16(m.off+2*k))
+	case matchKindCoverage:
+		return coverageIndex(m.d.off16(m.off+2*k), gi.cp) != notCovered
+	}
+	return false
+}
 
 const (
 	skipNo = iota
@@ -174,7 +219,7 @@ type skippy struct {
 	ignoreHidden bool
 	perSyllable  bool
 	syllable     uint8
-	match        matchFunc
+	match        matcher
 	idx, end     int
 	unsafeTo     int // after a failed next: where matching may resume
 }
@@ -224,8 +269,8 @@ func (s *skippy) test(gi *glyphInfo, k int) int {
 	m := 2 // maybe
 	if gi.mask&s.mask == 0 {
 		m = 0
-	} else if s.match != nil {
-		if s.match(gi, k) {
+	} else if s.match.kind != matchKindNone {
+		if s.match.match(gi, k) {
 			m = 1
 		} else {
 			m = 0
@@ -274,12 +319,15 @@ func (s *skippy) prev(k int) bool {
 
 // matchInput matches count-1 glyphs after the current one. It returns
 // the positions of all count glyphs and the end of the match.
-func (c *applyCtx) matchInput(count int, match matchFunc, wantComponents bool) (pos []int, end int, total int, ok bool) {
+// matchInput matches count input glyphs starting at the current one. pos
+// receives their positions and should have capacity maxContextLen, so
+// that nested lookups can grow it without allocating.
+func (c *applyCtx) matchInput(count int, match matcher, wantComponents bool, pos []int) (_ []int, end int, total int, ok bool) {
 	b := c.b
 	if count > maxContextLen {
 		return nil, 0, 0, false
 	}
-	pos = make([]int, max(count, 1))
+	pos = pos[:max(count, 1)]
 	pos[0] = b.idx
 	if count <= 1 { // a zero-length input matches like HarfBuzz: a no-op rule
 		return pos, b.idx + 1, int(b.cur().ligNumComps()), true
@@ -399,7 +447,7 @@ func (c *applyCtx) ligateInput(count int, pos []int, matchEnd int, ligGlyph uint
 	}
 }
 
-func (c *applyCtx) matchBacktrack(count int, match matchFunc) bool {
+func (c *applyCtx) matchBacktrack(count int, match matcher) bool {
 	if count == 0 {
 		return true
 	}
@@ -414,7 +462,7 @@ func (c *applyCtx) matchBacktrack(count int, match matchFunc) bool {
 	return true
 }
 
-func (c *applyCtx) matchLookahead(count int, match matchFunc, start int) bool {
+func (c *applyCtx) matchLookahead(count int, match matcher, start int) bool {
 	if count == 0 {
 		return true
 	}
@@ -429,18 +477,20 @@ func (c *applyCtx) matchLookahead(count int, match matchFunc, start int) bool {
 	return true
 }
 
-type lookupRecord struct{ seq, lookup int }
+// lookupRecords is an array of SequenceLookupRecords read in place.
+type lookupRecords struct {
+	d      data
+	off, n int
+}
 
-func readLookupRecords(d data, off, n int) []lookupRecord {
-	r := make([]lookupRecord, 0, n)
-	for i := 0; i < n; i++ {
-		r = append(r, lookupRecord{int(d.u16(off + 4*i)), int(d.u16(off + 4*i + 2))})
-	}
-	return r
+func readLookupRecords(d data, off, n int) lookupRecords { return lookupRecords{d, off, n} }
+
+func (r lookupRecords) at(i int) (seq, lookup int) {
+	return int(r.d.u16(r.off + 4*i)), int(r.d.u16(r.off + 4*i + 2))
 }
 
 // applyLookups runs nested lookups over a matched input sequence.
-func (c *applyCtx) applyLookups(count int, pos []int, records []lookupRecord, matchEnd int) {
+func (c *applyCtx) applyLookups(count int, pos []int, records lookupRecords, matchEnd int) {
 	b := c.b
 	bl := b.backtrackLen()
 	end := bl + matchEnd - b.idx
@@ -448,11 +498,11 @@ func (c *applyCtx) applyLookups(count int, pos []int, records []lookupRecord, ma
 	for j := 0; j < count; j++ {
 		pos[j] += delta
 	}
-	for _, rec := range records {
+	for ri := 0; ri < records.n; ri++ {
 		if !b.successful {
 			break
 		}
-		idx := rec.seq
+		idx, recLookup := records.at(ri)
 		if idx >= count {
 			b.maxOps--
 			if b.maxOps < 0 {
@@ -474,7 +524,7 @@ func (c *applyCtx) applyLookups(count int, pos []int, records []lookupRecord, ma
 		if b.maxOps <= 0 {
 			break
 		}
-		if !c.recurse(rec.lookup) {
+		if !c.recurse(recLookup) {
 			continue
 		}
 		newLen := b.backtrackLen() + b.lookaheadLen()
@@ -513,25 +563,24 @@ func (c *applyCtx) applyLookups(count int, pos []int, records []lookupRecord, ma
 
 // Contextual lookups, shared by GSUB (types 5, 6) and GPOS (7, 8).
 
-func matchGlyph(values data, off int) matchFunc {
-	return func(gi *glyphInfo, k int) bool { return gi.cp == uint32(values.u16(off+2*k)) }
+func matchGlyph(values data, off int) matcher {
+	return matcher{kind: matchKindGlyph, d: values, off: off}
 }
 
-func matchClass(values data, off int, cd data) matchFunc {
-	return func(gi *glyphInfo, k int) bool { return classOf(cd, gi.cp) == uint32(values.u16(off+2*k)) }
+func matchClass(values data, off int, cd data) matcher {
+	return matcher{kind: matchKindClass, d: values, off: off, cd: cd}
 }
 
-func matchCoverage(st data, off int) matchFunc {
-	return func(gi *glyphInfo, k int) bool {
-		return coverageIndex(st.off16(off+2*k), gi.cp) != notCovered
-	}
+func matchCoverage(st data, off int) matcher {
+	return matcher{kind: matchKindCoverage, d: st, off: off}
 }
 
-func (c *applyCtx) contextApplyLookup(inputCount int, input matchFunc, records []lookupRecord) bool {
+func (c *applyCtx) contextApplyLookup(inputCount int, input matcher, records lookupRecords) bool {
 	if inputCount > maxContextLen || !c.b.successful {
 		return false
 	}
-	pos, end, _, ok := c.matchInput(inputCount, input, false)
+	pos, end, _, ok := c.matchInput(inputCount, input, false, c.posBuf())
+	defer c.releasePosBuf()
 	if !ok {
 		return false
 	}
@@ -539,12 +588,13 @@ func (c *applyCtx) contextApplyLookup(inputCount int, input matchFunc, records [
 	return true
 }
 
-func (c *applyCtx) chainContextApplyLookup(backCount int, back matchFunc, inputCount int, input matchFunc,
-	aheadCount int, ahead matchFunc, records []lookupRecord) bool {
+func (c *applyCtx) chainContextApplyLookup(backCount int, back matcher, inputCount int, input matcher,
+	aheadCount int, ahead matcher, records lookupRecords) bool {
 	if inputCount > maxContextLen || !c.b.successful {
 		return false
 	}
-	pos, end, _, ok := c.matchInput(inputCount, input, false)
+	pos, end, _, ok := c.matchInput(inputCount, input, false, c.posBuf())
+	defer c.releasePosBuf()
 	if !ok || !c.matchLookahead(aheadCount, ahead, end) {
 		return false
 	}
@@ -593,19 +643,14 @@ func (c *applyCtx) applyContext(st data) bool {
 		if n == 0 || coverageIndex(st.off16(6), g) == notCovered {
 			return false
 		}
-		return c.contextApplyLookup(n, shiftMatch(matchCoverage(st, 6), 1), readLookupRecords(st, 6+2*n, lc))
+		return c.contextApplyLookup(n, matchCoverage(st, 6+2), readLookupRecords(st, 6+2*n, lc))
 	}
 	return false
 }
 
-// k counts from the first input glyph after the current one, so input
-// match functions read value k+1 of a coverage array that includes the
-// first glyph.
-func shiftMatch(m matchFunc, by int) matchFunc {
-	return func(gi *glyphInfo, k int) bool { return m(gi, k+by) }
-}
-
-func (c *applyCtx) chainRule(r data, back, input, ahead func(d data, off int) matchFunc) bool {
+// chainRule applies a ChainRule; kind and the three ClassDefs (unused for
+// glyph rules) say how its sequences match.
+func (c *applyCtx) chainRule(r data, kind uint8, bcd, icd, acd data) bool {
 	bc := int(r.u16(0))
 	o := 2 + 2*bc
 	ic := int(r.u16(o))
@@ -615,7 +660,7 @@ func (c *applyCtx) chainRule(r data, back, input, ahead func(d data, off int) ma
 	ao := o + 2
 	o = ao + 2*ac
 	lc := int(r.u16(o))
-	return c.chainContextApplyLookup(bc, back(r, 2), ic, input(r, io), ac, ahead(r, ao), readLookupRecords(r, o+2, lc))
+	return c.chainContextApplyLookup(bc, matcher{kind, r, 2, bcd}, ic, matcher{kind, r, io, icd}, ac, matcher{kind, r, ao, acd}, readLookupRecords(r, o+2, lc))
 }
 
 func (c *applyCtx) applyChainContext(st data) bool {
@@ -628,7 +673,7 @@ func (c *applyCtx) applyChainContext(st data) bool {
 		}
 		rs := st.off16(6 + 2*idx)
 		for i := 0; i < int(rs.u16(0)); i++ {
-			if c.chainRule(rs.off16(2+2*i), matchGlyph, matchGlyph, matchGlyph) {
+			if c.chainRule(rs.off16(2+2*i), matchKindGlyph, nil, nil, nil) {
 				return true
 			}
 		}
@@ -643,10 +688,7 @@ func (c *applyCtx) applyChainContext(st data) bool {
 		}
 		rs := st.off16(12 + 2*klass)
 		for i := 0; i < int(rs.u16(0)); i++ {
-			if c.chainRule(rs.off16(2+2*i),
-				func(d data, off int) matchFunc { return matchClass(d, off, bcd) },
-				func(d data, off int) matchFunc { return matchClass(d, off, icd) },
-				func(d data, off int) matchFunc { return matchClass(d, off, acd) }) {
+			if c.chainRule(rs.off16(2+2*i), matchKindClass, bcd, icd, acd) {
 				return true
 			}
 		}
@@ -663,7 +705,7 @@ func (c *applyCtx) applyChainContext(st data) bool {
 		ao := o + 2
 		o = ao + 2*ac
 		lc := int(st.u16(o))
-		return c.chainContextApplyLookup(bc, matchCoverage(st, 4), ic, shiftMatch(matchCoverage(st, io), 1),
+		return c.chainContextApplyLookup(bc, matchCoverage(st, 4), ic, matchCoverage(st, io+2),
 			ac, matchCoverage(st, ao), readLookupRecords(st, o+2, lc))
 	}
 	return false

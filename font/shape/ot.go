@@ -424,7 +424,7 @@ func (c *applyCtx) applyString(l *lookup) {
 		b.idx = len(b.info) - 1
 		for {
 			cur := b.cur()
-			if cur.mask&c.lookupMask != 0 && c.checkGlyphProperty(cur, c.lookupProps) {
+			if l.digest.mayHave(cur.cp) && cur.mask&c.lookupMask != 0 && c.checkGlyphProperty(cur, c.lookupProps) {
 				c.applyLookupAt(l)
 			}
 			b.idx--
@@ -440,7 +440,7 @@ func (c *applyCtx) applyString(l *lookup) {
 	b.idx = 0
 	for b.successful {
 		j := b.idx
-		for j < len(b.info) && !(b.info[j].mask&c.lookupMask != 0 && c.checkGlyphProperty(&b.info[j], c.lookupProps)) {
+		for j < len(b.info) && !(l.digest.mayHave(b.info[j].cp) && b.info[j].mask&c.lookupMask != 0 && c.checkGlyphProperty(&b.info[j], c.lookupProps)) {
 			j++
 		}
 		if j > b.idx {

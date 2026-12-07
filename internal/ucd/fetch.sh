@@ -18,6 +18,7 @@ files=(
   auxiliary/SentenceBreakProperty.txt auxiliary/GraphemeBreakTest.txt
   auxiliary/WordBreakTest.txt auxiliary/SentenceBreakTest.txt
   auxiliary/LineBreakTest.txt emoji/emoji-data.txt
+  emoji/emoji-variation-sequences.txt
 )
 for f in "${files[@]}"; do
   curl -fsSL -o "$dir/$(basename "$f")" "$base/ucd/$ver/$f"

@@ -1,0 +1,38 @@
+# file, then a truncated sha256 per composited frame of the RGBA libwebp 1.6.0 decodes
+# (via Pillow), with the colour of fully transparent pixels zeroed.
+alpha_color_cache.webp 6b8056ad9aab1731
+alpha_filter_1.webp d889344d3a6cc0b3
+alpha_filter_2.webp d889344d3a6cc0b3
+alpha_filter_3.webp d889344d3a6cc0b3
+alpha_no_compression.webp d889344d3a6cc0b3
+anim_ll.webp 5a5437b81f0657a7 8565197880af52a7 2c8df214c93bc2eb a1d59568c6720ba5 b5cb3c6dd90f63e0 381f730829da529e
+anim_ly.webp aa9535f3bf4d1e2d 2cda94f3ce678865 9640c34ad833f90c b41359b8a7b275f1 446b0716b55b42bc c54b30907562ac5e
+bad_palette_index.webp 3ebf1a2baa2a0f8c
+bug3.webp a093b981f6b207ee
+dual_transform.webp 6dc084f5233d73a1
+lossless4.webp e82fced759270276
+lossless_vec_1_0.webp c6b88b3e6e3d60d8
+lossless_vec_1_11.webp c6b88b3e6e3d60d8
+lossless_vec_1_15.webp c6b88b3e6e3d60d8
+lossless_vec_1_3.webp c6b88b3e6e3d60d8
+lossless_vec_1_7.webp c6b88b3e6e3d60d8
+lossless_vec_2_13.webp def70892d49a5a53
+lossy_alpha4.webp a251dd4290b3cdbc
+lossy_q0_f100.webp ed93a8e7801bce9f
+lossyalpha_97x61_aq50_m6.webp f402ba53c1aa6d42
+one_color_no_palette.webp e7e2dcff542de953
+palette11_97x61.webp 512bccee00cf9fc8
+palette3_97x61.webp 4d3f61b06daba9c2
+segment03.webp 1649cf1136d3ce9a
+small_13x1.webp 99f967ea3d0edc90
+small_1x1.webp ca1155b87c3731da
+small_1x13.webp 99f967ea3d0edc90
+small_31x13.webp a4e92737d09b28d9
+test-nostrong.webp 9ba9003ed3aab026
+test.webp 2bc155d2cc0f491c
+very_short.webp 74c9214f545a8a62
+vp80-00-comprehensive-001.webp 243e7c6d25d84833
+vp80-00-comprehensive-007.webp 2f7992af9c57eb9c
+vp80-00-comprehensive-016.webp 934eb861d4d04621
+vp80-03-segmentation-1425.webp b12e9dc8ac1c052e
+vp80-05-sharpness-1430.webp cfbb983f01600379

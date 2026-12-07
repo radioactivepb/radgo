@@ -23,6 +23,8 @@ Status as of 2026-12-07: **paused**. Pick up at "Next" below.
 | text/textenc | WHATWG Encoding (all 40) | index round trips, spec vectors |
 | text/atom | string interning | unit tests |
 | text/regex | ECMA-262 RegExp + Annex B | unit tests; differential tests vs V8 and JavaScriptCore |
+| image/webp | WebP container, VP8, VP8L, ALPH, ANIM | bit-exact vs libwebp 1.6.0 on libwebp-test-data + generated files |
+| image/anim | animation model + compositor | unit tests; WebP animations vs libwebp |
 
 Unicode data is 17.0.0. Regenerate tables with
 `internal/ucd/fetch.sh /tmp/ucd` and then `go run gen.go -ucd /tmp/ucd` in
@@ -62,7 +64,7 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
 
 ## Next (phase 2, not started)
 
-1. **image/webp** decoder: VP8L lossless first, then VP8 lossy, then the
+1. **image/webp** (done 2026-12-07) decoder: VP8L lossless first, then VP8 lossy, then the
    extended format (VP8X, alpha ALPH chunk, animation ANMF). Return
    image.Image types from the standard library. Test against libwebp's
    test images (fetch via GitHub mirror) by comparing decoded pixels with

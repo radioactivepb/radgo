@@ -97,7 +97,9 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 
 | Package | What it does |
 |---|---|
+| `image/anim` | Animation model shared by the animated decoders (frames, disposal, blending) and a compositor that renders full canvases the way browsers do. |
 | `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
+| `image/webp` | WebP decoder: lossy, lossless, alpha, animation, ICC/EXIF/XMP. Output matches libwebp bit for bit. Registers with `image.Decode`. |
 
 ### sys
 
@@ -339,7 +341,10 @@ package stops and returns an error instead.
   thousand labels and thousands of combining marks on one character are all
   covered by tests.
 - **`net/hpack`** and **`net/qpack`** take a maximum string or table size
-  from the caller. **`image/sixel`** takes a maximum side.
+  from the caller. **`image/sixel`** takes a maximum side. **`image/webp`**
+  refuses canvases or frames over `Decoder.MaxPixels` (default 2^28) and
+  checks that a lossless stream can hold the prefix-code groups it declares
+  before allocating them.
 - **`compress/brotli`** and **`compress/zstd`** do not limit output size.
   `Decode` returns everything in memory; use `NewReader` and stop reading
   when you have enough.
@@ -355,8 +360,8 @@ package stops and returns an error instead.
 - `compress/*` are decoders only.
 - `sys/ffi` has never run on real hardware.
 
-[PLAN.md](PLAN.md) tracks what comes next: `image/webp`, `font/woff2` and
-the regex bytecode matcher.
+[PLAN.md](PLAN.md) tracks what comes next: `font/woff2`, the regex
+bytecode matcher, APNG, ICC colour management and OpenType shaping.
 
 ## Testing
 
@@ -377,6 +382,7 @@ How each area was verified beyond its unit tests:
 | `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
 | `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. |
 | `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
+| `image/webp` | All 128 decodable files of libwebp-test-data (the VP8 conformance vectors, lossless vectors, alpha filters) and 219 files Pillow made across qualities, methods, sizes, palettes and animation: every pixel equal to libwebp 1.6.0's output. |
 | `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
 | `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
 | `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |
@@ -389,7 +395,7 @@ them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
 and `net/http3` is low, because there is no in-process server yet.
 
 Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
-brotli, zstd, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+brotli, zstd, webp, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
 regex, textenc, norm, segment, linebreak and bidi.
 
 ## Regenerating data

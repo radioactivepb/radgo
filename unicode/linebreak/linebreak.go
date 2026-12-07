@@ -98,7 +98,7 @@ func (u unit) isQU(f uint16) bool {
 	return u.cl == clQU && u.flags&f != 0
 }
 func (u unit) aksara() bool { return u.cl == clAK || u.cl == clAS || u.flags&flagDotted != 0 }
-func (u unit) alOrHL() bool  { return u.cl == clAL || u.cl == clHL }
+func (u unit) alOrHL() bool { return u.cl == clAL || u.cl == clHL }
 
 func hard(c uint8) bool { return c == clBK || c == clCR || c == clLF || c == clNL }
 

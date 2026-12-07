@@ -188,7 +188,15 @@ Everything above is on main and tested. Next, in order:
      shapes again (about 0.5 ms for 900 characters at 300 px). Shape once
      and slice.
    - Gamma or stem darkening for light text on dark backgrounds.
-3. Phase 6 as listed below.
+3. Left open by the review pass (2026-12-07), none blocking:
+   - A `wl_pointer.leave` during a drag ends the pointer capture, and the
+     app gets `PointerLeave` without a button release. Synthesizing the
+     release, or documenting the contract per platform, is undecided.
+   - `Present` damages the whole frame; `PresentRect` is still to do.
+   - The review made wrapping, truncation and hit testing linear in the
+     text length (`fitGraphemes`, one-pass caret table in `Index`). White
+     space now never starts a wrapped line.
+4. Phase 6 as listed below.
 
 ### Phase 6: polish and callbacks
 - Clipboard and cursors on both platforms, IME hooks.

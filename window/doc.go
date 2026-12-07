@@ -19,5 +19,6 @@
 //		w.Present()
 //	}
 //
-// Not implemented yet; see PLAN.md, phase 3.
+// The Wayland backend is complete. The macOS backend is PLAN.md phase 4;
+// until then NewWindow returns ErrUnsupported off Linux.
 package window

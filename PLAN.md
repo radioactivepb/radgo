@@ -30,7 +30,7 @@ framebuffer, or eventually the widget toolkit.
 | Package | Purpose |
 | --- | --- |
 | `platform/wayland` | Pure-Go Wayland client: wire protocol over a Unix socket, fd passing, shm buffers (via `radlib-go/memfd`), `wl_compositor`, `xdg-shell`, `wl_seat`, keyboard, pointer, `wl_output`, and later fractional scale, cursor shape, clipboard and decorations. |
-| `platform/wayland/xkb` | Our own XKB keymap text parser: keycodes to keysyms, modifier state, UTF-8 output. |
+| `platform/wayland/xkb` | Our own XKB keymap text parser: keycodes to keysyms, modifier state, UTF-8 output. `xkb/compose` reads X11 Compose tables. (Done, from RadTerm.) |
 | `platform/darwin` | Objective-C runtime bridge on top of `radlib-go/ffi` (dynamic imports plus assembly trampolines for `objc_msgSend`), then `NSApplication`, `NSWindow` and an `NSView` that shows a CPU-drawn bitmap through CoreGraphics. |
 | `window` | One cross-platform API over both platforms. Apps never import `platform/...`. |
 | `gfx` | CPU rasterizer drawing into a premultiplied 32-bit framebuffer: paths, fills (non-zero and even-odd), strokes (joins, caps, dashes later), anti-aliasing, clipping, affine transforms, image blitting. |
@@ -116,7 +116,8 @@ involved.
 - `wl_seat`, `wl_pointer` (enter, leave, motion, button, axis, frame),
   `wl_keyboard` (keymap fd, enter, leave, key, modifiers, repeat info).
 - `xkb` keymap parser: keycodes, types, symbols, compat enough for
-  modifiers and levels; key repeat in the window layer.
+  modifiers and levels (done, moved from RadTerm, with `xkb/compose`);
+  key repeat in the window layer.
 - `wl_output` scale and `preferred_buffer_scale`, then
   `wp_fractional_scale_v1` and `wp_viewporter`.
 - `xdg-decoration` for server-side decorations where offered.

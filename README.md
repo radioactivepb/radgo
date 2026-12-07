@@ -12,6 +12,7 @@ and roadmap.
 | --- | --- | --- |
 | `gfx` | Working | CPU rasterizer into a premultiplied BGRA framebuffer (Wayland `ARGB8888` layout). Paths with lines, quadratic/cubic Béziers and arcs; analytic anti-aliasing; non-zero and even-odd fills; strokes with miter/round/bevel joins and butt/round/square caps; rectangular clip stack; affine transforms; image drawing with bilinear filtering. `Surface` implements `image.Image`, `draw.Image` and the renderer-neutral `Canvas` interface. |
 | `platform/wayland` | Working | Wayland client speaking the wire protocol over a Unix socket: message encoding, fd passing, object ids, roundtrips, and hand-written bindings for the core objects and xdg-shell. Shared memory comes from `radlib-go/memfd`. Seat, keyboard, pointer and output are next. |
+| `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) mapping evdev keys to keysyms and characters, a full keysym name/Unicode table, and `xkb/compose` for X11 Compose tables (dead keys and the Compose key) with locale lookup and `~/.XCompose` includes. Moved from RadTerm, where it has run in daily use and under fuzzing. |
 | `platform/darwin` | Planned | Objective-C runtime bridge over `radlib-go/ffi`, then AppKit. |
 | `window` | Planned | One cross-platform window and event API. |
 | `text` | Planned | Glyph rendering, shaping and line breaking over `radlib-go/sfnt` and `radlib-go/unicode`. |

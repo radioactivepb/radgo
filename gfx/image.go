@@ -20,7 +20,7 @@ func (s *Surface) DrawImage(src *Surface, dst Rect) {
 		return
 	}
 	m := inv.Then(srcFromUser) // device -> src
-	if m.A == 1 && m.D == 1 && m.B == 0 && m.C == 0 && isInt(m.E) && isInt(m.F) {
+	if m.A == 1 && m.D == 1 && m.B == 0 && m.C == 0 && isInt(m.E) && isInt(m.F) && s.st.cm == nil {
 		s.blit(src, -toInt(m.E), -toInt(m.F))
 		return
 	}

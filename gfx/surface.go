@@ -26,11 +26,13 @@ type Surface struct {
 	st    state
 	stack []state
 	ras   rasterizer
+	mp    maskedPainter // reused by masked
 }
 
 type state struct {
 	xf   Affine
 	clip image.Rectangle
+	cm   *clipMask // anti-aliased path clip within clip; nil for none
 }
 
 // NewSurface allocates a transparent w×h surface.
@@ -103,9 +105,10 @@ func (s *Surface) ClipRect(r Rect) {
 }
 
 // ResetClip makes the clip the whole surface.
-func (s *Surface) ResetClip() { s.st.clip = image.Rect(0, 0, s.W, s.H) }
+func (s *Surface) ResetClip() { s.st.clip, s.st.cm = image.Rect(0, 0, s.W, s.H), nil }
 
-// Clip returns the current clip in device pixels.
+// Clip returns the bounds of the current clip in device pixels. After
+// ClipPath, pixels inside it may still be partly or wholly clipped.
 func (s *Surface) Clip() image.Rectangle { return s.st.clip }
 
 // deviceBox returns the device-pixel bounds of r under the current
@@ -147,6 +150,14 @@ func (s *Surface) Clear(c Color) {
 func (s *Surface) fillBox(b image.Rectangle, c pixel, replace bool) {
 	b = b.Intersect(s.st.clip)
 	if b.Empty() {
+		return
+	}
+	if s.st.cm != nil {
+		var pt painter = solidPainter{c}
+		if replace {
+			pt = replacePainter{c}
+		}
+		s.paintBox(b, pt)
 		return
 	}
 	if !replace && c.a == 0 && c.r|c.g|c.b == 0 {
@@ -214,7 +225,7 @@ func (s *Surface) painterFor(paint Paint) painter {
 	case nil:
 		return nil
 	}
-	panic("gfx: unsupported paint")
+	return gradientPainter(paint, s.st.xf)
 }
 
 // fillPolys rasterizes device-space polygons and paints the result.
@@ -222,6 +233,26 @@ func (s *Surface) fillPolys(polys []polyline, rule FillRule, pt painter) {
 	if pt == nil {
 		return
 	}
+	box, ok := polyBounds(polys)
+	if !ok {
+		return
+	}
+	// Edges left of the clip still matter (they set the winding of pixels
+	// to their right), which line() handles by pinning them to the left
+	// edge, so the box only needs to cover the visible part.
+	box = box.Intersect(s.st.clip)
+	if box.Empty() {
+		return
+	}
+	s.ras.reset(box)
+	for _, pl := range polys {
+		s.ras.addPoly(pl.pts)
+	}
+	s.ras.render(s, rule, s.masked(pt))
+}
+
+// polyBounds returns the device-pixel box around the polygons.
+func polyBounds(polys []polyline) (image.Rectangle, bool) {
 	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 	any := false
 	for _, pl := range polys {
@@ -235,21 +266,9 @@ func (s *Surface) fillPolys(polys []polyline, rule FillRule, pt painter) {
 		any = true
 	}
 	if !any {
-		return
+		return image.Rectangle{}, false
 	}
-	box := image.Rect(toInt(math.Floor(x0)), toInt(math.Floor(y0)), toInt(math.Ceil(x1)), toInt(math.Ceil(y1)))
-	// Edges left of the clip still matter (they set the winding of pixels
-	// to their right), which line() handles by pinning them to the left
-	// edge, so the box only needs to cover the visible part.
-	box = box.Intersect(s.st.clip)
-	if box.Empty() {
-		return
-	}
-	s.ras.reset(box)
-	for _, pl := range polys {
-		s.ras.addPoly(pl.pts)
-	}
-	s.ras.render(s, rule, pt)
+	return image.Rect(toInt(math.Floor(x0)), toInt(math.Floor(y0)), toInt(math.Ceil(x1)), toInt(math.Ceil(y1))), true
 }
 
 // ColorModel implements image.Image.

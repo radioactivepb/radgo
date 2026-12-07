@@ -81,9 +81,25 @@ func FuzzDraw(f *testing.F) {
 		if sel&4 != 0 {
 			p.Rule = EvenOdd
 		}
-		c := RGBA(200, 100, 50, uint8(sel>>8))
+		if sel&8 != 0 {
+			s.ClipPath(&p)
+		}
+		var c Paint = RGBA(200, 100, 50, uint8(sel>>8))
+		stops := []Stop{{num(), RGBA(1, 2, 3, uint8(sel>>40))}, {num(), RGB(200, 0, 9)}}
+		switch sel >> 48 % 5 {
+		case 1:
+			c = LinearGradient{Start: Pt(num(), num()), End: Pt(num(), num()), Stops: stops, Spread: Spread(sel >> 56 % 3)}
+		case 2:
+			c = RadialGradient{C0: Pt(num(), num()), R0: num(), C1: Pt(num(), num()), R1: num(), Stops: stops, Spread: Spread(sel >> 56 % 3)}
+		case 3:
+			c = ConicGradient{Center: Pt(num(), num()), Angle: num(), Stops: stops}
+		case 4:
+			img := NewSurface(3, 2)
+			img.Clear(RGB(1, 2, 3))
+			c = Pattern{Image: img, Transform: Affine{num(), num(), num(), num(), num(), num()}, RepeatX: sel>>56&1 != 0, RepeatY: sel>>57&1 != 0, Nearest: sel>>58&1 != 0}
+		}
 		s.Fill(&p, c)
-		s.Stroke(&p, StrokeStyle{Width: num(), Join: Join(sel >> 16 % 3), Cap: Cap(sel >> 18 % 3), MiterLimit: num()}, c)
+		s.Stroke(&p, StrokeStyle{Width: num(), Join: Join(sel >> 16 % 3), Cap: Cap(sel >> 18 % 3), MiterLimit: num(), Dash: []float64{num(), num(), num()}[:sel>>60%4], DashOffset: num()}, c)
 		s.FillRect(Rect{num(), num(), num(), num()}, c)
 		if m := RasterizeMask(&p, s.Transform(), num()); m != nil {
 			s.DrawMask(m, int(int8(sel>>24)), int(int8(sel>>32)), c)

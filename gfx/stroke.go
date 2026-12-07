@@ -29,6 +29,14 @@ type StrokeStyle struct {
 	// MiterLimit bounds the ratio of miter length to half the width before
 	// a miter join falls back to a bevel; 0 means 10.
 	MiterLimit float64
+	// Dash alternates the lengths of dashes and gaps, in user units,
+	// starting with a dash; an odd count is repeated to make it even.
+	// Empty means solid, as does a pattern with a negative or non-finite
+	// entry or only zeros (the HTML canvas's setLineDash rules). Each
+	// subpath starts the pattern afresh, DashOffset into it, and caps
+	// apply to every dash.
+	Dash       []float64
+	DashOffset float64
 }
 
 // Stroke draws the outline of p. The width is in user units, so the
@@ -47,7 +55,7 @@ func (s *Surface) Stroke(p *Path, st StrokeStyle, paint Paint) {
 		return
 	}
 	tol := s.tol() / sc
-	polys := strokePolys(p.flatten(Identity, tol), st, tol)
+	polys := strokePolys(dashLines(p.flatten(Identity, tol), st.Dash, st.DashOffset), st, tol)
 	for i := range polys {
 		for j, q := range polys[i].pts {
 			polys[i].pts[j] = m.Apply(q)

@@ -16,6 +16,9 @@ type Canvas interface {
 	Scale(sx, sy float64)
 	Rotate(rad float64)
 	ClipRect(Rect)
+	// ClipPath intersects the clip with the inside of a path, with
+	// anti-aliased edges.
+	ClipPath(*Path)
 	ResetClip()
 
 	Clear(Color)

@@ -61,8 +61,8 @@ func mul255(x, y uint8) uint8 {
 	return uint8((t + t>>8) >> 8)
 }
 
-// Paint is what a shape is filled or stroked with. Color is the only Paint
-// today; gradients and image patterns will implement it later.
+// Paint is what a shape is filled or stroked with: a Color,
+// LinearGradient, RadialGradient, ConicGradient or Pattern.
 type Paint interface {
 	isPaint()
 }

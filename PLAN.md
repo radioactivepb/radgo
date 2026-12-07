@@ -221,6 +221,11 @@ Done and on main, each with tests:
   `SetRect` damages old and new areas and `Relayout` damages the
   widget that asked. Hover repaints only `HoverPainter` widgets.
   Measured on the damage test: about 90% of frames are partial.
+- **gfx paints and clips:** linear, two-circle radial and conic
+  gradients (pad, repeat, reflect; premultiplied or canvas-style
+  interpolation), image patterns, stroke dashes with the canvas's
+  rules, and anti-aliased path clips (`ClipPath`) that every drawing
+  call respects. Gradients match cairo goldens within two levels.
 - **Testing:** `internal/wltest` drives sway headless with a virtual
   pointer, a fake input method and wlr-screencopy; e2e tests run with
   `RADUI_E2E=1`.
@@ -237,7 +242,8 @@ Done and on main, each with tests:
 4. Accessibility follow-ups: per-character extents and soft-wrapped
    lines in the Text interface, table roles, incremental tree updates
    for very large trees, NSAccessibility on macOS.
-5. Gradients and path clip masks in `gfx`; a GPU renderer later.
+5. `gfx`: blend modes, group opacity and blur (box shadows, canvas
+   filters); a GPU renderer later.
 
 ### Later
 - GPU renderer behind `gfx.Canvas`.

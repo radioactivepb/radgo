@@ -6,10 +6,12 @@
 // window can hand its framebuffer to the compositor without converting it.
 // Surface also implements image.Image and draw.Image.
 //
-// Drawing covers filled and stroked paths made of lines, quadratic and
-// cubic Béziers and arcs, with analytic anti-aliasing, the non-zero and
-// even-odd fill rules, a rectangular clip stack, affine transforms and
-// image drawing with bilinear filtering. All drawing goes through the
+// Drawing covers filled, stroked and dashed paths made of lines,
+// quadratic and cubic Béziers and arcs, with analytic anti-aliasing, the
+// non-zero and even-odd fill rules, rectangular and anti-aliased path
+// clips, affine transforms and image drawing with bilinear filtering.
+// Shapes are painted with a Color, a LinearGradient, RadialGradient
+// (the canvas's two-circle model), ConicGradient, or an image Pattern. All drawing goes through the
 // Canvas interface, which *Surface implements, so another renderer (for
 // example a GPU one) can be swapped in later.
 //

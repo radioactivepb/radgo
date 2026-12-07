@@ -215,6 +215,17 @@ s.Rotate(math.Pi / 6)
 s.FillRect(gfx.Rect{X: -40, Y: -40, W: 80, H: 80}, gfx.RGBA(240, 120, 40, 180))
 s.Restore()
 
+// Gradients, dashes and path clips.
+sky := gfx.LinearGradient{Start: gfx.Pt(0, 0), End: gfx.Pt(0, 200),
+	Stops: []gfx.Stop{{Offset: 0, Color: gfx.RGB(40, 90, 200)}, {Offset: 1, Color: gfx.RGB(250, 200, 120)}}}
+s.Save()
+s.ClipPath(gfx.NewPath().Ellipse(200, 100, 60, 60))
+s.FillRect(gfx.Rect{W: 400, H: 200}, sky)
+s.Restore()
+s.Stroke(gfx.NewPath().Ellipse(200, 100, 64, 64),
+	gfx.StrokeStyle{Width: 2, Dash: []float64{6, 4}}, gfx.Radial(gfx.Pt(200, 100), 64,
+		gfx.Stop{Offset: 0, Color: gfx.RGB(255, 255, 255)}, gfx.Stop{Offset: 1, Color: gfx.RGB(20, 20, 20)}))
+
 f, _ := os.Create("out.png")
 png.Encode(f, s) // *Surface is an image.Image and a draw.Image
 ```
@@ -228,14 +239,23 @@ png.Encode(f, s) // *Surface is an image.Image and a draw.Image
   device pixels, and lines are accumulated as exact signed area per pixel.
   Anti-aliasing is analytic, with no supersampling.
 - **Strokes** become fill geometry and are filled with the non-zero rule,
-  so overlapping segments never cancel or leave seams.
+  so overlapping segments never cancel or leave seams. `Dash` and
+  `DashOffset` follow the HTML canvas's `setLineDash` rules; each dash
+  gets caps.
 - **State.** `Save` and `Restore` keep the transform and the clip.
-  `ClipRect` intersects the clip with a rectangle in the current transform.
+  `ClipRect` intersects the clip with a rectangle in the current transform;
+  `ClipPath` with any path, anti-aliased. A path clip that covers whole
+  pixels (a rectangle on pixel edges) costs no more than `ClipRect`.
 - **`Canvas`** is the interface with all of the drawing calls. `*Surface`
   implements it. Code that draws through `Canvas` will work with a GPU
   backend when there is one.
-- `Paint` is a `Color` today. Gradients and patterns will implement it
-  later.
+- **Paint** is a `Color`, `LinearGradient`, `RadialGradient` (the
+  canvas's two-circle gradient; `gfx.Radial` for the plain kind),
+  `ConicGradient` or `Pattern` (an image, optionally tiled). Gradients
+  live in user space, have pad, repeat and reflect spreads, and
+  interpolate with premultiplied alpha as CSS does
+  (`Unpremultiplied: true` for the canvas's behaviour). Linear and radial
+  gradients match cairo within two levels per channel.
 
 ## Text
 
@@ -343,7 +363,8 @@ useful under a headless compositor.
   xdg-desktop-portal on the session bus (standard on KDE and GNOME).
   Without it, dialogs answer `ErrNoFileDialogs` and the theme stays as
   set.
-- **gfx.** No gradients, image patterns, dashes or path-shaped clips yet.
+- **gfx.** No blend modes other than source-over, no group opacity or
+  filters (blur, shadows), and gradients are not dithered.
   Text has no gamma correction or stem darkening, so light text on a dark
   background looks slightly thin.
 
@@ -381,7 +402,7 @@ repaint.
 
 | Area | Checked against |
 |---|---|
-| `gfx` | Exact coverage for known shapes, fill rules, stroke joins and caps, clipping and transforms; `FuzzDraw` for arbitrary path data. |
+| `gfx` | Exact coverage for known shapes, fill rules, stroke joins, caps and dashes, clipping and transforms; linear and radial gradients against cairo goldens (`testdata/gradients.py`); `FuzzDraw` for arbitrary path data, paints, dashes and path clips. |
 | `platform/wayland/xkb` | A golden suite of about 16,000 key, modifier and group results from libxkbcommon for the us, de, fr and us+ru layouts; fuzzed. |
 | `xkb/compose` | The system Compose tables when present; fuzzed. |
 | `text` | Kerned advances match `hb-shape` on the bundled test fonts. In review, 4,000 random layouts and 32,000 hit tests were compared between the fast paths and the straightforward ones. |

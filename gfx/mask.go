@@ -72,7 +72,7 @@ func (s *Surface) DrawMask(m *Mask, x, y int, paint Paint) {
 	if m == nil || m.W == 0 {
 		return
 	}
-	pt := s.painterFor(paint)
+	pt := s.masked(s.painterFor(paint))
 	if pt == nil {
 		return
 	}

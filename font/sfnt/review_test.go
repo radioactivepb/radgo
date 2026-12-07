@@ -1,0 +1,151 @@
+package sfnt
+
+import (
+	"encoding/binary"
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// A contour with no on-curve point starts halfway between its first two
+// points, and every point is the control of exactly one curve.
+func TestContourAllOffCurve(t *testing.T) {
+	pts := []glyfPoint{{x: 2, y: 0}, {x: 0, y: 2}, {x: -2, y: 0}, {x: 0, y: -2}}
+	var o Outline
+	contour(pts, &o, identityXform)
+	want := []Segment{
+		{Op: MoveTo, Args: [3]Point{{1, 1}}},
+		{Op: QuadTo, Args: [3]Point{{0, 2}, {-1, 1}}},
+		{Op: QuadTo, Args: [3]Point{{-2, 0}, {-1, -1}}},
+		{Op: QuadTo, Args: [3]Point{{0, -2}, {1, -1}}},
+		{Op: QuadTo, Args: [3]Point{{2, 0}, {1, 1}}},
+	}
+	if len(o.Segments) != len(want) {
+		t.Fatalf("got %d segments, want %d: %v", len(o.Segments), len(want), o.Segments)
+	}
+	for i, s := range o.Segments {
+		if s != want[i] {
+			t.Errorf("segment %d = %v, want %v", i, s, want[i])
+		}
+	}
+	// The inner square of midpoints (area 4) plus four parabolic caps of
+	// 2/3 each.
+	if a := math.Abs(o.Area()); math.Abs(a-20.0/3) > 1e-6 {
+		t.Errorf("area = %v, want 20/3", a)
+	}
+}
+
+// A TrueType outline sits at the left side bearing from hmtx, not at the
+// xMin stored in its glyph header, when the two disagree.
+func TestGlyfLeftSideBearing(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "dejavu-subset.ttf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := f.GlyphIndex('A')
+	var o Outline
+	if err := f.LoadGlyph(g, &o); err != nil {
+		t.Fatal(err)
+	}
+	x0, y0, x1, y1 := o.Bounds()
+	_, lsb := f.GlyphAdvance(g)
+	if float32(lsb) != x0 {
+		t.Fatalf("test font: lsb %d differs from xMin %v already", lsb, x0)
+	}
+
+	// Table aliases the font data, so this edits the parsed font.
+	hmtx := f.Table("hmtx")
+	binary.BigEndian.PutUint16(hmtx[4*int(g)+2:], uint16(int16(lsb+25)))
+	o.Segments = o.Segments[:0]
+	if err := f.LoadGlyph(g, &o); err != nil {
+		t.Fatal(err)
+	}
+	sx0, sy0, sx1, sy1 := o.Bounds()
+	if sx0 != x0+25 || sx1 != x1+25 || sy0 != y0 || sy1 != y1 {
+		t.Errorf("bounds = [%v %v %v %v], want [%v %v %v %v]", sx0, sy0, sx1, sy1, x0+25, y0, x1+25, y1)
+	}
+}
+
+// Format 12 can name glyph IDs past 16 bits; those are not glyphs.
+func TestCmap12LargeGlyphID(t *testing.T) {
+	sub := make(data, 16+12)
+	binary.BigEndian.PutUint16(sub[0:], 12)
+	binary.BigEndian.PutUint32(sub[12:], 1)
+	binary.BigEndian.PutUint32(sub[16:], 0x20)
+	binary.BigEndian.PutUint32(sub[20:], 0x30)
+	binary.BigEndian.PutUint32(sub[24:], 0xfffe)
+	c := cmapTable{sub: sub, format: 12}
+	for r, want := range map[rune]GlyphID{0x20: 0xfffe, 0x21: 0xffff, 0x22: 0, 0x30: 0, 0x31: 0} {
+		if got := c.lookup(r); got != want {
+			t.Errorf("U+%04X = %d, want %d", r, got, want)
+		}
+	}
+}
+
+// Composite glyphs that each repeat the one below them expand
+// exponentially; loading must give up quickly instead of doing the work.
+func TestCompositeBomb(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "dejavu-subset.ttf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Build a private glyf/loca pair: glyph 0 is a triangle, and glyph
+	// k > 0 is 64 copies of glyph k-1.
+	const levels, copies = 8, 64
+	tri := []byte{0, 1, 0, 0, 0, 0, 0, 10, 0, 10, // header: 1 contour, bbox
+		0, 2, // endPts
+		0, 0, // no instructions
+		0x37, 0x37, 0x37, // flags: on-curve, short x and y, positive
+		0, 10, 0, // x deltas
+		0, 0, 10} // y deltas
+	for len(tri)%4 != 0 {
+		tri = append(tri, 0)
+	}
+	comp := []byte{0xff, 0xff, 0, 0, 0, 0, 0, 10, 0, 10}
+	glyf := append([]byte(nil), tri...)
+	loca := []uint32{0, uint32(len(glyf))}
+	for k := 1; k <= levels; k++ {
+		for i := 0; i < copies; i++ {
+			flags := uint16(compArgsXY)
+			if i < copies-1 {
+				flags |= compMore
+			}
+			if i == 0 {
+				glyf = append(glyf, comp...)
+			}
+			glyf = binary.BigEndian.AppendUint16(glyf, flags)
+			glyf = binary.BigEndian.AppendUint16(glyf, uint16(k-1))
+			glyf = append(glyf, byte(i), 0)
+		}
+		for len(glyf)%4 != 0 {
+			glyf = append(glyf, 0)
+		}
+		loca = append(loca, uint32(len(glyf)))
+	}
+	var locaBytes []byte
+	for _, v := range loca {
+		locaBytes = binary.BigEndian.AppendUint32(locaBytes, v)
+	}
+	f.glyf, f.loca, f.locaLong, f.numGlyphs = glyf, locaBytes, true, levels+1
+
+	var o Outline
+	if err := f.LoadGlyph(0, &o); err != nil || len(o.Segments) != 3 {
+		t.Fatalf("triangle: %v, %d segments", err, len(o.Segments))
+	}
+	if err := f.LoadGlyph(1, &o); err != nil || len(o.Segments) != 3*copies {
+		t.Fatalf("one level: %v, %d segments", err, len(o.Segments))
+	}
+	if err := f.LoadGlyph(levels, &o); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("bomb: err = %v, want ErrMalformed", err)
+	}
+}

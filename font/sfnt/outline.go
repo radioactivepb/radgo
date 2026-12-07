@@ -123,5 +123,42 @@ func (f *Font) LoadGlyph(g GlyphID, o *Outline) error {
 	if f.cff != nil {
 		return f.cff.load(int(g), o)
 	}
-	return f.loadGlyf(int(g), o, 0, identityXform)
+	loads := 0
+	if err := f.loadGlyf(int(g), o, 0, identityXform, &loads); err != nil {
+		return err
+	}
+	// The glyph's origin is where its left side bearing says it is: a
+	// TrueType outline is placed so that its xMin lands on the hmtx left
+	// side bearing. The two normally agree, but where they do not, every
+	// rasterizer (FreeType, HarfBuzz, DirectWrite) moves the outline, and
+	// so must this, or the glyph sits off from its advance.
+	if d := f.glyfData(int(g)); len(d) >= 10 && len(o.Segments) > 0 {
+		if lsb, ok := f.leftSideBearing(int(g)); ok {
+			if dx := float32(lsb - int(d.i16(2))); dx != 0 {
+				for i := range o.Segments {
+					a := &o.Segments[i].Args
+					a[0].X += dx
+					a[1].X += dx
+					a[2].X += dx
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// leftSideBearing returns glyph g's left side bearing from hmtx, and
+// whether the table actually holds one for it.
+func (f *Font) leftSideBearing(g int) (int, bool) {
+	if g < 0 || g >= f.numGlyphs || f.numHMetrics == 0 {
+		return 0, false
+	}
+	off := 4*g + 2
+	if g >= f.numHMetrics {
+		off = 4*f.numHMetrics + 2*(g-f.numHMetrics)
+	}
+	if off+2 > len(f.hmtx) {
+		return 0, false
+	}
+	return int(f.hmtx.i16(off)), true
 }

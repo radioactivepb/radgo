@@ -34,11 +34,24 @@ func (f *Font) glyfData(g int) data {
 	return f.glyf.slice(start, end-start)
 }
 
-const maxComponentDepth = 8
+const (
+	maxComponentDepth = 8
+	// Nesting alone does not bound the work: a few hundred bytes of
+	// composites that each repeat the one below a hundred times expand
+	// to 100^8 component loads. Real glyphs use a handful of components
+	// and at most a few thousand points.
+	maxComponents   = 1 << 12
+	maxGlyfSegments = 1 << 18
+)
 
-func (f *Font) loadGlyf(g int, o *Outline, depth int, t xform) error {
+// loadGlyf appends glyph g, transformed by t, to o. loads counts the
+// glyphs visited so far for the top-level glyph being loaded.
+func (f *Font) loadGlyf(g int, o *Outline, depth int, t xform, loads *int) error {
 	if depth > maxComponentDepth {
 		return fmt.Errorf("%w: composite glyphs nested too deeply", ErrMalformed)
+	}
+	if *loads++; *loads > maxComponents || len(o.Segments) > maxGlyfSegments {
+		return fmt.Errorf("%w: composite glyph too large", ErrMalformed)
 	}
 	if g >= f.numGlyphs {
 		return ErrNoGlyph
@@ -54,7 +67,7 @@ func (f *Font) loadGlyf(g int, o *Outline, depth int, t xform) error {
 	if n >= 0 {
 		return simpleGlyph(d, n, o, t)
 	}
-	return f.compositeGlyph(d, o, depth, t)
+	return f.compositeGlyph(d, o, depth, t, loads)
 }
 
 const (
@@ -184,16 +197,16 @@ func contour(pts []glyfPoint, o *Outline, t xform) {
 		startPt = mid(pts[0], at(1))
 		first = 0
 		o.moveTo(tp(startPt))
-		// Walk every point as an off-curve control.
-		ctrl := pts[0]
+		// Every point is a control point, and each curve ends halfway to
+		// the next one. The last curve's control is pts[0] again, which
+		// brings the contour back to where it started.
 		for i := 1; i <= n; i++ {
-			p := at(i)
-			m := mid(ctrl, p)
+			c := at(i)
+			end := mid(c, at(i+1))
 			if i == n {
-				m = startPt
+				end = startPt
 			}
-			o.quadTo(tp(ctrl), tp(m))
-			ctrl = p
+			o.quadTo(tp(c), tp(end))
 		}
 		return
 	}
@@ -230,7 +243,7 @@ const (
 	compUnscaledOff = 0x1000
 )
 
-func (f *Font) compositeGlyph(d data, o *Outline, depth int, t xform) error {
+func (f *Font) compositeGlyph(d data, o *Outline, depth int, t xform, loads *int) error {
 	off := 10
 	for {
 		if off+4 > len(d) {
@@ -274,7 +287,7 @@ func (f *Font) compositeGlyph(d data, o *Outline, depth int, t xform) error {
 		}
 		// Point-matched placement (args are point indices) is rare and
 		// left unaligned.
-		if err := f.loadGlyf(gid, o, depth+1, ct.then(t)); err != nil {
+		if err := f.loadGlyf(gid, o, depth+1, ct.then(t), loads); err != nil {
 			return err
 		}
 		if flags&compMore == 0 {

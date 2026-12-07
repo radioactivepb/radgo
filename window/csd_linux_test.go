@@ -12,7 +12,7 @@ import (
 )
 
 func testCSDWindow() *wlWindow {
-	w := &Window{width: 300, height: 200, scale: 1}
+	w := &Window{width: 300, height: 200, scale: 1, title: "radui-go demo"}
 	return &wlWindow{w: w, b: &wlBackend{}, csd: true, activated: true}
 }
 
@@ -70,7 +70,50 @@ func TestCSDDraw(t *testing.T) {
 	if c := s.Pixel(m+fw-decoButton/2, m+3); c != gfx.RGB(196, 43, 28) {
 		t.Errorf("hovered close button = %v", c)
 	}
+	if ww.b.deco.face != nil {
+		// Title ink: light pixels in the bar, clear of the buttons.
+		ink := 0
+		for y := m; y < m+tp-1; y++ {
+			for x := m; x < m+fw-3*decoButton; x++ {
+				if s.Pixel(x, y).R > 150 {
+					ink++
+				}
+			}
+		}
+		if ink < 20 {
+			t.Errorf("title not drawn (%d light pixels)", ink)
+		}
+	} else {
+		t.Log("no system font; title not drawn")
+	}
 	if out := os.Getenv("CSD_PNG"); out != "" {
+		f, _ := os.Create(out)
+		png.Encode(f, s)
+		f.Close()
+	}
+}
+
+// A long title at scale 2 is truncated short of the buttons.
+func TestCSDLongTitle(t *testing.T) {
+	ww := testCSDWindow()
+	ww.w.scale = 2
+	ww.w.title = "An extremely long window title that cannot possibly fit in three hundred pixels"
+	fw, fh, m, tp := ww.layout()
+	s := gfx.NewSurface(fw+2*m, fh+tp+2*m)
+	ww.drawDecorations(s)
+	if ww.b.deco.face == nil {
+		t.Skip("no system font")
+	}
+	// Nothing light between the title area and the minimize button.
+	bx := m + fw - 3*decoButton*2
+	for y := m; y < m+tp-2; y++ {
+		for x := bx - 2*10; x < bx; x++ {
+			if s.Pixel(x, y).R > 120 {
+				t.Fatalf("title ink at %d,%d next to the buttons", x, y)
+			}
+		}
+	}
+	if out := os.Getenv("CSD_PNG2"); out != "" {
 		f, _ := os.Create(out)
 		png.Encode(f, s)
 		f.Close()

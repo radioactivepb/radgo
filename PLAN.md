@@ -135,7 +135,7 @@ involved.
   a drawn fallback arrow.
 - `examples/demo` matches the API sketch above.
 
-### Phase 3b: client-side decorations (done, except title text)
+### Phase 3b: client-side decorations (done)
 - Server-side decorations are requested through xdg-decoration (KDE,
   wlroots). Where they are unavailable or refused (GNOME, Weston) the
   window draws its own: title bar with close, maximize and minimize,
@@ -143,7 +143,8 @@ involved.
   resize borders with matching cursors, and a soft shadow. Decorations
   share the app's shm buffer; the app's framebuffer is a view of the
   content area only.
-- Title text waits for phase 5.
+- Title text comes from `text` with the system UI font (bold), centred
+  and truncated with an ellipsis before the buttons.
 - Later: damage regions from the app (`PresentRect`) instead of
   full-frame damage.
 
@@ -155,13 +156,39 @@ involved.
 - `window` backend for darwin with the same events.
 - First run of `radlib-go/sys/ffi` on real hardware: needs Josh's Mac.
 
-### Phase 5: `text`
-- `radlib-go/font/sfnt`: TTF/OTF tables (`head`, `hhea`, `hmtx`, `maxp`,
-  `cmap`, `loca`, `glyf`, `CFF`, `kern`, `name`, `OS/2`).
-- `text`: glyph outlines to `gfx` paths, a glyph cache keyed by size and
-  subpixel offset, simple shaping (cmap plus kerning), layout using
-  `radlib-go/unicode/segment`, `linebreak` and `bidi` (being built in
-  radlib-go now), drawing to a `Canvas`.
+### Phase 5: `text` (done)
+- `radlib-go/font/sfnt`: TTF/OTF/TTC parsing: glyf and CFF outlines,
+  cmap 0/4/6/12/13, metrics, GPOS pair kerning with legacy `kern`
+  fallback, names, and `ReadInfo` for cheap scanning. Checked against
+  fontTools/HarfBuzz goldens and fuzzed.
+- `radlib-go/font/sysfont`: scans the platform font directories and
+  matches family lists by weight and slant.
+- `gfx`: `Mask`, `RasterizeMask` and `Canvas.DrawMask` for cached glyphs.
+- `text`: `Font`, `Face` with per-grapheme font fallback, shaping (cmap
+  plus kerning, bracket mirroring), `Layout` with UAX #14 wrapping,
+  UAX #9 bidi reordering, alignment, ellipsis truncation, caret and hit
+  testing, and a `Renderer` with an LRU glyph cache at 1/4 px subpixel
+  offsets (outline fill fallback under rotation). `SystemFonts` loads
+  the default UI font plus fallbacks. Kerned advances match hb-shape.
+
+## Where to pick up (paused 2026-12-07)
+
+Everything above is on main and tested. Next, in order:
+
+1. Phase 4 (macOS). `platform/darwin` holds only `doc.go`. Build the objc
+   bridge over `radlib-go/sys/ffi`, then AppKit and the darwin `window`
+   backend, and `text.SystemFonts` on macOS (sysfont already knows the
+   Library font folders). Needs Josh's Mac to run.
+2. Text follow-ups, none blocking:
+   - GSUB in `font/sfnt` (ligatures, Arabic joining forms, `ccmp`) and
+     GPOS mark positioning; then use them in `text.Face.shape`.
+   - CFF2 and font variations (default instances work for glyf fonts).
+   - Colour emoji (CBDT/sbix/COLR) are not drawn.
+   - `Layout` speed: `breakLines` shapes each segment twice and Layout
+     shapes again (about 0.5 ms for 900 characters at 300 px). Shape once
+     and slice.
+   - Gamma or stem darkening for light text on dark backgrounds.
+3. Phase 6 as listed below.
 
 ### Phase 6: polish and callbacks
 - Clipboard and cursors on both platforms, IME hooks.

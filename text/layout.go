@@ -1,0 +1,346 @@
+package text
+
+import (
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/unicode/bidi"
+	"git.radon.win/radon/radlib-go/unicode/linebreak"
+	"git.radon.win/radon/radlib-go/unicode/segment"
+)
+
+// Align is the horizontal alignment of lines within the layout width.
+type Align uint8
+
+const (
+	AlignStart  Align = iota // left for left-to-right paragraphs, right for right-to-left
+	AlignCenter              // centered
+	AlignEnd                 // right for left-to-right paragraphs, left for right-to-left
+	AlignLeft                // always left
+	AlignRight               // always right
+)
+
+// Options control Layout.
+type Options struct {
+	// MaxWidth is the width lines wrap at, in logical pixels. 0 means
+	// lines only break at line separators.
+	MaxWidth float64
+	Align    Align
+	// Dir is the base direction of each paragraph. The zero value, Auto,
+	// takes it from the paragraph's first strong character.
+	Dir bidi.Direction
+	// Truncate keeps the text on one line: if it is wider than MaxWidth,
+	// it is cut at a grapheme boundary and ends with an ellipsis.
+	Truncate bool
+	// LineSpacing scales the distance between baselines; 0 means 1.
+	LineSpacing float64
+}
+
+// Line is one laid-out line.
+type Line struct {
+	Runs            []Run   // in visual order; each Run.X is relative to the line's X
+	X               float64 // left edge of the line's ink after alignment
+	Y               float64 // baseline, from the top of the layout
+	Width           float64 // advance width without trailing white space
+	Ascent, Descent float64
+	Start, End      int  // byte range of the line in Layout.Text, line separator included
+	RTL             bool // the paragraph is right to left
+}
+
+// Layout is text broken into lines and shaped, ready to draw or measure.
+type Layout struct {
+	// Text is the laid-out text. It differs from the input only when
+	// Options.Truncate shortened it.
+	Text  string
+	Lines []Line
+	// Width is the widest line, or MaxWidth when that is set and the
+	// alignment is not AlignStart/AlignLeft. Height runs from the top of
+	// the first line to the bottom of the last.
+	Width, Height float64
+	face          *Face
+}
+
+// Layout shapes s and breaks it into lines.
+func (f *Face) Layout(s string, o Options) *Layout {
+	if o.Truncate && o.MaxWidth > 0 {
+		s = f.truncate(s, o)
+	}
+	l := &Layout{Text: s, face: f}
+	res := bidi.Resolve(s, o.Dir)
+	paras := res.Paragraphs()
+	maxW := o.MaxWidth
+	if o.Truncate {
+		maxW = 0
+	}
+	var lines [][2]int
+	for _, p := range breakLines(f, s, maxW) {
+		lines = append(lines, p)
+	}
+	if len(lines) == 0 {
+		lines = append(lines, [2]int{0, 0})
+	}
+	m := f.Metrics()
+	spacing := o.LineSpacing
+	if spacing <= 0 {
+		spacing = 1
+	}
+	y := 0.0
+	for i, se := range lines {
+		ln := Line{Start: se[0], End: se[1], Ascent: m.Ascent, Descent: m.Descent}
+		for _, p := range paras {
+			if se[0] >= p.Start && se[0] < p.End {
+				ln.RTL = p.Level&1 == 1
+				break
+			}
+		}
+		if se[0] == len(s) && len(paras) > 0 && se[0] > 0 {
+			ln.RTL = paras[len(paras)-1].Level&1 == 1
+		}
+		vis := trimNewline(s, se[0], se[1])
+		ink := trimSpace(s, se[0], vis)
+		x := 0.0
+		trailing := 0.0
+		if vis > se[0] {
+			for _, r := range res.VisualRuns(se[0], vis) {
+				run := f.shape(s, r.Start, r.End, r.RTL(), nil)
+				run.X = x
+				x += run.Advance
+				for _, g := range run.Glyphs {
+					if g.Cluster >= ink {
+						trailing += g.Advance
+					}
+					fm := f.fontMetrics(g.Font)
+					ln.Ascent, ln.Descent = max(ln.Ascent, fm.Ascent), max(ln.Descent, fm.Descent)
+				}
+				ln.Runs = append(ln.Runs, run)
+			}
+		}
+		ln.Width = x - trailing
+		if ln.RTL {
+			// Trailing spaces sit at the visual left of a right-to-left
+			// line; shift them out so the ink is what gets aligned.
+			for k := range ln.Runs {
+				ln.Runs[k].X -= trailing
+			}
+		}
+		if i == 0 {
+			y = ln.Ascent
+		} else {
+			prev := l.Lines[i-1]
+			y += (prev.Descent + m.LineGap + ln.Ascent) * spacing
+		}
+		ln.Y = y
+		l.Width = max(l.Width, ln.Width)
+		l.Lines = append(l.Lines, ln)
+	}
+	if o.MaxWidth > 0 && o.Align != AlignLeft && !(o.Align == AlignStart && allLTR(l.Lines)) {
+		l.Width = max(l.Width, o.MaxWidth)
+	}
+	for i := range l.Lines {
+		ln := &l.Lines[i]
+		free := l.Width - ln.Width
+		switch o.Align {
+		case AlignCenter:
+			ln.X = free / 2
+		case AlignRight:
+			ln.X = free
+		case AlignStart:
+			if ln.RTL {
+				ln.X = free
+			}
+		case AlignEnd:
+			if !ln.RTL {
+				ln.X = free
+			}
+		}
+	}
+	last := l.Lines[len(l.Lines)-1]
+	l.Height = last.Y + last.Descent
+	return l
+}
+
+func allLTR(ls []Line) bool {
+	for _, l := range ls {
+		if l.RTL {
+			return false
+		}
+	}
+	return true
+}
+
+// breakLines returns the byte ranges of the lines of s, wrapping at
+// maxWidth when it is positive.
+func breakLines(f *Face, s string, maxWidth float64) [][2]int {
+	var out [][2]int
+	start, pos := 0, 0
+	w := 0.0 // width of s[start:pos], including trailing spaces
+	for seg := range linebreak.Segments(s) {
+		end := pos + len(seg.Text)
+		segStart := pos
+		if maxWidth > 0 {
+			full := f.Advance(seg.Text)
+			ink := f.Advance(s[pos:trimSpace(s, pos, trimNewline(s, pos, end))])
+			if pos > start && w+ink > maxWidth {
+				out = append(out, [2]int{start, pos})
+				start, w = pos, 0
+			}
+			// A single segment wider than the line is broken between
+			// grapheme clusters.
+			for pos == start && ink > maxWidth {
+				cut := fitGraphemes(f, s[pos:end], maxWidth)
+				if cut >= len(s[pos:end]) {
+					break
+				}
+				out = append(out, [2]int{start, pos + cut})
+				pos += cut
+				start = pos
+				full = f.Advance(s[pos:end])
+				ink = f.Advance(s[pos:trimSpace(s, pos, trimNewline(s, pos, end))])
+			}
+			w += full
+		}
+		pos = end
+		if seg.Mandatory && (pos < len(s) || trimNewline(s, segStart, pos) != pos) {
+			out = append(out, [2]int{start, pos})
+			start, w = pos, 0
+		}
+	}
+	out = append(out, [2]int{start, len(s)})
+	// Text ending in a line separator gets an empty last line, where a
+	// caret after it belongs.
+	return out
+}
+
+// fitGraphemes returns the byte length of the longest run of whole
+// grapheme clusters at the start of s that fits in w, at least one.
+func fitGraphemes(f *Face, s string, w float64) int {
+	n := 0
+	for g := range segment.Graphemes(s) {
+		if n > 0 && f.Advance(s[:n+len(g)]) > w {
+			break
+		}
+		n += len(g)
+	}
+	return n
+}
+
+// truncate shortens s to fit on one line of o.MaxWidth with an ellipsis.
+func (f *Face) truncate(s string, o Options) string {
+	if i := strings.IndexAny(s, "\r\n  \u0085"); i >= 0 {
+		s = s[:i] + "…"
+	}
+	if f.Advance(s) <= o.MaxWidth {
+		return s
+	}
+	s = strings.TrimSuffix(s, "…")
+	ell := f.Advance("…")
+	n := 0
+	for g := range segment.Graphemes(s) {
+		if f.Advance(s[:trimSpace(s, 0, n+len(g))])+ell > o.MaxWidth {
+			break
+		}
+		n += len(g)
+	}
+	return s[:trimSpace(s, 0, n)] + "…"
+}
+
+// trimNewline returns end moved back over a trailing line separator.
+func trimNewline(s string, start, end int) int {
+	if end > start && s[end-1] == '\n' {
+		end--
+		if end > start && s[end-1] == '\r' {
+			end--
+		}
+		return end
+	}
+	if end > start {
+		r, n := utf8.DecodeLastRuneInString(s[start:end])
+		switch r {
+		case '\r', '\v', '\f', 0x85, 0x2028, 0x2029:
+			return end - n
+		}
+	}
+	return end
+}
+
+// trimSpace returns end moved back over trailing white space.
+func trimSpace(s string, start, end int) int {
+	for end > start {
+		r, n := utf8.DecodeLastRuneInString(s[start:end])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		end -= n
+	}
+	return end
+}
+
+// Caret returns the position of a text cursor before byte offset i of
+// Layout.Text: x, and the top and bottom of the line, relative to the
+// layout's top left.
+func (l *Layout) Caret(i int) (x, top, bottom float64) {
+	return l.lineAt(i).caret(i)
+}
+
+func (ln *Line) caret(i int) (x, top, bottom float64) {
+	top, bottom = ln.Y-ln.Ascent, ln.Y+ln.Descent
+	end := ln.X + ln.Width
+	if ln.RTL {
+		end = ln.X
+	}
+	for _, r := range ln.Runs {
+		for _, g := range r.Glyphs {
+			if g.Cluster == i {
+				x = ln.X + r.X + g.X
+				if r.RTL {
+					x += g.Advance
+				}
+				return x, top, bottom
+			}
+		}
+	}
+	return end, top, bottom
+}
+
+// lineAt returns the line holding byte offset i; offsets past a line's
+// separator belong to the next line.
+func (l *Layout) lineAt(i int) *Line {
+	for k := range l.Lines {
+		if i < l.Lines[k].End {
+			return &l.Lines[k]
+		}
+	}
+	return &l.Lines[len(l.Lines)-1]
+}
+
+// Index returns the byte offset of the caret position nearest to the point
+// (x, y), relative to the layout's top left.
+func (l *Layout) Index(x, y float64) int {
+	ln := &l.Lines[len(l.Lines)-1]
+	for k := range l.Lines {
+		if y < l.Lines[k].Y+l.Lines[k].Descent {
+			ln = &l.Lines[k]
+			break
+		}
+	}
+	vis := trimNewline(l.Text, ln.Start, ln.End)
+	lineEnd := vis
+	best, bestD := ln.Start, -1.0
+	try := func(i int) {
+		cx, _, _ := ln.caret(i)
+		d := cx - x
+		if d < 0 {
+			d = -d
+		}
+		if bestD < 0 || d < bestD {
+			best, bestD = i, d
+		}
+	}
+	for i := ln.Start; i < lineEnd; {
+		try(i)
+		i += max(1, segment.FirstGrapheme(l.Text[i:lineEnd]))
+	}
+	try(lineEnd)
+	return best
+}

@@ -23,6 +23,9 @@ type Canvas interface {
 	Fill(*Path, Paint)
 	Stroke(*Path, StrokeStyle, Paint)
 	DrawImage(src *Surface, dst Rect)
+	// DrawMask paints through a coverage mask placed at a device pixel,
+	// ignoring the transform. Text uses it for cached glyphs.
+	DrawMask(m *Mask, x, y int, paint Paint)
 }
 
 var _ Canvas = (*Surface)(nil)

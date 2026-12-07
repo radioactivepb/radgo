@@ -7,6 +7,7 @@ import (
 
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/platform/wayland"
+	"git.radon.win/radon/radui-go/text"
 )
 
 // Client-side decoration metrics, in logical units.
@@ -15,7 +16,27 @@ const (
 	decoMargin = 10 // invisible resize border, with a shadow drawn in it
 	decoButton = 40
 	decoCorner = 18 // how far corner resize zones reach along each edge
+	decoFont   = 13 // title font size
 )
+
+// decoText holds the title bar font, loaded from the system on first use
+// and shared by all of a backend's windows.
+type decoText struct {
+	tried bool
+	face  *text.Face
+	r     *text.Renderer
+}
+
+func (d *decoText) load() bool {
+	if !d.tried {
+		d.tried = true
+		if fonts, err := text.SystemFonts(700); err == nil {
+			d.face = text.NewFace(decoFont, fonts...)
+			d.r = text.NewRenderer()
+		}
+	}
+	return d.face != nil
+}
 
 // decoPart is a region of a decorated window.
 type decoPart uint8
@@ -256,6 +277,8 @@ func (ww *wlWindow) drawDecorations(s *gfx.Surface) {
 	s.FillRect(gfx.Rect{X: m, Y: m, W: gw, H: t}, bg)
 	s.FillRect(gfx.Rect{X: m, Y: m + t - 1, W: gw, H: 1}, gfx.RGB(20, 20, 22))
 
+	ww.drawTitle(s, m, t, gw, fg)
+
 	for i, part := range []decoPart{partClose, partMaximize, partMinimize} {
 		x := m + gw - float64(i+1)*decoButton
 		r := gfx.Rect{X: x, Y: m, W: decoButton, H: t - 1}
@@ -287,4 +310,28 @@ func (ww *wlWindow) drawDecorations(s *gfx.Surface) {
 		}
 		s.Stroke(&p, st, fg)
 	}
+}
+
+// drawTitle draws the window title centred in the title bar, or in the
+// space beside the buttons, truncated with an ellipsis when too long.
+func (ww *wlWindow) drawTitle(s *gfx.Surface, m, t, gw float64, fg gfx.Color) {
+	title := ww.w.title
+	if title == "" || !ww.b.deco.load() {
+		return
+	}
+	const pad = 12
+	left, right := m+pad, m+gw-3*decoButton-pad
+	if right-left < 20 {
+		return
+	}
+	l := ww.b.deco.face.Layout(title, text.Options{MaxWidth: right - left, Truncate: true, Align: text.AlignLeft})
+	x := m + (gw-l.Width)/2 // centred on the whole bar if it fits there
+	if x < left || x+l.Width > right {
+		x = left + max(0, (right-left-l.Width)/2) // else in the space left
+	}
+	y := m + (t-1-l.Height)/2
+	s.Save()
+	s.ClipRect(gfx.Rect{X: left, Y: m, W: right - left, H: t})
+	ww.b.deco.r.DrawLayout(s, l, x, y, fg)
+	s.Restore()
 }

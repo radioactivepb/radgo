@@ -3,5 +3,7 @@
 // radlib-go/font/sfnt and Unicode segmentation, line breaking and bidi from
 // radlib-go/unicode.
 //
-// Not implemented yet; see PLAN.md, phase 5.
+// A Face is a list of Fonts (primary first, then fallbacks) at one size.
+// Face.Layout shapes and wraps text; a Renderer draws layouts, caching
+// glyph masks per device size. SystemFonts loads the platform UI font.
 package text

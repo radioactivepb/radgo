@@ -19,6 +19,7 @@ func newBackend(a *App) (backend, error) { return newWayland(a) }
 
 type wlBackend struct {
 	app     *App
+	deco    decoText // title bar font for client-side decorations
 	conn    *wayland.Conn
 	display *wayland.Display
 	reg     *wayland.Registry

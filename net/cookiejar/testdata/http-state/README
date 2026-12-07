@@ -1,0 +1,7 @@
+Parser tests from https://github.com/abarth/http-state (tests/data/parser),
+the suite written alongside RFC 6265. Each NNNN-test holds the response
+fields for a request to http://home.example.org:8888/cookie-parser?NNNN;
+NNNN-expected holds the Cookie field sent to the Location (default
+http://home.example.org:8888/cookie-parser-result?NNNN). Fetched with
+raw.githubusercontent.com; see jar_test.go for the cases where RFC 6265bis
+changed the expected result.

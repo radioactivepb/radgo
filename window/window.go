@@ -61,7 +61,12 @@ func (a *App) Running() bool {
 	if a.err != nil || a.closed {
 		return false
 	}
-	return len(a.windows) > 0
+	for _, w := range a.windows {
+		if w.parent == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // NewWindow opens a window.
@@ -181,7 +186,7 @@ func (a *App) Close() {
 	a.closed = true
 }
 
-// Window is a top-level window with a CPU framebuffer.
+// Window is a top-level or popup window with a CPU framebuffer.
 type Window struct {
 	app           *App
 	be            windowBackend
@@ -192,6 +197,11 @@ type Window struct {
 	closed        bool
 	state         WindowState
 	frameReady    bool
+
+	parent   *Window   // of a popup
+	children []*Window // open popups, oldest first
+	x, y     int       // popup position in the top-level's content
+	margin   int       // popup shadow margin
 }
 
 // Size returns the window's content size in logical units.
@@ -343,7 +353,18 @@ func (w *Window) Close() {
 	if w.closed {
 		return
 	}
+	for len(w.children) > 0 { // topmost first
+		w.children[len(w.children)-1].Close()
+	}
 	w.closed = true
+	if p := w.parent; p != nil {
+		for i, c := range p.children {
+			if c == w {
+				p.children = append(p.children[:i:i], p.children[i+1:]...)
+				break
+			}
+		}
+	}
 	if w.app.desk != nil {
 		w.app.desk.windowClosed(w)
 	}
@@ -364,7 +385,7 @@ func (w *Window) State() WindowState { return w.state }
 // SetMaximized asks the window manager to maximize or restore the
 // window. It may refuse; a StateEvent reports what happened.
 func (w *Window) SetMaximized(on bool) {
-	if !w.closed {
+	if !w.closed && w.parent == nil {
 		w.be.setMaximized(on)
 	}
 }
@@ -372,14 +393,14 @@ func (w *Window) SetMaximized(on bool) {
 // SetFullscreen asks for the window to fill its screen without
 // decorations, or to leave fullscreen. A StateEvent reports the result.
 func (w *Window) SetFullscreen(on bool) {
-	if !w.closed {
+	if !w.closed && w.parent == nil {
 		w.be.setFullscreen(on)
 	}
 }
 
 // Minimize asks for the window to be hidden to the dock or task bar.
 func (w *Window) Minimize() {
-	if !w.closed {
+	if !w.closed && w.parent == nil {
 		w.be.minimize()
 	}
 }
@@ -403,6 +424,8 @@ func (a *App) fail(err error) {
 // backend is one platform's implementation.
 type backend interface {
 	newWindow(w *Window, o Options) (windowBackend, error)
+	// newPopup opens popup w over parent; ErrNoPopups where unsupported.
+	newPopup(w, parent *Window, o PopupOptions) (windowBackend, error)
 	setClipboard(primary bool, text string)
 	clipboard(primary bool) (string, bool)
 	// wait dispatches platform events, waiting up to timeout (negative:
@@ -422,6 +445,7 @@ type windowBackend interface {
 	setMaximized(bool)
 	setFullscreen(bool)
 	minimize()
+	reposition(o PopupOptions) bool
 	pending() bool
 	acceptDrop(mime string)
 	textInput(spec *TextInputSpec) // nil disables

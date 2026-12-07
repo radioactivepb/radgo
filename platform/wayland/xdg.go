@@ -16,7 +16,7 @@ func (w *WmBase) Dispatch(op uint16, m *Decoder) error {
 }
 
 // Destroy destroys the object.
-func (w *WmBase) Destroy() error { return w.Send(0, nil) }
+func (w *WmBase) Destroy() error { return w.destroy(0) }
 
 // GetXdgSurface assigns the xdg_surface role to s.
 func (w *WmBase) GetXdgSurface(s *Surface) (*XdgSurface, error) {
@@ -44,7 +44,7 @@ func (x *XdgSurface) Dispatch(op uint16, m *Decoder) error {
 }
 
 // Destroy destroys the object.
-func (x *XdgSurface) Destroy() error { return x.Send(0, nil) }
+func (x *XdgSurface) Destroy() error { return x.destroy(0) }
 
 // GetToplevel gives the surface the toplevel role.
 func (x *XdgSurface) GetToplevel() (*Toplevel, error) {
@@ -152,7 +152,7 @@ func (t *Toplevel) Dispatch(op uint16, m *Decoder) error {
 }
 
 // Destroy destroys the toplevel.
-func (t *Toplevel) Destroy() error { return t.Send(0, nil) }
+func (t *Toplevel) Destroy() error { return t.destroy(0) }
 
 // SetTitle sets the window title.
 func (t *Toplevel) SetTitle(s string) error { return t.Send(2, func(e *Encoder) { e.String(s) }) }

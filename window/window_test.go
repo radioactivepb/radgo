@@ -19,6 +19,11 @@ type fakeBackend struct {
 func (f *fakeBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	return &fakeWindow{w: w}, nil
 }
+func (f *fakeBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
+	fw := &fakeWindow{w: w}
+	fw.reposition(o)
+	return fw, nil
+}
 func (f *fakeBackend) wait(t time.Duration) error {
 	f.waits = append(f.waits, t)
 	if f.feed != nil {
@@ -41,13 +46,18 @@ func (f *fakeWindow) framebuffer() (*gfx.Surface, error) {
 	fw, fh := f.w.FramebufferSize()
 	return gfx.NewSurface(fw, fh), nil
 }
-func (f *fakeWindow) present(*gfx.Rect) error          { f.presents++; return nil }
-func (f *fakeWindow) framebufferAge() int              { return 0 }
-func (f *fakeWindow) setTitle(string)                  {}
-func (f *fakeWindow) setCursor(Cursor)                 {}
-func (f *fakeWindow) setMaximized(on bool)             { f.w.setState(WindowState{Maximized: on}) }
-func (f *fakeWindow) setFullscreen(on bool)            { f.w.setState(WindowState{Fullscreen: on}) }
-func (f *fakeWindow) minimize()                        {}
+func (f *fakeWindow) present(*gfx.Rect) error { f.presents++; return nil }
+func (f *fakeWindow) framebufferAge() int     { return 0 }
+func (f *fakeWindow) setTitle(string)         {}
+func (f *fakeWindow) setCursor(Cursor)        {}
+func (f *fakeWindow) setMaximized(on bool)    { f.w.setState(WindowState{Maximized: on}) }
+func (f *fakeWindow) setFullscreen(on bool)   { f.w.setState(WindowState{Fullscreen: on}) }
+func (f *fakeWindow) minimize()               {}
+func (f *fakeWindow) reposition(o PopupOptions) bool {
+	// Below the anchor, never constrained.
+	f.w.setPosition(int(o.Anchor.X)-o.Margin, int(o.Anchor.Y+o.Anchor.H)-o.Margin)
+	return true
+}
 func (f *fakeWindow) close()                           { f.closed = true }
 func (f *fakeWindow) pending() bool                    { return false }
 func (f *fakeWindow) acceptDrop(string)                {}
@@ -190,5 +200,74 @@ func TestFileDialogWithoutDesktop(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].(FileDialogEvent).ID != id || got[0].(FileDialogEvent).Err != ErrNoFileDialogs || got[0].Target() != w {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestPopups(t *testing.T) {
+	a, _ := newFakeApp()
+	w, _ := a.NewWindow(Options{})
+	p, err := w.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 10, Y: 20, W: 30, H: 5}, Width: 50, Height: 40, Margin: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Parent() != w || p.Toplevel() != w || w.Toplevel() != w {
+		t.Error("parents")
+	}
+	if x, y := p.Position(); x != 6 || y != 21 {
+		t.Errorf("position %d,%d", x, y)
+	}
+	if pw, ph := p.Size(); pw != 58 || ph != 48 {
+		t.Errorf("size %dx%d", pw, ph)
+	}
+	sub, _ := p.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 40, Y: 30}})
+	var moves int
+	for ev := range a.PollTimeout(0) {
+		if _, ok := ev.(MoveEvent); ok {
+			moves++
+		}
+	}
+	if moves != 2 {
+		t.Errorf("%d MoveEvents, want 2", moves)
+	}
+	if !a.Running() {
+		t.Error("not running")
+	}
+	w.Close()
+	if !p.Closed() || !sub.Closed() || len(a.windows) != 0 {
+		t.Error("popups outlived their parent")
+	}
+	if a.Running() {
+		t.Error("running with only popups")
+	}
+	pf := p.be.(*fakeWindow)
+	if !pf.closed {
+		t.Error("backend not closed")
+	}
+}
+
+func TestPlacePopup(t *testing.T) {
+	screen := gfx.Rect{X: 0, Y: 0, W: 1000, H: 800}
+	for _, c := range []struct {
+		name   string
+		anchor gfx.Rect
+		side   PopupSide
+		w, h   float64
+		x, y   float64
+	}{
+		{"below", gfx.Rect{X: 100, Y: 100, W: 50, H: 20}, PopupBelow, 200, 300, 100, 120},
+		{"flip above", gfx.Rect{X: 100, Y: 700, W: 50, H: 20}, PopupBelow, 200, 300, 100, 400},
+		{"slide x", gfx.Rect{X: 900, Y: 100, W: 50, H: 20}, PopupBelow, 200, 300, 800, 120},
+		{"too tall: slide", gfx.Rect{X: 100, Y: 400, W: 50, H: 20}, PopupBelow, 200, 500, 100, 300},
+		{"right", gfx.Rect{X: 100, Y: 100, W: 50, H: 20}, PopupRight, 200, 300, 150, 100},
+		{"flip left", gfx.Rect{X: 850, Y: 100, W: 50, H: 20}, PopupRight, 200, 300, 650, 100},
+		{"right slides up", gfx.Rect{X: 100, Y: 700, W: 50, H: 20}, PopupRight, 200, 300, 150, 500},
+		{"above", gfx.Rect{X: 100, Y: 500, W: 50, H: 20}, PopupAbove, 200, 300, 100, 200},
+		{"above flips below", gfx.Rect{X: 100, Y: 100, W: 50, H: 20}, PopupAbove, 200, 300, 100, 120},
+		{"left flips right", gfx.Rect{X: 100, Y: 100, W: 50, H: 20}, PopupLeft, 200, 300, 150, 100},
+	} {
+		x, y := PlacePopup(c.anchor, c.side, c.w, c.h, screen)
+		if x != c.x || y != c.y {
+			t.Errorf("%s: %v,%v want %v,%v", c.name, x, y, c.x, c.y)
+		}
 	}
 }

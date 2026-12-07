@@ -65,12 +65,20 @@ type DropTarget interface {
 }
 
 // Layer is a widget shown above the content: a menu, a tooltip or a
-// dialog.
+// dialog. Layers that are neither modal nor centered get a popup window
+// of their own when the host is a window.Window (see Root.NativePopups),
+// so they may extend past the window's edges.
 type Layer struct {
 	Widget Widget
-	// Pos is the layer's top left in window coordinates. The layer is
-	// moved inside the window if it would stick out. Ignored when
-	// Center is set.
+	// Anchor is the rectangle the layer attaches to, in window
+	// coordinates, such as the button that opened it; Side says which
+	// side of it the layer goes. Where there is no room the layer flips
+	// to the other side, then slides to stay on screen (or inside the
+	// window, without a popup). A zero Anchor means the point Pos.
+	Anchor gfx.Rect
+	Side   window.PopupSide
+	// Pos is the layer's top left in window coordinates when Anchor is
+	// zero. Ignored when Center is set.
 	Pos    gfx.Point
 	Center bool
 	// Modal layers dim what is below and keep input from it.
@@ -81,6 +89,15 @@ type Layer struct {
 	Dismiss func()
 	// passive layers (tooltips) never take input
 	passive bool
+
+	// Shown in a popup window:
+	native  bool        // asked for one
+	win     popupWindow // the popup, once open
+	grab    bool        // it grabbed the pointer and keyboard
+	origin  gfx.Point   // its top left, margin included, in window coordinates
+	pw, ph  int         // its requested content size
+	pdirty  bool        // its content needs painting
+	focused bool        // it has the keyboard
 }
 
 // Root binds a widget tree to a window. It is not safe for concurrent
@@ -91,12 +108,20 @@ type Root struct {
 	// desktop's appearance settings say (window.AppearanceEvent). It is
 	// on by default; turn it off to choose the theme yourself.
 	FollowSystem bool
+	// NativePopups shows menus, dropdown lists and tooltips in popup
+	// windows that may extend past the window, where the host supports
+	// them. It is on by default; turn it off to draw them inside the
+	// window.
+	NativePopups bool
 
-	host    Host
-	theme   *Theme
-	text    *text.Renderer
-	content Widget
-	layers  []*Layer
+	host      Host
+	newPopup  popupFactory // nil where the host has no popups
+	ptrWin    *window.Window
+	mainFocus bool
+	theme     *Theme
+	text      *text.Renderer
+	content   Widget
+	layers    []*Layer
 
 	needLayout bool
 	dirty      bool
@@ -125,6 +150,8 @@ type Root struct {
 		button window.Button
 		count  int
 	}
+
+	pressLayers int // layers open when the buttons went down
 
 	timers  []*timer
 	timerID int
@@ -165,7 +192,11 @@ type Root struct {
 
 // NewRoot returns a Root drawing into h with theme t.
 func NewRoot(h Host, t *Theme) *Root {
-	r := &Root{host: h, theme: t, text: text.NewRenderer(), needLayout: true, dirty: true, winFocus: true, FollowSystem: true}
+	r := &Root{host: h, theme: t, text: text.NewRenderer(), needLayout: true, dirty: true, winFocus: true, mainFocus: true,
+		FollowSystem: true, NativePopups: true}
+	if _, ok := h.(*window.Window); ok {
+		r.newPopup = windowPopups
+	}
 	return r
 }
 
@@ -233,7 +264,9 @@ func (r *Root) Push(l *Layer) {
 	r.layers = append(r.layers, l)
 	attach(l.Widget, r)
 	l.Widget.WidgetBase().parent = nil
-	r.needLayout, r.dirty = true, true
+	l.native = r.wantsPopup(l)
+	l.pdirty = true
+	r.needLayout = true
 	if l.Modal {
 		r.damaged = r.windowRect() // the scrim
 	} else {
@@ -251,7 +284,11 @@ func (r *Root) Push(l *Layer) {
 func (r *Root) Pop(l *Layer) {
 	for i, x := range r.layers {
 		if x == l {
-			r.damage(l.Widget.WidgetBase().WindowRect().Inset(-overflowMargin))
+			if l.win != nil {
+				r.closePopup(l)
+			} else {
+				r.damage(l.Widget.WidgetBase().WindowRect().Inset(-overflowMargin))
+			}
 			if l.Modal {
 				r.damaged = r.windowRect()
 			}
@@ -548,7 +585,7 @@ func (r *Root) Animate(fn func(now time.Time) bool) (stop func()) {
 // Frame again: 0 when there is work now, -1 when only input can create
 // work.
 func (r *Root) Deadline() time.Duration {
-	if (r.dirty || len(r.anims) > 0) && !r.host.FramePending() {
+	if (r.dirty || r.needLayout || len(r.anims) > 0) && !r.host.FramePending() || r.popupWork() {
 		return 0
 	}
 	d := time.Duration(-1)
@@ -635,10 +672,19 @@ func (r *Root) Layout() {
 	}
 	for _, l := range r.layers {
 		lw := l.Widget
+		if l.native {
+			s := MeasureChild(lw, Loose(Size{max(full.W, maxPopup), max(full.H, maxPopup)}))
+			if r.layoutPopup(l, s) {
+				arrangeTree(lw)
+				continue
+			}
+		}
 		s := MeasureChild(lw, Loose(full))
-		pos := l.Pos
+		var pos gfx.Point
 		if l.Center {
 			pos = gfx.Point{X: (full.W - s.W) / 2, Y: (full.H - s.H) / 3}
+		} else {
+			pos.X, pos.Y = window.PlacePopup(l.anchor(), l.Side, s.W, s.H, gfx.Rect{W: full.W, H: full.H})
 		}
 		pos.X = clamp(pos.X, 0, max(0, full.W-s.W))
 		pos.Y = clamp(pos.Y, 0, max(0, full.H-s.H))
@@ -675,6 +721,9 @@ func (r *Root) Frame() error {
 	}
 	r.Layout()
 	r.syncTextInput()
+	if err := r.framePopups(); err != nil {
+		return err
+	}
 	if !r.dirty || pending {
 		return nil
 	}
@@ -756,6 +805,9 @@ func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 		paintTree(p, r.content, view)
 	}
 	for _, l := range r.layers {
+		if l.win != nil {
+			continue // painted in its popup
+		}
 		if l.Modal {
 			p.Fill(r.windowRect(), r.theme.Scrim)
 		}
@@ -812,29 +864,69 @@ const overflowMargin = 32 // a dialog shadow (blur 18, dropped 6) fades out by 3
 // Handle feeds a window event to the tree. Events for other windows are
 // ignored.
 func (r *Root) Handle(ev window.Event) {
+	// Events from the root's popups are handled like the window's own,
+	// with positions moved into window coordinates.
+	var from *Layer
+	var off gfx.Point
 	if h, ok := r.host.(*window.Window); ok && ev.Target() != nil && ev.Target() != h {
-		return
+		if ev.Target().Toplevel() != h {
+			return
+		}
+		if from = r.layerOfWindow(ev.Target()); from == nil {
+			return // a popup already closed
+		}
+		off = from.origin
 	}
 	switch e := ev.(type) {
-	case window.ResizeEvent, window.ScaleEvent:
+	case window.ResizeEvent, window.ScaleEvent, window.MoveEvent:
+		if from != nil {
+			from.pdirty = true
+			r.needLayout = true
+			return
+		}
 		r.Layout()
+	case window.CloseEvent:
+		if from != nil { // the desktop dismissed the popup
+			if from.Dismiss != nil {
+				from.Dismiss()
+			} else {
+				r.Pop(from)
+			}
+		}
 	case window.FocusEvent:
-		r.winFocus = e.Focused
+		if from != nil {
+			from.focused = e.Focused
+		} else {
+			r.mainFocus = e.Focused
+		}
+		focused := r.mainFocus || r.popupFocused()
+		if focused == r.winFocus {
+			return
+		}
+		r.winFocus = focused
 		if r.focus != nil {
 			r.focus.WidgetBase().Invalidate()
 		}
-		if !e.Focused {
+		if !focused {
 			r.mods = 0
 		}
 	case window.PointerEvent:
 		r.mods = e.Mods
-		r.pointerMoved(gfx.Point{X: e.X, Y: e.Y}, e.Kind)
+		if e.Kind == window.PointerLeave {
+			if r.ptrWin != e.Window {
+				return // already entered another of our surfaces
+			}
+		} else if r.ptrWin != e.Window {
+			r.ptrWin = e.Window
+			r.cursor = 255 // set it on the new surface
+		}
+		r.pointerMoved(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Kind)
 	case window.ButtonEvent:
 		r.mods = e.Mods
-		r.button(gfx.Point{X: e.X, Y: e.Y}, e.Button, e.Pressed)
+		r.button(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, e.Button, e.Pressed)
 	case window.ScrollEvent:
 		r.mods = e.Mods
-		r.scroll(gfx.Point{X: e.X, Y: e.Y}, gfx.Point{X: e.DX, Y: e.DY}, e.Precise)
+		r.scroll(gfx.Point{X: e.X + off.X, Y: e.Y + off.Y}, gfx.Point{X: e.DX, Y: e.DY}, e.Precise)
 	case window.KeyEvent:
 		r.mods = e.Mods
 		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods})
@@ -1042,7 +1134,11 @@ func (r *Root) updateCursor() {
 	}
 	if c != r.cursor {
 		r.cursor = c
-		r.host.SetCursor(c)
+		if l := r.layerOfWindow(r.ptrWin); l != nil && r.ptrWin != nil {
+			l.win.SetCursor(c)
+		} else {
+			r.host.SetCursor(c)
+		}
 	}
 }
 
@@ -1086,6 +1182,9 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 			lc.count = 1
 		}
 		lc.at, lc.pos, lc.button = now, p, btn
+		if r.buttons == 1 {
+			r.pressLayers = len(r.layers)
+		}
 		if r.capture != nil {
 			r.pointerEvent(r.capture, PointerEvent{Kind: PointerDown, Pos: p, Button: btn, Clicks: lc.count})
 			return
@@ -1125,6 +1224,9 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 	if r.buttons > 0 {
 		r.buttons--
 	}
+	if r.buttons == 0 && r.releaseInMenu(p, btn) {
+		return
+	}
 	if c := r.capture; c != nil {
 		if r.buttons == 0 {
 			r.capture = nil
@@ -1136,6 +1238,38 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 			r.updateHover()
 		}
 	}
+}
+
+// releaseInMenu lets a press that opened a menu pick an item by dragging
+// to it and releasing: the release goes to the menu under the pointer
+// when that menu was opened by the press and the pointer has moved.
+func (r *Root) releaseInMenu(p gfx.Point, btn window.Button) bool {
+	lc := r.lastClick
+	if absf(p.X-lc.pos.X) < 5 && absf(p.Y-lc.pos.Y) < 5 {
+		return false // a click: the menu stays open
+	}
+	target := r.hitTest(p)
+	c := chain(target)
+	if len(c) == 0 {
+		return false
+	}
+	for i := r.pressLayers; i < len(r.layers); i++ {
+		if r.layers[i].Widget == c[0] {
+			m, ok := c[0].(*menu)
+			if !ok {
+				return false
+			}
+			if cp := r.capture; cp != nil {
+				r.capture = nil
+				cp.WidgetBase().pressed = false
+				cp.WidgetBase().Invalidate()
+			}
+			r.pointerEvent(m, PointerEvent{Kind: PointerUp, Pos: p, Button: btn, Clicks: 1})
+			r.updateHover()
+			return true
+		}
+	}
+	return false
 }
 
 // inLayerOf reports whether w is inside the topmost layer that has a
@@ -1255,7 +1389,9 @@ func (r *Root) tooltipHover() {
 		}
 		tip := newTooltip(owner.WidgetBase().Tooltip)
 		wr := owner.WidgetBase().WindowRect()
-		r.tipLayer = &Layer{Widget: tip, Pos: gfx.Point{X: r.pointer.X, Y: wr.Y + wr.H + 4}, passive: true}
+		// Under the widget at the pointer, or above it near the bottom.
+		anchor := gfx.Rect{X: r.pointer.X, Y: wr.Y - 4, H: wr.H + 8}
+		r.tipLayer = &Layer{Widget: tip, Anchor: anchor, passive: true}
 		r.Push(r.tipLayer)
 	})
 }

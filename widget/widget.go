@@ -308,6 +308,14 @@ func (b *Base) Invalidate() {
 	if b.root == nil || b.self == nil || b.rect.Empty() {
 		return
 	}
+	top := b.self
+	for t := b.parent; t != nil; t = t.WidgetBase().parent {
+		top = t
+	}
+	if l := b.root.nativeLayer(top); l != nil {
+		l.pdirty = true // popups repaint whole
+		return
+	}
 	r := b.WindowRect()
 	if overflows(b.self) {
 		r = r.Inset(-overflowMargin)
@@ -329,7 +337,6 @@ func (b *Base) Relayout() {
 	}
 	if b.root != nil {
 		b.root.needLayout = true
-		b.root.dirty = true
 	}
 }
 

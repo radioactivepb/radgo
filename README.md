@@ -180,6 +180,20 @@ fullscreen, tiled, minimized on macOS). Each change arrives as a
 desktop may refuse: tiling compositors such as sway ignore maximize.
 Wayland has no way to read back "minimized".
 
+### Popups
+
+`Window.NewPopup` opens a borderless popup over a window (or over
+another popup), placed next to an anchor rectangle on a side
+(`PopupBelow`, `PopupRight`, ...). The desktop flips it to the other
+side or slides it to keep it on screen, and reports where it went with
+a `MoveEvent`. Popups may extend past the window's edges, can grab the
+pointer and keyboard (menus; a click outside the app then dismisses
+them with a `CloseEvent`) or let input fall through (tooltips), and
+have a transparent margin for their shadow. On Wayland they are
+xdg_popup surfaces; on macOS borderless child windows that the library
+places itself. Weston ignores the flip and slide rules; sway, KDE and
+GNOME apply them.
+
 ## Widgets
 
 ```go
@@ -203,6 +217,10 @@ A `Root` binds a widget tree to a window: it lays out, paints only when
 something changed (and then only the damaged part of the window, using
 the framebuffer's age), routes input (focus, hover, pointer capture, Tab
 order), and shows layers above the content (menus, dialogs, tooltips).
+Menus, submenus, dropdown lists and tooltips open in popup windows, so
+they can extend past the window's edges and flip where the screen ends;
+`Root.NativePopups = false` draws them inside the window instead. A
+press that opens a menu can drag to an item and release to pick it.
 `Root.FollowSystem` (on by default) switches the theme between light and
 dark and takes the accent colour as the desktop's settings change.
 `Root.ShowFileDialog` shows the desktop's file dialog and calls back with
@@ -369,8 +387,10 @@ useful under a headless compositor.
   positions. Latin, Greek, Cyrillic, Hebrew and CJK are fine.
 - **Fonts.** No colour emoji (CBDT, sbix, COLR), no CFF2, and variable
   fonts render their default instance.
-- **Window.** No touch or tablet input, popups or child windows (menus
-  and tooltips are drawn inside the window).
+- **Window.** No touch or tablet input. Dialogs are drawn inside the
+  window rather than as separate windows. Popups on macOS are dismissed
+  only when the app loses focus, not on a click in another of its
+  windows.
 - **Damage.** The widget root tracks one damaged rectangle per frame, so
   two small changes far apart repaint the box around both. Widgets that
   paint their hover state implement `widget.HoverPainter`; the root

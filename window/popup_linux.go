@@ -1,0 +1,175 @@
+//go:build linux
+
+package window
+
+import (
+	"math"
+
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/platform/wayland"
+)
+
+// Wayland popups are xdg_popup surfaces. Their buffers hold the margin
+// and the content, with the window geometry set to the inner rectangle,
+// so the compositor positions and constrains the content only.
+
+func (b *wlBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
+	pw, ok := parent.be.(*wlWindow)
+	if !ok {
+		return nil, ErrNoPopups
+	}
+	ww := &wlWindow{b: b, w: w, entered: map[uint32]bool{}, bufferScale: 1, parent: pw,
+		popupMargin: o.Margin, popupW: o.Width, popupH: o.Height}
+	// Start at the parent's scale; the outputs the popup enters may
+	// change it.
+	ww.scale120, ww.preferredScale = pw.scale120, pw.preferredScale
+	var err error
+	if ww.surface, err = b.comp.CreateSurface(); err != nil {
+		return nil, err
+	}
+	b.windows[ww.surface.ID()] = ww
+	ww.surface.OnEnter = func(id uint32) { ww.entered[id] = true; ww.updateScale() }
+	ww.surface.OnLeave = func(id uint32) { delete(ww.entered, id); ww.updateScale() }
+	ww.surface.OnPreferredBufferScale = func(s int32) { ww.preferredScale = s; ww.updateScale() }
+	if ww.xsurf, err = b.wm.GetXdgSurface(ww.surface); err != nil {
+		return nil, err
+	}
+	pos, err := ww.positioner(o)
+	if err != nil {
+		return nil, err
+	}
+	ww.popup, err = ww.xsurf.GetPopup(pw.xsurf, pos)
+	pos.Destroy()
+	if err != nil {
+		return nil, err
+	}
+	ww.popup.OnConfigure = func(x, y, width, height int32) {
+		ww.pendX, ww.pendY, ww.pendW, ww.pendH = int(x), int(y), int(width), int(height)
+	}
+	ww.popup.OnDone = func() {
+		if !ww.dismissed {
+			ww.dismissed = true
+			b.app.push(CloseEvent{w})
+		}
+	}
+	ww.xsurf.OnConfigure = func(uint32) { ww.applyPopupConfigure() }
+	if o.Passive {
+		if r, err := b.comp.CreateRegion(); err == nil {
+			ww.surface.SetInputRegion(r) // empty: input falls through
+			r.Destroy()
+		}
+	}
+	if o.Grab && b.seat != nil && b.serial != 0 {
+		ww.popup.Grab(b.seat, b.serial)
+	}
+	if b.fracMgr != nil {
+		if ww.frac, err = b.fracMgr.GetFractionalScale(ww.surface); err == nil {
+			ww.frac.OnPreferredScale = func(s uint32) { ww.scale120 = s; ww.updateScale() }
+		}
+		ww.viewport, _ = b.viewporter.GetViewport(ww.surface)
+	}
+	ww.updateScale()
+	if err := ww.surface.Commit(); err != nil {
+		return nil, err
+	}
+	for !ww.configured && !ww.dismissed {
+		if err := b.conn.Dispatch(); err != nil {
+			return nil, err
+		}
+	}
+	w.frameReady = true
+	return ww, nil
+}
+
+// geomOrigin returns where a window's geometry starts, in its top-level
+// window's content coordinates: the title bar for client-side
+// decorations, the inner rectangle for popups.
+func (ww *wlWindow) geomOrigin() (x, y int) {
+	if ww.popup == nil {
+		return 0, -ww.titleH()
+	}
+	px, py := ww.w.Position()
+	return px + ww.popupMargin, py + ww.popupMargin
+}
+
+// geomSize returns the size of a window's geometry.
+func (ww *wlWindow) geomSize() (w, h int) {
+	if ww.popup == nil {
+		return ww.w.width, ww.w.height + ww.titleH()
+	}
+	return ww.popupW, ww.popupH
+}
+
+// positioner builds the placement rules for o against the parent.
+func (ww *wlWindow) positioner(o PopupOptions) (*wayland.Positioner, error) {
+	pos, err := ww.b.wm.CreatePositioner()
+	if err != nil {
+		return nil, err
+	}
+	ox, oy := ww.parent.geomOrigin()
+	gw, gh := ww.parent.geomSize()
+	// The anchor must lie inside the parent's geometry.
+	x0 := clampInt(int(math.Floor(o.Anchor.X))-ox, 0, gw)
+	y0 := clampInt(int(math.Floor(o.Anchor.Y))-oy, 0, gh)
+	x1 := clampInt(int(math.Ceil(o.Anchor.X+o.Anchor.W))-ox, x0, gw)
+	y1 := clampInt(int(math.Ceil(o.Anchor.Y+o.Anchor.H))-oy, y0, gh)
+	pos.SetSize(int32(o.Width), int32(o.Height))
+	pos.SetAnchorRect(int32(x0), int32(y0), int32(x1-x0), int32(y1-y0))
+	anchor, gravity, adjust := uint32(wayland.AnchorBottomLeft), uint32(wayland.AnchorBottomRight),
+		uint32(wayland.AdjustFlipY|wayland.AdjustSlideX|wayland.AdjustSlideY)
+	switch o.Side {
+	case PopupAbove:
+		anchor, gravity = wayland.AnchorTopLeft, wayland.AnchorTopRight
+	case PopupRight:
+		anchor, gravity = wayland.AnchorTopRight, wayland.AnchorBottomRight
+		adjust = wayland.AdjustFlipX | wayland.AdjustSlideX | wayland.AdjustSlideY
+	case PopupLeft:
+		anchor, gravity = wayland.AnchorTopLeft, wayland.AnchorBottomLeft
+		adjust = wayland.AdjustFlipX | wayland.AdjustSlideX | wayland.AdjustSlideY
+	}
+	pos.SetAnchor(anchor)
+	pos.SetGravity(gravity)
+	pos.SetConstraintAdjustment(adjust)
+	return pos, nil
+}
+
+func clampInt(v, lo, hi int) int { return max(lo, min(v, hi)) }
+
+func (ww *wlWindow) applyPopupConfigure() {
+	w := ww.w
+	first := !ww.configured
+	ww.configured = true
+	m := ww.popupMargin
+	if ww.pendW > 0 && ww.pendH > 0 {
+		ww.popupW, ww.popupH = ww.pendW, ww.pendH
+	}
+	ox, oy := ww.parent.geomOrigin()
+	w.setPosition(ox+ww.pendX-m, oy+ww.pendY-m)
+	if nw, nh := ww.popupW+2*m, ww.popupH+2*m; nw != w.width || nh != w.height || first {
+		w.width, w.height = nw, nh
+		fw, fh := w.FramebufferSize()
+		ww.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
+	}
+	w.frameReady = true
+	ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(ww.popupW), int32(ww.popupH))
+}
+
+func (ww *wlWindow) reposition(o PopupOptions) bool {
+	if ww.popup == nil || ww.popup.Version() < 3 {
+		return false
+	}
+	pos, err := ww.positioner(o)
+	if err != nil {
+		return false
+	}
+	ww.repositions++
+	ww.popup.Reposition(pos, ww.repositions)
+	pos.Destroy()
+	return true
+}
+
+// popupRect is a popup's geometry for tests, in top-level coordinates.
+func (ww *wlWindow) popupRect() gfx.Rect {
+	x, y := ww.geomOrigin()
+	return gfx.Rect{X: float64(x), Y: float64(y), W: float64(ww.popupW), H: float64(ww.popupH)}
+}

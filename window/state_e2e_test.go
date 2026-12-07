@@ -49,7 +49,10 @@ func TestStateE2E(t *testing.T) {
 	normalW, normalH := w.Size()
 
 	w.SetFullscreen(true)
-	wait("fullscreen", func(s WindowState) bool { return s.Fullscreen })
+	wait("fullscreen", func(s WindowState) bool {
+		fw, fh := w.Size()
+		return s.Fullscreen && (fw > normalW || fh > normalH)
+	})
 	fw, fh := w.Size()
 	if fw <= normalW && fh <= normalH {
 		t.Errorf("fullscreen size %dx%d, was %dx%d", fw, fh, normalW, normalH)

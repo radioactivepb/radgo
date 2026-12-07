@@ -11,7 +11,7 @@ type FractionalScaleManager struct{ Proxy }
 func (*FractionalScaleManager) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the manager.
-func (f *FractionalScaleManager) Destroy() error { return f.Send(0, nil) }
+func (f *FractionalScaleManager) Destroy() error { return f.destroy(0) }
 
 // GetFractionalScale creates the scale object for a surface.
 func (f *FractionalScaleManager) GetFractionalScale(s *Surface) (*FractionalScale, error) {
@@ -37,7 +37,7 @@ func (f *FractionalScale) Dispatch(op uint16, m *Decoder) error {
 }
 
 // Destroy destroys the object.
-func (f *FractionalScale) Destroy() error { return f.Send(0, nil) }
+func (f *FractionalScale) Destroy() error { return f.destroy(0) }
 
 // Viewporter is wp_viewporter.
 type Viewporter struct{ Proxy }
@@ -45,7 +45,7 @@ type Viewporter struct{ Proxy }
 func (*Viewporter) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the viewporter.
-func (v *Viewporter) Destroy() error { return v.Send(0, nil) }
+func (v *Viewporter) Destroy() error { return v.destroy(0) }
 
 // GetViewport creates the viewport object for a surface.
 func (v *Viewporter) GetViewport(s *Surface) (*Viewport, error) {
@@ -60,7 +60,7 @@ type Viewport struct{ Proxy }
 func (*Viewport) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the viewport.
-func (v *Viewport) Destroy() error { return v.Send(0, nil) }
+func (v *Viewport) Destroy() error { return v.destroy(0) }
 
 // SetSource selects the part of the buffer to show, in buffer pixels
 // divided by the buffer scale. All -1 unsets it.
@@ -86,7 +86,7 @@ type DecorationManager struct{ Proxy }
 func (*DecorationManager) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the manager.
-func (d *DecorationManager) Destroy() error { return d.Send(0, nil) }
+func (d *DecorationManager) Destroy() error { return d.destroy(0) }
 
 // GetToplevelDecoration creates the decoration object for a toplevel. It
 // must be called before the toplevel's surface has a buffer attached.
@@ -116,7 +116,7 @@ func (d *ToplevelDecoration) Dispatch(op uint16, m *Decoder) error {
 }
 
 // Destroy destroys the object.
-func (d *ToplevelDecoration) Destroy() error { return d.Send(0, nil) }
+func (d *ToplevelDecoration) Destroy() error { return d.destroy(0) }
 
 // SetMode asks for a decoration mode.
 func (d *ToplevelDecoration) SetMode(mode uint32) error {
@@ -172,7 +172,7 @@ type CursorShapeManager struct{ Proxy }
 func (*CursorShapeManager) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the manager.
-func (c *CursorShapeManager) Destroy() error { return c.Send(0, nil) }
+func (c *CursorShapeManager) Destroy() error { return c.destroy(0) }
 
 // GetPointer creates a cursor shape device for a pointer.
 func (c *CursorShapeManager) GetPointer(p *Pointer) (*CursorShapeDevice, error) {
@@ -187,7 +187,7 @@ type CursorShapeDevice struct{ Proxy }
 func (*CursorShapeDevice) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the device.
-func (c *CursorShapeDevice) Destroy() error { return c.Send(0, nil) }
+func (c *CursorShapeDevice) Destroy() error { return c.destroy(0) }
 
 // SetShape sets the cursor; serial is from the latest pointer enter.
 func (c *CursorShapeDevice) SetShape(serial, shape uint32) error {
@@ -202,7 +202,7 @@ type Exporter struct{ Proxy }
 func (*Exporter) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the exporter.
-func (x *Exporter) Destroy() error { return x.Send(0, nil) }
+func (x *Exporter) Destroy() error { return x.destroy(0) }
 
 // ExportToplevel exports the toplevel whose surface is s; its handle
 // arrives in Exported.OnHandle.
@@ -230,4 +230,4 @@ func (x *Exported) Dispatch(op uint16, m *Decoder) error {
 }
 
 // Destroy revokes the export.
-func (x *Exported) Destroy() error { return x.Send(0, nil) }
+func (x *Exported) Destroy() error { return x.destroy(0) }

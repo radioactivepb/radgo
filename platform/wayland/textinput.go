@@ -82,7 +82,7 @@ func (t *TextInput) Dispatch(op uint16, m *Decoder) error {
 func (t *TextInput) Commits() uint32 { return t.commits }
 
 // Destroy destroys the object.
-func (t *TextInput) Destroy() error { return t.Send(0, nil) }
+func (t *TextInput) Destroy() error { return t.destroy(0) }
 
 // Enable asks for input method support (takes effect on Commit).
 func (t *TextInput) Enable() error { return t.Send(1, nil) }

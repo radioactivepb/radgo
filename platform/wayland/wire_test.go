@@ -166,3 +166,46 @@ func TestWake(t *testing.T) {
 		}
 	}
 }
+
+// TestDestroyedObjectEvents checks that events the server sent before it
+// saw a destructor are dropped, and the id is reused only after
+// delete_id.
+func TestDestroyedObjectEvents(t *testing.T) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := fileConn(t, fds[0])
+	server := fileConn(t, fds[1])
+	defer server.Close()
+	d := NewConn(client)
+	c := d.conn
+	x := &XdgSurface{}
+	c.Register(&x.Proxy, x)
+	configures := 0
+	x.OnConfigure = func(uint32) { configures++ }
+	id := x.ID()
+	x.Destroy()
+	server.Write(msg(id, 0, order.AppendUint32(nil, 7))) // a configure already on its way
+	if err := c.Dispatch(); err != nil {
+		t.Fatal(err)
+	}
+	if configures != 0 {
+		t.Error("configure delivered to a destroyed surface")
+	}
+	if r := (&Region{}); true {
+		c.Register(&r.Proxy, r)
+		if r.ID() == id {
+			t.Error("id reused before delete_id")
+		}
+	}
+	server.Write(msg(1, 1, order.AppendUint32(nil, id))) // delete_id
+	if err := c.Dispatch(); err != nil {
+		t.Fatal(err)
+	}
+	r := &Region{}
+	c.Register(&r.Proxy, r)
+	if r.ID() != id {
+		t.Errorf("id %d not reused after delete_id (got %d)", id, r.ID())
+	}
+}

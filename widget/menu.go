@@ -162,7 +162,10 @@ func (m *menu) openSub(i int, focusFirst bool) {
 	if m.child == nil {
 		wr := m.WindowRect()
 		c := &menu{items: it.Submenu, hover: -1, parent: m, onDone: m.onDone}
-		c.layer = &Layer{Widget: c, Pos: gfx.Point{X: wr.X + wr.W - 4, Y: wr.Y + m.rowY[i] - menuPad}, Dismiss: m.onDone}
+		// Beside the item, overlapping the menu by its padding so the
+		// first item lines up with this one.
+		row := gfx.Rect{X: wr.X, Y: wr.Y + m.rowY[i] - menuPad, W: wr.W - 4, H: m.rowY[i+1] - m.rowY[i] + 2*menuPad}
+		c.layer = &Layer{Widget: c, Anchor: row, Side: window.PopupRight, Dismiss: m.onDone}
 		m.child = c
 		m.Root().Push(c.layer)
 	}
@@ -279,6 +282,13 @@ func (m *menu) Attached() {
 // that closes it; it also closes on a click outside, Escape, or when an
 // item is chosen. onClose, if set, runs when it closes.
 func (r *Root) PopupMenu(items []*MenuItem, pos gfx.Point, onClose func()) (close func()) {
+	return r.PopupMenuAt(items, gfx.Rect{X: pos.X, Y: pos.Y}, window.PopupBelow, onClose)
+}
+
+// PopupMenuAt shows items as a menu next to anchor (window coordinates)
+// on side, such as below the button that opened it. It flips to the
+// other side where there is no room. Otherwise it is PopupMenu.
+func (r *Root) PopupMenuAt(items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func()) {
 	prevFocus := r.focus
 	m := &menu{items: items, hover: -1}
 	closed := false
@@ -296,7 +306,7 @@ func (r *Root) PopupMenu(items []*MenuItem, pos gfx.Point, onClose func()) (clos
 			onClose()
 		}
 	}
-	m.layer = &Layer{Widget: m, Pos: pos, Dismiss: m.onDone}
+	m.layer = &Layer{Widget: m, Anchor: anchor, Side: side, Dismiss: m.onDone}
 	r.Push(m.layer)
 	return m.onDone
 }
@@ -384,7 +394,8 @@ func (b *MenuBar) openMenu(i int) {
 		return
 	}
 	wr := b.WindowRect()
-	b.close = b.Root().PopupMenu(b.menus[i], gfx.Point{X: wr.X + b.x[i], Y: wr.Y + wr.H - 1}, func() {
+	title := gfx.Rect{X: wr.X + b.x[i], Y: wr.Y, W: b.x[i+1] - b.x[i], H: wr.H - 1}
+	b.close = b.Root().PopupMenuAt(b.menus[i], title, window.PopupBelow, func() {
 		if b.open == i {
 			b.open = -1
 			b.close = nil

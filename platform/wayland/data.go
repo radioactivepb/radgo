@@ -103,7 +103,7 @@ func (s *DataSource) Offer(mime string) error {
 }
 
 // Destroy destroys the source.
-func (s *DataSource) Destroy() error { return s.Send(1, nil) }
+func (s *DataSource) Destroy() error { return s.destroy(1) }
 
 // SetActions sets the DnD actions the source supports (v3).
 func (s *DataSource) SetActions(actions uint32) error {
@@ -314,7 +314,7 @@ func (s *PrimarySource) Offer(mime string) error {
 }
 
 // Destroy destroys the source.
-func (s *PrimarySource) Destroy() error { return s.Send(1, nil) }
+func (s *PrimarySource) Destroy() error { return s.destroy(1) }
 
 // PrimaryDevice is zwp_primary_selection_device_v1.
 type PrimaryDevice struct {
@@ -347,7 +347,7 @@ func (d *PrimaryDevice) SetSelection(source *PrimarySource, serial uint32) error
 }
 
 // Destroy destroys the device.
-func (d *PrimaryDevice) Destroy() error { return d.Send(1, nil) }
+func (d *PrimaryDevice) Destroy() error { return d.destroy(1) }
 
 // PrimaryOffer is zwp_primary_selection_offer_v1.
 type PrimaryOffer struct {

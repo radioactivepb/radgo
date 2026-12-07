@@ -77,8 +77,8 @@ func Run(app *window.App, roots ...*Root) error {
 				}
 				continue
 			}
-			r := byWin[w]
-			if _, ok := ev.(window.CloseEvent); ok {
+			r := byWin[w.Toplevel()] // popups belong to their window's root
+			if _, ok := ev.(window.CloseEvent); ok && w.Parent() == nil {
 				if r == nil || r.OnClose == nil || r.OnClose() {
 					w.Close()
 				}

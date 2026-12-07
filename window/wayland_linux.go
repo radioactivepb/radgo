@@ -300,6 +300,15 @@ type wlWindow struct {
 	lastTitleClick                          time.Time
 	minW, minH                              int
 	tiSpec                                  *TextInputSpec
+
+	// Popups.
+	popup          *wayland.Popup
+	parent         *wlWindow
+	popupMargin    int
+	popupW, popupH int // window geometry size
+	pendX, pendY   int // from xdg_popup.configure, relative to the parent's geometry
+	dismissed      bool
+	repositions    uint32
 }
 
 func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
@@ -372,6 +381,9 @@ func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 }
 
 func (ww *wlWindow) setMaximized(on bool) {
+	if ww.top == nil {
+		return
+	}
 	if on {
 		ww.top.SetMaximized()
 	} else {
@@ -380,6 +392,9 @@ func (ww *wlWindow) setMaximized(on bool) {
 }
 
 func (ww *wlWindow) setFullscreen(on bool) {
+	if ww.top == nil {
+		return
+	}
 	if on {
 		ww.top.SetFullscreen(nil)
 	} else {
@@ -387,7 +402,11 @@ func (ww *wlWindow) setFullscreen(on bool) {
 	}
 }
 
-func (ww *wlWindow) minimize() { ww.top.SetMinimized() }
+func (ww *wlWindow) minimize() {
+	if ww.top != nil {
+		ww.top.SetMinimized()
+	}
+}
 
 func (ww *wlWindow) applyConfigure() {
 	w := ww.w
@@ -577,7 +596,11 @@ func (ww *wlWindow) present(damage *gfx.Rect) error {
 	return s.Commit()
 }
 
-func (ww *wlWindow) setTitle(t string) { ww.top.SetTitle(t) }
+func (ww *wlWindow) setTitle(t string) {
+	if ww.top != nil {
+		ww.top.SetTitle(t)
+	}
+}
 
 func (ww *wlWindow) setCursor(c Cursor) {
 	ww.cursor = c
@@ -606,7 +629,12 @@ func (ww *wlWindow) close() {
 	if ww.frac != nil {
 		ww.frac.Destroy()
 	}
-	ww.top.Destroy()
+	if ww.top != nil {
+		ww.top.Destroy()
+	}
+	if ww.popup != nil {
+		ww.popup.Destroy()
+	}
 	ww.xsurf.Destroy()
 	ww.surface.Destroy()
 	for _, sb := range ww.buffers {

@@ -152,7 +152,7 @@ func (s *Surface) Dispatch(op uint16, m *Decoder) error {
 }
 
 // Destroy deletes the surface.
-func (s *Surface) Destroy() error { return s.Send(0, nil) }
+func (s *Surface) Destroy() error { return s.destroy(0) }
 
 // Attach sets the pending buffer. A nil buffer unmaps the surface.
 func (s *Surface) Attach(b *Buffer, x, y int32) error {
@@ -239,7 +239,7 @@ func (p *ShmPool) CreateBuffer(offset, width, height, stride int32, format uint3
 }
 
 // Destroy destroys the pool. Buffers created from it stay valid.
-func (p *ShmPool) Destroy() error { return p.Send(1, nil) }
+func (p *ShmPool) Destroy() error { return p.destroy(1) }
 
 // Resize grows the pool.
 func (p *ShmPool) Resize(size int32) error { return p.Send(2, func(e *Encoder) { e.Int(size) }) }
@@ -258,4 +258,42 @@ func (b *Buffer) Dispatch(op uint16, m *Decoder) error {
 }
 
 // Destroy destroys the buffer.
-func (b *Buffer) Destroy() error { return b.Send(0, nil) }
+func (b *Buffer) Destroy() error { return b.destroy(0) }
+
+// CreateRegion creates a new wl_region, empty until rectangles are added.
+func (c *Compositor) CreateRegion() (*Region, error) {
+	r := &Region{}
+	c.newChild(&r.Proxy, r)
+	return r, c.Send(1, func(e *Encoder) { e.Uint(r.id) })
+}
+
+// Region is wl_region, a set of rectangles in surface coordinates.
+type Region struct{ Proxy }
+
+func (r *Region) Dispatch(uint16, *Decoder) error { return nil }
+
+// Destroy destroys the region.
+func (r *Region) Destroy() error { return r.destroy(0) }
+
+// Add adds a rectangle.
+func (r *Region) Add(x, y, w, h int32) error {
+	return r.Send(1, func(e *Encoder) { e.Int(x); e.Int(y); e.Int(w); e.Int(h) })
+}
+
+// Subtract removes a rectangle.
+func (r *Region) Subtract(x, y, w, h int32) error {
+	return r.Send(2, func(e *Encoder) { e.Int(x); e.Int(y); e.Int(w); e.Int(h) })
+}
+
+// SetInputRegion sets where the surface takes pointer and touch input.
+// nil means everywhere (the default); an empty region means nowhere.
+// The region is copied, so it may be destroyed right away.
+func (s *Surface) SetInputRegion(r *Region) error {
+	return s.Send(5, func(e *Encoder) {
+		if r == nil {
+			e.Uint(0)
+		} else {
+			e.Uint(r.id)
+		}
+	})
+}

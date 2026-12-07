@@ -236,6 +236,13 @@ Done and on main, each with tests:
 - **Window state:** `SetMaximized`, `SetFullscreen`, `Minimize`,
   `State` and `StateEvent` on Wayland (xdg_toplevel) and macOS (zoom,
   full screen, miniaturize). Checked against Weston and sway.
+- **Popups:** `Window.NewPopup` (xdg_popup with positioner, grab,
+  passive input region, reposition; borderless child NSWindow on macOS
+  placed by `window.PlacePopup`), `MoveEvent`, and widget layers that
+  open in popups (menus, submenus, dropdown lists, tooltips) with
+  their widgets still in the root's tree. Layers take an `Anchor` and
+  `Side`. Press, drag and release picks a menu item. The wayland
+  package now drops events for objects the client destroyed.
 - **Testing:** `internal/wltest` drives sway headless with a virtual
   pointer, a fake input method and wlr-screencopy; e2e tests run with
   `RADUI_E2E=1`.

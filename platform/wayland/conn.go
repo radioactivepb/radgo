@@ -50,6 +50,27 @@ func (p *Proxy) Send(opcode uint16, build func(e *Encoder)) error {
 	return p.conn.send(p.id, opcode, build)
 }
 
+// destroy sends a destructor request. Events still on their way to the
+// object, sent before the server saw the request, are dropped, so the
+// handlers never act on an object that is gone.
+func (p *Proxy) destroy(opcode uint16) error {
+	err := p.Send(opcode, nil)
+	if p.conn != nil && p.id < serverIDBase {
+		p.conn.objects[p.id] = zombie{p.id}
+	}
+	return err
+}
+
+// serverIDBase is the first id of the range the server allocates.
+const serverIDBase = 0xff000000
+
+// zombie stands in for a destroyed object until delete_id frees its id.
+type zombie struct{ id uint32 }
+
+func (z zombie) ID() uint32 { return z.id }
+
+func (zombie) Dispatch(uint16, *Decoder) error { return nil }
+
 // Conn is a connection to a Wayland compositor. It is not safe for
 // concurrent use except for Send, which serializes writers.
 type Conn struct {

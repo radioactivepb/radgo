@@ -240,6 +240,7 @@ func (b *cocoaBackend) pollState() {
 			b.app.push(FocusEvent{key.w, true})
 		}
 	}
+	b.checkGrab()
 	n := int(b.actions.SendUint("count"))
 	for i := 0; i < n; i++ {
 		sender := b.actions.Send("objectAtIndex:", i)
@@ -472,6 +473,10 @@ type cocoaWindow struct {
 	cursor    Cursor
 	inContent bool
 	held      []Button
+
+	parent    *cocoaWindow // of a popup
+	grab      bool
+	dismissed bool
 }
 
 func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
@@ -849,7 +854,12 @@ func (cw *cocoaWindow) close() {
 		cw.cur = nil
 	}
 	cw.layer.Send("setContents:", darwin.ID(0))
-	cw.closeBtn.Send("setTarget:", darwin.ID(0))
+	if cw.closeBtn != 0 {
+		cw.closeBtn.Send("setTarget:", darwin.ID(0))
+	}
+	if cw.parent != nil {
+		cw.parent.win.Send("removeChildWindow:", cw.win)
+	}
 	cw.win.Send("orderOut:", darwin.ID(0))
 	cw.win.Send("close")
 	cw.win.Release()

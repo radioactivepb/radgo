@@ -210,3 +210,44 @@ func BenchmarkDecode(b *testing.B) {
 		io.Copy(io.Discard, NewReader2(bytes.NewReader(buf.Bytes()), 8<<20))
 	}
 }
+
+func FuzzRoundTrip(f *testing.F) {
+	f.Add([]byte("hello hello hello hello, abcabcabcabd"), uint8(6), false)
+	f.Add(bytes.Repeat([]byte{0, 1, 2}, 400), uint8(9), true)
+	f.Fuzz(func(t *testing.T, b []byte, level uint8, two bool) {
+		if len(b) > 1<<16 {
+			return
+		}
+		opt := &WriterOptions{Level: int(level%9) + 1, DictSize: 1 << 16}
+		var buf bytes.Buffer
+		var w *Writer
+		var err error
+		if two {
+			w, err = NewWriter2(&buf, opt)
+		} else {
+			w, err = NewWriter(&buf, opt)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < len(b); i += 1000 {
+			w.Write(b[i:min(i+1000, len(b))])
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var r io.Reader
+		if two {
+			r = NewReader2(bytes.NewReader(buf.Bytes()), 1<<16)
+		} else {
+			r, err = NewReader(bytes.NewReader(buf.Bytes()))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := io.ReadAll(r)
+		if err != nil || !bytes.Equal(got, b) {
+			t.Fatalf("level %d lzma2 %v: %v", opt.Level, two, err)
+		}
+	})
+}

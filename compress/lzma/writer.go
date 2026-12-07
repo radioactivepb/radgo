@@ -218,7 +218,7 @@ func (z *Writer) encode(final bool) error {
 				return err
 			}
 		}
-		e.step()
+		e.next()
 		if !z.lzma2 && len(e.rc.out) >= 64<<10 {
 			if _, err := z.w.Write(e.rc.out); err != nil {
 				return err

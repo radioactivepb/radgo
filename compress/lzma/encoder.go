@@ -127,19 +127,20 @@ type levelParams struct {
 	depth int
 	nice  int
 	bt    bool // binary-tree match finder (else hash chains)
+	opt   bool // optimal parsing
 }
 
 var levels = [10]levelParams{
 	{},
-	{1 << 20, 16, 32, false},
-	{2 << 20, 12, 32, true},
-	{4 << 20, 16, 32, true},
-	{4 << 20, 24, 32, true},
-	{8 << 20, 32, 48, true},
-	{8 << 20, 48, 64, true},
-	{16 << 20, 64, 96, true},
-	{32 << 20, 96, 128, true},
-	{64 << 20, 128, 273, true},
+	{1 << 20, 16, 32, false, false},
+	{2 << 20, 12, 32, true, false},
+	{4 << 20, 16, 32, true, false},
+	{4 << 20, 16, 32, true, true},
+	{8 << 20, 32, 48, true, true},
+	{8 << 20, 48, 64, true, true},
+	{16 << 20, 64, 96, true, true},
+	{32 << 20, 96, 128, true, true},
+	{64 << 20, 128, 273, true, true},
 }
 
 // encoder is the LZMA symbol encoder with its match finder. The input
@@ -174,6 +175,8 @@ type encoder struct {
 
 	nextPos         int // cached match search result for nextPos
 	nextLen, nextDi int
+
+	opt *optState // optimal parsing (levels 5 and up)
 }
 
 const (
@@ -184,6 +187,10 @@ func (e *encoder) init(p Props, lp levelParams, hash4Bits uint) {
 	e.props = p
 	e.dictSize = int(p.DictSize)
 	e.depth, e.nice, e.bt = lp.depth, lp.nice, lp.bt
+	e.opt = nil
+	if lp.opt {
+		e.opt = &optState{sinceRefresh: -1}
+	}
 	e.head4 = make([]uint32, 1<<hash4Bits)
 	e.head3 = make([]uint32, 1<<hash3Bits)
 	if e.bt {
@@ -206,6 +213,18 @@ func (e *encoder) resetState() {
 	e.p.reset(e.props.LC, e.props.LP)
 	e.state = 0
 	e.reps = [4]uint32{}
+	if e.opt != nil {
+		e.opt.sinceRefresh = -1
+	}
+}
+
+// next encodes one symbol (or one planned symbol with optimal parsing).
+func (e *encoder) next() {
+	if e.opt != nil {
+		e.optStep()
+	} else {
+		e.step()
+	}
 }
 
 func (e *encoder) hash4(i int) uint32 {

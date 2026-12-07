@@ -116,6 +116,7 @@ are embedded (about 3 MB compressed across the packages).
 | `intl/list` | `Intl.ListFormat`: conjunction, disjunction and unit lists in every width. |
 | `intl/reltime` | `Intl.RelativeTimeFormat`: "in 3 days", "yesterday", with `numeric: auto`. |
 | `intl/datetime` | `Intl.DateTimeFormat` for the Gregorian calendar: components and date/time styles, ICU's skeleton matcher, hour cycles, day periods, every time zone name style, `-u-hc`, `-u-nu`, `-u-rg` and `formatToParts`. Zone rules come from Go's tz database. |
+| `intl/collate` | `Intl.Collator` port, **in progress**: root collation passes CollationTest; locale tailoring is not finished. Do not rely on it yet (see PLAN.md). |
 
 ### text
 

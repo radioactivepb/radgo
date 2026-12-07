@@ -218,3 +218,16 @@ intl/number lacks formatRange; no live HTTP/3 test in the sandbox (no UDP).
 `go vet ./...`, `GOARCH=386 go vet ./...`, `go test ./...`, gofmt.
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
+
+## Reviewer notes (round 2, paused 2026-12-07)
+
+Checked on everything up to this commit: build, vet (amd64, 386, arm64,
+darwin), full tests, no cgo, no external deps, short fuzz runs of every
+decoder/parser with a fuzz target, input-sized allocations in the new
+decoders. Still to review when work resumes:
+- intl/collate once finished (currently WIP, not reviewed).
+- font/shape: only mechanical checks and fuzzing so far; compare against
+  hb-shape over the installed fonts as was done for font/sfnt.
+- image/webp against a reference decoder (none in the sandbox).
+- net/doh, net/httpcache, net/cookiejar, sys/portal: read for hostile
+  input; archive/zipx and compress/bcj have no fuzz target.

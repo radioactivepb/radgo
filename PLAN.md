@@ -247,6 +247,9 @@ Done and on main, each with tests:
 - **Colour emoji:** COLR v0/v1, sbix and CBDT through radlib-go
   `font/color`, painted with `gfx` and cached per size; emoji-style
   clusters pick colour fonts. Matches `hb-view` (testdata/color.sh).
+- **Blurred scrim:** `Theme.ScrimBlur` blurs the window behind modal
+  dialogs from a cached backdrop (`TestScrimBlur` checks caching and
+  partial repaints).
 - **gfx filters:** `Filter` (CSS filter functions plus a colour
   matrix), `SaveFilterLayer` (CSS filter) and `BackdropFilter` (CSS
   backdrop-filter, mirrored edges); blurs from σ 8 run downsampled;
@@ -281,8 +284,6 @@ Test setup is in the project notes: headless Weston for
 2. Accessibility follow-ups: incremental tree updates for very large
    trees, NSAccessibility on macOS. (Per-character extents and
    soft-wrapped lines are done.)
-3. Widgets: backdrop blur behind dialogs and popups where the theme
-   asks for it (gfx filters are done).
 
 ### Later
 - GPU renderer behind `gfx.Canvas`.

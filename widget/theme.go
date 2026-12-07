@@ -77,6 +77,11 @@ type Theme struct {
 	Padding       float64 // inner padding of controls
 	BorderWidth   float64
 	FocusWidth    float64 // focus ring
+	// ScrimBlur, if positive, blurs the window behind modal dialogs, as
+	// a Gaussian of this standard deviation in logical pixels, under the
+	// scrim colour. The blurred backdrop is cached while the dialog is
+	// open and redone when something behind it changes.
+	ScrimBlur float64
 
 	regular, bold, mono []*text.Font
 	faces               map[faceKey]*text.Face

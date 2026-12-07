@@ -320,7 +320,7 @@ func (b *Base) Invalidate() {
 	if overflows(b.self) {
 		r = r.Inset(-overflowMargin)
 	}
-	b.root.damage(r)
+	b.root.damageFrom(top, r)
 }
 
 // Relayout asks for the tree to be measured and arranged again before

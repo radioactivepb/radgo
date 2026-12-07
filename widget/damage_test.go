@@ -152,3 +152,69 @@ func TestDamageRepaint(t *testing.T) {
 		})
 	}
 }
+
+// A blurred scrim caches the blurred window behind a dialog: typing in
+// the dialog keeps it, a change behind it redoes it, and every frame
+// matches a full repaint.
+func TestScrimBlur(t *testing.T) {
+	for _, scale := range []float64{1, 1.5} {
+		host := newAgedHost(360, 260, 2)
+		host.scale = scale
+		th := testTheme(t, Light)
+		th.ScrimBlur = 6
+		r := NewRoot(host, th)
+		label := NewLabel("Behind the dialog")
+		r.SetContent(Column(NewHeading("Title"), label, NewButton("Button", nil)).WithPadding(Pad(10)))
+		field := NewTextField("Name")
+		d := NewDialog("Dialog", field, NewButton("OK", nil))
+		frame := func(what string) {
+			t.Helper()
+			before := host.presents
+			if err := r.Frame(); err != nil {
+				t.Fatal(err)
+			}
+			if host.presents == before {
+				t.Fatalf("%s: no frame", what)
+			}
+			want := gfx.NewSurface(host.shown.W, host.shown.H)
+			ok := r.backdropOK
+			r.backdropOK = false // paint the backdrop afresh
+			r.Paint(want)
+			r.backdropOK = ok
+			if n, at := diffPixels(host.shown, want); n > 0 {
+				t.Fatalf("scale %v, %s: %d pixels differ from a full repaint, first at %s", scale, what, n, at)
+			}
+		}
+		frame("content")
+		sharp := gfx.NewSurface(host.shown.W, host.shown.H)
+		copy(sharp.Pix, host.shown.Pix)
+		r.ShowDialog(d)
+		frame("dialog shown")
+		// The window behind is blurred: the heading's edges spread.
+		hr := label.WindowRect()
+		var changed int
+		for y := int(hr.Y * scale); y < int((hr.Y+hr.H)*scale); y++ {
+			for x := int(hr.X * scale); x < int((hr.X+40)*scale); x++ {
+				i := y*sharp.Stride + x*4
+				if host.shown.Pix[i] > sharp.Pix[i] && host.shown.Pix[i] < 200 {
+					changed++
+				}
+			}
+		}
+		if changed == 0 {
+			t.Errorf("scale %v: no blurred pixels behind the dialog", scale)
+		}
+		typeText(r, "abc")
+		if !r.backdropOK {
+			t.Errorf("scale %v: typing in the dialog dropped the cached backdrop", scale)
+		}
+		frame("typing")
+		label.SetText("Changed behind the dialog")
+		if r.backdropOK {
+			t.Errorf("scale %v: a change behind the dialog kept the old backdrop", scale)
+		}
+		frame("change behind")
+		d.Close()
+		frame("dialog closed")
+	}
+}

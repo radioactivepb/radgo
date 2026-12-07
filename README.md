@@ -223,6 +223,9 @@ they can extend past the window's edges and flip where the screen ends;
 press that opens a menu can drag to an item and release to pick it.
 `Root.FollowSystem` (on by default) switches the theme between light and
 dark and takes the accent colour as the desktop's settings change.
+`Theme.ScrimBlur` (off by default) blurs the window behind modal
+dialogs; the blurred backdrop is cached while the dialog is open, so
+typing in the dialog does not blur again.
 `Root.ShowFileDialog` shows the desktop's file dialog and calls back with
 the answer. `go run ./examples/widgets` is a gallery of every widget.
 

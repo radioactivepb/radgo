@@ -126,6 +126,10 @@ type Root struct {
 	needLayout bool
 	dirty      bool
 	damaged    region
+	// backdrop is the window below the top modal layer, blurred, while
+	// Theme.ScrimBlur is set; backdropOK says it is current.
+	backdrop   *gfx.Surface
+	backdropOK bool
 	// hist holds the damage of the last frames, newest first, for
 	// redrawing framebuffers that are older than the last frame.
 	hist      [3]region
@@ -226,7 +230,7 @@ func (r *Root) relayoutAll() {
 		Walk(w, func(w Widget) bool { w.WidgetBase().mcOK = false; return true })
 	}
 	r.needLayout, r.dirty = true, true
-	r.damaged = region{r.windowRect()}
+	r.damageAll()
 }
 
 // Content returns the content widget.
@@ -243,7 +247,7 @@ func (r *Root) SetContent(w Widget) {
 		attach(w, r)
 	}
 	r.needLayout, r.dirty = true, true
-	r.damaged = region{r.windowRect()}
+	r.damageAll()
 }
 
 func (r *Root) windowRect() gfx.Rect {
@@ -252,8 +256,36 @@ func (r *Root) windowRect() gfx.Rect {
 }
 
 func (r *Root) damage(rect gfx.Rect) {
+	if r.blurModal() >= 0 {
+		// Behind a blurred scrim, a change spreads as far as the blur.
+		rect = rect.Inset(-math.Ceil(3*r.theme.ScrimBlur + 2))
+	}
 	r.damaged = r.damaged.add(rect)
 	r.dirty = true
+	r.backdropOK = false
+}
+
+// damageAll repaints the whole window.
+func (r *Root) damageAll() {
+	r.damaged = region{r.windowRect()}
+	r.dirty = true
+	r.backdropOK = false
+}
+
+// damageFrom records damage from a widget under top, a tree's root.
+// Damage within a layer above a blurred scrim leaves the blurred
+// backdrop as it is.
+func (r *Root) damageFrom(top Widget, rect gfx.Rect) {
+	if m := r.blurModal(); m >= 0 {
+		for _, l := range r.layers[m:] {
+			if l.Widget == top {
+				r.damaged = r.damaged.add(rect)
+				r.dirty = true
+				return
+			}
+		}
+	}
+	r.damage(rect)
 }
 
 // Invalidate repaints the whole window.
@@ -270,7 +302,7 @@ func (r *Root) Push(l *Layer) {
 	l.pdirty = true
 	r.needLayout = true
 	if l.Modal {
-		r.damaged = region{r.windowRect()} // the scrim
+		r.damageAll() // the scrim
 	} else {
 		// A layer shown again at its old place keeps its rect, so
 		// SetRect would not damage it.
@@ -292,7 +324,7 @@ func (r *Root) Pop(l *Layer) {
 				r.damage(l.Widget.WidgetBase().WindowRect().Inset(-overflowMargin))
 			}
 			if l.Modal {
-				r.damaged = region{r.windowRect()}
+				r.damageAll()
 			}
 			r.layers = append(r.layers[:i], r.layers[i+1:]...)
 			detach(l.Widget, r)
@@ -651,12 +683,12 @@ func (r *Root) Layout() {
 	if w != r.lastW || h != r.lastH {
 		r.lastW, r.lastH = w, h
 		r.needLayout = true
-		r.damaged = region{r.windowRect()}
+		r.damageAll()
 		r.dirty = true
 	}
 	if s := r.host.Scale(); s != r.lastScale {
 		r.lastScale = s
-		r.damaged = region{r.windowRect()}
+		r.damageAll()
 		r.dirty = true
 	}
 	if !r.needLayout {
@@ -835,18 +867,52 @@ func (r *Root) paint(c gfx.Canvas) { r.paintRegion(c, r.windowRect()) }
 // paintRegion repaints the part of the window inside region (logical
 // units, aligned to device pixels).
 func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
+	m := r.blurModal()
+	if m < 0 {
+		r.paintLayers(c, region, 0, len(r.layers), true)
+		return
+	}
+	// Below a blurred scrim: the cached blurred backdrop, then the modal
+	// layer and those above it.
+	w, h := c.Size()
+	if !r.backdropOK || r.backdrop == nil || r.backdrop.W != w || r.backdrop.H != h {
+		if r.backdrop == nil || r.backdrop.W != w || r.backdrop.H != h {
+			r.backdrop = gfx.NewSurface(w, h)
+		}
+		r.paintLayers(r.backdrop, r.windowRect(), 0, m, true)
+		sigma := r.theme.ScrimBlur * r.host.Scale()
+		r.backdrop.BackdropFilter(new(gfx.Path).Rect(gfx.Rect{W: float64(w), H: float64(h)}), gfx.Filter{gfx.Blur(sigma)})
+		r.backdropOK = true
+	}
+	scale := r.host.Scale()
+	c.Save()
+	c.ResetClip()
+	c.SetTransform(gfx.Scale(scale, scale))
+	c.ClipRect(region)
+	c.SetTransform(gfx.Identity)
+	c.DrawImage(r.backdrop, gfx.Rect{W: float64(w), H: float64(h)})
+	c.Restore()
+	r.paintLayers(c, region, m, len(r.layers), false)
+}
+
+// paintLayers paints the part of the window inside region (logical
+// units, aligned to device pixels): the content when withContent is
+// set, then layers[from:to] (those drawn in the window).
+func (r *Root) paintLayers(c gfx.Canvas, region gfx.Rect, from, to int, withContent bool) {
 	scale := r.host.Scale()
 	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: scale, shadows: &r.shadows}
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Scale(scale, scale))
 	c.ClipRect(region)
-	c.Clear(r.theme.Window)
 	view := region
-	if r.content != nil {
-		paintTree(p, r.content, view)
+	if withContent {
+		c.Clear(r.theme.Window)
+		if r.content != nil {
+			paintTree(p, r.content, view)
+		}
 	}
-	for _, l := range r.layers {
+	for _, l := range r.layers[from:to] {
 		if l.win != nil {
 			continue // painted in its popup
 		}
@@ -856,6 +922,20 @@ func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 		paintTree(p, l.Widget, view)
 	}
 	c.Restore()
+}
+
+// blurModal returns the index of the top modal layer when the theme
+// blurs what is behind it, or -1.
+func (r *Root) blurModal() int {
+	if r.theme == nil || !(r.theme.ScrimBlur > 0) {
+		return -1
+	}
+	for i := len(r.layers) - 1; i >= 0; i-- {
+		if l := r.layers[i]; l.Modal && l.win == nil {
+			return i
+		}
+	}
+	return -1
 }
 
 // paintTree paints w and its subtree. clip is the visible area in the

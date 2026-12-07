@@ -101,6 +101,7 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 | Package | What it does |
 |---|---|
 | `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. |
+| `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
 | `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
 
 ### image
@@ -334,16 +335,16 @@ package stops and returns an error instead.
 
 - **`text/regex`** matches by backtracking, as JavaScript requires, so a
   pattern can take exponential time. Set `Regexp.BacktrackLimit` to bound it;
-  `Exec` then returns `ErrBacktrackLimit`. Stack use is always bounded: the
-  matcher recurses once per iteration of a repeated *group*, and returns
-  `ErrStackLimit` after about 260,000 nested iterations of something like
-  `(?:a|b)*`. Repeats of a single character or class (`.*`, `[^"]*`) and
-  literals loop and have no limit. Patterns nested more than 2000 deep, or
-  with more than 65,536 sequential non-literal nodes, are syntax errors.
-  V8 handles millions of group iterations because its backtrack stack is on
-  the heap; a bytecode matcher that does the same is the main follow-up in
-  [PLAN.md](PLAN.md). The `*String` helpers report either limit as "no
-  match"; use `ExecUTF16` where the difference matters.
+  `Exec` then returns `ErrBacktrackLimit`. The matcher is a bytecode machine
+  whose backtrack stack lives on the heap, so it never recurses: millions of
+  iterations of a repeated group such as `(?:a|b)*` work, as in V8. Past 16
+  million backtrack entries (256 MB) `Exec` returns `ErrStackLimit`.
+  Patterns nested more than 2000 deep, or compiling to more than 4 million
+  instructions, are syntax errors. The `*String` helpers report either limit
+  as "no match"; use `ExecUTF16` where the difference matters.
+- **`font/woff`** refuses fonts whose decoded size is over the caller's
+  limit (default 256 MB) before allocating, and WOFF2 files whose declared
+  data is over 100 times the file size, as the reference decoder does.
 - **`font/sfnt`** stops loading a composite glyph after 4096 components or
   262,144 segments, and a CFF charstring after 65,536 operators.
 - **`net/url`**, **`net/idna`**, **`net/psl`** and the **`unicode`** packages
@@ -362,7 +363,7 @@ package stops and returns an error instead.
 ## Known gaps
 
 - `font/sfnt`: no CFF2 outlines, no font variations, no GSUB (ligatures and
-  complex-script shaping). WOFF and WOFF2 must be unwrapped first.
+  complex-script shaping). WOFF and WOFF2 are unwrapped with `font/woff`.
 - `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
   punctuation; there is no dictionary breaker.
 - `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
@@ -370,8 +371,8 @@ package stops and returns an error instead.
 - `compress/*` are decoders only.
 - `sys/ffi` has never run on real hardware.
 
-[PLAN.md](PLAN.md) tracks what comes next: `font/woff2`, the regex
-bytecode matcher, APNG, ICC colour management and OpenType shaping.
+[PLAN.md](PLAN.md) tracks what comes next: APNG, ICC colour management,
+OpenType shaping and colour glyph tables.
 
 ## Testing
 
@@ -390,7 +391,8 @@ How each area was verified beyond its unit tests:
 | `unicode/norm`, `segment`, `linebreak`, `bidi` | The official Unicode 17 conformance files (NormalizationTest, GraphemeBreakTest, WordBreakTest, SentenceBreakTest, LineBreakTest, BidiTest, BidiCharacterTest), zero failures. |
 | `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
 | `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
-| `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. |
+| `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. The bytecode matcher that replaced the recursive one agrees with it on 1.7 million further random cases. |
+| `font/woff` | WOFF, WOFF2 and WOFF2-with-hmtx-transform files that fontTools made from all 109 installed fonts (324 files): every table equal to fontTools' own decoding, glyf compared glyph by glyph; `hmtx` also byte-equal to the original fonts where fontTools' decoder gets it wrong. |
 | `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
 | `image/webp` | All 128 decodable files of libwebp-test-data (the VP8 conformance vectors, lossless vectors, alpha filters) and 219 files Pillow made across qualities, methods, sizes, palettes and animation: every pixel equal to libwebp 1.6.0's output. |
 | `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
@@ -405,7 +407,7 @@ them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
 and `net/http3` is low, because there is no in-process server yet.
 
 Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
-brotli, zstd, webp, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+brotli, zstd, webp, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
 regex, textenc, norm, segment, linebreak and bidi.
 
 ## Regenerating data

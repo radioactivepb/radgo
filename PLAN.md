@@ -25,6 +25,7 @@ Status as of 2026-12-07: **paused**. Pick up at "Next" below.
 | text/regex | ECMA-262 RegExp + Annex B | unit tests; differential tests vs V8 and JavaScriptCore |
 | image/webp | WebP container, VP8, VP8L, ALPH, ANIM | bit-exact vs libwebp 1.6.0 on libwebp-test-data + generated files |
 | image/anim | animation model + compositor | unit tests; WebP animations vs libwebp |
+| font/woff | WOFF 1.0, WOFF 2.0 (+ collections, transforms) | 324 files from installed fonts vs fontTools |
 
 Unicode data is 17.0.0. Regenerate tables with
 `internal/ucd/fetch.sh /tmp/ucd` and then `go run gen.go -ucd /tmp/ucd` in
@@ -33,7 +34,10 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
 
 ### text/regex notes
 
-- Backtracking CPS matcher (closures). Captures reset per iteration,
+- Backtracking bytecode VM (vm.go) with an explicit heap backtrack stack
+  (choice points plus undo entries for captures and counters); it replaced
+  the recursive closure matcher on 2026-12-07 and agrees with it on 1.7M
+  random cases. Captures reset per iteration,
   empty-check rule, atomic lookaround, backward lookbehind, modifiers,
   duplicate named groups, v-mode set operations, \q{}, properties of
   strings (RGI_Emoji and its six parts, from emoji-sequences.txt and
@@ -48,19 +52,12 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
   spec instead: V8 does not case-fold v-mode \p{..} and set operations
   (`/\p{ASCII}/iv` misses U+212A; `/[a--b]/iv` misses "A"); JSC accepts
   `\😀` as an identity escape in u/v mode.
-- Limits (added in review): the matcher recurses once per iteration of a
-  repeated group, and Go cannot recover from stack exhaustion, so Exec
-  returns ErrStackLimit past about 260,000 nested iterations of something
-  like `(?:a|b)*` (V8 manages millions on its heap-allocated backtrack
-  stack). Single-character repeats (`.*`, `[^"]*`) and literals loop and
-  are unlimited. Patterns nested deeper than 2000 or with more than 65536
-  sequential non-literal nodes are syntax errors. The bytecode VM below
-  would lift the iteration limit; that is the main reason to do it.
-- Possible follow-ups: compile to a continuation-free form or bytecode VM
-  with an explicit backtrack stack, to lift the limit above and to cut
-  closure allocations (simple literals run at 100+ MB/s, capture-
-  heavy patterns around 5 MB/s); test262 property-escape data as extra
-  testdata.
+- Limits: no recursion while matching. ErrStackLimit past 2^24 backtrack
+  entries (about 4 per iteration of a group repeat, so ~4M iterations).
+  Programs over 2^22 instructions and nesting over 2000 are SyntaxErrors.
+  Capture-heavy patterns run ~9 MB/s (closure matcher: ~5), literals and
+  single-character loops 100+ MB/s.
+- Possible follow-ups: test262 property-escape data as extra testdata.
 
 ## Next (phase 2, not started)
 
@@ -69,7 +66,7 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
    image.Image types from the standard library. Test against libwebp's
    test images (fetch via GitHub mirror) by comparing decoded pixels with
    reference PNGs.
-2. **font/woff2** plus WOFF1: unwrap to plain sfnt bytes for font/sfnt
+2. **font/woff** (done 2026-12-07) WOFF2 plus WOFF1: unwrap to plain sfnt bytes for font/sfnt
    (owned by the radui thread; `sfnt.Parse` returns ErrUnsupported on
    wOFF/wOF2 magic so callers unwrap first). WOFF1 uses zlib
    (compress/zlib from the stdlib); WOFF2 uses radlib-go's compress/brotli and the glyf/loca and

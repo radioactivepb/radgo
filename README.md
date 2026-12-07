@@ -142,6 +142,7 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 | Package | What it does |
 |---|---|
 | `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. |
+| `font/shape` | OpenType text shaping, a port of HarfBuzz's OpenType shaper: GSUB and GPOS (every lookup type), script and language selection, normalization, Arabic, Syriac and N'Ko joining, Hebrew, Thai, Lao and Hangul shapers, mark fallback positioning, `kern` tables, vertical text. Turns runes into positioned glyph IDs with clusters. |
 | `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
 | `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
 
@@ -263,6 +264,25 @@ kern := font.Kern(g, font.GlyphIndex('V'))
 
 `sfnt.ReadInfo` reads just a font's names and style from an `io.ReaderAt`,
 which is what `sysfont.Scan` uses to get through hundreds of files quickly.
+
+Shaping turns a run of text (one script, one direction) into glyphs:
+
+```go
+sf, _ := sfnt.Parse(data)
+f := shape.NewFont(sf) // keep it: shaping plans are cached per font
+
+for _, g := range shape.ShapeString(f, "office", nil) {
+	// g.ID is the glyph, g.Cluster the byte offset of the text it came
+	// from; advances and offsets are in font units.
+	fmt.Println(g.ID, g.Cluster, g.XAdvance, g.XOffset, g.YOffset)
+}
+
+liga, _ := shape.ParseFeature("-liga") // HarfBuzz syntax: "kern[3:5]=0", "aalt=2"
+glyphs := shape.ShapeString(f, "مرحبا", &shape.Options{Features: []shape.Feature{liga}})
+```
+
+Script and direction are guessed from the text unless `Options` sets them;
+right-to-left runs come back in visual order, as from HarfBuzz.
 
 ### Decompression
 
@@ -444,6 +464,13 @@ package stops and returns an error instead.
   data is over 100 times the file size, as the reference decoder does.
 - **`font/sfnt`** stops loading a composite glyph after 4096 components or
   262,144 segments, and a CFF charstring after 65,536 operators.
+- **`font/shape`** uses HarfBuzz's limits: output of at most
+  max(512 × input, 65,536) glyphs, an operation budget of 65,536 per input
+  glyph (at least 524,288), and lookups nested at most 64 deep. Past a limit
+  the result is whatever was shaped so far, never an error or a hang.
+  Lookups are parsed on first use, and parsing stops after 8 subtable
+  references per byte of the table (HarfBuzz's sanitizer budget), so lookups
+  that share one long subtable array cannot multiply the work.
 - **`net/url`**, **`net/idna`**, **`net/psl`** and the **`unicode`** packages
   are linear in the input: megabyte data URLs, domains with a hundred
   thousand labels and thousands of combining marks on one character are all
@@ -477,8 +504,15 @@ package stops and returns an error instead.
 
 ## Known gaps
 
-- `font/sfnt`: no CFF2 outlines, no font variations, no GSUB (ligatures and
-  complex-script shaping). WOFF and WOFF2 are unwrapped with `font/woff`.
+- `font/sfnt`: no CFF2 outlines, no font variations. WOFF and WOFF2 are
+  unwrapped with `font/woff`.
+- `font/shape`: the Indic, Khmer, Myanmar and Universal (USE) shapers are not
+  ported yet, so Devanagari, Bengali, Tamil, Khmer, Myanmar, Tibetan,
+  Javanese and the other USE scripts shape with the default shaper (no
+  syllable reordering). No AAT tables (`morx`, `kerx`, `trak`), no font
+  variations, no unsafe-to-break flags. Cross-stream `kern` subtables are
+  ignored, and the PUA remapping for old Windows Arabic fonts (Simplified and
+  Traditional Arabic) is missing.
 - `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
   punctuation; there is no dictionary breaker.
 - `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
@@ -497,8 +531,8 @@ package stops and returns an error instead.
 - `sys/ffi` has never run on real hardware.
 - `sys/dbus` cannot pass file descriptors, so `sys/portal` lacks the portal calls that take one (OpenURI.OpenFile, OpenDirectory). `sys/portal` has been tested against a fake portal on a private bus, not yet against xdg-desktop-portal itself.
 
-[PLAN.md](PLAN.md) tracks what comes next: APNG, ICC colour management,
-OpenType shaping and colour glyph tables.
+[PLAN.md](PLAN.md) tracks what comes next: the remaining script shapers,
+colour glyph tables and ICC colour management.
 
 ## Testing
 
@@ -521,6 +555,7 @@ How each area was verified beyond its unit tests:
 | `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. The bytecode matcher that replaced the recursive one agrees with it on 1.7 million further random cases. |
 | `intl/*` | Node 22 (ICU 78.3, CLDR 48.2) as the reference, with generator scripts in each package's `testdata`: 14,442 locale tags, 18,144 plural cases, 68,472 number formats, 9,765 lists, 19,572 relative times, and 41,708 date/time cases (all locales, 82 option sets, 55 zones in 6 name styles, locale keywords, `resolvedOptions`). Known differences are listed in the tests and come from ICU's own data patches. |
 | `font/woff` | WOFF, WOFF2 and WOFF2-with-hmtx-transform files that fontTools made from all 109 installed fonts (324 files): every table equal to fontTools' own decoding, glyf compared glyph by glyph; `hmtx` also byte-equal to the original fonts where fontTools' decoder gets it wrong. |
+| `font/shape` | HarfBuzz's own shaping test suite (main branch, 5,288 cases with their fonts): 4,482 give identical glyphs, clusters and positions. 723 of the rest are scripts whose shapers are not ported; the others need AAT, fonts `font/sfnt` cannot open (bitmap-only, CFF2, dfont) or Unicode 18. Golden output from HarfBuzz on a DejaVu subset is in the unit tests. |
 | `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
 | `image/apng` | Pillow-made APNGs (RGBA, palette, grey+alpha, every dispose and blend mode, hidden default image): every composited canvas equal to Pillow 13.0.0 where Pillow follows the spec. |
 | `image/gifanim` | Pillow's and Go's GIF test files (30) and Pillow-made animations: every canvas equal to Pillow, except where Pillow and Firefox differ (disposal to background, missing palettes, frames past the screen), where it follows Firefox's decoder source. Every truncation of the test files. |
@@ -545,7 +580,7 @@ and `net/http3` is low, because there is no in-process server yet.
 
 Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
 brotli, zstd, deflate64, lz4, snappy, lzma, xz, bzip2 (round trip), 7z, webp,
-intl/number, intl/datetime (options and raw patterns), apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+intl/number, intl/datetime (options and raw patterns), apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, shape (text and corrupted fonts), mimesniff,
 regex, textenc, norm, segment, linebreak and bidi.
 
 ## Regenerating data

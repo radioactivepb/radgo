@@ -1,0 +1,280 @@
+// Package shape turns text into positioned glyphs using a font's
+// OpenType layout tables (GSUB, GPOS, GDEF and the legacy kern table).
+//
+// It is a port of HarfBuzz's OpenType shaper (hb-ot-shape and friends),
+// checked glyph for glyph against HarfBuzz itself. It includes Unicode
+// normalization against the font's coverage, mark reordering, default
+// ignorable handling, fractions, vertical forms, fallback spacing for
+// Unicode spaces, fallback mark positioning for fonts without GPOS, and
+// script-specific shapers.
+//
+// All positions are in font units. Shaping is safe for concurrent use;
+// the Font caches compiled shaping plans.
+//
+// Portions are derived from HarfBuzz (https://github.com/harfbuzz/harfbuzz),
+// under its MIT ("Old MIT") license:
+//
+//	Permission is hereby granted, without written agreement and without
+//	license or royalty fees, to use, copy, modify, and distribute this
+//	software and its documentation for any purpose, provided that the
+//	above copyright notice and the following two paragraphs appear in
+//	all copies of this software.
+//
+//	IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE TO ANY PARTY FOR
+//	DIRECT, INDIRECT, SPECIAL, INCIDENTAL, OR CONSEQUENTIAL DAMAGES
+//	ARISING OUT OF THE USE OF THIS SOFTWARE AND ITS DOCUMENTATION, EVEN
+//	IF THE COPYRIGHT HOLDER HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH
+//	DAMAGE.
+//
+//	THE COPYRIGHT HOLDER SPECIFICALLY DISCLAIMS ANY WARRANTIES, INCLUDING,
+//	BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
+//	FITNESS FOR A PARTICULAR PURPOSE.  THE SOFTWARE PROVIDED HEREUNDER IS
+//	ON AN "AS IS" BASIS, AND THE COPYRIGHT HOLDER HAS NO OBLIGATION TO
+//	PROVIDE MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR MODIFICATIONS.
+package shape
+
+import (
+	"errors"
+	"strconv"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/font/sfnt"
+)
+
+// Feature turns an OpenType feature on or off, for the whole text or a
+// range of clusters.
+type Feature struct {
+	Tag   string // four-letter OpenType tag, such as "liga" or "smcp"
+	Value uint32 // 0 turns it off, 1 on; larger values pick alternates
+	// Start and End select the clusters [Start, End) the feature applies
+	// to. End <= 0 means through the end of the text; both zero means the
+	// whole text.
+	Start, End int
+}
+
+func (f Feature) global() bool { return f.Start <= 0 && f.End <= 0 }
+
+// ParseFeature parses a feature in HarfBuzz's syntax: "kern", "+kern",
+// "-kern", "kern=0", "aalt=2", "kern[3:5]", "kern[3]", "kern[:5]=0",
+// "kern[3:]".
+func ParseFeature(s string) (Feature, error) {
+	bad := errors.New("shape: bad feature " + strconv.Quote(s))
+	f := Feature{Value: 1}
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return f, bad
+	}
+	switch s[0] {
+	case '-':
+		f.Value = 0
+		s = s[1:]
+	case '+':
+		s = s[1:]
+	}
+	q := byte(0)
+	if s != "" && (s[0] == '"' || s[0] == '\'') {
+		q = s[0]
+		s = s[1:]
+	}
+	n := 0
+	for n < len(s) && n < 4 && (isAlnum(s[n]) || s[n] == ' ' || s[n] == '_') {
+		n++
+	}
+	if n == 0 {
+		return f, bad
+	}
+	f.Tag = (s[:n] + "    ")[:4]
+	s = s[n:]
+	if q != 0 {
+		if s == "" || s[0] != q {
+			return f, bad
+		}
+		s = s[1:]
+	}
+	if s != "" && s[0] == '[' {
+		end := strings.IndexByte(s, ']')
+		if end < 0 {
+			return f, bad
+		}
+		r := s[1:end]
+		s = s[end+1:]
+		if a, b, ok := strings.Cut(r, ":"); ok {
+			if a != "" {
+				v, err := strconv.Atoi(a)
+				if err != nil {
+					return f, bad
+				}
+				f.Start = v
+			}
+			if b != "" {
+				v, err := strconv.Atoi(b)
+				if err != nil {
+					return f, bad
+				}
+				f.End = v
+			}
+		} else if r != "" {
+			v, err := strconv.Atoi(r)
+			if err != nil {
+				return f, bad
+			}
+			f.Start, f.End = v, v+1
+		}
+	}
+	if s != "" {
+		if s[0] != '=' {
+			return f, bad
+		}
+		s = s[1:]
+		switch s {
+		case "on", "true":
+			f.Value = 1
+		case "off", "false":
+			f.Value = 0
+		default:
+			v, err := strconv.ParseUint(s, 10, 32)
+			if err != nil {
+				return f, bad
+			}
+			f.Value = uint32(v)
+		}
+	}
+	return f, nil
+}
+
+// Options control shaping. The zero value guesses script and direction
+// from the text and uses the font's default features.
+type Options struct {
+	Direction Direction // 0: from the script
+	Script    string    // ISO 15924 code such as "Latn" or "Arab"; empty guesses from the text
+	Language  string    // BCP 47 tag such as "tr" or "sr-Latn"; empty for the default
+	Features  []Feature
+
+	// ClusterLevel is one of the Cluster* constants.
+	ClusterLevel int
+
+	// BeginningOfText and EndOfText say that the text is not cut out of
+	// something longer, which lets a leading mark get a dotted circle.
+	BeginningOfText, EndOfText bool
+
+	// PreContext and PostContext are the characters around the text,
+	// used for contextual decisions such as Arabic joining.
+	PreContext, PostContext []rune
+
+	PreserveDefaultIgnorables bool // show default ignorables (ZWJ, VS) as glyphs
+	RemoveDefaultIgnorables   bool // drop them instead of using the space glyph
+	NoDottedCircle            bool // never insert U+25CC before a lone mark
+
+	// Invisible is the glyph for hidden default ignorables; 0 uses the
+	// font's space.
+	Invisible sfnt.GlyphID
+	// NotFound is the glyph for characters the font lacks.
+	NotFound sfnt.GlyphID
+	// NotFoundVS, when UseNotFoundVS is set, replaces variation selectors
+	// that the font does not support.
+	NotFoundVS    sfnt.GlyphID
+	UseNotFoundVS bool
+}
+
+// Glyph is one positioned glyph of the output, in visual order.
+type Glyph struct {
+	ID sfnt.GlyphID
+	// Cluster is the index of the first input character (Shape) or byte
+	// (ShapeString) that the glyph belongs to.
+	Cluster int
+	// Advances and offsets in font units; y grows upward.
+	XAdvance, YAdvance int32
+	XOffset, YOffset   int32
+}
+
+const (
+	maxLenFactor = 512
+	maxLenMin    = 65536
+	maxOpsFactor = 65536
+	maxOpsMin    = 524288
+	maxOpsMax    = 0x1FFFFFFF
+)
+
+// Shape shapes text. Glyph clusters are indices into text.
+func Shape(f *Font, text []rune, opt *Options) []Glyph {
+	info := make([]glyphInfo, len(text))
+	for i, r := range text {
+		if r < 0 || r > 0x10FFFF || (r >= 0xD800 && r <= 0xDFFF) {
+			r = 0xFFFD
+		}
+		info[i] = glyphInfo{cp: uint32(r), cluster: i}
+	}
+	return shapeInfo(f, info, opt)
+}
+
+// ShapeString shapes UTF-8 text. Glyph clusters are byte offsets into s;
+// invalid bytes shape as U+FFFD.
+func ShapeString(f *Font, s string, opt *Options) []Glyph {
+	info := make([]glyphInfo, 0, len(s))
+	for i, r := range s {
+		info = append(info, glyphInfo{cp: uint32(r), cluster: i})
+	}
+	return shapeInfo(f, info, opt)
+}
+
+func shapeInfo(f *Font, info []glyphInfo, opt *Options) []Glyph {
+	if opt == nil {
+		opt = &Options{}
+	}
+	props := segmentProps{dir: opt.Direction, script: normalizeScript(opt.Script), language: normalizeLanguage(opt.Language)}
+	if props.script == "" {
+		for i := range info {
+			if s := scriptOf(rune(info[i].cp)); s != "Zyyy" && s != "Zinh" && s != "Zzzz" {
+				props.script = s
+				break
+			}
+		}
+	}
+	if !props.dir.valid() {
+		props.dir = horizontalDirection(props.script)
+		if !props.dir.valid() {
+			props.dir = LTR
+		}
+	}
+	n := len(info)
+	b := &buffer{
+		info: info, dir: props.dir, script: props.script, clusterLevel: opt.ClusterLevel,
+		bot: opt.BeginningOfText, eot: opt.EndOfText,
+		preserveDI: opt.PreserveDefaultIgnorables, removeDI: opt.RemoveDefaultIgnorables,
+		noDotted: opt.NoDottedCircle, invisible: uint32(opt.Invisible), notFound: uint32(opt.NotFound),
+		notFoundVS: -1, successful: true, randomState: 1,
+		maxLen: max(n*maxLenFactor, maxLenMin),
+		maxOps: int(min(max(int64(n)*maxOpsFactor, maxOpsMin), maxOpsMax)),
+	}
+	if opt.UseNotFoundVS {
+		b.notFoundVS = int64(opt.NotFoundVS)
+	}
+	b.context[0] = reverseRunes(opt.PreContext)
+	b.context[1] = opt.PostContext
+	if n == 0 {
+		return nil
+	}
+	p := f.planFor(props, opt.Features)
+	c := &shapeCtx{plan: p, font: f, b: b, user: opt.Features}
+	c.shape()
+	out := make([]Glyph, len(b.info))
+	for i := range b.info {
+		gi, gp := &b.info[i], &b.pos[i]
+		out[i] = Glyph{ID: sfnt.GlyphID(gi.cp), Cluster: gi.cluster,
+			XAdvance: gp.xAdv, YAdvance: gp.yAdv, XOffset: gp.xOff, YOffset: gp.yOff}
+	}
+	return out
+}
+
+// reverseRunes returns the pre-context nearest character first, as
+// HarfBuzz stores it.
+func reverseRunes(r []rune) []rune {
+	if len(r) == 0 {
+		return nil
+	}
+	out := make([]rune, 0, min(len(r), 5))
+	for i := len(r) - 1; i >= 0 && len(out) < 5; i-- {
+		out = append(out, r[i])
+	}
+	return out
+}

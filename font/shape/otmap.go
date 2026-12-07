@@ -1,0 +1,361 @@
+package shape
+
+import "sort"
+
+// Feature flags for the map builder (HarfBuzz's hb_ot_map_feature_flags_t).
+const (
+	fNone          = 0
+	fGlobal        = 0x01
+	fHasFallback   = 0x02
+	fManualZWNJ    = 0x04
+	fManualZWJ     = 0x08
+	fManualJoiners = fManualZWNJ | fManualZWJ
+	fGlobalSearch  = 0x10
+	fRandom        = 0x20
+	fPerSyllable   = 0x40
+
+	fGlobalManualJoiners = fGlobal | fManualJoiners
+	fGlobalHasFallback   = fGlobal | fHasFallback
+)
+
+const (
+	mapMaxBits  = 8
+	mapMaxValue = 1<<mapMaxBits - 1
+	globalShift = 31
+	globalMask  = 1 << globalShift
+)
+
+type pauseFunc func(p *plan, f *Font, b *buffer) bool
+
+type featureInfo struct {
+	tag          uint32
+	seq          int
+	maxValue     uint32
+	flags        int
+	defaultValue uint32
+	stage        [2]int
+}
+
+type featureMap struct {
+	tag         uint32
+	index       [2]int
+	stage       [2]int
+	shift       uint
+	mask        uint32
+	mask1       uint32
+	autoZWNJ    bool
+	autoZWJ     bool
+	random      bool
+	perSyllable bool
+	isGlobal    bool
+}
+
+type lookupMap struct {
+	index       int
+	mask        uint32
+	autoZWNJ    bool
+	autoZWJ     bool
+	randomShift uint8
+	perSyllable bool
+	featureTag  uint32
+}
+
+type stageMap struct {
+	lastLookup int
+	pause      pauseFunc
+}
+
+type otMap struct {
+	globalMask        uint32
+	featureMaskStarts uint32
+	features          []featureMap // sorted by tag
+	lookups           [2][]lookupMap
+	stages            [2][]stageMap
+	chosenScript      [2]uint32
+	foundScript       [2]bool
+}
+
+func (m *otMap) feature(tag uint32) *featureMap {
+	i := sort.Search(len(m.features), func(i int) bool { return m.features[i].tag >= tag })
+	if i < len(m.features) && m.features[i].tag == tag {
+		return &m.features[i]
+	}
+	return nil
+}
+
+func (m *otMap) getMask(tag uint32) (mask uint32, shift uint, global bool) {
+	if f := m.feature(tag); f != nil {
+		return f.mask, f.shift, f.isGlobal
+	}
+	return 0, 0, false
+}
+
+func (m *otMap) get1Mask(tag uint32) uint32 {
+	if f := m.feature(tag); f != nil {
+		return f.mask1
+	}
+	return 0
+}
+
+func (m *otMap) featureIndex(table int, tag uint32) int {
+	if f := m.feature(tag); f != nil {
+		return f.index[table]
+	}
+	return noFeatureIndex
+}
+
+type stageInfo struct {
+	index int
+	pause pauseFunc
+}
+
+type mapBuilder struct {
+	font         *Font
+	scriptIndex  [2]int
+	langIndex    [2]int
+	chosenScript [2]uint32
+	foundScript  [2]bool
+	features     []featureInfo
+	stages       [2][]stageInfo
+	currentStage [2]int
+}
+
+func (mb *mapBuilder) table(i int) *layoutTable {
+	if i == 0 {
+		return mb.font.gsub
+	}
+	return mb.font.gpos
+}
+
+func (mb *mapBuilder) addFeature(tag uint32, flags int, value uint32) {
+	if tag == 0 {
+		return
+	}
+	fi := featureInfo{tag: tag, seq: len(mb.features) + 1, maxValue: value, flags: flags, stage: mb.currentStage}
+	if flags&fGlobal != 0 {
+		fi.defaultValue = value
+	}
+	mb.features = append(mb.features, fi)
+}
+
+func (mb *mapBuilder) enableFeature(tag uint32, flags int, value uint32) {
+	mb.addFeature(tag, flags|fGlobal, value)
+}
+
+func (mb *mapBuilder) enable(tag string)          { mb.enableFeature(tagOf(tag), fNone, 1) }
+func (mb *mapBuilder) add(tag string)             { mb.addFeature(tagOf(tag), fNone, 1) }
+func (mb *mapBuilder) addFlags(tag string, f int) { mb.addFeature(tagOf(tag), f, 1) }
+
+func (mb *mapBuilder) addPause(table int, fn pauseFunc) {
+	mb.stages[table] = append(mb.stages[table], stageInfo{mb.currentStage[table], fn})
+	mb.currentStage[table]++
+}
+
+func (mb *mapBuilder) addGSUBPause(fn pauseFunc) { mb.addPause(0, fn) }
+func (mb *mapBuilder) addGPOSPause(fn pauseFunc) { mb.addPause(1, fn) }
+
+func (mb *mapBuilder) hasFeature(tag uint32) bool {
+	for t := 0; t < 2; t++ {
+		if mb.table(t).hasFeature(mb.scriptIndex[t], mb.langIndex[t], tag) {
+			return true
+		}
+	}
+	return false
+}
+
+func bitStorage(v uint32) uint {
+	n := uint(0)
+	for v != 0 {
+		n++
+		v >>= 1
+	}
+	return n
+}
+
+func (mb *mapBuilder) compile(m *otMap) {
+	m.globalMask = globalMask
+	m.featureMaskStarts = globalMask
+	var reqIndex [2]int
+	var reqTag [2]uint32
+	var reqStage [2]int
+	for t := 0; t < 2; t++ {
+		m.chosenScript[t] = mb.chosenScript[t]
+		m.foundScript[t] = mb.foundScript[t]
+		reqIndex[t] = mb.table(t).requiredFeature(mb.scriptIndex[t], mb.langIndex[t])
+		if reqIndex[t] != noFeatureIndex {
+			reqTag[t] = mb.table(t).featureTag(reqIndex[t])
+		}
+	}
+
+	// Sort features and merge duplicates.
+	fs := mb.features
+	sort.SliceStable(fs, func(i, j int) bool {
+		if fs[i].tag != fs[j].tag {
+			return fs[i].tag < fs[j].tag
+		}
+		return fs[i].seq < fs[j].seq
+	})
+	if len(fs) > 0 {
+		j := 0
+		for i := 1; i < len(fs); i++ {
+			if fs[i].tag != fs[j].tag {
+				j++
+				fs[j] = fs[i]
+				continue
+			}
+			if fs[i].flags&fGlobal != 0 {
+				fs[j].flags |= fGlobal
+				fs[j].maxValue = fs[i].maxValue
+				fs[j].defaultValue = fs[i].defaultValue
+			} else {
+				fs[j].flags &^= fGlobal
+				fs[j].maxValue = max(fs[j].maxValue, fs[i].maxValue)
+			}
+			fs[j].flags |= fs[i].flags & fHasFallback
+			fs[j].stage[0] = min(fs[j].stage[0], fs[i].stage[0])
+			fs[j].stage[1] = min(fs[j].stage[1], fs[i].stage[1])
+		}
+		fs = fs[:j+1]
+	}
+
+	var featureIndices [2]map[uint32]int
+	for t := 0; t < 2; t++ {
+		if tb := mb.table(t); tb != nil {
+			featureIndices[t] = tb.featuresMap(mb.scriptIndex[t], mb.langIndex[t])
+		}
+	}
+
+	nextBit := uint(4) // after HarfBuzz's three glyph flag bits
+	for i := range fs {
+		info := &fs[i]
+		for t := 0; t < 2; t++ {
+			if reqTag[t] == info.tag {
+				reqStage[t] = info.stage[t]
+			}
+		}
+		var bitsNeeded uint
+		if info.flags&fGlobal != 0 && info.maxValue == 1 {
+			bitsNeeded = 0
+		} else {
+			bitsNeeded = min(mapMaxBits, bitStorage(info.maxValue))
+		}
+		if info.maxValue == 0 || nextBit+bitsNeeded > globalShift {
+			continue
+		}
+		found := false
+		var index [2]int
+		for t := 0; t < 2; t++ {
+			if fi, ok := featureIndices[t][info.tag]; ok {
+				index[t] = fi
+				found = true
+			} else {
+				index[t] = noFeatureIndex
+			}
+		}
+		if !found && info.flags&fGlobalSearch != 0 {
+			for t := 0; t < 2; t++ {
+				if tb := mb.table(t); tb != nil {
+					fi, ok := tb.findFeature(info.tag)
+					index[t] = fi
+					found = found || ok
+				}
+			}
+		}
+		if !found && info.flags&fHasFallback == 0 {
+			continue
+		}
+		fm := featureMap{
+			tag: info.tag, index: index, stage: info.stage,
+			autoZWNJ: info.flags&fManualZWNJ == 0, autoZWJ: info.flags&fManualZWJ == 0,
+			random: info.flags&fRandom != 0, perSyllable: info.flags&fPerSyllable != 0,
+			isGlobal: info.flags&fGlobal != 0,
+		}
+		if info.flags&fGlobal != 0 && info.maxValue == 1 {
+			fm.shift = globalShift
+			fm.mask = globalMask
+		} else {
+			fm.shift = nextBit
+			m.featureMaskStarts |= 1 << nextBit
+			fm.mask = 1<<(nextBit+bitsNeeded) - 1<<nextBit
+			nextBit += bitsNeeded
+			m.globalMask |= info.defaultValue << fm.shift & fm.mask
+		}
+		fm.mask1 = 1 << fm.shift & fm.mask
+		m.features = append(m.features, fm)
+	}
+	sort.SliceStable(m.features, func(i, j int) bool { return m.features[i].tag < m.features[j].tag })
+
+	mb.addGSUBPause(nil)
+	mb.addGPOSPause(nil)
+
+	for t := 0; t < 2; t++ {
+		tb := mb.table(t)
+		if tb == nil {
+			// Keep the stage structure so pause functions still run.
+			for _, s := range mb.stages[t] {
+				m.stages[t] = append(m.stages[t], stageMap{0, s.pause})
+			}
+			continue
+		}
+		lookups := m.lookups[t][:0]
+		stageIndex := 0
+		last := 0
+		addLookups := func(fi int, mask uint32, zwnj, zwj, random, perSyl bool, tag uint32) {
+			var rshift uint8 = 0xFF
+			if random {
+				rshift = uint8(ctz(mask))
+			}
+			for _, li := range tb.featureLookups(fi) {
+				if li >= tb.numLookups() {
+					continue
+				}
+				lookups = append(lookups, lookupMap{li, mask, zwnj, zwj, rshift, perSyl, tag})
+			}
+		}
+		for stage := 0; stage < mb.currentStage[t]; stage++ {
+			if reqIndex[t] != noFeatureIndex && reqStage[t] == stage {
+				addLookups(reqIndex[t], globalMask, true, true, false, false, 0)
+			}
+			for _, f := range m.features {
+				if f.stage[t] == stage {
+					addLookups(f.index[t], f.mask, f.autoZWNJ, f.autoZWJ, f.random, f.perSyllable, f.tag)
+				}
+			}
+			if last+1 < len(lookups) {
+				sub := lookups[last:]
+				sort.SliceStable(sub, func(i, j int) bool { return sub[i].index < sub[j].index })
+				j := last
+				for i := j + 1; i < len(lookups); i++ {
+					if lookups[i].index != lookups[j].index {
+						j++
+						lookups[j] = lookups[i]
+					} else {
+						lookups[j].mask |= lookups[i].mask
+						lookups[j].randomShift = min(lookups[j].randomShift, lookups[i].randomShift)
+						lookups[j].autoZWNJ = lookups[j].autoZWNJ && lookups[i].autoZWNJ
+						lookups[j].autoZWJ = lookups[j].autoZWJ && lookups[i].autoZWJ
+					}
+				}
+				lookups = lookups[:j+1]
+			}
+			last = len(lookups)
+			if stageIndex < len(mb.stages[t]) && mb.stages[t][stageIndex].index == stage {
+				m.stages[t] = append(m.stages[t], stageMap{last, mb.stages[t][stageIndex].pause})
+				stageIndex++
+			}
+		}
+		m.lookups[t] = lookups
+	}
+}
+
+func ctz(v uint32) uint {
+	if v == 0 {
+		return 32
+	}
+	n := uint(0)
+	for v&1 == 0 {
+		v >>= 1
+		n++
+	}
+	return n
+}

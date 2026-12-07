@@ -70,20 +70,34 @@ Rule from Josh: if the Go standard library has it, use it. PNG, JPEG
 and image/gif; radlib adds only what they lack.
 
 Done: image/webp, font/woff, regex bytecode VM, image/apng,
-image/gifanim, image/exif, image/jpegmeta (see the table above).
+image/gifanim, image/exif, image/jpegmeta (see the table above), and
+font/shape without the Indic-family shapers.
+
+### font/shape notes
+
+- A port of HarfBuzz main's OpenType shaper (MIT; notice in shape.go),
+  checked against HarfBuzz's test/shape/data/in-house tests with their
+  expected output (not against uharfbuzz, whose bundled HarfBuzz 15 differs
+  from main on ranged feature masks and a few other details): 4,482 of 5,288
+  match. The comparison harness was a throwaway (a Go command reading test
+  cases, a Python driver parsing the .tests files); rebuild it from the
+  HarfBuzz checkout when needed.
+- Pipeline, buffer limits, random feature RNG, language-tag tables
+  (langtags.go from hb-ot-tag-table.hh via gentags.go) and Arabic tables
+  (arabic_table.go via genarabic.go) follow HarfBuzz exactly.
+- Ported shapers: default, Arabic (+ Syriac, N'Ko, Mongolian joining,
+  stch, fallback forms via synthesized lookups), Hebrew, Thai/Lao, Hangul.
 
 Next, in order:
-1. **image/icc**: ICC profile parsing and transforms to sRGB (matrix/TRC
-   and LUT-based v2/v4 profiles), for JPEG/PNG/WebP embedded profiles.
-   Verify against LittleCMS through Pillow's ImageCms.
-2. **font/shape**: OpenType shaper on font/sfnt: GSUB (all lookup types),
-   GPOS (all lookup types incl. mark-to-base/mark, cursive), script and
-   language selection, Arabic joining, kern fallback. Verify against
-   HarfBuzz (uharfbuzz) glyph ids, clusters, advances and offsets on the
-   installed fonts. radui-go's text layer waits for it.
-3. **font/color**: COLR v0/v1 + CPAL, CBDT/CBLC, sbix (PNG bytes plus
+1. **font/shape shapers**: Indic, Khmer, Myanmar, USE (Ragel machines and
+   category tables from HarfBuzz), then Arabic PUA fonts and cross-stream
+   kern.
+2. **font/color**: COLR v0/v1 + CPAL, CBDT/CBLC, sbix (PNG bytes plus
    metrics). font/sfnt must accept bitmap-only fonts such as
    NotoColorEmoji (today it requires glyf/loca or CFF).
+3. **image/icc**: ICC profile parsing and transforms to sRGB (matrix/TRC
+   and LUT-based v2/v4 profiles), for JPEG/PNG/WebP embedded profiles.
+   Verify against LittleCMS through Pillow's ImageCms.
 4. **image/avif**: later.
 
 Known gaps: image/jpeg cannot decode arithmetic-coded or 12-bit JPEGs

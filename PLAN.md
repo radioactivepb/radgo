@@ -31,7 +31,6 @@ framebuffer, or eventually the widget toolkit.
 | --- | --- |
 | `platform/wayland` | Pure-Go Wayland client: wire protocol over a Unix socket, fd passing, shm buffers (via `radlib-go/memfd`), `wl_compositor`, `xdg-shell`, `wl_seat`, keyboard, pointer, `wl_output`, and later fractional scale, cursor shape, clipboard and decorations. |
 | `platform/wayland/xkb` | Our own XKB keymap text parser: keycodes to keysyms, modifier state, UTF-8 output. `xkb/compose` reads X11 Compose tables. (Done, from RadTerm.) |
-| `platform/xkb` | Our own XKB keymap text parser: keycodes to keysyms, modifier state, UTF-8 output. Checked against libxkbcommon on several layouts. Being replaced by `platform/wayland/xkb`; `window` still uses this one until it is ported. |
 | `platform/darwin` | Objective-C runtime bridge on top of `radlib-go/ffi` (dynamic imports plus assembly trampolines for `objc_msgSend`), then `NSApplication`, `NSWindow` and an `NSView` that shows a CPU-drawn bitmap through CoreGraphics. |
 | `window` | One cross-platform API over both platforms. Apps never import `platform/...`. |
 | `gfx` | CPU rasterizer drawing into a premultiplied 32-bit framebuffer: paths, fills (non-zero and even-odd), strokes (joins, caps, dashes later), anti-aliasing, clipping, affine transforms, image blitting. |

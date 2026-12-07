@@ -2,10 +2,8 @@
 
 package window
 
-import "git.radon.win/radon/radui-go/platform/xkb"
-
 // keyFromKeysym maps a base-level keysym to a Key.
-func keyFromKeysym(s xkb.Keysym) Key {
+func keyFromKeysym(s uint32) Key {
 	switch {
 	case s >= 'a' && s <= 'z':
 		return KeyA + Key(s-'a')
@@ -26,7 +24,7 @@ func keyFromKeysym(s xkb.Keysym) Key {
 	return KeyUnknown
 }
 
-var keysymKeys = map[xkb.Keysym]Key{
+var keysymKeys = map[uint32]Key{
 	' ': KeySpace, '\'': KeyApostrophe, ',': KeyComma, '-': KeyMinus, '.': KeyPeriod,
 	'/': KeySlash, ';': KeySemicolon, '=': KeyEqual, '[': KeyLeftBracket, '\\': KeyBackslash,
 	']': KeyRightBracket, '`': KeyGrave,

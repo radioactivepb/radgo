@@ -1,6 +1,6 @@
 //go:build ignore
 
-// gen_keysyms builds keysyms_table.go from the X.Org keysym headers:
+// gen_keysyms builds keysyms.go from the X.Org keysym headers:
 //
 //	go run gen_keysyms.go /usr/include/X11/{keysymdef,XF86keysym,Sunkeysym,DECkeysym,HPkeysym}.h
 //
@@ -16,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -87,30 +86,30 @@ func main() {
 		b.WriteString(n)
 	}
 	b.WriteString("\npackage xkb\n\n")
-	// Names in header order; the first name for a value is canonical.
-	b.WriteString("// keysymTable lists every named keysym in header order.\nvar keysymTable = [...]keysymEntry{\n")
+	b.WriteString("// keysymByName maps every keysym name to its value.\nvar keysymByName = map[string]uint32{\n")
 	for _, e := range all {
-		fmt.Fprintf(&b, "\t{%q, %#x, %#x},\n", e.name, e.sym, e.ucs)
+		fmt.Fprintf(&b, "\t%q: %#x,\n", e.name, e.sym)
+	}
+	b.WriteString("}\n\n")
+	// keysymRune covers keysyms outside Latin-1 and the Unicode range that
+	// type a character; the first mapping listed for a value wins.
+	b.WriteString("// keysymRune maps legacy keysyms to the character they type.\nvar keysymRune = map[uint32]rune{\n")
+	done := map[uint32]bool{}
+	for _, e := range all {
+		if e.ucs == 0 || done[e.sym] || (e.sym >= 0x20 && e.sym <= 0x7e) || (e.sym >= 0xa0 && e.sym <= 0xff) || e.sym >= 0x01000100 {
+			continue
+		}
+		done[e.sym] = true
+		fmt.Fprintf(&b, "\t%#x: %#x,\n", e.sym, e.ucs)
 	}
 	b.WriteString("}\n")
-
-	// Count distinct values for documentation only.
-	vals := map[uint32]bool{}
-	for _, e := range all {
-		vals[e.sym] = true
-	}
-	keys := make([]int, 0, len(vals))
-	for v := range vals {
-		keys = append(keys, int(v))
-	}
-	sort.Ints(keys)
-	fmt.Fprintf(&b, "\n// %d names for %d distinct keysyms.\n", len(all), len(keys))
+	fmt.Fprintf(&b, "\n// %d names.\n", len(all))
 
 	src, err := format.Source(b.Bytes())
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := os.WriteFile("keysyms_table.go", src, 0o644); err != nil {
+	if err := os.WriteFile("keysyms.go", src, 0o644); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -11,7 +11,8 @@ import (
 	"git.radon.win/radon/radlib-go/memfd"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/platform/wayland"
-	"git.radon.win/radon/radui-go/platform/xkb"
+	"git.radon.win/radon/radui-go/platform/wayland/xkb"
+	"git.radon.win/radon/radui-go/platform/wayland/xkb/compose"
 )
 
 func newBackend(a *App) (backend, error) { return newWayland(a) }
@@ -39,7 +40,9 @@ type wlBackend struct {
 
 	// Keyboard.
 	keymap      *xkb.Keymap
-	xstate      *xkb.State
+	compose     *compose.State // nil without a Compose table
+	xmods       uint32         // real modifiers from wl_keyboard.modifiers
+	xgroup      uint32
 	kbFocus     *wlWindow
 	mods        Mods
 	repeatRate  int32
@@ -594,7 +597,12 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 		if err != nil {
 			return
 		}
-		b.keymap, b.xstate = km, xkb.NewState(km)
+		b.keymap = km
+		if b.compose == nil {
+			if t, err := compose.Load(); err == nil {
+				b.compose = t.NewState()
+			}
+		}
 	}
 	k.OnEnter = func(_, surf uint32, _ []uint32) {
 		if ww := b.windows[surf]; ww != nil {
@@ -609,28 +617,17 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 			b.app.push(FocusEvent{ww.w, false})
 		}
 		b.kbFocus, b.repeatCode = nil, 0
+		b.compose.Reset()
 	}
 	k.OnModifiers = func(_, dep, lat, loc, group uint32) {
-		if b.xstate == nil {
-			return
-		}
-		b.xstate.UpdateMask(dep, lat, loc, group)
+		b.xmods, b.xgroup = (dep|lat|loc)&0xff, group
 		b.mods = 0
-		for _, m := range []struct {
-			names []string
-			mod   Mods
-		}{
-			{[]string{"Shift"}, ModShift}, {[]string{"Control"}, ModCtrl},
-			{[]string{"Alt", "Mod1"}, ModAlt}, {[]string{"Super", "Mod4"}, ModSuper},
-			{[]string{"Lock"}, ModCapsLock}, {[]string{"NumLock", "Mod2"}, ModNumLock},
+		for bit, m := range map[uint32]Mods{
+			xkb.ModShift: ModShift, xkb.ModControl: ModCtrl, xkb.ModMod1: ModAlt,
+			xkb.ModMod4: ModSuper, xkb.ModLock: ModCapsLock, xkb.ModMod2: ModNumLock,
 		} {
-			for _, n := range m.names {
-				if b.keymap.ModIndex(n) >= 0 {
-					if b.xstate.ModActive(n) {
-						b.mods |= m.mod
-					}
-					break
-				}
+			if b.xmods&bit != 0 {
+				b.mods |= m
 			}
 		}
 	}
@@ -643,7 +640,7 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 		code := key + 8
 		pressed := state == wayland.KeyPressed
 		b.keyEvent(ww, code, pressed, false)
-		if pressed && b.keymap != nil && b.keymap.Repeats(code) && b.repeatRate > 0 {
+		if pressed && b.keymap != nil && b.repeats(code) && b.repeatRate > 0 {
 			b.repeatCode = code
 			b.repeatNext = time.Now().Add(time.Duration(b.repeatDelay) * time.Millisecond)
 		} else if !pressed && code == b.repeatCode {
@@ -652,19 +649,50 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 	}
 }
 
+// keyEvent reports a key and, for presses, the text it types after Caps
+// Lock and Compose (dead keys) are applied. code is an XKB keycode.
 func (b *wlBackend) keyEvent(ww *wlWindow, code uint32, pressed, repeat bool) {
 	key := KeyUnknown
+	var base uint32
 	if b.keymap != nil {
-		if syms := b.keymap.KeySyms(code, 0, b.xstate.Group()); len(syms) > 0 {
-			key = keyFromKeysym(syms[0])
-		}
+		base, _ = b.keymap.Lookup(code-8, b.xgroup, 0)
+		key = keyFromKeysym(base)
 	}
 	b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code - 8, Pressed: pressed, Repeat: repeat, Mods: b.mods})
-	if pressed && b.xstate != nil {
-		if t := b.xstate.Text(code); t != "" && printable(t) {
-			b.app.push(TextEvent{ww.w, t})
+	if !pressed || b.keymap == nil || xkb.IsModifier(base) {
+		return
+	}
+	sym, consumed := b.keymap.Lookup(code-8, b.xgroup, b.xmods)
+	if b.xmods&xkb.ModLock != 0 && consumed&xkb.ModLock == 0 {
+		sym = xkb.ToUpper(sym)
+	}
+	// Ctrl or Alt combinations are shortcuts, not text, unless the key's
+	// type used those modifiers to pick its level (AltGr on some layouts).
+	if b.xmods&^consumed&(xkb.ModControl|xkb.ModMod1|xkb.ModMod4) != 0 {
+		return
+	}
+	text := ""
+	if !repeat || !b.compose.Active() {
+		switch res, s := b.compose.Feed(sym); res {
+		case compose.Composing, compose.Cancelled:
+			return
+		case compose.Composed:
+			text = s
+		default:
+			if r := xkb.Rune(sym); r != 0 {
+				text = string(r)
+			}
 		}
 	}
+	if text != "" && printable(text) {
+		b.app.push(TextEvent{ww.w, text})
+	}
+}
+
+// repeats reports whether a key auto-repeats: everything but modifiers.
+func (b *wlBackend) repeats(code uint32) bool {
+	sym, _ := b.keymap.Lookup(code-8, b.xgroup, 0)
+	return sym != 0 && !xkb.IsModifier(sym)
 }
 
 func printable(s string) bool {

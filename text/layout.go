@@ -1,6 +1,7 @@
 package text
 
 import (
+	"math"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -86,16 +87,16 @@ func (f *Face) Layout(s string, o Options) *Layout {
 		spacing = 1
 	}
 	y := 0.0
+	pi := 0 // paragraph of the current line; lines and paragraphs both run forward
 	for i, se := range lines {
 		ln := Line{Start: se[0], End: se[1], Ascent: m.Ascent, Descent: m.Descent}
-		for _, p := range paras {
-			if se[0] >= p.Start && se[0] < p.End {
-				ln.RTL = p.Level&1 == 1
-				break
-			}
+		for pi+1 < len(paras) && se[0] >= paras[pi].End {
+			pi++
 		}
-		if se[0] == len(s) && len(paras) > 0 && se[0] > 0 {
-			ln.RTL = paras[len(paras)-1].Level&1 == 1
+		// An empty last line, after a final line separator, takes the
+		// direction of the paragraph before it.
+		if len(paras) > 0 && (se[0] < paras[pi].End || se[0] == len(s) && se[0] > 0) {
+			ln.RTL = paras[pi].Level&1 == 1
 		}
 		vis := trimNewline(s, se[0], se[1])
 		ink := trimSpace(s, se[0], vis)
@@ -179,26 +180,28 @@ func breakLines(f *Face, s string, maxWidth float64) [][2]int {
 		end := pos + len(seg.Text)
 		segStart := pos
 		if maxWidth > 0 {
-			full := f.Advance(seg.Text)
-			ink := f.Advance(s[pos:trimSpace(s, pos, trimNewline(s, pos, end))])
-			if pos > start && w+ink > maxWidth {
+			inkEnd := trimSpace(s, pos, trimNewline(s, pos, end))
+			ink := f.Advance(s[pos:inkEnd])
+			// White space never starts a line: it hangs off the end of the
+			// one before, however far past the edge that already is.
+			if pos > start && pos < inkEnd && w+ink > maxWidth {
 				out = append(out, [2]int{start, pos})
 				start, w = pos, 0
 			}
 			// A single segment wider than the line is broken between
-			// grapheme clusters.
+			// grapheme clusters. Each pass measures only about a line's
+			// worth of it, so a megabyte with no break opportunity (a
+			// data URL, say) still wraps in linear time.
 			for pos == start && ink > maxWidth {
-				cut := fitGraphemes(f, s[pos:end], maxWidth)
-				if cut >= len(s[pos:end]) {
-					break
+				cut := fitGraphemes(f, s[pos:inkEnd], maxWidth)
+				if cut >= inkEnd-pos {
+					break // what is left fits, or is one cluster
 				}
 				out = append(out, [2]int{start, pos + cut})
 				pos += cut
 				start = pos
-				full = f.Advance(s[pos:end])
-				ink = f.Advance(s[pos:trimSpace(s, pos, trimNewline(s, pos, end))])
 			}
-			w += full
+			w += f.Advance(s[pos:end])
 		}
 		pos = end
 		if seg.Mandatory && (pos < len(s) || trimNewline(s, segStart, pos) != pos) {
@@ -215,12 +218,62 @@ func breakLines(f *Face, s string, maxWidth float64) [][2]int {
 // fitGraphemes returns the byte length of the longest run of whole
 // grapheme clusters at the start of s that fits in w, at least one.
 func fitGraphemes(f *Face, s string, w float64) int {
-	n := 0
-	for g := range segment.Graphemes(s) {
-		if n > 0 && f.Advance(s[:n+len(g)]) > w {
+	// Shape a block of clusters at a time and stop at the first block
+	// that overflows, so the cost depends on what fits, not on len(s).
+	const block = 64
+	var fit []int // ends of the clusters that fit, in order
+	pos, x := 0, 0.0
+measure:
+	for pos < len(s) {
+		var ends []int
+		end := pos
+		for g := range segment.Graphemes(s[pos:]) {
+			end += len(g)
+			ends = append(ends, end)
+			if len(ends) == block {
+				break
+			}
+		}
+		run := f.shape(s, pos, end, false, nil)
+		k := 0
+		for _, e := range ends {
+			for k < len(run.Glyphs) && run.Glyphs[k].Cluster < e {
+				k++
+			}
+			adv := run.Advance
+			if k < len(run.Glyphs) {
+				adv = run.Glyphs[k].X
+			}
+			if len(fit) > 0 && x+adv > w {
+				break measure
+			}
+			fit = append(fit, e)
+		}
+		x += run.Advance
+		pos = end
+	}
+	if len(fit) == 0 {
+		return len(s)
+	}
+	// The running total leaves out kerning across block edges and counts
+	// the kern after the last cluster, so it can be a cluster off either
+	// way. Settle it with exact measurements of the prefix.
+	n := fit[len(fit)-1]
+	if f.Advance(s[:n]) > w {
+		for len(fit) > 1 {
+			fit = fit[:len(fit)-1]
+			if n = fit[len(fit)-1]; f.Advance(s[:n]) <= w {
+				break
+			}
+		}
+		return n
+	}
+	for n < len(s) {
+		next := n + segment.FirstGrapheme(s[n:])
+		if f.Advance(s[:next]) > w {
 			break
 		}
-		n += len(g)
+		n = next
 	}
 	return n
 }
@@ -230,7 +283,9 @@ func (f *Face) truncate(s string, o Options) string {
 	if i := strings.IndexAny(s, "\r\n  \u0085"); i >= 0 {
 		s = s[:i] + "…"
 	}
-	if f.Advance(s) <= o.MaxWidth {
+	// Measure only as much as could fit: a window title or a label may
+	// be handed a megabyte of text, and this runs on every redraw.
+	if n := fitGraphemes(f, s, o.MaxWidth); n >= len(s) && f.Advance(s) <= o.MaxWidth {
 		return s
 	}
 	s = strings.TrimSuffix(s, "…")
@@ -326,9 +381,30 @@ func (l *Layout) Index(x, y float64) int {
 	}
 	vis := trimNewline(l.Text, ln.Start, ln.End)
 	lineEnd := vis
+	// The caret position of every offset on the line, found in one pass
+	// over its glyphs; asking caret() per cluster is quadratic on a long
+	// line.
+	xs := make([]float64, lineEnd-ln.Start+1)
+	for i := range xs {
+		xs[i] = math.NaN()
+	}
+	for _, r := range ln.Runs {
+		for _, g := range r.Glyphs {
+			if k := g.Cluster - ln.Start; k >= 0 && k < len(xs) && math.IsNaN(xs[k]) {
+				xs[k] = ln.X + r.X + g.X
+				if r.RTL {
+					xs[k] += g.Advance
+				}
+			}
+		}
+	}
+	lineEdge, _, _ := ln.caret(-1) // no glyph is at -1: the end of the line
 	best, bestD := ln.Start, -1.0
 	try := func(i int) {
-		cx, _, _ := ln.caret(i)
+		cx := xs[i-ln.Start]
+		if math.IsNaN(cx) {
+			cx = lineEdge
+		}
 		d := cx - x
 		if d < 0 {
 			d = -d

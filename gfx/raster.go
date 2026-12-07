@@ -54,6 +54,11 @@ func (r *rasterizer) line(p0, p1 Point) {
 	}
 	ox, oy := float64(r.box.Min.X), float64(r.box.Min.Y)
 	x0, y0, x1, y1 := p0.X-ox, p0.Y-oy, p1.X-ox, p1.Y-oy
+	// Coordinates far beyond any surface are pulled in to where the
+	// arithmetic below cannot overflow (1e300 - -1e300 is infinite, and
+	// 0 times that is NaN). A pixel is not resolvable out there anyway.
+	const far = 1 << 30
+	x0, y0, x1, y1 = clamp(x0, -far, far), clamp(y0, -far, far), clamp(x1, -far, far), clamp(y1, -far, far)
 	if y0 == y1 || (y0 >= float64(r.h) && y1 >= float64(r.h)) || (y0 <= 0 && y1 <= 0) {
 		return
 	}
@@ -100,6 +105,11 @@ func (r *rasterizer) edge(x0, y0, x1, y1 float64) {
 	if y0 > y1 {
 		x0, y0, x1, y1 = x1, y1, x0, y0
 		dir = -1
+	}
+	// An edge this flat covers nothing visible, and dividing by its
+	// height could overflow.
+	if !(y1-y0 > 1e-9) {
+		return
 	}
 	dxdy := (x1 - x0) / (y1 - y0)
 	ystart := int(math.Max(0, math.Floor(y0)))

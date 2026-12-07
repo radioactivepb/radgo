@@ -119,3 +119,66 @@ func TestCSDLongTitle(t *testing.T) {
 		f.Close()
 	}
 }
+
+// A drag that starts over the content and ends outside it (over the title
+// bar, the border, or off the window altogether) still delivers its moves
+// and its release to the app.
+func TestDragLeavesContent(t *testing.T) {
+	for _, csd := range []bool{true, false} {
+		app := &App{}
+		w := &Window{width: 300, height: 200, scale: 1}
+		ww := &wlWindow{w: w, b: &wlBackend{app: app}, csd: csd}
+		b := ww.b
+		move := func(x, y float64) { b.ptrX, b.ptrY = x, y; ww.pointerMoved() }
+		ox, oy := float64(ww.marginW()), float64(ww.marginW()+ww.titleH())
+
+		move(ox+50, oy+50)
+		ww.pointerButton(1, wayland.BtnLeft, true)
+		move(ox+50, oy-5) // the title bar, or above the window
+		move(-40, -40)    // well outside
+		ww.pointerButton(2, wayland.BtnLeft, false)
+
+		var kinds []string
+		for _, e := range app.queue {
+			switch e := e.(type) {
+			case PointerEvent:
+				kinds = append(kinds, map[PointerKind]string{PointerEnter: "enter", PointerMove: "move", PointerLeave: "leave"}[e.Kind])
+			case ButtonEvent:
+				if e.Pressed {
+					kinds = append(kinds, "down")
+				} else {
+					kinds = append(kinds, "up")
+					if e.X != -40-ox || e.Y != -40-oy {
+						t.Errorf("csd=%v: release at %v,%v", csd, e.X, e.Y)
+					}
+				}
+			default:
+				kinds = append(kinds, "other")
+			}
+		}
+		want := []string{"enter", "down", "move", "move", "up", "leave"}
+		if len(kinds) != len(want) {
+			t.Fatalf("csd=%v: events %v, want %v", csd, kinds, want)
+		}
+		for i := range want {
+			if kinds[i] != want[i] {
+				t.Fatalf("csd=%v: events %v, want %v", csd, kinds, want)
+			}
+		}
+		if ww.inContent || ww.grab != 0 {
+			t.Errorf("csd=%v: still in content after the drag", csd)
+		}
+
+		// A press on the title bar is not the app's, nor is its release.
+		if csd {
+			app.queue = nil
+			move(ox+50, oy-5)
+			ww.press = partNone
+			ww.pointerButton(3, wayland.BtnMiddle, true)
+			ww.pointerButton(4, wayland.BtnMiddle, false)
+			if len(app.queue) != 0 {
+				t.Errorf("title bar click reached the app: %v", app.queue)
+			}
+		}
+	}
+}

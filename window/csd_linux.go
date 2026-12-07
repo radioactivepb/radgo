@@ -122,6 +122,12 @@ func (ww *wlWindow) pointerMoved() {
 	b := ww.b
 	part, _ := ww.hit(b.ptrX, b.ptrY)
 	x, y := ww.contentPos()
+	if ww.grab > 0 {
+		// A drag that began over the content: the app follows the
+		// pointer, even outside the window, until the buttons are up.
+		b.app.push(PointerEvent{ww.w, PointerMove, x, y, b.mods})
+		return
+	}
 	if part == partContent {
 		kind := PointerMove
 		if !ww.inContent {
@@ -148,6 +154,7 @@ func (ww *wlWindow) pointerLeft() {
 		ww.b.app.push(PointerEvent{ww.w, PointerLeave, x, y, ww.b.mods})
 	}
 	ww.inContent = false
+	ww.grab = 0
 	if isButton(ww.hover) {
 		ww.w.frameReady = true
 	}

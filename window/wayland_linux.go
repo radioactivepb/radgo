@@ -266,6 +266,7 @@ type wlWindow struct {
 	maximized, fullscreen, tiled, activated bool
 	hover, press                            decoPart
 	inContent                               bool
+	grab                                    int // buttons held that went down over the content
 	lastTitleClick                          time.Time
 	minW, minH                              int
 }
@@ -722,6 +723,43 @@ func (b *wlBackend) tickRepeat() {
 
 // --- pointer ---
 
+// pointerButton routes a mouse button to the app or to the decorations.
+// While a button that went down over the content is held, the compositor
+// keeps sending this surface the pointer wherever it goes; those events,
+// the release above all, belong to the app, or a drag that leaves the
+// window would never end.
+func (ww *wlWindow) pointerButton(serial, button uint32, pressed bool) {
+	b := ww.b
+	if ww.grab == 0 && !ww.inContent {
+		ww.decoButton(serial, button, pressed)
+		return
+	}
+	var btn Button
+	switch button {
+	case wayland.BtnLeft:
+		btn = ButtonLeft
+	case wayland.BtnRight:
+		btn = ButtonRight
+	case wayland.BtnMiddle:
+		btn = ButtonMiddle
+	case wayland.BtnSide, wayland.BtnBack:
+		btn = ButtonBack
+	case wayland.BtnExtra, wayland.BtnForward:
+		btn = ButtonForward
+	default:
+		btn = ButtonOther
+	}
+	x, y := ww.contentPos()
+	b.app.push(ButtonEvent{ww.w, btn, pressed, x, y, b.mods})
+	if pressed {
+		ww.grab++
+	} else if ww.grab > 0 {
+		if ww.grab--; ww.grab == 0 {
+			ww.pointerMoved() // the pointer may have ended up elsewhere
+		}
+	}
+}
+
 func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 	p.OnEnter = func(serial, surf uint32, x, y wayland.Fixed) {
 		ww := b.windows[surf]
@@ -749,28 +787,7 @@ func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 		if ww == nil {
 			return
 		}
-		pressed := state == wayland.ButtonPressed
-		if !ww.inContent {
-			ww.decoButton(serial, button, pressed)
-			return
-		}
-		var btn Button
-		switch button {
-		case wayland.BtnLeft:
-			btn = ButtonLeft
-		case wayland.BtnRight:
-			btn = ButtonRight
-		case wayland.BtnMiddle:
-			btn = ButtonMiddle
-		case wayland.BtnSide, wayland.BtnBack:
-			btn = ButtonBack
-		case wayland.BtnExtra, wayland.BtnForward:
-			btn = ButtonForward
-		default:
-			btn = ButtonOther
-		}
-		x, y := ww.contentPos()
-		b.app.push(ButtonEvent{ww.w, btn, pressed, x, y, b.mods})
+		ww.pointerButton(serial, button, state == wayland.ButtonPressed)
 	}
 	p.OnAxis = func(_, axis uint32, v wayland.Fixed) {
 		if axis > 1 {

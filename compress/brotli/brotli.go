@@ -1,5 +1,5 @@
-// Package brotli implements a Brotli decoder (RFC 7932) using only the Go
-// standard library.
+// Package brotli implements a Brotli encoder and decoder (RFC 7932) using
+// only the Go standard library.
 package brotli
 
 import (

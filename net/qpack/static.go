@@ -2,7 +2,7 @@
 
 package qpack
 
-import "git.radon.win/radon/radlib-go/hpack"
+import "git.radon.win/radon/radlib-go/net/hpack"
 
 // StaticTable is the QPACK static table, indexed from 0.
 var StaticTable = [...]hpack.HeaderField{

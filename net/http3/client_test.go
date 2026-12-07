@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radlib-go/quic"
+	"git.radon.win/radon/radlib-go/net/quic"
 )
 
 // TestLive runs against an HTTP/3 server named by H3_TEST_ADDR.

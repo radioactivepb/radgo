@@ -10,7 +10,7 @@ package idna
 import (
 	"strings"
 
-	"git.radon.win/radon/radlib-go/punycode"
+	"git.radon.win/radon/radlib-go/net/punycode"
 	"git.radon.win/radon/radlib-go/unicode/bidi"
 	"git.radon.win/radon/radlib-go/unicode/norm"
 )

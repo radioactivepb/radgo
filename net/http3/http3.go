@@ -1,4 +1,4 @@
-// Package http3 is an HTTP/3 client (RFC 9114) over radlib-go/quic. It
+// Package http3 is an HTTP/3 client (RFC 9114) over radlib-go/net/quic. It
 // keeps header fields in the order given and returns them in the order
 // received.
 package http3
@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"sync"
 
-	"git.radon.win/radon/radlib-go/qpack"
-	"git.radon.win/radon/radlib-go/quic"
+	"git.radon.win/radon/radlib-go/net/qpack"
+	"git.radon.win/radon/radlib-go/net/quic"
 )
 
 // HTTP/3 error codes (RFC 9114 8.1).

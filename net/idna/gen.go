@@ -2,7 +2,7 @@
 
 // gen.go writes tables.go from the Unicode IDNA mapping data.
 //
-//	../internal/ucd/fetch.sh /tmp/ucd
+//	../../internal/ucd/fetch.sh /tmp/ucd
 //	go run gen.go -ucd /tmp/ucd
 package main
 

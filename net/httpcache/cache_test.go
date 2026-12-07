@@ -1,0 +1,344 @@
+package httpcache
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+type clock struct {
+	mu   sync.Mutex
+	base time.Time
+	off  time.Duration
+}
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.base.Add(c.off)
+}
+
+func (c *clock) advance(d time.Duration) {
+	c.mu.Lock()
+	c.off += d
+	c.mu.Unlock()
+}
+
+type env struct {
+	t     *testing.T
+	srv   *httptest.Server
+	tr    *Transport
+	clk   *clock
+	hits  atomic.Int32
+	conds atomic.Int32
+}
+
+// newEnv starts a server whose handler h also sees the fake clock.
+func newEnv(t *testing.T, store Store, h func(e *env, w http.ResponseWriter, r *http.Request)) *env {
+	e := &env{t: t, clk: &clock{base: time.Now().Truncate(time.Second)}}
+	e.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e.hits.Add(1)
+		if r.Header.Get("If-None-Match") != "" || r.Header.Get("If-Modified-Since") != "" {
+			e.conds.Add(1)
+		}
+		w.Header().Set("Date", e.clk.now().UTC().Format(http.TimeFormat))
+		h(e, w, r)
+	}))
+	t.Cleanup(e.srv.Close)
+	if store == nil {
+		store = &MemoryStore{}
+	}
+	e.tr = &Transport{Base: e.srv.Client().Transport, Store: store, Now: e.clk.now}
+	return e
+}
+
+func (e *env) get(path string, hdr ...string) (*http.Response, string) {
+	return e.do(context.Background(), "GET", path, hdr...)
+}
+
+func (e *env) do(ctx context.Context, method, path string, hdr ...string) (*http.Response, string) {
+	e.t.Helper()
+	req, _ := http.NewRequestWithContext(ctx, method, e.srv.URL+path, nil)
+	for i := 0; i+1 < len(hdr); i += 2 {
+		req.Header.Set(hdr[i], hdr[i+1])
+	}
+	resp, err := e.tr.RoundTrip(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	return resp, string(b)
+}
+
+func etagHandler(cc string) func(e *env, w http.ResponseWriter, r *http.Request) {
+	return func(e *env, w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"v1"`)
+		w.Header().Set("Cache-Control", cc)
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(304)
+			return
+		}
+		io.WriteString(w, "body-"+strconv.Itoa(int(e.hits.Load())))
+	}
+}
+
+func TestFreshAndRevalidate(t *testing.T) {
+	e := newEnv(t, nil, etagHandler("max-age=60"))
+	_, b := e.get("/a")
+	if b != "body-1" {
+		t.Fatal(b)
+	}
+	resp, b := e.get("/a")
+	if b != "body-1" || e.hits.Load() != 1 || !strings.Contains(resp.Header.Get("Cache-Status"), "hit") {
+		t.Fatalf("expected hit: %q hits=%d %q", b, e.hits.Load(), resp.Header.Get("Cache-Status"))
+	}
+	e.clk.advance(30 * time.Second)
+	resp, _ = e.get("/a")
+	if age, _ := strconv.Atoi(resp.Header.Get("Age")); age < 30 || age > 31 {
+		t.Fatalf("Age %q", resp.Header.Get("Age"))
+	}
+	e.clk.advance(31 * time.Second)
+	resp, b = e.get("/a")
+	if b != "body-1" || e.hits.Load() != 2 || e.conds.Load() != 1 || resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Cache-Status"), "fwd-status=304") {
+		t.Fatalf("revalidation: %q hits=%d conds=%d %q", b, e.hits.Load(), e.conds.Load(), resp.Header.Get("Cache-Status"))
+	}
+	// The 304 refreshed the entry.
+	e.get("/a")
+	if e.hits.Load() != 2 {
+		t.Fatal("entry not refreshed by 304")
+	}
+	// Request max-age=0 forces validation once the entry has any age.
+	e.clk.advance(time.Second)
+	e.get("/a", "Cache-Control", "max-age=0")
+	if e.conds.Load() != 2 {
+		t.Fatal("request max-age=0 did not revalidate")
+	}
+}
+
+func TestNotStored(t *testing.T) {
+	e := newEnv(t, nil, func(e *env, w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/nostore":
+			w.Header().Set("Cache-Control", "no-store, max-age=60")
+		case "/vary-star":
+			w.Header().Set("Cache-Control", "max-age=60")
+			w.Header().Set("Vary", "*")
+		case "/plain":
+			// 200 without validators or lifetime: storable but stale.
+		}
+		io.WriteString(w, "x")
+	})
+	for _, p := range []string{"/nostore", "/vary-star", "/plain"} {
+		e.hits.Store(0)
+		e.get(p)
+		e.get(p)
+		if e.hits.Load() != 2 {
+			t.Errorf("%s: served from cache", p)
+		}
+	}
+}
+
+func TestNoCacheResponse(t *testing.T) {
+	e := newEnv(t, nil, etagHandler("no-cache"))
+	e.get("/a")
+	_, b := e.get("/a")
+	if b != "body-1" || e.conds.Load() != 1 {
+		t.Fatalf("no-cache: %q conds=%d", b, e.conds.Load())
+	}
+}
+
+func TestVary(t *testing.T) {
+	e := newEnv(t, nil, func(e *env, w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=60")
+		w.Header().Set("Vary", "Accept-Language")
+		io.WriteString(w, r.Header.Get("Accept-Language"))
+	})
+	e.get("/", "Accept-Language", "en")
+	if _, b := e.get("/", "Accept-Language", "en"); b != "en" || e.hits.Load() != 1 {
+		t.Fatal("same variant missed")
+	}
+	if _, b := e.get("/", "Accept-Language", "de"); b != "de" || e.hits.Load() != 2 {
+		t.Fatal("different variant served")
+	}
+}
+
+func TestHeuristic(t *testing.T) {
+	e := newEnv(t, nil, func(e *env, w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Last-Modified", e.clk.now().Add(-10*24*time.Hour).UTC().Format(http.TimeFormat))
+		io.WriteString(w, "x")
+	})
+	e.get("/")
+	e.clk.advance(23 * time.Hour)
+	e.get("/")
+	if e.hits.Load() != 1 {
+		t.Fatal("heuristic freshness (10% of 10 days) not applied")
+	}
+	e.clk.advance(2 * time.Hour)
+	e.get("/")
+	if e.conds.Load() != 1 {
+		t.Fatal("expected If-Modified-Since revalidation")
+	}
+}
+
+func TestUnsafeInvalidates(t *testing.T) {
+	e := newEnv(t, nil, func(e *env, w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=600")
+		if r.Method == "POST" {
+			w.Header().Set("Location", "/other")
+			w.WriteHeader(201)
+		}
+	})
+	e.get("/a")
+	e.get("/other")
+	e.do(context.Background(), "POST", "/a")
+	e.get("/a")
+	e.get("/other")
+	if e.hits.Load() != 5 {
+		t.Fatalf("hits %d", e.hits.Load())
+	}
+}
+
+func TestStaleWhileRevalidate(t *testing.T) {
+	e := newEnv(t, nil, etagHandler("max-age=1, stale-while-revalidate=60"))
+	e.get("/")
+	e.clk.advance(5 * time.Second)
+	resp, b := e.get("/")
+	if b != "body-1" || !strings.Contains(resp.Header.Get("Cache-Status"), "stale-while-revalidate") {
+		t.Fatalf("%q %q", b, resp.Header.Get("Cache-Status"))
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for e.conds.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if e.conds.Load() != 1 {
+		t.Fatal("no background revalidation")
+	}
+}
+
+func TestStaleIfError(t *testing.T) {
+	var fail atomic.Bool
+	e := newEnv(t, nil, func(e *env, w http.ResponseWriter, r *http.Request) {
+		if fail.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		w.Header().Set("ETag", `"x"`)
+		w.Header().Set("Cache-Control", "max-age=1, stale-if-error=60")
+		io.WriteString(w, "good")
+	})
+	e.get("/")
+	fail.Store(true)
+	e.clk.advance(10 * time.Second)
+	resp, b := e.get("/")
+	if b != "good" || resp.StatusCode != 200 {
+		t.Fatalf("stale-if-error: %d %q", resp.StatusCode, b)
+	}
+	e.clk.advance(2 * time.Minute)
+	resp, _ = e.get("/")
+	if resp.StatusCode != 503 {
+		t.Fatalf("past stale-if-error: %d", resp.StatusCode)
+	}
+}
+
+func TestModes(t *testing.T) {
+	e := newEnv(t, nil, etagHandler("max-age=1"))
+	req, _ := http.NewRequestWithContext(WithMode(context.Background(), ModeOnlyIfCached), "GET", e.srv.URL+"/m", nil)
+	if _, err := e.tr.RoundTrip(req); err == nil {
+		t.Fatal("only-if-cached miss should fail")
+	}
+	e.get("/m")
+	e.clk.advance(time.Hour)
+	if _, b := e.do(WithMode(context.Background(), ModeForceCache), "GET", "/m"); b != "body-1" || e.hits.Load() != 1 {
+		t.Fatal("force-cache")
+	}
+	if _, b := e.do(WithMode(context.Background(), ModeOnlyIfCached), "GET", "/m"); b != "body-1" || e.hits.Load() != 1 {
+		t.Fatal("only-if-cached hit")
+	}
+	if _, b := e.do(WithMode(context.Background(), ModeReload), "GET", "/m"); b != "body-2" || e.conds.Load() != 0 {
+		t.Fatalf("reload: %q", b)
+	}
+	if _, b := e.get("/m"); b != "body-2" {
+		t.Fatalf("reload did not store: %q", b)
+	}
+	e.do(WithMode(context.Background(), ModeNoCache), "GET", "/m")
+	if e.conds.Load() != 1 {
+		t.Fatal("no-cache mode did not revalidate")
+	}
+	e.do(WithMode(context.Background(), ModeNoStore), "GET", "/m")
+	if e.hits.Load() != 4 {
+		t.Fatalf("no-store mode: hits %d", e.hits.Load())
+	}
+}
+
+func TestAgeCalculation(t *testing.T) {
+	tr := &Transport{}
+	tr.init()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	m := &Meta{
+		Header:       http.Header{"Date": {now.Add(-10 * time.Second).Format(http.TimeFormat)}, "Age": {"100"}, "Cache-Control": {"max-age=200"}},
+		RequestTime:  now.Add(-2 * time.Second),
+		ResponseTime: now,
+	}
+	// corrected_age_value = 100 + 2 = 102 > apparent 10; plus 5s resident.
+	if got := tr.currentAge(m, now.Add(5*time.Second)); got != 107*time.Second {
+		t.Fatalf("age %v", got)
+	}
+	m.Header.Set("Cache-Control", "max-age=abc")
+	if tr.freshness(m) != 0 {
+		t.Fatal("invalid max-age must be stale")
+	}
+	m.Header.Del("Cache-Control")
+	m.Header.Set("Expires", now.Add(time.Hour).Format(http.TimeFormat))
+	if got := tr.freshness(m); got != time.Hour+10*time.Second {
+		t.Fatalf("expires lifetime %v", got)
+	}
+	m.Header.Set("Expires", "0")
+	if tr.freshness(m) != 0 {
+		t.Fatal("invalid Expires must be stale")
+	}
+}
+
+func TestDirectives(t *testing.T) {
+	h := http.Header{"Cache-Control": {`max-age=60, private="set-cookie, x", no-cache`, "max-age=30, Must-Revalidate"}}
+	d := parseCacheControl(h)
+	if v, _ := d.seconds("max-age"); v != 30*time.Second || d["private"] != "set-cookie, x" || !d.has("no-cache") || !d.has("must-revalidate") {
+		t.Fatalf("%v", d)
+	}
+}
+
+func TestDiskStore(t *testing.T) {
+	dir := t.TempDir()
+	e := newEnv(t, &DiskStore{Dir: dir, MaxBytes: 8 << 10}, etagHandler("max-age=60"))
+	e.get("/a")
+	if _, b := e.get("/a"); b != "body-1" || e.hits.Load() != 1 {
+		t.Fatal("disk hit")
+	}
+	e.clk.advance(2 * time.Minute)
+	if _, b := e.get("/a"); b != "body-1" || e.conds.Load() != 1 {
+		t.Fatal("disk revalidate")
+	}
+	// A fresh store on the same directory sees the entry.
+	e.tr = &Transport{Base: e.tr.Base, Store: &DiskStore{Dir: dir, MaxBytes: 8 << 10}, Now: e.clk.now}
+	if _, b := e.get("/a"); b != "body-1" || e.hits.Load() != 2 {
+		t.Fatal("persisted entry")
+	}
+	// Eviction keeps the directory under its limit.
+	for i := 0; i < 50; i++ {
+		e.get("/p" + strconv.Itoa(i))
+	}
+	ds := e.tr.Store.(*DiskStore)
+	ds.mu.Lock()
+	size := ds.size
+	ds.mu.Unlock()
+	if size > 8<<10 {
+		t.Fatalf("disk store at %d bytes", size)
+	}
+}

@@ -1,0 +1,534 @@
+// Package httpcache is a private HTTP cache (RFC 9111) as an
+// http.RoundTripper. It stores responses to GET requests, serves them while
+// fresh, revalidates stale ones with conditional requests, honours Vary,
+// stale-while-revalidate and stale-if-error (RFC 5861), invalidates on
+// unsafe methods, and supports the Fetch Standard's cache modes per
+// request. Every response it returns carries a Cache-Status field
+// (RFC 9211).
+package httpcache
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Mode is a Fetch Standard request cache mode.
+type Mode int
+
+const (
+	ModeDefault      Mode = iota
+	ModeNoStore           // bypass the cache entirely
+	ModeReload            // don't use the cache, but store the response
+	ModeNoCache           // always revalidate a stored response
+	ModeForceCache        // use a stored response however stale
+	ModeOnlyIfCached      // use a stored response or fail with 504
+)
+
+type modeKey struct{}
+
+// WithMode returns a context that makes requests use mode.
+func WithMode(ctx context.Context, mode Mode) context.Context {
+	return context.WithValue(ctx, modeKey{}, mode)
+}
+
+func modeOf(req *http.Request) Mode {
+	if m, ok := req.Context().Value(modeKey{}).(Mode); ok {
+		return m
+	}
+	return ModeDefault
+}
+
+// CacheStatusName is the cache name used in Cache-Status fields.
+const CacheStatusName = "radlib"
+
+// Transport is a caching http.RoundTripper.
+type Transport struct {
+	// Base sends requests to the network. Default http.DefaultTransport.
+	Base http.RoundTripper
+	// Store holds entries. Default a 64 MiB MemoryStore.
+	Store Store
+	// MaxEntryBytes is the largest body stored. Default 8 MiB.
+	MaxEntryBytes int64
+	// HeuristicFraction is the share of (Date - Last-Modified) used as
+	// freshness when a response has no explicit lifetime. Default 0.1;
+	// the result is capped at HeuristicMax (default 7 days).
+	HeuristicFraction float64
+	HeuristicMax      time.Duration
+	// Now returns the current time. Default time.Now.
+	Now func() time.Time
+
+	once     sync.Once
+	inflight sync.Map // background revalidations by key
+}
+
+func (t *Transport) init() {
+	t.once.Do(func() {
+		if t.Base == nil {
+			t.Base = http.DefaultTransport
+		}
+		if t.Store == nil {
+			t.Store = &MemoryStore{}
+		}
+		if t.MaxEntryBytes <= 0 {
+			t.MaxEntryBytes = 8 << 20
+		}
+		if t.HeuristicFraction <= 0 {
+			t.HeuristicFraction = 0.1
+		}
+		if t.HeuristicMax <= 0 {
+			t.HeuristicMax = 7 * 24 * time.Hour
+		}
+		if t.Now == nil {
+			t.Now = time.Now
+		}
+	})
+}
+
+// Key returns the cache key of a request: the URL without its fragment.
+func Key(u *url.URL) string {
+	c := *u
+	c.Fragment = ""
+	c.RawFragment = ""
+	return c.String()
+}
+
+var errOnlyIfCached = errors.New("httpcache: only-if-cached and nothing stored")
+
+// RoundTrip implements http.RoundTripper.
+func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
+	t.init()
+	mode := modeOf(req)
+	key := Key(req.URL)
+	if req.Method != "GET" && req.Method != "HEAD" {
+		resp, err := t.Base.RoundTrip(req)
+		if err == nil && !safeMethod(req.Method) && resp.StatusCode < 400 {
+			t.invalidate(req.URL, resp)
+		}
+		if err == nil {
+			setStatus(resp, "fwd=method")
+		}
+		return resp, err
+	}
+	reqCC := parseCacheControl(req.Header)
+	if req.Header.Get("Range") != "" || mode == ModeNoStore || reqCC.has("no-store") {
+		resp, err := t.Base.RoundTrip(req)
+		if err == nil {
+			setStatus(resp, "fwd=bypass")
+		}
+		return resp, err
+	}
+	if mode == ModeDefault {
+		switch {
+		case reqCC.has("no-cache"), len(reqCC) == 0 && strings.Contains(strings.ToLower(req.Header.Get("Pragma")), "no-cache"):
+			mode = ModeNoCache
+		case reqCC.has("only-if-cached"):
+			mode = ModeOnlyIfCached
+		}
+	}
+
+	var meta *Meta
+	var body io.ReadCloser
+	if mode != ModeReload {
+		m, b, err := t.Store.Get(key)
+		if err == nil {
+			if varyMatches(m, req) {
+				meta, body = m, b
+			} else {
+				b.Close()
+			}
+		}
+	}
+	if meta == nil {
+		if mode == ModeOnlyIfCached {
+			return nil, errOnlyIfCached
+		}
+		return t.fetch(req, key, nil, "fwd=miss")
+	}
+
+	now := t.Now()
+	age := t.currentAge(meta, now)
+	lifetime := t.freshness(meta)
+	respCC := parseCacheControl(meta.Header)
+	fresh := age < lifetime
+	if fresh {
+		if ma, ok := reqCC.seconds("max-age"); ok && age > ma {
+			fresh = false
+		}
+		if mf, ok := reqCC.seconds("min-fresh"); ok && lifetime-age < mf {
+			fresh = false
+		}
+	}
+	mustValidate := respCC.has("no-cache")
+	staleOK := false
+	if !fresh && !respCC.has("must-revalidate") {
+		if ms, ok := reqCC["max-stale"]; ok {
+			if ms == "" {
+				staleOK = true
+			} else if d, ok := parseSeconds(ms); ok && age-lifetime <= d {
+				staleOK = true
+			}
+		}
+	}
+
+	switch {
+	case mode == ModeForceCache || mode == ModeOnlyIfCached:
+		return t.serve(req, meta, body, age, "hit"), nil
+	case mode == ModeNoCache || mustValidate:
+		return t.revalidate(req, key, meta, body)
+	case fresh || staleOK:
+		return t.serve(req, meta, body, age, "hit"), nil
+	}
+	// Stale: within stale-while-revalidate, serve now and refresh in the
+	// background.
+	if swr, ok := respCC.seconds("stale-while-revalidate"); ok && age-lifetime <= swr {
+		t.backgroundRevalidate(req, key, meta)
+		return t.serve(req, meta, body, age, "hit; detail=stale-while-revalidate"), nil
+	}
+	return t.revalidate(req, key, meta, body)
+}
+
+func safeMethod(m string) bool {
+	switch m {
+	case "GET", "HEAD", "OPTIONS", "TRACE":
+		return true
+	}
+	return false
+}
+
+// invalidate removes entries for the target URI and for same-origin
+// Location and Content-Location (RFC 9111 4.4).
+func (t *Transport) invalidate(u *url.URL, resp *http.Response) {
+	t.Store.Delete(Key(u))
+	for _, h := range []string{"Location", "Content-Location"} {
+		if v := resp.Header.Get(h); v != "" {
+			if lu, err := u.Parse(v); err == nil && lu.Scheme == u.Scheme && lu.Host == u.Host {
+				t.Store.Delete(Key(lu))
+			}
+		}
+	}
+}
+
+func setStatus(resp *http.Response, s string) {
+	resp.Header.Set("Cache-Status", CacheStatusName+"; "+s)
+}
+
+// currentAge implements RFC 9111 4.2.3.
+func (t *Transport) currentAge(m *Meta, now time.Time) time.Duration {
+	ageValue := time.Duration(0)
+	if v, ok := parseSeconds(m.Header.Get("Age")); ok {
+		ageValue = v
+	}
+	date, ok := parseHTTPDate(m.Header.Get("Date"))
+	if !ok {
+		date = m.ResponseTime
+	}
+	apparent := m.ResponseTime.Sub(date)
+	if apparent < 0 {
+		apparent = 0
+	}
+	delay := m.ResponseTime.Sub(m.RequestTime)
+	corrected := ageValue + delay
+	initial := max(apparent, corrected)
+	return initial + now.Sub(m.ResponseTime)
+}
+
+var heuristicStatus = map[int]bool{200: true, 203: true, 204: true, 206: true, 300: true, 301: true, 308: true, 404: true, 405: true, 410: true, 414: true, 501: true}
+
+// freshness implements RFC 9111 4.2.1 and 4.2.2.
+func (t *Transport) freshness(m *Meta) time.Duration {
+	cc := parseCacheControl(m.Header)
+	if cc.has("max-age") {
+		d, ok := cc.seconds("max-age")
+		if !ok {
+			return 0 // invalid max-age: stale (5.2.2.1)
+		}
+		return d
+	}
+	date, ok := parseHTTPDate(m.Header.Get("Date"))
+	if !ok {
+		date = m.ResponseTime
+	}
+	if ev := m.Header.Values("Expires"); len(ev) > 0 {
+		exp, ok := parseHTTPDate(ev[0])
+		if !ok || len(ev) > 1 {
+			return 0
+		}
+		return exp.Sub(date)
+	}
+	if heuristicStatus[m.Status] || cc.has("public") {
+		if lm, ok := parseHTTPDate(m.Header.Get("Last-Modified")); ok && lm.Before(date) {
+			d := time.Duration(float64(date.Sub(lm)) * t.HeuristicFraction)
+			return min(d, t.HeuristicMax)
+		}
+	}
+	return 0
+}
+
+func normalizeVary(vs []string) string {
+	var parts []string
+	for _, v := range vs {
+		for _, p := range strings.Split(v, ",") {
+			parts = append(parts, strings.Join(strings.Fields(p), " "))
+		}
+	}
+	return strings.Join(parts, ",")
+}
+
+func varyNames(h http.Header) ([]string, bool) {
+	var names []string
+	for _, v := range h.Values("Vary") {
+		for _, n := range strings.Split(v, ",") {
+			n = strings.ToLower(strings.TrimSpace(n))
+			if n == "*" {
+				return nil, false
+			}
+			if n != "" {
+				names = append(names, n)
+			}
+		}
+	}
+	sort.Strings(names)
+	return names, true
+}
+
+func varyMatches(m *Meta, req *http.Request) bool {
+	names, ok := varyNames(m.Header)
+	if !ok {
+		return false
+	}
+	for _, n := range names {
+		if normalizeVary(req.Header.Values(n)) != m.VaryHeader[n] {
+			return false
+		}
+	}
+	return true
+}
+
+// serve builds a response from a stored entry.
+func (t *Transport) serve(req *http.Request, m *Meta, body io.ReadCloser, age time.Duration, status string) *http.Response {
+	h := m.Header.Clone()
+	h.Set("Age", strconv.FormatInt(int64(age/time.Second), 10))
+	major, minor, ok := http.ParseHTTPVersion(m.Proto)
+	if !ok {
+		major, minor = 1, 1
+	}
+	resp := &http.Response{
+		Status:        fmt.Sprintf("%d %s", m.Status, http.StatusText(m.Status)),
+		StatusCode:    m.Status,
+		Proto:         m.Proto,
+		ProtoMajor:    major,
+		ProtoMinor:    minor,
+		Header:        h,
+		ContentLength: m.BodySize,
+		Request:       req,
+		Body:          body,
+	}
+	if req.Method == "HEAD" {
+		body.Close()
+		resp.Body = http.NoBody
+	}
+	setStatus(resp, status)
+	return resp
+}
+
+// storable reports whether a response may be stored (RFC 9111 3).
+func (t *Transport) storable(req *http.Request, resp *http.Response) bool {
+	if req.Method != "GET" || resp.StatusCode == 206 || resp.StatusCode < 200 {
+		return false
+	}
+	cc := parseCacheControl(resp.Header)
+	if cc.has("no-store") || parseCacheControl(req.Header).has("no-store") {
+		return false
+	}
+	if _, ok := varyNames(resp.Header); !ok {
+		return false
+	}
+	if cc.has("max-age") || cc.has("public") || cc.has("private") || cc.has("no-cache") || resp.Header.Get("Expires") != "" {
+		return true
+	}
+	return heuristicStatus[resp.StatusCode]
+}
+
+func (t *Transport) metaFor(req *http.Request, resp *http.Response, reqTime, respTime time.Time) *Meta {
+	h := resp.Header.Clone()
+	for _, k := range []string{"Connection", "Keep-Alive", "Proxy-Connection", "Transfer-Encoding", "Upgrade", "Cache-Status", "Set-Cookie"} {
+		h.Del(k)
+	}
+	m := &Meta{URL: Key(req.URL), Status: resp.StatusCode, Proto: resp.Proto, Header: h, RequestTime: reqTime, ResponseTime: respTime}
+	if names, ok := varyNames(resp.Header); ok && len(names) > 0 {
+		m.VaryHeader = map[string]string{}
+		for _, n := range names {
+			m.VaryHeader[n] = normalizeVary(req.Header.Values(n))
+		}
+	}
+	return m
+}
+
+// fetch sends req to the network and stores a storable response as its
+// body is read.
+func (t *Transport) fetch(req *http.Request, key string, _ *Meta, status string) (*http.Response, error) {
+	reqTime := t.Now()
+	resp, err := t.Base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	respTime := t.Now()
+	if !t.storable(req, resp) {
+		setStatus(resp, status)
+		return resp, nil
+	}
+	m := t.metaFor(req, resp, reqTime, respTime)
+	if resp.ContentLength > t.MaxEntryBytes {
+		setStatus(resp, status)
+		return resp, nil
+	}
+	resp.Body = &teeBody{rc: resp.Body, t: t, key: key, meta: m, limit: t.MaxEntryBytes}
+	setStatus(resp, status+"; stored")
+	return resp, nil
+}
+
+// teeBody copies a response body into the store once it has been read to
+// the end.
+type teeBody struct {
+	rc    io.ReadCloser
+	t     *Transport
+	key   string
+	meta  *Meta
+	buf   bytes.Buffer
+	limit int64
+	over  bool
+	done  bool
+}
+
+func (b *teeBody) Read(p []byte) (int, error) {
+	n, err := b.rc.Read(p)
+	if n > 0 && !b.over {
+		if int64(b.buf.Len()+n) > b.limit {
+			b.over = true
+			b.buf = bytes.Buffer{}
+		} else {
+			b.buf.Write(p[:n])
+		}
+	}
+	if err == io.EOF && !b.done && !b.over {
+		b.done = true
+		b.meta.BodySize = int64(b.buf.Len())
+		b.t.Store.Put(b.key, b.meta, b.buf.Bytes())
+	}
+	return n, err
+}
+
+func (b *teeBody) Close() error { return b.rc.Close() }
+
+// conditional returns a copy of req with validators from m.
+func conditional(req *http.Request, m *Meta) *http.Request {
+	r := req.Clone(req.Context())
+	if et := m.Header.Get("ETag"); et != "" {
+		r.Header.Set("If-None-Match", et)
+	}
+	if lm := m.Header.Get("Last-Modified"); lm != "" {
+		r.Header.Set("If-Modified-Since", lm)
+	}
+	return r
+}
+
+// revalidate sends a conditional request and merges a 304 into the stored
+// entry (RFC 9111 4.3).
+func (t *Transport) revalidate(req *http.Request, key string, m *Meta, body io.ReadCloser) (*http.Response, error) {
+	hasValidator := m.Header.Get("ETag") != "" || m.Header.Get("Last-Modified") != ""
+	if !hasValidator {
+		body.Close()
+		return t.fetch(req, key, nil, "fwd=stale")
+	}
+	creq := conditional(req, m)
+	reqTime := t.Now()
+	resp, err := t.Base.RoundTrip(creq)
+	respCC := parseCacheControl(m.Header)
+	if err != nil || resp.StatusCode >= 500 {
+		// stale-if-error (RFC 5861 4).
+		if sie, ok := respCC.seconds("stale-if-error"); ok {
+			age := t.currentAge(m, t.Now())
+			if age-t.freshness(m) <= sie {
+				if resp != nil {
+					resp.Body.Close()
+				}
+				return t.serve(req, m, body, age, "hit; detail=stale-if-error"), nil
+			}
+		}
+		body.Close()
+		if err != nil {
+			return nil, err
+		}
+		setStatus(resp, "fwd=stale")
+		return resp, nil
+	}
+	respTime := t.Now()
+	if resp.StatusCode != http.StatusNotModified {
+		body.Close()
+		if !t.storable(req, resp) {
+			t.Store.Delete(key)
+			setStatus(resp, "fwd=stale")
+			return resp, nil
+		}
+		nm := t.metaFor(req, resp, reqTime, respTime)
+		if resp.ContentLength > t.MaxEntryBytes {
+			setStatus(resp, "fwd=stale")
+			return resp, nil
+		}
+		resp.Body = &teeBody{rc: resp.Body, t: t, key: key, meta: nm, limit: t.MaxEntryBytes}
+		setStatus(resp, "fwd=stale; stored")
+		return resp, nil
+	}
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	resp.Body.Close()
+	nm := updateHeaders(m, resp.Header)
+	nm.RequestTime, nm.ResponseTime = reqTime, respTime
+	t.Store.UpdateMeta(key, nm)
+	return t.serve(req, nm, body, t.currentAge(nm, t.Now()), "fwd=stale; fwd-status=304"), nil
+}
+
+// updateHeaders merges a 304's fields into a stored response (RFC 9111
+// 3.2): every field replaces the stored one, except framing fields.
+func updateHeaders(m *Meta, h http.Header) *Meta {
+	nm := cloneMeta(m)
+	for k, vs := range h {
+		switch k {
+		case "Content-Length", "Content-Encoding", "Transfer-Encoding", "Content-Range", "Connection", "Keep-Alive", "Set-Cookie", "Cache-Status":
+			continue
+		}
+		nm.Header[k] = append([]string(nil), vs...)
+	}
+	return &nm
+}
+
+func (t *Transport) backgroundRevalidate(req *http.Request, key string, m *Meta) {
+	if _, busy := t.inflight.LoadOrStore(key, true); busy {
+		return
+	}
+	r := req.Clone(context.WithoutCancel(req.Context()))
+	go func() {
+		defer t.inflight.Delete(key)
+		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+		defer cancel()
+		r = r.WithContext(ctx)
+		_, body, err := t.Store.Get(key)
+		if err != nil {
+			return
+		}
+		resp, err := t.revalidate(r, key, m, body)
+		if err == nil {
+			io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+		}
+	}()
+}

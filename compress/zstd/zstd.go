@@ -49,9 +49,13 @@ func Decode(src []byte) ([]byte, error) {
 
 // DecodeDict is Decode with dictionaries, chosen as in NewReaderDict.
 func DecodeDict(src []byte, dicts ...*Dict) ([]byte, error) {
-	r := NewReaderDict(byteReader(src), dicts...)
-	defer r.Close()
-	return io.ReadAll(r)
+	out := &appendWriter{}
+	d := &decoder{r: bufio.NewReaderSize(byteReader(src), 64<<10), w: out, dicts: dicts}
+	err := d.run()
+	if err != nil {
+		return nil, err
+	}
+	return out.b, nil
 }
 
 type sliceReader struct {
@@ -1010,8 +1014,11 @@ func (d *decoder) compressedBlock(src []byte, blockMax int) error {
 		if off >= mlen {
 			d.hist = append(d.hist, d.hist[p:p+mlen]...)
 		} else {
-			for j := 0; j < mlen; j++ {
-				d.hist = append(d.hist, d.hist[p+j])
+			// overlapping copy: the copied run doubles each step
+			for mlen > 0 {
+				n := min(mlen, len(d.hist)-p)
+				d.hist = append(d.hist, d.hist[p:p+n]...)
+				mlen -= n
 			}
 		}
 		if len(d.hist)-start > blockMax {

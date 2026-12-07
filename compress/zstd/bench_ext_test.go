@@ -40,3 +40,17 @@ func BenchmarkLevel(b *testing.B) {
 		Encode(in, &WriterOptions{Level: lv})
 	}
 }
+
+func BenchmarkDecode(b *testing.B) {
+	f := os.Getenv("ZSTD_SPEED")
+	if f == "" {
+		b.Skip()
+	}
+	in, _ := os.ReadFile(f)
+	c, _ := Encode(in, &WriterOptions{Level: 19})
+	b.SetBytes(int64(len(in)))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		Decode(c)
+	}
+}

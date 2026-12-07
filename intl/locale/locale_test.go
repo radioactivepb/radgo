@@ -1,0 +1,102 @@
+package locale
+
+import (
+	"compress/gzip"
+	"encoding/json"
+	"os"
+	"testing"
+)
+
+// knownDiffs are tags where CLDR 48's JSON data, which this package uses,
+// differs from the alias data built into ICU 78.
+var knownDiffs = map[string]bool{
+	"tw": true, "sgn-NO": true, "bh": true, // CLDR 48 aliases tw->ak, sgn-NO->nsi, bh->bho
+	"en-u-tz-cst6cdt": true, "en-u-tz-est5edt": true, // POSIX zones deprecated
+	"en-u-tz-mst7mdt": true, "en-u-tz-pst8pdt": true, // in CLDR 48 bcp47 data
+}
+
+// icuMinimizeQuirk reports tags ICU returns unchanged from minimize: "und"
+// with a region and variants but no script ("und-DE-fonipa"), where
+// Remove Likely Subtags gives "de-fonipa".
+func icuMinimizeQuirk(t Tag) bool {
+	return t.Language == "und" && t.Script == "" && t.Region != "" && len(t.Variants) > 0
+}
+
+type nodeCase struct {
+	Tag   string `json:"tag"`
+	Canon string `json:"canon"`
+	Max   string `json:"max"`
+	Min   string `json:"min"`
+	Err   bool   `json:"err"`
+}
+
+// TestAgainstICU compares with Node 22's Intl (ICU 78.3, CLDR 48):
+// Intl.getCanonicalLocales and Intl.Locale maximize/minimize over every
+// alias and likely-subtags key plus random combinations. The expected
+// values were generated with testdata/node_locale.js.
+func TestAgainstICU(t *testing.T) {
+	f, err := os.Open("testdata/node-icu78.json.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	zr, _ := gzip.NewReader(f)
+	var cases []nodeCase
+	if err := json.NewDecoder(zr).Decode(&cases); err != nil {
+		t.Fatal(err)
+	}
+	var bad [4]int
+	for _, c := range cases {
+		tag, err := Parse(c.Tag)
+		if knownDiffs[c.Tag] {
+			continue
+		}
+		if c.Err {
+			if err == nil {
+				if bad[0] < 20 {
+					t.Errorf("parse %q: accepted, ICU rejects", c.Tag)
+				}
+				bad[0]++
+			}
+			continue
+		}
+		if err != nil {
+			if bad[0] < 20 {
+				t.Errorf("parse %q: %v", c.Tag, err)
+			}
+			bad[0]++
+			continue
+		}
+		canon := tag.Canonical()
+		if got := canon.String(); got != c.Canon {
+			if bad[1] < 40 {
+				t.Errorf("canonical %q: got %q want %q", c.Tag, got, c.Canon)
+			}
+			bad[1]++
+		}
+		if m, _ := canon.Maximize(); m.String() != c.Max {
+			if bad[2] < 40 {
+				t.Errorf("maximize %q: got %q want %q", c.Tag, m.String(), c.Max)
+			}
+			bad[2]++
+		}
+		if icuMinimizeQuirk(canon) {
+			continue
+		}
+		if m, _ := canon.Minimize(); m.String() != c.Min {
+			// ICU sometimes keeps "und" (und-CW, und-Hant) where Remove
+			// Likely Subtags finds a shorter tag. Accept a result that is
+			// no longer than ICU's and maximizes back to the same tag.
+			mx, _ := canon.Maximize()
+			back, _ := m.Maximize()
+			if back.String() == mx.String() && len(m.String()) <= len(c.Min) {
+				continue
+			}
+			if bad[3] < 40 {
+				t.Errorf("minimize %q: got %q want %q", c.Tag, m.String(), c.Min)
+			}
+			bad[3]++
+		}
+	}
+	t.Logf("%d cases; mismatches: parse %d, canonical %d, maximize %d, minimize %d", len(cases), bad[0], bad[1], bad[2], bad[3])
+}

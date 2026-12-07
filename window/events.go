@@ -108,6 +108,45 @@ type ScrollEvent struct {
 	Mods    Mods
 }
 
+// DropKind distinguishes drag-and-drop events.
+type DropKind uint8
+
+const (
+	DropEnter DropKind = iota // a drag came over the window; Mimes lists what it carries
+	DropMove                  // it moved
+	DropLeave                 // it left, or was dropped with nothing accepted
+	DropDrop                  // it was dropped; Mime and Data hold the accepted type's data
+)
+
+// DropEvent reports a drag from another application (or this one) over
+// the window. To take the drop, call Window.AcceptDrop with one of the
+// offered types while handling DropEnter or DropMove.
+type DropEvent struct {
+	Window *Window
+	Kind   DropKind
+	X, Y   float64
+	Mimes  []string // DropEnter
+	Mime   string   // DropDrop
+	Data   []byte   // DropDrop
+}
+
+// DragAction says what happened to data dragged out of the app.
+type DragAction uint8
+
+const (
+	DragNone DragAction = iota // cancelled or refused
+	DragCopy
+	DragMove // the app should delete what it dragged
+)
+
+// DragEndEvent reports the end of a drag started with Window.StartDrag.
+type DragEndEvent struct {
+	Window *Window
+	Action DragAction
+}
+
+func (e DropEvent) Target() *Window    { return e.Window }
+func (e DragEndEvent) Target() *Window { return e.Window }
 func (e CloseEvent) Target() *Window   { return e.Window }
 func (e ResizeEvent) Target() *Window  { return e.Window }
 func (e ScaleEvent) Target() *Window   { return e.Window }

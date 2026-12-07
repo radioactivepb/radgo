@@ -25,6 +25,28 @@ type Clipboarder interface {
 	Clipboard() (string, bool)
 }
 
+// PrimarySelector is implemented by hosts with a primary selection (the
+// middle-click paste of Linux desktops).
+type PrimarySelector interface {
+	SetPrimarySelection(s string)
+	PrimarySelection() (string, bool)
+}
+
+// Dragger is implemented by hosts that take part in drag and drop.
+type Dragger interface {
+	AcceptDrop(mime string)
+	StartDrag(data map[string][]byte) bool
+}
+
+// DropTarget is implemented by widgets that take dropped data.
+type DropTarget interface {
+	// AcceptDrop returns which of the offered types the widget would
+	// take at pos (its own coordinates), or "".
+	AcceptDrop(mimes []string, pos gfx.Point) string
+	// Drop delivers the data.
+	Drop(mime string, data []byte, pos gfx.Point)
+}
+
 // Layer is a widget shown above the content: a menu, a tooltip or a
 // dialog.
 type Layer struct {
@@ -85,6 +107,11 @@ type Root struct {
 	tipFor   Widget
 
 	clipboard string // used when the host has no clipboard
+	primary   string
+
+	dropMimes  []string
+	dropTarget Widget
+	dropMime   string
 
 	// OnKey sees key events no widget consumed. Return true to stop
 	// the default handling (Tab moves focus, Escape dismisses a layer).
@@ -326,6 +353,95 @@ func (r *Root) Clipboard() string {
 		return s
 	}
 	return r.clipboard
+}
+
+// SetPrimarySelection sets the primary selection (selected text, pasted
+// with the middle button on Linux).
+func (r *Root) SetPrimarySelection(s string) {
+	if c, ok := r.host.(PrimarySelector); ok {
+		c.SetPrimarySelection(s)
+		return
+	}
+	r.primary = s
+}
+
+// PrimarySelection returns the primary selection.
+func (r *Root) PrimarySelection() string {
+	if c, ok := r.host.(PrimarySelector); ok {
+		s, _ := c.PrimarySelection()
+		return s
+	}
+	return r.primary
+}
+
+// StartDrag starts dragging data out of the window; call it from a
+// PointerMove while a button is held. It reports whether the drag began.
+func (r *Root) StartDrag(data map[string][]byte) bool {
+	d, ok := r.host.(Dragger)
+	if !ok || !d.StartDrag(data) {
+		return false
+	}
+	// The compositor now owns the pointer: end the capture.
+	if c := r.capture; c != nil {
+		c.Event(&PointerEvent{Kind: PointerCancel})
+		c.WidgetBase().pressed = false
+		c.WidgetBase().Invalidate()
+		r.capture, r.buttons = nil, 0
+	}
+	return true
+}
+
+// DropTarget returns the widget a drag is over that would take it, or
+// nil; widgets can use it to highlight themselves.
+func (r *Root) DropTarget() Widget { return r.dropTarget }
+
+func (r *Root) drop(e window.DropEvent) {
+	p := gfx.Point{X: e.X, Y: e.Y}
+	switch e.Kind {
+	case window.DropEnter:
+		r.dropMimes = e.Mimes
+		fallthrough
+	case window.DropMove:
+		var target Widget
+		mime := ""
+		for w := r.hitTest(p); w != nil; w = w.WidgetBase().parent {
+			if dt, ok := w.(DropTarget); ok && !w.WidgetBase().Disabled() {
+				if m := dt.AcceptDrop(r.dropMimes, w.WidgetBase().ToLocal(p)); m != "" {
+					target, mime = w, m
+					break
+				}
+			}
+		}
+		r.setDropTarget(target, mime)
+	case window.DropLeave:
+		r.setDropTarget(nil, "")
+		r.dropMimes = nil
+	case window.DropDrop:
+		t := r.dropTarget
+		r.setDropTarget(nil, "")
+		r.dropMimes = nil
+		if dt, ok := t.(DropTarget); ok && t.WidgetBase().root == r {
+			dt.Drop(e.Mime, e.Data, t.WidgetBase().ToLocal(p))
+		}
+	}
+}
+
+func (r *Root) setDropTarget(w Widget, mime string) {
+	if w != r.dropTarget {
+		if r.dropTarget != nil {
+			r.dropTarget.WidgetBase().Invalidate()
+		}
+		r.dropTarget = w
+		if w != nil {
+			w.WidgetBase().Invalidate()
+		}
+	}
+	if mime != r.dropMime {
+		r.dropMime = mime
+		if d, ok := r.host.(Dragger); ok {
+			d.AcceptDrop(mime)
+		}
+	}
 }
 
 // --- timers and animation ---
@@ -595,6 +711,8 @@ func (r *Root) Handle(ev window.Event) {
 		r.key(&KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods})
 	case window.TextEvent:
 		r.textInput(e.Text)
+	case window.DropEvent:
+		r.drop(e)
 	}
 }
 

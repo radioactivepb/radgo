@@ -36,6 +36,10 @@ type wlBackend struct {
 	cursorMgr  *wayland.CursorShapeManager
 	cursorDev  *wayland.CursorShapeDevice
 	outputs    map[uint32]*wayland.Output // by object id
+	dataMgr    *wayland.DataDeviceManager
+	primaryMgr *wayland.PrimarySelectionManager
+	clip       wlClipboard
+	serial     uint32 // of the latest input event, for set_selection
 
 	windows map[uint32]*wlWindow // by wl_surface id
 
@@ -129,6 +133,14 @@ func newWayland(a *App) (*wlBackend, error) {
 	if s := (&wayland.Seat{}); bind("wl_seat", 9, &s.Proxy, s) {
 		b.seat = s
 		s.OnCapabilities = b.seatCaps
+	}
+	if dm := (&wayland.DataDeviceManager{}); b.seat != nil && bind("wl_data_device_manager", 3, &dm.Proxy, dm) {
+		b.dataMgr = dm
+		b.setupDataDevice()
+	}
+	if pm := (&wayland.PrimarySelectionManager{}); b.seat != nil && bind("zwp_primary_selection_device_manager_v1", 1, &pm.Proxy, pm) {
+		b.primaryMgr = pm
+		b.setupPrimary()
 	}
 	if err := b.conn.Roundtrip(); err != nil {
 		b.conn.Close()
@@ -608,7 +620,8 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 			}
 		}
 	}
-	k.OnEnter = func(_, surf uint32, _ []uint32) {
+	k.OnEnter = func(serial, surf uint32, _ []uint32) {
+		b.serial = serial
 		if ww := b.windows[surf]; ww != nil {
 			b.kbFocus = ww
 			ww.w.focused = true
@@ -642,7 +655,8 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 		}
 	}
 	k.OnRepeatInfo = func(rate, delay int32) { b.repeatRate, b.repeatDelay = rate, delay }
-	k.OnKey = func(_, _, key, state uint32) {
+	k.OnKey = func(serial, _, key, state uint32) {
+		b.serial = serial
 		ww := b.kbFocus
 		if ww == nil {
 			return
@@ -825,6 +839,7 @@ func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 		}
 	}
 	p.OnButton = func(serial, _, button, state uint32) {
+		b.serial = serial
 		ww := b.ptrFocus
 		if ww == nil {
 			return

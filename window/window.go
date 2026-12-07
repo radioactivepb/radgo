@@ -123,6 +123,39 @@ func (a *App) frameDue() bool {
 
 func (a *App) push(e Event) { a.queue = append(a.queue, e) }
 
+// SetClipboard puts text on the system clipboard.
+func (a *App) SetClipboard(text string) {
+	if a.be != nil && a.err == nil {
+		a.be.setClipboard(false, text)
+	}
+}
+
+// Clipboard returns the clipboard's text, waiting briefly for the
+// application that owns it to send it. ok is false when the clipboard
+// holds no text.
+func (a *App) Clipboard() (text string, ok bool) {
+	if a.be == nil || a.err != nil {
+		return "", false
+	}
+	return a.be.clipboard(false)
+}
+
+// SetPrimarySelection sets the primary selection, the text pasted with
+// the middle button on Linux. Elsewhere it is kept inside the app.
+func (a *App) SetPrimarySelection(text string) {
+	if a.be != nil && a.err == nil {
+		a.be.setClipboard(true, text)
+	}
+}
+
+// PrimarySelection returns the primary selection's text.
+func (a *App) PrimarySelection() (text string, ok bool) {
+	if a.be == nil || a.err != nil {
+		return "", false
+	}
+	return a.be.clipboard(true)
+}
+
 // Close closes every window and the connection.
 func (a *App) Close() {
 	for len(a.windows) > 0 {
@@ -210,6 +243,35 @@ func (w *Window) Present() error {
 	return nil
 }
 
+// SetClipboard puts text on the clipboard (App.SetClipboard).
+func (w *Window) SetClipboard(text string) { w.app.SetClipboard(text) }
+
+// Clipboard returns the clipboard's text (App.Clipboard).
+func (w *Window) Clipboard() (string, bool) { return w.app.Clipboard() }
+
+// SetPrimarySelection sets the primary selection (App.SetPrimarySelection).
+func (w *Window) SetPrimarySelection(text string) { w.app.SetPrimarySelection(text) }
+
+// PrimarySelection returns the primary selection (App.PrimarySelection).
+func (w *Window) PrimarySelection() (string, bool) { return w.app.PrimarySelection() }
+
+// AcceptDrop tells the source of a drag over the window which offered
+// type the window would take ("" for none). Call it while handling
+// DropEnter or DropMove; it may change as the pointer moves.
+func (w *Window) AcceptDrop(mime string) {
+	if !w.closed {
+		w.be.acceptDrop(mime)
+	}
+}
+
+// StartDrag starts dragging data (by mime type) out of the window. Call
+// it while a pointer button that went down in the window is held, such as
+// from a PointerEvent after a press. It reports whether a drag started;
+// a DragEndEvent follows.
+func (w *Window) StartDrag(data map[string][]byte) bool {
+	return !w.closed && w.be.startDrag(data)
+}
+
 // FramePending reports whether a presented frame is still waiting for the
 // window system to ask for the next one. Drawing again before then only
 // replaces a frame nobody has seen yet; apps that redraw on demand can
@@ -246,6 +308,8 @@ func (a *App) fail(err error) {
 // backend is one platform's implementation.
 type backend interface {
 	newWindow(w *Window, o Options) (windowBackend, error)
+	setClipboard(primary bool, text string)
+	clipboard(primary bool) (string, bool)
 	// wait dispatches platform events, waiting up to timeout (negative:
 	// indefinitely) when nothing is pending.
 	wait(timeout time.Duration) error
@@ -258,5 +322,7 @@ type windowBackend interface {
 	setTitle(string)
 	setCursor(Cursor)
 	pending() bool
+	acceptDrop(mime string)
+	startDrag(data map[string][]byte) bool
 	close()
 }

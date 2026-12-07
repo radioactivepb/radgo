@@ -144,6 +144,18 @@ func (c *Conn) Register(p *Proxy, obj Object) {
 	c.objects[id] = obj
 }
 
+// registerServer records an object the server created with a new_id
+// argument in an event. Its id comes from the server's range.
+func (c *Conn) registerServer(id uint32, p *Proxy, obj Object) {
+	p.conn = c
+	p.id = id
+	c.objects[id] = obj
+}
+
+// dropServer forgets a server-created object after the client destroyed
+// it. Server ids are never reused by the client.
+func (c *Conn) dropServer(id uint32) { delete(c.objects, id) }
+
 // Lookup returns the object with the given id, or nil.
 func (c *Conn) Lookup(id uint32) Object { return c.objects[id] }
 

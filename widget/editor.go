@@ -584,7 +584,17 @@ func (ed *editor) key(e *KeyEvent, pageH float64) bool {
 	default:
 		return false
 	}
+	if shift || (e.Key == window.KeyA && m == ModCommand) {
+		ed.publishPrimary()
+	}
 	return true
+}
+
+// publishPrimary offers the selection as the primary selection.
+func (ed *editor) publishPrimary() {
+	if ed.hasSelection() && !ed.password && ed.owner.root != nil {
+		ed.owner.root.SetPrimarySelection(ed.selectedText())
+	}
 }
 
 func (ed *editor) paste(s string) {
@@ -665,11 +675,12 @@ func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 		}
 		return true
 	case PointerUp:
-		if e.Button == window.ButtonMiddle && ed.owner.root != nil {
+		if e.Button == window.ButtonMiddle && ed.owner.root != nil && !ed.readOnly {
 			ed.move(at(), false)
-			ed.paste(ed.owner.root.Clipboard())
+			ed.paste(ed.owner.root.PrimarySelection())
 		}
 		ed.dragUnit = 0
+		ed.publishPrimary()
 		return true
 	}
 	return false

@@ -51,6 +51,7 @@ type cocoaBackend struct {
 	keysDown     []uint16
 	kbFocus      *cocoaWindow
 	cursorHidden bool
+	primary      string
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -800,3 +801,36 @@ func (cw *cocoaWindow) close() {
 }
 
 func (cw *cocoaWindow) pending() bool { return cw.frameWait }
+
+// --- clipboard ---
+
+func (b *cocoaBackend) setClipboard(primary bool, s string) {
+	if primary {
+		b.primary = s // macOS has no primary selection; keep it in the app
+		return
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	pb := darwin.Class("NSPasteboard").Send("generalPasteboard")
+	pb.Send("clearContents")
+	pb.Send("setString:forType:", darwin.String(s), darwin.Global("NSPasteboardTypeString"))
+}
+
+func (b *cocoaBackend) clipboard(primary bool) (string, bool) {
+	if primary {
+		return b.primary, b.primary != ""
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	pb := darwin.Class("NSPasteboard").Send("generalPasteboard")
+	str := pb.Send("stringForType:", darwin.Global("NSPasteboardTypeString"))
+	if str == 0 {
+		return "", false
+	}
+	return str.GoString(), true
+}
+
+// Drag and drop on macOS needs NSDraggingDestination callbacks, which
+// the callback-free bridge cannot receive yet.
+func (cw *cocoaWindow) acceptDrop(string)                {}
+func (cw *cocoaWindow) startDrag(map[string][]byte) bool { return false }

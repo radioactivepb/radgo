@@ -23,7 +23,9 @@ func (f *fakeBackend) wait(t time.Duration) error {
 	}
 	return nil
 }
-func (f *fakeBackend) close() {}
+func (f *fakeBackend) close()                        {}
+func (f *fakeBackend) setClipboard(bool, string)     {}
+func (f *fakeBackend) clipboard(bool) (string, bool) { return "", false }
 
 type fakeWindow struct {
 	w        *Window
@@ -35,11 +37,13 @@ func (f *fakeWindow) framebuffer() (*gfx.Surface, error) {
 	fw, fh := f.w.FramebufferSize()
 	return gfx.NewSurface(fw, fh), nil
 }
-func (f *fakeWindow) present() error   { f.presents++; return nil }
-func (f *fakeWindow) setTitle(string)  {}
-func (f *fakeWindow) setCursor(Cursor) {}
-func (f *fakeWindow) close()           { f.closed = true }
-func (f *fakeWindow) pending() bool    { return false }
+func (f *fakeWindow) present() error                   { f.presents++; return nil }
+func (f *fakeWindow) setTitle(string)                  {}
+func (f *fakeWindow) setCursor(Cursor)                 {}
+func (f *fakeWindow) close()                           { f.closed = true }
+func (f *fakeWindow) pending() bool                    { return false }
+func (f *fakeWindow) acceptDrop(string)                {}
+func (f *fakeWindow) startDrag(map[string][]byte) bool { return false }
 
 func newFakeApp() (*App, *fakeBackend) {
 	a := &App{}

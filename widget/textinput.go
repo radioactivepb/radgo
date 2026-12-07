@@ -362,3 +362,48 @@ func (a *TextArea) Event(e Event) bool {
 	}
 	return false
 }
+
+func acceptText(mimes []string) string {
+	for _, want := range []string{"text/plain;charset=utf-8", "text/plain", "UTF8_STRING"} {
+		for _, m := range mimes {
+			if m == want {
+				return m
+			}
+		}
+	}
+	return ""
+}
+
+// AcceptDrop takes dropped text.
+func (f *TextField) AcceptDrop(mimes []string, _ gfx.Point) string {
+	if f.ed.readOnly {
+		return ""
+	}
+	return acceptText(mimes)
+}
+
+// Drop inserts dropped text where it was dropped.
+func (f *TextField) Drop(_ string, data []byte, pos gfx.Point) {
+	x, y := f.textOrigin()
+	f.ed.move(f.ed.fromDisplay(f.ed.lay.Index(pos.X-x, pos.Y-y)), false)
+	f.ed.paste(string(data))
+	f.Focus()
+	f.reveal()
+}
+
+// AcceptDrop takes dropped text.
+func (a *TextArea) AcceptDrop(mimes []string, _ gfx.Point) string {
+	if a.ed.readOnly {
+		return ""
+	}
+	return acceptText(mimes)
+}
+
+// Drop inserts dropped text where it was dropped.
+func (a *TextArea) Drop(_ string, data []byte, pos gfx.Point) {
+	x, y := a.textOrigin()
+	a.ed.move(a.ed.fromDisplay(a.ed.lay.Index(pos.X-x, pos.Y-y)), false)
+	a.ed.paste(string(data))
+	a.Focus()
+	a.sync(true)
+}

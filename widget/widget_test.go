@@ -142,3 +142,59 @@ func join(s []string) string {
 	}
 	return out
 }
+
+type dialogHost struct {
+	*testHost
+	shown []window.FileDialog
+}
+
+func (h *dialogHost) ShowFileDialog(d window.FileDialog) int {
+	h.shown = append(h.shown, d)
+	return len(h.shown)
+}
+
+type myEvent struct{}
+
+func (myEvent) Target() *window.Window { return nil }
+
+func TestFollowSystemAndDialogs(t *testing.T) {
+	host := &dialogHost{testHost: newTestHost(200, 100)}
+	r := NewRoot(host, testTheme(t, Light))
+	r.SetContent(NewLabel("x"))
+	r.Frame()
+	accent := gfx.RGB(200, 40, 120)
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferDark, Accent: accent, HasAccent: true})
+	if r.Theme().Scheme != Dark || r.Theme().Accent != accent || r.Theme().Window != DarkPalette.Window {
+		t.Errorf("theme after dark appearance: %v %v", r.Theme().Scheme, r.Theme().Accent)
+	}
+	// No preference keeps the scheme; no accent restores the built-in one.
+	r.Handle(window.AppearanceEvent{})
+	if r.Theme().Scheme != Dark || r.Theme().Accent != DarkPalette.Accent {
+		t.Errorf("theme after no preference: %v %v", r.Theme().Scheme, r.Theme().Accent)
+	}
+	r.FollowSystem = false
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferLight})
+	if r.Theme().Scheme != Dark {
+		t.Error("theme followed with FollowSystem off")
+	}
+
+	var got []window.FileDialogEvent
+	r.ShowFileDialog(window.FileDialog{Mode: window.SaveFile, Name: "a.txt"}, func(e window.FileDialogEvent) { got = append(got, e) })
+	r.ShowFileDialog(window.FileDialog{Mode: window.OpenFile}, func(e window.FileDialogEvent) { got = append(got, e) })
+	if len(host.shown) != 2 || host.shown[0].Name != "a.txt" {
+		t.Fatalf("shown %+v", host.shown)
+	}
+	r.Handle(window.FileDialogEvent{ID: 2, Paths: []string{"/b"}})
+	r.Handle(window.FileDialogEvent{ID: 2, Paths: []string{"/again"}}) // answered once only
+	r.Handle(window.FileDialogEvent{ID: 1, Err: window.ErrDialogCancelled})
+	if len(got) != 2 || got[0].Paths[0] != "/b" || got[1].Err != window.ErrDialogCancelled {
+		t.Errorf("answers %+v", got)
+	}
+
+	var other []window.Event
+	r.OnEvent = func(e window.Event) { other = append(other, e) }
+	r.Handle(myEvent{})
+	if len(other) != 1 {
+		t.Errorf("OnEvent got %v", other)
+	}
+}

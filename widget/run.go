@@ -28,6 +28,14 @@ func Run(app *window.App, roots ...*Root) error {
 		}
 		for ev := range app.PollTimeout(timeout) {
 			w := ev.Target()
+			if w == nil {
+				// Settings and the app's own posted events concern
+				// every window.
+				for _, r := range roots {
+					r.Handle(ev)
+				}
+				continue
+			}
 			r := byWin[w]
 			if _, ok := ev.(window.CloseEvent); ok {
 				if r == nil || r.OnClose == nil || r.OnClose() {
@@ -58,4 +66,5 @@ var (
 	_ PrimarySelector = (*window.Window)(nil)
 	_ TextInputHost   = (*window.Window)(nil)
 	_ Dragger         = (*window.Window)(nil)
+	_ FileDialoger    = (*window.Window)(nil)
 )

@@ -1,15 +1,17 @@
 # radui-go
 
 A native UI toolkit for Go, written from scratch: windows and input, a CPU
-rasterizer, and text. It uses only the Go standard library and
+rasterizer, text, and a retained widget toolkit. It uses only the Go standard library and
 [radlib-go](https://git.radon.win/radon/radlib-go), and every build is
 `CGO_ENABLED=0`.
 
 Nothing in it is specific to one application. It is layered so an app can
 take as much as it needs: only the rasterizer (headless), a window with a
-framebuffer, or text on top of both. Widgets come later.
+framebuffer, text on top of both, or the widgets.
 
-Linux on Wayland works today. macOS is planned and not started.
+Linux on Wayland works today, on KDE, GNOME (with drawn decorations) and
+wlroots desktops. The macOS backend is written but has never run on a
+Mac.
 [PLAN.md](PLAN.md) has the design, the roadmap and the place to pick up.
 
 ```
@@ -49,14 +51,16 @@ go env -w GOPRIVATE=git.radon.win
 |---|---|---|
 | `gfx` | Working | CPU rasterizer into a premultiplied BGRA surface. Paths with lines, quadratic and cubic Béziers, arcs, ellipses and rounded rectangles; analytic anti-aliasing; non-zero and even-odd fills; strokes with miter, round and bevel joins and butt, round and square caps; a rectangular clip stack; affine transforms; image drawing with bilinear filtering; coverage masks for cached glyphs. Headless: it imports no window or platform code. |
 | `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, kerning, line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
-| `window` | Working on Wayland | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, and HiDPI including fractional scale. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
-| `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, fractional-scale-v1, viewporter, xdg-decoration and cursor-shape-v1. |
+| `window` | Working on Wayland; written for macOS | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
+| `widget` | Working | Retained widget toolkit: flex rows and columns, light and dark themes that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, progress bars, text fields and areas (selection, undo, IME, clipboard), virtual lists, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. |
+| `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3 and xdg-foreign-v2. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
 | `platform/wayland/xkb/compose` | Working | X11 Compose tables: dead keys and the Compose key, locale lookup, `~/.XCompose` with includes. |
-| `platform/darwin` | Not started | Only a package comment. It will hold the Objective-C runtime bridge over `radlib-go/sys/ffi` and the AppKit window backend. |
+| `platform/darwin` | Written, untested | Objective-C runtime bridge over `radlib-go/sys/ffi` (message sends with struct arguments and returns, autorelease pools), IOSurface, and keyboard layout translation. Compiles for arm64 and amd64; has never run on a Mac. |
+| `internal/wltest` | Tests | Drives a wlroots compositor from tests: virtual pointer and a fake input method. |
 
 Dependencies point one way: `text` uses `gfx`; `window` uses `gfx`, `text`
-(for title bars) and `platform/*`. `gfx` and `text` never import `window`,
+(for title bars) and `platform/*`; `widget` uses all of them. `gfx` and `text` never import `window`,
 so they work in tests, servers and image generators.
 
 ## A window
@@ -133,6 +137,14 @@ How the loop behaves:
 | `ScaleEvent` | New HiDPI scale. It may be fractional, such as 1.5. |
 | `FocusEvent` | Keyboard focus gained or lost. |
 | `CloseEvent` | The user asked to close the window. |
+| `DropEvent` | Something is being dragged over the window (enter, motion, leave) or was dropped; the drop carries the data in the MIME type the app accepted with `AcceptDrop`. |
+| `DragEndEvent` | A drag the app started with `StartDrag` ended. |
+| `IMEEvent` | Input method composition: preedit text, a commit, or text around the caret to delete. Enable it with `EnableTextInput`. |
+| `AppearanceEvent` | The desktop's dark or light preference, accent colour or contrast, soon after start and on every change. `Target` is nil. |
+| `FileDialogEvent` | The answer to `ShowFileDialog`. |
+
+Events the app sends itself with `App.Post`, from any goroutine, come out
+of `Poll` like the rest; `Post` wakes a waiting `Poll`.
 
 Sizes in `Options`, `Size` and pointer positions are logical units.
 `FramebufferSize` and the surface are device pixels. `Scale` converts
@@ -152,6 +164,33 @@ its own: a title bar with the title and close, maximize and minimize
 buttons, drag to move, double-click to maximize, a right-click window
 menu, resize borders with matching cursors, and a soft shadow. The app
 does not see any of it. Its framebuffer is the content area only.
+
+## Widgets
+
+```go
+app := window.NewApp()
+w, _ := app.NewWindow(window.Options{Title: "hello", Width: 400, Height: 200})
+theme, _ := widget.NewTheme(widget.Light) // loads the system UI fonts
+root := widget.NewRoot(w, theme)
+
+name := widget.NewTextField("Your name")
+greeting := widget.NewLabel("")
+root.SetContent(widget.Column(
+	name,
+	widget.NewPrimaryButton("Greet", func() { greeting.SetText("Hello, " + name.Text()) }),
+	greeting,
+).WithPadding(widget.Pad(16)))
+
+widget.Run(app, root) // or drive Root.Handle and Root.Frame from your own loop
+```
+
+A `Root` binds a widget tree to a window: it lays out, paints only when
+something changed, routes input (focus, hover, pointer capture, Tab
+order), and shows layers above the content (menus, dialogs, tooltips).
+`Root.FollowSystem` (on by default) switches the theme between light and
+dark and takes the accent colour as the desktop's settings change.
+`Root.ShowFileDialog` shows the desktop's file dialog and calls back with
+the answer. `go run ./examples/widgets` is a gallery of every widget.
 
 ## Drawing
 
@@ -247,6 +286,7 @@ desktop client can use them directly. Compose tables are found through
 ## Examples
 
 ```
+go run ./examples/widgets              # widget gallery
 go run ./examples/demo                 # window, events and drawing
 go run ./examples/gfxdemo -o demo.png  # headless drawing sample
 go run ./examples/wlinfo               # list Wayland globals, outputs and seats
@@ -270,25 +310,27 @@ useful under a headless compositor.
 
 ## Known gaps
 
-- **macOS.** `platform/darwin` is a stub and `window` returns
-  `ErrUnsupported` off Linux. This is phase 4 and needs a Mac to run on,
-  because `radlib-go/sys/ffi` has never run on real Apple hardware.
+- **macOS.** The backend is written and compiles, but has never run:
+  `radlib-go/sys/ffi` has never run on real Apple hardware. It has no IME,
+  drag and drop or accessibility yet, because those need AppKit to call
+  into Go, which `sys/ffi` can't do.
 - **Shaping.** There is no GSUB, so no ligatures and no contextual forms.
   Arabic and Indic scripts will not join or reorder correctly. GPOS is
   used for pair kerning only, so combining marks sit at their default
   positions. Latin, Greek, Cyrillic, Hebrew and CJK are fine.
 - **Fonts.** No colour emoji (CBDT, sbix, COLR), no CFF2, and variable
   fonts render their default instance.
-- **Window.** No clipboard, drag and drop, IME (text-input protocol),
-  touch or tablet input, popups or child windows, or fullscreen API yet.
+- **Window.** No touch or tablet input, popups or child windows (menus
+  and tooltips are drawn inside the window), or fullscreen API yet.
   `Present` damages the whole frame.
-- **Pointer capture ends if the compositor says the pointer left** during a
-  drag. The app then gets `PointerLeave` without a button release, so treat
-  `PointerLeave` as the end of a drag.
+- **Accessibility.** None yet; AT-SPI is next in [PLAN.md](PLAN.md).
+- **Desktop portal.** File dialogs and appearance need
+  xdg-desktop-portal on the session bus (standard on KDE and GNOME).
+  Without it, dialogs answer `ErrNoFileDialogs` and the theme stays as
+  set.
 - **gfx.** No gradients, image patterns, dashes or path-shaped clips yet.
   Text has no gamma correction or stem darkening, so light text on a dark
   background looks slightly thin.
-- **No widgets.** `widget` is phase 7.
 
 ## Testing
 
@@ -297,8 +339,23 @@ go test ./...
 go vet ./... && GOOS=darwin go vet ./...
 ```
 
-The tests need no display. `window` is tested against a fake backend, and
-the client-side decoration tests render into a surface.
+The tests need no display. `window` is tested against a fake backend, the
+client-side decoration tests render into a surface, and `widget` renders
+offscreen (`RADUI_SNAP=dir` writes the frames as PNGs).
+
+The end-to-end tests need a compositor with a seat, which headless Weston
+lacks, so they use sway's headless backend and are switched on with
+`RADUI_E2E=1`:
+
+```
+WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman sway -c /dev/null &
+RADUI_E2E=1 WAYLAND_DISPLAY=wayland-1 go test ./window
+```
+
+They cover the clipboard and primary selection between two apps, IME
+through a fake input method, and the desktop portal (appearance, file
+dialogs, the xdg-foreign parent handle) against a fake portal on a
+private `dbus-daemon`.
 
 | Area | Checked against |
 |---|---|
@@ -306,7 +363,8 @@ the client-side decoration tests render into a surface.
 | `platform/wayland/xkb` | A golden suite of about 16,000 key, modifier and group results from libxkbcommon for the us, de, fr and us+ru layouts; fuzzed. |
 | `xkb/compose` | The system Compose tables when present; fuzzed. |
 | `text` | Kerned advances match `hb-shape` on the bundled test fonts. In review, 4,000 random layouts and 32,000 hit tests were compared between the fast paths and the straightforward ones. |
-| `window` | The poll loop through a fake backend, keysym-to-key mapping, decoration hit testing and drawing, and pointer capture. Run end to end under headless Weston at scale 1 and scale 2. |
+| `window` | The poll loop and `Post` through a fake backend, keysym-to-key mapping, decoration hit testing and drawing, pointer capture and drag-leave releases. Run end to end under headless Weston at scale 1 and scale 2, and under sway for clipboard, IME and portal. |
+| `widget` | Every widget driven by synthetic input offscreen: editing, undo, selection, IME, drag and drop, menus, dialogs, focus order, layout. |
 
 For an end-to-end run without a desktop, start a headless compositor and
 point the examples at it:
@@ -344,5 +402,5 @@ libxkbcommon. Neither is needed to build or test.
 - Work goes straight to `main`. Pull with `--rebase` first.
 - New general-purpose code goes in radlib-go, then bump the radlib-go
   version in `go.mod`.
-- Update [PLAN.md](PLAN.md) when a phase ends. Its "Where to pick up"
-  section is the current state.
+- Update [PLAN.md](PLAN.md) when a phase ends. Its "Round 2 status" and "Next"
+  sections are the current state.

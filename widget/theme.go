@@ -177,3 +177,31 @@ func (t *Theme) Face(style FontStyle, size float64) *text.Face {
 
 // Body returns the regular face at FontSize.
 func (t *Theme) Body() *text.Face { return t.Face(Regular, 0) }
+
+// WithAccent returns a copy of t whose accent, accent hover, text on
+// accent and selection colours derive from c.
+func (t *Theme) WithAccent(c gfx.Color) *Theme {
+	n := *t
+	n.faces = t.faces
+	c.A = 255
+	n.Accent = c
+	lum := (299*int(c.R) + 587*int(c.G) + 114*int(c.B)) / 1000
+	if t.Scheme == Dark {
+		n.AccentHover = mix(c, gfx.RGB(255, 255, 255), 0.15)
+		n.Selection = mix(t.Field, c, 0.45)
+	} else {
+		n.AccentHover = mix(c, gfx.RGB(0, 0, 0), 0.12)
+		n.Selection = mix(t.Field, c, 0.3)
+	}
+	n.AccentText = gfx.RGB(255, 255, 255)
+	if lum > 160 {
+		n.AccentText = gfx.RGB(20, 20, 20)
+	}
+	return &n
+}
+
+// mix blends from a toward b by f (0 to 1), opaque.
+func mix(a, b gfx.Color, f float64) gfx.Color {
+	m := func(x, y uint8) uint8 { return uint8(float64(x) + (float64(y)-float64(x))*f + 0.5) }
+	return gfx.RGB(m(a.R, b.R), m(a.G, b.G), m(a.B, b.B))
+}

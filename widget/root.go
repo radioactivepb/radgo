@@ -85,6 +85,12 @@ type Layer struct {
 // Root binds a widget tree to a window. It is not safe for concurrent
 // use: call it from the goroutine that polls the window.
 type Root struct {
+	// FollowSystem makes the root switch between the built-in light and
+	// dark palettes, and take the desktop's accent colour, as the
+	// desktop's appearance settings say (window.AppearanceEvent). It is
+	// on by default; turn it off to choose the theme yourself.
+	FollowSystem bool
+
 	host    Host
 	theme   *Theme
 	text    *text.Renderer
@@ -128,6 +134,8 @@ type Root struct {
 	tiSent bool
 	tiLast window.TextInputSpec
 
+	dialogs map[int]func(window.FileDialogEvent)
+
 	dropMimes  []string
 	dropTarget Widget
 	dropMime   string
@@ -138,11 +146,14 @@ type Root struct {
 	// OnClose is called when the user asks to close the window; return
 	// false to keep it open. Nil closes.
 	OnClose func() bool
+	// OnEvent receives the events the root has no use for, such as the
+	// app's own events sent with window.App.Post.
+	OnEvent func(window.Event)
 }
 
 // NewRoot returns a Root drawing into h with theme t.
 func NewRoot(h Host, t *Theme) *Root {
-	r := &Root{host: h, theme: t, text: text.NewRenderer(), needLayout: true, dirty: true, winFocus: true}
+	r := &Root{host: h, theme: t, text: text.NewRenderer(), needLayout: true, dirty: true, winFocus: true, FollowSystem: true}
 	return r
 }
 
@@ -725,7 +736,7 @@ func overflows(w Widget) bool {
 // Handle feeds a window event to the tree. Events for other windows are
 // ignored.
 func (r *Root) Handle(ev window.Event) {
-	if h, ok := r.host.(*window.Window); ok && ev.Target() != h {
+	if h, ok := r.host.(*window.Window); ok && ev.Target() != nil && ev.Target() != h {
 		return
 	}
 	switch e := ev.(type) {
@@ -759,7 +770,63 @@ func (r *Root) Handle(ev window.Event) {
 		if c, ok := r.focus.(TextInputClient); ok {
 			c.IME(e)
 		}
+	case window.AppearanceEvent:
+		if r.FollowSystem {
+			r.followAppearance(e)
+		}
+	case window.FileDialogEvent:
+		if done := r.dialogs[e.ID]; done != nil {
+			delete(r.dialogs, e.ID)
+			done(e)
+		} else if r.OnEvent != nil {
+			r.OnEvent(e)
+		}
+	default:
+		if r.OnEvent != nil {
+			r.OnEvent(ev)
+		}
 	}
+}
+
+// followAppearance applies the desktop's scheme and accent colour.
+func (r *Root) followAppearance(e window.AppearanceEvent) {
+	s := r.theme.Scheme
+	switch e.Scheme {
+	case window.PreferDark:
+		s = Dark
+	case window.PreferLight:
+		s = Light
+	}
+	t := r.theme.WithScheme(s)
+	if e.HasAccent {
+		t = t.WithAccent(e.Accent)
+	}
+	if t.Palette != r.theme.Palette || t.Scheme != r.theme.Scheme {
+		r.SetTheme(t)
+	}
+}
+
+// FileDialoger is implemented by hosts that show native file dialogs.
+type FileDialoger interface {
+	ShowFileDialog(window.FileDialog) int
+}
+
+// ShowFileDialog shows the desktop's file dialog and calls done with the
+// answer (its Err is window.ErrDialogCancelled if the user dismissed
+// it). Without a host that can, done gets window.ErrNoFileDialogs.
+func (r *Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEvent)) {
+	h, ok := r.host.(FileDialoger)
+	if !ok {
+		done(window.FileDialogEvent{Filter: -1, Err: window.ErrNoFileDialogs})
+		return
+	}
+	if r.dialogs == nil {
+		r.dialogs = map[int]func(window.FileDialogEvent){}
+	}
+	// Register before showing: on macOS the answer is queued before
+	// ShowFileDialog returns.
+	id := h.ShowFileDialog(d)
+	r.dialogs[id] = done
 }
 
 // Mods returns the modifier keys held at the last input event.

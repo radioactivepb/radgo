@@ -39,7 +39,30 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 	bar := widget.NewMenuBar().
 		AddMenu("File",
 			&widget.MenuItem{Label: "New", Shortcut: "Ctrl+N", Action: func() { say("New") }},
-			&widget.MenuItem{Label: "Open…", Shortcut: "Ctrl+O", Action: func() { say("Open") }},
+			&widget.MenuItem{Label: "Open…", Shortcut: "Ctrl+O", Action: func() {
+				root.ShowFileDialog(window.FileDialog{
+					Mode: window.OpenFiles, Title: "Open",
+					Filters: []window.FileFilter{
+						{Name: "Text", Patterns: []string{"*.txt", "*.md"}, MIMEs: []string{"text/plain"}},
+						{Name: "All files", Patterns: []string{"*"}},
+					},
+				}, func(e window.FileDialogEvent) {
+					if e.Err != nil {
+						say(e.Err.Error())
+						return
+					}
+					say(fmt.Sprint("Open: ", e.Paths))
+				})
+			}},
+			&widget.MenuItem{Label: "Save As…", Shortcut: "Ctrl+Shift+S", Action: func() {
+				root.ShowFileDialog(window.FileDialog{Mode: window.SaveFile, Name: "untitled.txt"}, func(e window.FileDialogEvent) {
+					if e.Err != nil {
+						say(e.Err.Error())
+						return
+					}
+					say("Save to " + e.Paths[0])
+				})
+			}},
 			&widget.MenuItem{Label: "Recent", Submenu: []*widget.MenuItem{
 				{Label: "notes.txt", Action: func() { say("notes.txt") }},
 				{Label: "plan.md", Action: func() { say("plan.md") }},
@@ -53,7 +76,8 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		).
 		AddMenu("View",
 			&widget.MenuItem{Label: "Dark mode", Checked: &darkMode, Action: func() {
-				darkMode = !darkMode
+				root.FollowSystem = false // chosen by hand from now on
+				darkMode = root.Theme().Scheme != widget.Dark
 				if darkMode {
 					root.SetTheme(dark)
 				} else {

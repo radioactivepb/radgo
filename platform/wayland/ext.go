@@ -193,3 +193,41 @@ func (c *CursorShapeDevice) Destroy() error { return c.Send(0, nil) }
 func (c *CursorShapeDevice) SetShape(serial, shape uint32) error {
 	return c.Send(1, func(e *Encoder) { e.Uint(serial); e.Uint(shape) })
 }
+
+// Exporter is zxdg_exporter_v2 (xdg-foreign-unstable-v2): it gives a
+// toplevel a handle that another client, such as the desktop portal,
+// can use to place a dialog over it.
+type Exporter struct{ Proxy }
+
+func (*Exporter) Dispatch(uint16, *Decoder) error { return nil }
+
+// Destroy destroys the exporter.
+func (x *Exporter) Destroy() error { return x.Send(0, nil) }
+
+// ExportToplevel exports the toplevel whose surface is s; its handle
+// arrives in Exported.OnHandle.
+func (x *Exporter) ExportToplevel(s *Surface) (*Exported, error) {
+	o := &Exported{}
+	x.newChild(&o.Proxy, o)
+	return o, x.Send(1, func(e *Encoder) { e.Uint(o.id); e.Uint(s.id) })
+}
+
+// Exported is zxdg_exported_v2, an exported toplevel.
+type Exported struct {
+	Proxy
+	Handle   string
+	OnHandle func(handle string)
+}
+
+func (x *Exported) Dispatch(op uint16, m *Decoder) error {
+	if op == 0 {
+		x.Handle = m.String()
+		if x.OnHandle != nil {
+			x.OnHandle(x.Handle)
+		}
+	}
+	return nil
+}
+
+// Destroy revokes the export.
+func (x *Exported) Destroy() error { return x.Send(0, nil) }

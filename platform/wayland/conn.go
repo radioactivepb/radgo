@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -69,6 +70,7 @@ type Conn struct {
 
 	display *Display
 	err     error
+	woken   atomic.Bool // Wake was called; DispatchTimeout returns early
 }
 
 // Dial connects to the compositor named by $WAYLAND_SOCKET or
@@ -237,11 +239,28 @@ func (c *Conn) Dispatch() error {
 	if c.err != nil {
 		return c.err
 	}
-	if err := c.read(); err != nil {
-		c.err = err
-		return err
+	for {
+		err := c.read()
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			// Wake interrupted a blocking read; the wakeup stays pending
+			// for the next DispatchTimeout.
+			c.uc.SetReadDeadline(time.Time{})
+			continue
+		}
+		if err != nil {
+			c.err = err
+			return err
+		}
+		return c.dispatchBuffered()
 	}
-	return c.dispatchBuffered()
+}
+
+// Wake makes a DispatchTimeout that is waiting, or the next one, return
+// at once. Unlike every other method, it may be called from any
+// goroutine.
+func (c *Conn) Wake() {
+	c.woken.Store(true)
+	c.uc.SetReadDeadline(time.Unix(1, 0))
 }
 
 // DispatchTimeout waits up to timeout for events and dispatches every
@@ -262,9 +281,16 @@ func (c *Conn) DispatchTimeout(timeout time.Duration) (bool, error) {
 	if err := c.uc.SetReadDeadline(deadline); err != nil {
 		return false, err
 	}
+	// Checked after setting the deadline: a Wake from now on moves the
+	// deadline into the past, and one before it set this flag.
+	if c.woken.Swap(false) {
+		c.uc.SetReadDeadline(time.Time{})
+		return false, nil
+	}
 	err := c.read()
 	c.uc.SetReadDeadline(time.Time{})
 	if errors.Is(err, os.ErrDeadlineExceeded) {
+		c.woken.Store(false)
 		return false, nil
 	}
 	if err != nil {

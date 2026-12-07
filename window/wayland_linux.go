@@ -34,6 +34,7 @@ type wlBackend struct {
 	viewporter *wayland.Viewporter
 	decoMgr    *wayland.DecorationManager
 	cursorMgr  *wayland.CursorShapeManager
+	exporter   *wayland.Exporter
 	cursorDev  *wayland.CursorShapeDevice
 	outputs    map[uint32]*wayland.Output // by object id
 	dataMgr    *wayland.DataDeviceManager
@@ -122,6 +123,9 @@ func newWayland(a *App) (*wlBackend, error) {
 	}
 	if cm := (&wayland.CursorShapeManager{}); bind("wp_cursor_shape_manager_v1", 1, &cm.Proxy, cm) {
 		b.cursorMgr = cm
+	}
+	if x := (&wayland.Exporter{}); bind("zxdg_exporter_v2", 1, &x.Proxy, x) {
+		b.exporter = x
 	}
 	for _, g := range b.reg.Globals {
 		if g.Interface == "wl_output" {
@@ -218,6 +222,7 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 		if _, err := b.conn.DispatchTimeout(t); err != nil {
 			return err
 		}
+		b.app.takePosted()
 		b.tickRepeat()
 		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {
 			return nil
@@ -227,6 +232,8 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 		}
 	}
 }
+
+func (b *wlBackend) wake() { b.conn.Wake() }
 
 func (b *wlBackend) close() {
 	if b.cursorDev != nil {
@@ -278,6 +285,7 @@ type wlWindow struct {
 	cur       *shmBuffer
 	frameWait bool
 	cursor    Cursor
+	exported  *wayland.Exported // xdg-foreign export, made on first use
 
 	// Client-side decorations, used when the compositor will not draw
 	// a title bar for us.
@@ -530,6 +538,9 @@ func (ww *wlWindow) close() {
 	}
 	if b.ptrFocus == ww {
 		b.ptrFocus = nil
+	}
+	if ww.exported != nil {
+		ww.exported.Destroy()
 	}
 	if ww.deco != nil {
 		ww.deco.Destroy()
@@ -972,3 +983,27 @@ func (b *wlBackend) fallbackCursor(ww *wlWindow) {
 func closeFD(fd int) { _ = fdClose(fd) }
 
 func (ww *wlWindow) pending() bool { return ww.frameWait }
+
+// exportHandle exports the toplevel with xdg-foreign, once, and returns
+// "wayland:HANDLE" for the desktop portal.
+func (ww *wlWindow) exportHandle() string {
+	b := ww.b
+	if b.exporter == nil {
+		return ""
+	}
+	if ww.exported == nil {
+		x, err := b.exporter.ExportToplevel(ww.surface)
+		if err != nil {
+			return ""
+		}
+		ww.exported = x
+		// The handle comes straight back.
+		if b.conn.Roundtrip() != nil {
+			return ""
+		}
+	}
+	if ww.exported.Handle == "" {
+		return ""
+	}
+	return "wayland:" + ww.exported.Handle
+}

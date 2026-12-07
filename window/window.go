@@ -3,6 +3,7 @@ package window
 import (
 	"errors"
 	"iter"
+	"sync"
 	"time"
 
 	"git.radon.win/radon/radui-go/gfx"
@@ -33,6 +34,11 @@ type App struct {
 	windows []*Window
 	queue   []Event
 	closed  bool
+
+	desk     desktop // nil where there are no desktop services
+	dialogID int
+	pmu      sync.Mutex // guards posted
+	posted   []Event
 }
 
 // NewApp connects to the window system. A connection error is reported by
@@ -40,6 +46,9 @@ type App struct {
 func NewApp() *App {
 	a := &App{}
 	a.be, a.err = newBackend(a)
+	if a.err == nil {
+		a.desk = newDesktop(a)
+	}
 	return a
 }
 
@@ -88,6 +97,7 @@ func (a *App) Poll() iter.Seq[Event] {
 // PollTimeout is Poll with a limit on how long it waits; a negative
 // timeout waits indefinitely and zero never waits.
 func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
+	a.takePosted()
 	if a.err == nil && !a.closed && len(a.queue) == 0 && !a.frameDue() {
 		if err := a.be.wait(timeout); err != nil && a.err == nil {
 			a.err = err
@@ -97,6 +107,7 @@ func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
 			a.err = err
 		}
 	}
+	a.takePosted()
 	for _, w := range a.windows {
 		w.frameReady = false
 	}
@@ -160,6 +171,9 @@ func (a *App) PrimarySelection() (text string, ok bool) {
 func (a *App) Close() {
 	for len(a.windows) > 0 {
 		a.windows[0].Close()
+	}
+	if a.desk != nil && !a.closed {
+		a.desk.close()
 	}
 	if a.be != nil && !a.closed {
 		a.be.close()
@@ -302,6 +316,9 @@ func (w *Window) Close() {
 		return
 	}
 	w.closed = true
+	if w.app.desk != nil {
+		w.app.desk.windowClosed(w)
+	}
 	w.be.close()
 	ws := w.app.windows
 	for i, x := range ws {
@@ -329,6 +346,8 @@ type backend interface {
 	// wait dispatches platform events, waiting up to timeout (negative:
 	// indefinitely) when nothing is pending.
 	wait(timeout time.Duration) error
+	// wake ends a wait early; it is called from any goroutine.
+	wake()
 	close()
 }
 
@@ -341,5 +360,8 @@ type windowBackend interface {
 	acceptDrop(mime string)
 	textInput(spec *TextInputSpec) // nil disables
 	startDrag(data map[string][]byte) bool
+	// exportHandle identifies the window to other programs, such as the
+	// desktop portal, as "wayland:HANDLE"; "" when it can't.
+	exportHandle() string
 	close()
 }

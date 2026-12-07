@@ -6,6 +6,7 @@ import (
 	"net"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestEncodeDecodeRoundtrip(t *testing.T) {
@@ -113,4 +114,55 @@ func fileConn(t *testing.T, fd int) *net.UnixConn {
 		t.Fatal(err)
 	}
 	return c.(*net.UnixConn)
+}
+
+func TestWake(t *testing.T) {
+	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := fileConn(t, fds[0])
+	server := fileConn(t, fds[1])
+	defer server.Close()
+	c := NewConn(client).conn
+
+	// A wake before waiting is kept.
+	c.Wake()
+	start := time.Now()
+	if got, err := c.DispatchTimeout(time.Minute); got || err != nil || time.Since(start) > time.Second {
+		t.Fatalf("pending wake: %v %v after %v", got, err, time.Since(start))
+	}
+	// And used up.
+	if got, err := c.DispatchTimeout(10 * time.Millisecond); got || err != nil {
+		t.Fatalf("second wait: %v %v", got, err)
+	}
+	// A wake during an indefinite wait ends it.
+	go func() { time.Sleep(50 * time.Millisecond); c.Wake() }()
+	start = time.Now()
+	if got, err := c.DispatchTimeout(-1); got || err != nil || time.Since(start) > 5*time.Second {
+		t.Fatalf("woken wait: %v %v", got, err)
+	}
+	// A wake during a blocking Dispatch doesn't break it, and is kept.
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		c.Wake()
+		time.Sleep(50 * time.Millisecond)
+		server.Write(msg(99, 0, nil)) // an event for no object
+	}()
+	if err := c.Dispatch(); err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	if got, err := c.DispatchTimeout(time.Minute); got || err != nil {
+		t.Fatalf("wake kept through Dispatch: %v %v", got, err)
+	}
+	// Many wakes from many goroutines while waiting in a loop: no wait
+	// sleeps through its last wake.
+	for range 200 {
+		done := make(chan bool)
+		go func() { c.Wake(); close(done) }()
+		<-done
+		if _, err := c.DispatchTimeout(time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

@@ -52,6 +52,7 @@ type cocoaBackend struct {
 	kbFocus      *cocoaWindow
 	cursorHidden bool
 	primary      string
+	desk         *cocoaDesktop
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -119,6 +120,19 @@ func (b *cocoaBackend) buildMenu() {
 	b.menu = bar
 }
 
+// wake posts an application-defined event, which ends
+// nextEventMatchingMask's wait. postEvent:atStart: may be called from
+// any thread.
+func (b *cocoaBackend) wake() {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	ev := darwin.Class("NSEvent").Send("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:",
+		uint64(evAppDefined), darwin.Point{}, uint64(0), 0.0, 0, darwin.ID(0), 0, 0, 0)
+	b.nsapp.Send("postEvent:atStart:", ev, false)
+}
+
 func (b *cocoaBackend) close() {
 	b.actions.Release()
 }
@@ -142,6 +156,7 @@ const (
 	evOtherDown    = 25
 	evOtherUp      = 26
 	evOtherDragged = 27
+	evAppDefined   = 15 // posted by wake
 )
 
 func (b *cocoaBackend) wait(timeout time.Duration) error {
@@ -217,6 +232,9 @@ func (b *cocoaBackend) pollState() {
 			b.app.push(FocusEvent{old.w, false})
 		}
 		b.kbFocus = key
+		if b.desk != nil {
+			b.desk.refresh() // appearance changes can't be observed without callbacks
+		}
 		if key != nil {
 			key.w.focused = true
 			b.app.push(FocusEvent{key.w, true})
@@ -261,6 +279,9 @@ func (b *cocoaBackend) windowFor(ns darwin.ID) *cocoaWindow {
 
 func (b *cocoaBackend) handle(ev darwin.ID) {
 	typ := ev.SendUint("type")
+	if typ == evAppDefined {
+		return // only there to end the wait
+	}
 	cw := b.windowFor(ev.Send("window"))
 	switch typ {
 	case evKeyDown, evKeyUp:
@@ -834,6 +855,8 @@ func (b *cocoaBackend) clipboard(primary bool) (string, bool) {
 // the callback-free bridge cannot receive yet.
 func (cw *cocoaWindow) acceptDrop(string)                {}
 func (cw *cocoaWindow) startDrag(map[string][]byte) bool { return false }
+
+func (cw *cocoaWindow) exportHandle() string { return "" }
 
 // Input method composition on macOS needs an NSTextInputClient view,
 // which calls back into the app; until the bridge supports callbacks,

@@ -35,7 +35,7 @@ framebuffer, or eventually the widget toolkit.
 | `window` | One cross-platform API over both platforms. Apps never import `platform/...`. |
 | `gfx` | CPU rasterizer drawing into a premultiplied 32-bit framebuffer: paths, fills (non-zero and even-odd), strokes (joins, caps, dashes later), anti-aliasing, clipping, affine transforms, image blitting. |
 | `text` | Glyph rasterization and caching on top of a TTF/OTF parser, basic shaping (cmap, kerning, later GSUB/GPOS basics) and line breaking. The font *file parser* is general-purpose and lives in `radlib-go/font/sfnt`; segmentation, line breaking (UAX #14), bidi (UAX #9) and normalization come from `radlib-go/unicode/...`. |
-| `widget` | Later, optional: a minimal retained toolkit with layout, buttons, text input and scrolling. |
+| `widget` | Retained widget toolkit: flex layout, themes, the usual controls, text editing with IME, menus, dialogs, lists, trees. |
 
 Dependency direction: `widget → text → gfx`, `window → gfx + platform/*`.
 `gfx` and `text` never import `window` or any platform package, so they are
@@ -148,13 +148,20 @@ involved.
 - Later: damage regions from the app (`PresentRect`) instead of
   full-frame damage.
 
-### Phase 4: macOS
-- `platform/darwin`: objc runtime (`objc_getClass`, `sel_registerName`,
-  `objc_msgSend` variants including struct returns), autorelease pools,
-  `NSApplication`, `NSWindow`, a view backed by a `CGImage` built from the
-  framebuffer, and an event pump that polls `nextEventMatchingMask`.
-- `window` backend for darwin with the same events.
-- First run of `radlib-go/sys/ffi` on real hardware: needs Josh's Mac.
+### Phase 4: macOS (written, never run on a Mac)
+- `platform/darwin`: objc runtime bridge over `radlib-go/sys/ffi`
+  (`objc_msgSend` with struct arguments and returns, autorelease pools,
+  cached classes and selectors), IOSurface, and `UCKeyTranslate`.
+- `window` backend: callback-free, since `sys/ffi` can't call into Go.
+  It polls `nextEventMatchingMask`, points the close button and the Quit
+  and Close menu items at an `NSMutableArray` (action `addObject:`),
+  shows frames as IOSurface layer contents, paces frames with a timer,
+  and wakes the loop for `App.Post` with an application-defined event.
+  Clipboard through `NSPasteboard`; appearance from `NSUserDefaults`
+  (re-read when the key window changes); file dialogs with
+  `NSOpenPanel`/`NSSavePanel` run modally.
+- Not yet: IME (needs an `NSTextInputClient` view, which calls back),
+  drag and drop, xdg-foreign-style dialog parents. Needs Josh's Mac.
 
 ### Phase 5: `text` (done)
 - `radlib-go/font/sfnt`: TTF/OTF/TTC parsing: glyf and CFF outlines,
@@ -171,40 +178,47 @@ involved.
   offsets (outline fill fallback under rotation). `SystemFonts` loads
   the default UI font plus fallbacks. Kerned advances match hb-shape.
 
-## Where to pick up (paused 2026-12-07)
+## Round 2 status (2026-12-07)
 
-Everything above is on main and tested. Next, in order:
+Done and on main, each with tests:
 
-1. Phase 4 (macOS). `platform/darwin` holds only `doc.go`. Build the objc
-   bridge over `radlib-go/sys/ffi`, then AppKit and the darwin `window`
-   backend, and `text.SystemFonts` on macOS (sysfont already knows the
-   Library font folders). Needs Josh's Mac to run.
-2. Text follow-ups, none blocking:
-   - GSUB in `font/sfnt` (ligatures, Arabic joining forms, `ccmp`) and
-     GPOS mark positioning; then use them in `text.Face.shape`.
-   - CFF2 and font variations (default instances work for glyf fonts).
-   - Colour emoji (CBDT/sbix/COLR) are not drawn.
-   - `Layout` speed: `breakLines` shapes each segment twice and Layout
-     shapes again (about 0.5 ms for 900 characters at 300 px). Shape once
-     and slice.
-   - Gamma or stem darkening for light text on dark backgrounds.
-3. Left open by the review pass (2026-12-07), none blocking:
-   - A `wl_pointer.leave` during a drag ends the pointer capture, and the
-     app gets `PointerLeave` without a button release. Synthesizing the
-     release, or documenting the contract per platform, is undecided.
-   - `Present` damages the whole frame; `PresentRect` is still to do.
-   - The review made wrapping, truncation and hit testing linear in the
-     text length (`fitGraphemes`, one-pass caret table in `Index`). White
-     space now never starts a wrapped line.
-4. Phase 6 as listed below.
+- **Text:** one shaping pass per line break (`text/measure.go`), about 3x
+  faster layout; per-font metric caches.
+- **Wayland:** pointer leave during a drag synthesizes the button
+  releases first; keys still down are released before focus loss.
+  Clipboard and primary selection (both directions), drag and drop in
+  and out, IME through text-input-v3 (preedit, commit, delete
+  surrounding; password fields send no text), xdg-foreign export for
+  dialog parents, `Conn.Wake` for cross-goroutine wakeups.
+- **window:** `App.Post` (any goroutine), `AppearanceEvent` (dark mode,
+  accent colour, contrast) and native file dialogs
+  (`Window.ShowFileDialog`, `FileDialogEvent`) through the XDG desktop
+  portal (`radlib-go/sys/portal`) on Linux and AppKit on macOS.
+- **widget:** retained tree with flex layout, light/dark themes (and
+  `FollowSystem`, on by default, which follows the desktop's scheme and
+  accent), buttons, labels, checkbox, switch, radio, slider, progress,
+  text field/area/password (selection, undo, word moves, IME,
+  clipboard, primary selection, drop), virtual list, generic tree, tabs,
+  menus and menu bar, context menus, dialogs, dropdown, tooltips, scroll
+  views, images, timers and animations. `Root.ShowFileDialog`,
+  `Root.OnEvent` for the app's own posted events.
+- **Testing:** `internal/wltest` drives sway headless with a virtual
+  pointer and a fake input method; e2e tests run with `RADUI_E2E=1`.
+  The desktop e2e test runs a fake portal on a private dbus-daemon.
 
-### Phase 6: polish and callbacks
-- Clipboard and cursors on both platforms, IME hooks.
-- Optional callback-driven loop on top of polling.
-- Gradients and path clip masks in `gfx`.
+## Next
 
-### Phase 7: `widget` (optional)
-- Retained tree, box layout, button, label, text input, scroll view.
+1. Accessibility: AT-SPI over D-Bus on Linux (roles, names, states,
+   actions, text), from the widget tree. NSAccessibility needs callbacks
+   on macOS, so it waits for the ffi callback bridge.
+2. `PresentRect` and damage regions: the root already tracks a damaged
+   rect; pass it to `wl_surface.damage_buffer` and use buffer age to
+   repaint only what changed.
+3. Ligatures, mark positioning and colour emoji once the fonts work
+   lands in radlib-go (`font/shape`, `font/color`).
+4. macOS: run everything on a Mac; IME, drag and drop and accessibility
+   need C-to-Go callbacks in `sys/ffi`.
+5. Gradients and path clip masks in `gfx`; a GPU renderer later.
 
 ### Later
 - GPU renderer behind `gfx.Canvas`.

@@ -1,6 +1,8 @@
 package window
 
 import (
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,6 +13,7 @@ type fakeBackend struct {
 	app   *App
 	waits []time.Duration
 	feed  func(a *App)
+	wakes atomic.Int32
 }
 
 func (f *fakeBackend) newWindow(w *Window, o Options) (windowBackend, error) {
@@ -24,6 +27,7 @@ func (f *fakeBackend) wait(t time.Duration) error {
 	return nil
 }
 func (f *fakeBackend) close()                        {}
+func (f *fakeBackend) wake()                         { f.wakes.Add(1) }
 func (f *fakeBackend) setClipboard(bool, string)     {}
 func (f *fakeBackend) clipboard(bool) (string, bool) { return "", false }
 
@@ -45,6 +49,7 @@ func (f *fakeWindow) pending() bool                    { return false }
 func (f *fakeWindow) acceptDrop(string)                {}
 func (f *fakeWindow) textInput(*TextInputSpec)         {}
 func (f *fakeWindow) startDrag(map[string][]byte) bool { return false }
+func (f *fakeWindow) exportHandle() string             { return "" }
 
 func newFakeApp() (*App, *fakeBackend) {
 	a := &App{}
@@ -134,5 +139,52 @@ func TestKeyString(t *testing.T) {
 		if got := k.String(); got != want {
 			t.Errorf("%d.String() = %q, want %q", k, got, want)
 		}
+	}
+}
+
+type postedEvent struct{ n int }
+
+func (postedEvent) Target() *Window { return nil }
+
+func TestPost(t *testing.T) {
+	a, fb := newFakeApp()
+	a.NewWindow(Options{})
+	var wg sync.WaitGroup
+	for i := range 50 {
+		wg.Add(1)
+		go func() { defer wg.Done(); a.Post(postedEvent{i}) }()
+	}
+	wg.Wait()
+	if fb.wakes.Load() != 50 {
+		t.Errorf("%d wakes", fb.wakes.Load())
+	}
+	seen := map[int]bool{}
+	for ev := range a.PollTimeout(0) {
+		seen[ev.(postedEvent).n] = true
+	}
+	if len(seen) != 50 {
+		t.Errorf("%d of 50 posted events", len(seen))
+	}
+	// Posted while waiting: delivered by the same Poll.
+	fb.feed = func(a *App) { a.Post(postedEvent{99}) }
+	n := 0
+	for range a.Poll() {
+		n++
+	}
+	if n != 1 {
+		t.Errorf("%d events posted during wait", n)
+	}
+}
+
+func TestFileDialogWithoutDesktop(t *testing.T) {
+	a, _ := newFakeApp()
+	w, _ := a.NewWindow(Options{})
+	id := w.ShowFileDialog(FileDialog{})
+	var got []Event
+	for ev := range a.PollTimeout(0) {
+		got = append(got, ev)
+	}
+	if len(got) != 1 || got[0].(FileDialogEvent).ID != id || got[0].(FileDialogEvent).Err != ErrNoFileDialogs || got[0].Target() != w {
+		t.Errorf("%+v", got)
 	}
 }

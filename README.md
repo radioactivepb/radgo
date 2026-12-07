@@ -128,6 +128,7 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `encoding/yaml` | YAML 1.2: a port of libyaml's scanner and parser with 1.2's rules, `Node` trees with anchors, aliases, tags and positions, `Unmarshal` into structs and maps (merge keys, multi-document streams, UTF-16/32 input), `Marshal` in block style. Bounded against deep nesting, alias bombs and recursive aliases. |
 | `encoding/toml` | TOML 1.1 and 1.0: `Parse` to maps, `Unmarshal` into structs (`toml` tags, embedded structs, `TextUnmarshaler`, `time.Duration`), `Marshal` back. Local dates and times have their own types. |
 | `encoding/ini` | INI files with Python `configparser` semantics: `[sections]`, `key = value` or `key: value`, continuation lines by indentation, comments, optional inline comments, quoted values, strict mode, bare keys. `Parse` to a `File` that keeps order and line numbers, `Unmarshal` into structs and maps (`ini` tags, repeated keys into slices), `Marshal` back. |
+| `encoding/sqlite` | Read-only SQLite file reader, no SQLite: database header, table and index B-trees, overflow pages, records, the schema (columns, rowid aliases, WITHOUT ROWID, STRICT, generated columns, ADD COLUMN defaults), UTF-8 and UTF-16 text, and write-ahead logs. `Table.Scan`, `Table.Rows`, `Table.Get(rowid)` and `Index.Scan`; about 2 million rows a second. Not a SQL engine. |
 
 ### text
 
@@ -630,6 +631,7 @@ How each area was verified beyond its unit tests:
 | `encoding/toml` | Every test of toml-lang/toml-test for TOML 1.1 and 1.0 (218 and 208 valid, 502 and 509 invalid documents), with each valid document also encoded and parsed back; 100,000 mutated test files parsed by Python's `tomllib` (TOML 1.0) with the same accept/reject decision and values, except year 0000 and integers past int64, where `tomllib` is wrong. |
 | `encoding/yaml` | All 402 cases of yaml-test-suite (parser events, errors, values against `in.json`, and parse-write-parse equality), plus 60,000 mutated suite files compared with the npm `yaml` package (YAML 1.2 core schema): the same accept/reject decision and values except for the differences listed in `diff_test.go`, where npm yaml is lenient and this package follows the specification. |
 | `encoding/ini` | 90,000 mutated files parsed by Python's `configparser` (RawConfigParser, no interpolation) with the same accept/reject decision and values, except files with text after a `]` on a header line, which this package rejects; parse and marshal round trip fuzzed. |
+| `encoding/sqlite` | 460 random databases made by Python's SQLite 3.53 (page sizes 512 to 65536, UTF-8/16LE/16BE, auto-vacuum, overflow chains, WITHOUT ROWID, composite keys, generated columns, ADD COLUMN defaults, deletes, WAL files that were never checkpointed, copied from a live writer) whose every table and row, rowid, `Get` result and index entry count matches what SQLite reads; mutated and truncated copies of those files and hand-built corrupt trees (cycles, shared children, loops in overflow chains) all fail cleanly; fuzzed. |
 | `font/woff` | WOFF, WOFF2 and WOFF2-with-hmtx-transform files that fontTools made from all 109 installed fonts (324 files): every table equal to fontTools' own decoding, glyf compared glyph by glyph; `hmtx` also byte-equal to the original fonts where fontTools' decoder gets it wrong. |
 | `font/shape` | HarfBuzz's own shaping test suite (main branch, 5,288 cases with their fonts): 5,252 give identical glyphs, clusters and positions. The rest need AAT or cross-stream `kern`, the Arabic PUA remap, fonts `font/sfnt` cannot open (bitmap-only, CFF2, dfont), Unicode 18, or glyph IDs above 65,535. 1.3 million random Indic, Khmer, Myanmar and USE strings shaped over the 307 test fonts without a panic. Golden output from HarfBuzz on a DejaVu subset is in the unit tests. |
 | `font/color` | HarfBuzz main's paint traces (`test/api/results-paint`, printed the way `test-paint.c` does): 27 of 29 identical, the other 2 are CFF2 fonts `font/sfnt` cannot open. HarfBuzz's synthetic CBDT tests (overlapping index records, 256+ strikes). Golden paint traces and extents from HarfBuzz on fontTools-built COLRv0/v1 and `sbix` fonts, in two palettes, with and without synthetic slant. Fuzzed COLR, CPAL, CBDT/CBLC and `sbix`. |
@@ -660,7 +662,7 @@ Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
 brotli, zstd, deflate64, lz4, snappy, lzma, xz, bzip2 (round trip), 7z, webp,
 intl/number, intl/datetime (options and raw patterns), apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, shape (text and corrupted fonts), mimesniff,
 regex, textenc, norm, segment, linebreak, bidi, intl/collate (rules and
-comparison order), toml, yaml and ini (parse, encode and parse again).
+comparison order), toml, yaml and ini (parse, encode and parse again), sqlite (whole files, and WAL files).
 
 ## Regenerating data
 

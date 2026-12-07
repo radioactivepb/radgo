@@ -1,0 +1,105 @@
+package sixel
+
+import (
+	"image/color"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestDecodeBands(t *testing.T) {
+	// A 12x12 image: red top band, green bottom band, RGB colour registers.
+	img := Decode([]byte("\"1;1;12;12#1;2;100;0;0#2;2;0;100;0#1!12~-#2!12~"), 0)
+	if img == nil || img.Bounds().Dx() != 12 || img.Bounds().Dy() != 12 {
+		t.Fatalf("image %v", img)
+	}
+	if c := img.RGBAAt(3, 2); c != (color.RGBA{255, 0, 0, 255}) {
+		t.Fatalf("top %v", c)
+	}
+	if c := img.RGBAAt(3, 9); c != (color.RGBA{0, 255, 0, 255}) {
+		t.Fatalf("bottom %v", c)
+	}
+}
+
+func TestDecodeTransparentAndCarriageReturn(t *testing.T) {
+	// '@' sets only the top pixel of the band; '$' returns to column 0 and
+	// draws the second pixel over it in another colour.
+	img := Decode([]byte("#1;2;100;0;0@@$#2;2;0;0;100?A"), 0)
+	if img == nil || img.Bounds().Dx() != 2 || img.Bounds().Dy() != 6 {
+		t.Fatalf("image %v", img)
+	}
+	if c := img.RGBAAt(0, 0); c != (color.RGBA{255, 0, 0, 255}) {
+		t.Fatalf("(0,0) %v", c)
+	}
+	if c := img.RGBAAt(1, 1); c != (color.RGBA{0, 0, 255, 255}) {
+		t.Fatalf("(1,1) %v", c)
+	}
+	if c := img.RGBAAt(0, 3); c.A != 0 {
+		t.Fatalf("undrawn pixel %v", c)
+	}
+}
+
+func TestDecodeHLS(t *testing.T) {
+	// DEC HLS puts blue at 0 degrees and red at 120.
+	for _, tc := range []struct {
+		hue  int
+		want color.RGBA
+	}{{0, color.RGBA{0, 0, 255, 255}}, {120, color.RGBA{255, 0, 0, 255}}, {240, color.RGBA{0, 255, 0, 255}}} {
+		img := Decode([]byte("#5;1;"+strconv.Itoa(tc.hue)+";50;100~"), 0)
+		if c := img.RGBAAt(0, 0); c != tc.want {
+			t.Errorf("hue %d: %v, want %v", tc.hue, c, tc.want)
+		}
+	}
+	img := Decode([]byte("#5;1;0;50;0~"), 0)
+	if c := img.RGBAAt(0, 0); c.R != c.G || c.G != c.B {
+		t.Errorf("zero saturation is not grey: %v", c)
+	}
+}
+
+func TestDecodeDefaultPalette(t *testing.T) {
+	img := Decode([]byte("#2~"), 0)
+	if c := img.RGBAAt(0, 0); c != (color.RGBA{204, 33, 33, 255}) {
+		t.Fatalf("register 2 %v", c)
+	}
+}
+
+func TestDecodeEmpty(t *testing.T) {
+	for _, s := range []string{"", "?", "!50?", "$-"} {
+		if img := Decode([]byte(s), 0); img != nil {
+			t.Errorf("%q: %v, want nil", s, img.Bounds())
+		}
+	}
+}
+
+func TestDecodeLimits(t *testing.T) {
+	for _, s := range []string{
+		"\"1;1;99999;99999#0~",
+		"#0!999999999~",
+		strings.Repeat("-", 200000) + "~",
+	} {
+		img := Decode([]byte(s), 100)
+		if img != nil && (img.Bounds().Dx() > 100 || img.Bounds().Dy() > 100) {
+			t.Errorf("%.20q: %v over the limit", s, img.Bounds())
+		}
+	}
+}
+
+func FuzzDecode(f *testing.F) {
+	f.Add([]byte("#0;2;100;0;0#0~~~~$-#1;2;0;100;0!10~"))
+	f.Add([]byte("\"1;1;20;20#3!20~-!20~"))
+	f.Add([]byte("!999999999~"))
+	f.Add([]byte("#255;1;360;50;100~"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		img := Decode(data, 500)
+		if img == nil {
+			return
+		}
+		b := img.Bounds()
+		if b.Dx() <= 0 || b.Dy() <= 0 || b.Dx() > 500 || b.Dy() > 500 {
+			t.Fatalf("image %v is over the limit", b)
+		}
+		if len(img.Pix) < b.Dx()*b.Dy()*4 {
+			t.Fatalf("pixels %d for %v", len(img.Pix), b)
+		}
+	})
+}

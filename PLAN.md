@@ -136,14 +136,17 @@ involved.
   a drawn fallback arrow.
 - `examples/demo` matches the API sketch above.
 
-### Phase 3b: client-side decorations
-- GNOME (mutter) and Weston do not offer xdg-decoration, so windows there
-  have no title bar. Draw our own: a title bar with close, maximize and
-  minimize, interactive move and resize edges, using `gfx`, in a
-  subsurface so the app's framebuffer stays content-only. Title text
-  needs phase 5, so start with buttons only.
-- Damage regions from the app (`PresentRect`) instead of full-frame
-  damage.
+### Phase 3b: client-side decorations (done, except title text)
+- Server-side decorations are requested through xdg-decoration (KDE,
+  wlroots). Where they are unavailable or refused (GNOME, Weston) the
+  window draws its own: title bar with close, maximize and minimize,
+  drag to move, double-click to maximize, right-click window menu,
+  resize borders with matching cursors, and a soft shadow. Decorations
+  share the app's shm buffer; the app's framebuffer is a view of the
+  content area only.
+- Title text waits for phase 5.
+- Later: damage regions from the app (`PresentRect`) instead of
+  full-frame damage.
 
 ### Phase 4: macOS
 - `platform/darwin`: objc runtime (`objc_getClass`, `sel_registerName`,

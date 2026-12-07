@@ -255,10 +255,20 @@ type wlWindow struct {
 	cur       *shmBuffer
 	frameWait bool
 	cursor    Cursor
+
+	// Client-side decorations, used when the compositor will not draw
+	// a title bar for us.
+	csd                                     bool
+	maximized, fullscreen, tiled, activated bool
+	hover, press                            decoPart
+	inContent                               bool
+	lastTitleClick                          time.Time
+	minW, minH                              int
 }
 
 func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
-	ww := &wlWindow{b: b, w: w, entered: map[uint32]bool{}, bufferScale: 1}
+	ww := &wlWindow{b: b, w: w, entered: map[uint32]bool{}, bufferScale: 1, csd: b.decoMgr == nil,
+		minW: o.MinWidth, minH: o.MinHeight}
 	var err error
 	if ww.surface, err = b.comp.CreateSurface(); err != nil {
 		return nil, err
@@ -273,8 +283,21 @@ func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if ww.top, err = ww.xsurf.GetToplevel(); err != nil {
 		return nil, err
 	}
-	ww.top.OnConfigure = func(width, height int32, _ []uint32) {
+	ww.top.OnConfigure = func(width, height int32, states []uint32) {
 		ww.pendW, ww.pendH = int(width), int(height)
+		ww.maximized, ww.fullscreen, ww.tiled, ww.activated = false, false, false, false
+		for _, st := range states {
+			switch st {
+			case wayland.StateMaximized:
+				ww.maximized = true
+			case wayland.StateFullscreen:
+				ww.fullscreen = true
+			case wayland.StateActivated:
+				ww.activated = true
+			case wayland.StateTiledLeft, wayland.StateTiledRight, wayland.StateTiledTop, wayland.StateTiledBot:
+				ww.tiled = true
+			}
+		}
 	}
 	ww.top.OnClose = func() { b.app.push(CloseEvent{w}) }
 	ww.xsurf.OnConfigure = func(uint32) { ww.applyConfigure() }
@@ -284,14 +307,13 @@ func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if o.AppID != "" {
 		ww.top.SetAppID(o.AppID)
 	}
-	if o.MinWidth > 0 || o.MinHeight > 0 {
-		ww.top.SetMinSize(int32(o.MinWidth), int32(o.MinHeight))
-	}
+	ww.sendMinSize()
 	if o.MaxWidth > 0 || o.MaxHeight > 0 {
 		ww.top.SetMaxSize(int32(o.MaxWidth), int32(o.MaxHeight))
 	}
 	if b.decoMgr != nil {
 		if ww.deco, err = b.decoMgr.GetToplevelDecoration(ww.top); err == nil {
+			ww.deco.OnConfigure = func(mode uint32) { ww.csd = mode != wayland.DecorationServerSide }
 			ww.deco.SetMode(wayland.DecorationServerSide)
 		}
 	}
@@ -319,16 +341,23 @@ func (ww *wlWindow) applyConfigure() {
 	ww.configured = true
 	nw, nh := w.width, w.height
 	if ww.pendW > 0 && ww.pendH > 0 {
-		nw, nh = ww.pendW, ww.pendH
+		// The configured size is the window geometry, title bar included.
+		nw, nh = ww.pendW, max(1, ww.pendH-ww.titleH())
 	}
 	if nw != w.width || nh != w.height || first {
 		w.width, w.height = nw, nh
 		fw, fh := w.FramebufferSize()
 		ww.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
-		w.frameReady = true
 	}
-	if ww.xsurf != nil {
-		ww.xsurf.SetWindowGeometry(0, 0, int32(w.width), int32(w.height))
+	w.frameReady = true // decorations may need redrawing too
+	ww.sendMinSize()
+	m := ww.marginW()
+	ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(w.width), int32(w.height+ww.titleH()))
+}
+
+func (ww *wlWindow) sendMinSize() {
+	if ww.minW > 0 || ww.minH > 0 || ww.csd {
+		ww.top.SetMinSize(int32(max(ww.minW, 1)), int32(max(ww.minH, 1)+ww.titleH()))
 	}
 }
 
@@ -359,39 +388,52 @@ func (ww *wlWindow) updateScale() {
 	}
 }
 
+// layout returns the buffer layout in device pixels: content size, margin
+// and title bar height.
+func (ww *wlWindow) layout() (fw, fh, m, t int) {
+	fw, fh = ww.w.FramebufferSize()
+	fw, fh = max(fw, 1), max(fh, 1)
+	s := ww.w.scale
+	return fw, fh, scaled(ww.marginW(), s), scaled(ww.titleH(), s)
+}
+
 func (ww *wlWindow) framebuffer() (*gfx.Surface, error) {
 	if ww.cur != nil {
-		return ww.cur.surf, nil
+		return ww.cur.view, nil
 	}
-	fw, fh := ww.w.FramebufferSize()
-	if fw <= 0 || fh <= 0 {
-		fw, fh = 1, 1
-	}
+	fw, fh, m, t := ww.layout()
+	bw, bh := fw+2*m, fh+t+2*m
+	fits := func(sb *shmBuffer) bool { return sb.w == bw && sb.h == bh }
 	for {
 		// Drop idle buffers of the wrong size.
 		keep := ww.buffers[:0]
 		for _, sb := range ww.buffers {
-			if !sb.busy && (sb.w != fw || sb.h != fh) {
+			if !sb.busy && !fits(sb) {
 				sb.destroy()
 				continue
 			}
 			keep = append(keep, sb)
 		}
 		ww.buffers = keep
+		var pick *shmBuffer
 		for _, sb := range ww.buffers {
-			if !sb.busy && sb.w == fw && sb.h == fh {
-				ww.cur = sb
-				return sb.surf, nil
+			if !sb.busy && fits(sb) {
+				pick = sb
+				break
 			}
 		}
-		if len(ww.buffers) < 3 {
-			sb, err := newShmBuffer(ww.b.shm, fw, fh)
+		if pick == nil && len(ww.buffers) < 3 {
+			sb, err := newShmBuffer(ww.b.shm, bw, bh)
 			if err != nil {
 				return nil, err
 			}
 			ww.buffers = append(ww.buffers, sb)
-			ww.cur = sb
-			return sb.surf, nil
+			pick = sb
+		}
+		if pick != nil {
+			pick.setView(m, m+t, fw, fh)
+			ww.cur = pick
+			return pick.view, nil
 		}
 		// Every buffer is still with the compositor; wait for a release.
 		if err := ww.b.conn.Dispatch(); err != nil {
@@ -406,13 +448,17 @@ func (ww *wlWindow) present() error {
 	}
 	sb := ww.cur
 	ww.cur = nil
+	if ww.csd {
+		ww.drawDecorations(sb.surf)
+	}
 	s := ww.surface
 	if ww.viewport != nil && ww.scale120 > 0 {
 		if ww.bufferScale != 1 {
 			s.SetBufferScale(1)
 			ww.bufferScale = 1
 		}
-		ww.viewport.SetDestination(int32(ww.w.width), int32(ww.w.height))
+		m, t := ww.marginW(), ww.titleH()
+		ww.viewport.SetDestination(int32(ww.w.width+2*m), int32(ww.w.height+t+2*m))
 	} else if s.Version() >= 3 {
 		if bs := int32(math.Round(ww.w.scale)); bs != ww.bufferScale && bs >= 1 {
 			s.SetBufferScale(bs)
@@ -425,7 +471,7 @@ func (ww *wlWindow) present() error {
 	if s.Version() >= 4 {
 		s.DamageBuffer(0, 0, int32(sb.w), int32(sb.h))
 	} else {
-		s.Damage(0, 0, int32(ww.w.width), int32(ww.w.height))
+		s.Damage(0, 0, math.MaxInt32, math.MaxInt32)
 	}
 	if !ww.frameWait {
 		cb, err := s.Frame()
@@ -482,12 +528,25 @@ func (ww *wlWindow) close() {
 // --- shared-memory buffers ---
 
 type shmBuffer struct {
-	file *memfd.File
-	pool *wayland.ShmPool
-	buf  *wayland.Buffer
-	w, h int
-	surf *gfx.Surface
-	busy bool
+	file   *memfd.File
+	pool   *wayland.ShmPool
+	buf    *wayland.Buffer
+	w, h   int
+	surf   *gfx.Surface // the whole buffer
+	view   *gfx.Surface // the content area handed to the app
+	viewAt [4]int
+	busy   bool
+}
+
+// setView points view at the content rectangle and resets its state.
+func (sb *shmBuffer) setView(x, y, w, h int) {
+	at := [4]int{x, y, w, h}
+	if sb.view == nil || sb.viewAt != at {
+		stride := sb.w * 4
+		sb.view = gfx.NewSurfaceFrom(sb.file.Data[y*stride+x*4:], w, h, stride)
+		sb.viewAt = at
+	}
+	sb.view.ResetState()
 }
 
 func newShmBuffer(shm *wayland.Shm, w, h int) (*shmBuffer, error) {
@@ -642,24 +701,28 @@ func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 		}
 		b.ptrFocus, b.enterSerial = ww, serial
 		b.ptrX, b.ptrY = x.Float(), y.Float()
-		b.applyCursor()
-		b.app.push(PointerEvent{ww.w, PointerEnter, b.ptrX, b.ptrY, b.mods})
+		ww.pointerMoved()
 	}
 	p.OnLeave = func(_, surf uint32) {
 		if ww := b.windows[surf]; ww != nil {
-			b.app.push(PointerEvent{ww.w, PointerLeave, b.ptrX, b.ptrY, b.mods})
+			ww.pointerLeft()
 		}
 		b.ptrFocus = nil
 	}
 	p.OnMotion = func(_ uint32, x, y wayland.Fixed) {
 		b.ptrX, b.ptrY = x.Float(), y.Float()
 		if ww := b.ptrFocus; ww != nil {
-			b.app.push(PointerEvent{ww.w, PointerMove, b.ptrX, b.ptrY, b.mods})
+			ww.pointerMoved()
 		}
 	}
 	p.OnButton = func(serial, _, button, state uint32) {
 		ww := b.ptrFocus
 		if ww == nil {
+			return
+		}
+		pressed := state == wayland.ButtonPressed
+		if !ww.inContent {
+			ww.decoButton(serial, button, pressed)
 			return
 		}
 		var btn Button
@@ -677,7 +740,8 @@ func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 		default:
 			btn = ButtonOther
 		}
-		b.app.push(ButtonEvent{ww.w, btn, state == wayland.ButtonPressed, b.ptrX, b.ptrY, b.mods})
+		x, y := ww.contentPos()
+		b.app.push(ButtonEvent{ww.w, btn, pressed, x, y, b.mods})
 	}
 	p.OnAxis = func(_, axis uint32, v wayland.Fixed) {
 		if axis > 1 {
@@ -711,7 +775,7 @@ func (b *wlBackend) flushScroll() {
 	s := b.scroll
 	b.scroll = scrollAccum{}
 	ww := b.ptrFocus
-	if !s.any || ww == nil {
+	if !s.any || ww == nil || !ww.inContent {
 		return
 	}
 	var d [2]float64
@@ -726,7 +790,8 @@ func (b *wlBackend) flushScroll() {
 		return
 	}
 	precise := s.source == wayland.AxisSourceFinger || s.source == wayland.AxisSourceContinuous
-	b.app.push(ScrollEvent{ww.w, d[1], d[0], precise, b.ptrX, b.ptrY, b.mods})
+	x, y := ww.contentPos()
+	b.app.push(ScrollEvent{ww.w, d[1], d[0], precise, x, y, b.mods})
 }
 
 var cursorShapes = [...]uint32{
@@ -743,12 +808,13 @@ func (b *wlBackend) applyCursor() {
 	if ww == nil || b.pointer == nil {
 		return
 	}
-	if ww.cursor == CursorHidden {
+	c := ww.effectiveCursor()
+	if c == CursorHidden {
 		b.pointer.SetCursor(b.enterSerial, nil, 0, 0)
 		return
 	}
-	if b.cursorDev != nil && int(ww.cursor) < len(cursorShapes) {
-		b.cursorDev.SetShape(b.enterSerial, cursorShapes[ww.cursor])
+	if b.cursorDev != nil && int(c) < len(cursorShapes) {
+		b.cursorDev.SetShape(b.enterSerial, cursorShapes[c])
 		return
 	}
 	b.fallbackCursor(ww)

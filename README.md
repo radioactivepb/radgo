@@ -15,7 +15,7 @@ and roadmap.
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) mapping evdev keys to keysyms and characters, a full keysym name/Unicode table, and `xkb/compose` for X11 Compose tables (dead keys and the Compose key) with locale lookup and `~/.XCompose` includes. Moved from RadTerm, where it has run in daily use and under fuzzing. |
 | `platform/xkb` | Working | XKB keymap parser and keyboard state: keysyms, levels, groups, virtual modifiers, Caps Lock and Control transformations, text output. Golden-tested against libxkbcommon for us, de, fr and us+ru. Being replaced by `platform/wayland/xkb`; `window` still uses this one until it is ported. |
 | `platform/darwin` | Planned | Objective-C runtime bridge over `radlib-go/ffi`, then AppKit. |
-| `window` | Working on Wayland | One cross-platform window and event API: explicit poll loop, CPU framebuffer in shared memory, keyboard (with layouts and repeat), pointer, scroll, HiDPI including fractional scale. macOS backend is phase 4. No client-side decorations yet. |
+| `window` | Working on Wayland | One cross-platform window and event API: explicit poll loop, CPU framebuffer in shared memory, keyboard (with layouts and repeat), pointer, scroll, HiDPI including fractional scale. Server-side decorations on KDE/wlroots, drawn client-side decorations elsewhere (GNOME, Weston). macOS backend is phase 4. |
 | `text` | Planned | Glyph rendering, shaping and line breaking over `radlib-go/sfnt` and `radlib-go/unicode`. |
 
 ## Examples

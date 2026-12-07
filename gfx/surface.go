@@ -68,6 +68,13 @@ func (s *Surface) Restore() {
 	}
 }
 
+// ResetState drops every saved state and resets the transform to the
+// identity and the clip to the whole surface.
+func (s *Surface) ResetState() {
+	s.stack = s.stack[:0]
+	s.st = state{xf: Identity, clip: image.Rect(0, 0, s.W, s.H)}
+}
+
 // Transform returns the current transform.
 func (s *Surface) Transform() Affine { return s.st.xf }
 

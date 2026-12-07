@@ -1,0 +1,290 @@
+//go:build linux
+
+package window
+
+import (
+	"time"
+
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/platform/wayland"
+)
+
+// Client-side decoration metrics, in logical units.
+const (
+	decoTitle  = 32
+	decoMargin = 10 // invisible resize border, with a shadow drawn in it
+	decoButton = 40
+	decoCorner = 18 // how far corner resize zones reach along each edge
+)
+
+// decoPart is a region of a decorated window.
+type decoPart uint8
+
+const (
+	partNone decoPart = iota
+	partContent
+	partTitle
+	partClose
+	partMaximize
+	partMinimize
+	partEdge // with edges in decoEdges
+)
+
+func (ww *wlWindow) marginW() int {
+	if !ww.csd || ww.maximized || ww.fullscreen || ww.tiled {
+		return 0
+	}
+	return decoMargin
+}
+
+func (ww *wlWindow) titleH() int {
+	if !ww.csd || ww.fullscreen {
+		return 0
+	}
+	return decoTitle
+}
+
+// hit classifies a surface-local logical position and returns the resize
+// edges when it is on the border.
+func (ww *wlWindow) hit(x, y float64) (decoPart, uint32) {
+	m, t := float64(ww.marginW()), float64(ww.titleH())
+	gw, gh := float64(ww.w.width), float64(ww.w.height)+t
+	if x >= m && x < m+gw && y >= m+t && y < m+gh {
+		return partContent, 0
+	}
+	if x >= m && x < m+gw && y >= m && y < m+t {
+		switch bx := m + gw - x; {
+		case bx <= decoButton:
+			return partClose, 0
+		case bx <= 2*decoButton:
+			return partMaximize, 0
+		case bx <= 3*decoButton:
+			return partMinimize, 0
+		}
+		return partTitle, 0
+	}
+	if m == 0 {
+		return partNone, 0
+	}
+	var e uint32
+	if x < m+decoCorner {
+		e |= wayland.EdgeLeft
+	} else if x >= m+gw-decoCorner {
+		e |= wayland.EdgeRight
+	}
+	if y < m+decoCorner {
+		e |= wayland.EdgeTop
+	} else if y >= m+gh-decoCorner {
+		e |= wayland.EdgeBottom
+	}
+	// Inside the margin only the nearest side counts unless near a corner.
+	inX, inY := x >= m && x < m+gw, y >= m && y < m+gh
+	if inX && !(x < m+decoCorner || x >= m+gw-decoCorner) {
+		e &^= wayland.EdgeLeft | wayland.EdgeRight
+	}
+	if inY && !(y < m+decoCorner || y >= m+gh-decoCorner) {
+		e &^= wayland.EdgeTop | wayland.EdgeBottom
+	}
+	if e == 0 {
+		return partNone, 0
+	}
+	return partEdge, e
+}
+
+// contentPos returns the pointer position relative to the content area.
+func (ww *wlWindow) contentPos() (float64, float64) {
+	m, t := float64(ww.marginW()), float64(ww.titleH())
+	return ww.b.ptrX - m, ww.b.ptrY - m - t
+}
+
+func (ww *wlWindow) pointerMoved() {
+	b := ww.b
+	part, _ := ww.hit(b.ptrX, b.ptrY)
+	x, y := ww.contentPos()
+	if part == partContent {
+		kind := PointerMove
+		if !ww.inContent {
+			kind = PointerEnter
+		}
+		ww.inContent = true
+		b.app.push(PointerEvent{ww.w, kind, x, y, b.mods})
+	} else if ww.inContent {
+		ww.inContent = false
+		b.app.push(PointerEvent{ww.w, PointerLeave, x, y, b.mods})
+	}
+	if part != ww.hover {
+		if ww.csd && (isButton(part) || isButton(ww.hover)) {
+			ww.w.frameReady = true // redraw the hover highlight
+		}
+		ww.hover = part
+	}
+	b.applyCursor()
+}
+
+func (ww *wlWindow) pointerLeft() {
+	if ww.inContent {
+		x, y := ww.contentPos()
+		ww.b.app.push(PointerEvent{ww.w, PointerLeave, x, y, ww.b.mods})
+	}
+	ww.inContent = false
+	if isButton(ww.hover) {
+		ww.w.frameReady = true
+	}
+	ww.hover, ww.press = partNone, partNone
+}
+
+func isButton(p decoPart) bool { return p == partClose || p == partMaximize || p == partMinimize }
+
+func (ww *wlWindow) effectiveCursor() Cursor {
+	if ww.inContent {
+		return ww.cursor
+	}
+	if ww.hover == partEdge {
+		_, e := ww.hit(ww.b.ptrX, ww.b.ptrY)
+		switch e {
+		case wayland.EdgeLeft, wayland.EdgeRight:
+			return CursorResizeEW
+		case wayland.EdgeTop, wayland.EdgeBottom:
+			return CursorResizeNS
+		case wayland.EdgeTopLeft, wayland.EdgeBottomRight:
+			return CursorResizeNWSE
+		default:
+			return CursorResizeNESW
+		}
+	}
+	return CursorDefault
+}
+
+// decoButton handles a mouse button on the decorations.
+func (ww *wlWindow) decoButton(serial, button uint32, pressed bool) {
+	b := ww.b
+	part, edges := ww.hit(b.ptrX, b.ptrY)
+	if b.seat == nil {
+		return
+	}
+	if !pressed {
+		if button == wayland.BtnLeft && ww.press == part && isButton(part) {
+			switch part {
+			case partClose:
+				b.app.push(CloseEvent{ww.w})
+			case partMaximize:
+				ww.toggleMaximize()
+			case partMinimize:
+				ww.top.SetMinimized()
+			}
+		}
+		if ww.press != partNone {
+			ww.press = partNone
+			ww.w.frameReady = true
+		}
+		return
+	}
+	switch {
+	case button == wayland.BtnRight && (part == partTitle || isButton(part)):
+		m := float64(ww.marginW())
+		ww.top.ShowWindowMenu(b.seat, serial, int32(b.ptrX-m), int32(b.ptrY-m))
+	case button != wayland.BtnLeft:
+	case part == partTitle:
+		now := time.Now()
+		if now.Sub(ww.lastTitleClick) < 400*time.Millisecond {
+			ww.lastTitleClick = time.Time{}
+			ww.toggleMaximize()
+			return
+		}
+		ww.lastTitleClick = now
+		ww.top.Move(b.seat, serial)
+	case part == partEdge:
+		ww.top.Resize(b.seat, serial, edges)
+	case isButton(part):
+		ww.press = part
+		ww.w.frameReady = true
+	}
+}
+
+func (ww *wlWindow) toggleMaximize() {
+	if ww.maximized {
+		ww.top.UnsetMaximized()
+	} else {
+		ww.top.SetMaximized()
+	}
+}
+
+// drawDecorations paints the shadow, title bar and buttons around the
+// content area of a whole-buffer surface.
+func (ww *wlWindow) drawDecorations(s *gfx.Surface) {
+	s.ResetState()
+	sc := ww.w.scale
+	m, t := float64(ww.marginW()), float64(ww.titleH())
+	gw, gh := float64(ww.w.width), float64(ww.w.height)+t
+
+	// Clear only the decoration area; the content belongs to the app.
+	_, _, mp, tp := ww.layout()
+	fw, fh, _, _ := ww.layout()
+	s.Save()
+	s.ClipRect(gfx.Rect{X: 0, Y: 0, W: float64(s.W), H: float64(mp + tp)})
+	s.Clear(gfx.Transparent)
+	s.Restore()
+	for _, r := range []gfx.Rect{
+		{X: 0, Y: float64(mp + tp), W: float64(mp), H: float64(fh)},
+		{X: float64(mp + fw), Y: float64(mp + tp), W: float64(s.W - mp - fw), H: float64(fh)},
+		{X: 0, Y: float64(mp + tp + fh), W: float64(s.W), H: float64(s.H - mp - tp - fh)},
+	} {
+		s.Save()
+		s.ClipRect(r)
+		s.Clear(gfx.Transparent)
+		s.Restore()
+	}
+
+	s.Scale(sc, sc)
+	if m > 0 {
+		// Soft shadow: concentric outlines fading outwards.
+		for i := 1.0; i <= m; i++ {
+			a := uint8(60 * (1 - i/m) * (1 - i/m))
+			var p gfx.Path
+			p.RoundRect(gfx.Rect{X: m - i + 0.5, Y: m - i + 1.5, W: gw + 2*i - 1, H: gh + 2*i - 1}, i+2)
+			s.Stroke(&p, gfx.StrokeStyle{Width: 1}, gfx.RGBA(0, 0, 0, a))
+		}
+	}
+	if t == 0 {
+		return
+	}
+	bg := gfx.RGB(38, 38, 40)
+	fg := gfx.RGB(150, 150, 150)
+	if ww.activated {
+		bg, fg = gfx.RGB(52, 52, 56), gfx.RGB(225, 225, 225)
+	}
+	s.FillRect(gfx.Rect{X: m, Y: m, W: gw, H: t}, bg)
+	s.FillRect(gfx.Rect{X: m, Y: m + t - 1, W: gw, H: 1}, gfx.RGB(20, 20, 22))
+
+	for i, part := range []decoPart{partClose, partMaximize, partMinimize} {
+		x := m + gw - float64(i+1)*decoButton
+		r := gfx.Rect{X: x, Y: m, W: decoButton, H: t - 1}
+		if ww.hover == part {
+			hl := gfx.RGBA(255, 255, 255, 28)
+			if ww.press == part {
+				hl = gfx.RGBA(255, 255, 255, 50)
+			}
+			if part == partClose {
+				hl = gfx.RGB(196, 43, 28)
+			}
+			s.FillRect(r, hl)
+		}
+		cx, cy := x+decoButton/2, m+t/2
+		var p gfx.Path
+		st := gfx.StrokeStyle{Width: 1.4, Cap: gfx.RoundCap}
+		switch part {
+		case partClose:
+			p.MoveTo(cx-5, cy-5).LineTo(cx+5, cy+5).MoveTo(cx+5, cy-5).LineTo(cx-5, cy+5)
+		case partMaximize:
+			if ww.maximized {
+				p.Rect(gfx.Rect{X: cx - 5, Y: cy - 3, W: 8, H: 8})
+				p.MoveTo(cx-3, cy-3).LineTo(cx-3, cy-5).LineTo(cx+5, cy-5).LineTo(cx+5, cy+3).LineTo(cx+3, cy+3)
+			} else {
+				p.Rect(gfx.Rect{X: cx - 5, Y: cy - 5, W: 10, H: 10})
+			}
+		case partMinimize:
+			p.MoveTo(cx-5, cy+4).LineTo(cx+5, cy+4)
+		}
+		s.Stroke(&p, st, fg)
+	}
+}

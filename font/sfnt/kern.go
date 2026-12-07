@@ -1,0 +1,264 @@
+package sfnt
+
+// gposKern holds the pair-positioning subtables of the GPOS 'kern'
+// feature, in lookup order.
+type gposKern struct {
+	ok      bool
+	lookups [][]data // subtables (format 1 or 2 PairPos) per lookup
+}
+
+func parseGPOSKern(g data) *gposKern {
+	k := &gposKern{}
+	if g.u16(0) != 1 {
+		return k
+	}
+	featList := g.from(int(g.u16(6)))
+	lookupList := g.from(int(g.u16(8)))
+	if featList == nil || lookupList == nil {
+		return k
+	}
+	// Union of the lookups of every 'kern' feature, in lookup order.
+	want := map[int]bool{}
+	for i, n := 0, int(featList.u16(0)); i < n; i++ {
+		rec := 2 + 6*i
+		if featList.u32(rec) != tag("kern") {
+			continue
+		}
+		feat := featList.from(int(featList.u16(rec + 4)))
+		for j, m := 0, int(feat.u16(2)); j < m; j++ {
+			want[int(feat.u16(4+2*j))] = true
+		}
+	}
+	nLookups := int(lookupList.u16(0))
+	for li := 0; li < nLookups; li++ {
+		if !want[li] {
+			continue
+		}
+		lk := lookupList.from(int(lookupList.u16(2 + 2*li)))
+		typ := lk.u16(0)
+		var subs []data
+		for si, n := 0, int(lk.u16(4)); si < n; si++ {
+			st := lk.from(int(lk.u16(6 + 2*si)))
+			t := typ
+			if t == 9 { // extension
+				t = st.u16(2)
+				st = st.from(int(st.u32(4)))
+			}
+			if t == 2 && st != nil {
+				subs = append(subs, st)
+			}
+		}
+		if len(subs) > 0 {
+			k.lookups = append(k.lookups, subs)
+		}
+	}
+	k.ok = len(k.lookups) > 0
+	return k
+}
+
+func (k *gposKern) kern(a, b GlyphID) int {
+	total := 0
+	for _, subs := range k.lookups {
+		for _, st := range subs {
+			if v, ok := pairPos(st, a, b); ok {
+				total += v
+				break
+			}
+		}
+	}
+	return total
+}
+
+// valueSize returns the byte size of a ValueRecord with the given format.
+func valueSize(f uint16) int {
+	n := 0
+	for ; f != 0; f &= f - 1 {
+		n += 2
+	}
+	return n
+}
+
+// xKern reads the horizontal effect of a pair's two value records: the
+// first glyph's x advance plus the second glyph's x placement.
+func xKern(d data, off int, f1, f2 uint16) int {
+	v := 0
+	pos := off
+	if f1&1 != 0 { // XPlacement of the first glyph: shifts it, not the gap
+		pos += 2
+	}
+	if f1&2 != 0 {
+		pos += 2
+	}
+	if f1&4 != 0 {
+		v += int(d.i16(pos))
+	}
+	if f2&1 != 0 {
+		v += int(d.i16(off + valueSize(f1)))
+	}
+	return v
+}
+
+func pairPos(st data, a, b GlyphID) (int, bool) {
+	ci, ok := coverage(st.from(int(st.u16(2))), a)
+	if !ok {
+		return 0, false
+	}
+	f1, f2 := st.u16(4), st.u16(6)
+	recSize := valueSize(f1) + valueSize(f2)
+	switch st.u16(0) {
+	case 1:
+		if ci >= int(st.u16(8)) {
+			return 0, false
+		}
+		set := st.from(int(st.u16(10 + 2*ci)))
+		n := int(set.u16(0))
+		stride := 2 + recSize
+		lo, hi := 0, n
+		for lo < hi {
+			m := (lo + hi) / 2
+			g := GlyphID(set.u16(2 + stride*m))
+			switch {
+			case b < g:
+				hi = m
+			case b > g:
+				lo = m + 1
+			default:
+				return xKern(set, 2+stride*m+2, f1, f2), true
+			}
+		}
+		return 0, false
+	case 2:
+		c1 := classOf(st.from(int(st.u16(8))), a)
+		c2 := classOf(st.from(int(st.u16(10))), b)
+		n1, n2 := int(st.u16(12)), int(st.u16(14))
+		if c1 >= n1 || c2 >= n2 {
+			return 0, false
+		}
+		return xKern(st, 16+(c1*n2+c2)*recSize, f1, f2), true
+	}
+	return 0, false
+}
+
+// coverage returns g's index in a Coverage table.
+func coverage(c data, g GlyphID) (int, bool) {
+	switch c.u16(0) {
+	case 1:
+		n := int(c.u16(2))
+		lo, hi := 0, n
+		for lo < hi {
+			m := (lo + hi) / 2
+			v := GlyphID(c.u16(4 + 2*m))
+			switch {
+			case g < v:
+				hi = m
+			case g > v:
+				lo = m + 1
+			default:
+				return m, true
+			}
+		}
+	case 2:
+		n := int(c.u16(2))
+		lo, hi := 0, n
+		for lo < hi {
+			m := (lo + hi) / 2
+			r := 4 + 6*m
+			start, end := GlyphID(c.u16(r)), GlyphID(c.u16(r+2))
+			switch {
+			case g < start:
+				hi = m
+			case g > end:
+				lo = m + 1
+			default:
+				return int(c.u16(r+4)) + int(g-start), true
+			}
+		}
+	}
+	return 0, false
+}
+
+// classOf returns g's class in a ClassDef table (0 when unlisted).
+func classOf(c data, g GlyphID) int {
+	switch c.u16(0) {
+	case 1:
+		start, n := GlyphID(c.u16(2)), int(c.u16(4))
+		if g >= start && int(g-start) < n {
+			return int(c.u16(6 + 2*int(g-start)))
+		}
+	case 2:
+		n := int(c.u16(2))
+		lo, hi := 0, n
+		for lo < hi {
+			m := (lo + hi) / 2
+			r := 4 + 6*m
+			start, end := GlyphID(c.u16(r)), GlyphID(c.u16(r+2))
+			switch {
+			case g < start:
+				hi = m
+			case g > end:
+				lo = m + 1
+			default:
+				return int(c.u16(r + 4))
+			}
+		}
+	}
+	return 0
+}
+
+// kernTable looks a pair up in a legacy kern table (Microsoft version 0
+// or Apple version 1), summing horizontal format 0 subtables.
+func kernTable(k data, a, b GlyphID) int {
+	if len(k) < 4 {
+		return 0
+	}
+	key := uint32(a)<<16 | uint32(b)
+	total := 0
+	lookup := func(st data) {
+		n := int(st.u16(0))
+		lo, hi := 0, n
+		for lo < hi {
+			m := (lo + hi) / 2
+			p := 8 + 6*m
+			v := st.u32(p)
+			switch {
+			case key < v:
+				hi = m
+			case key > v:
+				lo = m + 1
+			default:
+				total += int(st.i16(p + 4))
+				return
+			}
+		}
+	}
+	if k.u16(0) == 0 { // Microsoft
+		off := 4
+		for i, n := 0, int(k.u16(2)); i < n && off < len(k); i++ {
+			length := int(k.u16(off + 2))
+			cov := k.u16(off + 4)
+			if cov>>8 == 0 && cov&1 != 0 && cov&(2|4) == 0 { // format 0, horizontal, kerning values
+				lookup(k.from(off + 6))
+			}
+			if length < 6 {
+				break
+			}
+			off += length
+		}
+		return total
+	}
+	if k.u32(0) == 0x00010000 { // Apple
+		off := 8
+		for i, n := 0, int(k.u32(4)); i < n && off < len(k); i++ {
+			length := int(k.u32(off))
+			cov := k.u16(off + 4)
+			if cov&0xff == 0 && cov&0xe000 == 0 {
+				lookup(k.from(off + 8))
+			}
+			if length < 8 {
+				break
+			}
+			off += length
+		}
+	}
+	return total
+}

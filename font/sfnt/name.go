@@ -1,0 +1,94 @@
+package sfnt
+
+import (
+	"unicode/utf16"
+)
+
+// NameID identifies a string in the name table.
+type NameID uint16
+
+const (
+	NameCopyright         NameID = 0
+	NameFamily            NameID = 1
+	NameSubfamily         NameID = 2
+	NameUniqueID          NameID = 3
+	NameFull              NameID = 4
+	NameVersion           NameID = 5
+	NamePostScript        NameID = 6
+	NameTypographicFamily NameID = 16
+	NameTypographicSubfam NameID = 17
+)
+
+// Name returns a string from the name table, preferring English Unicode
+// records, or "" when absent.
+func (f *Font) Name(id NameID) string {
+	n := f.tables[tag("name")]
+	count := int(n.u16(2))
+	strs := n.from(int(n.u16(4)))
+	best, bestScore := "", 0
+	for i := 0; i < count; i++ {
+		r := 6 + 12*i
+		pid, eid, lang, nid := n.u16(r), n.u16(r+2), n.u16(r+4), NameID(n.u16(r+6))
+		if nid != id {
+			continue
+		}
+		raw := strs.slice(int(n.u16(r+10)), int(n.u16(r+8)))
+		if raw == nil {
+			continue
+		}
+		score := 0
+		var s string
+		switch {
+		case pid == 3 && (eid == 1 || eid == 10), pid == 0:
+			s = utf16BE(raw)
+			score = 2
+			if pid == 3 && lang == 0x409 || pid == 0 {
+				score = 4
+			}
+		case pid == 1 && eid == 0:
+			s = macRoman(raw)
+			score = 1
+			if lang == 0 {
+				score = 3
+			}
+		default:
+			continue
+		}
+		if score > bestScore {
+			best, bestScore = s, score
+		}
+	}
+	return best
+}
+
+func utf16BE(b data) string {
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		u[i] = b.u16(2 * i)
+	}
+	return string(utf16.Decode(u))
+}
+
+// macRoman decodes Mac OS Roman; bytes above 0x7f map through a table.
+func macRoman(b data) string {
+	r := make([]rune, len(b))
+	for i, c := range b {
+		if c < 0x80 {
+			r[i] = rune(c)
+		} else {
+			r[i] = macRomanHigh[c-0x80]
+		}
+	}
+	return string(r)
+}
+
+var macRomanHigh = [128]rune{
+	'Ä', 'Å', 'Ç', 'É', 'Ñ', 'Ö', 'Ü', 'á', 'à', 'â', 'ä', 'ã', 'å', 'ç', 'é', 'è',
+	'ê', 'ë', 'í', 'ì', 'î', 'ï', 'ñ', 'ó', 'ò', 'ô', 'ö', 'õ', 'ú', 'ù', 'û', 'ü',
+	'†', '°', '¢', '£', '§', '•', '¶', 'ß', '®', '©', '™', '´', '¨', '≠', 'Æ', 'Ø',
+	'∞', '±', '≤', '≥', '¥', 'µ', '∂', '∑', '∏', 'π', '∫', 'ª', 'º', 'Ω', 'æ', 'ø',
+	'¿', '¡', '¬', '√', 'ƒ', '≈', '∆', '«', '»', '…', ' ', 'À', 'Ã', 'Õ', 'Œ', 'œ',
+	'–', '—', '“', '”', '‘', '’', '÷', '◊', 'ÿ', 'Ÿ', '⁄', '€', '‹', '›', 'ﬁ', 'ﬂ',
+	'‡', '·', '‚', '„', '‰', 'Â', 'Ê', 'Á', 'Ë', 'È', 'Í', 'Î', 'Ï', 'Ì', 'Ó', 'Ô',
+	'', 'Ò', 'Ú', 'Û', 'Ù', 'ı', 'ˆ', '˜', '¯', '˘', '˙', '˚', '¸', '˝', '˛', 'ˇ',
+}

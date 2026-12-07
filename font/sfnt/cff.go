@@ -1,0 +1,727 @@
+package sfnt
+
+import (
+	"fmt"
+	"math"
+)
+
+// cffFont holds the parsed parts of a CFF table needed to draw glyphs.
+type cffFont struct {
+	charStrings cffIndex
+	gsubrs      cffIndex
+	subrs       cffIndex   // non-CID fonts
+	fdSubrs     []cffIndex // CID fonts: local subrs per Font DICT
+	fdSelect    data
+	fdFormat    uint8
+	numGlyphs   int
+	scale       float32 // FontMatrix scale to font units; 0 means 1
+}
+
+// cffIndex is a CFF INDEX structure.
+type cffIndex struct {
+	count   int
+	offSize int
+	offsets data // (count+1) offsets of offSize bytes
+	payload data // the data block; offsets are 1-based into it
+}
+
+// readIndex parses an INDEX at d[off:] and returns it with the offset just
+// past it.
+func readIndex(d data, off int) (cffIndex, int, error) {
+	count := int(d.u16(off))
+	if off+2 > len(d) {
+		return cffIndex{}, 0, fmt.Errorf("%w: CFF INDEX", ErrMalformed)
+	}
+	if count == 0 {
+		return cffIndex{}, off + 2, nil
+	}
+	offSize := int(d.u8(off + 2))
+	if offSize < 1 || offSize > 4 {
+		return cffIndex{}, 0, fmt.Errorf("%w: CFF offset size %d", ErrMalformed, offSize)
+	}
+	offStart := off + 3
+	offsets := d.slice(offStart, (count+1)*offSize)
+	if offsets == nil {
+		return cffIndex{}, 0, fmt.Errorf("%w: CFF INDEX offsets", ErrMalformed)
+	}
+	idx := cffIndex{count: count, offSize: offSize, offsets: offsets}
+	last := idx.offset(count)
+	dataStart := offStart + (count+1)*offSize
+	idx.payload = d.slice(dataStart, last-1)
+	if idx.payload == nil || last < 1 {
+		return cffIndex{}, 0, fmt.Errorf("%w: CFF INDEX data", ErrMalformed)
+	}
+	return idx, dataStart + last - 1, nil
+}
+
+func (x cffIndex) offset(i int) int {
+	o := i * x.offSize
+	switch x.offSize {
+	case 1:
+		return int(x.offsets.u8(o))
+	case 2:
+		return int(x.offsets.u16(o))
+	case 3:
+		return int(x.offsets.u24(o))
+	}
+	return int(x.offsets.u32(o))
+}
+
+// get returns entry i, or nil.
+func (x cffIndex) get(i int) data {
+	if i < 0 || i >= x.count {
+		return nil
+	}
+	a, b := x.offset(i), x.offset(i+1)
+	if a < 1 || b < a {
+		return nil
+	}
+	return x.payload.slice(a-1, b-a)
+}
+
+// dict is a parsed CFF DICT: operator to operands.
+type dict map[int][]float64
+
+func parseDict(d data) (dict, error) {
+	out := dict{}
+	var ops []float64
+	for i := 0; i < len(d); {
+		b0 := d[i]
+		switch {
+		case b0 <= 21:
+			op := int(b0)
+			i++
+			if b0 == 12 {
+				op = 1200 + int(d.u8(i))
+				i++
+			}
+			out[op] = ops
+			ops = nil
+			continue
+		case b0 == 28:
+			ops = append(ops, float64(d.i16(i+1)))
+			i += 3
+		case b0 == 29:
+			ops = append(ops, float64(int32(d.u32(i+1))))
+			i += 5
+		case b0 == 30:
+			v, n := parseReal(d.from(i + 1))
+			ops = append(ops, v)
+			i += 1 + n
+		case b0 >= 32 && b0 <= 246:
+			ops = append(ops, float64(int(b0)-139))
+			i++
+		case b0 >= 247 && b0 <= 250:
+			ops = append(ops, float64((int(b0)-247)*256+int(d.u8(i+1))+108))
+			i += 2
+		case b0 >= 251 && b0 <= 254:
+			ops = append(ops, float64(-(int(b0)-251)*256-int(d.u8(i+1))-108))
+			i += 2
+		default:
+			return nil, fmt.Errorf("%w: CFF DICT byte %d", ErrMalformed, b0)
+		}
+		if len(ops) > 48 {
+			return nil, fmt.Errorf("%w: CFF DICT operand stack", ErrMalformed)
+		}
+	}
+	return out, nil
+}
+
+// parseReal decodes a DICT real number (nibbles) and returns its value and
+// the bytes consumed.
+func parseReal(d data) (float64, int) {
+	var s []byte
+	for i := 0; i < len(d); i++ {
+		for _, nib := range [2]byte{d[i] >> 4, d[i] & 15} {
+			switch {
+			case nib <= 9:
+				s = append(s, '0'+nib)
+			case nib == 0xa:
+				s = append(s, '.')
+			case nib == 0xb:
+				s = append(s, 'E')
+			case nib == 0xc:
+				s = append(s, 'E', '-')
+			case nib == 0xe:
+				s = append(s, '-')
+			case nib == 0xf:
+				var v float64
+				fmt.Sscan(string(s), &v)
+				return v, i + 1
+			}
+		}
+	}
+	return 0, len(d)
+}
+
+func (d dict) int(op, i int) (int, bool) {
+	v, ok := d[op]
+	if !ok || i >= len(v) {
+		return 0, false
+	}
+	return int(v[i]), true
+}
+
+func parseCFF(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
+	if d.u8(0) != 1 {
+		return nil, fmt.Errorf("%w: CFF version %d", ErrUnsupported, d.u8(0))
+	}
+	off := int(d.u8(2))
+	_, off, err := readIndex(d, off) // Name INDEX
+	if err != nil {
+		return nil, err
+	}
+	topIdx, off, err := readIndex(d, off)
+	if err != nil {
+		return nil, err
+	}
+	_, off, err = readIndex(d, off) // String INDEX
+	if err != nil {
+		return nil, err
+	}
+	c := &cffFont{numGlyphs: numGlyphs}
+	if c.gsubrs, _, err = readIndex(d, off); err != nil {
+		return nil, err
+	}
+	top, err := parseDict(topIdx.get(0))
+	if err != nil {
+		return nil, err
+	}
+	if t, ok := top.int(1206, 0); ok && t != 2 {
+		return nil, fmt.Errorf("%w: CFF charstring type %d", ErrUnsupported, t)
+	}
+	// Charstrings are in units of FontMatrix; convert to font units when
+	// that is not the usual 1/unitsPerEm.
+	if m, ok := top[1207]; ok && len(m) == 6 && m[0] > 0 {
+		if s := m[0] * float64(unitsPerEm); math.Abs(s-1) > 1e-6 {
+			c.scale = float32(s)
+		}
+	}
+	csOff, ok := top.int(17, 0)
+	if !ok {
+		return nil, fmt.Errorf("%w: CFF CharStrings", ErrMissing)
+	}
+	if c.charStrings, _, err = readIndex(d, csOff); err != nil {
+		return nil, err
+	}
+	if c.charStrings.count < numGlyphs {
+		c.numGlyphs = c.charStrings.count
+	}
+	privateSubrs := func(pd dict) (cffIndex, error) {
+		size, ok1 := pd.int(18, 0)
+		poff, ok2 := pd.int(18, 1)
+		if !ok1 || !ok2 {
+			return cffIndex{}, nil
+		}
+		priv, err := parseDict(d.slice(poff, size))
+		if err != nil {
+			return cffIndex{}, err
+		}
+		so, ok := priv.int(19, 0)
+		if !ok {
+			return cffIndex{}, nil
+		}
+		x, _, err := readIndex(d, poff+so)
+		return x, err
+	}
+	if _, cid := top[1230]; cid {
+		fdaOff, ok1 := top.int(1236, 0)
+		fdsOff, ok2 := top.int(1237, 0)
+		if !ok1 || !ok2 {
+			return nil, fmt.Errorf("%w: CID font without FDArray/FDSelect", ErrMalformed)
+		}
+		fda, _, err := readIndex(d, fdaOff)
+		if err != nil {
+			return nil, err
+		}
+		for i := 0; i < fda.count; i++ {
+			fd, err := parseDict(fda.get(i))
+			if err != nil {
+				return nil, err
+			}
+			s, err := privateSubrs(fd)
+			if err != nil {
+				return nil, err
+			}
+			c.fdSubrs = append(c.fdSubrs, s)
+		}
+		c.fdFormat = d.u8(fdsOff)
+		c.fdSelect = d.from(fdsOff + 1)
+		if c.fdFormat != 0 && c.fdFormat != 3 {
+			return nil, fmt.Errorf("%w: FDSelect format %d", ErrUnsupported, c.fdFormat)
+		}
+	} else if c.subrs, err = privateSubrs(top); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// localSubrs returns the local subroutines for glyph g.
+func (c *cffFont) localSubrs(g int) cffIndex {
+	if c.fdSubrs == nil {
+		return c.subrs
+	}
+	fd := -1
+	switch c.fdFormat {
+	case 0:
+		if g < len(c.fdSelect) {
+			fd = int(c.fdSelect[g])
+		}
+	case 3:
+		n := int(c.fdSelect.u16(0))
+		for i := 0; i < n; i++ {
+			first := int(c.fdSelect.u16(2 + 3*i))
+			next := int(c.fdSelect.u16(2 + 3*(i+1)))
+			if g >= first && g < next {
+				fd = int(c.fdSelect.u8(4 + 3*i))
+				break
+			}
+		}
+	}
+	if fd < 0 || fd >= len(c.fdSubrs) {
+		return cffIndex{}
+	}
+	return c.fdSubrs[fd]
+}
+
+func subrBias(n int) int {
+	switch {
+	case n < 1240:
+		return 107
+	case n < 33900:
+		return 1131
+	}
+	return 32768
+}
+
+// t2 runs Type 2 charstrings.
+type t2 struct {
+	o        *Outline
+	gsubrs   cffIndex
+	lsubrs   cffIndex
+	stack    [48]float32
+	n        int
+	x, y     float32
+	nStems   int
+	sawWidth bool
+	open     bool
+	trans    [32]float32
+	scale    float32
+	ops      int
+}
+
+func (c *cffFont) load(g int, o *Outline) error {
+	if g >= c.numGlyphs {
+		return ErrNoGlyph
+	}
+	t := &t2{o: o, gsubrs: c.gsubrs, lsubrs: c.localSubrs(g), scale: c.scale}
+	if err := t.run(c.charStrings.get(g), 0); err != nil && err != errEndChar {
+		o.Segments = o.Segments[:0]
+		return err
+	}
+	return nil
+}
+
+var errEndChar = fmt.Errorf("endchar")
+
+func (t *t2) pt(x, y float32) Point {
+	if t.scale != 0 {
+		return Point{x * t.scale, y * t.scale}
+	}
+	return Point{x, y}
+}
+
+func (t *t2) moveTo(dx, dy float32) {
+	t.x += dx
+	t.y += dy
+	t.o.moveTo(t.pt(t.x, t.y))
+	t.open = true
+}
+
+func (t *t2) lineTo(dx, dy float32) {
+	t.x += dx
+	t.y += dy
+	t.o.lineTo(t.pt(t.x, t.y))
+}
+
+func (t *t2) curveTo(dxa, dya, dxb, dyb, dxc, dyc float32) {
+	ax, ay := t.x+dxa, t.y+dya
+	bx, by := ax+dxb, ay+dyb
+	t.x, t.y = bx+dxc, by+dyc
+	t.o.cubicTo(t.pt(ax, ay), t.pt(bx, by), t.pt(t.x, t.y))
+}
+
+// width drops the optional advance-width operand that may precede the
+// first stack-clearing operator.
+func (t *t2) width(extra bool) {
+	if !t.sawWidth {
+		t.sawWidth = true
+		if extra && t.n > 0 {
+			copy(t.stack[:], t.stack[1:t.n])
+			t.n--
+		}
+	}
+}
+
+func (t *t2) err(what string) error { return fmt.Errorf("%w: charstring %s", ErrMalformed, what) }
+
+func (t *t2) run(cs data, depth int) error {
+	if depth > 10 {
+		return t.err("subroutines nested too deeply")
+	}
+	for i := 0; i < len(cs); {
+		t.ops++
+		if t.ops > 1<<16 {
+			return t.err("too long")
+		}
+		b0 := cs[i]
+		i++
+		// Operands.
+		if b0 == 28 || b0 >= 32 {
+			var v float32
+			switch {
+			case b0 == 28:
+				v = float32(cs.i16(i))
+				i += 2
+			case b0 <= 246:
+				v = float32(int(b0) - 139)
+			case b0 <= 250:
+				v = float32((int(b0)-247)*256 + int(cs.u8(i)) + 108)
+				i++
+			case b0 <= 254:
+				v = float32(-(int(b0)-251)*256 - int(cs.u8(i)) - 108)
+				i++
+			default:
+				v = float32(int32(cs.u32(i))) / 65536
+				i += 4
+			}
+			if t.n >= len(t.stack) {
+				return t.err("stack overflow")
+			}
+			t.stack[t.n] = v
+			t.n++
+			continue
+		}
+		s := t.stack[:t.n]
+		clear := true
+		switch b0 {
+		case 1, 3, 18, 23: // hstem, vstem, hstemhm, vstemhm
+			t.width(t.n%2 == 1)
+			t.nStems += t.n / 2
+		case 19, 20: // hintmask, cntrmask
+			t.width(t.n%2 == 1)
+			t.nStems += t.n / 2
+			i += (t.nStems + 7) / 8
+		case 21: // rmoveto
+			t.width(t.n > 2)
+			s = t.stack[:t.n]
+			if len(s) < 2 {
+				return t.err("rmoveto")
+			}
+			t.moveTo(s[0], s[1])
+		case 22: // hmoveto
+			t.width(t.n > 1)
+			s = t.stack[:t.n]
+			if len(s) < 1 {
+				return t.err("hmoveto")
+			}
+			t.moveTo(s[0], 0)
+		case 4: // vmoveto
+			t.width(t.n > 1)
+			s = t.stack[:t.n]
+			if len(s) < 1 {
+				return t.err("vmoveto")
+			}
+			t.moveTo(0, s[0])
+		case 5: // rlineto
+			for j := 0; j+2 <= len(s); j += 2 {
+				t.lineTo(s[j], s[j+1])
+			}
+		case 6, 7: // hlineto, vlineto
+			horiz := b0 == 6
+			for _, v := range s {
+				if horiz {
+					t.lineTo(v, 0)
+				} else {
+					t.lineTo(0, v)
+				}
+				horiz = !horiz
+			}
+		case 8: // rrcurveto
+			for j := 0; j+6 <= len(s); j += 6 {
+				t.curveTo(s[j], s[j+1], s[j+2], s[j+3], s[j+4], s[j+5])
+			}
+		case 24: // rcurveline
+			j := 0
+			for ; j+6 <= len(s)-2; j += 6 {
+				t.curveTo(s[j], s[j+1], s[j+2], s[j+3], s[j+4], s[j+5])
+			}
+			if j+2 <= len(s) {
+				t.lineTo(s[j], s[j+1])
+			}
+		case 25: // rlinecurve
+			j := 0
+			for ; j+2 <= len(s)-6; j += 2 {
+				t.lineTo(s[j], s[j+1])
+			}
+			if j+6 <= len(s) {
+				t.curveTo(s[j], s[j+1], s[j+2], s[j+3], s[j+4], s[j+5])
+			}
+		case 26: // vvcurveto
+			j := 0
+			var dx1 float32
+			if len(s)%4 == 1 {
+				dx1 = s[0]
+				j = 1
+			}
+			for ; j+4 <= len(s); j += 4 {
+				t.curveTo(dx1, s[j], s[j+1], s[j+2], 0, s[j+3])
+				dx1 = 0
+			}
+		case 27: // hhcurveto
+			j := 0
+			var dy1 float32
+			if len(s)%4 == 1 {
+				dy1 = s[0]
+				j = 1
+			}
+			for ; j+4 <= len(s); j += 4 {
+				t.curveTo(s[j], dy1, s[j+1], s[j+2], s[j+3], 0)
+				dy1 = 0
+			}
+		case 30, 31: // vhcurveto, hvcurveto
+			horiz := b0 == 31
+			for j := 0; j+4 <= len(s); j += 4 {
+				var last float32
+				if len(s)-j == 5 {
+					last = s[j+4]
+				}
+				if horiz {
+					t.curveTo(s[j], 0, s[j+1], s[j+2], last, s[j+3])
+				} else {
+					t.curveTo(0, s[j], s[j+1], s[j+2], s[j+3], last)
+				}
+				horiz = !horiz
+			}
+		case 10, 29: // callsubr, callgsubr
+			if t.n < 1 {
+				return t.err("callsubr")
+			}
+			t.n--
+			subrs := t.lsubrs
+			if b0 == 29 {
+				subrs = t.gsubrs
+			}
+			idx := int(t.stack[t.n]) + subrBias(subrs.count)
+			sub := subrs.get(idx)
+			if sub == nil {
+				return t.err("subroutine index")
+			}
+			if err := t.run(sub, depth+1); err != nil {
+				return err
+			}
+			clear = false
+		case 11: // return
+			return nil
+		case 14: // endchar
+			t.width(t.n == 1 || t.n == 5)
+			return errEndChar
+		case 12:
+			b1 := cs.u8(i)
+			i++
+			var err error
+			clear, err = t.escape(b1)
+			if err != nil {
+				return err
+			}
+		default:
+			return t.err(fmt.Sprintf("operator %d", b0))
+		}
+		if clear {
+			t.n = 0
+		}
+	}
+	return nil
+}
+
+// escape runs a two-byte operator and reports whether it clears the stack.
+func (t *t2) escape(op uint8) (bool, error) {
+	s := t.stack[:t.n]
+	need := func(n int) error {
+		if len(s) < n {
+			return t.err(fmt.Sprintf("operator 12 %d", op))
+		}
+		return nil
+	}
+	pop := func() float32 { t.n--; return t.stack[t.n] }
+	push := func(v float32) {
+		if t.n < len(t.stack) {
+			t.stack[t.n] = v
+			t.n++
+		}
+	}
+	switch op {
+	case 35: // flex
+		if err := need(12); err != nil {
+			return true, err
+		}
+		t.curveTo(s[0], s[1], s[2], s[3], s[4], s[5])
+		t.curveTo(s[6], s[7], s[8], s[9], s[10], s[11])
+	case 34: // hflex
+		if err := need(7); err != nil {
+			return true, err
+		}
+		t.curveTo(s[0], 0, s[1], s[2], s[3], 0)
+		t.curveTo(s[4], 0, s[5], -s[2], s[6], 0)
+	case 36: // hflex1
+		if err := need(9); err != nil {
+			return true, err
+		}
+		t.curveTo(s[0], s[1], s[2], s[3], s[4], 0)
+		t.curveTo(s[5], 0, s[6], s[7], s[8], -(s[1] + s[3] + s[7]))
+	case 37: // flex1
+		if err := need(11); err != nil {
+			return true, err
+		}
+		dx := s[0] + s[2] + s[4] + s[6] + s[8]
+		dy := s[1] + s[3] + s[5] + s[7] + s[9]
+		t.curveTo(s[0], s[1], s[2], s[3], s[4], s[5])
+		if abs32(dx) > abs32(dy) {
+			t.curveTo(s[6], s[7], s[8], s[9], s[10], -dy)
+		} else {
+			t.curveTo(s[6], s[7], s[8], s[9], -dx, s[10])
+		}
+	// Arithmetic and storage: rare in practice, cheap to support.
+	case 9, 14, 26, 18, 27: // abs, neg, sqrt, drop, dup
+		if err := need(1); err != nil {
+			return false, err
+		}
+		v := pop()
+		switch op {
+		case 9:
+			push(abs32(v))
+		case 14:
+			push(-v)
+		case 26:
+			push(float32(math.Sqrt(float64(abs32(v)))))
+		case 27:
+			push(v)
+			push(v)
+		}
+		return false, nil
+	case 3, 4, 10, 11, 12, 15, 24, 28: // and, or, add, sub, div, eq, mul, exch
+		if err := need(2); err != nil {
+			return false, err
+		}
+		b, a := pop(), pop()
+		switch op {
+		case 3:
+			push(b2f(a != 0 && b != 0))
+		case 4:
+			push(b2f(a != 0 || b != 0))
+		case 10:
+			push(a + b)
+		case 11:
+			push(a - b)
+		case 12:
+			if b == 0 {
+				push(0)
+			} else {
+				push(a / b)
+			}
+		case 15:
+			push(b2f(a == b))
+		case 24:
+			push(a * b)
+		case 28:
+			push(b)
+			push(a)
+		}
+		return false, nil
+	case 5: // not
+		if err := need(1); err != nil {
+			return false, err
+		}
+		push(b2f(pop() == 0))
+		return false, nil
+	case 22: // ifelse
+		if err := need(4); err != nil {
+			return false, err
+		}
+		v2, v1, s2, s1 := pop(), pop(), pop(), pop()
+		if v1 <= v2 {
+			push(s1)
+		} else {
+			push(s2)
+		}
+		return false, nil
+	case 23: // random
+		push(0.5)
+		return false, nil
+	case 20: // put
+		if err := need(2); err != nil {
+			return false, err
+		}
+		i, v := int(pop()), pop()
+		if i >= 0 && i < len(t.trans) {
+			t.trans[i] = v
+		}
+		return false, nil
+	case 21: // get
+		if err := need(1); err != nil {
+			return false, err
+		}
+		i := int(pop())
+		if i >= 0 && i < len(t.trans) {
+			push(t.trans[i])
+		} else {
+			push(0)
+		}
+		return false, nil
+	case 29: // index
+		if err := need(1); err != nil {
+			return false, err
+		}
+		i := int(pop())
+		if i < 0 || i >= t.n {
+			i = 0
+		}
+		if t.n == 0 {
+			return false, t.err("index")
+		}
+		push(t.stack[t.n-1-i])
+		return false, nil
+	case 30: // roll
+		if err := need(2); err != nil {
+			return false, err
+		}
+		j, n := int(pop()), int(pop())
+		if n <= 0 || n > t.n {
+			return false, nil
+		}
+		seg := t.stack[t.n-n : t.n]
+		j = ((j % n) + n) % n
+		tmp := append([]float32(nil), seg...)
+		for k := range seg {
+			seg[(k+j)%n] = tmp[k]
+		}
+		return false, nil
+	default:
+		return true, t.err(fmt.Sprintf("operator 12 %d", op))
+	}
+	return true, nil
+}
+
+func abs32(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func b2f(b bool) float32 {
+	if b {
+		return 1
+	}
+	return 0
+}

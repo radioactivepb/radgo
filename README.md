@@ -394,9 +394,10 @@ useful under a headless compositor.
   window rather than as separate windows. Popups on macOS are dismissed
   only when the app loses focus, not on a click in another of its
   windows.
-- **Damage.** The widget root tracks one damaged rectangle per frame, so
-  two small changes far apart repaint the box around both. Widgets that
-  paint their hover state implement `widget.HoverPainter`; the root
+- **Damage.** The widget root tracks up to eight damaged rectangles
+  per frame, merging those whose bounding box wastes little. Scrolling
+  repaints the whole scrolled view rather than copying pixels. Widgets
+  that paint their hover state implement `widget.HoverPainter`; the root
   repaints only those when the pointer moves. macOS presents whole
   frames.
 - **Accessibility.** AT-SPI on Linux only (macOS needs callbacks from

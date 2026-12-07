@@ -222,7 +222,9 @@ Done and on main, each with tests:
   and presents with damage. Relayouts no longer repaint everything:
   `SetRect` damages old and new areas and `Relayout` damages the
   widget that asked. Hover repaints only `HoverPainter` widgets.
-  Measured on the damage test: about 90% of frames are partial.
+  Measured on the damage test: about 90% of frames are partial. Damage
+  is a list of up to eight rectangles (`widget/region.go`), presented
+  with one `damage_buffer` each, so far-apart changes repaint apart.
 - **gfx paints and clips:** linear, two-circle radial and conic
   gradients (pad, repeat, reflect; premultiplied or canvas-style
   interpolation), image patterns, stroke dashes with the canvas's
@@ -254,8 +256,8 @@ Done and on main, each with tests:
 
 ## Next
 
-1. Damage follow-ups: a list of rectangles instead of one bounding
-   box; scrolling by copying pixels.
+1. Damage follow-up: scrolling by copying pixels (damage is a list of
+   up to eight rectangles since round 2).
 2. Colour emoji once radlib-go `font/color` lands; Indic and other
    complex scripts as `font/shape` gains their shapers (nothing to do
    here).

@@ -801,7 +801,7 @@ func (cw *cocoaWindow) framebufferAge() int {
 
 // present shows the current surface. The layer always composites its
 // whole contents, so damage changes nothing here.
-func (cw *cocoaWindow) present(damage *gfx.Rect) error {
+func (cw *cocoaWindow) present(damage []gfx.Rect) error {
 	if _, err := cw.framebuffer(); err != nil {
 		return err
 	}

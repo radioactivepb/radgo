@@ -529,7 +529,7 @@ func (ww *wlWindow) framebufferAge() int {
 
 // present shows the current buffer. damage, in logical content
 // coordinates, limits what the compositor copies; nil means all of it.
-func (ww *wlWindow) present(damage *gfx.Rect) error {
+func (ww *wlWindow) present(damage []gfx.Rect) error {
 	if _, err := ww.framebuffer(); err != nil {
 		return err
 	}
@@ -567,12 +567,14 @@ func (ww *wlWindow) present(damage *gfx.Rect) error {
 	case s.Version() >= 4 && damage != nil:
 		// Buffer pixels, rounded outwards, clipped to the content.
 		sc := ww.w.scale
-		x0 := max(0, int(math.Floor(damage.X*sc)))
-		y0 := max(0, int(math.Floor(damage.Y*sc)))
-		x1 := min(sb.viewAt[2], int(math.Ceil((damage.X+damage.W)*sc)))
-		y1 := min(sb.viewAt[3], int(math.Ceil((damage.Y+damage.H)*sc)))
-		if x1 > x0 && y1 > y0 {
-			s.DamageBuffer(int32(sb.viewAt[0]+x0), int32(sb.viewAt[1]+y0), int32(x1-x0), int32(y1-y0))
+		for _, d := range damage {
+			x0 := max(0, int(math.Floor(d.X*sc)))
+			y0 := max(0, int(math.Floor(d.Y*sc)))
+			x1 := min(sb.viewAt[2], int(math.Ceil((d.X+d.W)*sc)))
+			y1 := min(sb.viewAt[3], int(math.Ceil((d.Y+d.H)*sc)))
+			if x1 > x0 && y1 > y0 {
+				s.DamageBuffer(int32(sb.viewAt[0]+x0), int32(sb.viewAt[1]+y0), int32(x1-x0), int32(y1-y0))
+			}
 		}
 	case s.Version() >= 4:
 		s.DamageBuffer(0, 0, int32(sb.w), int32(sb.h))

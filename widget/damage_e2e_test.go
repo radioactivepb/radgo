@@ -161,7 +161,7 @@ func TestDamageE2E(t *testing.T) {
 		step()
 		pump()
 		if r.paints != before {
-			if ww, wh := w.Size(); r.lastRegion.W*r.lastRegion.H < float64(ww*wh)*0.9 {
+			if ww, wh := w.Size(); r.lastRects.area() < float64(ww*wh)*0.9 {
 				partial++
 			}
 		}

@@ -46,13 +46,13 @@ func (f *fakeWindow) framebuffer() (*gfx.Surface, error) {
 	fw, fh := f.w.FramebufferSize()
 	return gfx.NewSurface(fw, fh), nil
 }
-func (f *fakeWindow) present(*gfx.Rect) error { f.presents++; return nil }
-func (f *fakeWindow) framebufferAge() int     { return 0 }
-func (f *fakeWindow) setTitle(string)         {}
-func (f *fakeWindow) setCursor(Cursor)        {}
-func (f *fakeWindow) setMaximized(on bool)    { f.w.setState(WindowState{Maximized: on}) }
-func (f *fakeWindow) setFullscreen(on bool)   { f.w.setState(WindowState{Fullscreen: on}) }
-func (f *fakeWindow) minimize()               {}
+func (f *fakeWindow) present([]gfx.Rect) error { f.presents++; return nil }
+func (f *fakeWindow) framebufferAge() int      { return 0 }
+func (f *fakeWindow) setTitle(string)          {}
+func (f *fakeWindow) setCursor(Cursor)         {}
+func (f *fakeWindow) setMaximized(on bool)     { f.w.setState(WindowState{Maximized: on}) }
+func (f *fakeWindow) setFullscreen(on bool)    { f.w.setState(WindowState{Fullscreen: on}) }
+func (f *fakeWindow) minimize()                {}
 func (f *fakeWindow) reposition(o PopupOptions) bool {
 	// Below the anchor, never constrained.
 	f.w.setPosition(int(o.Anchor.X)-o.Margin, int(o.Anchor.Y+o.Anchor.H)-o.Margin)

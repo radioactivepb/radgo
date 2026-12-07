@@ -268,15 +268,19 @@ func (w *Window) Present() error {
 	return nil
 }
 
-// PresentDamage is Present for a frame in which only r (logical units,
-// content coordinates) changed since the frame before. The compositor
-// then copies only that part. The framebuffer must still be complete:
-// see FramebufferAge for what an older buffer needs redrawn.
-func (w *Window) PresentDamage(r gfx.Rect) error {
+// PresentDamage is Present for a frame in which only the rectangles rs
+// (logical units, content coordinates) changed since the frame before.
+// The compositor then copies only those parts. The framebuffer must
+// still be complete: see FramebufferAge for what an older buffer needs
+// redrawn.
+func (w *Window) PresentDamage(rs ...gfx.Rect) error {
 	if w.closed {
 		return nil
 	}
-	if err := w.be.present(&r); err != nil {
+	if rs == nil {
+		rs = []gfx.Rect{} // nothing changed, which nil would not say
+	}
+	if err := w.be.present(rs); err != nil {
 		w.app.fail(err)
 		return err
 	}
@@ -439,7 +443,7 @@ type backend interface {
 type windowBackend interface {
 	framebuffer() (*gfx.Surface, error)
 	framebufferAge() int
-	present(damage *gfx.Rect) error // nil: everything changed
+	present(damage []gfx.Rect) error // nil: everything changed
 	setTitle(string)
 	setCursor(Cursor)
 	setMaximized(bool)

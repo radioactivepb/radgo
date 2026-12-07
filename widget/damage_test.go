@@ -58,8 +58,8 @@ func (h *agedHost) Present() error {
 	return nil
 }
 
-func (h *agedHost) PresentDamage(r gfx.Rect) error {
-	h.damages = append(h.damages, r)
+func (h *agedHost) PresentDamage(rs ...gfx.Rect) error {
+	h.damages = append(h.damages, region(rs).bounds())
 	h.present()
 	return nil
 }
@@ -136,9 +136,9 @@ func TestDamageRepaint(t *testing.T) {
 					r.Paint(want)
 					if n, at := diffPixels(host.shown, want); n > 0 {
 						t.Fatalf("step %d frame %d: %d pixels differ from a full repaint, first at %s (repainted %v, damage %v)",
-							i, k, n, at, r.lastRegion, host.damages[len(host.damages)-1])
+							i, k, n, at, r.lastRects, host.damages[len(host.damages)-1])
 					}
-					if lr := r.lastRegion; lr.W*lr.H < float64(host.w*host.h)*0.9 {
+					if r.lastRects.area() < float64(host.w*host.h)*0.9 {
 						partial++
 					}
 				}

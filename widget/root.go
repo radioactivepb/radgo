@@ -125,10 +125,10 @@ type Root struct {
 
 	needLayout bool
 	dirty      bool
-	damaged    gfx.Rect
+	damaged    region
 	// hist holds the damage of the last frames, newest first, for
 	// redrawing framebuffers that are older than the last frame.
-	hist      [3]gfx.Rect
+	hist      [3]region
 	shadows   shadowCache
 	histN     int
 	lastW     int
@@ -173,7 +173,8 @@ type Root struct {
 	accessWidgets map[uint32]Widget
 	paints        uint64   // frames painted, so Run knows when to refresh the accessibility tree
 	accessWin     uint32   // this root's window number for the accessibility adapter
-	lastRegion    gfx.Rect // repainted by the last frame, for tests
+	lastRegion    gfx.Rect // box around what the last frame repainted, for tests
+	lastRects     region   // what the last frame repainted
 
 	dropMimes  []string
 	dropTarget Widget
@@ -224,7 +225,7 @@ func (r *Root) relayoutAll() {
 		Walk(w, func(w Widget) bool { w.WidgetBase().mcOK = false; return true })
 	}
 	r.needLayout, r.dirty = true, true
-	r.damaged = r.windowRect()
+	r.damaged = region{r.windowRect()}
 }
 
 // Content returns the content widget.
@@ -241,7 +242,7 @@ func (r *Root) SetContent(w Widget) {
 		attach(w, r)
 	}
 	r.needLayout, r.dirty = true, true
-	r.damaged = r.windowRect()
+	r.damaged = region{r.windowRect()}
 }
 
 func (r *Root) windowRect() gfx.Rect {
@@ -250,7 +251,7 @@ func (r *Root) windowRect() gfx.Rect {
 }
 
 func (r *Root) damage(rect gfx.Rect) {
-	r.damaged = union(r.damaged, rect)
+	r.damaged = r.damaged.add(rect)
 	r.dirty = true
 }
 
@@ -268,7 +269,7 @@ func (r *Root) Push(l *Layer) {
 	l.pdirty = true
 	r.needLayout = true
 	if l.Modal {
-		r.damaged = r.windowRect() // the scrim
+		r.damaged = region{r.windowRect()} // the scrim
 	} else {
 		// A layer shown again at its old place keeps its rect, so
 		// SetRect would not damage it.
@@ -290,7 +291,7 @@ func (r *Root) Pop(l *Layer) {
 				r.damage(l.Widget.WidgetBase().WindowRect().Inset(-overflowMargin))
 			}
 			if l.Modal {
-				r.damaged = r.windowRect()
+				r.damaged = region{r.windowRect()}
 			}
 			r.layers = append(r.layers[:i], r.layers[i+1:]...)
 			detach(l.Widget, r)
@@ -649,12 +650,12 @@ func (r *Root) Layout() {
 	if w != r.lastW || h != r.lastH {
 		r.lastW, r.lastH = w, h
 		r.needLayout = true
-		r.damaged = r.windowRect()
+		r.damaged = region{r.windowRect()}
 		r.dirty = true
 	}
 	if s := r.host.Scale(); s != r.lastScale {
 		r.lastScale = s
-		r.damaged = r.windowRect()
+		r.damaged = region{r.windowRect()}
 		r.dirty = true
 	}
 	if !r.needLayout {
@@ -729,32 +730,38 @@ func (r *Root) Frame() error {
 	}
 	fb := r.host.Framebuffer()
 	full := r.windowRect()
-	dmg := r.damaged.Intersect(full)
-	if dmg.Empty() {
-		dmg = full // dirty without saying where: be safe
+	scale := r.host.Scale()
+	var dmg region
+	for _, d := range r.damaged.clip(full) {
+		dmg = dmg.add(alignOut(d, scale))
+	}
+	dmg = dmg.clip(full)
+	if len(dmg) == 0 {
+		dmg = region{full} // dirty without saying where: be safe
 	}
 	// What the framebuffer lacks: this frame's damage, plus that of the
 	// frames since it was last shown.
-	region := full
+	paint := region{full}
 	if a, ok := r.host.(AgedHost); ok {
 		if age := a.FramebufferAge(); age >= 1 && age-1 <= r.histN {
-			region = dmg
+			paint = append(region(nil), dmg...)
 			for i := 0; i < age-1; i++ {
-				region = union(region, r.hist[i])
+				paint = paint.addAll(r.hist[i])
 			}
 		}
 	}
-	region = alignOut(region.Intersect(full), r.host.Scale())
-	r.paintRegion(fb, region)
+	for _, rect := range paint {
+		r.paintRegion(fb, rect)
+	}
 	copy(r.hist[1:], r.hist[:])
 	r.hist[0] = dmg
 	r.histN = min(r.histN+1, len(r.hist))
 	r.paints++
-	r.lastRegion = region
+	r.lastRegion, r.lastRects = paint.bounds(), paint
 	r.dirty = false
-	r.damaged = gfx.Rect{}
-	if d, ok := r.host.(DamagePresenter); ok && dmg != full {
-		return d.PresentDamage(dmg)
+	r.damaged = nil
+	if d, ok := r.host.(DamagePresenter); ok && !dmg.covers(full) {
+		return d.PresentDamage(dmg...)
 	}
 	return r.host.Present()
 }
@@ -766,9 +773,9 @@ type AgedHost interface {
 	FramebufferAge() int
 }
 
-// DamagePresenter hosts present a frame with the part that changed.
+// DamagePresenter hosts present a frame with the parts that changed.
 type DamagePresenter interface {
-	PresentDamage(r gfx.Rect) error
+	PresentDamage(rs ...gfx.Rect) error
 }
 
 // alignOut grows r to whole device pixels.

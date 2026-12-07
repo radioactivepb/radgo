@@ -5,7 +5,7 @@ will build on. Nothing browser-specific lives here (see niton's README).
 Rules: pure Go, no cgo, no external dependencies, every package passes the
 official conformance suite for its standard where one exists.
 
-Status as of 2026-12-07: **paused**. Pick up at "Next" below.
+Status as of 2026-12-07: round 2 in progress (sections below).
 
 ## Done
 
@@ -108,6 +108,40 @@ Possible next steps (not started; ask Josh first):
 4. PPMd (7z's text method, ZIP method 98) decoder for archive/sevenzip.
 5. A 7z writer (LZMA2, BCJ, AES) for apps that create archives.
 6. XXH3 in hash/xxhash; seekable xz/zstd readers (random access by block).
+
+## Round 2: networking, Intl and app libraries (2026-12-07)
+
+Same rule: net/http (HTTP/1.1, HTTP/2), crypto/tls, encoding/json,
+encoding/base64 and friends are used as they are; packages here plug
+into them (http.RoundTripper, http.CookieJar, *net.Resolver).
+
+Done: net/http3 Transport + AltSvcTransport, net/altsvc, net/websocket,
+net/cookiejar, net/httpcache, net/doh, net/dataurl, net/bloburl,
+intl/locale, intl/plural, intl/number, intl/list, intl/reltime,
+intl/datetime.
+
+Intl notes: data is CLDR 48.2 JSON (internal/cldr/fetch.sh), the version
+Node 22's ICU 78.3 ships; the reference is Node's Intl, through the
+generator scripts in each package's testdata. intl/datetime ports ICU's
+DateTimePatternGenerator and time zone name fallbacks and V8's option
+model; zone rules come from Go's time package, so tzdata differences
+between Go and ICU show up as offset differences. POSIX-style zones
+(EST5EDT) stay canonical with no names, as in ICU.
+
+Next, in order:
+1. intl/collation: UCA (DUCET) + CLDR root and locale tailorings,
+   strength/caseFirst/numeric options; CollationTest_CLDR files.
+2. Config formats: TOML 1.0 (toml-test suite), YAML 1.2 (yaml-test-suite),
+   INI.
+3. SQLite file-format reader (read-only B-tree walker, schema, records).
+4. Embedded KV store (single file, crash-safe).
+5. fs watching: inotify (Linux), kqueue (darwin).
+6. Standard paths: XDG base dirs and user dirs, macOS equivalents.
+7. Keyring over sys/dbus (Secret Service API).
+8. i18n message catalog (ICU MessageFormat on intl/plural and intl/number).
+
+Gaps: intl/datetime is Gregorian only and lacks formatRange;
+intl/number lacks formatRange; no live HTTP/3 test in the sandbox (no UDP).
 
 ## Checks before pushing
 

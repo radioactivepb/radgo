@@ -102,6 +102,21 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
 
+### intl
+
+ECMA-402 (`Intl`) formatting over CLDR 48.2 data, the version ICU 78 ships,
+so output matches what browsers and Node print. All 766 CLDR "full" locales
+are embedded (about 3 MB compressed across the packages).
+
+| Package | What it does |
+|---|---|
+| `intl/locale` | BCP 47 / Unicode locale identifiers: parse, canonicalize (aliases, likely subtags, `-u-` keywords), maximize and minimize, parent chains, and ECMA-402 lookup matching against available locales. |
+| `intl/plural` | CLDR plural rules: cardinal and ordinal categories, and plural ranges. |
+| `intl/number` | `Intl.NumberFormat`: decimal, percent, currency, unit, scientific, engineering and compact notation, every rounding and sign mode, numbering systems, `formatToParts`, and exact formatting of big integers and decimal strings. |
+| `intl/list` | `Intl.ListFormat`: conjunction, disjunction and unit lists in every width. |
+| `intl/reltime` | `Intl.RelativeTimeFormat`: "in 3 days", "yesterday", with `numeric: auto`. |
+| `intl/datetime` | `Intl.DateTimeFormat` for the Gregorian calendar: components and date/time styles, ICU's skeleton matcher, hour cycles, day periods, every time zone name style, `-u-hc`, `-u-nu`, `-u-rg` and `formatToParts`. Zone rules come from Go's tz database. |
+
 ### text
 
 | Package | What it does |
@@ -475,6 +490,10 @@ package stops and returns an error instead.
 - JPEG: the standard library's `image/jpeg` cannot decode arithmetic-coded
   or 12-bit files; `image/jpegmeta` reports them. Embedded ICC profiles are
   returned but not yet applied (an ICC package is next).
+- `intl/datetime` formats the Gregorian calendar only (other `-u-ca`
+  values resolve to `gregory`), and has no `formatRange` yet; neither has `intl/number`. There is no
+  `Intl.Collator`, `Intl.Segmenter` (use `unicode/segment`) or
+  `Intl.DisplayNames` yet.
 - `sys/ffi` has never run on real hardware.
 - `sys/dbus` cannot pass file descriptors, so `sys/portal` lacks the portal calls that take one (OpenURI.OpenFile, OpenDirectory). `sys/portal` has been tested against a fake portal on a private bus, not yet against xdg-desktop-portal itself.
 
@@ -500,6 +519,7 @@ How each area was verified beyond its unit tests:
 | `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
 | `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
 | `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. The bytecode matcher that replaced the recursive one agrees with it on 1.7 million further random cases. |
+| `intl/*` | Node 22 (ICU 78.3, CLDR 48.2) as the reference, with generator scripts in each package's `testdata`: 14,442 locale tags, 18,144 plural cases, 68,472 number formats, 9,765 lists, 19,572 relative times, and 41,708 date/time cases (all locales, 82 option sets, 55 zones in 6 name styles, locale keywords, `resolvedOptions`). Known differences are listed in the tests and come from ICU's own data patches. |
 | `font/woff` | WOFF, WOFF2 and WOFF2-with-hmtx-transform files that fontTools made from all 109 installed fonts (324 files): every table equal to fontTools' own decoding, glyf compared glyph by glyph; `hmtx` also byte-equal to the original fonts where fontTools' decoder gets it wrong. |
 | `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
 | `image/apng` | Pillow-made APNGs (RGBA, palette, grey+alpha, every dispose and blend mode, hidden default image): every composited canvas equal to Pillow 13.0.0 where Pillow follows the spec. |
@@ -524,7 +544,8 @@ them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
 and `net/http3` is low, because there is no in-process server yet.
 
 Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
-brotli, zstd, deflate64, lz4, snappy, lzma, xz, bzip2 (round trip), 7z, webp, apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+brotli, zstd, deflate64, lz4, snappy, lzma, xz, bzip2 (round trip), 7z, webp,
+intl/number, intl/datetime (options and raw patterns), apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
 regex, textenc, norm, segment, linebreak and bidi.
 
 ## Regenerating data
@@ -539,6 +560,16 @@ cd unicode/norm && go run gen.go -ucd /tmp/ucd
 Do the same in each package that has a `gen.go` (`unicode/*`, `net/idna`,
 `text/regex`, `text/textenc`). The Public Suffix List is refreshed with the
 `curl` command at the top of `net/psl/psl.go`.
+
+CLDR data for the `intl` packages comes from the cldr-json release:
+
+```
+internal/cldr/fetch.sh /tmp/cldr        # CLDR 48.2 JSON, metaZones.xml, ICU zoneinfo64
+cd intl/number && go run gen.go -cldr /tmp/cldr
+```
+
+Each `intl` package with a `gen.go` takes the same flag. The Node scripts in
+`intl/*/testdata` regenerate the reference corpora (`node node_datetime.js`).
 
 ## Working on radlib-go
 

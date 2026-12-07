@@ -21,6 +21,10 @@ type Store struct {
 	m    map[string]map[string]string
 }
 
+// None is stored for a key a locale explicitly does not have (CLDR's
+// "∅∅∅"): lookups stop there instead of inheriting from the parent.
+const None = "∅∅∅"
+
 // New returns a Store over gzipped data.
 func New(gz []byte) *Store { return &Store{gz: gz} }
 
@@ -95,6 +99,9 @@ func (s *Store) Get(loc, key string) (string, bool) {
 	s.load()
 	for l := loc; l != ""; l = locale.Parent(l) {
 		if v, ok := s.m[l][key]; ok {
+			if v == None {
+				return "", false
+			}
 			return v, true
 		}
 	}
@@ -113,6 +120,11 @@ func (s *Store) Prefix(loc, prefix string) map[string]string {
 					out[k[len(prefix):]] = v
 				}
 			}
+		}
+	}
+	for k, v := range out {
+		if v == None {
+			delete(out, k)
 		}
 	}
 	return out

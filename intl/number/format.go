@@ -94,6 +94,10 @@ func CurrencyDigits(code string) int {
 	return 2
 }
 
+// IsNumberingSystem reports whether nu is a CLDR numeric numbering
+// system (one with a digit string, such as "latn", "arab", "thai").
+func IsNumberingSystem(nu string) bool { return isNumberingSystem(nu) }
+
 func isNumberingSystem(nu string) bool {
 	_, ok := suppData.Get("und", "digits."+nu)
 	return ok

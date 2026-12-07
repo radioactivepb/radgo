@@ -2,8 +2,6 @@ package text
 
 import (
 	"sort"
-
-	"git.radon.win/radon/radlib-go/unicode/segment"
 )
 
 // measurer gives the widths of stretches of one string for line breaking.
@@ -48,7 +46,7 @@ func (m *measurer) more() bool {
 	}
 	const block = 128
 	start, end, n := m.done, m.done, 0
-	for g := range segment.Graphemes(m.s[start:]) {
+	for g := range graphemes(m.s[start:]) {
 		end += len(g)
 		if n++; n == block {
 			break
@@ -69,7 +67,7 @@ func (m *measurer) more() bool {
 	m.xs[len(m.xs)-1] = base // the boundary at start
 	gi := 0
 	pos := start
-	for g := range segment.Graphemes(m.s[start:end]) {
+	for g := range graphemes(m.s[start:end]) {
 		pos += len(g)
 		for gi < len(gs) && gs[gi].Cluster < pos {
 			gi++

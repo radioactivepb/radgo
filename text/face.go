@@ -6,7 +6,6 @@ import (
 
 	"git.radon.win/radon/radlib-go/font/sfnt"
 	"git.radon.win/radon/radlib-go/font/shape"
-	"git.radon.win/radon/radlib-go/unicode/segment"
 )
 
 // Face is a list of fonts at one size: the first font is the primary one,
@@ -105,10 +104,14 @@ type item struct {
 func (f *Face) itemize(s string, start, end int, items []item) []item {
 	items = items[:0]
 	off := start
-	for g := range segment.Graphemes(s[start:end]) {
+	for g := range graphemes(s[start:end]) {
 		fo := f.pick(g)
 		sc := ""
-		if len(g) > 1 || g[0] >= 0x80 || unicode.IsLetter(rune(g[0])) {
+		if c := g[0]; len(g) == 1 && c < 0x80 {
+			if c|0x20 >= 'a' && c|0x20 <= 'z' {
+				sc = "Latn"
+			}
+		} else {
 			for _, r := range g {
 				if c := shape.ScriptOf(r); c != "Zyyy" && c != "Zinh" && c != "Zzzz" {
 					sc = c

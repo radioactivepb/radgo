@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/unicode/segment"
 )
 
 // TestShapeOpenType checks shaping against HarfBuzz (testdata/shape.py):
@@ -92,5 +94,16 @@ func TestItemize(t *testing.T) {
 	want := []string{"Inter/Latn:Hi, ", "DejaVu Sans/Hebr:שלום", "Inter/Hebr: 12!"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("items %q, want %q", got, want)
+	}
+}
+
+// The ASCII shortcut agrees with full segmentation.
+func TestFirstGrapheme(t *testing.T) {
+	for _, s := range []string{"ab", "áb", "\r\nx", "\r\r", "a", "", "a‍z", "ë", "1️⃣", "ab̀", "\x7f̀"} {
+		for i := 0; i <= len(s); i++ {
+			if got, want := firstGrapheme(s[i:]), segment.FirstGrapheme(s[i:]); got != want {
+				t.Errorf("%q at %d: %d, want %d", s, i, got, want)
+			}
+		}
 	}
 }

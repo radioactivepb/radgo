@@ -9,7 +9,6 @@ import (
 
 	"git.radon.win/radon/radlib-go/unicode/bidi"
 	"git.radon.win/radon/radlib-go/unicode/linebreak"
-	"git.radon.win/radon/radlib-go/unicode/segment"
 )
 
 // Align is the horizontal alignment of lines within the layout width.
@@ -231,7 +230,7 @@ func breakLines(f *Face, s string, maxWidth float64) [][2]int {
 					break
 				}
 				if c == pos {
-					c = pos + segment.FirstGrapheme(s[pos:]) // at least one cluster
+					c = pos + firstGrapheme(s[pos:]) // at least one cluster
 					if c >= inkEnd {
 						break
 					}
@@ -268,7 +267,7 @@ measure:
 	for pos < len(s) {
 		var ends []int
 		end := pos
-		for g := range segment.Graphemes(s[pos:]) {
+		for g := range graphemes(s[pos:]) {
 			end += len(g)
 			ends = append(ends, end)
 			if len(ends) == block {
@@ -310,7 +309,7 @@ measure:
 		return n
 	}
 	for n < len(s) {
-		next := n + segment.FirstGrapheme(s[n:])
+		next := n + firstGrapheme(s[n:])
 		if f.Advance(s[:next]) > w {
 			break
 		}
@@ -332,7 +331,7 @@ func (f *Face) truncate(s string, o Options) string {
 	s = strings.TrimSuffix(s, "…")
 	ell := f.Advance("…")
 	n := 0
-	for g := range segment.Graphemes(s) {
+	for g := range graphemes(s) {
 		if f.Advance(s[:trimSpace(s, 0, n+len(g))])+ell > o.MaxWidth {
 			break
 		}
@@ -436,11 +435,11 @@ func (l *Layout) carets(ln *Line) []float64 {
 			e := exts[c]
 			// The grapheme boundaries the cluster covers.
 			n := 0
-			for b := c; b < next; b += max(1, segment.FirstGrapheme(l.Text[b:next])) {
+			for b := c; b < next; b += max(1, firstGrapheme(l.Text[b:next])) {
 				n++
 			}
 			k := 0
-			for b := c; b < next; b += max(1, segment.FirstGrapheme(l.Text[b:next])) {
+			for b := c; b < next; b += max(1, firstGrapheme(l.Text[b:next])) {
 				f := float64(k) / float64(n)
 				if r.RTL {
 					xs[b-ln.Start] = e.hi - (e.hi-e.lo)*f
@@ -497,7 +496,7 @@ func (l *Layout) Index(x, y float64) int {
 	}
 	for i := ln.Start; i < lineEnd; {
 		try(i)
-		i += max(1, segment.FirstGrapheme(l.Text[i:lineEnd]))
+		i += max(1, firstGrapheme(l.Text[i:lineEnd]))
 	}
 	try(lineEnd)
 	return best

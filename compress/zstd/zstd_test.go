@@ -26,18 +26,6 @@ func TestVectors(t *testing.T) {
 	t.Logf("%d vectors ok", len(files))
 }
 
-func TestXXH64(t *testing.T) {
-	h := newXXH64()
-	if h.Sum64() != 0xef46db3751d8e999 {
-		t.Fatalf("empty: %x", h.Sum64())
-	}
-	h = newXXH64()
-	h.Write([]byte("abc"))
-	if h.Sum64() != 0x44bc2cf5ad770999 {
-		t.Fatalf("abc: %x", h.Sum64())
-	}
-}
-
 func TestRejects(t *testing.T) {
 	for name, in := range map[string][]byte{
 		// window descriptor 0xa4 asks for 1.5 GiB

@@ -142,7 +142,7 @@ func (c *Converter) x86(buf []byte) int {
 				}
 				src = dest ^ (1<<(32-k*8) - 1)
 			}
-			buf[i+4] = ^byte((dest>>24&1)-1)
+			buf[i+4] = ^byte((dest >> 24 & 1) - 1)
 			buf[i+3] = byte(dest >> 16)
 			buf[i+2] = byte(dest >> 8)
 			buf[i+1] = byte(dest)

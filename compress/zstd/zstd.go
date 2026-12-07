@@ -1,5 +1,5 @@
-// Package zstd implements a Zstandard decoder (RFC 8878) using only the Go
-// standard library. Dictionaries are not supported.
+// Package zstd implements a Zstandard encoder and decoder (RFC 8878),
+// including dictionaries, using only the Go standard library.
 package zstd
 
 import (
@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"math/bits"
+
+	"git.radon.win/radon/radlib-go/hash/xxhash"
 )
 
 // ErrCorrupt reports malformed Zstandard data.
@@ -25,9 +27,16 @@ const (
 // NewReader returns a reader that decompresses one or more concatenated
 // Zstandard frames from r. Close it to release the decoder early.
 func NewReader(r io.Reader) io.ReadCloser {
+	return NewReaderDict(r)
+}
+
+// NewReaderDict is NewReader with dictionaries. A frame that names a
+// dictionary ID uses the dictionary with that ID; a frame without one uses
+// the first dictionary given, if any.
+func NewReaderDict(r io.Reader, dicts ...*Dict) io.ReadCloser {
 	pr, pw := io.Pipe()
 	go func() {
-		d := &decoder{r: bufio.NewReaderSize(r, 64<<10), w: pw}
+		d := &decoder{r: bufio.NewReaderSize(r, 64<<10), w: pw, dicts: dicts}
 		pw.CloseWithError(d.run())
 	}()
 	return pr
@@ -35,7 +44,12 @@ func NewReader(r io.Reader) io.ReadCloser {
 
 // Decode decompresses a complete stream held in memory.
 func Decode(src []byte) ([]byte, error) {
-	r := NewReader(byteReader(src))
+	return DecodeDict(src)
+}
+
+// DecodeDict is Decode with dictionaries, chosen as in NewReaderDict.
+func DecodeDict(src []byte, dicts ...*Dict) ([]byte, error) {
+	r := NewReaderDict(byteReader(src), dicts...)
 	defer r.Close()
 	return io.ReadAll(r)
 }
@@ -76,7 +90,10 @@ type decoder struct {
 	haveML   bool
 	rep      [3]int
 	literals []byte
-	checksum *xxh64
+	checksum *xxhash.Digest64
+
+	dicts    []*Dict
+	produced int // bytes of the current frame decoded before the current block
 }
 
 func (d *decoder) run() error {
@@ -164,8 +181,15 @@ func (d *decoder) frame() error {
 	if err != nil {
 		return err
 	}
-	if dictID != 0 {
-		return errors.New("zstd: dictionaries are not supported")
+	var dict *Dict
+	for _, dd := range d.dicts {
+		if dictID == 0 || uint64(dd.id) == dictID {
+			dict = dd
+			break
+		}
+	}
+	if dictID != 0 && dict == nil {
+		return fmt.Errorf("zstd: frame needs dictionary %d", dictID)
 	}
 	fcsSize := [4]int{0, 2, 4, 8}[fcsFlag]
 	if fcsFlag == 0 && single {
@@ -186,12 +210,26 @@ func (d *decoder) frame() error {
 	}
 	d.window = max(window, 1)
 	d.hist = d.hist[:0]
-	d.written = 0
 	d.haveHuff, d.haveLL, d.haveOF, d.haveML = false, false, false, false
 	d.rep = [3]int{1, 4, 8}
+	if dict != nil {
+		d.hist = append(d.hist, dict.content...)
+		d.rep = dict.rep
+		if dict.entropy {
+			d.huff.log = dict.huff.log
+			d.huff.entries = append(d.huff.entries[:0], dict.huff.entries...)
+			d.llTable.log, d.ofTable.log, d.mlTable.log = dict.ll.log, dict.of.log, dict.ml.log
+			d.llTable.entries = append(d.llTable.entries[:0], dict.ll.entries...)
+			d.ofTable.entries = append(d.ofTable.entries[:0], dict.of.entries...)
+			d.mlTable.entries = append(d.mlTable.entries[:0], dict.ml.entries...)
+			d.haveHuff, d.haveLL, d.haveOF, d.haveML = true, true, true, true
+		}
+	}
+	d.written = len(d.hist)
+	d.produced = 0
 	d.checksum = nil
 	if hasChecksum {
-		d.checksum = newXXH64()
+		d.checksum = xxhash.New64(0)
 	}
 	var produced uint64
 	for {
@@ -247,6 +285,7 @@ func (d *decoder) frame() error {
 			return ErrCorrupt
 		}
 		produced += uint64(len(d.hist) - before)
+		d.produced += len(d.hist) - before
 		if err := d.flush(false); err != nil {
 			return err
 		}
@@ -287,7 +326,9 @@ func (d *decoder) flush(all bool) error {
 	if all {
 		return nil
 	}
-	if len(d.hist) > 2*d.window+maxBlockSize && len(d.hist) > 4<<20 {
+	// The dictionary stays reachable until the frame has produced a
+	// window's worth of output, so only trim after that.
+	if d.produced > d.window && len(d.hist) > 2*d.window+maxBlockSize && len(d.hist) > 4<<20 {
 		keep := d.window
 		n := copy(d.hist, d.hist[len(d.hist)-keep:])
 		d.hist = d.hist[:n]
@@ -514,19 +555,21 @@ type huffTable struct {
 	entries []huffEntry
 }
 
-func (d *decoder) readHuffTable(src []byte) (int, error) {
+// decodeWeights reads the Huffman weights of a tree description (without
+// the implied last weight) and returns them, their count and bytes used.
+func decodeWeights(src []byte) ([256]uint8, int, int, error) {
+	var weights [256]uint8
 	if len(src) < 1 {
-		return 0, ErrCorrupt
+		return weights, 0, 0, ErrCorrupt
 	}
 	hb := int(src[0])
-	var weights [256]uint8
 	nw := 0
 	used := 0
 	if hb >= 128 {
 		nw = hb - 127
 		nbytes := (nw + 1) / 2
 		if 1+nbytes > len(src) {
-			return 0, ErrCorrupt
+			return weights, 0, 0, ErrCorrupt
 		}
 		for i := 0; i < nw; i++ {
 			b := src[1+i/2]
@@ -539,26 +582,26 @@ func (d *decoder) readHuffTable(src []byte) (int, error) {
 		used = 1 + nbytes
 	} else {
 		if 1+hb > len(src) {
-			return 0, ErrCorrupt
+			return weights, 0, 0, ErrCorrupt
 		}
 		data := src[1 : 1+hb]
 		norm, accLog, n, err := readNCount(data, 255, 6)
 		if err != nil {
-			return 0, err
+			return weights, 0, 0, err
 		}
 		var t fseTable
 		if err := buildFSE(&t, norm, accLog); err != nil {
-			return 0, err
+			return weights, 0, 0, err
 		}
 		br, err := newRevBits(data[n:])
 		if err != nil {
-			return 0, err
+			return weights, 0, 0, err
 		}
 		s1 := br.read(accLog)
 		s2 := br.read(accLog)
 		for {
 			if nw >= 255 {
-				return 0, ErrCorrupt
+				return weights, 0, 0, ErrCorrupt
 			}
 			e := t.entries[s1]
 			weights[nw] = e.sym
@@ -570,7 +613,7 @@ func (d *decoder) readHuffTable(src []byte) (int, error) {
 				break
 			}
 			if nw >= 255 {
-				return 0, ErrCorrupt
+				return weights, 0, 0, ErrCorrupt
 			}
 			e = t.entries[s2]
 			weights[nw] = e.sym
@@ -583,6 +626,14 @@ func (d *decoder) readHuffTable(src []byte) (int, error) {
 			}
 		}
 		used = 1 + hb
+	}
+	return weights, nw, used, nil
+}
+
+func (d *decoder) readHuffTable(src []byte) (int, error) {
+	weights, nw, used, err := decodeWeights(src)
+	if err != nil {
+		return 0, err
 	}
 	if nw > 255 {
 		return 0, ErrCorrupt // no room left for the implied last weight
@@ -935,7 +986,7 @@ func (d *decoder) compressedBlock(src []byte, blockMax int) error {
 					off = d.rep[idx]
 				}
 				if off == 0 {
-					off = 1
+					return ErrCorrupt
 				}
 				if idx != 1 {
 					d.rep[2] = d.rep[1]
@@ -949,8 +1000,10 @@ func (d *decoder) compressedBlock(src []byte, blockMax int) error {
 		}
 		d.hist = append(d.hist, lits[:llen]...)
 		lits = lits[llen:]
-		// match: offset must stay within the window and the data decoded so far
-		if off > len(d.hist) || off <= 0 || off > max(d.window, 1<<10) {
+		// match: offset must stay within the data decoded so far (and the
+		// dictionary), and within the window once the frame has produced
+		// more than a window of output (RFC 8878 section 5)
+		if off > len(d.hist) || off <= 0 || (d.produced+len(d.hist)-start > d.window && off > d.window) {
 			return ErrCorrupt
 		}
 		p := len(d.hist) - off

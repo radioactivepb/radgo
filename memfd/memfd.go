@@ -1,0 +1,83 @@
+//go:build linux
+
+// Package memfd creates anonymous, memory-backed files with memfd_create and
+// maps them into the process. The file descriptor can be passed to another
+// process (for example a Wayland compositor) that maps the same pages.
+package memfd
+
+import (
+	"fmt"
+	"syscall"
+	"unsafe"
+)
+
+// Flags for memfd_create.
+const (
+	Cloexec      = 0x1
+	AllowSealing = 0x2
+)
+
+// File is an anonymous memory file mapped read-write into this process.
+type File struct {
+	FD   int
+	Data []byte
+}
+
+// Create makes an anonymous file named name (for debugging only; it does not
+// appear in the file system), sizes it and maps it shared and read-write.
+// The descriptor is close-on-exec.
+func Create(name string, size int) (*File, error) {
+	fd, err := Open(name, Cloexec|AllowSealing)
+	if err != nil {
+		return nil, err
+	}
+	f := &File{FD: fd}
+	if err := f.Resize(size); err != nil {
+		syscall.Close(fd)
+		return nil, err
+	}
+	return f, nil
+}
+
+// Open calls memfd_create and returns the raw descriptor, unsized and
+// unmapped.
+func Open(name string, flags int) (int, error) {
+	b := append([]byte(name), 0)
+	fd, _, errno := syscall.Syscall(sysMemfdCreate, uintptr(unsafe.Pointer(&b[0])), uintptr(flags), 0)
+	if errno != 0 {
+		return -1, fmt.Errorf("memfd: memfd_create: %w", errno)
+	}
+	return int(fd), nil
+}
+
+// Resize changes the file size and remaps it. Slices of the previous Data
+// become invalid. A size of zero leaves the file unmapped.
+func (f *File) Resize(size int) error {
+	if f.Data != nil {
+		if err := syscall.Munmap(f.Data); err != nil {
+			return fmt.Errorf("memfd: munmap: %w", err)
+		}
+		f.Data = nil
+	}
+	if err := syscall.Ftruncate(f.FD, int64(size)); err != nil {
+		return fmt.Errorf("memfd: ftruncate: %w", err)
+	}
+	if size == 0 {
+		return nil
+	}
+	b, err := syscall.Mmap(f.FD, 0, size, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_SHARED)
+	if err != nil {
+		return fmt.Errorf("memfd: mmap: %w", err)
+	}
+	f.Data = b
+	return nil
+}
+
+// Close unmaps and closes the file.
+func (f *File) Close() error {
+	if f.Data != nil {
+		syscall.Munmap(f.Data)
+		f.Data = nil
+	}
+	return syscall.Close(f.FD)
+}

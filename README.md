@@ -35,8 +35,34 @@ Packages are grouped by domain. Nothing lives at the top level.
 
 | Package | What it does |
 |---|---|
+The standard library already has DEFLATE, zlib, gzip, LZW, bzip2 decoding,
+ZIP (with ZIP64) and tar; use those. These packages cover what it lacks.
+
+| Package | What it does |
+|---|---|
 | `compress/brotli` | Brotli decoder (RFC 7932). `Decode` and a streaming `NewReader`. |
 | `compress/zstd` | Zstandard decoder (RFC 8878). No dictionaries. |
+| `compress/lz4` | LZ4 block and frame formats, both ways. Fast and LZ4HC-style (levels 2-12) encoders; frames with linked or independent blocks, checksums, skippable and legacy frames. |
+| `compress/snappy` | Snappy block format (Parquet, LevelDB) and the `sNaPpY` framing format, both ways. |
+| `compress/lzma` | LZMA and LZMA2, both ways: raw streams (7z, ZIP), the legacy `.lzma` file format and LZMA2 chunk streams. Binary-tree match finder; level 6 is about xz -6's size. |
+| `compress/xz` | The `.xz` format, both ways: CRC32/CRC64/SHA-256 checks, multiple blocks and streams, BCJ and Delta filters. |
+| `compress/bzip2` | bzip2 encoder (decode with the standard library's `compress/bzip2`). SA-IS block sorting, parallel blocks, same size as `bzip2 -9`. |
+| `compress/bcj` | The branch converters of xz and 7z (x86, ARM, ARM-Thumb, ARM64, PowerPC, SPARC, IA-64) and the Delta filter. |
+| `compress/deflate64` | Deflate64 decoder (ZIP method 9, written by 7-Zip and Windows for big files). |
+
+### archive
+
+| Package | What it does |
+|---|---|
+| `archive/zipx` | Extends the standard library's `archive/zip`: Deflate64, bzip2, LZMA, Zstandard and xz entries; ZipCrypto and WinZip AES decryption; bzip2/LZMA/xz compressors and AES-256 encrypted entries for writing. |
+| `archive/sevenzip` | 7z reader: solid archives, encrypted files and headers (7zAES), LZMA, LZMA2, Deflate, Deflate64, BZip2, Copy, BCJ, BCJ2, ARM64 and Delta. |
+| `archive/extract` | Safe extraction of ZIP, 7z, tar, and tar or single files under gzip, bzip2, xz, Zstandard or LZ4, detected from the content. Path and symlink checks through `os.Root`, size and file-count limits. |
+
+### hash
+
+| Package | What it does |
+|---|---|
+| `hash/xxhash` | XXH32 and XXH64, one-shot and as `hash.Hash32`/`hash.Hash64`. |
 
 ### crypto
 
@@ -234,6 +260,36 @@ case "zstd":
 }
 ```
 
+### Compression and archives
+
+```go
+// .xz with an x86 branch filter, the way xz --x86 does it.
+w, _ := xz.NewWriter(out, &xz.WriterOptions{Level: 6, BCJ: bcj.X86})
+io.Copy(w, in)
+w.Close()
+
+// LZ4 frames the lz4 tool reads; level 9 is LZ4HC-style.
+frame, _ := lz4.Encode(data, &lz4.WriterOptions{Level: 9})
+
+// A ZIP entry encrypted with AES-256, then read back.
+zw := zip.NewWriter(f)
+ew, _ := zipx.CreateEncrypted(zw, &zip.FileHeader{Name: "secret.txt", Method: zip.Deflate}, "pa55")
+ew.Write(secret)
+ew.Close()
+zw.Close()
+rc, _ := zipx.Open(zr.File[0], "pa55") // also Deflate64, bzip2, LZMA, zstd, xz
+
+// 7z, including solid and encrypted archives.
+r, _ := sevenzip.OpenReader("photos.7z", password)
+for _, f := range r.File {
+	rc, _ := f.Open() // in order: a solid folder is decoded once
+	_ = rc
+}
+
+// Unpack anything into a directory, refusing paths and links that escape.
+err := extract.File("out/", "download.tar.xz", &extract.Options{MaxBytes: 10 << 30})
+```
+
 ### Content sniffing
 
 ```go
@@ -386,9 +442,21 @@ package stops and returns an error instead.
   `Decoder.MaxPixels` (default 2^28). **`image/exif`** keeps at most 4096
   tags and 16 MB of values; **`image/jpegmeta`** accepts ICC profiles up to
   64 MB.
-- **`compress/brotli`** and **`compress/zstd`** do not limit output size.
-  `Decode` returns everything in memory; use `NewReader` and stop reading
-  when you have enough.
+- **`compress/brotli`**, **`compress/zstd`**, **`compress/lzma`**,
+  **`compress/xz`**, **`compress/lz4`** and **`compress/deflate64`** do not
+  limit output size. `Decode` returns everything in memory; use
+  `NewReader` and stop reading when you have enough, or `archive/extract`
+  with `MaxBytes`. The LZMA decoder's dictionary grows with the output, so
+  a header claiming a 4 GiB dictionary allocates nothing up front.
+  **`compress/snappy`** rejects blocks whose header claims more than 22
+  times their input (the format's maximum expansion) before allocating.
+- **`archive/sevenzip`** bounds every header count by the header's size
+  and refuses AES key derivations above 2^24 rounds (7-Zip uses 2^19).
+- **`archive/extract`** never writes outside the destination: it checks
+  names with `filepath.IsLocal`, creates files through `os.Root`, creates
+  symlinks only when asked and only if they stay inside (and are not
+  under another symlink), and copies hard-linked files rather than
+  linking them.
 - **`sys/dbus`** reads messages up to 1 MB and nests arrays, structs and
   variants at most 64 deep together.
 
@@ -400,7 +468,10 @@ package stops and returns an error instead.
   punctuation; there is no dictionary breaker.
 - `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
   dynamic table. `net/ssh` is a client only and has no port forwarding.
-- `compress/*` are decoders only.
+- Decoders only: `compress/brotli`, `compress/zstd`, `compress/deflate64`
+  and `archive/sevenzip` (no 7z writer). `archive/sevenzip` has no PPMd.
+- The LZMA encoder parses greedily with lazy matching, not with xz's
+  price-based optimal parser; it runs at about 4 MB/s at level 6.
 - JPEG: the standard library's `image/jpeg` cannot decode arithmetic-coded
   or 12-bit files; `image/jpegmeta` reports them. Embedded ICC profiles are
   returned but not yet applied (an ICC package is next).
@@ -436,6 +507,12 @@ How each area was verified beyond its unit tests:
 | `image/exif`, `image/jpegmeta` | Orientation transforms against Pillow's `exif_transpose`; Pillow-written progressive, CMYK and JFIF files; ICC profiles split over several APP2 segments, in and out of order. |
 | `image/webp` | All 128 decodable files of libwebp-test-data (the VP8 conformance vectors, lossless vectors, alpha filters) and 219 files Pillow made across qualities, methods, sizes, palettes and animation: every pixel equal to libwebp 1.6.0's output. |
 | `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
+| `compress/lzma`, `compress/xz`, `compress/bcj` | Streams from xz 5 at presets 0-9e, unusual lc/lp/pb, 4-8 KiB dictionaries, end markers, uncompressed LZMA2 chunks, every check type, multithreaded output, every BCJ filter and Delta+x86 chains; xz decodes everything the encoders write. |
+| `compress/lz4`, `compress/snappy` | Frames from the lz4 command (levels 1-12, linked blocks, checksums, legacy) and python-snappy blocks and streams; both tools decode our output. |
+| `compress/bzip2` | The standard library and bzip2(1) decode the output; SA-IS checked against a naive rotation sort. |
+| `compress/deflate64` | 7-Zip's Deflate64 at levels 1, 5 and 9 (including distances past 32 KiB), and the standard library's DEFLATE at every level. |
+| `archive/zipx`, `archive/sevenzip` | Archives from 7-Zip 23 (every 7z method and filter, BCJ2, AES with encrypted headers; ZIP Deflate64, BZip2, LZMA, ZipCrypto, AES-128/256), Python's zipfile and Info-ZIP; `7z t` accepts the ZIPs we write. |
+| `hash/xxhash` | The reference library's digests for 219 inputs and seeds. |
 | `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
 | `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |
 | `net/quic`, `net/http3` | A real aioquic server, including runs through a relay that drops 15% of datagrams. |
@@ -447,7 +524,7 @@ them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
 and `net/http3` is low, because there is no in-process server yet.
 
 Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
-brotli, zstd, webp, apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+brotli, zstd, deflate64, lz4, snappy, lzma, xz, bzip2 (round trip), 7z, webp, apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
 regex, textenc, norm, segment, linebreak and bidi.
 
 ## Regenerating data

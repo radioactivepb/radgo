@@ -90,6 +90,25 @@ Known gaps: image/jpeg cannot decode arithmetic-coded or 12-bit JPEGs
 (jpegmeta reports them); APNG and GIF composite in 8-bit sRGB without
 colour management until image/icc lands.
 
+## Round 2: compression and archives (2026-12-07)
+
+Same rule: stdlib's compress/flate, zlib, gzip, bzip2 (decode),
+archive/zip and archive/tar are used, not rewritten.
+
+Done: compress/deflate64, compress/lz4, compress/snappy, compress/lzma
+(LZMA, LZMA2, .lzma), compress/xz, compress/bcj, compress/bzip2 (encoder),
+hash/xxhash, archive/zipx, archive/sevenzip (reader), archive/extract.
+
+Possible next steps (not started; ask Josh first):
+1. LZMA optimal parsing (price tables, like xz's normal mode): about 5-10%
+   smaller output; and a faster encoder (currently ~4 MB/s at level 6).
+2. Zstandard encoder and dictionary support in compress/zstd (zstd is the
+   modern default for packages, HTTP and databases).
+3. Brotli encoder (HTTP `Content-Encoding: br` for servers, WOFF2 writing).
+4. PPMd (7z's text method, ZIP method 98) decoder for archive/sevenzip.
+5. A 7z writer (LZMA2, BCJ, AES) for apps that create archives.
+6. XXH3 in hash/xxhash; seekable xz/zstd readers (random access by block).
+
 ## Checks before pushing
 
 `go vet ./...`, `GOARCH=386 go vet ./...`, `go test ./...`, gofmt.

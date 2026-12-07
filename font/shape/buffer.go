@@ -21,6 +21,7 @@ const (
 	scratchHasContinuations
 	scratchHasFractionSlash
 	scratchHasVSFallback
+	scratchHasBrokenSyllable
 	scratchShaper0
 	scratchShaper1
 )
@@ -35,8 +36,8 @@ type glyphInfo struct {
 	gprops    uint16
 	lprops    uint8
 	syllable  uint8
-	aux       uint8 // shaper scratch (Arabic action, Indic category)
-	aux2      uint8 // shaper scratch (Indic position)
+	aux       uint8 // shaper scratch (Indic/Khmer/Myanmar/USE category)
+	aux2      uint8 // shaper scratch (Arabic action; Indic/Myanmar position)
 	normGlyph uint32
 }
 
@@ -171,7 +172,12 @@ func (b *buffer) replaceGlyph(g uint32) {
 }
 
 func (b *buffer) outputGlyph(g uint32) {
-	gi := b.info[b.idx]
+	var gi glyphInfo
+	if b.idx < len(b.info) {
+		gi = b.info[b.idx]
+	} else if len(b.out) > 0 {
+		gi = b.out[len(b.out)-1]
+	}
 	gi.cp = g
 	b.out = append(b.out, gi)
 	b.checkLen()

@@ -142,7 +142,7 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 | Package | What it does |
 |---|---|
 | `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. |
-| `font/shape` | OpenType text shaping, a port of HarfBuzz's OpenType shaper: GSUB and GPOS (every lookup type), script and language selection, normalization, Arabic, Syriac and N'Ko joining, Hebrew, Thai, Lao and Hangul shapers, mark fallback positioning, `kern` tables, vertical text. Turns runes into positioned glyph IDs with clusters. |
+| `font/shape` | OpenType text shaping, a port of HarfBuzz's OpenType shaper: GSUB and GPOS (every lookup type), script and language selection, normalization, Arabic, Syriac and N'Ko joining, Hebrew, Thai, Lao, Hangul, Indic, Khmer, Myanmar and Universal (USE) shapers, mark fallback positioning, `kern` tables, vertical text. Turns runes into positioned glyph IDs with clusters. |
 | `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
 | `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
 
@@ -506,10 +506,7 @@ package stops and returns an error instead.
 
 - `font/sfnt`: no CFF2 outlines, no font variations. WOFF and WOFF2 are
   unwrapped with `font/woff`.
-- `font/shape`: the Indic, Khmer, Myanmar and Universal (USE) shapers are not
-  ported yet, so Devanagari, Bengali, Tamil, Khmer, Myanmar, Tibetan,
-  Javanese and the other USE scripts shape with the default shaper (no
-  syllable reordering). No AAT tables (`morx`, `kerx`, `trak`), no font
+- `font/shape`: no AAT tables (`morx`, `kerx`, `trak`), no font
   variations, no unsafe-to-break flags. Cross-stream `kern` subtables are
   ignored, and the PUA remapping for old Windows Arabic fonts (Simplified and
   Traditional Arabic) is missing.
@@ -531,8 +528,7 @@ package stops and returns an error instead.
 - `sys/ffi` has never run on real hardware.
 - `sys/dbus` cannot pass file descriptors, so `sys/portal` lacks the portal calls that take one (OpenURI.OpenFile, OpenDirectory). `sys/portal` has been tested against a fake portal on a private bus, not yet against xdg-desktop-portal itself.
 
-[PLAN.md](PLAN.md) tracks what comes next: the remaining script shapers,
-colour glyph tables and ICC colour management.
+[PLAN.md](PLAN.md) tracks what comes next: colour glyph tables and ICC colour management.
 
 ## Testing
 
@@ -555,7 +551,7 @@ How each area was verified beyond its unit tests:
 | `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. The bytecode matcher that replaced the recursive one agrees with it on 1.7 million further random cases. |
 | `intl/*` | Node 22 (ICU 78.3, CLDR 48.2) as the reference, with generator scripts in each package's `testdata`: 14,442 locale tags, 18,144 plural cases, 68,472 number formats, 9,765 lists, 19,572 relative times, and 41,708 date/time cases (all locales, 82 option sets, 55 zones in 6 name styles, locale keywords, `resolvedOptions`). Known differences are listed in the tests and come from ICU's own data patches. |
 | `font/woff` | WOFF, WOFF2 and WOFF2-with-hmtx-transform files that fontTools made from all 109 installed fonts (324 files): every table equal to fontTools' own decoding, glyf compared glyph by glyph; `hmtx` also byte-equal to the original fonts where fontTools' decoder gets it wrong. |
-| `font/shape` | HarfBuzz's own shaping test suite (main branch, 5,288 cases with their fonts): 4,482 give identical glyphs, clusters and positions. 723 of the rest are scripts whose shapers are not ported; the others need AAT, fonts `font/sfnt` cannot open (bitmap-only, CFF2, dfont) or Unicode 18. Golden output from HarfBuzz on a DejaVu subset is in the unit tests. |
+| `font/shape` | HarfBuzz's own shaping test suite (main branch, 5,288 cases with their fonts): 5,252 give identical glyphs, clusters and positions. The rest need AAT or cross-stream `kern`, the Arabic PUA remap, fonts `font/sfnt` cannot open (bitmap-only, CFF2, dfont), Unicode 18, or glyph IDs above 65,535. 1.3 million random Indic, Khmer, Myanmar and USE strings shaped over the 307 test fonts without a panic. Golden output from HarfBuzz on a DejaVu subset is in the unit tests. |
 | `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
 | `image/apng` | Pillow-made APNGs (RGBA, palette, grey+alpha, every dispose and blend mode, hidden default image): every composited canvas equal to Pillow 13.0.0 where Pillow follows the spec. |
 | `image/gifanim` | Pillow's and Go's GIF test files (30) and Pillow-made animations: every canvas equal to Pillow, except where Pillow and Firefox differ (disposal to background, missing palettes, frames past the screen), where it follows Firefox's decoder source. Every truncation of the test files. |

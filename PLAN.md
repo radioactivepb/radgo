@@ -71,14 +71,14 @@ and image/gif; radlib adds only what they lack.
 
 Done: image/webp, font/woff, regex bytecode VM, image/apng,
 image/gifanim, image/exif, image/jpegmeta (see the table above), and
-font/shape without the Indic-family shapers.
+font/shape (every HarfBuzz OpenType shaper).
 
 ### font/shape notes
 
 - A port of HarfBuzz main's OpenType shaper (MIT; notice in shape.go),
   checked against HarfBuzz's test/shape/data/in-house tests with their
   expected output (not against uharfbuzz, whose bundled HarfBuzz 15 differs
-  from main on ranged feature masks and a few other details): 4,482 of 5,288
+  from main on ranged feature masks and a few other details): 5,252 of 5,288
   match. The comparison harness was a throwaway (a Go command reading test
   cases, a Python driver parsing the .tests files); rebuild it from the
   HarfBuzz checkout when needed.
@@ -86,12 +86,19 @@ font/shape without the Indic-family shapers.
   (langtags.go from hb-ot-tag-table.hh via gentags.go) and Arabic tables
   (arabic_table.go via genarabic.go) follow HarfBuzz exactly.
 - Ported shapers: default, Arabic (+ Syriac, N'Ko, Mongolian joining,
-  stch, fallback forms via synthesized lookups), Hebrew, Thai/Lao, Hangul.
+  stch, fallback forms via synthesized lookups), Hebrew, Thai/Lao, Hangul,
+  Indic, Khmer, Myanmar (+ Zawgyi), USE. The syllable scanners are
+  HarfBuzz's Ragel tables, and the Indic and USE category tables come from
+  HarfBuzz's generated headers: `go run genmachines.go -hb <harfbuzz>`
+  rewrites syllabic_tables.go.
+- Remaining misses: AAT (kerx, morx, trak), cross-stream and vertical
+  `kern`, Arabic PUA fonts (hb-ot-shaper-arabic-pua.hh), fonts sfnt can't
+  open (dfont, CFF2, bitmap-only), Unicode 18, glyph IDs over 16 bits.
 
 Next, in order:
-1. **font/shape shapers**: Indic, Khmer, Myanmar, USE (Ragel machines and
-   category tables from HarfBuzz), then Arabic PUA fonts and cross-stream
-   kern.
+1. **font/shape speed**: radui-go measured line wrapping 2.3x slower
+   than its old cmap+kern path; profile and cut allocations. Arabic PUA
+   fonts and cross-stream kern when convenient.
 2. **font/color**: COLR v0/v1 + CPAL, CBDT/CBLC, sbix (PNG bytes plus
    metrics). font/sfnt must accept bitmap-only fonts such as
    NotoColorEmoji (today it requires glyf/loca or CFF).

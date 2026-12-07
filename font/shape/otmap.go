@@ -359,3 +359,29 @@ func ctz(v uint32) uint {
 	}
 	return n
 }
+
+func (mb *mapBuilder) disable(tag string) { mb.addFeature(tagOf(tag), fGlobal, 0) }
+
+// featureStage returns the stage of a compiled feature in table, or -1.
+func (m *otMap) featureStage(table int, tag uint32) int {
+	if f := m.feature(tag); f != nil {
+		return f.stage[table]
+	}
+	return -1
+}
+
+// stageLookups returns the lookups applied in stage of table.
+func (m *otMap) stageLookups(table, stage int) []lookupMap {
+	if stage < 0 || stage > len(m.stages[table]) {
+		return nil
+	}
+	start := 0
+	if stage > 0 {
+		start = m.stages[table][stage-1].lastLookup
+	}
+	end := len(m.lookups[table])
+	if stage < len(m.stages[table]) {
+		end = m.stages[table][stage].lastLookup
+	}
+	return m.lookups[table][start:end]
+}

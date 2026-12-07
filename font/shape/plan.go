@@ -278,6 +278,8 @@ func categorize(script string, dir Direction, gsubScript uint32) *shaper {
 		return shaperIndic
 	case "Khmr":
 		return shaperKhmer
+	case "Qaag":
+		return shaperMyanmarZawgyi
 	case "Mymr":
 		if gsubScript == tagDFLT || gsubScript == tagLatn || gsubScript == tagOf("mymr") {
 			return shaperDefault

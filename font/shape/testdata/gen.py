@@ -49,6 +49,12 @@ CASES = [
     ('lang=tr', 'fi ı'),
     ('', '́a'),
     ('', 'a​b­c'),
+    # Syllabic shapers without script coverage: Khmer inserts dotted
+    # circles and reorders; Indic, Myanmar and USE fall back to the
+    # default shaper because DejaVu's GSUB has no such script.
+    ('', '\u17b6'), ('', '\u17c1\u1780'), ('', '\u17c1\u17c1'),
+    ('', '\u093f'), ('', '\u0915\u094d\u0937'), ('', '\u1031\u1000'),
+    ('', '\u1b05\u1b44\u1b13'),
 ]
 
 font = hb.Font(hb.Face(hb.Blob.from_file_path(OUT)))

@@ -148,7 +148,7 @@ func TestParseFeature(t *testing.T) {
 // points at a valid cluster.
 func FuzzShape(f *testing.F) {
 	font := loadTestFont(f)
-	for _, s := range []string{"office", "سلام", "שָׁלוֹם", "e\u0301\u0302", "ຄຳ", "\u200d\u200c\u0301"} {
+	for _, s := range []string{"office", "سلام", "שָׁלוֹם", "e\u0301\u0302", "ຄຳ", "\u200d\u200c\u0301", "क्षि", "ក្រុម", "ကြွ", "ᬓ᭄ᬱ"} {
 		f.Add(s, uint8(0))
 	}
 	f.Fuzz(func(t *testing.T, s string, flags uint8) {
@@ -175,7 +175,7 @@ func FuzzFont(f *testing.F) {
 		f.Fatal(err)
 	}
 	f.Add(seed)
-	texts := []string{"office AV", "سلام لا مَرْ", "שָׁלוֹם", "ẹ́ ຄຳ ߒߞߏ"}
+	texts := []string{"office AV", "سلام لا مَرْ", "שָׁלוֹם", "ẹ́ ຄຳ ߒߞߏ", "ក្រុម េ"}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		sf, err := sfnt.Parse(data)
 		if err != nil {

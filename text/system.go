@@ -37,7 +37,15 @@ func SystemFonts(weight int) ([]*Font, error) {
 	}
 	load(sysfont.SansSerif())
 	// Fallbacks with wide character coverage.
-	for _, fam := range []string{"DejaVu Sans", "Noto Sans", "Liberation Sans", "Arial Unicode MS", "Arial"} {
+	// Latin, Greek and Cyrillic first, then scripts the common UI fonts
+	// lack. Families missing on this system are skipped.
+	for _, fam := range []string{
+		"DejaVu Sans", "Noto Sans", "Liberation Sans", "Helvetica Neue", "Arial Unicode MS", "Arial",
+		"Noto Sans Arabic", "Geeza Pro", "Noto Sans Hebrew", "Arial Hebrew",
+		"Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans", "WenQuanYi Zen Hei",
+		"Apple SD Gothic Neo", "Noto Sans Devanagari", "Kohinoor Devanagari", "Noto Sans Thai", "Thonburi",
+		"Noto Sans Symbols", "Noto Sans Symbols 2", "Apple Symbols",
+	} {
 		load([]string{fam})
 	}
 	if len(out) == 0 {

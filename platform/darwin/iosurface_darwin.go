@@ -1,0 +1,90 @@
+package darwin
+
+import (
+	"errors"
+	"runtime"
+	"unsafe"
+
+	"git.radon.win/radon/radlib-go/sys/ffi"
+)
+
+// CFRelease releases a Core Foundation object.
+func CFRelease(p uintptr) {
+	if p != 0 {
+		ffi.Call(Func("CFRelease"), p)
+	}
+}
+
+// cfNumber32 returns a new CFNumber holding v.
+func cfNumber32(v int32) uintptr {
+	const kCFNumberSInt32Type = 3
+	n := v
+	r := ffi.Call(Func("CFNumberCreate"), 0, kCFNumberSInt32Type, uintptr(unsafe.Pointer(&n)))
+	runtime.KeepAlive(&n)
+	return r
+}
+
+// Surface is an IOSurface: memory shared with the window server, which a
+// CALayer can show directly as its contents. The pixel format is BGRA,
+// premultiplied, matching gfx.Surface.
+type Surface struct {
+	Ref    uintptr // IOSurfaceRef
+	W, H   int
+	Stride int // bytes per row, possibly padded
+}
+
+// NewSurface creates a w×h BGRA surface.
+func NewSurface(w, h int) (*Surface, error) {
+	if w <= 0 || h <= 0 {
+		return nil, errors.New("darwin: empty surface")
+	}
+	keys := []string{"IOSurfaceWidth", "IOSurfaceHeight", "IOSurfaceBytesPerElement", "IOSurfacePixelFormat"}
+	vals := []int32{int32(w), int32(h), 4, 0x42475241} // 'BGRA'
+	dict := ffi.Call(Func("CFDictionaryCreateMutable"), 0, 0,
+		Symbol("kCFTypeDictionaryKeyCallBacks"), Symbol("kCFTypeDictionaryValueCallBacks"))
+	if dict == 0 {
+		return nil, errors.New("darwin: CFDictionaryCreateMutable failed")
+	}
+	defer CFRelease(dict)
+	for i, k := range keys {
+		key := Global("k" + k) // CFStringRef constants exported by IOSurface
+		if key == 0 {
+			return nil, errors.New("darwin: missing k" + k)
+		}
+		num := cfNumber32(vals[i])
+		ffi.Call(Func("CFDictionarySetValue"), dict, uintptr(key), num)
+		CFRelease(num)
+	}
+	ref := ffi.Call(Func("IOSurfaceCreate"), dict)
+	if ref == 0 {
+		return nil, errors.New("darwin: IOSurfaceCreate failed")
+	}
+	stride := int(ffi.Call(Func("IOSurfaceGetBytesPerRow"), ref))
+	return &Surface{Ref: ref, W: w, H: h, Stride: stride}, nil
+}
+
+// Lock maps the surface for CPU access and returns its pixels, valid
+// until Unlock.
+func (s *Surface) Lock() ([]byte, error) {
+	if r := int32(ffi.Call(Func("IOSurfaceLock"), s.Ref, 0, 0)); r != 0 {
+		return nil, errors.New("darwin: IOSurfaceLock failed")
+	}
+	base := ffi.Call(Func("IOSurfaceGetBaseAddress"), s.Ref)
+	if base == 0 {
+		return nil, errors.New("darwin: IOSurface has no base address")
+	}
+	return unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(nil), base)), s.Stride*s.H), nil
+}
+
+// Unlock ends CPU access.
+func (s *Surface) Unlock() { ffi.Call(Func("IOSurfaceUnlock"), s.Ref, 0, 0) }
+
+// InUse reports whether the window server still uses the surface (it is
+// shown, or about to be).
+func (s *Surface) InUse() bool { return ffi.Call(Func("IOSurfaceIsInUse"), s.Ref)&0xff != 0 }
+
+// Release frees the surface.
+func (s *Surface) Release() {
+	CFRelease(s.Ref)
+	s.Ref = 0
+}

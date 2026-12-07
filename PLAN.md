@@ -287,3 +287,13 @@ AT-SPI check.
 ### Later
 - GPU renderer behind `gfx.Canvas`.
 - Other platforms if wanted.
+
+## Reviewer notes (round 2, paused 2026-12-07)
+
+Checked on everything up to this commit: build, vet (amd64, 386, arm64,
+darwin), full tests, no cgo, no external deps, short fuzz runs of every
+decoder/parser with a fuzz target, input-sized allocations in the new
+decoders. Still to review when work resumes:
+- widget, a11y, IME, clipboard/drag and drop, popups and damage-region
+  code have only had build, vet and test runs; no close read yet.
+- platform/darwin is still untested on a Mac.

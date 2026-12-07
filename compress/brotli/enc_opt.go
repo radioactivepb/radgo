@@ -193,7 +193,9 @@ type zNode struct {
 	cost   float32
 	litlen int32
 	copyL  int32 // 0: literal step
+	out    int32 // bytes the copy produces
 	dist   int32
+	dict   bool
 	ring   [4]int32
 }
 
@@ -304,7 +306,17 @@ func (e *encoder) zopfli(cm *costModel, start, end, n int) {
 				if short != 0 {
 					nr = [4]int32{int32(d), nd.ring[0], nd.ring[1], nd.ring[2]}
 				}
-				*t = zNode{cost: c, copyL: int32(l), dist: int32(d), ring: nr}
+				*t = zNode{cost: c, copyL: int32(l), out: int32(l), dist: int32(d), ring: nr}
+			}
+		}
+		// static dictionary word
+		if dm := findDict(h, p, end); dm.out > 0 {
+			d := maxD + 1 + dm.wordID
+			cp := copyCode(dm.l)
+			code, _, nb := distSymbol(d, &ring, false)
+			c := base + float32(copyLenExtra[cp]) + cm.cmd[cmdCode(ic, cp, false)] + cm.dist[code] + float32(nb)
+			if t := &nodes[i+dm.out]; c < t.cost {
+				*t = zNode{cost: c, copyL: int32(dm.l), out: int32(dm.out), dist: int32(d), dict: true, ring: nd.ring}
 			}
 		}
 		// distances from the cache (short codes 0..3)
@@ -345,13 +357,16 @@ func (e *encoder) zopfli(cm *costModel, start, end, n int) {
 		}
 	}
 	// walk back
-	type step struct{ at, l, d int }
+	type step struct {
+		at, l, out, d int
+		dict          bool
+	}
 	var steps []step
 	for i := n; i > 0; {
 		nd := &nodes[i]
 		if nd.copyL > 0 {
-			steps = append(steps, step{i - int(nd.copyL), int(nd.copyL), int(nd.dist)})
-			i -= int(nd.copyL)
+			steps = append(steps, step{i - int(nd.out), int(nd.copyL), int(nd.out), int(nd.dist), nd.dict})
+			i -= int(nd.out)
 		} else {
 			i--
 		}
@@ -359,8 +374,8 @@ func (e *encoder) zopfli(cm *costModel, start, end, n int) {
 	anchor := 0
 	for k := len(steps) - 1; k >= 0; k-- {
 		s := steps[k]
-		e.cmds = append(e.cmds, command{insert: s.at - anchor, copy: s.l, dist: s.d, out: s.l})
-		anchor = s.at + s.l
+		e.cmds = append(e.cmds, command{insert: s.at - anchor, copy: s.l, dist: s.d, out: s.out, dict: s.dict})
+		anchor = s.at + s.out
 	}
 	if anchor < n {
 		e.cmds = append(e.cmds, command{insert: n - anchor})

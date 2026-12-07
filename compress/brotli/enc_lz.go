@@ -145,7 +145,12 @@ func (e *encoder) parse(start, end int) {
 		}
 	}
 	// best candidate at p: repeat distances first, then the chain
-	type cand struct{ l, d, s int }
+	type cand struct {
+		l, d, s int
+		out     int
+		dict    bool
+	}
+	useDict := e.q >= 5
 	search := func(p int) cand {
 		maxD := e.maxDist(p)
 		var c cand
@@ -159,25 +164,33 @@ func (e *encoder) parse(start, end int) {
 					s -= 39 + 2*k // short codes 1..3 cost a little more
 				}
 				if s > c.s {
-					c = cand{l, d, s}
+					c = cand{l: l, d: d, s: s, out: l}
 				}
 			}
 		}
 		if l, d := m.find(h, p, end, maxD); l > 0 {
 			if s := score(l, d); s > c.s {
-				c = cand{l, d, s}
+				c = cand{l: l, d: d, s: s, out: l}
+			}
+		}
+		if useDict && c.out < 24 {
+			if dm := findDict(h, p, end); dm.out > c.out {
+				d := maxD + 1 + dm.wordID
+				if s := score(dm.out, d) - 30; s > c.s {
+					c = cand{l: dm.l, d: d, s: s, out: dm.out, dict: true}
+				}
 			}
 		}
 		return c
 	}
 	for ip < ilimit {
 		c := search(ip)
-		if c.l == 0 {
+		if c.out == 0 {
 			ip += 1 + (ip-anchor)>>6*boolInt(e.q < 4)
 			continue
 		}
 		if m.lazy {
-			for ip+1 < ilimit && c.l < m.nice {
+			for ip+1 < ilimit && c.out < m.nice {
 				n := search(ip + 1)
 				if n.s < c.s+175 {
 					break
@@ -186,9 +199,9 @@ func (e *encoder) parse(start, end int) {
 				c = n
 			}
 		}
-		emit(ip, c.l, c.d, false, c.l)
-		m.insertTo(h, ip+c.l)
-		ip += c.l
+		emit(ip, c.l, c.d, c.dict, c.out)
+		m.insertTo(h, ip+c.out)
+		ip += c.out
 		anchor = ip
 	}
 	if anchor < end {

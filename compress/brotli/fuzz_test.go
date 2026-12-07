@@ -1,6 +1,7 @@
 package brotli
 
 import (
+	"bytes"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -43,5 +44,40 @@ func FuzzDecode(f *testing.F) {
 			return
 		}
 		Decode(b)
+	})
+}
+
+func FuzzEncodeRoundTrip(f *testing.F) {
+	f.Add([]byte("hello hello hello hello"), uint8(5), uint8(0))
+	f.Add([]byte("<html><head><title>The time of the people</title></head></html>"), uint8(11), uint8(10))
+	f.Add(make([]byte, 500), uint8(1), uint8(12))
+	f.Fuzz(func(t *testing.T, b []byte, q, lgwin uint8) {
+		if len(b) > 1<<15 {
+			return
+		}
+		opt := &WriterOptions{Quality: int(q%11) + 1}
+		if lgwin%16 != 0 {
+			opt.LGWin = 10 + int(lgwin%15)
+		}
+		c, err := Encode(b, opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := Decode(c)
+		if err != nil || !bytes.Equal(got, b) {
+			t.Fatalf("q%d: %v", opt.Quality, err)
+		}
+		var buf bytes.Buffer
+		w, _ := NewWriter(&buf, opt)
+		for i := 0; i < len(b); i += 500 {
+			w.Write(b[i:min(i+500, len(b))])
+			if i%1500 == 0 {
+				w.Flush()
+			}
+		}
+		w.Close()
+		if got, err := Decode(buf.Bytes()); err != nil || !bytes.Equal(got, b) {
+			t.Fatalf("stream q%d: %v", opt.Quality, err)
+		}
 	})
 }

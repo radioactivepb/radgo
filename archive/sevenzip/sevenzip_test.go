@@ -107,14 +107,18 @@ func TestPasswords(t *testing.T) {
 	}
 }
 
-func TestUnsupportedMethod(t *testing.T) {
+func TestPPMd(t *testing.T) {
 	r, err := OpenReader("testdata/ppmd.7z", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = r.File[0].Open()
-	if err == nil || !strings.Contains(err.Error(), "PPMd") {
-		t.Fatalf("err = %v", err)
+	rc, err := r.File[0].Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(rc) // Open's reader checks the CRC
+	if err != nil || len(b) != int(r.File[0].Size) {
+		t.Fatalf("%d bytes, %v", len(b), err)
 	}
 }
 

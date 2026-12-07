@@ -1,0 +1,2519 @@
+package zstd
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+func TestSpeed(t *testing.T) {
+	f := os.Getenv("ZSTD_SPEED")
+	if f == "" {
+		t.Skip()
+	}
+	in, _ := os.ReadFile(f)
+	for _, lv := range []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19} {
+		st := time.Now()
+		c, _ := Encode(in, &WriterOptions{Level: lv})
+		el := time.Since(st)
+		st = time.Now()
+		Decode(c)
+		t.Logf("level %2d: %d -> %d (%.3f)  %.1f MB/s  dec %.0f MB/s", lv, len(in), len(c), float64(len(c))/float64(len(in)), float64(len(in))/el.Seconds()/1e6, float64(len(in))/time.Since(st).Seconds()/1e6)
+	}
+}
+
+func BenchmarkLevel(b *testing.B) {
+	f := os.Getenv("ZSTD_SPEED")
+	if f == "" {
+		b.Skip()
+	}
+	in, _ := os.ReadFile(f)
+	lv := 1
+	if s := os.Getenv("ZSTD_LEVEL"); s != "" {
+		lv = int(s[0] - '0')
+		if len(s) > 1 {
+			lv = lv*10 + int(s[1]-'0')
+		}
+	}
+	b.SetBytes(int64(len(in)))
+	for i := 0; i < b.N; i++ {
+		Encode(in, &WriterOptions{Level: lv})
+	}
+}
+
+func BenchmarkDecode(b *testing.B) {
+	f := os.Getenv("ZSTD_SPEED")
+	if f == "" {
+		b.Skip()
+	}
+	in, _ := os.ReadFile(f)
+	c, _ := Encode(in, &WriterOptions{Level: 19})
+	b.SetBytes(int64(len(in)))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		Decode(c)
+	}
+}
+package zstd
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
+	"math/bits"
+)
+
+// dczMagic starts a "dcz" stream (RFC 9842, Compression Dictionary
+// Transport): a skippable frame holding the SHA-256 of the dictionary.
+var dczMagic = []byte{0x5e, 0x2a, 0x4d, 0x18, 0x20, 0x00, 0x00, 0x00}
+
+// DCZHeader returns the 40-byte header of a dcz stream for dict.
+func DCZHeader(dict []byte) []byte {
+	h := sha256.Sum256(dict)
+	return append(append([]byte(nil), dczMagic...), h[:]...)
+}
+
+// ParseDCZHeader returns the SHA-256 of the dictionary a dcz stream was
+// compressed with, so the caller can find it.
+func ParseDCZHeader(b []byte) (hash [32]byte, ok bool) {
+	if len(b) < 40 || !bytes.Equal(b[:8], dczMagic) {
+		return hash, false
+	}
+	copy(hash[:], b[8:40])
+	return hash, true
+}
+
+// DCZWindowLog is the largest window log a dcz client must accept for a
+// dictionary of n bytes: 8 MiB or 1.25 times the dictionary, whichever is
+// greater, up to 128 MiB.
+func DCZWindowLog(n int) int {
+	limit := max(8<<20, n+n/4)
+	limit = min(limit, 128<<20)
+	return bits.Len(uint(limit)) - 1
+}
+
+// EncodeDCZ compresses src as a dcz response body for the raw dictionary
+// dict (typically the previous version of the resource).
+func EncodeDCZ(src, dict []byte, level int) ([]byte, error) {
+	c, err := Encode(src, &WriterOptions{Level: level, Dict: RawDict(dict), WindowLog: DCZWindowLog(len(dict))})
+	if err != nil {
+		return nil, err
+	}
+	return append(DCZHeader(dict), c...), nil
+}
+
+// DecodeDCZ decompresses a dcz response body, checking that dict is the
+// dictionary it names.
+func DecodeDCZ(src, dict []byte) ([]byte, error) {
+	h, ok := ParseDCZHeader(src)
+	if !ok {
+		return nil, errors.New("zstd: not a dcz stream")
+	}
+	if h != sha256.Sum256(dict) {
+		return nil, errors.New("zstd: dcz stream needs a different dictionary")
+	}
+	return DecodeDict(src[40:], RawDict(dict))
+}
+package zstd
+
+import (
+	"bytes"
+	"os"
+	"testing"
+)
+
+func TestDCZ(t *testing.T) {
+	old, _ := os.ReadFile("../../README.md")
+	cur := append(append([]byte(nil), old[:len(old)/2]...), []byte("a new paragraph in the middle\n")...)
+	cur = append(cur, old[len(old)/2:]...)
+	c, err := EncodeDCZ(cur, old, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, _ := Encode(cur, nil)
+	if len(c) > 200 || len(c) >= len(plain) {
+		t.Fatalf("dcz %d bytes, plain %d", len(c), len(plain))
+	}
+	got, err := DecodeDCZ(c, old)
+	if err != nil || !bytes.Equal(got, cur) {
+		t.Fatal(err)
+	}
+	if _, err := DecodeDCZ(c, cur); err == nil {
+		t.Fatal("wrong dictionary accepted")
+	}
+	// the header is a skippable frame, so a plain decoder with the raw
+	// dictionary reads it too
+	if got, err := DecodeDict(c, RawDict(old)); err != nil || !bytes.Equal(got, cur) {
+		t.Fatal("skippable header", err)
+	}
+	if dir := os.Getenv("ZSTD_DUMP"); dir != "" {
+		os.WriteFile(dir+"/dcz.old", old, 0o644)
+		os.WriteFile(dir+"/dcz.new", cur, 0o644)
+		os.WriteFile(dir+"/dcz.dcz", c, 0o644)
+	}
+	if DCZWindowLog(100<<20) != 26 || DCZWindowLog(0) != 23 || DCZWindowLog(1<<30) != 27 {
+		t.Fatal("window log")
+	}
+}
+package zstd
+
+import (
+	"encoding/binary"
+	"errors"
+)
+
+const dictMagic = 0xEC30A437
+
+// Dict is a Zstandard dictionary. A formatted dictionary (as written by
+// `zstd --train` or BuildDict) carries an ID, entropy tables and starting
+// repeat offsets in front of its content; a raw dictionary is content only
+// and has ID 0.
+type Dict struct {
+	id      uint32
+	content []byte
+	rep     [3]int
+
+	entropy bool
+	// decoder tables
+	huff       huffTable
+	ll, of, ml fseTable
+	// encoder tables
+	huffEnc                *huffCTable
+	llNorm, ofNorm, mlNorm []int16
+	llLog, ofLog, mlLog    uint
+}
+
+// ParseDict reads a dictionary. Data that starts with the dictionary
+// magic number is parsed as a formatted dictionary; anything else is used
+// as raw content.
+func ParseDict(b []byte) (*Dict, error) {
+	if len(b) >= 8 && binary.LittleEndian.Uint32(b) == dictMagic {
+		return parseFormatted(b)
+	}
+	return RawDict(b), nil
+}
+
+// RawDict returns a dictionary that is only content, with ID 0, as used by
+// Compression Dictionary Transport (dcz) and `zstd --patch-from`.
+func RawDict(content []byte) *Dict {
+	return &Dict{content: append([]byte(nil), content...), rep: [3]int{1, 4, 8}}
+}
+
+// ID returns the dictionary ID, or 0 for a raw dictionary.
+func (d *Dict) ID() uint32 { return d.id }
+
+// Content returns the dictionary content (without header or tables).
+func (d *Dict) Content() []byte { return d.content }
+
+var errDict = errors.New("zstd: malformed dictionary")
+
+func parseFormatted(b []byte) (*Dict, error) {
+	d := &Dict{id: binary.LittleEndian.Uint32(b[4:]), entropy: true}
+	src := b[8:]
+	var dec decoder
+	n, err := dec.readHuffTable(src)
+	if err != nil {
+		return nil, errDict
+	}
+	d.huff = dec.huff
+	hw, err := huffWeightsFromTable(src[:n])
+	if err != nil {
+		return nil, errDict
+	}
+	d.huffEnc = hw
+	src = src[n:]
+	read := func(t *fseTable, norm *[]int16, log *uint, maxSym int, maxLog uint) error {
+		nc, l, used, err := readNCount(src, maxSym, maxLog)
+		if err != nil {
+			return errDict
+		}
+		if err := buildFSE(t, nc, l); err != nil {
+			return errDict
+		}
+		*norm, *log = nc, l
+		src = src[used:]
+		return nil
+	}
+	if err := read(&d.of, &d.ofNorm, &d.ofLog, 31, 8); err != nil {
+		return nil, err
+	}
+	if err := read(&d.ml, &d.mlNorm, &d.mlLog, 52, 9); err != nil {
+		return nil, err
+	}
+	if err := read(&d.ll, &d.llNorm, &d.llLog, 35, 9); err != nil {
+		return nil, err
+	}
+	if len(src) < 12 {
+		return nil, errDict
+	}
+	for i := range d.rep {
+		d.rep[i] = int(binary.LittleEndian.Uint32(src[4*i:]))
+	}
+	d.content = append([]byte(nil), src[12:]...)
+	for _, r := range d.rep {
+		if r == 0 || r > len(d.content) {
+			return nil, errDict
+		}
+	}
+	return d, nil
+}
+
+// huffWeightsFromTable rebuilds encoder code lengths from a Huffman table
+// description, by decoding it into a table and reading each symbol's
+// length back.
+func huffWeightsFromTable(desc []byte) (*huffCTable, error) {
+	var dec decoder
+	if _, err := dec.readHuffTable(desc); err != nil {
+		return nil, err
+	}
+	t := &huffCTable{}
+	for _, e := range dec.huff.entries {
+		t.nb[e.sym] = e.nbBits
+	}
+	t.finish()
+	return t, nil
+}
+package zstd
+
+import (
+	"encoding/binary"
+	"errors"
+	"io"
+	"math/bits"
+
+	"git.radon.win/radon/radlib-go/hash/xxhash"
+)
+
+// DictOptions configures BuildDict.
+type DictOptions struct {
+	// Size is the dictionary size in bytes, tables included (default
+	// 112640, as zstd --train).
+	Size int
+	// ID is the dictionary ID; 0 derives one from the content as zstd
+	// does (in 32768..2^31-1).
+	ID uint32
+	// Level is the compression level the tables are tuned for (default 3).
+	Level int
+	// SegmentSize and DmerSize are the COVER parameters k and d. Zero
+	// tries several and keeps the ones that compress held-out samples
+	// best.
+	SegmentSize, DmerSize int
+}
+
+// ErrTooFewSamples reports that the samples are too small to train on.
+var ErrTooFewSamples = errors.New("zstd: not enough sample data to train a dictionary")
+
+// BuildDict trains a dictionary on samples with the fastCover algorithm
+// (as zstd --train) and returns it in the standard format, readable by
+// ParseDict and by libzstd.
+func BuildDict(samples [][]byte, opt *DictOptions) ([]byte, error) {
+	var o DictOptions
+	if opt != nil {
+		o = *opt
+	}
+	if o.Size == 0 {
+		o.Size = 112640
+	}
+	if o.Level == 0 {
+		o.Level = 3
+	}
+	if o.Size < 256 {
+		return nil, errors.New("zstd: dictionary size too small")
+	}
+	total := 0
+	for _, s := range samples {
+		total += len(s)
+	}
+	if len(samples) < 5 || total < 256 {
+		return nil, ErrTooFewSamples
+	}
+	if o.SegmentSize != 0 && o.DmerSize != 0 {
+		return buildWith(samples, o, o.SegmentSize, o.DmerSize)
+	}
+	// Choose k and d on a held-out fifth of the samples.
+	train, test := samples, samples
+	if len(samples) >= 10 {
+		train, test = nil, nil
+		for i, s := range samples {
+			if i%5 == 4 {
+				test = append(test, s)
+			} else {
+				train = append(train, s)
+			}
+		}
+	}
+	ds := []int{6, 8}
+	if o.DmerSize != 0 {
+		ds = []int{o.DmerSize}
+	}
+	ks := []int{64, 128, 256, 512, 1024, 2048}
+	if o.SegmentSize != 0 {
+		ks = []int{o.SegmentSize}
+	}
+	bestK, bestD, bestSize := 0, 0, -1
+	for _, d := range ds {
+		for _, k := range ks {
+			if k < d || k > o.Size {
+				continue
+			}
+			dict, err := buildWith(train, o, k, d)
+			if err != nil {
+				continue
+			}
+			pd, err := ParseDict(dict)
+			if err != nil {
+				continue
+			}
+			sz := 0
+			for _, s := range test {
+				c, err := Encode(s, &WriterOptions{Level: o.Level, Dict: pd, NoChecksum: true})
+				if err != nil {
+					return nil, err
+				}
+				sz += len(c)
+			}
+			if bestSize < 0 || sz < bestSize {
+				bestK, bestD, bestSize = k, d, sz
+			}
+		}
+	}
+	if bestSize < 0 {
+		return nil, ErrTooFewSamples
+	}
+	return buildWith(samples, o, bestK, bestD)
+}
+
+const coverFreqLog = 20
+
+func dmerHash(b []byte, i, d int) uint32 {
+	var u uint64
+	if i+8 <= len(b) {
+		u = binary.LittleEndian.Uint64(b[i:])
+	} else {
+		for j := 0; j < 8 && i+j < len(b); j++ {
+			u |= uint64(b[i+j]) << (8 * j)
+		}
+	}
+	if d == 6 {
+		return uint32((u << 16 * prime6) >> (64 - coverFreqLog))
+	}
+	return uint32((u * prime8) >> (64 - coverFreqLog))
+}
+
+func buildWith(samples [][]byte, o DictOptions, k, d int) ([]byte, error) {
+	var all []byte
+	for _, s := range samples {
+		all = append(all, s...)
+	}
+	// d-mers only start where a whole d-mer fits in one sample
+	var starts []int32
+	pos := 0
+	for _, s := range samples {
+		for i := 0; i+d <= len(s); i++ {
+			starts = append(starts, int32(pos+i))
+		}
+		pos += len(s)
+	}
+	if len(starts) < 2*k {
+		return nil, ErrTooFewSamples
+	}
+	freq := make([]uint32, 1<<coverFreqLog)
+	hs := make([]uint32, len(starts))
+	for i, p := range starts {
+		h := dmerHash(all, int(p), d)
+		hs[i] = h
+		freq[h]++
+	}
+	capacity := o.Size
+	content := make([]byte, capacity)
+	tail := capacity
+	// epochs, as COVER_computeEpochs with 4 passes
+	nd := len(starts)
+	epochs := max(1, capacity/k/4)
+	epochSize := nd / epochs
+	if minE := k * 10; epochSize < minE {
+		epochs = max(1, nd/minE)
+		epochSize = nd / epochs
+	}
+	seg := make([]uint16, 1<<coverFreqLog)
+	zeroRun := 0
+	for epoch := 0; tail > 0; epoch = (epoch + 1) % epochs {
+		lo := epoch * epochSize
+		hi := min(lo+epochSize, nd)
+		// slide a window of k bytes (by d-mer start) over the epoch
+		bestScore, bestB, bestE := uint64(0), 0, 0
+		var score uint64
+		b := lo
+		for e := lo; e < hi; e++ {
+			h := hs[e]
+			if seg[h] == 0 {
+				score += uint64(freq[h])
+			}
+			seg[h]++
+			for int(starts[e])+d-int(starts[b]) > k {
+				hb := hs[b]
+				seg[hb]--
+				if seg[hb] == 0 {
+					score -= uint64(freq[hb])
+				}
+				b++
+			}
+			if score > bestScore {
+				bestScore, bestB, bestE = score, b, e
+			}
+		}
+		for i := b; i < hi; i++ {
+			seg[hs[i]] = 0
+		}
+		if bestScore == 0 {
+			zeroRun++
+			if zeroRun >= epochs {
+				break
+			}
+			continue
+		}
+		zeroRun = 0
+		// trim d-mers that add nothing from both ends
+		for bestB < bestE && freq[hs[bestB]] == 0 {
+			bestB++
+		}
+		for bestE > bestB && freq[hs[bestE]] == 0 {
+			bestE--
+		}
+		for i := bestB; i <= bestE; i++ {
+			freq[hs[i]] = 0
+		}
+		from := int(starts[bestB])
+		to := int(starts[bestE]) + d
+		n := min(to-from, tail)
+		tail -= n
+		copy(content[tail:], all[from:from+n])
+	}
+	content = content[tail:]
+	if len(content) < 8 {
+		return nil, ErrTooFewSamples
+	}
+	return finalizeDict(content, samples, o)
+}
+
+// finalizeDict computes entropy tables by compressing the samples with
+// the content as a raw dictionary, then writes the dictionary, trimming
+// the least useful (front) part of the content to fit o.Size.
+func finalizeDict(content []byte, samples [][]byte, o DictOptions) ([]byte, error) {
+	var litC [256]uint32
+	var llC [36]uint32
+	var mlC [53]uint32
+	var ofC [32]uint32
+	for i := range litC {
+		litC[i] = 1
+	}
+	for i := range llC {
+		llC[i] = 1
+	}
+	for i := range mlC {
+		mlC[i] = 1
+	}
+	maxOfc := min(31, 32-bits.LeadingZeros32(uint32(o.Size+maxBlockSize)))
+	for i := 0; i <= maxOfc; i++ {
+		ofC[i] = 1
+	}
+	rd := RawDict(content)
+	z := &Writer{opt: WriterOptions{Level: o.Level, Dict: rd, NoChecksum: true}}
+	z.statHook = func(b *blockState) {
+		for _, c := range b.lits {
+			litC[c]++
+		}
+		for _, s := range b.seqs {
+			llC[llCode(s.litLen)]++
+			mlC[mlCode(s.matchLen-3)]++
+			ofC[32-bits.LeadingZeros32(s.offBase)-1]++
+		}
+	}
+	for _, s := range samples {
+		z.hasFCS, z.fcs = true, int64(len(s))
+		if err := z.setup(); err != nil {
+			return nil, err
+		}
+		z.Reset(io.Discard)
+		z.Write(s)
+		z.Close()
+	}
+	var hdr []byte
+	hdr = binary.LittleEndian.AppendUint32(hdr, dictMagic)
+	hdr = append(hdr, 0, 0, 0, 0)
+	var ht huffCTable
+	ht.build(&litC)
+	tab := ht.writeTable(nil)
+	if tab == nil {
+		return nil, errors.New("zstd: cannot describe literal table")
+	}
+	hdr = append(hdr, tab...)
+	writeTab := func(count []uint32, maxLog uint) {
+		n := 0
+		last := 0
+		for s, c := range count {
+			n += int(c)
+			if c != 0 {
+				last = s
+			}
+		}
+		log := optimalLog(maxLog, n, last)
+		norm := normalize(count[:last+1], n, log, false)
+		hdr = writeNCount(hdr, norm, log)
+	}
+	writeTab(ofC[:], 8)
+	writeTab(mlC[:], 9)
+	writeTab(llC[:], 9)
+	hdr = binary.LittleEndian.AppendUint32(hdr, 1)
+	hdr = binary.LittleEndian.AppendUint32(hdr, 4)
+	hdr = binary.LittleEndian.AppendUint32(hdr, 8)
+	if room := o.Size - len(hdr); len(content) > room {
+		content = content[len(content)-room:]
+	}
+	id := o.ID
+	if id == 0 {
+		id = uint32(xxhash.Sum64(content, 0)%((1<<31)-32768)) + 32768
+	}
+	binary.LittleEndian.PutUint32(hdr[4:], id)
+	out := append(hdr, content...)
+	if _, err := ParseDict(out); err != nil {
+		return nil, errors.New("zstd: built an unreadable dictionary")
+	}
+	return out, nil
+}
+package zstd
+
+import (
+	"bytes"
+	"fmt"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func loadDicts(t *testing.T) (*Dict, *Dict) {
+	b, err := os.ReadFile("testdata/dict/dict.bin")
+	if err != nil {
+		t.Skip(err)
+	}
+	d, err := ParseDict(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ := os.ReadFile("testdata/dict/rawdict.bin")
+	return d, RawDict(r)
+}
+
+// Streams from the reference encoder (python-zstandard, libzstd 1.5)
+// with a trained dictionary and with a raw content dictionary.
+func TestDictVectors(t *testing.T) {
+	d, raw := loadDicts(t)
+	if d.ID() == 0 {
+		t.Fatal("no dictionary ID")
+	}
+	files, _ := filepath.Glob("testdata/dict/*.zst")
+	for _, f := range files {
+		c, _ := os.ReadFile(f)
+		want, _ := os.ReadFile(f[:strings.Index(f, ".")] + ".raw")
+		dd := d
+		if strings.Contains(filepath.Base(f), "r") {
+			dd = raw
+		}
+		got, err := DecodeDict(c, dd)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%s: %v", f, err)
+		}
+		if _, err := Decode(c); err == nil && dd == d {
+			t.Fatalf("%s: decoded without its dictionary", f)
+		}
+	}
+}
+
+func TestDictRoundTrip(t *testing.T) {
+	d, raw := loadDicts(t)
+	files, _ := filepath.Glob("testdata/dict/*.raw")
+	for _, f := range files {
+		in, _ := os.ReadFile(f)
+		for _, dd := range []*Dict{d, raw} {
+			for _, lv := range []int{1, 3, 5, 9, 13, 19} {
+				c, err := Encode(in, &WriterOptions{Level: lv, Dict: dd})
+				if err != nil {
+					t.Fatal(err)
+				}
+				plain, _ := Encode(in, &WriterOptions{Level: lv})
+				got, err := DecodeDict(c, d, raw)
+				if dd == raw {
+					got, err = DecodeDict(c, raw)
+				}
+				if err != nil || !bytes.Equal(got, in) {
+					t.Fatalf("%s level %d: %v", f, lv, err)
+				}
+				if len(c) >= len(plain) {
+					t.Errorf("%s level %d: dictionary did not help (%d vs %d)", f, lv, len(c), len(plain))
+				}
+			}
+		}
+	}
+}
+
+func TestDictDump(t *testing.T) {
+	dir := os.Getenv("ZSTD_DUMP")
+	if dir == "" {
+		t.Skip("ZSTD_DUMP not set")
+	}
+	d, raw := loadDicts(t)
+	files, _ := filepath.Glob("testdata/dict/*.raw")
+	for _, f := range files {
+		in, _ := os.ReadFile(f)
+		base := filepath.Base(f[:len(f)-4])
+		for _, lv := range []int{1, 3, 5, 9, 13, 19} {
+			c, _ := Encode(in, &WriterOptions{Level: lv, Dict: d})
+			os.WriteFile(dir+"/"+base+".d"+itoa(lv)+".zst", c, 0o644)
+			c, _ = Encode(in, &WriterOptions{Level: lv, Dict: raw})
+			os.WriteFile(dir+"/"+base+".r"+itoa(lv)+".zst", c, 0o644)
+		}
+		os.WriteFile(dir+"/"+base+".raw", in, 0o644)
+	}
+}
+
+func trainingSamples(n int, seed int64) [][]byte {
+	rng := rand.New(rand.NewSource(seed))
+	names := []string{"alice", "bob", "carol", "dave", "eve", "mallory", "trent", "peggy"}
+	tags := []string{"red", "green", "blue", "admin", "guest", "beta"}
+	var out [][]byte
+	for i := 0; i < n; i++ {
+		s := fmt.Sprintf(`{"id": %d, "user": %q, "email": "%s@example.com", "tags": [%q, %q], "score": %.6f, "active": %v, "bio": %q}`,
+			rng.Intn(100000), names[rng.Intn(8)], names[rng.Intn(8)], tags[rng.Intn(6)], tags[rng.Intn(6)], rng.Float64(), rng.Intn(2) == 1,
+			strings.Repeat("Lorem ipsum dolor sit amet ", rng.Intn(4)))
+		out = append(out, []byte(s))
+	}
+	return out
+}
+
+// TestBuildDictRef decodes streams that libzstd wrote with a dictionary
+// built here (set ZSTD_DUMP to the directory TestBuildDict dumped to and
+// that the reference script filled).
+func TestBuildDictRef(t *testing.T) {
+	dir := os.Getenv("ZSTD_DUMP")
+	if dir == "" {
+		t.Skip("ZSTD_DUMP not set")
+	}
+	b, _ := os.ReadFile(dir + "/built.dict")
+	d, err := ParseDict(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(dir + "/t*.ref.zst")
+	if len(files) == 0 {
+		t.Skip("no reference streams")
+	}
+	for _, f := range files {
+		c, _ := os.ReadFile(f)
+		want, _ := os.ReadFile(f[:len(f)-8] + ".raw")
+		got, err := DecodeDict(c, d)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%s: %v", f, err)
+		}
+	}
+	t.Logf("%d reference streams", len(files))
+}
+
+func TestBuildDict(t *testing.T) {
+	train := trainingSamples(2000, 1)
+	test := trainingSamples(200, 2)
+	b, err := BuildDict(train, &DictOptions{Size: 8192})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) > 8192 {
+		t.Fatalf("dictionary is %d bytes", len(b))
+	}
+	d, err := ParseDict(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	with, without := 0, 0
+	for _, s := range test {
+		c, _ := Encode(s, &WriterOptions{Dict: d})
+		got, err := DecodeDict(c, d)
+		if err != nil || !bytes.Equal(got, s) {
+			t.Fatal("round trip", err)
+		}
+		p, _ := Encode(s, nil)
+		with += len(c)
+		without += len(p)
+	}
+	t.Logf("dict %d bytes (id %d): %d -> %d bytes", len(b), d.ID(), without, with)
+	if with*2 > without {
+		t.Fatalf("dictionary helps too little: %d vs %d", with, without)
+	}
+	if dir := os.Getenv("ZSTD_DUMP"); dir != "" {
+		os.WriteFile(dir+"/built.dict", b, 0o644)
+		os.MkdirAll(dir+"/train", 0o755)
+		for i, s := range train {
+			os.WriteFile(fmt.Sprintf("%s/train/%04d", dir, i), s, 0o644)
+		}
+		for i, s := range test {
+			os.WriteFile(fmt.Sprintf("%s/u%03d.raw", dir, i), s, 0o644)
+		}
+		for i, s := range test[:20] {
+			os.WriteFile(fmt.Sprintf("%s/t%02d.raw", dir, i), s, 0o644)
+			c, _ := Encode(s, &WriterOptions{Dict: d})
+			os.WriteFile(fmt.Sprintf("%s/t%02d.zst", dir, i), c, 0o644)
+		}
+	}
+}
+package zstd
+
+import (
+	"encoding/binary"
+	"math"
+	"math/bits"
+)
+
+// seq is one sequence: litLen literals, then a match of matchLen bytes.
+// offBase is the coded offset: 1..3 name repeat offsets, larger values
+// are the offset plus 3.
+type seq struct {
+	litLen, matchLen, offBase uint32
+}
+
+var llCodeTable [64]uint8
+var mlCodeTable [128]uint8
+var predefLLc, predefMLc, predefOFc fseCTable
+
+func init() {
+	for v := range llCodeTable {
+		c := 0
+		for c+1 < len(llBase) && llBase[c+1] <= uint32(v) {
+			c++
+		}
+		llCodeTable[v] = uint8(c)
+	}
+	for v := range mlCodeTable {
+		c := 0
+		for c+1 < len(mlBase) && mlBase[c+1]-3 <= uint32(v) {
+			c++
+		}
+		mlCodeTable[v] = uint8(c)
+	}
+	predefLLc.build(llDefault, 6)
+	predefMLc.build(mlDefault, 6)
+	predefOFc.build(ofDefault, 5)
+}
+
+func llCode(ll uint32) uint8 {
+	if ll < 64 {
+		return llCodeTable[ll]
+	}
+	return uint8(bits.Len32(ll) - 1 + 19)
+}
+
+func mlCode(mlb uint32) uint8 {
+	if mlb < 128 {
+		return mlCodeTable[mlb]
+	}
+	return uint8(bits.Len32(mlb) - 1 + 36)
+}
+
+// blockState is the entropy and repeat-offset state carried from block to
+// block within a frame. The "next" tables are filled while coding a block
+// and committed only if the block is sent compressed.
+type blockState struct {
+	rep [3]uint32
+
+	huff                      huffCTable
+	huffValid                 bool
+	ll, of, ml                fseCTable
+	llValid, ofValid, mlValid bool
+
+	nextHuff               huffCTable
+	nextHuffUsed           bool
+	nextLL, nextOF, nextML fseCTable
+
+	lits []byte
+	seqs []seq
+
+	llCodes, ofCodes, mlCodes []uint8
+}
+
+// reset prepares for a new frame, from a dictionary if given.
+func (b *blockState) reset(d *Dict) {
+	b.rep = [3]uint32{1, 4, 8}
+	b.huffValid, b.llValid, b.ofValid, b.mlValid = false, false, false, false
+	if d == nil {
+		return
+	}
+	for i := range b.rep {
+		b.rep[i] = uint32(d.rep[i])
+	}
+	if d.entropy {
+		b.huff = *d.huffEnc
+		b.huffValid = true
+		b.ll.build(d.llNorm, d.llLog)
+		b.of.build(d.ofNorm, d.ofLog)
+		b.ml.build(d.mlNorm, d.mlLog)
+		b.llValid, b.ofValid, b.mlValid = true, true, true
+	}
+}
+
+// addSeq records literals lit followed by a match at distance off of
+// length ml, choosing the repeat-offset code and updating the repeat
+// offsets exactly as the decoder will.
+func (b *blockState) addSeq(lit []byte, off, ml uint32) {
+	b.lits = append(b.lits, lit...)
+	ll := uint32(len(lit))
+	r := &b.rep
+	var ob uint32
+	if ll > 0 {
+		switch off {
+		case r[0]:
+			ob = 1
+		case r[1]:
+			ob = 2
+		case r[2]:
+			ob = 3
+		default:
+			ob = off + 3
+		}
+	} else {
+		switch off {
+		case r[1]:
+			ob = 1
+		case r[2]:
+			ob = 2
+		case r[0] - 1:
+			ob = 3
+		default:
+			ob = off + 3
+		}
+	}
+	b.seqs = append(b.seqs, seq{litLen: ll, matchLen: ml, offBase: ob})
+	b.updateRep(ob, ll)
+}
+
+func (b *blockState) updateRep(ob, ll uint32) {
+	r := &b.rep
+	if ob > 3 {
+		r[2], r[1], r[0] = r[1], r[0], ob-3
+		return
+	}
+	idx := ob - 1
+	if ll == 0 {
+		idx++
+	}
+	if idx == 0 {
+		return
+	}
+	var off uint32
+	if idx == 3 {
+		off = r[0] - 1
+	} else {
+		off = r[idx]
+	}
+	if idx != 1 {
+		r[2] = r[1]
+	}
+	r[1] = r[0]
+	r[0] = off
+}
+
+// compressBlock codes the block's literals and sequences and returns the
+// block body, or nil if a raw or RLE block would not be larger.
+func (b *blockState) compressBlock(dst []byte, srcLen int) []byte {
+	start := len(dst)
+	dst = b.literalsSection(dst)
+	dst = b.sequencesSection(dst)
+	if len(dst)-start >= srcLen || len(dst)-start > maxBlockSize {
+		return nil
+	}
+	return dst
+}
+
+// commit makes the tables used by the last compressBlock the previous
+// tables for the next block.
+func (b *blockState) commit() {
+	if b.nextHuffUsed {
+		b.huff = b.nextHuff
+		b.huffValid = true
+	}
+	if len(b.seqs) > 0 {
+		b.ll, b.nextLL = b.nextLL, b.ll
+		b.of, b.nextOF = b.nextOF, b.of
+		b.ml, b.nextML = b.nextML, b.ml
+		b.llValid, b.ofValid, b.mlValid = true, true, true
+	}
+}
+
+func rawLitHeader(dst []byte, typ byte, n int) []byte {
+	switch {
+	case n < 32:
+		return append(dst, typ|byte(n)<<3)
+	case n < 4096:
+		return append(dst, typ|1<<2|byte(n)<<4, byte(n>>4))
+	default:
+		return append(dst, typ|3<<2|byte(n)<<4, byte(n>>4), byte(n>>12))
+	}
+}
+
+func (b *blockState) literalsSection(dst []byte) []byte {
+	b.nextHuffUsed = false
+	lits := b.lits
+	n := len(lits)
+	if n == 0 {
+		return rawLitHeader(dst, 0, 0)
+	}
+	var count [256]uint32
+	for _, c := range lits {
+		count[c]++
+	}
+	distinct := 0
+	for _, c := range count {
+		if c != 0 {
+			distinct++
+		}
+	}
+	if distinct == 1 {
+		dst = rawLitHeader(dst, 1, n)
+		return append(dst, lits[0])
+	}
+	raw := func() []byte {
+		dst = rawLitHeader(dst, 0, n)
+		return append(dst, lits...)
+	}
+	if n < 16 {
+		return raw()
+	}
+	// candidate: a new table, or the previous one (treeless)
+	b.nextHuff.build(&count)
+	table := b.nextHuff.writeTable(nil)
+	newCost := len(table)*8 + b.nextHuff.cost(&count)
+	useRepeat := false
+	if b.huffValid && b.huff.covers(&count) && b.huff.cost(&count) <= newCost {
+		useRepeat = true
+	}
+	if table == nil && !useRepeat {
+		return raw()
+	}
+	t := &b.nextHuff
+	typ := byte(2)
+	if useRepeat {
+		t = &b.huff
+		typ = 3
+		table = nil
+	}
+	// encode streams after a placeholder header
+	hdrAt := len(dst)
+	dst = append(dst, 0, 0, 0, 0, 0)
+	body := len(dst)
+	dst = append(dst, table...)
+	streams := 4
+	if n < 256 {
+		streams = 1
+		dst = t.encodeStream(dst, lits)
+	} else {
+		seg := (n + 3) / 4
+		jt := len(dst)
+		dst = append(dst, 0, 0, 0, 0, 0, 0)
+		for i := 0; i < 4; i++ {
+			s0 := len(dst)
+			dst = t.encodeStream(dst, lits[min(i*seg, n):min((i+1)*seg, n)])
+			if i < 3 {
+				sz := len(dst) - s0
+				if sz > 0xFFFF {
+					dst = dst[:hdrAt]
+					return raw()
+				}
+				binary.LittleEndian.PutUint16(dst[jt+2*i:], uint16(sz))
+			}
+		}
+	}
+	comp := len(dst) - body
+	var hl int
+	var hdr uint64
+	switch {
+	case streams == 1 && n <= 1023 && comp <= 1023:
+		hl, hdr = 3, uint64(n)|uint64(comp)<<10
+		hdr = hdr<<4 | 0<<2
+	case n <= 1023 && comp <= 1023:
+		hl, hdr = 3, (uint64(n)|uint64(comp)<<10)<<4|1<<2
+	case n <= 16383 && comp <= 16383:
+		hl, hdr = 4, (uint64(n)|uint64(comp)<<14)<<4|2<<2
+	case n <= 262143 && comp <= 262143:
+		hl, hdr = 5, (uint64(n)|uint64(comp)<<18)<<4|3<<2
+	default:
+		dst = dst[:hdrAt]
+		return raw()
+	}
+	if streams == 1 && hl != 3 {
+		dst = dst[:hdrAt]
+		return raw()
+	}
+	total := hl + comp
+	rawSize := n + 1
+	if n >= 32 {
+		rawSize++
+	}
+	if n >= 4096 {
+		rawSize++
+	}
+	if total >= rawSize-(rawSize>>6)-1 {
+		dst = dst[:hdrAt]
+		return raw()
+	}
+	hdr |= uint64(typ)
+	// move the body up against the real header length
+	copy(dst[hdrAt+hl:], dst[body:])
+	dst = dst[:hdrAt+hl+comp]
+	for i := 0; i < hl; i++ {
+		dst[hdrAt+i] = byte(hdr >> (8 * i))
+	}
+	if !useRepeat {
+		b.nextHuffUsed = true
+	}
+	return dst
+}
+
+func chooseTable(count []uint32, n int, maxSym int, maxLog uint, prev *fseCTable, prevValid bool, predef *fseCTable, next *fseCTable, dst []byte) (byte, []byte) {
+	last := 0
+	distinct := 0
+	for s, c := range count {
+		if c != 0 {
+			last = s
+			distinct++
+		}
+	}
+	if distinct == 1 && n > 2 {
+		next.setRLE(uint8(last))
+		return 1, append(dst, uint8(last))
+	}
+	best := math.Inf(1)
+	mode := byte(0)
+	if predef.covers(count) {
+		best = predef.cost(count)
+	}
+	if prevValid && prev.covers(count) {
+		if c := prev.cost(count); c < best {
+			best, mode = c, 3
+		}
+	}
+	var hdr []byte
+	var norm []int16
+	var log uint
+	if n > 2 || distinct > 1 {
+		log = optimalLog(maxLog, n, last)
+		norm = normalize(count[:last+1], n, log, false)
+		hdr = writeNCount(nil, norm, log)
+		var tmp fseCTable
+		tmp.norm, tmp.log = norm, log
+		if c := float64(len(hdr)*8) + tmp.cost(count[:last+1]); c < best {
+			best, mode = c, 2
+		}
+	}
+	if distinct == 1 && 8 < best {
+		next.setRLE(uint8(last))
+		return 1, append(dst, uint8(last))
+	}
+	switch mode {
+	case 0:
+		next.build(predef.norm, predef.log)
+	case 2:
+		next.build(norm, log)
+		dst = append(dst, hdr...)
+	case 3:
+		next.rle, next.rleS, next.log = prev.rle, prev.rleS, prev.log
+		if prev.rle {
+			next.norm = next.norm[:0]
+		} else {
+			next.build(prev.norm, prev.log)
+		}
+	}
+	return mode, dst
+}
+
+func (b *blockState) sequencesSection(dst []byte) []byte {
+	ns := len(b.seqs)
+	switch {
+	case ns < 128:
+		dst = append(dst, byte(ns))
+	case ns < 0x7F00:
+		dst = append(dst, byte(ns>>8)+128, byte(ns))
+	default:
+		dst = append(dst, 0xFF, byte(ns-0x7F00), byte((ns-0x7F00)>>8))
+	}
+	if ns == 0 {
+		return dst
+	}
+	b.llCodes = b.llCodes[:0]
+	b.ofCodes = b.ofCodes[:0]
+	b.mlCodes = b.mlCodes[:0]
+	var llCount [36]uint32
+	var ofCount [32]uint32
+	var mlCount [53]uint32
+	for _, s := range b.seqs {
+		l := llCode(s.litLen)
+		o := uint8(bits.Len32(s.offBase) - 1)
+		m := mlCode(s.matchLen - 3)
+		b.llCodes = append(b.llCodes, l)
+		b.ofCodes = append(b.ofCodes, o)
+		b.mlCodes = append(b.mlCodes, m)
+		llCount[l]++
+		ofCount[o]++
+		mlCount[m]++
+	}
+	modeAt := len(dst)
+	dst = append(dst, 0)
+	llMode, dst := chooseTable(llCount[:], ns, 35, 9, &b.ll, b.llValid, &predefLLc, &b.nextLL, dst)
+	ofMode, dst := chooseTable(ofCount[:], ns, 31, 8, &b.of, b.ofValid, &predefOFc, &b.nextOF, dst)
+	mlMode, dst := chooseTable(mlCount[:], ns, 52, 9, &b.ml, b.mlValid, &predefMLc, &b.nextML, dst)
+	dst[modeAt] = llMode<<6 | ofMode<<4 | mlMode<<2
+
+	bw := bitWriter{out: dst}
+	var stLL, stOF, stML fseState
+	n := ns - 1
+	stML.init(&b.nextML, b.mlCodes[n])
+	stOF.init(&b.nextOF, b.ofCodes[n])
+	stLL.init(&b.nextLL, b.llCodes[n])
+	b.seqExtra(&bw, n)
+	for n--; n >= 0; n-- {
+		stOF.encode(&bw, b.ofCodes[n])
+		stML.encode(&bw, b.mlCodes[n])
+		stLL.encode(&bw, b.llCodes[n])
+		b.seqExtra(&bw, n)
+	}
+	stML.flush(&bw)
+	stOF.flush(&bw)
+	stLL.flush(&bw)
+	return bw.close()
+}
+
+func (b *blockState) seqExtra(bw *bitWriter, n int) {
+	s := b.seqs[n]
+	lc, mc, oc := b.llCodes[n], b.mlCodes[n], b.ofCodes[n]
+	bw.add(uint64(s.litLen-llBase[lc]), uint(llBits[lc]))
+	bw.add(uint64(s.matchLen-mlBase[mc]), uint(mlBits[mc]))
+	bw.add(uint64(s.offBase), uint(oc))
+}
+package zstd
+
+import (
+	"math"
+	"math/bits"
+	"sort"
+)
+
+// ---- forward bit writer (read backward by the decoder) ----
+
+type bitWriter struct {
+	out []byte
+	acc uint64
+	n   uint
+}
+
+// add appends the low n bits of v; n must be at most 32.
+func (b *bitWriter) add(v uint64, n uint) {
+	b.acc |= (v & (1<<n - 1)) << b.n
+	b.n += n
+	if b.n >= 32 {
+		b.out = append(b.out, byte(b.acc), byte(b.acc>>8), byte(b.acc>>16), byte(b.acc>>24))
+		b.acc >>= 32
+		b.n -= 32
+	}
+}
+
+// close writes the end marker bit and the remaining bytes.
+func (b *bitWriter) close() []byte {
+	b.add(1, 1)
+	for b.n > 0 {
+		b.out = append(b.out, byte(b.acc))
+		b.acc >>= 8
+		b.n -= min(b.n, 8)
+	}
+	return b.out
+}
+
+// ---- FSE encoding ----
+
+type fseSymTT struct {
+	deltaFindState int32
+	deltaNbBits    uint32
+}
+
+type fseCTable struct {
+	log   uint
+	norm  []int16
+	state []uint16
+	sym   []fseSymTT
+	rle   bool // RLE table: one symbol, no bits
+	rleS  uint8
+}
+
+// build prepares the encoding table for a normalized distribution, using
+// the same symbol spread as buildFSE.
+func (t *fseCTable) build(norm []int16, log uint) {
+	t.rle = false
+	t.log = log
+	t.norm = append(t.norm[:0], norm...)
+	size := 1 << log
+	mask := size - 1
+	if cap(t.state) >= size {
+		t.state = t.state[:size]
+	} else {
+		t.state = make([]uint16, size)
+	}
+	if cap(t.sym) >= len(norm) {
+		t.sym = t.sym[:len(norm)]
+	} else {
+		t.sym = make([]fseSymTT, len(norm))
+	}
+	spread := make([]uint8, size)
+	cumul := make([]int, len(norm)+1)
+	high := size - 1
+	for s, c := range norm {
+		if c == -1 {
+			cumul[s+1] = cumul[s] + 1
+			spread[high] = uint8(s)
+			high--
+		} else {
+			cumul[s+1] = cumul[s] + int(c)
+		}
+	}
+	step := (size >> 1) + (size >> 3) + 3
+	pos := 0
+	for s, c := range norm {
+		for i := 0; i < int(c); i++ {
+			spread[pos] = uint8(s)
+			pos = (pos + step) & mask
+			for pos > high {
+				pos = (pos + step) & mask
+			}
+		}
+	}
+	for u := 0; u < size; u++ {
+		s := spread[u]
+		t.state[cumul[s]] = uint16(size + u)
+		cumul[s]++
+	}
+	total := 0
+	for s, c := range norm {
+		switch {
+		case c == 0:
+			t.sym[s] = fseSymTT{deltaNbBits: uint32((log+1)<<16 - uint(size))}
+		case c == -1 || c == 1:
+			t.sym[s] = fseSymTT{deltaNbBits: uint32(log<<16 - uint(size)), deltaFindState: int32(total - 1)}
+			total++
+		default:
+			maxBitsOut := log - uint(bits.Len32(uint32(c-1))-1)
+			minStatePlus := uint(c) << maxBitsOut
+			t.sym[s] = fseSymTT{deltaNbBits: uint32(maxBitsOut<<16 - minStatePlus), deltaFindState: int32(total - int(c))}
+			total += int(c)
+		}
+	}
+}
+
+func (t *fseCTable) setRLE(s uint8) {
+	t.rle = true
+	t.rleS = s
+	t.log = 0
+	t.norm = t.norm[:0]
+}
+
+// covers reports whether every symbol with a nonzero count can be coded.
+func (t *fseCTable) covers(count []uint32) bool {
+	if t.rle {
+		for s, c := range count {
+			if c != 0 && s != int(t.rleS) {
+				return false
+			}
+		}
+		return true
+	}
+	for s, c := range count {
+		if c != 0 && (s >= len(t.norm) || t.norm[s] == 0) {
+			return false
+		}
+	}
+	return true
+}
+
+// cost estimates the bits to code count with the table.
+func (t *fseCTable) cost(count []uint32) float64 {
+	if t.rle {
+		return 0
+	}
+	c := 0.0
+	for s, n := range count {
+		if n == 0 {
+			continue
+		}
+		p := float64(t.norm[s])
+		if p < 0 {
+			p = 1
+		}
+		c += float64(n) * (float64(t.log) - math.Log2(p))
+	}
+	return c
+}
+
+type fseState struct {
+	v uint32
+	t *fseCTable
+}
+
+func (st *fseState) init(t *fseCTable, s uint8) {
+	st.t = t
+	if t.rle {
+		return
+	}
+	tt := t.sym[s]
+	nb := (tt.deltaNbBits + 1<<15) >> 16
+	v := nb<<16 - tt.deltaNbBits
+	st.v = uint32(t.state[int32(v>>nb)+tt.deltaFindState])
+}
+
+func (st *fseState) encode(b *bitWriter, s uint8) {
+	t := st.t
+	if t.rle {
+		return
+	}
+	tt := t.sym[s]
+	nb := (st.v + tt.deltaNbBits) >> 16
+	b.add(uint64(st.v), uint(nb))
+	st.v = uint32(t.state[int32(st.v>>nb)+tt.deltaFindState])
+}
+
+func (st *fseState) flush(b *bitWriter) {
+	if st.t.rle {
+		return
+	}
+	b.add(uint64(st.v), st.t.log)
+}
+
+// optimalLog picks a table log for n symbols drawn from maxSym+1 values,
+// as FSE_optimalTableLog does.
+func optimalLog(maxLog uint, n int, maxSym int) uint {
+	maxBitsSrc := uint(bits.Len(uint(n-1))) - 2
+	if n <= 1 {
+		maxBitsSrc = 0
+	}
+	log := maxLog
+	if maxBitsSrc < log {
+		log = maxBitsSrc
+	}
+	minBitsSrc := uint(bits.Len(uint(n))) + 1
+	minBitsSym := uint(bits.Len(uint(maxSym))) + 2
+	minBits := min(minBitsSrc, minBitsSym)
+	if minBits > log {
+		log = minBits
+	}
+	return max(min(log, maxLog), 5)
+}
+
+// normalize scales counts (summing to total) to a distribution summing to
+// 1<<log in which every present symbol has at least 1. With cap, no symbol
+// gets more than half the table, so every state reads at least one bit.
+func normalize(count []uint32, total int, log uint, capHalf bool) []int16 {
+	size := 1 << log
+	norm := make([]int16, len(count))
+	if total == 0 {
+		return norm
+	}
+	dist := size
+	largest := -1
+	for s, c := range count {
+		if c == 0 {
+			continue
+		}
+		v := int(float64(c)*float64(size)/float64(total) + 0.5)
+		if v < 1 {
+			v = 1
+		}
+		norm[s] = int16(v)
+		dist -= v
+		if largest < 0 || c > count[largest] {
+			largest = s
+		}
+	}
+	// Fix the rounding: take from or give to the symbols where it costs
+	// least, measured by count*log2 ratio.
+	for dist != 0 {
+		best, bestCost := -1, math.Inf(1)
+		for s, c := range count {
+			if c == 0 {
+				continue
+			}
+			n := float64(norm[s])
+			var cost float64
+			if dist > 0 {
+				if capHalf && int(norm[s]) >= size/2 {
+					continue
+				}
+				cost = -float64(c) * math.Log2((n+1)/n)
+			} else {
+				if norm[s] <= 1 {
+					continue
+				}
+				cost = float64(c) * math.Log2(n/(n-1))
+			}
+			if cost < bestCost {
+				best, bestCost = s, cost
+			}
+		}
+		if best < 0 {
+			best = largest
+		}
+		step := 1
+		if dist > 0 {
+			// big gaps: hand out in bulk to keep this loop short
+			step = max(1, dist/8)
+			if capHalf {
+				step = min(step, size/2-int(norm[best]))
+			}
+			norm[best] += int16(step)
+			dist -= step
+		} else {
+			step = max(1, min(-dist/8, int(norm[best])-1))
+			norm[best] -= int16(step)
+			dist += step
+		}
+	}
+	if capHalf {
+		for s := range norm {
+			for int(norm[s]) > size/2 {
+				// move the excess to the smallest other symbol
+				o := -1
+				for t := range norm {
+					if t != s && norm[t] > 0 && (o < 0 || norm[t] < norm[o]) {
+						o = t
+					}
+				}
+				if o < 0 {
+					break
+				}
+				norm[s]--
+				norm[o]++
+			}
+		}
+	}
+	return norm
+}
+
+// writeNCount appends the FSE table description (FSE_writeNCount).
+func writeNCount(dst []byte, norm []int16, log uint) []byte {
+	last := len(norm) - 1
+	for last > 0 && norm[last] == 0 {
+		last--
+	}
+	alpha := last + 1
+	size := 1 << log
+	nbBits := int(log) + 1
+	remaining := size + 1
+	threshold := size
+	var acc uint64
+	n := 0
+	put := func(v uint64, bits int) {
+		acc |= v << n
+		n += bits
+		for n >= 8 {
+			dst = append(dst, byte(acc))
+			acc >>= 8
+			n -= 8
+		}
+	}
+	put(uint64(log-5), 4)
+	sym := 0
+	prev0 := false
+	for sym < alpha && remaining > 1 {
+		if prev0 {
+			start := sym
+			for sym < alpha && norm[sym] == 0 {
+				sym++
+			}
+			for sym >= start+24 {
+				start += 24
+				put(0xFFFF, 16)
+			}
+			for sym >= start+3 {
+				start += 3
+				put(3, 2)
+			}
+			put(uint64(sym-start), 2)
+		}
+		count := int(norm[sym])
+		sym++
+		maxv := 2*threshold - 1 - remaining
+		if count < 0 {
+			remaining += count
+		} else {
+			remaining -= count
+		}
+		count++
+		if count >= threshold {
+			count += maxv
+		}
+		bitsUsed := nbBits
+		if count < maxv {
+			bitsUsed--
+		}
+		put(uint64(count), bitsUsed)
+		prev0 = count == 1
+		for remaining < threshold {
+			nbBits--
+			threshold >>= 1
+		}
+	}
+	if n > 0 {
+		dst = append(dst, byte(acc))
+	}
+	return dst
+}
+
+// ---- Huffman literals ----
+
+const huffMaxBits = 11
+
+type huffCTable struct {
+	maxBits uint
+	nb      [256]uint8
+	code    [256]uint16
+}
+
+// finish computes maxBits and the codes from nb, in the order the
+// decoder's table uses: by weight, then by symbol.
+func (t *huffCTable) finish() {
+	t.maxBits = 0
+	for _, n := range t.nb {
+		t.maxBits = max(t.maxBits, uint(n))
+	}
+	var rankStart [huffMaxBits + 2]int
+	var rankCount [huffMaxBits + 2]int
+	for _, n := range t.nb {
+		if n != 0 {
+			rankCount[t.maxBits+1-uint(n)]++
+		}
+	}
+	cur := 0
+	for w := 1; w <= int(t.maxBits); w++ {
+		rankStart[w] = cur
+		cur += rankCount[w] << (w - 1)
+	}
+	for s, n := range t.nb {
+		if n == 0 {
+			continue
+		}
+		w := t.maxBits + 1 - uint(n)
+		t.code[s] = uint16(rankStart[w] >> (w - 1))
+		rankStart[w] += 1 << (w - 1)
+	}
+}
+
+func (t *huffCTable) covers(count *[256]uint32) bool {
+	for s, c := range count {
+		if c != 0 && t.nb[s] == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (t *huffCTable) cost(count *[256]uint32) int {
+	c := 0
+	for s, n := range count {
+		c += int(n) * int(t.nb[s])
+	}
+	return c
+}
+
+// buildHuff builds length-limited code lengths (package-merge) for the
+// counts, which must hold at least two distinct symbols.
+func (t *huffCTable) build(count *[256]uint32) {
+	type item struct {
+		w    uint64
+		sym  int
+		a, b int // children in the previous list, for packages
+	}
+	var leaves []item
+	for s, c := range count {
+		if c != 0 {
+			leaves = append(leaves, item{w: uint64(c), sym: s})
+		}
+	}
+	sort.Slice(leaves, func(i, j int) bool {
+		if leaves[i].w != leaves[j].w {
+			return leaves[i].w < leaves[j].w
+		}
+		return leaves[i].sym < leaves[j].sym
+	})
+	t.nb = [256]uint8{}
+	n := len(leaves)
+	maxLen := huffMaxBits
+	// lists[l] holds the merged list at depth l; packages point into lists[l-1]
+	lists := make([][]item, maxLen)
+	lists[0] = leaves
+	for l := 1; l < maxLen; l++ {
+		prev := lists[l-1]
+		var pk []item
+		for i := 0; i+1 < len(prev); i += 2 {
+			pk = append(pk, item{w: prev[i].w + prev[i+1].w, sym: -1, a: i, b: i + 1})
+		}
+		merged := make([]item, 0, n+len(pk))
+		i, j := 0, 0
+		for i < n || j < len(pk) {
+			if j >= len(pk) || (i < n && leaves[i].w <= pk[j].w) {
+				merged = append(merged, leaves[i])
+				i++
+			} else {
+				merged = append(merged, pk[j])
+				j++
+			}
+		}
+		lists[l] = merged
+	}
+	// take the first 2n-2 items of the last list and count leaf uses
+	var walk func(l, i int)
+	walk = func(l, i int) {
+		it := lists[l][i]
+		if it.sym >= 0 {
+			t.nb[it.sym]++
+			return
+		}
+		walk(l-1, it.a)
+		walk(l-1, it.b)
+	}
+	last := lists[maxLen-1]
+	for i := 0; i < 2*n-2 && i < len(last); i++ {
+		walk(maxLen-1, i)
+	}
+	t.finish()
+}
+
+// writeTable appends the Huffman tree description: weights of symbols
+// 0..last-1, FSE-compressed or as 4-bit values, whichever is smaller. It
+// returns nil if the table cannot be described.
+func (t *huffCTable) writeTable(dst []byte) []byte {
+	last := 255
+	for t.nb[last] == 0 {
+		last--
+	}
+	var w [256]uint8
+	var count [huffMaxBits + 1]uint32
+	for s := 0; s < last; s++ {
+		if t.nb[s] != 0 {
+			w[s] = uint8(t.maxBits + 1 - uint(t.nb[s]))
+		}
+		count[w[s]]++
+	}
+	nw := last
+	var comp []byte
+	if nw > 1 {
+		comp = compressWeights(w[:nw], count[:])
+	}
+	if nw > 128 && comp == nil {
+		return nil
+	}
+	if nw <= 128 && (comp == nil || len(comp) >= (nw+1)/2) {
+		dst = append(dst, byte(127+nw))
+		for i := 0; i < nw; i += 2 {
+			dst = append(dst, w[i]<<4|w[i+1])
+		}
+		return dst
+	}
+	dst = append(dst, byte(len(comp)))
+	return append(dst, comp...)
+}
+
+// compressWeights FSE-codes the weights with two interleaved states (log
+// at most 6). It returns nil if that does not fit in 127 bytes.
+func compressWeights(w []uint8, count []uint32) []byte {
+	maxSym := len(count) - 1
+	for maxSym > 0 && count[maxSym] == 0 {
+		maxSym--
+	}
+	distinct := 0
+	for _, c := range count {
+		if c != 0 {
+			distinct++
+		}
+	}
+	if distinct < 2 {
+		return nil // RLE weights are not representable; caller uses 4-bit form
+	}
+	log := optimalLog(6, len(w), maxSym)
+	norm := normalize(count[:maxSym+1], len(w), log, true)
+	out := writeNCount(nil, norm, log)
+	var ct fseCTable
+	ct.build(norm, log)
+	var bw bitWriter
+	var s1, s2 fseState
+	i := len(w)
+	if i&1 != 0 {
+		s1.init(&ct, w[i-1])
+		s2.init(&ct, w[i-2])
+		s1.encode(&bw, w[i-3])
+		i -= 3
+	} else {
+		s2.init(&ct, w[i-1])
+		s1.init(&ct, w[i-2])
+		i -= 2
+	}
+	for i > 0 {
+		s2.encode(&bw, w[i-1])
+		s1.encode(&bw, w[i-2])
+		i -= 2
+	}
+	s2.flush(&bw)
+	s1.flush(&bw)
+	out = append(out, bw.close()...)
+	if len(out) > 127 {
+		return nil
+	}
+	// The decoder stops at the first state update that runs past the start
+	// of the stream; make sure it gets exactly these weights back.
+	full := append([]byte{byte(len(out))}, out...)
+	got, n, _, err := decodeWeights(full)
+	if err != nil || n != len(w) || string(got[:n]) != string(w) {
+		return nil
+	}
+	return out
+}
+
+// encodeStream appends one Huffman-coded stream of lits.
+func (t *huffCTable) encodeStream(dst []byte, lits []byte) []byte {
+	bw := bitWriter{out: dst}
+	for i := len(lits) - 1; i >= 0; i-- {
+		s := lits[i]
+		bw.add(uint64(t.code[s]), uint(t.nb[s]))
+	}
+	return bw.close()
+}
+package zstd
+
+import (
+	"encoding/binary"
+	"math/bits"
+)
+
+// A matcher splits hist[start:end] into sequences, appending them and the
+// literals (including trailing ones) to b. hist[:start] is history; bytes
+// past end may be present and are read only by hashing. Offsets never
+// exceed maxDist.
+type matcher interface {
+	parse(b *blockState, hist []byte, start, end, maxDist int)
+	// insert adds positions below upto (history such as a dictionary).
+	insert(hist []byte, upto int)
+	// rebase shifts stored positions down by delta after the history
+	// buffer moved.
+	rebase(delta int)
+	reset()
+}
+
+const (
+	prime4 = 2654435761
+	prime5 = 889523592379
+	prime6 = 227718039650203
+	prime7 = 58295818150454627
+	prime8 = 0xCF1BBCDCB7A56463
+)
+
+func hashAt(h []byte, p int, mls int, log uint) uint32 {
+	u := binary.LittleEndian.Uint64(h[p:])
+	switch mls {
+	case 4:
+		return uint32(uint32(u)*prime4) >> (32 - log)
+	case 5:
+		return uint32((u << 24 * prime5) >> (64 - log))
+	case 6:
+		return uint32((u << 16 * prime6) >> (64 - log))
+	case 7:
+		return uint32((u << 8 * prime7) >> (64 - log))
+	default:
+		return uint32((u * prime8) >> (64 - log))
+	}
+}
+
+func load32(h []byte, p int) uint32 { return binary.LittleEndian.Uint32(h[p:]) }
+func load64(h []byte, p int) uint64 { return binary.LittleEndian.Uint64(h[p:]) }
+
+// matchLen counts equal bytes of h[a:] and h[b:] (a < b) up to h[end].
+func matchLen(h []byte, a, b, end int) int {
+	n := 0
+	for b+n+8 <= end {
+		x := load64(h, a+n) ^ load64(h, b+n)
+		if x != 0 {
+			return n + bits.TrailingZeros64(x)>>3
+		}
+		n += 8
+	}
+	for b+n < end && h[a+n] == h[b+n] {
+		n++
+	}
+	return n
+}
+
+func rebaseTable(t []int32, delta int) {
+	d := int32(delta)
+	for i, v := range t {
+		if v > d {
+			t[i] = v - d
+		} else {
+			t[i] = 0
+		}
+	}
+}
+
+// repAt returns the length of a match at p with offset r (0 if under 4).
+func repAt(h []byte, p, r, end, maxDist int) int {
+	if r <= 0 || r > p || r > maxDist || p+4 > end || load32(h, p-r) != load32(h, p) {
+		return 0
+	}
+	return 4 + matchLen(h, p-r+4, p+4, end)
+}
+
+// ---- fast: one hash table, greedy ----
+
+type fastMatcher struct {
+	table []int32 // position + 1
+	log   uint
+	mls   int
+}
+
+func newFast(log uint, mls int) *fastMatcher {
+	return &fastMatcher{table: make([]int32, 1<<log), log: log, mls: mls}
+}
+
+func (m *fastMatcher) reset()           { clear(m.table) }
+func (m *fastMatcher) rebase(delta int) { rebaseTable(m.table, delta) }
+
+func (m *fastMatcher) insert(h []byte, upto int) {
+	for p := max(0, upto-(1<<m.log)); p+8 <= len(h) && p < upto; p += 2 {
+		m.table[hashAt(h, p, m.mls, m.log)] = int32(p + 1)
+	}
+}
+
+func (m *fastMatcher) parse(b *blockState, h []byte, start, end, maxDist int) {
+	ip, anchor := start, start
+	ilimit := end - 8
+	t := m.table
+	for ip < ilimit {
+		hv := hashAt(h, ip, m.mls, m.log)
+		cand := int(t[hv]) - 1
+		t[hv] = int32(ip + 1)
+		var ml, off, mstart int
+		if l := repAt(h, ip+1, int(b.rep[0]), end, maxDist); l > 0 {
+			ml, off, mstart = l, int(b.rep[0]), ip+1
+		} else if cand >= 0 && cand < ip && ip-cand <= maxDist && load32(h, cand) == load32(h, ip) {
+			ml = 4 + matchLen(h, cand+4, ip+4, end)
+			mstart, off = ip, ip-cand
+			for mstart > anchor && cand > 0 && h[mstart-1] == h[cand-1] {
+				mstart--
+				cand--
+				ml++
+			}
+		} else {
+			ip += 1 + (ip-anchor)>>6
+			continue
+		}
+		b.addSeq(h[anchor:mstart], uint32(off), uint32(ml))
+		ip = mstart + ml
+		anchor = ip
+		if ip < ilimit {
+			t[hashAt(h, ip-2, m.mls, m.log)] = int32(ip - 2 + 1)
+		}
+		for ip < ilimit {
+			r1 := int(b.rep[1])
+			l := repAt(h, ip, r1, end, maxDist)
+			if l == 0 {
+				break
+			}
+			t[hashAt(h, ip, m.mls, m.log)] = int32(ip + 1)
+			b.addSeq(nil, uint32(r1), uint32(l))
+			ip += l
+			anchor = ip
+		}
+	}
+	b.lits = append(b.lits, h[anchor:end]...)
+}
+
+// ---- dfast: long (8-byte) and short hash tables ----
+
+type dfastMatcher struct {
+	long, short []int32
+	llog, slog  uint
+	mls         int
+}
+
+func newDfast(llog, slog uint, mls int) *dfastMatcher {
+	return &dfastMatcher{long: make([]int32, 1<<llog), short: make([]int32, 1<<slog), llog: llog, slog: slog, mls: mls}
+}
+
+func (m *dfastMatcher) reset() { clear(m.long); clear(m.short) }
+func (m *dfastMatcher) rebase(delta int) {
+	rebaseTable(m.long, delta)
+	rebaseTable(m.short, delta)
+}
+
+func (m *dfastMatcher) put(h []byte, p int) {
+	m.long[hashAt(h, p, 8, m.llog)] = int32(p + 1)
+	m.short[hashAt(h, p, m.mls, m.slog)] = int32(p + 1)
+}
+
+func (m *dfastMatcher) insert(h []byte, upto int) {
+	for p := max(0, upto-(1<<m.llog)); p+8 <= len(h) && p < upto; p++ {
+		m.put(h, p)
+	}
+}
+
+func (m *dfastMatcher) parse(b *blockState, h []byte, start, end, maxDist int) {
+	ip, anchor := start, start
+	ilimit := end - 8
+	valid := func(c, p int) bool { return c >= 0 && c < p && p-c <= maxDist }
+	for ip < ilimit {
+		hl := hashAt(h, ip, 8, m.llog)
+		hs := hashAt(h, ip, m.mls, m.slog)
+		cl := int(m.long[hl]) - 1
+		cs := int(m.short[hs]) - 1
+		m.long[hl] = int32(ip + 1)
+		m.short[hs] = int32(ip + 1)
+		var ml, off, mstart, cand int
+		rep := false
+		if l := repAt(h, ip+1, int(b.rep[0]), end, maxDist); l > 0 {
+			ml, off, mstart = l, int(b.rep[0]), ip+1
+			rep = true
+		} else if valid(cl, ip) && load64(h, cl) == load64(h, ip) {
+			ml = 8 + matchLen(h, cl+8, ip+8, end)
+			mstart, cand = ip, cl
+		} else if valid(cs, ip) && load32(h, cs) == load32(h, ip) {
+			hl1 := hashAt(h, ip+1, 8, m.llog)
+			cl1 := int(m.long[hl1]) - 1
+			m.long[hl1] = int32(ip + 2)
+			if valid(cl1, ip+1) && load64(h, cl1) == load64(h, ip+1) {
+				ml = 8 + matchLen(h, cl1+8, ip+9, end)
+				mstart, cand = ip+1, cl1
+			} else {
+				ml = 4 + matchLen(h, cs+4, ip+4, end)
+				mstart, cand = ip, cs
+			}
+		} else {
+			ip += 1 + (ip-anchor)>>6
+			continue
+		}
+		if !rep {
+			off = mstart - cand
+			for mstart > anchor && cand > 0 && h[mstart-1] == h[cand-1] {
+				mstart--
+				cand--
+				ml++
+			}
+		}
+		b.addSeq(h[anchor:mstart], uint32(off), uint32(ml))
+		ip = mstart + ml
+		anchor = ip
+		if ip < ilimit {
+			m.put(h, mstart+2)
+			m.put(h, ip-2)
+			m.short[hashAt(h, ip-1, m.mls, m.slog)] = int32(ip)
+		}
+		for ip < ilimit {
+			r1 := int(b.rep[1])
+			l := repAt(h, ip, r1, end, maxDist)
+			if l == 0 {
+				break
+			}
+			m.put(h, ip)
+			b.addSeq(nil, uint32(r1), uint32(l))
+			ip += l
+			anchor = ip
+		}
+	}
+	b.lits = append(b.lits, h[anchor:end]...)
+}
+
+// ---- lazy: hash chains or binary trees, greedy/lazy/lazy2 ----
+
+type lazyMatcher struct {
+	head  []int32 // position + 1
+	chain []int32 // hash chains (position + 1), or tree children pairs
+	hlog  uint
+	clog  uint
+	mls   int
+	depth int // match candidates to try
+	lazy  int // 0 greedy, 1 lazy, 2 lazy2
+	nice  int
+	bt    bool
+	next  int // positions below next are inserted
+}
+
+func newLazy(hlog, clog uint, mls, depth, lazy, nice int, bt bool) *lazyMatcher {
+	m := &lazyMatcher{head: make([]int32, 1<<hlog), hlog: hlog, clog: clog, mls: mls, depth: depth, lazy: lazy, nice: nice, bt: bt}
+	if bt {
+		m.chain = make([]int32, 2<<clog)
+	} else {
+		m.chain = make([]int32, 1<<clog)
+	}
+	return m
+}
+
+func (m *lazyMatcher) reset() {
+	clear(m.head)
+	clear(m.chain)
+	m.next = 0
+}
+
+func (m *lazyMatcher) rebase(delta int) {
+	rebaseTable(m.head, delta)
+	rebaseTable(m.chain, delta)
+	m.next = max(0, m.next-delta)
+	// chain and tree slots are indexed by position modulo their size:
+	// rotate them so position p-delta finds what p had
+	k := delta & (1<<m.clog - 1)
+	if m.bt {
+		k *= 2
+	}
+	if k != 0 {
+		tmp := append([]int32(nil), m.chain[:k]...)
+		copy(m.chain, m.chain[k:])
+		copy(m.chain[len(m.chain)-k:], tmp)
+	}
+}
+
+func (m *lazyMatcher) insert(h []byte, upto int) {
+	m.next = max(m.next, upto-(1<<m.clog))
+	m.insertTo(h, upto, len(h))
+}
+
+// insertTo inserts positions below upto; tree comparisons stop at end.
+func (m *lazyMatcher) insertTo(h []byte, upto, end int) {
+	upto = min(upto, len(h)-8)
+	mask := 1<<m.clog - 1
+	if m.bt {
+		for ; m.next < upto; m.next++ {
+			m.btStep(h, m.next, end, 1<<30, false)
+		}
+		return
+	}
+	for p := m.next; p < upto; p++ {
+		hv := hashAt(h, p, m.mls, m.hlog)
+		m.chain[p&mask] = m.head[hv]
+		m.head[hv] = int32(p + 1)
+	}
+	m.next = max(m.next, upto)
+}
+
+// find returns the longest match at ip (0 if under 4) and its offset.
+func (m *lazyMatcher) find(h []byte, ip, end, maxDist int) (int, int) {
+	if ip+8 > len(h) {
+		return 0, 0
+	}
+	if m.bt {
+		m.insertTo(h, ip, end)
+		if m.next == ip {
+			m.next++
+			return m.btStep(h, ip, end, maxDist, true)
+		}
+		return 0, 0
+	}
+	m.insertTo(h, ip+1, end)
+	mask := 1<<m.clog - 1
+	csize := 1 << m.clog
+	best, off := 3, 0
+	cand := int(m.chain[ip&mask]) - 1
+	for i := 0; i < m.depth && cand >= 0 && cand < ip; i++ {
+		d := ip - cand
+		if d > maxDist || d >= csize {
+			break
+		}
+		if ip+best < end && h[cand+best] == h[ip+best] && load32(h, cand) == load32(h, ip) {
+			if l := 4 + matchLen(h, cand+4, ip+4, end); l > best {
+				best, off = l, d
+				if l >= m.nice || ip+l == end {
+					break
+				}
+			}
+		}
+		nc := int(m.chain[cand&mask]) - 1
+		if nc >= cand {
+			break
+		}
+		cand = nc
+	}
+	if off == 0 {
+		return 0, 0
+	}
+	return best, off
+}
+
+// btStep inserts ip into its binary tree and, if collect, returns the
+// longest match it passes.
+func (m *lazyMatcher) btStep(h []byte, ip, end, maxDist int, collect bool) (int, int) {
+	hv := hashAt(h, ip, m.mls, m.hlog)
+	curMatch := int(m.head[hv]) - 1
+	m.head[hv] = int32(ip + 1)
+	mask := 1<<m.clog - 1
+	csize := 1 << m.clog
+	son := m.chain
+	ptr0, ptr1 := 2*(ip&mask)+1, 2*(ip&mask)
+	len0, len1 := 0, 0
+	lenLimit := min(m.nice, end-ip)
+	best, off := 0, 0
+	for cut := m.depth; ; cut-- {
+		if curMatch < 0 || curMatch >= ip || cut == 0 {
+			son[ptr0], son[ptr1] = 0, 0
+			break
+		}
+		delta := ip - curMatch
+		if delta >= csize {
+			son[ptr0], son[ptr1] = 0, 0
+			break
+		}
+		pair := 2 * (curMatch & mask)
+		l := min(len0, len1)
+		if l < lenLimit && h[curMatch+l] == h[ip+l] {
+			l++
+			l += matchLen(h, curMatch+l, ip+l, ip+lenLimit)
+			if collect && l > best && delta <= maxDist {
+				best, off = l, delta
+			}
+		}
+		if l >= lenLimit {
+			son[ptr1] = son[pair]
+			son[ptr0] = son[pair+1]
+			break
+		}
+		if h[curMatch+l] < h[ip+l] {
+			son[ptr1] = int32(curMatch + 1)
+			ptr1 = pair + 1
+			curMatch = int(son[ptr1]) - 1
+			len1 = l
+		} else {
+			son[ptr0] = int32(curMatch + 1)
+			ptr0 = pair
+			curMatch = int(son[ptr0]) - 1
+			len0 = l
+		}
+	}
+	if best < 4 {
+		return 0, 0
+	}
+	if best == lenLimit && ip+best < end && collect {
+		best += matchLen(h, ip-off+best, ip+best, end)
+	}
+	return best, off
+}
+
+func offGain(off int, rep0 uint32) int {
+	if uint32(off) == rep0 {
+		return 0
+	}
+	return bits.Len32(uint32(off) + 3)
+}
+
+func (m *lazyMatcher) parse(b *blockState, h []byte, start, end, maxDist int) {
+	ip, anchor := start, start
+	ilimit := end - 8
+	for ip < ilimit {
+		ml, off, mstart := 0, 0, ip
+		r0 := int(b.rep[0])
+		if l := repAt(h, ip+1, r0, end, maxDist); l > 0 {
+			ml, off, mstart = l, r0, ip+1
+		}
+		if ml == 0 || m.lazy > 0 {
+			if l, o := m.find(h, ip, end, maxDist); l > ml {
+				ml, off, mstart = l, o, ip
+			}
+		}
+		if ml < 4 {
+			ip += 1 + (ip-anchor)>>8
+			continue
+		}
+		// lazy evaluation: look for a better match one or two bytes on
+		for m.lazy > 0 {
+			improved := false
+			for k := 1; k <= m.lazy && !improved; k++ {
+				p := mstart + k
+				if p >= ilimit {
+					break
+				}
+				bonus := 4
+				if k == 2 {
+					bonus = 7
+				}
+				if uint32(off) != b.rep[0] {
+					if l := repAt(h, p, r0, end, maxDist); l >= 4 {
+						if l*3 > ml*3-offGain(off, b.rep[0])+bonus-3 {
+							ml, off, mstart = l, r0, p
+							improved = true
+							break
+						}
+					}
+				}
+				if l, o := m.find(h, p, end, maxDist); l >= 4 {
+					if l*4-offGain(o, b.rep[0]) > ml*4-offGain(off, b.rep[0])+bonus {
+						ml, off, mstart = l, o, p
+						improved = true
+					}
+				}
+			}
+			if !improved {
+				break
+			}
+		}
+		if uint32(off) != b.rep[0] {
+			for mstart > anchor && mstart-off > 0 && h[mstart-1] == h[mstart-1-off] {
+				mstart--
+				ml++
+			}
+		}
+		b.addSeq(h[anchor:mstart], uint32(off), uint32(ml))
+		ip = mstart + ml
+		anchor = ip
+		for ip < ilimit {
+			r1 := int(b.rep[1])
+			l := repAt(h, ip, r1, end, maxDist)
+			if l == 0 {
+				break
+			}
+			b.addSeq(nil, uint32(r1), uint32(l))
+			ip += l
+			anchor = ip
+		}
+	}
+	b.lits = append(b.lits, h[anchor:end]...)
+}
+package zstd
+
+import "math/bits"
+
+// optMatcher is a price-based optimal parser over binary-tree matches,
+// in the manner of libzstd's btopt/btultra strategies. Prices are in
+// 1/256 bit units and come from symbol statistics that adapt as the
+// parse goes.
+type optMatcher struct {
+	lazyMatcher // binary tree, used for match collection and insertion
+
+	minML int
+	nodes []optNode
+	cand  []optMatch
+
+	// statistics
+	litFreq                     [256]uint32
+	llFreq                      [36]uint32
+	mlFreq                      [53]uint32
+	ofFreq                      [32]uint32
+	litSum, llSum, mlSum, ofSum uint32
+	// prices from the statistics, refreshed per series
+	litP [256]int32
+	llP  [36]int32
+	mlP  [53]int32
+	ofP  [32]int32
+
+	started bool
+	dict    *Dict
+}
+
+type optNode struct {
+	price  int32
+	off    int32 // 0 for a literal step
+	mlen   int32
+	litlen int32
+	rep    [3]uint32
+}
+
+type optMatch struct {
+	len, off int
+}
+
+const optNum = 1 << 12
+
+func newOpt(hlog, clog uint, mls, depth, nice, minML int) *optMatcher {
+	m := &optMatcher{minML: minML}
+	m.lazyMatcher = *newLazy(hlog, clog, mls, depth, 0, nice, true)
+	m.nodes = make([]optNode, optNum+1024+8)
+	return m
+}
+
+func (m *optMatcher) reset() {
+	m.lazyMatcher.reset()
+	m.started = false
+}
+
+// weight is about 256*log2(x+1)+256, as ZSTD_fracWeight.
+func weight(x uint32) int32 {
+	s := x + 1
+	hb := uint32(bits.Len32(s) - 1)
+	return int32(hb*256 + (s<<8)>>hb)
+}
+
+func price(freq, sum uint32) int32 { return weight(sum) - weight(freq) }
+
+var baseLLFreq = [36]uint32{4, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
+var baseOFFreq = [32]uint32{6, 2, 1, 1, 2, 3, 4, 4, 4, 3, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
+
+func downscale(f []uint32, shift uint) uint32 {
+	var sum uint32
+	for i := range f {
+		f[i] = 1 + f[i]>>shift
+		sum += f[i]
+	}
+	return sum
+}
+
+func sumOf(f []uint32) uint32 {
+	var s uint32
+	for _, v := range f {
+		s += v
+	}
+	return s
+}
+
+// scaleTo halves the counts until their sum is at most 1<<log.
+func scaleTo(f []uint32, log uint) uint32 {
+	s := sumOf(f)
+	shift := uint(0)
+	for s>>shift > 1<<log {
+		shift++
+	}
+	if shift == 0 {
+		return s
+	}
+	return downscale(f, shift)
+}
+
+// initStats sets up statistics at the start of a block.
+func (m *optMatcher) initStats(src []byte) {
+	if m.started {
+		m.litSum = scaleTo(m.litFreq[:], 12)
+		m.llSum = scaleTo(m.llFreq[:], 11)
+		m.mlSum = scaleTo(m.mlFreq[:], 11)
+		m.ofSum = scaleTo(m.ofFreq[:], 11)
+		return
+	}
+	m.started = true
+	if d := m.dict; d != nil && d.entropy {
+		for s := range m.litFreq {
+			m.litFreq[s] = 1
+			if nb := d.huffEnc.nb[s]; nb != 0 {
+				m.litFreq[s] = 1 << (d.huffEnc.maxBits - uint(nb) + 1)
+			}
+		}
+		fromNorm := func(f []uint32, norm []int16) {
+			for i := range f {
+				f[i] = 1
+				if i < len(norm) && norm[i] > 0 {
+					f[i] = uint32(norm[i]) * 2
+				}
+			}
+		}
+		fromNorm(m.llFreq[:], d.llNorm)
+		fromNorm(m.mlFreq[:], d.mlNorm)
+		fromNorm(m.ofFreq[:], d.ofNorm)
+	} else {
+		m.litFreq = [256]uint32{}
+		for _, c := range src {
+			m.litFreq[c]++
+		}
+		downscale(m.litFreq[:], 8)
+		m.llFreq = baseLLFreq
+		for i := range m.mlFreq {
+			m.mlFreq[i] = 1
+		}
+		m.ofFreq = baseOFFreq
+	}
+	m.litSum = sumOf(m.litFreq[:])
+	m.llSum = sumOf(m.llFreq[:])
+	m.mlSum = sumOf(m.mlFreq[:])
+	m.ofSum = sumOf(m.ofFreq[:])
+}
+
+func (m *optMatcher) refreshPrices() {
+	ws := weight(m.litSum)
+	for i, f := range m.litFreq {
+		m.litP[i] = ws - weight(f)
+	}
+	ws = weight(m.llSum)
+	for i, f := range m.llFreq {
+		m.llP[i] = int32(llBits[i])*256 + ws - weight(f)
+	}
+	ws = weight(m.mlSum)
+	for i, f := range m.mlFreq {
+		m.mlP[i] = int32(mlBits[i])*256 + ws - weight(f)
+	}
+	ws = weight(m.ofSum)
+	for i, f := range m.ofFreq {
+		// a small per-sequence cost favors fewer sequences
+		m.ofP[i] = int32(i)*256 + ws - weight(f) + 51
+	}
+}
+
+func (m *optMatcher) llPrice(ll int) int32 { return m.llP[llCode(uint32(ll))] }
+
+func (m *optMatcher) litPrice(c byte) int32 { return m.litP[c] }
+
+func (m *optMatcher) offPrice(offBase uint32) int32 { return m.ofP[bits.Len32(offBase)-1] }
+
+func (m *optMatcher) mlPrice(ml int) int32 { return m.mlP[mlCode(uint32(ml-3))] }
+
+func (m *optMatcher) update(lits []byte, ll int, offBase uint32, ml int) {
+	for _, c := range lits {
+		m.litFreq[c] += 2
+	}
+	m.litSum += 2 * uint32(len(lits))
+	m.llFreq[llCode(uint32(ll))]++
+	m.llSum++
+	m.mlFreq[mlCode(uint32(ml-3))]++
+	m.mlSum++
+	m.ofFreq[bits.Len32(offBase)-1]++
+	m.ofSum++
+}
+
+// offBaseFor codes offset off after a path whose repeat offsets are rep
+// and whose current literal run is ll long (same rules as addSeq).
+func offBaseFor(rep *[3]uint32, ll int32, off uint32) uint32 {
+	if ll > 0 {
+		switch off {
+		case rep[0]:
+			return 1
+		case rep[1]:
+			return 2
+		case rep[2]:
+			return 3
+		}
+	} else {
+		switch off {
+		case rep[1]:
+			return 1
+		case rep[2]:
+			return 2
+		case rep[0] - 1:
+			return 3
+		}
+	}
+	return off + 3
+}
+
+func repAfter(rep [3]uint32, ll int32, ob uint32) [3]uint32 {
+	var b blockState
+	b.rep = rep
+	b.updateRep(ob, uint32(ll))
+	return b.rep
+}
+
+// collect gathers matches at ip: repeat offsets first, then the tree's
+// matches of increasing length. It inserts ip into the tree.
+func (m *optMatcher) collect(h []byte, ip, end, maxDist int, rep *[3]uint32, ll int32) []optMatch {
+	m.cand = m.cand[:0]
+	best := m.minML - 1
+	var reps [3]uint32
+	if ll > 0 {
+		reps = *rep
+	} else {
+		reps = [3]uint32{rep[1], rep[2], rep[0] - 1}
+	}
+	for _, r := range reps {
+		ri := int(r)
+		if ri <= 0 || ri > ip || ri > maxDist {
+			continue
+		}
+		l := 0
+		if ip+m.minML <= end && h[ip-ri] == h[ip] &

@@ -17,6 +17,7 @@ import (
 	"git.radon.win/radon/radlib-go/compress/bcj"
 	"git.radon.win/radon/radlib-go/compress/deflate64"
 	"git.radon.win/radon/radlib-go/compress/lzma"
+	"git.radon.win/radon/radlib-go/compress/ppmd"
 )
 
 // File is one entry of an archive.
@@ -449,6 +450,16 @@ func (r *Reader) newCoder(c *coder, in []io.Reader, size uint64) (io.Reader, err
 		if err != nil {
 			return nil, err
 		}
+	case "\x03\x04\x01": // PPMd
+		src, err := one()
+		if err != nil {
+			return nil, err
+		}
+		z, err := ppmd.NewReaderProps(bufio.NewReaderSize(src, 64<<10), c.props, int64(size))
+		if err != nil {
+			return nil, ErrFormat
+		}
+		out = z
 	case "\x03\x03\x01\x1b": // BCJ2
 		if len(in) != 4 {
 			return nil, ErrFormat

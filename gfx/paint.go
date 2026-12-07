@@ -28,12 +28,15 @@ const (
 //
 // Colours are interpolated with premultiplied alpha, as CSS does, so a
 // fade to transparent has no dark fringe. Unpremultiplied interpolates
-// colour and alpha separately, as the HTML canvas does.
+// colour and alpha separately, as the HTML canvas does. Dither adds an
+// ordered dither of under one level, which hides the banding of slow
+// gradients over large areas (all gradient types have it).
 type LinearGradient struct {
 	Start, End      Point
 	Stops           []Stop
 	Spread          Spread
 	Unpremultiplied bool
+	Dither          bool
 }
 
 // RadialGradient is the HTML canvas's two-circle gradient: offset 0 is
@@ -49,6 +52,7 @@ type RadialGradient struct {
 	Stops           []Stop
 	Spread          Spread
 	Unpremultiplied bool
+	Dither          bool
 }
 
 // Radial returns the radial gradient of radius r around c.
@@ -65,6 +69,7 @@ type ConicGradient struct {
 	Angle           float64
 	Stops           []Stop
 	Unpremultiplied bool
+	Dither          bool
 }
 
 // Pattern paints an image. Transform maps the image's pixel coordinates
@@ -86,9 +91,38 @@ func (Pattern) isPaint()        {}
 // lutN is the number of colours a gradient is resolved to.
 const lutN = 1024
 
-// gradientLUT resolves stops to lutN packed premultiplied colours. It
-// returns nil when the gradient paints nothing.
-func gradientLUT(stops []Stop, unpremul bool) *[lutN]uint32 {
+// gradLUT is a gradient resolved to lutN premultiplied colours.
+type gradLUT struct {
+	c [lutN]uint32     // packed B, G, R, A
+	d *[lutN][4]uint16 // B, G, R, A in 1/256 levels, when dithered
+}
+
+// bayer4 is the 4×4 ordered-dither threshold matrix, in 1/256 levels.
+var bayer4 = [4][4]uint32{
+	{8, 136, 40, 168},
+	{200, 72, 232, 104},
+	{56, 184, 24, 152},
+	{248, 120, 216, 88},
+}
+
+// at returns the colour at t in [0, 1] for device pixel (x, y).
+func (l *gradLUT) at(t float64, x, y int) uint32 {
+	i := lutIndex(t)
+	if l.d == nil {
+		return l.c[i]
+	}
+	v := &l.d[i]
+	th := bayer4[y&3][x&3]
+	a := min(255, (uint32(v[3])+th)>>8)
+	b := min(a, (uint32(v[0])+th)>>8)
+	g := min(a, (uint32(v[1])+th)>>8)
+	r := min(a, (uint32(v[2])+th)>>8)
+	return b | g<<8 | r<<16 | a<<24
+}
+
+// gradientLUT resolves stops to lutN premultiplied colours. It returns
+// nil when the gradient paints nothing.
+func gradientLUT(stops []Stop, unpremul, dither bool) *gradLUT {
 	if len(stops) == 0 {
 		return nil
 	}
@@ -116,9 +150,12 @@ func gradientLUT(stops []Stop, unpremul bool) *[lutN]uint32 {
 		}
 		col[i] = c
 	}
-	lut := new([lutN]uint32)
+	lut := new(gradLUT)
+	if dither {
+		lut.d = new([lutN][4]uint16)
+	}
 	j := 0 // stops[j] is the last stop at or before t
-	for i := range lut {
+	for i := range lut.c {
 		t := float64(i) / (lutN - 1)
 		for j+1 < len(off) && off[j+1] <= t {
 			j++
@@ -141,7 +178,13 @@ func gradientLUT(stops []Stop, unpremul bool) *[lutN]uint32 {
 		}
 		r, g, b, a := uint32(c[0]+0.5), uint32(c[1]+0.5), uint32(c[2]+0.5), uint32(c[3]+0.5)
 		r, g, b = min(r, a), min(g, a), min(b, a)
-		lut[i] = b | g<<8 | r<<16 | a<<24
+		lut.c[i] = b | g<<8 | r<<16 | a<<24
+		if lut.d != nil {
+			// The thresholds average 128/256, so a pixel's mean is the
+			// exact value.
+			q := func(v float64) uint16 { return uint16(min(65535, math.Round(v*256))) }
+			lut.d[i] = [4]uint16{q(c[2]), q(c[1]), q(c[0]), q(c[3])}
+		}
 	}
 	return lut
 }
@@ -187,7 +230,7 @@ func putOver(d []byte, src uint32, k uint8) {
 
 // linearPainter: t is affine in device coordinates, t = ax*x + ay*y + c.
 type linearPainter struct {
-	lut       *[lutN]uint32
+	lut       *gradLUT
 	ax, ay, c float64
 	spread    Spread
 }
@@ -204,14 +247,14 @@ func (p *linearPainter) span(s *Surface, x, y int, cov []uint8) {
 		if !ok {
 			continue
 		}
-		putOver(px[j*4:j*4+4:j*4+4], p.lut[lutIndex(t)], k)
+		putOver(px[j*4:j*4+4:j*4+4], p.lut.at(t, x+j, y), k)
 	}
 }
 
 // radialPainter solves the two-circle equation per pixel in gradient
 // space.
 type radialPainter struct {
-	lut    *[lutN]uint32
+	lut    *gradLUT
 	inv    Affine // device to gradient space
 	c0     Point
 	r0, dr float64
@@ -268,12 +311,12 @@ func (p *radialPainter) span(s *Surface, x, y int, cov []uint8) {
 		if !ok {
 			continue
 		}
-		putOver(px[j*4:j*4+4:j*4+4], p.lut[lutIndex(t)], k)
+		putOver(px[j*4:j*4+4:j*4+4], p.lut.at(t, x+j, y), k)
 	}
 }
 
 type conicPainter struct {
-	lut    *[lutN]uint32
+	lut    *gradLUT
 	inv    Affine
 	center Point
 	angle  float64
@@ -292,7 +335,7 @@ func (p *conicPainter) span(s *Surface, x, y int, cov []uint8) {
 			continue
 		}
 		t -= math.Floor(t)
-		putOver(px[j*4:j*4+4:j*4+4], p.lut[lutIndex(t)], k)
+		putOver(px[j*4:j*4+4:j*4+4], p.lut.at(t, x+j, y), k)
 	}
 }
 
@@ -380,7 +423,7 @@ func gradientPainter(paint Paint, xf Affine) painter {
 		if !(l2 > 0) || math.IsInf(l2, 0) {
 			return nil
 		}
-		lut := gradientLUT(g.Stops, g.Unpremultiplied)
+		lut := gradientLUT(g.Stops, g.Unpremultiplied, g.Dither)
 		if lut == nil {
 			return nil
 		}
@@ -397,7 +440,7 @@ func gradientPainter(paint Paint, xf Affine) painter {
 		if g.R0 < 0 || g.R1 < 0 || (g.C0 == g.C1 && g.R0 == g.R1) || !finite(g.C0) || !finite(g.C1) {
 			return nil
 		}
-		lut := gradientLUT(g.Stops, g.Unpremultiplied)
+		lut := gradientLUT(g.Stops, g.Unpremultiplied, g.Dither)
 		if lut == nil {
 			return nil
 		}
@@ -405,7 +448,7 @@ func gradientPainter(paint Paint, xf Affine) painter {
 		dr := g.R1 - g.R0
 		return &radialPainter{lut: lut, inv: inv, c0: g.C0, r0: g.R0, dr: dr, cd: cd, a: cd.Dot(cd) - dr*dr, spread: g.Spread}
 	case ConicGradient:
-		lut := gradientLUT(g.Stops, g.Unpremultiplied)
+		lut := gradientLUT(g.Stops, g.Unpremultiplied, g.Dither)
 		if lut == nil || !finite(g.Center) {
 			return nil
 		}

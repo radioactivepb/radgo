@@ -112,8 +112,9 @@ func (s *Surface) ClipRect(r Rect) {
 	s.st.clip = s.st.clip.Intersect(s.deviceBox(r, true))
 }
 
-// ResetClip makes the clip the whole surface.
-func (s *Surface) ResetClip() { s.st.clip, s.st.cm = image.Rect(0, 0, s.W, s.H), nil }
+// ResetClip makes the clip the whole surface, or inside a layer, the
+// whole layer.
+func (s *Surface) ResetClip() { s.st.clip, s.st.cm = s.bounds(), nil }
 
 // Clip returns the bounds of the current clip in device pixels. After
 // ClipPath, pixels inside it may still be partly or wholly clipped.

@@ -244,6 +244,10 @@ Done and on main, each with tests:
   group opacity and blending, Gaussian `Blur`, `BlurMask` and
   `DrawShadow`. Widget shadows are real blurred masks, cached by size;
   the damage overflow margin grew to 32 for them.
+- **gfx filters:** `Filter` (CSS filter functions plus a colour
+  matrix), `SaveFilterLayer` (CSS filter) and `BackdropFilter` (CSS
+  backdrop-filter, mirrored edges); blurs from σ 8 run downsampled;
+  opt-in ordered dithering for gradients.
 - **Window state:** `SetMaximized`, `SetFullscreen`, `Minimize`,
   `State` and `StateEvent` on Wayland (xdg_toplevel) and macOS (zoom,
   full screen, miniaturize). Checked against Weston and sway.
@@ -263,15 +267,9 @@ Done and on main, each with tests:
   `RADUI_E2E=1`.
   The desktop e2e test runs a fake portal on a private dbus-daemon.
 
-## Paused here (2026-12-07, Josh asked for a pause point)
-
-Everything is pushed; the working tree is clean. Resume with item 1
-below when radlib-go `font/color` exists (the fonts thread will say);
-otherwise item 3 (incremental a11y tree updates) or item 4 (`gfx`
-filters). Item 2 needs a Mac. Test setup is in the project notes:
-headless Weston for `go test ./...`, headless sway with `RADUI_E2E=1`
-for the e2e tests, `RADUI_PYATSPI=/usr/bin/python3.12` for the real
-AT-SPI check.
+Test setup is in the project notes: headless Weston for
+`go test ./...`, headless sway with `RADUI_E2E=1` for the e2e tests,
+`RADUI_PYATSPI=/usr/bin/python3.12` for the real AT-SPI check.
 
 ## Next
 
@@ -281,8 +279,8 @@ AT-SPI check.
 3. Accessibility follow-ups: incremental tree updates for very large
    trees, NSAccessibility on macOS. (Per-character extents and
    soft-wrapped lines are done.)
-4. `gfx`: colour-matrix and backdrop filters, gradient dithering; a GPU
-   renderer later.
+4. Widgets: backdrop blur behind dialogs and popups where the theme
+   asks for it (gfx filters are done).
 
 ### Later
 - GPU renderer behind `gfx.Canvas`.

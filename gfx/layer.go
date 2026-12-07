@@ -87,6 +87,8 @@ type layer struct {
 	cm     *clipMask // the path clip it is composited through
 	depth  int       // len(stack) after its Save
 	under  *layer
+	filter Filter          // run over the layer before compositing
+	out    image.Rectangle // what is composited; box minus a filter's reach
 }
 
 // SaveLayer saves the state, like Save, and sends drawing to a
@@ -115,6 +117,7 @@ func (s *Surface) SaveLayer(alpha float64, mode BlendMode) {
 		cm:     s.st.cm,
 		depth:  len(s.stack),
 		under:  s.layer,
+		out:    box,
 	}
 	l.pix = make([]byte, l.stride*box.Dy())
 	s.layer = l
@@ -138,15 +141,19 @@ func (s *Surface) row(x, y, n int) []byte {
 func (s *Surface) popLayer() {
 	l := s.layer
 	s.layer = l.under
-	if l.box.Empty() {
+	if l.out.Empty() {
 		return
 	}
-	for y := l.box.Min.Y; y < l.box.Max.Y; y++ {
-		src := l.pix[(y-l.box.Min.Y)*l.stride:][:l.stride]
-		dst := s.row(l.box.Min.X, y, l.box.Dx())
+	if len(l.filter) > 0 {
+		l.filter.apply(l.pix, l.box.Dx(), l.box.Dy(), l.stride, false)
+	}
+	n := l.out.Dx()
+	for y := l.out.Min.Y; y < l.out.Max.Y; y++ {
+		src := l.pix[(y-l.box.Min.Y)*l.stride+(l.out.Min.X-l.box.Min.X)*4:][:n*4]
+		dst := s.row(l.out.Min.X, y, n)
 		var mrow []uint8
 		if l.cm != nil {
-			mrow = l.cm.rowAt(y, l.box.Min.X, l.box.Dx())
+			mrow = l.cm.rowAt(y, l.out.Min.X, n)
 		}
 		compositeRow(dst, src, l.mode, l.alpha, mrow)
 	}

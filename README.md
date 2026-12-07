@@ -294,8 +294,21 @@ png.Encode(f, s) // *Surface is an image.Image and a draw.Image
 - **Blur and shadows.** `Blur` blurs a device rectangle like CSS's
   `blur()` (three box blurs from σ = 2, a true Gaussian below), and
   `DrawShadow` paints a path's shadow with the canvas's `shadowBlur`
-  and `shadowOffset`. σ is capped at 256 device pixels. Widget shadows
-  use blurred masks cached by size.
+  and `shadowOffset`. σ is capped at 256 device pixels. From σ = 8 up,
+  blurs run on a copy downsampled by 2, 4 or 8 and scaled back up, as
+  browsers do; they stay within a few levels of a true Gaussian.
+  Widget shadows use blurred masks cached by size.
+- **Filters.** A `gfx.Filter` is a chain of CSS filter functions:
+  `Blur`, `Brightness`, `Contrast`, `Grayscale`, `HueRotate`, `Invert`,
+  `Opacity`, `Saturate`, `Sepia`, `DropShadow`, and SVG's
+  `ColorMatrix`. `SaveFilterLayer(alpha, mode, filter)` runs one over a
+  layer at `Restore` (CSS `filter`), drawing content just outside the
+  clip so it can blur into view. `BackdropFilter(path, filter)` filters
+  what is already drawn inside a path (CSS `backdrop-filter`, edges
+  mirrored). Colour functions work on unpremultiplied sRGB and clamp
+  after each step, as browsers do.
+- **Dithering.** Gradients with `Dither` set add a 4×4 ordered dither,
+  which hides the banding of slow ramps.
 
 ## Text
 
@@ -414,9 +427,9 @@ useful under a headless compositor.
   xdg-desktop-portal on the session bus (standard on KDE and GNOME).
   Without it, dialogs answer `ErrNoFileDialogs` and the theme stays as
   set.
-- **gfx.** Filters stop at blur (no colour matrix, drop-shadow filter
-  on arbitrary content, or backdrop filters yet), and gradients are not
-  dithered.
+- **gfx.** Filters are the CSS shorthand functions plus a colour
+  matrix; SVG's other filter primitives (lighting, turbulence,
+  displacement, convolution) are not there.
   Text has no gamma correction or stem darkening, so light text on a dark
   background looks slightly thin.
 
@@ -454,7 +467,7 @@ repaint.
 
 | Area | Checked against |
 |---|---|
-| `gfx` | Exact coverage for known shapes, fill rules, stroke joins, caps and dashes, clipping and transforms; linear and radial gradients and all 26 blend modes against cairo goldens (`testdata/gradients.py`, `testdata/blend.py`); group opacity, blur spread and shadows; `FuzzDraw` for arbitrary path data, paints, dashes and path clips. |
+| `gfx` | Exact coverage for known shapes, fill rules, stroke joins, caps and dashes, clipping and transforms; linear and radial gradients and all 26 blend modes against cairo goldens (`testdata/gradients.py`, `testdata/blend.py`); group opacity, blur spread and shadows; filter functions against the spec's matrices, drop shadows against `DrawShadow`, downsampled blurs against a true Gaussian; `FuzzDraw` for arbitrary path data, paints, dashes and path clips. |
 | `platform/wayland/xkb` | A golden suite of about 16,000 key, modifier and group results from libxkbcommon for the us, de, fr and us+ru layouts; fuzzed. |
 | `xkb/compose` | The system Compose tables when present; fuzzed. |
 | `text` | Glyph ids, clusters, advances and mark offsets match HarfBuzz for Latin ligatures, Arabic joining and lam-alef, pointed Hebrew and stacked marks (`testdata/shape.py`); carets step evenly through ligatures. In review, 4,000 random layouts and 32,000 hit tests were compared between the fast paths and the straightforward ones. |

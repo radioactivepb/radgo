@@ -368,3 +368,46 @@ func BenchmarkClippedFill(b *testing.B) {
 		s.FillRect(Rect{W: 512, H: 512}, RGB(1, 2, 3))
 	}
 }
+
+func TestGradientDither(t *testing.T) {
+	// A slow ramp from 0 to 8 over 256 pixels: plain, it steps in bands
+	// 32 pixels wide; dithered, each 4×4 cell averages the exact value.
+	g := LinearGradient{Start: Pt(0, 0), End: Pt(256, 0), Stops: []Stop{{0, RGB(0, 0, 0)}, {1, RGB(8, 8, 8)}}}
+	plain := NewSurface(256, 4)
+	plain.FillRect(Rect{W: 256, H: 4}, g)
+	g.Dither = true
+	dith := NewSurface(256, 4)
+	dith.FillRect(Rect{W: 256, H: 4}, g)
+	var errPlain, errDith float64
+	for x0 := 0; x0 < 256; x0 += 4 {
+		want := 8 * (float64(x0) + 2) / 256
+		var sp, sd float64
+		for y := 0; y < 4; y++ {
+			for x := x0; x < x0+4; x++ {
+				sp += float64(plain.Pixel(x, y).G)
+				sd += float64(dith.Pixel(x, y).G)
+				if c := dith.Pixel(x, y); c.A != 255 || math.Abs(float64(c.G)-want) > 1 {
+					t.Fatalf("dithered (%d,%d) = %v, want about %.2f", x, y, c, want)
+				}
+			}
+		}
+		errPlain = max(errPlain, math.Abs(sp/16-want))
+		errDith = max(errDith, math.Abs(sd/16-want))
+	}
+	if errDith > 0.15 || errPlain < 0.3 {
+		t.Errorf("cell mean error: dithered %.3f, plain %.3f", errDith, errPlain)
+	}
+	// Dithering never lifts a colour above its alpha.
+	for _, g := range []Paint{
+		RadialGradient{C1: Pt(20, 20), R1: 30, Stops: []Stop{{0, RGBA(255, 255, 255, 3)}, {1, RGBA(255, 0, 0, 0)}}, Dither: true},
+		ConicGradient{Center: Pt(20, 20), Stops: []Stop{{0, RGBA(255, 255, 255, 3)}, {1, RGBA(9, 0, 255, 200)}}, Dither: true},
+	} {
+		s := NewSurface(40, 40)
+		s.FillRect(Rect{W: 40, H: 40}, g)
+		for i := 0; i < len(s.Pix); i += 4 {
+			if a := s.Pix[i+3]; s.Pix[i] > a || s.Pix[i+1] > a || s.Pix[i+2] > a {
+				t.Fatalf("%T: pixel %v above alpha", g, s.Pix[i:i+4])
+			}
+		}
+	}
+}

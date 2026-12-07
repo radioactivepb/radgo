@@ -91,6 +91,10 @@ func FuzzDraw(f *testing.F) {
 		if sel&32 != 0 {
 			s.SaveLayer(num(), BlendMode(sel>>8))
 		}
+		if sel&64 != 0 {
+			s.SaveFilterLayer(num(), BlendMode(sel>>8), Filter{Blur(num()), HueRotate(num()), DropShadow(Pt(num(), num()), num(), RGB(1, 2, 3)), Contrast(num())})
+			s.ResetClip()
+		}
 		s.SetBlendMode(BlendMode(sel >> 26 % 27))
 		var c Paint = RGBA(200, 100, 50, uint8(sel>>8))
 		stops := []Stop{{num(), RGBA(1, 2, 3, uint8(sel>>40))}, {num(), RGB(200, 0, 9)}}
@@ -115,6 +119,8 @@ func FuzzDraw(f *testing.F) {
 		}
 		s.DrawShadow(&p, Pt(num(), num()), num(), RGBA(1, 2, 3, uint8(sel)))
 		s.Blur(image.Rect(int(int8(sel>>8)), int(int8(sel>>16)), int(int8(sel>>24)), int(int8(sel>>32))), num())
+		s.BackdropFilter(&p, Filter{Saturate(num()), Blur(num()), DropShadow(Pt(num(), num()), num(), RGBA(1, 2, 3, uint8(sel)))})
+		s.Restore()
 		s.Restore()
 		p.Bounds()
 		src := NewSurface(3, 2)

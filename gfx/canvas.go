@@ -11,6 +11,9 @@ type Canvas interface {
 	Restore()
 	// SaveLayer is Save plus an offscreen layer composited at Restore.
 	SaveLayer(alpha float64, mode BlendMode)
+	// SaveFilterLayer is SaveLayer with a filter (CSS filter) run over
+	// the layer at Restore.
+	SaveFilterLayer(alpha float64, mode BlendMode, f Filter)
 	SetAlpha(float64)
 	SetBlendMode(BlendMode)
 	Transform() Affine
@@ -36,6 +39,9 @@ type Canvas interface {
 	// DrawShadow paints a path's blurred shadow (offset and blur in
 	// device pixels, canvas semantics).
 	DrawShadow(p *Path, offset Point, blur float64, c Color)
+	// BackdropFilter filters what is already drawn inside a path (CSS
+	// backdrop-filter).
+	BackdropFilter(p *Path, f Filter)
 }
 
 var _ Canvas = (*Surface)(nil)

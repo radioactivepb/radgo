@@ -756,3 +756,50 @@ func (ed *editor) caretRect() gfx.Rect {
 	cx, top, bot := ed.lay.Caret(ed.toDisplay(ed.caret))
 	return gfx.Rect{X: cx, Y: top, W: 1, H: bot - top}
 }
+
+// spec describes the editor to the input method; (ox, oy) is the
+// layout's origin in window coordinates.
+func (ed *editor) spec(ox, oy float64) window.TextInputSpec {
+	cr := ed.caretRect()
+	sp := window.TextInputSpec{
+		CaretX: ox + cr.X, CaretY: oy + cr.Y, CaretW: max(1, cr.W), CaretH: cr.H,
+		Multiline: ed.multiline, Password: ed.password,
+	}
+	if !ed.password {
+		sp.Surrounding, sp.Cursor, sp.Anchor = ed.text, ed.caret, ed.anchor
+	}
+	return sp
+}
+
+// ime applies an input method update.
+func (ed *editor) ime(e window.IMEEvent) {
+	if ed.readOnly {
+		return
+	}
+	if e.DeleteBefore > 0 || e.DeleteAfter > 0 {
+		a, b := ed.selection()
+		from, to := max(0, a-e.DeleteBefore), min(len(ed.text), b+e.DeleteAfter)
+		for from > 0 && !utf8.RuneStart(ed.text[from]) {
+			from--
+		}
+		for to < len(ed.text) && !utf8.RuneStart(ed.text[to]) {
+			to++
+		}
+		ed.replace(from, to, "", kindNone)
+	}
+	if e.Commit != "" {
+		s := e.Commit
+		if !ed.multiline {
+			s = strings.ReplaceAll(s, "\n", " ")
+		}
+		ed.insert(s, kindType)
+	}
+	ed.preedit = e.Preedit
+	ed.preeditCursor = len(e.Preedit)
+	if e.CursorBegin >= 0 && e.CursorBegin <= len(e.Preedit) {
+		ed.preeditCursor = e.CursorBegin
+	}
+	ed.layOK = false
+	ed.owner.Invalidate()
+	ed.resetBlink()
+}

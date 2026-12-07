@@ -50,3 +50,12 @@ func Run(app *window.App, roots ...*Root) error {
 	}
 	return app.Err()
 }
+
+// A window is a full host.
+var (
+	_ Host            = (*window.Window)(nil)
+	_ Clipboarder     = (*window.Window)(nil)
+	_ PrimarySelector = (*window.Window)(nil)
+	_ TextInputHost   = (*window.Window)(nil)
+	_ Dragger         = (*window.Window)(nil)
+)

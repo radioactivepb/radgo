@@ -834,3 +834,8 @@ func (b *cocoaBackend) clipboard(primary bool) (string, bool) {
 // the callback-free bridge cannot receive yet.
 func (cw *cocoaWindow) acceptDrop(string)                {}
 func (cw *cocoaWindow) startDrag(map[string][]byte) bool { return false }
+
+// Input method composition on macOS needs an NSTextInputClient view,
+// which calls back into the app; until the bridge supports callbacks,
+// dead keys work through UCKeyTranslate and IMEs commit whole strings.
+func (cw *cocoaWindow) textInput(*TextInputSpec) {}

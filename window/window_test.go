@@ -43,6 +43,7 @@ func (f *fakeWindow) setCursor(Cursor)                 {}
 func (f *fakeWindow) close()                           { f.closed = true }
 func (f *fakeWindow) pending() bool                    { return false }
 func (f *fakeWindow) acceptDrop(string)                {}
+func (f *fakeWindow) textInput(*TextInputSpec)         {}
 func (f *fakeWindow) startDrag(map[string][]byte) bool { return false }
 
 func newFakeApp() (*App, *fakeBackend) {

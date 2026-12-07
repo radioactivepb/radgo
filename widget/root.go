@@ -32,6 +32,22 @@ type PrimarySelector interface {
 	PrimarySelection() (string, bool)
 }
 
+// TextInputHost is implemented by hosts that talk to input methods.
+type TextInputHost interface {
+	EnableTextInput(window.TextInputSpec)
+	DisableTextInput()
+}
+
+// TextInputClient is implemented by widgets that edit text with an input
+// method: the Root enables the host's text input while one has focus.
+type TextInputClient interface {
+	// TextInputSpec describes the field; the caret is in window
+	// coordinates.
+	TextInputSpec() window.TextInputSpec
+	// IME applies an input method update.
+	IME(e window.IMEEvent)
+}
+
 // Dragger is implemented by hosts that take part in drag and drop.
 type Dragger interface {
 	AcceptDrop(mime string)
@@ -108,6 +124,9 @@ type Root struct {
 
 	clipboard string // used when the host has no clipboard
 	primary   string
+
+	tiSent bool
+	tiLast window.TextInputSpec
 
 	dropMimes  []string
 	dropTarget Widget
@@ -444,6 +463,28 @@ func (r *Root) setDropTarget(w Widget, mime string) {
 	}
 }
 
+// syncTextInput tells the host about the focused text field, if any.
+func (r *Root) syncTextInput() {
+	h, ok := r.host.(TextInputHost)
+	if !ok {
+		return
+	}
+	c, ok := r.focus.(TextInputClient)
+	if !ok || !r.winFocus {
+		if r.tiSent {
+			h.DisableTextInput()
+			r.tiSent = false
+		}
+		return
+	}
+	spec := c.TextInputSpec()
+	if r.tiSent && spec == r.tiLast {
+		return
+	}
+	r.tiSent, r.tiLast = true, spec
+	h.EnableTextInput(spec)
+}
+
 // --- timers and animation ---
 
 type timer struct {
@@ -602,6 +643,7 @@ func (r *Root) Frame() error {
 		r.runAnims(now)
 	}
 	r.Layout()
+	r.syncTextInput()
 	if !r.dirty || pending {
 		return nil
 	}
@@ -713,6 +755,10 @@ func (r *Root) Handle(ev window.Event) {
 		r.textInput(e.Text)
 	case window.DropEvent:
 		r.drop(e)
+	case window.IMEEvent:
+		if c, ok := r.focus.(TextInputClient); ok {
+			c.IME(e)
+		}
 	}
 }
 

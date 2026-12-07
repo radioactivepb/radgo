@@ -407,3 +407,29 @@ func (a *TextArea) Drop(_ string, data []byte, pos gfx.Point) {
 	a.Focus()
 	a.sync(true)
 }
+
+// TextInputSpec describes the field to the input method.
+func (f *TextField) TextInputSpec() window.TextInputSpec {
+	w := f.WindowRect()
+	x, y := f.textOrigin()
+	return f.ed.spec(w.X+x, w.Y+y)
+}
+
+// IME applies an input method update.
+func (f *TextField) IME(e window.IMEEvent) {
+	f.ed.ime(e)
+	f.reveal()
+}
+
+// TextInputSpec describes the area to the input method.
+func (a *TextArea) TextInputSpec() window.TextInputSpec {
+	w := a.WindowRect()
+	x, y := a.textOrigin()
+	return a.ed.spec(w.X+x, w.Y+y)
+}
+
+// IME applies an input method update.
+func (a *TextArea) IME(e window.IMEEvent) {
+	a.ed.ime(e)
+	a.sync(true)
+}

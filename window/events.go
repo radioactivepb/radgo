@@ -145,6 +145,33 @@ type DragEndEvent struct {
 	Action DragAction
 }
 
+// IMEEvent is an update from an input method (IBus, Fcitx, the macOS
+// text system): delete DeleteBefore and DeleteAfter bytes around the
+// caret, insert Commit at it, then show Preedit, uncommitted, at the
+// caret. Only windows that called EnableTextInput get them; typed text
+// the input method does not handle still arrives as TextEvent.
+type IMEEvent struct {
+	Window                    *Window
+	Preedit                   string
+	CursorBegin, CursorEnd    int // the input method's cursor in Preedit, bytes; -1 hides it
+	Commit                    string
+	DeleteBefore, DeleteAfter int
+}
+
+// TextInputSpec describes the focused text field to the input method.
+type TextInputSpec struct {
+	// Caret is the caret rectangle in content coordinates (logical), so
+	// the candidate window can sit next to it.
+	CaretX, CaretY, CaretW, CaretH float64
+	// Surrounding is text around the caret (it is cut to 4000 bytes),
+	// with the caret and selection anchor as byte offsets into it.
+	Surrounding    string
+	Cursor, Anchor int
+	Multiline      bool
+	Password       bool // input methods should not learn or predict
+}
+
+func (e IMEEvent) Target() *Window     { return e.Window }
 func (e DropEvent) Target() *Window    { return e.Window }
 func (e DragEndEvent) Target() *Window { return e.Window }
 func (e CloseEvent) Target() *Window   { return e.Window }

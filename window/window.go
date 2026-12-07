@@ -272,6 +272,22 @@ func (w *Window) StartDrag(data map[string][]byte) bool {
 	return !w.closed && w.be.startDrag(data)
 }
 
+// EnableTextInput turns on input method support for the window while it
+// has keyboard focus and describes the focused field; call it again
+// when the caret or text changes. IMEEvents follow.
+func (w *Window) EnableTextInput(spec TextInputSpec) {
+	if !w.closed {
+		w.be.textInput(&spec)
+	}
+}
+
+// DisableTextInput turns input method support off.
+func (w *Window) DisableTextInput() {
+	if !w.closed {
+		w.be.textInput(nil)
+	}
+}
+
 // FramePending reports whether a presented frame is still waiting for the
 // window system to ask for the next one. Drawing again before then only
 // replaces a frame nobody has seen yet; apps that redraw on demand can
@@ -323,6 +339,7 @@ type windowBackend interface {
 	setCursor(Cursor)
 	pending() bool
 	acceptDrop(mime string)
+	textInput(spec *TextInputSpec) // nil disables
 	startDrag(data map[string][]byte) bool
 	close()
 }

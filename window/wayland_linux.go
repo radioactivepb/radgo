@@ -39,6 +39,9 @@ type wlBackend struct {
 	dataMgr    *wayland.DataDeviceManager
 	primaryMgr *wayland.PrimarySelectionManager
 	clip       wlClipboard
+	ti         *wayland.TextInput
+	tiSurface  uint32 // surface the text input entered, 0 if none
+	tiEnabled  bool
 	serial     uint32 // of the latest input event, for set_selection
 
 	windows map[uint32]*wlWindow // by wl_surface id
@@ -137,6 +140,9 @@ func newWayland(a *App) (*wlBackend, error) {
 	if dm := (&wayland.DataDeviceManager{}); b.seat != nil && bind("wl_data_device_manager", 3, &dm.Proxy, dm) {
 		b.dataMgr = dm
 		b.setupDataDevice()
+	}
+	if tm := (&wayland.TextInputManager{}); b.seat != nil && bind("zwp_text_input_manager_v3", 1, &tm.Proxy, tm) {
+		b.setupTextInput(tm)
 	}
 	if pm := (&wayland.PrimarySelectionManager{}); b.seat != nil && bind("zwp_primary_selection_device_manager_v1", 1, &pm.Proxy, pm) {
 		b.primaryMgr = pm
@@ -283,6 +289,7 @@ type wlWindow struct {
 	held                                    []heldButton // those buttons, to release on a cancelled grab
 	lastTitleClick                          time.Time
 	minW, minH                              int
+	tiSpec                                  *TextInputSpec
 }
 
 func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {

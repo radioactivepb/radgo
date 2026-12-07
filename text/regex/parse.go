@@ -130,7 +130,13 @@ type parser struct {
 	path     [][2]int // (disjunction id, alternative index) from the root
 	ndisj    int
 	named    []namedGroup
+	setDepth int // nesting of v-mode class set expressions
 }
+
+// maxNesting bounds how deeply groups, lookarounds and nested classes
+// may nest. Parsing, compiling and matching all recurse on the nesting,
+// and Go cannot recover from running out of stack.
+const maxNesting = 2000
 
 type namedGroup struct {
 	name string
@@ -267,6 +273,9 @@ func parse(src []uint16, f Flags) (*node, *parser, error) {
 func (ps *parser) disjunction() (*node, error) {
 	var alts []*node
 	ps.ndisj++
+	if len(ps.path) >= maxNesting {
+		return nil, ps.errorf("regular expression too deeply nested")
+	}
 	ps.path = append(ps.path, [2]int{ps.ndisj, 0})
 	defer func() { ps.path = ps.path[:len(ps.path)-1] }()
 	for {
@@ -1056,6 +1065,11 @@ func (ps *parser) classAtom() (rune, *charSet, error) {
 		return 0, set, nil
 	}
 	if !ps.u && ps.peek() == 'k' {
+		// \k is an identity escape only in a pattern without named
+		// groups (IdentityEscape[+NamedCaptureGroups] excludes k).
+		if ps.hasNamed {
+			return 0, nil, ps.errorf("invalid escape")
+		}
 		ps.i++
 		return 'k', nil, nil
 	}
@@ -1077,6 +1091,11 @@ func isClassSetReservedDouble(c rune) bool {
 }
 
 func (ps *parser) classSetExpression() (*charSet, error) {
+	if ps.setDepth >= maxNesting {
+		return nil, ps.errorf("regular expression too deeply nested")
+	}
+	ps.setDepth++
+	defer func() { ps.setDepth-- }()
 	first, err := ps.classSetOperand(true)
 	if err != nil {
 		return nil, err

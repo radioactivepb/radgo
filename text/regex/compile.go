@@ -9,6 +9,71 @@ type state struct {
 	caps  []int // 2 per group (group 0 included); -1 = undefined
 	steps int   // backtracking budget counter
 	limit int
+	depth int // stack use of the live group repetitions, in frames(n) units
+}
+
+// The matcher is recursive: each node of the pattern that is being matched
+// holds a few stack frames until the whole match succeeds or backtracks
+// past it, and so does every iteration of a repeated group. A goroutine
+// that runs out of stack takes the whole process down, so both are bounded.
+const (
+	// maxFrames bounds frames(pattern): what one pass over the pattern
+	// can hold. Larger patterns do not compile.
+	maxFrames = 1 << 16
+	// maxDepth bounds the stack held by iterations of repeated groups in
+	// one match attempt; past it Exec returns ErrStackLimit. It keeps the
+	// goroutine stack under 128 MB (Go's own limit is 250 MB on 32-bit
+	// systems and 1 GB on 64-bit ones). (?:a|b)* gets about 260,000
+	// iterations. Repeats of a single character or class, such as .* and
+	// [^"]*, loop without recursion and are not limited.
+	maxDepth = 1 << 20
+)
+
+// frames estimates how many matcher frames one pass over n keeps on the
+// stack at once, in units of about one node.
+func frames(n *node) int {
+	switch n.kind {
+	case nSeq:
+		// Runs of single characters share one frame (see seqMatcher).
+		total, inRun := 1, false
+		for _, s := range n.subs {
+			if isSingle(s) {
+				if !inRun {
+					total++
+				}
+				inRun = true
+				continue
+			}
+			inRun = false
+			total += frames(s)
+		}
+		return total
+	case nAlt:
+		// Alternatives are tried one after another, not nested.
+		most := 0
+		for _, s := range n.subs {
+			most = max(most, frames(s))
+		}
+		return most + 1
+	case nGroup, nRepeat, nLook, nModifiers:
+		return frames(n.subs[0]) + 2
+	}
+	return 1
+}
+
+// isSingle reports whether n compiles to a one-character test.
+func isSingle(n *node) bool {
+	switch n.kind {
+	case nChar, nAny:
+		return true
+	case nClass:
+		return len(n.set.strings) == 0
+	case nGroup:
+		return n.group == 0 && isSingle(n.subs[0])
+	case nModifiers:
+		return isSingle(n.subs[0])
+	}
+	return false
 }
 
 type cont func(st *state, i int) bool
@@ -214,26 +279,54 @@ func (cm *compiler) compile(n *node, cx ctx) (matcher, charTest) {
 }
 
 func seqMatcher(ms []matcher, ts []charTest, cx ctx) matcher {
-	switch len(ms) {
-	case 0:
-		return func(st *state, i int, k cont) bool { return k(st, i) }
-	case 1:
+	if len(ms) == 1 {
 		return ms[0]
 	}
-	rest := seqMatcher(ms[1:], ts[1:], cx)
-	if test := ts[0]; test != nil {
-		// A single character needs no continuation closure.
-		return func(st *state, i int, k cont) bool {
+	// Built back to front. rest matches everything after position j; nil
+	// means nothing is left and the continuation runs next. A run of
+	// single-character tests becomes one loop, so a long literal costs
+	// one stack frame rather than one per character.
+	var rest matcher
+	for j := len(ms) - 1; j >= 0; {
+		if ts[j] != nil {
+			end := j + 1
+			for j >= 0 && ts[j] != nil {
+				j--
+			}
+			rest = runMatcher(ts[j+1:end:end], rest, cx)
+			continue
+		}
+		first, next := ms[j], rest
+		if next == nil {
+			rest = first
+		} else {
+			rest = func(st *state, i int, k cont) bool {
+				return first(st, i, func(st *state, j int) bool { return next(st, j, k) })
+			}
+		}
+		j--
+	}
+	if rest == nil {
+		return func(st *state, i int, k cont) bool { return k(st, i) }
+	}
+	return rest
+}
+
+// runMatcher matches consecutive single characters and then rest (or the
+// continuation, when rest is nil).
+func runMatcher(run []charTest, rest matcher, cx ctx) matcher {
+	return func(st *state, i int, k cont) bool {
+		for _, test := range run {
 			c, next, ok := cx.read(st.in, i)
 			if !ok || !test(c) {
 				return false
 			}
-			return rest(st, next, k)
+			i = next
 		}
-	}
-	first := ms[0]
-	return func(st *state, i int, k cont) bool {
-		return first(st, i, func(st *state, j int) bool { return rest(st, j, k) })
+		if rest == nil {
+			return k(st, i)
+		}
+		return rest(st, i, k)
 	}
 }
 
@@ -386,6 +479,7 @@ func (cm *compiler) repeat(n *node, cx ctx) matcher {
 	if single != nil && pc == 0 {
 		return repeatSingle(single, cx, min, max, greedy)
 	}
+	weight := frames(n)
 	var rep func(st *state, i int, k cont, min, max int) bool
 	rep = func(st *state, i int, k cont, min, max int) bool {
 		if max == 0 {
@@ -394,6 +488,11 @@ func (cm *compiler) repeat(n *node, cx ctx) matcher {
 		st.steps++
 		if st.limit > 0 && st.steps > st.limit {
 			panic(errBacktrackLimit)
+		}
+		// Every iteration stays on the stack until the match is decided.
+		st.depth += weight
+		if st.depth > maxDepth {
+			panic(errStackLimit)
 		}
 		d := func(st *state, y int) bool {
 			if min == 0 && y == i {
@@ -412,41 +511,31 @@ func (cm *compiler) repeat(n *node, cx ctx) matcher {
 		if pc > 0 {
 			saved = append(saved, st.caps[2*(pi+1):2*(pi+pc+1)]...)
 		}
-		clear := func() {
+		// iterate matches the body once more and then the rest; when that
+		// fails it puts the body's captures back.
+		iterate := func() bool {
 			for x := 2 * (pi + 1); x < 2*(pi+pc+1); x++ {
 				st.caps[x] = -1
 			}
-		}
-		restore := func() {
+			if m(st, i, d) {
+				return true
+			}
 			if pc > 0 {
 				copy(st.caps[2*(pi+1):], saved)
 			}
-		}
-		if min != 0 {
-			clear()
-			if m(st, i, d) {
-				return true
-			}
-			restore()
 			return false
 		}
-		if !greedy {
-			if k(st, i) {
-				return true
-			}
-			clear()
-			if m(st, i, d) {
-				return true
-			}
-			restore()
-			return false
+		var ok bool
+		switch {
+		case min != 0:
+			ok = iterate()
+		case greedy:
+			ok = iterate() || k(st, i)
+		default:
+			ok = k(st, i) || iterate()
 		}
-		clear()
-		if m(st, i, d) {
-			return true
-		}
-		restore()
-		return k(st, i)
+		st.depth -= weight
+		return ok
 	}
 	return func(st *state, i int, k cont) bool { return rep(st, i, k, min, max) }
 }

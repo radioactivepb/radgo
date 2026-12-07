@@ -9,6 +9,11 @@
 // lookaround are supported); it is not linear-time like the standard
 // library's regexp. Input and pattern are UTF-16, as in a JavaScript
 // engine; the *String helpers accept UTF-8 and convert offsets.
+//
+// Patterns and inputs may be hostile. Set BacktrackLimit to bound the time
+// of a match. Stack use is always bounded: a match that nests too many
+// iterations of a repeated group fails with ErrStackLimit, and a pattern
+// that is nested too deeply or is too large is a SyntaxError.
 package regex
 
 import (
@@ -36,6 +41,14 @@ var ErrBacktrackLimit = errors.New("regex: backtracking limit exceeded")
 
 var errBacktrackLimit = ErrBacktrackLimit
 
+// ErrStackLimit is returned when a match nests more iterations of a
+// repeated group than the matcher's stack budget allows, for example
+// (?:a|b)* over hundreds of thousands of characters. Repeats of a single
+// character or class are not affected.
+var ErrStackLimit = errors.New("regex: match nests too deeply")
+
+var errStackLimit = ErrStackLimit
+
 // Compile compiles a pattern given as UTF-8 with a flags string.
 func Compile(pattern, flags string) (*Regexp, error) {
 	return CompileUTF16(utf16.Encode([]rune(pattern)), flags)
@@ -60,6 +73,9 @@ func CompileUTF16(pattern []uint16, flags string) (*Regexp, error) {
 	n, ps, err := parse(pattern, f)
 	if err != nil {
 		return nil, err
+	}
+	if frames(n) > maxFrames {
+		return nil, &SyntaxError{Msg: "regular expression too large"}
 	}
 	cx := ctx{icase: f.IgnoreCase, multiline: f.Multiline, dotAll: f.DotAll,
 		unicode: f.Unicode || f.UnicodeSets, dir: 1}
@@ -129,14 +145,22 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error)
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			if r == errBacktrackLimit {
-				m, err = nil, ErrBacktrackLimit
+			if r == errBacktrackLimit || r == errStackLimit {
+				m, err = nil, r.(error)
 				return
 			}
 			panic(r)
 		}
 	}()
 	full := re.flags.Unicode || re.flags.UnicodeSets
+	// With u or v the input is a sequence of code points, and matching
+	// starts at the code point that contains element lastIndex: an index
+	// in the middle of a surrogate pair means the start of that pair.
+	if full && lastIndex > 0 && lastIndex < len(input) &&
+		utf16.IsSurrogate(rune(input[lastIndex])) && input[lastIndex]&0xfc00 == 0xdc00 &&
+		input[lastIndex-1]&0xfc00 == 0xd800 {
+		lastIndex--
+	}
 	st := &state{in: input, caps: make([]int, 2*(re.ncap+1)), limit: re.BacktrackLimit}
 	for lastIndex <= len(input) {
 		if re.pf != nil && !re.flags.Sticky {
@@ -199,6 +223,10 @@ func encodeWithIndex(s string) ([]uint16, []int) {
 // FindStringSubmatchIndex returns byte offsets of the first match in s and
 // its groups (-1 for groups that did not participate), or nil. The g and
 // y flags are ignored except that y anchors the match at the start.
+//
+// Like the other *String helpers it reports a match that ran into
+// BacktrackLimit or the stack limit as no match; use ExecUTF16 where the
+// difference matters.
 func (re *Regexp) FindStringSubmatchIndex(s string) []int {
 	u, idx := encodeWithIndex(s)
 	m, err := re.ExecUTF16(u, 0)

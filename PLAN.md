@@ -46,8 +46,17 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
   spec instead: V8 does not case-fold v-mode \p{..} and set operations
   (`/\p{ASCII}/iv` misses U+212A; `/[a--b]/iv` misses "A"); JSC accepts
   `\😀` as an identity escape in u/v mode.
+- Limits (added in review): the matcher recurses once per iteration of a
+  repeated group, and Go cannot recover from stack exhaustion, so Exec
+  returns ErrStackLimit past about 260,000 nested iterations of something
+  like `(?:a|b)*` (V8 manages millions on its heap-allocated backtrack
+  stack). Single-character repeats (`.*`, `[^"]*`) and literals loop and
+  are unlimited. Patterns nested deeper than 2000 or with more than 65536
+  sequential non-literal nodes are syntax errors. The bytecode VM below
+  would lift the iteration limit; that is the main reason to do it.
 - Possible follow-ups: compile to a continuation-free form or bytecode VM
-  to cut closure allocations (simple literals run at 100+ MB/s, capture-
+  with an explicit backtrack stack, to lift the limit above and to cut
+  closure allocations (simple literals run at 100+ MB/s, capture-
   heavy patterns around 5 MB/s); test262 property-escape data as extra
   testdata.
 

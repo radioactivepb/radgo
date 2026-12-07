@@ -1,0 +1,3352 @@
+# radlib-go
+
+A general-purpose Go library written from scratch. Every package depends on
+the Go standard library and on other radlib-go packages, and on nothing else.
+
+```
+go get git.radon.win/radon/radlib-go
+```
+
+The repository is private. Set `GOPRIVATE=git.radon.win` and give git
+credentials for the host (for example a `~/.netrc` entry) before `go get`.
+It needs Go 1.24 or newer.
+
+## Rules
+
+These hold for every package and are checked before each push.
+
+- **No cgo.** Everything builds with `CGO_ENABLED=0`.
+- **No external dependencies.** `go.mod` has no `require` lines.
+- **General purpose only.** Code specific to one program lives in that
+  program. [radui-go](https://git.radon.win/radon/radui-go) (the UI toolkit)
+  and niton (the browser engines) import this module; nothing here knows
+  about them.
+- **Hostile input is expected.** Parsers and decoders return errors on
+  malformed input and never panic. Work and stack use are bounded where an
+  input could otherwise make them explode (see [Limits](#limits)).
+- **Conformance over cleverness.** Where a standard publishes a test suite,
+  the package passes all of it, and the suite is in the package's tests.
+
+## Packages
+
+Packages are grouped by domain. Nothing lives at the top level.
+
+### compress
+
+| Package | What it does |
+|---|---|
+| `compress/brotli` | Brotli decoder (RFC 7932). `Decode` and a streaming `NewReader`. |
+| `compress/zstd` | Zstandard decoder (RFC 8878). No dictionaries. |
+
+### crypto
+
+| Package | What it does |
+|---|---|
+| `crypto/chacha20poly1305` | ChaCha20 and the ChaCha20-Poly1305 AEAD (RFC 8439) as a `cipher.AEAD`, plus raw `XORKeyStream` and `Poly1305` for protocols such as SSH that use them separately. |
+| `crypto/md4` | MD4 (RFC 1320). Broken; here only because NTLM needs it. |
+| `crypto/ocsp` | Parses and verifies OCSP responses (RFC 6960), such as stapled ones. |
+| `crypto/pkcs8` | Decrypts password-protected private keys: PKCS#8 PBES2 (PBKDF2 with AES-CBC or 3DES-CBC) and legacy OpenSSL PEM encryption. scrypt and PBES1 are rejected with a clear error. |
+| `crypto/pkcs12` | Reads `.p12`/`.pfx` files: key, certificate and CA chain, in both the OpenSSL 3 layout and the legacy 3DES/RC2 one. |
+
+### net
+
+| Package | What it does |
+|---|---|
+| `net/url` | The WHATWG URL Standard: the parser, serializer and setters browsers use, and `application/x-www-form-urlencoded`. Not the same as the standard library's RFC 3986 `net/url`. |
+| `net/idna` | UTS #46 internationalized domain names, with `Lookup` and `WHATWG` profiles. |
+| `net/punycode` | Punycode (RFC 3492). |
+| `net/psl` | Public Suffix List: public suffix and registrable domain (eTLD+1). The list is embedded. |
+| `net/mimesniff` | The WHATWG MIME Sniffing Standard: MIME type parsing and content sniffing. |
+| `net/dnsmsg` | Builds DNS queries and parses answers, enough for a stub resolver such as DNS-over-HTTPS. |
+| `net/hpack` | HPACK header compression for HTTP/2 (RFC 7541), and the integer and Huffman primitives QPACK shares. |
+| `net/qpack` | QPACK field sections for HTTP/3 (RFC 9204), static table only. |
+| `net/quic` | QUIC version 1 client (RFC 9000, 9001, 9002) on the standard library's `crypto/tls` QUIC support. |
+| `net/http3` | HTTP/3 client (RFC 9114) over `net/quic`. Header order is preserved both ways. |
+| `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
+| `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
+| `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
+
+### text
+
+| Package | What it does |
+|---|---|
+| `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders. |
+| `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 17 properties and set operations. |
+| `text/atom` | String interning: names become small integers that compare with `==`. |
+
+### unicode
+
+All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
+
+| Package | What it does |
+|---|---|
+| `unicode/norm` | Normalization forms NFC, NFD, NFKC, NFKD (UAX #15). |
+| `unicode/segment` | Grapheme cluster, word and sentence boundaries (UAX #29). |
+| `unicode/linebreak` | Line break opportunities (UAX #14). |
+| `unicode/bidi` | The Bidirectional Algorithm (UAX #9): levels and visual reordering. |
+| `unicode/width` | Terminal cell width of characters, grapheme clusters and strings. |
+
+### font
+
+| Package | What it does |
+|---|---|
+| `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. |
+| `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
+
+### image
+
+| Package | What it does |
+|---|---|
+| `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
+
+### sys
+
+| Package | Platform | What it does |
+|---|---|---|
+| `sys/memfd` | Linux | Anonymous memory files (`memfd_create`) mapped into the process, for sharing pages with another process such as a Wayland compositor. |
+| `sys/dbus` | Unix | Minimal D-Bus client: authenticate, call methods, emit and receive signals, answer calls. Bodies are built by hand, not by reflection. |
+| `sys/ffi` | macOS | Calls C functions in system libraries without cgo. It compiles and links for arm64 and amd64 but **has not yet been run on a Mac**. |
+
+### internal
+
+`internal/rtable`, `internal/ucd` and `internal/utf8g` are the range tables,
+Unicode Character Database reader and UTF-8 helpers the `unicode` packages
+share. `internal/interop` holds two Python reference servers used only for
+interop testing (see [Testing](#testing)).
+
+## Examples
+
+### URLs, domains and sites
+
+```go
+u, err := url.Parse("HTTP://EXAMPLE.com:80/a/../b c?q=1#top")
+fmt.Println(u)            // http://example.com/b%20c?q=1#top
+fmt.Println(u.Origin())   // http://example.com
+fmt.Println(u.Hostname()) // example.com
+
+rel, _ := u.Resolve("../img/logo.png")
+fmt.Println(rel) // http://example.com/img/logo.png
+
+a, _ := idna.WHATWG.ToASCII("bücher.example")
+fmt.Println(a) // xn--bcher-kva.example
+
+site, _ := psl.RegistrableDomain("www.news.bbc.co.uk")
+fmt.Println(site) // bbc.co.uk
+```
+
+### Regular expressions
+
+Patterns and flags are JavaScript's. Offsets from `ExecUTF16` are UTF-16 code
+units, as in a JavaScript engine; the `*String` helpers take UTF-8 and return
+byte offsets.
+
+```go
+re := regex.MustCompile(`(?<year>\d{4})-(?<month>\d{2})`, "u")
+fmt.Println(re.FindStringSubmatch("released 2026-12")) // [2026-12 2026 12]
+
+// Bound the work of a pattern you did not write.
+evil := regex.MustCompile(`(a+)+$`, "")
+evil.BacktrackLimit = 1_000_000
+fmt.Println(evil.MatchString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!")) // false, promptly
+```
+
+### Text encodings
+
+```go
+enc := textenc.Lookup("latin1") // a label, as in a Content-Type charset
+fmt.Println(enc.Name())         // windows-1252
+fmt.Println(enc.DecodeString([]byte{0x93, 'h', 'i', 0x94})) // “hi”
+
+sjis, _ := textenc.Lookup("shift_jis").EncodeString("日本語", textenc.Fatal)
+fmt.Printf("% x\n", sjis) // 93 fa 96 7b 8c ea
+```
+
+`Encoding.NewDecoder` gives a streaming decoder for input that arrives in
+pieces, and `textenc.Decode` applies the standard's BOM sniffing first.
+
+### Unicode
+
+```go
+s := "e\u0301 👨\u200d👩\u200d👧 שלום" // decomposed é, a ZWJ family, Hebrew
+fmt.Println(strings.HasPrefix(norm.NFC.String(s), "\u00e9")) // true: composed to one code point
+fmt.Println(segment.GraphemeCount(s))                         // 8
+fmt.Println(width.String("日本語 ok"))                           // 9 terminal cells
+
+for seg := range linebreak.Segments("The quick brown fox.\nNext line") {
+	fmt.Printf("%q %v\n", seg.Text, seg.Mandatory)
+}
+// "The " false, "quick " false, "brown " false, "fox.\n" true, "Next " false, "line" true
+
+text := "abc שלום 123"
+res := bidi.Resolve(text, bidi.Auto)
+for _, run := range res.VisualRuns(0, len(text)) { // one line, left to right on screen
+	fmt.Println(run.Start, run.End, run.RTL())
+}
+// 0 4 false, 13 16 false, 4 13 true
+```
+
+### Fonts
+
+```go
+fonts := sysfont.Scan() // scans the font directories; call once and keep it
+f, ok := sysfont.Match(fonts, sysfont.SansSerif(), 400, false)
+
+data, _ := os.ReadFile(f.Path)
+col, _ := sfnt.ParseCollection(data)
+font, _ := col.Font(f.Index)
+
+var o sfnt.Outline // reuse across glyphs
+g := font.GlyphIndex('A')
+font.LoadGlyph(g, &o) // MoveTo, LineTo, QuadTo, CubicTo in font units, y up
+adv, _ := font.GlyphAdvance(g)
+kern := font.Kern(g, font.GlyphIndex('V'))
+```
+
+`sfnt.ReadInfo` reads just a font's names and style from an `io.ReaderAt`,
+which is what `sysfont.Scan` uses to get through hundreds of files quickly.
+
+### Decompression
+
+```go
+switch resp.Header.Get("Content-Encoding") {
+case "br":
+	body = brotli.NewReader(body)
+case "zstd":
+	body = zstd.NewReader(body)
+}
+```
+
+### Content sniffing
+
+```go
+mimesniff.Sniff(first1445Bytes, "", mimesniff.Options{}) // "image/png" for PNG bytes
+
+mt, _ := mimesniff.ParseMIMEType(`Text/HTML; Charset="utf-8"`)
+fmt.Println(mt.Essence(), mt) // text/html text/html;charset=utf-8
+```
+
+### SSH and SFTP
+
+```go
+conn, _ := net.Dial("tcp", "example.com:22")
+known, _ := ssh.LoadKnownHosts(os.ExpandEnv("$HOME/.ssh/known_hosts"))
+pem, _ := os.ReadFile(os.ExpandEnv("$HOME/.ssh/id_ed25519"))
+key, _ := ssh.ParsePrivateKey(pem, nil) // pass a passphrase for an encrypted key
+
+client, err := ssh.NewClient(conn, "example.com:22", &ssh.ClientConfig{
+	User: "josh",
+	Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
+	HostKeyCallback: func(host string, _ net.Addr, k ssh.PublicKey) error {
+		return known.Check(host, 22, k)
+	},
+})
+defer client.Close()
+
+// Run a command.
+sess, _ := client.OpenSession()
+sess.Exec("uname -a")
+io.Copy(os.Stdout, sess)
+status, _ := sess.Wait()
+
+// Transfer a file.
+ch, _ := client.OpenSession()
+ch.Subsystem("sftp")
+ftp, _ := sftp.NewClient(ch)
+defer ftp.Close()
+h, _ := ftp.Open("/etc/hostname", sftp.FlagRead, nil)
+defer ftp.CloseHandle(h)
+ftp.Download(h, 0, -1, os.Stdout)
+```
+
+Supported: key exchange `curve25519-sha256`, `ecdh-sha2-nistp256/384/521`,
+`diffie-hellman-group14-sha256`, `group16-sha512` and `group14-sha1`;
+ciphers `chacha20-poly1305@openssh.com`, `aes128/256-gcm@openssh.com` and
+`aes128/192/256-ctr`; MACs `hmac-sha2-256/512` (plain and `-etm`) and
+`hmac-sha1`; host keys and user keys Ed25519, ECDSA and RSA (`rsa-sha2-256`
+and `-512`). Authentication is by public key, password,
+keyboard-interactive or an agent (`ssh.DialAgent`). `ParsePrivateKey` reads
+OpenSSH, PKCS#1, SEC1 and PKCS#8 keys, plain and encrypted. Host key checks
+return `KeyUnknownError` or `KeyMismatchError` so a caller can prompt.
+
+### HTTP/3
+
+```go
+pc, _ := net.Dial("udp", "example.com:443")
+qc, err := quic.Dial(ctx, pc, &tls.Config{ServerName: "example.com", NextProtos: []string{"h3"}}, nil)
+cc, err := http3.NewClientConn(ctx, qc)
+defer cc.Close()
+
+resp, err := cc.RoundTrip(ctx, &http3.Request{Fields: []http3.HeaderField{
+	{Name: ":method", Value: "GET"}, {Name: ":scheme", Value: "https"},
+	{Name: ":authority", Value: "example.com"}, {Name: ":path", Value: "/"},
+	{Name: "user-agent", Value: "radlib-go"},
+}})
+defer resp.Body.Close()
+fmt.Println(resp.Status)
+io.Copy(os.Stdout, resp.Body)
+```
+
+The request is a list of fields in wire order, pseudo-headers first, so the
+caller decides exactly what is sent and in what order.
+
+### D-Bus
+
+```go
+bus, err := dbus.Dial() // the session bus
+defer bus.Close()
+bus.Call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+	"org.freedesktop.Notifications", "Notify", "susssasa{sv}i", func(m *dbus.Msg) {
+		m.Str("radlib-go") // app name
+		m.U32(0)           // replaces id
+		m.Str("")          // icon
+		m.Str("Build finished")
+		m.Str("All tests pass.")
+		m.Array(4, func() {}) // actions
+		m.Array(8, func() {}) // hints
+		m.U32(5000)           // timeout in ms
+	}, true)
+```
+
+### Shared memory
+
+```go
+f, err := memfd.Create("framebuffer", width*height*4)
+defer f.Close()
+copy(f.Data, pixels) // f.FD can be sent to another process, which maps the same pages
+```
+
+## Limits
+
+Where an input could make the work or the stack grow without bound, the
+package stops and returns an error instead.
+
+- **`text/regex`** matches by backtracking, as JavaScript requires, so a
+  pattern can take exponential time. Set `Regexp.BacktrackLimit` to bound it;
+  `Exec` then returns `ErrBacktrackLimit`. Stack use is always bounded: the
+  matcher recurses once per iteration of a repeated *group*, and returns
+  `ErrStackLimit` after about 260,000 nested iterations of something like
+  `(?:a|b)*`. Repeats of a single character or class (`.*`, `[^"]*`) and
+  literals loop and have no limit. Patterns nested more than 2000 deep, or
+  with more than 65,536 sequential non-literal nodes, are syntax errors.
+  V8 handles millions of group iterations because its backtrack stack is on
+  the heap; a bytecode matcher that does the same is the main follow-up in
+  [PLAN.md](PLAN.md). The `*String` helpers report either limit as "no
+  match"; use `ExecUTF16` where the difference matters.
+- **`font/sfnt`** stops loading a composite glyph after 4096 components or
+  262,144 segments, and a CFF charstring after 65,536 operators.
+- **`net/url`**, **`net/idna`**, **`net/psl`** and the **`unicode`** packages
+  are linear in the input: megabyte data URLs, domains with a hundred
+  thousand labels and thousands of combining marks on one character are all
+  covered by tests.
+- **`net/hpack`** and **`net/qpack`** take a maximum string or table size
+  from the caller. **`image/sixel`** takes a maximum side.
+- **`compress/brotli`** and **`compress/zstd`** do not limit output size.
+  `Decode` returns everything in memory; use `NewReader` and stop reading
+  when you have enough.
+
+## Known gaps
+
+- `font/sfnt`: no CFF2 outlines, no font variations, no GSUB (ligatures and
+  complex-script shaping). WOFF and WOFF2 must be unwrapped first.
+- `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
+  punctuation; there is no dictionary breaker.
+- `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
+  dynamic table. `net/ssh` is a client only and has no port forwarding.
+- `compress/*` are decoders only.
+- `sys/ffi` has never run on real hardware.
+
+[PLAN.md](PLAN.md) tracks what comes next: `image/webp`, `font/woff2` and
+the regex bytecode matcher.
+
+## Testing
+
+```
+go test ./...
+go vet ./... && GOARCH=386 go vet ./... && GOOS=darwin go vet ./...
+```
+
+Everything is checked on linux/amd64 and vetted for 386, arm64 and darwin.
+`-race` needs cgo and is not used.
+
+How each area was verified beyond its unit tests:
+
+| Area | Checked against |
+|---|---|
+| `unicode/norm`, `segment`, `linebreak`, `bidi` | The official Unicode 17 conformance files (NormalizationTest, GraphemeBreakTest, WordBreakTest, SentenceBreakTest, LineBreakTest, BidiTest, BidiCharacterTest), zero failures. |
+| `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
+| `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
+| `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. |
+| `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
+| `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
+| `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
+| `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |
+| `net/quic`, `net/http3` | A real aioquic server, including runs through a relay that drops 15% of datagrams. |
+
+The SSH and HTTP/3 interop tests need a reference server and skip unless
+`SSH_TEST_ADDR` or `H3_TEST_ADDR` is set.
+[internal/interop/README.md](internal/interop/README.md) explains how to run
+them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
+and `net/http3` is low, because there is no in-process server yet.
+
+Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
+brotli, zstd, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+regex, textenc, norm, segment, linebreak and bidi.
+
+## Regenerating data
+
+Unicode tables are generated from the Unicode Character Database:
+
+```
+internal/ucd/fetch.sh /tmp/ucd          # downloads UCD 17.0.0 from the GitHub mirrors
+cd unicode/norm && go run gen.go -ucd /tmp/ucd
+```
+
+Do the same in each package that has a `gen.go` (`unicode/*`, `net/idna`,
+`text/regex`, `text/textenc`). The Public Suffix List is refreshed with the
+`curl` command at the top of `net/psl/psl.go`.
+
+## Working on radlib-go
+
+- Put a new package under the domain it belongs to. Add a domain directory
+  only when nothing fits.
+- Keep to the rules at the top: standard library and radlib-go only, no cgo.
+- A package that implements a standard ships that standard's test suite in
+  its `testdata` and passes all of it.
+- Anything that reads untrusted bytes gets a fuzz target and a look at how
+  it behaves on a megabyte of the worst input you can think of.
+- Before pushing: `gofmt`, `go vet ./...`, `GOARCH=386 go vet ./...`,
+  `GOOS=darwin go vet ./...` and `go test ./...`. Work goes straight to
+  `main`; `git pull --rebase` first.
+# radlib-go
+
+A general-purpose Go library written from scratch. Every package depends on
+the Go standard library and on other radlib-go packages, and on nothing else.
+
+```
+go get git.radon.win/radon/radlib-go
+```
+
+The repository is private. Set `GOPRIVATE=git.radon.win` and give git
+credentials for the host (for example a `~/.netrc` entry) before `go get`.
+It needs Go 1.24 or newer.
+
+## Rules
+
+These hold for every package and are checked before each push.
+
+- **No cgo.** Everything builds with `CGO_ENABLED=0`.
+- **No external dependencies.** `go.mod` has no `require` lines.
+- **General purpose only.** Code specific to one program lives in that
+  program. [radui-go](https://git.radon.win/radon/radui-go) (the UI toolkit)
+  and niton (the browser engines) import this module; nothing here knows
+  about them.
+- **Hostile input is expected.** Parsers and decoders return errors on
+  malformed input and never panic. Work and stack use are bounded where an
+  input could otherwise make them explode (see [Limits](#limits)).
+- **Conformance over cleverness.** Where a standard publishes a test suite,
+  the package passes all of it, and the suite is in the package's tests.
+
+## Packages
+
+Packages are grouped by domain. Nothing lives at the top level.
+
+### compress
+
+| Package | What it does |
+|---|---|
+| `compress/brotli` | Brotli decoder (RFC 7932). `Decode` and a streaming `NewReader`. |
+| `compress/zstd` | Zstandard decoder (RFC 8878). No dictionaries. |
+
+### crypto
+
+| Package | What it does |
+|---|---|
+| `crypto/chacha20poly1305` | ChaCha20 and the ChaCha20-Poly1305 AEAD (RFC 8439) as a `cipher.AEAD`, plus raw `XORKeyStream` and `Poly1305` for protocols such as SSH that use them separately. |
+| `crypto/md4` | MD4 (RFC 1320). Broken; here only because NTLM needs it. |
+| `crypto/ocsp` | Parses and verifies OCSP responses (RFC 6960), such as stapled ones. |
+| `crypto/pkcs8` | Decrypts password-protected private keys: PKCS#8 PBES2 (PBKDF2 with AES-CBC or 3DES-CBC) and legacy OpenSSL PEM encryption. scrypt and PBES1 are rejected with a clear error. |
+| `crypto/pkcs12` | Reads `.p12`/`.pfx` files: key, certificate and CA chain, in both the OpenSSL 3 layout and the legacy 3DES/RC2 one. |
+
+### net
+
+| Package | What it does |
+|---|---|
+| `net/url` | The WHATWG URL Standard: the parser, serializer and setters browsers use, and `application/x-www-form-urlencoded`. Not the same as the standard library's RFC 3986 `net/url`. |
+| `net/idna` | UTS #46 internationalized domain names, with `Lookup` and `WHATWG` profiles. |
+| `net/punycode` | Punycode (RFC 3492). |
+| `net/psl` | Public Suffix List: public suffix and registrable domain (eTLD+1). The list is embedded. |
+| `net/mimesniff` | The WHATWG MIME Sniffing Standard: MIME type parsing and content sniffing. |
+| `net/dnsmsg` | Builds DNS queries and parses answers, enough for a stub resolver such as DNS-over-HTTPS. |
+| `net/hpack` | HPACK header compression for HTTP/2 (RFC 7541), and the integer and Huffman primitives QPACK shares. |
+| `net/qpack` | QPACK field sections for HTTP/3 (RFC 9204), static table only. |
+| `net/quic` | QUIC version 1 client (RFC 9000, 9001, 9002) on the standard library's `crypto/tls` QUIC support. |
+| `net/http3` | HTTP/3 client (RFC 9114) over `net/quic`. Header order is preserved both ways. |
+| `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
+| `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
+| `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
+
+### text
+
+| Package | What it does |
+|---|---|
+| `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders. |
+| `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 17 properties and set operations. |
+| `text/atom` | String interning: names become small integers that compare with `==`. |
+
+### unicode
+
+All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
+
+| Package | What it does |
+|---|---|
+| `unicode/norm` | Normalization forms NFC, NFD, NFKC, NFKD (UAX #15). |
+| `unicode/segment` | Grapheme cluster, word and sentence boundaries (UAX #29). |
+| `unicode/linebreak` | Line break opportunities (UAX #14). |
+| `unicode/bidi` | The Bidirectional Algorithm (UAX #9): levels and visual reordering. |
+| `unicode/width` | Terminal cell width of characters, grapheme clusters and strings. |
+
+### font
+
+| Package | What it does |
+|---|---|
+| `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. |
+| `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
+
+### image
+
+| Package | What it does |
+|---|---|
+| `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
+
+### sys
+
+| Package | Platform | What it does |
+|---|---|---|
+| `sys/memfd` | Linux | Anonymous memory files (`memfd_create`) mapped into the process, for sharing pages with another process such as a Wayland compositor. |
+| `sys/dbus` | Unix | Minimal D-Bus client: authenticate, call methods, emit and receive signals, answer calls. Bodies are built by hand, not by reflection. |
+| `sys/ffi` | macOS | Calls C functions in system libraries without cgo. It compiles and links for arm64 and amd64 but **has not yet been run on a Mac**. |
+
+### internal
+
+`internal/rtable`, `internal/ucd` and `internal/utf8g` are the range tables,
+Unicode Character Database reader and UTF-8 helpers the `unicode` packages
+share. `internal/interop` holds two Python reference servers used only for
+interop testing (see [Testing](#testing)).
+
+## Examples
+
+### URLs, domains and sites
+
+```go
+u, err := url.Parse("HTTP://EXAMPLE.com:80/a/../b c?q=1#top")
+fmt.Println(u)            // http://example.com/b%20c?q=1#top
+fmt.Println(u.Origin())   // http://example.com
+fmt.Println(u.Hostname()) // example.com
+
+rel, _ := u.Resolve("../img/logo.png")
+fmt.Println(rel) // http://example.com/img/logo.png
+
+a, _ := idna.WHATWG.ToASCII("bücher.example")
+fmt.Println(a) // xn--bcher-kva.example
+
+site, _ := psl.RegistrableDomain("www.news.bbc.co.uk")
+fmt.Println(site) // bbc.co.uk
+```
+
+### Regular expressions
+
+Patterns and flags are JavaScript's. Offsets from `ExecUTF16` are UTF-16 code
+units, as in a JavaScript engine; the `*String` helpers take UTF-8 and return
+byte offsets.
+
+```go
+re := regex.MustCompile(`(?<year>\d{4})-(?<month>\d{2})`, "u")
+fmt.Println(re.FindStringSubmatch("released 2026-12")) // [2026-12 2026 12]
+
+// Bound the work of a pattern you did not write.
+evil := regex.MustCompile(`(a+)+$`, "")
+evil.BacktrackLimit = 1_000_000
+fmt.Println(evil.MatchString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!")) // false, promptly
+```
+
+### Text encodings
+
+```go
+enc := textenc.Lookup("latin1") // a label, as in a Content-Type charset
+fmt.Println(enc.Name())         // windows-1252
+fmt.Println(enc.DecodeString([]byte{0x93, 'h', 'i', 0x94})) // “hi”
+
+sjis, _ := textenc.Lookup("shift_jis").EncodeString("日本語", textenc.Fatal)
+fmt.Printf("% x\n", sjis) // 93 fa 96 7b 8c ea
+```
+
+`Encoding.NewDecoder` gives a streaming decoder for input that arrives in
+pieces, and `textenc.Decode` applies the standard's BOM sniffing first.
+
+### Unicode
+
+```go
+s := "e\u0301 👨\u200d👩\u200d👧 שלום" // decomposed é, a ZWJ family, Hebrew
+fmt.Println(strings.HasPrefix(norm.NFC.String(s), "\u00e9")) // true: composed to one code point
+fmt.Println(segment.GraphemeCount(s))                         // 8
+fmt.Println(width.String("日本語 ok"))                           // 9 terminal cells
+
+for seg := range linebreak.Segments("The quick brown fox.\nNext line") {
+	fmt.Printf("%q %v\n", seg.Text, seg.Mandatory)
+}
+// "The " false, "quick " false, "brown " false, "fox.\n" true, "Next " false, "line" true
+
+text := "abc שלום 123"
+res := bidi.Resolve(text, bidi.Auto)
+for _, run := range res.VisualRuns(0, len(text)) { // one line, left to right on screen
+	fmt.Println(run.Start, run.End, run.RTL())
+}
+// 0 4 false, 13 16 false, 4 13 true
+```
+
+### Fonts
+
+```go
+fonts := sysfont.Scan() // scans the font directories; call once and keep it
+f, ok := sysfont.Match(fonts, sysfont.SansSerif(), 400, false)
+
+data, _ := os.ReadFile(f.Path)
+col, _ := sfnt.ParseCollection(data)
+font, _ := col.Font(f.Index)
+
+var o sfnt.Outline // reuse across glyphs
+g := font.GlyphIndex('A')
+font.LoadGlyph(g, &o) // MoveTo, LineTo, QuadTo, CubicTo in font units, y up
+adv, _ := font.GlyphAdvance(g)
+kern := font.Kern(g, font.GlyphIndex('V'))
+```
+
+`sfnt.ReadInfo` reads just a font's names and style from an `io.ReaderAt`,
+which is what `sysfont.Scan` uses to get through hundreds of files quickly.
+
+### Decompression
+
+```go
+switch resp.Header.Get("Content-Encoding") {
+case "br":
+	body = brotli.NewReader(body)
+case "zstd":
+	body = zstd.NewReader(body)
+}
+```
+
+### Content sniffing
+
+```go
+mimesniff.Sniff(first1445Bytes, "", mimesniff.Options{}) // "image/png" for PNG bytes
+
+mt, _ := mimesniff.ParseMIMEType(`Text/HTML; Charset="utf-8"`)
+fmt.Println(mt.Essence(), mt) // text/html text/html;charset=utf-8
+```
+
+### SSH and SFTP
+
+```go
+conn, _ := net.Dial("tcp", "example.com:22")
+known, _ := ssh.LoadKnownHosts(os.ExpandEnv("$HOME/.ssh/known_hosts"))
+pem, _ := os.ReadFile(os.ExpandEnv("$HOME/.ssh/id_ed25519"))
+key, _ := ssh.ParsePrivateKey(pem, nil) // pass a passphrase for an encrypted key
+
+client, err := ssh.NewClient(conn, "example.com:22", &ssh.ClientConfig{
+	User: "josh",
+	Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
+	HostKeyCallback: func(host string, _ net.Addr, k ssh.PublicKey) error {
+		return known.Check(host, 22, k)
+	},
+})
+defer client.Close()
+
+// Run a command.
+sess, _ := client.OpenSession()
+sess.Exec("uname -a")
+io.Copy(os.Stdout, sess)
+status, _ := sess.Wait()
+
+// Transfer a file.
+ch, _ := client.OpenSession()
+ch.Subsystem("sftp")
+ftp, _ := sftp.NewClient(ch)
+defer ftp.Close()
+h, _ := ftp.Open("/etc/hostname", sftp.FlagRead, nil)
+defer ftp.CloseHandle(h)
+ftp.Download(h, 0, -1, os.Stdout)
+```
+
+Supported: key exchange `curve25519-sha256`, `ecdh-sha2-nistp256/384/521`,
+`diffie-hellman-group14-sha256`, `group16-sha512` and `group14-sha1`;
+ciphers `chacha20-poly1305@openssh.com`, `aes128/256-gcm@openssh.com` and
+`aes128/192/256-ctr`; MACs `hmac-sha2-256/512` (plain and `-etm`) and
+`hmac-sha1`; host keys and user keys Ed25519, ECDSA and RSA (`rsa-sha2-256`
+and `-512`). Authentication is by public key, password,
+keyboard-interactive or an agent (`ssh.DialAgent`). `ParsePrivateKey` reads
+OpenSSH, PKCS#1, SEC1 and PKCS#8 keys, plain and encrypted. Host key checks
+return `KeyUnknownError` or `KeyMismatchError` so a caller can prompt.
+
+### HTTP/3
+
+```go
+pc, _ := net.Dial("udp", "example.com:443")
+qc, err := quic.Dial(ctx, pc, &tls.Config{ServerName: "example.com", NextProtos: []string{"h3"}}, nil)
+cc, err := http3.NewClientConn(ctx, qc)
+defer cc.Close()
+
+resp, err := cc.RoundTrip(ctx, &http3.Request{Fields: []http3.HeaderField{
+	{Name: ":method", Value: "GET"}, {Name: ":scheme", Value: "https"},
+	{Name: ":authority", Value: "example.com"}, {Name: ":path", Value: "/"},
+	{Name: "user-agent", Value: "radlib-go"},
+}})
+defer resp.Body.Close()
+fmt.Println(resp.Status)
+io.Copy(os.Stdout, resp.Body)
+```
+
+The request is a list of fields in wire order, pseudo-headers first, so the
+caller decides exactly what is sent and in what order.
+
+### D-Bus
+
+```go
+bus, err := dbus.Dial() // the session bus
+defer bus.Close()
+bus.Call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+	"org.freedesktop.Notifications", "Notify", "susssasa{sv}i", func(m *dbus.Msg) {
+		m.Str("radlib-go") // app name
+		m.U32(0)           // replaces id
+		m.Str("")          // icon
+		m.Str("Build finished")
+		m.Str("All tests pass.")
+		m.Array(4, func() {}) // actions
+		m.Array(8, func() {}) // hints
+		m.U32(5000)           // timeout in ms
+	}, true)
+```
+
+### Shared memory
+
+```go
+f, err := memfd.Create("framebuffer", width*height*4)
+defer f.Close()
+copy(f.Data, pixels) // f.FD can be sent to another process, which maps the same pages
+```
+
+## Limits
+
+Where an input could make the work or the stack grow without bound, the
+package stops and returns an error instead.
+
+- **`text/regex`** matches by backtracking, as JavaScript requires, so a
+  pattern can take exponential time. Set `Regexp.BacktrackLimit` to bound it;
+  `Exec` then returns `ErrBacktrackLimit`. Stack use is always bounded: the
+  matcher recurses once per iteration of a repeated *group*, and returns
+  `ErrStackLimit` after about 260,000 nested iterations of something like
+  `(?:a|b)*`. Repeats of a single character or class (`.*`, `[^"]*`) and
+  literals loop and have no limit. Patterns nested more than 2000 deep, or
+  with more than 65,536 sequential non-literal nodes, are syntax errors.
+  V8 handles millions of group iterations because its backtrack stack is on
+  the heap; a bytecode matcher that does the same is the main follow-up in
+  [PLAN.md](PLAN.md). The `*String` helpers report either limit as "no
+  match"; use `ExecUTF16` where the difference matters.
+- **`font/sfnt`** stops loading a composite glyph after 4096 components or
+  262,144 segments, and a CFF charstring after 65,536 operators.
+- **`net/url`**, **`net/idna`**, **`net/psl`** and the **`unicode`** packages
+  are linear in the input: megabyte data URLs, domains with a hundred
+  thousand labels and thousands of combining marks on one character are all
+  covered by tests.
+- **`net/hpack`** and **`net/qpack`** take a maximum string or table size
+  from the caller. **`image/sixel`** takes a maximum side.
+- **`compress/brotli`** and **`compress/zstd`** do not limit output size.
+  `Decode` returns everything in memory; use `NewReader` and stop reading
+  when you have enough.
+
+## Known gaps
+
+- `font/sfnt`: no CFF2 outlines, no font variations, no GSUB (ligatures and
+  complex-script shaping). WOFF and WOFF2 must be unwrapped first.
+- `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
+  punctuation; there is no dictionary breaker.
+- `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
+  dynamic table. `net/ssh` is a client only and has no port forwarding.
+- `compress/*` are decoders only.
+- `sys/ffi` has never run on real hardware.
+
+[PLAN.md](PLAN.md) tracks what comes next: `image/webp`, `font/woff2` and
+the regex bytecode matcher.
+
+## Testing
+
+```
+go test ./...
+go vet ./... && GOARCH=386 go vet ./... && GOOS=darwin go vet ./...
+```
+
+Everything is checked on linux/amd64 and vetted for 386, arm64 and darwin.
+`-race` needs cgo and is not used.
+
+How each area was verified beyond its unit tests:
+
+| Area | Checked against |
+|---|---|
+| `unicode/norm`, `segment`, `linebreak`, `bidi` | The official Unicode 17 conformance files (NormalizationTest, GraphemeBreakTest, WordBreakTest, SentenceBreakTest, LineBreakTest, BidiTest, BidiCharacterTest), zero failures. |
+| `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
+| `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
+| `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. |
+| `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
+| `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
+| `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
+| `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |
+| `net/quic`, `net/http3` | A real aioquic server, including runs through a relay that drops 15% of datagrams. |
+
+The SSH and HTTP/3 interop tests need a reference server and skip unless
+`SSH_TEST_ADDR` or `H3_TEST_ADDR` is set.
+[internal/interop/README.md](internal/interop/README.md) explains how to run
+them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
+and `net/http3` is low, because there is no in-process server yet.
+
+Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
+brotli, zstd, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+regex, textenc, norm, segment, linebreak and bidi.
+
+## Regenerating data
+
+Unicode tables are generated from the Unicode Character Database:
+
+```
+internal/ucd/fetch.sh /tmp/ucd          # downloads UCD 17.0.0 from the GitHub mirrors
+cd unicode/norm && go run gen.go -ucd /tmp/ucd
+```
+
+Do the same in each package that has a `gen.go` (`unicode/*`, `net/idna`,
+`text/regex`, `text/textenc`). The Public Suffix List is refreshed with the
+`curl` command at the top of `net/psl/psl.go`.
+
+## Working on radlib-go
+
+- Put a new package under the domain it belongs to. Add a domain directory
+  only when nothing fits.
+- Keep to the rules at the top: standard library and radlib-go only, no cgo.
+- A package that implements a standard ships that standard's test suite in
+  its `testdata` and passes all of it.
+- Anything that reads untrusted bytes gets a fuzz target and a look at how
+  it behaves on a megabyte of the worst input you can think of.
+- Before pushing: `gofmt`, `go vet ./...`, `GOARCH=386 go vet ./...`,
+  `GOOS=darwin go vet ./...` and `go test ./...`. Work goes straight to
+  `main`; `git pull --rebase` first.
+# radlib-go
+
+A general-purpose Go library written from scratch. Every package depends on
+the Go standard library and on other radlib-go packages, and on nothing else.
+
+```
+go get git.radon.win/radon/radlib-go
+```
+
+The repository is private. Set `GOPRIVATE=git.radon.win` and give git
+credentials for the host (for example a `~/.netrc` entry) before `go get`.
+It needs Go 1.24 or newer.
+
+## Rules
+
+These hold for every package and are checked before each push.
+
+- **No cgo.** Everything builds with `CGO_ENABLED=0`.
+- **No external dependencies.** `go.mod` has no `require` lines.
+- **General purpose only.** Code specific to one program lives in that
+  program. [radui-go](https://git.radon.win/radon/radui-go) (the UI toolkit)
+  and niton (the browser engines) import this module; nothing here knows
+  about them.
+- **Hostile input is expected.** Parsers and decoders return errors on
+  malformed input and never panic. Work and stack use are bounded where an
+  input could otherwise make them explode (see [Limits](#limits)).
+- **Conformance over cleverness.** Where a standard publishes a test suite,
+  the package passes all of it, and the suite is in the package's tests.
+
+## Packages
+
+Packages are grouped by domain. Nothing lives at the top level.
+
+### compress
+
+| Package | What it does |
+|---|---|
+| `compress/brotli` | Brotli decoder (RFC 7932). `Decode` and a streaming `NewReader`. |
+| `compress/zstd` | Zstandard decoder (RFC 8878). No dictionaries. |
+
+### crypto
+
+| Package | What it does |
+|---|---|
+| `crypto/chacha20poly1305` | ChaCha20 and the ChaCha20-Poly1305 AEAD (RFC 8439) as a `cipher.AEAD`, plus raw `XORKeyStream` and `Poly1305` for protocols such as SSH that use them separately. |
+| `crypto/md4` | MD4 (RFC 1320). Broken; here only because NTLM needs it. |
+| `crypto/ocsp` | Parses and verifies OCSP responses (RFC 6960), such as stapled ones. |
+| `crypto/pkcs8` | Decrypts password-protected private keys: PKCS#8 PBES2 (PBKDF2 with AES-CBC or 3DES-CBC) and legacy OpenSSL PEM encryption. scrypt and PBES1 are rejected with a clear error. |
+| `crypto/pkcs12` | Reads `.p12`/`.pfx` files: key, certificate and CA chain, in both the OpenSSL 3 layout and the legacy 3DES/RC2 one. |
+
+### net
+
+| Package | What it does |
+|---|---|
+| `net/url` | The WHATWG URL Standard: the parser, serializer and setters browsers use, and `application/x-www-form-urlencoded`. Not the same as the standard library's RFC 3986 `net/url`. |
+| `net/idna` | UTS #46 internationalized domain names, with `Lookup` and `WHATWG` profiles. |
+| `net/punycode` | Punycode (RFC 3492). |
+| `net/psl` | Public Suffix List: public suffix and registrable domain (eTLD+1). The list is embedded. |
+| `net/mimesniff` | The WHATWG MIME Sniffing Standard: MIME type parsing and content sniffing. |
+| `net/dnsmsg` | Builds DNS queries and parses answers, enough for a stub resolver such as DNS-over-HTTPS. |
+| `net/hpack` | HPACK header compression for HTTP/2 (RFC 7541), and the integer and Huffman primitives QPACK shares. |
+| `net/qpack` | QPACK field sections for HTTP/3 (RFC 9204), static table only. |
+| `net/quic` | QUIC version 1 client (RFC 9000, 9001, 9002) on the standard library's `crypto/tls` QUIC support. |
+| `net/http3` | HTTP/3 client (RFC 9114) over `net/quic`. Header order is preserved both ways. |
+| `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
+| `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
+| `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
+
+### text
+
+| Package | What it does |
+|---|---|
+| `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders. |
+| `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 17 properties and set operations. |
+| `text/atom` | String interning: names become small integers that compare with `==`. |
+
+### unicode
+
+All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
+
+| Package | What it does |
+|---|---|
+| `unicode/norm` | Normalization forms NFC, NFD, NFKC, NFKD (UAX #15). |
+| `unicode/segment` | Grapheme cluster, word and sentence boundaries (UAX #29). |
+| `unicode/linebreak` | Line break opportunities (UAX #14). |
+| `unicode/bidi` | The Bidirectional Algorithm (UAX #9): levels and visual reordering. |
+| `unicode/width` | Terminal cell width of characters, grapheme clusters and strings. |
+
+### font
+
+| Package | What it does |
+|---|---|
+| `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. |
+| `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
+
+### image
+
+| Package | What it does |
+|---|---|
+| `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
+
+### sys
+
+| Package | Platform | What it does |
+|---|---|---|
+| `sys/memfd` | Linux | Anonymous memory files (`memfd_create`) mapped into the process, for sharing pages with another process such as a Wayland compositor. |
+| `sys/dbus` | Unix | Minimal D-Bus client: authenticate, call methods, emit and receive signals, answer calls. Bodies are built by hand, not by reflection. |
+| `sys/ffi` | macOS | Calls C functions in system libraries without cgo. It compiles and links for arm64 and amd64 but **has not yet been run on a Mac**. |
+
+### internal
+
+`internal/rtable`, `internal/ucd` and `internal/utf8g` are the range tables,
+Unicode Character Database reader and UTF-8 helpers the `unicode` packages
+share. `internal/interop` holds two Python reference servers used only for
+interop testing (see [Testing](#testing)).
+
+## Examples
+
+### URLs, domains and sites
+
+```go
+u, err := url.Parse("HTTP://EXAMPLE.com:80/a/../b c?q=1#top")
+fmt.Println(u)            // http://example.com/b%20c?q=1#top
+fmt.Println(u.Origin())   // http://example.com
+fmt.Println(u.Hostname()) // example.com
+
+rel, _ := u.Resolve("../img/logo.png")
+fmt.Println(rel) // http://example.com/img/logo.png
+
+a, _ := idna.WHATWG.ToASCII("bücher.example")
+fmt.Println(a) // xn--bcher-kva.example
+
+site, _ := psl.RegistrableDomain("www.news.bbc.co.uk")
+fmt.Println(site) // bbc.co.uk
+```
+
+### Regular expressions
+
+Patterns and flags are JavaScript's. Offsets from `ExecUTF16` are UTF-16 code
+units, as in a JavaScript engine; the `*String` helpers take UTF-8 and return
+byte offsets.
+
+```go
+re := regex.MustCompile(`(?<year>\d{4})-(?<month>\d{2})`, "u")
+fmt.Println(re.FindStringSubmatch("released 2026-12")) // [2026-12 2026 12]
+
+// Bound the work of a pattern you did not write.
+evil := regex.MustCompile(`(a+)+$`, "")
+evil.BacktrackLimit = 1_000_000
+fmt.Println(evil.MatchString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!")) // false, promptly
+```
+
+### Text encodings
+
+```go
+enc := textenc.Lookup("latin1") // a label, as in a Content-Type charset
+fmt.Println(enc.Name())         // windows-1252
+fmt.Println(enc.DecodeString([]byte{0x93, 'h', 'i', 0x94})) // “hi”
+
+sjis, _ := textenc.Lookup("shift_jis").EncodeString("日本語", textenc.Fatal)
+fmt.Printf("% x\n", sjis) // 93 fa 96 7b 8c ea
+```
+
+`Encoding.NewDecoder` gives a streaming decoder for input that arrives in
+pieces, and `textenc.Decode` applies the standard's BOM sniffing first.
+
+### Unicode
+
+```go
+s := "e\u0301 👨\u200d👩\u200d👧 שלום" // decomposed é, a ZWJ family, Hebrew
+fmt.Println(strings.HasPrefix(norm.NFC.String(s), "\u00e9")) // true: composed to one code point
+fmt.Println(segment.GraphemeCount(s))                         // 8
+fmt.Println(width.String("日本語 ok"))                           // 9 terminal cells
+
+for seg := range linebreak.Segments("The quick brown fox.\nNext line") {
+	fmt.Printf("%q %v\n", seg.Text, seg.Mandatory)
+}
+// "The " false, "quick " false, "brown " false, "fox.\n" true, "Next " false, "line" true
+
+text := "abc שלום 123"
+res := bidi.Resolve(text, bidi.Auto)
+for _, run := range res.VisualRuns(0, len(text)) { // one line, left to right on screen
+	fmt.Println(run.Start, run.End, run.RTL())
+}
+// 0 4 false, 13 16 false, 4 13 true
+```
+
+### Fonts
+
+```go
+fonts := sysfont.Scan() // scans the font directories; call once and keep it
+f, ok := sysfont.Match(fonts, sysfont.SansSerif(), 400, false)
+
+data, _ := os.ReadFile(f.Path)
+col, _ := sfnt.ParseCollection(data)
+font, _ := col.Font(f.Index)
+
+var o sfnt.Outline // reuse across glyphs
+g := font.GlyphIndex('A')
+font.LoadGlyph(g, &o) // MoveTo, LineTo, QuadTo, CubicTo in font units, y up
+adv, _ := font.GlyphAdvance(g)
+kern := font.Kern(g, font.GlyphIndex('V'))
+```
+
+`sfnt.ReadInfo` reads just a font's names and style from an `io.ReaderAt`,
+which is what `sysfont.Scan` uses to get through hundreds of files quickly.
+
+### Decompression
+
+```go
+switch resp.Header.Get("Content-Encoding") {
+case "br":
+	body = brotli.NewReader(body)
+case "zstd":
+	body = zstd.NewReader(body)
+}
+```
+
+### Content sniffing
+
+```go
+mimesniff.Sniff(first1445Bytes, "", mimesniff.Options{}) // "image/png" for PNG bytes
+
+mt, _ := mimesniff.ParseMIMEType(`Text/HTML; Charset="utf-8"`)
+fmt.Println(mt.Essence(), mt) // text/html text/html;charset=utf-8
+```
+
+### SSH and SFTP
+
+```go
+conn, _ := net.Dial("tcp", "example.com:22")
+known, _ := ssh.LoadKnownHosts(os.ExpandEnv("$HOME/.ssh/known_hosts"))
+pem, _ := os.ReadFile(os.ExpandEnv("$HOME/.ssh/id_ed25519"))
+key, _ := ssh.ParsePrivateKey(pem, nil) // pass a passphrase for an encrypted key
+
+client, err := ssh.NewClient(conn, "example.com:22", &ssh.ClientConfig{
+	User: "josh",
+	Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
+	HostKeyCallback: func(host string, _ net.Addr, k ssh.PublicKey) error {
+		return known.Check(host, 22, k)
+	},
+})
+defer client.Close()
+
+// Run a command.
+sess, _ := client.OpenSession()
+sess.Exec("uname -a")
+io.Copy(os.Stdout, sess)
+status, _ := sess.Wait()
+
+// Transfer a file.
+ch, _ := client.OpenSession()
+ch.Subsystem("sftp")
+ftp, _ := sftp.NewClient(ch)
+defer ftp.Close()
+h, _ := ftp.Open("/etc/hostname", sftp.FlagRead, nil)
+defer ftp.CloseHandle(h)
+ftp.Download(h, 0, -1, os.Stdout)
+```
+
+Supported: key exchange `curve25519-sha256`, `ecdh-sha2-nistp256/384/521`,
+`diffie-hellman-group14-sha256`, `group16-sha512` and `group14-sha1`;
+ciphers `chacha20-poly1305@openssh.com`, `aes128/256-gcm@openssh.com` and
+`aes128/192/256-ctr`; MACs `hmac-sha2-256/512` (plain and `-etm`) and
+`hmac-sha1`; host keys and user keys Ed25519, ECDSA and RSA (`rsa-sha2-256`
+and `-512`). Authentication is by public key, password,
+keyboard-interactive or an agent (`ssh.DialAgent`). `ParsePrivateKey` reads
+OpenSSH, PKCS#1, SEC1 and PKCS#8 keys, plain and encrypted. Host key checks
+return `KeyUnknownError` or `KeyMismatchError` so a caller can prompt.
+
+### HTTP/3
+
+```go
+pc, _ := net.Dial("udp", "example.com:443")
+qc, err := quic.Dial(ctx, pc, &tls.Config{ServerName: "example.com", NextProtos: []string{"h3"}}, nil)
+cc, err := http3.NewClientConn(ctx, qc)
+defer cc.Close()
+
+resp, err := cc.RoundTrip(ctx, &http3.Request{Fields: []http3.HeaderField{
+	{Name: ":method", Value: "GET"}, {Name: ":scheme", Value: "https"},
+	{Name: ":authority", Value: "example.com"}, {Name: ":path", Value: "/"},
+	{Name: "user-agent", Value: "radlib-go"},
+}})
+defer resp.Body.Close()
+fmt.Println(resp.Status)
+io.Copy(os.Stdout, resp.Body)
+```
+
+The request is a list of fields in wire order, pseudo-headers first, so the
+caller decides exactly what is sent and in what order.
+
+### D-Bus
+
+```go
+bus, err := dbus.Dial() // the session bus
+defer bus.Close()
+bus.Call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+	"org.freedesktop.Notifications", "Notify", "susssasa{sv}i", func(m *dbus.Msg) {
+		m.Str("radlib-go") // app name
+		m.U32(0)           // replaces id
+		m.Str("")          // icon
+		m.Str("Build finished")
+		m.Str("All tests pass.")
+		m.Array(4, func() {}) // actions
+		m.Array(8, func() {}) // hints
+		m.U32(5000)           // timeout in ms
+	}, true)
+```
+
+### Shared memory
+
+```go
+f, err := memfd.Create("framebuffer", width*height*4)
+defer f.Close()
+copy(f.Data, pixels) // f.FD can be sent to another process, which maps the same pages
+```
+
+## Limits
+
+Where an input could make the work or the stack grow without bound, the
+package stops and returns an error instead.
+
+- **`text/regex`** matches by backtracking, as JavaScript requires, so a
+  pattern can take exponential time. Set `Regexp.BacktrackLimit` to bound it;
+  `Exec` then returns `ErrBacktrackLimit`. Stack use is always bounded: the
+  matcher recurses once per iteration of a repeated *group*, and returns
+  `ErrStackLimit` after about 260,000 nested iterations of something like
+  `(?:a|b)*`. Repeats of a single character or class (`.*`, `[^"]*`) and
+  literals loop and have no limit. Patterns nested more than 2000 deep, or
+  with more than 65,536 sequential non-literal nodes, are syntax errors.
+  V8 handles millions of group iterations because its backtrack stack is on
+  the heap; a bytecode matcher that does the same is the main follow-up in
+  [PLAN.md](PLAN.md). The `*String` helpers report either limit as "no
+  match"; use `ExecUTF16` where the difference matters.
+- **`font/sfnt`** stops loading a composite glyph after 4096 components or
+  262,144 segments, and a CFF charstring after 65,536 operators.
+- **`net/url`**, **`net/idna`**, **`net/psl`** and the **`unicode`** packages
+  are linear in the input: megabyte data URLs, domains with a hundred
+  thousand labels and thousands of combining marks on one character are all
+  covered by tests.
+- **`net/hpack`** and **`net/qpack`** take a maximum string or table size
+  from the caller. **`image/sixel`** takes a maximum side.
+- **`compress/brotli`** and **`compress/zstd`** do not limit output size.
+  `Decode` returns everything in memory; use `NewReader` and stop reading
+  when you have enough.
+
+## Known gaps
+
+- `font/sfnt`: no CFF2 outlines, no font variations, no GSUB (ligatures and
+  complex-script shaping). WOFF and WOFF2 must be unwrapped first.
+- `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
+  punctuation; there is no dictionary breaker.
+- `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
+  dynamic table. `net/ssh` is a client only and has no port forwarding.
+- `compress/*` are decoders only.
+- `sys/ffi` has never run on real hardware.
+
+[PLAN.md](PLAN.md) tracks what comes next: `image/webp`, `font/woff2` and
+the regex bytecode matcher.
+
+## Testing
+
+```
+go test ./...
+go vet ./... && GOARCH=386 go vet ./... && GOOS=darwin go vet ./...
+```
+
+Everything is checked on linux/amd64 and vetted for 386, arm64 and darwin.
+`-race` needs cgo and is not used.
+
+How each area was verified beyond its unit tests:
+
+| Area | Checked against |
+|---|---|
+| `unicode/norm`, `segment`, `linebreak`, `bidi` | The official Unicode 17 conformance files (NormalizationTest, GraphemeBreakTest, WordBreakTest, SentenceBreakTest, LineBreakTest, BidiTest, BidiCharacterTest), zero failures. |
+| `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
+| `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
+| `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. |
+| `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
+| `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
+| `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
+| `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |
+| `net/quic`, `net/http3` | A real aioquic server, including runs through a relay that drops 15% of datagrams. |
+
+The SSH and HTTP/3 interop tests need a reference server and skip unless
+`SSH_TEST_ADDR` or `H3_TEST_ADDR` is set.
+[internal/interop/README.md](internal/interop/README.md) explains how to run
+them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
+and `net/http3` is low, because there is no in-process server yet.
+
+Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
+brotli, zstd, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+regex, textenc, norm, segment, linebreak and bidi.
+
+## Regenerating data
+
+Unicode tables are generated from the Unicode Character Database:
+
+```
+internal/ucd/fetch.sh /tmp/ucd          # downloads UCD 17.0.0 from the GitHub mirrors
+cd unicode/norm && go run gen.go -ucd /tmp/ucd
+```
+
+Do the same in each package that has a `gen.go` (`unicode/*`, `net/idna`,
+`text/regex`, `text/textenc`). The Public Suffix List is refreshed with the
+`curl` command at the top of `net/psl/psl.go`.
+
+## Working on radlib-go
+
+- Put a new package under the domain it belongs to. Add a domain directory
+  only when nothing fits.
+- Keep to the rules at the top: standard library and radlib-go only, no cgo.
+- A package that implements a standard ships that standard's test suite in
+  its `testdata` and passes all of it.
+- Anything that reads untrusted bytes gets a fuzz target and a look at how
+  it behaves on a megabyte of the worst input you can think of.
+- Before pushing: `gofmt`, `go vet ./...`, `GOARCH=386 go vet ./...`,
+  `GOOS=darwin go vet ./...` and `go test ./...`. Work goes straight to
+  `main`; `git pull --rebase` first.
+# radlib-go
+
+A general-purpose Go library written from scratch. Every package depends on
+the Go standard library and on other radlib-go packages, and on nothing else.
+
+```
+go get git.radon.win/radon/radlib-go
+```
+
+The repository is private. Set `GOPRIVATE=git.radon.win` and give git
+credentials for the host (for example a `~/.netrc` entry) before `go get`.
+It needs Go 1.24 or newer.
+
+## Rules
+
+These hold for every package and are checked before each push.
+
+- **No cgo.** Everything builds with `CGO_ENABLED=0`.
+- **No external dependencies.** `go.mod` has no `require` lines.
+- **General purpose only.** Code specific to one program lives in that
+  program. [radui-go](https://git.radon.win/radon/radui-go) (the UI toolkit)
+  and niton (the browser engines) import this module; nothing here knows
+  about them.
+- **Hostile input is expected.** Parsers and decoders return errors on
+  malformed input and never panic. Work and stack use are bounded where an
+  input could otherwise make them explode (see [Limits](#limits)).
+- **Conformance over cleverness.** Where a standard publishes a test suite,
+  the package passes all of it, and the suite is in the package's tests.
+
+## Packages
+
+Packages are grouped by domain. Nothing lives at the top level.
+
+### compress
+
+| Package | What it does |
+|---|---|
+| `compress/brotli` | Brotli decoder (RFC 7932). `Decode` and a streaming `NewReader`. |
+| `compress/zstd` | Zstandard decoder (RFC 8878). No dictionaries. |
+
+### crypto
+
+| Package | What it does |
+|---|---|
+| `crypto/chacha20poly1305` | ChaCha20 and the ChaCha20-Poly1305 AEAD (RFC 8439) as a `cipher.AEAD`, plus raw `XORKeyStream` and `Poly1305` for protocols such as SSH that use them separately. |
+| `crypto/md4` | MD4 (RFC 1320). Broken; here only because NTLM needs it. |
+| `crypto/ocsp` | Parses and verifies OCSP responses (RFC 6960), such as stapled ones. |
+| `crypto/pkcs8` | Decrypts password-protected private keys: PKCS#8 PBES2 (PBKDF2 with AES-CBC or 3DES-CBC) and legacy OpenSSL PEM encryption. scrypt and PBES1 are rejected with a clear error. |
+| `crypto/pkcs12` | Reads `.p12`/`.pfx` files: key, certificate and CA chain, in both the OpenSSL 3 layout and the legacy 3DES/RC2 one. |
+
+### net
+
+| Package | What it does |
+|---|---|
+| `net/url` | The WHATWG URL Standard: the parser, serializer and setters browsers use, and `application/x-www-form-urlencoded`. Not the same as the standard library's RFC 3986 `net/url`. |
+| `net/idna` | UTS #46 internationalized domain names, with `Lookup` and `WHATWG` profiles. |
+| `net/punycode` | Punycode (RFC 3492). |
+| `net/psl` | Public Suffix List: public suffix and registrable domain (eTLD+1). The list is embedded. |
+| `net/mimesniff` | The WHATWG MIME Sniffing Standard: MIME type parsing and content sniffing. |
+| `net/dnsmsg` | Builds DNS queries and parses answers, enough for a stub resolver such as DNS-over-HTTPS. |
+| `net/hpack` | HPACK header compression for HTTP/2 (RFC 7541), and the integer and Huffman primitives QPACK shares. |
+| `net/qpack` | QPACK field sections for HTTP/3 (RFC 9204), static table only. |
+| `net/quic` | QUIC version 1 client (RFC 9000, 9001, 9002) on the standard library's `crypto/tls` QUIC support. |
+| `net/http3` | HTTP/3 client (RFC 9114) over `net/quic`. Header order is preserved both ways. |
+| `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
+| `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
+| `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
+
+### text
+
+| Package | What it does |
+|---|---|
+| `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders. |
+| `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 17 properties and set operations. |
+| `text/atom` | String interning: names become small integers that compare with `==`. |
+
+### unicode
+
+All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
+
+| Package | What it does |
+|---|---|
+| `unicode/norm` | Normalization forms NFC, NFD, NFKC, NFKD (UAX #15). |
+| `unicode/segment` | Grapheme cluster, word and sentence boundaries (UAX #29). |
+| `unicode/linebreak` | Line break opportunities (UAX #14). |
+| `unicode/bidi` | The Bidirectional Algorithm (UAX #9): levels and visual reordering. |
+| `unicode/width` | Terminal cell width of characters, grapheme clusters and strings. |
+
+### font
+
+| Package | What it does |
+|---|---|
+| `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. |
+| `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
+
+### image
+
+| Package | What it does |
+|---|---|
+| `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
+
+### sys
+
+| Package | Platform | What it does |
+|---|---|---|
+| `sys/memfd` | Linux | Anonymous memory files (`memfd_create`) mapped into the process, for sharing pages with another process such as a Wayland compositor. |
+| `sys/dbus` | Unix | Minimal D-Bus client: authenticate, call methods, emit and receive signals, answer calls. Bodies are built by hand, not by reflection. |
+| `sys/ffi` | macOS | Calls C functions in system libraries without cgo. It compiles and links for arm64 and amd64 but **has not yet been run on a Mac**. |
+
+### internal
+
+`internal/rtable`, `internal/ucd` and `internal/utf8g` are the range tables,
+Unicode Character Database reader and UTF-8 helpers the `unicode` packages
+share. `internal/interop` holds two Python reference servers used only for
+interop testing (see [Testing](#testing)).
+
+## Examples
+
+### URLs, domains and sites
+
+```go
+u, err := url.Parse("HTTP://EXAMPLE.com:80/a/../b c?q=1#top")
+fmt.Println(u)            // http://example.com/b%20c?q=1#top
+fmt.Println(u.Origin())   // http://example.com
+fmt.Println(u.Hostname()) // example.com
+
+rel, _ := u.Resolve("../img/logo.png")
+fmt.Println(rel) // http://example.com/img/logo.png
+
+a, _ := idna.WHATWG.ToASCII("bücher.example")
+fmt.Println(a) // xn--bcher-kva.example
+
+site, _ := psl.RegistrableDomain("www.news.bbc.co.uk")
+fmt.Println(site) // bbc.co.uk
+```
+
+### Regular expressions
+
+Patterns and flags are JavaScript's. Offsets from `ExecUTF16` are UTF-16 code
+units, as in a JavaScript engine; the `*String` helpers take UTF-8 and return
+byte offsets.
+
+```go
+re := regex.MustCompile(`(?<year>\d{4})-(?<month>\d{2})`, "u")
+fmt.Println(re.FindStringSubmatch("released 2026-12")) // [2026-12 2026 12]
+
+// Bound the work of a pattern you did not write.
+evil := regex.MustCompile(`(a+)+$`, "")
+evil.BacktrackLimit = 1_000_000
+fmt.Println(evil.MatchString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!")) // false, promptly
+```
+
+### Text encodings
+
+```go
+enc := textenc.Lookup("latin1") // a label, as in a Content-Type charset
+fmt.Println(enc.Name())         // windows-1252
+fmt.Println(enc.DecodeString([]byte{0x93, 'h', 'i', 0x94})) // “hi”
+
+sjis, _ := textenc.Lookup("shift_jis").EncodeString("日本語", textenc.Fatal)
+fmt.Printf("% x\n", sjis) // 93 fa 96 7b 8c ea
+```
+
+`Encoding.NewDecoder` gives a streaming decoder for input that arrives in
+pieces, and `textenc.Decode` applies the standard's BOM sniffing first.
+
+### Unicode
+
+```go
+s := "e\u0301 👨\u200d👩\u200d👧 שלום" // decomposed é, a ZWJ family, Hebrew
+fmt.Println(strings.HasPrefix(norm.NFC.String(s), "\u00e9")) // true: composed to one code point
+fmt.Println(segment.GraphemeCount(s))                         // 8
+fmt.Println(width.String("日本語 ok"))                           // 9 terminal cells
+
+for seg := range linebreak.Segments("The quick brown fox.\nNext line") {
+	fmt.Printf("%q %v\n", seg.Text, seg.Mandatory)
+}
+// "The " false, "quick " false, "brown " false, "fox.\n" true, "Next " false, "line" true
+
+text := "abc שלום 123"
+res := bidi.Resolve(text, bidi.Auto)
+for _, run := range res.VisualRuns(0, len(text)) { // one line, left to right on screen
+	fmt.Println(run.Start, run.End, run.RTL())
+}
+// 0 4 false, 13 16 false, 4 13 true
+```
+
+### Fonts
+
+```go
+fonts := sysfont.Scan() // scans the font directories; call once and keep it
+f, ok := sysfont.Match(fonts, sysfont.SansSerif(), 400, false)
+
+data, _ := os.ReadFile(f.Path)
+col, _ := sfnt.ParseCollection(data)
+font, _ := col.Font(f.Index)
+
+var o sfnt.Outline // reuse across glyphs
+g := font.GlyphIndex('A')
+font.LoadGlyph(g, &o) // MoveTo, LineTo, QuadTo, CubicTo in font units, y up
+adv, _ := font.GlyphAdvance(g)
+kern := font.Kern(g, font.GlyphIndex('V'))
+```
+
+`sfnt.ReadInfo` reads just a font's names and style from an `io.ReaderAt`,
+which is what `sysfont.Scan` uses to get through hundreds of files quickly.
+
+### Decompression
+
+```go
+switch resp.Header.Get("Content-Encoding") {
+case "br":
+	body = brotli.NewReader(body)
+case "zstd":
+	body = zstd.NewReader(body)
+}
+```
+
+### Content sniffing
+
+```go
+mimesniff.Sniff(first1445Bytes, "", mimesniff.Options{}) // "image/png" for PNG bytes
+
+mt, _ := mimesniff.ParseMIMEType(`Text/HTML; Charset="utf-8"`)
+fmt.Println(mt.Essence(), mt) // text/html text/html;charset=utf-8
+```
+
+### SSH and SFTP
+
+```go
+conn, _ := net.Dial("tcp", "example.com:22")
+known, _ := ssh.LoadKnownHosts(os.ExpandEnv("$HOME/.ssh/known_hosts"))
+pem, _ := os.ReadFile(os.ExpandEnv("$HOME/.ssh/id_ed25519"))
+key, _ := ssh.ParsePrivateKey(pem, nil) // pass a passphrase for an encrypted key
+
+client, err := ssh.NewClient(conn, "example.com:22", &ssh.ClientConfig{
+	User: "josh",
+	Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
+	HostKeyCallback: func(host string, _ net.Addr, k ssh.PublicKey) error {
+		return known.Check(host, 22, k)
+	},
+})
+defer client.Close()
+
+// Run a command.
+sess, _ := client.OpenSession()
+sess.Exec("uname -a")
+io.Copy(os.Stdout, sess)
+status, _ := sess.Wait()
+
+// Transfer a file.
+ch, _ := client.OpenSession()
+ch.Subsystem("sftp")
+ftp, _ := sftp.NewClient(ch)
+defer ftp.Close()
+h, _ := ftp.Open("/etc/hostname", sftp.FlagRead, nil)
+defer ftp.CloseHandle(h)
+ftp.Download(h, 0, -1, os.Stdout)
+```
+
+Supported: key exchange `curve25519-sha256`, `ecdh-sha2-nistp256/384/521`,
+`diffie-hellman-group14-sha256`, `group16-sha512` and `group14-sha1`;
+ciphers `chacha20-poly1305@openssh.com`, `aes128/256-gcm@openssh.com` and
+`aes128/192/256-ctr`; MACs `hmac-sha2-256/512` (plain and `-etm`) and
+`hmac-sha1`; host keys and user keys Ed25519, ECDSA and RSA (`rsa-sha2-256`
+and `-512`). Authentication is by public key, password,
+keyboard-interactive or an agent (`ssh.DialAgent`). `ParsePrivateKey` reads
+OpenSSH, PKCS#1, SEC1 and PKCS#8 keys, plain and encrypted. Host key checks
+return `KeyUnknownError` or `KeyMismatchError` so a caller can prompt.
+
+### HTTP/3
+
+```go
+pc, _ := net.Dial("udp", "example.com:443")
+qc, err := quic.Dial(ctx, pc, &tls.Config{ServerName: "example.com", NextProtos: []string{"h3"}}, nil)
+cc, err := http3.NewClientConn(ctx, qc)
+defer cc.Close()
+
+resp, err := cc.RoundTrip(ctx, &http3.Request{Fields: []http3.HeaderField{
+	{Name: ":method", Value: "GET"}, {Name: ":scheme", Value: "https"},
+	{Name: ":authority", Value: "example.com"}, {Name: ":path", Value: "/"},
+	{Name: "user-agent", Value: "radlib-go"},
+}})
+defer resp.Body.Close()
+fmt.Println(resp.Status)
+io.Copy(os.Stdout, resp.Body)
+```
+
+The request is a list of fields in wire order, pseudo-headers first, so the
+caller decides exactly what is sent and in what order.
+
+### D-Bus
+
+```go
+bus, err := dbus.Dial() // the session bus
+defer bus.Close()
+bus.Call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+	"org.freedesktop.Notifications", "Notify", "susssasa{sv}i", func(m *dbus.Msg) {
+		m.Str("radlib-go") // app name
+		m.U32(0)           // replaces id
+		m.Str("")          // icon
+		m.Str("Build finished")
+		m.Str("All tests pass.")
+		m.Array(4, func() {}) // actions
+		m.Array(8, func() {}) // hints
+		m.U32(5000)           // timeout in ms
+	}, true)
+```
+
+### Shared memory
+
+```go
+f, err := memfd.Create("framebuffer", width*height*4)
+defer f.Close()
+copy(f.Data, pixels) // f.FD can be sent to another process, which maps the same pages
+```
+
+## Limits
+
+Where an input could make the work or the stack grow without bound, the
+package stops and returns an error instead.
+
+- **`text/regex`** matches by backtracking, as JavaScript requires, so a
+  pattern can take exponential time. Set `Regexp.BacktrackLimit` to bound it;
+  `Exec` then returns `ErrBacktrackLimit`. Stack use is always bounded: the
+  matcher recurses once per iteration of a repeated *group*, and returns
+  `ErrStackLimit` after about 260,000 nested iterations of something like
+  `(?:a|b)*`. Repeats of a single character or class (`.*`, `[^"]*`) and
+  literals loop and have no limit. Patterns nested more than 2000 deep, or
+  with more than 65,536 sequential non-literal nodes, are syntax errors.
+  V8 handles millions of group iterations because its backtrack stack is on
+  the heap; a bytecode matcher that does the same is the main follow-up in
+  [PLAN.md](PLAN.md). The `*String` helpers report either limit as "no
+  match"; use `ExecUTF16` where the difference matters.
+- **`font/sfnt`** stops loading a composite glyph after 4096 components or
+  262,144 segments, and a CFF charstring after 65,536 operators.
+- **`net/url`**, **`net/idna`**, **`net/psl`** and the **`unicode`** packages
+  are linear in the input: megabyte data URLs, domains with a hundred
+  thousand labels and thousands of combining marks on one character are all
+  covered by tests.
+- **`net/hpack`** and **`net/qpack`** take a maximum string or table size
+  from the caller. **`image/sixel`** takes a maximum side.
+- **`compress/brotli`** and **`compress/zstd`** do not limit output size.
+  `Decode` returns everything in memory; use `NewReader` and stop reading
+  when you have enough.
+
+## Known gaps
+
+- `font/sfnt`: no CFF2 outlines, no font variations, no GSUB (ligatures and
+  complex-script shaping). WOFF and WOFF2 must be unwrapped first.
+- `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
+  punctuation; there is no dictionary breaker.
+- `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
+  dynamic table. `net/ssh` is a client only and has no port forwarding.
+- `compress/*` are decoders only.
+- `sys/ffi` has never run on real hardware.
+
+[PLAN.md](PLAN.md) tracks what comes next: `image/webp`, `font/woff2` and
+the regex bytecode matcher.
+
+## Testing
+
+```
+go test ./...
+go vet ./... && GOARCH=386 go vet ./... && GOOS=darwin go vet ./...
+```
+
+Everything is checked on linux/amd64 and vetted for 386, arm64 and darwin.
+`-race` needs cgo and is not used.
+
+How each area was verified beyond its unit tests:
+
+| Area | Checked against |
+|---|---|
+| `unicode/norm`, `segment`, `linebreak`, `bidi` | The official Unicode 17 conformance files (NormalizationTest, GraphemeBreakTest, WordBreakTest, SentenceBreakTest, LineBreakTest, BidiTest, BidiCharacterTest), zero failures. |
+| `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
+| `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
+| `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. |
+| `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
+| `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
+| `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
+| `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |
+| `net/quic`, `net/http3` | A real aioquic server, including runs through a relay that drops 15% of datagrams. |
+
+The SSH and HTTP/3 interop tests need a reference server and skip unless
+`SSH_TEST_ADDR` or `H3_TEST_ADDR` is set.
+[internal/interop/README.md](internal/interop/README.md) explains how to run
+them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
+and `net/http3` is low, because there is no in-process server yet.
+
+Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
+brotli, zstd, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+regex, textenc, norm, segment, linebreak and bidi.
+
+## Regenerating data
+
+Unicode tables are generated from the Unicode Character Database:
+
+```
+internal/ucd/fetch.sh /tmp/ucd          # downloads UCD 17.0.0 from the GitHub mirrors
+cd unicode/norm && go run gen.go -ucd /tmp/ucd
+```
+
+Do the same in each package that has a `gen.go` (`unicode/*`, `net/idna`,
+`text/regex`, `text/textenc`). The Public Suffix List is refreshed with the
+`curl` command at the top of `net/psl/psl.go`.
+
+## Working on radlib-go
+
+- Put a new package under the domain it belongs to. Add a domain directory
+  only when nothing fits.
+- Keep to the rules at the top: standard library and radlib-go only, no cgo.
+- A package that implements a standard ships that standard's test suite in
+  its `testdata` and passes all of it.
+- Anything that reads untrusted bytes gets a fuzz target and a look at how
+  it behaves on a megabyte of the worst input you can think of.
+- Before pushing: `gofmt`, `go vet ./...`, `GOARCH=386 go vet ./...`,
+  `GOOS=darwin go vet ./...` and `go test ./...`. Work goes straight to
+  `main`; `git pull --rebase` first.
+# radlib-go
+
+A general-purpose Go library written from scratch. Every package depends on
+the Go standard library and on other radlib-go packages, and on nothing else.
+
+```
+go get git.radon.win/radon/radlib-go
+```
+
+The repository is private. Set `GOPRIVATE=git.radon.win` and give git
+credentials for the host (for example a `~/.netrc` entry) before `go get`.
+It needs Go 1.24 or newer.
+
+## Rules
+
+These hold for every package and are checked before each push.
+
+- **No cgo.** Everything builds with `CGO_ENABLED=0`.
+- **No external dependencies.** `go.mod` has no `require` lines.
+- **General purpose only.** Code specific to one program lives in that
+  program. [radui-go](https://git.radon.win/radon/radui-go) (the UI toolkit)
+  and niton (the browser engines) import this module; nothing here knows
+  about them.
+- **Hostile input is expected.** Parsers and decoders return errors on
+  malformed input and never panic. Work and stack use are bounded where an
+  input could otherwise make them explode (see [Limits](#limits)).
+- **Conformance over cleverness.** Where a standard publishes a test suite,
+  the package passes all of it, and the suite is in the package's tests.
+
+## Packages
+
+Packages are grouped by domain. Nothing lives at the top level.
+
+### compress
+
+| Package | What it does |
+|---|---|
+| `compress/brotli` | Brotli decoder (RFC 7932). `Decode` and a streaming `NewReader`. |
+| `compress/zstd` | Zstandard decoder (RFC 8878). No dictionaries. |
+
+### crypto
+
+| Package | What it does |
+|---|---|
+| `crypto/chacha20poly1305` | ChaCha20 and the ChaCha20-Poly1305 AEAD (RFC 8439) as a `cipher.AEAD`, plus raw `XORKeyStream` and `Poly1305` for protocols such as SSH that use them separately. |
+| `crypto/md4` | MD4 (RFC 1320). Broken; here only because NTLM needs it. |
+| `crypto/ocsp` | Parses and verifies OCSP responses (RFC 6960), such as stapled ones. |
+| `crypto/pkcs8` | Decrypts password-protected private keys: PKCS#8 PBES2 (PBKDF2 with AES-CBC or 3DES-CBC) and legacy OpenSSL PEM encryption. scrypt and PBES1 are rejected with a clear error. |
+| `crypto/pkcs12` | Reads `.p12`/`.pfx` files: key, certificate and CA chain, in both the OpenSSL 3 layout and the legacy 3DES/RC2 one. |
+
+### net
+
+| Package | What it does |
+|---|---|
+| `net/url` | The WHATWG URL Standard: the parser, serializer and setters browsers use, and `application/x-www-form-urlencoded`. Not the same as the standard library's RFC 3986 `net/url`. |
+| `net/idna` | UTS #46 internationalized domain names, with `Lookup` and `WHATWG` profiles. |
+| `net/punycode` | Punycode (RFC 3492). |
+| `net/psl` | Public Suffix List: public suffix and registrable domain (eTLD+1). The list is embedded. |
+| `net/mimesniff` | The WHATWG MIME Sniffing Standard: MIME type parsing and content sniffing. |
+| `net/dnsmsg` | Builds DNS queries and parses answers, enough for a stub resolver such as DNS-over-HTTPS. |
+| `net/hpack` | HPACK header compression for HTTP/2 (RFC 7541), and the integer and Huffman primitives QPACK shares. |
+| `net/qpack` | QPACK field sections for HTTP/3 (RFC 9204), static table only. |
+| `net/quic` | QUIC version 1 client (RFC 9000, 9001, 9002) on the standard library's `crypto/tls` QUIC support. |
+| `net/http3` | HTTP/3 client (RFC 9114) over `net/quic`. Header order is preserved both ways. |
+| `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
+| `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
+| `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
+
+### text
+
+| Package | What it does |
+|---|---|
+| `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders. |
+| `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 17 properties and set operations. |
+| `text/atom` | String interning: names become small integers that compare with `==`. |
+
+### unicode
+
+All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
+
+| Package | What it does |
+|---|---|
+| `unicode/norm` | Normalization forms NFC, NFD, NFKC, NFKD (UAX #15). |
+| `unicode/segment` | Grapheme cluster, word and sentence boundaries (UAX #29). |
+| `unicode/linebreak` | Line break opportunities (UAX #14). |
+| `unicode/bidi` | The Bidirectional Algorithm (UAX #9): levels and visual reordering. |
+| `unicode/width` | Terminal cell width of characters, grapheme clusters and strings. |
+
+### font
+
+| Package | What it does |
+|---|---|
+| `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. |
+| `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
+
+### image
+
+| Package | What it does |
+|---|---|
+| `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
+
+### sys
+
+| Package | Platform | What it does |
+|---|---|---|
+| `sys/memfd` | Linux | Anonymous memory files (`memfd_create`) mapped into the process, for sharing pages with another process such as a Wayland compositor. |
+| `sys/dbus` | Unix | Minimal D-Bus client: authenticate, call methods, emit and receive signals, answer calls. Bodies are built by hand, not by reflection. |
+| `sys/ffi` | macOS | Calls C functions in system libraries without cgo. It compiles and links for arm64 and amd64 but **has not yet been run on a Mac**. |
+
+### internal
+
+`internal/rtable`, `internal/ucd` and `internal/utf8g` are the range tables,
+Unicode Character Database reader and UTF-8 helpers the `unicode` packages
+share. `internal/interop` holds two Python reference servers used only for
+interop testing (see [Testing](#testing)).
+
+## Examples
+
+### URLs, domains and sites
+
+```go
+u, err := url.Parse("HTTP://EXAMPLE.com:80/a/../b c?q=1#top")
+fmt.Println(u)            // http://example.com/b%20c?q=1#top
+fmt.Println(u.Origin())   // http://example.com
+fmt.Println(u.Hostname()) // example.com
+
+rel, _ := u.Resolve("../img/logo.png")
+fmt.Println(rel) // http://example.com/img/logo.png
+
+a, _ := idna.WHATWG.ToASCII("bücher.example")
+fmt.Println(a) // xn--bcher-kva.example
+
+site, _ := psl.RegistrableDomain("www.news.bbc.co.uk")
+fmt.Println(site) // bbc.co.uk
+```
+
+### Regular expressions
+
+Patterns and flags are JavaScript's. Offsets from `ExecUTF16` are UTF-16 code
+units, as in a JavaScript engine; the `*String` helpers take UTF-8 and return
+byte offsets.
+
+```go
+re := regex.MustCompile(`(?<year>\d{4})-(?<month>\d{2})`, "u")
+fmt.Println(re.FindStringSubmatch("released 2026-12")) // [2026-12 2026 12]
+
+// Bound the work of a pattern you did not write.
+evil := regex.MustCompile(`(a+)+$`, "")
+evil.BacktrackLimit = 1_000_000
+fmt.Println(evil.MatchString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!")) // false, promptly
+```
+
+### Text encodings
+
+```go
+enc := textenc.Lookup("latin1") // a label, as in a Content-Type charset
+fmt.Println(enc.Name())         // windows-1252
+fmt.Println(enc.DecodeString([]byte{0x93, 'h', 'i', 0x94})) // “hi”
+
+sjis, _ := textenc.Lookup("shift_jis").EncodeString("日本語", textenc.Fatal)
+fmt.Printf("% x\n", sjis) // 93 fa 96 7b 8c ea
+```
+
+`Encoding.NewDecoder` gives a streaming decoder for input that arrives in
+pieces, and `textenc.Decode` applies the standard's BOM sniffing first.
+
+### Unicode
+
+```go
+s := "e\u0301 👨\u200d👩\u200d👧 שלום" // decomposed é, a ZWJ family, Hebrew
+fmt.Println(strings.HasPrefix(norm.NFC.String(s), "\u00e9")) // true: composed to one code point
+fmt.Println(segment.GraphemeCount(s))                         // 8
+fmt.Println(width.String("日本語 ok"))                           // 9 terminal cells
+
+for seg := range linebreak.Segments("The quick brown fox.\nNext line") {
+	fmt.Printf("%q %v\n", seg.Text, seg.Mandatory)
+}
+// "The " false, "quick " false, "brown " false, "fox.\n" true, "Next " false, "line" true
+
+text := "abc שלום 123"
+res := bidi.Resolve(text, bidi.Auto)
+for _, run := range res.VisualRuns(0, len(text)) { // one line, left to right on screen
+	fmt.Println(run.Start, run.End, run.RTL())
+}
+// 0 4 false, 13 16 false, 4 13 true
+```
+
+### Fonts
+
+```go
+fonts := sysfont.Scan() // scans the font directories; call once and keep it
+f, ok := sysfont.Match(fonts, sysfont.SansSerif(), 400, false)
+
+data, _ := os.ReadFile(f.Path)
+col, _ := sfnt.ParseCollection(data)
+font, _ := col.Font(f.Index)
+
+var o sfnt.Outline // reuse across glyphs
+g := font.GlyphIndex('A')
+font.LoadGlyph(g, &o) // MoveTo, LineTo, QuadTo, CubicTo in font units, y up
+adv, _ := font.GlyphAdvance(g)
+kern := font.Kern(g, font.GlyphIndex('V'))
+```
+
+`sfnt.ReadInfo` reads just a font's names and style from an `io.ReaderAt`,
+which is what `sysfont.Scan` uses to get through hundreds of files quickly.
+
+### Decompression
+
+```go
+switch resp.Header.Get("Content-Encoding") {
+case "br":
+	body = brotli.NewReader(body)
+case "zstd":
+	body = zstd.NewReader(body)
+}
+```
+
+### Content sniffing
+
+```go
+mimesniff.Sniff(first1445Bytes, "", mimesniff.Options{}) // "image/png" for PNG bytes
+
+mt, _ := mimesniff.ParseMIMEType(`Text/HTML; Charset="utf-8"`)
+fmt.Println(mt.Essence(), mt) // text/html text/html;charset=utf-8
+```
+
+### SSH and SFTP
+
+```go
+conn, _ := net.Dial("tcp", "example.com:22")
+known, _ := ssh.LoadKnownHosts(os.ExpandEnv("$HOME/.ssh/known_hosts"))
+pem, _ := os.ReadFile(os.ExpandEnv("$HOME/.ssh/id_ed25519"))
+key, _ := ssh.ParsePrivateKey(pem, nil) // pass a passphrase for an encrypted key
+
+client, err := ssh.NewClient(conn, "example.com:22", &ssh.ClientConfig{
+	User: "josh",
+	Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
+	HostKeyCallback: func(host string, _ net.Addr, k ssh.PublicKey) error {
+		return known.Check(host, 22, k)
+	},
+})
+defer client.Close()
+
+// Run a command.
+sess, _ := client.OpenSession()
+sess.Exec("uname -a")
+io.Copy(os.Stdout, sess)
+status, _ := sess.Wait()
+
+// Transfer a file.
+ch, _ := client.OpenSession()
+ch.Subsystem("sftp")
+ftp, _ := sftp.NewClient(ch)
+defer ftp.Close()
+h, _ := ftp.Open("/etc/hostname", sftp.FlagRead, nil)
+defer ftp.CloseHandle(h)
+ftp.Download(h, 0, -1, os.Stdout)
+```
+
+Supported: key exchange `curve25519-sha256`, `ecdh-sha2-nistp256/384/521`,
+`diffie-hellman-group14-sha256`, `group16-sha512` and `group14-sha1`;
+ciphers `chacha20-poly1305@openssh.com`, `aes128/256-gcm@openssh.com` and
+`aes128/192/256-ctr`; MACs `hmac-sha2-256/512` (plain and `-etm`) and
+`hmac-sha1`; host keys and user keys Ed25519, ECDSA and RSA (`rsa-sha2-256`
+and `-512`). Authentication is by public key, password,
+keyboard-interactive or an agent (`ssh.DialAgent`). `ParsePrivateKey` reads
+OpenSSH, PKCS#1, SEC1 and PKCS#8 keys, plain and encrypted. Host key checks
+return `KeyUnknownError` or `KeyMismatchError` so a caller can prompt.
+
+### HTTP/3
+
+```go
+pc, _ := net.Dial("udp", "example.com:443")
+qc, err := quic.Dial(ctx, pc, &tls.Config{ServerName: "example.com", NextProtos: []string{"h3"}}, nil)
+cc, err := http3.NewClientConn(ctx, qc)
+defer cc.Close()
+
+resp, err := cc.RoundTrip(ctx, &http3.Request{Fields: []http3.HeaderField{
+	{Name: ":method", Value: "GET"}, {Name: ":scheme", Value: "https"},
+	{Name: ":authority", Value: "example.com"}, {Name: ":path", Value: "/"},
+	{Name: "user-agent", Value: "radlib-go"},
+}})
+defer resp.Body.Close()
+fmt.Println(resp.Status)
+io.Copy(os.Stdout, resp.Body)
+```
+
+The request is a list of fields in wire order, pseudo-headers first, so the
+caller decides exactly what is sent and in what order.
+
+### D-Bus
+
+```go
+bus, err := dbus.Dial() // the session bus
+defer bus.Close()
+bus.Call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+	"org.freedesktop.Notifications", "Notify", "susssasa{sv}i", func(m *dbus.Msg) {
+		m.Str("radlib-go") // app name
+		m.U32(0)           // replaces id
+		m.Str("")          // icon
+		m.Str("Build finished")
+		m.Str("All tests pass.")
+		m.Array(4, func() {}) // actions
+		m.Array(8, func() {}) // hints
+		m.U32(5000)           // timeout in ms
+	}, true)
+```
+
+### Shared memory
+
+```go
+f, err := memfd.Create("framebuffer", width*height*4)
+defer f.Close()
+copy(f.Data, pixels) // f.FD can be sent to another process, which maps the same pages
+```
+
+## Limits
+
+Where an input could make the work or the stack grow without bound, the
+package stops and returns an error instead.
+
+- **`text/regex`** matches by backtracking, as JavaScript requires, so a
+  pattern can take exponential time. Set `Regexp.BacktrackLimit` to bound it;
+  `Exec` then returns `ErrBacktrackLimit`. Stack use is always bounded: the
+  matcher recurses once per iteration of a repeated *group*, and returns
+  `ErrStackLimit` after about 260,000 nested iterations of something like
+  `(?:a|b)*`. Repeats of a single character or class (`.*`, `[^"]*`) and
+  literals loop and have no limit. Patterns nested more than 2000 deep, or
+  with more than 65,536 sequential non-literal nodes, are syntax errors.
+  V8 handles millions of group iterations because its backtrack stack is on
+  the heap; a bytecode matcher that does the same is the main follow-up in
+  [PLAN.md](PLAN.md). The `*String` helpers report either limit as "no
+  match"; use `ExecUTF16` where the difference matters.
+- **`font/sfnt`** stops loading a composite glyph after 4096 components or
+  262,144 segments, and a CFF charstring after 65,536 operators.
+- **`net/url`**, **`net/idna`**, **`net/psl`** and the **`unicode`** packages
+  are linear in the input: megabyte data URLs, domains with a hundred
+  thousand labels and thousands of combining marks on one character are all
+  covered by tests.
+- **`net/hpack`** and **`net/qpack`** take a maximum string or table size
+  from the caller. **`image/sixel`** takes a maximum side.
+- **`compress/brotli`** and **`compress/zstd`** do not limit output size.
+  `Decode` returns everything in memory; use `NewReader` and stop reading
+  when you have enough.
+
+## Known gaps
+
+- `font/sfnt`: no CFF2 outlines, no font variations, no GSUB (ligatures and
+  complex-script shaping). WOFF and WOFF2 must be unwrapped first.
+- `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
+  punctuation; there is no dictionary breaker.
+- `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
+  dynamic table. `net/ssh` is a client only and has no port forwarding.
+- `compress/*` are decoders only.
+- `sys/ffi` has never run on real hardware.
+
+[PLAN.md](PLAN.md) tracks what comes next: `image/webp`, `font/woff2` and
+the regex bytecode matcher.
+
+## Testing
+
+```
+go test ./...
+go vet ./... && GOARCH=386 go vet ./... && GOOS=darwin go vet ./...
+```
+
+Everything is checked on linux/amd64 and vetted for 386, arm64 and darwin.
+`-race` needs cgo and is not used.
+
+How each area was verified beyond its unit tests:
+
+| Area | Checked against |
+|---|---|
+| `unicode/norm`, `segment`, `linebreak`, `bidi` | The official Unicode 17 conformance files (NormalizationTest, GraphemeBreakTest, WordBreakTest, SentenceBreakTest, LineBreakTest, BidiTest, BidiCharacterTest), zero failures. |
+| `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
+| `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
+| `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. |
+| `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
+| `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
+| `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
+| `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |
+| `net/quic`, `net/http3` | A real aioquic server, including runs through a relay that drops 15% of datagrams. |
+
+The SSH and HTTP/3 interop tests need a reference server and skip unless
+`SSH_TEST_ADDR` or `H3_TEST_ADDR` is set.
+[internal/interop/README.md](internal/interop/README.md) explains how to run
+them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
+and `net/http3` is low, because there is no in-process server yet.
+
+Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
+brotli, zstd, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+regex, textenc, norm, segment, linebreak and bidi.
+
+## Regenerating data
+
+Unicode tables are generated from the Unicode Character Database:
+
+```
+internal/ucd/fetch.sh /tmp/ucd          # downloads UCD 17.0.0 from the GitHub mirrors
+cd unicode/norm && go run gen.go -ucd /tmp/ucd
+```
+
+Do the same in each package that has a `gen.go` (`unicode/*`, `net/idna`,
+`text/regex`, `text/textenc`). The Public Suffix List is refreshed with the
+`curl` command at the top of `net/psl/psl.go`.
+
+## Working on radlib-go
+
+- Put a new package under the domain it belongs to. Add a domain directory
+  only when nothing fits.
+- Keep to the rules at the top: standard library and radlib-go only, no cgo.
+- A package that implements a standard ships that standard's test suite in
+  its `testdata` and passes all of it.
+- Anything that reads untrusted bytes gets a fuzz target and a look at how
+  it behaves on a megabyte of the worst input you can think of.
+- Before pushing: `gofmt`, `go vet ./...`, `GOARCH=386 go vet ./...`,
+  `GOOS=darwin go vet ./...` and `go test ./...`. Work goes straight to
+  `main`; `git pull --rebase` first.
+# radlib-go
+
+A general-purpose Go library written from scratch. Every package depends on
+the Go standard library and on other radlib-go packages, and on nothing else.
+
+```
+go get git.radon.win/radon/radlib-go
+```
+
+The repository is private. Set `GOPRIVATE=git.radon.win` and give git
+credentials for the host (for example a `~/.netrc` entry) before `go get`.
+It needs Go 1.24 or newer.
+
+## Rules
+
+These hold for every package and are checked before each push.
+
+- **No cgo.** Everything builds with `CGO_ENABLED=0`.
+- **No external dependencies.** `go.mod` has no `require` lines.
+- **General purpose only.** Code specific to one program lives in that
+  program. [radui-go](https://git.radon.win/radon/radui-go) (the UI toolkit)
+  and niton (the browser engines) import this module; nothing here knows
+  about them.
+- **Hostile input is expected.** Parsers and decoders return errors on
+  malformed input and never panic. Work and stack use are bounded where an
+  input could otherwise make them explode (see [Limits](#limits)).
+- **Conformance over cleverness.** Where a standard publishes a test suite,
+  the package passes all of it, and the suite is in the package's tests.
+
+## Packages
+
+Packages are grouped by domain. Nothing lives at the top level.
+
+### compress
+
+| Package | What it does |
+|---|---|
+| `compress/brotli` | Brotli decoder (RFC 7932). `Decode` and a streaming `NewReader`. |
+| `compress/zstd` | Zstandard decoder (RFC 8878). No dictionaries. |
+
+### crypto
+
+| Package | What it does |
+|---|---|
+| `crypto/chacha20poly1305` | ChaCha20 and the ChaCha20-Poly1305 AEAD (RFC 8439) as a `cipher.AEAD`, plus raw `XORKeyStream` and `Poly1305` for protocols such as SSH that use them separately. |
+| `crypto/md4` | MD4 (RFC 1320). Broken; here only because NTLM needs it. |
+| `crypto/ocsp` | Parses and verifies OCSP responses (RFC 6960), such as stapled ones. |
+| `crypto/pkcs8` | Decrypts password-protected private keys: PKCS#8 PBES2 (PBKDF2 with AES-CBC or 3DES-CBC) and legacy OpenSSL PEM encryption. scrypt and PBES1 are rejected with a clear error. |
+| `crypto/pkcs12` | Reads `.p12`/`.pfx` files: key, certificate and CA chain, in both the OpenSSL 3 layout and the legacy 3DES/RC2 one. |
+
+### net
+
+| Package | What it does |
+|---|---|
+| `net/url` | The WHATWG URL Standard: the parser, serializer and setters browsers use, and `application/x-www-form-urlencoded`. Not the same as the standard library's RFC 3986 `net/url`. |
+| `net/idna` | UTS #46 internationalized domain names, with `Lookup` and `WHATWG` profiles. |
+| `net/punycode` | Punycode (RFC 3492). |
+| `net/psl` | Public Suffix List: public suffix and registrable domain (eTLD+1). The list is embedded. |
+| `net/mimesniff` | The WHATWG MIME Sniffing Standard: MIME type parsing and content sniffing. |
+| `net/dnsmsg` | Builds DNS queries and parses answers, enough for a stub resolver such as DNS-over-HTTPS. |
+| `net/hpack` | HPACK header compression for HTTP/2 (RFC 7541), and the integer and Huffman primitives QPACK shares. |
+| `net/qpack` | QPACK field sections for HTTP/3 (RFC 9204), static table only. |
+| `net/quic` | QUIC version 1 client (RFC 9000, 9001, 9002) on the standard library's `crypto/tls` QUIC support. |
+| `net/http3` | HTTP/3 client (RFC 9114) over `net/quic`. Header order is preserved both ways. |
+| `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
+| `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
+| `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
+
+### text
+
+| Package | What it does |
+|---|---|
+| `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders. |
+| `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 17 properties and set operations. |
+| `text/atom` | String interning: names become small integers that compare with `==`. |
+
+### unicode
+
+All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
+
+| Package | What it does |
+|---|---|
+| `unicode/norm` | Normalization forms NFC, NFD, NFKC, NFKD (UAX #15). |
+| `unicode/segment` | Grapheme cluster, word and sentence boundaries (UAX #29). |
+| `unicode/linebreak` | Line break opportunities (UAX #14). |
+| `unicode/bidi` | The Bidirectional Algorithm (UAX #9): levels and visual reordering. |
+| `unicode/width` | Terminal cell width of characters, grapheme clusters and strings. |
+
+### font
+
+| Package | What it does |
+|---|---|
+| `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. |
+| `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
+
+### image
+
+| Package | What it does |
+|---|---|
+| `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
+
+### sys
+
+| Package | Platform | What it does |
+|---|---|---|
+| `sys/memfd` | Linux | Anonymous memory files (`memfd_create`) mapped into the process, for sharing pages with another process such as a Wayland compositor. |
+| `sys/dbus` | Unix | Minimal D-Bus client: authenticate, call methods, emit and receive signals, answer calls. Bodies are built by hand, not by reflection. |
+| `sys/ffi` | macOS | Calls C functions in system libraries without cgo. It compiles and links for arm64 and amd64 but **has not yet been run on a Mac**. |
+
+### internal
+
+`internal/rtable`, `internal/ucd` and `internal/utf8g` are the range tables,
+Unicode Character Database reader and UTF-8 helpers the `unicode` packages
+share. `internal/interop` holds two Python reference servers used only for
+interop testing (see [Testing](#testing)).
+
+## Examples
+
+### URLs, domains and sites
+
+```go
+u, err := url.Parse("HTTP://EXAMPLE.com:80/a/../b c?q=1#top")
+fmt.Println(u)            // http://example.com/b%20c?q=1#top
+fmt.Println(u.Origin())   // http://example.com
+fmt.Println(u.Hostname()) // example.com
+
+rel, _ := u.Resolve("../img/logo.png")
+fmt.Println(rel) // http://example.com/img/logo.png
+
+a, _ := idna.WHATWG.ToASCII("bücher.example")
+fmt.Println(a) // xn--bcher-kva.example
+
+site, _ := psl.RegistrableDomain("www.news.bbc.co.uk")
+fmt.Println(site) // bbc.co.uk
+```
+
+### Regular expressions
+
+Patterns and flags are JavaScript's. Offsets from `ExecUTF16` are UTF-16 code
+units, as in a JavaScript engine; the `*String` helpers take UTF-8 and return
+byte offsets.
+
+```go
+re := regex.MustCompile(`(?<year>\d{4})-(?<month>\d{2})`, "u")
+fmt.Println(re.FindStringSubmatch("released 2026-12")) // [2026-12 2026 12]
+
+// Bound the work of a pattern you did not write.
+evil := regex.MustCompile(`(a+)+$`, "")
+evil.BacktrackLimit = 1_000_000
+fmt.Println(evil.MatchString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!")) // false, promptly
+```
+
+### Text encodings
+
+```go
+enc := textenc.Lookup("latin1") // a label, as in a Content-Type charset
+fmt.Println(enc.Name())         // windows-1252
+fmt.Println(enc.DecodeString([]byte{0x93, 'h', 'i', 0x94})) // “hi”
+
+sjis, _ := textenc.Lookup("shift_jis").EncodeString("日本語", textenc.Fatal)
+fmt.Printf("% x\n", sjis) // 93 fa 96 7b 8c ea
+```
+
+`Encoding.NewDecoder` gives a streaming decoder for input that arrives in
+pieces, and `textenc.Decode` applies the standard's BOM sniffing first.
+
+### Unicode
+
+```go
+s := "e\u0301 👨\u200d👩\u200d👧 שלום" // decomposed é, a ZWJ family, Hebrew
+fmt.Println(strings.HasPrefix(norm.NFC.String(s), "\u00e9")) // true: composed to one code point
+fmt.Println(segment.GraphemeCount(s))                         // 8
+fmt.Println(width.String("日本語 ok"))                           // 9 terminal cells
+
+for seg := range linebreak.Segments("The quick brown fox.\nNext line") {
+	fmt.Printf("%q %v\n", seg.Text, seg.Mandatory)
+}
+// "The " false, "quick " false, "brown " false, "fox.\n" true, "Next " false, "line" true
+
+text := "abc שלום 123"
+res := bidi.Resolve(text, bidi.Auto)
+for _, run := range res.VisualRuns(0, len(text)) { // one line, left to right on screen
+	fmt.Println(run.Start, run.End, run.RTL())
+}
+// 0 4 false, 13 16 false, 4 13 true
+```
+
+### Fonts
+
+```go
+fonts := sysfont.Scan() // scans the font directories; call once and keep it
+f, ok := sysfont.Match(fonts, sysfont.SansSerif(), 400, false)
+
+data, _ := os.ReadFile(f.Path)
+col, _ := sfnt.ParseCollection(data)
+font, _ := col.Font(f.Index)
+
+var o sfnt.Outline // reuse across glyphs
+g := font.GlyphIndex('A')
+font.LoadGlyph(g, &o) // MoveTo, LineTo, QuadTo, CubicTo in font units, y up
+adv, _ := font.GlyphAdvance(g)
+kern := font.Kern(g, font.GlyphIndex('V'))
+```
+
+`sfnt.ReadInfo` reads just a font's names and style from an `io.ReaderAt`,
+which is what `sysfont.Scan` uses to get through hundreds of files quickly.
+
+### Decompression
+
+```go
+switch resp.Header.Get("Content-Encoding") {
+case "br":
+	body = brotli.NewReader(body)
+case "zstd":
+	body = zstd.NewReader(body)
+}
+```
+
+### Content sniffing
+
+```go
+mimesniff.Sniff(first1445Bytes, "", mimesniff.Options{}) // "image/png" for PNG bytes
+
+mt, _ := mimesniff.ParseMIMEType(`Text/HTML; Charset="utf-8"`)
+fmt.Println(mt.Essence(), mt) // text/html text/html;charset=utf-8
+```
+
+### SSH and SFTP
+
+```go
+conn, _ := net.Dial("tcp", "example.com:22")
+known, _ := ssh.LoadKnownHosts(os.ExpandEnv("$HOME/.ssh/known_hosts"))
+pem, _ := os.ReadFile(os.ExpandEnv("$HOME/.ssh/id_ed25519"))
+key, _ := ssh.ParsePrivateKey(pem, nil) // pass a passphrase for an encrypted key
+
+client, err := ssh.NewClient(conn, "example.com:22", &ssh.ClientConfig{
+	User: "josh",
+	Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
+	HostKeyCallback: func(host string, _ net.Addr, k ssh.PublicKey) error {
+		return known.Check(host, 22, k)
+	},
+})
+defer client.Close()
+
+// Run a command.
+sess, _ := client.OpenSession()
+sess.Exec("uname -a")
+io.Copy(os.Stdout, sess)
+status, _ := sess.Wait()
+
+// Transfer a file.
+ch, _ := client.OpenSession()
+ch.Subsystem("sftp")
+ftp, _ := sftp.NewClient(ch)
+defer ftp.Close()
+h, _ := ftp.Open("/etc/hostname", sftp.FlagRead, nil)
+defer ftp.CloseHandle(h)
+ftp.Download(h, 0, -1, os.Stdout)
+```
+
+Supported: key exchange `curve25519-sha256`, `ecdh-sha2-nistp256/384/521`,
+`diffie-hellman-group14-sha256`, `group16-sha512` and `group14-sha1`;
+ciphers `chacha20-poly1305@openssh.com`, `aes128/256-gcm@openssh.com` and
+`aes128/192/256-ctr`; MACs `hmac-sha2-256/512` (plain and `-etm`) and
+`hmac-sha1`; host keys and user keys Ed25519, ECDSA and RSA (`rsa-sha2-256`
+and `-512`). Authentication is by public key, password,
+keyboard-interactive or an agent (`ssh.DialAgent`). `ParsePrivateKey` reads
+OpenSSH, PKCS#1, SEC1 and PKCS#8 keys, plain and encrypted. Host key checks
+return `KeyUnknownError` or `KeyMismatchError` so a caller can prompt.
+
+### HTTP/3
+
+```go
+pc, _ := net.Dial("udp", "example.com:443")
+qc, err := quic.Dial(ctx, pc, &tls.Config{ServerName: "example.com", NextProtos: []string{"h3"}}, nil)
+cc, err := http3.NewClientConn(ctx, qc)
+defer cc.Close()
+
+resp, err := cc.RoundTrip(ctx, &http3.Request{Fields: []http3.HeaderField{
+	{Name: ":method", Value: "GET"}, {Name: ":scheme", Value: "https"},
+	{Name: ":authority", Value: "example.com"}, {Name: ":path", Value: "/"},
+	{Name: "user-agent", Value: "radlib-go"},
+}})
+defer resp.Body.Close()
+fmt.Println(resp.Status)
+io.Copy(os.Stdout, resp.Body)
+```
+
+The request is a list of fields in wire order, pseudo-headers first, so the
+caller decides exactly what is sent and in what order.
+
+### D-Bus
+
+```go
+bus, err := dbus.Dial() // the session bus
+defer bus.Close()
+bus.Call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+	"org.freedesktop.Notifications", "Notify", "susssasa{sv}i", func(m *dbus.Msg) {
+		m.Str("radlib-go") // app name
+		m.U32(0)           // replaces id
+		m.Str("")          // icon
+		m.Str("Build finished")
+		m.Str("All tests pass.")
+		m.Array(4, func() {}) // actions
+		m.Array(8, func() {}) // hints
+		m.U32(5000)           // timeout in ms
+	}, true)
+```
+
+### Shared memory
+
+```go
+f, err := memfd.Create("framebuffer", width*height*4)
+defer f.Close()
+copy(f.Data, pixels) // f.FD can be sent to another process, which maps the same pages
+```
+
+## Limits
+
+Where an input could make the work or the stack grow without bound, the
+package stops and returns an error instead.
+
+- **`text/regex`** matches by backtracking, as JavaScript requires, so a
+  pattern can take exponential time. Set `Regexp.BacktrackLimit` to bound it;
+  `Exec` then returns `ErrBacktrackLimit`. Stack use is always bounded: the
+  matcher recurses once per iteration of a repeated *group*, and returns
+  `ErrStackLimit` after about 260,000 nested iterations of something like
+  `(?:a|b)*`. Repeats of a single character or class (`.*`, `[^"]*`) and
+  literals loop and have no limit. Patterns nested more than 2000 deep, or
+  with more than 65,536 sequential non-literal nodes, are syntax errors.
+  V8 handles millions of group iterations because its backtrack stack is on
+  the heap; a bytecode matcher that does the same is the main follow-up in
+  [PLAN.md](PLAN.md). The `*String` helpers report either limit as "no
+  match"; use `ExecUTF16` where the difference matters.
+- **`font/sfnt`** stops loading a composite glyph after 4096 components or
+  262,144 segments, and a CFF charstring after 65,536 operators.
+- **`net/url`**, **`net/idna`**, **`net/psl`** and the **`unicode`** packages
+  are linear in the input: megabyte data URLs, domains with a hundred
+  thousand labels and thousands of combining marks on one character are all
+  covered by tests.
+- **`net/hpack`** and **`net/qpack`** take a maximum string or table size
+  from the caller. **`image/sixel`** takes a maximum side.
+- **`compress/brotli`** and **`compress/zstd`** do not limit output size.
+  `Decode` returns everything in memory; use `NewReader` and stop reading
+  when you have enough.
+
+## Known gaps
+
+- `font/sfnt`: no CFF2 outlines, no font variations, no GSUB (ligatures and
+  complex-script shaping). WOFF and WOFF2 must be unwrapped first.
+- `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
+  punctuation; there is no dictionary breaker.
+- `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
+  dynamic table. `net/ssh` is a client only and has no port forwarding.
+- `compress/*` are decoders only.
+- `sys/ffi` has never run on real hardware.
+
+[PLAN.md](PLAN.md) tracks what comes next: `image/webp`, `font/woff2` and
+the regex bytecode matcher.
+
+## Testing
+
+```
+go test ./...
+go vet ./... && GOARCH=386 go vet ./... && GOOS=darwin go vet ./...
+```
+
+Everything is checked on linux/amd64 and vetted for 386, arm64 and darwin.
+`-race` needs cgo and is not used.
+
+How each area was verified beyond its unit tests:
+
+| Area | Checked against |
+|---|---|
+| `unicode/norm`, `segment`, `linebreak`, `bidi` | The official Unicode 17 conformance files (NormalizationTest, GraphemeBreakTest, WordBreakTest, SentenceBreakTest, LineBreakTest, BidiTest, BidiCharacterTest), zero failures. |
+| `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
+| `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
+| `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. |
+| `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
+| `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
+| `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
+| `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |
+| `net/quic`, `net/http3` | A real aioquic server, including runs through a relay that drops 15% of datagrams. |
+
+The SSH and HTTP/3 interop tests need a reference server and skip unless
+`SSH_TEST_ADDR` or `H3_TEST_ADDR` is set.
+[internal/interop/README.md](internal/interop/README.md) explains how to run
+them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
+and `net/http3` is low, because there is no in-process server yet.
+
+Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
+brotli, zstd, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+regex, textenc, norm, segment, linebreak and bidi.
+
+## Regenerating data
+
+Unicode tables are generated from the Unicode Character Database:
+
+```
+internal/ucd/fetch.sh /tmp/ucd          # downloads UCD 17.0.0 from the GitHub mirrors
+cd unicode/norm && go run gen.go -ucd /tmp/ucd
+```
+
+Do the same in each package that has a `gen.go` (`unicode/*`, `net/idna`,
+`text/regex`, `text/textenc`). The Public Suffix List is refreshed with the
+`curl` command at the top of `net/psl/psl.go`.
+
+## Working on radlib-go
+
+- Put a new package under the domain it belongs to. Add a domain directory
+  only when nothing fits.
+- Keep to the rules at the top: standard library and radlib-go only, no cgo.
+- A package that implements a standard ships that standard's test suite in
+  its `testdata` and passes all of it.
+- Anything that reads untrusted bytes gets a fuzz target and a look at how
+  it behaves on a megabyte of the worst input you can think of.
+- Before pushing: `gofmt`, `go vet ./...`, `GOARCH=386 go vet ./...`,
+  `GOOS=darwin go vet ./...` and `go test ./...`. Work goes straight to
+  `main`; `git pull --rebase` first.
+# radlib-go
+
+A general-purpose Go library written from scratch. Every package depends on
+the Go standard library and on other radlib-go packages, and on nothing else.
+
+```
+go get git.radon.win/radon/radlib-go
+```
+
+The repository is private. Set `GOPRIVATE=git.radon.win` and give git
+credentials for the host (for example a `~/.netrc` entry) before `go get`.
+It needs Go 1.24 or newer.
+
+## Rules
+
+These hold for every package and are checked before each push.
+
+- **No cgo.** Everything builds with `CGO_ENABLED=0`.
+- **No external dependencies.** `go.mod` has no `require` lines.
+- **General purpose only.** Code specific to one program lives in that
+  program. [radui-go](https://git.radon.win/radon/radui-go) (the UI toolkit)
+  and niton (the browser engines) import this module; nothing here knows
+  about them.
+- **Hostile input is expected.** Parsers and decoders return errors on
+  malformed input and never panic. Work and stack use are bounded where an
+  input could otherwise make them explode (see [Limits](#limits)).
+- **Conformance over cleverness.** Where a standard publishes a test suite,
+  the package passes all of it, and the suite is in the package's tests.
+
+## Packages
+
+Packages are grouped by domain. Nothing lives at the top level.
+
+### compress
+
+| Package | What it does |
+|---|---|
+| `compress/brotli` | Brotli decoder (RFC 7932). `Decode` and a streaming `NewReader`. |
+| `compress/zstd` | Zstandard decoder (RFC 8878). No dictionaries. |
+
+### crypto
+
+| Package | What it does |
+|---|---|
+| `crypto/chacha20poly1305` | ChaCha20 and the ChaCha20-Poly1305 AEAD (RFC 8439) as a `cipher.AEAD`, plus raw `XORKeyStream` and `Poly1305` for protocols such as SSH that use them separately. |
+| `crypto/md4` | MD4 (RFC 1320). Broken; here only because NTLM needs it. |
+| `crypto/ocsp` | Parses and verifies OCSP responses (RFC 6960), such as stapled ones. |
+| `crypto/pkcs8` | Decrypts password-protected private keys: PKCS#8 PBES2 (PBKDF2 with AES-CBC or 3DES-CBC) and legacy OpenSSL PEM encryption. scrypt and PBES1 are rejected with a clear error. |
+| `crypto/pkcs12` | Reads `.p12`/`.pfx` files: key, certificate and CA chain, in both the OpenSSL 3 layout and the legacy 3DES/RC2 one. |
+
+### net
+
+| Package | What it does |
+|---|---|
+| `net/url` | The WHATWG URL Standard: the parser, serializer and setters browsers use, and `application/x-www-form-urlencoded`. Not the same as the standard library's RFC 3986 `net/url`. |
+| `net/idna` | UTS #46 internationalized domain names, with `Lookup` and `WHATWG` profiles. |
+| `net/punycode` | Punycode (RFC 3492). |
+| `net/psl` | Public Suffix List: public suffix and registrable domain (eTLD+1). The list is embedded. |
+| `net/mimesniff` | The WHATWG MIME Sniffing Standard: MIME type parsing and content sniffing. |
+| `net/dnsmsg` | Builds DNS queries and parses answers, enough for a stub resolver such as DNS-over-HTTPS. |
+| `net/hpack` | HPACK header compression for HTTP/2 (RFC 7541), and the integer and Huffman primitives QPACK shares. |
+| `net/qpack` | QPACK field sections for HTTP/3 (RFC 9204), static table only. |
+| `net/quic` | QUIC version 1 client (RFC 9000, 9001, 9002) on the standard library's `crypto/tls` QUIC support. |
+| `net/http3` | HTTP/3 client (RFC 9114) over `net/quic`. Header order is preserved both ways. |
+| `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
+| `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
+| `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
+
+### text
+
+| Package | What it does |
+|---|---|
+| `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders. |
+| `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 17 properties and set operations. |
+| `text/atom` | String interning: names become small integers that compare with `==`. |
+
+### unicode
+
+All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
+
+| Package | What it does |
+|---|---|
+| `unicode/norm` | Normalization forms NFC, NFD, NFKC, NFKD (UAX #15). |
+| `unicode/segment` | Grapheme cluster, word and sentence boundaries (UAX #29). |
+| `unicode/linebreak` | Line break opportunities (UAX #14). |
+| `unicode/bidi` | The Bidirectional Algorithm (UAX #9): levels and visual reordering. |
+| `unicode/width` | Terminal cell width of characters, grapheme clusters and strings. |
+
+### font
+
+| Package | What it does |
+|---|---|
+| `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. |
+| `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
+
+### image
+
+| Package | What it does |
+|---|---|
+| `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
+
+### sys
+
+| Package | Platform | What it does |
+|---|---|---|
+| `sys/memfd` | Linux | Anonymous memory files (`memfd_create`) mapped into the process, for sharing pages with another process such as a Wayland compositor. |
+| `sys/dbus` | Unix | Minimal D-Bus client: authenticate, call methods, emit and receive signals, answer calls. Bodies are built by hand, not by reflection. |
+| `sys/ffi` | macOS | Calls C functions in system libraries without cgo. It compiles and links for arm64 and amd64 but **has not yet been run on a Mac**. |
+
+### internal
+
+`internal/rtable`, `internal/ucd` and `internal/utf8g` are the range tables,
+Unicode Character Database reader and UTF-8 helpers the `unicode` packages
+share. `internal/interop` holds two Python reference servers used only for
+interop testing (see [Testing](#testing)).
+
+## Examples
+
+### URLs, domains and sites
+
+```go
+u, err := url.Parse("HTTP://EXAMPLE.com:80/a/../b c?q=1#top")
+fmt.Println(u)            // http://example.com/b%20c?q=1#top
+fmt.Println(u.Origin())   // http://example.com
+fmt.Println(u.Hostname()) // example.com
+
+rel, _ := u.Resolve("../img/logo.png")
+fmt.Println(rel) // http://example.com/img/logo.png
+
+a, _ := idna.WHATWG.ToASCII("bücher.example")
+fmt.Println(a) // xn--bcher-kva.example
+
+site, _ := psl.RegistrableDomain("www.news.bbc.co.uk")
+fmt.Println(site) // bbc.co.uk
+```
+
+### Regular expressions
+
+Patterns and flags are JavaScript's. Offsets from `ExecUTF16` are UTF-16 code
+units, as in a JavaScript engine; the `*String` helpers take UTF-8 and return
+byte offsets.
+
+```go
+re := regex.MustCompile(`(?<year>\d{4})-(?<month>\d{2})`, "u")
+fmt.Println(re.FindStringSubmatch("released 2026-12")) // [2026-12 2026 12]
+
+// Bound the work of a pattern you did not write.
+evil := regex.MustCompile(`(a+)+$`, "")
+evil.BacktrackLimit = 1_000_000
+fmt.Println(evil.MatchString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!")) // false, promptly
+```
+
+### Text encodings
+
+```go
+enc := textenc.Lookup("latin1") // a label, as in a Content-Type charset
+fmt.Println(enc.Name())         // windows-1252
+fmt.Println(enc.DecodeString([]byte{0x93, 'h', 'i', 0x94})) // “hi”
+
+sjis, _ := textenc.Lookup("shift_jis").EncodeString("日本語", textenc.Fatal)
+fmt.Printf("% x\n", sjis) // 93 fa 96 7b 8c ea
+```
+
+`Encoding.NewDecoder` gives a streaming decoder for input that arrives in
+pieces, and `textenc.Decode` applies the standard's BOM sniffing first.
+
+### Unicode
+
+```go
+s := "e\u0301 👨\u200d👩\u200d👧 שלום" // decomposed é, a ZWJ family, Hebrew
+fmt.Println(strings.HasPrefix(norm.NFC.String(s), "\u00e9")) // true: composed to one code point
+fmt.Println(segment.GraphemeCount(s))                         // 8
+fmt.Println(width.String("日本語 ok"))                           // 9 terminal cells
+
+for seg := range linebreak.Segments("The quick brown fox.\nNext line") {
+	fmt.Printf("%q %v\n", seg.Text, seg.Mandatory)
+}
+// "The " false, "quick " false, "brown " false, "fox.\n" true, "Next " false, "line" true
+
+text := "abc שלום 123"
+res := bidi.Resolve(text, bidi.Auto)
+for _, run := range res.VisualRuns(0, len(text)) { // one line, left to right on screen
+	fmt.Println(run.Start, run.End, run.RTL())
+}
+// 0 4 false, 13 16 false, 4 13 true
+```
+
+### Fonts
+
+```go
+fonts := sysfont.Scan() // scans the font directories; call once and keep it
+f, ok := sysfont.Match(fonts, sysfont.SansSerif(), 400, false)
+
+data, _ := os.ReadFile(f.Path)
+col, _ := sfnt.ParseCollection(data)
+font, _ := col.Font(f.Index)
+
+var o sfnt.Outline // reuse across glyphs
+g := font.GlyphIndex('A')
+font.LoadGlyph(g, &o) // MoveTo, LineTo, QuadTo, CubicTo in font units, y up
+adv, _ := font.GlyphAdvance(g)
+kern := font.Kern(g, font.GlyphIndex('V'))
+```
+
+`sfnt.ReadInfo` reads just a font's names and style from an `io.ReaderAt`,
+which is what `sysfont.Scan` uses to get through hundreds of files quickly.
+
+### Decompression
+
+```go
+switch resp.Header.Get("Content-Encoding") {
+case "br":
+	body = brotli.NewReader(body)
+case "zstd":
+	body = zstd.NewReader(body)
+}
+```
+
+### Content sniffing
+
+```go
+mimesniff.Sniff(first1445Bytes, "", mimesniff.Options{}) // "image/png" for PNG bytes
+
+mt, _ := mimesniff.ParseMIMEType(`Text/HTML; Charset="utf-8"`)
+fmt.Println(mt.Essence(), mt) // text/html text/html;charset=utf-8
+```
+
+### SSH and SFTP
+
+```go
+conn, _ := net.Dial("tcp", "example.com:22")
+known, _ := ssh.LoadKnownHosts(os.ExpandEnv("$HOME/.ssh/known_hosts"))
+pem, _ := os.ReadFile(os.ExpandEnv("$HOME/.ssh/id_ed25519"))
+key, _ := ssh.ParsePrivateKey(pem, nil) // pass a passphrase for an encrypted key
+
+client, err := ssh.NewClient(conn, "example.com:22", &ssh.ClientConfig{
+	User: "josh",
+	Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
+	HostKeyCallback: func(host string, _ net.Addr, k ssh.PublicKey) error {
+		return known.Check(host, 22, k)
+	},
+})
+defer client.Close()
+
+// Run a command.
+sess, _ := client.OpenSession()
+sess.Exec("uname -a")
+io.Copy(os.Stdout, sess)
+status, _ := sess.Wait()
+
+// Transfer a file.
+ch, _ := client.OpenSession()
+ch.Subsystem("sftp")
+ftp, _ := sftp.NewClient(ch)
+defer ftp.Close()
+h, _ := ftp.Open("/etc/hostname", sftp.FlagRead, nil)
+defer ftp.CloseHandle(h)
+ftp.Download(h, 0, -1, os.Stdout)
+```
+
+Supported: key exchange `curve25519-sha256`, `ecdh-sha2-nistp256/384/521`,
+`diffie-hellman-group14-sha256`, `group16-sha512` and `group14-sha1`;
+ciphers `chacha20-poly1305@openssh.com`, `aes128/256-gcm@openssh.com` and
+`aes128/192/256-ctr`; MACs `hmac-sha2-256/512` (plain and `-etm`) and
+`hmac-sha1`; host keys and user keys Ed25519, ECDSA and RSA (`rsa-sha2-256`
+and `-512`). Authentication is by public key, password,
+keyboard-interactive or an agent (`ssh.DialAgent`). `ParsePrivateKey` reads
+OpenSSH, PKCS#1, SEC1 and PKCS#8 keys, plain and encrypted. Host key checks
+return `KeyUnknownError` or `KeyMismatchError` so a caller can prompt.
+
+### HTTP/3
+
+```go
+pc, _ := net.Dial("udp", "example.com:443")
+qc, err := quic.Dial(ctx, pc, &tls.Config{ServerName: "example.com", NextProtos: []string{"h3"}}, nil)
+cc, err := http3.NewClientConn(ctx, qc)
+defer cc.Close()
+
+resp, err := cc.RoundTrip(ctx, &http3.Request{Fields: []http3.HeaderField{
+	{Name: ":method", Value: "GET"}, {Name: ":scheme", Value: "https"},
+	{Name: ":authority", Value: "example.com"}, {Name: ":path", Value: "/"},
+	{Name: "user-agent", Value: "radlib-go"},
+}})
+defer resp.Body.Close()
+fmt.Println(resp.Status)
+io.Copy(os.Stdout, resp.Body)
+```
+
+The request is a list of fields in wire order, pseudo-headers first, so the
+caller decides exactly what is sent and in what order.
+
+### D-Bus
+
+```go
+bus, err := dbus.Dial() // the session bus
+defer bus.Close()
+bus.Call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+	"org.freedesktop.Notifications", "Notify", "susssasa{sv}i", func(m *dbus.Msg) {
+		m.Str("radlib-go") // app name
+		m.U32(0)           // replaces id
+		m.Str("")          // icon
+		m.Str("Build finished")
+		m.Str("All tests pass.")
+		m.Array(4, func() {}) // actions
+		m.Array(8, func() {}) // hints
+		m.U32(5000)           // timeout in ms
+	}, true)
+```
+
+### Shared memory
+
+```go
+f, err := memfd.Create("framebuffer", width*height*4)
+defer f.Close()
+copy(f.Data, pixels) // f.FD can be sent to another process, which maps the same pages
+```
+
+## Limits
+
+Where an input could make the work or the stack grow without bound, the
+package stops and returns an error instead.
+
+- **`text/regex`** matches by backtracking, as JavaScript requires, so a
+  pattern can take exponential time. Set `Regexp.BacktrackLimit` to bound it;
+  `Exec` then returns `ErrBacktrackLimit`. Stack use is always bounded: the
+  matcher recurses once per iteration of a repeated *group*, and returns
+  `ErrStackLimit` after about 260,000 nested iterations of something like
+  `(?:a|b)*`. Repeats of a single character or class (`.*`, `[^"]*`) and
+  literals loop and have no limit. Patterns nested more than 2000 deep, or
+  with more than 65,536 sequential non-literal nodes, are syntax errors.
+  V8 handles millions of group iterations because its backtrack stack is on
+  the heap; a bytecode matcher that does the same is the main follow-up in
+  [PLAN.md](PLAN.md). The `*String` helpers report either limit as "no
+  match"; use `ExecUTF16` where the difference matters.
+- **`font/sfnt`** stops loading a composite glyph after 4096 components or
+  262,144 segments, and a CFF charstring after 65,536 operators.
+- **`net/url`**, **`net/idna`**, **`net/psl`** and the **`unicode`** packages
+  are linear in the input: megabyte data URLs, domains with a hundred
+  thousand labels and thousands of combining marks on one character are all
+  covered by tests.
+- **`net/hpack`** and **`net/qpack`** take a maximum string or table size
+  from the caller. **`image/sixel`** takes a maximum side.
+- **`compress/brotli`** and **`compress/zstd`** do not limit output size.
+  `Decode` returns everything in memory; use `NewReader` and stop reading
+  when you have enough.
+
+## Known gaps
+
+- `font/sfnt`: no CFF2 outlines, no font variations, no GSUB (ligatures and
+  complex-script shaping). WOFF and WOFF2 must be unwrapped first.
+- `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
+  punctuation; there is no dictionary breaker.
+- `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
+  dynamic table. `net/ssh` is a client only and has no port forwarding.
+- `compress/*` are decoders only.
+- `sys/ffi` has never run on real hardware.
+
+[PLAN.md](PLAN.md) tracks what comes next: `image/webp`, `font/woff2` and
+the regex bytecode matcher.
+
+## Testing
+
+```
+go test ./...
+go vet ./... && GOARCH=386 go vet ./... && GOOS=darwin go vet ./...
+```
+
+Everything is checked on linux/amd64 and vetted for 386, arm64 and darwin.
+`-race` needs cgo and is not used.
+
+How each area was verified beyond its unit tests:
+
+| Area | Checked against |
+|---|---|
+| `unicode/norm`, `segment`, `linebreak`, `bidi` | The official Unicode 17 conformance files (NormalizationTest, GraphemeBreakTest, WordBreakTest, SentenceBreakTest, LineBreakTest, BidiTest, BidiCharacterTest), zero failures. |
+| `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
+| `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
+| `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. |
+| `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
+| `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
+| `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
+| `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |
+| `net/quic`, `net/http3` | A real aioquic server, including runs through a relay that drops 15% of datagrams. |
+
+The SSH and HTTP/3 interop tests need a reference server and skip unless
+`SSH_TEST_ADDR` or `H3_TEST_ADDR` is set.
+[internal/interop/README.md](internal/interop/README.md) explains how to run
+them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
+and `net/http3` is low, because there is no in-process server yet.
+
+Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
+brotli, zstd, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+regex, textenc, norm, segment, linebreak and bidi.
+
+## Regenerating data
+
+Unicode tables are generated from the Unicode Character Database:
+
+```
+internal/ucd/fetch.sh /tmp/ucd          # downloads UCD 17.0.0 from the GitHub mirrors
+cd unicode/norm && go run gen.go -ucd /tmp/ucd
+```
+
+Do the same in each package that has a `gen.go` (`unicode/*`, `net/idna`,
+`text/regex`, `text/textenc`). The Public Suffix List is refreshed with the
+`curl` command at the top of `net/psl/psl.go`.
+
+## Working on radlib-go
+
+- Put a new package under the domain it belongs to. Add a domain directory
+  only when nothing fits.
+- Keep to the rules at the top: standard library and radlib-go only, no cgo.
+- A package that implements a standard ships that standard's test suite in
+  its `testdata` and passes all of it.
+- Anything that reads untrusted bytes gets a fuzz target and a look at how
+  it behaves on a megabyte of the worst input you can think of.
+- Before pushing: `gofmt`, `go vet ./...`, `GOARCH=386 go vet ./...`,
+  `GOOS=darwin go vet ./...` and `go test ./...`. Work goes straight to
+  `main`; `git pull --rebase` first.
+# radlib-go
+
+A general-purpose Go library written from scratch. Every package depends on
+the Go standard library and on other radlib-go packages, and on nothing else.
+
+```
+go get git.radon.win/radon/radlib-go
+```
+
+The repository is private. Set `GOPRIVATE=git.radon.win` and give git
+credentials for the host (for example a `~/.netrc` entry) before `go get`.
+It needs Go 1.24 or newer.
+
+## Rules
+
+These hold for every package and are checked before each push.
+
+- **No cgo.** Everything builds with `CGO_ENABLED=0`.
+- **No external dependencies.** `go.mod` has no `require` lines.
+- **General purpose only.** Code specific to one program lives in that
+  program. [radui-go](https://git.radon.win/radon/radui-go) (the UI toolkit)
+  and niton (the browser engines) import this module; nothing here knows
+  about them.
+- **Hostile input is expected.** Parsers and decoders return errors on
+  malformed input and never panic. Work and stack use are bounded where an
+  input could otherwise make them explode (see [Limits](#limits)).
+- **Conformance over cleverness.** Where a standard publishes a test suite,
+  the package passes all of it, and the suite is in the package's tests.
+
+## Packages
+
+Packages are grouped by domain. Nothing lives at the top level.
+
+### compress
+
+| Package | What it does |
+|---|---|
+| `compress/brotli` | Brotli decoder (RFC 7932). `Decode` and a streaming `NewReader`. |
+| `compress/zstd` | Zstandard decoder (RFC 8878). No dictionaries. |
+
+### crypto
+
+| Package | What it does |
+|---|---|
+| `crypto/chacha20poly1305` | ChaCha20 and the ChaCha20-Poly1305 AEAD (RFC 8439) as a `cipher.AEAD`, plus raw `XORKeyStream` and `Poly1305` for protocols such as SSH that use them separately. |
+| `crypto/md4` | MD4 (RFC 1320). Broken; here only because NTLM needs it. |
+| `crypto/ocsp` | Parses and verifies OCSP responses (RFC 6960), such as stapled ones. |
+| `crypto/pkcs8` | Decrypts password-protected private keys: PKCS#8 PBES2 (PBKDF2 with AES-CBC or 3DES-CBC) and legacy OpenSSL PEM encryption. scrypt and PBES1 are rejected with a clear error. |
+| `crypto/pkcs12` | Reads `.p12`/`.pfx` files: key, certificate and CA chain, in both the OpenSSL 3 layout and the legacy 3DES/RC2 one. |
+
+### net
+
+| Package | What it does |
+|---|---|
+| `net/url` | The WHATWG URL Standard: the parser, serializer and setters browsers use, and `application/x-www-form-urlencoded`. Not the same as the standard library's RFC 3986 `net/url`. |
+| `net/idna` | UTS #46 internationalized domain names, with `Lookup` and `WHATWG` profiles. |
+| `net/punycode` | Punycode (RFC 3492). |
+| `net/psl` | Public Suffix List: public suffix and registrable domain (eTLD+1). The list is embedded. |
+| `net/mimesniff` | The WHATWG MIME Sniffing Standard: MIME type parsing and content sniffing. |
+| `net/dnsmsg` | Builds DNS queries and parses answers, enough for a stub resolver such as DNS-over-HTTPS. |
+| `net/hpack` | HPACK header compression for HTTP/2 (RFC 7541), and the integer and Huffman primitives QPACK shares. |
+| `net/qpack` | QPACK field sections for HTTP/3 (RFC 9204), static table only. |
+| `net/quic` | QUIC version 1 client (RFC 9000, 9001, 9002) on the standard library's `crypto/tls` QUIC support. |
+| `net/http3` | HTTP/3 client (RFC 9114) over `net/quic`. Header order is preserved both ways. |
+| `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
+| `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
+| `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
+
+### text
+
+| Package | What it does |
+|---|---|
+| `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders. |
+| `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 17 properties and set operations. |
+| `text/atom` | String interning: names become small integers that compare with `==`. |
+
+### unicode
+
+All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
+
+| Package | What it does |
+|---|---|
+| `unicode/norm` | Normalization forms NFC, NFD, NFKC, NFKD (UAX #15). |
+| `unicode/segment` | Grapheme cluster, word and sentence boundaries (UAX #29). |
+| `unicode/linebreak` | Line break opportunities (UAX #14). |
+| `unicode/bidi` | The Bidirectional Algorithm (UAX #9): levels and visual reordering. |
+| `unicode/width` | Terminal cell width of characters, grapheme clusters and strings. |
+
+### font
+
+| Package | What it does |
+|---|---|
+| `font/sfnt` | TrueType and OpenType parser: `glyf` and CFF outlines, cmap, metrics, GPOS and `kern` kerning, names, collections. |
+| `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
+
+### image
+
+| Package | What it does |
+|---|---|
+| `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
+
+### sys
+
+| Package | Platform | What it does |
+|---|---|---|
+| `sys/memfd` | Linux | Anonymous memory files (`memfd_create`) mapped into the process, for sharing pages with another process such as a Wayland compositor. |
+| `sys/dbus` | Unix | Minimal D-Bus client: authenticate, call methods, emit and receive signals, answer calls. Bodies are built by hand, not by reflection. |
+| `sys/ffi` | macOS | Calls C functions in system libraries without cgo. It compiles and links for arm64 and amd64 but **has not yet been run on a Mac**. |
+
+### internal
+
+`internal/rtable`, `internal/ucd` and `internal/utf8g` are the range tables,
+Unicode Character Database reader and UTF-8 helpers the `unicode` packages
+share. `internal/interop` holds two Python reference servers used only for
+interop testing (see [Testing](#testing)).
+
+## Examples
+
+### URLs, domains and sites
+
+```go
+u, err := url.Parse("HTTP://EXAMPLE.com:80/a/../b c?q=1#top")
+fmt.Println(u)            // http://example.com/b%20c?q=1#top
+fmt.Println(u.Origin())   // http://example.com
+fmt.Println(u.Hostname()) // example.com
+
+rel, _ := u.Resolve("../img/logo.png")
+fmt.Println(rel) // http://example.com/img/logo.png
+
+a, _ := idna.WHATWG.ToASCII("bücher.example")
+fmt.Println(a) // xn--bcher-kva.example
+
+site, _ := psl.RegistrableDomain("www.news.bbc.co.uk")
+fmt.Println(site) // bbc.co.uk
+```
+
+### Regular expressions
+
+Patterns and flags are JavaScript's. Offsets from `ExecUTF16` are UTF-16 code
+units, as in a JavaScript engine; the `*String` helpers take UTF-8 and return
+byte offsets.
+
+```go
+re := regex.MustCompile(`(?<year>\d{4})-(?<month>\d{2})`, "u")
+fmt.Println(re.FindStringSubmatch("released 2026-12")) // [2026-12 2026 12]
+
+// Bound the work of a pattern you did not write.
+evil := regex.MustCompile(`(a+)+$`, "")
+evil.BacktrackLimit = 1_000_000
+fmt.Println(evil.MatchString("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!")) // false, promptly
+```
+
+### Text encodings
+
+```go
+enc := textenc.Lookup("latin1") // a label, as in a Content-Type charset
+fmt.Println(enc.Name())         // windows-1252
+fmt.Println(enc.DecodeString([]byte{0x93, 'h', 'i', 0x94})) // “hi”
+
+sjis, _ := textenc.Lookup("shift_jis").EncodeString("日本語", textenc.Fatal)
+fmt.Printf("% x\n", sjis) // 93 fa 96 7b 8c ea
+```
+
+`Encoding.NewDecoder` gives a streaming decoder for input that arrives in
+pieces, and `textenc.Decode` applies the standard's BOM sniffing first.
+
+### Unicode
+
+```go
+s := "e\u0301 👨\u200d👩\u200d👧 שלום" // decomposed é, a ZWJ family, Hebrew
+fmt.Println(strings.HasPrefix(norm.NFC.String(s), "\u00e9")) // true: composed to one code point
+fmt.Println(segment.GraphemeCount(s))                         // 8
+fmt.Println(width.String("日本語 ok"))                           // 9 terminal cells
+
+for seg := range linebreak.Segments("The quick brown fox.\nNext line") {
+	fmt.Printf("%q %v\n", seg.Text, seg.Mandatory)
+}
+// "The " false, "quick " false, "brown " false, "fox.\n" true, "Next " false, "line" true
+
+text := "abc שלום 123"
+res := bidi.Resolve(text, bidi.Auto)
+for _, run := range res.VisualRuns(0, len(text)) { // one line, left to right on screen
+	fmt.Println(run.Start, run.End, run.RTL())
+}
+// 0 4 false, 13 16 false, 4 13 true
+```
+
+### Fonts
+
+```go
+fonts := sysfont.Scan() // scans the font directories; call once and keep it
+f, ok := sysfont.Match(fonts, sysfont.SansSerif(), 400, false)
+
+data, _ := os.ReadFile(f.Path)
+col, _ := sfnt.ParseCollection(data)
+font, _ := col.Font(f.Index)
+
+var o sfnt.Outline // reuse across glyphs
+g := font.GlyphIndex('A')
+font.LoadGlyph(g, &o) // MoveTo, LineTo, QuadTo, CubicTo in font units, y up
+adv, _ := font.GlyphAdvance(g)
+kern := font.Kern(g, font.GlyphIndex('V'))
+```
+
+`sfnt.ReadInfo` reads just a font's names and style from an `io.ReaderAt`,
+which is what `sysfont.Scan` uses to get through hundreds of files quickly.
+
+### Decompression
+
+```go
+switch resp.Header.Get("Content-Encoding") {
+case "br":
+	body = brotli.NewReader(body)
+case "zstd":
+	body = zstd.NewReader(body)
+}
+```
+
+### Content sniffing
+
+```go
+mimesniff.Sniff(first1445Bytes, "", mimesniff.Options{}) // "image/png" for PNG bytes
+
+mt, _ := mimesniff.ParseMIMEType(`Text/HTML; Charset="utf-8"`)
+fmt.Println(mt.Essence(), mt) // text/html text/html;charset=utf-8
+```
+
+### SSH and SFTP
+
+```go
+conn, _ := net.Dial("tcp", "example.com:22")
+known, _ := ssh.LoadKnownHosts(os.ExpandEnv("$HOME/.ssh/known_hosts"))
+pem, _ := os.ReadFile(os.ExpandEnv("$HOME/.ssh/id_ed25519"))
+key, _ := ssh.ParsePrivateKey(pem, nil) // pass a passphrase for an encrypted key
+
+client, err := ssh.NewClient(conn, "example.com:22", &ssh.ClientConfig{
+	User: "josh",
+	Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
+	HostKeyCallback: func(host string, _ net.Addr, k ssh.PublicKey) error {
+		return known.Check(host, 22, k)
+	},
+})
+defer client.Close()
+
+// Run a command.
+sess, _ := client.OpenSession()
+sess.Exec("uname -a")
+io.Copy(os.Stdout, sess)
+status, _ := sess.Wait()
+
+// Transfer a file.
+ch, _ := client.OpenSession()
+ch.Subsystem("sftp")
+ftp, _ := sftp.NewClient(ch)
+defer ftp.Close()
+h, _ := ftp.Open("/etc/hostname", sftp.FlagRead, nil)
+defer ftp.CloseHandle(h)
+ftp.Download(h, 0, -1, os.Stdout)
+```
+
+Supported: key exchange `curve25519-sha256`, `ecdh-sha2-nistp256/384/521`,
+`diffie-hellman-group14-sha256`, `group16-sha512` and `group14-sha1`;
+ciphers `chacha20-poly1305@openssh.com`, `aes128/256-gcm@openssh.com` and
+`aes128/192/256-ctr`; MACs `hmac-sha2-256/512` (plain and `-etm`) and
+`hmac-sha1`; host keys and user keys Ed25519, ECDSA and RSA (`rsa-sha2-256`
+and `-512`). Authentication is by public key, password,
+keyboard-interactive or an agent (`ssh.DialAgent`). `ParsePrivateKey` reads
+OpenSSH, PKCS#1, SEC1 and PKCS#8 keys, plain and encrypted. Host key checks
+return `KeyUnknownError` or `KeyMismatchError` so a caller can prompt.
+
+### HTTP/3
+
+```go
+pc, _ := net.Dial("udp", "example.com:443")
+qc, err := quic.Dial(ctx, pc, &tls.Config{ServerName: "example.com", NextProtos: []string{"h3"}}, nil)
+cc, err := http3.NewClientConn(ctx, qc)
+defer cc.Close()
+
+resp, err := cc.RoundTrip(ctx, &http3.Request{Fields: []http3.HeaderField{
+	{Name: ":method", Value: "GET"}, {Name: ":scheme", Value: "https"},
+	{Name: ":authority", Value: "example.com"}, {Name: ":path", Value: "/"},
+	{Name: "user-agent", Value: "radlib-go"},
+}})
+defer resp.Body.Close()
+fmt.Println(resp.Status)
+io.Copy(os.Stdout, resp.Body)
+```
+
+The request is a list of fields in wire order, pseudo-headers first, so the
+caller decides exactly what is sent and in what order.
+
+### D-Bus
+
+```go
+bus, err := dbus.Dial() // the session bus
+defer bus.Close()
+bus.Call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+	"org.freedesktop.Notifications", "Notify", "susssasa{sv}i", func(m *dbus.Msg) {
+		m.Str("radlib-go") // app name
+		m.U32(0)           // replaces id
+		m.Str("")          // icon
+		m.Str("Build finished")
+		m.Str("All tests pass.")
+		m.Array(4, func() {}) // actions
+		m.Array(8, func() {}) // hints
+		m.U32(5000)           // timeout in ms
+	}, true)
+```
+
+### Shared memory
+
+```go
+f, err := memfd.Create("framebuffer", width*height*4)
+defer f.Close()
+copy(f.Data, pixels) // f.FD can be sent to another process, which maps the same pages
+```
+
+## Limits
+
+Where an input could make the work or the stack grow without bound, the
+package stops and returns an error instead.
+
+- **`text/regex`** matches by backtracking, as JavaScript requires, so a
+  pattern can take exponential time. Set `Regexp.BacktrackLimit` to bound it;
+  `Exec` then returns `ErrBacktrackLimit`. Stack use is always bounded: the
+  matcher recurses once per iteration of a repeated *group*, and returns
+  `ErrStackLimit` after about 260,000 nested iterations of something like
+  `(?:a|b)*`. Repeats of a single character or class (`.*`, `[^"]*`) and
+  literals loop and have no limit. Patterns nested more than 2000 deep, or
+  with more than 65,536 sequential non-literal nodes, are syntax errors.
+  V8 handles millions of group iterations because its backtrack stack is on
+  the heap; a bytecode matcher that does the same is the main follow-up in
+  [PLAN.md](PLAN.md). The `*String` helpers report either limit as "no
+  match"; use `ExecUTF16` where the difference matters.
+- **`font/sfnt`** stops loading a composite glyph after 4096 components or
+  262,144 segments, and a CFF charstring after 65,536 operators.
+- **`net/url`**, **`net/idna`**, **`net/psl`** and the **`unicode`** packages
+  are linear in the input: megabyte data URLs, domains with a hundred
+  thousand labels and thousands of combining marks on one character are all
+  covered by tests.
+- **`net/hpack`** and **`net/qpack`** take a maximum string or table size
+  from the caller. **`image/sixel`** takes a maximum side.
+- **`compress/brotli`** and **`compress/zstd`** do not limit output size.
+  `Decode` returns everything in memory; use `NewReader` and stop reading
+  when you have enough.
+
+## Known gaps
+
+- `font/sfnt`: no CFF2 outlines, no font variations, no GSUB (ligatures and
+  complex-script shaping). WOFF and WOFF2 must be unwrapped first.
+- `unicode/linebreak`: Thai, Lao, Khmer and Myanmar break only at spaces and
+  punctuation; there is no dictionary breaker.
+- `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
+  dynamic table. `net/ssh` is a client only and has no port forwarding.
+- `compress/*` are decoders only.
+- `sys/ffi` has never run on real hardware.
+
+[PLAN.md](PLAN.md) tracks what comes next: `image/webp`, `font/woff2` and
+the regex bytecode matcher.
+
+## Testing
+
+```
+go test ./...
+go vet ./... && GOARCH=386 go vet ./... && GOOS=darwin go vet ./...
+```
+
+Everything is checked on linux/amd64 and vetted for 386, arm64 and darwin.
+`-race` needs cgo and is not used.
+
+How each area was verified beyond its unit tests:
+
+| Area | Checked against |
+|---|---|
+| `unicode/norm`, `segment`, `linebreak`, `bidi` | The official Unicode 17 conformance files (NormalizationTest, GraphemeBreakTest, WordBreakTest, SentenceBreakTest, LineBreakTest, BidiTest, BidiCharacterTest), zero failures. |
+| `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
+| `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
+| `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. |
+| `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. |
+| `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
+| `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
+| `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |
+| `net/quic`, `net/http3` | A real aioquic server, including runs through a relay that drops 15% of datagrams. |
+
+The SSH and HTTP/3 interop tests need a reference server and skip unless
+`SSH_TEST_ADDR` or `H3_TEST_ADDR` is set.
+[internal/interop/README.md](internal/interop/README.md) explains how to run
+them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
+and `net/http3` is low, because there is no in-process server yet.
+
+Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
+brotli, zstd, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, mimesniff,
+regex, textenc, norm, segment, linebreak and bidi.
+
+## Regenerating data
+
+Unicode tables are generated from the Unicode Character Database:
+
+```
+internal/ucd/fetch.sh /tmp/ucd          # downloads UCD 17.0.0 from the GitHub mirrors
+cd unicode/norm && go run gen.go -ucd /tmp/ucd
+```
+
+Do the same in each package that has a `gen.go` (`unicode/*`, `net/idna`,
+`text/regex`, `text/textenc`). The Public Suffix List is refreshed with the
+`curl` command at the top of `net/psl/psl.go`.
+
+## Working on radlib-go
+
+- Put a new package under the domain it belongs to. Add a domain directory
+  only when nothing fits.
+- Keep to the rules at the top: standard library and radlib-go only, no cgo.
+- A package that implements a standard ships that standard's test suite in
+  its `testdata` and passes all of it.
+- Anything that reads untrusted bytes gets a fuzz target and a look at how
+  it behaves on a megabyte of the worst input you can think of.
+- Before pushing: `gofmt`, `go vet ./...`, `GOARCH=386 go vet ./...`,
+  `GOOS=darwin go vet ./...` and `go test ./...`. Work goes straight to
+  `main`; `git pull --rebase` first.

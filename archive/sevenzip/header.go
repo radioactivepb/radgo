@@ -1,7 +1,13 @@
-// Package sevenzip reads 7z archives: solid and non-solid, encrypted
-// (AES-256, including encrypted headers), with the LZMA, LZMA2, Deflate,
-// Deflate64, BZip2 and Copy methods and the BCJ, BCJ2, ARM64 and Delta
-// filters. PPMd is not supported.
+// Package sevenzip reads and writes 7z archives.
+//
+// The reader handles solid and non-solid archives, encryption (AES-256,
+// including encrypted headers), the LZMA, LZMA2, PPMd, Deflate, Deflate64,
+// BZip2 and Copy methods and the BCJ, BCJ2, ARM64 and Delta filters.
+//
+// The writer makes solid or non-solid archives with LZMA2 (the default),
+// LZMA, PPMd, BZip2, Deflate or Copy, an optional branch-converter or
+// Delta filter, optional AES-256 encryption of contents and header, and an
+// LZMA-compressed header, laid out the way 7-Zip lays them out.
 package sevenzip
 
 import (

@@ -13,14 +13,14 @@ type Display struct {
 // earlier requests are processed.
 func (d *Display) Sync() (*Callback, error) {
 	cb := &Callback{}
-	d.conn.Register(&cb.Proxy, cb)
+	d.newChild(&cb.Proxy, cb)
 	return cb, d.Send(0, func(e *Encoder) { e.Uint(cb.id) })
 }
 
 // GetRegistry creates the global registry object.
 func (d *Display) GetRegistry() (*Registry, error) {
 	r := &Registry{}
-	d.conn.Register(&r.Proxy, r)
+	d.newChild(&r.Proxy, r)
 	return r, d.Send(1, func(e *Encoder) { e.Uint(r.id) })
 }
 
@@ -82,6 +82,7 @@ func (r *Registry) Bind(g Global, v uint32, p *Proxy, obj Object) error {
 		v = g.Version
 	}
 	r.conn.Register(p, obj)
+	p.ver = v
 	return r.Send(0, func(e *Encoder) {
 		e.Uint(g.Name)
 		e.String(g.Interface)
@@ -119,7 +120,7 @@ func (c *Compositor) Dispatch(uint16, *Decoder) error { return nil }
 // CreateSurface creates a new wl_surface.
 func (c *Compositor) CreateSurface() (*Surface, error) {
 	s := &Surface{}
-	c.conn.Register(&s.Proxy, s)
+	c.newChild(&s.Proxy, s)
 	return s, c.Send(0, func(e *Encoder) { e.Uint(s.id) })
 }
 
@@ -167,8 +168,13 @@ func (s *Surface) Attach(b *Buffer, x, y int32) error {
 // Frame requests a callback when it is a good time to draw the next frame.
 func (s *Surface) Frame() (*Callback, error) {
 	cb := &Callback{}
-	s.conn.Register(&cb.Proxy, cb)
+	s.newChild(&cb.Proxy, cb)
 	return cb, s.Send(3, func(e *Encoder) { e.Uint(cb.id) })
+}
+
+// Damage marks a region, in surface coordinates, as changed.
+func (s *Surface) Damage(x, y, w, h int32) error {
+	return s.Send(2, func(e *Encoder) { e.Int(x); e.Int(y); e.Int(w); e.Int(h) })
 }
 
 // Commit applies pending state.
@@ -207,7 +213,7 @@ func (s *Shm) Dispatch(op uint16, m *Decoder) error {
 // CreatePool creates a wl_shm_pool backed by fd, which the caller still owns.
 func (s *Shm) CreatePool(fd int, size int32) (*ShmPool, error) {
 	p := &ShmPool{}
-	s.conn.Register(&p.Proxy, p)
+	s.newChild(&p.Proxy, p)
 	return p, s.Send(0, func(e *Encoder) { e.Uint(p.id); e.FD(fd); e.Int(size) })
 }
 
@@ -219,7 +225,7 @@ func (p *ShmPool) Dispatch(uint16, *Decoder) error { return nil }
 // CreateBuffer creates a buffer from part of the pool.
 func (p *ShmPool) CreateBuffer(offset, width, height, stride int32, format uint32) (*Buffer, error) {
 	b := &Buffer{}
-	p.conn.Register(&b.Proxy, b)
+	p.newChild(&b.Proxy, b)
 	return b, p.Send(0, func(e *Encoder) {
 		e.Uint(b.id)
 		e.Int(offset)

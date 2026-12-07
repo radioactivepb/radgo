@@ -21,10 +21,22 @@ type Object interface {
 type Proxy struct {
 	conn *Conn
 	id   uint32
+	ver  uint32
 }
 
 // ID returns the object's protocol id.
 func (p *Proxy) ID() uint32 { return p.id }
+
+// Version returns the interface version the object was bound or created
+// at. Objects created by a request inherit the version of the object that
+// created them.
+func (p *Proxy) Version() uint32 { return p.ver }
+
+// newChild registers a new object created by a request on p.
+func (p *Proxy) newChild(c *Proxy, obj Object) {
+	p.conn.Register(c, obj)
+	c.ver = p.ver
+}
 
 // Conn returns the connection that owns the object.
 func (p *Proxy) Conn() *Conn { return p.conn }
@@ -108,6 +120,7 @@ func NewConn(uc *net.UnixConn) *Display {
 	}
 	d := &Display{}
 	c.Register(&d.Proxy, d)
+	d.ver = 1
 	c.display = d
 	return d
 }

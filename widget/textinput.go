@@ -1,0 +1,364 @@
+package widget
+
+import (
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// TextField is a one-line text input with selection, clipboard, undo
+// and redo, word movement (Ctrl or Option), and IME composition.
+type TextField struct {
+	Base
+	ed          editor
+	Placeholder string
+	// OnChange is called after every edit; OnSubmit when Enter is
+	// pressed.
+	OnChange func(string)
+	OnSubmit func(string)
+	scrollX  float64
+}
+
+// NewTextField returns an empty field.
+func NewTextField(placeholder string) *TextField {
+	f := &TextField{Placeholder: placeholder}
+	f.ed.owner = &f.Base
+	f.ed.onChange = func(s string) {
+		if f.OnChange != nil {
+			f.OnChange(s)
+		}
+	}
+	f.SetFocusable(true)
+	return f
+}
+
+// NewPasswordField returns a field that shows dots and never copies.
+func NewPasswordField(placeholder string) *TextField {
+	f := NewTextField(placeholder)
+	f.ed.password = true
+	return f
+}
+
+// Text returns the text.
+func (f *TextField) Text() string { return f.ed.text }
+
+// SetText replaces the text and clears undo history. Newlines become
+// spaces. OnChange is called.
+func (f *TextField) SetText(s string) { f.ed.setText(s); f.reveal() }
+
+// SetReadOnly stops edits but allows selecting and copying.
+func (f *TextField) SetReadOnly(ro bool) { f.ed.readOnly = ro; f.Invalidate() }
+
+// SetMaxLength limits the text to n characters (code points); 0 is no
+// limit.
+func (f *TextField) SetMaxLength(n int) { f.ed.maxLen = n }
+
+// Selection returns the selected byte range.
+func (f *TextField) Selection() (start, end int) { return f.ed.selection() }
+
+// Select sets the selection (anchor, caret), as byte offsets.
+func (f *TextField) Select(anchor, caret int) {
+	f.ed.anchor, f.ed.caret = f.ed.snap(anchor), f.ed.snap(caret)
+	f.Invalidate()
+	f.reveal()
+}
+
+// SetPreedit shows uncommitted IME text at the caret, with the IME's
+// cursor at byte cursor of it. An empty string ends composition.
+func (f *TextField) SetPreedit(s string, cursor int) {
+	f.ed.preedit, f.ed.preeditCursor = s, cursor
+	f.ed.layOK = false
+	f.Invalidate()
+	f.reveal()
+}
+
+// CaretRect returns the caret in window coordinates, for placing an IME
+// candidate window.
+func (f *TextField) CaretRect() gfx.Rect {
+	r := f.ed.caretRect()
+	w := f.WindowRect()
+	x, y := f.textOrigin()
+	return gfx.Rect{X: w.X + x + r.X, Y: w.Y + y + r.Y, W: r.W, H: r.H}
+}
+
+func (f *TextField) Attached() { f.ed.layOK = false }
+
+func (f *TextField) Measure(c Constraints) Size {
+	t := f.Theme()
+	h := max(t.ControlHeight, f.ed.face().Metrics().LineHeight()+8)
+	return c.Clamp(Size{max(c.MinW, 200), h})
+}
+
+func (f *TextField) Cursor() window.Cursor { return window.CursorText }
+
+func (f *TextField) Overflows() bool { return true }
+
+func (f *TextField) inner() gfx.Rect {
+	t := f.Theme()
+	return gfx.Rect{X: t.Padding * 0.8, Y: 0, W: max(0, f.rect.W-1.6*t.Padding), H: f.rect.H}
+}
+
+func (f *TextField) textOrigin() (float64, float64) {
+	in := f.inner()
+	l := f.ed.layout(Inf)
+	return in.X - f.scrollX, (f.rect.H - l.Height) / 2
+}
+
+// reveal scrolls the text so the caret is visible.
+func (f *TextField) reveal() {
+	if f.Theme() == nil {
+		return
+	}
+	in := f.inner()
+	l := f.ed.layout(Inf)
+	cx := f.ed.caretRect().X
+	if f.ed.preedit != "" {
+		cx, _, _ = l.Caret(f.ed.toDisplay(f.ed.caret) + len(f.ed.preedit))
+	}
+	switch {
+	case cx-f.scrollX > in.W-2:
+		f.scrollX = cx - in.W + 2
+	case cx-f.scrollX < 0:
+		f.scrollX = max(0, cx-in.W/3)
+	}
+	f.scrollX = clamp(f.scrollX, 0, max(0, l.Width-in.W+2))
+	f.Invalidate()
+}
+
+func (f *TextField) Paint(p *Painter) {
+	t := p.Theme
+	r := f.Bounds()
+	bg, border := t.Field, t.BorderStrong
+	if f.Disabled() {
+		bg = Mix(t.Field, t.Window, 0.6)
+		border = t.Border
+	} else if f.focused && f.Root().WindowFocused() {
+		border = t.Accent
+	} else if f.hovered {
+		border = Mix(t.BorderStrong, t.Text, 0.25)
+	}
+	p.FillRound(r, t.Radius, bg)
+	p.StrokeRound(r, t.Radius, t.BorderWidth, border)
+	if f.focused && f.Root().WindowFocused() {
+		p.StrokeRound(r, t.Radius, t.FocusWidth, t.Accent.WithAlpha(110))
+	}
+	in := f.inner()
+	p.Save()
+	p.Clip(gfx.Rect{X: in.X - 1, Y: 1, W: in.W + 2, H: r.H - 2})
+	x, y := f.textOrigin()
+	f.ed.paint(p, x, y, f.Placeholder)
+	p.Restore()
+}
+
+func (f *TextField) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		x, y := f.textOrigin()
+		if f.ed.pointer(e, gfx.Point{X: e.Pos.X - x, Y: e.Pos.Y - y}) {
+			f.reveal()
+			return true
+		}
+	case *KeyEvent:
+		if e.Pressed && (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) {
+			if f.OnSubmit != nil {
+				f.OnSubmit(f.ed.text)
+				return true
+			}
+			return false
+		}
+		if f.ed.key(e, 0) {
+			f.reveal()
+			return true
+		}
+	case *TextEvent:
+		if f.ed.typed(e.Text) {
+			f.reveal()
+			return true
+		}
+	case *FocusEvent:
+		f.ed.resetBlink()
+		if !e.Focused && f.ed.preedit != "" {
+			f.SetPreedit("", 0)
+		}
+	}
+	return false
+}
+
+// TextArea is a multi-line, wrapping text editor with a vertical scroll
+// bar.
+type TextArea struct {
+	Base
+	ed          editor
+	s           scrollState
+	Placeholder string
+	OnChange    func(string)
+	// Lines is the preferred height in lines (default 6).
+	Lines int
+}
+
+// SetMono switches to the theme's monospace font, for code.
+func (a *TextArea) SetMono(m bool) {
+	a.ed.mono = m
+	a.ed.layOK = false
+	a.sync(false)
+}
+
+// NewTextArea returns an empty text area.
+func NewTextArea() *TextArea {
+	a := &TextArea{Lines: 6}
+	a.ed.owner = &a.Base
+	a.ed.multiline = true
+	a.ed.onChange = func(s string) {
+		if a.OnChange != nil {
+			a.OnChange(s)
+		}
+	}
+	a.s.owner = &a.Base
+	a.s.v = true
+	a.SetFocusable(true)
+	return a
+}
+
+// Text returns the text.
+func (a *TextArea) Text() string { return a.ed.text }
+
+// SetText replaces the text and clears undo history.
+func (a *TextArea) SetText(s string) {
+	a.ed.setText(s)
+	a.ed.caret, a.ed.anchor = 0, 0
+	a.sync(true)
+}
+
+// SetReadOnly stops edits but allows selecting and copying.
+func (a *TextArea) SetReadOnly(ro bool) { a.ed.readOnly = ro; a.Invalidate() }
+
+// Select sets the selection (anchor, caret), as byte offsets.
+func (a *TextArea) Select(anchor, caret int) {
+	a.ed.anchor, a.ed.caret = a.ed.snap(anchor), a.ed.snap(caret)
+	a.sync(true)
+}
+
+// Selection returns the selected byte range.
+func (a *TextArea) Selection() (start, end int) { return a.ed.selection() }
+
+// SetPreedit shows uncommitted IME text at the caret.
+func (a *TextArea) SetPreedit(s string, cursor int) {
+	a.ed.preedit, a.ed.preeditCursor = s, cursor
+	a.ed.layOK = false
+	a.sync(true)
+}
+
+// CaretRect returns the caret in window coordinates.
+func (a *TextArea) CaretRect() gfx.Rect {
+	r := a.ed.caretRect()
+	w := a.WindowRect()
+	x, y := a.textOrigin()
+	return gfx.Rect{X: w.X + x + r.X, Y: w.Y + y + r.Y, W: r.W, H: r.H}
+}
+
+func (a *TextArea) Attached() {
+	a.ed.layOK = false
+}
+
+func (a *TextArea) pad() float64 { return a.Theme().Padding * 0.8 }
+
+func (a *TextArea) Measure(c Constraints) Size {
+	lh := a.ed.face().Metrics().LineHeight()
+	n := a.Lines
+	if n <= 0 {
+		n = 6
+	}
+	return c.Clamp(Size{max(c.MinW, 300), float64(n)*lh + 2*a.pad()})
+}
+
+func (a *TextArea) Arrange() { a.sync(false) }
+
+func (a *TextArea) Cursor() window.Cursor {
+	if a.s.hoverBar != 0 || a.s.dragBar != 0 {
+		return window.CursorDefault
+	}
+	return window.CursorText
+}
+
+func (a *TextArea) Overflows() bool { return true }
+
+// textWidth is the wrapping width: the inside less room for the bar.
+func (a *TextArea) textWidth() float64 {
+	return max(10, a.rect.W-2*a.pad()-barWide)
+}
+
+func (a *TextArea) textOrigin() (float64, float64) {
+	return a.pad(), a.pad() - a.s.off.Y
+}
+
+// sync lays the text out at the current width, updates the scroll range
+// and, if reveal is set, scrolls the caret into view.
+func (a *TextArea) sync(reveal bool) {
+	if a.Theme() == nil || a.rect.Empty() {
+		return
+	}
+	l := a.ed.layout(a.textWidth())
+	a.s.view = Size{a.rect.W, a.rect.H}
+	a.s.content = Size{a.rect.W, l.Height + 2*a.pad()}
+	a.s.clampNow()
+	if reveal {
+		cr := a.ed.caretRect()
+		a.s.reveal(gfx.Rect{X: 0, Y: cr.Y, W: 1, H: cr.H + 2*a.pad()})
+	}
+	a.Invalidate()
+}
+
+func (a *TextArea) Paint(p *Painter) {
+	t := p.Theme
+	r := a.Bounds()
+	a.ed.layout(a.textWidth())
+	bg, border := t.Field, t.BorderStrong
+	focused := a.focused && a.Root().WindowFocused()
+	if a.Disabled() {
+		bg, border = Mix(t.Field, t.Window, 0.6), t.Border
+	} else if focused {
+		border = t.Accent
+	}
+	p.FillRound(r, t.Radius, bg)
+	p.StrokeRound(r, t.Radius, t.BorderWidth, border)
+	if focused {
+		p.StrokeRound(r, t.Radius, t.FocusWidth, t.Accent.WithAlpha(110))
+	}
+	p.Save()
+	p.Clip(r.Inset(1))
+	x, y := a.textOrigin()
+	a.ed.paint(p, x, y, a.Placeholder)
+	p.Restore()
+	a.s.paintBars(p)
+}
+
+func (a *TextArea) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		if a.s.event(e) {
+			return true
+		}
+		if e.Kind == PointerScroll {
+			return false
+		}
+		x, y := a.textOrigin()
+		if a.ed.pointer(e, gfx.Point{X: e.Pos.X - x, Y: e.Pos.Y - y}) {
+			if e.Kind != PointerUp {
+				a.sync(true)
+			}
+			return true
+		}
+	case *KeyEvent:
+		if a.ed.key(e, a.rect.H) {
+			a.sync(true)
+			return true
+		}
+	case *TextEvent:
+		if a.ed.typed(e.Text) {
+			a.sync(true)
+			return true
+		}
+	case *FocusEvent:
+		a.ed.resetBlink()
+	}
+	return false
+}

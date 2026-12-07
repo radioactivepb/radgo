@@ -1,0 +1,179 @@
+package widget
+
+import (
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/text"
+)
+
+// Scheme selects light or dark colors.
+type Scheme uint8
+
+const (
+	Light Scheme = iota
+	Dark
+)
+
+// Palette holds a theme's colors.
+type Palette struct {
+	Window        gfx.Color // window background
+	Surface       gfx.Color // raised panels: menus, dialogs, cards
+	Field         gfx.Color // text field and list backgrounds
+	Control       gfx.Color // button face
+	ControlHover  gfx.Color
+	ControlPress  gfx.Color
+	Text          gfx.Color
+	TextMuted     gfx.Color // secondary text, placeholders
+	TextDisabled  gfx.Color
+	Border        gfx.Color
+	BorderStrong  gfx.Color // field borders, slider tracks
+	Accent        gfx.Color // default buttons, checked boxes, focus rings
+	AccentHover   gfx.Color
+	AccentText    gfx.Color // text on Accent
+	Selection     gfx.Color // selected text and list rows
+	SelectionText gfx.Color
+	Hover         gfx.Color // translucent overlay for hovered rows and items
+	Danger        gfx.Color
+	Shadow        gfx.Color
+	Scrim         gfx.Color // behind modal dialogs
+	TooltipBg     gfx.Color
+	TooltipText   gfx.Color
+}
+
+// LightPalette and DarkPalette are the built-in colors.
+var (
+	LightPalette = Palette{
+		Window: gfx.RGB(246, 246, 247), Surface: gfx.RGB(255, 255, 255), Field: gfx.RGB(255, 255, 255),
+		Control: gfx.RGB(252, 252, 252), ControlHover: gfx.RGB(240, 241, 243), ControlPress: gfx.RGB(226, 228, 232),
+		Text: gfx.RGB(28, 30, 33), TextMuted: gfx.RGB(104, 110, 118), TextDisabled: gfx.RGB(160, 164, 170),
+		Border: gfx.RGB(222, 224, 228), BorderStrong: gfx.RGB(186, 190, 197),
+		Accent: gfx.RGB(38, 112, 222), AccentHover: gfx.RGB(28, 98, 204), AccentText: gfx.RGB(255, 255, 255),
+		Selection: gfx.RGB(193, 216, 250), SelectionText: gfx.RGB(28, 30, 33),
+		Hover: gfx.RGBA(0, 0, 0, 14), Danger: gfx.RGB(204, 46, 46),
+		Shadow: gfx.RGBA(0, 0, 0, 60), Scrim: gfx.RGBA(0, 0, 0, 90),
+		TooltipBg: gfx.RGB(48, 50, 54), TooltipText: gfx.RGB(240, 240, 240),
+	}
+	DarkPalette = Palette{
+		Window: gfx.RGB(32, 33, 36), Surface: gfx.RGB(44, 45, 49), Field: gfx.RGB(24, 25, 27),
+		Control: gfx.RGB(52, 54, 58), ControlHover: gfx.RGB(62, 64, 69), ControlPress: gfx.RGB(74, 76, 82),
+		Text: gfx.RGB(232, 233, 235), TextMuted: gfx.RGB(156, 160, 167), TextDisabled: gfx.RGB(102, 106, 112),
+		Border: gfx.RGB(60, 62, 67), BorderStrong: gfx.RGB(88, 91, 97),
+		Accent: gfx.RGB(76, 146, 245), AccentHover: gfx.RGB(98, 160, 248), AccentText: gfx.RGB(255, 255, 255),
+		Selection: gfx.RGB(38, 79, 138), SelectionText: gfx.RGB(240, 242, 245),
+		Hover: gfx.RGBA(255, 255, 255, 16), Danger: gfx.RGB(240, 90, 90),
+		Shadow: gfx.RGBA(0, 0, 0, 110), Scrim: gfx.RGBA(0, 0, 0, 120),
+		TooltipBg: gfx.RGB(230, 231, 233), TooltipText: gfx.RGB(28, 30, 33),
+	}
+)
+
+// Theme is the look shared by a Root's widgets: colors, fonts and
+// metrics. Change it with Root.SetTheme, which repaints everything.
+type Theme struct {
+	Scheme Scheme
+	Palette
+	FontSize      float64 // body text, logical pixels
+	Radius        float64 // control corner radius
+	ControlHeight float64 // buttons, fields, rows
+	Spacing       float64 // default gap between widgets
+	Padding       float64 // inner padding of controls
+	BorderWidth   float64
+	FocusWidth    float64 // focus ring
+
+	regular, bold, mono []*text.Font
+	faces               map[faceKey]*text.Face
+}
+
+type faceKey struct {
+	size  float64
+	style FontStyle
+}
+
+// FontStyle picks one of the theme's font families.
+type FontStyle uint8
+
+const (
+	Regular FontStyle = iota
+	Bold
+	Mono
+)
+
+// NewTheme loads the system UI fonts (regular, bold and monospace) and
+// returns a theme with the given colors. Loading scans the font
+// directories, so make one theme and share it between Roots; switch
+// schemes with WithScheme, which keeps the fonts.
+func NewTheme(s Scheme) (*Theme, error) {
+	cat := text.ScanFonts()
+	reg, err := cat.UI(400)
+	if err != nil {
+		return nil, err
+	}
+	bold, err := cat.UI(700)
+	if err != nil {
+		bold = reg
+	}
+	mono, err := cat.Monospace(400)
+	if err != nil {
+		mono = reg
+	}
+	return NewThemeFonts(s, reg, bold, mono), nil
+}
+
+// NewThemeFonts returns a theme using the given font fallback lists.
+// bold and mono may be nil to reuse regular.
+func NewThemeFonts(s Scheme, regular, bold, mono []*text.Font) *Theme {
+	if bold == nil {
+		bold = regular
+	}
+	if mono == nil {
+		mono = regular
+	}
+	t := &Theme{
+		FontSize: 14, Radius: 5, ControlHeight: 30, Spacing: 8, Padding: 10,
+		BorderWidth: 1, FocusWidth: 2,
+		regular: regular, bold: bold, mono: mono, faces: map[faceKey]*text.Face{},
+	}
+	t.setScheme(s)
+	return t
+}
+
+func (t *Theme) setScheme(s Scheme) {
+	t.Scheme = s
+	if s == Dark {
+		t.Palette = DarkPalette
+	} else {
+		t.Palette = LightPalette
+	}
+}
+
+// WithScheme returns a copy of t with the other scheme's palette, sharing
+// fonts and metrics.
+func (t *Theme) WithScheme(s Scheme) *Theme {
+	c := *t
+	c.faces = t.faces
+	c.setScheme(s)
+	return &c
+}
+
+// Face returns a face of the given style at size logical pixels; size 0
+// means FontSize.
+func (t *Theme) Face(style FontStyle, size float64) *text.Face {
+	if size <= 0 {
+		size = t.FontSize
+	}
+	k := faceKey{size, style}
+	if f := t.faces[k]; f != nil {
+		return f
+	}
+	fonts := t.regular
+	switch style {
+	case Bold:
+		fonts = t.bold
+	case Mono:
+		fonts = t.mono
+	}
+	f := text.NewFace(size, fonts...)
+	t.faces[k] = f
+	return f
+}
+
+// Body returns the regular face at FontSize.
+func (t *Theme) Body() *text.Face { return t.Face(Regular, 0) }

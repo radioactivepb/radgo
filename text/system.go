@@ -2,6 +2,7 @@ package text
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 
 	"git.radon.win/radon/radlib-go/font/sysfont"
@@ -12,7 +13,48 @@ import (
 // with wide coverage, ready for NewFace. It scans the font directories on
 // every call, so call it once and keep the result.
 func SystemFonts(weight int) ([]*Font, error) {
-	all := sysfont.Scan()
+	return ScanFonts().UI(weight)
+}
+
+// Catalog is one scan of the installed fonts. Loading several styles
+// from one Catalog scans the font directories once and parses each font
+// file once.
+type Catalog struct {
+	all    []sysfont.Font
+	opened map[string]*Font
+}
+
+// ScanFonts scans the platform font directories.
+func ScanFonts() *Catalog {
+	return &Catalog{all: sysfont.Scan(), opened: map[string]*Font{}}
+}
+
+// UI returns the default sans-serif UI font closest to weight, then
+// fallbacks, as SystemFonts does.
+func (c *Catalog) UI(weight int) ([]*Font, error) {
+	return c.load(sysfont.SansSerif(), weight)
+}
+
+// Monospace returns the default monospace font closest to weight, then
+// the same fallbacks as UI.
+func (c *Catalog) Monospace(weight int) ([]*Font, error) {
+	return c.load(append(sysfont.Monospace(), "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono"), weight)
+}
+
+func (c *Catalog) open(path string, i int) (*Font, error) {
+	key := path + "#" + strconv.Itoa(i)
+	if f := c.opened[key]; f != nil {
+		return f, nil
+	}
+	f, err := Open(path, i)
+	if err == nil {
+		c.opened[key] = f
+	}
+	return f, err
+}
+
+func (c *Catalog) load(primary []string, weight int) ([]*Font, error) {
+	all := c.all
 	if len(all) == 0 {
 		return nil, errors.New("text: no fonts installed")
 	}
@@ -28,14 +70,14 @@ func SystemFonts(weight int) ([]*Font, error) {
 				return
 			}
 		}
-		fo, err := Open(f.Path, f.Index)
+		fo, err := c.open(f.Path, f.Index)
 		if err != nil {
 			return
 		}
 		used = append(used, f.Family)
 		out = append(out, fo)
 	}
-	load(sysfont.SansSerif())
+	load(primary)
 	// Fallbacks with wide character coverage.
 	// Latin, Greek and Cyrillic first, then scripts the common UI fonts
 	// lack. Families missing on this system are skipped.

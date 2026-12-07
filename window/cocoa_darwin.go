@@ -798,3 +798,5 @@ func (cw *cocoaWindow) close() {
 		}
 	}
 }
+
+func (cw *cocoaWindow) pending() bool { return cw.frameWait }

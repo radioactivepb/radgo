@@ -1,0 +1,425 @@
+package widget
+
+import (
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// MenuItem is an entry of a menu.
+type MenuItem struct {
+	Label    string
+	Shortcut string // shown at the right, e.g. "Ctrl+S"; does not bind the key
+	Action   func()
+	Disabled bool
+	// Checked draws a check mark when not nil and true.
+	Checked *bool
+	// Separator makes the item a divider line; other fields are ignored.
+	Separator bool
+	// Submenu opens to the side.
+	Submenu []*MenuItem
+}
+
+// Sep returns a separator item.
+func Sep() *MenuItem { return &MenuItem{Separator: true} }
+
+// menu is the popup shown for a list of items.
+type menu struct {
+	Base
+	items  []*MenuItem
+	hover  int
+	layer  *Layer
+	parent *menu
+	child  *menu
+	onDone func() // closes the whole menu tree
+	rowY   []float64
+	lays   []*text.Layout
+	keys   []*text.Layout
+}
+
+const menuPad = 4
+
+func (m *menu) itemH(it *MenuItem) float64 {
+	if it.Separator {
+		return 9
+	}
+	return m.Theme().ControlHeight - 4
+}
+
+func (m *menu) Measure(c Constraints) Size {
+	th := m.Theme()
+	f := th.Body()
+	m.lays, m.keys = m.lays[:0], m.keys[:0]
+	w, h := 160.0, 2.0*menuPad
+	for _, it := range m.items {
+		var l, k *text.Layout
+		if !it.Separator {
+			l = f.Layout(it.Label, text.Options{})
+			lw := l.Width + 28 + 2*th.Padding
+			if it.Shortcut != "" {
+				k = f.Layout(it.Shortcut, text.Options{})
+				lw += k.Width + 24
+			}
+			if it.Submenu != nil {
+				lw += 20
+			}
+			w = max(w, lw)
+		}
+		m.lays, m.keys = append(m.lays, l), append(m.keys, k)
+		h += m.itemH(it)
+	}
+	return c.Clamp(Size{w, h})
+}
+
+func (m *menu) Arrange() {
+	m.rowY = m.rowY[:0]
+	y := float64(menuPad)
+	for _, it := range m.items {
+		m.rowY = append(m.rowY, y)
+		y += m.itemH(it)
+	}
+	m.rowY = append(m.rowY, y)
+}
+
+func (m *menu) Overflows() bool { return true }
+
+func (m *menu) Paint(p *Painter) {
+	th := p.Theme
+	r := m.Bounds()
+	p.Shadow(r, th.Radius+2, 10, th.Shadow)
+	p.FillRound(r, th.Radius+2, th.Surface)
+	p.StrokeRound(r, th.Radius+2, 1, th.Border)
+	for i, it := range m.items {
+		if i+1 >= len(m.rowY) || i >= len(m.lays) {
+			break
+		}
+		row := gfx.Rect{X: menuPad, Y: m.rowY[i], W: r.W - 2*menuPad, H: m.rowY[i+1] - m.rowY[i]}
+		if it.Separator {
+			p.Fill(gfx.Rect{X: row.X + 6, Y: row.Y + 4, W: row.W - 12, H: 1}, th.Border)
+			continue
+		}
+		col := th.Text
+		if it.Disabled {
+			col = th.TextDisabled
+		} else if i == m.hover {
+			p.FillRound(row, th.Radius, th.Accent)
+			col = th.AccentText
+		}
+		if it.Checked != nil && *it.Checked {
+			p.Check(gfx.Rect{X: row.X + 6, Y: row.Y + (row.H-14)/2, W: 14, H: 14}, 1.8, col)
+		}
+		l := m.lays[i]
+		p.DrawLayout(l, row.X+28, row.Y+(row.H-l.Height)/2, col)
+		if k := m.keys[i]; k != nil {
+			kc := th.TextMuted
+			if i == m.hover && !it.Disabled {
+				kc = col
+			}
+			p.DrawLayout(k, row.X+row.W-k.Width-th.Padding, row.Y+(row.H-k.Height)/2, kc)
+		}
+		if it.Submenu != nil {
+			p.Chevron(row.X+row.W-10, row.Y+row.H/2, 8, 0, 1.5, col)
+		}
+	}
+}
+
+func (m *menu) itemAt(p gfx.Point) int {
+	for i := 0; i+1 < len(m.rowY); i++ {
+		if p.Y >= m.rowY[i] && p.Y < m.rowY[i+1] && p.X >= 0 && p.X < m.rect.W {
+			if m.items[i].Separator {
+				return -1
+			}
+			return i
+		}
+	}
+	return -1
+}
+
+func (m *menu) setHover(i int) {
+	if i == m.hover {
+		return
+	}
+	m.hover = i
+	m.Invalidate()
+	if m.child != nil && (i < 0 || m.items[i].Submenu == nil || m.child.items[0] != m.items[i].Submenu[0]) {
+		m.closeChild()
+	}
+}
+
+func (m *menu) closeChild() {
+	if c := m.child; c != nil {
+		c.closeChild()
+		m.Root().Pop(c.layer)
+		m.child = nil
+	}
+}
+
+func (m *menu) openSub(i int, focusFirst bool) {
+	it := m.items[i]
+	if it.Submenu == nil || it.Disabled {
+		return
+	}
+	if m.child == nil {
+		wr := m.WindowRect()
+		c := &menu{items: it.Submenu, hover: -1, parent: m, onDone: m.onDone}
+		c.layer = &Layer{Widget: c, Pos: gfx.Point{X: wr.X + wr.W - 4, Y: wr.Y + m.rowY[i] - menuPad}, Dismiss: m.onDone}
+		m.child = c
+		m.Root().Push(c.layer)
+	}
+	if focusFirst {
+		m.child.move(1)
+	}
+}
+
+func (m *menu) activate(i int) {
+	if i < 0 || i >= len(m.items) {
+		return
+	}
+	it := m.items[i]
+	if it.Disabled || it.Separator {
+		return
+	}
+	if it.Submenu != nil {
+		m.openSub(i, true)
+		return
+	}
+	m.onDone()
+	if it.Action != nil {
+		it.Action()
+	}
+}
+
+// move moves the hover to the next enabled item in direction d.
+func (m *menu) move(d int) {
+	n := len(m.items)
+	i := m.hover
+	for k := 0; k < n; k++ {
+		i = (i + d + n) % n
+		if it := m.items[i]; !it.Separator && !it.Disabled {
+			m.setHover(i)
+			return
+		}
+	}
+}
+
+func (m *menu) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		switch e.Kind {
+		case PointerMove, PointerEnter:
+			i := m.itemAt(e.Pos)
+			if i >= 0 || m.child == nil {
+				m.setHover(i)
+			}
+			if i >= 0 && m.items[i].Submenu != nil {
+				m.openSub(i, false)
+			}
+		case PointerLeave:
+			if m.child == nil {
+				m.setHover(-1)
+			}
+		case PointerDown:
+			return true
+		case PointerUp:
+			if contains(m.Bounds(), e.Pos) {
+				m.activate(m.itemAt(e.Pos))
+			}
+			return true
+		}
+		return true
+	case *KeyEvent:
+		if !e.Pressed {
+			return true
+		}
+		switch e.Key {
+		case window.KeyDown:
+			m.move(1)
+		case window.KeyUp:
+			m.move(-1)
+		case window.KeyRight:
+			if m.hover >= 0 {
+				m.openSub(m.hover, true)
+			}
+		case window.KeyLeft:
+			if m.parent != nil {
+				p := m.parent
+				p.closeChild()
+				p.Focus()
+			}
+		case window.KeyEnter, window.KeyKPEnter, window.KeySpace:
+			m.activate(m.hover)
+		case window.KeyEscape:
+			if m.parent != nil {
+				p := m.parent
+				p.closeChild()
+				p.Focus()
+			} else {
+				m.onDone()
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// Attached takes focus so the keyboard drives the menu.
+func (m *menu) Attached() {
+	m.SetFocusable(true)
+	if r := m.Root(); r != nil {
+		r.After(0, func() {
+			if m.Root() == r {
+				m.Focus()
+			}
+		})
+	}
+}
+
+// PopupMenu shows items as a menu with its top left at pos (window
+// coordinates), moved to fit inside the window. It returns a function
+// that closes it; it also closes on a click outside, Escape, or when an
+// item is chosen. onClose, if set, runs when it closes.
+func (r *Root) PopupMenu(items []*MenuItem, pos gfx.Point, onClose func()) (close func()) {
+	prevFocus := r.focus
+	m := &menu{items: items, hover: -1}
+	closed := false
+	m.onDone = func() {
+		if closed {
+			return
+		}
+		closed = true
+		m.closeChild()
+		r.Pop(m.layer)
+		if prevFocus != nil && prevFocus.WidgetBase().root == r {
+			r.SetFocus(prevFocus)
+		}
+		if onClose != nil {
+			onClose()
+		}
+	}
+	m.layer = &Layer{Widget: m, Pos: pos, Dismiss: m.onDone}
+	r.Push(m.layer)
+	return m.onDone
+}
+
+// MenuBar is a row of menu titles, each opening a menu.
+type MenuBar struct {
+	Base
+	titles []string
+	menus  [][]*MenuItem
+	lays   []*text.Layout
+	x      []float64
+	open   int
+	hover  int
+	close  func()
+}
+
+// NewMenuBar returns an empty menu bar.
+func NewMenuBar() *MenuBar { return &MenuBar{open: -1, hover: -1} }
+
+// AddMenu appends a menu and returns b.
+func (b *MenuBar) AddMenu(title string, items ...*MenuItem) *MenuBar {
+	b.titles = append(b.titles, title)
+	b.menus = append(b.menus, items)
+	b.lays = nil
+	b.Relayout()
+	return b
+}
+
+func (b *MenuBar) Attached() { b.lays = nil }
+
+func (b *MenuBar) Measure(c Constraints) Size {
+	th := b.Theme()
+	if len(b.lays) != len(b.titles) {
+		b.lays = b.lays[:0]
+		for _, s := range b.titles {
+			b.lays = append(b.lays, th.Body().Layout(s, text.Options{}))
+		}
+	}
+	b.x = b.x[:0]
+	x := 4.0
+	for _, l := range b.lays {
+		b.x = append(b.x, x)
+		x += l.Width + 2*th.Padding
+	}
+	b.x = append(b.x, x)
+	return c.Clamp(Size{max(c.MinW, x), th.ControlHeight})
+}
+
+func (b *MenuBar) Paint(p *Painter) {
+	th := p.Theme
+	p.Fill(b.Bounds(), th.Window)
+	p.Fill(gfx.Rect{Y: b.rect.H - 1, W: b.rect.W, H: 1}, th.Border)
+	for i, l := range b.lays {
+		if i+1 >= len(b.x) {
+			break
+		}
+		r := gfx.Rect{X: b.x[i], Y: 2, W: b.x[i+1] - b.x[i], H: b.rect.H - 5}
+		if i == b.open {
+			p.FillRound(r, th.Radius, th.ControlPress)
+		} else if i == b.hover {
+			p.FillRound(r, th.Radius, th.Hover)
+		}
+		p.DrawLayout(l, r.X+th.Padding, r.Y+(r.H-l.Height)/2, th.Text)
+	}
+}
+
+func (b *MenuBar) titleAt(p gfx.Point) int {
+	for i := 0; i+1 < len(b.x); i++ {
+		if p.X >= b.x[i] && p.X < b.x[i+1] && p.Y >= 0 && p.Y < b.rect.H {
+			return i
+		}
+	}
+	return -1
+}
+
+func (b *MenuBar) openMenu(i int) {
+	if b.close != nil {
+		c := b.close
+		b.close = nil
+		c()
+	}
+	b.open = i
+	b.Invalidate()
+	if i < 0 {
+		return
+	}
+	wr := b.WindowRect()
+	b.close = b.Root().PopupMenu(b.menus[i], gfx.Point{X: wr.X + b.x[i], Y: wr.Y + wr.H - 1}, func() {
+		if b.open == i {
+			b.open = -1
+			b.close = nil
+			b.Invalidate()
+		}
+	})
+}
+
+func (b *MenuBar) Event(e Event) bool {
+	pe, ok := e.(*PointerEvent)
+	if !ok {
+		return false
+	}
+	switch pe.Kind {
+	case PointerMove, PointerEnter, PointerLeave:
+		i := -1
+		if pe.Kind != PointerLeave {
+			i = b.titleAt(pe.Pos)
+		}
+		if i != b.hover {
+			b.hover = i
+			b.Invalidate()
+		}
+		if b.open >= 0 && i >= 0 && i != b.open {
+			b.openMenu(i) // slide between open menus
+		}
+	case PointerDown:
+		if i := b.titleAt(pe.Pos); i >= 0 {
+			if i == b.open {
+				b.openMenu(-1)
+			} else {
+				b.openMenu(i)
+			}
+			return true
+		}
+	}
+	return false
+}

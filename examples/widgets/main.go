@@ -1,0 +1,163 @@
+// Command widgets is a gallery of radui-go's widget toolkit.
+package main
+
+import (
+	"fmt"
+	"log"
+	"strconv"
+
+	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/window"
+)
+
+func main() {
+	app := window.NewApp()
+	w, err := app.NewWindow(window.Options{Title: "radui-go widgets", AppID: "win.radon.radui.widgets", Width: 820, Height: 600, MinWidth: 480, MinHeight: 360})
+	if err != nil {
+		log.Fatal(err)
+	}
+	th, err := widget.NewTheme(widget.Light)
+	if err != nil {
+		log.Fatal(err)
+	}
+	root := widget.NewRoot(w, th)
+	root.SetContent(build(root, th))
+	if err := widget.Run(app, root); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// build makes the gallery. It is separate from main so the test can
+// render it offscreen.
+func build(root *widget.Root, light *widget.Theme) widget.Widget {
+	dark := light.WithScheme(widget.Dark)
+	status := widget.NewLabel("Ready")
+	status.Muted = true
+	say := func(s string) { status.SetText(s) }
+
+	darkMode := false
+	bar := widget.NewMenuBar().
+		AddMenu("File",
+			&widget.MenuItem{Label: "New", Shortcut: "Ctrl+N", Action: func() { say("New") }},
+			&widget.MenuItem{Label: "Open…", Shortcut: "Ctrl+O", Action: func() { say("Open") }},
+			&widget.MenuItem{Label: "Recent", Submenu: []*widget.MenuItem{
+				{Label: "notes.txt", Action: func() { say("notes.txt") }},
+				{Label: "plan.md", Action: func() { say("plan.md") }},
+			}},
+			widget.Sep(),
+			&widget.MenuItem{Label: "Quit", Shortcut: "Ctrl+Q", Action: func() {
+				if w, ok := root.Host().(*window.Window); ok {
+					w.Close()
+				}
+			}},
+		).
+		AddMenu("View",
+			&widget.MenuItem{Label: "Dark mode", Checked: &darkMode, Action: func() {
+				darkMode = !darkMode
+				if darkMode {
+					root.SetTheme(dark)
+				} else {
+					root.SetTheme(light)
+				}
+			}},
+		).
+		AddMenu("Help",
+			&widget.MenuItem{Label: "About", Action: func() {
+				root.Alert("About", "radui-go: a pure-Go UI toolkit with no cgo and no dependencies outside the standard library and radlib-go.", nil)
+			}},
+		)
+
+	// Controls page.
+	slider := widget.NewSlider(0, 100, 40, nil)
+	progress := widget.NewProgressBar(0.4)
+	progress.AlignSelf = widget.AlignStretch
+	sliderVal := widget.NewLabel("40")
+	slider.OnChange = func(v float64) {
+		sliderVal.SetText(strconv.Itoa(int(v)))
+		progress.SetValue(v / 100)
+	}
+	group := widget.NewRadioGroup(func(i int) { say(fmt.Sprintf("Radio %d", i+1)) })
+	group.Select(0)
+	controls := widget.Column(
+		widget.NewHeading("Buttons"),
+		widget.Row(
+			widget.NewButton("Normal", func() { say("Normal clicked") }),
+			widget.NewPrimaryButton("Primary", func() { say("Primary clicked") }),
+			widget.WithTooltip(&widget.Button{Kind: widget.ButtonFlat, OnClick: func() { say("Flat clicked") }}, "A flat button"),
+			disabled(widget.NewButton("Disabled", nil)),
+			widget.NewButton("Confirm…", func() {
+				root.Confirm("Delete file?", "This cannot be undone.", "Delete", "", func(ok bool) { say(fmt.Sprint("Confirmed: ", ok)) })
+			}),
+		).WithAlign(widget.AlignCenter),
+		widget.NewSeparator(),
+		widget.NewHeading("Toggles"),
+		widget.Row(
+			widget.NewCheckbox("Check me", func(v bool) { say(fmt.Sprint("Checkbox: ", v)) }),
+			widget.NewSwitch("Wi-Fi", func(v bool) { say(fmt.Sprint("Switch: ", v)) }),
+			group.NewRadio("One"), group.NewRadio("Two"), group.NewRadio("Three"),
+		).WithAlign(widget.AlignCenter),
+		widget.NewSeparator(),
+		widget.NewHeading("Values"),
+		widget.Row(widget.Grow(slider, 1), sliderVal).WithAlign(widget.AlignCenter),
+		progress,
+		widget.Row(widget.NewLabel("Size:"), widget.NewDropdown([]string{"Small", "Medium", "Large"}, 1, func(i int) { say(fmt.Sprint("Dropdown: ", i)) })).WithAlign(widget.AlignCenter),
+	).WithPadding(widget.Pad(16)).WithAlign(widget.AlignStart)
+	setFlat(controls)
+
+	// Text page.
+	name := widget.NewTextField("Your name")
+	name.OnSubmit = func(s string) { say("Hello, " + s) }
+	pw := widget.NewPasswordField("Password")
+	area := widget.NewTextArea()
+	area.SetText("Type here. This area wraps long lines, scrolls, and supports selection with the mouse and keyboard, undo and redo, and the clipboard.\n\nשלום עולם — bidirectional text works too.")
+	textPage := widget.Column(
+		widget.NewHeading("Text input"),
+		widget.Row(widget.Grow(name, 1), widget.Grow(pw, 1)),
+		widget.Grow(area, 1),
+	).WithPadding(widget.Pad(16))
+
+	// Lists page.
+	list := widget.NewList(100000, func(i int) string { return fmt.Sprintf("Row %d", i+1) })
+	list.Multi = true
+	list.OnSelect = func() { say(fmt.Sprintf("%d rows selected", len(list.Selected()))) }
+	type node struct {
+		name string
+		kids []*node
+	}
+	mk := func(name string, kids ...*node) *node { return &node{name, kids} }
+	tree := widget.NewTree([]*node{
+		mk("src", mk("main.go"), mk("widget", mk("button.go"), mk("list.go"), mk("tree.go"))),
+		mk("docs", mk("README.md"), mk("PLAN.md")),
+		mk("go.mod"),
+	}, func(n *node) []*node { return n.kids }, func(n *node) string { return n.name })
+	listsPage := widget.Row(widget.Grow(list, 1), widget.Grow(tree, 1)).WithPadding(widget.Pad(16))
+
+	tabs := widget.NewTabs().
+		AddTab("Controls", widget.NewScrollView(controls)).
+		AddTab("Text", textPage).
+		AddTab("Lists", listsPage)
+
+	content := widget.Column(
+		bar,
+		widget.Grow(tabs, 1),
+		widget.Padded(widget.PadXY(12, 4), status),
+	).WithGap(0)
+	content.ContextMenu = func() []*widget.MenuItem {
+		return []*widget.MenuItem{{Label: "Context menu item", Action: func() { say("Context menu") }}}
+	}
+	return content
+}
+
+func disabled(b *widget.Button) *widget.Button { b.SetDisabled(true); return b }
+
+// setFlat gives the flat button in the gallery its label (the struct
+// literal above leaves it empty).
+func setFlat(w widget.Widget) {
+	widget.Walk(w, func(x widget.Widget) bool {
+		if b, ok := x.(*widget.Button); ok && b.Kind == widget.ButtonFlat && b.Text() == "" {
+			b.SetText("Flat")
+			b.SetFocusable(true)
+		}
+		return true
+	})
+}

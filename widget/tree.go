@@ -1,0 +1,203 @@
+package widget
+
+import (
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// Tree shows a hierarchy as an expandable, virtualized list. N is the
+// node type: anything comparable (a pointer, an ID, a path). The tree
+// asks for children only of expanded nodes, so huge or lazy hierarchies
+// are fine.
+//
+// Keyboard: as List, plus Right expands (or moves to the first child)
+// and Left collapses (or moves to the parent).
+type Tree[N comparable] struct {
+	List
+	roots []N
+	// Children returns a node's children; HasChildren, if set, answers
+	// without building them (for lazy loading). Label names a node.
+	Children    func(N) []N
+	HasChildren func(N) bool
+	Label       func(N) string
+	// OnExpand is called when a node is expanded or collapsed.
+	OnExpand func(n N, expanded bool)
+
+	expanded map[N]bool
+	flat     []treeRow[N]
+	indent   float64
+}
+
+type treeRow[N comparable] struct {
+	node   N
+	depth  int
+	parent int // row index of the parent, or -1
+	kids   bool
+}
+
+// NewTree returns a tree with the given top-level nodes.
+func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string) *Tree[N] {
+	t := &Tree[N]{roots: roots, Children: children, Label: label, expanded: map[N]bool{}, indent: 18}
+	l := NewList(0, nil)
+	t.List = *l
+	t.List.s.owner = &t.Base
+	t.List.s.onScroll = t.List.syncRows
+	t.PaintRow = t.paintRow
+	t.flatten()
+	return t
+}
+
+// SetRoots replaces the top-level nodes.
+func (t *Tree[N]) SetRoots(roots []N) {
+	t.roots = roots
+	t.Refresh()
+}
+
+// Refresh rebuilds the visible rows after the hierarchy changed,
+// keeping expansion and, where the nodes still exist, the selection.
+func (t *Tree[N]) Refresh() {
+	sel := t.SelectedNodes()
+	t.flatten()
+	clear(t.selected)
+	for i, r := range t.flat {
+		for _, n := range sel {
+			if r.node == n {
+				t.selected[i] = true
+			}
+		}
+	}
+	t.List.SetCount(len(t.flat))
+}
+
+func (t *Tree[N]) hasKids(n N) bool {
+	if t.HasChildren != nil {
+		return t.HasChildren(n)
+	}
+	return len(t.Children(n)) > 0
+}
+
+func (t *Tree[N]) flatten() {
+	t.flat = t.flat[:0]
+	var walk func(ns []N, depth, parent int)
+	walk = func(ns []N, depth, parent int) {
+		for _, n := range ns {
+			idx := len(t.flat)
+			t.flat = append(t.flat, treeRow[N]{node: n, depth: depth, parent: parent, kids: t.hasKids(n)})
+			if t.expanded[n] {
+				walk(t.Children(n), depth+1, idx)
+			}
+		}
+	}
+	walk(t.roots, 0, -1)
+	t.count = len(t.flat)
+}
+
+// Node returns the node shown on row i.
+func (t *Tree[N]) Node(i int) N { return t.flat[i].node }
+
+// SelectedNodes returns the selected nodes.
+func (t *Tree[N]) SelectedNodes() []N {
+	var out []N
+	for _, i := range t.Selected() {
+		if i < len(t.flat) {
+			out = append(out, t.flat[i].node)
+		}
+	}
+	return out
+}
+
+// Expanded reports whether n is expanded.
+func (t *Tree[N]) Expanded(n N) bool { return t.expanded[n] }
+
+// SetExpanded expands or collapses n.
+func (t *Tree[N]) SetExpanded(n N, open bool) {
+	if t.expanded[n] == open {
+		return
+	}
+	if open {
+		t.expanded[n] = true
+	} else {
+		delete(t.expanded, n)
+	}
+	// Keep the cursor on the same node.
+	var cur N
+	hasCur := t.cursor < len(t.flat)
+	if hasCur {
+		cur = t.flat[t.cursor].node
+	}
+	t.Refresh()
+	if hasCur {
+		for i, r := range t.flat {
+			if r.node == cur {
+				t.cursor, t.anchor = i, i
+			}
+		}
+	}
+	if t.OnExpand != nil {
+		t.OnExpand(n, open)
+	}
+}
+
+// Attached builds the rows once a theme is known.
+func (t *Tree[N]) Attached() { t.flatten() }
+
+func (t *Tree[N]) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
+	th := p.Theme
+	row := t.flat[i]
+	x := th.Padding*0.5 + float64(row.depth)*t.indent
+	col := th.Text
+	if st.Selected {
+		col = th.SelectionText
+	}
+	if row.kids {
+		dir := 0
+		if t.expanded[row.node] {
+			dir = 1
+		}
+		p.Chevron(r.X+x+7, r.Y+r.H/2, 8, dir, 1.5, Mix(col, th.Field, 0.25))
+	}
+	x += 18
+	lay := th.Body().Layout(t.Label(row.node), text.Options{MaxWidth: max(1, r.W-x-4), Truncate: true})
+	p.DrawLayout(lay, r.X+x, r.Y+(r.H-lay.Height)/2, col)
+}
+
+func (t *Tree[N]) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		if e.Kind == PointerDown && e.Button == window.ButtonLeft && t.s.barAt(e.Pos) == 0 {
+			if i := t.rowAt(e.Pos); i >= 0 {
+				row := t.flat[i]
+				x0 := t.Theme().Padding*0.5 + float64(row.depth)*t.indent
+				if row.kids && (e.Clicks == 2 || (e.Pos.X >= x0 && e.Pos.X < x0+18)) {
+					if e.Clicks != 2 {
+						t.List.Event(e) // select it too
+					}
+					t.SetExpanded(row.node, !t.expanded[row.node])
+					return true
+				}
+			}
+		}
+	case *KeyEvent:
+		if e.Pressed && t.cursor < len(t.flat) {
+			row := t.flat[t.cursor]
+			switch e.Key {
+			case window.KeyRight:
+				if row.kids && !t.expanded[row.node] {
+					t.SetExpanded(row.node, true)
+				} else if row.kids && t.cursor+1 < len(t.flat) {
+					t.pick(t.cursor+1, 0, false)
+				}
+				return true
+			case window.KeyLeft:
+				if row.kids && t.expanded[row.node] {
+					t.SetExpanded(row.node, false)
+				} else if row.parent >= 0 {
+					t.pick(row.parent, 0, false)
+				}
+				return true
+			}
+		}
+	}
+	return t.List.Event(e)
+}

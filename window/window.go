@@ -210,6 +210,14 @@ func (w *Window) Present() error {
 	return nil
 }
 
+// FramePending reports whether a presented frame is still waiting for the
+// window system to ask for the next one. Drawing again before then only
+// replaces a frame nobody has seen yet; apps that redraw on demand can
+// skip work while it is true, and Poll wakes when it becomes false.
+func (w *Window) FramePending() bool {
+	return !w.closed && w.be.pending()
+}
+
 // Close closes the window. Running becomes false when the last one closes.
 func (w *Window) Close() {
 	if w.closed {
@@ -249,5 +257,6 @@ type windowBackend interface {
 	present() error
 	setTitle(string)
 	setCursor(Cursor)
+	pending() bool
 	close()
 }

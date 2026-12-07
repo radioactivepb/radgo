@@ -1,0 +1,168 @@
+package widget
+
+import (
+	"math"
+
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/text"
+)
+
+// Painter draws widgets. Coordinates are logical pixels in the widget's
+// own space; the canvas transform carries the window scale and the
+// widget's position, so strokes and text land on device pixels as the
+// rasterizer and text renderer decide.
+type Painter struct {
+	Canvas gfx.Canvas
+	Text   *text.Renderer
+	Theme  *Theme
+	Scale  float64
+	path   gfx.Path
+}
+
+// Save and Restore push and pop the transform and clip.
+func (p *Painter) Save()    { p.Canvas.Save() }
+func (p *Painter) Restore() { p.Canvas.Restore() }
+
+// Translate moves the origin.
+func (p *Painter) Translate(x, y float64) { p.Canvas.Translate(x, y) }
+
+// Clip narrows drawing to r.
+func (p *Painter) Clip(r gfx.Rect) { p.Canvas.ClipRect(r) }
+
+// Fill fills r.
+func (p *Painter) Fill(r gfx.Rect, c gfx.Color) { p.Canvas.FillRect(r, c) }
+
+// FillRound fills r with corners of radius rad.
+func (p *Painter) FillRound(r gfx.Rect, rad float64, c gfx.Color) {
+	if c.A == 0 || r.Empty() {
+		return
+	}
+	if rad <= 0 {
+		p.Canvas.FillRect(r, c)
+		return
+	}
+	p.path.Reset()
+	p.path.RoundRect(r, min(rad, r.W/2, r.H/2))
+	p.Canvas.Fill(&p.path, c)
+}
+
+// StrokeRound outlines r with a line of width w drawn inside it, so a
+// 1-pixel border is crisp at integer coordinates.
+func (p *Painter) StrokeRound(r gfx.Rect, rad, w float64, c gfx.Color) {
+	if c.A == 0 || r.Empty() || w <= 0 {
+		return
+	}
+	in := r.Inset(w / 2)
+	p.path.Reset()
+	if rad > 0 {
+		p.path.RoundRect(in, max(0, min(rad-w/2, in.W/2, in.H/2)))
+	} else {
+		p.path.Rect(in)
+	}
+	p.Canvas.Stroke(&p.path, gfx.StrokeStyle{Width: w}, c)
+}
+
+// Line draws a line segment.
+func (p *Painter) Line(x0, y0, x1, y1, w float64, c gfx.Color) {
+	p.path.Reset()
+	p.path.MoveTo(x0, y0).LineTo(x1, y1)
+	p.Canvas.Stroke(&p.path, gfx.StrokeStyle{Width: w}, c)
+}
+
+// Polyline strokes connected points with round joins and caps.
+func (p *Painter) Polyline(pts []gfx.Point, w float64, c gfx.Color) {
+	if len(pts) < 2 {
+		return
+	}
+	p.path.Reset()
+	p.path.MoveTo(pts[0].X, pts[0].Y)
+	for _, q := range pts[1:] {
+		p.path.LineTo(q.X, q.Y)
+	}
+	p.Canvas.Stroke(&p.path, gfx.StrokeStyle{Width: w, Join: gfx.RoundJoin, Cap: gfx.RoundCap}, c)
+}
+
+// FillCircle fills a circle.
+func (p *Painter) FillCircle(cx, cy, r float64, c gfx.Color) {
+	p.path.Reset()
+	p.path.Circle(cx, cy, r)
+	p.Canvas.Fill(&p.path, c)
+}
+
+// StrokeCircle outlines a circle with the line inside radius r.
+func (p *Painter) StrokeCircle(cx, cy, r, w float64, c gfx.Color) {
+	p.path.Reset()
+	p.path.Circle(cx, cy, r-w/2)
+	p.Canvas.Stroke(&p.path, gfx.StrokeStyle{Width: w}, c)
+}
+
+// Shadow draws a soft drop shadow under a rounded rectangle: layered
+// translucent outlines, cheap on the CPU and good enough at UI sizes.
+func (p *Painter) Shadow(r gfx.Rect, rad, blur float64, c gfx.Color) {
+	if blur <= 0 || c.A == 0 {
+		return
+	}
+	steps := int(math.Ceil(blur))
+	if steps > 8 {
+		steps = 8
+	}
+	for i := steps; i >= 1; i-- {
+		d := blur * float64(i) / float64(steps)
+		a := float64(c.A) * (1 - float64(i-1)/float64(steps)) / float64(steps)
+		col := c.WithAlpha(uint8(math.Min(255, a*1.6)))
+		rr := gfx.Rect{X: r.X - d/2, Y: r.Y - d/2 + d/3, W: r.W + d, H: r.H + d}
+		p.FillRound(rr, rad+d/2, col)
+	}
+}
+
+// DrawLayout draws laid-out text with its top left at (x, y).
+func (p *Painter) DrawLayout(l *text.Layout, x, y float64, c gfx.Color) {
+	p.Text.DrawLayout(p.Canvas, l, x, y, c)
+}
+
+// DrawText draws one line of text with its top left at (x, y).
+func (p *Painter) DrawText(f *text.Face, s string, x, y float64, c gfx.Color) {
+	if s == "" {
+		return
+	}
+	l := f.Layout(s, text.Options{Align: text.AlignLeft})
+	p.Text.DrawLayout(p.Canvas, l, x, y, c)
+}
+
+// FocusRing draws the keyboard focus indicator around r.
+func (p *Painter) FocusRing(r gfx.Rect, rad float64) {
+	t := p.Theme
+	w := t.FocusWidth
+	p.StrokeRound(gfx.Rect{X: r.X - w, Y: r.Y - w, W: r.W + 2*w, H: r.H + 2*w}, rad+w, w, t.Accent.WithAlpha(170))
+}
+
+// Check draws a check mark inside the square r.
+func (p *Painter) Check(r gfx.Rect, w float64, c gfx.Color) {
+	p.Polyline([]gfx.Point{
+		{X: r.X + r.W*0.22, Y: r.Y + r.H*0.52},
+		{X: r.X + r.W*0.42, Y: r.Y + r.H*0.72},
+		{X: r.X + r.W*0.78, Y: r.Y + r.H*0.30},
+	}, w, c)
+}
+
+// Chevron draws a small arrow head pointing in dir (0 right, 1 down, 2
+// left, 3 up) centered at (cx, cy).
+func (p *Painter) Chevron(cx, cy, size float64, dir int, w float64, c gfx.Color) {
+	h := size / 2
+	pts := []gfx.Point{{X: -h / 2, Y: -h}, {X: h / 2, Y: 0}, {X: -h / 2, Y: h}}
+	for i := range pts {
+		x, y := pts[i].X, pts[i].Y
+		for k := 0; k < dir; k++ {
+			x, y = -y, x
+		}
+		pts[i] = gfx.Point{X: cx + x, Y: cy + y}
+	}
+	p.Polyline(pts, w, c)
+}
+
+// Mix blends a toward b by t in [0, 1].
+func Mix(a, b gfx.Color, t float64) gfx.Color {
+	t = clamp(t, 0, 1)
+	m := func(x, y uint8) uint8 { return uint8(math.Round(float64(x) + (float64(y)-float64(x))*t)) }
+	return gfx.Color{R: m(a.R, b.R), G: m(a.G, b.G), B: m(a.B, b.B), A: m(a.A, b.A)}
+}

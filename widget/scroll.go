@@ -1,0 +1,430 @@
+package widget
+
+import (
+	"math"
+	"time"
+
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// scrollState is the scrolling machinery shared by ScrollView, List and
+// TextArea: offsets, overlay scroll bars that grow on hover, wheel and
+// touchpad input with a short glide for wheel notches, and dragging the
+// bar's thumb.
+type scrollState struct {
+	owner   *Base
+	off     gfx.Point // current offset, >= 0
+	target  gfx.Point // where a wheel glide is heading
+	content Size
+	view    Size
+	h, v    bool // which axes scroll
+
+	hoverBar int // 0 none, 1 vertical, 2 horizontal
+	dragBar  int
+	dragFrom float64 // pointer position along the bar at grab
+	dragOff  float64
+	stopAnim func()
+	onScroll func() // called after the offset changes
+}
+
+const barThin, barWide, barGap = 4.0, 8.0, 2.0
+
+func (s *scrollState) max() gfx.Point {
+	return gfx.Point{X: max(0, s.content.W-s.view.W), Y: max(0, s.content.H-s.view.H)}
+}
+
+// setOffset moves to p (clamped) and reports whether it moved.
+func (s *scrollState) setOffset(p gfx.Point) bool {
+	m := s.max()
+	if !s.h {
+		p.X = 0
+	}
+	if !s.v {
+		p.Y = 0
+	}
+	p.X, p.Y = clamp(math.Round(p.X), 0, m.X), clamp(math.Round(p.Y), 0, m.Y)
+	if p == s.off {
+		return false
+	}
+	s.off = p
+	s.owner.Invalidate()
+	if s.onScroll != nil {
+		s.onScroll()
+	}
+	return true
+}
+
+// clampNow re-clamps after the content or view changed.
+func (s *scrollState) clampNow() {
+	s.setOffset(s.off)
+	m := s.max()
+	s.target.X, s.target.Y = clamp(s.target.X, 0, m.X), clamp(s.target.Y, 0, m.Y)
+}
+
+// scrollBy scrolls by d pixels, gliding when smooth.
+func (s *scrollState) scrollBy(d gfx.Point, smooth bool) bool {
+	m := s.max()
+	if s.stopAnim == nil {
+		s.target = s.off
+	}
+	t := gfx.Point{X: clamp(s.target.X+d.X, 0, m.X), Y: clamp(s.target.Y+d.Y, 0, m.Y)}
+	if !s.h {
+		t.X = 0
+	}
+	if !s.v {
+		t.Y = 0
+	}
+	if t == s.target && s.stopAnim == nil && t == s.off {
+		return false
+	}
+	s.target = t
+	r := s.owner.root
+	if !smooth || r == nil {
+		if s.stopAnim != nil {
+			s.stopAnim()
+			s.stopAnim = nil
+		}
+		return s.setOffset(t)
+	}
+	if s.stopAnim == nil {
+		last := time.Now()
+		s.stopAnim = r.Animate(func(now time.Time) bool {
+			dt := now.Sub(last).Seconds()
+			last = now
+			k := 1 - math.Exp(-dt*18) // close most of the gap in ~0.15 s
+			p := gfx.Point{X: s.off.X + (s.target.X-s.off.X)*k, Y: s.off.Y + (s.target.Y-s.off.Y)*k}
+			if math.Abs(s.target.X-p.X) < 0.5 && math.Abs(s.target.Y-p.Y) < 0.5 {
+				p = s.target
+			}
+			s.setOffset(p)
+			if s.off == s.target || s.owner.root != r {
+				s.stopAnim = nil
+				return false
+			}
+			return true
+		})
+	}
+	return true
+}
+
+// thumb returns the scroll bar track and thumb for an axis (1 vertical,
+// 2 horizontal) in the owner's coordinates, and whether it shows.
+func (s *scrollState) thumb(axis int) (track, thumb gfx.Rect, ok bool) {
+	b := s.owner.Bounds()
+	wide := barThin
+	if s.hoverBar == axis || s.dragBar == axis {
+		wide = barWide
+	}
+	if axis == 1 {
+		if !s.v || s.content.H <= s.view.H+0.5 {
+			return
+		}
+		track = gfx.Rect{X: b.W - wide - barGap, Y: barGap, W: wide, H: b.H - 2*barGap}
+		frac := s.view.H / s.content.H
+		th := max(24, track.H*frac)
+		y := track.Y + (track.H-th)*(s.off.Y/max(1, s.content.H-s.view.H))
+		return track, gfx.Rect{X: track.X, Y: y, W: wide, H: th}, true
+	}
+	if !s.h || s.content.W <= s.view.W+0.5 {
+		return
+	}
+	track = gfx.Rect{X: barGap, Y: b.H - wide - barGap, W: b.W - 2*barGap, H: wide}
+	frac := s.view.W / s.content.W
+	tw := max(24, track.W*frac)
+	x := track.X + (track.W-tw)*(s.off.X/max(1, s.content.W-s.view.W))
+	return track, gfx.Rect{X: x, Y: track.Y, W: tw, H: wide}, true
+}
+
+// paintBars draws the scroll bars over the content.
+func (s *scrollState) paintBars(p *Painter) {
+	t := p.Theme
+	for axis := 1; axis <= 2; axis++ {
+		track, th, ok := s.thumb(axis)
+		if !ok {
+			continue
+		}
+		col := t.Text.WithAlpha(70)
+		if s.hoverBar == axis || s.dragBar == axis {
+			p.FillRound(track, barWide/2, t.Text.WithAlpha(18))
+			col = t.Text.WithAlpha(120)
+		}
+		p.FillRound(th, th.W/2, col)
+		if axis == 2 {
+			p.FillRound(th, th.H/2, col)
+		}
+	}
+}
+
+// barAt returns the bar under p, with a few pixels of slack.
+func (s *scrollState) barAt(p gfx.Point) int {
+	for axis := 1; axis <= 2; axis++ {
+		track, _, ok := s.thumb(axis)
+		if !ok {
+			continue
+		}
+		hit := gfx.Rect{X: track.X - 4, Y: track.Y, W: track.W + 6, H: track.H}
+		if axis == 2 {
+			hit = gfx.Rect{X: track.X, Y: track.Y - 4, W: track.W, H: track.H + 6}
+		}
+		if contains(hit, p) {
+			return axis
+		}
+	}
+	return 0
+}
+
+// event handles scrolling input. Pos is in the owner's coordinates.
+func (s *scrollState) event(e *PointerEvent) bool {
+	switch e.Kind {
+	case PointerScroll:
+		d := e.Scroll
+		if e.Mods.Has(window.ModShift) && d.X == 0 {
+			d.X, d.Y = d.Y, 0 // Shift turns the wheel sideways
+		}
+		if !s.v && d.X == 0 {
+			d.X = d.Y
+		}
+		step := 48.0
+		if e.Precise {
+			step = 10 // the window reports touchpad pixels / 10
+		}
+		return s.scrollBy(gfx.Point{X: d.X * step, Y: d.Y * step}, !e.Precise)
+	case PointerMove:
+		if s.dragBar != 0 {
+			track, th, _ := s.thumb(s.dragBar)
+			if s.dragBar == 1 {
+				span := track.H - th.H
+				if span > 0 {
+					s.setOffset(gfx.Point{X: s.off.X, Y: s.dragOff + (e.Pos.Y-s.dragFrom)/span*(s.content.H-s.view.H)})
+				}
+			} else {
+				span := track.W - th.W
+				if span > 0 {
+					s.setOffset(gfx.Point{X: s.dragOff + (e.Pos.X-s.dragFrom)/span*(s.content.W-s.view.W), Y: s.off.Y})
+				}
+			}
+			return true
+		}
+		if h := s.barAt(e.Pos); h != s.hoverBar {
+			s.hoverBar = h
+			s.owner.Invalidate()
+		}
+	case PointerLeave:
+		if s.hoverBar != 0 {
+			s.hoverBar = 0
+			s.owner.Invalidate()
+		}
+	case PointerDown:
+		if e.Button != window.ButtonLeft {
+			return false
+		}
+		axis := s.barAt(e.Pos)
+		if axis == 0 {
+			return false
+		}
+		_, th, _ := s.thumb(axis)
+		pos, lo, hi := e.Pos.Y, th.Y, th.Y+th.H
+		if axis == 2 {
+			pos, lo, hi = e.Pos.X, th.X, th.X+th.W
+		}
+		if pos < lo || pos >= hi {
+			// A click on the track pages toward it.
+			page := s.view.H * 0.9
+			d := gfx.Point{Y: page}
+			if axis == 2 {
+				page = s.view.W * 0.9
+				d = gfx.Point{X: page}
+			}
+			if pos < lo {
+				d = gfx.Point{X: -d.X, Y: -d.Y}
+			}
+			s.scrollBy(d, true)
+			return true
+		}
+		s.dragBar, s.dragFrom = axis, pos
+		s.dragOff = s.off.Y
+		if axis == 2 {
+			s.dragOff = s.off.X
+		}
+		s.owner.Invalidate()
+		return true
+	case PointerUp, PointerCancel:
+		if s.dragBar != 0 {
+			s.dragBar = 0
+			s.hoverBar = s.barAt(e.Pos)
+			s.owner.Invalidate()
+			return true
+		}
+	}
+	return false
+}
+
+// reveal scrolls so that r (in content coordinates) is visible.
+func (s *scrollState) reveal(r gfx.Rect) {
+	p := s.off
+	if s.v {
+		if r.Y < p.Y {
+			p.Y = r.Y
+		} else if r.Y+r.H > p.Y+s.view.H {
+			p.Y = min(r.Y, r.Y+r.H-s.view.H)
+		}
+	}
+	if s.h {
+		if r.X < p.X {
+			p.X = r.X
+		} else if r.X+r.W > p.X+s.view.W {
+			p.X = min(r.X, r.X+r.W-s.view.W)
+		}
+	}
+	if s.stopAnim != nil {
+		s.stopAnim()
+		s.stopAnim = nil
+	}
+	s.setOffset(p)
+	s.target = s.off
+}
+
+// keyScroll handles Page Up/Down, Home and End, and arrows when allowed.
+func (s *scrollState) keyScroll(e *KeyEvent, arrows bool) bool {
+	if !e.Pressed {
+		return false
+	}
+	var d gfx.Point
+	switch e.Key {
+	case window.KeyPageDown:
+		d.Y = s.view.H * 0.9
+	case window.KeyPageUp:
+		d.Y = -s.view.H * 0.9
+	case window.KeyHome:
+		d.Y = -s.content.H
+	case window.KeyEnd:
+		d.Y = s.content.H
+	case window.KeyDown:
+		d.Y = 40
+	case window.KeyUp:
+		d.Y = -40
+	case window.KeyRight:
+		d.X = 40
+	case window.KeyLeft:
+		d.X = -40
+	default:
+		return false
+	}
+	if !arrows && (e.Key == window.KeyDown || e.Key == window.KeyUp || e.Key == window.KeyLeft || e.Key == window.KeyRight) {
+		return false
+	}
+	return s.scrollBy(d, true)
+}
+
+// ScrollView shows part of a larger child and scrolls it.
+type ScrollView struct {
+	Base
+	s scrollState
+}
+
+// NewScrollView returns a vertically scrolling view of w.
+func NewScrollView(w Widget) *ScrollView {
+	sv := &ScrollView{}
+	sv.s.owner = &sv.Base
+	sv.s.v = true
+	sv.SetClip(true)
+	sv.SetChildren(w)
+	return sv
+}
+
+// SetAxes chooses which directions scroll.
+func (sv *ScrollView) SetAxes(horizontal, vertical bool) {
+	sv.s.h, sv.s.v = horizontal, vertical
+	sv.Relayout()
+}
+
+// Offset returns the scroll position.
+func (sv *ScrollView) Offset() gfx.Point { return sv.s.off }
+
+// ScrollTo scrolls to p immediately.
+func (sv *ScrollView) ScrollTo(p gfx.Point) {
+	sv.s.target = p
+	sv.s.setOffset(p)
+}
+
+// ChildOffset moves the content by the scroll position.
+func (sv *ScrollView) ChildOffset() gfx.Point { return gfx.Point{X: -sv.s.off.X, Y: -sv.s.off.Y} }
+
+func (sv *ScrollView) contentConstraints(c Constraints) Constraints {
+	cc := Constraints{MaxW: c.MaxW, MaxH: c.MaxH}
+	if sv.s.v {
+		cc.MaxH = Inf
+	}
+	if sv.s.h {
+		cc.MaxW = Inf
+	}
+	return cc
+}
+
+// Measure asks for the content size, within c.
+func (sv *ScrollView) Measure(c Constraints) Size {
+	if len(sv.children) == 0 {
+		return c.Clamp(Size{})
+	}
+	s := MeasureChild(sv.children[0], sv.contentConstraints(c))
+	return c.Clamp(s)
+}
+
+// Arrange sizes the content: at least the view, and its natural size
+// along the scrolling axes.
+func (sv *ScrollView) Arrange() {
+	if len(sv.children) == 0 {
+		return
+	}
+	view := sv.Size()
+	cs := MeasureChild(sv.children[0], sv.contentConstraints(Tight(view)).withMin(view, sv.s))
+	cs.W, cs.H = max(cs.W, view.W), max(cs.H, view.H)
+	if !sv.s.h {
+		cs.W = view.W
+	}
+	if !sv.s.v {
+		cs.H = view.H
+	}
+	sv.children[0].WidgetBase().SetRect(gfx.Rect{W: cs.W, H: cs.H})
+	sv.s.content, sv.s.view = cs, view
+	sv.s.clampNow()
+}
+
+// withMin makes the content at least fill the view along fixed axes.
+func (c Constraints) withMin(view Size, s scrollState) Constraints {
+	if !s.h {
+		c.MinW, c.MaxW = view.W, view.W
+	}
+	if !s.v {
+		c.MinH, c.MaxH = view.H, view.H
+	}
+	return c
+}
+
+// PaintOver draws the scroll bars on top of the content.
+func (sv *ScrollView) PaintOver(p *Painter) { sv.s.paintBars(p) }
+
+// Intercepts lets the scroll bars take the pointer before the content.
+func (sv *ScrollView) Intercepts(p gfx.Point) bool { return sv.s.barAt(p) != 0 || sv.s.dragBar != 0 }
+
+// Event scrolls on wheel, bar drags and Page Up/Down, Home and End.
+func (sv *ScrollView) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		return sv.s.event(e)
+	case *KeyEvent:
+		return sv.s.keyScroll(e, false)
+	}
+	return false
+}
+
+// ScrollIntoView scrolls so that w, a descendant, is visible.
+func (sv *ScrollView) ScrollIntoView(w Widget) {
+	if len(sv.children) == 0 {
+		return
+	}
+	wr := w.WidgetBase().WindowRect()
+	cr := sv.children[0].WidgetBase().WindowRect()
+	sv.s.reveal(gfx.Rect{X: wr.X - cr.X - 8, Y: wr.Y - cr.Y - 8, W: wr.W + 16, H: wr.H + 16})
+}

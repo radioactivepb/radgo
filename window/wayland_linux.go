@@ -948,3 +948,5 @@ func (b *wlBackend) fallbackCursor(ww *wlWindow) {
 }
 
 func closeFD(fd int) { _ = fdClose(fd) }
+
+func (ww *wlWindow) pending() bool { return ww.frameWait }

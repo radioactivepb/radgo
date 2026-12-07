@@ -39,6 +39,7 @@ func (f *fakeWindow) present() error   { f.presents++; return nil }
 func (f *fakeWindow) setTitle(string)  {}
 func (f *fakeWindow) setCursor(Cursor) {}
 func (f *fakeWindow) close()           { f.closed = true }
+func (f *fakeWindow) pending() bool    { return false }
 
 func newFakeApp() (*App, *fakeBackend) {
 	a := &App{}

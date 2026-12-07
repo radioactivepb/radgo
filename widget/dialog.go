@@ -1,0 +1,225 @@
+package widget
+
+import (
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// Dialog is a modal panel above the window's content: a title, a body
+// and a row of buttons. Show it with Root.ShowDialog.
+type Dialog struct {
+	Base
+	layer *Layer
+	// OnCancel runs when the dialog is dismissed with Escape. Nil makes
+	// Escape do nothing.
+	OnCancel func()
+	// Default is clicked by Enter when focus is not on another button.
+	Default *Button
+}
+
+// NewDialog builds a dialog. Buttons are placed right-aligned in the
+// given order.
+func NewDialog(title string, body Widget, buttons ...*Button) *Dialog {
+	d := &Dialog{}
+	h := NewHeading(title)
+	row := Row(append([]Widget{NewSpacer()}, toWidgets(buttons)...)...)
+	col := Column(h, body, row).WithPadding(Pad(20)).WithGap(16)
+	col.MaxW = 560
+	d.SetChildren(col)
+	for _, b := range buttons {
+		if b.Kind == ButtonPrimary && d.Default == nil {
+			d.Default = b
+		}
+	}
+	return d
+}
+
+func toWidgets[W Widget](ws []W) []Widget {
+	out := make([]Widget, len(ws))
+	for i, w := range ws {
+		out[i] = w
+	}
+	return out
+}
+
+// Close removes the dialog.
+func (d *Dialog) Close() {
+	if d.layer != nil && d.Root() != nil {
+		d.Root().Pop(d.layer)
+	}
+}
+
+func (d *Dialog) Measure(c Constraints) Size {
+	s := MeasureChild(d.children[0], Constraints{MaxW: min(c.MaxW-40, 560), MaxH: c.MaxH - 40})
+	return c.Clamp(Size{max(s.W, 320), s.H})
+}
+
+func (d *Dialog) Overflows() bool { return true }
+
+func (d *Dialog) Paint(p *Painter) {
+	t := p.Theme
+	r := d.Bounds()
+	p.Shadow(r, 10, 18, t.Shadow)
+	p.FillRound(r, 10, t.Surface)
+	p.StrokeRound(r, 10, 1, t.Border)
+}
+
+func (d *Dialog) Event(e Event) bool {
+	switch e := e.(type) {
+	case *KeyEvent:
+		if !e.Pressed {
+			return false
+		}
+		if (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) && d.Default != nil {
+			d.Default.Click()
+			return true
+		}
+	case *PointerEvent:
+		return true // clicks on the panel itself go nowhere else
+	}
+	return false
+}
+
+// ShowDialog shows d centered over the content and focuses its first
+// focusable widget (the default button if none comes first).
+func (r *Root) ShowDialog(d *Dialog) {
+	prev := r.focus
+	d.layer = &Layer{Widget: d, Center: true, Modal: true}
+	d.layer.Dismiss = func() {
+		if d.OnCancel != nil {
+			d.OnCancel()
+		}
+	}
+	r.Push(d.layer)
+	r.SetFocus(nil)
+	r.moveFocus(false)
+	if r.focus == nil && d.Default != nil {
+		r.SetFocus(d.Default)
+	}
+	_ = prev
+}
+
+// Alert shows a message with an OK button.
+func (r *Root) Alert(title, message string, onOK func()) *Dialog {
+	var d *Dialog
+	ok := NewPrimaryButton("OK", func() {
+		d.Close()
+		if onOK != nil {
+			onOK()
+		}
+	})
+	d = NewDialog(title, NewParagraph(message), ok)
+	d.OnCancel = ok.Click
+	r.ShowDialog(d)
+	return d
+}
+
+// Confirm asks a yes/no question; onResult gets true for the confirm
+// button. confirm and cancel label the buttons ("" for OK and Cancel).
+func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(bool)) *Dialog {
+	if confirm == "" {
+		confirm = "OK"
+	}
+	if cancel == "" {
+		cancel = "Cancel"
+	}
+	var d *Dialog
+	done := func(v bool) {
+		d.Close()
+		if onResult != nil {
+			onResult(v)
+		}
+	}
+	no := NewButton(cancel, func() { done(false) })
+	yes := NewPrimaryButton(confirm, func() { done(true) })
+	d = NewDialog(title, NewParagraph(message), no, yes)
+	d.OnCancel = func() { done(false) }
+	r.ShowDialog(d)
+	return d
+}
+
+// Dropdown shows the chosen option and opens a menu of all options when
+// clicked (or with Space, Enter, or Alt+Down).
+type Dropdown struct {
+	Button
+	options  []string
+	sel      int
+	OnChange func(index int)
+}
+
+// NewDropdown returns a dropdown with option sel chosen.
+func NewDropdown(options []string, sel int, onChange func(int)) *Dropdown {
+	d := &Dropdown{options: options, sel: sel, OnChange: onChange}
+	d.text = d.label()
+	d.SetFocusable(true)
+	d.OnClick = d.open
+	return d
+}
+
+func (d *Dropdown) label() string {
+	if d.sel >= 0 && d.sel < len(d.options) {
+		return d.options[d.sel]
+	}
+	return ""
+}
+
+// Selected returns the chosen index.
+func (d *Dropdown) Selected() int { return d.sel }
+
+// Select chooses option i without calling OnChange.
+func (d *Dropdown) Select(i int) {
+	d.sel = i
+	d.SetText(d.label())
+}
+
+func (d *Dropdown) open() {
+	items := make([]*MenuItem, len(d.options))
+	for i, o := range d.options {
+		checked := i == d.sel
+		items[i] = &MenuItem{Label: o, Checked: &checked, Action: func() {
+			if i != d.sel {
+				d.Select(i)
+				if d.OnChange != nil {
+					d.OnChange(i)
+				}
+			}
+		}}
+	}
+	wr := d.WindowRect()
+	d.Root().PopupMenu(items, gfx.Point{X: wr.X, Y: wr.Y + wr.H + 2}, nil)
+}
+
+func (d *Dropdown) Measure(c Constraints) Size {
+	th := d.Theme()
+	f := th.Body()
+	w := 0.0
+	for _, o := range d.options {
+		w = max(w, f.Advance(o))
+	}
+	return c.Clamp(Size{w + 2*th.Padding + 22, th.ControlHeight})
+}
+
+func (d *Dropdown) Paint(p *Painter) {
+	th := p.Theme
+	saved := d.lay
+	d.lay = nil
+	text := d.text
+	d.text = ""
+	d.Button.Paint(p)
+	d.text = text
+	d.lay = saved
+	col := th.Text
+	if d.Disabled() {
+		col = th.TextDisabled
+	}
+	p.DrawText(th.Body(), d.text, th.Padding, (d.rect.H-th.Body().Metrics().LineHeight())/2, col)
+	p.Chevron(d.rect.W-th.Padding-3, d.rect.H/2, 8, 1, 1.5, th.TextMuted)
+}
+
+func (d *Dropdown) Event(e Event) bool {
+	if k, ok := e.(*KeyEvent); ok && k.Pressed && k.Key == window.KeyDown && k.Mods.Has(window.ModAlt) {
+		d.open()
+		return true
+	}
+	return d.Button.Event(e)
+}

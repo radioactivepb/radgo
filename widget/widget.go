@@ -1,0 +1,440 @@
+package widget
+
+import (
+	"git.radon.win/radon/radui-go/gfx"
+)
+
+// Widget is a node of the tree. Embed Base to get the tree links and
+// default methods, and override the ones the widget needs.
+type Widget interface {
+	// WidgetBase returns the embedded Base.
+	WidgetBase() *Base
+	// Measure returns the size the widget wants within c. It must not
+	// change the widget's rectangle; containers measure children and
+	// keep the answers for Arrange.
+	Measure(c Constraints) Size
+	// Arrange positions the children inside the widget's size (set by
+	// the parent just before) with SetRect. The tree then arranges each
+	// child in turn.
+	Arrange()
+	// Paint draws the widget in its own coordinates. Children are
+	// painted after it, on top.
+	Paint(p *Painter)
+	// Event handles input and reports whether it was consumed. Pointer
+	// and key events not consumed go to the parent.
+	Event(e Event) bool
+}
+
+// Align positions a child along an axis.
+type Align uint8
+
+const (
+	AlignAuto    Align = iota // the container's default (Stretch for Flex cross axes)
+	AlignStart                // top or left
+	AlignCenter               // centered
+	AlignEnd                  // bottom or right
+	AlignStretch              // fill the available space
+)
+
+// Base is embedded by every widget. Its exported fields are layout hints
+// read by containers; set them before the widget is shown, or call
+// Relayout after changing them.
+type Base struct {
+	// Grow is the share of a Flex container's free space this widget
+	// takes along the main axis; 0 keeps its measured size.
+	Grow float64
+	// Shrink lets a Flex container make the widget smaller than its
+	// measured size when space runs out (by Shrink share; 0 never).
+	Shrink float64
+	// AlignSelf overrides the container's cross-axis alignment.
+	AlignSelf Align
+	// MinW, MinH, MaxW and MaxH bound the measured size. Zero Max
+	// values mean unbounded.
+	MinW, MinH, MaxW, MaxH float64
+	// Margin is space kept around the widget by its container.
+	Margin Insets
+	// Tooltip is shown after the pointer rests over the widget.
+	Tooltip string
+	// Label names the widget for accessibility when its content does
+	// not (an icon button, say).
+	Label string
+	// ContextMenu, if set, returns the items of a menu shown on a right
+	// click that the widget (or a descendant) did not handle.
+	ContextMenu func() []*MenuItem
+
+	self     Widget
+	parent   Widget
+	root     *Root
+	children []Widget
+	rect     gfx.Rect // in the parent's coordinates
+
+	hidden, disabled bool
+	focusable        bool
+	clip             bool
+	hovered, pressed bool
+	focused          bool
+
+	// measure cache
+	mcOK bool
+	mcC  Constraints
+	mcS  Size
+}
+
+// WidgetBase returns b; embedding types inherit it to satisfy Widget.
+func (b *Base) WidgetBase() *Base { return b }
+
+// Self returns the widget that embeds b, once it is in a tree.
+func (b *Base) Self() Widget { return b.self }
+
+// Parent returns the parent widget, or nil.
+func (b *Base) Parent() Widget { return b.parent }
+
+// Root returns the Root the widget is attached to, or nil.
+func (b *Base) Root() *Root { return b.root }
+
+// Theme returns the attached Root's theme, or nil when detached.
+func (b *Base) Theme() *Theme {
+	if b.root == nil {
+		return nil
+	}
+	return b.root.theme
+}
+
+// Children returns the children in paint order (last on top). Do not
+// modify the slice; use SetChildren, Add or Remove.
+func (b *Base) Children() []Widget { return b.children }
+
+// Rect returns the widget's rectangle in its parent's coordinates.
+func (b *Base) Rect() gfx.Rect { return b.rect }
+
+// Size returns the widget's size.
+func (b *Base) Size() Size { return Size{b.rect.W, b.rect.H} }
+
+// Bounds returns the widget's rectangle in its own coordinates.
+func (b *Base) Bounds() gfx.Rect { return gfx.Rect{W: b.rect.W, H: b.rect.H} }
+
+// SetRect places the widget. Containers call it from Arrange.
+func (b *Base) SetRect(r gfx.Rect) {
+	if r != b.rect {
+		b.Invalidate() // the old area
+		b.rect = r
+		b.Invalidate() // the new one
+	}
+}
+
+// SetChildren replaces the children.
+func (b *Base) SetChildren(ws ...Widget) {
+	for _, c := range b.children {
+		if !containsWidget(ws, c) {
+			b.detachChild(c)
+		}
+	}
+	b.children = append(b.children[:0:0], ws...)
+	for _, c := range ws {
+		b.attachChild(c)
+	}
+	b.Relayout()
+}
+
+func containsWidget(ws []Widget, w Widget) bool {
+	for _, x := range ws {
+		if x == w {
+			return true
+		}
+	}
+	return false
+}
+
+// Add appends children.
+func (b *Base) Add(ws ...Widget) {
+	for _, c := range ws {
+		b.children = append(b.children, c)
+		b.attachChild(c)
+	}
+	b.Relayout()
+}
+
+// Insert puts a child at index i.
+func (b *Base) Insert(i int, w Widget) {
+	i = max(0, min(i, len(b.children)))
+	b.children = append(b.children, nil)
+	copy(b.children[i+1:], b.children[i:])
+	b.children[i] = w
+	b.attachChild(w)
+	b.Relayout()
+}
+
+// Remove removes a child.
+func (b *Base) Remove(w Widget) {
+	for i, c := range b.children {
+		if c == w {
+			b.Invalidate()
+			b.children = append(b.children[:i], b.children[i+1:]...)
+			b.detachChild(c)
+			b.Relayout()
+			return
+		}
+	}
+}
+
+func (b *Base) attachChild(c Widget) {
+	cb := c.WidgetBase()
+	if cb.parent != nil && cb.parent != b.self {
+		cb.parent.WidgetBase().Remove(c)
+	}
+	cb.self = c
+	if b.self != nil {
+		cb.parent = b.self
+	}
+	if b.root != nil {
+		attach(c, b.root)
+	}
+}
+
+func (b *Base) detachChild(c Widget) {
+	cb := c.WidgetBase()
+	if b.root != nil {
+		detach(c, b.root)
+	}
+	cb.parent = nil
+}
+
+// attach links w's subtree to r, fixing self and parent pointers made
+// before the tree had a root.
+func attach(w Widget, r *Root) {
+	b := w.WidgetBase()
+	b.self = w
+	b.root = r
+	b.mcOK = false
+	for _, c := range b.children {
+		c.WidgetBase().parent = w
+		attach(c, r)
+	}
+	if a, ok := w.(interface{ Attached() }); ok {
+		a.Attached()
+	}
+}
+
+func detach(w Widget, r *Root) {
+	b := w.WidgetBase()
+	for _, c := range b.children {
+		detach(c, r)
+	}
+	r.forget(w)
+	b.root = nil
+	b.hovered, b.pressed, b.focused = false, false, false
+}
+
+// Hidden reports whether the widget is hidden.
+func (b *Base) Hidden() bool { return b.hidden }
+
+// SetHidden hides or shows the widget. Hidden widgets take no space in
+// containers and get no input.
+func (b *Base) SetHidden(h bool) {
+	if b.hidden != h {
+		b.hidden = h
+		b.Invalidate()
+		b.Relayout()
+		if h && b.root != nil {
+			b.root.hiddenChanged(b.self)
+		}
+	}
+}
+
+// Disabled reports whether the widget or an ancestor is disabled.
+func (b *Base) Disabled() bool {
+	for w := b; w != nil; {
+		if w.disabled {
+			return true
+		}
+		if w.parent == nil {
+			break
+		}
+		w = w.parent.WidgetBase()
+	}
+	return false
+}
+
+// SetDisabled enables or disables the widget and its subtree. Disabled
+// widgets draw muted and take no input.
+func (b *Base) SetDisabled(d bool) {
+	if b.disabled != d {
+		b.disabled = d
+		b.Invalidate()
+		if d && b.root != nil {
+			b.root.hiddenChanged(b.self)
+		}
+	}
+}
+
+// SetFocusable makes the widget take keyboard focus on click and Tab.
+func (b *Base) SetFocusable(f bool) { b.focusable = f }
+
+// Focusable reports whether the widget can take focus now.
+func (b *Base) Focusable() bool { return b.focusable && !b.hidden && !b.Disabled() }
+
+// Focused reports whether the widget has keyboard focus.
+func (b *Base) Focused() bool { return b.focused }
+
+// Hovered reports whether the pointer is over the widget (or one of its
+// children).
+func (b *Base) Hovered() bool { return b.hovered }
+
+// Pressed reports whether a pointer button went down on the widget and
+// is still held.
+func (b *Base) Pressed() bool { return b.pressed }
+
+// Focus asks the root to give the widget keyboard focus.
+func (b *Base) Focus() {
+	if b.root != nil && b.self != nil {
+		b.root.SetFocus(b.self)
+	}
+}
+
+// SetClip makes the widget clip its children to its bounds.
+func (b *Base) SetClip(c bool) { b.clip = c }
+
+// Invalidate asks for the widget to be repainted.
+func (b *Base) Invalidate() {
+	if b.root == nil || b.self == nil || b.rect.Empty() {
+		return
+	}
+	b.root.damage(b.WindowRect())
+}
+
+// Relayout asks for the tree to be measured and arranged again before
+// the next paint, because the widget's size or its children changed.
+func (b *Base) Relayout() {
+	for w := b; w != nil; {
+		w.mcOK = false
+		if w.parent == nil {
+			break
+		}
+		w = w.parent.WidgetBase()
+	}
+	if b.root != nil {
+		b.root.needLayout = true
+		b.root.dirty = true
+	}
+}
+
+// WindowRect returns the widget's rectangle in window coordinates.
+func (b *Base) WindowRect() gfx.Rect {
+	r := b.rect
+	for p := b.parent; p != nil; {
+		pb := p.WidgetBase()
+		off := childOffset(p)
+		r.X += pb.rect.X + off.X
+		r.Y += pb.rect.Y + off.Y
+		p = pb.parent
+	}
+	return r
+}
+
+// ToLocal converts a point in window coordinates to the widget's own.
+func (b *Base) ToLocal(p gfx.Point) gfx.Point {
+	r := b.WindowRect()
+	return gfx.Point{X: p.X - r.X, Y: p.Y - r.Y}
+}
+
+// MeasureChild measures a child, using the cached answer when the child
+// and its constraints have not changed, and applying its size limits.
+func MeasureChild(w Widget, c Constraints) Size {
+	b := w.WidgetBase()
+	if b.hidden {
+		return Size{}
+	}
+	if b.mcOK && b.mcC == c {
+		return b.mcS
+	}
+	lim := c
+	if b.MaxW > 0 {
+		lim.MaxW = min(lim.MaxW, max(b.MaxW, lim.MinW))
+	}
+	if b.MaxH > 0 {
+		lim.MaxH = min(lim.MaxH, max(b.MaxH, lim.MinH))
+	}
+	lim.MinW = min(max(lim.MinW, b.MinW), lim.MaxW)
+	lim.MinH = min(max(lim.MinH, b.MinH), lim.MaxH)
+	s := lim.Clamp(w.Measure(lim))
+	b.mcOK, b.mcC, b.mcS = true, c, s
+	return s
+}
+
+// The default methods: a Base on its own stacks its children on top of
+// each other, each filling it.
+
+// Measure returns the largest child size.
+func (b *Base) Measure(c Constraints) Size {
+	var s Size
+	for _, ch := range b.children {
+		cs := MeasureChild(ch, c.Loosen())
+		s.W, s.H = max(s.W, cs.W), max(s.H, cs.H)
+	}
+	return c.Clamp(s)
+}
+
+// Arrange makes every child fill the widget, less its margin.
+func (b *Base) Arrange() {
+	for _, ch := range b.children {
+		cb := ch.WidgetBase()
+		cb.SetRect(cb.Margin.Shrink(b.Bounds()))
+	}
+}
+
+// Paint draws nothing.
+func (b *Base) Paint(*Painter) {}
+
+// Event consumes nothing.
+func (b *Base) Event(Event) bool { return false }
+
+// childOffset is how far a widget moves its children's content, for
+// scrolling containers.
+func childOffset(w Widget) gfx.Point {
+	if s, ok := w.(interface{ ChildOffset() gfx.Point }); ok {
+		return s.ChildOffset()
+	}
+	return gfx.Point{}
+}
+
+// Walk calls fn for w and its descendants in paint order, skipping the
+// subtree of any widget for which fn returns false.
+func Walk(w Widget, fn func(Widget) bool) {
+	if !fn(w) {
+		return
+	}
+	for _, c := range w.WidgetBase().children {
+		Walk(c, fn)
+	}
+}
+
+// Grow sets the flex grow factor of w and returns it, for building
+// trees inline: Row(NewLabel("Name"), Grow(NewTextField(), 1)).
+func Grow[W Widget](w W, f float64) W {
+	w.WidgetBase().Grow = f
+	return w
+}
+
+// WithMargin sets w's margin and returns it.
+func WithMargin[W Widget](w W, m Insets) W {
+	w.WidgetBase().Margin = m
+	return w
+}
+
+// WithTooltip sets w's tooltip and returns it.
+func WithTooltip[W Widget](w W, tip string) W {
+	w.WidgetBase().Tooltip = tip
+	return w
+}
+
+// WithSize fixes w's measured width and height where they are positive.
+func WithSize[W Widget](w W, width, height float64) W {
+	b := w.WidgetBase()
+	if width > 0 {
+		b.MinW, b.MaxW = width, width
+	}
+	if height > 0 {
+		b.MinH, b.MaxH = height, height
+	}
+	return w
+}

@@ -1,0 +1,166 @@
+package widget
+
+import (
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radui-go/window"
+)
+
+func TestTextFieldEditing(t *testing.T) {
+	f := NewTextField("Name")
+	var changes int
+	f.OnChange = func(string) { changes++ }
+	r, _ := newTestRoot(t, 400, 100, Column(f).WithPadding(Pad(10)))
+	f.Focus()
+	typeText(r, "hello")
+	typeText(r, " ")
+	typeText(r, "world")
+	if f.Text() != "hello world" || changes != 3 {
+		t.Fatalf("text %q, %d changes", f.Text(), changes)
+	}
+	press(r, window.KeyBackspace, ModWord)
+	if f.Text() != "hello " {
+		t.Errorf("word backspace: %q", f.Text())
+	}
+	press(r, window.KeyZ, ModCommand)
+	if f.Text() != "hello world" {
+		t.Errorf("undo: %q", f.Text())
+	}
+	press(r, window.KeyZ, ModCommand)
+	if f.Text() != "hello" {
+		t.Errorf("second undo (typing ' world' was one step after the space): %q", f.Text())
+	}
+	press(r, window.KeyZ, ModCommand|window.ModShift)
+	if f.Text() != "hello " && f.Text() != "hello world" {
+		t.Errorf("redo: %q", f.Text())
+	}
+	f.SetText("one two three")
+	press(r, window.KeyHome, 0)
+	press(r, window.KeyRight, ModWord)
+	press(r, window.KeyRight, ModWord|window.ModShift)
+	if a, b := f.Selection(); f.Text()[a:b] != " two" {
+		t.Errorf("word selection = %q", f.Text()[a:b])
+	}
+	press(r, window.KeyC, ModCommand)
+	press(r, window.KeyEnd, 0)
+	press(r, window.KeyV, ModCommand)
+	if f.Text() != "one two three two" {
+		t.Errorf("paste: %q", f.Text())
+	}
+	press(r, window.KeyA, ModCommand)
+	typeText(r, "x")
+	if f.Text() != "x" {
+		t.Errorf("typing over select-all: %q", f.Text())
+	}
+	// Grapheme clusters move and delete as one, but backspace removes
+	// only the last code point of a cluster.
+	f.SetText("aéb")
+	press(r, window.KeyLeft, 0)
+	press(r, window.KeyLeft, 0)
+	if _, c := f.Selection(); c != 1 {
+		t.Errorf("caret after two lefts = %d, want 1", c)
+	}
+	press(r, window.KeyEnd, 0)
+	press(r, window.KeyLeft, 0)
+	press(r, window.KeyBackspace, 0)
+	if f.Text() != "aeb" {
+		t.Errorf("backspace in cluster: %q", f.Text())
+	}
+	// Newlines never get into a field.
+	typeText(r, "\n")
+	f.SetText("a\nb")
+	if f.Text() != "a b" {
+		t.Errorf("SetText newline: %q", f.Text())
+	}
+	submitted := ""
+	f.OnSubmit = func(s string) { submitted = s }
+	press(r, window.KeyEnter, 0)
+	if submitted != "a b" {
+		t.Errorf("submit got %q", submitted)
+	}
+}
+
+func TestTextFieldMouse(t *testing.T) {
+	f := NewTextField("")
+	r, _ := newTestRoot(t, 400, 100, Column(f).WithPadding(Pad(10)))
+	f.SetText("alpha beta gamma")
+	wr := f.WindowRect()
+	// Double-click on "beta" selects it.
+	x0, y0 := f.textOrigin()
+	lx, _, _ := f.ed.lay.Caret(8)
+	px, py := wr.X+x0+lx, wr.Y+y0+5
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: px, Y: py})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: px, Y: py})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: px, Y: py})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: px, Y: py})
+	if a, b := f.Selection(); f.Text()[a:b] != "beta" {
+		t.Errorf("double click selected %q", f.Text()[a:b])
+	}
+	if r.Focus() != f {
+		t.Error("click did not focus")
+	}
+	// Drag from the start to the middle selects that part.
+	sx, _, _ := f.ed.lay.Caret(0)
+	ex, _, _ := f.ed.lay.Caret(5)
+	time.Sleep(0)
+	r.lastClick.count = 0
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: wr.X + x0 + sx + 1, Y: py})
+	move(r, wr.X+x0+ex, py)
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: wr.X + x0 + ex, Y: py})
+	if a, b := f.Selection(); f.Text()[a:b] != "alpha" {
+		t.Errorf("drag selected %q", f.Text()[a:b])
+	}
+	snapshot(t, r, "textfield")
+}
+
+func TestTextAreaLines(t *testing.T) {
+	a := NewTextArea()
+	r, _ := newTestRoot(t, 200, 200, Column(a).WithPadding(Pad(10)))
+	a.Focus()
+	typeText(r, "first line that wraps around the narrow area")
+	press(r, window.KeyEnter, 0)
+	typeText(r, "second")
+	if a.Text() != "first line that wraps around the narrow area\nsecond" {
+		t.Fatalf("text %q", a.Text())
+	}
+	press(r, window.KeyHome, 0)
+	if _, c := a.Selection(); c != len("first line that wraps around the narrow area\n") {
+		t.Errorf("home went to %d", c)
+	}
+	press(r, window.KeyUp, 0)
+	_, c := a.Selection()
+	if c >= len("first line that wraps around the narrow area") || c == 0 {
+		t.Errorf("up from the second paragraph went to %d, want the last wrapped line", c)
+	}
+	if len(a.ed.lay.Lines) < 3 {
+		t.Errorf("no wrapping: %d lines", len(a.ed.lay.Lines))
+	}
+	press(r, window.KeyEnd, ModCommand)
+	press(r, window.KeyHome, ModCommand|window.ModShift)
+	if s, e := a.Selection(); s != 0 || e != len(a.Text()) {
+		t.Errorf("ctrl-shift-home selection %d..%d", s, e)
+	}
+	snapshot(t, r, "textarea")
+}
+
+func TestPasswordField(t *testing.T) {
+	f := NewPasswordField("Password")
+	r, _ := newTestRoot(t, 300, 60, Column(f))
+	f.Focus()
+	typeText(r, "secret")
+	press(r, window.KeyA, ModCommand)
+	press(r, window.KeyC, ModCommand)
+	if r.Clipboard() != "" {
+		t.Error("password copied to the clipboard")
+	}
+	if f.ed.displayText() != "••••••" {
+		t.Errorf("display %q", f.ed.displayText())
+	}
+	press(r, window.KeyLeft, 0)
+	press(r, window.KeyRight, 0)
+	press(r, window.KeyBackspace, 0)
+	if f.Text() != "ecret" {
+		t.Errorf("after edits %q", f.Text())
+	}
+}

@@ -1,0 +1,212 @@
+package lzma
+
+import (
+	"bytes"
+	"io"
+	"math/rand"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/iotest"
+)
+
+func rawFor(t *testing.T, f string) []byte {
+	base := filepath.Base(f)
+	raw, err := os.ReadFile("testdata/" + base[:strings.IndexByte(base, '-')] + ".raw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func decodeFile(f string, comp []byte, wrap func(io.Reader) io.Reader) ([]byte, error) {
+	var r io.Reader = bytes.NewReader(comp)
+	if wrap != nil {
+		r = wrap(r)
+	}
+	if strings.HasSuffix(f, ".lzma2") {
+		return io.ReadAll(NewReader2(r, 64<<20))
+	}
+	z, err := NewReader(r)
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(z)
+}
+
+// testdata/*.lzma and *.lzma2 come from xz 5 (liblzma): presets 0 to 9e,
+// unusual lc/lp/pb, 4 KiB and 8 KiB dictionaries (so the window wraps),
+// end markers (.lzma written from a pipe) and uncompressed LZMA2 chunks.
+func TestReferenceStreams(t *testing.T) {
+	files, _ := filepath.Glob("testdata/*.lzma*")
+	if len(files) < 10 {
+		t.Fatal("missing testdata")
+	}
+	for _, f := range files {
+		comp, _ := os.ReadFile(f)
+		raw := rawFor(t, f)
+		got, err := decodeFile(f, comp, nil)
+		if err != nil || !bytes.Equal(got, raw) {
+			t.Fatalf("%s: err=%v len=%d/%d", f, err, len(got), len(raw))
+		}
+		got, err = decodeFile(f, comp, iotest.OneByteReader)
+		if err != nil || !bytes.Equal(got, raw) {
+			t.Fatalf("%s one byte: %v", f, err)
+		}
+		for i := 0; i < len(comp); i += 1 + len(comp)/30 {
+			if _, err := decodeFile(f, comp[:i], nil); err == nil {
+				t.Fatalf("%s truncated at %d: no error", f, i)
+			}
+		}
+	}
+}
+
+func corpus() map[string][]byte {
+	m := map[string][]byte{"empty": {}, "one": {'z'}, "short": []byte("abracadabra abracadabra")}
+	for _, n := range []string{"text", "mixed", "rnd"} {
+		b, _ := os.ReadFile("testdata/" + n + ".raw")
+		m[n] = b
+	}
+	m["zeros"] = make([]byte, 3<<20)
+	big := bytes.Repeat(m["mixed"], 10) // 3 MiB: several LZMA2 chunks, window slides
+	m["big"] = big
+	return m
+}
+
+func TestRoundTrip(t *testing.T) {
+	for name, data := range corpus() {
+		for _, o := range []WriterOptions{{Level: 1}, {}, {Level: 9}, {Level: 3, DictSize: 4096}, {SetLCLPPB: true, LC: 0, LP: 2, PB: 0}} {
+			for _, kind := range []string{"lzma", "lzma2", "sized"} {
+				var buf bytes.Buffer
+				var w *Writer
+				var err error
+				switch kind {
+				case "lzma":
+					w, err = NewWriter(&buf, &o)
+				case "sized":
+					o2 := o
+					o2.Size = int64(len(data))
+					w, err = NewWriter(&buf, &o2)
+				default:
+					w, err = NewWriter2(&buf, &o)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				for p := data; len(p) > 0; {
+					n := min(len(p), 1+len(p)%100003)
+					w.Write(p[:n])
+					p = p[n:]
+				}
+				if err := w.Close(); err != nil {
+					t.Fatal(err)
+				}
+				comp := buf.Bytes()
+				var r *Reader
+				if kind == "lzma2" {
+					r = NewReader2(bytes.NewReader(comp), w.Props().DictSize)
+				} else {
+					r, err = NewReader(bytes.NewReader(comp))
+					if err != nil {
+						t.Fatalf("%s %s %+v: %v", name, kind, o, err)
+					}
+				}
+				got, err := io.ReadAll(r)
+				if err != nil || !bytes.Equal(got, data) {
+					t.Fatalf("%s %s %+v: err=%v len=%d/%d", name, kind, o, err, len(got), len(data))
+				}
+			}
+		}
+	}
+}
+
+// If xz is installed, it must decode what we write.
+func TestXZCommandDecodes(t *testing.T) {
+	if _, err := exec.LookPath("xz"); err != nil {
+		t.Skip("xz not installed")
+	}
+	data := corpus()["mixed"]
+	for _, lvl := range []int{1, 6} {
+		var a, b bytes.Buffer
+		w, _ := NewWriter(&a, &WriterOptions{Level: lvl})
+		w.Write(data)
+		w.Close()
+		w2, _ := NewWriter2(&b, &WriterOptions{Level: lvl})
+		w2.Write(data)
+		w2.Close()
+		for _, c := range []struct {
+			args []string
+			in   []byte
+		}{
+			{[]string{"-d", "--format=lzma", "-c"}, a.Bytes()},
+			{[]string{"-d", "--format=raw", "--lzma2=dict=8MiB", "-c"}, b.Bytes()},
+		} {
+			cmd := exec.Command("xz", c.args...)
+			cmd.Stdin = bytes.NewReader(c.in)
+			out, err := cmd.Output()
+			if err != nil || !bytes.Equal(out, data) {
+				t.Fatalf("level %d xz %v: %v", lvl, c.args, err)
+			}
+		}
+	}
+}
+
+func TestCorruptNoPanic(t *testing.T) {
+	files, _ := filepath.Glob("testdata/*.lzma*")
+	rng := rand.New(rand.NewSource(1))
+	for _, f := range files {
+		c, _ := os.ReadFile(f)
+		for k := 0; k < 60; k++ {
+			m := append([]byte(nil), c...)
+			m[rng.Intn(len(m))] ^= byte(1 << rng.Intn(8))
+			decodeFile(f, m, nil)
+		}
+	}
+}
+
+// A header claiming a 4 GiB dictionary must not allocate it.
+func TestHugeDictHeader(t *testing.T) {
+	var buf bytes.Buffer
+	w, _ := NewWriter(&buf, &WriterOptions{Level: 1})
+	w.Write([]byte("small"))
+	w.Close()
+	b := buf.Bytes()
+	b[1], b[2], b[3], b[4] = 0xff, 0xff, 0xff, 0xff
+	r, err := NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(r)
+	if err != nil || string(got) != "small" || cap(r.w.buf) > 1<<20 {
+		t.Fatalf("%q %v cap=%d", got, err, cap(r.w.buf))
+	}
+}
+
+func FuzzDecode(f *testing.F) {
+	files, _ := filepath.Glob("testdata/*.lzma")
+	for _, name := range files {
+		if c, err := os.ReadFile(name); err == nil && len(c) < 1<<13 {
+			f.Add(c)
+		}
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if r, err := NewReader(bytes.NewReader(b)); err == nil {
+			io.Copy(io.Discard, io.LimitReader(r, 4<<20))
+		}
+		io.Copy(io.Discard, io.LimitReader(NewReader2(bytes.NewReader(b), 1<<20), 4<<20))
+	})
+}
+
+func BenchmarkDecode(b *testing.B) {
+	data := corpus()["text"]
+	var buf bytes.Buffer
+	w, _ := NewWriter2(&buf, nil)
+	w.Write(data)
+	w.Close()
+	b.SetBytes(int64(len(data)))
+	for i := 0; i < b.N; i++ {
+		io.Copy(io.Discard, NewReader2(bytes.NewReader(buf.Bytes()), 8<<20))
+	}
+}

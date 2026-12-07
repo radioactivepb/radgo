@@ -135,7 +135,7 @@ func ParsePublicKey(blob []byte) (PublicKey, error) {
 		return ed25519Pub{ed25519.PublicKey(append([]byte(nil), k...))}, nil
 	case "ssh-rsa":
 		e, n := r.mpint(), r.mpint()
-		if r.err != nil || !e.IsInt64() || e.Int64() < 3 || e.Int64() > 1<<31 || n.BitLen() < 1024 {
+		if r.err != nil || !e.IsInt64() || e.Int64() < 3 || e.Int64() >= 1<<31 || n.BitLen() < 1024 {
 			return nil, errors.New("ssh: malformed or weak rsa key")
 		}
 		return rsaPub{&rsa.PublicKey{N: n, E: int(e.Int64())}}, nil

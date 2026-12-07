@@ -1,6 +1,7 @@
 package sfnt
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"math"
@@ -240,6 +241,9 @@ func TestErrors(t *testing.T) {
 
 // exercise touches every public entry point; malformed input must not panic.
 func exercise(b []byte) {
+	for i := 0; i < 3; i++ {
+		ReadInfo(bytes.NewReader(b), i)
+	}
 	c, err := ParseCollection(b)
 	if err != nil {
 		return
@@ -329,5 +333,32 @@ func BenchmarkLoadGlyph(b *testing.B) {
 				f.LoadGlyph(GlyphID(i%n), &o)
 			}
 		})
+	}
+}
+
+func TestReadInfo(t *testing.T) {
+	for _, tc := range goldenCases {
+		b, err := os.ReadFile(filepath.Join("testdata", tc.font))
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, n, err := ReadInfo(bytes.NewReader(b), tc.index)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.font, err)
+		}
+		f := loadFont(t, tc.font, tc.index)
+		want := f.Name(NameTypographicFamily)
+		if want == "" {
+			want = f.Name(NameFamily)
+		}
+		if info.Family != want || info.Style != f.Style() || info.CFF != f.IsCFF() || info.FullName != f.Name(NameFull) {
+			t.Errorf("%s: info %+v", tc.font, info)
+		}
+		if wantN := map[bool]int{true: 2, false: 1}[tc.font == "pair.ttc"]; n != wantN {
+			t.Errorf("%s: %d fonts", tc.font, n)
+		}
+	}
+	if _, _, err := ReadInfo(bytes.NewReader([]byte("short")), 0); err == nil {
+		t.Error("ReadInfo accepted garbage")
 	}
 }

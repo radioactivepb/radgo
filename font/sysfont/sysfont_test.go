@@ -1,0 +1,80 @@
+package sysfont
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+func TestDirs(t *testing.T) {
+	env := map[string]string{"HOME": "/home/u"}
+	got := dirsFor("linux", func(k string) string { return env[k] })
+	want := []string{"/home/u/.local/share/fonts", "/home/u/.fonts", "/usr/local/share/fonts", "/usr/share/fonts"}
+	if !slices.Equal(got, want) {
+		t.Errorf("linux dirs = %q", got)
+	}
+	env["XDG_DATA_HOME"] = "/d"
+	env["XDG_DATA_DIRS"] = "/a:/b:relative"
+	got = dirsFor("linux", func(k string) string { return env[k] })
+	want = []string{"/d/fonts", "/home/u/.fonts", "/a/fonts", "/b/fonts"}
+	if !slices.Equal(got, want) {
+		t.Errorf("xdg dirs = %q", got)
+	}
+	if got := dirsFor("darwin", func(k string) string { return env[k] }); got[0] != "/home/u/Library/Fonts" {
+		t.Errorf("darwin dirs = %q", got)
+	}
+}
+
+func TestScanTestdata(t *testing.T) {
+	// The sfnt test fonts: two single fonts plus a two-font collection.
+	dir := t.TempDir()
+	src := "../sfnt/testdata"
+	for _, n := range []string{"dejavu-subset.ttf", "inter-subset.otf", "pair.ttc"} {
+		b, err := os.ReadFile(filepath.Join(src, n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(dir, n), b, 0o644)
+	}
+	os.WriteFile(filepath.Join(dir, "junk.ttf"), []byte("not a font"), 0o644)
+	os.Symlink(filepath.Join(dir, "pair.ttc"), filepath.Join(dir, "link.ttc"))
+	fonts := Scan(dir)
+	if len(fonts) != 4 {
+		for _, f := range fonts {
+			t.Log(f.Path, f.Index, f.Family)
+		}
+		t.Fatalf("%d fonts, want 4", len(fonts))
+	}
+	if fams := Families(fonts); !slices.Equal(fams, []string{"DejaVu Sans", "Inter"}) {
+		t.Errorf("families = %q", fams)
+	}
+	f, ok := Match(fonts, []string{"Missing", "inter"}, 400, false)
+	if !ok || f.Family != "Inter" || !f.CFF {
+		t.Errorf("match = %+v %v", f, ok)
+	}
+	if _, ok := Match(fonts, []string{"Missing"}, 400, false); ok {
+		t.Error("matched a missing family")
+	}
+}
+
+// TestSystem logs what the real system has; it only checks that a scan
+// finds a default sans font when any fonts are installed.
+func TestSystem(t *testing.T) {
+	fonts := Scan()
+	t.Logf("%d fonts in %d families", len(fonts), len(Families(fonts)))
+	if len(fonts) == 0 {
+		t.Skip("no system fonts")
+	}
+	f, ok := Match(fonts, append(SansSerif(), Families(fonts)...), 400, false)
+	if !ok {
+		t.Fatal("no default font")
+	}
+	t.Logf("default sans: %s %s (%s #%d)", f.Family, f.Subfamily, f.Path, f.Index)
+}
+
+func BenchmarkScan(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		Scan()
+	}
+}

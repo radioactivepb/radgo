@@ -284,6 +284,9 @@ Test setup is in the project notes: headless Weston for
 
 ## Next
 
+Paused 2026-12-07 23:20 UTC (Josh chose "Pause radui here"). Nothing is
+half done. Resume here when asked.
+
 1. macOS: run everything on a Mac; IME, drag and drop and accessibility
    need C-to-Go callbacks in `sys/ffi`.
 2. Accessibility on macOS (NSAccessibility), which also needs
@@ -291,6 +294,10 @@ Test setup is in the project notes: headless Weston for
    incremental updates are done.)
 
 ### Later
+- More widgets, not started: date picker (radlib-go `intl/locale`
+  `Tag.WeekInfo` now gives first day, weekend and minimal days; month
+  and weekday names come from `intl/datetime`), colour picker,
+  rich-text/markdown view, drag-to-reorder lists.
 - GPU renderer behind `gfx.Canvas`.
 - Other platforms if wanted.
 

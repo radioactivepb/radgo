@@ -86,3 +86,26 @@ func FuzzParse(f *testing.F) {
 		Sniff([]byte(s), s, Options{})
 	})
 }
+
+// FuzzSniff runs every sniffer over arbitrary bytes; the media sniffers
+// (MP4, WebM, MP3) walk box and frame lengths taken from the input.
+func FuzzSniff(f *testing.F) {
+	f.Add([]byte("\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"))
+	f.Add([]byte("\x1a\x45\xdf\xa3\x01\x00\x00\x00\x00\x00\x00\x1f\x42\x82\x84webm"))
+	f.Add([]byte("\xff\xfb\x90\x64\x00\x00\x00\x00"))
+	f.Add([]byte("ID3\x03\x00\x00\x00\x00\x00\x0a"))
+	f.Add([]byte("  <!DOCTYPE HTML>"))
+	f.Add([]byte("\xef\xbb\xbf<?xml version=\"1.0\"?><rss"))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		SniffImage(b)
+		SniffAudioVideo(b)
+		SniffFont(b)
+		SniffArchive(b)
+		SniffUnknown(b, true)
+		SniffTextOrBinary(b)
+		for _, supplied := range []string{"", "text/plain", "text/html", "application/rss+xml", "image/png", "audio/mpeg", "unknown/unknown", "text/xml"} {
+			Sniff(b, supplied, Options{})
+			Sniff(b, supplied, Options{NoSniff: true, CheckApacheBug: true})
+		}
+	})
+}

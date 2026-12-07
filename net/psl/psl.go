@@ -34,6 +34,10 @@ type rule struct {
 var (
 	once  sync.Once
 	rules map[string]rule // ASCII rule text ("*.ck", "www.ck" for "!www.ck")
+	// maxRuleLabels is the label count of the longest rule. No rule can
+	// match more trailing labels than this, so a lookup costs the same
+	// however many labels the domain has.
+	maxRuleLabels int
 )
 
 func load() {
@@ -63,6 +67,7 @@ func load() {
 				line = line[1:]
 			}
 			rules[toASCII(line)] = r
+			maxRuleLabels = max(maxRuleLabels, strings.Count(line, ".")+1)
 		}
 	})
 }
@@ -95,7 +100,7 @@ func isASCII(s string) bool {
 func suffixLabels(labels []string) (int, bool) {
 	load()
 	best, icann, found := 1, false, false
-	for i := len(labels) - 1; i >= 0; i-- {
+	for i := len(labels) - 1; i >= 0 && len(labels)-i <= maxRuleLabels; i-- {
 		n := len(labels) - i
 		name := strings.Join(labels[i:], ".")
 		if r, ok := rules[name]; ok {

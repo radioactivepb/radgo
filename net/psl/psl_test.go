@@ -62,3 +62,15 @@ func TestPublicSuffix(t *testing.T) {
 		t.Error("IsPublicSuffix")
 	}
 }
+
+// A lookup only looks at as many trailing labels as the longest rule has,
+// so a hostile domain with a great many labels costs no more.
+func TestManyLabels(t *testing.T) {
+	d := strings.Repeat("a.", 200000) + "example.co.uk"
+	if got, err := RegistrableDomain(d); err != nil || got != "example.co.uk" {
+		t.Errorf("RegistrableDomain = %q, %v", got, err)
+	}
+	if s, icann, err := PublicSuffix(d); err != nil || s != "co.uk" || !icann {
+		t.Errorf("PublicSuffix = %q, %v, %v", s, icann, err)
+	}
+}

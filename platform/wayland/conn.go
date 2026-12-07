@@ -238,6 +238,11 @@ func (c *Conn) dispatchBuffered() error {
 			break
 		}
 		d := Decoder{b: c.rbuf[headerSize:size], c: c}
+		// Consume the message before running its handler, so a handler
+		// that dispatches again (for example by calling Roundtrip) does
+		// not see the same event a second time. Later reads append after
+		// the body, so d stays valid for the duration of the handler.
+		c.rbuf = c.rbuf[size:]
 		if obj := c.objects[id]; obj != nil {
 			if err := obj.Dispatch(opcode, &d); err != nil {
 				c.err = err
@@ -248,11 +253,6 @@ func (c *Conn) dispatchBuffered() error {
 				return c.err
 			}
 		}
-		c.rbuf = c.rbuf[size:]
-	}
-	// Keep the buffer from growing without bound.
-	if len(c.rbuf) == 0 {
-		c.rbuf = c.rbuf[:0:cap(c.rbuf)]
 	}
 	return c.err
 }

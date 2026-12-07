@@ -169,12 +169,12 @@ func (p *Pointer) Dispatch(op uint16, m *Decoder) error {
 // serial is the serial of the latest enter event.
 func (p *Pointer) SetCursor(serial uint32, s *Surface, hotX, hotY int32) error {
 	return p.Send(0, func(e *Encoder) {
+		e.Uint(serial)
 		if s == nil {
 			e.Uint(0)
 		} else {
 			e.Uint(s.id)
 		}
-		e.Uint(serial)
 		e.Int(hotX)
 		e.Int(hotY)
 	})

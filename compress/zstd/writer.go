@@ -99,6 +99,8 @@ type Writer struct {
 	out     []byte
 	err     error
 	closed  bool
+
+	statHook func(*blockState) // sees each block's sequences (dictionary training)
 }
 
 // NewWriter returns a Writer that compresses to w. Close it to finish the
@@ -134,7 +136,7 @@ func (z *Writer) setup() error {
 		p.wlog = uint(z.opt.WindowLog)
 	}
 	if z.hasFCS {
-		// shrink everything for small inputs, as libzstd does
+		// shrink the window for small inputs, as libzstd does
 		need := z.fcs
 		if z.opt.Dict != nil {
 			need += int64(len(z.opt.Dict.content))
@@ -142,13 +144,20 @@ func (z *Writer) setup() error {
 		for p.wlog > 10 && int64(1)<<(p.wlog-1) >= need {
 			p.wlog--
 		}
-		lim := p.wlog
-		if p.strat >= stratBtLazy2 {
-			lim++
-		}
-		p.clog = min(p.clog, lim)
-		p.hlog = min(p.hlog, p.wlog+1)
 	}
+	// tables need not be larger than the window (plus dictionary) they index
+	dwlog := p.wlog
+	if d := z.opt.Dict; d != nil {
+		for dwlog < 31 && 1<<dwlog < len(d.content)+1<<p.wlog {
+			dwlog++
+		}
+	}
+	lim := dwlog
+	if p.strat >= stratBtLazy2 {
+		lim++
+	}
+	p.clog = min(p.clog, lim)
+	p.hlog = min(p.hlog, dwlog+1)
 	p.clog = max(p.clog, 6)
 	p.hlog = max(p.hlog, 6)
 	z.p = p
@@ -325,6 +334,9 @@ func (z *Writer) block(end int, last bool) {
 	z.bs.lits = z.bs.lits[:0]
 	z.bs.seqs = z.bs.seqs[:0]
 	z.m.parse(&z.bs, z.hist, start, end, z.maxDist)
+	if z.statHook != nil {
+		z.statHook(&z.bs)
+	}
 	hdrAt := len(z.out)
 	z.out = append(z.out, 0, 0, 0)
 	var typ, size int

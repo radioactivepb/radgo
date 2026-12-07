@@ -2,6 +2,8 @@ package zstd
 
 import (
 	"bytes"
+	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,5 +92,93 @@ func TestDictDump(t *testing.T) {
 			os.WriteFile(dir+"/"+base+".r"+itoa(lv)+".zst", c, 0o644)
 		}
 		os.WriteFile(dir+"/"+base+".raw", in, 0o644)
+	}
+}
+
+func trainingSamples(n int, seed int64) [][]byte {
+	rng := rand.New(rand.NewSource(seed))
+	names := []string{"alice", "bob", "carol", "dave", "eve", "mallory", "trent", "peggy"}
+	tags := []string{"red", "green", "blue", "admin", "guest", "beta"}
+	var out [][]byte
+	for i := 0; i < n; i++ {
+		s := fmt.Sprintf(`{"id": %d, "user": %q, "email": "%s@example.com", "tags": [%q, %q], "score": %.6f, "active": %v, "bio": %q}`,
+			rng.Intn(100000), names[rng.Intn(8)], names[rng.Intn(8)], tags[rng.Intn(6)], tags[rng.Intn(6)], rng.Float64(), rng.Intn(2) == 1,
+			strings.Repeat("Lorem ipsum dolor sit amet ", rng.Intn(4)))
+		out = append(out, []byte(s))
+	}
+	return out
+}
+
+// TestBuildDictRef decodes streams that libzstd wrote with a dictionary
+// built here (set ZSTD_DUMP to the directory TestBuildDict dumped to and
+// that the reference script filled).
+func TestBuildDictRef(t *testing.T) {
+	dir := os.Getenv("ZSTD_DUMP")
+	if dir == "" {
+		t.Skip("ZSTD_DUMP not set")
+	}
+	b, _ := os.ReadFile(dir + "/built.dict")
+	d, err := ParseDict(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(dir + "/t*.ref.zst")
+	if len(files) == 0 {
+		t.Skip("no reference streams")
+	}
+	for _, f := range files {
+		c, _ := os.ReadFile(f)
+		want, _ := os.ReadFile(f[:len(f)-8] + ".raw")
+		got, err := DecodeDict(c, d)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%s: %v", f, err)
+		}
+	}
+	t.Logf("%d reference streams", len(files))
+}
+
+func TestBuildDict(t *testing.T) {
+	train := trainingSamples(2000, 1)
+	test := trainingSamples(200, 2)
+	b, err := BuildDict(train, &DictOptions{Size: 8192})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b) > 8192 {
+		t.Fatalf("dictionary is %d bytes", len(b))
+	}
+	d, err := ParseDict(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	with, without := 0, 0
+	for _, s := range test {
+		c, _ := Encode(s, &WriterOptions{Dict: d})
+		got, err := DecodeDict(c, d)
+		if err != nil || !bytes.Equal(got, s) {
+			t.Fatal("round trip", err)
+		}
+		p, _ := Encode(s, nil)
+		with += len(c)
+		without += len(p)
+	}
+	t.Logf("dict %d bytes (id %d): %d -> %d bytes", len(b), d.ID(), without, with)
+	if with*2 > without {
+		t.Fatalf("dictionary helps too little: %d vs %d", with, without)
+	}
+	if dir := os.Getenv("ZSTD_DUMP"); dir != "" {
+		os.WriteFile(dir+"/built.dict", b, 0o644)
+		os.MkdirAll(dir+"/train", 0o755)
+		for i, s := range train {
+			os.WriteFile(fmt.Sprintf("%s/train/%04d", dir, i), s, 0o644)
+		}
+		for i, s := range test {
+			os.WriteFile(fmt.Sprintf("%s/u%03d.raw", dir, i), s, 0o644)
+		}
+		for i, s := range test[:20] {
+			os.WriteFile(fmt.Sprintf("%s/t%02d.raw", dir, i), s, 0o644)
+			c, _ := Encode(s, &WriterOptions{Dict: d})
+			os.WriteFile(fmt.Sprintf("%s/t%02d.zst", dir, i), c, 0o644)
+		}
 	}
 }

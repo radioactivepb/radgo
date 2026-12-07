@@ -1,6 +1,7 @@
 package zstd
 
 import (
+	"bytes"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -43,5 +44,70 @@ func FuzzDecode(f *testing.F) {
 			return
 		}
 		Decode(b)
+	})
+}
+
+func FuzzRoundTrip(f *testing.F) {
+	f.Add([]byte("hello hello hello hello"), uint8(3), false)
+	f.Add(make([]byte, 1000), uint8(19), true)
+	f.Add([]byte("abcabcabdabcabcabd0123456789abcabcabd"), uint8(1), true)
+	dict := []byte("hello world, the quick brown fox jumps over the lazy dog 0123456789")
+	f.Fuzz(func(t *testing.T, b []byte, level uint8, useDict bool) {
+		if len(b) > 1<<16 {
+			return
+		}
+		opt := &WriterOptions{Level: int(level%22) + 1}
+		var dicts []*Dict
+		if useDict {
+			opt.Dict = RawDict(dict)
+			dicts = append(dicts, opt.Dict)
+		}
+		c, err := Encode(b, opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := DecodeDict(c, dicts...)
+		if err != nil || !bytes.Equal(got, b) {
+			t.Fatalf("level %d dict %v: %v", opt.Level, useDict, err)
+		}
+		// streaming with a small window and flushes
+		var buf bytes.Buffer
+		w, _ := NewWriter(&buf, &WriterOptions{Level: opt.Level, WindowLog: 10, Dict: opt.Dict})
+		for i := 0; i < len(b); i += 300 {
+			w.Write(b[i:min(i+300, len(b))])
+			if i%900 == 0 {
+				w.Flush()
+			}
+		}
+		w.Close()
+		got, err = DecodeDict(buf.Bytes(), dicts...)
+		if err != nil || !bytes.Equal(got, b) {
+			t.Fatalf("stream level %d: %v", opt.Level, err)
+		}
+	})
+}
+
+func FuzzParseDict(f *testing.F) {
+	if b, err := os.ReadFile("testdata/dict/dict.bin"); err == nil {
+		f.Add(b)
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if len(b) < 8 {
+			return
+		}
+		b[0], b[1], b[2], b[3] = 0x37, 0xA4, 0x30, 0xEC
+		d, err := ParseDict(b)
+		if err != nil {
+			return
+		}
+		// a dictionary that parses must be usable both ways
+		in := []byte("some text to compress with the dictionary, some text")
+		c, err := Encode(in, &WriterOptions{Dict: d})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := DecodeDict(c, d); err != nil || !bytes.Equal(got, in) {
+			t.Fatalf("round trip with fuzzed dictionary: %v", err)
+		}
 	})
 }

@@ -14,10 +14,10 @@ type optMatcher struct {
 	cand  []optMatch
 
 	// statistics
-	litFreq [256]uint32
-	llFreq  [36]uint32
-	mlFreq  [53]uint32
-	ofFreq  [32]uint32
+	litFreq                     [256]uint32
+	llFreq                      [36]uint32
+	mlFreq                      [53]uint32
+	ofFreq                      [32]uint32
 	litSum, llSum, mlSum, ofSum uint32
 	// prices from the statistics, refreshed per series
 	litP [256]int32

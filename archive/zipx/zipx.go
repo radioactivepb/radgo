@@ -130,7 +130,7 @@ type errReader struct{ err error }
 func (e errReader) Read([]byte) (int, error) { return 0, e.err }
 func (e errReader) Close() error             { return nil }
 
-// RegisterCompressors registers bzip2, LZMA and xz on w, so that
+// RegisterCompressors registers bzip2, LZMA, Zstandard and xz on w, so that
 // w.CreateHeader with those methods compresses. LZMA streams end with an
 // end marker; set bit 1 of the header's Flags (CreateHeader does).
 func RegisterCompressors(w *zip.Writer) {
@@ -142,6 +142,9 @@ func RegisterCompressors(w *zip.Writer) {
 	})
 	w.RegisterCompressor(LZMA, func(out io.Writer) (io.WriteCloser, error) {
 		return newLZMAWriter(out)
+	})
+	w.RegisterCompressor(Zstd, func(out io.Writer) (io.WriteCloser, error) {
+		return zstd.NewWriter(out, &zstd.WriterOptions{Level: 9})
 	})
 }
 

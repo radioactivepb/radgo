@@ -87,6 +87,28 @@ func TestTamperedAES(t *testing.T) {
 	}
 }
 
+// The 7-Zip in the test environment (23.01) predates Zstandard in zip, so
+// this entry is only read back here.
+func TestWriteZstd(t *testing.T) {
+	a, _ := os.ReadFile("testdata/a.txt")
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	RegisterCompressors(w)
+	fw, err := CreateHeader(w, &zip.FileHeader{Name: "a.txt", Method: Zstd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.Write(a)
+	w.Close()
+	z, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := readAll(t, z, ""); !bytes.Equal(m["a.txt"], a) || z.File[0].CompressedSize64 >= uint64(len(a)) {
+		t.Fatal("zstd entry did not round trip")
+	}
+}
+
 func TestWriteMethodsAndAES(t *testing.T) {
 	a, _ := os.ReadFile("testdata/a.txt")
 	b, _ := os.ReadFile("testdata/b.bin")

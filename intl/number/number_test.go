@@ -266,3 +266,12 @@ func FuzzFormatString(f *testing.F) {
 		}
 	})
 }
+
+func TestPluralOperand(t *testing.T) {
+	f, _ := New("en", Options{MinimumFractionDigits: Int(2)})
+	for v, want := range map[float64]string{1: "1.00", -2.3456: "2.346", 1234567: "1234567.00"} {
+		if got := f.PluralOperand(v); got != want {
+			t.Errorf("PluralOperand(%v) = %q, want %q", v, got, want)
+		}
+	}
+}

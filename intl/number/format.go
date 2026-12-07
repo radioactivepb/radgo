@@ -307,6 +307,29 @@ func (f *Formatter) curGet(keys ...string) string {
 	return f.code
 }
 
+// PluralOperand returns v rounded as the formatter shows it, as a plain
+// decimal with ASCII digits and shown trailing zeros ("1.50"), which is
+// what plural rules select on (Intl.PluralRules with the same digit
+// options). Compact and scientific notation give the scaled number.
+func (f *Formatter) PluralOperand(v float64) string {
+	x := fromFloat(v)
+	if x.nan || x.inf {
+		return "0"
+	}
+	x.neg = false
+	if f.r.Style == "percent" {
+		x.shift(2)
+	}
+	if f.r.Notation != "standard" {
+		x.shift(-f.computeExponent(x))
+	}
+	r := f.round(x)
+	if r.fp != "" {
+		return r.ip + "." + r.fp
+	}
+	return r.ip
+}
+
 // Resolved returns the options in effect.
 func (f *Formatter) Resolved() Resolved { return f.r }
 

@@ -1,0 +1,155 @@
+// Package reltime formats relative times for a locale as ECMA-402
+// Intl.RelativeTimeFormat does ("in 3 days", "yesterday"), from CLDR
+// 48.2 dateFields.
+package reltime
+
+import (
+	_ "embed"
+	"fmt"
+	"math"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/intl/internal/cldrdata"
+	"git.radon.win/radon/radlib-go/intl/locale"
+	"git.radon.win/radon/radlib-go/intl/number"
+	"git.radon.win/radon/radlib-go/intl/plural"
+)
+
+//go:generate go run gen.go -cldr /tmp/cldr
+
+//go:embed data/reltime.txt.gz
+var reltimeGz []byte
+
+var data = cldrdata.New(reltimeGz)
+
+// Options mirror Intl.RelativeTimeFormat's.
+type Options struct {
+	Style           string // "long" (default), "short", "narrow"
+	Numeric         string // "always" (default), "auto"
+	NumberingSystem string
+}
+
+// Part is one piece of output: Type is "literal" or a number part type
+// ("integer", "group", "decimal", "fraction", ...), and Unit is set (to
+// the singular unit) on number parts.
+type Part struct{ Type, Value, Unit string }
+
+// Formatter formats relative times with fixed options.
+type Formatter struct {
+	loc    string
+	suffix string // "", "-short", "-narrow"
+	auto   bool
+	nf     *number.Formatter
+	rules  *plural.Rules
+}
+
+// New returns a Formatter for a BCP 47 locale tag.
+func New(tag string, o Options) (*Formatter, error) {
+	t, err := locale.Parse(tag)
+	if err != nil {
+		return nil, err
+	}
+	f := &Formatter{loc: data.Resolve(t)}
+	switch o.Style {
+	case "", "long":
+	case "short", "narrow":
+		f.suffix = "-" + o.Style
+	default:
+		return nil, fmt.Errorf("reltime: invalid style %q", o.Style)
+	}
+	switch o.Numeric {
+	case "", "always":
+	case "auto":
+		f.auto = true
+	default:
+		return nil, fmt.Errorf("reltime: invalid numeric %q", o.Numeric)
+	}
+	if f.nf, err = number.New(tag, number.Options{NumberingSystem: o.NumberingSystem}); err != nil {
+		return nil, err
+	}
+	f.rules = plural.Cardinal(f.loc)
+	return f, nil
+}
+
+var units = map[string]string{}
+
+func init() {
+	for _, u := range []string{"year", "quarter", "month", "week", "day", "hour", "minute", "second"} {
+		units[u], units[u+"s"] = u, u
+	}
+}
+
+// Format formats value units from now: Format(-1, "day") is "1 day ago",
+// or "yesterday" with Numeric "auto". unit is year, quarter, month, week,
+// day, hour, minute or second, singular or plural.
+func (f *Formatter) Format(value float64, unit string) (string, error) {
+	ps, err := f.FormatToParts(value, unit)
+	var b strings.Builder
+	for _, p := range ps {
+		b.WriteString(p.Value)
+	}
+	return b.String(), err
+}
+
+// FormatToParts is Format returning typed parts.
+func (f *Formatter) FormatToParts(value float64, unit string) ([]Part, error) {
+	u, ok := units[unit]
+	if !ok {
+		return nil, fmt.Errorf("reltime: invalid unit %q", unit)
+	}
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return nil, fmt.Errorf("reltime: value %v is not finite", value)
+	}
+	field := u + f.suffix
+	if f.auto {
+		s := fmt.Sprint(value)
+		if value == 0 {
+			s = "0"
+		}
+		if v, ok := f.get(field, "rel."+s); ok {
+			return []Part{{Type: "literal", Value: v}}, nil
+		}
+	}
+	tl := "future"
+	if value < 0 || (value == 0 && math.Signbit(value)) {
+		tl = "past"
+	}
+	abs := math.Abs(value)
+	cat := f.rules.SelectString(f.nf.PluralOperand(abs)).String()
+	pat, ok := f.get(field, tl+"."+cat)
+	if !ok {
+		pat, _ = f.get(field, tl+".other")
+	}
+	before, after, hasNum := strings.Cut(pat, "{0}")
+	var out []Part
+	if before != "" {
+		out = append(out, Part{Type: "literal", Value: before})
+	}
+	if hasNum { // some patterns spell the number out (ar "يومين")
+		for _, p := range f.nf.FormatToParts(abs) {
+			out = append(out, Part{Type: p.Type, Value: p.Value, Unit: u})
+		}
+	}
+	if after != "" {
+		out = append(out, Part{Type: "literal", Value: after})
+	}
+	return out, nil
+}
+
+// get looks a key up for the field, falling back from narrow to short to
+// long as CLDR does.
+func (f *Formatter) get(field, key string) (string, bool) {
+	for {
+		if v, ok := data.Get(f.loc, field+"."+key); ok {
+			return v, true
+		}
+		switch {
+		case strings.HasSuffix(field, "-narrow"):
+			field = strings.TrimSuffix(field, "-narrow") + "-short"
+		case strings.HasSuffix(field, "-short"):
+			field = strings.TrimSuffix(field, "-short")
+		default:
+			return "", false
+		}
+	}
+}

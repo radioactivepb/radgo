@@ -29,3 +29,19 @@ func TestCorruptNoPanic(t *testing.T) {
 		}
 	}
 }
+
+func FuzzDecode(f *testing.F) {
+	files, _ := filepath.Glob("testdata/*.br")
+	for _, name := range files {
+		if c, err := os.ReadFile(name); err == nil && len(c) < 1<<16 {
+			f.Add(c)
+		}
+	}
+	f.Add([]byte{0x06})
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if len(b) > 1<<12 {
+			return
+		}
+		Decode(b)
+	})
+}

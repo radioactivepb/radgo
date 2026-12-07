@@ -160,6 +160,11 @@ func (z *Writer) setup() error {
 		z.m = newFast(p.hlog, p.mls)
 	case stratDfast:
 		z.m = newDfast(p.hlog, p.clog, p.mls)
+	case stratOpt:
+		mls := max(p.mls, 4)
+		m := newOpt(p.hlog, p.clog, mls, 1<<p.slog, max(p.nice, 16), max(p.mls, 3))
+		m.dict = z.opt.Dict
+		z.m = m
 	default:
 		depth := 1 << p.slog
 		lazy := 0
@@ -168,9 +173,6 @@ func (z *Writer) setup() error {
 			lazy = 1
 		case stratLazy2, stratBtLazy2:
 			lazy = 2
-		case stratOpt:
-			lazy = 2
-			depth *= 2
 		}
 		mls := max(p.mls, 4)
 		z.m = newLazy(p.hlog, p.clog, mls, depth, lazy, max(p.nice, 16), p.strat >= stratBtLazy2)

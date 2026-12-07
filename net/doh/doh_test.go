@@ -1,0 +1,214 @@
+package doh
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/net/dnsmsg"
+)
+
+// answer builds a response to query q with the given resource records,
+// each given as (type, ttl, rdata).
+type rr struct {
+	typ  uint16
+	ttl  uint32
+	data []byte
+}
+
+func answer(q []byte, rcode int, rrs ...rr) []byte {
+	m, _ := dnsmsg.Parse(q)
+	// Copy the header and question only.
+	end := 12
+	for q[end] != 0 {
+		end += int(q[end]) + 1
+	}
+	end += 5
+	r := append([]byte(nil), q[:end]...)
+	r[2] |= 0x80
+	r[3] = 0x80 | byte(rcode)
+	binary.BigEndian.PutUint16(r[6:], uint16(len(rrs)))
+	binary.BigEndian.PutUint16(r[8:], 0)
+	binary.BigEndian.PutUint16(r[10:], 0)
+	_ = m
+	for _, x := range rrs {
+		r = append(r, 0xc0, 12) // pointer to the question name
+		r = binary.BigEndian.AppendUint16(r, x.typ)
+		r = binary.BigEndian.AppendUint16(r, 1)
+		r = binary.BigEndian.AppendUint32(r, x.ttl)
+		r = binary.BigEndian.AppendUint16(r, uint16(len(x.data)))
+		r = append(r, x.data...)
+	}
+	return r
+}
+
+// svcbData builds HTTPS rdata: priority 1, target ".", alpn h3,h2,
+// port 8443, ipv4hint 192.0.2.1, ech "ECH".
+func svcbData() []byte {
+	d := []byte{0, 1, 0}
+	d = append(d, 0, 1, 0, 6, 2, 'h', '3', 2, 'h', '2')
+	d = append(d, 0, 3, 0, 2, 0x20, 0xfb)
+	d = append(d, 0, 4, 0, 4, 192, 0, 2, 1)
+	d = append(d, 0, 5, 0, 3, 'E', 'C', 'H')
+	return d
+}
+
+type server struct {
+	*httptest.Server
+	queries atomic.Int32
+}
+
+func newServer(t *testing.T) *server {
+	s := &server{}
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.queries.Add(1)
+		var q []byte
+		var err error
+		if r.Method == "GET" {
+			q, err = base64.RawURLEncoding.DecodeString(r.URL.Query().Get("dns"))
+		} else {
+			if r.Header.Get("Content-Type") != mimeType {
+				http.Error(w, "bad type", 415)
+				return
+			}
+			q, err = io.ReadAll(r.Body)
+		}
+		if err != nil || r.Header.Get("Accept") != mimeType || binary.BigEndian.Uint16(q) != 0 && r.URL.Query().Get("allowid") == "" {
+			http.Error(w, "bad query", 400)
+			return
+		}
+		m, err := dnsmsg.Parse(q)
+		if err != nil {
+			http.Error(w, "bad message", 400)
+			return
+		}
+		var resp []byte
+		switch {
+		case m.Question == "nx.test":
+			resp = answer(q, dnsmsg.RCodeNXDomain)
+		case m.QType == dnsmsg.TypeA:
+			resp = answer(q, 0, rr{dnsmsg.TypeA, 300, []byte{192, 0, 2, 10}})
+		case m.QType == dnsmsg.TypeAAAA:
+			resp = answer(q, 0, rr{dnsmsg.TypeAAAA, 60, net.ParseIP("2001:db8::10").To16()})
+		case m.QType == dnsmsg.TypeHTTPS:
+			resp = answer(q, 0, rr{dnsmsg.TypeHTTPS, 60, svcbData()})
+		default:
+			resp = answer(q, 0)
+		}
+		w.Header().Set("Content-Type", mimeType)
+		w.Write(resp)
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func TestLookup(t *testing.T) {
+	for _, post := range []bool{false, true} {
+		s := newServer(t)
+		r := &Resolver{URL: s.URL + "/dns-query", UsePOST: post, Client: s.Client()}
+		ips, err := r.LookupIP(context.Background(), "www.example.test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(ips) != 2 || ips[0].String() != "2001:db8::10" || ips[1].String() != "192.0.2.10" {
+			t.Fatalf("ips %v", ips)
+		}
+		// Cached.
+		r.LookupIP(context.Background(), "www.example.test")
+		if s.queries.Load() != 2 {
+			t.Fatalf("queries %d", s.queries.Load())
+		}
+		_, err = r.LookupIP(context.Background(), "nx.test")
+		var de *Error
+		if !errors.As(err, &de) || !de.NotFound {
+			t.Fatalf("nx: %v", err)
+		}
+		recs, err := r.LookupHTTPS(context.Background(), "www.example.test")
+		if err != nil || len(recs) != 1 {
+			t.Fatalf("https: %v %v", recs, err)
+		}
+		h := recs[0]
+		if h.Priority != 1 || h.Target != "" || strings.Join(h.ALPN, ",") != "h3,h2" || h.Port != 8443 ||
+			len(h.IPv4Hint) != 1 || h.IPv4Hint[0].String() != "192.0.2.1" || string(h.ECH) != "ECH" {
+			t.Fatalf("svcb %+v", h)
+		}
+	}
+}
+
+func TestCacheExpiry(t *testing.T) {
+	s := newServer(t)
+	now := time.Unix(1e9, 0)
+	r := &Resolver{URL: s.URL, Client: s.Client(), Now: func() time.Time { return now }}
+	r.Query(context.Background(), "a.test", dnsmsg.TypeAAAA)
+	now = now.Add(59 * time.Second)
+	r.Query(context.Background(), "a.test", dnsmsg.TypeAAAA)
+	if s.queries.Load() != 1 {
+		t.Fatal("cache miss before TTL")
+	}
+	now = now.Add(2 * time.Second)
+	r.Query(context.Background(), "a.test", dnsmsg.TypeAAAA)
+	if s.queries.Load() != 2 {
+		t.Fatal("cache hit after TTL")
+	}
+}
+
+func TestNetResolver(t *testing.T) {
+	s := newServer(t)
+	r := &Resolver{URL: s.URL, Client: s.Client()}
+	nr := r.NetResolver()
+	addrs, err := nr.LookupHost(context.Background(), "host.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(addrs, ",")
+	if !strings.Contains(got, "192.0.2.10") || !strings.Contains(got, "2001:db8::10") {
+		t.Fatalf("addrs %v", addrs)
+	}
+	if _, err := nr.LookupHost(context.Background(), "nx.test"); err == nil {
+		t.Fatal("nx.test resolved")
+	} else if de, ok := err.(*net.DNSError); !ok || !de.IsNotFound {
+		t.Fatalf("nx error %#v", err)
+	}
+	// A dead server gives a temporary error, not a hang.
+	bad := &Resolver{URL: "http://127.0.0.1:1/dns", Timeout: time.Second}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := bad.NetResolver().LookupHost(ctx, "x.test"); err == nil {
+		t.Fatal("dead server resolved")
+	}
+}
+
+func TestQueryEDNSPadding(t *testing.T) {
+	q, err := dnsmsg.QueryEDNS(0, "example.com", dnsmsg.TypeA, 4096, 128)
+	if err != nil || len(q)%128 != 0 {
+		t.Fatalf("len %d %v", len(q), err)
+	}
+	if _, err := dnsmsg.Parse(q); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestLive queries DOH_TEST_URL (for example https://cloudflare-dns.com/dns-query).
+func TestLive(t *testing.T) {
+	u := os.Getenv("DOH_TEST_URL")
+	if u == "" {
+		t.Skip("DOH_TEST_URL not set")
+	}
+	r := &Resolver{URL: u}
+	ips, err := r.LookupIP(context.Background(), "example.com")
+	if err != nil || len(ips) == 0 {
+		t.Fatalf("%v %v", ips, err)
+	}
+	recs, err := r.LookupHTTPS(context.Background(), "cloudflare.com")
+	t.Logf("example.com: %v; cloudflare.com HTTPS: %+v %v", ips, recs, err)
+}

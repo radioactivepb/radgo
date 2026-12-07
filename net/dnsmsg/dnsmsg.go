@@ -13,8 +13,14 @@ import (
 // Record types.
 const (
 	TypeA     uint16 = 1
+	TypeNS    uint16 = 2
 	TypeCNAME uint16 = 5
+	TypeSOA   uint16 = 6
+	TypeTXT   uint16 = 16
 	TypeAAAA  uint16 = 28
+	TypeOPT   uint16 = 41
+	TypeSVCB  uint16 = 64
+	TypeHTTPS uint16 = 65
 )
 
 // RCodes.
@@ -68,6 +74,8 @@ type RR struct {
 	Data  []byte
 	IP    net.IP // A and AAAA
 	CNAME string // CNAME
+	SVCB  *SVCB  // SVCB and HTTPS
+	TXT   []string
 }
 
 // Message is a parsed response.
@@ -79,6 +87,10 @@ type Message struct {
 	Question string
 	QType    uint16
 	Answers  []RR
+	// NegativeTTL is the SOA minimum (capped by the SOA record's TTL) from
+	// the authority section, for caching NXDOMAIN and empty answers
+	// (RFC 2308). Zero when there is no SOA.
+	NegativeTTL uint32
 }
 
 // Parse decodes a DNS message.
@@ -132,11 +144,176 @@ func Parse(b []byte) (*Message, error) {
 			if rr.CNAME, _, err = readName(b, off); err != nil {
 				return nil, err
 			}
+		case TypeSVCB, TypeHTTPS:
+			if rr.SVCB, err = parseSVCB(b, off, rdlen); err != nil {
+				return nil, err
+			}
+		case TypeTXT:
+			for p := rr.Data; len(p) > 0; {
+				l := int(p[0])
+				if 1+l > len(p) {
+					return nil, errShort
+				}
+				rr.TXT = append(rr.TXT, string(p[1:1+l]))
+				p = p[1+l:]
+			}
 		}
 		off += rdlen
 		m.Answers = append(m.Answers, rr)
 	}
+	ns := int(binary.BigEndian.Uint16(b[8:]))
+	for i := 0; i < ns; i++ {
+		_, n, err := readName(b, off)
+		if err != nil {
+			return m, nil // the answer is usable without the authority section
+		}
+		off = n
+		if off+10 > len(b) {
+			return m, nil
+		}
+		typ := binary.BigEndian.Uint16(b[off:])
+		ttl := binary.BigEndian.Uint32(b[off+4:])
+		rdlen := int(binary.BigEndian.Uint16(b[off+8:]))
+		off += 10
+		if off+rdlen > len(b) {
+			return m, nil
+		}
+		if typ == TypeSOA {
+			// MNAME, RNAME, then SERIAL REFRESH RETRY EXPIRE MINIMUM.
+			_, p, err := readName(b, off)
+			if err == nil {
+				_, p, err = readName(b, p)
+			}
+			if err == nil && p+20 <= off+rdlen {
+				min := binary.BigEndian.Uint32(b[p+16:])
+				m.NegativeTTL = min
+				if ttl < min {
+					m.NegativeTTL = ttl
+				}
+			}
+		}
+		off += rdlen
+	}
 	return m, nil
+}
+
+// SVCB is the data of an SVCB or HTTPS record (RFC 9460).
+type SVCB struct {
+	Priority      uint16 // 0 means alias mode
+	Target        string // "" (written ".") means the owner name
+	ALPN          []string
+	NoDefaultALPN bool
+	Port          uint16 // 0 when absent
+	IPv4Hint      []net.IP
+	IPv6Hint      []net.IP
+	ECH           []byte // ECHConfigList, for crypto/tls EncryptedClientHelloConfigList
+	// Params holds every parameter by key, raw, including the ones above.
+	Params map[uint16][]byte
+}
+
+// SVCB parameter keys.
+const (
+	SvcMandatory     = 0
+	SvcALPN          = 1
+	SvcNoDefaultALPN = 2
+	SvcPort          = 3
+	SvcIPv4Hint      = 4
+	SvcECH           = 5
+	SvcIPv6Hint      = 6
+)
+
+func parseSVCB(b []byte, off, rdlen int) (*SVCB, error) {
+	end := off + rdlen
+	if rdlen < 3 {
+		return nil, errShort
+	}
+	s := &SVCB{Priority: binary.BigEndian.Uint16(b[off:]), Params: map[uint16][]byte{}}
+	// TargetName is not compressed (RFC 9460 2.2), but readName copes.
+	target, p, err := readName(b[:end], off+2)
+	if err != nil {
+		return nil, err
+	}
+	s.Target = target
+	last := -1
+	for p < end {
+		if p+4 > end {
+			return nil, errShort
+		}
+		key := binary.BigEndian.Uint16(b[p:])
+		l := int(binary.BigEndian.Uint16(b[p+2:]))
+		p += 4
+		if p+l > end {
+			return nil, errShort
+		}
+		if int(key) <= last {
+			return nil, errors.New("dnsmsg: SVCB keys out of order")
+		}
+		last = int(key)
+		v := append([]byte(nil), b[p:p+l]...)
+		p += l
+		s.Params[key] = v
+		switch key {
+		case SvcALPN:
+			for q := v; len(q) > 0; {
+				n := int(q[0])
+				if n == 0 || 1+n > len(q) {
+					return nil, errors.New("dnsmsg: bad SVCB alpn")
+				}
+				s.ALPN = append(s.ALPN, string(q[1:1+n]))
+				q = q[1+n:]
+			}
+		case SvcNoDefaultALPN:
+			s.NoDefaultALPN = true
+		case SvcPort:
+			if len(v) != 2 {
+				return nil, errors.New("dnsmsg: bad SVCB port")
+			}
+			s.Port = binary.BigEndian.Uint16(v)
+		case SvcIPv4Hint:
+			if len(v) == 0 || len(v)%4 != 0 {
+				return nil, errors.New("dnsmsg: bad SVCB ipv4hint")
+			}
+			for i := 0; i < len(v); i += 4 {
+				s.IPv4Hint = append(s.IPv4Hint, net.IP(v[i:i+4]))
+			}
+		case SvcIPv6Hint:
+			if len(v) == 0 || len(v)%16 != 0 {
+				return nil, errors.New("dnsmsg: bad SVCB ipv6hint")
+			}
+			for i := 0; i < len(v); i += 16 {
+				s.IPv6Hint = append(s.IPv6Hint, net.IP(v[i:i+16]))
+			}
+		case SvcECH:
+			s.ECH = v
+		}
+	}
+	return s, nil
+}
+
+// QueryEDNS builds a recursive query with an EDNS(0) OPT record
+// advertising udpSize, padded (RFC 7830) to a multiple of padBlock bytes
+// when padBlock > 0. RFC 8467 recommends 128 for queries over encrypted
+// transports such as DNS-over-HTTPS.
+func QueryEDNS(id uint16, name string, qtype uint16, udpSize uint16, padBlock int) ([]byte, error) {
+	b, err := Query(id, name, qtype)
+	if err != nil {
+		return nil, err
+	}
+	binary.BigEndian.PutUint16(b[10:], 1) // ARCOUNT
+	b = append(b, 0)                      // root name
+	b = binary.BigEndian.AppendUint16(b, TypeOPT)
+	b = binary.BigEndian.AppendUint16(b, udpSize)
+	b = binary.BigEndian.AppendUint32(b, 0) // extended rcode, version, flags
+	if padBlock <= 0 {
+		return binary.BigEndian.AppendUint16(b, 0), nil
+	}
+	// RDLEN, then option 12 (padding) with its 4-byte header.
+	base := len(b) + 2 + 4
+	pad := (padBlock - base%padBlock) % padBlock
+	b = binary.BigEndian.AppendUint16(b, uint16(4+pad))
+	b = binary.BigEndian.AppendUint16(b, 12)
+	b = binary.BigEndian.AppendUint16(b, uint16(pad))
+	return append(b, make([]byte, pad)...), nil
 }
 
 // readName reads a possibly compressed name at off and returns it with

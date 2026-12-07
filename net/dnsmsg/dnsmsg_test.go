@@ -68,3 +68,12 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+func TestSVCBKeysOrdered(t *testing.T) {
+	// HTTPS record whose keys go 3 then 1: invalid (RFC 9460 2.2).
+	msg, _ := hex.DecodeString("1234818000010001000000000378797a0000410001" +
+		"c00c0041000100000e10000f" + "0001" + "00" + "000300020050" + "0001000102")
+	if _, err := Parse(msg); err == nil {
+		t.Fatal("out-of-order SvcParamKeys accepted")
+	}
+}

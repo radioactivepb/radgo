@@ -459,6 +459,9 @@ type cocoaWindow struct {
 	closeBtn darwin.ID
 
 	surfaces  []*darwin.Surface
+	frames    map[*darwin.Surface]uint64 // present count when each was last shown
+	presents  uint64
+	age       int
 	cur       *darwin.Surface
 	curView   *gfx.Surface
 	shown     *darwin.Surface
@@ -707,6 +710,7 @@ func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
 	keep := cw.surfaces[:0]
 	for _, s := range cw.surfaces {
 		if (s.W != fw || s.H != fh) && s != cw.shown && !s.InUse() {
+			delete(cw.frames, s)
 			s.Release()
 			continue
 		}
@@ -753,10 +757,23 @@ func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
 	}
 	cw.cur = pick
 	cw.curView = gfx.NewSurfaceFrom(pix, fw, fh, pick.Stride)
+	cw.age = 0
+	if f := cw.frames[pick]; f != 0 {
+		cw.age = int(cw.presents + 1 - f)
+	}
 	return cw.curView, nil
 }
 
-func (cw *cocoaWindow) present() error {
+func (cw *cocoaWindow) framebufferAge() int {
+	if cw.cur == nil {
+		return 0
+	}
+	return cw.age
+}
+
+// present shows the current surface. The layer always composites its
+// whole contents, so damage changes nothing here.
+func (cw *cocoaWindow) present(damage *gfx.Rect) error {
 	if _, err := cw.framebuffer(); err != nil {
 		return err
 	}
@@ -773,6 +790,11 @@ func (cw *cocoaWindow) present() error {
 	}
 	tx.Send("commit")
 	cw.shown = s
+	if cw.frames == nil {
+		cw.frames = map[*darwin.Surface]uint64{}
+	}
+	cw.presents++
+	cw.frames[s] = cw.presents
 	if !cw.frameWait {
 		cw.frameWait = true
 		cw.nextFrame = time.Now().Add(cw.interval)

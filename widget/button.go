@@ -199,3 +199,6 @@ func (b *Button) click() {
 
 // Click runs the button's action as if clicked.
 func (b *Button) Click() { b.click() }
+
+// PaintsHover reports that the widget paints its hover state.
+func (b *Button) PaintsHover() bool { return true }

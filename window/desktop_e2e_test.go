@@ -132,10 +132,13 @@ func TestDesktopE2E(t *testing.T) {
 			a.Post(FileDialogEvent{ID: -1}) // unstick the test
 		}
 	}()
-	for ev := range a.Poll() {
-		if e, ok := ev.(FileDialogEvent); ok {
-			fev = e
-			break
+	// Other events (a frame callback, a configure) may come first.
+	for got := false; !got; {
+		for ev := range a.Poll() {
+			if e, ok := ev.(FileDialogEvent); ok {
+				fev, got = e, true
+				break
+			}
 		}
 	}
 	close(done)

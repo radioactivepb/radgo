@@ -145,8 +145,8 @@ involved.
   content area only.
 - Title text comes from `text` with the system UI font (bold), centred
   and truncated with an ellipsis before the buttons.
-- Later: damage regions from the app (`PresentRect`) instead of
-  full-frame damage.
+- Damage regions from the app (`Window.PresentDamage`,
+  `Window.FramebufferAge`): done in round 2, see below.
 
 ### Phase 4: macOS (written, never run on a Mac)
 - `platform/darwin`: objc runtime bridge over `radlib-go/sys/ffi`
@@ -211,15 +211,25 @@ Done and on main, each with tests:
   connects in the background and builds trees only while an assistive
   technology listens (`org.a11y.Status`, or any query; `RADUI_A11Y=1`
   forces it). Checked with pyatspi against the real at-spi2 registry.
+- **Damage-region rendering:** each wl_shm buffer remembers when it
+  was last shown, so `Window.FramebufferAge` reports EGL-style buffer
+  age; `Window.PresentDamage` sends `damage_buffer` for the changed part
+  only (decorations are redrawn only when their state changes). The
+  root keeps the damage of the last three frames, repaints the union
+  the buffer lacks (aligned out to device pixels, clipped and cleared),
+  and presents with damage. Relayouts no longer repaint everything:
+  `SetRect` damages old and new areas and `Relayout` damages the
+  widget that asked. Hover repaints only `HoverPainter` widgets.
+  Measured on the damage test: about 90% of frames are partial.
 - **Testing:** `internal/wltest` drives sway headless with a virtual
-  pointer and a fake input method; e2e tests run with `RADUI_E2E=1`.
+  pointer, a fake input method and wlr-screencopy; e2e tests run with
+  `RADUI_E2E=1`.
   The desktop e2e test runs a fake portal on a private dbus-daemon.
 
 ## Next
 
-1. `PresentRect` and damage regions: the root already tracks a damaged
-   rect; pass it to `wl_surface.damage_buffer` and use buffer age to
-   repaint only what changed.
+1. Damage follow-ups: a list of rectangles instead of one bounding
+   box; scrolling by copying pixels.
 2. Ligatures, mark positioning and colour emoji once the fonts work
    lands in radlib-go (`font/shape`, `font/color`).
 3. macOS: run everything on a Mac; IME, drag and drop and accessibility

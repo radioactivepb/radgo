@@ -41,7 +41,8 @@ func (f *fakeWindow) framebuffer() (*gfx.Surface, error) {
 	fw, fh := f.w.FramebufferSize()
 	return gfx.NewSurface(fw, fh), nil
 }
-func (f *fakeWindow) present() error                   { f.presents++; return nil }
+func (f *fakeWindow) present(*gfx.Rect) error          { f.presents++; return nil }
+func (f *fakeWindow) framebufferAge() int              { return 0 }
 func (f *fakeWindow) setTitle(string)                  {}
 func (f *fakeWindow) setCursor(Cursor)                 {}
 func (f *fakeWindow) close()                           { f.closed = true }

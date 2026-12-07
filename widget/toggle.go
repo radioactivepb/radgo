@@ -297,3 +297,6 @@ func (r *Radio) Event(e Event) bool {
 	}
 	return r.toggle.Event(e)
 }
+
+// PaintsHover reports that the widget paints its hover state.
+func (t *toggle) PaintsHover() bool { return true }

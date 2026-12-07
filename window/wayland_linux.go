@@ -286,6 +286,8 @@ type wlWindow struct {
 	frameWait bool
 	cursor    Cursor
 	exported  *wayland.Exported // xdg-foreign export, made on first use
+	presents  uint64            // frames presented
+	age       int               // of the current buffer's contents
 
 	// Client-side decorations, used when the compositor will not draw
 	// a title bar for us.
@@ -467,6 +469,10 @@ func (ww *wlWindow) framebuffer() (*gfx.Surface, error) {
 		if pick != nil {
 			pick.setView(m, m+t, fw, fh)
 			ww.cur = pick
+			ww.age = 0
+			if pick.frame != 0 {
+				ww.age = int(ww.presents + 1 - pick.frame)
+			}
 			return pick.view, nil
 		}
 		// Every buffer is still with the compositor; wait for a release.
@@ -476,14 +482,31 @@ func (ww *wlWindow) framebuffer() (*gfx.Surface, error) {
 	}
 }
 
-func (ww *wlWindow) present() error {
+func (ww *wlWindow) framebufferAge() int {
+	if ww.cur == nil {
+		return 0
+	}
+	return ww.age
+}
+
+// present shows the current buffer. damage, in logical content
+// coordinates, limits what the compositor copies; nil means all of it.
+func (ww *wlWindow) present(damage *gfx.Rect) error {
 	if _, err := ww.framebuffer(); err != nil {
 		return err
 	}
 	sb := ww.cur
 	ww.cur = nil
 	if ww.csd {
-		ww.drawDecorations(sb.surf)
+		// Decorations are redrawn only when they change, and then the
+		// whole buffer is damaged.
+		if k := ww.decoState(); !sb.hasDec || sb.deco != k {
+			ww.drawDecorations(sb.surf)
+			sb.deco, sb.hasDec = k, true
+			damage = nil
+		}
+	} else {
+		sb.hasDec = false
 	}
 	s := ww.surface
 	if ww.viewport != nil && ww.scale120 > 0 {
@@ -502,11 +525,24 @@ func (ww *wlWindow) present() error {
 	if err := s.Attach(sb.buf, 0, 0); err != nil {
 		return err
 	}
-	if s.Version() >= 4 {
+	switch {
+	case s.Version() >= 4 && damage != nil:
+		// Buffer pixels, rounded outwards, clipped to the content.
+		sc := ww.w.scale
+		x0 := max(0, int(math.Floor(damage.X*sc)))
+		y0 := max(0, int(math.Floor(damage.Y*sc)))
+		x1 := min(sb.viewAt[2], int(math.Ceil((damage.X+damage.W)*sc)))
+		y1 := min(sb.viewAt[3], int(math.Ceil((damage.Y+damage.H)*sc)))
+		if x1 > x0 && y1 > y0 {
+			s.DamageBuffer(int32(sb.viewAt[0]+x0), int32(sb.viewAt[1]+y0), int32(x1-x0), int32(y1-y0))
+		}
+	case s.Version() >= 4:
 		s.DamageBuffer(0, 0, int32(sb.w), int32(sb.h))
-	} else {
+	default:
 		s.Damage(0, 0, math.MaxInt32, math.MaxInt32)
 	}
+	ww.presents++
+	sb.frame = ww.presents
 	if !ww.frameWait {
 		cb, err := s.Frame()
 		if err != nil {
@@ -573,15 +609,20 @@ type shmBuffer struct {
 	view   *gfx.Surface // the content area handed to the app
 	viewAt [4]int
 	busy   bool
+	frame  uint64  // the window's present count when last shown; 0 never
+	deco   decoKey // decorations drawn into it
+	hasDec bool
 }
 
 // setView points view at the content rectangle and resets its state.
+// Moving the view loses the content's age.
 func (sb *shmBuffer) setView(x, y, w, h int) {
 	at := [4]int{x, y, w, h}
 	if sb.view == nil || sb.viewAt != at {
 		stride := sb.w * 4
 		sb.view = gfx.NewSurfaceFrom(sb.file.Data[y*stride+x*4:], w, h, stride)
 		sb.viewAt = at
+		sb.frame = 0
 	}
 	sb.view.ResetState()
 }

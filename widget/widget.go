@@ -279,8 +279,15 @@ func (b *Base) Focusable() bool { return b.focusable && !b.hidden && !b.Disabled
 func (b *Base) Focused() bool { return b.focused }
 
 // Hovered reports whether the pointer is over the widget (or one of its
-// children).
+// children). A widget that paints differently when hovered implements
+// HoverPainter, or calls Invalidate on PointerEnter and PointerLeave.
 func (b *Base) Hovered() bool { return b.hovered }
+
+// HoverPainter is implemented by widgets whose appearance depends on
+// Hovered. The root repaints them when the pointer enters or leaves
+// them; other widgets keep their pixels, so a container under the
+// pointer does not cost a full repaint.
+type HoverPainter interface{ PaintsHover() bool }
 
 // Pressed reports whether a pointer button went down on the widget and
 // is still held.
@@ -301,12 +308,18 @@ func (b *Base) Invalidate() {
 	if b.root == nil || b.self == nil || b.rect.Empty() {
 		return
 	}
-	b.root.damage(b.WindowRect())
+	r := b.WindowRect()
+	if overflows(b.self) {
+		r = r.Inset(-overflowMargin)
+	}
+	b.root.damage(r)
 }
 
 // Relayout asks for the tree to be measured and arranged again before
-// the next paint, because the widget's size or its children changed.
+// the next paint, because the widget's size or its children changed. It
+// also repaints the widget; widgets that move are repainted by SetRect.
 func (b *Base) Relayout() {
+	b.Invalidate()
 	for w := b; w != nil; {
 		w.mcOK = false
 		if w.parent == nil {

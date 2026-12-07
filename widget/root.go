@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"math"
 	"time"
 
 	"git.radon.win/radon/radui-go/gfx"
@@ -100,9 +101,13 @@ type Root struct {
 	needLayout bool
 	dirty      bool
 	damaged    gfx.Rect
-	lastW      int
-	lastH      int
-	lastScale  float64
+	// hist holds the damage of the last frames, newest first, for
+	// redrawing framebuffers that are older than the last frame.
+	hist      [3]gfx.Rect
+	histN     int
+	lastW     int
+	lastH     int
+	lastScale float64
 
 	focus     Widget
 	hover     []Widget // pointer chain, outermost first
@@ -138,8 +143,9 @@ type Root struct {
 
 	nextAID       uint32
 	accessWidgets map[uint32]Widget
-	paints        uint64 // frames painted, so Run knows when to refresh the accessibility tree
-	accessWin     uint32 // this root's window number for the accessibility adapter
+	paints        uint64   // frames painted, so Run knows when to refresh the accessibility tree
+	accessWin     uint32   // this root's window number for the accessibility adapter
+	lastRegion    gfx.Rect // repainted by the last frame, for tests
 
 	dropMimes  []string
 	dropTarget Widget
@@ -227,7 +233,13 @@ func (r *Root) Push(l *Layer) {
 	attach(l.Widget, r)
 	l.Widget.WidgetBase().parent = nil
 	r.needLayout, r.dirty = true, true
-	r.damaged = r.windowRect()
+	if l.Modal {
+		r.damaged = r.windowRect() // the scrim
+	} else {
+		// A layer shown again at its old place keeps its rect, so
+		// SetRect would not damage it.
+		l.Widget.WidgetBase().Invalidate()
+	}
 	if !l.passive {
 		r.hideTooltip()
 		r.updateHover()
@@ -238,7 +250,7 @@ func (r *Root) Push(l *Layer) {
 func (r *Root) Pop(l *Layer) {
 	for i, x := range r.layers {
 		if x == l {
-			r.damage(l.Widget.WidgetBase().WindowRect())
+			r.damage(l.Widget.WidgetBase().WindowRect().Inset(-overflowMargin))
 			if l.Modal {
 				r.damaged = r.windowRect()
 			}
@@ -527,8 +539,7 @@ func (r *Root) After(d time.Duration, fn func()) (cancel func()) {
 // function that stops the animation.
 func (r *Root) Animate(fn func(now time.Time) bool) (stop func()) {
 	a := &anim{fn: fn}
-	r.anims = append(r.anims, a)
-	r.dirty = true
+	r.anims = append(r.anims, a) // Deadline asks for a frame
 	return func() { a.dead = true }
 }
 
@@ -612,6 +623,9 @@ func (r *Root) Layout() {
 		return
 	}
 	r.needLayout = false
+	// Widgets that move or resize damage their old and new areas in
+	// SetRect, and Relayout damages the widget that asked, so a
+	// relayout needs no full repaint.
 	full := Size{float64(w), float64(h)}
 	if c := r.content; c != nil {
 		MeasureChild(c, Tight(full))
@@ -664,11 +678,57 @@ func (r *Root) Frame() error {
 		return nil
 	}
 	fb := r.host.Framebuffer()
-	r.paint(fb)
+	full := r.windowRect()
+	dmg := r.damaged.Intersect(full)
+	if dmg.Empty() {
+		dmg = full // dirty without saying where: be safe
+	}
+	// What the framebuffer lacks: this frame's damage, plus that of the
+	// frames since it was last shown.
+	region := full
+	if a, ok := r.host.(AgedHost); ok {
+		if age := a.FramebufferAge(); age >= 1 && age-1 <= r.histN {
+			region = dmg
+			for i := 0; i < age-1; i++ {
+				region = union(region, r.hist[i])
+			}
+		}
+	}
+	region = alignOut(region.Intersect(full), r.host.Scale())
+	r.paintRegion(fb, region)
+	copy(r.hist[1:], r.hist[:])
+	r.hist[0] = dmg
+	r.histN = min(r.histN+1, len(r.hist))
 	r.paints++
+	r.lastRegion = region
 	r.dirty = false
 	r.damaged = gfx.Rect{}
+	if d, ok := r.host.(DamagePresenter); ok && dmg != full {
+		return d.PresentDamage(dmg)
+	}
 	return r.host.Present()
+}
+
+// AgedHost hosts report how old their framebuffer's contents are
+// (window.Window.FramebufferAge), so the root can repaint only what
+// changed since.
+type AgedHost interface {
+	FramebufferAge() int
+}
+
+// DamagePresenter hosts present a frame with the part that changed.
+type DamagePresenter interface {
+	PresentDamage(r gfx.Rect) error
+}
+
+// alignOut grows r to whole device pixels.
+func alignOut(r gfx.Rect, scale float64) gfx.Rect {
+	if scale <= 0 || r.Empty() {
+		return r
+	}
+	x0, y0 := math.Floor(r.X*scale), math.Floor(r.Y*scale)
+	x1, y1 := math.Ceil((r.X+r.W)*scale), math.Ceil((r.Y+r.H)*scale)
+	return gfx.Rect{X: x0 / scale, Y: y0 / scale, W: (x1 - x0) / scale, H: (y1 - y0) / scale}
 }
 
 // Paint draws the whole tree onto c, which must be the window's size
@@ -678,20 +738,25 @@ func (r *Root) Paint(c gfx.Canvas) {
 	r.paint(c)
 }
 
-func (r *Root) paint(c gfx.Canvas) {
+func (r *Root) paint(c gfx.Canvas) { r.paintRegion(c, r.windowRect()) }
+
+// paintRegion repaints the part of the window inside region (logical
+// units, aligned to device pixels).
+func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 	scale := r.host.Scale()
 	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: scale}
 	c.Save()
 	c.ResetClip()
 	c.SetTransform(gfx.Scale(scale, scale))
+	c.ClipRect(region)
 	c.Clear(r.theme.Window)
-	view := r.windowRect()
+	view := region
 	if r.content != nil {
 		paintTree(p, r.content, view)
 	}
 	for _, l := range r.layers {
 		if l.Modal {
-			p.Fill(view, r.theme.Scrim)
+			p.Fill(r.windowRect(), r.theme.Scrim)
 		}
 		paintTree(p, l.Widget, view)
 	}
@@ -733,9 +798,13 @@ func paintTree(p *Painter, w Widget, clip gfx.Rect) {
 // overflows reports widgets that draw outside their rectangle (focus
 // rings, shadows) and must not be culled at its edge.
 func overflows(w Widget) bool {
-	_, ok := w.(interface{ Overflows() bool })
-	return ok
+	o, ok := w.(interface{ Overflows() bool })
+	return ok && o.Overflows()
 }
+
+// overflowMargin is how far an overflowing widget may draw outside its
+// rectangle (focus rings, shadows): damage around it grows by this.
+const overflowMargin = 24
 
 // --- input ---
 
@@ -938,17 +1007,23 @@ func (r *Root) updateHover() {
 		w := r.hover[i]
 		w.WidgetBase().hovered = false
 		r.pointerEvent(w, PointerEvent{Kind: PointerLeave, Pos: r.pointer})
-		w.WidgetBase().Invalidate()
+		invalidateHover(w)
 	}
 	for _, w := range next[common:] {
 		w.WidgetBase().hovered = true
 		r.pointerEvent(w, PointerEvent{Kind: PointerEnter, Pos: r.pointer})
-		w.WidgetBase().Invalidate()
+		invalidateHover(w)
 	}
 	r.hover = next
 	r.updateCursor()
 	if len(next) > common || len(r.hover) < common {
 		r.tooltipHover()
+	}
+}
+
+func invalidateHover(w Widget) {
+	if h, ok := w.(HoverPainter); ok && h.PaintsHover() {
+		w.WidgetBase().Invalidate()
 	}
 }
 

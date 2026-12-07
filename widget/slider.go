@@ -272,3 +272,6 @@ func (s *Separator) Paint(p *Painter) {
 		p.Fill(gfx.Rect{X: math.Floor(s.rect.W / 2), Y: 0, W: 1, H: s.rect.H}, t.Border)
 	}
 }
+
+// PaintsHover reports that the widget paints its hover state.
+func (s *Slider) PaintsHover() bool { return true }

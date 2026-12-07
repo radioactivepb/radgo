@@ -352,3 +352,17 @@ func (ww *wlWindow) drawTitle(s *gfx.Surface, m, t, gw float64, fg gfx.Color) {
 	ww.b.deco.r.DrawLayout(s, l, x, y, fg)
 	s.Restore()
 }
+
+// decoKey is everything the decorations' pixels depend on.
+type decoKey struct {
+	w, h, m, t                              int
+	scale                                   float64
+	title                                   string
+	maximized, fullscreen, tiled, activated bool
+	hover, press                            decoPart
+}
+
+func (ww *wlWindow) decoState() decoKey {
+	fw, fh, m, t := ww.layout()
+	return decoKey{fw, fh, m, t, ww.w.scale, ww.w.title, ww.maximized, ww.fullscreen, ww.tiled, ww.activated, ww.hover, ww.press}
+}

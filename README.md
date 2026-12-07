@@ -120,6 +120,11 @@ How the loop behaves:
   the wait.
 - `Framebuffer` is the surface for the next frame. It holds an older frame,
   so redraw what you need. It is valid until `Present`.
+- `FramebufferAge` says how old that frame is: 1 means the last one
+  presented, 2 the one before, 0 unknown contents. An app that tracks
+  what changed repaints the union of its last `age` changes and calls
+  `PresentDamage(rect)`, so the compositor copies only that part. The
+  widget layer does this for you.
 - `NewApp` never fails directly. A connection error shows up in `Err` and
   from the first `NewWindow`, and `Running` is false.
 - `CloseEvent` is a request. The window stays open until the app calls
@@ -186,7 +191,8 @@ widget.Run(app, root) // or drive Root.Handle and Root.Frame from your own loop
 ```
 
 A `Root` binds a widget tree to a window: it lays out, paints only when
-something changed, routes input (focus, hover, pointer capture, Tab
+something changed (and then only the damaged part of the window, using
+the framebuffer's age), routes input (focus, hover, pointer capture, Tab
 order), and shows layers above the content (menus, dialogs, tooltips).
 `Root.FollowSystem` (on by default) switches the theme between light and
 dark and takes the accent colour as the desktop's settings change.
@@ -323,7 +329,11 @@ useful under a headless compositor.
   fonts render their default instance.
 - **Window.** No touch or tablet input, popups or child windows (menus
   and tooltips are drawn inside the window), or fullscreen API yet.
-  `Present` damages the whole frame.
+- **Damage.** The widget root tracks one damaged rectangle per frame, so
+  two small changes far apart repaint the box around both. Widgets that
+  paint their hover state implement `widget.HoverPainter`; the root
+  repaints only those when the pointer moves. macOS presents whole
+  frames.
 - **Accessibility.** AT-SPI on Linux only (macOS needs callbacks from
   AppKit). Text exposes characters, words, sentences and hard lines, but
   not per-character positions or soft-wrapped lines. The tree is
@@ -354,7 +364,7 @@ lacks, so they use sway's headless backend and are switched on with
 
 ```
 WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman sway -c /dev/null &
-RADUI_E2E=1 WAYLAND_DISPLAY=wayland-1 go test ./window
+RADUI_E2E=1 WAYLAND_DISPLAY=wayland-1 go test ./window ./widget
 ```
 
 `a11y` has a hermetic D-Bus test against a fake registry, and
@@ -365,7 +375,9 @@ python3-pyatspi; point `RADUI_PYATSPI` at a Python that has pyatspi).
 The end-to-end window tests cover the clipboard and primary selection between two apps, IME
 through a fake input method, and the desktop portal (appearance, file
 dialogs, the xdg-foreign parent handle) against a fake portal on a
-private `dbus-daemon`.
+private `dbus-daemon`. `widget.TestDamageE2E` captures the screen with
+wlr-screencopy after each partial repaint and compares it with a full
+repaint.
 
 | Area | Checked against |
 |---|---|
@@ -374,7 +386,7 @@ private `dbus-daemon`.
 | `xkb/compose` | The system Compose tables when present; fuzzed. |
 | `text` | Kerned advances match `hb-shape` on the bundled test fonts. In review, 4,000 random layouts and 32,000 hit tests were compared between the fast paths and the straightforward ones. |
 | `window` | The poll loop and `Post` through a fake backend, keysym-to-key mapping, decoration hit testing and drawing, pointer capture and drag-leave releases. Run end to end under headless Weston at scale 1 and scale 2, and under sway for clipboard, IME and portal. |
-| `widget` | Every widget driven by synthetic input offscreen: editing, undo, selection, IME, drag and drop, menus, dialogs, focus order, layout, and the accessibility tree and requests. |
+| `widget` | Every widget driven by synthetic input offscreen: editing, undo, selection, IME, drag and drop, menus, dialogs, focus order, layout, and the accessibility tree and requests. Partial repaints match a full repaint pixel for pixel with two and three rotating buffers at scale 1, 1.5 and 2, and on screen under sway. |
 | `a11y` | A fake AT-SPI registry on a private bus (every interface, events for each kind of change), and the real at-spi2 registry read through pyatspi. The widget gallery was walked and driven with pyatspi too. |
 
 For an end-to-end run without a desktop, start a headless compositor and

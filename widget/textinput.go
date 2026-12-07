@@ -433,3 +433,6 @@ func (a *TextArea) IME(e window.IMEEvent) {
 	a.ed.ime(e)
 	a.sync(true)
 }
+
+// PaintsHover reports that the widget paints its hover state.
+func (f *TextField) PaintsHover() bool { return true }

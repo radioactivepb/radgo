@@ -3,7 +3,8 @@
 // Package wltest drives a wlroots compositor (sway's headless backend)
 // from tests: it injects pointer input through
 // zwlr_virtual_pointer_manager_v1, so code that needs real input serials
-// (clipboard, drag and drop) can be tested end to end.
+// (clipboard, drag and drop) can be tested end to end, and captures the
+// screen through zwlr_screencopy_manager_v1.
 package wltest
 
 import (

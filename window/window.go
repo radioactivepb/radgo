@@ -250,11 +250,38 @@ func (w *Window) Present() error {
 	if w.closed {
 		return nil
 	}
-	if err := w.be.present(); err != nil {
+	if err := w.be.present(nil); err != nil {
 		w.app.fail(err)
 		return err
 	}
 	return nil
+}
+
+// PresentDamage is Present for a frame in which only r (logical units,
+// content coordinates) changed since the frame before. The compositor
+// then copies only that part. The framebuffer must still be complete:
+// see FramebufferAge for what an older buffer needs redrawn.
+func (w *Window) PresentDamage(r gfx.Rect) error {
+	if w.closed {
+		return nil
+	}
+	if err := w.be.present(&r); err != nil {
+		w.app.fail(err)
+		return err
+	}
+	return nil
+}
+
+// FramebufferAge says what the framebuffer holds, after Framebuffer: 1
+// is the frame presented last, 2 the one before it, and so on; 0 means
+// its contents are undefined (a new buffer, or after a resize). An app
+// that tracks what changed in each frame redraws only the changes of
+// the last age frames, as with EGL's buffer age.
+func (w *Window) FramebufferAge() int {
+	if w.closed {
+		return 0
+	}
+	return w.be.framebufferAge()
 }
 
 // SetClipboard puts text on the clipboard (App.SetClipboard).
@@ -353,7 +380,8 @@ type backend interface {
 
 type windowBackend interface {
 	framebuffer() (*gfx.Surface, error)
-	present() error
+	framebufferAge() int
+	present(damage *gfx.Rect) error // nil: everything changed
 	setTitle(string)
 	setCursor(Cursor)
 	pending() bool

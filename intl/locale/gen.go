@@ -82,6 +82,27 @@ func main() {
 		add("P %s %s", k, v)
 	}
 
+	// Week data: "W region field value" for firstDay, minDays,
+	// weekendStart and weekendEnd. Alternate forms ("GB-alt-variant") are
+	// not used by ICU's default calendar data.
+	var week struct {
+		Supplemental struct {
+			WeekData map[string]json.RawMessage `json:"weekData"`
+		} `json:"supplemental"`
+	}
+	load(filepath.Join(*dir, "supplemental/weekData.json"), &week)
+	for _, field := range []string{"firstDay", "minDays", "weekendStart", "weekendEnd"} {
+		var m map[string]string
+		if err := json.Unmarshal(week.Supplemental.WeekData[field], &m); err != nil {
+			log.Fatal(err)
+		}
+		for region, v := range m {
+			if !strings.Contains(region, "-") {
+				add("W %s %s %s", region, field, v)
+			}
+		}
+	}
+
 	// Unicode extension value aliases: "_alias" names and "_preferred"
 	// replacements of deprecated values.
 	files, _ := filepath.Glob(filepath.Join(*dir, "bcp47/*.json"))

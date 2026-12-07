@@ -3,8 +3,10 @@ package locale
 import (
 	"compress/gzip"
 	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
+	"time"
 )
 
 // knownDiffs are tags where CLDR 48.2's JSON data, which this package uses,
@@ -28,6 +30,11 @@ type nodeCase struct {
 	Max   string `json:"max"`
 	Min   string `json:"min"`
 	Err   bool   `json:"err"`
+	Week  *struct {
+		FirstDay    int   `json:"firstDay"`
+		Weekend     []int `json:"weekend"`
+		MinimalDays int   `json:"minimalDays"`
+	} `json:"week"`
 }
 
 // TestAgainstICU compares with Node 22's Intl (ICU 78.3, CLDR 48.2):
@@ -45,7 +52,7 @@ func TestAgainstICU(t *testing.T) {
 	if err := json.NewDecoder(zr).Decode(&cases); err != nil {
 		t.Fatal(err)
 	}
-	var bad [4]int
+	var bad [5]int
 	for _, c := range cases {
 		tag, err := Parse(c.Tag)
 		if knownDiffs[c.Tag] {
@@ -80,6 +87,17 @@ func TestAgainstICU(t *testing.T) {
 			}
 			bad[2]++
 		}
+		if c.Week != nil {
+			w := canon.WeekInfo()
+			got := fmt.Sprintf("%d %v %d", isoDay(w.FirstDay), isoDays(w.Weekend), w.MinimalDays)
+			want := fmt.Sprintf("%d %v %d", c.Week.FirstDay, c.Week.Weekend, c.Week.MinimalDays)
+			if got != want {
+				if bad[4] < 40 {
+					t.Errorf("week info %q: got %s want %s", c.Tag, got, want)
+				}
+				bad[4]++
+			}
+		}
 		if icuMinimizeQuirk(canon) {
 			continue
 		}
@@ -98,5 +116,34 @@ func TestAgainstICU(t *testing.T) {
 			bad[3]++
 		}
 	}
-	t.Logf("%d cases; mismatches: parse %d, canonical %d, maximize %d, minimize %d", len(cases), bad[0], bad[1], bad[2], bad[3])
+	t.Logf("%d cases; mismatches: parse %d, canonical %d, maximize %d, minimize %d, week %d", len(cases), bad[0], bad[1], bad[2], bad[3], bad[4])
+}
+
+// isoDay numbers days as ECMA-402 does: 1 = Monday ... 7 = Sunday.
+func isoDay(d time.Weekday) int {
+	if d == time.Sunday {
+		return 7
+	}
+	return int(d)
+}
+
+func isoDays(ds []time.Weekday) []int {
+	out := make([]int, len(ds))
+	for i, d := range ds {
+		out[i] = isoDay(d)
+	}
+	return out
+}
+
+func ExampleTag_WeekInfo() {
+	for _, s := range []string{"en-US", "de", "ar-EG", "en-u-fw-mon"} {
+		t, _ := Parse(s)
+		w := t.WeekInfo()
+		fmt.Println(s, w.FirstDay, w.Weekend, w.MinimalDays)
+	}
+	// Output:
+	// en-US Sunday [Saturday Sunday] 1
+	// de Monday [Saturday Sunday] 4
+	// ar-EG Saturday [Friday Saturday] 1
+	// en-u-fw-mon Monday [Saturday Sunday] 1
 }

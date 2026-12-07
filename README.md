@@ -110,7 +110,7 @@ are embedded (about 3 MB compressed across the packages).
 
 | Package | What it does |
 |---|---|
-| `intl/locale` | BCP 47 / Unicode locale identifiers: parse, canonicalize (aliases, likely subtags, `-u-` keywords), maximize and minimize, parent chains, and ECMA-402 lookup matching against available locales. |
+| `intl/locale` | BCP 47 / Unicode locale identifiers: parse, canonicalize (aliases, likely subtags, `-u-` keywords), maximize and minimize, parent chains, and ECMA-402 lookup matching against available locales, and week conventions (first day, weekend, minimal days; `Intl.Locale` getWeekInfo). |
 | `intl/plural` | CLDR plural rules: cardinal and ordinal categories, and plural ranges. |
 | `intl/number` | `Intl.NumberFormat`: decimal, percent, currency, unit, scientific, engineering and compact notation, every rounding and sign mode, numbering systems, `formatToParts`, and exact formatting of big integers and decimal strings. |
 | `intl/list` | `Intl.ListFormat`: conjunction, disjunction and unit lists in every width. |

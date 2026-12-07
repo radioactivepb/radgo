@@ -29,6 +29,7 @@ var data struct {
 	parent    map[string]string
 	ext       map[string]string // "u ca gregorian" -> "gregory"
 	subdiv    map[string]string
+	week      map[string]map[string]string // field -> region -> value
 }
 
 func load() {
@@ -41,6 +42,7 @@ func load() {
 		data.parent = map[string]string{}
 		data.ext = map[string]string{}
 		data.subdiv = map[string]string{}
+		data.week = map[string]map[string]string{}
 		zr, err := gzip.NewReader(bytes.NewReader(dataGz))
 		if err != nil {
 			panic(err)
@@ -68,6 +70,13 @@ func load() {
 				data.ext[f[1]+" "+f[2]+" "+f[3]] = f[4]
 			case "D":
 				data.subdiv[f[1]] = f[2]
+			case "W":
+				m := data.week[f[2]]
+				if m == nil {
+					m = map[string]string{}
+					data.week[f[2]] = m
+				}
+				m[f[1]] = f[3]
 			}
 		}
 	})

@@ -1,0 +1,459 @@
+package text
+
+import (
+	"bytes"
+	"image"
+	stdcolor "image/color"
+	"image/png"
+	"math"
+
+	fontcolor "git.radon.win/radon/radlib-go/font/color"
+	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radui-go/gfx"
+)
+
+// Colour glyphs (emoji) come from radlib-go font/color: COLR versions 0
+// and 1 are painted with gfx paths, gradients and layers; sbix and CBDT
+// bitmaps are decoded from PNG and scaled. The Renderer caches each
+// glyph as a small premultiplied image per device size.
+
+// IsColor reports whether the font has colour glyphs.
+func (f *Font) IsColor() bool { return f.col != nil }
+
+// isColorGlyph reports whether glyph id is drawn in colour.
+func (f *Font) isColorGlyph(id sfnt.GlyphID) bool {
+	return f.col != nil && f.col.IsColorGlyph(id)
+}
+
+// maxColorGlyph caps the side of a cached colour glyph, in device
+// pixels; bigger ones are painted straight onto the canvas.
+const maxColorGlyph = 512
+
+// colorPainter draws a colour glyph's paint operations onto a canvas.
+// Every push saves the canvas state and every pop restores it, so the
+// transform, clip and group stacks nest as HarfBuzz nests them.
+type colorPainter struct {
+	c    gfx.Canvas
+	f    *Font
+	xf   []gfx.Affine // the transform at each level, to fill clips
+	out  sfnt.Outline
+	path gfx.Path
+	stop []fontcolor.ColorStop
+}
+
+func (p *colorPainter) top() gfx.Affine { return p.xf[len(p.xf)-1] }
+
+func (p *colorPainter) push(m gfx.Affine) {
+	p.c.Save()
+	p.c.Concat(m)
+	p.xf = append(p.xf, m.Then(p.top()))
+}
+
+func (p *colorPainter) pop() {
+	if len(p.xf) > 1 {
+		p.xf = p.xf[:len(p.xf)-1]
+		p.c.Restore()
+	}
+}
+
+func (p *colorPainter) PushTransform(xx, yx, xy, yy, dx, dy float32) {
+	p.push(gfx.Affine{A: float64(xx), B: float64(yx), C: float64(xy), D: float64(yy), E: float64(dx), F: float64(dy)})
+}
+
+func (p *colorPainter) PopTransform() { p.pop() }
+
+func (p *colorPainter) ColorGlyph(sfnt.GlyphID) bool { return false }
+
+// outline loads glyph g's outline into p.path, in font units, y up.
+func (p *colorPainter) outline(g sfnt.GlyphID) {
+	p.path.Reset()
+	p.out.Segments = p.out.Segments[:0]
+	if p.f.sf.LoadGlyph(g, &p.out) != nil {
+		return
+	}
+	pt := func(q sfnt.Point) (float64, float64) { return float64(q.X), float64(q.Y) }
+	open := false
+	for _, s := range p.out.Segments {
+		switch s.Op {
+		case sfnt.MoveTo:
+			if open {
+				p.path.Close()
+			}
+			x, y := pt(s.Args[0])
+			p.path.MoveTo(x, y)
+			open = true
+		case sfnt.LineTo:
+			x, y := pt(s.Args[0])
+			p.path.LineTo(x, y)
+		case sfnt.QuadTo:
+			cx, cy := pt(s.Args[0])
+			x, y := pt(s.Args[1])
+			p.path.QuadTo(cx, cy, x, y)
+		case sfnt.CubicTo:
+			ax, ay := pt(s.Args[0])
+			bx, by := pt(s.Args[1])
+			x, y := pt(s.Args[2])
+			p.path.CubicTo(ax, ay, bx, by, x, y)
+		}
+	}
+	if open {
+		p.path.Close()
+	}
+}
+
+func (p *colorPainter) PushClipGlyph(g sfnt.GlyphID) {
+	p.push(gfx.Identity)
+	p.outline(g)
+	p.c.ClipPath(&p.path)
+}
+
+func (p *colorPainter) PushClipRect(xmin, ymin, xmax, ymax float32) {
+	p.push(gfx.Identity)
+	p.path.Reset()
+	p.path.Rect(gfx.Rect{X: float64(xmin), Y: float64(ymin), W: float64(xmax - xmin), H: float64(ymax - ymin)})
+	p.c.ClipPath(&p.path)
+}
+
+func (p *colorPainter) PopClip() { p.pop() }
+
+func nrgba(c stdcolor.NRGBA) gfx.Color { return gfx.Color{R: c.R, G: c.G, B: c.B, A: c.A} }
+
+// clipRect is the whole canvas in the current user space.
+func (p *colorPainter) clipRect() (gfx.Rect, bool) {
+	inv, ok := p.top().Invert()
+	if !ok {
+		return gfx.Rect{}, false
+	}
+	w, h := p.c.Size()
+	pts := [4]gfx.Point{inv.Apply(gfx.Pt(0, 0)), inv.Apply(gfx.Pt(float64(w), 0)), inv.Apply(gfx.Pt(0, float64(h))), inv.Apply(gfx.Pt(float64(w), float64(h)))}
+	x0, y0, x1, y1 := pts[0].X, pts[0].Y, pts[0].X, pts[0].Y
+	for _, q := range pts[1:] {
+		x0, y0, x1, y1 = min(x0, q.X), min(y0, q.Y), max(x1, q.X), max(y1, q.Y)
+	}
+	return gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}, true
+}
+
+func (p *colorPainter) fill(paint gfx.Paint) {
+	if r, ok := p.clipRect(); ok {
+		p.c.FillRect(r, paint)
+	}
+}
+
+func (p *colorPainter) Color(c stdcolor.NRGBA, _ bool) { p.fill(nrgba(c)) }
+
+func (p *colorPainter) FillGlyph(g sfnt.GlyphID, c stdcolor.NRGBA, _ bool) {
+	p.outline(g)
+	p.c.Fill(&p.path, nrgba(c))
+}
+
+// stops reads a colour line as gfx stops over [lo, hi], sorted.
+func (p *colorPainter) stops(cl *fontcolor.ColorLine) (stops []gfx.Stop, lo, hi float64, spread gfx.Spread) {
+	p.stop = cl.Stops(p.stop[:0])
+	// Sorts the stops and rescales them to 0..1.
+	l, h := fontcolor.NormalizeColorLine(p.stop)
+	lo, hi = float64(l), float64(h)
+	for _, s := range p.stop {
+		o := float64(s.Offset)
+		if hi == lo {
+			o = 0
+		}
+		stops = append(stops, gfx.Stop{Offset: o, Color: nrgba(s.Color)})
+	}
+	switch cl.Extend() {
+	case fontcolor.ExtendRepeat:
+		spread = gfx.Repeat
+	case fontcolor.ExtendReflect:
+		spread = gfx.Reflect
+	}
+	return stops, lo, hi, spread
+}
+
+func lerp(a, b, t float64) float64 { return a + (b-a)*t }
+
+func (p *colorPainter) LinearGradient(cl *fontcolor.ColorLine, x0, y0, x1, y1, x2, y2 float32) {
+	stops, lo, hi, spread := p.stops(cl)
+	if len(stops) == 0 {
+		return
+	}
+	ax, ay, bx, by := fontcolor.ReduceLinearAnchors(x0, y0, x1, y1, x2, y2)
+	a := gfx.Pt(float64(ax), float64(ay))
+	b := gfx.Pt(float64(bx), float64(by))
+	if hi == lo {
+		p.fill(stops[len(stops)-1].Color)
+		return
+	}
+	p.fill(gfx.LinearGradient{
+		Start:  gfx.Pt(lerp(a.X, b.X, lo), lerp(a.Y, b.Y, lo)),
+		End:    gfx.Pt(lerp(a.X, b.X, hi), lerp(a.Y, b.Y, hi)),
+		Stops:  stops,
+		Spread: spread,
+		// COLR colour lines interpolate unpremultiplied, as HarfBuzz's
+		// cairo painter and Skia do.
+		Unpremultiplied: true,
+	})
+}
+
+func (p *colorPainter) RadialGradient(cl *fontcolor.ColorLine, x0, y0, r0, x1, y1, r1 float32) {
+	stops, lo, hi, spread := p.stops(cl)
+	if len(stops) == 0 {
+		return
+	}
+	c0, c1 := gfx.Pt(float64(x0), float64(y0)), gfx.Pt(float64(x1), float64(y1))
+	if hi == lo {
+		p.fill(stops[len(stops)-1].Color)
+		return
+	}
+	p.fill(gfx.RadialGradient{
+		C0: gfx.Pt(lerp(c0.X, c1.X, lo), lerp(c0.Y, c1.Y, lo)), R0: max(0, lerp(float64(r0), float64(r1), lo)),
+		C1: gfx.Pt(lerp(c0.X, c1.X, hi), lerp(c0.Y, c1.Y, hi)), R1: max(0, lerp(float64(r0), float64(r1), hi)),
+		Stops: stops, Spread: spread, Unpremultiplied: true,
+	})
+}
+
+// SweepGradient becomes a conic gradient around the whole circle, its
+// colour line resampled with the line's extend mode outside the sweep.
+func (p *colorPainter) SweepGradient(cl *fontcolor.ColorLine, cx, cy, start, end float32) {
+	stops, lo, hi, spread := p.stops(cl)
+	if len(stops) == 0 {
+		return
+	}
+	a0 := float64(start) + lo*float64(end-start)
+	a1 := float64(start) + hi*float64(end-start)
+	if a0 == a1 || math.IsNaN(a0) || math.IsNaN(a1) {
+		p.fill(stops[len(stops)-1].Color)
+		return
+	}
+	// The colour at angle a (radians from a0, around once).
+	at := func(t float64) gfx.Color {
+		switch spread {
+		case gfx.Repeat:
+			t -= math.Floor(t)
+		case gfx.Reflect:
+			t = math.Mod(math.Abs(t), 2)
+			if t > 1 {
+				t = 2 - t
+			}
+		default:
+			t = max(0, min(t, 1))
+		}
+		return colorAt(stops, t)
+	}
+	const n = 256
+	out := make([]gfx.Stop, 0, n+1)
+	for i := 0; i <= n; i++ {
+		ang := 2 * math.Pi * float64(i) / n
+		out = append(out, gfx.Stop{Offset: float64(i) / n, Color: at(ang / (a1 - a0))})
+	}
+	p.fill(gfx.ConicGradient{Center: gfx.Pt(float64(cx), float64(cy)), Angle: a0, Stops: out, Unpremultiplied: true})
+}
+
+// colorAt interpolates sorted stops at t in [0, 1], unpremultiplied.
+func colorAt(stops []gfx.Stop, t float64) gfx.Color {
+	if t <= stops[0].Offset {
+		return stops[0].Color
+	}
+	for i := 1; i < len(stops); i++ {
+		if t <= stops[i].Offset {
+			a, b := stops[i-1], stops[i]
+			f := 0.0
+			if b.Offset > a.Offset {
+				f = (t - a.Offset) / (b.Offset - a.Offset)
+			}
+			mix := func(x, y uint8) uint8 { return uint8(math.Round(lerp(float64(x), float64(y), f))) }
+			return gfx.Color{R: mix(a.Color.R, b.Color.R), G: mix(a.Color.G, b.Color.G), B: mix(a.Color.B, b.Color.B), A: mix(a.Color.A, b.Color.A)}
+		}
+	}
+	return stops[len(stops)-1].Color
+}
+
+var compositeModes = [...]gfx.BlendMode{
+	fontcolor.CompositeSrc:           gfx.Src,
+	fontcolor.CompositeSrcOver:       gfx.SrcOver,
+	fontcolor.CompositeDestOver:      gfx.DstOver,
+	fontcolor.CompositeSrcIn:         gfx.SrcIn,
+	fontcolor.CompositeDestIn:        gfx.DstIn,
+	fontcolor.CompositeSrcOut:        gfx.SrcOut,
+	fontcolor.CompositeDestOut:       gfx.DstOut,
+	fontcolor.CompositeSrcAtop:       gfx.SrcAtop,
+	fontcolor.CompositeDestAtop:      gfx.DstAtop,
+	fontcolor.CompositeXor:           gfx.Xor,
+	fontcolor.CompositePlus:          gfx.Plus,
+	fontcolor.CompositeScreen:        gfx.Screen,
+	fontcolor.CompositeOverlay:       gfx.Overlay,
+	fontcolor.CompositeDarken:        gfx.Darken,
+	fontcolor.CompositeLighten:       gfx.Lighten,
+	fontcolor.CompositeColorDodge:    gfx.ColorDodge,
+	fontcolor.CompositeColorBurn:     gfx.ColorBurn,
+	fontcolor.CompositeHardLight:     gfx.HardLight,
+	fontcolor.CompositeSoftLight:     gfx.SoftLight,
+	fontcolor.CompositeDifference:    gfx.Difference,
+	fontcolor.CompositeExclusion:     gfx.Exclusion,
+	fontcolor.CompositeMultiply:      gfx.Multiply,
+	fontcolor.CompositeHSLHue:        gfx.Hue,
+	fontcolor.CompositeHSLSaturation: gfx.Saturation,
+	fontcolor.CompositeHSLColor:      gfx.ColorMode,
+	fontcolor.CompositeHSLLuminosity: gfx.Luminosity,
+}
+
+func (p *colorPainter) PushGroup(mode fontcolor.CompositeMode) {
+	p.c.Save()
+	p.xf = append(p.xf, p.top())
+	switch {
+	case mode == fontcolor.CompositeClear:
+		p.c.SaveLayer(0, gfx.Src) // replaces what is below with nothing
+	case mode == fontcolor.CompositeDest:
+		p.c.SaveLayer(0, gfx.SrcOver) // leaves it
+	case int(mode) < len(compositeModes):
+		p.c.SaveLayer(1, compositeModes[mode])
+	default:
+		p.c.SaveLayer(1, gfx.SrcOver)
+	}
+}
+
+func (p *colorPainter) PopGroup(fontcolor.CompositeMode) {
+	if len(p.xf) > 1 {
+		p.c.Restore() // the layer
+		p.pop()
+	}
+}
+
+// Image draws a bitmap glyph, reduced by whole factors first when it is
+// much bigger than drawn, so that downscaling does not alias.
+func (p *colorPainter) Image(img fontcolor.Image) bool {
+	if img.Format != "png" || img.Width <= 0 || img.Height <= 0 {
+		return false
+	}
+	src, err := decodePNG(img.Data)
+	if err != nil {
+		return true // a broken bitmap draws nothing
+	}
+	e := img.Extents
+	fw, fh := float64(e.Width), -float64(e.Height)
+	if fw <= 0 || fh <= 0 {
+		return true
+	}
+	// Image pixel (u, v) to font units, y up.
+	m := gfx.Affine{A: fw / float64(src.W), D: -fh / float64(src.H), E: float64(e.XBearing), F: float64(e.YBearing)}
+	dev := m.Then(p.top())
+	sx := math.Hypot(dev.A, dev.B)
+	sy := math.Hypot(dev.C, dev.D)
+	if k := int(math.Floor(1 / max(sx, sy, 1e-9))); k >= 2 {
+		src = reduce(src, min(k, 64))
+	}
+	p.push(m)
+	p.c.DrawImage(src, gfx.Rect{W: float64(img.Width), H: float64(img.Height)})
+	p.pop()
+	return true
+}
+
+// decodePNG decodes a PNG into a premultiplied surface.
+func decodePNG(b []byte) (*gfx.Surface, error) {
+	cfg, err := png.DecodeConfig(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width > 4096 || cfg.Height > 4096 {
+		return nil, image.ErrFormat
+	}
+	im, err := png.Decode(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	r := im.Bounds()
+	s := gfx.NewSurface(r.Dx(), r.Dy())
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		row := s.Pix[(y-r.Min.Y)*s.Stride:]
+		for x := r.Min.X; x < r.Max.X; x++ {
+			cr, cg, cb, ca := im.At(x, y).RGBA() // premultiplied, 16 bits
+			i := (x - r.Min.X) * 4
+			row[i], row[i+1], row[i+2], row[i+3] = uint8(cb>>8), uint8(cg>>8), uint8(cr>>8), uint8(ca>>8)
+		}
+	}
+	return s, nil
+}
+
+// reduce shrinks s by a whole factor k, averaging k×k blocks.
+func reduce(s *gfx.Surface, k int) *gfx.Surface {
+	w, h := max(1, s.W/k), max(1, s.H/k)
+	out := gfx.NewSurface(w, h)
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			var sum [4]int
+			n := 0
+			for yy := y * k; yy < min(s.H, y*k+k); yy++ {
+				for xx := x * k; xx < min(s.W, x*k+k); xx++ {
+					q := s.Pix[yy*s.Stride+xx*4:]
+					sum[0], sum[1], sum[2], sum[3] = sum[0]+int(q[0]), sum[1]+int(q[1]), sum[2]+int(q[2]), sum[3]+int(q[3])
+					n++
+				}
+			}
+			o := out.Pix[y*out.Stride+x*4:]
+			for c := range 4 {
+				o[c] = uint8((sum[c] + n/2) / n)
+			}
+		}
+	}
+	return out
+}
+
+// paintColor paints colour glyph id of f with the canvas transform
+// mapping font units, y up, to device pixels. It reports whether the
+// glyph had a colour description.
+func paintColor(c gfx.Canvas, f *Font, id sfnt.GlyphID, xf gfx.Affine, ppem float64, fg gfx.Color) bool {
+	p := &colorPainter{c: c, f: f, xf: []gfx.Affine{xf}}
+	c.Save()
+	c.SetTransform(xf)
+	ok := f.col.Paint(id, p, &fontcolor.PaintOptions{
+		Foreground: stdcolor.NRGBA{R: fg.R, G: fg.G, B: fg.B, A: fg.A},
+		PPEM:       int(math.Ceil(ppem)),
+	})
+	for len(p.xf) > 1 { // unbalanced pushes from a broken font
+		p.pop()
+	}
+	c.Restore()
+	return ok
+}
+
+// colorEntry is a cached colour glyph: an image placed at (x, y) device
+// pixels from the pen position.
+type colorEntry struct {
+	img  *gfx.Surface // nil when the glyph draws nothing
+	x, y int
+}
+
+// colorGlyph rasterizes a colour glyph at device em size (k.size/64),
+// with the pen at k.sub quarter pixels, or returns nil if it is too big
+// to cache.
+func colorGlyph(k glyphKey, fg gfx.Color) (*colorEntry, bool) {
+	f := k.font
+	ppem := float64(k.size) / 64
+	scale := ppem / f.upem
+	sub := float64(k.sub) / 4
+	ext, ok := f.col.Extents(k.id, &fontcolor.PaintOptions{PPEM: int(math.Ceil(ppem))})
+	var x0, y0, x1, y1 float64
+	if ok && ext.Width > 0 && ext.Height < 0 {
+		x0 = math.Floor(float64(ext.XBearing)*scale+sub) - 1
+		y0 = math.Floor(-float64(ext.YBearing)*scale) - 1
+		x1 = math.Ceil(float64(ext.XBearing+ext.Width)*scale+sub) + 1
+		y1 = math.Ceil(-float64(ext.YBearing+ext.Height)*scale) + 1
+	} else {
+		// No known bounds: the em box, generously.
+		x0, y0 = math.Floor(-0.25*ppem), math.Floor(-1.25*ppem)
+		x1, y1 = math.Ceil(1.5*ppem), math.Ceil(0.5*ppem)
+	}
+	w, h := x1-x0, y1-y0
+	if !(w > 0 && h > 0) || w > maxColorGlyph || h > maxColorGlyph {
+		return nil, false
+	}
+	s := gfx.NewSurface(int(w), int(h))
+	xf := gfx.Affine{A: scale, D: -scale, E: sub - x0, F: -y0}
+	paintColor(s, f, k.id, xf, ppem, fg)
+	e := &colorEntry{x: int(x0), y: int(y0)}
+	for i := 3; i < len(s.Pix); i += 4 {
+		if s.Pix[i] != 0 {
+			e.img = s
+			break
+		}
+	}
+	return e, true
+}

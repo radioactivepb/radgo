@@ -335,6 +335,14 @@ w := face.Advance("measure me") // width of one line
   marks stay in one font. `text.Open`, `Parse` and `ParseCollection` load
   specific files; `SystemFonts` finds the platform UI font and scans the
   font directories each time, so call it once.
+- Colour emoji come from radlib-go `font/color`: COLR versions 0 and 1
+  (gradients, transforms, composite modes) are painted with `gfx`, and
+  sbix and CBDT bitmaps (Noto Color Emoji, Apple Color Emoji) are scaled
+  with an area filter. `SystemFonts` adds the installed emoji font to
+  the fallbacks; clusters in emoji style (Emoji_Presentation, U+FE0F,
+  skin tones, ZWJ sequences, flags) pick a colour font first and U+FE0E
+  a text font. The renderer caches each colour glyph as an image per
+  size. Checked against HarfBuzz's own renderer (`hb-view`).
 - `Layout` breaks paragraphs at line separators, wraps at UAX #14
   opportunities, and reorders each line with the bidi algorithm. White
   space at a wrap hangs past the edge and never starts a line. A word wider
@@ -401,8 +409,9 @@ useful under a headless compositor.
   cost. Line breaking measures text in blocks, so a
   ligature or kern across a block edge can move a break by a fraction
   of a pixel; each line is then shaped whole.
-- **Fonts.** No colour emoji (CBDT, sbix, COLR), no CFF2, and variable
-  fonts render their default instance.
+- **Fonts.** No CFF2, and variable fonts render their default
+  instance (COLR variations too). Colour glyphs ignore the text colour's
+  alpha, as CSS does, except where they use the text colour.
 - **Window.** No touch or tablet input. Dialogs are drawn inside the
   window rather than as separate windows. Popups on macOS are dismissed
   only when the app loses focus, not on a click in another of its

@@ -13,3 +13,7 @@ layout feature:
   `locl`, `calt`, `rlig`, `init`, `medi`, `fina`, `isol`, `mark` and `mkmk`
   features, for the shaping tests. `shape.json` is HarfBuzz's output for
   it, from `shape.py`.
+- `colr.ttf` and `bitmap.ttf`: small colour fonts made from scratch by
+  radlib-go's `font/color/testdata/gen.py` (COLR v0 and v1 with every
+  paint type; sbix PNG strikes). `color/*.png` are HarfBuzz's renderings
+  of them (`hb-view`, cairo), from `color.sh`.

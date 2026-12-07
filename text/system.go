@@ -87,6 +87,8 @@ func (c *Catalog) load(primary []string, weight int) ([]*Font, error) {
 		"Noto Sans CJK SC", "Noto Sans CJK JP", "PingFang SC", "Hiragino Sans", "WenQuanYi Zen Hei",
 		"Apple SD Gothic Neo", "Noto Sans Devanagari", "Kohinoor Devanagari", "Noto Sans Thai", "Thonburi",
 		"Noto Sans Symbols", "Noto Sans Symbols 2", "Apple Symbols",
+		// Colour emoji. Clusters in emoji style pick these first.
+		"Noto Color Emoji", "Apple Color Emoji", "Twemoji Mozilla", "Twitter Color Emoji", "JoyPixels", "Segoe UI Emoji",
 	} {
 		load([]string{fam})
 	}

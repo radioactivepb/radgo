@@ -29,11 +29,13 @@ type glyphKey struct {
 	id   sfnt.GlyphID
 	size uint32 // device em size in 1/64 px
 	sub  uint8  // horizontal subpixel offset in quarter pixels
+	fg   uint32 // text colour, for colour glyphs that use it
 }
 
 type cacheEntry struct {
 	key  glyphKey
-	mask *gfx.Mask // nil for blank glyphs
+	mask *gfx.Mask   // nil for blank glyphs
+	col  *colorEntry // colour glyphs
 }
 
 // subpixelMax is the largest device size that gets subpixel positioning;
@@ -69,9 +71,19 @@ func (r *Renderer) DrawRun(c gfx.Canvas, run Run, x, y float64, paint gfx.Paint)
 	}
 	m := c.Transform()
 	scale := m.A
+	fg, _ := paint.(gfx.Color)
+	if fg == (gfx.Color{}) {
+		fg = gfx.RGB(0, 0, 0)
+	}
 	if m.B != 0 || m.C != 0 || m.A != m.D || m.A <= 0 || run.Size*scale > 1024 {
 		// Rotated, skewed, mirrored or huge text: fill outlines directly.
 		for _, g := range run.Glyphs {
+			if g.Font.isColorGlyph(g.ID) {
+				k := run.Size / g.Font.upem
+				gx := gfx.Affine{A: k, D: -k, E: x + g.X, F: y + g.Y}
+				paintColor(c, g.Font, g.ID, gx.Then(m), run.Size*math.Hypot(m.A, m.B), fg)
+				continue
+			}
 			r.fillGlyph(c, g, run.Size, x+g.X, y+g.Y, paint)
 		}
 		return
@@ -94,23 +106,48 @@ func (r *Renderer) DrawRun(c gfx.Canvas, run Run, x, y float64, paint gfx.Paint)
 		} else {
 			px = math.Round(p.X)
 		}
-		mask := r.glyph(glyphKey{g.Font, g.ID, size, sub})
+		if g.Font.isColorGlyph(g.ID) {
+			k := glyphKey{g.Font, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24}
+			e := r.entry(k, fg)
+			if e.col == nil {
+				// Too big to cache: paint it in place.
+				gk := run.Size / g.Font.upem
+				gx := gfx.Affine{A: gk, D: -gk, E: x + g.X, F: y + g.Y}
+				paintColor(c, g.Font, g.ID, gx.Then(m), run.Size*scale, fg)
+			} else if img := e.col.img; img != nil {
+				c.Save()
+				c.SetTransform(gfx.Identity)
+				c.DrawImage(img, gfx.Rect{X: px + float64(e.col.x), Y: py + float64(e.col.y), W: float64(img.W), H: float64(img.H)})
+				c.Restore()
+			}
+			continue
+		}
+		mask := r.entry(glyphKey{g.Font, g.ID, size, sub, 0}, fg).mask
 		if mask != nil {
 			c.DrawMask(mask, int(px), int(py), paint)
 		}
 	}
 }
 
-// glyph returns the cached mask for k, rasterizing it on a miss.
-func (r *Renderer) glyph(k glyphKey) *gfx.Mask {
+// entry returns the cached glyph for k, rasterizing it on a miss. A
+// colour glyph too big to cache comes back with col nil.
+func (r *Renderer) entry(k glyphKey, fg gfx.Color) *cacheEntry {
 	if e, ok := r.cache[k]; ok {
 		r.lru.MoveToFront(e)
-		return e.Value.(*cacheEntry).mask
+		return e.Value.(*cacheEntry)
 	}
-	scale := float64(k.size) / 64 / k.font.upem
-	r.buildPath(k.font, k.id, scale, float64(k.sub)/4, 0)
-	mask := gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
-	ent := &cacheEntry{key: k, mask: mask}
+	ent := &cacheEntry{key: k}
+	if k.font.isColorGlyph(k.id) {
+		col, ok := colorGlyph(k, fg)
+		if !ok {
+			return ent
+		}
+		ent.col = col
+	} else {
+		scale := float64(k.size) / 64 / k.font.upem
+		r.buildPath(k.font, k.id, scale, float64(k.sub)/4, 0)
+		ent.mask = gfx.RasterizeMask(&r.path, gfx.Identity, 0.05)
+	}
 	r.cache[k] = r.lru.PushFront(ent)
 	r.bytes += entrySize(ent)
 	budget := r.Budget
@@ -124,13 +161,16 @@ func (r *Renderer) glyph(k glyphKey) *gfx.Mask {
 		delete(r.cache, oe.key)
 		r.bytes -= entrySize(oe)
 	}
-	return mask
+	return ent
 }
 
 func entrySize(e *cacheEntry) int {
 	n := 64 // map and list overhead, roughly
 	if e.mask != nil {
 		n += len(e.mask.Pix)
+	}
+	if e.col != nil && e.col.img != nil {
+		n += len(e.col.img.Pix)
 	}
 	return n
 }

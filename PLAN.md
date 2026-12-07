@@ -244,6 +244,9 @@ Done and on main, each with tests:
   group opacity and blending, Gaussian `Blur`, `BlurMask` and
   `DrawShadow`. Widget shadows are real blurred masks, cached by size;
   the damage overflow margin grew to 32 for them.
+- **Colour emoji:** COLR v0/v1, sbix and CBDT through radlib-go
+  `font/color`, painted with `gfx` and cached per size; emoji-style
+  clusters pick colour fonts. Matches `hb-view` (testdata/color.sh).
 - **gfx filters:** `Filter` (CSS filter functions plus a colour
   matrix), `SaveFilterLayer` (CSS filter) and `BackdropFilter` (CSS
   backdrop-filter, mirrored edges); blurs from σ 8 run downsampled;
@@ -273,13 +276,12 @@ Test setup is in the project notes: headless Weston for
 
 ## Next
 
-1. Colour emoji once radlib-go `font/color` lands.
-2. macOS: run everything on a Mac; IME, drag and drop and accessibility
+1. macOS: run everything on a Mac; IME, drag and drop and accessibility
    need C-to-Go callbacks in `sys/ffi`.
-3. Accessibility follow-ups: incremental tree updates for very large
+2. Accessibility follow-ups: incremental tree updates for very large
    trees, NSAccessibility on macOS. (Per-character extents and
    soft-wrapped lines are done.)
-4. Widgets: backdrop blur behind dialogs and popups where the theme
+3. Widgets: backdrop blur behind dialogs and popups where the theme
    asks for it (gfx filters are done).
 
 ### Later

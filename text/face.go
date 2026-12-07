@@ -1,11 +1,14 @@
 package text
 
 import (
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/font/sfnt"
 	"git.radon.win/radon/radlib-go/font/shape"
+	"git.radon.win/radon/radlib-go/unicode/segment"
+	"git.radon.win/radon/radlib-go/unicode/width"
 )
 
 // Face is a list of fonts at one size: the first font is the primary one,
@@ -234,6 +237,16 @@ func (f *Face) pick(g string) *Font {
 	}
 	base, _ := utf8.DecodeRuneInString(g)
 	var baseFont *Font
+	// Emoji-style clusters prefer colour fonts and text-style ones
+	// (U+FE0E) the others, among the fonts that have them; then any
+	// font that does.
+	if pres := presentation(g, base); pres != 0 {
+		for _, fo := range f.Fonts {
+			if fo.IsColor() == (pres > 0) && fo.hasAll(g) {
+				return fo
+			}
+		}
+	}
 	for _, fo := range f.Fonts {
 		all := true
 		for i, r := range g {
@@ -263,6 +276,45 @@ func (f *Face) pick(g string) *Font {
 		return baseFont
 	}
 	return f.Fonts[0]
+}
+
+// presentation returns 1 when cluster g, starting with base, should be
+// drawn as a colour emoji, -1 when it asks for text style, and 0 when
+// either will do: U+FE0F and U+FE0E decide; otherwise the
+// Emoji_Presentation property, emoji modifier and ZWJ sequences, and
+// regional-indicator flags.
+func presentation(g string, base rune) int {
+	for _, r := range g {
+		switch r {
+		case 0xFE0F:
+			return 1
+		case 0xFE0E:
+			return -1
+		}
+	}
+	if width.EmojiPresentation(base) {
+		return 1
+	}
+	if segment.IsExtendedPictographic(base) && strings.ContainsRune(g, 0x200D) {
+		return 1
+	}
+	for _, r := range g[utf8.RuneLen(base):] {
+		if r >= 0x1F3FB && r <= 0x1F3FF { // skin tone modifiers
+			return 1
+		}
+	}
+	return 0
+}
+
+// hasAll reports whether fo has every visible character of g.
+func (fo *Font) hasAll(g string) bool {
+	for i, r := range g {
+		if fo.Has(r) || ignorable(r) || (i == 0 && (unicode.IsSpace(r) || unicode.IsControl(r))) {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // ignorable reports default-ignorable code points that may be dropped when

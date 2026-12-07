@@ -5,6 +5,7 @@ import (
 	"os"
 	"sync"
 
+	fontcolor "git.radon.win/radon/radlib-go/font/color"
 	"git.radon.win/radon/radlib-go/font/sfnt"
 	"git.radon.win/radon/radlib-go/font/shape"
 )
@@ -27,6 +28,8 @@ type Font struct {
 
 	shapeOnce sync.Once
 	shaper    *shape.Font // OpenType shaping plans, made on first use
+
+	col *fontcolor.Font // colour glyphs, nil for a font without any
 }
 
 // shapeFont returns the font's shaper.
@@ -129,6 +132,11 @@ func newFont(sf *sfnt.Font) *Font {
 		fam = sf.Name(sfnt.NameFamily)
 	}
 	f := &Font{sf: sf, upem: upem, family: fam, metrics: sf.Metrics()}
+	if c := fontcolor.New(sf); c.HasBitmaps() {
+		f.col = c
+	} else if _, ok := c.HasCOLR(); ok {
+		f.col = c
+	}
 	for r := range f.ascii {
 		f.ascii[r] = sf.GlyphIndex(rune(r))
 		a, _ := sf.GlyphAdvance(f.ascii[r])

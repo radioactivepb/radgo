@@ -432,9 +432,13 @@ useful under a headless compositor.
 - **Accessibility.** AT-SPI on Linux only (macOS needs callbacks from
   AppKit). Text exposes characters, words, sentences and visual lines
   (soft wraps included), with character extents and offset-at-point
-  from the layout; password fields expose neither. The tree is
-  rebuilt after each painted frame while an assistive technology
-  listens; very large trees would want incremental updates.
+  from the layout; password fields expose neither. While an assistive
+  technology listens, the tree is updated after each painted frame,
+  incrementally: only widgets invalidated since the last update describe
+  themselves again, and the adapter compares only the nodes that changed
+  (a one-label change in a 3,000-node tree costs a seventh of a full
+  rebuild). A widget whose `Label` or `Tooltip` changes after it is
+  shown should call `Invalidate`.
 - **Desktop portal.** File dialogs and appearance need
   xdg-desktop-portal on the session bus (standard on KDE and GNOME).
   Without it, dialogs answer `ErrNoFileDialogs` and the theme stays as

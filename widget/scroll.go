@@ -52,6 +52,7 @@ func (s *scrollState) setOffset(p gfx.Point) bool {
 	}
 	d := gfx.Point{X: p.X - s.off.X, Y: p.Y - s.off.Y}
 	s.off = p
+	s.owner.accessChanged() // the children's bounds moved
 	if r := s.owner.root; s.area != nil && r != nil && r.scrolled(s.owner, s.area(), d) {
 		// The pixels move; the bars drawn over them do not.
 		wr := s.owner.WindowRect()

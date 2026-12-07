@@ -182,6 +182,15 @@ type Tree struct {
 	Root  uint64
 	Nodes map[uint64]*Node
 	Focus uint64 // the focused node, or 0
+
+	// Prev, if set, is the tree this one was made from: Changed lists
+	// the nodes added or different since (any node not listed is the
+	// same *Node in both trees) and Removed those gone. An adapter that
+	// was given Prev for the same window then updates in proportion to
+	// the change rather than to the tree.
+	Prev    *Tree
+	Changed []uint64
+	Removed []uint64
 }
 
 // RequestKind says what a Request asks for.

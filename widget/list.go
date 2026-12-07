@@ -210,6 +210,7 @@ func (l *List) syncRows() {
 		}
 		old := l.children
 		l.children = kids
+		l.accessChanged()
 		for _, c := range kids {
 			if !containsWidget(old, c) {
 				l.attachChild(c)

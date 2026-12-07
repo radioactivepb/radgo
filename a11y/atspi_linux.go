@@ -5,6 +5,7 @@ package a11y
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"slices"
@@ -231,14 +232,32 @@ func (a *Adapter) Close() {
 // must not change it afterwards. Events for the differences from the
 // previous tree are sent when assistive technologies listen.
 func (a *Adapter) Update(win uint32, t *Tree) {
-	w := &window{tree: t, parent: map[uint64]uint64{}}
-	for id, n := range t.Nodes {
-		for _, c := range n.Children {
-			w.parent[c] = id
-		}
-	}
 	a.mu.Lock()
 	old := a.windows[win]
+	// A tree made from the one this window has carries its changes:
+	// patch the parent links and compare only the changed nodes.
+	incremental := old != nil && t.Prev != nil && t.Prev == old.tree
+	w := &window{tree: t}
+	if incremental {
+		w.parent = maps.Clone(old.parent)
+		for _, id := range t.Removed {
+			delete(w.parent, id)
+		}
+		for _, id := range t.Changed {
+			if n := t.Nodes[id]; n != nil {
+				for _, c := range n.Children {
+					w.parent[c] = id
+				}
+			}
+		}
+	} else {
+		w.parent = make(map[uint64]uint64, len(t.Nodes))
+		for id, n := range t.Nodes {
+			for _, c := range n.Children {
+				w.parent[c] = id
+			}
+		}
+	}
 	a.windows[win] = w
 	index := slices.Index(a.order, win)
 	if index < 0 {
@@ -253,7 +272,17 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 		a.emit(rootPath, evObject, "ChildrenChanged", "add", int32(index), 0, dbus.Variant{Sig: "(so)", Value: a.ref(win, t.Root)})
 		return
 	}
-	a.diff(win, old, w)
+	var ids []uint64
+	if incremental {
+		ids = slices.Clone(t.Changed)
+	} else {
+		ids = make([]uint64, 0, len(t.Nodes))
+		for id := range t.Nodes {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	a.diff(win, old, w, ids)
 }
 
 // Remove forgets window win.
@@ -310,21 +339,18 @@ var stateEvents = []struct {
 	{Editable, "editable"}, {ReadOnly, "read-only"},
 }
 
-func (a *Adapter) diff(win uint32, old, w *window) {
+// diff reports the changes between old and w to listeners, looking at
+// the nodes ids (sorted), which hold every node that may differ.
+func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 	// Losing focus is reported before gaining it.
 	if old.tree.Focus != w.tree.Focus {
 		if n := old.tree.Nodes[old.tree.Focus]; n != nil && w.tree.Nodes[n.ID] != nil {
 			a.emit(nodePath(win, n.ID), evObject, "StateChanged", "focused", 0, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 		}
 	}
-	ids := make([]uint64, 0, len(w.tree.Nodes))
-	for id := range w.tree.Nodes {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
 	for _, id := range ids {
 		n, o := w.tree.Nodes[id], old.tree.Nodes[id]
-		if o == nil {
+		if o == nil || n == nil || n == o {
 			continue
 		}
 		path := nodePath(win, id)

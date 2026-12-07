@@ -247,6 +247,11 @@ Done and on main, each with tests:
 - **Colour emoji:** COLR v0/v1, sbix and CBDT through radlib-go
   `font/color`, painted with `gfx` and cached per size; emoji-style
   clusters pick colour fonts. Matches `hb-view` (testdata/color.sh).
+- **Incremental accessibility:** widgets cache what they described;
+  `AccessTree` re-asks only invalidated ones and returns `Tree.Prev`,
+  `Changed` and `Removed`, which the AT-SPI adapter uses to patch its
+  parent links and diff only changed nodes. `TestAccessIncremental`
+  checks 300 random changes against full builds.
 - **Blurred scrim:** `Theme.ScrimBlur` blurs the window behind modal
   dialogs from a cached backdrop (`TestScrimBlur` checks caching and
   partial repaints).
@@ -281,9 +286,9 @@ Test setup is in the project notes: headless Weston for
 
 1. macOS: run everything on a Mac; IME, drag and drop and accessibility
    need C-to-Go callbacks in `sys/ffi`.
-2. Accessibility follow-ups: incremental tree updates for very large
-   trees, NSAccessibility on macOS. (Per-character extents and
-   soft-wrapped lines are done.)
+2. Accessibility on macOS (NSAccessibility), which also needs
+   callbacks. (Per-character extents, soft-wrapped lines and
+   incremental updates are done.)
 
 ### Later
 - GPU renderer behind `gfx.Canvas`.

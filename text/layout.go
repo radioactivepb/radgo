@@ -464,6 +464,10 @@ func (l *Layout) carets(ln *Line) []float64 {
 			}
 		}
 	}
+	// The end of the line's text: where the caret goes after it.
+	if x := ln.endX(); math.IsNaN(xs[len(xs)-1]) {
+		xs[len(xs)-1] = x
+	}
 	return xs
 }
 

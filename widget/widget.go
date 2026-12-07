@@ -75,6 +75,10 @@ type Base struct {
 	focused          bool
 
 	aid uint32 // accessibility id, from the root
+	// acc is what the last accessibility build made for the widget;
+	// accDirty says the widget or a descendant changed since.
+	acc      *accCache
+	accDirty bool
 
 	// measure cache
 	mcOK bool
@@ -303,8 +307,12 @@ func (b *Base) Focus() {
 // SetClip makes the widget clip its children to its bounds.
 func (b *Base) SetClip(c bool) { b.clip = c }
 
-// Invalidate asks for the widget to be repainted.
+// Invalidate asks for the widget to be repainted. It also marks the
+// widget's accessibility description as changed: a widget whose
+// accessible name or state changes without a visible change (Label or
+// Tooltip set after it is shown) calls it too.
 func (b *Base) Invalidate() {
+	b.accessChanged()
 	if b.root == nil || b.self == nil || b.rect.Empty() {
 		return
 	}
@@ -459,4 +467,18 @@ func WithSize[W Widget](w W, width, height float64) W {
 		b.MinH, b.MaxH = height, height
 	}
 	return w
+}
+
+// accessChanged marks the widget and its ancestors for the next
+// accessibility build.
+func (b *Base) accessChanged() {
+	// All the way up: a widget that was not walked (hidden) stays
+	// marked while its ancestors are cleared.
+	for w := b; w != nil; {
+		w.accDirty = true
+		if w.parent == nil {
+			break
+		}
+		w = w.parent.WidgetBase()
+	}
 }

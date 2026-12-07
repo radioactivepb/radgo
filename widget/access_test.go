@@ -2,6 +2,8 @@ package widget
 
 import (
 	"fmt"
+	"math/rand/v2"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -291,5 +293,160 @@ func TestAccessTextLines(t *testing.T) {
 	}
 	if p := find(tr, a11y.RolePassword, "Password"); p != nil && p.Text != nil && len(p.Text.Lines) != 0 {
 		t.Error("password field exposes glyph positions")
+	}
+}
+
+// sameNode compares two nodes field by field (NaN caret positions
+// inside clusters compare equal).
+func sameNode(a, b *a11y.Node) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	x, y := *a, *b
+	x.Text, y.Text = nil, nil
+	if !reflect.DeepEqual(x, y) || (a.Text == nil) != (b.Text == nil) {
+		return false
+	}
+	return a.Text == nil || fmt.Sprintf("%+v", *a.Text) == fmt.Sprintf("%+v", *b.Text)
+}
+
+// Incremental accessibility builds give the same tree as a full build
+// after every kind of change, and list exactly what changed.
+func TestAccessIncremental(t *testing.T) {
+	rng := rand.New(rand.NewPCG(7, 9))
+	labels := make([]*Label, 30)
+	var rows []Widget
+	for i := range labels {
+		labels[i] = NewLabel(fmt.Sprint("label ", i))
+		rows = append(rows, Row(labels[i], NewButton(fmt.Sprint("b", i), nil), NewCheckbox("c", nil)))
+	}
+	col := Column(rows...)
+	sv := NewScrollView(col)
+	sv.Grow = 1
+	field := NewTextField("Name")
+	list := NewList(200, func(i int) string { return fmt.Sprint("item ", i) })
+	list.Grow = 1
+	tabs := NewTabs().AddTab("One", NewLabel("first")).AddTab("Two", NewLabel("second"))
+	extra := Column()
+	left := Column(field, tabs, extra, sv)
+	left.Grow = 1
+	r, _ := newTestRoot(t, 500, 400, Row(left, list).WithPadding(Pad(6)))
+	r.winFocus = true
+	prev := r.AccessTree("w")
+	var dlg *Dialog
+	builds := 0
+	steps := []func(){
+		func() { labels[rng.IntN(len(labels))].SetText(fmt.Sprint("changed ", rng.IntN(100))) },
+		func() { rows[rng.IntN(len(rows))].WidgetBase().SetHidden(rng.IntN(2) == 0) },
+		func() { rows[rng.IntN(len(rows))].WidgetBase().SetDisabled(rng.IntN(2) == 0) },
+		func() { sv.ScrollTo(gfx.Point{Y: float64(rng.IntN(400))}) },
+		func() { list.Select(rng.IntN(200)) },
+		func() { field.Focus() },
+		func() { typeText(r, "x") },
+		func() { tabs.Select(rng.IntN(2)) },
+		func() { extra.Add(NewButton(fmt.Sprint("extra ", rng.IntN(9)), nil)) },
+		func() {
+			if kids := extra.WidgetBase().children; len(kids) > 0 {
+				extra.Remove(kids[rng.IntN(len(kids))])
+			}
+		},
+		func() {
+			if dlg == nil {
+				dlg = NewDialog("D", NewTextField("in dialog"), NewButton("OK", nil))
+				r.ShowDialog(dlg)
+			} else {
+				dlg.Close()
+				dlg = nil
+			}
+		},
+		func() { r.Handle(window.FocusEvent{Focused: rng.IntN(4) != 0}) },
+		func() { list.WidgetBase().Focus() },
+		func() { col.Remove(rows[0]); col.Add(rows[0]) },
+	}
+	for step := 0; step < 300; step++ {
+		k := rng.IntN(len(steps))
+		steps[k]()
+		r.Layout()
+		inc := r.AccessTree("w")
+		incremental := inc.Prev != nil
+		if incremental && inc.Prev != prev {
+			t.Fatalf("step %d: Prev is not the previous tree", step)
+		}
+		if incremental {
+			builds++
+		}
+		// What changed must be listed.
+		changed := map[uint64]bool{}
+		for _, id := range inc.Changed {
+			changed[id] = true
+		}
+		for id, n := range inc.Nodes {
+			if o := prev.Nodes[id]; incremental && o != n && !changed[id] {
+				t.Fatalf("step %d (%d): node %x changed but is not listed", step, k, id)
+			}
+		}
+		removed := map[uint64]bool{}
+		for _, id := range inc.Removed {
+			removed[id] = true
+			if inc.Nodes[id] != nil {
+				t.Fatalf("step %d: removed node %x is still there", step, id)
+			}
+		}
+		for id := range prev.Nodes {
+			if incremental && inc.Nodes[id] == nil && !removed[id] {
+				t.Fatalf("step %d (%d): node %x went without being listed", step, k, id)
+			}
+		}
+		// It equals a full build.
+		r.accTree = nil
+		full := r.AccessTree("w")
+		if len(full.Nodes) != len(inc.Nodes) || full.Focus != inc.Focus {
+			t.Fatalf("step %d (%d): %d nodes focus %x, full build %d nodes focus %x", step, k, len(inc.Nodes), inc.Focus, len(full.Nodes), full.Focus)
+		}
+		for id, n := range full.Nodes {
+			if !sameNode(n, inc.Nodes[id]) {
+				t.Fatalf("step %d (%d): node %x\nincremental %+v %+v\nfull        %+v %+v", step, k, id, inc.Nodes[id], inc.Nodes[id].Text, n, n.Text)
+			}
+		}
+		prev = full
+	}
+	if builds < 200 {
+		t.Errorf("only %d of 300 builds were incremental", builds)
+	}
+}
+
+// BenchmarkAccessTree times rebuilding a 3,000-node tree after one
+// label changes, incrementally and in full.
+func BenchmarkAccessTree(b *testing.B) {
+	for _, full := range []bool{false, true} {
+		name := "incremental"
+		if full {
+			name = "full"
+		}
+		b.Run(name, func(b *testing.B) { benchAccessTree(b, full) })
+	}
+}
+
+func benchAccessTree(b *testing.B, full bool) {
+	var rows []Widget
+	var first *Label
+	for i := 0; i < 1000; i++ {
+		l := NewLabel(fmt.Sprint("row ", i))
+		if first == nil {
+			first = l
+		}
+		rows = append(rows, Row(l, NewButton("B", nil), NewCheckbox("c", nil)))
+	}
+	r, _ := newTestRoot(b, 800, 600, NewScrollView(Column(rows...)))
+	r.AccessTree("x")
+	for i := 0; b.Loop(); i++ {
+		b.StopTimer()
+		first.SetText(fmt.Sprint(i)) // one change per build
+		r.Layout()
+		if full {
+			r.accTree = nil
+		}
+		b.StartTimer()
+		r.AccessTree("x")
 	}
 }

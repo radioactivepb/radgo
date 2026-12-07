@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"maps"
+	"slices"
 	"strings"
 
 	"git.radon.win/radon/radui-go/a11y"
@@ -61,11 +63,48 @@ func (r *Root) accessIDOf(w Widget) uint64 {
 	return uint64(b.aid) << 32
 }
 
+// accCache is what the last accessibility build made for a widget, so
+// that a later build can reuse the subtree of a widget that has not
+// changed instead of asking every widget again.
+type accCache struct {
+	epoch    uint64    // the root's epoch it was built in
+	seen     uint64    // the last build that walked or reused it
+	at       gfx.Point // its parent's child origin, in window coordinates
+	clip     gfx.Rect  // the visible area it was walked with
+	disabled bool      // an ancestor was disabled
+	ids      []uint64  // the nodes it made itself (its own and virtual)
+	top      []uint64  // what it added to its parent node's children
+	kids     []Widget  // the children it walked
+	focus    uint64    // the focused node in its subtree, or 0
+}
+
 // AccessTree describes the window's interface for assistive
 // technologies. title names the window.
+//
+// Builds after the first reuse the nodes of widgets that have not been
+// invalidated since, and the tree lists what changed from the one the
+// previous call returned (a11y.Tree.Prev), so that an adapter's work
+// follows the change, not the size of the interface.
 func (r *Root) AccessTree(title string) *a11y.Tree {
 	r.Layout()
-	t := &a11y.Tree{Root: accessWindowID, Nodes: map[uint64]*a11y.Node{}}
+	prev := r.accTree
+	if prev != nil {
+		prev.Prev = nil // keep one tree back, not a chain
+	}
+	full := prev == nil || r.accWinFocus != r.winFocus
+	t := &a11y.Tree{Root: accessWindowID}
+	if full {
+		r.accEpoch++
+		t.Nodes = make(map[uint64]*a11y.Node, len(r.accessWidgets)+8)
+		r.accessWidgets = map[uint32]Widget{}
+	} else {
+		t.Nodes = maps.Clone(prev.Nodes)
+		t.Prev = prev
+	}
+	r.accBuild++
+	r.accWinFocus = r.winFocus
+	r.accChanged, r.accRemoved, r.accVanished = r.accChanged[:0], r.accRemoved[:0], r.accVanished[:0]
+
 	w, h := r.host.Size()
 	win := &a11y.Node{ID: accessWindowID, Role: a11y.RoleWindow, Name: title,
 		Bounds: gfx.Rect{W: float64(w), H: float64(h)}}
@@ -73,25 +112,84 @@ func (r *Root) AccessTree(title string) *a11y.Tree {
 		win.States |= a11y.Active
 	}
 	t.Nodes[win.ID] = win
-	if r.accessWidgets == nil {
-		r.accessWidgets = map[uint32]Widget{}
-	}
-	clear(r.accessWidgets)
+	r.accChanged = append(r.accChanged, win.ID)
 	view := r.windowRect()
+	tops := r.accTops[:0:0]
 	if r.content != nil {
-		r.accessWalk(t, win, r.content, gfx.Point{}, view, false)
+		tops = append(tops, r.content)
 	}
 	for _, l := range r.layers {
-		r.accessWalk(t, win, l.Widget, gfx.Point{}, view, false)
+		tops = append(tops, l.Widget)
 	}
+	for _, w := range tops {
+		if f := r.accessWalk(t, win, w, gfx.Point{}, view, false); f != 0 && t.Focus == 0 {
+			t.Focus = f
+		}
+	}
+	for _, w := range r.accTops {
+		if !containsWidget(tops, w) {
+			r.accVanished = append(r.accVanished, w)
+		}
+	}
+	r.accTops = tops
+	for _, w := range r.accVanished {
+		r.accessDrop(t, w)
+	}
+	if !full {
+		t.Changed = slices.Clone(r.accChanged)
+		// A node removed in one place and made in another is changed.
+		for _, id := range r.accRemoved {
+			if t.Nodes[id] == nil {
+				t.Removed = append(t.Removed, id)
+			}
+		}
+	}
+	r.accTree = t
 	return t
 }
 
-func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Point, clip gfx.Rect, disabled bool) {
+// accessDrop forgets a widget that is no longer in the tree, and its
+// subtree, unless this build walked it somewhere else.
+func (r *Root) accessDrop(t *a11y.Tree, w Widget) {
 	b := w.WidgetBase()
-	if b.hidden {
+	c := b.acc
+	if c == nil || c.seen == r.accBuild {
 		return
 	}
+	for _, id := range c.ids {
+		if n := t.Nodes[id]; n != nil {
+			delete(t.Nodes, id)
+			r.accRemoved = append(r.accRemoved, id)
+		}
+	}
+	if r.accessWidgets[b.aid] == w {
+		delete(r.accessWidgets, b.aid)
+	}
+	b.acc = nil
+	for _, k := range c.kids {
+		r.accessDrop(t, k)
+	}
+}
+
+// accessWalk adds w's subtree to t under parent and returns the focused
+// node in it, or 0. at is the child origin of w's parent in window
+// coordinates; clip is the visible area.
+func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Point, clip gfx.Rect, disabled bool) uint64 {
+	b := w.WidgetBase()
+	if b.hidden {
+		return 0
+	}
+	if c := b.acc; c != nil && !b.accDirty && c.epoch == r.accEpoch && c.at == at && c.clip == clip && c.disabled == disabled {
+		parent.Children = append(parent.Children, c.top...)
+		c.seen = r.accBuild
+		return c.focus
+	}
+	old := b.acc
+	nc := &accCache{epoch: r.accEpoch, seen: r.accBuild, at: at, clip: clip, disabled: disabled}
+	b.acc = nc
+	b.accDirty = false
+	start := len(parent.Children)
+
 	wr := moved(b.rect, at.X, at.Y)
 	disabled = disabled || b.disabled
 	id := r.accessIDOf(w)
@@ -128,9 +226,9 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		}
 		if focused && c.focusKey < 0 {
 			n.States |= a11y.Focused
-			t.Focus = n.ID
+			nc.focus = n.ID
 		}
-		t.Nodes[n.ID] = n
+		r.accessPut(t, n, nc)
 		parent.Children = append(parent.Children, n.ID)
 		into = n
 	}
@@ -138,12 +236,12 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		v.States |= states
 		if focused && v.ID == id|uint64(uint32(c.focusKey+1)) {
 			v.States |= a11y.Focused
-			t.Focus = v.ID
+			nc.focus = v.ID
 		}
 		if v.Bounds.Intersect(clip).Empty() {
 			v.States |= a11y.Offscreen
 		}
-		t.Nodes[v.ID] = v
+		r.accessPut(t, v, nc)
 		into.Children = append(into.Children, v.ID)
 	}
 	if b.clip {
@@ -152,8 +250,46 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 	off2 := childOffset(w)
 	childAt := gfx.Point{X: wr.X + off2.X, Y: wr.Y + off2.Y}
 	for _, ch := range b.children {
-		r.accessWalk(t, into, ch, childAt, clip, disabled)
+		if ch.WidgetBase().hidden {
+			continue
+		}
+		nc.kids = append(nc.kids, ch)
+		if f := r.accessWalk(t, into, ch, childAt, clip, disabled); f != 0 && nc.focus == 0 {
+			nc.focus = f
+		}
 	}
+	if n.Role != a11y.RoleNone {
+		nc.top = []uint64{n.ID}
+	} else {
+		nc.top = slices.Clone(parent.Children[start:])
+	}
+	if old != nil {
+		for _, id := range old.ids {
+			if !slices.Contains(nc.ids, id) {
+				delete(t.Nodes, id)
+				r.accRemoved = append(r.accRemoved, id)
+			}
+		}
+		if !slices.Equal(old.kids, nc.kids) {
+			now := make(map[Widget]bool, len(nc.kids))
+			for _, k := range nc.kids {
+				now[k] = true
+			}
+			for _, k := range old.kids {
+				if !now[k] {
+					r.accVanished = append(r.accVanished, k)
+				}
+			}
+		}
+	}
+	return nc.focus
+}
+
+// accessPut adds a node a widget made.
+func (r *Root) accessPut(t *a11y.Tree, n *a11y.Node, nc *accCache) {
+	t.Nodes[n.ID] = n
+	nc.ids = append(nc.ids, n.ID)
+	r.accChanged = append(r.accChanged, n.ID)
 }
 
 // HandleAccess carries out an assistive technology's request.

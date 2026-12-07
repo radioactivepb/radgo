@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"git.radon.win/radon/radui-go/a11y"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/text"
 	"git.radon.win/radon/radui-go/window"
@@ -176,10 +177,19 @@ type Root struct {
 
 	nextAID       uint32
 	accessWidgets map[uint32]Widget
-	paints        uint64   // frames painted, so Run knows when to refresh the accessibility tree
-	accessWin     uint32   // this root's window number for the accessibility adapter
-	lastRegion    gfx.Rect // box around what the last frame repainted, for tests
-	lastRects     region   // what the last frame repainted
+	// The last accessibility tree and its build's bookkeeping.
+	accTree     *a11y.Tree
+	accTops     []Widget // the top-level widgets it walked
+	accEpoch    uint64   // bumped to rebuild everything
+	accBuild    uint64
+	accWinFocus bool
+	accChanged  []uint64
+	accRemoved  []uint64
+	accVanished []Widget
+	paints      uint64   // frames painted, so Run knows when to refresh the accessibility tree
+	accessWin   uint32   // this root's window number for the accessibility adapter
+	lastRegion  gfx.Rect // box around what the last frame repainted, for tests
+	lastRects   region   // what the last frame repainted
 
 	dropMimes  []string
 	dropTarget Widget
@@ -219,6 +229,7 @@ func (r *Root) SetTheme(t *Theme) {
 }
 
 func (r *Root) relayoutAll() {
+	r.accEpoch++ // the theme's names and states may differ
 	all := []Widget{}
 	if r.content != nil {
 		all = append(all, r.content)

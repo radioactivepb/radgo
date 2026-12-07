@@ -4,6 +4,7 @@ package a11y
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
@@ -425,5 +426,29 @@ func TestTextExtents(t *testing.T) {
 	// Without a layout, lines end at line breaks.
 	if st, en := span(tx.Value, nil, 1, 3); st != 0 || en != 6 {
 		t.Errorf("unlaid-out line span %d..%d", st, en)
+	}
+}
+
+// An incremental tree patches the parent links to what a full update
+// makes.
+func TestIncrementalParents(t *testing.T) {
+	node := func(id uint64, kids ...uint64) *Node { return &Node{ID: id, Role: RoleLabel, Children: kids} }
+	t1 := &Tree{Root: 1, Nodes: map[uint64]*Node{1: node(1, 2, 3), 2: node(2, 4, 5), 3: node(3), 4: node(4), 5: node(5)}}
+	// 5 moves under 3, 4 goes, 6 arrives under 2.
+	t2 := &Tree{Root: 1, Nodes: map[uint64]*Node{1: t1.Nodes[1], 2: node(2, 6), 3: node(3, 5), 5: t1.Nodes[5], 6: node(6)},
+		Prev: t1, Changed: []uint64{2, 3, 6}, Removed: []uint64{4}}
+	a := &Adapter{windows: map[uint32]*window{}}
+	a.Update(7, t1)
+	a.Update(7, t2)
+	got := a.windows[7].parent
+	want := map[uint64]uint64{2: 1, 3: 1, 5: 3, 6: 2}
+	if !maps.Equal(got, want) {
+		t.Errorf("parents %v, want %v", got, want)
+	}
+	// A tree made from another one than the window has is taken whole.
+	t3 := &Tree{Root: 1, Nodes: map[uint64]*Node{1: node(1, 9), 9: node(9)}, Prev: t1, Changed: []uint64{}}
+	a.Update(7, t3)
+	if got := a.windows[7].parent; !maps.Equal(got, map[uint64]uint64{9: 1}) {
+		t.Errorf("stale Prev: parents %v", got)
 	}
 }

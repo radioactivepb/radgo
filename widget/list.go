@@ -51,6 +51,7 @@ type List struct {
 	rows      map[int]Widget // visible row widgets
 	spare     []Widget
 	textCache map[int]*text.Layout
+	table     *Table // the table whose rows these are, if any
 }
 
 // NewList returns a list of n rows labeled by label.

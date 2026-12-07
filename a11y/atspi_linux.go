@@ -777,6 +777,8 @@ var roleMap = [...]uint32{
 	RoleTreeItem: 91, RoleTabList: 38, RoleTab: 37, RoleTabPanel: 39, RoleMenuBar: 34, RoleMenu: 33,
 	RoleMenuItem: 35, RoleCheckMenuItem: 8, RoleSeparator: 50, RoleDialog: 16, RoleAlert: 2,
 	RoleComboBox: 11, RoleScrollView: 49, RoleImage: 27, RoleTooltip: 64, RoleStatusBar: 54, RoleLink: 88,
+	RoleTable: 55, RoleTableRow: 90, RoleTableCell: 56, RoleColumnHeader: 57, RoleSpinButton: 52,
+	RoleSplitPane: 53, RoleToolBar: 63,
 }
 
 var roleNames = map[uint32]string{
@@ -785,7 +787,8 @@ var roleNames = map[uint32]string{
 	51: "slider", 42: "progress bar", 98: "list box", 32: "list item", 65: "tree", 91: "tree item",
 	38: "page tab list", 37: "page tab", 34: "menu bar", 33: "menu", 35: "menu item", 8: "check menu item",
 	50: "separator", 16: "dialog", 2: "alert", 11: "combo box", 49: "scroll pane", 27: "image",
-	64: "tool tip", 54: "status bar", 88: "link", 67: "unknown",
+	64: "tool tip", 54: "status bar", 88: "link", 67: "unknown", 55: "table", 90: "table row",
+	56: "table cell", 57: "table column header", 52: "spin button", 53: "split pane", 63: "tool bar",
 }
 
 // AT-SPI state numbers.

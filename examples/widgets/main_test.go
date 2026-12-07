@@ -38,7 +38,7 @@ func TestGallery(t *testing.T) {
 	})
 	for _, scheme := range []widget.Scheme{widget.Light, widget.Dark} {
 		root.SetTheme(th.WithScheme(scheme))
-		for i := 0; i < 3; i++ {
+		for i := 0; i < 4; i++ {
 			tabs.Select(i)
 			if err := root.Frame(); err != nil {
 				t.Fatal(err)

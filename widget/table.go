@@ -1,0 +1,342 @@
+package widget
+
+import (
+	"math"
+	"strings"
+
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// TableColumn describes one column of a Table.
+type TableColumn struct {
+	Title string
+	// Width is the column's width in logical pixels; 0 shares the room
+	// the fixed columns leave. Dragging a header edge fixes it.
+	Width    float64
+	MinWidth float64    // 0 means 40
+	Align    text.Align // of the cells; AlignStart by default
+}
+
+// Table is a List with columns: a header row of titles that can be
+// resized by dragging their edges, and sorted by clicking when OnSort is
+// set, over virtualized rows of cells. Selection, keyboard handling and
+// activation are the List's (Table.List).
+type Table struct {
+	Base
+	Columns []TableColumn
+	// Cell returns the text of a cell.
+	Cell func(row, col int) string
+	// OnSort is called when a header is clicked, with the column and
+	// direction to sort by; the app sorts its rows and calls Refresh.
+	// Leave it nil for a table that does not sort.
+	OnSort func(col int, ascending bool)
+
+	list    *List
+	widths  []float64 // computed, logical pixels
+	sortCol int
+	sortAsc bool
+	hover   int // header column under the pointer, -1
+	drag    int // column whose right edge is being dragged, -1
+	dragX   float64
+	dragW   float64
+	cursor  window.Cursor
+	cells   map[[2]int]*text.Layout
+}
+
+// NewTable returns a table of rows rows.
+func NewTable(cols []TableColumn, rows int, cell func(row, col int) string) *Table {
+	t := &Table{Columns: cols, Cell: cell, sortCol: -1, hover: -1, drag: -1}
+	t.list = NewList(rows, nil)
+	t.list.PaintRow = t.paintRow
+	t.list.table = t
+	t.Add(t.list)
+	return t
+}
+
+// List returns the rows: use it for the selection, OnSelect, OnActivate,
+// Multi, SetCount and scrolling.
+func (t *Table) List() *List { return t.list }
+
+// Refresh redraws the cells after the data changed.
+func (t *Table) Refresh() {
+	t.cells = nil
+	t.list.Refresh()
+	t.Invalidate()
+}
+
+// SetCount changes the number of rows.
+func (t *Table) SetCount(n int) {
+	t.cells = nil
+	t.list.SetCount(n)
+}
+
+// SortColumn returns the column the table shows as sorted (-1 for none)
+// and its direction.
+func (t *Table) SortColumn() (col int, ascending bool) { return t.sortCol, t.sortAsc }
+
+// SetSortColumn marks a column as sorted without calling OnSort.
+func (t *Table) SetSortColumn(col int, ascending bool) {
+	t.sortCol, t.sortAsc = col, ascending
+	t.Invalidate()
+}
+
+func (t *Table) headerH() float64 {
+	if th := t.Theme(); th != nil {
+		return th.ControlHeight
+	}
+	return 30
+}
+
+func (c TableColumn) minW() float64 {
+	if c.MinWidth > 0 {
+		return c.MinWidth
+	}
+	return 40
+}
+
+// layoutColumns shares the width between the columns.
+func (t *Table) layoutColumns(w float64) {
+	n := len(t.Columns)
+	t.widths = append(t.widths[:0], make([]float64, n)...)
+	fixed, flex := 0.0, 0
+	for i, c := range t.Columns {
+		if c.Width > 0 {
+			t.widths[i] = max(c.Width, c.minW())
+			fixed += t.widths[i]
+		} else {
+			flex++
+		}
+	}
+	if flex == 0 {
+		return
+	}
+	share := max(0, w-fixed) / float64(flex)
+	for i, c := range t.Columns {
+		if c.Width <= 0 {
+			t.widths[i] = max(share, c.minW())
+		}
+	}
+}
+
+func (t *Table) Measure(c Constraints) Size {
+	h := t.headerH()
+	inner := c
+	inner.MinH, inner.MaxH = max(0, c.MinH-h), max(0, c.MaxH-h)
+	s := MeasureChild(t.list, inner)
+	return c.Clamp(Size{s.W, s.H + h})
+}
+
+func (t *Table) Arrange() {
+	h := t.headerH()
+	old := append([]float64(nil), t.widths...)
+	t.layoutColumns(t.rect.W - 2)
+	if len(old) != len(t.widths) {
+		t.cells = nil
+	} else {
+		for i := range old {
+			if old[i] != t.widths[i] {
+				t.cells = nil
+				break
+			}
+		}
+	}
+	t.list.SetRect(gfx.Rect{Y: h, W: t.rect.W, H: max(0, t.rect.H-h)})
+}
+
+// colX returns the left edge of column i, in table coordinates.
+func (t *Table) colX(i int) float64 {
+	x := 1.0
+	for k := 0; k < i && k < len(t.widths); k++ {
+		x += t.widths[k]
+	}
+	return x
+}
+
+// edgeAt returns the column whose right edge is near x, or -1.
+func (t *Table) edgeAt(x float64) int {
+	for i := range t.widths {
+		if math.Abs(t.colX(i+1)-x) <= 4 {
+			return i
+		}
+	}
+	return -1
+}
+
+// colAt returns the column at x, or -1.
+func (t *Table) colAt(x float64) int {
+	for i := range t.widths {
+		if x >= t.colX(i) && x < t.colX(i+1) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (t *Table) Paint(p *Painter) {
+	th := p.Theme
+	h := t.headerH()
+	hdr := gfx.Rect{W: t.rect.W, H: h}
+	p.FillRound(hdr, th.Radius, th.Surface)
+	p.Fill(gfx.Rect{Y: h / 2, W: t.rect.W, H: h / 2}, th.Surface)
+	p.Save()
+	p.Clip(hdr)
+	defer p.Restore()
+	face := th.Face(Bold, th.FontSize*0.92)
+	for i, c := range t.Columns {
+		if i >= len(t.widths) {
+			break
+		}
+		x, w := t.colX(i), t.widths[i]
+		if i == t.hover && t.OnSort != nil && t.drag < 0 {
+			p.Fill(gfx.Rect{X: x, W: w, H: h}, th.Hover)
+		}
+		right := th.Padding
+		if i == t.sortCol {
+			right += 12
+			cx := x + w - th.Padding - 4
+			dir := 1 // down: descending
+			if t.sortAsc {
+				dir = 3
+			}
+			p.Chevron(cx, h/2, 8, dir, 1.5, th.TextMuted)
+		}
+		lay := face.Layout(c.Title, text.Options{MaxWidth: max(1, w-th.Padding-right), Truncate: true, Align: c.Align})
+		p.DrawLayout(lay, x+th.Padding, (h-lay.Height)/2, th.TextMuted)
+		if i < len(t.Columns)-1 {
+			p.Fill(gfx.Rect{X: x + w - 1, Y: 6, W: 1, H: h - 12}, th.Border)
+		}
+	}
+	p.Fill(gfx.Rect{Y: h - 1, W: t.rect.W, H: 1}, th.Border)
+}
+
+// paintRow draws a row's cells (the list's PaintRow).
+func (t *Table) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
+	th := p.Theme
+	face := th.Body()
+	col := th.Text
+	if st.Selected {
+		col = th.SelectionText
+	}
+	for c := range t.Columns {
+		if c >= len(t.widths) {
+			break
+		}
+		x, w := t.colX(c), t.widths[c]
+		lay := t.cellLayout(face, i, c, w-2*th.Padding)
+		if lay == nil {
+			continue
+		}
+		p.Save()
+		p.Clip(gfx.Rect{X: x, Y: r.Y, W: w, H: r.H})
+		p.DrawLayout(lay, x+th.Padding, r.Y+(r.H-lay.Height)/2, col)
+		p.Restore()
+	}
+}
+
+func (t *Table) cellLayout(face *text.Face, row, col int, w float64) *text.Layout {
+	if t.Cell == nil {
+		return nil
+	}
+	if t.cells == nil || len(t.cells) > 2048 {
+		t.cells = map[[2]int]*text.Layout{}
+	}
+	k := [2]int{row, col}
+	if l := t.cells[k]; l != nil {
+		return l
+	}
+	l := face.Layout(t.Cell(row, col), text.Options{MaxWidth: max(1, w), Truncate: true, Align: t.Columns[col].Align})
+	t.cells[k] = l
+	return l
+}
+
+// Cursor shows the resize arrows over a header edge.
+func (t *Table) Cursor() window.Cursor {
+	if t.drag >= 0 {
+		return window.CursorResizeEW
+	}
+	return t.cursor
+}
+
+func (t *Table) Event(e Event) bool {
+	pe, ok := e.(*PointerEvent)
+	if !ok {
+		return false
+	}
+	h := t.headerH()
+	switch pe.Kind {
+	case PointerMove, PointerEnter:
+		if t.drag >= 0 {
+			w := max(t.Columns[t.drag].minW(), t.dragW+pe.Pos.X-t.dragX)
+			if w != t.Columns[t.drag].Width {
+				t.Columns[t.drag].Width = w
+				t.Relayout()
+			}
+			return true
+		}
+		hov, cur := -1, window.CursorDefault
+		if pe.Pos.Y < h {
+			if t.edgeAt(pe.Pos.X) >= 0 {
+				cur = window.CursorResizeEW
+			} else {
+				hov = t.colAt(pe.Pos.X)
+			}
+		}
+		if hov != t.hover || cur != t.cursor {
+			t.hover, t.cursor = hov, cur
+			t.Invalidate()
+			if r := t.Root(); r != nil {
+				r.updateCursor()
+			}
+		}
+		return pe.Pos.Y < h
+	case PointerLeave:
+		if t.hover >= 0 || t.cursor != window.CursorDefault {
+			t.hover, t.cursor = -1, window.CursorDefault
+			t.Invalidate()
+		}
+	case PointerDown:
+		if pe.Pos.Y >= h || pe.Button != window.ButtonLeft {
+			return false
+		}
+		if i := t.edgeAt(pe.Pos.X); i >= 0 {
+			t.drag, t.dragX, t.dragW = i, pe.Pos.X, t.widths[i]
+			// Columns left of it keep their widths while it changes.
+			for k := 0; k < i; k++ {
+				t.Columns[k].Width = t.widths[k]
+			}
+			return true
+		}
+		if c := t.colAt(pe.Pos.X); c >= 0 && t.OnSort != nil {
+			asc := true
+			if c == t.sortCol {
+				asc = !t.sortAsc
+			}
+			t.sortCol, t.sortAsc = c, asc
+			t.Invalidate()
+			t.OnSort(c, asc)
+		}
+		return true
+	case PointerUp:
+		if t.drag >= 0 {
+			t.drag = -1
+			t.Invalidate()
+			return true
+		}
+		return pe.Pos.Y < h
+	}
+	return false
+}
+
+// rowText joins a row's cells for assistive technologies.
+func (t *Table) rowText(i int) string {
+	if t.Cell == nil {
+		return ""
+	}
+	parts := make([]string, len(t.Columns))
+	for c := range t.Columns {
+		parts[c] = t.Cell(i, c)
+	}
+	return strings.Join(parts, ", ")
+}

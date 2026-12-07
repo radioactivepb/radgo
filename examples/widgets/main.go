@@ -2,10 +2,14 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"log"
+	"sort"
 	"strconv"
+	"strings"
 
+	"git.radon.win/radon/radui-go/text"
 	"git.radon.win/radon/radui-go/widget"
 	"git.radon.win/radon/radui-go/window"
 )
@@ -156,10 +160,69 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 	}, func(n *node) []*node { return n.kids }, func(n *node) string { return n.name })
 	listsPage := widget.Row(widget.Grow(list, 1), widget.Grow(tree, 1)).WithPadding(widget.Pad(16))
 
+	// Data page: a sortable table beside a form, in a split view.
+	type file struct {
+		name string
+		size int
+		kind string
+	}
+	files := []file{}
+	kinds := []string{"text", "image", "code", "archive"}
+	for i := 0; i < 500; i++ {
+		files = append(files, file{fmt.Sprintf("file-%03d.%s", i, []string{"txt", "png", "go", "zip"}[i%4]), (i*7919)%100000 + 1, kinds[i%4]})
+	}
+	table := widget.NewTable([]widget.TableColumn{
+		{Title: "Name"},
+		{Title: "Size", Width: 90, Align: text.AlignRight},
+		{Title: "Kind", Width: 90},
+	}, len(files), func(r, c int) string {
+		f := files[r]
+		return []string{f.name, fmt.Sprint(f.size), f.kind}[c]
+	})
+	table.OnSort = func(col int, asc bool) {
+		sort.SliceStable(files, func(i, j int) bool {
+			a, b := files[i], files[j]
+			var c int
+			switch col {
+			case 0:
+				c = strings.Compare(a.name, b.name)
+			case 1:
+				c = cmp.Compare(a.size, b.size)
+			default:
+				c = strings.Compare(a.kind, b.kind)
+			}
+			if !asc {
+				c = -c
+			}
+			return c < 0
+		})
+		table.Refresh()
+	}
+	table.List().OnSelect = func() {
+		if i := table.List().SelectedIndex(); i >= 0 {
+			say("Selected " + files[i].name)
+		}
+	}
+	busy := widget.NewSpinner()
+	busy.SetRunning(false)
+	form := widget.Form(
+		"Copies", widget.NewSpinBox(1, 99, 1, 1, func(v float64) { say(fmt.Sprint("Copies: ", v)) }),
+		"Scale", func() widget.Widget {
+			s := widget.NewSpinBox(10, 400, 100, 5, nil)
+			s.Decimals = 0
+			return s
+		}(),
+		"Working", widget.NewSwitch("", func(on bool) { busy.SetRunning(on) }),
+		"", busy,
+	)
+	dataPage := widget.Padded(widget.Pad(16), widget.NewSplitView(widget.Horizontal, table,
+		widget.Column(widget.NewHeading("Options"), form).WithPadding(widget.Pad(12))))
+
 	tabs := widget.NewTabs().
 		AddTab("Controls", widget.NewScrollView(controls)).
 		AddTab("Text", textPage).
-		AddTab("Lists", listsPage)
+		AddTab("Lists", listsPage).
+		AddTab("Data", dataPage)
 
 	content := widget.Column(
 		bar,

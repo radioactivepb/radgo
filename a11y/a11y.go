@@ -60,6 +60,13 @@ const (
 	RoleTooltip
 	RoleStatusBar
 	RoleLink
+	RoleTable        // rows of cells under column headers
+	RoleTableRow     //
+	RoleTableCell    //
+	RoleColumnHeader // a table's column title
+	RoleSpinButton   // a number field with step buttons
+	RoleSplitPane    // the divider between two resizable panes
+	RoleToolBar      //
 )
 
 // State is a set of state flags.

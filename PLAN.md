@@ -196,7 +196,9 @@ Done and on main, each with tests:
   portal (`radlib-go/sys/portal`) on Linux and AppKit on macOS.
 - **widget:** retained tree with flex layout, light/dark themes (and
   `FollowSystem`, on by default, which follows the desktop's scheme and
-  accent), buttons, labels, checkbox, switch, radio, slider, progress,
+  accent), grid and form layout, split views, tables (sortable,
+  resizable columns over a virtual list), spin boxes, spinners,
+  buttons, labels, checkbox, switch, radio, slider, progress,
   text field/area/password (selection, undo, word moves, IME,
   clipboard, primary selection, drop), virtual list, generic tree, tabs,
   menus and menu bar, context menus, dialogs, dropdown, tooltips, scroll

@@ -411,6 +411,15 @@ func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
 // List rows drawn by the list itself become virtual list items; rows
 // that are widgets are exposed as those widgets.
 func (l *List) Access(c *AccessContext) {
+	if t := l.table; t != nil {
+		// The rows of a table: the table node holds the header.
+		c.Node.Role = a11y.RoleNone
+		if l.Multi {
+			c.Node.States |= a11y.MultiSelect
+		}
+		l.accessRows(c, a11y.RoleTableRow, t.rowText, nil)
+		return
+	}
 	c.Node.Role = a11y.RoleList
 	if l.Multi {
 		c.Node.States |= a11y.MultiSelect
@@ -598,3 +607,102 @@ func (b *MenuBar) AccessRequest(key int, r a11y.Request) bool {
 }
 
 func moved(r gfx.Rect, dx, dy float64) gfx.Rect { r.X += dx; r.Y += dy; return r }
+
+func (t *Table) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleTable
+	h := t.headerH()
+	for i, col := range t.Columns {
+		if i >= len(t.widths) {
+			break
+		}
+		n := c.Virtual(i, gfx.Rect{X: t.colX(i), W: t.widths[i], H: h})
+		n.Role = a11y.RoleColumnHeader
+		n.Name = col.Title
+		if t.OnSort != nil {
+			n.Actions = []a11y.Action{a11y.Click}
+		}
+		if i == t.sortCol {
+			if t.sortAsc {
+				n.Description = "sorted ascending"
+			} else {
+				n.Description = "sorted descending"
+			}
+		}
+	}
+}
+
+func (t *Table) AccessRequest(key int, r a11y.Request) bool {
+	if key < 0 || key >= len(t.Columns) || t.OnSort == nil || t.Disabled() {
+		return false
+	}
+	if r.Kind == a11y.DoAction && r.Action == a11y.Click {
+		asc := key != t.sortCol || !t.sortAsc
+		t.sortCol, t.sortAsc = key, asc
+		t.Invalidate()
+		t.OnSort(key, asc)
+		return true
+	}
+	return false
+}
+
+func (h *splitHandle) Access(c *AccessContext) {
+	s := h.s
+	c.Node.Role = a11y.RoleSplitPane
+	if s.Axis == Horizontal {
+		c.Node.States |= a11y.Vertical // the divider line runs vertically
+	} else {
+		c.Node.States |= a11y.Horizontal
+	}
+	c.Node.Value = &a11y.Value{Min: 0, Max: 1, Step: 0.05, Now: s.Ratio}
+	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
+}
+
+func (h *splitHandle) AccessRequest(key int, r a11y.Request) bool {
+	s := h.s
+	if key != -1 || h.Disabled() {
+		return false
+	}
+	room := s.length() - splitBar
+	switch {
+	case r.Kind == a11y.SetValue:
+		s.moveTo(r.Number * room)
+	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:
+		s.moveTo(s.barPos() + room*0.05)
+	case r.Kind == a11y.DoAction && r.Action == a11y.Decrement:
+		s.moveTo(s.barPos() - room*0.05)
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *SpinBox) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleSpinButton
+	c.Node.Value = &a11y.Value{Min: min(s.Min, s.Max), Max: max(s.Min, s.Max), Step: s.step(), Now: s.value, Text: s.format(s.value)}
+	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
+}
+
+func (s *SpinBox) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 || s.Disabled() {
+		return false
+	}
+	switch {
+	case r.Kind == a11y.SetValue:
+		s.change(r.Number)
+	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:
+		s.change(s.value + s.step())
+	case r.Kind == a11y.DoAction && r.Action == a11y.Decrement:
+		s.change(s.value - s.step())
+	default:
+		return false
+	}
+	return true
+}
+
+func (s *Spinner) Access(c *AccessContext) {
+	if !s.running {
+		return
+	}
+	c.Node.Role = a11y.RoleProgressBar
+	c.Node.States |= a11y.Busy
+}

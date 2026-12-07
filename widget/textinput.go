@@ -16,6 +16,10 @@ type TextField struct {
 	OnChange func(string)
 	OnSubmit func(string)
 	scrollX  float64
+
+	rightPad  float64              // room kept free on the right (spin box arrows)
+	keyHook   func(*KeyEvent) bool // sees keys first (spin box)
+	focusHook func(focused bool)   // told of focus changes (spin box)
 }
 
 // NewTextField returns an empty field.
@@ -94,7 +98,7 @@ func (f *TextField) Overflows() bool { return true }
 
 func (f *TextField) inner() gfx.Rect {
 	t := f.Theme()
-	return gfx.Rect{X: t.Padding * 0.8, Y: 0, W: max(0, f.rect.W-1.6*t.Padding), H: f.rect.H}
+	return gfx.Rect{X: t.Padding * 0.8, Y: 0, W: max(0, f.rect.W-1.6*t.Padding-f.rightPad), H: f.rect.H}
 }
 
 func (f *TextField) textOrigin() (float64, float64) {
@@ -158,6 +162,9 @@ func (f *TextField) Event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
+		if f.keyHook != nil && f.keyHook(e) {
+			return true
+		}
 		if e.Pressed && (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) {
 			if f.OnSubmit != nil {
 				f.OnSubmit(f.ed.text)
@@ -178,6 +185,9 @@ func (f *TextField) Event(e Event) bool {
 		f.ed.resetBlink()
 		if !e.Focused && f.ed.preedit != "" {
 			f.SetPreedit("", 0)
+		}
+		if f.focusHook != nil {
+			f.focusHook(e.Focused)
 		}
 	}
 	return false

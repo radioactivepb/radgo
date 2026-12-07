@@ -178,10 +178,11 @@ method matching compareCEs if a consumer needs one); [optimize] is parsed
 and ignored, as it only affects speed.
 
 Next, in order:
-1. Config formats: encoding/toml done (TOML 1.1 + 1.0, toml-test, tomllib
-   differential); encoding/yaml done (YAML 1.2, yaml-test-suite, npm yaml
-   differential); next INI. CSV, logging and flag are in the standard
-   library (Josh's rule), so they are not planned.
+1. Config formats done: encoding/toml (TOML 1.1 + 1.0, toml-test, tomllib
+   differential), encoding/yaml (YAML 1.2, yaml-test-suite, npm yaml
+   differential), encoding/ini (configparser semantics, differential).
+   CSV, logging and flag are in the standard library (Josh's rule), so
+   they are not planned.
 2. SQLite file-format reader (read-only B-tree walker, schema, records).
 3. Embedded KV store (single file, crash-safe).
 4. fs watching: inotify (Linux), kqueue (darwin).

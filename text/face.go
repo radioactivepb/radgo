@@ -5,7 +5,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/font/sfnt"
-	"git.radon.win/radon/radlib-go/unicode/bidi"
+	"git.radon.win/radon/radlib-go/font/shape"
 	"git.radon.win/radon/radlib-go/unicode/segment"
 )
 
@@ -58,10 +58,11 @@ func (f *Face) fontMetrics(fo *Font) Metrics {
 type Glyph struct {
 	Font    *Font
 	ID      sfnt.GlyphID
-	X, Y    float64 // pen position relative to the start of the run, y down
+	X, Y    float64 // where to draw it, relative to the start of the run, y down
 	Advance float64
 	Cluster int // byte offset in the source string of the character it shows
 	r       rune
+	dx      float64 // X minus the pen position: the shaper's offset (marks)
 }
 
 // Run is a shaped stretch of text in one direction. Glyphs are in visual
@@ -80,82 +81,137 @@ func (f *Face) Advance(s string) float64 {
 	return f.Shape(s, false).Advance
 }
 
-// Shape converts s to positioned glyphs: characters are mapped through
-// each font's cmap, with fallback per grapheme cluster, and pairs from the
-// same font are kerned. When rtl is set the glyphs come out in visual
-// order for right-to-left display, with mirrored brackets. Shape does no
-// bidi reordering itself; Layout does that.
+// Shape converts s to positioned glyphs with the OpenType shaper
+// (radlib-go font/shape): ligatures, contextual forms, Arabic joining,
+// kerning and mark positioning, with font fallback per grapheme
+// cluster. When rtl is set the glyphs come out in visual order for
+// right-to-left display, with mirrored brackets. Shape does no bidi
+// reordering itself; Layout does that.
 func (f *Face) Shape(s string, rtl bool) Run {
 	return f.shape(s, 0, len(s), rtl, nil)
+}
+
+// item is a stretch of a run in one font and one script.
+type item struct {
+	font   *Font
+	script string
+	a, b   int // byte range
+}
+
+// itemize splits s[start:end] into items at grapheme clusters, by the
+// font that shows each cluster and by script. Characters common to
+// scripts (spaces, digits, punctuation) and combining marks join the
+// script before them, or after them at the start.
+func (f *Face) itemize(s string, start, end int, items []item) []item {
+	items = items[:0]
+	off := start
+	for g := range segment.Graphemes(s[start:end]) {
+		fo := f.pick(g)
+		sc := ""
+		if len(g) > 1 || g[0] >= 0x80 || unicode.IsLetter(rune(g[0])) {
+			for _, r := range g {
+				if c := shape.ScriptOf(r); c != "Zyyy" && c != "Zinh" && c != "Zzzz" {
+					sc = c
+					break
+				}
+			}
+		}
+		if n := len(items); n > 0 {
+			last := &items[n-1]
+			if last.script == "" && sc != "" {
+				last.script = sc // a leading common stretch takes the first script
+			}
+			if last.font == fo && (sc == "" || sc == last.script) {
+				last.b = off + len(g)
+				off += len(g)
+				continue
+			}
+			if sc == "" {
+				sc = last.script
+			}
+		}
+		items = append(items, item{font: fo, script: sc, a: off, b: off + len(g)})
+		off += len(g)
+	}
+	return items
 }
 
 // shape shapes s[start:end], appending glyphs to buf.
 func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
 	if cap(buf) < end-start {
-		buf = make([]Glyph, 0, end-start) // at most one glyph per byte
+		buf = make([]Glyph, 0, end-start) // usually at most one glyph per byte
 	}
 	run := Run{Start: start, End: end, RTL: rtl, Size: f.Size, Glyphs: buf[:0]}
-	if len(f.Fonts) == 0 {
+	if len(f.Fonts) == 0 || start >= end {
 		return run
 	}
-	// Collect glyphs in logical order, one grapheme cluster at a time,
-	// then reverse clusters for right-to-left runs.
-	type cluster struct{ first, n int }
-	var clusters []cluster
-	seg := s[start:end]
-	off := start
-	for g := range segment.Graphemes(seg) {
-		fo := f.pick(g)
-		c := cluster{first: len(run.Glyphs)}
-		for i, r := range g {
-			if rtl {
-				if m, ok := bidi.Mirror(r); ok && fo.Has(m) {
-					r = m
-				}
-			}
-			id := fo.glyph(r)
-			if id == 0 && ignorable(r) {
-				continue // ZWJ, variation selectors and the like
-			}
-			if id == 0 && (r == '\t' || r == '\n' || r == '\r' || r == 0x2028 || r == 0x2029 || r == 0x85) {
-				r = ' ' // line ends are hidden by Layout
-				id = fo.glyph(r)
-			}
-			run.Glyphs = append(run.Glyphs, Glyph{
-				Font: fo, ID: id, Advance: fo.advance(r, id) * f.Size / fo.upem, Cluster: off + i, r: r,
-			})
-		}
-		c.n = len(run.Glyphs) - c.first
-		clusters = append(clusters, c)
-		off += len(g)
-	}
+	items := f.itemize(s, start, end, nil)
+	dir := shape.LTR
 	if rtl {
-		vis := make([]Glyph, 0, len(run.Glyphs))
-		for i := len(clusters) - 1; i >= 0; i-- {
-			c := clusters[i]
-			vis = append(vis, run.Glyphs[c.first:c.first+c.n]...)
-		}
-		copy(run.Glyphs, vis)
+		dir = shape.RTL
 	}
-	// Kern and position in visual order.
+	runes := make([]rune, 0, end-start)
+	offs := make([]int, 0, end-start)
 	x := 0.0
-	for i := range run.Glyphs {
-		g := &run.Glyphs[i]
-		if i > 0 {
-			p := &run.Glyphs[i-1]
-			if p.Font == g.Font {
-				if k := g.Font.kern(p.r, g.r, p.ID, g.ID); k != 0 {
-					kk := float64(k) * f.Size / g.Font.upem
-					p.Advance += kk
-					x += kk
-				}
-			}
+	for k := range items {
+		it := items[k]
+		if rtl {
+			it = items[len(items)-1-k] // items in visual order
 		}
-		g.X = x
-		x += g.Advance
+		runes, offs = runes[:0], offs[:0]
+		for i, r := range s[it.a:it.b] {
+			switch r {
+			case '\t', '\n', '\r', 0x2028, 0x2029, 0x85:
+				r = ' ' // line ends are hidden by Layout
+			}
+			runes = append(runes, r)
+			offs = append(offs, it.a+i)
+		}
+		opt := shape.Options{
+			Direction: dir, Script: it.script,
+			BeginningOfText: it.a == 0, EndOfText: it.b == len(s),
+			PreContext: contextBefore(s, it.a), PostContext: contextAfter(s, it.b),
+			RemoveDefaultIgnorables: true,
+		}
+		k := f.Size / it.font.upem
+		for _, g := range shape.Shape(it.font.shapeFont(), runes, &opt) {
+			dx := float64(g.XOffset) * k
+			run.Glyphs = append(run.Glyphs, Glyph{
+				Font: it.font, ID: g.ID, X: x + dx, Y: -float64(g.YOffset) * k,
+				Advance: float64(g.XAdvance) * k, Cluster: offs[g.Cluster], r: runes[g.Cluster], dx: dx,
+			})
+			x += float64(g.XAdvance) * k
+		}
 	}
 	run.Advance = x
 	return run
+}
+
+// contextBefore and contextAfter return a few characters around an
+// item, for the shaper's contextual decisions (Arabic joining across a
+// font change).
+func contextBefore(s string, a int) []rune {
+	var c []rune
+	for i := a; i > 0 && len(c) < 5; {
+		r, n := utf8.DecodeLastRuneInString(s[:i])
+		c = append(c, r)
+		i -= n
+	}
+	for i, j := 0, len(c)-1; i < j; i, j = i+1, j-1 {
+		c[i], c[j] = c[j], c[i]
+	}
+	return c
+}
+
+func contextAfter(s string, b int) []rune {
+	var c []rune
+	for _, r := range s[b:] {
+		if len(c) == 5 {
+			break
+		}
+		c = append(c, r)
+	}
+	return c
 }
 
 // pick returns the first font that has every visible character of the

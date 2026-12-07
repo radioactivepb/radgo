@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/font/shape"
 )
 
 // Font is a parsed font file. It is immutable and safe to share between
@@ -23,6 +24,15 @@ type Font struct {
 	asciiAdv [128]float64 // font units
 	kernOnce sync.Once
 	kernTab  []int16 // [(a-32)*95 + b-32] for printable a, b
+
+	shapeOnce sync.Once
+	shaper    *shape.Font // OpenType shaping plans, made on first use
+}
+
+// shapeFont returns the font's shaper.
+func (f *Font) shapeFont() *shape.Font {
+	f.shapeOnce.Do(func() { f.shaper = shape.NewFont(f.sf) })
+	return f.shaper
 }
 
 const asciiLo, asciiN = 32, 95

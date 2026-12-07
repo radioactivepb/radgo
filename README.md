@@ -50,7 +50,7 @@ go env -w GOPRIVATE=git.radon.win
 | Package | Status | What it is |
 |---|---|---|
 | `gfx` | Working | CPU rasterizer into a premultiplied BGRA surface. Paths with lines, quadratic and cubic Béziers, arcs, ellipses and rounded rectangles; analytic anti-aliasing; non-zero and even-odd fills; strokes with miter, round and bevel joins and butt, round and square caps; a rectangular clip stack; affine transforms; image drawing with bilinear filtering; coverage masks for cached glyphs. Headless: it imports no window or platform code. |
-| `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, kerning, line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
+| `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, OpenType shaping through `radlib-go/font/shape` (ligatures, Arabic joining, mark positioning, kerning), line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
 | `window` | Working on Wayland; written for macOS | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
 | `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. |
 | `a11y` | Working on Linux | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. `widget` builds the tree; `widget.Run` connects it. |
@@ -381,10 +381,13 @@ useful under a headless compositor.
   `radlib-go/sys/ffi` has never run on real Apple hardware. It has no IME,
   drag and drop or accessibility yet, because those need AppKit to call
   into Go, which `sys/ffi` can't do.
-- **Shaping.** There is no GSUB, so no ligatures and no contextual forms.
-  Arabic and Indic scripts will not join or reorder correctly. GPOS is
-  used for pair kerning only, so combining marks sit at their default
-  positions. Latin, Greek, Cyrillic, Hebrew and CJK are fine.
+- **Shaping.** Text is shaped with `radlib-go/font/shape`, a HarfBuzz
+  port. Its Indic, Khmer, Myanmar and Universal shapers are not done yet,
+  so those scripts use the default shaper and do not reorder correctly.
+  Text is shaped about 2x slower than before shaping, around 0.4 µs a
+  character when wrapping. Line breaking measures text in blocks, so a
+  ligature or kern across a block edge can move a break by a fraction
+  of a pixel; each line is then shaped whole.
 - **Fonts.** No colour emoji (CBDT, sbix, COLR), no CFF2, and variable
   fonts render their default instance.
 - **Window.** No touch or tablet input. Dialogs are drawn inside the
@@ -448,7 +451,7 @@ repaint.
 | `gfx` | Exact coverage for known shapes, fill rules, stroke joins, caps and dashes, clipping and transforms; linear and radial gradients and all 26 blend modes against cairo goldens (`testdata/gradients.py`, `testdata/blend.py`); group opacity, blur spread and shadows; `FuzzDraw` for arbitrary path data, paints, dashes and path clips. |
 | `platform/wayland/xkb` | A golden suite of about 16,000 key, modifier and group results from libxkbcommon for the us, de, fr and us+ru layouts; fuzzed. |
 | `xkb/compose` | The system Compose tables when present; fuzzed. |
-| `text` | Kerned advances match `hb-shape` on the bundled test fonts. In review, 4,000 random layouts and 32,000 hit tests were compared between the fast paths and the straightforward ones. |
+| `text` | Glyph ids, clusters, advances and mark offsets match HarfBuzz for Latin ligatures, Arabic joining and lam-alef, pointed Hebrew and stacked marks (`testdata/shape.py`); carets step evenly through ligatures. In review, 4,000 random layouts and 32,000 hit tests were compared between the fast paths and the straightforward ones. |
 | `window` | The poll loop and `Post` through a fake backend, keysym-to-key mapping, decoration hit testing and drawing, pointer capture and drag-leave releases. Run end to end under headless Weston at scale 1 and scale 2, and under sway for clipboard, IME and portal. |
 | `widget` | Every widget driven by synthetic input offscreen: editing, undo, selection, IME, drag and drop, menus, dialogs, focus order, layout, and the accessibility tree and requests. Partial repaints match a full repaint pixel for pixel with two and three rotating buffers at scale 1, 1.5 and 2, and on screen under sway. |
 | `a11y` | A fake AT-SPI registry on a private bus (every interface, events for each kind of change), and the real at-spi2 registry read through pyatspi. The widget gallery was walked and driven with pyatspi too. |

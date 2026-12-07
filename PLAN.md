@@ -243,6 +243,10 @@ Done and on main, each with tests:
   their widgets still in the root's tree. Layers take an `Anchor` and
   `Side`. Press, drag and release picks a menu item. The wayland
   package now drops events for objects the client destroyed.
+- **Shaping:** `text` shapes with radlib-go `font/shape`: runs split by
+  font and script (`shape.ScriptOf`), context across font changes,
+  carets at each cluster's leading edge and split evenly inside
+  ligatures. Matches HarfBuzz on `testdata/shape.json`.
 - **Testing:** `internal/wltest` drives sway headless with a virtual
   pointer, a fake input method and wlr-screencopy; e2e tests run with
   `RADUI_E2E=1`.
@@ -252,8 +256,9 @@ Done and on main, each with tests:
 
 1. Damage follow-ups: a list of rectangles instead of one bounding
    box; scrolling by copying pixels.
-2. Ligatures, mark positioning and colour emoji once the fonts work
-   lands in radlib-go (`font/shape`, `font/color`).
+2. Colour emoji once radlib-go `font/color` lands; Indic and other
+   complex scripts as `font/shape` gains their shapers (nothing to do
+   here).
 3. macOS: run everything on a Mac; IME, drag and drop and accessibility
    need C-to-Go callbacks in `sys/ffi`.
 4. Accessibility follow-ups: per-character extents and soft-wrapped

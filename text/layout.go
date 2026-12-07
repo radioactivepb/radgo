@@ -2,6 +2,7 @@ package text
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -375,27 +376,82 @@ func trimSpace(s string, start, end int) int {
 // Layout.Text: x, and the top and bottom of the line, relative to the
 // layout's top left.
 func (l *Layout) Caret(i int) (x, top, bottom float64) {
-	return l.lineAt(i).caret(i)
+	ln := l.lineAt(i)
+	top, bottom = ln.Y-ln.Ascent, ln.Y+ln.Descent
+	xs := l.carets(ln)
+	if k := i - ln.Start; k >= 0 && k < len(xs) && !math.IsNaN(xs[k]) {
+		return xs[k], top, bottom
+	}
+	return ln.endX(), top, bottom
 }
 
-func (ln *Line) caret(i int) (x, top, bottom float64) {
-	top, bottom = ln.Y-ln.Ascent, ln.Y+ln.Descent
-	end := ln.X + ln.Width
+// endX is where the caret goes at the end of the line.
+func (ln *Line) endX() float64 {
 	if ln.RTL {
-		end = ln.X
+		return ln.X
 	}
-	for _, r := range ln.Runs {
+	return ln.X + ln.Width
+}
+
+// carets returns the caret position before each byte offset of the
+// line's visible text, NaN where there is no grapheme boundary. A
+// cluster's caret is at its leading edge (left in left-to-right runs,
+// right in right-to-left ones), taken over all its glyphs so marks
+// drawn before their base in visual order do not move it. Boundaries
+// inside a ligature (the shaper made one glyph of "ffi") divide the
+// ligature's width evenly.
+func (l *Layout) carets(ln *Line) []float64 {
+	vis := trimNewline(l.Text, ln.Start, ln.End)
+	xs := make([]float64, vis-ln.Start+1)
+	for i := range xs {
+		xs[i] = math.NaN()
+	}
+	type ext struct{ lo, hi float64 }
+	var keys []int
+	exts := map[int]ext{}
+	for ri := range ln.Runs {
+		r := &ln.Runs[ri]
+		keys = keys[:0]
+		clear(exts)
 		for _, g := range r.Glyphs {
-			if g.Cluster == i {
-				x = ln.X + r.X + g.X
+			pen := ln.X + r.X + g.X - g.dx
+			e, ok := exts[g.Cluster]
+			if !ok {
+				keys = append(keys, g.Cluster)
+				e = ext{pen, pen + g.Advance}
+			}
+			e.lo, e.hi = min(e.lo, pen), max(e.hi, pen+g.Advance)
+			exts[g.Cluster] = e
+		}
+		slices.Sort(keys)
+		for ki, c := range keys {
+			next := r.End
+			if ki+1 < len(keys) {
+				next = keys[ki+1]
+			}
+			next = min(next, vis)
+			if c < ln.Start || c >= next {
+				continue
+			}
+			e := exts[c]
+			// The grapheme boundaries the cluster covers.
+			n := 0
+			for b := c; b < next; b += max(1, segment.FirstGrapheme(l.Text[b:next])) {
+				n++
+			}
+			k := 0
+			for b := c; b < next; b += max(1, segment.FirstGrapheme(l.Text[b:next])) {
+				f := float64(k) / float64(n)
 				if r.RTL {
-					x += g.Advance
+					xs[b-ln.Start] = e.hi - (e.hi-e.lo)*f
+				} else {
+					xs[b-ln.Start] = e.lo + (e.hi-e.lo)*f
 				}
-				return x, top, bottom
+				k++
 			}
 		}
 	}
-	return end, top, bottom
+	return xs
 }
 
 // lineAt returns the line holding byte offset i; offsets past a line's
@@ -419,26 +475,12 @@ func (l *Layout) Index(x, y float64) int {
 			break
 		}
 	}
-	vis := trimNewline(l.Text, ln.Start, ln.End)
-	lineEnd := vis
+	lineEnd := trimNewline(l.Text, ln.Start, ln.End)
 	// The caret position of every offset on the line, found in one pass
-	// over its glyphs; asking caret() per cluster is quadratic on a long
+	// over its glyphs; asking Caret per cluster is quadratic on a long
 	// line.
-	xs := make([]float64, lineEnd-ln.Start+1)
-	for i := range xs {
-		xs[i] = math.NaN()
-	}
-	for _, r := range ln.Runs {
-		for _, g := range r.Glyphs {
-			if k := g.Cluster - ln.Start; k >= 0 && k < len(xs) && math.IsNaN(xs[k]) {
-				xs[k] = ln.X + r.X + g.X
-				if r.RTL {
-					xs[k] += g.Advance
-				}
-			}
-		}
-	}
-	lineEdge, _, _ := ln.caret(-1) // no glyph is at -1: the end of the line
+	xs := l.carets(ln)
+	lineEdge := ln.endX()
 	best, bestD := ln.Start, -1.0
 	try := func(i int) {
 		cx := xs[i-ln.Start]

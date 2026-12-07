@@ -1,3 +1,5 @@
+//go:build unix
+
 package wayland
 
 // Bindings for staging and unstable protocols: fractional-scale-v1,

@@ -1,3 +1,5 @@
+//go:build unix
+
 package wayland
 
 // Typed bindings for the core protocol objects. These are

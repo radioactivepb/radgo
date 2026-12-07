@@ -1,3 +1,5 @@
+//go:build unix
+
 package wayland
 
 import (
@@ -185,9 +187,14 @@ func (c *Conn) send(id uint32, opcode uint16, build func(e *Encoder)) error {
 
 // read blocks until more bytes arrive and appends them to rbuf.
 func (c *Conn) read() error {
-	n, oobn, _, _, err := c.uc.ReadMsgUnix(c.tmp, c.oob)
+	n, oobn, flags, _, err := c.uc.ReadMsgUnix(c.tmp, c.oob)
 	if err != nil {
 		return fmt.Errorf("wayland: read: %w", err)
+	}
+	if flags&syscall.MSG_CTRUNC != 0 {
+		// File descriptors were dropped, so later fd arguments would be
+		// matched to the wrong events.
+		return errors.New("wayland: control message truncated; file descriptors lost")
 	}
 	if n == 0 && oobn == 0 {
 		return errors.New("wayland: connection closed by compositor")

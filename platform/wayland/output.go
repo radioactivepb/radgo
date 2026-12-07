@@ -1,3 +1,5 @@
+//go:build unix
+
 package wayland
 
 // Output transforms, from wl_output.transform.

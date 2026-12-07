@@ -1,3 +1,5 @@
+//go:build unix
+
 package wayland
 
 // Bindings for the stable xdg-shell protocol.

@@ -345,7 +345,7 @@ func TestReadMalformed(t *testing.T) {
 		t.Errorf("huge fields: %v", err)
 	}
 	// A field whose variant is of a type Read doesn't know.
-	if _, err := reader(message(binary.LittleEndian, Signal, 1, []byte{9, 1, 'h', 0, 0, 0, 0, 0}, nil)).Read(); err == nil {
+	if _, err := reader(message(binary.LittleEndian, Signal, 1, []byte{9, 1, 'z', 0, 0, 0, 0, 0}, nil)).Read(); err == nil {
 		t.Error("unknown field type accepted")
 	}
 	// A truncated field.
@@ -413,16 +413,16 @@ func TestVariantTypes(t *testing.T) {
 	}
 	// Variants in variants are followed, but not without end.
 	deep := enc(func(m *Msg) {
-		for range 20 {
+		for range 100 {
 			m.Sig("v")
 		}
 		m.Sig("u")
 		m.U32(1)
 	})
 	if _, err := deep.Variant(); err == nil || !strings.Contains(err.Error(), "deep") {
-		t.Errorf("20 nested variants: %v", err)
+		t.Errorf("100 nested variants: %v", err)
 	}
-	for _, sig := range []string{"x", "t", "as", "(ss)", "a{sv}", ""} {
+	for _, sig := range []string{"", "z", "a", "a{vs}", "()", "(s", "ss", "a{s}"} {
 		if _, err := enc(func(m *Msg) { m.Sig(sig); m.U64(0) }).Variant(); err == nil {
 			t.Errorf("variant of type %q accepted", sig)
 		}

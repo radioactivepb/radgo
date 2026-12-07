@@ -311,6 +311,7 @@ type Message struct {
 	Serial, ReplySerial      uint32
 	Path, Iface, Member, Sig string
 	Sender                   string
+	ErrorName                string // for Error messages
 	Body                     []byte
 	bigEndian                bool
 }
@@ -362,6 +363,8 @@ func (c *Conn) Read() (*Message, error) {
 			m.Iface, _ = v.(string)
 		case 3:
 			m.Member, _ = v.(string)
+		case 4:
+			m.ErrorName, _ = v.(string)
 		case 5:
 			m.ReplySerial, _ = v.(uint32)
 		case 7:
@@ -448,6 +451,10 @@ func (d *Decoder) Str() string {
 		return ""
 	}
 	s := string(d.b[d.pos : d.pos+n])
+	if d.b[d.pos+n] != 0 || strings.IndexByte(s, 0) >= 0 {
+		d.fail() // strings end in, and never hold, a NUL
+		return ""
+	}
 	d.pos += n + 1
 	return s
 }
@@ -460,42 +467,20 @@ func (d *Decoder) Sig() string {
 		return ""
 	}
 	s := string(d.b[d.pos : d.pos+n])
+	if d.b[d.pos+n] != 0 || strings.IndexByte(s, 0) >= 0 {
+		d.fail() // strings end in, and never hold, a NUL
+		return ""
+	}
 	d.pos += n + 1
 	return s
 }
 
-// Variant reads a variant holding a string, object path, signature,
-// integer, boolean or another variant, and returns its value: a string,
-// uint32, int32, bool, or for a nested variant that variant's value.
+// Variant reads a variant and returns its value, as the Go types listed
+// with Decoder.Value; a variant in a variant gives the inner value.
 func (d *Decoder) Variant() (any, error) {
-	return d.variant(0)
-}
-
-func (d *Decoder) variant(depth int) (any, error) {
-	sig := d.Sig()
-	if d.Err != nil {
-		return nil, d.Err
+	v, err := d.value("v", 0)
+	if err == nil && d.Err != nil {
+		err = d.Err
 	}
-	if depth > 8 {
-		return nil, errors.New("d-bus: variants nested too deep")
-	}
-	switch sig {
-	case "s", "o":
-		return d.Str(), d.Err
-	case "g":
-		return d.Sig(), d.Err
-	case "u":
-		return d.U32(), d.Err
-	case "i":
-		return int32(d.U32()), d.Err
-	case "b":
-		return d.U32() != 0, d.Err
-	case "y":
-		return d.byte(), d.Err
-	case "d":
-		return d.F64(), d.Err
-	case "v":
-		return d.variant(depth + 1)
-	}
-	return nil, fmt.Errorf("d-bus: variant of type %q not supported", sig)
+	return v, err
 }

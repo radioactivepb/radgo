@@ -1,0 +1,292 @@
+//go:build unix
+
+package portal
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/sys/dbus"
+)
+
+func startBus(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("dbus-daemon"); err != nil {
+		t.Skip("no dbus-daemon")
+	}
+	sock := filepath.Join(t.TempDir(), "bus")
+	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
+	if err := daemon.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+sock)
+	for i := 0; ; i++ {
+		if c, err := dbus.Dial(); err == nil {
+			c.Close()
+			return
+		}
+		if i == 100 {
+			t.Fatal("dbus-daemon didn't come up")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// fakePortal implements enough of xdg-desktop-portal for the tests.
+type fakePortal struct {
+	t       *testing.T
+	bus     *dbus.Conn
+	v1      bool // Settings version 1: no ReadOne
+	mu      sync.Mutex
+	calls   []fakeCall
+	closed  []string // request paths closed by the client
+	scheme  uint32
+	pending map[string]bool
+}
+
+type fakeCall struct {
+	member, parent, title string
+	opts                  map[string]any
+}
+
+func newFakePortal(t *testing.T) *fakePortal {
+	bus, err := dbus.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakePortal{t: t, bus: bus, scheme: 1, pending: map[string]bool{}}
+	if _, err := bus.CallValues("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", false, busName, uint32(4)); err != nil {
+		t.Fatal(err)
+	}
+	owned := make(chan bool)
+	go f.serve(owned)
+	select {
+	case <-owned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("fake portal never owned its name")
+	}
+	t.Cleanup(func() { bus.Close() })
+	return f
+}
+
+func (f *fakePortal) serve(owned chan bool) {
+	for {
+		m, err := f.bus.Read()
+		if err != nil {
+			return
+		}
+		if m.Type == dbus.Signal && m.Member == "NameAcquired" {
+			if vs, _ := m.Values(); len(vs) == 1 && vs[0] == busName {
+				close(owned)
+			}
+			continue
+		}
+		if m.Type != dbus.MethodCall {
+			continue
+		}
+		vs, err := m.Values()
+		if err != nil {
+			f.bus.ReplyError(m, "org.freedesktop.DBus.Error.InvalidArgs")
+			continue
+		}
+		switch m.Iface + "." + m.Member {
+		case ifSettings + ".ReadOne", ifSettings + ".Read":
+			if f.v1 && m.Member == "ReadOne" {
+				f.bus.ReplyError(m, "org.freedesktop.DBus.Error.UnknownMethod")
+				continue
+			}
+			var v any
+			switch vs[0].(string) + " " + vs[1].(string) {
+			case "org.freedesktop.appearance color-scheme":
+				v = dbus.Variant{Sig: "u", Value: f.scheme}
+			case "org.freedesktop.appearance accent-color":
+				v = dbus.Variant{Sig: "(ddd)", Value: []any{0.25, 0.5, 1.0}}
+			case "org.freedesktop.appearance contrast":
+				v = dbus.Variant{Sig: "u", Value: uint32(1)}
+			default:
+				f.bus.ReplyError(m, "org.freedesktop.portal.Error.NotFound")
+				continue
+			}
+			if f.v1 {
+				v = dbus.Variant{Sig: "v", Value: v} // as old portals did
+			}
+			f.bus.ReplyValues(m, "v", v)
+		case ifFileChooser + ".OpenFile", ifFileChooser + ".SaveFile", "org.freedesktop.portal.OpenURI.OpenURI":
+			opts := vs[2].(map[string]any)
+			c := fakeCall{member: m.Member, parent: vs[0].(string), title: vs[1].(string), opts: opts}
+			f.mu.Lock()
+			f.calls = append(f.calls, c)
+			f.mu.Unlock()
+			sender := strings.ReplaceAll(strings.TrimPrefix(m.Sender, ":"), ".", "_")
+			handle := objPath + "/request/" + sender + "/" + opts["handle_token"].(string)
+			f.bus.ReplyValues(m, "o", handle)
+			switch c.title {
+			case "cancel":
+				f.bus.EmitValues(handle, ifRequest, "Response", "ua{sv}", uint32(1), map[string]any{})
+			case "hang":
+				f.mu.Lock()
+				f.pending[handle] = true
+				f.mu.Unlock()
+			default:
+				res := map[string]any{"uris": []string{"file:///tmp/a%20b.png", "file:///tmp/c.txt"}}
+				if cf, ok := opts["current_filter"]; ok {
+					res["current_filter"] = dbus.Variant{Sig: "(sa(us))", Value: cf}
+				}
+				f.bus.EmitValues(handle, ifRequest, "Response", "ua{sv}", uint32(0), res)
+			}
+		case ifRequest + ".Close":
+			f.mu.Lock()
+			f.closed = append(f.closed, m.Path)
+			f.mu.Unlock()
+		default:
+			f.bus.ReplyError(m, "org.freedesktop.DBus.Error.UnknownMethod")
+		}
+	}
+}
+
+func (f *fakePortal) lastCall() fakeCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls[len(f.calls)-1]
+}
+
+func TestSettings(t *testing.T) {
+	startBus(t)
+	f := newFakePortal(t)
+	p, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	ctx := context.Background()
+	if cs, err := p.ColorScheme(ctx); err != nil || cs != Dark {
+		t.Errorf("color scheme %v %v", cs, err)
+	}
+	if r, g, b, ok, err := p.AccentColor(ctx); err != nil || !ok || r != 0.25 || g != 0.5 || b != 1 {
+		t.Errorf("accent %v %v %v %v %v", r, g, b, ok, err)
+	}
+	if hc, err := p.HighContrast(ctx); err != nil || !hc {
+		t.Errorf("contrast %v %v", hc, err)
+	}
+	var e *Error
+	if _, err := p.Setting(ctx, "x", "y"); !errors.As(err, &e) || e.Name != "org.freedesktop.portal.Error.NotFound" {
+		t.Errorf("missing setting: %v", err)
+	}
+
+	got := make(chan ColorScheme, 1)
+	stop := p.WatchColorScheme(func(c ColorScheme) { got <- c })
+	f.bus.EmitValues(objPath, ifSettings, "SettingChanged", "ssv", "org.freedesktop.appearance", "color-scheme", dbus.Variant{Sig: "u", Value: uint32(2)})
+	select {
+	case c := <-got:
+		if c != Light {
+			t.Errorf("changed to %v", c)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no SettingChanged")
+	}
+	stop()
+
+	f.v1 = true
+	if cs, err := p.ColorScheme(ctx); err != nil || cs != Dark {
+		t.Errorf("v1 color scheme %v %v", cs, err)
+	}
+}
+
+func TestFileChooser(t *testing.T) {
+	startBus(t)
+	f := newFakePortal(t)
+	p, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	ctx := context.Background()
+	opts := FileOptions{
+		Parent: "wayland:abc", Title: "Open", AcceptLabel: "_Open", Folder: "/home/x",
+		Filters: []Filter{{Name: "Images", Patterns: []string{"*.png"}, MIMEs: []string{"image/jpeg"}}, {Name: "All", Patterns: []string{"*"}}},
+		Filter:  1,
+	}
+	r, err := p.OpenFile(ctx, opts, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(r.Paths, []string{"/tmp/a b.png", "/tmp/c.txt"}) || !r.HasFilter || r.Filter.Name != "All" {
+		t.Errorf("result %+v", r)
+	}
+	c := f.lastCall()
+	wantFilters := []any{
+		[]any{"Images", []any{[]any{uint32(0), "*.png"}, []any{uint32(1), "image/jpeg"}}},
+		[]any{"All", []any{[]any{uint32(0), "*"}}},
+	}
+	if c.member != "OpenFile" || c.parent != "wayland:abc" || c.title != "Open" || c.opts["multiple"] != true ||
+		c.opts["accept_label"] != "_Open" || !reflect.DeepEqual(c.opts["filters"], wantFilters) ||
+		!reflect.DeepEqual(c.opts["current_folder"], []byte("/home/x\x00")) {
+		t.Errorf("call %+v", c)
+	}
+
+	if _, err := p.OpenFolder(ctx, FileOptions{}); err != nil || f.lastCall().opts["directory"] != true {
+		t.Errorf("folder: %v %+v", err, f.lastCall())
+	}
+	if _, err := p.SaveFile(ctx, FileOptions{}, "new.txt", "/tmp/old.txt"); err != nil ||
+		f.lastCall().opts["current_name"] != "new.txt" || !reflect.DeepEqual(f.lastCall().opts["current_file"], []byte("/tmp/old.txt\x00")) {
+		t.Errorf("save: %v %+v", err, f.lastCall())
+	}
+	if _, err := p.OpenFile(ctx, FileOptions{Title: "cancel"}, false); err != ErrCancelled {
+		t.Errorf("cancel: %v", err)
+	}
+	// Ending the context closes the dialog.
+	cctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	if _, err := p.OpenFile(cctx, FileOptions{Title: "hang"}, false); err != context.DeadlineExceeded {
+		t.Errorf("hang: %v", err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	f.mu.Lock()
+	if len(f.closed) != 1 || !f.pending[f.closed[0]] {
+		t.Errorf("closed %v, pending %v", f.closed, f.pending)
+	}
+	f.mu.Unlock()
+
+	if err := p.OpenURI(ctx, "", "https://example.com/", true); err != nil || f.lastCall().title != "https://example.com/" || f.lastCall().opts["ask"] != true {
+		t.Errorf("open uri: %v %+v", err, f.lastCall())
+	}
+	if err := p.OpenURI(ctx, "", "FILE:///etc/passwd", false); err == nil {
+		t.Error("file URI opened")
+	}
+
+	// Many goroutines at once.
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := p.OpenFile(ctx, FileOptions{}, false); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestUnavailable(t *testing.T) {
+	startBus(t)
+	p, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.ColorScheme(context.Background()); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("no portal: %v", err)
+	}
+	p.Close()
+	if _, err := p.ColorScheme(context.Background()); err != ErrClosed {
+		t.Errorf("after close: %v", err)
+	}
+}

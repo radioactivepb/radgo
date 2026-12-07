@@ -117,7 +117,8 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 | Package | Platform | What it does |
 |---|---|---|
 | `sys/memfd` | Linux | Anonymous memory files (`memfd_create`) mapped into the process, for sharing pages with another process such as a Wayland compositor. |
-| `sys/dbus` | Unix | Minimal D-Bus client: authenticate, call methods, emit and receive signals, answer calls. Bodies are built by hand, not by reflection. |
+| `sys/dbus` | Unix | Small D-Bus client: authenticate, call methods, emit and receive signals, answer calls. Bodies of any type (arrays, dictionaries, structs, variants) are written and read through a fixed table of Go types (`Msg.Values`, `Message.Values`), or by hand with `Msg` and `Decoder`; no reflection. |
+| `sys/portal` | Unix | XDG desktop portal client: native file open/save/folder dialogs, appearance settings (dark mode, accent colour, contrast) with change notifications, and opening URIs in the user's default application. |
 | `sys/ffi` | macOS | Calls C functions in system libraries without cgo. It compiles and links for arm64 and amd64 but **has not yet been run on a Mac**. |
 
 ### internal
@@ -318,6 +319,27 @@ bus.Call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
 		m.Array(8, func() {}) // hints
 		m.U32(5000)           // timeout in ms
 	}, true)
+
+// Or with values (a{sv} is map[string]any; see dbus.Decoder.Value for the table):
+bus.CallValues("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+	"org.freedesktop.Notifications", "Notify", "susssasa{sv}i", true,
+	"radlib-go", uint32(0), "", "Build finished", "All tests pass.",
+	[]string{}, map[string]any{"urgency": byte(1)}, int32(5000))
+```
+
+### Desktop portal
+
+```go
+p, err := portal.Open()
+defer p.Close()
+dark, _ := p.ColorScheme(ctx) // portal.Dark, portal.Light or portal.NoPreference
+stop := p.WatchColorScheme(func(c portal.ColorScheme) { /* restyle */ })
+res, err := p.OpenFile(ctx, portal.FileOptions{
+	Title:   "Open image",
+	Filters: []portal.Filter{{Name: "Images", MIMEs: []string{"image/*"}}},
+}, false)
+if err == portal.ErrCancelled { /* the user closed the dialog */ }
+fmt.Println(res.Paths)
 ```
 
 ### Shared memory
@@ -359,6 +381,8 @@ package stops and returns an error instead.
 - **`compress/brotli`** and **`compress/zstd`** do not limit output size.
   `Decode` returns everything in memory; use `NewReader` and stop reading
   when you have enough.
+- **`sys/dbus`** reads messages up to 1 MB and nests arrays, structs and
+  variants at most 64 deep together.
 
 ## Known gaps
 
@@ -370,6 +394,7 @@ package stops and returns an error instead.
   dynamic table. `net/ssh` is a client only and has no port forwarding.
 - `compress/*` are decoders only.
 - `sys/ffi` has never run on real hardware.
+- `sys/dbus` cannot pass file descriptors, so `sys/portal` lacks the portal calls that take one (OpenURI.OpenFile, OpenDirectory). `sys/portal` has been tested against a fake portal on a private bus, not yet against xdg-desktop-portal itself.
 
 [PLAN.md](PLAN.md) tracks what comes next: APNG, ICC colour management,
 OpenType shaping and colour glyph tables.
@@ -389,6 +414,7 @@ How each area was verified beyond its unit tests:
 | Area | Checked against |
 |---|---|
 | `unicode/norm`, `segment`, `linebreak`, `bidi` | The official Unicode 17 conformance files (NormalizationTest, GraphemeBreakTest, WordBreakTest, SentenceBreakTest, LineBreakTest, BidiTest, BidiCharacterTest), zero failures. |
+| `sys/dbus` | dbus-daemon's own validation of every value type in one message; GLib's encodings (`gdbus emit`) decoded; fuzzed decode/re-encode. |
 | `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
 | `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
 | `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. The bytecode matcher that replaced the recursive one agrees with it on 1.7 million further random cases. |

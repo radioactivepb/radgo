@@ -44,6 +44,6 @@ func TestDecodeVariant(t *testing.T) {
 	}
 	d = &Decoder{b: []byte{2, 'a', 's', 0}, bo: binary.LittleEndian}
 	if _, err := d.Variant(); err == nil {
-		t.Error("array variant accepted")
+		t.Error("array variant without its length accepted")
 	}
 }

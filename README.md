@@ -50,6 +50,9 @@ Packages are grouped by domain. Nothing lives at the top level.
 
 ### net
 
+HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
+`crypto/tls`); the packages here add what it lacks and plug into it.
+
 | Package | What it does |
 |---|---|
 | `net/url` | The WHATWG URL Standard: the parser, serializer and setters browsers use, and `application/x-www-form-urlencoded`. Not the same as the standard library's RFC 3986 `net/url`. |
@@ -57,11 +60,18 @@ Packages are grouped by domain. Nothing lives at the top level.
 | `net/punycode` | Punycode (RFC 3492). |
 | `net/psl` | Public Suffix List: public suffix and registrable domain (eTLD+1). The list is embedded. |
 | `net/mimesniff` | The WHATWG MIME Sniffing Standard: MIME type parsing and content sniffing. |
-| `net/dnsmsg` | Builds DNS queries and parses answers, enough for a stub resolver such as DNS-over-HTTPS. |
+| `net/dnsmsg` | Builds DNS queries (with EDNS padding) and parses answers, including HTTPS/SVCB and TXT records and the SOA used for negative caching. |
+| `net/doh` | DNS-over-HTTPS resolver (RFC 8484) with a TTL cache, A/AAAA and HTTPS-record lookups (ALPN, port, address hints, ECH keys), and a `*net.Resolver` adapter so `net/http` resolves over HTTPS. |
 | `net/hpack` | HPACK header compression for HTTP/2 (RFC 7541), and the integer and Huffman primitives QPACK shares. |
 | `net/qpack` | QPACK field sections for HTTP/3 (RFC 9204), static table only. |
 | `net/quic` | QUIC version 1 client (RFC 9000, 9001, 9002) on the standard library's `crypto/tls` QUIC support. |
-| `net/http3` | HTTP/3 client (RFC 9114) over `net/quic`. Header order is preserved both ways. |
+| `net/http3` | HTTP/3 client (RFC 9114) over `net/quic`. Header order is preserved both ways. `Transport` is an `http.RoundTripper`, and `AltSvcTransport` upgrades origins to HTTP/3 when they advertise it and falls back when UDP is blocked. |
+| `net/altsvc` | Alt-Svc (RFC 7838) parsing and a per-origin cache with browser-style backoff for broken alternatives. |
+| `net/websocket` | WebSocket client (RFC 6455) with permessage-deflate (RFC 7692), over any `net/http` transport. |
+| `net/cookiejar` | RFC 6265bis cookie jar: SameSite, `__Secure-`/`__Host-` prefixes, partitioned cookies (CHIPS), eviction limits, save and load. Implements `http.CookieJar`. |
+| `net/httpcache` | Private HTTP cache (RFC 9111) as an `http.RoundTripper`: validation, Vary, stale-while-revalidate and stale-if-error, Fetch cache modes, memory and disk stores. |
+| `net/dataurl` | The Fetch Standard's `data:` URL processor and forgiving-base64. |
+| `net/bloburl` | A blob URL store (File API): mint, resolve and revoke `blob:` URLs. |
 | `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
 | `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |

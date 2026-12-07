@@ -18,6 +18,8 @@ files=(
   auxiliary/SentenceBreakProperty.txt auxiliary/GraphemeBreakTest.txt
   auxiliary/WordBreakTest.txt auxiliary/SentenceBreakTest.txt
   auxiliary/LineBreakTest.txt emoji/emoji-data.txt
+  CaseFolding.txt SpecialCasing.txt ScriptExtensions.txt PropertyValueAliases.txt
+  PropertyAliases.txt extracted/DerivedBinaryProperties.txt
   emoji/emoji-variation-sequences.txt
 )
 for f in "${files[@]}"; do
@@ -25,5 +27,8 @@ for f in "${files[@]}"; do
 done
 for f in IdnaMappingTable.txt IdnaTestV2.txt; do
   curl -fsSL -o "$dir/$f" "$base/idna/$ver/$f"
+done
+for f in emoji-sequences.txt emoji-zwj-sequences.txt; do
+  curl -fsSL -o "$dir/$f" "$base/emoji/${ver%.0}/$f"
 done
 echo "Unicode $ver data in $dir"

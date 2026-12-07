@@ -31,3 +31,11 @@ func Example() {
 	// 70 5 1260
 	// 6 glyphs without ligatures
 }
+
+func ExampleScriptOf() {
+	for _, r := range "aب1́" {
+		fmt.Print(shape.ScriptOf(r), " ")
+	}
+	fmt.Println(shape.ScriptDirection("Arab") == shape.RTL)
+	// Output: Latn Arab Zyyy Zinh true
+}

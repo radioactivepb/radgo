@@ -1,0 +1,548 @@
+package sevenzip
+
+import (
+	"bufio"
+	"bytes"
+	"compress/bzip2"
+	"compress/flate"
+	"encoding/binary"
+	"fmt"
+	"hash"
+	"hash/crc32"
+	"io"
+	"io/fs"
+	"os"
+	"time"
+
+	"git.radon.win/radon/radlib-go/compress/bcj"
+	"git.radon.win/radon/radlib-go/compress/deflate64"
+	"git.radon.win/radon/radlib-go/compress/lzma"
+)
+
+// File is one entry of an archive.
+type File struct {
+	Name     string
+	Size     uint64
+	Modified time.Time // zero if not stored
+	Created  time.Time
+	Accessed time.Time
+	// Attributes are the Windows file attributes; the high 16 bits hold
+	// Unix mode bits when the archive was made by p7zip or 7-Zip on Unix
+	// (bit 15 set).
+	Attributes uint32
+	CRC32      uint32
+	HasCRC     bool
+	IsDir      bool
+	IsAnti     bool // an "anti" item: marks a deletion in an update archive
+
+	r      *Reader
+	folder int    // -1 for files without data
+	offset uint64 // offset of the file's data within its folder's output
+}
+
+// Mode returns the file's mode bits, from Unix attributes when present.
+func (f *File) Mode() fs.FileMode {
+	var m fs.FileMode
+	if f.Attributes&0x8000 != 0 {
+		unix := f.Attributes >> 16
+		m = fs.FileMode(unix & 0o777)
+		switch unix & 0o170000 {
+		case 0o040000:
+			m |= fs.ModeDir
+		case 0o120000:
+			m |= fs.ModeSymlink
+		}
+	} else if f.IsDir {
+		m = fs.ModeDir | 0o755
+	} else {
+		m = 0o644
+		if f.Attributes&1 != 0 { // read-only
+			m = 0o444
+		}
+	}
+	if f.IsDir {
+		m |= fs.ModeDir
+	}
+	return m
+}
+
+// Reader reads a 7z archive.
+type Reader struct {
+	File []*File
+
+	ra       io.ReaderAt
+	password string
+	s        *streams
+	dataPos  int64 // absolute offset of the first pack stream
+	packOff  []int64
+
+	// Cached decoder for the folder read most recently, so that reading
+	// the files of a solid folder in order decodes it once.
+	cacheFolder int
+	cacheReader io.Reader
+	cachePos    uint64
+	closer      io.Closer
+}
+
+// OpenReader opens the archive at path. password may be empty.
+func OpenReader(path, password string) (*Reader, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	r, err := NewReader(f, st.Size(), password)
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	r.closer = f
+	return r, nil
+}
+
+// Close closes the file opened by OpenReader.
+func (r *Reader) Close() error {
+	if r.closer != nil {
+		return r.closer.Close()
+	}
+	return nil
+}
+
+// NewReader reads the archive's header from ra, which holds size bytes.
+// The password is needed when the header or any file is encrypted.
+func NewReader(ra io.ReaderAt, size int64, password string) (*Reader, error) {
+	var sh [32]byte
+	if _, err := ra.ReadAt(sh[:], 0); err != nil {
+		return nil, ErrFormat
+	}
+	if !bytes.Equal(sh[:6], signature) || sh[6] != 0 {
+		return nil, ErrFormat
+	}
+	if crc32.ChecksumIEEE(sh[12:32]) != binary.LittleEndian.Uint32(sh[8:]) {
+		return nil, ErrFormat
+	}
+	nextOff := binary.LittleEndian.Uint64(sh[12:])
+	nextSize := binary.LittleEndian.Uint64(sh[20:])
+	nextCRC := binary.LittleEndian.Uint32(sh[28:])
+	r := &Reader{ra: ra, password: password, dataPos: 32, cacheFolder: -1}
+	if nextSize == 0 {
+		return r, nil // empty archive
+	}
+	if nextOff > uint64(size) || nextSize > uint64(size)-32-nextOff || nextSize > 1<<30 {
+		return nil, ErrFormat
+	}
+	hdr := make([]byte, nextSize)
+	if _, err := ra.ReadAt(hdr, int64(32+nextOff)); err != nil {
+		return nil, ErrFormat
+	}
+	if err := checkCRC(hdr, nextCRC); err != nil {
+		return nil, err
+	}
+	for depth := 0; ; depth++ {
+		p := &buf{b: hdr}
+		id := p.byte()
+		if id == idHeader {
+			if err := r.parseHeader(p, size); err != nil {
+				return nil, err
+			}
+			return r, nil
+		}
+		if id != idEncodedHeader || depth > 4 {
+			return nil, ErrFormat
+		}
+		// The header is itself packed (and maybe encrypted).
+		s := p.streamsInfo()
+		if p.err != nil || len(s.folders) == 0 {
+			return nil, ErrFormat
+		}
+		if err := r.setStreams(s, size); err != nil {
+			return nil, err
+		}
+		f := &s.folders[0]
+		if f.unpackSize() > 1<<30 {
+			return nil, ErrFormat
+		}
+		rd, err := r.folderReader(0)
+		if err != nil {
+			return nil, err
+		}
+		hdr, err = io.ReadAll(io.LimitReader(rd, int64(f.unpackSize())))
+		if err != nil {
+			return nil, r.decodeErr(err)
+		}
+		if uint64(len(hdr)) != f.unpackSize() {
+			return nil, ErrFormat
+		}
+		if f.hasCRC && crc32.ChecksumIEEE(hdr) != f.crc {
+			if r.encrypted(0) {
+				return nil, ErrPassword
+			}
+			return nil, ErrChecksum
+		}
+	}
+}
+
+// setStreams records pack stream offsets after checking they fit.
+func (r *Reader) setStreams(s *streams, size int64) error {
+	r.s = s
+	r.packOff = make([]int64, len(s.packSizes))
+	off := uint64(32) + s.packPos
+	for i, n := range s.packSizes {
+		if off > uint64(size) || n > uint64(size)-off {
+			return ErrFormat
+		}
+		r.packOff[i] = int64(off)
+		off += n
+	}
+	for _, f := range s.folders {
+		if f.firstPack+len(f.packed) > len(s.packSizes) {
+			return ErrFormat
+		}
+		if len(f.unpackSizes) != f.numOut {
+			return ErrFormat
+		}
+	}
+	r.cacheFolder, r.cacheReader = -1, nil
+	return nil
+}
+
+func (r *Reader) parseHeader(p *buf, size int64) error {
+	s := &streams{}
+	var files []fileInfo
+	for {
+		id := p.byte()
+		if p.err != nil {
+			return ErrFormat
+		}
+		switch id {
+		case idEnd:
+			return r.build(s, files, size)
+		case idArchiveProperties:
+			for {
+				t := p.byte()
+				if t == 0 || p.err != nil {
+					break
+				}
+				p.skipProperty()
+			}
+		case idAdditionalStreams:
+			p.streamsInfo()
+		case idMainStreamsInfo:
+			s = p.streamsInfo()
+		case idFilesInfo:
+			files = p.filesInfo()
+		default:
+			return ErrFormat
+		}
+		if p.err != nil {
+			return ErrFormat
+		}
+	}
+}
+
+func (r *Reader) build(s *streams, files []fileInfo, size int64) error {
+	if err := r.setStreams(s, size); err != nil {
+		return err
+	}
+	folder, sub, inFolder := 0, 0, 0
+	var off uint64
+	for _, fi := range files {
+		f := &File{
+			Name: fi.name, Modified: fi.mtime, Created: fi.ctime, Accessed: fi.atime,
+			Attributes: fi.attrib, IsDir: fi.isDir, IsAnti: fi.isAnti, r: r, folder: -1,
+		}
+		if fi.hasAttrib && fi.attrib&0x10 != 0 {
+			f.IsDir = true
+		}
+		if fi.hasStream {
+			for folder < len(s.folders) && inFolder >= s.numSub[folder] {
+				folder++
+				inFolder = 0
+				off = 0
+			}
+			if folder >= len(s.folders) || sub >= len(s.subSizes) {
+				return ErrFormat
+			}
+			f.folder = folder
+			f.offset = off
+			f.Size = s.subSizes[sub]
+			f.CRC32, f.HasCRC = s.subCRC[sub], s.subHasCRC[sub]
+			off += f.Size
+			sub++
+			inFolder++
+		}
+		r.File = append(r.File, f)
+	}
+	return nil
+}
+
+func (r *Reader) encrypted(folder int) bool {
+	for _, c := range r.s.folders[folder].coders {
+		if string(c.id) == "\x06\xf1\x07\x01" {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Reader) decodeErr(err error) error {
+	if err == lzma.ErrCorrupt || err == io.ErrUnexpectedEOF {
+		return fmt.Errorf("sevenzip: corrupt data: %w", err)
+	}
+	return err
+}
+
+// folderReader returns a reader for folder fi's main output.
+func (r *Reader) folderReader(fi int) (io.Reader, error) {
+	f := &r.s.folders[fi]
+	return r.outStream(f, f.mainOut(), 0)
+}
+
+// outStream builds a reader for out stream o of folder f.
+func (r *Reader) outStream(f *folder, o int, depth int) (io.Reader, error) {
+	if depth > 32 {
+		return nil, ErrFormat
+	}
+	ci := -1
+	for i, c := range f.coders {
+		if o >= c.firstOut && o < c.firstOut+c.numOut {
+			ci = i
+			break
+		}
+	}
+	if ci < 0 {
+		return nil, ErrFormat
+	}
+	c := &f.coders[ci]
+	if c.numOut != 1 {
+		return nil, fmt.Errorf("sevenzip: unsupported coder with %d outputs", c.numOut)
+	}
+	ins := make([]io.Reader, c.numIn)
+	for k := range ins {
+		in := c.firstIn + k
+		var src io.Reader
+		for _, b := range f.binds {
+			if b.in == in {
+				s, err := r.outStream(f, b.out, depth+1)
+				if err != nil {
+					return nil, err
+				}
+				src = s
+				break
+			}
+		}
+		if src == nil {
+			for j, pi := range f.packed {
+				if pi == in {
+					idx := f.firstPack + j
+					src = io.NewSectionReader(r.ra, r.packOff[idx], int64(r.s.packSizes[idx]))
+					break
+				}
+			}
+		}
+		if src == nil {
+			return nil, ErrFormat
+		}
+		ins[k] = src
+	}
+	return r.newCoder(c, ins, f.unpackSizes[o])
+}
+
+func (r *Reader) newCoder(c *coder, in []io.Reader, size uint64) (io.Reader, error) {
+	id := string(c.id)
+	one := func() (io.Reader, error) {
+		if len(in) != 1 {
+			return nil, ErrFormat
+		}
+		return in[0], nil
+	}
+	var out io.Reader
+	switch id {
+	case "\x00": // Copy
+		src, err := one()
+		if err != nil {
+			return nil, err
+		}
+		out = src
+	case "\x03\x01\x01": // LZMA
+		src, err := one()
+		if err != nil {
+			return nil, err
+		}
+		if len(c.props) < 5 {
+			return nil, ErrFormat
+		}
+		d := int(c.props[0])
+		if d >= 225 {
+			return nil, ErrFormat
+		}
+		p := lzma.Props{LC: d % 9, LP: d / 9 % 5, PB: d / 45, DictSize: binary.LittleEndian.Uint32(c.props[1:])}
+		z, err := lzma.NewRawReader(bufio.NewReaderSize(src, 64<<10), p, int64(size))
+		if err != nil {
+			return nil, err
+		}
+		out = z
+	case "\x21": // LZMA2
+		src, err := one()
+		if err != nil {
+			return nil, err
+		}
+		if len(c.props) < 1 {
+			return nil, ErrFormat
+		}
+		dict, err := lzma.DictSize2(c.props[0])
+		if err != nil {
+			return nil, ErrFormat
+		}
+		out = lzma.NewReader2(bufio.NewReaderSize(src, 64<<10), dict)
+	case "\x04\x01\x08": // Deflate
+		src, err := one()
+		if err != nil {
+			return nil, err
+		}
+		out = flate.NewReader(bufio.NewReader(src))
+	case "\x04\x01\x09": // Deflate64
+		src, err := one()
+		if err != nil {
+			return nil, err
+		}
+		out = deflate64.NewReader(src)
+	case "\x04\x02\x02": // BZip2
+		src, err := one()
+		if err != nil {
+			return nil, err
+		}
+		out = bzip2.NewReader(bufio.NewReader(src))
+	case "\x03": // Delta
+		src, err := one()
+		if err != nil {
+			return nil, err
+		}
+		dist := 1
+		if len(c.props) > 0 {
+			dist = int(c.props[0]) + 1
+		}
+		out, err = bcj.NewDeltaReader(src, dist)
+		if err != nil {
+			return nil, err
+		}
+	case "\x03\x03\x01\x03", "\x03\x03\x02\x05", "\x03\x03\x04\x01", "\x03\x03\x05\x01",
+		"\x03\x03\x07\x01", "\x03\x03\x08\x05", "\x0a":
+		src, err := one()
+		if err != nil {
+			return nil, err
+		}
+		kind := map[string]bcj.Kind{
+			"\x03\x03\x01\x03": bcj.X86, "\x03\x03\x02\x05": bcj.PowerPC, "\x03\x03\x04\x01": bcj.IA64,
+			"\x03\x03\x05\x01": bcj.ARM, "\x03\x03\x07\x01": bcj.ARMThumb, "\x03\x03\x08\x05": bcj.SPARC,
+			"\x0a": bcj.ARM64,
+		}[id]
+		var start uint32
+		if len(c.props) >= 4 {
+			start = binary.LittleEndian.Uint32(c.props)
+		}
+		out, err = bcj.NewReader(src, kind, start)
+		if err != nil {
+			return nil, err
+		}
+	case "\x03\x03\x01\x1b": // BCJ2
+		if len(in) != 4 {
+			return nil, ErrFormat
+		}
+		out = newBCJ2(in, size)
+	case "\x06\xf1\x07\x01": // AES-256 + SHA-256
+		src, err := one()
+		if err != nil {
+			return nil, err
+		}
+		if r.password == "" {
+			return nil, ErrNeedPass
+		}
+		out, err = newAESReader(src, c.props, r.password)
+		if err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("sevenzip: unsupported method %s", methodName(c.id))
+	}
+	return io.LimitReader(out, int64(size)), nil
+}
+
+// Open returns a reader for the file's contents. It verifies the CRC at
+// the end. Reading the files of a solid archive in order is fast; other
+// orders decode the folder from its start each time.
+func (f *File) Open() (io.ReadCloser, error) {
+	if f.folder < 0 {
+		return io.NopCloser(bytes.NewReader(nil)), nil
+	}
+	r := f.r
+	if r.cacheFolder != f.folder || r.cacheReader == nil || r.cachePos > f.offset {
+		rd, err := r.folderReader(f.folder)
+		if err != nil {
+			return nil, err
+		}
+		r.cacheFolder, r.cacheReader, r.cachePos = f.folder, rd, 0
+	}
+	if skip := f.offset - r.cachePos; skip > 0 {
+		n, err := io.CopyN(io.Discard, r.cacheReader, int64(skip))
+		r.cachePos += uint64(n)
+		if err != nil {
+			r.cacheReader = nil
+			return nil, r.wrapErr(f, err)
+		}
+	}
+	return &fileReader{f: f, rd: r.cacheReader, left: f.Size, crc: crc32.NewIEEE()}, nil
+}
+
+func (r *Reader) wrapErr(f *File, err error) error {
+	if err == io.EOF {
+		err = io.ErrUnexpectedEOF
+	}
+	if r.encrypted(f.folder) {
+		return fmt.Errorf("%w (%v)", ErrPassword, err)
+	}
+	return r.decodeErr(err)
+}
+
+type fileReader struct {
+	f    *File
+	rd   io.Reader
+	left uint64
+	crc  hash.Hash32
+	err  error
+}
+
+func (z *fileReader) Read(p []byte) (int, error) {
+	if z.err != nil {
+		return 0, z.err
+	}
+	if z.left == 0 {
+		z.err = io.EOF
+		if z.f.HasCRC && z.crc.Sum32() != z.f.CRC32 {
+			z.err = ErrChecksum
+			if z.f.r.encrypted(z.f.folder) {
+				z.err = ErrPassword
+			}
+		}
+		return 0, z.err
+	}
+	if uint64(len(p)) > z.left {
+		p = p[:z.left]
+	}
+	n, err := z.rd.Read(p)
+	z.crc.Write(p[:n])
+	z.left -= uint64(n)
+	z.f.r.cachePos += uint64(n)
+	if err != nil && (err != io.EOF || z.left > 0) {
+		z.f.r.cacheReader = nil
+		z.err = z.f.r.wrapErr(z.f, err)
+		return n, z.err
+	}
+	return n, nil
+}
+
+func (z *fileReader) Close() error { return nil }

@@ -1,0 +1,61 @@
+# radlib-go
+
+A general-purpose Go library written from scratch. Every package depends on
+the Go standard library and on other radlib-go packages, and on nothing else.
+
+```
+go get git.radon.win/radon/radlib-go
+```
+
+The repository is private. Set `GOPRIVATE=git.radon.win` and give git
+credentials for the host (for example a `~/.netrc` entry) before `go get`.
+It needs Go 1.24 or newer.
+
+## Rules
+
+These hold for every package and are checked before each push.
+
+- **No cgo.** Everything builds with `CGO_ENABLED=0`.
+- **No external dependencies.** `go.mod` has no `require` lines.
+- **General purpose only.** Code specific to one program lives in that
+  program. [radui-go](https://git.radon.win/radon/radui-go) (the UI toolkit)
+  and niton (the browser engines) import this module; nothing here knows
+  about them.
+- **Hostile input is expected.** Parsers and decoders return errors on
+  malformed input and never panic. Work and stack use are bounded where an
+  input could otherwise make them explode (see [Limits](#limits)).
+- **Conformance over cleverness.** Where a standard publishes a test suite,
+  the package passes all of it, and the suite is in the package's tests.
+
+## Packages
+
+Packages are grouped by domain. Nothing lives at the top level.
+
+### compress
+
+| Package | What it does |
+|---|---|
+| `compress/brotli` | Brotli decoder (RFC 7932). `Decode` and a streaming `NewReader`. |
+| `compress/zstd` | Zstandard decoder (RFC 8878). No dictionaries. |
+
+### crypto
+
+| Package | What it does |
+|---|---|
+| `crypto/chacha20poly1305` | ChaCha20 and the ChaCha20-Poly1305 AEAD (RFC 8439) as a `cipher.AEAD`, plus raw `XORKeyStream` and `Poly1305` for protocols such as SSH that use them separately. |
+| `crypto/md4` | MD4 (RFC 1320). Broken; here only because NTLM needs it. |
+| `crypto/ocsp` | Parses and verifies OCSP responses (RFC 6960), such as stapled ones. |
+| `crypto/pkcs8` | Decrypts password-protected private keys: PKCS#8 PBES2 (PBKDF2 with AES-CBC or 3DES-CBC) and legacy OpenSSL PEM encryption. scrypt and PBES1 are rejected with a clear error. |
+| `crypto/pkcs12` | Reads `.p12`/`.pfx` files: key, certificate and CA chain, in both the OpenSSL 3 layout and the legacy 3DES/RC2 one. |
+
+### net
+
+| Package | What it does |
+|---|---|
+| `net/url` | The WHATWG URL Standard: the parser, serializer and setters browsers use, and `application/x-www-form-urlencoded`. Not the same as the standard library's RFC 3986 `net/url`. |
+| `net/idna` | UTS #46 internationalized domain names, with `Lookup` and `WHATWG` profiles. |
+| `net/punycode` | Punycode (RFC 3492). |
+| `net/psl` | Public Suffix List: public suffix and registrable domain (eTLD+1). The list is embedded. |
+| `net/mimesniff` | The WHATWG MIME Sniffing Standard: MIME type parsing and content sniffing. |
+| `net/dnsmsg` | Builds DNS queries and parses answers, enough for a stub resolver such as DNS-over-HTTPS. |
+| `net/hpack` | HPACK header compression for HTTP/2 (RFC 7541), and the integer and Huffman primitives QPACK 

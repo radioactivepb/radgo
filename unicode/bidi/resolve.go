@@ -115,6 +115,28 @@ func (r *Result) index(off int) int {
 	return lo
 }
 
+// paraOf returns the paragraph holding code point i, or the first one
+// when none does. Laying out a document asks this once per line, so it is
+// a binary search.
+func (r *Result) paraOf(i int) Paragraph {
+	lo, hi := 0, len(r.paras)
+	for lo < hi {
+		m := (lo + hi) / 2
+		if r.paras[m].end <= i {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	switch {
+	case lo < len(r.paras) && i >= r.paras[lo].first:
+		return r.paras[lo]
+	case len(r.paras) > 0:
+		return r.paras[0]
+	}
+	return Paragraph{}
+}
+
 // VisualRuns returns the runs of the line occupying bytes [start, end) in
 // visual (left-to-right display) order, applying rules L1 and L2. A line
 // may not span paragraphs; a line that does is clipped to the paragraph
@@ -125,13 +147,7 @@ func (r *Result) VisualRuns(start, end int) []Run {
 	if a >= b {
 		return nil
 	}
-	para := r.paras[0]
-	for _, p := range r.paras {
-		if a >= p.first && a < p.end {
-			para = p
-			break
-		}
-	}
+	para := r.paraOf(a)
 	b = min(b, para.end)
 	lv := lineLevels(r.initial, r.levels, para.Level, a, b)
 	order := reorder(lv)
@@ -159,13 +175,7 @@ func (r *Result) VisualRuns(start, end int) []Run {
 // paragraph containing first, after rule L1, and their visual order
 // (indices relative to first) after rule L2.
 func (r *Result) LineLevels(first, end int) (levels []uint8, order []int) {
-	para := r.paras[0]
-	for _, p := range r.paras {
-		if first >= p.first && first < p.end {
-			para = p
-			break
-		}
-	}
+	para := r.paraOf(first)
 	end = min(end, para.end)
 	levels = lineLevels(r.initial, r.levels, para.Level, first, end)
 	return levels, reorder(levels)

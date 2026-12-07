@@ -254,7 +254,16 @@ type Decoder struct {
 	maxSize   int // current table size limit
 	allowed   int // limit we advertised (SETTINGS_HEADER_TABLE_SIZE)
 	MaxString int // longest string accepted (0 = 16 MiB)
+	// MaxListSize bounds the decoded list, counted as in RFC 7541 4.1
+	// (name + value + 32 per field). 0 means no limit. Past it, Decode
+	// keeps decoding so the dynamic table stays in sync, drops the rest of
+	// the fields and returns ErrListTooLarge with the fields it kept.
+	MaxListSize int
 }
+
+// ErrListTooLarge is returned by Decode when a block decodes to more than
+// MaxListSize. The decoder is still usable.
+var ErrListTooLarge = errors.New("hpack: header list too large")
 
 // NewDecoder returns a Decoder whose table may grow to maxSize bytes.
 func NewDecoder(maxSize int) *Decoder {
@@ -296,6 +305,18 @@ func (d *Decoder) Decode(p []byte) ([]HeaderField, error) {
 		maxStr = 16 << 20
 	}
 	var out []HeaderField
+	listSize, over := 0, false
+	emit := func(f HeaderField) {
+		if over {
+			return
+		}
+		listSize += f.Size()
+		if d.MaxListSize > 0 && listSize > d.MaxListSize {
+			over = true
+			return
+		}
+		out = append(out, f)
+	}
 	for len(p) > 0 {
 		b := p[0]
 		var err error
@@ -309,13 +330,13 @@ func (d *Decoder) Decode(p []byte) ([]HeaderField, error) {
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, f)
+			emit(f)
 		case b&0xe0 == 0x20: // table size update
 			var v uint64
 			if v, p, err = ReadInt(p, 5); err != nil {
 				return nil, err
 			}
-			if len(out) > 0 {
+			if len(out) > 0 || over {
 				// RFC 7541 4.2: only at the beginning of a header block
 				return nil, errors.New("hpack: table size update after a header field")
 			}
@@ -352,8 +373,11 @@ func (d *Decoder) Decode(p []byte) ([]HeaderField, error) {
 			if index {
 				d.insert(f)
 			}
-			out = append(out, f)
+			emit(f)
 		}
+	}
+	if over {
+		return out, ErrListTooLarge
 	}
 	return out, nil
 }

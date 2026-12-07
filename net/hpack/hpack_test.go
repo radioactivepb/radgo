@@ -2,6 +2,7 @@ package hpack
 
 import (
 	"encoding/hex"
+	"strings"
 	"testing"
 )
 
@@ -65,5 +66,29 @@ func TestEncodeRoundTrip(t *testing.T) {
 		if got[i] != fields[i] {
 			t.Fatal(got[i])
 		}
+	}
+}
+
+func TestMaxListSize(t *testing.T) {
+	// One literal with incremental indexing, then many references to it.
+	e := NewEncoder()
+	blk := e.AppendField(nil, HeaderField{Name: "x-big", Value: strings.Repeat("v", 1000)}, false)
+	blk[0] |= 0x40 // literal with incremental indexing, new name
+	blk = append([]byte{}, blk...)
+	for i := 0; i < 100; i++ {
+		blk = append(blk, 0x80|62) // first dynamic entry
+	}
+	d := NewDecoder(4096)
+	d.MaxListSize = 10000
+	fields, err := d.Decode(blk)
+	if err != ErrListTooLarge {
+		t.Fatalf("got %v", err)
+	}
+	if len(fields) != 9 {
+		t.Fatalf("kept %d fields", len(fields))
+	}
+	// The table stayed in sync.
+	if f, err := d.Decode([]byte{0x80 | 62}); err != nil || len(f) != 1 || f[0].Name != "x-big" {
+		t.Fatalf("%v %v", f, err)
 	}
 }

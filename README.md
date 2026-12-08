@@ -122,6 +122,16 @@ are embedded (about 3 MB compressed across the packages).
 | `intl/collate` | `Intl.Collator`: a port of ICU 78.3 collation (root table, rule parser, tailoring builder, CLDR locale tailorings and `-u-co` types such as `phonebk`, `pinyin`, `stroke`, `trad`), with every option (`usage`, `sensitivity`, `ignorePunctuation`, `numeric`, `caseFirst`, `collation`) and V8's `resolvedOptions`. `NewRules` builds a collator from ICU tailoring rule syntax. |
 | `intl/message` | ICU MessageFormat (v1, apostrophe mode DOUBLE_OPTIONAL): `{arg}`, number, date and time arguments (styles, `::` skeletons for numbers and dates, simple DecimalFormat patterns), plural with offset and `=N`, selectordinal, select, nested messages, `#`. `Formatter` per locale over `intl/plural`, `intl/number` and `intl/datetime`; `Catalog` and `Printer` for translated messages with locale fallback, JSON loading (embed.FS friendly) and a list of untranslated keys. Not supported: choice, spellout, ordinal, duration, MessageFormat 2. |
 
+### doc
+
+Document formats. Each package reads files from untrusted sources without
+panicking and is checked against the reference implementation named in
+[Testing](#testing).
+
+| Package | What it does |
+|---|---|
+| `doc/pdf` | PDF reader: objects, cross-reference tables and streams, object streams, incremental updates, repair of broken files, the standard security handler (RC4, AES-128, AES-256; user and owner passwords), stream filters, the page tree, annotation appearances and fonts (standard, built-in and custom encodings, the Adobe Glyph List, ToUnicode and embedded CMaps, CJK CMaps). `Page.Chars` gives positioned characters; `Page.Text` gives reading-order text with columns, paragraphs, right-to-left lines, ligatures and hyphenated words handled. |
+
 ### encoding
 
 Data formats the standard library's `encoding/` lacks, with the same
@@ -130,6 +140,7 @@ Data formats the standard library's `encoding/` lacks, with the same
 | Package | What it does |
 |---|---|
 | `encoding/yaml` | YAML 1.2: a port of libyaml's scanner and parser with 1.2's rules, `Node` trees with anchors, aliases, tags and positions, `Unmarshal` into structs and maps (merge keys, multi-document streams, UTF-16/32 input), `Marshal` in block style. Bounded against deep nesting, alias bombs and recursive aliases. |
+| `doc/pdf` | Page counts agree with MuPDF and PDFium on all 858 files of pdf.js's test corpus where those two agree (`TestCorpusPages`, `PDF_CORPUS`/`PDF_CORPUS_REF`). Text compared word by word with poppler's `pdftotext` on 77 real files (LibreOffice, pdfTeX, Google Docs, ReportLab, pdfkit): bag-of-words agreement 0.89, most differences being pdftotext's own reading-order choices. Encryption fixtures for every revision made with pikepdf (qpdf). Fuzzed: whole files, content streams, CMaps. |
 | `encoding/toml` | TOML 1.1 and 1.0: `Parse` to maps, `Unmarshal` into structs (`toml` tags, embedded structs, `TextUnmarshaler`, `time.Duration`), `Marshal` back. Local dates and times have their own types. |
 | `encoding/ini` | INI files with Python `configparser` semantics: `[sections]`, `key = value` or `key: value`, continuation lines by indentation, comments, optional inline comments, quoted values, strict mode, bare keys. `Parse` to a `File` that keeps order and line numbers, `Unmarshal` into structs and maps (`ini` tags, repeated keys into slices), `Marshal` back. |
 | `encoding/sqlite` | Read-only SQLite file reader, no SQLite: database header, table and index B-trees, overflow pages, records, the schema (columns, rowid aliases, WITHOUT ROWID, STRICT, generated columns, ADD COLUMN defaults), UTF-8 and UTF-16 text, and write-ahead logs. `Table.Scan`, `Table.Rows`, `Table.Get(rowid)` and `Index.Scan`; about 2 million rows a second. Not a SQL engine. |
@@ -449,6 +460,20 @@ sr.ReadAt(buf, 1<<30) // decodes only the block holding that offset
 
 // Unpack anything into a directory, refusing paths and links that escape.
 err := extract.File("out/", "download.tar.xz", &extract.Options{MaxBytes: 10 << 30})
+```
+
+### PDF text
+
+```go
+r, err := pdf.OpenFile("paper.pdf", &pdf.Options{Password: pw}) // Password only when encrypted
+if err != nil { ... }
+defer r.Close()
+fmt.Println(pdf.TextString(r.Info()["Title"]))
+for _, p := range r.Pages() {
+	text, _ := p.Text()   // reading order
+	chars, _ := p.Chars() // boxes for search highlights, in points from the top left
+	...
+}
 ```
 
 ### Content sniffing

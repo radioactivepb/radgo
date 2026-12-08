@@ -1,0 +1,674 @@
+package pdf
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+	"sync"
+)
+
+// Options configure Open.
+type Options struct {
+	// Password opens an encrypted file. Both the user and the owner
+	// password work; the empty user password is always tried first.
+	Password string
+
+	// MaxStreamSize bounds the decoded size of one stream, against
+	// decompression bombs. Zero means 512 MB.
+	MaxStreamSize int64
+}
+
+// ErrPassword is returned by Open when the file is encrypted and the
+// password does not open it.
+var ErrPassword = errors.New("pdf: wrong password")
+
+type xrefEntry struct {
+	kind uint8 // 0 free, 1 at offset, 2 in object stream
+	gen  uint16
+	off  int64  // kind 1: file offset; kind 2: object stream number
+	idx  uint32 // kind 2: index in the object stream
+}
+
+type objStream struct {
+	objs []Object
+	nums []uint32
+	err  error
+}
+
+// Reader reads a PDF file. Its methods are safe for concurrent use.
+type Reader struct {
+	r       io.ReaderAt
+	size    int64
+	opt     Options
+	closer  io.Closer
+	hdrOff  int64
+	version string
+
+	mu        sync.Mutex
+	xref      map[uint32]xrefEntry
+	trailer   Dict
+	cache     map[uint32]Object
+	objstms   map[uint32]*objStream
+	resolving map[uint32]bool
+	scanned   map[uint32]int64 // offsets found by scanning the file
+	didScan   bool
+	repaired  bool
+	crypt     *security
+	encRef    Ref
+	pages     []*Page
+	pagesErr  error
+	pagesDone bool
+	sections  []int64 // offsets of the xref sections, newest first
+	fonts     map[Ref]*font
+}
+
+// OpenFile opens the named file. Close the Reader when done.
+func OpenFile(name string, opt *Options) (*Reader, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	r, err := Open(f, st.Size(), opt)
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	r.closer = f
+	return r, nil
+}
+
+// Close closes the file opened by OpenFile. It does nothing for a Reader
+// made by Open.
+func (r *Reader) Close() error {
+	if r.closer != nil {
+		return r.closer.Close()
+	}
+	return nil
+}
+
+// Open reads the cross-reference data of a PDF held in r. Broken
+// cross-reference tables are repaired by scanning the file for objects, as
+// other readers do; Repaired reports when that happened.
+func Open(ra io.ReaderAt, size int64, opt *Options) (*Reader, error) {
+	r := &Reader{
+		r:         ra,
+		size:      size,
+		xref:      map[uint32]xrefEntry{},
+		cache:     map[uint32]Object{},
+		objstms:   map[uint32]*objStream{},
+		resolving: map[uint32]bool{},
+	}
+	if opt != nil {
+		r.opt = *opt
+	}
+	if r.opt.MaxStreamSize <= 0 {
+		r.opt.MaxStreamSize = 512 << 20
+	}
+	head := make([]byte, min(size, 1024))
+	n, _ := ra.ReadAt(head, 0)
+	head = head[:n]
+	i := bytes.Index(head, []byte("%PDF-"))
+	if i < 0 {
+		if !bytes.Contains(head, []byte("obj")) {
+			return nil, fmt.Errorf("%w: no %%PDF header", ErrMalformed)
+		}
+		i = 0
+	} else {
+		r.hdrOff = int64(i)
+		v := head[i+5:]
+		j := 0
+		for j < len(v) && j < 8 && (v[j] >= '0' && v[j] <= '9' || v[j] == '.') {
+			j++
+		}
+		r.version = string(v[:j])
+	}
+	if err := r.loadXref(); err != nil || r.trailer["Root"] == nil {
+		if err := r.repair(); err != nil {
+			return nil, err
+		}
+	}
+	if v, ok := r.resolve(r.trailer["Root"]).(Dict); ok {
+		if n, ok := v["Version"].(Name); ok && string(n) > r.version {
+			r.version = string(n)
+		}
+	} else if !r.repaired {
+		if err := r.repair(); err != nil {
+			return nil, err
+		}
+	}
+	if err := r.initSecurity(); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// Version is the PDF version from the header, or the catalog's /Version
+// when that is newer.
+func (r *Reader) Version() string { return r.version }
+
+// Trailer returns the trailer dictionary (for cross-reference streams, the
+// stream's dictionary), merged across incremental updates.
+func (r *Reader) Trailer() Dict { return r.trailer }
+
+// Repaired reports whether the cross-reference data was broken and the
+// object table was rebuilt by scanning the file.
+func (r *Reader) Repaired() bool { return r.repaired }
+
+// Encrypted reports whether the file is encrypted.
+func (r *Reader) Encrypted() bool { return r.crypt != nil }
+
+// Catalog returns the document catalog (/Root).
+func (r *Reader) Catalog() Dict {
+	d, _ := r.Resolve(r.trailer["Root"]).(Dict)
+	return d
+}
+
+// Info returns the document information dictionary, or nil.
+func (r *Reader) Info() Dict {
+	d, _ := r.Resolve(r.trailer["Info"]).(Dict)
+	return d
+}
+
+// Updates returns the number of revisions: 1 for a file without
+// incremental updates.
+func (r *Reader) Updates() int { return max(1, len(r.sections)) }
+
+// Objects returns the numbers of all objects in the cross-reference table
+// that are in use, in increasing order.
+func (r *Reader) Objects() []uint32 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []uint32
+	for n, e := range r.xref {
+		if e.kind != 0 {
+			out = append(out, n)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+func (r *Reader) findStartxref() (int64, error) {
+	for _, n := range []int64{1024, 16 << 10, 256 << 10} {
+		n = min(n, r.size)
+		tail := make([]byte, n)
+		m, _ := r.r.ReadAt(tail, r.size-n)
+		tail = tail[:m]
+		i := bytes.LastIndex(tail, []byte("startxref"))
+		if i < 0 {
+			if n == r.size {
+				break
+			}
+			continue
+		}
+		l := newMemLexer(tail[i+9:])
+		t := l.token()
+		if t.kind != tInt || t.i < 0 {
+			return 0, fmt.Errorf("%w: bad startxref", ErrMalformed)
+		}
+		return t.i, nil
+	}
+	return 0, fmt.Errorf("%w: no startxref", ErrMalformed)
+}
+
+func (r *Reader) loadXref() error {
+	off, err := r.findStartxref()
+	if err != nil {
+		return err
+	}
+	seen := map[int64]bool{}
+	first := true
+	for off >= 0 {
+		if seen[off] || len(seen) > 4096 {
+			break
+		}
+		seen[off] = true
+		trailer, prev, err := r.loadSection(off)
+		if err != nil && r.hdrOff > 0 {
+			trailer, prev, err = r.loadSection(off + r.hdrOff)
+		}
+		if err != nil {
+			if first {
+				return err
+			}
+			break // a broken older section: keep what we have
+		}
+		r.sections = append(r.sections, off)
+		if first {
+			r.trailer = trailer
+			first = false
+		} else {
+			for k, v := range trailer {
+				if _, ok := r.trailer[k]; !ok && k != "Prev" && k != "XRefStm" {
+					r.trailer[k] = v
+				}
+			}
+		}
+		off = prev
+	}
+	if r.trailer == nil {
+		return fmt.Errorf("%w: no trailer", ErrMalformed)
+	}
+	return nil
+}
+
+// loadSection reads the cross-reference section at off, adding entries
+// not already known, and returns its trailer and /Prev (-1 if none).
+func (r *Reader) loadSection(off int64) (Dict, int64, error) {
+	if off < 0 || off >= r.size {
+		return nil, -1, fmt.Errorf("%w: xref offset %d out of range", ErrMalformed, off)
+	}
+	l := newFileLexer(r.r, r.size, off)
+	t := l.token()
+	var trailer Dict
+	if t.kind == tKeyword && t.s == "xref" {
+		var err error
+		trailer, err = r.xrefTable(l)
+		if err != nil {
+			return nil, -1, err
+		}
+		if xs, ok := Int(trailer["XRefStm"]); ok {
+			r.xrefStream(xs) // hybrid file; errors here are ignored
+		}
+	} else if t.kind == tKeyword && len(t.s) > 4 && t.s[:4] == "xref" {
+		return nil, -1, fmt.Errorf("%w: bad xref keyword", ErrMalformed)
+	} else {
+		var err error
+		trailer, err = r.xrefStream(off)
+		if err != nil {
+			return nil, -1, err
+		}
+	}
+	prev := int64(-1)
+	if p, ok := Int(trailer["Prev"]); ok {
+		prev = p
+	}
+	return trailer, prev, nil
+}
+
+func (r *Reader) xrefTable(l *lexer) (Dict, error) {
+	for {
+		t := l.token()
+		if t.kind == tKeyword && t.s == "trailer" {
+			break
+		}
+		if t.kind != tInt {
+			return nil, fmt.Errorf("%w: bad xref subsection", ErrMalformed)
+		}
+		c := l.token()
+		if c.kind != tInt || c.i < 0 || t.i < 0 || c.i > 1<<24 {
+			return nil, fmt.Errorf("%w: bad xref subsection", ErrMalformed)
+		}
+		start := t.i
+		for k := int64(0); k < c.i; k++ {
+			o, g, f := l.token(), l.token(), l.token()
+			if o.kind != tInt || g.kind != tInt || f.kind != tKeyword || (f.s != "n" && f.s != "f") {
+				return nil, fmt.Errorf("%w: bad xref entry", ErrMalformed)
+			}
+			// A common writer bug numbers the first subsection from 1
+			// although it starts with object 0's free entry.
+			if k == 0 && start == 1 && f.s == "f" && g.i == 65535 {
+				start = 0
+			}
+			num := uint32(start + k)
+			if _, ok := r.xref[num]; ok {
+				continue
+			}
+			if f.s == "n" {
+				if o.i == 0 && num != 0 {
+					continue // "n" with offset 0 means missing
+				}
+				r.xref[num] = xrefEntry{kind: 1, off: o.i, gen: uint16(g.i)}
+			} else {
+				r.xref[num] = xrefEntry{kind: 0}
+			}
+		}
+	}
+	o, err := l.object(0)
+	if err != nil {
+		return nil, err
+	}
+	d, ok := o.(Dict)
+	if !ok {
+		return nil, fmt.Errorf("%w: trailer is not a dictionary", ErrMalformed)
+	}
+	return d, nil
+}
+
+func (r *Reader) xrefStream(off int64) (Dict, error) {
+	obj, _, err := r.parseAt(off, 0, false)
+	if err != nil {
+		return nil, err
+	}
+	s, ok := obj.(*Stream)
+	if !ok || s.Dict.Type() != "XRef" {
+		return nil, fmt.Errorf("%w: no xref at %d", ErrMalformed, off)
+	}
+	data, err := r.decode(s, false)
+	if err != nil {
+		return nil, err
+	}
+	w, _ := s.Dict["W"].(Array)
+	if len(w) < 3 {
+		return nil, fmt.Errorf("%w: xref stream /W", ErrMalformed)
+	}
+	var ws [3]int
+	rowLen := 0
+	for i := range ws {
+		v, _ := Int(w[i])
+		if v < 0 || v > 8 {
+			return nil, fmt.Errorf("%w: xref stream /W", ErrMalformed)
+		}
+		ws[i] = int(v)
+		rowLen += int(v)
+	}
+	if rowLen == 0 {
+		return nil, fmt.Errorf("%w: xref stream /W", ErrMalformed)
+	}
+	size, _ := Int(s.Dict["Size"])
+	index, _ := s.Dict["Index"].(Array)
+	if len(index) == 0 {
+		index = Array{int64(0), size}
+	}
+	pos := 0
+	field := func(n int, def int64) int64 {
+		if n == 0 {
+			return def
+		}
+		var v int64
+		for i := 0; i < n; i++ {
+			v = v<<8 | int64(data[pos+i])
+		}
+		pos += n
+		return v
+	}
+	for i := 0; i+1 < len(index); i += 2 {
+		start, _ := Int(index[i])
+		count, _ := Int(index[i+1])
+		if start < 0 || count < 0 {
+			continue
+		}
+		for k := int64(0); k < count; k++ {
+			if pos+rowLen > len(data) {
+				return s.Dict, nil
+			}
+			typ := field(ws[0], 1)
+			f2 := field(ws[1], 0)
+			f3 := field(ws[2], 0)
+			num := uint32(start + k)
+			if _, ok := r.xref[num]; ok {
+				continue
+			}
+			switch typ {
+			case 0:
+				r.xref[num] = xrefEntry{kind: 0}
+			case 1:
+				r.xref[num] = xrefEntry{kind: 1, off: f2, gen: uint16(f3)}
+			case 2:
+				r.xref[num] = xrefEntry{kind: 2, off: f2, idx: uint32(f3)}
+			}
+		}
+	}
+	return s.Dict, nil
+}
+
+// parseAt parses the indirect object at off. When want > 0 the object
+// number must match. decrypt applies string decryption.
+func (r *Reader) parseAt(off int64, want uint32, decrypt bool) (Object, Ref, error) {
+	if off < 0 || off >= r.size {
+		return nil, Ref{}, fmt.Errorf("%w: object offset %d out of range", ErrMalformed, off)
+	}
+	l := newFileLexer(r.r, r.size, off)
+	n, g, k := l.token(), l.token(), l.token()
+	if n.kind != tInt || g.kind != tInt || k.kind != tKeyword || k.s != "obj" {
+		return nil, Ref{}, fmt.Errorf("%w: no object at %d", ErrMalformed, off)
+	}
+	ref := Ref{Num: uint32(n.i), Gen: uint16(g.i)}
+	if want > 0 && ref.Num != want {
+		return nil, ref, fmt.Errorf("%w: object %d at %d is %d", ErrMalformed, want, off, ref.Num)
+	}
+	obj, err := l.object(0)
+	if err != nil && obj == nil {
+		return nil, ref, err
+	}
+	if kw, ok := obj.(keyword); ok {
+		if kw == "endobj" {
+			return nil, ref, nil
+		}
+		obj = nil
+	}
+	if decrypt && r.crypt != nil && ref != r.encRef {
+		obj = r.crypt.decryptObject(obj, ref, 0)
+	}
+	d, ok := obj.(Dict)
+	if !ok {
+		return obj, ref, nil
+	}
+	t := l.token()
+	if t.kind != tKeyword || t.s != "stream" {
+		return obj, ref, nil
+	}
+	// Data starts after the EOL that follows "stream".
+	start := l.offset()
+	buf := make([]byte, 2)
+	m, _ := r.r.ReadAt(buf, start)
+	switch {
+	case m >= 2 && buf[0] == '\r' && buf[1] == '\n':
+		start += 2
+	case m >= 1 && (buf[0] == '\n' || buf[0] == '\r'):
+		start++
+	}
+	s := &Stream{Dict: d, Ref: ref, off: start, length: -1}
+	length := int64(-1)
+	switch lv := d["Length"].(type) {
+	case int64:
+		length = lv
+	case float64:
+		length = int64(lv)
+	case Ref:
+		if lv.Num != ref.Num {
+			if v, ok := Int(r.resolve(lv)); ok {
+				length = v
+			}
+		}
+	}
+	if length >= 0 && start+length <= r.size && r.endstreamAt(start+length) {
+		s.length = length
+	} else {
+		s.length = r.findEndstream(start)
+	}
+	return s, ref, nil
+}
+
+// endstreamAt reports whether "endstream" follows off after whitespace.
+func (r *Reader) endstreamAt(off int64) bool {
+	buf := make([]byte, 32)
+	n, _ := r.r.ReadAt(buf, off)
+	buf = buf[:n]
+	i := 0
+	for i < len(buf) && isSpace(buf[i]) {
+		i++
+	}
+	return bytes.HasPrefix(buf[i:], []byte("endstream")) || bytes.HasPrefix(buf[i:], []byte("endobj"))
+}
+
+// findEndstream searches for "endstream" from start and returns the data
+// length, without the EOL before the keyword.
+func (r *Reader) findEndstream(start int64) int64 {
+	const chunk = 64 << 10
+	buf := make([]byte, chunk+16)
+	for pos := start; pos < r.size; pos += chunk {
+		n, _ := r.r.ReadAt(buf, pos)
+		b := buf[:n]
+		i := bytes.Index(b, []byte("endstream"))
+		if j := bytes.Index(b, []byte("endobj")); j >= 0 && (i < 0 || j < i) {
+			i = j
+		}
+		if i >= 0 {
+			end := pos + int64(i)
+			for end > start {
+				var c [1]byte
+				r.r.ReadAt(c[:], end-1)
+				if c[0] != '\n' && c[0] != '\r' {
+					break
+				}
+				end--
+			}
+			return end - start
+		}
+		if n < chunk {
+			break
+		}
+	}
+	return r.size - start
+}
+
+// Resolve follows indirect references until it reaches a direct object.
+// A missing or broken object resolves to nil.
+func (r *Reader) Resolve(o Object) Object {
+	if _, ok := o.(Ref); !ok {
+		return o
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.resolve(o)
+}
+
+func (r *Reader) resolve(o Object) Object {
+	for i := 0; i < 32; i++ {
+		ref, ok := o.(Ref)
+		if !ok {
+			return o
+		}
+		o = r.object(ref)
+	}
+	return nil
+}
+
+// Object returns the object with the given reference, or nil.
+func (r *Reader) Object(ref Ref) Object {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.object(ref)
+}
+
+func (r *Reader) object(ref Ref) Object {
+	if o, ok := r.cache[ref.Num]; ok {
+		return o
+	}
+	if r.resolving[ref.Num] {
+		return nil
+	}
+	r.resolving[ref.Num] = true
+	defer delete(r.resolving, ref.Num)
+	o, err := r.load(ref.Num)
+	if err != nil {
+		o = nil
+	}
+	if len(r.cache) > 1<<20 {
+		clear(r.cache)
+	}
+	r.cache[ref.Num] = o
+	return o
+}
+
+func (r *Reader) load(num uint32) (Object, error) {
+	e, ok := r.xref[num]
+	if !ok {
+		if !r.repaired {
+			if off, ok := r.scanFor(num); ok {
+				o, _, err := r.parseAt(off, num, true)
+				return o, err
+			}
+		}
+		return nil, nil
+	}
+	switch e.kind {
+	case 1:
+		o, _, err := r.parseAt(e.off, num, true)
+		if err != nil && r.hdrOff > 0 {
+			o, _, err = r.parseAt(e.off+r.hdrOff, num, true)
+		}
+		if err != nil {
+			if off, ok := r.scanFor(num); ok {
+				o, _, err = r.parseAt(off, num, true)
+			}
+		}
+		return o, err
+	case 2:
+		return r.fromObjStream(uint32(e.off), num, e.idx)
+	}
+	return nil, nil
+}
+
+func (r *Reader) fromObjStream(snum, num, idx uint32) (Object, error) {
+	os, ok := r.objstms[snum]
+	if !ok {
+		os = r.loadObjStream(snum)
+		r.objstms[snum] = os
+	}
+	if os.err != nil {
+		return nil, os.err
+	}
+	if int(idx) < len(os.nums) && os.nums[idx] == num {
+		return os.objs[idx], nil
+	}
+	for i, n := range os.nums {
+		if n == num {
+			return os.objs[i], nil
+		}
+	}
+	return nil, fmt.Errorf("%w: object %d not in object stream %d", ErrMalformed, num, snum)
+}
+
+func (r *Reader) loadObjStream(snum uint32) *objStream {
+	s, ok := r.object(Ref{Num: snum}).(*Stream)
+	if !ok {
+		return &objStream{err: fmt.Errorf("%w: object stream %d missing", ErrMalformed, snum)}
+	}
+	data, err := r.decode(s, false)
+	if err != nil {
+		return &objStream{err: err}
+	}
+	n, _ := Int(s.Dict["N"])
+	first, _ := Int(s.Dict["First"])
+	if n < 0 || n > int64(len(data))/2+1 || first < 0 || first > int64(len(data)) {
+		return &objStream{err: fmt.Errorf("%w: object stream %d header", ErrMalformed, snum)}
+	}
+	l := newMemLexer(data[:first])
+	os := &objStream{}
+	offs := make([]int64, 0, n)
+	for i := int64(0); i < n; i++ {
+		a, b := l.token(), l.token()
+		if a.kind != tInt || b.kind != tInt || a.i < 0 || b.i < 0 {
+			break
+		}
+		os.nums = append(os.nums, uint32(a.i))
+		offs = append(offs, b.i)
+	}
+	body := newMemLexer(data)
+	for _, off := range offs {
+		if first+off > int64(len(data)) {
+			os.objs = append(os.objs, nil)
+			continue
+		}
+		body.seek(first + off)
+		o, err := body.object(0)
+		if err != nil {
+			o = nil
+		}
+		if _, ok := o.(keyword); ok {
+			o = nil
+		}
+		os.objs = append(os.objs, o)
+	}
+	return os
+}

@@ -346,6 +346,37 @@ parallel workers, plus the test262 runner skeleton.
 
 Documentation rule (Josh, 2026-12-08): APIs must be easy to use and never broken; every package keeps a package comment, a doc comment on every exported identifier, runnable Example functions for the main uses, and a current README section. intl/duration, intl/displaynames and intl/datetime formatRange now have examples; still to add examples: the other intl packages, net/*, encoding/*, storage/kv, sys/*.
 
+## Round 4: documents and file formats (started 2026-12-08)
+
+Scope from Josh, in order: PDF (parse, text, rendering, encryption,
+incremental updates), Markdown (CommonMark + GFM), EXIF/XMP/IPTC, DOCX and
+XLSX read/write, ODF read, EPUB, RTF, QR encode/decode, a SQLite-format
+writer for encoding/sqlite, full-text search. Depth rule from Josh: what
+real apps need, solid on common paths; exotic corners deferred and listed
+here. Reference tools in the cloud sandbox: poppler-utils (pdftotext,
+pdftoppm, pdffonts), and a pip venv with pymupdf, pypdfium2, pikepdf,
+reportlab, python-docx, openpyxl, odfpy, EbookLib, segno, zxing-cpp,
+cmarkgfm; LibreOffice headless; pandoc. pdf.js's test PDFs come from
+raw.githubusercontent.com by the names in its test_manifest.json; the
+py-pdf/sample-files repository has a files.json index.
+
+### doc/pdf
+
+Done: reader (xref, object streams, repair, encryption R2-R6), filters
+(Flate, LZW, AHx, A85, RL, predictors), page tree, content interpreter
+(graphics state, text state, forms, Type 3, marked content), fonts for
+text, annotation appearances, text extraction and layout.
+
+Next: CCITT decoder; rendering (move radui-go gfx's rasterizer into a
+radlib package, then colour spaces via image/icc, images, shadings,
+embedded font programs: TrueType/OpenType through font/sfnt, bare CFF,
+Type 1); TrueType cmap reverse lookup for CID fonts without ToUnicode;
+outlines, links, form fields, attachments; an incremental-update writer.
+
+Deferred: JBIG2 and JPX images, public-key security, Adobe's predefined
+CMap files (CID mapping for CJK fonts that use them; text is decoded
+through the byte encoding instead), XFA forms, pdftotext -layout mode.
+
 ## Checks before pushing
 
 `go vet ./...`, `GOARCH=386 go vet ./...`, `go test ./...`, gofmt.

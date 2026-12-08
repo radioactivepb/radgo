@@ -625,3 +625,47 @@ Deferred on purpose (not needed by typical apps, or no reference to test against
 DPoP, PAR, token exchange, signed/encrypted UserInfo, FIDO MDS3 metadata,
 android-safetynet and ECDAA attestation, Ed448/X448/ES256K (no stdlib curve),
 CBOR differential against cbor2 (appendix A and fuzzing cover it).
+
+## Security and protocol reviewer notes (parked 2026-12-08 01:55 AM CST)
+
+Reviewed through 875d260. The single remaining reviewer takes these over.
+
+Close-read and fixed (with tests): net/dtls (365c7cc), net/srtp (9596dff),
+auth/jose + oidc + oauth2 (e7cafb1), crypto/cose + auth/webauthn (974aeb1),
+app/instance + sys/dirs.EnsurePrivate (d39f221), sys/dbus fd passing (875d260).
+40 s fuzz runs clean: stun, mdns, ice, rtp, rtcp, cbor, plist, desktopentry.
+encoding/cbor hostile-input probes (huge lengths, depth, chunks, big maps) clean.
+
+Suspected, read but not yet proven with a test (encoding/plist/binary.go):
+- Expansion: the object budget counts objects, not bytes. An array of N refs
+  to one large data or string object copies it N times (100 KB blob x 100k
+  refs = 10 GB). Memoize strings per ref and charge data copies to a byte
+  budget.
+- Dates: `time.Duration(whole) * time.Second` overflows past about 292 years
+  from 2001, so NSDate.distantFuture (year 4001) decodes wrong. Use
+  time.Unix(epoch+whole, frac).
+
+Not reviewed yet: net/stun, turn, mdns, ice, rtp, rtcp beyond fuzzing;
+encoding/desktopentry Exec quoting; sys/dbus client.go; net/websocket server
+(Upgrader, context takeover; fuzz not run), net/sse, web/html (fuzz not run);
+crypto/blake2b, scrypt, minisign and compress/bsdiff (4e5c4ee); app/update
+when it lands (close read: manifest verification, bsdiff bounds, swap step);
+SCTP; the API usability and docs check for all of round 4's security scope.
+
+Test-only data races under `go test -race` (sent to the desktop thread):
+sys/dbus client_test.go, sys/hotkey and sys/portal portal_test.go,
+sys/keyring keyring_test.go, sys/netmon netmon_test.go.
+
+Design notes for the workers, not fixed:
+- auth/jose: PBES2 cost multiplies across recipients in JSON serialization.
+- auth/oidc: the nonce check is a separate CheckNonce call that is easy to
+  forget; consider a Verifier.Nonce field.
+- net/dtls vs net/srtp: duplicate profile types need a conversion; a DTLS
+  client must check ConnectionState.SRTPProtectionProfile != 0 itself;
+  fragment reassembly can hold about 4.4 MB per connection before auth.
+- auth/oauth2: Transport adds the token on cross-host redirects.
+- auth/jwt: claim names decode case-insensitively (encoding/json).
+- auth/webauthn: fido-u2f does not check the AAGUID is zero.
+- internal/interop/pion is a separate test-only module with external deps
+  (the main go.mod is clean). Build it to a temp dir and run with RADLIB_PION;
+  do not commit its go.mod changes.

@@ -141,10 +141,14 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 		if cp := g.ClipPath; cp != nil {
 			// Clipping again to a clip path already in force changes
 			// nothing; otherwise the clip's mask counts toward the
-			// live-layer limit, past which it is left out.
+			// live-layer limit, past which the group is left out (never
+			// drawn unclipped).
 			m := cv.Transform()
 			key := effectKey{cp, m, 0, 0}
-			if !r.clipping[key] && r.live+n <= r.liveMax {
+			if !r.clipping[key] && r.live+n > r.liveMax {
+				return
+			}
+			if !r.clipping[key] {
 				r.clipping[key] = true
 				r.live += n
 				defer func() { delete(r.clipping, key); r.live -= n }()
@@ -164,11 +168,8 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 			return
 		}
 		// Layers are as large as the canvas: past the live-layer limit,
-		// draw the content without one (as if the group were opaque).
+		// the group is left out rather than drawn wrongly.
 		if r.live+n > r.liveMax {
-			for _, ch := range g.Children {
-				r.renderNode(cv, ch)
-			}
 			return
 		}
 		r.live += n

@@ -94,3 +94,26 @@ func TestPredictPNGRows(t *testing.T) {
 		t.Errorf("got %v, %v", out, err)
 	}
 }
+
+type segCounter struct {
+	nullDevice
+	n int
+}
+
+func (d *segCounter) fillPath(p *path, _ bool, _ *gstate) { d.n = len(p.segs) }
+
+// One path holds a bounded number of segments.
+func TestPathSegmentCap(t *testing.T) {
+	var content bytes.Buffer
+	content.WriteString("0 0 m\n")
+	for i := 0; i < maxPathSegs+1000; i++ {
+		content.WriteString("1 1 l\n")
+	}
+	content.WriteString("f\n")
+	dev := &segCounter{}
+	in := newInterp(&Reader{opt: Options{MaxStreamSize: 1 << 30}}, dev, Identity)
+	in.run(content.Bytes(), Dict{})
+	if dev.n != maxPathSegs {
+		t.Errorf("path of %d segments reached the device, want %d", dev.n, maxPathSegs)
+	}
+}

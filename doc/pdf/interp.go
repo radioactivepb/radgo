@@ -238,9 +238,20 @@ func (in *interp) point(x, y float64) [2]float64 {
 	return [2]float64{dx, dy}
 }
 
+// maxPathSegs bounds the segments of one path being built. Each operator
+// adds a 56-byte segment, so without it a content stream of "0 0 m" lines
+// held gigabytes before any painting operator ended the path.
+const maxPathSegs = 1 << 21
+
 func (in *interp) do(op Op, res Dict) {
 	a := op.Args
 	p := &in.path
+	switch op.Name {
+	case "m", "l", "c", "v", "y", "h", "re":
+		if len(p.segs) >= maxPathSegs {
+			return
+		}
+	}
 	switch op.Name {
 	// Graphics state.
 	case "q":

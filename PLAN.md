@@ -435,7 +435,12 @@ Polish (step 4, cloud thread):
   - gfx/pdfcanvas ignores blend modes and backdrop filters (documented;
     PDF has blend modes, so this could be added if wanted).
 - [ ] Docs pass with the reviewer, v0.1 tag.
-- [ ] GPU renderer behind `gfx.Canvas` (after the app).
+- [x] Docs check for v0.1: every package has a doc, every export a doc
+  comment, and every public package a runnable Example (a11y, wayland,
+  darwin and compose added; gfx has a small one, its full set lives in
+  radlib image/gfx).
+- [ ] After v0.1: GPU renderer behind `gfx.Canvas` (Vulkan on Linux
+  without cgo, Metal later). Josh 2026-12-08: after the v0.1 tag.
 
 Mac thread:
 

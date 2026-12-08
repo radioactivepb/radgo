@@ -532,17 +532,19 @@ func (d *Decoder) F64() float64 {
 
 // Str reads a string or object path.
 func (d *Decoder) Str() string {
-	n := int(d.U32())
-	if n < 0 || d.pos+n+1 > len(d.b) {
+	// Compared unsigned and against what is left, so that a length near
+	// 2^32 cannot overflow int on 32-bit platforms.
+	n := d.U32()
+	if d.Err != nil || uint64(n) >= uint64(len(d.b)-d.pos) {
 		d.fail()
 		return ""
 	}
-	s := string(d.b[d.pos : d.pos+n])
-	if d.b[d.pos+n] != 0 || strings.IndexByte(s, 0) >= 0 {
+	s := string(d.b[d.pos : d.pos+int(n)])
+	if d.b[d.pos+int(n)] != 0 || strings.IndexByte(s, 0) >= 0 {
 		d.fail() // strings end in, and never hold, a NUL
 		return ""
 	}
-	d.pos += n + 1
+	d.pos += int(n) + 1
 	return s
 }
 

@@ -248,17 +248,19 @@ func (d *Decoder) value(sig string, depth int) (any, error) {
 		return out, nil
 	}
 	// An array.
-	n := int(d.U32())
+	n := d.U32()
 	elem := sig[1:]
 	d.align(alignOf(elem[0]))
 	if d.Err != nil {
 		return nil, d.Err
 	}
-	if n > 1<<26 || d.pos+n > len(d.b) {
+	// Compared unsigned: on 32-bit platforms int(n) is negative for a
+	// length of 2^31 or more.
+	if n > 1<<26 || uint64(n) > uint64(len(d.b)-d.pos) {
 		d.fail()
 		return nil, d.Err
 	}
-	end := d.pos + n
+	end := d.pos + int(n)
 	switch elem {
 	case "y":
 		b := slices.Clone(d.b[d.pos:end])

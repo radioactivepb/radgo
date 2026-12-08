@@ -188,3 +188,22 @@ func TestExpandDeprecated(t *testing.T) {
 		t.Fatalf("Expand = %q, %v; want %q", got, err, want)
 	}
 }
+
+func FuzzExec(f *testing.F) {
+	f.Add(`app "a b" %F --x=%c 100%% "q \" \\ \$"`)
+	f.Fuzz(func(t *testing.T, s string) {
+		args, err := SplitExec(s)
+		if err != nil {
+			return
+		}
+		back, err := SplitExec(QuoteExec(args))
+		if err != nil || !reflect.DeepEqual(back, args) && len(args) > 0 {
+			t.Fatalf("QuoteExec(%q) = %q -> %q, %v", args, QuoteExec(args), back, err)
+		}
+		lit, err := Expand(QuoteArgs(args), []string{"/t"}, "i", "n", "/k")
+		if err != nil || !reflect.DeepEqual(lit, args) && len(args) > 0 {
+			t.Fatalf("QuoteArgs(%q) expands to %q, %v", args, lit, err)
+		}
+		Expand(s, []string{"/a", "-b"}, "i", "n", "/k")
+	})
+}

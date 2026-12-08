@@ -371,8 +371,10 @@ func TestDecoderShort(t *testing.T) {
 			t.Errorf("%s on no data: no error", name)
 		}
 	}
-	// A string whose length runs past the data, or lacks its NUL.
-	for _, b := range [][]byte{{5, 0, 0, 0, 'a', 'b'}, {2, 0, 0, 0, 'a', 'b'}, {0xff, 0xff, 0xff, 0xff, 'a', 0}} {
+	// A string whose length runs past the data, or lacks its NUL. Lengths
+	// near 2^31 overflowed int on 32-bit platforms and panicked.
+	for _, b := range [][]byte{{5, 0, 0, 0, 'a', 'b'}, {2, 0, 0, 0, 'a', 'b'}, {0xff, 0xff, 0xff, 0xff, 'a', 0},
+		{0xff, 0xff, 0xff, 0x7f, 'a', 0}, {0xfc, 0xff, 0xff, 0x7f, 'a', 0}} {
 		d := &Decoder{b: b, bo: binary.LittleEndian}
 		if s := d.Str(); s != "" || d.Err == nil {
 			t.Errorf("% x: read %q, err %v", b, s, d.Err)

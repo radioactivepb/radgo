@@ -114,6 +114,16 @@ func TestValueErrors(t *testing.T) {
 	if _, err := d.Value("au"); err == nil {
 		t.Error("ragged array accepted")
 	}
+	// Array lengths of 2^31 and more were negative ints on 32-bit
+	// platforms and panicked.
+	for _, sig := range []string{"ay", "as", "au", "a{yy}"} {
+		for _, n := range []byte{0x80, 0xff} {
+			d = &Decoder{b: []byte{0xff, 0xff, 0xff, n, 0, 0, 0, 0}, bo: binary.LittleEndian}
+			if _, err := d.Value(sig); err == nil {
+				t.Errorf("%s with length %#x accepted", sig, n)
+			}
+		}
+	}
 	// A variant may not smuggle in a bad signature.
 	d = &Decoder{b: []byte{2, '(', 'y', 0}, bo: binary.LittleEndian}
 	if _, err := d.Value("v"); err == nil {

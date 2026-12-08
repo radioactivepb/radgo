@@ -327,21 +327,13 @@ func writeHexEscape(b *strings.Builder, r rune) {
 	b.WriteByte(' ')
 }
 
-// FormatNumber formats a number the way CSSOM serializes <number>
-// values in browsers: at most six significant digits, no exponent for
-// ordinary magnitudes, and no trailing zeros ("0.5", "100", "1e+21").
+// FormatNumber formats a number the way browsers serialize CSS numbers:
+// six significant digits, trailing zeros dropped, and an exponent only
+// for very large or small magnitudes ("0.5", "123457", "1e+21",
+// "1e-07"), like C's %.6g. Negative zero prints as "0".
 func FormatNumber(f float64) string {
 	if f == 0 || math.IsNaN(f) {
 		return "0"
 	}
-	if math.Abs(f) >= 1e21 {
-		return strconv.FormatFloat(f, 'g', 6, 64)
-	}
-	// Round to six significant digits, then print without exponent.
-	r, _ := strconv.ParseFloat(strconv.FormatFloat(f, 'g', 6, 64), 64)
-	s := strconv.FormatFloat(r, 'f', -1, 64)
-	if s == "-0" {
-		return "0"
-	}
-	return s
+	return strconv.FormatFloat(f, 'g', 6, 64)
 }

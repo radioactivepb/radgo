@@ -151,3 +151,23 @@ var named = map[string]uint32{
 	"yellow":               0xffff00,
 	"yellowgreen":          0x9acd32,
 }
+
+// Named returns the CSS named colour called name (ASCII
+// case-insensitive, CSS Color 4: the 148 named colours; "transparent"
+// and "currentcolor" are not included).
+func Named(name string) (RGB, bool) {
+	b := []byte(name)
+	for i, c := range b {
+		if c >= 0x80 {
+			return RGB{}, false
+		}
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	v, ok := named[string(b)]
+	if !ok {
+		return RGB{}, false
+	}
+	return RGB{float64(v>>16) / 255, float64(v>>8&0xff) / 255, float64(v&0xff) / 255, 1}, true
+}

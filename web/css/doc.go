@@ -26,6 +26,24 @@
 // [SerializeURL] escape single items as CSSOM does. [ParseAnB] reads
 // the An+B microsyntax of :nth-child().
 //
+// # Values
+//
+// [ParseMath] parses calc() and the other math functions of CSS Values
+// 4 (min, max, clamp, round, mod, rem, trigonometry, pow, sqrt, hypot,
+// log, exp, abs, sign); [Math.Eval] computes them with typed
+// arithmetic, given a [MathEnv] for percentages, relative lengths and
+// keywords, and [Math.Serialize] gives their simplified specified form.
+//
+// [ParseColor] parses every <color> of CSS Color 4 and 5: hex, named
+// and system colors, rgb(), hsl(), hwb(), lab(), lch(), oklab(),
+// oklch(), color() in all predefined spaces, "none" components,
+// color-mix(), relative colors, light-dark() and contrast-color(). A
+// [ColorValue] keeps context-dependent forms and resolves them against
+// a [ColorContext]; the resulting [Color] converts between spaces,
+// mixes ([Mix]), maps into a gamut with the CSS gamut mapping
+// algorithm, and implements image/color.Color. Specified and computed
+// serializations match Chrome's, checked on 8,381 inputs.
+//
 // Rules and declarations keep byte offsets into the preprocessed source
 // (Pos fields), and custom property declarations keep their original
 // text, which CSS preserves as written.

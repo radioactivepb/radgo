@@ -22,6 +22,11 @@
 // standard lineweights, with nearest-match helpers.
 //
 // A Drawing is a plain value: use it from one goroutine at a time.
+//
+// # Status
+//
+// Experimental: the model covers what cad/dxf and cad/dwg write; blocks,
+// inserts, MTEXT, dimensions and 3D entities are missing.
 package drawing
 
 import "math"

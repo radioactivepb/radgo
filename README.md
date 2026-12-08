@@ -246,6 +246,20 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 | `font/color` | Colour glyphs, a port of HarfBuzz's OpenType colour support and paint API: COLR version 0 and 1 (every paint format, clip boxes, composite modes), CPAL palettes with flags and names, CBDT/CBLC and `sbix` PNG bitmaps. Paints a glyph through a `Painter` interface with transforms, clips, solid fills, linear, radial and sweep gradients, groups and images, and computes painted extents. |
 | `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
 | `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
+| `font/outlinetext` | (**experimental**) Reads text drawn as filled glyph outlines (PDF plots of CAD drawings) back into characters with position, size and angle, matching against the text's font, the installed Arial, or bundled Liberation Sans. |
+
+### cad (experimental)
+
+From Print2CAD's PDF-to-CAD converter. They are **experimental**: checked
+against one plotted drawing and its AutoCAD original, generated PDFs and
+ezdxf, but not yet by AutoCAD itself in an automated test.
+
+| Package | What it does | Checked against |
+|---|---|---|
+| `cad/drawing` | Neutral 2D drawing model: lines, polylines with bulges, arcs, circles, ellipses, splines, text and solid hatches with layers, linetypes, text styles, AutoCAD colour indexes and lineweights. | ACI palette spot values from AutoCAD's table |
+| `cad/dxf` | ASCII DXF writer (R2000 to R2018) and reader for the same entities and tables, bounded for untrusted input. | ezdxf auditor (`DXF_EZDXF=1`), round trips through Read, fuzzed reader |
+| `cad/dwg` | Native DWG R2000 (AC1015) writer, no external CAD library. | A reader written from the ODA specification (tests), which also accepts AutoCAD-written R2000 files (`DWG_REFERENCE_DIR`) |
+| `cad/cleanup` | Turns raw vector paths into clean geometry: arcs and circles from flattened curves and Béziers, collinear and overlap merging, joining into chains, union of tiled fills, circle and ellipse fits. | One plotter PDF against its AutoCAD drawing (circles 101/101, lines 95%) |
 
 ### image
 

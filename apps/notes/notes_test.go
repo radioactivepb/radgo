@@ -698,3 +698,17 @@ func TestAppExportPDF(t *testing.T) {
 		t.Error("exporting changed the window's theme")
 	}
 }
+
+// Only web and mail links are handed to the desktop.
+func TestWebLink(t *testing.T) {
+	for dest, want := range map[string]bool{
+		"https://example.com/a?b#c": true, "http://example.com": true, "mailto:a@example.com": true,
+		"HTTPS://example.com": true,
+		"file:///etc/passwd":  false, "smb://host/share": false, "vscode://x/y": false,
+		"-a Calculator ://": false, "--help://x": false, "javascript://x": false, "https://": false, "://x": false,
+	} {
+		if got := webLink(dest); got != want {
+			t.Errorf("webLink(%q) = %v, want %v", dest, got, want)
+		}
+	}
+}

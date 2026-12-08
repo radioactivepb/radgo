@@ -152,11 +152,13 @@ func (c *Canvas) Size() (w, h int) {
 	return int(math.Ceil(c.size.X * c.res)), int(math.Ceil(c.size.Y * c.res))
 }
 
+// Save pushes the transform, clip and alpha; Restore pops them.
 func (c *Canvas) Save() {
 	c.stack = append(c.stack, c.st)
 	c.st.clips = c.st.clips[:len(c.st.clips):len(c.st.clips)]
 }
 
+// Restore pops the state saved by the matching Save or SaveLayer.
 func (c *Canvas) Restore() {
 	if len(c.stack) == 0 {
 		return
@@ -210,15 +212,35 @@ func (c *Canvas) SaveFilterLayer(alpha float64, mode gfx.BlendMode, f gfx.Filter
 	c.SaveLayer(alpha, mode)
 }
 
-func (c *Canvas) SetAlpha(a float64)                   { c.st.alpha = a }
-func (c *Canvas) SetBlendMode(gfx.BlendMode)           {}
-func (c *Canvas) Transform() gfx.Affine                { return c.st.xf }
-func (c *Canvas) SetTransform(m gfx.Affine)            { c.st.xf = m }
-func (c *Canvas) Concat(m gfx.Affine)                  { c.st.xf = m.Then(c.st.xf) }
-func (c *Canvas) Translate(x, y float64)               { c.Concat(gfx.Translate(x, y)) }
-func (c *Canvas) Scale(sx, sy float64)                 { c.Concat(gfx.Scale(sx, sy)) }
-func (c *Canvas) Rotate(rad float64)                   { c.Concat(gfx.Rotate(rad)) }
-func (c *Canvas) ClipRect(r gfx.Rect)                  { c.ClipPath(new(gfx.Path).Rect(r)) }
+// SetAlpha sets the opacity applied to what is drawn next.
+func (c *Canvas) SetAlpha(a float64) { c.st.alpha = a }
+
+// SetBlendMode does nothing: PDF output always draws source over.
+func (c *Canvas) SetBlendMode(gfx.BlendMode) {}
+
+// Transform returns the current transform.
+func (c *Canvas) Transform() gfx.Affine { return c.st.xf }
+
+// SetTransform replaces the current transform.
+func (c *Canvas) SetTransform(m gfx.Affine) { c.st.xf = m }
+
+// Concat applies m before the current transform.
+func (c *Canvas) Concat(m gfx.Affine) { c.st.xf = m.Then(c.st.xf) }
+
+// Translate moves the origin.
+func (c *Canvas) Translate(x, y float64) { c.Concat(gfx.Translate(x, y)) }
+
+// Scale scales what is drawn next.
+func (c *Canvas) Scale(sx, sy float64) { c.Concat(gfx.Scale(sx, sy)) }
+
+// Rotate turns what is drawn next by rad radians.
+func (c *Canvas) Rotate(rad float64) { c.Concat(gfx.Rotate(rad)) }
+
+// ClipRect narrows the clip to r.
+func (c *Canvas) ClipRect(r gfx.Rect) { c.ClipPath(new(gfx.Path).Rect(r)) }
+
+// BackdropFilter does nothing: a PDF page cannot be read back to blur
+// what is behind.
 func (c *Canvas) BackdropFilter(*gfx.Path, gfx.Filter) {}
 
 // ClipPath intersects the clip with a path.
@@ -279,6 +301,7 @@ func (c *Canvas) path(p *gfx.Path) {
 	})
 }
 
+// FillRect fills r with paint.
 func (c *Canvas) FillRect(r gfx.Rect, paint gfx.Paint) {
 	c.Fill(new(gfx.Path).Rect(r), paint)
 }

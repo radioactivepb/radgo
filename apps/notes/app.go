@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path"
 	"strings"
@@ -1012,6 +1013,13 @@ func (a *App) followLink(target any) {
 		return
 	}
 	if strings.Contains(dest, "://") || strings.HasPrefix(dest, "mailto:") {
+		// A note may come from anywhere, so only web and mail links
+		// leave the app: not file:, not another program's URL scheme,
+		// and nothing the opener could take for an option.
+		if !webLink(dest) {
+			a.say("Not opening " + dest)
+			return
+		}
 		if a.openURL != nil {
 			a.openURL(dest)
 		}
@@ -1037,6 +1045,21 @@ func (a *App) followLink(target any) {
 	} else {
 		a.say("No note " + rel)
 	}
+}
+
+// webLink reports whether dest is an http, https or mailto URL.
+func webLink(dest string) bool {
+	u, err := url.Parse(dest)
+	if err != nil {
+		return false
+	}
+	switch u.Scheme {
+	case "http", "https":
+		return u.Host != ""
+	case "mailto":
+		return true
+	}
+	return false
 }
 
 // --- scroll sync ---

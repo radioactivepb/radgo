@@ -446,6 +446,35 @@ Mac thread:
 - Mirror layouts (rows, forms, tabs) for right-to-left locales.
 - Other platforms if wanted.
 
+## Reviewer notes: step 1 complete (2026-12-08 4:05 AM CST)
+
+Reviewed through c6a15c2: apps/notes, TabBar, paragraph layout in
+editors, TextStyler, widget/syntax, widget/spellcheck, widget/pdfexport,
+gfx/pdfcanvas, DocView block reuse, Root.Post/Prompt. Vet (linux,
+darwin), tests, docs. Tree.Label was deprecated, not removed, so no
+caller breaks.
+
+Fixed by the reviewer:
+- apps/notes: a link in a note was handed to xdg-open/open whatever its
+  scheme (file:, other programs' URL schemes, or text starting with "-"
+  that open(1) reads as an option). Only http, https and mailto leave
+  the app now.
+- gfx/pdfcanvas: doc comments on the Canvas methods; SetBlendMode and
+  BackdropFilter are documented as doing nothing.
+- radlib-go pin moved to bbae55c (highlighter memory fix: a JSON code
+  block of 16 000 open brackets took over 7 GB).
+
+Open:
+- Code blocks in the preview are highlighted on the UI thread. With
+  radlib's current speed a 1500 line TypeScript block takes 4.5 s each
+  time that block changes, and styling every line of a 3600 line note
+  takes 4.6 s. Needs the radlib speed-up, and a size cap or background
+  highlighting in syntax.CodeBlocks meanwhile.
+- apps/notes does not build for windows (sys/portal has no windows
+  file). Windows is out of scope for now; noted only.
+- gfx/pdfcanvas has no Example. widget still has about 108 undocumented
+  Measure/Arrange/Paint/Event methods for the docs pass.
+
 ## Reviewer notes: step-1 milestone (2026-12-08 2:25 AM CST)
 
 Reviewed through 138dbbf (per-widget themes aside): icons, Toolbar,

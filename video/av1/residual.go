@@ -316,7 +316,7 @@ func getTxClass(txType int) int {
 	return txClass2d
 }
 
-func getMrowScan(txSz int) []int32 {
+func getMrowScan(txSz int) []uint16 {
 	switch txSz {
 	case tx4x4:
 		return mrowScan4x4[:]
@@ -338,7 +338,7 @@ func getMrowScan(txSz int) []int32 {
 	return mrowScan16x4[:]
 }
 
-func getMcolScan(txSz int) []int32 {
+func getMcolScan(txSz int) []uint16 {
 	switch txSz {
 	case tx4x4:
 		return mcolScan4x4[:]
@@ -360,7 +360,7 @@ func getMcolScan(txSz int) []int32 {
 	return mcolScan16x4[:]
 }
 
-func getDefaultScan(txSz int) []int32 {
+func getDefaultScan(txSz int) []uint16 {
 	switch txSz {
 	case tx4x4:
 		return defaultScan4x4[:]
@@ -392,7 +392,7 @@ func getDefaultScan(txSz int) []int32 {
 	return defaultScan32x32[:]
 }
 
-func (t *frameState) getScan(txSz int) []int32 {
+func (t *frameState) getScan(txSz int) []uint16 {
 	if txSz == tx16x64 {
 		return defaultScan16x32[:]
 	}

@@ -134,7 +134,7 @@ for name in order:
         sh = shape(val)
         assert sh == dims, (name, sh, dims)
     vals = list(flat(val))
-    if name.endswith("_Cdf"):
+    if name.endswith("_Cdf") or "_Scan_" in name:
         typ = "uint16"
     elif len(vals) > 1000:
         lo, hi = min(vals), max(vals)

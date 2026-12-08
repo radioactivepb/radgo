@@ -438,7 +438,7 @@ func (t *frameState) intraEdgeUpsampleProc(buf *edgeBuf, numPx int) {
 	}
 }
 
-func smWeights(log2 int) []uint8 {
+func smWeights(log2 int) []int32 {
 	switch log2 {
 	case 2:
 		return smWeightsTx4x4[:]

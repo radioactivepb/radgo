@@ -201,10 +201,10 @@ func trim(s string) string {
 // record reads the groups up to the next group 0. It keeps them only if
 // keep is set, so that skipped records (blocks, objects, entities this
 // package does not model) cost no memory; a kept record of more than
-// four groups per allowed vertex is too large.
+// eight groups per allowed vertex is too large.
 func (p *parser) record(keep bool) ([]pair, error) {
 	var gs []pair
-	limit := 4*p.o.MaxVertices + 4096
+	limit := 8*p.o.MaxVertices + 4096
 	for {
 		g, err := p.next()
 		if err == io.EOF {

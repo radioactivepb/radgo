@@ -191,7 +191,9 @@ const (
 	VAlignTop      VAlign = 3
 )
 
-// Text is a single line of text.
+// Text is a single line of text. The DXF writer cuts Value at 255
+// characters (the limit of a TEXT entity), so split longer runs into
+// several Text entities.
 type Text struct {
 	Style
 	// Insert is the start of the baseline.

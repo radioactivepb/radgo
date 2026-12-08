@@ -297,18 +297,20 @@ func (w *writer) pair(code int, v any) {
 	_, w.err = fmt.Fprintf(w.w, "%3d\n%s\n", code, s)
 }
 
-// fmtFloat formats a finite number for a group value: plain decimal where
-// that is short, and the exponent form ("1.5E+300") where it is not, so
+// fmtFloat formats a finite number for a group value: plain decimal from
+// 1e-5 to 1e15, and the exponent form ("1.5E+300") outside that range, so
 // that no value is rounded to zero or runs to hundreds of digits. A
 // non-finite number, which Write rejects before this, is written as 0.
 func fmtFloat(f float64) string {
 	if f == 0 || math.IsNaN(f) || math.IsInf(f, 0) {
 		return "0.0"
 	}
-	s := strconv.FormatFloat(f, 'f', -1, 64)
-	if len(s) > 18 {
+	if m := math.Abs(f); m < 1e-5 || m > 1e15 {
 		return strconv.FormatFloat(f, 'E', -1, 64)
 	}
+	// Plain decimal, the shortest digits that read back exactly (at most
+	// 17 significant), which every reader accepts.
+	s := strconv.FormatFloat(f, 'f', -1, 64)
 	if !strings.Contains(s, ".") {
 		s += ".0"
 	}

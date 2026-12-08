@@ -25,11 +25,20 @@ func writeStr(t *testing.T, d *drawing.Drawing, v Version) string {
 }
 
 func TestFmtFloat(t *testing.T) {
-	for _, f := range []float64{1e300, -1.7e308, 1e-20, 5e-324, 123456789012345678, 0.000012345678901234, math.Copysign(0, -1), 1, -2.5, 1e15} {
+	for _, f := range []float64{1e300, -1.7e308, 1e-20, 5e-324, 123456789012345678, 0.000012345678901234, math.Copysign(0, -1), 1, -2.5, 1e15, 1e-5, 0.41421356237309503, -0.1 - 0.2} {
 		s := fmtFloat(f)
 		got, err := strconv.ParseFloat(s, 64)
 		if err != nil || (got != f && f != 0) || len(s) > 25 {
 			t.Errorf("fmtFloat(%v) = %q (parses to %v, %v)", f, s, got, err)
+		}
+	}
+	// Plain decimal from 1e-5 to 1e15 (older readers), E form outside.
+	for f, want := range map[float64]string{
+		0.41421356237309503: "0.41421356237309503", 1: "1.0", -2.5: "-2.5", 1e15: "1000000000000000.0",
+		1e-5: "0.00001", 1e16: "1E+16", 1e-6: "1E-06", 1e300: "1E+300", 0: "0.0",
+	} {
+		if got := fmtFloat(f); got != want {
+			t.Errorf("fmtFloat(%v) = %q, want %q", f, got, want)
 		}
 	}
 }

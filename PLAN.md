@@ -491,7 +491,7 @@ AAC-LC decode, VP8 then VP9 decode, H.264 decode, audio output/capture.
 | media/ogg | Ogg demux/mux (Opus, Vorbis, FLAC, Theora) | done |
 | media/matroska | Matroska/WebM demux/mux, live streams, Cues | done |
 | media/mp4 | MP4/ISOBMFF demux/mux, progressive and fragmented | done |
-| audio/opus | Opus decoder (port of libopus 1.5.2 float, bit-exact target), then encoder | in progress |
+| audio/opus | Opus decoder (port of libopus 1.5.2 float, bit-exact target), then encoder | parked mid-port (see below) |
 | audio/aac | AAC-LC decoder | planned |
 | video/vp8, video/vp9 | VP8 (shares image/webp's intra code) and VP9 decoders | planned |
 | video/h264 | H.264 decoder (Constrained Baseline, Main, High 8-bit) | planned |
@@ -503,6 +503,20 @@ intrinsics (float build); harness reads length-prefixed packets and
 writes float32. audio/opus/gentables.py copies the static tables.
 Every float product feeding an add is wrapped in float32() so no
 platform can fuse it into an FMA.
+
+PARKED 2026-12-08 01:55 CT (coordinator order, step 3: media codecs wait
+their turn after web platform and document formats). Pick-up point for
+audio/opus: the work in progress is NOT committed (it does not build yet);
+a copy is in the project files at wip/opus-decoder/. Ported so far:
+range coder (dec+enc), tables (gentables.py), MDCT/FFT, CELT energy and
+allocation, CELT band shapes/PVQ/cwrs (encode and decode paths), comb
+filter, LPC, pitch search, the CELT frame decoder with PLC, the
+opus_decoder.c glue (modes, redundancy, transitions, FEC, gain, soft clip)
+and packet parsing. Next: port SILK decode (silk/dec_API.c and friends,
+plus the resampler) behind the silkDecoder/silkDecControl types decoder.go
+expects, test CELT-only streams against the libopus harness (source in
+wip/opus-decoder/opusref.c.txt; rebuild libopus 1.5.2 with
+-ffp-contract=off), then SILK/hybrid, multistream, docs, Examples, fuzz.
 
 Deferred (not needed by apps or the browser): Vorbis/Theora decoding,
 PCM in MP4, Matroska encryption/compression other than header

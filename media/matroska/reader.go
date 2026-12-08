@@ -1,0 +1,1032 @@
+package matroska
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"sort"
+	"strings"
+	"time"
+
+	"git.radon.win/radon/radlib-go/media"
+	"git.radon.win/radon/radlib-go/media/internal/pktdur"
+)
+
+// Limits on what the reader loads into memory.
+const (
+	maxHeaderElement = 64 << 20  // Tracks, Info, Cues, CodecPrivate
+	maxBlock         = 256 << 20 // one block
+)
+
+// Reader demultiplexes a Matroska or WebM file.
+type Reader struct {
+	er       *ElementReader
+	DocType  string
+	Title    string
+	MuxingApp, WritingApp string
+
+	tracks   []media.Track
+	tinfo    map[uint64]*trackInfo
+	tsScale  int64 // ns per tick
+	ticks    int64 // timescale of the media.Tracks
+	mult     int64 // raw timestamp to ticks multiplier
+	duration float64
+
+	segStart int64 // offset of the segment payload
+	segEnd   int64 // -1 if unknown
+	cuesPos  int64 // -1 if unknown
+	cues     []cue
+	cuesRead bool
+	firstClu int64 // offset of the first cluster
+
+	// Cluster state.
+	inCluster  bool
+	clusterEnd int64 // -1 for unknown size
+	clusterTS  int64
+	queue      []media.Packet
+	eof        bool
+}
+
+type trackInfo struct {
+	idx         int // index in tracks
+	defaultDur  int64 // ns
+	strip       []byte // header stripping prefix
+	compressed  bool   // unsupported compression or encryption
+	lacing      bool
+	samples     func([]byte) int64 // samples in an audio frame, -1 if unknown
+	rate        int64
+}
+
+type cue struct {
+	time  int64 // raw ticks
+	track uint64
+	pos   int64 // absolute cluster offset
+}
+
+// NewReader parses the file header and track list of r. Seeking needs r
+// to be an io.ReadSeeker; without one, Reader still reads live streams.
+func NewReader(r io.Reader) (*Reader, error) {
+	rd := &Reader{er: NewElementReader(r), tinfo: map[uint64]*trackInfo{}, tsScale: 1000000, cuesPos: -1, segEnd: -1, firstClu: -1}
+	er := rd.er
+	e, err := er.Next()
+	if err != nil {
+		return nil, fmt.Errorf("matroska: %w", unexpected(err))
+	}
+	if e.ID != idEBML {
+		return nil, errors.New("matroska: not an EBML file")
+	}
+	hdr, err := er.Payload(e, 4096)
+	if err != nil {
+		return nil, err
+	}
+	rd.DocType = "matroska"
+	children(hdr, func(id uint32, d []byte) error {
+		if id == idDocType {
+			rd.DocType = strings.TrimRight(string(d), "\x00")
+		}
+		return nil
+	})
+	if rd.DocType != "matroska" && rd.DocType != "webm" {
+		return nil, fmt.Errorf("matroska: unsupported DocType %q", rd.DocType)
+	}
+	// Find the Segment.
+	for {
+		e, err = er.Next()
+		if err != nil {
+			return nil, fmt.Errorf("matroska: no Segment: %w", unexpected(err))
+		}
+		if e.ID == idSegment {
+			break
+		}
+		if e.Size < 0 {
+			return nil, ErrFormat
+		}
+		if err := er.Skip(e.Size); err != nil {
+			return nil, err
+		}
+	}
+	rd.segStart = e.Data
+	rd.segEnd = e.End()
+	// Read top-level elements until the first Cluster.
+	var seekCues int64 = -1
+	haveTracks := false
+	for {
+		e, err = er.Next()
+		if err != nil {
+			if err == io.EOF && haveTracks {
+				rd.eof = true
+				break
+			}
+			return nil, fmt.Errorf("matroska: reading segment: %w", unexpected(err))
+		}
+		if e.ID == idCluster {
+			rd.firstClu = e.Offset
+			rd.enterCluster(e)
+			break
+		}
+		if e.Size < 0 {
+			return nil, ErrFormat
+		}
+		switch e.ID {
+		case idInfo, idTracks, idSeekHead, idCues:
+			p, err := er.Payload(e, maxHeaderElement)
+			if err != nil {
+				return nil, err
+			}
+			switch e.ID {
+			case idInfo:
+				err = rd.parseInfo(p)
+			case idTracks:
+				err = rd.parseTracks(p)
+				haveTracks = true
+			case idSeekHead:
+				children(p, func(id uint32, d []byte) error {
+					if id != idSeek {
+						return nil
+					}
+					var sid uint64
+					pos := int64(-1)
+					children(d, func(id uint32, d []byte) error {
+						switch id {
+						case idSeekID:
+							sid = readUint(d)
+						case idSeekPosition:
+							pos = int64(readUint(d))
+						}
+						return nil
+					})
+					if sid == idCues && pos >= 0 {
+						seekCues = rd.segStart + pos
+					}
+					return nil
+				})
+			case idCues:
+				rd.parseCues(p)
+			}
+			if err != nil {
+				return nil, err
+			}
+		default:
+			if err := er.Skip(e.Size); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if !haveTracks {
+		return nil, errors.New("matroska: no Tracks element before the first Cluster")
+	}
+	if !rd.cuesRead && seekCues >= 0 {
+		rd.cuesPos = seekCues
+	}
+	rd.timebase()
+	return rd, nil
+}
+
+func (rd *Reader) parseInfo(p []byte) error {
+	return children(p, func(id uint32, d []byte) error {
+		switch id {
+		case idTimestampScale:
+			if v := int64(readUint(d)); v > 0 && v <= 1e12 {
+				rd.tsScale = v
+			}
+		case idDuration:
+			rd.duration = readFloat(d)
+		case idTitle:
+			rd.Title = string(d)
+		case idMuxingApp:
+			rd.MuxingApp = string(d)
+		case idWritingApp:
+			rd.WritingApp = string(d)
+		}
+		return nil
+	})
+}
+
+// timebase picks the tracks' Timescale from TimestampScale.
+func (rd *Reader) timebase() {
+	if 1000000000%rd.tsScale == 0 {
+		rd.ticks, rd.mult = 1000000000/rd.tsScale, 1
+	} else {
+		rd.ticks, rd.mult = 1000000000, rd.tsScale
+	}
+	for i := range rd.tracks {
+		t := &rd.tracks[i]
+		t.Timescale = rd.ticks
+		if rd.duration > 0 && !math.IsInf(rd.duration, 0) && rd.duration < 1e15 {
+			t.Duration = int64(rd.duration * float64(rd.mult))
+		}
+	}
+}
+
+func (rd *Reader) parseTracks(p []byte) error {
+	return children(p, func(id uint32, d []byte) error {
+		if id != idTrackEntry {
+			return nil
+		}
+		t := media.Track{Default: true, Language: "eng"}
+		ti := &trackInfo{lacing: true}
+		var num uint64
+		var codecID string
+		var bcp47 string
+		err := children(d, func(id uint32, d []byte) error {
+			switch id {
+			case idTrackNumber:
+				num = readUint(d)
+			case idTrackType:
+				switch readUint(d) {
+				case 1:
+					t.Kind = media.KindVideo
+				case 2:
+					t.Kind = media.KindAudio
+				case 0x11:
+					t.Kind = media.KindSubtitle
+				default:
+					t.Kind = media.KindData
+				}
+			case idFlagDefault:
+				t.Default = readUint(d) != 0
+			case idFlagLacing:
+				ti.lacing = readUint(d) != 0
+			case idDefaultDuration:
+				ti.defaultDur = int64(readUint(d))
+			case idName:
+				t.Name = string(d)
+			case idLanguage:
+				t.Language = strings.TrimRight(string(d), "\x00")
+			case idLanguageBCP47:
+				bcp47 = string(d)
+			case idCodecID:
+				codecID = strings.TrimRight(string(d), "\x00")
+			case idCodecPrivate:
+				t.CodecPrivate = append([]byte(nil), d...)
+			case idCodecDelay:
+				t.CodecDelay = int64(readUint(d)) // ns for now
+			case idSeekPreRoll:
+				t.SeekPreroll = int64(readUint(d))
+			case idVideo:
+				parseVideo(&t, d)
+			case idAudio:
+				parseAudio(&t, d)
+			case idContentEncodings:
+				parseEncodings(ti, d)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if num == 0 || num > 1<<31 {
+			return nil
+		}
+		if bcp47 != "" {
+			t.Language = bcp47
+		}
+		t.ID = int(num)
+		t.Codec = codecName(codecID)
+		if t.Codec == media.CodecPCM {
+			t.PCM.Float = codecID == "A_PCM/FLOAT/IEEE"
+			t.PCM.BigEndian = codecID == "A_PCM/INT/BIG"
+		}
+		if strings.HasPrefix(codecID, "A_AAC/") && len(t.CodecPrivate) == 0 {
+			t.CodecPrivate = aacConfig(t.SampleRate, t.Channels)
+		}
+		if t.CodecDelay > 0 && t.SampleRate > 0 {
+			t.CodecDelay = t.CodecDelay * int64(t.SampleRate) / 1e9
+		}
+		if ti.defaultDur > 0 && t.Kind == media.KindVideo {
+			t.FrameRate = 1e9 / float64(ti.defaultDur)
+		}
+		ti.samples = frameSamples(t)
+		ti.rate = int64(t.SampleRate)
+		if t.Codec == media.CodecOpus {
+			ti.rate = 48000
+		}
+		if _, dup := rd.tinfo[num]; dup {
+			return nil
+		}
+		ti.idx = len(rd.tracks)
+		rd.tinfo[num] = ti
+		rd.tracks = append(rd.tracks, t)
+		return nil
+	})
+}
+
+func parseVideo(t *media.Track, d []byte) {
+	unit := uint64(0)
+	children(d, func(id uint32, d []byte) error {
+		switch id {
+		case idPixelWidth:
+			t.Width = int(min(readUint(d), 1<<20))
+		case idPixelHeight:
+			t.Height = int(min(readUint(d), 1<<20))
+		case idDisplayWidth:
+			t.DisplayWidth = int(min(readUint(d), 1<<20))
+		case idDisplayHeight:
+			t.DisplayHeight = int(min(readUint(d), 1<<20))
+		case idDisplayUnit:
+			unit = readUint(d)
+		case idColour:
+			children(d, func(id uint32, d []byte) error {
+				v := int(min(readUint(d), 255))
+				switch id {
+				case idMatrixCoeffs:
+					t.Color.Matrix = v
+				case idBitsPerChannel:
+					t.Color.BitDepth = v
+				case idRange:
+					t.Color.FullRange = v == 2
+				case idTransferChar:
+					t.Color.Transfer = v
+				case idPrimaries:
+					t.Color.Primaries = v
+				}
+				return nil
+			})
+		}
+		return nil
+	})
+	if unit != 0 && unit != 3 { // only pixel and aspect-ratio units give a size
+		t.DisplayWidth, t.DisplayHeight = 0, 0
+	}
+	if unit == 3 && t.DisplayWidth > 0 && t.DisplayHeight > 0 && t.Height > 0 {
+		t.DisplayWidth = t.Height * t.DisplayWidth / t.DisplayHeight
+		t.DisplayHeight = t.Height
+	}
+	if t.DisplayWidth == t.Width && t.DisplayHeight == t.Height {
+		t.DisplayWidth, t.DisplayHeight = 0, 0
+	}
+}
+
+func parseAudio(t *media.Track, d []byte) {
+	t.SampleRate, t.Channels = 8000, 1
+	out := 0.0
+	children(d, func(id uint32, d []byte) error {
+		switch id {
+		case idSamplingFrequency:
+			if f := readFloat(d); f > 0 && f < 1e7 {
+				t.SampleRate = int(f + 0.5)
+			}
+		case idOutputSamplingFrq:
+			out = readFloat(d)
+		case idChannels:
+			t.Channels = int(min(readUint(d), 255))
+		case idBitDepth:
+			t.PCM.BitsPerSample = int(min(readUint(d), 64))
+		}
+		return nil
+	})
+	if out > 0 && out < 1e7 {
+		t.SampleRate = int(out + 0.5) // SBR output rate
+	}
+}
+
+func parseEncodings(ti *trackInfo, d []byte) {
+	children(d, func(id uint32, d []byte) error {
+		if id != idContentEncoding {
+			return nil
+		}
+		typ := uint64(0)
+		algo := uint64(0)
+		var settings []byte
+		hasComp := false
+		children(d, func(id uint32, d []byte) error {
+			switch id {
+			case idContentEncodingType:
+				typ = readUint(d)
+			case idContentCompression:
+				hasComp = true
+				children(d, func(id uint32, d []byte) error {
+					switch id {
+					case idContentCompAlgo:
+						algo = readUint(d)
+					case idContentCompSettings:
+						settings = append([]byte(nil), d...)
+					}
+					return nil
+				})
+			case idContentEncryption:
+				typ = 1
+			}
+			return nil
+		})
+		if typ == 0 && hasComp && algo == 3 {
+			ti.strip = append(ti.strip, settings...)
+		} else {
+			ti.compressed = true
+		}
+		return nil
+	})
+}
+
+// frameSamples returns a function giving the samples in one frame of
+// an audio codec whose frames say so.
+func frameSamples(t media.Track) func([]byte) int64 {
+	switch t.Codec {
+	case media.CodecOpus:
+		return pktdur.Opus
+	case media.CodecAAC:
+		return func([]byte) int64 { return 1024 }
+	case media.CodecMP3:
+		return func(p []byte) int64 {
+			if len(p) < 4 || p[0] != 0xff || p[1]&0xe0 != 0xe0 {
+				return -1
+			}
+			if p[1]&0x18 == 0x18 { // MPEG-1
+				return 1152
+			}
+			return 576
+		}
+	case media.CodecFLAC:
+		return func(p []byte) int64 { return pktdur.FLAC(p, 0) }
+	case media.CodecVorbis:
+		h, err := xiphUnlace(t.CodecPrivate)
+		if err != nil || len(h) != 3 {
+			return nil
+		}
+		v := pktdur.NewVorbis(h[0], h[2])
+		if v == nil {
+			return nil
+		}
+		return v.Next
+	}
+	return nil
+}
+
+// xiphUnlace splits Xiph-laced codec headers.
+func xiphUnlace(b []byte) ([][]byte, error) {
+	if len(b) < 1 {
+		return nil, ErrFormat
+	}
+	return unlace(b, 1)
+}
+
+// codecName maps a Matroska CodecID to a media codec name.
+func codecName(id string) string {
+	switch {
+	case id == "A_OPUS":
+		return media.CodecOpus
+	case id == "A_VORBIS":
+		return media.CodecVorbis
+	case id == "A_FLAC":
+		return media.CodecFLAC
+	case strings.HasPrefix(id, "A_AAC"):
+		return media.CodecAAC
+	case id == "A_MPEG/L3":
+		return media.CodecMP3
+	case strings.HasPrefix(id, "A_PCM/"):
+		return media.CodecPCM
+	case id == "V_AV1":
+		return media.CodecAV1
+	case id == "V_VP8":
+		return media.CodecVP8
+	case id == "V_VP9":
+		return media.CodecVP9
+	case id == "V_MPEG4/ISO/AVC":
+		return media.CodecH264
+	case id == "V_MPEGH/ISO/HEVC":
+		return media.CodecH265
+	case id == "V_THEORA":
+		return media.CodecTheora
+	case id == "S_TEXT/UTF8":
+		return media.CodecText
+	case id == "S_TEXT/WEBVTT", id == "D_WEBVTT/SUBTITLES", id == "D_WEBVTT/CAPTIONS", id == "D_WEBVTT/DESCRIPTIONS":
+		return media.CodecWebVTT
+	}
+	return id
+}
+
+// codecID maps a media codec name to a Matroska CodecID.
+func codecID(t media.Track) string {
+	switch t.Codec {
+	case media.CodecOpus:
+		return "A_OPUS"
+	case media.CodecVorbis:
+		return "A_VORBIS"
+	case media.CodecFLAC:
+		return "A_FLAC"
+	case media.CodecAAC:
+		return "A_AAC"
+	case media.CodecMP3:
+		return "A_MPEG/L3"
+	case media.CodecPCM:
+		switch {
+		case t.PCM.Float:
+			return "A_PCM/FLOAT/IEEE"
+		case t.PCM.BigEndian:
+			return "A_PCM/INT/BIG"
+		}
+		return "A_PCM/INT/LIT"
+	case media.CodecAV1:
+		return "V_AV1"
+	case media.CodecVP8:
+		return "V_VP8"
+	case media.CodecVP9:
+		return "V_VP9"
+	case media.CodecH264:
+		return "V_MPEG4/ISO/AVC"
+	case media.CodecH265:
+		return "V_MPEGH/ISO/HEVC"
+	case media.CodecTheora:
+		return "V_THEORA"
+	case media.CodecText:
+		return "S_TEXT/UTF8"
+	case media.CodecWebVTT:
+		return "D_WEBVTT/SUBTITLES"
+	}
+	return t.Codec
+}
+
+// aacConfig builds an AAC-LC AudioSpecificConfig for legacy CodecIDs.
+func aacConfig(rate, ch int) []byte {
+	rates := []int{96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350}
+	idx := 4
+	for i, r := range rates {
+		if r == rate {
+			idx = i
+		}
+	}
+	v := 2<<11 | idx<<7 | (ch&15)<<3
+	return []byte{byte(v >> 8), byte(v)}
+}
+
+func (rd *Reader) parseCues(p []byte) {
+	rd.cuesRead = true
+	children(p, func(id uint32, d []byte) error {
+		if id != idCuePoint {
+			return nil
+		}
+		var t int64
+		var pos []cue
+		children(d, func(id uint32, d []byte) error {
+			switch id {
+			case idCueTime:
+				t = int64(readUint(d))
+			case idCueTrackPositions:
+				c := cue{pos: -1}
+				children(d, func(id uint32, d []byte) error {
+					switch id {
+					case idCueTrack:
+						c.track = readUint(d)
+					case idCueClusterPosition:
+						c.pos = rd.segStart + int64(readUint(d))
+					}
+					return nil
+				})
+				if c.pos >= 0 {
+					pos = append(pos, c)
+				}
+			}
+			return nil
+		})
+		for _, c := range pos {
+			c.time = t
+			rd.cues = append(rd.cues, c)
+		}
+		return nil
+	})
+	sort.SliceStable(rd.cues, func(i, j int) bool { return rd.cues[i].time < rd.cues[j].time })
+}
+
+// Tracks returns the file's tracks. Timestamps are in units of
+// Track.Timescale (1000 per second for the usual TimestampScale).
+// CodecDelay is converted to samples at the track's sample rate and
+// SeekPreroll is in nanoseconds.
+func (rd *Reader) Tracks() []media.Track { return rd.tracks }
+
+func (rd *Reader) enterCluster(e Element) {
+	rd.inCluster = true
+	rd.clusterEnd = e.End()
+	rd.clusterTS = 0
+}
+
+// ReadPacket returns the next frame.
+func (rd *Reader) ReadPacket() (media.Packet, error) {
+	for len(rd.queue) == 0 {
+		if rd.eof {
+			return media.Packet{}, io.EOF
+		}
+		if err := rd.step(); err != nil {
+			if err == io.EOF {
+				rd.eof = true
+				continue
+			}
+			return media.Packet{}, err
+		}
+	}
+	p := rd.queue[0]
+	rd.queue = rd.queue[1:]
+	return p, nil
+}
+
+// step reads one element at cluster level.
+func (rd *Reader) step() error {
+	er := rd.er
+	if rd.segEnd >= 0 && er.Pos() >= rd.segEnd {
+		return io.EOF
+	}
+	if rd.inCluster && rd.clusterEnd >= 0 && er.Pos() >= rd.clusterEnd {
+		rd.inCluster = false
+	}
+	e, err := er.Next()
+	if err != nil {
+		if err == io.ErrUnexpectedEOF {
+			return io.EOF // truncated file: stop cleanly
+		}
+		return err
+	}
+	switch e.ID {
+	case idCluster:
+		rd.enterCluster(e)
+		return nil
+	case idTimestamp:
+		p, err := er.Payload(e, 8)
+		if err != nil {
+			return err
+		}
+		rd.clusterTS = int64(readUint(p))
+		return nil
+	case idSimpleBlock:
+		p, err := er.Payload(e, maxBlock)
+		if err != nil {
+			return eofOK(err)
+		}
+		return rd.block(p, e.Offset, true, -1, 0, false)
+	case idBlockGroup:
+		p, err := er.Payload(e, maxBlock)
+		if err != nil {
+			return eofOK(err)
+		}
+		var blk []byte
+		dur := int64(-1)
+		var pad int64
+		ref := false
+		children(p, func(id uint32, d []byte) error {
+			switch id {
+			case idBlock:
+				blk = d
+			case idBlockDuration:
+				dur = int64(readUint(d))
+			case idReferenceBlock:
+				ref = true
+			case idDiscardPadding:
+				pad = readInt(d)
+			}
+			return nil
+		})
+		if blk == nil {
+			return nil
+		}
+		return rd.block(blk, e.Offset, !ref, dur, pad, true)
+	case idEBML, idSegment:
+		// A chained segment in a live stream: skip its header.
+		if e.ID == idEBML && e.Size >= 0 {
+			return er.Skip(e.Size)
+		}
+		if e.ID == idSegment {
+			rd.segEnd = e.End()
+		}
+		return nil
+	}
+	if e.Size < 0 {
+		return ErrFormat
+	}
+	if e.ID == idCues && !rd.cuesRead && e.Size <= maxHeaderElement {
+		p, err := er.Payload(e, maxHeaderElement)
+		if err != nil {
+			return eofOK(err)
+		}
+		rd.parseCues(p)
+		return nil
+	}
+	return eofOK(er.Skip(e.Size))
+}
+
+func eofOK(err error) error {
+	if err == io.ErrUnexpectedEOF {
+		return io.EOF
+	}
+	return err
+}
+
+// block splits a Block or SimpleBlock into frames.
+func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group bool) error {
+	num, n, ok := vint(p)
+	if !ok || num < 0 || len(p) < n+3 {
+		return nil // damaged block: skip
+	}
+	ti := rd.tinfo[uint64(num)]
+	if ti == nil {
+		return nil
+	}
+	t := &rd.tracks[ti.idx]
+	rel := int64(int16(uint16(p[n])<<8 | uint16(p[n+1])))
+	flags := p[n+2]
+	p = p[n+3:]
+	if !group {
+		key = flags&0x80 != 0
+	}
+	invisible := flags&0x08 != 0
+	frames, err := unlace(p, (flags>>1)&3)
+	if err != nil {
+		return nil
+	}
+	ts := (rd.clusterTS + rel) * rd.mult
+	defDur := int64(0)
+	if ti.defaultDur > 0 {
+		defDur = ti.defaultDur * rd.ticks / 1e9
+	}
+	var total int64
+	if dur >= 0 {
+		total = dur * rd.mult
+	}
+	for i, f := range frames {
+		if len(ti.strip) > 0 {
+			f = append(append([]byte(nil), ti.strip...), f...)
+		}
+		pk := media.Packet{Track: t.ID, PTS: ts, DTS: ts, Key: key, Data: f, Discard: invisible, Pos: pos}
+		fs := int64(-1)
+		if ti.samples != nil && ti.rate > 0 {
+			fs = ti.samples(f)
+		}
+		switch {
+		case dur >= 0 && len(frames) == 1:
+			pk.Duration = total
+		case defDur > 0:
+			pk.Duration = defDur
+		case fs >= 0:
+			pk.Duration = fs * rd.ticks / ti.rate
+		case dur >= 0:
+			pk.Duration = total / int64(len(frames))
+		}
+		if i == len(frames)-1 && pad > 0 && pk.Duration > 0 {
+			pk.Duration -= pad * rd.ticks / 1e9
+			if pk.Duration < 0 {
+				pk.Duration = 0
+			}
+		}
+		ts += pk.Duration
+		if i > 0 && len(frames) > 1 {
+			pk.Key = pk.Key && t.Kind == media.KindAudio
+		}
+		rd.queue = append(rd.queue, pk)
+	}
+	return nil
+}
+
+// unlace splits laced frames.
+func unlace(p []byte, lacing byte) ([][]byte, error) {
+	if lacing == 0 {
+		return [][]byte{p}, nil
+	}
+	if len(p) < 1 {
+		return nil, ErrFormat
+	}
+	n := int(p[0]) + 1
+	p = p[1:]
+	sizes := make([]int, n)
+	switch lacing {
+	case 1: // Xiph
+		total := 0
+		for i := 0; i < n-1; i++ {
+			for {
+				if len(p) == 0 {
+					return nil, ErrFormat
+				}
+				v := int(p[0])
+				p = p[1:]
+				sizes[i] += v
+				if v != 255 {
+					break
+				}
+			}
+			total += sizes[i]
+		}
+		if total > len(p) {
+			return nil, ErrFormat
+		}
+		sizes[n-1] = len(p) - total
+	case 3: // EBML
+		v, l, ok := vint(p)
+		if !ok || v < 0 || v > int64(len(p)) {
+			return nil, ErrFormat
+		}
+		p = p[l:]
+		sizes[0] = int(v)
+		total := sizes[0]
+		for i := 1; i < n-1; i++ {
+			if len(p) == 0 {
+				return nil, ErrFormat
+			}
+			d, l, ok := svint(p)
+			if !ok {
+				return nil, ErrFormat
+			}
+			p = p[l:]
+			s := int64(sizes[i-1]) + d
+			if s < 0 || s > int64(len(p)) {
+				return nil, ErrFormat
+			}
+			sizes[i] = int(s)
+			total += sizes[i]
+		}
+		if total > len(p) {
+			return nil, ErrFormat
+		}
+		sizes[n-1] = len(p) - total
+	case 2: // fixed
+		if len(p)%n != 0 {
+			return nil, ErrFormat
+		}
+		for i := range sizes {
+			sizes[i] = len(p) / n
+		}
+	}
+	out := make([][]byte, n)
+	for i, s := range sizes {
+		out[i] = p[:s]
+		p = p[s:]
+	}
+	return out, nil
+}
+
+// Seek moves to the last key frame at or before t on the given track
+// (0: the first video track, else the first track), found through the
+// Cues or, without them, by scanning cluster headers. For tracks with a
+// seek pre-roll (Opus), t is moved back by it first. The next packet is
+// that key frame (packets of other tracks stored after it follow);
+// callers that need an exact position decode from there and drop frames
+// before t.
+func (rd *Reader) Seek(track int, t time.Duration) error {
+	if !rd.er.Seekable() {
+		return errors.New("matroska: Seek needs an io.ReadSeeker")
+	}
+	tr := rd.seekTrack(track)
+	if tr == nil {
+		return errors.New("matroska: no such track")
+	}
+	t -= time.Duration(tr.SeekPreroll)
+	if t < 0 {
+		t = 0
+	}
+	target := media.FromDuration(t, rd.ticks) / rd.mult
+	if !rd.cuesRead && rd.cuesPos >= 0 {
+		rd.loadCues()
+	}
+	pos := rd.firstClu
+	if len(rd.cues) > 0 {
+		for _, c := range rd.cues {
+			if c.time > target {
+				break
+			}
+			if c.track == uint64(tr.ID) || !rd.hasCues(uint64(tr.ID)) {
+				pos = c.pos
+			}
+		}
+	} else {
+		pos = rd.scanClusters(target)
+	}
+	if pos < 0 {
+		return errors.New("matroska: no clusters")
+	}
+	if err := rd.er.SeekTo(pos); err != nil {
+		return err
+	}
+	rd.queue = rd.queue[:0]
+	for _, ti := range rd.tinfo {
+		ti.samples = frameSamples(rd.tracks[ti.idx])
+	}
+	rd.inCluster = false
+	rd.eof = false
+	return rd.alignKey(tr.ID, target*rd.mult)
+}
+
+// alignKey reads ahead from a cluster start to the last key frame of the
+// track at or before target (in ticks) and drops the packets before it.
+func (rd *Reader) alignKey(track int, target int64) error {
+	var buf []media.Packet
+	for len(buf) < 1<<14 {
+		for len(rd.queue) == 0 && !rd.eof {
+			if err := rd.step(); err != nil {
+				if err != io.EOF {
+					return err
+				}
+				rd.eof = true
+			}
+		}
+		if len(rd.queue) == 0 {
+			break
+		}
+		p := rd.queue[0]
+		rd.queue = rd.queue[1:]
+		buf = append(buf, p)
+		if p.Track == track && p.PTS > target {
+			break
+		}
+	}
+	k := 0
+	for i, p := range buf {
+		if p.Track == track && p.Key && p.PTS <= target {
+			k = i
+		}
+	}
+	rd.queue = append(buf[k:], rd.queue...)
+	return nil
+}
+
+func (rd *Reader) seekTrack(id int) *media.Track {
+	for i := range rd.tracks {
+		if id == 0 && rd.tracks[i].Kind == media.KindVideo || rd.tracks[i].ID == id {
+			return &rd.tracks[i]
+		}
+	}
+	if id == 0 && len(rd.tracks) > 0 {
+		return &rd.tracks[0]
+	}
+	return nil
+}
+
+func (rd *Reader) hasCues(track uint64) bool {
+	for _, c := range rd.cues {
+		if c.track == track {
+			return true
+		}
+	}
+	return false
+}
+
+func (rd *Reader) loadCues() {
+	er := rd.er
+	save := er.Pos()
+	defer er.SeekTo(save)
+	rd.cuesRead = true
+	if er.SeekTo(rd.cuesPos) != nil {
+		return
+	}
+	e, err := er.Next()
+	if err != nil || e.ID != idCues {
+		return
+	}
+	p, err := er.Payload(e, maxHeaderElement)
+	if err != nil {
+		return
+	}
+	rd.parseCues(p)
+}
+
+// scanClusters walks the cluster headers from the first cluster and
+// returns the offset of the last one starting at or before target.
+func (rd *Reader) scanClusters(target int64) int64 {
+	er := rd.er
+	best := rd.firstClu
+	if er.SeekTo(rd.firstClu) != nil {
+		return best
+	}
+	for {
+		e, err := er.Next()
+		if err != nil {
+			return best
+		}
+		if e.ID != idCluster {
+			if e.Size < 0 || er.Skip(e.Size) != nil {
+				return best
+			}
+			continue
+		}
+		// The cluster Timestamp is its first child in practice.
+		c, err := er.Next()
+		if err != nil {
+			return best
+		}
+		if c.ID == idTimestamp {
+			p, err := er.Payload(c, 8)
+			if err != nil {
+				return best
+			}
+			if int64(readUint(p)) > target {
+				return best
+			}
+		}
+		best = e.Offset
+		if e.Size < 0 {
+			// Unknown-size cluster: walk its children to find the next one.
+			for {
+				c, err := er.Next()
+				if err != nil {
+					return best
+				}
+				if c.ID == idCluster {
+					er.SeekTo(c.Offset)
+					break
+				}
+				if c.Size < 0 || er.Skip(c.Size) != nil {
+					return best
+				}
+			}
+			continue
+		}
+		if er.SeekTo(e.End()) != nil {
+			return best
+		}
+	}
+}

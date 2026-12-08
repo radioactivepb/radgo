@@ -1,0 +1,510 @@
+package matroska
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"math/rand/v2"
+
+	"git.radon.win/radon/radlib-go/media"
+)
+
+// Writer multiplexes tracks into a Matroska or WebM file.
+//
+// Packet timestamps are in each track's Timescale (Track.Timescale; 0
+// means 1000, milliseconds). Packets should be written in roughly
+// increasing PTS order across tracks; a new cluster starts at a video key
+// frame once the current one holds ClusterDuration, and always before a
+// block's offset would leave the 16-bit range.
+type Writer struct {
+	w      io.Writer
+	ws     io.WriteSeeker // nil for live output
+	base   int64          // ws offset where the file starts
+	tracks []wtrack
+	// ClusterDuration is the target length of a cluster in milliseconds:
+	// 0 means 2000 with video and 5000 for audio-only files. Set it
+	// before the first packet.
+	ClusterDuration int64
+	// WritingApp is stored in the segment info.
+	WritingApp string
+	// Title is stored in the segment info.
+	Title string
+
+	started   bool
+	closed    bool
+	off       int64 // bytes written
+	segData   int64 // offset of the segment payload
+	segSizeAt int64
+	seekAt    int64 // offset of the reserved SeekHead
+	durAt     int64 // offset of the Duration float payload
+	infoPos, tracksPos int64
+	maxEnd    int64 // ms
+	hasVideo  bool
+
+	cluster  []byte // buffered cluster body
+	cTime    int64  // cluster timestamp (ms)
+	cOpen    bool
+	cKey     bool // cluster starts with a video key frame
+	cues     []wcue
+}
+
+type wtrack struct {
+	t     media.Track
+	num   uint64
+	scale int64 // ticks per second of packet timestamps
+}
+
+type wcue struct {
+	time  int64
+	track uint64
+	pos   int64 // cluster offset relative to the segment payload
+}
+
+const seekHeadReserve = 160
+
+// NewWriter returns a Writer for w. With an io.WriteSeeker it writes a
+// complete file (Cues, SeekHead, duration) on Close; otherwise a live
+// stream.
+func NewWriter(w io.Writer) *Writer {
+	mw := &Writer{w: w, WritingApp: "radlib-go"}
+	if ws, ok := w.(io.WriteSeeker); ok {
+		if b, err := ws.Seek(0, io.SeekCurrent); err == nil {
+			mw.ws, mw.base = ws, b
+		}
+	}
+	return mw
+}
+
+// AddTrack adds a track and returns the number packets must use. The
+// codec's setup data goes in CodecPrivate, as media.Track describes;
+// Opus tracks without one get an OpusHead built from Channels and
+// CodecDelay.
+func (w *Writer) AddTrack(t media.Track) (int, error) {
+	if w.started {
+		return 0, errors.New("matroska: AddTrack after the first packet")
+	}
+	if t.Kind == media.KindUnknown {
+		switch t.Codec {
+		case media.CodecAV1, media.CodecVP8, media.CodecVP9, media.CodecH264, media.CodecH265, media.CodecTheora:
+			t.Kind = media.KindVideo
+		case media.CodecWebVTT, media.CodecText:
+			t.Kind = media.KindSubtitle
+		default:
+			t.Kind = media.KindAudio
+		}
+	}
+	if t.Codec == media.CodecOpus && len(t.CodecPrivate) < 19 {
+		if t.Channels < 1 || t.Channels > 2 {
+			return 0, errors.New("matroska: Opus with more than 2 channels needs an OpusHead")
+		}
+		pre := t.CodecDelay
+		if pre == 0 {
+			pre = 312
+		}
+		t.CodecDelay = pre
+		h := []byte("OpusHead")
+		h = append(h, 1, byte(t.Channels))
+		h = binary.LittleEndian.AppendUint16(h, uint16(pre))
+		h = binary.LittleEndian.AppendUint32(h, 48000)
+		h = append(h, 0, 0, 0)
+		t.CodecPrivate = h
+		if t.SeekPreroll == 0 {
+			t.SeekPreroll = 80000000
+		}
+	}
+	scale := t.Timescale
+	if scale <= 0 {
+		scale = 1000
+	}
+	if t.Kind == media.KindVideo {
+		w.hasVideo = true
+	}
+	w.tracks = append(w.tracks, wtrack{t: t, num: uint64(len(w.tracks) + 1), scale: scale})
+	return len(w.tracks), nil
+}
+
+func (w *Writer) write(b []byte) error {
+	n, err := w.w.Write(b)
+	w.off += int64(n)
+	return err
+}
+
+func (w *Writer) docType() string {
+	for _, t := range w.tracks {
+		switch t.t.Codec {
+		case media.CodecVP8, media.CodecVP9, media.CodecAV1, media.CodecOpus, media.CodecVorbis, media.CodecWebVTT:
+		default:
+			return "matroska"
+		}
+	}
+	return "webm"
+}
+
+func (w *Writer) start() error {
+	w.started = true
+	if w.ClusterDuration <= 0 {
+		w.ClusterDuration = 2000
+		if !w.hasVideo {
+			w.ClusterDuration = 5000
+		}
+	}
+	var h ElementWriter
+	dt := w.docType()
+	h.Master(idEBML, func(e *ElementWriter) {
+		e.Uint(idEBMLVersion, 1)
+		e.Uint(idEBMLReadVersion, 1)
+		e.Uint(idEBMLMaxIDLength, 4)
+		e.Uint(idEBMLMaxSizeLength, 8)
+		e.String(idDocType, dt)
+		e.Uint(idDocTypeVersion, 4)
+		e.Uint(idDocTypeReadVersion, 2)
+	})
+	h.Buf = appendID(h.Buf, idSegment)
+	w.segSizeAt = int64(len(h.Buf))
+	h.Buf = appendSize(h.Buf, UnknownSize, 8)
+	w.segData = int64(len(h.Buf))
+	if w.ws != nil {
+		w.seekAt = int64(len(h.Buf))
+		h.Void(seekHeadReserve)
+	}
+	w.infoPos = int64(len(h.Buf)) - w.segData
+	var info ElementWriter
+	info.Uint(idTimestampScale, 1000000)
+	info.String(idMuxingApp, "radlib-go")
+	info.String(idWritingApp, w.WritingApp)
+	if w.Title != "" {
+		info.String(idTitle, w.Title)
+	}
+	if w.ws != nil {
+		info.Buf = appendID(info.Buf, idDuration)
+		info.Buf = appendSize(info.Buf, 8, 0)
+		w.durAt = int64(len(h.Buf)) + int64(len(appendSize(appendID(nil, idInfo), int64(len(info.Buf)+8), 0))) + int64(len(info.Buf))
+		info.Buf = append(info.Buf, 0, 0, 0, 0, 0, 0, 0, 0)
+	}
+	h.Bytes(idInfo, info.Buf)
+	w.tracksPos = int64(len(h.Buf)) - w.segData
+	h.Master(idTracks, func(e *ElementWriter) {
+		for _, t := range w.tracks {
+			e.Master(idTrackEntry, func(e *ElementWriter) { w.trackEntry(e, t) })
+		}
+	})
+	return w.write(h.Buf)
+}
+
+func (w *Writer) trackEntry(e *ElementWriter, wt wtrack) {
+	t := wt.t
+	e.Uint(idTrackNumber, wt.num)
+	e.Uint(idTrackUID, rand.Uint64()>>1|1)
+	typ := uint64(2)
+	switch t.Kind {
+	case media.KindVideo:
+		typ = 1
+	case media.KindSubtitle:
+		typ = 0x11
+	case media.KindData:
+		typ = 0x21
+	}
+	e.Uint(idTrackType, typ)
+	if !t.Default {
+		e.Uint(idFlagDefault, 0)
+	}
+	e.Uint(idFlagLacing, 0)
+	if t.Name != "" {
+		e.String(idName, t.Name)
+	}
+	if t.Language != "" {
+		if len(t.Language) == 3 {
+			e.String(idLanguage, t.Language)
+		} else {
+			e.String(idLanguageBCP47, t.Language)
+		}
+	} else {
+		e.String(idLanguage, "und")
+	}
+	e.String(idCodecID, codecID(t))
+	if len(t.CodecPrivate) > 0 {
+		e.Bytes(idCodecPrivate, t.CodecPrivate)
+	}
+	if t.CodecDelay > 0 && t.SampleRate > 0 || t.CodecDelay > 0 && t.Codec == media.CodecOpus {
+		rate := int64(t.SampleRate)
+		if t.Codec == media.CodecOpus {
+			rate = 48000
+		}
+		e.Uint(idCodecDelay, uint64(t.CodecDelay*1e9/rate))
+	}
+	if t.SeekPreroll > 0 {
+		e.Uint(idSeekPreRoll, uint64(t.SeekPreroll))
+	}
+	if t.Kind == media.KindVideo && t.FrameRate > 0 {
+		e.Uint(idDefaultDuration, uint64(1e9/t.FrameRate+0.5))
+	}
+	switch t.Kind {
+	case media.KindVideo:
+		e.Master(idVideo, func(e *ElementWriter) {
+			e.Uint(idPixelWidth, uint64(t.Width))
+			e.Uint(idPixelHeight, uint64(t.Height))
+			if t.DisplayWidth > 0 && t.DisplayHeight > 0 {
+				e.Uint(idDisplayWidth, uint64(t.DisplayWidth))
+				e.Uint(idDisplayHeight, uint64(t.DisplayHeight))
+			}
+			c := t.Color
+			if c != (media.ColorInfo{}) {
+				e.Master(idColour, func(e *ElementWriter) {
+					if c.Matrix != 0 {
+						e.Uint(idMatrixCoeffs, uint64(c.Matrix))
+					}
+					if c.BitDepth != 0 {
+						e.Uint(idBitsPerChannel, uint64(c.BitDepth))
+					}
+					if c.FullRange {
+						e.Uint(idRange, 2)
+					} else {
+						e.Uint(idRange, 1)
+					}
+					if c.Transfer != 0 {
+						e.Uint(idTransferChar, uint64(c.Transfer))
+					}
+					if c.Primaries != 0 {
+						e.Uint(idPrimaries, uint64(c.Primaries))
+					}
+				})
+			}
+		})
+	case media.KindAudio:
+		e.Master(idAudio, func(e *ElementWriter) {
+			rate := t.SampleRate
+			if rate == 0 {
+				rate = 48000
+			}
+			e.Float(idSamplingFrequency, float64(rate))
+			ch := t.Channels
+			if ch == 0 {
+				ch = 2
+			}
+			e.Uint(idChannels, uint64(ch))
+			if t.PCM.BitsPerSample > 0 {
+				e.Uint(idBitDepth, uint64(t.PCM.BitsPerSample))
+			}
+		})
+	}
+}
+
+// WritePacket adds a frame.
+func (w *Writer) WritePacket(p media.Packet) error {
+	if w.closed {
+		return errors.New("matroska: write after Close")
+	}
+	if p.Track < 1 || p.Track > len(w.tracks) {
+		return errors.New("matroska: unknown track")
+	}
+	if !w.started {
+		if err := w.start(); err != nil {
+			return err
+		}
+	}
+	wt := &w.tracks[p.Track-1]
+	ms := floorDiv(p.PTS*1000, wt.scale)
+	dur := p.Duration * 1000 / wt.scale
+	isVideo := wt.t.Kind == media.KindVideo
+	newCluster := !w.cOpen ||
+		ms-w.cTime > math.MaxInt16 || ms-w.cTime < math.MinInt16 ||
+		(ms-w.cTime >= w.ClusterDuration && (!w.hasVideo || isVideo && p.Key)) ||
+		ms-w.cTime >= 4*w.ClusterDuration
+	if newCluster {
+		if err := w.flushCluster(); err != nil {
+			return err
+		}
+		w.cOpen = true
+		w.cTime = ms
+	}
+	if (isVideo && p.Key && (len(w.cues) == 0 || w.cues[len(w.cues)-1].pos != w.off-w.segData || w.cues[len(w.cues)-1].track != wt.num)) ||
+		(!w.hasVideo && newCluster) {
+		w.cues = append(w.cues, wcue{time: ms, track: wt.num, pos: w.off - w.segData})
+	}
+	rel := ms - w.cTime
+	var blk []byte
+	blk = appendSize(blk, int64(wt.num), 0)
+	blk = append(blk, byte(rel>>8), byte(rel))
+	// Opus end trimming needs a BlockGroup with DiscardPadding; other
+	// short packets need nothing (decoders know their frame sizes).
+	trim := int64(0)
+	if wt.t.Codec == media.CodecOpus && p.Duration > 0 {
+		full := opusSamples(p.Data)
+		if full > 0 {
+			trim = (full*wt.scale/48000 - p.Duration) * 1e9 / wt.scale
+		}
+	}
+	if trim > 0 {
+		blk = append(blk, 0)
+		blk = append(blk, p.Data...)
+		var g ElementWriter
+		g.Bytes(idBlock, blk)
+		g.Int(idDiscardPadding, trim)
+		var e ElementWriter
+		e.Bytes(idBlockGroup, g.Buf)
+		w.cluster = append(w.cluster, e.Buf...)
+	} else {
+		flags := byte(0)
+		if p.Key || !isVideo {
+			flags |= 0x80
+		}
+		if p.Discard {
+			flags |= 0x08
+		}
+		blk = append(blk, flags)
+		blk = append(blk, p.Data...)
+		w.cluster = appendID(w.cluster, idSimpleBlock)
+		w.cluster = appendSize(w.cluster, int64(len(blk)), 0)
+		w.cluster = append(w.cluster, blk...)
+	}
+	if end := ms + dur; end > w.maxEnd {
+		w.maxEnd = end
+	}
+	if ms > w.maxEnd {
+		w.maxEnd = ms
+	}
+	return nil
+}
+
+func floorDiv(a, b int64) int64 {
+	q := a / b
+	if (a%b != 0) && (a < 0) != (b < 0) {
+		q--
+	}
+	return q
+}
+
+// opusSamples returns the 48 kHz samples in an Opus packet, or -1.
+func opusSamples(p []byte) int64 {
+	if len(p) == 0 {
+		return -1
+	}
+	cfg := p[0] >> 3
+	var fs int64
+	switch {
+	case cfg < 12:
+		fs = []int64{480, 960, 1920, 2880}[cfg&3]
+	case cfg < 16:
+		fs = []int64{480, 960}[cfg&1]
+	default:
+		fs = []int64{120, 240, 480, 960}[cfg&3]
+	}
+	switch p[0] & 3 {
+	case 0:
+		return fs
+	case 1, 2:
+		return 2 * fs
+	}
+	if len(p) < 2 {
+		return -1
+	}
+	return int64(p[1]&63) * fs
+}
+
+func (w *Writer) flushCluster() error {
+	if !w.cOpen {
+		return nil
+	}
+	var e ElementWriter
+	e.Uint(idTimestamp, uint64(max(w.cTime, 0)))
+	body := append(e.Buf, w.cluster...)
+	var c []byte
+	c = appendID(c, idCluster)
+	c = appendSize(c, int64(len(body)), 0)
+	c = append(c, body...)
+	w.cluster = w.cluster[:0]
+	w.cOpen = false
+	return w.write(c)
+}
+
+// Flush writes the current cluster, so a live stream's reader sees every
+// packet written so far. It ends the cluster early.
+func (w *Writer) Flush() error {
+	if !w.started {
+		if err := w.start(); err != nil {
+			return err
+		}
+	}
+	return w.flushCluster()
+}
+
+// Close writes the last cluster and, for seekable output, the Cues, the
+// SeekHead, the duration and the segment size.
+func (w *Writer) Close() error {
+	if w.closed {
+		return nil
+	}
+	if !w.started {
+		if err := w.start(); err != nil {
+			return err
+		}
+	}
+	w.closed = true
+	if err := w.flushCluster(); err != nil {
+		return err
+	}
+	if w.ws == nil {
+		return nil
+	}
+	cuesPos := w.off - w.segData
+	var cues ElementWriter
+	cues.Master(idCues, func(e *ElementWriter) {
+		for _, c := range w.cues {
+			e.Master(idCuePoint, func(e *ElementWriter) {
+				e.Uint(idCueTime, uint64(max(c.time, 0)))
+				e.Master(idCueTrackPositions, func(e *ElementWriter) {
+					e.Uint(idCueTrack, c.track)
+					e.Uint(idCueClusterPosition, uint64(c.pos))
+				})
+			})
+		}
+	})
+	if len(w.cues) > 0 {
+		if err := w.write(cues.Buf); err != nil {
+			return err
+		}
+	}
+	end := w.off
+	// SeekHead in the reserved space.
+	var sh ElementWriter
+	sh.Master(idSeekHead, func(e *ElementWriter) {
+		seek := func(id uint32, pos int64) {
+			e.Master(idSeek, func(e *ElementWriter) {
+				e.Bytes(idSeekID, appendID(nil, id))
+				e.Uint(idSeekPosition, uint64(pos))
+			})
+		}
+		seek(idInfo, w.infoPos)
+		seek(idTracks, w.tracksPos)
+		if len(w.cues) > 0 {
+			seek(idCues, cuesPos)
+		}
+	})
+	if len(sh.Buf) > seekHeadReserve-2 {
+		return fmt.Errorf("matroska: SeekHead does not fit")
+	}
+	sh.Buf = appendVoid(sh.Buf, seekHeadReserve-len(sh.Buf))
+	if err := w.patch(w.seekAt, sh.Buf); err != nil {
+		return err
+	}
+	var d [8]byte
+	binary.BigEndian.PutUint64(d[:], math.Float64bits(float64(w.maxEnd)))
+	if err := w.patch(w.durAt, d[:]); err != nil {
+		return err
+	}
+	if err := w.patch(w.segSizeAt, appendSize(nil, end-w.segData, 8)); err != nil {
+		return err
+	}
+	_, err := w.ws.Seek(w.base+end, io.SeekStart)
+	return err
+}
+
+func (w *Writer) patch(off int64, b []byte) error {
+	if _, err := w.ws.Seek(w.base+off, io.SeekStart); err != nil {
+		return err
+	}
+	_, err := w.ws.Write(b)
+	return err
+}

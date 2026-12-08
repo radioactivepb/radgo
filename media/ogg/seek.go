@@ -154,7 +154,9 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		x.pending = x.pending[:0]
 		x.partial = nil
 		x.skipCont = true
-		x.vorbisPrv = 0
+		if x.vorbis != nil {
+			x.vorbis.Reset()
+		}
 		x.gran = -1
 		x.resume = x == s
 	}

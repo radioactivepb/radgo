@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/media"
+	"git.radon.win/radon/radlib-go/media/internal/pktdur"
 )
 
 // Reader demultiplexes an Ogg file. It implements media.Demuxer, and
@@ -46,9 +47,7 @@ type stream struct {
 	rate      int64 // granule units per second
 	preSkip   int64
 	theora    uint // Theora granule shift; 0 for other codecs
-	vorbisBS  [2]int64
-	vorbisMd  []bool // mode block flags
-	vorbisPrv int64  // previous block size, 0 at start
+	vorbis    *pktdur.Vorbis
 	flacBlock int64  // fixed block size from STREAMINFO (if min == max)
 	ended     bool
 	resume    bool // after a seek: drop complete packets on the first page
@@ -259,8 +258,6 @@ func (rd *Reader) identify(s *stream, p []byte) error {
 		t.Kind, t.Codec = media.KindAudio, media.CodecVorbis
 		t.Channels = int(p[11])
 		t.SampleRate = int(binary.LittleEndian.Uint32(p[12:]))
-		bs := p[28]
-		s.vorbisBS = [2]int64{1 << (bs & 15), 1 << (bs >> 4)}
 		t.Timescale, s.rate = int64(t.SampleRate), int64(t.SampleRate)
 		s.nheaders = 3
 	case len(p) >= 51 && p[0] == 0x7f && string(p[1:5]) == "FLAC" && string(p[9:13]) == "fLaC":
@@ -322,7 +319,7 @@ func (rd *Reader) finishHeaders(s *stream) {
 	case media.CodecVorbis, media.CodecTheora:
 		t.CodecPrivate = XiphLace(s.headers)
 		if s.codec == media.CodecVorbis {
-			s.vorbisMd = vorbisModes(s.headers[2], t.Channels)
+			s.vorbis = pktdur.NewVorbis(s.headers[0], s.headers[2])
 		}
 	case media.CodecFLAC:
 		var b []byte
@@ -401,30 +398,12 @@ func (s *stream) packetSamples(p []byte) int64 {
 	case media.CodecOpus:
 		return OpusPacketSamples(p)
 	case media.CodecVorbis:
-		if len(p) == 0 || p[0]&1 != 0 || len(s.vorbisMd) == 0 {
+		if s.vorbis == nil {
 			return -1
 		}
-		nm := len(s.vorbisMd)
-		bits := 0
-		for (1 << bits) < nm {
-			bits++
-		}
-		mode := int(p[0]>>1) & (1<<bits - 1)
-		if mode >= nm {
-			return -1
-		}
-		cur := s.vorbisBS[0]
-		if s.vorbisMd[mode] {
-			cur = s.vorbisBS[1]
-		}
-		prev := s.vorbisPrv
-		s.vorbisPrv = cur
-		if prev == 0 {
-			return 0
-		}
-		return prev/4 + cur/4
+		return s.vorbis.Next(p)
 	case media.CodecFLAC:
-		return flacFrameSamples(p, s.flacBlock)
+		return pktdur.FLAC(p, s.flacBlock)
 	case media.CodecTheora:
 		return 1
 	}
@@ -516,80 +495,8 @@ func (rd *Reader) flushPending() {
 }
 
 // OpusPacketSamples returns the number of 48 kHz samples in an Opus
-// packet (RFC 6716 section 3), or -1 if the packet is malformed.
-func OpusPacketSamples(p []byte) int64 {
-	if len(p) == 0 {
-		return -1
-	}
-	toc := p[0]
-	var fs int64 // samples per frame at 48 kHz
-	cfg := toc >> 3
-	switch {
-	case cfg < 12: // SILK: 10, 20, 40, 60 ms
-		fs = []int64{480, 960, 1920, 2880}[cfg&3]
-	case cfg < 16: // hybrid: 10, 20 ms
-		fs = []int64{480, 960}[cfg&1]
-	default: // CELT: 2.5, 5, 10, 20 ms
-		fs = []int64{120, 240, 480, 960}[cfg&3]
-	}
-	var n int64
-	switch toc & 3 {
-	case 0:
-		n = 1
-	case 1, 2:
-		n = 2
-	case 3:
-		if len(p) < 2 {
-			return -1
-		}
-		n = int64(p[1] & 63)
-		if n == 0 {
-			return -1
-		}
-	}
-	if n*fs > 5760 {
-		return -1
-	}
-	return n * fs
-}
-
-func flacFrameSamples(p []byte, fixed int64) int64 {
-	if len(p) < 5 || p[0] != 0xff || p[1]&0xfe != 0xf8 {
-		return -1
-	}
-	bs := p[2] >> 4
-	// Skip the UTF-8-like coded number to reach optional block size bytes.
-	i := 4
-	c := p[4]
-	for c&0x80 != 0 && i < 10 {
-		c <<= 1
-		i++
-	}
-	if p[4]&0x80 == 0 {
-		i = 4
-	}
-	i++
-	switch {
-	case bs == 1:
-		return 192
-	case bs >= 2 && bs <= 5:
-		return 576 << (bs - 2)
-	case bs == 6:
-		if i < len(p) {
-			return int64(p[i]) + 1
-		}
-	case bs == 7:
-		if i+1 < len(p) {
-			return int64(binary.BigEndian.Uint16(p[i:])) + 1
-		}
-	case bs >= 8:
-		return 256 << (bs - 8)
-	}
-	if fixed > 0 {
-		return fixed
-	}
-	return -1
-}
+// packet (RFC 6716 section 3.1), or -1 if the packet is malformed.
+func OpusPacketSamples(p []byte) int64 { return pktdur.Opus(p) }
 
 // XiphLace joins packets with Xiph lacing (as in Matroska's CodecPrivate
 // for Vorbis and Theora): a count byte, the sizes of all but the last
@@ -643,66 +550,4 @@ func XiphUnlace(b []byte) ([][]byte, error) {
 		b = b[s:]
 	}
 	return out, nil
-}
-
-// vorbisModes returns the block flag of each mode in a Vorbis setup
-// header. Like most demuxers it reads the mode table backwards from the
-// framing bit instead of parsing the codebooks.
-func vorbisModes(setup []byte, _ int) []bool {
-	n := len(setup)
-	if n < 8 || setup[0] != 5 {
-		return nil
-	}
-	rev := make([]byte, n)
-	for i := range setup {
-		rev[i] = setup[n-1-i]
-	}
-	pos, total := 0, n*8
-	get := func(k int) int {
-		v := 0
-		for i := 0; i < k; i++ {
-			if pos >= total {
-				return v << (k - i)
-			}
-			v = v<<1 | int(rev[pos>>3]>>(7-pos&7))&1
-			pos++
-		}
-		return v
-	}
-	framing := -1
-	for total-pos > 97 {
-		if get(1) == 1 {
-			framing = pos
-			break
-		}
-	}
-	if framing < 0 {
-		return nil
-	}
-	count, gotHeader := 0, false
-	for total-pos >= 97 {
-		if get(8) > 63 || get(16) != 0 || get(16) != 0 {
-			break
-		}
-		get(1)
-		count++
-		if count > 64 {
-			break
-		}
-		save := pos
-		if get(6)+1 == count {
-			gotHeader = true
-		}
-		pos = save
-	}
-	if !gotHeader || count > 64 {
-		return nil
-	}
-	modes := make([]bool, count)
-	pos = framing
-	for i := count - 1; i >= 0; i-- {
-		pos += 40
-		modes[i] = get(1) == 1
-	}
-	return modes
 }

@@ -121,6 +121,12 @@ type Formatter struct {
 	hasMinute bool
 	hasSecond bool
 	r         Resolved
+
+	// For formatRange: the hour character of the interval locale, the
+	// locale's decimal separator, and the lazily built interval format.
+	ivHour byte
+	dec    string
+	iv     *ivOnce
 }
 
 type hourCycle string
@@ -312,6 +318,13 @@ func New(tag string, o Options) (*Formatter, error) {
 		pattern = replaceHourCycle(g.bestPattern(skel.String()), dtfHC)
 	}
 
+	f.dec = dec
+	f.ivHour = g.hourChar
+	if dtfHC != hcNone {
+		f.ivHour = hcChar(dtfHC)
+	}
+	f.iv = &ivOnce{}
+
 	f.zone, err = resolveZone(o.TimeZone)
 	if err != nil {
 		return nil, err
@@ -432,7 +445,7 @@ func stylePattern(g, styleGen *generator, loc, dateStyle, timeStyle string, hc h
 	var pattern string
 	switch {
 	case dateStyle != "" && timeStyle != "":
-		glue, ok := calData.Get(loc, "dta.standard."+dateStyle)
+		glue, ok := atTime(loc, dateStyle)
 		if !ok {
 			glue = get("dtf." + dateStyle)
 		}
@@ -669,21 +682,33 @@ var partType = map[byte]string{
 
 // FormatToParts formats t into typed parts.
 func (f *Formatter) FormatToParts(t time.Time) []Part {
-	t = t.In(f.zone.loc)
 	var out []Part
-	addLit := func(s string) {
-		if s == "" {
-			return
+	for _, p := range f.fieldParts(t) {
+		if n := len(out); p.ch == 0 && n > 0 && out[n-1].Type == "literal" {
+			out[n-1].Value += p.Value
+			continue
 		}
-		if n := len(out); n > 0 && out[n-1].Type == "literal" {
-			out[n-1].Value += s
-			return
-		}
-		out = append(out, Part{"literal", s})
+		out = append(out, p.Part)
 	}
+	return out
+}
+
+// fieldPart is a Part with the pattern letter it came from (0 for a
+// literal).
+type fieldPart struct {
+	Part
+	ch byte
+}
+
+// fieldParts formats t into unmerged parts.
+func (f *Formatter) fieldParts(t time.Time) []fieldPart {
+	t = t.In(f.zone.loc)
+	var out []fieldPart
 	for _, it := range f.items {
 		if it.ch == 0 {
-			addLit(it.text)
+			if it.text != "" {
+				out = append(out, fieldPart{Part{"literal", it.text}, 0})
+			}
 			continue
 		}
 		v, typ := f.field(it.ch, it.n, t)
@@ -699,7 +724,7 @@ func (f *Formatter) FormatToParts(t time.Time) []Part {
 		if v == "" {
 			continue
 		}
-		out = append(out, Part{typ, v})
+		out = append(out, fieldPart{Part{typ, v}, it.ch})
 	}
 	return out
 }

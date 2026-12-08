@@ -130,6 +130,19 @@ func (s *Store) Prefix(loc, prefix string) map[string]string {
 	return out
 }
 
+// Local returns the keys under prefix that this exact locale holds
+// (not inherited), with the prefix removed. None entries are included.
+func (s *Store) Local(loc, prefix string) map[string]string {
+	s.load()
+	out := map[string]string{}
+	for k, v := range s.m[loc] {
+		if strings.HasPrefix(k, prefix) {
+			out[k[len(prefix):]] = v
+		}
+	}
+	return out
+}
+
 // Resolve picks the best locale the store has for a requested tag:
 // lookup on the canonical base name, then on the maximized tag's
 // language-script-region, then "und". A region whose likely script

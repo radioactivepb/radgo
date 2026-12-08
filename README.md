@@ -116,7 +116,7 @@ are embedded (about 3 MB compressed across the packages).
 | `intl/number` | `Intl.NumberFormat`: decimal, percent, currency, unit, scientific, engineering and compact notation, every rounding and sign mode, numbering systems, `formatToParts`, `formatRange` and `formatRangeToParts` (ICU's collapsing and approximately rules, with V8's part sources), and exact formatting of big integers and decimal strings. |
 | `intl/list` | `Intl.ListFormat`: conjunction, disjunction and unit lists in every width. |
 | `intl/reltime` | `Intl.RelativeTimeFormat`: "in 3 days", "yesterday", with `numeric: auto`. |
-| `intl/datetime` | `Intl.DateTimeFormat` for the Gregorian calendar: components and date/time styles, ICU's skeleton matcher, hour cycles, day periods, every time zone name style, `-u-hc`, `-u-nu`, `-u-rg` and `formatToParts`. Zone rules come from Go's tz database. |
+| `intl/datetime` | `Intl.DateTimeFormat` for the Gregorian calendar: components and date/time styles, ICU's skeleton matcher, hour cycles, day periods, every time zone name style, `-u-hc`, `-u-nu`, `-u-rg`, `formatToParts`, and `formatRange`/`formatRangeToParts` (a port of ICU's DateIntervalFormat with V8's part sources). Zone rules come from Go's tz database. |
 | `intl/collate` | `Intl.Collator`: a port of ICU 78.3 collation (root table, rule parser, tailoring builder, CLDR locale tailorings and `-u-co` types such as `phonebk`, `pinyin`, `stroke`, `trad`), with every option (`usage`, `sensitivity`, `ignorePunctuation`, `numeric`, `caseFirst`, `collation`) and V8's `resolvedOptions`. `NewRules` builds a collator from ICU tailoring rule syntax. |
 | `intl/message` | ICU MessageFormat (v1, apostrophe mode DOUBLE_OPTIONAL): `{arg}`, number, date and time arguments (styles, `::` skeletons for numbers and dates, simple DecimalFormat patterns), plural with offset and `=N`, selectordinal, select, nested messages, `#`. `Formatter` per locale over `intl/plural`, `intl/number` and `intl/datetime`; `Catalog` and `Printer` for translated messages with locale fallback, JSON loading (embed.FS friendly) and a list of untranslated keys. Not supported: choice, spellout, ordinal, duration, MessageFormat 2. |
 
@@ -649,7 +649,7 @@ package stops and returns an error instead.
   from the exact result by a few levels (LittleCMS's own 8-bit path differs
   by more).
 - `intl/datetime` formats the Gregorian calendar only (other `-u-ca`
-  values resolve to `gregory`), and has no `formatRange` yet. There is no
+  values resolve to `gregory`). There is no
   `Intl.Segmenter` (use `unicode/segment`) or
   `Intl.DisplayNames` yet.
 - `sys/ffi` has never run on real hardware.

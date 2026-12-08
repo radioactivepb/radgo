@@ -202,6 +202,9 @@ func (f *Formatter) zoneField(ch byte, n int, t time.Time) string {
 
 // metazone returns the metazone of the zone at t.
 func (f *Formatter) metazone(id string, t time.Time) string {
+	if t.Year() < 1970 {
+		return ""
+	}
 	v, ok := supp("mz." + id)
 	if !ok {
 		return ""
@@ -212,7 +215,16 @@ func (f *Formatter) metazone(id string, t time.Time) string {
 		if len(p) != 3 {
 			continue
 		}
-		if (p[1] == "" || p[1] <= u) && (p[2] == "" || u < p[2]) {
+		// ICU's ZoneMeta fills a missing from/to with 1970-01-01 00:00
+		// and 9999-12-31 23:59, so no zone has a metazone before 1970.
+		from, to := p[1], p[2]
+		if from == "" {
+			from = "1970-01-01 00:00"
+		}
+		if to == "" {
+			to = "9999-12-31 23:59"
+		}
+		if from <= u && u < to {
 			return p[0]
 		}
 	}

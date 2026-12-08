@@ -101,7 +101,7 @@ func newGenerator(loc string, hourChar byte, decimal string, noStd bool) *genera
 		g.add(af[k], k, true)
 	}
 	for i, st := range styleNames {
-		v, ok := calData.Get(loc, "dta.standard."+st)
+		v, ok := atTime(loc, st)
 		if !ok {
 			v, _ = calData.Get(loc, "dtf."+st)
 		}
@@ -161,4 +161,25 @@ func supplementalRegion(t locale.Tag) string {
 		return strings.ToUpper(rg[:2])
 	}
 	return t.Region
+}
+
+// atTime is the locale's DateTimePatterns%atTime entry for a style, as
+// ICU's data has it. cldr-json resolves atTime laterally from the same
+// locale's standard dateTimeFormats, which ICU's bundles do not: a
+// locale whose own atTime values all equal its own standard ones
+// (fr-ML) is skipped so the parent's atTime (fr) applies.
+func atTime(loc, style string) (string, bool) {
+	for l := loc; l != ""; l = locale.Parent(l) {
+		own := calData.Local(l, "dta.standard.")
+		if len(own) == 0 {
+			continue
+		}
+		std := calData.Local(l, "dtf.")
+		for k, v := range own {
+			if std[k] != v {
+				return calData.Get(l, "dta.standard."+style)
+			}
+		}
+	}
+	return calData.Get(loc, "dta.standard."+style)
 }

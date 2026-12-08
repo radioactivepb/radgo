@@ -82,7 +82,7 @@ var knownDiff = map[string]string{
 	"haw/4": "ICU haw has its own short date pattern d/MMMMM/yy",
 	// ICU's zone data for sr_Cyrl_ME falls back to Latin names.
 	"sr-Cyrl-ME/5": "", "sr-Cyrl-ME/25": "", "sr-Cyrl-ME/28": "", "sr-Cyrl-ME/29": "",
-	"sr-Cyrl-ME/31": "", "sr-Cyrl-ME/35": "",
+	"sr-Cyrl-ME/31": "", "sr-Cyrl-ME/35": "", "sr-Cyrl-ME/81": "",
 }
 
 func TestNode(t *testing.T) {

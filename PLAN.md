@@ -264,7 +264,8 @@ Next, in order:
 
 intl/number formatRange done (ICU NumberRangeFormatterImpl with V8's settings; 51,846 Node cases incl. parts/sources). Learned: identity uses ICU Formattable equality before rounding (doubles, so -0 == 0 and long decimal strings equal as doubles); shared modifiers nest as range prefix, middle prefix, outer prefix, numbers, range suffix, middle suffix, outer suffix; V8 part sources come from ICU spans that ignore currency spacing; unlisted plural range pairs give other; ICU's i operand keeps the last 18 digits (pt 1e21 is one).
 
-Gaps: intl/datetime is Gregorian only and lacks formatRange; no live HTTP/3 test in the sandbox (no UDP).
+intl/datetime formatRange done (ICU DateIntervalFormat + DateIntervalInfo with V8's span/part rules; 96,353 Node cases over 766 locales). Learned: V8 spans come from ICU addOverlapSpans (fields that occur twice), so a month shared by both dates is "shared"; the interval's single-date pattern uses getBestPattern without MATCH_HOUR_FIELD_LENGTH; DTPG patterns stop after 50 tokens (MAX_DT_TOKEN, tok's long style); ICU has no metazone before 1970 (missing from = 1970-01-01), so older dates get GMT offsets or location names; cldr-json fills atTime laterally from the same locale's standard formats, ICU inherits it from the parent (fr-ML).
+Gaps: intl/datetime is Gregorian only; no live HTTP/3 test in the sandbox (no UDP).
 
 ## Checks before pushing
 

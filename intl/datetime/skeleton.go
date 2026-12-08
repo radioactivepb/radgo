@@ -160,10 +160,13 @@ func canonicalRow(ch byte, n int) *dtType {
 }
 
 // tokens splits a pattern as ICU's FormatParser does: runs of one ASCII
-// letter, or single other bytes (UTF-8 sequences stay whole).
+// letter, or single other bytes (UTF-8 sequences stay whole). Like
+// ICU's it stops after MAX_DT_TOKEN (50) tokens, counting UTF-16 units
+// for other characters, so the rest of a long pattern is ignored.
 func tokens(p string) []string {
 	var out []string
-	for i := 0; i < len(p); {
+	n := 0
+	for i := 0; i < len(p) && n < maxTokens; {
 		c := p[i]
 		j := i + 1
 		switch {
@@ -177,10 +180,17 @@ func tokens(p string) []string {
 			}
 		}
 		out = append(out, p[i:j])
+		n++
+		if j-i == 4 {
+			n++ // a surrogate pair is two ICU tokens
+		}
 		i = j
 	}
 	return out
 }
+
+// maxTokens is ICU's MAX_DT_TOKEN.
+const maxTokens = 50
 
 func isLetter(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
 

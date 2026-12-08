@@ -437,7 +437,19 @@ photos, several codes per image, Micro QR). doc/epub done (reader,
 writer), doc/odf (ODT/ODS readers), doc/rtf (reader; possible later:
 headers/footers, comments, text boxes, an RTF writer). Next, in order:
 the SQLite-format writer for encoding/sqlite, then PDF rendering (see
-doc/pdf Next).
+doc/pdf Next). Paused 2026-12-08 7:40 AM CT at the start of the SQLite
+writer: a draft of its schema side (constraints, autoindex numbering,
+CREATE INDEX parsing, stored SQL) is in the project files at
+radlib-wip/sqlite-wschema.go.txt, not compiled. Design: Writer over an
+io.WriterAt (Create(path)), Exec for CREATE TABLE/INDEX/VIEW/TRIGGER,
+Insert/InsertColumns buffering records in memory, B-trees built bottom-up
+at Close (schema last, rooted at page 1), SQLite affinity rules (checked
+with Python sqlite3 3.53: NUMERIC turns integral reals into integers,
+float-to-text uses 15 then 17 digits), BINARY/NOCASE/RTRIM collations,
+UNIQUE checked at insert, autoindexes numbered in constraint order with
+duplicates (same columns and collations) skipped, cells padded to 4
+bytes. Oracle: Python sqlite3 (integrity_check, typeof/quote) plus a
+read-back with this package.
 
 ## Round 4: web platform (started 2026-12-07 10:23 PM CT)
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"slices"
 	"strings"
 )
@@ -12,7 +13,7 @@ import (
 // Values of any D-Bus type are read and written with these Go types:
 //
 //	y byte      b bool     n int16    q uint16   i int32   u uint32
-//	x int64     t uint64   d float64  h uint32 (index of a passed fd)
+//	x int64     t uint64   d float64  h *os.File (see below)
 //	s, o, g     string
 //	v           the variant's value (Variant when encoding a type the Go value doesn't imply)
 //	ay          []byte
@@ -24,6 +25,13 @@ import (
 // When encoding, int is also accepted for the integer types (checked for
 // range), []any for any array, and map[string]any for string-keyed
 // dictionaries. Dictionaries are written in sorted key order.
+//
+// File descriptors (h): an *os.File is passed with the message (the
+// connection must allow it, see Conn.CanPassFiles); the file stays the
+// caller's to close. Message.Values gives each received descriptor as an
+// *os.File (nil if missing). Decoder.Value, which sees only the body,
+// gives the uint32 index into Message.Files, and a uint32 is also
+// accepted when encoding, for an index the caller manages.
 
 // Variant is a value together with its D-Bus type, for encoding a
 // variant whose type the Go value doesn't settle, such as an empty []any.
@@ -158,6 +166,8 @@ func (m *Message) Values() ([]any, error) {
 		return nil, err
 	}
 	d := m.Decoder()
+	d.files = m.Files
+	d.fileMode = true
 	out := make([]any, 0, len(types))
 	for _, t := range types {
 		v, err := d.value(t, 0)
@@ -188,7 +198,16 @@ func (d *Decoder) value(sig string, depth int) (any, error) {
 		return d.U16(), nil
 	case 'i':
 		return int32(d.U32()), nil
-	case 'u', 'h':
+	case 'h':
+		i := d.U32()
+		if !d.fileMode {
+			return i, nil
+		}
+		if int(i) < len(d.files) {
+			return d.files[i], nil
+		}
+		return (*os.File)(nil), nil
+	case 'u':
 		return d.U32(), nil
 	case 'x':
 		return int64(d.U64()), nil
@@ -396,7 +415,17 @@ func (m *Msg) value(sig string, v any, depth int) error {
 		return integer(0, math.MaxUint16, func(x int64) { m.U16(uint16(x)) })
 	case 'i':
 		return integer(math.MinInt32, math.MaxInt32, func(x int64) { m.U32(uint32(x)) })
-	case 'u', 'h':
+	case 'h':
+		if f, ok := v.(*os.File); ok {
+			if f == nil {
+				return badValue(sig, v)
+			}
+			m.fds = append(m.fds, int(f.Fd()))
+			m.U32(uint32(len(m.fds) - 1))
+			return nil
+		}
+		return integer(0, math.MaxUint32, func(x int64) { m.U32(uint32(x)) })
+	case 'u':
 		return integer(0, math.MaxUint32, func(x int64) { m.U32(uint32(x)) })
 	case 'x':
 		return integer(math.MinInt64, math.MaxInt64, func(x int64) { m.U64(uint64(x)) })
@@ -589,7 +618,10 @@ func encodeBody(sig string, vs []any) (func(*Msg), error) {
 	if err := b.Values(sig, vs...); err != nil {
 		return nil, err
 	}
-	return func(m *Msg) { m.b = append(m.b, b.b...) }, nil
+	return func(m *Msg) {
+		m.b = append(m.b, b.b...)
+		m.fds = append(m.fds, b.fds...)
+	}, nil
 }
 
 // CallValues is Call with the body given as values of sig.

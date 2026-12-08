@@ -117,7 +117,9 @@ func (m Match) rule() string {
 // arguments (decoded with the call's own signature) and returns its
 // results, which must match the method's Out signature. An error that is
 // a *CallError is sent with its name; any other error becomes
-// org.freedesktop.DBus.Error.Failed.
+// org.freedesktop.DBus.Error.Failed. Files among the results (type h)
+// are closed once the reply is sent; files among the arguments belong
+// to the handler.
 type Method struct {
 	In, Out string // signatures, for introspection and argument checks
 	Call    func(m *Message, args []any) ([]any, error)
@@ -691,6 +693,7 @@ func (c *Client) serve(m *Message) {
 		}
 		return
 	}
+	defer closeFiles(out)
 	if m.Flags&FlagNoReply != 0 {
 		return
 	}
@@ -859,4 +862,24 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// closeFiles closes the *os.File values in vs, at any depth.
+func closeFiles(vs []any) {
+	for _, v := range vs {
+		switch x := v.(type) {
+		case *os.File:
+			if x != nil {
+				x.Close()
+			}
+		case []any:
+			closeFiles(x)
+		case map[string]any:
+			for _, e := range x {
+				closeFiles([]any{e})
+			}
+		case Variant:
+			closeFiles([]any{x.Value})
+		}
+	}
 }

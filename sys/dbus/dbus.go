@@ -18,7 +18,7 @@
 // connection whose messages the caller reads itself with Read, building
 // bodies by hand with Msg and reading them with Decoder.
 //
-// Unix file descriptor passing is not supported.
+// File descriptors (type h) pass over Unix sockets as *os.File values.
 package dbus
 
 import (
@@ -42,6 +42,8 @@ import (
 type Conn struct {
 	conn   net.Conn
 	r      *bufio.Reader
+	fds    *fdQueue   // descriptors received, not yet given to a message
+	unixFD bool       // the bus agreed to pass file descriptors
 	wmu    sync.Mutex // sends may come from several goroutines
 	serial uint32
 	// Name is the connection's unique bus name, as Hello gave it.
@@ -123,17 +125,30 @@ func DialAddr(network, addr string) (*Conn, error) {
 		conn.Close()
 		return nil, err
 	}
-	r := bufio.NewReader(conn)
+	q := &fdQueue{}
+	r := bufio.NewReader(newFDReader(conn, q))
 	line, err := r.ReadString('\n')
 	if err != nil || !strings.HasPrefix(line, "OK ") {
 		conn.Close()
 		return nil, fmt.Errorf("d-bus authentication failed: %q %v", strings.TrimSpace(line), err)
 	}
+	c := &Conn{conn: conn, r: r, fds: q}
+	if canPassFDs(conn) {
+		if _, err := conn.Write([]byte("NEGOTIATE_UNIX_FD\r\n")); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		line, err := r.ReadString('\n')
+		if err != nil {
+			conn.Close()
+			return nil, err
+		}
+		c.unixFD = strings.HasPrefix(line, "AGREE_UNIX_FD")
+	}
 	if _, err := conn.Write([]byte("BEGIN\r\n")); err != nil {
 		conn.Close()
 		return nil, err
 	}
-	c := &Conn{conn: conn, r: r}
 	// Every connection must say Hello first; the reply is our unique name.
 	hello, err := c.Call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello", "", nil, false)
 	if err != nil {
@@ -158,7 +173,13 @@ func DialAddr(network, addr string) (*Conn, error) {
 }
 
 // Close closes the connection.
-func (c *Conn) Close() { c.conn.Close() }
+func (c *Conn) Close() {
+	c.conn.Close()
+	c.fds.closeAll()
+}
+
+// CanPassFiles reports whether the bus agreed to pass file descriptors.
+func (c *Conn) CanPassFiles() bool { return c.unixFD }
 
 // Drain reads and drops everything the bus sends, until the connection
 // closes. For connections that only send.
@@ -250,20 +271,34 @@ func (c *Conn) send(typ, flags byte, fields func(field func(code byte, typ strin
 			}
 		}
 	}
+	if len(bm.fds) > 0 && !c.unixFD {
+		return 0, errors.New("d-bus: the connection can't pass file descriptors")
+	}
 	h.Array(8, func() {
 		fields(field)
 		if sig != "" {
 			field(8, "g", sig)
 		}
+		if len(bm.fds) > 0 {
+			field(9, "u", uint32(len(bm.fds)))
+		}
 	})
 	h.Align(8)
+	if len(bm.fds) > 0 {
+		err := writeWithFDs(c.conn, append(h.b, bm.b...), bm.fds)
+		return c.serial, err
+	}
 	_, err := c.conn.Write(append(h.b, bm.b...))
 	return c.serial, err
 }
 
 // Msg builds D-Bus wire data, little endian, with alignment counted from
-// its start.
-type Msg struct{ b []byte }
+// its start. Files given as values of type h are passed along with the
+// message.
+type Msg struct {
+	b   []byte
+	fds []int
+}
 
 // Align pads to a multiple of n.
 func (m *Msg) Align(n int) {
@@ -331,7 +366,11 @@ type Message struct {
 	Sender                   string
 	ErrorName                string // for Error messages
 	Body                     []byte
-	bigEndian                bool
+	// Files holds the file descriptors that came with the message; values
+	// of type h index into it. Values replaces those indexes with the
+	// files themselves. The receiver owns them and should close them.
+	Files     []*os.File
+	bigEndian bool
 }
 
 // maxMessage bounds what Read accepts (the protocol's own limit is 128 MB).
@@ -389,6 +428,12 @@ func (c *Conn) Read() (*Message, error) {
 			m.Sender, _ = v.(string)
 		case 8:
 			m.Sig, _ = v.(string)
+		case 9:
+			n, _ := v.(uint32)
+			if n > 253 {
+				return nil, errors.New("d-bus: too many file descriptors")
+			}
+			m.Files = c.fds.take(int(n))
 		}
 	}
 	m.Body = rest[fieldsLen+pad:]
@@ -411,6 +456,9 @@ type Decoder struct {
 	pos int
 	bo  binary.ByteOrder
 	Err error
+
+	files    []*os.File // for h values, when fileMode
+	fileMode bool
 }
 
 func (d *Decoder) fail() {

@@ -3,6 +3,8 @@ package dbus
 import (
 	"context"
 	"errors"
+	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -140,5 +142,53 @@ func TestClient(t *testing.T) {
 	srv.Close()
 	if _, err := srv.Call(ctx, "test.Service", "/", "a.b", "C", ""); err != ErrClosed {
 		t.Errorf("call after close: %v", err)
+	}
+}
+
+func TestClientFiles(t *testing.T) {
+	startBus(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	srv, cli := client(t), client(t)
+	if !srv.Conn().CanPassFiles() {
+		t.Skip("bus refuses file descriptors")
+	}
+	srv.Export("/fd", "test.FD", &Interface{Methods: map[string]Method{
+		// Open returns the read end of a pipe holding "hello".
+		"Open": {Out: "h", Call: func(*Message, []any) ([]any, error) {
+			r, w, err := os.Pipe()
+			if err != nil {
+				return nil, err
+			}
+			w.WriteString("hello")
+			w.Close()
+			return []any{r}, nil // the Client closes r after replying
+		}},
+		// Write writes to the file it is given.
+		"Write": {In: "hs", Call: func(_ *Message, a []any) ([]any, error) {
+			f := a[0].(*os.File)
+			defer f.Close()
+			_, err := f.WriteString(a[1].(string))
+			return nil, err
+		}},
+	}})
+	vs, err := cli.Call(ctx, srv.Name(), "/fd", "test.FD", "Open", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := vs[0].(*os.File)
+	b, _ := io.ReadAll(f)
+	f.Close()
+	if string(b) != "hello" {
+		t.Errorf("read %q", b)
+	}
+	r, w, _ := os.Pipe()
+	if _, err := cli.Call(ctx, srv.Name(), "/fd", "test.FD", "Write", "hs", w, "back"); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	b, _ = io.ReadAll(r)
+	if string(b) != "back" {
+		t.Errorf("wrote %q", b)
 	}
 }

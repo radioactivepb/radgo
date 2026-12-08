@@ -50,11 +50,10 @@ WebRTC, desktop (net/ipp, sys/hid, sys/bluez parked), app infrastructure
 engine (deferred to the very end, staged plan in its section).
 
 **Open reviewer findings** are in the "Reviewer notes" sections, newest
-first. The ones that matter most: spell.Suggest is slow on long
-non-words; fts repeated query words; doc/pdf MaxDecodeTotal counts over
+first. The ones that matter most (spell.Suggest and fts repeated words are
+fixed, see below; README Testing rows added 2026-12-08): doc/pdf MaxDecodeTotal counts over
 the Reader's life; app/update does not re-verify the staged file at Apply
-and accepts legacy minisign signatures; about 35 packages lack a README
-"Testing" row; sys/serial's Windows Close change (8ee33c1) is unrun. The
+and accepts legacy minisign signatures; sys/serial's Windows Close change (8ee33c1) is unrun. The
 parked security reviewer's unread list (stun, turn, mdns, ice, rtp, rtcp,
 desktopentry Exec quoting, dbus client, websocket server, sse, web/html)
 is under "Security and protocol reviewer notes".
@@ -631,8 +630,11 @@ image/gfx (cairo goldens), colorspace, anim (through apng, gif, webp).
 Small utilities with unit tests only, where no outside reference
 applies: text/atom, net/bloburl, sys/memfd, media, font/sysfont,
 highlight themes and grammars data, hyphen patterns data.
-README gap for the docs pass: add "Testing" rows for the packages named
-in this paragraph.
+README gap: closed 2026-12-08, "Testing" rows added for these and the
+other packages without one (rows say only what the tests check; app/update,
+doc/pdf, font/outlinetext, the WebRTC packages, oauth2/oidc, svg,
+script/js/ast, sys/win32 and sys/serial are left to their owners or are
+experimental).
 
 image/svg after e18c308, verified: the <use> chain now takes 1.7 s (was
 47 s), the nested mask file renders (was unbounded), patterns and clip
@@ -747,12 +749,22 @@ Open for owners:
   slower than vscode-textmate; what is left is the VM's per-instruction
   cost on the huge TypeScript lookaheads. A guard on optional groups
   (opRepCheck) was tried and gave nothing.
-- text/spell: Check is fast (under 0.1 ms even for 200 letter words),
-  Suggest takes 0.4 to 2.4 s for long non-words (50 to 200 letters) even
-  with the tiny test dictionary. Refuse suggestions past about 40
-  letters, or shrink the work budget with word length.
-- text/fts: a query repeats work for repeated words ("common" 500 times:
-  3 s on 20 000 documents). Deduplicate terms or cap the query size.
+- text/spell: FIXED (f805248). Suggest on long non-words took 0.4 to
+  5 s with the tiny test dictionary (mapRelated allocated per node and
+  was exponential in the MAP letters). Now the MAP search shares one
+  buffer and stops after 16,384 nodes, long candidates are charged more
+  of the work budget (compound checks quadratically), and each
+  sugSuggest call's budget shrinks with the square of the word length
+  past 16 bytes. 40 letters: 20 ms, 100 letters: under 1 ms (empty
+  result is normal); golden tests unchanged. BenchmarkSuggestLongNonWord
+  and TestSuggestLongNonWord. Results for words over 16 bytes can now
+  differ from libhunspell when the budget runs out, as they could
+  before (its limits are timers).
+- text/fts: FIXED (52fae4f). Equal query leaves are evaluated once per
+  search (cache keyed by text, field, prefix, fuzz); each occurrence
+  still scores separately, as FTS5 does for a repeated phrase.
+  BenchmarkSearchRepeated: 500 repeats on 10,000 documents about 0.1 s.
+  The remaining cost is scoring each leaf over the matching documents.
 - Not checked against a real Hunspell dictionary here (none installed).
 
 ## Reviewer notes: step-1 milestone (2026-12-08 2:25 AM CST)

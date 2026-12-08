@@ -63,6 +63,12 @@ Updated 2026-12-08 3:10 PM CST. MentorSoft v3.2.0 passed Josh's real-Windows tes
 no app adopts app/update on Windows until Josh's run of its test binary
 (`go test -c` for windows/amd64, attached to the v0.3.2 release) passes.
 
+**Release checklist (every tag in either repo).** After pushing a tag and
+its Gitea release: tell the lead PM in one line the version and whether it
+touches serial/drive I/O (sys/serial etc.) or radui widgets, menus or
+shortcuts (MentorSoft is in maintenance mode and repins on every tag); tell
+the MentorSoft and Print2CAD project managers; update the waiting board.
+
 **Next release.** v0.3.2 (fixes only) when the hardening batch passes
 review; tags only with Josh's yes. Windows code (sys/win32, radui
 Windows backend) stays experimental until more of Josh's real-Windows

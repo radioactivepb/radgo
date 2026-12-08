@@ -431,7 +431,9 @@ doc/docx (reader, writer, Markdown both ways).
 XLSX possible later: rich text runs and comments on read, images and
 charts on write, conditional formatting. DOCX possible later: headers
 and footers, comments, text boxes, equations as text, styles from a
-template document on write. Next, in order: QR encode/decode, EPUB, ODF read, RTF, the SQLite-format writer for encoding/sqlite, then PDF rendering (see doc/pdf
+template document on write. image/qr done (encoder, decoder; possible
+later: a sampler that follows the timing patterns for lens-distorted
+photos, several codes per image, Micro QR). Next, in order: EPUB, ODF read, RTF, the SQLite-format writer for encoding/sqlite, then PDF rendering (see doc/pdf
 Next).
 
 ## Round 4: web platform (started 2026-12-07 10:23 PM CT)

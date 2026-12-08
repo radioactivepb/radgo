@@ -240,6 +240,7 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 | `image/icc` | ICC colour profiles (v2 and v4): matrix/TRC, LUT-based and floating-point (`DToBx`) profiles of any colour space, all four rendering intents, black point compensation. A port of LittleCMS 2, so results agree with it. `ToSRGB` applies an embedded profile to a decoded image. |
 | `image/jpegmeta` | What `image/jpeg` does not report: progressive/arithmetic/12-bit frame type, the ICC profile (reassembled from its chunks), EXIF and Orientation, XMP, JFIF density and the Adobe transform. |
 | `image/meta` | Metadata of image files in one call: finds EXIF, XMP (with JPEG extended XMP), IPTC and ICC blocks in JPEG, PNG (including ImageMagick raw profiles), WebP, TIFF, HEIF/HEIC/AVIF and GIF, and merges them into a `Summary` (title, description, keywords, creators, copyright, rating, capture time with zone, GPS, camera, lens, exposure, orientation) by the Metadata Working Group's precedence. `Rewrite` replaces or removes blocks in JPEG, PNG and WebP without touching image data; `Strip` removes identifying metadata but keeps the colour profile and orientation. |
+| `image/qr` | QR codes, versions 1-40. `Encode` picks the shortest mix of numeric, alphanumeric and byte segments and the smallest version; `Encoder` sets level, version range, mask and ECI. Codes draw as images, SVG or terminal text. `Decode` finds and reads a code in a photo or screenshot (local thresholding, finder and alignment patterns, perspective correction, any rotation, inverted and mirrored codes, error correction, ECI character sets, Kanji); `DecodeGrid` reads already located modules. |
 | `image/xmp` | XMP packets: RDF/XML parsed into properties with simple, structure, Bag, Seq and language-alternative values (attribute shorthand, `parseType="Resource"`, `rdf:value` qualifiers, `rdf:resource`); `Text`/`Strings`/`LangAlt` for the common shapes; `Set`/`Delete` and `Marshal` to write. Namespace constants for the common schemas. |
 | `image/iptc` | IPTC-IIM metadata (titles, captions, keywords, bylines, copyright, locations): data sets with character-set handling (UTF-8 marker, else UTF-8 or Windows-1252 as MWG recommends), editing, and Photoshop image resource blocks (JPEG APP13) in and out. |
 | `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
@@ -584,6 +585,16 @@ s.WriteStyledRow(&xlsx.Style{Bold: true}, "Item", "Qty", "Price")
 s.WriteRow("Apple", 3, xlsx.Styled{Value: 0.5, Style: &xlsx.Style{NumFormat: "$0.00"}})
 s.WriteRow("Total", xlsx.Formula("SUM(B2:B2)"))
 err = w.Close()
+```
+
+### QR codes
+
+```go
+c, err := qr.Encode("https://example.com", qr.M)
+png.Encode(f, c.Image(8)) // or c.SVG(), or fmt.Print(c) in a terminal
+
+r, err := qr.Decode(photo) // any image.Image
+fmt.Println(r.Text)
 ```
 
 ### Word documents
@@ -969,6 +980,7 @@ How each area was verified beyond its unit tests:
 | `image/exif`, `image/jpegmeta` | Orientation transforms against Pillow's `exif_transpose`; Pillow-written progressive, CMYK and JFIF files; ICC profiles split over several APP2 segments, in and out of order. |
 | `image/xmp`, `image/iptc` | Packets and APP13 segments written by exiftool 12.76 (multilingual titles, keywords, creator contact structure, MWG face regions, Latin-1 and UTF-8 IIM). XMP: our output read by exiftool gives the same tags as the original; Adobe-style shorthand forms covered. Both fuzzed with re-encode checks. |
 | `image/meta` | Files in six formats tagged by exiftool 12.76 (`testdata/gen.py`) read back to the values written; libavif's EXIF/XMP AVIF. Rewritten and stripped files decode with the standard decoders and pass `exiftool -validate`. Fuzzed: reading never panics, stripping never breaks an image that decoded. |
+| `image/qr` | Encoder output identical, mask choice included, to zxing-cpp 3.2 for 48 symbols up to version 29 (`testdata/gen_zxing.py`), and module for module to segno 1.6.6 with forced masks across all 40 versions. Decoder reads 494 of the 608 images (ZXing's six QR photo sets, each at four rotations, `QR_CORPUS`), where zxing-cpp reads 464; four of those photos are in testdata. Reed-Solomon decoding is checked with random errors up to capacity. Fuzzed: encode/decode round trips, grids and images. |
 | `image/icc` | LittleCMS master as a C harness (source in `testdata`): every pair of 63 profiles (the Compact-ICC set, 10 of which are committed in `testdata`, and the LittleCMS and Pillow test profiles) plus sRGB, in every intent with and without black point compensation: 22,326 transforms agree within 2×10⁻⁴ in `Float`, and both refuse the same 2,634. Floating-point tags: 100 profiles from a LittleCMS-based generator (`testdata/genfloat.c`: segmented curves with sampled and formula segments, matrices, float CLUTs of 1 to 5 inputs, every device space with XYZ and Lab PCS), every pair, 12,020 transforms within 2×10⁻⁴, the same 10,216 refused. Golden results for the committed profiles are in the unit tests. Pillow 13 (LittleCMS 2.19) on 8-bit images: within 1 level for matrix profiles. LittleCMS 2.19 has a black point bug fixed later on master (commit 6a5a890); this package follows master. Fuzzed. |
 | `media/matroska` | Files from ffmpeg (VP9+Opus, VP8+Vorbis, H.264 with B-frames+AAC, 60 ms Opus, FLAC+PCM, live WebM with unknown sizes) and mkvmerge (laced Vorbis, Opus, FLAC and PCM, a TimestampScale of 11111): every packet's track, size, key flag and timestamp equal to ffprobe's, and the same after a remux through `Writer`, which mkvinfo accepts (`RADLIB_MKV_REF=1`). Seeking with and without Cues. Fuzzed. |
 | `media/mp4` | Files from ffmpeg (H.264 with B-frames+AAC, faststart, fragmented with and without default-base-is-moof, CMAF one frame per fragment, Opus, FLAC, VP9, AV1, HEVC, QuickTime .mov, rotation) and MP4Box (rewritten and DASH single-file): every sample's size, key flag and presentation time equal to ffprobe's in both seekable and streaming reads; each remuxed through `Writer` as progressive and fragmented files, which ffprobe reads the same and ffmpeg decodes without a warning. Matroska H.264 with B-frames converts with exact presentation times. Fuzzed. |

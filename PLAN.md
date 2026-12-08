@@ -618,6 +618,53 @@ dbus.Dial/DialSystem/DialAddr, which connect to local sockets.
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
 
+## Reviewer notes: v0.3.2 (2026-12-08, US Central time)
+
+Reviewed v0.3.1..b2ec235 (c7dede3, 828082d, d397b26, f805248, 52fae4f,
+baf8857, bd71465, 852e2b3, 4069c98; PLAN commits checked). go test ./...,
+-race and GOARCH=386 on the changed packages, go vet on linux/amd64,
+linux/386, linux/arm64, darwin/arm64 and windows/amd64: all pass.
+
+Fixed and pushed:
+- app/update (32e7d44): Apply's re-hash opened the staged path before
+  checking it, so a FIFO in its place hung Apply and a symlink to
+  /dev/zero read forever. It now Lstats first. Reverify tests are
+  subtests (a missing symlink privilege no longer skips the other cases).
+- doc/pdf (2aad3a9): d397b26 left streams without an object number
+  uncharged; inline images from ParseContent then ReadStream decoded
+  MaxStreamSize each with no total (50 x 2 MB under a 10 MB budget all
+  decoded; v0.3.1 refused 46). Now charged on every read.
+- README: cookiejar runs 214 of 218 http-state cases; hyphen/patterns
+  only opens nb; the outlinetext row claimed "reads the same" where the
+  test compares counts only.
+
+Checked, no change needed: legacy minisign refusal wraps ErrSignature;
+fts leaf cache (set operations do not mutate shared results); spell on
+the real en_US dictionary gives identical suggestions to v0.3.1 for 31
+misspellings of 7 to 28 letters; scorer reference tests pass at bd71465
+and main; one Recognizer from 8 goroutines under -race, with deadlines,
+gives the sequential readings; 852e2b3 changes no reading (main with the
+prefilter off equals bd71465 on 3,584 readings).
+
+Open: font/outlinetext 4069c98 is not result-neutral. Over 8 fonts x 56
+lines (the labels A, 1, CR4, L1, 24V, #14, (GFCI) included) x em 3 and 6
+x 0/90 degrees x bundled/given templates: text drawn in Liberation Sans
+(the Arial stand-in) changes only for a lone "-" or "'" (read as "f" or
+"1" before, nothing now); every multi-character line and all seven
+labels read identically, sizes included. DejaVu Sans (Bold) and Carlito
+lines change size (DejaVu up to 0.5%, Carlito 3.5%) and some readings change (Carlito loses a
+bracket; FreeSans "[X1]" improves). Junk from random polygons is about
+the same (runs 229/251/931 -> 233/249/927); filled squares beside labels
+no longer read as "M". This matches Print2CAD's hostile-page DXF diffs.
+Print2CAD decides whether that is acceptable for v0.3.2; if DXF must stay
+byte-identical, revert 4069c98 or make it an option before tagging.
+Not checked: the WO-40564 reference drawing, the installed-Arial path.
+
+Needs Josh's Windows run: go test ./app/update/ (os.SameFile on an Lstat
+result, rename of the staged file over the target, extract with
+symlinks, tree hash of Windows modes; the bundle chmod case is skipped
+on Windows). Apply onto a running .exe fails on Windows, as before.
+
 ## Reviewer audit for v0.1: reference checks (2026-12-08 7:50 AM CST)
 
 Rule (API.md "Stability"): a package is stable when it was checked

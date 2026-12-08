@@ -187,3 +187,19 @@ func FuzzResolve(f *testing.F) {
 		}
 	})
 }
+
+// TestLineRanges checks that lines outside the text, empty lines and
+// reversed ranges give empty results instead of panicking.
+func TestLineRanges(t *testing.T) {
+	for _, s := range []string{"", "a", "a\nb", "א\n"} {
+		r := Resolve(s, Auto)
+		n := r.Len()
+		for _, c := range [][2]int{{-1, 2}, {0, 0}, {n, n}, {n + 5, n + 9}, {2, 1}, {n, 0}, {0, n + 100}} {
+			lv, order := r.LineLevels(c[0], c[1])
+			if len(lv) != len(order) || len(lv) > n {
+				t.Errorf("%q LineLevels%v = %v, %v", s, c, lv, order)
+			}
+			r.VisualRuns(c[0], c[1])
+		}
+	}
+}

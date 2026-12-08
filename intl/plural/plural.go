@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	intllocale "git.radon.win/radon/radlib-go/intl/locale"
 )
 
 //go:embed data/plurals.txt.gz
@@ -394,9 +396,24 @@ func loadData() {
 }
 
 // lookup finds data for a locale: the base name, then shorter prefixes,
-// then the language, then root.
+// then the language, then root. When nothing matches as written, the tag is
+// canonicalized (case, and deprecated codes such as iw for he) and tried
+// again, so "EN-us" and "iw" find what "en-US" and "he" do.
 func lookup[T any](m map[string]T, locale string) (T, bool) {
 	l := strings.ReplaceAll(locale, "_", "-")
+	if v, ok := lookupChain(m, l); ok {
+		return v, true
+	}
+	if c, err := intllocale.Canonicalize(l); err == nil && c != l {
+		if v, ok := lookupChain(m, c); ok {
+			return v, true
+		}
+	}
+	v, ok := m["root"]
+	return v, ok
+}
+
+func lookupChain[T any](m map[string]T, l string) (T, bool) {
 	for l != "" {
 		if v, ok := m[l]; ok {
 			return v, true
@@ -407,8 +424,8 @@ func lookup[T any](m map[string]T, locale string) (T, bool) {
 		}
 		l = l[:i]
 	}
-	v, ok := m["root"]
-	return v, ok
+	var zero T
+	return zero, false
 }
 
 var otherOnly = &Rules{rules: []rule{{cat: Other}}}

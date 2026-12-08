@@ -309,6 +309,10 @@ func FirstSentence[T Text](s T) int {
 	// term context: termType is ATerm/STerm or sNone; phase 0 just after
 	// the terminator, 1 in Close*, 2 in Sp*.
 	termType, phase := uint8(sNone), 0
+	// SB8's lookahead result, reused while pos has not passed the code
+	// point that decided it (without this, ". " followed by many Close or
+	// Sp scans the rest of the text at every position).
+	lowerUntil, lowerVal := -1, false
 	if saTerm(eff) {
 		termType = eff
 	}
@@ -327,7 +331,12 @@ func FirstSentence[T Text](s T) int {
 			brk = false
 		case (effPrev == sUpper || effPrev == sLower) && eff == sATerm && cur == sUpper: // SB7
 			brk = false
-		case termType == sATerm && lowerFollows(s, pos): // SB8
+		case termType == sATerm && func() bool {
+			if pos > lowerUntil {
+				lowerUntil, lowerVal = lowerFollows(s, pos)
+			}
+			return lowerVal
+		}(): // SB8
 			brk = false
 		case termType != sNone && (cur == sSContinue || saTerm(cur)): // SB8a
 			brk = false
@@ -364,19 +373,21 @@ func FirstSentence[T Text](s T) int {
 
 // lowerFollows implements the lookahead of SB8: from pos, skip runes that
 // are not OLetter, Upper, Lower, ParaSep or SATerm, and report whether the
-// first one that is, is Lower.
-func lowerFollows[T Text](s T, pos int) bool {
+// first one that is, is Lower. It also returns the byte offset of that rune
+// (len(s) if there is none): the answer is the same from any position up
+// to it.
+func lowerFollows[T Text](s T, pos int) (until int, lower bool) {
 	for pos < len(s) {
 		r, n := utf8g.DecodeRune(s[pos:])
 		switch p := sentenceTable.Lookup(r); {
 		case p == sLower:
-			return true
+			return pos, true
 		case p == sOLetter || p == sUpper || paraSep(p) || saTerm(p):
-			return false
+			return pos, false
 		}
 		pos += n
 	}
-	return false
+	return len(s), false
 }
 
 // Graphemes yields the extended grapheme clusters of s.

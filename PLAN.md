@@ -333,15 +333,24 @@ Widgets (cloud thread), in order:
   Markdown notes app. First version done (tree, search, editor and live
   preview, autosave, trash with undo, file watching, TOML settings,
   single instance, tray, notifications, `.app` bundle via
-  `apps/notes/pack`). Next: the radlib editor buffer, Markdown
-  highlighting and spellcheck in the editor (app-infra thread),
-  AppImage/Flatpak, scroll sync between editor and preview (needs
-  a TextArea scroll/caret callback), PDF export. Library fixes it drove:
-  Root.Post, Replace, Tree.Icon/SelectNode, Root.Prompt, dialog focus
-  return, gfx pointer paints, DocView block reuse (live preview of an
-  88 KB note 146 ms to 18 ms per keystroke). Search is on radlib text/fts. Tree.Label (hid Base.Label) is now
-  deprecated for Tree.RowLabel, with Base.SetLabel. Open snag: on macOS sys/tray needs tray.Poll called from
-  widget.Run (not wired yet, for the Mac thread).
+  `apps/notes/pack`), then tabs, fts search, a shortcuts dialog and
+  editor/preview scroll sync. Next: Markdown highlighting and spellcheck
+  in the editor (app-infra thread's text/highlight, text/spell),
+  AppImage/Flatpak, PDF export (needs a doc/pdf writer). radlib
+  text/buffer is not used by TextArea: laying text out a paragraph at a
+  time made typing in an 88 KB note 178 ms to 7.6 ms with plain string
+  storage, and the string API (OnChange, Text) would copy the buffer out
+  on every keystroke anyway. text/buffer fits a later code editor widget
+  (huge files, multiple cursors, background highlighting on snapshots).
+  Library fixes the app drove: Root.Post, Replace, Tree.Icon/SelectNode,
+  Root.Prompt, dialog focus return, gfx pointer paints, DocView block
+  reuse (preview of an 88 KB note 146 ms to 18 ms per keystroke),
+  paragraph layout in editors, TabBar, ScrollView/TextArea OnScroll,
+  TextArea ScrollTo/TextRect/TextAt, DocView SourceBlock/BlockAt,
+  ScrollView leaving Ctrl+Page Down to the app, Tree.RowLabel (Tree.Label
+  hid Base.Label; deprecated) with Base.SetLabel. Open snag: on macOS
+  sys/tray needs tray.Poll called from widget.Run (not wired yet, for the
+  Mac thread).
 - [ ] GPU renderer behind `gfx.Canvas` (after the app).
 
 radlib-go plans to move gfx's rasterizer core into a radlib package

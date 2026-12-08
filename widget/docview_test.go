@@ -137,3 +137,19 @@ func TestDocView(t *testing.T) {
 		t.Error("Custom widget not used")
 	}
 }
+
+func TestDocViewSourceBlock(t *testing.T) {
+	v := NewMarkdownView("# Head\n\nPara one.\n\n- item\n")
+	newTestRoot(t, 400, 300, v)
+	b, r, ok := v.SourceBlock(10)
+	if !ok || b.Kind != BlockParagraph || r.H <= 0 {
+		t.Fatalf("SourceBlock(10) = %v %v %v", b, r, ok)
+	}
+	b2, r2, ok := v.BlockAt(gfx.Point{X: r.X + 2, Y: r.Y + 2})
+	if !ok || b2 != b || r2 != r {
+		t.Errorf("BlockAt = %v %v %v", b2, r2, ok)
+	}
+	if _, _, ok := v.SourceBlock(7); ok {
+		t.Error("a blank line between blocks belongs to a block")
+	}
+}

@@ -224,6 +224,9 @@ type TextArea struct {
 	s           scrollState
 	Placeholder string
 	OnChange    func(string)
+	// OnScroll, if set, is called with the new offset whenever the text
+	// scrolls, for keeping another view (a preview) in step.
+	OnScroll func(offset gfx.Point)
 	// Lines is the preferred height in lines (default 6).
 	Lines int
 }
@@ -248,6 +251,11 @@ func NewTextArea() *TextArea {
 	a.s.owner = &a.Base
 	a.s.area = func() gfx.Rect { return fieldScrollArea(&a.Base) }
 	a.s.v = true
+	a.s.onScroll = func() {
+		if a.OnScroll != nil {
+			a.OnScroll(a.s.off)
+		}
+	}
 	a.SetFocusable(true)
 	return a
 }
@@ -296,6 +304,42 @@ func (a *TextArea) CaretRect() gfx.Rect {
 	w := a.WindowRect()
 	x, y := a.textOrigin()
 	return gfx.Rect{X: w.X + x + r.X, Y: w.Y + y + r.Y, W: r.W, H: r.H}
+}
+
+// Offset returns how far the text is scrolled.
+func (a *TextArea) Offset() gfx.Point { return a.s.off }
+
+// ScrollTo scrolls the text to p immediately (clamped to the text).
+func (a *TextArea) ScrollTo(p gfx.Point) {
+	a.sync(false)
+	a.s.target = p
+	a.s.setOffset(p)
+}
+
+// TextRect returns the caret rectangle before byte offset i of the
+// text, in the text area's coordinates as currently scrolled: where
+// that part of the text shows. With TextAt it lines the text up with
+// another view, such as a Markdown preview scrolled to match.
+func (a *TextArea) TextRect(i int) gfx.Rect {
+	if a.Theme() == nil {
+		return gfx.Rect{}
+	}
+	l := a.ed.layout(a.textWidth())
+	i = max(0, min(i, len(a.ed.text)))
+	cx, top, bot := l.Caret(a.ed.toDisplay(i))
+	x, y := a.textOrigin()
+	return gfx.Rect{X: x + cx, Y: y + top, W: 1, H: bot - top}
+}
+
+// TextAt returns the byte offset of the text nearest the point p, given
+// in the text area's coordinates.
+func (a *TextArea) TextAt(p gfx.Point) int {
+	if a.Theme() == nil {
+		return 0
+	}
+	l := a.ed.layout(a.textWidth())
+	x, y := a.textOrigin()
+	return a.ed.fromDisplay(l.Index(p.X-x, p.Y-y))
 }
 
 // ThemeChanged drops the cached text layout.

@@ -16,7 +16,9 @@ go run ./apps/notes/pack -out dist  # Notes.app (universal) and Linux files
   `text/fts`): every word must match, the word being typed matches as a
   prefix, `"quoted phrases"`, `OR`, `-word`, `typo~`, `title:word`; case
   and accents are ignored and title matches come first.
-- Editor with a live preview side by side, or either alone (Ctrl+E).
+- Editor with a live preview side by side, or either alone (Ctrl+E);
+  scrolling one scrolls the other to the same place (View → Sync
+  Scrolling).
   Ticking a task box in the preview edits the note. Links to other notes
   (`[x](Other.md)`) open them; images next to the note show in the
   preview.
@@ -27,7 +29,7 @@ go run ./apps/notes/pack -out dist  # Notes.app (universal) and Linux files
 - Formatting commands and shortcuts (Help → Keyboard Shortcuts, Ctrl+/): Ctrl+B, Ctrl+I, Ctrl+K, headings,
   lists, tasks, quotes.
 - Settings in `settings.toml` in the config folder (theme, font size,
-  view, sidebar, autosave delay, tray).
+  view, sidebar, scroll sync, autosave delay, tray).
 - One instance per user (a second launch opens its files in the first),
   a tray icon, desktop notifications, a macOS `.app` bundle.
 

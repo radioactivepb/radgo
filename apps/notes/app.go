@@ -53,7 +53,9 @@ type App struct {
 	setTimer func()
 	images   map[string]cachedImage
 
-	darkMenu, monoMenu, sidebarMenu bool
+	darkMenu, monoMenu, sidebarMenu, syncMenu bool
+	syncing                                   bool      // applying a scroll sync
+	lastEdit                                  time.Time // the last keystroke
 
 	// Desktop hooks, set by main (nil in tests).
 	openURL  func(url string)         // show a web link in the browser
@@ -143,6 +145,8 @@ func (a *App) build() {
 	a.preview.OnReplace = func(start, end int, s string) { a.editor.Replace(start, end, s) }
 	a.preview.LoadImage = a.loadImage
 	a.previewView = widget.NewScrollView(widget.Padded(widget.PadXY(24, 16), a.preview))
+	a.editor.OnScroll = func(gfx.Point) { a.syncPreview() }
+	a.previewView.OnScroll = func(gfx.Point) { a.syncEditor() }
 	a.mainArea = widget.Column().WithGap(0)
 	a.tabs = widget.NewTabBar()
 	a.tabs.SetLabel("Open notes")
@@ -223,6 +227,11 @@ func (a *App) menuBar() *widget.MenuBar {
 			&widget.MenuItem{Label: "Next Tab", Shortcut: "Ctrl+Tab", Action: func() { a.cycleTab(1) }},
 			&widget.MenuItem{Label: "Previous Tab", Shortcut: "Ctrl+Shift+Tab", Action: func() { a.cycleTab(-1) }},
 			widget.Sep(),
+			&widget.MenuItem{Label: "Sync Scrolling", Checked: &a.syncMenu, Action: func() {
+				a.set.ScrollSync = !a.set.ScrollSync
+				a.applySettings()
+				a.saveSettingsSoon()
+			}},
 			&widget.MenuItem{Label: "Monospace Editor", Checked: &a.monoMenu, Action: func() {
 				a.set.EditorMonospace = !a.set.EditorMonospace
 				a.applySettings()
@@ -251,6 +260,7 @@ func (a *App) menuBar() *widget.MenuBar {
 func (a *App) applySettings() {
 	a.sidebarMenu = a.set.Sidebar
 	a.monoMenu = a.set.EditorMonospace
+	a.syncMenu = a.set.ScrollSync
 	a.editor.SetMono(a.set.EditorMonospace)
 	a.body.SetRatio(a.set.SidebarRatio)
 	a.sidebarBox.SetHidden(!a.set.Sidebar)
@@ -583,6 +593,7 @@ func (a *App) tabsChanged() {
 // edited runs after every keystroke: autosave and preview, both after a
 // pause.
 func (a *App) edited(text string) {
+	a.lastEdit = time.Now()
 	if a.cur == "" && text != "" {
 		// Typing into the empty state makes a note.
 		rel, err := a.store.Create(a.newNoteDir(), firstLineTitle(text), text)
@@ -1000,3 +1011,81 @@ func (a *App) followLink(target any) {
 		a.say("No note " + rel)
 	}
 }
+
+// --- scroll sync ---
+
+// syncOn reports whether scrolling one side should move the other.
+func (a *App) syncOn() bool {
+	return a.set.ScrollSync && a.set.View == "split" && !a.syncing && a.cur != ""
+}
+
+// previewTop is where the preview starts inside its scroll view's
+// content (its padding).
+func (a *App) previewTop() float64 {
+	return a.preview.WindowRect().Y - a.previewView.WindowRect().Y + a.previewView.Offset().Y
+}
+
+// syncPreview scrolls the preview to the block at the top of the
+// editor, as far into it as the editor is into its source.
+func (a *App) syncPreview() {
+	if !a.syncOn() {
+		return
+	}
+	a.syncing = true
+	defer func() { a.syncing = false }()
+	if a.editor.Offset().Y == 0 {
+		a.previewView.ScrollTo(gfx.Point{})
+		return
+	}
+	// The source at the top of the editor; blank lines between blocks
+	// belong to no block, so take the next one.
+	src := a.editor.Text()
+	i := a.editor.TextAt(gfx.Point{X: 8, Y: 0})
+	for i < len(src) && (src[i] == '\n' || src[i] == ' ' || src[i] == '\t') {
+		i++
+	}
+	b, r, ok := a.preview.SourceBlock(i)
+	if !ok {
+		return
+	}
+	ys, ye := a.editor.TextRect(b.Source).Y, a.editor.TextRect(b.SourceEnd).Y
+	f := 0.0
+	if ye > ys {
+		f = clampf(-ys/(ye-ys), 0, 1)
+	}
+	a.previewView.ScrollTo(gfx.Point{Y: a.previewTop() + r.Y + f*r.H})
+}
+
+// syncEditor scrolls the editor to the source of the block at the top
+// of the preview.
+func (a *App) syncEditor() {
+	if !a.syncOn() {
+		return
+	}
+	a.syncing = true
+	defer func() { a.syncing = false }()
+	if time.Since(a.lastEdit) < time.Second {
+		// The preview moved because its content changed while typing
+		// (its scroll range shrank): the editor stays where it is.
+		return
+	}
+	top := a.previewView.Offset().Y - a.previewTop()
+	if a.previewView.Offset().Y == 0 {
+		a.editor.ScrollTo(gfx.Point{})
+		return
+	}
+	x := a.preview.Bounds().W / 2
+	for dy := 0.0; dy < 64; dy += 8 { // step over the gaps between blocks
+		b, r, ok := a.preview.BlockAt(gfx.Point{X: x, Y: top + dy})
+		if !ok {
+			continue
+		}
+		f := clampf((top-r.Y)/max(r.H, 1), 0, 1)
+		off := a.editor.Offset().Y
+		ys, ye := a.editor.TextRect(b.Source).Y+off, a.editor.TextRect(b.SourceEnd).Y+off
+		a.editor.ScrollTo(gfx.Point{Y: ys + f*(ye-ys)})
+		return
+	}
+}
+
+func clampf(v, lo, hi float64) float64 { return max(lo, min(v, hi)) }

@@ -338,7 +338,10 @@ func (s *scrollState) keyScroll(e *KeyEvent, arrows bool) bool {
 // ScrollView shows part of a larger child and scrolls it.
 type ScrollView struct {
 	Base
-	s scrollState
+	// OnScroll, if set, is called with the new offset whenever the view
+	// scrolls, by the user or by ScrollTo.
+	OnScroll func(offset gfx.Point)
+	s        scrollState
 }
 
 // NewScrollView returns a vertically scrolling view of w.
@@ -347,6 +350,11 @@ func NewScrollView(w Widget) *ScrollView {
 	sv.s.owner = &sv.Base
 	sv.s.area = sv.Bounds
 	sv.s.v = true
+	sv.s.onScroll = func() {
+		if sv.OnScroll != nil {
+			sv.OnScroll(sv.s.off)
+		}
+	}
 	sv.SetClip(true)
 	sv.SetChildren(w)
 	return sv

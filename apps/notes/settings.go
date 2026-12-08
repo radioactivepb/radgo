@@ -26,6 +26,8 @@ type Settings struct {
 	SidebarRatio float64 `toml:"sidebar_ratio"`
 	// SplitRatio is the editor's share of the editor and preview.
 	SplitRatio float64 `toml:"split_ratio"`
+	// ScrollSync keeps the editor and preview scrolled to the same place.
+	ScrollSync bool `toml:"scroll_sync"`
 	// EditorMonospace sets the editor in the monospace font.
 	EditorMonospace bool `toml:"editor_monospace"`
 	// AutosaveMillis is how long after the last keystroke a note is saved.
@@ -46,7 +48,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		Theme: "system", FontSize: 14, View: "split",
 		Sidebar: true, SidebarRatio: 0.24, SplitRatio: 0.5,
-		AutosaveMillis: 800, Tray: true, Width: 1100, Height: 720,
+		AutosaveMillis: 800, Tray: true, ScrollSync: true, Width: 1100, Height: 720,
 	}
 }
 

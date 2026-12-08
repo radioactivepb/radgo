@@ -607,10 +607,44 @@ func spaceBlocks(f *Flex, kinds []BlockKind, gapEm float64, t *Theme) {
 	f.Relayout()
 }
 
+// SourceBlock returns the innermost block whose source range holds
+// offset and its rectangle in the view's coordinates, for scrolling a
+// preview to match an editor: the block's Source and SourceEnd tell how
+// far into it the offset lies.
+func (d *DocView) SourceBlock(offset int) (*Block, gfx.Rect, bool) {
+	r, best := d.sourceRect(offset)
+	if best < 0 {
+		return nil, gfx.Rect{}, false
+	}
+	return d.built[best].b, r, true
+}
+
+// BlockAt returns the innermost block with a source range under p,
+// given in the view's coordinates, and its rectangle; ok is false where
+// there is none.
+func (d *DocView) BlockAt(p gfx.Point) (b *Block, r gfx.Rect, ok bool) {
+	best := d.blockAt(p)
+	if best < 0 {
+		return nil, gfx.Rect{}, false
+	}
+	return d.built[best].b, d.viewRect(d.built[best].w), true
+}
+
+func (d *DocView) viewRect(w Widget) gfx.Rect {
+	wr := w.WidgetBase().WindowRect()
+	me := d.WindowRect()
+	return gfx.Rect{X: wr.X - me.X, Y: wr.Y - me.Y, W: wr.W, H: wr.H}
+}
+
 // SourceRect returns the rectangle, in the view's coordinates, of the
 // innermost block whose source range holds offset, for scrolling a
 // preview to an editor's caret.
 func (d *DocView) SourceRect(offset int) (gfx.Rect, bool) {
+	r, best := d.sourceRect(offset)
+	return r, best >= 0
+}
+
+func (d *DocView) sourceRect(offset int) (gfx.Rect, int) {
 	best := -1
 	for i, e := range d.built {
 		if offset < e.b.Source || offset >= e.b.SourceEnd {
@@ -621,17 +655,23 @@ func (d *DocView) SourceRect(offset int) (gfx.Rect, bool) {
 		}
 	}
 	if best < 0 {
-		return gfx.Rect{}, false
+		return gfx.Rect{}, -1
 	}
-	wr := d.built[best].w.WidgetBase().WindowRect()
-	me := d.WindowRect()
-	return gfx.Rect{X: wr.X - me.X, Y: wr.Y - me.Y, W: wr.W, H: wr.H}, true
+	return d.viewRect(d.built[best].w), best
 }
 
 // SourceAt returns the source offset of the innermost block under p,
 // given in the view's coordinates, for jumping from the preview to the
 // editor; ok is false where no block with a source range lies.
 func (d *DocView) SourceAt(p gfx.Point) (offset int, ok bool) {
+	best := d.blockAt(p)
+	if best < 0 {
+		return 0, false
+	}
+	return d.built[best].b.Source, true
+}
+
+func (d *DocView) blockAt(p gfx.Point) int {
 	me := d.WindowRect()
 	at := gfx.Point{X: p.X + me.X, Y: p.Y + me.Y}
 	best := -1
@@ -643,10 +683,7 @@ func (d *DocView) SourceAt(p gfx.Point) (offset int, ok bool) {
 			best = i
 		}
 	}
-	if best < 0 {
-		return 0, false
-	}
-	return d.built[best].b.Source, true
+	return best
 }
 
 // WidgetFor returns the widget built for b (a pointer into Blocks), or

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -472,5 +473,46 @@ func TestAppTabs(t *testing.T) {
 	a.closeTab(0)
 	if a.cur != "" || !a.tabs.Hidden() {
 		t.Errorf("last tab: cur %q hidden %v", a.cur, a.tabs.Hidden())
+	}
+}
+
+func TestAppScrollSync(t *testing.T) {
+	var sb strings.Builder
+	for i := 1; i <= 40; i++ {
+		fmt.Fprintf(&sb, "## Section %d\n\nSome text for section %d that runs on for a while.\n\n", i, i)
+	}
+	a, _ := newTestApp(t, map[string]string{"Long.md": sb.String()})
+	a.root.Frame()
+	a.lastEdit = time.Time{}
+	// Scroll the editor to section 20: the preview shows section 20.
+	src := a.editor.Text()
+	at := strings.Index(src, "## Section 20\n")
+	off := a.editor.Offset().Y
+	a.editor.ScrollTo(gfx.Point{Y: a.editor.TextRect(at).Y + off})
+	a.root.Frame()
+	b, _, ok := a.preview.BlockAt(gfx.Point{X: 50, Y: a.previewView.Offset().Y - a.previewTop() + 4})
+	if !ok || !strings.HasPrefix(src[b.Source:], "## Section 20") {
+		got := ""
+		if ok {
+			got = src[b.Source:min(len(src), b.Source+20)]
+		}
+		t.Fatalf("preview top shows %q", got)
+	}
+	// Scroll the preview to section 30: the editor follows.
+	at30 := strings.Index(src, "## Section 30\n")
+	bl, r, ok := a.preview.SourceBlock(at30)
+	if !ok || bl.Source != at30 {
+		t.Fatal("no block for section 30")
+	}
+	a.previewView.ScrollTo(gfx.Point{Y: a.previewTop() + r.Y})
+	a.root.Frame()
+	if top := a.editor.TextAt(gfx.Point{X: 8, Y: 2}); top < at30-2 || top > at30+20 {
+		t.Fatalf("editor top at %d (%q), want near %d", top, src[top:min(len(src), top+20)], at30)
+	}
+	// Off: no syncing.
+	a.set.ScrollSync = false
+	a.editor.ScrollTo(gfx.Point{})
+	if a.previewView.Offset().Y == 0 {
+		t.Error("preview followed with sync off")
 	}
 }

@@ -1,9 +1,12 @@
 package widget
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/window"
 )
 
@@ -162,5 +165,37 @@ func TestPasswordField(t *testing.T) {
 	press(r, window.KeyBackspace, 0)
 	if f.Text() != "ecret" {
 		t.Errorf("after edits %q", f.Text())
+	}
+}
+
+func TestTextAreaScrollAPI(t *testing.T) {
+	a := NewTextArea()
+	var lines []string
+	for i := 0; i < 100; i++ {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+	a.SetText(strings.Join(lines, "\n"))
+	var heard []gfx.Point
+	a.OnScroll = func(p gfx.Point) { heard = append(heard, p) }
+	newTestRoot(t, 300, 200, a)
+	at := strings.Index(a.Text(), "line 50")
+	r := a.TextRect(at)
+	a.ScrollTo(gfx.Point{Y: r.Y + a.Offset().Y})
+	if len(heard) == 0 || heard[len(heard)-1] != a.Offset() {
+		t.Fatalf("OnScroll heard %v, offset %v", heard, a.Offset())
+	}
+	if r := a.TextRect(at); r.Y < -1 || r.Y > 1 {
+		t.Errorf("line 50 at y %v after scrolling to it", r.Y)
+	}
+	if i := a.TextAt(gfx.Point{X: 20, Y: 3}); i < at || i > at+len("line 50") {
+		t.Errorf("TextAt top = %d, want in line 50 at %d", i, at)
+	}
+	sv := NewScrollView(NewLabel("x"))
+	var svHeard bool
+	sv.OnScroll = func(gfx.Point) { svHeard = true }
+	sv.s.content, sv.s.view = Size{W: 10, H: 1000}, Size{W: 10, H: 100}
+	sv.ScrollTo(gfx.Point{Y: 50})
+	if !svHeard {
+		t.Error("ScrollView.OnScroll not called")
 	}
 }

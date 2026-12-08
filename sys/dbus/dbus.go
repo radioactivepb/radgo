@@ -480,6 +480,10 @@ type Decoder struct {
 
 	files    []*os.File // for h values, when fileMode
 	fileMode bool
+
+	// nodes counts the values decoded, against a budget set by the
+	// data's length (see charge).
+	nodes int
 }
 
 func (d *Decoder) fail() {

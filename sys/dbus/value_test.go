@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 var roundTrips = []struct {
@@ -250,5 +251,63 @@ func TestFileIndexOutOfRange(t *testing.T) {
 		if f, ok := v.(*os.File); !ok || f != nil {
 			t.Fatalf("index %d: %v", idx, v)
 		}
+	}
+}
+
+// nested returns v wrapped in depth one-field structs, and its type.
+func nested(depth int, sig string, v any) (string, any) {
+	for i := 0; i < depth; i++ {
+		sig, v = "("+sig+")", []any{v}
+	}
+	return sig, v
+}
+
+// TestDecodeBudget checks that a message of deeply nested structs, which
+// costs no bytes per level, is refused instead of decoding 1 MB into
+// hundreds of megabytes, while real shapes of the same size decode.
+func TestDecodeBudget(t *testing.T) {
+	const n = (1 << 20) / 8
+	for _, c := range []struct {
+		depth int
+		leaf  string
+		v     any
+		ok    bool
+	}{
+		{32, "y", byte(1), false},
+		{63, "y", byte(1), false},
+		{0, "(yyyyyyyy)", []any{byte(1), byte(2), byte(3), byte(4), byte(5), byte(6), byte(7), byte(8)}, true},
+		{6, "(yyyyyyyy)", []any{byte(1), byte(2), byte(3), byte(4), byte(5), byte(6), byte(7), byte(8)}, true},
+		{3, "(ss)", []any{"a", "b"}, true},
+	} {
+		sig, v := nested(c.depth, c.leaf, c.v)
+		elems := make([]any, n)
+		for i := range elems {
+			elems[i] = v
+		}
+		var m Msg
+		if err := m.Value("a"+sig, elems); err != nil {
+			t.Fatal(err)
+		}
+		msg := &Message{Sig: "a" + sig, Body: m.b}
+		start := time.Now()
+		vs, err := msg.Values()
+		if c.ok != (err == nil) {
+			t.Errorf("a%s, %d bytes: err %v", sig, len(m.b), err)
+		}
+		if c.ok && len(vs[0].([]any)) != n {
+			t.Errorf("a%s: %d elements", sig, len(vs[0].([]any)))
+		}
+		if !c.ok && time.Since(start) > 2*time.Second {
+			t.Errorf("a%s: refused after %v", sig, time.Since(start))
+		}
+	}
+	// A short message may nest as deep as types allow.
+	sig, v := nested(63, "y", byte(1))
+	var m Msg
+	if err := m.Value(sig, v); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := (&Message{Sig: sig, Body: m.b}).Values(); err != nil || !reflect.DeepEqual(got[0], v) {
+		t.Errorf("one deep struct: %v", err)
 	}
 }

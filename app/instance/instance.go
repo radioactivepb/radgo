@@ -88,7 +88,9 @@ func (m *Message) Reply(data []byte) {
 type Options struct {
 	// Dir holds the lock and socket. Empty means the user's runtime
 	// directory (XDG_RUNTIME_DIR, or a private directory in the
-	// temporary directory).
+	// temporary directory). Whoever can write to Dir can talk to the
+	// instance and read what later launches send it, so a directory you
+	// set here must be private to the user (dirs.EnsurePrivate checks).
 	Dir string
 }
 
@@ -118,9 +120,14 @@ func paths(id string, o *Options) (lock, sock string, err error) {
 		if rd, ok := d.RuntimeDir(); ok {
 			dir = rd
 		} else {
-			dir, err = dirs.Ensure(d.TempRuntimeDir(""))
+			// The fallback lives in the shared temporary directory under
+			// a name anyone can guess, so it must be checked: in a
+			// directory another user made, they could read what later
+			// launches send, talk to the instance, or make the lock file
+			// a link to one of our files.
+			dir, err = dirs.EnsurePrivate(d.TempRuntimeDir(""))
 			if err != nil {
-				return "", "", err
+				return "", "", fmt.Errorf("instance: no safe runtime directory: %w", err)
 			}
 		}
 	}

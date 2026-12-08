@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -227,5 +228,45 @@ func TestItoa(t *testing.T) {
 		if itoa(n) != fmt.Sprint(n) {
 			t.Errorf("itoa(%d) = %q", n, itoa(n))
 		}
+	}
+}
+
+func TestEnsurePrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("ownership checks are Unix only")
+	}
+	base := t.TempDir()
+	// t.TempDir may sit under a group-writable build directory; make our
+	// own tree whose ancestors we control.
+	good := filepath.Join(base, "a", "b")
+	if _, err := EnsurePrivate(good); err != nil {
+		if strings.Contains(err.Error(), "writable by other users") || strings.Contains(err.Error(), "another user") {
+			t.Skipf("temporary directory has unusual ancestors: %v", err)
+		}
+		t.Fatal(err)
+	}
+	open := filepath.Join(base, "open")
+	if err := os.Mkdir(open, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsurePrivate(open); err == nil {
+		t.Fatal("a directory other users can enter passed")
+	}
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(good, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsurePrivate(link); err == nil {
+		t.Fatal("a symbolic link passed")
+	}
+	shared := filepath.Join(base, "shared")
+	os.Mkdir(shared, 0o777)
+	os.Chmod(shared, 0o777)
+	if _, err := EnsurePrivate(filepath.Join(shared, "x")); err == nil {
+		t.Fatal("a directory under a world-writable, non-sticky parent passed")
+	}
+	os.Chmod(shared, 0o777|os.ModeSticky)
+	if _, err := EnsurePrivate(filepath.Join(shared, "x")); err != nil {
+		t.Fatalf("under a sticky parent: %v", err)
 	}
 }

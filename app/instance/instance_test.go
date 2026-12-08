@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -122,5 +124,30 @@ func TestStartProcesses(t *testing.T) {
 	var ee *exec.ExitError
 	if !errors.As(err, &ee) || ee.ExitCode() != 3 {
 		t.Errorf("helper: %v", err)
+	}
+}
+
+// Without XDG_RUNTIME_DIR the lock and socket go to a predictable name in
+// the shared temporary directory. A directory another user could have
+// made there (here: one that is open to everyone) must be refused.
+func TestUnsafeFallbackDirRefused(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("TMPDIR", tmp)
+	planted := filepath.Join(tmp, "runtime-"+strconv.Itoa(os.Getuid()))
+	if err := os.Mkdir(planted, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(planted, 0o777)
+	victim := filepath.Join(tmp, "victim")
+	os.WriteFile(victim, []byte("precious"), 0o600)
+	os.Symlink(victim, filepath.Join(planted, "org.example.Unsafe.lock"))
+	inst, err := Lock("org.example.Unsafe", nil)
+	if err == nil {
+		inst.Close()
+		t.Error("Lock used a runtime directory that is open to other users")
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "precious" {
+		t.Fatalf("the lock followed a planted link and overwrote a file: %q", b)
 	}
 }

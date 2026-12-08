@@ -248,7 +248,7 @@ func (d *Dirs) list(env string, def ...string) []string {
 // TempRuntimeDir returns the fallback for a missing runtime directory: a
 // directory named for the user in the system's temporary directory. The
 // caller must create it with mode 0700 and check that it is owned by the
-// user; see Ensure.
+// user: EnsurePrivate does both.
 func (d *Dirs) TempRuntimeDir(app string) string {
 	tmp := d.getenv("TMPDIR")
 	if tmp == "" || !d.isAbs(tmp) {
@@ -278,7 +278,29 @@ func itoa(n int) string {
 	return string(b[i:])
 }
 
-// Ensure creates dir and its parents with mode 0700 and returns it.
+// EnsurePrivate creates dir and its parents with mode 0700, like Ensure,
+// and then checks that it really is private: on Unix dir must be a
+// directory (not a symbolic link) owned by this user with no access for
+// anyone else, and every directory above it must belong to this user or
+// root and not be writable by others unless it is sticky.
+//
+// Use it for anything under a shared temporary directory, such as
+// TempRuntimeDir. There the name is predictable, so another local user can
+// create it first; Ensure would then hand back a directory that user
+// controls, and a socket or lock file made in it could be read, replaced
+// or pointed at one of your own files.
+func EnsurePrivate(dir string) (string, error) {
+	if _, err := Ensure(dir); err != nil {
+		return "", err
+	}
+	if err := checkPrivate(dir); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// Ensure creates dir and its parents with mode 0700 and returns it. It
+// does not check a directory that already exists; see EnsurePrivate.
 func Ensure(dir string) (string, error) {
 	if dir == "" {
 		return "", os.ErrInvalid

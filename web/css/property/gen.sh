@@ -21,6 +21,7 @@ PY
 google-chrome --headless --no-sandbox --disable-gpu --dump-dom "file://$work/longhands.html" 2>/dev/null |
 	python3 -c 'import html, re, sys
 print(html.unescape(re.search(r"<pre id=\"out\">(.*)</pre>", sys.stdin.read(), re.S).group(1)))' > "$work/longhands.json"
-go run gen.go "$WEBREF" "$work/longhands.json" > data.go.tmp
+cp "$work/longhands.json" testdata/longhands.json
+go run gen.go "$WEBREF" testdata/longhands.json > data.go.tmp
 gofmt -w data.go.tmp
 mv data.go.tmp data.go

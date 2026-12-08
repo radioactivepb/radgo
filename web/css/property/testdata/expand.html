@@ -1,0 +1,16 @@
+<!DOCTYPE html><pre id=out></pre>
+<!-- Chrome oracle for TestExpandChrome: for each [shorthand, value] in
+     window.CASES, the longhand values Chrome's CSSOM reports. -->
+<script src="cases.js"></script>
+<script>
+const el = document.createElement("div");
+const out = [];
+for (const [p, v] of CASES) {
+  el.style.cssText = "";
+  el.style.setProperty(p, v);
+  const r = {};
+  for (const l of Array.from(el.style)) r[l] = el.style.getPropertyValue(l);
+  out.push([p, v, r]);
+}
+document.getElementById("out").textContent = JSON.stringify(out);
+</script>

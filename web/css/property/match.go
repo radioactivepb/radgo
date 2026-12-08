@@ -2,6 +2,7 @@ package property
 
 import (
 	"math"
+	"sort"
 	"strings"
 
 	"git.radon.win/radon/radlib-go/web/css"
@@ -15,6 +16,59 @@ type matcher struct {
 	reg   *Registry
 	steps int
 	depth int
+	// capturing records which type and property references matched
+	// which tokens (see Registry.Captures).
+	capturing bool
+	capDepth  int
+	caps      []Capture
+}
+
+// A Capture records that a type (<length>) or property reference
+// (<'margin-top'>) in a grammar matched the tokens [Start, End) of the
+// whitespace-free value. Depth counts the references it is nested in.
+type Capture struct {
+	Name       string
+	Property   bool
+	Start, End int
+	Depth      int
+}
+
+// Captures matches like [Registry.Match] and also reports which type
+// and property references matched which tokens, in the order they
+// start (outer before inner). Tokens is the value without whitespace,
+// which Start and End index. Shorthand expansion is built on it.
+func (r *Registry) Captures(s *Syntax, vs []css.Value) (caps []Capture, tokens []css.Value, ok bool) {
+	ts := nonWS(vs)
+	m := &matcher{reg: r, capturing: true}
+	if !m.match(s.root, ts, 0, func(j int) bool { return j == len(ts) }) {
+		return nil, ts, false
+	}
+	caps = m.caps
+	sort.SliceStable(caps, func(a, b int) bool {
+		if caps[a].Start != caps[b].Start {
+			return caps[a].Start < caps[b].Start
+		}
+		return caps[a].Depth < caps[b].Depth
+	})
+	return caps, ts, true
+}
+
+// record wraps a continuation so that a successful match of the named
+// reference from i is recorded.
+func (m *matcher) record(name string, prop bool, i int, k func(int) bool) func(int) bool {
+	if !m.capturing {
+		return k
+	}
+	depth := m.capDepth
+	return func(j int) bool {
+		m.caps = append(m.caps, Capture{Name: name, Property: prop, Start: i, End: j, Depth: depth})
+		n := len(m.caps)
+		if k(j) {
+			return true
+		}
+		m.caps = m.caps[:n-1]
+		return false
+	}
 }
 
 // Match reports whether the component values match the syntax, with
@@ -87,7 +141,7 @@ func (m *matcher) match(n *node, ts []css.Value, i int, k func(int) bool) bool {
 		if p == nil || p.Syntax() == nil {
 			return false
 		}
-		return m.sub(p.Syntax().root, ts, i, k)
+		return m.sub(p.Syntax().root, ts, i, m.record(n.name, true, i, k))
 	case seqNode:
 		return m.seq(n.kids, ts, i, segState{}, k)
 	case oneNode:
@@ -110,12 +164,24 @@ func (m *matcher) match(n *node, ts []css.Value, i int, k func(int) bool) bool {
 // sub matches a referenced definition, guarding against reference
 // cycles in the data.
 func (m *matcher) sub(n *node, ts []css.Value, i int, k func(int) bool) bool {
-	m.depth++
-	defer func() { m.depth-- }()
-	if m.depth > 64 {
+	if m.depth >= 64 {
 		return false
 	}
-	return m.match(n, ts, i, k)
+	// depth and capDepth are dynamic: restore them around the
+	// continuation, which runs in the caller's context.
+	m.depth++
+	m.capDepth++
+	ok := m.match(n, ts, i, func(j int) bool {
+		m.depth--
+		m.capDepth--
+		r := k(j)
+		m.depth++
+		m.capDepth++
+		return r
+	})
+	m.depth--
+	m.capDepth--
+	return ok
 }
 
 // seq matches components in order. A comma in the grammar is omitted
@@ -233,13 +299,13 @@ func (m *matcher) matchType(n *node, ts []css.Value, i int, k func(int) bool) bo
 		return false
 	}
 	if ok, native := m.native(n, ts, i); native {
-		return ok && k(i+1)
+		return ok && m.record(n.name, false, i, k)(i+1)
 	}
 	s := m.reg.Type(n.name)
 	if s == nil {
 		return false
 	}
-	return m.sub(s.root, ts, i, k)
+	return m.sub(s.root, ts, i, m.record(n.name, false, i, k))
 }
 
 // numericKinds maps the built-in numeric types to the unit kinds they

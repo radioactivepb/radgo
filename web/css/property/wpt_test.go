@@ -11,7 +11,7 @@ import (
 )
 
 // maxWPTFailures is the number of WPT parsing cases known to disagree.
-const maxWPTFailures = 306
+const maxWPTFailures = 250
 
 type wptCase struct {
 	OK bool   `json:"ok"`

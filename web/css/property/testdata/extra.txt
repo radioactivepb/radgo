@@ -1,0 +1,55 @@
+border: 1px solid red
+border: solid
+border-top: thick dotted
+margin: 1px 2px
+margin: 1px 2px 3px
+padding: 0 auto
+flex: 1
+flex: none
+flex: auto
+flex: 2 3 10%
+flex: 10px
+flex: 2 30px
+font: italic bold 12px/30px Georgia, serif
+font: 12px serif
+font: small-caps condensed 1em "Fira Sans"
+background: url(a.png) no-repeat center / cover, linear-gradient(red, blue)
+background: red
+background: top left / 10px 20px repeat-x fixed padding-box content-box green
+background: none
+background: right 10px bottom 5px url(x.png)
+list-style: square inside
+place-items: center
+place-content: space-between center
+gap: 1px
+gap: 1px 2em
+overflow: hidden
+overflow: hidden auto
+text-decoration: underline red
+transition: opacity 1s
+transition: opacity 1s ease-in 2s, transform .5s
+transition: none
+animation: spin 2s linear infinite
+animation: 1s 2s both paused bounce
+border-radius: 1px 2px / 3px
+border-radius: 50%
+grid-area: a
+grid-area: 1 / 2 / 3
+grid-row: 1 / span 2
+grid-column: name
+inset: 1px 2px 3px
+outline: red
+outline: 2px dashed
+columns: 3
+columns: 10em auto
+flex-flow: column wrap
+white-space: pre-wrap
+white-space: nowrap
+border-color: red green
+border-style: solid none dashed
+border-width: thin medium thick 10px
+margin-inline: 1px 2px
+padding-block: 3px
+scroll-margin: 1px 2px
+text-emphasis: filled red
+border-image: url(a.png) 30 / 10px round

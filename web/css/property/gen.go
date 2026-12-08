@@ -37,9 +37,9 @@ type value struct {
 
 var levelRE = regexp.MustCompile(`-(\d+)$`)
 
-// level orders specs: CSS2 (CSS.json) lowest, then by level number;
-// unnumbered specs count as level 3.5 so that their numbered successors
-// (level 4+) win and level 1-3 snapshots lose.
+// level orders specs: CSS2 (CSS.json) lowest, then by level number. An
+// unnumbered spec is the base level of its module, so any numbered
+// successor (css-transitions-2, css-backgrounds-4) is newer.
 func level(file string) float64 {
 	base := strings.TrimSuffix(filepath.Base(file), ".json")
 	switch base {
@@ -52,7 +52,7 @@ func level(file string) float64 {
 		n, _ := strconv.Atoi(m[1])
 		return float64(n)
 	}
-	return 3.5
+	return 1.5
 }
 
 type def struct {
@@ -146,6 +146,38 @@ func main() {
 			lh = strings.Join(l, " ")
 		}
 		fmt.Printf("\t{%q, %q, %q, %v, %q},\n", n, clean(v), clean(d.initial), inh, lh)
+	}
+	fmt.Println("}")
+	fmt.Println()
+	// Aliases: a name Chrome expands to exactly one other property, or
+	// to exactly the longhands of another shorthand (grid-gap is gap).
+	fmt.Println("var aliasData = map[string]string{")
+	byList := map[string]string{}
+	var lnames []string
+	for n := range longhands {
+		lnames = append(lnames, n)
+	}
+	sort.Strings(lnames)
+	for _, n := range lnames {
+		if !strings.HasPrefix(n, "-") && !strings.HasPrefix(n, "grid-") {
+			key := strings.Join(longhands[n], " ")
+			if _, ok := byList[key]; !ok {
+				byList[key] = n
+			}
+		}
+	}
+	for _, n := range lnames {
+		l := longhands[n]
+		target := ""
+		if len(l) == 1 && l[0] != n {
+			target = l[0]
+		} else if t, ok := byList[strings.Join(l, " ")]; ok && t != n {
+			target = t
+		}
+		// page-break-* map "always" to "page", so they are shorthands.
+		if target != "" && !strings.HasPrefix(n, "page-break-") {
+			fmt.Printf("\t%q: %q,\n", n, target)
+		}
 	}
 	fmt.Println("}")
 	fmt.Println()

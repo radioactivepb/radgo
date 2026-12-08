@@ -60,6 +60,8 @@ type Registry struct {
 	mu     sync.RWMutex
 	props  map[string]*Property
 	types  map[string]*typeEntry
+	// expanders holds custom shorthand expanders (SetExpander).
+	expanders map[string]Expander
 }
 
 type typeEntry struct {
@@ -98,8 +100,16 @@ func Standard() *Registry {
 		for i := range propertyData {
 			d := &propertyData[i]
 			p := &Property{Name: d.name, Initial: d.initial, Inherited: d.inherited, def: d.def}
+			if o, ok := propertyOverrides[d.name]; ok {
+				p.def, p.Initial = o[0], o[1]
+			}
 			if d.longhands != "" {
 				p.Longhands = strings.Fields(d.longhands)
+				for j, l := range p.Longhands {
+					if a, ok := legacyNames[l]; ok {
+						p.Longhands[j] = a
+					}
+				}
 			}
 			r.props[d.name] = p
 		}
@@ -112,6 +122,21 @@ func Standard() *Registry {
 		standard = r
 	})
 	return standard
+}
+
+// legacyNames maps old names that browsers still treat as the property
+// itself to the specification's current name.
+var legacyNames = map[string]string{
+	"font-stretch": "font-width",
+}
+
+// propertyOverrides replaces the definition and initial value of
+// properties whose newest draft redefines them in ways browsers do not
+// follow.
+var propertyOverrides = map[string][2]string{
+	// css-animations-2 turns animation-delay into a shorthand of
+	// animation-delay-start/-end; browsers keep the level 1 longhand.
+	"animation-delay": {"<time>#", "0s"},
 }
 
 // overrides replaces webref type definitions that are written in prose
@@ -181,9 +206,16 @@ func (r *Registry) AddType(name, def string) error {
 	return nil
 }
 
-// Lookup returns the named property, or nil.
+// Lookup returns the named property, or nil. Legacy aliases such as
+// -webkit-transform and grid-gap return the property they stand for,
+// whose Name is the standard name.
 func (r *Registry) Lookup(name string) *Property {
 	name = strings.ToLower(name)
+	if a, ok := aliasData[name]; ok {
+		name = a
+	} else if a, ok := legacyNames[name]; ok {
+		name = a
+	}
 	for ; r != nil; r = r.parent {
 		r.mu.RLock()
 		p := r.props[name]

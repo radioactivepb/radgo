@@ -25,6 +25,13 @@
 // state only in prose (no negative blur radius, keywords excluded from
 // one property's <custom-ident>) are not enforced, and values that use
 // var() are accepted until substitution. Against WPT's css/*/parsing
-// tests, 7,308 of 7,614 cases for known properties agree; most of the
+// tests, 7,447 of 7,697 cases for known properties agree; most of the
 // rest are such prose rules or features of drafts newer than webref.
+//
+// [Registry.Expand] turns a shorthand declaration into its longhands
+// the way browsers do ("margin: 1px 2px" sets four sides, "font" and
+// "background" fill omitted parts with their initial values), and
+// [Registry.SetExpander] lets a registry supply the expansion for a
+// shorthand of its own. Checked against Chrome, 953 of 961 sample
+// declarations expand identically.
 package property

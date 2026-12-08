@@ -34,6 +34,8 @@ type Settings struct {
 	Tray bool `toml:"tray"`
 	// LastNote is reopened at start.
 	LastNote string `toml:"last_note"`
+	// Tabs are the notes open in tabs, reopened at start.
+	Tabs []string `toml:"tabs"`
 	// Width and Height are the window size.
 	Width  int `toml:"width"`
 	Height int `toml:"height"`

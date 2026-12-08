@@ -302,6 +302,12 @@ func (s *scrollState) keyScroll(e *KeyEvent, arrows bool) bool {
 	if !e.Pressed {
 		return false
 	}
+	// Leave Ctrl+Page Down (next tab), Alt+arrows and the like to the
+	// application; Ctrl+Home and Ctrl+End still go to the ends.
+	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock | window.ModShift)
+	if m != 0 && !(m == window.ModCtrl && (e.Key == window.KeyHome || e.Key == window.KeyEnd)) {
+		return false
+	}
 	var d gfx.Point
 	switch e.Key {
 	case window.KeyPageDown:

@@ -20,6 +20,9 @@ go run ./apps/notes/pack -out dist  # Notes.app (universal) and Linux files
   Ticking a task box in the preview edits the note. Links to other notes
   (`[x](Other.md)`) open them; images next to the note show in the
   preview.
+- Notes open in tabs (TabBar): Ctrl+W closes, Ctrl+Tab and Ctrl+Page
+  Down/Up switch, a dot marks unsaved edits, each tab keeps its caret, and the
+  tabs come back after a restart.
 - Autosave after a pause, atomic writes, delete to `.trash` with Undo.
 - Formatting commands and shortcuts: Ctrl+B, Ctrl+I, Ctrl+K, headings,
   lists, tasks, quotes.
@@ -28,7 +31,7 @@ go run ./apps/notes/pack -out dist  # Notes.app (universal) and Linux files
 - One instance per user (a second launch opens its files in the first),
   a tray icon, desktop notifications, a macOS `.app` bundle.
 
-Libraries used: `radui-go/widget` (MarkdownView, Tree, SearchField,
+Libraries used: `radui-go/widget` (MarkdownView, TabBar, Tree, SearchField,
 Toolbar, StatusBar, toasts, dialogs), `radlib-go/doc/markdown`,
 `text/fts`, `encoding/toml`, `sys/fswatch`, `sys/dirs`, `app/instance`, `sys/tray`,
 `sys/notify`, `sys/portal`, `app/pack`, `image/webp`.

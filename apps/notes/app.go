@@ -31,7 +31,10 @@ type App struct {
 	search      *widget.SearchField
 	sidebarBox  *widget.Flex
 	body        *widget.SplitView // sidebar | main
-	mainArea    *widget.Flex      // holds the editor, preview or both
+	mainArea    *widget.Flex      // holds the tabs and the editor, preview or both
+	tabs        *widget.TabBar
+	tabPaths    []string          // the note of each tab
+	carets      map[string][2]int // selection in notes open in tabs
 	editor      *widget.TextArea
 	preview     *widget.MarkdownView
 	previewView *widget.ScrollView
@@ -61,10 +64,18 @@ type App struct {
 // newApp builds the window's widgets over store. setPath, if not
 // empty, is where settings are saved.
 func newApp(root *widget.Root, store *Store, set Settings, setPath string) *App {
-	a := &App{root: root, store: store, index: NewIndex(), set: set, setPath: setPath, mods: map[string]time.Time{}}
+	a := &App{root: root, store: store, index: NewIndex(), set: set, setPath: setPath,
+		mods: map[string]time.Time{}, carets: map[string][2]int{}}
 	a.build()
 	a.rescan()
 	a.applySettings()
+	for _, rel := range a.set.Tabs {
+		if a.index.Has(rel) && a.tabIndex(rel) < 0 {
+			a.tabPaths = append(a.tabPaths, rel)
+			a.tabs.Add(Title(rel))
+		}
+	}
+	a.tabs.SetHidden(len(a.tabPaths) == 0)
 	if a.set.LastNote != "" && a.index.Has(a.set.LastNote) {
 		a.open(a.set.LastNote)
 	} else if len(a.tree.Notes) > 0 {
@@ -133,6 +144,10 @@ func (a *App) build() {
 	a.preview.LoadImage = a.loadImage
 	a.previewView = widget.NewScrollView(widget.Padded(widget.PadXY(24, 16), a.preview))
 	a.mainArea = widget.Column().WithGap(0)
+	a.tabs = widget.NewTabBar()
+	a.tabs.SetLabel("Open notes")
+	a.tabs.OnSelect = func(i int) { a.open(a.tabPaths[i]) }
+	a.tabs.OnClose = a.closeTab
 
 	a.body = widget.NewSplitView(widget.Horizontal, a.sidebarBox, a.mainArea)
 	a.body.MinFirst, a.body.MinSecond = 160, 320
@@ -184,6 +199,7 @@ func (a *App) menuBar() *widget.MenuBar {
 			widget.Sep(),
 			&widget.MenuItem{Label: "Choose Notes Folder…", Action: a.chooseFolder},
 			&widget.MenuItem{Label: "Save", Shortcut: "Ctrl+S", Icon: icon.Download, Action: a.flush},
+			&widget.MenuItem{Label: "Close Tab", Shortcut: "Ctrl+W", Icon: icon.Close, Action: func() { a.closeTab(a.tabs.Selected()) }},
 			widget.Sep(),
 			&widget.MenuItem{Label: "Quit", Shortcut: "Ctrl+Q", Action: a.quit},
 		).
@@ -203,6 +219,9 @@ func (a *App) menuBar() *widget.MenuBar {
 			&widget.MenuItem{Label: "Editor Only", Action: func() { a.setView("editor") }},
 			&widget.MenuItem{Label: "Editor and Preview", Shortcut: "Ctrl+E", Action: func() { a.setView("split") }},
 			&widget.MenuItem{Label: "Preview Only", Action: func() { a.setView("preview") }},
+			widget.Sep(),
+			&widget.MenuItem{Label: "Next Tab", Shortcut: "Ctrl+Tab", Action: func() { a.cycleTab(1) }},
+			&widget.MenuItem{Label: "Previous Tab", Shortcut: "Ctrl+Shift+Tab", Action: func() { a.cycleTab(-1) }},
 			widget.Sep(),
 			&widget.MenuItem{Label: "Monospace Editor", Checked: &a.monoMenu, Action: func() {
 				a.set.EditorMonospace = !a.set.EditorMonospace
@@ -277,7 +296,7 @@ func (a *App) setView(v string) {
 		sp.OnChange = func(r float64) { a.set.SplitRatio = r; a.saveSettingsSoon() }
 		w = sp
 	}
-	a.mainArea.SetChildren(widget.Grow(w, 1))
+	a.mainArea.SetChildren(a.tabs, widget.Grow(w, 1))
 	a.saveSettingsSoon()
 }
 
@@ -315,6 +334,12 @@ func (a *App) key(e *widget.KeyEvent) bool {
 		a.toggleSidebar()
 	case cmd && e.Key == window.KeyQ:
 		a.quit()
+	case cmd && e.Key == window.KeyW:
+		a.closeTab(a.tabs.Selected())
+	case m == window.ModCtrl && (e.Key == window.KeyTab || e.Key == window.KeyPageDown):
+		a.cycleTab(1)
+	case m == window.ModCtrl|window.ModShift && e.Key == window.KeyTab, m == window.ModCtrl && e.Key == window.KeyPageUp:
+		a.cycleTab(-1)
 	case m == 0 && e.Key == window.KeyF2:
 		a.renameSelected()
 	default:
@@ -415,7 +440,8 @@ func (a *App) externalChange() {
 	})
 }
 
-// open shows a note, saving the current one first.
+// open shows a note in its tab, adding one if needed, saving the
+// current note first.
 func (a *App) open(rel string) {
 	a.flush()
 	text, err := a.store.Read(rel)
@@ -423,9 +449,17 @@ func (a *App) open(rel string) {
 		a.say("Cannot open " + rel + ": " + err.Error())
 		return
 	}
+	if a.cur != "" {
+		s, e := a.editor.Selection()
+		a.carets[a.cur] = [2]int{s, e}
+	}
 	a.cur, a.saved = rel, text
 	a.editor.SetText(text)
+	if c, ok := a.carets[rel]; ok {
+		a.editor.Select(min(c[0], len(text)), min(c[1], len(text)))
+	}
 	a.preview.SetMarkdown(text)
+	a.showTab(rel)
 	a.noteTitle.SetText(Title(rel))
 	a.set.LastNote = rel
 	a.saveSettingsSoon()
@@ -448,9 +482,99 @@ func (a *App) reveal(rel string) {
 func (a *App) showEmpty() {
 	a.cur, a.saved = "", ""
 	a.editor.SetText("")
-	a.preview.SetMarkdown("# No notes yet\n\nPress **Ctrl+N** to write your first note. Notes are plain Markdown files in `" + a.store.Root + "`.")
+	if len(a.tree.Notes) > 0 {
+		a.preview.SetMarkdown("# No note open\n\nPick a note in the sidebar, or press **Ctrl+N** for a new one.")
+	} else {
+		a.preview.SetMarkdown("# No notes yet\n\nPress **Ctrl+N** to write your first note. Notes are plain Markdown files in `" + a.store.Root + "`.")
+	}
 	a.noteTitle.SetText("")
+	a.set.LastNote = ""
 	a.updateCounts()
+	if w, ok := a.root.Host().(*window.Window); ok {
+		w.SetTitle("Notes")
+	}
+}
+
+// --- tabs ---
+
+func (a *App) tabIndex(rel string) int {
+	for i, p := range a.tabPaths {
+		if p == rel {
+			return i
+		}
+	}
+	return -1
+}
+
+// showTab selects rel's tab, adding one after the current tab.
+func (a *App) showTab(rel string) {
+	i := a.tabIndex(rel)
+	if i < 0 {
+		i = a.tabs.Selected() + 1
+		a.tabs.Insert(i, Title(rel))
+		a.tabPaths = append(a.tabPaths[:i], append([]string{rel}, a.tabPaths[i:]...)...)
+		a.tabsChanged()
+	}
+	a.tabs.Select(i)
+	a.tabs.SetModified(i, false)
+}
+
+// closeTab closes tab i (saving its note); closing the open note's tab
+// shows the neighbouring tab.
+func (a *App) closeTab(i int) {
+	if i < 0 || i >= len(a.tabPaths) {
+		return
+	}
+	rel := a.tabPaths[i]
+	wasOpen := rel == a.cur
+	if wasOpen {
+		a.flush()
+		if a.saveErr != nil {
+			return // keep the tab of a note that did not save
+		}
+	}
+	delete(a.carets, rel)
+	a.tabPaths = append(a.tabPaths[:i], a.tabPaths[i+1:]...)
+	a.tabs.Remove(i)
+	a.tabsChanged()
+	if !wasOpen {
+		return
+	}
+	a.cur, a.saved = "", ""
+	if s := a.tabs.Selected(); s >= 0 {
+		a.open(a.tabPaths[s])
+	} else {
+		a.showEmpty()
+		a.sidebarTree.SelectNode("")
+	}
+}
+
+// cycleTab shows the next (d=1) or previous (d=-1) tab, wrapping.
+func (a *App) cycleTab(d int) {
+	n := len(a.tabPaths)
+	if n < 2 {
+		return
+	}
+	a.open(a.tabPaths[((a.tabs.Selected()+d)%n+n)%n])
+}
+
+// dropTabs closes the tabs of rel and of notes inside it (a folder),
+// without saving: they were deleted.
+func (a *App) dropTabs(rel string) {
+	for i := len(a.tabPaths) - 1; i >= 0; i-- {
+		if p := a.tabPaths[i]; p == rel || strings.HasPrefix(p, rel+"/") {
+			delete(a.carets, p)
+			a.tabPaths = append(a.tabPaths[:i], a.tabPaths[i+1:]...)
+			a.tabs.Remove(i)
+		}
+	}
+	a.tabsChanged()
+}
+
+func (a *App) tabsChanged() {
+	a.set.Tabs = append([]string(nil), a.tabPaths...)
+	a.tabs.SetHidden(len(a.tabPaths) == 0)
+	a.saveSettingsSoon()
 }
 
 // edited runs after every keystroke: autosave and preview, both after a
@@ -466,6 +590,10 @@ func (a *App) edited(text string) {
 		a.cur, a.saved = rel, text
 		a.noteTitle.SetText(Title(rel))
 		a.rescan()
+		a.showTab(rel)
+	}
+	if i := a.tabIndex(a.cur); i >= 0 {
+		a.tabs.SetModified(i, text != a.saved)
 	}
 	if a.saveTimer != nil {
 		a.saveTimer()
@@ -505,6 +633,9 @@ func (a *App) flush() {
 	}
 	a.saveErr = nil
 	a.saved = text
+	if i := a.tabIndex(a.cur); i >= 0 {
+		a.tabs.SetModified(i, false)
+	}
 	a.index.Set(a.cur, text)
 	if p, err := a.store.abs(a.cur); err == nil {
 		if fi, err := os.Stat(p); err == nil {
@@ -608,6 +739,18 @@ func (a *App) renameSelected() {
 // moved updates the open note's path after a rename or move of it or a
 // folder holding it.
 func (a *App) moved(from, to string) {
+	for i, p := range a.tabPaths {
+		if p == from || strings.HasPrefix(p, from+"/") {
+			np := to + strings.TrimPrefix(p, from)
+			a.tabPaths[i] = np
+			a.tabs.SetTitle(i, Title(np))
+			if c, ok := a.carets[p]; ok {
+				delete(a.carets, p)
+				a.carets[np] = c
+			}
+		}
+	}
+	a.tabsChanged()
 	if a.cur == from || strings.HasPrefix(a.cur, from+"/") {
 		a.cur = to + strings.TrimPrefix(a.cur, from)
 		a.set.LastNote = a.cur
@@ -637,11 +780,15 @@ func (a *App) deleteCurrent() {
 	if wasOpen {
 		a.cur, a.saved = "", ""
 	}
+	a.dropTabs(target)
 	a.rescan()
 	if wasOpen {
-		if len(a.tree.Notes) > 0 {
+		switch {
+		case a.tabs.Selected() >= 0:
+			a.open(a.tabPaths[a.tabs.Selected()])
+		case len(a.tree.Notes) > 0:
 			a.open(a.tree.Notes[0])
-		} else {
+		default:
 			a.showEmpty()
 		}
 	}

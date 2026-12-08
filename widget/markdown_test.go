@@ -175,10 +175,11 @@ func TestMarkdownViewReuse(t *testing.T) {
 		t.Error("WidgetFor misses a kept block")
 	}
 	var cb *Checkbox
-	walkWidgets(after[2], func(w Widget) {
+	Walk(after[2], func(w Widget) bool {
 		if c, ok := w.(*Checkbox); ok && cb == nil {
 			cb = c
 		}
+		return true
 	})
 	cb.SetChecked(true)
 	cb.OnChange(true)
@@ -191,12 +192,5 @@ func TestMarkdownViewReuse(t *testing.T) {
 	v.SetBlocks(bs)
 	if v.Children()[0] == after[0] {
 		t.Error("in-place change kept the old widget")
-	}
-}
-
-func walkWidgets(w Widget, fn func(Widget)) {
-	fn(w)
-	for _, c := range w.WidgetBase().Children() {
-		walkWidgets(c, fn)
 	}
 }

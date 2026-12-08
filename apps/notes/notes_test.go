@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -135,15 +136,16 @@ func TestSearch(t *testing.T) {
 func TestSettings(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "sub", "settings.toml")
 	s, err := LoadSettings(p)
-	if err != nil || s != DefaultSettings() {
+	if err != nil || !reflect.DeepEqual(s, DefaultSettings()) {
 		t.Fatalf("missing file: %+v %v", s, err)
 	}
 	s.Theme, s.View, s.FontSize, s.NotesDir = "dark", "preview", 16, "/tmp/n"
+	s.Tabs = []string{"a.md", "work/b.md"}
 	if err := s.Save(p); err != nil {
 		t.Fatal(err)
 	}
 	got, err := LoadSettings(p)
-	if err != nil || got != s {
+	if err != nil || !reflect.DeepEqual(got, s) {
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
 	os.WriteFile(p, []byte("theme = \"purple\"\nfont_size = 400\nview = \"split\"\n"), 0o644)
@@ -386,3 +388,89 @@ func press(r *widget.Root, k window.Key) {
 }
 
 func typeText(r *widget.Root, s string) { r.Handle(window.TextEvent{Text: s}) }
+
+func pressMods(r *widget.Root, k window.Key, m window.Mods) {
+	r.Handle(window.KeyEvent{Key: k, Mods: m, Pressed: true})
+	r.Handle(window.KeyEvent{Key: k, Mods: m, Pressed: false})
+}
+
+func TestAppTabs(t *testing.T) {
+	a, dir := newTestApp(t, map[string]string{
+		"A.md":      "# A\n",
+		"B.md":      "# B\n",
+		"work/C.md": "# C\n",
+	})
+	paths := func() string { return strings.Join(a.tabPaths, ",") }
+	if paths() != "A.md" || a.tabs.Len() != 1 {
+		t.Fatalf("first tab: %q", paths())
+	}
+	a.open("B.md")
+	a.open("work/C.md")
+	if paths() != "A.md,B.md,work/C.md" || a.tabs.Selected() != 2 {
+		t.Fatalf("tabs %q sel %d", paths(), a.tabs.Selected())
+	}
+	a.open("A.md") // already open: selects its tab
+	if a.tabs.Len() != 3 || a.tabs.Selected() != 0 {
+		t.Fatalf("reopen: %q sel %d", paths(), a.tabs.Selected())
+	}
+	// Ctrl+Tab and Ctrl+Shift+Tab cycle, even with the editor focused.
+	a.editor.Focus()
+	pressMods(a.root, window.KeyTab, window.ModCtrl)
+	if a.cur != "B.md" {
+		t.Fatalf("ctrl+tab: %q", a.cur)
+	}
+	pressMods(a.root, window.KeyTab, window.ModCtrl|window.ModShift)
+	pressMods(a.root, window.KeyTab, window.ModCtrl|window.ModShift)
+	if a.cur != "work/C.md" {
+		t.Fatalf("ctrl+shift+tab wraps: %q", a.cur)
+	}
+	// Edits show the unsaved dot until saved; the caret is kept per tab.
+	a.editor.Replace(3, 3, "see ")
+	if !a.tabs.Modified(2) {
+		t.Error("no unsaved dot")
+	}
+	a.editor.Select(5, 5)
+	a.flush()
+	if a.tabs.Modified(2) {
+		t.Error("dot after save")
+	}
+	a.open("A.md")
+	a.open("work/C.md")
+	if s, _ := a.editor.Selection(); s != 5 {
+		t.Errorf("caret not kept: %d", s)
+	}
+	// Renaming the folder retitles and repoints the tab.
+	a.flush()
+	to, err := a.store.Rename("work", "jobs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.moved("work", to)
+	if a.tabPaths[2] != "jobs/C.md" || a.cur != "jobs/C.md" {
+		t.Fatalf("after move: %q cur %q", paths(), a.cur)
+	}
+	// Ctrl+W saves and closes, showing the neighbour.
+	a.editor.Replace(0, 0, "x")
+	pressMods(a.root, window.KeyW, widget.ModCommand)
+	if b, _ := os.ReadFile(filepath.Join(dir, "jobs/C.md")); !strings.HasPrefix(string(b), "x# C") {
+		t.Errorf("closing a tab did not save it: %q", b)
+	}
+	if paths() != "A.md,B.md" || a.cur != "B.md" {
+		t.Fatalf("after close: %q cur %q", paths(), a.cur)
+	}
+	// Deleting a note closes its tab; the tabs are kept in settings.
+	a.sidebarTree.SelectNode("B.md")
+	a.deleteCurrent()
+	if paths() != "A.md" || a.cur != "A.md" {
+		t.Fatalf("after delete: %q cur %q", paths(), a.cur)
+	}
+	if strings.Join(a.set.Tabs, ",") != "A.md" {
+		t.Errorf("settings tabs %q", a.set.Tabs)
+	}
+	snap(t, a, "notes-tabs")
+	// Closing the last tab leaves the empty state with the bar hidden.
+	a.closeTab(0)
+	if a.cur != "" || !a.tabs.Hidden() {
+		t.Errorf("last tab: cur %q hidden %v", a.cur, a.tabs.Hidden())
+	}
+}

@@ -114,6 +114,14 @@ func (p *Proc) Addr() uintptr {
 // (GetLastError), which is only meaningful when the function's result
 // says it failed; it is a Find error if the function is missing, and
 // then r1 and r2 are zero.
+//
+// As with syscall.Proc.Call, a pointer may be passed converted to uintptr
+// in the argument list itself (uintptr(unsafe.Pointer(&x))): Call is
+// marked //go:uintptrescapes, so x is put on the heap and kept alive until
+// Call returns. Converting earlier and passing the uintptr variable is not
+// safe.
+//
+//go:uintptrescapes
 func (p *Proc) Call(args ...uintptr) (r1, r2 uintptr, err error) {
 	if err := p.Find(); err != nil {
 		return 0, 0, err

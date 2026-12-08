@@ -1,12 +1,14 @@
 package desktopentry
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const sample = `# A comment
@@ -127,4 +129,34 @@ func FuzzParse(f *testing.F) {
 			t.Fatal("not stable")
 		}
 	})
+}
+
+// TestEntryLinear checks that Entry is not quadratic in the number of
+// keys or actions: a hostile 1 MB file used to take minutes.
+func TestEntryLinear(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("[Desktop Entry]\nActions=")
+	const n = 40000
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "a%d;a%d;", i, i)
+	}
+	b.WriteString("\n")
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "K%d=v\n", i)
+	}
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "[Desktop Action a%d]\nName=x\n", i)
+	}
+	f, err := ParseBytes([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	e := f.Entry()
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("Entry took %v", d)
+	}
+	if len(e.Extra) != n || len(e.Actions) != n || e.Extra["K7"] != "v" || e.Actions[7].Name != "x" {
+		t.Fatalf("got %d extra, %d actions", len(e.Extra), len(e.Actions))
+	}
 }

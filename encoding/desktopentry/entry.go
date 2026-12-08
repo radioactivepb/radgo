@@ -97,7 +97,8 @@ func (e *Entry) File() *File {
 }
 
 // Entry reads the [Desktop Entry] group of f (unlocalised values), or
-// returns nil if there is none.
+// returns nil if there is none. An action listed twice in Actions is
+// returned once.
 func (f *File) Entry() *Entry {
 	g := f.Group("Desktop Entry")
 	if g == nil {
@@ -119,19 +120,37 @@ func (f *File) Entry() *Entry {
 		"Categories", "MimeType", "Keywords", "OnlyShowIn", "NotShowIn"} {
 		known[k] = true
 	}
+	// One pass over the lines and groups, so that a file with many keys
+	// or actions costs linear time.
+	first := map[string]string{}
+	for _, l := range g.lines {
+		if l.key != "" && l.locale == "" {
+			if _, ok := first[l.key]; !ok {
+				first[l.key] = l.value
+			}
+		}
+	}
 	for _, k := range g.Keys() {
 		if !known[k] {
 			if e.Extra == nil {
 				e.Extra = map[string]string{}
 			}
-			e.Extra[k], _ = g.Get(k)
+			e.Extra[k] = first[k]
 		}
 	}
+	groups := map[string]*Group{}
+	for _, gr := range f.Groups {
+		if _, ok := groups[gr.Name]; !ok {
+			groups[gr.Name] = gr
+		}
+	}
+	seen := map[string]bool{}
 	for _, id := range g.Strings("Actions") {
-		ag := f.Group("Desktop Action " + id)
-		if ag == nil {
+		ag := groups["Desktop Action "+id]
+		if ag == nil || seen[id] {
 			continue
 		}
+		seen[id] = true
 		a := Action{ID: id}
 		a.Name, _ = ag.Get("Name")
 		a.Icon, _ = ag.Get("Icon")

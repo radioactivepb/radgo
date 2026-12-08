@@ -54,9 +54,11 @@ func TestAgainstICU(t *testing.T) {
 		t.Fatal(err)
 	}
 	var bad [6]int
+	skipped, quirks, lenient := 0, 0, 0
 	for _, c := range cases {
 		tag, err := Parse(c.Tag)
 		if knownDiffs[c.Tag] {
+			skipped++
 			continue
 		}
 		if c.Err {
@@ -106,6 +108,7 @@ func TestAgainstICU(t *testing.T) {
 			bad[5]++
 		}
 		if icuMinimizeQuirk(canon) {
+			quirks++
 			continue
 		}
 		if m, _ := canon.Minimize(); m.String() != c.Min {
@@ -115,6 +118,7 @@ func TestAgainstICU(t *testing.T) {
 			mx, _ := canon.Maximize()
 			back, _ := m.Maximize()
 			if back.String() == mx.String() && len(m.String()) <= len(c.Min) {
+				lenient++
 				continue
 			}
 			if bad[3] < 40 {
@@ -123,7 +127,7 @@ func TestAgainstICU(t *testing.T) {
 			bad[3]++
 		}
 	}
-	t.Logf("%d cases; mismatches: parse %d, canonical %d, maximize %d, minimize %d, week %d, direction %d", len(cases), bad[0], bad[1], bad[2], bad[3], bad[4], bad[5])
+	t.Logf("%d cases; mismatches: parse %d, canonical %d, maximize %d, minimize %d, week %d, direction %d; not compared: %d known data differences, %d minimize quirks; minimize accepted as equivalent: %d", len(cases), bad[0], bad[1], bad[2], bad[3], bad[4], bad[5], skipped, quirks, lenient)
 }
 
 // isoDay numbers days as ECMA-402 does: 1 = Monday ... 7 = Sunday.

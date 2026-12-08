@@ -53,7 +53,8 @@ const (
 // 1; a regional indicator is 1, so that a flag, a pair of them, takes 2.
 //
 // Compared for every code point with the two tables programs are most
-// likely to hold (Unicode 17.0, surrogates left out):
+// likely to hold (as measured at Unicode 17.0, before the tables moved to
+// 18.0; surrogates left out):
 //
 // go-runewidth v0.0.31 with East Asian width off, the table RadTerm used
 // before this one, differs for 346 code points:

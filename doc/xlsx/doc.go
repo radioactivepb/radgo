@@ -1,0 +1,42 @@
+// Package xlsx reads and writes Excel workbooks (.xlsx, Office Open XML
+// SpreadsheetML).
+//
+// # Reading
+//
+// Open or OpenFile reads the sheet list, shared strings and styles; a
+// sheet's cells are read when asked for, row by row with Sheet.Rows (so
+// big sheets need not fit in memory) or all at once with Sheet.ReadAll:
+//
+//	wb, err := xlsx.OpenFile("report.xlsx", nil)
+//	if err != nil { ... }
+//	defer wb.Close()
+//	rows, err := wb.Sheets[0].ReadAll() // [][]string, as Excel shows them
+//
+// A Cell holds the stored value, its type, its formula and its number
+// format. Cell.String formats numbers the way Excel shows them in the
+// en-US locale (FormatNumber: digit placeholders, thousands separators,
+// percentages, fractions, scientific notation, conditions and sections,
+// dates and times, elapsed times), and Cell.Time converts dates. Shared
+// formulas are expanded with their references moved, so every formula
+// cell has its own formula text. Formula results are the values Excel
+// saved; nothing is recalculated.
+//
+// # Writing
+//
+// NewWriter starts a workbook; NewSheet adds sheets, and WriteRow writes
+// rows of Go values: strings, numbers, bools, time.Time, Formula, Link,
+// and Styled to give a value a Style (fonts, colours, fills, borders,
+// alignment, number formats). Sheets can merge cells, freeze panes, add
+// filter buttons and set or fit column widths:
+//
+//	w := xlsx.NewWriter(file, nil)
+//	s, _ := w.NewSheet("Sales")
+//	s.WriteStyledRow(&xlsx.Style{Bold: true}, "Item", "Qty", "Price")
+//	s.WriteRow("Apple", 3, 0.5)
+//	s.FreezePanes(1, 0)
+//	err := w.Close()
+//
+// Not supported: charts, pivot tables, images, comments, conditional
+// formatting, data validation, encryption and the binary .xls and .xlsb
+// formats. CSV is the standard library's encoding/csv.
+package xlsx

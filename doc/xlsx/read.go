@@ -1,0 +1,773 @@
+package xlsx
+
+import (
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"git.radon.win/radon/radlib-go/doc/internal/opc"
+)
+
+// ErrFormat reports a file that is not a readable XLSX workbook.
+var ErrFormat = errors.New("xlsx: not a valid workbook")
+
+// Options configure reading.
+type Options struct {
+	// MaxPartSize limits the decompressed size of each part of the file
+	// (sheets, shared strings); 0 means 512 MiB.
+	MaxPartSize int64
+}
+
+// Workbook is an open XLSX (or XLSM) file.
+type Workbook struct {
+	// Sheets in workbook order, hidden ones included.
+	Sheets []*Sheet
+	// Date1904 reports the 1904 date system (old Mac files); Cell.Time
+	// accounts for it.
+	Date1904 bool
+
+	pkg     *opc.Reader
+	closer  io.Closer
+	strings []string
+	formats []string // number format code by cell style index
+}
+
+// Sheet is a worksheet of a workbook.
+type Sheet struct {
+	Name string
+	// Hidden is set for sheets that Excel hides ("hidden" or "veryHidden").
+	Hidden bool
+
+	wb   *Workbook
+	part string
+}
+
+// OpenFile opens an XLSX file. Close it when done.
+func OpenFile(name string, opt *Options) (*Workbook, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	wb, err := Open(f, st.Size(), opt)
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	wb.closer = f
+	return wb, nil
+}
+
+// Close closes the file opened by OpenFile; for Open it does nothing.
+func (wb *Workbook) Close() error {
+	if wb.closer != nil {
+		return wb.closer.Close()
+	}
+	return nil
+}
+
+// Open reads a workbook's sheet list, shared strings and styles. Sheet
+// data is read when asked for.
+func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
+	var o Options
+	if opt != nil {
+		o = *opt
+	}
+	pkg, err := opc.NewReader(r, size, o.MaxPartSize)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	main, err := pkg.MainPart("/officeDocument")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	wb := &Workbook{pkg: pkg}
+	b, err := pkg.Read(main)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	var doc struct {
+		Pr struct {
+			Date1904 string `xml:"date1904,attr"`
+		} `xml:"workbookPr"`
+		Sheets []struct {
+			Name  string     `xml:"name,attr"`
+			State string     `xml:"state,attr"`
+			Attrs []xml.Attr `xml:",any,attr"`
+		} `xml:"sheets>sheet"`
+	}
+	if err := xml.Unmarshal(b, &doc); err != nil {
+		return nil, fmt.Errorf("%w: workbook: %v", ErrFormat, err)
+	}
+	wb.Date1904 = xmlBool(doc.Pr.Date1904)
+	rels, err := pkg.Rels(main)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	relByID := map[string]opc.Rel{}
+	for _, rel := range rels {
+		relByID[rel.ID] = rel
+		switch {
+		case rel.HasType("/sharedStrings"):
+			if wb.strings, err = readSharedStrings(pkg, rel.Target); err != nil {
+				return nil, err
+			}
+		case rel.HasType("/styles"):
+			wb.formats = readStyles(pkg, rel.Target)
+		}
+	}
+	for _, s := range doc.Sheets {
+		var id string
+		for _, a := range s.Attrs {
+			if a.Name.Local == "id" {
+				id = a.Value
+			}
+		}
+		rel, ok := relByID[id]
+		if !ok || rel.External || !rel.HasType("/worksheet") {
+			continue // chart sheets, dialog sheets, broken references
+		}
+		wb.Sheets = append(wb.Sheets, &Sheet{Name: s.Name, Hidden: s.State == "hidden" || s.State == "veryHidden", wb: wb, part: rel.Target})
+	}
+	return wb, nil
+}
+
+// Sheet returns the sheet with the given name, or nil.
+func (wb *Workbook) Sheet(name string) *Sheet {
+	for _, s := range wb.Sheets {
+		if s.Name == name {
+			return s
+		}
+	}
+	for _, s := range wb.Sheets {
+		if strings.EqualFold(s.Name, name) {
+			return s
+		}
+	}
+	return nil
+}
+
+func xmlBool(s string) bool { return s == "1" || s == "true" }
+
+// readSharedStrings reads the shared string table: plain and rich text,
+// without phonetic runs.
+func readSharedStrings(pkg *opc.Reader, part string) ([]string, error) {
+	rc, err := pkg.Open(part)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	defer rc.Close()
+	d := xml.NewDecoder(rc)
+	var out []string
+	var cur strings.Builder
+	inSI, inT, skip := false, false, 0
+	for {
+		tok, err := d.Token()
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%w: shared strings: %v", ErrFormat, err)
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			switch t.Name.Local {
+			case "si":
+				inSI = true
+				cur.Reset()
+			case "rPh":
+				skip++
+			case "t":
+				inT = inSI && skip == 0
+			}
+		case xml.EndElement:
+			switch t.Name.Local {
+			case "si":
+				inSI = false
+				out = append(out, unescapeX(cur.String()))
+			case "rPh":
+				skip--
+			case "t":
+				inT = false
+			}
+		case xml.CharData:
+			if inT {
+				cur.Write(t)
+			}
+		}
+	}
+}
+
+// unescapeX decodes the _xHHHH_ escapes OOXML uses for characters XML
+// cannot hold.
+func unescapeX(s string) string {
+	if !strings.Contains(s, "_x") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if i+7 <= len(s) && s[i] == '_' && s[i+1] == 'x' && s[i+6] == '_' {
+			if v, err := strconv.ParseUint(s[i+2:i+6], 16, 16); err == nil {
+				b.WriteRune(rune(v))
+				i += 7
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+// readStyles returns the number format code of each cell style (cellXfs).
+func readStyles(pkg *opc.Reader, part string) []string {
+	b, err := pkg.Read(part)
+	if err != nil {
+		return nil
+	}
+	var doc struct {
+		NumFmts []struct {
+			ID   int    `xml:"numFmtId,attr"`
+			Code string `xml:"formatCode,attr"`
+		} `xml:"numFmts>numFmt"`
+		Xfs []struct {
+			NumFmtID int `xml:"numFmtId,attr"`
+		} `xml:"cellXfs>xf"`
+	}
+	if xml.Unmarshal(b, &doc) != nil {
+		return nil
+	}
+	custom := map[int]string{}
+	for _, f := range doc.NumFmts {
+		custom[f.ID] = f.Code
+	}
+	out := make([]string, len(doc.Xfs))
+	for i, x := range doc.Xfs {
+		if c, ok := custom[x.NumFmtID]; ok {
+			out[i] = c
+		} else {
+			out[i] = builtinFormats[x.NumFmtID]
+		}
+		if out[i] == "" {
+			out[i] = "General"
+		}
+	}
+	return out
+}
+
+// CellType is the kind of value a cell holds.
+type CellType int
+
+// Cell types. Dates are numbers with a date format (Cell.IsDate).
+const (
+	Empty CellType = iota
+	Number
+	String
+	Bool
+	Error
+)
+
+// Cell is a cell's content.
+type Cell struct {
+	Col, Row int // 0-based
+	Type     CellType
+	// Value is the stored value: the number as written ("3.5"), the
+	// text, "TRUE" or "FALSE", or the error ("#DIV/0!"). For formulas it
+	// is the result Excel last calculated.
+	Value string
+	// Formula is the cell's formula without the leading "=", or "".
+	Formula string
+	// Format is the number format code, such as "0.00%" or "yyyy-mm-dd";
+	// "General" when the cell has none.
+	Format string
+
+	date1904 bool
+}
+
+// Name returns the cell's A1-style name.
+func (c Cell) Name() string { return CellName(c.Col, c.Row) }
+
+// Float returns a number cell's value.
+func (c Cell) Float() (float64, bool) {
+	if c.Type != Number {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(c.Value, 64)
+	return v, err == nil
+}
+
+// Bool returns a boolean cell's value.
+func (c Cell) Bool() bool { return c.Type == Bool && c.Value == "TRUE" }
+
+// IsDate reports whether the cell is a number shown as a date or time.
+func (c Cell) IsDate() bool { return c.Type == Number && isDateFormat(c.Format) }
+
+// Time converts a number cell to a time, for cells that IsDate. Times
+// carry no time zone in Excel; the result is in UTC.
+func (c Cell) Time() (time.Time, bool) {
+	v, ok := c.Float()
+	if !ok {
+		return time.Time{}, false
+	}
+	return SerialTime(v, c.date1904), true
+}
+
+// String returns the cell's value as Excel shows it: numbers and dates
+// through their format, booleans as TRUE or FALSE, text as is.
+func (c Cell) String() string {
+	if c.Type != Number {
+		if c.Type == String && c.Format != "" && c.Format != "General" && c.Format != "@" {
+			return formatText(c.Value, c.Format)
+		}
+		return c.Value
+	}
+	v, ok := c.Float()
+	if !ok {
+		return c.Value
+	}
+	return FormatNumber(v, c.Format, c.date1904)
+}
+
+// SerialTime converts an Excel serial date (days since 1899-12-30, or
+// since 1904-01-01 in the 1904 system) to a time in UTC. Serials before
+// 1900-03-01 account for Excel treating 1900 as a leap year.
+func SerialTime(serial float64, date1904 bool) time.Time {
+	if math.IsNaN(serial) || math.IsInf(serial, 0) || math.Abs(serial) > 3e6 {
+		return time.Time{}
+	}
+	base := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
+	if date1904 {
+		base = time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC)
+	} else if serial < 61 && serial >= 1 {
+		serial++ // Excel's fictional 1900-02-29 is serial 60
+	}
+	days := math.Floor(serial)
+	ms := math.Round((serial - days) * 86400e3)
+	return base.AddDate(0, 0, int(days)).Add(time.Duration(ms) * time.Millisecond)
+}
+
+// TimeSerial converts a time to an Excel serial date in the 1900 system;
+// the time zone is ignored (the wall clock time is kept).
+func TimeSerial(t time.Time) float64 {
+	y, m, d := t.Date()
+	day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	base := time.Date(1899, 12, 30, 0, 0, 0, 0, time.UTC)
+	days := math.Round(day.Sub(base).Hours() / 24)
+	if days < 61 && days >= 1 {
+		days--
+	}
+	secs := float64(t.Hour()*3600+t.Minute()*60+t.Second()) + float64(t.Nanosecond())/1e9
+	return days + secs/86400
+}
+
+// Row is one row of a sheet: its cells that have content, in column
+// order.
+type Row struct {
+	Index int // 0-based
+	Cells []Cell
+}
+
+// Strings returns the row's cells as displayed (Cell.String), with empty
+// strings for columns without a cell, from column A to the last cell.
+func (r Row) Strings() []string {
+	if len(r.Cells) == 0 {
+		return nil
+	}
+	out := make([]string, r.Cells[len(r.Cells)-1].Col+1)
+	for _, c := range r.Cells {
+		out[c.Col] = c.String()
+	}
+	return out
+}
+
+// Rows reads a sheet row by row, without loading it whole:
+//
+//	rows, err := sheet.Rows()
+//	...
+//	defer rows.Close()
+//	for rows.Next() {
+//		row := rows.Row()
+//		...
+//	}
+//	if err := rows.Err(); err != nil { ... }
+type Rows struct {
+	s      *Sheet
+	rc     io.ReadCloser
+	d      *xml.Decoder
+	row    Row
+	err    error
+	next   int // index of the next row when rows omit r
+	shared map[string]sharedFormula
+	merged []Range
+	done   bool
+}
+
+type sharedFormula struct {
+	col, row int
+	text     string
+}
+
+// Rows starts reading the sheet's rows.
+func (s *Sheet) Rows() (*Rows, error) {
+	rc, err := s.wb.pkg.Open(s.part)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	return &Rows{s: s, rc: rc, d: xml.NewDecoder(rc), shared: map[string]sharedFormula{}}, nil
+}
+
+// Close stops reading.
+func (r *Rows) Close() error {
+	r.done = true
+	return r.rc.Close()
+}
+
+// Err returns the error that stopped Next, if any.
+func (r *Rows) Err() error { return r.err }
+
+// Row returns the row read by the last successful Next. Its Cells slice
+// is reused by the next call.
+func (r *Rows) Row() Row { return r.row }
+
+// Next reads the next row that has cells (or is listed in the file); it
+// returns false at the end of the sheet or on error.
+func (r *Rows) Next() bool {
+	if r.done || r.err != nil {
+		return false
+	}
+	for {
+		tok, err := r.d.Token()
+		if err != nil {
+			if err != io.EOF {
+				r.err = fmt.Errorf("%w: %s: %v", ErrFormat, r.s.Name, err)
+			}
+			r.done = true
+			return false
+		}
+		se, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		switch se.Name.Local {
+		case "row":
+			idx := r.next
+			if v := attr(se, "r"); v != "" {
+				if n, err := strconv.Atoi(v); err == nil && n >= 1 && n <= MaxRows {
+					idx = n - 1
+				}
+			}
+			r.next = idx + 1
+			r.row = Row{Index: idx, Cells: r.row.Cells[:0]}
+			if err := r.readRow(); err != nil {
+				r.err = fmt.Errorf("%w: %s row %d: %v", ErrFormat, r.s.Name, idx+1, err)
+				return false
+			}
+			return true
+		case "mergeCell":
+			if rg, err := ParseRange(attr(se, "ref")); err == nil {
+				r.merged = append(r.merged, rg)
+			}
+		}
+	}
+}
+
+// Merged returns the merged cell ranges, which follow the rows in the
+// file: complete once Next has returned false.
+func (r *Rows) Merged() []Range { return r.merged }
+
+func attr(se xml.StartElement, name string) string {
+	for _, a := range se.Attr {
+		if a.Name.Local == name {
+			return a.Value
+		}
+	}
+	return ""
+}
+
+// readRow reads the cells of a row up to its end tag.
+func (r *Rows) readRow() error {
+	nextCol := 0
+	for {
+		tok, err := r.d.Token()
+		if err != nil {
+			return err
+		}
+		switch t := tok.(type) {
+		case xml.EndElement:
+			if t.Name.Local == "row" {
+				return nil
+			}
+		case xml.StartElement:
+			if t.Name.Local != "c" {
+				if err := r.d.Skip(); err != nil {
+					return err
+				}
+				continue
+			}
+			c, err := r.readCell(t, nextCol)
+			if err != nil {
+				return err
+			}
+			nextCol = c.Col + 1
+			if c.Type != Empty || c.Formula != "" {
+				r.row.Cells = append(r.row.Cells, c)
+			}
+		}
+	}
+}
+
+func (r *Rows) readCell(se xml.StartElement, col int) (Cell, error) {
+	c := Cell{Col: col, Row: r.row.Index, Format: "General", date1904: r.s.wb.Date1904}
+	typ := "n"
+	for _, a := range se.Attr {
+		switch a.Name.Local {
+		case "r":
+			if cc, _, err := ParseCell(a.Value); err == nil {
+				c.Col = cc
+			}
+		case "t":
+			typ = a.Value
+		case "s":
+			if i, err := strconv.Atoi(a.Value); err == nil && i >= 0 && i < len(r.s.wb.formats) {
+				c.Format = r.s.wb.formats[i]
+			}
+		}
+	}
+	var v, inline strings.Builder
+	var f struct {
+		text, typ, si string
+		present       bool
+	}
+	depth := 0
+	where := ""
+	for {
+		tok, err := r.d.Token()
+		if err != nil {
+			return c, err
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			depth++
+			switch t.Name.Local {
+			case "v", "f":
+				where = t.Name.Local
+				if where == "f" {
+					f.present = true
+					f.typ, f.si = attr(t, "t"), attr(t, "si")
+				}
+			case "t":
+				where = "t"
+			case "rPh":
+				if err := r.d.Skip(); err != nil {
+					return c, err
+				}
+				depth--
+			}
+		case xml.EndElement:
+			if depth == 0 {
+				return finishCell(c, typ, v.String(), inline.String(), r, f.present, f.text, f.typ, f.si), nil
+			}
+			depth--
+			where = ""
+		case xml.CharData:
+			switch where {
+			case "v":
+				v.Write(t)
+			case "f":
+				f.text += string(t)
+			case "t":
+				inline.Write(t)
+			}
+		}
+	}
+}
+
+func finishCell(c Cell, typ, v, inline string, r *Rows, hasF bool, ftext, ftyp, si string) Cell {
+	switch typ {
+	case "s":
+		if i, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && i >= 0 && i < len(r.s.wb.strings) {
+			c.Type, c.Value = String, r.s.wb.strings[i]
+		}
+	case "inlineStr":
+		c.Type, c.Value = String, unescapeX(inline)
+	case "str":
+		c.Type, c.Value = String, unescapeX(v)
+	case "b":
+		c.Type, c.Value = Bool, "FALSE"
+		if strings.TrimSpace(v) == "1" {
+			c.Value = "TRUE"
+		}
+	case "e":
+		c.Type, c.Value = Error, v
+	case "d":
+		// ISO 8601 date (rare): store as a serial number.
+		if t, err := time.Parse("2006-01-02T15:04:05", strings.TrimSuffix(v, "Z")); err == nil {
+			c.Type, c.Value = Number, strconv.FormatFloat(TimeSerial(t), 'g', -1, 64)
+		} else if t, err := time.Parse("2006-01-02", v); err == nil {
+			c.Type, c.Value = Number, strconv.FormatFloat(TimeSerial(t), 'g', -1, 64)
+		}
+	default:
+		if v = strings.TrimSpace(v); v != "" {
+			if _, err := strconv.ParseFloat(v, 64); err == nil {
+				c.Type, c.Value = Number, v
+			}
+		}
+	}
+	if hasF {
+		switch {
+		case ftyp == "shared" && si != "":
+			if ftext != "" {
+				r.shared[si] = sharedFormula{c.Col, c.Row, ftext}
+				c.Formula = ftext
+			} else if m, ok := r.shared[si]; ok {
+				c.Formula = shiftFormula(m.text, c.Col-m.col, c.Row-m.row)
+			}
+		default:
+			c.Formula = ftext
+		}
+	}
+	return c
+}
+
+// ReadAll reads a whole sheet as displayed (Cell.String): one slice per
+// row from row 1 to the last row with content, each from column A to
+// its last cell.
+func (s *Sheet) ReadAll() ([][]string, error) {
+	rows, err := s.Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out [][]string
+	for rows.Next() {
+		r := rows.Row()
+		if len(r.Cells) == 0 {
+			continue
+		}
+		for len(out) < r.Index {
+			out = append(out, nil)
+		}
+		out = append(out, r.Strings())
+	}
+	return out, rows.Err()
+}
+
+// shiftFormula moves the relative cell references of a shared formula
+// by the offset between the cell using it and the one defining it.
+func shiftFormula(f string, dc, dr int) string {
+	if dc == 0 && dr == 0 {
+		return f
+	}
+	var b strings.Builder
+	for i := 0; i < len(f); {
+		c := f[i]
+		if c == '"' { // string literal
+			j := i + 1
+			for j < len(f) {
+				if f[j] == '"' {
+					if j+1 < len(f) && f[j+1] == '"' {
+						j += 2
+						continue
+					}
+					break
+				}
+				j++
+			}
+			j = min(j+1, len(f))
+			b.WriteString(f[i:j])
+			i = j
+			continue
+		}
+		if c == '\'' { // quoted sheet name
+			j := strings.IndexByte(f[i+1:], '\'')
+			if j < 0 {
+				b.WriteString(f[i:])
+				break
+			}
+			b.WriteString(f[i : i+j+2])
+			i += j + 2
+			continue
+		}
+		if isRefStart(c) && (i == 0 || !isNameChar(f[i-1])) {
+			j := i
+			for j < len(f) && (isNameChar(f[j]) || f[j] == '$') {
+				j++
+			}
+			tok := f[i:j]
+			if j < len(f) && (f[j] == '(' || f[j] == '!') {
+				b.WriteString(tok) // function or sheet name
+			} else if s, ok := shiftRef(tok, dc, dr); ok {
+				b.WriteString(s)
+			} else {
+				b.WriteString(tok)
+			}
+			i = j
+			continue
+		}
+		b.WriteByte(c)
+		i++
+	}
+	return b.String()
+}
+
+func isRefStart(c byte) bool {
+	return c == '$' || (c|0x20) >= 'a' && (c|0x20) <= 'z'
+}
+
+func isNameChar(c byte) bool {
+	return (c|0x20) >= 'a' && (c|0x20) <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '.'
+}
+
+// shiftRef shifts an A1 reference's relative parts.
+func shiftRef(tok string, dc, dr int) (string, bool) {
+	i := 0
+	absCol := i < len(tok) && tok[i] == '$'
+	if absCol {
+		i++
+	}
+	cs := i
+	for i < len(tok) && (tok[i]|0x20) >= 'a' && (tok[i]|0x20) <= 'z' {
+		i++
+	}
+	letters := tok[cs:i]
+	absRow := i < len(tok) && tok[i] == '$'
+	if absRow {
+		i++
+	}
+	digits := tok[i:]
+	if len(letters) == 0 || len(letters) > 3 || len(digits) == 0 {
+		return "", false
+	}
+	col, row, err := ParseCell(letters + digits)
+	if err != nil {
+		return "", false
+	}
+	if !absCol {
+		col += dc
+	}
+	if !absRow {
+		row += dr
+	}
+	if col < 0 || row < 0 || col >= MaxCols || row >= MaxRows {
+		return "#REF!", true
+	}
+	out := ""
+	if absCol {
+		out = "$"
+	}
+	out += ColumnName(col)
+	if absRow {
+		out += "$"
+	}
+	return out + strconv.Itoa(row+1), true
+}

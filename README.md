@@ -188,6 +188,7 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 17 properties and set operations. `CompileOniguruma` takes Oniguruma syntax (TextMate grammars, Ruby): atomic groups, possessive quantifiers, `\G`, POSIX brackets, nested classes. |
 | `text/atom` | String interning: names become small integers that compare with `==`. |
 | `text/buffer` | Editor text buffer: a persistent piece tree with O(log n) edits, undo/redo with groups and typing merge, multi-cursor `Apply`, marks that follow edits, change watchers with line deltas, O(1) snapshots for background readers, line/column and UTF-16 positions, grapheme and word cursor movement. |
+| `text/fts` | Full-text search index for application search (notes, mail, documents): named fields, add/replace/remove by ID, a forgiving search-box query syntax (phrases, OR, exclusion, prefixes, typo-tolerant words, field filters), search-as-you-type, BM25 ranking with field weights, highlights and snippets, save/load with a checksum. Case, accent and width insensitive; CJK indexed per character; pluggable tokenizer. |
 
 ### unicode
 
@@ -551,6 +552,20 @@ doc.Walk(func(n *markdown.Node, entering bool) bool {
 })
 ```
 
+### Search
+
+```go
+ix := fts.New(nil)
+ix.Add(path, fts.Field{Name: "title", Text: title}, fts.Field{Name: "body", Text: body})
+
+q := fts.ParseQuery(typed).PrefixLast(typed) // search as you type
+for _, h := range ix.Search(q, &fts.SearchOptions{Limit: 20, Weights: map[string]float64{"title": 3}}) {
+	snippet, marks := fts.Snippet(bodyOf(h.ID), ix.Highlight(q, "body", bodyOf(h.ID)), 120)
+	...
+}
+ix.WriteTo(f) // and ix.ReadFrom(f) on the next start
+```
+
 ### Sign-in
 
 ```go
@@ -867,6 +882,7 @@ How each area was verified beyond its unit tests:
 | `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
 | `text/buffer` | Random edit, undo, redo, multi-edit and mark sequences against a byte-slice model with piece sizes from 3 bytes to 4 KiB, checking every read method, the tree's balance and totals, and old snapshots; fuzzed. |
 | `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. The bytecode matcher that replaced the recursive one agrees with it on 1.7 million further random cases. `CompileOniguruma`: the 15,000 regular expressions of the 260 grammars in npm tm-grammars, 116,000 searches on source lines (half of them matching, chained from each match end so `\G` is exercised) against vscode-oniguruma 2.0.1 (Oniguruma 6.9.8), no differences apart from two Oniguruma bugs listed in `onig_diff_test.go`; 128 patterns use unsupported syntax (`\g<>` calls, `\K`, absent operators). |
+| `text/fts` | Scores equal SQLite FTS5's `bm25()` (unicode61, remove_diacritics 2) to 1e-9 on 61 queries over a generated corpus, before and after removing and re-adding documents and after a save/load round trip (`testdata/gen_fts5.py`). Query parser and loader fuzzed; every byte flip of a saved index is detected. 10,000 documents of 300 words search in 2-12 ms. |
 | `intl/*` | Node 22 (ICU 78.3, CLDR 48.2) as the reference, with generator scripts in each package's `testdata`: 14,442 locale tags, 18,144 plural cases, 68,472 number formats, 51,846 number ranges with parts and sources, 9,765 lists, 19,572 relative times, and 41,708 date/time cases (all locales, 82 option sets, 55 zones in 6 name styles, locale keywords, `resolvedOptions`). Known differences are listed in the tests and come from ICU's own data patches. |
 | `intl/collate` | ICU's CollationTest (UCA root, both variable-weighting modes, every line), and 297,013 comparisons plus 2,587 `resolvedOptions` records from Node 22 over its 151 collation locales, random option sets and every valid `co` type (`testdata/node_collate.js`). |
 | `intl/message` | About 54,000 random patterns (nested plural, selectordinal and select, offsets, `=N`, `#`, apostrophe quoting, number styles) over ten locales, against npm `@messageformat/core`, with no differences; cases it rejects (plural keywords the locale lacks) and negative plural values (it uses the signed value, CLDR the absolute one) are skipped. Unit tests of every style, the catalog's fallback and the error cases; fuzzed. |

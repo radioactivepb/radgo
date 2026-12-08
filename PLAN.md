@@ -391,14 +391,22 @@ Possible later: front matter (YAML/TOML) as a node, heading IDs, math
 ($...$), definition lists, a CommonMark renderer (tree back to Markdown,
 for editors that rewrite documents), alerts (> [!NOTE]).
 
+### text/fts
+
+Done 2026-12-08 (pulled ahead for the notes app): in-memory index with
+fields, query parser, BM25 identical to FTS5, highlight, snippet,
+WriteTo/ReadFrom. Possible later: stemming (Porter2) as an opt-in
+Tokenizer, term suggestions for autocomplete, faster Add (tokenizer
+allocations dominate: ~0.17 ms per 300-word document).
+
 ### Pick-up for the remaining formats (parked 2026-12-08, notes-app path first)
 
 In this order once document formats resume: PDF rendering (see doc/pdf
 Next), then image metadata (EXIF/XMP/IPTC: image/exif and image/jpegmeta
 already exist, so add XMP and IPTC readers and writers there), DOCX and
 XLSX read/write (archive/zip + encoding/xml), ODF read, EPUB, RTF, QR
-encode/decode, the SQLite-format writer for encoding/sqlite, full-text
-search (FTS index over encoding/sqlite or a standalone inverted index).
+encode/decode, the SQLite-format writer for encoding/sqlite. (Full-text
+search is done: text/fts.)
 
 ## Round 4: web platform (started 2026-12-07 10:23 PM CT)
 

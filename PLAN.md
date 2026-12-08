@@ -337,6 +337,21 @@ Mac thread:
    objects built from the `a11y.Tree`, with actions recorded through
    `ffi.Stub` like IME and drag and drop. (Per-character extents,
    soft-wrapped lines and incremental updates are done.)
+   Probed on macOS 27 (2026-12-08): NSAccessibilityElement properties
+   set with setters work (`setAccessibilityFrameInParentSpace:` is
+   relative to the parent's frame, bottom-left origin), the content
+   view's `setAccessibilityChildren:` puts them under the NSWindow, a
+   stub `accessibilityPerformPress` is advertised and recorded, and a
+   stub `accessibilityFocusedUIElement` added to RaduiContentView
+   (class_addMethod after registration) is what NSApp reports as
+   focused (a nil reply means no focus, so always reply the element or
+   the key window). Hit testing only reaches the view's direct
+   children; NSAccessibilityElement doesn't descend. Plan: a11y
+   adapter in `a11y/nsax_darwin.go` with `Options.Native` (new
+   `window.Window.Native()` returning the NSView), a call-handler
+   registry in platform/darwin so the window backend passes element
+   calls on, one element class per action set, Active() from
+   NSWorkspace isVoiceOverEnabled/isSwitchControlEnabled.
 2. macOS notes: the backend, IME and drag and drop work on macOS 27.
    Synthesized events can't drive the open/save panels (their contents
    run in another process), so accepting a panel is a manual check.

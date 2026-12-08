@@ -228,7 +228,8 @@ type Root struct {
 	dropMime   string
 
 	// OnKey sees key events no widget consumed. Return true to stop
-	// the default handling (Tab moves focus, Escape dismisses a layer).
+	// the default handling (menu bar shortcuts, then Tab moves focus,
+	// Escape dismisses a layer).
 	OnKey func(e *KeyEvent) bool
 	// OnClose is called when the user asks to close the window; return
 	// false to keep it open. Nil closes.
@@ -1599,6 +1600,9 @@ func (r *Root) key(e *KeyEvent) {
 	if r.OnKey != nil && r.OnKey(e) {
 		return
 	}
+	if !r.modalOpen() && menuShortcut(r.content, e) {
+		return
+	}
 	switch {
 	case e.Key == window.KeyTab && e.Mods&^(window.ModCapsLock|window.ModNumLock|window.ModShift) == 0:
 		r.moveFocus(e.Mods.Has(window.ModShift))
@@ -1688,4 +1692,14 @@ func (r *Root) accessStamp() uint64 {
 		s |= 1
 	}
 	return s + 2 // never 0, which means "not sent"
+}
+
+// modalOpen reports whether a modal layer is showing.
+func (r *Root) modalOpen() bool {
+	for _, l := range r.layers {
+		if l.Modal {
+			return true
+		}
+	}
+	return false
 }

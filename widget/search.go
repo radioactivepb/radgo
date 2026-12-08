@@ -36,6 +36,7 @@ func NewSearchField(placeholder string, onSearch func(string)) *SearchField {
 	s := &SearchField{OnSearch: onSearch}
 	s.init(placeholder)
 	s.changeHook = s.changed
+	s.keyHook = s.key
 	return s
 }
 
@@ -136,8 +137,9 @@ func (s *SearchField) Cursor() window.Cursor {
 	return window.CursorText
 }
 
-// Event handles the clear button and Escape, then passes the rest to
-// the TextField.
+// Event handles the clear button and passes the rest to the
+// TextField, where OnKey sees each key before Escape and Enter are
+// handled.
 func (s *SearchField) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:
@@ -172,18 +174,23 @@ func (s *SearchField) Event(e Event) bool {
 				return true
 			}
 		}
-	case *KeyEvent:
-		if e.Pressed && e.Key == window.KeyEscape && s.Text() != "" {
-			s.Clear()
-			return true
-		}
-		if e.Pressed && (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) {
-			s.fire()
-			if s.OnSubmit != nil {
-				s.OnSubmit(s.Text())
-			}
-			return true
-		}
 	}
 	return s.TextField.Event(e)
+}
+
+// key handles Escape and Enter. It is the TextField's keyHook, so
+// OnKey sees those keys first, as it does every other key.
+func (s *SearchField) key(e *KeyEvent) bool {
+	if e.Pressed && e.Key == window.KeyEscape && s.Text() != "" {
+		s.Clear()
+		return true
+	}
+	if e.Pressed && (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) {
+		s.fire()
+		if s.OnSubmit != nil {
+			s.OnSubmit(s.Text())
+		}
+		return true
+	}
+	return false
 }

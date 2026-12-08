@@ -319,11 +319,17 @@ Widgets (cloud thread), in order:
   `Attacher`, layer `Owner`, `Root.Locale`.
 - [x] `Calendar`, `DatePicker`, `Base.ShowPopover`.
 - [x] `ColorPicker`, `ColorButton` (radlib-go `image/colorspace`).
-- [ ] Rich-text / markdown view.
+- [x] `text.LayoutRich`, `RichText`, theme italics.
+- [ ] Markdown view on radlib-go `doc/markdown` (the document-formats
+  thread is writing the parser; it will message when it lands).
 - [ ] Drag-to-reorder lists.
 - [ ] Other common widgets real apps need.
 - [ ] A small real app on radui-go and radlib-go.
 - [ ] GPU renderer behind `gfx.Canvas` (after the app).
+
+radlib-go plans to move gfx's rasterizer core into a radlib package
+(for PDF rendering). When it does, radui's gfx keeps its API and wraps
+it; the document-formats thread will message this thread.
 
 Mac thread:
 

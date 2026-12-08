@@ -1,0 +1,392 @@
+package widget
+
+import (
+	"math"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radui-go/a11y"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// Span is a piece of a RichText in one style. Its fonts come from the
+// theme, so the text follows theme changes.
+type Span struct {
+	Text  string
+	Style FontStyle // Regular, Bold, Italic, BoldItalic or Mono
+	// Size is the font size in logical pixels; 0 is the theme's. Scale,
+	// if not 0, multiplies the theme's size instead (headings).
+	Size, Scale float64
+	// Color is the text colour; zero is the theme's text colour, or its
+	// muted colour when Muted is set, or the accent for links.
+	Color gfx.Color
+	Muted bool
+	// Background fills behind the text (inline code, highlights).
+	Background               gfx.Color
+	Underline, Strikethrough bool
+	// Link, if not nil, makes the span a link: drawn in the accent
+	// colour and underlined, with a hand cursor, and passed to
+	// RichText.OnLink when clicked.
+	Link any
+}
+
+// Plain, B, I and Code return spans in the regular, bold, italic and
+// monospace styles, for building RichText content:
+//
+//	widget.NewRichText(widget.Plain("Press "), widget.Code("Ctrl+S"), widget.Plain(" to save."))
+func Plain(s string) Span { return Span{Text: s} }
+
+// B returns a bold span.
+func B(s string) Span { return Span{Text: s, Style: Bold} }
+
+// I returns an italic span.
+func I(s string) Span { return Span{Text: s, Style: Italic} }
+
+// Code returns a monospace span on a faint background.
+func Code(s string) Span { return Span{Text: s, Style: Mono, Background: gfx.RGBA(128, 128, 128, 40)} }
+
+// Link returns a link span; target is passed to RichText.OnLink.
+func Link(s string, target any) Span { return Span{Text: s, Link: target} }
+
+// RichText is a wrapped paragraph of spans in several styles: bold,
+// italic, code, sizes, colours and links. With Selectable set, the text
+// can be selected with the pointer (double click for a word, triple for
+// everything) and copied with Ctrl+C.
+type RichText struct {
+	Base
+	// OnLink is called with a link span's Link when it is clicked, or
+	// activated with Enter while focused and the link is selected.
+	OnLink func(target any)
+	// Align aligns the lines.
+	Align text.Align
+	// LineSpacing scales the distance between lines; 0 means 1.
+	LineSpacing float64
+	// Selectable lets the user select and copy the text.
+	Selectable bool
+
+	spans  []Span
+	lay    *text.RichLayout
+	layW   float64
+	hover  int // span under the pointer, or -1
+	anchor int // selection, in bytes of the laid-out text
+	caret  int
+	press  int // span pressed, for link clicks
+	drag   bool
+}
+
+// NewRichText returns a paragraph of spans.
+func NewRichText(spans ...Span) *RichText {
+	return &RichText{spans: spans, hover: -1, press: -1}
+}
+
+// Spans returns the spans.
+func (t *RichText) Spans() []Span { return t.spans }
+
+// SetSpans replaces the content and clears the selection.
+func (t *RichText) SetSpans(spans ...Span) {
+	t.spans = spans
+	t.lay = nil
+	t.anchor, t.caret, t.hover = 0, 0, -1
+	t.Relayout()
+}
+
+// Text returns the plain text of all spans.
+func (t *RichText) Text() string {
+	var b strings.Builder
+	for _, s := range t.spans {
+		b.WriteString(s.Text)
+	}
+	return b.String()
+}
+
+// Selection returns the selected byte range of Text; start == end when
+// nothing is selected.
+func (t *RichText) Selection() (start, end int) {
+	return min(t.anchor, t.caret), max(t.anchor, t.caret)
+}
+
+// Select selects bytes [start, end) of Text.
+func (t *RichText) Select(start, end int) {
+	n := len(t.Text())
+	t.anchor, t.caret = clampInt(start, 0, n), clampInt(end, 0, n)
+	t.Invalidate()
+}
+
+// SelectedText returns the selected text.
+func (t *RichText) SelectedText() string {
+	a, b := t.Selection()
+	return t.Text()[a:b]
+}
+
+func clampInt(v, lo, hi int) int { return max(lo, min(v, hi)) }
+
+// ThemeChanged drops the layout.
+func (t *RichText) ThemeChanged() { t.lay = nil }
+
+// face returns the theme face for a span.
+func spanFace(th *Theme, s *Span) *text.Face {
+	size := s.Size
+	if s.Scale != 0 {
+		size = th.FontSize * s.Scale
+	}
+	return th.Face(s.Style, size)
+}
+
+func (t *RichText) layoutFor(w float64) *text.RichLayout {
+	if t.lay != nil && t.layW == w {
+		return t.lay
+	}
+	th := t.Theme()
+	ts := make([]text.Span, len(t.spans))
+	for i := range t.spans {
+		s := &t.spans[i]
+		st := text.Style{Face: spanFace(th, s), Color: s.Color, Background: s.Background,
+			Underline: s.Underline, Strikethrough: s.Strikethrough, Data: s.Link}
+		if st.Color.A == 0 {
+			switch {
+			case s.Link != nil:
+				st.Color = th.Accent
+			case s.Muted:
+				st.Color = th.TextMuted
+			}
+		}
+		if s.Link != nil {
+			st.Underline = true
+		}
+		ts[i] = text.Span{Text: s.Text, Style: st}
+	}
+	if len(ts) == 0 {
+		ts = []text.Span{{Style: text.Style{Face: th.Body()}}}
+	}
+	t.lay = text.LayoutRich(ts, text.Options{MaxWidth: w, Align: t.Align, LineSpacing: t.LineSpacing})
+	t.layW = w
+	return t.lay
+}
+
+func (t *RichText) Measure(c Constraints) Size {
+	w := c.MaxW
+	if math.IsInf(w, 1) || w <= 0 {
+		w = 0
+	}
+	l := t.layoutFor(w)
+	return c.Clamp(Size{math.Ceil(l.Width), math.Ceil(l.Height)})
+}
+
+func (t *RichText) Arrange() { t.layoutFor(t.rect.W) }
+
+func (t *RichText) Paint(p *Painter) {
+	th := p.Theme
+	l := t.layoutFor(t.rect.W)
+	if a, b := t.Selection(); a < b {
+		sel := th.Selection
+		if !t.focused {
+			sel = Mix(th.Selection, th.Window, 0.4)
+		}
+		for k := range l.Lines {
+			ln := &l.Lines[k]
+			lo, hi := max(a, ln.Start), min(b, ln.End)
+			if lo >= hi {
+				continue
+			}
+			xs := l.LineCarets(k)
+			top, bot := ln.Y-ln.Ascent, ln.Y+ln.Descent
+			// Fill each selected cluster: right-to-left runs make the
+			// selection several pieces.
+			prev := math.NaN()
+			for i := lo; i <= min(hi, ln.Start+len(xs)-1); i++ {
+				x := xs[i-ln.Start]
+				if math.IsNaN(x) {
+					continue
+				}
+				if !math.IsNaN(prev) && i > lo {
+					p.Fill(gfx.Rect{X: min(prev, x), Y: top, W: math.Abs(x - prev), H: bot - top}, sel)
+				}
+				prev = x
+			}
+		}
+	}
+	color := th.Text
+	if t.Disabled() {
+		color = th.TextDisabled
+	}
+	p.Text.DrawRich(p.Canvas, l, 0, 0, color)
+}
+
+// Cursor is a hand over links and the text cursor over selectable text.
+func (t *RichText) Cursor() window.Cursor {
+	if t.hover >= 0 && t.hover < len(t.spans) && t.spans[t.hover].Link != nil {
+		return window.CursorPointer
+	}
+	if t.Selectable {
+		return window.CursorText
+	}
+	return window.CursorDefault
+}
+
+func (t *RichText) setHover(k int) {
+	if k == t.hover {
+		return
+	}
+	t.hover = k
+	if r := t.Root(); r != nil {
+		r.CursorChanged()
+	}
+}
+
+func (t *RichText) spanAt(p gfx.Point) int {
+	if t.lay == nil {
+		return -1
+	}
+	return t.lay.SpanAt(p.X, p.Y)
+}
+
+// wordAt returns the word (letters, digits) around byte i.
+func wordAt(s string, i int) (int, int) {
+	isWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' }
+	a, b := i, i
+	for a > 0 {
+		r, n := utf8.DecodeLastRuneInString(s[:a])
+		if !isWord(r) {
+			break
+		}
+		a -= n
+	}
+	for b < len(s) {
+		r, n := utf8.DecodeRuneInString(s[b:])
+		if !isWord(r) {
+			break
+		}
+		b += n
+	}
+	if a == b && b < len(s) {
+		_, n := utf8.DecodeRuneInString(s[b:])
+		b += n
+	}
+	return a, b
+}
+
+func (t *RichText) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		switch e.Kind {
+		case PointerMove, PointerEnter:
+			t.setHover(t.spanAt(e.Pos))
+			if t.drag && t.lay != nil {
+				t.caret = t.lay.Index(e.Pos.X, e.Pos.Y)
+				t.Invalidate()
+				return true
+			}
+		case PointerLeave:
+			t.setHover(-1)
+		case PointerDown:
+			if e.Button != window.ButtonLeft {
+				return false
+			}
+			t.press = t.spanAt(e.Pos)
+			if !t.Selectable || t.lay == nil {
+				return t.press >= 0 && t.spans[t.press].Link != nil
+			}
+			i := t.lay.Index(e.Pos.X, e.Pos.Y)
+			switch {
+			case e.Clicks == 2:
+				t.anchor, t.caret = wordAt(t.lay.Text, i)
+			case e.Clicks >= 3:
+				t.anchor, t.caret = 0, len(t.lay.Text)
+			case e.Mods.Has(window.ModShift):
+				t.caret = i
+			default:
+				t.anchor, t.caret = i, i
+				t.drag = true
+			}
+			t.Invalidate()
+			return true
+		case PointerUp:
+			t.drag = false
+			k := t.spanAt(e.Pos)
+			a, b := t.Selection()
+			if k >= 0 && k == t.press && t.spans[k].Link != nil && a == b && t.OnLink != nil {
+				t.OnLink(t.spans[k].Link)
+			}
+			if t.Selectable && a < b {
+				if r := t.Root(); r != nil {
+					r.SetPrimarySelection(t.SelectedText())
+				}
+			}
+			t.press = -1
+			return true
+		}
+	case *KeyEvent:
+		if !e.Pressed || !t.Selectable {
+			return false
+		}
+		if e.Mods.Has(ModCommand) {
+			switch e.Key {
+			case window.KeyA:
+				t.Select(0, len(t.Text()))
+				return true
+			case window.KeyC:
+				if s := t.SelectedText(); s != "" {
+					t.Root().SetClipboard(s)
+				}
+				return true
+			}
+		}
+		if e.Key == window.KeyEnter || e.Key == window.KeyKPEnter {
+			if t.lay != nil && t.OnLink != nil {
+				a, b := t.Selection()
+				if k := t.lay.SpanOf(a); a < b && k >= 0 && t.spans[k].Link != nil {
+					t.OnLink(t.spans[k].Link)
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// Access describes the paragraph as a label holding its text, with its
+// links as link nodes.
+func (t *RichText) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleLabel
+	c.Node.Name = t.Text()
+	if t.lay == nil {
+		return
+	}
+	for k, s := range t.spans {
+		if s.Link == nil {
+			continue
+		}
+		// The link's box: the union of its runs.
+		var box gfx.Rect
+		for _, ln := range t.lay.Lines {
+			for _, r := range ln.Runs {
+				if r.Span == k {
+					rr := gfx.Rect{X: ln.X + r.X, Y: ln.Y - ln.Ascent, W: r.Advance, H: ln.Ascent + ln.Descent}
+					if box.Empty() {
+						box = rr
+					} else {
+						box = union(box, rr)
+					}
+				}
+			}
+		}
+		n := c.Virtual(k, box)
+		n.Role = a11y.RoleLink
+		n.Name = s.Text
+		n.Actions = []a11y.Action{a11y.Click}
+	}
+}
+
+// AccessRequest follows a link.
+func (t *RichText) AccessRequest(key int, r a11y.Request) bool {
+	if key < 0 || key >= len(t.spans) || t.spans[key].Link == nil || r.Kind != a11y.DoAction || r.Action != a11y.Click {
+		return false
+	}
+	if t.OnLink != nil {
+		t.OnLink(t.spans[key].Link)
+	}
+	return true
+}

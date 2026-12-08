@@ -146,10 +146,20 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 	pw := widget.NewPasswordField("Password")
 	area := widget.NewTextArea()
 	area.SetText("Type here. This area wraps long lines, scrolls, and supports selection with the mouse and keyboard, undo and redo, and the clipboard.\n\nשלום עולם — bidirectional text works too.")
+	rich := widget.NewRichText(
+		widget.Plain("Rich text mixes "), widget.B("bold"), widget.Plain(", "), widget.I("italic"),
+		widget.Plain(", "), widget.Code("code"), widget.Plain(", "), widget.Span{Text: "sizes", Scale: 1.4},
+		widget.Plain(", "), widget.Span{Text: "colours", Color: gfx.RGB(200, 60, 120)},
+		widget.Plain(" and "), widget.Link("links", "https://example.com"),
+		widget.Plain(" in one wrapped paragraph. Select it and press Ctrl+C."))
+	rich.Selectable = true
+	rich.SetFocusable(true)
+	rich.OnLink = func(target any) { say(fmt.Sprint("Link: ", target)) }
 	textPage := widget.Column(
 		widget.NewHeading("Text input"),
 		widget.Row(widget.Grow(name, 1), widget.Grow(pw, 1)),
 		widget.Grow(area, 1),
+		rich,
 	).WithPadding(widget.Pad(16))
 
 	// Lists page.

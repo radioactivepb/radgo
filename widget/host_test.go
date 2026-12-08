@@ -39,7 +39,7 @@ func (h *testHost) Framebuffer() *gfx.Surface {
 
 var (
 	themeOnce  sync.Once
-	themeFonts [3][]*text.Font
+	themeFonts [5][]*text.Font
 	themeErr   error
 )
 
@@ -53,11 +53,14 @@ func testTheme(t testing.TB, s Scheme) *Theme {
 		}
 		themeFonts[1], _ = cat.UI(700)
 		themeFonts[2], _ = cat.Monospace(400)
+		themeFonts[3], _ = cat.UIItalic(400)
+		themeFonts[4], _ = cat.UIItalic(700)
 	})
 	if themeErr != nil {
 		t.Skip("no fonts:", themeErr)
 	}
-	return NewThemeFonts(s, themeFonts[0], themeFonts[1], themeFonts[2])
+	return NewThemeFonts(s, themeFonts[0], themeFonts[1], themeFonts[2]).
+		WithFonts(Italic, themeFonts[3]).WithFonts(BoldItalic, themeFonts[4])
 }
 
 func newTestRoot(t testing.TB, w, h int, content Widget) (*Root, *testHost) {

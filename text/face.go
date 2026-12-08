@@ -76,6 +76,9 @@ type Run struct {
 	Advance    float64
 	Start, End int // byte range in the source string
 	RTL        bool
+	// Span is the index of the rich-text span the run was shaped from
+	// (LayoutRich); 0 in plain layouts.
+	Span int
 }
 
 // Advance returns the width of s shaped left to right on one line.

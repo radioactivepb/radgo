@@ -256,6 +256,19 @@ hue and opacity sliders, a field that takes any CSS colour, and optional
 swatches; `ColorButton` opens one in a popover. Colour models and CSS
 parsing come from `radlib-go/image/colorspace`.
 
+`RichText` is a wrapped paragraph of spans in several styles (bold,
+italic, monospace, sizes, colours, backgrounds, underline, strikethrough
+and links), selectable and copyable. It sits on `text.LayoutRich`, which
+lays out styled spans with the same line breaking, bidi and hit testing
+as plain text:
+
+```go
+p := widget.NewRichText(widget.Plain("Read the "), widget.Link("manual", manualURL),
+	widget.Plain(", then press "), widget.Code("Ctrl+Q"), widget.Plain("."))
+p.OnLink = func(target any) { openURL(target.(string)) }
+p.Selectable = true
+```
+
 ### Customising
 
 Built-in widgets have no private hooks: a custom widget embeds `Base`

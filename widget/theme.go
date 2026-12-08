@@ -94,6 +94,7 @@ type Theme struct {
 	ScrimBlur float64
 
 	regular, bold, mono []*text.Font
+	italic, boldItalic  []*text.Font // nil: use regular and bold
 	faces               map[faceKey]*text.Face
 }
 
@@ -109,6 +110,8 @@ const (
 	Regular FontStyle = iota
 	Bold
 	Mono
+	Italic     // the regular family's italic, or upright where it has none
+	BoldItalic // the bold family's italic, or bold
 )
 
 // NewTheme loads the system UI fonts (regular, bold and monospace) and
@@ -129,7 +132,10 @@ func NewTheme(s Scheme) (*Theme, error) {
 	if err != nil {
 		mono = reg
 	}
-	return NewThemeFonts(s, reg, bold, mono), nil
+	t := NewThemeFonts(s, reg, bold, mono)
+	t.italic, _ = cat.UIItalic(400)
+	t.boldItalic, _ = cat.UIItalic(700)
+	return t, nil
 }
 
 // NewThemeFonts returns a theme using the given font fallback lists.
@@ -184,10 +190,40 @@ func (t *Theme) Face(style FontStyle, size float64) *text.Face {
 		fonts = t.bold
 	case Mono:
 		fonts = t.mono
+	case Italic:
+		if t.italic != nil {
+			fonts = t.italic
+		}
+	case BoldItalic:
+		fonts = t.bold
+		if t.boldItalic != nil {
+			fonts = t.boldItalic
+		}
 	}
 	f := text.NewFace(size, fonts...)
 	t.faces[k] = f
 	return f
+}
+
+// WithFonts returns a copy of t whose style uses fonts (a font and its
+// fallbacks, as from text.ScanFonts), such as a serif family for Regular
+// or another monospace font. The copy has its own face cache.
+func (t *Theme) WithFonts(style FontStyle, fonts []*text.Font) *Theme {
+	n := *t
+	n.faces = map[faceKey]*text.Face{}
+	switch style {
+	case Regular:
+		n.regular = fonts
+	case Bold:
+		n.bold = fonts
+	case Mono:
+		n.mono = fonts
+	case Italic:
+		n.italic = fonts
+	case BoldItalic:
+		n.boldItalic = fonts
+	}
+	return &n
 }
 
 // Body returns the regular face at FontSize.

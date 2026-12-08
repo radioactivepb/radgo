@@ -35,6 +35,13 @@ func (c *Catalog) UI(weight int) ([]*Font, error) {
 	return c.load(sysfont.SansSerif(), weight)
 }
 
+// UIItalic is UI for the italic style: the default sans-serif font's
+// italic closest to weight, then the same fallbacks (which are upright).
+// Where the family has no italic, its upright style comes first.
+func (c *Catalog) UIItalic(weight int) ([]*Font, error) {
+	return c.loadStyle(sysfont.SansSerif(), weight, true)
+}
+
 // Monospace returns the default monospace font closest to weight, then
 // the same fallbacks as UI.
 func (c *Catalog) Monospace(weight int) ([]*Font, error) {
@@ -54,6 +61,10 @@ func (c *Catalog) open(path string, i int) (*Font, error) {
 }
 
 func (c *Catalog) load(primary []string, weight int) ([]*Font, error) {
+	return c.loadStyle(primary, weight, false)
+}
+
+func (c *Catalog) loadStyle(primary []string, weight int, italic bool) ([]*Font, error) {
 	all := c.all
 	if len(all) == 0 {
 		return nil, errors.New("text: no fonts installed")
@@ -61,7 +72,7 @@ func (c *Catalog) load(primary []string, weight int) ([]*Font, error) {
 	var out []*Font
 	var used []string
 	load := func(fams []string) {
-		f, ok := sysfont.Match(all, fams, weight, false)
+		f, ok := sysfont.Match(all, fams, weight, italic && len(used) == 0)
 		if !ok {
 			return
 		}

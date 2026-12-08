@@ -1,0 +1,95 @@
+// Package idle reports how long the user has been away from the
+// keyboard and mouse, and whether the screen is locked: for "away"
+// presence in chat programs, pausing work while nobody watches, or
+// locking a password manager with the screen.
+//
+//	d, err := idle.Time(ctx)      // time since the last input
+//	locked, err := idle.Locked(ctx)
+//	events, err := idle.Watch(ctx, 5*time.Minute)
+//	for ev := range events {
+//		setPresence(ev.Idle || ev.Locked)
+//	}
+//
+// On Linux idle time comes from GNOME's Mutter IdleMonitor,
+// org.freedesktop.ScreenSaver (KDE and others) or systemd-logind's idle
+// hint, and the lock state from the screen saver service or logind. On
+// macOS both come from IOKit and the window server. Wayland programs
+// that have a window can also use the compositor's idle protocol, which
+// radui exposes.
+package idle
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// ErrUnsupported is returned when no source of idle time or lock state
+// is available.
+var ErrUnsupported = errors.New("idle: not available on this system")
+
+// Event reports a change: the user went idle (past the Watch threshold)
+// or came back, or the screen locked or unlocked.
+type Event struct {
+	Idle   bool          // idle for at least the threshold
+	Locked bool          // the screen is locked
+	For    time.Duration // the idle time when the event was made
+}
+
+// Watch reports changes of the idle and lock state until ctx ends,
+// which closes the channel. The user counts as idle after threshold
+// without input. The current state is sent first.
+func Watch(ctx context.Context, threshold time.Duration) (<-chan Event, error) {
+	if threshold <= 0 {
+		return nil, errors.New("idle: threshold must be positive")
+	}
+	if _, err := Time(ctx); err != nil {
+		if _, lerr := Locked(ctx); lerr != nil {
+			return nil, err
+		}
+	}
+	ch := make(chan Event, 8)
+	lockCh, stop := lockEvents(ctx)
+	go func() {
+		defer close(ch)
+		defer stop()
+		poll := min(max(threshold/4, time.Second), 5*time.Second)
+		tick := time.NewTicker(poll)
+		defer tick.Stop()
+		var last Event
+		first := true
+		check := func(lockKnown *bool) {
+			d, err := Time(ctx)
+			ev := Event{For: d, Idle: err == nil && d >= threshold, Locked: last.Locked}
+			if lockKnown != nil {
+				ev.Locked = *lockKnown
+			} else if l, err := Locked(ctx); err == nil {
+				ev.Locked = l
+			}
+			if first || ev.Idle != last.Idle || ev.Locked != last.Locked {
+				first = false
+				last = ev
+				select {
+				case ch <- ev:
+				case <-ctx.Done():
+				}
+			}
+		}
+		check(nil)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case l, ok := <-lockCh:
+				if !ok {
+					lockCh = nil
+					continue
+				}
+				check(&l)
+			case <-tick.C:
+				check(nil)
+			}
+		}
+	}()
+	return ch, nil
+}

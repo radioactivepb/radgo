@@ -703,6 +703,60 @@ dbus.Dial/DialSystem/DialAddr, which connect to local sockets.
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
 
+## Reviewer notes: v0.3.4 security merge (2026-12-08 4:49 PM CST)
+
+Independent review of sec/round4-web (a2a41dc, ba875af) and
+sec/round4-sys (3707323..6f60154), both merged with --no-ff onto main
+at 9715c35 (after fix/websocket-oidc): a52e3e3 (web) and 8d9a6d1
+(sys). Every fix's test was rerun with the fix
+reverted and fails (TestQueueBounded and TestExpandDeprecated checked by
+reverting at the tip; 2759b8b's test lives in 0407737). On the merge:
+gofmt clean (only text/highlight/testdata/sample.go, as before), go vet
+on linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64,
+go test ./..., -race and GOARCH=386 on the touched packages and
+sys/portal: pass. Under a load average of 25 (other sessions' test
+runs) three wall-clock limits were missed: doc/markdown TestPathological
+and encoding/yaml TestAliasBomb (untouched, nothing here in their deps)
+and, under -race only, sys/dbus TestDecodeBudget's 2 s limit for a
+refused message (2.1 s and 2.8 s). All pass rerun; TestDecodeBudget's
+limit is tight for -race on a busy host.
+
+Checked beyond the branch tests:
+- oauth2: chains self->other->self->self and self->self->self (302 and
+  307) through http.Client, with a cloning RoundTripper above
+  Transport: token on the same-origin hops only, never after leaving.
+  net/http, http2, net/http3 and net/httpcache all set resp.Request to
+  the request they were given, so the chain stays readable.
+- jwt: foldName matches Go 1.24's encoding/json foldName exactly.
+  Claim sets in the shape of Google, Azure AD v1/v2, Keycloak, Cognito,
+  Auth0, Okta, GitHub Actions OIDC, Kubernetes and ADFS tokens parse.
+- dbus sender check: the portal calls only org.freedesktop.portal.Desktop
+  (well-known, any sender accepted); Request.Close is CallNoReply;
+  Response signals go through the followed-owner Match, and its
+  GetNameOwner now has to come from the bus. sys/portal's fake portal on
+  dbus-daemon passes. radui-go a11y uses dbus.Conn, not Client.
+- MentorSoft (26e2220, radui-go v0.2.2 and with radui-go main) and
+  radui-go (5ba61b4) build, vet and pass against the merge with a
+  scratch replace; both cross-build for windows/amd64 and darwin/arm64.
+  radui-go's Wayland and pyatspi e2e tests skip here. Notes' App.ID
+  win.radon.Notes passes the new ID check.
+
+Open (not blocking):
+- sys/dbus: replies to calls to well-known names are still taken from
+  any sender (documented on Call). When the name is followed (the portal
+  always is), the Client knows its owner and could require it.
+- sys/dbus: descriptors sent with a handled call or a good reply but not
+  referenced by its values stay open until the *os.File is collected.
+- sys/dbus Client.Call holds c.mu across the socket send, so a blocked
+  write stalls every other caller and the reader (which takes c.mu for
+  each reply and signal). Medium-low: needs a bus that stops reading.
+- sys/dbus Client.Call's final select picks at random when the reply and
+  ctx.Done are both ready: the reply (and its descriptors, until GC) is
+  dropped and ctx.Err returned for a call that completed. Low.
+- auth/jwt members() and auth/oidc checkClaimNames (39715ea, merged in
+  9715c35 before this merge) are two copies of one rule; move them into
+  one internal package later (not done here).
+
 ## Reviewer notes: v0.3.2 (2026-12-08, US Central time)
 
 Reviewed v0.3.1..b2ec235 (c7dede3, 828082d, d397b26, f805248, 52fae4f,
@@ -1437,7 +1491,7 @@ Design notes for the workers, not fixed:
 - auth/oauth2: Transport adds the token on cross-host redirects (fixed
   on sec/round4-web, a2a41dc).
 - auth/jwt: claim names decode case-insensitively (encoding/json) (fixed
-  on sec/round4-web, ba875af; auth/oidc has the same issue, open).
+  on sec/round4-web, ba875af; auth/oidc fixed in 39715ea).
 - auth/webauthn: fido-u2f does not check the AAGUID is zero.
 - internal/interop/pion is a separate test-only module with external deps
   (the main go.mod is clean). Build it to a temp dir and run with RADLIB_PION;

@@ -1,0 +1,123 @@
+package cose
+
+import (
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"math/big"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The sign1-tests of github.com/cose-wg/Examples.
+func TestSign1Examples(t *testing.T) {
+	files, _ := filepath.Glob("testdata/sign-*.json")
+	if len(files) == 0 {
+		t.Fatal("no examples")
+	}
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		var ex struct {
+			Input struct {
+				Sign0 struct {
+					Key      map[string]string `json:"key"`
+					External string            `json:"external"`
+				} `json:"sign0"`
+			} `json:"input"`
+			Output struct {
+				CBOR string `json:"cbor"`
+			} `json:"output"`
+		}
+		json.Unmarshal(b, &ex)
+		k := ex.Input.Sign0.Key
+		x, _ := base64.RawURLEncoding.DecodeString(k["x"])
+		y, _ := base64.RawURLEncoding.DecodeString(k["y"])
+		key := &Key{Type: KtyEC2, Public: &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}}
+		msg, _ := hex.DecodeString(ex.Output.CBOR)
+		aad, _ := hex.DecodeString(ex.Input.Sign0.External)
+		pass := strings.Contains(f, "pass")
+		s, err := ParseSign1(msg)
+		if err == nil {
+			err = s.Verify(key, aad)
+		}
+		if pass && err != nil {
+			t.Errorf("%s: %v", f, err)
+		}
+		if !pass && err == nil {
+			t.Errorf("%s: verified", f)
+		}
+	}
+}
+
+func TestKeysRoundTrip(t *testing.T) {
+	ec, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	_, ed, _ := ed25519.GenerateKey(rand.Reader)
+	rk, _ := rsa.GenerateKey(rand.Reader, 2048)
+	cases := []struct {
+		alg int
+		key any
+	}{{ES384, ec}, {EdDSA, ed}, {PS256, rk}, {RS512, rk}}
+	for _, c := range cases {
+		var pub any
+		switch k := c.key.(type) {
+		case *ecdsa.PrivateKey:
+			pub = &k.PublicKey
+		case ed25519.PrivateKey:
+			pub = k.Public()
+		case *rsa.PrivateKey:
+			pub = &k.PublicKey
+		}
+		ck, err := NewKey(pub, c.alg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		enc, err := ck.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		back, err := ParseKey(enc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if back.Algorithm != c.alg {
+			t.Fatal(back.Algorithm)
+		}
+		msg, err := SignSign1(c.key.(crypto.Signer), c.alg, []byte("payload"), []byte("aad"), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := ParseSign1(msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Verify(back, []byte("aad")); err != nil {
+			t.Fatalf("%d: %v", c.alg, err)
+		}
+		if err := s.Verify(back, []byte("other")); err == nil {
+			t.Fatal("wrong aad verified")
+		}
+	}
+}
+
+func TestBadKeys(t *testing.T) {
+	for _, h := range []string{
+		"a1010c",               // kty 12
+		"a301020326200a",       // EC2 crv as int but no x
+		"a40102200121410022f5", // short x
+		"a3010120072158200000000000000000000000000000000000000000000000000000000000000000",                                                                           // Ed448
+		"a501020326200121582000000000000000000000000000000000000000000000000000000000000000002258200000000000000000000000000000000000000000000000000000000000000000", // not on curve
+	} {
+		b, _ := hex.DecodeString(h)
+		if _, err := ParseKey(b); err == nil {
+			t.Errorf("%s accepted", h)
+		}
+	}
+}

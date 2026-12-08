@@ -231,7 +231,7 @@ func TestErrors(t *testing.T) {
 	for _, h := range []string{
 		"", "18", "1c", "5f00ff", "5f4100", "7f61ff", "62c328", "a10102" + "03", "a1", "bf01ff",
 		"9f", "ff", "f818", "f800", "1f", "c1", "9b" + "ffffffffffffffff", "a2010101" + "02",
-		"a2616101616102", // duplicate text key
+		"a2616101616102",  // duplicate text key
 		"a2010101" + "01", // duplicate int key... {1:1, 1:1}
 	} {
 		data, _ := hex.DecodeString(h)

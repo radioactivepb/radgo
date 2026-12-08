@@ -292,9 +292,11 @@ Open decisions and known gaps in those three:
   PartitionKey; unsafe methods invalidate within their own partition).
   Still no keying on credentials, and no per-partition clearing; a 304 whose validator
   differs from the stored one still updates the entry.
-- doh accepts http:// URLs (cleartext DNS if misconfigured), sends
-  non-ASCII names as raw bytes, and Query returns the cached *Message
-  shared between callers (treat it as read-only).
+- doh (fixed 2026-12-08): http:// URLs are refused unless
+  Resolver.AllowHTTP is set; non-ASCII names go out as A-labels (UTS #46
+  via net/url DomainToASCII); Query returns a fresh Message each call
+  (the cache keeps a private copy of the wire bytes, since parsed
+  messages point into their input).
 
 Round 3 check (2026-12-08 02:30 UTC): hostile-input probes of
 encoding/{yaml,toml,ini} (deep nesting, alias bombs, merges, 200k keys,

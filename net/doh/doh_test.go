@@ -6,11 +6,13 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -66,11 +68,13 @@ func svcbData() []byte {
 type server struct {
 	*httptest.Server
 	queries atomic.Int32
+	mu      sync.Mutex
+	last    string // last question name
 }
 
 func newServer(t *testing.T) *server {
 	s := &server{}
-	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.Server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.queries.Add(1)
 		var q []byte
 		var err error
@@ -93,6 +97,9 @@ func newServer(t *testing.T) *server {
 			return
 		}
 		var resp []byte
+		s.mu.Lock()
+		s.last = m.Question
+		s.mu.Unlock()
 		switch {
 		case m.Question == "nx.test":
 			resp = answer(q, dnsmsg.RCodeNXDomain)
@@ -108,6 +115,8 @@ func newServer(t *testing.T) *server {
 		w.Header().Set("Content-Type", mimeType)
 		w.Write(resp)
 	}))
+	s.Config.ErrorLog = log.New(io.Discard, "", 0) // handshakes cut short by Close
+	s.StartTLS()
 	t.Cleanup(s.Close)
 	return s
 }
@@ -222,5 +231,77 @@ func TestStreamConnShortMessage(t *testing.T) {
 	}
 	if n, err := c.Read(make([]byte, 16)); n != 0 || err != io.EOF {
 		t.Fatalf("Read = %d, %v", n, err)
+	}
+}
+
+func TestHTTPRefused(t *testing.T) {
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", mimeType)
+		w.Write(answer(mustQuery(t, r), 0, rr{dnsmsg.TypeA, 300, []byte{192, 0, 2, 10}}))
+	}))
+	defer plain.Close()
+	r := &Resolver{URL: plain.URL}
+	if _, err := r.Query(context.Background(), "a.test", dnsmsg.TypeA); err == nil || !strings.Contains(err.Error(), "needs https") {
+		t.Fatalf("http URL: %v", err)
+	}
+	for _, u := range []string{"ftp://x/", "x.test/dns", "HTTPS://"} {
+		r := &Resolver{URL: u, Timeout: time.Second}
+		if _, err := r.Query(context.Background(), "a.test", dnsmsg.TypeA); err == nil {
+			t.Errorf("%q accepted", u)
+		}
+	}
+	r = &Resolver{URL: plain.URL, AllowHTTP: true}
+	if _, err := r.Query(context.Background(), "a.test", dnsmsg.TypeA); err != nil {
+		t.Fatalf("AllowHTTP: %v", err)
+	}
+}
+
+func mustQuery(t *testing.T, r *http.Request) []byte {
+	q, err := base64.RawURLEncoding.DecodeString(r.URL.Query().Get("dns"))
+	if err != nil {
+		t.Error(err)
+	}
+	return q
+}
+
+func TestIDNName(t *testing.T) {
+	s := newServer(t)
+	r := &Resolver{URL: s.URL, Client: s.Client()}
+	for name, want := range map[string]string{
+		"Bücher.test.":  "xn--bcher-kva.test",
+		"ＥＸＡＭＰＬＥ.テスト":   "example.xn--zckzah",
+		"_dmarc.a.test": "_dmarc.a.test",
+	} {
+		if _, err := r.Query(context.Background(), name, dnsmsg.TypeA); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		s.mu.Lock()
+		got := s.last
+		s.mu.Unlock()
+		if got != want {
+			t.Errorf("%s sent as %q, want %q", name, got, want)
+		}
+	}
+	if _, err := r.Query(context.Background(), "a­%b.test", dnsmsg.TypeA); err == nil {
+		t.Error("invalid name accepted")
+	}
+}
+
+// Cached answers are not shared: changing one result leaves the next intact.
+func TestCacheNotShared(t *testing.T) {
+	s := newServer(t)
+	r := &Resolver{URL: s.URL, Client: s.Client()}
+	m1, err := r.Query(context.Background(), "a.test", dnsmsg.TypeA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m1.Answers[0].Data[0] = 0
+	m1.Answers = nil
+	m2, err := r.Query(context.Background(), "a.test", dnsmsg.TypeA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.queries.Load() != 1 || len(m2.Answers) != 1 || m2.Answers[0].Data[0] != 192 {
+		t.Fatalf("queries %d, answers %+v", s.queries.Load(), m2.Answers)
 	}
 }

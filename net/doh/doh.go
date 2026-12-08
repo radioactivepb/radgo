@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/net/dnsmsg"
+	rurl "git.radon.win/radon/radlib-go/net/url"
 )
 
 // Well-known resolvers.
@@ -38,6 +39,11 @@ type Resolver struct {
 	// ?dns= (cacheable) unless UsePOST is set.
 	URL     string
 	UsePOST bool
+	// AllowHTTP permits an http:// URL. RFC 8484 requires HTTPS, and
+	// without it queries and answers cross the network in clear and can
+	// be forged, so Exchange refuses other schemes unless this is set
+	// (for a resolver on the same machine, say).
+	AllowHTTP bool
 	// Client sends the requests. Its transport must not itself resolve
 	// through this Resolver; give it Bootstrap addresses or use a plain
 	// http.Client. Default: an http.Client whose dialer connects to
@@ -65,7 +71,7 @@ type cacheKey struct {
 }
 
 type cacheEntry struct {
-	msg     *dnsmsg.Message
+	raw     []byte // parsed again on each hit, so callers never share a Message
 	expires time.Time
 }
 
@@ -129,6 +135,11 @@ func (r *Resolver) Exchange(ctx context.Context, msg []byte) ([]byte, error) {
 	if len(msg) < 12 {
 		return nil, errors.New("doh: message too short")
 	}
+	if u, err := url.Parse(r.URL); err != nil {
+		return nil, err
+	} else if !strings.EqualFold(u.Scheme, "https") && !(r.AllowHTTP && strings.EqualFold(u.Scheme, "http")) {
+		return nil, fmt.Errorf("doh: %s URL refused: DNS over HTTPS needs https (see Resolver.AllowHTTP)", u.Scheme)
+	}
 	id := binary.BigEndian.Uint16(msg)
 	q := append([]byte(nil), msg...)
 	binary.BigEndian.PutUint16(q, 0)
@@ -178,19 +189,32 @@ func (r *Resolver) Exchange(ctx context.Context, msg []byte) ([]byte, error) {
 }
 
 // Query looks up records of qtype for name and returns the parsed
-// response, using the cache.
+// response, using the cache. A name with non-ASCII characters is converted
+// to its A-label form (UTS #46, as browsers do) before it is sent. Each
+// call returns its own Message, which the caller may modify.
 func (r *Resolver) Query(ctx context.Context, name string, qtype uint16) (*dnsmsg.Message, error) {
 	r.init()
-	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	name = strings.TrimSuffix(name, ".")
+	if !isASCII(name) {
+		a, err := rurl.DomainToASCII(name, false)
+		if err != nil {
+			return nil, fmt.Errorf("doh: invalid name %q: %w", name, err)
+		}
+		name = a
+	}
+	name = strings.ToLower(name)
 	k := cacheKey{name, qtype}
 	now := r.Now()
 	if r.CacheSize > 0 {
 		r.mu.Lock()
-		if e, ok := r.cache[k]; ok && now.Before(e.expires) {
-			r.mu.Unlock()
-			return e.msg, nil
-		}
+		e, ok := r.cache[k]
 		r.mu.Unlock()
+		if ok && now.Before(e.expires) {
+			// Parsed messages point into their input: give each its own copy.
+			if m, err := dnsmsg.Parse(bytes.Clone(e.raw)); err == nil {
+				return m, nil
+			}
+		}
 	}
 	q, err := dnsmsg.QueryEDNS(0, name, qtype, 4096, 128)
 	if err != nil {
@@ -227,11 +251,20 @@ func (r *Resolver) Query(ctx context.Context, name string, qtype uint16) (*dnsms
 					}
 				}
 			}
-			r.cache[k] = cacheEntry{m, now.Add(ttl)}
+			r.cache[k] = cacheEntry{bytes.Clone(raw), now.Add(ttl)}
 			r.mu.Unlock()
 		}
 	}
 	return m, nil
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // ttlOf returns how long a response may be cached: the smallest answer

@@ -612,8 +612,8 @@ and the small utilities.
 | encoding/cbor | RFC 8949, deterministic encoding, diagnostic notation | done e0b54e2 |
 | crypto/cose | COSE_Key, Sign1 (RFC 9052/9053) | done 03dc774 |
 | auth/webauthn | Relying party: registration/login, attestation none/packed/fido-u2f/apple/android-key/tpm | done 03dc774 |
-| text/buffer | Piece-table editor buffer, undo/redo groups, line index, marks | next |
-| text/highlight | TextMate grammars (Oniguruma patterns translated to text/regex) | planned |
+| text/buffer | Piece-table editor buffer, undo/redo groups, line index, marks | done |
+| text/highlight | TextMate grammars (Oniguruma patterns translated to text/regex) | next |
 | text/spell | Hunspell .aff/.dic checking and suggestions | planned |
 | text/hyphen | TeX/Liang hyphenation patterns | planned |
 | encoding/protobuf, net/grpc | Descriptor-driven protobuf runtime, optional Go generator, gRPC over net/http HTTP/2 | planned |

@@ -179,6 +179,7 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders. |
 | `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 17 properties and set operations. |
 | `text/atom` | String interning: names become small integers that compare with `==`. |
+| `text/buffer` | Editor text buffer: a persistent piece tree with O(log n) edits, undo/redo with groups and typing merge, multi-cursor `Apply`, marks that follow edits, change watchers with line deltas, O(1) snapshots for background readers, line/column and UTF-16 positions, grapheme and word cursor movement. |
 
 ### unicode
 
@@ -838,6 +839,7 @@ How each area was verified beyond its unit tests:
 | `app/instance` | Two real processes: the second hands over its arguments, directory and activation token and exits. |
 | `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
 | `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
+| `text/buffer` | Random edit, undo, redo, multi-edit and mark sequences against a byte-slice model with piece sizes from 3 bytes to 4 KiB, checking every read method, the tree's balance and totals, and old snapshots; fuzzed. |
 | `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. The bytecode matcher that replaced the recursive one agrees with it on 1.7 million further random cases. |
 | `intl/*` | Node 22 (ICU 78.3, CLDR 48.2) as the reference, with generator scripts in each package's `testdata`: 14,442 locale tags, 18,144 plural cases, 68,472 number formats, 51,846 number ranges with parts and sources, 9,765 lists, 19,572 relative times, and 41,708 date/time cases (all locales, 82 option sets, 55 zones in 6 name styles, locale keywords, `resolvedOptions`). Known differences are listed in the tests and come from ICU's own data patches. |
 | `intl/collate` | ICU's CollationTest (UCA root, both variable-weighting modes, every line), and 297,013 comparisons plus 2,587 `resolvedOptions` records from Node 22 over its 151 collation locales, random option sets and every valid `co` type (`testdata/node_collate.js`). |

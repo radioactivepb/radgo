@@ -1,0 +1,471 @@
+package buffer
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"slices"
+)
+
+var (
+	errNegative = errors.New("buffer: negative offset")
+	errWhence   = errors.New("buffer: invalid whence")
+
+	// ErrOverlap is returned by Apply when two edits overlap.
+	ErrOverlap = errors.New("buffer: overlapping edits")
+)
+
+// A Buffer is editable text with undo and redo.
+//
+// Edits cost O(log n) time and memory in the number of pieces, whatever
+// the size of the text. Old states share memory with new ones, which makes
+// Snapshot and every undo step cheap.
+//
+// The zero Buffer is empty and ready to use. A Buffer must not be used
+// from several goroutines at once; hand other goroutines a Snapshot
+// instead.
+//
+// Edit methods panic if an offset or range is outside the text, like
+// slice expressions do.
+type Buffer struct {
+	// UndoLimit caps the number of undo steps kept. Zero means no limit.
+	UndoLimit int
+
+	// MergeTyping folds runs of small edits into one undo step the way
+	// editors group typing: inserts without a newline that each continue
+	// where the last one ended, and deletions that each continue the last
+	// one backward (Backspace) or forward (Delete). Call Seal to end a run,
+	// for example when the cursor moves by other means.
+	MergeTyping bool
+
+	cur      Snapshot
+	add      []byte
+	undo     []step
+	redo     []step
+	group    *step
+	depth    int
+	sealed   bool
+	marks    []*Mark
+	watchers []watcher
+	nextID   int
+}
+
+// A Change describes one edit: Removed bytes at Off were replaced by
+// Inserted bytes. The line fields say the same in lines, which lets a
+// line-based cache (such as syntax highlighting state) shift and
+// invalidate just the affected lines.
+type Change struct {
+	Off      int // byte offset of the change
+	Removed  int // bytes removed
+	Inserted int // bytes inserted in their place
+
+	Line          int // line that holds Off
+	RemovedLines  int // newlines removed
+	InsertedLines int // newlines inserted
+}
+
+func (c Change) inverse() Change {
+	return Change{
+		Off: c.Off, Removed: c.Inserted, Inserted: c.Removed,
+		Line: c.Line, RemovedLines: c.InsertedLines, InsertedLines: c.RemovedLines,
+	}
+}
+
+// An Edit is a replacement for Apply: Len bytes at Off become Text.
+type Edit struct {
+	Off  int
+	Len  int
+	Text []byte
+}
+
+type stepKind uint8
+
+const (
+	kindOther stepKind = iota
+	kindType
+	kindDelete
+)
+
+type step struct {
+	before, after *node
+	changes       []Change
+	kind          stepKind
+}
+
+type watcher struct {
+	id int
+	f  func(Change)
+}
+
+// New returns a buffer holding text. The buffer takes ownership of text:
+// the caller must not modify it afterwards.
+func New(text []byte) *Buffer {
+	b := new(Buffer)
+	b.cur.root = build(chunk(text, -1))
+	return b
+}
+
+// NewString returns a buffer holding s.
+func NewString(s string) *Buffer {
+	return New([]byte(s))
+}
+
+// NewFromReader returns a buffer holding everything read from r.
+func NewFromReader(r io.Reader) (*Buffer, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	return New(data), nil
+}
+
+// Snapshot returns the current text as an unchanging Snapshot, in O(1).
+func (b *Buffer) Snapshot() Snapshot { return b.cur }
+
+// Insert inserts text at off.
+func (b *Buffer) Insert(off int, text []byte) {
+	b.edit(off, 0, text, kindType)
+}
+
+// InsertString inserts s at off.
+func (b *Buffer) InsertString(off int, s string) {
+	b.edit(off, 0, []byte(s), kindType)
+}
+
+// Delete removes n bytes at off.
+func (b *Buffer) Delete(off, n int) {
+	b.edit(off, n, nil, kindDelete)
+}
+
+// Replace replaces n bytes at off with text.
+func (b *Buffer) Replace(off, n int, text []byte) {
+	b.edit(off, n, text, kindOther)
+}
+
+// ReplaceString replaces n bytes at off with s.
+func (b *Buffer) ReplaceString(off, n int, s string) {
+	b.edit(off, n, []byte(s), kindOther)
+}
+
+// SetText replaces the whole text with text, as one undo step. Marks move
+// to offset 0 or to the end, by their bias.
+func (b *Buffer) SetText(text []byte) {
+	b.edit(0, b.Len(), text, kindOther)
+}
+
+// Apply makes several edits as one undo step, the way multiple cursors or
+// a list of language-server text edits need. Every offset refers to the
+// text before any of the edits. Edits may come in any order but must not
+// overlap; inserts at the same offset are made in the order given.
+// Watchers see the changes in ascending order, each relative to the text
+// after the ones before it.
+func (b *Buffer) Apply(edits []Edit) error {
+	idx := make([]int, len(edits))
+	for i := range idx {
+		idx[i] = i
+	}
+	slices.SortStableFunc(idx, func(x, y int) int { return edits[x].Off - edits[y].Off })
+	n := b.Len()
+	prevEnd := 0
+	for _, i := range idx {
+		e := edits[i]
+		if e.Off < 0 || e.Len < 0 || e.Off+e.Len > n {
+			panic("buffer: edit out of range")
+		}
+		if e.Off < prevEnd {
+			return ErrOverlap
+		}
+		prevEnd = e.Off + e.Len
+	}
+	b.BeginGroup()
+	delta := 0
+	for _, i := range idx {
+		e := edits[i]
+		b.edit(e.Off+delta, e.Len, e.Text, kindOther)
+		delta += len(e.Text) - e.Len
+	}
+	b.EndGroup()
+	return nil
+}
+
+func (b *Buffer) edit(off, n int, text []byte, kind stepKind) {
+	if off < 0 || n < 0 || off+n > b.Len() || off+n < off {
+		panic("buffer: edit out of range")
+	}
+	if n == 0 && len(text) == 0 {
+		return
+	}
+	old := b.cur.root
+	c := Change{Off: off, Removed: n, Inserted: len(text)}
+	c.Line = countNL(old, off)
+	if n > 0 {
+		c.RemovedLines = countNL(old, off+n) - c.Line
+	}
+	c.InsertedLines = bytes.Count(text, nl)
+
+	l, rest := split(old, off)
+	_, r := split(rest, n)
+	if len(text) > 0 {
+		l = b.appendText(l, text)
+	}
+	b.cur.root = join2(l, r)
+
+	if n > 0 && len(text) > 0 {
+		kind = kindOther
+	}
+	if kind == kindType && c.InsertedLines > 0 {
+		kind = kindOther
+	}
+	b.record(old, c, kind)
+	b.applied([]Change{c})
+}
+
+// appendText adds text to the add slice and returns l followed by it,
+// extending l's last piece when it ends where the add slice ends.
+func (b *Buffer) appendText(l *node, text []byte) *node {
+	start := len(b.add)
+	b.add = append(b.add, text...)
+	if l != nil {
+		l2, last := splitLast(l)
+		if last.addOff >= 0 && last.addOff+len(last.data) == start && len(last.data)+len(text) <= maxPiece {
+			ext := piece{
+				data:   b.add[last.addOff : start+len(text)],
+				addOff: last.addOff,
+				nl:     last.nl + bytes.Count(text, nl),
+			}
+			return join(l2, ext, nil)
+		}
+	}
+	return join2(l, build(chunk(b.add[start:], start)))
+}
+
+func (b *Buffer) record(before *node, c Change, kind stepKind) {
+	b.redo = b.redo[:0]
+	if b.depth > 0 {
+		b.group.changes = append(b.group.changes, c)
+		b.group.after = b.cur.root
+		return
+	}
+	if b.MergeTyping && !b.sealed && kind != kindOther && len(b.undo) > 0 {
+		top := &b.undo[len(b.undo)-1]
+		if top.kind == kind && len(top.changes) == 1 {
+			p := &top.changes[0]
+			switch {
+			case kind == kindType && c.Off == p.Off+p.Inserted:
+				p.Inserted += c.Inserted
+				top.after = b.cur.root
+				return
+			case kind == kindDelete && c.Off+c.Removed == p.Off:
+				p.Off = c.Off
+				p.Line = c.Line
+				p.Removed += c.Removed
+				p.RemovedLines += c.RemovedLines
+				top.after = b.cur.root
+				return
+			case kind == kindDelete && c.Off == p.Off:
+				p.Removed += c.Removed
+				p.RemovedLines += c.RemovedLines
+				top.after = b.cur.root
+				return
+			}
+		}
+	}
+	b.sealed = kind == kindOther
+	b.push(step{before: before, after: b.cur.root, changes: []Change{c}, kind: kind})
+}
+
+func (b *Buffer) push(s step) {
+	b.undo = append(b.undo, s)
+	if b.UndoLimit > 0 && len(b.undo) > b.UndoLimit {
+		k := len(b.undo) - b.UndoLimit
+		clear(b.undo[:k])
+		b.undo = slices.Delete(b.undo, 0, k)
+	}
+}
+
+// applied moves marks, bumps the version and tells watchers.
+func (b *Buffer) applied(cs []Change) {
+	b.cur.version++
+	for _, c := range cs {
+		for _, m := range b.marks {
+			m.adjust(c)
+		}
+	}
+	if len(b.watchers) == 0 {
+		return
+	}
+	ws := slices.Clone(b.watchers)
+	for _, c := range cs {
+		for _, w := range ws {
+			w.f(c)
+		}
+	}
+}
+
+// BeginGroup starts a group: every edit until the matching EndGroup forms
+// one undo step. Groups nest; only the outermost one makes a step.
+func (b *Buffer) BeginGroup() {
+	if b.depth == 0 {
+		b.group = &step{before: b.cur.root, after: b.cur.root}
+	}
+	b.depth++
+}
+
+// EndGroup ends the group started by the matching BeginGroup. It panics
+// if no group is open.
+func (b *Buffer) EndGroup() {
+	if b.depth == 0 {
+		panic("buffer: EndGroup without BeginGroup")
+	}
+	b.depth--
+	if b.depth > 0 {
+		return
+	}
+	g := b.group
+	b.group = nil
+	if len(g.changes) > 0 {
+		b.push(*g)
+		b.sealed = true
+	}
+}
+
+// Group runs f with a group open, so its edits form one undo step.
+func (b *Buffer) Group(f func()) {
+	b.BeginGroup()
+	defer b.EndGroup()
+	f()
+}
+
+// Seal ends the current run of merged typing (see MergeTyping): the next
+// edit starts a new undo step.
+func (b *Buffer) Seal() { b.sealed = true }
+
+// CanUndo reports whether there is a step to undo.
+func (b *Buffer) CanUndo() bool { return len(b.undo) > 0 }
+
+// CanRedo reports whether there is a step to redo.
+func (b *Buffer) CanRedo() bool { return len(b.redo) > 0 }
+
+// Undo reverts the last undo step and returns the changes it made, in the
+// order made, or nil if there was nothing to undo. Undo closes any open
+// group first.
+func (b *Buffer) Undo() []Change {
+	b.closeGroups()
+	if len(b.undo) == 0 {
+		return nil
+	}
+	s := b.undo[len(b.undo)-1]
+	b.undo = b.undo[:len(b.undo)-1]
+	b.cur.root = s.before
+	cs := make([]Change, len(s.changes))
+	for i, c := range s.changes {
+		cs[len(cs)-1-i] = c.inverse()
+	}
+	b.redo = append(b.redo, s)
+	b.sealed = true
+	b.applied(cs)
+	return cs
+}
+
+// Redo makes the last undone step again and returns its changes, or nil
+// if there was nothing to redo. Any edit other than Undo and Redo clears
+// the steps that can be redone.
+func (b *Buffer) Redo() []Change {
+	b.closeGroups()
+	if len(b.redo) == 0 {
+		return nil
+	}
+	s := b.redo[len(b.redo)-1]
+	b.redo = b.redo[:len(b.redo)-1]
+	b.cur.root = s.after
+	b.undo = append(b.undo, s)
+	b.sealed = true
+	cs := slices.Clone(s.changes)
+	b.applied(cs)
+	return cs
+}
+
+// ClearHistory forgets every undo and redo step.
+func (b *Buffer) ClearHistory() {
+	b.undo, b.redo = nil, nil
+	b.sealed = true
+}
+
+func (b *Buffer) closeGroups() {
+	for b.depth > 0 {
+		b.EndGroup()
+	}
+}
+
+// Watch registers f to be called after every change, including those made
+// by Undo and Redo. When one call makes several changes, f is called once
+// for each, in order, after all of them are made. f must not edit the
+// buffer. The returned function unregisters f.
+func (b *Buffer) Watch(f func(Change)) (cancel func()) {
+	b.nextID++
+	id := b.nextID
+	b.watchers = append(b.watchers, watcher{id, f})
+	return func() {
+		b.watchers = slices.DeleteFunc(b.watchers, func(w watcher) bool { return w.id == id })
+	}
+}
+
+// The read methods below are shorthands for the same methods on
+// b.Snapshot().
+
+// Len returns the length of the text in bytes.
+func (b *Buffer) Len() int { return b.cur.Len() }
+
+// Version returns a number that changes with every change to the text.
+func (b *Buffer) Version() uint64 { return b.cur.version }
+
+// LineCount returns the number of lines; see Snapshot.LineCount.
+func (b *Buffer) LineCount() int { return b.cur.LineCount() }
+
+// Bytes returns a copy of the text.
+func (b *Buffer) Bytes() []byte { return b.cur.Bytes() }
+
+// String returns the text.
+func (b *Buffer) String() string { return b.cur.String() }
+
+// Slice returns a copy of the bytes in [start, end).
+func (b *Buffer) Slice(start, end int) []byte { return b.cur.Slice(start, end) }
+
+// ReadAt implements io.ReaderAt.
+func (b *Buffer) ReadAt(p []byte, off int64) (int, error) { return b.cur.ReadAt(p, off) }
+
+// WriteTo implements io.WriterTo.
+func (b *Buffer) WriteTo(w io.Writer) (int64, error) { return b.cur.WriteTo(w) }
+
+// ByteAt returns the byte at off. It panics if off is out of range.
+func (b *Buffer) ByteAt(off int) byte { return b.cur.ByteAt(off) }
+
+// RuneAt decodes the rune at off; see Snapshot.RuneAt.
+func (b *Buffer) RuneAt(off int) (rune, int) { return b.cur.RuneAt(off) }
+
+// LineStart returns the offset where line starts.
+func (b *Buffer) LineStart(line int) int { return b.cur.LineStart(line) }
+
+// LineEnd returns the offset where line's content ends; see
+// Snapshot.LineEnd.
+func (b *Buffer) LineEnd(line int) int { return b.cur.LineEnd(line) }
+
+// Line returns a copy of line's content without its terminator.
+func (b *Buffer) Line(line int) []byte { return b.cur.Line(line) }
+
+// LineOf returns the line that holds off.
+func (b *Buffer) LineOf(off int) int { return b.cur.LineOf(off) }
+
+// Pos returns the line and byte column of off.
+func (b *Buffer) Pos(off int) Pos { return b.cur.Pos(off) }
+
+// Offset returns the offset of a line and byte column; see
+// Snapshot.Offset.
+func (b *Buffer) Offset(p Pos) int { return b.cur.Offset(p) }
+
+// Index returns the offset of the first sep at or after from, or -1.
+func (b *Buffer) Index(sep []byte, from int) int { return b.cur.Index(sep, from) }
+
+// NewReader returns a reader of the current text from off; see
+// Snapshot.NewReader. Later edits do not affect it.
+func (b *Buffer) NewReader(off int) *Reader { return b.cur.NewReader(off) }

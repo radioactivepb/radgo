@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func loadTest(t testing.TB, name string) *Dictionary {
@@ -230,5 +231,38 @@ func TestFind(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	if p := SearchPath(); !slices.Contains(p, home+"/Library/Spelling") || !slices.Contains(p, "/Library/Spelling") {
 		t.Errorf("SearchPath lacks the macOS folders: %q", p)
+	}
+}
+
+// TestSuggestLongNonWord checks that Suggest stays fast on long non-words
+// (the work budget shrinks with the word length) and still gives sensible
+// answers: no suggestion is a misspelling, and a long word that is one
+// edit from a real word still finds it.
+func TestSuggestLongNonWord(t *testing.T) {
+	d := loadTest(t, "mini")
+	for _, w := range []string{
+		strings.Repeat("abcdefghij", 4),
+		strings.Repeat("aeae", 10),
+		strings.Repeat("x", 40),
+		strings.Repeat("hello", 8),
+		strings.Repeat("ab", 100),
+	} {
+		start := time.Now()
+		got := d.Suggest(w)
+		if el := time.Since(start); el > 2*time.Second {
+			t.Errorf("Suggest(%q) took %v", w, el)
+		}
+		if len(got) > 20 {
+			t.Errorf("Suggest(%q) returned %d suggestions", w, len(got))
+		}
+		for _, s := range got {
+			if !d.Check(s) {
+				t.Errorf("Suggest(%q) gave misspelled %q", w, s)
+			}
+		}
+	}
+	// One edit away from a real word still works at the length limit.
+	if got := d.Suggest("dictionarry"); !slices.Contains(got, "dictionary") {
+		t.Errorf("Suggest(dictionarry) = %q", got)
 	}
 }

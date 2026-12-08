@@ -46,6 +46,20 @@ func (d *Dictionary) setupSuggest() {
 	}
 }
 
+// sugCallWork is the work budget of one sugSuggest call for a word of n
+// bytes. The generators try a number of candidates proportional to the
+// length times the alphabet, and each check costs more for a long word,
+// so the budget shrinks with the square of the length once a word is
+// past 16 bytes (never below 1/256 of the full budget). This keeps
+// Suggest on long non-words fast; ordinary words get the full budget.
+func sugCallWork(n int) int {
+	if n <= 16 {
+		return sugCallBudget
+	}
+	w := sugCallBudget * 256 / (n * n)
+	return max(w, sugCallBudget/256)
+}
+
 func (c *ctx) sugTimeUp() bool { return c.budget < c.sugLimit }
 
 func hasNonBMP(s string) bool {
@@ -73,7 +87,7 @@ func (d *Dictionary) sugSuggest(c *ctx, slst *[]string, w string, onlyCompound *
 	if d.complexprefixes {
 		word = d.cs.reverse(w)
 	}
-	c.sugLimit = c.budget - sugCallBudget
+	c.sugLimit = c.budget - sugCallWork(len(word))
 	if d.utf8 && hasNonBMP(word) {
 		return false
 	}
@@ -173,7 +187,14 @@ func (d *Dictionary) testsug(c *ctx, wlst *[]string, candidate string, cpd int, 
 // sugCheckword is SuggestMgr::checkword: 0 for a bad word, 1 for a good
 // one, 2 or 3 for compounds.
 func (d *Dictionary) sugCheckword(c *ctx, word string, cpd int) int {
-	if c.sugTimeUp() || !c.spend(1) {
+	// Long candidates cost more to check (affix and compound splitting
+	// grow with the length), so charge them more of the work budget; this
+	// keeps Suggest on long non-words fast. Words up to 11 bytes cost 1.
+	cost := 1 + len(word)*len(word)/128
+	if cpd > 0 {
+		cost += len(word) * len(word) / 32 // compound splitting is quadratic
+	}
+	if c.sugTimeUp() || !c.spend(cost) {
 		return 0
 	}
 	if c.local && c.budget < c.localLimit {
@@ -319,11 +340,19 @@ func (d *Dictionary) mapchars(c *ctx, wlst *[]string, word string, cpd int, info
 	}
 	stop := false
 	c.startLocal()
-	d.mapRelated(c, word, nil, 0, wlst, cpd, 0, &stop)
+	nodes := mapNodeBudget
+	d.mapRelated(c, word, make([]byte, 0, len(word)+8), 0, wlst, cpd, &nodes, &stop)
 	c.stopLocal()
 }
 
-func (d *Dictionary) mapRelated(c *ctx, word string, cand []byte, wn int, wlst *[]string, cpd, depth int, stop *bool) {
+// mapNodeBudget bounds the search nodes visited by one mapchars call: the
+// number of candidates grows exponentially with the MAP characters in a
+// long word, and Hunspell stops it with its 50 ms limit.
+const mapNodeBudget = 1 << 14
+
+// mapRelated extends cand (a shared buffer, restored on return) with every
+// MAP-equivalent spelling of word[wn:] and tests the complete ones.
+func (d *Dictionary) mapRelated(c *ctx, word string, cand []byte, wn int, wlst *[]string, cpd int, nodes *int, stop *bool) {
 	if len(word) == wn {
 		s := string(cand)
 		if s == word {
@@ -337,10 +366,11 @@ func (d *Dictionary) mapRelated(c *ctx, word string, cand []byte, wn int, wlst *
 		}
 		return
 	}
-	if depth > 0x3F00 {
+	if *nodes--; *nodes < 0 {
 		*stop = true
 		return
 	}
+	base := len(cand)
 	inMap := false
 	for _, m := range d.maptable {
 		for _, k := range m {
@@ -349,7 +379,7 @@ func (d *Dictionary) mapRelated(c *ctx, word string, cand []byte, wn int, wlst *
 			}
 			inMap = true
 			for _, l := range m {
-				d.mapRelated(c, word, append(cand[:len(cand):len(cand)], l...), wn+len(k), wlst, cpd, depth+1, stop)
+				d.mapRelated(c, word, append(cand[:base], l...), wn+len(k), wlst, cpd, nodes, stop)
 				if *stop {
 					return
 				}
@@ -361,7 +391,7 @@ func (d *Dictionary) mapRelated(c *ctx, word string, cand []byte, wn int, wlst *
 		}
 	}
 	if !inMap {
-		d.mapRelated(c, word, append(cand[:len(cand):len(cand)], word[wn]), wn+1, wlst, cpd, depth+1, stop)
+		d.mapRelated(c, word, append(cand[:base], word[wn]), wn+1, wlst, cpd, nodes, stop)
 	}
 }
 

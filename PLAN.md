@@ -1794,7 +1794,7 @@ The intl packages are checked against Node 22 (ICU 78.3), not against CLDR's own
 
 **Newer releases.** Unicode 18.0.0 is out (data files dated 2026-02 to 2026-08, in the unicodetools mirror that internal/ucd/fetch.sh uses; unicode.org itself is blocked from this machine, 403 at the proxy). CLDR 49.0.0 is out (cldr-json tag 49.0.0; no 49.x or 50 tag exists yet). No Node, Bun or other ICU newer than 78.3 / CLDR 48.0 exists here (Node 26.14 and 27 alpha both ship ICU 78.3).
 
-**Update made: Unicode 18.0.0 for the five unicode packages.** `internal/ucd/fetch.sh DIR 18.0.0`, then each package's own gen.go (checked first: regenerating with 17.0.0 reproduced the committed tables byte for byte). Test files replaced with the 18.0.0 ones. The new data alone failed 9 LineBreakTest and 10 GraphemeBreakTest cases; both are rule changes, taken from the unicodetools Segmenter-18.0.0.txt (diff against 17.0.0 shows only these three rule lines):
+**Update made: Unicode 18.0.0 for the five unicode packages.** `internal/ucd/fetch.sh DIR 18.0.0`, then each package's own gen.go (checked first: regenerating the five unicode packages with 17.0.0 reproduced their committed tables byte for byte; the same exact reproduction held later for text/regex, net/idna and font/shape). Test files replaced with the 18.0.0 ones. The new data alone failed 9 LineBreakTest and 10 GraphemeBreakTest cases; both are rule changes, taken from the unicodetools Segmenter-18.0.0.txt (diff against 17.0.0 shows only these three rule lines):
 - UAX #29 GB9c: was `Consonant [Extend Linker]* Linker [Extend Linker]* x Consonant`, is now `Linker Extend* x Consonant` (no leading consonant; Linker no longer counts as an Extend between). segment.go:94.
 - UAX #14 LB12a: `[^SP BA HY HH] x GL` is now `[^SP HY HH] x GL` (BA breaks before GL no longer suppressed). linebreak.go:172.
 - UAX #9: no rule change in the test data; bidi tests pass with the new tables.
@@ -1831,3 +1831,9 @@ Rule LB12a changed too: a break before GL is now suppressed after BA (it was onl
 **Bidi_Class.** U+1B3A, U+1B3C and U+1B42 (Balinese vowel signs) change from NSM to L; text containing them next to right-to-left runs can resolve to different levels. New bracket pair U+2E62/U+2E63. UAX #9 itself has no rule change.
 
 **Other.** East Asian Width changes only for new characters (no existing character changes width). Normalization gains the compositions of new characters; existing text is unaffected. IDNA: new characters are mapped or valid per IdnaMappingTable 18. Not changed: CLDR stays at 48.2 (CLDR 49 needs ICU 79 references first, see above).
+
+**regex, shape and bidi data.**
+- text/regex, existing characters: U+0B83 gains Knda, Mlym, Taml and Telu in Script_Extensions, so `\p{scx=Kannada}` now matches it. U+1CF5 and U+1CF6 lose Deva. Changes_When_Uppercased, Changes_When_Titlecased and Changes_When_Casemapped are newly set for U+0277, U+027C, U+AB4B and U+AB4C. Diacritic is newly set for U+0656, U+06E2 and U+08D3. Everything else is new characters.
+- font/shape: only newly assigned characters change; 31 new Mn marks and 12,334 Lo characters now shape as assigned instead of Cn.
+- bidi: a new Bidi_Mirroring_Glyph pair, U+221D to U+1DB10 (and U+1DB10 back). It affects `bidi.Mirror` and shaping. The other new mirror pairs (U+2E62/U+2E63, U+1DB03/U+1DB04 and more) are for new characters.
+- Regenerating with the pinned 17.0.0 files reproduced the committed tables exactly for all eight packages: the five unicode packages, and text/regex, net/idna and font/shape.

@@ -28,8 +28,18 @@
 // to, and the context bounds how long to wait for the user. A dismissed
 // prompt gives ErrDismissed.
 //
-// macOS's Keychain is not reachable this way; Open returns ErrUnavailable
-// where there is no Secret Service.
+// # macOS
+//
+// On macOS, Open uses the login Keychain's generic passwords through
+// Security.framework instead (called without cgo through sys/ffi; Options
+// are ignored, and OpenAddr still reaches a Secret Service). The Keychain
+// has fixed attributes, so only "service" and "username" can be used, Set
+// needs "service", and Item.Path is empty. The Keychain itself asks the
+// user when an application not on an item's access list reads it;
+// cancelling gives ErrDismissed. This backend has not yet run on a Mac.
+//
+// Elsewhere, Open returns ErrUnavailable where there is no Secret
+// Service.
 package keyring
 
 import (
@@ -100,6 +110,8 @@ type Options struct {
 // Keyring is a connection to the Secret Service. It is safe for concurrent
 // use.
 type Keyring struct {
+	native native // the macOS Keychain; nil for the Secret Service
+
 	bus     *dbus.Conn
 	opts    Options
 	session string
@@ -117,6 +129,15 @@ type Keyring struct {
 // Open connects to the session bus and opens a session with the Secret
 // Service.
 func Open(ctx context.Context, o *Options) (*Keyring, error) {
+	if n, err := openNative(); err != nil {
+		return nil, err
+	} else if n != nil {
+		k := &Keyring{native: n}
+		if o != nil {
+			k.opts = *o
+		}
+		return k, nil
+	}
 	bus, err := dbus.Dial()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
@@ -180,8 +201,9 @@ func open(ctx context.Context, bus *dbus.Conn, o *Options) (*Keyring, error) {
 	return k, nil
 }
 
-// Encrypted reports whether secrets cross the bus encrypted.
-func (k *Keyring) Encrypted() bool { return k.key != nil }
+// Encrypted reports whether secrets cross the bus encrypted. It is true
+// for the macOS Keychain, which is called in-process.
+func (k *Keyring) Encrypted() bool { return k.native != nil || k.key != nil }
 
 func (k *Keyring) openSession(ctx context.Context) error {
 	if !k.opts.plainOnly {
@@ -235,6 +257,12 @@ func badReply(method string) error {
 
 // Close ends the session and the connection.
 func (k *Keyring) Close() error {
+	if k.native != nil {
+		k.mu.Lock()
+		k.err = ErrClosed
+		k.mu.Unlock()
+		return nil
+	}
 	k.mu.Lock()
 	closed := k.err != nil
 	k.mu.Unlock()

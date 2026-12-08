@@ -101,6 +101,12 @@ func (k *Keyring) unlock(ctx context.Context, paths []string) error {
 // Set stores a secret under attrs in the collection, replacing an item with
 // the same attributes.
 func (k *Keyring) Set(ctx context.Context, label string, attrs map[string]string, secret []byte) error {
+	if k.native != nil {
+		if err := k.nativeOpen(); err != nil {
+			return err
+		}
+		return k.nativeSet(label, attrs, secret)
+	}
 	coll, err := k.collection(ctx)
 	if err != nil {
 		return err
@@ -206,6 +212,12 @@ func (k *Keyring) Get(ctx context.Context, attrs map[string]string) ([]byte, err
 
 // Secret returns an item's secret, unlocking the item if needed.
 func (k *Keyring) Secret(ctx context.Context, it Item) ([]byte, error) {
+	if k.native != nil {
+		if err := k.nativeOpen(); err != nil {
+			return nil, err
+		}
+		return k.nativeSecret(it)
+	}
 	if it.Locked {
 		if err := k.unlock(ctx, []string{it.Path}); err != nil {
 			return nil, err
@@ -228,6 +240,12 @@ func (k *Keyring) Secret(ctx context.Context, it Item) ([]byte, error) {
 
 // Search lists the items with attrs (all items for an empty map).
 func (k *Keyring) Search(ctx context.Context, attrs map[string]string) ([]Item, error) {
+	if k.native != nil {
+		if err := k.nativeOpen(); err != nil {
+			return nil, err
+		}
+		return k.nativeSearch(attrs)
+	}
 	paths, err := k.search(ctx, attrs)
 	if err != nil {
 		return nil, err
@@ -280,6 +298,12 @@ func (k *Keyring) item(ctx context.Context, path string) (Item, error) {
 func (k *Keyring) Delete(ctx context.Context, attrs map[string]string) (int, error) {
 	if len(attrs) == 0 {
 		return 0, errors.New("keyring: Delete needs at least one attribute")
+	}
+	if k.native != nil {
+		if err := k.nativeOpen(); err != nil {
+			return 0, err
+		}
+		return k.nativeDelete(attrs)
 	}
 	paths, err := k.search(ctx, attrs)
 	if err != nil {

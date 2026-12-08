@@ -409,6 +409,12 @@ func (f *fakeService) open(st []any) ([]byte, error) {
 	return decrypt(f.key, params, value)
 }
 
+// openBus opens the Secret Service on the test bus. It is not Open, which
+// would use the real Keychain on macOS.
+func openBus(ctx context.Context, o *Options) (*Keyring, error) {
+	return OpenAddr(ctx, os.Getenv("DBUS_SESSION_BUS_ADDRESS"), o)
+}
+
 func testCtx(t *testing.T) context.Context {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
@@ -417,7 +423,7 @@ func testCtx(t *testing.T) context.Context {
 
 func openFake(t *testing.T, o *Options) *Keyring {
 	t.Helper()
-	kr, err := Open(testCtx(t), o)
+	kr, err := openBus(testCtx(t), o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -605,7 +611,7 @@ func TestFakeNoEncryption(t *testing.T) {
 	if pw, err := kr.GetPassword(ctx, "svc", "ada"); pw != "pw" || err != nil {
 		t.Fatalf("GetPassword = %q, %v", pw, err)
 	}
-	if _, err := Open(ctx, &Options{RequireEncryption: true}); !errors.Is(err, ErrPlain) {
+	if _, err := openBus(ctx, &Options{RequireEncryption: true}); !errors.Is(err, ErrPlain) {
 		t.Fatalf("RequireEncryption: %v", err)
 	}
 }
@@ -613,7 +619,7 @@ func TestFakeNoEncryption(t *testing.T) {
 func TestFakeHostile(t *testing.T) {
 	t.Run("degenerate key", func(t *testing.T) {
 		newFake(t, func(f *fakeService) { f.badPub = true })
-		if _, err := Open(testCtx(t), nil); err == nil || !strings.Contains(err.Error(), "degenerate") {
+		if _, err := openBus(testCtx(t), nil); err == nil || !strings.Contains(err.Error(), "degenerate") {
 			t.Fatalf("got %v", err)
 		}
 	})
@@ -641,11 +647,11 @@ func TestFakeHostile(t *testing.T) {
 
 func TestUnavailable(t *testing.T) {
 	startBus(t)
-	if _, err := Open(testCtx(t), nil); !errors.Is(err, ErrUnavailable) {
+	if _, err := openBus(testCtx(t), nil); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("no service: %v", err)
 	}
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(t.TempDir(), "none"))
-	if _, err := Open(testCtx(t), nil); !errors.Is(err, ErrUnavailable) {
+	if _, err := openBus(testCtx(t), nil); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("no bus: %v", err)
 	}
 }

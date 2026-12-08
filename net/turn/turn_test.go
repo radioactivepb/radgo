@@ -262,7 +262,9 @@ func TestHermetic(t *testing.T) {
 
 func TestStaleNonce(t *testing.T) {
 	s := newTestServer(t)
+	s.mu.Lock()
 	s.staleNext = true
+	s.mu.Unlock()
 	exercise(t, Config{Server: s.pc.LocalAddr().String(), Username: "user", Password: "pass"})
 }
 

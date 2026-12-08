@@ -87,7 +87,29 @@ func strokePolys(lines []polyline, st StrokeStyle, tol float64) []polyline {
 		}
 		out = append(out, polyline{pts: pts, closed: true})
 	}
-	circle := func(c Point) { emit(circlePoly(c, hw, tol)...) }
+	// Every round join or cap is a circle of up to maxCirclePts points, so
+	// a path of many short dashes or segments under a wide round stroke
+	// multiplies its size by hundreds. Past maxStrokePts in all, coarsen
+	// the circles (to no fewer than 8 points) rather than exhaust memory.
+	circles := 0
+	for _, pl := range lines {
+		switch n := len(pl.pts); {
+		case n == 1 && st.Cap == RoundCap:
+			circles++
+		case n > 1:
+			if st.Join == RoundJoin {
+				circles += n
+			}
+			if st.Cap == RoundCap {
+				circles += 2
+			}
+		}
+	}
+	maxN := maxCirclePts
+	if circles > 0 {
+		maxN = max(8, min(maxCirclePts, maxStrokePts/circles))
+	}
+	circle := func(c Point) { emit(circlePoly(c, hw, tol, maxN)...) }
 
 	for _, pl := range lines {
 		pts := pl.pts
@@ -169,8 +191,14 @@ func strokePolys(lines []polyline, st StrokeStyle, tol float64) []polyline {
 	return out
 }
 
-// circlePoly approximates a circle with chords no further than tol from it.
-func circlePoly(c Point, r, tol float64) []Point {
+const (
+	maxCirclePts = 512     // points in the finest circle
+	maxStrokePts = 1 << 23 // points the circles of one stroke may total
+)
+
+// circlePoly approximates a circle with chords no further than tol from
+// it, using at most maxN points (and at least 8).
+func circlePoly(c Point, r, tol float64, maxN int) []Point {
 	n := 8
 	if tol < r {
 		n = int(math.Ceil(math.Pi / math.Acos(1-tol/r)))
@@ -178,8 +206,8 @@ func circlePoly(c Point, r, tol float64) []Point {
 	if n < 8 {
 		n = 8
 	}
-	if n > 512 {
-		n = 512
+	if n > maxN {
+		n = maxN
 	}
 	pts := make([]Point, n)
 	for i := range pts {

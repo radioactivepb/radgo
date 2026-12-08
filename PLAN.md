@@ -267,7 +267,7 @@ Next, in order:
 3. Embedded KV store: done (storage/kv). Not done: nested buckets, a way to compact a file, online backup, a free list that is not rewritten whole at every commit.
 4. fs watching: done (sys/fswatch). The kqueue backend needs a run on a Mac or BSD; Windows would need ReadDirectoryChangesW over syscall (polling works there now).
 5. Standard paths: done (sys/dirs). Windows known folders (SHGetKnownFolderPath) are approximated from the home directory.
-6. Keyring over sys/dbus (Secret Service API).
+6. Keyring: done (sys/keyring, Secret Service with the DH/AES session, prompts, locking; tested against gnome-keyring 46 and secret-tool). Not done: macOS Keychain (needs Security.framework through sys/ffi), Windows Credential Manager, KWallet's own API (KWallet 5.97+ serves the Secret Service anyway).
 7. i18n message catalog: done (intl/message, ICU MessageFormat v1, differential against @messageformat/core). Not done: MessageFormat 2, choice/spellout argument types.
 
 Gaps: intl/datetime is Gregorian only and lacks formatRange;

@@ -1,0 +1,687 @@
+//go:build unix
+
+package keyring
+
+// These tests run a fake Secret Service on a private dbus-daemon, so they
+// can drive the paths a real keyring rarely takes: prompts, dismissal,
+// locked collections, services without encryption, and hostile replies.
+//
+// TestLive (live_test.go) runs against a real service instead, for
+// example:
+//
+//	dbus-daemon --session --fork --print-address > /tmp/kr/addr
+//	echo -n pw | DBUS_SESSION_BUS_ADDRESS=$(cat /tmp/kr/addr) HOME=/tmp/kr/home \
+//		XDG_RUNTIME_DIR=/tmp/kr/run gnome-keyring-daemon --unlock --components=secrets
+//	KEYRING_TEST_BUS=$(cat /tmp/kr/addr) go test -run Live -v .
+
+import (
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/sys/dbus"
+)
+
+// startBus starts a private dbus-daemon. Its configuration names no
+// service directories: the stock session configuration would start an
+// installed gnome-keyring when a test asks for a missing service.
+func startBus(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("dbus-daemon"); err != nil {
+		t.Skip("no dbus-daemon")
+	}
+	// Not t.TempDir: subtest names put '=' in the path, which a D-Bus
+	// address would need escaped.
+	dir, err := os.MkdirTemp("", "keyring")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "bus")
+	conf := filepath.Join(dir, "bus.conf")
+	err = os.WriteFile(conf, []byte(`<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:path=`+sock+`</listen>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	daemon := exec.Command("dbus-daemon", "--config-file="+conf, "--nofork")
+	daemon.Stderr = &stderr
+	if err := daemon.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
+	addr := "unix:path=" + sock
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", addr)
+	for i := 0; ; i++ {
+		if c, err := dbus.Dial(); err == nil {
+			c.Close()
+			return addr
+		}
+		if i == 100 {
+			t.Fatalf("dbus-daemon didn't come up: %s", stderr.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+const (
+	fakeColl    = "/org/freedesktop/secrets/collection/login"
+	fakeSession = "/org/freedesktop/secrets/session/s1"
+)
+
+type fakeItem struct {
+	label  string
+	attrs  map[string]string
+	secret []byte
+	mod    uint64
+	locked bool
+}
+
+// fakeService implements enough of the Secret Service for the tests.
+type fakeService struct {
+	t   *testing.T
+	bus *dbus.Conn
+
+	mu sync.Mutex
+	// Behaviour.
+	noDH         bool // OpenSession with DH answers NotSupported
+	badPub       bool // DH answer is a degenerate public key
+	noAlias      bool // ReadAlias finds nothing until CreateCollection
+	dismiss      bool // prompts are dismissed
+	hang         bool // prompts never complete
+	spoof        bool // another client sends a forged Completed first
+	badPad       bool // GetSecret returns bad padding
+	wrongSession bool // GetSecret returns another session's secret
+	locked       bool // the collection is locked
+
+	// State.
+	key      []byte // nil for plain sessions
+	created  bool
+	items    map[string]*fakeItem
+	next     int
+	calls    []string // Iface.Member of every call
+	window   string   // last Prompt's window
+	actions  map[string]func() (bool, dbus.Variant)
+	dismissd []string
+}
+
+func newFake(t *testing.T, setup func(*fakeService)) *fakeService {
+	startBus(t)
+	bus, err := dbus.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeService{t: t, bus: bus, items: map[string]*fakeItem{}, actions: map[string]func() (bool, dbus.Variant){}}
+	if setup != nil {
+		setup(f)
+	}
+	if _, err := bus.CallValues("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", false, busName, uint32(4)); err != nil {
+		t.Fatal(err)
+	}
+	owned := make(chan bool)
+	go f.serve(owned)
+	select {
+	case <-owned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("fake service never owned its name")
+	}
+	t.Cleanup(func() { bus.Close() })
+	return f
+}
+
+func (f *fakeService) called(member string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if strings.HasSuffix(c, "."+member) {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *fakeService) serve(owned chan bool) {
+	for {
+		m, err := f.bus.Read()
+		if err != nil {
+			return
+		}
+		if m.Type == dbus.Signal && m.Member == "NameAcquired" {
+			if vs, _ := m.Values(); len(vs) == 1 && vs[0] == busName {
+				close(owned)
+			}
+			continue
+		}
+		if m.Type != dbus.MethodCall {
+			continue
+		}
+		vs, err := m.Values()
+		if err != nil {
+			f.bus.ReplyError(m, "org.freedesktop.DBus.Error.InvalidArgs")
+			continue
+		}
+		f.mu.Lock()
+		f.calls = append(f.calls, m.Iface+"."+m.Member)
+		f.handle(m, vs)
+		f.mu.Unlock()
+	}
+}
+
+// promptPath registers what a prompt does when shown and returns its path.
+func (f *fakeService) promptPath(action func() (bool, dbus.Variant)) string {
+	f.next++
+	p := fmt.Sprintf("/org/freedesktop/secrets/prompt/p%d", f.next)
+	f.actions[p] = action
+	return p
+}
+
+func (f *fakeService) handle(m *dbus.Message, vs []any) {
+	locked := func() { f.bus.ReplyError(m, "org.freedesktop.Secret.Error.IsLocked") }
+	switch m.Iface + "." + m.Member {
+	case ifService + ".OpenSession":
+		switch vs[0] {
+		case algDH:
+			if f.noDH {
+				f.bus.ReplyError(m, "org.freedesktop.DBus.Error.NotSupported")
+				return
+			}
+			srv, err := newDHKey(rand.Reader)
+			if err != nil {
+				f.t.Error(err)
+				return
+			}
+			if f.key, err = srv.sessionKey(vs[1].([]byte)); err != nil {
+				f.t.Error(err)
+				return
+			}
+			pub := srv.pub
+			if f.badPub {
+				pub = []byte{1}
+			}
+			f.bus.ReplyValues(m, "vo", dbus.Variant{Sig: "ay", Value: pub}, fakeSession)
+		case "plain":
+			f.key = nil
+			f.bus.ReplyValues(m, "vo", dbus.Variant{Sig: "s", Value: ""}, fakeSession)
+		default:
+			f.bus.ReplyError(m, "org.freedesktop.DBus.Error.NotSupported")
+		}
+	case ifService + ".ReadAlias":
+		if f.noAlias && !f.created {
+			f.bus.ReplyValues(m, "o", "/")
+			return
+		}
+		f.bus.ReplyValues(m, "o", fakeColl)
+	case ifService + ".CreateCollection":
+		f.bus.ReplyValues(m, "oo", "/", f.promptPath(func() (bool, dbus.Variant) {
+			f.created = true
+			return false, dbus.Variant{Sig: "o", Value: fakeColl}
+		}))
+	case ifService + ".Unlock":
+		paths := vs[0].([]string)
+		f.bus.ReplyValues(m, "aoo", []string{}, f.promptPath(func() (bool, dbus.Variant) {
+			f.locked = false
+			for _, p := range paths {
+				if it := f.items[p]; it != nil {
+					it.locked = false
+				}
+			}
+			return false, dbus.Variant{Sig: "ao", Value: paths}
+		}))
+	case ifPrompt + ".Prompt":
+		f.window = vs[0].(string)
+		act := f.actions[m.Path]
+		delete(f.actions, m.Path)
+		f.bus.ReplyValues(m, "")
+		if act == nil {
+			return
+		}
+		switch {
+		case f.hang:
+		case f.dismiss:
+			f.bus.EmitValues(m.Path, ifPrompt, "Completed", "bv", true, dbus.Variant{Sig: "s", Value: ""})
+		case f.spoof:
+			evil, err := dbus.Dial()
+			if err != nil {
+				f.t.Error(err)
+				return
+			}
+			evil.EmitValues(m.Path, ifPrompt, "Completed", "bv", false, dbus.Variant{Sig: "o", Value: "/evil"})
+			evil.Close()
+			path := m.Path
+			go func() {
+				time.Sleep(200 * time.Millisecond)
+				f.mu.Lock()
+				dismissed, res := act()
+				f.mu.Unlock()
+				f.bus.EmitValues(path, ifPrompt, "Completed", "bv", dismissed, res)
+			}()
+		default:
+			dismissed, res := act()
+			f.bus.EmitValues(m.Path, ifPrompt, "Completed", "bv", dismissed, res)
+		}
+	case ifPrompt + ".Dismiss":
+		f.dismissd = append(f.dismissd, m.Path)
+		f.bus.ReplyValues(m, "")
+	case ifCollection + ".CreateItem":
+		if f.locked {
+			locked()
+			return
+		}
+		props := vs[0].(map[string]any)
+		secret, err := f.open(vs[1].([]any))
+		if err != nil {
+			f.t.Error(err)
+			f.bus.ReplyError(m, "org.freedesktop.DBus.Error.InvalidArgs")
+			return
+		}
+		attrs := map[string]string{}
+		for a, v := range props[ifItem+".Attributes"].(map[string]any) {
+			attrs[a] = v.(string)
+		}
+		path := ""
+		if vs[2].(bool) {
+			for p, it := range f.items {
+				if maps.Equal(it.attrs, attrs) {
+					path = p
+				}
+			}
+		}
+		if path == "" {
+			f.next++
+			path = fmt.Sprintf("%s/i%d", fakeColl, f.next)
+		}
+		f.next++
+		f.items[path] = &fakeItem{label: props[ifItem+".Label"].(string), attrs: attrs, secret: secret, mod: uint64(f.next)}
+		f.bus.ReplyValues(m, "oo", path, "/")
+	case ifCollection + ".SearchItems":
+		want := vs[0].(map[string]any)
+		paths := []string{}
+	items:
+		for p, it := range f.items {
+			for a, v := range want {
+				if it.attrs[a] != v {
+					continue items
+				}
+			}
+			paths = append(paths, p)
+		}
+		f.bus.ReplyValues(m, "ao", paths)
+	case ifProps + ".GetAll":
+		it := f.items[m.Path]
+		if it == nil {
+			f.bus.ReplyError(m, "org.freedesktop.Secret.Error.NoSuchObject")
+			return
+		}
+		f.bus.ReplyValues(m, "a{sv}", map[string]any{
+			"Label":      it.label,
+			"Attributes": dbus.Variant{Sig: "a{ss}", Value: attrMap(it.attrs)},
+			"Created":    uint64(1700000000),
+			"Modified":   uint64(1700000000) + it.mod,
+			"Locked":     it.locked || f.locked,
+		})
+	case ifItem + ".GetSecret":
+		it := f.items[m.Path]
+		if it == nil {
+			f.bus.ReplyError(m, "org.freedesktop.Secret.Error.NoSuchObject")
+			return
+		}
+		if it.locked || f.locked {
+			locked()
+			return
+		}
+		session := vs[0].(string)
+		if f.wrongSession {
+			session = "/org/freedesktop/secrets/session/other"
+		}
+		params, value := []byte{}, it.secret
+		if f.key != nil {
+			var err error
+			params, value, err = encrypt(f.key, it.secret)
+			if err != nil {
+				f.t.Error(err)
+				return
+			}
+			if f.badPad {
+				// One block of 0x11s: a padding length above the block size.
+				block, _ := aes.NewCipher(f.key)
+				value = bytes.Repeat([]byte{0x11}, 16)
+				cipher.NewCBCEncrypter(block, params).CryptBlocks(value, value)
+			}
+		}
+		f.bus.ReplyValues(m, "(oayays)", []any{session, params, value, "text/plain"})
+	case ifItem + ".Delete":
+		if it := f.items[m.Path]; it == nil {
+			f.bus.ReplyError(m, "org.freedesktop.Secret.Error.NoSuchObject")
+			return
+		} else if it.locked || f.locked {
+			locked()
+			return
+		}
+		delete(f.items, m.Path)
+		f.bus.ReplyValues(m, "o", "/")
+	case ifSession + ".Close":
+		f.bus.ReplyValues(m, "")
+	default:
+		f.bus.ReplyError(m, "org.freedesktop.DBus.Error.UnknownMethod")
+	}
+}
+
+// open reads a secret struct sent by the client.
+func (f *fakeService) open(st []any) ([]byte, error) {
+	if st[0] != fakeSession {
+		return nil, fmt.Errorf("secret for session %v", st[0])
+	}
+	if st[3] != "text/plain" {
+		return nil, fmt.Errorf("content type %v", st[3])
+	}
+	params, value := st[1].([]byte), st[2].([]byte)
+	if f.key == nil {
+		if len(params) != 0 {
+			return nil, errors.New("plain secret with parameters")
+		}
+		return value, nil
+	}
+	return decrypt(f.key, params, value)
+}
+
+func testCtx(t *testing.T) context.Context {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	return ctx
+}
+
+func openFake(t *testing.T, o *Options) *Keyring {
+	t.Helper()
+	kr, err := Open(testCtx(t), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { kr.Close() })
+	return kr
+}
+
+func TestFakeRoundTrip(t *testing.T) {
+	for _, plain := range []bool{false, true} {
+		t.Run(fmt.Sprint("plain=", plain), func(t *testing.T) {
+			f := newFake(t, nil)
+			ctx := testCtx(t)
+			kr := openFake(t, &Options{plainOnly: plain})
+			if kr.Encrypted() == plain {
+				t.Fatalf("Encrypted() = %v", kr.Encrypted())
+			}
+			if err := kr.SetPassword(ctx, "svc", "ada", "hunter2"); err != nil {
+				t.Fatal(err)
+			}
+			f.mu.Lock()
+			var stored []byte
+			for _, it := range f.items {
+				stored = it.secret
+			}
+			f.mu.Unlock()
+			if string(stored) != "hunter2" {
+				t.Fatalf("service got %q", stored)
+			}
+			if err := kr.SetPassword(ctx, "svc", "ada", "second"); err != nil {
+				t.Fatal(err)
+			}
+			if pw, err := kr.GetPassword(ctx, "svc", "ada"); pw != "second" || err != nil {
+				t.Fatalf("GetPassword = %q, %v", pw, err)
+			}
+			items, err := kr.Search(ctx, map[string]string{"service": "svc"})
+			if err != nil || len(items) != 1 {
+				t.Fatalf("Search: %v %v", items, err)
+			}
+			if it := items[0]; it.Label != "Password for 'ada' on 'svc'" || it.Attributes["username"] != "ada" || it.Created.Unix() != 1700000000 || it.Locked {
+				t.Errorf("item %+v", it)
+			}
+			if _, err := kr.Delete(ctx, nil); err == nil {
+				t.Error("Delete with no attributes was allowed")
+			}
+			if err := kr.DeletePassword(ctx, "svc", "ada"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := kr.GetPassword(ctx, "svc", "ada"); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("after delete: %v", err)
+			}
+			if err := kr.DeletePassword(ctx, "svc", "ada"); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("second delete: %v", err)
+			}
+			kr.Close()
+			if f.called("Close") != 1 {
+				t.Error("session not closed")
+			}
+			if err := kr.SetPassword(ctx, "svc", "ada", "x"); !errors.Is(err, ErrClosed) {
+				t.Errorf("after Close: %v", err)
+			}
+		})
+	}
+}
+
+func TestFakeNewest(t *testing.T) {
+	f := newFake(t, nil)
+	ctx := testCtx(t)
+	kr := openFake(t, nil)
+	// Two items both match {"k": "v"}; Get takes the newer.
+	if err := kr.Set(ctx, "a", map[string]string{"k": "v", "n": "1"}, []byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := kr.Set(ctx, "b", map[string]string{"k": "v", "n": "2"}, []byte("new")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := kr.Get(ctx, map[string]string{"k": "v"}); string(got) != "new" || err != nil {
+		t.Fatalf("Get = %q, %v", got, err)
+	}
+	if n, err := kr.Delete(ctx, map[string]string{"k": "v"}); n != 2 || err != nil {
+		t.Fatalf("Delete = %d, %v", n, err)
+	}
+	if len(f.items) != 0 {
+		t.Fatal("items left")
+	}
+}
+
+func TestFakeCreateCollection(t *testing.T) {
+	f := newFake(t, func(f *fakeService) { f.noAlias = true })
+	ctx := testCtx(t)
+	kr := openFake(t, &Options{Window: "wayland:abc"})
+	if err := kr.SetPassword(ctx, "svc", "ada", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.created || f.window != "wayland:abc" || len(f.items) != 1 {
+		t.Fatalf("created %v, window %q, %d items", f.created, f.window, len(f.items))
+	}
+	for p := range f.items {
+		if !strings.HasPrefix(p, fakeColl+"/") {
+			t.Fatalf("item %s", p)
+		}
+	}
+}
+
+func TestFakeDismiss(t *testing.T) {
+	newFake(t, func(f *fakeService) { f.noAlias, f.dismiss = true, true })
+	kr := openFake(t, nil)
+	if err := kr.SetPassword(testCtx(t), "svc", "ada", "pw"); !errors.Is(err, ErrDismissed) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestFakePromptTimeout(t *testing.T) {
+	f := newFake(t, func(f *fakeService) { f.noAlias, f.hang = true, true })
+	kr := openFake(t, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if err := kr.SetPassword(ctx, "svc", "ada", "pw"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.dismissd) != 1 {
+		t.Fatalf("prompt not dismissed: %v", f.dismissd)
+	}
+}
+
+// A Completed signal from another client must not answer a prompt.
+func TestFakeSpoofedPrompt(t *testing.T) {
+	f := newFake(t, func(f *fakeService) { f.noAlias, f.spoof = true, true })
+	kr := openFake(t, nil)
+	if err := kr.SetPassword(testCtx(t), "svc", "ada", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if kr.collPath != fakeColl {
+		t.Fatalf("collection %q", kr.collPath)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.items) != 1 {
+		t.Fatal("item not stored")
+	}
+}
+
+func TestFakeLocked(t *testing.T) {
+	f := newFake(t, func(f *fakeService) { f.locked = true })
+	ctx := testCtx(t)
+	kr := openFake(t, nil)
+	if err := kr.SetPassword(ctx, "svc", "ada", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if f.called("Unlock") != 1 {
+		t.Fatalf("%d unlocks", f.called("Unlock"))
+	}
+	// Lock it again: GetAll reports it, and Get unlocks first.
+	f.mu.Lock()
+	f.locked = true
+	f.mu.Unlock()
+	if pw, err := kr.GetPassword(ctx, "svc", "ada"); pw != "pw" || err != nil {
+		t.Fatalf("GetPassword = %q, %v", pw, err)
+	}
+	// Delete of a locked item unlocks too.
+	f.mu.Lock()
+	f.locked = true
+	f.mu.Unlock()
+	if err := kr.DeletePassword(ctx, "svc", "ada"); err != nil {
+		t.Fatal(err)
+	}
+	if f.called("Unlock") != 3 {
+		t.Fatalf("%d unlocks", f.called("Unlock"))
+	}
+}
+
+func TestFakeNoEncryption(t *testing.T) {
+	newFake(t, func(f *fakeService) { f.noDH = true })
+	kr := openFake(t, nil)
+	if kr.Encrypted() {
+		t.Fatal("encrypted")
+	}
+	ctx := testCtx(t)
+	if err := kr.SetPassword(ctx, "svc", "ada", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if pw, err := kr.GetPassword(ctx, "svc", "ada"); pw != "pw" || err != nil {
+		t.Fatalf("GetPassword = %q, %v", pw, err)
+	}
+	if _, err := Open(ctx, &Options{RequireEncryption: true}); !errors.Is(err, ErrPlain) {
+		t.Fatalf("RequireEncryption: %v", err)
+	}
+}
+
+func TestFakeHostile(t *testing.T) {
+	t.Run("degenerate key", func(t *testing.T) {
+		newFake(t, func(f *fakeService) { f.badPub = true })
+		if _, err := Open(testCtx(t), nil); err == nil || !strings.Contains(err.Error(), "degenerate") {
+			t.Fatalf("got %v", err)
+		}
+	})
+	for _, c := range []struct {
+		name  string
+		setup func(*fakeService)
+		want  string
+	}{
+		{"bad padding", func(f *fakeService) { f.badPad = true }, "bad encrypted secret"},
+		{"wrong session", func(f *fakeService) { f.wrongSession = true }, "another session"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			newFake(t, c.setup)
+			ctx := testCtx(t)
+			kr := openFake(t, nil)
+			if err := kr.SetPassword(ctx, "svc", "ada", "pw"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := kr.GetPassword(ctx, "svc", "ada"); err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("got %v", err)
+			}
+		})
+	}
+}
+
+func TestUnavailable(t *testing.T) {
+	startBus(t)
+	if _, err := Open(testCtx(t), nil); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("no service: %v", err)
+	}
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+filepath.Join(t.TempDir(), "none"))
+	if _, err := Open(testCtx(t), nil); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("no bus: %v", err)
+	}
+}
+
+// Concurrent use shares one connection and session.
+func TestFakeConcurrent(t *testing.T) {
+	newFake(t, nil)
+	ctx := testCtx(t)
+	kr := openFake(t, nil)
+	var wg sync.WaitGroup
+	errs := make(chan error, 16)
+	for i := range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			user := fmt.Sprint("u", i)
+			if err := kr.SetPassword(ctx, "svc", user, user+"pw"); err != nil {
+				errs <- err
+				return
+			}
+			if pw, err := kr.GetPassword(ctx, "svc", user); pw != user+"pw" || err != nil {
+				errs <- fmt.Errorf("%s: %q %v", user, pw, err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	items, _ := kr.Search(ctx, map[string]string{"service": "svc"})
+	var users []string
+	for _, it := range items {
+		users = append(users, it.Attributes["username"])
+	}
+	if slices.Sort(users); len(users) != 16 {
+		t.Fatalf("users %v", users)
+	}
+}

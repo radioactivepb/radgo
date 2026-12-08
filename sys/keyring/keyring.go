@@ -1,0 +1,369 @@
+// Package keyring stores secrets in the desktop's keyring through the
+// freedesktop.org Secret Service API (GNOME Keyring, KWallet, KeePassXC and
+// others), over D-Bus.
+//
+//	kr, err := keyring.Open(ctx, nil)
+//	if err != nil { ... } // errors.Is(err, keyring.ErrUnavailable): no keyring service
+//	defer kr.Close()
+//	err = kr.SetPassword(ctx, "myapp", "ada", "hunter2")
+//	pw, err := kr.GetPassword(ctx, "myapp", "ada")
+//
+// Items are found by attributes, string pairs that are not secret.
+// SetPassword and GetPassword use the attributes "service" and "username",
+// as the go-keyring and Python keyring libraries do, so passwords stored by
+// those are found too; Set, Get, Search and Delete take any attributes.
+//
+// # Security
+//
+// Secrets cross the bus encrypted when the service supports it (every
+// common one does): Open negotiates "dh-ietf1024-sha256-aes128-cbc-pkcs7"
+// and, like libsecret, falls back to the "plain" algorithm only if the
+// service refuses it. Set Options.RequireEncryption to refuse plain
+// sessions. The bus is local and only processes of the same user can read
+// it, so plain sessions expose secrets to nothing that could not already
+// read the keyring through the same API.
+//
+// A locked collection or item is unlocked when needed, which may show the
+// desktop's password prompt; Options.Window names the window to attach it
+// to, and the context bounds how long to wait for the user. A dismissed
+// prompt gives ErrDismissed.
+//
+// macOS's Keychain is not reachable this way; Open returns ErrUnavailable
+// where there is no Secret Service.
+package keyring
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"git.radon.win/radon/radlib-go/sys/dbus"
+)
+
+const (
+	busName      = "org.freedesktop.secrets"
+	servicePath  = "/org/freedesktop/secrets"
+	ifService    = "org.freedesktop.Secret.Service"
+	ifCollection = "org.freedesktop.Secret.Collection"
+	ifItem       = "org.freedesktop.Secret.Item"
+	ifSession    = "org.freedesktop.Secret.Session"
+	ifPrompt     = "org.freedesktop.Secret.Prompt"
+	ifProps      = "org.freedesktop.DBus.Properties"
+	noPrompt     = "/"
+)
+
+var (
+	// ErrUnavailable means there is no session bus or no Secret Service on it.
+	ErrUnavailable = errors.New("keyring: no Secret Service")
+	// ErrNotFound means no item has the attributes.
+	ErrNotFound = errors.New("keyring: secret not found")
+	// ErrDismissed means the user dismissed an unlock or create prompt.
+	ErrDismissed = errors.New("keyring: prompt dismissed")
+	// ErrClosed is returned after Close.
+	ErrClosed = errors.New("keyring: closed")
+	// ErrPlain is returned by Open when RequireEncryption is set and the
+	// service supports only plain sessions.
+	ErrPlain = errors.New("keyring: the service does not support encrypted sessions")
+)
+
+// Error is an error the service returned.
+type Error struct {
+	Name    string // such as org.freedesktop.Secret.Error.IsLocked
+	Message string
+}
+
+func (e *Error) Error() string {
+	if e.Message != "" {
+		return "keyring: " + e.Name + ": " + e.Message
+	}
+	return "keyring: " + e.Name
+}
+
+// Options configure Open.
+type Options struct {
+	// Collection is the alias of the collection to use; "" means
+	// "default", the user's login keyring. It is created if missing.
+	Collection string
+	// Window identifies the application window that prompts belong to,
+	// as the service expects it ("x11:<hex id>" or "wayland:<handle>"),
+	// or "".
+	Window string
+	// RequireEncryption refuses services that only offer plain sessions.
+	RequireEncryption bool
+
+	plainOnly bool // tests: ask for a plain session
+}
+
+// Keyring is a connection to the Secret Service. It is safe for concurrent
+// use.
+type Keyring struct {
+	bus     *dbus.Conn
+	opts    Options
+	session string
+	key     []byte // nil for a plain session
+
+	mu       sync.Mutex
+	replies  map[uint32]chan *dbus.Message
+	prompts  map[string]chan *dbus.Message
+	err      error
+	done     chan struct{}
+	owner    string // the service's unique bus name; prompt signals must come from it
+	collPath string // resolved collection, once known
+}
+
+// Open connects to the session bus and opens a session with the Secret
+// Service.
+func Open(ctx context.Context, o *Options) (*Keyring, error) {
+	bus, err := dbus.Dial()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	return open(ctx, bus, o)
+}
+
+// OpenAddr is Open on the bus at a D-Bus address such as
+// "unix:path=/run/user/1000/bus".
+func OpenAddr(ctx context.Context, address string, o *Options) (*Keyring, error) {
+	network, addr, err := dbus.ParseAddress(address)
+	if err != nil {
+		return nil, err
+	}
+	bus, err := dbus.DialAddr(network, addr)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	return open(ctx, bus, o)
+}
+
+func open(ctx context.Context, bus *dbus.Conn, o *Options) (*Keyring, error) {
+	k := &Keyring{bus: bus, replies: map[uint32]chan *dbus.Message{},
+		prompts: map[string]chan *dbus.Message{}, done: make(chan struct{})}
+	if o != nil {
+		k.opts = *o
+	}
+	if k.opts.Collection == "" {
+		k.opts.Collection = "default"
+	}
+	go k.read()
+	if err := k.openSession(ctx); err != nil {
+		k.Close()
+		var e *Error
+		if errors.As(err, &e) && (e.Name == "org.freedesktop.DBus.Error.ServiceUnknown" ||
+			e.Name == "org.freedesktop.DBus.Error.NameHasNoOwner") {
+			return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		}
+		return nil, err
+	}
+	// Prompts report through signals, which any client on the bus can
+	// send: only the service's own count.
+	vs, err := k.call(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", "s", busName)
+	if err != nil {
+		k.Close()
+		return nil, err
+	}
+	if len(vs) != 1 || str(vs[0]) == "" {
+		k.Close()
+		return nil, badReply("GetNameOwner")
+	}
+	k.mu.Lock()
+	k.owner = str(vs[0])
+	k.mu.Unlock()
+	// Ask for the signals before any prompt can send one.
+	if _, err := k.call(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s",
+		"type='signal',interface='"+ifPrompt+"',member='Completed'"); err != nil {
+		k.Close()
+		return nil, err
+	}
+	return k, nil
+}
+
+// Encrypted reports whether secrets cross the bus encrypted.
+func (k *Keyring) Encrypted() bool { return k.key != nil }
+
+func (k *Keyring) openSession(ctx context.Context) error {
+	if !k.opts.plainOnly {
+		dh, err := newDHKey(randReader)
+		if err != nil {
+			return err
+		}
+		vs, err := k.call(ctx, busName, servicePath, ifService, "OpenSession", "sv", algDH, dbus.Variant{Sig: "ay", Value: dh.pub})
+		if err == nil {
+			if len(vs) != 2 {
+				return badReply("OpenSession")
+			}
+			peer, ok1 := vs[0].([]byte)
+			path, ok2 := vs[1].(string)
+			if !ok1 || !ok2 {
+				return badReply("OpenSession")
+			}
+			key, err := dh.sessionKey(peer)
+			if err != nil {
+				return err
+			}
+			k.session, k.key = path, key
+			return nil
+		}
+		var e *Error
+		if !errors.As(err, &e) || e.Name != "org.freedesktop.DBus.Error.NotSupported" {
+			return err
+		}
+		if k.opts.RequireEncryption {
+			return ErrPlain
+		}
+	}
+	vs, err := k.call(ctx, busName, servicePath, ifService, "OpenSession", "sv", "plain", dbus.Variant{Sig: "s", Value: ""})
+	if err != nil {
+		return err
+	}
+	if len(vs) != 2 {
+		return badReply("OpenSession")
+	}
+	path, ok := vs[1].(string)
+	if !ok {
+		return badReply("OpenSession")
+	}
+	k.session = path
+	return nil
+}
+
+func badReply(method string) error {
+	return fmt.Errorf("keyring: unexpected reply to %s", method)
+}
+
+// Close ends the session and the connection.
+func (k *Keyring) Close() error {
+	k.mu.Lock()
+	closed := k.err != nil
+	k.mu.Unlock()
+	if !closed && k.session != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		k.call(ctx, busName, k.session, ifSession, "Close", "")
+		cancel()
+	}
+	clear(k.key)
+	k.bus.Close()
+	<-k.done
+	return nil
+}
+
+func (k *Keyring) read() {
+	defer close(k.done)
+	for {
+		m, err := k.bus.Read()
+		if err != nil {
+			k.mu.Lock()
+			k.err = ErrClosed
+			for s, ch := range k.replies {
+				close(ch)
+				delete(k.replies, s)
+			}
+			for p, ch := range k.prompts {
+				close(ch)
+				delete(k.prompts, p)
+			}
+			k.mu.Unlock()
+			return
+		}
+		switch m.Type {
+		case dbus.MethodReturn, dbus.Error:
+			k.mu.Lock()
+			ch := k.replies[m.ReplySerial]
+			delete(k.replies, m.ReplySerial)
+			k.mu.Unlock()
+			if ch != nil {
+				ch <- m
+			}
+		case dbus.Signal:
+			if m.Iface == ifPrompt && m.Member == "Completed" {
+				k.mu.Lock()
+				var ch chan *dbus.Message
+				if m.Sender != "" && m.Sender == k.owner {
+					ch = k.prompts[m.Path]
+					delete(k.prompts, m.Path)
+				}
+				k.mu.Unlock()
+				if ch != nil {
+					ch <- m
+				}
+			}
+		}
+	}
+}
+
+func (k *Keyring) call(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error) {
+	ch := make(chan *dbus.Message, 1)
+	k.mu.Lock()
+	if k.err != nil {
+		k.mu.Unlock()
+		return nil, k.err
+	}
+	serial, err := k.bus.CallValues(dest, path, iface, member, sig, false, args...)
+	if err != nil {
+		k.mu.Unlock()
+		return nil, err
+	}
+	k.replies[serial] = ch
+	k.mu.Unlock()
+	select {
+	case m, ok := <-ch:
+		if !ok {
+			return nil, ErrClosed
+		}
+		if m.Type == dbus.Error {
+			e := &Error{Name: m.ErrorName}
+			if strings.HasPrefix(m.Sig, "s") {
+				e.Message = m.Decoder().Str()
+			}
+			return nil, e
+		}
+		return m.Values()
+	case <-ctx.Done():
+		k.mu.Lock()
+		delete(k.replies, serial)
+		k.mu.Unlock()
+		return nil, ctx.Err()
+	}
+}
+
+// prompt shows a prompt the service asked for and waits for its result.
+func (k *Keyring) prompt(ctx context.Context, path string) (any, error) {
+	if path == "" || path == noPrompt {
+		return nil, nil
+	}
+	ch := make(chan *dbus.Message, 1)
+	k.mu.Lock()
+	k.prompts[path] = ch
+	k.mu.Unlock()
+	forget := func() {
+		k.mu.Lock()
+		delete(k.prompts, path)
+		k.mu.Unlock()
+	}
+	if _, err := k.call(ctx, busName, path, ifPrompt, "Prompt", "s", k.opts.Window); err != nil {
+		forget()
+		return nil, err
+	}
+	select {
+	case m, ok := <-ch:
+		if !ok {
+			return nil, ErrClosed
+		}
+		vs, err := m.Values()
+		if err != nil || len(vs) != 2 {
+			return nil, badReply("Prompt")
+		}
+		if dismissed, _ := vs[0].(bool); dismissed {
+			return nil, ErrDismissed
+		}
+		return vs[1], nil
+	case <-ctx.Done():
+		forget()
+		dctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		k.call(dctx, busName, path, ifPrompt, "Dismiss", "")
+		cancel()
+		return nil, ctx.Err()
+	}
+}

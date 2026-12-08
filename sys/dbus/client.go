@@ -151,7 +151,7 @@ type Client struct {
 	conn *Conn
 
 	mu      sync.Mutex
-	replies map[uint32]chan *Message
+	replies map[uint32]*pending
 	subs    map[int]*subscription
 	nextSub int
 	objects map[string]map[string]*Interface // path -> interface name -> interface
@@ -166,6 +166,31 @@ type Client struct {
 	done   chan struct{}
 	closed chan struct{}
 	once   sync.Once
+}
+
+// pending is a call waiting for its reply.
+type pending struct {
+	ch   chan *Message
+	dest string
+}
+
+// from reports whether a reply from sender may answer the call. The bus
+// lets any connection send a method return with any reply serial, so a
+// reply to a call to a unique name must come from that name, and one to
+// the bus from the bus. The bus itself may answer any call with an
+// error, such as NoReply or ServiceUnknown. Which connection owns a
+// well-known name is not known when its reply arrives (the name may be
+// activated by the call, or handed over), so for those any sender is
+// taken.
+func (p *pending) from(sender string) bool {
+	const bus = "org.freedesktop.DBus"
+	switch {
+	case p.dest == bus:
+		return sender == bus
+	case strings.HasPrefix(p.dest, ":"):
+		return sender == p.dest || sender == bus
+	}
+	return true
 }
 
 type subscription struct {
@@ -196,7 +221,7 @@ func SystemClient() (*Client, error) {
 func NewClient(conn *Conn) *Client {
 	c := &Client{
 		conn:    conn,
-		replies: map[uint32]chan *Message{},
+		replies: map[uint32]*pending{},
 		subs:    map[int]*subscription{},
 		objects: map[string]map[string]*Interface{},
 		owners:  map[string]string{},
@@ -235,8 +260,8 @@ func (c *Client) read() {
 		if err != nil {
 			c.mu.Lock()
 			c.err = ErrClosed
-			for s, ch := range c.replies {
-				close(ch)
+			for s, p := range c.replies {
+				close(p.ch)
 				delete(c.replies, s)
 			}
 			c.mu.Unlock()
@@ -245,11 +270,15 @@ func (c *Client) read() {
 		switch m.Type {
 		case MethodReturn, Error:
 			c.mu.Lock()
-			ch := c.replies[m.ReplySerial]
-			delete(c.replies, m.ReplySerial)
+			p := c.replies[m.ReplySerial]
+			if p != nil && p.from(m.Sender) {
+				delete(c.replies, m.ReplySerial)
+			} else {
+				p = nil
+			}
 			c.mu.Unlock()
-			if ch != nil {
-				ch <- m
+			if p != nil {
+				p.ch <- m
 			}
 		case Signal:
 			c.signal(m)
@@ -437,6 +466,12 @@ func (c *Client) addMatch(ctx context.Context, rule string) error {
 
 // Call calls a method and waits for its reply's values. An error reply
 // is returned as a *CallError.
+//
+// A reply is taken only from the connection called (or an error from the
+// bus) when dest is a unique name (":1.42") or the bus itself. The bus
+// does not say who owns a well-known name, so a reply to a call to one
+// is taken from any connection; when it matters that the answer comes
+// from the name's owner, call the unique name GetNameOwner returns.
 func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error) {
 	body, err := encodeBody(sig, args)
 	if err != nil {
@@ -455,7 +490,7 @@ func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string
 		c.mu.Unlock()
 		return nil, err
 	}
-	c.replies[serial] = ch
+	c.replies[serial] = &pending{ch: ch, dest: dest}
 	c.mu.Unlock()
 	select {
 	case m, ok := <-ch:

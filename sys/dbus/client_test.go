@@ -194,3 +194,59 @@ func TestClientFiles(t *testing.T) {
 		t.Errorf("wrote %q", b)
 	}
 }
+
+// TestReplySpoof checks that a reply from a peer other than the one
+// called is not taken as the answer: another connection on the bus may
+// send a method return with any reply serial.
+func TestReplySpoof(t *testing.T) {
+	startBus(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	srv, cli := client(t), client(t)
+	release := make(chan struct{})
+	srv.Export("/slow", "test.Slow", &Interface{Methods: map[string]Method{
+		"Wait": {Out: "s", Call: func(*Message, []any) ([]any, error) {
+			<-release
+			return []any{"genuine"}, nil
+		}},
+	}})
+	attacker := dial(t)
+	go attacker.Drain()
+	// Calls to well-known names are not checked (see Call).
+	for _, dest := range []string{srv.Name(), "org.freedesktop.DBus"} {
+		t.Run(dest, func(t *testing.T) {
+			done := make(chan []any, 1)
+			go func() {
+				var vs []any
+				var err error
+				if dest == "org.freedesktop.DBus" {
+					// The bus answers at once, so spoof before it can: a
+					// call it never answers is enough to test matching.
+					vs, err = cli.Call(ctx, dest, "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", "s", srv.Name())
+				} else {
+					vs, err = cli.Call(ctx, dest, "/slow", "test.Slow", "Wait", "")
+				}
+				if err != nil {
+					t.Error(err)
+				}
+				done <- vs
+			}()
+			// Guess the serial: the Client's calls so far are few.
+			for s := uint32(1); s < 64; s++ {
+				attacker.ReplyValues(&Message{Serial: s, Sender: cli.Name()}, "s", "spoofed")
+			}
+			time.Sleep(100 * time.Millisecond)
+			if dest != "org.freedesktop.DBus" {
+				release <- struct{}{}
+			}
+			select {
+			case vs := <-done:
+				if len(vs) == 1 && vs[0] == "spoofed" {
+					t.Fatalf("reply from %s accepted for a call to %s", attacker.Name, dest)
+				}
+			case <-ctx.Done():
+				t.Fatal("no reply")
+			}
+		})
+	}
+}

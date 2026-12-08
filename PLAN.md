@@ -384,6 +384,27 @@ Mac thread:
 - Mirror layouts (rows, forms, tabs) for right-to-left locales.
 - Other platforms if wanted.
 
+## Reviewer notes: step-1 milestone (2026-12-08 2:25 AM CST)
+
+Reviewed through 138dbbf (per-widget themes aside): icons, Toolbar,
+StatusBar, SearchField, toasts, Expander, IconView, DocView,
+MarkdownView. Vet on six targets and tests pass; APIs are documented
+and composable (hooks for images, highlighting, custom blocks).
+
+Fixed by the reviewer: setting MarkdownView.OnTask replaced the
+internal handler that edits the source, so ticking a box no longer
+reached OnEdit; the edit now runs on its own hook. radlib-go pin moved
+to d6bb573, which fixes a Markdown input that took 93 s to parse.
+
+Open for the notes app:
+- SetMarkdown rebuilds every widget: about 50 microseconds per
+  paragraph here, so an 88 KB note (4000 paragraphs) costs about 200 ms
+  per update and 900 KB about 3 s. A live preview needs a debounce at
+  least; reusing widgets for unchanged blocks (Source ranges make the
+  diff cheap) is the real fix.
+- 105 exported methods in widget lack doc comments, nearly all
+  Measure/Arrange/Paint/Event implementations. Leave for the docs pass.
+
 ## Reviewer notes (round 2, stopped 2026-12-08 00:17 UTC)
 
 Checked on everything up to this commit: build, vet (amd64, 386, darwin),

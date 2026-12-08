@@ -108,6 +108,8 @@ func TestMarkdownView(t *testing.T) {
 	ed.SetText(mdSample)
 	ed.Select(3, 3)
 	v.OnReplace = func(start, end int, s string) { ed.Replace(start, end, s) }
+	tasks := 0
+	v.OnTask = func(*Block, bool) { tasks++ } // must not replace the source edit
 	r, _ := newTestRoot(t, 480, 900, NewScrollView(Padded(Pad(16), v)))
 	r.Layout()
 	snapshot(t, r, "markdown")
@@ -136,6 +138,9 @@ func TestMarkdownView(t *testing.T) {
 	click(r, br.X+br.W/2, br.Y+br.H/2)
 	if !strings.Contains(v.Markdown(), "- [ ] Buy milk") {
 		t.Fatalf("unticking: %q", v.Markdown())
+	}
+	if tasks != 2 {
+		t.Errorf("OnTask called %d times, want 2", tasks)
 	}
 	// Scroll sync: the table's rectangle is found from an offset in it.
 	i := strings.Index(mdSample, "| Tea")

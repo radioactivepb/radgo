@@ -216,10 +216,12 @@ func step(entering bool) int {
 // MarkdownView shows Markdown source as a formatted document: a DocView
 // fed by radlib-go's CommonMark and GFM parser. Ticking a task list
 // box edits the source and reports it through OnEdit, so a notes app
-// can save it; links go to DocView.OnLink with their destination.
+// can save it (DocView.OnTask, if set, is called as well); links go to
+// DocView.OnLink with their destination.
 type MarkdownView struct {
 	DocView
-	// Options selects the Markdown dialect; nil means GFM.
+	// Options selects the Markdown dialect; nil means GFM. A change
+	// takes effect at the next SetMarkdown.
 	Options *markdown.Options
 	// OnEdit is called with new source after the view changed it (a
 	// task box was ticked). The view already shows the new source.
@@ -238,7 +240,7 @@ type MarkdownView struct {
 func NewMarkdownView(src string) *MarkdownView {
 	v := &MarkdownView{}
 	v.Axis = Vertical
-	v.DocView.OnTask = v.task
+	v.taskEdit = v.task
 	v.SetMarkdown(src)
 	return v
 }

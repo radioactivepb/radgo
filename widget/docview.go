@@ -91,6 +91,10 @@ type DocView struct {
 	// embedded widgets or a different look for one kind.
 	Custom func(b *Block) Widget
 
+	// taskEdit runs before OnTask; MarkdownView edits its source here,
+	// so an application's OnTask does not replace that.
+	taskEdit func(item *Block, checked bool)
+
 	blocks []Block
 	built  []docBuilt
 	kinds  []BlockKind
@@ -317,6 +321,9 @@ func (d *DocView) list(b *Block) Widget {
 			cb.Label = "Done"
 			cb.OnChange = func(v bool) {
 				it.Checked = v
+				if d.taskEdit != nil {
+					d.taskEdit(it, v)
+				}
 				if d.OnTask != nil {
 					d.OnTask(it, v)
 				}

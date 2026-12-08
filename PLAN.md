@@ -399,9 +399,12 @@ Polish (step 4, cloud thread):
   and colour picker, Image, Stack, TabBar, popovers, Prompt, custom
   Dialog, syntax-highlighted code) and a Theme tab that edits the tokens
   live, shows the palette and type scale, and copies the tokens as Go.
+- [x] gfx moved to radlib-go image/gfx (radlib 7471be8). radui's gfx is
+  now generated aliases (gfx/alias.go from gfx/internal/genalias; run
+  go generate in gfx after a radlib bump, TestAliasCurrent catches a
+  stale file). Tests, goldens and fuzzing live in radlib.
 - [ ] Theme files: Tokens from TOML/JSON need gfx.Color text
-  (un)marshalling; wait for the gfx move to radlib (image/gfx) and add
-  it there.
+  (un)marshalling; add it in radlib image/gfx.
 - [x] API style guide: API.md (same file in radlib-go), written from
   what the best packages already do.
 - [x] radui sweep against API.md (2026-12-08): every exported
@@ -419,8 +422,8 @@ Polish (step 4, cloud thread):
     and the type scale are the way to size labels now.
   - Exported package values that are really constants (`LightPalette`,
     `DarkPalette`, `Inf`, `gfx.Identity`, `gfx.Transparent`,
-    `icon.All`) are mutable vars; documented as read-only. The gfx ones
-    move with gfx to radlib image/gfx.
+    `icon.All`) are mutable vars; documented as read-only. radui's
+    gfx.Identity and gfx.Transparent are copies of radlib's.
   - No Examples yet in a11y, platform/wayland, platform/darwin and
     xkb/compose (low level, used through window and widget).
   - Wayland bindings keep protocol request names (`Seat.GetPointer`);
@@ -429,10 +432,6 @@ Polish (step 4, cloud thread):
     PDF has blend modes, so this could be added if wanted).
 - [ ] Docs pass with the reviewer, v0.1 tag.
 - [ ] GPU renderer behind `gfx.Canvas` (after the app).
-
-radlib-go plans to move gfx's rasterizer core into a radlib package
-(for PDF rendering). When it does, radui's gfx keeps its API and wraps
-it; the document-formats thread will message this thread.
 
 Mac thread:
 

@@ -1,4 +1,10 @@
-// Package gfx is a CPU rasterizer that draws into a 32-bit framebuffer.
+// Package gfx is radui's 2D drawing API: the CPU rasterizer from
+// radlib-go's [git.radon.win/radon/radlib-go/image/gfx], under the name
+// radui has always used. Every type here is an alias of the radlib type
+// of the same name, so values pass freely between the two packages and
+// code written against either works with both. The full documentation,
+// tests and Examples live in radlib-go; this package only re-exports
+// them (alias.go is generated, see go generate).
 //
 // A Surface holds premultiplied-alpha pixels in B, G, R, A byte order (a
 // little-endian 0xAARRGGBB word). That matches Wayland's ARGB8888 and
@@ -22,3 +28,5 @@
 // (x, y) covers the square from (x, y) to (x+1, y+1), so a rectangle with
 // integer edges fills whole pixels exactly.
 package gfx
+
+//go:generate go run ./internal/genalias -o alias.go

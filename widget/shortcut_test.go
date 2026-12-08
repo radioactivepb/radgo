@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radui-go/window"
@@ -24,6 +25,19 @@ func TestParseShortcut(t *testing.T) {
 		{"⌘S", window.ModSuper, window.KeyS, true},
 		{"⇧⌘S", window.ModSuper | window.ModShift, window.KeyS, true},
 		{"Cmd+O", window.ModSuper, window.KeyO, true},
+		{"Ctrl+Plus", window.ModCtrl, window.KeyEqual, true},
+		{"Ctrl+Page Down", window.ModCtrl, window.KeyPageDown, true},
+		{"Ctrl+Shift+Page Up", window.ModCtrl | window.ModShift, window.KeyPageUp, true},
+		{"Num Lock", 0, window.KeyNumLock, true},
+		{"Alt+Print Screen", window.ModAlt, window.KeyPrintScreen, true},
+		{"KP+", 0, window.KeyKPAdd, true},
+		{"Num+", 0, window.KeyKPAdd, true},
+		{"Ctrl+Num+", window.ModCtrl, window.KeyKPAdd, true},
+		{"Ctrl+Numpad Plus", window.ModCtrl, window.KeyKPAdd, true},
+		{"Ctrl+KP-", window.ModCtrl, window.KeyKPSubtract, true},
+		{"Ctrl+Numpad 5", window.ModCtrl, window.KeyKP5, true},
+		{"Keypad Enter", 0, window.KeyKPEnter, true},
+		{"Ctrl+Comma", window.ModCtrl, window.KeyComma, true},
 		{"", 0, 0, false},
 		{"Ctrl+", 0, 0, false},
 		{"Hyper+S", 0, 0, false},
@@ -33,6 +47,72 @@ func TestParseShortcut(t *testing.T) {
 		m, k, ok := parseShortcut(c.in)
 		if ok != c.ok || (ok && (m != c.mods || k != c.key)) {
 			t.Errorf("parseShortcut(%q) = %v, %v, %v; want %v, %v, %v", c.in, m, k, ok, c.mods, c.key, c.ok)
+		}
+	}
+}
+
+// TestParseKeyAll checks ParseKey(k.String()) == k for every key, and
+// that the spaced spellings of String's names parse to the same key.
+func TestParseKeyAll(t *testing.T) {
+	for k := window.Key(1); k < window.Key(200); k++ {
+		if s := k.String(); !strings.HasPrefix(s, "Key(") {
+			if got, ok := window.ParseKey(s); !ok || got != k {
+				t.Errorf("ParseKey(%q) = %v, %v; want %v", s, got, ok, k)
+			}
+			if got, ok := window.ParseKey(strings.ToUpper(s)); !ok || got != k {
+				t.Errorf("ParseKey(%q) = %v, %v; want %v", strings.ToUpper(s), got, ok, k)
+			}
+		}
+	}
+	for in, want := range map[string]window.Key{
+		"Page Down": window.KeyPageDown, "page up": window.KeyPageUp, "Num Lock": window.KeyNumLock,
+		"Caps Lock": window.KeyCapsLock, "Scroll Lock": window.KeyScrollLock, "Print Screen": window.KeyPrintScreen,
+		"Left Shift": window.KeyLeftShift, "Right Ctrl": window.KeyRightCtrl, "KP Enter": window.KeyKPEnter,
+		"Num+": window.KeyKPAdd, "Num -": window.KeyKPSubtract, "Num*": window.KeyKPMultiply, "Num/": window.KeyKPDivide,
+		"Num.": window.KeyKPDecimal, "Num=": window.KeyKPEqual, "Num 0": window.KeyKP0, "Numpad9": window.KeyKP9,
+		"Page-Down": window.KeyPageDown, "+": window.KeyEqual,
+	} {
+		if got, ok := window.ParseKey(in); in != "+" && (!ok || got != want) {
+			t.Errorf("ParseKey(%q) = %v, %v; want %v", in, got, ok, want)
+		}
+	}
+}
+
+// TestMatchShortcutPlus: a plus matches Equal with Shift added and the
+// keypad plus, with exactly the label's other modifiers.
+func TestMatchShortcutPlus(t *testing.T) {
+	ev := func(m window.Mods, k window.Key) *KeyEvent { return &KeyEvent{Key: k, Mods: m, Pressed: true} }
+	c, sh, alt := window.ModCtrl, window.ModShift, window.ModAlt
+	cases := []struct {
+		label string
+		e     *KeyEvent
+		want  bool
+	}{
+		{"Ctrl++", ev(c, window.KeyEqual), true},
+		{"Ctrl++", ev(c|sh, window.KeyEqual), true},
+		{"Ctrl+Plus", ev(c|sh, window.KeyEqual), true},
+		{"Ctrl++", ev(c, window.KeyKPAdd), true},
+		{"Ctrl++", ev(c|window.ModNumLock, window.KeyKPAdd), true},
+		{"Ctrl++", ev(c|alt, window.KeyEqual), false},
+		{"Ctrl++", ev(c|alt|sh, window.KeyEqual), false},
+		{"Ctrl++", ev(c|alt, window.KeyKPAdd), false},
+		{"Ctrl++", ev(sh, window.KeyEqual), false},
+		{"Ctrl++", ev(c, window.KeyMinus), false},
+		{"Ctrl+Shift++", ev(c|sh, window.KeyEqual), true},
+		{"Ctrl+Shift++", ev(c|sh, window.KeyKPAdd), true},
+		{"Ctrl+Shift++", ev(c, window.KeyEqual), false},
+		{"Ctrl+=", ev(c, window.KeyEqual), true},
+		{"Ctrl+=", ev(c|sh, window.KeyEqual), false},
+		{"Ctrl+=", ev(c, window.KeyKPAdd), false},
+		{"Ctrl+KP+", ev(c, window.KeyKPAdd), true},
+		{"Ctrl+KP+", ev(c, window.KeyEqual), false},
+		{"Ctrl+KP+", ev(c|sh, window.KeyEqual), false},
+		{"Ctrl+Page Down", ev(c, window.KeyPageDown), true},
+		{"Num Lock", ev(0, window.KeyNumLock), true},
+	}
+	for _, tc := range cases {
+		if got := matchShortcut(tc.label, tc.e); got != tc.want {
+			t.Errorf("matchShortcut(%q, %v+%v) = %v; want %v", tc.label, tc.e.Mods, tc.e.Key, got, tc.want)
 		}
 	}
 }

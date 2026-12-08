@@ -13,8 +13,18 @@ import (
 // Super, Win, Meta, ⌘), any case. Ctrl means the Ctrl key on every
 // platform; write "⌘" or "Cmd" for the macOS Command key. It reports
 // false for labels it can't read, which then bind nothing.
+//
+// Plus ("Ctrl++", "Ctrl+Plus") reads as the Equal key, the one "+" is
+// typed on; see matchShortcut for how it matches. Key names are those of
+// window.ParseKey, so "Page Down", "Num Lock", "KP+" and "Num+" work.
 func parseShortcut(s string) (window.Mods, window.Key, bool) {
-	var mods window.Mods
+	m, k, _, ok := parseShortcutPlus(s)
+	return m, k, ok
+}
+
+// parseShortcutPlus is parseShortcut that also reports whether the key
+// was written as a plus ("+" or "Plus", not "KP+").
+func parseShortcutPlus(s string) (mods window.Mods, key window.Key, plus, ok bool) {
 	s = strings.TrimSpace(s)
 	for {
 		switch {
@@ -33,6 +43,15 @@ func parseShortcut(s string) (window.Mods, window.Key, bool) {
 		s = s[n:]
 	}
 names:
+	if strings.HasSuffix(s, "+") && !strings.HasSuffix(s, "++") {
+		// "KP+", "Ctrl+Num+": the keypad plus, which would otherwise
+		// split into a keypad prefix and an empty key.
+		i := strings.LastIndex(s[:len(s)-1], "+")
+		switch strings.ToLower(strings.TrimSpace(s[i+1 : len(s)-1])) {
+		case "kp", "num", "numpad", "keypad":
+			s = s[:len(s)-1] + " Plus"
+		}
+	}
 	parts := strings.Split(s, "+")
 	if strings.HasSuffix(s, "++") || s == "+" { // "Ctrl++": the key is +
 		parts = append(parts[:len(parts)-2], "+")
@@ -43,11 +62,12 @@ names:
 			if p == "+" {
 				p = "Plus"
 			}
+			plus = strings.EqualFold(p, "plus")
 			k, ok := window.ParseKey(p)
 			if !ok {
-				return 0, 0, false
+				return 0, 0, false, false
 			}
-			return mods, k, true
+			return mods, k, plus, true
 		}
 		switch strings.ToLower(p) {
 		case "ctrl", "control":
@@ -59,10 +79,28 @@ names:
 		case "cmd", "command", "super", "win", "meta":
 			mods |= window.ModSuper
 		default:
-			return 0, 0, false
+			return 0, 0, false, false
 		}
 	}
-	return 0, 0, false
+	return 0, 0, false, false
+}
+
+// matchShortcut reports whether e triggers the shortcut label s. A
+// label is matched with exactly its modifiers, ignoring Caps Lock and
+// Num Lock, with one extension: a plus ("Ctrl++" or "Ctrl+Plus") also
+// matches the Equal key with Shift added (how "+" is typed on US layouts,
+// Ctrl+Shift+=) and the keypad plus key (KeyKPAdd) with the label's own
+// modifiers. Write "KP+" to bind the keypad plus alone, "Ctrl+=" to bind
+// the Equal key alone.
+func matchShortcut(s string, e *KeyEvent) bool {
+	m, k, plus, ok := parseShortcutPlus(s)
+	if !ok {
+		return false
+	}
+	if e.Shortcut(m, k) {
+		return true
+	}
+	return plus && (e.Shortcut(m|window.ModShift, window.KeyEqual) || e.Shortcut(m, window.KeyKPAdd))
 }
 
 // runShortcut runs the action of the first enabled item in items (and
@@ -81,7 +119,7 @@ func runShortcut(items []*MenuItem, e *KeyEvent) bool {
 		if it.Shortcut == "" || it.Action == nil {
 			continue
 		}
-		if m, k, ok := parseShortcut(it.Shortcut); ok && e.Shortcut(m, k) {
+		if matchShortcut(it.Shortcut, e) {
 			it.Action()
 			return true
 		}

@@ -168,12 +168,19 @@ func itoa(v int) string {
 
 // ParseKey returns the Key whose String is name, ignoring case, so
 // ParseKey(k.String()) gives k back. It also takes a few common
-// spellings: "Esc", "Del", "Ins", "Return", "PgUp", "PgDn", "Plus".
+// spellings: "Esc", "Del", "Ins", "Return", "PgUp", "PgDn", "Plus",
+// the names with spaces, hyphens or underscores in them ("Page Down",
+// "Page-Up", "Num Lock", "Caps Lock", "Print Screen", "Left Shift",
+// "KP Enter"), "Numpad"/"Keypad"/"Num" for "KP" ("Num+", "Numpad 5",
+// "Keypad Enter"), and the symbol names "Equals", "Minus", "Comma",
+// "Period", "Dot". Plus is the Equal key (see the widget shortcut rules
+// for matching "+" typed with Shift); "KP+" is the keypad plus.
 func ParseKey(name string) (Key, bool) {
 	if name == "" {
 		return KeyUnknown, false
 	}
-	switch asciiLower(name) {
+	l := asciiLower(name)
+	switch l {
 	case "esc":
 		return KeyEscape, true
 	case "del":
@@ -188,14 +195,105 @@ func ParseKey(name string) (Key, bool) {
 		return KeyPageDown, true
 	case "plus":
 		return KeyEqual, true
+	case "equals":
+		return KeyEqual, true
+	case "dot":
+		return KeyPeriod, true
 	}
-	l := asciiLower(name)
+	if k, ok := lookupKey(l); ok {
+		return k, true
+	}
+	// Squeeze out spaces, hyphens and underscores: "page down" is "pagedown".
+	q := squeeze(l)
+	if q == "" {
+		return KeyUnknown, false
+	}
+	// Keypad forms: "KP+", "Num +", "Numpad 5", "Keypad Enter", "KP Plus".
+	if hasKPPrefix(l) {
+		if rest := trimKPPrefix(l); rest != "" {
+			if k, ok := lookupKey("kp" + rest); ok {
+				return k, true
+			}
+			if k, ok := lookupKey("kp" + squeeze(rest)); ok {
+				return k, true
+			}
+			r := squeeze(rest)
+			switch r {
+			case "plus", "add":
+				return KeyKPAdd, true
+			case "minus", "subtract", "sub":
+				return KeyKPSubtract, true
+			case "multiply", "mul", "times", "star", "asterisk":
+				return KeyKPMultiply, true
+			case "divide", "div", "slash":
+				return KeyKPDivide, true
+			case "decimal", "period", "dot", "comma":
+				return KeyKPDecimal, true
+			case "equal", "equals":
+				return KeyKPEqual, true
+			}
+		}
+	}
+	switch q {
+	case "minus":
+		return KeyMinus, true
+	case "comma":
+		return KeyComma, true
+	case "period":
+		return KeyPeriod, true
+	case "equal":
+		return KeyEqual, true
+	}
+	return lookupKey(q)
+}
+
+// lookupKey finds the key whose lower-case String is l.
+func lookupKey(l string) (Key, bool) {
 	for k := KeyUnknown + 1; k < keyCount; k++ {
 		if asciiLower(k.String()) == l {
 			return k, true
 		}
 	}
 	return KeyUnknown, false
+}
+
+func squeeze(s string) string {
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c != ' ' && c != '-' && c != '_' && c != '\t' {
+			b = append(b, c)
+		}
+	}
+	return string(b)
+}
+
+// kpPrefixes are the spellings of the keypad prefix, longest first.
+var kpPrefixes = []string{"keypad", "numpad", "kp", "num"}
+
+func hasKPPrefix(l string) bool { return trimKPPrefix(l) != "" || isKPWord(l) }
+
+func isKPWord(l string) bool {
+	for _, p := range kpPrefixes {
+		if l == p {
+			return true
+		}
+	}
+	return false
+}
+
+// trimKPPrefix removes a keypad prefix and the separators after it, and
+// returns "" if l has none or nothing follows it.
+func trimKPPrefix(l string) string {
+	for _, p := range kpPrefixes {
+		if len(l) > len(p) && l[:len(p)] == p {
+			rest := l[len(p):]
+			for len(rest) > 0 && (rest[0] == ' ' || rest[0] == '_') {
+				rest = rest[1:]
+			}
+			return rest
+		}
+	}
+	return ""
 }
 
 // asciiLower is an ASCII-only strings.ToLower, so keys.go needs no imports.

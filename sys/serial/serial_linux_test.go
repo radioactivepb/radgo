@@ -247,6 +247,14 @@ func TestInvalidOptions(t *testing.T) {
 	}
 }
 
+// A device the poller refuses (epoll does not take /dev/null) is refused
+// by Open, rather than giving Reads that fail at once with EAGAIN.
+func TestOpenUnpollable(t *testing.T) {
+	if _, err := Open("/dev/null", nil); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("open /dev/null: %v, want ErrUnsupported", err)
+	}
+}
+
 func TestOpenMissing(t *testing.T) {
 	if _, err := Open("/dev/does-not-exist-serial", nil); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)

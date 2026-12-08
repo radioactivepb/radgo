@@ -96,8 +96,9 @@ var (
 	// ErrTimeout is returned by Read when no byte arrived within the read
 	// timeout. It matches os.ErrDeadlineExceeded too.
 	ErrTimeout = fmt.Errorf("serial: read timeout: %w", os.ErrDeadlineExceeded)
-	// ErrUnsupported is returned on systems without a backend and for
-	// settings the system cannot make (such as mark parity on macOS).
+	// ErrUnsupported is returned on systems without a backend, for
+	// settings the system cannot make (such as mark parity on macOS), and
+	// by Open on Unix for a device the runtime's poller cannot wait on.
 	ErrUnsupported = fmt.Errorf("serial: not supported: %w", errors.ErrUnsupported)
 	// ErrInvalidOptions is returned for settings outside the ranges above.
 	ErrInvalidOptions = errors.New("serial: invalid options")

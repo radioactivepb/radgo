@@ -12,8 +12,10 @@ go run ./apps/notes/pack -out dist  # Notes.app (universal) and Linux files
 - Notes are plain `.md` files in a folder; subfolders group them. Other
   editors and sync tools can work on the same files: changes made outside
   show up (reloaded, or a prompt when you have unsaved edits).
-- Sidebar with the notes tree and search (every word must match;
-  `"quoted phrases"`; titles rank first).
+- Sidebar with the notes tree and full-text search (radlib-go
+  `text/fts`): every word must match, the word being typed matches as a
+  prefix, `"quoted phrases"`, `OR`, `-word`, `typo~`, `title:word`; case
+  and accents are ignored and title matches come first.
 - Editor with a live preview side by side, or either alone (Ctrl+E).
   Ticking a task box in the preview edits the note. Links to other notes
   (`[x](Other.md)`) open them; images next to the note show in the
@@ -28,9 +30,9 @@ go run ./apps/notes/pack -out dist  # Notes.app (universal) and Linux files
 
 Libraries used: `radui-go/widget` (MarkdownView, Tree, SearchField,
 Toolbar, StatusBar, toasts, dialogs), `radlib-go/doc/markdown`,
-`encoding/toml`, `sys/fswatch`, `sys/dirs`, `app/instance`, `sys/tray`,
+`text/fts`, `encoding/toml`, `sys/fswatch`, `sys/dirs`, `app/instance`, `sys/tray`,
 `sys/notify`, `sys/portal`, `app/pack`, `image/webp`.
 
 Planned as radlib-go lands them: the piece-table editor buffer, Markdown
-highlighting in the editor, spellcheck, full-text search, AppImage and
+highlighting in the editor, spellcheck, AppImage and
 Flatpak packaging.

@@ -334,11 +334,12 @@ Widgets (cloud thread), in order:
   preview, autosave, trash with undo, file watching, TOML settings,
   single instance, tray, notifications, `.app` bundle via
   `apps/notes/pack`). Next: the radlib editor buffer, Markdown
-  highlighting and spellcheck in the editor (app-infra thread), full-text
-  search, AppImage/Flatpak, scroll sync between editor and preview (needs
+  highlighting and spellcheck in the editor (app-infra thread),
+  AppImage/Flatpak, scroll sync between editor and preview (needs
   a TextArea scroll/caret callback), PDF export. Library fixes it drove:
   Root.Post, Replace, Tree.Icon/SelectNode, Root.Prompt, dialog focus
-  return, gfx pointer paints. Tree.Label (hid Base.Label) is now
+  return, gfx pointer paints, DocView block reuse (live preview of an
+  88 KB note 146 ms to 18 ms per keystroke). Search is on radlib text/fts. Tree.Label (hid Base.Label) is now
   deprecated for Tree.RowLabel, with Base.SetLabel. Open snag: on macOS sys/tray needs tray.Poll called from
   widget.Run (not wired yet, for the Mac thread).
 - [ ] GPU renderer behind `gfx.Canvas` (after the app).

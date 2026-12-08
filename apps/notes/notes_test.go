@@ -110,8 +110,21 @@ func TestSearch(t *testing.T) {
 	if hits := x.Search(`"fox brown"`, 0); len(hits) != 0 {
 		t.Fatalf("phrase order: %v", hits)
 	}
-	if hits := x.Search("plan", 0); len(hits) != 1 || hits[0].Score < 100 {
+	x.Set("Mentions.md", "plan plan plan")
+	if hits := x.Search("plan", 0); len(hits) != 2 || hits[0].Path != "work/Plan.md" {
 		t.Fatalf("title rank: %v", hits)
+	}
+	if hits := x.Search("brwn", 0); len(hits) != 0 {
+		t.Fatalf("no typo match without ~: %v", hits)
+	}
+	if hits := x.Search("brwn~", 0); len(hits) != 1 {
+		t.Fatalf("typo: %v", hits)
+	}
+	if hits := x.Search("gro", 0); len(hits) != 1 || hits[0].Path != "Groceries.md" {
+		t.Fatalf("prefix while typing: %v", hits)
+	}
+	if hits := x.Search("milk -bread", 0); len(hits) != 1 || hits[0].Path != "work/Plan.md" {
+		t.Fatalf("exclude: %v", hits)
 	}
 	x.Remove("Diary.md")
 	if x.Search("fox", 0) != nil {

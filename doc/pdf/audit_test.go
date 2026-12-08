@@ -28,3 +28,18 @@ func TestLexerStrayCloseRun(t *testing.T) {
 		}
 	}
 }
+
+// An /ICCBased colour space array with no stream indexed past its end.
+func TestICCBasedShortArray(t *testing.T) {
+	doc := minimalPDF("/CS0 cs 0 0 m 1 1 l S")
+	doc = bytes.Replace(doc, []byte("/Font<<"), []byte("/ColorSpace<</CS0[/ICCBased]>>/Font<<"), 1)
+	r, err := Open(bytes.NewReader(doc), int64(len(doc)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.Page(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Text()
+}

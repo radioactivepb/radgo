@@ -905,13 +905,15 @@ func initialColor(r *Reader, space Object) []float64 {
 		case "CalRGB", "Lab":
 			return []float64{0, 0, 0}
 		case "ICCBased":
-			if st, ok := r.Resolve(s[1]).(*Stream); ok && len(s) > 1 {
-				n, _ := Int(r.Resolve(st.Dict["N"]))
-				if n == 3 {
-					return []float64{0, 0, 0}
-				}
-				if n == 4 {
-					return []float64{0, 0, 0, 1}
+			if len(s) > 1 {
+				if st, ok := r.Resolve(s[1]).(*Stream); ok {
+					n, _ := Int(r.Resolve(st.Dict["N"]))
+					if n == 3 {
+						return []float64{0, 0, 0}
+					}
+					if n == 4 {
+						return []float64{0, 0, 0, 1}
+					}
 				}
 			}
 		case "Indexed", "I":

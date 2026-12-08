@@ -18,5 +18,5 @@ func newFDReader(c net.Conn, _ *fdQueue) interface{ Read([]byte) (int, error) } 
 func canPassFDs(net.Conn) bool { return false }
 
 func writeWithFDs(net.Conn, []byte, []int) error {
-	return errors.New("d-bus: file descriptors need a Unix socket")
+	return errors.New("dbus: file descriptors need a Unix socket")
 }

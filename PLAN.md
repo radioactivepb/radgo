@@ -464,33 +464,65 @@ parsers; niton's engines build on them.
 
 Deferred: WebSocket over HTTP/2 (RFC 8441) waits for net/http support.
 
-## Docs pass for v0.1 (paused 2026-12-08 7:05 AM CST)
+## Docs pass and API.md conformance for v0.1 (2026-12-08)
 
-Done: a doc comment on every exported identifier outside script/js
-(9dae7c2); runnable Examples, with checked output where the result is
-deterministic, for compress/*, archive/*, crypto/*, hash/xxhash,
-encoding/{ini,sqlite,toml,yaml}, font/*, image/*, media, video/av1 and
-net/* (net/{doh,http3,quic,sftp,ssh} compile-only, they need a server).
-Added ssh.KnownHosts.HostKeyCallback (tested).
+Docs: every exported identifier has a doc comment, and every public
+package has a runnable Example, except script/js/ast (doc comments wait
+for the JS stage). Examples check their output wherever the result is
+deterministic; ones that need a server or a desktop session (net/doh,
+http3, quic, sftp, ssh, sys/keyring, sys/portal) and the darwin-only
+sys/ffi and sys/objc compile only.
 
-Pick-up:
-- Examples still missing: net/ntlm has one; left are storage/kv, sys/{dirs,
-  ffi,fswatch,keyring,memfd,objc,portal}, text/atom (cmd /tmp/doccheck
-  lists them: packages with example=false). script/js/ast doc comments
-  wait for the JS stage.
-- API.md conformance list for radlib, not written yet. Notes so far:
-  image/gifanim has package-level Decode/DecodeAll/Parse while apng, webp
-  and avif use a Decoder struct (MaxPixels) with methods; ppmd takes
-  WriterOptions by value where the other codecs take *WriterOptions;
-  bzip2.NewWriter takes a level int, not options; snappy.Decode(dst, src)
-  differs from Decode(src) elsewhere (matches golang/snappy on purpose);
-  ssh.FingerprintSHA256 returns the body without "SHA256:" (x/crypto
-  includes it; changing it would break callers); cookiejar.SetCookieString
-  is document.cookie (refuses HttpOnly), easy to mistake for setting a
-  Set-Cookie line; sftp.Client works with string handles only, no
-  io.ReadWriteSeeker file type or fs.FS (bigger, for the owner).
-- Then: radui docs check, full test runs in both repos, release notes,
-  v0.1 tag (only when Josh says so).
+API.md conformance (scan of every public package with go/ast, then by
+hand). Fixed: sys/dbus error messages used "d-bus:" (now "dbus:");
+zipx's package doc pointed at a moved Extract; ssh gained
+KnownHosts.HostKeyCallback (Check had a different signature from
+ClientConfig.HostKeyCallback, so every caller wrote the glue).
+
+Known deviations, kept (changing them would break callers):
+- Options by value instead of *Options with nil for defaults: the intl
+  constructors (collate, datetime, displaynames, duration, list, number,
+  reltime: they mirror the JS Intl option bags, and the zero value is
+  the default), ini.Parse, mimesniff.Sniff, hotkey.Register, notify.New,
+  tray.New, ppmd.NewWriter/Encode, jose.Encrypt, jwt.SignAndEncrypt,
+  regex.CompileOniguruma. All have useful zero values.
+- Functional options: oauth2.AuthCodeOption (mirrors x/oauth2, allowed)
+  and intl/message.Option.
+- Get-prefixed names: keyring.GetPassword (pairs with SetPassword),
+  dbus.GetProperty/GetAllProperties (D-Bus method names),
+  url.Params.GetAll (URLSearchParams.getAll), rtp.GetExtension,
+  desktopentry.GetLocale.
+- Error types with value receivers (API.md asks for pointers):
+  ocsp.ResponseError, pdf.UnsupportedFilterError. errors.As callers use
+  the value type, so switching would break them.
+- Package-level mutable configuration: intl/collate.DefaultLocale (a
+  var that changes behaviour; racy if a program sets it while
+  collators are built). Better as an option later. The other exported
+  vars are fixed values (paper sizes, tables, signatures, encode sets)
+  documented as read-only.
+- Decoder shapes differ: image/gifanim has package-level
+  Decode/DecodeAll/Parse with no MaxPixels option, while apng, webp and
+  avif use a Decoder struct with MaxPixels. Add gifanim.Decoder later
+  (non-breaking).
+- bzip2.NewWriter takes a level int, not options; snappy.Decode(dst, src)
+  follows golang/snappy.
+- ssh.FingerprintSHA256 returns the base64 body without "SHA256:"
+  (x/crypto/ssh includes it); documented.
+- cookiejar.SetCookieString is document.cookie (refuses HttpOnly); easy
+  to mistake for storing a Set-Cookie line. SetCookieHeaders is that.
+- net/sftp.Client works with string handles only: no file type with
+  io.Reader/Writer/Seeker and no fs.FS. Worth adding (non-breaking).
+- portal.OpenFile takes a bare multiple bool beside FileOptions.
+
+Panics: 70 panic calls reviewed. All are Must* helpers, checks on
+embedded data, documented programmer errors (text/buffer ranges,
+fts.Add past MaxFields, html node misuse, the read-only standard CSS
+property registry), or internal panic/recover inside parsers (toml,
+yaml, av1, collate rules, kv transactions) that return errors at the
+API boundary. No bad-input panic found by the scan.
+
+Contexts: every network call takes a context except ssh.DialAgent and
+dbus.Dial/DialSystem/DialAddr, which connect to local sockets.
 
 ## Checks before pushing
 

@@ -44,7 +44,7 @@ func (c *Conn) ReplyErrorMessage(m *Message, name, msg string) error {
 // Errors returned by Client.
 var (
 	// ErrClosed is returned by calls on a closed or failed Client.
-	ErrClosed = errors.New("d-bus: connection closed")
+	ErrClosed = errors.New("dbus: connection closed")
 )
 
 // Standard error names.
@@ -67,9 +67,9 @@ type CallError struct{ Name, Message string }
 // Error returns the error message.
 func (e *CallError) Error() string {
 	if e.Message == "" {
-		return "d-bus: " + e.Name
+		return "dbus: " + e.Name
 	}
-	return "d-bus: " + e.Name + ": " + e.Message
+	return "dbus: " + e.Name + ": " + e.Message
 }
 
 // NoService reports whether err says the destination doesn't exist or
@@ -496,7 +496,7 @@ func (c *Client) GetProperty(ctx context.Context, dest, path, iface, prop string
 		return nil, err
 	}
 	if len(vs) != 1 {
-		return nil, errors.New("d-bus: bad Get reply")
+		return nil, errors.New("dbus: bad Get reply")
 	}
 	return vs[0], nil
 }
@@ -508,7 +508,7 @@ func (c *Client) GetAllProperties(ctx context.Context, dest, path, iface string)
 		return nil, err
 	}
 	if len(vs) != 1 {
-		return nil, errors.New("d-bus: bad GetAll reply")
+		return nil, errors.New("dbus: bad GetAll reply")
 	}
 	m, _ := vs[0].(map[string]any)
 	return m, nil

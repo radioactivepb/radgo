@@ -44,13 +44,13 @@ type Variant struct {
 // the specification's limits of 32 arrays and 32 structs do.
 const maxDepth = 64
 
-var errSig = errors.New("d-bus: bad signature")
+var errSig = errors.New("dbus: bad signature")
 
 // nextType returns the length of the single complete type that starts
 // sig.
 func nextType(sig string, depth int) (int, error) {
 	if depth > maxDepth {
-		return 0, errors.New("d-bus: signature nested too deep")
+		return 0, errors.New("dbus: signature nested too deep")
 	}
 	if sig == "" {
 		return 0, errSig
@@ -185,7 +185,7 @@ func (m *Message) Values() ([]any, error) {
 // value reads a value of the (already validated) complete type sig.
 func (d *Decoder) value(sig string, depth int) (any, error) {
 	if depth > maxDepth {
-		return nil, errors.New("d-bus: value nested too deep")
+		return nil, errors.New("dbus: value nested too deep")
 	}
 	switch sig[0] {
 	case 'y':
@@ -350,7 +350,7 @@ func (m *Msg) Values(sig string, vs ...any) error {
 		return err
 	}
 	if len(types) != len(vs) {
-		return fmt.Errorf("d-bus: signature %q has %d types for %d values", sig, len(types), len(vs))
+		return fmt.Errorf("dbus: signature %q has %d types for %d values", sig, len(types), len(vs))
 	}
 	for i, t := range types {
 		if err := m.value(t, vs[i], 0); err != nil {
@@ -361,7 +361,7 @@ func (m *Msg) Values(sig string, vs ...any) error {
 }
 
 func badValue(sig string, v any) error {
-	return fmt.Errorf("d-bus: cannot encode %T as %q", v, sig)
+	return fmt.Errorf("dbus: cannot encode %T as %q", v, sig)
 }
 
 // intIn converts integer kinds to int64, for range checks.
@@ -387,7 +387,7 @@ func intIn(v any) (int64, bool) {
 
 func (m *Msg) value(sig string, v any, depth int) error {
 	if depth > maxDepth {
-		return errors.New("d-bus: value nested too deep")
+		return errors.New("dbus: value nested too deep")
 	}
 	integer := func(lo, hi int64, put func(int64)) error {
 		x, ok := intIn(v)
@@ -616,7 +616,7 @@ func SignatureOf(v any) (string, error) {
 	case map[string]any:
 		return "a{sv}", nil
 	}
-	return "", fmt.Errorf("d-bus: no D-Bus type for %T", v)
+	return "", fmt.Errorf("dbus: no D-Bus type for %T", v)
 }
 
 // encodeBody encodes vs as sig for a message body.

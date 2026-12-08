@@ -58,7 +58,7 @@ func SessionBusAddress() (network, addr string, err error) {
 		if rt := os.Getenv("XDG_RUNTIME_DIR"); rt != "" {
 			return "unix", rt + "/bus", nil
 		}
-		return "", "", errors.New("no session bus")
+		return "", "", errors.New("dbus: no session bus")
 	}
 	return ParseAddress(a)
 }
@@ -82,7 +82,7 @@ func ParseAddress(a string) (network, addr string, err error) {
 			}
 		}
 	}
-	return "", "", fmt.Errorf("unsupported bus address %q", a)
+	return "", "", fmt.Errorf("dbus: unsupported bus address %q", a)
 }
 
 // unescape undoes D-Bus address escaping (%xx).
@@ -131,7 +131,7 @@ func DialAddr(network, addr string) (*Conn, error) {
 	line, err := r.ReadString('\n')
 	if err != nil || !strings.HasPrefix(line, "OK ") {
 		conn.Close()
-		return nil, fmt.Errorf("d-bus authentication failed: %q %v", strings.TrimSpace(line), err)
+		return nil, fmt.Errorf("dbus: authentication failed: %q %v", strings.TrimSpace(line), err)
 	}
 	c := &Conn{conn: conn, r: r, fds: q}
 	if canPassFDs(conn) {
@@ -273,7 +273,7 @@ func (c *Conn) send(typ, flags byte, fields func(field func(code byte, typ strin
 		}
 	}
 	if len(bm.fds) > 0 && !c.unixFD {
-		return 0, errors.New("d-bus: the connection can't pass file descriptors")
+		return 0, errors.New("dbus: the connection can't pass file descriptors")
 	}
 	h.Array(8, func() {
 		fields(field)
@@ -409,11 +409,11 @@ func (c *Conn) Read() (*Message, error) {
 	case 'B':
 		bo = binary.BigEndian
 	default:
-		return nil, fmt.Errorf("d-bus: bad endianness %q", fixed[0])
+		return nil, fmt.Errorf("dbus: bad endianness %q", fixed[0])
 	}
 	bodyLen, fieldsLen := bo.Uint32(fixed[4:]), bo.Uint32(fixed[12:])
 	if bodyLen > maxMessage || fieldsLen > maxMessage {
-		return nil, errors.New("d-bus: message too big")
+		return nil, errors.New("dbus: message too big")
 	}
 	pad := (8 - (16+fieldsLen)%8) % 8
 	rest := make([]byte, fieldsLen+pad+bodyLen)
@@ -452,7 +452,7 @@ func (c *Conn) Read() (*Message, error) {
 		case 9:
 			n, _ := v.(uint32)
 			if n > 253 {
-				return nil, errors.New("d-bus: too many file descriptors")
+				return nil, errors.New("dbus: too many file descriptors")
 			}
 			m.Files = c.fds.take(int(n))
 		}
@@ -484,7 +484,7 @@ type Decoder struct {
 
 func (d *Decoder) fail() {
 	if d.Err == nil {
-		d.Err = errors.New("d-bus: short or malformed message")
+		d.Err = errors.New("dbus: short or malformed message")
 	}
 	d.pos = len(d.b)
 }

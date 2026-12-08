@@ -18,6 +18,8 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "ice":
+		err = iceAgent(os.Args[2:])
 	case "turnserver":
 		err = turnServer(os.Args[2:])
 	default:

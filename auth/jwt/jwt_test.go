@@ -134,3 +134,60 @@ func TestMalformed(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestClaimNameCase checks that a member whose name differs from a
+// registered claim only in case cannot stand in for it. encoding/json
+// matches names case-insensitively (with Unicode folding, so "ſ" matches
+// "s" and the Kelvin sign matches "k"), so "EXP" would otherwise override
+// "exp" in both Token.Claims and the caller's struct.
+func TestClaimNameCase(t *testing.T) {
+	k := make([]byte, 32)
+	now := time.Unix(1_800_000_000, 0)
+	p := &Parser{Algorithms: []string{jose.HS256}, Key: k, Issuer: "good", Now: func() time.Time { return now }}
+	sign := func(payload string) string {
+		tok, err := jose.SignCompact([]byte(payload), jose.HS256, k, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	bad := []string{
+		`{"iss":"good","exp":1700000000,"EXP":1900000000}`,
+		`{"iss":"good","exp":1900000000,"Exp":1700000000}`,
+		`{"iss":"good","ISS":"evil"}`,
+		`{"Iss":"good"}`,
+		`{"iss":"good","aud":"a","AUD":"b"}`,
+		`{"iss":"good","nbf":1900000000,"nBf":1}`,
+		`{"iss":"good","iſs":"evil"}`,                   // U+017F folds to s
+		`{"iss":"good","sub":"a","SUB":"b"}`,            // shadowing sub
+		`{"iss":"good","jti":"a","JTI":"b"}`,            // shadowing jti
+		`{"iss":"good","iat":1800000000,"IAT":1}`,       // shadowing iat
+		`{"iss":"good","scope":"read","SCOPE":"admin"}`, // private claims fold together too
+		`{"iss":"good","\u212aid":"x","kid":"y"}`,       // Kelvin sign folds to k
+	}
+	for _, pl := range bad {
+		var dst struct {
+			Claims
+			Scope string `json:"scope"`
+		}
+		if tk, err := p.Parse(sign(pl), &dst); err == nil {
+			t.Errorf("accepted %s: claims %+v dst %+v", pl, tk.Claims, dst)
+		}
+		if _, err := ParseUnverified(sign(pl), &dst); err == nil {
+			t.Errorf("ParseUnverified accepted %s", pl)
+		}
+	}
+	// Names that only share a prefix, or other private claims, are fine.
+	ok := `{"iss":"good","exp":1900000000,"expires":"x","Scope":"r","http://example.com/EXP":1}`
+	var dst struct {
+		Claims
+		Scope string `json:"scope"`
+	}
+	tk, err := p.Parse(sign(ok), &dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.Claims.ExpiresAt.Unix() != 1900000000 || dst.ExpiresAt.Unix() != 1900000000 || dst.Scope != "r" {
+		t.Fatalf("%+v %+v", tk.Claims, dst)
+	}
+}

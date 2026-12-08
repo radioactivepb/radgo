@@ -32,7 +32,7 @@ ptys, Windows on real hardware, macOS unrun).
 | Branch | From | State |
 |---|---|---|
 | feat/cad | Print2CAD | merged 2026-12-08 (cad/drawing, cad/dxf, cad/cleanup, font/outlinetext, all experimental; cad/dwg was merged and then removed, see that section); reviewer notes under "cad packages from Print2CAD". |
-| feat/win32, feat/serial, feat/dbus, feat/sixel, feat/unicode-width, fix/mergecollinear-order | | content is on main; can be deleted. (radui-go: feat/windows and feat/xkb likewise.) feat/cad has been deleted from the server. |
+| (all others) | | deleted 2026-12-08 2:20 PM CST after checking each added nothing to main: feat/dbus, feat/serial, feat/sixel, feat/unicode-width, feat/win32, fix/mergecollinear-order here; feat/windows and feat/xkb in radui-go. No open PRs in either repo. radui-go has only main. |
 | feat/scan | Print2CAD | image/docscan, image/vectorize, text/ocr, all marked [wip]. Reviewed 2026-12-08 2:15 PM CST and NOT merged. To pass: tests for all three packages (there are none) checked against a reference or a corpus, Examples, a trained `text/ocr/model.bin` (the embedded file is empty, so Builtin cannot work), remove `image/vectorize/debug_tmp.go` (reads VDEBUG and prints to stdout), fix the Windows vet warning at text/ocr/windows.go:124 (unsafe.Pointer misuse), a doc comment on vectorize's String, and limits on image size for untrusted input. It contains nothing from cad/dwg. |
 
 **Goal of the next release.** MentorSoft (Mentor II Drive Software) and

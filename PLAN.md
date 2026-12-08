@@ -426,6 +426,43 @@ Deferred: WebSocket over HTTP/2 (RFC 8441) waits for net/http support.
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
 
+## Reviewer notes: step-1 milestone (2026-12-08 2:25 AM CST)
+
+Reviewed through d6bb573: app/update, crypto/minisign, compress/bsdiff,
+app/pack (close read), doc/markdown, doc/pdf MaxDecodeTotal, image/avif
+limits. Vet on six targets and tests pass; bsdiff, minisign and markdown
+fuzzed.
+
+Fixed by the reviewer:
+- app/update: the signature covers the manifest but not its URL, so a
+  key that signs several programs could have one program's manifest
+  served to another. Manifest.Name and Updater.Name bind them (optional).
+  Keys sharing a key ID are each tried.
+- compress/bsdiff: Patch refuses more than 1024 control entries in a row
+  that produce no output (a small bzip2 stream can hold billions).
+- doc/markdown: "* * * ... a" on one line was quadratic with a large
+  constant (60 KB took 93 s) and a paragraph of reference definitions
+  was copied once per definition. Both are in TestPathological.
+
+Checked with no findings: signature before parse, downgrade refusal,
+size and SHA-256 on every download and on patch output, archive
+extraction, temp files and the swap; minisign parsing and the global
+signature; bsdiff bounds and old-position arithmetic; app/pack (build
+tool, trusted input, resource paths kept local); Markdown SafeHTML
+against about 35 injection vectors; 50 000-deep nesting.
+
+Open for owners:
+- app/update: Apply trusts the staged file as Download left it. Fine
+  while the install directory is the user's own; document or re-hash if
+  an app stages now and applies much later.
+- app/update: legacy (non-prehashed) minisign signatures are accepted,
+  as minisign itself does. Consider refusing them for manifests.
+- doc/pdf: MaxDecodeTotal counts over the Reader's life, so a viewer
+  that rereads pages eventually fails with ErrDecodeBudget at the 16 GB
+  default. A per-call budget or a reset method would be kinder.
+- Not reviewed yet: web/css (4d7d5c1), archive/squashfs, and the backlog
+  in the security reviewer's notes below.
+
 ## Reviewer notes (round 2, stopped 2026-12-08 00:17 UTC)
 
 Checked on everything up to this commit: build, vet (linux amd64/386/arm64,

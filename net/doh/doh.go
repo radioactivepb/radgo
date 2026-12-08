@@ -400,7 +400,9 @@ func (c *streamConn) Write(p []byte) (int, error) {
 		if len(c.in) < 2+n {
 			break
 		}
-		msgs = append(msgs, append([]byte(nil), c.in[2:2+n]...))
+		if n >= 12 { // shorter than a DNS header: nothing to answer
+			msgs = append(msgs, append([]byte(nil), c.in[2:2+n]...))
+		}
 		c.in = c.in[2+n:]
 	}
 	dl := c.deadline

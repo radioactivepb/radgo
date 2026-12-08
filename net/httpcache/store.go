@@ -213,6 +213,15 @@ func (s *DiskStore) Get(key string) (*Meta, io.ReadCloser, error) {
 		s.Delete(key)
 		return nil, nil, ErrNotFound
 	}
+	// A file cut short (a crash before its data reached the disk) must not
+	// be served as a complete body.
+	pos, perr := f.Seek(0, io.SeekCurrent)
+	fi, serr := f.Stat()
+	if perr != nil || serr != nil || m.BodySize < 0 || fi.Size()-pos != m.BodySize {
+		f.Close()
+		s.Delete(key)
+		return nil, nil, ErrNotFound
+	}
 	now := time.Now()
 	os.Chtimes(p, now, now) // LRU by mtime
 	return m, f, nil

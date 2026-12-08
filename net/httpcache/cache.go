@@ -31,7 +31,7 @@ const (
 	ModeReload            // don't use the cache, but store the response
 	ModeNoCache           // always revalidate a stored response
 	ModeForceCache        // use a stored response however stale
-	ModeOnlyIfCached      // use a stored response or fail with 504
+	ModeOnlyIfCached      // use a stored response or fail with ErrOnlyIfCached
 )
 
 type modeKey struct{}
@@ -102,7 +102,10 @@ func Key(u *url.URL) string {
 	return c.String()
 }
 
-var errOnlyIfCached = errors.New("httpcache: only-if-cached and nothing stored")
+// ErrOnlyIfCached is returned by RoundTrip for an only-if-cached request
+// when nothing usable is stored (the Fetch Standard's network error; an
+// HTTP cache would answer 504).
+var ErrOnlyIfCached = errors.New("httpcache: only-if-cached and nothing stored")
 
 // RoundTrip implements http.RoundTripper.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -150,7 +153,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	if meta == nil {
 		if mode == ModeOnlyIfCached {
-			return nil, errOnlyIfCached
+			return nil, ErrOnlyIfCached
 		}
 		return t.fetch(req, key, nil, "fwd=miss")
 	}
@@ -343,7 +346,10 @@ func (t *Transport) serve(req *http.Request, m *Meta, body io.ReadCloser, age ti
 
 // storable reports whether a response may be stored (RFC 9111 3).
 func (t *Transport) storable(req *http.Request, resp *http.Response) bool {
-	if req.Method != "GET" || resp.StatusCode == 206 || resp.StatusCode < 200 {
+	// A 304 here answers a conditional request the caller made itself; it
+	// has no body, and storing it would answer later plain requests with
+	// 304 too.
+	if req.Method != "GET" || resp.StatusCode == 206 || resp.StatusCode == 304 || resp.StatusCode < 200 {
 		return false
 	}
 	cc := parseCacheControl(resp.Header)

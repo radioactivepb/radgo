@@ -303,3 +303,26 @@ func FuzzParseSetCookie(f *testing.F) {
 		j.CookieHeader(mustURL("https://www.example.com/x"), Context{})
 	})
 }
+
+func TestReviewEdgeCases(t *testing.T) {
+	// "Max-Age=-" is not a number: the attribute is ignored rather than
+	// read as "expire now".
+	if sc, ok := ParseSetCookie("a=b; Max-Age=-"); !ok || sc.HasMaxAge {
+		t.Errorf("Max-Age=-: %+v %v", sc, ok)
+	}
+	// "Domain=." is an empty domain: a host-only cookie, not a rejection.
+	j := New(nil)
+	u, _ := url.Parse("https://www.example.com/")
+	j.SetCookieHeaders(u, []string{"a=b; Domain=."}, Context{})
+	if cs := j.All(); len(cs) != 1 || !cs[0].HostOnly || cs[0].Domain != "www.example.com" {
+		t.Errorf("Domain=.: %+v", cs)
+	}
+	// IPv6 hosts compare case-insensitively.
+	j = New(nil)
+	u1, _ := url.Parse("http://[2001:DB8::1]:8080/")
+	u2, _ := url.Parse("http://[2001:db8::1]/")
+	j.SetCookieHeaders(u1, []string{"a=b"}, Context{})
+	if got := j.CookieHeader(u2, Context{}); got != "a=b" {
+		t.Errorf("IPv6 host case: got %q", got)
+	}
+}

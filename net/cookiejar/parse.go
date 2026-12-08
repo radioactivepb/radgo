@@ -40,7 +40,7 @@ type SetCookie struct {
 	HasMaxAge   bool
 	MaxAge      int64 // seconds; <= 0 means expire now
 	HasDomain   bool
-	Domain      string // leading dot removed, lower-cased
+	Domain      string // leading dot removed, lower-cased; "" means host-only
 	HasPath     bool
 	Path        string // only set when it starts with "/"
 	Secure      bool
@@ -97,6 +97,9 @@ func ParseSetCookie(v string) (sc SetCookie, ok bool) {
 			}
 		case "domain":
 			if value == "" {
+				// Ignored, as RFC 6265 and the http-state suite want.
+				// RFC 6265bis 5.6.3 lets an empty last Domain win instead
+				// (host-only); see PLAN.md.
 				continue
 			}
 			value = strings.TrimPrefix(value, ".")
@@ -131,7 +134,7 @@ func ParseSetCookie(v string) (sc SetCookie, ok bool) {
 }
 
 func parseMaxAge(v string) (int64, bool) {
-	if v == "" || !(v[0] == '-' || '0' <= v[0] && v[0] <= '9') {
+	if v == "" || v == "-" || !(v[0] == '-' || '0' <= v[0] && v[0] <= '9') {
 		return 0, false
 	}
 	for i := 1; i < len(v); i++ {

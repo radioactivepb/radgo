@@ -212,3 +212,15 @@ func TestLive(t *testing.T) {
 	recs, err := r.LookupHTTPS(context.Background(), "cloudflare.com")
 	t.Logf("example.com: %v; cloudflare.com HTTPS: %+v %v", ips, recs, err)
 }
+
+// A framed message shorter than a DNS header is dropped, not answered
+// (and must not panic while building a SERVFAIL).
+func TestStreamConnShortMessage(t *testing.T) {
+	c := &streamConn{r: &Resolver{URL: "http://127.0.0.1:1/"}, ctx: context.Background()}
+	if _, err := c.Write([]byte{0, 2, 0xab, 0xcd}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := c.Read(make([]byte, 16)); n != 0 || err != io.EOF {
+		t.Fatalf("Read = %d, %v", n, err)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -340,5 +341,59 @@ func TestDiskStore(t *testing.T) {
 	ds.mu.Unlock()
 	if size > 8<<10 {
 		t.Fatalf("disk store at %d bytes", size)
+	}
+}
+
+// A 304 that answers the caller's own conditional request must not be
+// stored: later plain requests would get a bodiless 304.
+func TestCallerConditionalNotStored(t *testing.T) {
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Header().Set("Cache-Control", "max-age=3600")
+		w.Header().Set("ETag", `"v1"`)
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		io.WriteString(w, "body")
+	}))
+	defer srv.Close()
+	c := &http.Client{Transport: &Transport{}}
+	req, _ := http.NewRequest("GET", srv.URL+"/x", nil)
+	req.Header.Set("If-None-Match", `"v1"`)
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotModified {
+		t.Fatalf("conditional request: status %d", resp.StatusCode)
+	}
+	resp, err = c.Get(srv.URL + "/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(b) != "body" {
+		t.Fatalf("plain request after a 304: status %d body %q", resp.StatusCode, b)
+	}
+}
+
+func TestDiskStoreTruncatedFile(t *testing.T) {
+	s := &DiskStore{Dir: t.TempDir()}
+	m := &Meta{URL: "k", Status: 200, Header: http.Header{}, BodySize: 10}
+	if err := s.Put("k", m, []byte("0123456789")); err != nil {
+		t.Fatal(err)
+	}
+	p := s.path("k")
+	fi, _ := os.Stat(p)
+	if err := os.Truncate(p, fi.Size()-3); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Get("k"); err != ErrNotFound {
+		t.Fatalf("truncated entry: err = %v, want ErrNotFound", err)
 	}
 }

@@ -279,15 +279,40 @@ intl/number lacks formatRange; no live HTTP/3 test in the sandbox (no UDP).
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
 
-## Reviewer notes (round 2, paused 2026-12-07)
+## Reviewer notes (round 2, stopped 2026-12-08 00:17 UTC)
 
-Checked on everything up to this commit: build, vet (amd64, 386, arm64,
-darwin), full tests, no cgo, no external deps, short fuzz runs of every
-decoder/parser with a fuzz target, input-sized allocations in the new
-decoders. Still to review when work resumes:
-- intl/collate (finished after this note; not reviewed yet).
-- font/shape: only mechanical checks and fuzzing so far; compare against
-  hb-shape over the installed fonts as was done for font/sfnt.
+Checked on everything up to this commit: build, vet (linux amd64/386/arm64,
+darwin, windows, freebsd), full tests, no cgo, no external deps, a short
+fuzz run of every fuzz target touched since the last pass, and
+input-sized allocations in the round-2 decoders.
+
+Close read done (high effort): net/doh, net/cookiejar, net/httpcache.
+Fixed there: a caller's own 304 was stored and then served to plain
+requests; truncated DiskStore files were served; a store into a full
+cookie jar cost milliseconds (public suffix lookup per cookie, full sort
+per store); "Domain=." rejected the cookie; "Max-Age=-" expired it; IPv6
+hosts compared case-sensitively; a short framed message panicked the
+NetResolver conn. ErrOnlyIfCached is now exported.
+
+Open decisions and known gaps in those three:
+- cookiejar ignores an empty Domain attribute (RFC 6265, http-state case
+  optional-domain0042). RFC 6265bis 5.6.3 and Chromium let an empty last
+  Domain win and make the cookie host-only. Pick one and adjust the test.
+- httpcache keys on the URL only: no partitioning by top-level site (a
+  browser needs it) and no keying on credentials; a 304 whose validator
+  differs from the stored one still updates the entry.
+- doh accepts http:// URLs (cleartext DNS if misconfigured), sends
+  non-ASCII names as raw bytes, and Query returns the cached *Message
+  shared between callers (treat it as read-only).
+
+Still to review:
+- Round 3 packages have only had the mechanical checks and fuzzing:
+  encoding/{yaml,toml,ini,sqlite}, storage/kv (crash safety not tested
+  by the reviewer), sys/{fswatch,dirs}, image/icc, font/color,
+  compress/ppmd, the zstd/brotli/lzma encoders, sevenzip writer,
+  intl/collate.
+- font/shape against hb-shape over the installed fonts, as was done for
+  font/sfnt.
 - image/webp against a reference decoder (none in the sandbox).
-- net/doh, net/httpcache, net/cookiejar, sys/portal: read for hostile
-  input; archive/zipx and compress/bcj have no fuzz target.
+- sys/portal: read for hostile input. archive/zipx and compress/bcj have
+  no fuzz target.

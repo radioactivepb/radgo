@@ -43,7 +43,8 @@ type Cookie struct {
 	Created      time.Time `json:"created"`
 	LastAccessed time.Time `json:"lastAccessed"`
 
-	seq uint64 // creation order, to break ties between equal Created times
+	seq  uint64 // creation order, to break ties between equal Created times
+	site string // registrable domain of Domain, cached for the per-site limit
 }
 
 // Context describes the request a cookie is set by or retrieved for. The
@@ -73,7 +74,8 @@ type Context struct {
 
 // Options configures a Jar. The zero value gives browser-like limits.
 type Options struct {
-	// MaxCookies bounds the whole jar. Default 3000.
+	// MaxCookies bounds the whole jar. Default 3000. Going over it evicts
+	// down to fifteen sixteenths of the limit.
 	MaxCookies int
 	// MaxPerSite bounds cookies per registrable domain. Default 180.
 	MaxPerSite int
@@ -131,7 +133,7 @@ func canonicalHost(host string) (string, bool) {
 		return strings.ToLower(host[1 : len(host)-1]), true
 	}
 	if net.ParseIP(host) != nil {
-		return host, true
+		return strings.ToLower(host), true // IPv6 hex digits
 	}
 	a, err := rurl.DomainToASCII(host, false)
 	if err != nil || a == "" {
@@ -147,7 +149,7 @@ func canonicalDomain(d string) (string, bool) {
 		return "", false
 	}
 	if net.ParseIP(d) != nil {
-		return d, true
+		return strings.ToLower(d), true
 	}
 	a, err := rurl.DomainToASCII(d, false)
 	if err != nil || a == "" {
@@ -300,7 +302,7 @@ func (j *Jar) store(u *url.URL, sc SetCookie, ctx Context) {
 	}
 
 	domain := ""
-	if sc.HasDomain {
+	if sc.HasDomain && sc.Domain != "" {
 		d, ok := canonicalDomain(sc.Domain)
 		if !ok {
 			return
@@ -390,6 +392,7 @@ func (j *Jar) store(u *url.URL, sc SetCookie, ctx Context) {
 	if c.Persistent && !c.Expires.After(now) {
 		return // expired: the delete above was the point
 	}
+	c.site = site(c.Domain)
 	j.cookies[k] = c
 	j.evictLocked(now, c)
 }
@@ -412,10 +415,11 @@ func (j *Jar) evictLocked(now time.Time, just *Cookie) {
 			delete(j.cookies, k)
 		}
 	}
-	s := site(just.Domain)
+	// The site of every cookie is cached: a public suffix lookup per stored
+	// cookie on every Set-Cookie made a full jar cost milliseconds per store.
 	var same []key
-	for k := range j.cookies {
-		if site(k.domain) == s {
+	for k, c := range j.cookies {
+		if c.site == just.site {
 			same = append(same, k)
 		}
 	}
@@ -427,7 +431,9 @@ func (j *Jar) evictLocked(now time.Time, just *Cookie) {
 		for k := range j.cookies {
 			all = append(all, k)
 		}
-		j.evictOldest(all, len(j.cookies)-j.opt.MaxCookies, just)
+		// Evict a batch (one sixteenth below the limit), so that a full
+		// jar is sorted once in a while and not on every store.
+		j.evictOldest(all, len(j.cookies)-j.opt.MaxCookies+j.opt.MaxCookies/16, just)
 	}
 }
 
@@ -658,6 +664,7 @@ func (j *Jar) Load(r io.Reader) error {
 		cp := c
 		j.seq++
 		cp.seq = j.seq
+		cp.site = site(cp.Domain)
 		j.cookies[key{c.Name, c.Domain, c.Path, c.Partition, c.HostOnly}] = &cp
 	}
 	if len(j.cookies) > j.opt.MaxCookies {

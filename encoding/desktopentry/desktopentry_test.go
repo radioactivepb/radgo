@@ -1,12 +1,14 @@
 package desktopentry
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const sample = `# A comment
@@ -126,5 +128,82 @@ func FuzzParse(f *testing.F) {
 		if string(again.Bytes()) != string(file.Bytes()) {
 			t.Fatal("not stable")
 		}
+	})
+}
+
+// TestEntryLinear checks that Entry is not quadratic in the number of
+// keys or actions: a hostile 1 MB file used to take minutes.
+func TestEntryLinear(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("[Desktop Entry]\nActions=")
+	const n = 40000
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "a%d;a%d;", i, i)
+	}
+	b.WriteString("\n")
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "K%d=v\n", i)
+	}
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "[Desktop Action a%d]\nName=x\n", i)
+	}
+	f, err := ParseBytes([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	e := f.Entry()
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("Entry took %v", d)
+	}
+	if len(e.Extra) != n || len(e.Actions) != n || e.Extra["K7"] != "v" || e.Actions[7].Name != "x" {
+		t.Fatalf("got %d extra, %d actions", len(e.Extra), len(e.Actions))
+	}
+}
+
+// TestQuoteArgsPercent checks that literal arguments with percent signs
+// survive Expand instead of being read as field codes.
+func TestQuoteArgsPercent(t *testing.T) {
+	lit := []string{"/opt/50%f off/app", "--url=http://x/a%20b", "%U", "100%"}
+	exec := QuoteArgs(lit) + " %U"
+	got, err := Expand(exec, []string{"/t1", "/t2"}, "", "", "")
+	want := append(append([]string{}, lit...), "/t1", "/t2")
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Expand(%q) = %q, %v; want %q", exec, got, err, want)
+	}
+	// And through a written file.
+	e := Entry{Name: "x", Exec: exec}
+	f, _ := ParseBytes(e.File().Bytes())
+	if got, err := Expand(f.Entry().Exec, []string{"/t1", "/t2"}, "", "", ""); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("via file: %q, %v", got, err)
+	}
+}
+
+// TestExpandDeprecated checks that an argument made only of deprecated
+// field codes is removed, as the specification says, not left empty.
+func TestExpandDeprecated(t *testing.T) {
+	got, err := Expand(`app %d %D%n -x %m ""`, nil, "", "", "")
+	want := []string{"app", "-x", ""}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Expand = %q, %v; want %q", got, err, want)
+	}
+}
+
+func FuzzExec(f *testing.F) {
+	f.Add(`app "a b" %F --x=%c 100%% "q \" \\ \$"`)
+	f.Fuzz(func(t *testing.T, s string) {
+		args, err := SplitExec(s)
+		if err != nil {
+			return
+		}
+		back, err := SplitExec(QuoteExec(args))
+		if err != nil || !reflect.DeepEqual(back, args) && len(args) > 0 {
+			t.Fatalf("QuoteExec(%q) = %q -> %q, %v", args, QuoteExec(args), back, err)
+		}
+		lit, err := Expand(QuoteArgs(args), []string{"/t"}, "i", "n", "/k")
+		if err != nil || !reflect.DeepEqual(lit, args) && len(args) > 0 {
+			t.Fatalf("QuoteArgs(%q) expands to %q, %v", args, lit, err)
+		}
+		Expand(s, []string{"/a", "-b"}, "i", "n", "/k")
 	})
 }

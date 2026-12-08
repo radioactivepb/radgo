@@ -50,18 +50,28 @@ names runs.
 **Waiting board (cross-project; the Library Manager keeps it current and
 sends it to the lead project manager and the MentorSoft and Print2CAD
 project managers on every change).
-Updated 2026-12-08 3:10 PM CST. MentorSoft v3.2.0 passed Josh's real-Windows test (radlib-go v0.3.1, radui-go v0.2.1), 3:07 PM CST.**
+Updated 2026-12-08 5:20 PM CST. Tagged: radlib-go v0.3.3 (995dca6), radui-go v0.2.2.**
 
 | Who | Waits on | For |
 |---|---|---|
-| Print2CAD | Library Manager | v0.3.3 tag (PR #7 and #6 are on main, 2026-12-08 4:10 PM CST) |
-| Library Manager | builders, reviewers | outlinetext budget, radui v0.2.2 review, radlib v0.3.2 review |
-| Library Manager | Print2CAD | test of the Recognize budget API once on main |
-| Library Manager | Josh | Windows run of the v0.3.2 app/update test exe; DWG calibration file check (coming) |
+| Library Manager | lead PM | yes for radlib v0.3.4 at f072673 (security web+sys, websocket/oidc, Print2CAD parser fixes, unicode SB8/LineLevels/plural fixes); yes for radui v0.2.3 at 11511c2 (now or after the Mac run) |
+| MentorSoft | Library Manager | v0.3.4 (dbus fixes), radui v0.2.3; later v0.3.5 (Windows serial/win32 memory safety, rv/mentorsoft-sys) |
+| MentorSoft | MentorSoft | treat io.EOF from a real port as "port lost" (internal/ansi/client.go:256) before repinning to the serial release |
+| Print2CAD | Print2CAD | PR #9 fixes per review comment (false counters in notched glyphs when rounded; touching neighbours); not in v0.3.4 |
+| Library Manager | builders | rv/mentorsoft-sys review follow-ups (Drain bound, port-lost error, Windows checklist); Unicode 18 release-note paragraph (au/unicode-intl, reviewed: merge after it) |
+| Library Manager | reviewers | rv/fonts |
+| Library Manager | Josh | DWG calibration check; Windows run of the v0.3.2 app/update test exe; Print2CAD 0.2.3-test2; Mac run of radui ⌘W; Windows serial checklist for rv/mentorsoft-sys (when final) |
 
 **app/update on Windows (PM decision, 2026-12-08 3:40 PM CST).** Unverified:
 no app adopts app/update on Windows until Josh's run of its test binary
 (`go test -c` for windows/amd64, attached to the v0.3.2 release) passes.
+
+**Review then merge (lead PM rule, both repos, restated 2026-12-08 4:55 PM CST).**
+Every code change goes to a branch, gets an independent review, then the
+Library Manager merges it. Builders never push code to main; only PLAN.md
+updates go straight to main. Exception logged: radui-go d50bd17 and c6193ff
+(v0.2.3 shortcuts, macOS ⌘W) went to main before review. Their review must
+pass, or its fixes must land, before any v0.2.3 tag.
 
 **Release checklist (every tag in either repo).** After pushing a tag and
 its Gitea release: tell the lead PM in one line the version and whether it
@@ -785,6 +795,141 @@ TestDrainWatch):
   path that takes c.mu; Call's final select picks at random when the
   reply and ctx.Done are both ready.
 
+## Reviewer notes: v0.3.4 security merge (2026-12-08 4:49 PM CST)
+
+Independent review of sec/round4-web (a2a41dc, ba875af) and
+sec/round4-sys (3707323..6f60154), both merged with --no-ff onto main
+at 9715c35 (after fix/websocket-oidc): a52e3e3 (web) and 8d9a6d1
+(sys). Every fix's test was rerun with the fix
+reverted and fails (TestQueueBounded and TestExpandDeprecated checked by
+reverting at the tip; 2759b8b's test lives in 0407737). On the merge:
+gofmt clean (only text/highlight/testdata/sample.go, as before), go vet
+on linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64,
+go test ./..., -race and GOARCH=386 on the touched packages and
+sys/portal: pass. Under a load average of 25 (other sessions' test
+runs) three wall-clock limits were missed: doc/markdown TestPathological
+and encoding/yaml TestAliasBomb (untouched, nothing here in their deps)
+and, under -race only, sys/dbus TestDecodeBudget's 2 s limit for a
+refused message (2.1 s and 2.8 s). All pass rerun; TestDecodeBudget's
+limit is tight for -race on a busy host.
+
+Checked beyond the branch tests:
+- oauth2: chains self->other->self->self and self->self->self (302 and
+  307) through http.Client, with a cloning RoundTripper above
+  Transport: token on the same-origin hops only, never after leaving.
+  net/http, http2, net/http3 and net/httpcache all set resp.Request to
+  the request they were given, so the chain stays readable.
+- jwt: foldName matches Go 1.24's encoding/json foldName exactly.
+  Claim sets in the shape of Google, Azure AD v1/v2, Keycloak, Cognito,
+  Auth0, Okta, GitHub Actions OIDC, Kubernetes and ADFS tokens parse.
+- dbus sender check: the portal calls only org.freedesktop.portal.Desktop
+  (well-known, any sender accepted); Request.Close is CallNoReply;
+  Response signals go through the followed-owner Match, and its
+  GetNameOwner now has to come from the bus. sys/portal's fake portal on
+  dbus-daemon passes. radui-go a11y uses dbus.Conn, not Client.
+- MentorSoft (26e2220, radui-go v0.2.2 and with radui-go main) and
+  radui-go (5ba61b4) build, vet and pass against the merge with a
+  scratch replace; both cross-build for windows/amd64 and darwin/arm64.
+  radui-go's Wayland and pyatspi e2e tests skip here. Notes' App.ID
+  win.radon.Notes passes the new ID check.
+
+Open (not blocking):
+- sys/dbus: replies to calls to well-known names are still taken from
+  any sender (documented on Call). When the name is followed (the portal
+  always is), the Client knows its owner and could require it.
+- sys/dbus: descriptors sent with a handled call or a good reply but not
+  referenced by its values stay open until the *os.File is collected.
+- sys/dbus Client.Call holds c.mu across the socket send, so a blocked
+  write stalls every other caller and the reader (which takes c.mu for
+  each reply and signal). Medium-low: needs a bus that stops reading.
+- sys/dbus Client.Call's final select picks at random when the reply and
+  ctx.Done are both ready: the reply (and its descriptors, until GC) is
+  dropped and ctx.Err returned for a call that completed. Low.
+- auth/jwt members() and auth/oidc checkClaimNames (39715ea, merged in
+  9715c35 before this merge) are two copies of one rule; move them into
+  one internal package later (not done here).
+
+## Reviewer notes: Print2CAD parsers (2026-12-08 5:05 PM CST)
+
+Scope: `image/exif`, `image/jpegmeta`, `text/textenc` as used on data from
+untrusted PDFs. Branch `rv/p2c-parsers`, not merged. Each fix has a test
+that failed before it.
+
+**Fixed**
+
+- High, `image/jpegmeta` Decode (jpegmeta.go, Decode): `image/jpeg`
+  allocates the whole image from the frame header. A 40-byte file with a
+  65535 x 65535 frame killed the process with an unrecoverable
+  `fatal error: out of memory` (6 GB request) on amd64 and panicked in
+  `image.NewYCbCr` on 386. `Decode` now returns `ErrTooLarge` (with the Info)
+  over `DefaultMaxPixels` (2^26); `DecodeMax` takes another limit. Test
+  `TestDecodeTooLarge`. Commit 6a9a4ee. Callers that wanted bigger scans
+  than 67 Mpx need `DecodeMax`.
+- Medium, `image/exif` memory (exif.go, `maxTotal`): the 16 MB limit counted
+  file bytes but BYTE values are held as int64; 16 tags pointing at one
+  1 MiB region allocated 635 MiB. The limit counts held bytes now
+  (`heldSize`); slices are allocated once. `TestDecodedBudget`. b3af927.
+- Medium, `image/exif` CPU (exif.go, `ifd`): skipped entries (bad type, too
+  large) were free, so 4000 pointer tags into a 0xFF region made Parse
+  visit 4000 x 65,000 entries, 3.2 s from an 800 KB file. `maxEntries`
+  (65,536 looked at in total) bounds it. `TestEntryBudget`. b3af927.
+- Medium, `text/textenc` Lookup (textenc.go, Lookup): `strings.ToLower`
+  folds U+212A (Kelvin sign) to k and U+0130 to i, so `"\u212Aoi8-r"` found
+  KOI8-R and `"\u0130so-8859-2"` found ISO-8859-2. The standard says ASCII
+  case-insensitive. `TestLookupASCIIOnly`. 6bf0314.
+- Docs, README Testing rows for textenc, exif and jpegmeta claimed checks
+  that are not in the repository (780,000 strings against WebKit; ICC "in
+  order" was untested; "index files" were not read by any test). The rows
+  now say what the tests do, and the tests exist: `testdata/indexes.json`
+  is the standard's file (whatwg/encoding main, fetched 2026-12-08) and
+  `index_test.go` checks it. The WebKit comparison may have been done once
+  but cannot be reproduced from the repo; if its harness is committed the
+  row can say so again.
+
+**Checked, no fault found**
+
+- exif: every offset and size check is done in uint64 or against `len(b)`,
+  so 386 is safe; IFD chains cannot loop (`seen`), recursion depth is at
+  most 3 (IFD0, Exif or GPS, Interop), tags 4096, value 1 MiB; the Orient
+  mappings match Pillow's golden order.
+- jpegmeta: segment length is at most 65,533 bytes per allocation; only the
+  first EXIF, XMP and frame header are kept; ICC chunk count at most 255 so
+  at most 16 MB; the precedence of the `<<`, `|` and `-` in the length is
+  right. Frame flags (progressive, lossless, arithmetic) are right for all
+  SOF numbers.
+- textenc: tables regenerated from the standard's indexes.json by `gen.go`
+  are byte-identical to `data/*.bin` and `labels.go`. Every pointer of all
+  multi-byte indexes decodes and every code point encodes as the standard
+  says (Big5 last-pointer set and pointer floor, Shift_JIS pointer
+  exclusion, GBK 0x80, E5E5, ISO-2022-JP state changes and the "prepend"
+  cases, all 1,237,576 gb18030 four-byte pointers). Each handler was read
+  against the standard's step list, including where a byte is prepended
+  after an error (ASCII trail bytes, gb18030 three-byte cases, UTF-16
+  surrogates, ISO-2022-JP escape and trail states) and the UTF-8 boundaries.
+  `golang.org/x/text` v0.44 (scratch module, not in the repo) is NOT a
+  usable oracle: it differs from the standard in error replacement (it
+  swallows or doubles bytes), in ISO-8859-x C1 mapping and in gb18030
+  (U+1E3F, U+9FB4..), where this package follows the standard.
+- Fuzz, 60 s each, no failures: exif FuzzParse, jpegmeta FuzzParse,
+  textenc FuzzDecode. Added and run 40-60 s: exif FuzzOrient, jpegmeta
+  FuzzDecode, textenc FuzzEncode and FuzzLookup.
+
+**Open (not fixed)**
+
+- `jpegmeta.Decode` reads all of r into memory (`io.ReadAll`); documented
+  now, callers must bound r. `Parse` through a non-ByteReader wraps r in
+  bufio and may read up to 4 KiB past the metadata.
+- jpegmeta treats a second SOI (FFD8) mid-stream as a segment with a
+  length and accepts a frame header with 0 components; image/jpeg rejects
+  these later, so only `Parse` callers see it.
+- exif `Tag.Raw` aliases the input buffer (also `Info.EXIF`, `Info.XMP`):
+  keeping a tag keeps the whole segment alive, and changing the input
+  changes the tag.
+- textenc decoders take a global mutex per multi-byte character in
+  `getIndex`: correct, but slow under many goroutines.
+- Orient copies the image twice (an NRGBA copy of the source, then the
+  result); it works for any size the caller already holds.
+
 ## Reviewer notes: v0.3.2 (2026-12-08, US Central time)
 
 Reviewed v0.3.1..b2ec235 (c7dede3, 828082d, d397b26, f805248, 52fae4f,
@@ -1342,6 +1487,142 @@ DPoP, PAR, token exchange, signed/encrypted UserInfo, FIDO MDS3 metadata,
 android-safetynet and ECDAA attestation, Ed448/X448/ES256K (no stdlib curve),
 CBOR differential against cbor2 (appendix A and fuzzing cover it).
 
+## Security reviewer notes: round 4 web and auth (2026-12-08 4:05 PM CST, branch sec/round4-web)
+
+Scope was cut by the lead PM mid-review to packages apps use: only the
+auth/oauth2 and auth/jwt fixes were finished. Branch sec/round4-web (from
+main at fb9ef04; not merged, v0.3.3 is frozen). gofmt, go vet on linux
+amd64/386/arm64, darwin/arm64, windows/amd64, go test -race and
+GOARCH=386 on auth/...: pass.
+
+Fixed (each with a test that fails before the fix):
+- auth/oauth2 (a2a41dc): Transport added the token on every hop of an
+  http.Client redirect, so a redirect to another host got it. The token
+  now goes only while every hop has the original scheme, host and port
+  (chain read from Request.Response); once a chain leaves the origin, a
+  hop back stays tokenless. Stricter than net/http, which also allows
+  subdomains for a caller-set Authorization. TestTransportRedirectHost,
+  TestSameOrigin.
+- auth/jwt (ba875af): encoding/json matches claim names
+  case-insensitively with Unicode folding, so {"exp": past, "EXP": future}
+  verified an expired token, and "Iss", "AUD", "iſs" stood in for
+  registered claims in Token.Claims and the caller's struct. Parse and
+  ParseUnverified now reject a name that folds to a registered claim
+  without being it, and two names that fold together (private claims
+  too, such as "scope"/"SCOPE"). Behaviour change: a token holding a
+  private claim literally named "EXP" is now refused. TestClaimNameCase.
+
+Read, not fixed (open):
+- net/websocket (close-read of server.go, deflate.go, websocket.go; no
+  fuzzing, Autobahn not rerun): CloseTimeout's drain loop
+  (websocket.go:575-591) calls nextFrameMessage repeatedly without
+  reading the data message it returns, so a data message that arrives
+  while waiting for the peer's close is parsed as frame headers. When the
+  timeout fires, readMu is unlocked while the drain goroutine may still
+  touch c.reader/c.br (data race with a later reader); it should shut
+  down, wait for the goroutine, then unlock. FuzzRead covers only the
+  client side (unmasked frames); a server-side fuzz target (masked,
+  newConn client=false, with and without takeover) is missing. Checked
+  and fine: decompressed size is counted against MaxMessageSize per Read
+  (flate output per Read is bounded, so a bomb stops at about the limit),
+  control frame checks, RSV1 rules, UTF-8 across fragments, SameOrigin
+  (Origin "null" refused), 101 header injection filtered.
+- auth/oidc: Verify decodes idClaims with plain json.Unmarshal
+  (oidc.go:351), so the same case-folding shadowing as jwt applies
+  ("NONCE", "Aud", "EXP") and duplicate names are not rejected. The
+  CheckNonce-is-separate design note still stands (no Verifier.Nonce yet).
+- Not started: net/sse, web/html (fuzz not run), websocket fuzzing,
+  and the older unread list below (stun, turn, mdns, ice, rtp, rtcp).
+
+## Security reviewer notes: round 4 sys (branch sec/round4-sys, 2026-12-08 4:20 PM CST)
+
+Branch sec/round4-sys from main at fb9ef04, not merged (v0.3.3 is frozen;
+the Library Manager decides). Scope: encoding/desktopentry, sys/dbus
+(client.go, dbus.go, value.go), app/pack, crypto/blake2b, crypto/scrypt,
+crypto/minisign, compress/bsdiff. Close-read and probed with hostile
+input; fuzzed 40 to 60 s each, clean after the fixes: desktopentry
+FuzzParse and new FuzzExec, dbus FuzzValue and new FuzzRead, bsdiff
+FuzzPatch, minisign FuzzParse. minisign 0.11 installed for TestCLI
+(passes, encrypted keys both ways).
+
+Fixed, each with a test that fails before:
+- desktopentry (3707323): Entry was quadratic (Get per extra key, Group
+  per action): 560 KB took 6.5 s. Now linear; repeated action IDs once.
+- desktopentry (0d6455d): new QuoteArgs. QuoteExec passes field codes
+  through, and app/pack, sys/assoc and sys/autostart used it for literal
+  paths and arguments, so "/opt/50%f/app" got the opened file spliced in
+  and "%20" in an autostart URL failed to launch. The three now use
+  QuoteArgs + " %U". Expand removes an argument made only of deprecated
+  codes (it left ""), and its doc warns that a target starting with "-"
+  can still be read as an option. Each target is one argument, no shell.
+- sys/dbus (d0fd391): string and array lengths of 2^31 and more panicked
+  on 32-bit (int overflow before the bounds check), headers included,
+  which killed the Client's reader and the process.
+- sys/dbus (d23f997): replies were matched on reply serial only, and the
+  session bus passes unrequested replies, so any peer could answer a
+  pending call, including GetNameOwner (which decides whose signals a
+  well-known Match trusts). Replies to unique names must come from that
+  name or be a bus error; replies to the bus from the bus. Calls to
+  well-known names can't be checked (owner unknown at reply time); Call's
+  doc says so.
+- sys/dbus (5c825fd): descriptors of messages handed to no one (unknown
+  object/method/signature, Peer, Introspect, Properties, late or
+  unrequested replies, error replies, unmatched signals) leaked: 140
+  calls left 140 fds open.
+- sys/dbus (7c8e40e): a 1 MB array of structs nested 32 deep (valid,
+  dbus-daemon passes it) decoded to 4 M values, ~170 MB and 0.6 s; 63
+  deep 340 MB. Decoders now refuse more than 2 values per byte + 256.
+- sys/dbus (9eef629): the dispatch queue was unbounded; past 64 MB of
+  waiting messages calls get LimitsExceeded and signals are dropped. New
+  ErrNameLimitsExceeded.
+- app/pack (2beb134): modes came from the umask; under 077 the AppImage
+  tree was 0600/0700 owned by root in SquashFS. Now exactly 0644/0755.
+- app/pack (2759b8b, test in 0407737): a runtime whose .upd_info lies
+  outside the file panicked AppImage.
+- app/pack (0407737): App.ID (used in file names) is now checked as a
+  reverse-DNS name ("../../x" wrote outside the AppDir); App.Name also
+  refuses '\' (a separator on Windows, where Bundle RemoveAlls it).
+- crypto/minisign (6f60154): a secret key whose public half is not its
+  seed's is refused (an unencrypted zero-checksum key had no check;
+  signing under two public halves leaks the scalar). ParsePrivateKey and
+  scrypt.Key docs state the cost limits.
+
+API changes (additions only): desktopentry.QuoteArgs (with Example),
+dbus.ErrNameLimitsExceeded. Behaviour changes: pack.App.check refuses
+IDs that are not reverse-DNS and Names with '\'; Client.Call ignores
+replies from the wrong sender; ParsePrivateKey refuses mismatched keys.
+
+Checked, no change needed: blake2b (RFC 7693 vector, Python hashlib
+keyed and unkeyed for 1 to 64-byte digests, uneven writes); scrypt
+(RFC 7914 vectors including N=2^20, OpenSSL via hashlib, parameter
+limits keep memory under 2 GiB and refuse r·p ≥ 2^30, 32-bit overflow
+of the products ruled out); minisign pickParams matches libsodium's,
+checksum compare is constant time, hostile ops/mem cap at 1 GiB and
+p ≤ 16 (16x minisign's time); ParsePublicKey/ParseSignature length and
+prefix checks; bsdiff parseHeader bounds, control entries checked
+against newSize, oldPos overflow (probed with ±MaxInt64 offsets on amd64
+and 386) cannot index out of range, empty-entry runs capped; Match rule
+quoting; NameOwnerChanged only from the bus; app/pack runs nothing
+(no shell-outs), Resources keys use filepath.IsLocal, Universal checks
+the 4 GiB limit. The sys/dbus test-only races noted below were already
+fixed on main (3372469); 30 runs of go test -race ./sys/dbus are clean.
+
+Open:
+- bsdiff: Patch costs up to 24 bytes of control stream per output byte,
+  so a small patch with a large declared NewSize costs CPU in bzip2;
+  callers must cap NewSize (app/update does).
+- minisign: a hostile encrypted secret key can still cost 1 GiB and
+  about 16x minisign's normal decrypt time; secret keys are trusted input.
+- sys/dbus: a Read error (any malformed message) closes the Client; the
+  bus validates messages, so only a broken bus or peer-to-peer use hits
+  it. fdQueue attributes descriptors by arrival order and trusts the
+  bus's UNIX_FDS count. Introspection XML uses %q for local names.
+- desktopentry: Parse is bounded per line (1 MiB) but not in lines;
+  callers read files whole (sys/assoc). Field codes in quoted arguments
+  are expanded (the spec leaves it undefined).
+- Not covered here: app/update close read, net/websocket, net/sse,
+  web/html and auth/* (another reviewer), and the rest of the list below.
+
 ## Security and protocol reviewer notes (parked 2026-12-08 01:55 AM CST)
 
 Reviewed through 875d260. The single remaining reviewer takes these over.
@@ -1359,7 +1640,9 @@ byte budget (20,000 references to one 100 KB blob used to decode to
 round-trip.
 
 Not reviewed yet: net/stun, turn, mdns, ice, rtp, rtcp beyond fuzzing;
-encoding/desktopentry Exec quoting; sys/dbus client.go; net/websocket server
+(desktopentry Exec quoting, sys/dbus client.go, blake2b, scrypt,
+minisign, bsdiff and app/pack: reviewed on sec/round4-sys, see the
+section above); net/websocket server
 (Upgrader, context takeover; fuzz not run), net/sse, web/html (fuzz not run);
 crypto/blake2b, scrypt, minisign and compress/bsdiff (4e5c4ee); app/update
 (landed d4a0dd0, needs a high-effort close read: update.go Check/verify/keys,
@@ -1378,8 +1661,10 @@ Design notes for the workers, not fixed:
 - net/dtls vs net/srtp: duplicate profile types need a conversion; a DTLS
   client must check ConnectionState.SRTPProtectionProfile != 0 itself;
   fragment reassembly can hold about 4.4 MB per connection before auth.
-- auth/oauth2: Transport adds the token on cross-host redirects.
-- auth/jwt: claim names decode case-insensitively (encoding/json).
+- auth/oauth2: Transport adds the token on cross-host redirects (fixed
+  on sec/round4-web, a2a41dc).
+- auth/jwt: claim names decode case-insensitively (encoding/json) (fixed
+  on sec/round4-web, ba875af; auth/oidc fixed in 39715ea).
 - auth/webauthn: fido-u2f does not check the AAGUID is zero.
 - internal/interop/pion is a separate test-only module with external deps
   (the main go.mod is clean). Build it to a temp dir and run with RADLIB_PION;
@@ -1505,6 +1790,33 @@ tests it, and Josh checks it on Windows before any tag.
 does not reach a new session. Josh uploads the PDF into the DWG writer
 session (and again into the reviewer session) once it is started.
 
+## Security reviewer notes: websocket and oidc (2026-12-08, branch fix/websocket-oidc)
+
+Round 4 web and auth, two findings fixed (the main-based branch; the
+fuller round 4 notes are on sec/round4-web, not merged).
+- net/websocket CloseTimeout: the wait for the peer's close frame did not
+  read the body of a data message that arrived while closing, so the body
+  was parsed as frame headers; it now discards the payload. On timeout it
+  now shuts the connection down and waits for the reading goroutine before
+  releasing readMu (it used to unlock while the goroutine still read, a
+  race with the next reader). Review follow-up: Close after a partial
+  NextReader read now first discards the rest of that message (helper
+  finishReaderLocked, shared with NextReader); the join after a timeout is
+  bounded (250 ms) and the drain goroutine releases readMu itself, so a
+  Close that does not interrupt Read, or a blocked ping handler, cannot
+  hang CloseTimeout (documented on it). TestCloseWithDataMessageInFlight,
+  TestCloseWithPartiallyReadMessage, TestCloseTimeoutSilentPeer (counts
+  reads in flight; fails without the join), TestCloseTimeoutUninterruptibleRead.
+- auth/oidc Verify: claims were decoded with plain json.Unmarshal, so
+  "NONCE", "EXP" and the like shadowed the registered claims and duplicate
+  names passed. Verify now rejects duplicates, names that differ only in
+  case from each other, and names that differ only in case from a claim it
+  reads (the rule of auth/jwt ba875af). The helper is a small private
+  copy in oidc (jwt's is unexported; sharing it would need a new package
+  and jwt's fix is not on main yet): fold them into one internal package
+  when sec/round4-web merges. TestVerifyRejectsAmbiguousClaimNames (also
+  U+017F folds of sub and iss, and a U+212A pair; no known claim contains k).
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 - **Keep / freeze lists** below are approved. Frozen means correctness and
@@ -1522,6 +1834,9 @@ session (and again into the reviewer session) once it is started.
     auth/{oidc,webauthn}; crypto/{ocsp,pkcs12}; script/js/ast.
 - **Remove in v0.4.0** (API removal, separate PR, in the release notes):
   net/ntlm, crypto/md4, net/bloburl.
+- **GPU renderer (radui-go, PM decision 2026-12-08 4:45 PM CST):** out of
+  scope; no app needs it. Deferred: revisit only if MentorSoft or another
+  app hits a measured rendering bottleneck.
 - **No new package and no new feature in an unused package** unless
   MentorSoft, Print2CAD or a named upcoming app needs it. Proposals go to the
   lead PM.

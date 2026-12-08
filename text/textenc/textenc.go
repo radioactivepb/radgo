@@ -88,7 +88,21 @@ func init() {
 // Lookup implements "get an encoding": it returns the encoding for label
 // (ASCII case-insensitive, surrounding whitespace ignored), or nil.
 func Lookup(label string) *Encoding {
-	label = strings.ToLower(strings.Trim(label, "\t\n\f\r "))
+	label = strings.Trim(label, "\t\n\f\r ")
+	// ASCII lowercase only: strings.ToLower would also fold U+212A (Kelvin
+	// sign) to "k" and U+0130 to "i", so "\u212Aoi8-r" would find KOI8-R.
+	var lower []byte
+	for i := 0; i < len(label); i++ {
+		if c := label[i]; c >= 'A' && c <= 'Z' {
+			if lower == nil {
+				lower = []byte(label)
+			}
+			lower[i] = c + 'a' - 'A'
+		}
+	}
+	if lower != nil {
+		label = string(lower)
+	}
 	if n, ok := labels[label]; ok {
 		return byName[n]
 	}

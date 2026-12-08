@@ -58,3 +58,19 @@ func TestXDG(t *testing.T) {
 		t.Error("system entry removed")
 	}
 }
+
+// TestXDGPercent checks that a percent sign in an argument is written as
+// "%%", so the launcher does not read it as a field code.
+func TestXDGPercent(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("XDG_CONFIG_DIRS", filepath.Join(home, "etc"))
+	if err := Enable(context.Background(), App{ID: "org.example.App", Exec: []string{"/opt/ex"}, Args: []string{"--open=a%20b", "%k"}}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(home, ".config/autostart/org.example.App.desktop"))
+	if !strings.Contains(string(b), "Exec=/opt/ex --open=a%%20b %%k\n") {
+		t.Errorf("entry:\n%s", b)
+	}
+}

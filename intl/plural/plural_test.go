@@ -77,13 +77,14 @@ func TestAgainstICU(t *testing.T) {
 	defer f.Close()
 	zr, _ := gzip.NewReader(f)
 	sc := bufio.NewScanner(zr)
-	n, bad := 0, 0
+	n, bad, skipped := 0, 0, 0
 	for sc.Scan() {
 		p := strings.Split(sc.Text(), "\t")
 		if len(p) != 4 {
 			continue
 		}
 		if p[0] == "und" {
+			skipped++
 			continue // ICU resolves "und" to the default locale
 		}
 		rs := Cardinal(p[0])
@@ -98,7 +99,7 @@ func TestAgainstICU(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d cases, %d mismatches", n, bad)
+	t.Logf("%d cases, %d mismatches, %d skipped (und)", n, bad, skipped)
 }
 
 func TestOperands(t *testing.T) {
@@ -150,5 +151,22 @@ func TestRangeAndCategories(t *testing.T) {
 	}
 	if Cardinal("en-GB").SelectString("1") != One || Cardinal("xx-unknown").SelectString("1") != Other {
 		t.Error("fallback")
+	}
+}
+
+// TestLocaleForms checks that case and deprecated language codes find the
+// rules of the canonical locale, as Intl.PluralRules does.
+func TestLocaleForms(t *testing.T) {
+	for _, tc := range []struct{ loc, num, want string }{
+		{"EN", "1", "one"}, {"En-US", "1", "one"}, {"en_us", "1", "one"},
+		{"iw", "2", "two"}, {"ji", "1", "one"}, {"mo", "2", "few"}, {"sh", "2", "few"},
+		{"x-foo", "1", "other"}, {"", "1", "other"}, {"!!", "1", "other"},
+	} {
+		if got := Cardinal(tc.loc).SelectString(tc.num).String(); got != tc.want {
+			t.Errorf("Cardinal(%q) %s = %s, want %s", tc.loc, tc.num, got, tc.want)
+		}
+	}
+	if got := Ordinal("EN").SelectString("2").String(); got != "two" {
+		t.Errorf("Ordinal(EN) 2 = %s", got)
 	}
 }

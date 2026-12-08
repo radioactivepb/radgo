@@ -1,10 +1,13 @@
 package exif
 
 import (
+	"bytes"
 	"encoding/binary"
 	"image"
 	"image/color"
+	"runtime"
 	"testing"
+	"time"
 )
 
 type entry struct {
@@ -215,8 +218,106 @@ func FuzzParse(f *testing.F) {
 	f.Add(build(bo, []entry{{TagOrientation, 3, 1, short(bo, 6)}}, []entry{{0x829D, 5, 1, rational(bo, 28, 10)}}, []entry{{1, 1, 1, []byte{1}}}))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		d, err := Parse(b)
-		if err == nil {
-			d.Orientation()
+		if err != nil {
+			return
+		}
+		if o := d.Orientation(); o < 1 || o > 8 {
+			t.Fatalf("orientation %d", o)
+		}
+		if len(d.Tags) > maxTags {
+			t.Fatalf("%d tags", len(d.Tags))
+		}
+		held := 0
+		for i := range d.Tags {
+			tg := &d.Tags[i]
+			held += 8*len(tg.Ints) + 16*len(tg.Rats) + len(tg.Str)
+			d.Find(tg.IFD, tg.ID)
+			tg.Float()
+		}
+		if held > maxTotal {
+			t.Fatalf("%d bytes held", held)
 		}
 	})
+}
+
+func FuzzOrient(f *testing.F) {
+	f.Add(uint8(3), uint8(2), uint8(6))
+	f.Fuzz(func(t *testing.T, w, h, o uint8) {
+		src := image.NewNRGBA(image.Rect(-3, 5, -3+int(w%40), 5+int(h%40)))
+		for i := range src.Pix {
+			src.Pix[i] = byte(i * 7)
+		}
+		out := Orient(src, int(o)%12-1)
+		// Orienting twice with the inverse must give the source back.
+		inv := map[int]int{6: 8, 8: 6}
+		oo := int(o)%12 - 1
+		if r, ok := inv[oo]; ok {
+			back := Orient(out, r)
+			bb, sb := back.Bounds(), src.Bounds()
+			if bb.Dx() != sb.Dx() || bb.Dy() != sb.Dy() {
+				t.Fatalf("size %v vs %v", bb, sb)
+			}
+			for y := 0; y < sb.Dy(); y++ {
+				for x := 0; x < sb.Dx(); x++ {
+					a1, a2, a3, a4 := src.At(sb.Min.X+x, sb.Min.Y+y).RGBA()
+					b1, b2, b3, b4 := back.At(bb.Min.X+x, bb.Min.Y+y).RGBA()
+					if a1 != b1 || a2 != b2 || a3 != b3 || a4 != b4 {
+						t.Fatalf("pixel %d,%d", x, y)
+					}
+				}
+			}
+		}
+	})
+}
+
+// A file of 4096 pointer tags, each leading to a different "directory" in
+// one region of 0xFF bytes (about 65,000 entries of unknown type each),
+// must not cost 4096 x 65,000 entry visits.
+func TestEntryBudget(t *testing.T) {
+	bo := binary.LittleEndian
+	es := make([]entry, 4000)
+	for i := range es {
+		es[i] = entry{TagGPSIFD, 4, 1, nil}
+	}
+	b := build(bo, es, nil, nil)
+	region := len(b)
+	b = append(b, bytes.Repeat([]byte{0xFF}, 800000)...)
+	for i := range es {
+		bo.PutUint32(b[8+2+12*i+8:], uint32(region+i))
+	}
+	start := time.Now()
+	d, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if el := time.Since(start); el > 500*time.Millisecond {
+		t.Errorf("parsing took %v for %d tags", el, len(d.Tags))
+	}
+}
+
+// Decoded values are held as int64 slices, eight times the size of BYTE
+// data, so the limit on all values together has to count what is held.
+func TestDecodedBudget(t *testing.T) {
+	bo := binary.LittleEndian
+	es := make([]entry, 16)
+	for i := range es {
+		es[i] = entry{uint16(0x9000 + i), 1, 1 << 20, nil} // 1 MiB of BYTEs each
+	}
+	b := build(bo, es, nil, nil)
+	region := len(b)
+	b = append(b, make([]byte, 1<<20)...)
+	for i := range es {
+		bo.PutUint32(b[8+2+12*i+8:], uint32(region))
+	}
+	var m0, m1 runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m0)
+	d, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&m1)
+	if got := m1.TotalAlloc - m0.TotalAlloc; got > 80<<20 {
+		t.Errorf("Parse of a %d KiB file allocated %d MiB (%d tags)", len(b)>>10, got>>20, len(d.Tags))
+	}
 }

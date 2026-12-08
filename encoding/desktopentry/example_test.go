@@ -44,3 +44,15 @@ func ExampleExpand() {
 	fmt.Println(args)
 	// Output: [viewer --fullscreen /home/me/a.png]
 }
+
+// Build an Exec value from a program path that contains a percent sign,
+// then add the field code for the URLs to open.
+func ExampleQuoteArgs() {
+	exec := desktopentry.QuoteArgs([]string{"/opt/50% Off/app", "--new-window"}) + " %U"
+	fmt.Println(exec)
+	args, _ := desktopentry.Expand(exec, []string{"https://example.com/"}, "", "", "")
+	fmt.Printf("%q\n", args)
+	// Output:
+	// "/opt/50%% Off/app" --new-window %U
+	// ["/opt/50% Off/app" "--new-window" "https://example.com/"]
+}

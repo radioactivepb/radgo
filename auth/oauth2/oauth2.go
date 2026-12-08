@@ -532,6 +532,16 @@ func (s staticSource) Token(context.Context) (*Token, error) { return s.t, nil }
 // each request. When a response is 401 with a Bearer "invalid_token"
 // challenge and Source is a *RefreshingSource, the token is refreshed and
 // a request without a body is retried once.
+//
+// When an http.Client follows a redirect, the token is added only if
+// every hop so far, the new one included, has the same scheme, host and
+// port as the request the caller made. A redirect to another host (a
+// subdomain included), another port, or from https to http is sent
+// without the token, and so is every later hop of that chain, even one
+// back to the first host. This is stricter than net/http's rule for an
+// Authorization header the caller set, which also allows subdomains. The
+// chain is read from Request.Response, which http.Client sets on
+// redirected requests.
 type Transport struct {
 	Source TokenSource
 	Base   http.RoundTripper // nil means http.DefaultTransport
@@ -543,6 +553,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if base == nil {
 		base = http.DefaultTransport
 	}
+	if !sameOriginChain(req) {
+		// A redirect left the first host: send it on without the token.
+		return base.RoundTrip(req)
+	}
 	tok, err := t.Source.Token(req.Context())
 	if err != nil {
 		if req.Body != nil {
@@ -553,6 +567,10 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	r2 := req.Clone(req.Context())
 	tok.SetAuthHeader(r2)
 	resp, err := base.RoundTrip(r2)
+	if err == nil && resp.Request == nil {
+		// Keep the redirect chain readable for the next hop.
+		resp.Request = r2
+	}
 	if err != nil || resp.StatusCode != http.StatusUnauthorized {
 		return resp, err
 	}
@@ -572,7 +590,47 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	nt.SetAuthHeader(r3)
-	return base.RoundTrip(r3)
+	resp, err = base.RoundTrip(r3)
+	if err == nil && resp.Request == nil {
+		resp.Request = r3
+	}
+	return resp, err
+}
+
+// sameOriginChain reports whether req and every request before it in its
+// redirect chain have the same origin. A chain that cannot be read (a
+// response without its Request) counts as leaving the origin.
+func sameOriginChain(req *http.Request) bool {
+	for r := req; r.Response != nil; {
+		prev := r.Response.Request
+		if prev == nil || prev.URL == nil || !sameOrigin(prev.URL, req.URL) {
+			return false
+		}
+		r = prev
+	}
+	return true
+}
+
+// sameOrigin compares scheme, host (case-insensitively) and port, with
+// the scheme's default port filled in.
+func sameOrigin(a, b *url.URL) bool {
+	if a == nil || b == nil || !strings.EqualFold(a.Scheme, b.Scheme) || !strings.EqualFold(a.Hostname(), b.Hostname()) {
+		return false
+	}
+	return effectivePort(a) == effectivePort(b)
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	}
+	return ""
 }
 
 // Client returns an HTTP client that authenticates with tok and refreshes

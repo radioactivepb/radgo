@@ -173,10 +173,19 @@ func (r *Result) VisualRuns(start, end int) []Run {
 
 // LineLevels returns the levels of code points [first, end) of the
 // paragraph containing first, after rule L1, and their visual order
-// (indices relative to first) after rule L2.
+// (indices relative to first) after rule L2. first is clamped to 0, and end
+// to the end of the paragraph; an empty or out-of-range line gives empty
+// results.
 func (r *Result) LineLevels(first, end int) (levels []uint8, order []int) {
+	first = max(first, 0)
+	if first >= len(r.initial) {
+		return nil, nil
+	}
 	para := r.paraOf(first)
 	end = min(end, para.end)
+	if end <= first {
+		return nil, nil
+	}
 	levels = lineLevels(r.initial, r.levels, para.Level, first, end)
 	return levels, reorder(levels)
 }

@@ -47,7 +47,7 @@ func (a *App) DesktopEntry(exe string) *desktopentry.Entry {
 			field = " %F"
 		}
 	}
-	e.Exec = desktopentry.QuoteExec([]string{exe}) + field
+	e.Exec = desktopentry.QuoteArgs([]string{exe}) + field
 	if !a.Terminal {
 		e.StartupNotify = true
 		e.StartupWMClass = a.ID
@@ -197,7 +197,7 @@ func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return err
 		}
-		return os.WriteFile(p, b, mode)
+		return writeFile(p, b, mode)
 	}
 	if err := os.MkdirAll(filepath.Join(prefix, "bin"), 0o755); err != nil {
 		return "", err
@@ -242,7 +242,7 @@ func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
 	if best >= 0 {
 		rootIcon = filepath.Join(prefix, "share/icons/hicolor", fmt.Sprintf("%dx%d", sizes[best], sizes[best]), "apps", a.ID+".png")
 	}
-	return rootIcon, nil
+	return rootIcon, fixDirs(prefix)
 }
 
 // AppDir writes an AppDir (the unpacked form of an AppImage) for the
@@ -280,7 +280,7 @@ func (a *App) AppDir(dir, exe string) (string, error) {
 			return "", err
 		}
 	}
-	return root, nil
+	return root, os.Chmod(root, 0o755)
 }
 
 // AppImageOptions configure App.AppImage.
@@ -379,8 +379,11 @@ func runtimeBytes(path, update string) ([]byte, error) {
 		if s == nil {
 			return nil, errors.New("pack: runtime has no .upd_info section")
 		}
+		if s.Type == elf.SHT_NOBITS || s.Offset > uint64(len(b)) || s.Size > uint64(len(b))-s.Offset {
+			return nil, errors.New("pack: runtime's .upd_info section is outside the file")
+		}
 		if uint64(len(update)) >= s.Size {
-			return nil, fmt.Errorf("pack: update information longer than %d bytes", s.Size-1)
+			return nil, fmt.Errorf("pack: update information longer than %d bytes", max(s.Size, 1)-1)
 		}
 		clear(b[s.Offset : s.Offset+s.Size])
 		copy(b[s.Offset:], update)
@@ -468,5 +471,5 @@ func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error) {
 		return "", err
 	}
 	p := filepath.Join(dir, a.ID+".json")
-	return p, os.WriteFile(p, append(b, '\n'), 0o644)
+	return p, writeFile(p, append(b, '\n'), 0o644)
 }

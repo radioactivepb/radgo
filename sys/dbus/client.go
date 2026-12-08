@@ -58,6 +58,7 @@ const (
 	ErrNameFailed           = "org.freedesktop.DBus.Error.Failed"
 	ErrNameServiceUnknown   = "org.freedesktop.DBus.Error.ServiceUnknown"
 	ErrNameNameHasNoOwner   = "org.freedesktop.DBus.Error.NameHasNoOwner"
+	ErrNameLimitsExceeded   = "org.freedesktop.DBus.Error.LimitsExceeded"
 )
 
 // CallError is an error reply to a method call, or an error a method
@@ -120,7 +121,9 @@ func (m Match) rule() string {
 // a *CallError is sent with its name; any other error becomes
 // org.freedesktop.DBus.Error.Failed. Files among the results (type h)
 // are closed once the reply is sent; files among the arguments belong
-// to the handler.
+// to the handler. The Client closes the files of any message it hands to
+// no one: a call no handler takes, a reply nobody waits for, a signal no
+// subscription matches.
 type Method struct {
 	In, Out string // signatures, for introspection and argument checks
 	Call    func(m *Message, args []any) ([]any, error)
@@ -146,12 +149,14 @@ type Interface struct {
 // replies to calls, delivers signals to subscribers and serves calls on
 // exported objects. It serves calls from any number of goroutines.
 // Signal and method handlers run one at a time, in order, on a goroutine
-// of their own, and may make calls.
+// of their own, and may make calls. While 64 MB of messages wait for
+// slow handlers, further calls get a LimitsExceeded error and further
+// signals are dropped.
 type Client struct {
 	conn *Conn
 
 	mu      sync.Mutex
-	replies map[uint32]chan *Message
+	replies map[uint32]*pending
 	subs    map[int]*subscription
 	nextSub int
 	objects map[string]map[string]*Interface // path -> interface name -> interface
@@ -161,11 +166,37 @@ type Client struct {
 
 	qmu    sync.Mutex
 	qcond  *sync.Cond
-	queue  []func()
+	queue  []queued
+	qbytes int // cost of what is queued, against maxQueued
 	qdone  bool
 	done   chan struct{}
 	closed chan struct{}
 	once   sync.Once
+}
+
+// pending is a call waiting for its reply.
+type pending struct {
+	ch   chan *Message
+	dest string
+}
+
+// from reports whether a reply from sender may answer the call. The bus
+// lets any connection send a method return with any reply serial, so a
+// reply to a call to a unique name must come from that name, and one to
+// the bus from the bus. The bus itself may answer any call with an
+// error, such as NoReply or ServiceUnknown. Which connection owns a
+// well-known name is not known when its reply arrives (the name may be
+// activated by the call, or handed over), so for those any sender is
+// taken.
+func (p *pending) from(sender string) bool {
+	const bus = "org.freedesktop.DBus"
+	switch {
+	case p.dest == bus:
+		return sender == bus
+	case strings.HasPrefix(p.dest, ":"):
+		return sender == p.dest || sender == bus
+	}
+	return true
 }
 
 type subscription struct {
@@ -196,7 +227,7 @@ func SystemClient() (*Client, error) {
 func NewClient(conn *Conn) *Client {
 	c := &Client{
 		conn:    conn,
-		replies: map[uint32]chan *Message{},
+		replies: map[uint32]*pending{},
 		subs:    map[int]*subscription{},
 		objects: map[string]map[string]*Interface{},
 		owners:  map[string]string{},
@@ -235,8 +266,8 @@ func (c *Client) read() {
 		if err != nil {
 			c.mu.Lock()
 			c.err = ErrClosed
-			for s, ch := range c.replies {
-				close(ch)
+			for s, p := range c.replies {
+				close(p.ch)
 				delete(c.replies, s)
 			}
 			c.mu.Unlock()
@@ -245,28 +276,60 @@ func (c *Client) read() {
 		switch m.Type {
 		case MethodReturn, Error:
 			c.mu.Lock()
-			ch := c.replies[m.ReplySerial]
-			delete(c.replies, m.ReplySerial)
+			p := c.replies[m.ReplySerial]
+			if p != nil && p.from(m.Sender) {
+				delete(c.replies, m.ReplySerial)
+			} else {
+				p = nil
+			}
 			c.mu.Unlock()
-			if ch != nil {
-				ch <- m
+			if p != nil {
+				p.ch <- m
+			} else {
+				m.closeFiles() // a late or unasked-for reply
 			}
 		case Signal:
 			c.signal(m)
 		case MethodCall:
-			c.enqueue(func() { c.serve(m) })
+			if !c.enqueue(m, func() { c.serve(m) }) {
+				m.closeFiles()
+				if m.Flags&FlagNoReply == 0 {
+					c.conn.ReplyErrorMessage(m, ErrNameLimitsExceeded, "too many calls waiting")
+				}
+			}
+		default:
+			m.closeFiles()
 		}
 	}
 }
 
-// enqueue hands f to the dispatch goroutine. The queue is unbounded so
-// the reader never waits for a handler (which may itself be waiting for
-// a reply the reader must deliver).
-func (c *Client) enqueue(f func()) {
+// queued is work for the dispatch goroutine, with what it holds.
+type queued struct {
+	f    func()
+	cost int
+}
+
+// maxQueued bounds the bytes of messages waiting for the dispatch
+// goroutine. Past it, calls are answered with LimitsExceeded and signals
+// dropped, as a bus drops a connection that does not keep up.
+var maxQueued = 64 << 20
+
+// enqueue hands f, which handles m, to the dispatch goroutine, or
+// reports false if too much is waiting. The reader never waits for a
+// handler (which may itself be waiting for a reply the reader must
+// deliver).
+func (c *Client) enqueue(m *Message, f func()) bool {
+	cost := len(m.Body) + 512
 	c.qmu.Lock()
-	c.queue = append(c.queue, f)
+	if c.qbytes+cost > maxQueued {
+		c.qmu.Unlock()
+		return false
+	}
+	c.qbytes += cost
+	c.queue = append(c.queue, queued{f, cost})
 	c.qmu.Unlock()
 	c.qcond.Signal()
+	return true
 }
 
 func (c *Client) dispatch() {
@@ -286,11 +349,14 @@ func (c *Client) dispatch() {
 			c.qmu.Unlock()
 			return
 		}
-		f := c.queue[0]
-		c.queue[0] = nil
+		q := c.queue[0]
+		c.queue[0] = queued{}
 		c.queue = c.queue[1:]
 		c.qmu.Unlock()
-		f()
+		q.f()
+		c.qmu.Lock()
+		c.qbytes -= q.cost
+		c.qmu.Unlock()
 	}
 }
 
@@ -336,12 +402,16 @@ func (c *Client) signal(m *Message) {
 		fs = append(fs, s.f)
 	}
 	c.mu.Unlock()
-	if len(fs) > 0 {
-		c.enqueue(func() {
-			for _, f := range fs {
-				f(m)
-			}
-		})
+	if len(fs) == 0 {
+		m.closeFiles()
+		return
+	}
+	if !c.enqueue(m, func() {
+		for _, f := range fs {
+			f(m)
+		}
+	}) {
+		m.closeFiles()
 	}
 }
 
@@ -437,6 +507,12 @@ func (c *Client) addMatch(ctx context.Context, rule string) error {
 
 // Call calls a method and waits for its reply's values. An error reply
 // is returned as a *CallError.
+//
+// A reply is taken only from the connection called (or an error from the
+// bus) when dest is a unique name (":1.42") or the bus itself. The bus
+// does not say who owns a well-known name, so a reply to a call to one
+// is taken from any connection; when it matters that the answer comes
+// from the name's owner, call the unique name GetNameOwner returns.
 func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error) {
 	body, err := encodeBody(sig, args)
 	if err != nil {
@@ -455,7 +531,7 @@ func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string
 		c.mu.Unlock()
 		return nil, err
 	}
-	c.replies[serial] = ch
+	c.replies[serial] = &pending{ch: ch, dest: dest}
 	c.mu.Unlock()
 	select {
 	case m, ok := <-ch:
@@ -463,13 +539,18 @@ func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string
 			return nil, ErrClosed
 		}
 		if m.Type == Error {
+			m.closeFiles()
 			e := &CallError{Name: m.ErrorName}
 			if strings.HasPrefix(m.Sig, "s") {
 				e.Message = m.Decoder().Str()
 			}
 			return nil, e
 		}
-		return m.Values()
+		vs, err := m.Values()
+		if err != nil {
+			m.closeFiles()
+		}
+		return vs, err
 	case <-ctx.Done():
 		c.mu.Lock()
 		delete(c.replies, serial)
@@ -617,6 +698,14 @@ func (c *Client) serve(m *Message) {
 			c.conn.ReplyErrorMessage(m, name, msg)
 		}
 	}
+	// Files that came with the call belong to the handler once it is
+	// called; on every other path they are closed here.
+	handed := false
+	defer func() {
+		if !handed {
+			m.closeFiles()
+		}
+	}()
 	args, err := m.Values()
 	if err != nil {
 		fail(ErrNameInvalidArgs, err.Error())
@@ -650,7 +739,7 @@ func (c *Client) serve(m *Message) {
 			fail(ErrNameUnknownObject, m.Path)
 			return
 		}
-		c.serveProps(m, ifaces, args)
+		handed = c.serveProps(m, ifaces, args)
 		return
 	}
 	if ifaces == nil {
@@ -684,6 +773,7 @@ func (c *Client) serve(m *Message) {
 		fail(ErrNameInvalidArgs, fmt.Sprintf("%s takes %q, got %q", m.Member, meth.In, m.Sig))
 		return
 	}
+	handed = true
 	out, err := meth.Call(m, args)
 	if err != nil {
 		var ce *CallError
@@ -703,7 +793,9 @@ func (c *Client) serve(m *Message) {
 	}
 }
 
-func (c *Client) serveProps(m *Message, ifaces map[string]*Interface, args []any) {
+// serveProps answers a Properties call and reports whether it handed
+// the call's arguments to a Set function.
+func (c *Client) serveProps(m *Message, ifaces map[string]*Interface, args []any) (handed bool) {
 	fail := func(name, msg string) { c.conn.ReplyErrorMessage(m, name, msg) }
 	name := ""
 	if len(args) > 0 {
@@ -756,6 +848,7 @@ func (c *Client) serveProps(m *Message, ifaces map[string]*Interface, args []any
 			fail(ErrNamePropertyReadOnly, pn)
 			return
 		}
+		handed = true
 		if err := p.Set(args[2]); err != nil {
 			var ce *CallError
 			if errors.As(err, &ce) {
@@ -769,6 +862,7 @@ func (c *Client) serveProps(m *Message, ifaces map[string]*Interface, args []any
 	default:
 		fail(ErrNameUnknownMethod, m.Member)
 	}
+	return handed
 }
 
 // childrenOf lists the next path element of exported paths below path;
@@ -863,6 +957,15 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// closeFiles closes the files that came with m.
+func (m *Message) closeFiles() {
+	for _, f := range m.Files {
+		if f != nil {
+			f.Close()
+		}
+	}
 }
 
 // closeFiles closes the *os.File values in vs, at any depth.

@@ -564,7 +564,16 @@ func (c *Conn) Close(code int, reason string) error {
 	return c.CloseTimeout(code, reason, 5*time.Second)
 }
 
-// CloseTimeout is Close with an explicit wait for the peer's reply.
+// closeJoinGrace bounds the wait for the draining goroutine after a
+// timeout has shut the connection down.
+const closeJoinGrace = 250 * time.Millisecond
+
+// CloseTimeout is Close with an explicit wait for the peer's reply. When
+// the wait times out the connection is closed and the draining read is
+// waited for for a short grace period; this relies on closing the
+// underlying connection unblocking its Read (true of net.Conn) and on a
+// ping handler returning. A read that is still stuck after the grace
+// period is left to finish alone and releases the read lock when it does.
 func (c *Conn) CloseTimeout(code int, reason string, timeout time.Duration) error {
 	if code != StatusNoStatus && !validSendCode(code) {
 		return fmt.Errorf("websocket: invalid close code %d", code)
@@ -573,21 +582,46 @@ func (c *Conn) CloseTimeout(code int, reason string, timeout time.Duration) erro
 	err := c.writeFrameLocked(true, false, opClose, closePayload(code, reason))
 	c.wmu.Unlock()
 	if err == nil && c.readMu.TryLock() {
-		// Drain until the peer's close frame arrives.
+		// Drain until the peer's close frame arrives. The goroutine owns
+		// readMu from here and releases it when it leaves.
 		done := make(chan struct{})
 		go func() {
+			defer c.readMu.Unlock()
 			defer close(done)
+			// The rest of a message the caller was reading comes first.
+			if err := c.finishReaderLocked(); err != nil {
+				return
+			}
 			for {
-				if _, _, err := c.nextFrameMessage(); err != nil {
+				_, r, err := c.nextFrameMessage()
+				if err != nil {
+					return
+				}
+				// A data message that arrives while closing: discard its
+				// payload, or the next read would take it for a header.
+				if _, err := io.Copy(io.Discard, r); err != nil {
 					return
 				}
 			}
 		}()
+		t := time.NewTimer(timeout)
 		select {
 		case <-done:
-		case <-time.After(timeout):
+		case <-t.C:
+			// Closing the connection unblocks the reader. Wait for it to
+			// leave, so no later reader races it, but not for long: a Close
+			// that does not interrupt Read, or a blocked ping handler, must
+			// not hang CloseTimeout. Then the goroutine still holds readMu
+			// and releases it when it returns.
+			c.shutdown()
+			g := time.NewTimer(closeJoinGrace)
+			select {
+			case <-done:
+			case <-g.C:
+			}
+			g.Stop()
 		}
-		c.readMu.Unlock()
+		t.Stop()
 	}
 	c.shutdown()
 	if err == ErrClosed {
@@ -637,13 +671,21 @@ func (c *Conn) ReadMessage() (MessageType, []byte, error) {
 func (c *Conn) NextReader() (MessageType, io.Reader, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
-	if c.reader != nil && !c.reader.done {
-		// Discard the rest of the previous message.
-		if _, err := io.Copy(io.Discard, c.reader); err != nil {
-			return 0, nil, err
-		}
+	if err := c.finishReaderLocked(); err != nil {
+		return 0, nil, err
 	}
 	return c.nextFrameMessage()
+}
+
+// finishReaderLocked discards the rest of the message being read, so the
+// next frame header is the next thing on the wire. readMu must be held.
+func (c *Conn) finishReaderLocked() error {
+	if c.reader != nil && !c.reader.done {
+		if _, err := io.Copy(io.Discard, c.reader); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // nextFrameMessage reads frames until a data frame starts a message.

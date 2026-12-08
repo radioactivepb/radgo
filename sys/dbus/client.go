@@ -120,7 +120,9 @@ func (m Match) rule() string {
 // a *CallError is sent with its name; any other error becomes
 // org.freedesktop.DBus.Error.Failed. Files among the results (type h)
 // are closed once the reply is sent; files among the arguments belong
-// to the handler.
+// to the handler. The Client closes the files of any message it hands to
+// no one: a call no handler takes, a reply nobody waits for, a signal no
+// subscription matches.
 type Method struct {
 	In, Out string // signatures, for introspection and argument checks
 	Call    func(m *Message, args []any) ([]any, error)
@@ -279,11 +281,15 @@ func (c *Client) read() {
 			c.mu.Unlock()
 			if p != nil {
 				p.ch <- m
+			} else {
+				m.closeFiles() // a late or unasked-for reply
 			}
 		case Signal:
 			c.signal(m)
 		case MethodCall:
 			c.enqueue(func() { c.serve(m) })
+		default:
+			m.closeFiles()
 		}
 	}
 }
@@ -365,13 +371,15 @@ func (c *Client) signal(m *Message) {
 		fs = append(fs, s.f)
 	}
 	c.mu.Unlock()
-	if len(fs) > 0 {
-		c.enqueue(func() {
-			for _, f := range fs {
-				f(m)
-			}
-		})
+	if len(fs) == 0 {
+		m.closeFiles()
+		return
 	}
+	c.enqueue(func() {
+		for _, f := range fs {
+			f(m)
+		}
+	})
 }
 
 // matches checks m against s; c.mu is held.
@@ -498,13 +506,18 @@ func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string
 			return nil, ErrClosed
 		}
 		if m.Type == Error {
+			m.closeFiles()
 			e := &CallError{Name: m.ErrorName}
 			if strings.HasPrefix(m.Sig, "s") {
 				e.Message = m.Decoder().Str()
 			}
 			return nil, e
 		}
-		return m.Values()
+		vs, err := m.Values()
+		if err != nil {
+			m.closeFiles()
+		}
+		return vs, err
 	case <-ctx.Done():
 		c.mu.Lock()
 		delete(c.replies, serial)
@@ -652,6 +665,14 @@ func (c *Client) serve(m *Message) {
 			c.conn.ReplyErrorMessage(m, name, msg)
 		}
 	}
+	// Files that came with the call belong to the handler once it is
+	// called; on every other path they are closed here.
+	handed := false
+	defer func() {
+		if !handed {
+			m.closeFiles()
+		}
+	}()
 	args, err := m.Values()
 	if err != nil {
 		fail(ErrNameInvalidArgs, err.Error())
@@ -685,7 +706,7 @@ func (c *Client) serve(m *Message) {
 			fail(ErrNameUnknownObject, m.Path)
 			return
 		}
-		c.serveProps(m, ifaces, args)
+		handed = c.serveProps(m, ifaces, args)
 		return
 	}
 	if ifaces == nil {
@@ -719,6 +740,7 @@ func (c *Client) serve(m *Message) {
 		fail(ErrNameInvalidArgs, fmt.Sprintf("%s takes %q, got %q", m.Member, meth.In, m.Sig))
 		return
 	}
+	handed = true
 	out, err := meth.Call(m, args)
 	if err != nil {
 		var ce *CallError
@@ -738,7 +760,9 @@ func (c *Client) serve(m *Message) {
 	}
 }
 
-func (c *Client) serveProps(m *Message, ifaces map[string]*Interface, args []any) {
+// serveProps answers a Properties call and reports whether it handed
+// the call's arguments to a Set function.
+func (c *Client) serveProps(m *Message, ifaces map[string]*Interface, args []any) (handed bool) {
 	fail := func(name, msg string) { c.conn.ReplyErrorMessage(m, name, msg) }
 	name := ""
 	if len(args) > 0 {
@@ -791,6 +815,7 @@ func (c *Client) serveProps(m *Message, ifaces map[string]*Interface, args []any
 			fail(ErrNamePropertyReadOnly, pn)
 			return
 		}
+		handed = true
 		if err := p.Set(args[2]); err != nil {
 			var ce *CallError
 			if errors.As(err, &ce) {
@@ -804,6 +829,7 @@ func (c *Client) serveProps(m *Message, ifaces map[string]*Interface, args []any
 	default:
 		fail(ErrNameUnknownMethod, m.Member)
 	}
+	return handed
 }
 
 // childrenOf lists the next path element of exported paths below path;
@@ -898,6 +924,15 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// closeFiles closes the files that came with m.
+func (m *Message) closeFiles() {
+	for _, f := range m.Files {
+		if f != nil {
+			f.Close()
+		}
+	}
 }
 
 // closeFiles closes the *os.File values in vs, at any depth.

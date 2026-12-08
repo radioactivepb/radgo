@@ -250,3 +250,56 @@ func TestReplySpoof(t *testing.T) {
 		})
 	}
 }
+
+// TestDroppedFilesClosed checks that descriptors sent with messages the
+// Client does not hand to anyone are closed, so a peer cannot use up the
+// process's descriptors.
+func TestDroppedFilesClosed(t *testing.T) {
+	if _, err := os.Stat("/proc/self/fd"); err != nil {
+		t.Skip("no /proc/self/fd")
+	}
+	startBus(t)
+	cli := client(t)
+	if !cli.Conn().CanPassFiles() {
+		t.Skip("bus refuses file descriptors")
+	}
+	cli.Export("/obj", "test.Obj", &Interface{Methods: map[string]Method{"Take": {In: "h", Call: func(_ *Message, a []any) ([]any, error) {
+		a[0].(*os.File).Close()
+		return nil, nil
+	}}}})
+	peer := dial(t)
+	open := func() int {
+		des, _ := os.ReadDir("/proc/self/fd")
+		return len(des)
+	}
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	// Let the connections settle, then count.
+	ping := func() {
+		s, err := peer.CallValues(cli.Name(), "/", "org.freedesktop.DBus.Peer", "Ping", "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		readUntil(t, peer, "Ping reply", func(m *Message) bool { return m.ReplySerial == s })
+	}
+	ping()
+	before := open()
+	for i := 0; i < 20; i++ {
+		// Unknown object, unknown method, wrong signature, a Peer method,
+		// Properties, and a reply nobody waits for.
+		peer.CallValues(cli.Name(), "/nope", "test.Obj", "Take", "h", false, f)
+		peer.CallValues(cli.Name(), "/obj", "test.Obj", "Nope", "h", false, f)
+		peer.CallValues(cli.Name(), "/obj", "test.Obj", "Take", "hh", false, f, f)
+		peer.CallValues(cli.Name(), "/obj", "org.freedesktop.DBus.Peer", "Ping", "h", false, f)
+		peer.CallValues(cli.Name(), "/obj", "org.freedesktop.DBus.Properties", "GetAll", "sh", false, "test.Obj", f)
+		peer.ReplyValues(&Message{Serial: 1000 + uint32(i), Sender: cli.Name()}, "h", f)
+		peer.CallValues(cli.Name(), "/obj", "test.Obj", "Take", "h", false, f) // handled: closed by the handler
+	}
+	ping()
+	if after := open(); after > before+2 {
+		t.Fatalf("%d descriptors open before, %d after", before, after)
+	}
+}

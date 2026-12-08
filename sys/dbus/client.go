@@ -58,6 +58,7 @@ const (
 	ErrNameFailed           = "org.freedesktop.DBus.Error.Failed"
 	ErrNameServiceUnknown   = "org.freedesktop.DBus.Error.ServiceUnknown"
 	ErrNameNameHasNoOwner   = "org.freedesktop.DBus.Error.NameHasNoOwner"
+	ErrNameLimitsExceeded   = "org.freedesktop.DBus.Error.LimitsExceeded"
 )
 
 // CallError is an error reply to a method call, or an error a method
@@ -148,7 +149,9 @@ type Interface struct {
 // replies to calls, delivers signals to subscribers and serves calls on
 // exported objects. It serves calls from any number of goroutines.
 // Signal and method handlers run one at a time, in order, on a goroutine
-// of their own, and may make calls.
+// of their own, and may make calls. While 64 MB of messages wait for
+// slow handlers, further calls get a LimitsExceeded error and further
+// signals are dropped.
 type Client struct {
 	conn *Conn
 
@@ -163,7 +166,8 @@ type Client struct {
 
 	qmu    sync.Mutex
 	qcond  *sync.Cond
-	queue  []func()
+	queue  []queued
+	qbytes int // cost of what is queued, against maxQueued
 	qdone  bool
 	done   chan struct{}
 	closed chan struct{}
@@ -287,21 +291,45 @@ func (c *Client) read() {
 		case Signal:
 			c.signal(m)
 		case MethodCall:
-			c.enqueue(func() { c.serve(m) })
+			if !c.enqueue(m, func() { c.serve(m) }) {
+				m.closeFiles()
+				if m.Flags&FlagNoReply == 0 {
+					c.conn.ReplyErrorMessage(m, ErrNameLimitsExceeded, "too many calls waiting")
+				}
+			}
 		default:
 			m.closeFiles()
 		}
 	}
 }
 
-// enqueue hands f to the dispatch goroutine. The queue is unbounded so
-// the reader never waits for a handler (which may itself be waiting for
-// a reply the reader must deliver).
-func (c *Client) enqueue(f func()) {
+// queued is work for the dispatch goroutine, with what it holds.
+type queued struct {
+	f    func()
+	cost int
+}
+
+// maxQueued bounds the bytes of messages waiting for the dispatch
+// goroutine. Past it, calls are answered with LimitsExceeded and signals
+// dropped, as a bus drops a connection that does not keep up.
+var maxQueued = 64 << 20
+
+// enqueue hands f, which handles m, to the dispatch goroutine, or
+// reports false if too much is waiting. The reader never waits for a
+// handler (which may itself be waiting for a reply the reader must
+// deliver).
+func (c *Client) enqueue(m *Message, f func()) bool {
+	cost := len(m.Body) + 512
 	c.qmu.Lock()
-	c.queue = append(c.queue, f)
+	if c.qbytes+cost > maxQueued {
+		c.qmu.Unlock()
+		return false
+	}
+	c.qbytes += cost
+	c.queue = append(c.queue, queued{f, cost})
 	c.qmu.Unlock()
 	c.qcond.Signal()
+	return true
 }
 
 func (c *Client) dispatch() {
@@ -321,11 +349,14 @@ func (c *Client) dispatch() {
 			c.qmu.Unlock()
 			return
 		}
-		f := c.queue[0]
-		c.queue[0] = nil
+		q := c.queue[0]
+		c.queue[0] = queued{}
 		c.queue = c.queue[1:]
 		c.qmu.Unlock()
-		f()
+		q.f()
+		c.qmu.Lock()
+		c.qbytes -= q.cost
+		c.qmu.Unlock()
 	}
 }
 
@@ -375,11 +406,13 @@ func (c *Client) signal(m *Message) {
 		m.closeFiles()
 		return
 	}
-	c.enqueue(func() {
+	if !c.enqueue(m, func() {
 		for _, f := range fs {
 			f(m)
 		}
-	})
+	}) {
+		m.closeFiles()
+	}
 }
 
 // matches checks m against s; c.mu is held.

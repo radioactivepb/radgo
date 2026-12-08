@@ -303,3 +303,50 @@ func TestDroppedFilesClosed(t *testing.T) {
 		t.Fatalf("%d descriptors open before, %d after", before, after)
 	}
 }
+
+// TestQueueBounded checks that calls arriving faster than a handler
+// serves them are refused past maxQueued instead of piling up in memory.
+func TestQueueBounded(t *testing.T) {
+	// Restored after the Client's cleanup, which runs first.
+	old := maxQueued
+	t.Cleanup(func() { maxQueued = old })
+	maxQueued = 1 << 20
+	startBus(t)
+	cli := client(t)
+	release := make(chan struct{})
+	var served atomic.Int32
+	cli.Export("/obj", "test.Obj", &Interface{Methods: map[string]Method{"Eat": {In: "ay", Call: func(*Message, []any) ([]any, error) {
+		<-release
+		served.Add(1)
+		return nil, nil
+	}}}})
+	peer := dial(t)
+	big := make([]byte, 200<<10)
+	const n = 20
+	serials := map[uint32]bool{}
+	for i := 0; i < n; i++ {
+		s, err := peer.CallValues(cli.Name(), "/obj", "test.Obj", "Eat", "ay", false, big)
+		if err != nil {
+			t.Fatal(err)
+		}
+		serials[s] = true
+	}
+	limited := 0
+	readUntil(t, peer, "LimitsExceeded errors", func(m *Message) bool {
+		if serials[m.ReplySerial] && m.Type == Error && m.ErrorName == ErrNameLimitsExceeded {
+			limited++
+		}
+		return limited >= n-5
+	})
+	close(release)
+	ok := 0
+	readUntil(t, peer, "replies", func(m *Message) bool {
+		if serials[m.ReplySerial] && m.Type == MethodReturn {
+			ok++
+		}
+		return ok+limited == n
+	})
+	if ok == 0 || ok > 5 {
+		t.Fatalf("%d calls served, %d refused", ok, limited)
+	}
+}

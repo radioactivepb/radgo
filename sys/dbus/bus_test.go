@@ -459,3 +459,24 @@ func TestMsgLayout(t *testing.T) {
 		t.Errorf("empty array % x, want % x", e.b, want)
 	}
 }
+
+// FuzzRead reads hostile messages, headers included, and decodes their
+// bodies: nothing may panic, and a message's values must fit its size.
+func FuzzRead(f *testing.F) {
+	fields := []byte{5, 1, 'u', 0, 0, 0, 0, 9}
+	fields = append(fields, 7, 1, 's', 0, 0, 0, 0, 4, ':', '1', '.', '5', 0)
+	f.Add(message(binary.BigEndian, MethodReturn, 77, fields, []byte{0, 0, 0, 2, 'h', 'i', 0}))
+	f.Add(message(binary.LittleEndian, Signal, 1, []byte{8, 1, 'g', 0, 5, 'a', '{', 's', 'v', '}', 0}, []byte{0, 0, 0, 0, 0, 0, 0, 0}))
+	f.Add(message(binary.LittleEndian, Signal, 1, []byte{8, 1, 'g', 0, 2, 'a', 'v', 0}, []byte{4, 0, 0, 0, 1, 'y', 0, 7}))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		c := &Conn{r: bufio.NewReader(bytes.NewReader(b)), fds: &fdQueue{}}
+		for {
+			m, err := c.Read()
+			if err != nil {
+				return
+			}
+			m.Values()
+			m.Decoder().Str()
+		}
+	})
+}

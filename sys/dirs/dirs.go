@@ -69,10 +69,17 @@ func New(goos string, getenv func(string) string, home string, read func(string)
 	if read == nil {
 		read = func(string) ([]byte, error) { return nil, os.ErrNotExist }
 	}
-	return &Dirs{goos: goos, getenv: getenv, home: home, read: read, uid: uid}
+	d := &Dirs{goos: goos, getenv: getenv, home: home, read: read, uid: uid}
+	if !d.isAbs(home) {
+		// A relative $HOME (HOME=. in a service unit, say) would put every
+		// default under the working directory; treat it as no home.
+		d.home = ""
+	}
+	return d
 }
 
-// Home returns the home directory.
+// Home returns the home directory, or "" if it is unknown or not an
+// absolute path.
 func (d *Dirs) Home() string { return d.home }
 
 // abs returns the variable's value if it is an absolute path, else "".

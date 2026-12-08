@@ -120,6 +120,14 @@ func TestNoHome(t *testing.T) {
 	if d.ConfigHome() != "/c" {
 		t.Error("XDG variable ignored without a home")
 	}
+	// A relative home is no home: the defaults would land under the
+	// working directory.
+	for _, c := range []struct{ goos, home string }{{"linux", "."}, {"linux", "home/ada"}, {"darwin", "Users/ada"}, {"windows", `Users\Ada`}, {"windows", `C:Ada`}} {
+		d = New(c.goos, env(nil), c.home, nil, 0)
+		if d.Home() != "" || d.ConfigHome() != "" || d.CacheHome() != "" || d.BinHome() != "" || d.User(Documents) != "" || d.App("x").DataFile("y") != "" {
+			t.Errorf("%s home %q: config %q cache %q bin %q documents %q", c.goos, c.home, d.ConfigHome(), d.CacheHome(), d.BinHome(), d.User(Documents))
+		}
+	}
 }
 
 func TestUserDirs(t *testing.T) {

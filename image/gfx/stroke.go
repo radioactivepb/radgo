@@ -201,14 +201,16 @@ const (
 func circlePoly(c Point, r, tol float64, maxN int) []Point {
 	n := 8
 	if tol < r {
-		n = int(math.Ceil(math.Pi / math.Acos(1-tol/r)))
-	}
-	if n < 8 {
-		n = 8
-	}
-	if n > maxN {
+		// For tol/r below 1e-16 the acos is 0 and the quotient infinite;
+		// converting that to int is machine-dependent, so clamp first.
+		f := math.Ceil(math.Pi / math.Acos(1-tol/r))
 		n = maxN
+		if f < float64(maxN) {
+			n = int(f)
+		}
 	}
+	n = max(n, 8)
+	n = min(n, maxN)
 	pts := make([]Point, n)
 	for i := range pts {
 		s, co := math.Sincos(2 * math.Pi * float64(i) / float64(n))

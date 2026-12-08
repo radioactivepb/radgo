@@ -494,3 +494,15 @@ func TestDrawMaskFarOffsets(t *testing.T) {
 		t.Error("mask not drawn at its place")
 	}
 }
+
+func TestCirclePolyHugeRadius(t *testing.T) {
+	// tol/r is far below float64 epsilon, so acos(1-tol/r) is 0.
+	for _, r := range []float64{1e17, 1e30, 1e300} {
+		if n := len(circlePoly(Pt(0, 0), r, 0.1, maxCirclePts)); n != maxCirclePts {
+			t.Errorf("r=%g: %d points, want %d", r, n, maxCirclePts)
+		}
+	}
+	if n := len(circlePoly(Pt(0, 0), 1, 0.1, maxCirclePts)); n < 8 || n >= maxCirclePts {
+		t.Errorf("r=1: %d points", n)
+	}
+}

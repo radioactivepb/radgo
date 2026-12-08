@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -365,13 +366,182 @@ func TestAliasBomb(t *testing.T) {
 	for i := 1; i < 10; i++ {
 		fmt.Fprintf(&b, "a%d: &a%d [*a%d,*a%d,*a%d,*a%d,*a%d,*a%d,*a%d,*a%d,*a%d]\n", i, i, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1)
 	}
+	checkBombRejected(t, b.String())
+}
+
+// TestAliasBombMerge nests merge keys: each level merges the previous one
+// nine times.
+func TestAliasBombMerge(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("m0: &m0 {a: 1}\n")
+	for i := 1; i < 10; i++ {
+		fmt.Fprintf(&b, "m%d: &m%d {<<: [*m%d,*m%d,*m%d,*m%d,*m%d,*m%d,*m%d,*m%d,*m%d], k%d: 1}\n", i, i, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i)
+	}
+	checkBombRejected(t, b.String())
+	var v any
+	if err := Unmarshal([]byte(b.String()), &v); err == nil {
+		t.Error("merge bomb accepted into any")
+	}
+}
+
+// checkBombRejected asserts the error and that the work done stays within
+// the alias budget (a bound on work, with a loose wall-clock guard).
+func checkBombRejected(t *testing.T, src string) {
+	t.Helper()
+	docs, err := Parse([]byte(src))
+	if err != nil || len(docs) != 1 {
+		t.Fatal(err, len(docs))
+	}
+	n := docs[0]
+	d := &decoder{}
 	var v any
 	start := time.Now()
-	if err := Unmarshal([]byte(b.String()), &v); err == nil {
-		t.Error("alias bomb accepted")
+	err = d.decodeRoot(n, reflect.ValueOf(&v).Elem())
+	took := time.Since(start)
+	if err == nil || !strings.Contains(err.Error(), "expands too much") {
+		t.Fatalf("alias bomb: err = %v", err)
 	}
-	if d := time.Since(start); d > 10*time.Second {
-		t.Errorf("took %v", d)
+	if d.spent > aliasFloor+aliasRatio*1000 {
+		t.Errorf("alias visits = %d, want at most a small multiple of the floor", d.spent)
+	}
+	if took > 5*time.Second {
+		t.Errorf("took %v", took)
+	}
+	t.Logf("rejected after %d alias visits in %v", d.spent, took)
+}
+
+func TestAliasBudgetLargeMerge(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("base: &base {a: 1, b: two, c: [x, y]}\nitems:\n")
+	const n = 50000
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "  - {<<: *base, id: %d}\n", i)
+	}
+	var v struct {
+		Items []map[string]any
+	}
+	if err := Unmarshal([]byte(b.String()), &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Items) != n || fmt.Sprint(v.Items[n-1]["id"]) != fmt.Sprint(n-1) || v.Items[n-1]["b"] != "two" || fmt.Sprint(v.Items[n-1]["a"]) != "1" {
+		t.Errorf("bad result: %d items, last %v", len(v.Items), v.Items[len(v.Items)-1])
+	}
+}
+
+// mergeDefaultsDoc builds a defaults mapping of the given number of keys
+// merged into each of entries services.
+func mergeDefaultsDoc(keys, entries int) string {
+	var b strings.Builder
+	b.WriteString("defaults: &d\n")
+	for i := 0; i < keys; i++ {
+		fmt.Fprintf(&b, "  k%d: [a, b]\n", i)
+	}
+	b.WriteString("services:\n")
+	for i := 0; i < entries; i++ {
+		fmt.Fprintf(&b, "  - {<<: *d, name: s%d}\n", i)
+	}
+	return b.String()
+}
+
+func TestAliasBudgetLargeDefaultsBlock(t *testing.T) {
+	for _, c := range [][2]int{{666, 100}, {666, 300}, {2000, 200}} {
+		src := mergeDefaultsDoc(c[0], c[1])
+		var v struct {
+			Services []map[string]any
+		}
+		if err := Unmarshal([]byte(src), &v); err != nil {
+			t.Fatalf("%d keys x %d entries: %v", c[0], c[1], err)
+		}
+		if len(v.Services) != c[1] || len(v.Services[c[1]-1]) != c[0]+1 {
+			t.Errorf("%d x %d: bad result", c[0], c[1])
+		}
+	}
+}
+
+// allocated reports the bytes Unmarshal of src into an any allocates in
+// total (an upper bound on its peak heap use) and its error.
+func allocated(src string) (uint64, error) {
+	var v any
+	var m0, m1 runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m0)
+	err := Unmarshal([]byte(src), &v)
+	runtime.ReadMemStats(&m1)
+	return m1.TotalAlloc - m0.TotalAlloc, err
+}
+
+// TestAliasBudgetMemory checks that small hostile inputs cannot allocate
+// much more than 500 MB, using element shapes that allocate the most per
+// visit.
+func TestAliasBudgetMemory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("allocates hundreds of MB")
+	}
+	for _, el := range []string{"{a: {b: {c: d}}}", "[[x]]", "{a: b, c: d, e: f}"} {
+		var b strings.Builder
+		b.WriteString("a: &a [")
+		for i := 0; i < 100; i++ {
+			b.WriteString(el + ",")
+		}
+		b.WriteString("]\nl:\n")
+		for b.Len() < 100_000 {
+			b.WriteString("- *a\n")
+		}
+		n, err := allocated(b.String())
+		if err == nil {
+			t.Errorf("%s: accepted", el)
+		}
+		t.Logf("%s: %d MB", el, n>>20)
+		if n > 600<<20 {
+			t.Errorf("%s: allocated %d MB", el, n>>20)
+		}
+	}
+	// The 2,000-key defaults block is accepted and stays well within bounds.
+	n, err := allocated(mergeDefaultsDoc(2000, 200))
+	if err != nil || n > 500<<20 {
+		t.Errorf("defaults block: %d MB, %v", n>>20, err)
+	}
+}
+
+func TestNodeDecodeCycle(t *testing.T) {
+	a := &Node{Kind: SequenceNode}
+	b := &Node{Kind: SequenceNode, Content: []*Node{a}}
+	a.Content = []*Node{b}
+	var v any
+	if err := a.Decode(&v); err == nil {
+		t.Error("cyclic node tree accepted")
+	}
+}
+
+func TestAliasBudgetManyPlainAliases(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("s: &s [1, 2, 3, 4, 5]\nl:\n")
+	for i := 0; i < 50000; i++ {
+		b.WriteString("  - *s\n")
+	}
+	var v struct{ L [][]int }
+	if err := Unmarshal([]byte(b.String()), &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.L) != 50000 {
+		t.Errorf("got %d", len(v.L))
+	}
+}
+
+func TestNoAliasLargeDocument(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("[")
+	const n = 1_100_000
+	for i := 0; i < n; i++ {
+		b.WriteString("1,")
+	}
+	b.WriteString("2]")
+	var v []int
+	if err := Unmarshal([]byte(b.String()), &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v) != n+1 {
+		t.Errorf("got %d", len(v))
 	}
 }
 

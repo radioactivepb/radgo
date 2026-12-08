@@ -39,8 +39,19 @@ func (e *DecodeError) Error() string {
 	return s + " " + e.Msg
 }
 
-// maxVisits bounds the work of decoding aliases ("billion laughs").
-const maxVisits = 10_000_000
+// Alias expansion ("billion laughs") is bounded by a budget of node visits
+// made through aliases and merge keys. Ordinary visits are not counted, since
+// they are at most the size of the input. The budget is
+// max(aliasFloor, aliasRatio * the document's own node count), never more
+// than aliasCap. Expanding into an any tree allocates up to about 300 bytes
+// per visit, so any input of under 100 KB (at most about 50,000 nodes, so
+// the floor decides) allocates at most about 500 MB. The floor admits a
+// 2,000-key defaults mapping merged into 200 entries (1.6M visits).
+const (
+	aliasFloor = 1_700_000
+	aliasRatio = 25
+	aliasCap   = 5_000_000
+)
 
 // Unmarshal decodes the first document of data into the value v points
 // to. An empty stream leaves v unchanged.
@@ -60,6 +71,10 @@ func Unmarshal(data []byte, v any) error {
 }
 
 // Decoder reads and decodes YAML documents from a stream.
+//
+// The alias budget applies to each document separately, so a stream of
+// many documents can do that much work per document. Callers that read
+// untrusted streams should limit the input size.
 type Decoder struct {
 	r      io.Reader
 	docs   []*Node
@@ -107,15 +122,30 @@ func decodeNode(n *Node, v any, strict bool) error {
 		return &DecodeError{Msg: fmt.Sprintf("Unmarshal needs a non-nil pointer, got %T", v)}
 	}
 	d := &decoder{strict: strict}
+	return d.decodeRoot(n, rv.Elem())
+}
+
+// decodeRoot decodes the document or node n into rv. It first measures n,
+// which sets the alias budget and rejects cyclic trees.
+func (d *decoder) decodeRoot(n *Node, rv reflect.Value) error {
 	if n.Kind == DocumentNode {
 		n = n.Content[0]
 	}
-	return d.value(nil, n, rv.Elem())
+	size, err := countNodes(n, 0)
+	if err != nil {
+		return err
+	}
+	d.nodes = size
+	return d.value(nil, n, rv)
 }
 
 type decoder struct {
 	strict  bool
-	visits  int
+	nodes   int // nodes in the document itself
+	budget  int // alias visits allowed; 0 until first needed
+	spent   int // alias visits so far
+	inAlias int // depth of aliases being expanded
+	sizes   map[*Node]int
 	aliases int
 	active  map[*Node]bool // collections being decoded, to catch recursive aliases
 	merging map[*Node]bool // mappings being merged
@@ -178,15 +208,69 @@ func shorten(s string) string {
 
 func extend(path []string, k string) []string { return append(path[:len(path):len(path)], k) }
 
-func (d *decoder) value(path []string, n *Node, rv reflect.Value) error {
-	d.visits++
-	if d.visits > maxVisits {
+// countNodes returns the number of nodes in n's subtree, not following
+// aliases. It fails on a tree nested deeper than maxDepth, which also
+// catches a hand-built Node whose Content contains a cycle.
+func countNodes(n *Node, depth int) (int, error) {
+	if depth > 2*maxDepth {
+		return 0, &DecodeError{Line: n.Line, Column: n.Column, Msg: "node tree is nested too deeply or contains a cycle"}
+	}
+	c := 1
+	for _, k := range n.Content {
+		kc, err := countNodes(k, depth+1)
+		if err != nil {
+			return 0, err
+		}
+		c += kc
+	}
+	return c, nil
+}
+
+// treeSize is countNodes memoised for merge sources.
+func (d *decoder) treeSize(n *Node) (int, error) {
+	if c, ok := d.sizes[n]; ok {
+		return c, nil
+	}
+	c, err := countNodes(n, 0)
+	if err != nil {
+		return 0, err
+	}
+	if d.sizes == nil {
+		d.sizes = map[*Node]int{}
+	}
+	d.sizes[n] = c
+	return c, nil
+}
+
+// charge adds alias-expanded visits to the budget and fails once it is
+// exhausted.
+func (d *decoder) charge(path []string, n *Node, visits int) error {
+	if d.budget == 0 {
+		d.budget = min(aliasCap, max(aliasFloor, aliasRatio*d.nodes))
+	}
+	d.spent += visits
+	if d.spent > d.budget {
 		return d.errf(path, n, "document expands too much through aliases")
 	}
-	for n.Kind == AliasNode {
-		d.aliases++
-		n = n.Alias
-		d.visits++
+	return nil
+}
+
+func (d *decoder) value(path []string, n *Node, rv reflect.Value) error {
+	if d.inAlias > 0 {
+		if err := d.charge(path, n, 1); err != nil {
+			return err
+		}
+	}
+	if n.Kind == AliasNode {
+		d.inAlias++
+		defer func() { d.inAlias-- }()
+		for n.Kind == AliasNode {
+			d.aliases++
+			n = n.Alias
+		}
+		if err := d.charge(path, n, 1); err != nil {
+			return err
+		}
 	}
 	if rv.Type() == nodeType {
 		rv.Set(reflect.ValueOf(*n))
@@ -517,9 +601,14 @@ func (d *decoder) pairs(path []string, n *Node) ([][2]*Node, error) {
 				if s.Kind != MappingNode {
 					return nil, d.errf(path, s, "map merge requires a mapping or a sequence of mappings")
 				}
-				d.visits += len(s.Content)
-				if d.visits > maxVisits {
-					return nil, d.errf(path, s, "document expands too much through aliases")
+				// The merged pairs and the values decoded from them are
+				// all work added by the merge.
+				size, err := d.treeSize(s)
+				if err != nil {
+					return nil, err
+				}
+				if err := d.charge(path, s, size); err != nil {
+					return nil, err
 				}
 				if s == n || d.merging[s] {
 					return nil, d.errf(path, s, "map merge refers to a mapping that contains itself")

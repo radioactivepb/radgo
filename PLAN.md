@@ -1726,6 +1726,22 @@ fuller round 4 notes are on sec/round4-web, not merged).
   when sec/round4-web merges. TestVerifyRejectsAmbiguousClaimNames (also
   U+017F folds of sub and iss, and a U+212A pair; no known claim contains k).
 
+## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)
+
+- encoding/yaml bounded alias expansion with 10M node visits of any kind;
+  the 1 KB 9^10 bomb built ~10M nodes (~3 s, flaky under load). Now only
+  visits made through aliases and merge keys are charged (a merge charges
+  the merged mapping's subtree size); ordinary visits are not.
+  Budget = min(5M, max(1.7M, 25 x the document's own node count)).
+  Review fixes: the first constants (100k floor) rejected a 666-key
+  defaults block merged into 100 services; the floor is now sized so
+  2,000 keys x 200 entries (1.6M visits, ~370 MB) is accepted, and
+  measured worst-case allocation of any <100 KB input into any is ~510 MB
+  (TestAliasBudgetMemory, TotalAlloc). The budget is per document, not per
+  stream (documented; callers limit input size). Cyclic Node trees passed
+  to Node.Decode are rejected (countNodes depth limit).
+  TestAliasBomb asserts the work bound (decoder.spent); rejection ~0.4 s.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 - **Keep / freeze lists** below are approved. Frozen means correctness and

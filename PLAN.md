@@ -554,3 +554,32 @@ osascript), sys/tray (NSStatusItem), sys/hotkey (Carbon, HandleEvent),
 sys/assoc (Launch Services, Receiver), sys/autostart (launchd), sys/power
 (IOKit power sources and assertions), sys/idle (HIDIdleTime,
 CGSession), sys/netmon (route socket).
+## Round 4: app infrastructure (started 2026-12-08)
+
+Owner: the app-infra thread. Order adjusted for the Markdown notes app:
+auth and CBOR first, then the editor pieces the app needs (buffer,
+highlighting, spellcheck, hyphenation), then protobuf/gRPC, msgpack, CRDT
+and the small utilities.
+
+| Package | What | Status |
+|---|---|---|
+| auth/jose | JWS/JWE/JWK (RFC 7515-7518, 7638, 7797, 8037, 9278) | done 07bd506 |
+| auth/jwt | JWT sign/parse with RFC 8725 checks, nested JWT | done 3bb6cfe |
+| auth/oauth2 | Code+PKCE, refresh, client credentials, device grant, loopback, revoke, introspect, RFC 8414 metadata | done 3bb6cfe |
+| auth/oidc | Discovery, ID token validation, JWKS cache, UserInfo, end session | done 3bb6cfe |
+| encoding/cbor | RFC 8949, deterministic encoding, diagnostic notation | done e0b54e2 |
+| crypto/cose | COSE_Key, Sign1 (RFC 9052/9053) | done 03dc774 |
+| auth/webauthn | Relying party: registration/login, attestation none/packed/fido-u2f/apple/android-key/tpm | done 03dc774 |
+| text/buffer | Piece-table editor buffer, undo/redo groups, line index, marks | next |
+| text/highlight | TextMate grammars (Oniguruma patterns translated to text/regex) | planned |
+| text/spell | Hunspell .aff/.dic checking and suggestions | planned |
+| text/hyphen | TeX/Liang hyphenation patterns | planned |
+| encoding/protobuf, net/grpc | Descriptor-driven protobuf runtime, optional Go generator, gRPC over net/http HTTP/2 | planned |
+| encoding/msgpack | MessagePack | planned |
+| text/crdt | CRDT for collaborative text | planned |
+| time/cron, sync/ratelimit, storage/jobqueue, sys/crash | Cron parser+scheduler, rate limiter, kv-backed job queue, crash reports | planned |
+
+Deferred on purpose (not needed by typical apps, or no reference to test against):
+DPoP, PAR, token exchange, signed/encrypted UserInfo, FIDO MDS3 metadata,
+android-safetynet and ECDAA attestation, Ed448/X448/ES256K (no stdlib curve),
+CBOR differential against cbor2 (appendix A and fuzzing cover it).

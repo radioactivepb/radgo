@@ -69,11 +69,25 @@ ZIP (with ZIP64) and tar; use those. These packages cover what it lacks.
 
 | Package | What it does |
 |---|---|
+| `crypto/cose` | COSE (RFC 9052/9053): COSE_Key public keys (EC2, OKP, RSA) and COSE_Sign1 signing and verification with ES256/384/512, EdDSA, PS256/384/512 and RS256/384/512; raw or DER ECDSA signatures. |
 | `crypto/chacha20poly1305` | ChaCha20 and the ChaCha20-Poly1305 AEAD (RFC 8439) as a `cipher.AEAD`, plus raw `XORKeyStream` and `Poly1305` for protocols such as SSH that use them separately. |
 | `crypto/md4` | MD4 (RFC 1320). Broken; here only because NTLM needs it. |
 | `crypto/ocsp` | Parses and verifies OCSP responses (RFC 6960), such as stapled ones. |
 | `crypto/pkcs8` | Decrypts password-protected private keys: PKCS#8 PBES2 (PBKDF2 with AES-CBC or 3DES-CBC) and legacy OpenSSL PEM encryption. scrypt and PBES1 are rejected with a clear error. |
 | `crypto/pkcs12` | Reads `.p12`/`.pfx` files: key, certificate and CA chain, in both the OpenSSL 3 layout and the legacy 3DES/RC2 one. |
+
+### auth
+
+Sign-in and token handling for apps and services. TLS, HTTP and the key
+types come from the standard library; these packages add the protocols.
+
+| Package | What it does |
+|---|---|
+| `auth/jose` | JSON Web Keys and Key Sets (thumbprints, x5c checks), JSON Web Signature (compact, JSON, detached, unencoded payloads) and JSON Web Encryption (RSA-OAEP, AES key wrap, AES-GCM key wrap, ECDH-ES on P-256/384/521 and X25519, PBES2, dir; AES-CBC-HMAC and AES-GCM content, DEFLATE). Verifiers must name the accepted algorithms; keys only work with algorithms of their type. |
+| `auth/jwt` | JSON Web Tokens (RFC 7519) with the RFC 8725 practices: struct claims with an embedded `jwt.Claims`, a `Parser` that checks issuer, audience, subject, `typ`, expiry, not-before and age with a leeway, and nested signed-then-encrypted tokens. |
+| `auth/oauth2` | OAuth 2.0 client: authorization code with PKCE, refresh (thread-safe, with rotation callback), client credentials, the device grant for TVs and CLIs, a loopback redirect listener and one-call `AuthorizeLoopback` for desktop apps, revocation, introspection, server metadata. `Client` returns an `*http.Client` that adds and refreshes tokens. |
+| `auth/oidc` | OpenID Connect relying party: discovery, a JWKS cache that follows key rotation (and rate-limits refetches), ID token checks (nonce, at_hash/c_hash, azp, max_age), UserInfo and logout URLs. |
+| `auth/webauthn` | WebAuthn Level 3 relying party for passkeys and security keys: options and responses in the browser's JSON form, attestation formats none, packed, fido-u2f, apple, android-key and tpm, optional attestation roots, sign-count clone detection, backup flags. |
 
 ### net
 
@@ -151,6 +165,7 @@ Data formats the standard library's `encoding/` lacks, with the same
 |---|---|
 | `encoding/yaml` | YAML 1.2: a port of libyaml's scanner and parser with 1.2's rules, `Node` trees with anchors, aliases, tags and positions, `Unmarshal` into structs and maps (merge keys, multi-document streams, UTF-16/32 input), `Marshal` in block style. Bounded against deep nesting, alias bombs and recursive aliases. |
 | `doc/pdf` | Page counts agree with MuPDF and PDFium on all 858 files of pdf.js's test corpus where those two agree (`TestCorpusPages`, `PDF_CORPUS`/`PDF_CORPUS_REF`). Text compared word by word with poppler's `pdftotext` on 77 real files (LibreOffice, pdfTeX, Google Docs, ReportLab, pdfkit): bag-of-words agreement 0.89, most differences being pdftotext's own reading-order choices. Encryption fixtures for every revision made with pikepdf (qpdf). Fuzzed: whole files, content streams, CMaps. |
+| `encoding/cbor` | CBOR (RFC 8949): deterministic encoding, `cbor` struct tags with `keyasint` and `toarray`, tags, bignums, times, `RawMessage`, indefinite-length input, a streaming `Decoder` and diagnostic notation. Strict by default: duplicate keys, invalid UTF-8 and deep nesting are rejected. |
 | `encoding/toml` | TOML 1.1 and 1.0: `Parse` to maps, `Unmarshal` into structs (`toml` tags, embedded structs, `TextUnmarshaler`, `time.Duration`), `Marshal` back. Local dates and times have their own types. |
 | `encoding/ini` | INI files with Python `configparser` semantics: `[sections]`, `key = value` or `key: value`, continuation lines by indentation, comments, optional inline comments, quoted values, strict mode, bare keys. `Parse` to a `File` that keeps order and line numbers, `Unmarshal` into structs and maps (`ini` tags, repeated keys into slices), `Marshal` back. |
 | `encoding/sqlite` | Read-only SQLite file reader, no SQLite: database header, table and index B-trees, overflow pages, records, the schema (columns, rowid aliases, WITHOUT ROWID, STRICT, generated columns, ADD COLUMN defaults), UTF-8 and UTF-16 text, and write-ahead logs. `Table.Scan`, `Table.Rows`, `Table.Get(rowid)` and `Index.Scan`; about 2 million rows a second. Not a SQL engine. |
@@ -218,6 +233,11 @@ containers or into the codecs works the same for every format.
 | Package | What it does |
 |---|---|
 | `media` | Shared types: `Track`, `Packet`, codec names, the `Demuxer`/`Muxer`/`Seeker` interfaces, tick and `time.Duration` conversion. |
+| `auth/jose`, `auth/jwt` | Every RFC 7520 (JOSE cookbook) example, reproduced byte for byte where the output is deterministic and verified or decrypted otherwise; 216 algorithm and key pairs against jwcrypto 1.6.3 in both directions (`JOSE_PY` runs the reverse check); the RFC 7519 example token. Fuzzed. |
+| `auth/oidc`, `auth/oauth2` | The OIDC Core `at_hash`/`c_hash` examples; a fake provider covering discovery, key rotation, forged `kid` rate limiting, PKCE, the device grant, loopback redirects, refresh and revocation. |
+| `auth/webauthn` | Every test vector in WebAuthn Level 3 section 16 (none, packed self and x5c, fido-u2f, apple, android-key, tpm; Ed448 is reported unsupported), plus registration and login through a software authenticator, including clone detection. Fuzzed. |
+| `encoding/cbor` | RFC 8949 appendix A (encoding, decoding and diagnostic notation), with RFC 8949 well-formedness rules; round-trip fuzzing. |
+| `crypto/cose` | The cose-wg Sign1 examples, including the sign-pass and sign-fail sets. |
 | `media/matroska` | Matroska and WebM (RFC 9559) both ways. Reader: SimpleBlocks and BlockGroups, Xiph/EBML/fixed lacing (frame durations from the codec when the file has none), header-stripping compression, DiscardPadding, live streams with unknown-size segments and clusters, any TimestampScale, colour and display size. `Seek` lands on the key frame before the target through the Cues, or by scanning cluster headers. Writer: WebM or Matroska by codec, Cues, SeekHead and duration on seekable output, live streaming (with `Flush`) on any `io.Writer`, Opus end trimming. The EBML element layer is exported. |
 | `media/mp4` | MP4/ISOBMFF and QuickTime both ways. Reader: progressive files (moov before or after mdat), fragmented MP4 (DASH, CMAF, MSE segments, also streamed from a plain `io.Reader`), edit lists, negative composition offsets, rotation, colour, H.264, H.265, AV1, VP8/VP9, AAC (with SBR rate), MP3, Opus (dOps to OpusHead) and FLAC (dfLa) sample entries; `Seek` to the sync sample before a time. Writer: progressive files with edit lists for encoder delay and B-frames, or fragmented output for streaming; rebuilds decode times for B-frame streams that only carry presentation times (from Matroska). |
 | `media/ogg` | Ogg (RFC 3533) both ways: page layer with resync and CRC checks, Opus (RFC 7845), Vorbis, FLAC and Theora mappings, exact packet timestamps and end trimming (matching ffprobe), duration from the last page, bisection seeking with pre-roll, chained files. Writer for Opus, Vorbis, FLAC and Theora tracks. |
@@ -504,6 +524,27 @@ for _, p := range r.Pages() {
 	chars, _ := p.Chars() // boxes for search highlights, in points from the top left
 	...
 }
+```
+
+### Sign-in
+
+```go
+// Desktop app: system browser, loopback redirect, PKCE.
+p, _ := oidc.Discover(ctx, "https://accounts.example.com")
+cfg := p.OAuth2Config(clientID, "", "", "openid", "email")
+tok, err := cfg.AuthorizeLoopback(ctx, openBrowser)
+idt, err := p.Verifier(clientID).Verify(ctx, tok.IDToken)
+client := cfg.Client(ctx, tok) // refreshes the access token as needed
+
+// Your own tokens.
+token, _ := jwt.Sign(myClaims, jose.EdDSA, privKey, nil)
+_, err = (&jwt.Parser{Algorithms: []string{jose.EdDSA}, Key: pubKey, Audience: "app"}).Parse(token, &myClaims)
+
+// Passkeys: BeginRegistration/FinishRegistration and BeginLogin/FinishLogin
+// take and return the JSON the browser's WebAuthn API uses.
+rp := &webauthn.RelyingParty{ID: "example.com", Origins: []string{"https://example.com"}}
+opts, session, _ := rp.BeginLogin(nil)
+cred, err := rp.FinishLogin(session, body, lookupCredential)
 ```
 
 ### Content sniffing

@@ -1,6 +1,7 @@
 package outlinetext
 
 import (
+	"math"
 	"sort"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
@@ -27,10 +28,16 @@ import (
 // On random filled polygons this removes most false text; see
 // junk_test.go for the numbers.
 //
-// Both facts are taken from the rings as given: a counter must be a ring
-// of its own. Input that joins counters to the outline (simple polygons
-// with a bridge, as some polygon clippers emit) or splits glyphs into
-// pieces that only together enclose a counter needs Options.NoHoleMatch.
+// Holes are counted from the rings (a ring inside an odd number of others
+// is a counter) and on a raster of the shape (rasterHoles: background
+// regions that do not reach the border), and the larger count is used.
+// A counter joined to the outline by a zero-width bridge (as some polygon
+// clippers and drivers emit), or enclosed by several touching pieces, is
+// not a ring of its own, so the rings miss it; the raster does not. A
+// bridge or a split can hide counters but not add them, so the larger
+// count is the truer. The ring count stays because on overlapping random
+// polygons the raster alone is mostly zero, which most glyphs share, and
+// passes more junk. Solidity is taken from the rings as given.
 //
 // Counting holes and the solidity's area compare every ring with every
 // other, so clusters of more than maxShapeRings rings (no glyph has more
@@ -91,7 +98,115 @@ func holesOK(n int, t *template) bool {
 	return n == t.holes
 }
 
-// clusterHoles returns c's hole count, computing it once.
+// holeGrid is the raster size, along the longer side, of a hole count.
+const holeGrid = 96
+
+// minHole is the smallest background region that counts as a hole, as a
+// fraction of the square on the box's shorter side. The bundled glyphs'
+// counters are all above 0.037 of it and the pockets a raster seals in
+// sharp notches (bold N, Ω) all below 0.0004; a pair of glyphs side by
+// side keeps the shorter side, so its counters stay as large.
+const minHole = 0.006
+
+// rasterHoles counts the holes of the shape the rings fill inside the
+// box (x0, y0)-(x1, y1): 4-connected background regions of at least
+// minHole that do not reach the border of a raster holeGrid pixels along
+// the box's longer side, padded by one pixel.
+// With parts nil the rings are filled together by the nonzero rule (a
+// template); otherwise parts gives the number of rings of each Poly in
+// turn, each filled even-odd and the fills joined, so polygons that
+// overlap merge instead of leaving their overlap as a hole.
+func rasterHoles(rings [][]drawing.Point, parts []int, x0, y0, x1, y1 float64) int {
+	w, h := x1-x0, y1-y0
+	if !(w > 0 && h > 0) || math.IsInf(w, 0) || math.IsInf(h, 0) {
+		return 0
+	}
+	px := math.Max(w, h) / holeGrid
+	bw, bh := int(math.Ceil(w/px))+3, int(math.Ceil(h/px))+3
+	b := &bitmap{w: bw, h: bh, x0: x0 - px, y0: y0 - px, px: px, bits: make([]bool, bw*bh)}
+	n := 0
+	for _, k := range parts {
+		n += k
+	}
+	if parts == nil {
+		b.fill(rings, false)
+	} else if n != len(rings) {
+		b.fill(rings, true)
+	} else {
+		for _, k := range parts {
+			b.fill(rings[:k], true)
+			rings = rings[k:]
+		}
+	}
+	// label the background row by row: each run of background pixels
+	// joins the runs above it that it overlaps (4-connectivity)
+	type run struct {
+		a, b   int // columns [a, b)
+		parent int32
+		area   int
+		edge   bool // reaches the border
+	}
+	runs := make([]run, 0, 2*bh)
+	find := func(k int32) int32 {
+		for runs[k].parent != k {
+			runs[k].parent = runs[runs[k].parent].parent
+			k = runs[k].parent
+		}
+		return k
+	}
+	prev0, prev1 := 0, 0 // runs of the row above
+	for j := 0; j < bh; j++ {
+		row := b.bits[j*bw : (j+1)*bw]
+		cur0 := len(runs)
+		p := prev0
+		for i := 0; i < bw; {
+			if row[i] {
+				i++
+				continue
+			}
+			a := i
+			for i < bw && !row[i] {
+				i++
+			}
+			k := int32(len(runs))
+			runs = append(runs, run{a: a, b: i, parent: k, area: i - a, edge: j == 0 || j == bh-1 || a == 0 || i == bw})
+			for p < prev1 && runs[p].b <= a {
+				p++
+			}
+			for q := p; q < prev1 && runs[q].a < i; q++ {
+				ra, rb := find(int32(q)), find(k)
+				if ra != rb {
+					runs[rb].parent = ra
+					runs[ra].area += runs[rb].area
+					runs[ra].edge = runs[ra].edge || runs[rb].edge
+				}
+			}
+		}
+		prev0, prev1 = cur0, len(runs)
+	}
+	short := float64(min(bw, bh) - 3)
+	minPx := int(math.Ceil(minHole * short * short))
+	holes := 0
+	for k := range runs {
+		if runs[k].parent == int32(k) && !runs[k].edge && runs[k].area >= minPx {
+			holes++
+		}
+	}
+	return holes
+}
+
+// holesMatch reports whether c's holes satisfy ok: the larger of the
+// counts from its rings and from its raster.
+func (c *framed) holesMatch(ok func(n int) bool) bool {
+	n := c.clusterHoles()
+	if !c.rholesDone {
+		c.rholes = rasterHoles(c.rings, c.parts, c.x0, c.y0, c.x1, c.y1)
+		c.rholesDone = true
+	}
+	return ok(max(n, c.rholes))
+}
+
+// clusterHoles returns c's hole count from its rings, computing it once.
 func (c *framed) clusterHoles() int {
 	if !c.holesDone {
 		c.holes = holeCount(c.rings)

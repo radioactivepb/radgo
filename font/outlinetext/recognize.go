@@ -115,10 +115,10 @@ type Options struct {
 	MaxPairSolidity float64
 	// NoHoleMatch tries templates whatever their number of counters
 	// (holes); by default a template, or a touching pair, is tried only
-	// on a cluster with as many holes as it has. Counters are counted
-	// from the rings as given, so set NoHoleMatch for input whose
-	// counters are not rings of their own (outlines joined to their
-	// counters by a bridge, glyphs split into pieces).
+	// on a cluster with as many holes as it has. Counters are found
+	// both as rings of their own and on a raster of the shape, so
+	// bridged outlines and glyphs split into touching pieces need not
+	// set it.
 	NoHoleMatch bool
 	// Debug, if not nil, receives a line per character cluster tried.
 	Debug io.Writer
@@ -245,11 +245,14 @@ type blob struct {
 type framed struct {
 	blobs          []int
 	rings          [][]drawing.Point
+	parts          []int // rings per Poly, in order; see clusterHoles
 	x0, y0, x1, y1 float64
 	fill           float64 // see clusterFill
 	fillDone       bool
 	holes          int // see clusterHoles
 	holesDone      bool
+	rholes         int // see holesMatch
+	rholesDone     bool
 	sol            float64 // see clusterSolidity
 	solDone        bool
 }
@@ -398,6 +401,7 @@ func (r *rec) frame(blobs []int, a float64) *framed {
 	f := &framed{blobs: blobs, x0: math.Inf(1), y0: math.Inf(1), x1: math.Inf(-1), y1: math.Inf(-1)}
 	for _, bi := range blobs {
 		for _, pi := range r.blobs[bi].polys {
+			f.parts = append(f.parts, len(r.polys[pi].Rings))
 			for _, rg := range r.polys[pi].Rings {
 				ring := make([]drawing.Point, len(rg))
 				for k, p := range rg {
@@ -917,6 +921,7 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 			if ov >= 0.5*math.Min(p.w(), f.w()) {
 				p.blobs = append(p.blobs, f.blobs...)
 				p.rings = append(p.rings, f.rings...)
+				p.parts = append(p.parts, f.parts...)
 				p.x0, p.y0 = math.Min(p.x0, f.x0), math.Min(p.y0, f.y0)
 				p.x1, p.y1 = math.Max(p.x1, f.x1), math.Max(p.y1, f.y1)
 				continue
@@ -1152,7 +1157,7 @@ func (r *rec) splitPair(sc *scorer, f *face) ([]placed, float64) {
 			if t2.minY*em+sc.base < c.y0-0.1*em || t2.maxY*em+sc.base > c.y1+0.1*em {
 				continue
 			}
-			if shape && !r.opt.NoHoleMatch && t1.holes+t2.holes != c.clusterHoles() {
+			if shape && !r.opt.NoHoleMatch && !c.holesMatch(func(n int) bool { return n == t1.holes+t2.holes }) {
 				continue
 			}
 			ps := []placed{{t1, o1}, {t2, o2}}

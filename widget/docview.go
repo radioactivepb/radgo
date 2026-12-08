@@ -2,6 +2,7 @@ package widget
 
 import (
 	"image"
+	"reflect"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -96,13 +97,26 @@ type DocView struct {
 	taskEdit func(item *Block, checked bool)
 
 	blocks []Block
-	built  []docBuilt
-	kinds  []BlockKind
+	top    []docTop    // one per top-level block
+	built  []*docBuilt // every block with a widget, outermost first
+	kinds  []BlockKind // the kinds of the children, for spacing
+	cur    []*docBuilt // collects d.built while building one block
 }
 
+// docBuilt ties a block to its widget. Widgets that act on their block
+// (task boxes) read it through here, so reusing a widget for an equal
+// block in a new document only needs b repointed.
 type docBuilt struct {
 	b *Block
 	w Widget
+}
+
+// docTop is the widget of one top-level block and the docBuilt entries
+// made while building it.
+type docTop struct {
+	b     *Block
+	w     Widget
+	built []*docBuilt
 }
 
 // NewDocView returns a view of blocks.
@@ -116,16 +130,87 @@ func NewDocView(blocks ...Block) *DocView {
 // Blocks returns the document.
 func (d *DocView) Blocks() []Block { return d.blocks }
 
-// SetBlocks replaces the document.
+// SetBlocks replaces the document. Top-level blocks equal to ones
+// shown before, apart from their Source range and Data, keep their
+// widgets, so a
+// live preview that is fed the whole document after every keystroke
+// only lays out what changed (and keeps text selections and scroll
+// position in unchanged parts). Blocks are compared at the start and
+// end of the document; everything between the first and last change is
+// built anew. Because of this reuse, a Custom hook must not keep the
+// *Block it is given: read it while building, or look blocks up again
+// from Blocks. Passing the slice Blocks returned, changed in place,
+// rebuilds everything.
 func (d *DocView) SetBlocks(blocks []Block) {
+	if len(d.blocks) > 0 && len(blocks) > 0 && &d.blocks[0] == &blocks[0] {
+		d.blocks = blocks
+		d.Rebuild()
+		return
+	}
+	old := d.top
 	d.blocks = blocks
-	d.Rebuild()
+	pre := 0
+	for pre < len(old) && pre < len(blocks) && blockSame(old[pre].b, &blocks[pre]) {
+		pre++
+	}
+	suf := 0
+	for suf < len(old)-pre && suf < len(blocks)-pre && blockSame(old[len(old)-1-suf].b, &blocks[len(blocks)-1-suf]) {
+		suf++
+	}
+	top := make([]docTop, len(blocks))
+	keep := func(i int, o docTop) {
+		m := map[*Block]*Block{}
+		pairBlocks(o.b, &blocks[i], m)
+		for _, e := range o.built {
+			if nb, ok := m[e.b]; ok {
+				e.b = nb
+			}
+		}
+		o.b = &blocks[i]
+		top[i] = o
+	}
+	for i := 0; i < pre; i++ {
+		keep(i, old[i])
+	}
+	for i := pre; i < len(blocks)-suf; i++ {
+		top[i] = d.buildTop(&blocks[i])
+	}
+	for j := 0; j < suf; j++ {
+		keep(len(blocks)-1-j, old[len(old)-1-j])
+	}
+	d.finish(top)
 }
 
 // Rebuild recreates the widgets from the blocks, after a hook changed.
 func (d *DocView) Rebuild() {
+	top := make([]docTop, len(d.blocks))
+	for i := range d.blocks {
+		top[i] = d.buildTop(&d.blocks[i])
+	}
+	d.finish(top)
+}
+
+func (d *DocView) buildTop(b *Block) docTop {
+	d.cur = nil
+	w := d.build(b)
+	t := docTop{b: b, w: w, built: d.cur}
+	d.cur = nil
+	return t
+}
+
+// finish shows the top-level widgets of top.
+func (d *DocView) finish(top []docTop) {
+	d.top = top
 	d.built = d.built[:0]
-	kids, kinds := d.buildAll(d.blocks)
+	kids := make([]Widget, 0, len(top))
+	kinds := make([]BlockKind, 0, len(top))
+	for _, t := range top {
+		d.built = append(d.built, t.built...)
+		if t.w != nil {
+			kids = append(kids, t.w)
+			kinds = append(kinds, t.b.Kind)
+		}
+	}
 	d.SetChildren(kids...)
 	d.kinds = kinds
 	d.applySpacing()
@@ -152,9 +237,74 @@ func (d *DocView) build(b *Block) Widget {
 		w = d.buildDefault(b)
 	}
 	if w != nil {
-		d.built = append(d.built, docBuilt{b, w})
+		d.addBuilt(&docBuilt{b, w})
 	}
 	return w
+}
+
+func (d *DocView) addBuilt(e *docBuilt) {
+	d.cur = append(d.cur, e)
+}
+
+// blockSame reports whether a and b show the same thing: equal in
+// every field but Source, SourceEnd and Data, which are not shown.
+func blockSame(a, b *Block) bool {
+	if a.Kind != b.Kind || a.Level != b.Level || a.Ordered != b.Ordered || a.Start != b.Start ||
+		a.Tight != b.Tight || a.Task != b.Task || a.Checked != b.Checked || a.Code != b.Code ||
+		a.Lang != b.Lang || a.HeaderRows != b.HeaderRows || len(a.Spans) != len(b.Spans) ||
+		len(a.Children) != len(b.Children) || len(a.Rows) != len(b.Rows) || len(a.Align) != len(b.Align) {
+		return false
+	}
+	for i := range a.Spans {
+		x, y := &a.Spans[i], &b.Spans[i]
+		if x.Text != y.Text || x.Style != y.Style || x.Size != y.Size || x.Scale != y.Scale ||
+			x.Color != y.Color || x.Muted != y.Muted || x.Background != y.Background ||
+			x.Underline != y.Underline || x.Strikethrough != y.Strikethrough || !anySame(x.Link, y.Link) {
+			return false
+		}
+	}
+	for i := range a.Align {
+		if a.Align[i] != b.Align[i] {
+			return false
+		}
+	}
+	for i := range a.Children {
+		if !blockSame(&a.Children[i], &b.Children[i]) {
+			return false
+		}
+	}
+	for i := range a.Rows {
+		if len(a.Rows[i]) != len(b.Rows[i]) {
+			return false
+		}
+		for j := range a.Rows[i] {
+			if !blockSame(&a.Rows[i][j], &b.Rows[i][j]) {
+				return false
+			}
+		}
+	}
+	return anySame(a.Image, b.Image)
+}
+
+func anySame(a, b any) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+// pairBlocks maps each block in a's tree to its twin in b's, which
+// blockSame found to have the same shape.
+func pairBlocks(a, b *Block, m map[*Block]*Block) {
+	m[a] = b
+	for i := range a.Children {
+		pairBlocks(&a.Children[i], &b.Children[i], m)
+	}
+	for i := range a.Rows {
+		for j := range a.Rows[i] {
+			pairBlocks(&a.Rows[i][j], &b.Rows[i][j], m)
+		}
+	}
 }
 
 func (d *DocView) rich(spans []Span) *RichText {
@@ -313,6 +463,7 @@ func (d *DocView) list(b *Block) Widget {
 	var rows []Widget
 	for i := range b.Children {
 		it := &b.Children[i]
+		e := &docBuilt{b: it}
 		var marker Widget
 		switch {
 		case it.Task:
@@ -320,6 +471,7 @@ func (d *DocView) list(b *Block) Widget {
 			cb.SetChecked(it.Checked)
 			cb.Label = "Done"
 			cb.OnChange = func(v bool) {
+				it := e.b // the widget may now show a later, equal block
 				it.Checked = v
 				if d.taskEdit != nil {
 					d.taskEdit(it, v)
@@ -345,7 +497,8 @@ func (d *DocView) list(b *Block) Widget {
 		if body == nil {
 			body = d.column(it.Children, gap) // tight lists keep items' blocks close too
 		}
-		d.built = append(d.built, docBuilt{it, body})
+		e.w = body
+		d.addBuilt(e)
 		row := &docItem{marker: marker, body: body, digits: digits, ordered: b.Ordered, task: it.Task}
 		row.SetChildren(marker, body)
 		rows = append(rows, row)
@@ -415,7 +568,7 @@ func (d *DocView) table(b *Block) Widget {
 			cell.Axis = Vertical
 			cell.SetChildren(t)
 			if cb != nil {
-				d.built = append(d.built, docBuilt{cb, cell})
+				d.addBuilt(&docBuilt{cb, cell})
 			}
 			cells = append(cells, cell)
 		}

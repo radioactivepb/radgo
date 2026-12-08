@@ -148,3 +148,55 @@ func TestMarkdownView(t *testing.T) {
 		t.Errorf("SourceRect in the table: %v %v", rect, ok)
 	}
 }
+
+// TestMarkdownViewReuse checks that SetMarkdown keeps the widgets of
+// unchanged blocks, and that a kept task box edits the right bytes after
+// text before it grew.
+func TestMarkdownViewReuse(t *testing.T) {
+	src := "# Title\n\nIntro.\n\n- [ ] milk\n- [ ] bread\n\nEnd.\n"
+	v := NewMarkdownView(src)
+	var got string
+	v.OnEdit = func(s string) { got = s }
+	newTestRoot(t, 400, 400, v)
+	before := append([]Widget(nil), v.Children()...)
+	src = strings.Replace(src, "Intro.", "A longer intro.", 1)
+	v.SetMarkdown(src)
+	after := v.Children()
+	if len(after) != len(before) {
+		t.Fatalf("children %d, want %d", len(after), len(before))
+	}
+	for i, w := range after {
+		if (w == before[i]) != (i != 1) {
+			t.Errorf("child %d reused = %v", i, w == before[i])
+		}
+	}
+	list := &v.Blocks()[2]
+	if v.WidgetFor(list) != after[2] {
+		t.Error("WidgetFor misses a kept block")
+	}
+	var cb *Checkbox
+	walkWidgets(after[2], func(w Widget) {
+		if c, ok := w.(*Checkbox); ok && cb == nil {
+			cb = c
+		}
+	})
+	cb.SetChecked(true)
+	cb.OnChange(true)
+	if want := strings.Replace(src, "[ ] milk", "[x] milk", 1); got != want {
+		t.Errorf("edit after reuse:\n%q\nwant\n%q", got, want)
+	}
+	// The same slice changed in place rebuilds.
+	bs := v.Blocks()
+	bs[0].Spans = []Span{Plain("New")}
+	v.SetBlocks(bs)
+	if v.Children()[0] == after[0] {
+		t.Error("in-place change kept the old widget")
+	}
+}
+
+func walkWidgets(w Widget, fn func(Widget)) {
+	fn(w)
+	for _, c := range w.WidgetBase().Children() {
+		walkWidgets(c, fn)
+	}
+}

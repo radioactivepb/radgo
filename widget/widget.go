@@ -219,8 +219,15 @@ func (b *Base) SetRect(r gfx.Rect) {
 
 // SetChildren replaces the children.
 func (b *Base) SetChildren(ws ...Widget) {
+	var keep map[Widget]bool
+	if len(ws) > 16 && len(b.children) > 16 {
+		keep = make(map[Widget]bool, len(ws))
+		for _, w := range ws {
+			keep[w] = true
+		}
+	}
 	for _, c := range b.children {
-		if !containsWidget(ws, c) {
+		if keep != nil && !keep[c] || keep == nil && !containsWidget(ws, c) {
 			b.detachChild(c)
 		}
 	}
@@ -274,6 +281,9 @@ func (b *Base) Remove(w Widget) {
 
 func (b *Base) attachChild(c Widget) {
 	cb := c.WidgetBase()
+	if cb.parent != nil && cb.parent == b.self && cb.root == b.root && cb.self == c {
+		return // kept by SetChildren: already in place
+	}
 	if cb.parent != nil && cb.parent != b.self {
 		cb.parent.WidgetBase().Remove(c)
 	}

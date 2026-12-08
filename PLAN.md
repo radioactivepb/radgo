@@ -65,6 +65,13 @@ Updated 2026-12-08 4:50 PM CST. Tagged: radlib-go v0.3.3 (995dca6), radui-go v0.
 no app adopts app/update on Windows until Josh's run of its test binary
 (`go test -c` for windows/amd64, attached to the v0.3.2 release) passes.
 
+**Review then merge (lead PM rule, both repos, restated 2026-12-08 4:55 PM CST).**
+Every code change goes to a branch, gets an independent review, then the
+Library Manager merges it. Builders never push code to main; only PLAN.md
+updates go straight to main. Exception logged: radui-go d50bd17 and c6193ff
+(v0.2.3 shortcuts, macOS ⌘W) went to main before review. Their review must
+pass, or its fixes must land, before any v0.2.3 tag.
+
 **Release checklist (every tag in either repo).** After pushing a tag and
 its Gitea release: tell the lead PM in one line the version and whether it
 touches serial/drive I/O (sys/serial etc.) or radui widgets, menus or

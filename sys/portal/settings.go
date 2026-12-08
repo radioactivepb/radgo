@@ -100,8 +100,9 @@ func (p *Portal) HighContrast(ctx context.Context) (bool, error) {
 	return u == 1, nil
 }
 
-// Watch calls f, on the portal's reading goroutine, whenever a setting
-// changes. f must not block. The returned function stops watching.
+// Watch calls f whenever a setting changes. Calls come one at a time on
+// a goroutine of the portal's own; f may call the portal but should not
+// block for long. The returned function stops watching.
 func (p *Portal) Watch(f func(namespace, key string, value any)) (stop func()) {
 	p.mu.Lock()
 	id := p.nextW

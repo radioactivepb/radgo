@@ -4,7 +4,9 @@
 // (org.freedesktop.portal.Desktop on the session bus), the desktop's own
 // services for sandboxed and ordinary programs alike: native file open
 // and save dialogs, the appearance settings (dark mode, accent colour,
-// contrast), and opening URIs in the user's preferred application.
+// contrast), opening URIs in the user's preferred application, and
+// global shortcuts. Portal.Bus gives the connection for interfaces this
+// package doesn't wrap.
 //
 // A Portal serves calls from any number of goroutines. Calls that show
 // UI block until the user answers, or until their context ends, which
@@ -59,170 +61,151 @@ func (e *Error) Is(target error) bool {
 
 // Portal is a session bus connection to the desktop portal.
 type Portal struct {
-	bus    *dbus.Conn
+	bus    *dbus.Client
 	prefix string // request object path prefix for this connection
 	token  atomic.Uint64
+	stops  []func()
 
 	mu       sync.Mutex
-	replies  map[uint32]chan *dbus.Message
 	requests map[string]chan *dbus.Message
 	watchers map[int]func(namespace, key string, value any)
 	nextW    int
-	err      error // set when the connection fails
-	done     chan struct{}
 }
 
 // Open connects to the session bus.
 func Open() (*Portal, error) {
-	bus, err := dbus.Dial()
+	bus, err := dbus.SessionClient()
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	return newPortal(bus)
 }
 
-func newPortal(bus *dbus.Conn) (*Portal, error) {
-	sender := strings.ReplaceAll(strings.TrimPrefix(bus.Name, ":"), ".", "_")
+func newPortal(bus *dbus.Client) (*Portal, error) {
+	sender := strings.ReplaceAll(strings.TrimPrefix(bus.Name(), ":"), ".", "_")
 	p := &Portal{
 		bus:      bus,
 		prefix:   objPath + "/request/" + sender + "/",
-		replies:  map[uint32]chan *dbus.Message{},
 		requests: map[string]chan *dbus.Message{},
 		watchers: map[int]func(string, string, any){},
-		done:     make(chan struct{}),
 	}
-	go p.read()
 	// Responses to requests come as signals; ask for them before any
 	// request is made, so none can be missed.
-	err := p.addMatch("type='signal',sender='" + busName + "',interface='" + ifRequest + "',member='Response'")
-	if err == nil {
-		err = p.addMatch("type='signal',sender='" + busName + "',interface='org.freedesktop.portal.Settings',member='SettingChanged'")
-	}
+	ctx := context.Background()
+	stop, err := bus.Subscribe(ctx, dbus.Match{Sender: busName, Iface: ifRequest, Member: "Response"}, p.response)
 	if err != nil {
-		p.Close()
+		bus.Close()
 		return nil, err
 	}
+	p.stops = append(p.stops, stop)
+	stop, err = bus.Subscribe(ctx, dbus.Match{Sender: busName, Iface: "org.freedesktop.portal.Settings", Member: "SettingChanged"}, p.settingChanged)
+	if err != nil {
+		bus.Close()
+		return nil, err
+	}
+	p.stops = append(p.stops, stop)
 	return p, nil
-}
-
-func (p *Portal) addMatch(rule string) error {
-	_, err := p.call(context.Background(), "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", rule)
-	return err
 }
 
 // Close closes the connection; calls in progress return ErrClosed.
 func (p *Portal) Close() error {
 	p.bus.Close()
-	<-p.done
+	p.mu.Lock()
+	for h, ch := range p.requests {
+		close(ch)
+		delete(p.requests, h)
+	}
+	p.mu.Unlock()
 	return nil
 }
 
-// read dispatches everything the bus sends.
-func (p *Portal) read() {
-	defer close(p.done)
-	for {
-		m, err := p.bus.Read()
-		if err != nil {
-			p.mu.Lock()
-			p.err = ErrClosed
-			for s, ch := range p.replies {
-				close(ch)
-				delete(p.replies, s)
-			}
-			for h, ch := range p.requests {
-				close(ch)
-				delete(p.requests, h)
-			}
-			p.mu.Unlock()
-			return
-		}
-		switch m.Type {
-		case dbus.MethodReturn, dbus.Error:
-			p.mu.Lock()
-			ch := p.replies[m.ReplySerial]
-			delete(p.replies, m.ReplySerial)
-			p.mu.Unlock()
-			if ch != nil {
-				ch <- m
-			}
-		case dbus.Signal:
-			p.signal(m)
-		}
+// Bus returns the portal's D-Bus connection, for interfaces this
+// package doesn't wrap.
+func (p *Portal) Bus() *dbus.Client { return p.bus }
+
+func (p *Portal) response(m *dbus.Message) {
+	p.mu.Lock()
+	ch := p.requests[m.Path]
+	delete(p.requests, m.Path)
+	p.mu.Unlock()
+	if ch != nil {
+		ch <- m
 	}
 }
 
-func (p *Portal) signal(m *dbus.Message) {
-	switch {
-	case m.Iface == ifRequest && m.Member == "Response":
-		p.mu.Lock()
-		ch := p.requests[m.Path]
-		delete(p.requests, m.Path)
-		p.mu.Unlock()
-		if ch != nil {
-			ch <- m
-		}
-	case m.Iface == "org.freedesktop.portal.Settings" && m.Member == "SettingChanged" && m.Sig == "ssv":
-		vs, err := m.Values()
-		if err != nil {
-			return
-		}
-		ns, _ := vs[0].(string)
-		key, _ := vs[1].(string)
-		p.mu.Lock()
-		ws := make([]func(string, string, any), 0, len(p.watchers))
-		for _, w := range p.watchers {
-			ws = append(ws, w)
-		}
-		p.mu.Unlock()
-		for _, w := range ws {
-			w(ns, key, vs[2])
-		}
+func (p *Portal) settingChanged(m *dbus.Message) {
+	if m.Sig != "ssv" {
+		return
 	}
+	vs, err := m.Values()
+	if err != nil {
+		return
+	}
+	ns, _ := vs[0].(string)
+	key, _ := vs[1].(string)
+	p.mu.Lock()
+	ws := make([]func(string, string, any), 0, len(p.watchers))
+	for _, w := range p.watchers {
+		ws = append(ws, w)
+	}
+	p.mu.Unlock()
+	for _, w := range ws {
+		w(ns, key, vs[2])
+	}
+}
+
+// subscribe calls f for the portal's signals iface.member.
+func (p *Portal) subscribe(iface, member string, f func(*dbus.Message)) (stop func(), err error) {
+	return p.bus.Subscribe(context.Background(), dbus.Match{Sender: busName, Iface: iface, Member: member}, f)
 }
 
 // call makes a method call and waits for its reply's values.
 func (p *Portal) call(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error) {
-	ch := make(chan *dbus.Message, 1)
-	p.mu.Lock()
-	if p.err != nil {
-		p.mu.Unlock()
-		return nil, p.err
+	vs, err := p.bus.Call(ctx, dest, path, iface, member, sig, args...)
+	var ce *dbus.CallError
+	switch {
+	case errors.As(err, &ce):
+		return nil, &Error{Name: ce.Name, Message: ce.Message}
+	case errors.Is(err, dbus.ErrClosed):
+		return nil, ErrClosed
 	}
-	// Register before sending, under the lock, so the reply can't
-	// arrive first; the serial is known only after sending, so hold
-	// the lock across the send.
-	serial, err := p.bus.CallValues(dest, path, iface, member, sig, false, args...)
+	return vs, err
+}
+
+// property reads a property of a portal interface.
+func (p *Portal) property(ctx context.Context, iface, name string) (any, error) {
+	vs, err := p.call(ctx, busName, objPath, "org.freedesktop.DBus.Properties", "Get", "ss", iface, name)
 	if err != nil {
-		p.mu.Unlock()
 		return nil, err
 	}
-	p.replies[serial] = ch
-	p.mu.Unlock()
-	select {
-	case m, ok := <-ch:
-		if !ok {
-			return nil, ErrClosed
+	return vs[0], nil
+}
+
+// Version returns the version of a portal interface, such as
+// "org.freedesktop.portal.GlobalShortcuts", or an error matching
+// ErrUnavailable when the portal lacks it.
+func (p *Portal) Version(ctx context.Context, iface string) (uint32, error) {
+	v, err := p.property(ctx, iface, "version")
+	if err != nil {
+		var pe *Error
+		if errors.As(err, &pe) && (pe.Name == "org.freedesktop.DBus.Error.InvalidArgs" || pe.Name == "org.freedesktop.DBus.Error.UnknownProperty") {
+			return 0, fmt.Errorf("%w: %s", ErrUnavailable, iface)
 		}
-		if m.Type == dbus.Error {
-			e := &Error{Name: m.ErrorName}
-			if m.Sig != "" && m.Sig[0] == 's' {
-				e.Message = m.Decoder().Str()
-			}
-			return nil, e
-		}
-		return m.Values()
-	case <-ctx.Done():
-		p.mu.Lock()
-		delete(p.replies, serial)
-		p.mu.Unlock()
-		return nil, ctx.Err()
+		return 0, err
 	}
+	u, _ := v.(uint32)
+	return u, nil
+}
+
+// newToken returns a fresh handle token.
+func (p *Portal) newToken() string {
+	return "radlib" + strconv.FormatUint(p.token.Add(1), 10)
 }
 
 // request makes a call that answers with a Request object, and waits
 // for that request's Response. opts gets the handle_token.
 func (p *Portal) request(ctx context.Context, iface, member, sig string, opts map[string]any, args ...any) (map[string]any, error) {
-	token := "radlib" + strconv.FormatUint(p.token.Add(1), 10)
+	token := p.newToken()
 	opts["handle_token"] = token
 	handle := p.prefix + token
 	ch := make(chan *dbus.Message, 1)
@@ -269,7 +252,7 @@ func (p *Portal) request(ctx context.Context, iface, member, sig string, opts ma
 		return nil, errors.New("portal: request failed")
 	case <-ctx.Done():
 		forget()
-		p.bus.CallValues(busName, handle, ifRequest, "Close", "", true)
+		p.bus.CallNoReply(busName, handle, ifRequest, "Close", "")
 		return nil, ctx.Err()
 	}
 }

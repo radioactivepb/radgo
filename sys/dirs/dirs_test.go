@@ -106,6 +106,18 @@ func TestWindows(t *testing.T) {
 	if d.ConfigHome() != `C:\Users\Ada\AppData\Roaming` {
 		t.Errorf("%q", d.ConfigHome())
 	}
+	// The runtime fallback is in the user's own temporary directory, not
+	// in \tmp at the root of whatever drive is current.
+	if got := d.App("Tool").RuntimeDir(); got != `C:\Users\Ada\AppData\Local\Temp\runtime-0\Tool` {
+		t.Errorf("runtime dir %q", got)
+	}
+	d = New("windows", env(map[string]string{"TEMP": `D:\Temp`, "TMPDIR": `C:\tmp`}), `C:\Users\Ada`, nil, 0)
+	if got := d.TempRuntimeDir("Tool"); got != `D:\Temp\runtime-0\Tool` {
+		t.Errorf("TempRuntimeDir %q", got)
+	}
+	if got := New("windows", env(nil), "", nil, 0).TempRuntimeDir("Tool"); got != "" {
+		t.Errorf("TempRuntimeDir without home or variables %q", got)
+	}
 }
 
 func TestNoHome(t *testing.T) {

@@ -255,10 +255,27 @@ func (d *Dirs) list(env string, def ...string) []string {
 // TempRuntimeDir returns the fallback for a missing runtime directory: a
 // directory named for the user in the system's temporary directory. The
 // caller must create it with mode 0700 and check that it is owned by the
-// user: EnsurePrivate does both.
+// user: EnsurePrivate does both. On Windows it is in the user's own
+// temporary directory (%TMP%, %TEMP%, or AppData\Local\Temp), or "" if
+// that is unknown.
 func (d *Dirs) TempRuntimeDir(app string) string {
-	tmp := d.getenv("TMPDIR")
-	if tmp == "" || !d.isAbs(tmp) {
+	var tmp string
+	if d.goos == "windows" {
+		// Not \tmp: that is a folder at the root of the current drive,
+		// which other users can create first and EnsurePrivate does not
+		// check on Windows.
+		if tmp = d.abs("TMP"); tmp == "" {
+			tmp = d.abs("TEMP")
+		}
+		if tmp == "" {
+			if local := d.winDir("LocalAppData", "AppData", "Local"); local != "" {
+				tmp = d.join(local, "Temp")
+			}
+		}
+		if tmp == "" {
+			return ""
+		}
+	} else if tmp = d.getenv("TMPDIR"); tmp == "" || !d.isAbs(tmp) {
 		tmp = "/tmp"
 	}
 	return d.join(tmp, "runtime-"+itoa(d.uid), app)

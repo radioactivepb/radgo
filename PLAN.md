@@ -1,8 +1,10 @@
 # radlib-go: web-engine foundations plan
 
-General-purpose libraries that the niton HTML, CSS, layout and JS engines
-will build on. Layout, rendering and script integration live in niton; the
-format parsers they need (HTML, CSS, SVG) live here under web/ and image/.
+General-purpose libraries, including every reusable piece of the niton
+browser engine: HTML, DOM, CSS, layout, fetch, the JS engine, the event
+loop and bindings live here; radui-go has the GPU renderer and the widgets.
+niton itself keeps only the browser app (lead PM, 2026-12-08 6:10 PM CST;
+see "Browser readiness").
 Rules: pure Go, no cgo, no external dependencies, every package passes the
 official conformance suite for its standard where one exists.
 
@@ -1784,12 +1786,13 @@ The browser is niton. Lead PM relayed Josh's direction on 2026-12-08: "We plan o
 3. **Platforms:** "Cross platform, focus on MacOS/linux first, windows as a second class citizen." macOS and Linux first-class and tested on every change; Windows must build and work, polish later.
 4. **Rendering:** "GPU rendering all the way baby." GPU is the product renderer: Metal on macOS, Vulkan on Linux (or one abstraction if the sketch argues for it); Windows later. The display list is the interface. A CPU path exists only as a headless test oracle. The GPU API sketch goes to an independent reviewer before code.
 
-### Where things live (proposal, lead PM to confirm)
+### Where things live (lead PM decision, 2026-12-08 6:10 PM CST)
 
-The plan header keeps layout, rendering and script integration in niton and general parts here. Proposed split:
-- **radlib-go:** origin model, `web/fetch` (with CORS, mixed content), `web/csp`, a Content-Encoding decoder, the display-list types and the CPU oracle replay on `image/gfx`, the JS engine (`script/js/...`, as already planned here), ICO/BMP, `sys/sandbox`, IPC framing.
-- **radui-go:** the GPU renderer (Metal, Vulkan) behind the display list, shell widgets (address-bar completion, console, tab drag), rich clipboard types, multi-window.
-- **niton:** DOM, layout, paint (DOM to display list), event loop and bindings glue, process model.
+niton has no session or PM yet. Under Josh's "wealth of tools" policy every reusable engine piece goes in the libraries; niton keeps only the browser app.
+- **radlib-go:** origin, fetch/CORS/CSP, cookies and cache, web/html, web/dom, web/css (syntax, selectors, cascade), web/layout (block and inline first), display-list types and the CPU test oracle, the JS engine, the event loop, binding glue, sandbox, IPC.
+- **radui-go:** the GPU renderer (Metal, Vulkan) that consumes the display list, the shell widgets, and an HTML/document view widget built on web/layout, so other apps can use the engine too.
+- **niton (later):** browser shell, tabs, process model, profile and storage, settings, app wiring.
+- The GPU de-risk comes first: pure-Go loading of libvulkan on Linux, and whether sys/ffi can be extended to linux/amd64 and linux/arm64.
 
 ### Build order (Stage 1)
 
@@ -1797,7 +1800,7 @@ Each new package: API sketch, independent review, then code; branch, review, mer
 1. **Now (no package decisions needed):** audits of `script/js/ast` and `web/html`/`web/css` (running); API sketches for the GPU renderer and display list, `web/fetch` with the origin type, and the JS engine (after the ast audit).
 2. **Networking base:** origin type (S), Content-Encoding RoundTripper (S), `web/fetch` with CORS and mixed content (L), `web/csp` (M).
 3. **Rendering base:** display list (M) with the CPU oracle; GPU renderer, Metal and Vulkan (XL).
-4. **Engine (niton, or here if the PM says so):** DOM with events and invalidation (L-XL), block and inline layout (L), then floats and positioning (L), forms (M).
+4. **Engine (radlib-go):** web/dom with events and invalidation (L-XL), web/layout block and inline (L), then floats and positioning (L), forms (M); then the radui HTML/document view widget (M).
 5. **JS track in parallel:** parser and AST hardening, then bytecode/interpreter, then DOM bindings.
 6. **Images and shell:** ICO/BMP (S), incremental decode (M), address-bar completion and console widgets (S-M), rich clipboard (M).
 7. **Later:** the six unreviewed WebRTC packages join the audit queue after Stage 1 packages; process split and sandbox (L-XL).

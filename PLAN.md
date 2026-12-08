@@ -708,12 +708,22 @@ Open (report only):
   key but returns false, the item now runs too; where labels say
   "Ctrl+" but the handler uses ModCommand, macOS gets Control bindings
   (as notes did). Worth a line in the release notes.
-- "Ctrl++" binds Ctrl+= exactly (`window/keys.go:189`); Ctrl+Shift+=
-  and keypad + don't match. Labels such as "Page Down" (with a space)
-  or "Ctrl+KP+" bind nothing. Fine for now; document if users ask.
-- apps/notes on macOS: ⌘W ("Close Tab") and ⌘Q are taken by the native
-  Window/app menu (`window/cocoa_darwin.go:114,136`), so ⌘W closes the
-  window, not the tab. Pre-existing.
+- (Closed 2026-12-08) "Ctrl++" / "Ctrl+Plus" now also match Ctrl+Shift+=
+  and the keypad plus, with exactly the label's other modifiers
+  (`widget.matchShortcut`; "Ctrl+=" and "Ctrl+KP+" still bind one key).
+  `window.ParseKey` takes "Page Down", "Num Lock", "Print Screen", "KP+",
+  "Num+", "Numpad 5" and the like, and still gives ParseKey(k.String()) ==
+  k for every key (`TestParseKeyAll`, `TestMatchShortcutPlus`).
+- (Closed 2026-12-08, **needs a Mac run**) apps/notes on macOS: new
+  `window.Options.HandleCloseKey`; with it, Command-W reaches the app as
+  a KeyEvent instead of the native Window > Close item
+  (`window/cocoa_darwin.go` handle, `cocoaWindow.ownCloseKey`), and notes
+  sets it, so Command-W runs closeTab (it does nothing with no tab open,
+  as before; it never closed the window on other platforms either).
+  Command-Q still quits. Builds and vets for darwin/arm64 and amd64 only;
+  to check on a Mac: Command-W closes the tab, not the window; Shift-,
+  Option-Command-W keep the menu behaviour; Close in the Window menu
+  still closes by mouse; Command-Q quits.
 - apps/notes: `look != base.Tokens()` (`apps/notes/app.go:309`)
   compares raw settings with clamped tokens, so an out-of-range look in
   the settings file makes every applySettings call SetTheme again.

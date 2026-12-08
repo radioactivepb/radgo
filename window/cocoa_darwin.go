@@ -324,7 +324,13 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 	case evKeyDown, evKeyUp:
 		b.flags = ev.SendUint("modifierFlags")
 		b.mods = modsFromFlags(b.flags)
-		if typ == evKeyDown && b.flags&darwin.FlagCommand != 0 {
+		// Command-W goes to the app, not the Close menu item, when the
+		// focused window asked for it (Options.HandleCloseKey). Only
+		// exactly Command: Shift-, Option- and Control-Command-W keep
+		// their menu meanings.
+		ownW := b.kbFocus != nil && b.kbFocus.ownCloseKey && b.mods&^(ModCapsLock|ModNumLock) == ModSuper &&
+			macKeys[uint16(ev.SendUint("keyCode"))] == KeyW
+		if typ == evKeyDown && b.flags&darwin.FlagCommand != 0 && !ownW {
 			if b.menu.SendBool("performKeyEquivalent:", ev) {
 				return
 			}
@@ -524,6 +530,8 @@ type cocoaWindow struct {
 	layer    darwin.ID
 	closeBtn darwin.ID
 
+	ownCloseKey bool // Options.HandleCloseKey
+
 	surfaces  []*darwin.Surface
 	frames    map[*darwin.Surface]uint64 // present count when each was last shown
 	presents  uint64
@@ -557,7 +565,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if win == 0 {
 		return nil, errors.New("window: NSWindow init failed")
 	}
-	cw := &cocoaWindow{b: b, w: w, win: win, interval: time.Second / 60}
+	cw := &cocoaWindow{b: b, w: w, win: win, interval: time.Second / 60, ownCloseKey: o.HandleCloseKey}
 	win.Send("setReleasedWhenClosed:", false)
 	win.Send("setTitle:", darwin.String(o.Title))
 	win.Send("setAcceptsMouseMovedEvents:", true)

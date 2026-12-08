@@ -23,6 +23,14 @@ type Options struct {
 	AppID               string
 	MinWidth, MinHeight int
 	MaxWidth, MaxHeight int // 0 means unlimited
+	// HandleCloseKey makes Command-W on macOS reach the app as an
+	// ordinary KeyEvent instead of closing the window through the Window
+	// menu, so an app with tabs or documents can close one of those first.
+	// The window then closes on Command-W only if the app calls Close; the
+	// Close menu item still works with the mouse. Command-Q still sends a
+	// CloseEvent to every window. It has no effect on other platforms,
+	// where no key closes a window by itself.
+	HandleCloseKey bool
 }
 
 // App owns the connection to the window system and every window opened

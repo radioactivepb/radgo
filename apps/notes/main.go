@@ -65,7 +65,7 @@ func main() {
 	}
 
 	app := window.NewApp()
-	w, err := app.NewWindow(window.Options{Title: "Notes", Width: set.Width, Height: set.Height, AppID: appID, MinWidth: 480, MinHeight: 320})
+	w, err := app.NewWindow(window.Options{Title: "Notes", Width: set.Width, Height: set.Height, AppID: appID, MinWidth: 480, MinHeight: 320, HandleCloseKey: true})
 	if err != nil {
 		log.Fatal(err)
 	}

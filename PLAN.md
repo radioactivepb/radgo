@@ -1750,6 +1750,22 @@ fuller round 4 notes are on sec/round4-web, not merged).
   MentorSoft, Print2CAD or a named upcoming app needs it. Proposals go to the
   lead PM.
 
+## v0.4.0 removal proposal (Library Manager, 2026-12-08 5:45 PM CST; for the lead PM, not decided)
+
+Computed with `go list -deps` (linux, windows, darwin) over MentorSoft, Print2CAD and radui-go: 57 of 159 radlib packages are used, 106 are not. Already approved: net/ntlm, crypto/md4, net/bloburl (PR #8, branch remove/v0.4.0-legacy; needs a rebase on main, Gitea says not mergeable).
+
+- **Tier A, recommend removing** (frozen, no user, no fold-in candidate app needs them, untrusted-input or crypto-protocol code):
+  - WebRTC stack: net/{dtls,srtp,rtp,rtcp,ice,stun,turn,mdns}, about 12,800 lines; stun, turn, mdns, ice, rtp and rtcp are still on the reviewer's unread list.
+  - video/av1 and image/avif, about 20,200 lines.
+  - media, media/{matroska,mp4,ogg}, about 7,500 lines.
+  - auth/webauthn, crypto/cose, encoding/cbor (cbor is used only by those two), about 5,000 lines.
+  - script/js/ast (the JS engine is deferred), about 1,000 lines.
+  - crypto/ocsp, crypto/pkcs12, about 1,300 lines.
+- **Tier B, hold until Josh picks the fold-in apps** (gurl, a curl-like tool, would use them): net/{http3,quic,qpack,altsvc,hpack}, net/doh with net/dnsmsg, net/httpcache, net/ssh, net/sftp. crypto/chacha20poly1305 and crypto/pkcs8 stay while these do.
+- **Tier C, keep frozen:** doc/{docx,epub,odf,rtf,xlsx}, encoding/sqlite, image/{apng,gifanim,svg} and web/* (svg is the likely icon path for radui).
+
+Each removal: one PR per tier group, release notes list every removed import path, and the go.mod major stays v0 (v0.4.0 is the breaking minor).
+
 ## Package usage (2026-12-08 4:05 PM CST, from `go list -deps` on linux, windows, darwin)
 
 Effort goes to used packages first (lead PM, 2026-12-08). Recompute with

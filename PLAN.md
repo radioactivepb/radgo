@@ -50,16 +50,17 @@ names runs.
 **Waiting board (cross-project; the Library Manager keeps it current and
 sends it to the lead project manager and the MentorSoft and Print2CAD
 project managers on every change).
-Updated 2026-12-08 4:50 PM CST. Tagged: radlib-go v0.3.3 (995dca6), radui-go v0.2.2.**
+Updated 2026-12-08 5:20 PM CST. Tagged: radlib-go v0.3.3 (995dca6), radui-go v0.2.2.**
 
 | Who | Waits on | For |
 |---|---|---|
-| MentorSoft | Library Manager | radlib v0.3.4 (security merge: dbus Highs) and radui v0.2.3 (plus/keypad shortcuts, ParseKey names, macOS ⌘W opt-in) |
-| Print2CAD | Library Manager | PR #9 (hole count) review and merge, for v0.3.4 |
-| Library Manager | reviewers | sec/round4-web + sec/round4-sys merge review; PR #9 review; independent review of fix/websocket-oidc and radui d50bd17/c6193ff |
-| Library Manager | review threads | rv/mentorsoft-sys (findings stay off main until independently reviewed), rv/fonts, au/unicode-intl, rv/p2c-parsers |
-| Library Manager | Josh | DWG calibration check (zip sent); Windows run of the v0.3.2 app/update test exe; Print2CAD 0.2.3-test2 test; Mac run of radui ⌘W |
-| Library Manager | lead PM | yes for v0.3.4 and radui v0.2.3 tags when ready |
+| Library Manager | lead PM | yes for radlib v0.3.4 at f072673 (security web+sys, websocket/oidc, Print2CAD parser fixes, unicode SB8/LineLevels/plural fixes); yes for radui v0.2.3 at 11511c2 (now or after the Mac run) |
+| MentorSoft | Library Manager | v0.3.4 (dbus fixes), radui v0.2.3; later v0.3.5 (Windows serial/win32 memory safety, rv/mentorsoft-sys) |
+| MentorSoft | MentorSoft | treat io.EOF from a real port as "port lost" (internal/ansi/client.go:256) before repinning to the serial release |
+| Print2CAD | Print2CAD | PR #9 fixes per review comment (false counters in notched glyphs when rounded; touching neighbours); not in v0.3.4 |
+| Library Manager | builders | rv/mentorsoft-sys review follow-ups (Drain bound, port-lost error, Windows checklist); Unicode 18 release-note paragraph (au/unicode-intl, reviewed: merge after it) |
+| Library Manager | reviewers | rv/fonts |
+| Library Manager | Josh | DWG calibration check; Windows run of the v0.3.2 app/update test exe; Print2CAD 0.2.3-test2; Mac run of radui ⌘W; Windows serial checklist for rv/mentorsoft-sys (when final) |
 
 **app/update on Windows (PM decision, 2026-12-08 3:40 PM CST).** Unverified:
 no app adopts app/update on Windows until Josh's run of its test binary

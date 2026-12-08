@@ -85,13 +85,17 @@ func dirsFor(goos string, getenv func(string) string) []string {
 // Unix files are opened non-blocking and checked again, so a FIFO swapped
 // in during the scan cannot block it); on Windows it follows junctions
 // and reads reparse-point files such as OneDrive placeholders.
-// Unreadable files and directories are skipped.
+// Unreadable files and directories are skipped. Scan descends at most 64
+// directories and reads at most 100,000 directory entries below each
+// directory given, so a font directory linked to / ends; past that limit,
+// which fonts are found depends on the order the system lists entries in.
 func Scan(dirs ...string) []Font {
 	if len(dirs) == 0 {
 		dirs = Dirs()
 	}
 	s := scanner{files: map[string]bool{}, dirs: map[string]bool{}}
 	for _, root := range dirs {
+		s.left = maxEntries
 		s.walk(root, 0)
 	}
 	out := s.out
@@ -110,9 +114,36 @@ func Scan(dirs ...string) []Font {
 // maxDepth bounds how deep Scan descends below each directory it is given.
 const maxDepth = 64
 
+// maxEntries bounds the directory entries Scan reads below each directory
+// it is given, so that a font directory linked to / does not walk the
+// whole filesystem. A variable for tests.
+var maxEntries = 100_000
+
 type scanner struct {
 	files, dirs map[string]bool // real paths already read
+	left        int             // entries the current root may still read
 	out         []Font
+}
+
+// readDir reads at most s.left entries of dir, sorted by name, and
+// charges them to the root's budget.
+func (s *scanner) readDir(dir string) []fs.DirEntry {
+	d, err := openFont(dir) // non-blocking, should dir be a FIFO
+	if err != nil {
+		return nil
+	}
+	defer d.Close()
+	var entries []fs.DirEntry
+	for s.left > 0 {
+		batch, err := d.ReadDir(min(s.left, 1024))
+		entries = append(entries, batch...)
+		s.left -= len(batch)
+		if err != nil {
+			break // io.EOF, or not a directory
+		}
+	}
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return entries
 }
 
 func (s *scanner) walk(dir string, depth int) {
@@ -121,11 +152,7 @@ func (s *scanner) walk(dir string, depth int) {
 		return
 	}
 	s.dirs[real] = true
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
+	for _, e := range s.readDir(dir) {
 		path := filepath.Join(dir, e.Name())
 		mode := e.Type()
 		if mode&(fs.ModeSymlink|fs.ModeIrregular) != 0 {

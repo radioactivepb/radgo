@@ -33,8 +33,8 @@ func newBackend(a *App) (backend, error) { return newCocoa(a) }
 //
 // Known limits: AppKit runs its own loop while a window is being moved
 // or live-resized, so content is not redrawn until the mouse goes up.
-// There is no IME composition (marked text) yet: dead keys work through
-// UCKeyTranslate.
+// Input methods work only in windows that called EnableTextInput (see
+// ime_darwin.go); elsewhere dead keys work through UCKeyTranslate.
 type cocoaBackend struct {
 	app     *App
 	nsapp   darwin.ID
@@ -53,6 +53,9 @@ type cocoaBackend struct {
 	cursorHidden bool
 	primary      string
 	desk         *cocoaDesktop
+	dnd          dndState
+	lastMouse    darwin.ID // retained: the last press or drag, for StartDrag
+	wakeEv       darwin.ID // retained: the wake event the stub posts
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -73,6 +76,12 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	}
 	b.actions = darwin.Alloc("NSMutableArray")
 	b.buildMenu()
+	// AppKit calls the content view's stub methods (drag and drop, text
+	// from the Character Viewer) from inside nextEventMatchingMask, which
+	// keeps waiting afterwards; posting the wake event ends the wait so
+	// pollState turns the recorded calls into events straight away.
+	b.wakeEv = b.wakeEvent().Retain()
+	darwin.NotifyRecorded(b.nsapp, "postEvent:atStart:", b.wakeEv)
 	b.nsapp.Send("finishLaunching")
 	b.nsapp.Send("activateIgnoringOtherApps:", true)
 	return b, nil
@@ -88,8 +97,9 @@ func menuItem(title, action, key string) darwin.ID {
 }
 
 // buildMenu makes the minimal menu bar every Mac app has: the app menu
-// (Hide, Hide Others, Show All, Quit) and a Window menu (Minimize, Zoom,
-// Close). Quit and Close become CloseEvents.
+// (Hide, Hide Others, Show All, Quit), an Edit menu with Emoji & Symbols,
+// and a Window menu (Minimize, Zoom, Close). Quit and Close become
+// CloseEvents.
 func (b *cocoaBackend) buildMenu() {
 	bar := darwin.Alloc("NSMenu")
 	appItem := darwin.Alloc("NSMenuItem")
@@ -105,6 +115,18 @@ func (b *cocoaBackend) buildMenu() {
 	b.quit.Send("setTarget:", b.actions)
 	appMenu.Send("addItem:", b.quit)
 	appItem.Send("setSubmenu:", appMenu)
+
+	// An Edit menu with only Emoji & Symbols (Control-Command-Space). Its
+	// other usual items would turn Command-C and the rest into actions
+	// for AppKit's responder chain, but the app handles those keys itself.
+	editItem := darwin.Alloc("NSMenuItem")
+	bar.Send("addItem:", editItem)
+	editMenu := darwin.Class("NSMenu").Send("alloc").Send("initWithTitle:", darwin.String("Edit"))
+	emoji := menuItem("Emoji & Symbols", "orderFrontCharacterPalette:", " ")
+	emoji.Send("setKeyEquivalentModifierMask:", uint64(darwin.FlagCommand|darwin.FlagControl))
+	emoji.Send("setTarget:", b.nsapp)
+	editMenu.Send("addItem:", emoji)
+	editItem.Send("setSubmenu:", editMenu)
 
 	winItem := darwin.Alloc("NSMenuItem")
 	bar.Send("addItem:", winItem)
@@ -128,12 +150,25 @@ func (b *cocoaBackend) wake() {
 	defer runtime.UnlockOSThread()
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
-	ev := darwin.Class("NSEvent").Send("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:",
+	b.nsapp.Send("postEvent:atStart:", b.wakeEvent(), false)
+}
+
+// wakeEvent returns a new autoreleased application-defined event.
+func (b *cocoaBackend) wakeEvent() darwin.ID {
+	return darwin.Class("NSEvent").Send("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:",
 		uint64(evAppDefined), darwin.Point{}, uint64(0), 0.0, 0, darwin.ID(0), 0, 0, 0)
-	b.nsapp.Send("postEvent:atStart:", ev, false)
 }
 
 func (b *cocoaBackend) close() {
+	darwin.NotifyRecorded(0, "", 0)
+	if b.wakeEv != 0 {
+		b.wakeEv.Release()
+		b.wakeEv = 0
+	}
+	if b.lastMouse != 0 {
+		b.lastMouse.Release()
+		b.lastMouse = 0
+	}
 	b.actions.Release()
 }
 
@@ -241,6 +276,7 @@ func (b *cocoaBackend) pollState() {
 		}
 	}
 	b.checkGrab()
+	b.drainStub()
 	n := int(b.actions.SendUint("count"))
 	for i := 0; i < n; i++ {
 		sender := b.actions.Send("objectAtIndex:", i)
@@ -298,6 +334,21 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		}
 		code := uint16(ev.SendUint("keyCode"))
 		repeat := typ == evKeyDown && ev.SendBool("isARepeat")
+		if typ == evKeyDown && cw.text != nil && b.flags&darwin.FlagCommand == 0 {
+			// The input method sees the press first. While it composes,
+			// the press is its own and the app gets IMEEvents instead.
+			composing, typed := b.imeKeyDown(cw, ev)
+			if composing {
+				return
+			}
+			if b.trackKey(code, true) {
+				b.keyEvent(cw, code, true, repeat, 0)
+				if typed != "" && printable(typed) && !funcKeyText(typed) {
+					b.app.push(TextEvent{cw.w, typed})
+				}
+			}
+			return
+		}
 		if !b.trackKey(code, typ == evKeyDown) {
 			return
 		}
@@ -307,10 +358,16 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		b.flagsChanged(ev)
 		return
 	case evLeftDown, evRightDown, evOtherDown, evLeftUp, evRightUp, evOtherUp:
+		if typ == evLeftDown {
+			b.setLastMouse(ev)
+		}
 		if cw != nil {
 			cw.mouseButton(ev, typ)
 		}
 	case evMouseMoved, evLeftDragged, evRightDragged, evOtherDragged, evMouseEntered:
+		if typ == evLeftDragged {
+			b.setLastMouse(ev)
+		}
 		if cw != nil {
 			cw.mouseMoved(ev)
 		}
@@ -324,6 +381,14 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		}
 	}
 	b.nsapp.Send("sendEvent:", ev)
+}
+
+// setLastMouse keeps the event StartDrag will start a drag from.
+func (b *cocoaBackend) setLastMouse(ev darwin.ID) {
+	if b.lastMouse != 0 {
+		b.lastMouse.Release()
+	}
+	b.lastMouse = ev.Retain()
 }
 
 func modsFromFlags(f uint64) Mods {
@@ -477,6 +542,9 @@ type cocoaWindow struct {
 	parent    *cocoaWindow // of a popup
 	grab      bool
 	dismissed bool
+
+	text   *TextInputSpec // input method support, when enabled
+	marked string         // the input method's uncommitted text
 }
 
 func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
@@ -506,8 +574,10 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 		}
 		win.Send("setContentMaxSize:", darwin.Size{W: mw, H: mh})
 	}
-	cw.view = darwin.Alloc("NSView")
+	cw.view = newContentView()
 	win.Send("setContentView:", cw.view)
+	win.Send("makeFirstResponder:", cw.view) // so input methods talk to it
+	registerDragTypes(cw.view)
 	cw.view.Send("setWantsLayer:", true)
 	cw.layer = cw.view.Send("layer")
 	// Keep stale frames pinned to the top left during live resize
@@ -857,6 +927,12 @@ func (cw *cocoaWindow) close() {
 		cw.cur.Unlock()
 		cw.cur = nil
 	}
+	if b.dnd.win == cw {
+		b.dnd.win = nil
+	}
+	if b.dnd.srcWin == cw {
+		b.dnd.srcWin = nil
+	}
 	cw.layer.Send("setContents:", darwin.ID(0))
 	if cw.closeBtn != 0 {
 		cw.closeBtn.Send("setTarget:", darwin.ID(0))
@@ -910,14 +986,4 @@ func (b *cocoaBackend) clipboard(primary bool) (string, bool) {
 	return str.GoString(), true
 }
 
-// Drag and drop on macOS needs NSDraggingDestination callbacks, which
-// the callback-free bridge cannot receive yet.
-func (cw *cocoaWindow) acceptDrop(string)                {}
-func (cw *cocoaWindow) startDrag(map[string][]byte) bool { return false }
-
 func (cw *cocoaWindow) exportHandle() string { return "" }
-
-// Input method composition on macOS needs an NSTextInputClient view,
-// which calls back into the app; until the bridge supports callbacks,
-// dead keys work through UCKeyTranslate and IMEs commit whole strings.
-func (cw *cocoaWindow) textInput(*TextInputSpec) {}

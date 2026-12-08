@@ -9,5 +9,12 @@
 // with -[NSApplication nextEventMatchingMask:...], polls window state,
 // and routes button and menu actions to an NSMutableArray it inspects.
 //
+// Where AppKit insists on calling an object (input methods, drag and
+// drop), DefineClass makes a class whose methods are all radlib-go's
+// ffi.Stub: SetReply sets what each selector answers, and Recorded
+// returns the calls that asked to be recorded, once control is back in
+// Go. Call.Arg and ID.Text read their arguments. Objects a reply retains
+// or copies (Reply.Retain, Reply.Copy) must be released after reading.
+//
 // Status: tested on macOS 27 on arm64, and on amd64 under Rosetta.
 package darwin

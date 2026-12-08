@@ -160,8 +160,33 @@ involved.
   Clipboard through `NSPasteboard`; appearance from `NSUserDefaults`
   (re-read when the key window changes); file dialogs with
   `NSOpenPanel`/`NSSavePanel` run modally.
-- Not yet: IME (needs an `NSTextInputClient` view, which calls back),
-  drag and drop, xdg-foreign-style dialog parents. Needs Josh's Mac.
+- Callbacks without cgo: radlib-go's `ffi.Stub` is an assembly IMP that
+  answers each selector from a reply table and records calls (retaining
+  or copying object arguments). `darwin.DefineClass` makes the content
+  view class `RaduiContentView` from it, adopting NSTextInputClient,
+  NSDraggingDestination and NSDraggingSource.
+- IME (`window/ime_darwin.go`): key presses go through
+  `-[NSTextInputContext handleEvent:]` while a text field has focus;
+  recorded `setMarkedText:`/`insertText:`/`unmarkText` become IMEEvents
+  (composition) or TextEvents (plain typing). Text arguments are copied,
+  since input methods reuse their NSMutableString. The caret rectangle is
+  set as the `firstRectForCharacterRange:` reply. An Edit menu holds
+  Emoji & Symbols (Ctrl-Cmd-Space). Checked by hand 2026-12-08: typing,
+  Option-E E, the Character Viewer.
+- Drag and drop (`window/dnd_darwin.go`): enter/update/exit/perform are
+  recorded and become DropEvents; `AcceptDrop` changes the reply the next
+  `draggingUpdated:` gets (`wantsPeriodicDraggingUpdates` keeps them
+  coming). Pasteboard types map to MIME through UTType; file URLs become
+  `text/uri-list` (Finder's file reference URLs resolved to paths with
+  `filePathURL`). `StartDrag` begins an NSDraggingSession from the last
+  mouse-down or drag event. Checked by hand 2026-12-08: text from Notes
+  and Safari, files from Finder.
+- Recorded calls wake the loop: `ffi.SetStubNotify` makes the stub post
+  the backend's application-defined event, since AppKit calls the view
+  inside `nextEventMatchingMask`, which keeps waiting afterwards.
+  `RADUI_COCOA_DEBUG=1` prints every recorded call.
+- Not yet: accessibility (NSAccessibility), xdg-foreign-style dialog
+  parents.
 
 ### Phase 5: `text` (done)
 - `radlib-go/font/sfnt`: TTF/OTF/TTC parsing: glyf and CFF outlines,
@@ -302,14 +327,13 @@ Widgets (cloud thread), in order:
 
 Mac thread:
 
-1. macOS: the backend runs and its e2e tests pass on macOS 27 (fixed a
-   popup crash: int64 message arguments). IME, drag and drop and
-   accessibility need C-to-Go callbacks in `sys/ffi`. Synthesized
-   events can't drive the open/save panels (their contents run in
-   another process), so accepting a panel is a manual check.
-2. Accessibility on macOS (NSAccessibility), which also needs
-   callbacks. (Per-character extents, soft-wrapped lines and
-   incremental updates are done.)
+1. Accessibility on macOS (NSAccessibility): NSAccessibilityElement
+   objects built from the `a11y.Tree`, with actions recorded through
+   `ffi.Stub` like IME and drag and drop. (Per-character extents,
+   soft-wrapped lines and incremental updates are done.)
+2. macOS notes: the backend, IME and drag and drop work on macOS 27.
+   Synthesized events can't drive the open/save panels (their contents
+   run in another process), so accepting a panel is a manual check.
 
 ### Later
 - Mirror layouts (rows, forms, tabs) for right-to-left locales.

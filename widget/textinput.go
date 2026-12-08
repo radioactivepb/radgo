@@ -1,6 +1,9 @@
 package widget
 
 import (
+	"net/url"
+	"strings"
+
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/window"
 )
@@ -376,8 +379,10 @@ func (a *TextArea) Event(e Event) bool {
 	return false
 }
 
+// acceptText picks the type a text field takes from a drop: text, or
+// failing that a list of files, which drops as their paths.
 func acceptText(mimes []string) string {
-	for _, want := range []string{"text/plain;charset=utf-8", "text/plain", "UTF8_STRING"} {
+	for _, want := range []string{"text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "text/uri-list"} {
 		for _, m := range mimes {
 			if m == want {
 				return m
@@ -387,7 +392,28 @@ func acceptText(mimes []string) string {
 	return ""
 }
 
-// AcceptDrop takes dropped text.
+// dropText is what a drop of data in type mime inserts. A text/uri-list
+// (RFC 2483) inserts its local files as paths and other URIs as they
+// are, separated by sep.
+func dropText(mime string, data []byte, sep string) string {
+	if mime != "text/uri-list" {
+		return string(data)
+	}
+	var out []string
+	for line := range strings.SplitSeq(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		if u, err := url.Parse(line); err == nil && u.Scheme == "file" && (u.Host == "" || u.Host == "localhost") {
+			line = u.Path
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, sep)
+}
+
+// AcceptDrop takes dropped text, or files as their paths.
 func (f *TextField) AcceptDrop(mimes []string, _ gfx.Point) string {
 	if f.ed.readOnly {
 		return ""
@@ -395,16 +421,17 @@ func (f *TextField) AcceptDrop(mimes []string, _ gfx.Point) string {
 	return acceptText(mimes)
 }
 
-// Drop inserts dropped text where it was dropped.
-func (f *TextField) Drop(_ string, data []byte, pos gfx.Point) {
+// Drop inserts dropped text where it was dropped. Dropped files insert
+// their paths, separated by spaces.
+func (f *TextField) Drop(mime string, data []byte, pos gfx.Point) {
 	x, y := f.textOrigin()
 	f.ed.move(f.ed.fromDisplay(f.ed.lay.Index(pos.X-x, pos.Y-y)), false)
-	f.ed.paste(string(data))
+	f.ed.paste(dropText(mime, data, " "))
 	f.Focus()
 	f.reveal()
 }
 
-// AcceptDrop takes dropped text.
+// AcceptDrop takes dropped text, or files as their paths.
 func (a *TextArea) AcceptDrop(mimes []string, _ gfx.Point) string {
 	if a.ed.readOnly {
 		return ""
@@ -412,11 +439,12 @@ func (a *TextArea) AcceptDrop(mimes []string, _ gfx.Point) string {
 	return acceptText(mimes)
 }
 
-// Drop inserts dropped text where it was dropped.
-func (a *TextArea) Drop(_ string, data []byte, pos gfx.Point) {
+// Drop inserts dropped text where it was dropped. Dropped files insert
+// their paths, one per line.
+func (a *TextArea) Drop(mime string, data []byte, pos gfx.Point) {
 	x, y := a.textOrigin()
 	a.ed.move(a.ed.fromDisplay(a.ed.lay.Index(pos.X-x, pos.Y-y)), false)
-	a.ed.paste(string(data))
+	a.ed.paste(dropText(mime, data, "\n"))
 	a.Focus()
 	a.sync(true)
 }

@@ -19,6 +19,10 @@
 //		w.Present()
 //	}
 //
-// The Wayland backend is complete. The macOS backend is PLAN.md phase 4;
-// until then NewWindow returns ErrUnsupported off Linux.
+// Backends exist for Wayland and macOS (AppKit); elsewhere NewWindow
+// returns ErrUnsupported. On macOS, call NewApp from main: AppKit only
+// works on the main thread. Input methods, the Character Viewer (Edit >
+// Emoji & Symbols, Ctrl-Cmd-Space) and drag and drop work there as on
+// Wayland. PLAN.md phase 4 lists what the macOS backend does and doesn't
+// do yet.
 package window

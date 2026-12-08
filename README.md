@@ -11,7 +11,8 @@ framebuffer, text on top of both, or the widgets.
 
 Linux on Wayland works today, on KDE, GNOME (with drawn decorations) and
 wlroots desktops. macOS works too (tested on macOS 27, Apple silicon),
-without IME composition, drag and drop or accessibility yet.
+including input methods and drag and drop; accessibility is Linux-only
+for now.
 [PLAN.md](PLAN.md) has the design, the roadmap and the place to pick up.
 
 ```
@@ -52,12 +53,12 @@ go env -w GOPRIVATE=git.radon.win
 | `gfx` | Working | CPU rasterizer into a premultiplied BGRA surface. Paths with lines, quadratic and cubic Béziers, arcs, ellipses and rounded rectangles; analytic anti-aliasing; non-zero and even-odd fills; strokes with miter, round and bevel joins and butt, round and square caps; a rectangular clip stack; affine transforms; image drawing with bilinear filtering; coverage masks for cached glyphs. Headless: it imports no window or platform code. |
 | `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, OpenType shaping through `radlib-go/font/shape` (ligatures, Arabic joining, mark positioning, kerning), line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
 | `window` | Working on Wayland and macOS | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
-| `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. |
+| `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. |
 | `a11y` | Working on Linux | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. `widget` builds the tree; `widget.Run` connects it. |
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3 and xdg-foreign-v2. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
 | `platform/wayland/xkb/compose` | Working | X11 Compose tables: dead keys and the Compose key, locale lookup, `~/.XCompose` with includes. |
-| `platform/darwin` | Working | Objective-C runtime bridge over `radlib-go/sys/ffi` (message sends with struct arguments and returns, autorelease pools), IOSurface, and keyboard layout translation. Live tests pass on macOS 27 arm64 and on amd64 under Rosetta. |
+| `platform/darwin` | Working | Objective-C runtime bridge over `radlib-go/sys/ffi` (message sends with struct arguments and returns, autorelease pools), classes defined at run time whose methods `ffi.Stub` answers (`DefineClass`, `SetReply`, `Recorded`), IOSurface, and keyboard layout translation. Live tests pass on macOS 27 arm64 and on amd64 under Rosetta. |
 | `internal/wltest` | Tests | Drives a wlroots compositor from tests: virtual pointer and a fake input method. |
 
 Dependencies point one way: `text` uses `gfx`; `window` uses `gfx`, `text`
@@ -449,11 +450,14 @@ useful under a headless compositor.
 
 ## Known gaps
 
-- **macOS.** Windows, frames, keyboard, text, mouse, scrolling, the
-  clipboard, popups, appearance and file dialogs work. There is no IME
-  composition, drag and drop or accessibility yet, because those need
-  AppKit to call into Go, which `sys/ffi` can't do. Content is not
-  redrawn during a live resize or window move.
+- **macOS.** Windows, frames, keyboard, text, input methods (dead keys,
+  composition, the Character Viewer), mouse, scrolling, the clipboard,
+  drag and drop in and out, popups, appearance and file dialogs work.
+  `sys/ffi` can't call into Go, so the content view's AppKit callbacks
+  (NSTextInputClient, NSDraggingDestination/Source) are answered by
+  `ffi.Stub` from replies set beforehand and recorded for the backend to
+  turn into events after the AppKit call returns. Accessibility is not
+  done yet. Content is not redrawn during a live resize or window move.
 - **Shaping.** Text is shaped with `radlib-go/font/shape`, a HarfBuzz
   port that covers the complex scripts too (Arabic, Indic, Khmer,
   Myanmar, the Universal Shaping Engine scripts). Wrapping costs about
@@ -478,8 +482,8 @@ useful under a headless compositor.
   that paint their hover state implement `widget.HoverPainter`; the root
   repaints only those when the pointer moves. macOS presents whole
   frames.
-- **Accessibility.** AT-SPI on Linux only (macOS needs callbacks from
-  AppKit). Text exposes characters, words, sentences and visual lines
+- **Accessibility.** AT-SPI on Linux only (NSAccessibility on macOS is
+  next). Text exposes characters, words, sentences and visual lines
   (soft wraps included), with character extents and offset-at-point
   from the layout; password fields expose neither. While an assistive
   technology listens, the tree is updated after each painted frame,
@@ -539,7 +543,7 @@ repaint.
 | `platform/wayland/xkb` | A golden suite of about 16,000 key, modifier and group results from libxkbcommon for the us, de, fr and us+ru layouts; fuzzed. |
 | `xkb/compose` | The system Compose tables when present; fuzzed. |
 | `text` | Glyph ids, clusters, advances and mark offsets match HarfBuzz for Latin ligatures, Arabic joining and lam-alef, pointed Hebrew and stacked marks (`testdata/shape.py`); carets step evenly through ligatures. In review, 4,000 random layouts and 32,000 hit tests were compared between the fast paths and the straightforward ones. |
-| `window` | The poll loop and `Post` through a fake backend, keysym-to-key mapping, decoration hit testing and drawing, pointer capture and drag-leave releases. Run end to end under headless Weston at scale 1 and scale 2, and under sway for clipboard, IME and portal. On macOS 27 (`RADUI_E2E=1`), frames through IOSurface layer contents, synthesized keys and text, Command-W, mouse, the close button, title, resize, the clipboard (saved and restored), appearance, nested popups and an aborted open panel; `RADUI_E2E_DIALOG=1` adds a save panel a person accepts. |
+| `window` | The poll loop and `Post` through a fake backend, keysym-to-key mapping, decoration hit testing and drawing, pointer capture and drag-leave releases. Run end to end under headless Weston at scale 1 and scale 2, and under sway for clipboard, IME and portal. On macOS 27 (`RADUI_E2E=1`), frames through IOSurface layer contents, synthesized keys and text, Command-W, mouse, the close button, title, resize, the clipboard (saved and restored), appearance, nested popups, an aborted open panel, input method calls (marked text, commits, the caret rectangle) and a drop through a stand-in NSDraggingInfo; `RADUI_E2E_DIALOG=1` adds a save panel a person accepts. Typing with dead keys and the Character Viewer, and real drags, were checked by hand. |
 | `widget` | Every widget driven by synthetic input offscreen: editing, undo, selection, IME, drag and drop, menus, dialogs, focus order, layout, and the accessibility tree and requests. Partial repaints match a full repaint pixel for pixel with two and three rotating buffers at scale 1, 1.5 and 2, and on screen under sway. |
 | `a11y` | A fake AT-SPI registry on a private bus (every interface, events for each kind of change), and the real at-spi2 registry read through pyatspi. The widget gallery was walked and driven with pyatspi too. |
 

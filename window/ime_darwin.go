@@ -1,0 +1,274 @@
+//go:build darwin
+
+package window
+
+import (
+	"os"
+	"unicode/utf16"
+
+	"git.radon.win/radon/radui-go/platform/darwin"
+)
+
+// Input methods on macOS talk to an NSTextInputClient: the view that has
+// the keyboard. AppKit calls its methods while -[NSTextInputContext
+// handleEvent:] runs, which the bridge cannot route into Go. Instead the
+// content view is an NSView subclass whose methods are all answered by
+// radlib-go's ffi.Stub: questions (hasMarkedText, firstRectForCharacterRange:
+// and the rest) get replies set here beforehand, and the calls that carry
+// text (insertText:, setMarkedText:, unmarkText) are recorded and turned
+// into events once handleEvent: returns.
+//
+// The replies are shared by every view, which is fine because only the
+// window with the keyboard composes text.
+//
+// RADUI_COCOA_DEBUG=1 prints each recorded call to stderr, for checking
+// what a particular input method or drag source sends.
+
+var cocoaDebug = os.Getenv("RADUI_COCOA_DEBUG") != ""
+
+const contentViewClass = "RaduiContentView"
+
+var contentViewMethods = []darwin.Method{
+	{Sel: "acceptsFirstResponder", Types: "B@:"},
+	{Sel: "hasMarkedText", Types: "B@:"},
+	{Sel: "markedRange", Types: "{_NSRange=QQ}@:"},
+	{Sel: "selectedRange", Types: "{_NSRange=QQ}@:"},
+	{Sel: "setMarkedText:selectedRange:replacementRange:", Types: "v@:@{_NSRange=QQ}{_NSRange=QQ}"},
+	{Sel: "unmarkText", Types: "v@:"},
+	{Sel: "validAttributesForMarkedText", Types: "@@:"},
+	{Sel: "attributedSubstringForProposedRange:actualRange:", Types: "@@:{_NSRange=QQ}^{_NSRange=QQ}"},
+	{Sel: "insertText:replacementRange:", Types: "v@:@{_NSRange=QQ}"},
+	{Sel: "insertText:", Types: "v@:@"},
+	{Sel: "characterIndexForPoint:", Types: "Q@:{CGPoint=dd}"},
+	{Sel: "firstRectForCharacterRange:actualRange:", Types: "{CGRect={CGPoint=dd}{CGSize=dd}}@:{_NSRange=QQ}^{_NSRange=QQ}"},
+	{Sel: "doCommandBySelector:", Types: "v@::"},
+}
+
+const nsNotFound = 1<<63 - 1 // NSNotFound on 64-bit
+
+// newContentView returns a new layer-backed content view that can take
+// input method text, or a plain NSView if the class can't be made.
+func newContentView() darwin.ID {
+	cls, err := darwin.DefineClass(contentViewClass, "NSView",
+		[]string{"NSTextInputClient", "NSDraggingDestination", "NSDraggingSource"},
+		append(append([]darwin.Method(nil), contentViewMethods...), dndMethods...))
+	if err != nil {
+		return darwin.Alloc("NSView")
+	}
+	setIMEDefaults()
+	return cls.Send("alloc").Send("init")
+}
+
+var imeDefaultsSet bool
+
+func setIMEDefaults() {
+	if imeDefaultsSet {
+		return
+	}
+	imeDefaultsSet = true
+	empty := darwin.Class("NSArray").Send("array").Retain()
+	darwin.SetReply("acceptsFirstResponder", darwin.Reply{R0: 1})
+	darwin.SetReply("validAttributesForMarkedText", darwin.Reply{R0: uintptr(empty)})
+	darwin.SetReply("attributedSubstringForProposedRange:actualRange:", darwin.Reply{})
+	darwin.SetReply("characterIndexForPoint:", darwin.Reply{R0: nsNotFound})
+	darwin.SetReply("selectedRange", darwin.Reply{R0: nsNotFound})
+	// The text argument is copied: input methods may pass a mutable
+	// string and reuse it after the call.
+	const text = 1 << 2
+	darwin.SetReply("setMarkedText:selectedRange:replacementRange:", darwin.Reply{Record: true, Copy: text})
+	darwin.SetReply("insertText:replacementRange:", darwin.Reply{Record: true, Copy: text})
+	darwin.SetReply("insertText:", darwin.Reply{Record: true, Copy: text})
+	darwin.SetReply("unmarkText", darwin.Reply{Record: true})
+	darwin.SetReply("doCommandBySelector:", darwin.Reply{Record: true})
+	setMarked("")
+	setDnDDefaults()
+}
+
+// setMarked updates the replies that describe the marked (uncommitted)
+// text.
+func setMarked(s string) {
+	n := uintptr(len(utf16.Encode([]rune(s))))
+	if n == 0 {
+		darwin.SetReply("hasMarkedText", darwin.Reply{})
+		darwin.SetReply("markedRange", darwin.Reply{R0: nsNotFound})
+		return
+	}
+	darwin.SetReply("hasMarkedText", darwin.Reply{R0: 1})
+	darwin.SetReply("markedRange", darwin.Reply{R0: 0, R1: n})
+}
+
+// textInput turns input method support on (spec non-nil) or off.
+func (cw *cocoaWindow) textInput(spec *TextInputSpec) {
+	if spec == nil {
+		if cw.text != nil && cw.marked != "" {
+			if ctx := cw.view.Send("inputContext"); ctx != 0 {
+				ctx.Send("discardMarkedText")
+			}
+			cw.marked = ""
+			setMarked("")
+		}
+		cw.text = nil
+		return
+	}
+	s := *spec
+	cw.text = &s
+	cw.updateCaret()
+}
+
+// updateCaret points firstRectForCharacterRange: at the caret, in screen
+// coordinates, so candidate windows open next to it.
+func (cw *cocoaWindow) updateCaret() {
+	if cw.text == nil {
+		return
+	}
+	s := cw.text
+	h := cw.view.SendRect("bounds").Size.H
+	r := darwin.Rect{
+		Origin: darwin.Point{X: s.CaretX, Y: h - s.CaretY - s.CaretH},
+		Size:   darwin.Size{W: max(s.CaretW, 1), H: max(s.CaretH, 1)},
+	}
+	r = cw.view.SendRect("convertRect:toView:", r, darwin.ID(0))
+	r = cw.win.SendRect("convertRectToScreen:", r)
+	darwin.SetReply("firstRectForCharacterRange:actualRange:", darwin.Reply{
+		F: [4]float64{r.Origin.X, r.Origin.Y, r.Size.W, r.Size.H}, Stret: true,
+	})
+}
+
+// imeKeyDown gives a key press to the input method. It reports whether
+// the input method consumed the press as part of composing (no KeyEvent
+// should be sent), and otherwise the text the press typed.
+func (b *cocoaBackend) imeKeyDown(cw *cocoaWindow, ev darwin.ID) (composing bool, typed string) {
+	ctx := cw.view.Send("inputContext")
+	if ctx == 0 {
+		return false, ""
+	}
+	cw.updateCaret()
+	b.drainStub() // calls that came outside a key press, such as from the Character Viewer
+	ctx.SendBool("handleEvent:", ev)
+	calls, _ := darwin.Recorded()
+	return b.imeCalls(cw, b.splitDnD(calls))
+}
+
+// drainStub handles the calls the content views recorded outside a key
+// press: drag and drop, and text from the Character Viewer, a click in a
+// candidate window or dictation.
+func (b *cocoaBackend) drainStub() {
+	calls, _ := darwin.Recorded()
+	if len(calls) == 0 {
+		return
+	}
+	calls = b.splitDnD(calls)
+	if len(calls) == 0 {
+		return
+	}
+	cw := b.kbFocus
+	if cw == nil || cw.text == nil {
+		releaseCallObjects(calls)
+		return
+	}
+	if _, typed := b.imeCalls(cw, calls); typed != "" && printable(typed) {
+		b.app.push(TextEvent{cw.w, typed})
+	}
+}
+
+// splitDnD handles the drag-and-drop calls and returns the rest.
+func (b *cocoaBackend) splitDnD(calls []darwin.Call) []darwin.Call {
+	var dnd, rest []darwin.Call
+	for _, c := range calls {
+		if isDnDCall(c.Sel) {
+			dnd = append(dnd, c)
+		} else {
+			rest = append(rest, c)
+		}
+	}
+	if len(dnd) > 0 {
+		b.dndCalls(dnd)
+	}
+	return rest
+}
+
+func isTextCall(sel darwin.SEL) bool {
+	return sel == darwin.Sel("insertText:replacementRange:") || sel == darwin.Sel("insertText:") ||
+		sel == darwin.Sel("setMarkedText:selectedRange:replacementRange:")
+}
+
+func releaseCallObjects(calls []darwin.Call) {
+	for _, c := range calls {
+		if isTextCall(c.Sel) {
+			c.Arg(2).Release()
+		}
+	}
+}
+
+// imeCalls turns the recorded NSTextInputClient calls into events. Text
+// inserted with nothing marked before or after is plain typing, returned
+// for the caller to send as a TextEvent; anything else is composition,
+// sent as one IMEEvent.
+func (b *cocoaBackend) imeCalls(cw *cocoaWindow, calls []darwin.Call) (composing bool, typed string) {
+	if cocoaDebug {
+		for _, c := range calls {
+			txt := ""
+			if isTextCall(c.Sel) {
+				txt = c.Arg(2).Text() + " (" + c.Arg(2).Send("className").GoString() + ")"
+			}
+			println("radui ime:", darwin.SelName(c.Sel), txt, c.Ints[3], c.Ints[4])
+		}
+	}
+	wasMarked := cw.marked != ""
+	var commit string
+	marked, markedChanged := cw.marked, false
+	curBegin, curEnd := -1, -1
+	for _, c := range calls {
+		if c.Self != cw.view {
+			if isTextCall(c.Sel) {
+				c.Arg(2).Release()
+			}
+			continue
+		}
+		switch c.Sel {
+		case darwin.Sel("insertText:replacementRange:"), darwin.Sel("insertText:"):
+			t := c.Arg(2)
+			commit += t.Text()
+			t.Release()
+			if marked != "" {
+				marked, markedChanged = "", true
+			}
+		case darwin.Sel("setMarkedText:selectedRange:replacementRange:"):
+			t := c.Arg(2)
+			marked, markedChanged = t.Text(), true
+			t.Release()
+			loc, n := c.Ints[3], c.Ints[4]
+			curBegin = utf16ToByte(marked, int(loc))
+			curEnd = utf16ToByte(marked, int(loc+n))
+		case darwin.Sel("unmarkText"):
+			// The marked text becomes final as it is.
+			commit += marked
+			marked, markedChanged = "", true
+		}
+	}
+	if !wasMarked && !markedChanged {
+		return false, commit
+	}
+	cw.marked = marked
+	setMarked(marked)
+	if marked == "" {
+		curBegin, curEnd = -1, -1
+	}
+	b.app.push(IMEEvent{Window: cw.w, Preedit: marked, CursorBegin: curBegin, CursorEnd: curEnd, Commit: commit})
+	return true, ""
+}
+
+// utf16ToByte converts a UTF-16 offset into s to a byte offset.
+func utf16ToByte(s string, u int) int {
+	if u <= 0 {
+		return 0
+	}
+	n := 0
+	for i, r := range s {
+		if n >= u {
+			return i
+		}
+		n += utf16.RuneLen(r)
+	}
+	return len(s)
+}

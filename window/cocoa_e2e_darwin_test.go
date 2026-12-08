@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,6 +68,11 @@ func post(ev darwin.ID) {
 // keyCode) fall past the eight integer registers on arm64, where Apple's
 // ABI packs them into one stack slot; on amd64 they still fit registers.
 func postKey(win int, down bool, code uint16, flags uint64, chars string) {
+	postKeyFull(win, down, code, flags, chars, chars)
+}
+
+// postKeyFull is postKey with separate charactersIgnoringModifiers.
+func postKeyFull(win int, down bool, code uint16, flags uint64, chars, plain string) {
 	typ := uint64(evKeyUp)
 	if down {
 		typ = evKeyDown
@@ -75,7 +81,7 @@ func postKey(win int, down bool, code uint16, flags uint64, chars string) {
 	f.Int(uintptr(darwin.Class("NSEvent"))).
 		Int(uintptr(darwin.Sel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"))).
 		Int(uintptr(typ)).Float(0).Float(0).Int(uintptr(flags)).Float(0).Int(uintptr(win)).Int(0).
-		Int(uintptr(darwin.String(chars))).Int(uintptr(darwin.String(chars)))
+		Int(uintptr(darwin.String(chars))).Int(uintptr(darwin.String(plain)))
 	if isArm64 {
 		f.Stack(uintptr(code) << 16) // isARepeat=NO at byte 0, keyCode at byte 2
 	} else {
@@ -403,4 +409,230 @@ func mustEval(p string) string {
 		return p
 	}
 	return filepath.Join(d, filepath.Base(p))
+}
+
+// TestCocoaIMEE2E checks text input through the NSTextInputClient view:
+// plain typing through the input context, marked text and commits as an
+// input method sends them, text from outside a key press, and the caret
+// rectangle candidate windows are placed by.
+func TestCocoaIMEE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		w, err := a.NewWindow(Options{Title: "ime", Width: 300, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.Framebuffer().Clear(gfx.RGBA(255, 255, 255, 255))
+		w.Present()
+		pump(a, 300*time.Millisecond)
+		if !w.Focused() {
+			t.Log("window did not become key; skipping")
+			return
+		}
+		cw := w.be.(*cocoaWindow)
+		if cw.view.Send("className").GoString() != contentViewClass {
+			t.Errorf("content view is %s", cw.view.Send("className").GoString())
+		}
+		w.EnableTextInput(TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16})
+		num := int(cw.win.SendUint("windowNumber"))
+
+		// Plain typing still gives KeyEvent and TextEvent.
+		postKey(num, true, 0, 0, "a")
+		postKey(num, false, 0, 0, "a")
+		evs := pump(a, 200*time.Millisecond)
+		if te, ok := find[TextEvent](evs); !ok || te.Text != "a" {
+			t.Errorf("plain key: text %+v, %v (events %v)", te, ok, evs)
+		}
+		if k, ok := find[KeyEvent](evs); !ok || k.Key != KeyA {
+			t.Errorf("plain key: key event %+v, %v", k, ok)
+		}
+
+		// An input method composing: AppKit calls the view's
+		// NSTextInputClient methods, here directly, as an input method
+		// would during or between key presses.
+		cw.view.Send("setMarkedText:selectedRange:replacementRange:", darwin.String("にほ"), uint64(2), uint64(0), uint64(nsNotFound), uint64(0))
+		evs = pump(a, 100*time.Millisecond)
+		im, ok := find[IMEEvent](evs)
+		if !ok || im.Preedit != "にほ" || im.CursorBegin != 6 || im.CursorEnd != 6 || im.Commit != "" {
+			t.Errorf("marked text: IME event %+v, %v", im, ok)
+		}
+		if !cw.view.SendBool("hasMarkedText") {
+			t.Error("hasMarkedText is NO while composing")
+		}
+		f := new(ffi.Frame)
+		f.Int(uintptr(cw.view)).Int(uintptr(darwin.Sel("markedRange")))
+		f.Call(darwin.Func("objc_msgSend"))
+		if f.R0 != 0 || f.R1 != 2 {
+			t.Errorf("markedRange = %d, %d", f.R0, f.R1)
+		}
+		cw.view.Send("insertText:replacementRange:", darwin.String("日本"), uint64(nsNotFound), uint64(0))
+		evs = pump(a, 100*time.Millisecond)
+		im, ok = find[IMEEvent](evs)
+		if !ok || im.Commit != "日本" || im.Preedit != "" || im.CursorBegin != -1 {
+			t.Errorf("commit: IME event %+v, %v", im, ok)
+		}
+		if _, ok := find[TextEvent](evs); ok {
+			t.Error("commit also sent a TextEvent")
+		}
+		if cw.view.SendBool("hasMarkedText") {
+			t.Error("hasMarkedText is YES after the commit")
+		}
+		// Text inserted outside composition (the Character Viewer) is
+		// plain text.
+		cw.view.Send("insertText:replacementRange:", darwin.String("😀"), uint64(nsNotFound), uint64(0))
+		if te, ok := find[TextEvent](pump(a, 100*time.Millisecond)); !ok || te.Text != "😀" {
+			t.Errorf("inserted emoji: %+v, %v", te, ok)
+		}
+		// Disabling text input while composing discards the marked text.
+		cw.view.Send("setMarkedText:selectedRange:replacementRange:", darwin.String("x"), uint64(1), uint64(0), uint64(nsNotFound), uint64(0))
+		pump(a, 50*time.Millisecond)
+		w.DisableTextInput()
+		if cw.view.SendBool("hasMarkedText") {
+			t.Error("marked text survived DisableTextInput")
+		}
+		w.EnableTextInput(TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16})
+
+		// The caret rectangle the input method asks for is in screen
+		// coordinates.
+		r := cw.view.SendRect("firstRectForCharacterRange:actualRange:", uint64(0), uint64(0), darwin.ID(0))
+		t.Logf("caret rect on screen %+v", r)
+		if r.Size.H != 16 || r.Size.W != 1 {
+			t.Errorf("caret rect %+v", r)
+		}
+		w.DisableTextInput()
+		w.Close()
+		pump(a, 100*time.Millisecond)
+	})
+}
+
+// TestCocoaDropE2E drives the content view's NSDraggingDestination
+// methods with a stand-in for AppKit's NSDraggingInfo, as AppKit does
+// during a drag from another app.
+func TestCocoaDropE2E(t *testing.T) {
+	needE2E(t)
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	refFile := filepath.Join(dir, "b c.txt")
+	if err := os.WriteFile(refFile, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		w, err := a.NewWindow(Options{Title: "drop", Width: 300, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.Framebuffer().Clear(gfx.RGBA(255, 255, 255, 255))
+		w.Present()
+		pump(a, 200*time.Millisecond)
+		cw := w.be.(*cocoaWindow)
+
+		info, err := darwin.DefineClass("RaduiTestDragInfo", "NSObject", nil, []darwin.Method{
+			{Sel: "draggingPasteboard", Types: "@@:"},
+			{Sel: "draggingLocation", Types: "{CGPoint=dd}@:"},
+		})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		pb := darwin.Class("NSPasteboard").Send("pasteboardWithUniqueName")
+		defer pb.Send("releaseGlobally")
+		item1 := darwin.Class("NSPasteboardItem").Send("alloc").Send("init")
+		item1.SendBool("setString:forType:", darwin.String("hello drop"), darwin.String("public.utf8-plain-text"))
+		item1.SendBool("setString:forType:", darwin.String("file:///tmp/a.txt"), darwin.String("public.file-url"))
+		// Finder drags file reference URLs (file:///.file/id=...), which
+		// must arrive as path URLs.
+		item2 := darwin.Class("NSPasteboardItem").Send("alloc").Send("init")
+		fileURL := darwin.Class("NSURL").Send("fileURLWithPath:", darwin.String(refFile))
+		refURL := fileURL.Send("fileReferenceURL")
+		wantURL := fileURL.Send("absoluteString").GoString()
+		if refURL == 0 || !strings.Contains(refURL.Send("absoluteString").GoString(), "/.file/") {
+			t.Errorf("no file reference URL for %s", refFile)
+		} else {
+			item2.SendBool("setString:forType:", refURL.Send("absoluteString"), darwin.String("public.file-url"))
+		}
+		pb.Send("clearContents")
+		items := darwin.Class("NSMutableArray").Send("array")
+		items.Send("addObject:", item1)
+		items.Send("addObject:", item2)
+		pb.SendBool("writeObjects:", items)
+		darwin.SetReply("draggingPasteboard", darwin.Reply{R0: uintptr(pb)})
+		at := func(x, y float64) { // content coordinates, top left
+			darwin.SetReply("draggingLocation", darwin.Reply{F: [4]float64{x, 200 - y}})
+		}
+		drag := info.Send("alloc").Send("init")
+
+		at(50, 40)
+		if op := cw.view.SendUint("draggingEntered:", drag); op != dragOpNone {
+			t.Errorf("draggingEntered: = %d before the app accepted", op)
+		}
+		evs := pump(a, 100*time.Millisecond)
+		enter, ok := find[DropEvent](evs)
+		if !ok || enter.Kind != DropEnter || enter.X != 50 || enter.Y != 40 {
+			t.Errorf("enter: %+v, %v", enter, ok)
+		}
+		t.Logf("offered %q", enter.Mimes)
+		hasText, hasURIs := false, false
+		for _, m := range enter.Mimes {
+			hasText = hasText || m == "text/plain;charset=utf-8"
+			hasURIs = hasURIs || m == "text/uri-list"
+		}
+		if !hasText || !hasURIs {
+			t.Errorf("offered %q", enter.Mimes)
+		}
+		w.AcceptDrop("text/plain;charset=utf-8")
+		at(60, 45)
+		if op := cw.view.SendUint("draggingUpdated:", drag); op != dragOpCopy {
+			t.Errorf("draggingUpdated: = %d after AcceptDrop", op)
+		}
+		if mv, ok := find[DropEvent](pump(a, 100*time.Millisecond)); !ok || mv.Kind != DropMove || mv.X != 60 || mv.Y != 45 {
+			t.Errorf("move: %+v, %v", mv, ok)
+		}
+		if !cw.view.SendBool("performDragOperation:", drag) {
+			t.Error("performDragOperation: said NO")
+		}
+		if dr, ok := find[DropEvent](pump(a, 100*time.Millisecond)); !ok || dr.Kind != DropDrop || dr.Mime != "text/plain;charset=utf-8" || string(dr.Data) != "hello drop" {
+			t.Errorf("drop: %+v, %v", dr, ok)
+		}
+
+		// Files arrive as a URI list of every dragged item.
+		cw.view.SendUint("draggingEntered:", drag)
+		pump(a, 50*time.Millisecond)
+		w.AcceptDrop("text/uri-list")
+		cw.view.SendBool("performDragOperation:", drag)
+		if dr, ok := find[DropEvent](pump(a, 100*time.Millisecond)); !ok || dr.Kind != DropDrop || string(dr.Data) != "file:///tmp/a.txt\r\n"+wantURL+"\r\n" {
+			t.Errorf("file drop: %+v, %v (%q)", dr, ok, dr.Data)
+		}
+
+		// A type that wasn't offered isn't accepted, and leaving reports
+		// DropLeave.
+		cw.view.SendUint("draggingEntered:", drag)
+		pump(a, 50*time.Millisecond)
+		w.AcceptDrop("image/png")
+		if op := cw.view.SendUint("draggingUpdated:", drag); op != dragOpNone {
+			t.Errorf("draggingUpdated: = %d for a type not offered", op)
+		}
+		cw.view.Send("draggingExited:", drag)
+		if lv, ok := find[DropEvent](pump(a, 100*time.Millisecond)); !ok || lv.Kind != DropLeave {
+			t.Errorf("leave: %+v, %v", lv, ok)
+		}
+		drag.Release()
+		w.Close()
+		pump(a, 100*time.Millisecond)
+	})
 }

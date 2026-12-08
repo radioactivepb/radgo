@@ -37,8 +37,16 @@ size limits for untrusted input. Open PRs: none.
 hardening for v0.3.2: the open reviewer findings below. PRs from app
 projects are reviewed and merged by the Library Manager only.
 
+**Reporting line.** The lead project manager (session "Project manager for
+three teams") is the Library Manager's liaison with Josh, confirmed by Josh
+2026-12-08. Status, blockers and requests for Josh go through it. Standing
+rules: on Josh's word to pause, every thread stops at a clean point and
+writes pick-up notes here; when Josh is low on usage, only the project he
+names runs.
+
 **Waiting board (cross-project; the Library Manager keeps it current and
-sends it to the MentorSoft and Print2CAD project managers on every change).
+sends it to the lead project manager and the MentorSoft and Print2CAD
+project managers on every change).
 Updated 2026-12-08 3:10 PM CST. MentorSoft v3.2.0 passed Josh's real-Windows test (radlib-go v0.3.1, radui-go v0.2.1), 3:07 PM CST.**
 
 | Who | Waits on | For |

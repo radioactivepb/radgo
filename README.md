@@ -54,6 +54,7 @@ go env -w GOPRIVATE=git.radon.win
 | `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, OpenType shaping through `radlib-go/font/shape` (ligatures, Arabic joining, mark positioning, kerning), line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
 | `window` | Working on Wayland and macOS | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
 | `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
+| `widget/syntax` | Working | Syntax highlighting for `TextArea` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
 | `a11y` | Working on Linux | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. `widget` builds the tree; `widget.Run` connects it. |
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3 and xdg-foreign-v2. |
@@ -323,6 +324,18 @@ any block (`Custom`). `SourceBlock`, `SourceRect`, `BlockAt` and
 `TextRect`, `TextAt`, `ScrollTo` and the `OnScroll` hooks on `TextArea`
 and `ScrollView` they keep an editor and its preview scrolled in step
 (`apps/notes` does this):
+
+`TextArea` lays text out a paragraph at a time, so typing stays quick in
+long documents, and takes a `TextStyler` (`SetStyler`) that colours and
+marks its text line by line: syntax highlighting (`widget/syntax`),
+spelling marks (`TextStyle.Wavy`), search matches. The styler hears
+every edit through `TextChanged` and keeps its own copy of the text:
+
+```go
+editor.SetStyler(syntax.New(grammars.ForFile("note.md", ""), themes.ForMode(dark)))
+preview.Highlight = syntax.CodeBlocks(nil, themes.ForMode(dark))
+root.OnThemeChange = func(t *widget.Theme) { /* switch the syntax theme */ }
+```
 
 ```go
 preview := widget.NewMarkdownView(note)

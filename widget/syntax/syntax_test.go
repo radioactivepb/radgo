@@ -1,0 +1,169 @@
+package syntax
+
+import (
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/text/highlight"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// A tiny grammar: "#" comments, double-quoted strings and the keyword
+// "let", with block comments "/* */" that span lines.
+const grammarJSON = `{
+  "scopeName": "source.toy",
+  "fileTypes": ["toy"],
+  "patterns": [
+    {"match": "#.*$", "name": "comment.line.toy"},
+    {"begin": "/\\*", "end": "\\*/", "name": "comment.block.toy"},
+    {"match": "\"[^\"]*\"", "name": "string.quoted.toy"},
+    {"match": "\\blet\\b", "name": "keyword.toy"}
+  ]
+}`
+
+const themeJSON = `{
+  "type": "light",
+  "colors": {"editor.foreground": "#000000"},
+  "tokenColors": [
+    {"settings": {"foreground": "#000000"}},
+    {"scope": "comment", "settings": {"foreground": "#008000", "fontStyle": "italic"}},
+    {"scope": "string", "settings": {"foreground": "#a31515"}},
+    {"scope": "keyword", "settings": {"foreground": "#0000ff", "fontStyle": "bold"}}
+  ]
+}`
+
+func setup(t *testing.T) (*highlight.Registry, *highlight.Theme) {
+	t.Helper()
+	reg := highlight.NewRegistry()
+	if _, err := reg.Add([]byte(grammarJSON)); err != nil {
+		t.Fatal(err)
+	}
+	th, err := highlight.ParseTheme([]byte(themeJSON))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reg, th
+}
+
+func styleOf(styles []widget.TextStyle, line string, word string) (widget.TextStyle, bool) {
+	at := strings.Index(line, word)
+	for _, s := range styles {
+		if at >= s.Start && at < s.End {
+			return s, true
+		}
+	}
+	return widget.TextStyle{}, false
+}
+
+func TestHighlighter(t *testing.T) {
+	reg, th := setup(t)
+	g, _ := reg.Grammar("source.toy")
+	h := New(g, th)
+	h.TextChanged(0, 0, "let x = \"hi\" # note\nplain /* open\nstill */ let\n")
+	line0 := "let x = \"hi\" # note"
+	st := h.StyleLine(0, line0)
+	if s, ok := styleOf(st, line0, "let"); !ok || s.Color != gfx.RGB(0, 0, 255) || !s.Bold {
+		t.Errorf("keyword: %+v %v", s, ok)
+	}
+	if s, ok := styleOf(st, line0, `"hi"`); !ok || s.Color != gfx.RGB(0xa3, 0x15, 0x15) {
+		t.Errorf("string: %+v", s)
+	}
+	if s, ok := styleOf(st, line0, "# note"); !ok || !s.Italic {
+		t.Errorf("comment: %+v", s)
+	}
+	if _, ok := styleOf(st, line0, " x "); ok {
+		t.Errorf("plain text got a style (should keep the UI text colour): %+v", st)
+	}
+	// The block comment carries to the next line.
+	if s, ok := styleOf(h.StyleLine(2, "still */ let"), "still */ let", "still"); !ok || !s.Italic {
+		t.Errorf("multi-line comment: %+v %v", s, ok)
+	}
+	// Closing the comment early changes the next line after an edit.
+	h.TextChanged(len(line0)+1+len("plain /* open"), len(line0)+1+len("plain /* open"), " */")
+	if s, ok := styleOf(h.StyleLine(2, "still */ let"), "still */ let", "still"); ok && s.Italic {
+		t.Error("edit did not re-tokenize the following line")
+	}
+}
+
+func TestTextAreaStyled(t *testing.T) {
+	reg, th := setup(t)
+	g, _ := reg.Grammar("source.toy")
+	ta := widget.NewTextArea()
+	ta.SetText("let a = \"b\"\n# c\n")
+	ta.SetStyler(New(g, th))
+	theme, err := widget.NewTheme(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	h := &host{fb: gfx.NewSurface(300, 200)}
+	r := widget.NewRoot(h, theme)
+	r.SetContent(ta)
+	r.Layout()
+	r.Paint(h.fb)
+	// Somewhere on the first line there are blue keyword pixels.
+	blue := false
+	for y := 0; y < 40 && !blue; y++ {
+		for x := 0; x < 120; x++ {
+			c := h.fb.At(x, y)
+			if r, g, b, _ := c.RGBA(); b>>8 > 180 && r>>8 < 90 && g>>8 < 90 {
+				blue = true
+				break
+			}
+		}
+	}
+	if !blue {
+		t.Error("no keyword colour drawn")
+	}
+	ta.Replace(0, 3, "var") // no longer a keyword
+	if ta.Text() != "var a = \"b\"\n# c\n" {
+		t.Fatal(ta.Text())
+	}
+}
+
+func TestCodeBlocks(t *testing.T) {
+	reg, th := setup(t)
+	hl := CodeBlocks(reg, th)
+	spans := hl("let s = \"x\"\n# done", "toy")
+	var text strings.Builder
+	keyword := false
+	for _, s := range spans {
+		text.WriteString(s.Text)
+		if s.Text == "let" && s.Color == gfx.RGB(0, 0, 255) {
+			keyword = true
+		}
+	}
+	if text.String() != "let s = \"x\"\n# done" || !keyword {
+		t.Errorf("spans %q keyword %v", text.String(), keyword)
+	}
+	if hl("x", "cobol") != nil {
+		t.Error("unknown language highlighted")
+	}
+}
+
+// host is an offscreen window.
+type host struct{ fb *gfx.Surface }
+
+func (h *host) Size() (int, int) {
+	b := h.fb.Bounds()
+	return b.Dx(), b.Dy()
+}
+func (h *host) Scale() float64            { return 1 }
+func (h *host) Framebuffer() *gfx.Surface { return h.fb }
+func (h *host) Present() error            { return nil }
+func (h *host) FramePending() bool        { return false }
+func (h *host) SetCursor(window.Cursor)   {}
+
+func TestCodeBlocksBundled(t *testing.T) {
+	_, th := setup(t)
+	hl := CodeBlocks(nil, th)
+	for _, lang := range []string{"go", "golang", "Go", "go title=main.go"} {
+		if spans := hl("package main\n", lang); len(spans) < 2 {
+			t.Errorf("%q: %d spans", lang, len(spans))
+		}
+	}
+	if hl("x", "cobol") != nil {
+		t.Error("unknown language highlighted")
+	}
+}

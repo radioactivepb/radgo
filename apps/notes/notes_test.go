@@ -516,3 +516,31 @@ func TestAppScrollSync(t *testing.T) {
 		t.Error("preview followed with sync off")
 	}
 }
+
+func TestAppHighlight(t *testing.T) {
+	a, _ := newTestApp(t, map[string]string{"A.md": "# A\n\n```go\nfunc f() {}\n```\n"})
+	if a.syntax == nil {
+		t.Fatal("grammars did not load")
+	}
+	if a.editor.Styler() == nil || a.preview.Highlight == nil {
+		t.Fatal("highlighting is not on by default")
+	}
+	if a.syntax.editor.Theme() != a.syntax.light {
+		t.Error("light UI should use the light syntax theme")
+	}
+	a.set.Theme = "dark"
+	a.applySettings()
+	if a.syntax.editor.Theme() != a.syntax.dark {
+		t.Error("dark UI kept the light syntax theme")
+	}
+	a.set.Highlight = false
+	a.applySettings()
+	if a.editor.Styler() != nil || a.preview.Highlight != nil {
+		t.Error("highlighting still on after turning it off")
+	}
+	a.set.Highlight = true
+	a.applySettings()
+	if a.editor.Styler() == nil {
+		t.Error("highlighting did not come back")
+	}
+}

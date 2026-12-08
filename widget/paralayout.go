@@ -23,9 +23,17 @@ type paraLayout struct {
 }
 
 type paraBox struct {
-	lay   *text.Layout
+	paraEntry
 	start int // byte offset of the paragraph in Text
 	y     float64
+}
+
+// paraEntry is one paragraph laid out: plain, or styled by a
+// TextStyler (rich, with its wavy marks).
+type paraEntry struct {
+	lay   *text.Layout
+	rich  *text.RichLayout
+	marks []wavyMark
 }
 
 type lineRef struct{ para, k int }
@@ -34,18 +42,26 @@ type lineRef struct{ para, k int }
 type paraCache struct {
 	face *text.Face
 	o    text.Options
-	m    map[string]*text.Layout
+	m    map[string]paraEntry
+}
+
+// paraStyle styles paragraphs for paraCache.layout: styles returns the
+// styles of paragraph i (nil for plain), faceFor the bold and italic
+// faces.
+type paraStyle struct {
+	styles  func(i int, para string) []TextStyle
+	faceFor func(bold, italic bool) *text.Face
 }
 
 // layout lays s out, reusing cached paragraphs. Cached layouts are
 // dropped when the face or options change, and paragraphs not in s are
-// forgotten.
-func (c *paraCache) layout(f *text.Face, s string, o text.Options) *paraLayout {
+// forgotten. st, if not nil, styles the paragraphs.
+func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle) *paraLayout {
 	if c.face != f || c.o != o {
 		c.face, c.o, c.m = f, o, nil
 	}
 	old := c.m
-	next := make(map[string]*text.Layout, len(old)+1)
+	next := make(map[string]paraEntry, len(old)+1)
 	pl := &paraLayout{Text: s}
 	start := 0
 	for {
@@ -54,15 +70,30 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options) *paraLayout {
 		if end >= 0 {
 			para = s[start : start+end]
 		}
-		lay := next[para]
-		if lay == nil {
-			lay = old[para]
-			if lay == nil {
-				lay = f.Layout(para, o)
-			}
-			next[para] = lay
+		var styles []TextStyle
+		if st != nil {
+			styles = st.styles(len(pl.paras), para)
 		}
-		pl.paras = append(pl.paras, paraBox{lay: lay, start: start, y: pl.Height})
+		key := para
+		if len(styles) > 0 {
+			key = styleKey(para, styles)
+		}
+		e, ok := next[key]
+		if !ok {
+			e, ok = old[key]
+			if !ok {
+				if len(styles) > 0 {
+					spans, marks := styledSpans(para, styles, f, st.faceFor)
+					e.rich = text.LayoutRich(spans, o)
+					e.lay, e.marks = e.rich.Layout, marks
+				} else {
+					e.lay = f.Layout(para, o)
+				}
+			}
+			next[key] = e
+		}
+		lay := e.lay
+		pl.paras = append(pl.paras, paraBox{paraEntry: e, start: start, y: pl.Height})
 		pl.Height += lay.Height
 		pl.Width = max(pl.Width, lay.Width)
 		if end < 0 {
@@ -167,6 +198,11 @@ func (l *paraLayout) visible(top, bottom float64, fn func(p int)) {
 func (l *paraLayout) draw(pt *Painter, x, y float64, c gfx.Color, top, bottom float64) {
 	l.visible(top, bottom, func(p int) {
 		b := l.paras[p]
-		pt.DrawLayout(b.lay, x, y+b.y, c)
+		if b.rich != nil {
+			pt.Text.DrawRich(pt.Canvas, b.rich, x, y+b.y, c)
+			l.drawWavy(pt, x, y, p)
+		} else {
+			pt.DrawLayout(b.lay, x, y+b.y, c)
+		}
 	})
 }

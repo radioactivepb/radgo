@@ -15,7 +15,7 @@ func TestParaLayoutMatchesLayout(t *testing.T) {
 	o := text.Options{MaxWidth: 140, Align: text.AlignStart}
 	want := f.Layout(s, o)
 	var c paraCache
-	got := c.layout(f, s, o)
+	got := c.layout(f, s, o, nil)
 	if got.Height != want.Height || got.Width != want.Width {
 		t.Fatalf("size %vx%v, want %vx%v", got.Width, got.Height, want.Width, want.Height)
 	}
@@ -49,7 +49,7 @@ func TestParaLayoutMatchesLayout(t *testing.T) {
 	}
 	// An edit reshapes only its paragraph.
 	before := got.paras[0].lay
-	again := c.layout(f, s+"x", o)
+	again := c.layout(f, s+"x", o, nil)
 	if again.paras[0].lay != before {
 		t.Error("unchanged paragraph was laid out again")
 	}

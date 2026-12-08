@@ -49,6 +49,7 @@ type editor struct {
 	dragUnit  int    // 1 chars, 2 words, 3 lines
 
 	onChange func(string)
+	styler   TextStyler
 }
 
 type edit struct {
@@ -166,9 +167,49 @@ func (ed *editor) layout(w float64) *paraLayout {
 		o.MaxWidth = w
 		o.Align = text.AlignStart // right-to-left paragraphs sit at the right
 	}
-	ed.lay = ed.pcache.layout(ed.face(), s, o)
+	ed.lay = ed.pcache.layout(ed.face(), s, o, ed.paraStyle())
 	ed.layText, ed.layW, ed.layOK = s, w, true
 	return ed.lay
+}
+
+// paraStyle returns the styling for the layout, or nil without a
+// styler. The paragraph being composed in (preedit) is left plain, as
+// its offsets do not match the text the styler knows.
+func (ed *editor) paraStyle() *paraStyle {
+	if ed.styler == nil || ed.password {
+		return nil
+	}
+	t := ed.owner.Theme()
+	composing := -1
+	if ed.preedit != "" {
+		composing = strings.Count(ed.text[:ed.caret], "\n")
+	}
+	return &paraStyle{
+		styles: func(i int, para string) []TextStyle {
+			if i == composing {
+				return nil
+			}
+			return ed.styler.StyleLine(i, para)
+		},
+		faceFor: func(bold, italic bool) *text.Face {
+			switch {
+			case ed.mono:
+				return t.Face(Mono, 0)
+			case bold && italic:
+				return t.Face(BoldItalic, 0)
+			case bold:
+				return t.Face(Bold, 0)
+			}
+			return t.Face(Italic, 0)
+		},
+	}
+}
+
+// textChanged tells the styler that text[a:b] became s.
+func (ed *editor) textChanged(a, b int, s string) {
+	if ed.styler != nil {
+		ed.styler.TextChanged(a, b, s)
+	}
 }
 
 func (ed *editor) changed() {
@@ -206,6 +247,7 @@ func (ed *editor) replace(a, b int, s string, kind int) {
 	}
 	e := edit{pos: a, del: ed.text[a:b], ins: s, before: [2]int{ed.caret, ed.anchor}}
 	ed.text = ed.text[:a] + s + ed.text[b:]
+	ed.textChanged(a, b, s)
 	ed.caret, ed.anchor = a+len(s), a+len(s)
 	e.after = [2]int{ed.caret, ed.anchor}
 	now := time.Now()
@@ -276,9 +318,11 @@ func (ed *editor) doUndo(redo bool) {
 	*from = (*from)[:len(*from)-1]
 	if !redo {
 		ed.text = ed.text[:e.pos] + e.del + ed.text[e.pos+len(e.ins):]
+		ed.textChanged(e.pos, e.pos+len(e.ins), e.del)
 		ed.caret, ed.anchor = e.before[0], e.before[1]
 	} else {
 		ed.text = ed.text[:e.pos] + e.ins + ed.text[e.pos+len(e.del):]
+		ed.textChanged(e.pos, e.pos+len(e.del), e.ins)
 		ed.caret, ed.anchor = e.after[0], e.after[1]
 	}
 	*to = append(*to, e)
@@ -291,7 +335,9 @@ func (ed *editor) setText(s string) {
 	if !ed.multiline {
 		s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", " "), "\n", " ")
 	}
+	old := len(ed.text)
 	ed.text = s
+	ed.textChanged(0, old, s)
 	ed.caret, ed.anchor = len(s), len(s)
 	ed.undo, ed.redo = nil, nil
 	ed.preedit = ""

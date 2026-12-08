@@ -52,10 +52,11 @@ type App struct {
 
 	setTimer func()
 	images   map[string]cachedImage
+	syntax   *highlighting // nil if the grammars did not load
 
-	darkMenu, monoMenu, sidebarMenu, syncMenu bool
-	syncing                                   bool      // applying a scroll sync
-	lastEdit                                  time.Time // the last keystroke
+	darkMenu, monoMenu, sidebarMenu, syncMenu, hlMenu bool
+	syncing                                           bool      // applying a scroll sync
+	lastEdit                                          time.Time // the last keystroke
 
 	// Desktop hooks, set by main (nil in tests).
 	openURL  func(url string)         // show a web link in the browser
@@ -68,7 +69,11 @@ type App struct {
 func newApp(root *widget.Root, store *Store, set Settings, setPath string) *App {
 	a := &App{root: root, store: store, index: NewIndex(), set: set, setPath: setPath,
 		mods: map[string]time.Time{}, carets: map[string][2]int{}}
+	if h, err := loadHighlighting(); err == nil {
+		a.syntax = h
+	}
 	a.build()
+	root.OnThemeChange = a.applyHighlighting
 	a.rescan()
 	a.applySettings()
 	for _, rel := range a.set.Tabs {
@@ -227,6 +232,11 @@ func (a *App) menuBar() *widget.MenuBar {
 			&widget.MenuItem{Label: "Next Tab", Shortcut: "Ctrl+Tab", Action: func() { a.cycleTab(1) }},
 			&widget.MenuItem{Label: "Previous Tab", Shortcut: "Ctrl+Shift+Tab", Action: func() { a.cycleTab(-1) }},
 			widget.Sep(),
+			&widget.MenuItem{Label: "Syntax Highlighting", Checked: &a.hlMenu, Action: func() {
+				a.set.Highlight = !a.set.Highlight
+				a.applySettings()
+				a.saveSettingsSoon()
+			}},
 			&widget.MenuItem{Label: "Sync Scrolling", Checked: &a.syncMenu, Action: func() {
 				a.set.ScrollSync = !a.set.ScrollSync
 				a.applySettings()
@@ -261,6 +271,7 @@ func (a *App) applySettings() {
 	a.sidebarMenu = a.set.Sidebar
 	a.monoMenu = a.set.EditorMonospace
 	a.syncMenu = a.set.ScrollSync
+	a.hlMenu = a.set.Highlight
 	a.editor.SetMono(a.set.EditorMonospace)
 	a.body.SetRatio(a.set.SidebarRatio)
 	a.sidebarBox.SetHidden(!a.set.Sidebar)
@@ -290,6 +301,7 @@ func (a *App) applySettings() {
 		}
 		a.darkMenu = a.root.Theme().Scheme == widget.Dark
 	}
+	a.applyHighlighting(a.root.Theme())
 	a.setView(a.set.View)
 }
 

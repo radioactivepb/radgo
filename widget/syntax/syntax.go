@@ -1,0 +1,185 @@
+// Package syntax colours text in radui widgets with TextMate grammars
+// and VS Code colour themes, using radlib-go's text/highlight: the same
+// grammars and themes VS Code, Sublime Text and GitHub use, so any
+// language with a grammar can be highlighted.
+//
+// Highlighter is a widget.TextStyler for TextArea: it keeps a
+// text/buffer copy of the text and a text/highlight Highlighter over
+// it, so an edit re-tokenizes only the lines it affects.
+//
+// Grammars for common languages come with radlib-go's
+// text/highlight/grammars, and VS Code's and other themes with
+// text/highlight/themes:
+//
+//	g := grammars.ForFile("notes.md", "")
+//	editor.SetStyler(syntax.New(g, themes.ForMode(dark)))
+//
+// CodeBlocks returns a DocView.Highlight function, for colouring the
+// code blocks of a Markdown preview by their language.
+package syntax
+
+import (
+	"image/color"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/text/buffer"
+	"git.radon.win/radon/radlib-go/text/highlight"
+	"git.radon.win/radon/radlib-go/text/highlight/grammars"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/widget"
+)
+
+// Highlighter colours a TextArea's text with a grammar and a theme. It
+// implements widget.TextStyler; give it to TextArea.SetStyler. Use one
+// Highlighter per TextArea, from the UI goroutine.
+type Highlighter struct {
+	grammar *highlight.Grammar
+	theme   *highlight.Theme
+	buf     *buffer.Buffer
+	hl      *highlight.Highlighter
+	plain   highlight.Style // the theme's default: left to the TextArea
+	// Style, if set, adjusts or replaces the style of each run, after the
+	// theme: return the TextStyle to use. Use it to add search matches,
+	// drop backgrounds or tone colours down.
+	Style func(line int, run widget.TextStyle, scopes []string) widget.TextStyle
+}
+
+// New returns a highlighter for text in grammar g, coloured by theme.
+func New(g *highlight.Grammar, theme *highlight.Theme) *Highlighter {
+	h := &Highlighter{grammar: g, buf: buffer.NewString("")}
+	h.hl = highlight.NewHighlighter(g, h.buf)
+	h.SetTheme(theme)
+	return h
+}
+
+// SetTheme changes the colours; call TextArea.Restyle afterwards.
+func (h *Highlighter) SetTheme(theme *highlight.Theme) {
+	h.theme = theme
+	h.plain = theme.Default()
+}
+
+// Theme returns the colour theme.
+func (h *Highlighter) Theme() *highlight.Theme { return h.theme }
+
+// Grammar returns the grammar.
+func (h *Highlighter) Grammar() *highlight.Grammar { return h.grammar }
+
+// TextChanged keeps the highlighter's copy of the text in step; the
+// TextArea calls it.
+func (h *Highlighter) TextChanged(start, end int, text string) {
+	h.buf.ReplaceString(start, end-start, text)
+	h.buf.ClearHistory() // the TextArea keeps the undo history
+}
+
+// StyleLine returns the theme's styles for line i; the TextArea calls
+// it. The theme's default text and background colours are left to the
+// TextArea's own, so plain text matches the rest of the UI.
+func (h *Highlighter) StyleLine(i int, line string) []widget.TextStyle {
+	toks := h.hl.Line(i)
+	if len(toks) == 0 {
+		return nil
+	}
+	var out []widget.TextStyle
+	for k, sp := range h.theme.Spans(toks) {
+		st := convert(sp.Style, h.plain)
+		st.Start, st.End = sp.Start, sp.End
+		if h.Style != nil {
+			st = h.Style(i, st, scopesAt(toks, sp.Start, k))
+		}
+		if st != (widget.TextStyle{Start: st.Start, End: st.End}) {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+// scopesAt returns the scopes of the token holding offset at.
+func scopesAt(toks []highlight.Token, at, hint int) []string {
+	for _, t := range toks {
+		if at >= t.Start && at < t.End {
+			return t.Scopes
+		}
+	}
+	if hint < len(toks) {
+		return toks[hint].Scopes
+	}
+	return nil
+}
+
+// convert maps a theme style to a TextStyle, leaving the theme's
+// default colours out so the widget's own colours show there.
+func convert(s highlight.Style, plain highlight.Style) widget.TextStyle {
+	var st widget.TextStyle
+	if s.Foreground != plain.Foreground && s.Foreground.A != 0 {
+		st.Color = nrgba(s.Foreground)
+	}
+	if s.Background != plain.Background && s.Background.A != 0 {
+		st.Background = nrgba(s.Background)
+	}
+	st.Bold = s.FontStyle&highlight.Bold != 0
+	st.Italic = s.FontStyle&highlight.Italic != 0
+	st.Underline = s.FontStyle&highlight.Underline != 0
+	st.Strikethrough = s.FontStyle&highlight.Strikethrough != 0
+	return st
+}
+
+func nrgba(c color.NRGBA) gfx.Color { return gfx.RGBA(c.R, c.G, c.B, c.A) }
+
+// CodeBlocks returns a function for DocView.Highlight (and so
+// MarkdownView) that colours code blocks by their language: the bundled
+// grammars of text/highlight/grammars when reg is nil, else the
+// grammars in reg, looked up by name or alias ("go", "py", "sh"), file
+// extension or scope name suffix ("source.go"). Blocks in other
+// languages stay plain.
+func CodeBlocks(reg *highlight.Registry, theme *highlight.Theme) func(code, lang string) []widget.Span {
+	plain := theme.Default()
+	return func(code, lang string) []widget.Span {
+		g := grammarFor(reg, lang)
+		if g == nil {
+			return nil
+		}
+		code = strings.TrimSuffix(code, "\n") // a block's last line break ends it
+		var spans []widget.Span
+		toks := g.Tokenize(code)
+		for i, line := range strings.Split(code, "\n") {
+			if i > 0 {
+				spans = append(spans, widget.Span{Text: "\n"})
+			}
+			if i >= len(toks) {
+				spans = append(spans, widget.Span{Text: line})
+				continue
+			}
+			for _, sp := range theme.Spans(toks[i]) {
+				st := convert(sp.Style, plain)
+				spans = append(spans, widget.Span{Text: line[sp.Start:sp.End], Color: st.Color,
+					Background: st.Background, Underline: st.Underline, Strikethrough: st.Strikethrough})
+			}
+		}
+		return spans
+	}
+}
+
+// grammarFor finds a grammar for a code block's language name.
+func grammarFor(reg *highlight.Registry, lang string) *highlight.Grammar {
+	lang = strings.ToLower(grammars.FenceLanguage(lang))
+	if lang == "" {
+		return nil
+	}
+	if reg == nil {
+		return grammars.Grammar(lang)
+	}
+	if l, ok := grammars.Lookup(lang); ok {
+		if g, err := reg.Grammar(l.Scope); err == nil {
+			return g
+		}
+	}
+	if g := reg.ForFile("x."+lang, ""); g != nil {
+		return g
+	}
+	for _, prefix := range []string{"source.", "text.", "text.html."} {
+		if g, err := reg.Grammar(prefix + lang); err == nil {
+			return g
+		}
+	}
+	return nil
+}

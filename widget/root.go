@@ -125,6 +125,11 @@ type Root struct {
 	// desktop's appearance settings say (window.AppearanceEvent). It is
 	// on by default; turn it off to choose the theme yourself.
 	FollowSystem bool
+	// OnThemeChange, if set, is called after the theme changed, by
+	// SetTheme or by following the desktop: the place to switch colours
+	// the widgets do not take from the theme (a syntax theme, a chart's
+	// palette).
+	OnThemeChange func(t *Theme)
 	// NativePopups shows menus, dropdown lists and tooltips in popup
 	// windows that may extend past the window, where the host supports
 	// them. It is on by default; turn it off to draw them inside the
@@ -247,6 +252,9 @@ func (r *Root) Theme() *Theme { return r.theme }
 func (r *Root) SetTheme(t *Theme) {
 	r.theme = t
 	r.relayoutAll()
+	if r.OnThemeChange != nil {
+		r.OnThemeChange(t)
+	}
 }
 
 func (r *Root) relayoutAll() {

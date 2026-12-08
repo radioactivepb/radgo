@@ -25,6 +25,9 @@ go run ./apps/notes/pack -out dist  # Notes.app (universal) and Linux files
 - Notes open in tabs (TabBar): Ctrl+W closes, Ctrl+Tab and Ctrl+Page
   Down/Up switch, a dot marks unsaved edits, each tab keeps its caret, and the
   tabs come back after a restart.
+- Markdown highlighting in the editor and coloured code blocks in the
+  preview (radlib-go's bundled grammars, VS Code Light+ and Dark+
+  following the theme; View → Syntax Highlighting).
 - Autosave after a pause, atomic writes, delete to `.trash` with Undo.
 - Formatting commands and shortcuts (Help → Keyboard Shortcuts, Ctrl+/): Ctrl+B, Ctrl+I, Ctrl+K, headings,
   lists, tasks, quotes.
@@ -35,9 +38,8 @@ go run ./apps/notes/pack -out dist  # Notes.app (universal) and Linux files
 
 Libraries used: `radui-go/widget` (MarkdownView, TabBar, Tree, SearchField,
 Toolbar, StatusBar, toasts, dialogs), `radlib-go/doc/markdown`,
-`text/fts`, `encoding/toml`, `sys/fswatch`, `sys/dirs`, `app/instance`, `sys/tray`,
+`text/fts`, `text/highlight` (with its grammars and themes), `encoding/toml`, `sys/fswatch`, `sys/dirs`, `app/instance`, `sys/tray`,
 `sys/notify`, `sys/portal`, `app/pack`, `image/webp`.
 
-Planned as radlib-go lands them: the piece-table editor buffer, Markdown
-highlighting in the editor, spellcheck, AppImage and
+Planned as radlib-go lands them: spellcheck, AppImage and
 Flatpak packaging.

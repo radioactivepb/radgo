@@ -339,6 +339,10 @@ func TestVerifyRejectsAmbiguousClaimNames(t *testing.T) {
 		"Sub case":        good + `,"SUB":"mallory"`,
 		"nonce twice":     good + `,"nonce":"x","NONCE":"y"`,
 		"duplicate":       good + `,"sub":"bob"`,
+		"long s sub":      good + `,"\u017fub":"mallory"`,
+		"long s iss":      good + `,"i\u017fs":"https://evil"`,
+		"at_hash twice":   good + `,"at_hash":"a","AT_HASH":"b"`,
+		"kelvin pair":     good + `,"kid":"a","\u212aid":"b"`, // U+212A folds to k
 		"unknown folded":  good + `,"email":"a","Email":"b"`,
 	} {
 		if _, err := v.Verify(ctx, sign(body)); err == nil {

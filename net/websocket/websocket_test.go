@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -423,21 +424,36 @@ func TestCloseWithDataMessageInFlight(t *testing.T) {
 	}
 }
 
-// With a silent peer the timeout must shut the connection down and wait
-// for the reading goroutine before it returns; run under -race.
-func TestCloseTimeoutSilentPeer(t *testing.T) {
-	release := make(chan struct{})
-	url := server(t, "", nil, func(nc net.Conn) {
-		<-release
-	})
-	defer close(release)
-	c := dialT(t, &Dialer{}, url)
-	start := time.Now()
-	c.CloseTimeout(StatusNormal, "", 100*time.Millisecond)
-	if d := time.Since(start); d > 2*time.Second {
-		t.Fatalf("took %v", d)
+// countConn counts Reads still in flight. A Read that fails lingers for a
+// moment before it counts as finished, so a CloseTimeout that does not
+// wait for the reader is caught deterministically.
+type countConn struct {
+	net.Conn
+	inflight atomic.Int32
+}
+
+func (c *countConn) Read(p []byte) (int, error) {
+	c.inflight.Add(1)
+	n, err := c.Conn.Read(p)
+	if err != nil {
+		time.Sleep(50 * time.Millisecond)
 	}
-	// The reader has gone: this lock would block (or race) otherwise.
+	c.inflight.Add(-1)
+	return n, err
+}
+
+// With a silent peer the timeout must shut the connection down and wait
+// for the reading goroutine before CloseTimeout returns.
+func TestCloseTimeoutSilentPeer(t *testing.T) {
+	a, b := net.Pipe()
+	go io.Copy(io.Discard, b) // swallow the close frame, never answer
+	defer b.Close()
+	cc := &countConn{Conn: a}
+	c := newConn(cc, true, "", nil, 0, 0)
+	c.CloseTimeout(StatusNormal, "", 100*time.Millisecond)
+	if n := cc.inflight.Load(); n != 0 {
+		t.Fatalf("%d reads still in flight after CloseTimeout returned", n)
+	}
 	locked := make(chan struct{})
 	go func() { c.readMu.Lock(); c.readMu.Unlock(); close(locked) }()
 	select {
@@ -448,9 +464,63 @@ func TestCloseTimeoutSilentPeer(t *testing.T) {
 	if _, _, err := c.ReadMessage(); err == nil {
 		t.Fatal("read after close succeeded")
 	}
+}
+
+// stuckConn's Close does not interrupt Read until release is closed.
+type stuckConn struct {
+	net.Conn
+	release chan struct{}
+}
+
+func (c *stuckConn) Read(p []byte) (int, error) { <-c.release; return 0, io.EOF }
+func (c *stuckConn) Close() error               { return nil }
+
+// A connection whose Close does not unblock Read must not hang CloseTimeout.
+func TestCloseTimeoutUninterruptibleRead(t *testing.T) {
+	a, b := net.Pipe()
+	go io.Copy(io.Discard, b)
+	defer b.Close()
+	sc := &stuckConn{Conn: a, release: make(chan struct{})}
+	c := newConn(sc, true, "", nil, 0, 0)
+	start := time.Now()
+	c.CloseTimeout(StatusNormal, "", 50*time.Millisecond)
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("CloseTimeout took %v", d)
+	}
+	close(sc.release)
+	locked := make(chan struct{})
+	go func() { c.readMu.Lock(); c.readMu.Unlock(); close(locked) }()
 	select {
-	case <-c.closed:
-	default:
-		t.Fatal("connection not shut down")
+	case <-locked:
+	case <-time.After(time.Second):
+		t.Fatal("the draining goroutine never released readMu")
+	}
+}
+
+// Close after the caller read only part of a message must skip the rest of
+// that message before looking for the close frame.
+func TestCloseWithPartiallyReadMessage(t *testing.T) {
+	body := make([]byte, 100)
+	body[0], body[1] = 0x88, 0x00
+	url := server(t, "", nil, func(nc net.Conn) {
+		nc.Write(frame(opBinary, true, body, 0))
+		nc.SetReadDeadline(time.Now().Add(2 * time.Second))
+		nc.Read(make([]byte, 64))
+		nc.Write(frame(opClose, true, []byte{0x03, 0xe8}, 0))
+		io.Copy(io.Discard, nc)
+	})
+	c := dialT(t, &Dialer{}, url)
+	_, r, err := c.NextReader()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Read(make([]byte, 1))
+	c.CloseTimeout(StatusNormal, "", 3*time.Second)
+	c.readMu.Lock()
+	err = c.rerr
+	c.readMu.Unlock()
+	var ce *CloseError
+	if !errors.As(err, &ce) || ce.Code != 1000 {
+		t.Fatalf("rerr %v", err)
 	}
 }

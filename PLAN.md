@@ -1423,8 +1423,14 @@ fuller round 4 notes are on sec/round4-web, not merged).
   was parsed as frame headers; it now discards the payload. On timeout it
   now shuts the connection down and waits for the reading goroutine before
   releasing readMu (it used to unlock while the goroutine still read, a
-  race with the next reader). TestCloseWithDataMessageInFlight,
-  TestCloseTimeoutSilentPeer (race, fails before).
+  race with the next reader). Review follow-up: Close after a partial
+  NextReader read now first discards the rest of that message (helper
+  finishReaderLocked, shared with NextReader); the join after a timeout is
+  bounded (250 ms) and the drain goroutine releases readMu itself, so a
+  Close that does not interrupt Read, or a blocked ping handler, cannot
+  hang CloseTimeout (documented on it). TestCloseWithDataMessageInFlight,
+  TestCloseWithPartiallyReadMessage, TestCloseTimeoutSilentPeer (counts
+  reads in flight; fails without the join), TestCloseTimeoutUninterruptibleRead.
 - auth/oidc Verify: claims were decoded with plain json.Unmarshal, so
   "NONCE", "EXP" and the like shadowed the registered claims and duplicate
   names passed. Verify now rejects duplicates, names that differ only in
@@ -1432,7 +1438,8 @@ fuller round 4 notes are on sec/round4-web, not merged).
   reads (the rule of auth/jwt ba875af). The helper is a small private
   copy in oidc (jwt's is unexported; sharing it would need a new package
   and jwt's fix is not on main yet): fold them into one internal package
-  when sec/round4-web merges. TestVerifyRejectsAmbiguousClaimNames.
+  when sec/round4-web merges. TestVerifyRejectsAmbiguousClaimNames (also
+  U+017F folds of sub and iss, and a U+212A pair; no known claim contains k).
 
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 

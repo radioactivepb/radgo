@@ -13,6 +13,13 @@
 //	}
 //
 // Sign makes a token; a Parser verifies one and fills the struct.
+//
+// Claim names are case-sensitive (RFC 7519 section 4), but encoding/json
+// matches JSON names to struct fields case-insensitively. So that "EXP"
+// cannot stand in for "exp", Parse and ParseUnverified reject claims
+// that hold two names differing only in case, or a name that differs
+// from a registered claim (iss, sub, aud, exp, nbf, iat, jti) only in
+// case, as they reject duplicate names.
 package jwt
 
 import (
@@ -23,6 +30,8 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/auth/jose"
 )
@@ -354,8 +363,41 @@ func (p *Parser) validate(c *Claims, present map[string]bool) error {
 	return nil
 }
 
-// members returns the top-level member names of a JSON object, rejecting
-// duplicates (RFC 7519 section 4).
+// registered lists the claim names of RFC 7519 section 4.1, keyed by
+// their folded form.
+var registered = map[string]string{"ISS": "iss", "SUB": "sub", "AUD": "aud", "EXP": "exp", "NBF": "nbf", "IAT": "iat", "JTI": "jti"}
+
+// foldName folds s the way encoding/json matches member names to struct
+// fields (bytes.EqualFold: ASCII upper case, Unicode simple folding).
+func foldName(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r < utf8.RuneSelf {
+			if 'a' <= r && r <= 'z' {
+				r -= 'a' - 'A'
+			}
+			b.WriteRune(r)
+			continue
+		}
+		// The smallest rune of the fold orbit.
+		for {
+			r2 := unicode.SimpleFold(r)
+			if r2 <= r {
+				r = r2
+				break
+			}
+			r = r2
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// members returns the top-level member names of a JSON object. It rejects
+// duplicates (RFC 7519 section 4), and, because encoding/json matches
+// names to struct fields case-insensitively, two names that differ only
+// in case and a name that differs from a registered claim only in case
+// (such as "EXP", which would otherwise override "exp").
 func members(b []byte) (map[string]bool, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	t, err := dec.Token()
@@ -366,6 +408,7 @@ func members(b []byte) (map[string]bool, error) {
 		return nil, errors.New("jwt: claims are not a JSON object")
 	}
 	m := map[string]bool{}
+	folded := map[string]string{}
 	for dec.More() {
 		t, err := dec.Token()
 		if err != nil {
@@ -375,6 +418,14 @@ func members(b []byte) (map[string]bool, error) {
 		if m[name] {
 			return nil, fmt.Errorf("jwt: duplicate claim %q", name)
 		}
+		f := foldName(name)
+		if r, ok := registered[f]; ok && r != name {
+			return nil, fmt.Errorf("jwt: claim %q differs from the registered claim %q only in case", name, r)
+		}
+		if other, ok := folded[f]; ok {
+			return nil, fmt.Errorf("jwt: claims %q and %q differ only in case", other, name)
+		}
+		folded[f] = name
 		m[name] = true
 		var skip json.RawMessage
 		if err := dec.Decode(&skip); err != nil {
@@ -396,6 +447,9 @@ func ParseUnverified(token string, dst any) (*jose.Header, error) {
 		return nil, errors.New("jwt: malformed token")
 	}
 	if dst != nil {
+		if _, err := members(j.UnverifiedPayload()); err != nil {
+			return nil, err
+		}
 		if err := json.Unmarshal(j.UnverifiedPayload(), dst); err != nil {
 			return nil, fmt.Errorf("jwt: claims: %v", err)
 		}

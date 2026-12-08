@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -272,5 +273,93 @@ func TestMetadata(t *testing.T) {
 	}
 	if _, err := FetchMetadata(context.Background(), nil, "http://example.com", "openid-configuration"); err == nil {
 		t.Fatal("plain http issuer accepted")
+	}
+}
+
+// TestTransportRedirectHost checks that the token goes only to the host the
+// request was made to: a redirect to another host, port or scheme gets no
+// token, and neither does a later hop back to the first host.
+func TestTransportRedirectHost(t *testing.T) {
+	var mu sync.Mutex
+	got := map[string]string{}
+	record := func(name string, r *http.Request) {
+		mu.Lock()
+		got[name] = r.Header.Get("Authorization")
+		mu.Unlock()
+	}
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		record("other"+r.URL.Path, r)
+		if r.URL.Path == "/back" {
+			http.Redirect(w, r, r.URL.Query().Get("to"), http.StatusFound)
+		}
+	}))
+	defer other.Close()
+	var self *httptest.Server
+	self = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		record("self"+r.URL.Path, r)
+		switch r.URL.Path {
+		case "/same":
+			http.Redirect(w, r, "/final", http.StatusFound)
+		case "/cross":
+			http.Redirect(w, r, other.URL+"/x", http.StatusFound)
+		case "/bounce":
+			http.Redirect(w, r, other.URL+"/back?to="+url.QueryEscape(self.URL+"/end"), http.StatusFound)
+		}
+	}))
+	defer self.Close()
+
+	c := NewClient(context.Background(), StaticSource(&Token{AccessToken: "secret"}))
+	for _, p := range []string{"/same", "/cross", "/bounce"} {
+		resp, err := c.Get(self.URL + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	want := map[string]string{
+		"self/same":   "Bearer secret",
+		"self/final":  "Bearer secret",
+		"self/cross":  "Bearer secret",
+		"other/x":     "",
+		"self/bounce": "Bearer secret",
+		"other/back":  "",
+		"self/end":    "",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: Authorization %q, want %q", k, got[k], v)
+		}
+	}
+	// The request the caller built is not changed.
+	req, _ := http.NewRequest("GET", self.URL+"/same", nil)
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if req.Header.Get("Authorization") != "" {
+		t.Fatal("Transport changed the caller's request")
+	}
+}
+
+func TestSameOrigin(t *testing.T) {
+	cases := []struct {
+		a, b string
+		same bool
+	}{
+		{"https://api.example.com/a", "https://API.example.com:443/b", true},
+		{"http://h:80/", "http://h/", true},
+		{"https://h/", "http://h/", false},
+		{"http://h/", "https://h/", false},
+		{"https://h:8443/", "https://h/", false},
+		{"https://example.com/", "https://sub.example.com/", false},
+		{"https://[::1]:443/", "https://[::1]/", true},
+	}
+	for _, c := range cases {
+		a, _ := url.Parse(c.a)
+		b, _ := url.Parse(c.b)
+		if got := sameOrigin(a, b); got != c.same {
+			t.Errorf("sameOrigin(%s, %s) = %v", c.a, c.b, got)
+		}
 	}
 }

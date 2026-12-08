@@ -104,17 +104,21 @@ type Options struct {
 	NoSystemFonts bool
 	// MaxPolys limits the polygons per call. Zero means DefaultMaxPolys.
 	MaxPolys int
-	// ShapeTol is how far the solidity (area over convex hull area) of a
-	// character and of a template may differ for the template to be
-	// tried. Zero means DefaultShapeTol; negative turns the check off.
+	// ShapeTol: a template is tried only on a cluster whose solidity
+	// (area over convex hull area) lies within ShapeTol of the range
+	// the template's character spans over the template faces. Zero
+	// means DefaultShapeTol; negative turns the check off.
 	ShapeTol float64
 	// MaxPairSolidity: a cluster more solid than this is never read as
-	// two touching characters. Zero means DefaultMaxPairSolidity; 1 or
-	// more turns the check off.
+	// two touching characters. Zero or negative means
+	// DefaultMaxPairSolidity; 1 or more turns the check off.
 	MaxPairSolidity float64
 	// NoHoleMatch tries templates whatever their number of counters
-	// (holes); by default a template is tried only on a cluster with
-	// as many holes as it has.
+	// (holes); by default a template, or a touching pair, is tried only
+	// on a cluster with as many holes as it has. Counters are counted
+	// from the rings as given, so set NoHoleMatch for input whose
+	// counters are not rings of their own (outlines joined to their
+	// counters by a bridge, glyphs split into pieces).
 	NoHoleMatch bool
 	// Debug, if not nil, receives a line per character cluster tried.
 	Debug io.Writer
@@ -138,7 +142,7 @@ func New(opt *Options) (*Recognizer, error) {
 	if o.ShapeTol == 0 {
 		o.ShapeTol = DefaultShapeTol
 	}
-	if o.MaxPairSolidity == 0 {
+	if o.MaxPairSolidity <= 0 {
 		o.MaxPairSolidity = DefaultMaxPairSolidity
 	}
 	if o.MinScore <= 0 {
@@ -1083,7 +1087,8 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 // meets the cluster's; the implied kerning must be small.
 func (r *rec) splitPair(sc *scorer, f *face) ([]placed, float64) {
 	c, em := sc.c, sc.em
-	if mp := r.opt.MaxPairSolidity; mp < 1 && c.clusterSolidity() > mp {
+	shape := c.shapeChecked()
+	if mp := r.opt.MaxPairSolidity; shape && mp < 1 && c.clusterSolidity() > mp {
 		return nil, 0 // a convex blob, not two touching letters
 	}
 	var best []placed
@@ -1105,7 +1110,7 @@ func (r *rec) splitPair(sc *scorer, f *face) ([]placed, float64) {
 			if t2.minY*em+sc.base < c.y0-0.1*em || t2.maxY*em+sc.base > c.y1+0.1*em {
 				continue
 			}
-			if !r.opt.NoHoleMatch && t1.holes+t2.holes != c.clusterHoles() {
+			if shape && !r.opt.NoHoleMatch && t1.holes+t2.holes != c.clusterHoles() {
 				continue
 			}
 			ps := []placed{{t1, o1}, {t2, o2}}

@@ -48,7 +48,8 @@ var crossCorpus = []string{
 
 // crossRead draws the corpus with the font file at path and reads it with
 // the bundled templates, returning exact lines and characters right.
-func crossRead(t *testing.T, path string) (exact, lines, chars, total int) {
+// With noShape the hole and solidity checks are off.
+func crossRead(t *testing.T, path string, noShape bool) (exact, lines, chars, total int) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +58,11 @@ func crossRead(t *testing.T, path string) (exact, lines, chars, total int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rz, err := New(&Options{NoSystemFonts: true, MaxCapH: 40, MinCapH: 1, TouchEps: 0.03})
+	o := Options{NoSystemFonts: true, MaxCapH: 40, MinCapH: 1, TouchEps: 0.03}
+	if noShape {
+		o.ShapeTol, o.MaxPairSolidity, o.NoHoleMatch = -1, 1, true
+	}
+	rz, err := New(&o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,8 +97,9 @@ func crossRead(t *testing.T, path string) (exact, lines, chars, total int) {
 }
 
 // Text drawn in fonts other than the bundled template font reads at
-// least as well with the fill prefilter as without it. It takes about a
-// minute and needs the fonts installed; run it with
+// least as well with the fill prefilter as without it, and with the
+// hole and solidity checks as without them. It takes about two
+// minutes and needs the fonts installed; run it with
 // OUTLINETEXT_CROSSFONT=1. (Carlito, a humanist face the package does
 // not support, reads one line worse: a bracket at MinScore drops out.)
 func TestCrossFontPrefilter(t *testing.T) {
@@ -108,12 +114,20 @@ func TestCrossFontPrefilter(t *testing.T) {
 			continue
 		}
 		fillTol = 10 // off
-		e0, _, c0, _ := crossRead(t, path)
+		e0, _, c0, _ := crossRead(t, path, false)
 		fillTol = 0.3
-		e1, l, c1, n := crossRead(t, path)
+		e1, l, c1, n := crossRead(t, path, false)
 		t.Logf("%s: lines %d -> %d of %d, chars %d -> %d of %d", p, e0, e1, l, c0, c1, n)
 		if e1 < e0 || c1 < c0 {
 			t.Errorf("%s: the prefilter lost accuracy", p)
+		}
+		// the hole and solidity checks (holes.go) must not lose any
+		// either: measured the same for FreeSans and FreeSans Bold, two
+		// lines better for DejaVu Sans
+		e2, _, c2, _ := crossRead(t, path, true)
+		t.Logf("%s: shape checks off: lines %d, chars %d", p, e2, c2)
+		if e1 < e2 || c1 < c2 {
+			t.Errorf("%s: the shape checks lost accuracy", p)
 		}
 	}
 }

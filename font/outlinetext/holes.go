@@ -1,6 +1,10 @@
 package outlinetext
 
-import "git.radon.win/radon/radlib-go/cad/drawing"
+import (
+	"sort"
+
+	"git.radon.win/radon/radlib-go/cad/drawing"
+)
 
 // Junk rejection. A plotted page holds many filled shapes that are not
 // text (hatch dots, arrowheads, logos, symbols). Two shape facts that do
@@ -22,6 +26,24 @@ import "git.radon.win/radon/radlib-go/cad/drawing"
 //
 // On random filled polygons this removes most false text; see
 // junk_test.go for the numbers.
+//
+// Both facts are taken from the rings as given: a counter must be a ring
+// of its own. Input that joins counters to the outline (simple polygons
+// with a bridge, as some polygon clippers emit) or splits glyphs into
+// pieces that only together enclose a counter needs Options.NoHoleMatch.
+//
+// Counting holes and the solidity's area compare every ring with every
+// other, so clusters of more than maxShapeRings rings (no glyph has more
+// than a few) skip both checks; they are still scored as before. That
+// keeps the work linear in the cluster's points, like the rasterising
+// that follows.
+
+// maxShapeRings is the most rings a cluster may have for the hole and
+// solidity checks to apply.
+const maxShapeRings = 64
+
+// shapeChecked reports whether the hole and solidity checks apply to c.
+func (c *framed) shapeChecked() bool { return len(c.rings) <= maxShapeRings }
 
 // holeCount returns how many rings lie inside an odd number of the other
 // rings: the counters of a glyph (two for "B", one for "e" or "4", none
@@ -160,9 +182,5 @@ func hullArea(pts []drawing.Point) float64 {
 }
 
 func sortPoints(p []drawing.Point) {
-	for i := 1; i < len(p); i++ {
-		for j := i; j > 0 && (p[j].X < p[j-1].X || (p[j].X == p[j-1].X && p[j].Y < p[j-1].Y)); j-- {
-			p[j], p[j-1] = p[j-1], p[j]
-		}
-	}
+	sort.Slice(p, func(i, j int) bool { return p[i].X < p[j].X || (p[i].X == p[j].X && p[i].Y < p[j].Y) })
 }

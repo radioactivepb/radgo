@@ -129,3 +129,45 @@ func TestHoleCountAndSolidity(t *testing.T) {
 		t.Errorf("L solidity %v, want %v", s, 3.0/3.5)
 	}
 }
+
+// The hole and solidity checks compare rings pairwise, so clusters of
+// many rings skip them (a page of 40,000 touching squares in one blob
+// took 57 s past a 2 s deadline), and the hull sorts in n log n.
+func TestShapeChecksBounded(t *testing.T) {
+	rz, err := New(&junkOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &rec{opt: rz.opt}
+	sq := func(x, y float64) []drawing.Point {
+		return []drawing.Point{{X: x, Y: y}, {X: x + 0.9, Y: y}, {X: x + 0.9, Y: y + 0.9}, {X: x, Y: y + 0.9}}
+	}
+	c := &framed{x0: 0, y0: 0, x1: 9.9, y1: 9.9}
+	for i := 0; i < 10; i++ {
+		for j := 0; j < 10; j++ {
+			c.rings = append(c.rings, sq(float64(i), float64(j)))
+		}
+	}
+	for _, tp := range rz.faces[0].glyphs {
+		r.mayMatch(c, tp)
+	}
+	if c.holesDone || c.solDone {
+		t.Errorf("a cluster of %d rings ran the hole or solidity check", len(c.rings))
+	}
+	c.rings = c.rings[:maxShapeRings]
+	r.mayMatch(c, rz.faces[0].glyphs[0])
+	if !c.holesDone {
+		t.Errorf("a cluster of %d rings skipped the hole check", len(c.rings))
+	}
+	// one ring of 200,000 points in descending x: quadratic sorting
+	// would take minutes
+	n := 200000
+	ring := make([]drawing.Point, n)
+	for k := range ring {
+		a := math.Pi * float64(k) / float64(n)
+		ring[k] = drawing.Point{X: math.Cos(a), Y: math.Sin(a)}
+	}
+	if s := solidity([][]drawing.Point{ring}); math.Abs(s-1) > 1e-6 {
+		t.Errorf("half disc solidity %v", s)
+	}
+}

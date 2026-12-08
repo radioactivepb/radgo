@@ -236,6 +236,7 @@ func (r *Reader) initSecurity() error {
 	r.crypt = s
 	clear(r.cache)
 	clear(r.objstms)
+	r.objstmBytes = 0
 	if r.repaired {
 		r.reindexAfterDecrypt()
 	}

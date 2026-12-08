@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -163,5 +164,49 @@ func TestRepairLinearWork(t *testing.T) {
 	}
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("took %v", d)
+	}
+}
+
+// Every entry of an object stream was parsed when the stream was loaded,
+// so a header of N entries naming one large array built N copies of it.
+func TestObjStmEntriesShareOffset(t *testing.T) {
+	const n = 20000
+	var hdr bytes.Buffer
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&hdr, "%d 0 ", 100+i)
+	}
+	body := "[" + strings.Repeat("1 ", 5000) + "]"
+	z := flateStream(fmt.Sprintf("/Type /ObjStm /N %d /First %d", n, hdr.Len()), []byte(hdr.String()+body))
+	doc := budgetPDF(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+		z,
+	)
+	r, err := Open(bytes.NewReader(doc), int64(len(doc)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	for i := 0; i < n; i++ {
+		r.xref[uint32(100+i)] = xrefEntry{kind: 2, off: 4, idx: uint32(i)}
+	}
+	r.mu.Unlock()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	a, ok := r.Object(Ref{Num: 100}).(Array)
+	if !ok || len(a) != 5000 {
+		t.Fatalf("object 100: %T", r.Object(Ref{Num: 100}))
+	}
+	// A far entry is found too, by the number when idx is wrong.
+	r.mu.Lock()
+	r.xref[100+n-1] = xrefEntry{kind: 2, off: 4, idx: 7}
+	r.mu.Unlock()
+	if b, ok := r.Object(Ref{Num: 100 + n - 1}).(Array); !ok || len(b) != 5000 {
+		t.Errorf("last entry not found by number")
+	}
+	runtime.ReadMemStats(&after)
+	if got := after.TotalAlloc - before.TotalAlloc; got > 50<<20 {
+		t.Errorf("allocated %d MB", got>>20)
 	}
 }

@@ -128,6 +128,7 @@ func (r *Reader) repair() error {
 	r.xref = map[uint32]xrefEntry{}
 	clear(r.cache)
 	clear(r.objstms)
+	r.objstmBytes = 0
 	for num, off := range r.scanned {
 		r.xref[num] = xrefEntry{kind: 1, off: off}
 	}
@@ -194,7 +195,7 @@ func (r *Reader) repair() error {
 // the table, unless a direct object with the same number exists.
 func (r *Reader) indexObjStream(num uint32) {
 	os := r.loadObjStream(num)
-	r.objstms[num] = os
+	r.keepObjStream(num, os)
 	for i, n := range os.nums {
 		if _, ok := r.xref[n]; !ok {
 			r.xref[n] = xrefEntry{kind: 2, off: int64(num), idx: uint32(i)}
@@ -207,6 +208,7 @@ func (r *Reader) indexObjStream(num uint32) {
 func (r *Reader) reindexAfterDecrypt() {
 	clear(r.cache)
 	clear(r.objstms)
+	r.objstmBytes = 0
 	for num := range r.scanned {
 		if s, ok := r.object(Ref{Num: num}).(*Stream); ok && s.Dict.Type() == "ObjStm" {
 			r.indexObjStream(num)

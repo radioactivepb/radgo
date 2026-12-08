@@ -49,9 +49,12 @@ type xrefEntry struct {
 }
 
 type objStream struct {
-	objs []Object
-	nums []uint32
-	err  error
+	data   []byte
+	nums   []uint32
+	offs   []int64 // of each object in data
+	parsed map[int64]Object
+	index  map[uint32]int
+	err    error
 }
 
 // Reader reads a PDF file. Its methods are safe for concurrent use.
@@ -63,15 +66,16 @@ type Reader struct {
 	hdrOff  int64
 	version string
 
-	mu        sync.Mutex
-	xref      map[uint32]xrefEntry
-	trailer   Dict
-	cache     map[uint32]Object
-	objstms   map[uint32]*objStream
-	resolving map[uint32]bool
-	scanned   map[uint32]int64 // offsets found by scanning the file
-	didScan   bool
-	endHint   struct {
+	mu          sync.Mutex
+	xref        map[uint32]xrefEntry
+	trailer     Dict
+	cache       map[uint32]Object
+	objstms     map[uint32]*objStream
+	resolving   map[uint32]bool
+	scanned     map[uint32]int64 // offsets found by scanning the file
+	didScan     bool
+	objstmBytes int64 // decoded bytes held by objstms
+	endHint     struct {
 		from, at int64
 		ok       bool
 	}
@@ -662,20 +666,82 @@ func (r *Reader) fromObjStream(snum, num, idx uint32) (Object, error) {
 	os, ok := r.objstms[snum]
 	if !ok {
 		os = r.loadObjStream(snum)
-		r.objstms[snum] = os
+		r.keepObjStream(snum, os)
 	}
 	if os.err != nil {
 		return nil, os.err
 	}
 	if int(idx) < len(os.nums) && os.nums[idx] == num {
-		return os.objs[idx], nil
+		return r.objStreamObject(os, int(idx))
 	}
-	for i, n := range os.nums {
-		if n == num {
-			return os.objs[i], nil
+	if os.index == nil {
+		// Built once: a scan per lookup would cost N lookups of N.
+		os.index = make(map[uint32]int, len(os.nums))
+		for i := len(os.nums) - 1; i >= 0; i-- {
+			os.index[os.nums[i]] = i
 		}
 	}
+	if i, ok := os.index[num]; ok {
+		return r.objStreamObject(os, i)
+	}
 	return nil, fmt.Errorf("%w: object %d not in object stream %d", ErrMalformed, num, snum)
+}
+
+// maxObjStreamKeep bounds the decoded object streams a Reader holds for
+// parsing their objects on demand; past it the held ones are dropped and
+// decoded again when next needed.
+const maxObjStreamKeep = 256 << 20
+
+func (r *Reader) keepObjStream(snum uint32, os *objStream) {
+	if r.objstmBytes+int64(len(os.data)) > maxObjStreamKeep {
+		clear(r.objstms)
+		r.objstmBytes = 0
+	}
+	r.objstmBytes += int64(len(os.data))
+	r.objstms[snum] = os
+}
+
+// objStreamObject parses object i of an object stream the first time it
+// is asked for. Entries sharing an offset share the parsed object. Parsing
+// all of a stream up front let a few kilobytes of header, N entries naming
+// one large array, build N copies of it; the bytes parsed are also charged
+// to Options.MaxDecodeTotal, since entries at different offsets can still
+// each cover most of the stream.
+func (r *Reader) objStreamObject(os *objStream, i int) (Object, error) {
+	off := os.offs[i]
+	if off > int64(len(os.data)) {
+		return nil, nil
+	}
+	if o, ok := os.parsed[off]; ok {
+		return o, nil
+	}
+	if r.opt.MaxDecodeTotal >= 0 {
+		r.budgetMu.Lock()
+		spent := r.decoded >= r.opt.MaxDecodeTotal
+		r.budgetMu.Unlock()
+		if spent {
+			return nil, ErrDecodeBudget
+		}
+	}
+	l := newMemLexer(os.data)
+	l.seek(off)
+	o, err := l.object(0)
+	if err != nil {
+		o = nil
+	}
+	if _, ok := o.(keyword); ok {
+		o = nil
+	}
+	if r.opt.MaxDecodeTotal >= 0 {
+		r.budgetMu.Lock()
+		r.decoded += l.offset() - off
+		r.budgetMu.Unlock()
+	}
+	if os.parsed == nil {
+		os.parsed = map[int64]Object{}
+	}
+	os.parsed[off] = o
+	return o, nil
 }
 
 func (r *Reader) loadObjStream(snum uint32) *objStream {
@@ -693,31 +759,14 @@ func (r *Reader) loadObjStream(snum uint32) *objStream {
 		return &objStream{err: fmt.Errorf("%w: object stream %d header", ErrMalformed, snum)}
 	}
 	l := newMemLexer(data[:first])
-	os := &objStream{}
-	offs := make([]int64, 0, n)
+	os := &objStream{data: data}
 	for i := int64(0); i < n; i++ {
 		a, b := l.token(), l.token()
 		if a.kind != tInt || b.kind != tInt || a.i < 0 || b.i < 0 {
 			break
 		}
 		os.nums = append(os.nums, uint32(a.i))
-		offs = append(offs, b.i)
-	}
-	body := newMemLexer(data)
-	for _, off := range offs {
-		if first+off > int64(len(data)) {
-			os.objs = append(os.objs, nil)
-			continue
-		}
-		body.seek(first + off)
-		o, err := body.object(0)
-		if err != nil {
-			o = nil
-		}
-		if _, ok := o.(keyword); ok {
-			o = nil
-		}
-		os.objs = append(os.objs, o)
+		os.offs = append(os.offs, first+b.i)
 	}
 	return os
 }

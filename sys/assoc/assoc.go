@@ -1,0 +1,118 @@
+// Package assoc makes a program the handler of URL schemes ("deep links"
+// such as example://open/42) and file types, finds out which program
+// handles them, and opens URLs and files with their handlers.
+//
+// On Linux and the BSDs it follows the freedesktop.org specifications: a
+// desktop entry in ~/.local/share/applications lists the types, a
+// shared-mime-info package defines new file types by extension, and
+// mimeapps.list records the user's defaults. On macOS the types are
+// declared in the app bundle's Info.plist (see app/pack), and Register
+// makes the bundle the default through Launch Services.
+//
+//	app := assoc.App{ID: "org.example.App", Name: "Example"}
+//	err := assoc.Register(app, assoc.Types{
+//		Schemes: []string{"example"},
+//		Files: []assoc.FileType{{
+//			MIME: "application/x-example", Patterns: []string{"*.ex"},
+//			Description: "Example document", UTI: "org.example.document",
+//		}},
+//	})
+//
+// When the user follows an example:// link or opens an .ex file, the
+// program starts with the URL or path as an argument on Linux (Targets
+// sorts them out, and app/instance hands them to a running instance).
+// On macOS they arrive as Apple events instead: see Receiver.
+package assoc
+
+import (
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// App identifies the program being registered.
+type App struct {
+	// ID is the app ID ("org.example.App"): the desktop file's name on
+	// Linux, the bundle identifier on macOS.
+	ID string
+	// Name is shown in "Open with" lists (Linux, when Register writes the
+	// desktop file).
+	Name string
+	// Exec is the command to run (Linux). Empty means this executable;
+	// the URLs or files are appended (%U).
+	Exec []string
+	// Icon is an icon theme name or absolute path (Linux).
+	Icon string
+}
+
+// FileType describes a file type the program opens.
+type FileType struct {
+	// MIME is the type's MIME name ("image/png", or for a type of the
+	// program's own, "application/x-example" or "application/vnd.example").
+	MIME string
+	// Patterns are glob patterns ("*.ex") that define the type when the
+	// system doesn't know it yet (Linux). Leave empty for known types.
+	Patterns []string
+	// Description names the type for people ("Example document").
+	Description string
+	// Icon is an icon theme name for files of this type (Linux).
+	Icon string
+	// UTI is the type's Uniform Type Identifier on macOS
+	// ("public.png", "org.example.document").
+	UTI string
+}
+
+// Types lists what to register.
+type Types struct {
+	Schemes []string   // URL schemes without the colon: "example"
+	Files   []FileType // file types
+}
+
+// Errors.
+var (
+	ErrUnsupported = errors.New("assoc: not supported on this system")
+	ErrNotBundled  = errors.New("assoc: the program is not running from an app bundle")
+)
+
+// Targets sorts command-line arguments into URLs (with a scheme other
+// than file) and file paths (made absolute against dir; file: URLs are
+// converted to paths). Arguments starting with "-" are skipped.
+func Targets(args []string, dir string) (urls []*url.URL, files []string) {
+	for _, a := range args {
+		if a == "" || strings.HasPrefix(a, "-") {
+			continue
+		}
+		if u, err := url.Parse(a); err == nil && len(u.Scheme) > 1 && !filepath.IsAbs(a) {
+			if u.Scheme == "file" {
+				if u.Host == "" || u.Host == "localhost" {
+					files = append(files, filepath.FromSlash(u.Path))
+				}
+				continue
+			}
+			urls = append(urls, u)
+			continue
+		}
+		if !filepath.IsAbs(a) && dir != "" {
+			a = filepath.Join(dir, a)
+		}
+		files = append(files, a)
+	}
+	return urls, files
+}
+
+func (a App) exec() []string {
+	if len(a.Exec) > 0 {
+		return a.Exec
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return []string{filepath.Base(os.Args[0])}
+	}
+	if p := os.Getenv("APPIMAGE"); p != "" {
+		// Inside an AppImage, register the image, not the mounted binary.
+		exe = p
+	}
+	return []string{exe}
+}

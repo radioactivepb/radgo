@@ -551,13 +551,20 @@ Fixed by the reviewer:
 - gofmt on media/*, desktopentry test, interop/pion.
 
 Open for owners:
-- text/highlight speed (highest value): TypeScript and JavaScript take
-  about 3 ms per ordinary line (2000 lines: 6 s; Go: 0.4 ms per line),
-  and time grows with the square of an identifier's length (a 1000
-  letter word: 1.4 s). The profile is all text/regex vm.run plus
-  allocation in it. vscode-textmate is 30 to 50 times faster on the
-  same grammars. Until then callers should highlight big blocks off the
-  UI thread or cap their size.
+- text/highlight speed (highest value), partly done 2026-12-08 by the
+  app-infra thread: text/regex now makes single-class loops possessive
+  when what follows cannot start with that class (as Oniguruma does),
+  skips start positions inside a leading loop that already failed,
+  guards alternation branches by their first character, reads ASCII
+  class tests from tables, uses lookaheads for the first-character
+  prefilter and reuses matcher state. text/highlight/grammars
+  BenchmarkTypeScript: about 1.0 ms to 0.23 ms per line (4x); a 1000
+  letter word 0.72 s to 10 ms. Onig diff (15,105 patterns) and
+  vscode-textmate diff unchanged (the only diff is media/mp4/box.go,
+  whose reference tokens are stale since the file changed). Still about
+  5x slower than vscode-textmate. Next ideas: guards for optional groups
+  (opRepCheck), a cheaper path for X? in Onig mode, per-line memo of
+  failed start positions for lookahead-heavy patterns.
 - text/spell: Check is fast (under 0.1 ms even for 200 letter words),
   Suggest takes 0.4 to 2.4 s for long non-words (50 to 200 letters) even
   with the tiny test dictionary. Refuse suggestions past about 40
@@ -873,7 +880,23 @@ and the small utilities.
 | text/crdt | CRDT for collaborative text | planned |
 | time/cron, sync/ratelimit, storage/jobqueue, sys/crash | Cron parser+scheduler, rate limiter, kv-backed job queue, crash reports | planned |
 
-Resumed 2026-12-08 after the editor pieces. Order for the rest:
+PAUSED 2026-12-08 13:05 UTC (Josh: "pause it for now"). Pick-up:
+encoding/protobuf is half built and not pushed. The work in progress is
+saved in the project files (wip/radlib-protobuf-wip.tar.gz, unpack at
+the repo root): wire.go, codec.go (struct tags: num, kind, packed,
+oneof=, name=, json=, key=/value=, noutf8; Unknown, Marshaler and
+Unmarshaler escape hatches), encode.go, decode.go, all passing
+python_test.go (60,000 random and damaged messages against Python's
+upb, PROTO_PY + PROTO_PYDIR with all_pb2.py from testdata/all.proto via
+grpc_tools.protoc). Started: schema/ (.proto lexer and descriptor model;
+parser, resolution, editions features, FileDescriptorProto output vs
+protoc 35.1 still to write). Then: Go generator, descriptorpb and wkt
+generated from bundled google/protobuf/*.proto, dynamic messages with
+JSON, net/grpc over net/http (h2c via http.Protocols). A coordinator
+proposal suggests holding protobuf, gRPC, msgpack and CRDT until after
+v0.1; check with Josh before resuming them.
+
+Order for the rest (before the pause):
 encoding/protobuf + net/grpc, encoding/msgpack, text/crdt, then the small
 utilities. text/hyphen leftovers: GPL/LGPL-licensed hyph-utf8 languages
 (cs, lv, ro, ...) are not bundled (load the files with hyphen.Open). text/spell leftovers if ever needed: morphological analysis,

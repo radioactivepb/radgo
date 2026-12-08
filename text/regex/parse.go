@@ -113,10 +113,14 @@ type node struct {
 	group    int // nGroup: capture index (1-based), or 0 for non-capturing
 	min, max int // nRepeat; max -1 = unbounded
 	greedy   bool
-	ahead    bool // nLook
-	negate   bool // nLook
-	refs     []int
-	refName  string
+	// possessive: a greedy single-character loop that never gives
+	// characters back (see possessify)
+	possessive bool
+	lead       bool // the loop leadLoop found
+	ahead      bool // nLook
+	negate     bool // nLook
+	refs       []int
+	refName    string
 	// nRepeat: captures inside the atom, cleared on each iteration
 	parenIndex, parenCount int
 	// nModifiers

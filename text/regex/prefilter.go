@@ -11,7 +11,16 @@ type firstInfo struct {
 
 func firstOf(n *node, cx ctx) firstInfo {
 	switch n.kind {
-	case nEmpty, nStart, nEnd, nWordB, nNotWordB, nLook, nSearchStart, nBOS, nEOS:
+	case nLook:
+		// A lookahead that must see a character constrains the
+		// character at its position, though it does not consume it.
+		if n.ahead && !n.negate {
+			if fi := firstOf(n.subs[0], cx); !fi.any && !fi.nullable {
+				return fi
+			}
+		}
+		return firstInfo{set: &charSet{}, nullable: true}
+	case nEmpty, nStart, nEnd, nWordB, nNotWordB, nSearchStart, nBOS, nEOS:
 		return firstInfo{set: &charSet{}, nullable: true}
 	case nBackref:
 		return firstInfo{any: true, nullable: true}

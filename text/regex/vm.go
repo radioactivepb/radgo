@@ -1,6 +1,9 @@
 package regex
 
-import "sort"
+import (
+	"sort"
+	"sync"
+)
 
 // The matcher is a backtracking bytecode machine. Choice points, and the
 // old values of everything a path writes (captures, counters), go on an
@@ -65,6 +68,7 @@ type backrefInfo struct {
 type prog struct {
 	insts    []inst
 	tests    []charTest
+	ascii    [][2]uint64 // ascii[i]: tests[i] for code points below 128
 	strs     []strClass
 	looks    []lookInfo
 	backrefs []backrefInfo
@@ -72,6 +76,25 @@ type prog struct {
 	strs16   [][]uint16
 	nreg     int
 	unicode  bool
+	vms      sync.Pool // *vm, reused between searches
+	leadPC   int       // the opStar of leadLoop, or -1
+}
+
+func (p *prog) getVM(ncaps int) *vm {
+	if m, ok := p.vms.Get().(*vm); ok {
+		return m
+	}
+	return &vm{p: p, caps: make([]int, ncaps), regs: make([]int, p.nreg)}
+}
+
+// putVM keeps a machine for reuse, unless a search grew its stacks
+// unusually large.
+func (p *prog) putVM(m *vm) {
+	if cap(m.stack) > 1<<16 || cap(m.pos) > 1<<16 || cap(m.snaps) > 1<<16 {
+		return
+	}
+	m.in = nil
+	p.vms.Put(m)
 }
 
 // maxInsts bounds the program size; larger patterns are syntax errors.
@@ -103,7 +126,36 @@ func (cm *compiler) reg(n int) int {
 
 func (cm *compiler) test(t charTest) int32 {
 	cm.prog.tests = append(cm.prog.tests, t)
+	var tab [2]uint64
+	for c := rune(0); c < 128; c++ {
+		if t(c) {
+			tab[c>>6] |= 1 << (c & 63)
+		}
+	}
+	cm.prog.ascii = append(cm.prog.ascii, tab)
 	return int32(len(cm.prog.tests) - 1)
+}
+
+// maxGuardAlts bounds the alternations that get guards; past it the
+// set work at compile time is not worth it.
+const maxGuardAlts = 256
+
+// guard returns 1 + the index of a test for a branch's first
+// character, or 0 when the branch may begin with anything or match empty.
+func (cm *compiler) guard(fi firstInfo) int32 {
+	if fi.any || fi.nullable {
+		return 0
+	}
+	set := fi.set
+	return cm.test(func(c rune) bool { return set.contains(c) }) + 1
+}
+
+// test runs character test i, from a table for ASCII.
+func (p *prog) test(i int32, c rune) bool {
+	if c < 128 {
+		return p.ascii[i][c>>6]&(1<<(c&63)) != 0
+	}
+	return p.tests[i](c)
 }
 
 func (cm *compiler) ctxIndex(cx ctx) int32 {
@@ -112,7 +164,11 @@ func (cm *compiler) ctxIndex(cx ctx) int32 {
 }
 
 func compileProg(n *node, cx ctx, ncap int) (*prog, error) {
-	cm := &compiler{ncap: ncap, prog: &prog{unicode: cx.unicode}}
+	possessify(n, cx, endOfMatch, 0)
+	if l := leadLoop(n, cx); l != nil {
+		l.lead = true
+	}
+	cm := &compiler{ncap: ncap, prog: &prog{unicode: cx.unicode, leadPC: -1}}
 	cm.gen(n, cx)
 	cm.emit(inst{op: opMatch})
 	if len(cm.prog.insts) > maxInsts {
@@ -192,10 +248,26 @@ func (cm *compiler) gen(n *node, cx ctx) {
 		}
 	case nAlt:
 		var jumps []int
+		// Guards for each split: the first set of the alternative and
+		// of all later ones (suffix unions, computed once).
+		var firsts, rest []firstInfo
+		if !back && len(n.subs) <= maxGuardAlts {
+			firsts = make([]firstInfo, len(n.subs))
+			rest = make([]firstInfo, len(n.subs)+1)
+			rest[len(n.subs)] = firstInfo{set: &charSet{}}
+			for j := len(n.subs) - 1; j >= 0; j-- {
+				firsts[j] = firstOf(n.subs[j], cx)
+				rest[j] = unionFirst(firsts[j], rest[j+1])
+			}
+		}
 		for j, s := range n.subs {
 			if j < len(n.subs)-1 {
 				split := cm.emit(inst{op: opSplit})
 				cm.prog.insts[split].x = int32(split + 1)
+				if firsts != nil {
+					cm.prog.insts[split].arg = cm.guard(firsts[j])
+					cm.prog.insts[split].z = cm.guard(rest[j+1])
+				}
 				cm.gen(s, cx)
 				jumps = append(jumps, cm.emit(inst{op: opJmp}))
 				cm.prog.insts[split].y = int32(len(cm.prog.insts))
@@ -310,7 +382,10 @@ func (cm *compiler) genRepeat(n *node, cx ctx) {
 	body := n.subs[0]
 	if n.parenCount == 0 && isSingle(body) {
 		t := cm.singleTest(body, cx)
-		cm.emit(inst{op: opStar, arg: cm.test(t), x: int32(n.min), y: int32(n.max), flag: n.greedy, back: cx.dir < 0})
+		pc := cm.emit(inst{op: opStar, arg: cm.test(t), x: int32(n.min), y: int32(n.max), z: b2i(n.possessive), flag: n.greedy, back: cx.dir < 0})
+		if n.lead {
+			cm.prog.leadPC = pc
+		}
 		return
 	}
 	r := cm.reg(2)
@@ -421,11 +496,14 @@ type vm struct {
 	regs  []int
 	stack []entry
 	pos   []int32 // positions of greedy single-character repeats (Unicode mode)
-	snaps [][]int // capture snapshots for lookaround
+	snaps []int   // capture snapshots for lookaround, back to back
 	steps int
 	limit int
 	err   error
 	gpos  int // where the search started, for \G
+	// leadEnd is where the leading loop (prog.leadPC) stopped in the
+	// last attempt, -1 if it did not run.
+	leadEnd int
 }
 
 func (m *vm) push(e entry) bool {
@@ -524,13 +602,32 @@ func (m *vm) run(start int) bool {
 			}
 		case opChar:
 			c, next, more := readDir(in, pos, ins.back, uni)
-			if ok = more && p.tests[ins.arg](c); ok {
+			if ok = more && p.test(ins.arg, c); ok {
 				pos = next
 				pc++
 			}
 		case opStrClass:
 			ok = m.strClass(ins, &pc, &pos)
 		case opSplit:
+			if ins.arg|ins.z != 0 {
+				// Guards: skip a branch whose first character cannot
+				// be the next one.
+				c, _, more := readDir(in, pos, false, uni)
+				xOK := ins.arg == 0 || more && p.test(ins.arg-1, c)
+				yOK := ins.z == 0 || more && p.test(ins.z-1, c)
+				switch {
+				case !xOK && !yOK:
+					ok = false
+				case !xOK:
+					pc = int(ins.y)
+				case !yOK:
+					pc = int(ins.x)
+				default:
+					ok = m.push(entry{kind: bkChoice, a: ins.y, b: int32(pos)})
+					pc = int(ins.x)
+				}
+				break
+			}
 			ok = m.push(entry{kind: bkChoice, a: ins.y, b: int32(pos)})
 			pc = int(ins.x)
 		case opJmp:
@@ -621,8 +718,8 @@ func (m *vm) run(start int) bool {
 			li := &p.looks[ins.arg]
 			snap := int32(-1)
 			if li.capHi > li.capLo {
-				m.snaps = append(m.snaps, append([]int(nil), m.caps[li.capLo:li.capHi]...))
-				snap = int32(len(m.snaps) - 1)
+				snap = int32(len(m.snaps))
+				m.snaps = append(m.snaps, m.caps[li.capLo:li.capHi]...)
 			}
 			m.regs[li.reg] = len(m.stack)
 			ok = m.push(entry{kind: bkLook, a: ins.arg, b: int32(pos), c: snap})
@@ -639,7 +736,7 @@ func (m *vm) run(start int) bool {
 			}
 			if li.negate {
 				if e.c >= 0 {
-					copy(m.caps[li.capLo:li.capHi], m.snaps[e.c])
+					copy(m.caps[li.capLo:li.capHi], m.snaps[e.c:])
 				}
 				ok = false
 				break
@@ -694,7 +791,7 @@ func (m *vm) run(start int) bool {
 				pc = m.lookContOf(int(e.a))
 			case bkRestore:
 				li := &p.looks[e.a]
-				copy(m.caps[li.capLo:li.capHi], m.snaps[e.b])
+				copy(m.caps[li.capLo:li.capHi], m.snaps[e.b:])
 				continue
 			case bkStar:
 				if !m.step() {
@@ -715,7 +812,7 @@ func (m *vm) run(start int) bool {
 				}
 				ins := &insts[e.a]
 				c, next, more := readDir(in, int(e.b), ins.back, uni)
-				if !more || !p.tests[ins.arg](c) {
+				if !more || !p.test(ins.arg, c) {
 					continue
 				}
 				count := int(e.c) + 1
@@ -752,14 +849,14 @@ func (m *vm) starPos(e entry, n int, back bool) int {
 
 func (m *vm) star(ins *inst, pc int, pos *int) bool {
 	p := m.p
-	test := p.tests[ins.arg]
+	ti := ins.arg
 	min, max := int(ins.x), int(ins.y)
 	i := *pos
 	uni := p.unicode
 	if !ins.flag { // lazy: take the minimum, then one more on each backtrack
 		for n := 0; n < min; n++ {
 			c, next, ok := readDir(m.in, i, ins.back, uni)
-			if !ok || !test(c) {
+			if !ok || !p.test(ti, c) {
 				return false
 			}
 			i = next
@@ -777,7 +874,7 @@ func (m *vm) star(ins *inst, pc int, pos *int) bool {
 	n := 0
 	for max < 0 || n < max {
 		c, next, ok := readDir(m.in, i, ins.back, uni)
-		if !ok || !test(c) {
+		if !ok || !p.test(ti, c) {
 			break
 		}
 		i = next
@@ -793,7 +890,10 @@ func (m *vm) star(ins *inst, pc int, pos *int) bool {
 		return false
 	}
 	*pos = i
-	if n > min {
+	if pc == p.leadPC {
+		m.leadEnd = i
+	}
+	if n > min && ins.z == 0 {
 		c := int32(base)
 		if !uni {
 			if ins.back {

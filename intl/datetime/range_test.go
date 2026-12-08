@@ -47,7 +47,7 @@ func rangeString(ps []RangePart) string {
 func TestNodeRange(t *testing.T) {
 	opts := loadOptions(t)
 	fails := map[int]int{}
-	n, bad := 0, 0
+	n, bad, skipped := 0, 0, 0
 	for _, rec := range readGz(t, "testdata/node-range-icu78.tsv.gz") {
 		loc := rec[0]
 		oi, _ := strconv.Atoi(rec[1])
@@ -55,6 +55,7 @@ func TestNodeRange(t *testing.T) {
 		want := rec[3]
 		n++
 		if _, ok := knownDiff[loc+"/"+rec[1]]; ok {
+			skipped++
 			continue
 		}
 		f, err := New(loc, opts[oi])
@@ -79,7 +80,7 @@ func TestNodeRange(t *testing.T) {
 	for _, k := range keys {
 		t.Logf("option %d: %d failures", k, fails[k])
 	}
-	t.Logf("%d cases, %d failures", n, bad)
+	t.Logf("%d cases, %d failures, %d known differences not compared", n, bad, skipped)
 }
 
 func TestRangeAPI(t *testing.T) {

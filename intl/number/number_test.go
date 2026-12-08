@@ -112,7 +112,7 @@ func TestNode(t *testing.T) {
 		i   int
 	}
 	fmts := map[key]*Formatter{}
-	n, fail := 0, 0
+	n, fail, skipped := 0, 0, 0
 	for sc.Scan() {
 		fs := strings.Split(sc.Text(), "\t")
 		for i := range fs {
@@ -135,6 +135,7 @@ func TestNode(t *testing.T) {
 			fmts[k] = nf
 		}
 		if nf == nil || want == "ERR" || knownDiff(loc, opts[idx]) {
+			skipped++
 			continue
 		}
 		n++
@@ -164,7 +165,7 @@ func TestNode(t *testing.T) {
 	if fail > 0 {
 		t.Errorf("%d of %d cases differ", fail, n)
 	}
-	t.Logf("%d cases", n)
+	t.Logf("%d cases compared, %d skipped (ICU errors and known data differences)", n, skipped)
 }
 
 func ob2s(o jsOptions) string {

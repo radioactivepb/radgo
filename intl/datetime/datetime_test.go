@@ -88,7 +88,7 @@ var knownDiff = map[string]string{
 func TestNode(t *testing.T) {
 	opts := loadOptions(t)
 	fails := map[int]int{}
-	n, bad := 0, 0
+	n, bad, skipped := 0, 0, 0
 	for _, rec := range readGz(t, "testdata/node-icu78.tsv.gz") {
 		loc := rec[0]
 		oi, _ := strconv.Atoi(rec[1])
@@ -110,6 +110,7 @@ func TestNode(t *testing.T) {
 		got := strings.Join(parts, "|")
 		if got != want {
 			if _, ok := knownDiff[loc+"/"+rec[1]]; ok {
+				skipped++
 				continue
 			}
 			bad++
@@ -127,7 +128,7 @@ func TestNode(t *testing.T) {
 	for _, k := range keys {
 		t.Logf("option %d: %d failures", k, fails[k])
 	}
-	t.Logf("%d cases, %d failures", n, bad)
+	t.Logf("%d cases, %d failures, %d known differences", n, bad, skipped)
 }
 
 func TestResolved(t *testing.T) {

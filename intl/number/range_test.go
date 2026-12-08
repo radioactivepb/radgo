@@ -36,7 +36,7 @@ func TestNodeRange(t *testing.T) {
 	sc := bufio.NewScanner(zr)
 	sc.Buffer(nil, 1<<20)
 	fmts := map[string]*Formatter{}
-	n, fail := 0, 0
+	n, fail, skipped := 0, 0, 0
 	for sc.Scan() {
 		fs := strings.Split(sc.Text(), "\t")
 		for i := range fs {
@@ -48,6 +48,7 @@ func TestNodeRange(t *testing.T) {
 			t.Fatal(err)
 		}
 		if knownDiff(loc, jo) {
+			skipped++
 			continue
 		}
 		nf, ok := fmts[loc+oj]
@@ -85,7 +86,7 @@ func TestNodeRange(t *testing.T) {
 	if fail > 0 {
 		t.Errorf("%d of %d cases differ", fail, n)
 	}
-	t.Logf("%d cases", n)
+	t.Logf("%d cases compared, %d skipped (known data differences)", n, skipped)
 }
 
 func TestRangeAPI(t *testing.T) {

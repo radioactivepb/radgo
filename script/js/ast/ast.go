@@ -174,9 +174,12 @@ type ObjectLit struct {
 // Func is a function, method, arrow, getter/setter or class constructor.
 type Func struct {
 	Span
-	Name        *Ident // nil for anonymous
-	Params      []Pattern
-	Body        []Stmt // for expression-bodied arrows: one *Return
+	Name   *Ident // nil for anonymous
+	Params []Pattern
+	// Rest is the rest parameter (...x, ...[a, b]), or nil. It is not in
+	// Params, so len(Params) bounds the function's length property.
+	Rest        Pattern
+	Body        []Stmt // for expression-bodied arrows: one *ReturnStmt
 	ExprBody    bool
 	Arrow       bool
 	Async       bool

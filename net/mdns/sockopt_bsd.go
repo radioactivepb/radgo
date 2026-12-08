@@ -1,0 +1,59 @@
+//go:build darwin || freebsd || netbsd || openbsd
+
+package mdns
+
+import (
+	"net"
+	"net/netip"
+	"syscall"
+)
+
+func reuseControl(network, address string, c syscall.RawConn) error {
+	var serr error
+	err := c.Control(func(fd uintptr) {
+		serr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEADDR, 1)
+		if serr == nil {
+			serr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_REUSEPORT, 1)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	return serr
+}
+
+func joinGroup(c *net.UDPConn, ifi *net.Interface, group netip.Addr, v6 bool) error {
+	rc, err := c.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var serr error
+	err = rc.Control(func(fd uintptr) {
+		if v6 {
+			mreq := &syscall.IPv6Mreq{Multiaddr: group.As16(), Interface: uint32(ifi.Index)}
+			serr = syscall.SetsockoptIPv6Mreq(int(fd), syscall.IPPROTO_IPV6, syscall.IPV6_JOIN_GROUP, mreq)
+			return
+		}
+		// The BSD API names the interface by one of its IPv4 addresses.
+		addrs, _ := ifi.Addrs()
+		var local [4]byte
+		found := false
+		for _, a := range addrs {
+			if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil {
+				copy(local[:], ipn.IP.To4())
+				found = true
+				break
+			}
+		}
+		if !found {
+			serr = syscall.EADDRNOTAVAIL
+			return
+		}
+		mreq := &syscall.IPMreq{Multiaddr: group.As4(), Interface: local}
+		serr = syscall.SetsockoptIPMreq(int(fd), syscall.IPPROTO_IP, syscall.IP_ADD_MEMBERSHIP, mreq)
+	})
+	if err != nil {
+		return err
+	}
+	return serr
+}

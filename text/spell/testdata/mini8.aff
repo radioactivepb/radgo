@@ -1,0 +1,46 @@
+# The mini dictionary in ISO 8859-1, without ICONV and OCONV.
+SET ISO8859-1
+LANG en_US
+TRY esianrtolcdugmphbyfvkwzESIANRTOLCDUGMPHBYFVKWZ'
+KEY qwertyuiop|asdfghjkl|zxcvbnm
+WORDCHARS 0123456789'
+NOSUGGEST !
+FORBIDDENWORD %
+KEEPCASE K
+COMPOUNDFLAG C
+COMPOUNDMIN 3
+ONLYINCOMPOUND O
+
+REP 3
+REP f ph
+REP ph f
+REP alot a_lot
+
+MAP 2
+MAP aáà
+MAP eéè
+
+PFX U Y 1
+PFX U 0 un .
+
+PFX R Y 1
+PFX R 0 re .
+
+SFX S Y 4
+SFX S y ies [^aeiou]y
+SFX S 0 s [aeiou]y
+SFX S 0 es [sxzh]
+SFX S 0 s [^sxzhy]
+
+SFX D Y 4
+SFX D 0 d e
+SFX D y ied [^aeiou]y
+SFX D 0 ed [^ey]
+SFX D 0 ed [aeiou]y
+
+SFX G Y 2
+SFX G e ing e
+SFX G 0 ing [^e]
+
+SFX M Y 1
+SFX M 0 's .

@@ -756,12 +756,19 @@ and the small utilities.
 | text/buffer | Piece-table editor buffer, undo/redo groups, line index, marks | done |
 | text/highlight | TextMate grammars (Oniguruma patterns via text/regex CompileOniguruma), VS Code themes, incremental Highlighter over text/buffer | done |
 | text/highlight/grammars, themes | 16 bundled grammars + 6 themes for the notes app | done |
-| text/spell | Hunspell .aff/.dic checking and suggestions | in progress |
+| text/spell | Hunspell .aff/.dic checking and suggestions (Hunspell 1.7 port, matches libhunspell) | done |
 | text/hyphen | TeX/Liang hyphenation patterns | planned |
 | encoding/protobuf, net/grpc | Descriptor-driven protobuf runtime, optional Go generator, gRPC over net/http HTTP/2 | planned |
 | encoding/msgpack | MessagePack | planned |
 | text/crdt | CRDT for collaborative text | planned |
 | time/cron, sync/ratelimit, storage/jobqueue, sys/crash | Cron parser+scheduler, rate limiter, kv-backed job queue, crash reports | planned |
+
+Paused 2026-12-08 at a clean point (Josh's staged plan: only the editor
+pieces for the notes app now). Pick-up order for this list: text/hyphen,
+encoding/protobuf + net/grpc, encoding/msgpack, text/crdt, then the small
+utilities. text/spell leftovers if ever needed: morphological analysis,
+stem and generate (Hunspell's analyze/stem), personal dictionary files
+with Hunspell's `-p` format, Windows dictionary folders.
 
 Deferred on purpose (not needed by typical apps, or no reference to test against):
 DPoP, PAR, token exchange, signed/encrypted UserInfo, FIDO MDS3 metadata,

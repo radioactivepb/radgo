@@ -1,0 +1,51 @@
+hello	1	hello|hellos
+hellos	1	hellos|hello
+helo	0	hello
+Hello	1	hello|Hellos
+HELLO	1	HELLO|HELLOS
+worlds	1	world|words|world's
+world's	1	worlds|word's|world's
+wrold	0	world
+spelling	1	spelling
+respelled	1	respelled
+speling	0	spelling|spell
+unchecked	1	unchecked
+uncheckd	0	unchecks|uncheck|unchecked|check
+dictionaries	1	dictionaries
+dictionarys	0	dictionary|dictionary's
+tries	1	tried|tries
+tryed	0	tried|try
+fone	0	phone
+phoning	1	phoning
+cafe	0	café
+café	1	cafés|café
+Café	1	café|Cafés
+CAFÉ	1	CAFÉ|CAFÉS
+NASA	1	NASA
+Nasa	0	NASA
+nasa	0	NASA
+Paris	1	Paris
+paris	0	Paris
+Paris's	1	Paris's
+iPod	1	iPods|iPod
+IPOD	1	IPOD
+Ipod	0	IPod
+footballs	1	footballs|football|foot balls|foot-balls
+ballfoot	1	ball foot|ball-foot|ballfoot
+footfoot	1	foot foot|foot-foot|footfoot
+shit	1	it's
+teh	0	
+the	0	hello
+alot	0	a lot
+a lot	1	a lot
+undo	1	undo
+unable	1	unable
+its	0	it's
+playing	1	playing
+replay	1	replays|replay
+replayed	1	replayed
+footness	0	footballs
+hello.	1	hello|hellos
+Hello-world	1	
+hello-wrold	0	hello-world
+xyzzy	0	

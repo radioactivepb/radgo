@@ -1773,6 +1773,153 @@ fuller round 4 notes are on sec/round4-web, not merged).
   - Priority order still holds: work the apps need (browser Stage 1, fixes
     for used packages) comes before general toolkit growth.
 
+## Browser readiness (2026-12-08 6:05 PM CST)
+
+The browser is niton. Lead PM relayed Josh's direction on 2026-12-08: "We plan on a browser project so we need quite a few things on the library and ui front."
+
+### Josh's decisions (2026-12-08, quoted)
+
+1. **JavaScript:** "Write our own obviously." Own engine in Go, on `script/js/ast` once it passes its audit. Order: API sketch, parser and AST hardening, bytecode/interpreter, DOM bindings. Strictest review: test262 conformance, fuzzing, memory and CPU limits.
+2. **Scope:** "Start simpler." Stage 1 only: HTML5 parser, DOM, CSS syntax, selectors and cascade, block and inline layout, text, forms, images. Flex, grid and video wait for Josh.
+3. **Platforms:** "Cross platform, focus on MacOS/linux first, windows as a second class citizen." macOS and Linux first-class and tested on every change; Windows must build and work, polish later.
+4. **Rendering:** "GPU rendering all the way baby." GPU is the product renderer: Metal on macOS, Vulkan on Linux (or one abstraction if the sketch argues for it); Windows later. The display list is the interface. A CPU path exists only as a headless test oracle. The GPU API sketch goes to an independent reviewer before code.
+
+### Where things live (proposal, lead PM to confirm)
+
+The plan header keeps layout, rendering and script integration in niton and general parts here. Proposed split:
+- **radlib-go:** origin model, `web/fetch` (with CORS, mixed content), `web/csp`, a Content-Encoding decoder, the display-list types and the CPU oracle replay on `image/gfx`, the JS engine (`script/js/...`, as already planned here), ICO/BMP, `sys/sandbox`, IPC framing.
+- **radui-go:** the GPU renderer (Metal, Vulkan) behind the display list, shell widgets (address-bar completion, console, tab drag), rich clipboard types, multi-window.
+- **niton:** DOM, layout, paint (DOM to display list), event loop and bindings glue, process model.
+
+### Build order (Stage 1)
+
+Each new package: API sketch, independent review, then code; branch, review, merge.
+1. **Now (no package decisions needed):** audits of `script/js/ast` and `web/html`/`web/css` (running); API sketches for the GPU renderer and display list, `web/fetch` with the origin type, and the JS engine (after the ast audit).
+2. **Networking base:** origin type (S), Content-Encoding RoundTripper (S), `web/fetch` with CORS and mixed content (L), `web/csp` (M).
+3. **Rendering base:** display list (M) with the CPU oracle; GPU renderer, Metal and Vulkan (XL).
+4. **Engine (niton, or here if the PM says so):** DOM with events and invalidation (L-XL), block and inline layout (L), then floats and positioning (L), forms (M).
+5. **JS track in parallel:** parser and AST hardening, then bytecode/interpreter, then DOM bindings.
+6. **Images and shell:** ICO/BMP (S), incremental decode (M), address-bar completion and console widgets (S-M), rich clipboard (M).
+7. **Later:** the six unreviewed WebRTC packages join the audit queue after Stage 1 packages; process split and sandbox (L-XL).
+
+
+Draft for the niton browser. Read-only survey of radlib-go (main at 4d56e31) and radui-go (main at 3e89cc7), from package docs, README Testing rows, PLAN.md and the exported APIs. I ran the tests of the packages cited as evidence (see Notes). Status: **have** = usable now with conformance evidence; **partial**; **missing**. Sizes: S < 1k lines, M 1-5k, L 5-20k, XL > 20k. Stage 1 = static HTML/CSS/images browser; Stage 2 = flex, grid, tables and the rest of CSS layout; Stage 3 = media and WebRTC.
+
+Overall: parsing, networking primitives, text shaping and 2D raster are in good shape and conformance-tested. The browser's own core is missing: no DOM with events or mutation tracking, no CSS layout engine, no Fetch layer, no JS engine, no process model. radui is a native-widget toolkit with a CPU framebuffer, not a page renderer.
+
+### Gap tables (survey of radlib-go main 4d56e31 and radui-go main 3e89cc7)
+
+#### Networking
+
+| Item | Status | Where / evidence | Gap and size |
+|---|---|---|---|
+| WHATWG URL | have | `net/url` (parser, serializer, setters, `Params`, `Origin()`), `net/idna` (UTS #46), `net/punycode`. WPT `urltestdata`, setters, `toascii`; IdnaTestV2 (README Testing rows). Tests pass | None for the parser. Origin is only a serialized string (see Security) |
+| HTTP/1.1, HTTP/2 | partial | Go `net/http` gives both (bundled h2, ALPN, per-host idle pool, `MaxConnsPerHost`, Happy Eyeballs, proxies). `net/hpack` exists but net/http does not use it | Needed on top: per-origin connection limits and coalescing rules, pool partitioned by top-level site, HSTS store, PAC/WPAD, auth prompts (`net/ntlm` covers NTLM only; Basic/Digest/Negotiate UI missing). Priorities: net/http does not expose h2 priority or the RFC 9218 `Priority` header, so real priorities need an own h2 client (L). M without priorities |
+| HTTP/3, QUIC | partial | `net/quic` (RFC 9000/9001/9002 client on crypto/tls QUIC), `net/http3` (client; `Transport` is an `http.RoundTripper`, one conn per endpoint; `AltSvcTransport`), `net/qpack`, `net/altsvc`. Tested against aioquic incl. 15% loss (README). Tests pass | Clients only; QPACK static table only; push rejected. I found no 0-RTT, migration or datagram code. No in-process server, so hermetic coverage is low (README). Not tested against browsers' servers. M for 0-RTT, migration, QPACK dynamic table, datagrams |
+| TLS | partial | Go `crypto/tls` (TLS 1.3, client ECH, tickets). `net/doh` returns ECH keys from HTTPS records | Browser layer: certificate-error model and interstitials, HSTS/preload, CT and revocation policy (none in Go), client-cert UI, pinning. S-M |
+| Cookies | have | `net/cookiejar` (RFC 6265bis: SameSite, `__Host-`/`__Secure-`, CHIPS, eviction, save/load; `Context` for same-site, top-level nav, API access, third-party blocking) with `net/psl` (embedded list; used by the jar). http-state suite, 214 of 218 cases (README). Tests pass | Wiring only: caller must derive `Context` from an origin model that does not exist yet. Saved file is not encrypted. S |
+| HTTP cache | partial | `net/httpcache` (RFC 9111 RoundTripper: validation, Vary, SWR, stale-if-error, Fetch cache modes, site partitioning, memory and disk stores with `MaxBytes` and LRU eviction). Unit tests only; README says no other cache was compared | No conformance suite, no cross-process locking for the disk store, no back/forward cache. M |
+| CORS and Fetch semantics | missing | `web/cors` is a paused, untested draft held outside the repo (PLAN "Round 4: web platform"). Only origin check in tree: `net/websocket.SameOrigin`. Nothing for request modes, credentials mode, redirect modes, referrer policy | A `web/fetch` layer: Request/Response, modes (cors, no-cors, same-origin, navigate), credentials, redirects and tainting, preflight and its cache, Referrer-Policy, `Sec-Fetch-*`, ORB, COOP/COEP/CORP, streaming bodies, abort. L (web/cors alone is M). Depends on origin model, cookiejar, httpcache |
+| WebSocket | have | `net/websocket` client and server, permessage-deflate. Autobahn sections 1-10, 12, 13 all OK (README, PLAN); client checked against uWebSockets. Tests pass. `net/sse` also have (undici cross-check) | WebSocket over h2/h3 (RFC 8441/9220) not done. The browser API object (events, bufferedAmount) comes with JS bindings |
+| Compression | partial | gzip and deflate: Go stdlib. `compress/brotli`, `compress/zstd` both ways (702 reference streams; python brotli and zstandard decode our output). Tests pass | Nothing decodes `Content-Encoding` automatically: net/http handles gzip only and no RoundTripper in the tree handles `br` or `zstd`. Shared-dictionary brotli (`dcb`) unsupported (zstd `dcz` is). Needs a decoding RoundTripper, `Accept-Encoding` policy, bomb limits. S |
+| MIME sniffing | have | `net/mimesniff` (WHATWG MIME Sniffing; MIME type parser). WPT MIME type tests. Tests pass | Wiring into navigation (`X-Content-Type-Options`, render-or-download). S |
+| data: URLs | have | `net/dataurl`: WPT `data-urls.json` and `base64.json` in full. Tests pass. `net/bloburl` (blob: store; unit tests only) | `blob:` needs File API objects on top. S |
+| DoH | have | `net/doh` (RFC 8484, TTL cache, A/AAAA/HTTPS records, `*net.Resolver` adapter) over `net/dnsmsg`. In-process server tests; live test only with `DOH_TEST_URL` | No automatic upgrade/fallback policy ("secure DNS" modes), no DoQ. S |
+
+#### Parsing
+
+| Item | Status | Where / evidence | Gap and size |
+|---|---|---|---|
+| HTML5 tokenizer and tree builder | have | `web/html`: all 7,042 html5lib tokenizer cases (4 lone-surrogate cases skipped), 82 encoding cases, all 1,967 WPT-maintained tree-construction cases (fragments, scripting on and off); `scripted_*.dat` skipped (need JS). Tests pass | Not implemented: declarative shadow roots, `<template for>`, sanitizer, `document.write`. Parse errors not reported. Parser reads a whole `io.Reader`; no incremental parse with script blocking. S-M |
+| CSS syntax, selectors, cascade, media, properties | have | `web/css` (css-parsing-tests), `web/css/selector` (Selectors 4, Chrome oracle), `web/css/media` (250 queries vs Chrome), `web/css/property` (about 770 properties; WPT parsing 7,447/7,697; shorthand expansion 953/961 vs Chrome), `web/css/cascade` (origins, layers, var(), @property, logical props, nesting, HTML UA sheet; `getComputedStyle` oracle 7,403 values). Tests pass | Cascade defers `@container`, `@scope`, `@starting-style`, shadow DOM scoping, animation and transition (hooks only), an ancestor Bloom filter (StyleDocument about 125 us per element on a 3,000-rule sheet); `:has()` uncached. Used values that need layout are left to the `ComputeFunc` hook. No CSSOM objects. M |
+| DOM | partial (parse tree only) | `web/html.Node` is a plain linked tree with `AppendChild`, `InsertBefore`, `RemoveChild`, `Clone`, `Attrib`, `SetAttrib`, `Text`. `image/svg.Element` is a read-only XML tree (accessors, no mutators). `selector.Element` is a read-only navigation interface (Parent, FirstChild, siblings, LocalName, Namespace, EachAttr, IsEmpty) with adapters for html.Node and svg.Element | No events (EventTarget, capture/bubble), no mutation notification or style invalidation, no live collections, MutationObserver, Range/Selection, shadow roots, custom elements, form-control state, `getElementById` index, document/window objects. Needs a DOM package that wraps or replaces `html.Node`. L-XL |
+
+#### Layout
+
+| Item | Status | Where / evidence | Gap and size |
+|---|---|---|---|
+| Block and inline | missing | No box tree, formatting contexts, margin collapsing or line boxes in either repo. Reusable: cascade for styles; radui `text.LayoutRich` (styled spans, wrapping, bidi, alignment, hit testing) for text inside a line | Box generation, anonymous boxes, BFC/IFC, inline-block, atomic inlines in line breaking, `white-space`, `vertical-align`, writing modes, replaced elements, overflow, hit testing. L. Depends on DOM, cascade, text |
+| Floats, positioning | missing | None | Floats and clear, relative/absolute/fixed/sticky, stacking contexts. L. Depends on block and inline |
+| Flex, grid, tables (Stage 2) | missing | `radui/widget` has `Flex` and `Grid`, but with its own constraints model for native widgets, not CSS semantics | Flex L, grid L, tables L. Do not reuse the widget versions |
+| Text shaping | have | `font/shape` (HarfBuzz port: GSUB/GPOS, Arabic, Indic, Khmer, Myanmar, USE, Hangul, Thai): HarfBuzz's own suite, 5,252 of 5,288 cases identical; 1.3M random strings fuzzed. `font/sfnt` (glyf and CFF, 121 fonts vs fontTools/FreeType), `font/woff`, `font/color` (COLR v0/v1, CPAL, CBDT, sbix; 27 of 29 HarfBuzz paint traces identical) | README gaps: no variable fonts (default instance only), no CFF2, no AAT (`morx`, `kerx`), no `SVG ` glyphs, no Arabic PUA remap, no unsafe-to-break. `radui/text` exposes no OpenType feature controls (`font-feature-settings`, `font-variant-*`) or letter-spacing that I could find. Variable fonts L; CFF2 M; feature plumbing S |
+| Bidi, line breaking, segmentation | have | `unicode/bidi` (BidiTest 770,241; BidiCharacterTest 91,707), `unicode/linebreak` (19,346), `unicode/segment` (grapheme 853, word 1,944, sentence 512), `unicode/norm`: Unicode 18 files, zero failures. Tests pass | Thai, Lao, Khmer, Myanmar break only at spaces and punctuation (no dictionary breaker). CSS `line-break`, `word-break`, `overflow-wrap` tailoring not done. M for a dictionary breaker |
+| Font matching, fallback, system fonts | partial | `font/sysfont` (scans dirs; match by family, weight, slant; does not read fontconfig), radui `text.ScanFonts` catalog, `SystemFonts`, per-grapheme fallback over a font list, emoji font added | No CSS font matching (`font-stretch`, oblique angle, `unicode-range`), no `@font-face` loader (WOFF/WOFF2 decode exists), no fontconfig aliases, no per-language fallback, no coverage query to pick a fallback for a code point, generic families only sans and monospace. M |
+| Hyphenation | have | `text/hyphen` (libhyphen port; 77 bundled languages): identical to libhyphen on 96,000 words per dictionary plus 20,000 random strings; TeX patterns checked against a direct Liang implementation. Tests pass | Not used by radui `text` (no import found). Needs a CSS `hyphens` hook in line breaking. S |
+
+#### Painting and compositing
+
+| Item | Status | Where / evidence | Gap and size |
+|---|---|---|---|
+| 2D rasterizer | have | `image/gfx`: premultiplied BGRA `Surface`; paths, analytic AA, strokes/dashes, linear/radial/conic gradients, patterns, AA path clips, layers with group opacity and all W3C blend modes, masks, blur, shadows, CSS filters, backdrop filter. Goldens from cairo (blend modes, gradients); fuzzed. Tests pass | CPU only and single-threaded (no goroutines in the package). No measured page-workload performance. `DrawImage` is bilinear only (no mipmaps, no `image-rendering`). M |
+| radui `gfx.Canvas` and current rendering | have | `radui/gfx` aliases radlib `image/gfx`. `window` hands out a `*gfx.Surface` in device pixels (shm on Wayland, IOSurface on macOS); `widget.Root` lays out, keeps damage (up to 8 rects, buffer-age aware), repaints, presents with `PresentDamage` | Immediate-mode drawing through `Canvas`; all CPU, into a window-sized buffer |
+| GPU code | missing | None in either repo. radui PLAN lists "GPU renderer: Vulkan on Linux, no cgo, then Metal" as unstarted; `Canvas` is the intended seam | Vulkan and Metal backends, shaders, glyph atlas, path tessellation. XL. Josh: GPU is the product renderer (see decisions). `sys/ffi` is darwin-only, so Vulkan on Linux without cgo needs a pure-Go way to load libvulkan: the main risk for the GPU sketch |
+| Display-list interface | missing | No recording canvas or retained paint layers. Closest: `image/svg` render tree (plain data) and `gfx/pdfcanvas` (a `Canvas` that records into a PDF page) | A recording `Canvas`, replay, and a tile or layer cache; needed to split main-thread paint from raster and to send frames between processes. M. Depends on layout paint order |
+| Images | partial | PNG, JPEG, GIF: stdlib. Animated GIF `image/gifanim` (equal to Pillow; Firefox quirks). APNG `image/apng` (equal to Pillow). `image/anim` (compositor). WebP incl. animation `image/webp` (pixel-equal to libwebp 1.6.0 on 347 files). AVIF incl. sequences `image/avif` (equal to libavif on 179 files) over `video/av1` (bit-exact with dav1d). SVG `image/svg` (experimental) | **No ICO or BMP decoder** (not in stdlib either). No JPEG XL, HEIC. Stdlib JPEG cannot decode arithmetic or 12-bit files. Only webp and avif register with `image.Decode`; animation uses separate APIs. No incremental decode for progressive display (decoders take a whole reader). SVG: no filters, no text, no SMIL; resvg 1,025 of 1,815; 100k elements take 2.5 s to parse. ICO+BMP S; incremental decode M; SVG filters+text M-L |
+| Colour management | have | `image/icc` (LittleCMS 2 port; 22,326 transforms within 2e-4 of LittleCMS), `image/colorspace` (CSS Color 4 spaces, gamut mapping), CSS colour functions in `web/css` (8,381 inputs vs Chrome 158). Tests pass (icc was not run here) | No ICC v5, no named-colour profiles. `Surface` is sRGB 8-bit: no wide-gamut or HDR output, no display-profile lookup. Known diffs vs Chrome: rec2020 curve, a98 matrices. M |
+| Scrolling and layers in radui | partial | `widget.ScrollView`, shared scroll state (overlay bars, wheel and touchpad glide), scroll-blit (copies the last frame's visible pixels, repaints the new strip), `widget.Layer` (menus, tooltips, dialogs; modal and overlay layers; popup windows). Tests pass | UI-toolkit layers, not compositor layers: no per-element cached surfaces, no transform/opacity layers, no async scrolling, scroll-blit is skipped at fractional offsets and under layers, no scroll anchoring or snap, no touch (README). A browser needs its own paint-layer tree. L |
+
+#### Scripting
+
+| Item | Status | Where / evidence | Gap and size |
+|---|---|---|---|
+| `script/js/ast` | partial | Syntax tree, tokens, scope and binding types, WTF-8 helpers; one test file (`wtf8_test.go`). Marked experimental. `script/js/DESIGN.md` is the design | Only the AST: no lexer, parser, compiler, VM, objects or built-ins. Nothing exercises the AST types beyond the WTF-8 tests |
+| JS engine plan (PLAN.md "JavaScript engine (script/js), deferred to the end", "Stages and workers") | missing | Josh wants it last. Six stages, measured with test262 (fresh realm per test, strict and sloppy, pass rate per directory). 1 Parser (`script/js/parser`; ES2025 grammar, early errors, regex literals validated with `text/regex`, scope resolver; 99%+ of negative parse tests rejected, all positive tests parse). 2 Compiler and interpreter (bytecode stack machine, inline caches, generators and async as suspendable frames, classes, eval; language/ 90%+). 3 Object model (Value, UTF-16/ASCII/rope strings, shapes, realms, job queue, WeakRef on `weak.Pointer`; 90%+). 4 Built-ins in parallel: 4a Array, String, Number, Math, JSON (95%); 4b Promise, iterators, `using` (95%); 4c Map/Set, ArrayBuffer, TypedArrays, Atomics (90%); 4d RegExp on `text/regex`, Date, Proxy, Reflect (95%). 5 Modules, embedding API (Go host data on native classes for DOM nodes), Intl on `intl/` (module tests 95%, intl402 80%). 6 Hardening: test262 runner, sweep, performance, review. Stages 1 and 3 start together; 2 after the resolver works; 4a-4d after 2 and 3 | XL; the plan gives no line estimate and no performance target (an interpreter without a JIT will be slow on real sites). Inputs that exist: `text/regex` (ECMAScript, checked against V8 and JSC), `intl/*`, `unicode/norm` |
+| DOM bindings, event loop | missing | Nothing; the plan's stage 5 only specifies host data on native classes | WebIDL bindings (generated L, or hand-written), HTML event loop (task queues, microtasks, timers, `requestAnimationFrame`, rendering opportunities, workers, `MessageChannel`), `window`, `document`, `location`, `history`, XHR/fetch objects, storage. XL. Depends on DOM, Fetch, engine |
+
+#### Media (Stage 3, mark only)
+
+| Item | Status | Where / evidence | Gap and size |
+|---|---|---|---|
+| Video codecs | partial | `video/av1` decoder only (bit-exact vs dav1d, no large-scale tile) | VP8, VP9, H.264, HEVC decoders do not exist (planned, not started). L each. No A/V sync or MSE |
+| Containers | have | `media/mp4` (progressive, fragmented, CMAF), `media/matroska` (WebM, live), `media/ogg`: packets equal to ffprobe's | MP4 faststart rewrite and Matroska encryption not done. The shared `media` package has only an example test |
+| Audio codecs | missing | No `audio/` directory. Opus decoder is a WIP outside the repo that does not build (SILK decode missing); AAC, Vorbis, FLAC, MP3, `audio/device` not started | Opus L, AAC L, Vorbis M, FLAC M, MP3 M, audio output M. Web Audio XL |
+| WebRTC | partial (experimental) | `net/stun`, `turn`, `ice`, `dtls`, `srtp`, `rtp`, `rtcp`, `mdns`; all marked Experimental in their docs. Interop: Pion (turn, ice, dtls, srtp, rtcp), OpenSSL (dtls), RFC vectors (stun, srtp). `rtp` and `mdns` not checked against another implementation | `net/sctp` (draft does not build), `net/sdp`, `net/webrtc` (PeerConnection, data channels) not in the tree; no capture. M, M, L |
+
+#### Shell UI in radui
+
+| Item | Status | Where / evidence | Gap and size |
+|---|---|---|---|
+| Tabs | have | `widget.TabBar` (title, icon, close button, middle-click close, unsaved dot, shrink then scroll) and `widget.Tabs` (page switcher). Used by apps/notes. Tests pass | No drag-reorder or tear-off, no pinned or audible indicators. S-M |
+| Address bar | partial | `widget.TextField` (one line: selection, undo, word moves, IME, clipboard, drop), `SearchField` (debounced `OnSearch`, clear button) | No completion: no suggestion popup or inline autocomplete in `widget`. Build on `Layer` plus a `List`. Security indicator and URL elision are app code. S-M |
+| Rich text input and editing | partial | `widget.TextArea` (wrapping, per-paragraph layout cache, scroll, IME, spellcheck via `widget/spellcheck`), `RichText` (spans, links, selectable), `DocView`. The editing core `widget/editor.go` is an internal type, not a widget. `text/buffer` (radlib) is a piece-tree buffer with undo and multi-cursor | No `contenteditable`-style editing, and selection across layout boxes needs the layout engine's hit testing. L |
+| IME | partial | Wayland text-input-v3 (preedit, commit, delete surrounding; nothing sent for password fields); macOS NSTextInputClient through `ffi.Stub` (hand-checked 2026-12-08: typing, dead keys, Character Viewer); Windows IMM32 (experimental, not inline). `window.IMEEvent`, `TextInputSpec`, widget `TextInputClient`. e2e tests with a fake input method need weston or sway (skipped here) | Web content needs a bridge from DOM focus to `TextInputSpec` (caret rect from layout, surrounding text, hints). macOS caret rect is a precomputed reply. S once layout exists |
+| Context menus, popups | have | `MenuBar`/`MenuItem` (submenus, shortcuts), `EditMenu()` on text widgets, `widget.Layer`, `window.NewPopup` (xdg_popup on Wayland, borderless child windows on macOS), dropdowns, tooltips, `Dialog`, `Toast`; `window.PlacePopup` flips and slides | Menus are not native on macOS; macOS popups dismiss only on app focus loss; Weston ignores flip and slide. Web `<select>`, `title` tooltips and `<dialog>` need mapping. S |
+| Downloads UI | missing | Parts: `ProgressBar`, `List`, `Table`, `Toast`, `Window.ShowFileDialog` (portal on Linux, AppKit on macOS), `sys/notify`, `sys/assoc` | Download panel, resumable manager, open-safely prompts. M (app code) |
+| Devtools-lite | partial | `widget.Tree[N]` (virtualised, lazy), `Table`, `TextArea`, `SplitView`, `syntax` highlighting; a DOM tree viewer is straightforward | No console widget (log plus input line), no inspector overlay, no network panel. Needs DOM and a REPL. M |
+| Accessibility | partial | `a11y` (roles, names, states, actions, values, text lines) with an AT-SPI adapter over D-Bus, checked with pyatspi against the real at-spi2 registry. `a11y/nsax_darwin.go` NSAccessibility adapter | Only Linux is verified. The macOS adapter is experimental and has not run with VoiceOver. No Windows UIA. Web content needs the a11y tree generated from layout (ARIA, text ranges, live regions). L |
+| HiDPI and fractional scaling | have | Wayland `fractional-scale-v1` and viewporter, `ScaleEvent` (fractional, such as 1.5), device-pixel framebuffers, `Painter` scaling, glyph cache at quarter-pixel positions | Fractional scroll offsets disable scroll-blit. CSS pixel snapping rules for layout unwritten. S |
+| Clipboard, drag and drop | partial | `Window.Clipboard()` and `SetClipboard(string)`, primary selection; DnD with MIME-typed payloads both ways on Wayland and macOS (`StartDrag(map[string][]byte)`, `DropEvent`) | Clipboard is text only: no HTML, image or custom types. No OLE drag and drop on Windows. M |
+| Multiple windows | partial | `App.NewWindow` can be called repeatedly; `widget.Run(app, roots...)` drives one `Root` per window; popups are separate windows | No test or example opens two top-level windows that I could find. Dialogs are drawn inside the window (README). S-M |
+
+#### Forms
+
+| Item | Status | Where / evidence | Gap and size |
+|---|---|---|---|
+| Widgets for HTML controls | partial | text/search/password: `TextField`, `SearchField`, `NewPasswordField`; textarea: `TextArea`; checkbox: `Checkbox`; radio: `Radio`, `RadioGroup`; select: `Dropdown`; range: `Slider`; number: `SpinBox`; date: `DatePicker`, `Calendar`; color: `ColorButton`, `ColorPicker`; button: `Button`; progress: `ProgressBar`; details: `Expander`; file: `Window.ShowFileDialog` | Missing: `<meter>`, `<datalist>`, multi-select listbox (`List` may serve), time/month/week/datetime-local pickers, a file-input widget. Bigger gap: pages style controls with CSS (`appearance: none`, borders, `accent-color`, `::placeholder`), while these widgets take their look from design tokens. Plan: native widgets as replaced elements for `appearance: auto`, web-rendered controls for styled ones. Form state, constraint validation and submission need the DOM. M for adapters, L for web-rendered controls |
+
+#### Security
+
+| Item | Status | Where / evidence | Gap and size |
+|---|---|---|---|
+| Origin model | partial | `url.URL.Origin()` returns a serialization. `net/psl` gives registrable domains; `cookiejar.Context` takes same-site flags; `websocket.SameOrigin` compares Origin and Host | No `Origin` type (tuple or opaque), no same-origin or same-site comparison, no origins for blob, about:blank, srcdoc or sandboxed frames, no site-isolation key, no COOP/COEP/CORP. S for the type, M for the headers. Fetch depends on it |
+| CSP | missing | `web/csp` is not in the tree; PLAN lists it as paused (CSP3, spec source webappsec-csp.bs) | CSP3 parser and matcher (sources, nonces, hashes, `strict-dynamic`, reporting); Trusted Types separately. M. Depends on Fetch hooks and HTML parser integration |
+| SRI | have | `web/sri` (parse, strongest-algorithm check, streaming `Verifier`, `Sum`); spec examples and 12 values checked against Chrome 158; fuzzed. Tests pass | Integrity-Policy header deferred. S |
+| Mixed content | missing | No code | Blockable classification, upgrade-insecure-requests, secure-context determination. S-M, inside Fetch. Depends on origin model |
+| Sandboxing, process isolation | missing | Nothing. Helpers: `sys/dbus` (fd passing), `sys/memfd` (shared memory, Linux), `app/instance` (single-instance messaging, not general IPC), `sys/ffi` (libc calls without cgo; no seccomp, Landlock or macOS sandbox bindings exist) | Realistic model: browser process (UI, network, storage) plus renderer processes (parse, layout, JS) over Unix-socket IPC with fd passing and shared-memory frames or display lists. Needs an IPC schema (protobuf/gRPC are on hold in PLAN), a sandbox helper over `sys/ffi`, a broker for file and network access, site-per-process routing, crash handling. L-XL. Depends on the display list |
+| Safe browsing | missing (low priority) | None | Hash-prefix list check and download warnings. M |
+
+#### Notes
+
+- Stubs and thin packages: `script/js` is `ast` plus DESIGN.md only. The shared `media` package has only an example test. `net/bloburl`, `net/altsvc`, `net/punycode` are unit-tested only, with no outside implementation compared. `image/svg` is experimental (no text, no filters), so SVG text in pages will not render.
+- Not in the tree, contrary to what a browser plan might assume: `web/cors`, `web/csp`, `audio/*`, `video/vp8`, `video/vp9`, `video/h264`, `net/sctp`, `net/sdp`, `net/webrtc`, ICO and BMP decoders. PLAN says each is a draft held outside the repo or planned.
+- Tests I ran, all passing: `web/html`, `web/css/{cascade,media,property,selector}`, `web/sri`, `net/{url,cookiejar,mimesniff,dataurl,psl,httpcache,websocket,http3,quic,doh,idna}`, `compress/{brotli,zstd}`, `unicode/{bidi,linebreak,norm,segment,width}`, `image/{gfx,svg}`, `font/sysfont`, `text/hyphen`; radui `text`, `gfx`, `a11y`, `widget`, `window`, `widget/pdfexport`. Many cited suites (html5lib, WPT, Autobahn, aioquic, resvg, Chrome oracles) need outside corpora or tools, so their numbers come from the README and package docs, not from my run. radui e2e tests (IME, popups, clipboard, damage) need headless Weston or sway, absent here, so they did not run.
+- `web/css` `TestLinearBlocks` failed once when run in parallel with the other packages (several parses took 4-6 s against a 3 s wall-clock limit) and passed alone in 6 s. It is a timing test that is flaky under load.
+- radui doc drift: the `window` package comment says only Wayland and macOS exist and other platforms get `ErrUnsupported`, but the repo has an experimental Windows backend (`win32_windows.go`, `desktop_windows.go`). The README's macOS known-gaps line "Accessibility is not done yet" is stale, since `a11y/nsax_darwin.go` exists (unreviewed, never run on a Mac).
+- `radui/text` has no font fallback by script or language and no OpenType feature controls. Both matter for CJK and `font-variant-*`. `text/hyphen` is not used by radui.
+- `html.Node` is mutable but silent: nothing tells the cascade, layout or a11y about a change, and the tree is not goroutine-safe. Plan a DOM package that owns mutation, invalidation and events early, because the cascade, selector `Context` hooks (`:hover`, `:focus`) and the JS bindings all hang off it.
+- Suggested order: origin model, then Fetch (with cors, cookies, cache, compression, MIME sniffing, CSP hooks), DOM, layout, display list and paint, scripting, process split. Stage 1 can render static pages without JS. Tabs, address bar and form-control adapters can proceed in parallel because radui already supplies the widgets.
+- The JS engine sits on the critical path for real sites and the PLAN defers it to the end. I rate it XL because the plan gives no line estimate.
+
 ## Toolkit roadmap (Library Manager, 2026-12-08 6:00 PM CST)
 
 Josh: "the libraries themselves ... should be a wealth of tools." These are

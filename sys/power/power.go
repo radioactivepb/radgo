@@ -1,0 +1,205 @@
+// Package power reports the battery and power state, keeps the system
+// awake while it matters, and tells a program when the system sleeps
+// and wakes.
+//
+//	st, err := power.Read(ctx)
+//	if st.OnBattery && st.Percent < 20 { pauseBackgroundWork() }
+//
+//	release, err := power.Inhibit(ctx, power.InhibitIdle, "Playing a video")
+//	defer release()
+//
+//	w, err := power.Watch(ctx, time.Minute)
+//	for ev := range w {
+//		switch ev.Kind {
+//		case power.Sleeping: closeConnections()
+//		case power.Resumed:  reconnect()
+//		case power.Changed:  updateBatteryIcon(ev.Status)
+//		}
+//	}
+//
+// On Linux the battery comes from /sys/class/power_supply, sleep events
+// from systemd-logind, power saver mode from the XDG desktop portal (or
+// power-profiles-daemon), and inhibitors from the portal (in a sandbox),
+// org.freedesktop.ScreenSaver (idle) and logind (sleep). On macOS they
+// come from IOKit's power sources and power assertions and NSProcessInfo.
+// Resumption is also detected everywhere from the wall clock jumping
+// ahead of the monotonic clock, which stops while the system sleeps.
+package power
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// State is what a battery is doing.
+type State int
+
+const (
+	Unknown State = iota
+	Charging
+	Discharging
+	Full
+	NotCharging // plugged in but held (charge limits, calibration)
+)
+
+func (s State) String() string {
+	return [...]string{"unknown", "charging", "discharging", "full", "not charging"}[s]
+}
+
+// Battery is one battery of the system (not of a mouse or headset).
+type Battery struct {
+	Name    string
+	Percent float64 // 0 to 100
+	State   State
+	// TimeToEmpty and TimeToFull are estimates, or 0 when unknown.
+	TimeToEmpty time.Duration
+	TimeToFull  time.Duration
+}
+
+// Status is the system's power state.
+type Status struct {
+	// OnBattery is true when running on battery power.
+	OnBattery bool
+	// Percent is the charge of all batteries together, or -1 without a
+	// battery.
+	Percent   float64
+	Batteries []Battery
+	// PowerSaver is true when the user turned on a low power mode.
+	PowerSaver bool
+}
+
+// Inhibition is what to keep from happening.
+type Inhibition int
+
+const (
+	// InhibitIdle keeps the screen on and the session from going idle
+	// or locking, as a video player or presentation does.
+	InhibitIdle Inhibition = iota
+	// InhibitSleep keeps the system from suspending on its own (for a
+	// download or a backup); the user can still suspend it.
+	InhibitSleep
+)
+
+// EventKind says what happened.
+type EventKind int
+
+const (
+	// Sleeping: the system is about to suspend (Linux with logind).
+	Sleeping EventKind = iota
+	// Resumed: the system woke up. Event.Slept says for how long, when
+	// known.
+	Resumed
+	// Changed: the power status changed (Event.Status).
+	Changed
+)
+
+// Event is a change in the power state.
+type Event struct {
+	Kind   EventKind
+	Status Status
+	Slept  time.Duration
+}
+
+// ErrUnsupported is returned where the system offers no way to do
+// something.
+var ErrUnsupported = errors.New("power: not supported on this system")
+
+// Watch reports power events until ctx ends, which closes the channel.
+// The status is read every interval (at most once a second; 0 means a
+// minute) and Changed sent when it differs.
+func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error) {
+	if interval <= 0 {
+		interval = time.Minute
+	}
+	interval = max(interval, time.Second)
+	ch := make(chan Event, 16)
+	send := func(e Event) {
+		select {
+		case ch <- e:
+		case <-ctx.Done():
+		}
+	}
+	sleeping, stop := sleepEvents(ctx)
+	last, _ := Read(ctx)
+	go func() {
+		defer close(ch)
+		defer stop()
+		// Check the clocks often, so a resume is noticed soon.
+		tick := time.NewTicker(min(interval, 5*time.Second))
+		defer tick.Stop()
+		lastWall, lastMono := time.Now().Round(0), time.Now()
+		nextRead := time.Now().Add(interval)
+		announced := false // a Resumed was already sent for this wake
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case s, ok := <-sleeping:
+				if !ok {
+					sleeping = nil
+					continue
+				}
+				if s {
+					announced = false
+					send(Event{Kind: Sleeping, Status: last})
+				} else {
+					announced = true
+					send(Event{Kind: Resumed, Status: last})
+				}
+			case now := <-tick.C:
+				wall := time.Now().Round(0)
+				slept := wall.Sub(lastWall) - now.Sub(lastMono)
+				lastWall, lastMono = wall, now
+				if slept > 3*time.Second {
+					if !announced {
+						send(Event{Kind: Resumed, Status: last, Slept: slept})
+					}
+					announced = false
+					nextRead = now // re-read at once after waking
+				}
+				if !now.Before(nextRead) {
+					nextRead = now.Add(interval)
+					st, err := Read(ctx)
+					if err == nil && !equal(st, last) {
+						last = st
+						send(Event{Kind: Changed, Status: st})
+					}
+				}
+			}
+		}
+	}()
+	return ch, nil
+}
+
+func equal(a, b Status) bool {
+	if a.OnBattery != b.OnBattery || a.Percent != b.Percent || a.PowerSaver != b.PowerSaver || len(a.Batteries) != len(b.Batteries) {
+		return false
+	}
+	for i := range a.Batteries {
+		x, y := a.Batteries[i], b.Batteries[i]
+		if x.Name != y.Name || x.Percent != y.Percent || x.State != y.State {
+			return false
+		}
+	}
+	return true
+}
+
+// combine fills in Percent from the batteries, weighting by capacity
+// when known.
+func combine(st *Status, caps []float64) {
+	if len(st.Batteries) == 0 {
+		st.Percent = -1
+		return
+	}
+	var sum, weight float64
+	for i, b := range st.Batteries {
+		w := 1.0
+		if i < len(caps) && caps[i] > 0 {
+			w = caps[i]
+		}
+		sum += b.Percent * w
+		weight += w
+	}
+	st.Percent = sum / weight
+}

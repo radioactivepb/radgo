@@ -1,0 +1,199 @@
+#A
+#a.foo
+.Foo
+.bar
+DIV
+div#A
+[data-X]
+[data-x=hello]
+[data-x=hello i]
+[data-x=Hello s]
+[DATA-X="Hello"]
+[type=text]
+[type=text s]
+[type="Text"]
+[align=center]
+[title="hello world"]
+[lang|=en]
+[data-v~=b]
+[data-v~=""]
+[data-v~="a b"]
+[data-v^=""]
+[data-v$=c]
+[data-v*=" b "]
+[data-d|=EN]
+lineargradient
+linearGradient
+svg lineargradient
+svg linearGradient
+[gradientunits]
+[gradientUnits]
+svg|*
+*|linearGradient
+.foo
+p:empty
+:empty
+p:not(:empty)
+:lang(de)
+:lang(de-CH)
+:lang(fr)
+:lang(en)
+:lang("*-CH")
+:lang(en, fr)
+:lang(ja)
+:lang(EN)
+:dir(rtl)
+:dir(ltr)
+span:dir(rtl)
+:has(> img)
+:has(img)
+section:has(> h2 + img)
+:has(+ p)
+:has(~ img)
+p:has(+ img)
+li:has(~ .x)
+:has(.note, #nope)
+div:has(> p:empty)
+:not(:has(*))
+:is(p, li).x
+:is(#nope, .x)
+:where(.x)
+:is()
+:is(:foo, .x)
+:not(.x, li)
+:not(p):not(div):not(li):not(span)
+li:nth-child(2n of .x)
+li:nth-child(odd)
+li:nth-child(even)
+li:nth-child(-n+3)
+li:nth-last-child(2)
+li:nth-child(n+4)
+li:nth-child(0n+5)
+li:nth-child(1 of .x)
+li:nth-last-child(1 of .x)
+li:nth-child(2 of :not(.x))
+:nth-of-type(2)
+p:nth-last-of-type(1)
+p:first-of-type
+p:last-of-type
+:only-of-type
+li:first-child
+li:last-child
+:only-child
+:root
+:scope
+:scope > body
+html:scope
+:checked
+:default
+:indeterminate
+:disabled
+:enabled
+:required
+:optional
+:read-write
+:read-only
+input:read-only
+:placeholder-shown
+:open
+:closed
+details:closed
+:defined
+:not(:defined)
+:link
+:any-link
+:visited
+:hover
+:focus
+:target
+#a > p + p ~ p
+#a p
+div p span
+#sec > *
+* > #p1
+body > :first-child
+p:first-child
+:is(div, section) > :is(p, h2):not(.note)
+#sec > img + p
+#sec img ~ img
+#a > :nth-child(3)
+div div
+html > body > div > ul > li:last-child
+.Foo
+svg .Foo
+*|*
+|div
+*|div
+p::before
+p:before
+::selection
+p::first-line
+li::marker
+::part(x)
+::slotted(span)
+p::before:hover
+:host
+:host(.x)
+& p
+&
+.x &
+:nth-child(2n+1 of li.x, p)
+:has(:is(.x))
+:is(p:has(span))
+:has(:has(img))
+:not(::before)
+a:is(::before)
+:nth-child(of .x)
+:nth-child(2n of)
+[*|lang]
+[|lang]
+[lang|=""]
+[ id = "a" ]
+[id="a"i]
+[id=a i s]
+[id^=a][id$=1]
+#li1 + li + li
+#li1 ~ #li3
+#li3 ~ li
+.x + .x
+p + p
+:nth-child(n)
+:nth-child(-n)
+:nth-child(+ 2n)
+:nth-child(+2n)
+:nth-child(2n + 1)
+:nth-child(2n+ 1)
+:nth-child(2n +1)
+:nth-child( - n + 3 )
+:nth-child(-n+ 3)
+:nth-child(N)
+:nth-child(3N-2)
+:nth-child(-2n-1)
+:nth-child(9999999999)
+:-webkit-any(p, li)
+:matches(p, li)
+:where()
+:not()
+div:has()
+:has(> )
+:has(,p)
+p:is(,.note)
+:is(, , )
+:state(foo)
+:lang()
+:dir(foo)
+:dir()
+#1
+#-a
+.-
+.--
+#\31
+.\66oo
+\44 IV
+[data-x="Hello"]:not([data-x="hello"])
+a:not([href])
+input:not([type])
+input[type=checkbox i]
+input[type="checkbox"]
+input[type=CHECKBOX s]
+input:is([type=checkbox])

@@ -231,6 +231,12 @@ func writeUnit(b *strings.Builder, unit string) {
 // that its output always parses back.
 func SerializeIdent(s string) string { return serializeIdent(s, false) }
 
+// EscapeIdent is SerializeIdent that also escapes the non-ASCII code
+// points that CSS Syntax 3 no longer counts as identifier code points
+// (U+00A0, U+2028 and so on), so that the result always tokenizes back
+// to one identifier. Use it to write CSS text that must round-trip.
+func EscapeIdent(s string) string { return serializeIdent(s, true) }
+
 func serializeIdent(s string, strict bool) string {
 	var b strings.Builder
 	for i, r := range s {

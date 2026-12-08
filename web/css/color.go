@@ -341,6 +341,7 @@ const (
 
 var hueNames = [...]string{"shorter", "longer", "increasing", "decreasing"}
 
+// String returns the CSS keyword, such as "shorter".
 func (h HueInterpolation) String() string { return hueNames[h] }
 
 // A ColorContext supplies what a [ColorValue] may depend on.

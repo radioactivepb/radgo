@@ -42,6 +42,7 @@ const (
 	NestedDeclarations
 )
 
+// String returns the kind as a lowercase name, such as "qualified-rule".
 func (k RuleKind) String() string {
 	switch k {
 	case QualifiedRule:

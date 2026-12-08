@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head><title>selector extras</title></head>
+<body>
+<div id="a" class="Foo bar" data-x="Hello">
+  <p id="p1" lang="de-CH">Grüezi <span id="s1">x</span></p>
+  <p id="p2" lang="fr">Bonjour<!-- c --></p>
+  <p id="p3"><!-- only a comment --></p>
+  <p id="p4"></p>
+  <p id="p5"> </p>
+  <section id="sec"><h2 id="h2">T</h2><img id="img1" alt=""><p id="p6" class="note">n</p><img id="img2"></section>
+  <ul id="list"><li id="li1" class="x">1</li><li id="li2">2</li><li id="li3" class="x">3</li><li id="li4" class="x">4</li><li id="li5">5</li><li id="li6" class="x">6</li></ul>
+</div>
+<div id="rtl" dir="rtl"><span id="r1">a</span><bdi id="bdi1">abc</bdi><span id="r2" dir="auto">שלום world</span><span id="r3" dir="auto">hello שלום</span><span id="r4" dir="auto">123</span><span id="r5" dir="ltr">x</span></div>
+<form id="f1">
+  <input id="i-text" placeholder="name">
+  <input id="i-val" placeholder="name" value="v">
+  <input id="i-ro" readonly>
+  <input id="i-dis" disabled>
+  <input id="i-req" required type="email">
+  <input id="i-cb" type="checkbox" checked>
+  <input id="i-cb2" type="checkbox">
+  <input id="i-r1" type="radio" name="g1">
+  <input id="i-r2" type="radio" name="g1">
+  <input id="i-r3" type="radio" name="g2" checked>
+  <input id="i-r4" type="radio" name="g2">
+  <input id="i-hidden" type="hidden">
+  <input id="i-range" type="range">
+  <input id="i-TYPE" type="CheckBox">
+  <textarea id="ta1" placeholder="t"></textarea>
+  <textarea id="ta2" placeholder="t">x</textarea>
+  <select id="sel1"><option id="o1">a</option><option id="o2">b</option></select>
+  <select id="sel2"><option id="o3" disabled>a</option><option id="o4">b</option></select>
+  <select id="sel3" multiple><option id="o5">a</option><option id="o6" selected>b</option></select>
+  <select id="sel4"><optgroup id="og1" disabled label="g"><option id="o7">a</option></optgroup><option id="o8" selected>b</option><option id="o9" selected>c</option></select>
+  <fieldset id="fs1" disabled><legend id="lg1"><input id="i-inlegend"></legend><input id="i-infs"><legend id="lg2"><input id="i-inlegend2"></legend></fieldset>
+  <button id="b1">go</button><button id="b2" type="submit">go2</button><button id="b3" type="button">b</button>
+  <progress id="pr1"></progress><progress id="pr2" value="1"></progress>
+</form>
+<div id="ce" contenteditable><span id="ce-s">e</span><span id="ce-no" contenteditable="false">n</span></div>
+<details id="d1" open><summary id="sum">s</summary>x</details><details id="d2"></details><dialog id="dlg"></dialog>
+<my-el id="custom"></my-el>
+<template id="tpl"><p id="intpl">x</p></template>
+<svg id="svg1"><linearGradient id="lg" gradientUnits="userSpaceOnUse"/><foreignObject id="fo"><div id="info" xml:lang="ja">x</div></foreignObject><text id="svgtext" class="Foo">t</text></svg>
+<a id="link1" href="#">l</a><a id="link2">n</a><area id="area1" href="x"><link id="ln" href="x">
+<div id="attrs" title="Hello World" lang="EN-gb" type="Text" align="CENTER" data-v="a b c" data-d="en-US"></div>
+</body>
+</html>

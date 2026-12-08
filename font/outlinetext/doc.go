@@ -26,6 +26,13 @@
 //		fmt.Println(r.Text(), r.Size, r.Angle)
 //	}
 //
+// Filled shapes that are not text (hatch dots, arrowheads, symbols) are
+// mostly rejected before scoring by two font-independent shape facts: a
+// template is tried only on a cluster with as many counters (holes) and a
+// similar solidity (area over convex hull area), and a convex blob is
+// never read as two touching letters. See [Options].ShapeTol,
+// MaxPairSolidity and NoHoleMatch.
+//
 // The character set is ASCII letters, digits and punctuation plus
 // °±µØΩ²³.
 //

@@ -258,7 +258,7 @@ func BenchmarkSplitPair(b *testing.B) {
 	q := []drawing.Point{{X: 0, Y: 0}, {X: 0.9 * em, Y: 0.1 * em}, {X: 0.5 * em, Y: 0.7 * em}}
 	c := &framed{x0: 0, y0: 0, x1: 0.9 * em, y1: 0.7 * em, rings: [][]drawing.Point{q}}
 	sc := newScorer(c, em, 0)
-	r := &rec{}
+	r := &rec{opt: Options{MaxPairSolidity: 1}} // a convex blob: keep the pair search
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		r.splitPair(sc, f)

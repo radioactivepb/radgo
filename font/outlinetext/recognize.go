@@ -62,6 +62,10 @@ func (r *Run) Text() string {
 const (
 	// DefaultMaxPolys is the default limit on polygons per call.
 	DefaultMaxPolys = 1 << 18
+	// DefaultShapeTol is the default Options.ShapeTol.
+	DefaultShapeTol = 0.2
+	// DefaultMaxPairSolidity is the default Options.MaxPairSolidity.
+	DefaultMaxPairSolidity = 0.8
 	// DefaultMinScore is the default match score a glyph needs.
 	DefaultMinScore = 0.62
 )
@@ -100,6 +104,18 @@ type Options struct {
 	NoSystemFonts bool
 	// MaxPolys limits the polygons per call. Zero means DefaultMaxPolys.
 	MaxPolys int
+	// ShapeTol is how far the solidity (area over convex hull area) of a
+	// character and of a template may differ for the template to be
+	// tried. Zero means DefaultShapeTol; negative turns the check off.
+	ShapeTol float64
+	// MaxPairSolidity: a cluster more solid than this is never read as
+	// two touching characters. Zero means DefaultMaxPairSolidity; 1 or
+	// more turns the check off.
+	MaxPairSolidity float64
+	// NoHoleMatch tries templates whatever their number of counters
+	// (holes); by default a template is tried only on a cluster with
+	// as many holes as it has.
+	NoHoleMatch bool
 	// Debug, if not nil, receives a line per character cluster tried.
 	Debug io.Writer
 }
@@ -118,6 +134,12 @@ func New(opt *Options) (*Recognizer, error) {
 	var o Options
 	if opt != nil {
 		o = *opt
+	}
+	if o.ShapeTol == 0 {
+		o.ShapeTol = DefaultShapeTol
+	}
+	if o.MaxPairSolidity == 0 {
+		o.MaxPairSolidity = DefaultMaxPairSolidity
 	}
 	if o.MinScore <= 0 {
 		o.MinScore = DefaultMinScore
@@ -160,6 +182,27 @@ func New(opt *Options) (*Recognizer, error) {
 		// line-level face vote keeps whichever fits.
 		faces = append(faces, r.scaledY(1.045), b.scaledY(1.045))
 	}
+	// A line can be read with the other weight's templates (the face
+	// vote picks one face per line), so a template accepts the solidity
+	// range of its character over all faces and variants.
+	lo, hi := map[string]float64{}, map[string]float64{}
+	for _, f := range faces {
+		for _, t := range f.glyphs {
+			t.holes = holeCount(t.rings)
+			s := solidity(t.rings)
+			if v, ok := lo[t.r]; !ok || s < v {
+				lo[t.r] = s
+			}
+			if v, ok := hi[t.r]; !ok || s > v {
+				hi[t.r] = s
+			}
+		}
+	}
+	for _, f := range faces {
+		for _, t := range f.glyphs {
+			t.solLo, t.solHi = lo[t.r], hi[t.r]
+		}
+	}
 	return &Recognizer{opt: o, faces: faces}, nil
 }
 
@@ -201,6 +244,10 @@ type framed struct {
 	x0, y0, x1, y1 float64
 	fill           float64 // see clusterFill
 	fillDone       bool
+	holes          int // see clusterHoles
+	holesDone      bool
+	sol            float64 // see clusterSolidity
+	solDone        bool
 }
 
 func (f *framed) w() float64 { return f.x1 - f.x0 }
@@ -857,7 +904,7 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 					continue
 				}
 				em := c.h() / t.h()
-				if math.Abs(c.w()/em-t.w()) > 0.12+0.15*t.w() || !mayMatch(c, t) {
+				if math.Abs(c.w()/em-t.w()) > 0.12+0.15*t.w() || !r.mayMatch(c, t) {
 					continue
 				}
 				// best is kept only if it reaches MinScore, so a
@@ -953,7 +1000,7 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 			if math.Abs(c.w()-t.w()*em) > 0.12*em+0.2*t.w()*em {
 				continue
 			}
-			if math.Abs(c.h()-t.h()*em) > 0.06*em+0.1*t.h()*em || !mayMatch(c, t) {
+			if math.Abs(c.h()-t.h()*em) > 0.06*em+0.1*t.h()*em || !r.mayMatch(c, t) {
 				continue
 			}
 			s := sc.score(t)
@@ -1036,6 +1083,9 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 // meets the cluster's; the implied kerning must be small.
 func (r *rec) splitPair(sc *scorer, f *face) ([]placed, float64) {
 	c, em := sc.c, sc.em
+	if mp := r.opt.MaxPairSolidity; mp < 1 && c.clusterSolidity() > mp {
+		return nil, 0 // a convex blob, not two touching letters
+	}
 	var best []placed
 	bestScore := 0.0
 	for _, t1 := range f.glyphs {
@@ -1053,6 +1103,9 @@ func (r *rec) splitPair(sc *scorer, f *face) ([]placed, float64) {
 				continue
 			}
 			if t2.minY*em+sc.base < c.y0-0.1*em || t2.maxY*em+sc.base > c.y1+0.1*em {
+				continue
+			}
+			if !r.opt.NoHoleMatch && t1.holes+t2.holes != c.clusterHoles() {
 				continue
 			}
 			ps := []placed{{t1, o1}, {t2, o2}}

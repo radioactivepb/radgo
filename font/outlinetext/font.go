@@ -34,6 +34,9 @@ type template struct {
 	maxX, maxY float64
 	adv        float64
 	fill       float64 // share of its ink box the glyph covers (prefilter.go)
+	holes      int     // counters (holes.go)
+	solLo      float64 // solidity range of this character over all
+	solHi      float64 // faces and variants (holes.go)
 }
 
 func (t *template) w() float64 { return t.maxX - t.minX }

@@ -736,6 +736,7 @@ checked by cross-compiled vet and the compiler's escape analysis
 | Low-Med | 515a6ea | sys/serial (Windows): Drain had no limit; it now returns an error matching the new `ErrDrainStalled` once the output queue has not shrunk for 1 s (poll every 5 ms; Close ends it within one poll). An abort with the port still open, and ERROR_DEVICE_NOT_CONNECTED / ERROR_GEN_FAILURE / ERROR_BAD_COMMAND (what USB serial drivers report after removal), now match the new `ErrPortLost` (Errno wrapped too); a Close-caused abort is still os.ErrClosed. Read and Drain docs say what each platform returns when the adapter goes away. Stall rule tested on Linux (TestDrainWatch). **Needs a real Windows run.** |
 | Low | 056ca21 | sys/serial (Windows): rbuf/wbuf, which exist only to force the overlapped buffers onto the heap, carry a DO NOT REMOVE comment naming the bug; runtime.KeepAlive after each wait; TestEscapeAnchors (portable, source-anchored) fails if the stores, the KeepAlive calls or call()'s uintptrescapes go. KeepAlive alone would not move a buffer off the stack. |
 | Low | 9ff0c4b | sys/serial (Windows): a Write ended by ResetOutputBuffer (PURGE_TXABORT) would have matched ErrPortLost after 515a6ea; purges are counted and that Write gets an error that is neither ErrPortLost nor os.ErrClosed. **Needs a real Windows run.** |
+| Low | 280be9b | sys/serial (Windows): the purge count is a seqlock (bumped before and after PurgeComm, purges serialised), closing the window in 9ff0c4b where a Write that began just before PurgeComm reported ErrPortLost; rule tested on Linux (TestPurgedDuring). **Needs a real Windows run.** |
 | Low | 1b4ad89 | sys/portal: TestInhibitClose covers release() and the ctx-ends-mid-call Close in Inhibit. |
 | Doc | 06ba308 | Doc comments on DLLError.Error/Unwrap, DialogError.Error, portal.ErrClosed. |
 
@@ -762,11 +763,13 @@ TestDrainWatch):
 3. With RTS set to "toggle" (RS-485 converter), repeat 1–2: replies arrive and nothing hangs.
 4. Run auto-find over two ports with the drive on the second: it is found and the first port is dropped.
 5. Disconnect while a read is waiting: the app responds within a second, no freeze.
-6. Unplug the USB adapter mid-monitoring: an error within a few seconds, no hang or CPU spin. Replug and reconnect.
+6. Unplug the USB adapter mid-monitoring: an error within a few seconds, no hang or CPU spin; note the exact error text shown. Replug and reconnect.
 7. Start another serial program, change its port settings, close it, then connect with MentorSoft: works first time.
 8. Exercise the UI: open/resize windows, file open/save dialogs, folder picker, copy/paste, typing in fields, IME if available.
 9. Run win32.test.exe -test.v (GOOS=windows go test -c ./sys/win32): all pass.
 10. Leave MentorSoft idle and connected 1 hour, then use it: no crash.
+
+ERROR_ACCESS_DENIED (5) is not mapped to ErrPortLost; add it if Josh's unplug test shows it.
 
 **Open (not fixed):**
 - sys/serial: Linux and macOS Close waits for a Drain in progress, and

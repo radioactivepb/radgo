@@ -109,9 +109,14 @@ func KeyingMaterialLen(p Profile) int { return 2 * (p.KeyLen() + p.SaltLen()) }
 
 // SplitKeys divides DTLS-SRTP keying material (RFC 5764 section 4.2:
 // client key, server key, client salt, server salt) into this side's and
-// the peer's master key and salt.
+// the peer's master key and salt. The results alias ekm. SplitKeys panics
+// if ekm is shorter than KeyingMaterialLen(p): that is a programming
+// error, not something a peer can cause.
 func SplitKeys(p Profile, ekm []byte, isClient bool) (localKey, localSalt, remoteKey, remoteSalt []byte) {
 	k, s := p.KeyLen(), p.SaltLen()
+	if len(ekm) < 2*(k+s) {
+		panic("srtp: SplitKeys needs KeyingMaterialLen(profile) bytes of keying material")
+	}
 	ck, sk := ekm[:k], ekm[k:2*k]
 	cs, ss := ekm[2*k:2*k+s], ekm[2*k+s:2*k+2*s]
 	if isClient {
@@ -221,7 +226,8 @@ func NewContext(p Profile, masterKey, masterSalt []byte) (*Context, error) {
 }
 
 // SetReplayWindow sets the replay window size in packets (default 128;
-// at least 64). Larger windows tolerate more reordering.
+// at least 64). Larger windows tolerate more reordering. It applies to
+// SSRCs first seen after the call, so set it before using the context.
 func (c *Context) SetReplayWindow(n int) {
 	c.mu.Lock()
 	c.window = max(n, 64)
@@ -337,14 +343,28 @@ func (s *stream) update(roc uint32, seq uint16) {
 	}
 }
 
+// stream returns the state of an SSRC, creating and keeping it if needed.
+// Only for SSRCs the caller vouches for (sending, SetROC); received
+// packets use lookup and keep the state once they have authenticated.
 func (c *Context) stream(ssrc uint32) *stream {
-	s := c.streams[ssrc]
-	if s == nil {
-		s = &stream{}
-		s.replay.init(c.window)
+	s, isNew := c.lookup(ssrc)
+	if isNew {
 		c.streams[ssrc] = s
 	}
 	return s
+}
+
+// lookup returns the state of an SSRC, or a fresh one that is not stored
+// yet (isNew). A forged packet can carry any SSRC, so the receive path
+// stores new state only after authentication; otherwise unauthenticated
+// traffic could grow the map without bound.
+func (c *Context) lookup(ssrc uint32) (s *stream, isNew bool) {
+	if s = c.streams[ssrc]; s != nil {
+		return s, false
+	}
+	s = &stream{}
+	s.replay.init(c.window)
+	return s, true
 }
 
 // SetROC sets the rollover counter of an SSRC, for joining a stream
@@ -356,11 +376,13 @@ func (c *Context) SetROC(ssrc, roc uint32) {
 	s.roc = roc
 }
 
-// ROC returns the current rollover counter of an SSRC.
+// ROC returns the current rollover counter of an SSRC (0 for an SSRC not
+// seen yet).
 func (c *Context) ROC(ssrc uint32) uint32 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.stream(ssrc).roc
+	s, _ := c.lookup(ssrc)
+	return s.roc
 }
 
 // ctrIV builds the AES-CM IV: salt*2^16 XOR SSRC*2^64 XOR index*2^16.
@@ -385,6 +407,12 @@ func (k *keys) tag(parts ...[]byte) []byte {
 }
 
 // EncryptRTP protects an RTP packet and appends the result to dst.
+//
+// Each SSRC and sequence number may be encrypted once: a second packet
+// with a sequence number already used, or one older than the replay
+// window, gets ErrReplay, because reusing a packet index reuses the
+// keystream. To retransmit a packet, send the bytes EncryptRTP returned
+// the first time (or use RTX on its own SSRC).
 func (c *Context) EncryptRTP(dst, packet []byte) ([]byte, error) {
 	hl, ok := rtpHeaderLen(packet)
 	if !ok {
@@ -407,8 +435,14 @@ func (c *Context) EncryptRTP(dst, packet []byte) ([]byte, error) {
 	if s.started && roc == 0 && s.roc == 0xffffffff {
 		return nil, ErrIndexLimit
 	}
-	s.update(roc, seq)
 	index := uint64(roc)<<16 | uint64(seq)
+	// Two packets under one index would share a keystream, and with GCM a
+	// nonce, which gives away both plaintexts and the authentication key.
+	if !s.replay.check(index) {
+		return nil, ErrReplay
+	}
+	s.replay.accept(index)
+	s.update(roc, seq)
 
 	out := append(dst, packet...)
 	body := out[len(dst):]
@@ -451,7 +485,7 @@ func (c *Context) DecryptRTP(dst, packet []byte) ([]byte, error) {
 	seq := binary.BigEndian.Uint16(packet[2:])
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := c.stream(ssrc)
+	s, isNew := c.lookup(ssrc)
 	roc, index := s.estimateIndex(seq)
 	if !s.replay.check(index) {
 		return nil, ErrReplay
@@ -477,6 +511,9 @@ func (c *Context) DecryptRTP(dst, packet []byte) ([]byte, error) {
 		pl := out[len(dst)+hl:]
 		cipher.NewCTR(c.rtp.block, ctrIV(c.rtp.salt, ssrc, index)).XORKeyStream(pl, pl)
 	}
+	if isNew {
+		c.streams[ssrc] = s
+	}
 	s.replay.accept(index)
 	s.update(roc, seq)
 	return out, nil
@@ -490,15 +527,15 @@ func (c *Context) EncryptRTCP(dst, packet []byte) ([]byte, error) {
 		return nil, ErrShort
 	}
 	ssrc := binary.BigEndian.Uint32(packet[4:])
+	// Held to the end: the HMAC state in c.rtcp is shared.
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	// The first index sent is 1, as libsrtp and Pion do.
 	idx := c.rtcpOut[ssrc] + 1
 	if idx >= 1<<31 {
-		c.mu.Unlock()
 		return nil, ErrIndexLimit
 	}
 	c.rtcpOut[ssrc] = idx
-	c.mu.Unlock()
 	var trailer [4]byte
 	binary.BigEndian.PutUint32(trailer[:], idx|rtcpEFlag)
 	out := append(dst, packet...)
@@ -547,11 +584,13 @@ func (c *Context) DecryptRTCP(dst, packet []byte) ([]byte, error) {
 	idx := ti &^ rtcpEFlag
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// As in DecryptRTP, new per-SSRC state is kept only once the packet
+	// has authenticated.
 	w := c.rtcpReplay[ssrc]
-	if w == nil {
+	isNew := w == nil
+	if isNew {
 		w = &window{}
 		w.init(c.window)
-		c.rtcpReplay[ssrc] = w
 	}
 	if !w.check(uint64(idx)) {
 		return nil, ErrReplay
@@ -588,6 +627,9 @@ func (c *Context) DecryptRTCP(dst, packet []byte) ([]byte, error) {
 			pl := out[len(dst)+8:]
 			cipher.NewCTR(c.rtcp.block, ctrIV(c.rtcp.salt, ssrc, uint64(idx))).XORKeyStream(pl, pl)
 		}
+	}
+	if isNew {
+		c.rtcpReplay[ssrc] = w
 	}
 	w.accept(uint64(idx))
 	return out, nil

@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -234,4 +237,99 @@ func BenchmarkEncryptRTP(b *testing.B) {
 			}
 		})
 	}
+}
+
+// Packets that fail authentication must not leave per-SSRC state behind:
+// anyone can send them, each with a new SSRC.
+func TestForgedSSRCsKeepNoState(t *testing.T) {
+	for _, p := range []Profile{AES128_CM_HMAC_SHA1_80, AEAD_AES_128_GCM} {
+		c, err := NewContext(p, make([]byte, p.KeyLen()), make([]byte, p.SaltLen()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 1000; i++ {
+			pkt := make([]byte, 60)
+			pkt[0] = 0x80
+			binary.BigEndian.PutUint32(pkt[8:], uint32(i))
+			if _, err := c.DecryptRTP(nil, pkt); err != ErrAuth {
+				t.Fatalf("rtp: %v", err)
+			}
+			rtcp := make([]byte, 60)
+			rtcp[0], rtcp[1] = 0x80, 200
+			binary.BigEndian.PutUint32(rtcp[4:], uint32(i))
+			if _, err := c.DecryptRTCP(nil, rtcp); err != ErrAuth {
+				t.Fatalf("rtcp: %v", err)
+			}
+			c.ROC(uint32(i) + 5000)
+		}
+		if len(c.streams) != 0 || len(c.rtcpReplay) != 0 {
+			t.Fatalf("%v: %d RTP and %d RTCP states kept for forged packets", p, len(c.streams), len(c.rtcpReplay))
+		}
+	}
+}
+
+// Encrypting two packets under one index would reuse the keystream (and
+// with GCM the nonce), so the sender refuses.
+func TestEncryptRefusesIndexReuse(t *testing.T) {
+	for _, p := range []Profile{AES128_CM_HMAC_SHA1_80, AEAD_AES_128_GCM} {
+		c, _ := NewContext(p, make([]byte, p.KeyLen()), make([]byte, p.SaltLen()))
+		if _, err := c.EncryptRTP(nil, rtpPacket(7, "one")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.EncryptRTP(nil, rtpPacket(7, "two")); err != ErrReplay {
+			t.Fatalf("%v: second packet with the same sequence number: %v", p, err)
+		}
+		// Reordered sends inside the window are still fine.
+		if _, err := c.EncryptRTP(nil, rtpPacket(9, "x")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.EncryptRTP(nil, rtpPacket(8, "y")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestConcurrentEncryptRTCP(t *testing.T) {
+	p := AES128_CM_HMAC_SHA1_80
+	out, _ := NewContext(p, make([]byte, 16), make([]byte, 14))
+	in, _ := NewContext(p, make([]byte, 16), make([]byte, 14))
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var pkts [][]byte
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < 200; i++ {
+				rtcp := make([]byte, 28)
+				rtcp[0], rtcp[1], rtcp[3] = 0x80, 200, 6
+				binary.BigEndian.PutUint32(rtcp[4:], uint32(g))
+				w, err := out.EncryptRTCP(nil, rtcp)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				mu.Lock()
+				pkts = append(pkts, w)
+				mu.Unlock()
+			}
+		}(g)
+	}
+	wg.Wait()
+	for _, w := range pkts {
+		if _, err := in.DecryptRTCP(nil, w); err != nil {
+			t.Fatalf("packet sealed concurrently did not verify: %v", err)
+		}
+	}
+}
+
+func TestSplitKeysShort(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("no panic")
+		} else if s, _ := r.(string); !strings.Contains(s, "srtp:") {
+			t.Fatalf("panic %v", r)
+		}
+	}()
+	SplitKeys(AEAD_AES_128_GCM, make([]byte, 10), true)
 }

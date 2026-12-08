@@ -72,9 +72,10 @@ engine (deferred to the very end, staged plan in its section).
 
 **Open reviewer findings** are in the "Reviewer notes" sections, newest
 first. The ones that matter most (spell.Suggest and fts repeated words are
-fixed, see below; README Testing rows added 2026-12-08): doc/pdf MaxDecodeTotal counts over
-the Reader's life; app/update does not re-verify the staged file at Apply
-and accepts legacy minisign signatures; sys/serial's Windows Close change (8ee33c1) is unrun. The
+fixed, see below; README Testing rows added 2026-12-08; doc/pdf
+MaxDecodeTotal, app/update re-verify and legacy signatures, and the
+outlinetext budget and prefilter fixed 2026-12-08 3:20 PM CST):
+sys/serial's Windows Close change (8ee33c1) is unrun. The
 parked security reviewer's unread list (stun, turn, mdns, ice, rtp, rtcp,
 desktopentry Exec quoting, dbus client, websocket server, sse, web/html)
 is under "Security and protocol reviewer notes".
@@ -814,14 +815,16 @@ tool, trusted input, resource paths kept local); Markdown SafeHTML
 against about 35 injection vectors; 50 000-deep nesting.
 
 Open for owners:
-- app/update: Apply trusts the staged file as Download left it. Fine
-  while the install directory is the user's own; document or re-hash if
-  an app stages now and applies much later.
-- app/update: legacy (non-prehashed) minisign signatures are accepted,
-  as minisign itself does. Consider refusing them for manifests.
-- doc/pdf: MaxDecodeTotal counts over the Reader's life, so a viewer
-  that rereads pages eventually fails with ErrDecodeBudget at the 16 GB
-  default. A per-call budget or a reset method would be kinder.
+- app/update: Apply trusts the staged file as Download left it.
+  **Fixed 2026-12-08 3:20 PM CST (c7dede3):** Apply re-hashes the staged
+  file (a tree hash for a .app) and refuses a changed one with ErrChecksum.
+- app/update: legacy (non-prehashed) minisign signatures are accepted.
+  **Fixed (828082d):** refused by default; `Updater.AllowLegacySignature`
+  opts in.
+- doc/pdf: MaxDecodeTotal counts over the Reader's life. **Fixed
+  (d397b26):** it bounds one pass: each page and each stream is charged
+  the most one read of it decodes, so rereads cost nothing; oversized
+  streams are now charged the MaxStreamSize they decoded.
 - Not reviewed yet: web/css (4d7d5c1), archive/squashfs, and the backlog
   in the security reviewer's notes below.
 
@@ -1209,3 +1212,6 @@ was quadratic on NaN or infinite coordinates or tolerance
   over an hour. Wanted before it leaves experimental: a work budget or a
   context, and a cheap reject of blobs that cannot be text before
   templates are rasterised (time is in place, bitmap.fill and dilate).
+  **Fixed 2026-12-08 3:20 PM CST:** `RecognizeContext` (852e2b3) and a
+  box-fill prefilter (4069c98): 1,000 squares 27 ms, read as nothing
+  (was "M M M ..."); FreeSans/DejaVu readings unchanged.

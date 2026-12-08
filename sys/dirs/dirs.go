@@ -25,9 +25,9 @@
 // On macOS the XDG variables are ignored, as os.UserConfigDir does, and the
 // folders under ~/Library are used: Application Support for configuration,
 // data and state, Caches for caches, Logs for logs. On Windows, %AppData%
-// holds configuration and data, %LocalAppData% state and caches; the user
-// folders are taken to be under the home directory because finding them
-// exactly needs the shell API.
+// holds configuration and data, %LocalAppData% state and caches, and
+// Default asks the shell for the user folders (SHGetKnownFolderPath); a
+// Dirs made with New takes them to be under the home directory.
 //
 // Nothing here touches the disk except reading user-dirs.dirs; directories
 // are not created. Use Ensure (permissions 0700, as the specification asks)
@@ -49,13 +49,17 @@ type Dirs struct {
 	home   string
 	read   func(path string) ([]byte, error)
 	uid    int
+	known  func(Folder) string // Windows shell known folders, or nil
 }
 
 // Default describes the running process: its operating system, environment
-// and home directory.
+// and home directory. On Windows it also asks the shell where the user's
+// folders are (see User).
 func Default() *Dirs {
 	home, _ := os.UserHomeDir()
-	return New(runtime.GOOS, os.Getenv, home, os.ReadFile, os.Getuid())
+	d := New(runtime.GOOS, os.Getenv, home, os.ReadFile, os.Getuid())
+	d.known = knownFolder
+	return d
 }
 
 // New describes a chosen environment, for tests and for programs that act on

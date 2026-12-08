@@ -290,3 +290,27 @@ func TestEnsurePrivate(t *testing.T) {
 		t.Fatalf("under a sticky parent: %v", err)
 	}
 }
+
+func TestWindowsKnownFolders(t *testing.T) {
+	// Documents moved by OneDrive's folder backup: the shell's answer wins
+	// over the name under the home directory.
+	d := New("windows", env(nil), `C:\Users\Ada`, nil, 0)
+	d.known = func(f Folder) string {
+		switch f {
+		case Documents:
+			return `C:\Users\Ada\OneDrive\Documents`
+		case Templates:
+			return `C:\Users\Ada\AppData\Roaming\Microsoft\Windows\Templates`
+		}
+		return ""
+	}
+	for f, want := range map[Folder]string{
+		Documents: `C:\Users\Ada\OneDrive\Documents`,
+		Music:     `C:\Users\Ada\Music`, // no answer: the default
+		Templates: "",                   // still not one of Windows' folders here
+	} {
+		if got := d.User(f); got != want {
+			t.Errorf("User(%s) = %q, want %q", f, got, want)
+		}
+	}
+}

@@ -1,0 +1,30 @@
+// Package message formats ICU MessageFormat (version 1) patterns and keeps
+// catalogs of translated messages.
+//
+// A pattern is text with arguments in braces: {name}, {count, number},
+// {when, date, short}, and the selecting forms plural, selectordinal and
+// select, which pick one of several nested messages:
+//
+//	{n, plural, =0 {no files} one {# file} other {# files}}
+//
+// Plural categories come from intl/plural, and numbers and dates are
+// formatted by intl/number and intl/datetime, so the output follows the
+// formatter's locale. Apostrophes quote syntax characters as in ICU's
+// default (DOUBLE_OPTIONAL) mode.
+//
+// A Formatter formats patterns for one locale and caches the parsed form:
+//
+//	f, err := message.New("en")
+//	s, err := f.Format("{n, plural, one {# file} other {# files}}", message.Args{"n": 3})
+//	// s == "3 files"
+//
+// Parse checks a pattern once and returns a Message to format many times
+// with FormatMessage. A missing argument or one of the wrong kind is a
+// *FormatError; the Lenient option leaves the placeholder in the output
+// instead.
+//
+// A Catalog holds the messages of an application by locale and key (added
+// from maps, JSON or a file system), and a Printer formats a key for a
+// user's preferred locales, falling back along the locale's parent chain
+// to the catalog's default locale.
+package message

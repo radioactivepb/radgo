@@ -96,9 +96,16 @@ func TestRoundTrip(t *testing.T) {
 		if _, err := exec.LookPath("xz"); err == nil {
 			cmd := exec.Command("xz", "-d", "-c")
 			cmd.Stdin = bytes.NewReader(enc)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
 			out, err := cmd.Output()
+			if err != nil && o.BCJ == bcj.RISCV && bytes.Contains(stderr.Bytes(), []byte("nsupported")) {
+				// xz before 5.6 has no RISC-V filter.
+				t.Logf("%+v: skipped, the installed xz does not know the filter: %s", o, bytes.TrimSpace(stderr.Bytes()))
+				continue
+			}
 			if err != nil || !bytes.Equal(out, data) {
-				t.Fatalf("%+v: xz -d: %v", o, err)
+				t.Fatalf("%+v: xz -d: %v %s", o, err, stderr.Bytes())
 			}
 		}
 	}

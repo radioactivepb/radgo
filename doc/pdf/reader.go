@@ -17,7 +17,9 @@ type Options struct {
 	Password string
 
 	// MaxStreamSize bounds the decoded size of one stream, against
-	// decompression bombs. Zero means 512 MB.
+	// decompression bombs. Zero means 512 MB. The same number bounds the
+	// total a page decodes: its content streams together, and the forms
+	// and glyph procedures it invokes, however often it invokes them.
 	MaxStreamSize int64
 }
 

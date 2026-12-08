@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"errors"
 	"math"
 )
 
@@ -125,6 +126,7 @@ type interp struct {
 	forms       map[Ref]bool
 	ops         int
 	maxOps      int
+	decoded     int64 // bytes of form and glyph streams decoded so far
 	actual      []actualText
 	codes       []charCode
 }
@@ -144,6 +146,28 @@ func newInterp(r *Reader, dev device, ctm Matrix) *interp {
 		forms:  map[Ref]bool{},
 		maxOps: 50_000_000,
 	}
+}
+
+// stream decodes a form or glyph procedure stream, charging its size to
+// the page. A page may invoke one stream any number of times, and each
+// invocation decodes it again, so without a total a small file could have
+// gigabytes decoded: once the page has decoded Options.MaxStreamSize bytes
+// in all, further streams are skipped.
+func (in *interp) stream(s *Stream) ([]byte, bool) {
+	limit := in.r.opt.MaxStreamSize
+	if in.decoded > limit {
+		return nil, false
+	}
+	data, err := in.r.ReadStream(s)
+	switch {
+	case err == nil:
+		in.decoded += int64(len(data)) + 1024
+	case errors.Is(err, ErrTooLarge):
+		in.decoded += limit // the whole limit was decoded to find that out
+	default:
+		in.decoded += 64 << 10
+	}
+	return data, err == nil
 }
 
 func (in *interp) res(res Dict, cat, name Name) Object {
@@ -657,8 +681,8 @@ func (in *interp) type3Glyph(f *font, c charCode, trm Matrix, res Dict) {
 	if !ok || in.depth > 8 {
 		return
 	}
-	data, err := in.r.ReadStream(proc)
-	if err != nil {
+	data, ok := in.stream(proc)
+	if !ok {
 		return
 	}
 	r := f.t3Resources
@@ -704,8 +728,8 @@ func (in *interp) xobject(o Object, res Dict) {
 }
 
 func (in *interp) form(s *Stream, res Dict) {
-	data, err := in.r.ReadStream(s)
-	if err != nil {
+	data, ok := in.stream(s)
+	if !ok {
 		return
 	}
 	fres, ok := in.r.Resolve(s.Dict["Resources"]).(Dict)

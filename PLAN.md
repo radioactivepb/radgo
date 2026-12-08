@@ -444,6 +444,38 @@ from the new encoders at every level decoded by the reference decoders
 (Python brotli, zstandard, lzma, bz2) with no mismatch. Depth, cycle and
 size limits are present in font/color, image/icc and encoding/sqlite.
 
+Batch 5 (2026-12-08 01:20 to 02:00 AM CST, up to 816f218 plus the
+reviewer's fixes): build, vet on six targets, full tests, 30 s fuzz of 24
+targets in the reviewer's scope. Close read: sys/keyring (DH group,
+HKDF, CBC padding, prompt signal origin, Keychain memory handling: no
+findings), the cookiejar, httpcache and doh follow-ups (correct).
+video/av1 and image/avif were checked for hostile input only (Decode
+recovers runtime panics, no goroutines, pixel limits, fuzz), not read
+line by line. Fixed: doc/pdf decoded a form or glyph stream again on
+every invocation with no total (a 66 KB file decoded 77 GB; a page now
+decodes at most Options.MaxStreamSize in all, and Contents joins at most
+that much); the xz test failed with xz older than 5.6 (no RISC-V
+filter); intl/message had no package doc or examples.
+
+Open from batch 5, for the owning threads:
+- doc/pdf: the budget is per page. Reader.Text over a file with many
+  small page objects sharing one large stream still costs pages x
+  MaxStreamSize; decide on a document-level bound or a decoded-stream
+  cache.
+- image/avif and video/av1 default to 2^28 pixels (libavif's default):
+  a tiny hostile file can make image.Decode allocate gigabytes. Consider
+  a lower default for the image.Decode registration.
+- Runnable Examples are missing in sys/keyring, video/av1, image/avif,
+  image/icc, font/color, encoding/{yaml,toml,ini,sqlite}, storage/kv,
+  compress/ppmd, net/{cookiejar,httpcache,doh} and
+  intl/{number,collate,list,reltime,plural}. script/js/ast has 54
+  exported identifiers without a doc comment.
+- video/av1.Frame has no conversion to image.Image (image/avif has its
+  own); a method or helper would save every other caller the work.
+- Not reviewed by this thread (the second reviewer's scope until it
+  parked): net/{stun,turn,ice,dtls,srtp,mdns}, auth/*, encoding/{cbor,
+  plist,desktopentry}, app/instance, the sys/* desktop packages.
+
 Still to review:
 - Not read line by line: storage/kv (the worker's crash, torn-write and
   model tests exist), image/icc colour accuracy, sevenzip writer and ppmd

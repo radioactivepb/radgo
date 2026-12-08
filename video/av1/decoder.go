@@ -149,12 +149,14 @@ func (d *Decoder) failf(format string, args ...any) {
 	panic(decodeError{invalid(format, args...)})
 }
 
-// Decode decodes one temporal unit: a sequence of OBUs in the low-overhead
-// format, each with obu_has_size_field set (the last OBU may omit its size).
-// It returns the frames shown by the temporal unit, usually one.
 // debugPanics makes internal errors panic (set by tests to get a trace).
 var debugPanics = false
 
+// Decode decodes one temporal unit: a sequence of OBUs in the low-overhead
+// format, each with obu_has_size_field set (the last OBU may omit its size).
+// It returns the frames shown by the temporal unit, usually one.
+//
+// Corrupt or hostile data gives an error, never a panic.
 func (d *Decoder) Decode(data []byte) (frames []*Frame, err error) {
 	defer func() {
 		if r := recover(); r != nil {

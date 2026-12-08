@@ -694,6 +694,87 @@ dbus.Dial/DialSystem/DialAddr, which connect to local sockets.
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
 
+## Reviewer notes: Print2CAD parsers (2026-12-08 5:05 PM CST)
+
+Scope: `image/exif`, `image/jpegmeta`, `text/textenc` as used on data from
+untrusted PDFs. Branch `rv/p2c-parsers`, not merged. Each fix has a test
+that failed before it.
+
+**Fixed**
+
+- High, `image/jpegmeta` Decode (jpegmeta.go, Decode): `image/jpeg`
+  allocates the whole image from the frame header. A 40-byte file with a
+  65535 x 65535 frame killed the process with an unrecoverable
+  `fatal error: out of memory` (6 GB request) on amd64 and panicked in
+  `image.NewYCbCr` on 386. `Decode` now returns `ErrTooLarge` (with the Info)
+  over `DefaultMaxPixels` (2^26); `DecodeMax` takes another limit. Test
+  `TestDecodeTooLarge`. Commit 6a9a4ee. Callers that wanted bigger scans
+  than 67 Mpx need `DecodeMax`.
+- Medium, `image/exif` memory (exif.go, `maxTotal`): the 16 MB limit counted
+  file bytes but BYTE values are held as int64; 16 tags pointing at one
+  1 MiB region allocated 635 MiB. The limit counts held bytes now
+  (`heldSize`); slices are allocated once. `TestDecodedBudget`. b3af927.
+- Medium, `image/exif` CPU (exif.go, `ifd`): skipped entries (bad type, too
+  large) were free, so 4000 pointer tags into a 0xFF region made Parse
+  visit 4000 x 65,000 entries, 3.2 s from an 800 KB file. `maxEntries`
+  (65,536 looked at in total) bounds it. `TestEntryBudget`. b3af927.
+- Medium, `text/textenc` Lookup (textenc.go, Lookup): `strings.ToLower`
+  folds U+212A (Kelvin sign) to k and U+0130 to i, so `"\u212Aoi8-r"` found
+  KOI8-R and `"\u0130so-8859-2"` found ISO-8859-2. The standard says ASCII
+  case-insensitive. `TestLookupASCIIOnly`. 6bf0314.
+- Docs, README Testing rows for textenc, exif and jpegmeta claimed checks
+  that are not in the repository (780,000 strings against WebKit; ICC "in
+  order" was untested; "index files" were not read by any test). The rows
+  now say what the tests do, and the tests exist: `testdata/indexes.json`
+  is the standard's file (whatwg/encoding main, fetched 2026-12-08) and
+  `index_test.go` checks it. The WebKit comparison may have been done once
+  but cannot be reproduced from the repo; if its harness is committed the
+  row can say so again.
+
+**Checked, no fault found**
+
+- exif: every offset and size check is done in uint64 or against `len(b)`,
+  so 386 is safe; IFD chains cannot loop (`seen`), recursion depth is at
+  most 3 (IFD0, Exif or GPS, Interop), tags 4096, value 1 MiB; the Orient
+  mappings match Pillow's golden order.
+- jpegmeta: segment length is at most 65,533 bytes per allocation; only the
+  first EXIF, XMP and frame header are kept; ICC chunk count at most 255 so
+  at most 16 MB; the precedence of the `<<`, `|` and `-` in the length is
+  right. Frame flags (progressive, lossless, arithmetic) are right for all
+  SOF numbers.
+- textenc: tables regenerated from the standard's indexes.json by `gen.go`
+  are byte-identical to `data/*.bin` and `labels.go`. Every pointer of all
+  multi-byte indexes decodes and every code point encodes as the standard
+  says (Big5 last-pointer set and pointer floor, Shift_JIS pointer
+  exclusion, GBK 0x80, E5E5, ISO-2022-JP state changes and the "prepend"
+  cases, all 1,237,576 gb18030 four-byte pointers). Each handler was read
+  against the standard's step list, including where a byte is prepended
+  after an error (ASCII trail bytes, gb18030 three-byte cases, UTF-16
+  surrogates, ISO-2022-JP escape and trail states) and the UTF-8 boundaries.
+  `golang.org/x/text` v0.44 (scratch module, not in the repo) is NOT a
+  usable oracle: it differs from the standard in error replacement (it
+  swallows or doubles bytes), in ISO-8859-x C1 mapping and in gb18030
+  (U+1E3F, U+9FB4..), where this package follows the standard.
+- Fuzz, 60 s each, no failures: exif FuzzParse, jpegmeta FuzzParse,
+  textenc FuzzDecode. Added and run 40-60 s: exif FuzzOrient, jpegmeta
+  FuzzDecode, textenc FuzzEncode and FuzzLookup.
+
+**Open (not fixed)**
+
+- `jpegmeta.Decode` reads all of r into memory (`io.ReadAll`); documented
+  now, callers must bound r. `Parse` through a non-ByteReader wraps r in
+  bufio and may read up to 4 KiB past the metadata.
+- jpegmeta treats a second SOI (FFD8) mid-stream as a segment with a
+  length and accepts a frame header with 0 components; image/jpeg rejects
+  these later, so only `Parse` callers see it.
+- exif `Tag.Raw` aliases the input buffer (also `Info.EXIF`, `Info.XMP`):
+  keeping a tag keeps the whole segment alive, and changing the input
+  changes the tag.
+- textenc decoders take a global mutex per multi-byte character in
+  `getIndex`: correct, but slow under many goroutines.
+- Orient copies the image twice (an NRGBA copy of the source, then the
+  result); it works for any size the caller already holds.
+
 ## Reviewer notes: v0.3.2 (2026-12-08, US Central time)
 
 Reviewed v0.3.1..b2ec235 (c7dede3, 828082d, d397b26, f805248, 52fae4f,

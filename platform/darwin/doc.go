@@ -9,6 +9,5 @@
 // with -[NSApplication nextEventMatchingMask:...], polls window state,
 // and routes button and menu actions to an NSMutableArray it inspects.
 //
-// Status: compiles and vets for darwin/arm64 and darwin/amd64 but has
-// NOT been run on a Mac yet.
+// Status: tested on macOS 27 on arm64, and on amd64 under Rosetta.
 package darwin

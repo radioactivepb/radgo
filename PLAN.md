@@ -148,7 +148,7 @@ involved.
 - Damage regions from the app (`Window.PresentDamage`,
   `Window.FramebufferAge`): done in round 2, see below.
 
-### Phase 4: macOS (written, never run on a Mac)
+### Phase 4: macOS (working; first run on a Mac 2026-12-08)
 - `platform/darwin`: objc runtime bridge over `radlib-go/sys/ffi`
   (`objc_msgSend` with struct arguments and returns, autorelease pools,
   cached classes and selectors), IOSurface, and `UCKeyTranslate`.
@@ -287,8 +287,11 @@ Test setup is in the project notes: headless Weston for
 Paused 2026-12-07 23:20 UTC (Josh chose "Pause radui here"). Nothing is
 half done. Resume here when asked.
 
-1. macOS: run everything on a Mac; IME, drag and drop and accessibility
-   need C-to-Go callbacks in `sys/ffi`.
+1. macOS: the backend runs and its e2e tests pass on macOS 27 (fixed a
+   popup crash: int64 message arguments). IME, drag and drop and
+   accessibility need C-to-Go callbacks in `sys/ffi`. Synthesized
+   events can't drive the open/save panels (their contents run in
+   another process), so accepting a panel is a manual check.
 2. Accessibility on macOS (NSAccessibility), which also needs
    callbacks. (Per-character extents, soft-wrapped lines and
    incremental updates are done.)
@@ -309,4 +312,4 @@ with GOWORK=off. Still to review:
 - widget, a11y, IME, clipboard/drag and drop, popups, damage-region and
   the gfx filter/blur code have only had build, vet and test runs; no
   close read yet.
-- platform/darwin is still untested on a Mac.
+- platform/darwin: run on a Mac 2026-12-08, all e2e tests pass.

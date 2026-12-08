@@ -4,6 +4,7 @@ package window
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -340,3 +341,66 @@ func TestCocoaPopupE2E(t *testing.T) {
 }
 
 var isArm64 = runtime.GOARCH == "arm64"
+
+// TestCocoaFileDialogE2E runs the real panels. The open panel is
+// cancelled by aborting the modal session after a second. With
+// RADUI_E2E_DIALOG=1 a save panel then waits for a person to click Save,
+// which must choose the suggested name in a temporary folder.
+func TestCocoaFileDialogE2E(t *testing.T) {
+	needE2E(t)
+	dir := t.TempDir()
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		w, err := a.NewWindow(Options{Title: "dialogs", Width: 300, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.Framebuffer().Clear(gfx.RGBA(255, 255, 255, 255))
+		w.Present()
+		pump(a, 200*time.Millisecond)
+		nsapp := darwin.Class("NSApplication").Send("sharedApplication")
+		modes := darwin.Class("NSArray").Send("arrayWithObject:", darwin.Global("NSModalPanelRunLoopMode"))
+
+		nsapp.Send("performSelector:withObject:afterDelay:inModes:", darwin.Sel("abortModal"), darwin.ID(0), 1.0, modes)
+		id := w.ShowFileDialog(FileDialog{Mode: OpenFiles, Title: "radui test: cancelled automatically",
+			Filters: []FileFilter{{Name: "Text", Patterns: []string{"*.txt"}}}})
+		ev, ok := find[FileDialogEvent](pump(a, 100*time.Millisecond))
+		if !ok || ev.ID != id || ev.Err != ErrDialogCancelled || len(ev.Paths) != 0 {
+			t.Errorf("open panel: %+v, %v", ev, ok)
+		}
+
+		// The panels' contents run in a separate service process, so
+		// nothing synthesized here can press Save. Accepting is checked by
+		// hand: RADUI_E2E_DIALOG=1 waits for a person to click Save.
+		if os.Getenv("RADUI_E2E_DIALOG") == "" {
+			w.Close()
+			pump(a, 100*time.Millisecond)
+			return
+		}
+		id = w.ShowFileDialog(FileDialog{Mode: SaveFile, Title: "radui test: click Save",
+			Folder: dir, Name: "radui-test.txt", Filters: []FileFilter{{Name: "Text", Patterns: []string{"*.txt"}}}, Filter: 0})
+		ev, ok = find[FileDialogEvent](pump(a, 100*time.Millisecond))
+		want := dir + "/radui-test.txt"
+		if !ok || ev.ID != id || ev.Err != nil || len(ev.Paths) != 1 {
+			t.Errorf("save panel: %+v, %v", ev, ok)
+		} else if real, _ := filepath.EvalSymlinks(filepath.Dir(ev.Paths[0])); filepath.Join(real, filepath.Base(ev.Paths[0])) != mustEval(want) {
+			t.Errorf("save panel chose %q, want %q", ev.Paths[0], want)
+		}
+		w.Close()
+		pump(a, 100*time.Millisecond)
+	})
+}
+
+func mustEval(p string) string {
+	d, err := filepath.EvalSymlinks(filepath.Dir(p))
+	if err != nil {
+		return p
+	}
+	return filepath.Join(d, filepath.Base(p))
+}

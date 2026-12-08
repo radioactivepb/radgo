@@ -92,3 +92,22 @@ func ExampleNewDocView() {
 	}
 	d.Rebuild() // hooks that shape widgets apply on the next build
 }
+
+// Document tabs over one shared editor: the application keeps the
+// documents and shows the selected one.
+func ExampleNewTabBar() {
+	docs := []string{"Shopping", "Plan"}
+	tabs := widget.NewTabBar()
+	for _, d := range docs {
+		tabs.Add(d)
+	}
+	tabs.OnSelect = func(i int) { fmt.Println("show", docs[i]) }
+	tabs.OnClose = func(i int) {
+		docs = append(docs[:i], docs[i+1:]...)
+		tabs.Remove(i)
+	}
+	tabs.SetModified(1, true) // unsaved changes in "Plan"
+	tabs.OnClose(0)
+	fmt.Println(tabs.Len(), tabs.Title(tabs.Selected()), tabs.Modified(tabs.Selected()))
+	// Output: 1 Plan true
+}

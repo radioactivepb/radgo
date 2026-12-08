@@ -290,7 +290,9 @@ smaller-text row at the bottom with a message. `SearchField` is a
 `OnSearch` once typing pauses. `Root.ShowToast` stacks short messages
 at the bottom of the window, with an optional action such as Undo,
 without taking the keyboard. `Expander` is a titled section that opens
-and closes:
+and closes. `TabBar` is a row of document tabs (close buttons, a dot for
+unsaved changes, shrinking then scrolling) that holds no pages, so many
+tabs can share one editor:
 
 ```go
 toolbar := widget.NewToolbar(
@@ -304,6 +306,9 @@ root.ShowToast(widget.Toast{Text: "Note deleted", Icon: icon.Delete,
 	Action: "Undo", OnAction: restore})
 tags := widget.NewExpander("Tags", tagList)
 tags.SetTrailing(widget.NewIconButton(icon.Add, "New tag", addTag))
+tabs := widget.NewTabBar()
+tabs.Add("Shopping")
+tabs.OnSelect = func(i int) { editor.SetText(docs[i]) }
 ```
 
 `MarkdownView` shows Markdown (CommonMark and GitHub's extensions,

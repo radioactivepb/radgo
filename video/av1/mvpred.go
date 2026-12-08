@@ -140,14 +140,15 @@ func (t *frameState) setupGlobalMv(refList int) mv {
 		x := t.miCol*4 + blockWidth(t.miSize)/2 - 1
 		y := t.miRow*4 + blockHeight(t.miSize)/2 - 1
 		g := &h.gmParams[ref]
-		xc := (g[2]-(1<<warpedmodelPrecBits))*x + g[3]*y + g[0]
-		yc := g[4]*x + (g[5]-(1<<warpedmodelPrecBits))*y + g[1]
+		x64, y64 := int64(x), int64(y)
+		xc := int64(g[2]-(1<<warpedmodelPrecBits))*x64 + int64(g[3])*y64 + int64(g[0])
+		yc := int64(g[4])*x64 + int64(g[5]-(1<<warpedmodelPrecBits))*y64 + int64(g[1])
 		if h.allowHighPrecisionM {
-			m[0] = round2Signed(yc, warpedmodelPrecBits-3)
-			m[1] = round2Signed(xc, warpedmodelPrecBits-3)
+			m[0] = int(round2Signedw(yc, warpedmodelPrecBits-3))
+			m[1] = int(round2Signedw(xc, warpedmodelPrecBits-3))
 		} else {
-			m[0] = round2Signed(yc, warpedmodelPrecBits-2) * 2
-			m[1] = round2Signed(xc, warpedmodelPrecBits-2) * 2
+			m[0] = int(round2Signedw(yc, warpedmodelPrecBits-2)) * 2
+			m[1] = int(round2Signedw(xc, warpedmodelPrecBits-2)) * 2
 		}
 	}
 	t.lowerMvPrecision(&m)
@@ -824,8 +825,8 @@ func getMvProjection(m mv, numerator, denominator int) mv {
 	cn := clip3(-maxFrameDistance, maxFrameDistance, numerator)
 	var p mv
 	for i := 0; i < 2; i++ {
-		scaled := round2Signed(m[i]*cn*int(divMult[cd]), 14)
-		p[i] = clip3(-(1<<14)+1, (1<<14)-1, scaled)
+		scaled := round2Signedw(int64(m[i])*int64(cn)*int64(divMult[cd]), 14)
+		p[i] = int(max(-(1<<14)+1, min((1<<14)-1, scaled)))
 	}
 	return p
 }

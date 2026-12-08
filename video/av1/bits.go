@@ -135,6 +135,22 @@ func round2(x int, n uint) int {
 	return (x + 1<<(n-1)) >> n
 }
 
+// round2w and round2Signedw are Round2 and Round2Signed on int64, for
+// products that can exceed 32 bits (int is 32 bits on some platforms).
+func round2w(x int64, n uint) int64 {
+	if n == 0 {
+		return x
+	}
+	return (x + 1<<(n-1)) >> n
+}
+
+func round2Signedw(x int64, n uint) int64 {
+	if x >= 0 {
+		return round2w(x, n)
+	}
+	return -round2w(-x, n)
+}
+
 func round2Signed(x int, n uint) int {
 	if x >= 0 {
 		return round2(x, n)

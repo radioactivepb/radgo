@@ -36,10 +36,10 @@ type itx struct {
 func (x *itx) B(a, b, angle int, flip bool) {
 	ta, tb := x.T[a], x.T[b]
 	c, s := cos128(angle), sin128(angle)
-	u := ta*c - tb*s
-	v := ta*s + tb*c
-	x.T[a] = round2(u, 12)
-	x.T[b] = round2(v, 12)
+	u := int64(ta)*int64(c) - int64(tb)*int64(s)
+	v := int64(ta)*int64(s) + int64(tb)*int64(c)
+	x.T[a] = int(round2w(u, 12))
+	x.T[b] = int(round2w(v, 12))
 	if flip {
 		x.T[a], x.T[b] = x.T[b], x.T[a]
 	}
@@ -263,16 +263,16 @@ func (x *itx) adstOutPerm(n int) {
 
 func (x *itx) adst4() {
 	T := &x.T
-	var s [7]int
-	s[0] = sinpi19 * T[0]
-	s[1] = sinpi29 * T[0]
-	s[2] = sinpi39 * T[1]
-	s[3] = sinpi49 * T[2]
-	s[4] = sinpi19 * T[2]
-	s[5] = sinpi29 * T[3]
-	s[6] = sinpi49 * T[3]
-	a7 := T[0] - T[2]
-	b7 := a7 + T[3]
+	var s [7]int64
+	s[0] = sinpi19 * int64(T[0])
+	s[1] = sinpi29 * int64(T[0])
+	s[2] = sinpi39 * int64(T[1])
+	s[3] = sinpi49 * int64(T[2])
+	s[4] = sinpi19 * int64(T[2])
+	s[5] = sinpi29 * int64(T[3])
+	s[6] = sinpi49 * int64(T[3])
+	a7 := int64(T[0] - T[2])
+	b7 := a7 + int64(T[3])
 	s[0] = s[0] + s[3]
 	s[1] = s[1] - s[4]
 	s[3] = s[2]
@@ -284,10 +284,10 @@ func (x *itx) adst4() {
 	x2 := s[2]
 	x3 := s[0] + s[1]
 	x3 = x3 - s[3]
-	T[0] = round2(x0, 12)
-	T[1] = round2(x1, 12)
-	T[2] = round2(x2, 12)
-	T[3] = round2(x3, 12)
+	T[0] = int(round2w(x0, 12))
+	T[1] = int(round2w(x1, 12))
+	T[2] = int(round2w(x2, 12))
+	T[3] = int(round2w(x3, 12))
 }
 
 func (x *itx) adst8(r int) {
@@ -377,11 +377,11 @@ func (x *itx) identity(n int) {
 	for i := 0; i < n0; i++ {
 		switch n {
 		case 2:
-			x.T[i] = round2(x.T[i]*5793, 12)
+			x.T[i] = int(round2w(int64(x.T[i])*5793, 12))
 		case 3:
 			x.T[i] *= 2
 		case 4:
-			x.T[i] = round2(x.T[i]*11586, 12)
+			x.T[i] = int(round2w(int64(x.T[i])*11586, 12))
 		default:
 			x.T[i] *= 4
 		}
@@ -450,7 +450,7 @@ func (t *frameState) inverseTransform2D(txSz int) {
 		}
 		if rect {
 			for j := 0; j < w; j++ {
-				x.T[j] = round2(x.T[j]*2896, 12)
+				x.T[j] = int(round2w(int64(x.T[j])*2896, 12))
 			}
 		}
 		switch {
@@ -544,12 +544,12 @@ func (t *frameState) reconstruct(plane, x, y, txSz int) {
 			if useQm {
 				q = round2(q*int(qm[i*tw+j]), 5)
 			}
-			v := int(t.quant[i*tw+j]) * q
-			neg := v < 0
+			v64 := int64(t.quant[i*tw+j]) * int64(q)
+			neg := v64 < 0
 			if neg {
-				v = -v
+				v64 = -v64
 			}
-			v = (v & 0xFFFFFF) / dqDenom
+			v := int(v64&0xFFFFFF) / dqDenom
 			if neg {
 				v = -v
 			}

@@ -251,11 +251,11 @@ func (t *frameState) mvScaling(plane int, rd refDims, x, y int, m mv) (startX, s
 	const halfSample = 1 << (subpelBits - 1)
 	origX := (x << subpelBits) + ((2 * m[1]) >> subX) + halfSample
 	origY := (y << subpelBits) + ((2 * m[0]) >> subY) + halfSample
-	baseX := origX*xScale - (halfSample << refScaleShift)
-	baseY := origY*yScale - (halfSample << refScaleShift)
+	baseX := int64(origX)*int64(xScale) - (halfSample << refScaleShift)
+	baseY := int64(origY)*int64(yScale) - (halfSample << refScaleShift)
 	const off = (1 << (scaleSubpelBits - subpelBits)) / 2
-	startX = round2Signed(baseX, refScaleShift+subpelBits-scaleSubpelBits) + off
-	startY = round2Signed(baseY, refScaleShift+subpelBits-scaleSubpelBits) + off
+	startX = int(round2Signedw(baseX, refScaleShift+subpelBits-scaleSubpelBits)) + off
+	startY = int(round2Signedw(baseY, refScaleShift+subpelBits-scaleSubpelBits)) + off
 	stepX = round2Signed(xScale, refScaleShift-scaleSubpelBits)
 	stepY = round2Signed(yScale, refScaleShift-scaleSubpelBits)
 	return
@@ -335,15 +335,16 @@ func (t *frameState) blockWarp(params *[6]int, rd refDims, plane, x, y, i8, j8, 
 	lastY := min(((rd.frameHeight+subY)>>subY)-1, len(ref.pix)/ref.stride-1)
 	srcX := (x + j8*8 + 4) << subX
 	srcY := (y + i8*8 + 4) << subY
-	dstX := params[2]*srcX + params[3]*srcY + params[0]
-	dstY := params[4]*srcX + params[5]*srcY + params[1]
+	sx64, sy64 := int64(srcX), int64(srcY)
+	dstX := int64(params[2])*sx64 + int64(params[3])*sy64 + int64(params[0])
+	dstY := int64(params[4])*sx64 + int64(params[5])*sy64 + int64(params[1])
 	_, alpha, beta, gamma, delta := setupShear(params)
 	x4 := dstX >> subX
 	y4 := dstY >> subY
-	ix4 := x4 >> warpedmodelPrecBits
-	sx4 := x4 & (1<<warpedmodelPrecBits - 1)
-	iy4 := y4 >> warpedmodelPrecBits
-	sy4 := y4 & (1<<warpedmodelPrecBits - 1)
+	ix4 := int(x4 >> warpedmodelPrecBits)
+	sx4 := int(x4 & (1<<warpedmodelPrecBits - 1))
+	iy4 := int(y4 >> warpedmodelPrecBits)
+	sy4 := int(y4 & (1<<warpedmodelPrecBits - 1))
 	var im [15][8]int
 	for i1 := -7; i1 < 8; i1++ {
 		row := ref.pix[clip3(0, lastY, iy4+i1)*ref.stride:]
@@ -376,29 +377,46 @@ func (t *frameState) blockWarp(params *[6]int, rd refDims, plane, x, y, i8, j8, 
 func setupShear(wp *[6]int) (valid bool, alpha, beta, gamma, delta int) {
 	alpha0 := clip3(-32768, 32767, wp[2]-(1<<warpedmodelPrecBits))
 	beta0 := clip3(-32768, 32767, wp[3])
-	divShift, divFactor := resolveDivisor(wp[2])
-	v := wp[4] << warpedmodelPrecBits
-	gamma0 := clip3(-32768, 32767, round2Signed(v*divFactor, uint(divShift)))
-	w := wp[3] * wp[4]
-	delta0 := clip3(-32768, 32767, wp[5]-round2Signed(w*divFactor, uint(divShift))-(1<<warpedmodelPrecBits))
-	r := func(v int) int { return round2Signed(v, warpParamReduceBits) << warpParamReduceBits }
-	alpha, beta, gamma, delta = r(alpha0), r(beta0), r(gamma0), r(delta0)
+	divShift, divFactor := resolveDivisor(int64(wp[2]))
+	v := int64(wp[4]) << warpedmodelPrecBits
+	gamma0 := clip64(-32768, 32767, round2Signedw(v*divFactor, uint(divShift)))
+	w := int64(wp[3]) * int64(wp[4])
+	delta0 := clip64(-32768, 32767, int64(wp[5])-round2Signedw(w*divFactor, uint(divShift))-(1<<warpedmodelPrecBits))
+	r := func(v int64) int { return int(round2Signedw(v, warpParamReduceBits)) << warpParamReduceBits }
+	alpha, beta, gamma, delta = r(int64(alpha0)), r(int64(beta0)), r(gamma0), r(delta0)
 	valid = 4*abs(alpha)+7*abs(beta) < 1<<warpedmodelPrecBits && 4*abs(gamma)+4*abs(delta) < 1<<warpedmodelPrecBits
 	return
 }
 
+func clip64(lo, hi, x int64) int64 {
+	if x < lo {
+		return lo
+	}
+	if x > hi {
+		return hi
+	}
+	return x
+}
+
 // resolveDivisor is the resolve divisor process (7.11.3.7).
-func resolveDivisor(d int) (divShift, divFactor int) {
-	n := floorLog2(abs(d))
-	e := abs(d) - 1<<n
-	var f int
+func resolveDivisor(d int64) (divShift int, divFactor int64) {
+	ad := d
+	if ad < 0 {
+		ad = -ad
+	}
+	n := 0
+	for ad>>(n+1) != 0 {
+		n++
+	}
+	e := ad - 1<<n
+	var f int64
 	if n > divLutBits {
-		f = round2(e, uint(n-divLutBits))
+		f = round2w(e, uint(n-divLutBits))
 	} else {
 		f = e << (divLutBits - n)
 	}
 	divShift = n + divLutPrecBits
-	divFactor = int(divLut[f])
+	divFactor = int64(divLut[f])
 	if d < 0 {
 		divFactor = -divFactor
 	}
@@ -409,13 +427,13 @@ func resolveDivisor(d int) (divShift, divFactor int) {
 func (t *frameState) warpEstimation() {
 	p := t.pred
 	s := &t.inter
-	var A [2][2]int
-	var Bx, By [2]int
+	var A [2][2]int64
+	var Bx, By [2]int64
 	midY := t.miRow*4 + t.bh4*2 - 1
 	midX := t.miCol*4 + t.bw4*2 - 1
 	suy, sux := midY*8, midX*8
 	duy, dux := suy+t.mvv[0][0], sux+t.mvv[0][1]
-	ls := func(a, b int) int { return ((a * b) >> 2) + (a + b) }
+	ls := func(a, b int) int64 { return int64((a*b)>>2) + int64(a+b) }
 	for i := 0; i < s.numSamples; i++ {
 		c := &s.candList[i]
 		sy, sx := c[0]-suy, c[1]-sux
@@ -441,23 +459,24 @@ func (t *frameState) warpEstimation() {
 		divFactor <<= -divShift
 		divShift = 0
 	}
-	nondiag := func(v int) int {
-		return clip3(-warpedmodelNondiagaffineClamp+1, warpedmodelNondiagaffineClamp-1, round2Signed(v*divFactor, uint(divShift)))
+	nondiag := func(v int64) int {
+		return int(clip64(-warpedmodelNondiagaffineClamp+1, warpedmodelNondiagaffineClamp-1, round2Signedw(v*divFactor, uint(divShift))))
 	}
-	diag := func(v int) int {
-		return clip3(1<<warpedmodelPrecBits-warpedmodelNondiagaffineClamp+1, 1<<warpedmodelPrecBits+warpedmodelNondiagaffineClamp-1,
-			round2Signed(v*divFactor, uint(divShift)))
+	diag := func(v int64) int {
+		return int(clip64(1<<warpedmodelPrecBits-warpedmodelNondiagaffineClamp+1, 1<<warpedmodelPrecBits+warpedmodelNondiagaffineClamp-1,
+			round2Signedw(v*divFactor, uint(divShift))))
 	}
 	lw := &p.localWarpParams
 	lw[2] = diag(A[1][1]*Bx[0] - A[0][1]*Bx[1])
 	lw[3] = nondiag(-A[0][1]*Bx[0] + A[0][0]*Bx[1])
 	lw[4] = nondiag(A[1][1]*By[0] - A[0][1]*By[1])
 	lw[5] = diag(-A[0][1]*By[0] + A[0][0]*By[1])
-	mvx, mvy := t.mvv[0][1], t.mvv[0][0]
-	vx := mvx*(1<<(warpedmodelPrecBits-3)) - (midX*(lw[2]-(1<<warpedmodelPrecBits)) + midY*lw[3])
-	vy := mvy*(1<<(warpedmodelPrecBits-3)) - (midX*lw[4] + midY*(lw[5]-(1<<warpedmodelPrecBits)))
-	lw[0] = clip3(-warpedmodelTransClamp, warpedmodelTransClamp-1, vx)
-	lw[1] = clip3(-warpedmodelTransClamp, warpedmodelTransClamp-1, vy)
+	mvx, mvy := int64(t.mvv[0][1]), int64(t.mvv[0][0])
+	mx, my := int64(midX), int64(midY)
+	vx := mvx*(1<<(warpedmodelPrecBits-3)) - (mx*int64(lw[2]-(1<<warpedmodelPrecBits)) + my*int64(lw[3]))
+	vy := mvy*(1<<(warpedmodelPrecBits-3)) - (mx*int64(lw[4]) + my*int64(lw[5]-(1<<warpedmodelPrecBits)))
+	lw[0] = int(clip64(-warpedmodelTransClamp, warpedmodelTransClamp-1, vx))
+	lw[1] = int(clip64(-warpedmodelTransClamp, warpedmodelTransClamp-1, vy))
 }
 
 // overlappedMotionCompensation is the overlapped motion compensation

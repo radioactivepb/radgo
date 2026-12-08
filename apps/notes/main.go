@@ -14,16 +14,13 @@ import (
 	"flag"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
 	"git.radon.win/radon/radlib-go/app/instance"
 	"git.radon.win/radon/radlib-go/sys/fswatch"
 	"git.radon.win/radon/radlib-go/sys/notify"
-	"git.radon.win/radon/radlib-go/sys/portal"
 	"git.radon.win/radon/radlib-go/sys/tray"
 	"git.radon.win/radon/radui-go/apps/notes/internal/brand"
 	"git.radon.win/radon/radui-go/widget"
@@ -202,26 +199,6 @@ func absPaths(ps []string) []string {
 		out = append(out, p)
 	}
 	return out
-}
-
-// openURL shows a link in the desktop's browser: the XDG portal on
-// Linux, open(1) on macOS.
-func openURL(u string) {
-	go func() {
-		if runtime.GOOS == "darwin" {
-			exec.Command("open", u).Run()
-			return
-		}
-		if p, err := portal.Open(); err == nil {
-			defer p.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if p.OpenURI(ctx, "", u, false) == nil {
-				return
-			}
-		}
-		exec.Command("xdg-open", u).Run()
-	}()
 }
 
 const welcome = `# Welcome to Notes

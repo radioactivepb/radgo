@@ -653,7 +653,7 @@ Open:
   time that block changes, and styling every line of a 3600 line note
   takes 4.6 s. Needs the radlib speed-up, and a size cap or background
   highlighting in syntax.CodeBlocks meanwhile.
-- apps/notes does not build for windows (sys/portal has no windows
+- apps/notes builds for windows since 2026-12-08 (was: sys/portal has no windows
   file). Windows is out of scope for now; noted only.
 - gfx/pdfcanvas has no Example. widget still has about 108 undocumented
   Measure/Arrange/Paint/Event methods for the docs pass.

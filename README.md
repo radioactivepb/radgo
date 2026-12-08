@@ -269,6 +269,16 @@ p.OnLink = func(target any) { openURL(target.(string)) }
 p.Selectable = true
 ```
 
+A `List` with `Reorderable` set lets the user drag rows (or the whole
+selection) to another place, scrolling at the edges, or move them with
+Alt+Up and Alt+Down. The application owns the data, so the list reports
+the move and `MoveRows` applies it to a slice:
+
+```go
+list.Reorderable = true
+list.OnMove = func(rows []int, to int) { widget.MoveRows(items, rows, to) }
+```
+
 ### Customising
 
 Built-in widgets have no private hooks: a custom widget embeds `Base`

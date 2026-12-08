@@ -322,7 +322,7 @@ Widgets (cloud thread), in order:
 - [x] `text.LayoutRich`, `RichText`, theme italics.
 - [ ] Markdown view on radlib-go `doc/markdown` (the document-formats
   thread is writing the parser; it will message when it lands).
-- [ ] Drag-to-reorder lists.
+- [x] Reorderable lists (`List.Reorderable`, `OnMove`, `MoveRows`).
 - [ ] Other common widgets real apps need.
 - [ ] A small real app on radui-go and radlib-go.
 - [ ] GPU renderer behind `gfx.Canvas` (after the app).

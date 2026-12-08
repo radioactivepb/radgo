@@ -176,7 +176,16 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		mk("docs", mk("README.md"), mk("PLAN.md")),
 		mk("go.mod"),
 	}, func(n *node) []*node { return n.kids }, func(n *node) string { return n.name })
-	listsPage := widget.Row(widget.Grow(list, 1), widget.Grow(tree, 1)).WithPadding(widget.Pad(16))
+	// A short list the user can reorder by dragging or Alt+Up/Down.
+	tasks := []string{"Write the plan", "Build the widgets", "Make the app", "Review", "Ship"}
+	reorder := widget.NewList(len(tasks), func(i int) string { return fmt.Sprintf("%d. %s", i+1, tasks[i]) })
+	reorder.Reorderable = true
+	reorder.Multi = true
+	reorder.OnMove = func(rows []int, to int) {
+		widget.MoveRows(tasks, rows, to)
+		say("Order: " + strings.Join(tasks, ", "))
+	}
+	listsPage := widget.Row(widget.Grow(list, 1), widget.Grow(tree, 1), widget.Grow(reorder, 1)).WithPadding(widget.Pad(16))
 
 	// Data page: a sortable table beside a form, in a split view.
 	type file struct {

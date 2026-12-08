@@ -3,6 +3,7 @@ package widget
 import (
 	"math"
 	"sort"
+	"time"
 
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/text"
@@ -24,6 +25,12 @@ type RowState struct {
 // Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift
 // extends a multiple selection and Ctrl (Command) + Space toggles a
 // row; Enter activates.
+//
+// With Reorderable set, rows can be dragged to another place (all the
+// selected rows when a selected row is dragged), or moved with Alt+Up
+// and Alt+Down. The list does not own the data: it calls OnMove, the
+// application moves its rows (MoveRows does it for a slice), and the
+// list selects the rows at their new place.
 type List struct {
 	Base
 	s     scrollState
@@ -43,6 +50,13 @@ type List struct {
 	// double click or Enter.
 	OnSelect   func()
 	OnActivate func(i int)
+	// Reorderable lets the user move rows; see OnMove.
+	Reorderable bool
+	// OnMove is called when the user moves rows: rows are the indices
+	// moved, in order, and to is the gap they go to, from 0 (before the
+	// first row) to Count() (after the last), in indices from before
+	// the move. Apply it with MoveRows.
+	OnMove func(rows []int, to int)
 
 	selected  map[int]bool
 	cursor    int
@@ -52,11 +66,20 @@ type List struct {
 	spare     []Widget
 	textCache map[int]*text.Layout
 	table     *Table // the table whose rows these are, if any
+
+	// dragging rows to reorder them
+	pressRow  int     // row pressed, or -1
+	pressY    float64 // where, in content coordinates
+	pressMods window.Mods
+	dragging  bool
+	dragGap   int // the gap the rows would go to
+	dragPos   gfx.Point
+	stopAuto  func()
 }
 
 // NewList returns a list of n rows labeled by label.
 func NewList(n int, label func(i int) string) *List {
-	l := &List{count: n, Text: label, selected: map[int]bool{}, hoverRow: -1, rows: map[int]Widget{}}
+	l := &List{count: n, Text: label, selected: map[int]bool{}, hoverRow: -1, rows: map[int]Widget{}, pressRow: -1}
 	l.s.owner = &l.Base
 	l.s.area = func() gfx.Rect { return fieldScrollArea(&l.Base) }
 	l.s.v = true
@@ -247,6 +270,8 @@ func (l *List) Paint(p *Painter) {
 		st := RowState{Selected: l.selected[i], Hovered: i == l.hoverRow, Cursor: focused && i == l.cursor}
 		row := r.Inset(1)
 		switch {
+		case st.Selected && l.dragging:
+			p.FillRound(row, 3, Mix(t.Selection, t.Field, 0.65))
 		case st.Selected && focused:
 			p.FillRound(row, 3, t.Selection)
 		case st.Selected:
@@ -288,6 +313,13 @@ func (l *List) layoutRow(face *text.Face, i int) *text.Layout {
 }
 
 func (l *List) PaintOver(p *Painter) {
+	if l.dragging {
+		t := p.Theme
+		y := float64(l.dragGap)*l.rowH() - l.s.off.Y
+		y = clamp(y, 1, l.rect.H-1)
+		p.Fill(gfx.Rect{X: 4, Y: y - 1, W: l.rect.W - 8, H: 2}, t.Accent)
+		p.FillCircle(5, y, 3, t.Accent)
+	}
 	l.s.paintBars(p)
 	p.StrokeRound(l.Bounds(), p.Theme.Radius, 1, p.Theme.Border)
 }
@@ -340,6 +372,10 @@ func (l *List) Event(e Event) bool {
 		}
 		switch e.Kind {
 		case PointerMove, PointerEnter:
+			if l.pressed && l.pressRow >= 0 {
+				l.dragTo(e.Pos)
+				return true
+			}
 			if i := l.rowAt(e.Pos); i != l.hoverRow {
 				l.hoverRow = i
 				l.Invalidate()
@@ -352,7 +388,14 @@ func (l *List) Event(e Event) bool {
 			if i < 0 {
 				return true
 			}
-			if e.Button == window.ButtonLeft || !l.selected[i] {
+			l.pressRow, l.pressY, l.pressMods = -1, e.Pos.Y+l.s.off.Y, e.Mods
+			if e.Button == window.ButtonLeft && l.Reorderable {
+				l.pressRow = i
+			}
+			// A press on a row of a multiple selection may start a drag
+			// of all of them, so it picks only on release.
+			deferPick := l.Reorderable && l.selected[i] && len(l.selected) > 1 && e.Mods&(window.ModShift|ModCommand) == 0
+			if (e.Button == window.ButtonLeft || !l.selected[i]) && !deferPick {
 				l.pick(i, e.Mods, e.Mods.Has(ModCommand))
 			}
 			if e.Clicks == 2 && e.Button == window.ButtonLeft && l.OnActivate != nil {
@@ -360,13 +403,30 @@ func (l *List) Event(e Event) bool {
 			}
 			return true
 		case PointerUp:
+			if l.dragging {
+				l.finishDrag(true)
+			} else if l.pressRow >= 0 && l.selected[l.pressRow] && len(l.selected) > 1 && l.pressMods&(window.ModShift|ModCommand) == 0 {
+				l.pick(l.pressRow, 0, false)
+			}
+			l.pressRow = -1
 			return true
+		case PointerCancel:
+			l.finishDrag(false)
+			l.pressRow = -1
 		}
 	case *KeyEvent:
 		if !e.Pressed || l.count == 0 {
 			return false
 		}
 		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+		if l.dragging && e.Key == window.KeyEscape {
+			l.finishDrag(false)
+			return true
+		}
+		if l.Reorderable && m == window.ModAlt && (e.Key == window.KeyUp || e.Key == window.KeyDown) {
+			l.moveSelection(e.Key == window.KeyDown)
+			return true
+		}
 		page := max(1, int(l.rect.H/l.rowH())-1)
 		next := -1
 		switch e.Key {
@@ -419,4 +479,168 @@ func (l *List) Event(e Event) bool {
 		l.Invalidate()
 	}
 	return false
+}
+
+// moved returns the rows a drag or Alt+arrow moves: the selection when
+// it holds row i, else row i alone.
+func (l *List) moved(i int) []int {
+	if l.selected[i] {
+		return l.Selected()
+	}
+	return []int{i}
+}
+
+// dragTo follows the pointer during a reorder drag.
+func (l *List) dragTo(pos gfx.Point) {
+	if !l.dragging {
+		if math.Abs(pos.Y+l.s.off.Y-l.pressY) < 5 {
+			return
+		}
+		l.dragging = true
+		if !l.selected[l.pressRow] {
+			l.pick(l.pressRow, 0, false)
+		}
+	}
+	l.dragPos = pos
+	h := l.rowH()
+	gap := int(math.Round((pos.Y + l.s.off.Y) / h))
+	gap = max(0, min(gap, l.count))
+	if gap != l.dragGap {
+		l.dragGap = gap
+	}
+	l.Invalidate()
+	// Scroll when the pointer is near or past the top or bottom edge.
+	edge := h
+	if (pos.Y < edge || pos.Y > l.rect.H-edge) && l.stopAuto == nil && l.Root() != nil {
+		last := time.Time{}
+		l.stopAuto = l.Root().Animate(func(now time.Time) bool {
+			if !l.dragging {
+				l.stopAuto = nil
+				return false
+			}
+			dt := 0.016
+			if !last.IsZero() {
+				dt = min(now.Sub(last).Seconds(), 0.1)
+			}
+			last = now
+			p := l.dragPos
+			var v float64
+			switch {
+			case p.Y < edge:
+				v = -(edge - p.Y) * 12
+			case p.Y > l.rect.H-edge:
+				v = (p.Y - (l.rect.H - edge)) * 12
+			default:
+				l.stopAuto = nil
+				return false
+			}
+			l.s.setOffset(gfx.Point{X: l.s.off.X, Y: l.s.off.Y + v*dt})
+			l.syncRows()
+			gap := int(math.Round((p.Y + l.s.off.Y) / h))
+			l.dragGap = max(0, min(gap, l.count))
+			l.Invalidate()
+			return true
+		})
+	}
+}
+
+// finishDrag ends a reorder drag, moving the rows if apply is set and
+// the gap is outside the dragged block.
+func (l *List) finishDrag(apply bool) {
+	if !l.dragging {
+		return
+	}
+	l.dragging = false
+	if l.stopAuto != nil {
+		l.stopAuto()
+		l.stopAuto = nil
+	}
+	l.Invalidate()
+	if apply && l.pressRow >= 0 {
+		l.move(l.moved(l.pressRow), l.dragGap)
+	}
+}
+
+// moveSelection moves the selected rows (or the cursor row) up or down
+// by one.
+func (l *List) moveSelection(down bool) {
+	rows := l.moved(l.cursor)
+	if len(rows) == 0 {
+		return
+	}
+	to := rows[0] - 1
+	if down {
+		to = rows[len(rows)-1] + 2
+	}
+	if to < 0 || to > l.count {
+		return
+	}
+	l.move(rows, to)
+}
+
+// move reports a move to the application and selects the rows at their
+// new place.
+func (l *List) move(rows []int, to int) {
+	if len(rows) == 0 {
+		return
+	}
+	// A gap inside or at the edges of a contiguous block moves nothing.
+	if rows[len(rows)-1]-rows[0] == len(rows)-1 && to >= rows[0] && to <= rows[len(rows)-1]+1 {
+		return
+	}
+	if l.OnMove != nil {
+		l.OnMove(rows, to)
+	}
+	before := 0
+	for _, r := range rows {
+		if r < to {
+			before++
+		}
+	}
+	start := to - before
+	clear(l.selected)
+	for k := range rows {
+		l.selected[start+k] = true
+	}
+	l.cursor, l.anchor = start, start
+	l.ScrollToRow(start)
+	l.Refresh()
+	l.notify()
+}
+
+// MoveRows applies a List move to s: the elements at rows (sorted,
+// distinct indices) go, in order, to the gap before the element that
+// was at index to (len(s) for the end). It reorders s in place and
+// returns it.
+//
+//	list.OnMove = func(rows []int, to int) { widget.MoveRows(items, rows, to) }
+func MoveRows[T any](s []T, rows []int, to int) []T {
+	if len(rows) == 0 {
+		return s
+	}
+	in := make(map[int]bool, len(rows))
+	moved := make([]T, 0, len(rows))
+	for _, r := range rows {
+		if r >= 0 && r < len(s) && !in[r] {
+			in[r] = true
+			moved = append(moved, s[r])
+		}
+	}
+	rest := make([]T, 0, len(s)-len(moved))
+	at := 0
+	for i, v := range s {
+		if i == to {
+			at = len(rest)
+		}
+		if !in[i] {
+			rest = append(rest, v)
+		}
+	}
+	if to >= len(s) {
+		at = len(rest)
+	}
+	n := copy(s, rest[:at])
+	n += copy(s[n:], moved)
+	copy(s[n:], rest[at:])
+	return s
 }

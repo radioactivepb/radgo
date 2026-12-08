@@ -194,29 +194,42 @@ func TestCFFFontMatrixNearIdentity(t *testing.T) {
 // contains itself, a component outside the font and a cut-off record.
 // The golden outlines come from HarfBuzz (gen_composite.py).
 func TestCompositeGolden(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("testdata", "composite.golden.json"))
+	checkOutlineGolden(t, "composite.ttf", "composite.golden.json")
+}
+
+// testdata/seac.otf has CFF glyphs that use endchar as seac (an accented
+// character made of two Standard Encoding glyphs) and dotsection. The
+// golden outlines come from HarfBuzz (gen_seac.py); where HarfBuzz draws
+// nothing, an error is fine too.
+func TestSeacGolden(t *testing.T) {
+	checkOutlineGolden(t, "seac.otf", "seac.golden.json")
+}
+
+func checkOutlineGolden(t *testing.T, font, golden string) {
+	b, err := os.ReadFile(filepath.Join("testdata", golden))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var golden map[string]struct {
+	var want map[string]struct {
 		GID    int       `json:"gid"`
 		Area   float64   `json:"area"`
 		Bounds []float32 `json:"bounds"`
 	}
-	if err := json.Unmarshal(b, &golden); err != nil {
+	if err := json.Unmarshal(b, &want); err != nil {
 		t.Fatal(err)
 	}
-	f := loadFont(t, "composite.ttf", 0)
+	f := loadFont(t, font, 0)
 	var o Outline
-	for name, g := range golden {
-		if err := f.LoadGlyph(GlyphID(g.GID), &o); err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
+	for name, g := range want {
+		err := f.LoadGlyph(GlyphID(g.GID), &o)
 		if g.Bounds == nil {
 			if len(o.Segments) != 0 {
 				t.Errorf("%s: %d segments, want none", name, len(o.Segments))
 			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
 			continue
 		}
 		x0, y0, x1, y1 := o.Bounds()
@@ -228,3 +241,4 @@ func TestCompositeGolden(t *testing.T) {
 		}
 	}
 }
+

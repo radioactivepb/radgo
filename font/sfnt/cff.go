@@ -3,6 +3,7 @@ package sfnt
 import (
 	"fmt"
 	"math"
+	"sync"
 )
 
 // cffFont holds the parsed parts of a CFF table needed to draw glyphs.
@@ -16,7 +17,13 @@ type cffFont struct {
 	numGlyphs   int
 	scale       float32 // FontMatrix scale to font units; 0 means 1
 	cid         bool    // CID-keyed
-	charset     data    // CID fonts: glyph to CID map
+	charset     data    // custom charset: glyph to SID, or to CID in CID fonts
+	charsetOff  int     // Top DICT charset operand: 0 to 2 name a predefined one
+
+	// std maps StandardEncoding codes to glyphs for seac accents; it is
+	// built on the first seac.
+	stdOnce sync.Once
+	std     [256]uint16
 }
 
 // cffIndex is a CFF INDEX structure.
@@ -220,11 +227,14 @@ func parseCFF(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
 		x, _, err := readIndex(d, poff+so)
 		return x, err
 	}
-	if _, cid := top[1230]; cid {
-		c.cid = true
-		if co, ok := top.int(15, 0); ok && co > 2 {
+	if co, ok := top.int(15, 0); ok {
+		c.charsetOff = co
+		if co > 2 {
 			c.charset = d.from(co)
 		}
+	}
+	if _, cid := top[1230]; cid {
+		c.cid = true
 		fdaOff, ok1 := top.int(1236, 0)
 		fdsOff, ok2 := top.int(1237, 0)
 		if !ok1 || !ok2 {
@@ -275,6 +285,86 @@ func fontMatrixScale(m []float64, unitsPerEm int) float32 {
 		return 0
 	}
 	return float32(s)
+}
+
+// stdEncodingSID maps each code of the Standard Encoding to its standard
+// string ID, 0 for none (CFF specification, appendix B; the same table as
+// HarfBuzz's standard_encoding_to_sid).
+var stdEncodingSID = [256]uint8{
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+	17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+	33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48,
+	49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64,
+	65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80,
+	81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110,
+	0, 111, 112, 113, 114, 0, 115, 116, 117, 118, 119, 120, 121, 122, 0, 123,
+	0, 124, 125, 126, 127, 128, 129, 130, 131, 0, 132, 133, 0, 134, 135, 136,
+	137, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 138, 0, 139, 0, 0, 0, 0, 140, 141, 142, 143, 0, 0, 0, 0,
+	0, 144, 0, 0, 0, 145, 0, 0, 146, 147, 148, 149, 0, 0, 0, 0,
+}
+
+// stdGlyph returns the glyph a seac operand (a Standard Encoding code)
+// names, or 0. As in HarfBuzz, it is the first glyph whose charset entry
+// carries the code's SID; with the predefined ISOAdobe charset glyph IDs
+// are SIDs.
+func (c *cffFont) stdGlyph(code int) int {
+	if code < 0 || code > 255 || stdEncodingSID[code] == 0 {
+		return 0
+	}
+	sid := int(stdEncodingSID[code])
+	if c.charset == nil {
+		if c.charsetOff == 0 && code <= 228 {
+			return sid
+		}
+		return 0
+	}
+	c.stdOnce.Do(func() {
+		var codeOf [256]int // SID (at most 149) to code
+		for code, sid := range stdEncodingSID {
+			if sid != 0 {
+				codeOf[sid] = code
+			}
+		}
+		charsetEach(c.charset, c.numGlyphs, func(g, sid int) {
+			if sid > 0 && sid < len(codeOf) && codeOf[sid] != 0 && c.std[codeOf[sid]] == 0 {
+				c.std[codeOf[sid]] = uint16(g)
+			}
+		})
+	})
+	return int(c.std[code])
+}
+
+// charsetEach calls fn with every glyph from 1 to n-1 that charset cs
+// (format 0, 1 or 2) covers and its SID or CID.
+func charsetEach(cs data, n int, fn func(g, id int)) {
+	switch cs.u8(0) {
+	case 0:
+		for g := 1; g < n && 2*g+1 <= len(cs); g++ {
+			fn(g, int(cs.u16(1+2*(g-1))))
+		}
+	case 1, 2:
+		w := 1
+		if cs.u8(0) == 2 {
+			w = 2
+		}
+		g := 1
+		for p := 1; g < n && p+2+w <= len(cs); p += 2 + w {
+			first, left := int(cs.u16(p)), int(cs.u8(p+2))
+			if w == 2 {
+				left = int(cs.u16(p + 2))
+			}
+			for i := 0; i <= left && g < n; i++ {
+				fn(g, first+i)
+				g++
+			}
+		}
+	}
 }
 
 // cidOf maps a glyph of a CID-keyed font to its CID through the charset
@@ -359,6 +449,8 @@ func subrBias(n int) int {
 
 // t2 runs Type 2 charstrings.
 type t2 struct {
+	c        *cffFont
+	inSeac   bool // drawing the base or accent of a seac
 	o        *Outline
 	gsubrs   cffIndex
 	lsubrs   cffIndex
@@ -377,10 +469,37 @@ func (c *cffFont) load(g int, o *Outline) error {
 	if g >= c.numGlyphs {
 		return ErrNoGlyph
 	}
-	t := &t2{o: o, gsubrs: c.gsubrs, lsubrs: c.localSubrs(g), scale: c.scale}
+	t := &t2{c: c, o: o, gsubrs: c.gsubrs, lsubrs: c.localSubrs(g), scale: c.scale}
 	if err := t.run(c.charStrings.get(g), 0); err != nil && err != errEndChar {
 		o.Segments = o.Segments[:0]
 		return err
+	}
+	return nil
+}
+
+// seac draws the Standard Encoding characters bchar and then achar, the
+// accent moved by (adx, ady): the accented-character form of endchar,
+// from Type 1, that HarfBuzz and FreeType support. The two may not use
+// seac themselves.
+func (t *t2) seac(adx, ady, bchar, achar float32) error {
+	if t.inSeac || !(bchar >= 0 && bchar <= 255 && achar >= 0 && achar <= 255) {
+		return t.err("seac")
+	}
+	base, accent := t.c.stdGlyph(int(bchar)), t.c.stdGlyph(int(achar))
+	if base == 0 || accent == 0 || base >= t.c.numGlyphs || accent >= t.c.numGlyphs {
+		return t.err("seac")
+	}
+	for _, p := range [2]struct {
+		g    int
+		x, y float32
+	}{{base, 0, 0}, {accent, adx, ady}} {
+		sub := &t2{c: t.c, inSeac: true, o: t.o, gsubrs: t.c.gsubrs, lsubrs: t.c.localSubrs(p.g),
+			scale: t.scale, x: p.x, y: p.y, ops: t.ops}
+		err := sub.run(t.c.charStrings.get(p.g), 0)
+		t.ops = sub.ops
+		if err != nil && err != errEndChar {
+			return err
+		}
 	}
 	return nil
 }
@@ -588,6 +707,12 @@ func (t *t2) run(cs data, depth int) error {
 			return nil
 		case 14: // endchar
 			t.width(t.n == 1 || t.n == 5)
+			if t.n >= 4 {
+				s := t.stack[t.n-4 : t.n]
+				if err := t.seac(s[0], s[1], s[2], s[3]); err != nil {
+					return err
+				}
+			}
 			return errEndChar
 		case 12:
 			b1 := cs.u8(i)
@@ -624,6 +749,7 @@ func (t *t2) escape(op uint8) (bool, error) {
 		}
 	}
 	switch op {
+	case 0: // dotsection, a deprecated Type 1 hint: ignored
 	case 35: // flex
 		if err := need(12); err != nil {
 			return true, err

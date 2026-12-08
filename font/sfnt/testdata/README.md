@@ -12,6 +12,7 @@ stays small. Each subset keeps the glyphs needed by `gen_golden.py`.
 | `cantarell-subset.otf` | Cantarell 0.303 | CFF with subroutines | SIL Open Font License 1.1 ([LICENSE-cantarell.txt](LICENSE-cantarell.txt)) |
 | `pair.ttc` | collection of `dejavu-subset.ttf` and `inter-subset.otf` | both | as above |
 | `composite.ttf` | made by `gen_composite.py`: composite glyphs with USE_MY_METRICS, point matching, a self-reference, a component outside the font, a cut-off record | glyf | made for these tests |
+| `seac.otf` | made by `gen_seac.py`: CFF glyphs drawn through seac (endchar with accent operands) and with dotsection | CFF | made for these tests |
 
 The license files are the Debian copyright files for the packaged fonts,
 which carry the full upstream license text.
@@ -24,3 +25,4 @@ test: `python3 -I gen_golden.py`.
 `composite.golden.json` is HarfBuzz's outline of each glyph of
 `composite.ttf` (control bounds and area through `hb_font_draw_glyph`, via
 uharfbuzz): `python3 -I gen_composite.py`.
+`seac.golden.json` is the same for `seac.otf`: `python3 -I gen_seac.py`.

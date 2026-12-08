@@ -120,6 +120,25 @@ type parser struct {
 	budget   int // vertices left
 	units    int // $INSUNITS
 	unitsSet bool
+	seen     map[string]bool // table entries read, by kind and upper-case name
+}
+
+// entry reports whether a table entry is new, and counts it against the
+// vertex budget; the d.Ensure* methods search a slice, which would make a
+// file of many entries quadratic.
+func (p *parser) entry(kind, name string) (bool, error) {
+	if err := p.take(1); err != nil {
+		return false, err
+	}
+	if p.seen == nil {
+		p.seen = map[string]bool{}
+	}
+	k := kind + "\x00" + name
+	if p.seen[k] {
+		return false, nil
+	}
+	p.seen[k] = true
+	return true, nil
 }
 
 func (p *parser) readLine() (string, error) {
@@ -179,9 +198,13 @@ func trim(s string) string {
 	return s
 }
 
-// record reads the groups up to the next group 0.
-func (p *parser) record() ([]pair, error) {
+// record reads the groups up to the next group 0. It keeps them only if
+// keep is set, so that skipped records (blocks, objects, entities this
+// package does not model) cost no memory; a kept record of more than
+// four groups per allowed vertex is too large.
+func (p *parser) record(keep bool) ([]pair, error) {
 	var gs []pair
+	limit := 4*p.o.MaxVertices + 4096
 	for {
 		g, err := p.next()
 		if err == io.EOF {
@@ -193,6 +216,12 @@ func (p *parser) record() ([]pair, error) {
 		if g.code == 0 {
 			p.peeked = &g
 			return gs, nil
+		}
+		if !keep {
+			continue
+		}
+		if len(gs) >= limit {
+			return nil, fmt.Errorf("%w: record near line %d has more than %d groups", ErrTooLarge, p.line, limit)
 		}
 		gs = append(gs, g)
 	}
@@ -215,7 +244,8 @@ func (p *parser) run() error {
 			return &SyntaxError{p.line, fmt.Sprintf("group %d outside a record", g.code)}
 		}
 		kind := strings.TrimSpace(g.val)
-		rec, err := p.record()
+		keep := kind == "SECTION" || section == "TABLES" || (section == "ENTITIES" && modeled(kind))
+		rec, err := p.record(keep)
 		if err != nil {
 			return err
 		}
@@ -363,8 +393,16 @@ func (p *parser) text(v string) string {
 	for i := 0; i < len(v); {
 		if strings.HasPrefix(v[i:], `\U+`) && i+7 <= len(v) {
 			if n, err := strconv.ParseUint(v[i+3:i+7], 16, 32); err == nil {
-				b.WriteRune(rune(n))
 				i += 7
+				if n >= 0xD800 && n < 0xDC00 && strings.HasPrefix(v[i:], `\U+`) && i+7 <= len(v) {
+					// the first half of a surrogate pair, as written for
+					// characters beyond the BMP
+					if lo, err := strconv.ParseUint(v[i+3:i+7], 16, 32); err == nil && lo >= 0xDC00 && lo < 0xE000 {
+						n = 0x10000 + (n-0xD800)<<10 + (lo - 0xDC00)
+						i += 7
+					}
+				}
+				b.WriteRune(rune(n))
 				continue
 			}
 		}
@@ -451,7 +489,11 @@ func (p *parser) table(kind string, rec []pair) error {
 			l.Color = tc
 		}
 		if l.Name != "" {
-			p.d.EnsureLayer(l.Name, l.Color)
+			if ok, err := p.entry("L", l.Name); err != nil {
+				return err
+			} else if ok {
+				p.d.Layers = append(p.d.Layers, l)
+			}
 		}
 	case "LTYPE":
 		var lt drawing.Linetype
@@ -475,7 +517,11 @@ func (p *parser) table(kind string, rec []pair) error {
 		switch strings.ToUpper(lt.Name) {
 		case "", "BYBLOCK", "BYLAYER", "CONTINUOUS":
 		default:
-			p.d.EnsureLinetype(lt)
+			if ok, err := p.entry("T", lt.Name); err != nil {
+				return err
+			} else if ok {
+				p.d.Linetypes = append(p.d.Linetypes, lt)
+			}
 		}
 	case "STYLE":
 		var ts drawing.TextStyle
@@ -504,7 +550,11 @@ func (p *parser) table(kind string, rec []pair) error {
 			}
 		}
 		if ts.Name != "" && !strings.EqualFold(ts.Name, "Standard") {
-			p.d.EnsureTextStyle(ts)
+			if ok, err := p.entry("S", ts.Name); err != nil {
+				return err
+			} else if ok {
+				p.d.TextStyles = append(p.d.TextStyles, ts)
+			}
 		}
 	}
 	return nil
@@ -590,10 +640,17 @@ func (p *parser) fields(rec []pair, want ...int) (map[int]float64, error) {
 	return m, nil
 }
 
-func (p *parser) entity(kind string, rec []pair) error {
+// modeled reports whether kind is an entity type that Read keeps.
+func modeled(kind string) bool {
 	switch kind {
 	case "LINE", "CIRCLE", "ARC", "LWPOLYLINE", "ELLIPSE", "SPLINE", "TEXT", "HATCH":
-	default:
+		return true
+	}
+	return false
+}
+
+func (p *parser) entity(kind string, rec []pair) error {
+	if !modeled(kind) {
 		return nil
 	}
 	if len(p.d.Entities) >= p.o.MaxEntities {

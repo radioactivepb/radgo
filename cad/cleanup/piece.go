@@ -107,27 +107,24 @@ func segmentsForArc(r, sweep, tol float64) int {
 	return max(1, min(int(math.Ceil(sweep/step)), 256))
 }
 
-// circleThrough returns the circle through three points.
+// circleThrough returns the circle through three points. The points are
+// taken relative to a, so the result does not lose digits far from the
+// origin; false means they are collinear (the sine of the angle at a is
+// under 1e-9) or not finite.
 func circleThrough(a, b, c drawing.Point) (drawing.Point, float64, bool) {
-	d := 2 * (a.X*(b.Y-c.Y) + b.X*(c.Y-a.Y) + c.X*(a.Y-b.Y))
-	if math.Abs(d) < 1e-12 {
+	u, v := b.Sub(a), c.Sub(a)
+	u2, v2 := u.Dot(u), v.Dot(v)
+	d := 2 * u.Cross(v)
+	if !(math.Abs(d) > 2e-9*math.Sqrt(u2*v2)) {
 		return drawing.Point{}, 0, false
 	}
-	a2, b2, c2 := a.X*a.X+a.Y*a.Y, b.X*b.X+b.Y*b.Y, c.X*c.X+c.Y*c.Y
-	ux := (a2*(b.Y-c.Y) + b2*(c.Y-a.Y) + c2*(a.Y-b.Y)) / d
-	uy := (a2*(c.X-b.X) + b2*(a.X-c.X) + c2*(b.X-a.X)) / d
-	ctr := drawing.Point{X: ux, Y: uy}
-	return ctr, ctr.Dist(a), true
-}
-
-func normAngle(a float64) float64 {
-	for a <= -math.Pi {
-		a += 2 * math.Pi
+	ux := (v.Y*u2 - u.Y*v2) / d
+	uy := (u.X*v2 - v.X*u2) / d
+	ctr := drawing.Point{X: a.X + ux, Y: a.Y + uy}
+	if !finite(ctr.X, ctr.Y) {
+		return drawing.Point{}, 0, false
 	}
-	for a > math.Pi {
-		a -= 2 * math.Pi
-	}
-	return a
+	return ctr, math.Hypot(ux, uy), true
 }
 
 // arcFromPoints builds an arc piece from P0 to P1 on circle (c, r) passing

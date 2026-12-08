@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
 )
@@ -64,16 +65,30 @@ type Options struct {
 }
 
 // WriteFile writes d to a new file at path, as [Write] does.
+//
+// The drawing is checked before the file is created, so an invalid
+// drawing leaves an existing file alone; a file left incomplete by a
+// failed write is removed.
 func WriteFile(path string, d *drawing.Drawing, opt *Options) error {
+	w, err := newWriter(io.Discard, d, opt)
+	if err != nil {
+		return err
+	}
 	f, err := os.Create(path)
 	if err != nil {
 		return err
 	}
-	if err := Write(f, d, opt); err != nil {
+	w.w = bufio.NewWriterSize(f, 1<<16)
+	if err := w.run(); err != nil {
 		f.Close()
+		os.Remove(path)
 		return err
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		os.Remove(path)
+		return err
+	}
+	return nil
 }
 
 // Write writes d to out as an ASCII DXF file. The file has the header
@@ -84,24 +99,54 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) error {
 // resolves.
 //
 // Write does not modify d. Strings are written as UTF-8 for R2007 and
-// later, and with \U+XXXX escapes for non-ASCII characters before that.
-// Control characters in strings become spaces.
+// later, and with \U+XXXX escapes for non-ASCII characters before that
+// (a surrogate pair for a character beyond U+FFFF). Control characters in
+// strings become spaces, and a TEXT value is cut at 255 characters.
+//
+// The file is valid for every drawing Write accepts: names of layers,
+// linetypes and styles lose the characters DXF forbids (they become
+// underscores), duplicates (names compare without regard to case) and
+// empty names are dropped, and a layer an entity uses that the drawing does
+// not list is added. An entity that names a linetype or text style the
+// drawing does not list is written with the ByLayer linetype or the
+// Standard style. Lineweights become the nearest standard weight. An
+// arc that sweeps 360 degrees or more is written as a circle, and an
+// ellipse with a ratio over 1 with its axes swapped. Entities that have
+// no valid form are left out: polylines with fewer than two vertices,
+// hatches with no loop of three vertices, circles and arcs without a
+// positive radius or a sweep, ellipses with no axis, ratio or sweep,
+// splines whose degree, point count or knots do not fit, and text with no
+// height or no characters.
 //
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a non-finite
 // number, or the error from out.
 func Write(out io.Writer, d *drawing.Drawing, opt *Options) error {
+	w, err := newWriter(out, d, opt)
+	if err != nil {
+		return err
+	}
+	return w.run()
+}
+
+// newWriter validates d and prepares the tables; it writes nothing.
+func newWriter(out io.Writer, d *drawing.Drawing, opt *Options) (*writer, error) {
 	ver := DefaultVersion
 	if opt != nil && opt.Version != "" {
 		ver = opt.Version
 	}
-	if _, err := ParseVersion(string(ver)); err != nil {
-		return err
+	ver, err := ParseVersion(string(ver))
+	if err != nil {
+		return nil, err
+	}
+	if d == nil {
+		return nil, fmt.Errorf("%w: nil drawing", ErrInvalid)
 	}
 	if err := check(d); err != nil {
-		return err
+		return nil, err
 	}
 	w := &writer{w: bufio.NewWriterSize(out, 1<<16), ver: string(ver), d: d, handle: 0x20}
+	w.prepare()
 	// Pre-assign fixed handles for cross references.
 	w.msBlockRecord = w.next()
 	w.psBlockRecord = w.next()
@@ -111,7 +156,12 @@ func Write(out io.Writer, d *drawing.Drawing, opt *Options) error {
 	w.paperLayout = w.next()
 	w.plotStyleDict = w.next()
 	w.plotStyleNorm = w.next()
+	return w, nil
+}
 
+func (w *writer) run() error {
+	// The fixed part of the file uses fewer than 0x80 handles.
+	w.seed = w.handle + 0x80 + w.extra
 	w.header()
 	w.classes()
 	w.tables()
@@ -119,6 +169,9 @@ func Write(out io.Writer, d *drawing.Drawing, opt *Options) error {
 	w.entities()
 	w.objects()
 	w.pair(0, "EOF")
+	if w.err == nil && w.handle >= w.seed {
+		w.err = errors.New("dxf: internal error: handles exceed $HANDSEED")
+	}
 	if w.err != nil {
 		return w.err
 	}
@@ -153,6 +206,11 @@ func check(d *drawing.Drawing) error {
 	}
 	if pts(d.Min, d.Max) {
 		return fmt.Errorf("%w: non-finite extents", ErrInvalid)
+	}
+	for _, lt := range d.Linetypes {
+		if bad(lt.Pattern...) {
+			return fmt.Errorf("%w: linetype %q has a non-finite element", ErrInvalid, lt.Name)
+		}
 	}
 	for i, e := range d.Entities {
 		var nf bool
@@ -194,6 +252,16 @@ type writer struct {
 	err    error
 	d      *drawing.Drawing
 
+	layers   []drawing.Layer
+	layerIdx map[string]int // upper-case name to index in layers
+	ltypes   []drawing.Linetype
+	ltypeIdx map[string]string // upper-case name to name
+	styles   []drawing.TextStyle
+	styleIdx map[string]bool
+	extra    uint64        // handles the file needs besides the fixed ones
+	seed     uint64        // above every handle the file uses
+	lo, hi   drawing.Point // the extents, lo the smaller
+
 	msBlockRecord string
 	psBlockRecord string
 	layoutDict    string
@@ -229,42 +297,202 @@ func (w *writer) pair(code int, v any) {
 	_, w.err = fmt.Fprintf(w.w, "%3d\n%s\n", code, s)
 }
 
+// fmtFloat formats a finite number for a group value: plain decimal where
+// that is short, and the exponent form ("1.5E+300") where it is not, so
+// that no value is rounded to zero or runs to hundreds of digits. A
+// non-finite number, which Write rejects before this, is written as 0.
 func fmtFloat(f float64) string {
+	if f == 0 || math.IsNaN(f) || math.IsInf(f, 0) {
+		return "0.0"
+	}
 	s := strconv.FormatFloat(f, 'f', -1, 64)
 	if len(s) > 18 {
-		s = strconv.FormatFloat(f, 'f', 10, 64)
-		s = strings.TrimRight(s, "0")
+		return strconv.FormatFloat(f, 'E', -1, 64)
 	}
-	if !strings.ContainsAny(s, ".e") {
+	if !strings.Contains(s, ".") {
 		s += ".0"
-	}
-	if strings.HasSuffix(s, ".") {
-		s += "0"
 	}
 	return s
 }
 
-// text encodes a string for the target version: UTF-8 for R2007+, and \U+XXXX
-// escapes for non-ASCII characters in older versions.
-func (w *writer) text(s string) string {
+// Limits on strings in a DXF file: a TEXT value is at most 255
+// characters, and a group value at most 2049 bytes; names are at most 255
+// bytes.
+const (
+	maxTextRunes = 255
+	maxValueLen  = 2049
+	maxNameLen   = 255
+)
+
+// enc encodes s for the target version: UTF-8 for R2007+, and \U+XXXX
+// escapes for non-ASCII characters in older versions. Control characters
+// become spaces. The result has at most maxRunes characters and maxLen
+// bytes, cut between characters (an escape is never cut).
+func (w *writer) enc(s string, maxRunes, maxLen int) string {
+	var b strings.Builder
+	n := 0
+	for _, r := range s {
+		if n == maxRunes {
+			break
+		}
+		if r < 32 || r == 0x7f {
+			r = ' '
+		}
+		var piece string
+		switch {
+		case r < 128 || w.unicode():
+			if r == utf8.RuneError {
+				r = '?'
+			}
+			piece = string(r)
+		case r >= 0x10000: // a surrogate pair, as in UTF-16
+			r -= 0x10000
+			piece = fmt.Sprintf("\\U+%04X\\U+%04X", 0xD800+(r>>10), 0xDC00+(r&0x3FF))
+		default:
+			piece = fmt.Sprintf("\\U+%04X", r)
+		}
+		if b.Len()+len(piece) > maxLen {
+			break
+		}
+		b.WriteString(piece)
+		n++
+	}
+	return b.String()
+}
+
+// text encodes a string value (a TEXT entity's value, a description or a
+// font file name).
+func (w *writer) text(s string) string { return w.enc(s, maxTextRunes, maxValueLen) }
+
+// name encodes a layer, linetype or style name: characters that DXF and
+// AutoCAD do not allow in a name (< > / \ " : ; ? * | = and `) become
+// underscores and surrounding spaces are dropped. It returns "" for a name
+// with nothing left.
+func (w *writer) name(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\r' || r < 32 {
+		switch {
+		case r < 32 || r == 0x7f:
 			return ' '
+		case r == utf8.RuneError:
+			return '_'
+		}
+		if strings.ContainsRune("<>/\\\":;?*|=`", r) {
+			return '_'
 		}
 		return r
 	}, s)
-	if w.unicode() {
-		return s
+	return strings.TrimSpace(w.enc(strings.TrimSpace(s), maxNameLen, maxNameLen))
+}
+
+// Names that DXF predefines in the linetype table.
+func reservedLinetype(upper string) string {
+	switch upper {
+	case "BYBLOCK":
+		return "ByBlock"
+	case "BYLAYER":
+		return "ByLayer"
+	case "CONTINUOUS":
+		return "Continuous"
 	}
-	var b strings.Builder
-	for _, r := range s {
-		if r < 128 {
-			b.WriteRune(r)
-		} else {
-			fmt.Fprintf(&b, "\\U+%04X", r)
+	return ""
+}
+
+// prepare builds the tables the file writes: the table entries given in
+// the drawing, cleaned up (illegal characters, duplicates, empty names),
+// plus an entry for every layer a written entity uses.
+func (w *writer) prepare() {
+	d := w.d
+	w.lo = drawing.Point{X: math.Min(d.Min.X, d.Max.X), Y: math.Min(d.Min.Y, d.Max.Y)}
+	w.hi = drawing.Point{X: math.Max(d.Min.X, d.Max.X), Y: math.Max(d.Min.Y, d.Max.Y)}
+	w.layerIdx = map[string]int{}
+	w.styleIdx = map[string]bool{"STANDARD": true}
+	w.ltypeIdx = map[string]string{}
+	w.addLayer("0", drawing.Color{R: 255, G: 255, B: 255})
+	for _, l := range d.Layers {
+		w.addLayer(l.Name, l.Color)
+	}
+	for _, lt := range d.Linetypes {
+		n := w.name(lt.Name)
+		u := strings.ToUpper(n)
+		if n == "" || reservedLinetype(u) != "" || w.ltypeIdx[u] != "" {
+			continue
 		}
+		w.ltypeIdx[u] = n
+		if len(lt.Pattern) > 12 { // AutoCAD allows 12 elements
+			lt.Pattern = lt.Pattern[:12]
+		}
+		total := 0.0
+		for _, v := range lt.Pattern {
+			total += math.Abs(v)
+		}
+		if total == 0 || math.IsInf(total, 0) {
+			lt.Pattern = nil // a pattern with no length is a solid line
+		}
+		lt.Name = n
+		w.ltypes = append(w.ltypes, lt)
 	}
-	return b.String()
+	for _, s := range d.TextStyles {
+		n := w.name(s.Name)
+		u := strings.ToUpper(n)
+		if n == "" || w.styleIdx[u] {
+			continue
+		}
+		w.styleIdx[u] = true
+		s.Name = n
+		w.styles = append(w.styles, s)
+	}
+	// Each entity uses one handle and each table record one.
+	w.extra = uint64(len(d.Entities)) + 2*uint64(len(w.layers)+len(w.ltypes)+len(w.styles))
+	for _, e := range d.Entities {
+		if !writable(e) {
+			continue
+		}
+		w.addLayer(e.EntityStyle().Layer, drawing.Color{R: 255, G: 255, B: 255})
+	}
+}
+
+func (w *writer) addLayer(raw string, c drawing.Color) {
+	n := w.name(raw)
+	if n == "" {
+		return
+	}
+	u := strings.ToUpper(n)
+	if _, ok := w.layerIdx[u]; ok {
+		return
+	}
+	w.layerIdx[u] = len(w.layers)
+	w.layers = append(w.layers, drawing.Layer{Name: n, Color: c})
+	w.extra += 2
+}
+
+// layer returns the table name for an entity's layer name.
+func (w *writer) layer(raw string) string {
+	if i, ok := w.layerIdx[strings.ToUpper(w.name(raw))]; ok {
+		return w.layers[i].Name
+	}
+	return "0"
+}
+
+// linetype returns the table name for an entity's linetype and whether
+// group 6 is written: a name that is not in the table is written as
+// ByLayer (omitted).
+func (w *writer) linetype(raw string) (string, bool) {
+	u := strings.ToUpper(w.name(raw))
+	if r := reservedLinetype(u); r != "" {
+		return r, r != "ByLayer"
+	}
+	n, ok := w.ltypeIdx[u]
+	return n, ok
+}
+
+// style returns the table name for a TEXT entity's style.
+func (w *writer) style(raw string) string {
+	n := w.name(raw)
+	u := strings.ToUpper(n)
+	if u == "" || u == "STANDARD" || !w.styleIdx[u] {
+		return "Standard"
+	}
+	return n
 }
 
 func (w *writer) point(code int, p drawing.Point) {
@@ -288,15 +516,15 @@ func (w *writer) header() {
 	w.pair(9, "$INSBASE")
 	w.point(10, drawing.Point{})
 	w.pair(9, "$EXTMIN")
-	w.point(10, d.Min)
+	w.point(10, w.lo)
 	w.pair(9, "$EXTMAX")
-	w.point(10, d.Max)
+	w.point(10, w.hi)
 	w.pair(9, "$LIMMIN")
-	w.pair(10, d.Min.X)
-	w.pair(20, d.Min.Y)
+	w.pair(10, w.lo.X)
+	w.pair(20, w.lo.Y)
 	w.pair(9, "$LIMMAX")
-	w.pair(10, d.Max.X)
-	w.pair(20, d.Max.Y)
+	w.pair(10, w.hi.X)
+	w.pair(20, w.hi.Y)
 	w.pair(9, "$LTSCALE")
 	w.pair(40, 1.0)
 	w.pair(9, "$CELTSCALE")
@@ -309,6 +537,22 @@ func (w *writer) header() {
 	w.pair(7, "Standard")
 	w.pair(9, "$CLAYER")
 	w.pair(8, "0")
+	w.pair(9, "$CECOLOR")
+	w.pair(62, 256)
+	w.pair(9, "$CELTYPE")
+	w.pair(6, "ByLayer")
+	w.pair(9, "$CELWEIGHT")
+	w.pair(370, -1)
+	w.pair(9, "$TILEMODE")
+	w.pair(70, 1)
+	w.pair(9, "$LUNITS")
+	w.pair(70, 2)
+	w.pair(9, "$LUPREC")
+	w.pair(70, 4)
+	w.pair(9, "$AUNITS")
+	w.pair(70, 0)
+	w.pair(9, "$AUPREC")
+	w.pair(70, 0)
 	insunits, measurement := 4, 1
 	switch d.Units {
 	case drawing.Inches:
@@ -321,7 +565,7 @@ func (w *writer) header() {
 	w.pair(9, "$MEASUREMENT")
 	w.pair(70, measurement)
 	w.pair(9, "$HANDSEED")
-	w.pair(5, "FFFFFF") // must exceed every handle used in the file
+	w.pair(5, strings.ToUpper(strconv.FormatUint(w.seed, 16))) // above every handle in the file
 	w.pair(0, "ENDSEC")
 }
 
@@ -353,7 +597,6 @@ func (w *writer) recordStart(kind, owner, subclass string) {
 }
 
 func (w *writer) tables() {
-	d := w.d
 	w.pair(0, "SECTION")
 	w.pair(2, "TABLES")
 
@@ -366,7 +609,7 @@ func (w *writer) tables() {
 	w.pair(20, 0.0)
 	w.pair(11, 1.0)
 	w.pair(21, 1.0)
-	ctr := d.Min.Lerp(d.Max, 0.5)
+	ctr := drawing.Point{X: w.lo.X/2 + w.hi.X/2, Y: w.lo.Y/2 + w.hi.Y/2} // no overflow
 	w.pair(12, ctr.X)
 	w.pair(22, ctr.Y)
 	w.pair(13, 0.0)
@@ -381,10 +624,13 @@ func (w *writer) tables() {
 	w.pair(17, 0.0)
 	w.pair(27, 0.0)
 	w.pair(37, 0.0)
-	wd, ht := d.Max.X-d.Min.X, d.Max.Y-d.Min.Y
+	wd, ht := math.Abs(w.hi.X-w.lo.X), math.Abs(w.hi.Y-w.lo.Y)
 	aspect := 1.5
 	viewH := math.Max(ht, wd/aspect) * 1.05
-	if viewH <= 0 {
+	switch {
+	case math.IsInf(viewH, 0):
+		viewH = math.MaxFloat64 / 2
+	case !(viewH > 0):
 		viewH = 100
 	}
 	w.pair(40, viewH)
@@ -405,7 +651,7 @@ func (w *writer) tables() {
 	w.pair(0, "ENDTAB")
 
 	// LTYPE
-	h = w.tableStart("LTYPE", 3+len(d.Linetypes))
+	h = w.tableStart("LTYPE", 3+len(w.ltypes))
 	for _, n := range []string{"ByBlock", "ByLayer", "Continuous"} {
 		w.recordStart("LTYPE", h, "AcDbLinetypeTableRecord")
 		w.pair(2, n)
@@ -415,9 +661,9 @@ func (w *writer) tables() {
 		w.pair(73, 0)
 		w.pair(40, 0.0)
 	}
-	for _, lt := range d.Linetypes {
+	for _, lt := range w.ltypes {
 		w.recordStart("LTYPE", h, "AcDbLinetypeTableRecord")
-		w.pair(2, w.text(lt.Name))
+		w.pair(2, lt.Name)
 		w.pair(70, 0)
 		w.pair(3, w.text(lt.Description))
 		w.pair(72, 65)
@@ -435,20 +681,10 @@ func (w *writer) tables() {
 	w.pair(0, "ENDTAB")
 
 	// LAYER
-	layers := d.Layers
-	has0 := false
-	for _, l := range layers {
-		if l.Name == "0" {
-			has0 = true
-		}
-	}
-	if !has0 {
-		layers = append([]drawing.Layer{{Name: "0", Color: drawing.Color{R: 255, G: 255, B: 255}}}, layers...)
-	}
-	h = w.tableStart("LAYER", len(layers))
-	for _, l := range layers {
+	h = w.tableStart("LAYER", len(w.layers))
+	for _, l := range w.layers {
 		w.recordStart("LAYER", h, "AcDbLayerTableRecord")
-		w.pair(2, w.text(l.Name))
+		w.pair(2, l.Name)
 		w.pair(70, 0)
 		w.pair(62, drawing.NearestACI(l.Color))
 		w.pair(6, "Continuous")
@@ -458,11 +694,11 @@ func (w *writer) tables() {
 	w.pair(0, "ENDTAB")
 
 	// STYLE
-	styles := append([]drawing.TextStyle{{Name: "Standard", FontFile: "arial.ttf"}}, d.TextStyles...)
+	styles := append([]drawing.TextStyle{{Name: "Standard", FontFile: "arial.ttf"}}, w.styles...)
 	h = w.tableStart("STYLE", len(styles))
 	for _, s := range styles {
 		w.recordStart("STYLE", h, "AcDbTextStyleTableRecord")
-		w.pair(2, w.text(s.Name))
+		w.pair(2, s.Name)
 		w.pair(70, 0)
 		w.pair(40, 0.0)
 		w.pair(41, 1.0)
@@ -575,13 +811,9 @@ func (w *writer) entityStart(kind string, st *drawing.Style) {
 	w.pair(5, w.next())
 	w.pair(330, w.msBlockRecord)
 	w.pair(100, "AcDbEntity")
-	layer := st.Layer
-	if layer == "" {
-		layer = "0"
-	}
-	w.pair(8, w.text(layer))
-	if st.Linetype != "" {
-		w.pair(6, w.text(st.Linetype))
+	w.pair(8, w.layer(st.Layer))
+	if lt, ok := w.linetype(st.Linetype); ok {
+		w.pair(6, lt)
 	}
 	aci := st.ACI
 	switch {
@@ -601,6 +833,9 @@ func (w *writer) entities() {
 	w.pair(0, "SECTION")
 	w.pair(2, "ENTITIES")
 	for _, e := range w.d.Entities {
+		if !writable(e) {
+			continue
+		}
 		switch v := e.(type) {
 		case *drawing.Line:
 			w.entityStart("LINE", &v.Style)
@@ -613,6 +848,15 @@ func (w *writer) entities() {
 			w.point(10, v.Center)
 			w.pair(40, v.Radius)
 		case *drawing.Arc:
+			if math.Abs(v.EndAngle-v.StartAngle) >= 360 {
+				// A full turn: an ARC with equal angles is nothing, a
+				// CIRCLE is what was meant.
+				w.entityStart("CIRCLE", &v.Style)
+				w.pair(100, "AcDbCircle")
+				w.point(10, v.Center)
+				w.pair(40, v.Radius)
+				continue
+			}
 			w.entityStart("ARC", &v.Style)
 			w.pair(100, "AcDbCircle")
 			w.point(10, v.Center)
@@ -638,13 +882,14 @@ func (w *writer) entities() {
 				}
 			}
 		case *drawing.Ellipse:
+			major, ratio, p0, p1 := normEllipse(v)
 			w.entityStart("ELLIPSE", &v.Style)
 			w.pair(100, "AcDbEllipse")
 			w.point(10, v.Center)
-			w.point(11, v.MajorAxis)
-			w.pair(40, v.Ratio)
-			w.pair(41, v.StartParam)
-			w.pair(42, v.EndParam)
+			w.point(11, major)
+			w.pair(40, ratio)
+			w.pair(41, p0)
+			w.pair(42, p1)
 		case *drawing.Spline:
 			w.entityStart("SPLINE", &v.Style)
 			w.pair(100, "AcDbSpline")
@@ -677,24 +922,27 @@ func (w *writer) entities() {
 			if v.Rotation != 0 {
 				w.pair(50, normDeg(v.Rotation))
 			}
-			if v.WidthScale != 0 && v.WidthScale != 1 {
+			if v.WidthScale > 0 && v.WidthScale != 1 {
 				w.pair(41, v.WidthScale)
 			}
 			if v.Oblique != 0 {
 				w.pair(51, normDeg(v.Oblique))
 			}
-			style := v.TextStyle
-			if style == "" {
-				style = "Standard"
+			w.pair(7, w.style(v.TextStyle))
+			h, va := int(v.HAlign), int(v.VAlign)
+			if h < 0 || h > 5 {
+				h = 0
 			}
-			w.pair(7, w.text(style))
-			if v.HAlign != drawing.AlignLeft {
-				w.pair(72, int(v.HAlign))
+			if va < 0 || va > 3 {
+				va = 0
+			}
+			if h != 0 || va != 0 { // the alignment point goes with either
+				w.pair(72, h)
 				w.point(11, v.Align)
 			}
 			w.pair(100, "AcDbText")
-			if v.VAlign != 0 {
-				w.pair(73, int(v.VAlign))
+			if va != 0 {
+				w.pair(73, va)
 			}
 		case *drawing.Hatch:
 			w.entityStart("HATCH", &v.Style)
@@ -706,8 +954,9 @@ func (w *writer) entities() {
 			w.pair(2, "SOLID")
 			w.pair(70, 1)
 			w.pair(71, 0)
-			w.pair(91, len(v.Loops))
-			for i, loop := range v.Loops {
+			loops := hatchLoops(v.Loops)
+			w.pair(91, len(loops))
+			for i, loop := range loops {
 				flag := 2 // polyline
 				if i == 0 {
 					flag |= 1 // external
@@ -740,6 +989,89 @@ func (w *writer) entities() {
 	w.pair(0, "ENDSEC")
 }
 
+// writable reports whether e makes a valid entity. The writer leaves out
+// the ones that cannot: polylines with fewer than two vertices, hatches
+// with no usable loop, circles and arcs with no positive radius, arcs
+// that sweep nothing, ellipses and splines that are not well formed, and
+// text with no characters or no height.
+func writable(e drawing.Entity) bool {
+	switch v := e.(type) {
+	case *drawing.Line:
+		return true
+	case *drawing.Circle:
+		return v.Radius > 0
+	case *drawing.Arc:
+		return v.Radius > 0 && (math.Abs(v.EndAngle-v.StartAngle) >= 360 || normDeg(v.StartAngle) != normDeg(v.EndAngle))
+	case *drawing.Polyline:
+		return len(v.Vertices) >= 2
+	case *drawing.Ellipse:
+		_, ratio, p0, p1 := normEllipse(v)
+		return ratio > 0 && p0 != p1
+	case *drawing.Spline:
+		n := len(v.ControlPoints)
+		if v.Degree < 1 || v.Degree > 25 || n < v.Degree+1 || len(v.Knots) != n+v.Degree+1 {
+			return false
+		}
+		for i := 1; i < len(v.Knots); i++ {
+			if v.Knots[i] < v.Knots[i-1] {
+				return false
+			}
+		}
+		return v.Knots[len(v.Knots)-1] > v.Knots[0]
+	case *drawing.Text:
+		return v.Height > 0 && !math.IsInf(v.Height, 0) && strings.TrimSpace(v.Value) != ""
+	case *drawing.Hatch:
+		return len(hatchLoops(v.Loops)) > 0
+	}
+	return false
+}
+
+// hatchLoops returns the loops of a hatch that can bound an area: three
+// or more vertices, or two with a bulge (a circle).
+func hatchLoops(loops [][]drawing.Vertex) [][]drawing.Vertex {
+	var out [][]drawing.Vertex
+	for _, l := range loops {
+		if len(l) >= 3 || (len(l) == 2 && (l[0].Bulge != 0 || l[1].Bulge != 0)) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// normEllipse returns the major axis, ratio and start and end parameters
+// of e as the ELLIPSE entity needs them: ratio at most 1 (a larger one
+// swaps the axes), parameters in [0, 2π), and a full turn as 0 to 2π. A
+// ratio of 0 means the ellipse is not valid.
+func normEllipse(e *drawing.Ellipse) (major drawing.Point, ratio, p0, p1 float64) {
+	major, ratio, p0, p1 = e.MajorAxis, e.Ratio, e.StartParam, e.EndParam
+	if !(ratio >= 1e-10) || (major.X == 0 && major.Y == 0) {
+		return major, 0, 0, 0
+	}
+	if ratio > 1 {
+		// The minor axis is the longer one: make it the major axis, which
+		// moves the parameter by a quarter turn.
+		major = drawing.Point{X: -major.Y * ratio, Y: major.X * ratio}
+		if math.IsInf(major.X, 0) || math.IsInf(major.Y, 0) {
+			return major, 0, 0, 0
+		}
+		ratio = 1 / ratio
+		p0 -= math.Pi / 2
+		p1 -= math.Pi / 2
+	}
+	const turn = 2 * math.Pi
+	if span := p1 - p0; span >= turn || span <= -turn {
+		return major, ratio, 0, turn
+	}
+	p0, p1 = math.Mod(p0, turn), math.Mod(p1, turn)
+	if p0 < 0 {
+		p0 += turn
+	}
+	if p1 < 0 {
+		p1 += turn
+	}
+	return major, ratio, p0, p1
+}
+
 // lineweight returns the group 370 value for st.
 func lineweight(st *drawing.Style) int {
 	switch {
@@ -747,6 +1079,9 @@ func lineweight(st *drawing.Style) int {
 		return 0
 	case st.Lineweight == 0 || st.Lineweight < -3:
 		return -3
+	case st.Lineweight > 0:
+		// Only the standard weights are valid; round to the nearest.
+		return drawing.NearestLineweight(float64(st.Lineweight) / 100)
 	}
 	return st.Lineweight
 }
@@ -830,7 +1165,6 @@ func (w *writer) objects() {
 	w.pair(62, 256)
 	w.pair(6, "BYLAYER")
 
-	d := w.d
 	for _, l := range []struct {
 		h, name, br string
 		flag, tab   int
@@ -871,8 +1205,8 @@ func (w *writer) objects() {
 		w.pair(11, 420.0)
 		w.pair(21, 297.0)
 		w.point(12, drawing.Point{})
-		w.point(14, d.Min)
-		w.point(15, d.Max)
+		w.point(14, w.lo)
+		w.point(15, w.hi)
 		w.pair(146, 0.0)
 		w.point(13, drawing.Point{})
 		w.pair(16, 1.0)

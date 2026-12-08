@@ -153,19 +153,31 @@ func TestReadText(t *testing.T) {
 	}
 }
 
+// ezdxfPython returns the Python interpreter named by DXF_EZDXF ("1"
+// means python3), or skips the test.
+func ezdxfPython(t *testing.T) string {
+	t.Helper()
+	py := os.Getenv("DXF_EZDXF")
+	if py == "" {
+		t.Skip("set DXF_EZDXF=1 (or to a Python with ezdxf) to run the ezdxf audit")
+	}
+	if py == "1" {
+		py = "python3"
+	}
+	return py
+}
+
 // TestEzdxfAudit checks Write's output with ezdxf's auditor. Set
 // DXF_EZDXF=1 with Python 3 and ezdxf installed (pip install ezdxf).
 func TestEzdxfAudit(t *testing.T) {
-	if os.Getenv("DXF_EZDXF") == "" {
-		t.Skip("set DXF_EZDXF=1 to run the ezdxf audit")
-	}
+	py := ezdxfPython(t)
 	dir := t.TempDir()
 	for _, v := range []Version{R2000, R2004, R2007, R2010, R2013, R2018} {
 		p := filepath.Join(dir, string(v)+".dxf")
 		if err := WriteFile(p, sample(), &Options{Version: v}); err != nil {
 			t.Fatal(err)
 		}
-		out, err := exec.Command("python3", "-c", `
+		out, err := exec.Command(py, "-I", "-c", `
 import sys, ezdxf
 doc = ezdxf.readfile(sys.argv[1])
 a = doc.audit()

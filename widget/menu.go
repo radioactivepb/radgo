@@ -8,8 +8,11 @@ import (
 
 // MenuItem is an entry of a menu.
 type MenuItem struct {
-	Label    string
-	Shortcut string // shown at the right, e.g. "Ctrl+S"; does not bind the key
+	Label string
+	// Shortcut is shown at the right, e.g. "Ctrl+S". In a MenuBar it
+	// also binds the key: a press no widget or Root.OnKey used runs
+	// Action (see MenuBar.Shortcut). Context menus only show it.
+	Shortcut string
 	Action   func()
 	Disabled bool
 	// Checked draws a check mark when not nil and true.

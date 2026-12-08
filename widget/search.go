@@ -155,8 +155,9 @@ func (s *SearchField) Cursor() window.Cursor {
 	return window.CursorText
 }
 
-// Event handles the clear button and Escape, then passes the rest to
-// the TextField.
+// Event handles the clear button and passes the rest to the
+// TextField, where OnKey sees each key before Escape and Enter are
+// handled.
 func (s *SearchField) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:

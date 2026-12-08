@@ -165,3 +165,46 @@ func itoa(v int) string {
 	}
 	return itoa(v/10) + string(rune('0'+v%10))
 }
+
+// ParseKey returns the Key whose String is name, ignoring case, so
+// ParseKey(k.String()) gives k back. It also takes a few common
+// spellings: "Esc", "Del", "Ins", "Return", "PgUp", "PgDn", "Plus".
+func ParseKey(name string) (Key, bool) {
+	if name == "" {
+		return KeyUnknown, false
+	}
+	switch asciiLower(name) {
+	case "esc":
+		return KeyEscape, true
+	case "del":
+		return KeyDelete, true
+	case "ins":
+		return KeyInsert, true
+	case "return":
+		return KeyEnter, true
+	case "pgup":
+		return KeyPageUp, true
+	case "pgdn":
+		return KeyPageDown, true
+	case "plus":
+		return KeyEqual, true
+	}
+	l := asciiLower(name)
+	for k := KeyUnknown + 1; k < keyCount; k++ {
+		if asciiLower(k.String()) == l {
+			return k, true
+		}
+	}
+	return KeyUnknown, false
+}
+
+// asciiLower is an ASCII-only strings.ToLower, so keys.go needs no imports.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}

@@ -251,11 +251,22 @@ func spread(parts [][]css.Value, n int) ([][]css.Value, bool) {
 	return out, true
 }
 
+// expandSame gives every longhand the shorthand's value (marker sets
+// marker-start, marker-mid and marker-end alike).
+func expandSame(r *Registry, p *Property, vs []css.Value) ([][]css.Value, bool) {
+	out := make([][]css.Value, len(p.Longhands))
+	for i := range out {
+		out[i] = css.TrimWhitespace(vs)
+	}
+	return out, true
+}
+
 var builtinExpanders map[string]Expander
 
 func init() {
 	builtinExpanders = map[string]Expander{
 		"flex":          expandFlex,
+		"marker":        expandSame,
 		"font":          expandFont,
 		"border-radius": expandBorderRadius,
 		"grid-area":     expandGridLines,

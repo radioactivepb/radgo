@@ -3,6 +3,7 @@ package svg
 import (
 	"image/color"
 	"math"
+	"strconv"
 	"strings"
 
 	"git.radon.win/radon/radlib-go/image/gfx"
@@ -103,6 +104,7 @@ func (c *conv) paint(p *Path, e *Element, s *cascade.Style) {
 	}
 	if paint, ok := c.paintValue(s.Value("stroke"), s, bbox); ok && paint != nil {
 		st := c.strokeStyle(s)
+		scalePathLength(&st, e, p.Data)
 		if st.Width > 0 {
 			p.Stroke = &Stroke{Paint: paint, Opacity: unitValue(s, "stroke-opacity"), StrokeStyle: st}
 		}
@@ -150,6 +152,75 @@ func paintOrder(s *cascade.Style) PaintOrder {
 		}
 	}
 	return FillStrokeMarkers
+}
+
+// scalePathLength scales dashes by the pathLength attribute: the
+// author's length for the path, which dash lengths are measured in.
+func scalePathLength(st *gfx.StrokeStyle, e *Element, data *gfx.Path) {
+	v, ok := e.attr("pathLength")
+	if !ok || len(st.Dash) == 0 {
+		return
+	}
+	pl, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
+	if err != nil || pl < 0 || math.IsInf(pl, 0) || math.IsNaN(pl) {
+		return
+	}
+	if pl == 0 {
+		// An infinite scale: the first dash (or gap) covers the path.
+		if st.Dash[0] > 0 {
+			st.Dash = nil
+		} else {
+			st.Width = 0
+		}
+		return
+	}
+	k := pathLength(data) / pl
+	dash := make([]float64, len(st.Dash))
+	for i, d := range st.Dash {
+		dash[i] = d * k
+	}
+	st.Dash = dash
+	st.DashOffset *= k
+}
+
+// pathLength measures a path, flattening curves.
+func pathLength(p *gfx.Path) float64 {
+	var total float64
+	var cur, start gfx.Point
+	dist := func(a, b gfx.Point) float64 { return math.Hypot(b.X-a.X, b.Y-a.Y) }
+	p.Walk(func(op gfx.PathOp, pts []gfx.Point) {
+		switch op {
+		case gfx.PathMoveTo:
+			cur, start = pts[0], pts[0]
+		case gfx.PathLineTo:
+			total += dist(cur, pts[0])
+			cur = pts[0]
+		case gfx.PathQuadTo, gfx.PathCubicTo:
+			const n = 32
+			prev := cur
+			for i := 1; i <= n; i++ {
+				t := float64(i) / n
+				var q gfx.Point
+				if op == gfx.PathQuadTo {
+					u := 1 - t
+					q = gfx.Point{X: u*u*cur.X + 2*u*t*pts[0].X + t*t*pts[1].X, Y: u*u*cur.Y + 2*u*t*pts[0].Y + t*t*pts[1].Y}
+				} else {
+					u := 1 - t
+					q = gfx.Point{
+						X: u*u*u*cur.X + 3*u*u*t*pts[0].X + 3*u*t*t*pts[1].X + t*t*t*pts[2].X,
+						Y: u*u*u*cur.Y + 3*u*u*t*pts[0].Y + 3*u*t*t*pts[1].Y + t*t*t*pts[2].Y,
+					}
+				}
+				total += dist(prev, q)
+				prev = q
+			}
+			cur = pts[len(pts)-1]
+		case gfx.PathClose:
+			total += dist(cur, start)
+			cur = start
+		}
+	})
+	return total
 }
 
 // strokeStyle resolves the stroke geometry properties.
@@ -292,6 +363,20 @@ func chainAttr(chain []*Element, name string) (string, *Element, bool) {
 	return "", nil, false
 }
 
+// chainTransform finds a transform attribute along an href chain. An
+// invalid value counts as not set, so the next element's applies (as
+// in browsers).
+func chainTransform(chain []*Element, name string) (gfx.Affine, bool) {
+	for _, e := range chain {
+		if v, ok := e.attr(name); ok {
+			if t, ok := ParseTransform(v); ok {
+				return t, true
+			}
+		}
+	}
+	return gfx.Identity, false
+}
+
 // server resolves a paint server for a shape with the given bounding
 // box. ok is false when the server cannot paint it.
 func (c *conv) server(e *Element, bbox gfx.Rect) (Paint, bool) {
@@ -360,15 +445,13 @@ func (c *conv) gradient(e *Element, bbox gfx.Rect) (Paint, bool) {
 		return nil, false
 	}
 	m := gfx.Identity
-	if tv, _, ok := chainAttr(chain, "gradientTransform"); ok {
-		if t, ok := ParseTransform(tv); ok {
-			ref := gfx.Rect{W: 1, H: 1}
-			if !bboxUnits {
-				vp := c.viewport()
-				ref = gfx.Rect{W: vp.W, H: vp.H}
-			}
-			m = c.aroundOrigin(t, c.docStyle(e), ref, false)
+	if t, ok := chainTransform(chain, "gradientTransform"); ok {
+		ref := gfx.Rect{W: 1, H: 1}
+		if !bboxUnits {
+			vp := c.viewport()
+			ref = gfx.Rect{W: vp.W, H: vp.H}
 		}
+		m = c.aroundOrigin(t, c.docStyle(e), ref, false)
 	}
 	if bboxUnits {
 		m = m.Then(gfx.Affine{A: bbox.W, D: bbox.H, E: bbox.X, F: bbox.Y})
@@ -418,7 +501,7 @@ func (c *conv) gradient(e *Element, bbox gfx.Rect) (Paint, bool) {
 		if !bboxUnits {
 			full = c.viewport().W
 		}
-		g := &LinearGradient{ID: e.ID(), Transform: m, Spread: spread, Stops: stops}
+		g := &LinearGradient{ID: e.ID(), Transform: m, Spread: spread, Stops: stops, LinearRGB: ident(s, "color-interpolation") == "linearrgb"}
 		g.X1 = coord("x1", axisX, 0)
 		g.Y1 = coord("y1", axisY, 0)
 		g.X2 = coord("x2", axisX, full)
@@ -433,7 +516,7 @@ func (c *conv) gradient(e *Element, bbox gfx.Rect) (Paint, bool) {
 	if !bboxUnits {
 		half = 0
 	}
-	g := &RadialGradient{ID: e.ID(), Transform: m, Spread: spread, Stops: stops}
+	g := &RadialGradient{ID: e.ID(), Transform: m, Spread: spread, Stops: stops, LinearRGB: ident(s, "color-interpolation") == "linearrgb"}
 	g.CX = coord("cx", axisX, half+(1-boolF(bboxUnits))*vp.W/2)
 	g.CY = coord("cy", axisY, half+(1-boolF(bboxUnits))*vp.H/2)
 	g.R = coord("r", axisOther, half+(1-boolF(bboxUnits))*math.Sqrt((vp.W*vp.W+vp.H*vp.H)/2)/2)
@@ -509,12 +592,9 @@ func (c *conv) pattern(e *Element, bbox gfx.Rect) (Paint, bool) {
 	s := c.docStyle(e)
 	coord := func(name string, ax axis) float64 {
 		v, _, ok := chainAttr(chain, name)
-		if !ok {
-			return 0
-		}
 		vs := css.TrimWhitespace(css.ParseComponentValues(v))
-		if len(vs) != 1 {
-			return 0
+		if !ok || len(vs) != 1 {
+			vs = []css.Value{{Token: css.Token{Type: css.Number}}}
 		}
 		if bboxUnits {
 			f := 0.0
@@ -542,15 +622,13 @@ func (c *conv) pattern(e *Element, bbox gfx.Rect) (Paint, bool) {
 		return nil, false
 	}
 	m := gfx.Identity
-	if tv, _, ok := chainAttr(chain, "patternTransform"); ok {
-		if t, ok := ParseTransform(tv); ok {
-			vp := c.viewport()
-			ref := gfx.Rect{W: vp.W, H: vp.H}
-			if bboxUnits {
-				ref = bbox
-			}
-			m = c.aroundOrigin(t, s, ref, false)
+	if t, ok := chainTransform(chain, "patternTransform"); ok {
+		vp := c.viewport()
+		ref := gfx.Rect{W: vp.W, H: vp.H}
+		if bboxUnits {
+			ref = bbox
 		}
+		m = c.aroundOrigin(t, s, ref, false)
 	}
 	var content *Element
 	for _, p := range chain {
@@ -573,11 +651,9 @@ func (c *conv) pattern(e *Element, bbox gfx.Rect) (Paint, bool) {
 		root.Transform = viewBoxTransform(vb, parseAspect(vbOwner), r.W, r.H).Then(gfx.Translate(r.X, r.Y))
 		c.vp = append(c.vp, vb)
 	} else if contentBBox {
-		root.Transform = gfx.Affine{A: bbox.W, D: bbox.H, E: r.X, F: r.Y}
+		// Content in bounding box units is scaled by the box, with its
+		// origin at the tile's corner.
 		root.Transform = gfx.Scale(bbox.W, bbox.H).Then(gfx.Translate(r.X, r.Y))
-		// Content in bounding box units is placed relative to the
-		// box, not the tile.
-		root.Transform = gfx.Scale(bbox.W, bbox.H).Then(gfx.Translate(bbox.X, bbox.Y))
 	}
 	if content != nil {
 		c.active[e] = true

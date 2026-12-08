@@ -23,12 +23,11 @@
 //
 // # Status
 //
-// Experimental: the renderer passes 1,001 of the 1,815 resvg tests.
-// Structure, shapes, paths, gradients, patterns, clipping, masks,
-// markers and images are in; filters and text are not (see
-// Conformance), and the API may still change. Known problem: every
-// nested group with opacity takes a full-size layer, so a file with
-// thousands of them nested can exhaust memory.
+// Experimental: the renderer passes 1,021 of the 1,815 resvg tests,
+// and most of the other non-filter, non-text cases match Chrome
+// instead. Structure, shapes, paths, gradients, patterns, clipping,
+// masks, markers and images are in; filters and text are not (see
+// Conformance), and the API may still change.
 //
 // # Conformance
 //
@@ -50,8 +49,12 @@
 // tree. Clip paths, masks and patterns referenced again with the same
 // bounding box are shared rather than copied, and a rendering caches
 // their pixels and stops drawing offscreen content (masks, clips,
-// pattern tiles) past 64 times the canvas's pixels, so nested
-// references cannot multiply rendering work either. Reference cycles
+// pattern tiles) past 32 times the canvas's pixels, so nested
+// references cannot multiply rendering work either. Offscreen layers
+// cover only the area a clip, mask or filter lets through; nested
+// opacity-only groups share one layer, and past 16 open canvas-sized
+// layers (at least 2^24 pixels) a group is drawn without its own.
+// Reference cycles
 // are broken, a raster <image> may have at most 2^26 pixels, SVG images
 // nest at most 8 deep, and internal DTD entities are expanded at most 8
 // levels deep and to at most 16 MB.

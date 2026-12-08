@@ -157,6 +157,9 @@ type LinearGradient struct {
 	Transform      gfx.Affine
 	Spread         gfx.Spread
 	Stops          []Stop
+	// LinearRGB interpolates the stops in linear light
+	// (color-interpolation: linearRGB).
+	LinearRGB bool
 }
 
 func (*LinearGradient) isPaint() {}
@@ -170,6 +173,7 @@ type RadialGradient struct {
 	Transform  gfx.Affine
 	Spread     gfx.Spread
 	Stops      []Stop
+	LinearRGB  bool // as in LinearGradient
 }
 
 func (*RadialGradient) isPaint() {}

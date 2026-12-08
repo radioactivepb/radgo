@@ -574,9 +574,9 @@ func (c *conv) shape(e *Element, s *cascade.Style, out *Group) {
 	}
 	g := c.group(e, s)
 	c.markers(e, s, path)
-	if path.Fill != nil || path.Stroke != nil || path.Markers != nil {
-		g.Children = append(g.Children, path)
-	}
+	// A shape that paints nothing still counts toward its ancestors'
+	// bounding boxes.
+	g.Children = append(g.Children, path)
 	if len(g.Children) == 0 {
 		delete(c.pending, g)
 		return

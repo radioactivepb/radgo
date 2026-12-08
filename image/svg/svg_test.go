@@ -181,14 +181,40 @@ func TestNestedReferenceBombs(t *testing.T) {
 	masks2.WriteString(`<rect width="200" height="200" fill="green" mask="url(#m30)"/></svg>`)
 	patterns.WriteString(`<rect width="200" height="200" fill="url(#p30)"/></svg>`)
 	uses.WriteString(`<use xlink:href="#u40"/></svg>`)
-	for name, src := range map[string]string{"masks": masks.String(), "masks2": masks2.String(), "patterns": patterns.String(), "uses": uses.String()} {
+	// Patterns and masks that use each other; nested opacity groups,
+	// alone (collapsed into one layer) and with siblings (live layers
+	// are bounded).
+	var mp, opacity, opacity2 strings.Builder
+	mp.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><pattern id="p0" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="white"/></pattern><mask id="m0"><rect width="200" height="200" fill="white"/></mask>`)
+	for i := 1; i <= 24; i++ {
+		fmt.Fprintf(&mp, `<pattern id="p%d" width="200" height="200" patternUnits="userSpaceOnUse"><rect width="200" height="100" fill="url(#p%d)" mask="url(#m%[2]d)"/><rect y="100" width="200" height="100" fill="url(#p%[2]d)" mask="url(#m%[2]d)"/></pattern>`, i, i-1)
+		fmt.Fprintf(&mp, `<mask id="m%d"><rect width="200" height="100" fill="url(#p%d)" mask="url(#m%[2]d)"/><rect y="100" width="200" height="100" fill="url(#p%[2]d)" mask="url(#m%[2]d)"/></mask>`, i, i-1)
+	}
+	mp.WriteString(`<rect width="200" height="200" fill="url(#p24)" mask="url(#m24)"/></svg>`)
+	opacity.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">`)
+	opacity2.WriteString(opacity.String())
+	for i := 0; i < 3000; i++ {
+		opacity.WriteString(`<g opacity="0.999">`)
+		opacity2.WriteString(`<g opacity="0.999"><rect width="1" height="1"/>`)
+	}
+	opacity.WriteString(`<rect width="200" height="200" fill="green"/>`)
+	opacity2.WriteString(`<rect width="200" height="200" fill="green"/>`)
+	for i := 0; i < 3000; i++ {
+		opacity.WriteString(`</g>`)
+		opacity2.WriteString(`</g>`)
+	}
+	opacity.WriteString(`</svg>`)
+	opacity2.WriteString(`</svg>`)
+	for name, src := range map[string]string{"masks": masks.String(), "masks2": masks2.String(), "patterns": patterns.String(), "uses": uses.String(),
+		"masks+patterns": mp.String(), "opacity": opacity.String(), "opacity+siblings": opacity2.String()} {
 		start := time.Now()
 		doc, err := ParseString(src, &Options{MaxNodes: 20000})
 		if err != nil {
 			t.Fatal(name, err)
 		}
 		doc.Rasterize(200, 200)
-		if d := time.Since(start); d > 5*time.Second {
+		doc.Rasterize(1000, 1000)
+		if d := time.Since(start); d > 10*time.Second {
 			t.Errorf("%s took %v", name, d)
 		}
 	}

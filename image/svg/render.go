@@ -1,6 +1,7 @@
 package svg
 
 import (
+	"image"
 	"math"
 
 	"git.radon.win/radon/radlib-go/image/gfx"
@@ -39,7 +40,7 @@ func RenderNode(cv gfx.Canvas, n Node) {
 // clip paths, patterns and filters each render offscreen, and nested
 // references multiply. Past it, offscreen content is left out.
 const (
-	renderBudget = 64
+	renderBudget = 32
 	maxOffscreen = 1 << 24
 )
 
@@ -48,10 +49,14 @@ const (
 // that a shared reference is rendered once.
 type renderer struct {
 	budget int64
-	masks  map[effectKey]*gfx.Surface
-	clips  map[effectKey]*gfx.Surface
-	tiles  map[effectKey]tileEntry
-	images map[*Image]*gfx.Surface
+	// live counts the pixels of the opacity and blend layers open now;
+	// liveMax bounds it.
+	live, liveMax int64
+	masks         map[effectKey]*gfx.Surface
+	clips         map[effectKey]*gfx.Surface
+	tiles         map[effectKey]tileEntry
+	images        map[*Image]*gfx.Surface
+	free          map[[2]int][][]byte // released pixel buffers by size
 }
 
 // effectKey identifies an offscreen rendering of a mask, clip path or
@@ -73,7 +78,11 @@ func newRenderer(w, h int) *renderer {
 	if b < maxOffscreen {
 		b = maxOffscreen
 	}
-	return &renderer{budget: b, masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[*Image]*gfx.Surface{}}
+	live := int64(w) * int64(h) * 16
+	if live < 1<<24 {
+		live = 1 << 24
+	}
+	return &renderer{budget: b, liveMax: live, masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[*Image]*gfx.Surface{}, free: map[[2]int][][]byte{}}
 }
 
 // alloc returns a new offscreen surface, or nil past the budget.
@@ -84,7 +93,21 @@ func (r *renderer) alloc(w, h int) *gfx.Surface {
 		return nil
 	}
 	r.budget -= n
+	if pool := r.free[[2]int{w, h}]; len(pool) > 0 {
+		pix := pool[len(pool)-1]
+		r.free[[2]int{w, h}] = pool[:len(pool)-1]
+		clear(pix)
+		return gfx.NewSurfaceFrom(pix, w, h, w*4)
+	}
 	return gfx.NewSurface(w, h)
+}
+
+// release returns a surface that is no longer needed, for reuse.
+func (r *renderer) release(s *gfx.Surface) {
+	if s != nil && s.Stride == s.W*4 {
+		k := [2]int{s.W, s.H}
+		r.free[k] = append(r.free[k], s.Pix)
+	}
 }
 
 func (r *renderer) renderNode(cv gfx.Canvas, n Node) {
@@ -99,6 +122,7 @@ func (r *renderer) renderNode(cv gfx.Canvas, n Node) {
 }
 
 func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
+	g = collapse(g)
 	cv.Save()
 	defer cv.Restore()
 	cv.Concat(g.Transform)
@@ -118,40 +142,91 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 			cv.ClipPath(cp)
 			cv.SetTransform(m)
 		}
+		// Layers are as large as the canvas: past the live-layer limit,
+		// draw the content without one (as if the group were opaque).
+		w, h := cv.Size()
+		n := int64(w) * int64(h)
+		if r.live+n > r.liveMax {
+			for _, ch := range g.Children {
+				r.renderNode(cv, ch)
+			}
+			return
+		}
+		r.live += n
 		cv.SaveLayer(g.Opacity, g.BlendMode)
 		for _, ch := range g.Children {
 			r.renderNode(cv, ch)
 		}
 		cv.Restore()
+		r.live -= n
 		return
 	}
-	// Render offscreen, then filter, clip and mask the pixels.
+	// Render offscreen, then filter, clip and mask the pixels. The layer
+	// covers only the device area the clip path, mask and filters let
+	// through.
 	w, h := cv.Size()
 	if w <= 0 || h <= 0 {
 		return
 	}
 	m := cv.Transform()
-	layer := r.alloc(w, h)
+	area := image.Rect(0, 0, w, h)
+	limit := func(rc gfx.Rect, t gfx.Affine) {
+		d := transformRect(rc, t.Then(m))
+		area = area.Intersect(image.Rect(int(math.Floor(d.X)), int(math.Floor(d.Y)), int(math.Ceil(d.X+d.W)), int(math.Ceil(d.Y+d.H))))
+	}
+	for _, f := range g.Filters {
+		limit(f.Rect, gfx.Identity)
+	}
+	if g.Mask != nil {
+		limit(g.Mask.Rect, gfx.Identity)
+	}
+	if g.ClipPath != nil {
+		limit(groupBounds(g.ClipPath.Root), g.ClipPath.Transform)
+	}
+	if area.Empty() {
+		return
+	}
+	lm := m.Then(gfx.Translate(-float64(area.Min.X), -float64(area.Min.Y)))
+	layer := r.alloc(area.Dx(), area.Dy())
 	if layer == nil {
 		return
 	}
-	layer.SetTransform(m)
+	layer.SetTransform(lm)
 	for _, ch := range g.Children {
 		r.renderNode(layer, ch)
 	}
 	for _, f := range g.Filters {
-		r.applyFilter(layer, f, m)
+		r.applyFilter(layer, f, lm)
 	}
 	if g.ClipPath != nil {
-		r.applyClip(layer, g.ClipPath, m)
+		r.applyClip(layer, g.ClipPath, lm)
 	}
 	if g.Mask != nil {
-		r.applyMask(layer, g.Mask, m)
+		r.applyMask(layer, g.Mask, lm)
 	}
 	cv.SetTransform(gfx.Identity)
 	cv.SaveLayer(g.Opacity, g.BlendMode)
-	cv.DrawImage(layer, gfx.Rect{W: float64(w), H: float64(h)})
+	cv.DrawImage(layer, gfx.Rect{X: float64(area.Min.X), Y: float64(area.Min.Y), W: float64(area.Dx()), H: float64(area.Dy())})
 	cv.Restore()
+	r.release(layer)
+}
+
+// collapse merges a group that only has opacity into its single child
+// group: an opacity layer holding one source-over layer is that layer
+// with the opacities multiplied. Deeply nested opacity groups then need
+// one layer, not one each.
+func collapse(g *Group) *Group {
+	for len(g.Children) == 1 && g.BlendMode == gfx.SrcOver && !g.Isolate && g.ClipPath == nil && g.Mask == nil && len(g.Filters) == 0 {
+		ch, ok := g.Children[0].(*Group)
+		if !ok || ch.BlendMode != gfx.SrcOver {
+			break
+		}
+		m := *ch
+		m.Transform = ch.Transform.Then(g.Transform)
+		m.Opacity = ch.Opacity * g.Opacity
+		g = &m
+	}
+	return g
 }
 
 // simpleClip reports whether a clip path is one path that the canvas
@@ -322,13 +397,13 @@ func (r *renderer) draw(cv gfx.Canvas, paint Paint, opacity float64, fn func(gfx
 			return
 		}
 		end := gfx.Point{X: p1.X + gx/g2, Y: p1.Y + gy/g2}
-		fn(gfx.LinearGradient{Start: p1, End: end, Stops: gfxStops(pt.Stops, opacity), Spread: pt.Spread, Unpremultiplied: true})
+		fn(gfx.LinearGradient{Start: p1, End: end, Stops: gfxStops(pt.Stops, opacity, pt.LinearRGB), Spread: pt.Spread, Unpremultiplied: true})
 	case *RadialGradient:
 		t := pt.Transform
 		if sc, ok := similarity(t); ok {
 			c0 := t.Apply(gfx.Point{X: pt.FX, Y: pt.FY})
 			c1 := t.Apply(gfx.Point{X: pt.CX, Y: pt.CY})
-			fn(gfx.RadialGradient{C0: c0, R0: pt.FR * sc, C1: c1, R1: pt.R * sc, Stops: gfxStops(pt.Stops, opacity), Spread: pt.Spread, Unpremultiplied: true})
+			fn(gfx.RadialGradient{C0: c0, R0: pt.FR * sc, C1: c1, R1: pt.R * sc, Stops: gfxStops(pt.Stops, opacity, pt.LinearRGB), Spread: pt.Spread, Unpremultiplied: true})
 			return
 		}
 		// Elliptical: render the gradient into an image in device space
@@ -345,7 +420,7 @@ func (r *renderer) draw(cv gfx.Canvas, paint Paint, opacity float64, fn func(gfx
 			return
 		}
 		full := transformRect(gfx.Rect{W: float64(w), H: float64(h)}, inv)
-		img.FillRect(full, gfx.RadialGradient{C0: gfx.Point{X: pt.FX, Y: pt.FY}, R0: pt.FR, C1: gfx.Point{X: pt.CX, Y: pt.CY}, R1: pt.R, Stops: gfxStops(pt.Stops, opacity), Spread: pt.Spread, Unpremultiplied: true})
+		img.FillRect(full, gfx.RadialGradient{C0: gfx.Point{X: pt.FX, Y: pt.FY}, R0: pt.FR, C1: gfx.Point{X: pt.CX, Y: pt.CY}, R1: pt.R, Stops: gfxStops(pt.Stops, opacity, pt.LinearRGB), Spread: pt.Spread, Unpremultiplied: true})
 		devInv, ok := dev.Invert()
 		if !ok {
 			return
@@ -358,7 +433,11 @@ func (r *renderer) draw(cv gfx.Canvas, paint Paint, opacity float64, fn func(gfx
 		}
 		cv.Save()
 		cv.SetAlpha(opacity)
-		fn(gfx.Pattern{Image: tile, Transform: tm, RepeatX: true, RepeatY: true})
+		// A tile that lands on whole device pixels needs no filtering.
+		d := tm.Then(cv.Transform())
+		exact := math.Abs(d.A-1) < 1e-9 && math.Abs(d.D-1) < 1e-9 && math.Abs(d.B) < 1e-9 && math.Abs(d.C) < 1e-9 &&
+			math.Abs(d.E-math.Round(d.E)) < 1e-6 && math.Abs(d.F-math.Round(d.F)) < 1e-6
+		fn(gfx.Pattern{Image: tile, Transform: tm, RepeatX: true, RepeatY: true, Nearest: exact})
 		cv.Restore()
 	}
 }
@@ -373,12 +452,48 @@ func similarity(m gfx.Affine) (float64, bool) {
 	return 0, false
 }
 
-func gfxStops(st []Stop, opacity float64) []gfx.Stop {
-	out := make([]gfx.Stop, len(st))
+func gfxStops(st []Stop, opacity float64, linear bool) []gfx.Stop {
+	out := make([]gfx.Stop, 0, len(st))
 	for i, s := range st {
-		out[i] = gfx.Stop{Offset: s.Offset, Color: withOpacity(s.Color, opacity)}
+		if i > 0 && s.Offset == 0 {
+			// Several stops at 0: the pad colour before the gradient is
+			// the first, and the hard stop happens just after 0.
+			s.Offset = 1e-6
+		}
+		c := withOpacity(s.Color, opacity)
+		if linear && i > 0 && st[i-1].Offset < s.Offset {
+			// Approximate linear-light interpolation with sRGB stops in
+			// between.
+			const n = 16
+			a, b := withOpacity(st[i-1].Color, opacity), c
+			for k := 1; k < n; k++ {
+				t := float64(k) / n
+				out = append(out, gfx.Stop{
+					Offset: st[i-1].Offset + (s.Offset-st[i-1].Offset)*t,
+					Color:  mixLinear(a, b, t),
+				})
+			}
+		}
+		out = append(out, gfx.Stop{Offset: s.Offset, Color: c})
 	}
 	return out
+}
+
+// mixLinear interpolates two colours in linear light (alpha linearly).
+func mixLinear(a, b gfx.Color, t float64) gfx.Color {
+	ch := func(x, y uint8) uint8 {
+		v := srgbToLinear(float64(x)/255)*(1-t) + srgbToLinear(float64(y)/255)*t
+		return uint8(math.Round(linearToSRGB(v) * 255))
+	}
+	return gfx.Color{R: ch(a.R, b.R), G: ch(a.G, b.G), B: ch(a.B, b.B), A: uint8(math.Round(float64(a.A)*(1-t) + float64(b.A)*t))}
+}
+
+// linearToSRGB converts linear light in [0, 1] to an sRGB channel.
+func linearToSRGB(v float64) float64 {
+	if v <= 0.0031308 {
+		return 12.92 * v
+	}
+	return 1.055*math.Pow(v, 1/2.4) - 0.055
 }
 
 // renderTile renders a pattern tile at device resolution and returns

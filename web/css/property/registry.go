@@ -147,8 +147,11 @@ var propertyOverrides = map[string][2]string{
 	"animation-delay": {"<time>#", "0s"},
 	// css-fill-stroke-3 turns fill and stroke into shorthands modelled
 	// on background; browsers keep the SVG 2 longhands.
-	"fill":   {"<paint>", "black"},
-	"stroke": {"<paint>", "none"},
+	// SVG keeps optimizeSpeed and optimizeQuality, which css-images-3
+	// lists as aliases for compatibility (Firefox parses them in CSS too).
+	"image-rendering": {"auto | smooth | high-quality | pixelated | crisp-edges | optimizeSpeed | optimizeQuality", "auto"},
+	"fill":            {"<paint>", "black"},
+	"stroke":          {"<paint>", "none"},
 }
 
 // inheritedOverrides corrects inheritance where webref's data follows a

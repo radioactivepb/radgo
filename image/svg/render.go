@@ -136,7 +136,17 @@ func applyMask(layer *gfx.Surface, mk *Mask, m gfx.Affine) {
 	if mk.Mask != nil {
 		applyMask(s, mk.Mask, m)
 	}
-	if !mk.Alpha {
+	if !mk.Alpha && mk.LinearRGB {
+		for i := 0; i+3 < len(s.Pix); i += 4 {
+			a := float64(s.Pix[i+3])
+			if a == 0 {
+				continue
+			}
+			lin := func(v byte) float64 { return srgbToLinear(float64(v) / a) }
+			l := 0.2125*lin(s.Pix[i+2]) + 0.7154*lin(s.Pix[i+1]) + 0.0721*lin(s.Pix[i])
+			s.Pix[i+3] = uint8(math.Min(255, math.Round(l*a)))
+		}
+	} else if !mk.Alpha {
 		// Luminance of the unpremultiplied color times alpha equals the
 		// luminance of the premultiplied color.
 		for i := 0; i+3 < len(s.Pix); i += 4 {
@@ -167,13 +177,18 @@ func multiplyAlpha(dst, mask *gfx.Surface) {
 
 // renderPath fills and strokes a path.
 func renderPath(cv gfx.Canvas, p *Path) {
-	if p.StrokeFirst {
-		strokePath(cv, p)
-		fillPath(cv, p)
-		return
+	for _, part := range p.Order.Parts() {
+		switch part {
+		case PartFill:
+			fillPath(cv, p)
+		case PartStroke:
+			strokePath(cv, p)
+		case PartMarkers:
+			if p.Markers != nil {
+				renderGroup(cv, p.Markers)
+			}
+		}
 	}
-	fillPath(cv, p)
-	strokePath(cv, p)
 }
 
 func fillPath(cv gfx.Canvas, p *Path) {
@@ -219,13 +234,13 @@ func draw(cv gfx.Canvas, paint Paint, opacity float64, fn func(gfx.Paint)) {
 			return
 		}
 		end := gfx.Point{X: p1.X + gx/g2, Y: p1.Y + gy/g2}
-		fn(gfx.LinearGradient{Start: p1, End: end, Stops: gfxStops(pt.Stops, opacity), Spread: pt.Spread})
+		fn(gfx.LinearGradient{Start: p1, End: end, Stops: gfxStops(pt.Stops, opacity), Spread: pt.Spread, Unpremultiplied: true})
 	case *RadialGradient:
 		t := pt.Transform
 		if sc, ok := similarity(t); ok {
 			c0 := t.Apply(gfx.Point{X: pt.FX, Y: pt.FY})
 			c1 := t.Apply(gfx.Point{X: pt.CX, Y: pt.CY})
-			fn(gfx.RadialGradient{C0: c0, R0: pt.FR * sc, C1: c1, R1: pt.R * sc, Stops: gfxStops(pt.Stops, opacity), Spread: pt.Spread})
+			fn(gfx.RadialGradient{C0: c0, R0: pt.FR * sc, C1: c1, R1: pt.R * sc, Stops: gfxStops(pt.Stops, opacity), Spread: pt.Spread, Unpremultiplied: true})
 			return
 		}
 		// Elliptical: render the gradient into an image in device space
@@ -239,7 +254,7 @@ func draw(cv gfx.Canvas, paint Paint, opacity float64, fn func(gfx.Paint)) {
 			return
 		}
 		full := transformRect(gfx.Rect{W: float64(w), H: float64(h)}, inv)
-		img.FillRect(full, gfx.RadialGradient{C0: gfx.Point{X: pt.FX, Y: pt.FY}, R0: pt.FR, C1: gfx.Point{X: pt.CX, Y: pt.CY}, R1: pt.R, Stops: gfxStops(pt.Stops, opacity), Spread: pt.Spread})
+		img.FillRect(full, gfx.RadialGradient{C0: gfx.Point{X: pt.FX, Y: pt.FY}, R0: pt.FR, C1: gfx.Point{X: pt.CX, Y: pt.CY}, R1: pt.R, Stops: gfxStops(pt.Stops, opacity), Spread: pt.Spread, Unpremultiplied: true})
 		devInv, ok := dev.Invert()
 		if !ok {
 			return
@@ -309,9 +324,23 @@ func renderImage(cv gfx.Canvas, im *Image) {
 		}
 		im.SVG.Render(cv)
 	case im.Raster != nil:
-		cv.DrawImage(gfx.FromImage(im.Raster), im.View)
+		src := gfx.FromImage(im.Raster)
+		if !im.Pixelated {
+			cv.DrawImage(src, im.View)
+			break
+		}
+		m := gfx.Scale(im.View.W/float64(src.W), im.View.H/float64(src.H)).Then(gfx.Translate(im.View.X, im.View.Y))
+		cv.Fill(gfx.NewPath().Rect(im.View), gfx.Pattern{Image: src, Transform: m, Nearest: true})
 	}
 }
 
 // applyFilter runs a filter over a layer (filters are resolved later).
 func applyFilter(layer *gfx.Surface, f *Filter, m gfx.Affine) {}
+
+// srgbToLinear converts an sRGB channel in [0, 1] to linear light.
+func srgbToLinear(v float64) float64 {
+	if v <= 0.04045 {
+		return v / 12.92
+	}
+	return math.Pow((v+0.055)/1.055, 2.4)
+}

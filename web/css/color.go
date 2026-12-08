@@ -740,6 +740,11 @@ func absoluteColor(name string, a colorArgs, env *MathEnv) (Color, bool) {
 		}
 		if name == "hsl" && env == nil {
 			s, l = clamp(s, 0, math.Inf(1)), clamp(l, 0, 100)
+			if a.comps[1].Type == Percentage {
+				// Chrome clamps a percentage saturation to 100% (a plain
+				// number is left alone).
+				s = math.Min(s, 100)
+			}
 		}
 		c := Color{Space: space, C: [3]float64{normalizeHue(h), s, l}, Alpha: alpha}
 		if env != nil {

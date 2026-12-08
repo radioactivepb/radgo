@@ -33,6 +33,8 @@ type Options struct {
 	// chains cannot multiply a small document into a huge one; 0 means
 	// 1,000,000.
 	MaxNodes int
+
+	nest *nesting // set for an SVG <image>'s document
 }
 
 // Parse reads an SVG document and resolves it into a render tree.
@@ -67,9 +69,16 @@ func Build(root *Element, opts *Options) (*Document, error) {
 	if opts == nil {
 		opts = &Options{}
 	}
-	c := &conv{opts: opts, ids: map[string]*Element{}, budget: opts.MaxNodes, active: map[*Element]bool{}, pending: map[*Group]pendingFX{}}
-	if c.budget <= 0 {
-		c.budget = 1_000_000
+	c := &conv{opts: opts, ids: map[string]*Element{}, active: map[*Element]bool{}, pending: map[*Group]pendingFX{}}
+	if opts.nest != nil {
+		// An SVG <image>: share the referencing document's budget.
+		c.budget = opts.nest.budget
+	} else {
+		n := opts.MaxNodes
+		if n <= 0 {
+			n = 1_000_000
+		}
+		c.budget = &n
 	}
 	var index func(*Element)
 	index = func(e *Element) {
@@ -97,14 +106,25 @@ func Build(root *Element, opts *Options) (*Document, error) {
 	rs := c.st.style(root, nil)
 	c.rootFontSize = numPx(rs.Value("font-size"), 16)
 	c.vp = []gfx.Rect{{W: w, H: h}}
+	// A zero width or height disables rendering; a negative one is an
+	// error, treated the same way. The size stays usable.
+	disabled := false
 	if v, ok := root.attr("width"); ok {
-		if l, ok := c.attrLength(v, rs, axisX); ok && l > 0 {
-			w = l
+		if l, ok := c.attrLength(v, rs, axisX); ok {
+			if l > 0 {
+				w = l
+			} else {
+				disabled = true
+			}
 		}
 	}
 	if v, ok := root.attr("height"); ok {
-		if l, ok := c.attrLength(v, rs, axisY); ok && l > 0 {
-			h = l
+		if l, ok := c.attrLength(v, rs, axisY); ok {
+			if l > 0 {
+				h = l
+			} else {
+				disabled = true
+			}
 		}
 	}
 	doc := &Document{Width: w, Height: h, Source: root, Root: &Group{Transform: gfx.Identity, Opacity: 1}}
@@ -120,7 +140,7 @@ func Build(root *Element, opts *Options) (*Document, error) {
 		// The root's transform-origin defaults to its center.
 		g.Transform = g.Transform.Then(c.aroundOrigin(t, rs, gfx.Rect{W: w, H: h}, true))
 	}
-	if !c.conditionsPass(root) {
+	if disabled || ident(rs, "display") == "none" || !c.conditionsPass(root) {
 		return doc, nil
 	}
 	if v := css.TrimWhitespace(rs.Value("background-color")); len(v) == 1 {
@@ -143,7 +163,8 @@ type conv struct {
 	st     *styler
 	ids    map[string]*Element
 	vp     []gfx.Rect // viewport stack, for percentages
-	budget int
+	budget *int       // nodes left, shared with nested SVG images
+	images map[string]*loaded
 	active map[*Element]bool // elements being resolved, for reference cycles
 	// pending holds groups' unresolved clip paths, masks and filters.
 	pending map[*Group]pendingFX
@@ -154,6 +175,7 @@ type conv struct {
 	// ctxPath is the shape a marker is drawn for, for context-fill and
 	// context-stroke.
 	ctxPath *Path
+	ctxUsed bool // set when context-fill or context-stroke is resolved
 }
 
 // axis says what a percentage length is relative to.
@@ -283,8 +305,8 @@ func ident(s *cascade.Style, name string) string {
 
 // spend counts a node against the budget.
 func (c *conv) spend() bool {
-	c.budget--
-	return c.budget >= 0
+	*c.budget--
+	return *c.budget >= 0
 }
 
 // children resolves e's child elements into g.
@@ -544,10 +566,10 @@ func (c *conv) shape(e *Element, s *cascade.Style, out *Group) {
 		c.paint(path, e, s)
 	}
 	g := c.group(e, s)
-	if path.Fill != nil || path.Stroke != nil {
+	c.markers(e, s, path)
+	if path.Fill != nil || path.Stroke != nil || path.Markers != nil {
 		g.Children = append(g.Children, path)
 	}
-	c.markers(e, s, p, path, g)
 	if len(g.Children) == 0 {
 		delete(c.pending, g)
 		return
@@ -831,52 +853,71 @@ func (c *conv) use(e *Element, s *cascade.Style, out *Group) {
 	y := c.length(e, "y", s, axisY, 0)
 	g := c.group(e, s)
 	g.Transform = gfx.Translate(x, y).Then(g.Transform)
-	switch {
-	case ref.is("symbol"):
-		rs := c.st.style(ref, s)
-		w := c.length(e, "width", s, axisX, 0)
-		h := c.length(e, "height", s, axisY, 0)
-		if _, ok := e.attr("width"); !ok {
-			w = c.length(ref, "width", rs, axisX, c.viewport().W)
-		}
-		if _, ok := e.attr("height"); !ok {
-			h = c.length(ref, "height", rs, axisY, c.viewport().H)
-		}
-		if w <= 0 || h <= 0 {
-			return
-		}
-		sx := c.length(ref, "x", rs, axisX, 0)
-		sy := c.length(ref, "y", rs, axisY, 0)
-		// SVG 2 lets symbol have a transform; like resvg and SVG 1.1,
-		// it is ignored.
-		c.symbol(ref, rs, g, sx, sy, w, h, gfx.Identity)
-	case ref.is("svg"):
-		// A referenced svg takes the use's width and height.
-		rs := c.st.style(ref, s)
-		if ident(rs, "display") == "none" {
-			return
-		}
-		w := c.length(ref, "width", rs, axisX, c.viewport().W)
-		h := c.length(ref, "height", rs, axisY, c.viewport().H)
-		if v, ok := e.attr("width"); ok {
-			if f, ok := c.attrLength(v, s, axisX); ok {
-				w = f
+	build := func(g *Group) {
+		switch {
+		case ref.is("symbol"):
+			rs := c.st.style(ref, s)
+			w := c.length(e, "width", s, axisX, 0)
+			h := c.length(e, "height", s, axisY, 0)
+			if _, ok := e.attr("width"); !ok {
+				w = c.length(ref, "width", rs, axisX, c.viewport().W)
 			}
-		}
-		if v, ok := e.attr("height"); ok {
-			if f, ok := c.attrLength(v, s, axisY); ok {
-				h = f
+			if _, ok := e.attr("height"); !ok {
+				h = c.length(ref, "height", rs, axisY, c.viewport().H)
 			}
+			if w <= 0 || h <= 0 {
+				return
+			}
+			sx := c.length(ref, "x", rs, axisX, 0)
+			sy := c.length(ref, "y", rs, axisY, 0)
+			// SVG 2 lets symbol have a transform; like resvg and SVG 1.1,
+			// it is ignored.
+			c.symbol(ref, rs, g, sx, sy, w, h, gfx.Identity)
+		case ref.is("svg"):
+			// A referenced svg takes the use's width and height.
+			rs := c.st.style(ref, s)
+			if ident(rs, "display") == "none" {
+				return
+			}
+			w := c.length(ref, "width", rs, axisX, c.viewport().W)
+			h := c.length(ref, "height", rs, axisY, c.viewport().H)
+			if v, ok := e.attr("width"); ok {
+				if f, ok := c.attrLength(v, s, axisX); ok {
+					w = f
+				}
+			}
+			if v, ok := e.attr("height"); ok {
+				if f, ok := c.attrLength(v, s, axisY); ok {
+					h = f
+				}
+			}
+			if w <= 0 || h <= 0 {
+				return
+			}
+			rx := c.length(ref, "x", rs, axisX, 0)
+			ry := c.length(ref, "y", rs, axisY, 0)
+			c.viewportGroup(ref, rs, g, rx, ry, w, h, nil)
+		default:
+			c.element(ref, s, g)
 		}
-		if w <= 0 || h <= 0 {
-			return
-		}
-		rx := c.length(ref, "x", rs, axisX, 0)
-		ry := c.length(ref, "y", rs, axisY, 0)
-		c.viewportGroup(ref, rs, g, rx, ry, w, h, nil)
-	default:
-		c.element(ref, s, g)
 	}
+	// The use element is the context element for context-fill and
+	// context-stroke in its content. Their paint servers need its
+	// bounding box, which is only known once the content is built, so
+	// content that uses them is built twice.
+	content := &Group{Transform: gfx.Identity, Opacity: 1}
+	saveCtx, saveUsed := c.ctxPath, c.ctxUsed
+	c.ctxPath, c.ctxUsed = nil, false
+	build(content)
+	if c.ctxUsed {
+		ctx := &Path{Data: gfx.NewPath().Rect(groupBounds(content))}
+		c.paint(ctx, e, s)
+		c.ctxPath = ctx
+		content = &Group{Transform: gfx.Identity, Opacity: 1}
+		build(content)
+	}
+	c.ctxPath, c.ctxUsed = saveCtx, saveUsed
+	g.Children = append(g.Children, content.Children...)
 	c.attach(out, g)
 }
 

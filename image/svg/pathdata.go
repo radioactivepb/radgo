@@ -11,7 +11,27 @@ import (
 // requires, a path with an error renders up to the error: the
 // returned path holds the commands before it, and ok is false.
 func ParsePathData(d string) (p *gfx.Path, ok bool) {
+	p, _, ok = parsePath(d, false)
+	return p, ok
+}
+
+// A segment is one path command, for placing markers: a moveto, a
+// closepath, or a curve from P0 to P3 whose tangents at the ends point
+// toward P1 and away from P2 (lines have P1 = P3 and P2 = P0).
+type segment struct {
+	kind           byte // 'M', 'C' or 'Z'
+	p0, p1, p2, p3 gfx.Point
+}
+
+// parsePath parses path data, and also lists its segments when segs is
+// set.
+func parsePath(d string, wantSegs bool) (p *gfx.Path, segs []segment, ok bool) {
 	p = gfx.NewPath()
+	seg := func(kind byte, p0, p1, p2, p3 gfx.Point) {
+		if wantSegs {
+			segs = append(segs, segment{kind, p0, p1, p2, p3})
+		}
+	}
 	s := &numScanner{s: d}
 	var (
 		cmd                byte
@@ -23,27 +43,28 @@ func ParsePathData(d string) (p *gfx.Path, ok bool) {
 	for {
 		s.skipSpace()
 		if s.done() {
-			return p, true
+			return p, segs, true
 		}
 		c := s.s[s.i]
 		if isCommand(c) {
 			cmd = c
 			s.i++
 		} else if cmd == 0 || (!isNumStart(c)) {
-			return p, false
+			return p, segs, false
 		} else if cmd == 'M' {
 			cmd = 'L' // extra coordinates after a moveto are lineto
 		} else if cmd == 'm' {
 			cmd = 'l'
 		} else if cmd == 'Z' || cmd == 'z' {
-			return p, false
+			return p, segs, false
 		}
 		if first && cmd != 'M' && cmd != 'm' {
-			return p, false
+			return p, segs, false
 		}
 		first = false
 		if closed && cmd != 'M' && cmd != 'm' && cmd != 'Z' && cmd != 'z' {
 			p.MoveTo(start.X, start.Y)
+			seg('M', start, start, start, start)
 		}
 		closed = false
 		rel := cmd >= 'a'
@@ -64,32 +85,38 @@ func ParsePathData(d string) (p *gfx.Path, ok bool) {
 		case 'M', 'm':
 			q, ok := pt()
 			if !ok {
-				return p, false
+				return p, segs, false
 			}
 			p.MoveTo(q.X, q.Y)
+			seg('M', q, q, q, q)
 			cur, start, haveCurrent = q, q, true
 			ctrl = cur
 		case 'L', 'l':
 			q, ok := pt()
 			if !ok {
-				return p, false
+				return p, segs, false
 			}
 			p.LineTo(q.X, q.Y)
+			seg('C', cur, q, cur, q)
 			cur, ctrl = q, q
 		case 'H', 'h':
 			x, ok := num()
 			if !ok {
-				return p, false
+				return p, segs, false
 			}
-			cur = gfx.Point{X: base.X + x, Y: cur.Y}
+			q := gfx.Point{X: base.X + x, Y: cur.Y}
+			seg('C', cur, q, cur, q)
+			cur = q
 			p.LineTo(cur.X, cur.Y)
 			ctrl = cur
 		case 'V', 'v':
 			y, ok := num()
 			if !ok {
-				return p, false
+				return p, segs, false
 			}
-			cur = gfx.Point{X: cur.X, Y: base.Y + y}
+			q := gfx.Point{X: cur.X, Y: base.Y + y}
+			seg('C', cur, q, cur, q)
+			cur = q
 			p.LineTo(cur.X, cur.Y)
 			ctrl = cur
 		case 'C', 'c':
@@ -97,9 +124,10 @@ func ParsePathData(d string) (p *gfx.Path, ok bool) {
 			c2, ok2 := pt()
 			q, ok3 := pt()
 			if !(ok1 && ok2 && ok3) {
-				return p, false
+				return p, segs, false
 			}
 			p.CubicTo(c1.X, c1.Y, c2.X, c2.Y, q.X, q.Y)
+			seg('C', cur, c1, c2, q)
 			cur, ctrl = q, c2
 		case 'S', 's':
 			c1 := cur
@@ -109,17 +137,19 @@ func ParsePathData(d string) (p *gfx.Path, ok bool) {
 			c2, ok1 := pt()
 			q, ok2 := pt()
 			if !(ok1 && ok2) {
-				return p, false
+				return p, segs, false
 			}
 			p.CubicTo(c1.X, c1.Y, c2.X, c2.Y, q.X, q.Y)
+			seg('C', cur, c1, c2, q)
 			cur, ctrl = q, c2
 		case 'Q', 'q':
 			c1, ok1 := pt()
 			q, ok2 := pt()
 			if !(ok1 && ok2) {
-				return p, false
+				return p, segs, false
 			}
 			p.QuadTo(c1.X, c1.Y, q.X, q.Y)
+			seg('C', cur, c1, c1, q)
 			cur, ctrl = q, c1
 		case 'T', 't':
 			c1 := cur
@@ -128,9 +158,10 @@ func ParsePathData(d string) (p *gfx.Path, ok bool) {
 			}
 			q, ok := pt()
 			if !ok {
-				return p, false
+				return p, segs, false
 			}
 			p.QuadTo(c1.X, c1.Y, q.X, q.Y)
+			seg('C', cur, c1, c1, q)
 			cur, ctrl = q, c1
 		case 'A', 'a':
 			rx, ok1 := num()
@@ -142,13 +173,16 @@ func ParsePathData(d string) (p *gfx.Path, ok bool) {
 			sweep, ok5 := s.flag()
 			q, ok6 := pt()
 			if !(ok1 && ok2 && ok3 && ok4 && ok5 && ok6) {
-				return p, false
+				return p, segs, false
 			}
-			arcTo(p, cur, q, rx, ry, rot, large, sweep)
+			if t0, t1, drawn := arcTo(p, cur, q, rx, ry, rot, large, sweep); drawn {
+				seg('C', cur, t0, t1, q)
+			}
 			cur, ctrl = q, q
 		case 'Z', 'z':
 			if haveCurrent {
 				p.Close()
+				seg('Z', cur, start, cur, start)
 				closed = true
 			}
 			cur, ctrl = start, start
@@ -171,14 +205,18 @@ func isNumStart(c byte) bool {
 
 // arcTo appends an SVG elliptical arc as cubic Béziers (SVG 2
 // appendix B.2.4 conversion to center parameterization).
-func arcTo(p *gfx.Path, from, to gfx.Point, rx, ry, rotDeg float64, large, sweep bool) {
+//
+// It returns the first and last control points, which give the arc's
+// tangents at its ends, and false when it adds nothing (the end points
+// are the same).
+func arcTo(p *gfx.Path, from, to gfx.Point, rx, ry, rotDeg float64, large, sweep bool) (c0, c1 gfx.Point, drawn bool) {
 	if from == to {
 		return
 	}
 	rx, ry = math.Abs(rx), math.Abs(ry)
 	if rx == 0 || ry == 0 {
 		p.LineTo(to.X, to.Y)
-		return
+		return to, from, true
 	}
 	phi := rotDeg * math.Pi / 180
 	sin, cos := math.Sincos(phi)
@@ -228,6 +266,7 @@ func arcTo(p *gfx.Path, from, to gfx.Point, rx, ry, rotDeg float64, large, sweep
 		return
 	}
 	t := t1
+	var c1last gfx.Point
 	x0, y0, dx0, dy0 := ellipse(t)
 	_ = x0
 	_ = y0
@@ -237,10 +276,17 @@ func arcTo(p *gfx.Path, from, to gfx.Point, rx, ry, rotDeg float64, large, sweep
 		if i == n-1 {
 			x3, y3 = to.X, to.Y
 		}
-		p.CubicTo(x0+k*dx0, y0+k*dy0, x3-k*dx3, y3-k*dy3, x3, y3)
+		c1 := gfx.Point{X: x0 + k*dx0, Y: y0 + k*dy0}
+		c2 := gfx.Point{X: x3 - k*dx3, Y: y3 - k*dy3}
+		p.CubicTo(c1.X, c1.Y, c2.X, c2.Y, x3, y3)
+		if i == 0 {
+			c0 = c1
+		}
+		c1last = c2
 		x0, y0, dx0, dy0 = x3, y3, dx3, dy3
 		t = t2
 	}
+	return c0, c1last, true
 }
 
 // numScanner reads SVG number lists.

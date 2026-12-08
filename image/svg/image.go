@@ -1,0 +1,242 @@
+package svg
+
+import (
+	"bytes"
+	"compress/gzip"
+	"image"
+	_ "image/gif" // <image> formats
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/image/gfx"
+	_ "git.radon.win/radon/radlib-go/image/webp"
+	"git.radon.win/radon/radlib-go/net/dataurl"
+	"git.radon.win/radon/radlib-go/net/url"
+	"git.radon.win/radon/radlib-go/web/css/cascade"
+)
+
+// Limits on what an <image> may reference.
+const (
+	maxImagePixels = 1 << 26 // a decoded raster image, 256 MB as RGBA
+	maxImageBytes  = 64 << 20
+	maxImageDepth  = 8 // SVG images inside SVG images
+)
+
+// nesting is the state an SVG <image>'s document shares with the
+// documents that reference it.
+type nesting struct {
+	budget *int
+	depth  int // how many SVG images enclose this one
+}
+
+// loaded is a resolved <image> reference.
+type loaded struct {
+	raster image.Image
+	svg    *Document
+}
+
+// image resolves an <image> element.
+func (c *conv) image(e *Element, s *cascade.Style, out *Group) {
+	if v := ident(s, "visibility"); v == "hidden" || v == "collapse" {
+		return
+	}
+	href, ok := e.href()
+	if !ok {
+		return
+	}
+	src := c.loadImage(strings.TrimSpace(href))
+	if src == nil {
+		return
+	}
+	var iw, ih float64
+	if src.svg != nil {
+		iw, ih = src.svg.Width, src.svg.Height
+	} else {
+		b := src.raster.Bounds()
+		iw, ih = float64(b.Dx()), float64(b.Dy())
+	}
+	if iw <= 0 || ih <= 0 {
+		return
+	}
+	x := c.imageLength(e, s, "x", axisX)
+	y := c.imageLength(e, s, "y", axisY)
+	w, wOK := c.imageSize(e, s, "width", axisX)
+	h, hOK := c.imageSize(e, s, "height", axisY)
+	switch {
+	case !wOK && !hOK:
+		w, h = iw, ih
+	case !wOK:
+		w = h * iw / ih
+	case !hOK:
+		h = w * ih / iw
+	}
+	if w <= 0 || h <= 0 {
+		return
+	}
+	box := gfx.Rect{X: x, Y: y, W: w, H: h}
+	par := parseAspect(e)
+	m := viewBoxTransform(gfx.Rect{W: iw, H: ih}, par, w, h)
+	im := &Image{
+		ID:   e.ID(),
+		Box:  box,
+		View: gfx.Rect{X: x + m.E, Y: y + m.F, W: iw * m.A, H: ih * m.D},
+		SVG:  src.svg, Raster: src.raster,
+	}
+	if par.slice {
+		im.Clip = box
+	}
+	if src.raster != nil {
+		switch strings.ToLower(ident(s, "image-rendering")) {
+		case "pixelated", "crisp-edges", "optimizespeed":
+			im.Pixelated = true
+		}
+	}
+	g := c.group(e, s)
+	g.Children = append(g.Children, im)
+	if !c.finish(g) {
+		return
+	}
+	if !g.needsLayer() && g.Transform == gfx.Identity {
+		out.Children = append(out.Children, im)
+		return
+	}
+	out.Children = append(out.Children, g)
+}
+
+// imageLength reads x or y, as a property or an attribute.
+func (c *conv) imageLength(e *Element, s *cascade.Style, name string, ax axis) float64 {
+	return c.length(e, name, s, ax, 0)
+}
+
+// imageSize reads width or height; false means auto.
+func (c *conv) imageSize(e *Element, s *cascade.Style, name string, ax axis) (float64, bool) {
+	v, ok := e.attr(name)
+	if !ok || strings.EqualFold(strings.TrimSpace(v), "auto") {
+		return 0, false
+	}
+	f, ok := c.attrLength(v, s, ax)
+	if !ok {
+		return 0, false
+	}
+	return f, true
+}
+
+// resolveURL resolves a reference against the document's address.
+func (c *conv) resolveURL(ref string) string {
+	if c.opts.BaseURL == "" {
+		return ref
+	}
+	base, err := url.Parse(c.opts.BaseURL)
+	if err != nil {
+		return ref
+	}
+	u, err := url.ParseRef(ref, base)
+	if err != nil {
+		return ref
+	}
+	return u.StringNoFragment()
+}
+
+// loadImage fetches and decodes an image, caching it by URL. It
+// returns nil for anything that fails to load or decode.
+func (c *conv) loadImage(ref string) *loaded {
+	u := c.resolveURL(ref)
+	if im, ok := c.images[u]; ok {
+		return im
+	}
+	if c.images == nil {
+		c.images = map[string]*loaded{}
+	}
+	c.images[u] = nil // a reference to itself while loading fails
+	im := c.decodeImage(u)
+	c.images[u] = im
+	return im
+}
+
+func (c *conv) decodeImage(u string) *loaded {
+	var data []byte
+	mime := ""
+	if strings.HasPrefix(strings.ToLower(u), "data:") {
+		d, err := dataurl.Parse(u)
+		if err != nil {
+			return nil
+		}
+		data = d.Body
+		mime = d.MIMEType.Essence()
+	} else {
+		if c.opts.Load == nil {
+			return nil
+		}
+		var err error
+		if data, err = c.opts.Load(u); err != nil {
+			return nil
+		}
+	}
+	if len(data) > maxImageBytes {
+		return nil
+	}
+	if len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b {
+		// svgz
+		zr, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			return nil
+		}
+		data, err = io.ReadAll(io.LimitReader(zr, maxImageBytes))
+		if err != nil {
+			return nil
+		}
+		return c.svgImage(u, data)
+	}
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
+		if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
+			return nil
+		}
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return nil
+		}
+		return &loaded{raster: img}
+	}
+	if mime == "image/svg+xml" || looksLikeSVG(data) {
+		return c.svgImage(u, data)
+	}
+	return nil
+}
+
+// looksLikeSVG sniffs an SVG document with no MIME type.
+func looksLikeSVG(data []byte) bool {
+	head := data
+	if len(head) > 4096 {
+		head = head[:4096]
+	}
+	return bytes.Contains(head, []byte("<svg"))
+}
+
+// svgImage resolves an SVG document used as an image. Like a browser's
+// SVG-in-<img>, it gets no style sheets from the referencing document
+// and loads nothing but data: URLs, which also keeps a document from
+// showing itself.
+func (c *conv) svgImage(u string, data []byte) *loaded {
+	n := c.opts.nest
+	if n == nil {
+		n = &nesting{budget: c.budget}
+	}
+	if n.depth >= maxImageDepth {
+		return nil
+	}
+	sub := &Options{
+		BaseURL:   u,
+		Languages: c.opts.Languages,
+		nest:      &nesting{budget: n.budget, depth: n.depth + 1},
+	}
+	if strings.HasPrefix(strings.ToLower(u), "data:") {
+		sub.BaseURL = ""
+	}
+	doc, err := ParseString(string(data), sub)
+	if err != nil {
+		return nil
+	}
+	return &loaded{svg: doc}
+}

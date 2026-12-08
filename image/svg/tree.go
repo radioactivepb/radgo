@@ -61,14 +61,60 @@ type Path struct {
 	// Fill and Stroke are nil when the shape is not filled or stroked.
 	Fill   *Fill
 	Stroke *Stroke
-	// StrokeFirst paints the stroke below the fill (paint-order).
-	StrokeFirst bool
+	// Markers holds the shape's markers, in the same coordinates as
+	// Data, or nil.
+	Markers *Group
+	// Order is the order fill, stroke and markers are painted in
+	// (paint-order).
+	Order PaintOrder
 	// Aliased turns anti-aliasing off (shape-rendering: crispEdges or
 	// optimizeSpeed).
 	Aliased bool
 }
 
 func (*Path) isNode() {}
+
+// A PaintOrder is an order in which a shape's fill, stroke and markers
+// are painted, from the paint-order property. The zero value is the
+// default: fill, then stroke, then markers.
+type PaintOrder uint8
+
+// The paint orders.
+const (
+	FillStrokeMarkers PaintOrder = iota
+	FillMarkersStroke
+	StrokeFillMarkers
+	StrokeMarkersFill
+	MarkersFillStroke
+	MarkersStrokeFill
+)
+
+// A PaintPart is the fill, stroke or markers of a shape.
+type PaintPart uint8
+
+// The parts of a shape, as PaintOrder.Parts lists them.
+const (
+	PartFill PaintPart = iota
+	PartStroke
+	PartMarkers
+)
+
+var paintOrders = [...][3]PaintPart{
+	{PartFill, PartStroke, PartMarkers},
+	{PartFill, PartMarkers, PartStroke},
+	{PartStroke, PartFill, PartMarkers},
+	{PartStroke, PartMarkers, PartFill},
+	{PartMarkers, PartFill, PartStroke},
+	{PartMarkers, PartStroke, PartFill},
+}
+
+// Parts returns the parts in painting order.
+func (o PaintOrder) Parts() [3]PaintPart {
+	if int(o) >= len(paintOrders) {
+		o = 0
+	}
+	return paintOrders[o]
+}
 
 // A Fill paints the inside of a path.
 type Fill struct {
@@ -148,6 +194,8 @@ type Image struct {
 	// drawn at View, and Clip, when not empty, clips it.
 	View gfx.Rect
 	Clip gfx.Rect
+	// Box is the element's x, y, width and height: its bounding box.
+	Box gfx.Rect
 	// Raster or SVG holds the image.
 	Raster image.Image
 	SVG    *Document
@@ -175,6 +223,9 @@ type Mask struct {
 	Rect gfx.Rect
 	// Alpha selects mask-type: alpha instead of luminance.
 	Alpha bool
+	// LinearRGB computes luminance from linear-light values
+	// (color-interpolation: linearRGB on the mask).
+	LinearRGB bool
 	// Mask, when set, masks the mask itself.
 	Mask *Mask
 	Root *Group

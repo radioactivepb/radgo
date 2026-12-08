@@ -92,30 +92,49 @@ func (c *conv) paint(p *Path, e *Element, s *cascade.Style) {
 			p.Stroke = &Stroke{Paint: paint, Opacity: unitValue(s, "stroke-opacity"), StrokeStyle: st}
 		}
 	}
-	if order := css.TrimWhitespace(s.Value("paint-order")); len(order) > 0 {
-		var names []string
-		for _, v := range order {
-			if v.Type == css.Ident {
-				names = append(names, strings.ToLower(v.Value))
-			}
-		}
-		for _, n := range names {
-			if n == "fill" {
-				break
-			}
-			if n == "stroke" {
-				p.StrokeFirst = true
-				break
-			}
-		}
-		if len(names) == 1 && names[0] == "markers" {
-			p.StrokeFirst = false
-		}
-	}
+	p.Order = paintOrder(s)
 	switch ident(s, "shape-rendering") {
 	case "crispedges", "optimizespeed":
 		p.Aliased = true
 	}
+}
+
+// paintOrder resolves paint-order: the listed parts first, the others
+// after them in their default order.
+func paintOrder(s *cascade.Style) PaintOrder {
+	var parts []PaintPart
+	seen := [3]bool{}
+	for _, v := range css.TrimWhitespace(s.Value("paint-order")) {
+		if v.Type != css.Ident {
+			continue
+		}
+		var p PaintPart
+		switch strings.ToLower(v.Value) {
+		case "fill":
+			p = PartFill
+		case "stroke":
+			p = PartStroke
+		case "markers":
+			p = PartMarkers
+		default:
+			continue
+		}
+		if !seen[p] {
+			seen[p] = true
+			parts = append(parts, p)
+		}
+	}
+	for p := PartFill; p <= PartMarkers; p++ {
+		if !seen[p] {
+			parts = append(parts, p)
+		}
+	}
+	for i, o := range paintOrders {
+		if o == [3]PaintPart(parts) {
+			return PaintOrder(i)
+		}
+	}
+	return FillStrokeMarkers
 }
 
 // strokeStyle resolves the stroke geometry properties.
@@ -212,6 +231,7 @@ func (c *conv) paintValue(vs []css.Value, s *cascade.Style, bbox gfx.Rect) (Pain
 // contextPaint is the paint of the element a marker or use is drawn
 // for (context-fill, context-stroke).
 func (c *conv) contextPaint(stroke bool) Paint {
+	c.ctxUsed = true
 	if c.ctxPath == nil {
 		return nil
 	}
@@ -329,12 +349,19 @@ func (c *conv) gradient(e *Element, bbox gfx.Rect) (Paint, bool) {
 		}
 	}
 	s := c.docStyle(e)
+	// Geometry attributes come only from gradients of the same kind
+	// in the href chain.
+	var same []*Element
+	for _, g := range chain {
+		if g.Name == e.Name {
+			same = append(same, g)
+		}
+	}
 	coord := func(name string, ax axis, def float64) float64 {
-		v, owner, ok := chainAttr(chain, name)
+		v, _, ok := chainAttr(same, name)
 		if !ok {
 			return def
 		}
-		_ = owner
 		vs := css.TrimWhitespace(css.ParseComponentValues(v))
 		if len(vs) != 1 {
 			return def
@@ -378,9 +405,14 @@ func (c *conv) gradient(e *Element, bbox gfx.Rect) (Paint, bool) {
 	g.R = coord("r", axisOther, half+(1-boolF(bboxUnits))*math.Sqrt((vp.W*vp.W+vp.H*vp.H)/2)/2)
 	g.FX = coord("fx", axisX, g.CX)
 	g.FY = coord("fy", axisY, g.CY)
-	g.FR = coord("fr", axisOther, 0)
+	g.FR = math.Max(0, coord("fr", axisOther, 0))
 	if g.R <= 0 {
 		return Color{stops[len(stops)-1].Color}, true
+	}
+	if g.FR == g.R {
+		// Browsers paint the first stop inside the focal circle and the
+		// last outside, as if fr were just under r.
+		g.FR = g.R * (1 - 1e-9)
 	}
 	return g, true
 }

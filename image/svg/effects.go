@@ -47,9 +47,11 @@ func refURL(vs []css.Value) (string, bool) {
 	return "", false
 }
 
-// finish resolves a group's clip path, mask and filters. It reports
-// false when the group must not render (a reference to a missing or
-// invalid clip path, mask or filter).
+// finish resolves a group's clip path, mask and filters. Like browsers,
+// it ignores references to missing elements, to elements of the wrong
+// kind and to clip paths or masks that are being resolved (cycles). It
+// reports false when the group must not render: a clip path or mask in
+// objectBoundingBox units on content with an empty bounding box.
 func (c *conv) finish(g *Group) bool {
 	p, ok := c.pending[g]
 	if !ok {
@@ -58,29 +60,25 @@ func (c *conv) finish(g *Group) bool {
 	delete(c.pending, g)
 	bbox := groupBounds(g)
 	if href, ok := refURL(p.s.Value("clip-path")); ok && href != "" {
-		ref := c.lookup(href)
-		if ref == nil || !ref.is("clipPath") {
-			return false
+		if ref := c.lookup(href); ref != nil && ref.is("clipPath") && !c.active[ref] {
+			cp, ok := c.clipPath(ref, bbox)
+			if !ok {
+				return false
+			}
+			g.ClipPath = cp
 		}
-		cp, ok := c.clipPath(ref, bbox)
-		if !ok {
-			return false
-		}
-		g.ClipPath = cp
 	}
 	if c.inClip {
 		return true
 	}
 	if href, ok := refURL(p.s.Value("mask-image")); ok && href != "" {
-		ref := c.lookup(href)
-		if ref == nil || !ref.is("mask") {
-			return false
+		if ref := c.lookup(href); ref != nil && ref.is("mask") && !c.active[ref] {
+			m, ok := c.mask(ref, bbox)
+			if !ok {
+				return false
+			}
+			g.Mask = m
 		}
-		m, ok := c.mask(ref, bbox)
-		if !ok {
-			return false
-		}
-		g.Mask = m
 	}
 	return true
 }
@@ -128,15 +126,13 @@ func (c *conv) clipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
 	c.inClip = save
 	// The clipPath's own clip-path clips the clip path.
 	if href, ok := refURL(s.Value("clip-path")); ok && href != "" {
-		ref := c.lookup(href)
-		if ref == nil || !ref.is("clipPath") {
-			return nil, false
+		if ref := c.lookup(href); ref != nil && ref.is("clipPath") && !c.active[ref] {
+			inner, ok := c.clipPath(ref, bbox)
+			if !ok {
+				return nil, false
+			}
+			cp.ClipPath = inner
 		}
-		inner, ok := c.clipPath(ref, bbox)
-		if !ok {
-			return nil, false
-		}
-		cp.ClipPath = inner
 	}
 	return cp, true
 }
@@ -198,13 +194,13 @@ func (c *conv) mask(e *Element, bbox gfx.Rect) (*Mask, bool) {
 	if r.W <= 0 || r.H <= 0 {
 		return nil, false
 	}
-	m := &Mask{ID: e.ID(), Rect: r, Alpha: ident(s, "mask-type") == "alpha", Root: &Group{Transform: gfx.Identity, Opacity: 1}}
+	m := &Mask{ID: e.ID(), Rect: r, Alpha: ident(s, "mask-type") == "alpha", LinearRGB: ident(s, "color-interpolation") == "linearrgb", Root: &Group{Transform: gfx.Identity, Opacity: 1}}
 	if contentBBox {
 		m.Root.Transform = gfx.Affine{A: bbox.W, D: bbox.H, E: bbox.X, F: bbox.Y}
 	}
 	c.children(e, s, m.Root)
 	if href, ok := refURL(s.Value("mask-image")); ok && href != "" {
-		if ref := c.lookup(href); ref != nil && ref.is("mask") {
+		if ref := c.lookup(href); ref != nil && ref.is("mask") && !c.active[ref] {
 			if inner, ok := c.mask(ref, bbox); ok {
 				m.Mask = inner
 			}
@@ -238,7 +234,7 @@ func groupBounds(g *Group) gfx.Rect {
 			}
 			add(transformRect(b, n.Transform))
 		case *Image:
-			add(n.View)
+			add(n.Box)
 		}
 	}
 	return r

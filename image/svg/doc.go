@@ -25,14 +25,20 @@
 //
 // Behaviour follows SVG 2 and CSS where browsers agree, and is checked
 // against the resvg test suite (testdata/resvg-pass.txt lists the tests
-// that match its reference images). Unsupported for now: filters
-// (filtered elements draw unfiltered), markers, <image>, text, and
-// SMIL animation, which is not planned.
+// that match its reference images), with Chrome deciding where the two
+// disagree. Unsupported for now: filters (filtered elements draw
+// unfiltered) and text. SMIL animation is not planned.
+//
+// <image> decodes PNG, JPEG, GIF and WebP through image.Decode (and any
+// other format the program registers) and SVG, from data: URLs or
+// through [Options].Load. Like a browser's SVG-in-<img>, an SVG used as
+// an image gets no outside style sheets and loads only data: URLs.
 //
 // # Limits
 //
 // [Options].MaxNodes bounds the resolved tree so that nested <use>
 // references cannot multiply a small file into a huge tree, reference
-// cycles are broken, and internal DTD entities are expanded at most 8
+// cycles are broken, a raster <image> may have at most 2^26 pixels,
+// SVG images nest at most 8 deep, and internal DTD entities are expanded at most 8
 // levels deep and to at most 16 MB.
 package svg

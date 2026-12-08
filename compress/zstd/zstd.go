@@ -402,6 +402,7 @@ func (d *decoder) nextFrame() error {
 			d.llTable.entries = append(d.llTable.entries[:0], dict.ll.entries...)
 			d.ofTable.entries = append(d.ofTable.entries[:0], dict.of.entries...)
 			d.mlTable.entries = append(d.mlTable.entries[:0], dict.ml.entries...)
+			d.llTable.seqStale, d.ofTable.seqStale, d.mlTable.seqStale = true, true, true
 			d.haveHuff, d.haveLL, d.haveOF, d.haveML = true, true, true, true
 		}
 	}
@@ -597,6 +598,41 @@ type fseEntry struct {
 type fseTable struct {
 	log     uint
 	entries []fseEntry
+
+	// seq is entries with each symbol's base value and extra-bit count
+	// folded in, for the sequence decoder; rebuilt when stale.
+	seq      []seqEntry
+	seqStale bool
+}
+
+type seqEntry struct {
+	next    uint16 // baseline of the next state
+	nbBits  uint8  // state bits
+	addBits uint8  // extra value bits
+	base    uint32
+}
+
+const (
+	kindLL = iota
+	kindOF
+	kindML
+)
+
+func (t *fseTable) buildSeq(kind int) {
+	t.seq = slices.Grow(t.seq[:0], len(t.entries))[:len(t.entries)]
+	for i, e := range t.entries {
+		se := seqEntry{next: e.baseline, nbBits: e.nbBits}
+		switch kind {
+		case kindLL:
+			se.base, se.addBits = llBase[e.sym], llBits[e.sym]
+		case kindML:
+			se.base, se.addBits = mlBase[e.sym], mlBits[e.sym]
+		default:
+			se.base, se.addBits = 1<<e.sym, e.sym
+		}
+		t.seq[i] = se
+	}
+	t.seqStale = false
 }
 
 // readNCount parses an FSE table description and returns bytes used.
@@ -1021,6 +1057,9 @@ func init() {
 }
 
 func (d *decoder) seqTable(mode byte, t *fseTable, have *bool, predef *fseTable, maxSym int, maxLog uint, src []byte) (int, error) {
+	if mode != 3 {
+		t.seqStale = true
+	}
 	switch mode {
 	case 0:
 		t.log = predef.log
@@ -1118,7 +1157,12 @@ func (d *decoder) compressedBlock(src []byte, blockMax int) error {
 	if err := br.init(src); err != nil {
 		return err
 	}
-	llT, ofT, mlT := d.llTable.entries, d.ofTable.entries, d.mlTable.entries
+	for k, t := range [3]*fseTable{&d.llTable, &d.ofTable, &d.mlTable} {
+		if t.seqStale || len(t.seq) != len(t.entries) {
+			t.buildSeq(k)
+		}
+	}
+	llT, ofT, mlT := d.llTable.seq, d.ofTable.seq, d.mlTable.seq
 	sLL := br.get(uint8(d.llTable.log))
 	sOF := br.get(uint8(d.ofTable.log))
 	sML := br.get(uint8(d.mlTable.log))
@@ -1135,18 +1179,16 @@ func (d *decoder) compressedBlock(src []byte, blockMax int) error {
 	rep := d.rep
 	for i := 0; i < nseq; i++ {
 		llE, ofE, mlE := llT[sLL], ofT[sOF], mlT[sML]
-		ofCode, mlCode, llCode := ofE.sym, mlE.sym, llE.sym
-		ofv := int(1)<<ofCode + int(br.get(ofCode))
-		mb, lb := mlBits[mlCode], llBits[llCode]
-		mlen := int(mlBase[mlCode]) + int(br.get(mb))
-		if ofCode+mb+lb >= 31 {
+		ofv := int(ofE.base) + int(br.get(ofE.addBits))
+		mlen := int(mlE.base) + int(br.get(mlE.addBits))
+		if ofE.addBits+mlE.addBits+llE.addBits >= 31 {
 			br.reload()
 		}
-		llen := int(llBase[llCode]) + int(br.get(lb))
+		llen := int(llE.base) + int(br.get(llE.addBits))
 		if i != nseq-1 {
-			sLL = uint64(llE.baseline) + br.get(llE.nbBits)
-			sML = uint64(mlE.baseline) + br.get(mlE.nbBits)
-			sOF = uint64(ofE.baseline) + br.get(ofE.nbBits)
+			sLL = uint64(llE.next) + br.get(llE.nbBits)
+			sML = uint64(mlE.next) + br.get(mlE.nbBits)
+			sOF = uint64(ofE.next) + br.get(ofE.nbBits)
 		}
 		br.reload()
 

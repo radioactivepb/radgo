@@ -53,7 +53,9 @@
 // references cannot multiply rendering work either. Offscreen layers
 // cover only the area a clip, mask or filter lets through; nested
 // opacity-only groups share one layer, and past 16 open canvas-sized
-// layers (at least 2^24 pixels) a group is drawn without its own.
+// layers or clip masks (at least 2^24 pixels) a group is drawn without
+// its own layer or clip. A clip path already in force is not applied
+// again.
 // Reference cycles
 // are broken, a raster <image> may have at most 2^26 pixels, SVG images
 // nest at most 8 deep, and internal DTD entities are expanded at most 8

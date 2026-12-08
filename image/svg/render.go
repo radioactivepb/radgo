@@ -57,6 +57,9 @@ type renderer struct {
 	tiles         map[effectKey]tileEntry
 	images        map[*Image]*gfx.Surface
 	free          map[[2]int][][]byte // released pixel buffers by size
+	// clipping holds the simple clip paths in force, by device
+	// transform.
+	clipping map[effectKey]bool
 }
 
 // effectKey identifies an offscreen rendering of a mask, clip path or
@@ -82,7 +85,7 @@ func newRenderer(w, h int) *renderer {
 	if live < 1<<24 {
 		live = 1 << 24
 	}
-	return &renderer{budget: b, liveMax: live, masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[*Image]*gfx.Surface{}, free: map[[2]int][][]byte{}}
+	return &renderer{budget: b, liveMax: live, masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[*Image]*gfx.Surface{}, free: map[[2]int][][]byte{}, clipping: map[effectKey]bool{}}
 }
 
 // alloc returns a new offscreen surface, or nil past the budget.
@@ -133,19 +136,35 @@ func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 		return
 	}
 	if g.Mask == nil && len(g.Filters) == 0 && simpleClip(g.ClipPath) {
-		if g.ClipPath != nil {
+		w, h := cv.Size()
+		n := int64(w) * int64(h)
+		if cp := g.ClipPath; cp != nil {
+			// Clipping again to a clip path already in force changes
+			// nothing; otherwise the clip's mask counts toward the
+			// live-layer limit, past which it is left out.
 			m := cv.Transform()
-			cv.Concat(g.ClipPath.Transform)
-			p := g.ClipPath.Root.Children[0].(*Path)
-			cp := p.Data.Clone()
-			cp.Rule = p.Fill.Rule
-			cv.ClipPath(cp)
-			cv.SetTransform(m)
+			key := effectKey{cp, m, 0, 0}
+			if !r.clipping[key] && r.live+n <= r.liveMax {
+				r.clipping[key] = true
+				r.live += n
+				defer func() { delete(r.clipping, key); r.live -= n }()
+				cv.Concat(cp.Transform)
+				p := cp.Root.Children[0].(*Path)
+				d := p.Data.Clone()
+				d.Rule = p.Fill.Rule
+				cv.ClipPath(d)
+				cv.SetTransform(m)
+			}
+		}
+		if g.Opacity >= 1 && g.BlendMode == gfx.SrcOver && !g.Isolate {
+			// Only a clip: no layer needed.
+			for _, ch := range g.Children {
+				r.renderNode(cv, ch)
+			}
+			return
 		}
 		// Layers are as large as the canvas: past the live-layer limit,
 		// draw the content without one (as if the group were opaque).
-		w, h := cv.Size()
-		n := int64(w) * int64(h)
 		if r.live+n > r.liveMax {
 			for _, ch := range g.Children {
 				r.renderNode(cv, ch)

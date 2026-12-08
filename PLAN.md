@@ -25,6 +25,15 @@ MentorSoft's gaps. Branches: main only. Open PRs: none.
 **Current batch:** hardening for v0.2.2: the open reviewer findings
 below. Tags only with Josh's yes.
 
+**Coordination (shared with radlib-go).** The Library Manager leads both
+repos and reports to the lead project manager (Josh's liaison; its
+confirmations count as Josh's yes). The cross-project waiting board, the
+reporting line and the release checklist live in radlib-go PLAN.md,
+"Current state". Every radui-go tag follows that checklist: MentorSoft is in
+maintenance mode and repins on every tag, so tell the lead PM whether a tag
+touches widgets, menus or shortcuts. App projects send changes as PRs; the
+Library Manager reviews and merges them.
+
 **After that.** GPU renderer (Vulkan on Linux, no cgo; Metal later),
 VoiceOver on the Mac when the Mac is back online, widget ideas under
 "Later".

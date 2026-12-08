@@ -1,0 +1,200 @@
+package gfx
+
+import "math"
+
+// Join is how two stroked segments meet.
+type Join uint8
+
+const (
+	MiterJoin Join = iota // sharp corner, beveled past MiterLimit
+	RoundJoin             // circular arc around the corner
+	BevelJoin             // corner cut off straight
+)
+
+// Cap is how an open stroke ends.
+type Cap uint8
+
+const (
+	ButtCap   Cap = iota // ends flush with the endpoint
+	RoundCap             // semicircle
+	SquareCap            // extends half the width past the endpoint
+)
+
+// StrokeStyle describes a stroke. The zero value is a 1-pixel-wide stroke
+// with miter joins and butt caps.
+type StrokeStyle struct {
+	Width float64 // in user units; 0 means 1
+	Join  Join
+	Cap   Cap
+	// MiterLimit bounds the ratio of miter length to half the width before
+	// a miter join falls back to a bevel; 0 means 10.
+	MiterLimit float64
+	// Dash alternates the lengths of dashes and gaps, in user units,
+	// starting with a dash; an odd count is repeated to make it even.
+	// Empty means solid, as does a pattern with a negative or non-finite
+	// entry or only zeros (the HTML canvas's setLineDash rules). Each
+	// subpath starts the pattern afresh, DashOffset into it, and caps
+	// apply to every dash.
+	Dash       []float64
+	DashOffset float64
+}
+
+// Stroke draws the outline of p. The width is in user units, so the
+// current transform scales and skews it.
+func (s *Surface) Stroke(p *Path, st StrokeStyle, paint Paint) {
+	if p == nil || p.Empty() {
+		return
+	}
+	if paint == nil {
+		return
+	}
+	m := s.st.xf
+	sc := m.scale()
+	if sc == 0 || math.IsNaN(sc) || math.IsInf(sc, 0) {
+		return
+	}
+	tol := s.tol() / sc
+	polys := strokePolys(dashLines(p.flatten(Identity, tol), st.Dash, st.DashOffset), st, tol)
+	for i := range polys {
+		for j, q := range polys[i].pts {
+			polys[i].pts[j] = m.Apply(q)
+		}
+	}
+	s.composePolys(polys, NonZero, paint)
+}
+
+// strokePolys converts polylines into fill polygons whose union is the
+// stroke. Every polygon is oriented the same way so they never cancel
+// under the non-zero rule, and shared edges leave no seams.
+func strokePolys(lines []polyline, st StrokeStyle, tol float64) []polyline {
+	hw := st.Width / 2
+	if st.Width == 0 {
+		hw = 0.5
+	}
+	if !(hw > 0) {
+		return nil
+	}
+	limit := st.MiterLimit
+	if limit <= 0 {
+		limit = 10
+	}
+	var out []polyline
+	emit := func(pts ...Point) {
+		if signedArea(pts) < 0 {
+			for i, j := 0, len(pts)-1; i < j; i, j = i+1, j-1 {
+				pts[i], pts[j] = pts[j], pts[i]
+			}
+		}
+		out = append(out, polyline{pts: pts, closed: true})
+	}
+	circle := func(c Point) { emit(circlePoly(c, hw, tol)...) }
+
+	for _, pl := range lines {
+		pts := pl.pts
+		n := len(pts)
+		if n == 0 {
+			continue
+		}
+		if n == 1 {
+			// A zero-length subpath draws only its caps.
+			switch st.Cap {
+			case RoundCap:
+				circle(pts[0])
+			case SquareCap:
+				c := pts[0]
+				emit(Pt(c.X-hw, c.Y-hw), Pt(c.X+hw, c.Y-hw), Pt(c.X+hw, c.Y+hw), Pt(c.X-hw, c.Y+hw))
+			}
+			continue
+		}
+		closed := pl.closed && n > 2
+		segs := n - 1
+		if closed {
+			segs = n
+		}
+		dir := func(i int) Point { // unit direction of segment i
+			a, b := pts[i%n], pts[(i+1)%n]
+			d := b.Sub(a)
+			return d.Mul(1 / d.Len())
+		}
+		for i := 0; i < segs; i++ {
+			a, b := pts[i%n], pts[(i+1)%n]
+			d := dir(i)
+			nrm := Point{-d.Y, d.X}.Mul(hw)
+			if !closed && st.Cap == SquareCap {
+				if i == 0 {
+					a = a.Sub(d.Mul(hw))
+				}
+				if i == segs-1 {
+					b = b.Add(d.Mul(hw))
+				}
+			}
+			emit(a.Add(nrm), b.Add(nrm), b.Sub(nrm), a.Sub(nrm))
+		}
+		// Joins at interior vertices, and at every vertex when closed.
+		first, last := 1, n-1
+		if closed {
+			first, last = 0, n
+		}
+		for v := first; v < last; v++ {
+			d0 := dir((v - 1 + n) % n)
+			d1 := dir(v % n)
+			p := pts[v%n]
+			cross := d0.Cross(d1)
+			if math.Abs(cross) < 1e-12 && d0.Dot(d1) > 0 {
+				continue // straight on
+			}
+			if st.Join == RoundJoin {
+				circle(p)
+				continue
+			}
+			sgn := 1.0
+			if cross > 0 {
+				sgn = -1
+			}
+			n0 := Point{-d0.Y, d0.X}.Mul(hw * sgn)
+			n1 := Point{-d1.Y, d1.X}.Mul(hw * sgn)
+			mid := n0.Add(n1).Mul(0.5)
+			ml := mid.Dot(mid)
+			if st.Join == MiterJoin && ml > 0 && hw*hw/ml <= limit*limit {
+				emit(p, p.Add(n0), p.Add(mid.Mul(hw*hw/ml)), p.Add(n1))
+			} else {
+				emit(p, p.Add(n0), p.Add(n1))
+			}
+		}
+		if !closed && st.Cap == RoundCap {
+			circle(pts[0])
+			circle(pts[n-1])
+		}
+	}
+	return out
+}
+
+// circlePoly approximates a circle with chords no further than tol from it.
+func circlePoly(c Point, r, tol float64) []Point {
+	n := 8
+	if tol < r {
+		n = int(math.Ceil(math.Pi / math.Acos(1-tol/r)))
+	}
+	if n < 8 {
+		n = 8
+	}
+	if n > 512 {
+		n = 512
+	}
+	pts := make([]Point, n)
+	for i := range pts {
+		s, co := math.Sincos(2 * math.Pi * float64(i) / float64(n))
+		pts[i] = Point{c.X + r*co, c.Y + r*s}
+	}
+	return pts
+}
+
+func signedArea(pts []Point) float64 {
+	var a float64
+	prev := pts[len(pts)-1]
+	for _, p := range pts {
+		a += prev.Cross(p)
+		prev = p
+	}
+	return a / 2
+}

@@ -131,6 +131,7 @@ crawlers, sanitizers and tools that read web pages.
 | Package | What it does |
 |---|---|
 | `web/html` | The WHATWG HTML parser: encoding sniffing (BOM, `<meta>` prescan, re-parse on a late `<meta>`), the tokenizer, tree construction with every insertion mode, SVG/MathML foreign content, templates, fragment parsing (innerHTML), and serialization. Tracks the late-2026 living standard, including processing instructions and the new `<select>` content model. |
+| `web/css` | The CSS Syntax 3 tokenizer and parser (December 2026 Editor's Draft, with CSS Nesting: mixed declarations and nested rules, nested-declarations rules), stylesheet byte decoding (BOM, protocol label, `@charset`), An+B, and a serializer whose output always parses back. Generic rules and declarations over component values; selectors and the cascade build on it. |
 
 ### intl
 
@@ -905,6 +906,7 @@ How each area was verified beyond its unit tests:
 | `net/websocket` | The Autobahn TestSuite (crossbario/autobahn-testsuite in Docker): the `Upgrader` passes every case of sections 1-10 and of the permessage-deflate sections 12 and 13 (`testdata/autobahn` has the driver and configs; run each 12.x/13.x group in its own container, because the suite's memory grows across cases). The client is also tested against Bun's uWebSockets. |
 | `net/sse` | Node's EventSource (undici) on 3,000 random streams (BOM, CR/LF/CRLF, invalid UTF-8, NUL in IDs, retry values, partial fields): identical events and IDs, except one stream where undici ignores an empty `id:` line that the spec says resets the ID. Fuzzed decode/encode round trip. |
 | `web/html` | html5lib-tests: all 7,042 tokenizer cases (4 with lone surrogates skipped) and all 82 encoding-sniffing cases; the 1,967 tree-construction cases web-platform-tests maintains (`html/syntax/parsing/resources`, including fragments and scripting on/off), every one passing; the `scripted_*.dat` files need a JavaScript engine and are skipped. Serialize-reparse round trips over the same documents. Fuzzed; deep nesting (100,000 levels) and long formatting lists parse in linear time. |
+| `web/css` | css-parsing-tests (tokens, component values, declarations, rules, block contents, stylesheets, stylesheet bytes, An+B), with the handful of cases that still expect the 2021 algorithms listed in the test. Serialize-reparse round trips fuzzed; hostile inputs (deep nesting, long rule-like runs) stay linear. |
 
 The SSH and HTTP/3 interop tests need a reference server and skip unless
 `SSH_TEST_ADDR` or `H3_TEST_ADDR` is set.
@@ -918,7 +920,7 @@ seekable xz and zstd, deflate64, lz4, snappy, lzma (and its encoder), xz,
 bzip2 (round trip), ppmd (decoding and round trip), 7z, webp,
 intl/number, intl/datetime (options and raw patterns), apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, shape (text and corrupted fonts), mimesniff,
 regex, textenc, norm, segment, linebreak, bidi, intl/collate (rules and
-comparison order), sse, html (parse, serialize, fragments), toml, yaml and ini (parse, encode and parse again), sqlite (whole files, and WAL files) and the kv file format.
+comparison order), sse, html (parse, serialize, fragments), css (parse and serialize round trip), toml, yaml and ini (parse, encode and parse again), sqlite (whole files, and WAL files) and the kv file format.
 
 ## Regenerating data
 

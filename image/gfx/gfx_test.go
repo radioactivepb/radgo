@@ -392,3 +392,60 @@ func TestRectContains(t *testing.T) {
 		t.Error("shared edge")
 	}
 }
+
+// TestFillHugeCoordinates checks that a vertex far beyond the surface does
+// not bend the edges that run to it: the wedge below must cover the same
+// pixels whether its far vertex is a million pixels away or 1e300.
+func TestFillHugeCoordinates(t *testing.T) {
+	var ref *Surface
+	for _, big := range []float64{1e6, 1e9, 1e10, 1e12, 1e15, 1e30, 1e300, 1.7e308} {
+		for _, mirror := range []bool{false, true} {
+			s := NewSurface(100, 100)
+			var p Path
+			if mirror {
+				s.Translate(100, 0)
+				s.Scale(-1, 1)
+			}
+			// Edges y = x/2 and y = x/2 + 100 (bent only by 100x/big).
+			p.MoveTo(0, 0).LineTo(big, big/2).LineTo(0, 100).Close()
+			s.Fill(&p, RGB(255, 0, 0))
+			if mirror {
+				continue
+			}
+			if ref == nil {
+				ref = s
+				for _, c := range []struct {
+					x, y int
+					in   bool
+				}{{50, 40, true}, {90, 10, false}, {10, 90, true}, {95, 30, false}} {
+					if got := s.Pixel(c.x, c.y).A == 255; got != c.in {
+						t.Fatalf("big=%g: pixel (%d,%d) covered=%v, want %v", big, c.x, c.y, got, c.in)
+					}
+				}
+				continue
+			}
+			diff := 0
+			for y := 0; y < 100; y++ {
+				for x := 0; x < 100; x++ {
+					a, b := int(s.Pixel(x, y).A), int(ref.Pixel(x, y).A)
+					if a-b > 8 || b-a > 8 {
+						diff++
+					}
+				}
+			}
+			if diff > 0 {
+				t.Errorf("big=%g: %d pixels differ from the 1e6 rendering", big, diff)
+			}
+		}
+	}
+	// A diagonal through the surface with both ends near MaxFloat64:
+	// x1-x0 and y1-y0 overflow if computed naively.
+	const M = 1.7e308
+	s := NewSurface(100, 100)
+	var p Path
+	p.MoveTo(-M, -M).LineTo(M, M).LineTo(0, 100).Close()
+	s.Fill(&p, RGB(255, 0, 0))
+	if s.Pixel(50, 70).A != 255 || s.Pixel(50, 40).A != 0 {
+		t.Errorf("diagonal strip wrong: (50,70)=%d (50,40)=%d", s.Pixel(50, 70).A, s.Pixel(50, 40).A)
+	}
+}

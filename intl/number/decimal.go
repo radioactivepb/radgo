@@ -330,3 +330,25 @@ func (x *decimal) String() string {
 	}
 	return s
 }
+
+// int64 returns x as an int64 when it is an integer in range.
+func (x *decimal) int64() (int64, bool) {
+	if x.inf || x.nan {
+		return 0, false
+	}
+	if x.isZero() {
+		return 0, true
+	}
+	if x.exp < len(x.d) || x.exp > 19 {
+		return 0, false // a fraction, or too many digits
+	}
+	b, ok := new(big.Int).SetString(x.intDigits(), 10)
+	if !ok || !b.IsInt64() {
+		return 0, false
+	}
+	v := b.Int64()
+	if x.neg {
+		v = -v
+	}
+	return v, true
+}

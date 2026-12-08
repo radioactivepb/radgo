@@ -113,7 +113,7 @@ are embedded (about 3 MB compressed across the packages).
 |---|---|
 | `intl/locale` | BCP 47 / Unicode locale identifiers: parse, canonicalize (aliases, likely subtags, `-u-` keywords), maximize and minimize, parent chains, and ECMA-402 lookup matching against available locales, and week conventions (first day, weekend, minimal days; `Intl.Locale` getWeekInfo). |
 | `intl/plural` | CLDR plural rules: cardinal and ordinal categories, and plural ranges. |
-| `intl/number` | `Intl.NumberFormat`: decimal, percent, currency, unit, scientific, engineering and compact notation, every rounding and sign mode, numbering systems, `formatToParts`, and exact formatting of big integers and decimal strings. |
+| `intl/number` | `Intl.NumberFormat`: decimal, percent, currency, unit, scientific, engineering and compact notation, every rounding and sign mode, numbering systems, `formatToParts`, `formatRange` and `formatRangeToParts` (ICU's collapsing and approximately rules, with V8's part sources), and exact formatting of big integers and decimal strings. |
 | `intl/list` | `Intl.ListFormat`: conjunction, disjunction and unit lists in every width. |
 | `intl/reltime` | `Intl.RelativeTimeFormat`: "in 3 days", "yesterday", with `numeric: auto`. |
 | `intl/datetime` | `Intl.DateTimeFormat` for the Gregorian calendar: components and date/time styles, ICU's skeleton matcher, hour cycles, day periods, every time zone name style, `-u-hc`, `-u-nu`, `-u-rg` and `formatToParts`. Zone rules come from Go's tz database. |
@@ -648,7 +648,7 @@ package stops and returns an error instead.
   from the exact result by a few levels (LittleCMS's own 8-bit path differs
   by more).
 - `intl/datetime` formats the Gregorian calendar only (other `-u-ca`
-  values resolve to `gregory`), and has no `formatRange` yet; neither has `intl/number`. There is no
+  values resolve to `gregory`), and has no `formatRange` yet. There is no
   `Intl.Segmenter` (use `unicode/segment`) or
   `Intl.DisplayNames` yet.
 - `sys/ffi` has never run on real hardware.
@@ -675,7 +675,7 @@ How each area was verified beyond its unit tests:
 | `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
 | `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
 | `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. The bytecode matcher that replaced the recursive one agrees with it on 1.7 million further random cases. |
-| `intl/*` | Node 22 (ICU 78.3, CLDR 48.2) as the reference, with generator scripts in each package's `testdata`: 14,442 locale tags, 18,144 plural cases, 68,472 number formats, 9,765 lists, 19,572 relative times, and 41,708 date/time cases (all locales, 82 option sets, 55 zones in 6 name styles, locale keywords, `resolvedOptions`). Known differences are listed in the tests and come from ICU's own data patches. |
+| `intl/*` | Node 22 (ICU 78.3, CLDR 48.2) as the reference, with generator scripts in each package's `testdata`: 14,442 locale tags, 18,144 plural cases, 68,472 number formats, 51,846 number ranges with parts and sources, 9,765 lists, 19,572 relative times, and 41,708 date/time cases (all locales, 82 option sets, 55 zones in 6 name styles, locale keywords, `resolvedOptions`). Known differences are listed in the tests and come from ICU's own data patches. |
 | `intl/collate` | ICU's CollationTest (UCA root, both variable-weighting modes, every line), and 297,013 comparisons plus 2,587 `resolvedOptions` records from Node 22 over its 151 collation locales, random option sets and every valid `co` type (`testdata/node_collate.js`). |
 | `intl/message` | About 54,000 random patterns (nested plural, selectordinal and select, offsets, `=N`, `#`, apostrophe quoting, number styles) over ten locales, against npm `@messageformat/core`, with no differences; cases it rejects (plural keywords the locale lacks) and negative plural values (it uses the signed value, CLDR the absolute one) are skipped. Unit tests of every style, the catalog's fallback and the error cases; fuzzed. |
 | `encoding/toml` | Every test of toml-lang/toml-test for TOML 1.1 and 1.0 (218 and 208 valid, 502 and 509 invalid documents), with each valid document also encoded and parsed back; 100,000 mutated test files parsed by Python's `tomllib` (TOML 1.0) with the same accept/reject decision and values, except year 0000 and integers past int64, where `tomllib` is wrong. |

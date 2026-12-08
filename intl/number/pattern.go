@@ -10,6 +10,7 @@ const (
 	tokPerMille
 	tokMinus
 	tokPlus
+	tokApprox // the approximately sign, which ICU puts where the sign goes
 )
 
 type token struct {
@@ -168,32 +169,39 @@ func parsePattern(s string) *pattern {
 // affixes returns the prefix and suffix tokens for a sign: sign is -1 for
 // negative, +1 for "show plus", 0 for no sign. It follows ICU's
 // PatternStringUtils::patternInfoToStringBuilder.
-func (p *pattern) affixes(sign int) (prefix, suffix []token) {
-	useNeg := p.hasNeg && (sign < 0 || (sign > 0 && p.negHasMinus))
+func (p *pattern) affixes(sign int, approx bool) (prefix, suffix []token) {
+	useNeg := p.hasNeg && (sign < 0 || (p.negHasMinus && (sign > 0 || approx)))
 	sp := p.pos
 	if useNeg {
 		sp = p.neg
 	}
+	// The sign placeholder becomes "-", "+", or with approx "~-", "~+"
+	// or "~".
 	conv := func(ts []token) []token {
-		if sign <= 0 {
+		if sign <= 0 && !approx {
 			return ts
 		}
-		out := make([]token, len(ts))
-		for i, t := range ts {
-			if t.kind == tokMinus {
-				t.kind = tokPlus
+		out := make([]token, 0, len(ts)+1)
+		for _, t := range ts {
+			if t.kind != tokMinus {
+				out = append(out, t)
+				continue
 			}
-			out[i] = t
+			if approx {
+				out = append(out, token{kind: tokApprox})
+			}
+			switch {
+			case sign > 0:
+				out = append(out, token{kind: tokPlus})
+			case sign < 0:
+				out = append(out, t)
+			}
 		}
 		return out
 	}
-	prefix, suffix = conv(sp.prefix), conv(sp.suffix)
-	if !useNeg && sign != 0 {
-		k := tokMinus
-		if sign > 0 {
-			k = tokPlus
-		}
-		prefix = append([]token{{kind: k}}, prefix...)
+	pre := sp.prefix
+	if !useNeg && (sign != 0 || approx) {
+		pre = append([]token{{kind: tokMinus}}, pre...)
 	}
-	return prefix, suffix
+	return conv(pre), conv(sp.suffix)
 }

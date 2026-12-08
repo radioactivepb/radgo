@@ -258,8 +258,9 @@ Next, in order:
 6. Keyring: done (sys/keyring, Secret Service with the DH/AES session, prompts, locking; tested against gnome-keyring 46 and secret-tool). macOS Keychain backend written (generic passwords via sys/ffi), never run on a Mac: run `go test ./sys/keyring` there, then KEYRING_TEST_KEYCHAIN=1. Not done: Windows Credential Manager, KWallet's own API (KWallet 5.97+ serves the Secret Service anyway).
 7. i18n message catalog: done (intl/message, ICU MessageFormat v1, differential against @messageformat/core). Not done: MessageFormat 2, choice/spellout argument types.
 
-Gaps: intl/datetime is Gregorian only and lacks formatRange;
-intl/number lacks formatRange; no live HTTP/3 test in the sandbox (no UDP).
+intl/number formatRange done (ICU NumberRangeFormatterImpl with V8's settings; 51,846 Node cases incl. parts/sources). Learned: identity uses ICU Formattable equality before rounding (doubles, so -0 == 0 and long decimal strings equal as doubles); shared modifiers nest as range prefix, middle prefix, outer prefix, numbers, range suffix, middle suffix, outer suffix; V8 part sources come from ICU spans that ignore currency spacing; unlisted plural range pairs give other; ICU's i operand keeps the last 18 digits (pt 1e21 is one).
+
+Gaps: intl/datetime is Gregorian only and lacks formatRange; no live HTTP/3 test in the sandbox (no UDP).
 
 ## Checks before pushing
 

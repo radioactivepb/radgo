@@ -115,11 +115,16 @@ func TestOperands(t *testing.T) {
 		}
 	}
 	huge, _ := ParseOperands("123456789012345678901")
-	if !huge.IHuge || huge.I != 345678901 {
+	if !huge.IHuge || huge.I != 456789012345678901 {
 		t.Errorf("huge: %+v", huge)
 	}
 	if Cardinal("ru").SelectString("123456789012345678901") != One || Cardinal("ru").SelectString("123456789012345678905") != Many {
 		t.Error("huge ru")
+	}
+	// ICU keeps the last 18 digits for i, so pt's "i = 0..1" holds for
+	// 1e21 (Node: new Intl.PluralRules("pt").select(1e21) is "one").
+	if Cardinal("pt").SelectString("1000000000000000000000") != One {
+		t.Error("huge pt")
 	}
 	for _, bad := range []string{"", "x", "1.2.3", "1e", ".5"} {
 		if _, err := ParseOperands(bad); err == nil {
@@ -134,6 +139,11 @@ func TestRangeAndCategories(t *testing.T) {
 	}
 	if got := fmt.Sprint(Ordinal("en").Categories()); got != "[one two few other]" {
 		t.Errorf("en ordinal categories %s", got)
+	}
+	// Pairs CLDR does not list give Other (Node: selectRange(1, 1) in en
+	// and he's one+one are "other").
+	if Range("en", One, One) != Other || Range("he", One, One) != Other || Range("xx", One, One) != Other {
+		t.Error("unlisted ranges")
 	}
 	if Range("en", One, Other) != Other || Range("fr", One, One) != One {
 		t.Error("ranges")

@@ -147,7 +147,7 @@ func New(tag string, o Options) (*Formatter, error) {
 	}
 
 	f.sym = map[string]string{}
-	for _, k := range []string{"decimal", "group", "minusSign", "plusSign", "percentSign", "perMille", "exponential", "infinity", "nan"} {
+	for _, k := range []string{"decimal", "group", "minusSign", "plusSign", "percentSign", "perMille", "exponential", "infinity", "nan", "approximatelySign"} {
 		f.sym[k] = f.nuGet("sym", k)
 	}
 	if f.r.Style == "currency" {
@@ -360,27 +360,35 @@ func (f *Formatter) FormatString(s string) (string, error) {
 
 // FormatStringToParts is FormatString returning typed parts.
 func (f *Formatter) FormatStringToParts(s string) ([]Part, error) {
+	x, err := f.mathValue(s)
+	if err != nil {
+		return nil, err
+	}
+	return f.parts(x), nil
+}
+
+// mathValue is ToIntlMathematicalValue for a string.
+func (f *Formatter) mathValue(s string) (decimal, error) {
 	t := strings.TrimSpace(s)
 	if t == "" {
-		return f.parts(decimal{}), nil
+		return decimal{}, nil
 	}
 	if len(t) > 2 && t[0] == '0' && strings.ContainsRune("xXoObB", rune(t[1])) {
 		b, ok := new(big.Int).SetString(t, 0)
 		if !ok {
-			return nil, errDecimal
+			return decimal{}, errDecimal
 		}
-		return f.parts(fromBig(b)), nil
+		return fromBig(b), nil
 	}
 	x, err := parseDecimal(t)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %q", errDecimal, s)
+		return decimal{}, fmt.Errorf("%w: %q", errDecimal, s)
 	}
-	// ToIntlMathematicalValue: values beyond the float64 range are
-	// infinite.
+	// Values beyond the float64 range are infinite.
 	if v, _ := strconv.ParseFloat(t, 64); math.IsInf(v, 0) && !x.inf {
 		x = decimal{inf: true, neg: x.neg}
 	}
-	return f.parts(x), nil
+	return x, nil
 }
 
 func join(ps []Part) string {
@@ -647,6 +655,8 @@ func (f *Formatter) renderAffix(ts []token, compact bool) []Part {
 			out = append(out, symParts("minusSign", f.sym["minusSign"])...)
 		case tokPlus:
 			out = append(out, symParts("plusSign", f.sym["plusSign"])...)
+		case tokApprox:
+			out = append(out, symParts("approximatelySign", f.sym["approximatelySign"])...)
 		}
 	}
 	return out
@@ -723,8 +733,27 @@ func (f *Formatter) category(r result, _ int) plural.Category {
 	return f.rules.Select(o)
 }
 
-func (f *Formatter) parts(x decimal) []Part {
-	var num []Part
+func (f *Formatter) parts(x decimal) []Part { return f.single(f.layers(x, false)) }
+
+// layers is a formatted number taken apart as ICU's range formatter sees
+// it: the number itself (with any exponent, ICU's inner modifier), the
+// affixes around it (sign, currency, percent and compact text: the middle
+// modifier) and the unit or currency-name pattern around both (the outer
+// modifier).
+type layers struct {
+	num      []Part
+	inner    bool // num ends in an exponent
+	pre, suf []Part
+	outer    bool            // a unit or currency-name pattern applies
+	cat      plural.Category // its plural form
+	// What the number rounded to, for telling equal numbers apart.
+	neg, nan, inf bool
+	shown         result
+	exp           int
+}
+
+func (f *Formatter) layers(x decimal, approx bool) layers {
+	var L layers
 	// r is the shown number; pr is the unscaled value rounded the same
 	// way, which ICU uses to pick unit and currency name plurals.
 	var r, pr result
@@ -733,9 +762,9 @@ func (f *Formatter) parts(x decimal) []Part {
 	var cpat *pattern
 	switch {
 	case x.nan:
-		num = []Part{{"nan", f.sym["nan"]}}
+		L.num = []Part{{"nan", f.sym["nan"]}}
 	case x.inf:
-		num = []Part{{"infinity", f.sym["infinity"]}}
+		L.num = []Part{{"infinity", f.sym["infinity"]}}
 	default:
 		if f.r.Style == "percent" {
 			x.shift(2)
@@ -749,7 +778,7 @@ func (f *Formatter) parts(x decimal) []Part {
 			r = pr
 		}
 		zero = r.x.isZero()
-		num = f.numberParts(r, exp)
+		L.num = f.numberParts(r, exp)
 		if f.compact != nil && !zero {
 			mag := exp + r.x.magnitude()
 			count := f.category(r, exp).String()
@@ -764,41 +793,62 @@ func (f *Formatter) parts(x decimal) []Part {
 				cpat = nil
 			}
 			if cpat != nil && cpat.noNumber {
-				num = nil
+				L.num = nil
 			}
 		}
 	}
+	L.inner = f.r.Notation == "scientific" || f.r.Notation == "engineering"
+	L.neg, L.nan, L.inf, L.shown, L.exp = x.neg, x.nan, x.inf, r, exp
 	sign := f.signFor(x.neg, zero, x.nan)
 	holder := f.holder
-	var out []Part
 	if cpat != nil && f.compactOuter {
 		holder = cpat
-	} else if cpat != nil {
-		pre, suf := cpat.affixes(0)
-		num = append(append(f.renderAffix(pre, true), num...), f.renderAffix(suf, true)...)
 	}
-	pre, suf := holder.affixes(sign)
+	pre, suf := holder.affixes(sign, approx)
 	isCompact := holder == cpat
-	out = append(out, f.renderAffix(pre, isCompact)...)
-	out = append(out, num...)
-	out = append(out, f.renderAffix(suf, isCompact)...)
+	L.pre, L.suf = f.renderAffix(pre, isCompact), f.renderAffix(suf, isCompact)
+	if cpat != nil && !f.compactOuter {
+		cp, cs := cpat.affixes(0, false)
+		L.pre = append(L.pre, f.renderAffix(cp, true)...)
+		L.suf = append(f.renderAffix(cs, true), L.suf...)
+	}
+	if f.unit != "" || f.r.Style == "currency" && f.r.CurrencyDisplay == "name" {
+		L.outer, L.cat = true, f.category(pr, 0)
+	}
+	return L
+}
+
+// middle puts the affixes around inside.
+func (f *Formatter) middle(pre, inside, suf []Part) []Part {
+	out := make([]Part, 0, len(pre)+len(inside)+len(suf))
+	out = append(append(append(out, pre...), inside...), suf...)
 	if f.r.Style == "currency" && f.r.CurrencyDisplay != "name" {
 		out = f.currencySpacing(out)
 	}
+	return out
+}
 
-	switch {
-	case f.unit != "":
-		out = f.wrap(f.unitPattern(f.category(pr, 0)), out, nil, "unit")
-	case f.r.Style == "currency" && f.r.CurrencyDisplay == "name":
-		cat := f.category(pr, 0)
-		// ICU reads these from its currency data, which is not per
-		// numbering system: use latn's.
-		pat, ok := numbersData.Get(f.loc, "cur.latn.unitPattern-count-"+cat.String())
-		if !ok {
-			pat, _ = numbersData.Get(f.loc, "cur.latn.unitPattern-count-other")
-		}
-		name := f.curGet(".name."+cat.String(), ".name.other", ".name")
-		out = f.wrap(pat, out, []Part{{"currency", name}}, "literal")
+// outer puts the unit or currency-name pattern of plural form cat around
+// inside.
+func (f *Formatter) outer(cat plural.Category, inside []Part) []Part {
+	if f.unit != "" {
+		return f.wrap(f.unitPattern(cat), inside, nil, "unit")
+	}
+	// ICU reads these from its currency data, which is not per numbering
+	// system: use latn's.
+	pat, ok := numbersData.Get(f.loc, "cur.latn.unitPattern-count-"+cat.String())
+	if !ok {
+		pat, _ = numbersData.Get(f.loc, "cur.latn.unitPattern-count-other")
+	}
+	name := f.curGet(".name."+cat.String(), ".name.other", ".name")
+	return f.wrap(pat, inside, []Part{{"currency", name}}, "literal")
+}
+
+// single assembles one number.
+func (f *Formatter) single(L layers) []Part {
+	out := f.middle(L.pre, L.num, L.suf)
+	if L.outer {
+		out = f.outer(L.cat, out)
 	}
 	return mergeLiterals(out)
 }

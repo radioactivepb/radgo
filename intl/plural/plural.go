@@ -47,7 +47,9 @@ func ParseCategory(s string) (Category, bool) {
 // section 5.1.1).
 type Operands struct {
 	// I is the integer part; IHuge is set when it did not fit, in which
-	// case I holds it modulo 10^9 (enough for every % in CLDR rules).
+	// case I holds its last 18 digits, as ICU's DecimalQuantity does for
+	// the i operand (so pt selects "one" for 1e21, as in ICU). The n
+	// operand of a huge number matches no range.
 	I     uint64
 	IHuge bool
 	V     int    // visible fraction digits, with trailing zeros
@@ -81,7 +83,7 @@ func ParseOperands(s string) (Operands, error) {
 	ip = strings.TrimLeft(ip, "0")
 	if len(ip) > 18 {
 		o.IHuge = true
-		v, _ := strconv.ParseUint(ip[len(ip)-9:], 10, 64)
+		v, _ := strconv.ParseUint(ip[len(ip)-18:], 10, 64)
 		o.I = v
 	} else if ip != "" {
 		o.I, _ = strconv.ParseUint(ip, 10, 64)
@@ -143,8 +145,10 @@ func FromInt(n int64) Operands {
 // number is an integer for "n" (n has a fraction otherwise).
 func (o Operands) value(op byte) (v uint64, integral, huge bool) {
 	switch op {
-	case 'n', 'i':
-		return o.I, op == 'i' || o.T == 0, o.IHuge
+	case 'i':
+		return o.I, true, false
+	case 'n':
+		return o.I, o.T == 0, o.IHuge
 	case 'v':
 		return uint64(o.V), true, false
 	case 'w':
@@ -428,8 +432,8 @@ func Ordinal(locale string) *Rules {
 }
 
 // Range returns the category of a range whose ends have categories start
-// and end (CLDR pluralRanges), as Intl.PluralRules.selectRange does. The
-// default is end's category.
+// and end (CLDR pluralRanges), as Intl.PluralRules.selectRange does. A
+// pair the data does not list gives Other, as in ICU.
 func Range(locale string, start, end Category) Category {
 	loadData()
 	if m, ok := lookup(db.ranges, locale); ok {
@@ -437,5 +441,5 @@ func Range(locale string, start, end Category) Category {
 			return c
 		}
 	}
-	return end
+	return Other
 }

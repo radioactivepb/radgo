@@ -43,3 +43,24 @@ func TestParenthesisedTarget(t *testing.T) {
 		t.Fatal("parenthesised destructuring target lost its parentheses")
 	}
 }
+
+// TestModuleNameAmbiguity checks that module export names which collide
+// with the old sentinels stay distinct: a module may export a binding
+// named "*" or "" (V8 and JSC accept both), so
+//
+//	import * as ns from "m"     vs  import { "*" as ns } from "m"
+//	export * from "m"           vs  export * as "" from "m"
+//
+// must not give equal trees.
+func TestModuleNameAmbiguity(t *testing.T) {
+	ns := &ImportSpec{Imported: "*", Local: &Ident{Name: "ns"}, Namespace: true}
+	named := &ImportSpec{Imported: "*", Local: &Ident{Name: "ns"}}
+	if *ns == *named {
+		t.Error(`import * as ns and import { "*" as ns } are equal`)
+	}
+	all := ExportDecl{Star: true, From: "m", HasFrom: true}
+	empty := ExportDecl{Star: true, From: "m", HasFrom: true, StarName: "", HasStarName: true}
+	if all.HasStarName == empty.HasStarName && all.StarName == empty.StarName {
+		t.Error(`export * from and export * as "" from are equal`)
+	}
+}

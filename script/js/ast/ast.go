@@ -628,8 +628,13 @@ type TryStmt struct {
 
 type ImportSpec struct {
 	Span
-	Imported string // "default", "*" for namespace, or the export name (WTF-8)
-	Local    *Ident
+	// Imported is the export name (WTF-8), "default" for a default import,
+	// or "*" for a namespace import. A module may export a name that is
+	// literally "*" (export { x as "*" }), so test Namespace, not Imported,
+	// to tell import * as ns from import { "*" as ns }.
+	Imported  string
+	Local     *Ident
+	Namespace bool // import * as Local
 }
 
 type ImportDecl struct {
@@ -642,7 +647,10 @@ type ImportDecl struct {
 
 type ExportSpec struct {
 	Span
-	Local    string // local name or, in re-exports, the imported name ("*" for namespace)
+	// Local is the local name or, in re-exports, the imported export name.
+	// It is always a name, even when that name is "*" (export { "*" as x }
+	// from "m"); a namespace re-export is ExportDecl.Star instead.
+	Local    string
 	Exported string
 	LocalRef *Ident // for local exports
 }
@@ -651,14 +659,18 @@ type ExportSpec struct {
 // export { a as b } [from "m"], export * [as ns] from "m".
 type ExportDecl struct {
 	Span
-	Decl     Stmt // declaration form
-	Default  Node // export default expression (Expr) or *FuncDecl/*ClassDecl
-	Specs    []*ExportSpec
-	From     string
-	HasFrom  bool
-	Star     bool // export * from / export * as ns from
-	StarName string
-	Attrs    map[string]string
+	Decl    Stmt // declaration form
+	Default Node // export default expression (Expr) or *FuncDecl/*ClassDecl
+	Specs   []*ExportSpec
+	From    string
+	HasFrom bool
+	Star    bool // export * from / export * as ns from
+	// StarName is the ns of export * as ns from "m". The name may be ""
+	// (export * as "" from "m"), so HasStarName tells that form from
+	// export * from "m".
+	StarName    string
+	HasStarName bool
+	Attrs       map[string]string
 	// DefaultBinding is the synthetic *default* binding for anonymous
 	// default exports.
 	DefaultBinding *Binding

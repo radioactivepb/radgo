@@ -1,6 +1,13 @@
 package objc
 
-import "testing"
+import (
+	"runtime"
+	"sync"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/sys/ffi"
+)
 
 func TestBasics(t *testing.T) {
 	if err := Load(); err != nil {
@@ -81,4 +88,47 @@ func TestNamesWithNUL(t *testing.T) {
 		}
 	}()
 	Sel("release\x00junk")
+}
+
+func TestPoolStaysOnItsThread(t *testing.T) {
+	// A goroutine that sleeps is usually resumed on another thread when
+	// other goroutines keep the scheduler busy. Between PoolPush and
+	// PoolPop it must not be: the pool belongs to the pushing thread.
+	if err := Load(); err != nil {
+		t.Fatal(err)
+	}
+	self := Func("pthread_self")
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range runtime.GOMAXPROCS(0) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					runtime.Gosched()
+				}
+			}
+		}()
+	}
+	defer func() { close(stop); wg.Wait() }()
+	moved := make(chan bool)
+	go func() {
+		pool := PoolPush()
+		tid := ffi.Call(self)
+		m := false
+		for i := 0; i < 200 && !m; i++ {
+			time.Sleep(50 * time.Microsecond)
+			m = ffi.Call(self) != tid
+		}
+		String("in the pool").Send("length")
+		PoolPop(pool)
+		moved <- m
+	}()
+	if <-moved {
+		t.Fatal("goroutine changed threads between PoolPush and PoolPop")
+	}
 }

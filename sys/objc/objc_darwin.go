@@ -293,11 +293,26 @@ func (id ID) RespondsTo(sel string) bool {
 	return id != 0 && id.SendBool("respondsToSelector:", Sel(sel))
 }
 
-// PoolPush starts an autorelease pool; pass its result to PoolPop.
-func PoolPush() uintptr { return ffi.Call(must().poolPush) }
+// PoolPush starts an autorelease pool; pass its result to PoolPop on the
+// same goroutine. An autorelease pool belongs to the thread that pushed
+// it, so PoolPush locks the goroutine to its OS thread (see
+// runtime.LockOSThread; locks nest) until the matching PoolPop. Without
+// that, a goroutine moved to another thread in between would pop a pool
+// that is not that thread's, which the Objective-C runtime treats as
+// corruption, and its autoreleased objects could be released by another
+// goroutine's pool on the first thread while still in use.
+func PoolPush() uintptr {
+	l := must()
+	runtime.LockOSThread()
+	return ffi.Call(l.poolPush)
+}
 
-// PoolPop drains the pool started by PoolPush.
-func PoolPop(p uintptr) { ffi.Call(must().poolPop, p) }
+// PoolPop drains the pool started by PoolPush and undoes its thread lock.
+func PoolPop(p uintptr) {
+	l := must()
+	ffi.Call(l.poolPop, p)
+	runtime.UnlockOSThread()
+}
 
 // String returns an autoreleased NSString with the text of s. Bytes of s
 // that are not valid UTF-8 become U+FFFD: NSString would otherwise refuse

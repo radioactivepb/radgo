@@ -1,0 +1,18 @@
+{
+  "servers": [
+    {
+      "agent": "radlib-go",
+      "url": "ws://127.0.0.1:9001"
+    }
+  ],
+  "exclude-agent-cases": {},
+  "outdir": "/reports/server-deflate",
+  "cases": [
+    "12.*",
+    "13.*"
+  ],
+  "exclude-cases": [
+    "12.*.1[5-8]",
+    "13.*.1[5-8]"
+  ]
+}

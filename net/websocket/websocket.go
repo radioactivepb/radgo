@@ -10,6 +10,7 @@ package websocket
 import (
 	"bufio"
 	"bytes"
+	"compress/flate"
 	"context"
 	"crypto/rand"
 	"crypto/sha1"
@@ -242,6 +243,7 @@ func tokenListContains(vs []string, tok string) bool {
 type deflateParams struct {
 	serverNoContext bool
 	clientNoContext bool
+	windowBits      int // server_max_window_bits below 15 that a server agreed to
 }
 
 func parseExtensions(vs []string, offered bool) (*deflateParams, error) {
@@ -332,8 +334,15 @@ func newConn(rwc io.ReadWriteCloser, client bool, protocol string, ext *deflateP
 	}
 	c := &Conn{rwc: rwc, br: bufio.NewReaderSize(rwc, 16<<10), client: client, protocol: protocol, maxMsg: maxMsg, deflate: ext, closed: make(chan struct{})}
 	if ext != nil {
-		c.comp = newCompressor(level)
-		c.decomp = newDecompressor(!ext.serverNoContext)
+		outTakeover, inTakeover := !ext.serverNoContext, !ext.clientNoContext
+		if client {
+			outTakeover, inTakeover = inTakeover, outTakeover
+		}
+		if ext.windowBits != 0 && !client {
+			level = flate.HuffmanOnly
+		}
+		c.comp = newCompressor(level, outTakeover)
+		c.decomp = newDecompressor(inTakeover)
 	}
 	return c
 }

@@ -6,27 +6,28 @@ import (
 	"io"
 )
 
-// compressor deflates outgoing messages without context takeover, so each
-// message is an independent deflate stream (we always offer
-// client_no_context_takeover).
+// compressor deflates outgoing messages. Without context takeover each
+// message is an independent deflate stream; with it, one stream continues
+// across messages and each message ends with a sync flush.
 type compressor struct {
-	level int
-	w     *flate.Writer
-	buf   bytes.Buffer
+	level    int
+	takeover bool
+	w        *flate.Writer
+	buf      bytes.Buffer
 }
 
-func newCompressor(level int) *compressor {
+func newCompressor(level int, takeover bool) *compressor {
 	if level == 0 || level < flate.HuffmanOnly || level > flate.BestCompression {
 		level = flate.BestSpeed
 	}
-	return &compressor{level: level}
+	return &compressor{level: level, takeover: takeover}
 }
 
 func (c *compressor) compress(p []byte) []byte {
 	c.buf.Reset()
 	if c.w == nil {
 		c.w, _ = flate.NewWriter(&c.buf, c.level)
-	} else {
+	} else if !c.takeover {
 		c.w.Reset(&c.buf)
 	}
 	c.w.Write(p)

@@ -1,0 +1,17 @@
+{
+  "servers": [
+    {
+      "agent": "radlib-go",
+      "url": "ws://127.0.0.1:9001"
+    }
+  ],
+  "exclude-agent-cases": {},
+  "outdir": "/reports/server",
+  "cases": [
+    "*"
+  ],
+  "exclude-cases": [
+    "12.*",
+    "13.*"
+  ]
+}

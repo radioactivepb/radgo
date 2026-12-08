@@ -58,6 +58,9 @@ const (
 	CrvEd448   = 7
 )
 
+// MaxRSABits is the largest RSA modulus ParseKey accepts.
+const MaxRSABits = 16384
+
 // ErrUnsupported is returned (wrapped) for keys and algorithms this
 // package cannot use.
 var ErrUnsupported = errors.New("cose: unsupported")
@@ -217,6 +220,12 @@ func ParseKeyPrefix(data []byte) (*Key, []byte, error) {
 		ev := new(big.Int).SetBytes(e).Int64()
 		if ev < 3 || ev&1 == 0 {
 			return nil, nil, errors.New("cose: RSA exponent out of range")
+		}
+		// Keys often come from the other side (a WebAuthn client registers
+		// its own), and verification cost grows with the square of the
+		// modulus, so its size is bounded.
+		if len(n) > MaxRSABits/8+1 {
+			return nil, nil, fmt.Errorf("cose: RSA modulus over %d bits", MaxRSABits)
 		}
 		k.Public = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: int(ev)}
 	default:
@@ -515,6 +524,11 @@ func (s *Sign1) Verify(key *Key, externalAAD []byte) error {
 	alg := s.Algorithm()
 	if alg == 0 {
 		return errors.New("cose: COSE_Sign1 without an alg header")
+	}
+	// RS1 is SHA-1, here only for TPM attestation statements. A message
+	// must not be able to choose it for a key that is not marked for it.
+	if alg == RS1 && key.Algorithm != RS1 {
+		return fmt.Errorf("%w: RS1 with a key not marked for RS1", ErrUnsupported)
 	}
 	tbs, err := s.toBeSigned(externalAAD)
 	if err != nil {

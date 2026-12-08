@@ -168,3 +168,19 @@ func FuzzAuthenticatorData(f *testing.F) {
 		ParseAuthenticatorData(b)
 	})
 }
+
+// A session without a challenge (a zero value, or one decoded from a blob
+// that lost it) must never match a response with an empty challenge.
+func TestEmptyChallengeSession(t *testing.T) {
+	rp := &RelyingParty{ID: "example.com", Origins: []string{"https://example.com"}}
+	k := newSoftKey()
+	co, s, err := rp.BeginRegistration(User{ID: []byte("u1"), Name: "a"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	co.Challenge = nil
+	s.Challenge = nil
+	if _, err := rp.FinishRegistration(s, k.create(co, "https://example.com")); err == nil {
+		t.Fatal("registration verified against a session with no challenge")
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha1"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/encoding/cbor"
 )
 
 // The sign1-tests of github.com/cose-wg/Examples.
@@ -119,5 +122,41 @@ func TestBadKeys(t *testing.T) {
 		if _, err := ParseKey(b); err == nil {
 			t.Errorf("%s accepted", h)
 		}
+	}
+}
+
+// A credential public key comes from the client. An RSA modulus of any
+// size would make every later verification as slow as the client likes.
+func TestOversizedRSAKeyRejected(t *testing.T) {
+	n := make([]byte, 4096) // 32768 bits
+	n[0], n[len(n)-1] = 0x80, 1
+	k := &Key{Type: KtyRSA, Algorithm: RS256, Public: &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: 65537}}
+	b, err := k.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseKey(b); err == nil {
+		t.Fatal("32768-bit RSA key accepted")
+	}
+}
+
+// A message cannot pick SHA-1 (RS1) for a key that is not marked for it.
+func TestSign1RefusesRS1(t *testing.T) {
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Sign1{Payload: []byte("p")}
+	s.protectedRaw, _ = cbor.Marshal(map[any]any{1: RS1})
+	s.Protected = map[any]any{uint64(1): int64(RS1)}
+	tbs, _ := s.toBeSigned(nil)
+	d := sha1.Sum(tbs)
+	s.Signature, err = rsa.SignPKCS1v15(rand.Reader, priv, crypto.SHA1, d[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, _ := NewKey(&priv.PublicKey, 0)
+	if err := s.Verify(k, nil); err == nil {
+		t.Fatal("COSE_Sign1 with RS1 verified with an unmarked key")
 	}
 }

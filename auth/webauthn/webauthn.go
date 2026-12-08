@@ -14,8 +14,12 @@
 //	await fetch("/register/finish", {method: "POST", body: JSON.stringify(cred.toJSON())});
 //
 // Store the Session between Begin and Finish (in a server-side session or
-// an encrypted cookie; it is JSON-serializable) and the returned
-// Credential in your user database.
+// an encrypted and authenticated cookie; it is JSON-serializable) and the
+// returned Credential in your user database. A Session is for one
+// ceremony: delete it as soon as Finish returns, whatever the result, so
+// a captured response cannot be replayed against it. A session kept only
+// in a cookie cannot be deleted on the server, so prefer server-side
+// storage, or remember used challenges until they expire.
 //
 // Attestation trust is optional: set RelyingParty.AttestationRoots to
 // require that attestation certificates chain to known roots. The FIDO
@@ -300,6 +304,11 @@ func (rp *RelyingParty) checkClientData(s *Session, raw []byte, typ string) erro
 	}
 	if s.Ceremony != typ {
 		return fmt.Errorf("webauthn: session is for a %q ceremony", s.Ceremony)
+	}
+	// WebAuthn asks for at least 16 random bytes. Without this check a
+	// session that lost its challenge would match an empty one.
+	if len(s.Challenge) < 16 {
+		return errors.New("webauthn: session has no challenge")
 	}
 	if !s.Expires.IsZero() && rp.now().After(s.Expires) {
 		return errors.New("webauthn: ceremony timed out")

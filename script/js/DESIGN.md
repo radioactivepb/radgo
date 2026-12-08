@@ -11,7 +11,8 @@ language, the full built-ins and an embedding API for DOM objects.
 ## Packages
 
 - `script/js/ast`: syntax tree, tokens, scopes/bindings, WTF-8 helpers.
-  Done.
+  Done; reviewed 2026-12-08, see `ast/DESIGN-REVIEW.md` for what must
+  change before the parser and compiler build on it.
 - `script/js/parser`: lexer, recursive-descent parser, early errors, and a
   resolver pass that builds scopes and resolves identifiers. Not started.
 - `script/js`: runtime. Values, objects, realms, the bytecode compiler,

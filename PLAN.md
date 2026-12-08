@@ -1742,6 +1742,38 @@ fuller round 4 notes are on sec/round4-web, not merged).
   to Node.Decode are rejected (countNodes depth limit).
   TestAliasBomb asserts the work bound (decoder.spent); rejection ~0.4 s.
 
+## Reviewer notes: script/js/ast audit (2026-12-08, 5:50 PM CST)
+
+Branch au/js-ast. script/js/ast is types only (no lexer, parser or
+walker), so test262 cannot run yet. Instead every parent/child edge of the
+19,862 test262 language positive tests (parsed with acorn into ESTree) was
+mapped to an ast field. Full write-up and the engine recommendations:
+script/js/ast/DESIGN-REVIEW.md (the input to the API sketch).
+
+Fixed (all add-only API; nothing uses the package yet, so no app sees a
+change):
+- Func.Rest: rest parameters could not be represented (Spread is not a
+  Pattern). TestRestParameter.
+- ParenExpr implements Pattern: (fn) = function () {} must leave the name
+  "" (test262 fn-name-lhs-cover.js), and parsers had to drop the
+  parentheses. TestParenthesisedTarget.
+- ImportSpec.Namespace and ExportDecl.HasStarName: export names "*" and ""
+  are legal (checked in node and bun) and collided with the "*" and ""
+  sentinels. ExportSpec.Local is documented as always a name.
+  TestModuleNameAmbiguity.
+- WithStmt.Scope: ScopeWith had no owning node. TestScopeOwners.
+- Docs: canonical WTF-8 and the concatenation hazard, Program.Source is
+  WTF-8, Pos limits a source to MaxInt32 bytes. FuzzWTF8 (45 s, clean).
+
+Open (for the parser stage, details in DESIGN-REVIEW.md): BigIntLit's
+base-10 digits force math/big SetString, which is quadratic in Go 1.24
+(4M hex digits take 47 s); ast.Walk; line table and binding positions;
+Binding.Index written into a shared tree; import attributes as a map;
+private-name resolution; nil-safe Scope.Lookup; Directive quoting.
+ID_Start/ID_Continue must come from text/regex's Unicode 18 tables (0 of
+53,941 test262 identifier code points missing), not Go's unicode package
+(9,768 missing).
+
 ## Package policy (lead PM decisions, updated 2026-12-08 5:50 PM CST)
 
 - **No removals.** Josh, 2026-12-08: "Don't get rid of unused things, this

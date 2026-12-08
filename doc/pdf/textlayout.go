@@ -127,12 +127,14 @@ func (p *Page) displayMatrix(scale float64) Matrix {
 
 // Chars returns the page's characters in content-stream order.
 func (p *Page) Chars() ([]Char, error) {
-	data, err := p.Contents()
+	ps := p.r.pagePass(p)
+	data, err := p.contents(ps)
 	if err != nil && data == nil {
 		return nil, err
 	}
 	dev := &textDevice{base: p.displayMatrix(1)}
 	in := newInterp(p.r, dev, Identity)
+	in.ps = ps
 	in.run(data, p.Resources)
 	in.annotations(p, false)
 	return dev.chars, nil

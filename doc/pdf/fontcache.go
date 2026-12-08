@@ -1,7 +1,7 @@
 package pdf
 
 // cachedFont loads a font resource once per Reader.
-func (r *Reader) cachedFont(o Object) *font {
+func (r *Reader) cachedFont(o Object, ps *pass) *font {
 	ref, isRef := o.(Ref)
 	if isRef {
 		r.mu.Lock()
@@ -14,7 +14,7 @@ func (r *Reader) cachedFont(o Object) *font {
 			return f
 		}
 	}
-	f := r.loadFont(o)
+	f := r.loadFont(o, ps)
 	if isRef {
 		r.mu.Lock()
 		if len(r.fonts) > 4096 {

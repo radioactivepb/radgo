@@ -168,3 +168,71 @@ func TestDocumentDecodeBudget(t *testing.T) {
 		t.Errorf("Text: %v", err)
 	}
 }
+
+// Reading pages and streams again does not use the budget up: a page is
+// charged the most one read of it decodes, not every read.
+func TestDecodeBudgetRereads(t *testing.T) {
+	data := manyPagesPDF(5, 300<<10)
+	const total = 2 << 20 // one pass decodes about 1.5 MB
+	r, err := Open(bytes.NewReader(data), int64(len(data)), &Options{MaxDecodeTotal: total})
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, _ := r.Object(Ref{Num: 3}).(*Stream)
+	if content == nil {
+		t.Fatal("no content stream")
+	}
+	for round := 0; round < 40; round++ {
+		for i := 0; i < r.NumPages(); i++ {
+			p, _ := r.Page(i)
+			if _, err := p.Contents(); err != nil {
+				t.Fatalf("round %d page %d Contents: %v", round, i, err)
+			}
+			if _, err := p.Text(); err != nil {
+				t.Fatalf("round %d page %d Text: %v", round, i, err)
+			}
+		}
+		if _, err := r.Text(); err != nil {
+			t.Fatalf("round %d Text: %v", round, err)
+		}
+		if _, err := r.ReadStream(content); err != nil {
+			t.Fatalf("round %d ReadStream: %v", round, err)
+		}
+	}
+}
+
+// A stream that fails with ErrTooLarge decoded MaxStreamSize bytes to
+// find out, and is charged that: a bomb on every page still runs out of
+// budget.
+func TestDecodeBudgetCountsOversized(t *testing.T) {
+	const n = 40
+	objs := []string{"<< /Type /Catalog /Pages 2 0 R >>", ""}
+	var kids bytes.Buffer
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&kids, "%d 0 R ", 3+2*i)
+		objs = append(objs,
+			fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R >>", 4+2*i),
+			// distinct streams, so nothing is shared between pages
+			flateStream(fmt.Sprintf("/N %d", i), bytes.Repeat([]byte(" "), 2<<20)))
+	}
+	objs[1] = fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", kids.String(), n)
+	data := budgetPDF(objs...)
+	r, err := Open(bytes.NewReader(data), int64(len(data)), &Options{MaxStreamSize: 1 << 20, MaxDecodeTotal: 10 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget := 0
+	for i := 0; i < n; i++ {
+		p, _ := r.Page(i)
+		_, err := p.Contents()
+		if !errors.Is(err, ErrTooLarge) {
+			t.Fatalf("page %d: %v, want ErrTooLarge", i, err)
+		}
+		if errors.Is(err, ErrDecodeBudget) {
+			budget++
+		}
+	}
+	if budget < n-12 {
+		t.Errorf("%d of %d oversized pages hit ErrDecodeBudget; the rest decoded 1 MB each uncharged", budget, n)
+	}
+}

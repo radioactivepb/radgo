@@ -65,7 +65,7 @@ type font struct {
 // glyph space to text space for non-Type3 fonts
 var thousandth = Matrix{0.001, 0, 0, 0.001, 0, 0}
 
-func (r *Reader) loadFont(o Object) *font {
+func (r *Reader) loadFont(o Object, ps *pass) *font {
 	ref, _ := o.(Ref)
 	d, ok := r.Resolve(o).(Dict)
 	if !ok {
@@ -81,7 +81,7 @@ func (r *Reader) loadFont(o Object) *font {
 	desc := d
 	if f.subtype == "Type0" {
 		f.composite = true
-		r.loadComposite(f)
+		r.loadComposite(f, ps)
 		desc = f.descendant(r)
 	}
 	if fd, ok := r.Resolve(desc["FontDescriptor"]).(Dict); ok {
@@ -110,14 +110,14 @@ func (r *Reader) loadFont(o Object) *font {
 		f.symbolic = true
 	}
 	if tu, ok := r.Resolve(d["ToUnicode"]).(*Stream); ok {
-		if data, err := r.ReadStream(tu); err == nil {
+		if data, err := r.readStream(tu, ps); err == nil {
 			f.toUnicode = parseCMap(data, nil)
 		}
 	} else if n, ok := r.Resolve(d["ToUnicode"]).(Name); ok && strings.HasPrefix(string(n), "Identity") {
 		f.toUnicode = &cmap{uniR: []uniRange{{lo: 0, hi: 0xffff, n: 2, base: []uint16{0}}}}
 	}
 	if !f.composite {
-		r.loadSimple(f)
+		r.loadSimple(f, ps)
 	}
 	return f
 }
@@ -138,7 +138,7 @@ func (f *font) descendant(r *Reader) Dict {
 	return Dict{}
 }
 
-func (r *Reader) loadSimple(f *font) {
+func (r *Reader) loadSimple(f *font, ps *pass) {
 	if f.subtype == "Type3" {
 		if m, ok := matrixOf(r.Resolve(f.dict["FontMatrix"])); ok {
 			f.fontMatrix = m
@@ -182,7 +182,7 @@ func (r *Reader) loadSimple(f *font) {
 	}
 	if base == nil || (f.symbolic && f.std == "" && f.subtype != "TrueType") {
 		// Type1 fonts carry their own encoding; read it from the program.
-		if be := r.builtinEncoding(f); be != nil {
+		if be := r.builtinEncoding(f, ps); be != nil {
 			if base == nil || !f.hasEnc {
 				base = be
 			}
@@ -255,13 +255,13 @@ func namedEncoding(n Name) *[256]string {
 
 // builtinEncoding reads the encoding of an embedded Type 1 font from the
 // clear-text part of its program ("dup 65 /A put"), or of a bare CFF font.
-func (r *Reader) builtinEncoding(f *font) *[256]string {
+func (r *Reader) builtinEncoding(f *font, ps *pass) *[256]string {
 	fd, ok := r.Resolve(f.dict["FontDescriptor"]).(Dict)
 	if !ok {
 		return nil
 	}
 	if s, ok := r.Resolve(fd["FontFile"]).(*Stream); ok {
-		data, err := r.ReadStream(s)
+		data, err := r.readStream(s, ps)
 		if err != nil {
 			return nil
 		}
@@ -312,7 +312,7 @@ func type1Encoding(data []byte) *[256]string {
 	return &enc
 }
 
-func (r *Reader) loadComposite(f *font) {
+func (r *Reader) loadComposite(f *font, ps *pass) {
 	desc := f.descendant(r)
 	switch e := r.Resolve(f.dict["Encoding"]).(type) {
 	case Name:
@@ -329,7 +329,7 @@ func (r *Reader) loadComposite(f *font) {
 			}
 		}
 	case *Stream:
-		if data, err := r.ReadStream(e); err == nil {
+		if data, err := r.readStream(e, ps); err == nil {
 			f.encoding = parseCMap(data, func(name string) *cmap {
 				if strings.HasPrefix(name, "Identity") {
 					return identityCMap(strings.HasSuffix(name, "-V"))
@@ -428,7 +428,7 @@ func (r *Reader) loadComposite(f *font) {
 		}
 	}
 	if s, ok := r.Resolve(desc["CIDToGIDMap"]).(*Stream); ok {
-		if data, err := r.ReadStream(s); err == nil {
+		if data, err := r.readStream(s, ps); err == nil {
 			f.cidToGID = make([]uint16, len(data)/2)
 			for i := range f.cidToGID {
 				f.cidToGID[i] = uint16(data[2*i])<<8 | uint16(data[2*i+1])

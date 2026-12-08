@@ -71,6 +71,10 @@ func (p *Page) Size() (w, h float64) {
 // Contents returns the page's content streams, decoded and joined. Streams
 // past a total of Options.MaxStreamSize are left out.
 func (p *Page) Contents() ([]byte, error) {
+	return p.contents(p.r.pagePass(p))
+}
+
+func (p *Page) contents(ps *pass) ([]byte, error) {
 	r := p.r
 	var out []byte
 	var firstErr error
@@ -85,7 +89,7 @@ func (p *Page) Contents() ([]byte, error) {
 		if full {
 			return
 		}
-		b, err := r.ReadStream(s)
+		b, err := r.readStream(s, ps)
 		if err == nil && int64(len(out))+int64(len(b)) > r.opt.MaxStreamSize {
 			err, full = ErrTooLarge, true
 		}

@@ -127,6 +127,7 @@ type interp struct {
 	ops         int
 	maxOps      int
 	decoded     int64 // bytes of form and glyph streams decoded so far
+	ps          *pass // the page read decodes are charged to; nil for none
 	actual      []actualText
 	codes       []charCode
 }
@@ -158,7 +159,7 @@ func (in *interp) stream(s *Stream) ([]byte, bool) {
 	if in.decoded > limit {
 		return nil, false
 	}
-	data, err := in.r.ReadStream(s)
+	data, err := in.r.readStream(s, in.ps)
 	switch {
 	case err == nil:
 		in.decoded += int64(len(data)) + 1024
@@ -596,14 +597,14 @@ func (in *interp) font(res Dict, n Name) *font {
 			return defaultFont()
 		}
 		if d, ok := o.(Dict); ok {
-			f := in.r.loadFont(d)
+			f := in.r.loadFont(d, in.ps)
 			return f
 		}
 	}
 	if f, ok := in.fonts[key]; ok {
 		return f
 	}
-	f := in.r.cachedFont(o)
+	f := in.r.cachedFont(o, in.ps)
 	in.fonts[key] = f
 	return f
 }
@@ -835,7 +836,7 @@ func (in *interp) extGState(o Object, res Dict) {
 			}
 		case "Font":
 			if a, ok := v.(Array); ok && len(a) >= 2 {
-				in.gs.font = in.r.cachedFont(a[0])
+				in.gs.font = in.r.cachedFont(a[0], in.ps)
 				in.gs.fontSize, _ = Num(r.Resolve(a[1]))
 			}
 		case "OP", "op":

@@ -8,7 +8,6 @@ import (
 	"os"
 	"sort"
 	"sync"
-	"sync/atomic"
 )
 
 // Options configure Open.
@@ -23,13 +22,17 @@ type Options struct {
 	// and glyph procedures it invokes, however often it invokes them.
 	MaxStreamSize int64
 
-	// MaxDecodeTotal bounds the bytes all streams decode together over
-	// the Reader's life, so a small file cannot keep the CPU busy by
-	// spreading a bomb over many pages or streams. Once it is spent,
-	// decoding fails with ErrDecodeBudget. Zero means 16 GB, enough for
-	// many passes over any real document; a negative value means no
-	// limit (a long-running viewer that rereads pages may want that, or
-	// can reopen the file).
+	// MaxDecodeTotal bounds the bytes one pass over the whole document
+	// decodes, so a small file cannot keep the CPU busy by spreading a
+	// bomb over many pages or streams. Each page is charged what one
+	// read of it decodes (its content streams, forms, glyph procedures,
+	// annotation appearances and the fonts it loads), and each stream
+	// read outside a page (ReadStream, object and cross-reference
+	// streams) what it decodes. Reading a page or stream again charges
+	// only what it decodes beyond its earlier reads, so a viewer that
+	// rereads pages, or calls Reader.Text twice, does not use the
+	// budget up. Once it is spent, further decoding fails with
+	// ErrDecodeBudget. Zero means 16 GB; a negative value means no limit.
 	MaxDecodeTotal int64
 }
 
@@ -76,7 +79,9 @@ type Reader struct {
 	sections  []int64 // offsets of the xref sections, newest first
 	fonts     map[Ref]*font
 
-	decoded atomic.Int64 // bytes decoded so far, for MaxDecodeTotal
+	budgetMu sync.Mutex
+	decoded  int64             // bytes charged to MaxDecodeTotal so far
+	charged  map[passKey]int64 // the most one read of each page or stream decoded
 }
 
 // OpenFile opens the named file. Close the Reader when done.

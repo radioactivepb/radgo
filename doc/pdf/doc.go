@@ -91,6 +91,7 @@
 // Malformed input gives an error or a best-effort result, never a panic.
 // Nesting depth, operator counts, reference chains and form recursion are
 // bounded, and so is decoding: each stream and each page's total by
-// Options.MaxStreamSize, and the whole document's total by
-// Options.MaxDecodeTotal.
+// Options.MaxStreamSize, and what one pass over the whole document
+// decodes by Options.MaxDecodeTotal (pages and streams read again are
+// not charged again, so long-lived Readers do not run out).
 package pdf

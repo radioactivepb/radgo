@@ -13,8 +13,9 @@ import (
 // Options.MaxStreamSize.
 var ErrTooLarge = errors.New("pdf: decoded stream too large")
 
-// ErrDecodeBudget is returned for any stream once the Reader has decoded
-// Options.MaxDecodeTotal bytes in all. It wraps ErrTooLarge.
+// ErrDecodeBudget is returned for any stream once a pass over the
+// document has decoded Options.MaxDecodeTotal bytes. It wraps
+// ErrTooLarge.
 var ErrDecodeBudget = fmt.Errorf("%w: document decode total exceeded", ErrTooLarge)
 
 // ErrImageFilter is returned by ReadStream for streams whose last filter
@@ -162,10 +163,16 @@ func (r *Reader) RawStream(s *Stream) ([]byte, error) {
 
 // ReadStream returns the stream data with every filter applied.
 func (r *Reader) ReadStream(s *Stream) ([]byte, error) {
+	return r.readStream(s, nil)
+}
+
+// readStream is ReadStream charging the decode to ps, or to the stream
+// itself when ps is nil.
+func (r *Reader) readStream(s *Stream, ps *pass) ([]byte, error) {
 	r.mu.Lock()
 	p := r.plan(s)
 	r.mu.Unlock()
-	data, last, err := r.runPlan(&p, true)
+	data, last, err := r.runPlan(&p, true, r.passFor(s, ps))
 	if err == nil && last != nil {
 		return nil, ErrImageFilter
 	}
@@ -176,7 +183,7 @@ func (r *Reader) ReadStream(s *Stream) ([]byte, error) {
 // image filter at the end of the chain is returned undecoded.
 func (r *Reader) decode(s *Stream, stopAtImage bool) ([]byte, error) {
 	p := r.plan(s)
-	data, last, err := r.runPlan(&p, stopAtImage)
+	data, last, err := r.runPlan(&p, stopAtImage, r.passFor(s, nil))
 	if err == nil && last != nil && !stopAtImage {
 		return nil, ErrImageFilter
 	}
@@ -189,33 +196,83 @@ func (r *Reader) decodeImage(s *Stream) ([]byte, *filterStep, error) {
 	r.mu.Lock()
 	p := r.plan(s)
 	r.mu.Unlock()
-	return r.runPlan(&p, true)
+	return r.runPlan(&p, true, r.passFor(s, nil))
 }
 
-// budget returns the most one decode step may produce: MaxStreamSize, or
-// less once little of MaxDecodeTotal is left. ok is false when the
-// document's total is spent.
-func (r *Reader) budget() (limit int64, ok bool) {
+// A pass is one read of a page, or of a stream outside a page, charged to
+// Options.MaxDecodeTotal. Each key is charged the most one read of it
+// decoded, so reading a page again costs the budget nothing unless it
+// decodes more than before.
+type pass struct {
+	key    passKey
+	used   int64
+	charge bool // false: not counted (a stream with no object number)
+}
+
+type passKey struct {
+	page int // page index, or -1 for a stream
+	ref  Ref
+}
+
+// pagePass starts a read of page p.
+func (r *Reader) pagePass(p *Page) *pass {
+	return &pass{key: passKey{page: p.Index, ref: p.Ref}, charge: true}
+}
+
+// passFor returns ps, or a pass for reading s by itself. Streams without
+// an object number (inline images, streams built in memory) are bounded
+// by MaxStreamSize only: their bytes come from a content stream that was
+// charged already.
+func (r *Reader) passFor(s *Stream, ps *pass) *pass {
+	if ps != nil {
+		return ps
+	}
+	return &pass{key: passKey{page: -1, ref: s.Ref}, charge: s.Ref != Ref{}}
+}
+
+// budget returns the most one decode step of ps may produce:
+// MaxStreamSize, or less once little of MaxDecodeTotal is left. ok is
+// false when the total is spent.
+func (r *Reader) budget(ps *pass) (limit int64, ok bool) {
 	limit = r.opt.MaxStreamSize
-	if r.opt.MaxDecodeTotal < 0 {
+	if r.opt.MaxDecodeTotal < 0 || !ps.charge {
 		return limit, true
 	}
-	left := r.opt.MaxDecodeTotal - r.decoded.Load()
+	r.budgetMu.Lock()
+	left := r.opt.MaxDecodeTotal - r.decoded + r.charged[ps.key] - ps.used
+	r.budgetMu.Unlock()
 	if left <= 0 {
 		return 0, false
 	}
 	return min(limit, left), true
 }
 
-func (r *Reader) runPlan(p *streamPlan, stopAtImage bool) ([]byte, *filterStep, error) {
-	if _, ok := r.budget(); !ok {
+// spend charges n decoded bytes to ps.
+func (r *Reader) spend(ps *pass, n int64) {
+	ps.used += n
+	if r.opt.MaxDecodeTotal < 0 || !ps.charge {
+		return
+	}
+	r.budgetMu.Lock()
+	if prev := r.charged[ps.key]; ps.used > prev {
+		if r.charged == nil {
+			r.charged = map[passKey]int64{}
+		}
+		r.decoded += ps.used - prev
+		r.charged[ps.key] = ps.used
+	}
+	r.budgetMu.Unlock()
+}
+
+func (r *Reader) runPlan(p *streamPlan, stopAtImage bool, ps *pass) ([]byte, *filterStep, error) {
+	if _, ok := r.budget(ps); !ok {
 		return nil, nil, ErrDecodeBudget
 	}
 	data, err := r.rawData(p)
 	if err != nil {
 		return nil, nil, err
 	}
-	r.decoded.Add(int64(len(data)))
+	r.spend(ps, int64(len(data)))
 	for i, st := range p.steps {
 		if isImageFilter(st.name) {
 			if i == len(p.steps)-1 {
@@ -223,12 +280,16 @@ func (r *Reader) runPlan(p *streamPlan, stopAtImage bool) ([]byte, *filterStep, 
 			}
 			return nil, nil, UnsupportedFilterError{st.name}
 		}
-		limit, ok := r.budget()
+		limit, ok := r.budget(ps)
 		if !ok {
 			return nil, nil, ErrDecodeBudget
 		}
 		data, err = applyFilter(st.name, st.parms, data, limit)
-		r.decoded.Add(int64(len(data)))
+		n := int64(len(data))
+		if errors.Is(err, ErrTooLarge) {
+			n = limit + 1 // that much was decoded to find out
+		}
+		r.spend(ps, n)
 		if err != nil {
 			if errors.Is(err, ErrTooLarge) && limit < r.opt.MaxStreamSize {
 				err = ErrDecodeBudget

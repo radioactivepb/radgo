@@ -630,7 +630,8 @@ clock-jump sleep detection). Windows is far future.
 | crypto/{blake2b,scrypt,minisign}, compress/bsdiff | building blocks for app/update, checked against hashlib, OpenSSL, the minisign CLI, bsdiff/bspatch | done |
 | app/update | minisign-signed manifest, bsdiff and zstd patches, atomic replace, Restart | done |
 | app/pack | .app bundle, universal binaries, .icns | done (bundle run on a Mac: untested) |
-| app/pack (rest) | AppImage (needs a squashfs writer + user-supplied runtime), Flatpak manifest, AppStream metainfo | parked |
+| archive/squashfs | SquashFS 4.0 writer (zstd/zlib, no fragments or xattrs) | done |
+| app/pack (Linux) | AppImage, Flatpak manifest, desktop entry, AppStream metainfo | done (see below) |
 | net/ipp | CUPS/IPP client (test against cupsd + ipptool) | parked |
 | sys/serial | serial ports (termios; test with socat ptys; IOKit names) | parked |
 | sys/hid | hidraw + report descriptors; IOKit HID | parked |
@@ -639,8 +640,13 @@ clock-jump sleep detection). Windows is far future.
 
 **Parked 2026-12-08 (coordinator's resume plan):** the desktop basics for
 the notes app are done (notify, tray, instance, assoc, update, .app
-bundle). Pick-up order for the rest: app/pack AppImage/Flatpak/AppStream,
-then net/ipp, sys/serial, sys/hid, sys/bluez, net/dnssd. Sandbox tools
+bundle). AppImage/Flatpak were added after (2026-12-08 ~2:30 AM CT).
+Not yet verified: running an AppImage built with the real type 2 runtime
+(`APPIMAGE_RUNTIME=/path/runtime-x86_64 go test -run AppImageRun
+./app/pack`; executing a downloaded runtime was not allowed in the cloud
+sandbox), building the Flatpak manifest with flatpak-builder, and a
+squashfs reader (archive/squashfs is write-only; fragments would shrink
+images with many small files). Pick-up order for the rest: net/ipp, sys/serial, sys/hid, sys/bluez, net/dnssd. Sandbox tools
 for them: `apt-get install cups-daemon cups-ipp-utils socat avahi-daemon
 avahi-utils`, pip zeroconf and pyserial. Tests that share state with a
 dbus.Client handler must guard it (mutex or atomic); run

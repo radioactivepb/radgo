@@ -1,0 +1,172 @@
+package squashfs
+
+import (
+	"bytes"
+	"fmt"
+	"io/fs"
+	"math/rand"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+)
+
+// makeTree builds a directory covering the cases the writer handles.
+func makeTree(t *testing.T) string {
+	dir := t.TempDir()
+	r := rand.New(rand.NewSource(3))
+	w := func(name string, b []byte, mode os.FileMode) {
+		p := filepath.Join(dir, name)
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		if err := os.WriteFile(p, b, mode); err != nil {
+			t.Fatal(err)
+		}
+		os.Chmod(p, mode)
+	}
+	rnd := func(n int) []byte { b := make([]byte, n); r.Read(b); return b }
+	w("empty", nil, 0o644)
+	w("one", []byte("x"), 0o600)
+	w("exact", bytes.Repeat([]byte("ab"), 64<<10), 0o644)
+	w("multi", append(bytes.Repeat([]byte("text "), 100000), rnd(1000)...), 0o755)
+	w("random", rnd(300000), 0o644)
+	w("usr/bin/app", rnd(5000), 0o755)
+	w("usr/share/doc/a/b/c/deep.txt", []byte("deep"), 0o644)
+	os.Mkdir(filepath.Join(dir, "emptydir"), 0o700)
+	os.Symlink("usr/bin/app", filepath.Join(dir, "AppRun"))
+	os.Symlink("../../../nowhere", filepath.Join(dir, "usr/dangling"))
+	// A directory big enough to need several headers and an extended inode.
+	for i := 0; i < 1500; i++ {
+		w(fmt.Sprintf("many/%04d-%s", i, strings.Repeat("n", 40)), []byte(strconv.Itoa(i)), 0o644)
+	}
+	return dir
+}
+
+func unsquash(t *testing.T, img string, offset int64) string {
+	t.Helper()
+	us, err := exec.LookPath("unsquashfs")
+	if err != nil {
+		t.Skip("unsquashfs not installed")
+	}
+	out := filepath.Join(t.TempDir(), "x")
+	args := []string{"-no-progress", "-no-xattrs", "-d", out}
+	if offset > 0 {
+		args = append(args, "-o", strconv.FormatInt(offset, 10))
+	}
+	args = append(args, img)
+	if b, err := exec.Command(us, args...).CombinedOutput(); err != nil {
+		t.Fatalf("unsquashfs: %v\n%s", err, b)
+	}
+	return out
+}
+
+// compare checks that two trees have the same entries, modes, symlink
+// targets and contents.
+func compare(t *testing.T, want, got string) {
+	t.Helper()
+	n := 0
+	filepath.WalkDir(want, func(p string, d fs.DirEntry, err error) error {
+		rel, _ := filepath.Rel(want, p)
+		q := filepath.Join(got, rel)
+		wi, _ := os.Lstat(p)
+		gi, err := os.Lstat(q)
+		if err != nil {
+			t.Fatalf("%s missing", rel)
+		}
+		if wi.Mode() != gi.Mode() {
+			t.Errorf("%s: mode %v, want %v", rel, gi.Mode(), wi.Mode())
+		}
+		switch {
+		case wi.Mode()&fs.ModeSymlink != 0:
+			a, _ := os.Readlink(p)
+			b, _ := os.Readlink(q)
+			if a != b {
+				t.Errorf("%s: link %q, want %q", rel, b, a)
+			}
+		case wi.Mode().IsRegular():
+			a, _ := os.ReadFile(p)
+			b, _ := os.ReadFile(q)
+			if !bytes.Equal(a, b) {
+				t.Errorf("%s: content differs", rel)
+			}
+		case wi.IsDir():
+			a, _ := os.ReadDir(p)
+			b, _ := os.ReadDir(q)
+			if len(a) != len(b) {
+				t.Errorf("%s: %d entries, want %d", rel, len(b), len(a))
+			}
+		}
+		n++
+		return nil
+	})
+	if n < 1500 {
+		t.Fatalf("only %d entries compared", n)
+	}
+}
+
+func TestUnsquashfs(t *testing.T) {
+	src := makeTree(t)
+	for _, c := range []Compression{Zstd, Gzip} {
+		img := filepath.Join(t.TempDir(), "img")
+		f, _ := os.Create(img)
+		if err := WriteDir(f, src, &Options{Compression: c, BlockSize: 64 << 10}); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		if st, _ := os.Stat(img); st.Size()%4096 != 0 {
+			t.Errorf("image size %d not padded", st.Size())
+		}
+		compare(t, src, unsquash(t, img, 0))
+	}
+}
+
+func TestOffsetAndModTime(t *testing.T) {
+	src := makeTree(t)
+	img := filepath.Join(t.TempDir(), "img")
+	f, _ := os.Create(img)
+	f.Write(bytes.Repeat([]byte{0x7f}, 12345)) // like an AppImage runtime
+	mt := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := WriteDir(f, src, &Options{ModTime: mt}); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	out := unsquash(t, img, 12345)
+	if st, _ := os.Stat(filepath.Join(out, "multi")); !st.ModTime().Equal(mt) {
+		t.Errorf("mtime %v", st.ModTime())
+	}
+	// Same input, same bytes.
+	img2 := filepath.Join(t.TempDir(), "img")
+	f, _ = os.Create(img2)
+	f.Write(bytes.Repeat([]byte{0x7f}, 12345))
+	WriteDir(f, src, &Options{ModTime: mt})
+	f.Close()
+	a, _ := os.ReadFile(img)
+	b, _ := os.ReadFile(img2)
+	if !bytes.Equal(a, b) {
+		t.Error("output not reproducible")
+	}
+}
+
+func TestFS(t *testing.T) {
+	m := fstest.MapFS{
+		"a.txt":     {Data: []byte("hello"), Mode: 0o644},
+		"d/b.bin":   {Data: bytes.Repeat([]byte{1}, 200000), Mode: 0o755},
+		"d/e/c.txt": {Data: []byte("c"), Mode: 0o600},
+	}
+	img := filepath.Join(t.TempDir(), "img")
+	f, _ := os.Create(img)
+	if err := Write(f, m, &Options{Compression: Gzip}); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	out := unsquash(t, img, 0)
+	if b, _ := os.ReadFile(filepath.Join(out, "d/b.bin")); len(b) != 200000 {
+		t.Fatal("d/b.bin")
+	}
+	if st, _ := os.Stat(filepath.Join(out, "d/e/c.txt")); st.Mode().Perm() != 0o600 {
+		t.Fatal("mode")
+	}
+}

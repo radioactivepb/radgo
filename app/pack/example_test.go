@@ -31,3 +31,27 @@ func Example() {
 		log.Fatal(err)
 	}
 }
+
+func ExampleApp_AppImage() {
+	app := &pack.App{
+		ID:         "org.example.Notes",
+		Name:       "Notes",
+		Version:    "1.2.0",
+		Executable: "build/notes-linux-amd64",
+		Icons:      []string{"art/icon-256.png", "art/icon-512.png"},
+		Summary:    "Write and organize Markdown notes",
+		Categories: []string{"Office", "TextEditor"},
+		License:    "MIT",
+		Types:      assoc.Types{Schemes: []string{"notes"}},
+	}
+	err := app.AppImage("dist/Notes-x86_64.AppImage", &pack.AppImageOptions{
+		Runtime: "tools/runtime-x86_64",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	// The same description, as a Flatpak:
+	if _, err := app.Flatpak("dist/flatpak", nil); err != nil {
+		log.Fatal(err)
+	}
+}

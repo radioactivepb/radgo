@@ -58,6 +58,7 @@ ZIP (with ZIP64) and tar; use those. These packages cover what it lacks.
 |---|---|
 | `archive/zipx` | Extends the standard library's `archive/zip`: Deflate64, bzip2, LZMA, Zstandard, xz and PPMd entries; ZipCrypto and WinZip AES decryption; bzip2/LZMA/Zstandard/xz/PPMd compressors and AES-256 encrypted entries for writing. |
 | `archive/sevenzip` | 7z, both ways. Reader: solid archives, encrypted files and headers (7zAES), LZMA, LZMA2, PPMd, Deflate, Deflate64, BZip2, Copy, BCJ, BCJ2, ARM, ARM-Thumb, ARM64, RISC-V, PowerPC, SPARC, IA-64 and Delta. Writer: solid, block-solid or non-solid archives with LZMA2, LZMA, PPMd, BZip2, Deflate or Copy, a branch-converter (BCJ, ARM64, RISC-V and the rest) or Delta filter, AES-256 for contents and names, Unix modes, symlinks and mtimes; `AddFS` adds a directory tree. |
+| `archive/squashfs` | Writes SquashFS 4.0 images (zstd or zlib, symlinks, any `fs.FS` or a directory, reproducible with a fixed time), checked with unsquashfs. AppImages are built on it. |
 | `archive/extract` | Safe extraction of ZIP, 7z, tar, and tar or single files under gzip, bzip2, xz, Zstandard or LZ4, detected from the content. Path and symlink checks through `os.Root`, size and file-count limits. |
 
 ### hash
@@ -278,7 +279,7 @@ Building blocks for desktop applications.
 |---|---|
 | `app/instance` | Single instance per user: the first launch holds an flock and listens on a Unix socket in the runtime directory; later launches send their arguments, working directory and activation token (`Start` does it in one call) and can get a reply, which also makes a command-line remote control (`Call`). A crash never leaves a stale lock. |
 | `app/update` | Auto-update from a minisign-signed JSON manifest: `Check` finds a newer version for this OS/arch, `Install` downloads it (or a bsdiff/zstd patch against the installed file, falling back to the full file), verifies SHA-256s, and swaps the executable, AppImage or `.app` bundle in with a rename; `Restart` execs the new one. Release side: `SignManifest`, `HashFile`, `MakePatch`. Refuses under Flatpak/Snap. |
-| `app/pack` | Packaging from any OS: macOS `.app` bundles (`Info.plist` with URL schemes, document types and exported/imported UTIs from the same `assoc.Types` used on Linux, icon, resources, agent apps), universal Mach-O binaries (`Universal`, like `lipo -create`) and `.icns` icons from PNGs. |
+| `app/pack` | Packaging from any OS, from one `App` description: macOS `.app` bundles (`Info.plist` with URL schemes, document types and exported/imported UTIs from the same `assoc.Types` used on Linux, icon, resources, agent apps), universal Mach-O binaries (`Universal`, like `lipo -create`), `.icns` icons from PNGs, AppImages (AppDir + type 2 runtime + SquashFS, update information), Flatpak manifests for prebuilt binaries, and the desktop entry and AppStream metainfo they carry. |
 
 ### script
 
@@ -835,7 +836,7 @@ package stops and returns an error instead.
   `Intl.Segmenter` (use `unicode/segment`) yet.
 - `sys/ffi` cannot run Go code when C calls back; `Stub` covers callbacks whose answers can be set ahead of time.
 - `sys/portal` has been tested against fake portals on a private bus, not yet against xdg-desktop-portal itself; likewise `sys/notify`, `sys/tray`, `sys/hotkey`, `sys/power`, `sys/netmon` and `sys/idle` against fake services (notification server, StatusNotifierWatcher and host, GlobalShortcuts, logind, NetworkManager, ScreenSaver). Their macOS backends compile but have not run on a Mac yet (see PLAN.md).
-- `app/pack` writes `.app` bundles but does not code-sign or notarize them (use codesign and notarytool on a Mac); it builds no AppImage or Flatpak yet. `app/update` swaps a `.app` directory with two renames rather than one atomic exchange, and patches only single-file assets.
+- `app/pack` writes `.app` bundles but does not code-sign or notarize them (use codesign and notarytool on a Mac); AppImages were checked with unsquashfs and a stand-in runtime but not yet run with the real runtime here (`APPIMAGE_RUNTIME=... go test ./app/pack` does), and Flatpak manifests have not been built with flatpak-builder yet. `app/update` swaps a `.app` directory with two renames rather than one atomic exchange, and patches only single-file assets.
 - macOS: notification clicks, sleep and lock notifications need a delegate or run loop observer, so `sys/notify` reports no events there and `sys/power`/`sys/idle` notice wake-ups and locks by polling. `sys/ffi.Stub` can provide the delegates later.
 - `sys/hotkey` on Linux needs the GlobalShortcuts portal (KDE Plasma 5.27+, GNOME 48+); there is no X11 grab fallback.
 

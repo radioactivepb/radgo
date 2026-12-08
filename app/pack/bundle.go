@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"git.radon.win/radon/radlib-go/encoding/plist"
 	"git.radon.win/radon/radlib-go/sys/assoc"
@@ -42,6 +43,20 @@ type App struct {
 	// Resources are extra files copied into Contents/Resources, keyed by
 	// their path there.
 	Resources map[string]string
+	// Linux and AppStream details (Freedesktop desktop entry and
+	// metainfo, used by AppImage and Flatpak).
+	Summary     string   // one line: desktop Comment and AppStream summary
+	Description string   // AppStream description; paragraphs separated by blank lines
+	Categories  []string // desktop categories ("Office", "TextEditor")
+	Keywords    []string // extra search words
+	Homepage    string   // project web site
+	BugTracker  string   // where to report bugs
+	License     string   // SPDX expression for the program ("MIT", "GPL-3.0-or-later")
+	Developer   string   // person or organization shown in software centres
+	Screenshots []string // image URLs, the first is the default
+	ReleaseDate time.Time
+	Terminal    bool // a command-line program
+
 	// Plist holds extra Info.plist keys; they override the generated ones
 	// (for example NSMicrophoneUsageDescription).
 	Plist map[string]any

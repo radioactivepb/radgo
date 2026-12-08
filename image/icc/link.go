@@ -212,7 +212,11 @@ func (p *Profile) inputLUT(intent Intent) (*pipeline, error) {
 	}
 	if intent <= AbsoluteColorimetric {
 		if p.has(d2bTags[intent]) {
-			return nil, fmt.Errorf("%w: floating-point %s tag", ErrUnsupported, d2bTags[intent])
+			l, err := p.lut(d2bTags[intent])
+			if err != nil {
+				return nil, err
+			}
+			return floatLUT(l, p.ColorSpace, p.PCS), nil
 		}
 		t := a2bTags[intent]
 		if !p.has(t) {
@@ -243,7 +247,11 @@ func (p *Profile) inputLUT(intent Intent) (*pipeline, error) {
 func (p *Profile) outputLUT(intent Intent) (*pipeline, error) {
 	if intent <= AbsoluteColorimetric {
 		if p.has(b2dTags[intent]) {
-			return nil, fmt.Errorf("%w: floating-point %s tag", ErrUnsupported, b2dTags[intent])
+			l, err := p.lut(b2dTags[intent])
+			if err != nil {
+				return nil, err
+			}
+			return floatLUT(l, p.PCS, p.ColorSpace), nil
 		}
 		t := b2aTags[intent]
 		if !p.has(t) {
@@ -281,8 +289,16 @@ func (p *Profile) devicelinkLUT(intent Intent) (*pipeline, error) {
 	if p.Class == ClassNamedColor {
 		return nil, fmt.Errorf("%w: named colour profile", ErrUnsupported)
 	}
-	if p.has(d2bTags[intent]) || p.has(d2bTags[0]) {
-		return nil, fmt.Errorf("%w: floating-point device link", ErrUnsupported)
+	if p.has(d2bTags[intent]) {
+		l, err := p.lut(d2bTags[intent])
+		if err != nil {
+			return nil, err
+		}
+		return floatLUT(l, p.ColorSpace, p.PCS), nil
+	}
+	if p.has(d2bTags[0]) {
+		// LittleCMS returns this fallback without the normalisations.
+		return p.lut(d2bTags[0])
 	}
 	t := a2bTags[intent]
 	if !p.has(t) {

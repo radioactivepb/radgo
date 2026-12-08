@@ -105,7 +105,7 @@ type matrixStage struct {
 	rows, cols int
 	m          []float64
 	off        []float64
-	kind       int // kindMatrix, kindV2toV4 or kindV4toV2
+	kind       int // what PreOptimize sees it as (kindMatrix etc.)
 }
 
 // Stage kinds that PreOptimize looks at.
@@ -113,6 +113,10 @@ const (
 	kindMatrix = iota
 	kindV2toV4
 	kindV4toV2
+	kindLab2Float // normalisations around floating-point tags
+	kindFloat2Lab
+	kindXYZ2Float
+	kindFloat2XYZ
 )
 
 // identityStage copies its input (LittleCMS's identity curves and CLUTs,
@@ -216,6 +220,8 @@ func (p *pipeline) preOptimize() {
 		}) || opt
 		opt = p.remove2(func(a, b stage) bool { return matKind(a) == kindV4toV2 && matKind(b) == kindV2toV4 }) || opt
 		opt = p.remove2(func(a, b stage) bool { return matKind(a) == kindV2toV4 && matKind(b) == kindV4toV2 }) || opt
+		opt = p.remove2(func(a, b stage) bool { return matKind(a) == kindLab2Float && matKind(b) == kindFloat2Lab }) || opt
+		opt = p.remove2(func(a, b stage) bool { return matKind(a) == kindXYZ2Float && matKind(b) == kindFloat2XYZ }) || opt
 		opt = p.multiplyMatrix() || opt
 		if !opt {
 			return

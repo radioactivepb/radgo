@@ -7,9 +7,10 @@
 // conversions agree with LittleCMS, the colour engine used by GIMP,
 // Firefox's fallback paths, Pillow and most Linux software.
 //
-// Matrix/TRC and LUT-based profiles (lut8, lut16, lutAtoB, lutBtoA) of any
-// device colour space are supported, with XYZ or Lab connection spaces.
-// Floating-point (DToBx/BToDx), named-colour and ICC v5 profiles are not.
+// Matrix/TRC, LUT-based (lut8, lut16, lutAtoB, lutBtoA) and floating-point
+// (DToBx/BToDx multi-processing element) profiles of any device colour
+// space are supported, with XYZ or Lab connection spaces. Named-colour and
+// ICC v5 profiles are not.
 package icc
 
 import (
@@ -311,6 +312,14 @@ var tagTypes = map[Signature][]Signature{
 	sig("A2B0"): {typMft2, typMAB, typMft1},
 	sig("A2B1"): {typMft2, typMAB, typMft1},
 	sig("A2B2"): {typMft2, typMAB, typMft1},
+	sig("D2B0"): {typMPE},
+	sig("D2B1"): {typMPE},
+	sig("D2B2"): {typMPE},
+	sig("D2B3"): {typMPE},
+	sig("B2D0"): {typMPE},
+	sig("B2D1"): {typMPE},
+	sig("B2D2"): {typMPE},
+	sig("B2D3"): {typMPE},
 	sig("B2A0"): {typMft2, typMBA, typMft1},
 	sig("B2A1"): {typMft2, typMBA, typMft1},
 	sig("B2A2"): {typMft2, typMBA, typMft1},
@@ -365,6 +374,8 @@ func readTag(r reader, tagSig, typ Signature, off, size uint32) (any, error) {
 		return readLutAtoB(r, uint64(off))
 	case typMBA:
 		return readLutBtoA(r, uint64(off))
+	case typMPE:
+		return readMPE(r, uint64(off))
 	case typDesc, typText:
 		return readText(r, typ, body, uint64(size)-8)
 	case typMluc:

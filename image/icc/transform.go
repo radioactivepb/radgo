@@ -41,6 +41,14 @@ func NewTransform(src, dst *Profile, intent Intent, flags Flags) (*Transform, er
 	if err != nil {
 		return nil, err
 	}
+	// LittleCMS checks the input format against GetXFormColorSpaces, which
+	// enters a first profile whose colour space is XYZ or Lab through its
+	// PCS (unless it is a device link), while the link itself still reads
+	// the profile in the device-to-PCS direction. Values are decoded as
+	// that PCS, so do the same.
+	if isPCS(src.ColorSpace) && src.Class != ClassLink {
+		in = src.PCS
+	}
 	t := &Transform{lut: l, src: in, dst: out, nIn: l.nIn, nOut: l.nOut}
 	t.fast = newFast8(t)
 	return t, nil

@@ -76,7 +76,7 @@ func TestGolden(t *testing.T) {
 		tr.Float(got, in)
 		for i := range got {
 			w := want[i]
-			if isInkSpace(tr.DstSpace()) {
+			if formatterInk(tr.DstSpace()) {
 				w /= 100
 			}
 			scale := 1.0

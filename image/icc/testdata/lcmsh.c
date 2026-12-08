@@ -16,7 +16,12 @@ int main(int argc, char** argv) {
   cmsHPROFILE s = open(argv[1]), d = open(argv[2]);
   if (!s || !d) { printf("ERR open\n"); return 0; }
   int intent = atoi(argv[3]); int flags = atoi(argv[4]);
+  // A first profile whose colour space is XYZ or Lab is entered through its
+  // PCS (GetXFormColorSpaces), unless it is a device link.
+  cmsColorSpaceSignature scs = cmsGetColorSpace(s);
   cmsUInt32Number fi = cmsFormatterForColorspaceOfProfile(s, 0, TRUE);
+  if ((scs == cmsSigLabData || scs == cmsSigXYZData) && cmsGetDeviceClass(s) != cmsSigLinkClass)
+    fi = cmsFormatterForPCSOfProfile(s, 0, TRUE);
   cmsUInt32Number fo;
   // output space: PCS if dst is abstract/link
   cmsProfileClassSignature dc = cmsGetDeviceClass(d);

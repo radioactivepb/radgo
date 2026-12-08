@@ -120,7 +120,10 @@ Next, in order:
    21,600 transforms within 2e-4. Pillow 13 bundles LittleCMS 2.19, which
    has the black point neutrality bug fixed on master in 6a5a890, so
    ibm-t61.icc perceptual/saturation differ from Pillow by up to 8 levels.
-   Next: DToBx/BToDx (mpet) float tags; named colour and v5 are not planned.
+   Floating-point DToBx/BToDx (mpet) tags added the same day: segmented
+   curves, matrices, float CLUTs, the Lab/XYZ normalisations; checked on
+   100 profiles from testdata/genfloat.c (12,020 transforms). Named colour
+   and v5 are not planned.
 4. **image/avif**: next after the float ICC tags.
 
 Known gaps: image/jpeg cannot decode arithmetic-coded or 12-bit JPEGs

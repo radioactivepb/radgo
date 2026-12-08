@@ -93,7 +93,9 @@ func TestLittleCMS(t *testing.T) {
 						in[i] = v
 					}
 					space := Signature(0)
-					if sp != nil {
+					if tr != nil {
+						space = tr.src
+					} else if sp != nil {
 						space = sp.ColorSpace
 					}
 					lin := append([]float64(nil), in...)
@@ -110,7 +112,7 @@ func TestLittleCMS(t *testing.T) {
 							in[i] *= 1.2
 							lin[i] = in[i]
 						default:
-							if isInkSpace(space) {
+							if formatterInk(space) {
 								lin[i] = in[i] * 100
 							}
 						}
@@ -151,7 +153,7 @@ func TestLittleCMS(t *testing.T) {
 					at := 0
 					for i := range got {
 						w := want[i]
-						if isInkSpace(tr.dst) {
+						if formatterInk(tr.dst) {
 							w /= 100
 						}
 						scale := 1.0
@@ -179,4 +181,14 @@ func TestLittleCMS(t *testing.T) {
 		}
 	}
 	t.Logf("%d transforms, %d both refused, %d failures", runs, agreeErr, fails)
+}
+
+// formatterInk is cmspack.c's IsInkSpace: LittleCMS's float formatters
+// take CMY, CMYK and 5 to 15 inks as 0..100, everything else as 0..1.
+func formatterInk(s Signature) bool {
+	switch s {
+	case SpaceCMYK, SpaceCMY:
+		return true
+	}
+	return isInkSpace(s) && Channels(s) >= 5
 }

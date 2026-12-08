@@ -1405,3 +1405,26 @@ tests it, and Josh checks it on Windows before any tag.
 **Getting the PDF to the session.** A file uploaded to the Print2CAD session
 does not reach a new session. Josh uploads the PDF into the DWG writer
 session (and again into the reviewer session) once it is started.
+
+## Package usage (2026-12-08 4:05 PM CST, from `go list -deps` on linux, windows, darwin)
+
+Effort goes to used packages first (lead PM, 2026-12-08). Recompute with
+`go list -deps ./...` in each app when they change.
+
+- **MentorSoft (39):** doc/markdown, encoding/desktopentry, font/{color,sfnt,shape,sysfont},
+  image/{colorspace,gfx}, intl/{datetime,locale,number,plural}, sys/{assoc,dbus,dirs,ffi,memfd,objc,portal,serial,win32},
+  unicode/{bidi,linebreak,norm,segment,width}; radui-go a11y, gfx, platform/{darwin,wayland,wayland/xkb,wayland/xkb/compose},
+  text, widget, window.
+- **Print2CAD (16):** cad/{cleanup,drawing,dxf}, doc/pdf, font/{outlinetext,sfnt,shape,sysfont},
+  image/{exif,jpegmeta}, text/textenc, unicode/{bidi,norm,segment}.
+- **radui-go notes app / toolkit only:** app/{instance,pack}, archive/squashfs, compress/zstd, encoding/{plist,toml},
+  hash/xxhash, image/{anim,webp}, sys/{fswatch,notify,tray}, text/{buffer,fts,highlight(+grammars,themes),regex,spell};
+  radui-go gfx/pdfcanvas, widget/{icon,pdfexport,spellcheck,syntax}.
+- **Library-internal only** (imported by other radlib packages, not reached from any app): archive/{extract,sevenzip,zipx},
+  auth/{jose,oauth2}, compress/{bcj,brotli,bsdiff,bzip2,deflate64,lz4,lzma,ppmd,xz}, crypto/{blake2b,chacha20poly1305,cose,md4,minisign,pkcs8,scrypt},
+  doc/docx, encoding/cbor, image/{iptc,xmp}, intl/list, media, net/{altsvc,dataurl,dnsmsg,hpack,idna,mdns,mimesniff,psl,punycode,qpack,quic,stun,turn,url},
+  text/hyphen, video/av1, web/{css,css/cascade,css/media,css/property,css/selector,html}.
+- **Unused (57):** app/update, auth/{jwt,oidc,webauthn}, compress/snappy, crypto/{ocsp,pkcs12}, doc/{epub,odf,rtf,xlsx},
+  encoding/{ini,sqlite,yaml}, font/woff, image/{apng,avif,gifanim,icc,meta,qr,sixel,svg}, intl/{collate,displaynames,duration,message,reltime},
+  media/{matroska,mp4,ogg}, net/{bloburl,cookiejar,doh,dtls,http3,httpcache,ice,ntlm,rtcp,rtp,sftp,srtp,sse,ssh,websocket},
+  script/js/ast, storage/kv, sys/{autostart,hotkey,idle,keyring,netmon,power}, text/{atom,hyphen/patterns}, web/sri.

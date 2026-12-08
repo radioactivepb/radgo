@@ -1,0 +1,48 @@
+<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 7.0-c000">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:exif="http://ns.adobe.com/exif/1.0/"
+    xmlns:xmpMM="http://ns.adobe.com/xap/1.0/mm/"
+    xmlns:stEvt="http://ns.adobe.com/xap/1.0/sType/ResourceEvent#"
+    xmlns:ns="http://example.com/ns/"
+    xmp:CreatorTool="Adobe Photoshop 26.0 (Macintosh)"
+    xmp:Rating="5"
+    xmpMM:DocumentID="xmp.did:1234">
+   <dc:format>image/jpeg</dc:format>
+   <dc:title>
+    <rdf:Alt>
+     <rdf:li xml:lang="x-default">Bridge</rdf:li>
+     <rdf:li xml:lang="ja">橋</rdf:li>
+    </rdf:Alt>
+   </dc:title>
+   <exif:Flash exif:Fired="False" exif:Return="0" exif:Mode="2" exif:Function="False" exif:RedEyeMode="False"/>
+   <xmpMM:History>
+    <rdf:Seq>
+     <rdf:li stEvt:action="created" stEvt:when="2026-01-02T03:04:05Z"/>
+     <rdf:li rdf:parseType="Resource">
+      <stEvt:action>saved</stEvt:action>
+      <stEvt:changed>/</stEvt:changed>
+     </rdf:li>
+    </rdf:Seq>
+   </xmpMM:History>
+   <ns:license rdf:resource="https://creativecommons.org/licenses/by/4.0/"/>
+   <ns:qualified>
+    <rdf:Description>
+     <rdf:value>42</rdf:value>
+     <ns:unit>mm</ns:unit>
+    </rdf:Description>
+   </ns:qualified>
+   <ns:nested>
+    <rdf:Bag>
+     <rdf:li>
+      <rdf:Bag><rdf:li>a</rdf:li><rdf:li>b</rdf:li></rdf:Bag>
+     </rdf:li>
+    </rdf:Bag>
+   </ns:nested>
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+<?xpacket end="w"?>

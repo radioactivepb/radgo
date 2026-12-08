@@ -148,3 +148,12 @@ func TestVariationGlyphPastNumGlyphs(t *testing.T) {
 		t.Error("e+VS1 (default UVS) not found")
 	}
 }
+
+// A Script table one byte from the end of GSUB has no room for its
+// LangSys count; selecting a language sliced past its end and panicked.
+// testdata/fuzz/FuzzGSUB/5b0d59ef91f1f97b is the fuzzer's input.
+func TestScriptAtTableEnd(t *testing.T) {
+	f := loadTestFont(t)
+	f.gsub = parseLayout(data("\x00\x01\x00\x00\x00\x0a\x00\x00\x00\x00\x00\x01DFLT\x00\x08\x00"), false)
+	ShapeString(f, "office", nil)
+}

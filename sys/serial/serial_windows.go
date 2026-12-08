@@ -417,8 +417,19 @@ func (s *sysPort) close() error {
 	}
 	s.closed = true
 	s.mu.Unlock()
-	syscall.CancelIoEx(s.h, nil)
-	s.ops.Wait()
+	// An operation that passed begin but has not reached the driver yet is
+	// missed by one CancelIoEx, and a Read with a long timeout would then
+	// hold Close for that long. Cancel again until every operation is out.
+	done := make(chan struct{})
+	go func() { s.ops.Wait(); close(done) }()
+	for waiting := true; waiting; {
+		syscall.CancelIoEx(s.h, nil)
+		select {
+		case <-done:
+			waiting = false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 	s.closeHandles()
 	return nil
 }

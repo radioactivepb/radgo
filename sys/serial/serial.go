@@ -20,6 +20,7 @@ const (
 	Space               // parity bit always 0 (not supported on macOS)
 )
 
+// String returns the setting's name, such as "even".
 func (p Parity) String() string {
 	switch p {
 	case None:

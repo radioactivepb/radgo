@@ -33,6 +33,7 @@ type template struct {
 	minX, minY float64
 	maxX, maxY float64
 	adv        float64
+	fill       float64 // share of its ink box the glyph covers (prefilter.go)
 }
 
 func (t *template) w() float64 { return t.maxX - t.minX }
@@ -118,8 +119,10 @@ func loadFace(name string, data []byte, bold bool) (*face, error) {
 		if err != nil || len(t.rings) == 0 {
 			continue
 		}
+		t.fill = templateFill(t)
 		fc.glyphs = append(fc.glyphs, t)
 		if v := footless(t); v != nil {
+			v.fill = templateFill(v)
 			fc.glyphs = append(fc.glyphs, v)
 		}
 		if r == 'H' {

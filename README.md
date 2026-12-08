@@ -249,7 +249,7 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 | `font/color` | Colour glyphs, a port of HarfBuzz's OpenType colour support and paint API: COLR version 0 and 1 (every paint format, clip boxes, composite modes), CPAL palettes with flags and names, CBDT/CBLC and `sbix` PNG bitmaps. Paints a glyph through a `Painter` interface with transforms, clips, solid fills, linear, radial and sweep gradients, groups and images, and computes painted extents. |
 | `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
 | `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
-| `font/outlinetext` | (**experimental**) Reads text drawn as filled glyph outlines (PDF plots of CAD drawings) back into characters with position, size and angle, matching against the text's font, the installed Arial, or bundled Liberation Sans. `RecognizeContext` takes a deadline for untrusted pages. |
+| `font/outlinetext` | (**experimental**) Reads text drawn as filled glyph outlines (PDF plots of CAD drawings) back into characters with position, size and angle, matching against the text's font, the installed Arial, or bundled Liberation Sans. `RecognizeContext` takes a deadline for untrusted pages; solid blobs (squares, dots, hatching) are rejected before templates are rasterised. |
 
 ### cad (experimental)
 
@@ -1108,6 +1108,7 @@ How each area was verified beyond its unit tests:
 | `text/atom`, `unicode/width` | Unit tests. `text/atom`: the table and concurrent use. `unicode/width`: runes, emoji properties, clusters and strings as listed cases, fuzzed; the widths were not compared with another implementation. |
 | `sys/portal`, `sys/memfd` | `sys/portal` against a fake portal on a private `dbus-daemon` (settings, file chooser, unavailable; skipped without dbus-daemon), not against xdg-desktop-portal itself. `sys/memfd`: create, share and resize on Linux. |
 | `sys/ffi`, `sys/objc` | Live calls (integers, floats, struct returns, stack arguments, error paths, stub layout and use as a method, Objective-C basics and a no-op block) that run only on macOS; they were run on macOS 27 on arm64, not in this Linux environment. |
+| `font/outlinetext` | Recognition of text laid out from the bundled font (rotated, symbols, touching pairs), the context deadline, 1,000 squares read as nothing in milliseconds (`BenchmarkSquares1000`), the scorer against the v0.3.1 reference code, fuzzed. Text drawn in FreeSans, FreeSans Bold and DejaVu Sans reads the same with and without the fill prefilter (`OUTLINETEXT_CROSSFONT=1`). Measured on one plotted wiring diagram against its AutoCAD drawing (see the package doc). Experimental. |
 | `cad/dxf`, `cad/cleanup`, `cad/drawing` | Unit tests (DXF round trip, write errors, read limits, text; MergeCollinear, arc fitting, ring union; the ACI palette and lineweights); fuzzed DXF reading. Written DXF files are audited with `ezdxf` only when `DXF_EZDXF=1`. Experimental packages. |
 | `media` | The package example only; formats are in the `media/matroska`, `media/mp4` and `media/ogg` rows. |
 

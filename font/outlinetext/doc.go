@@ -31,8 +31,12 @@
 //
 // # Untrusted input
 //
-// Work grows with the number of glyph-sized shapes, and a page can hold
-// up to Options.MaxPolys of them, so bound the time with
+// Work grows with the number of glyph-sized shapes. Before a template is
+// rasterised for a shape, the share of its box each one fills is
+// compared, so solid blobs, dots and squares (grids, hatching, filled
+// symbols) are tried only against the few solid glyphs: a row of 1,000
+// small squares takes milliseconds instead of seconds. A page can still
+// hold up to Options.MaxPolys glyph-like shapes, so bound the time with
 // RecognizeContext and a deadline.
 //
 // # Status

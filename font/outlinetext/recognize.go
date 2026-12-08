@@ -199,6 +199,8 @@ type framed struct {
 	blobs          []int
 	rings          [][]drawing.Point
 	x0, y0, x1, y1 float64
+	fill           float64 // see clusterFill
+	fillDone       bool
 }
 
 func (f *framed) w() float64 { return f.x1 - f.x0 }
@@ -855,7 +857,7 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 					continue
 				}
 				em := c.h() / t.h()
-				if math.Abs(c.w()/em-t.w()) > 0.12+0.15*t.w() {
+				if math.Abs(c.w()/em-t.w()) > 0.12+0.15*t.w() || !mayMatch(c, t) {
 					continue
 				}
 				// best is kept only if it reaches MinScore, so a
@@ -951,7 +953,7 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 			if math.Abs(c.w()-t.w()*em) > 0.12*em+0.2*t.w()*em {
 				continue
 			}
-			if math.Abs(c.h()-t.h()*em) > 0.06*em+0.1*t.h()*em {
+			if math.Abs(c.h()-t.h()*em) > 0.06*em+0.1*t.h()*em || !mayMatch(c, t) {
 				continue
 			}
 			s := sc.score(t)

@@ -1,0 +1,329 @@
+// Package update keeps a desktop program up to date from a signed
+// release manifest: it checks for a newer version, downloads it (or a
+// small binary patch against the installed version), verifies it, and
+// swaps it in atomically.
+//
+// A release is described by a JSON Manifest published at a fixed URL,
+// signed with minisign (crypto/minisign) in a file next to it
+// (URL + ".minisig"). The program carries the public key, so a
+// compromised server or mirror cannot push anything the release key did
+// not sign; every download is also checked against the SHA-256 the
+// manifest lists. TLS still matters for privacy, but not for integrity.
+//
+//	u := &update.Updater{
+//		ManifestURL: "https://example.com/myapp/latest.json",
+//		PublicKey:   "RWQ...", // minisign -P value, or a public key file
+//		Version:     version,  // the running version
+//	}
+//	rel, err := u.Check(ctx)
+//	if err != nil || rel == nil {
+//		return err // nil, nil: already up to date
+//	}
+//	if ask("Update to " + rel.Version + "?\n\n" + rel.Notes) {
+//		if err := rel.Install(ctx, nil); err != nil {
+//			return err
+//		}
+//		update.Restart()
+//	}
+//
+// What gets replaced is the running executable, the AppImage file, or
+// the enclosing .app bundle (see Target). Executables may be published
+// compressed (gzip, xz or Zstandard, detected from the content); a .app
+// bundle is published as an archive (tar, compressed tar, or ZIP) and
+// replaces the whole directory. Programs installed by Flatpak or Snap
+// update through those, and Install returns ErrManaged.
+//
+// Patches. An Asset may list patches from earlier versions in bsdiff
+// (compress/bsdiff) or Zstandard (`zstd --patch-from`) format. When the
+// running version has one and the installed file is exactly the one the
+// patch was made from, the patch is downloaded instead of the full file;
+// if anything about it fails, the full file is used. MakePatch makes
+// them; SignManifest signs the manifest at release time.
+//
+// Limits: a version is offered only when it is newer than the running
+// one (Compare), which stops rollbacks to old signed releases, but a
+// server can still withhold new releases; use the trusted comment or
+// Manifest.Date if that matters. The directory swap for .app bundles is
+// two renames, not one atomic exchange.
+package update
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"runtime"
+	"strings"
+	"time"
+
+	"git.radon.win/radon/radlib-go/crypto/minisign"
+)
+
+// Manifest describes the latest release.
+type Manifest struct {
+	Version string    `json:"version"`
+	Date    time.Time `json:"date,omitzero"`
+	Notes   string    `json:"notes,omitempty"` // release notes (plain text or Markdown)
+	Page    string    `json:"page,omitempty"`  // web page about the release
+	Assets  []Asset   `json:"assets"`
+}
+
+// Asset is the download for one platform.
+type Asset struct {
+	OS   string `json:"os"`             // a GOOS value
+	Arch string `json:"arch,omitempty"` // a GOARCH value; empty matches any (a universal macOS build)
+	// URL of the download, absolute or relative to the manifest's URL.
+	URL    string `json:"url"`
+	Size   int64  `json:"size"`   // bytes, as downloaded
+	SHA256 string `json:"sha256"` // hex, of the download
+	// Archive marks a tar, compressed tar or ZIP holding a directory,
+	// such as a .app bundle, that replaces the installed directory.
+	Archive bool `json:"archive,omitempty"`
+	// FileSize and FileSHA256 describe the installed file when the
+	// download is compressed. Patches need FileSHA256.
+	FileSize   int64  `json:"file_size,omitempty"`
+	FileSHA256 string `json:"file_sha256,omitempty"`
+	// Patches from earlier versions to this one.
+	Patches []Patch `json:"patches,omitempty"`
+}
+
+// Patch formats.
+const (
+	Bsdiff = "bsdiff" // BSDIFF40 (compress/bsdiff, bsdiff(1))
+	Zstd   = "zstd"   // a Zstandard frame with the old file as a raw dictionary (zstd --patch-from)
+)
+
+// Patch is a binary patch from an earlier version.
+type Patch struct {
+	From       string `json:"from"`        // version the patch applies to
+	FromSHA256 string `json:"from_sha256"` // hex SHA-256 of the installed file it applies to
+	Format     string `json:"format"`      // Bsdiff or Zstd
+	URL        string `json:"url"`
+	Size       int64  `json:"size"`
+	SHA256     string `json:"sha256"`
+}
+
+// Errors.
+var (
+	ErrNoAsset   = errors.New("update: the release has no download for this platform")
+	ErrManaged   = errors.New("update: installed by a package manager that updates it")
+	ErrSignature = errors.New("update: manifest signature is not valid")
+	ErrChecksum  = errors.New("update: download does not match its checksum")
+)
+
+// Updater checks for and installs updates. Only ManifestURL, PublicKey
+// and Version are required.
+type Updater struct {
+	ManifestURL string
+	// PublicKey holds the minisign public keys that may sign the
+	// manifest: one-line keys or key files, several separated by
+	// newlines (to rotate keys, ship both for a while).
+	PublicKey string
+	// Version is the running version, compared with Compare.
+	Version string
+
+	// Prerelease allows updating to versions with a pre-release part
+	// ("2.0.0-beta.1"). The running version being a pre-release also
+	// allows it.
+	Prerelease bool
+	// Client makes the requests; nil means http.DefaultClient.
+	Client *http.Client
+	// Target is what to replace; empty means Target().
+	Target string
+	// OS and Arch choose the asset; empty means runtime.GOOS and
+	// runtime.GOARCH.
+	OS, Arch string
+	// MaxManifest caps the manifest size; 0 means 1 MiB.
+	MaxManifest int64
+}
+
+// Release is a newer version found by Check.
+type Release struct {
+	Manifest
+	// Asset is the download chosen for this platform.
+	Asset Asset
+	// Comment is the signature's trusted comment.
+	Comment string
+
+	u      *Updater
+	base   *url.URL
+	target string
+	staged string // file or directory ready to swap in
+}
+
+// Check fetches and verifies the manifest. It returns nil and no error
+// when the running version is current.
+func (u *Updater) Check(ctx context.Context) (*Release, error) {
+	keys, err := u.keys()
+	if err != nil {
+		return nil, err
+	}
+	base, err := url.Parse(u.ManifestURL)
+	if err != nil {
+		return nil, err
+	}
+	limit := u.MaxManifest
+	if limit <= 0 {
+		limit = 1 << 20
+	}
+	body, err := u.get(ctx, u.ManifestURL, limit)
+	if err != nil {
+		return nil, err
+	}
+	sig, err := u.get(ctx, u.ManifestURL+".minisig", 64<<10)
+	if err != nil {
+		return nil, fmt.Errorf("update: fetching signature: %w", err)
+	}
+	comment, err := verify(keys, body, sig)
+	if err != nil {
+		return nil, err
+	}
+	var m Manifest
+	if err := json.Unmarshal(body, &m); err != nil {
+		return nil, fmt.Errorf("update: manifest: %w", err)
+	}
+	if m.Version == "" {
+		return nil, errors.New("update: manifest has no version")
+	}
+	if Compare(m.Version, u.Version) <= 0 {
+		return nil, nil
+	}
+	if !u.Prerelease && strings.Contains(trimVersion(m.Version), "-") && !strings.Contains(trimVersion(u.Version), "-") {
+		return nil, nil
+	}
+	goos, goarch := u.OS, u.Arch
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	if goarch == "" {
+		goarch = runtime.GOARCH
+	}
+	r := &Release{Manifest: m, Comment: comment, u: u, base: base}
+	found := false
+	for _, a := range m.Assets {
+		if a.OS == goos && a.Arch == goarch {
+			r.Asset, found = a, true
+			break
+		}
+		if a.OS == goos && a.Arch == "" && !found {
+			r.Asset, found = a, true
+		}
+	}
+	if !found {
+		return r, ErrNoAsset
+	}
+	if r.Asset.URL == "" || r.Asset.Size <= 0 || len(r.Asset.SHA256) != 64 {
+		return r, errors.New("update: manifest asset lacks url, size or sha256")
+	}
+	return r, nil
+}
+
+func (u *Updater) keys() ([]*minisign.PublicKey, error) {
+	var keys []*minisign.PublicKey
+	var block []string
+	flush := func() error {
+		if len(block) == 0 {
+			return nil
+		}
+		k, err := minisign.ParsePublicKey(strings.Join(block, "\n"))
+		if err != nil {
+			return err
+		}
+		keys = append(keys, k)
+		block = nil
+		return nil
+	}
+	for _, l := range strings.Split(u.PublicKey, "\n") {
+		l = strings.TrimSpace(l)
+		if l == "" {
+			continue
+		}
+		block = append(block, l)
+		if !strings.HasPrefix(l, "untrusted comment:") {
+			if err := flush(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(keys) == 0 {
+		return nil, errors.New("update: no public key")
+	}
+	return keys, nil
+}
+
+func verify(keys []*minisign.PublicKey, body, sig []byte) (string, error) {
+	s, err := minisign.ParseSignature(sig)
+	if err != nil {
+		return "", ErrSignature
+	}
+	for _, k := range keys {
+		if k.ID == s.KeyID {
+			c, err := k.Verify(body, sig)
+			if err != nil {
+				return "", ErrSignature
+			}
+			return c, nil
+		}
+	}
+	return "", fmt.Errorf("%w: signed by unknown key %s", ErrSignature, s.KeyID)
+}
+
+func (u *Updater) client() *http.Client {
+	if u.Client != nil {
+		return u.Client
+	}
+	return http.DefaultClient
+}
+
+func (u *Updater) open(ctx context.Context, rawURL string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := u.client().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("update: GET %s: %s", rawURL, resp.Status)
+	}
+	return resp, nil
+}
+
+func (u *Updater) get(ctx context.Context, rawURL string, limit int64) ([]byte, error) {
+	resp, err := u.open(ctx, rawURL)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("update: %s is larger than %d bytes", rawURL, limit)
+	}
+	return b, nil
+}
+
+func (r *Release) resolve(ref string) (string, error) {
+	p, err := url.Parse(ref)
+	if err != nil {
+		return "", err
+	}
+	return r.base.ResolveReference(p).String(), nil
+}
+
+func checkHash(sum []byte, want string) error {
+	w, err := hex.DecodeString(want)
+	if err != nil || len(w) != sha256.Size || string(w) != string(sum) {
+		return ErrChecksum
+	}
+	return nil
+}

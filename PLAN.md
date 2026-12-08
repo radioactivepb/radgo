@@ -1243,6 +1243,53 @@ DPoP, PAR, token exchange, signed/encrypted UserInfo, FIDO MDS3 metadata,
 android-safetynet and ECDAA attestation, Ed448/X448/ES256K (no stdlib curve),
 CBOR differential against cbor2 (appendix A and fuzzing cover it).
 
+## Security reviewer notes: round 4 web and auth (2026-12-08 4:05 PM CST, branch sec/round4-web)
+
+Scope was cut by the lead PM mid-review to packages apps use: only the
+auth/oauth2 and auth/jwt fixes were finished. Branch sec/round4-web (from
+main at fb9ef04; not merged, v0.3.3 is frozen). gofmt, go vet on linux
+amd64/386/arm64, darwin/arm64, windows/amd64, go test -race and
+GOARCH=386 on auth/...: pass.
+
+Fixed (each with a test that fails before the fix):
+- auth/oauth2 (a2a41dc): Transport added the token on every hop of an
+  http.Client redirect, so a redirect to another host got it. The token
+  now goes only while every hop has the original scheme, host and port
+  (chain read from Request.Response); once a chain leaves the origin, a
+  hop back stays tokenless. Stricter than net/http, which also allows
+  subdomains for a caller-set Authorization. TestTransportRedirectHost,
+  TestSameOrigin.
+- auth/jwt (ba875af): encoding/json matches claim names
+  case-insensitively with Unicode folding, so {"exp": past, "EXP": future}
+  verified an expired token, and "Iss", "AUD", "iſs" stood in for
+  registered claims in Token.Claims and the caller's struct. Parse and
+  ParseUnverified now reject a name that folds to a registered claim
+  without being it, and two names that fold together (private claims
+  too, such as "scope"/"SCOPE"). Behaviour change: a token holding a
+  private claim literally named "EXP" is now refused. TestClaimNameCase.
+
+Read, not fixed (open):
+- net/websocket (close-read of server.go, deflate.go, websocket.go; no
+  fuzzing, Autobahn not rerun): CloseTimeout's drain loop
+  (websocket.go:575-591) calls nextFrameMessage repeatedly without
+  reading the data message it returns, so a data message that arrives
+  while waiting for the peer's close is parsed as frame headers. When the
+  timeout fires, readMu is unlocked while the drain goroutine may still
+  touch c.reader/c.br (data race with a later reader); it should shut
+  down, wait for the goroutine, then unlock. FuzzRead covers only the
+  client side (unmasked frames); a server-side fuzz target (masked,
+  newConn client=false, with and without takeover) is missing. Checked
+  and fine: decompressed size is counted against MaxMessageSize per Read
+  (flate output per Read is bounded, so a bomb stops at about the limit),
+  control frame checks, RSV1 rules, UTF-8 across fragments, SameOrigin
+  (Origin "null" refused), 101 header injection filtered.
+- auth/oidc: Verify decodes idClaims with plain json.Unmarshal
+  (oidc.go:351), so the same case-folding shadowing as jwt applies
+  ("NONCE", "Aud", "EXP") and duplicate names are not rejected. The
+  CheckNonce-is-separate design note still stands (no Verifier.Nonce yet).
+- Not started: net/sse, web/html (fuzz not run), websocket fuzzing,
+  and the older unread list below (stun, turn, mdns, ice, rtp, rtcp).
+
 ## Security and protocol reviewer notes (parked 2026-12-08 01:55 AM CST)
 
 Reviewed through 875d260. The single remaining reviewer takes these over.
@@ -1279,8 +1326,10 @@ Design notes for the workers, not fixed:
 - net/dtls vs net/srtp: duplicate profile types need a conversion; a DTLS
   client must check ConnectionState.SRTPProtectionProfile != 0 itself;
   fragment reassembly can hold about 4.4 MB per connection before auth.
-- auth/oauth2: Transport adds the token on cross-host redirects.
-- auth/jwt: claim names decode case-insensitively (encoding/json).
+- auth/oauth2: Transport adds the token on cross-host redirects (fixed
+  on sec/round4-web, a2a41dc).
+- auth/jwt: claim names decode case-insensitively (encoding/json) (fixed
+  on sec/round4-web, ba875af; auth/oidc has the same issue, open).
 - auth/webauthn: fido-u2f does not check the AAGUID is zero.
 - internal/interop/pion is a separate test-only module with external deps
   (the main go.mod is clean). Build it to a temp dir and run with RADLIB_PION;

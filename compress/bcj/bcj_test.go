@@ -19,7 +19,7 @@ func TestRoundTrip(t *testing.T) {
 		rng.Read(data)
 	}
 	data = data[:min(len(data), 1<<20)]
-	for _, k := range []Kind{X86, PowerPC, IA64, ARM, ARMThumb, SPARC, ARM64} {
+	for _, k := range []Kind{X86, PowerPC, IA64, ARM, ARMThumb, SPARC, ARM64, RISCV} {
 		var buf bytes.Buffer
 		w, err := NewWriter(&buf, k, 0)
 		if err != nil {

@@ -49,6 +49,7 @@ const (
 	FilterSPARC
 	FilterIA64
 	FilterDelta
+	FilterRISCV
 )
 
 // WriterOptions configures a Writer. The zero value makes a solid archive
@@ -161,7 +162,7 @@ func NewWriter(w io.WriteSeeker, opt *WriterOptions) (*Writer, error) {
 	if o.Filter == FilterDelta && (o.DeltaDist < 1 || o.DeltaDist > 256) {
 		return nil, errors.New("sevenzip: DeltaDist must be 1 to 256")
 	}
-	if o.Filter < NoFilter || o.Filter > FilterDelta || o.Method < LZMA2 || o.Method > Copy {
+	if o.Filter < NoFilter || o.Filter > FilterRISCV || o.Method < LZMA2 || o.Method > Copy {
 		return nil, errors.New("sevenzip: unknown method or filter")
 	}
 	if o.Level < 0 || o.Level > 9 {
@@ -443,12 +444,12 @@ func (z *Writer) compressor(w io.Writer, check bool) (io.WriteCloser, error) {
 var filterIDs = map[Filter][]byte{
 	FilterX86: {3, 3, 1, 3}, FilterPowerPC: {3, 3, 2, 5}, FilterIA64: {3, 3, 4, 1},
 	FilterARM: {3, 3, 5, 1}, FilterARMThumb: {3, 3, 7, 1}, FilterSPARC: {3, 3, 8, 5},
-	FilterARM64: {0x0a},
+	FilterARM64: {0x0a}, FilterRISCV: {0x0b},
 }
 
 var filterKinds = map[Filter]bcj.Kind{
 	FilterX86: bcj.X86, FilterPowerPC: bcj.PowerPC, FilterIA64: bcj.IA64, FilterARM: bcj.ARM,
-	FilterARMThumb: bcj.ARMThumb, FilterSPARC: bcj.SPARC, FilterARM64: bcj.ARM64,
+	FilterARMThumb: bcj.ARMThumb, FilterSPARC: bcj.SPARC, FilterARM64: bcj.ARM64, FilterRISCV: bcj.RISCV,
 }
 
 type deltaWriter struct {

@@ -176,6 +176,11 @@ func (e errReader) Close() error             { return nil }
 // RegisterCompressors registers bzip2, LZMA, Zstandard, xz and PPMd on w, so that
 // w.CreateHeader with those methods compresses. LZMA streams end with an
 // end marker; set bit 1 of the header's Flags (CreateHeader does).
+//
+// Every entry written this way is checked against 7-Zip 26, which reads all
+// of them, with one quirk: for an empty entry compressed with xz (a valid
+// 32-byte stream with no blocks), 7-Zip reports "data after the end of the
+// payload". 7-Zip itself stores empty files, so use zip.Store for them.
 func RegisterCompressors(w *zip.Writer) {
 	w.RegisterCompressor(BZIP2, func(out io.Writer) (io.WriteCloser, error) {
 		return bzenc.NewWriter(out, 9)

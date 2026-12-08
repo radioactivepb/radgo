@@ -432,7 +432,7 @@ func (r *Reader) newCoder(c *coder, in []io.Reader, size uint64) (io.Reader, err
 			return nil, err
 		}
 	case "\x03\x03\x01\x03", "\x03\x03\x02\x05", "\x03\x03\x04\x01", "\x03\x03\x05\x01",
-		"\x03\x03\x07\x01", "\x03\x03\x08\x05", "\x0a":
+		"\x03\x03\x07\x01", "\x03\x03\x08\x05", "\x0a", "\x0b":
 		src, err := one()
 		if err != nil {
 			return nil, err
@@ -440,7 +440,7 @@ func (r *Reader) newCoder(c *coder, in []io.Reader, size uint64) (io.Reader, err
 		kind := map[string]bcj.Kind{
 			"\x03\x03\x01\x03": bcj.X86, "\x03\x03\x02\x05": bcj.PowerPC, "\x03\x03\x04\x01": bcj.IA64,
 			"\x03\x03\x05\x01": bcj.ARM, "\x03\x03\x07\x01": bcj.ARMThumb, "\x03\x03\x08\x05": bcj.SPARC,
-			"\x0a": bcj.ARM64,
+			"\x0a": bcj.ARM64, "\x0b": bcj.RISCV,
 		}[id]
 		var start uint32
 		if len(c.props) >= 4 {

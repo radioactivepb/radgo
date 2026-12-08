@@ -79,6 +79,7 @@ func writerConfigs() map[string]*WriterOptions {
 		"blocks":      {SolidBlockSize: 50000, Level: 1},
 		"x86":         {Filter: FilterX86, Level: 1},
 		"arm64":       {Filter: FilterARM64, Method: Copy},
+		"riscv":       {Filter: FilterRISCV, Level: 1},
 		"delta":       {Filter: FilterDelta, DeltaDist: 4, Level: 1},
 		"aes":         {Password: "Secret1", Level: 1},
 		"aes-header":  {Password: "Secret1", EncryptHeader: true, Method: PPMd},

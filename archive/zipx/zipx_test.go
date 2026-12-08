@@ -88,8 +88,8 @@ func TestTamperedAES(t *testing.T) {
 	}
 }
 
-// The 7-Zip in the test environment (23.01) predates Zstandard in zip, so
-// this entry is only read back here.
+// Only read back here; TestCross7ZipZips has 7-Zip 24 or later (which
+// reads Zstandard in zip) test it.
 func TestWriteZstd(t *testing.T) {
 	a, _ := os.ReadFile("testdata/a.txt")
 	var buf bytes.Buffer

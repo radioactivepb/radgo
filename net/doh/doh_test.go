@@ -101,7 +101,10 @@ func newServer(t *testing.T) *server {
 		s.last = m.Question
 		s.mu.Unlock()
 		switch {
-		case m.Question == "nx.test":
+		// Also nx.test with the host's search domains appended, which
+		// Go's resolver tries next (on a Mac with "search attlocal.net",
+		// say).
+		case m.Question == "nx.test" || strings.HasPrefix(m.Question, "nx.test."):
 			resp = answer(q, dnsmsg.RCodeNXDomain)
 		case m.QType == dnsmsg.TypeA:
 			resp = answer(q, 0, rr{dnsmsg.TypeA, 300, []byte{192, 0, 2, 10}})

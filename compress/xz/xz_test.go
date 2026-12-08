@@ -2,6 +2,7 @@ package xz
 
 import (
 	"bytes"
+	"encoding/binary"
 	"io"
 	"math/rand"
 	"os"
@@ -82,6 +83,7 @@ func TestRoundTrip(t *testing.T) {
 		{Check: CheckSHA256, BlockSize: 10000},
 		{NoCheck: true, BCJ: bcj.X86},
 		{Delta: 2, BCJ: bcj.ARM64, Level: 3},
+		{BCJ: bcj.RISCV, Level: 1},
 	} {
 		enc, err := Encode(data, &o)
 		if err != nil {
@@ -126,4 +128,57 @@ func FuzzDecode(f *testing.F) {
 			io.Copy(io.Discard, io.LimitReader(z, 4<<20))
 		}
 	})
+}
+
+// TestXZRISCV decodes what xz's own RISC-V filter (xz 5.6 and later) makes
+// from bytes dense with JAL and AUIPC patterns.
+func TestXZRISCV(t *testing.T) {
+	if _, err := exec.LookPath("xz"); err != nil {
+		t.Skip("xz not installed")
+	}
+	data := riscvLike(1 << 18)
+	cmd := exec.Command("xz", "-c", "--riscv", "--lzma2=preset=1")
+	cmd.Stdin = bytes.NewReader(data)
+	enc, err := cmd.Output()
+	if err != nil {
+		t.Skipf("this xz has no RISC-V filter: %v", err)
+	}
+	got, err := Decode(enc)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("decoding xz --riscv: %v", err)
+	}
+	// And the other way: xz decodes this package's RISC-V filter.
+	ours, err := Encode(data, &WriterOptions{BCJ: bcj.RISCV, Level: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command("xz", "-d", "-c")
+	cmd.Stdin = bytes.NewReader(ours)
+	if out, err := cmd.Output(); err != nil || !bytes.Equal(out, data) {
+		t.Fatalf("xz -d of our RISC-V stream: %v", err)
+	}
+}
+
+// riscvLike is random bytes with many JAL opcodes and AUIPC pairs whose
+// second instruction uses the AUIPC's register, the shapes the RISC-V
+// filter converts, including rd = x0 and x2.
+func riscvLike(n int) []byte {
+	rng := rand.New(rand.NewSource(11))
+	b := make([]byte, n)
+	rng.Read(b)
+	for i := 0; i+8 <= n; i += 2 * (1 + rng.Intn(8)) {
+		switch rng.Intn(3) {
+		case 0:
+			b[i] = 0xEF
+			b[i+1] &^= 0x0D
+		case 1, 2:
+			rd := uint32(rng.Intn(32))
+			auipc := uint32(rng.Uint32())&0xFFFFF000 | rd<<7 | 0x17
+			inst2 := uint32(rng.Uint32())&^(0x1F<<15) | rd<<15
+			inst2 = inst2&^3 | 3
+			binary.LittleEndian.PutUint32(b[i:], auipc)
+			binary.LittleEndian.PutUint32(b[i+4:], inst2)
+		}
+	}
+	return b
 }

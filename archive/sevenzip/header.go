@@ -2,7 +2,8 @@
 //
 // The reader handles solid and non-solid archives, encryption (AES-256,
 // including encrypted headers), the LZMA, LZMA2, PPMd, Deflate, Deflate64,
-// BZip2 and Copy methods and the BCJ, BCJ2, ARM64 and Delta filters.
+// BZip2 and Copy methods and the BCJ, BCJ2, ARM, ARM64, RISC-V and other
+// branch filters and Delta.
 //
 // The writer makes solid or non-solid archives with LZMA2 (the default),
 // LZMA, PPMd, BZip2, Deflate or Copy, an optional branch-converter or

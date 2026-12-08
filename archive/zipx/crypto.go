@@ -18,6 +18,7 @@ import (
 
 	bzenc "git.radon.win/radon/radlib-go/compress/bzip2"
 	"git.radon.win/radon/radlib-go/compress/xz"
+	"git.radon.win/radon/radlib-go/compress/zstd"
 )
 
 func newFlate(r io.Reader) io.ReadCloser { return flate.NewReader(r) }
@@ -282,6 +283,12 @@ func CreateEncrypted(w *zip.Writer, fh *zip.FileHeader, password string) (io.Wri
 		if method == LZMA {
 			fh.Flags |= 2
 		}
+	case Zstd:
+		newComp = func(out io.Writer) (io.WriteCloser, error) {
+			return zstd.NewWriter(out, &zstd.WriterOptions{Level: 9})
+		}
+	case PPMd:
+		newComp = newPPMdWriter
 	default:
 		return nil, ErrUnsupported
 	}

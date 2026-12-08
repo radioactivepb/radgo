@@ -310,7 +310,7 @@ func (z *Reader) blockHeader() error {
 				return ErrCorrupt
 			}
 			r, _ = bcj.NewDeltaReader(r, int(f.props[0])+1)
-		case f.id >= 0x04 && f.id <= 0x0A:
+		case f.id >= 0x04 && f.id <= 0x0B:
 			var start uint32
 			switch len(f.props) {
 			case 0:

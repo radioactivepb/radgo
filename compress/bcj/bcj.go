@@ -24,6 +24,7 @@ const (
 	ARMThumb Kind = 0x08
 	SPARC    Kind = 0x09
 	ARM64    Kind = 0x0A
+	RISCV    Kind = 0x0B
 )
 
 // ErrKind reports an unknown converter.
@@ -34,7 +35,7 @@ func (k Kind) alignment() uint32 {
 	switch k {
 	case X86:
 		return 1
-	case ARMThumb:
+	case ARMThumb, RISCV:
 		return 2
 	case IA64:
 		return 16
@@ -55,7 +56,7 @@ type Converter struct {
 // start (usually 0). encode selects the direction.
 func New(kind Kind, start uint32, encode bool) (*Converter, error) {
 	switch kind {
-	case X86, PowerPC, IA64, ARM, ARMThumb, SPARC, ARM64:
+	case X86, PowerPC, IA64, ARM, ARMThumb, SPARC, ARM64, RISCV:
 	default:
 		return nil, ErrKind
 	}
@@ -85,6 +86,12 @@ func (c *Converter) Convert(buf []byte) int {
 		n = c.sparc(buf)
 	case ARM64:
 		n = c.arm64(buf)
+	case RISCV:
+		if c.encode {
+			n = c.riscvEncode(buf)
+		} else {
+			n = c.riscvDecode(buf)
+		}
 	}
 	c.pos += uint32(n)
 	return n
@@ -315,6 +322,120 @@ func (c *Converter) arm64(buf []byte) int {
 			instr |= (0 - (dest & 0x00020000)) & 0x00E00000
 			binary.LittleEndian.PutUint32(buf[i:], instr)
 		}
+	}
+	return i
+}
+
+// The RISC-V converter (xz 5.6 and 7-Zip 24) rewrites JAL and
+// AUIPC+JALR/load pairs. Its encoded form is not a plain function of the
+// instruction, so encoding and decoding are written out separately, as in
+// liblzma.
+
+func (c *Converter) riscvEncode(buf []byte) int {
+	if len(buf) < 8 {
+		return 0
+	}
+	last := len(buf) - 8
+	i := 0
+	for ; i <= last; i += 2 {
+		inst := uint32(buf[i])
+		if inst == 0xEF { // JAL
+			b1 := uint32(buf[i+1])
+			if b1&0x0D != 0 {
+				continue
+			}
+			b2, b3 := uint32(buf[i+2]), uint32(buf[i+3])
+			addr := (b1&0xF0)<<8 | (b2&0x0F)<<16 | (b2&0x10)<<7 | (b2&0xE0)>>4 | (b3&0x7F)<<4 | (b3&0x80)<<13
+			addr += c.pos + uint32(i)
+			buf[i+1] = byte(b1&0x0F | addr>>13&0xF0)
+			buf[i+2] = byte(addr >> 9)
+			buf[i+3] = byte(addr >> 1)
+			i += 4 - 2
+			continue
+		}
+		if inst&0x7F != 0x17 { // AUIPC
+			continue
+		}
+		inst = binary.LittleEndian.Uint32(buf[i:])
+		if inst&0xE80 != 0 {
+			// rd is not x0 or x2: convert if the next instruction uses
+			// rd as its base register.
+			inst2 := binary.LittleEndian.Uint32(buf[i+4:])
+			if (inst<<8^(inst2-3))&0xF8003 != 0 {
+				i += 6 - 2
+				continue
+			}
+			addr := inst&0xFFFFF000 + (inst2>>20 - inst2>>19&0x1000)
+			addr += c.pos + uint32(i)
+			binary.LittleEndian.PutUint32(buf[i:], 0x17|2<<7|inst2<<12)
+			binary.BigEndian.PutUint32(buf[i+4:], addr)
+		} else {
+			// rd is x0 or x2: this may be an encoded pair; swap it into
+			// the form the decoder will swap back.
+			fakeRS1 := inst >> 27
+			if (inst-0x3117)<<18 >= fakeRS1&0x1D {
+				i += 4 - 2
+				continue
+			}
+			fakeAddr := binary.LittleEndian.Uint32(buf[i+4:])
+			binary.LittleEndian.PutUint32(buf[i:], 0x17|fakeRS1<<7|fakeAddr&0xFFFFF000)
+			binary.LittleEndian.PutUint32(buf[i+4:], inst>>12|fakeAddr<<20)
+		}
+		i += 8 - 2
+	}
+	return i
+}
+
+func (c *Converter) riscvDecode(buf []byte) int {
+	if len(buf) < 8 {
+		return 0
+	}
+	last := len(buf) - 8
+	i := 0
+	for ; i <= last; i += 2 {
+		inst := uint32(buf[i])
+		if inst == 0xEF {
+			b1 := uint32(buf[i+1])
+			if b1&0x0D != 0 {
+				continue
+			}
+			b2, b3 := uint32(buf[i+2]), uint32(buf[i+3])
+			addr := (b1&0xF0)<<13 | b2<<9 | b3<<1
+			addr -= c.pos + uint32(i)
+			buf[i+1] = byte(b1&0x0F | addr>>8&0xF0)
+			buf[i+2] = byte(addr>>16&0x0F | addr>>7&0x10 | addr<<4&0xE0)
+			buf[i+3] = byte(addr>>4&0x7F | addr>>13&0x80)
+			i += 4 - 2
+			continue
+		}
+		if inst&0x7F != 0x17 {
+			continue
+		}
+		inst = binary.LittleEndian.Uint32(buf[i:])
+		var inst2 uint32
+		if inst&0xE80 != 0 {
+			inst2 = binary.LittleEndian.Uint32(buf[i+4:])
+			if (inst<<8^(inst2-3))&0xF8003 != 0 {
+				i += 6 - 2
+				continue
+			}
+			addr := inst&0xFFFFF000 + inst2>>20
+			inst = 0x17 | 2<<7 | inst2<<12
+			inst2 = addr
+		} else {
+			rs1 := inst >> 27
+			if (inst-0x3117)<<18 >= rs1&0x1D {
+				i += 4 - 2
+				continue
+			}
+			addr := binary.BigEndian.Uint32(buf[i+4:])
+			addr -= c.pos + uint32(i)
+			inst2 = inst>>12 | addr<<20
+			inst = 0x17 | rs1<<7 | (addr+0x800)&0xFFFFF000
+		}
+		binary.LittleEndian.PutUint32(buf[i:], inst)
+		binary.LittleEndian.PutUint32(buf[i+4:], inst2)
+		i += 8 - 2
 	}
 	return i
 }

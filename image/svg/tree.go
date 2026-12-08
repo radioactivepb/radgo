@@ -1,0 +1,220 @@
+package svg
+
+import (
+	"image"
+
+	"git.radon.win/radon/radlib-go/image/gfx"
+)
+
+// A Document is a parsed and resolved SVG image: a tree of groups,
+// paths and images in which styles, units, references (use, paint
+// servers, clip paths, masks, markers) and text have been resolved, so
+// that rendering only draws. Callers may walk or change the tree, or
+// render it with their own backend.
+type Document struct {
+	// Width and Height are the image's intrinsic size in CSS px.
+	Width, Height float64
+	// Root holds the content, in a coordinate system of Width by Height
+	// px (the viewBox transform is part of Root's Transform).
+	Root *Group
+	// Source is the parsed document the tree was built from.
+	Source *Element
+}
+
+// A Node is a *Group, *Path or *Image.
+type Node interface {
+	isNode()
+}
+
+// A Group is a container whose children are drawn in order and then
+// composited together, possibly through an offscreen layer.
+type Group struct {
+	ID string
+	// Transform maps the group's coordinates to its parent's.
+	Transform gfx.Affine
+	// Opacity is the group opacity, from 0 to 1.
+	Opacity float64
+	// BlendMode composites the group onto what is below it.
+	BlendMode gfx.BlendMode
+	// Isolate creates an isolated group (isolation: isolate).
+	Isolate bool
+	// ClipPath, Mask and Filters, when set, apply to the group as a
+	// whole, in the order filter, clip, mask.
+	ClipPath *ClipPath
+	Mask     *Mask
+	Filters  []*Filter
+	Children []Node
+}
+
+func (*Group) isNode() {}
+
+// needsLayer reports whether the group must be drawn offscreen.
+func (g *Group) needsLayer() bool {
+	return g.Opacity < 1 || g.BlendMode != gfx.SrcOver || g.Isolate || g.ClipPath != nil || g.Mask != nil || len(g.Filters) > 0
+}
+
+// A Path is a filled and stroked shape.
+type Path struct {
+	ID string
+	// Data is the outline in the parent group's coordinates.
+	Data *gfx.Path
+	// Fill and Stroke are nil when the shape is not filled or stroked.
+	Fill   *Fill
+	Stroke *Stroke
+	// StrokeFirst paints the stroke below the fill (paint-order).
+	StrokeFirst bool
+	// Aliased turns anti-aliasing off (shape-rendering: crispEdges or
+	// optimizeSpeed).
+	Aliased bool
+}
+
+func (*Path) isNode() {}
+
+// A Fill paints the inside of a path.
+type Fill struct {
+	Paint   Paint
+	Opacity float64
+	Rule    gfx.FillRule
+}
+
+// A Stroke paints the outline of a path.
+type Stroke struct {
+	Paint   Paint
+	Opacity float64
+	gfx.StrokeStyle
+}
+
+// A Paint is a Color, *LinearGradient, *RadialGradient or *Pattern.
+type Paint interface {
+	isPaint()
+}
+
+// Color is a solid color paint.
+type Color struct{ gfx.Color }
+
+func (Color) isPaint() {}
+
+// A Stop is a gradient stop: an offset from 0 to 1 and a color, with
+// stop-opacity already applied.
+type Stop struct {
+	Offset float64
+	Color  gfx.Color
+}
+
+// A LinearGradient paints along the line from (X1, Y1) to (X2, Y2),
+// in the coordinates given by Transform applied to the user space of
+// the painted element (objectBoundingBox units are resolved into
+// Transform).
+type LinearGradient struct {
+	ID             string
+	X1, Y1, X2, Y2 float64
+	Transform      gfx.Affine
+	Spread         gfx.Spread
+	Stops          []Stop
+}
+
+func (*LinearGradient) isPaint() {}
+
+// A RadialGradient paints between the focal circle (FX, FY, FR) and
+// the end circle (CX, CY, R).
+type RadialGradient struct {
+	ID         string
+	CX, CY, R  float64
+	FX, FY, FR float64
+	Transform  gfx.Affine
+	Spread     gfx.Spread
+	Stops      []Stop
+}
+
+func (*RadialGradient) isPaint() {}
+
+// A Pattern paints a tile repeated across the plane. The tile covers
+// Rect in pattern coordinates, which Transform maps to the painted
+// element's user space; Root is drawn in pattern coordinates.
+type Pattern struct {
+	ID        string
+	Rect      gfx.Rect
+	Transform gfx.Affine
+	Root      *Group
+}
+
+func (*Pattern) isPaint() {}
+
+// An Image draws a raster image or a nested SVG document into View.
+type Image struct {
+	ID string
+	// View is the area the image is fitted into, in the parent group's
+	// coordinates, after preserveAspectRatio: the image's full size is
+	// drawn at View, and Clip, when not empty, clips it.
+	View gfx.Rect
+	Clip gfx.Rect
+	// Raster or SVG holds the image.
+	Raster image.Image
+	SVG    *Document
+	// Pixelated selects nearest-neighbour scaling (image-rendering).
+	Pixelated bool
+}
+
+func (*Image) isNode() {}
+
+// A ClipPath clips a group to the union of its shapes.
+type ClipPath struct {
+	ID string
+	// Transform maps the clip path's coordinates to the clipped group's.
+	Transform gfx.Affine
+	// ClipPath, when set, clips the clip path itself.
+	ClipPath *ClipPath
+	// Root holds paths (filled with their clip-rule) and groups.
+	Root *Group
+}
+
+// A Mask modulates a group by the luminance or alpha of its content.
+type Mask struct {
+	ID string
+	// Rect bounds the mask in the masked group's coordinates.
+	Rect gfx.Rect
+	// Alpha selects mask-type: alpha instead of luminance.
+	Alpha bool
+	// Mask, when set, masks the mask itself.
+	Mask *Mask
+	Root *Group
+}
+
+// A Filter is an SVG filter: primitives applied in order to the
+// group's rendering within Rect.
+type Filter struct {
+	ID string
+	// Rect is the filter region in the filtered group's coordinates.
+	Rect gfx.Rect
+	// LinearRGB selects color-interpolation-filters: linearRGB for
+	// primitives that do not set their own.
+	Primitives []*Primitive
+}
+
+// A Primitive is one filter primitive.
+type Primitive struct {
+	// Kind is the element name without the "fe" prefix ("GaussianBlur",
+	// "Offset", "Blend"...).
+	Kind string
+	// Rect is the primitive subregion, in the filtered group's
+	// coordinates.
+	Rect gfx.Rect
+	// In, In2 and Result name inputs and output ("SourceGraphic",
+	// "SourceAlpha" or a result name; "" means the previous result).
+	In, In2, Result string
+	// LinearRGB selects linearRGB color interpolation.
+	LinearRGB bool
+	// Params holds the primitive's attributes, already resolved:
+	// numbers (stdDeviation, dx, scale...) in user units scaled into
+	// the group's coordinates by the renderer.
+	Params map[string][]float64
+	// Mode, Operator, Type and the like, as written.
+	Strings map[string]string
+	// Color is the flood or lighting color, with opacity.
+	Color gfx.Color
+	// Children holds feMerge nodes, feComponentTransfer functions and
+	// light sources.
+	Children []*Primitive
+	// Image is feImage's content.
+	Image *Group
+}

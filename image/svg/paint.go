@@ -1,0 +1,527 @@
+package svg
+
+import (
+	"image/color"
+	"math"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/image/gfx"
+	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/web/css/cascade"
+)
+
+// docStyle returns an element's style in its document position.
+func (c *conv) docStyle(e *Element) *cascade.Style {
+	if e == nil {
+		return nil
+	}
+	return c.st.style(e, c.docStyle(e.parent))
+}
+
+// currentColor resolves the color property.
+func (c *conv) currentColor(s *cascade.Style) gfx.Color {
+	for ; s != nil; s = s.Parent() {
+		v := css.TrimWhitespace(s.Value("color"))
+		if len(v) != 1 {
+			return gfx.RGB(0, 0, 0)
+		}
+		if v[0].Type == css.Ident && strings.EqualFold(v[0].Value, "currentcolor") {
+			continue
+		}
+		cv, err := css.ParseColor(v[0])
+		if err != nil {
+			return gfx.RGB(0, 0, 0)
+		}
+		var cur css.Color
+		if p := s.Parent(); p != nil {
+			cur = toCSS(c.currentColor(p))
+		}
+		return toGfx(cv.Resolve(&css.ColorContext{CurrentColor: cur}))
+	}
+	return gfx.RGB(0, 0, 0)
+}
+
+// color resolves a <color> value.
+func (c *conv) color(v css.Value, s *cascade.Style) (gfx.Color, bool) {
+	if v.Type == css.Ident && strings.EqualFold(v.Value, "currentcolor") {
+		return c.currentColor(s), true
+	}
+	cv, err := css.ParseColor(v)
+	if err != nil {
+		return gfx.Color{}, false
+	}
+	return toGfx(cv.Resolve(&css.ColorContext{CurrentColor: toCSS(c.currentColor(s))})), true
+}
+
+func toGfx(col css.Color) gfx.Color {
+	n := color.NRGBAModel.Convert(col).(color.NRGBA)
+	return gfx.Color{R: n.R, G: n.G, B: n.B, A: n.A}
+}
+
+func toCSS(g gfx.Color) css.Color {
+	return css.RGB8(g.R, g.G, g.B, g.A)
+}
+
+// withOpacity multiplies a color's alpha.
+func withOpacity(col gfx.Color, o float64) gfx.Color {
+	col.A = uint8(math.Round(float64(col.A) * o))
+	return col
+}
+
+// paint resolves fill and stroke for a path.
+func (c *conv) paint(p *Path, e *Element, s *cascade.Style) {
+	if c.inClip {
+		rule := gfx.NonZero
+		if ident(s, "clip-rule") == "evenodd" {
+			rule = gfx.EvenOdd
+		}
+		p.Fill = &Fill{Paint: Color{gfx.RGB(0, 0, 0)}, Opacity: 1, Rule: rule}
+		return
+	}
+	bbox := p.Data.Bounds()
+	if paint, ok := c.paintValue(s.Value("fill"), s, bbox); ok && paint != nil {
+		rule := gfx.NonZero
+		if ident(s, "fill-rule") == "evenodd" {
+			rule = gfx.EvenOdd
+		}
+		p.Fill = &Fill{Paint: paint, Opacity: unitValue(s, "fill-opacity"), Rule: rule}
+	}
+	if paint, ok := c.paintValue(s.Value("stroke"), s, bbox); ok && paint != nil {
+		st := c.strokeStyle(s)
+		if st.Width > 0 {
+			p.Stroke = &Stroke{Paint: paint, Opacity: unitValue(s, "stroke-opacity"), StrokeStyle: st}
+		}
+	}
+	if order := css.TrimWhitespace(s.Value("paint-order")); len(order) > 0 {
+		var names []string
+		for _, v := range order {
+			if v.Type == css.Ident {
+				names = append(names, strings.ToLower(v.Value))
+			}
+		}
+		for _, n := range names {
+			if n == "fill" {
+				break
+			}
+			if n == "stroke" {
+				p.StrokeFirst = true
+				break
+			}
+		}
+		if len(names) == 1 && names[0] == "markers" {
+			p.StrokeFirst = false
+		}
+	}
+	switch ident(s, "shape-rendering") {
+	case "crispedges", "optimizespeed":
+		p.Aliased = true
+	}
+}
+
+// strokeStyle resolves the stroke geometry properties.
+func (c *conv) strokeStyle(s *cascade.Style) gfx.StrokeStyle {
+	st := gfx.StrokeStyle{Width: c.propLength(s, "stroke-width", axisOther, 1), MiterLimit: 4}
+	switch ident(s, "stroke-linecap") {
+	case "round":
+		st.Cap = gfx.RoundCap
+	case "square":
+		st.Cap = gfx.SquareCap
+	}
+	switch ident(s, "stroke-linejoin") {
+	case "round":
+		st.Join = gfx.RoundJoin
+	case "bevel":
+		st.Join = gfx.BevelJoin
+	}
+	if v := css.TrimWhitespace(s.Value("stroke-miterlimit")); len(v) == 1 && v[0].Type == css.Number && v[0].Num >= 1 {
+		st.MiterLimit = v[0].Num
+	}
+	var dash []float64
+	sum := 0.0
+	valid := true
+	for _, v := range s.Value("stroke-dasharray") {
+		switch v.Type {
+		case css.Whitespace, css.Comma:
+			continue
+		case css.Ident:
+			valid = false
+		}
+		f, ok := c.lengthOf(v, s, axisOther)
+		if !ok || f < 0 {
+			valid = false
+			break
+		}
+		dash = append(dash, f)
+		sum += f
+	}
+	if valid && sum > 0 {
+		if len(dash)%2 == 1 {
+			dash = append(dash, dash...)
+		}
+		st.Dash = dash
+		st.DashOffset = c.propLength(s, "stroke-dashoffset", axisOther, 0)
+	}
+	return st
+}
+
+// paintValue resolves a <paint>: nil for none, ok false when invalid.
+func (c *conv) paintValue(vs []css.Value, s *cascade.Style, bbox gfx.Rect) (Paint, bool) {
+	vs = css.TrimWhitespace(vs)
+	if len(vs) == 0 {
+		return nil, false
+	}
+	v := vs[0]
+	switch {
+	case v.Type == css.Ident && strings.EqualFold(v.Value, "none"):
+		return nil, true
+	case v.Type == css.Ident && (strings.EqualFold(v.Value, "context-fill") || strings.EqualFold(v.Value, "context-stroke")):
+		return c.contextPaint(strings.EqualFold(v.Value, "context-stroke")), true
+	case v.Type == css.URL || v.IsFunction("url"):
+		href := v.Value
+		if v.Type == css.Function {
+			args := css.TrimWhitespace(v.Children)
+			if len(args) != 1 || args[0].Type != css.String {
+				return nil, false
+			}
+			href = args[0].Value
+		}
+		var fallback []css.Value
+		if len(vs) > 1 {
+			fallback = css.TrimWhitespace(vs[1:])
+		}
+		ref := c.lookup(href)
+		if ref != nil {
+			if p, ok := c.server(ref, bbox); ok {
+				return p, true
+			}
+			if len(fallback) == 0 {
+				return nil, true
+			}
+		}
+		if len(fallback) > 0 {
+			return c.paintValue(fallback, s, bbox)
+		}
+		return nil, true
+	}
+	if col, ok := c.color(v, s); ok {
+		return Color{col}, true
+	}
+	return nil, false
+}
+
+// contextPaint is the paint of the element a marker or use is drawn
+// for (context-fill, context-stroke).
+func (c *conv) contextPaint(stroke bool) Paint {
+	if c.ctxPath == nil {
+		return nil
+	}
+	if stroke {
+		if c.ctxPath.Stroke != nil {
+			return c.ctxPath.Stroke.Paint
+		}
+		return nil
+	}
+	if c.ctxPath.Fill != nil {
+		return c.ctxPath.Fill.Paint
+	}
+	return nil
+}
+
+// hrefChain returns a paint server and the elements its href chain
+// references, of the given names, stopping at cycles.
+func (c *conv) hrefChain(e *Element, names ...string) []*Element {
+	chain := []*Element{e}
+	seen := map[*Element]bool{e: true}
+	for {
+		h, ok := e.href()
+		if !ok {
+			return chain
+		}
+		next := c.lookup(h)
+		if next == nil || seen[next] || !next.is(names...) {
+			return chain
+		}
+		seen[next] = true
+		chain = append(chain, next)
+		e = next
+	}
+}
+
+// chainAttr finds an attribute along an href chain.
+func chainAttr(chain []*Element, name string) (string, *Element, bool) {
+	for _, e := range chain {
+		if v, ok := e.attr(name); ok {
+			return v, e, true
+		}
+	}
+	return "", nil, false
+}
+
+// server resolves a paint server for a shape with the given bounding
+// box. ok is false when the server cannot paint it.
+func (c *conv) server(e *Element, bbox gfx.Rect) (Paint, bool) {
+	switch {
+	case e.is("linearGradient", "radialGradient"):
+		return c.gradient(e, bbox)
+	case e.is("pattern"):
+		return c.pattern(e, bbox)
+	}
+	return nil, false
+}
+
+// unitsBBox reports whether a units attribute selects
+// objectBoundingBox (its default is def).
+func unitsBBox(v string, ok, def bool) bool {
+	if !ok {
+		return def
+	}
+	switch strings.TrimSpace(v) {
+	case "userSpaceOnUse":
+		return false
+	case "objectBoundingBox":
+		return true
+	}
+	return def
+}
+
+// gradient resolves a linear or radial gradient.
+func (c *conv) gradient(e *Element, bbox gfx.Rect) (Paint, bool) {
+	chain := c.hrefChain(e, "linearGradient", "radialGradient")
+	var stops []Stop
+	for _, g := range chain {
+		if st := c.stops(g); len(st) > 0 {
+			stops = st
+			break
+		}
+	}
+	if len(stops) == 0 {
+		return nil, true
+	}
+	if len(stops) == 1 {
+		return Color{stops[0].Color}, true
+	}
+	uv, _, uok := chainAttr(chain, "gradientUnits")
+	bboxUnits := unitsBBox(uv, uok, true)
+	if bboxUnits && (bbox.W == 0 || bbox.H == 0) {
+		return nil, false
+	}
+	m := gfx.Identity
+	if tv, _, ok := chainAttr(chain, "gradientTransform"); ok {
+		if t, ok := ParseTransform(tv); ok {
+			ref := gfx.Rect{W: 1, H: 1}
+			if !bboxUnits {
+				vp := c.viewport()
+				ref = gfx.Rect{W: vp.W, H: vp.H}
+			}
+			m = c.aroundOrigin(t, c.docStyle(e), ref, false)
+		}
+	}
+	if bboxUnits {
+		m = m.Then(gfx.Affine{A: bbox.W, D: bbox.H, E: bbox.X, F: bbox.Y})
+	}
+	spread := gfx.Pad
+	if sv, _, ok := chainAttr(chain, "spreadMethod"); ok {
+		switch strings.TrimSpace(sv) {
+		case "reflect":
+			spread = gfx.Reflect
+		case "repeat":
+			spread = gfx.Repeat
+		}
+	}
+	s := c.docStyle(e)
+	coord := func(name string, ax axis, def float64) float64 {
+		v, owner, ok := chainAttr(chain, name)
+		if !ok {
+			return def
+		}
+		_ = owner
+		vs := css.TrimWhitespace(css.ParseComponentValues(v))
+		if len(vs) != 1 {
+			return def
+		}
+		if bboxUnits {
+			switch vs[0].Type {
+			case css.Number:
+				return vs[0].Num
+			case css.Percentage:
+				return vs[0].Num / 100
+			}
+		}
+		if f, ok := c.lengthOf(vs[0], s, ax); ok {
+			return f
+		}
+		return def
+	}
+	if e.is("linearGradient") {
+		full := 1.0
+		if !bboxUnits {
+			full = c.viewport().W
+		}
+		g := &LinearGradient{ID: e.ID(), Transform: m, Spread: spread, Stops: stops}
+		g.X1 = coord("x1", axisX, 0)
+		g.Y1 = coord("y1", axisY, 0)
+		g.X2 = coord("x2", axisX, full)
+		g.Y2 = coord("y2", axisY, 0)
+		if g.X1 == g.X2 && g.Y1 == g.Y2 {
+			return Color{stops[len(stops)-1].Color}, true
+		}
+		return g, true
+	}
+	half := 0.5
+	vp := c.viewport()
+	if !bboxUnits {
+		half = 0
+	}
+	g := &RadialGradient{ID: e.ID(), Transform: m, Spread: spread, Stops: stops}
+	g.CX = coord("cx", axisX, half+(1-boolF(bboxUnits))*vp.W/2)
+	g.CY = coord("cy", axisY, half+(1-boolF(bboxUnits))*vp.H/2)
+	g.R = coord("r", axisOther, half+(1-boolF(bboxUnits))*math.Sqrt((vp.W*vp.W+vp.H*vp.H)/2)/2)
+	g.FX = coord("fx", axisX, g.CX)
+	g.FY = coord("fy", axisY, g.CY)
+	g.FR = coord("fr", axisOther, 0)
+	if g.R <= 0 {
+		return Color{stops[len(stops)-1].Color}, true
+	}
+	return g, true
+}
+
+func boolF(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// stops reads a gradient's stop elements.
+func (c *conv) stops(g *Element) []Stop {
+	var out []Stop
+	gs := c.docStyle(g)
+	last := 0.0
+	for _, ch := range g.Children {
+		if !ch.is("stop") {
+			continue
+		}
+		s := c.st.style(ch, gs)
+		off := 0.0
+		if v, ok := ch.attr("offset"); ok {
+			vs := css.TrimWhitespace(css.ParseComponentValues(v))
+			if len(vs) == 1 {
+				switch vs[0].Type {
+				case css.Number:
+					off = vs[0].Num
+				case css.Percentage:
+					off = vs[0].Num / 100
+				}
+			}
+		}
+		off = math.Max(0, math.Min(1, off))
+		if off < last {
+			off = last
+		}
+		last = off
+		col := gfx.RGB(0, 0, 0)
+		if v := css.TrimWhitespace(s.Value("stop-color")); len(v) == 1 {
+			if cc, ok := c.color(v[0], s); ok {
+				col = cc
+			}
+		}
+		out = append(out, Stop{Offset: off, Color: withOpacity(col, unitValue(s, "stop-opacity"))})
+	}
+	return out
+}
+
+// pattern resolves a pattern paint server.
+func (c *conv) pattern(e *Element, bbox gfx.Rect) (Paint, bool) {
+	chain := c.hrefChain(e, "pattern")
+	if c.active[e] {
+		return nil, false
+	}
+	uv, _, uok := chainAttr(chain, "patternUnits")
+	bboxUnits := unitsBBox(uv, uok, true)
+	cv, _, cok := chainAttr(chain, "patternContentUnits")
+	contentBBox := unitsBBox(cv, cok, false)
+	s := c.docStyle(e)
+	coord := func(name string, ax axis) float64 {
+		v, _, ok := chainAttr(chain, name)
+		if !ok {
+			return 0
+		}
+		vs := css.TrimWhitespace(css.ParseComponentValues(v))
+		if len(vs) != 1 {
+			return 0
+		}
+		if bboxUnits {
+			f := 0.0
+			switch vs[0].Type {
+			case css.Number:
+				f = vs[0].Num
+			case css.Percentage:
+				f = vs[0].Num / 100
+			default:
+				return 0
+			}
+			if ax == axisX {
+				return bbox.X*boolF(name == "x") + f*bbox.W
+			}
+			return bbox.Y*boolF(name == "y") + f*bbox.H
+		}
+		f, _ := c.lengthOf(vs[0], s, ax)
+		return f
+	}
+	if bboxUnits && (bbox.W == 0 || bbox.H == 0) {
+		return nil, false
+	}
+	r := gfx.Rect{X: coord("x", axisX), Y: coord("y", axisY), W: coord("width", axisX), H: coord("height", axisY)}
+	if r.W <= 0 || r.H <= 0 {
+		return nil, false
+	}
+	m := gfx.Identity
+	if tv, _, ok := chainAttr(chain, "patternTransform"); ok {
+		if t, ok := ParseTransform(tv); ok {
+			vp := c.viewport()
+			ref := gfx.Rect{W: vp.W, H: vp.H}
+			if bboxUnits {
+				ref = bbox
+			}
+			m = c.aroundOrigin(t, s, ref, false)
+		}
+	}
+	var content *Element
+	for _, p := range chain {
+		if len(p.Children) > 0 {
+			content = p
+			break
+		}
+	}
+	root := &Group{Transform: gfx.Translate(r.X, r.Y), Opacity: 1}
+	var vbOwner *Element
+	for _, p := range chain {
+		if _, ok := parseViewBox(p); ok {
+			vbOwner = p
+			break
+		}
+	}
+	vpSave := len(c.vp)
+	if vbOwner != nil {
+		vb, _ := parseViewBox(vbOwner)
+		root.Transform = viewBoxTransform(vb, parseAspect(vbOwner), r.W, r.H).Then(gfx.Translate(r.X, r.Y))
+		c.vp = append(c.vp, vb)
+	} else if contentBBox {
+		root.Transform = gfx.Affine{A: bbox.W, D: bbox.H, E: r.X, F: r.Y}
+		root.Transform = gfx.Scale(bbox.W, bbox.H).Then(gfx.Translate(r.X, r.Y))
+		// Content in bounding box units is placed relative to the
+		// box, not the tile.
+		root.Transform = gfx.Scale(bbox.W, bbox.H).Then(gfx.Translate(bbox.X, bbox.Y))
+	}
+	if content != nil {
+		c.active[e] = true
+		cs := c.docStyle(content)
+		c.children(content, cs, root)
+		delete(c.active, e)
+	}
+	c.vp = c.vp[:vpSave]
+	if len(root.Children) == 0 {
+		return nil, true
+	}
+	return &Pattern{ID: e.ID(), Rect: r, Transform: m, Root: &Group{Transform: gfx.Identity, Opacity: 1, Children: []Node{root}}}, true
+}

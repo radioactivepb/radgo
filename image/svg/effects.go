@@ -1,0 +1,258 @@
+package svg
+
+import (
+	"math"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/image/gfx"
+	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/web/css/cascade"
+)
+
+// clipMaskFilter records the clip-path, mask and filter references of
+// an element; they are resolved by finish once the group's content,
+// and so its bounding box, is known.
+func (c *conv) clipMaskFilter(g *Group, e *Element, s *cascade.Style) {
+	if c.inClip {
+		g.Opacity, g.BlendMode, g.Isolate = 1, gfx.SrcOver, false
+	}
+	c.pending[g] = pendingFX{e: e, s: s}
+}
+
+// pendingFX is a group's unresolved effects.
+type pendingFX struct {
+	e *Element
+	s *cascade.Style
+}
+
+// refURL extracts the IRI of a url() value, or "" for none; ok is
+// false for anything else.
+func refURL(vs []css.Value) (string, bool) {
+	vs = css.TrimWhitespace(vs)
+	if len(vs) == 0 {
+		return "", true
+	}
+	v := vs[0]
+	switch {
+	case len(vs) == 1 && v.Type == css.Ident && strings.EqualFold(v.Value, "none"):
+		return "", true
+	case v.Type == css.URL:
+		return v.Value, true
+	case v.IsFunction("url"):
+		args := css.TrimWhitespace(v.Children)
+		if len(args) == 1 && args[0].Type == css.String {
+			return args[0].Value, true
+		}
+	}
+	return "", false
+}
+
+// finish resolves a group's clip path, mask and filters. It reports
+// false when the group must not render (a reference to a missing or
+// invalid clip path, mask or filter).
+func (c *conv) finish(g *Group) bool {
+	p, ok := c.pending[g]
+	if !ok {
+		return true
+	}
+	delete(c.pending, g)
+	bbox := groupBounds(g)
+	if href, ok := refURL(p.s.Value("clip-path")); ok && href != "" {
+		ref := c.lookup(href)
+		if ref == nil || !ref.is("clipPath") {
+			return false
+		}
+		cp, ok := c.clipPath(ref, bbox)
+		if !ok {
+			return false
+		}
+		g.ClipPath = cp
+	}
+	if c.inClip {
+		return true
+	}
+	if href, ok := refURL(p.s.Value("mask-image")); ok && href != "" {
+		ref := c.lookup(href)
+		if ref == nil || !ref.is("mask") {
+			return false
+		}
+		m, ok := c.mask(ref, bbox)
+		if !ok {
+			return false
+		}
+		g.Mask = m
+	}
+	return true
+}
+
+// clipPath resolves a clipPath element for content with the given
+// bounding box.
+func (c *conv) clipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
+	if c.active[e] {
+		return nil, false
+	}
+	c.active[e] = true
+	defer delete(c.active, e)
+	s := c.docStyle(e)
+	cp := &ClipPath{ID: e.ID(), Transform: gfx.Identity, Root: &Group{Transform: gfx.Identity, Opacity: 1}}
+	units, uok := e.attr("clipPathUnits")
+	if t, ok := c.rawTransform(e, s); ok {
+		vp := c.viewport()
+		ref := gfx.Rect{W: vp.W, H: vp.H}
+		if unitsBBox(units, uok, false) {
+			ref = bbox
+		}
+		cp.Transform = c.aroundOrigin(t, s, ref, false)
+	}
+	if unitsBBox(units, uok, false) {
+		if bbox.W == 0 || bbox.H == 0 {
+			return nil, false
+		}
+		cp.Transform = gfx.Affine{A: bbox.W, D: bbox.H, E: bbox.X, F: bbox.Y}.Then(cp.Transform)
+	}
+	save := c.inClip
+	c.inClip = true
+	for _, ch := range e.Children {
+		if !ch.is("path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "use") {
+			continue
+		}
+		if ch.is("use") {
+			href, _ := ch.href()
+			ref := c.lookup(href)
+			if ref == nil || !ref.is("path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text") {
+				continue
+			}
+		}
+		c.element(ch, s, cp.Root)
+	}
+	c.inClip = save
+	// The clipPath's own clip-path clips the clip path.
+	if href, ok := refURL(s.Value("clip-path")); ok && href != "" {
+		ref := c.lookup(href)
+		if ref == nil || !ref.is("clipPath") {
+			return nil, false
+		}
+		inner, ok := c.clipPath(ref, bbox)
+		if !ok {
+			return nil, false
+		}
+		cp.ClipPath = inner
+	}
+	return cp, true
+}
+
+// mask resolves a mask element for content with the given bounding
+// box.
+func (c *conv) mask(e *Element, bbox gfx.Rect) (*Mask, bool) {
+	if c.active[e] {
+		return nil, false
+	}
+	c.active[e] = true
+	defer delete(c.active, e)
+	s := c.docStyle(e)
+	units, uok := e.attr("maskUnits")
+	bboxUnits := unitsBBox(units, uok, true)
+	cunits, cok := e.attr("maskContentUnits")
+	contentBBox := unitsBBox(cunits, cok, false)
+	if (bboxUnits || contentBBox) && (bbox.W == 0 || bbox.H == 0) {
+		return nil, false
+	}
+	coord := func(name string, ax axis, def float64) float64 {
+		v, ok := e.attr(name)
+		f := def
+		if ok {
+			vs := css.TrimWhitespace(css.ParseComponentValues(v))
+			if len(vs) == 1 {
+				if bboxUnits {
+					switch vs[0].Type {
+					case css.Number:
+						f = vs[0].Num
+					case css.Percentage:
+						f = vs[0].Num / 100
+					}
+				} else if l, ok := c.lengthOf(vs[0], s, ax); ok {
+					f = l
+				}
+			}
+		}
+		if !bboxUnits {
+			return f
+		}
+		switch name {
+		case "x":
+			return bbox.X + f*bbox.W
+		case "y":
+			return bbox.Y + f*bbox.H
+		case "width":
+			return f * bbox.W
+		}
+		return f * bbox.H
+	}
+	var r gfx.Rect
+	if bboxUnits {
+		r = gfx.Rect{X: coord("x", axisX, -0.1), Y: coord("y", axisY, -0.1), W: coord("width", axisX, 1.2), H: coord("height", axisY, 1.2)}
+	} else {
+		vp := c.viewport()
+		r = gfx.Rect{X: coord("x", axisX, -0.1*vp.W), Y: coord("y", axisY, -0.1*vp.H), W: coord("width", axisX, 1.2*vp.W), H: coord("height", axisY, 1.2*vp.H)}
+	}
+	if r.W <= 0 || r.H <= 0 {
+		return nil, false
+	}
+	m := &Mask{ID: e.ID(), Rect: r, Alpha: ident(s, "mask-type") == "alpha", Root: &Group{Transform: gfx.Identity, Opacity: 1}}
+	if contentBBox {
+		m.Root.Transform = gfx.Affine{A: bbox.W, D: bbox.H, E: bbox.X, F: bbox.Y}
+	}
+	c.children(e, s, m.Root)
+	if href, ok := refURL(s.Value("mask-image")); ok && href != "" {
+		if ref := c.lookup(href); ref != nil && ref.is("mask") {
+			if inner, ok := c.mask(ref, bbox); ok {
+				m.Mask = inner
+			}
+		}
+	}
+	return m, true
+}
+
+// groupBounds is the bounding box of a group's content in its own
+// coordinates (before its Transform), without strokes.
+func groupBounds(g *Group) gfx.Rect {
+	var r gfx.Rect
+	first := true
+	add := func(b gfx.Rect) {
+		if first {
+			r, first = b, false
+			return
+		}
+		x0, y0 := math.Min(r.X, b.X), math.Min(r.Y, b.Y)
+		x1, y1 := math.Max(r.X+r.W, b.X+b.W), math.Max(r.Y+r.H, b.Y+b.H)
+		r = gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+	}
+	for _, n := range g.Children {
+		switch n := n.(type) {
+		case *Path:
+			add(n.Data.Bounds())
+		case *Group:
+			b := groupBounds(n)
+			if b.W == 0 && b.H == 0 && b.X == 0 && b.Y == 0 && len(n.Children) == 0 {
+				continue
+			}
+			add(transformRect(b, n.Transform))
+		case *Image:
+			add(n.View)
+		}
+	}
+	return r
+}
+
+// transformRect is the bounding box of a transformed rectangle.
+func transformRect(r gfx.Rect, m gfx.Affine) gfx.Rect {
+	pts := [4]gfx.Point{{X: r.X, Y: r.Y}, {X: r.X + r.W, Y: r.Y}, {X: r.X, Y: r.Y + r.H}, {X: r.X + r.W, Y: r.Y + r.H}}
+	x0, y0 := math.Inf(1), math.Inf(1)
+	x1, y1 := math.Inf(-1), math.Inf(-1)
+	for _, p := range pts {
+		q := m.Apply(p)
+		x0, y0 = math.Min(x0, q.X), math.Min(y0, q.Y)
+		x1, y1 = math.Max(x1, q.X), math.Max(y1, q.Y)
+	}
+	return gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+}

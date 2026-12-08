@@ -1,0 +1,58 @@
+package svg_test
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radlib-go/image/gfx"
+	"git.radon.win/radon/radlib-go/image/svg"
+)
+
+const icon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="20" height="20">
+  <style>.dot { fill: rebeccapurple }</style>
+  <rect width="10" height="10" fill="white"/>
+  <circle class="dot" cx="5" cy="5" r="4"/>
+</svg>`
+
+// Parse an SVG and rasterize it at twice its size.
+func Example() {
+	doc, err := svg.ParseString(icon, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(doc.Width, doc.Height)
+	img := doc.Rasterize(40, 40)
+	r, g, b, _ := img.At(20, 20).RGBA()
+	fmt.Println(r>>8, g>>8, b>>8)
+	// Output:
+	// 20 20
+	// 102 51 153
+}
+
+// The render tree is plain data: walk it to recolour every filled path
+// before drawing.
+func Example_recolor() {
+	doc, err := svg.ParseString(icon, nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	var walk func(n svg.Node)
+	walk = func(n svg.Node) {
+		switch n := n.(type) {
+		case *svg.Group:
+			for _, c := range n.Children {
+				walk(c)
+			}
+		case *svg.Path:
+			if n.Fill != nil {
+				if c, ok := n.Fill.Paint.(svg.Color); ok && c.Color != gfx.RGB(255, 255, 255) {
+					n.Fill.Paint = svg.Color{Color: gfx.RGB(0, 128, 0)}
+				}
+			}
+		}
+	}
+	walk(doc.Root)
+	r, g, b, _ := doc.Rasterize(20, 20).At(10, 10).RGBA()
+	fmt.Println(r>>8, g>>8, b>>8)
+	// Output: 0 128 0
+}

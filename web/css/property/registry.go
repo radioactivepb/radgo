@@ -103,6 +103,9 @@ func Standard() *Registry {
 			if o, ok := propertyOverrides[d.name]; ok {
 				p.def, p.Initial = o[0], o[1]
 			}
+			if inh, ok := inheritedOverrides[d.name]; ok {
+				p.Inherited = inh
+			}
 			if d.longhands != "" {
 				p.Longhands = strings.Fields(d.longhands)
 				for j, l := range p.Longhands {
@@ -112,6 +115,11 @@ func Standard() *Registry {
 				}
 			}
 			r.props[d.name] = p
+		}
+		for _, x := range extraProperties {
+			if r.props[x.name] == nil {
+				r.props[x.name] = &Property{Name: x.name, Initial: x.initial, Inherited: x.inherited, def: x.def}
+			}
 		}
 		for _, t := range typeData {
 			r.types[strings.ToLower(t[0])] = &typeEntry{def: t[1]}
@@ -141,6 +149,20 @@ var propertyOverrides = map[string][2]string{
 	// on background; browsers keep the SVG 2 longhands.
 	"fill":   {"<paint>", "black"},
 	"stroke": {"<paint>", "none"},
+}
+
+// inheritedOverrides corrects inheritance where webref's data follows a
+// draft that browsers do not.
+var inheritedOverrides = map[string]bool{
+	"fill": true, "stroke": true,
+}
+
+// extraProperties are properties browsers implement that webref's CSS
+// data lacks (SVG 2 defines them outside its property index).
+var extraProperties = []propertyRecord{
+	{name: "stop-color", def: "<color>", initial: "black"},
+	{name: "stop-opacity", def: "<'opacity'>", initial: "1"},
+	{name: "color-rendering", def: "auto | optimizeSpeed | optimizeQuality", initial: "auto", inherited: true},
 }
 
 // overrides replaces webref type definitions that are written in prose

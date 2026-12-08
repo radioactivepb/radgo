@@ -1,0 +1,916 @@
+package svg
+
+import (
+	"io"
+	"math"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/image/gfx"
+	"git.radon.win/radon/radlib-go/web/css"
+	"git.radon.win/radon/radlib-go/web/css/cascade"
+	"git.radon.win/radon/radlib-go/web/css/media"
+	"git.radon.win/radon/radlib-go/web/html"
+)
+
+// Options control parsing and resolution.
+type Options struct {
+	// Sheets are style sheets applied on top of the document's own
+	// <style> elements, such as the HTML document's for inline SVG.
+	Sheets []*cascade.Sheet
+	// Env is the media environment for @media rules; nil means a
+	// screen the size of the image.
+	Env *media.Env
+	// Load fetches the resources that <image> elements reference
+	// (url is resolved against BaseURL). When nil, only data: URLs
+	// load.
+	Load func(url string) ([]byte, error)
+	// BaseURL is the document's address.
+	BaseURL string
+	// Languages lists the user's languages for systemLanguage
+	// ("en-US", "fr"); empty means English.
+	Languages []string
+	// MaxNodes bounds the size of the resolved tree, so that <use>
+	// chains cannot multiply a small document into a huge one; 0 means
+	// 1,000,000.
+	MaxNodes int
+}
+
+// Parse reads an SVG document and resolves it into a render tree.
+func Parse(r io.Reader, opts *Options) (*Document, error) {
+	root, err := parseXML(r)
+	if err != nil {
+		return nil, err
+	}
+	return Build(root, opts)
+}
+
+// ParseString is Parse on a string.
+func ParseString(s string, opts *Options) (*Document, error) {
+	return Parse(strings.NewReader(s), opts)
+}
+
+// FromHTML resolves an <svg> element of a parsed HTML document (inline
+// SVG) into a render tree. Pass the HTML document's style sheets in
+// opts.Sheets for them to apply.
+func FromHTML(n *html.Node, opts *Options) (*Document, error) {
+	if n == nil || n.Type != html.ElementNode || n.Namespace != html.SVGNS || n.Data != "svg" {
+		return nil, ErrNotSVG
+	}
+	return Build(fromHTML(n), opts)
+}
+
+// Build resolves a parsed element tree whose root is an <svg> element.
+func Build(root *Element, opts *Options) (*Document, error) {
+	if !root.is("svg") {
+		return nil, ErrNotSVG
+	}
+	if opts == nil {
+		opts = &Options{}
+	}
+	c := &conv{opts: opts, ids: map[string]*Element{}, budget: opts.MaxNodes, active: map[*Element]bool{}, pending: map[*Group]pendingFX{}}
+	if c.budget <= 0 {
+		c.budget = 1_000_000
+	}
+	var index func(*Element)
+	index = func(e *Element) {
+		if id := e.ID(); id != "" {
+			if _, dup := c.ids[id]; !dup {
+				c.ids[id] = e
+			}
+		}
+		for _, ch := range e.Children {
+			index(ch)
+		}
+	}
+	index(root)
+
+	// The root's size: width and height, else the viewBox's, else 100.
+	vb, hasVB := parseViewBox(root)
+	w, h := 100.0, 100.0
+	if hasVB {
+		w, h = vb.W, vb.H
+	}
+	c.st = newStyler(root, opts)
+	if opts.Env == nil {
+		c.st.c.SetEnv(media.Screen(w, h))
+	}
+	rs := c.st.style(root, nil)
+	c.rootFontSize = numPx(rs.Value("font-size"), 16)
+	c.vp = []gfx.Rect{{W: w, H: h}}
+	if v, ok := root.attr("width"); ok {
+		if l, ok := c.attrLength(v, rs, axisX); ok && l > 0 {
+			w = l
+		}
+	}
+	if v, ok := root.attr("height"); ok {
+		if l, ok := c.attrLength(v, rs, axisY); ok && l > 0 {
+			h = l
+		}
+	}
+	doc := &Document{Width: w, Height: h, Source: root, Root: &Group{Transform: gfx.Identity, Opacity: 1}}
+	g := &Group{ID: root.ID(), Transform: gfx.Identity, Opacity: 1}
+	if hasVB {
+		par := parseAspect(root)
+		g.Transform = viewBoxTransform(vb, par, w, h)
+		c.vp[0] = vb
+	} else {
+		c.vp[0] = gfx.Rect{W: w, H: h}
+	}
+	if t, ok := c.rawTransform(root, rs); ok {
+		// The root's transform-origin defaults to its center.
+		g.Transform = g.Transform.Then(c.aroundOrigin(t, rs, gfx.Rect{W: w, H: h}, true))
+	}
+	if !c.conditionsPass(root) {
+		return doc, nil
+	}
+	if v := css.TrimWhitespace(rs.Value("background-color")); len(v) == 1 {
+		if col, ok := c.color(v[0], rs); ok && col.A > 0 {
+			doc.Root.Children = append(doc.Root.Children, &Path{Data: gfx.NewPath().Rect(gfx.Rect{W: w, H: h}), Fill: &Fill{Paint: Color{col}, Opacity: 1}})
+		}
+	}
+	doc.Root.Children = append(doc.Root.Children, g)
+	c.effects(g, root, rs)
+	c.children(root, rs, g)
+	if !c.finish(g) {
+		g.Children = nil
+	}
+	return doc, nil
+}
+
+// conv holds the state of a tree resolution.
+type conv struct {
+	opts   *Options
+	st     *styler
+	ids    map[string]*Element
+	vp     []gfx.Rect // viewport stack, for percentages
+	budget int
+	active map[*Element]bool // elements being resolved, for reference cycles
+	// pending holds groups' unresolved clip paths, masks and filters.
+	pending map[*Group]pendingFX
+	// inClip is set while resolving a clipPath's content.
+	inClip bool
+	// rootFontSize is the root element's font size, for rem.
+	rootFontSize float64
+	// ctxPath is the shape a marker is drawn for, for context-fill and
+	// context-stroke.
+	ctxPath *Path
+}
+
+// axis says what a percentage length is relative to.
+type axis uint8
+
+const (
+	axisX axis = iota
+	axisY
+	axisOther
+)
+
+// viewport returns the current viewport.
+func (c *conv) viewport() gfx.Rect { return c.vp[len(c.vp)-1] }
+
+// lengthOf resolves one length token.
+func (c *conv) lengthOf(v css.Value, s *cascade.Style, ax axis) (float64, bool) {
+	switch v.Type {
+	case css.Number:
+		return v.Num, true
+	case css.Percentage:
+		vp := c.viewport()
+		switch ax {
+		case axisX:
+			return v.Num / 100 * vp.W, true
+		case axisY:
+			return v.Num / 100 * vp.H, true
+		}
+		return v.Num / 100 * math.Sqrt((vp.W*vp.W+vp.H*vp.H)/2), true
+	case css.Dimension:
+		fs := 16.0
+		if s != nil {
+			fs = numPx(s.Value("font-size"), 16)
+		}
+		if strings.EqualFold(v.Unit, "rem") {
+			return v.Num * c.rootFontSize, true
+		}
+		if f, ok := absLength(v.Num, v.Unit, fs); ok {
+			return f, true
+		}
+		vp := c.viewport()
+		switch strings.ToLower(v.Unit) {
+		case "vw":
+			return v.Num / 100 * vp.W, true
+		case "vh":
+			return v.Num / 100 * vp.H, true
+		case "vmin":
+			return v.Num / 100 * math.Min(vp.W, vp.H), true
+		case "vmax":
+			return v.Num / 100 * math.Max(vp.W, vp.H), true
+		}
+	case css.Function:
+		if m, err := css.ParseMath(v); err == nil {
+			fs := 16.0
+			if s != nil {
+				fs = numPx(s.Value("font-size"), 16)
+			}
+			pct := c.viewport().W
+			if ax == axisY {
+				pct = c.viewport().H
+			}
+			env := &css.MathEnv{
+				Percent: &css.Quantity{Value: pct, Unit: "px"},
+				Length:  func(n float64, unit string) (float64, bool) { return absLength(n, unit, fs) },
+			}
+			if q, err := m.Eval(env); err == nil && (q.Unit == "px" || q.Unit == "") {
+				return q.Value, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// attrLength parses a length attribute.
+func (c *conv) attrLength(v string, s *cascade.Style, ax axis) (float64, bool) {
+	vs := css.TrimWhitespace(css.ParseComponentValues(v))
+	if len(vs) != 1 {
+		return 0, false
+	}
+	return c.lengthOf(vs[0], s, ax)
+}
+
+// length reads a length attribute with a default.
+func (c *conv) length(e *Element, name string, s *cascade.Style, ax axis, def float64) float64 {
+	if v, ok := e.attr(name); ok {
+		if f, ok := c.attrLength(v, s, ax); ok {
+			return f
+		}
+	}
+	return def
+}
+
+// propLength reads a length-valued property.
+func (c *conv) propLength(s *cascade.Style, name string, ax axis, def float64) float64 {
+	v := css.TrimWhitespace(s.Value(name))
+	if len(v) == 1 {
+		if f, ok := c.lengthOf(v[0], s, ax); ok {
+			return f
+		}
+	}
+	return def
+}
+
+// number reads a number or percentage property, clamped to [0, 1].
+func unitValue(s *cascade.Style, name string) float64 {
+	v := css.TrimWhitespace(s.Value(name))
+	if len(v) != 1 {
+		return 1
+	}
+	f := 1.0
+	switch v[0].Type {
+	case css.Number:
+		f = v[0].Num
+	case css.Percentage:
+		f = v[0].Num / 100
+	}
+	return math.Max(0, math.Min(1, f))
+}
+
+// ident returns a one-ident property value, lowercased.
+func ident(s *cascade.Style, name string) string {
+	v := css.TrimWhitespace(s.Value(name))
+	if len(v) == 1 && v[0].Type == css.Ident {
+		return strings.ToLower(v[0].Value)
+	}
+	return ""
+}
+
+// spend counts a node against the budget.
+func (c *conv) spend() bool {
+	c.budget--
+	return c.budget >= 0
+}
+
+// children resolves e's child elements into g.
+func (c *conv) children(e *Element, s *cascade.Style, g *Group) {
+	for _, ch := range e.Children {
+		c.element(ch, s, g)
+	}
+}
+
+// element resolves one element into out.
+func (c *conv) element(e *Element, ps *cascade.Style, out *Group) {
+	if e.Space != NS || !c.spend() {
+		return
+	}
+	switch e.Name {
+	case "g", "a", "svg", "switch", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "image", "text":
+	default:
+		return
+	}
+	if !c.conditionsPass(e) {
+		return
+	}
+	s := c.st.style(e, ps)
+	if ident(s, "display") == "none" {
+		return
+	}
+	switch e.Name {
+	case "g", "a":
+		g := c.group(e, s)
+		c.children(e, s, g)
+		c.attach(out, g)
+	case "switch":
+		g := c.group(e, s)
+		for _, ch := range e.Children {
+			if ch.Space == NS && c.conditionsPass(ch) && isRenderable(ch) {
+				c.element(ch, s, g)
+				break
+			}
+		}
+		c.attach(out, g)
+	case "svg":
+		c.nestedSVG(e, s, out)
+	case "use":
+		c.use(e, s, out)
+	case "image":
+		c.image(e, s, out)
+	case "text":
+		c.text(e, s, out)
+	default:
+		c.shape(e, s, out)
+	}
+}
+
+// isRenderable reports whether a switch child can be chosen.
+func isRenderable(e *Element) bool {
+	switch e.Name {
+	case "g", "a", "svg", "switch", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "image", "text", "foreignObject":
+		return true
+	}
+	return false
+}
+
+// conditionsPass evaluates conditional processing attributes.
+func (c *conv) conditionsPass(e *Element) bool {
+	if v, ok := e.attr("requiredExtensions"); ok {
+		if strings.TrimSpace(v) == "" {
+			return false
+		}
+		return false // no extensions are supported
+	}
+	if v, ok := e.attr("requiredFeatures"); ok && strings.TrimSpace(v) == "" {
+		return false
+	}
+	if v, ok := e.attr("systemLanguage"); ok {
+		langs := c.opts.Languages
+		if len(langs) == 0 {
+			langs = []string{"en"}
+		}
+		match := false
+		for _, want := range strings.Split(v, ",") {
+			want = strings.TrimSpace(want)
+			for _, have := range langs {
+				if want == "" {
+					continue
+				}
+				if strings.EqualFold(want, have) || strings.HasPrefix(strings.ToLower(have), strings.ToLower(want)+"-") ||
+					strings.EqualFold(strings.SplitN(want, "-", 2)[0], have) {
+					match = true
+				}
+			}
+		}
+		if !match {
+			return false
+		}
+	}
+	return true
+}
+
+// attach adds a group to its parent, dropping empty groups and
+// flattening ones that do nothing.
+func (c *conv) attach(out *Group, g *Group) {
+	if len(g.Children) == 0 && len(g.Filters) == 0 {
+		delete(c.pending, g)
+		return
+	}
+	if !c.finish(g) {
+		return
+	}
+	out.Children = append(out.Children, g)
+}
+
+// group starts a group for a container or graphics element, with its
+// transform, opacity, blending and effects.
+func (c *conv) group(e *Element, s *cascade.Style) *Group {
+	g := &Group{ID: e.ID(), Transform: c.transform(e, s), Opacity: 1}
+	c.effects(g, e, s)
+	return g
+}
+
+// effects sets a group's opacity, blending, isolation, clip path, mask
+// and filters.
+func (c *conv) effects(g *Group, e *Element, s *cascade.Style) {
+	g.Opacity = unitValue(s, "opacity")
+	if m, ok := blendModes[ident(s, "mix-blend-mode")]; ok {
+		g.BlendMode = m
+	}
+	g.Isolate = ident(s, "isolation") == "isolate"
+	c.clipMaskFilter(g, e, s)
+}
+
+var blendModes = map[string]gfx.BlendMode{
+	"normal": gfx.SrcOver, "multiply": gfx.Multiply, "screen": gfx.Screen, "overlay": gfx.Overlay,
+	"darken": gfx.Darken, "lighten": gfx.Lighten, "color-dodge": gfx.ColorDodge,
+	"color-burn": gfx.ColorBurn, "hard-light": gfx.HardLight, "soft-light": gfx.SoftLight,
+	"difference": gfx.Difference, "exclusion": gfx.Exclusion, "hue": gfx.Hue,
+	"saturation": gfx.Saturation, "color": gfx.ColorMode, "luminosity": gfx.Luminosity,
+}
+
+// transform returns an element's transform: the CSS transform property
+// when a style rule or the style attribute sets it, else the transform
+// attribute, with transform-origin applied.
+func (c *conv) transform(e *Element, s *cascade.Style) gfx.Affine {
+	m, ok := c.rawTransform(e, s)
+	if !ok {
+		return gfx.Identity
+	}
+	vp := c.viewport()
+	return c.aroundOrigin(m, s, gfx.Rect{W: vp.W, H: vp.H}, false)
+}
+
+// rawTransform returns an element's transform without its origin.
+func (c *conv) rawTransform(e *Element, s *cascade.Style) (gfx.Affine, bool) {
+	m := gfx.Identity
+	if d := s.Declared("transform"); d != nil && d.Source != cascade.FromHint {
+		t, ok := cssTransform(s.Value("transform"), func(v css.Value) (float64, bool) { return c.lengthOf(v, s, axisOther) })
+		if ok {
+			m = t
+		}
+	} else if v, ok := e.attr("transform"); ok {
+		t, ok := ParseTransform(v)
+		if !ok {
+			return gfx.Identity, false
+		}
+		m = t
+	} else {
+		return gfx.Identity, false
+	}
+	return m, true
+}
+
+// aroundOrigin applies m around the element's transform-origin, with
+// percentages and keywords relative to ref. When def is set, an
+// undeclared origin is the center of ref (CSS's initial value).
+func (c *conv) aroundOrigin(m gfx.Affine, s *cascade.Style, ref gfx.Rect, def bool) gfx.Affine {
+	ox, oy, ok := c.transformOrigin(s, ref)
+	if !ok && def {
+		ox, oy, ok = ref.X+ref.W/2, ref.Y+ref.H/2, true
+	}
+	if ok && (ox != 0 || oy != 0) {
+		m = gfx.Translate(-ox, -oy).Then(m).Then(gfx.Translate(ox, oy))
+	}
+	return m
+}
+
+// transformOrigin resolves transform-origin in user units.
+func (c *conv) transformOrigin(s *cascade.Style, vp gfx.Rect) (x, y float64, ok bool) {
+	d := s.Declared("transform-origin")
+	if d == nil {
+		return 0, 0, false
+	}
+	var parts []css.Value
+	for _, v := range s.Value("transform-origin") {
+		if v.Type != css.Whitespace {
+			parts = append(parts, v)
+		}
+	}
+	if len(parts) == 0 {
+		return 0, 0, false
+	}
+	kw := func(v css.Value, ax axis) (float64, bool) {
+		if v.Type == css.Ident {
+			size := vp.W
+			if ax == axisY {
+				size = vp.H
+			}
+			off := vp.X
+			if ax == axisY {
+				off = vp.Y
+			}
+			switch strings.ToLower(v.Value) {
+			case "left", "top":
+				return off, true
+			case "center":
+				return off + size/2, true
+			case "right", "bottom":
+				return off + size, true
+			}
+			return 0, false
+		}
+		if v.Type == css.Percentage {
+			if ax == axisY {
+				return vp.Y + v.Num/100*vp.H, true
+			}
+			return vp.X + v.Num/100*vp.W, true
+		}
+		return c.lengthOf(v, s, ax)
+	}
+	if len(parts) == 1 && parts[0].Type == css.Ident {
+		switch strings.ToLower(parts[0].Value) {
+		case "top", "bottom":
+			y, _ = kw(parts[0], axisY)
+			return vp.X + vp.W/2, y, true
+		}
+	}
+	x, ok1 := kw(parts[0], axisX)
+	y = vp.Y + vp.H/2
+	ok2 := true
+	if len(parts) > 1 {
+		y, ok2 = kw(parts[1], axisY)
+	}
+	if len(parts) >= 2 && parts[0].Type == css.Ident && (strings.EqualFold(parts[0].Value, "top") || strings.EqualFold(parts[0].Value, "bottom")) {
+		y, ok1 = kw(parts[0], axisY)
+		x, ok2 = kw(parts[1], axisX)
+	}
+	return x, y, ok1 && ok2
+}
+
+// shape resolves a basic shape or path.
+func (c *conv) shape(e *Element, s *cascade.Style, out *Group) {
+	p := c.shapePath(e, s)
+	if p == nil || p.Empty() {
+		return
+	}
+	path := &Path{ID: e.ID(), Data: p}
+	visible := ident(s, "visibility")
+	if visible != "hidden" && visible != "collapse" {
+		c.paint(path, e, s)
+	}
+	g := c.group(e, s)
+	if path.Fill != nil || path.Stroke != nil {
+		g.Children = append(g.Children, path)
+	}
+	c.markers(e, s, p, path, g)
+	if len(g.Children) == 0 {
+		delete(c.pending, g)
+		return
+	}
+	if !c.finish(g) {
+		return
+	}
+	if !g.needsLayer() && g.Transform == gfx.Identity {
+		out.Children = append(out.Children, g.Children...)
+		return
+	}
+	out.Children = append(out.Children, g)
+}
+
+// shapePath builds the outline of a shape element.
+func (c *conv) shapePath(e *Element, s *cascade.Style) *gfx.Path {
+	switch e.Name {
+	case "path":
+		d, _ := e.attr("d")
+		p, _ := ParsePathData(d)
+		return p
+	case "rect":
+		x := c.length(e, "x", s, axisX, 0)
+		y := c.length(e, "y", s, axisY, 0)
+		w := c.length(e, "width", s, axisX, 0)
+		h := c.length(e, "height", s, axisY, 0)
+		if w <= 0 || h <= 0 {
+			return nil
+		}
+		rx, rxOK := e.attr("rx")
+		ry, ryOK := e.attr("ry")
+		var rxv, ryv float64
+		var okx, oky bool
+		if rxOK {
+			rxv, okx = c.attrLength(rx, s, axisX)
+			okx = okx && rxv >= 0
+		}
+		if ryOK {
+			ryv, oky = c.attrLength(ry, s, axisY)
+			oky = oky && ryv >= 0
+		}
+		switch {
+		case okx && !oky:
+			ryv = rxv
+		case oky && !okx:
+			rxv = ryv
+		case !okx && !oky:
+			rxv, ryv = 0, 0
+		}
+		rxv = math.Min(rxv, w/2)
+		ryv = math.Min(ryv, h/2)
+		p := gfx.NewPath()
+		if rxv <= 0 || ryv <= 0 {
+			return p.Rect(gfx.Rect{X: x, Y: y, W: w, H: h})
+		}
+		const k = 0.5522847498307936
+		p.MoveTo(x+rxv, y)
+		p.LineTo(x+w-rxv, y)
+		p.CubicTo(x+w-rxv+k*rxv, y, x+w, y+ryv-k*ryv, x+w, y+ryv)
+		p.LineTo(x+w, y+h-ryv)
+		p.CubicTo(x+w, y+h-ryv+k*ryv, x+w-rxv+k*rxv, y+h, x+w-rxv, y+h)
+		p.LineTo(x+rxv, y+h)
+		p.CubicTo(x+rxv-k*rxv, y+h, x, y+h-ryv+k*ryv, x, y+h-ryv)
+		p.LineTo(x, y+ryv)
+		p.CubicTo(x, y+ryv-k*ryv, x+rxv-k*rxv, y, x+rxv, y)
+		return p.Close()
+	case "circle":
+		cx := c.length(e, "cx", s, axisX, 0)
+		cy := c.length(e, "cy", s, axisY, 0)
+		r := c.length(e, "r", s, axisOther, 0)
+		if r <= 0 {
+			return nil
+		}
+		return ellipsePath(cx, cy, r, r)
+	case "ellipse":
+		cx := c.length(e, "cx", s, axisX, 0)
+		cy := c.length(e, "cy", s, axisY, 0)
+		rx, okx := e.attr("rx")
+		ry, oky := e.attr("ry")
+		var rxv, ryv float64
+		var gx, gy bool
+		if okx {
+			rxv, gx = c.attrLength(rx, s, axisX)
+			gx = gx && rxv >= 0
+		}
+		if oky {
+			ryv, gy = c.attrLength(ry, s, axisY)
+			gy = gy && ryv >= 0
+		}
+		switch {
+		case gx && !gy:
+			ryv = rxv
+		case gy && !gx:
+			rxv = ryv
+		}
+		if rxv <= 0 || ryv <= 0 {
+			return nil
+		}
+		return ellipsePath(cx, cy, rxv, ryv)
+	case "line":
+		p := gfx.NewPath()
+		p.MoveTo(c.length(e, "x1", s, axisX, 0), c.length(e, "y1", s, axisY, 0))
+		p.LineTo(c.length(e, "x2", s, axisX, 0), c.length(e, "y2", s, axisY, 0))
+		return p
+	case "polyline", "polygon":
+		v, _ := e.attr("points")
+		nums, _ := parseNumbers(v)
+		if len(nums) < 4 {
+			return nil
+		}
+		p := gfx.NewPath()
+		for i := 0; i+1 < len(nums); i += 2 {
+			if i == 0 {
+				p.MoveTo(nums[0], nums[1])
+			} else {
+				p.LineTo(nums[i], nums[i+1])
+			}
+		}
+		if e.Name == "polygon" {
+			p.Close()
+		}
+		return p
+	}
+	return nil
+}
+
+// ellipsePath is an ellipse made of four cubics, starting at the
+// rightmost point and running clockwise in a y-down space, as SVG
+// specifies for stroke dashing.
+func ellipsePath(cx, cy, rx, ry float64) *gfx.Path {
+	const k = 0.5522847498307936
+	p := gfx.NewPath()
+	p.MoveTo(cx+rx, cy)
+	p.CubicTo(cx+rx, cy+k*ry, cx+k*rx, cy+ry, cx, cy+ry)
+	p.CubicTo(cx-k*rx, cy+ry, cx-rx, cy+k*ry, cx-rx, cy)
+	p.CubicTo(cx-rx, cy-k*ry, cx-k*rx, cy-ry, cx, cy-ry)
+	p.CubicTo(cx+k*rx, cy-ry, cx+rx, cy-k*ry, cx+rx, cy)
+	return p.Close()
+}
+
+// parseViewBox reads a viewBox attribute.
+func parseViewBox(e *Element) (gfx.Rect, bool) {
+	v, ok := e.attr("viewBox")
+	if !ok {
+		return gfx.Rect{}, false
+	}
+	n, ok := parseNumbers(v)
+	if !ok || len(n) != 4 || n[2] <= 0 || n[3] <= 0 {
+		return gfx.Rect{}, false
+	}
+	return gfx.Rect{X: n[0], Y: n[1], W: n[2], H: n[3]}, true
+}
+
+// aspect is a parsed preserveAspectRatio.
+type aspect struct {
+	alignX, alignY float64 // 0, 0.5 or 1; -1 for none
+	slice          bool
+}
+
+func parseAspect(e *Element) aspect {
+	a := aspect{alignX: 0.5, alignY: 0.5}
+	v, ok := e.attr("preserveAspectRatio")
+	if !ok {
+		return a
+	}
+	f := strings.Fields(v)
+	if len(f) > 0 && f[0] == "defer" {
+		f = f[1:]
+	}
+	if len(f) == 0 || len(f) > 2 {
+		return a
+	}
+	if f[0] == "none" {
+		a.alignX, a.alignY = -1, -1
+	} else if len(f[0]) == 8 && f[0][0] == 'x' && f[0][4] == 'Y' {
+		pos := map[string]float64{"Min": 0, "Mid": 0.5, "Max": 1}
+		x, ok1 := pos[f[0][1:4]]
+		y, ok2 := pos[f[0][5:8]]
+		if !ok1 || !ok2 {
+			return aspect{alignX: 0.5, alignY: 0.5}
+		}
+		a.alignX, a.alignY = x, y
+	} else {
+		return a
+	}
+	if len(f) == 2 {
+		switch f[1] {
+		case "slice":
+			a.slice = true
+		case "meet":
+		default:
+			return aspect{alignX: 0.5, alignY: 0.5}
+		}
+	}
+	return a
+}
+
+// viewBoxTransform maps a viewBox into a w by h viewport.
+func viewBoxTransform(vb gfx.Rect, a aspect, w, h float64) gfx.Affine {
+	sx, sy := w/vb.W, h/vb.H
+	if a.alignX < 0 {
+		return gfx.Translate(-vb.X, -vb.Y).Then(gfx.Scale(sx, sy))
+	}
+	s := math.Min(sx, sy)
+	if a.slice {
+		s = math.Max(sx, sy)
+	}
+	tx := -vb.X*s + (w-vb.W*s)*a.alignX
+	ty := -vb.Y*s + (h-vb.H*s)*a.alignY
+	return gfx.Affine{A: s, D: s, E: tx, F: ty}
+}
+
+// nestedSVG resolves an inner <svg>: a new viewport, clipped unless
+// overflow is visible.
+func (c *conv) nestedSVG(e *Element, s *cascade.Style, out *Group) {
+	x := c.length(e, "x", s, axisX, 0)
+	y := c.length(e, "y", s, axisY, 0)
+	w := c.length(e, "width", s, axisX, c.viewport().W)
+	h := c.length(e, "height", s, axisY, c.viewport().H)
+	if v, ok := e.attr("width"); ok && strings.TrimSpace(v) == "auto" {
+		w = c.viewport().W
+	}
+	if v, ok := e.attr("height"); ok && strings.TrimSpace(v) == "auto" {
+		h = c.viewport().H
+	}
+	if w <= 0 || h <= 0 {
+		return
+	}
+	c.viewportGroup(e, s, out, x, y, w, h, nil)
+}
+
+// viewportGroup resolves the children of an element that establishes a
+// viewport (svg, or a symbol through use) at x, y, w, h.
+func (c *conv) viewportGroup(e *Element, s *cascade.Style, out *Group, x, y, w, h float64, extra *gfx.Affine) {
+	outer := c.group(e, s)
+	if extra != nil {
+		outer.Transform = outer.Transform.Then(*extra)
+	}
+	ov := ident(s, "overflow-x")
+	if ov != "visible" && ov != "auto" {
+		clip := &ClipPath{Transform: gfx.Identity, Root: &Group{Transform: gfx.Identity, Opacity: 1}}
+		clip.Root.Children = []Node{&Path{Data: gfx.NewPath().Rect(gfx.Rect{X: x, Y: y, W: w, H: h}), Fill: &Fill{Paint: Color{gfx.RGB(0, 0, 0)}, Opacity: 1}}}
+		if outer.ClipPath != nil {
+			// Keep the element's own clip-path outside the viewport clip.
+			wrap := &Group{Transform: gfx.Identity, Opacity: 1, ClipPath: clip}
+			outer.Children = append(outer.Children, wrap)
+			c.viewportContent(e, s, wrap, x, y, w, h)
+			c.attach(out, outer)
+			return
+		}
+		outer.ClipPath = clip
+	}
+	c.viewportContent(e, s, outer, x, y, w, h)
+	c.attach(out, outer)
+}
+
+func (c *conv) viewportContent(e *Element, s *cascade.Style, g *Group, x, y, w, h float64) {
+	inner := &Group{Transform: gfx.Translate(x, y), Opacity: 1}
+	vp := gfx.Rect{W: w, H: h}
+	if vb, ok := parseViewBox(e); ok {
+		inner.Transform = viewBoxTransform(vb, parseAspect(e), w, h).Then(gfx.Translate(x, y))
+		vp = vb
+	}
+	c.vp = append(c.vp, vp)
+	c.children(e, s, inner)
+	c.vp = c.vp[:len(c.vp)-1]
+	c.attach(g, inner)
+}
+
+// use instantiates the element a <use> references.
+func (c *conv) use(e *Element, s *cascade.Style, out *Group) {
+	href, _ := e.href()
+	ref := c.lookup(href)
+	if ref == nil || c.active[ref] || ref == e || isAncestor(ref, e) {
+		return
+	}
+	c.active[e] = true
+	c.active[ref] = true
+	defer func() { delete(c.active, ref); delete(c.active, e) }()
+	x := c.length(e, "x", s, axisX, 0)
+	y := c.length(e, "y", s, axisY, 0)
+	g := c.group(e, s)
+	g.Transform = gfx.Translate(x, y).Then(g.Transform)
+	switch {
+	case ref.is("symbol"):
+		rs := c.st.style(ref, s)
+		w := c.length(e, "width", s, axisX, 0)
+		h := c.length(e, "height", s, axisY, 0)
+		if _, ok := e.attr("width"); !ok {
+			w = c.length(ref, "width", rs, axisX, c.viewport().W)
+		}
+		if _, ok := e.attr("height"); !ok {
+			h = c.length(ref, "height", rs, axisY, c.viewport().H)
+		}
+		if w <= 0 || h <= 0 {
+			return
+		}
+		sx := c.length(ref, "x", rs, axisX, 0)
+		sy := c.length(ref, "y", rs, axisY, 0)
+		// SVG 2 lets symbol have a transform; like resvg and SVG 1.1,
+		// it is ignored.
+		c.symbol(ref, rs, g, sx, sy, w, h, gfx.Identity)
+	case ref.is("svg"):
+		// A referenced svg takes the use's width and height.
+		rs := c.st.style(ref, s)
+		if ident(rs, "display") == "none" {
+			return
+		}
+		w := c.length(ref, "width", rs, axisX, c.viewport().W)
+		h := c.length(ref, "height", rs, axisY, c.viewport().H)
+		if v, ok := e.attr("width"); ok {
+			if f, ok := c.attrLength(v, s, axisX); ok {
+				w = f
+			}
+		}
+		if v, ok := e.attr("height"); ok {
+			if f, ok := c.attrLength(v, s, axisY); ok {
+				h = f
+			}
+		}
+		if w <= 0 || h <= 0 {
+			return
+		}
+		rx := c.length(ref, "x", rs, axisX, 0)
+		ry := c.length(ref, "y", rs, axisY, 0)
+		c.viewportGroup(ref, rs, g, rx, ry, w, h, nil)
+	default:
+		c.element(ref, s, g)
+	}
+	c.attach(out, g)
+}
+
+// symbol resolves a symbol instantiated by use.
+func (c *conv) symbol(ref *Element, rs *cascade.Style, out *Group, x, y, w, h float64, t gfx.Affine) {
+	g := &Group{ID: ref.ID(), Transform: t, Opacity: 1}
+	c.effects(g, ref, rs)
+	ov := ident(rs, "overflow-x")
+	if ov != "visible" && ov != "auto" {
+		g.ClipPath = &ClipPath{Transform: gfx.Identity, Root: &Group{Transform: gfx.Identity, Opacity: 1, Children: []Node{
+			&Path{Data: gfx.NewPath().Rect(gfx.Rect{X: x, Y: y, W: w, H: h}), Fill: &Fill{Paint: Color{gfx.RGB(0, 0, 0)}, Opacity: 1}},
+		}}}
+	}
+	c.viewportContent(ref, rs, g, x, y, w, h)
+	c.attach(out, g)
+}
+
+// lookup finds the element an IRI (#id) or url(#id) references.
+func (c *conv) lookup(href string) *Element {
+	href = strings.TrimSpace(href)
+	if i := strings.IndexByte(href, '#'); i >= 0 {
+		href = href[i+1:]
+	} else {
+		return nil
+	}
+	return c.ids[href]
+}
+
+// isAncestor reports whether a is an ancestor of e.
+func isAncestor(a, e *Element) bool {
+	for p := e.parent; p != nil; p = p.parent {
+		if p == a {
+			return true
+		}
+	}
+	return false
+}

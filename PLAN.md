@@ -329,7 +329,18 @@ Widgets (cloud thread), in order:
   `Icon` type, `NewIconButton`, `Toolbar`, `StatusBar`, `SearchField`,
   `Root.ShowToast`, `Expander`, `IconView`, `MenuItem.Icon`,
   `Layer.Place` and `Layer.Overlay`.
-- [ ] A small real app on radui-go and radlib-go.
+- [ ] A small real app on radui-go and radlib-go: `apps/notes`, the
+  Markdown notes app. First version done (tree, search, editor and live
+  preview, autosave, trash with undo, file watching, TOML settings,
+  single instance, tray, notifications, `.app` bundle via
+  `apps/notes/pack`). Next: the radlib editor buffer, Markdown
+  highlighting and spellcheck in the editor (app-infra thread), full-text
+  search, AppImage/Flatpak, scroll sync between editor and preview (needs
+  a TextArea scroll/caret callback), PDF export. Library fixes it drove:
+  Root.Post, Replace, Tree.Icon/SelectNode, Root.Prompt, dialog focus
+  return, gfx pointer paints. Open snags: Tree.Label (row label func)
+  hides Base.Label; on macOS sys/tray needs tray.Poll called from
+  widget.Run (not wired yet, for the Mac thread).
 - [ ] GPU renderer behind `gfx.Canvas` (after the app).
 
 radlib-go plans to move gfx's rasterizer core into a radlib package

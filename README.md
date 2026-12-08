@@ -500,6 +500,11 @@ desktop client can use them directly. Compose tables are found through
 
 ## Examples
 
+`apps/notes` is a real app on both libraries: a Markdown notes app with
+a notes tree, search, an editor with live preview, autosave, file
+watching, settings, a tray icon and a macOS bundle. See its README.
+
+
 ```
 go run ./examples/widgets              # widget gallery
 go run ./examples/demo                 # window, events and drawing

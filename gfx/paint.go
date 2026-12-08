@@ -411,10 +411,34 @@ func (p *patternPainter) span(s *Surface, x, y int, cov []uint8) {
 
 // gradientPainter builds the painter for a non-solid paint under the
 // transform xf. It returns nil when the paint draws nothing.
+func derefPainter[T LinearGradient | RadialGradient | ConicGradient | Pattern](p *T, xf Affine) painter {
+	if p == nil {
+		return nil
+	}
+	return gradientPainter(Paint(any(*p).(Paint)), xf)
+}
+
 func gradientPainter(paint Paint, xf Affine) painter {
 	inv, ok := xf.Invert()
 	if !ok {
 		return nil
+	}
+	// Pointers to paints satisfy Paint too (value receivers), so take
+	// them as the values they point to.
+	switch g := paint.(type) {
+	case *LinearGradient:
+		return derefPainter(g, xf)
+	case *RadialGradient:
+		return derefPainter(g, xf)
+	case *ConicGradient:
+		return derefPainter(g, xf)
+	case *Pattern:
+		return derefPainter(g, xf)
+	case *Color:
+		if g == nil {
+			return nil
+		}
+		return solidPainter{g.premul()}
 	}
 	switch g := paint.(type) {
 	case LinearGradient:

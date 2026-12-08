@@ -1,0 +1,28 @@
+// Package brand draws the Notes app icon, so the program (tray, window)
+// and the packaging tool share one picture without a binary asset.
+package brand
+
+import (
+	"image"
+
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/widget/icon"
+)
+
+// Icon returns the app icon at size by size pixels: a white page with
+// lines on a blue rounded square.
+func Icon(size int) image.Image {
+	s := gfx.NewSurface(size, size)
+	f := float64(size)
+	var p gfx.Path
+	inset := f * 0.06
+	p.RoundRect(gfx.Rect{X: inset, Y: inset, W: f - 2*inset, H: f - 2*inset}, f*0.2)
+	s.Fill(&p, &gfx.LinearGradient{
+		Start: gfx.Point{Y: inset}, End: gfx.Point{Y: f - inset}, Dither: true,
+		Stops: []gfx.Stop{{Offset: 0, Color: gfx.RGB(64, 140, 240)}, {Offset: 1, Color: gfx.RGB(30, 92, 200)}},
+	})
+	pt := &widget.Painter{Canvas: s, Scale: 1}
+	icon.FileText(pt, gfx.Rect{X: f * 0.2, Y: f * 0.2, W: f * 0.6, H: f * 0.6}, gfx.RGB(255, 255, 255))
+	return s
+}

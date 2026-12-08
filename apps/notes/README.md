@@ -1,0 +1,36 @@
+# Notes
+
+A Markdown notes app built on radui-go and radlib-go, to use both
+libraries the way a real app does. Pure Go, no cgo.
+
+```sh
+go run ./apps/notes                 # notes in Documents/Notes
+go run ./apps/notes -dir ~/notes    # another folder
+go run ./apps/notes/pack -out dist  # Notes.app (universal) and Linux files
+```
+
+- Notes are plain `.md` files in a folder; subfolders group them. Other
+  editors and sync tools can work on the same files: changes made outside
+  show up (reloaded, or a prompt when you have unsaved edits).
+- Sidebar with the notes tree and search (every word must match;
+  `"quoted phrases"`; titles rank first).
+- Editor with a live preview side by side, or either alone (Ctrl+E).
+  Ticking a task box in the preview edits the note. Links to other notes
+  (`[x](Other.md)`) open them; images next to the note show in the
+  preview.
+- Autosave after a pause, atomic writes, delete to `.trash` with Undo.
+- Formatting commands and shortcuts: Ctrl+B, Ctrl+I, Ctrl+K, headings,
+  lists, tasks, quotes.
+- Settings in `settings.toml` in the config folder (theme, font size,
+  view, sidebar, autosave delay, tray).
+- One instance per user (a second launch opens its files in the first),
+  a tray icon, desktop notifications, a macOS `.app` bundle.
+
+Libraries used: `radui-go/widget` (MarkdownView, Tree, SearchField,
+Toolbar, StatusBar, toasts, dialogs), `radlib-go/doc/markdown`,
+`encoding/toml`, `sys/fswatch`, `sys/dirs`, `app/instance`, `sys/tray`,
+`sys/notify`, `sys/portal`, `app/pack`, `image/webp`.
+
+Planned as radlib-go lands them: the piece-table editor buffer, Markdown
+highlighting in the editor, spellcheck, full-text search, AppImage and
+Flatpak packaging.

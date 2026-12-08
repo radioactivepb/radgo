@@ -1,0 +1,375 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/window"
+)
+
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, text := range files {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestStore(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"b.md": "B", "A.md": "A", "Note 10.md": "", "Note 2.md": "",
+		"work/plan.md": "plan", "work/x.txt": "not a note", ".hidden/h.md": "", "work/.h.md": "",
+	})
+	s := &Store{Root: dir}
+	tr, err := s.Scan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(tr.Children[""], ","); got != "work,A.md,b.md,Note 2.md,Note 10.md" {
+		t.Errorf("top level %s", got)
+	}
+	if got := strings.Join(tr.Notes, ","); got != "A.md,Note 10.md,Note 2.md,b.md,work/plan.md" {
+		t.Errorf("notes %s", got)
+	}
+	rel, err := s.Create("work", "plan", "two")
+	if err != nil || rel != "work/plan 2.md" {
+		t.Fatalf("Create unique: %q %v", rel, err)
+	}
+	if rel, _ := s.Create("", "../../etc/passwd", ""); rel != "  etc passwd.md" && strings.Contains(rel, "/") {
+		t.Errorf("Create escaped the folder: %q", rel)
+	}
+	if _, err := s.Read("../outside.md"); err == nil {
+		t.Error("Read outside the folder succeeded")
+	}
+	to, err := s.Rename("work/plan.md", "Roadmap")
+	if err != nil || to != "work/Roadmap.md" {
+		t.Fatalf("Rename: %q %v", to, err)
+	}
+	if _, err := s.Rename("A.md", "b"); err == nil {
+		t.Error("Rename over an existing note succeeded")
+	}
+	if _, err := s.Move("work", "work"); err == nil {
+		t.Error("Move into itself succeeded")
+	}
+	trashed, err := s.Trash("work/Roadmap.md")
+	if err != nil || !strings.HasPrefix(trashed, ".trash/Roadmap ") {
+		t.Fatalf("Trash: %q %v", trashed, err)
+	}
+	tr, _ = s.Scan()
+	for _, n := range tr.Notes {
+		if strings.Contains(n, "Roadmap") {
+			t.Errorf("trashed note still listed")
+		}
+	}
+	back, err := s.Restore(trashed, "work/Roadmap.md")
+	if err != nil || back != "work/Roadmap.md" {
+		t.Fatalf("Restore: %q %v", back, err)
+	}
+	if txt, _ := s.Read(back); txt != "plan" {
+		t.Errorf("restored text %q", txt)
+	}
+	// Write keeps no temporary files behind.
+	if err := s.Write("A.md", "new"); err != nil {
+		t.Fatal(err)
+	}
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), ".save-") {
+			t.Errorf("left %s", e.Name())
+		}
+	}
+}
+
+func TestSearch(t *testing.T) {
+	x := NewIndex()
+	x.Set("Groceries.md", "milk, bread and eggs")
+	x.Set("work/Plan.md", "Ship the notes app. Buy milk on the way.")
+	x.Set("Diary.md", "Nothing about food. The quick brown fox.")
+	hits := x.Search("milk", 0)
+	if len(hits) != 2 {
+		t.Fatalf("milk: %v", hits)
+	}
+	hits = x.Search("groceries milk", 0)
+	if len(hits) != 1 || hits[0].Path != "Groceries.md" {
+		t.Fatalf("title + body: %v", hits)
+	}
+	if hits := x.Search(`"brown fox"`, 0); len(hits) != 1 || !strings.Contains(hits[0].Snippet, "brown fox") {
+		t.Fatalf("phrase: %v", hits)
+	}
+	if hits := x.Search(`"fox brown"`, 0); len(hits) != 0 {
+		t.Fatalf("phrase order: %v", hits)
+	}
+	if hits := x.Search("plan", 0); len(hits) != 1 || hits[0].Score < 100 {
+		t.Fatalf("title rank: %v", hits)
+	}
+	x.Remove("Diary.md")
+	if x.Search("fox", 0) != nil {
+		t.Error("removed note still found")
+	}
+}
+
+func TestSettings(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "sub", "settings.toml")
+	s, err := LoadSettings(p)
+	if err != nil || s != DefaultSettings() {
+		t.Fatalf("missing file: %+v %v", s, err)
+	}
+	s.Theme, s.View, s.FontSize, s.NotesDir = "dark", "preview", 16, "/tmp/n"
+	if err := s.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadSettings(p)
+	if err != nil || got != s {
+		t.Fatalf("round trip: %+v %v", got, err)
+	}
+	os.WriteFile(p, []byte("theme = \"purple\"\nfont_size = 400\nview = \"split\"\n"), 0o644)
+	got, _ = LoadSettings(p)
+	if got.Theme != "system" || got.FontSize != 14 {
+		t.Errorf("bad values not fixed: %+v", got)
+	}
+}
+
+// host is an offscreen window for the app tests.
+type host struct{ fb *gfx.Surface }
+
+func (h *host) Size() (int, int)          { return 1000, 640 }
+func (h *host) Scale() float64            { return 1 }
+func (h *host) Framebuffer() *gfx.Surface { return h.fb }
+func (h *host) Present() error            { return nil }
+func (h *host) FramePending() bool        { return false }
+func (h *host) SetCursor(window.Cursor)   {}
+
+func newTestApp(t *testing.T, files map[string]string) (*App, string) {
+	t.Helper()
+	th, err := widget.NewTheme(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	dir := t.TempDir()
+	writeFiles(t, dir, files)
+	h := &host{fb: gfx.NewSurface(1000, 640)}
+	root := widget.NewRoot(h, th)
+	root.FollowSystem = false
+	set := DefaultSettings()
+	set.AutosaveMillis = 100
+	a := newApp(root, &Store{Root: dir}, set, "")
+	root.Frame()
+	return a, dir
+}
+
+func snap(t *testing.T, a *App, name string) {
+	dir := os.Getenv("RADUI_SNAP")
+	if dir == "" {
+		return
+	}
+	a.root.Frame()
+	h := a.root.Host().(*host)
+	a.root.Paint(h.fb)
+	f, err := os.Create(filepath.Join(dir, name+".png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	pngEncode(f, h.fb)
+}
+
+func TestAppEditAndSave(t *testing.T) {
+	a, dir := newTestApp(t, map[string]string{
+		"Shopping.md":     "# Shopping\n\n- [ ] milk\n- [x] bread\n\nSee [the plan](work/Plan.md).\n",
+		"work/Plan.md":    "# Plan\n\nShip it.\n",
+		"work/Ideas.md":   "# Ideas\n",
+		"Journal/2026.md": "# 2026\n",
+	})
+	if a.cur != "Journal/2026.md" {
+		t.Fatalf("first note opened: %q", a.cur)
+	}
+	a.open("Shopping.md")
+	snap(t, a, "notes-split")
+	// Typing autosaves after the pause.
+	a.editor.Select(len(a.editor.Text()), len(a.editor.Text()))
+	a.editor.Replace(len(a.editor.Text()), len(a.editor.Text()), "More text.\n")
+	if b, _ := os.ReadFile(filepath.Join(dir, "Shopping.md")); strings.Contains(string(b), "More text") {
+		t.Fatal("saved before the autosave pause")
+	}
+	time.Sleep(150 * time.Millisecond)
+	a.root.Frame()
+	if b, _ := os.ReadFile(filepath.Join(dir, "Shopping.md")); !strings.Contains(string(b), "More text") {
+		t.Fatal("not autosaved")
+	}
+	if a.status.Text() != "Saved" {
+		t.Errorf("status %q", a.status.Text())
+	}
+	// Ticking a task in the preview edits the editor and the file.
+	a.preview.SetMarkdown(a.editor.Text())
+	a.root.Frame()
+	var box *widget.Checkbox
+	widget.Walk(a.preview, func(w widget.Widget) bool {
+		if c, ok := w.(*widget.Checkbox); ok && box == nil {
+			box = c
+		}
+		return true
+	})
+	r := box.WindowRect()
+	click(a.root, r.X+r.W/2, r.Y+r.H/2)
+	if !strings.Contains(a.editor.Text(), "- [x] milk") {
+		t.Fatalf("task tick did not reach the editor: %q", a.editor.Text())
+	}
+	a.flush()
+	if b, _ := os.ReadFile(filepath.Join(dir, "Shopping.md")); !strings.Contains(string(b), "- [x] milk") {
+		t.Fatal("task tick not saved")
+	}
+	// A link to another note opens it.
+	a.followLink("work/Plan.md")
+	if a.cur != "work/Plan.md" {
+		t.Fatalf("link: %q", a.cur)
+	}
+	a.followLink("../Shopping.md")
+	if a.cur != "Shopping.md" {
+		t.Fatalf("relative link: %q", a.cur)
+	}
+}
+
+func TestAppNotesLifecycle(t *testing.T) {
+	a, dir := newTestApp(t, map[string]string{"work/Plan.md": "# Plan\n"})
+	a.sidebarTree.SelectNode("work")
+	rel := a.newNote()
+	if rel != "work/Untitled.md" || a.cur != rel {
+		t.Fatalf("new note %q, open %q", rel, a.cur)
+	}
+	if s, e := a.editor.Selection(); a.editor.Text()[s:e] != "Untitled" {
+		t.Errorf("title not selected: %q", a.editor.Text()[s:e])
+	}
+	// Rename through the prompt.
+	a.renameSelected()
+	typeText(a.root, "Meeting")
+	press(a.root, window.KeyEnter)
+	if a.cur != "work/Meeting.md" {
+		t.Fatalf("after rename open %q", a.cur)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "work", "Meeting.md")); err != nil {
+		t.Fatal(err)
+	}
+	// Delete, then undo from the toast.
+	a.deleteCurrent()
+	if a.cur == "work/Meeting.md" || a.index.Has("work/Meeting.md") {
+		t.Fatalf("still open after delete: %q", a.cur)
+	}
+	var undo *widget.Button
+	for _, l := range a.root.Layers() {
+		widget.Walk(l.Widget, func(w widget.Widget) bool {
+			if b, ok := w.(*widget.Button); ok && b.Text() == "Undo" {
+				undo = b
+			}
+			return true
+		})
+	}
+	if undo == nil {
+		t.Fatal("no Undo toast")
+	}
+	undo.Click()
+	if a.cur != "work/Meeting.md" {
+		t.Fatalf("undo did not restore and open: %q", a.cur)
+	}
+	snap(t, a, "notes-lifecycle")
+}
+
+func TestAppSearchAndExternalChange(t *testing.T) {
+	a, dir := newTestApp(t, map[string]string{
+		"Recipes.md": "# Recipes\n\nPancakes need milk.\n",
+		"Todo.md":    "# Todo\n\nBuy milk.\n",
+		"Other.md":   "# Other\n",
+	})
+	a.search.SetText("milk")
+	time.Sleep(200 * time.Millisecond)
+	a.root.Frame()
+	if len(a.hits) != 2 || a.results.Hidden() || !a.sidebarTree.Hidden() {
+		t.Fatalf("search: %d hits", len(a.hits))
+	}
+	snap(t, a, "notes-search")
+	a.search.Clear()
+	if !a.results.Hidden() {
+		t.Error("results still shown after clearing")
+	}
+	// An outside edit to the open, unedited note reloads it.
+	a.open("Other.md")
+	os.WriteFile(filepath.Join(dir, "Other.md"), []byte("# Other\n\nchanged elsewhere\n"), 0o644)
+	a.externalChange()
+	if !strings.Contains(a.editor.Text(), "changed elsewhere") {
+		t.Fatalf("not reloaded: %q", a.editor.Text())
+	}
+	// A new file from outside shows in the tree and the index.
+	os.WriteFile(filepath.Join(dir, "New.md"), []byte("# New\nzebra\n"), 0o644)
+	a.externalChange()
+	if !a.index.Has("New.md") || len(a.index.Search("zebra", 0)) != 1 {
+		t.Fatal("outside note not indexed")
+	}
+	// With local edits, an outside change asks instead of reloading.
+	a.editor.Replace(0, 0, "local ")
+	os.WriteFile(filepath.Join(dir, "Other.md"), []byte("theirs\n"), 0o644)
+	a.externalChange()
+	if !strings.HasPrefix(a.editor.Text(), "local ") {
+		t.Fatal("local edits lost")
+	}
+	if len(a.root.Layers()) == 0 {
+		t.Fatal("no conflict toast")
+	}
+}
+
+func TestAppEmptyFolderAndFormatting(t *testing.T) {
+	a, dir := newTestApp(t, nil)
+	if a.cur != "" {
+		t.Fatalf("open %q in an empty folder", a.cur)
+	}
+	snap(t, a, "notes-empty")
+	a.editor.Focus()
+	typeText(a.root, "Hello world")
+	if a.cur != "Hello world.md" {
+		t.Fatalf("typing did not create a note: %q", a.cur)
+	}
+	a.editor.Select(6, 11)
+	a.wrap("**", "**", "bold")
+	if a.editor.Text() != "Hello **world**" {
+		t.Fatalf("bold: %q", a.editor.Text())
+	}
+	a.wrap("**", "**", "bold") // selection is now "world": toggles off
+	if a.editor.Text() != "Hello world" {
+		t.Fatalf("toggle: %q", a.editor.Text())
+	}
+	a.editor.Select(0, 0)
+	a.linePrefix("# ")
+	if !strings.HasPrefix(a.editor.Text(), "# Hello") {
+		t.Fatalf("heading: %q", a.editor.Text())
+	}
+	a.flush()
+	if b, _ := os.ReadFile(filepath.Join(dir, "Hello world.md")); !strings.HasPrefix(string(b), "# Hello") {
+		t.Fatalf("file %q", b)
+	}
+	a.setView("preview")
+	a.setView("editor")
+	a.toggleSidebar()
+	snap(t, a, "notes-editor-only")
+}
+
+func click(r *widget.Root, x, y float64) {
+	r.Handle(window.PointerEvent{Kind: window.PointerMove, X: x, Y: y})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: y})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: false, X: x, Y: y})
+}
+
+func press(r *widget.Root, k window.Key) {
+	r.Handle(window.KeyEvent{Key: k, Pressed: true})
+	r.Handle(window.KeyEvent{Key: k, Pressed: false})
+}
+
+func typeText(r *widget.Root, s string) { r.Handle(window.TextEvent{Text: s}) }

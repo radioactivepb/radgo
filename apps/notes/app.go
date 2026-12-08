@@ -1,0 +1,852 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path"
+	"strings"
+	"time"
+	"unicode"
+
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/widget/icon"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// App is the notes window: a sidebar with search and the notes tree,
+// an editor and a live preview, a toolbar and a status bar.
+type App struct {
+	root    *widget.Root
+	store   *Store
+	index   *Index
+	tree    *Tree
+	set     Settings
+	setPath string // "" in tests: settings are not saved
+
+	content     *widget.Flex
+	sidebarTree *widget.Tree[string]
+	results     *widget.List
+	hits        []Hit
+	search      *widget.SearchField
+	sidebarBox  *widget.Flex
+	body        *widget.SplitView // sidebar | main
+	mainArea    *widget.Flex      // holds the editor, preview or both
+	editor      *widget.TextArea
+	preview     *widget.MarkdownView
+	previewView *widget.ScrollView
+	status      *widget.StatusBar
+	counts      *widget.Label
+	noteTitle   *widget.Label
+
+	cur       string // the open note, "" for none
+	saved     string // its text as last read or written
+	mods      map[string]time.Time
+	saveTimer func()
+	prevTimer func()
+	scanTimer func()
+	saveErr   error
+
+	setTimer func()
+	images   map[string]cachedImage
+
+	darkMenu, monoMenu, sidebarMenu bool
+
+	// Desktop hooks, set by main (nil in tests).
+	openURL  func(url string)         // show a web link in the browser
+	onFolder func(dir string)         // the notes folder changed
+	notify   func(title, body string) // a desktop notification
+}
+
+// newApp builds the window's widgets over store. setPath, if not
+// empty, is where settings are saved.
+func newApp(root *widget.Root, store *Store, set Settings, setPath string) *App {
+	a := &App{root: root, store: store, index: NewIndex(), set: set, setPath: setPath, mods: map[string]time.Time{}}
+	a.build()
+	a.rescan()
+	a.applySettings()
+	if a.set.LastNote != "" && a.index.Has(a.set.LastNote) {
+		a.open(a.set.LastNote)
+	} else if len(a.tree.Notes) > 0 {
+		a.open(a.tree.Notes[0])
+	} else {
+		a.showEmpty()
+	}
+	return a
+}
+
+func (a *App) build() {
+	// Sidebar: search, then the tree or the search results.
+	a.search = widget.NewSearchField("Search notes", a.runSearch)
+	a.search.Delay = 150 * time.Millisecond
+	a.search.OnSubmit = func(string) {
+		if len(a.hits) > 0 {
+			a.open(a.hits[0].Path)
+			a.editor.Focus()
+		}
+	}
+	a.sidebarTree = widget.NewTree[string](nil,
+		func(n string) []string { return a.tree.Children[n] },
+		func(n string) string {
+			if a.tree.Dirs[n] {
+				return path.Base(n)
+			}
+			return Title(n)
+		})
+	a.sidebarTree.HasChildren = func(n string) bool { return a.tree.Dirs[n] }
+	a.sidebarTree.Icon = func(n string) widget.Icon {
+		if a.tree.Dirs[n] {
+			return icon.Folder
+		}
+		return icon.FileText
+	}
+	a.sidebarTree.OnSelect = func() {
+		if sel := a.sidebarTree.SelectedNodes(); len(sel) == 1 && !a.tree.Dirs[sel[0]] && sel[0] != a.cur {
+			a.open(sel[0])
+		}
+	}
+	a.sidebarTree.ContextMenu = a.treeMenu
+	a.sidebarTree.WidgetBase().Label = "Notes" // Tree.Label is the row label function
+
+	a.results = widget.NewList(0, func(i int) string { return a.hits[i].Title })
+	a.results.RowHeight = 48
+	a.results.PaintRow = a.paintHit
+	a.results.OnSelect = func() {
+		if i := a.results.SelectedIndex(); i >= 0 && i < len(a.hits) {
+			a.open(a.hits[i].Path)
+		}
+	}
+	a.results.Label = "Search results"
+	a.results.SetHidden(true)
+
+	searchBox := widget.Padded(widget.Insets{Top: 8, Right: 8, Bottom: 6, Left: 8}, a.search)
+	a.sidebarBox = widget.Column(searchBox, widget.Grow(a.sidebarTree, 1), widget.Grow(a.results, 1)).WithGap(0)
+
+	// Editor and preview.
+	a.editor = widget.NewTextArea()
+	a.editor.Placeholder = "Write in Markdown…"
+	a.editor.Label = "Note"
+	a.editor.OnChange = a.edited
+	a.preview = widget.NewMarkdownView("")
+	a.preview.OnLink = a.followLink
+	a.preview.OnReplace = func(start, end int, s string) { a.editor.Replace(start, end, s) }
+	a.preview.LoadImage = a.loadImage
+	a.previewView = widget.NewScrollView(widget.Padded(widget.PadXY(24, 16), a.preview))
+	a.mainArea = widget.Column().WithGap(0)
+
+	a.body = widget.NewSplitView(widget.Horizontal, a.sidebarBox, a.mainArea)
+	a.body.MinFirst, a.body.MinSecond = 160, 320
+	a.body.OnChange = func(r float64) { a.set.SidebarRatio = r; a.saveSettingsSoon() }
+
+	a.noteTitle = widget.NewLabel("")
+	a.noteTitle.Style = widget.Bold
+	a.noteTitle.Shrink = 1
+	toolbar := widget.NewToolbar(
+		widget.NewIconButton(icon.Sidebar, "Show or hide the sidebar (Ctrl+\\)", a.toggleSidebar),
+		widget.NewIconButton(icon.NewFile, "New note (Ctrl+N)", func() { a.newNote() }),
+		widget.NewIconButton(icon.Folder, "New folder (Ctrl+Shift+N)", a.newFolder),
+		widget.NewSeparator(),
+		widget.NewIconButton(icon.Bold, "Bold (Ctrl+B)", func() { a.wrap("**", "**", "bold") }),
+		widget.NewIconButton(icon.Italic, "Italic (Ctrl+I)", func() { a.wrap("*", "*", "italic") }),
+		widget.NewIconButton(icon.Heading, "Heading", func() { a.linePrefix("# ") }),
+		widget.NewIconButton(icon.List, "List", func() { a.linePrefix("- ") }),
+		widget.NewIconButton(icon.Check, "Task", func() { a.linePrefix("- [ ] ") }),
+		widget.NewIconButton(icon.Code, "Code", func() { a.wrap("`", "`", "code") }),
+		widget.NewIconButton(icon.Link, "Link (Ctrl+K)", a.link),
+		widget.NewSeparator(),
+		widget.Padded(widget.PadXY(8, 0), a.noteTitle),
+		widget.NewSpacer(),
+		widget.NewIconButton(icon.Edit, "Editor only", func() { a.setView("editor") }),
+		widget.NewIconButton(icon.Copy, "Editor and preview", func() { a.setView("split") }),
+		widget.NewIconButton(icon.Eye, "Preview only", func() { a.setView("preview") }),
+		widget.NewSeparator(),
+		widget.NewIconButton(icon.Delete, "Move the note to the bin", a.deleteCurrent),
+	)
+
+	a.counts = widget.NewLabel("")
+	a.counts.Muted = true
+	a.status = widget.NewStatusBar(a.counts)
+
+	a.content = widget.Column(a.menuBar(), toolbar, widget.Grow(a.body, 1), a.status).WithGap(0)
+	a.root.SetContent(a.content)
+	a.root.OnKey = a.key
+	a.root.OnClose = func() bool { a.flush(); return true }
+}
+
+func (a *App) menuBar() *widget.MenuBar {
+	return widget.NewMenuBar().
+		AddMenu("File",
+			&widget.MenuItem{Label: "New Note", Shortcut: "Ctrl+N", Icon: icon.NewFile, Action: func() { a.newNote() }},
+			&widget.MenuItem{Label: "New Folder", Shortcut: "Ctrl+Shift+N", Icon: icon.Folder, Action: a.newFolder},
+			widget.Sep(),
+			&widget.MenuItem{Label: "Rename…", Shortcut: "F2", Action: a.renameSelected},
+			&widget.MenuItem{Label: "Move to Bin", Icon: icon.Delete, Action: a.deleteCurrent},
+			widget.Sep(),
+			&widget.MenuItem{Label: "Choose Notes Folder…", Action: a.chooseFolder},
+			&widget.MenuItem{Label: "Save", Shortcut: "Ctrl+S", Icon: icon.Download, Action: a.flush},
+			widget.Sep(),
+			&widget.MenuItem{Label: "Quit", Shortcut: "Ctrl+Q", Action: a.quit},
+		).
+		AddMenu("Format",
+			&widget.MenuItem{Label: "Bold", Shortcut: "Ctrl+B", Icon: icon.Bold, Action: func() { a.wrap("**", "**", "bold") }},
+			&widget.MenuItem{Label: "Italic", Shortcut: "Ctrl+I", Icon: icon.Italic, Action: func() { a.wrap("*", "*", "italic") }},
+			&widget.MenuItem{Label: "Code", Icon: icon.Code, Action: func() { a.wrap("`", "`", "code") }},
+			&widget.MenuItem{Label: "Link", Shortcut: "Ctrl+K", Icon: icon.Link, Action: a.link},
+			widget.Sep(),
+			&widget.MenuItem{Label: "Heading", Icon: icon.Heading, Action: func() { a.linePrefix("# ") }},
+			&widget.MenuItem{Label: "Bulleted List", Icon: icon.List, Action: func() { a.linePrefix("- ") }},
+			&widget.MenuItem{Label: "Task", Icon: icon.Check, Action: func() { a.linePrefix("- [ ] ") }},
+			&widget.MenuItem{Label: "Quote", Action: func() { a.linePrefix("> ") }},
+		).
+		AddMenu("View",
+			&widget.MenuItem{Label: "Sidebar", Shortcut: "Ctrl+\\", Checked: &a.sidebarMenu, Action: a.toggleSidebar},
+			&widget.MenuItem{Label: "Editor Only", Action: func() { a.setView("editor") }},
+			&widget.MenuItem{Label: "Editor and Preview", Shortcut: "Ctrl+E", Action: func() { a.setView("split") }},
+			&widget.MenuItem{Label: "Preview Only", Action: func() { a.setView("preview") }},
+			widget.Sep(),
+			&widget.MenuItem{Label: "Monospace Editor", Checked: &a.monoMenu, Action: func() {
+				a.set.EditorMonospace = !a.set.EditorMonospace
+				a.applySettings()
+				a.saveSettingsSoon()
+			}},
+			&widget.MenuItem{Label: "Dark Mode", Checked: &a.darkMenu, Action: func() {
+				if a.root.Theme().Scheme == widget.Dark {
+					a.set.Theme = "light"
+				} else {
+					a.set.Theme = "dark"
+				}
+				a.applySettings()
+				a.saveSettingsSoon()
+			}},
+		).
+		AddMenu("Help",
+			&widget.MenuItem{Label: "Markdown Guide", Action: a.openGuide},
+			&widget.MenuItem{Label: "About Notes", Action: func() {
+				a.root.Alert("Notes", "A Markdown notes app built on radui-go and radlib-go: pure Go, no cgo. Notes are plain .md files in "+a.store.Root+".", nil)
+			}},
+		)
+}
+
+// applySettings brings the widgets in line with a.set.
+func (a *App) applySettings() {
+	a.sidebarMenu = a.set.Sidebar
+	a.monoMenu = a.set.EditorMonospace
+	a.editor.SetMono(a.set.EditorMonospace)
+	a.body.SetRatio(a.set.SidebarRatio)
+	a.sidebarBox.SetHidden(!a.set.Sidebar)
+	if !a.set.Sidebar {
+		a.body.SetRatio(0)
+	}
+	if base := a.root.Theme(); base != nil {
+		switch a.set.Theme {
+		case "light", "dark":
+			a.root.FollowSystem = false
+			s := widget.Light
+			if a.set.Theme == "dark" {
+				s = widget.Dark
+			}
+			if base.Scheme != s || base.FontSize != a.set.FontSize {
+				t := *base.WithScheme(s)
+				t.FontSize = a.set.FontSize
+				a.root.SetTheme(&t)
+			}
+		default:
+			a.root.FollowSystem = true
+			if base.FontSize != a.set.FontSize {
+				t := *base
+				t.FontSize = a.set.FontSize
+				a.root.SetTheme(&t)
+			}
+		}
+		a.darkMenu = a.root.Theme().Scheme == widget.Dark
+	}
+	a.setView(a.set.View)
+}
+
+func (a *App) setView(v string) {
+	a.set.View = v
+	var w widget.Widget
+	switch v {
+	case "editor":
+		w = a.editor
+	case "preview":
+		w = a.previewView
+	default:
+		sp := widget.NewSplitView(widget.Horizontal, a.editor, a.previewView)
+		sp.SetRatio(a.set.SplitRatio)
+		sp.OnChange = func(r float64) { a.set.SplitRatio = r; a.saveSettingsSoon() }
+		w = sp
+	}
+	a.mainArea.SetChildren(widget.Grow(w, 1))
+	a.saveSettingsSoon()
+}
+
+func (a *App) toggleSidebar() {
+	a.set.Sidebar = !a.set.Sidebar
+	a.applySettings()
+	a.saveSettingsSoon()
+}
+
+// key handles the app's shortcuts.
+func (a *App) key(e *widget.KeyEvent) bool {
+	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+	cmd := m == widget.ModCommand
+	shiftCmd := m == widget.ModCommand|window.ModShift
+	switch {
+	case cmd && e.Key == window.KeyN:
+		a.newNote()
+	case shiftCmd && e.Key == window.KeyN:
+		a.newFolder()
+	case cmd && e.Key == window.KeyS:
+		a.flush()
+	case cmd && e.Key == window.KeyF:
+		a.search.Focus()
+		a.search.Select(0, len(a.search.Text()))
+	case cmd && e.Key == window.KeyB:
+		a.wrap("**", "**", "bold")
+	case cmd && e.Key == window.KeyI:
+		a.wrap("*", "*", "italic")
+	case cmd && e.Key == window.KeyK:
+		a.link()
+	case cmd && e.Key == window.KeyE:
+		next := map[string]string{"split": "editor", "editor": "preview", "preview": "split"}
+		a.setView(next[a.set.View])
+	case cmd && e.Key == window.KeyBackslash:
+		a.toggleSidebar()
+	case cmd && e.Key == window.KeyQ:
+		a.quit()
+	case m == 0 && e.Key == window.KeyF2:
+		a.renameSelected()
+	default:
+		return false
+	}
+	return true
+}
+
+func (a *App) quit() {
+	a.flush()
+	if w, ok := a.root.Host().(*window.Window); ok {
+		w.Close()
+	}
+}
+
+// --- notes ---
+
+// rescan reads the folder again: the tree, and the index for notes
+// whose modification time changed.
+func (a *App) rescan() {
+	t, err := a.store.Scan()
+	if err != nil {
+		a.say("Cannot read " + a.store.Root + ": " + err.Error())
+		t = &Tree{Children: map[string][]string{}, Dirs: map[string]bool{"": true}}
+	}
+	a.tree = t
+	seen := map[string]bool{}
+	for _, rel := range t.Notes {
+		seen[rel] = true
+		p, _ := a.store.abs(rel)
+		fi, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		if old, ok := a.mods[rel]; ok && old.Equal(fi.ModTime()) && a.index.Has(rel) {
+			continue
+		}
+		a.mods[rel] = fi.ModTime()
+		if text, err := a.store.Read(rel); err == nil {
+			a.index.Set(rel, text)
+		}
+	}
+	for rel := range a.mods {
+		if !seen[rel] {
+			delete(a.mods, rel)
+			a.index.Remove(rel)
+		}
+	}
+	a.sidebarTree.SetRoots(t.Children[""])
+	if a.cur != "" {
+		a.reveal(a.cur)
+	}
+	if a.search.Text() != "" {
+		a.runSearch(a.search.Text())
+	}
+}
+
+// externalChange handles the notes folder changing on disk, after a
+// quiet moment.
+func (a *App) externalChange() {
+	a.rescan()
+	if a.cur == "" {
+		return
+	}
+	text, err := a.store.Read(a.cur)
+	if err != nil {
+		if os.IsNotExist(err) {
+			a.say("“" + Title(a.cur) + "” was deleted outside Notes; editing it saves it again")
+			a.saved = ""
+		}
+		return
+	}
+	if text == a.saved {
+		return
+	}
+	if a.editor.Text() == a.saved {
+		// Not edited here: take the new text, keeping the caret near.
+		s, e := a.editor.Selection()
+		a.saved = text
+		a.editor.SetText(text)
+		a.editor.Select(min(s, len(text)), min(e, len(text)))
+		a.preview.SetMarkdown(text)
+		a.say("Reloaded: changed outside Notes")
+		return
+	}
+	disk := text
+	if a.notify != nil && !a.root.WindowFocused() {
+		a.notify("Note changed on disk", "“"+Title(a.cur)+"” changed outside Notes while you were editing it.")
+	}
+	a.root.ShowToast(widget.Toast{
+		Text: "“" + Title(a.cur) + "” changed outside Notes while you were editing it", Icon: icon.Warning,
+		Action: "Load theirs", Duration: -1,
+		OnAction: func() {
+			a.saved = disk
+			a.editor.SetText(disk)
+			a.preview.SetMarkdown(disk)
+		},
+	})
+}
+
+// open shows a note, saving the current one first.
+func (a *App) open(rel string) {
+	a.flush()
+	text, err := a.store.Read(rel)
+	if err != nil {
+		a.say("Cannot open " + rel + ": " + err.Error())
+		return
+	}
+	a.cur, a.saved = rel, text
+	a.editor.SetText(text)
+	a.preview.SetMarkdown(text)
+	a.noteTitle.SetText(Title(rel))
+	a.set.LastNote = rel
+	a.saveSettingsSoon()
+	a.reveal(rel)
+	a.updateCounts()
+	a.say(rel)
+	if w, ok := a.root.Host().(*window.Window); ok {
+		w.SetTitle(Title(rel) + " — Notes")
+	}
+}
+
+// reveal expands the note's folders and selects it in the tree.
+func (a *App) reveal(rel string) {
+	for d := path.Dir(rel); d != "." && d != ""; d = path.Dir(d) {
+		a.sidebarTree.SetExpanded(d, true)
+	}
+	a.sidebarTree.SelectNode(rel)
+}
+
+func (a *App) showEmpty() {
+	a.cur, a.saved = "", ""
+	a.editor.SetText("")
+	a.preview.SetMarkdown("# No notes yet\n\nPress **Ctrl+N** to write your first note. Notes are plain Markdown files in `" + a.store.Root + "`.")
+	a.noteTitle.SetText("")
+	a.updateCounts()
+}
+
+// edited runs after every keystroke: autosave and preview, both after a
+// pause.
+func (a *App) edited(text string) {
+	if a.cur == "" && text != "" {
+		// Typing into the empty state makes a note.
+		rel, err := a.store.Create(a.newNoteDir(), firstLineTitle(text), text)
+		if err != nil {
+			a.say("Cannot create a note: " + err.Error())
+			return
+		}
+		a.cur, a.saved = rel, text
+		a.noteTitle.SetText(Title(rel))
+		a.rescan()
+	}
+	if a.saveTimer != nil {
+		a.saveTimer()
+	}
+	a.saveTimer = a.root.After(time.Duration(a.set.AutosaveMillis)*time.Millisecond, a.flush)
+	if a.prevTimer != nil {
+		a.prevTimer()
+	}
+	a.prevTimer = a.root.After(120*time.Millisecond, func() {
+		a.prevTimer = nil
+		a.preview.SetMarkdown(a.editor.Text())
+	})
+	a.updateCounts()
+	if text != a.saved {
+		a.say("Edited")
+	}
+}
+
+// flush saves the open note now if it changed.
+func (a *App) flush() {
+	if a.saveTimer != nil {
+		a.saveTimer()
+		a.saveTimer = nil
+	}
+	if a.cur == "" {
+		return
+	}
+	text := a.editor.Text()
+	if text == a.saved {
+		return
+	}
+	if err := a.store.Write(a.cur, text); err != nil {
+		a.saveErr = err
+		a.say("Not saved: " + err.Error())
+		a.root.ShowToast(widget.Toast{Text: "Could not save “" + Title(a.cur) + "”: " + err.Error(), Icon: icon.Error, Duration: -1})
+		return
+	}
+	a.saveErr = nil
+	a.saved = text
+	a.index.Set(a.cur, text)
+	if p, err := a.store.abs(a.cur); err == nil {
+		if fi, err := os.Stat(p); err == nil {
+			a.mods[a.cur] = fi.ModTime()
+		}
+	}
+	a.say("Saved")
+}
+
+func (a *App) updateCounts() {
+	text := a.editor.Text()
+	words := len(strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) }))
+	a.counts.SetText(fmt.Sprintf("%d words · %d characters", words, len([]rune(text))))
+}
+
+func (a *App) say(s string) { a.status.SetText(s) }
+
+// selectedDir is the folder a new note or folder goes in: the selected
+// folder, or the selected note's folder, or the top.
+func (a *App) newNoteDir() string {
+	if sel := a.sidebarTree.SelectedNodes(); len(sel) == 1 {
+		if a.tree.Dirs[sel[0]] {
+			return sel[0]
+		}
+		if d := path.Dir(sel[0]); d != "." {
+			return d
+		}
+	}
+	return ""
+}
+
+func firstLineTitle(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	line = strings.TrimSpace(strings.TrimLeft(line, "#>-*+ "))
+	if r := []rune(line); len(r) > 60 {
+		line = string(r[:60])
+	}
+	return line
+}
+
+// newNote creates a note and opens it with its title selected, so
+// typing names it.
+func (a *App) newNote() string {
+	a.flush()
+	rel, err := a.store.Create(a.newNoteDir(), "Untitled", "# Untitled\n\n")
+	if err != nil {
+		a.say("Cannot create a note: " + err.Error())
+		return ""
+	}
+	a.rescan()
+	a.open(rel)
+	a.editor.Focus()
+	a.editor.Select(2, 2+len("Untitled"))
+	return rel
+}
+
+func (a *App) newFolder() {
+	dir := a.newNoteDir()
+	a.root.Prompt("New Folder", "", "New folder", "Create", func(name string, ok bool) {
+		if !ok {
+			return
+		}
+		rel, err := a.store.CreateFolder(dir, name)
+		if err != nil {
+			a.say("Cannot create the folder: " + err.Error())
+			return
+		}
+		a.rescan()
+		a.reveal(rel)
+	})
+}
+
+// renameSelected renames the selected tree item, or the open note.
+func (a *App) renameSelected() {
+	target := a.cur
+	if sel := a.sidebarTree.SelectedNodes(); len(sel) == 1 {
+		target = sel[0]
+	}
+	if target == "" {
+		return
+	}
+	isDir := a.tree.Dirs[target]
+	old := Title(target)
+	if isDir {
+		old = path.Base(target)
+	}
+	a.root.Prompt("Rename", "", old, "Rename", func(name string, ok bool) {
+		if !ok || name == old {
+			return
+		}
+		a.flush()
+		to, err := a.store.Rename(target, name)
+		if err != nil {
+			a.root.Alert("Cannot rename", err.Error(), nil)
+			return
+		}
+		a.moved(target, to)
+	})
+}
+
+// moved updates the open note's path after a rename or move of it or a
+// folder holding it.
+func (a *App) moved(from, to string) {
+	if a.cur == from || strings.HasPrefix(a.cur, from+"/") {
+		a.cur = to + strings.TrimPrefix(a.cur, from)
+		a.set.LastNote = a.cur
+		a.noteTitle.SetText(Title(a.cur))
+	}
+	a.rescan()
+	a.reveal(a.cur)
+}
+
+// deleteCurrent moves the selected note (or the open one) to the bin,
+// with Undo on a toast.
+func (a *App) deleteCurrent() {
+	target := a.cur
+	if sel := a.sidebarTree.SelectedNodes(); len(sel) == 1 {
+		target = sel[0]
+	}
+	if target == "" {
+		return
+	}
+	a.flush()
+	trashed, err := a.store.Trash(target)
+	if err != nil {
+		a.say("Cannot delete: " + err.Error())
+		return
+	}
+	wasOpen := a.cur == target || strings.HasPrefix(a.cur, target+"/")
+	if wasOpen {
+		a.cur, a.saved = "", ""
+	}
+	a.rescan()
+	if wasOpen {
+		if len(a.tree.Notes) > 0 {
+			a.open(a.tree.Notes[0])
+		} else {
+			a.showEmpty()
+		}
+	}
+	name := Title(target)
+	if a.tree.Dirs[target] || !IsNote(path.Base(target)) {
+		name = path.Base(target)
+	}
+	a.root.ShowToast(widget.Toast{
+		Text: "Moved “" + name + "” to the bin", Icon: icon.Delete, Action: "Undo",
+		OnAction: func() {
+			back, err := a.store.Restore(trashed, target)
+			if err != nil {
+				a.say("Cannot restore: " + err.Error())
+				return
+			}
+			a.rescan()
+			if IsNote(path.Base(back)) {
+				a.open(back)
+			}
+		},
+	})
+}
+
+func (a *App) treeMenu() []*widget.MenuItem {
+	return []*widget.MenuItem{
+		{Label: "New Note", Icon: icon.NewFile, Action: func() { a.newNote() }},
+		{Label: "New Folder", Icon: icon.Folder, Action: a.newFolder},
+		widget.Sep(),
+		{Label: "Rename…", Shortcut: "F2", Action: a.renameSelected},
+		{Label: "Move to Bin", Icon: icon.Delete, Action: a.deleteCurrent},
+	}
+}
+
+func (a *App) chooseFolder() {
+	a.root.ShowFileDialog(window.FileDialog{Mode: window.OpenFolder, Title: "Choose the notes folder"}, func(e window.FileDialogEvent) {
+		if e.Err != nil || len(e.Paths) == 0 {
+			return
+		}
+		a.flush()
+		a.set.NotesDir = e.Paths[0]
+		a.saveSettingsSoon()
+		a.store.Root = e.Paths[0]
+		a.index = NewIndex()
+		a.mods = map[string]time.Time{}
+		a.cur = ""
+		a.rescan()
+		if a.onFolder != nil {
+			a.onFolder(a.store.Root)
+		}
+		if len(a.tree.Notes) > 0 {
+			a.open(a.tree.Notes[0])
+		} else {
+			a.showEmpty()
+		}
+	})
+}
+
+// --- search ---
+
+func (a *App) runSearch(q string) {
+	a.hits = a.index.Search(q, 200)
+	searching := strings.TrimSpace(q) != ""
+	a.results.SetHidden(!searching)
+	a.sidebarTree.SetHidden(searching)
+	a.results.SetCount(len(a.hits))
+	a.results.Refresh()
+	if searching {
+		a.say(fmt.Sprintf("%d notes match", len(a.hits)))
+		for i, h := range a.hits {
+			if h.Path == a.cur {
+				a.results.Select(i)
+			}
+		}
+	}
+}
+
+func (a *App) paintHit(p *widget.Painter, i int, r gfx.Rect, st widget.RowState) {
+	if i >= len(a.hits) {
+		return
+	}
+	h := a.hits[i]
+	t := p.Theme
+	col, muted := t.Text, t.TextMuted
+	if st.Selected {
+		col, muted = t.SelectionText, t.SelectionText
+	}
+	x := r.X + t.Padding
+	w := max(1, r.W-2*t.Padding)
+	title := t.Face(widget.Bold, 0).Layout(h.Title, textOpts(w))
+	p.DrawLayout(title, x, r.Y+5, col)
+	sn := t.Face(widget.Regular, t.FontSize-2).Layout(h.Snippet, textOpts(w))
+	p.DrawLayout(sn, x, r.Y+7+title.Height, muted)
+}
+
+// --- formatting ---
+
+// wrap puts before and after around the selection, or inserts them
+// around placeholder (selected) when nothing is selected.
+func (a *App) wrap(before, after, placeholder string) {
+	if a.cur == "" && a.editor.Text() == "" {
+		return
+	}
+	s, e := a.editor.Selection()
+	text := a.editor.Text()
+	sel := text[s:e]
+	if s >= len(before) && e+len(after) <= len(text) && text[s-len(before):s] == before && text[e:e+len(after)] == after &&
+		(sel != "" || before != after) {
+		// The markers sit just outside the selection: take them off.
+		a.editor.Replace(e, e+len(after), "")
+		a.editor.Replace(s-len(before), s, "")
+		a.editor.Select(s-len(before), e-len(before))
+	} else if sel == "" {
+		a.editor.Replace(s, e, before+placeholder+after)
+		a.editor.Select(s+len(before), s+len(before)+len(placeholder))
+	} else if strings.HasPrefix(sel, before) && strings.HasSuffix(sel, after) && len(sel) >= len(before)+len(after) {
+		inner := sel[len(before) : len(sel)-len(after)]
+		a.editor.Replace(s, e, inner)
+		a.editor.Select(s, s+len(inner))
+	} else {
+		a.editor.Replace(s, e, before+sel+after)
+		a.editor.Select(s+len(before), s+len(before)+len(sel))
+	}
+	a.editor.Focus()
+}
+
+// linePrefix adds prefix to the start of each selected line, or removes
+// it when every line already has it.
+func (a *App) linePrefix(prefix string) {
+	text := a.editor.Text()
+	s, e := a.editor.Selection()
+	ls := strings.LastIndexByte(text[:s], '\n') + 1
+	le := e
+	if i := strings.IndexByte(text[e:], '\n'); i >= 0 {
+		le = e + i
+	} else {
+		le = len(text)
+	}
+	lines := strings.Split(text[ls:le], "\n")
+	all := true
+	for _, l := range lines {
+		if !strings.HasPrefix(l, prefix) {
+			all = false
+		}
+	}
+	for i, l := range lines {
+		if all {
+			lines[i] = strings.TrimPrefix(l, prefix)
+		} else {
+			lines[i] = prefix + l
+		}
+	}
+	out := strings.Join(lines, "\n")
+	a.editor.Replace(ls, le, out)
+	a.editor.Select(ls+len(out), ls+len(out))
+	a.editor.Focus()
+}
+
+func (a *App) link() {
+	s, e := a.editor.Selection()
+	text := a.editor.Text()
+	label := text[s:e]
+	if label == "" {
+		label = "text"
+	}
+	ins := "[" + label + "](https://)"
+	a.editor.Replace(s, e, ins)
+	// Select the URL part to type over it.
+	u := s + len(label) + 3
+	a.editor.Select(u, u+len("https://"))
+	a.editor.Focus()
+}
+
+// --- links and images ---
+
+// followLink opens a link: another note by relative path, or a URL in
+// the desktop's browser.
+func (a *App) followLink(target any) {
+	dest, _ := target.(string)
+	if dest == "" {
+		return
+	}
+	if strings.Contains(dest, "://") || strings.HasPrefix(dest, "mailto:") {
+		if a.openURL != nil {
+			a.openURL(dest)
+		}
+		a.say("Opening " + dest)
+		return
+	}
+	rel := dest
+	if i := strings.IndexAny(rel, "#?"); i >= 0 {
+		rel = rel[:i]
+	}
+	if rel == "" {
+		return
+	}
+	if !strings.HasPrefix(rel, "/") {
+		rel = path.Join(path.Dir(a.cur), rel)
+	}
+	rel = strings.TrimPrefix(path.Clean(rel), "/")
+	if !IsNote(rel) {
+		rel += ".md"
+	}
+	if a.index.Has(rel) {
+		a.open(rel)
+	} else {
+		a.say("No note " + rel)
+	}
+}

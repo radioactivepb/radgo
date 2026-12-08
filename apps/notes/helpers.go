@@ -1,0 +1,149 @@
+package main
+
+import (
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"os"
+	"path"
+	"strings"
+	"time"
+
+	_ "git.radon.win/radon/radlib-go/image/webp"
+	"git.radon.win/radon/radui-go/text"
+)
+
+func textOpts(w float64) text.Options { return text.Options{MaxWidth: w, Truncate: true} }
+
+// imageCache keeps decoded pictures by path and modification time.
+type cachedImage struct {
+	mod time.Time
+	img image.Image
+}
+
+// loadImage decodes a picture a note links to, relative to the note's
+// folder (PNG, JPEG, GIF, WebP). Remote images are not fetched.
+func (a *App) loadImage(src any) image.Image {
+	s, _ := src.(string)
+	if s == "" || strings.Contains(s, "://") {
+		return nil
+	}
+	rel := s
+	if !strings.HasPrefix(rel, "/") {
+		rel = path.Join(path.Dir(a.cur), rel)
+	}
+	rel = strings.TrimPrefix(path.Clean(rel), "/")
+	p, err := a.store.abs(rel)
+	if err != nil {
+		return nil
+	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		return nil
+	}
+	if a.images == nil {
+		a.images = map[string]cachedImage{}
+	}
+	if c, ok := a.images[p]; ok && c.mod.Equal(fi.ModTime()) {
+		return c.img
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	img, _, err := image.Decode(f)
+	if err != nil {
+		return nil
+	}
+	a.images[p] = cachedImage{fi.ModTime(), img}
+	return img
+}
+
+// saveSettingsSoon writes the settings after changes settle.
+func (a *App) saveSettingsSoon() {
+	if a.setPath == "" {
+		return
+	}
+	if a.setTimer != nil {
+		a.setTimer()
+	}
+	a.setTimer = a.root.After(500*time.Millisecond, func() {
+		a.setTimer = nil
+		a.saveSettings()
+	})
+}
+
+func (a *App) saveSettings() {
+	if a.setPath == "" {
+		return
+	}
+	if err := a.set.Save(a.setPath); err != nil {
+		a.say("Cannot save settings: " + err.Error())
+	}
+}
+
+// fsEvent notes that the folder changed; the app looks after a quiet
+// moment, since editors write files in several steps.
+func (a *App) fsEvent(name string) {
+	base := path.Base(strings.ReplaceAll(name, "\\", "/"))
+	if strings.HasPrefix(base, ".save-") || strings.Contains(name, "/"+trashDir+"/") || strings.HasSuffix(name, "/"+trashDir) {
+		return
+	}
+	if a.scanTimer != nil {
+		a.scanTimer()
+	}
+	a.scanTimer = a.root.After(250*time.Millisecond, func() {
+		a.scanTimer = nil
+		a.externalChange()
+	})
+}
+
+const guide = `# Markdown guide
+
+Notes are plain Markdown files. The preview follows as you type.
+
+## Text
+
+*Italic* with one star, **bold** with two, ~~struck~~ with tildes,
+` + "`code`" + ` in backticks, and [links](https://example.com).
+Link to another note by its file name: [My note](My%20note.md).
+
+## Lists
+
+- Bullets start with a dash
+  - Indent two spaces to nest
+1. Numbers work too
+
+- [ ] Tasks have a box
+- [x] Tick it in the preview and the file changes
+
+## Blocks
+
+> Quotes start with >.
+
+` + "```go\nfunc main() {}\n```" + `
+
+| Tables | use pipes |
+|--------|----------:|
+| left   |     right |
+
+---
+
+Images: ![alt text](picture.png), next to the note.
+`
+
+// openGuide opens the Markdown guide, writing it as a note the first
+// time.
+func (a *App) openGuide() {
+	const rel = "Markdown guide.md"
+	if !a.index.Has(rel) {
+		if err := a.store.Write(rel, guide); err != nil {
+			a.say("Cannot write the guide: " + err.Error())
+			return
+		}
+		a.rescan()
+	}
+	a.open(rel)
+}

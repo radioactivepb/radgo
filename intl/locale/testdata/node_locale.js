@@ -8,6 +8,7 @@ for (const t of tags) {
     const l = new Intl.Locale(t);
     r.max = l.maximize().toString();
     r.min = l.minimize().toString();
+    r.rtl = (l.getTextInfo ? l.getTextInfo() : l.textInfo).direction === "rtl";
     r.week = l.getWeekInfo ? l.getWeekInfo() : l.weekInfo;
   } catch (e) { r.err = true; }
   out.push(r);

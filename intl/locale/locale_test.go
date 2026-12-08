@@ -30,6 +30,7 @@ type nodeCase struct {
 	Max   string `json:"max"`
 	Min   string `json:"min"`
 	Err   bool   `json:"err"`
+	RTL   bool   `json:"rtl"`
 	Week  *struct {
 		FirstDay    int   `json:"firstDay"`
 		Weekend     []int `json:"weekend"`
@@ -52,7 +53,7 @@ func TestAgainstICU(t *testing.T) {
 	if err := json.NewDecoder(zr).Decode(&cases); err != nil {
 		t.Fatal(err)
 	}
-	var bad [5]int
+	var bad [6]int
 	for _, c := range cases {
 		tag, err := Parse(c.Tag)
 		if knownDiffs[c.Tag] {
@@ -98,6 +99,12 @@ func TestAgainstICU(t *testing.T) {
 				bad[4]++
 			}
 		}
+		if got := canon.IsRightToLeft(); got != c.RTL {
+			if bad[5] < 40 {
+				t.Errorf("right to left %q: got %v", c.Tag, got)
+			}
+			bad[5]++
+		}
 		if icuMinimizeQuirk(canon) {
 			continue
 		}
@@ -116,7 +123,7 @@ func TestAgainstICU(t *testing.T) {
 			bad[3]++
 		}
 	}
-	t.Logf("%d cases; mismatches: parse %d, canonical %d, maximize %d, minimize %d, week %d", len(cases), bad[0], bad[1], bad[2], bad[3], bad[4])
+	t.Logf("%d cases; mismatches: parse %d, canonical %d, maximize %d, minimize %d, week %d, direction %d", len(cases), bad[0], bad[1], bad[2], bad[3], bad[4], bad[5])
 }
 
 // isoDay numbers days as ECMA-402 does: 1 = Monday ... 7 = Sunday.

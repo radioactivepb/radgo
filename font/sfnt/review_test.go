@@ -1,6 +1,7 @@
 package sfnt
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -310,5 +311,34 @@ func TestCharstringOverflow(t *testing.T) {
 	o.Segments = o.Segments[:0]
 	if err := c.load(3, &o); err != nil || len(o.Segments) != 2 {
 		t.Errorf("finite glyph: err %v, %v", err, o.Segments)
+	}
+}
+
+// Symbol fonts (Wingdings, Webdings, Symbol) keep their names in Windows
+// records with the symbol encoding, which are UTF-16 like the Unicode
+// ones; fontconfig and HarfBuzz read them, and sysfont needs the family.
+func TestNameSymbolEncoding(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "dejavu-subset.ttf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := f.Name(NameFamily)
+	n := f.Table("name") // aliases b
+	for i := range int(binary.BigEndian.Uint16(n[2:])) {
+		r := n[6+12*i:]
+		if binary.BigEndian.Uint16(r) != 3 {
+			t.Fatalf("test font has a platform %d name", binary.BigEndian.Uint16(r))
+		}
+		binary.BigEndian.PutUint16(r[2:], 0)
+	}
+	if got := f.Name(NameFamily); got != want || got == "" {
+		t.Errorf("Name = %q, want %q", got, want)
+	}
+	if info, _, err := ReadInfo(bytes.NewReader(b), 0); err != nil || info.Family != want {
+		t.Errorf("ReadInfo = %+v, %v", info, err)
 	}
 }

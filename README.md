@@ -96,7 +96,7 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/altsvc` | Alt-Svc (RFC 7838) parsing and a per-origin cache with browser-style backoff for broken alternatives. |
 | `net/websocket` | WebSocket client (RFC 6455) with permessage-deflate (RFC 7692), over any `net/http` transport. |
 | `net/cookiejar` | RFC 6265bis cookie jar: SameSite, `__Secure-`/`__Host-` prefixes, partitioned cookies (CHIPS), eviction limits, save and load. Implements `http.CookieJar`. |
-| `net/httpcache` | Private HTTP cache (RFC 9111) as an `http.RoundTripper`: validation, Vary, stale-while-revalidate and stale-if-error, Fetch cache modes, memory and disk stores. |
+| `net/httpcache` | Private HTTP cache (RFC 9111) as an `http.RoundTripper`: validation, Vary, stale-while-revalidate and stale-if-error, Fetch cache modes, optional partitioning by top-level site (`WithPartition`, as browsers key their caches), memory and disk stores. |
 | `net/dataurl` | The Fetch Standard's `data:` URL processor and forgiving-base64. |
 | `net/bloburl` | A blob URL store (File API): mint, resolve and revoke `blob:` URLs. |
 | `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |

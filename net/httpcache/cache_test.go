@@ -2,9 +2,11 @@ package httpcache
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -395,5 +397,79 @@ func TestDiskStoreTruncatedFile(t *testing.T) {
 	}
 	if _, _, err := s.Get("k"); err != ErrNotFound {
 		t.Fatalf("truncated entry: err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestPartitions(t *testing.T) {
+	for _, disk := range []bool{false, true} {
+		var store Store
+		if disk {
+			store = &DiskStore{Dir: t.TempDir()}
+		}
+		e := newEnv(t, store, etagHandler("max-age=60"))
+		a := WithPartition(context.Background(), "https://a.example")
+		b := WithPartition(context.Background(), "https://b.example")
+		none := context.Background()
+		get := func(ctx context.Context) string {
+			_, body := e.do(ctx, "GET", "/x")
+			return body
+		}
+		if got := get(a); got != "body-1" {
+			t.Fatal(got)
+		}
+		// Another partition and the shared cache both miss.
+		if got := get(b); got != "body-2" {
+			t.Fatalf("partition b saw %q", got)
+		}
+		if got := get(none); got != "body-3" {
+			t.Fatalf("no partition saw %q", got)
+		}
+		// Each hits its own entry.
+		if get(a) != "body-1" || get(b) != "body-2" || get(none) != "body-3" || e.hits.Load() != 3 {
+			t.Fatalf("hits %d", e.hits.Load())
+		}
+		// An unsafe method invalidates only in its own partition.
+		e.do(b, "POST", "/x")
+		if get(a) != "body-1" || get(none) != "body-3" {
+			t.Fatal("POST in b invalidated another partition")
+		}
+		if got := get(b); got != "body-5" {
+			t.Fatalf("after POST, b saw %q", got)
+		}
+		// only-if-cached in a partition with nothing stored fails.
+		req, _ := http.NewRequestWithContext(WithMode(WithPartition(context.Background(), "https://c.example"), ModeOnlyIfCached), "GET", e.srv.URL+"/x", nil)
+		if _, err := e.tr.RoundTrip(req); !errors.Is(err, ErrOnlyIfCached) {
+			t.Fatalf("only-if-cached in c: %v", err)
+		}
+	}
+}
+
+func TestPartitionKey(t *testing.T) {
+	u := func(s string) *url.URL {
+		v, err := url.Parse(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if PartitionKey("", u("https://x.example/a#f")) != "https://x.example/a" {
+		t.Error("empty partition is not Key")
+	}
+	seen := map[string]string{}
+	for _, c := range []struct{ p, u string }{
+		{"a", "https://x.example/b c"},
+		{"a b", "https://x.example/c"},
+		{"a", "https://x.example/"},
+		{"a ", "https://x.example/"},
+		{" 1:a", "https://x.example/"},
+		{"", "/%201:a%20https://x.example/"},
+		{"https://a.example", "https://x.example/"},
+		{"https://a.example https://x.example/", "https://y.example/"},
+	} {
+		k := PartitionKey(c.p, u(c.u))
+		if prev, dup := seen[k]; dup {
+			t.Errorf("%q and %q share key %q", prev, c.p+"|"+c.u, k)
+		}
+		seen[k] = c.p + "|" + c.u
 	}
 }

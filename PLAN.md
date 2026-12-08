@@ -300,8 +300,9 @@ Open decisions and known gaps in those three:
   Chromium do; optional-domain0042 moved to bisChanges. __Host- now
   follows RFC 6265bis 5.7 step 21 (host-only and an explicit Path=/,
   so "Domain=" with nothing after it is allowed and a missing Path is not).
-- httpcache keys on the URL only: no partitioning by top-level site (a
-  browser needs it) and no keying on credentials; a 304 whose validator
+- httpcache: optional partitioning added 2026-12-08 (WithPartition,
+  PartitionKey; unsafe methods invalidate within their own partition).
+  Still no keying on credentials, and no per-partition clearing; a 304 whose validator
   differs from the stored one still updates the entry.
 - doh accepts http:// URLs (cleartext DNS if misconfigured), sends
   non-ASCII names as raw bytes, and Query returns the cached *Message

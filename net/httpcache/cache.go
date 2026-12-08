@@ -94,12 +94,43 @@ func (t *Transport) init() {
 	})
 }
 
-// Key returns the cache key of a request: the URL without its fragment.
+// Key returns the cache key of a request outside any partition: the URL
+// without its fragment.
 func Key(u *url.URL) string {
 	c := *u
 	c.Fragment = ""
 	c.RawFragment = ""
 	return c.String()
+}
+
+type partitionKey struct{}
+
+// WithPartition returns a context whose requests read and write only the
+// cache partition p. A browser passes the top-level site of the document
+// that makes the request (such as "https://example.com", the Fetch
+// Standard's network partition key) so that one site cannot tell from
+// cache timing what another site's pages loaded. Entries in one partition
+// are invisible to every other and to requests without a partition;
+// unsafe methods invalidate only within their own partition. "" is the
+// shared, unpartitioned cache.
+func WithPartition(ctx context.Context, p string) context.Context {
+	return context.WithValue(ctx, partitionKey{}, p)
+}
+
+func partitionOf(req *http.Request) string {
+	p, _ := req.Context().Value(partitionKey{}).(string)
+	return p
+}
+
+// PartitionKey returns the cache key of a request in partition p. It is
+// Key(u) when p is "".
+func PartitionKey(p string, u *url.URL) string {
+	if p == "" {
+		return Key(u)
+	}
+	// Length-prefixed, so no partition and URL pair can produce another
+	// pair's key, and a leading space no URL serialization starts with.
+	return " " + strconv.Itoa(len(p)) + ":" + p + " " + Key(u)
 }
 
 // ErrOnlyIfCached is returned by RoundTrip for an only-if-cached request
@@ -111,11 +142,12 @@ var ErrOnlyIfCached = errors.New("httpcache: only-if-cached and nothing stored")
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	t.init()
 	mode := modeOf(req)
-	key := Key(req.URL)
+	partition := partitionOf(req)
+	key := PartitionKey(partition, req.URL)
 	if req.Method != "GET" && req.Method != "HEAD" {
 		resp, err := t.Base.RoundTrip(req)
 		if err == nil && !safeMethod(req.Method) && resp.StatusCode < 400 {
-			t.invalidate(req.URL, resp)
+			t.invalidate(partition, req.URL, resp)
 		}
 		if err == nil {
 			setStatus(resp, "fwd=method")
@@ -210,12 +242,12 @@ func safeMethod(m string) bool {
 
 // invalidate removes entries for the target URI and for same-origin
 // Location and Content-Location (RFC 9111 4.4).
-func (t *Transport) invalidate(u *url.URL, resp *http.Response) {
-	t.Store.Delete(Key(u))
+func (t *Transport) invalidate(partition string, u *url.URL, resp *http.Response) {
+	t.Store.Delete(PartitionKey(partition, u))
 	for _, h := range []string{"Location", "Content-Location"} {
 		if v := resp.Header.Get(h); v != "" {
 			if lu, err := u.Parse(v); err == nil && lu.Scheme == u.Scheme && lu.Host == u.Host {
-				t.Store.Delete(Key(lu))
+				t.Store.Delete(PartitionKey(partition, lu))
 			}
 		}
 	}

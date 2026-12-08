@@ -205,7 +205,7 @@ func (c *Cascade) Style(e selector.Element, o Options) *Style {
 	s := &Style{
 		c: c, idx: idx, el: e, pseudo: normalizePseudo(o.PseudoElement), parent: o.Parent,
 		cands: map[string][]*cand{}, win: map[string]*cand{},
-		computed: map[string][]css.Value{}, busy: map[string]bool{},
+		computed: map[string][]css.Value{},
 	}
 	ctx := c.Context
 	if o.Context != nil {
@@ -437,6 +437,11 @@ func (s *Style) canonical(name string) string {
 // computed value, as [Style.Custom] does. Shorthands and unknown
 // properties give nil.
 func (s *Style) Value(name string) []css.Value {
+	if v, ok := s.computed[name]; ok {
+		// Computed values are stored under canonical names, so a hit
+		// needs no canonicalization.
+		return v
+	}
 	if strings.HasPrefix(name, "--") {
 		v, _ := s.Custom(name)
 		return v
@@ -451,6 +456,9 @@ func (s *Style) Value(name string) []css.Value {
 	}
 	v, inherited := s.specified(p)
 	if !inherited && s.c.Compute != nil && !s.busy[name] {
+		if s.busy == nil {
+			s.busy = map[string]bool{}
+		}
 		s.busy[name] = true
 		v = s.c.Compute(s, name, v)
 		delete(s.busy, name)

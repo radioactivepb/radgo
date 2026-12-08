@@ -58,7 +58,12 @@ func (c *conv) finish(g *Group) bool {
 		return true
 	}
 	delete(c.pending, g)
-	bbox := groupBounds(g)
+	var bbox gfx.Rect
+	clipRef, _ := refURL(p.s.Value("clip-path"))
+	maskRef, _ := refURL(p.s.Value("mask-image"))
+	if clipRef != "" || maskRef != "" {
+		bbox = c.groupBounds(g)
+	}
 	if href, ok := refURL(p.s.Value("clip-path")); ok && href != "" {
 		if ref := c.lookup(href); ref != nil && ref.is("clipPath") && !c.active[ref] {
 			cp, ok := c.clipPath(ref, bbox)
@@ -86,6 +91,42 @@ func (c *conv) finish(g *Group) bool {
 // clipPath resolves a clipPath element for content with the given
 // bounding box.
 func (c *conv) clipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
+	// Clip paths are shared between the groups that reference them with
+	// the same bounding box and viewport, so that nested references do
+	// not multiply the tree.
+	key := fxKey{e, bbox, c.viewport()}
+	if c.ctxPath == nil {
+		if r, ok := c.clipMemo[key]; ok {
+			return r.cp, r.ok
+		}
+	}
+	cp, ok := c.resolveClipPath(e, bbox)
+	if c.ctxPath == nil {
+		if c.clipMemo == nil {
+			c.clipMemo = map[fxKey]clipResult{}
+		}
+		c.clipMemo[key] = clipResult{cp, ok}
+	}
+	return cp, ok
+}
+
+// fxKey identifies a resolution of a clip path or mask.
+type fxKey struct {
+	e        *Element
+	bbox, vp gfx.Rect
+}
+
+type clipResult struct {
+	cp *ClipPath
+	ok bool
+}
+
+type maskResult struct {
+	m  *Mask
+	ok bool
+}
+
+func (c *conv) resolveClipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
 	if c.active[e] {
 		return nil, false
 	}
@@ -140,6 +181,23 @@ func (c *conv) clipPath(e *Element, bbox gfx.Rect) (*ClipPath, bool) {
 // mask resolves a mask element for content with the given bounding
 // box.
 func (c *conv) mask(e *Element, bbox gfx.Rect) (*Mask, bool) {
+	key := fxKey{e, bbox, c.viewport()}
+	if c.ctxPath == nil {
+		if r, ok := c.maskMemo[key]; ok {
+			return r.m, r.ok
+		}
+	}
+	m, ok := c.resolveMask(e, bbox)
+	if c.ctxPath == nil {
+		if c.maskMemo == nil {
+			c.maskMemo = map[fxKey]maskResult{}
+		}
+		c.maskMemo[key] = maskResult{m, ok}
+	}
+	return m, ok
+}
+
+func (c *conv) resolveMask(e *Element, bbox gfx.Rect) (*Mask, bool) {
 	if c.active[e] {
 		return nil, false
 	}
@@ -211,7 +269,16 @@ func (c *conv) mask(e *Element, bbox gfx.Rect) (*Mask, bool) {
 
 // groupBounds is the bounding box of a group's content in its own
 // coordinates (before its Transform), without strokes.
-func groupBounds(g *Group) gfx.Rect {
+func groupBounds(g *Group) gfx.Rect { return (*conv)(nil).groupBounds(g) }
+
+// groupBounds is groupBounds remembering the bounds of finished groups,
+// so that nested groups are not walked again for every ancestor.
+func (c *conv) groupBounds(g *Group) gfx.Rect {
+	if c != nil {
+		if b, ok := c.bounds[g]; ok {
+			return b
+		}
+	}
 	var r gfx.Rect
 	first := true
 	add := func(b gfx.Rect) {
@@ -228,7 +295,7 @@ func groupBounds(g *Group) gfx.Rect {
 		case *Path:
 			add(n.Data.Bounds())
 		case *Group:
-			b := groupBounds(n)
+			b := c.groupBounds(n)
 			if b.W == 0 && b.H == 0 && b.X == 0 && b.Y == 0 && len(n.Children) == 0 {
 				continue
 			}
@@ -236,6 +303,12 @@ func groupBounds(g *Group) gfx.Rect {
 		case *Image:
 			add(n.Box)
 		}
+	}
+	if c != nil {
+		if c.bounds == nil {
+			c.bounds = map[*Group]gfx.Rect{}
+		}
+		c.bounds[g] = r
 	}
 	return r
 }

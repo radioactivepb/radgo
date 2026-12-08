@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radlib-go/image/gfx"
 )
@@ -157,4 +158,43 @@ func FuzzPathData(f *testing.F) {
 		s := gfx.NewSurface(8, 8)
 		s.Fill(p, gfx.RGB(0, 0, 0))
 	})
+}
+
+// Nested references must not multiply work: thirty masks (or patterns)
+// that each use the previous one twice, and a <use> doubling chain.
+func TestNestedReferenceBombs(t *testing.T) {
+	var masks, masks2, patterns, uses strings.Builder
+	masks.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><mask id="m0"><rect width="200" height="200" fill="white"/></mask>`)
+	masks2.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><mask id="m0" maskUnits="userSpaceOnUse"><rect width="200" height="200" fill="white"/></mask>`)
+	patterns.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><pattern id="p0" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="5" height="5"/></pattern>`)
+	uses.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><rect id="u0" width="1" height="1"/>`)
+	for i := 1; i <= 30; i++ {
+		fmt.Fprintf(&masks, `<mask id="m%d"><rect width="100" height="200" fill="white" mask="url(#m%d)"/><rect x="100" width="100" height="200" fill="white" mask="url(#m%[2]d)"/></mask>`, i, i-1)
+		// Different transforms defeat the pixel cache; the budget stops it.
+		fmt.Fprintf(&masks2, `<mask id="m%d" maskUnits="userSpaceOnUse"><rect width="200" height="200" fill="white" mask="url(#m%d)" transform="translate(0.%[1]d)"/><rect width="200" height="200" fill="white" mask="url(#m%[2]d)" transform="translate(0,0.%[1]d)"/></mask>`, i, i-1)
+		fmt.Fprintf(&patterns, `<pattern id="p%d" width="200" height="200" patternUnits="userSpaceOnUse"><rect width="200" height="100" fill="url(#p%d)" transform="rotate(%[1]d)"/><rect y="100" width="200" height="100" fill="url(#p%[2]d)" transform="rotate(-%[1]d)"/></pattern>`, i, i-1)
+	}
+	for i := 1; i <= 40; i++ {
+		fmt.Fprintf(&uses, `<g id="u%d"><use xlink:href="#u%d"/><use xlink:href="#u%[2]d" x="1"/></g>`, i, i-1)
+	}
+	masks.WriteString(`<rect width="200" height="200" fill="green" mask="url(#m30)"/></svg>`)
+	masks2.WriteString(`<rect width="200" height="200" fill="green" mask="url(#m30)"/></svg>`)
+	patterns.WriteString(`<rect width="200" height="200" fill="url(#p30)"/></svg>`)
+	uses.WriteString(`<use xlink:href="#u40"/></svg>`)
+	for name, src := range map[string]string{"masks": masks.String(), "masks2": masks2.String(), "patterns": patterns.String(), "uses": uses.String()} {
+		start := time.Now()
+		doc, err := ParseString(src, &Options{MaxNodes: 20000})
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		doc.Rasterize(200, 200)
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%s took %v", name, d)
+		}
+	}
+	// The doubled masks are all white, so the green shows through.
+	doc, _ := ParseString(masks.String(), nil)
+	if r, g, b, a := doc.Rasterize(200, 200).At(50, 50).RGBA(); r>>8 != 0 || g>>8 != 128 || b>>8 != 0 || a>>8 != 255 {
+		t.Errorf("masked pixel: %d %d %d %d", r>>8, g>>8, b>>8, a>>8)
+	}
 }

@@ -31,7 +31,8 @@ type Options struct {
 	Languages []string
 	// MaxNodes bounds the size of the resolved tree, so that <use>
 	// chains cannot multiply a small document into a huge one; 0 means
-	// 1,000,000.
+	// 100,000, which takes about two seconds to resolve. Raise it for
+	// very large documents such as detailed maps.
 	MaxNodes int
 
 	nest *nesting // set for an SVG <image>'s document
@@ -76,7 +77,7 @@ func Build(root *Element, opts *Options) (*Document, error) {
 	} else {
 		n := opts.MaxNodes
 		if n <= 0 {
-			n = 1_000_000
+			n = 100_000
 		}
 		c.budget = &n
 	}
@@ -159,13 +160,19 @@ func Build(root *Element, opts *Options) (*Document, error) {
 
 // conv holds the state of a tree resolution.
 type conv struct {
-	opts   *Options
-	st     *styler
-	ids    map[string]*Element
-	vp     []gfx.Rect // viewport stack, for percentages
-	budget *int       // nodes left, shared with nested SVG images
-	images map[string]*loaded
-	active map[*Element]bool // elements being resolved, for reference cycles
+	opts        *Options
+	st          *styler
+	ids         map[string]*Element
+	vp          []gfx.Rect // viewport stack, for percentages
+	budget      *int       // nodes left, shared with nested SVG images
+	images      map[string]*loaded
+	bounds      map[*Group]gfx.Rect // finished groups' bounding boxes
+	clipMemo    map[fxKey]clipResult
+	maskMemo    map[fxKey]maskResult
+	patternMemo map[fxKey]paintResult
+	// curColors remembers the color property of computed styles.
+	curColors map[*cascade.Style]gfx.Color
+	active    map[*Element]bool // elements being resolved, for reference cycles
 	// pending holds groups' unresolved clip paths, masks and filters.
 	pending map[*Group]pendingFX
 	// inClip is set while resolving a clipPath's content.

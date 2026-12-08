@@ -43,9 +43,14 @@
 //
 // # Limits
 //
-// [Options].MaxNodes bounds the resolved tree so that nested <use>
-// references cannot multiply a small file into a huge tree, reference
-// cycles are broken, a raster <image> may have at most 2^26 pixels,
-// SVG images nest at most 8 deep, and internal DTD entities are expanded at most 8
+// [Options].MaxNodes (default 100,000) bounds the resolved tree so
+// that nested <use> references cannot multiply a small file into a huge
+// tree. Clip paths, masks and patterns referenced again with the same
+// bounding box are shared rather than copied, and a rendering caches
+// their pixels and stops drawing offscreen content (masks, clips,
+// pattern tiles) past 64 times the canvas's pixels, so nested
+// references cannot multiply rendering work either. Reference cycles
+// are broken, a raster <image> may have at most 2^26 pixels, SVG images
+// nest at most 8 deep, and internal DTD entities are expanded at most 8
 // levels deep and to at most 16 MB.
 package svg

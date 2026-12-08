@@ -20,13 +20,28 @@ func (c *conv) docStyle(e *Element) *cascade.Style {
 
 // currentColor resolves the color property.
 func (c *conv) currentColor(s *cascade.Style) gfx.Color {
+	if s == nil {
+		return gfx.RGB(0, 0, 0)
+	}
+	if col, ok := c.curColors[s]; ok {
+		return col
+	}
+	col := c.resolveCurrentColor(s)
+	if c.curColors == nil {
+		c.curColors = map[*cascade.Style]gfx.Color{}
+	}
+	c.curColors[s] = col
+	return col
+}
+
+func (c *conv) resolveCurrentColor(s *cascade.Style) gfx.Color {
 	for ; s != nil; s = s.Parent() {
 		v := css.TrimWhitespace(s.Value("color"))
 		if len(v) != 1 {
 			return gfx.RGB(0, 0, 0)
 		}
 		if v[0].Type == css.Ident && strings.EqualFold(v[0].Value, "currentcolor") {
-			continue
+			return c.currentColor(s.Parent())
 		}
 		cv, err := css.ParseColor(v[0])
 		if err != nil {
@@ -284,9 +299,28 @@ func (c *conv) server(e *Element, bbox gfx.Rect) (Paint, bool) {
 	case e.is("linearGradient", "radialGradient"):
 		return c.gradient(e, bbox)
 	case e.is("pattern"):
-		return c.pattern(e, bbox)
+		// Patterns are shared like clip paths and masks.
+		key := fxKey{e, bbox, c.viewport()}
+		if c.ctxPath == nil {
+			if r, ok := c.patternMemo[key]; ok {
+				return r.p, r.ok
+			}
+		}
+		p, ok := c.pattern(e, bbox)
+		if c.ctxPath == nil {
+			if c.patternMemo == nil {
+				c.patternMemo = map[fxKey]paintResult{}
+			}
+			c.patternMemo[key] = paintResult{p, ok}
+		}
+		return p, ok
 	}
 	return nil, false
+}
+
+type paintResult struct {
+	p  Paint
+	ok bool
 }
 
 // unitsBBox reports whether a units attribute selects

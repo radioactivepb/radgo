@@ -239,6 +239,7 @@ paint-servers/pattern/overflow=visible
 paint-servers/pattern/patternTransform-via-href
 paint-servers/pattern/preserveAspectRatio
 paint-servers/pattern/recursive-indirect-on-child
+paint-servers/pattern/recursive-on-child
 paint-servers/pattern/recursive-on-inherited-fill
 paint-servers/pattern/recursive-on-inherited-stroke
 paint-servers/pattern/self-recursive

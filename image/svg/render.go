@@ -23,33 +23,88 @@ func (d *Document) Rasterize(w, h int) *gfx.Surface {
 // is not a *gfx.Surface they are rendered into a surface of the
 // canvas's size and drawn as an image.
 func (d *Document) Render(cv gfx.Canvas) {
-	renderGroup(cv, d.Root)
+	w, h := cv.Size()
+	newRenderer(w, h).renderGroup(cv, d.Root)
 }
 
 // RenderNode draws one node of a tree, in the canvas's current
 // transform (which stands for the node's parent coordinates).
 func RenderNode(cv gfx.Canvas, n Node) {
-	renderNode(cv, n)
+	w, h := cv.Size()
+	newRenderer(w, h).renderNode(cv, n)
 }
 
-func renderNode(cv gfx.Canvas, n Node) {
+// renderBudget is how many offscreen pixels one rendering may use, as a
+// multiple of the canvas's pixels (at least maxOffscreen): masks,
+// clip paths, patterns and filters each render offscreen, and nested
+// references multiply. Past it, offscreen content is left out.
+const (
+	renderBudget = 64
+	maxOffscreen = 1 << 24
+)
+
+// A renderer holds the state of one rendering: the offscreen budget and
+// the masks, clip paths, pattern tiles and images already rendered, so
+// that a shared reference is rendered once.
+type renderer struct {
+	budget int64
+	masks  map[effectKey]*gfx.Surface
+	clips  map[effectKey]*gfx.Surface
+	tiles  map[effectKey]tileEntry
+	images map[*Image]*gfx.Surface
+}
+
+// effectKey identifies an offscreen rendering of a mask, clip path or
+// pattern tile: the same element in the same device transform and size
+// gives the same pixels.
+type effectKey struct {
+	node any
+	m    gfx.Affine
+	w, h int
+}
+
+type tileEntry struct {
+	s  *gfx.Surface
+	tm gfx.Affine
+}
+
+func newRenderer(w, h int) *renderer {
+	b := int64(w) * int64(h) * renderBudget
+	if b < maxOffscreen {
+		b = maxOffscreen
+	}
+	return &renderer{budget: b, masks: map[effectKey]*gfx.Surface{}, clips: map[effectKey]*gfx.Surface{}, tiles: map[effectKey]tileEntry{}, images: map[*Image]*gfx.Surface{}}
+}
+
+// alloc returns a new offscreen surface, or nil past the budget.
+func (r *renderer) alloc(w, h int) *gfx.Surface {
+	n := int64(w) * int64(h)
+	if n > r.budget {
+		r.budget = 0
+		return nil
+	}
+	r.budget -= n
+	return gfx.NewSurface(w, h)
+}
+
+func (r *renderer) renderNode(cv gfx.Canvas, n Node) {
 	switch n := n.(type) {
 	case *Group:
-		renderGroup(cv, n)
+		r.renderGroup(cv, n)
 	case *Path:
-		renderPath(cv, n)
+		r.renderPath(cv, n)
 	case *Image:
-		renderImage(cv, n)
+		r.renderImage(cv, n)
 	}
 }
 
-func renderGroup(cv gfx.Canvas, g *Group) {
+func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
 	cv.Save()
 	defer cv.Restore()
 	cv.Concat(g.Transform)
 	if !g.needsLayer() {
 		for _, ch := range g.Children {
-			renderNode(cv, ch)
+			r.renderNode(cv, ch)
 		}
 		return
 	}
@@ -65,7 +120,7 @@ func renderGroup(cv gfx.Canvas, g *Group) {
 		}
 		cv.SaveLayer(g.Opacity, g.BlendMode)
 		for _, ch := range g.Children {
-			renderNode(cv, ch)
+			r.renderNode(cv, ch)
 		}
 		cv.Restore()
 		return
@@ -76,19 +131,22 @@ func renderGroup(cv gfx.Canvas, g *Group) {
 		return
 	}
 	m := cv.Transform()
-	layer := gfx.NewSurface(w, h)
+	layer := r.alloc(w, h)
+	if layer == nil {
+		return
+	}
 	layer.SetTransform(m)
 	for _, ch := range g.Children {
-		renderNode(layer, ch)
+		r.renderNode(layer, ch)
 	}
 	for _, f := range g.Filters {
-		applyFilter(layer, f, m)
+		r.applyFilter(layer, f, m)
 	}
 	if g.ClipPath != nil {
-		applyClip(layer, g.ClipPath, m)
+		r.applyClip(layer, g.ClipPath, m)
 	}
 	if g.Mask != nil {
-		applyMask(layer, g.Mask, m)
+		r.applyMask(layer, g.Mask, m)
 	}
 	cv.SetTransform(gfx.Identity)
 	cv.SaveLayer(g.Opacity, g.BlendMode)
@@ -110,31 +168,61 @@ func simpleClip(cp *ClipPath) bool {
 }
 
 // coverage renders a group into an alpha mask of the canvas size.
-func coverage(g *Group, m gfx.Affine, w, h int) *gfx.Surface {
-	s := gfx.NewSurface(w, h)
+func (r *renderer) coverage(g *Group, m gfx.Affine, w, h int) *gfx.Surface {
+	s := r.alloc(w, h)
+	if s == nil {
+		return nil
+	}
 	s.SetTransform(m)
-	renderGroup(s, g)
+	r.renderGroup(s, g)
 	return s
 }
 
 // applyClip multiplies a layer by a clip path's coverage.
-func applyClip(layer *gfx.Surface, cp *ClipPath, m gfx.Affine) {
-	cm := cp.Transform.Then(m)
-	cov := coverage(cp.Root, cm, layer.W, layer.H)
-	if cp.ClipPath != nil {
-		applyClip(cov, cp.ClipPath, m)
+func (r *renderer) applyClip(layer *gfx.Surface, cp *ClipPath, m gfx.Affine) {
+	key := effectKey{cp, m, layer.W, layer.H}
+	cov, ok := r.clips[key]
+	if !ok {
+		cov = r.coverage(cp.Root, cp.Transform.Then(m), layer.W, layer.H)
+		if cov != nil && cp.ClipPath != nil {
+			r.applyClip(cov, cp.ClipPath, m)
+		}
+		r.clips[key] = cov
+	}
+	if cov == nil {
+		clear(layer.Pix) // over budget: clip everything
+		return
 	}
 	multiplyAlpha(layer, cov)
 }
 
 // applyMask multiplies a layer by a mask's luminance or alpha.
-func applyMask(layer *gfx.Surface, mk *Mask, m gfx.Affine) {
-	s := gfx.NewSurface(layer.W, layer.H)
+func (r *renderer) applyMask(layer *gfx.Surface, mk *Mask, m gfx.Affine) {
+	key := effectKey{mk, m, layer.W, layer.H}
+	s, ok := r.masks[key]
+	if !ok {
+		s = r.maskSurface(mk, m, layer.W, layer.H)
+		r.masks[key] = s
+	}
+	if s == nil {
+		clear(layer.Pix) // over budget: mask everything
+		return
+	}
+	multiplyAlpha(layer, s)
+}
+
+// maskSurface renders a mask into a surface whose alpha is the mask
+// value.
+func (r *renderer) maskSurface(mk *Mask, m gfx.Affine, w, h int) *gfx.Surface {
+	s := r.alloc(w, h)
+	if s == nil {
+		return nil
+	}
 	s.SetTransform(m)
 	s.ClipPath(gfx.NewPath().Rect(mk.Rect))
-	renderGroup(s, mk.Root)
+	r.renderGroup(s, mk.Root)
 	if mk.Mask != nil {
-		applyMask(s, mk.Mask, m)
+		r.applyMask(s, mk.Mask, m)
 	}
 	if !mk.Alpha && mk.LinearRGB {
 		for i := 0; i+3 < len(s.Pix); i += 4 {
@@ -150,12 +238,12 @@ func applyMask(layer *gfx.Surface, mk *Mask, m gfx.Affine) {
 		// Luminance of the unpremultiplied color times alpha equals the
 		// luminance of the premultiplied color.
 		for i := 0; i+3 < len(s.Pix); i += 4 {
-			b, g, r := float64(s.Pix[i]), float64(s.Pix[i+1]), float64(s.Pix[i+2])
-			l := 0.2125*r + 0.7154*g + 0.0721*b
+			b, g, rr := float64(s.Pix[i]), float64(s.Pix[i+1]), float64(s.Pix[i+2])
+			l := 0.2125*rr + 0.7154*g + 0.0721*b
 			s.Pix[i+3] = uint8(math.Min(255, math.Round(l)))
 		}
 	}
-	multiplyAlpha(layer, s)
+	return s
 }
 
 // multiplyAlpha scales every pixel of dst by the alpha of mask.
@@ -176,22 +264,22 @@ func multiplyAlpha(dst, mask *gfx.Surface) {
 }
 
 // renderPath fills and strokes a path.
-func renderPath(cv gfx.Canvas, p *Path) {
+func (r *renderer) renderPath(cv gfx.Canvas, p *Path) {
 	for _, part := range p.Order.Parts() {
 		switch part {
 		case PartFill:
-			fillPath(cv, p)
+			r.fillPath(cv, p)
 		case PartStroke:
-			strokePath(cv, p)
+			r.strokePath(cv, p)
 		case PartMarkers:
 			if p.Markers != nil {
-				renderGroup(cv, p.Markers)
+				r.renderGroup(cv, p.Markers)
 			}
 		}
 	}
 }
 
-func fillPath(cv gfx.Canvas, p *Path) {
+func (r *renderer) fillPath(cv gfx.Canvas, p *Path) {
 	if p.Fill == nil || p.Fill.Opacity <= 0 {
 		return
 	}
@@ -200,19 +288,19 @@ func fillPath(cv gfx.Canvas, p *Path) {
 		data = data.Clone()
 		data.Rule = p.Fill.Rule
 	}
-	draw(cv, p.Fill.Paint, p.Fill.Opacity, func(paint gfx.Paint) { cv.Fill(data, paint) })
+	r.draw(cv, p.Fill.Paint, p.Fill.Opacity, func(paint gfx.Paint) { cv.Fill(data, paint) })
 }
 
-func strokePath(cv gfx.Canvas, p *Path) {
+func (r *renderer) strokePath(cv gfx.Canvas, p *Path) {
 	if p.Stroke == nil || p.Stroke.Opacity <= 0 {
 		return
 	}
-	draw(cv, p.Stroke.Paint, p.Stroke.Opacity, func(paint gfx.Paint) { cv.Stroke(p.Data, p.Stroke.StrokeStyle, paint) })
+	r.draw(cv, p.Stroke.Paint, p.Stroke.Opacity, func(paint gfx.Paint) { cv.Stroke(p.Data, p.Stroke.StrokeStyle, paint) })
 }
 
 // draw turns a Paint into a gfx paint for the current transform and
 // calls fn with it.
-func draw(cv gfx.Canvas, paint Paint, opacity float64, fn func(gfx.Paint)) {
+func (r *renderer) draw(cv gfx.Canvas, paint Paint, opacity float64, fn func(gfx.Paint)) {
 	switch pt := paint.(type) {
 	case Color:
 		fn(withOpacity(pt.Color, opacity))
@@ -246,7 +334,10 @@ func draw(cv gfx.Canvas, paint Paint, opacity float64, fn func(gfx.Paint)) {
 		// Elliptical: render the gradient into an image in device space
 		// and paint with it.
 		w, h := cv.Size()
-		img := gfx.NewSurface(w, h)
+		img := r.alloc(w, h)
+		if img == nil {
+			return
+		}
 		dev := cv.Transform()
 		img.SetTransform(t.Then(dev))
 		inv, ok := t.Then(dev).Invert()
@@ -261,7 +352,7 @@ func draw(cv gfx.Canvas, paint Paint, opacity float64, fn func(gfx.Paint)) {
 		}
 		fn(gfx.Pattern{Image: img, Transform: devInv})
 	case *Pattern:
-		tile, tm, ok := renderTile(cv, pt)
+		tile, tm, ok := r.renderTile(cv, pt)
 		if !ok {
 			return
 		}
@@ -292,7 +383,7 @@ func gfxStops(st []Stop, opacity float64) []gfx.Stop {
 
 // renderTile renders a pattern tile at device resolution and returns
 // it with the transform from tile pixels to user space.
-func renderTile(cv gfx.Canvas, pt *Pattern) (*gfx.Surface, gfx.Affine, bool) {
+func (r *renderer) renderTile(cv gfx.Canvas, pt *Pattern) (*gfx.Surface, gfx.Affine, bool) {
 	total := pt.Transform.Then(cv.Transform())
 	sx := math.Hypot(total.A, total.B)
 	sy := math.Hypot(total.C, total.D)
@@ -301,16 +392,23 @@ func renderTile(cv gfx.Canvas, pt *Pattern) (*gfx.Surface, gfx.Affine, bool) {
 	if tw <= 0 || th <= 0 || tw*th > 1<<26 {
 		return nil, gfx.Affine{}, false
 	}
+	key := effectKey{pt, total, tw, th}
+	if e, ok := r.tiles[key]; ok {
+		return e.s, e.tm, e.s != nil
+	}
 	kx, ky := float64(tw)/pt.Rect.W, float64(th)/pt.Rect.H
-	tile := gfx.NewSurface(tw, th)
-	tile.SetTransform(gfx.Translate(-pt.Rect.X, -pt.Rect.Y).Then(gfx.Scale(kx, ky)))
-	renderGroup(tile, pt.Root)
+	tile := r.alloc(tw, th)
 	tm := gfx.Scale(1/kx, 1/ky).Then(gfx.Translate(pt.Rect.X, pt.Rect.Y)).Then(pt.Transform)
-	return tile, tm, true
+	if tile != nil {
+		tile.SetTransform(gfx.Translate(-pt.Rect.X, -pt.Rect.Y).Then(gfx.Scale(kx, ky)))
+		r.renderGroup(tile, pt.Root)
+	}
+	r.tiles[key] = tileEntry{tile, tm}
+	return tile, tm, tile != nil
 }
 
 // renderImage draws an image node.
-func renderImage(cv gfx.Canvas, im *Image) {
+func (r *renderer) renderImage(cv gfx.Canvas, im *Image) {
 	cv.Save()
 	defer cv.Restore()
 	if !im.Clip.Empty() {
@@ -322,9 +420,13 @@ func renderImage(cv gfx.Canvas, im *Image) {
 		if im.SVG.Width > 0 && im.SVG.Height > 0 {
 			cv.Scale(im.View.W/im.SVG.Width, im.View.H/im.SVG.Height)
 		}
-		im.SVG.Render(cv)
+		r.renderGroup(cv, im.SVG.Root)
 	case im.Raster != nil:
-		src := gfx.FromImage(im.Raster)
+		src, ok := r.images[im]
+		if !ok {
+			src = gfx.FromImage(im.Raster)
+			r.images[im] = src
+		}
 		if !im.Pixelated {
 			cv.DrawImage(src, im.View)
 			break
@@ -335,7 +437,7 @@ func renderImage(cv gfx.Canvas, im *Image) {
 }
 
 // applyFilter runs a filter over a layer (filters are resolved later).
-func applyFilter(layer *gfx.Surface, f *Filter, m gfx.Affine) {}
+func (r *renderer) applyFilter(layer *gfx.Surface, f *Filter, m gfx.Affine) {}
 
 // srgbToLinear converts an sRGB channel in [0, 1] to linear light.
 func srgbToLinear(v float64) float64 {

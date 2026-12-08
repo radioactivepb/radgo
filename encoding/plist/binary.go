@@ -144,7 +144,8 @@ func (e *binEncoder) add(v any) (int, error) {
 	case float64:
 		b = binary.BigEndian.AppendUint64([]byte{0x23}, math.Float64bits(x))
 	case time.Time:
-		secs := x.Sub(appleEpoch).Seconds()
+		// Not x.Sub(appleEpoch): a Duration saturates 292 years away.
+		secs := float64(x.Unix()-appleEpoch.Unix()) + float64(x.Nanosecond())/1e9
 		b = binary.BigEndian.AppendUint64([]byte{0x33}, math.Float64bits(secs))
 	case []byte:
 		b = append(marker(nil, 0x40, len(x)), x...)
@@ -214,6 +215,7 @@ type binDecoder struct {
 	refSize  int
 	visiting []bool
 	budget   int // objects left to produce, against expansion attacks
+	bytes    int // data and string bytes left to copy: an array may name one large object many times
 }
 
 var errBinary = errors.New("plist: malformed binary property list")
@@ -232,7 +234,7 @@ func decodeBinary(data []byte) (any, error) {
 		tableOff < 8 || tableOff > uint64(len(data)-32) || numObjs > (uint64(len(data)-32)-tableOff)/uint64(offSize) {
 		return nil, errBinary
 	}
-	d := &binDecoder{data: data[:len(data)-32], refSize: refSize, visiting: make([]bool, numObjs), budget: min(64*len(data)+1024, 1<<22)}
+	d := &binDecoder{data: data[:len(data)-32], refSize: refSize, visiting: make([]bool, numObjs), budget: min(64*len(data)+1024, 1<<22), bytes: 16*len(data) + 1<<20}
 	d.offsets = make([]uint64, numObjs)
 	for i := range d.offsets {
 		p := tableOff + uint64(i*offSize)
@@ -352,7 +354,9 @@ func (d *binDecoder) object(ref uint64, depth int) (any, error) {
 				return nil, errBinary
 			}
 			whole, frac := math.Modf(secs)
-			return appleEpoch.Add(time.Duration(whole) * time.Second).Add(time.Duration(frac * 1e9)).UTC(), nil
+			// Not appleEpoch.Add: a Duration overflows 292 years from 2001,
+			// and NSDate.distantFuture is the year 4001.
+			return time.Unix(appleEpoch.Unix()+int64(whole), int64(frac*1e9)).UTC(), nil
 		}
 	case 0x40, 0x50, 0x60:
 		n, p2, err := d.length(low, p)
@@ -367,6 +371,9 @@ func (d *binDecoder) object(ref uint64, depth int) (any, error) {
 			return nil, errBinary
 		}
 		raw := d.data[p2 : p2+size]
+		if d.bytes -= len(raw); d.bytes < 0 {
+			return nil, errors.New("plist: too much data")
+		}
 		switch typ {
 		case 0x40:
 			return append([]byte{}, raw...), nil

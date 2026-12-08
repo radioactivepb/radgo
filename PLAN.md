@@ -690,14 +690,11 @@ app/instance + sys/dirs.EnsurePrivate (d39f221), sys/dbus fd passing (875d260).
 40 s fuzz runs clean: stun, mdns, ice, rtp, rtcp, cbor, plist, desktopentry.
 encoding/cbor hostile-input probes (huge lengths, depth, chunks, big maps) clean.
 
-Suspected, read but not yet proven with a test (encoding/plist/binary.go):
-- Expansion: the object budget counts objects, not bytes. An array of N refs
-  to one large data or string object copies it N times (100 KB blob x 100k
-  refs = 10 GB). Memoize strings per ref and charge data copies to a byte
-  budget.
-- Dates: `time.Duration(whole) * time.Second` overflows past about 292 years
-  from 2001, so NSDate.distantFuture (year 4001) decodes wrong. Use
-  time.Unix(epoch+whole, frac).
+encoding/plist/binary.go: both suspicions were proven and fixed by the
+remaining reviewer (2026-12-08): data and string copies are charged to a
+byte budget (20,000 references to one 100 KB blob used to decode to
+2 GB), and dates past 292 years from 2001 (NSDate.distantFuture) now
+round-trip.
 
 Not reviewed yet: net/stun, turn, mdns, ice, rtp, rtcp beyond fuzzing;
 encoding/desktopentry Exec quoting; sys/dbus client.go; net/websocket server

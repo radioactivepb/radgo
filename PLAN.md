@@ -694,11 +694,11 @@ dbus.Dial/DialSystem/DialAddr, which connect to local sockets.
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
 
-## Reviewer notes: MentorSoft sys packages (2026-12-08 4:56 PM CST, updated 5:20 PM CST)
+## Reviewer notes: MentorSoft sys packages (2026-12-08 4:56 PM CST, updated 5:15 PM CST)
 
 Branch `rv/mentorsoft-sys` (from main at 995dca6; not merged). An
 independent review returned "merge after fixes"; those fixes are the
-last four commits in the table (5:20 PM CST). Scope:
+515a6ea, 056ca21, 9ff0c4b and 1b4ad89 rows (5:15 PM CST). Scope:
 sys/serial, sys/win32, sys/portal, which MentorSoft depends on (see
 "Package usage"). sys/dbus and encoding/desktopentry were read only, not
 edited (a separate reviewer is merging dbus fixes). Checks run: gofmt;
@@ -714,7 +714,7 @@ checked by cross-compiled vet and the compiler's escape analysis
 | Sev | Commit | What |
 |---|---|---|
 | High | f5aa6ae | sys/win32: Proc.Call and hresultCall lacked `//go:uintptrescapes`, so every `uintptr(unsafe.Pointer(&x))` argument was a plain integer to the compiler: stack locals (RECT, MONITORINFO, WINDOWPLACEMENT, registry outputs) stayed on the stack across Find and the variadic call, and heap objects referenced only by the uintptr (CreateWindowEx's class and title, which Windows reads during the WM_NCCREATE callback into Go) could be collected. **Needs a real Windows run.** |
-| High | 21b911f | sys/serial (Windows): Read/Write gave the caller's buffer to overlapped ReadFile/WriteFile; escape analysis kept it on the caller's stack, which can move while the driver still uses it. Buffers are now heap-forced; `call()` marked uintptrescapes (DCB, COMMTIMEOUTS on the stack before); an abort from ResetOutputBuffer no longer reads as os.ErrClosed; COMMTIMEOUTS set at Open (Writes before the first Read used the previous program's timeouts); XonChar/XoffChar set to 0x11/0x13 (SetCommState fails when they are equal); a 0-byte Write no longer loops forever. **Needs a real Windows run.** |
+| High | 21b911f | sys/serial (Windows): Read/Write gave the caller's buffer to overlapped ReadFile/WriteFile; escape analysis kept it on the caller's stack, which can move while the driver still uses it. Buffers are now heap-forced; `call()` marked uintptrescapes (DCB, COMMTIMEOUTS on the stack before); an abort from ResetOutputBuffer no longer reads as os.ErrClosed (see 9ff0c4b); COMMTIMEOUTS set at Open (Writes before the first Read used the previous program's timeouts); XonChar/XoffChar set to 0x11/0x13 (SetCommState fails when they are equal); a 0-byte Write no longer loops forever. **Needs a real Windows run.** |
 | Medium | 5e6a3b6 | sys/serial (Windows): Drain used FlushFileBuffers, a synchronous call with no OVERLAPPED, on the overlapped handle; with a Read pending its completion is not safe, and Close waited behind it. Now polls ClearCommError's cbOutQue (as pyserial does) and returns os.ErrClosed once Close starts. **Needs a real Windows run.** |
 | Medium | 0a00705 | sys/serial: Read returned io.EOF wrapped with the port name at a hang-up (USB adapter unplugged on Linux), so `err == io.EOF` failed and io.Copy, io.ReadFull and bufio.Scanner saw an error. |
 | Medium | 1d338c4 | sys/portal: a context that ended during the method call (before the Request handle came back) left the dialog open; Close is now sent to the handle predicted from the token (Inhibit too). A Response not shaped (ua{sv}) read as success; replies without values panicked (vs[0]); file://host/path URIs became local paths. |
@@ -725,6 +725,7 @@ checked by cross-compiled vet and the compiler's escape analysis
 | Low | 27ae673 | sys/win32: ImmCompositionString indexed an empty buffer on a 1-byte size and ignored the second call's count; BrowseForFolder initialised COM on whatever thread it was on and never balanced it. **Needs a real Windows run.** |
 | Low-Med | 515a6ea | sys/serial (Windows): Drain had no limit; it now returns an error matching the new `ErrDrainStalled` once the output queue has not shrunk for 1 s (poll every 5 ms; Close ends it within one poll). An abort with the port still open, and ERROR_DEVICE_NOT_CONNECTED / ERROR_GEN_FAILURE / ERROR_BAD_COMMAND (what USB serial drivers report after removal), now match the new `ErrPortLost` (Errno wrapped too); a Close-caused abort is still os.ErrClosed. Read and Drain docs say what each platform returns when the adapter goes away. Stall rule tested on Linux (TestDrainWatch). **Needs a real Windows run.** |
 | Low | 056ca21 | sys/serial (Windows): rbuf/wbuf, which exist only to force the overlapped buffers onto the heap, carry a DO NOT REMOVE comment naming the bug; runtime.KeepAlive after each wait; TestEscapeAnchors (portable, source-anchored) fails if the stores, the KeepAlive calls or call()'s uintptrescapes go. KeepAlive alone would not move a buffer off the stack. |
+| Low | 9ff0c4b | sys/serial (Windows): a Write ended by ResetOutputBuffer (PURGE_TXABORT) would have matched ErrPortLost after 515a6ea; purges are counted and that Write gets an error that is neither ErrPortLost nor os.ErrClosed. **Needs a real Windows run.** |
 | Low | 1b4ad89 | sys/portal: TestInhibitClose covers release() and the ctx-ends-mid-call Close in Inhibit. |
 | Doc | 06ba308 | Doc comments on DLLError.Error/Unwrap, DialogError.Error, portal.ErrClosed. |
 

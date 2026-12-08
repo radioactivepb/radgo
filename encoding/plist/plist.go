@@ -1,0 +1,382 @@
+// Package plist reads and writes Apple property lists in the XML and
+// binary (bplist00) formats: Info.plist files in app bundles, launchd
+// job definitions, and preference files.
+//
+// Marshal and Unmarshal work like encoding/json's, with struct fields
+// named by a `plist:"Key"` tag (or the field name), ",omitempty", and
+// "-" to skip a field:
+//
+//	type Info struct {
+//		Name       string   `plist:"CFBundleName"`
+//		Identifier string   `plist:"CFBundleIdentifier"`
+//		Version    string   `plist:"CFBundleShortVersionString,omitempty"`
+//		Schemes    []string `plist:"-"`
+//	}
+//	b, err := plist.Marshal(Info{Name: "Example", Identifier: "org.example.App"}, plist.XML)
+//	var back Info
+//	format, err := plist.Unmarshal(b, &back)
+//
+// Values decoded into an interface (any) use these Go types: string,
+// int64 (uint64 for integers above MaxInt64), float64, bool, time.Time,
+// []byte, []any, map[string]any, and UID (binary property lists'
+// NSKeyedArchiver references).
+package plist
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"reflect"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Format is a property list encoding.
+type Format int
+
+const (
+	XML    Format = iota // <plist version="1.0">
+	Binary               // bplist00
+)
+
+func (f Format) String() string {
+	if f == Binary {
+		return "binary"
+	}
+	return "xml"
+}
+
+// UID is a binary property list UID, used by NSKeyedArchiver.
+type UID uint64
+
+// Marshaler is implemented by types that encode themselves as a value of
+// the types listed in the package doc.
+type Marshaler interface {
+	MarshalPlist() (any, error)
+}
+
+// Unmarshaler is implemented by types that decode themselves from a
+// generic value (see the package doc for its types).
+type Unmarshaler interface {
+	UnmarshalPlist(v any) error
+}
+
+// Marshal encodes v in the given format.
+func Marshal(v any, f Format) ([]byte, error) {
+	val, err := toValue(reflect.ValueOf(v))
+	if err != nil {
+		return nil, err
+	}
+	if val == nil {
+		return nil, errors.New("plist: cannot encode a nil value")
+	}
+	if f == Binary {
+		return encodeBinary(val)
+	}
+	return encodeXML(val)
+}
+
+// Unmarshal decodes a property list in either format into v, which must
+// be a non-nil pointer, and reports the format it found.
+func Unmarshal(data []byte, v any) (Format, error) {
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Pointer || rv.IsNil() {
+		return 0, errors.New("plist: Unmarshal needs a non-nil pointer")
+	}
+	var val any
+	var f Format
+	var err error
+	if bytes.HasPrefix(data, []byte("bplist00")) {
+		f = Binary
+		val, err = decodeBinary(data)
+	} else {
+		f = XML
+		val, err = decodeXML(data)
+	}
+	if err != nil {
+		return f, err
+	}
+	return f, assign(rv.Elem(), val, "")
+}
+
+var timeType = reflect.TypeOf(time.Time{})
+
+// toValue converts a Go value to the generic model.
+func toValue(rv reflect.Value) (any, error) {
+	if !rv.IsValid() {
+		return nil, nil
+	}
+	if rv.Type().Implements(reflect.TypeOf((*Marshaler)(nil)).Elem()) {
+		if rv.Kind() == reflect.Pointer && rv.IsNil() {
+			return nil, nil
+		}
+		v, err := rv.Interface().(Marshaler).MarshalPlist()
+		if err != nil {
+			return nil, err
+		}
+		return toValue(reflect.ValueOf(v))
+	}
+	switch rv.Kind() {
+	case reflect.Pointer, reflect.Interface:
+		if rv.IsNil() {
+			return nil, nil
+		}
+		return toValue(rv.Elem())
+	case reflect.String:
+		return rv.String(), nil
+	case reflect.Bool:
+		return rv.Bool(), nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return rv.Int(), nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		if rv.Type() == reflect.TypeOf(UID(0)) {
+			return UID(rv.Uint()), nil
+		}
+		u := rv.Uint()
+		if u <= 1<<63-1 {
+			return int64(u), nil
+		}
+		return u, nil
+	case reflect.Float32, reflect.Float64:
+		return rv.Float(), nil
+	case reflect.Slice, reflect.Array:
+		if rv.Type().Elem().Kind() == reflect.Uint8 {
+			if rv.Kind() == reflect.Slice {
+				return append([]byte{}, rv.Bytes()...), nil
+			}
+			b := make([]byte, rv.Len())
+			reflect.Copy(reflect.ValueOf(b), rv)
+			return b, nil
+		}
+		out := make([]any, 0, rv.Len())
+		for i := 0; i < rv.Len(); i++ {
+			e, err := toValue(rv.Index(i))
+			if err != nil {
+				return nil, err
+			}
+			if e == nil {
+				return nil, errors.New("plist: arrays cannot hold nil")
+			}
+			out = append(out, e)
+		}
+		return out, nil
+	case reflect.Map:
+		if rv.Type().Key().Kind() != reflect.String {
+			return nil, fmt.Errorf("plist: map keys must be strings, not %s", rv.Type().Key())
+		}
+		out := map[string]any{}
+		it := rv.MapRange()
+		for it.Next() {
+			e, err := toValue(it.Value())
+			if err != nil {
+				return nil, err
+			}
+			if e != nil {
+				out[it.Key().String()] = e
+			}
+		}
+		return out, nil
+	case reflect.Struct:
+		if rv.Type() == timeType {
+			return rv.Interface().(time.Time), nil
+		}
+		out := map[string]any{}
+		for _, f := range fieldsOf(rv.Type()) {
+			fv := rv.FieldByIndex(f.index)
+			if f.omitEmpty && fv.IsZero() {
+				continue
+			}
+			e, err := toValue(fv)
+			if err != nil {
+				return nil, err
+			}
+			if e != nil {
+				out[f.name] = e
+			}
+		}
+		return out, nil
+	}
+	return nil, fmt.Errorf("plist: cannot encode %s", rv.Type())
+}
+
+type field struct {
+	name      string
+	index     []int
+	omitEmpty bool
+}
+
+func fieldsOf(t reflect.Type) []field {
+	var out []field
+	for i := 0; i < t.NumField(); i++ {
+		sf := t.Field(i)
+		if !sf.IsExported() {
+			continue
+		}
+		tag := sf.Tag.Get("plist")
+		if tag == "-" {
+			continue
+		}
+		name, opts, _ := strings.Cut(tag, ",")
+		if sf.Anonymous && name == "" && sf.Type.Kind() == reflect.Struct {
+			for _, f := range fieldsOf(sf.Type) {
+				f.index = append([]int{i}, f.index...)
+				out = append(out, f)
+			}
+			continue
+		}
+		if name == "" {
+			name = sf.Name
+		}
+		out = append(out, field{name: name, index: []int{i}, omitEmpty: strings.Contains(","+opts+",", ",omitempty,")})
+	}
+	return out
+}
+
+// assign stores the generic value val in rv.
+func assign(rv reflect.Value, val any, path string) error {
+	if rv.CanAddr() {
+		if u, ok := rv.Addr().Interface().(Unmarshaler); ok {
+			return u.UnmarshalPlist(val)
+		}
+	}
+	bad := func() error {
+		return fmt.Errorf("plist: cannot store %T in %s (at %q)", val, rv.Type(), path)
+	}
+	switch rv.Kind() {
+	case reflect.Interface:
+		if rv.NumMethod() == 0 {
+			rv.Set(reflect.ValueOf(val))
+			return nil
+		}
+		return bad()
+	case reflect.Pointer:
+		if rv.IsNil() {
+			rv.Set(reflect.New(rv.Type().Elem()))
+		}
+		return assign(rv.Elem(), val, path)
+	case reflect.String:
+		s, ok := val.(string)
+		if !ok {
+			return bad()
+		}
+		rv.SetString(s)
+	case reflect.Bool:
+		b, ok := val.(bool)
+		if !ok {
+			return bad()
+		}
+		rv.SetBool(b)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		var n int64
+		switch x := val.(type) {
+		case int64:
+			n = x
+		case uint64:
+			return bad()
+		default:
+			return bad()
+		}
+		if rv.OverflowInt(n) {
+			return bad()
+		}
+		rv.SetInt(n)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		var n uint64
+		switch x := val.(type) {
+		case int64:
+			if x < 0 {
+				return bad()
+			}
+			n = uint64(x)
+		case uint64:
+			n = x
+		case UID:
+			n = uint64(x)
+		default:
+			return bad()
+		}
+		if rv.OverflowUint(n) {
+			return bad()
+		}
+		rv.SetUint(n)
+	case reflect.Float32, reflect.Float64:
+		switch x := val.(type) {
+		case float64:
+			rv.SetFloat(x)
+		case int64:
+			rv.SetFloat(float64(x))
+		default:
+			return bad()
+		}
+	case reflect.Slice:
+		if rv.Type().Elem().Kind() == reflect.Uint8 {
+			b, ok := val.([]byte)
+			if !ok {
+				return bad()
+			}
+			rv.SetBytes(append([]byte{}, b...))
+			return nil
+		}
+		arr, ok := val.([]any)
+		if !ok {
+			return bad()
+		}
+		s := reflect.MakeSlice(rv.Type(), len(arr), len(arr))
+		for i, e := range arr {
+			if err := assign(s.Index(i), e, fmt.Sprintf("%s[%d]", path, i)); err != nil {
+				return err
+			}
+		}
+		rv.Set(s)
+	case reflect.Map:
+		d, ok := val.(map[string]any)
+		if !ok || rv.Type().Key().Kind() != reflect.String {
+			return bad()
+		}
+		if rv.IsNil() {
+			rv.Set(reflect.MakeMap(rv.Type()))
+		}
+		for k, e := range d {
+			ev := reflect.New(rv.Type().Elem()).Elem()
+			if err := assign(ev, e, path+"/"+k); err != nil {
+				return err
+			}
+			rv.SetMapIndex(reflect.ValueOf(k).Convert(rv.Type().Key()), ev)
+		}
+	case reflect.Struct:
+		if rv.Type() == timeType {
+			t, ok := val.(time.Time)
+			if !ok {
+				return bad()
+			}
+			rv.Set(reflect.ValueOf(t))
+			return nil
+		}
+		d, ok := val.(map[string]any)
+		if !ok {
+			return bad()
+		}
+		for _, f := range fieldsOf(rv.Type()) {
+			e, ok := d[f.name]
+			if !ok {
+				continue
+			}
+			if err := assign(rv.FieldByIndex(f.index), e, path+"/"+f.name); err != nil {
+				return err
+			}
+		}
+	default:
+		return bad()
+	}
+	return nil
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}

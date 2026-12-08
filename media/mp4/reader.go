@@ -1,0 +1,1024 @@
+package mp4
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"sort"
+	"time"
+
+	"git.radon.win/radon/radlib-go/media"
+)
+
+// Limits on what the reader loads into memory.
+const (
+	maxMoov    = 256 << 20
+	maxMoof    = 64 << 20
+	maxSample  = 256 << 20
+	maxSamples = 1 << 26 // per track
+)
+
+// Reader demultiplexes an MP4 file.
+type Reader struct {
+	r        io.Reader
+	rs       io.ReadSeeker
+	pos      int64 // stream position (for non-seekable input)
+	size     int64 // file size, -1 if unknown
+	Brand    string   // major brand from ftyp
+	Brands   []string // compatible brands
+	tracks   []media.Track
+	ti       []*trackState
+	byID     map[uint32]*trackState
+	movieTS  uint32
+
+	fragmented bool
+	samples    []sampleRef // file-order queue (progressive files and loaded fragments)
+	next       int
+	scanPos    int64 // next top-level box to scan (fragmented)
+	scanDone   bool
+	moofStart  int64
+	pending    []sampleRef // streaming: samples of the current fragment
+}
+
+type trackState struct {
+	id        uint32
+	idx       int
+	timescale uint32
+	shift     int64 // edit list media_time subtracted from timestamps (video)
+	dtsShift  int64 // subtracted from decode times so they never pass presentation times (negative composition offsets)
+	dtsFixed  bool
+	samples   []sample
+	// trex defaults
+	defDesc, defDur, defSize, defFlags uint32
+	fragDTS                            int64 // decode time at the end of the last fragment
+	codec                              string
+}
+
+type sample struct {
+	off      int64
+	size     uint32
+	dts      int64
+	cts      int32
+	dur      uint32
+	key      bool
+}
+
+type sampleRef struct {
+	t *trackState
+	i int // index in t.samples
+}
+
+// NewReader parses the file's moov (and, if the file is fragmented, its
+// first fragment). With an io.ReadSeeker the moov may follow the mdat
+// and Seek works; with a plain io.Reader the file must be fragmented or
+// have its moov first.
+func NewReader(r io.Reader) (*Reader, error) {
+	rd := &Reader{r: r, size: -1, byID: map[uint32]*trackState{}}
+	if rs, ok := r.(io.ReadSeeker); ok {
+		if cur, err := rs.Seek(0, io.SeekCurrent); err == nil && cur == 0 {
+			rd.rs = rs
+			if end, err := rs.Seek(0, io.SeekEnd); err == nil {
+				rd.size = end
+			}
+			rs.Seek(0, io.SeekStart)
+		}
+	}
+	var mdat []box
+	off := int64(0)
+	haveMoov := false
+	for !haveMoov || (rd.rs != nil && !rd.fragmented && len(mdat) == 0) {
+		b, err := rd.header(off)
+		if err != nil {
+			if err == io.EOF && haveMoov {
+				break
+			}
+			if err == io.EOF {
+				return nil, errors.New("mp4: no moov box")
+			}
+			return nil, fmt.Errorf("mp4: %w", err)
+		}
+		switch b.typ {
+		case "ftyp":
+			p, err := rd.payload(b, 4096)
+			if err != nil {
+				return nil, err
+			}
+			if len(p) >= 8 {
+				rd.Brand = string(p[:4])
+				for i := 8; i+4 <= len(p); i += 4 {
+					rd.Brands = append(rd.Brands, string(p[i:i+4]))
+				}
+			}
+		case "moov":
+			p, err := rd.payload(b, maxMoov)
+			if err != nil {
+				return nil, err
+			}
+			if err := rd.parseMoov(p); err != nil {
+				return nil, err
+			}
+			haveMoov = true
+		case "moof":
+			if !haveMoov {
+				return nil, errors.New("mp4: moof before moov")
+			}
+			rd.fragmented = true
+			if rd.rs == nil {
+				// Streaming: keep the moof for ReadPacket.
+				rd.scanPos = b.start
+				rd.moofStart = b.start
+				if err := rd.streamMoof(b); err != nil {
+					return nil, err
+				}
+				return rd, nil
+			}
+		case "mdat":
+			mdat = append(mdat, b)
+			if rd.rs == nil && !haveMoov {
+				return nil, errors.New("mp4: moov after mdat needs an io.ReadSeeker")
+			}
+		}
+		if b.size < 0 {
+			break
+		}
+		if b.typ != "moov" && b.typ != "ftyp" || rd.rs == nil {
+			if err := rd.skipTo(b.data + b.size); err != nil && !(haveMoov && err == io.ErrUnexpectedEOF) {
+				return nil, err
+			}
+		}
+		off = b.data + b.size
+		if haveMoov && rd.rs == nil {
+			rd.scanPos = off
+			break
+		}
+	}
+	if !haveMoov {
+		return nil, errors.New("mp4: no moov box")
+	}
+	if rd.rs != nil {
+		// Look for fragments after the moov.
+		rd.scanPos = 0
+		if err := rd.loadAllFragments(); err != nil {
+			return nil, err
+		}
+	}
+	rd.buildOrder()
+	return rd, nil
+}
+
+// header reads the box header at off.
+func (rd *Reader) header(off int64) (box, error) {
+	if rd.rs != nil {
+		if rd.size >= 0 && off >= rd.size {
+			return box{}, io.EOF
+		}
+		if _, err := rd.rs.Seek(off, io.SeekStart); err != nil {
+			return box{}, err
+		}
+		b, err := readBoxHeader(rd.rs, off)
+		if err == nil && b.size < 0 && rd.size >= 0 {
+			b.size = rd.size - b.data
+		}
+		return b, err
+	}
+	if off != rd.pos {
+		if err := rd.skipTo(off); err != nil {
+			return box{}, err
+		}
+	}
+	cr := &countReader{r: rd.r}
+	b, err := readBoxHeader(cr, off)
+	rd.pos += cr.n
+	return b, err
+}
+
+type countReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+func (rd *Reader) skipTo(off int64) error {
+	if rd.rs != nil {
+		_, err := rd.rs.Seek(off, io.SeekStart)
+		return err
+	}
+	if off < rd.pos {
+		return errors.New("mp4: cannot go back in a stream")
+	}
+	n, err := io.CopyN(io.Discard, rd.r, off-rd.pos)
+	rd.pos += n
+	if err == io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
+
+// payload reads a box's payload (the reader is positioned at b.data).
+func (rd *Reader) payload(b box, limit int64) ([]byte, error) {
+	if b.size < 0 || b.size > limit {
+		return nil, ErrTooLarge
+	}
+	if rd.size >= 0 && b.data+b.size > rd.size {
+		return nil, io.ErrUnexpectedEOF
+	}
+	if rd.rs != nil {
+		if _, err := rd.rs.Seek(b.data, io.SeekStart); err != nil {
+			return nil, err
+		}
+	}
+	const chunk = 1 << 20
+	p := make([]byte, 0, min(b.size, chunk))
+	for int64(len(p)) < b.size {
+		n := int(min(b.size-int64(len(p)), chunk))
+		p = append(p, make([]byte, n)...)
+		m, err := io.ReadFull(rd.r, p[len(p)-n:])
+		rd.pos += int64(m)
+		if err != nil {
+			return nil, unexpected(err)
+		}
+	}
+	return p, nil
+}
+
+// Tracks returns the tracks, in moov order. Timestamps are in each
+// track's media timescale. For audio, CodecDelay holds the edit list's
+// start offset (encoder priming) in samples and timestamps are not
+// shifted; for video the edit list's offset is subtracted, so the first
+// shown frame is at time 0.
+func (rd *Reader) Tracks() []media.Track { return rd.tracks }
+
+func (rd *Reader) parseMoov(p []byte) error {
+	cs, err := children(p)
+	if err != nil && len(cs) == 0 {
+		return err
+	}
+	if mv := find(cs, "mvhd"); mv != nil {
+		r := bits{b: mv}
+		v, _ := r.fullBox()
+		if v == 1 {
+			r.skip(16)
+		} else {
+			r.skip(8)
+		}
+		rd.movieTS = r.u32()
+	}
+	var trex = map[uint32][4]uint32{}
+	if mvex := find(cs, "mvex"); mvex != nil {
+		rd.fragmented = true
+		ms, _ := children(mvex)
+		for _, m := range ms {
+			if m.typ != "trex" {
+				continue
+			}
+			r := bits{b: m.data}
+			r.fullBox()
+			id := r.u32()
+			trex[id] = [4]uint32{r.u32(), r.u32(), r.u32(), r.u32()}
+		}
+	}
+	for _, c := range cs {
+		if c.typ != "trak" {
+			continue
+		}
+		t, ts, err := rd.parseTrak(c.data)
+		if err != nil {
+			return err
+		}
+		if t == nil || rd.byID[ts.id] != nil {
+			continue
+		}
+		if d, ok := trex[ts.id]; ok {
+			ts.defDesc, ts.defDur, ts.defSize, ts.defFlags = d[0], d[1], d[2], d[3]
+		}
+		ts.idx = len(rd.tracks)
+		rd.tracks = append(rd.tracks, *t)
+		rd.ti = append(rd.ti, ts)
+		rd.byID[ts.id] = ts
+	}
+	if len(rd.tracks) == 0 {
+		return errors.New("mp4: no tracks")
+	}
+	return nil
+}
+
+func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
+	cs, _ := children(p)
+	t := &media.Track{Default: true}
+	ts := &trackState{}
+	if tk := find(cs, "tkhd"); tk != nil {
+		r := bits{b: tk}
+		v, flags := r.fullBox()
+		if v == 1 {
+			r.skip(16)
+		} else {
+			r.skip(8)
+		}
+		ts.id = r.u32()
+		r.skip(4)
+		if v == 1 {
+			r.skip(8)
+		} else {
+			r.skip(4)
+		}
+		r.skip(16)
+		var m [9]int32
+		for i := range m {
+			m[i] = int32(r.u32())
+		}
+		t.Rotation = rotation(m)
+		_ = flags
+	}
+	if ts.id == 0 {
+		return nil, nil, nil
+	}
+	t.ID = int(ts.id & 0x7fffffff)
+	mdia := find(cs, "mdia")
+	if mdia == nil {
+		return nil, nil, nil
+	}
+	ms, _ := children(mdia)
+	if md := find(ms, "mdhd"); md != nil {
+		r := bits{b: md}
+		v, _ := r.fullBox()
+		var dur uint64
+		if v == 1 {
+			r.skip(16)
+			ts.timescale = r.u32()
+			dur = r.u64()
+		} else {
+			r.skip(8)
+			ts.timescale = r.u32()
+			dur = uint64(r.u32())
+		}
+		if dur != 0xffffffff && dur < 1<<62 {
+			t.Duration = int64(dur)
+		}
+		lang := r.u16()
+		if lang != 0 && lang != 0x7fff {
+			t.Language = string([]byte{byte(lang>>10&31) + 0x60, byte(lang>>5&31) + 0x60, byte(lang&31) + 0x60})
+		}
+	}
+	if ts.timescale == 0 {
+		return nil, nil, ErrFormat
+	}
+	t.Timescale = int64(ts.timescale)
+	if hd := find(ms, "hdlr"); len(hd) >= 12 {
+		switch string(hd[8:12]) {
+		case "vide":
+			t.Kind = media.KindVideo
+		case "soun":
+			t.Kind = media.KindAudio
+		case "text", "sbtl", "subt", "clcp":
+			t.Kind = media.KindSubtitle
+		default:
+			t.Kind = media.KindData
+		}
+		if len(hd) > 24 {
+			name := hd[24:]
+			for i, c := range name {
+				if c == 0 {
+					name = name[:i]
+					break
+				}
+			}
+			t.Name = string(name)
+		}
+	}
+	minf := find(ms, "minf")
+	is, _ := children(minf)
+	stbl := find(is, "stbl")
+	ss, _ := children(stbl)
+	if sd := find(ss, "stsd"); sd != nil {
+		if err := parseStsd(t, sd); err != nil {
+			return nil, nil, err
+		}
+	} else {
+		return nil, nil, nil
+	}
+	ts.codec = t.Codec
+	if err := ts.parseStbl(ss, rd.sampleLimit()); err != nil {
+		return nil, nil, err
+	}
+	// Edit list.
+	if edts := find(cs, "edts"); edts != nil {
+		es, _ := children(edts)
+		if el := find(es, "elst"); el != nil {
+			rd.applyEdits(t, ts, el)
+		}
+	}
+	if t.Kind == media.KindVideo && len(ts.samples) > 1 && t.Duration > 0 {
+		t.FrameRate = float64(len(ts.samples)) * float64(ts.timescale) / float64(t.Duration)
+	}
+	return t, ts, nil
+}
+
+// rotation derives a clockwise rotation from a tkhd matrix.
+func rotation(m [9]int32) int {
+	a, b, c, d := m[0], m[1], m[3], m[4]
+	switch {
+	case a == 0 && b > 0 && c < 0 && d == 0:
+		return 90
+	case a < 0 && b == 0 && c == 0 && d < 0:
+		return 180
+	case a == 0 && b < 0 && c > 0 && d == 0:
+		return 270
+	}
+	return 0
+}
+
+func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
+	r := bits{b: el}
+	v, _ := r.fullBox()
+	n := r.u32()
+	var total int64
+	start := int64(-1)
+	for i := uint32(0); i < n && !r.err && i < 1<<16; i++ {
+		var segDur uint64
+		var mt int64
+		if v == 1 {
+			segDur, mt = r.u64(), int64(r.u64())
+		} else {
+			segDur, mt = uint64(r.u32()), int64(int32(r.u32()))
+		}
+		r.u32() // rate
+		if mt == -1 {
+			continue // empty edit (delay): ignored
+		}
+		if start < 0 {
+			start = mt
+		}
+		if segDur < 1<<62 {
+			total += int64(segDur)
+		}
+	}
+	if start > 0 {
+		if t.Kind == media.KindAudio {
+			t.CodecDelay = start * int64(max(t.SampleRate, 1)) / int64(ts.timescale)
+			if t.SampleRate == 0 {
+				t.CodecDelay = start
+			}
+		} else {
+			ts.shift = start
+		}
+	}
+	if total > 0 && rd.movieTS > 0 {
+		t.Duration = total * int64(ts.timescale) / int64(rd.movieTS)
+	} else if start > 0 && t.Duration > start {
+		t.Duration -= start
+	}
+}
+
+// parseStbl expands the sample tables.
+func (ts *trackState) parseStbl(ss []child, limit int) error {
+	// Sample sizes.
+	var sizes []uint32
+	var fixed uint32
+	count := 0
+	if sz := find(ss, "stsz"); sz != nil {
+		r := bits{b: sz}
+		r.fullBox()
+		fixed = r.u32()
+		count = int(r.u32())
+		if count > maxSamples || count < 0 {
+			return ErrTooLarge
+		}
+		if fixed > 0 && count > limit {
+			count = limit // more samples than bytes in the file
+		}
+		if fixed == 0 {
+			if r.left() < 4*count {
+				return ErrFormat
+			}
+			sizes = make([]uint32, count)
+			for i := range sizes {
+				sizes[i] = r.u32()
+			}
+		}
+	} else if sz := find(ss, "stz2"); sz != nil {
+		r := bits{b: sz}
+		r.fullBox()
+		field := r.u32() & 0xff
+		count = int(r.u32())
+		if count > maxSamples || (field != 4 && field != 8 && field != 16) || r.left()*8 < count*int(field) {
+			return ErrFormat
+		}
+		sizes = make([]uint32, count)
+		for i := range sizes {
+			switch field {
+			case 4:
+				b := r.b[r.off+i/2]
+				if i%2 == 0 {
+					sizes[i] = uint32(b >> 4)
+				} else {
+					sizes[i] = uint32(b & 15)
+				}
+			case 8:
+				sizes[i] = uint32(r.b[r.off+i])
+			case 16:
+				sizes[i] = uint32(r.b[r.off+2*i])<<8 | uint32(r.b[r.off+2*i+1])
+			}
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	ts.samples = make([]sample, count)
+	for i := range ts.samples {
+		if sizes != nil {
+			ts.samples[i].size = sizes[i]
+		} else {
+			ts.samples[i].size = fixed
+		}
+		ts.samples[i].key = true
+	}
+	// Chunk offsets.
+	var chunks []int64
+	if co := find(ss, "stco"); co != nil {
+		r := bits{b: co}
+		r.fullBox()
+		n := int(r.u32())
+		if n > r.left()/4 {
+			return ErrFormat
+		}
+		chunks = make([]int64, n)
+		for i := range chunks {
+			chunks[i] = int64(r.u32())
+		}
+	} else if co := find(ss, "co64"); co != nil {
+		r := bits{b: co}
+		r.fullBox()
+		n := int(r.u32())
+		if n > r.left()/8 {
+			return ErrFormat
+		}
+		chunks = make([]int64, n)
+		for i := range chunks {
+			chunks[i] = int64(r.u64() & (1<<62 - 1))
+		}
+	}
+	// Sample to chunk.
+	sc := find(ss, "stsc")
+	if sc == nil || len(chunks) == 0 {
+		return ErrFormat
+	}
+	r := bits{b: sc}
+	r.fullBox()
+	n := int(r.u32())
+	if n > r.left()/12 {
+		return ErrFormat
+	}
+	type run struct{ first, per uint32 }
+	runs := make([]run, n)
+	for i := range runs {
+		runs[i] = run{r.u32(), r.u32()}
+		r.u32()
+	}
+	si := 0
+	for ri, ru := range runs {
+		if ru.first == 0 {
+			return ErrFormat
+		}
+		last := uint32(len(chunks))
+		if ri+1 < len(runs) {
+			last = runs[ri+1].first - 1
+			if last > uint32(len(chunks)) {
+				last = uint32(len(chunks))
+			}
+		}
+		for c := ru.first; c <= last && si < count; c++ {
+			off := chunks[c-1]
+			for k := uint32(0); k < ru.per && si < count; k++ {
+				ts.samples[si].off = off
+				off += int64(ts.samples[si].size)
+				si++
+			}
+		}
+	}
+	if si < count {
+		ts.samples = ts.samples[:si] // tables disagree: keep what has an offset
+		count = si
+	}
+	// Decode times.
+	if st := find(ss, "stts"); st != nil {
+		r := bits{b: st}
+		r.fullBox()
+		n := int(r.u32())
+		var dts int64
+		i := 0
+		for e := 0; e < n && i < count && !r.err; e++ {
+			c, d := r.u32(), r.u32()
+			for k := uint32(0); k < c && i < count; k++ {
+				ts.samples[i].dts = dts
+				ts.samples[i].dur = d
+				dts += int64(d)
+				i++
+			}
+		}
+		for ; i < count; i++ {
+			ts.samples[i].dts = dts
+		}
+	}
+	// Composition offsets.
+	if ct := find(ss, "ctts"); ct != nil {
+		r := bits{b: ct}
+		r.fullBox()
+		n := int(r.u32())
+		i := 0
+		for e := 0; e < n && i < count && !r.err; e++ {
+			c, o := r.u32(), int32(r.u32())
+			for k := uint32(0); k < c && i < count; k++ {
+				ts.samples[i].cts = o
+				i++
+			}
+		}
+	}
+	// Sync samples.
+	if sy := find(ss, "stss"); sy != nil {
+		for i := range ts.samples {
+			ts.samples[i].key = false
+		}
+		r := bits{b: sy}
+		r.fullBox()
+		n := int(r.u32())
+		for e := 0; e < n && !r.err; e++ {
+			if k := int(r.u32()); k >= 1 && k <= count {
+				ts.samples[k-1].key = true
+			}
+		}
+	}
+	return nil
+}
+
+// sampleLimit bounds sample counts that no table backs: every sample
+// has at least one byte in the file.
+func (rd *Reader) sampleLimit() int {
+	if rd.size >= 0 {
+		return int(min(rd.size, maxSamples))
+	}
+	return 1 << 22
+}
+
+// loadAllFragments parses every moof of a seekable fragmented file.
+func (rd *Reader) loadAllFragments() error {
+	off := int64(0)
+	for {
+		b, err := rd.header(off)
+		if err != nil {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				return nil
+			}
+			return err
+		}
+		if b.typ == "moof" {
+			p, err := rd.payload(b, maxMoof)
+			if err != nil {
+				if err == io.ErrUnexpectedEOF {
+					return nil
+				}
+				return err
+			}
+			if err := rd.parseMoof(p, b.start, nil); err != nil {
+				return err
+			}
+			rd.fragmented = true
+		}
+		if b.size < 0 {
+			return nil
+		}
+		off = b.data + b.size
+	}
+}
+
+// parseMoof adds the samples of one movie fragment. If added is not nil,
+// references to the new samples are appended to it.
+func (rd *Reader) parseMoof(p []byte, moofStart int64, added *[]sampleRef) error {
+	cs, _ := children(p)
+	for _, c := range cs {
+		if c.typ != "traf" {
+			continue
+		}
+		tcs, _ := children(c.data)
+		th := find(tcs, "tfhd")
+		if th == nil {
+			continue
+		}
+		r := bits{b: th}
+		_, fl := r.fullBox()
+		ts := rd.byID[r.u32()]
+		if ts == nil {
+			continue
+		}
+		base := moofStart
+		if fl&1 != 0 {
+			base = int64(r.u64() & (1<<62 - 1))
+		}
+		desc, dur, size, flags := ts.defDesc, ts.defDur, ts.defSize, ts.defFlags
+		_ = desc
+		if fl&2 != 0 {
+			r.u32()
+		}
+		if fl&8 != 0 {
+			dur = r.u32()
+		}
+		if fl&0x10 != 0 {
+			size = r.u32()
+		}
+		if fl&0x20 != 0 {
+			flags = r.u32()
+		}
+		if fl&0x20000 != 0 {
+			base = moofStart
+		}
+		if td := find(tcs, "tfdt"); td != nil {
+			r := bits{b: td}
+			v, _ := r.fullBox()
+			if v == 1 {
+				ts.fragDTS = int64(r.u64() & (1<<62 - 1))
+			} else {
+				ts.fragDTS = int64(r.u32())
+			}
+		}
+		dataOff := base
+		for _, tc := range tcs {
+			if tc.typ != "trun" {
+				continue
+			}
+			r := bits{b: tc.data}
+			v, tf := r.fullBox()
+			n := int(r.u32())
+			if len(ts.samples)+n > maxSamples {
+				return ErrTooLarge
+			}
+			if tf&1 != 0 {
+				dataOff = base + int64(int32(r.u32()))
+			}
+			first := flags
+			hasFirst := tf&4 != 0
+			if hasFirst {
+				first = r.u32()
+			}
+			per := 0
+			for _, bit := range []uint32{0x100, 0x200, 0x400, 0x800} {
+				if tf&bit != 0 {
+					per += 4
+				}
+			}
+			if n < 0 || (per > 0 && n > r.left()/per) || (per == 0 && n > rd.sampleLimit()) {
+				return ErrFormat
+			}
+			for i := 0; i < n; i++ {
+				s := sample{dur: dur, size: size}
+				sf := flags
+				if i == 0 && hasFirst {
+					sf = first
+				}
+				if tf&0x100 != 0 {
+					s.dur = r.u32()
+				}
+				if tf&0x200 != 0 {
+					s.size = r.u32()
+				}
+				if tf&0x400 != 0 {
+					sf = r.u32()
+				}
+				if tf&0x800 != 0 {
+					if v == 0 {
+						s.cts = int32(r.u32() & 0x7fffffff)
+						if c := r.b[r.off-4]; c&0x80 != 0 { // some writers use signed offsets with version 0
+							s.cts = int32(uint32(r.b[r.off-4])<<24 | uint32(r.b[r.off-3])<<16 | uint32(r.b[r.off-2])<<8 | uint32(r.b[r.off-1]))
+						}
+					} else {
+						s.cts = int32(r.u32())
+					}
+				}
+				if r.err {
+					return ErrFormat
+				}
+				s.key = sf&0x10000 == 0 && (sf>>24&3 != 1)
+				if ts.codec != "" && rd.tracks[ts.idx].Kind == media.KindAudio {
+					s.key = true
+				}
+				s.off = dataOff
+				s.dts = ts.fragDTS
+				dataOff += int64(s.size)
+				ts.fragDTS += int64(s.dur)
+				ts.samples = append(ts.samples, s)
+				if added != nil {
+					*added = append(*added, sampleRef{ts, len(ts.samples) - 1})
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// buildOrder sorts every sample by file offset.
+func (rd *Reader) buildOrder() {
+	n := 0
+	for _, ts := range rd.ti {
+		n += len(ts.samples)
+	}
+	rd.samples = make([]sampleRef, 0, n)
+	for _, ts := range rd.ti {
+		for i := range ts.samples {
+			rd.samples = append(rd.samples, sampleRef{ts, i})
+		}
+	}
+	sort.SliceStable(rd.samples, func(i, j int) bool {
+		a, b := rd.samples[i], rd.samples[j]
+		return a.t.samples[a.i].off < b.t.samples[b.i].off
+	})
+	rd.next = 0
+}
+
+// ReadPacket returns the next sample in file order.
+func (rd *Reader) ReadPacket() (media.Packet, error) {
+	if rd.rs == nil {
+		return rd.readStream()
+	}
+	for rd.next < len(rd.samples) {
+		ref := rd.samples[rd.next]
+		rd.next++
+		s := ref.t.samples[ref.i]
+		if s.size > maxSample {
+			return media.Packet{}, ErrTooLarge
+		}
+		if rd.size >= 0 && s.off+int64(s.size) > rd.size {
+			return media.Packet{}, io.EOF // truncated file
+		}
+		data := make([]byte, s.size)
+		if _, err := rd.rs.Seek(s.off, io.SeekStart); err != nil {
+			return media.Packet{}, err
+		}
+		if _, err := io.ReadFull(rd.rs, data); err != nil {
+			return media.Packet{}, unexpected(err)
+		}
+		return rd.packet(ref.t, s, data), nil
+	}
+	return media.Packet{}, io.EOF
+}
+
+func (rd *Reader) packet(ts *trackState, s sample, data []byte) media.Packet {
+	if !ts.dtsFixed {
+		ts.dtsFixed = true
+		for _, x := range ts.samples {
+			ts.dtsShift = max(ts.dtsShift, -int64(x.cts))
+		}
+	}
+	return media.Packet{
+		Track:    rd.tracks[ts.idx].ID,
+		DTS:      s.dts - ts.shift - ts.dtsShift,
+		PTS:      s.dts + int64(s.cts) - ts.shift,
+		Duration: int64(s.dur),
+		Key:      s.key,
+		Data:     data,
+		Pos:      s.off,
+	}
+}
+
+// readStream reads fragments from a non-seekable input.
+func (rd *Reader) readStream() (media.Packet, error) {
+	for {
+		if len(rd.pending) > 0 {
+			ref := rd.pending[0]
+			s := ref.t.samples[ref.i]
+			if s.off < rd.pos {
+				rd.pending = rd.pending[1:]
+				continue // overlapping or backwards data: skip
+			}
+			if err := rd.skipTo(s.off); err != nil {
+				return media.Packet{}, eofOK(err)
+			}
+			if s.size > maxSample {
+				return media.Packet{}, ErrTooLarge
+			}
+			data := make([]byte, s.size)
+			n, err := io.ReadFull(rd.r, data)
+			rd.pos += int64(n)
+			if err != nil {
+				return media.Packet{}, eofOK(unexpected(err))
+			}
+			rd.pending = rd.pending[1:]
+			ref.t.samples[ref.i] = sample{} // release
+			return rd.packet(ref.t, s, data), nil
+		}
+		if rd.scanDone {
+			return media.Packet{}, io.EOF
+		}
+		// Find the next moof.
+		b, err := rd.header(max(rd.scanPos, rd.pos))
+		if err != nil {
+			rd.scanDone = true
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				return media.Packet{}, io.EOF
+			}
+			return media.Packet{}, err
+		}
+		if b.typ == "moof" {
+			if err := rd.streamMoof(b); err != nil {
+				return media.Packet{}, err
+			}
+			continue
+		}
+		if b.size < 0 {
+			rd.scanDone = true
+			continue
+		}
+		rd.scanPos = b.data + b.size
+	}
+}
+
+func (rd *Reader) streamMoof(b box) error {
+	p, err := rd.payload(b, maxMoof)
+	if err != nil {
+		return err
+	}
+	rd.scanPos = b.data + b.size
+	var added []sampleRef
+	// Drop samples already returned so memory stays flat.
+	for _, ts := range rd.ti {
+		ts.samples = ts.samples[:0]
+	}
+	if err := rd.parseMoof(p, b.start, &added); err != nil {
+		return err
+	}
+	sort.SliceStable(added, func(i, j int) bool {
+		return added[i].t.samples[added[i].i].off < added[j].t.samples[added[j].i].off
+	})
+	rd.pending = added
+	// The next box scan starts after the data the fragment refers to.
+	for _, a := range added {
+		s := a.t.samples[a.i]
+		if e := s.off + int64(s.size); e > rd.scanPos {
+			rd.scanPos = e
+		}
+	}
+	return nil
+}
+
+func eofOK(err error) error {
+	if err == io.ErrUnexpectedEOF {
+		return io.EOF
+	}
+	return err
+}
+
+// Seek moves to the last sync sample at or before t on the given track
+// (0: the first video track, else the first track). For audio t is
+// presentation time, so the edit list offset is added. The next packet
+// is that sample; packets of other tracks stored after it follow.
+func (rd *Reader) Seek(track int, t time.Duration) error {
+	if rd.rs == nil {
+		return errors.New("mp4: Seek needs an io.ReadSeeker")
+	}
+	var ts *trackState
+	for _, x := range rd.ti {
+		tr := rd.tracks[x.idx]
+		if (track == 0 && tr.Kind == media.KindVideo) || tr.ID == track {
+			ts = x
+			break
+		}
+	}
+	if ts == nil && track == 0 && len(rd.ti) > 0 {
+		ts = rd.ti[0]
+	}
+	if ts == nil {
+		return errors.New("mp4: no such track")
+	}
+	tr := rd.tracks[ts.idx]
+	t -= time.Duration(tr.SeekPreroll)
+	if t < 0 {
+		t = 0
+	}
+	target := media.FromDuration(t, int64(ts.timescale)) + ts.shift
+	if tr.Kind == media.KindAudio && tr.SampleRate > 0 {
+		target += tr.CodecDelay * int64(ts.timescale) / int64(tr.SampleRate)
+	}
+	best := -1
+	for i, s := range ts.samples {
+		pts := s.dts + int64(s.cts)
+		if s.key && pts <= target {
+			best = i
+		}
+		if s.dts > target && best >= 0 {
+			break
+		}
+	}
+	if best < 0 {
+		best = 0
+	}
+	for i, ref := range rd.samples {
+		if ref.t == ts && ref.i == best {
+			rd.next = i
+			return nil
+		}
+	}
+	rd.next = len(rd.samples)
+	return nil
+}

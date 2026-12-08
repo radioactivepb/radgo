@@ -11,7 +11,9 @@
 //
 // Hostile input is bounded: nesting depth, alias expansion ("billion
 // laughs") and recursive aliases return errors instead of exhausting memory
-// or the stack. Duplicate mapping keys are an error. Tags beginning with
+// or the stack. The nodes visited through aliases and merge keys may total
+// at most 50 times the document's own node count (at least 100,000, at most
+// 20 million); documents with few or no aliases are not limited otherwise. Duplicate mapping keys are an error. Tags beginning with
 // "!!" in the local namespace (a local tag written "!%21x") are not
 // supported.
 //

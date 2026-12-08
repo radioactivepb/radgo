@@ -365,13 +365,101 @@ func TestAliasBomb(t *testing.T) {
 	for i := 1; i < 10; i++ {
 		fmt.Fprintf(&b, "a%d: &a%d [*a%d,*a%d,*a%d,*a%d,*a%d,*a%d,*a%d,*a%d,*a%d]\n", i, i, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1)
 	}
+	checkBombRejected(t, b.String())
+}
+
+// TestAliasBombMerge nests merge keys: each level merges the previous one
+// nine times.
+func TestAliasBombMerge(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("m0: &m0 {a: 1}\n")
+	for i := 1; i < 10; i++ {
+		fmt.Fprintf(&b, "m%d: &m%d {<<: [*m%d,*m%d,*m%d,*m%d,*m%d,*m%d,*m%d,*m%d,*m%d], k%d: 1}\n", i, i, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i-1, i)
+	}
+	checkBombRejected(t, b.String())
+	var v any
+	if err := Unmarshal([]byte(b.String()), &v); err == nil {
+		t.Error("merge bomb accepted into any")
+	}
+}
+
+// checkBombRejected asserts the error and that the work done stays within
+// the alias budget (a bound on work, with a loose wall-clock guard).
+func checkBombRejected(t *testing.T, src string) {
+	t.Helper()
+	docs, err := Parse([]byte(src))
+	if err != nil || len(docs) != 1 {
+		t.Fatal(err, len(docs))
+	}
+	n := docs[0]
+	d := &decoder{}
 	var v any
 	start := time.Now()
-	if err := Unmarshal([]byte(b.String()), &v); err == nil {
-		t.Error("alias bomb accepted")
+	if n.Kind == DocumentNode {
+		n = n.Content[0]
 	}
-	if d := time.Since(start); d > 10*time.Second {
-		t.Errorf("took %v", d)
+	d.root = n
+	err = d.value(nil, n, reflect.ValueOf(&v).Elem())
+	took := time.Since(start)
+	if err == nil || !strings.Contains(err.Error(), "expands too much") {
+		t.Fatalf("alias bomb: err = %v", err)
+	}
+	if d.spent > aliasFloor+aliasRatio*1000 {
+		t.Errorf("alias visits = %d, want at most a small multiple of the floor", d.spent)
+	}
+	if took > 2*time.Second {
+		t.Errorf("took %v", took)
+	}
+	t.Logf("rejected after %d alias visits in %v", d.spent, took)
+}
+
+func TestAliasBudgetLargeMerge(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("base: &base {a: 1, b: two, c: [x, y]}\nitems:\n")
+	const n = 50000
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&b, "  - {<<: *base, id: %d}\n", i)
+	}
+	var v struct {
+		Items []map[string]any
+	}
+	if err := Unmarshal([]byte(b.String()), &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Items) != n || fmt.Sprint(v.Items[n-1]["id"]) != fmt.Sprint(n-1) || v.Items[n-1]["b"] != "two" || fmt.Sprint(v.Items[n-1]["a"]) != "1" {
+		t.Errorf("bad result: %d items, last %v", len(v.Items), v.Items[len(v.Items)-1])
+	}
+}
+
+func TestAliasBudgetManyPlainAliases(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("s: &s [1, 2, 3, 4, 5]\nl:\n")
+	for i := 0; i < 50000; i++ {
+		b.WriteString("  - *s\n")
+	}
+	var v struct{ L [][]int }
+	if err := Unmarshal([]byte(b.String()), &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.L) != 50000 {
+		t.Errorf("got %d", len(v.L))
+	}
+}
+
+func TestNoAliasLargeDocument(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("[")
+	const n = 1_100_000
+	for i := 0; i < n; i++ {
+		b.WriteString("1,")
+	}
+	b.WriteString("2]")
+	var v []int
+	if err := Unmarshal([]byte(b.String()), &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v) != n+1 {
+		t.Errorf("got %d", len(v))
 	}
 }
 

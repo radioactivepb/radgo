@@ -165,6 +165,36 @@ func TestMethodsAfterClose(t *testing.T) {
 	}
 }
 
+// A separate input speed left in CIBAUD by an earlier program must not
+// survive Open: the line would then receive at that rate.
+func TestOpenClearsInputSpeed(t *testing.T) {
+	_, name := openPty(t)
+	fd, err := syscall.Open(name, syscall.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tio syscall.Termios
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), ioctlGetattr, uintptr(unsafe.Pointer(&tio))); e != 0 {
+		t.Fatal(e)
+	}
+	tio.Cflag = tio.Cflag&^cflagInBaud | syscall.B1200<<16
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), ioctlSetattr, uintptr(unsafe.Pointer(&tio))); e != 0 {
+		t.Fatal(e)
+	}
+	syscall.Close(fd)
+	p, err := Open(name, &Options{BaudRate: 4800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if err := p.sys.ioctlPtr(ioctlGetattr, unsafe.Pointer(&tio)); err != nil {
+		t.Fatal(err)
+	}
+	if in, out := tio.Cflag&cflagInBaud, tio.Cflag&cflagBaud; in != 0 || out != syscall.B4800 {
+		t.Fatalf("cflag %#x: input speed bits %#x, output %#x", tio.Cflag, in, out)
+	}
+}
+
 func TestExclusive(t *testing.T) {
 	_, name := openPty(t)
 	p, err := Open(name, nil)

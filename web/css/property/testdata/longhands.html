@@ -1,0 +1,15 @@
+<!DOCTYPE html><pre id=out></pre>
+<!-- Dumps Chrome's shorthand -> longhands table for gen.go (see gen.sh).
+     window.NAMES is the list of property names to try. -->
+<script src="names.js"></script>
+<script>
+const el = document.createElement("div");
+const out = {};
+for (const p of NAMES) {
+  el.style.cssText = "";
+  el.style.setProperty(p, "initial");
+  const set = Array.from(el.style);
+  if (set.length > 1 || (set.length === 1 && set[0] !== p)) out[p] = set;
+}
+document.getElementById("out").textContent = JSON.stringify(out);
+</script>

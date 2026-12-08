@@ -1,0 +1,7 @@
+wpt-content.html is from the web-platform-tests project
+(dom/nodes/ParentNode-querySelector-All-content.html), and chrome.json.gz
+contains the selectors of dom/nodes/selectors.js:
+
+Copyright (c) 2018 web-platform-tests contributors
+Licensed under the 3-Clause BSD License:
+https://github.com/web-platform-tests/wpt/blob/master/LICENSE.md

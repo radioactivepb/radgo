@@ -1,0 +1,10 @@
+wpt-parsing.json.gz holds property values extracted from the
+web-platform-tests project's css/*/parsing tests (testdata/wpt.py):
+
+Copyright (c) 2018 web-platform-tests contributors
+Licensed under the 3-Clause BSD License:
+https://github.com/web-platform-tests/wpt/blob/master/LICENSE.md
+
+data.go is generated from W3C webref (https://github.com/w3c/webref,
+MIT License), which extracts the value definitions from the CSS
+specifications.

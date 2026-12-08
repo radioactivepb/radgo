@@ -29,6 +29,12 @@
 // The character set is ASCII letters, digits and punctuation plus
 // °±µØΩ²³.
 //
+// # Untrusted input
+//
+// Work grows with the number of glyph-sized shapes, and a page can hold
+// up to Options.MaxPolys of them, so bound the time with
+// RecognizeContext and a deadline.
+//
 // # Status
 //
 // Experimental: measured on one plotted wiring diagram against the

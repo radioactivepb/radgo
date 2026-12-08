@@ -1,6 +1,7 @@
 package outlinetext
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -208,19 +209,49 @@ type rec struct {
 	blobs []blob
 	opt   Options
 	faces []*face
+	done  <-chan struct{} // the context's Done channel
 }
 
 // Recognize finds text among the polygons and returns it as runs, best
 // first by score. Each polygon is used by at most one run (see Run.Tags).
 // It does not keep polys. It returns an error wrapping ErrTooLarge for
 // more than Options.MaxPolys polygons.
+//
+// Recognition costs roughly linear time in the number of glyph-sized
+// shapes, which on hostile input can be minutes; use RecognizeContext to
+// bound it.
 func (rz *Recognizer) Recognize(polys []Poly) ([]Run, error) {
+	return rz.RecognizeContext(context.Background(), polys)
+}
+
+// RecognizeContext is Recognize that stops when ctx is done, returning
+// nil and ctx.Err(). Use a deadline (context.WithTimeout) to bound the
+// time one page of untrusted input can take.
+func (rz *Recognizer) RecognizeContext(ctx context.Context, polys []Poly) ([]Run, error) {
 	if len(polys) > rz.opt.MaxPolys {
 		return nil, fmt.Errorf("%w: %d, limit %d", ErrTooLarge, len(polys), rz.opt.MaxPolys)
 	}
-	r := &rec{polys: polys, opt: rz.opt, faces: rz.faces}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r := &rec{polys: polys, opt: rz.opt, faces: rz.faces, done: ctx.Done()}
 	r.makeBlobs()
-	return r.run(), nil
+	runs := r.run()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return runs, nil
+}
+
+// stopped reports whether the context is done. Loops check it between
+// clusters; the work in between is bounded.
+func (r *rec) stopped() bool {
+	select {
+	case <-r.done:
+		return true
+	default:
+		return false
+	}
 }
 
 func bbox(pts []drawing.Point) [4]float64 {
@@ -262,6 +293,9 @@ func (r *rec) makeBlobs() {
 	sort.Slice(idx, func(a, b int) bool { return bbs[idx[a]][0] < bbs[idx[b]][0] })
 	e := r.opt.TouchEps
 	for a, i := range idx {
+		if a%1024 == 0 && r.stopped() {
+			return
+		}
 		for _, j := range idx[a+1:] {
 			if bbs[j][0] > bbs[i][2]+e {
 				break
@@ -362,6 +396,9 @@ func (r *rec) lines(cands []int, a float64) [][]int {
 		reach = math.Inf(1)
 	}
 	for x, i := range idx {
+		if x%1024 == 0 && r.stopped() {
+			return nil
+		}
 		fi := fr[i]
 		for _, j := range idx[x+1:] {
 			fj := fr[j]
@@ -458,11 +495,19 @@ func (r *rec) run() []Run {
 			}
 		}()
 	}
+feed:
 	for i := range jobs {
-		next <- i
+		select {
+		case next <- i:
+		case <-r.done:
+			break feed
+		}
 	}
 	close(next)
 	wg.Wait()
+	if r.stopped() {
+		return nil
+	}
 	var cands []Run
 	for _, rs := range results {
 		cands = append(cands, rs...)
@@ -797,6 +842,9 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 	var ems, bases []float64
 	faceScore := make([]float64, len(r.faces))
 	for _, c := range cl {
+		if r.stopped() {
+			return nil, 0
+		}
 		if c.h() < 0.5*maxH || r.stripOnly(c) {
 			continue
 		}
@@ -888,6 +936,9 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 	}
 	alt := map[string]match{}
 	for _, c := range cl {
+		if r.stopped() {
+			return nil, 0
+		}
 		if c.w() > 4*em || c.h() > 4*em {
 			// Not a character, and too big to rasterise at glyph
 			// resolution.

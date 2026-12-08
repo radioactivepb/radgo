@@ -25,6 +25,14 @@ MentorSoft's gaps. Branches: main only. Open PRs: none.
 **Current batch:** hardening for v0.2.2: the open reviewer findings
 below. Tags only with Josh's yes.
 
+**v0.2.3 released (2026-12-08 5:25 PM CST, tag at 11511c2, lead PM yes).**
+Menu shortcuts (plus and keypad plus), ParseKey names, opt-in macOS
+`window.Options.HandleCloseKey` (notes uses it). **⌘W Mac run pending
+(Josh):** ⌘W closes the tab and not the window; Shift-⌘W, Option-⌘W and
+Control-⌘W keep their menu meanings; Window > Close with the mouse still
+works; ⌘Q quits; no stuck key after ⌘W; IME on and Caps Lock on behave the
+same.
+
 **Coordination (shared with radlib-go).** The Library Manager leads both
 repos and reports to the lead project manager (Josh's liaison; its
 confirmations count as Josh's yes). The cross-project waiting board, the

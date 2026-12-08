@@ -1,0 +1,141 @@
+package html
+
+import (
+	"io"
+
+	"git.radon.win/radon/radlib-go/text/textenc"
+)
+
+// Parser holds parsing options. The zero value parses like a browser with
+// scripting enabled.
+type Parser struct {
+	// ScriptingDisabled parses <noscript> contents as markup, as a
+	// browser with scripting off does. With scripting enabled (the
+	// default) they are raw text.
+	ScriptingDisabled bool
+	// Encoding is the character encoding given by the transport layer
+	// (for example the charset parameter of Content-Type). When empty,
+	// Parse sniffs: BOM, then <meta charset> in the first 1024 bytes,
+	// then windows-1252.
+	Encoding string
+	// IframeSrcdoc marks the document as an iframe srcdoc document,
+	// which is never in quirks mode.
+	IframeSrcdoc bool
+}
+
+// Parse parses a complete HTML document from r with the zero Parser.
+func Parse(r io.Reader) (*Node, error) {
+	var p Parser
+	return p.Parse(r)
+}
+
+// ParseString parses a document that is already decoded text.
+func ParseString(s string) *Node {
+	var p Parser
+	return p.ParseString(s)
+}
+
+// Parse reads all of r, decodes it (see Parser.Encoding) and parses it
+// into a document node.
+func (o *Parser) Parse(r io.Reader) (*Node, error) {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	doc, _ := o.parseBytes(b)
+	return doc, nil
+}
+
+// parseBytes decodes and parses b. When the encoding was a guess and a
+// <meta> in the document names a different one, it parses again with
+// that encoding ("changing the encoding while parsing", which browsers
+// do by reloading).
+func (o *Parser) parseBytes(b []byte) (*Node, *textenc.Encoding) {
+	text, enc, tentative := sniffDecode(b, o.Encoding)
+	p := newTreeBuilder(text, !o.ScriptingDisabled)
+	p.srcdoc = o.IframeSrcdoc
+	p.run()
+	if tentative && p.metaCharset != "" {
+		if e := textenc.Lookup(p.metaCharset); e != nil {
+			e = fixMetaEncoding(e)
+			if e != enc && enc.Name() != "UTF-16BE" && enc.Name() != "UTF-16LE" {
+				return o.ParseString(e.DecodeString(b)), e
+			}
+		}
+	}
+	return p.doc, enc
+}
+
+// DecodeAndParse is Parse for bytes already in memory; it also returns
+// the encoding that was used.
+func (o *Parser) DecodeAndParse(b []byte) (*Node, *textenc.Encoding) {
+	return o.parseBytes(b)
+}
+
+// ParseString parses decoded text into a document node.
+func (o *Parser) ParseString(s string) *Node {
+	p := newTreeBuilder(s, !o.ScriptingDisabled)
+	p.srcdoc = o.IframeSrcdoc
+	p.run()
+	return p.doc
+}
+
+// ParseFragment parses s as the inner HTML of context (the HTML fragment
+// parsing algorithm) and returns the resulting nodes, detached. A nil
+// context means a <body> element.
+func ParseFragment(s string, context *Node) []*Node {
+	var p Parser
+	return p.ParseFragment(s, context)
+}
+
+// ParseFragment is the package-level ParseFragment with p's options. The
+// context element's document quirks mode can be given via Mode on the
+// context's root document node, if it is attached to one.
+func (o *Parser) ParseFragment(s string, context *Node) []*Node {
+	if context == nil {
+		context = &Node{Type: ElementNode, Data: "body", Namespace: HTMLNS}
+	}
+	p := newTreeBuilder(s, !o.ScriptingDisabled)
+	p.context = context
+	for a := context; a != nil; a = a.Parent {
+		if a.Type == DocumentNode {
+			p.doc.Mode = a.Mode
+		}
+	}
+	if context.Namespace == HTMLNS {
+		switch context.Data {
+		case "title", "textarea":
+			p.z.SetState(RCDATAState)
+		case "style", "xmp", "iframe", "noembed", "noframes":
+			p.z.SetState(RAWTEXTState)
+		case "script":
+			p.z.SetState(ScriptDataState)
+		case "noscript":
+			if p.scripting {
+				p.z.SetState(RAWTEXTState)
+			}
+		case "plaintext":
+			p.z.SetState(PLAINTEXTState)
+		}
+	}
+	root := &Node{Type: ElementNode, Data: "html", Namespace: HTMLNS}
+	p.doc.AppendChild(root)
+	p.push(root)
+	if context.IsHTML("template") {
+		p.tmplModes = append(p.tmplModes, inTemplateIM)
+	}
+	p.resetInsertionMode()
+	for a := context; a != nil; a = a.Parent {
+		if a.IsHTML("form") {
+			p.form = a
+			break
+		}
+	}
+	p.run()
+	var out []*Node
+	for c := root.FirstChild; c != nil; c = root.FirstChild {
+		root.RemoveChild(c)
+		out = append(out, c)
+	}
+	return out
+}

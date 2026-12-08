@@ -1,7 +1,8 @@
 # radlib-go: web-engine foundations plan
 
 General-purpose libraries that the niton HTML, CSS, layout and JS engines
-will build on. Nothing browser-specific lives here (see niton's README).
+will build on. Layout, rendering and script integration live in niton; the
+format parsers they need (HTML, CSS, SVG) live here under web/ and image/.
 Rules: pure Go, no cgo, no external dependencies, every package passes the
 official conformance suite for its standard where one exists.
 
@@ -376,6 +377,26 @@ outlines, links, form fields, attachments; an incremental-update writer.
 Deferred: JBIG2 and JPX images, public-key security, Adobe's predefined
 CMap files (CID mapping for CJK fonts that use them; text is decoded
 through the byte encoding instead), XFA forms, pdftotext -layout mode.
+
+## Round 4: web platform (started 2026-12-07 10:23 PM CT)
+
+Scope (Josh, via the coordinator): WebSocket client and server, Server-Sent
+Events, HTML parser, CSS parser with selectors and cascade, SVG parser and
+renderer, CSP, CORS/origin and SRI helpers. Depth: what browsers and real
+apps need, solid conformance on the common paths, exotic corners deferred.
+The HTML/CSS/SVG parsers live in radlib-go (web/, image/svg) as general
+parsers; niton's engines build on them.
+
+| Item | State |
+|---|---|
+| net/websocket server | DONE. `Upgrader`, server-side permessage-deflate with context takeover, server_max_window_bits via Huffman-only output. Autobahn: 1-10 all OK (301 cases), 12.1-12.4 all OK (72 cases, messages up to 4 MiB); 12.5 and 13.x running, run each group in its own container (the suite's memory grows across cases). |
+| net/sse | DONE. Decoder, Client (reconnect, Last-Event-ID, retry), Writer. Checked against undici. |
+| web/html | DONE. Spec as of whatwg/html main, Nov 2026 (processing instructions, customizable select, frameset-ok reset on implicit body). Not done: declarative shadow roots, `<template for>` patching, sanitizer config, document.write. |
+| web/css | next: tokenizer + parser (css-parsing-tests), selectors level 4 matching on web/html nodes, cascade and specificity. |
+| image/svg | after css: parser + renderer, resvg test suite. |
+| web/csp, web/cors, web/sri | last. |
+
+Deferred: WebSocket over HTTP/2 (RFC 8441) waits for net/http support.
 
 ## Checks before pushing
 

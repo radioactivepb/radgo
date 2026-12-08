@@ -94,7 +94,8 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/quic` | QUIC version 1 client (RFC 9000, 9001, 9002) on the standard library's `crypto/tls` QUIC support. |
 | `net/http3` | HTTP/3 client (RFC 9114) over `net/quic`. Header order is preserved both ways. `Transport` is an `http.RoundTripper`, and `AltSvcTransport` upgrades origins to HTTP/3 when they advertise it and falls back when UDP is blocked. |
 | `net/altsvc` | Alt-Svc (RFC 7838) parsing and a per-origin cache with browser-style backoff for broken alternatives. |
-| `net/websocket` | WebSocket client (RFC 6455) with permessage-deflate (RFC 7692), over any `net/http` transport. |
+| `net/websocket` | WebSocket client and server (RFC 6455) with permessage-deflate (RFC 7692). `Dialer` handshakes over any `net/http` transport; `Upgrader` upgrades requests in any `net/http` handler (origin check, subprotocol choice, compression with or without context takeover). |
+| `net/sse` | Server-Sent Events: the `text/event-stream` parser exactly as the HTML Standard specifies, an EventSource-style `Client` that reconnects with `Last-Event-ID` and the server's retry delay, and a `Writer` for handlers. |
 | `net/cookiejar` | RFC 6265bis cookie jar: SameSite, `__Secure-`/`__Host-` prefixes, partitioned cookies (CHIPS), eviction limits, save and load. Implements `http.CookieJar`. |
 | `net/httpcache` | Private HTTP cache (RFC 9111) as an `http.RoundTripper`: validation, Vary, stale-while-revalidate and stale-if-error, Fetch cache modes, optional partitioning by top-level site (`WithPartition`, as browsers key their caches), memory and disk stores. |
 | `net/dataurl` | The Fetch Standard's `data:` URL processor and forgiving-base64. |
@@ -102,6 +103,15 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
 | `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
+
+### web
+
+Parsers and helpers for the web platform's own formats, for browsers,
+crawlers, sanitizers and tools that read web pages.
+
+| Package | What it does |
+|---|---|
+| `web/html` | The WHATWG HTML parser: encoding sniffing (BOM, `<meta>` prescan, re-parse on a late `<meta>`), the tokenizer, tree construction with every insertion mode, SVG/MathML foreign content, templates, fragment parsing (innerHTML), and serialization. Tracks the late-2026 living standard, including processing instructions and the new `<select>` content model. |
 
 ### intl
 
@@ -767,6 +777,9 @@ How each area was verified beyond its unit tests:
 | `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
 | `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |
 | `net/quic`, `net/http3` | A real aioquic server, including runs through a relay that drops 15% of datagrams. |
+| `net/websocket` | The Autobahn TestSuite (crossbario/autobahn-testsuite in Docker): the `Upgrader` passes every case of sections 1-10 and of the permessage-deflate sections 12.1-12.4 (`testdata/autobahn` has the driver and configs; run each 12.x/13.x group in its own container, because the suite's memory grows across cases). The client is also tested against Bun's uWebSockets. |
+| `net/sse` | Node's EventSource (undici) on 3,000 random streams (BOM, CR/LF/CRLF, invalid UTF-8, NUL in IDs, retry values, partial fields): identical events and IDs, except one stream where undici ignores an empty `id:` line that the spec says resets the ID. Fuzzed decode/encode round trip. |
+| `web/html` | html5lib-tests: all 7,042 tokenizer cases (4 with lone surrogates skipped) and all 82 encoding-sniffing cases; the 1,967 tree-construction cases web-platform-tests maintains (`html/syntax/parsing/resources`, including fragments and scripting on/off), every one passing; the `scripted_*.dat` files need a JavaScript engine and are skipped. Serialize-reparse round trips over the same documents. Fuzzed; deep nesting (100,000 levels) and long formatting lists parse in linear time. |
 
 The SSH and HTTP/3 interop tests need a reference server and skip unless
 `SSH_TEST_ADDR` or `H3_TEST_ADDR` is set.
@@ -780,7 +793,7 @@ seekable xz and zstd, deflate64, lz4, snappy, lzma (and its encoder), xz,
 bzip2 (round trip), ppmd (decoding and round trip), 7z, webp,
 intl/number, intl/datetime (options and raw patterns), apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, shape (text and corrupted fonts), mimesniff,
 regex, textenc, norm, segment, linebreak, bidi, intl/collate (rules and
-comparison order), toml, yaml and ini (parse, encode and parse again), sqlite (whole files, and WAL files) and the kv file format.
+comparison order), sse, html (parse, serialize, fragments), toml, yaml and ini (parse, encode and parse again), sqlite (whole files, and WAL files) and the kv file format.
 
 ## Regenerating data
 

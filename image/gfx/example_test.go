@@ -28,3 +28,17 @@ func Example() {
 	// 126 0 129
 	// 255 255 255
 }
+
+// Colours read and write as CSS hex text, so they can sit in JSON, TOML
+// or YAML theme files.
+func ExampleParseColor() {
+	c, err := gfx.ParseColor("#0f88")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(c.R, c.G, c.B, c.A)
+	fmt.Println(c, c.WithAlpha(255))
+	// Output:
+	// 0 255 136 136
+	// #00ff8888 #00ff88
+}

@@ -158,6 +158,17 @@ func (f *fakePortal) serve(owned chan bool) {
 				}
 				f.bus.EmitValues(handle, ifRequest, "Response", "ua{sv}", uint32(0), res)
 			}
+		case "org.freedesktop.portal.Inhibit.Inhibit":
+			opts := vs[2].(map[string]any)
+			sender := strings.ReplaceAll(strings.TrimPrefix(m.Sender, ":"), ".", "_")
+			handle := objPath + "/request/" + sender + "/" + opts["handle_token"].(string)
+			f.mu.Lock()
+			f.pending[handle] = true
+			f.mu.Unlock()
+			if opts["reason"] == "slow" {
+				time.Sleep(300 * time.Millisecond) // inhibited, but the reply is late
+			}
+			f.bus.ReplyValues(m, "o", handle)
 		case ifRequest + ".Close":
 			f.mu.Lock()
 			f.closed = append(f.closed, m.Path)
@@ -320,6 +331,52 @@ func TestCancelDuringCall(t *testing.T) {
 			t.Fatalf("dialog not closed: closed %v, pending %v", closed, pending)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Inhibit: release closes the request object, and so does a context that
+// ends while the call is in flight (the inhibition may already exist).
+func TestInhibitClose(t *testing.T) {
+	startBus(t)
+	f := newFakePortal(t)
+	p, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	waitClosed := func(n int) []string {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			f.mu.Lock()
+			closed := append([]string(nil), f.closed...)
+			f.mu.Unlock()
+			if len(closed) >= n {
+				return closed
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("closed %v, want %d", closed, n)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	release, err := p.Inhibit(context.Background(), "", InhibitIdle, "playing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	first := waitClosed(1)[0]
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := p.Inhibit(ctx, "", InhibitSuspend, "slow"); err != context.DeadlineExceeded {
+		t.Fatalf("slow inhibit: %v", err)
+	}
+	closed := waitClosed(2)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if closed[1] == first || !f.pending[closed[1]] {
+		t.Fatalf("closed %v, inhibitions %v", closed, f.pending)
 	}
 }
 

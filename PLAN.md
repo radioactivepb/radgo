@@ -694,6 +694,80 @@ dbus.Dial/DialSystem/DialAddr, which connect to local sockets.
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
 
+## Reviewer notes: MentorSoft sys packages (2026-12-08 4:56 PM CST)
+
+Branch `rv/mentorsoft-sys` (from main at 995dca6; not merged). Scope:
+sys/serial, sys/win32, sys/portal, which MentorSoft depends on (see
+"Package usage"). sys/dbus and encoding/desktopentry were read only, not
+edited (a separate reviewer is merging dbus fixes). Checks run: gofmt;
+go vet ./sys/... ./app/... for linux/amd64, linux/386, linux/arm64,
+darwin/arm64, windows/amd64, windows/386; `go test -race` on serial,
+win32, portal and their in-repo users (assoc, hotkey, notify, power,
+netmon, autostart); GOARCH=386 tests of the three. Windows-only code was
+checked by cross-compiled vet and the compiler's escape analysis
+(`GOOS=windows go build -gcflags=-m`), not run.
+
+**Fixed (each Linux-testable fix has a test that fails before it):**
+
+| Sev | Commit | What |
+|---|---|---|
+| High | f5aa6ae | sys/win32: Proc.Call and hresultCall lacked `//go:uintptrescapes`, so every `uintptr(unsafe.Pointer(&x))` argument was a plain integer to the compiler: stack locals (RECT, MONITORINFO, WINDOWPLACEMENT, registry outputs) stayed on the stack across Find and the variadic call, and heap objects referenced only by the uintptr (CreateWindowEx's class and title, which Windows reads during the WM_NCCREATE callback into Go) could be collected. **Needs a real Windows run.** |
+| High | 21b911f | sys/serial (Windows): Read/Write gave the caller's buffer to overlapped ReadFile/WriteFile; escape analysis kept it on the caller's stack, which can move while the driver still uses it. Buffers are now heap-forced; `call()` marked uintptrescapes (DCB, COMMTIMEOUTS on the stack before); an abort from ResetOutputBuffer no longer reads as os.ErrClosed; COMMTIMEOUTS set at Open (Writes before the first Read used the previous program's timeouts); XonChar/XoffChar set to 0x11/0x13 (SetCommState fails when they are equal); a 0-byte Write no longer loops forever. **Needs a real Windows run.** |
+| Medium | 5e6a3b6 | sys/serial (Windows): Drain used FlushFileBuffers, a synchronous call with no OVERLAPPED, on the overlapped handle; with a Read pending its completion is not safe, and Close waited behind it. Now polls ClearCommError's cbOutQue (as pyserial does) and returns os.ErrClosed once Close starts. **Needs a real Windows run.** |
+| Medium | 0a00705 | sys/serial: Read returned io.EOF wrapped with the port name at a hang-up (USB adapter unplugged on Linux), so `err == io.EOF` failed and io.Copy, io.ReadFull and bufio.Scanner saw an error. |
+| Medium | 1d338c4 | sys/portal: a context that ended during the method call (before the Request handle came back) left the dialog open; Close is now sent to the handle predicted from the token (Inhibit too). A Response not shaped (ua{sv}) read as success; replies without values panicked (vs[0]); file://host/path URIs became local paths. |
+| Low | 001037a | sys/win32: ShellExecute, RegDWORD and RegString cut strings at a NUL (`a.txt\x00.exe`); they now refuse them. sys/assoc.Open already refused NUL. Windows part **needs a real Windows run** (TestShellExecuteRefusesNUL). |
+| Low | 3962e56 | sys/serial (Linux): CIBAUD (separate input speed) left by an earlier program survived Open/SetOptions. |
+| Low | b179f11 | sys/serial (Unix): SetDTR, ModemStatus, Drain, SetOptions, Break etc. after Close returned "use of closed file", not os.ErrClosed. |
+| Low | 20c0247 | sys/serial (Unix): a device the poller refuses would give Reads that fail at once with EAGAIN and no timeouts; Open now returns ErrUnsupported. Matters for macOS (kqueue on ttys unverified). |
+| Low | 27ae673 | sys/win32: ImmCompositionString indexed an empty buffer on a 1-byte size and ignored the second call's count; BrowseForFolder initialised COM on whatever thread it was on and never balanced it. **Needs a real Windows run.** |
+| Doc | 06ba308 | Doc comments on DLLError.Error/Unwrap, DialogError.Error, portal.ErrClosed. |
+
+**Windows Close change 8ee33c1, reviewed statically.** Correct as far as
+static reading goes: Close marks the port closed under the mutex, so no
+operation can begin after it; it re-issues CancelIoEx every 20 ms until
+the WaitGroup of begun operations drains, which covers an operation that
+passed begin but had not reached the driver; handles (port, two events)
+are closed only after every operation has ended, so no handle is used
+after close or reused. A blocked Read's GetOverlappedResult returns
+ERROR_OPERATION_ABORTED and Read reports os.ErrClosed. Limits: a driver
+that does not cancel reads holds Close until the read timeout (500 ms
+with no timeout set, else the timeout); a Drain could not be cancelled
+before 5e6a3b6.
+
+**For Josh's Windows run (MentorSoft against this branch, drive at 4800
+7E1):** open, read replies, write, Drain, SetDTR/SetRTS, ModemStatus;
+Close while a Read is blocked (must return within ~20 ms with an error
+matching os.ErrClosed); ResetOutputBuffer during a long Write (the Write
+must not report os.ErrClosed); unplug the adapter mid-read; a window, a
+file dialog, BrowseForFolder, the clipboard, IME composition (radui-go's
+Windows backend exercises Proc.Call everywhere). Test binaries:
+`GOOS=windows GOARCH=amd64 go test -c ./sys/win32` and `./sys/serial`
+build (the serial tests are Linux-only; the win32 ones run).
+
+**Open (not fixed):**
+- sys/serial: Linux and macOS Close waits for a Drain in progress
+  (tcdrain is not interruptible; documented in the Drain doc). Parity
+  errors read as NUL on Linux (INPCK without PARMRK) but pass the
+  received byte on Windows (fErrorChar off); not documented as a
+  difference yet. Ports sorts "COM10" before "COM3" (string order).
+  macOS backend still never run.
+- sys/win32: `ptrFrom`/`FromLParam` reinterpret a uintptr as a pointer
+  (hiding it from vet's unsafeptr check); acceptable for memory Windows
+  owns, as documented, but callers must not use them on Go memory that
+  is not otherwise kept alive. UTF16Ptr still truncates at NUL by design
+  (titles, class names). Window procedures that panic crash the process
+  (syscall.NewCallback); documented nowhere.
+- sys/portal: for portals older than handle_token support, a Response
+  that arrives before the handle is known is still missed (comment in
+  request); GlobalShortcuts drops events when its 32-entry buffer is
+  full (documented).
+- Notes for the sys/dbus reviewer (not edited here): Client.Call holds
+  c.mu across the socket send (client.go Call), so a send blocked on a
+  full socket blocks every other caller and anything in the dispatch
+  path that takes c.mu; Call's final select picks at random when the
+  reply and ctx.Done are both ready.
+
 ## Reviewer notes: v0.3.2 (2026-12-08, US Central time)
 
 Reviewed v0.3.1..b2ec235 (c7dede3, 828082d, d397b26, f805248, 52fae4f,

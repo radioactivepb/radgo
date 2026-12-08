@@ -189,7 +189,12 @@ func (f *Frame) Call(fn uintptr) error {
 }
 
 // Call is a convenience for functions that take only integer arguments and
-// return an integer or pointer.
+// return an integer or pointer. As with syscall.Syscall, a pointer passed
+// as uintptr(unsafe.Pointer(p)) written in the call itself is moved to
+// the heap and kept alive until Call returns; a uintptr computed earlier
+// is not.
+//
+//go:uintptrescapes
 func Call(fn uintptr, args ...uintptr) uintptr {
 	f := new(Frame)
 	for _, a := range args {

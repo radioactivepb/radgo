@@ -167,3 +167,34 @@ func TestLivePtrSurvivesStackGrowth(t *testing.T) {
 		t.Fatalf("memset through Ptr wrote %q", s)
 	}
 }
+
+func TestLiveCallPointerSurvivesStackGrowth(t *testing.T) {
+	// The same for Call: the uintptr(unsafe.Pointer(...)) argument is made
+	// before Call runs, and the stack can grow inside Call. Calling at
+	// many depths makes the growth land inside Call for some of them.
+	memset := libSystem(t).MustSym("memset")
+	for depth := 0; depth < 300; depth++ {
+		got := make(chan string)
+		go func() {
+			var buf [32]byte
+			atDepth(depth, func() {
+				Call(memset, uintptr(unsafe.Pointer(&buf[0])), 'x', uintptr(len(buf)))
+			})
+			got <- string(buf[:])
+		}()
+		if s := <-got; s != strings.Repeat("x", 32) {
+			t.Fatalf("depth %d: memset through Call wrote %q", depth, s)
+		}
+	}
+}
+
+//go:noinline
+func atDepth(n int, f func()) {
+	var pad [48]byte
+	if n == 0 {
+		f()
+		return
+	}
+	atDepth(n-1, f)
+	pad[n%len(pad)]++
+}

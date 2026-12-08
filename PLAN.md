@@ -1760,9 +1760,18 @@ fuller round 4 notes are on sec/round4-web, not merged).
   http3/quic/qpack/hpack/altsvc/doh/httpcache, image/svg, web/*).
 - **GPU renderer: reopened** for the browser (was deferred 2026-12-08 4:45
   PM CST). Josh: "GPU rendering all the way baby." See "Browser readiness".
-- **No new package and no new feature in an unused package** unless
-  MentorSoft, Print2CAD, the browser or another named upcoming app needs it.
-  Proposals go to the lead PM.
+- **What goes into the library (Josh, 2026-12-08 5:55 PM CST):** "For
+  projects they should only add to the library what is useful. For the
+  libraries themselves? They should be a wealth of tools."
+  - App projects (MentorSoft, Print2CAD, the browser, others) send PRs only
+    for what they actually use; the Library Manager reviews them for that.
+  - The library team may add new packages and features on its own
+    initiative, to make radlib-go and radui-go a broad toolkit. Same rules
+    as everything else: Go only, no cgo, stdlib plus radlib/radui; a short
+    API sketch reviewed before the bulk of a new package; branch,
+    independent review, merge; conformance tests where a standard exists.
+  - Priority order still holds: work the apps need (browser Stage 1, fixes
+    for used packages) comes before general toolkit growth.
 
 ## Package usage (2026-12-08 4:05 PM CST, from `go list -deps` on linux, windows, darwin)
 

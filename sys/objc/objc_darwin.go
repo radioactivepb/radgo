@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -124,6 +125,9 @@ func Class(name string) ID {
 	if v, ok := clsCache.Load(name); ok {
 		return v.(ID)
 	}
+	if strings.IndexByte(name, 0) >= 0 {
+		return 0 // C would see only the part before the NUL
+	}
 	b := ffi.CString(name)
 	c := ID(ffi.Call(must().getClass, uintptr(unsafe.Pointer(&b[0]))))
 	runtime.KeepAlive(b)
@@ -133,10 +137,14 @@ func Class(name string) ID {
 	return c
 }
 
-// Sel returns the selector with the given name.
+// Sel returns the selector with the given name. It panics if name
+// contains a NUL byte, which would otherwise name a different selector.
 func Sel(name string) SEL {
 	if v, ok := selCache.Load(name); ok {
 		return v.(SEL)
+	}
+	if strings.IndexByte(name, 0) >= 0 {
+		panic("objc: selector name contains NUL: " + strconv.Quote(name))
 	}
 	b := ffi.CString(name)
 	s := SEL(ffi.Call(must().registerName, uintptr(unsafe.Pointer(&b[0]))))

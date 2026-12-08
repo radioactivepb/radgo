@@ -126,6 +126,14 @@ func TestLiveSymErrors(t *testing.T) {
 	if _, err := libSystem(t).Sym("no_such_symbol_xyz"); err == nil {
 		t.Fatal("Sym of missing symbol succeeded")
 	}
+	// A NUL would cut the name short in C: "malloc\x00x" must not find
+	// malloc, nor a path with a NUL load the library before it.
+	if _, err := Library(RTLD_DEFAULT).Sym("malloc\x00x"); err == nil {
+		t.Fatal("Sym of a name with NUL succeeded")
+	}
+	if _, err := Open("/usr/lib/libSystem.B.dylib\x00/nonexistent", RTLD_NOW); err == nil {
+		t.Fatal("Open of a path with NUL succeeded")
+	}
 	// RTLD_DEFAULT finds symbols in already-loaded images.
 	if _, err := Library(RTLD_DEFAULT).Sym("malloc"); err != nil {
 		t.Fatal(err)

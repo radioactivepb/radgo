@@ -64,3 +64,21 @@ func TestStringInvalidUTF8(t *testing.T) {
 		t.Fatalf("String(invalid) = %q", got)
 	}
 }
+
+func TestNamesWithNUL(t *testing.T) {
+	if err := Load(); err != nil {
+		t.Fatal(err)
+	}
+	if c := Class("NSObject\x00Junk"); c != 0 {
+		t.Errorf("Class with NUL = %#x, want 0", c)
+	}
+	if Func("getpid\x00x") != 0 {
+		t.Error("Func with NUL found getpid")
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("Sel with NUL did not panic")
+		}
+	}()
+	Sel("release\x00junk")
+}

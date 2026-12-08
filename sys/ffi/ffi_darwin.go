@@ -35,6 +35,7 @@ package ffi
 import (
 	"errors"
 	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -207,7 +208,8 @@ func Call(fn uintptr, args ...uintptr) uintptr {
 }
 
 // CString returns a NUL-terminated copy of s on the Go heap. Keep the
-// returned slice alive while C uses it.
+// returned slice alive while C uses it. C sees s only up to its first
+// NUL byte, if it has one.
 func CString(s string) []byte {
 	b := make([]byte, len(s)+1)
 	copy(b, s)
@@ -231,6 +233,9 @@ type Library uintptr
 
 // Open loads a dynamic library or framework binary.
 func Open(path string, mode int) (Library, error) {
+	if strings.IndexByte(path, 0) >= 0 {
+		return 0, errors.New("ffi: dlopen: path contains NUL")
+	}
 	p := CString(path)
 	h, _, _ := syscall_syscall6(libc_dlopen_trampoline_addr, uintptr(unsafe.Pointer(&p[0])), uintptr(mode), 0, 0, 0, 0)
 	runtime.KeepAlive(p)
@@ -242,6 +247,9 @@ func Open(path string, mode int) (Library, error) {
 
 // Sym looks up a symbol in the library.
 func (l Library) Sym(name string) (uintptr, error) {
+	if strings.IndexByte(name, 0) >= 0 {
+		return 0, errors.New("ffi: dlsym: name contains NUL")
+	}
 	p := CString(name)
 	h, _, _ := syscall_syscall6(libc_dlsym_trampoline_addr, uintptr(l), uintptr(unsafe.Pointer(&p[0])), 0, 0, 0, 0)
 	runtime.KeepAlive(p)

@@ -301,12 +301,12 @@ half done. Resume here when asked.
 - GPU renderer behind `gfx.Canvas`.
 - Other platforms if wanted.
 
-## Reviewer notes (round 2, paused 2026-12-07)
+## Reviewer notes (round 2, stopped 2026-12-08 00:17 UTC)
 
-Checked on everything up to this commit: build, vet (amd64, 386, arm64,
-darwin), full tests, no cgo, no external deps, short fuzz runs of every
-decoder/parser with a fuzz target, input-sized allocations in the new
-decoders. Still to review when work resumes:
-- widget, a11y, IME, clipboard/drag and drop, popups and damage-region
-  code have only had build, vet and test runs; no close read yet.
+Checked on everything up to this commit: build, vet (amd64, 386, darwin),
+full tests, no cgo, no external deps, builds against the pinned radlib-go
+with GOWORK=off. Still to review:
+- widget, a11y, IME, clipboard/drag and drop, popups, damage-region and
+  the gfx filter/blur code have only had build, vet and test runs; no
+  close read yet.
 - platform/darwin is still untested on a Mac.

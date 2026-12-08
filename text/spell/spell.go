@@ -28,8 +28,10 @@ func Open(affPath, dicPath string) (*Dictionary, error) {
 var ErrNotFound = errors.New("spell: dictionary not found")
 
 // SearchPath returns the directories Find searches, in order: the
-// entries of $DICPATH, then the per-user and system dictionary
-// directories used by Hunspell, LibreOffice and macOS.
+// entries of $DICPATH, the per-user Hunspell folder
+// ($XDG_DATA_HOME/hunspell) and ~/Library/Spelling on macOS, then the
+// system folders of Linux distributions, Homebrew and macOS
+// (/Library/Spelling). Use FindIn or Open for other locations.
 func SearchPath() []string {
 	var dirs []string
 	if p := os.Getenv("DICPATH"); p != "" {
@@ -51,8 +53,14 @@ func SearchPath() []string {
 // Find looks for the dictionary of a language ("en_US"; "en-US" works
 // too) in SearchPath and returns its file paths.
 func Find(lang string) (affPath, dicPath string, err error) {
+	return FindIn(lang, SearchPath()...)
+}
+
+// FindIn is Find over the given directories only, for dictionaries an
+// application ships or keeps in its own folder.
+func FindIn(lang string, dirs ...string) (affPath, dicPath string, err error) {
 	name := strings.ReplaceAll(lang, "-", "_")
-	for _, dir := range SearchPath() {
+	for _, dir := range dirs {
 		aff := filepath.Join(dir, name+".aff")
 		dic := filepath.Join(dir, name+".dic")
 		if fileExists(aff) && fileExists(dic) {

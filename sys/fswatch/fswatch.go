@@ -47,8 +47,8 @@
 // missed. A watched directory that is renamed keeps reporting under its old
 // name on all backends.
 //
-// The kqueue backend has been compiled for macOS and the BSDs but never run
-// on one; the comparison it shares with polling is tested on Linux.
+// The kqueue backend passes the full test suite on macOS 27 (arm64); on
+// the BSDs it compiles but has not been run.
 package fswatch
 
 import (

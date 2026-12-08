@@ -36,7 +36,8 @@
 // has fixed attributes, so only "service" and "username" can be used, Set
 // needs "service", and Item.Path is empty. The Keychain itself asks the
 // user when an application not on an item's access list reads it;
-// cancelling gives ErrDismissed. This backend has not yet run on a Mac.
+// cancelling gives ErrDismissed. Tested on macOS 27 (arm64) against the
+// login keychain.
 //
 // Elsewhere, Open returns ErrUnavailable where there is no Secret
 // Service.

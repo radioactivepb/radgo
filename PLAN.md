@@ -241,9 +241,9 @@ Next, in order:
    they are not planned.
 2. SQLite file-format reader: done (encoding/sqlite). Not done: key lookup in indexes and WITHOUT ROWID tables (needs the collations), a writer.
 3. Embedded KV store: done (storage/kv). Not done: nested buckets, a way to compact a file, online backup, a free list that is not rewritten whole at every commit.
-4. fs watching: done (sys/fswatch). The kqueue backend needs a run on a Mac or BSD; Windows would need ReadDirectoryChangesW over syscall (polling works there now).
+4. fs watching: done (sys/fswatch). The kqueue backend passes on macOS (a recursive-watch bug fixed there); BSDs untested; Windows would need ReadDirectoryChangesW over syscall (polling works there now).
 5. Standard paths: done (sys/dirs). Windows known folders (SHGetKnownFolderPath) are approximated from the home directory.
-6. Keyring: done (sys/keyring, Secret Service with the DH/AES session, prompts, locking; tested against gnome-keyring 46 and secret-tool). macOS Keychain backend written (generic passwords via sys/ffi), never run on a Mac: run `go test ./sys/keyring` there, then KEYRING_TEST_KEYCHAIN=1. Not done: Windows Credential Manager, KWallet's own API (KWallet 5.97+ serves the Secret Service anyway).
+6. Keyring: done (sys/keyring, Secret Service with the DH/AES session, prompts, locking; tested against gnome-keyring 46 and secret-tool). macOS Keychain backend (generic passwords via sys/ffi) passes on macOS 27, including KEYRING_TEST_KEYCHAIN=1. Not done: Windows Credential Manager, KWallet's own API (KWallet 5.97+ serves the Secret Service anyway).
 7. i18n message catalog: done (intl/message, ICU MessageFormat v1, differential against @messageformat/core). Not done: MessageFormat 2, choice/spellout argument types.
 
 intl/number formatRange done (ICU NumberRangeFormatterImpl with V8's settings; 51,846 Node cases incl. parts/sources). Learned: identity uses ICU Formattable equality before rounding (doubles, so -0 == 0 and long decimal strings equal as doubles); shared modifiers nest as range prefix, middle prefix, outer prefix, numbers, range suffix, middle suffix, outer suffix; V8 part sources come from ICU spans that ignore currency spacing; unlisted plural range pairs give other; ICU's i operand keeps the last 18 digits (pt 1e21 is one).

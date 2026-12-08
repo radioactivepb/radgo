@@ -12,14 +12,23 @@ import (
 // scanner works out what. A directory's kqueue event says only that its
 // entries changed, and a file's contents changing says nothing about its
 // directory, so each file inside a watched directory is watched too.
+//
+// One path can matter to several roots: a recursive watch makes every
+// directory a root of its own and also an entry of its parent's root. A
+// single descriptor serves them all and an event rescans each of them.
 type kqueue struct {
 	*scanner
 	kq   int
 	wake [2]int // pipe to interrupt kevent on Close
 
 	mu    sync.Mutex
-	files map[string]*os.File // watched path (roots and their entries) -> open file
-	owner map[uintptr]string  // fd -> the root to rescan
+	files map[string]*watched // watched path (roots and their entries)
+	byFD  map[uintptr]*watched
+}
+
+type watched struct {
+	f     *os.File
+	roots map[string]bool // the roots to rescan when it changes
 }
 
 func newNative(w *Watcher) (backend, error) {
@@ -28,7 +37,7 @@ func newNative(w *Watcher) (backend, error) {
 		return nil, os.NewSyscallError("kqueue", err)
 	}
 	syscall.CloseOnExec(kq)
-	k := &kqueue{scanner: newScanner(w), kq: kq, files: map[string]*os.File{}, owner: map[uintptr]string{}}
+	k := &kqueue{scanner: newScanner(w), kq: kq, files: map[string]*watched{}, byFD: map[uintptr]*watched{}}
 	if err := syscall.Pipe(k.wake[:]); err != nil {
 		syscall.Close(kq)
 		return nil, os.NewSyscallError("pipe", err)
@@ -53,7 +62,8 @@ const vnodeNotes = syscall.NOTE_DELETE | syscall.NOTE_WRITE | syscall.NOTE_EXTEN
 func (k *kqueue) watchFile(path, rootPath string) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if _, ok := k.files[path]; ok {
+	if wf, ok := k.files[path]; ok {
+		wf.roots[rootPath] = true
 		return nil
 	}
 	f, err := os.OpenFile(path, openFlags, 0)
@@ -67,19 +77,41 @@ func (k *kqueue) watchFile(path, rootPath string) error {
 		f.Close()
 		return os.NewSyscallError("kevent", err)
 	}
-	k.files[path] = f
-	k.owner[f.Fd()] = rootPath
+	wf := &watched{f: f, roots: map[string]bool{rootPath: true}}
+	k.files[path] = wf
+	k.byFD[f.Fd()] = wf
 	return nil
 }
 
-func (k *kqueue) unwatchFile(path string) {
+// unwatchFile drops rootPath's interest in path, and the descriptor once
+// no root needs it.
+func (k *kqueue) unwatchFile(path, rootPath string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if f, ok := k.files[path]; ok {
-		delete(k.owner, f.Fd())
-		delete(k.files, path)
-		f.Close() // closing the descriptor drops its kevent
+	wf, ok := k.files[path]
+	if !ok {
+		return
 	}
+	delete(wf.roots, rootPath)
+	if len(wf.roots) > 0 {
+		return
+	}
+	delete(k.byFD, wf.f.Fd())
+	delete(k.files, path)
+	wf.f.Close() // closing the descriptor drops its kevent
+}
+
+// owned lists the paths watched on behalf of rootPath.
+func (k *kqueue) owned(rootPath string) []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	var out []string
+	for p, wf := range k.files {
+		if wf.roots[rootPath] {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func (k *kqueue) add(path string) error {
@@ -112,41 +144,20 @@ func (k *kqueue) sync(path string) error {
 		want[child] = true
 		k.watchFile(child, path) // a file that vanished already is not an error
 	}
-	k.mu.Lock()
-	var stale []string
-	for p := range k.files {
-		if k.ownerPath(p) == path && !want[p] {
-			stale = append(stale, p)
+	for _, p := range k.owned(path) {
+		if !want[p] {
+			k.unwatchFile(p, path)
 		}
 	}
-	k.mu.Unlock()
-	for _, p := range stale {
-		k.unwatchFile(p)
-	}
 	return nil
-}
-
-func (k *kqueue) ownerPath(p string) string {
-	if f, ok := k.files[p]; ok {
-		return k.owner[f.Fd()]
-	}
-	return ""
 }
 
 func (k *kqueue) remove(path string) error {
 	if err := k.scanner.remove(path); err != nil {
 		return err
 	}
-	k.mu.Lock()
-	var drop []string
-	for p := range k.files {
-		if k.ownerPath(p) == path {
-			drop = append(drop, p)
-		}
-	}
-	k.mu.Unlock()
-	for _, p := range drop {
-		k.unwatchFile(p)
+	for _, p := range k.owned(path) {
+		k.unwatchFile(p, path)
 	}
 	return nil
 }
@@ -163,10 +174,10 @@ func (k *kqueue) loop() {
 		syscall.Close(k.wake[1])
 		syscall.Close(k.kq)
 		k.mu.Lock()
-		for _, f := range k.files {
-			f.Close()
+		for _, wf := range k.files {
+			wf.f.Close()
 		}
-		k.files = nil
+		k.files, k.byFD = nil, nil
 		k.mu.Unlock()
 	}()
 	evs := make([]syscall.Kevent_t, 64)
@@ -185,11 +196,12 @@ func (k *kqueue) loop() {
 				return
 			}
 			k.mu.Lock()
-			root, ok := k.owner[uintptr(ev.Ident)]
-			k.mu.Unlock()
-			if ok {
-				roots[root] = true
+			if wf := k.byFD[uintptr(ev.Ident)]; wf != nil {
+				for r := range wf.roots {
+					roots[r] = true
+				}
 			}
+			k.mu.Unlock()
 		}
 		for root := range roots {
 			k.scanner.rescan(root)

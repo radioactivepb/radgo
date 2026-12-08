@@ -34,8 +34,7 @@ maintenance mode and repins on every tag, so tell the lead PM whether a tag
 touches widgets, menus or shortcuts. App projects send changes as PRs; the
 Library Manager reviews and merges them.
 
-**After that.** GPU renderer (Vulkan on Linux, no cgo; Metal later),
-VoiceOver on the Mac when the Mac is back online, widget ideas under
+**After that.** VoiceOver on the Mac when the Mac is back online, widget ideas under
 "Later".
 
 **Reviewer findings** (all four closed in the v0.2.2 hardening batch,
@@ -514,8 +513,10 @@ Polish (step 4, cloud thread):
   release/v0.1-notes.md and release/tag-v0.1.sh.
 - Stopped here 2026-12-08 7:40 AM CST (Josh low on usage); nothing in
   progress. Pick up with the item below.
-- [ ] After v0.1: GPU renderer behind `gfx.Canvas` (Vulkan on Linux
-  without cgo, Metal later). Josh 2026-12-08: after the v0.1 tag.
+- [ ] GPU renderer behind `gfx.Canvas` (Vulkan on Linux without cgo,
+  Metal later). Deferred (lead PM, 2026-12-08 4:45 PM CST): out of scope,
+  no app needs it; revisit only if MentorSoft or another app hits a
+  measured rendering bottleneck.
 
 Mac thread:
 

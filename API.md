@@ -196,6 +196,29 @@ hostile file cannot take unbounded memory, time or stack.
 - Check `GOARCH=386`, `GOOS=darwin` and linux/arm64 builds before
   pushing; never use cgo.
 
+## Stability and experimental packages
+
+For v0.1, a gap in an API is acceptable; incorrect behaviour is not.
+
+- A package is **stable** when its behaviour has been checked against a
+  reference (a specification's test suite, another implementation, or
+  recorded vectors) and it has had a review pass. The README's testing
+  table says what it was checked against.
+- A package that is incomplete, or whose behaviour has not been checked
+  that way, is **experimental**. Its package doc carries a section
+
+      # Status
+
+      Experimental: <what is missing or unverified>.
+
+  and its README row says "experimental". Experimental packages may
+  change or be removed without the deprecation steps below, and other
+  packages here must not depend on one for anything they document as
+  working.
+- What a package does not support is listed in its doc. Unsupported
+  input returns an error or is documented as skipped; it is never
+  silently handled wrongly.
+
 ## Compatibility and deprecation
 
 The repositories are before v1, but callers' code must keep compiling

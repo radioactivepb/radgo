@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -245,10 +246,10 @@ func (a *App) write(root string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), info, 0o644); err != nil {
+	if err := writeFile(filepath.Join(contents, "Info.plist"), info, 0o644); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(contents, "PkgInfo"), []byte("APPL????"), 0o644); err != nil {
+	if err := writeFile(filepath.Join(contents, "PkgInfo"), []byte("APPL????"), 0o644); err != nil {
 		return err
 	}
 	if len(a.Icons) > 0 {
@@ -274,7 +275,7 @@ func (a *App) write(root string) error {
 			return err
 		}
 	}
-	return nil
+	return fixDirs(root)
 }
 
 func writeICNSFile(dst string, pngs []string) error {
@@ -290,9 +291,23 @@ func writeICNSFile(dst string, pngs []string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dst, b, 0o644)
+	return writeFile(dst, b, 0o644)
 }
 
+// The files and directories of a package get fixed permissions (0755
+// for directories and programs, 0644 for the rest) whatever the umask of
+// the build, so that a package built under umask 077 is not unreadable
+// to everyone but root once installed, and builds are reproducible.
+
+// writeFile writes b to a new file p with exactly mode.
+func writeFile(p string, b []byte, mode os.FileMode) error {
+	if err := os.WriteFile(p, b, mode); err != nil {
+		return err
+	}
+	return os.Chmod(p, mode)
+}
+
+// copyFile copies src to dst, which gets exactly mode.
 func copyFile(dst, src string, mode os.FileMode) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -307,5 +322,22 @@ func copyFile(dst, src string, mode os.FileMode) error {
 		out.Close()
 		return err
 	}
+	if err := out.Chmod(mode); err != nil {
+		out.Close()
+		return err
+	}
 	return out.Close()
+}
+
+// fixDirs sets every directory under root, and root, to 0755.
+func fixDirs(root string) error {
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return os.Chmod(p, 0o755)
+		}
+		return nil
+	})
 }

@@ -51,9 +51,28 @@ func NewRenderer() *Renderer {
 func (r *Renderer) DrawLayout(c gfx.Canvas, l *Layout, x, y float64, paint gfx.Paint) {
 	for _, ln := range l.Lines {
 		for _, run := range ln.Runs {
-			r.DrawRun(c, run, x+ln.X+run.X, y+ln.Y, paint)
+			r.drawRun(c, run, l.Text, x+ln.X+run.X, y+ln.Y, paint)
 		}
 	}
+}
+
+// GlyphDrawer is implemented by canvases that draw text as text rather
+// than as pixels, such as a PDF or SVG writer, so it stays sharp,
+// searchable and copyable. The Renderer offers each run to DrawGlyphs
+// before rasterizing it; returning false (a colour font, a transform
+// the canvas cannot express) falls back to the usual drawing.
+type GlyphDrawer interface {
+	// DrawGlyphs draws run with its pen starting at (x, y) on the
+	// baseline, in user coordinates. src is the text the run's byte
+	// offsets (Run.Start, Glyph.Cluster) index, or "" when unknown.
+	DrawGlyphs(run Run, src string, x, y float64, paint gfx.Paint) bool
+}
+
+func (r *Renderer) drawRun(c gfx.Canvas, run Run, src string, x, y float64, paint gfx.Paint) {
+	if gd, ok := c.(GlyphDrawer); ok && gd.DrawGlyphs(run, src, x, y, paint) {
+		return
+	}
+	r.drawRunPixels(c, run, x, y, paint)
 }
 
 // DrawString lays s out on one line with f and draws it with the start of
@@ -66,6 +85,10 @@ func (r *Renderer) DrawString(c gfx.Canvas, f *Face, s string, x, y float64, pai
 // DrawRun draws a shaped run with its pen starting at (x, y) on the
 // baseline.
 func (r *Renderer) DrawRun(c gfx.Canvas, run Run, x, y float64, paint gfx.Paint) {
+	r.drawRun(c, run, "", x, y, paint)
+}
+
+func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.Paint) {
 	if r.cache == nil {
 		r.cache = make(map[glyphKey]*list.Element)
 	}

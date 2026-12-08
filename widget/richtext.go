@@ -402,3 +402,52 @@ func (t *RichText) AccessRequest(key int, r a11y.Request) bool {
 	}
 	return true
 }
+
+// TextLink is a link in a RichText: where it is drawn and its target.
+type TextLink struct {
+	Rect   gfx.Rect // in the widget's coordinates; one per line it covers
+	Target any
+}
+
+// Links returns the areas of the text's links, as laid out at the
+// widget's width: for exporting them (as PDF link annotations, say) or
+// for drawing custom hover effects.
+func (t *RichText) Links() []TextLink {
+	if t.Theme() == nil {
+		return nil
+	}
+	l := t.layoutFor(t.rect.W)
+	var out []TextLink
+	last := -1 // span of out's last entry
+	for _, ln := range l.Lines {
+		for _, run := range ln.Runs {
+			if run.Span < 0 || run.Span >= len(t.spans) || t.spans[run.Span].Link == nil {
+				continue
+			}
+			r := gfx.Rect{X: ln.X + run.X, Y: ln.Y - ln.Ascent, W: run.Advance, H: ln.Ascent + ln.Descent}
+			target := t.spans[run.Span].Link
+			if n := len(out); n > 0 && last == run.Span && out[n-1].Rect.Y == r.Y &&
+				math.Abs(out[n-1].Rect.X+out[n-1].Rect.W-r.X) < 0.5 {
+				out[n-1].Rect.W += r.W
+				continue
+			}
+			out = append(out, TextLink{Rect: r, Target: target})
+			last = run.Span
+		}
+	}
+	return out
+}
+
+// LineBreaks returns the heights, in the widget's coordinates, between
+// its lines of text: where it can be split across pages.
+func (t *RichText) LineBreaks() []float64 {
+	if t.Theme() == nil {
+		return nil
+	}
+	l := t.layoutFor(t.rect.W)
+	var out []float64
+	for k := 1; k < len(l.Lines); k++ {
+		out = append(out, l.Lines[k-1].Y+l.Lines[k-1].Descent)
+	}
+	return out
+}

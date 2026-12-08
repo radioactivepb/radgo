@@ -208,6 +208,7 @@ func (a *App) menuBar() *widget.MenuBar {
 			widget.Sep(),
 			&widget.MenuItem{Label: "Choose Notes Folder…", Action: a.chooseFolder},
 			&widget.MenuItem{Label: "Save", Shortcut: "Ctrl+S", Icon: icon.Download, Action: a.flush},
+			&widget.MenuItem{Label: "Export as PDF…", Shortcut: "Ctrl+Shift+E", Icon: icon.Upload, Action: a.chooseExport},
 			&widget.MenuItem{Label: "Close Tab", Shortcut: "Ctrl+W", Icon: icon.Close, Action: func() { a.closeTab(a.tabs.Selected()) }},
 			widget.Sep(),
 			&widget.MenuItem{Label: "Quit", Shortcut: "Ctrl+Q", Action: a.quit},
@@ -350,6 +351,8 @@ func (a *App) key(e *widget.KeyEvent) bool {
 		a.wrap("*", "*", "italic")
 	case cmd && e.Key == window.KeyK:
 		a.link()
+	case shiftCmd && e.Key == window.KeyE:
+		a.chooseExport()
 	case cmd && e.Key == window.KeyE:
 		next := map[string]string{"split": "editor", "editor": "preview", "preview": "split"}
 		a.setView(next[a.set.View])

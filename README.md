@@ -54,6 +54,8 @@ go env -w GOPRIVATE=git.radon.win
 | `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, OpenType shaping through `radlib-go/font/shape` (ligatures, Arabic joining, mark positioning, kerning), line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
 | `window` | Working on Wayland and macOS | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
 | `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
+| `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib-go/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
+| `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
 | `a11y` | Working on Linux | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. `widget` builds the tree; `widget.Run` connects it. |
@@ -503,6 +505,29 @@ w := face.Advance("measure me") // width of one line
   offset, so text at fractional positions stays sharp and repeated text is
   a blit. Under rotation or skew it fills the outlines instead. All sizes
   are logical; the canvas transform carries the HiDPI scale.
+- A canvas that implements `text.GlyphDrawer` gets text as positioned
+  glyphs instead of pixels: `gfx/pdfcanvas` does this, so exported text
+  stays sharp, searchable and copyable. `gfx.Path.Walk` likewise hands a
+  path's segments to other backends.
+
+## Printing and PDF
+
+`widget/pdfexport` prints a widget tree, such as a `MarkdownView`, to a
+PDF. It lays the widget out at the page width and paints it across
+pages with `Root.PaintContent` onto `gfx/pdfcanvas` canvases, choosing
+breaks between lines and blocks:
+
+```go
+view := widget.NewMarkdownView(note)
+view.Highlight = syntax.CodeBlocks(nil, themes.LightPlus())
+view.Rebuild()
+err := pdfexport.Write(f, view, &pdfexport.Options{
+	Theme: theme, PageNumbers: true, Info: pdf.Info{Title: "Trip"},
+})
+```
+
+Draw anything else on PDF pages with `pdfcanvas.NewDocument(w).NewCanvas(page, nil)`,
+which takes the same drawing calls as the screen.
 
 ## Using the lower layers
 

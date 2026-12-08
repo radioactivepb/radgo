@@ -955,6 +955,23 @@ func (r *Root) Paint(c gfx.Canvas) {
 
 func (r *Root) paint(c gfx.Canvas) { r.paintRegion(c, r.windowRect()) }
 
+// PaintContent paints the part of the content widget inside view
+// (logical units) onto c under c's current transform: no window
+// background, no layers, no change to the transform. It is for printing
+// and exporting, as package widget/pdfexport does: set c's transform to
+// place view, then call PaintContent for each page.
+func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect) {
+	r.Layout()
+	if r.content == nil {
+		return
+	}
+	p := &Painter{Canvas: c, Text: r.text, Theme: r.theme, Scale: r.host.Scale(), shadows: &r.shadows}
+	c.Save()
+	c.ClipRect(view)
+	paintTree(p, r.content, view)
+	c.Restore()
+}
+
 // paintRegion repaints the part of the window inside region (logical
 // units, aligned to device pixels).
 func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {

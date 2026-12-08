@@ -1,0 +1,545 @@
+// Package pdfcanvas draws radui graphics into PDF pages: a gfx.Canvas
+// over a page of radlib-go's doc/pdf writer. Paths, fills and strokes
+// become PDF vector graphics, text becomes real text in embedded font
+// subsets (searchable and copyable), and images are embedded. What PDF
+// cannot express directly (gradients, shadows, colour emoji glyph
+// bitmaps) is rasterized at the canvas's resolution and placed as an
+// image, so everything a widget paints appears.
+//
+// The canvas's device space is points times Resolution, so pixel-based
+// fallbacks stay sharp; coordinates reach the page divided by
+// Resolution and moved by Origin.
+//
+//	w := pdf.NewWriter(f, nil)
+//	doc := pdfcanvas.NewDocument(w)
+//	c := doc.NewCanvas(w.NewPage(pdf.A4), nil)
+//	c.Scale(0.75, 0.75) // CSS pixels to points
+//	c.FillRect(gfx.Rect{X: 10, Y: 10, W: 100, H: 50}, gfx.RGB(0, 120, 215))
+//	w.Close()
+//
+// Package widget/pdfexport uses it to print widget trees, such as a
+// Markdown document, across pages.
+package pdfcanvas
+
+import (
+	"image"
+	"image/color"
+	"math"
+	"sort"
+
+	"git.radon.win/radon/radlib-go/doc/pdf"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/text"
+)
+
+// Options configure a Canvas.
+type Options struct {
+	// Resolution is device pixels per point: how finely rasterized
+	// fallbacks are drawn, and the unit of Size and DrawMask. 0 means 4
+	// (288 pixels per inch).
+	Resolution float64
+	// Origin is where the canvas's (0, 0) lies on the page, in points;
+	// a page margin.
+	Origin gfx.Point
+	// Width and Height are the drawable area in points; 0 means the rest
+	// of the page from Origin.
+	Width, Height float64
+}
+
+// Document holds what the canvases of one PDF share: the writer, the
+// embedded fonts and images. Make one per pdf.Writer.
+type Document struct {
+	w      *pdf.Writer
+	fonts  map[*text.Font]*pdf.Font
+	bad    map[*text.Font]bool // not embeddable: drawn as outlines
+	images map[*gfx.Surface]*pdf.Image
+}
+
+// NewDocument returns a Document drawing with w.
+func NewDocument(w *pdf.Writer) *Document {
+	return &Document{w: w, fonts: map[*text.Font]*pdf.Font{}, bad: map[*text.Font]bool{},
+		images: map[*gfx.Surface]*pdf.Image{}}
+}
+
+// Writer returns the PDF writer.
+func (d *Document) Writer() *pdf.Writer { return d.w }
+
+func (d *Document) font(f *text.Font) *pdf.Font {
+	if pf := d.fonts[f]; pf != nil {
+		return pf
+	}
+	if d.bad[f] || f.IsColor() {
+		return nil
+	}
+	pf, err := d.w.AddFont(f.Sfnt())
+	if err != nil {
+		d.bad[f] = true
+		return nil
+	}
+	d.fonts[f] = pf
+	return pf
+}
+
+// Canvas is a gfx.Canvas drawing on one PDF page. It also implements
+// text.GlyphDrawer. Like the page it draws on, it is for one goroutine.
+type Canvas struct {
+	doc    *Document
+	w      *pdf.Writer
+	page   *pdf.Canvas
+	res    float64
+	origin gfx.Point
+	size   gfx.Point // drawable area in points
+
+	st    state
+	stack []state
+	depth int            // PDF graphics states pushed for the clips in st.clips
+	text  *text.Renderer // for the parts of runs drawn as pixels
+}
+
+type state struct {
+	xf    gfx.Affine
+	alpha float64
+	clips []*gfx.Path // in page points, outermost first
+}
+
+// NewCanvas returns a canvas on page, a page of the document's writer.
+func (d *Document) NewCanvas(page *pdf.Canvas, opt *Options) *Canvas {
+	var o Options
+	if opt != nil {
+		o = *opt
+	}
+	if o.Resolution <= 0 {
+		o.Resolution = 4
+	}
+	ps := page.Size()
+	if o.Width <= 0 {
+		o.Width = ps.Width - o.Origin.X
+	}
+	if o.Height <= 0 {
+		o.Height = ps.Height - o.Origin.Y
+	}
+	c := &Canvas{
+		doc: d, w: d.w, page: page, res: o.Resolution, origin: o.Origin,
+		size: gfx.Point{X: o.Width, Y: o.Height}, text: text.NewRenderer(),
+	}
+	c.st = state{xf: gfx.Identity, alpha: 1}
+	return c
+}
+
+// Page returns the PDF page the canvas draws on, for adding links or
+// drawing with doc/pdf directly.
+func (c *Canvas) Page() *pdf.Canvas { return c.page }
+
+// Resolution returns the device pixels per point.
+func (c *Canvas) Resolution() float64 { return c.res }
+
+// ToPage converts a point in user coordinates (under the current
+// transform) to page points, for placing links and destinations.
+func (c *Canvas) ToPage(p gfx.Point) gfx.Point { return c.emit().Apply(p) }
+
+// emit is the transform from user coordinates to page points.
+func (c *Canvas) emit() gfx.Affine {
+	return c.st.xf.Then(gfx.Affine{A: 1 / c.res, D: 1 / c.res, E: c.origin.X, F: c.origin.Y})
+}
+
+// deviceToPage converts device pixels to page points.
+func (c *Canvas) deviceToPage() gfx.Affine {
+	return gfx.Affine{A: 1 / c.res, D: 1 / c.res, E: c.origin.X, F: c.origin.Y}
+}
+
+// Size returns the drawable area in device pixels.
+func (c *Canvas) Size() (w, h int) {
+	return int(math.Ceil(c.size.X * c.res)), int(math.Ceil(c.size.Y * c.res))
+}
+
+func (c *Canvas) Save() {
+	c.stack = append(c.stack, c.st)
+	c.st.clips = c.st.clips[:len(c.st.clips):len(c.st.clips)]
+}
+
+func (c *Canvas) Restore() {
+	if len(c.stack) == 0 {
+		return
+	}
+	prev := c.st.clips
+	c.st = c.stack[len(c.stack)-1]
+	c.stack = c.stack[:len(c.stack)-1]
+	if !sameClips(prev, c.st.clips) {
+		c.applyClips()
+	}
+}
+
+func sameClips(a, b []*gfx.Path) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// applyClips makes the PDF clip match st.clips.
+func (c *Canvas) applyClips() {
+	for ; c.depth > 0; c.depth-- {
+		c.page.Restore()
+	}
+	for _, p := range c.st.clips {
+		c.page.Save()
+		c.depth++
+		c.path(p)
+		if p.Rule == gfx.EvenOdd {
+			c.page.ClipEvenOdd()
+		} else {
+			c.page.Clip()
+		}
+	}
+}
+
+// SaveLayer saves and dims what follows by alpha. Blend modes are not
+// kept: PDF draws normally.
+func (c *Canvas) SaveLayer(alpha float64, mode gfx.BlendMode) {
+	c.Save()
+	c.st.alpha *= alpha
+}
+
+// SaveFilterLayer is SaveLayer; the filter is not applied.
+func (c *Canvas) SaveFilterLayer(alpha float64, mode gfx.BlendMode, f gfx.Filter) {
+	c.SaveLayer(alpha, mode)
+}
+
+func (c *Canvas) SetAlpha(a float64)                   { c.st.alpha = a }
+func (c *Canvas) SetBlendMode(gfx.BlendMode)           {}
+func (c *Canvas) Transform() gfx.Affine                { return c.st.xf }
+func (c *Canvas) SetTransform(m gfx.Affine)            { c.st.xf = m }
+func (c *Canvas) Concat(m gfx.Affine)                  { c.st.xf = m.Then(c.st.xf) }
+func (c *Canvas) Translate(x, y float64)               { c.Concat(gfx.Translate(x, y)) }
+func (c *Canvas) Scale(sx, sy float64)                 { c.Concat(gfx.Scale(sx, sy)) }
+func (c *Canvas) Rotate(rad float64)                   { c.Concat(gfx.Rotate(rad)) }
+func (c *Canvas) ClipRect(r gfx.Rect)                  { c.ClipPath(new(gfx.Path).Rect(r)) }
+func (c *Canvas) BackdropFilter(*gfx.Path, gfx.Filter) {}
+
+// ClipPath intersects the clip with a path.
+func (c *Canvas) ClipPath(p *gfx.Path) {
+	q := p.Clone().Transform(c.emit())
+	c.st.clips = append(c.st.clips, q)
+	c.page.Save()
+	c.depth++
+	c.path(q)
+	if q.Rule == gfx.EvenOdd {
+		c.page.ClipEvenOdd()
+	} else {
+		c.page.Clip()
+	}
+}
+
+// ResetClip removes the clip.
+func (c *Canvas) ResetClip() {
+	c.st.clips = nil
+	c.applyClips()
+}
+
+// Clear fills the drawable area.
+func (c *Canvas) Clear(col gfx.Color) {
+	c.page.Rect(c.origin.X, c.origin.Y, c.size.X, c.size.Y)
+	c.page.SetFillColor(c.color(col))
+	c.page.Fill()
+}
+
+func (c *Canvas) color(col gfx.Color) color.NRGBA {
+	return color.NRGBA{R: col.R, G: col.G, B: col.B, A: uint8(math.Round(float64(col.A) * clamp01(c.st.alpha)))}
+}
+
+func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
+
+// path emits p, already in page points, as the current PDF path.
+func (c *Canvas) path(p *gfx.Path) {
+	cur := gfx.Point{}
+	p.Walk(func(op gfx.PathOp, pts []gfx.Point) {
+		switch op {
+		case gfx.PathMoveTo:
+			c.page.MoveTo(pts[0].X, pts[0].Y)
+			cur = pts[0]
+		case gfx.PathLineTo:
+			c.page.LineTo(pts[0].X, pts[0].Y)
+			cur = pts[0]
+		case gfx.PathQuadTo:
+			q, e := pts[0], pts[1]
+			c.page.CurveTo(cur.X+2.0/3*(q.X-cur.X), cur.Y+2.0/3*(q.Y-cur.Y),
+				e.X+2.0/3*(q.X-e.X), e.Y+2.0/3*(q.Y-e.Y), e.X, e.Y)
+			cur = e
+		case gfx.PathCubicTo:
+			c.page.CurveTo(pts[0].X, pts[0].Y, pts[1].X, pts[1].Y, pts[2].X, pts[2].Y)
+			cur = pts[2]
+		case gfx.PathClose:
+			c.page.ClosePath()
+		}
+	})
+}
+
+func (c *Canvas) FillRect(r gfx.Rect, paint gfx.Paint) {
+	c.Fill(new(gfx.Path).Rect(r), paint)
+}
+
+// Fill fills a path: in PDF vector form for a colour, rasterized for
+// other paints.
+func (c *Canvas) Fill(p *gfx.Path, paint gfx.Paint) {
+	col, ok := solid(paint)
+	if !ok {
+		c.raster(p.Clone().Transform(c.st.xf).Bounds(), func(s *gfx.Surface) { s.Fill(p, paint) })
+		return
+	}
+	if col.A == 0 {
+		return
+	}
+	c.path(p.Clone().Transform(c.emit()))
+	c.page.SetFillColor(c.color(col))
+	if p.Rule == gfx.EvenOdd {
+		c.page.FillEvenOdd()
+	} else {
+		c.page.Fill()
+	}
+}
+
+// Stroke strokes a path.
+func (c *Canvas) Stroke(p *gfx.Path, st gfx.StrokeStyle, paint gfx.Paint) {
+	col, ok := solid(paint)
+	if !ok {
+		w := st.Width
+		if w == 0 {
+			w = 1
+		}
+		b := p.Clone().Transform(c.st.xf).Bounds()
+		k := math.Sqrt(math.Abs(c.st.xf.Det())) * w
+		b = gfx.Rect{X: b.X - k, Y: b.Y - k, W: b.W + 2*k, H: b.H + 2*k}
+		c.raster(b, func(s *gfx.Surface) { s.Stroke(p, st, paint) })
+		return
+	}
+	if col.A == 0 {
+		return
+	}
+	m := c.emit()
+	k := math.Sqrt(math.Abs(m.Det()))
+	w := st.Width
+	if w == 0 {
+		w = 1
+	}
+	c.page.Save()
+	c.page.SetLineWidth(w * k)
+	c.page.SetLineCap(pdf.LineCap(st.Cap))
+	c.page.SetLineJoin(pdf.LineJoin(st.Join))
+	if st.MiterLimit > 0 {
+		c.page.SetMiterLimit(st.MiterLimit)
+	}
+	if len(st.Dash) > 0 {
+		d := make([]float64, len(st.Dash))
+		for i, v := range st.Dash {
+			d[i] = v * k
+		}
+		c.page.SetDash(st.DashOffset*k, d...)
+	}
+	c.path(p.Clone().Transform(m))
+	c.page.SetStrokeColor(c.color(col))
+	c.page.Stroke()
+	c.page.Restore()
+}
+
+// solid reports the colour of a paint that is a plain colour.
+func solid(p gfx.Paint) (gfx.Color, bool) {
+	switch v := p.(type) {
+	case gfx.Color:
+		return v, true
+	case *gfx.Color:
+		return *v, true
+	}
+	return gfx.Color{}, false
+}
+
+// raster draws with draw on a surface covering the device rectangle b
+// (clipped to the drawable area) and places it as an image.
+func (c *Canvas) raster(b gfx.Rect, draw func(s *gfx.Surface)) {
+	w, h := c.Size()
+	x0, y0 := math.Max(0, math.Floor(b.X)), math.Max(0, math.Floor(b.Y))
+	x1, y1 := math.Min(float64(w), math.Ceil(b.X+b.W)), math.Min(float64(h), math.Ceil(b.Y+b.H))
+	if x1 <= x0 || y1 <= y0 {
+		return
+	}
+	s := gfx.NewSurface(int(x1-x0), int(y1-y0))
+	s.SetTransform(c.st.xf.Then(gfx.Translate(-x0, -y0)))
+	draw(s)
+	c.placeDevice(s, x0, y0)
+}
+
+// placeDevice puts s on the page with its top left at device (x, y).
+func (c *Canvas) placeDevice(s *gfx.Surface, x, y float64) {
+	img, err := c.w.Image(s)
+	if err != nil {
+		return
+	}
+	d := c.deviceToPage()
+	p := d.Apply(gfx.Point{X: x, Y: y})
+	c.drawImage(img, p.X, p.Y, float64(s.W)/c.res, float64(s.H)/c.res)
+}
+
+// drawImage places an image at page points. Images keep their own
+// alpha; a dimmed layer does not dim them.
+func (c *Canvas) drawImage(img *pdf.Image, x, y, w, h float64) {
+	c.page.DrawImage(img, x, y, w, h)
+}
+
+// DrawImage draws src into dst, given in user coordinates. Under a
+// rotation it fills dst's bounding box.
+func (c *Canvas) DrawImage(src *gfx.Surface, dst gfx.Rect) {
+	img := c.doc.images[src]
+	if img == nil {
+		var err error
+		if img, err = c.w.Image(src); err != nil {
+			return
+		}
+		c.doc.images[src] = img
+	}
+	b := new(gfx.Path).Rect(dst).Transform(c.emit()).Bounds()
+	c.drawImage(img, b.X, b.Y, b.W, b.H)
+}
+
+// DrawMask paints paint through a coverage mask at device pixel (x, y).
+func (c *Canvas) DrawMask(m *gfx.Mask, x, y int, paint gfx.Paint) {
+	if m == nil || m.W == 0 || m.H == 0 {
+		return
+	}
+	col, ok := solid(paint)
+	if !ok {
+		col = gfx.RGB(0, 0, 0)
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, m.W, m.H))
+	for j := 0; j < m.H; j++ {
+		for i := 0; i < m.W; i++ {
+			a := uint32(m.Pix[j*m.Stride+i]) * uint32(col.A) / 255
+			img.Pix[j*img.Stride+4*i+0] = col.R
+			img.Pix[j*img.Stride+4*i+1] = col.G
+			img.Pix[j*img.Stride+4*i+2] = col.B
+			img.Pix[j*img.Stride+4*i+3] = uint8(a)
+		}
+	}
+	pi, err := c.w.Image(img)
+	if err != nil {
+		return
+	}
+	p := c.deviceToPage().Apply(gfx.Point{X: float64(x + m.X), Y: float64(y + m.Y)})
+	c.drawImage(pi, p.X, p.Y, float64(m.W)/c.res, float64(m.H)/c.res)
+}
+
+// DrawShadow rasterizes a path's shadow.
+func (c *Canvas) DrawShadow(p *gfx.Path, offset gfx.Point, blur float64, col gfx.Color) {
+	b := p.Clone().Transform(c.st.xf).Bounds()
+	k := 3*blur + 2
+	b = gfx.Rect{X: b.X + math.Min(0, offset.X) - k, Y: b.Y + math.Min(0, offset.Y) - k,
+		W: b.W + math.Abs(offset.X) + 2*k, H: b.H + math.Abs(offset.Y) + 2*k}
+	c.raster(b, func(s *gfx.Surface) { s.DrawShadow(p, offset, blur, col) })
+}
+
+// DrawGlyphs draws a run as PDF text in an embedded subset of its font
+// (text.GlyphDrawer). Colour fonts, fonts that forbid embedding and
+// rotated text return false and are drawn the usual way.
+func (c *Canvas) DrawGlyphs(run text.Run, src string, x, y float64, paint gfx.Paint) bool {
+	if len(run.Glyphs) == 0 {
+		return true
+	}
+	m := c.emit()
+	if m.B != 0 || m.C != 0 || m.A != m.D || m.A <= 0 {
+		return false
+	}
+	col, ok := solid(paint)
+	if !ok {
+		return false
+	}
+	// Split the run by font: fallback fonts (emoji, other scripts) give
+	// one run glyphs from several. Fonts PDF cannot embed as text
+	// (colour fonts) are drawn the usual way, as images.
+	mixed := false
+	for _, g := range run.Glyphs {
+		if g.Font != run.Glyphs[0].Font {
+			mixed = true
+			break
+		}
+	}
+	if mixed {
+		for i := 0; i < len(run.Glyphs); {
+			j := i + 1
+			for j < len(run.Glyphs) && run.Glyphs[j].Font == run.Glyphs[i].Font {
+				j++
+			}
+			sub := run
+			sub.Glyphs = run.Glyphs[i:j]
+			if !c.DrawGlyphs(sub, src, x, y, paint) {
+				c.text.DrawRun(c, sub, x, y, paint) // offers it here again, then rasterizes
+			}
+			i = j
+		}
+		return true
+	}
+	tf := run.Glyphs[0].Font
+	pf := c.doc.font(tf)
+	if pf == nil {
+		return false
+	}
+	upem := float64(tf.Sfnt().UnitsPerEm())
+	k := upem / run.Size // pixels to font units
+	texts := clusterTexts(run, src)
+	gs := make([]pdf.Glyph, len(run.Glyphs))
+	pen := 0.0
+	seen := map[int]bool{}
+	for i, g := range run.Glyphs {
+		pg := pdf.Glyph{ID: g.ID, XAdvance: g.Advance * k, XOffset: (g.X - pen) * k, YOffset: -g.Y * k}
+		if !seen[g.Cluster] {
+			seen[g.Cluster] = true
+			pg.Text = texts[g.Cluster]
+		}
+		gs[i] = pg
+		pen += g.Advance
+	}
+	o := m.Apply(gfx.Point{X: x, Y: y})
+	c.page.SetFillColor(c.color(col))
+	c.page.Glyphs(pf, run.Size*m.A, o.X, o.Y, gs)
+	return true
+}
+
+// clusterTexts maps each cluster of run to the text it stands for.
+func clusterTexts(run text.Run, src string) map[int]string {
+	out := map[int]string{}
+	if src == "" {
+		return out
+	}
+	var cl []int
+	for _, g := range run.Glyphs {
+		cl = append(cl, g.Cluster)
+	}
+	sort.Ints(cl)
+	end := run.End
+	if end <= 0 || end > len(src) {
+		end = len(src)
+	}
+	for i, v := range cl {
+		if i+1 < len(cl) && cl[i+1] == v {
+			continue
+		}
+		next := end
+		for j := i + 1; j < len(cl); j++ {
+			if cl[j] > v {
+				next = cl[j]
+				break
+			}
+		}
+		if v >= 0 && v <= next && next <= len(src) {
+			out[v] = src[v:next]
+		}
+	}
+	return out
+}
+
+var (
+	_ gfx.Canvas       = (*Canvas)(nil)
+	_ text.GlyphDrawer = (*Canvas)(nil)
+)

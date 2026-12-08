@@ -337,7 +337,8 @@ Widgets (cloud thread), in order:
   editor/preview scroll sync, Markdown highlighting (widget/syntax over
   text/highlight and its bundled grammars). Next: spellcheck marks in
   the editor (app-infra thread's text/spell, via a TextStyler),
-  AppImage/Flatpak, PDF export (needs a doc/pdf writer). radlib
+  AppImage/Flatpak. PDF export is done (widget/pdfexport on doc/pdf's
+  writer). radlib
   text/buffer is not used by TextArea: laying text out a paragraph at a
   time made typing in an 88 KB note 178 ms to 7.6 ms with plain string
   storage, and the string API (OnChange, Text) would copy the buffer out
@@ -351,7 +352,8 @@ Widgets (cloud thread), in order:
   paragraph layout in editors, TabBar, ScrollView/TextArea OnScroll,
   TextArea ScrollTo/TextRect/TextAt, DocView SourceBlock/BlockAt,
   TextStyler (SetStyler, Restyle, TextStyle.Wavy), widget/syntax,
-  Root.OnThemeChange,
+  Root.OnThemeChange, gfx/pdfcanvas, widget/pdfexport, Root.PaintContent,
+  text.GlyphDrawer, gfx.Path.Walk/Clone, RichText.Links/LineBreaks,
   ScrollView leaving Ctrl+Page Down to the app, Tree.RowLabel (Tree.Label
   hid Base.Label; deprecated) with Base.SetLabel. Open snag: on macOS
   sys/tray needs tray.Poll called from widget.Run (not wired yet, for the

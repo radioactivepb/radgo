@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/doc/pdf"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/widget"
 	"git.radon.win/radon/radui-go/window"
@@ -542,5 +543,31 @@ func TestAppHighlight(t *testing.T) {
 	a.applySettings()
 	if a.editor.Styler() == nil {
 		t.Error("highlighting did not come back")
+	}
+}
+
+func TestAppExportPDF(t *testing.T) {
+	a, dir := newTestApp(t, map[string]string{"Trip.md": "# Trip\n\nPack the **tent**. See [map](https://example.com/map).\n\n## Food\n\n```go\nx := 1\n```\n"})
+	a.set.Theme = "dark"
+	a.applySettings()
+	out := filepath.Join(dir, "out", "Trip.pdf")
+	os.MkdirAll(filepath.Dir(out), 0o755)
+	if err := a.exportPDF(out); err != nil {
+		t.Fatal(err)
+	}
+	rd, err := pdf.OpenFile(out, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.Close()
+	pg, _ := rd.Page(0)
+	txt, _ := pg.Text()
+	for _, want := range []string{"Trip", "Pack the tent", "Food", "x := 1", "1 / 1"} {
+		if !strings.Contains(txt, want) {
+			t.Errorf("PDF text lacks %q: %q", want, txt)
+		}
+	}
+	if a.root.Theme().Scheme != widget.Dark {
+		t.Error("exporting changed the window's theme")
 	}
 }

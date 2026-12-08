@@ -156,6 +156,7 @@ const shortcuts = `| Keys | Action |
 | Ctrl+N | New note |
 | Ctrl+Shift+N | New folder |
 | Ctrl+S | Save now (notes also save by themselves) |
+| Ctrl+Shift+E | Export the note as PDF |
 | Ctrl+W | Close the tab |
 | Ctrl+Tab, Ctrl+Page Down | Next tab |
 | Ctrl+Shift+Tab, Ctrl+Page Up | Previous tab |

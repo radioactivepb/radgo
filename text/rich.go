@@ -321,7 +321,7 @@ func (r *Renderer) DrawRich(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx
 				p = st.Color
 			}
 			rx, by := x+ln.X+run.X, y+ln.Y
-			r.DrawRun(c, run, rx, by, p)
+			r.drawRun(c, run, l.Text, rx, by, p)
 			if st.Underline || st.Strikethrough {
 				thick := max(1, run.Size/14)
 				if st.Underline {

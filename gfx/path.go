@@ -301,3 +301,48 @@ func segments(err, tol float64) int {
 func finite(p Point) bool {
 	return !math.IsNaN(p.X) && !math.IsNaN(p.Y) && !math.IsInf(p.X, 0) && !math.IsInf(p.Y, 0)
 }
+
+// PathOp is one element of a path, as Path.Walk reports it.
+type PathOp uint8
+
+const (
+	PathMoveTo  PathOp = iota // one point: the start of a subpath
+	PathLineTo                // one point: the end of a line
+	PathQuadTo                // two points: control, end
+	PathCubicTo               // three points: two controls, end
+	PathClose                 // no points: a line back to the subpath's start
+)
+
+// Walk calls fn for each element of the path in order, with its points
+// (see PathOp). It is for drawing paths with another backend, such as a
+// PDF or SVG writer; fn must not keep pts.
+func (p *Path) Walk(fn func(op PathOp, pts []Point)) {
+	i := 0
+	for _, v := range p.verbs {
+		switch v {
+		case verbMove:
+			fn(PathMoveTo, p.pts[i:i+1])
+			i++
+		case verbLine:
+			fn(PathLineTo, p.pts[i:i+1])
+			i++
+		case verbQuad:
+			fn(PathQuadTo, p.pts[i:i+2])
+			i += 2
+		case verbCubic:
+			fn(PathCubicTo, p.pts[i:i+3])
+			i += 3
+		case verbClose:
+			fn(PathClose, nil)
+		}
+	}
+}
+
+// Clone returns a copy of the path, for transforming without changing
+// the original.
+func (p *Path) Clone() *Path {
+	q := *p
+	q.verbs = append([]verb(nil), p.verbs...)
+	q.pts = append([]Point(nil), p.pts...)
+	return &q
+}

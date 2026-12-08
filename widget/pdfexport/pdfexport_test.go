@@ -1,0 +1,117 @@
+package pdfexport
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/doc/pdf"
+	"git.radon.win/radon/radui-go/widget"
+)
+
+func longMarkdown() string {
+	var sb strings.Builder
+	sb.WriteString("# Report\n\nIntro with a [link](https://example.com/page) and **bold** text. Emoji 🎉.\n\n")
+	for i := 1; i <= 12; i++ {
+		fmt.Fprintf(&sb, "## Section %d\n\n", i)
+		for j := 0; j < 3; j++ {
+			sb.WriteString("A paragraph of ordinary prose that wraps over several lines so the page has realistic text on it, with *emphasis* and `code` here and there. ")
+			sb.WriteString("It keeps going for a while to make the paragraph tall enough.\n\n")
+		}
+		sb.WriteString("- [x] done\n- [ ] todo\n\n| A | B |\n|---|--:|\n| one | 1 |\n\n```go\nfunc main() {\n\tfmt.Println(\"hi\")\n}\n```\n\n")
+	}
+	return sb.String()
+}
+
+func TestWriteMarkdown(t *testing.T) {
+	th, err := widget.NewTheme(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	view := widget.NewMarkdownView(longMarkdown())
+	var buf bytes.Buffer
+	if err := Write(&buf, view, &Options{Theme: th, PageNumbers: true, Info: pdf.Info{Title: "Report"}}); err != nil {
+		t.Fatal(err)
+	}
+	if dir := os.Getenv("RADUI_SNAP"); dir != "" {
+		os.WriteFile(dir+"/export.pdf", buf.Bytes(), 0o644)
+	}
+	rd, err := pdf.Open(bytes.NewReader(buf.Bytes()), int64(buf.Len()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rd.NumPages() < 3 {
+		t.Fatalf("%d pages", rd.NumPages())
+	}
+	var all strings.Builder
+	for i, p := range rd.Pages() {
+		txt, err := p.Text()
+		if err != nil {
+			t.Fatal(err)
+		}
+		all.WriteString(txt)
+		if !strings.Contains(txt, fmt.Sprintf("%d / %d", i+1, rd.NumPages())) {
+			t.Errorf("page %d has no page number", i+1)
+		}
+	}
+	text := all.String()
+	for i := 1; i <= 12; i++ {
+		if !strings.Contains(text, fmt.Sprintf("Section %d", i)) {
+			t.Errorf("Section %d missing from the text", i)
+		}
+	}
+	// Every heading is a bookmark, sections under the title.
+	if n := strings.Count(buf.String(), "/Title"); n < 13 {
+		t.Errorf("%d outline titles", n)
+	}
+	if !strings.Contains(buf.String(), "https://example.com/page") {
+		t.Error("link annotation missing")
+	}
+}
+
+func TestPageBreaksAvoidLines(t *testing.T) {
+	th, err := widget.NewTheme(widget.Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	view := widget.NewMarkdownView(longMarkdown())
+	h := &host{w: 600, h: 1, scale: 1}
+	root := widget.NewRoot(h, th)
+	root.SetContent(view)
+	root.Layout()
+	sz := widget.MeasureChild(view, widget.Constraints{MinW: 600, MaxW: 600, MaxH: widget.Inf})
+	h.h = int(sz.H) + 1
+	root.Layout()
+	breaks := pageBreaks(view, float64(h.h), 900)
+	if len(breaks) < 3 {
+		t.Fatalf("breaks %v", breaks)
+	}
+	// No break falls inside a line of text.
+	widget.Walk(view, func(w widget.Widget) bool {
+		rt, ok := w.(*widget.RichText)
+		if !ok {
+			return true
+		}
+		r := rt.WindowRect()
+		edges := append([]float64{r.Y, r.Y + r.H}, rt.LineBreaks()...)
+		for i := 2; i < len(edges); i++ {
+			edges[i] += r.Y
+		}
+		for _, b := range breaks[1 : len(breaks)-1] {
+			if b > r.Y+0.5 && b < r.Y+r.H-0.5 {
+				ok := false
+				for _, e := range edges {
+					if e-0.5 < b && b < e+0.5 {
+						ok = true
+					}
+				}
+				if !ok {
+					t.Errorf("break %v cuts through text at %v", b, r)
+				}
+			}
+		}
+		return false
+	})
+}

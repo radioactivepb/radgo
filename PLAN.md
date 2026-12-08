@@ -623,6 +623,71 @@ also needs a Windows sys/portal stand-in before it builds for Windows.
 - Mirror layouts (rows, forms, tabs) for right-to-left locales.
 - Other platforms if wanted.
 
+## Reviewer notes: v0.2.2 (2026-12-08, US Central time)
+
+Reviewed every commit in v0.2.1..main (d178bf0 through the PR #2 merge
+3da1952) from the code. Verdict: ready to tag v0.2.2 once the fixes
+below (pushed to main) are in; nothing open blocks it. `go test ./...`
+passes; skipped for lack of a compositor, D-Bus or opt-in: the
+RADUI_E2E Wayland/sway tests (window clipboard, desktop, IME, popup,
+state; widget popup and damage), TestPyatspi, TestReadmeShots,
+TestIconSheet. `go vet` is clean with CGO_ENABLED=0 for linux
+amd64/arm64, darwin/arm64 and windows/amd64; gofmt clean.
+
+Fixed (with tests):
+- A disabled MenuBar, or one under a disabled container, still ran its
+  shortcuts, though disabled widgets get no other input
+  (`widget/shortcut.go` menuShortcut; `TestMenuBarShortcutDisabled`).
+- apps/notes on macOS: the menu labels said "Ctrl+N" etc. while
+  `App.key` uses Command there. Since PR #2 binds labels, Control-E,
+  Control-K, Control-B, Control-Q and the rest started running menu
+  items on a Mac (Control-E in the editor switched the view, Control-Q
+  quit). Labels now go through `platformKeys` (⌘ on macOS, tab cycling
+  stays on Control), shared with the shortcuts dialog
+  (`TestMenuShortcutsMac`). No change on Linux or Windows.
+- Examples for the new API: `Tokens.Clamped`, `MenuBar.Shortcut`,
+  `window.ParseKey`. Comment fixes: TextField keyHook runs after
+  OnKey; toggle Measure wording.
+
+Checked, no change needed:
+- Root.key order is focused chain, Root.OnKey, then menu bars (skipped
+  while a modal layer is open), then Tab/Escape. In apps/notes every
+  menu shortcut is also handled by `App.key`, which returns true, so
+  nothing fires twice on any platform; Ctrl+E still cycles views (the
+  menu item's "split" action never runs from the key, as before),
+  Ctrl+Tab still cycles tabs. An open menu popup takes every key, so
+  shortcuts don't fire through it.
+- SearchField: Escape and Enter now reach TextField.OnKey first and run
+  once; Escape on an empty field still bubbles to dismiss a layer.
+- Editor context-menu labels from `shortcutLabel` ("⌘Z", "⌘Shift+Z")
+  parse to ModSuper, which the Cocoa backend sends for Command. They
+  only display; context menus don't bind.
+- Tokens.Clamped: limits are sane (font 6..96, unit <= 32, radius
+  <= 64, type ratio (1, 3], contrast 0..1, density -1..1). Only values
+  outside those change; contrast and density were already clamped,
+  non-positive and NaN sizes already meant default. Infinite values
+  used to reach the theme and now mean default. The notes settings keep
+  font size in 8..40.
+- f1c8fd1 doc comments match the code; TestExportedFuncsDocumented
+  checks funcs and methods only (not types, consts or vars), as named.
+
+Open (report only):
+- MentorSoft and other apps: a MenuItem.Shortcut that used to be
+  display-only now binds. Where the app's Root.OnKey handles the same
+  key but returns false, the item now runs too; where labels say
+  "Ctrl+" but the handler uses ModCommand, macOS gets Control bindings
+  (as notes did). Worth a line in the release notes.
+- "Ctrl++" binds Ctrl+= exactly (`window/keys.go:189`); Ctrl+Shift+=
+  and keypad + don't match. Labels such as "Page Down" (with a space)
+  or "Ctrl+KP+" bind nothing. Fine for now; document if users ask.
+- apps/notes on macOS: ⌘W ("Close Tab") and ⌘Q are taken by the native
+  Window/app menu (`window/cocoa_darwin.go:114,136`), so ⌘W closes the
+  window, not the tab. Pre-existing.
+- apps/notes: `look != base.Tokens()` (`apps/notes/app.go:309`)
+  compares raw settings with clamped tokens, so an out-of-range look in
+  the settings file makes every applySettings call SetTheme again.
+  Harmless churn.
+
 ## Reviewer notes: step 1 complete (2026-12-08 4:05 AM CST)
 
 Reviewed through c6a15c2: apps/notes, TabBar, paragraph layout in

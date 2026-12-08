@@ -203,7 +203,9 @@ func (d *Decoder) value(sig string, depth int) (any, error) {
 		if !d.fileMode {
 			return i, nil
 		}
-		if int(i) < len(d.files) {
+		// Compared unsigned: on 32-bit platforms int(i) is negative for
+		// an index of 2^31 or more.
+		if uint64(i) < uint64(len(d.files)) {
 			return d.files[i], nil
 		}
 		return (*os.File)(nil), nil
@@ -420,7 +422,12 @@ func (m *Msg) value(sig string, v any, depth int) error {
 			if f == nil {
 				return badValue(sig, v)
 			}
-			m.fds = append(m.fds, int(f.Fd()))
+			fd, err := fileFD(f)
+			if err != nil {
+				return err
+			}
+			m.fds = append(m.fds, fd)
+			m.files = append(m.files, f)
 			m.U32(uint32(len(m.fds) - 1))
 			return nil
 		}
@@ -621,6 +628,7 @@ func encodeBody(sig string, vs []any) (func(*Msg), error) {
 	return func(m *Msg) {
 		m.b = append(m.b, b.b...)
 		m.fds = append(m.fds, b.fds...)
+		m.files = append(m.files, b.files...)
 	}, nil
 }
 

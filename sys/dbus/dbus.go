@@ -31,6 +31,7 @@ import (
 	"math"
 	"net"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -286,6 +287,11 @@ func (c *Conn) send(typ, flags byte, fields func(field func(code byte, typ strin
 	h.Align(8)
 	if len(bm.fds) > 0 {
 		err := writeWithFDs(c.conn, append(h.b, bm.b...), bm.fds)
+		// The descriptor numbers are only good while the files are open.
+		// Without this a file the caller no longer uses could be collected
+		// and closed before the write, and the number, by then reused,
+		// would send some other file of this process to the peer.
+		runtime.KeepAlive(bm.files)
 		return c.serial, err
 	}
 	_, err := c.conn.Write(append(h.b, bm.b...))
@@ -296,8 +302,23 @@ func (c *Conn) send(typ, flags byte, fields func(field func(code byte, typ strin
 // its start. Files given as values of type h are passed along with the
 // message.
 type Msg struct {
-	b   []byte
-	fds []int
+	b     []byte
+	fds   []int
+	files []*os.File // the files behind fds, kept alive until they are sent
+}
+
+// fileFD returns f's descriptor without the side effect of f.Fd, which
+// puts the caller's file into blocking mode.
+func fileFD(f *os.File) (int, error) {
+	rc, err := f.SyscallConn()
+	if err != nil {
+		return 0, err
+	}
+	fd := -1
+	if err := rc.Control(func(p uintptr) { fd = int(p) }); err != nil {
+		return 0, err
+	}
+	return fd, nil
 }
 
 // Align pads to a multiple of n.

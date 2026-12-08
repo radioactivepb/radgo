@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"os"
 	"os/exec"
 	"reflect"
 	"strings"
@@ -224,5 +225,20 @@ func TestValuesOverBus(t *testing.T) {
 	}
 	if m.Sig != "va(sa(us))(ybqd)" || !reflect.DeepEqual(got, want) {
 		t.Errorf("gdbus signal %q:\n got %#v\nwant %#v", m.Sig, got, want)
+	}
+}
+
+// An 'h' index past the message's files is nil, including on 32-bit
+// platforms, where an index of 2^31 or more used to index out of range.
+func TestFileIndexOutOfRange(t *testing.T) {
+	for _, idx := range []uint32{0, 1, 1 << 31, 0xffffffff} {
+		d := &Decoder{b: binary.LittleEndian.AppendUint32(nil, idx), bo: binary.LittleEndian, fileMode: true}
+		v, err := d.Value("h")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f, ok := v.(*os.File); !ok || f != nil {
+			t.Fatalf("index %d: %v", idx, v)
+		}
 	}
 }

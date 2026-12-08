@@ -80,8 +80,10 @@ func dirsFor(goos string, getenv func(string) string) []string {
 // can read, sorted by family and then by weight. Like fontconfig, it
 // follows symbolic links to files and directories (a directory reached
 // twice, as through a link loop, is read once, and a file reached through
-// several links is listed once), and reads only regular files with a font
-// extension: a FIFO or device named like a font is skipped, not opened.
+// several links is listed once). It reads files with a font extension
+// except FIFOs, devices and sockets, which are skipped, not opened; on
+// Windows it follows junctions and reads reparse-point files such as
+// OneDrive placeholders.
 // Unreadable files and directories are skipped.
 func Scan(dirs ...string) []Font {
 	if len(dirs) == 0 {
@@ -125,7 +127,9 @@ func (s *scanner) walk(dir string, depth int) {
 	for _, e := range entries {
 		path := filepath.Join(dir, e.Name())
 		mode := e.Type()
-		if mode&fs.ModeSymlink != 0 {
+		if mode&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+			// Links, and on Windows junctions and other reparse points
+			// (reported as irregular since Go 1.23), are followed.
 			fi, err := os.Stat(path)
 			if err != nil {
 				continue // dangling link
@@ -135,7 +139,7 @@ func (s *scanner) walk(dir string, depth int) {
 		switch {
 		case mode.IsDir():
 			s.walk(path, depth+1)
-		case mode.IsRegular() && isFontFile(path):
+		case readable(mode) && isFontFile(path):
 			real, err := filepath.EvalSymlinks(path)
 			if err != nil || s.files[real] {
 				continue
@@ -144,6 +148,14 @@ func (s *scanner) walk(dir string, depth int) {
 			s.out = append(s.out, readFile(path)...)
 		}
 	}
+}
+
+// readable reports whether a file of this mode may be read as a font:
+// anything but a FIFO, device or socket, which can block or never end.
+// Irregular files are read: on Windows, OneDrive placeholders and other
+// reparse points that hold ordinary data report ModeIrregular.
+func readable(m fs.FileMode) bool {
+	return m&(fs.ModeNamedPipe|fs.ModeDevice|fs.ModeCharDevice|fs.ModeSocket) == 0
 }
 
 func cmpBool(a, b bool) int {
@@ -171,7 +183,7 @@ func readFile(path string) []Font {
 		return nil
 	}
 	defer f.Close()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+	if fi, err := f.Stat(); err != nil || fi.IsDir() || !readable(fi.Mode()) {
 		return nil
 	}
 	var out []Font

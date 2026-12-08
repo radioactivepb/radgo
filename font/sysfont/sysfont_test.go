@@ -1,6 +1,7 @@
 package sysfont
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -76,5 +77,26 @@ func TestSystem(t *testing.T) {
 func BenchmarkScan(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		Scan()
+	}
+}
+
+// Scan reads every file kind but those that can block or never end.
+// Windows reports junctions, OneDrive placeholders and other reparse
+// points as ModeIrregular (Go 1.23 and later); they used to be skipped.
+func TestReadableModes(t *testing.T) {
+	for _, tc := range []struct {
+		mode fs.FileMode
+		want bool
+	}{
+		{0, true},
+		{fs.ModeIrregular, true},
+		{fs.ModeNamedPipe, false},
+		{fs.ModeDevice, false},
+		{fs.ModeDevice | fs.ModeCharDevice, false},
+		{fs.ModeSocket, false},
+	} {
+		if got := readable(tc.mode); got != tc.want {
+			t.Errorf("readable(%v) = %v, want %v", tc.mode, got, tc.want)
+		}
 	}
 }

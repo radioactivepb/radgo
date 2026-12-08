@@ -46,7 +46,7 @@ findstret:
 	CMPQ	R11, DX
 	JEQ	found
 findnext:
-	ADDQ	$72, BX
+	ADDQ	$80, BX
 	INCQ	R10
 	JMP	find
 
@@ -61,9 +61,11 @@ found:
 	// Retain the object arguments the mask names (bits 2-7 count from
 	// self, which a Stret method receives one register later).
 	MOVQ	64(BX), R12
+	MOVQ	72(BX), R14
 	TESTQ	$2, 56(BX)
 	JZ	noshift
 	SHLQ	$1, R12
+	SHLQ	$1, R14
 noshift:
 	MOVQ	$2, R13
 retain:
@@ -74,6 +76,15 @@ retain:
 	MOVQ	0(SP)(R13*8), DI
 	TESTQ	DI, DI
 	JZ	next
+	BTQ	R13, R14
+	JCC	retainit
+	// Copy: [arg copy], recorded in the argument's place.
+	MOVQ	·stubCopySel(SB), SI
+	MOVQ	·stubMsgSend(SB), R11
+	CALL	R11
+	MOVQ	AX, 0(SP)(R13*8)
+	JMP	next
+retainit:
 	MOVQ	·stubRetain(SB), R11
 	CALL	R11
 next:

@@ -9,7 +9,7 @@ import (
 
 func TestStubEntryLayout(t *testing.T) {
 	var e stubEntry
-	if unsafe.Sizeof(e) != stubEntrySize || unsafe.Offsetof(e.flags) != 56 || unsafe.Offsetof(e.retain) != 64 || unsafe.Offsetof(e.f) != 24 {
+	if unsafe.Sizeof(e) != stubEntrySize || unsafe.Offsetof(e.flags) != 56 || unsafe.Offsetof(e.retain) != 64 || unsafe.Offsetof(e.copy) != 72 || unsafe.Offsetof(e.f) != 24 {
 		t.Fatal("stubEntry layout no longer matches the assembly")
 	}
 	if unsafe.Sizeof(StubCall{}) != 128 {
@@ -72,6 +72,7 @@ func TestStubAsMethod(t *testing.T) {
 		"bounds":         "{CGRect={CGPoint=dd}{CGSize=dd}}@:",
 		"take:range:at:": "v@:@{_NSRange=QQ}{CGPoint=dd}",
 		"ignored":        "v@:",
+		"keep:":          "v@:@",
 	}
 	for m, types := range methods {
 		ty := CString(types)
@@ -158,6 +159,22 @@ func TestStubAsMethod(t *testing.T) {
 	if calls, _ := StubCalls(); len(calls) != 0 {
 		t.Errorf("StubCalls again returned %d calls", len(calls))
 	}
+
+	// Copy records a copy: changing the caller's mutable string after the
+	// call doesn't change it.
+	SetStubReply(o.sel("keep:"), StubReply{Record: true, Copy: 1 << 2})
+	mut := Call(o.msgSend, Call(o.msgSend, o.class("NSMutableString"), o.sel("alloc")), o.sel("initWithUTF8String:"), uintptr(unsafe.Pointer(&str[0])))
+	Call(o.msgSend, obj, o.sel("keep:"), mut)
+	Call(o.msgSend, mut, o.sel("setString:"), Call(o.msgSend, o.class("NSString"), o.sel("string")))
+	calls, _ = StubCalls()
+	if len(calls) != 1 || calls[0].Ints[2] == mut || calls[0].Ints[2] == 0 {
+		t.Fatalf("copy: %+v (original %#x)", calls, mut)
+	}
+	if got := GoString(Call(o.msgSend, calls[0].Ints[2], o.sel("UTF8String"))); got != "recorded" {
+		t.Errorf("copied string reads %q", got)
+	}
+	Call(o.release, calls[0].Ints[2])
+	Call(o.release, mut)
 
 	// Overflow is counted, not written past the end.
 	for range maxStubCalls + 5 {

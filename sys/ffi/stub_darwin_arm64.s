@@ -32,7 +32,7 @@ find:
 	MOVD	(R19), R11
 	CMP	R1, R11
 	BEQ	found
-	ADD	$72, R19
+	ADD	$80, R19
 	ADD	$1, R10
 	B	find
 
@@ -46,7 +46,7 @@ notfound:
 	B	out
 
 found:
-	// Retain the object arguments the mask names (bits 2-7).
+	// Retain or copy the object arguments the masks name (bits 2-7).
 	MOVD	64(R19), R20
 	MOVD	$2, R21
 retain:
@@ -57,6 +57,17 @@ retain:
 	ADD	$32, RSP, R12
 	MOVD	(R12)(R21<<3), R0
 	CBZ	R0, next
+	MOVD	72(R19), R11
+	LSR	R21, R11, R11
+	TBZ	$0, R11, retainit
+	// Copy: x0 = [arg copy], recorded in the argument's place.
+	MOVD	·stubCopySel(SB), R1
+	MOVD	·stubMsgSend(SB), R16
+	BL	(R16)
+	ADD	$32, RSP, R12
+	MOVD	R0, (R12)(R21<<3)
+	B	next
+retainit:
 	MOVD	·stubRetain(SB), R16
 	BL	(R16)
 next:

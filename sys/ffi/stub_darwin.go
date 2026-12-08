@@ -2,6 +2,7 @@ package ffi
 
 import (
 	"errors"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -59,6 +60,12 @@ type StubReply struct {
 	// argument n, counting self as 0; bits 2 to 7 are honoured. Release
 	// them when done.
 	Retain uint8
+	// Copy is like Retain but sends the argument -copy and records the
+	// copy in its place: for strings a caller may change after the call
+	// returns, such as the NSMutableString an input method passes to
+	// insertText:. Only for objects that adopt NSCopying. Release the copy
+	// when done. A bit set in both Copy and Retain copies.
+	Copy uint8
 }
 
 // The tables the assembly reads. They hold no Go pointers, and are only
@@ -75,9 +82,10 @@ type stubEntry struct {
 	f      [4]float64 // 24
 	flags  uintptr    // 56: 1 record, 2 stret
 	retain uintptr    // 64: bit mask of integer arguments to retain
+	copy   uintptr    // 72: bit mask of integer arguments to copy
 }
 
-const stubEntrySize = 72
+const stubEntrySize = 80
 
 var (
 	stubMu      sync.Mutex
@@ -86,6 +94,8 @@ var (
 	stubCalls   [maxStubCalls]StubCall
 	stubCount   uintptr // calls recorded since the last StubCalls; may pass maxStubCalls
 	stubRetain  uintptr // objc_retain, looked up on first use
+	stubMsgSend uintptr // objc_msgSend
+	stubCopySel uintptr // @selector(copy)
 
 	stubABI0 uintptr // set in assembly
 )
@@ -106,6 +116,18 @@ func Stub() (uintptr, error) {
 		if err != nil {
 			return 0, err
 		}
+		send, err := objc.Sym("objc_msgSend")
+		if err != nil {
+			return 0, err
+		}
+		reg, err := objc.Sym("sel_registerName")
+		if err != nil {
+			return 0, err
+		}
+		name := CString("copy")
+		stubCopySel = Call(reg, uintptr(unsafe.Pointer(&name[0])))
+		runtime.KeepAlive(name)
+		stubMsgSend = send
 		atomic.StoreUintptr(&stubRetain, p)
 	}
 	return stubABI0, nil
@@ -119,7 +141,7 @@ func SetStubReply(sel uintptr, r StubReply) error {
 	}
 	stubMu.Lock()
 	defer stubMu.Unlock()
-	e := stubEntry{sel: sel, r0: r.R0, r1: r.R1, f: r.F, retain: uintptr(r.Retain) &^ 3}
+	e := stubEntry{sel: sel, r0: r.R0, r1: r.R1, f: r.F, retain: uintptr(r.Retain|r.Copy) &^ 3, copy: uintptr(r.Copy) &^ 3}
 	if r.Record {
 		e.flags |= 1
 	}
@@ -158,5 +180,3 @@ func StubCalls() (calls []StubCall, lost int) {
 	copy(calls, stubCalls[:n])
 	return calls, lost
 }
-
-var _ = unsafe.Sizeof(stubEntry{}) // layout is checked in tests

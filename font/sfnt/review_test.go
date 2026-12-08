@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -354,5 +355,47 @@ func TestGlyphIndexPastNumGlyphs(t *testing.T) {
 	f.numGlyphs = int(g)
 	if got := f.GlyphIndex('A'); got != 0 {
 		t.Errorf("GlyphIndex(A) = %d with %d glyphs, want 0", got, f.numGlyphs)
+	}
+}
+
+// ReadInfo is how sysfont lists fonts, so it must refuse what Parse
+// refuses: a font it lists that cannot be opened hides the family's other
+// faces. For TrueType fonts the two agree exactly; for CFF, Parse can
+// still fail on the CFF data itself.
+func TestReadInfoAgreesWithParse(t *testing.T) {
+	agree := func(name string, b []byte) {
+		t.Helper()
+		_, perr := Parse(b)
+		_, _, ierr := ReadInfo(bytes.NewReader(b), 0)
+		if (perr == nil) != (ierr == nil) {
+			t.Errorf("%s: Parse: %v, ReadInfo: %v", name, perr, ierr)
+		}
+		if perr != nil && ierr != nil && errors.Is(perr, ErrUnsupported) != errors.Is(ierr, ErrUnsupported) {
+			t.Errorf("%s: Parse: %v, ReadInfo: %v", name, perr, ierr)
+		}
+	}
+	for _, font := range []string{"dejavu-subset.ttf", "inter-subset.otf"} {
+		b, err := os.ReadFile(filepath.Join("testdata", font))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if font == "dejavu-subset.ttf" {
+			for n := 0; n < len(b); n += 7 {
+				agree(fmt.Sprintf("%s[:%d]", font, n), b[:n])
+			}
+		}
+		// Each table renamed away, and CFF renamed to CFF2.
+		nt := int(binary.BigEndian.Uint16(b[4:]))
+		for i := range nt {
+			c := slices.Clone(b)
+			rec := c[12+16*i:]
+			to := "zzzz"
+			if string(rec[:4]) == "CFF " {
+				to = "CFF2"
+			}
+			name := fmt.Sprintf("%s without %q", font, rec[:4])
+			copy(rec, to)
+			agree(name, c)
+		}
 	}
 }

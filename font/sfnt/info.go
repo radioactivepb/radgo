@@ -15,13 +15,33 @@ type Info struct {
 	CFF       bool // outlines are CFF rather than glyf
 }
 
-// maxInfoTable caps the size of each table ReadInfo loads.
-const maxInfoTable = 1 << 20
+// infoTables lists the tables ReadInfo reads, with how much of each:
+// all of name (up to 1 MB), and the parts of the others that Info and
+// Parse's checks use.
+var infoTables = map[uint32]int64{
+	tag("name"): 1 << 20,
+	tag("OS/2"): 96,
+	tag("head"): 54,
+	tag("post"): 32,
+	tag("maxp"): 6,
+	tag("hhea"): 36,
+	tag("CFF "): 0,
+	tag("CFF2"): 0,
+	tag("glyf"): 0,
+	tag("loca"): 0,
+	tag("CBLC"): 0,
+	tag("EBLC"): 0,
+	tag("sbix"): 0,
+	tag("bloc"): 0,
+}
 
 // ReadInfo reads the names and style of font i in a font file or
-// collection, loading only the table directory and the name, OS/2, head
-// and post tables. It also returns the number of fonts in the file. This
-// is much cheaper than Parse for scanning many fonts.
+// collection, loading only the table directory, the name table and the
+// headers of a few others. It also returns the number of fonts in the
+// file. This is much cheaper than Parse for scanning many fonts. It
+// refuses what Parse refuses for missing or unsupported tables, such as a
+// CFF2-only font, so that a font it accepts can be opened (a font whose
+// glyph data is corrupt can still fail Parse).
 func ReadInfo(r io.ReaderAt, i int) (Info, int, error) {
 	hdr, err := readAt(r, 0, 12)
 	if err != nil {
@@ -55,31 +75,41 @@ func ReadInfo(r io.ReaderAt, i int) (Info, int, error) {
 		return Info{}, n, ErrNotSfnt
 	}
 	nt := int(hdr.u16(4))
+	if nt == 0 {
+		return Info{}, n, ErrMalformed
+	}
 	dir, err := readAt(r, int64(off+12), 16*nt)
 	if err != nil {
 		return Info{}, n, err
 	}
-	f := &Font{tables: make(map[uint32]data, 4)}
+	f := &Font{tables: make(map[uint32]data, 8)}
+	var end int64 // the furthest table offset
 	for k := 0; k < nt; k++ {
 		rec := 16 * k
 		t := dir.u32(rec)
-		switch t {
-		case tag("name"), tag("OS/2"), tag("head"), tag("post"):
-		case tag("CFF "), tag("CFF2"):
-			f.tables[t] = data{}
-			continue
-		default:
+		toff, tlen := int64(dir.u32(rec+8)), int64(dir.u32(rec+12))
+		end = max(end, toff)
+		// Read the tables Info comes from, and the start of those Parse
+		// needs, so that ReadInfo fails where Parse would.
+		limit, ok := infoTables[t]
+		if !ok {
 			continue
 		}
-		toff, tlen := int64(dir.u32(rec+8)), int(dir.u32(rec+12))
-		if tlen > maxInfoTable {
-			tlen = maxInfoTable
-		}
-		td, err := readAt(r, toff, tlen)
+		td, err := readTable(r, toff, min(tlen, limit))
 		if err != nil {
 			return Info{}, n, fmt.Errorf("%w: table %q", ErrMalformed, tagString(t))
 		}
 		f.tables[t] = td
+	}
+	// Parse refuses a font with a table that starts past the end of the
+	// file.
+	if end > 0 {
+		if _, err := readAt(r, end-1, 1); err != nil {
+			return Info{}, n, fmt.Errorf("%w: table out of range", ErrMalformed)
+		}
+	}
+	if err := f.usable(); err != nil {
+		return Info{}, n, err
 	}
 	if head := f.tables[tag("head")]; len(head) >= 54 {
 		f.macStyle = head.u16(44)
@@ -103,6 +133,23 @@ func ReadInfo(r io.ReaderAt, i int) (Info, int, error) {
 		info.Subfamily = f.Name(NameSubfamily)
 	}
 	return info, n, nil
+}
+
+// readTable reads up to n bytes at off: a table that runs past the end of
+// the file is cut short, as Parse does.
+func readTable(r io.ReaderAt, off, n int64) (data, error) {
+	if n < 0 || off < 0 || n > 1<<30 {
+		return nil, ErrMalformed
+	}
+	b := make([]byte, n)
+	m, err := r.ReadAt(b, off)
+	if err == io.EOF {
+		return b[:m], nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
 }
 
 func readAt(r io.ReaderAt, off int64, n int) (data, error) {

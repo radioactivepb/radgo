@@ -34,19 +34,38 @@ func parseGPOSKern(g data) *gposKern {
 		if !want[li] {
 			continue
 		}
-		lk := lookupList.from(int(lookupList.u16(2 + 2*li)))
+		lk, ok := offset16(lookupList, 2+2*li)
+		if !ok {
+			return &gposKern{}
+		}
 		typ := lk.u16(0)
 		var subs []data
 		for si, n := 0, int(lk.u16(4)); si < n; si++ {
-			st := lk.from(int(lk.u16(6 + 2*si)))
+			st, ok := offset16(lk, 6+2*si)
+			if !ok {
+				return &gposKern{}
+			}
 			t := typ
-			if t == 9 { // extension
+			if t == 9 && st != nil { // extension
 				t = st.u16(2)
-				st = st.from(int(st.u32(4)))
+				o := int64(st.u32(4))
+				if len(st) < 8 || o > int64(len(st)) {
+					return &gposKern{}
+				}
+				if o == 0 {
+					continue
+				}
+				st = st[o:]
 			}
-			if t == 2 && st != nil {
-				subs = append(subs, st)
+			if t != 2 || st == nil {
+				continue
 			}
+			if !pairPosValid(st) {
+				// HarfBuzz drops the whole GPOS table when any part
+				// fails its sanitizer, and then kerns from 'kern'.
+				return &gposKern{}
+			}
+			subs = append(subs, st)
 		}
 		if len(subs) > 0 {
 			k.lookups = append(k.lookups, subs)
@@ -98,8 +117,85 @@ func xKern(d data, off int, f1, f2 uint16) int {
 	return v
 }
 
+// offset16 follows the 16-bit offset at pos in d. A zero offset is a
+// null table, read as empty; ok is false for an offset past the end.
+func offset16(d data, pos int) (t data, ok bool) {
+	o := int(d.u16(pos))
+	if o == 0 {
+		return nil, true
+	}
+	if o > len(d) {
+		return nil, false
+	}
+	return d[o:], true
+}
+
+// pairPosValid reports whether a PairPos subtable passes the range checks
+// of HarfBuzz's sanitizer: its header, coverage and class definitions,
+// and every pair set or class matrix fit. Device tables in the value
+// records are not checked; Kern does not read them.
+func pairPosValid(st data) bool {
+	f1, f2 := st.u16(4), st.u16(6)
+	recSize := int64(valueSize(f1) + valueSize(f2))
+	switch st.u16(0) {
+	case 1:
+		n := int(st.u16(8))
+		if len(st) < 10+2*n || !coverageValid(st, 2) {
+			return false
+		}
+		for i := 0; i < n; i++ {
+			set, ok := offset16(st, 10+2*i)
+			if !ok || set != nil && (len(set) < 2 || int64(len(set)) < 2+int64(set.u16(0))*(2+recSize)) {
+				return false
+			}
+		}
+	case 2:
+		if len(st) < 16 || !coverageValid(st, 2) || !classDefValid(st, 8) || !classDefValid(st, 10) {
+			return false
+		}
+		n := int64(st.u16(12)) * int64(st.u16(14))
+		return int64(len(st)) >= 16+n*recSize
+	}
+	return true
+}
+
+// coverageValid reports whether the Coverage table at the offset at pos
+// in d fits. Formats other than 1 and 2 pass, as in HarfBuzz.
+func coverageValid(d data, pos int) bool {
+	c, ok := offset16(d, pos)
+	if !ok || c == nil {
+		return ok
+	}
+	switch c.u16(0) {
+	case 1:
+		return len(c) >= 4 && len(c) >= 4+2*int(c.u16(2))
+	case 2:
+		return len(c) >= 4 && len(c) >= 4+6*int(c.u16(2))
+	}
+	return len(c) >= 2
+}
+
+// classDefValid reports whether the ClassDef table at the offset at pos
+// in d fits. Formats other than 1 and 2 pass, as in HarfBuzz.
+func classDefValid(d data, pos int) bool {
+	c, ok := offset16(d, pos)
+	if !ok || c == nil {
+		return ok
+	}
+	switch c.u16(0) {
+	case 1:
+		return len(c) >= 6 && len(c) >= 6+2*int(c.u16(4))
+	case 2:
+		return len(c) >= 4 && len(c) >= 4+6*int(c.u16(2))
+	}
+	return len(c) >= 2
+}
+
+// pairPos looks the pair a, b up in a PairPos subtable that passed
+// pairPosValid.
 func pairPos(st data, a, b GlyphID) (int, bool) {
-	ci, ok := coverage(st.from(int(st.u16(2))), a)
+	cov, _ := offset16(st, 2)
+	ci, ok := coverage(cov, a)
 	if !ok {
 		return 0, false
 	}
@@ -110,7 +206,7 @@ func pairPos(st data, a, b GlyphID) (int, bool) {
 		if ci >= int(st.u16(8)) {
 			return 0, false
 		}
-		set := st.from(int(st.u16(10 + 2*ci)))
+		set, _ := offset16(st, 10+2*ci)
 		n := int(set.u16(0))
 		stride := 2 + recSize
 		lo, hi := 0, n
@@ -128,8 +224,10 @@ func pairPos(st data, a, b GlyphID) (int, bool) {
 		}
 		return 0, false
 	case 2:
-		c1 := classOf(st.from(int(st.u16(8))), a)
-		c2 := classOf(st.from(int(st.u16(10))), b)
+		cd1, _ := offset16(st, 8)
+		cd2, _ := offset16(st, 10)
+		c1 := classOf(cd1, a)
+		c2 := classOf(cd2, b)
 		n1, n2 := int(st.u16(12)), int(st.u16(14))
 		if c1 >= n1 || c2 >= n2 {
 			return 0, false

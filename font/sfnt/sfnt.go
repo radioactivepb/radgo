@@ -385,6 +385,8 @@ func (f *Font) GlyphIndex(r rune) GlyphID {
 
 // Kern returns the horizontal kerning adjustment between two glyphs in
 // font units, from GPOS pair positioning or, failing that, the kern table.
+// A GPOS 'kern' lookup whose pair tables run past their subtable counts as
+// no GPOS kerning, as HarfBuzz drops such a GPOS table.
 func (f *Font) Kern(a, b GlyphID) int {
 	if f.gpos != nil && f.gpos.ok {
 		return f.gpos.kern(a, b)

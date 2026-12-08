@@ -206,7 +206,7 @@ Next, in order:
 4. fs watching: done (sys/fswatch). The kqueue backend needs a run on a Mac or BSD; Windows would need ReadDirectoryChangesW over syscall (polling works there now).
 5. Standard paths: done (sys/dirs). Windows known folders (SHGetKnownFolderPath) are approximated from the home directory.
 6. Keyring over sys/dbus (Secret Service API).
-7. i18n message catalog (ICU MessageFormat on intl/plural and intl/number).
+7. i18n message catalog: intl/message written (ICU MessageFormat v1 parser and formatter, catalog with locale fallback, unit tests, fuzz). Still to do: differential test against npm @messageformat/core 3.4.1 (installs fine; it uses make-plural and half-expand rounding, so avoid ties), README rows, MessageFormat 2 if wanted. (original item:) (ICU MessageFormat on intl/plural and intl/number).
 
 Gaps: intl/datetime is Gregorian only and lacks formatRange;
 intl/number lacks formatRange; no live HTTP/3 test in the sandbox (no UDP).

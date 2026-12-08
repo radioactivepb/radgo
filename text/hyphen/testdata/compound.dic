@@ -1,0 +1,19 @@
+UTF-8
+LEFTHYPHENMIN 1
+RIGHTHYPHENMIN 1
+COMPOUNDLEFTHYPHENMIN 2
+COMPOUNDRIGHTHYPHENMIN 3
+% first level: compound boundaries
+haus1
+1tür
+tür1
+1schlüs
+NEXTLEVEL
+% second level: syllables
+1b1
+1t1
+1s1
+1r1
+1l1
+1n1
+1ch

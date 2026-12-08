@@ -759,16 +759,16 @@ and the small utilities.
 | text/highlight | TextMate grammars (Oniguruma patterns via text/regex CompileOniguruma), VS Code themes, incremental Highlighter over text/buffer | done |
 | text/highlight/grammars, themes | 16 bundled grammars + 6 themes for the notes app | done |
 | text/spell | Hunspell .aff/.dic checking and suggestions (Hunspell 1.7 port, matches libhunspell) | done |
-| text/hyphen | TeX/Liang hyphenation patterns | planned |
+| text/hyphen, text/hyphen/patterns | libhyphen port (LibreOffice hyph_*.dic: 8-bit, compound levels, non-standard breaks) + TeX patterns; 77 bundled hyph-utf8 languages | done |
 | encoding/protobuf, net/grpc | Descriptor-driven protobuf runtime, optional Go generator, gRPC over net/http HTTP/2 | planned |
 | encoding/msgpack | MessagePack | planned |
 | text/crdt | CRDT for collaborative text | planned |
 | time/cron, sync/ratelimit, storage/jobqueue, sys/crash | Cron parser+scheduler, rate limiter, kv-backed job queue, crash reports | planned |
 
-Paused 2026-12-08 at a clean point (Josh's staged plan: only the editor
-pieces for the notes app now). Pick-up order for this list: text/hyphen,
+Resumed 2026-12-08 after the editor pieces. Order for the rest:
 encoding/protobuf + net/grpc, encoding/msgpack, text/crdt, then the small
-utilities. text/spell leftovers if ever needed: morphological analysis,
+utilities. text/hyphen leftovers: GPL/LGPL-licensed hyph-utf8 languages
+(cs, lv, ro, ...) are not bundled (load the files with hyphen.Open). text/spell leftovers if ever needed: morphological analysis,
 stem and generate (Hunspell's analyze/stem), personal dictionary files
 with Hunspell's `-p` format, Windows dictionary folders.
 

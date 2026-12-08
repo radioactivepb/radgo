@@ -1,0 +1,19 @@
+package blake2b_test
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radlib-go/crypto/blake2b"
+)
+
+func ExampleSum256() {
+	fmt.Printf("%x\n", blake2b.Sum256([]byte("hello")))
+	// Output: 324dcf027dd4a30a932c441f365a25e86b173defa4b8e58948253471b81b72cf
+}
+
+func ExampleNew() {
+	mac, _ := blake2b.New(32, []byte("secret key"))
+	mac.Write([]byte("message"))
+	fmt.Printf("%d-byte tag\n", len(mac.Sum(nil)))
+	// Output: 32-byte tag
+}

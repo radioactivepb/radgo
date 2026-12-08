@@ -11,6 +11,8 @@ import (
 	"errors"
 	"io"
 	"runtime"
+
+	"git.radon.win/radon/radlib-go/compress/internal/sais"
 )
 
 const (
@@ -378,4 +380,31 @@ func compressBlock(b *block) {
 		b.out = append(b.out, byte(bw.acc<<(8-bw.nbits)))
 	}
 	b.data = nil
+}
+
+// bwt returns the Burrows-Wheeler transform of block (sorting its cyclic
+// rotations, as bzip2 does) and the row of the original string.
+func bwt(block []byte, out []byte) int {
+	n := len(block)
+	s := make([]int32, 2*n+1)
+	for i, c := range block {
+		s[i] = int32(c) + 1
+		s[n+i] = int32(c) + 1
+	}
+	sa := make([]int32, 2*n+1)
+	sais.Sort(s, sa, 257)
+	k, orig := 0, 0
+	for _, p := range sa {
+		if int(p) >= n {
+			continue
+		}
+		if p == 0 {
+			orig = k
+			out[k] = block[n-1]
+		} else {
+			out[k] = block[p-1]
+		}
+		k++
+	}
+	return orig
 }

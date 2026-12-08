@@ -1,9 +1,12 @@
-package bzip2
+// Package sais builds suffix arrays with SA-IS (Nong, Zhang and Chan,
+// 2009) in linear time. compress/bzip2 sorts blocks with it and
+// compress/bsdiff finds matches with it.
+package sais
 
-// sais computes the suffix array of s, whose values are in [0, k) and whose
+// Sort computes the suffix array of s, whose values are in [0, k) and whose
 // last element is a unique smallest sentinel, using SA-IS (Nong, Zhang and
 // Chan, 2009). sa must have len(s) elements.
-func sais(s []int32, sa []int32, k int) {
+func Sort(s []int32, sa []int32, k int) {
 	n := len(s)
 	if n == 1 {
 		sa[0] = 0
@@ -103,7 +106,7 @@ func sais(s []int32, sa []int32, k int) {
 	s1 := sa[n-n1:]
 	sa1 := sa[:n1]
 	if int(name) < n1 {
-		sais(s1, sa1, int(name))
+		Sort(s1, sa1, int(name))
 	} else {
 		for i := 0; i < n1; i++ {
 			sa1[s1[i]] = int32(i)
@@ -134,29 +137,15 @@ func sais(s []int32, sa []int32, k int) {
 	induce()
 }
 
-// bwt returns the Burrows-Wheeler transform of block (sorting its cyclic
-// rotations, as bzip2 does) and the row of the original string.
-func bwt(block []byte, out []byte) int {
-	n := len(block)
-	s := make([]int32, 2*n+1)
-	for i, c := range block {
+// Bytes returns the suffix array of b: the start offsets of all suffixes
+// of b in lexicographic order.
+func Bytes(b []byte) []int32 {
+	n := len(b)
+	s := make([]int32, n+1)
+	for i, c := range b {
 		s[i] = int32(c) + 1
-		s[n+i] = int32(c) + 1
 	}
-	sa := make([]int32, 2*n+1)
-	sais(s, sa, 257)
-	k, orig := 0, 0
-	for _, p := range sa {
-		if int(p) >= n {
-			continue
-		}
-		if p == 0 {
-			orig = k
-			out[k] = block[n-1]
-		} else {
-			out[k] = block[p-1]
-		}
-		k++
-	}
-	return orig
+	sa := make([]int32, n+1)
+	Sort(s, sa, 257)
+	return sa[1:] // sa[0] is the sentinel
 }

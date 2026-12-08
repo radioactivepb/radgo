@@ -19,7 +19,7 @@ has had little time on a real Mac.
 **On main since the tag:** a11y NSAccessibility adapter for macOS
 (e8280f4, experimental, unreviewed) and the Windows backend design note.
 
-**Branch waiting.** `feat/windows` (2f91781): `window` backend for
+**Merged since.** `feat/windows` (on main, 8bc0c7b): `window` backend for
 Windows on radlib-go `sys/win32` (radlib-go branch `feat/win32`), from
 the Windows backend thread. Experimental, never run on Windows, not yet
 reviewed. Design and pick-up point: "Windows backend" under "Next".
@@ -530,6 +530,17 @@ Merged from the feat/windows branch (Mentor II's thread) with radlib-go
 windows amd64, arm64 and 386; never run on real Windows yet. Wine 9 in
 the cloud sandbox crashes at `wineboot` ("free(): invalid pointer",
 before any of our code runs), so it is not a test option here.
+
+Reviewer notes (2026-12-08 12:15 PM CST, after the merge to main; read
+for memory safety and vetted, not run): `go vet ./...` is clean for
+windows amd64, 386 and arm64 except apps/notes (radlib `sys/portal` has
+no Windows file); `window`, `widget` and the examples build. Fixed
+(a69dab8): a Surface kept across a resize or Close aliased freed DIB
+memory, it is now emptied; the wayland Example builds only on unix.
+Open: the package variable `creating` (and the shared HWND table) breaks
+the "no global state" rule if two Apps are created on different threads
+at the same moment, pass the handler through CreateWindowEx's lpParam
+instead; nothing here has run on real Windows yet (Wine only).
 
 Done: window, message loop with wake and frame pacing, keyboard (VK to
 Key, L/R modifiers, held keys released on focus loss), WM_CHAR text with

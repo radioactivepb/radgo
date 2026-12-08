@@ -196,6 +196,13 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 | `sys/keyring` | Unix, macOS | Secret Service client (GNOME Keyring, KWallet, KeePassXC): store, find and delete secrets by attributes, with `SetPassword`/`GetPassword` compatible with go-keyring and Python keyring. Secrets cross the bus encrypted (dh-ietf1024-sha256-aes128-cbc-pkcs7, plain only as libsecret's fallback or never with `RequireEncryption`); unlock and create prompts with dismissal and context timeouts; prompt results are accepted only from the service. On macOS, `Open` uses the login Keychain's generic passwords through Security.framework over `sys/ffi` (attributes limited to service and username; tested on macOS 27). No Windows backend. |
 | `sys/ffi` | macOS | Calls C functions in system libraries without cgo. Live tests pass on macOS 27 on arm64, and on amd64 under Rosetta. |
 
+### script
+
+- `script/js/ast`: ECMAScript syntax tree, tokens, scopes and bindings,
+  WTF-8 helpers for strings with lone surrogates. The JavaScript engine
+  built on it is planned (see `script/js/DESIGN.md` and PLAN.md) and not
+  started yet.
+
 ### storage
 
 | Package | What it does |

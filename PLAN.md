@@ -253,6 +253,97 @@ intl/displaynames done (ICU LocaleDisplayNamesImpl + V8's DisplayNames; 140k Nod
 intl/duration done (Intl.DurationFormat over intl/number units and intl/list "unit" lists; the ECMA-402 2025 algorithm, ES2025 fractional-unit rules). Reference: Bun/Node with ICU 78.3, ~12k comparable cases per sample over 766 locales (3 salts agree, output/parts/resolvedOptions). V8 and JSC still implement the older draft where they differ (fractional units with display "always", a zero minutes value shown before seconds; these cases are skipped and covered by hand tests). V8's digital separator is ICU's time separator symbol when it is "." U+FF1A or U+066B, else ":", and digital hours are never padded (what V8 and JSC do; the spec leaves both to the implementation). Known gap, in intl/number and so also here: ICU's CLDR sources give some locales their own symbols for non-default numbering systems (sv/nb/nn arab, ms arabext, ...) that cldr-json leaves out (it carries only the default and latn tables), and ICU does not ship ~130 locales cldr-json has (ht, ss, aa, ...), which V8 resolves to en-US; the Go side formats them with their CLDR data. About 2.5% of locale x numbering-system pairs differ from Node for these reasons (generate with a NumberFormat loop over `numberingSystems.json`; fix means fetching CLDR XML or ICU .txt for the symbol tables).
 Gaps: intl/datetime is Gregorian only; no live HTTP/3 test in the sandbox (no UDP).
 
+## JavaScript engine (script/js), deferred to the end
+
+Josh (2026-12-08): the JS engine waits until the other workstreams are
+done, then runs as stages split across a few workers. Design decisions are
+in `script/js/DESIGN.md`. Done so far: `script/js/ast` (syntax tree, tokens,
+scope/binding types, WTF-8 helpers, test). Nothing else is started.
+
+Measure everything with test262 (`git clone --depth 1
+https://github.com/tc39/test262` works in the cloud sandbox). Run each test
+in a fresh realm, strict and sloppy as the flags say. Report pass rates per
+directory. `node` and `bun` are in the sandbox for differential checks.
+
+### Stages and workers
+
+Stages 1 and 3 can start together. Stage 2 starts when stage 1's resolver
+is usable (it can begin earlier against the AST alone). Stages 4a-4d start
+once stage 3's object API and stage 2's call path exist, and run in
+parallel. Suggested models: Opus high for stages 1-3, 5 and 4b; Sonnet or
+Opus medium for the more mechanical 4a, 4c, 4d; a Fable reviewer at
+medium per stage, high for stage 2 and 3.
+
+1. **Parser** (`script/js/parser`). Lexer (regex vs divide decided by the
+   parser, template rescanning, ASI, line-terminator flags), full ES2025
+   grammar with cover grammars (arrow params, destructuring, async arrows),
+   early errors, regex literals validated with `text/regex`, and a resolver
+   pass that fills `ast.Scope` and `Ident.Ref`, marks `Captured`, `Dynamic`
+   (with, sloppy direct eval), `UsesArgs`, `UsesThis`, Annex B function
+   hoisting. `FuzzParse` must never panic or hang.
+   Interface out: `parser.ParseScript/ParseModule(src string, opts) (*ast.Program, error)`;
+   error type carries position and is always a SyntaxError.
+   Target: 99%+ of test262 negative `phase: parse` tests rejected, and every
+   positive test in language/ and built-ins/ parses.
+2. **Compiler and interpreter core** (`script/js`: compile*.go, vm*.go).
+   Bytecode stack machine with inline cache slots, registers for uncaptured
+   locals, heap environments for captured ones, by-name lookup for dynamic
+   scopes, closures, try/catch/finally via handler tables and panic/recover,
+   generators and async functions as suspendable frames, classes (fields,
+   private names, static blocks, super), destructuring, spread,
+   for-in/of, labels, direct and indirect eval, `arguments` (mapped and
+   unmapped), tail of strict/sloppy differences.
+   Interfaces in: AST from stage 1, object API from stage 3.
+   Target: language/ 90%+ (excluding module-code and features owned by 4x).
+3. **Object model and runtime base** (`script/js`: value.go, string.go,
+   object.go, shape.go, realm.go, agent.go). `Value`, UTF-16/ASCII/rope
+   strings, symbols, BigInt over `math/big`, shapes and slots, property
+   descriptors, the ordinary internal methods ([[Get]], [[DefineOwnProperty]]
+   etc.), the exotic-object handler interface, realms and intrinsics
+   registry, abstract operations (ToPrimitive, ToNumber, ToString,
+   ToPropertyKey, SameValue, IsLooselyEqual, ...), Error objects, the job
+   queue, and WeakRef/FinalizationRegistry on `weak.Pointer` and
+   `runtime.AddCleanup` with cleanup jobs posted back to the job queue.
+   Interface out: the Go API every built-in uses (`NewObject`,
+   `DefineMethod`, `Get/Set/DefineOwnProperty`, `Throw(TypeError, ...)`,
+   `Call/Construct`, `NewNativeFunction`).
+   Target: built-ins/Object, Function, Symbol, Error, NativeErrors,
+   WeakRef, FinalizationRegistry 90%+ (with stage 2).
+4. Built-ins, in parallel, each in its own files under `script/js`:
+   - 4a **Core library**: Array (incl. ES2023 copy methods), String
+     (Unicode-aware, normalize via `unicode/norm`), Number (exact
+     toString/toFixed/toPrecision), Boolean, Math, JSON, globalThis,
+     URI functions, Array/String iterators.
+     Target: those built-ins/ dirs 95%+.
+   - 4b **Async and iteration**: Promise (all combinators,
+     withResolvers, try), job queue wiring, Iterator helpers,
+     async-from-sync iterator, async generators' queue,
+     AsyncIterator, DisposableStack/AsyncDisposableStack, `using`.
+     Target: built-ins/Promise, Iterator, *Generator*, AsyncFunction 95%+.
+   - 4c **Collections and binary data**: Map, Set (with set methods),
+     WeakMap, WeakSet, ArrayBuffer (resizable, transfer),
+     SharedArrayBuffer, TypedArrays, DataView, Atomics (single-agent first),
+     Uint8Array base64/hex.
+     Target: those dirs 90%+.
+   - 4d **RegExp, Date, Proxy, Reflect**: RegExp over `text/regex` (all
+     Symbol.* methods, lastIndex rules, legacy statics from Annex B), Date
+     (parsing, local time via `time` and the system zone), Proxy with all
+     invariants, Reflect.
+     Target: those dirs 95%+, annexB 90%+.
+5. **Modules, embedding API, Intl glue**. Source text module records
+   (link, evaluate, cycles, top-level await), dynamic import, import
+   attributes and JSON modules, namespace objects, host hooks (module
+   loading, rejection tracking, import.meta), the public embedding API
+   (realms, eval, native classes whose instances carry Go host data for
+   DOM nodes, value conversion), and Intl.* built on `intl/`.
+   Target: language/module-code, import, export 95%+; intl402 80%+.
+6. **Hardening**: test262 runner in `script/js/internal/test262`
+   (stage 1 should start it for the parse targets), conformance sweep,
+   performance pass on the hot interpreter paths, and a full Fable review.
+
+Pick-up point: start stage 1 (parser) and stage 3 (object model) in
+parallel workers, plus the test262 runner skeleton.
+
 ## Checks before pushing
 
 `go vet ./...`, `GOARCH=386 go vet ./...`, `go test ./...`, gofmt.

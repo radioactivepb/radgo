@@ -544,6 +544,124 @@ func TestAppHighlight(t *testing.T) {
 	if a.editor.Styler() == nil {
 		t.Error("highlighting did not come back")
 	}
+	// The highlighter was put back: it must hold the text once.
+	if a.syntax.editor.ScopesAt(7, 0) != nil {
+		t.Error("highlighter holds the text twice after re-attaching")
+	}
+}
+
+const testAff = "SET UTF-8\nTRY esianrtolcdugmphbyfvkwzESIANRTOLCDUGMPHBYFVKWZ\n"
+const testDic = "6\nthe\ncat\nsat\non\nmat\nsee\n"
+
+func TestAppSpell(t *testing.T) {
+	a, dir := newTestApp(t, map[string]string{"A.md": "Teh cat sat on `qqzv` see [the mat](http://zzq.com/xx) and https://zzw.org\n\n```\nqqzv\n```\n"})
+	dicts := filepath.Join(dir, "dicts")
+	os.MkdirAll(dicts, 0o755)
+	os.WriteFile(filepath.Join(dicts, "xx_YY.aff"), []byte(testAff), 0o644)
+	os.WriteFile(filepath.Join(dicts, "xx_YY.dic"), []byte(testDic), 0o644)
+	if _, err := openDictionary("zz_ZZ", []string{dicts}); err == nil {
+		t.Fatal("found a dictionary that is not there")
+	}
+	d, err := openDictionary("xx-YY", []string{dicts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := filepath.Join(dir, "conf", "words.txt")
+	os.MkdirAll(filepath.Dir(words), 0o755)
+	os.WriteFile(words, []byte("# mine\nRadon\n"), 0o644)
+	a.setDictionary(d, words)
+	if !d.Check("Radon") {
+		t.Error("personal words not loaded")
+	}
+
+	marked := func() []string {
+		var out []string
+		lines := strings.Split(a.editor.Text(), "\n")
+		for i, l := range lines {
+			for _, st := range a.editor.Styler().StyleLine(i, l) {
+				if st.Wavy.A != 0 {
+					out = append(out, l[st.Start:st.End])
+				}
+			}
+		}
+		return out
+	}
+	// Code, link targets and bare URLs are skipped; "and" is not in the
+	// test dictionary.
+	if got := strings.Join(marked(), ","); got != "Teh,and" {
+		t.Errorf("marked %q, want Teh,and", got)
+	}
+
+	snap(t, a, "spell")
+
+	// The context menu offers the fix, then the usual edit items.
+	a.editor.Select(1, 1)
+	items := a.editorMenu()
+	if len(items) == 0 || items[0].Label != "The" {
+		t.Fatalf("menu starts with %v", items)
+	}
+	if items[len(items)-1].Label != "Select All" {
+		t.Error("edit items missing from the menu")
+	}
+	items[0].Action()
+	if !strings.HasPrefix(a.editor.Text(), "The cat") {
+		t.Errorf("fix not applied: %q", a.editor.Text()[:10])
+	}
+
+	// Add to Dictionary saves the word.
+	i := strings.Index(a.editor.Text(), "and")
+	a.editor.Select(i, i)
+	for _, it := range a.editorMenu() {
+		if strings.HasPrefix(it.Label, "Add") {
+			it.Action()
+		}
+	}
+	if got := marked(); len(got) != 0 {
+		t.Errorf("still marked: %q", got)
+	}
+	if b, _ := os.ReadFile(words); string(b) != "Radon\nand\n" {
+		t.Errorf("word list %q", b)
+	}
+
+	// Spelling without colours still skips code.
+	a.set.Highlight = false
+	a.applySettings()
+	if a.editor.Styler() == nil || a.preview.Highlight != nil {
+		t.Fatal("spelling should stay on without highlighting")
+	}
+	a.editor.Replace(0, 3, "Thw")
+	if got := strings.Join(marked(), ","); got != "Thw" {
+		t.Errorf("without highlighting marked %q", got)
+	}
+	for i, l := range strings.Split(a.editor.Text(), "\n") {
+		for _, st := range a.editor.Styler().StyleLine(i, l) {
+			if st.Color.A != 0 || st.Bold {
+				t.Errorf("colours shown with highlighting off: %+v", st)
+			}
+		}
+	}
+
+	a.set.SpellCheck = false
+	a.applySettings()
+	if a.editor.Styler() != nil {
+		t.Error("styler left with both off")
+	}
+	if items := a.editorMenu(); items[0].Label == "The" {
+		t.Error("spelling items with spell checking off")
+	}
+}
+
+func TestSpellLanguages(t *testing.T) {
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LC_MESSAGES", "")
+	t.Setenv("LANGUAGE", "")
+	t.Setenv("LANG", "de_AT.UTF-8")
+	if got := strings.Join(spellLanguages(""), " "); got != "de_AT de en_US" {
+		t.Errorf("got %q", got)
+	}
+	if got := strings.Join(spellLanguages("en-GB"), " "); got != "en_GB de_AT de en_US" {
+		t.Errorf("got %q", got)
+	}
 }
 
 func TestAppExportPDF(t *testing.T) {

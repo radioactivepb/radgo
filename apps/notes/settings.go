@@ -29,6 +29,11 @@ type Settings struct {
 	// Highlight colours the Markdown in the editor and code in the
 	// preview.
 	Highlight bool `toml:"highlight"`
+	// SpellCheck underlines misspelled words in the editor.
+	SpellCheck bool `toml:"spell_check"`
+	// SpellLanguage is the dictionary to use, such as "en_GB"; empty
+	// means the system language.
+	SpellLanguage string `toml:"spell_language"`
 	// ScrollSync keeps the editor and preview scrolled to the same place.
 	ScrollSync bool `toml:"scroll_sync"`
 	// EditorMonospace sets the editor in the monospace font.
@@ -51,7 +56,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		Theme: "system", FontSize: 14, View: "split",
 		Sidebar: true, SidebarRatio: 0.24, SplitRatio: 0.5,
-		AutosaveMillis: 800, Tray: true, ScrollSync: true, Highlight: true, Width: 1100, Height: 720,
+		AutosaveMillis: 800, Tray: true, ScrollSync: true, Highlight: true, SpellCheck: true, Width: 1100, Height: 720,
 	}
 }
 

@@ -79,6 +79,11 @@ func main() {
 	root := widget.NewRoot(w, theme)
 	a := newApp(root, store, set, setPath)
 	a.openURL = openURL
+	if d, err := openDictionary(set.SpellLanguage, dictionaryDirs()); err == nil {
+		a.setDictionary(d, wordsPath())
+	} else {
+		log.Print("spelling: ", err)
+	}
 	for _, p := range args {
 		a.openPath(p)
 	}

@@ -56,6 +56,7 @@ go env -w GOPRIVATE=git.radon.win
 | `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
 | `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib-go/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
+| `widget/spellcheck` | Working | Spell checking for `TextArea` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
 | `a11y` | Working on Linux | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. `widget` builds the tree; `widget.Run` connects it. |
@@ -331,10 +332,18 @@ and `ScrollView` they keep an editor and its preview scrolled in step
 long documents, and takes a `TextStyler` (`SetStyler`) that colours and
 marks its text line by line: syntax highlighting (`widget/syntax`),
 spelling marks (`TextStyle.Wavy`), search matches. The styler hears
-every edit through `TextChanged` and keeps its own copy of the text:
+every edit through `TextChanged` and can keep its own copy of the
+text. `CombineStylers` layers several, such as highlighting and spelling;
+`TextArea.EditMenu` gives the standard Undo/Cut/Copy/Paste items to put
+after your own in a `ContextMenu`:
 
 ```go
-editor.SetStyler(syntax.New(grammars.ForFile("note.md", ""), themes.ForMode(dark)))
+hl := syntax.New(grammars.ForFile("note.md", ""), themes.ForMode(dark))
+d, _ := spell.OpenLang("en_US")
+sc := spellcheck.New(d)
+sc.Ignore = func(line, start, end int) bool { return hl.HasScope(line, start, "markup.raw", "markup.inline.raw") }
+editor.SetStyler(widget.CombineStylers(hl, sc))
+editor.ContextMenu = func() []*widget.MenuItem { return append(sc.Menu(editor, saveWord), editor.EditMenu()...) }
 preview.Highlight = syntax.CodeBlocks(nil, themes.ForMode(dark))
 root.OnThemeChange = func(t *widget.Theme) { /* switch the syntax theme */ }
 ```

@@ -335,10 +335,11 @@ Widgets (cloud thread), in order:
   single instance, tray, notifications, `.app` bundle via
   `apps/notes/pack`), then tabs, fts search, a shortcuts dialog and
   editor/preview scroll sync, Markdown highlighting (widget/syntax over
-  text/highlight and its bundled grammars). Next: spellcheck marks in
-  the editor (app-infra thread's text/spell, via a TextStyler),
-  AppImage/Flatpak. PDF export is done (widget/pdfexport on doc/pdf's
-  writer). radlib
+  text/highlight and its bundled grammars), PDF export (widget/pdfexport
+  on doc/pdf's writer) and spell checking (widget/spellcheck over
+  text/spell, layered with highlighting by CombineStylers; syntax
+  HasScope tells it to skip code and links). Next: AppImage/Flatpak when
+  radlib-go has them. radlib
   text/buffer is not used by TextArea: laying text out a paragraph at a
   time made typing in an 88 KB note 178 ms to 7.6 ms with plain string
   storage, and the string API (OnChange, Text) would copy the buffer out

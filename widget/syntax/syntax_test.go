@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/text/highlight"
+	"git.radon.win/radon/radlib-go/text/highlight/grammars"
+	"git.radon.win/radon/radlib-go/text/highlight/themes"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/widget"
 	"git.radon.win/radon/radui-go/window"
@@ -165,5 +167,53 @@ func TestCodeBlocksBundled(t *testing.T) {
 	}
 	if hl("x", "cobol") != nil {
 		t.Error("unknown language highlighted")
+	}
+}
+
+func TestScopesAt(t *testing.T) {
+	g := grammars.Grammar("markdown")
+	if g == nil {
+		t.Fatal("no markdown grammar")
+	}
+	h := New(g, themes.LightPlus())
+	text := "Some `code` and [a link](http://x.y) here\n\n```go\nfunc f() {}\n```\n"
+	h.TextChanged(0, 0, text)
+	code := strings.Index(text, "code")
+	if !h.HasScope(0, code, "markup.inline.raw") {
+		t.Errorf("inline code scopes %q", h.ScopesAt(0, code))
+	}
+	if h.HasScope(0, 1, "markup.inline.raw", "markup.underline.link") {
+		t.Errorf("prose scopes %q", h.ScopesAt(0, 1))
+	}
+	url := strings.Index(text, "http")
+	if !h.HasScope(0, url, "markup.underline.link") {
+		t.Errorf("link scopes %q", h.ScopesAt(0, url))
+	}
+	if !h.HasScope(3, 1, "markup.fenced_code", "markup.raw") {
+		t.Errorf("fenced code scopes %q", h.ScopesAt(3, 1))
+	}
+	if h.HasScope(0, 1, "text.html.mark") {
+		t.Error("prefix matched a partial dotted part")
+	}
+	if h.ScopesAt(0, 1000) != nil || h.ScopesAt(99, 0) != nil {
+		t.Error("scopes past the text")
+	}
+}
+
+func TestReattach(t *testing.T) {
+	reg, th := setup(t)
+	g, _ := reg.Grammar("source.toy")
+	ta := widget.NewTextArea()
+	ta.SetText("# one\nlet x\n")
+	h := New(g, th)
+	ta.SetStyler(h)
+	ta.SetStyler(nil)
+	ta.SetText("let y\n")
+	ta.SetStyler(widget.CombineStylers(h)) // through a combination too
+	if got := h.buf.String(); got != "let y\n" {
+		t.Fatalf("highlighter text %q after re-attach", got)
+	}
+	if !h.HasScope(0, 0, "keyword") {
+		t.Errorf("line 0 scopes %q", h.ScopesAt(0, 0))
 	}
 }

@@ -28,20 +28,27 @@ go run ./apps/notes/pack -out dist  # Notes.app (universal) and Linux files
 - Markdown highlighting in the editor and coloured code blocks in the
   preview (radlib-go's bundled grammars, VS Code Light+ and Dark+
   following the theme; View → Syntax Highlighting).
+- Spell checking as you type (Hunspell dictionaries via radlib-go
+  `text/spell`): wavy underlines, fixes and "Add to Dictionary" on right
+  click, code and links skipped; View → Check Spelling. The language
+  follows the system (or `spell_language` in settings); dictionaries come
+  from the system (`hunspell-en` on Fedora) or
+  `~/.local/share/radui-notes/dictionaries`. Added words live in
+  `words.txt` in the config folder.
 - Export as PDF (File menu, Ctrl+Shift+E): the preview's look on A4
   pages with page numbers, heading bookmarks and clickable links.
 - Autosave after a pause, atomic writes, delete to `.trash` with Undo.
 - Formatting commands and shortcuts (Help → Keyboard Shortcuts, Ctrl+/): Ctrl+B, Ctrl+I, Ctrl+K, headings,
   lists, tasks, quotes.
 - Settings in `settings.toml` in the config folder (theme, font size,
-  view, sidebar, scroll sync, autosave delay, tray).
+  view, sidebar, scroll sync, highlighting, spelling and its language,
+  autosave delay, tray).
 - One instance per user (a second launch opens its files in the first),
   a tray icon, desktop notifications, a macOS `.app` bundle.
 
-Libraries used: `radui-go/widget` and `widget/pdfexport` (MarkdownView, TabBar, Tree, SearchField,
+Libraries used: `radui-go/widget`, `widget/pdfexport`, `widget/syntax` and `widget/spellcheck` (MarkdownView, TabBar, Tree, SearchField,
 Toolbar, StatusBar, toasts, dialogs), `radlib-go/doc/markdown`,
-`text/fts`, `text/highlight` (with its grammars and themes), `doc/pdf`, `encoding/toml`, `sys/fswatch`, `sys/dirs`, `app/instance`, `sys/tray`,
+`text/fts`, `text/highlight` (with its grammars and themes), `text/spell`, `intl/locale`, `doc/pdf`, `encoding/toml`, `sys/fswatch`, `sys/dirs`, `app/instance`, `sys/tray`,
 `sys/notify`, `sys/portal`, `app/pack`, `image/webp`.
 
-Planned as radlib-go lands them: spellcheck, AppImage and
-Flatpak packaging.
+Planned as radlib-go lands them: AppImage and Flatpak packaging.

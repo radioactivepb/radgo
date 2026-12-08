@@ -71,6 +71,14 @@ func (h *Highlighter) TextChanged(start, end int, text string) {
 	h.buf.ClearHistory() // the TextArea keeps the undo history
 }
 
+// ResetText replaces the highlighter's copy of the text; SetStyler
+// calls it (widget.TextResetter), so a Highlighter can be taken off a
+// TextArea and put back.
+func (h *Highlighter) ResetText(text string) {
+	h.buf.ReplaceString(0, h.buf.Len(), text)
+	h.buf.ClearHistory()
+}
+
 // StyleLine returns the theme's styles for line i; the TextArea calls
 // it. The theme's default text and background colours are left to the
 // TextArea's own, so plain text matches the rest of the UI.
@@ -91,6 +99,34 @@ func (h *Highlighter) StyleLine(i int, line string) []widget.TextStyle {
 		}
 	}
 	return out
+}
+
+// ScopesAt returns the grammar scopes at byte offset i of line `line`,
+// outermost first (such as "text.html.markdown", "markup.inline.raw"),
+// or nil past the text. Use it to treat parts of the text differently:
+// a spell checker's Ignore hook can skip code and links.
+func (h *Highlighter) ScopesAt(line, i int) []string {
+	for _, t := range h.hl.Line(line) {
+		if i >= t.Start && i < t.End {
+			return t.Scopes
+		}
+	}
+	return nil
+}
+
+// HasScope reports whether any scope at byte offset i of line `line`
+// starts with one of prefixes, matching whole dotted parts:
+// "markup.raw" matches "markup.raw.block.markdown" but not
+// "markup.rawish".
+func (h *Highlighter) HasScope(line, i int, prefixes ...string) bool {
+	for _, s := range h.ScopesAt(line, i) {
+		for _, p := range prefixes {
+			if s == p || strings.HasPrefix(s, p) && s[len(p)] == '.' {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // scopesAt returns the scopes of the token holding offset at.

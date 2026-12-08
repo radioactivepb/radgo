@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"sort"
 	"strconv"
 
 	"git.radon.win/radon/radui-go/gfx"
@@ -41,20 +42,40 @@ type TextStyle struct {
 // Package widget/syntax is a TextStyler for TextMate grammars.
 type TextStyler interface {
 	// TextChanged reports that bytes [start, end) of the old text became
-	// text. SetStyler reports the whole text as inserted at 0, and
-	// SetText as replacing everything.
+	// text. SetStyler reports the whole text as inserted at 0 (or calls
+	// ResetText, see TextResetter), and SetText as replacing everything.
 	TextChanged(start, end int, text string)
 	// StyleLine returns the styles of line i, whose text is line: ranges
 	// in order, not overlapping. Parts not covered look plain.
 	StyleLine(i int, line string) []TextStyle
 }
 
+// A TextResetter is a TextStyler that keeps its own copy of the text.
+// SetStyler calls ResetText with the whole text instead of
+// TextChanged(0, 0, text), so a styler that was used before (taken off
+// a TextArea and put back, or moved to another) starts from the right
+// text rather than adding the text to what it held.
+type TextResetter interface {
+	TextStyler
+	ResetText(text string)
+}
+
+// resetText tells s that its text is now text.
+func resetText(s TextStyler, text string) {
+	if r, ok := s.(TextResetter); ok {
+		r.ResetText(text)
+	} else {
+		s.TextChanged(0, 0, text)
+	}
+}
+
 // SetStyler sets the styler that colours the text, or nil for plain
-// text. It is told the current text at once.
+// text. It is told the current text at once: with ResetText if it is a
+// TextResetter, else as inserted at 0.
 func (a *TextArea) SetStyler(s TextStyler) {
 	a.ed.styler = s
 	if s != nil {
-		s.TextChanged(0, 0, a.ed.text)
+		resetText(s, a.ed.text)
 	}
 	a.Restyle()
 }
@@ -179,4 +200,103 @@ func (l *paraLayout) drawWavy(pt *Painter, x, y float64, p int) {
 			}
 		}
 	}
+}
+
+// CombineStylers returns a TextStyler that applies several in order:
+// each hears every edit, and their styles are layered, later ones over
+// earlier ones (a colour or background that a later styler sets wins;
+// bold, italic, lines and wavy marks add up). Use it to put spelling
+// marks over syntax highlighting.
+func CombineStylers(stylers ...TextStyler) TextStyler {
+	var keep []TextStyler
+	for _, s := range stylers {
+		if s != nil {
+			keep = append(keep, s)
+		}
+	}
+	return combined(keep)
+}
+
+type combined []TextStyler
+
+func (c combined) TextChanged(start, end int, text string) {
+	for _, s := range c {
+		s.TextChanged(start, end, text)
+	}
+}
+
+func (c combined) ResetText(text string) {
+	for _, s := range c {
+		resetText(s, text)
+	}
+}
+
+func (c combined) StyleLine(i int, line string) []TextStyle {
+	var layers [][]TextStyle
+	for _, s := range c {
+		if st := s.StyleLine(i, line); len(st) > 0 {
+			layers = append(layers, st)
+		}
+	}
+	switch len(layers) {
+	case 0:
+		return nil
+	case 1:
+		return layers[0]
+	}
+	// Cut the line at every range edge and merge what covers each piece.
+	cuts := []int{0, len(line)}
+	for _, l := range layers {
+		for _, s := range l {
+			cuts = append(cuts, max(0, min(s.Start, len(line))), max(0, min(s.End, len(line))))
+		}
+	}
+	sort.Ints(cuts)
+	var out []TextStyle
+	pos := make([]int, len(layers))
+	for k := 0; k+1 < len(cuts); k++ {
+		a, b := cuts[k], cuts[k+1]
+		if a >= b {
+			continue
+		}
+		var m TextStyle
+		any := false
+		for li, l := range layers {
+			for pos[li] < len(l) && l[pos[li]].End <= a {
+				pos[li]++
+			}
+			if pos[li] < len(l) && l[pos[li]].Start <= a {
+				s := l[pos[li]]
+				any = true
+				if s.Color.A != 0 {
+					m.Color = s.Color
+				}
+				if s.Background.A != 0 {
+					m.Background = s.Background
+				}
+				if s.Wavy.A != 0 {
+					m.Wavy = s.Wavy
+				}
+				m.Bold = m.Bold || s.Bold
+				m.Italic = m.Italic || s.Italic
+				m.Underline = m.Underline || s.Underline
+				m.Strikethrough = m.Strikethrough || s.Strikethrough
+			}
+		}
+		if !any {
+			continue
+		}
+		m.Start, m.End = a, b
+		// Join with the previous piece when it looks the same.
+		if n := len(out); n > 0 && out[n-1].End == a {
+			p := out[n-1]
+			p.Start, p.End = m.Start, m.End
+			if p == m {
+				out[n-1].End = b
+				continue
+			}
+		}
+		out = append(out, m)
+	}
+	return out
 }

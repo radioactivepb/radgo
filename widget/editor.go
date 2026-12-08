@@ -691,6 +691,15 @@ func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 	at := func() int { return ed.fromDisplay(l.Index(p.X, p.Y)) }
 	switch e.Kind {
 	case PointerDown:
+		if e.Button == window.ButtonRight {
+			// A right click outside the selection moves the caret there,
+			// so a context menu acts on the word clicked.
+			i := at()
+			if a, b := ed.selection(); i < a || i > b || a == b {
+				ed.move(i, false)
+			}
+			return false
+		}
 		if e.Button != window.ButtonLeft {
 			return e.Button == window.ButtonMiddle
 		}
@@ -873,4 +882,44 @@ func (ed *editor) paintSelLine(p *Painter, ln text.Line, base int, x, y float64,
 		// The newline itself: a sliver at the line end.
 		p.Fill(gfx.Rect{X: x + ln.X + ln.Width, Y: y + ln.Y - ln.Ascent, W: 5, H: ln.Ascent + ln.Descent}, sel)
 	}
+}
+
+// editMenu returns the standard editing commands for a context menu.
+func (ed *editor) editMenu(after func()) []*MenuItem {
+	r := ed.owner.root
+	sel := ed.hasSelection() && !ed.password
+	ro := ed.readOnly
+	run := func(f func()) func() {
+		return func() {
+			f()
+			if after != nil {
+				after()
+			}
+		}
+	}
+	return []*MenuItem{
+		{Label: "Undo", Shortcut: shortcutLabel("Z"), Disabled: ro || len(ed.undo) == 0, Action: run(func() { ed.doUndo(false) })},
+		{Label: "Redo", Shortcut: shortcutLabel("Shift+Z"), Disabled: ro || len(ed.redo) == 0, Action: run(func() { ed.doUndo(true) })},
+		Sep(),
+		{Label: "Cut", Shortcut: shortcutLabel("X"), Disabled: ro || !sel || r == nil, Action: run(func() {
+			r.SetClipboard(ed.selectedText())
+			ed.insert("", kindNone)
+		})},
+		{Label: "Copy", Shortcut: shortcutLabel("C"), Disabled: !sel || r == nil, Action: run(func() { r.SetClipboard(ed.selectedText()) })},
+		{Label: "Paste", Shortcut: shortcutLabel("V"), Disabled: ro || r == nil, Action: run(func() { ed.paste(r.Clipboard()) })},
+		Sep(),
+		{Label: "Select All", Shortcut: shortcutLabel("A"), Action: func() {
+			ed.anchor, ed.caret = 0, len(ed.text)
+			ed.owner.Invalidate()
+			ed.publishPrimary()
+		}},
+	}
+}
+
+// shortcutLabel names the command-key shortcut for key.
+func shortcutLabel(key string) string {
+	if macKeys {
+		return "⌘" + key
+	}
+	return "Ctrl+" + key
 }

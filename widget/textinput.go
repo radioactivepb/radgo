@@ -38,6 +38,7 @@ func NewTextField(placeholder string) *TextField {
 func (f *TextField) init(placeholder string) {
 	f.Placeholder = placeholder
 	f.ed.owner = &f.Base
+	f.ContextMenu = f.EditMenu
 	f.ed.onChange = func(s string) {
 		if f.OnChange != nil {
 			f.OnChange(s)
@@ -243,6 +244,7 @@ func NewTextArea() *TextArea {
 	a := &TextArea{Lines: 6}
 	a.ed.owner = &a.Base
 	a.ed.multiline = true
+	a.ContextMenu = a.EditMenu
 	a.ed.onChange = func(s string) {
 		if a.OnChange != nil {
 			a.OnChange(s)
@@ -549,3 +551,14 @@ func (a *TextArea) IME(e window.IMEEvent) {
 
 // PaintsHover reports that the widget paints its hover state.
 func (f *TextField) PaintsHover() bool { return true }
+
+// EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All for the
+// field, as its context menu shows by default. Set Base.ContextMenu to
+// a function that adds items of its own to these.
+func (f *TextField) EditMenu() []*MenuItem { return f.ed.editMenu(f.reveal) }
+
+// EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All for the
+// text, as its context menu shows by default. Set Base.ContextMenu to a
+// function that adds items of its own (spelling suggestions, say) to
+// these.
+func (a *TextArea) EditMenu() []*MenuItem { return a.ed.editMenu(func() { a.sync(true) }) }

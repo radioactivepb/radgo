@@ -18,8 +18,6 @@ type highlighting struct {
 	markdown    *highlight.Grammar
 	light, dark *highlight.Theme
 	editor      *syntax.Highlighter
-	on          bool             // highlighting applied
-	applied     *highlight.Theme // the theme applied
 }
 
 func loadHighlighting() (*highlighting, error) {
@@ -38,38 +36,69 @@ func (h *highlighting) theme(t *widget.Theme) *highlight.Theme {
 	return h.light
 }
 
-// apply colours the editor's Markdown and the preview's code blocks in
-// the theme that suits t.
-func (a *App) applyHighlighting(t *widget.Theme) {
+// styling is what applyStyling last set up.
+type styling struct {
+	highlight, spell bool
+	theme            *highlight.Theme
+}
+
+// applyStyling sets the editor's stylers (Markdown colours, spelling
+// marks) and the preview's code colours to match the settings and the
+// UI theme t.
+func (a *App) applyStyling(t *widget.Theme) {
 	h := a.syntax
-	if h == nil {
+	want := styling{
+		highlight: a.set.Highlight && h != nil,
+		spell:     a.set.SpellCheck && a.spell != nil,
+	}
+	if h != nil {
+		want.theme = h.theme(t)
+	}
+	if want == a.styled {
 		return
 	}
-	th := h.theme(t)
-	on := a.set.Highlight
-	if on == h.on && th == h.applied {
-		return
-	}
-	h.on, h.applied = on, th
-	switch {
-	case !on:
-		a.editor.SetStyler(nil)
-		a.preview.Highlight = nil
-	case h.editor == nil:
-		h.editor = syntax.New(h.markdown, th)
+	was := a.styled
+	a.styled = want
+
+	var list []widget.TextStyler
+	// The spell checker asks the highlighter where code and links are,
+	// so it runs (without colours) when only spelling is on.
+	if h != nil && (want.highlight || want.spell) {
+		if h.editor == nil {
+			h.editor = syntax.New(h.markdown, want.theme)
+		} else {
+			h.editor.SetTheme(want.theme)
+		}
 		h.editor.Style = editorStyle
-		a.editor.SetStyler(h.editor)
-	case a.editor.Styler() == nil:
-		h.editor.SetTheme(th)
-		a.editor.SetStyler(h.editor)
+		if !want.highlight {
+			h.editor.Style = noStyle
+		}
+		list = append(list, h.editor)
+	}
+	if want.spell {
+		list = append(list, a.spell.check)
+	}
+	switch len(list) {
+	case 0:
+		a.editor.SetStyler(nil)
+	case 1:
+		a.editor.SetStyler(list[0])
 	default:
-		h.editor.SetTheme(th)
-		a.editor.Restyle()
+		a.editor.SetStyler(widget.CombineStylers(list...))
 	}
-	if on {
-		a.preview.Highlight = syntax.CodeBlocks(nil, th)
+
+	if want.highlight != was.highlight || want.highlight && want.theme != was.theme {
+		a.preview.Highlight = nil
+		if want.highlight {
+			a.preview.Highlight = syntax.CodeBlocks(nil, want.theme)
+		}
+		a.preview.Rebuild()
 	}
-	a.preview.Rebuild()
+}
+
+// noStyle drops the colours, keeping the highlighter for its scopes.
+func noStyle(_ int, run widget.TextStyle, _ []string) widget.TextStyle {
+	return widget.TextStyle{Start: run.Start, End: run.End}
 }
 
 // editorStyle keeps the editor calm: headings bold, no backgrounds, and

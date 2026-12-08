@@ -53,10 +53,12 @@ type App struct {
 	setTimer func()
 	images   map[string]cachedImage
 	syntax   *highlighting // nil if the grammars did not load
+	spell    *spelling     // nil without a dictionary
+	styled   styling       // the editor styling applied
 
-	darkMenu, monoMenu, sidebarMenu, syncMenu, hlMenu bool
-	syncing                                           bool      // applying a scroll sync
-	lastEdit                                          time.Time // the last keystroke
+	darkMenu, monoMenu, sidebarMenu, syncMenu, hlMenu, spellMenu bool
+	syncing                                                      bool      // applying a scroll sync
+	lastEdit                                                     time.Time // the last keystroke
 
 	// Desktop hooks, set by main (nil in tests).
 	openURL  func(url string)         // show a web link in the browser
@@ -73,7 +75,7 @@ func newApp(root *widget.Root, store *Store, set Settings, setPath string) *App 
 		a.syntax = h
 	}
 	a.build()
-	root.OnThemeChange = a.applyHighlighting
+	root.OnThemeChange = a.applyStyling
 	a.rescan()
 	a.applySettings()
 	for _, rel := range a.set.Tabs {
@@ -238,6 +240,15 @@ func (a *App) menuBar() *widget.MenuBar {
 				a.applySettings()
 				a.saveSettingsSoon()
 			}},
+			&widget.MenuItem{Label: "Check Spelling", Checked: &a.spellMenu, Action: func() {
+				if a.spell == nil {
+					a.noDictionary()
+					return
+				}
+				a.set.SpellCheck = !a.set.SpellCheck
+				a.applySettings()
+				a.saveSettingsSoon()
+			}},
 			&widget.MenuItem{Label: "Sync Scrolling", Checked: &a.syncMenu, Action: func() {
 				a.set.ScrollSync = !a.set.ScrollSync
 				a.applySettings()
@@ -273,6 +284,7 @@ func (a *App) applySettings() {
 	a.monoMenu = a.set.EditorMonospace
 	a.syncMenu = a.set.ScrollSync
 	a.hlMenu = a.set.Highlight
+	a.spellMenu = a.set.SpellCheck
 	a.editor.SetMono(a.set.EditorMonospace)
 	a.body.SetRatio(a.set.SidebarRatio)
 	a.sidebarBox.SetHidden(!a.set.Sidebar)
@@ -302,7 +314,7 @@ func (a *App) applySettings() {
 		}
 		a.darkMenu = a.root.Theme().Scheme == widget.Dark
 	}
-	a.applyHighlighting(a.root.Theme())
+	a.applyStyling(a.root.Theme())
 	a.setView(a.set.View)
 }
 

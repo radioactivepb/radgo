@@ -72,9 +72,9 @@ type metainfo struct {
 	Description     []string   `xml:"description>p"`
 	Launchable      xmlText    `xml:"launchable"`
 	URLs            []xmlText  `xml:"url"`
-	Screenshots     []shot     `xml:"screenshots>screenshot"`
+	Screenshots     *shots     `xml:"screenshots,omitempty"`
 	Binary          string     `xml:"provides>binary,omitempty"`
-	Releases        []release  `xml:"releases>release"`
+	Releases        *releases  `xml:"releases,omitempty"`
 	ContentRating   xmlText    `xml:"content_rating"`
 }
 
@@ -83,9 +83,17 @@ type developer struct {
 	Name string `xml:"name"`
 }
 
+type shots struct {
+	List []shot `xml:"screenshot"`
+}
+
 type shot struct {
 	Type  string `xml:"type,attr,omitempty"`
 	Image string `xml:"image"`
+}
+
+type releases struct {
+	List []release `xml:"release"`
 }
 
 type release struct {
@@ -133,15 +141,16 @@ func (a *App) Metainfo(exe string) []byte {
 		sh := shot{Image: s}
 		if i == 0 {
 			sh.Type = "default"
+			m.Screenshots = &shots{}
 		}
-		m.Screenshots = append(m.Screenshots, sh)
+		m.Screenshots.List = append(m.Screenshots.List, sh)
 	}
 	if a.Version != "" {
 		r := release{Version: a.Version}
 		if !a.ReleaseDate.IsZero() {
 			r.Date = a.ReleaseDate.Format(time.DateOnly)
 		}
-		m.Releases = append(m.Releases, r)
+		m.Releases = &releases{List: []release{r}}
 	}
 	b, _ := xml.MarshalIndent(m, "", "  ")
 	return append([]byte(xml.Header), append(b, '\n')...)

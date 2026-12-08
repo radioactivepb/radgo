@@ -226,3 +226,18 @@ func TestFlatpak(t *testing.T) {
 		}
 	}
 }
+
+func TestMetainfoOptional(t *testing.T) {
+	a := &App{ID: "org.example.Bare", Name: "Bare", Executable: "bare"}
+	m := string(a.Metainfo("bare"))
+	for _, tag := range []string{"<screenshots", "<releases", "<url", "<developer", "<project_license"} {
+		if strings.Contains(m, tag) {
+			t.Errorf("empty %s written:\n%s", tag, m)
+		}
+	}
+	a.Screenshots = []string{"https://example.org/a.png", "https://example.org/b.png"}
+	m = string(a.Metainfo("bare"))
+	if !strings.Contains(m, `<screenshot type="default">`) || strings.Count(m, "<screenshot") != 3 {
+		t.Errorf("screenshots:\n%s", m)
+	}
+}

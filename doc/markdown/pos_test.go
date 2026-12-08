@@ -158,6 +158,9 @@ func TestPathological(t *testing.T) {
 		"hard line breaks":          r("a  \n", n),
 		"lazy continuation":         "> " + r("a\n", n),
 		"emphasis with underscores": r("_a ", n) + r("b_ ", n),
+		"list items on one line":    r("* ", n) + "a",
+		"quoted items on one line":  r("> 1. ", n/2) + "a",
+		"reference definitions":     r("[a]: u\n", 2*n),
 	}
 	for name, src := range cases {
 		start := time.Now()

@@ -1004,8 +1004,8 @@ func (p *inlineParser) parseEntity(block *Node) bool {
 
 // parseReference parses a link reference definition at the start of s
 // and returns its length, or 0.
-func (bp *blockParser) parseReference(s []byte) int {
-	p := &inlineParser{bp: bp, opt: bp.opt, subject: string(s)}
+func (bp *blockParser) parseReference(s string) int {
+	p := &inlineParser{bp: bp, opt: bp.opt, subject: s}
 	n := p.parseLinkLabel()
 	if n == 0 {
 		return 0

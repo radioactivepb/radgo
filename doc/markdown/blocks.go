@@ -56,6 +56,52 @@ type blockParser struct {
 	refs               map[string]linkRef
 	footnotes          map[string]*Node
 	tableStarted       bool
+	// notBreak remembers, per marker ('*', '-', '_'), the offset in the
+	// current line of a byte that rules out a thematic break of that
+	// marker starting anywhere before it (0 means none found yet). It
+	// keeps "* * * ... a", which asks the question once per nesting
+	// level, linear in the line.
+	notBreak     [3]int
+	notBreakLine int
+}
+
+// thematicBreak reports whether the line from nextNonspace on is a
+// thematic break: three or more of one of '*', '-', '_', with nothing
+// else but spaces and tabs.
+func (p *blockParser) thematicBreak() bool {
+	if p.nextNonspace >= len(p.line) {
+		return false
+	}
+	c := p.line[p.nextNonspace]
+	var k int
+	switch c {
+	case '*':
+		k = 0
+	case '-':
+		k = 1
+	case '_':
+		k = 2
+	default:
+		return false
+	}
+	if p.notBreakLine != p.lineNum {
+		p.notBreakLine, p.notBreak = p.lineNum, [3]int{}
+	}
+	if p.notBreak[k] > p.nextNonspace {
+		return false
+	}
+	n := 0
+	for i := p.nextNonspace; i < len(p.line); i++ {
+		switch p.line[i] {
+		case c:
+			n++
+		case ' ', '\t':
+		default:
+			p.notBreak[k] = i
+			return false
+		}
+	}
+	return n >= 3
 }
 
 type linkRef struct {
@@ -492,9 +538,15 @@ func (p *blockParser) finalize(b *Node, line int) {
 // stripReferences parses link reference definitions at the start of a
 // paragraph's content, removes them, and reports whether there were any.
 func (p *blockParser) stripReferences(b *Node) bool {
+	if len(b.content) == 0 || b.content[0] != '[' {
+		return false
+	}
+	// One conversion for the whole run of definitions: a copy per
+	// definition is quadratic in a paragraph made of thousands.
+	content := string(b.content)
 	off := 0
-	for off < len(b.content) && b.content[off] == '[' {
-		n := p.parseReference(b.content[off:])
+	for off < len(content) && content[off] == '[' {
+		n := p.parseReference(content[off:])
 		if n == 0 {
 			break
 		}
@@ -573,9 +625,8 @@ var (
 		regexp.MustCompile(`>`),
 		regexp.MustCompile(`\]\]>`),
 	}
-	reThematicBreak = regexp.MustCompile(`^(?:\*[ \t]*){3,}$|^(?:_[ \t]*){3,}$|^(?:-[ \t]*){3,}$`)
-	reSetextLine    = regexp.MustCompile(`^(?:=+|-+)[ \t]*$`)
-	reATXMarker     = regexp.MustCompile(`^#{1,6}(?:[ \t]+|$)`)
+	reSetextLine = regexp.MustCompile(`^(?:=+|-+)[ \t]*$`)
+	reATXMarker  = regexp.MustCompile(`^#{1,6}(?:[ \t]+|$)`)
 )
 
 // tryStarts tries each block start: 0 none, 1 container, 2 leaf.
@@ -676,7 +727,7 @@ func (p *blockParser) tryStarts(container *Node) int {
 		return 0
 	}
 	// Thematic break.
-	if !p.indented && reThematicBreak.Match(rest) {
+	if !p.indented && p.thematicBreak() {
 		p.closeUnmatched()
 		p.addChild(ThematicBreak, p.nextNonspace)
 		p.advanceOffset(len(p.line)-p.offset, false)

@@ -90,8 +90,8 @@ func runShortcut(items []*MenuItem, e *KeyEvent) bool {
 }
 
 // Shortcut runs the item whose Shortcut matches e, if any is enabled,
-// and reports whether it did. The Root calls it for every visible
-// MenuBar in its content when a key press reaches it unused (after
+// and reports whether it did. The Root calls it for every visible,
+// enabled MenuBar in its content when a key press reaches it unused (after
 // Root.OnKey), unless a modal layer is open; call it yourself for menus
 // shown some other way.
 func (b *MenuBar) Shortcut(e *KeyEvent) bool {
@@ -103,9 +103,14 @@ func (b *MenuBar) Shortcut(e *KeyEvent) bool {
 	return false
 }
 
-// menuShortcut offers e to each visible MenuBar under w.
+// menuShortcut offers e to each visible, enabled MenuBar under w. A
+// hidden or disabled widget gets no input, so neither do the menu bars
+// inside it.
 func menuShortcut(w Widget, e *KeyEvent) bool {
-	if w == nil || w.WidgetBase().Hidden() {
+	if w == nil {
+		return false
+	}
+	if b := w.WidgetBase(); b.hidden || b.disabled {
 		return false
 	}
 	if b, ok := w.(*MenuBar); ok && b.Shortcut(e) {

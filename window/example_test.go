@@ -1,6 +1,7 @@
 package window_test
 
 import (
+	"fmt"
 	"log"
 
 	"git.radon.win/radon/radui-go/gfx"
@@ -37,4 +38,19 @@ func Example() {
 			}
 		}
 	}
+}
+
+// ParseKey reads the names Key.String writes, and a few common
+// spellings, ignoring case.
+func ExampleParseKey() {
+	for _, name := range []string{"F5", "pgdn", "Esc", "/", "Nope"} {
+		k, ok := window.ParseKey(name)
+		fmt.Println(k, ok)
+	}
+	// Output:
+	// F5 true
+	// PageDown true
+	// Escape true
+	// / true
+	// Unknown false
 }

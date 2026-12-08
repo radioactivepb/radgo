@@ -142,3 +142,25 @@ func TestSearchFieldOnKeySeesEnterEscape(t *testing.T) {
 		t.Errorf("submits %d text %q OnKey calls %d; want 1, empty, 3", submits, s.Text(), calls)
 	}
 }
+
+// A disabled MenuBar, or one inside a disabled container, gets no input,
+// so its shortcuts don't run either.
+func TestMenuBarShortcutDisabled(t *testing.T) {
+	saved := 0
+	b := NewMenuBar().AddMenu("File", &MenuItem{Label: "Save", Shortcut: "Ctrl+S", Action: func() { saved++ }})
+	box := Column(b)
+	r, _ := newTestRoot(t, 400, 200, Column(box, NewLabel("body")))
+	b.SetDisabled(true)
+	press(r, window.KeyS, window.ModCtrl)
+	b.SetDisabled(false)
+	box.SetDisabled(true)
+	press(r, window.KeyS, window.ModCtrl)
+	if saved != 0 {
+		t.Fatalf("disabled menu bar ran Save %d times", saved)
+	}
+	box.SetDisabled(false)
+	press(r, window.KeyS, window.ModCtrl)
+	if saved != 1 {
+		t.Errorf("re-enabled menu bar: saved %d, want 1", saved)
+	}
+}

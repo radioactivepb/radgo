@@ -55,8 +55,8 @@ func (t *toggle) indicatorW() float64 {
 	return t.boxSize()
 }
 
-// Measure sizes the box or switch plus the label, at least six pixels
-// shorter than a control height.
+// Measure sizes the box or switch plus the label, at least as tall as
+// a control height less six pixels.
 func (t *toggle) Measure(c Constraints) Size {
 	th := t.Theme()
 	w := t.indicatorW()

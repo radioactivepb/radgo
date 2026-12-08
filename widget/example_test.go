@@ -7,6 +7,7 @@ import (
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/widget"
 	"git.radon.win/radon/radui-go/widget/icon"
+	"git.radon.win/radon/radui-go/window"
 )
 
 // MoveRows applies a reorderable list's OnMove to the slice behind it.
@@ -163,4 +164,27 @@ func ExampleTokens_themeFile() {
 	// Output:
 	// #009688 8 true
 	// {"accent":"#009688","neutral":"#967046","radius":8,"square":true,"density":-1}
+}
+
+// Clamped brings token values from a theme file or a slider into range:
+// sizes that can't be drawn mean "default", the rest are limited.
+func ExampleTokens_Clamped() {
+	tk := widget.Tokens{FontSize: 200, Radius: -3, Density: 5, TypeRatio: 0.8}.Clamped()
+	fmt.Println(tk.FontSize, tk.Radius, tk.Density, tk.TypeRatio)
+	// Output: 96 0 1 0
+}
+
+// A menu bar item's Shortcut binds the key: in a Root, a press that no
+// focused widget and no Root.OnKey used runs the item. MenuBar.Shortcut
+// is the same match, for menus shown some other way.
+func ExampleMenuBar_Shortcut() {
+	bar := widget.NewMenuBar().AddMenu("File",
+		&widget.MenuItem{Label: "Save", Shortcut: "Ctrl+S", Action: func() { fmt.Println("save") }},
+		&widget.MenuItem{Label: "Save As…", Shortcut: "Ctrl+Shift+S", Action: func() { fmt.Println("save as") }},
+	)
+	bar.Shortcut(&widget.KeyEvent{Key: window.KeyS, Mods: window.ModCtrl | window.ModShift, Pressed: true})
+	fmt.Println(bar.Shortcut(&widget.KeyEvent{Key: window.KeyQ, Mods: window.ModCtrl, Pressed: true}))
+	// Output:
+	// save as
+	// false
 }

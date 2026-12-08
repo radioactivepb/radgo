@@ -30,7 +30,7 @@ type TextField struct {
 	leftPad    float64              // room kept free on the left (search icon)
 	rightPad   float64              // room kept free on the right (spin box arrows)
 	changeHook func(string)         // told of every edit after OnChange (search field)
-	keyHook    func(*KeyEvent) bool // sees keys first (spin box)
+	keyHook    func(*KeyEvent) bool // sees keys after OnKey, before the field (spin box, search field)
 	focusHook  func(focused bool)   // told of focus changes (spin box)
 }
 

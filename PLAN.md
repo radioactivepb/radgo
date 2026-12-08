@@ -197,9 +197,9 @@ Print2CAD's feat/scan branch (waits for Print2CAD to finish; not merged).
 | image/exif | EXIF/TIFF tags, orientation transform | orientation vs Pillow exif_transpose; fuzzed |
 | image/jpegmeta | JPEG markers before SOS: SOF type, ICC (multi-chunk), EXIF, XMP, JFIF, Adobe | Pillow-written files; fuzzed |
 
-Unicode data is 17.0.0. Regenerate tables with
-`internal/ucd/fetch.sh /tmp/ucd` and then `go run gen.go -ucd /tmp/ucd` in
-each package that has a gen.go. The cloud sandbox cannot reach unicode.org
+Unicode data is 18.0.0. Regenerate tables with
+`internal/ucd/fetch.sh /tmp/ucd 18.0.0` and then
+`go run gen.go -ucd /tmp/ucd -version 18.0.0` in each package that has a gen.go. The cloud sandbox cannot reach unicode.org
 or whatwg.org; fetch.sh uses the GitHub mirrors.
 
 ### text/regex notes
@@ -1801,7 +1801,7 @@ The intl packages are checked against Node 22 (ICU 78.3), not against CLDR's own
 
 What changed in the data for these packages: 13,007 newly assigned code points (mostly Lo: 12,334, including the new range 3D000..3FC3F, 18E00..19191 and 12550..12686; also 323 Nl, 93 So, 83 Ll, 63 Lm, 45 Sm, 31 Mn). East Asian Width: the new characters only, no existing character changed. Line_Break: 24 existing characters changed: U+00AD BA->HH, U+2012 and U+2013 HH->BA, U+00B7 and U+0387 now IS, U+FE51 ID->CL, U+1F7DB and U+1F7F1..1F7FF ID->AL, U+1FAF9..1FAFA ID->EB. Bidi_Class: U+1B3A, U+1B3C, U+1B42 (Balinese vowel signs) NSM->L; BidiBrackets gains U+2E62/U+2E63 (parenthesis with middle ring). Grapheme/Word/Sentence_Break: new characters only; Indic_Conjunct_Break is the input to the GB9c change. Normalization: new compositions are in the tables (961 composites, unchanged count; 18,500 bytes of decompositions, was 18,265).
 
-Not updated: text/regex, net/idna and font/shape still carry Unicode 17.0.0 tables (their own gen.go and fetch.sh; not in scope, same fetch.sh works with the version argument, untested for them). The width.go doc comment's go-runewidth/glibc comparison was measured at Unicode 17 and is marked so.
+Also regenerated at 18.0.0: text/regex, net/idna (IdnaTestV2 18: 6,396 lines, 0 failures) and font/shape, so all of radlib is on one Unicode version. fetch.sh now needs a version and reads a pinned unicodetools commit (final-18.0-20260916, e1521a0); every gen.go takes -version. The width.go doc comment's go-runewidth/glibc comparison was measured at Unicode 17 and is marked so.
 
 **CLDR not updated.** CLDR 49.0.0 is fetchable and the plural generator reproduces the committed 48.2 data exactly, but the intl tests compare with Node 22 (ICU 78.3, CLDR 48), which cannot be regenerated on a newer ICU here. Trial in a scratch copy: plural data from CLDR 49 changes cardinal fr, gl, vi (+tg new) and ordinal af, bg, es (+tg new); TestAgainstICU then fails for af/bg/es ordinals (for example es ordinal 1 is `other` in 48, `one` in 49), as expected, with nothing to check the 49 values against but the CLDR samples. A full update needs the other generators (locale, number, datetime, ...) run on 49, new goldens from a newer ICU (Node with ICU 79 or later), and a decision on the other intl packages that share the data (list, reltime, collate, displaynames, duration, message). Not done: tables not hand-edited. The CLDR 49 likelySubtags also changed (about 9 entries changed, many added).
 
@@ -1813,3 +1813,21 @@ Not updated: text/regex, net/idna and font/shape still carry Unicode 17.0.0 tabl
 **Checked, no bug found.** Invalid UTF-8 (each bad byte is one code point of class ON/Other, norm copies it through as a non-composing starter, width counts 1), empty input in every package, and linear time over 70 adversarial inputs at 20k and 80k code points for linebreak, graphemes, words, sentences, NFC/NFD/NFKC/IsNormal, width and bidi (isolates, FSI nesting, embeddings, brackets, long paragraph lists; bidi.Resolve of 800k one-character paragraphs takes about 1 s, dominated by one allocation set per paragraph). 300,000 random strings built from tricky code points held these properties: segments tile the input, break offsets increase and end at len, normalization is idempotent, `IsNormal` agrees with `String`, NFC(NFD(x)) = NFC(x) and the other equivalences, Append and Bytes agree with String, VisualRuns cover each byte of the first paragraph once. The existing fuzz targets ran 12 s each (number x2, datetime x3, bidi, linebreak, segment, norm) with no finding. Bidi paragraph APIs: per-paragraph Auto direction, forced direction, empty text and a trailing separator behave as documented.
 
 **Notes for later.** intl/locale resolves some deprecated and case-varied tags only via Canonical; plural was the one place that skipped it. width.Cluster gives a lone regional indicator width 1 (documented: a flag takes 2). norm.Form.Bytes and IsNormal copy the whole input to a string first (speed only).
+
+### Release-note draft: Unicode 18.0.0 (2026-12-08)
+
+All Unicode tables (unicode/*, text/regex, net/idna, font/shape) move from 17.0.0 to 18.0.0. 13,007 code points are newly assigned; they get their properties, nothing else about them is special.
+
+**Line breaking changes for existing text (apps may see different line breaks).** 24 assigned code points change Line_Break class:
+- U+00AD SOFT HYPHEN: BA to HH.
+- U+2012 FIGURE DASH and U+2013 EN DASH: HH to BA.
+- U+00B7 MIDDLE DOT and U+0387 GREEK ANO TELEIA: now IS (were AI and AL).
+- U+FE51 SMALL IDEOGRAPHIC COMMA: ID to CL.
+- U+1F7DB and U+1F7F1..U+1F7FF: ID to AL. U+1FAF9..U+1FAFA: ID to EB.
+Rule LB12a changed too: a break before GL is now suppressed after BA (it was only after SP, HY and HH), so text with a BA character (for example a tab-like space or en-quad class) before a no-break space or similar GL character no longer breaks there. Text using these characters can wrap at different places than with v0.3.x.
+
+**Grapheme clusters.** Rule GB9c is now `Linker x Extend* x Consonant`: Indic conjuncts join without needing a consonant before the virama. A virama (or Balinese adeg adeg, Vedic jihvamuliya/upadhmaniya, Zanabazar cluster-initial ra and similar linkers) followed by a consonant is now one cluster, so grapheme counts, cursor movement and width.String change for such text (for example `a` + U+094D + U+0924 was 2 clusters, is 1). Linker characters between a consonant and the next are no longer treated as extenders.
+
+**Bidi_Class.** U+1B3A, U+1B3C and U+1B42 (Balinese vowel signs) change from NSM to L; text containing them next to right-to-left runs can resolve to different levels. New bracket pair U+2E62/U+2E63. UAX #9 itself has no rule change.
+
+**Other.** East Asian Width changes only for new characters (no existing character changes width). Normalization gains the compositions of new characters; existing text is unaffected. IDNA: new characters are mapped or valid per IdnaMappingTable 18. Not changed: CLDR stays at 48.2 (CLDR 49 needs ICU 79 references first, see above).

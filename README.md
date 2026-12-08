@@ -219,7 +219,7 @@ Data formats the standard library's `encoding/` lacks, with the same
 | Package | What it does |
 |---|---|
 | `text/textenc` | The WHATWG Encoding Standard: all 40 encodings, looked up by label, with streaming decoders and encoders. |
-| `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 17 properties and set operations. `CompileOniguruma` takes Oniguruma syntax (TextMate grammars, Ruby): atomic groups, possessive quantifiers, `\G`, `\g<name>` subexpression calls, POSIX brackets, nested classes. |
+| `text/regex` | ECMAScript regular expressions: ECMA-262 syntax and semantics including Annex B, named groups, lookbehind, modifiers, the `u` and `v` flags, Unicode 18 properties and set operations. `CompileOniguruma` takes Oniguruma syntax (TextMate grammars, Ruby): atomic groups, possessive quantifiers, `\G`, `\g<name>` subexpression calls, POSIX brackets, nested classes. |
 | `text/atom` | String interning: names become small integers that compare with `==`. |
 | `text/buffer` | Editor text buffer: a persistent piece tree with O(log n) edits, undo/redo with groups and typing merge, multi-cursor `Apply`, marks that follow edits, change watchers with line deltas, O(1) snapshots for background readers, line/column and UTF-16 positions, grapheme and word cursor movement. |
 | `text/fts` | Full-text search index for application search (notes, mail, documents): named fields, add/replace/remove by ID, a forgiving search-box query syntax (phrases, OR, exclusion, prefixes, typo-tolerant words, field filters), search-as-you-type, BM25 ranking with field weights, highlights and snippets, save/load with a checksum. Case, accent and width insensitive; CJK indexed per character; pluggable tokenizer. |
@@ -1134,8 +1134,8 @@ comparison order), sse, html (parse, serialize, fragments), css (parse and seria
 Unicode tables are generated from the Unicode Character Database:
 
 ```
-internal/ucd/fetch.sh /tmp/ucd          # downloads UCD 17.0.0 from the GitHub mirrors
-cd unicode/norm && go run gen.go -ucd /tmp/ucd
+internal/ucd/fetch.sh /tmp/ucd 18.0.0   # downloads UCD 18.0.0 from a pinned unicodetools commit
+cd unicode/norm && go run gen.go -ucd /tmp/ucd -version 18.0.0
 ```
 
 Do the same in each package that has a `gen.go` (`unicode/*`, `net/idna`,

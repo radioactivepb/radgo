@@ -401,3 +401,37 @@ func TestDecryptLimits(t *testing.T) {
 }
 
 var readFile = os.ReadFile
+
+// Several recipients without per-recipient headers used to dereference a
+// nil Header.
+func TestEncryptManyRecipientsNoHeaders(t *testing.T) {
+	k1, k2 := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
+	j, err := Encrypt([]byte("hi"), EncryptOptions{Encryption: A256GCM},
+		Recipient{Algorithm: A256KW, Key: k1}, Recipient{Algorithm: A256KW, Key: k2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ParseJWE(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range [][]byte{k1, k2} {
+		pt, _, err := p.Decrypt(k, &DecryptOptions{KeyAlgorithms: []string{A256KW}})
+		if err != nil || string(pt) != "hi" {
+			t.Fatalf("%q %v", pt, err)
+		}
+	}
+}
+
+// A symmetric key in the "jwk" header would publish the secret; it is an
+// error, not a nil dereference.
+func TestHeaderJWKSymmetric(t *testing.T) {
+	k, _ := NewKey(bytes.Repeat([]byte{7}, 32))
+	if _, err := SignCompact([]byte("x"), HS256, k, &Header{JWK: k}); err == nil {
+		t.Fatal("symmetric key accepted as header jwk")
+	}
+}

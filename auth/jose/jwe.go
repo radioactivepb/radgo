@@ -526,7 +526,10 @@ func Encrypt(plaintext []byte, opts EncryptOptions, recipients ...Recipient) (*J
 			}
 			prot.EPK, prot.IV, prot.Tag, prot.P2S, prot.P2C = params.EPK, params.IV, params.Tag, params.P2S, params.P2C
 		} else {
-			rh := *r.Header
+			rh := Header{}
+			if r.Header != nil {
+				rh = *r.Header
+			}
 			rh.Algorithm = params.Algorithm
 			if rh.KeyID == "" {
 				rh.KeyID = params.KeyID

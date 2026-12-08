@@ -415,7 +415,9 @@ func parseToken(body []byte) (*Token, error) {
 		case string: // some servers quote it
 			secs, _ = strconv.ParseFloat(e, 64)
 		}
-		if secs > 0 {
+		// The upper bound (about 30 years) keeps a bogus value from
+		// overflowing the duration into an expiry in the past.
+		if secs > 0 && secs < 1e9 {
 			t.Expiry = time.Now().Add(time.Duration(secs) * time.Second)
 		}
 	}

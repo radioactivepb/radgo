@@ -223,3 +223,87 @@ func TestUserInfoLogout(t *testing.T) {
 		t.Fatal(lu, err)
 	}
 }
+
+func TestVerifierNeedsIssuerAndClient(t *testing.T) {
+	f := newOP(t)
+	set := StaticKeySet(&jose.KeySet{Keys: []*jose.Key{f.key.Public()}})
+	// A token with no iss and an empty aud must not pass a Verifier whose
+	// Issuer and ClientID were left empty.
+	tok := f.token(t, f.key, map[string]any{"iss": nil, "aud": ""})
+	v := &Verifier{Keys: set, Algorithms: []string{jose.ES256}}
+	if _, err := v.Verify(context.Background(), tok); err == nil {
+		t.Fatal("Verifier without Issuer and ClientID accepted a token")
+	}
+}
+
+func TestVerifyRejectsJSONSerialization(t *testing.T) {
+	f := newOP(t)
+	set := StaticKeySet(&jose.KeySet{Keys: []*jose.Key{f.key.Public()}})
+	v := &Verifier{Issuer: f.URL, ClientID: "client", Keys: set, Algorithms: []string{jose.ES256}}
+	// JSON serialization with no protected header and two dots in a value.
+	j, err := jose.Sign([]byte(`{"iss":"x","sub":"a","aud":"client"}`), nil,
+		jose.Signer{Algorithm: jose.ES256, Key: f.key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(j)
+	in := strings.Replace(string(b), "{", `{"x":"a.b.c",`, 1)
+	if _, err := v.Verify(context.Background(), in); err == nil || !strings.Contains(err.Error(), "compact") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+// While the provider is down, verification keeps using the cached keys
+// and does not try the network again for every token.
+func TestJWKSBackoffWhenDown(t *testing.T) {
+	f := newOP(t)
+	rk := NewRemoteKeySet(f.URL+"/jwks", f.Client())
+	rk.MaxAge = time.Minute
+	v := &Verifier{Issuer: f.URL, ClientID: "client", Keys: rk, Algorithms: []string{jose.ES256}}
+	tok := f.token(t, f.key, nil)
+	if _, err := v.Verify(context.Background(), tok); err != nil {
+		t.Fatal(err)
+	}
+	var tries atomic.Int32
+	rk.Client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		tries.Add(1)
+		return nil, fmt.Errorf("provider down")
+	})}
+	rk.mu.Lock()
+	rk.expires = time.Now().Add(-time.Second) // cache has gone stale
+	rk.fetched = time.Now().Add(-time.Hour)
+	rk.mu.Unlock()
+	other := f.token(t, newKey("unknown"), nil)
+	for i := 0; i < 20; i++ {
+		if _, err := v.Verify(context.Background(), tok); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := v.Verify(context.Background(), other); err == nil {
+			t.Fatal("token from an unknown key verified")
+		}
+	}
+	if n := tries.Load(); n > 2 {
+		t.Fatalf("%d fetch attempts while the provider was down", n)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestDiscoverIgnoresKeysMember(t *testing.T) {
+	mux := http.NewServeMux()
+	var srv *httptest.Server
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"issuer": srv.URL, "jwks_uri": srv.URL + "/jwks", "keys": []int{1, 2}})
+	})
+	srv = httptest.NewServer(mux)
+	defer srv.Close()
+	p, err := Discover(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Keys == nil || p.Keys.URL != srv.URL+"/jwks" {
+		t.Fatalf("keys %+v", p.Keys)
+	}
+}

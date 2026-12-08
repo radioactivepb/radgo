@@ -44,7 +44,7 @@ type Provider struct {
 	ClaimsSupported                  []string `json:"claims_supported,omitempty"`
 
 	// Keys is the provider's JWKS, fetched on demand.
-	Keys *RemoteKeySet
+	Keys *RemoteKeySet `json:"-"`
 
 	client *http.Client
 }
@@ -195,28 +195,39 @@ func (r *RemoteKeySet) fetchLocked(ctx context.Context) (*jose.KeySet, error) {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/jwk-set+json, application/json")
+	// The attempt counts for MinRefresh whether or not it succeeds, and a
+	// failed refresh keeps the old keys for another MinRefresh. Otherwise,
+	// while the provider is unreachable, every token (or every forged token
+	// with an unknown kid) would wait on a new request under the lock.
+	r.fetched = time.Now()
+	stale := func(err error) (*jose.KeySet, error) {
+		if r.set == nil {
+			return nil, err
+		}
+		min := r.MinRefresh
+		if min <= 0 {
+			min = time.Minute
+		}
+		if until := r.fetched.Add(min); until.After(r.expires) && until.After(r.fetched) {
+			r.expires = until
+		}
+		return r.set, nil // keep serving the old keys
+	}
 	resp, err := client.Do(req)
 	if err != nil {
-		if r.set != nil {
-			return r.set, nil // keep serving the old keys
-		}
-		return nil, fmt.Errorf("oidc: fetching JWKS: %w", err)
+		return stale(fmt.Errorf("oidc: fetching JWKS: %w", err))
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return nil, err
+		return stale(fmt.Errorf("oidc: fetching JWKS: %w", err))
 	}
-	r.fetched = time.Now()
 	if resp.StatusCode != 200 {
-		if r.set != nil {
-			return r.set, nil
-		}
-		return nil, fmt.Errorf("oidc: JWKS: HTTP %d", resp.StatusCode)
+		return stale(fmt.Errorf("oidc: JWKS: HTTP %d", resp.StatusCode))
 	}
 	set, _, err := jose.ParseKeySet(body)
 	if err != nil {
-		return nil, fmt.Errorf("oidc: JWKS: %w", err)
+		return stale(fmt.Errorf("oidc: JWKS: %w", err))
 	}
 	r.set = set
 	age := r.MaxAge
@@ -307,16 +318,25 @@ func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, err
 	if v.Keys == nil {
 		return nil, errors.New("oidc: Verifier has no keys")
 	}
+	// An empty Issuer or ClientID would match a token that leaves out iss
+	// or carries an empty aud, so they are never treated as "any".
+	if v.Issuer == "" {
+		return nil, errors.New("oidc: Verifier.Issuer is required")
+	}
+	if v.ClientID == "" && !v.SkipClientIDCheck {
+		return nil, errors.New("oidc: Verifier.ClientID is required (or set SkipClientIDCheck)")
+	}
+	rawIDToken = strings.TrimSpace(rawIDToken)
+	if strings.HasPrefix(rawIDToken, "{") || strings.Count(rawIDToken, ".") != 2 {
+		return nil, errors.New("oidc: ID token must use the compact serialization")
+	}
 	algs := v.Algorithms
 	if len(algs) == 0 {
 		algs = []string{jose.RS256}
 	}
-	j, err := jose.ParseJWS([]byte(strings.TrimSpace(rawIDToken)))
+	j, err := jose.ParseJWS([]byte(rawIDToken))
 	if err != nil {
 		return nil, fmt.Errorf("oidc: %w", err)
-	}
-	if strings.Count(strings.TrimSpace(rawIDToken), ".") != 2 {
-		return nil, errors.New("oidc: ID token must use the compact serialization")
 	}
 	payload, sig, err := j.Verify(v.Keys.keyFunc(ctx), &jose.VerifyOptions{Algorithms: algs})
 	if err != nil {

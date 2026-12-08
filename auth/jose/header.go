@@ -110,7 +110,11 @@ func (h *Header) raw() (rawHeader, error) {
 		return nil, err
 	}
 	if h.JWK != nil {
-		m, err := h.JWK.Public().members(false)
+		pub := h.JWK.Public()
+		if pub == nil {
+			return nil, errors.New(`jose: the "jwk" header takes a public key, not a symmetric one`)
+		}
+		m, err := pub.members(false)
 		if err != nil {
 			return nil, err
 		}

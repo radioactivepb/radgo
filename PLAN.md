@@ -1726,6 +1726,40 @@ fuller round 4 notes are on sec/round4-web, not merged).
   when sec/round4-web merges. TestVerifyRejectsAmbiguousClaimNames (also
   U+017F folds of sub and iss, and a U+212A pair; no known claim contains k).
 
+## Reviewer notes: cad/dxf, cad/drawing, cad/cleanup (2026-12-08 5:50 PM CST, branch au/cad-dxf)
+
+Scope: DXF only (writer, reader), geometry in cad/cleanup and cad/drawing.
+Print2CAD uses `dxf.ParseVersion`, `dxf.WriteFile`, `dxf.Options`,
+`cleanup.{ArcsFromSegments,BezierToArc,MergeCollinear,MergeArcs,Join,
+PurgeCollinear,UnionRings}` and the `drawing` model. Checked with ezdxf 1.4.5
+(`DXF_EZDXF=<python>` runs the audit tests) and a structural validator in
+the tests (pairs, section and table order, unique handles below
+`$HANDSEED`, owners resolve, legal names, every named layer, linetype and
+style defined).
+
+Findings fixed (writer):
+- `Options.Version: "R2013"` was written as `$ACADVER R2013`; `ParseVersion`'s result was discarded.
+- `$HANDSEED` was the constant FFFFFF; it now follows the handle count.
+- Floats over 18 characters were cut to 10 decimals (1e-20 became 0, 1e300 ran to 300 digits); huge or reversed extents gave a `+Inf` view height.
+- Names with `< > / \ " : ; ? * | = `` ` ``, empty, over 255 bytes or duplicate (case-insensitive); entities naming layers, linetypes or styles with no table entry. Names are cleaned, layers added, unknown linetype and style fall back to ByLayer and Standard.
+- Strings: over 2049 bytes, TEXT over 255 characters, invalid UTF-8, non-BMP characters in pre-R2007 files (now surrogate-pair escapes; Read joins them).
+- NaN/Inf in a linetype pattern was written as `+Inf.0` (now ErrInvalid); non-standard lineweights (ezdxf: invalid lineweight) become the nearest standard one.
+- Entities with no valid form are left out (empty or one-vertex polylines, hatches with no loop, radius <= 0, zero-sweep arcs, zero-axis or zero-ratio ellipses, splines whose knots do not fit, text without height or characters). A 360 degree ARC becomes a CIRCLE; ellipse ratio > 1 swaps axes.
+- TEXT with only a vertical alignment had no alignment point; `Write(nil drawing)` panicked; `WriteFile` truncated an existing file before validating (now validated first, partial files removed).
+
+Findings fixed (reader): LAYER/LTYPE/STYLE records were O(N^2) (60k layers: 8 s) and unbounded; now deduplicated through a map and counted against MaxVertices. A kept record is limited to four groups per allowed vertex; skipped records are not kept. FuzzRead (40 s) clean.
+
+Findings fixed (cleanup): MergeArcs with tol 0/NaN merged unrelated arcs; UnionRings with eps <= 0/NaN returned no loops with ok true; MergeCollinear missed pairs across a direction bucket edge and across the π wrap; circle and ellipse fits used absolute epsilons (lost arcs at 1e-6 scale and 1e7 offset); unused `normAngle` could loop forever.
+
+Complexity at 100k segments (4-core shared box): MergeCollinear 0.3 s, MergeArcs 0.1 s, ArcsFromSegments 0.07 s, Join 0.4 s, PurgeCollinear 0.4 s, FitCircle 1 ms, UnionRings (1000 cells) 30 ms. No quadratic pass found under realistic input; MergeCollinear can degrade only when many lines share one bucket and offset window but have distinct directions more than tol/length apart (needs coordinates around 1e7 and tol 1e-4).
+
+Open items:
+- `Style.LineWidth` ("constant width for polylines") is not written: group 43 is always 0. Writing it would change the look of Print2CAD output (it sets raw stroke widths), so it is left for a decision.
+- MergeArcs quantises centre and radius to tol, so arcs straddling a cell edge are not merged (same class as the MergeCollinear bucket edge, not fixed).
+- BulgeArc has no guard for equal points (documented precondition).
+- Not opened in AutoCAD; only ezdxf and the Go reader.
+- Behaviour an app may notice: invalid entities are now omitted rather than written; `UnionRings` returns ok false for eps <= 0; names are rewritten; ARC 360 becomes CIRCLE.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 - **Keep / freeze lists** below are approved. Frozen means correctness and

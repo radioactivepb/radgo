@@ -137,6 +137,10 @@ var propertyOverrides = map[string][2]string{
 	// css-animations-2 turns animation-delay into a shorthand of
 	// animation-delay-start/-end; browsers keep the level 1 longhand.
 	"animation-delay": {"<time>#", "0s"},
+	// css-fill-stroke-3 turns fill and stroke into shorthands modelled
+	// on background; browsers keep the SVG 2 longhands.
+	"fill":   {"<paint>", "black"},
+	"stroke": {"<paint>", "none"},
 }
 
 // overrides replaces webref type definitions that are written in prose
@@ -146,13 +150,16 @@ var overrides = map[string]string{
 	"pseudo-class-selector": ": <ident-token> | : <function-token>",
 	"3d-position":           "<position> [ / [ front | center | back | <length-percentage> | [ front | back ] <length-percentage> ] ]?",
 	"counter-name":          "<custom-ident>",
-	"counter-style-name":    "<custom-ident>",
-	"opentype-tag":          "<string>",
-	"palette-identifier":    "<dashed-ident>",
-	"outline-line-style":    "none | dotted | dashed | solid | double | groove | ridge | inset | outset",
-	"size-keyword":          "auto | min-content | max-content | fit-content | stretch",
-	"try-tactic":            "flip-block || flip-inline || flip-start || flip-x || flip-y",
-	"timeline-range-name":   "cover | contain | entry | exit | entry-crossing | exit-crossing | scroll | view",
+	// SVG 2's <paint>, which browsers implement, rather than
+	// css-fill-stroke-3's image-based one.
+	"paint":               "none | <color> | <url> [ none | <color> ]? | context-fill | context-stroke",
+	"counter-style-name":  "<custom-ident>",
+	"opentype-tag":        "<string>",
+	"palette-identifier":  "<dashed-ident>",
+	"outline-line-style":  "none | dotted | dashed | solid | double | groove | ridge | inset | outset",
+	"size-keyword":        "auto | min-content | max-content | fit-content | stretch",
+	"try-tactic":          "flip-block || flip-inline || flip-start || flip-x || flip-y",
+	"timeline-range-name": "cover | contain | entry | exit | entry-crossing | exit-crossing | scroll | view",
 	// css-shapes radii (webref's <radial-size> is the gradient one).
 	"circle()":     "circle( <shape-radius>? [ at <position> ]? )",
 	"ellipse()":    "ellipse( <shape-radius>{1,2}? [ at <position> ]? )",

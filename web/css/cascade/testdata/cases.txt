@@ -1,0 +1,283 @@
+=== order and specificity
+<style>
+x-a { color: red; }
+#a { color: green; }
+x-a.c { color: blue; }
+x-b { color: red } x-b { color: lime }
+x-c:where(.c) { color: red } x-c { color: navy }
+x-d:is(#q, .c) { color: teal } x-d.c.c { color: red }
+</style>
+<x-a id=a class=c></x-a><x-b id=b></x-b><x-c id=c class=c></x-c><x-d id=d class=c></x-d>
+=== important and inline
+<style>
+x-a { color: red !important; }
+#b { color: red; }
+x-c { color: green !important; }
+</style>
+<x-a id=a style="color: blue"></x-a><x-b id=b style="color: blue"></x-b><x-c id=c style="color: blue !important"></x-c>
+=== layers basic
+<style>
+@layer a, b;
+@layer b { x-a { color: blue } }
+@layer a { x-a { color: red } #b { color: red } }
+x-b { color: green }
+@layer b { x-c { color: red !important } }
+@layer a { x-c { color: blue !important } }
+x-c { color: green !important }
+</style>
+<x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c>
+=== layers nested and anonymous
+<style>
+@layer outer { @layer inner { x-a { color: red } } x-a { color: blue } }
+@layer { x-b { color: red } }
+@layer { x-b { color: green } }
+@layer p.q { x-c { color: blue } }
+@layer p { x-c { color: red } }
+@layer p.r { x-c { color: red } }
+@layer x.y { x-d { color: red !important } }
+@layer x { x-d { color: blue !important } }
+</style>
+<x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c><x-d id=d></x-d>
+=== layer statement order
+<style>
+@layer second { x-a { color: red } }
+@layer first, second;
+@layer first { x-a { color: blue } }
+@layer z.y, z.x;
+@layer z.x { x-b { color: green } }
+@layer z.y { x-b { color: red } }
+</style>
+<x-a id=a></x-a><x-b id=b></x-b>
+=== important inline vs layer
+<style>
+@layer l { x-a { color: red !important } }
+x-b { color: red !important }
+</style>
+<x-a id=a style="color: green !important"></x-a><x-b id=b style="color: green !important"></x-b>
+=== inheritance and keywords
+<style>
+x-p { color: purple; margin-left: 7px; --v: 1px; }
+x-a { margin-left: inherit; }
+x-b { color: initial; }
+x-c { color: unset; margin-left: unset; }
+x-d { color: inherit; }
+x-e { --v: initial; }
+x-f { --v: inherit; }
+</style>
+<x-p id=p><x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c><x-d id=d></x-d><x-e id=e></x-e><x-f id=f></x-f></x-p>
+=== revert
+<style>
+x-p { color: purple }
+x-a { color: red; color: revert; display: block; }
+x-b { display: block; }
+x-b { display: revert; }
+x-c { color: blue !important; color: revert !important; }
+</style>
+<x-p id=p><x-a id=a></x-a><x-b id=b></x-b><x-c id=c style="color: red"></x-c></x-p>
+=== revert-layer
+<style>
+@layer a, b;
+@layer a { x-a { color: blue } x-b { color: blue } x-c { color: teal } }
+@layer b { x-a { color: revert-layer } }
+x-b { color: revert-layer }
+@layer b { x-c { color: red; } x-c.k { color: revert-layer } }
+x-d { color: lime }
+</style>
+<x-a id=a></x-a><x-b id=b></x-b><x-c id=c class=k></x-c><x-d id=d style="color: revert-layer"></x-d>
+=== revert-layer important
+<style>
+@layer a, b;
+@layer a { x-a { color: blue !important } }
+@layer b { x-a { color: green !important } }
+@layer a { x-b { color: revert-layer !important } }
+@layer b { x-b { color: green !important } }
+x-b { color: red }
+</style>
+<x-a id=a></x-a><x-b id=b></x-b>
+=== all shorthand
+<style>
+x-p { color: purple; margin-left: 3px; direction: rtl; }
+x-a { margin-left: 5px; color: red; all: initial; }
+x-b { all: inherit; }
+x-c { color: red; all: unset; }
+x-d { color: red; display: block; }
+@layer l { x-e { color: green } }
+x-e { color: red; all: revert-layer; }
+</style>
+<x-p id=p><x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c><x-d id=d style="all: revert"></x-d><x-e id=e></x-e></x-p>
+=== var basics
+<style>
+x-p { --a: 5px; --b: var(--a); --c: var(--missing); --d: var(--missing, 9px); --e: var(--missing,); --sp:   1px    2px  ; }
+x-a { margin-left: var(--a); margin-top: var(--b); padding-left: var(--d); }
+x-b { margin-left: var(--missing); color: var(--missing); }
+x-c { margin-left: var(--missing, var(--a)); }
+x-d { padding: var(--sp); }
+x-e { margin: var(--a) 1px; }
+</style>
+<x-p id=p style="color: teal; margin-left: 2px"><x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c><x-d id=d></x-d><x-e id=e></x-e></x-p>
+=== var invalid at computed time
+<style>
+x-p { color: purple; --bad: 12; --len: 4px; --kw: inherit; }
+x-a { color: var(--bad); margin-left: var(--bad); }
+x-b { color: var(--len); }
+x-c { margin-left: var(--len) var(--len); }
+x-d { --x: var(--bad) var(--len); }
+</style>
+<x-p id=p style="margin-left: 3px"><x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c><x-d id=d></x-d></x-p>
+=== var cycles
+<style>
+x-a { --a: var(--b); --b: var(--a); --c: var(--a, 1px); --d: 2px; }
+x-b { --self: var(--self); --ok: 3px; margin-left: var(--self, 4px); }
+x-c { --x: var(--y, 5px); --y: var(--x, 6px); --z: var(--x, 7px); margin-left: var(--z, 8px); }
+x-d { --one: var(--two, 1px); --two: var(--three, var(--one)); --three: 3px; }
+</style>
+<x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c><x-d id=d></x-d>
+=== var in shorthands
+<style>
+x-p { --m: 1px 2px 3px; --b: 3px solid; --c: red; }
+x-a { margin: var(--m); }
+x-b { border-top: var(--b) var(--c); border-left: var(--b); }
+x-c { margin: var(--m) var(--m); margin-left: 9px; }
+x-d { margin-left: 9px; margin: var(--m); }
+x-e { padding: var(--nope); }
+x-f { margin: var(--nope, 4px); }
+</style>
+<x-p id=p><x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c><x-d id=d></x-d><x-e id=e></x-e><x-f id=f></x-f></x-p>
+=== registered properties
+<style>
+@property --len { syntax: "<length>"; inherits: false; initial-value: 10px; }
+@property --col { syntax: "<color>"; inherits: true; initial-value: blue; }
+@property --any { syntax: "*"; inherits: false; }
+@property --broken { syntax: "<length>"; inherits: false; }
+x-p { --len: 3px; --col: red; --any: foo; --broken: 1px; }
+x-a { margin-left: var(--len); color: var(--col); }
+x-b { --len: red; --col: 12px; }
+x-c { --len: var(--col); }
+x-d { --len: inherit; }
+x-e { --col: initial; }
+</style>
+<x-p id=p><x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c><x-d id=d></x-d><x-e id=e></x-e></x-p>
+=== logical properties
+<style>
+x-a { margin-inline-start: 1px; margin-block-end: 2px; padding-inline: 3px 4px; }
+x-b { direction: rtl; margin-inline-start: 1px; margin-left: 5px; }
+x-c { direction: rtl; margin-left: 5px; margin-inline-start: 1px; }
+x-d { writing-mode: vertical-rl; margin-inline-start: 1px; margin-block-start: 2px; border-block-start-width: 3px; border-block-start-style: solid; }
+x-e { writing-mode: vertical-lr; direction: rtl; padding-inline-end: 6px; padding-block-end: 7px; inset-inline-start: 8px; }
+x-f { writing-mode: sideways-lr; margin-inline-start: 1px; margin-block-start: 2px; }
+x-p { direction: rtl; }
+x-g { margin-inline-end: 4px; }
+</style>
+<x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c><x-d id=d></x-d><x-e id=e></x-e><x-f id=f></x-f><x-p id=p><x-g id=g></x-g></x-p>
+=== media and supports
+<style>
+@media (min-width: 500px) { x-a { color: green } }
+@media (max-width: 500px) { x-a { color: red } }
+@media print { x-b { color: red } }
+@media screen and (orientation: landscape) { x-b { color: green } }
+@supports (display: grid) and (not (display: frob)) { x-c { color: green } }
+@supports (display: frob) or (frob: 1) { x-c { color: red } }
+@supports selector(:has(a)) { x-d { color: green } }
+@supports selector(:frob) { x-d { color: red } }
+@supports (--x: 1) { x-e { color: green } }
+@supports frob(1) { x-e { color: red } }
+@layer l { @media (min-width: 100px) { x-f { color: red } } }
+x-f { color: green }
+</style>
+<x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c><x-d id=d></x-d><x-e id=e></x-e><x-f id=f></x-f>
+=== nesting
+<style>
+x-p {
+  color: red;
+  & > x-a { color: green; }
+  x-b { color: blue; }
+  .k & { color: teal }
+  @media (min-width: 1px) { & x-c { color: navy } }
+  &.z { color: olive; }
+}
+x-p x-d { color: red; & { color: lime } }
+x-e { margin-left: 1px; .z & { margin-left: 2px } margin-left: 3px; }
+x-f { color: red; @media (min-width: 1px) { color: green; } }
+x-g.s { color: green; } x-g { & { color: red } }
+</style>
+<x-q class=k><x-p id=p class=z><x-a id=a></x-a><x-r><x-b id=b></x-b></x-r><x-c id=c></x-c><x-d id=d></x-d></x-p></x-q>
+<x-p class=z><x-e id=e></x-e></x-p><x-f id=f></x-f><x-g id=g class=s></x-g>
+=== nested declarations order
+<style>
+x-a { color: red; x-z { color: blue } color: green; }
+x-b.k { color: green; } x-b { & .q { } color: red; }
+x-c { color: green; @media all { } }
+</style>
+<x-a id=a></x-a><x-b id=b class=k></x-b><x-c id=c></x-c>
+=== pseudo-elements
+<style>
+x-a { color: purple; }
+x-a::before { content: "x"; margin-left: 3px; }
+#a::before { margin-left: 4px }
+x-b::before { content: "y"; color: inherit; --v: 1px; }
+x-b { --v: 2px; --w: 5px; }
+x-c::after { content: "z"; margin-left: var(--w, 6px); }
+x-c { --w: 7px; }
+</style>
+<x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c>
+=== import with layers and media
+<style>
+@import url("data:text/css,x-a{color:red}") layer(base);
+@import url("data:text/css,x-b{color:green}") layer;
+@import url("data:text/css,x-c{color:red}") print;
+@import url("data:text/css,x-d{color:green}") supports(display:grid);
+@import url("data:text/css,x-e{color:red}") supports(display:frob);
+@layer base { x-a { color: blue } }
+x-b { color: red }
+x-z { color: black }
+@import url("data:text/css,x-f{color:red}");
+</style>
+<x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c><x-d id=d></x-d><x-e id=e></x-e><x-f id=f></x-f>
+=== has and complex selectors
+<style>
+x-a:has(> x-k) { color: green }
+x-b:not(:has(x-k)) { color: green }
+x-p > x-c + x-c { color: green }
+x-p x-c ~ x-d:nth-child(odd of x-d) { color: teal }
+x-e:only-child { color: green }
+:root x-f { color: lime }
+x-g:empty { color: green }
+</style>
+<x-a id=a><x-k></x-k></x-a><x-b id=b></x-b><x-p><x-c id=c1></x-c><x-c id=c2></x-c><x-d id=d1></x-d><x-d id=d2></x-d><x-d id=d3></x-d></x-p><x-q><x-e id=e></x-e></x-q><x-f id=f></x-f><x-g id=g></x-g>
+=== invalid declarations
+<style>
+x-a { color: green; color: frob; margin-left: 1px; margin-left: 2; }
+x-b { color: green; colr: red; margin: 1px 2px 3px 4px 5px; }
+x-c { color: green; :hover { color: red } }
+x-d, x-d:frob { color: red } x-d { color: green }
+x-e { color: green; } x-e { color: red !ie }
+</style>
+<x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c><x-d id=d></x-d><x-e id=e></x-e>
+=== aliases and legacy names
+<style>
+x-a { -webkit-user-select: none; }
+x-b { -webkit-box-shadow: none; -webkit-user-select: none; }
+x-c { font-stretch: condensed; }
+x-d { word-wrap: break-word; }
+</style>
+<x-a id=a></x-a><x-b id=b></x-b><x-c id=c></x-c><x-d id=d></x-d>
+=== env
+<style>
+x-a { margin-left: env(safe-area-inset-top); margin-top: env(nope, 5px); padding-left: env(nope); }
+</style>
+<x-a id=a style="padding-left: 1px"></x-a>
+=== namespace
+<style>
+@namespace svg url(http://www.w3.org/2000/svg);
+@namespace url(http://www.w3.org/1999/xhtml);
+svg|rect { color: green }
+rect { color: red }
+x-a { color: green }
+</style>
+<x-a id=a></x-a><svg><rect id=r></rect></svg>
+=== quirks off class case
+<style>
+.Foo { color: green } .foo { color: red }
+#Bar { margin-left: 2px }
+</style>
+<x-a id=a class=Foo></x-a><x-b id=Bar></x-b>

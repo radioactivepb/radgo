@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"math"
 	"net/url"
 	"strings"
 
@@ -171,7 +172,7 @@ func (f *TextField) Paint(p *Painter) {
 	p.Save()
 	p.Clip(gfx.Rect{X: in.X - 1, Y: 1, W: in.W + 2, H: r.H - 2})
 	x, y := f.textOrigin()
-	f.ed.paint(p, x, y, f.Placeholder)
+	f.ed.paint(p, x, y, f.Placeholder, math.Inf(-1), math.Inf(1))
 	p.Restore()
 }
 
@@ -369,7 +370,7 @@ func (a *TextArea) Paint(p *Painter) {
 	p.Save()
 	p.Clip(r.Inset(1))
 	x, y := a.textOrigin()
-	a.ed.paint(p, x, y, a.Placeholder)
+	a.ed.paint(p, x, y, a.Placeholder, -y, r.H-y)
 	p.Restore()
 	a.s.paintBars(p)
 }

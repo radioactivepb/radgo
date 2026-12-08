@@ -37,7 +37,8 @@ type editor struct {
 	readOnly bool
 	maxLen   int
 
-	lay     *text.Layout
+	lay     *paraLayout
+	pcache  paraCache
 	layText string
 	layW    float64
 	layOK   bool
@@ -155,7 +156,7 @@ func (ed *editor) face() *text.Face {
 
 // layout returns the layout of the displayed text at width w (Inf for
 // one line).
-func (ed *editor) layout(w float64) *text.Layout {
+func (ed *editor) layout(w float64) *paraLayout {
 	s := ed.displayText()
 	if ed.layOK && ed.lay != nil && ed.layText == s && ed.layW == w {
 		return ed.lay
@@ -165,7 +166,7 @@ func (ed *editor) layout(w float64) *text.Layout {
 		o.MaxWidth = w
 		o.Align = text.AlignStart // right-to-left paragraphs sit at the right
 	}
-	ed.lay = ed.face().Layout(s, o)
+	ed.lay = ed.pcache.layout(ed.face(), s, o)
 	ed.layText, ed.layW, ed.layOK = s, w, true
 	return ed.lay
 }
@@ -369,21 +370,15 @@ func (ed *editor) prevWord(i int) int {
 
 func (ed *editor) lineStart(i int) int {
 	if l := ed.lay; l != nil && ed.layOK && !ed.password && ed.preedit == "" {
-		for _, ln := range l.Lines {
-			if i < ln.End || ln.End == len(ed.text) {
-				return ln.Start
-			}
-		}
+		return l.lineAt(i).Start
 	}
 	return strings.LastIndexByte(ed.text[:i], '\n') + 1
 }
 
 func (ed *editor) lineEnd(i int) int {
 	if l := ed.lay; l != nil && ed.layOK && !ed.password && ed.preedit == "" {
-		for _, ln := range l.Lines {
-			if i >= ln.End && ln.End != len(ed.text) {
-				continue
-			}
+		{
+			ln := l.lineAt(i)
 			e := ln.End
 			switch {
 			case e > ln.Start && ed.text[e-1] == '\n':
@@ -708,8 +703,9 @@ func (ed *editor) pointer(e *PointerEvent, p gfx.Point) bool {
 }
 
 // paint draws the selection, text, preedit underline and caret with the
-// layout's top left at (x, y).
-func (ed *editor) paint(p *Painter, x, y float64, placeholder string) {
+// layout's top left at (x, y). Only the band [top, bottom) of layout
+// coordinates is drawn: the part in view.
+func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, bottom float64) {
 	t := p.Theme
 	l := ed.lay
 	if l == nil {
@@ -722,22 +718,11 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string) {
 		if !focused {
 			sel = Mix(t.Selection, t.Field, 0.45)
 		}
-		for _, ln := range l.Lines {
-			if ln.End <= da || ln.Start >= db {
-				continue
+		l.visible(top, bottom, func(pi int) {
+			for k := range l.paras[pi].lay.Lines {
+				ed.paintSelLine(p, l.line(pi, k), l.paras[pi].start, x, y, da, db, sel)
 			}
-			for _, run := range ln.Runs {
-				for _, g := range run.Glyphs {
-					if g.Cluster >= da && g.Cluster < db {
-						p.Fill(gfx.Rect{X: x + ln.X + run.X + g.X, Y: y + ln.Y - ln.Ascent, W: g.Advance, H: ln.Ascent + ln.Descent}, sel)
-					}
-				}
-			}
-			if db > ln.End-1 && ln.End > ln.Start && ln.End <= len(l.Text) && l.Text[ln.End-1] == '\n' {
-				// The newline itself: a sliver at the line end.
-				p.Fill(gfx.Rect{X: x + ln.X + ln.Width, Y: y + ln.Y - ln.Ascent, W: 5, H: ln.Ascent + ln.Descent}, sel)
-			}
-		}
+		})
 	}
 	col := t.Text
 	if ed.owner.Disabled() {
@@ -747,7 +732,7 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string) {
 		pl := ed.face().Layout(placeholder, text.Options{Align: text.AlignLeft})
 		p.DrawLayout(pl, x, y, t.TextMuted)
 	} else {
-		p.DrawLayout(l, x, y, col)
+		l.draw(p, x, y, col, top, bottom)
 	}
 	if ed.preedit != "" {
 		a := ed.toDisplay(ed.caret)
@@ -823,4 +808,23 @@ func (ed *editor) ime(e window.IMEEvent) {
 	ed.layOK = false
 	ed.owner.Invalidate()
 	ed.resetBlink()
+}
+
+// paintSelLine fills the selected part [da, db) of one line; base is
+// the offset of the line's paragraph, which glyph clusters count from.
+func (ed *editor) paintSelLine(p *Painter, ln text.Line, base int, x, y float64, da, db int, sel gfx.Color) {
+	if ln.End <= da || ln.Start >= db {
+		return
+	}
+	for _, run := range ln.Runs {
+		for _, g := range run.Glyphs {
+			if c := base + g.Cluster; c >= da && c < db {
+				p.Fill(gfx.Rect{X: x + ln.X + run.X + g.X, Y: y + ln.Y - ln.Ascent, W: g.Advance, H: ln.Ascent + ln.Descent}, sel)
+			}
+		}
+	}
+	if t := ed.lay.Text; db > ln.End-1 && ln.End > ln.Start && ln.End <= len(t) && t[ln.End-1] == '\n' {
+		// The newline itself: a sliver at the line end.
+		p.Fill(gfx.Rect{X: x + ln.X + ln.Width, Y: y + ln.Y - ln.Ascent, W: 5, H: ln.Ascent + ln.Descent}, sel)
+	}
 }

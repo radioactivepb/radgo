@@ -133,8 +133,8 @@ func TestTextAreaLines(t *testing.T) {
 	if c >= len("first line that wraps around the narrow area") || c == 0 {
 		t.Errorf("up from the second paragraph went to %d, want the last wrapped line", c)
 	}
-	if len(a.ed.lay.Lines) < 3 {
-		t.Errorf("no wrapping: %d lines", len(a.ed.lay.Lines))
+	if len(a.ed.lay.Lines()) < 3 {
+		t.Errorf("no wrapping: %d lines", len(a.ed.lay.Lines()))
 	}
 	press(r, window.KeyEnd, ModCommand)
 	press(r, window.KeyHome, ModCommand|window.ModShift)

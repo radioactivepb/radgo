@@ -1,0 +1,172 @@
+package widget
+
+import (
+	"sort"
+	"strings"
+
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/text"
+)
+
+// paraLayout is an editor's text laid out one paragraph (line of
+// source text) at a time. Paragraphs are shaped separately and cached
+// by their text, so an edit reshapes only the paragraph it touches, and
+// painting draws only the paragraphs in view. Offsets and coordinates
+// are those of the whole text, as with one text.Layout.
+type paraLayout struct {
+	Text          string
+	Width, Height float64
+	paras         []paraBox
+
+	lines []text.Line // whole-text lines, built on first use
+	refs  []lineRef
+}
+
+type paraBox struct {
+	lay   *text.Layout
+	start int // byte offset of the paragraph in Text
+	y     float64
+}
+
+type lineRef struct{ para, k int }
+
+// paraCache keeps paragraph layouts between edits.
+type paraCache struct {
+	face *text.Face
+	o    text.Options
+	m    map[string]*text.Layout
+}
+
+// layout lays s out, reusing cached paragraphs. Cached layouts are
+// dropped when the face or options change, and paragraphs not in s are
+// forgotten.
+func (c *paraCache) layout(f *text.Face, s string, o text.Options) *paraLayout {
+	if c.face != f || c.o != o {
+		c.face, c.o, c.m = f, o, nil
+	}
+	old := c.m
+	next := make(map[string]*text.Layout, len(old)+1)
+	pl := &paraLayout{Text: s}
+	start := 0
+	for {
+		end := strings.IndexByte(s[start:], '\n')
+		para := s[start:]
+		if end >= 0 {
+			para = s[start : start+end]
+		}
+		lay := next[para]
+		if lay == nil {
+			lay = old[para]
+			if lay == nil {
+				lay = f.Layout(para, o)
+			}
+			next[para] = lay
+		}
+		pl.paras = append(pl.paras, paraBox{lay: lay, start: start, y: pl.Height})
+		pl.Height += lay.Height
+		pl.Width = max(pl.Width, lay.Width)
+		if end < 0 {
+			break
+		}
+		start += end + 1
+	}
+	c.m = next
+	return pl
+}
+
+// paraAt returns the paragraph holding offset i.
+func (l *paraLayout) paraAt(i int) int {
+	return max(0, sort.Search(len(l.paras), func(k int) bool { return l.paras[k].start > i })-1)
+}
+
+// paraAtY returns the paragraph at height y.
+func (l *paraLayout) paraAtY(y float64) int {
+	k := sort.Search(len(l.paras), func(k int) bool { return l.paras[k].y+l.paras[k].lay.Height > y })
+	return min(k, len(l.paras)-1)
+}
+
+// Caret is text.Layout.Caret for the whole text.
+func (l *paraLayout) Caret(i int) (x, top, bottom float64) {
+	p := l.paras[l.paraAt(i)]
+	x, top, bottom = p.lay.Caret(min(i-p.start, len(p.lay.Text)))
+	return x, top + p.y, bottom + p.y
+}
+
+// Index is text.Layout.Index for the whole text.
+func (l *paraLayout) Index(x, y float64) int {
+	p := l.paras[l.paraAtY(y)]
+	return p.start + p.lay.Index(x, y-p.y)
+}
+
+// line returns paragraph p's line k in whole-text terms: offsets and
+// baseline shifted, and the paragraph's line break counted in its last
+// line, as one text.Layout would.
+func (l *paraLayout) line(p, k int) text.Line {
+	b := l.paras[p]
+	ln := b.lay.Lines[k]
+	ln.Start += b.start
+	ln.End += b.start
+	ln.Y += b.y
+	if k == len(b.lay.Lines)-1 && p < len(l.paras)-1 {
+		ln.End++ // the '\n'
+	}
+	return ln
+}
+
+// Lines returns every line of the text, as text.Layout.Lines.
+func (l *paraLayout) Lines() []text.Line {
+	if l.lines == nil {
+		for p, b := range l.paras {
+			for k := range b.lay.Lines {
+				l.lines = append(l.lines, l.line(p, k))
+				l.refs = append(l.refs, lineRef{p, k})
+			}
+		}
+	}
+	return l.lines
+}
+
+// LineCarets is text.Layout.LineCarets for a line of Lines.
+func (l *paraLayout) LineCarets(k int) []float64 {
+	l.Lines()
+	r := l.refs[k]
+	return l.paras[r.para].lay.LineCarets(r.k)
+}
+
+// LineEnd is text.Layout.LineEnd for a line of Lines.
+func (l *paraLayout) LineEnd(k int) int {
+	l.Lines()
+	r := l.refs[k]
+	return l.paras[r.para].start + l.paras[r.para].lay.LineEnd(r.k)
+}
+
+// lineAt returns the line holding offset i: the first whose end is
+// past i, or the last line.
+func (l *paraLayout) lineAt(i int) text.Line {
+	p := l.paraAt(i)
+	n := len(l.paras[p].lay.Lines)
+	for k := 0; k < n; k++ {
+		ln := l.line(p, k)
+		if i < ln.End || ln.End == len(l.Text) {
+			return ln
+		}
+	}
+	return l.line(p, n-1)
+}
+
+// visible calls fn for the paragraphs that meet the band [top, bottom)
+// of layout coordinates.
+func (l *paraLayout) visible(top, bottom float64, fn func(p int)) {
+	for p := l.paraAtY(top); p < len(l.paras) && l.paras[p].y < bottom; p++ {
+		fn(p)
+	}
+}
+
+// draw paints the paragraphs in the band [top, bottom) with the
+// layout's top left at (x, y).
+func (l *paraLayout) draw(pt *Painter, x, y float64, c gfx.Color, top, bottom float64) {
+	l.visible(top, bottom, func(p int) {
+		b := l.paras[p]
+		pt.DrawLayout(b.lay, x, y+b.y, c)
+	})
+}

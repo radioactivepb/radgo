@@ -460,7 +460,7 @@ func (ed *editor) access(c *AccessContext, role a11y.Role, name string, origin g
 		if l := ed.lay; laidOut && ed.layOK && l != nil && ed.layText == ed.text {
 			wr := ed.owner.WindowRect()
 			ox, oy := wr.X+origin.X, wr.Y+origin.Y
-			for k, ln := range l.Lines {
+			for k, ln := range l.Lines() {
 				xs := l.LineCarets(k)
 				for i := range xs {
 					xs[i] += ox

@@ -1,0 +1,55 @@
+// Package autostart starts a program when the user logs in.
+//
+// On Linux it writes an XDG autostart entry (~/.config/autostart/<id>.desktop)
+// or, inside a Flatpak or Snap sandbox, asks the Background portal, which
+// may ask the user. On macOS it installs a launchd agent
+// (~/Library/LaunchAgents/<id>.plist) that runs at login.
+//
+//	err := autostart.Enable(ctx, autostart.App{
+//		ID:   "org.example.App",
+//		Name: "Example",
+//		Args: []string{"--minimized"},
+//	})
+//	on, err := autostart.Enabled("org.example.App")
+//	err = autostart.Disable(ctx, "org.example.App")
+package autostart
+
+import (
+	"errors"
+	"os"
+)
+
+// App describes the program to start at login.
+type App struct {
+	// ID is the app ID ("org.example.App"), naming the autostart entry.
+	ID string
+	// Name is shown in the desktop's startup settings.
+	Name string
+	// Exec is the command; empty means this executable (or, inside an
+	// AppImage, the image).
+	Exec []string
+	// Args are appended to Exec, such as "--minimized".
+	Args []string
+	// Icon is an icon theme name or absolute path (Linux).
+	Icon string
+	// Reason is shown when the desktop asks the user (Linux portal).
+	Reason string
+}
+
+// ErrUnsupported is returned on systems without autostart support.
+var ErrUnsupported = errors.New("autostart: not supported on this system")
+
+func (a App) command() ([]string, error) {
+	cmd := a.Exec
+	if len(cmd) == 0 {
+		exe, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		if p := os.Getenv("APPIMAGE"); p != "" {
+			exe = p
+		}
+		cmd = []string{exe}
+	}
+	return append(append([]string{}, cmd...), a.Args...), nil
+}

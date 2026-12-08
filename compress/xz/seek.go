@@ -1,0 +1,162 @@
+package xz
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/binary"
+	"hash/crc32"
+	"io"
+
+	"git.radon.win/radon/radlib-go/compress/internal/seekable"
+)
+
+// SeekableReader gives random access to an .xz file through the index
+// that ends every xz stream. Access is fast when the file has many blocks,
+// as made by xz -T, xz --block-size or a Writer with BlockSize set; a
+// single-block file is decoded from its start for every backward seek.
+type SeekableReader struct {
+	*seekable.Reader
+}
+
+type blockLoc struct {
+	off, size int64 // block start and padded size in the file
+	check     Check
+}
+
+// NewSeekableReader reads the indexes of every stream in the size bytes of
+// ra. It reads only the stream headers, footers and indexes; blocks are
+// decoded on demand. The returned reader implements io.ReaderAt and
+// io.ReadSeeker.
+func NewSeekableReader(ra io.ReaderAt, size int64) (*SeekableReader, error) {
+	var segs []seekable.Segment
+	var locs []blockLoc
+	pos := size
+	for pos > 0 {
+		if pos < 24 {
+			return nil, ErrFormat
+		}
+		var f [12]byte
+		if _, err := ra.ReadAt(f[:], pos-12); err != nil {
+			return nil, unexpected(err)
+		}
+		if bytes.Equal(f[8:], []byte{0, 0, 0, 0}) { // stream padding
+			pos -= 4
+			continue
+		}
+		if !bytes.Equal(f[10:12], footerMagic) {
+			return nil, ErrFormat
+		}
+		if crc32.ChecksumIEEE(f[4:10]) != binary.LittleEndian.Uint32(f[:]) || f[8] != 0 || f[9] > 0x0F {
+			return nil, ErrCorrupt
+		}
+		chk := Check(f[9])
+		indexSize := (int64(binary.LittleEndian.Uint32(f[4:])) + 1) * 4
+		indexStart := pos - 12 - indexSize
+		if indexStart < 12 {
+			return nil, ErrCorrupt
+		}
+		idx := make([]byte, indexSize)
+		if _, err := ra.ReadAt(idx, indexStart); err != nil {
+			return nil, unexpected(err)
+		}
+		recs, err := parseIndex(idx)
+		if err != nil {
+			return nil, err
+		}
+		var blocks int64
+		for _, r := range recs {
+			blocks += (r.unpadded + 3) &^ 3
+			if blocks > indexStart {
+				return nil, ErrCorrupt
+			}
+		}
+		start := indexStart - blocks - 12
+		if start < 0 {
+			return nil, ErrCorrupt
+		}
+		var h [12]byte
+		if _, err := ra.ReadAt(h[:], start); err != nil {
+			return nil, unexpected(err)
+		}
+		if !bytes.Equal(h[:6], headerMagic) {
+			return nil, ErrFormat
+		}
+		if crc32.ChecksumIEEE(h[6:8]) != binary.LittleEndian.Uint32(h[8:]) || h[6] != f[8] || h[7] != f[9] {
+			return nil, ErrCorrupt
+		}
+		var ss []seekable.Segment
+		var ls []blockLoc
+		off := start + 12
+		for _, r := range recs {
+			padded := (r.unpadded + 3) &^ 3
+			if r.uncompressed > 0 {
+				ss = append(ss, seekable.Segment{Off: off, Len: padded, UncLen: r.uncompressed})
+				ls = append(ls, blockLoc{off: off, size: padded, check: chk})
+			}
+			off += padded
+		}
+		segs = append(ss, segs...)
+		locs = append(ls, locs...)
+		pos = start
+	}
+	var unc int64
+	for i := range segs {
+		segs[i].UncOff = unc
+		unc += segs[i].UncLen
+	}
+	r, err := seekable.New(segs, func(i int) (io.Reader, error) {
+		l := locs[i]
+		z := &Reader{cr: &countReader{r: io.NewSectionReader(ra, l.off, l.size)}, chk: l.check, oneBlock: true}
+		z.br = bufio.NewReaderSize(z.cr, 64<<10)
+		return z, nil
+	})
+	if err != nil {
+		return nil, ErrCorrupt
+	}
+	return &SeekableReader{r}, nil
+}
+
+// parseIndex parses a complete index, including its CRC32.
+func parseIndex(b []byte) ([]record, error) {
+	if len(b) < 8 || b[0] != 0 {
+		return nil, ErrCorrupt
+	}
+	body := b[:len(b)-4]
+	if crc32.ChecksumIEEE(body) != binary.LittleEndian.Uint32(b[len(b)-4:]) {
+		return nil, ErrCorrupt
+	}
+	p := body[1:]
+	n, k, err := readVLI(p)
+	if err != nil || n > uint64(len(p))/2 {
+		return nil, ErrCorrupt
+	}
+	p = p[k:]
+	recs := make([]record, n)
+	var total int64
+	for i := range recs {
+		u, k, err := readVLI(p)
+		if err != nil || u == 0 || u > 1<<62 {
+			return nil, ErrCorrupt
+		}
+		p = p[k:]
+		c, k, err := readVLI(p)
+		if err != nil || c > 1<<62 {
+			return nil, ErrCorrupt
+		}
+		p = p[k:]
+		total += int64(c)
+		if total > 1<<62 {
+			return nil, ErrCorrupt
+		}
+		recs[i] = record{int64(u), int64(c)}
+	}
+	if len(p) > 3 {
+		return nil, ErrCorrupt
+	}
+	for _, c := range p {
+		if c != 0 {
+			return nil, ErrCorrupt
+		}
+	}
+	return recs, nil
+}

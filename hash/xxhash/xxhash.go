@@ -1,8 +1,9 @@
 // Package xxhash implements the XXH32, XXH64, XXH3 (64-bit) and XXH128
 // non-cryptographic hash functions (https://github.com/Cyan4973/xxHash).
 // XXH32 and XXH64 are the checksums of LZ4 and Zstandard frames; XXH3 and
-// XXH128 are the faster modern variants. Digests implement hash.Hash32 and hash.Hash64, and
-// produce big-endian Sum output like the standard library's hashes.
+// XXH128 are the faster modern variants. Digests implement hash.Hash32,
+// hash.Hash64 or hash.Hash, and produce big-endian Sum output like the
+// standard library's hashes.
 package xxhash
 
 import (

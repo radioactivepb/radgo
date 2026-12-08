@@ -16,6 +16,9 @@ import (
 // ErrCorrupt reports malformed Zstandard data.
 var ErrCorrupt = errors.New("zstd: corrupt stream")
 
+// ErrChecksum reports a frame whose content checksum does not match.
+var ErrChecksum = errors.New("zstd: checksum mismatch")
+
 const (
 	frameMagic     = 0xFD2FB528
 	skippableMask  = 0xFFFFFFF0
@@ -309,7 +312,7 @@ func (d *decoder) frame() error {
 			return err
 		}
 		if uint32(d.checksum.Sum64()) != uint32(want) {
-			return errors.New("zstd: checksum mismatch")
+			return ErrChecksum
 		}
 	}
 	return nil

@@ -113,6 +113,8 @@ type Reader struct {
 	// SingleStream makes the reader stop after the first stream, leaving
 	// any following data unread in the underlying bufio.Reader.
 	SingleStream bool
+
+	oneBlock bool // decode a single block, then report io.EOF
 }
 
 // NewReader reads the stream header from r and returns a reader for the
@@ -177,6 +179,9 @@ func (z *Reader) Read(p []byte) (int, error) {
 				return n, nil
 			}
 			z.cur = nil
+			if z.oneBlock {
+				z.err = io.EOF
+			}
 		} else if err != nil {
 			if err == lzma.ErrCorrupt || err == lzma.ErrProps {
 				err = ErrCorrupt

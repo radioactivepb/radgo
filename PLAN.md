@@ -97,6 +97,65 @@ darwin/arm64 and windows/amd64, tests. Auth is the `RADON_GIT_TOKEN`
 environment variable. Reference tools and review methods are in
 "Checks before pushing" and the reviewer sections.
 
+## Outstanding work, not in progress (added 2026-12-08 4:00 PM CST)
+
+One list of everything planned or deferred that nobody is working on now.
+Details live in the section named in each line. Checked against the tree on
+2026-12-08: items already done (brotli block split, zip PPMd, zstd decoder
+speed-up and seekable zstd, SVG nested-opacity and mask-chain budget) are
+not listed. Tags need Josh's yes.
+
+**In progress (not open, do not duplicate):** clean-room cad/dwg writer
+(blocked on the ODA spec PDF from Josh; brief at the end of this file) and
+Print2CAD's feat/scan branch (waits for Print2CAD to finish; not merged).
+
+- **JavaScript engine (script/js).** Only script/js/ast exists. Staged plan
+  and test262 targets in "JavaScript engine"; Josh wants it last, split
+  into stages across several coordinated workers.
+- **App infrastructure held until after the release:** protobuf (draft:
+  project files wip/radlib-protobuf-wip.tar.gz), gRPC, msgpack, CRDT.
+- **Web platform:** web/cors (draft at project files wip/web-cors/headers.go,
+  untested), web/csp (CSP3), image/svg filters (417 resvg tests) and text
+  (398), SVG perf follow-up (style sharing, cheaper cascade Style; 100k
+  elements take 2.5 s to parse). See "Round 4: web platform".
+- **Documents:** SQLite-format writer for encoding/sqlite (draft at
+  radlib-wip/sqlite-wschema.go.txt, not compiled), PDF rendering (doc/pdf
+  "Next"), and the "possible later" lists for XLSX, DOCX, RTF, QR in
+  "Pick-up for the remaining formats". EPUB and ODF readers exist; check
+  their "possible later" notes before treating them as complete.
+- **Media and codecs:** audio/opus decoder (WIP at project files
+  wip/opus-decoder/, not building: SILK decode, tests against libopus,
+  hybrid, multistream remain), then Opus encode, audio/device (PulseAudio
+  and CoreAudio, planned), other codecs in "Round 4: audio and video
+  codecs". Deferred: Vorbis/Theora decode, PCM in MP4, Matroska
+  compression/encryption, MP4 faststart.
+- **WebRTC and capture (parked):** net/sctp and net/webrtc are not in the
+  tree (drafts: project files radlib-webrtc-wip/net/sctp), capture, and the
+  experimental stun/turn/ice/dtls/srtp/rtp/rtcp/mdns reviews. See "Round 4:
+  real-time media".
+- **Desktop:** net/ipp (printing), sys/hid, sys/bluez are parked. No X11
+  hotkey fallback. Linux backends were only tested against fake services,
+  not a live KDE session. See "Round 4: desktop integration".
+- **Mac testing (test Mac offline):** a real VoiceOver check of
+  examples/widgets (radui-go PLAN), and the "Mac-untested" list under
+  desktop integration (sys/objc, notify, tray, hotkey, assoc, autostart,
+  power, idle, netmon, app/pack, app/update).
+- **sys/serial leftovers:** non-standard baud rates on Linux (termios2 /
+  BOTHER), XON/XOFF, RS-485, USB details; rename bare Parity constants to
+  ParityNone/ParityOdd/ParityEven before it leaves experimental; the
+  Windows Close change (8ee33c1) is unrun; app/update on Windows awaits
+  Josh's test run.
+- **font/outlinetext:** Recognize is 10 to 20 ms per polygon and slow on
+  hostile PDFs; the 4069c98 result-neutrality finding is in the reviewer
+  notes.
+- **Repo-survey fold-in candidates (waiting on Josh's pick):** RadTerm
+  (vt, pty, terminfo), gurl (SOCKS, netrc, FTP and more), radlux
+  (calculator, fuzzy matching), radlink (vCard). Fold per the
+  fold-app-code-into-radlib rules; nothing folded yet.
+- **Reviewer's unread list:** stun, turn, mdns, ice, rtp, rtcp,
+  desktopentry Exec quoting, dbus client, websocket server, sse, web/html
+  (see "Security and protocol reviewer notes").
+
 ## Done
 
 | Package | Standard | Conformance |

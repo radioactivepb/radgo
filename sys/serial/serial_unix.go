@@ -1,0 +1,188 @@
+//go:build darwin || (linux && (386 || amd64 || arm || arm64 || riscv64 || loong64 || s390x))
+
+package serial
+
+import (
+	"errors"
+	"os"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+type sysPort struct {
+	f *os.File
+}
+
+func (s *sysPort) open(name string, o Options) error {
+	fd, err := syscall.Open(name, syscall.O_RDWR|syscall.O_NOCTTY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return &os.PathError{Op: "open", Path: name, Err: err}
+	}
+	// A non-blocking descriptor goes into the runtime poller, which gives
+	// Read deadlines and lets Close wake a blocked Read.
+	s.f = os.NewFile(uintptr(fd), name)
+	if err := s.ioctl(ioctlExcl, 0); err != nil && !errors.Is(err, syscall.ENOTTY) {
+		s.f.Close()
+		return err
+	}
+	if err := s.configure(o, true); err != nil {
+		s.f.Close()
+		return err
+	}
+	return nil
+}
+
+// ioctl runs an ioctl whose argument is an integer value.
+func (s *sysPort) ioctl(req uintptr, arg uintptr) error {
+	return s.control(func(fd uintptr) syscall.Errno {
+		_, _, e := syscall.Syscall(syscall.SYS_IOCTL, fd, req, arg)
+		return e
+	})
+}
+
+// ioctlPtr runs an ioctl whose argument points at p.
+func (s *sysPort) ioctlPtr(req uintptr, p unsafe.Pointer) error {
+	return s.control(func(fd uintptr) syscall.Errno {
+		_, _, e := syscall.Syscall(syscall.SYS_IOCTL, fd, req, uintptr(p))
+		return e
+	})
+}
+
+func (s *sysPort) control(f func(fd uintptr) syscall.Errno) error {
+	rc, err := s.f.SyscallConn()
+	if err != nil {
+		return err
+	}
+	var e syscall.Errno
+	if err := rc.Control(func(fd uintptr) { e = f(fd) }); err != nil {
+		return err
+	}
+	if e != 0 {
+		return e
+	}
+	return nil
+}
+
+func (s *sysPort) configure(o Options, open bool) error {
+	var t syscall.Termios
+	if err := s.ioctlPtr(ioctlGetattr, unsafe.Pointer(&t)); err != nil {
+		return err
+	}
+	t.Iflag &^= syscall.IGNBRK | syscall.BRKINT | syscall.PARMRK | syscall.ISTRIP |
+		syscall.INLCR | syscall.IGNCR | syscall.ICRNL | syscall.IXON | syscall.IXOFF | syscall.IXANY | syscall.INPCK
+	t.Oflag &^= syscall.OPOST
+	t.Lflag &^= syscall.ECHO | syscall.ECHONL | syscall.ICANON | syscall.ISIG | syscall.IEXTEN
+	t.Cflag &^= syscall.CSIZE | syscall.PARENB | syscall.PARODD | syscall.CSTOPB | cflagRTSCTS | cflagMarkSpace
+	t.Cflag |= syscall.CREAD | syscall.CLOCAL
+	switch o.DataBits {
+	case 5:
+		t.Cflag |= syscall.CS5
+	case 6:
+		t.Cflag |= syscall.CS6
+	case 7:
+		t.Cflag |= syscall.CS7
+	default:
+		t.Cflag |= syscall.CS8
+	}
+	switch o.Parity {
+	case Odd:
+		t.Cflag |= syscall.PARENB | syscall.PARODD
+	case Even:
+		t.Cflag |= syscall.PARENB
+	case Mark, Space:
+		if cflagMarkSpace == 0 {
+			return ErrUnsupported
+		}
+		t.Cflag |= syscall.PARENB | cflagMarkSpace
+		if o.Parity == Mark {
+			t.Cflag |= syscall.PARODD
+		}
+	}
+	if o.Parity != None {
+		t.Iflag |= syscall.INPCK
+	}
+	switch o.StopBits {
+	case TwoStopBits:
+		t.Cflag |= syscall.CSTOPB
+	case OnePointFiveStopBits:
+		return ErrUnsupported
+	}
+	if o.HardwareFlowControl {
+		t.Cflag |= cflagRTSCTS
+	}
+	t.Cc[syscall.VMIN] = 1
+	t.Cc[syscall.VTIME] = 0
+	custom, err := setSpeed(&t, o.BaudRate)
+	if err != nil {
+		return err
+	}
+	if err := s.ioctlPtr(ioctlSetattr, unsafe.Pointer(&t)); err != nil {
+		return err
+	}
+	if custom {
+		if err := s.setCustomSpeed(o.BaudRate); err != nil {
+			return err
+		}
+	}
+	if open {
+		if err := s.setLine(lineDTR, o.DTR == LineOn); err != nil && !errors.Is(err, syscall.ENOTTY) && !errors.Is(err, syscall.EINVAL) {
+			return err
+		}
+		if !o.HardwareFlowControl {
+			if err := s.setLine(lineRTS, o.RTS == LineOn); err != nil && !errors.Is(err, syscall.ENOTTY) && !errors.Is(err, syscall.EINVAL) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s *sysPort) read(b []byte, d time.Duration) (int, error) {
+	if d > 0 {
+		s.f.SetReadDeadline(time.Now().Add(d))
+	} else {
+		s.f.SetReadDeadline(time.Time{})
+	}
+	n, err := s.f.Read(b)
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return n, ErrTimeout
+	}
+	return n, err
+}
+
+func (s *sysPort) write(b []byte) (int, error) { return s.f.Write(b) }
+
+func (s *sysPort) setLine(l line, on bool) error {
+	bit := uint32(syscall.TIOCM_DTR)
+	if l == lineRTS {
+		bit = syscall.TIOCM_RTS
+	}
+	req := uintptr(ioctlMBIC)
+	if on {
+		req = ioctlMBIS
+	}
+	return s.ioctlPtr(req, unsafe.Pointer(&bit))
+}
+
+func (s *sysPort) status() (ModemStatus, error) {
+	var bits uint32
+	if err := s.ioctlPtr(ioctlMGET, unsafe.Pointer(&bits)); err != nil {
+		return ModemStatus{}, err
+	}
+	return ModemStatus{
+		CTS: bits&syscall.TIOCM_CTS != 0,
+		DSR: bits&syscall.TIOCM_DSR != 0,
+		RI:  bits&syscall.TIOCM_RI != 0,
+		DCD: bits&syscall.TIOCM_CD != 0,
+	}, nil
+}
+
+func (s *sysPort) setBreak(on bool) error {
+	if on {
+		return s.ioctl(ioctlSBRK, 0)
+	}
+	return s.ioctl(ioctlCBRK, 0)
+}
+
+func (s *sysPort) close() error { return s.f.Close() }

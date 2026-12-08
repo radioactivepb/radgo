@@ -110,3 +110,61 @@ func TestContentsTotalBudget(t *testing.T) {
 		t.Errorf("oversized stream: err = %v, want ErrTooLarge", err)
 	}
 }
+
+// manyPagesPDF builds a file of n pages that all share one content stream
+// of size bytes.
+func manyPagesPDF(n, size int) []byte {
+	var kids bytes.Buffer
+	objs := []string{"<< /Type /Catalog /Pages 2 0 R >>", ""}
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&kids, "%d 0 R ", i+4)
+	}
+	objs[1] = fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", kids.String(), n)
+	objs = append(objs, flateStream("", bytes.Repeat([]byte(" "), size)))
+	for i := 0; i < n; i++ {
+		objs = append(objs, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 3 0 R >>")
+	}
+	return budgetPDF(objs...)
+}
+
+// The per-page bound does not stop a bomb spread over many pages: the
+// document's total is bounded too.
+func TestDocumentDecodeBudget(t *testing.T) {
+	data := manyPagesPDF(50, 300<<10)
+	open := func(total int64) *Reader {
+		r, err := Open(bytes.NewReader(data), int64(len(data)), &Options{MaxDecodeTotal: total})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	// Count the pages whose contents decode.
+	decodes := func(r *Reader) (ok int, lastErr error) {
+		for i := 0; i < r.NumPages(); i++ {
+			p, err := r.Page(i)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.Contents(); err != nil {
+				lastErr = err
+			} else {
+				ok++
+			}
+		}
+		return ok, lastErr
+	}
+
+	ok, err := decodes(open(2 << 20))
+	if ok < 5 || ok > 8 || !errors.Is(err, ErrDecodeBudget) || !errors.Is(err, ErrTooLarge) {
+		t.Errorf("2 MB budget: %d pages decoded, last error %v; want 5-8 and ErrDecodeBudget", ok, err)
+	}
+	for _, total := range []int64{0, -1} { // default, unlimited
+		if ok, err := decodes(open(total)); ok != 50 {
+			t.Errorf("MaxDecodeTotal %d: %d pages decoded (%v), want 50", total, ok, err)
+		}
+	}
+	// Text keeps going past pages that fail.
+	if _, err := open(2 << 20).Text(); err != nil && !errors.Is(err, ErrDecodeBudget) {
+		t.Errorf("Text: %v", err)
+	}
+}

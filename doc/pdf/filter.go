@@ -13,6 +13,10 @@ import (
 // Options.MaxStreamSize.
 var ErrTooLarge = errors.New("pdf: decoded stream too large")
 
+// ErrDecodeBudget is returned for any stream once the Reader has decoded
+// Options.MaxDecodeTotal bytes in all. It wraps ErrTooLarge.
+var ErrDecodeBudget = fmt.Errorf("%w: document decode total exceeded", ErrTooLarge)
+
 // ErrImageFilter is returned by ReadStream for streams whose last filter
 // produces an encoded image (DCTDecode, JPXDecode, JBIG2Decode) rather
 // than samples. Page.Images and Reader.Image decode those.
@@ -187,11 +191,30 @@ func (r *Reader) decodeImage(s *Stream) ([]byte, *filterStep, error) {
 	return r.runPlan(&p, true)
 }
 
+// budget returns the most one decode step may produce: MaxStreamSize, or
+// less once little of MaxDecodeTotal is left. ok is false when the
+// document's total is spent.
+func (r *Reader) budget() (limit int64, ok bool) {
+	limit = r.opt.MaxStreamSize
+	if r.opt.MaxDecodeTotal < 0 {
+		return limit, true
+	}
+	left := r.opt.MaxDecodeTotal - r.decoded.Load()
+	if left <= 0 {
+		return 0, false
+	}
+	return min(limit, left), true
+}
+
 func (r *Reader) runPlan(p *streamPlan, stopAtImage bool) ([]byte, *filterStep, error) {
+	if _, ok := r.budget(); !ok {
+		return nil, nil, ErrDecodeBudget
+	}
 	data, err := r.rawData(p)
 	if err != nil {
 		return nil, nil, err
 	}
+	r.decoded.Add(int64(len(data)))
 	for i, st := range p.steps {
 		if isImageFilter(st.name) {
 			if i == len(p.steps)-1 {
@@ -199,8 +222,16 @@ func (r *Reader) runPlan(p *streamPlan, stopAtImage bool) ([]byte, *filterStep, 
 			}
 			return nil, nil, UnsupportedFilterError{st.name}
 		}
-		data, err = applyFilter(st.name, st.parms, data, r.opt.MaxStreamSize)
+		limit, ok := r.budget()
+		if !ok {
+			return nil, nil, ErrDecodeBudget
+		}
+		data, err = applyFilter(st.name, st.parms, data, limit)
+		r.decoded.Add(int64(len(data)))
 		if err != nil {
+			if errors.Is(err, ErrTooLarge) && limit < r.opt.MaxStreamSize {
+				err = ErrDecodeBudget
+			}
 			return nil, nil, err
 		}
 	}

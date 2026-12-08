@@ -8,6 +8,7 @@ import (
 	"os"
 	"sort"
 	"sync"
+	"sync/atomic"
 )
 
 // Options configure Open.
@@ -21,6 +22,15 @@ type Options struct {
 	// total a page decodes: its content streams together, and the forms
 	// and glyph procedures it invokes, however often it invokes them.
 	MaxStreamSize int64
+
+	// MaxDecodeTotal bounds the bytes all streams decode together over
+	// the Reader's life, so a small file cannot keep the CPU busy by
+	// spreading a bomb over many pages or streams. Once it is spent,
+	// decoding fails with ErrDecodeBudget. Zero means 16 GB, enough for
+	// many passes over any real document; a negative value means no
+	// limit (a long-running viewer that rereads pages may want that, or
+	// can reopen the file).
+	MaxDecodeTotal int64
 }
 
 // ErrPassword is returned by Open when the file is encrypted and the
@@ -65,6 +75,8 @@ type Reader struct {
 	pagesDone bool
 	sections  []int64 // offsets of the xref sections, newest first
 	fonts     map[Ref]*font
+
+	decoded atomic.Int64 // bytes decoded so far, for MaxDecodeTotal
 }
 
 // OpenFile opens the named file. Close the Reader when done.
@@ -113,6 +125,9 @@ func Open(ra io.ReaderAt, size int64, opt *Options) (*Reader, error) {
 	}
 	if r.opt.MaxStreamSize <= 0 {
 		r.opt.MaxStreamSize = 512 << 20
+	}
+	if r.opt.MaxDecodeTotal == 0 {
+		r.opt.MaxDecodeTotal = 16 << 30
 	}
 	head := make([]byte, min(size, 1024))
 	n, _ := ra.ReadAt(head, 0)

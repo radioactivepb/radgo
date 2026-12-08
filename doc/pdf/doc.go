@@ -52,7 +52,8 @@
 // # Hostile files
 //
 // Malformed input gives an error or a best-effort result, never a panic.
-// Nesting depth, operator counts, decoded stream sizes
-// (Options.MaxStreamSize), reference chains and form recursion are
-// bounded.
+// Nesting depth, operator counts, reference chains and form recursion are
+// bounded, and so is decoding: each stream and each page's total by
+// Options.MaxStreamSize, and the whole document's total by
+// Options.MaxDecodeTotal.
 package pdf

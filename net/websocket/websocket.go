@@ -578,15 +578,27 @@ func (c *Conn) CloseTimeout(code int, reason string, timeout time.Duration) erro
 		go func() {
 			defer close(done)
 			for {
-				if _, _, err := c.nextFrameMessage(); err != nil {
+				_, r, err := c.nextFrameMessage()
+				if err != nil {
+					return
+				}
+				// A data message that arrives while closing: discard its
+				// payload, or the next read would take it for a header.
+				if _, err := io.Copy(io.Discard, r); err != nil {
 					return
 				}
 			}
 		}()
+		t := time.NewTimer(timeout)
 		select {
 		case <-done:
-		case <-time.After(timeout):
+		case <-t.C:
+			// Closing the connection unblocks the reader; wait for it to
+			// leave before readMu is released, so no later reader races it.
+			c.shutdown()
+			<-done
 		}
+		t.Stop()
 		c.readMu.Unlock()
 	}
 	c.shutdown()

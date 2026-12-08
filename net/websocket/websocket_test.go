@@ -389,3 +389,68 @@ func FuzzRead(f *testing.F) {
 		}
 	})
 }
+
+// A data message that arrives while Close waits for the peer's close
+// frame must be skipped as a message, not read as frame headers.
+func TestCloseWithDataMessageInFlight(t *testing.T) {
+	// The payload looks like a close frame header followed by junk: read
+	// as a header it would end the wait early or fail with a protocol error.
+	payload := []byte{0x88, 0x02, 0x03, 0xe8, 0x81, 0x7f, 0x00, 0x00}
+	url := server(t, "", nil, func(nc net.Conn) {
+		nc.Write(frame(opText, true, []byte("late data"), 0))
+		nc.Write(frame(opBinary, true, payload, 0))
+		// Wait for the client's close frame, then answer it.
+		nc.SetReadDeadline(time.Now().Add(2 * time.Second))
+		buf := make([]byte, 64)
+		nc.Read(buf)
+		nc.Write(frame(opClose, true, []byte{0x03, 0xe8}, 0))
+		io.Copy(io.Discard, nc)
+	})
+	c := dialT(t, &Dialer{}, url)
+	start := time.Now()
+	if err := c.CloseTimeout(StatusNormal, "", 3*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("Close took %v: the close frame was not found after the data", d)
+	}
+	c.readMu.Lock() // the reading goroutine has left
+	err := c.rerr
+	c.readMu.Unlock()
+	var ce *CloseError
+	if !errors.As(err, &ce) || ce.Code != 1000 {
+		t.Fatalf("read error %v, want the peer's normal close", err)
+	}
+}
+
+// With a silent peer the timeout must shut the connection down and wait
+// for the reading goroutine before it returns; run under -race.
+func TestCloseTimeoutSilentPeer(t *testing.T) {
+	release := make(chan struct{})
+	url := server(t, "", nil, func(nc net.Conn) {
+		<-release
+	})
+	defer close(release)
+	c := dialT(t, &Dialer{}, url)
+	start := time.Now()
+	c.CloseTimeout(StatusNormal, "", 100*time.Millisecond)
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("took %v", d)
+	}
+	// The reader has gone: this lock would block (or race) otherwise.
+	locked := make(chan struct{})
+	go func() { c.readMu.Lock(); c.readMu.Unlock(); close(locked) }()
+	select {
+	case <-locked:
+	case <-time.After(time.Second):
+		t.Fatal("readMu still held after CloseTimeout")
+	}
+	if _, _, err := c.ReadMessage(); err == nil {
+		t.Fatal("read after close succeeded")
+	}
+	select {
+	case <-c.closed:
+	default:
+		t.Fatal("connection not shut down")
+	}
+}

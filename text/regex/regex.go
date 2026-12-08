@@ -2,7 +2,7 @@
 // the RegExp pattern syntax and matching semantics of ECMA-262, including
 // Annex B web-compatibility syntax, named groups (with duplicates in
 // different alternatives), lookbehind, modifiers such as (?i:...), the
-// u and v flags with Unicode 17 property escapes, set operations, \q{}
+// u and v flags with Unicode 18 property escapes, set operations, \q{}
 // string literals and the emoji properties of strings (\p{RGI_Emoji}).
 //
 // Matching is backtracking, as JavaScript requires (backreferences and

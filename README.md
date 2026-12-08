@@ -154,6 +154,8 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `encoding/toml` | TOML 1.1 and 1.0: `Parse` to maps, `Unmarshal` into structs (`toml` tags, embedded structs, `TextUnmarshaler`, `time.Duration`), `Marshal` back. Local dates and times have their own types. |
 | `encoding/ini` | INI files with Python `configparser` semantics: `[sections]`, `key = value` or `key: value`, continuation lines by indentation, comments, optional inline comments, quoted values, strict mode, bare keys. `Parse` to a `File` that keeps order and line numbers, `Unmarshal` into structs and maps (`ini` tags, repeated keys into slices), `Marshal` back. |
 | `encoding/sqlite` | Read-only SQLite file reader, no SQLite: database header, table and index B-trees, overflow pages, records, the schema (columns, rowid aliases, WITHOUT ROWID, STRICT, generated columns, ADD COLUMN defaults), UTF-8 and UTF-16 text, and write-ahead logs. `Table.Scan`, `Table.Rows`, `Table.Get(rowid)` and `Index.Scan`; about 2 million rows a second. Not a SQL engine. |
+| `encoding/plist` | Apple property lists, XML and binary (bplist00): `Marshal`/`Unmarshal` with `plist` struct tags, every value type including dates, data and NSKeyedArchiver UIDs. Bounded against reference cycles, deep nesting and object-count blow-ups. |
+| `encoding/desktopentry` | freedesktop.org desktop entry files (.desktop, mimeapps.list): lossless editing that keeps comments and order, localised keys with the specification's locale matching, list values, the typed `Entry` view with actions, and the Exec key's quoting (`SplitExec`, `QuoteExec`) and field codes (`Expand`). |
 
 ### text
 
@@ -225,12 +227,29 @@ containers or into the codecs works the same for every format.
 | Package | Platform | What it does |
 |---|---|---|
 | `sys/memfd` | Linux | Anonymous memory files (`memfd_create`) mapped into the process, for sharing pages with another process such as a Wayland compositor. |
-| `sys/dbus` | Unix | Small D-Bus client: authenticate, call methods, emit and receive signals, answer calls. Bodies of any type (arrays, dictionaries, structs, variants) are written and read through a fixed table of Go types (`Msg.Values`, `Message.Values`), or by hand with `Msg` and `Decoder`; no reflection. |
-| `sys/portal` | Unix | XDG desktop portal client: native file open/save/folder dialogs, appearance settings (dark mode, accent colour, contrast) with change notifications, and opening URIs in the user's default application. |
+| `sys/dbus` | Unix | D-Bus for the session and system buses. `Client` runs a reader goroutine: concurrent `Call`s, `Subscribe` to signals (following a well-known sender to its current owner), `Export` objects with methods, properties (`Get`/`GetAll`/`Set`, `PropertiesChanged`) and generated introspection, `RequestName`. File descriptors (type `h`) pass as `*os.File`. Values of any type map to a fixed table of Go types (no reflection); `Conn`, `Msg` and `Decoder` are the lower layer. |
+| `sys/portal` | Unix | XDG desktop portal client: native file open/save/folder dialogs, appearance settings (dark mode, accent colour, contrast) with change notifications, OpenURI (URIs and local files by descriptor), GlobalShortcuts sessions, Background (run in background, autostart), Inhibit, NetworkMonitor and PowerProfileMonitor. `Bus` gives the connection for anything else. |
 | `sys/dirs` | All | Standard directories: the whole XDG Base Directory specification (config, data, state, cache, runtime, the XDG_*_DIRS search lists, rules for invalid values), user folders from `user-dirs.dirs` (Desktop, Documents, Downloads, ...), macOS and Windows equivalents, and per-application helpers that add the name and search the lists (`FindConfig`). Only what the standard library lacks; `os.UserConfigDir` and `os.UserCacheDir` agree with it. |
 | `sys/fswatch` | Unix, others by polling | Watches files and directories for create, write, remove, rename and chmod. inotify on Linux (exact events, rename pairs, overflow reported); on macOS and the BSDs kqueue wakes a listing comparison, which also runs on a timer as the polling backend anywhere. Recursive watches. The kqueue backend is tested on macOS; on the BSDs it only compiles. |
 | `sys/keyring` | Unix, macOS | Secret Service client (GNOME Keyring, KWallet, KeePassXC): store, find and delete secrets by attributes, with `SetPassword`/`GetPassword` compatible with go-keyring and Python keyring. Secrets cross the bus encrypted (dh-ietf1024-sha256-aes128-cbc-pkcs7, plain only as libsecret's fallback or never with `RequireEncryption`); unlock and create prompts with dismissal and context timeouts; prompt results are accepted only from the service. On macOS, `Open` uses the login Keychain's generic passwords through Security.framework over `sys/ffi` (attributes limited to service and username; tested on macOS 27). No Windows backend. |
 | `sys/ffi` | macOS | Calls C functions in system libraries without cgo. `Stub` is a C function to install as Objective-C method implementations: it returns replies set ahead of time per selector and records calls (retaining or copying object arguments) for Go to read later, optionally calling a notify function such as one that posts an event to wake an AppKit loop; that covers protocols like NSTextInputClient without C calling into Go. Live tests pass on macOS 27 on arm64, and on amd64 under Rosetta. |
+| `sys/objc` | macOS | Objective-C on top of `sys/ffi`: classes, selectors, `Send` with typed results (integers, BOOL, doubles, NSPoint/NSSize/NSRect), NSString/NSData/NSURL/NSArray helpers, autorelease pools, frameworks opened by name, C functions and globals (`CallFunc`, `Global`). Callback-free patterns: `Collector` (an NSMutableArray as the target or observer, `addObject:` as the selector, drained by the program) and `NoopBlock` for APIs that insist on a completion block. |
+| `sys/notify` | Linux/BSD, macOS | Desktop notifications: title, body, icon or image, buttons, urgency, timeout, sound, category, replacing and withdrawing by ID, and an `Events` channel of clicks (with Wayland activation tokens) and closes. freedesktop.org Notifications (KDE, GNOME, dunst, mako), the Notification portal in Flatpak/Snap, UserNotifications in a macOS app bundle and AppleScript otherwise. |
+| `sys/tray` | Linux/BSD, macOS | System tray icon with a menu: StatusNotifierItem with a com.canonical.dbusmenu menu (submenus, checkboxes and radio groups that toggle themselves, icons, disabled and hidden items), theme icons or images, tooltip, attention state, activate/secondary/scroll callbacks, re-registration when the panel restarts; NSStatusItem on macOS (callbacks through `Poll` on the main thread). |
+| `sys/hotkey` | Linux/BSD, macOS | Global shortcuts that work while another program has focus, written as "Ctrl+Alt+T": the GlobalShortcuts portal (the desktop may ask the user; `Bindings` says what was bound, `Configure` opens the settings), Carbon `RegisterEventHotKey` on macOS (events through `HandleEvent`). Press and release events. |
+| `sys/assoc` | Linux/BSD, macOS | URL schemes ("deep links") and file types: `Register` writes the desktop file, a shared-mime-info package for new extensions and the defaults in mimeapps.list (macOS: Launch Services); `Default`/`IsDefault` follow the mimeapps.list lookup order; `Open` opens a URL or file with its handler; `Targets` sorts launch arguments into URLs and files; `Receiver` collects macOS's get-URL and open-documents Apple events. |
+| `sys/autostart` | Linux/BSD, macOS | Start at login: XDG autostart entries (hiding system-wide ones per user), the Background portal in a sandbox, launchd agents on macOS. `Enable`, `Disable`, `Enabled`. |
+| `sys/power` | Linux, macOS | Battery state (per battery and combined, charging state, time estimates; peripheral batteries skipped) from sysfs or IOKit, power saver mode, `Inhibit` idle or sleep (portal, org.freedesktop.ScreenSaver, logind with its descriptor; IOKit assertions), and `Watch` for sleeping, resumed (logind, or the wall clock jumping past the monotonic clock) and changed events. |
+| `sys/netmon` | Linux, macOS/BSD | Network state: online, connectivity (local, limited, captive portal, full) and metered, with a `Changes` channel. NetworkMonitor portal or NetworkManager, else the routing table watched over netlink; on macOS and the BSDs the interfaces, watched over a routing socket. |
+| `sys/idle` | Linux/BSD, macOS | Time since the user's last input and screen lock state (Mutter IdleMonitor, org.freedesktop.ScreenSaver, logind; IOKit HIDIdleTime and the window server on macOS), and `Watch(threshold)` for idle/back and lock/unlock events. |
+
+### app
+
+Building blocks for desktop applications.
+
+| Package | What it does |
+|---|---|
+| `app/instance` | Single instance per user: the first launch holds an flock and listens on a Unix socket in the runtime directory; later launches send their arguments, working directory and activation token (`Start` does it in one call) and can get a reply, which also makes a command-line remote control (`Call`). A crash never leaves a stale lock. |
 
 ### script
 
@@ -563,25 +582,23 @@ caller decides exactly what is sent and in what order.
 ### D-Bus
 
 ```go
-bus, err := dbus.Dial() // the session bus
+bus, err := dbus.SessionClient() // or dbus.SystemClient()
 defer bus.Close()
-bus.Call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-	"org.freedesktop.Notifications", "Notify", "susssasa{sv}i", func(m *dbus.Msg) {
-		m.Str("radlib-go") // app name
-		m.U32(0)           // replaces id
-		m.Str("")          // icon
-		m.Str("Build finished")
-		m.Str("All tests pass.")
-		m.Array(4, func() {}) // actions
-		m.Array(8, func() {}) // hints
-		m.U32(5000)           // timeout in ms
-	}, true)
+// a{sv} is map[string]any; see dbus.Decoder.Value for the whole table.
+vs, err := bus.Call(ctx, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+	"org.freedesktop.Notifications", "GetCapabilities", "")
+caps := vs[0].([]string)
 
-// Or with values (a{sv} is map[string]any; see dbus.Decoder.Value for the table):
-bus.CallValues("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-	"org.freedesktop.Notifications", "Notify", "susssasa{sv}i", true,
-	"radlib-go", uint32(0), "", "Build finished", "All tests pass.",
-	[]string{}, map[string]any{"urgency": byte(1)}, int32(5000))
+stop, err := bus.Subscribe(ctx, dbus.Match{Sender: "org.freedesktop.login1",
+	Iface: "org.freedesktop.login1.Manager", Member: "PrepareForSleep"},
+	func(m *dbus.Message) { /* m.Values() */ })
+
+bus.Export("/org/example/App", "org.example.App", &dbus.Interface{
+	Methods: map[string]dbus.Method{"Ping": {In: "s", Out: "s",
+		Call: func(_ *dbus.Message, args []any) ([]any, error) { return args, nil }}},
+	Props: map[string]dbus.Prop{"Version": {Sig: "s", Get: func() any { return "1.0" }}},
+})
+bus.RequestName(ctx, "org.example.App", dbus.NameFlagDoNotQueue)
 ```
 
 ### Desktop portal
@@ -597,6 +614,36 @@ res, err := p.OpenFile(ctx, portal.FileOptions{
 }, false)
 if err == portal.ErrCancelled { /* the user closed the dialog */ }
 fmt.Println(res.Paths)
+```
+
+### Desktop integration
+
+```go
+// One instance; later launches hand over their arguments.
+inst, err := instance.Start("org.example.App", os.Args[1:])
+if errors.Is(err, instance.ErrRunning) {
+	os.Exit(0)
+}
+
+// Notifications with a button.
+n, _ := notify.New(notify.Options{AppName: "Example", DesktopEntry: "org.example.App"})
+id, _ := n.Send(ctx, notify.Notification{Title: "Done", Body: "report.pdf is ready",
+	Actions: []notify.Action{{ID: "open", Label: "Open"}}})
+
+// A tray icon.
+t, _ := tray.New(tray.Options{ID: "org.example.App", Icon: "mail-unread", Tooltip: "Example",
+	Menu: []*tray.MenuItem{{Label: "Quit", OnClick: quit}}})
+
+// A global shortcut, deep links, start at login.
+hk, _ := hotkey.Register(ctx, hotkey.Options{}, hotkey.Hotkey{ID: "show", Description: "Show", Keys: "Super+Shift+E"})
+assoc.Register(assoc.App{ID: "org.example.App", Name: "Example"}, assoc.Types{Schemes: []string{"example"}})
+autostart.Enable(ctx, autostart.App{ID: "org.example.App", Args: []string{"--minimized"}})
+
+// System state.
+st, _ := power.Read(ctx)          // st.OnBattery, st.Percent
+release, _ := power.Inhibit(ctx, power.InhibitIdle, "Playing a video")
+net, _ := netmon.Check(ctx)        // net.Online, net.Metered
+away, _ := idle.Time(ctx)
 ```
 
 ### Shared memory
@@ -674,7 +721,11 @@ package stops and returns an error instead.
   under another symlink), and copies hard-linked files rather than
   linking them.
 - **`sys/dbus`** reads messages up to 1 MB and nests arrays, structs and
-  variants at most 64 deep together.
+  variants at most 64 deep together; at most 253 descriptors per message.
+- **`encoding/plist`** nests at most 512 deep, rejects reference cycles,
+  and stops binary lists that expand to more than 64 objects per input
+  byte (shared references).
+- **`app/instance`** accepts messages up to 16 MB.
 
 ## Known gaps
 
@@ -718,7 +769,9 @@ package stops and returns an error instead.
   values resolve to `gregory`). There is no
   `Intl.Segmenter` (use `unicode/segment`) yet.
 - `sys/ffi` cannot run Go code when C calls back; `Stub` covers callbacks whose answers can be set ahead of time.
-- `sys/dbus` cannot pass file descriptors, so `sys/portal` lacks the portal calls that take one (OpenURI.OpenFile, OpenDirectory). `sys/portal` has been tested against a fake portal on a private bus, not yet against xdg-desktop-portal itself.
+- `sys/portal` has been tested against fake portals on a private bus, not yet against xdg-desktop-portal itself; likewise `sys/notify`, `sys/tray`, `sys/hotkey`, `sys/power`, `sys/netmon` and `sys/idle` against fake services (notification server, StatusNotifierWatcher and host, GlobalShortcuts, logind, NetworkManager, ScreenSaver). Their macOS backends compile but have not run on a Mac yet (see PLAN.md).
+- macOS: notification clicks, sleep and lock notifications need a delegate or run loop observer, so `sys/notify` reports no events there and `sys/power`/`sys/idle` notice wake-ups and locks by polling. `sys/ffi.Stub` can provide the delegates later.
+- `sys/hotkey` on Linux needs the GlobalShortcuts portal (KDE Plasma 5.27+, GNOME 48+); there is no X11 grab fallback.
 
 [PLAN.md](PLAN.md) tracks what comes next.
 
@@ -737,7 +790,11 @@ How each area was verified beyond its unit tests:
 | Area | Checked against |
 |---|---|
 | `unicode/norm`, `segment`, `linebreak`, `bidi` | The official Unicode 17 conformance files (NormalizationTest, GraphemeBreakTest, WordBreakTest, SentenceBreakTest, LineBreakTest, BidiTest, BidiCharacterTest), zero failures. |
-| `sys/dbus` | dbus-daemon's own validation of every value type in one message; GLib's encodings (`gdbus emit`) decoded; fuzzed decode/re-encode. |
+| `sys/dbus` | dbus-daemon's own validation of every value type in one message; GLib's encodings (`gdbus emit`) decoded; fuzzed decode/re-encode. `Client` against a private dbus-daemon: calls, errors, nested calls from handlers, properties, introspection, signals from an impostor with the same interface ignored, descriptors both ways. |
+| `sys/notify`, `sys/tray`, `sys/hotkey`, `sys/power`, `sys/netmon`, `sys/idle` | Fake services on private session and system buses that check every argument the client sends (notification hints and image data, dbusmenu layouts, toggles and signals, GlobalShortcuts sessions and requests, logind inhibitor descriptors, NetworkManager and portal state) and drive the signals back. |
+| `sys/assoc`, `sys/autostart`, `encoding/desktopentry` | Generated files pass `desktop-file-validate`; `xdg-mime query default` agrees with `Default`; `update-mime-database` compiles the MIME packages. Desktop entry parsing fuzzed for stable round trips. |
+| `encoding/plist` | Python's `plistlib` reads what we write in both formats and we read what it writes back, for every value type (big unsigned integers, non-ASCII strings, dates, data, nesting); fuzzed decode/re-encode. |
+| `app/instance` | Two real processes: the second hands over its arguments, directory and activation token and exits. |
 | `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
 | `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
 | `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. The bytecode matcher that replaced the recursive one agrees with it on 1.7 million further random cases. |

@@ -507,3 +507,50 @@ platform can fuse it into an FMA.
 Deferred (not needed by apps or the browser): Vorbis/Theora decoding,
 PCM in MP4, Matroska encryption/compression other than header
 stripping, MP4 faststart rewriting.
+
+## Round 4: desktop integration (started 2026-12-08)
+
+Owner: the desktop integration thread. Linux goes through D-Bus (session
+and system bus) and the XDG desktop portal. macOS goes through sys/objc
+over sys/ffi with no callbacks into Go (Collector targets, Poll methods,
+clock-jump sleep detection). Windows is far future.
+
+| Package | What | Status |
+|---|---|---|
+| sys/dbus Client | method calls, signals with owner tracking, properties, exported objects, fd passing (SCM_RIGHTS) | done |
+| sys/objc | Objective-C runtime helpers, Collector, NoopBlock | done (Mac-untested) |
+| sys/portal | moved onto dbus.Client; GlobalShortcuts, Background, Inhibit, NetworkMonitor, PowerProfileMonitor, OpenURI with fd | done |
+| sys/notify | freedesktop, portal, UNUserNotificationCenter/osascript | done |
+| sys/tray | StatusNotifierItem + dbusmenu, NSStatusItem | done |
+| sys/hotkey | portal GlobalShortcuts, Carbon RegisterEventHotKey | done |
+| app/instance | single instance lock + IPC (flock + Unix socket) | done |
+| encoding/plist | XML and binary property lists | done |
+| encoding/desktopentry | Desktop Entry files, Exec quoting and expansion | done |
+| sys/assoc | URL schemes and file types (desktop file, mimeapps.list, shared-mime-info; Launch Services, Apple events) | done |
+| sys/autostart | XDG autostart / portal Background, launchd LaunchAgents | done |
+| sys/power | battery, power saver, idle/sleep inhibit, sleep/resume events | done |
+| sys/netmon | online/metered/connectivity and changes | done |
+| sys/idle | user idle time and screen lock | done |
+| app/update | signed manifests (ed25519), bsdiff and zstd delta patches, atomic replace | next |
+| app/pack | .app bundle, AppImage, Flatpak manifest, AppStream metainfo | planned |
+| net/ipp | CUPS/IPP client | planned |
+| sys/serial | serial ports (termios, IOKit names) | planned |
+| sys/hid | hidraw + report descriptors; IOKit HID | planned |
+| sys/bluez | Bluetooth LE central via BlueZ | planned |
+| net/dnssd | DNS-SD browse/register over net/mdns | planned |
+
+Deferred (on purpose):
+- sys/keyring still has its own D-Bus dispatcher; move it onto dbus.Client.
+- No X11 hotkey grab fallback; hotkeys need the GlobalShortcuts portal
+  (KDE, GNOME 48+) on Linux.
+- macOS notification clicks and sleep notifications arrive by polling or
+  not at all. sys/ffi.Stub (from the Mac thread) could give real
+  delegates later.
+- Linux backends are tested against fake services on private
+  dbus-daemons, not against a real KDE session or xdg-desktop-portal.
+
+Mac-untested (for the Mac thread): sys/objc, sys/notify (UN and
+osascript), sys/tray (NSStatusItem), sys/hotkey (Carbon, HandleEvent),
+sys/assoc (Launch Services, Receiver), sys/autostart (launchd), sys/power
+(IOKit power sources and assertions), sys/idle (HIDIdleTime,
+CGSession), sys/netmon (route socket).

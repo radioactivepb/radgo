@@ -458,3 +458,31 @@ Packages, in build order (all pure Go on stdlib crypto):
 Interop references: Pion v4 (test-only peer in a separate module under
 testdata, never imported by the library), OpenSSL `s_server -dtls1_2`,
 headless Chrome (libwebrtc).
+
+## Round 4: audio and video codecs, containers, audio I/O (started 2026-12-07 22:23 CT)
+
+Owner: the codecs thread. Order: containers, Opus decode then encode,
+AAC-LC decode, VP8 then VP9 decode, H.264 decode, audio output/capture.
+
+| Package | What | Status |
+|---|---|---|
+| media | Track/Packet types, Demuxer/Muxer/Seeker | done |
+| media/ogg | Ogg demux/mux (Opus, Vorbis, FLAC, Theora) | done |
+| media/matroska | Matroska/WebM demux/mux, live streams, Cues | done |
+| media/mp4 | MP4/ISOBMFF demux/mux, progressive and fragmented | done |
+| audio/opus | Opus decoder (port of libopus 1.5.2 float, bit-exact target), then encoder | in progress |
+| audio/aac | AAC-LC decoder | planned |
+| video/vp8, video/vp9 | VP8 (shares image/webp's intra code) and VP9 decoders | planned |
+| video/h264 | H.264 decoder (Constrained Baseline, Main, High 8-bit) | planned |
+| audio/device | output/capture: PulseAudio native protocol (also served by PipeWire) on Linux, CoreAudio via sys/ffi on macOS | planned |
+
+Opus reference: libopus 1.5.2 sources from raw.githubusercontent.com
+(xiph/opus, tag v1.5.2), built with gcc -O2 -ffp-contract=off, no
+intrinsics (float build); harness reads length-prefixed packets and
+writes float32. audio/opus/gentables.py copies the static tables.
+Every float product feeding an add is wrapped in float32() so no
+platform can fuse it into an FMA.
+
+Deferred (not needed by apps or the browser): Vorbis/Theora decoding,
+PCM in MP4, Matroska encryption/compression other than header
+stripping, MP4 faststart rewriting.

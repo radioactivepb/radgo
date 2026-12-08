@@ -130,3 +130,21 @@ func TestLookupsParsedLazily(t *testing.T) {
 		t.Fatalf("parsed %d lookups, budget %d", parsed, lt.budget.Load())
 	}
 }
+
+// A cmap format 14 mapping to a glyph past the end of the font gives no
+// glyph, as the cmap itself does.
+func TestVariationGlyphPastNumGlyphs(t *testing.T) {
+	f := loadTestFont(t)
+	n := f.numGlyphs()
+	f.cmap14 = data(cmap14Seed(uint16(n + 5)))
+	if g, ok := f.variationGlyph('a', 0xfe00); ok {
+		t.Errorf("a+VS1 = glyph %d of %d", g, n)
+	}
+	f.cmap14 = data(cmap14Seed(uint16(n - 1)))
+	if g, ok := f.variationGlyph('a', 0xfe00); !ok || int(g) != n-1 {
+		t.Errorf("a+VS1 = %d, %v; want %d", g, ok, n-1)
+	}
+	if _, ok := f.variationGlyph('e', 0xfe00); !ok {
+		t.Error("e+VS1 (default UVS) not found")
+	}
+}

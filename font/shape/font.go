@@ -174,7 +174,10 @@ func (f *Font) variationGlyph(r, vs rune) (uint32, bool) {
 			case r > v:
 				lo = m + 1
 			default:
-				return uint32(nd.u16(4 + 5*m + 3)), true
+				// As for the cmap (sfnt.Font.GlyphIndex), a glyph past
+				// the end of the font is no glyph.
+				g := uint32(nd.u16(4 + 5*m + 3))
+				return g, int(g) < f.numGlyphs()
 			}
 		}
 	}

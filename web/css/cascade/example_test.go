@@ -150,3 +150,26 @@ func ExampleCascade_RegisterProperty() {
 	// rebeccapurple
 	// orange
 }
+
+// UserAgentSheets supplies the HTML Standard's default styles, so that
+// HTML elements get their usual display, margins and fonts.
+func ExampleUserAgentSheets() {
+	doc := html.ParseString(`<!DOCTYPE html><h1>Title</h1><p align=right>Text <b>bold</b></p>`)
+	c := cascade.New(nil)
+	c.Add(cascade.UserAgentSheets(doc.Mode == html.Quirks)...)
+	c.Add(cascade.DocumentSheets(doc, "", nil)...)
+	styles := c.StyleDocument(doc)
+	doc.Descendants(func(n *html.Node) bool {
+		switch n.Data {
+		case "h1", "p", "b":
+			s := styles[n]
+			fmt.Println(n.Data, css.Serialize(s.Value("display")), css.Serialize(s.Value("font-weight")),
+				css.Serialize(s.Value("margin-top")), css.Serialize(s.Value("text-align")))
+		}
+		return true
+	})
+	// Output:
+	// h1 block bold 0.67em start
+	// p block normal 1em right
+	// b inline bolder 0 right
+}

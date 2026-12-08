@@ -277,6 +277,7 @@ type entry struct {
 	layer  *layer
 	order  int
 	node   *node
+	hint   bool // from a Hints sheet
 }
 
 // layer is a node of an origin's layer tree.
@@ -358,7 +359,11 @@ func (c *Cascade) index() *index {
 		if s.Disabled || int(s.Origin) >= len(roots) || (len(s.Media) > 0 && !s.Media.Match(c.env)) {
 			continue
 		}
-		c.walk(idx, st.nodes, s.Origin, roots[s.Origin])
+		origin := s.Origin
+		if s.Hints {
+			origin = Author
+		}
+		c.walk(idx, st.nodes, origin, roots[origin], s.Hints)
 	}
 	for _, r := range roots {
 		n := 0
@@ -384,7 +389,7 @@ func (c *Cascade) index() *index {
 }
 
 // walk adds compiled nodes to the index.
-func (c *Cascade) walk(idx *index, nodes []*node, origin Origin, cur *layer) {
+func (c *Cascade) walk(idx *index, nodes []*node, origin Origin, cur *layer, hint bool) {
 	for _, n := range nodes {
 		switch n.kind {
 		case nStyle:
@@ -393,7 +398,7 @@ func (c *Cascade) walk(idx *index, nodes []*node, origin Origin, cur *layer) {
 				continue
 			}
 			for _, cx := range n.sel {
-				idx.add(&entry{sel: cx, spec: cx.Specificity(), origin: origin, layer: cur, order: idx.order, node: n})
+				idx.add(&entry{sel: cx, spec: cx.Specificity(), origin: origin, layer: cur, order: idx.order, node: n, hint: hint})
 			}
 		case nGroup:
 			if len(n.media) > 0 && !n.media.Match(c.env) {
@@ -409,7 +414,7 @@ func (c *Cascade) walk(idx *index, nodes []*node, origin Origin, cur *layer) {
 					}
 				}
 			}
-			c.walk(idx, n.children, origin, l)
+			c.walk(idx, n.children, origin, l, hint)
 		case nLayerDef:
 			for _, path := range n.layers {
 				l := cur

@@ -79,8 +79,9 @@ type Declaration struct {
 	Source    Source
 	// Layer is the dotted name of the cascade layer, "" when unlayered.
 	Layer string
-	// Specificity, Selector, Rule and Sheet describe the style rule;
-	// they are zero for other sources.
+	// Specificity, Selector, Rule and Sheet describe the style rule
+	// (hints from a Hints sheet report zero specificity); they are zero
+	// for other sources.
 	Specificity selector.Specificity
 	Selector    *selector.Complex
 	Rule        *css.Rule
@@ -222,6 +223,9 @@ func (c *Cascade) Style(e selector.Element, o Options) *Style {
 			for i := range en.node.decls {
 				d := &en.node.decls[i]
 				cd := &cand{d: d, oi: oiOf(en.origin, d.important), layer: en.layer, spec: en.spec, order: en.order, pos: i, src: FromRule, e: en}
+				if en.hint {
+					cd.oi, cd.layer, cd.spec, cd.rank, cd.src = oiAuthor, nil, selector.Specificity{}, -1, FromHint
+				}
 				add(cd)
 			}
 		})
@@ -404,7 +408,9 @@ func (s *Style) info(name string, cd *cand) *Declaration {
 	}
 	if cd.e != nil {
 		d.Specificity, d.Selector, d.Rule, d.Sheet = cd.spec, cd.e.sel, cd.e.node.rule, cd.e.node.sheet
-		d.Layer = cd.e.layer.name
+		if cd.layer != nil {
+			d.Layer = cd.layer.name
+		}
 	}
 	return d
 }

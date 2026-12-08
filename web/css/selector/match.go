@@ -453,8 +453,62 @@ func (s *Simple) matchPseudo(e Element, ctx *Context) bool {
 		return dirOf(e) == want
 	case "defined":
 		return true
+	case "heading":
+		level := headingLevel(e)
+		if level == 0 || s.Raw == nil {
+			return level > 0
+		}
+		for _, part := range css.SplitCommas(s.Raw) {
+			if part = css.TrimWhitespace(part); len(part) == 1 && int(part[0].Num) == level {
+				return true
+			}
+		}
+		return false
 	}
 	return false
+}
+
+// headingLevel is the HTML computed heading level of an h1-h6 element
+// (its number plus the headingoffset of it and its ancestors up to one
+// with headingreset, at most 9), or 0 for other elements.
+func headingLevel(e Element) int {
+	name := e.LocalName()
+	if e.Namespace() != htmlNS || len(name) != 2 || (name[0] != 'h' && name[0] != 'H') || name[1] < '1' || name[1] > '6' {
+		return 0
+	}
+	level := int(name[1] - '0')
+	for a := e; a != nil; a = a.Parent() {
+		if a.Namespace() != htmlNS {
+			continue
+		}
+		if v, ok := attr(a, "", "headingoffset"); ok {
+			if n, ok := parseNonNegative(v); ok {
+				level += n
+			}
+		}
+		if _, ok := attr(a, "", "headingreset"); ok {
+			break
+		}
+		if level > 9 {
+			break
+		}
+	}
+	return min(level, 9)
+}
+
+// parseNonNegative implements the HTML rules for parsing non-negative
+// integers, capped to keep sums small.
+func parseNonNegative(s string) (int, bool) {
+	s = strings.TrimLeft(s, " \t\n\f\r")
+	s = strings.TrimPrefix(s, "+")
+	n, digits := 0, 0
+	for digits < len(s) && s[digits] >= '0' && s[digits] <= '9' {
+		if n < 1000 {
+			n = n*10 + int(s[digits]-'0')
+		}
+		digits++
+	}
+	return n, digits > 0
 }
 
 func countType(e Element, next func(Element) Element) int {

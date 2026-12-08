@@ -25,6 +25,23 @@ var knownDiffs = map[string]string{
 	"revert-layer important/b/color":             "chrome revert-layer !important",
 	"revert-layer important/b/border-top-color":  "chrome revert-layer !important",
 	"revert-layer important/b/border-left-color": "chrome revert-layer !important",
+	// Chrome sizes the monospace generic family at 13px when the font
+	// size comes from a keyword (also when inherited); the test's
+	// compute function does not model that.
+	"html defaults [ua]/code/font-size":    "monospace size",
+	"html defaults [ua]/pre/font-size":     "monospace size",
+	"html defaults [ua]/pre/margin-top":    "monospace size",
+	"html defaults [ua]/pre/margin-bottom": "monospace size",
+	// getComputedStyle() reports used margins, which need layout.
+	"html defaults [ua]/hr/margin-left":            "used value",
+	"html defaults [ua]/hr/margin-right":           "used value",
+	"html defaults [ua]/hr/margin-inline-start":    "used value",
+	"html defaults [ua]/table/margin-left":         "used value",
+	"html defaults [ua]/table/margin-right":        "used value",
+	"html defaults [ua]/table/margin-inline-start": "used value",
+	// The HTML Standard centers th text with a rule it describes in
+	// prose only (it applies when the parent's text-align is initial).
+	"html defaults [ua]/th/text-align": "prose-only UA rule",
 }
 
 // testCase is one case of testdata/cases.txt.
@@ -61,6 +78,35 @@ var fontWidths = map[string]string{
 	"expanded": "125%", "extra-expanded": "150%", "ultra-expanded": "200%",
 }
 
+var fontSizes = map[string]float64{
+	"xx-small": 9, "x-small": 10, "small": 13, "medium": 16, "large": 18,
+	"x-large": 24, "xx-large": 32, "xxx-large": 48,
+}
+
+// px returns a computed font-size in px.
+func px(v []css.Value) float64 {
+	if v = trim(v); len(v) == 1 && v[0].Type == css.Dimension && v[0].Unit == "px" {
+		return v[0].Num
+	}
+	return 16
+}
+
+func pxValue(f float64) []css.Value {
+	return css.ParseComponentValues(css.FormatNumber(float64(int64(f*10000+0.5))/10000) + "px")
+}
+
+// absolutize turns em lengths into px for the element's font size.
+func absolutize(s *Style, v []css.Value) []css.Value {
+	out := make([]css.Value, len(v))
+	copy(out, v)
+	for i, x := range out {
+		if x.Type == css.Dimension && strings.EqualFold(x.Unit, "em") {
+			out[i] = pxValue(x.Num * px(s.Value("font-size")))[0]
+		}
+	}
+	return out
+}
+
 // chromeCompute approximates the computed values Chrome reports for the
 // properties the tests read, for values written in px.
 func chromeCompute(s *Style, name string, v []css.Value) []css.Value {
@@ -69,6 +115,68 @@ func chromeCompute(s *Style, name string, v []css.Value) []css.Value {
 		isColor = true
 	}
 	switch {
+	case name == "font-size":
+		parent := 16.0
+		if p := s.Parent(); p != nil {
+			parent = px(p.Value("font-size"))
+		}
+		x := trim(v)
+		if len(x) == 1 {
+			switch {
+			case x[0].Type == css.Ident:
+				if f, ok := fontSizes[strings.ToLower(x[0].Value)]; ok {
+					return pxValue(f)
+				}
+				switch strings.ToLower(x[0].Value) {
+				case "larger":
+					return pxValue(parent * 1.2)
+				case "smaller":
+					return pxValue(parent / 1.2)
+				}
+			case x[0].Type == css.Dimension && strings.EqualFold(x[0].Unit, "em"):
+				return pxValue(parent * x[0].Num)
+			case x[0].Type == css.Percentage:
+				return pxValue(parent * x[0].Num / 100)
+			}
+		}
+		return v
+	case name == "font-weight":
+		parent := 400.0
+		if p := s.Parent(); p != nil {
+			if pv := trim(p.Value("font-weight")); len(pv) == 1 && pv[0].Type == css.Number {
+				parent = pv[0].Num
+			}
+		}
+		switch identOf(v, "") {
+		case "normal":
+			return css.ParseComponentValues("400")
+		case "bold":
+			return css.ParseComponentValues("700")
+		case "bolder":
+			w := 900.0
+			switch {
+			case parent < 350:
+				w = 400
+			case parent < 550:
+				w = 700
+			}
+			return css.ParseComponentValues(css.FormatNumber(w))
+		}
+		return v
+	case name == "font-family":
+		// Chrome reports its default serif font for the generic family.
+		if identOf(v, "") == "serif" {
+			return css.ParseComponentValues(`"Times New Roman"`)
+		}
+	case name == "text-align":
+		if identOf(v, "") == "match-parent" {
+			if p := s.Parent(); p != nil {
+				return p.Value("text-align")
+			}
+			return css.ParseComponentValues("start")
+		}
+	case strings.HasPrefix(name, "margin-") || strings.HasPrefix(name, "padding-"):
+		return absolutize(s, v)
 	case isColor:
 		cur := css.Color{}
 		if name == "color" {
@@ -162,6 +270,9 @@ func TestChrome(t *testing.T) {
 		c := New(nil)
 		c.Loader = dataLoader
 		c.Compute = chromeCompute
+		if strings.HasSuffix(tc.name, " [ua]") {
+			c.Add(UserAgentSheets(false)...)
+		}
 		c.Add(DocumentSheets(doc, "", nil)...)
 		styles := c.StyleDocument(doc)
 		byID := map[string]*Style{}

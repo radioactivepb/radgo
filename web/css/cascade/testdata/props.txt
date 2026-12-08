@@ -1,4 +1,1 @@
-color display margin-top margin-right margin-bottom margin-left
-padding-top padding-right padding-bottom padding-left
-border-top-width border-top-style border-top-color border-right-width border-left-width border-left-style border-left-color
-left right top bottom direction writing-mode font-stretch overflow-wrap box-shadow user-select content float
+color display margin-top margin-right margin-bottom margin-left padding-top padding-right padding-bottom padding-left border-top-width border-top-style border-top-color border-right-width border-left-width border-left-style border-left-color left right top bottom direction writing-mode font-stretch overflow-wrap box-shadow user-select content float font-size font-weight font-style font-family list-style-type list-style-position text-align white-space-collapse text-wrap-mode clear unicode-bidi text-decoration-line margin-inline-start vertical-align

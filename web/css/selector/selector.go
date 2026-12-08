@@ -590,7 +590,7 @@ var knownPseudoClasses = map[string]bool{
 	"playing": true, "paused": true, "seeking": true, "buffering": true, "stalled": true,
 	"muted": true, "volume-locked": true, "picture-in-picture": true, "blank": true,
 	"current": true, "past": true, "future": true, "host": true, "host(": true,
-	"host-context(": true,
+	"host-context(": true, "heading": true, "heading(": true,
 }
 
 var knownPseudoElements = map[string]bool{
@@ -703,6 +703,18 @@ func (p *parser) pseudoClass(v css.Value) (Simple, error) {
 			return s, ErrSyntax
 		}
 		s.A, s.B = a, b
+	case "heading":
+		// :heading(<integer>#): heading levels.
+		if len(css.TrimWhitespace(args)) == 0 {
+			return s, ErrSyntax
+		}
+		for _, part := range css.SplitCommas(args) {
+			part = css.TrimWhitespace(part)
+			if len(part) != 1 || part[0].Type != css.Number || !part[0].Integer {
+				return s, ErrSyntax
+			}
+		}
+		s.Raw = args
 	case "lang", "dir", "state", "host", "host-context":
 		if len(args) == 0 {
 			return s, ErrSyntax

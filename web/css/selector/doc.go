@@ -15,7 +15,8 @@
 // (all operators, i and s flags), the four combinators, :is(), :where(),
 // :not() with selector lists, :has() with relative selectors,
 // :nth-child(An+B of S) and the other structural pseudo-classes, :lang()
-// with extended ranges, :dir(), :scope, "&", pseudo-elements, and the
+// with extended ranges, :dir(), :heading and :heading() (HTML heading
+// levels, with headingoffset), :scope, "&", pseudo-elements, and the
 // element-state pseudo-classes, which a [Context] or the element decides.
 // [Options] declare namespace prefixes, the parent selector for nested
 // rules, and extra pseudo-classes the caller wants to match itself.

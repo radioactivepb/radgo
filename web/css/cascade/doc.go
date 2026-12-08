@@ -42,8 +42,10 @@
 //	child := c.Style(childElement, cascade.Options{Parent: root})
 //	child.Value("color")
 //
-// For HTML documents, [DocumentSheets] collects a document's <style>
-// and <link> sheets and [Cascade.StyleDocument] styles every element.
+// For HTML documents, [UserAgentSheets] supplies the HTML Standard's
+// default styles (with the presentational hints CSS can express, and
+// the quirks mode sheet), [DocumentSheets] collects a document's <style>
+// and <link> sheets, and [Cascade.StyleDocument] styles every element.
 //
 // # Computed values
 //
@@ -59,8 +61,10 @@
 //
 // The tests compare computed styles with Chrome's getComputedStyle()
 // for scenarios covering each feature above (testdata/cases.txt,
-// regenerated with testdata/chrome.sh). An important revert-layer
-// follows the specification where Chrome differs.
+// regenerated with testdata/chrome.sh), including HTML elements styled
+// by [UserAgentSheets]. An important revert-layer follows the
+// specification where Chrome differs, and the default sheets follow the
+// HTML Standard where Chrome's own differ.
 //
 // Not implemented yet: @container, @scope and @starting-style rules
 // (they are reported by [Cascade.AtRules] but not applied), shadow DOM

@@ -420,3 +420,31 @@ x-a { @media screen { padding-left: 3px } }
 		t.Error("invalid or nested @property registered")
 	}
 }
+
+func TestUserAgentSheets(t *testing.T) {
+	c := New(nil)
+	c.Add(UserAgentSheets(true)...)
+	s := styleOf(t, c, `<!-- quirks --><style>.l { text-align: left }</style>
+<p id=c align=center>a</p><p id=l class=l align=center>b</p><form id=f></form><h2 id=h>h</h2>`, "c")
+	if v := val(s, "text-align"); v != "center" {
+		t.Errorf("align=center hint: %q", v)
+	}
+	if d := s.Declared("text-align"); d == nil || d.Source != FromHint || d.Specificity != (selector.Specificity{}) {
+		t.Errorf("hint declaration: %+v", d)
+	}
+	l := c.Style(s.Element().NextSibling(), Options{Parent: s.Parent()})
+	if v := val(l, "text-align"); v != "left" {
+		t.Errorf("author rule vs hint: %q", v)
+	}
+	f := c.Style(l.Element().NextSibling(), Options{Parent: s.Parent()})
+	if v := val(f, "margin-block-end"); v != "1em" {
+		t.Errorf("quirks form margin: %q", v)
+	}
+	h := c.Style(f.Element().NextSibling(), Options{Parent: s.Parent()})
+	if v := val(h, "font-size") + " " + val(h, "font-weight") + " " + val(h, "display"); v != "1.50em bold block" {
+		t.Errorf(":heading(2) rules: %q", v)
+	}
+	if n := len(UserAgentSheets(false)); n != 2 {
+		t.Errorf("%d sheets without quirks", n)
+	}
+}

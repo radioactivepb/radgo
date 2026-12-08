@@ -244,3 +244,31 @@ func FuzzParse(f *testing.F) {
 		l.QueryAll(doc)
 	})
 }
+
+func TestHeading(t *testing.T) {
+	doc := html.ParseString(`<h1 id=a></h1><section headingoffset=2><h2 id=b></h2><div headingreset headingoffset=1><h3 id=c></h3></div></section><h6 id=d headingoffset=5></h6><p id=e></p>`)
+	for sel, want := range map[string]string{
+		":heading":       "a b c d",
+		":heading(1)":    "a",
+		":heading(4)":    "b c",
+		":heading(4, 9)": "b c d",
+		"h6:heading(9)":  "d",
+	} {
+		var got []string
+		for _, n := range MustParse(sel).QueryAll(doc) {
+			id, _ := n.Attrib("id")
+			got = append(got, id)
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s matched %v, want %s", sel, got, want)
+		}
+	}
+	for _, bad := range []string{":heading()", ":heading(1.0)", ":heading(a)", ":heading(1 2)"} {
+		if _, err := Parse(bad, nil); err == nil {
+			t.Errorf("%s parsed", bad)
+		}
+	}
+	if s := MustParse(":heading(1, 2)").String(); s != ":heading(1, 2)" {
+		t.Errorf("serialized as %q", s)
+	}
+}

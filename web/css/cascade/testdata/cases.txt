@@ -281,3 +281,14 @@ x-a { color: green }
 #Bar { margin-left: 2px }
 </style>
 <x-a id=a class=Foo></x-a><x-b id=Bar></x-b>
+=== html defaults [ua]
+<div id=div><p id=p>t</p><h1 id=h1>a</h1><h2 id=h2>b</h2><h3 id=h3>c</h3><h6 id=h6>d</h6></div>
+<section><h1 id=sh1>e</h1></section>
+<ul id=ul><li id=li>x<ul id=ul2><li id=li2>y</li></ul></li></ul><ol id=ol type=a><li id=oli>z</li></ol>
+<b id=b>b<strong id=strong>s</strong></b><em id=em>e</em><code id=code>c</code><small id=small>s</small>
+<table id=table align=center><tr id=tr><td id=td>1</td><th id=th>2</th></tr></table>
+<p hidden id=hidden></p><span dir=rtl id=rtl>r</span><blockquote id=bq>q</blockquote><pre id=pre>p</pre>
+<br id=br clear=all><hr id=hr><a href=x id=a>l</a><dl><dd id=dd>d</dd></dl><fieldset id=fs></fieldset>
+=== html defaults with author styles [ua]
+<style>p { margin: 0 } h1 { font-weight: 300; margin-block: revert } .x { display: revert } li { list-style: revert-layer }</style>
+<p id=p>a</p><h1 id=h1>b</h1><div class=x id=x>c</div><ul><li id=li>d</li></ul>

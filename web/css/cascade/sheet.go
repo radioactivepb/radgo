@@ -51,6 +51,12 @@ type Sheet struct {
 	URL string
 	// Disabled sheets take no part in the cascade.
 	Disabled bool
+	// Hints makes the sheet's declarations presentational hints, like
+	// [Options.Hints]: author-level declarations with zero specificity
+	// that lose to every other author rule. Origin is then ignored. It
+	// suits hints that CSS selectors can express, such as the HTML
+	// Standard's ([UserAgentSheets]).
+	Hints bool
 }
 
 // NewSheet parses src as a style sheet of the given origin.

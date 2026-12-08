@@ -29,10 +29,13 @@ below. Tags only with Josh's yes.
 VoiceOver on the Mac when the Mac is back online, widget ideas under
 "Later".
 
-**Open reviewer findings** are in the "Reviewer notes" sections: about
-108 undocumented Measure/Arrange/Paint/Event methods in `widget`, design
-tokens are not clamped, `gfx/pdfcanvas` has no Example, a Wayland
-pointer leave during a drag gives PointerLeave with no button release.
+**Reviewer findings** (all four closed in the v0.2.2 hardening batch,
+2026-12-08): every exported function and method in `widget` is
+documented, with a test that keeps it so; design tokens are clamped
+(`Tokens.Clamped`, applied by `Theme.WithTokens`); `gfx/pdfcanvas` has
+an Example (it already existed); a Wayland pointer leave during a drag
+releases every held button first (`window.wlWindow.pointerLeft`, test
+`TestLeaveDuringDragReleases`, translation level, no compositor needed).
 
 **How to work here.** Push tested work to main, `git pull --rebase`
 first. Before a push: gofmt, `go vet` for linux amd64/arm64, darwin and
@@ -646,8 +649,8 @@ Open:
   highlighting in syntax.CodeBlocks meanwhile.
 - apps/notes builds for windows since 2026-12-08 (was: sys/portal has no windows
   file). Windows is out of scope for now; noted only.
-- gfx/pdfcanvas has no Example. widget still has about 108 undocumented
-  Measure/Arrange/Paint/Event methods for the docs pass.
+- (Closed 2026-12-08: gfx/pdfcanvas has an Example; the undocumented
+  widget methods now have doc comments and a test guards them.)
 
 ## Reviewer notes: step-1 milestone (2026-12-08 2:25 AM CST)
 
@@ -667,8 +670,7 @@ Open for the notes app:
   per update and 900 KB about 3 s. A live preview needs a debounce at
   least; reusing widgets for unchanged blocks (Source ranges make the
   diff cheap) is the real fix.
-- 105 exported methods in widget lack doc comments, nearly all
-  Measure/Arrange/Paint/Event implementations. Leave for the docs pass.
+- (Closed 2026-12-08: the missing widget doc comments were added.)
 
 ## Reviewer notes (round 2, stopped 2026-12-08 00:17 UTC)
 

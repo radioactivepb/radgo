@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"bytes"
+	"runtime"
 	"testing"
 )
 
@@ -59,5 +60,37 @@ func TestEncryptOversizedKeyLength(t *testing.T) {
 		if err == nil {
 			t.Logf("%s: opened", enc)
 		}
+	}
+}
+
+// The predictor row length colors*bpc*cols reaches 2^33: it wrapped on
+// 32-bit targets (a divide by zero or a negative make), and on 64-bit ones
+// sized two gigabyte buffers for a few bytes of data.
+func TestPredictHugeRow(t *testing.T) {
+	d := Dict{"Predictor": int64(15), "Colors": int64(32), "BitsPerComponent": int64(16), "Columns": int64(1 << 24)}
+	for _, pred := range []int64{2, 12, 15} {
+		d["Predictor"] = pred
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		out, err := predict([]byte{2, 1, 2, 3, 4, 5, 6, 7, 8}, d)
+		runtime.ReadMemStats(&after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(out) > 16 {
+			t.Errorf("predictor %d: %d bytes out of 9 in", pred, len(out))
+		}
+		if got := after.TotalAlloc - before.TotalAlloc; got > 64<<20 {
+			t.Errorf("predictor %d allocated %d MB", pred, got>>20)
+		}
+	}
+}
+
+// Rows that do fit still decode.
+func TestPredictPNGRows(t *testing.T) {
+	d := Dict{"Predictor": int64(12), "Columns": int64(3)}
+	out, err := predict([]byte{2, 1, 2, 3, 2, 1, 1, 1}, d)
+	if err != nil || !bytes.Equal(out, []byte{1, 2, 3, 2, 3, 4}) {
+		t.Errorf("got %v, %v", out, err)
 	}
 }

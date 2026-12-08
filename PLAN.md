@@ -11,7 +11,7 @@ Read this first when picking the project up, for example from a new
 account. Everything needed is in the two repos; nothing lives only in a
 chat.
 
-**Released.** `v0.1.0` at 240cd8e, requiring radlib-go `v0.2.0`. Linux
+**Released.** `v0.2.0` at 274638c on 2026-12-08, requiring radlib-go `v0.3.0` (adds the experimental Windows backend; notes in the Gitea release). Before it: `v0.1.0` at 240cd8e. Published tags never move: fixes after this go into v0.2.1 or v0.3.0. Linux
 (Wayland) is the verified platform. Experimental: the macOS backend
 (`platform/darwin`, Cocoa window code, NSAccessibility adapter), which
 has had little time on a real Mac.

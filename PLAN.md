@@ -31,7 +31,7 @@ ptys, Windows on real hardware, macOS unrun).
 
 | Branch | From | State |
 |---|---|---|
-| feat/cad | Print2CAD | merged 2026-12-08 (cad/drawing, cad/dxf, cad/dwg, cad/cleanup, font/outlinetext, all experimental); reviewer notes under "cad packages from Print2CAD". |
+| feat/cad | Print2CAD | merged 2026-12-08 (cad/drawing, cad/dxf, cad/cleanup, font/outlinetext, all experimental; cad/dwg was merged and then removed, see that section); reviewer notes under "cad packages from Print2CAD". |
 | feat/win32 | Windows backend thread | sys/win32 merged 2026-12-08 (experimental, run under Wine only). radui-go feat/windows builds on it. Mentor II Drive Software also planned a radui Windows backend: compare before either goes further. |
 | feat/scan | Print2CAD | text/ocr, work in progress (model not trained). Not ready. |
 | feat/serial, feat/dbus, feat/sixel, feat/unicode-width | | merged; can be deleted. |
@@ -1136,7 +1136,7 @@ Design notes for the workers, not fixed:
 ## cad packages from Print2CAD (2026-12-08, branch feat/cad)
 
 Print2CAD's coordinator moved its general code here: `cad/drawing`,
-`cad/dxf`, `cad/dwg`, `cad/cleanup` and `font/outlinetext`, all
+`cad/dxf`, `cad/cleanup` and `font/outlinetext`, all
 experimental. Decisions and gaps:
 
 - `drawing.Style`: zero Lineweight means the default weight; `Hairline`
@@ -1146,21 +1146,25 @@ experimental. Decisions and gaps:
   keeps model space LINE, CIRCLE, ARC, LWPOLYLINE, ELLIPSE, SPLINE, TEXT
   and polyline-loop HATCH, and skips the rest. Limits: entities, vertices,
   line length.
-- `dwg` writes R2000 only; reading DWG is not offered. The validating
-  reader stays in the tests: it indexes the file without the bounds checks
-  an exported reader on untrusted input would need.
+- **cad/dwg: removed 2026-12-08, to be rewritten.** The DWG writer and
+  its test reader were written from notes taken while reading LibreDWG's
+  GPL source, so they are not clean-room and were taken out of main
+  (the files remain in history before this commit; do not restore or
+  consult them). To do: cad/dwg — clean-room rewrite from the public ODA
+  spec by a session that has never seen LibreDWG; do not consult
+  LibreDWG. Print2CAD keeps its own writer meanwhile.
 - `cleanup`: work bounded by `ArcOptions.MaxArcSegments` (default 128),
   `DefaultMaxUnionEdges` (4000) and 64 ends per point in `Join`.
 - `outlinetext` imports `cad/drawing` for its point type. It bundles
   Liberation Sans Regular and Bold (SIL OFL 1.1, `fonts/OFL.txt`,
   approved by Josh). Without the text's font it reads 96% of words on the
   reference drawing (98% with Arial).
-- Not yet: AutoCAD opening the output in an automated test, DWG R2004+,
-  MTEXT, blocks and inserts in the reader.
+- Not yet: AutoCAD opening the output in an automated test, MTEXT,
+  blocks and inserts in the reader.
 
 Reviewer notes (2026-12-08 11:55 AM CST, merged to main): vet clean on
 linux amd64/386, darwin/arm64 and windows/amd64; FuzzRead and
-FuzzRecognize ran clean; `dxf.Read`, `dxf.Write` and `dwg.Write` held up
+FuzzRecognize ran clean; `dxf.Read` and `dxf.Write` held up
 on bomb-shaped files (huge declared counts, 8 MB lines, 300,000
 entities, non-finite numbers). Fixed at merge: `cleanup.MergeCollinear`
 was quadratic on NaN or infinite coordinates or tolerance
@@ -1172,5 +1176,3 @@ was quadratic on NaN or infinite coordinates or tolerance
   over an hour. Wanted before it leaves experimental: a work budget or a
   context, and a cheap reject of blobs that cannot be text before
   templates are rasterised (time is in place, bitmap.fill and dilate).
-- `cad/dwg` names LibreDWG (GPL) as a source of format knowledge in
-  bits.go. Josh should confirm no LibreDWG code or tables were copied.

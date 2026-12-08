@@ -261,7 +261,6 @@ ezdxf, but not yet by AutoCAD itself in an automated test.
 |---|---|---|
 | `cad/drawing` | Neutral 2D drawing model: lines, polylines with bulges, arcs, circles, ellipses, splines, text and solid hatches with layers, linetypes, text styles, AutoCAD colour indexes and lineweights. | ACI palette spot values from AutoCAD's table |
 | `cad/dxf` | ASCII DXF writer (R2000 to R2018) and reader for the same entities and tables, bounded for untrusted input. | ezdxf auditor (`DXF_EZDXF=1`), round trips through Read, fuzzed reader |
-| `cad/dwg` | Native DWG R2000 (AC1015) writer, no external CAD library. | A reader written from the ODA specification (tests), which also accepts AutoCAD-written R2000 files (`DWG_REFERENCE_DIR`) |
 | `cad/cleanup` | Turns raw vector paths into clean geometry: arcs and circles from flattened curves and Béziers, collinear and overlap merging, joining into chains, union of tiled fills, circle and ellipse fits. | One plotter PDF against its AutoCAD drawing (circles 101/101, lines 95%) |
 
 ### image

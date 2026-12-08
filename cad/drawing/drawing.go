@@ -3,8 +3,8 @@
 // hatches) with their layer, colour and line style, plus the layer,
 // linetype and text style tables they refer to.
 //
-// The model follows the conventions of DXF and DWG, so the writers in
-// cad/dxf and cad/dwg can store it without conversion: angles of arcs and
+// The model follows the conventions of DXF and DWG, so the writer in
+// cad/dxf can store it without conversion: angles of arcs and
 // text are in degrees counter-clockwise from +X, ellipse parameters are in
 // radians, polyline bulges are tan(sweep/4), and text alignment uses the
 // DXF TEXT group 72/73 values. Coordinates are in drawing units, which
@@ -25,7 +25,7 @@
 //
 // # Status
 //
-// Experimental: the model covers what cad/dxf and cad/dwg write; blocks,
+// Experimental: the model covers what cad/dxf writes; blocks,
 // inserts, MTEXT, dimensions and 3D entities are missing.
 package drawing
 

@@ -549,7 +549,6 @@ var (
 	wedgeMasks [blockSizes][2][wedgeTypes][]uint8
 )
 
-
 // initWedgeMasks is initialise_wedge_mask_table.
 func initWedgeMasks() {
 	const n = maskMasterSize

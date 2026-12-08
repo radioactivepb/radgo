@@ -117,7 +117,8 @@ type sysPort struct {
 
 	mu       sync.Mutex
 	closed   bool
-	purges   uint64 // ResetOutputBuffer calls so far, guarded by mu
+	purges   uint64     // seqlock count of output purges (odd: one running), guarded by mu
+	pmu      sync.Mutex // serialises output purges, so the count's odd/even holds
 	ops      sync.WaitGroup
 	tmo      time.Duration
 	tmoSet   bool
@@ -410,7 +411,7 @@ func (s *sysPort) write(b []byte) (int, error) {
 		runtime.KeepAlive(chunk) // the driver used chunk until wait returned
 		total += int(n)
 		if err != nil {
-			if errors.Is(err, ErrPortLost) && errors.Is(err, errorOperationAborted) && s.purgeCount() != purges {
+			if errors.Is(err, ErrPortLost) && errors.Is(err, errorOperationAborted) && purgedDuring(purges, s.purgeCount()) {
 				err = errWritePurged // ResetOutputBuffer, not a lost port
 			}
 			return total, err
@@ -464,13 +465,22 @@ func (s *sysPort) flush(in, out bool) error {
 	if out {
 		f |= purgeTxClear | purgeTxAbort
 		// PURGE_TXABORT ends a Write in progress with
-		// ERROR_OPERATION_ABORTED; counting purges lets write tell that
-		// from an abort by a driver that lost the device.
-		s.mu.Lock()
-		s.purges++
-		s.mu.Unlock()
+		// ERROR_OPERATION_ABORTED. The count goes up before and after the
+		// purge (odd while it runs; see purgedDuring), so write can tell
+		// that abort from one by a driver that lost the device, even when
+		// the Write began between the first bump and PurgeComm.
+		s.pmu.Lock()
+		defer s.pmu.Unlock()
+		s.bumpPurges()
+		defer s.bumpPurges()
 	}
 	return call(procPurgeComm, uintptr(s.h), f)
+}
+
+func (s *sysPort) bumpPurges() {
+	s.mu.Lock()
+	s.purges++
+	s.mu.Unlock()
 }
 
 // errWritePurged is what a Write returns when ResetOutputBuffer, on

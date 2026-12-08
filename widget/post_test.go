@@ -4,6 +4,7 @@ import (
 	"sync"
 	"testing"
 
+	"git.radon.win/radon/radui-go/a11y"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/window"
 )
@@ -69,5 +70,19 @@ func TestPrompt(t *testing.T) {
 	press(r, window.KeyEscape, 0)
 	if ok || got != "keep" {
 		t.Fatalf("cancel gave %q %v", got, ok)
+	}
+}
+
+func TestTreeRowLabelAndAccessName(t *testing.T) {
+	tr := NewTree([]string{"a"}, func(string) []string { return nil }, func(n string) string { return "row " + n })
+	tr.SetLabel("Files")
+	r, _ := newTestRoot(t, 200, 200, tr)
+	tree := r.AccessTree("t")
+	if find(tree, a11y.RoleTree, "Files") == nil || find(tree, a11y.RoleTreeItem, "row a") == nil {
+		t.Fatalf("names:\n%s", dump(tree))
+	}
+	tr.Label = func(n string) string { return "old " + n } // deprecated field still wins
+	if tr.rowLabel("a") != "old a" {
+		t.Error("deprecated Label ignored")
 	}
 }

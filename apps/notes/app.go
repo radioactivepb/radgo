@@ -106,7 +106,7 @@ func (a *App) build() {
 		}
 	}
 	a.sidebarTree.ContextMenu = a.treeMenu
-	a.sidebarTree.WidgetBase().Label = "Notes" // Tree.Label is the row label function
+	a.sidebarTree.SetLabel("Notes")
 
 	a.results = widget.NewList(0, func(i int) string { return a.hits[i].Title })
 	a.results.RowHeight = 48

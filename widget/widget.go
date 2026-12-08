@@ -101,6 +101,15 @@ func (b *Base) Self() Widget { return b.self }
 // Parent returns the parent widget, or nil.
 func (b *Base) Parent() Widget { return b.parent }
 
+// SetLabel sets Label, the widget's accessible name. It reaches the
+// field on widgets that have a field of the same name of their own.
+func (b *Base) SetLabel(s string) {
+	if s != b.Label {
+		b.Label = s
+		b.accessChanged()
+	}
+}
+
 // Root returns the Root the widget is attached to, or nil.
 func (b *Base) Root() *Root { return b.root }
 

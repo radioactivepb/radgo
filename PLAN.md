@@ -338,8 +338,8 @@ Widgets (cloud thread), in order:
   search, AppImage/Flatpak, scroll sync between editor and preview (needs
   a TextArea scroll/caret callback), PDF export. Library fixes it drove:
   Root.Post, Replace, Tree.Icon/SelectNode, Root.Prompt, dialog focus
-  return, gfx pointer paints. Open snags: Tree.Label (row label func)
-  hides Base.Label; on macOS sys/tray needs tray.Poll called from
+  return, gfx pointer paints. Tree.Label (hid Base.Label) is now
+  deprecated for Tree.RowLabel, with Base.SetLabel. Open snag: on macOS sys/tray needs tray.Poll called from
   widget.Run (not wired yet, for the Mac thread).
 - [ ] GPU renderer behind `gfx.Canvas` (after the app).
 
@@ -348,6 +348,14 @@ radlib-go plans to move gfx's rasterizer core into a radlib package
 it; the document-formats thread will message this thread.
 
 Mac thread:
+
+0. (Logged 2026-12-08 for when the test Mac is back.) sys/tray on macOS
+   runs its callbacks from tray.Poll, which the event loop must call on
+   the main thread; widget.Run does not call it yet, so a tray menu in
+   apps/notes does nothing on macOS. Wire it in (a hook in widget.Run or
+   window.App's darwin poll, without radui importing sys/tray on other
+   platforms) and check the notes app's tray, notifications (needs the
+   .app bundle from apps/notes/pack) and single-instance handoff there.
 
 1. Accessibility on macOS (NSAccessibility): NSAccessibilityElement
    objects built from the `a11y.Tree`, with actions recorded through

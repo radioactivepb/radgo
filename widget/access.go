@@ -633,8 +633,8 @@ func (l *List) AccessRequest(key int, r a11y.Request) bool {
 func (t *Tree[N]) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTree
 	t.accessRows(c, a11y.RoleTreeItem, func(i int) string {
-		if i < len(t.flat) && t.Label != nil {
-			return t.Label(t.flat[i].node)
+		if i < len(t.flat) {
+			return t.rowLabel(t.flat[i].node)
 		}
 		return ""
 	}, func(i int, n *a11y.Node) {

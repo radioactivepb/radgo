@@ -17,10 +17,15 @@ type Tree[N comparable] struct {
 	List
 	roots []N
 	// Children returns a node's children; HasChildren, if set, answers
-	// without building them (for lazy loading). Label names a node.
+	// without building them (for lazy loading). RowLabel names a node.
 	Children    func(N) []N
 	HasChildren func(N) bool
-	Label       func(N) string
+	RowLabel    func(N) string
+	// Label names a node, like RowLabel, and wins when set.
+	//
+	// Deprecated: use RowLabel. This field hides Base.Label, the tree's
+	// own accessible name (reach that with SetLabel or WidgetBase().Label).
+	Label func(N) string
 	// OnExpand is called when a node is expanded or collapsed.
 	OnExpand func(n N, expanded bool)
 	// Icon, if set, returns the icon drawn before a node's label (nil
@@ -41,7 +46,7 @@ type treeRow[N comparable] struct {
 
 // NewTree returns a tree with the given top-level nodes.
 func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string) *Tree[N] {
-	t := &Tree[N]{roots: roots, Children: children, Label: label, expanded: map[N]bool{}, indent: 18}
+	t := &Tree[N]{roots: roots, Children: children, RowLabel: label, expanded: map[N]bool{}, indent: 18}
 	l := NewList(0, nil)
 	t.List = *l
 	t.List.s.owner = &t.Base
@@ -49,6 +54,17 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	t.PaintRow = t.paintRow
 	t.flatten()
 	return t
+}
+
+// rowLabel names a node by Label (deprecated) or RowLabel.
+func (t *Tree[N]) rowLabel(n N) string {
+	switch {
+	case t.Label != nil:
+		return t.Label(n)
+	case t.RowLabel != nil:
+		return t.RowLabel(n)
+	}
+	return ""
 }
 
 // SelectNode selects n alone and scrolls it into view, reporting
@@ -182,7 +198,7 @@ func (t *Tree[N]) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 			x += is + 6
 		}
 	}
-	lay := th.Body().Layout(t.Label(row.node), text.Options{MaxWidth: max(1, r.W-x-4), Truncate: true})
+	lay := th.Body().Layout(t.rowLabel(row.node), text.Options{MaxWidth: max(1, r.W-x-4), Truncate: true})
 	p.DrawLayout(lay, r.X+x, r.Y+(r.H-lay.Height)/2, col)
 }
 

@@ -12,6 +12,12 @@
 //	// ... authorization code flow with a nonce, then:
 //	idt, err := p.Verifier(clientID).Verify(ctx, tok.IDToken)
 //	err = idt.CheckNonce(nonce)
+//
+// # Status
+//
+// Experimental: checked with the OIDC Core at_hash/c_hash examples and an
+// in-repo fake provider only, not yet against real providers or the
+// OpenID conformance suite. The API may still change.
 package oidc
 
 import (

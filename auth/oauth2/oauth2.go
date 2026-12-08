@@ -13,6 +13,12 @@
 //	cfg := &oauth2.Config{ClientID: "...", AuthURL: "...", TokenURL: "...", Scopes: []string{"openid"}}
 //	tok, err := cfg.AuthorizeLoopback(ctx, func(url string) error { return openBrowser(url) })
 //	client := cfg.Client(ctx, tok)
+//
+// # Status
+//
+// Experimental: tested against an in-repo fake authorization server only,
+// not yet against real providers (Google, Microsoft, GitHub, Keycloak).
+// The API may still change.
 package oauth2
 
 import (

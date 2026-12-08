@@ -92,8 +92,8 @@ types come from the standard library; these packages add the protocols.
 |---|---|
 | `auth/jose` | JSON Web Keys and Key Sets (thumbprints, x5c checks), JSON Web Signature (compact, JSON, detached, unencoded payloads) and JSON Web Encryption (RSA-OAEP, AES key wrap, AES-GCM key wrap, ECDH-ES on P-256/384/521 and X25519, PBES2, dir; AES-CBC-HMAC and AES-GCM content, DEFLATE). Verifiers must name the accepted algorithms; keys only work with algorithms of their type. |
 | `auth/jwt` | JSON Web Tokens (RFC 7519) with the RFC 8725 practices: struct claims with an embedded `jwt.Claims`, a `Parser` that checks issuer, audience, subject, `typ`, expiry, not-before and age with a leeway, and nested signed-then-encrypted tokens. |
-| `auth/oauth2` | OAuth 2.0 client: authorization code with PKCE, refresh (thread-safe, with rotation callback), client credentials, the device grant for TVs and CLIs, a loopback redirect listener and one-call `AuthorizeLoopback` for desktop apps, revocation, introspection, server metadata. `Client` returns an `*http.Client` that adds and refreshes tokens. |
-| `auth/oidc` | OpenID Connect relying party: discovery, a JWKS cache that follows key rotation (and rate-limits refetches), ID token checks (nonce, at_hash/c_hash, azp, max_age), UserInfo and logout URLs. |
+| `auth/oauth2` | **Experimental.** OAuth 2.0 client: authorization code with PKCE, refresh (thread-safe, with rotation callback), client credentials, the device grant for TVs and CLIs, a loopback redirect listener and one-call `AuthorizeLoopback` for desktop apps, revocation, introspection, server metadata. `Client` returns an `*http.Client` that adds and refreshes tokens. |
+| `auth/oidc` | **Experimental.** OpenID Connect relying party: discovery, a JWKS cache that follows key rotation (and rate-limits refetches), ID token checks (nonce, at_hash/c_hash, azp, max_age), UserInfo and logout URLs. |
 | `auth/webauthn` | WebAuthn Level 3 relying party for passkeys and security keys: options and responses in the browser's JSON form, attestation formats none, packed, fido-u2f, apple, android-key and tpm, optional attestation roots, sign-count clone detection, backup flags. |
 
 ### net
@@ -268,7 +268,7 @@ containers or into the codecs works the same for every format.
 |---|---|
 | `media` | Shared types: `Track`, `Packet`, codec names, the `Demuxer`/`Muxer`/`Seeker` interfaces, tick and `time.Duration` conversion. |
 | `auth/jose`, `auth/jwt` | Every RFC 7520 (JOSE cookbook) example, reproduced byte for byte where the output is deterministic and verified or decrypted otherwise; 216 algorithm and key pairs against jwcrypto 1.6.3 in both directions (`JOSE_PY` runs the reverse check); the RFC 7519 example token. Fuzzed. |
-| `auth/oidc`, `auth/oauth2` | The OIDC Core `at_hash`/`c_hash` examples; a fake provider covering discovery, key rotation, forged `kid` rate limiting, PKCE, the device grant, loopback redirects, refresh and revocation. |
+| `auth/oidc`, `auth/oauth2` | The OIDC Core `at_hash`/`c_hash` examples; a fake provider covering discovery, key rotation, forged `kid` rate limiting, PKCE, the device grant, loopback redirects, refresh and revocation. No real-provider interop yet. |
 | `auth/webauthn` | Every test vector in WebAuthn Level 3 section 16 (none, packed self and x5c, fido-u2f, apple, android-key, tpm; Ed448 is reported unsupported), plus registration and login through a software authenticator, including clone detection. Fuzzed. |
 | `encoding/cbor` | RFC 8949 appendix A (encoding, decoding and diagnostic notation), with RFC 8949 well-formedness rules; round-trip fuzzing. |
 | `crypto/cose` | The cose-wg Sign1 examples, including the sign-pass and sign-fail sets. |

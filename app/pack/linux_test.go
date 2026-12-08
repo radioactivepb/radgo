@@ -9,11 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/encoding/desktopentry"
 	"git.radon.win/radon/radlib-go/sys/assoc"
 )
 
@@ -239,5 +241,56 @@ func TestMetainfoOptional(t *testing.T) {
 	m = string(a.Metainfo("bare"))
 	if !strings.Contains(m, `<screenshot type="default">`) || strings.Count(m, "<screenshot") != 3 {
 		t.Errorf("screenshots:\n%s", m)
+	}
+}
+
+// TestDesktopEntryPercent checks that a percent sign in the installed
+// path is not read as a field code when the entry is launched.
+func TestDesktopEntryPercent(t *testing.T) {
+	a := &App{ID: "org.example.Notes", Name: "Notes", Types: assoc.Types{Schemes: []string{"notes"}}}
+	e := a.DesktopEntry("/opt/50%f off/notes")
+	f, _ := desktopentry.ParseBytes(e.File().Bytes())
+	got, err := desktopentry.Expand(f.Entry().Exec, []string{"notes:x"}, "", "", "")
+	if want := []string{"/opt/50%f off/notes", "notes:x"}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("Exec %q expands to %q, %v; want %q", e.Exec, got, err, want)
+	}
+}
+
+// TestRuntimeBadSection checks that a runtime whose .upd_info section
+// lies outside the file is refused, not a panic.
+func TestRuntimeBadSection(t *testing.T) {
+	dir := t.TempDir()
+	rt := fakeRuntime(t, dir)
+	b, _ := os.ReadFile(rt)
+	shoff := binary.LittleEndian.Uint64(b[0x28:])
+	for _, off := range []uint64{1 << 40, uint64(len(b)) - 8, 1<<64 - 16} {
+		binary.LittleEndian.PutUint64(b[shoff+64+24:], off)
+		os.WriteFile(rt, b, 0o644)
+		if _, err := runtimeBytes(rt, "update"); err == nil {
+			t.Errorf(".upd_info at %#x accepted", off)
+		}
+	}
+}
+
+// TestCheckNames checks that IDs and names that would put files outside
+// the package (or are not reverse-DNS IDs) are refused.
+func TestCheckNames(t *testing.T) {
+	for _, id := range []string{"../../evil", "org/example", `org\example`, "org..example", ".org.example", "org.example.", "org.exa mple", "org.ex\x00"} {
+		a := &App{ID: id, Name: "Notes", Executable: "notes"}
+		if err := a.check(); err == nil {
+			t.Errorf("ID %q accepted", id)
+		}
+	}
+	for _, name := range []string{`..\..\evil`, "a/b", "a\x00"} {
+		a := &App{ID: "org.example.Notes", Name: name, Executable: "notes"}
+		if err := a.check(); err == nil {
+			t.Errorf("Name %q accepted", name)
+		}
+	}
+	for _, id := range []string{"org.example.Notes", "org.example.my-app", "org.example.App_2", "com.example"} {
+		a := &App{ID: id, Name: "My Notes", Executable: "notes"}
+		if err := a.check(); err != nil {
+			t.Errorf("ID %q: %v", id, err)
+		}
 	}
 }

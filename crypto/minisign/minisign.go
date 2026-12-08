@@ -168,7 +168,13 @@ func (k *PrivateKey) Marshal(password []byte) ([]byte, error) {
 }
 
 // ParsePrivateKey reads a secret key file. password is needed only if the
-// key is encrypted.
+// key is encrypted. A wrong password, a corrupt key or one whose public
+// half does not match its seed gives ErrPassword.
+//
+// Decrypting runs scrypt with the cost the file names: minisign's own
+// keys take 1 GiB of memory and a few seconds, and a file asking for
+// more than 1 GiB or 16 times the time is refused. Parse only key files
+// you trust that far.
 func ParsePrivateKey(data, password []byte) (*PrivateKey, error) {
 	var line string
 	for _, l := range strings.Split(string(data), "\n") {
@@ -205,6 +211,15 @@ func ParsePrivateKey(data, password []byte) (*PrivateKey, error) {
 	// minisign -W leaves the checksum of an unencrypted key zero.
 	zero := kdf == [2]byte{} && bytes.Equal(sec[72:], make([]byte, 32))
 	if !zero && subtle.ConstantTimeCompare(chk[:], sec[72:]) != 1 {
+		return nil, ErrPassword
+	}
+	// The stored public half must be the seed's: Ed25519 signs with it,
+	// so a wrong one makes signatures nobody can verify, and two
+	// signatures of one message under different public halves reveal
+	// the secret scalar. An unencrypted key with a zero checksum is not
+	// otherwise checked.
+	pub := ed25519.NewKeyFromSeed(k.Key.Seed()).Public().(ed25519.PublicKey)
+	if subtle.ConstantTimeCompare(pub, k.Key[32:]) != 1 {
 		return nil, ErrPassword
 	}
 	return k, nil

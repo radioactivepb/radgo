@@ -371,8 +371,10 @@ func TestDecoderShort(t *testing.T) {
 			t.Errorf("%s on no data: no error", name)
 		}
 	}
-	// A string whose length runs past the data, or lacks its NUL.
-	for _, b := range [][]byte{{5, 0, 0, 0, 'a', 'b'}, {2, 0, 0, 0, 'a', 'b'}, {0xff, 0xff, 0xff, 0xff, 'a', 0}} {
+	// A string whose length runs past the data, or lacks its NUL. Lengths
+	// near 2^31 overflowed int on 32-bit platforms and panicked.
+	for _, b := range [][]byte{{5, 0, 0, 0, 'a', 'b'}, {2, 0, 0, 0, 'a', 'b'}, {0xff, 0xff, 0xff, 0xff, 'a', 0},
+		{0xff, 0xff, 0xff, 0x7f, 'a', 0}, {0xfc, 0xff, 0xff, 0x7f, 'a', 0}} {
 		d := &Decoder{b: b, bo: binary.LittleEndian}
 		if s := d.Str(); s != "" || d.Err == nil {
 			t.Errorf("% x: read %q, err %v", b, s, d.Err)
@@ -456,4 +458,25 @@ func TestMsgLayout(t *testing.T) {
 	if want := []byte{9, 0, 0, 0, 0, 0, 0, 0}; !bytes.Equal(e.b, want) {
 		t.Errorf("empty array % x, want % x", e.b, want)
 	}
+}
+
+// FuzzRead reads hostile messages, headers included, and decodes their
+// bodies: nothing may panic, and a message's values must fit its size.
+func FuzzRead(f *testing.F) {
+	fields := []byte{5, 1, 'u', 0, 0, 0, 0, 9}
+	fields = append(fields, 7, 1, 's', 0, 0, 0, 0, 4, ':', '1', '.', '5', 0)
+	f.Add(message(binary.BigEndian, MethodReturn, 77, fields, []byte{0, 0, 0, 2, 'h', 'i', 0}))
+	f.Add(message(binary.LittleEndian, Signal, 1, []byte{8, 1, 'g', 0, 5, 'a', '{', 's', 'v', '}', 0}, []byte{0, 0, 0, 0, 0, 0, 0, 0}))
+	f.Add(message(binary.LittleEndian, Signal, 1, []byte{8, 1, 'g', 0, 2, 'a', 'v', 0}, []byte{4, 0, 0, 0, 1, 'y', 0, 7}))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		c := &Conn{r: bufio.NewReader(bytes.NewReader(b)), fds: &fdQueue{}}
+		for {
+			m, err := c.Read()
+			if err != nil {
+				return
+			}
+			m.Values()
+			m.Decoder().Str()
+		}
+	})
 }

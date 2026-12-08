@@ -182,10 +182,32 @@ func (m *Message) Values() ([]any, error) {
 	return out, nil
 }
 
+// errComplex reports data that decodes to far more values than its
+// size can legitimately hold.
+var errComplex = errors.New("dbus: message decodes to too many values")
+
+// charge counts one decoded value. Every value takes at least one byte
+// of data except a struct that starts another struct, so a message of
+// structs nested 32 deep around one byte decoded 1 MB into 4 million Go
+// values (340 MB). Two values per byte, plus a little for short
+// messages, is more than any message built from real data needs (an
+// array of eight-byte structs of bytes uses 1.125).
+func (d *Decoder) charge() error {
+	d.nodes++
+	if d.nodes > 2*len(d.b)+256 {
+		d.fail()
+		return errComplex
+	}
+	return nil
+}
+
 // value reads a value of the (already validated) complete type sig.
 func (d *Decoder) value(sig string, depth int) (any, error) {
 	if depth > maxDepth {
 		return nil, errors.New("dbus: value nested too deep")
+	}
+	if err := d.charge(); err != nil {
+		return nil, err
 	}
 	switch sig[0] {
 	case 'y':
@@ -248,17 +270,19 @@ func (d *Decoder) value(sig string, depth int) (any, error) {
 		return out, nil
 	}
 	// An array.
-	n := int(d.U32())
+	n := d.U32()
 	elem := sig[1:]
 	d.align(alignOf(elem[0]))
 	if d.Err != nil {
 		return nil, d.Err
 	}
-	if n > 1<<26 || d.pos+n > len(d.b) {
+	// Compared unsigned: on 32-bit platforms int(n) is negative for a
+	// length of 2^31 or more.
+	if n > 1<<26 || uint64(n) > uint64(len(d.b)-d.pos) {
 		d.fail()
 		return nil, d.Err
 	}
-	end := d.pos + n
+	end := d.pos + int(n)
 	switch elem {
 	case "y":
 		b := slices.Clone(d.b[d.pos:end])

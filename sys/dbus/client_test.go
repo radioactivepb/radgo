@@ -194,3 +194,159 @@ func TestClientFiles(t *testing.T) {
 		t.Errorf("wrote %q", b)
 	}
 }
+
+// TestReplySpoof checks that a reply from a peer other than the one
+// called is not taken as the answer: another connection on the bus may
+// send a method return with any reply serial.
+func TestReplySpoof(t *testing.T) {
+	startBus(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	srv, cli := client(t), client(t)
+	release := make(chan struct{})
+	srv.Export("/slow", "test.Slow", &Interface{Methods: map[string]Method{
+		"Wait": {Out: "s", Call: func(*Message, []any) ([]any, error) {
+			<-release
+			return []any{"genuine"}, nil
+		}},
+	}})
+	attacker := dial(t)
+	go attacker.Drain()
+	// Calls to well-known names are not checked (see Call).
+	for _, dest := range []string{srv.Name(), "org.freedesktop.DBus"} {
+		t.Run(dest, func(t *testing.T) {
+			done := make(chan []any, 1)
+			go func() {
+				var vs []any
+				var err error
+				if dest == "org.freedesktop.DBus" {
+					// The bus answers at once, so spoof before it can: a
+					// call it never answers is enough to test matching.
+					vs, err = cli.Call(ctx, dest, "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", "s", srv.Name())
+				} else {
+					vs, err = cli.Call(ctx, dest, "/slow", "test.Slow", "Wait", "")
+				}
+				if err != nil {
+					t.Error(err)
+				}
+				done <- vs
+			}()
+			// Guess the serial: the Client's calls so far are few.
+			for s := uint32(1); s < 64; s++ {
+				attacker.ReplyValues(&Message{Serial: s, Sender: cli.Name()}, "s", "spoofed")
+			}
+			time.Sleep(100 * time.Millisecond)
+			if dest != "org.freedesktop.DBus" {
+				release <- struct{}{}
+			}
+			select {
+			case vs := <-done:
+				if len(vs) == 1 && vs[0] == "spoofed" {
+					t.Fatalf("reply from %s accepted for a call to %s", attacker.Name, dest)
+				}
+			case <-ctx.Done():
+				t.Fatal("no reply")
+			}
+		})
+	}
+}
+
+// TestDroppedFilesClosed checks that descriptors sent with messages the
+// Client does not hand to anyone are closed, so a peer cannot use up the
+// process's descriptors.
+func TestDroppedFilesClosed(t *testing.T) {
+	if _, err := os.Stat("/proc/self/fd"); err != nil {
+		t.Skip("no /proc/self/fd")
+	}
+	startBus(t)
+	cli := client(t)
+	if !cli.Conn().CanPassFiles() {
+		t.Skip("bus refuses file descriptors")
+	}
+	cli.Export("/obj", "test.Obj", &Interface{Methods: map[string]Method{"Take": {In: "h", Call: func(_ *Message, a []any) ([]any, error) {
+		a[0].(*os.File).Close()
+		return nil, nil
+	}}}})
+	peer := dial(t)
+	open := func() int {
+		des, _ := os.ReadDir("/proc/self/fd")
+		return len(des)
+	}
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	// Let the connections settle, then count.
+	ping := func() {
+		s, err := peer.CallValues(cli.Name(), "/", "org.freedesktop.DBus.Peer", "Ping", "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		readUntil(t, peer, "Ping reply", func(m *Message) bool { return m.ReplySerial == s })
+	}
+	ping()
+	before := open()
+	for i := 0; i < 20; i++ {
+		// Unknown object, unknown method, wrong signature, a Peer method,
+		// Properties, and a reply nobody waits for.
+		peer.CallValues(cli.Name(), "/nope", "test.Obj", "Take", "h", false, f)
+		peer.CallValues(cli.Name(), "/obj", "test.Obj", "Nope", "h", false, f)
+		peer.CallValues(cli.Name(), "/obj", "test.Obj", "Take", "hh", false, f, f)
+		peer.CallValues(cli.Name(), "/obj", "org.freedesktop.DBus.Peer", "Ping", "h", false, f)
+		peer.CallValues(cli.Name(), "/obj", "org.freedesktop.DBus.Properties", "GetAll", "sh", false, "test.Obj", f)
+		peer.ReplyValues(&Message{Serial: 1000 + uint32(i), Sender: cli.Name()}, "h", f)
+		peer.CallValues(cli.Name(), "/obj", "test.Obj", "Take", "h", false, f) // handled: closed by the handler
+	}
+	ping()
+	if after := open(); after > before+2 {
+		t.Fatalf("%d descriptors open before, %d after", before, after)
+	}
+}
+
+// TestQueueBounded checks that calls arriving faster than a handler
+// serves them are refused past maxQueued instead of piling up in memory.
+func TestQueueBounded(t *testing.T) {
+	// Restored after the Client's cleanup, which runs first.
+	old := maxQueued
+	t.Cleanup(func() { maxQueued = old })
+	maxQueued = 1 << 20
+	startBus(t)
+	cli := client(t)
+	release := make(chan struct{})
+	var served atomic.Int32
+	cli.Export("/obj", "test.Obj", &Interface{Methods: map[string]Method{"Eat": {In: "ay", Call: func(*Message, []any) ([]any, error) {
+		<-release
+		served.Add(1)
+		return nil, nil
+	}}}})
+	peer := dial(t)
+	big := make([]byte, 200<<10)
+	const n = 20
+	serials := map[uint32]bool{}
+	for i := 0; i < n; i++ {
+		s, err := peer.CallValues(cli.Name(), "/obj", "test.Obj", "Eat", "ay", false, big)
+		if err != nil {
+			t.Fatal(err)
+		}
+		serials[s] = true
+	}
+	limited := 0
+	readUntil(t, peer, "LimitsExceeded errors", func(m *Message) bool {
+		if serials[m.ReplySerial] && m.Type == Error && m.ErrorName == ErrNameLimitsExceeded {
+			limited++
+		}
+		return limited >= n-5
+	})
+	close(release)
+	ok := 0
+	readUntil(t, peer, "replies", func(m *Message) bool {
+		if serials[m.ReplySerial] && m.Type == MethodReturn {
+			ok++
+		}
+		return ok+limited == n
+	})
+	if ok == 0 || ok > 5 {
+		t.Fatalf("%d calls served, %d refused", ok, limited)
+	}
+}

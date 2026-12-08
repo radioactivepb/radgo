@@ -41,7 +41,7 @@ func Enable(ctx context.Context, a App) error {
 		name = a.ID
 	}
 	e := desktopentry.Entry{
-		Name: name, Icon: a.Icon, Exec: desktopentry.QuoteExec(cmd),
+		Name: name, Icon: a.Icon, Exec: desktopentry.QuoteArgs(cmd),
 		Extra: map[string]string{"X-GNOME-Autostart-enabled": "true"},
 	}
 	path := userPath(a.ID)

@@ -189,6 +189,7 @@ panicking and is checked against the reference implementation named in
 | `doc/docx` | Word documents. Reader: paragraphs and tables with formatting resolved through styles, headings, lists (level, kind, start number), hyperlinks and HYPERLINK fields, images, merged cells, footnotes and endnotes, drop caps, symbol fonts, tracked changes, document properties. Writer: headings with bookmarks, lists, character formatting, links, images, tables, notes, page breaks, page size. `Document.Text`, `Document.Markdown` and `FromMarkdown` convert to and from text and Markdown. |
 | `doc/epub` | E-books, EPUB 2 and 3. Reader: metadata (title, authors with roles, language, identifier, dates, subjects, cover), manifest, spine with reading direction, table of contents from the navigation document or NCX, text extraction from XHTML chapters, obfuscated fonts. Writer: EPUB 3 with an NCX for EPUB 2 readers, chapters from XHTML or Markdown, nested table of contents, cover, images and other files. |
 | `doc/odf` | OpenDocument text and spreadsheets (.odt, .ods, templates, flat .fodt/.fods). Text documents are read into `doc/docx`'s model (headings, formatting through styles, nested and numbered lists, links, tables with merged cells, images, footnotes and endnotes, sections, properties), so they convert to text, Markdown or DOCX. Spreadsheets give each cell's displayed text, typed value (numbers, dates, durations, booleans, currency) and formula, merged ranges and hidden sheets, with a cell budget against repeat-count bombs. |
+| `doc/rtf` | Rich Text Format reader into `doc/docx`'s model (so RTF converts to text, Markdown or DOCX): character formatting, headings from styles and outline levels, Word 97+ and Word 95/WordPad lists, tables with merged cells, hyperlinks, PNG/JPEG/EMF/WMF pictures, footnotes and endnotes, document info, and text in every Windows, DOS and East Asian code page RTF uses plus `\u` escapes. Tracked deletions and hidden text are left out. |
 
 ### encoding
 
@@ -204,6 +205,7 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `doc/docx` | Reader compared with pandoc 3.1 on 50 documents (pandoc's test suite and Apache POI's): every word agrees except image alt texts, which pandoc leaves out (`TestCorpusPandoc`, `DOCX_CORPUS`); Markdown goldens for four POI files match pandoc's lists, numbering restarts and notes. Written files read back here and load in python-docx, pandoc and LibreOffice (rendered to PDF and looked at). Markdown → DOCX → Markdown is stable. Fuzzed: whole files and Markdown input. |
 | `doc/epub` | Text compared with pandoc 3.1's on 16 IDPF EPUB 3 samples and pandoc-made EPUB 2/3 books: all of pandoc's words in 15 of the 18; the other three differ where pandoc keeps ruby readings, renders MathML as TeX or turns note references into footnotes. Written books read back here, in pandoc and in EbookLib, and every XML part passes xmllint. Fuzzed. |
 | `doc/odf` | Text agrees with `pandoc -f odt` on every word of 50 documents (the doc/docx corpus converted by LibreOffice 24.2; our reader also keeps tables of contents, which pandoc drops). Cells agree with LibreOffice's CSV export on all 58,038 cells of 13 spreadsheets (Apache POI files converted to ODS). A Markdown → DOCX → ODT/FODT round trip gives the same Markdown back. Fuzzed, plus repeat-count bomb tests. |
+| `doc/rtf` | Words compared with LibreOffice 24.2's text export: 10,029 of 10,137 on 50 RTF files (the doc/docx corpus converted by LibreOffice) and 1,579 of 1,582 on 21 Word-made Apache Tika test files. The rest are list labels and note numbers LibreOffice prints, deleted tracked changes it shows, soft hyphens, and nested-table text it drops. pandoc 3.1 agrees less (it mis-decodes code pages and drops field results). Markdown goldens, fuzzed, deep-nesting and many-run tests. |
 | `encoding/cbor` | CBOR (RFC 8949): deterministic encoding, `cbor` struct tags with `keyasint` and `toarray`, tags, bignums, times, `RawMessage`, indefinite-length input, a streaming `Decoder` and diagnostic notation. Strict by default: duplicate keys, invalid UTF-8 and deep nesting are rejected. |
 | `encoding/toml` | TOML 1.1 and 1.0: `Parse` to maps, `Unmarshal` into structs (`toml` tags, embedded structs, `TextUnmarshaler`, `time.Duration`), `Marshal` back. Local dates and times have their own types. |
 | `encoding/ini` | INI files with Python `configparser` semantics: `[sections]`, `key = value` or `key: value`, continuation lines by indentation, comments, optional inline comments, quoted values, strict mode, bare keys. `Parse` to a `File` that keeps order and line numbers, `Unmarshal` into structs and maps (`ini` tags, repeated keys into slices), `Marshal` back. |
@@ -639,6 +641,13 @@ fmt.Print(d.Markdown(nil))
 
 ss, err := odf.ReadSpreadsheetFile("budget.ods", nil)
 rows := ss.Sheets[0].Strings() // as displayed
+```
+
+### RTF
+
+```go
+d, err := rtf.ReadFile("letter.rtf", nil) // a *docx.Document
+fmt.Print(d.Markdown(nil))                 // or d.Text(), d.Write(f)
 ```
 
 ### Word documents

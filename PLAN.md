@@ -434,8 +434,10 @@ and footers, comments, text boxes, equations as text, styles from a
 template document on write. image/qr done (encoder, decoder; possible
 later: a sampler that follows the timing patterns for lens-distorted
 photos, several codes per image, Micro QR). doc/epub done (reader,
-writer), doc/odf (ODT/ODS readers). Next, in order: RTF, the SQLite-format writer for encoding/sqlite, then PDF rendering (see doc/pdf
-Next).
+writer), doc/odf (ODT/ODS readers), doc/rtf (reader; possible later:
+headers/footers, comments, text boxes, an RTF writer). Next, in order:
+the SQLite-format writer for encoding/sqlite, then PDF rendering (see
+doc/pdf Next).
 
 ## Round 4: web platform (started 2026-12-07 10:23 PM CT)
 

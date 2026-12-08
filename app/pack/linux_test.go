@@ -255,3 +255,42 @@ func TestDesktopEntryPercent(t *testing.T) {
 		t.Fatalf("Exec %q expands to %q, %v; want %q", e.Exec, got, err, want)
 	}
 }
+
+// TestRuntimeBadSection checks that a runtime whose .upd_info section
+// lies outside the file is refused, not a panic.
+func TestRuntimeBadSection(t *testing.T) {
+	dir := t.TempDir()
+	rt := fakeRuntime(t, dir)
+	b, _ := os.ReadFile(rt)
+	shoff := binary.LittleEndian.Uint64(b[0x28:])
+	for _, off := range []uint64{1 << 40, uint64(len(b)) - 8, 1<<64 - 16} {
+		binary.LittleEndian.PutUint64(b[shoff+64+24:], off)
+		os.WriteFile(rt, b, 0o644)
+		if _, err := runtimeBytes(rt, "update"); err == nil {
+			t.Errorf(".upd_info at %#x accepted", off)
+		}
+	}
+}
+
+// TestCheckNames checks that IDs and names that would put files outside
+// the package (or are not reverse-DNS IDs) are refused.
+func TestCheckNames(t *testing.T) {
+	for _, id := range []string{"../../evil", "org/example", `org\example`, "org..example", ".org.example", "org.example.", "org.exa mple", "org.ex\x00"} {
+		a := &App{ID: id, Name: "Notes", Executable: "notes"}
+		if err := a.check(); err == nil {
+			t.Errorf("ID %q accepted", id)
+		}
+	}
+	for _, name := range []string{`..\..\evil`, "a/b", "a\x00"} {
+		a := &App{ID: "org.example.Notes", Name: name, Executable: "notes"}
+		if err := a.check(); err == nil {
+			t.Errorf("Name %q accepted", name)
+		}
+	}
+	for _, id := range []string{"org.example.Notes", "org.example.my-app", "org.example.App_2", "com.example"} {
+		a := &App{ID: id, Name: "My Notes", Executable: "notes"}
+		if err := a.check(); err != nil {
+			t.Errorf("ID %q: %v", id, err)
+		}
+	}
+}

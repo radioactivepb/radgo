@@ -67,10 +67,35 @@ func (a *App) check() error {
 	if a.ID == "" || a.Name == "" || a.Executable == "" {
 		return errors.New("pack: App needs ID, Name and Executable")
 	}
-	if strings.ContainsAny(a.Name, "/\x00") {
-		return errors.New("pack: App.Name must not contain '/'")
+	// The ID and Name become file names; a separator in either would put
+	// files outside the package.
+	if !validID(a.ID) {
+		return fmt.Errorf("pack: App.ID %q is not a reverse-DNS name (letters, digits, '-' and '_' between dots)", a.ID)
+	}
+	if strings.ContainsAny(a.Name, "/\\\x00") {
+		return errors.New("pack: App.Name must not contain '/', '\\' or NUL")
 	}
 	return nil
+}
+
+// validID reports whether id is two or more dot-separated parts of ASCII
+// letters, digits, '-' and '_'.
+func validID(id string) bool {
+	parts := strings.Split(id, ".")
+	if len(parts) < 2 {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" {
+			return false
+		}
+		for _, c := range p {
+			if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '-' || c == '_') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // exeName is the file name inside Contents/MacOS.

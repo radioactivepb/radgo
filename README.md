@@ -309,7 +309,7 @@ Building blocks for desktop applications.
 
 ### script
 
-- `script/js/ast`: ECMAScript syntax tree, tokens, scopes and bindings,
+- `script/js/ast` (**experimental**): ECMAScript syntax tree, tokens, scopes and bindings,
   WTF-8 helpers for strings with lone surrogates. The JavaScript engine
   built on it is planned (see `script/js/DESIGN.md` and PLAN.md) and not
   started yet.

@@ -6,6 +6,12 @@
 // UTF-16 surrogates, which ECMAScript strings may contain, are encoded as
 // three-byte sequences. Use the wtf8 helpers in this package to convert to
 // and from UTF-16.
+//
+// # Status
+//
+// Experimental: this is the tree only. The parser and the engine that
+// use it are not built yet, so nothing here has been checked against a
+// reference, and the types may change when they are.
 package ast
 
 // Pos is a byte offset into the source text.

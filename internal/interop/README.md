@@ -38,3 +38,14 @@ re-key after that many bytes:
 makes the sender's congestion controller back off; expect a 5 MB download
 to need more than the test's 60 second budget once jitter passes a few
 milliseconds.
+
+## pion/ (WebRTC reference peer)
+
+`pion/` is a separate Go module (its own go.mod) that wraps Pion v4 as a
+reference peer for net/turn, net/dtls, net/sctp and net/webrtc. The
+library never imports it. Build and run:
+
+    cd internal/interop/pion && go build -o /tmp/pionpeer .
+    RADLIB_PION=/tmp/pionpeer go test ./net/...
+
+Tests that need it skip when RADLIB_PION is unset.

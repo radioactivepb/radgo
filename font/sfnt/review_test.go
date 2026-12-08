@@ -399,3 +399,40 @@ func TestReadInfoAgreesWithParse(t *testing.T) {
 		}
 	}
 }
+
+// A glyph whose left side bearing is missing from hmtx (numberOfHMetrics
+// smaller than the glyph count and the bearings array cut short) is
+// placed as if the bearing were 0, so its xMin lands on the origin.
+// HarfBuzz 15.0.0 (uharfbuzz 0.57.0, draw funcs) and FreeType (the
+// system libfreetype, FT_LOAD_NO_SCALE) both read the missing bearing as
+// 0: they place glyph 5 of dejavu-subset.ttf at xMin 135 intact and at 0
+// with hmtx cut to one long metric.
+func TestGlyfMissingLeftSideBearing(t *testing.T) {
+	const g = 5
+	tables := fontTables(t, "dejavu-subset.ttf")
+	f, err := Parse(assemble(tables, false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var o Outline
+	if err := f.LoadGlyph(g, &o); err != nil {
+		t.Fatal(err)
+	}
+	if x0, _, _, _ := o.Bounds(); x0 != 135 {
+		t.Fatalf("intact: xMin %v, want 135", x0)
+	}
+
+	hhea := append([]byte(nil), tables["hhea"]...)
+	binary.BigEndian.PutUint16(hhea[34:], 1)
+	tables["hhea"], tables["hmtx"] = hhea, tables["hmtx"][:4]
+	if f, err = Parse(assemble(tables, false)); err != nil {
+		t.Fatal(err)
+	}
+	o.Segments = o.Segments[:0]
+	if err := f.LoadGlyph(g, &o); err != nil {
+		t.Fatal(err)
+	}
+	if x0, _, _, _ := o.Bounds(); x0 != 0 {
+		t.Errorf("no lsb: xMin %v, want 0 as in HarfBuzz", x0)
+	}
+}

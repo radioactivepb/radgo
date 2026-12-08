@@ -26,6 +26,10 @@ func main() {
 		err = dtlsClient(os.Args[2:])
 	case "srtp-vectors":
 		err = srtpVectors(os.Args[2:])
+	case "rtcp-vectors":
+		err = rtcpVectors(os.Args[2:])
+	case "twcc-decode":
+		err = twccDecode(os.Args[2:])
 	case "turnserver":
 		err = turnServer(os.Args[2:])
 	default:

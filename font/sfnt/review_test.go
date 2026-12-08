@@ -242,3 +242,38 @@ func checkOutlineGolden(t *testing.T, font, golden string) {
 	}
 }
 
+// A subset keeps the base and accent glyphs a seac glyph draws.
+func TestSubsetSeac(t *testing.T) {
+	f := loadFont(t, "seac.otf", 0)
+	g := f.GlyphIndex('D') // Agrave
+	var want, got Outline
+	if err := f.LoadGlyph(g, &want); err != nil || len(want.Segments) == 0 {
+		t.Fatalf("Agrave: %v, %d segments", err, len(want.Segments))
+	}
+	check := func(name string, b []byte, ng GlyphID) {
+		t.Helper()
+		sf, err := Parse(b)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if err := sf.LoadGlyph(ng, &got); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !slices.Equal(got.Segments, want.Segments) {
+			t.Errorf("%s: outline %v, want %v", name, got.Segments, want.Segments)
+		}
+	}
+	b, err := f.Subset([]GlyphID{g})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("Subset", b, g)
+	b, order, err := f.SubsetRenumbered([]GlyphID{0, g})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(order) != 4 {
+		t.Errorf("order %v, want .notdef, Agrave, A, grave", order)
+	}
+	check("SubsetRenumbered", b, 1)
+}

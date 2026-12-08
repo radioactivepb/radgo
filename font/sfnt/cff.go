@@ -450,7 +450,8 @@ func subrBias(n int) int {
 // t2 runs Type 2 charstrings.
 type t2 struct {
 	c        *cffFont
-	inSeac   bool // drawing the base or accent of a seac
+	inSeac   bool   // drawing the base or accent of a seac
+	seacOut  *[]int // when set, seac records its two glyphs here instead
 	o        *Outline
 	gsubrs   cffIndex
 	lsubrs   cffIndex
@@ -477,6 +478,18 @@ func (c *cffFont) load(g int, o *Outline) error {
 	return nil
 }
 
+// seacComponents returns the base and accent glyphs glyph g draws through
+// seac, or nil.
+func (c *cffFont) seacComponents(g int) []int {
+	if g >= c.numGlyphs {
+		return nil
+	}
+	var out []int
+	t := &t2{c: c, o: &Outline{}, gsubrs: c.gsubrs, lsubrs: c.localSubrs(g), scale: c.scale, seacOut: &out}
+	t.run(c.charStrings.get(g), 0)
+	return out
+}
+
 // seac draws the Standard Encoding characters bchar and then achar, the
 // accent moved by (adx, ady): the accented-character form of endchar,
 // from Type 1, that HarfBuzz and FreeType support. The two may not use
@@ -488,6 +501,10 @@ func (t *t2) seac(adx, ady, bchar, achar float32) error {
 	base, accent := t.c.stdGlyph(int(bchar)), t.c.stdGlyph(int(achar))
 	if base == 0 || accent == 0 || base >= t.c.numGlyphs || accent >= t.c.numGlyphs {
 		return t.err("seac")
+	}
+	if t.seacOut != nil {
+		*t.seacOut = append(*t.seacOut, base, accent)
+		return nil
 	}
 	for _, p := range [2]struct {
 		g    int

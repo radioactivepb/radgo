@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image/png"
 	"math"
+	"math/bits"
 	"math/rand"
 	"testing"
 )
@@ -447,5 +448,29 @@ func TestFillHugeCoordinates(t *testing.T) {
 	s.Fill(&p, RGB(255, 0, 0))
 	if s.Pixel(50, 70).A != 255 || s.Pixel(50, 40).A != 0 {
 		t.Errorf("diagonal strip wrong: (50,70)=%d (50,40)=%d", s.Pixel(50, 70).A, s.Pixel(50, 40).A)
+	}
+}
+
+func mustPanic(t *testing.T, name string, f func()) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Errorf("%s: no panic", name)
+		}
+	}()
+	f()
+}
+
+// TestSurfaceSizeOverflow checks that dimensions whose byte size wraps
+// around int are refused instead of giving a tiny buffer for a huge surface.
+func TestSurfaceSizeOverflow(t *testing.T) {
+	n := 1 << (bits.UintSize/2 - 1) // n*n*4 == 1<<UintSize == 0 (mod 2^UintSize)
+	mustPanic(t, "NewSurface", func() { NewSurface(n, n) })
+	mustPanic(t, "NewSurfaceFrom", func() { NewSurfaceFrom(nil, n, n, n*4) })
+	mustPanic(t, "NewSurfaceFrom stride", func() { NewSurfaceFrom(make([]byte, 16), 1, 3, math.MaxInt/2) })
+	mustPanic(t, "NewSurfaceFrom width", func() { NewSurfaceFrom(make([]byte, 16), math.MaxInt/2, 1, 4) })
+	s := NewSurfaceFrom(make([]byte, 16), 1, 1, 4) // still fine
+	if s.W != 1 || s.H != 1 {
+		t.Error("small surface changed")
 	}
 }

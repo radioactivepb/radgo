@@ -2,6 +2,7 @@ package zstd
 
 import (
 	"bytes"
+	"io"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -43,7 +44,12 @@ func FuzzDecode(f *testing.F) {
 		if len(b) > 1<<12 {
 			return
 		}
-		Decode(b)
+		// The in-memory and streaming decoders must agree.
+		out, err := Decode(b)
+		got, err2 := io.ReadAll(io.LimitReader(NewReader(bytes.NewReader(b)), 1<<24))
+		if len(out) < 1<<24 && ((err == nil) != (err2 == nil) || err == nil && !bytes.Equal(out, got)) {
+			t.Fatalf("Decode: %d bytes, %v; NewReader: %d bytes, %v", len(out), err, len(got), err2)
+		}
 	})
 }
 

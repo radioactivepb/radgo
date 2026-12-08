@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"math/bits"
+	"slices"
+	"sync"
 
 	"git.radon.win/radon/radlib-go/hash/xxhash"
 )
@@ -37,12 +39,119 @@ func NewReader(r io.Reader) io.ReadCloser {
 // dictionary ID uses the dictionary with that ID; a frame without one uses
 // the first dictionary given, if any.
 func NewReaderDict(r io.Reader, dicts ...*Dict) io.ReadCloser {
-	pr, pw := io.Pipe()
-	go func() {
-		d := &decoder{r: bufio.NewReaderSize(r, 64<<10), w: pw, dicts: dicts}
-		pw.CloseWithError(d.run())
-	}()
-	return pr
+	br, ok := r.(*bufio.Reader)
+	if !ok || br.Size() < 4<<10 {
+		br = bufio.NewReaderSize(r, 64<<10)
+	}
+	return &reader{d: decoder{r: br, dicts: dicts}}
+}
+
+// reader decodes one block at a time as its output is consumed.
+type reader struct {
+	d       decoder
+	inFrame bool
+	err     error
+}
+
+func (z *reader) Read(p []byte) (int, error) {
+	d := &z.d
+	for d.written == len(d.hist) {
+		if z.err != nil {
+			z.release()
+			return 0, z.err
+		}
+		z.advance()
+	}
+	n := copy(p, d.hist[d.written:])
+	d.written += n
+	return n, nil
+}
+
+// WriteTo writes the decompressed data to w without an intermediate
+// buffer.
+func (z *reader) WriteTo(w io.Writer) (int64, error) {
+	d := &z.d
+	var total int64
+	for {
+		if d.written < len(d.hist) {
+			n, err := w.Write(d.hist[d.written:])
+			d.written += n
+			total += int64(n)
+			if err != nil {
+				return total, err
+			}
+			continue
+		}
+		if z.err != nil {
+			z.release()
+			if z.err == io.EOF {
+				return total, nil
+			}
+			return total, z.err
+		}
+		z.advance()
+	}
+}
+
+// advance decodes the next block, starting or ending frames as needed. It
+// is called only when all output so far has been consumed.
+func (z *reader) advance() {
+	d := &z.d
+	if !z.inFrame {
+		if z.err = d.nextFrame(); z.err != nil {
+			return
+		}
+		d.written = len(d.hist) // dictionary content is not output
+		z.inFrame = true
+		return
+	}
+	d.trim()
+	last, err := d.nextBlock()
+	if err != nil {
+		z.err = err
+		return
+	}
+	if last {
+		z.inFrame = false
+		z.err = d.endFrame()
+	}
+}
+
+// Close releases the decoder's buffers.
+func (z *reader) Close() error {
+	z.release()
+	z.d.block, z.d.literals = nil, nil
+	if z.err == nil {
+		z.err = errors.New("zstd: reader closed")
+	}
+	return nil
+}
+
+// release returns the history buffer to the pool once all output has
+// been consumed.
+func (z *reader) release() {
+	if z.d.hist != nil {
+		putHist(z.d.hist)
+		z.d.hist, z.d.written = nil, 0
+	}
+}
+
+// histPool recycles history buffers between streaming readers, so that
+// decoding many responses does not allocate (and zero) megabytes each.
+var histPool sync.Pool
+
+func getHist(n int) []byte {
+	if p, ok := histPool.Get().(*[]byte); ok && cap(*p) >= n {
+		return (*p)[:0]
+	}
+	return make([]byte, 0, n)
+}
+
+func putHist(b []byte) {
+	if cap(b) >= 64<<10 && cap(b) <= 64<<20 {
+		b = b[:0]
+		histPool.Put(&b)
+	}
 }
 
 // Decode decompresses a complete stream held in memory.
@@ -52,6 +161,13 @@ func Decode(src []byte) ([]byte, error) {
 
 // DecodeDict is Decode with dictionaries, chosen as in NewReaderDict.
 func DecodeDict(src []byte, dicts ...*Dict) ([]byte, error) {
+	if len(dicts) == 0 {
+		d := &decoder{r: bufio.NewReaderSize(byteReader(src), 64<<10), direct: true, inSize: len(src)}
+		if err := d.run(); err != nil {
+			return nil, err
+		}
+		return d.hist, nil
+	}
 	out := &appendWriter{}
 	d := &decoder{r: bufio.NewReaderSize(byteReader(src), 64<<10), w: out, dicts: dicts}
 	err := d.run()
@@ -101,37 +217,42 @@ type decoder struct {
 
 	dicts    []*Dict
 	produced int // bytes of the current frame decoded before the current block
+
+	started     bool // a frame or skippable frame has been read
+	fcs         uint64
+	fcsSize     int
+	hasChecksum bool
+	frameOut    uint64 // bytes the current frame has produced
+
+	// direct keeps all output in hist (Decode without dictionaries):
+	// nothing is written or trimmed, and hist is the result.
+	direct bool
+	inSize int // compressed input size in direct mode
+	lo     int // lowest index of hist that matches may reach
 }
 
 func (d *decoder) run() error {
-	first := true
 	for {
-		var mb [4]byte
-		if _, err := io.ReadFull(d.r, mb[:]); err != nil {
-			if err == io.EOF && !first {
-				return nil
-			}
-			if err == io.EOF {
-				return io.ErrUnexpectedEOF
-			}
+		err := d.nextFrame()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
 			return err
 		}
-		first = false
-		magic := binary.LittleEndian.Uint32(mb[:])
-		if magic&skippableMask == skippableMagic {
-			var sz [4]byte
-			if _, err := io.ReadFull(d.r, sz[:]); err != nil {
-				return io.ErrUnexpectedEOF
+		for {
+			last, err := d.nextBlock()
+			if ferr := d.flush(err != nil); ferr != nil {
+				return ferr
 			}
-			if _, err := io.CopyN(io.Discard, d.r, int64(binary.LittleEndian.Uint32(sz[:]))); err != nil {
-				return io.ErrUnexpectedEOF
+			if err != nil {
+				return err
 			}
-			continue
+			if last {
+				break
+			}
 		}
-		if magic != frameMagic {
-			return fmt.Errorf("zstd: invalid magic number 0x%08x", magic)
-		}
-		if err := d.frame(); err != nil {
+		if err := d.endFrame(); err != nil {
 			return err
 		}
 	}
@@ -157,7 +278,34 @@ func (d *decoder) readN(n int) (uint64, error) {
 	return v, nil
 }
 
-func (d *decoder) frame() error {
+// nextFrame skips skippable frames and reads the next frame header. It
+// returns io.EOF at a clean end of input.
+func (d *decoder) nextFrame() error {
+	for {
+		var mb [4]byte
+		if _, err := io.ReadFull(d.r, mb[:]); err != nil {
+			if err == io.EOF && !d.started {
+				return io.ErrUnexpectedEOF
+			}
+			return err
+		}
+		d.started = true
+		magic := binary.LittleEndian.Uint32(mb[:])
+		if magic&skippableMask == skippableMagic {
+			var sz [4]byte
+			if _, err := io.ReadFull(d.r, sz[:]); err != nil {
+				return io.ErrUnexpectedEOF
+			}
+			if _, err := io.CopyN(io.Discard, d.r, int64(binary.LittleEndian.Uint32(sz[:]))); err != nil {
+				return io.ErrUnexpectedEOF
+			}
+			continue
+		}
+		if magic != frameMagic {
+			return fmt.Errorf("zstd: invalid magic number 0x%08x", magic)
+		}
+		break
+	}
 	fhd, err := d.readByte()
 	if err != nil {
 		return err
@@ -216,10 +364,35 @@ func (d *decoder) frame() error {
 		window = int(fcs)
 	}
 	d.window = max(window, 1)
-	d.hist = d.hist[:0]
+	if d.direct {
+		d.lo = len(d.hist)
+		if fcsSize > 0 && fcs <= 1<<30 {
+			// Preallocate, but not blindly for a header's claim.
+			d.hist = slices.Grow(d.hist, int(min(fcs, uint64(d.inSize)*64+1<<20))+maxBlockSize)
+		} else if fcsSize == 0 {
+			// Unknown size: guess a typical ratio rather than doubling
+			// from nothing.
+			d.hist = slices.Grow(d.hist, min(d.inSize*4, 64<<20)+maxBlockSize)
+		}
+	} else {
+		d.hist = d.hist[:0]
+		d.lo = 0
+		// Room for what trim keeps plus a block, without trusting the
+		// header for more than a few MiB up front.
+		want := 2*d.window + 2*maxBlockSize
+		if fcsSize > 0 && fcs < uint64(want) {
+			want = int(fcs) + maxBlockSize + 64
+		}
+		if want = min(want, 8<<20); cap(d.hist) < want {
+			d.hist = getHist(want)
+		}
+	}
 	d.haveHuff, d.haveLL, d.haveOF, d.haveML = false, false, false, false
 	d.rep = [3]int{1, 4, 8}
 	if dict != nil {
+		if d.direct {
+			return errors.New("zstd: internal error: dictionary in direct mode")
+		}
 		d.hist = append(d.hist, dict.content...)
 		d.rep = dict.rep
 		if dict.entropy {
@@ -238,75 +411,79 @@ func (d *decoder) frame() error {
 	if hasChecksum {
 		d.checksum = xxhash.New64(0)
 	}
-	var produced uint64
-	for {
-		hdr, err := d.readN(3)
+	d.fcs, d.fcsSize, d.hasChecksum, d.frameOut = fcs, fcsSize, hasChecksum, 0
+	return nil
+}
+
+// nextBlock decodes the next block of the current frame into hist.
+func (d *decoder) nextBlock() (last bool, err error) {
+	hdr, err := d.readN(3)
+	if err != nil {
+		return false, err
+	}
+	last = hdr&1 != 0
+	btype := (hdr >> 1) & 3
+	size := int(hdr >> 3)
+	blockMax := min(d.window, maxBlockSize)
+	before := len(d.hist)
+	switch btype {
+	case 0: // raw
+		if size > blockMax {
+			return false, ErrCorrupt
+		}
+		start := len(d.hist)
+		d.hist = append(d.hist, make([]byte, size)...)
+		if n, err := io.ReadFull(d.r, d.hist[start:]); err != nil {
+			// pass on the part of the block that did arrive, as
+			// libzstd's streaming decoder does
+			d.hist = d.hist[:start+n]
+			return false, io.ErrUnexpectedEOF
+		}
+	case 1: // RLE
+		if size > blockMax {
+			return false, ErrCorrupt
+		}
+		b, err := d.readByte()
 		if err != nil {
-			return err
+			return false, err
 		}
-		last := hdr&1 != 0
-		btype := (hdr >> 1) & 3
-		size := int(hdr >> 3)
-		blockMax := min(d.window, maxBlockSize)
-		before := len(d.hist)
-		switch btype {
-		case 0: // raw
-			if size > blockMax {
-				return ErrCorrupt
-			}
-			start := len(d.hist)
-			d.hist = append(d.hist, make([]byte, size)...)
-			if n, err := io.ReadFull(d.r, d.hist[start:]); err != nil {
-				// pass on the part of the block that did arrive, as
-				// libzstd's streaming decoder does
-				d.hist = d.hist[:start+n]
-				d.flush(true)
-				return io.ErrUnexpectedEOF
-			}
-		case 1: // RLE
-			if size > blockMax {
-				return ErrCorrupt
-			}
-			b, err := d.readByte()
-			if err != nil {
-				return err
-			}
-			for i := 0; i < size; i++ {
-				d.hist = append(d.hist, b)
-			}
-		case 2:
-			if size > blockMax {
-				return ErrCorrupt
-			}
-			if cap(d.block) < size {
-				d.block = make([]byte, size)
-			}
-			blk := d.block[:size]
-			if _, err := io.ReadFull(d.r, blk); err != nil {
-				return io.ErrUnexpectedEOF
-			}
-			if err := d.compressedBlock(blk, blockMax); err != nil {
-				return err
-			}
-		default:
-			return ErrCorrupt
+		d.hist = slices.Grow(d.hist, size)
+		start := len(d.hist)
+		d.hist = d.hist[:start+size]
+		for i := range d.hist[start:] {
+			d.hist[start+i] = b
 		}
-		produced += uint64(len(d.hist) - before)
-		d.produced += len(d.hist) - before
-		if err := d.flush(false); err != nil {
-			return err
+	case 2:
+		if size > blockMax {
+			return false, ErrCorrupt
 		}
-		if last {
-			break
+		if cap(d.block) < size {
+			d.block = make([]byte, size)
 		}
+		blk := d.block[:size]
+		if _, err := io.ReadFull(d.r, blk); err != nil {
+			return false, io.ErrUnexpectedEOF
+		}
+		if err := d.compressedBlock(blk, blockMax); err != nil {
+			return false, err
+		}
+	default:
+		return false, ErrCorrupt
 	}
-	if err := d.flush(true); err != nil {
-		return err
+	if d.checksum != nil {
+		d.checksum.Write(d.hist[before:])
 	}
-	if fcsSize > 0 && produced != fcs {
+	d.frameOut += uint64(len(d.hist) - before)
+	d.produced += len(d.hist) - before
+	return last, nil
+}
+
+// endFrame checks the frame's content size and checksum.
+func (d *decoder) endFrame() error {
+	if d.fcsSize > 0 && d.frameOut != d.fcs {
 		return errors.New("zstd: frame content size mismatch")
 	}
-	if hasChecksum {
+	if d.hasChecksum {
 		want, err := d.readN(4)
 		if err != nil {
 			return err
@@ -321,18 +498,22 @@ func (d *decoder) frame() error {
 // flush writes out decoded bytes and trims history to the window.
 func (d *decoder) flush(all bool) error {
 	if d.written < len(d.hist) {
-		p := d.hist[d.written:]
-		if d.checksum != nil {
-			d.checksum.Write(p)
-		}
-		if _, err := d.w.Write(p); err != nil {
-			return err
+		if !d.direct {
+			if _, err := d.w.Write(d.hist[d.written:]); err != nil {
+				return err
+			}
 		}
 		d.written = len(d.hist)
 	}
-	if all {
+	if all || d.direct {
 		return nil
 	}
+	d.trim()
+	return nil
+}
+
+// trim drops history older than the window once everything is written.
+func (d *decoder) trim() {
 	// The dictionary stays reachable until the frame has produced a
 	// window's worth of output, so only trim after that.
 	if d.produced > d.window && len(d.hist) > 2*d.window+maxBlockSize && len(d.hist) > 4<<20 {
@@ -341,7 +522,6 @@ func (d *decoder) flush(all bool) error {
 		d.hist = d.hist[:n]
 		d.written = n
 	}
-	return nil
 }
 
 // ---- backward bit stream ----
@@ -704,20 +884,7 @@ func (d *decoder) readHuffTable(src []byte) (int, error) {
 }
 
 func (d *decoder) huffStream(dst []byte, src []byte) error {
-	br, err := newRevBits(src)
-	if err != nil {
-		return err
-	}
-	t := &d.huff
-	for i := range dst {
-		e := t.entries[br.peek(t.log)]
-		dst[i] = e.sym
-		br.skip(uint(e.nbBits))
-	}
-	if br.pos != 0 {
-		return ErrCorrupt
-	}
-	return nil
+	return huffDecode(dst, src, &d.huff)
 }
 
 // literalsSection decodes the literals and returns bytes consumed.
@@ -947,93 +1114,128 @@ func (d *decoder) compressedBlock(src []byte, blockMax int) error {
 		return err
 	}
 	src = src[n:]
-	br, err := newRevBits(src)
-	if err != nil {
+	var br bitReader
+	if err := br.init(src); err != nil {
 		return err
 	}
-	ll, of, ml := &d.llTable, &d.ofTable, &d.mlTable
-	sLL := br.read(ll.log)
-	sOF := br.read(of.log)
-	sML := br.read(ml.log)
-	lits := d.literals
+	llT, ofT, mlT := d.llTable.entries, d.ofTable.entries, d.mlTable.entries
+	sLL := br.get(uint8(d.llTable.log))
+	sOF := br.get(uint8(d.ofTable.log))
+	sML := br.get(uint8(d.mlTable.log))
+	br.reload()
+	litBuf := d.literals[:cap(d.literals)]
+	litPos, litEnd := 0, len(d.literals)
+	// The block's output goes straight into hist's spare capacity, with
+	// 32 bytes of slack for the fixed-size copies below.
+	d.hist = slices.Grow(d.hist, blockMax+32)
+	h := d.hist[:cap(d.hist)]
+	pos := start
+	limit := start + blockMax
+	lo := d.lo
+	rep := d.rep
 	for i := 0; i < nseq; i++ {
-		ofCode := of.entries[sOF].sym
-		llCode := ll.entries[sLL].sym
-		mlCode := ml.entries[sML].sym
-		if ofCode > 31 || llCode > 35 || mlCode > 52 {
-			return ErrCorrupt
+		llE, ofE, mlE := llT[sLL], ofT[sOF], mlT[sML]
+		ofCode, mlCode, llCode := ofE.sym, mlE.sym, llE.sym
+		ofv := int(1)<<ofCode + int(br.get(ofCode))
+		mb, lb := mlBits[mlCode], llBits[llCode]
+		mlen := int(mlBase[mlCode]) + int(br.get(mb))
+		if ofCode+mb+lb >= 31 {
+			br.reload()
 		}
-		ofv := int(uint64(1)<<ofCode + br.read(uint(ofCode)))
-		mlen := int(mlBase[mlCode] + uint32(br.read(uint(mlBits[mlCode]))))
-		llen := int(llBase[llCode] + uint32(br.read(uint(llBits[llCode]))))
+		llen := int(llBase[llCode]) + int(br.get(lb))
 		if i != nseq-1 {
-			e := ll.entries[sLL]
-			sLL = uint64(e.baseline) + br.read(uint(e.nbBits))
-			e = ml.entries[sML]
-			sML = uint64(e.baseline) + br.read(uint(e.nbBits))
-			e = of.entries[sOF]
-			sOF = uint64(e.baseline) + br.read(uint(e.nbBits))
+			sLL = uint64(llE.baseline) + br.get(llE.nbBits)
+			sML = uint64(mlE.baseline) + br.get(mlE.nbBits)
+			sOF = uint64(ofE.baseline) + br.get(ofE.nbBits)
 		}
-		// offset
+		br.reload()
+
 		var off int
 		if ofv > 3 {
 			off = ofv - 3
-			d.rep[2], d.rep[1], d.rep[0] = d.rep[1], d.rep[0], off
+			rep[2], rep[1], rep[0] = rep[1], rep[0], off
 		} else {
 			idx := ofv - 1
 			if llen == 0 {
 				idx++
 			}
 			if idx == 0 {
-				off = d.rep[0]
+				off = rep[0]
 			} else {
 				if idx == 3 {
-					off = d.rep[0] - 1
+					off = rep[0] - 1
 				} else {
-					off = d.rep[idx]
+					off = rep[idx]
 				}
 				if off == 0 {
 					return ErrCorrupt
 				}
 				if idx != 1 {
-					d.rep[2] = d.rep[1]
+					rep[2] = rep[1]
 				}
-				d.rep[1] = d.rep[0]
-				d.rep[0] = off
+				rep[1] = rep[0]
+				rep[0] = off
 			}
 		}
-		if llen > len(lits) {
+		if llen > litEnd-litPos || pos+llen+mlen > limit {
 			return ErrCorrupt
 		}
-		d.hist = append(d.hist, lits[:llen]...)
-		lits = lits[llen:]
+		if llen <= 16 && litPos+16 <= len(litBuf) {
+			// h has at least 32 spare bytes past limit, so copying a
+			// fixed 16 is safe; the extra bytes are overwritten later.
+			binary.LittleEndian.PutUint64(h[pos:], binary.LittleEndian.Uint64(litBuf[litPos:]))
+			binary.LittleEndian.PutUint64(h[pos+8:], binary.LittleEndian.Uint64(litBuf[litPos+8:]))
+		} else {
+			copy(h[pos:pos+llen], litBuf[litPos:litPos+llen])
+		}
+		litPos += llen
+		pos += llen
 		// match: offset must stay within the data decoded so far (and the
 		// dictionary), and within the window once the frame has produced
 		// more than a window of output (RFC 8878 section 5)
-		if off > len(d.hist) || off <= 0 || (d.produced+len(d.hist)-start > d.window && off > d.window) {
+		if off > pos-lo || off <= 0 || (d.produced+pos-start > d.window && off > d.window) {
 			return ErrCorrupt
 		}
-		p := len(d.hist) - off
-		if off >= mlen {
-			d.hist = append(d.hist, d.hist[p:p+mlen]...)
+		src := pos - off
+		if off >= 16 && mlen <= 64 {
+			for k := 0; k < mlen; k += 16 {
+				binary.LittleEndian.PutUint64(h[pos+k:], binary.LittleEndian.Uint64(h[src+k:]))
+				binary.LittleEndian.PutUint64(h[pos+k+8:], binary.LittleEndian.Uint64(h[src+k+8:]))
+			}
+		} else if off >= mlen {
+			copy(h[pos:pos+mlen], h[src:src+mlen])
+		} else if off >= 8 {
+			for k := 0; k < mlen; k += 8 {
+				binary.LittleEndian.PutUint64(h[pos+k:], binary.LittleEndian.Uint64(h[src+k:]))
+			}
+		} else if mlen < 32 {
+			for k := 0; k < mlen; k++ {
+				h[pos+k] = h[src+k]
+			}
+		} else if off == 1 {
+			c := h[src]
+			m := h[pos : pos+mlen]
+			for j := range m {
+				m[j] = c
+			}
 		} else {
 			// overlapping copy: the copied run doubles each step
-			for mlen > 0 {
-				n := min(mlen, len(d.hist)-p)
-				d.hist = append(d.hist, d.hist[p:p+n]...)
-				mlen -= n
+			for done := 0; done < mlen; {
+				n := copy(h[pos+done:pos+mlen], h[src:pos+done])
+				done += n
 			}
 		}
-		if len(d.hist)-start > blockMax {
-			return ErrCorrupt
-		}
+		pos += mlen
 	}
-	if br.pos != 0 {
+	d.rep = rep
+	if !br.finished() {
 		return ErrCorrupt
 	}
-	d.hist = append(d.hist, lits...)
-	if len(d.hist)-start > blockMax {
+	rest := litBuf[litPos:litEnd]
+	if pos+len(rest) > limit {
 		return ErrCorrupt
 	}
+	copy(h[pos:], rest)
+	d.hist = h[:pos+len(rest)]
 	return nil
 }

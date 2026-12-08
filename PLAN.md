@@ -1423,6 +1423,33 @@ tests it, and Josh checks it on Windows before any tag.
 does not reach a new session. Josh uploads the PDF into the DWG writer
 session (and again into the reviewer session) once it is started.
 
+## Security reviewer notes: websocket and oidc (2026-12-08, branch fix/websocket-oidc)
+
+Round 4 web and auth, two findings fixed (the main-based branch; the
+fuller round 4 notes are on sec/round4-web, not merged).
+- net/websocket CloseTimeout: the wait for the peer's close frame did not
+  read the body of a data message that arrived while closing, so the body
+  was parsed as frame headers; it now discards the payload. On timeout it
+  now shuts the connection down and waits for the reading goroutine before
+  releasing readMu (it used to unlock while the goroutine still read, a
+  race with the next reader). Review follow-up: Close after a partial
+  NextReader read now first discards the rest of that message (helper
+  finishReaderLocked, shared with NextReader); the join after a timeout is
+  bounded (250 ms) and the drain goroutine releases readMu itself, so a
+  Close that does not interrupt Read, or a blocked ping handler, cannot
+  hang CloseTimeout (documented on it). TestCloseWithDataMessageInFlight,
+  TestCloseWithPartiallyReadMessage, TestCloseTimeoutSilentPeer (counts
+  reads in flight; fails without the join), TestCloseTimeoutUninterruptibleRead.
+- auth/oidc Verify: claims were decoded with plain json.Unmarshal, so
+  "NONCE", "EXP" and the like shadowed the registered claims and duplicate
+  names passed. Verify now rejects duplicates, names that differ only in
+  case from each other, and names that differ only in case from a claim it
+  reads (the rule of auth/jwt ba875af). The helper is a small private
+  copy in oidc (jwt's is unexported; sharing it would need a new package
+  and jwt's fix is not on main yet): fold them into one internal package
+  when sec/round4-web merges. TestVerifyRejectsAmbiguousClaimNames (also
+  U+017F folds of sub and iss, and a U+212A pair; no known claim contains k).
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 - **Keep / freeze lists** below are approved. Frozen means correctness and

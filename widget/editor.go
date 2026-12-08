@@ -237,6 +237,27 @@ func (ed *editor) replace(a, b int, s string, kind int) {
 	ed.changed()
 }
 
+// replaceKeep replaces text[a:b] with s as one undo step, leaving the
+// caret and anchor where they were (shifted when after the edit).
+func (ed *editor) replaceKeep(a, b int, s string) {
+	a, b = ed.snap(min(a, b)), ed.snap(max(a, b))
+	c, an := ed.caret, ed.anchor
+	shift := func(i int) int {
+		switch {
+		case i >= b:
+			return i + len(s) - (b - a)
+		case i > a:
+			return a + min(i-a, len(s))
+		}
+		return i
+	}
+	ed.replace(a, b, s, kindNone)
+	ed.caret, ed.anchor = ed.snap(shift(c)), ed.snap(shift(an))
+	if n := len(ed.undo); n > 0 {
+		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}
+	}
+}
+
 func (ed *editor) insert(s string, kind int) {
 	a, b := ed.selection()
 	ed.replace(a, b, s, kind)

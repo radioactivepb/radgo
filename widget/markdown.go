@@ -224,6 +224,11 @@ type MarkdownView struct {
 	// OnEdit is called with new source after the view changed it (a
 	// task box was ticked). The view already shows the new source.
 	OnEdit func(src string)
+	// OnReplace, if set, is called before OnEdit with the change alone:
+	// bytes [start, end) of the old source became text. An editor
+	// showing the same source applies it with TextArea.Replace, keeping
+	// its caret and undo history.
+	OnReplace func(start, end int, text string)
 
 	src string
 	doc *markdown.Node
@@ -272,6 +277,9 @@ func (v *MarkdownView) task(b *Block, checked bool) {
 	// widgets (and the scroll position) and only swap the text.
 	v.src = src
 	v.doc = markdown.Parse([]byte(src), v.Options)
+	if v.OnReplace != nil {
+		v.OnReplace(at, at+1, mark)
+	}
 	if v.OnEdit != nil {
 		v.OnEdit(src)
 	}

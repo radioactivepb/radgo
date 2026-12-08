@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"sync"
 	"time"
 
 	"git.radon.win/radon/radlib-go/intl/locale"
@@ -132,6 +133,8 @@ type Root struct {
 
 	host      Host
 	toasts    *toastStack
+	postMu    sync.Mutex
+	posted    []func()
 	newPopup  popupFactory // nil where the host has no popups
 	ptrWin    *window.Window
 	mainFocus bool
@@ -632,6 +635,36 @@ func (r *Root) syncTextInput() {
 	h.EnableTextInput(spec)
 }
 
+// --- work from other goroutines ---
+
+// Post runs fn on the root's goroutine at its next Frame. Unlike the
+// Root's other methods it may be called from any goroutine, so file
+// watchers, network replies and tray or notification callbacks report
+// back through it; when the host is a window, Post wakes the loop.
+func (r *Root) Post(fn func()) {
+	r.postMu.Lock()
+	r.posted = append(r.posted, fn)
+	r.postMu.Unlock()
+	if w, ok := r.host.(*window.Window); ok {
+		w.App().Post(wakeEvent{})
+	}
+}
+
+// wakeEvent only wakes the event loop; Run then calls Frame.
+type wakeEvent struct{}
+
+func (wakeEvent) Target() *window.Window { return nil }
+
+func (r *Root) runPosted() {
+	r.postMu.Lock()
+	fns := r.posted
+	r.posted = nil
+	r.postMu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
+}
+
 // --- timers and animation ---
 
 type timer struct {
@@ -797,6 +830,7 @@ func arrangeTree(w Widget) {
 // presents a frame if anything changed and the window is ready for one.
 func (r *Root) Frame() error {
 	now := time.Now()
+	r.runPosted()
 	r.runTimers(now)
 	pending := r.host.FramePending()
 	if !pending {

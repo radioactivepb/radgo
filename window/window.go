@@ -207,6 +207,9 @@ type Window struct {
 // Size returns the window's content size in logical units.
 func (w *Window) Size() (width, height int) { return w.width, w.height }
 
+// App returns the app the window belongs to.
+func (w *Window) App() *App { return w.app }
+
 // Scale returns how many device pixels make one logical unit. It may be
 // fractional, for example 1.25.
 func (w *Window) Scale() float64 { return w.scale }

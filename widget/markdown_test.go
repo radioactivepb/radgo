@@ -104,6 +104,10 @@ func TestMarkdownView(t *testing.T) {
 	v := NewMarkdownView(mdSample)
 	var edits []string
 	v.OnEdit = func(s string) { edits = append(edits, s) }
+	ed := NewTextArea()
+	ed.SetText(mdSample)
+	ed.Select(3, 3)
+	v.OnReplace = func(start, end int, s string) { ed.Replace(start, end, s) }
 	r, _ := newTestRoot(t, 480, 900, NewScrollView(Padded(Pad(16), v)))
 	r.Layout()
 	snapshot(t, r, "markdown")
@@ -121,6 +125,12 @@ func TestMarkdownView(t *testing.T) {
 	click(r, br.X+br.W/2, br.Y+br.H/2)
 	if len(edits) != 1 || !strings.Contains(edits[0], "- [x] Write the *report*") || !strings.Contains(edits[0], "- [x] Buy milk") {
 		t.Fatalf("edit after ticking: %q", edits)
+	}
+	if ed.Text() != edits[0] {
+		t.Fatalf("Replace in the editor gave a different text")
+	}
+	if a, b := ed.Selection(); a != 3 || b != 3 {
+		t.Errorf("editor caret moved to %d,%d", a, b)
 	}
 	br = boxes[0].WindowRect()
 	click(r, br.X+br.W/2, br.Y+br.H/2)

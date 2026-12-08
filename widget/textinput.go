@@ -62,6 +62,14 @@ func (f *TextField) Text() string { return f.ed.text }
 // spaces. OnChange is called.
 func (f *TextField) SetText(s string) { f.ed.setText(s); f.reveal() }
 
+// Replace replaces bytes [start, end) of the text with s as one undo
+// step, keeping the caret and selection where they were. OnChange is
+// called.
+func (f *TextField) Replace(start, end int, s string) {
+	f.ed.replaceKeep(start, end, strings.ReplaceAll(s, "\n", " "))
+	f.reveal()
+}
+
 // SetReadOnly stops edits but allows selecting and copying.
 func (f *TextField) SetReadOnly(ro bool) { f.ed.readOnly = ro; f.Invalidate() }
 
@@ -251,6 +259,15 @@ func (a *TextArea) SetText(s string) {
 	a.ed.setText(s)
 	a.ed.caret, a.ed.anchor = 0, 0
 	a.sync(true)
+}
+
+// Replace replaces bytes [start, end) of the text with s as one undo
+// step, as a program's edit: the caret and selection stay where they
+// were, shifted by the change when they come after it. OnChange is
+// called.
+func (a *TextArea) Replace(start, end int, s string) {
+	a.ed.replaceKeep(start, end, s)
+	a.sync(false)
 }
 
 // SetReadOnly stops edits but allows selecting and copying.

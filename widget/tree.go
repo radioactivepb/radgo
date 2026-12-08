@@ -23,6 +23,9 @@ type Tree[N comparable] struct {
 	Label       func(N) string
 	// OnExpand is called when a node is expanded or collapsed.
 	OnExpand func(n N, expanded bool)
+	// Icon, if set, returns the icon drawn before a node's label (nil
+	// for none), such as a folder or a file.
+	Icon func(N) Icon
 
 	expanded map[N]bool
 	flat     []treeRow[N]
@@ -46,6 +49,20 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	t.PaintRow = t.paintRow
 	t.flatten()
 	return t
+}
+
+// SelectNode selects n alone and scrolls it into view, reporting
+// whether it was found among the visible rows (expand its ancestors
+// first with SetExpanded). OnSelect is not called.
+func (t *Tree[N]) SelectNode(n N) bool {
+	for i, row := range t.flat {
+		if row.node == n {
+			t.Select(i)
+			t.ScrollToRow(i)
+			return true
+		}
+	}
+	return false
 }
 
 // SetRoots replaces the top-level nodes.
@@ -158,6 +175,13 @@ func (t *Tree[N]) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 		p.Chevron(r.X+x+7, r.Y+r.H/2, 8, dir, 1.5, Mix(col, th.Field, 0.25))
 	}
 	x += 18
+	if t.Icon != nil {
+		if ic := t.Icon(row.node); ic != nil {
+			is := min(16, r.H-6)
+			ic(p, gfx.Rect{X: r.X + x, Y: r.Y + (r.H-is)/2, W: is, H: is}, Mix(col, th.Field, 0.15))
+			x += is + 6
+		}
+	}
 	lay := th.Body().Layout(t.Label(row.node), text.Options{MaxWidth: max(1, r.W-x-4), Truncate: true})
 	p.DrawLayout(lay, r.X+x, r.Y+(r.H-lay.Height)/2, col)
 }

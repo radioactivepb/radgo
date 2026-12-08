@@ -299,7 +299,7 @@ func markdownPage(say func(string)) widget.Widget {
 	edit.SetText(src)
 	view := widget.NewMarkdownView(src)
 	view.OnLink = func(target any) { say(fmt.Sprint("Link: ", target)) }
-	view.OnEdit = func(s string) { edit.SetText(s) }
+	view.OnReplace = func(start, end int, s string) { edit.Replace(start, end, s) }
 	edit.OnChange = func(s string) {
 		if s != view.Markdown() {
 			view.SetMarkdown(s)

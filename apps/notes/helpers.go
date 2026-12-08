@@ -7,11 +7,13 @@ import (
 	_ "image/png"
 	"os"
 	"path"
+	"runtime"
 	"strings"
 	"time"
 
 	_ "git.radon.win/radon/radlib-go/image/webp"
 	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/widget"
 )
 
 func textOpts(w float64) text.Options { return text.Options{MaxWidth: w, Truncate: true} }
@@ -146,4 +148,40 @@ func (a *App) openGuide() {
 		a.rescan()
 	}
 	a.open(rel)
+}
+
+// shortcuts is the Help → Keyboard Shortcuts table, in Markdown.
+const shortcuts = `| Keys | Action |
+|:-----|:-------|
+| Ctrl+N | New note |
+| Ctrl+Shift+N | New folder |
+| Ctrl+S | Save now (notes also save by themselves) |
+| Ctrl+W | Close the tab |
+| Ctrl+Tab, Ctrl+Page Down | Next tab |
+| Ctrl+Shift+Tab, Ctrl+Page Up | Previous tab |
+| Ctrl+F | Search notes |
+| F2 | Rename |
+| Ctrl+B, Ctrl+I | Bold, italic |
+| Ctrl+K | Link |
+| Ctrl+E | Editor, preview, or both |
+| Ctrl+\ | Show or hide the sidebar |
+| Ctrl+/ | This list |
+| Ctrl+Q | Quit |
+`
+
+// showShortcuts lists the keyboard shortcuts in a dialog.
+func (a *App) showShortcuts() {
+	text := shortcuts
+	if runtime.GOOS == "darwin" {
+		text = strings.ReplaceAll(text, "Ctrl+", "⌘")
+		text = strings.ReplaceAll(text, "⌘Tab", "Ctrl+Tab") // tab cycling stays on Control
+		text = strings.ReplaceAll(text, "⌘Shift+Tab", "Ctrl+Shift+Tab")
+		text = strings.ReplaceAll(text, "⌘Page", "Ctrl+Page")
+	}
+	view := widget.NewMarkdownView(text)
+	var d *widget.Dialog
+	ok := widget.NewButton("Close", func() { d.Close() })
+	ok.Kind = widget.ButtonPrimary
+	d = widget.NewDialog("Keyboard Shortcuts", view, ok)
+	a.root.ShowDialog(d)
 }

@@ -240,6 +240,7 @@ func (a *App) menuBar() *widget.MenuBar {
 		).
 		AddMenu("Help",
 			&widget.MenuItem{Label: "Markdown Guide", Action: a.openGuide},
+			&widget.MenuItem{Label: "Keyboard Shortcuts", Shortcut: "Ctrl+/", Action: a.showShortcuts},
 			&widget.MenuItem{Label: "About Notes", Action: func() {
 				a.root.Alert("Notes", "A Markdown notes app built on radui-go and radlib-go: pure Go, no cgo. Notes are plain .md files in "+a.store.Root+".", nil)
 			}},
@@ -340,6 +341,8 @@ func (a *App) key(e *widget.KeyEvent) bool {
 		a.cycleTab(1)
 	case m == window.ModCtrl|window.ModShift && e.Key == window.KeyTab, m == window.ModCtrl && e.Key == window.KeyPageUp:
 		a.cycleTab(-1)
+	case cmd && e.Key == window.KeySlash:
+		a.showShortcuts()
 	case m == 0 && e.Key == window.KeyF2:
 		a.renameSelected()
 	default:

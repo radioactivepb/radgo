@@ -24,7 +24,7 @@ go run ./apps/notes/pack -out dist  # Notes.app (universal) and Linux files
   Down/Up switch, a dot marks unsaved edits, each tab keeps its caret, and the
   tabs come back after a restart.
 - Autosave after a pause, atomic writes, delete to `.trash` with Undo.
-- Formatting commands and shortcuts: Ctrl+B, Ctrl+I, Ctrl+K, headings,
+- Formatting commands and shortcuts (Help → Keyboard Shortcuts, Ctrl+/): Ctrl+B, Ctrl+I, Ctrl+K, headings,
   lists, tasks, quotes.
 - Settings in `settings.toml` in the config folder (theme, font size,
   view, sidebar, autosave delay, tray).

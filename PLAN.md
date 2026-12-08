@@ -520,10 +520,12 @@ Found, NOT fixed yet (reviewer's on resume, or the owner's):
 - doc/xlsx: Sheet.ReadAll pads every row to its last column, so 20 000
   rows with one cell each in column XFD (a file of about 1 MB) return
   327 million cells, several GB. One cell at XFD1048576 gives 1 048 576
-  rows. Needs a cell budget in ReadAll (Rows is the streaming way) or
-  sparse rows.
+  rows. FIXED (doc thread, 2026-12-08): ReadAll stops at
+  MaxReadAllCells (16M) with ErrTooLarge; TestReadAllBudget.
 - doc/docx: a paragraph of 500 000 runs took 33 s to read and convert
   (quadratic in runs per paragraph; 200 000 paragraphs take 1.2 s).
+  FIXED: mergeRuns joined text with +=; now one Builder per stretch.
+  TestManyRuns checks 8x the runs costs under 24x the time.
 - text/hyphen: a 50 000 character word of hyphens takes 1 s (mildly
   quadratic); low priority, cap word length.
 

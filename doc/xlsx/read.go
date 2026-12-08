@@ -639,9 +639,22 @@ func finishCell(c Cell, typ, v, inline string, r *Rows, hasF bool, ftext, ftyp, 
 	return c
 }
 
+// MaxReadAllCells is the most cells ReadAll returns, counting the empty
+// ones that pad rows to their last cell and each empty row as one. A
+// small file can describe a vast sparse grid (one cell in column XFD on
+// each of many rows); ReadAll refuses such sheets with ErrTooLarge
+// rather than allocate gigabytes. Sheet.Rows reads any sheet with
+// memory proportional to its cells.
+const MaxReadAllCells = 1 << 24
+
+// ErrTooLarge reports a sheet whose grid is too big for ReadAll; read
+// it with Sheet.Rows instead.
+var ErrTooLarge = errors.New("xlsx: sheet too large for ReadAll; use Sheet.Rows")
+
 // ReadAll reads a whole sheet as displayed (Cell.String): one slice per
-// row from row 1 to the last row with content, each from column A to
-// its last cell.
+// row from the first row, each as long as its last non-empty cell, with
+// empty rows as nil. It gives ErrTooLarge for sheets whose padded grid
+// would exceed MaxReadAllCells.
 func (s *Sheet) ReadAll() ([][]string, error) {
 	rows, err := s.Rows()
 	if err != nil {
@@ -649,10 +662,15 @@ func (s *Sheet) ReadAll() ([][]string, error) {
 	}
 	defer rows.Close()
 	var out [][]string
+	budget := MaxReadAllCells
 	for rows.Next() {
 		r := rows.Row()
 		if len(r.Cells) == 0 {
 			continue
+		}
+		budget -= r.Index - len(out) + r.Cells[len(r.Cells)-1].Col + 1
+		if budget < 0 {
+			return nil, ErrTooLarge
 		}
 		for len(out) < r.Index {
 			out = append(out, nil)

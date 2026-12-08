@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/*.md goldens")
@@ -132,4 +133,55 @@ func mustZip(t testing.TB, files map[string]string) []byte {
 		t.Fatal(err)
 	}
 	return b.Bytes()
+}
+
+// bigParagraph returns a DOCX file with one paragraph of n runs, every
+// other one bold when alternate is set.
+func bigParagraph(t testing.TB, n int, alternate bool) []byte {
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p>`)
+	for i := 0; i < n; i++ {
+		if alternate && i%2 == 0 {
+			b.WriteString(`<w:r><w:rPr><w:b/></w:rPr><w:t>ab </w:t></w:r>`)
+		} else {
+			b.WriteString(`<w:r><w:t>ab </w:t></w:r>`)
+		}
+	}
+	b.WriteString(`</w:p></w:body></w:document>`)
+	return mustZip(t, map[string]string{
+		"[Content_Types].xml": `<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+		"_rels/.rels":         `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+		"word/document.xml":   b.String(),
+	})
+}
+
+// TestManyRuns guards against work quadratic in the runs of a paragraph
+// (500,000 runs once took 33 s): reading and converting must scale
+// about linearly.
+func TestManyRuns(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow")
+	}
+	cost := func(n int, alt bool) time.Duration {
+		data := bigParagraph(t, n, alt)
+		start := time.Now()
+		d, err := Read(bytes.NewReader(data), int64(len(data)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(d.Text()); got != 3*n+1 {
+			t.Fatalf("text length %d, want %d", got, 3*n+1)
+		}
+		d.Markdown(nil)
+		var out bytes.Buffer
+		d.Write(&out)
+		return time.Since(start)
+	}
+	for _, alt := range []bool{false, true} {
+		small, big := cost(25000, alt), cost(200000, alt)
+		// Linear work gives a ratio near 8; quadratic, near 64.
+		if r := float64(big) / float64(small); r > 24 {
+			t.Errorf("alternate=%v: 8x the runs took %.0fx the time (%v vs %v)", alt, r, big, small)
+		}
+	}
 }

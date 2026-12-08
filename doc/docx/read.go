@@ -820,20 +820,39 @@ func parseCSSLength(s string) float64 {
 }
 
 // mergeRuns joins neighbouring text runs with the same formatting.
-func mergeRuns(rs []Run) []Run {
-	var out []Run
-	for _, r := range rs {
-		if n := len(out); n > 0 && plainRun(r) {
-			last := &out[n-1]
-			if plainRun(*last) && sameFormat(*last, r) {
-				last.Text += r.Text
-				continue
-			}
+func mergeRuns(in []Run) []Run {
+	rs := in[:0:0]
+	for _, r := range in {
+		if r.Text != "" || !plainRun(r) {
+			rs = append(rs, r)
 		}
-		if r.Text == "" && plainRun(r) {
+	}
+	var out []Run
+	for i := 0; i < len(rs); {
+		r := rs[i]
+		if !plainRun(r) {
+			out = append(out, r)
+			i++
 			continue
 		}
+		// Join a stretch of same-format text runs in one go (repeated +=
+		// is quadratic in the number of runs).
+		j := i + 1
+		n := len(r.Text)
+		for j < len(rs) && plainRun(rs[j]) && sameFormat(r, rs[j]) {
+			n += len(rs[j].Text)
+			j++
+		}
+		if j > i+1 {
+			var b strings.Builder
+			b.Grow(n)
+			for _, x := range rs[i:j] {
+				b.WriteString(x.Text)
+			}
+			r.Text = b.String()
+		}
 		out = append(out, r)
+		i = j
 	}
 	return out
 }

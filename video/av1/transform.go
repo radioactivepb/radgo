@@ -1,5 +1,3 @@
-//go:build av1wip
-
 package av1
 
 // Inverse transforms (spec 7.13) and the reconstruct process (7.12.3).

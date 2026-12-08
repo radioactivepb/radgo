@@ -1,5 +1,3 @@
-//go:build av1wip
-
 package av1
 
 // Film grain synthesis process (spec 7.18.3), applied to an output frame.

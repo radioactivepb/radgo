@@ -1,5 +1,3 @@
-//go:build av1wip
-
 package av1
 
 // Inter frame mode info syntax (spec 5.11.7 and 5.11.18 to 5.11.32) and the

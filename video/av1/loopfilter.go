@@ -1,5 +1,3 @@
-//go:build av1wip
-
 package av1
 
 // loopFilterFrame is the loop filter process (7.14) over CurrFrame.

@@ -1,5 +1,3 @@
-//go:build av1wip
-
 package av1
 
 // Edge arrays (AboveRow, LeftCol) are stored with an offset so that the

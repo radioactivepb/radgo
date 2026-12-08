@@ -1,5 +1,3 @@
-//go:build av1wip
-
 // Package av1 is a pure-Go AV1 video decoder.
 //
 // It is a port of the decoding process in the AV1 Bitstream & Decoding

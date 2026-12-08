@@ -1,5 +1,3 @@
-//go:build av1wip
-
 package av1
 
 func (p *picture) clone() *picture {

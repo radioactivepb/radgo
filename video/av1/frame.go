@@ -1,5 +1,3 @@
-//go:build av1wip
-
 package av1
 
 // mv is a motion vector in 1/8 sample units (row, col).

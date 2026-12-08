@@ -1,5 +1,3 @@
-//go:build av1wip
-
 package av1
 
 // symbolDecoder is the spec's symbol (arithmetic) decoder (section 8.2).

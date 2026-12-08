@@ -1,5 +1,3 @@
-//go:build av1wip
-
 package av1
 
 // planeResidualSize is get_plane_residual_size.

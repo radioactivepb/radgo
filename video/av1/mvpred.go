@@ -1,5 +1,3 @@
-//go:build av1wip
-
 package av1
 
 // Motion vector prediction (spec 7.10.2 to 7.10.4) and the motion field

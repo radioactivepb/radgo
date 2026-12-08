@@ -231,3 +231,33 @@ func TestHueRange(t *testing.T) {
 		}
 	}
 }
+
+// TestOKLabWhite checks the neutral axis against the CSS Color 4 values:
+// white is exactly L=1, a=b=0, greys have no chroma, and oklab(1 0 0)
+// is #ffffff rather than a hair out of gamut.
+func TestOKLabWhite(t *testing.T) {
+	w := RGB{1, 1, 1, 1}.OKLab()
+	if math.Abs(w.L-1) > 1e-12 || math.Abs(w.A) > 1e-12 || math.Abs(w.B) > 1e-12 {
+		t.Errorf("white = %+v", w)
+	}
+	for _, s := range []string{"oklab(1 0 0)", "oklch(100% 0 0)"} {
+		c := MustParse(s)
+		if !c.InGamut() || c.String() != "#ffffff" {
+			t.Errorf("%s = %v, InGamut %v", s, c, c.InGamut())
+		}
+	}
+	// Reference values from CSS Color 4 / Color.js.
+	for _, ref := range []struct {
+		c       RGB
+		l, a, b float64
+	}{
+		{RGB{1, 0, 0, 1}, 0.6279553606, 0.2248630684, 0.1258462985},
+		{RGB{0, 1, 0, 1}, 0.8664396115, -0.2338875742, 0.1794984908},
+		{RGB{0, 0, 1, 1}, 0.4520137184, -0.0324569842, -0.3115281477},
+	} {
+		o := ref.c.OKLab()
+		if math.Abs(o.L-ref.l) > 1e-6 || math.Abs(o.A-ref.a) > 1e-6 || math.Abs(o.B-ref.b) > 1e-6 {
+			t.Errorf("%v: got %+v, want %v %v %v", ref.c, o, ref.l, ref.a, ref.b)
+		}
+	}
+}

@@ -7,10 +7,10 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -70,7 +70,7 @@ func (r *Release) Discard() error {
 		return nil
 	}
 	err := os.RemoveAll(r.staged)
-	r.staged = ""
+	r.staged, r.stagedSum = "", nil
 	return err
 }
 
@@ -209,7 +209,7 @@ func (r *Release) tryPatch(ctx context.Context, progress func(done, total int64)
 	if err := checkHash(sum[:], r.fileSum()); err != nil {
 		return err
 	}
-	return r.stageFile(bytes.NewReader(out), nil)
+	return r.stageFile(bytes.NewReader(out), false)
 }
 
 func (r *Release) full(ctx context.Context, progress func(done, total int64)) error {
@@ -247,20 +247,20 @@ func (r *Release) full(ctx context.Context, progress func(done, total int64)) er
 		}
 		src = zr
 	default:
-		return r.stageFile(src, nil)
+		return r.stageFile(src, false)
 	}
 	// A compressed download: the result is checked against FileSHA256
 	// (and limited to FileSize) when the manifest gives them.
 	if r.Asset.FileSize > 0 {
 		src = io.LimitReader(src, r.Asset.FileSize+1)
 	}
-	h := sha256.New()
-	return r.stageFile(src, h)
+	return r.stageFile(src, true)
 }
 
-// stageFile writes the new executable next to the target. If h is not
-// nil the content is hashed and checked against FileSHA256.
-func (r *Release) stageFile(src io.Reader, h hash.Hash) error {
+// stageFile writes the new executable next to the target. If check is
+// set the content is checked against FileSize and FileSHA256. The
+// content's SHA-256 is kept for Apply to check again.
+func (r *Release) stageFile(src io.Reader, check bool) error {
 	mode := fs.FileMode(0o755)
 	if st, err := os.Stat(r.target); err == nil {
 		mode = st.Mode().Perm()
@@ -270,18 +270,15 @@ func (r *Release) stageFile(src io.Reader, h hash.Hash) error {
 	if err != nil {
 		return err
 	}
-	w := io.Writer(f)
-	if h != nil {
-		w = io.MultiWriter(f, h)
-	}
-	n, err := io.Copy(w, src)
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(f, h), src)
 	if err == nil {
 		err = f.Sync()
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	if err == nil && h != nil {
+	if err == nil && check {
 		if r.Asset.FileSize > 0 && n != r.Asset.FileSize {
 			err = ErrChecksum
 		} else if r.Asset.FileSHA256 != "" {
@@ -295,7 +292,7 @@ func (r *Release) stageFile(src io.Reader, h hash.Hash) error {
 		os.Remove(name)
 		return err
 	}
-	r.staged = name
+	r.staged, r.stagedSum = name, h.Sum(nil)
 	return nil
 }
 
@@ -326,7 +323,110 @@ func (r *Release) stageArchive(dl string) error {
 		os.Remove(dir)
 		root = inner
 	}
-	r.staged = root
+	sum, err := treeSum(root)
+	if err != nil {
+		os.RemoveAll(root)
+		return err
+	}
+	r.staged, r.stagedSum = root, sum
+	return nil
+}
+
+// errStaged is returned by Apply when the staged update is not what
+// Download left.
+var errStaged = fmt.Errorf("%w: the staged update changed after Download", ErrChecksum)
+
+// stagedFileSum hashes a staged file, refusing anything but a regular file and
+// checking that the file hashed is the one at the path.
+func stagedFileSum(name string) ([]byte, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return nil, err
+	}
+	lst, err := os.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() || !lst.Mode().IsRegular() || !os.SameFile(st, lst) {
+		return nil, errStaged
+	}
+	return h.Sum(nil), nil
+}
+
+// treeSum is a SHA-256 over a directory tree: every entry's path, type
+// and permissions, each file's content and each symlink's target.
+// Symlinks are not followed.
+func treeSum(root string) ([]byte, error) {
+	h := sha256.New()
+	field := func(b []byte) {
+		var n [8]byte
+		binary.BigEndian.PutUint64(n[:], uint64(len(b)))
+		h.Write(n[:])
+		h.Write(b)
+	}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		field([]byte(filepath.ToSlash(rel)))
+		field([]byte(info.Mode().String()))
+		switch {
+		case info.Mode().IsRegular():
+			sum, err := stagedFileSum(p)
+			if err != nil {
+				return err
+			}
+			field(sum)
+		case info.Mode()&fs.ModeSymlink != 0:
+			l, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			field([]byte(l))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return h.Sum(nil), nil
+}
+
+// reverify checks that the staged update is still what Download staged.
+func (r *Release) reverify() error {
+	st, err := os.Lstat(r.staged)
+	if err != nil {
+		return err
+	}
+	var sum []byte
+	if st.IsDir() {
+		sum, err = treeSum(r.staged)
+	} else {
+		sum, err = stagedFileSum(r.staged)
+	}
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(sum, r.stagedSum) {
+		return errStaged
+	}
 	return nil
 }
 
@@ -334,11 +434,25 @@ func (r *Release) stageArchive(dl string) error {
 // rename, so the target is never missing or half written; the running
 // program keeps the old file open and is unaffected until it restarts.
 // A directory is moved aside, replaced, and the old one removed.
+//
+// Apply first hashes the staged file (or every file, symlink and mode in
+// a staged directory) again and compares it with what Download verified
+// and wrote, so an update staged long before it is applied cannot have
+// been edited or swapped in between. If it was, Apply returns an error
+// wrapping ErrChecksum, removes the staged copy and leaves the installed
+// program alone; call Download again. The check guards the time between
+// Download and Apply, not a process that can write to the target's
+// directory while Apply runs (such a process could replace the target
+// itself).
 func (r *Release) Apply() error {
 	if r.staged == "" {
 		return errors.New("update: nothing downloaded")
 	}
-	st, err := os.Stat(r.staged)
+	if err := r.reverify(); err != nil {
+		r.Discard()
+		return err
+	}
+	st, err := os.Lstat(r.staged)
 	if err != nil {
 		return err
 	}

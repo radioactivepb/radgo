@@ -9,6 +9,9 @@
 // compromised server or mirror cannot push anything the release key did
 // not sign; every download is also checked against the SHA-256 the
 // manifest lists. TLS still matters for privacy, but not for integrity.
+// Apply hashes the staged update again before swapping it in, so one
+// staged early and applied later (for example when the program quits) is
+// refused if it was changed in between.
 //
 //	u := &update.Updater{
 //		ManifestURL: "https://example.com/myapp/latest.json",
@@ -165,10 +168,11 @@ type Release struct {
 	// Comment is the signature's trusted comment.
 	Comment string
 
-	u      *Updater
-	base   *url.URL
-	target string
-	staged string // file or directory ready to swap in
+	u         *Updater
+	base      *url.URL
+	target    string
+	staged    string // file or directory ready to swap in
+	stagedSum []byte // its SHA-256 (treeSum for a directory) when staged
 }
 
 // Check fetches and verifies the manifest. It returns nil and no error

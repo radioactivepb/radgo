@@ -47,7 +47,7 @@ func (a *App) DesktopEntry(exe string) *desktopentry.Entry {
 			field = " %F"
 		}
 	}
-	e.Exec = desktopentry.QuoteExec([]string{exe}) + field
+	e.Exec = desktopentry.QuoteArgs([]string{exe}) + field
 	if !a.Terminal {
 		e.StartupNotify = true
 		e.StartupWMClass = a.ID

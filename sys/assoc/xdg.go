@@ -141,7 +141,7 @@ func writeDesktop(d *dirs.Dirs, app App, mimes []string) error {
 	}
 	e := desktopentry.Entry{
 		Name: app.Name, Icon: app.Icon, MimeType: mimes,
-		Exec:  desktopentry.QuoteExec(append(slices.Clone(app.exec()), "%U")),
+		Exec:  desktopentry.QuoteArgs(app.exec()) + " %U",
 		Extra: map[string]string{"X-Radlib-Assoc": "true"},
 	}
 	if e.Name == "" {

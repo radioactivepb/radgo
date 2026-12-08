@@ -9,11 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/encoding/desktopentry"
 	"git.radon.win/radon/radlib-go/sys/assoc"
 )
 
@@ -239,5 +241,17 @@ func TestMetainfoOptional(t *testing.T) {
 	m = string(a.Metainfo("bare"))
 	if !strings.Contains(m, `<screenshot type="default">`) || strings.Count(m, "<screenshot") != 3 {
 		t.Errorf("screenshots:\n%s", m)
+	}
+}
+
+// TestDesktopEntryPercent checks that a percent sign in the installed
+// path is not read as a field code when the entry is launched.
+func TestDesktopEntryPercent(t *testing.T) {
+	a := &App{ID: "org.example.Notes", Name: "Notes", Types: assoc.Types{Schemes: []string{"notes"}}}
+	e := a.DesktopEntry("/opt/50%f off/notes")
+	f, _ := desktopentry.ParseBytes(e.File().Bytes())
+	got, err := desktopentry.Expand(f.Entry().Exec, []string{"notes:x"}, "", "", "")
+	if want := []string{"/opt/50%f off/notes", "notes:x"}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("Exec %q expands to %q, %v; want %q", e.Exec, got, err, want)
 	}
 }

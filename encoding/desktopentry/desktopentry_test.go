@@ -160,3 +160,31 @@ func TestEntryLinear(t *testing.T) {
 		t.Fatalf("got %d extra, %d actions", len(e.Extra), len(e.Actions))
 	}
 }
+
+// TestQuoteArgsPercent checks that literal arguments with percent signs
+// survive Expand instead of being read as field codes.
+func TestQuoteArgsPercent(t *testing.T) {
+	lit := []string{"/opt/50%f off/app", "--url=http://x/a%20b", "%U", "100%"}
+	exec := QuoteArgs(lit) + " %U"
+	got, err := Expand(exec, []string{"/t1", "/t2"}, "", "", "")
+	want := append(append([]string{}, lit...), "/t1", "/t2")
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Expand(%q) = %q, %v; want %q", exec, got, err, want)
+	}
+	// And through a written file.
+	e := Entry{Name: "x", Exec: exec}
+	f, _ := ParseBytes(e.File().Bytes())
+	if got, err := Expand(f.Entry().Exec, []string{"/t1", "/t2"}, "", "", ""); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("via file: %q, %v", got, err)
+	}
+}
+
+// TestExpandDeprecated checks that an argument made only of deprecated
+// field codes is removed, as the specification says, not left empty.
+func TestExpandDeprecated(t *testing.T) {
+	got, err := Expand(`app %d %D%n -x %m ""`, nil, "", "", "")
+	want := []string{"app", "-x", ""}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Expand = %q, %v; want %q", got, err, want)
+	}
+}

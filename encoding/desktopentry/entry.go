@@ -8,7 +8,7 @@ type Entry struct {
 	GenericName     string
 	Comment         string
 	Icon            string
-	Exec            string // see QuoteExec
+	Exec            string // see QuoteExec and QuoteArgs
 	TryExec         string
 	Path            string // working directory
 	URL             string // for Type=Link

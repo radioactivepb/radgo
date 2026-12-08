@@ -437,7 +437,8 @@ func SplitExec(s string) ([]string, error) {
 
 // QuoteExec joins arguments into an Exec value, quoting those that need
 // it. Field codes (%f, %U, ...) are passed through as they are; a
-// literal percent sign must be written "%%".
+// literal percent sign must be written "%%". Use QuoteArgs for arguments
+// that may contain percent signs, such as paths and URLs.
 func QuoteExec(args []string) string {
 	var out []string
 	for _, a := range args {
@@ -459,11 +460,32 @@ func QuoteExec(args []string) string {
 	return strings.Join(out, " ")
 }
 
+// QuoteArgs is QuoteExec for arguments that are all literal, such as a
+// program path and its options: each percent sign is doubled so that no
+// argument is read as a field code. Append field codes after it:
+//
+//	exec := desktopentry.QuoteArgs(cmd) + " %U"
+//
+// A path such as "/opt/50%f/app" given to QuoteExec would have its %f
+// replaced by a file name when the entry is launched.
+func QuoteArgs(args []string) string {
+	esc := make([]string, len(args))
+	for i, a := range args {
+		esc[i] = strings.ReplaceAll(a, "%", "%%")
+	}
+	return QuoteExec(esc)
+}
+
 // Expand turns an Exec value into a command line for opening targets
 // (file paths or URLs). %f and %u take the first target (the command
 // would be run once per target), %F and %U all of them; %i becomes
 // "--icon <icon>", %c the name, %k the desktop file's path; deprecated
-// codes are dropped and %% is a percent sign.
+// codes are dropped (an argument made only of them is removed) and %% is
+// a percent sign.
+//
+// Each target becomes exactly one argument; nothing is split again or
+// passed to a shell. A target that begins with "-" may still be read as
+// an option by the program, so pass absolute paths or URLs.
 func Expand(exec string, targets []string, icon, name, path string) ([]string, error) {
 	args, err := SplitExec(exec)
 	if err != nil {
@@ -487,9 +509,11 @@ func Expand(exec string, targets []string, icon, name, path string) ([]string, e
 			continue
 		}
 		var b strings.Builder
+		onlyDeprecated := a != ""
 		for i := 0; i < len(a); i++ {
 			if a[i] != '%' || i+1 == len(a) {
 				b.WriteByte(a[i])
+				onlyDeprecated = false
 				continue
 			}
 			i++
@@ -505,9 +529,14 @@ func Expand(exec string, targets []string, icon, name, path string) ([]string, e
 					b.WriteString(targets[0])
 				}
 			case 'd', 'D', 'n', 'N', 'v', 'm':
+				continue
 			default:
 				return nil, ErrExec
 			}
+			onlyDeprecated = false
+		}
+		if onlyDeprecated {
+			continue
 		}
 		out = append(out, b.String())
 	}

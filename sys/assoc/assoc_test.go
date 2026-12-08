@@ -138,3 +138,22 @@ func TestMIMEPackage(t *testing.T) {
 		}
 	}
 }
+
+// TestRegisterPercent checks that a percent sign in the command is kept
+// literally instead of being read as a field code.
+func TestRegisterPercent(t *testing.T) {
+	home := sandbox(t)
+	app := App{ID: "org.example.App", Name: "Example", Exec: []string{"/opt/50%f/example", "--url=a%20b"}}
+	if err := Register(app, types); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".local/share/applications/org.example.App.desktop"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := desktopentry.ParseBytes(b)
+	got, err := desktopentry.Expand(f.Entry().Exec, []string{"example:x"}, "", "", "")
+	if want := []string{"/opt/50%f/example", "--url=a%20b", "example:x"}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Exec expands to %q, %v; want %q", got, err, want)
+	}
+}

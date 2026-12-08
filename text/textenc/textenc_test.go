@@ -2,6 +2,7 @@ package textenc
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 	"unicode/utf8"
 )
@@ -184,12 +185,75 @@ func FuzzDecode(f *testing.F) {
 		if string(out) != s {
 			t.Fatalf("%s streaming %q != %q for %x", e.name, out, s, b)
 		}
+		// Any split gives the same text.
+		for _, cut := range []int{len(b) / 3, len(b) / 2, len(b) - 1} {
+			if cut < 0 {
+				continue
+			}
+			d := e.NewDecoder()
+			out := d.Decode(nil, b[:cut], false)
+			out = d.Decode(out, b[cut:], true)
+			if string(out) != s {
+				t.Fatalf("%s split at %d: %q != %q for %x", e.name, cut, out, s, b)
+			}
+		}
+		// Fatal mode fails exactly when replacement mode wrote a U+FFFD
+		// that was not in the input.
+		if fs, err := e.DecodeFatal(b); err == nil {
+			if fs != s {
+				t.Fatalf("%s fatal %q != %q for %x", e.name, fs, s, b)
+			}
+		} else if !strings.Contains(s, "\uFFFD") {
+			t.Fatalf("%s fatal failed but replacement mode found no error for %x", e.name, b)
+		}
 		if e.newEnc != nil {
 			enc, err := e.EncodeString(s, HTML)
 			if err != nil {
 				t.Fatalf("%s HTML encode failed: %v", e.name, err)
 			}
 			_ = bytes.Clone(enc)
+		}
+	})
+}
+
+func FuzzEncode(f *testing.F) {
+	f.Add("a亜b¥ｱ😀\u2212\x1b", uint8(0))
+	f.Fuzz(func(t *testing.T, s string, which uint8) {
+		all := All()
+		e := all[int(which)%len(all)]
+		out, err := e.EncodeString(s, HTML)
+		if err != nil {
+			t.Fatalf("%s HTML mode failed: %v", e.name, err)
+		}
+		// What an encoder writes, its decoder reads without error.
+		oe := e.OutputEncoding()
+		if _, err := oe.DecodeFatal(out); err != nil {
+			t.Fatalf("%s wrote %x for %q, which does not decode: %v", e.name, out, s, err)
+		}
+		if got, err := e.EncodeString(s, Fatal); err == nil && string(got) != string(out) {
+			t.Fatalf("%s: Fatal %x != HTML %x for %q", e.name, got, out, s)
+		}
+	})
+}
+
+func FuzzLookup(f *testing.F) {
+	f.Add("UTF-8")
+	f.Add("\u212Aoi8-r")
+	f.Fuzz(func(t *testing.T, label string) {
+		e := Lookup(label)
+		// The standard: trim ASCII whitespace, lowercase ASCII only.
+		trimmed := strings.Trim(label, "\t\n\f\r ")
+		var lower []byte
+		for i := 0; i < len(trimmed); i++ {
+			c := trimmed[i]
+			if c >= 'A' && c <= 'Z' {
+				c += 32
+			}
+			lower = append(lower, c)
+		}
+		want, ok := labels[string(lower)]
+		if (e != nil) != ok || ok && e.name != want {
+			t.Fatalf("Lookup(%q) = %v, labels say %q %v", label, e, want, ok)
 		}
 	})
 }

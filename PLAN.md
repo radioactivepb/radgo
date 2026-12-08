@@ -1732,11 +1732,15 @@ fuller round 4 notes are on sec/round4-web, not merged).
   the 1 KB 9^10 bomb built ~10M nodes (~3 s, flaky under load). Now only
   visits made through aliases and merge keys are charged (a merge charges
   the merged mapping's subtree size); ordinary visits are not.
-  Budget = min(20M, max(100k, 50 x the document's own node count)).
-  TestAliasBomb now rejects after ~100k alias visits (~30 ms) and asserts the
-  work bound (decoder.spent) plus a 2 s guard. New: nested-merge bomb,
-  50,000 merge-key mappings, 50,000 plain aliases, 1.1M-node alias-free doc.
-  Constants: aliasFloor, aliasRatio, aliasCap in decode.go.
+  Budget = min(5M, max(1.7M, 25 x the document's own node count)).
+  Review fixes: the first constants (100k floor) rejected a 666-key
+  defaults block merged into 100 services; the floor is now sized so
+  2,000 keys x 200 entries (1.6M visits, ~370 MB) is accepted, and
+  measured worst-case allocation of any <100 KB input into any is ~510 MB
+  (TestAliasBudgetMemory, TotalAlloc). The budget is per document, not per
+  stream (documented; callers limit input size). Cyclic Node trees passed
+  to Node.Decode are rejected (countNodes depth limit).
+  TestAliasBomb asserts the work bound (decoder.spent); rejection ~0.4 s.
 
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 

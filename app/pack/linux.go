@@ -379,8 +379,11 @@ func runtimeBytes(path, update string) ([]byte, error) {
 		if s == nil {
 			return nil, errors.New("pack: runtime has no .upd_info section")
 		}
+		if s.Type == elf.SHT_NOBITS || s.Offset > uint64(len(b)) || s.Size > uint64(len(b))-s.Offset {
+			return nil, errors.New("pack: runtime's .upd_info section is outside the file")
+		}
 		if uint64(len(update)) >= s.Size {
-			return nil, fmt.Errorf("pack: update information longer than %d bytes", s.Size-1)
+			return nil, fmt.Errorf("pack: update information longer than %d bytes", max(s.Size, 1)-1)
 		}
 		clear(b[s.Offset : s.Offset+s.Size])
 		copy(b[s.Offset:], update)

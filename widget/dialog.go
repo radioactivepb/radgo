@@ -16,6 +16,7 @@ type Dialog struct {
 	// Default is clicked by Enter when focus is not on another button.
 	Default *Button
 	title   string
+	prev    Widget // focus before the dialog opened
 }
 
 // NewDialog builds a dialog. Buttons are placed right-aligned in the
@@ -45,8 +46,14 @@ func toWidgets[W Widget](ws []W) []Widget {
 
 // Close removes the dialog.
 func (d *Dialog) Close() {
-	if d.layer != nil && d.Root() != nil {
-		d.Root().Pop(d.layer)
+	r := d.Root()
+	if d.layer == nil || r == nil {
+		return
+	}
+	r.Pop(d.layer)
+	// Give the keyboard back to where it was, if that is still shown.
+	if p := d.prev; p != nil && p.WidgetBase().Root() == r && r.Focus() == nil {
+		r.SetFocus(p)
 	}
 }
 
@@ -91,13 +98,45 @@ func (r *Root) ShowDialog(d *Dialog) {
 			d.OnCancel()
 		}
 	}
+	d.prev = prev
 	r.Push(d.layer)
 	r.SetFocus(nil)
 	r.moveFocus(false)
 	if r.focus == nil && d.Default != nil {
 		r.SetFocus(d.Default)
 	}
-	_ = prev
+}
+
+// Prompt asks for a line of text, such as a new name: message (may be
+// empty) above a field holding initial, all selected. onResult gets
+// the text and true for the confirm button or Enter, or false when
+// cancelled. confirm labels the confirm button ("" for OK).
+func (r *Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) *Dialog {
+	if confirm == "" {
+		confirm = "OK"
+	}
+	field := NewTextField("")
+	field.SetText(initial)
+	field.Select(0, len(initial))
+	var d *Dialog
+	done := func(v bool) {
+		d.Close()
+		if onResult != nil {
+			onResult(field.Text(), v)
+		}
+	}
+	no := NewButton("Cancel", func() { done(false) })
+	yes := NewPrimaryButton(confirm, func() { done(true) })
+	body := Widget(field)
+	if message != "" {
+		body = Column(NewParagraph(message), field)
+	}
+	field.Label = title
+	d = NewDialog(title, body, no, yes)
+	d.OnCancel = func() { done(false) }
+	r.ShowDialog(d)
+	r.SetFocus(field)
+	return d
 }
 
 // Alert shows a message with an OK button.

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/window"
 )
 
 func TestRootPost(t *testing.T) {
@@ -46,5 +47,27 @@ func TestTreeSelectNodeAndIcon(t *testing.T) {
 	r.Paint(r.host.(*testHost).Framebuffer())
 	if !drawn["a"] || !drawn["a/2"] {
 		t.Errorf("icons drawn: %v", drawn)
+	}
+}
+
+func TestPrompt(t *testing.T) {
+	btn := NewButton("Rename", nil)
+	r, _ := newTestRoot(t, 500, 300, Column(btn))
+	btn.Focus()
+	var got string
+	var ok bool
+	r.Prompt("Rename note", "", "Old name", "Rename", func(s string, v bool) { got, ok = s, v })
+	typeText(r, "New") // replaces the selected initial text
+	press(r, window.KeyEnter, 0)
+	if got != "New" || !ok {
+		t.Fatalf("Prompt gave %q %v", got, ok)
+	}
+	if r.Focus() != Widget(btn) {
+		t.Errorf("focus not restored after the dialog: %T", r.Focus())
+	}
+	r.Prompt("x", "msg", "keep", "", func(s string, v bool) { got, ok = s, v })
+	press(r, window.KeyEscape, 0)
+	if ok || got != "keep" {
+		t.Fatalf("cancel gave %q %v", got, ok)
 	}
 }

@@ -169,7 +169,7 @@ func rules[T Text](st *state, s T, cur unit, next int) result {
 		return noBreak
 	case pc == clGL: // LB12
 		return noBreak
-	case c == clGL && pc != clSP && pc != clBA && pc != clHY && pc != clHH: // LB12a
+	case c == clGL && pc != clSP && pc != clHY && pc != clHH: // LB12a
 		return noBreak
 	case c == clCL || c == clCP || c == clEX || c == clSY: // LB13
 		return noBreak

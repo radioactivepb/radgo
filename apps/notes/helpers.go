@@ -170,16 +170,29 @@ const shortcuts = `| Keys | Action |
 | Ctrl+Q | Quit |
 `
 
+// macKeys says whether shortcut labels are written for macOS, where
+// App.key uses Command (widget.ModCommand) in place of Control.
+var macKeys = runtime.GOOS == "darwin"
+
+// platformKeys writes the shortcuts in s, given with Ctrl, for this
+// platform: on macOS Ctrl becomes ⌘, except for tab cycling, which
+// stays on Control. Menu bar labels go through it too, because a
+// MenuItem's Shortcut binds the key it names: "Ctrl+E" there would bind
+// Control-E on a Mac.
+func platformKeys(s string) string {
+	if !macKeys {
+		return s
+	}
+	s = strings.ReplaceAll(s, "Ctrl+", "⌘")
+	s = strings.ReplaceAll(s, "⌘Tab", "Ctrl+Tab")
+	s = strings.ReplaceAll(s, "⌘Shift+Tab", "Ctrl+Shift+Tab")
+	s = strings.ReplaceAll(s, "⌘Page", "Ctrl+Page")
+	return s
+}
+
 // showShortcuts lists the keyboard shortcuts in a dialog.
 func (a *App) showShortcuts() {
-	text := shortcuts
-	if runtime.GOOS == "darwin" {
-		text = strings.ReplaceAll(text, "Ctrl+", "⌘")
-		text = strings.ReplaceAll(text, "⌘Tab", "Ctrl+Tab") // tab cycling stays on Control
-		text = strings.ReplaceAll(text, "⌘Shift+Tab", "Ctrl+Shift+Tab")
-		text = strings.ReplaceAll(text, "⌘Page", "Ctrl+Page")
-	}
-	view := widget.NewMarkdownView(text)
+	view := widget.NewMarkdownView(platformKeys(shortcuts))
 	var d *widget.Dialog
 	ok := widget.NewButton("Close", func() { d.Close() })
 	ok.Kind = widget.ButtonPrimary

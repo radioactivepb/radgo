@@ -271,7 +271,8 @@ func (p *Port) Break(d time.Duration) error {
 }
 
 // Close closes the port. A Read blocked on another goroutine returns an
-// error matching os.ErrClosed. Closing twice returns an error.
+// error matching os.ErrClosed, and so does every method called after
+// Close, a second Close included.
 func (p *Port) Close() error { return p.wrap(p.sys.close()) }
 
 func (p *Port) wrap(err error) error {

@@ -56,7 +56,9 @@ func (s *sysPort) control(f func(fd uintptr) syscall.Errno) error {
 	}
 	var e syscall.Errno
 	if err := rc.Control(func(fd uintptr) { e = f(fd) }); err != nil {
-		return err
+		// Control fails only once Close has begun; report that as Read
+		// and Write do, rather than as the poller's "use of closed file".
+		return os.ErrClosed
 	}
 	if e != 0 {
 		return e

@@ -135,6 +135,36 @@ func TestReadEOFAtHangup(t *testing.T) {
 	}
 }
 
+// After Close every method fails with an error matching os.ErrClosed, as
+// Read and Write do, not the poller's own "use of closed file".
+func TestMethodsAfterClose(t *testing.T) {
+	_, name := openPty(t)
+	p, err := Open(name, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	calls := map[string]func() error{
+		"SetDTR":           func() error { return p.SetDTR(true) },
+		"SetRTS":           func() error { return p.SetRTS(false) },
+		"ModemStatus":      func() error { _, err := p.ModemStatus(); return err },
+		"Drain":            p.Drain,
+		"ResetInputBuffer": p.ResetInputBuffer,
+		"SetOptions":       func() error { return p.SetOptions(nil) },
+		"Break":            func() error { return p.Break(0) },
+		"Write":            func() error { _, err := p.Write([]byte("x")); return err },
+		"Read":             func() error { _, err := p.Read(make([]byte, 1)); return err },
+		"Close":            p.Close,
+	}
+	for name, f := range calls {
+		if err := f(); !errors.Is(err, os.ErrClosed) {
+			t.Errorf("%s after Close: %v, want os.ErrClosed", name, err)
+		}
+	}
+}
+
 func TestExclusive(t *testing.T) {
 	_, name := openPty(t)
 	p, err := Open(name, nil)

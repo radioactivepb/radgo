@@ -47,6 +47,10 @@ type Frame struct {
 type Decoder struct {
 	// MaxPixels bounds the area of a frame; 0 means 1<<28.
 	MaxPixels int
+	// OperatingPoint selects the operating point (choose_operating_point
+	// in the specification); 0, the default, is the highest quality. Out
+	// of range values mean 0.
+	OperatingPoint int
 
 	seq    *SequenceHeader
 	seqRaw []byte
@@ -228,6 +232,9 @@ func (d *Decoder) obu(data []byte) (int, error) {
 		s, err := ParseSequenceHeader(payload)
 		if err != nil {
 			return 0, err
+		}
+		if op := d.OperatingPoint; op > 0 && op < s.operatingPoints {
+			s.opIdc = s.operatingPointIdc[op]
 		}
 		if d.seq != nil && !sameSequence(d.seq, s) {
 			// A new coded video sequence: references are dropped.

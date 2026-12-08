@@ -412,7 +412,9 @@ func (t *frameState) boxFilter(l *lrCtx, F *[4][4]int, x, y, w, h, set, pass int
 			a = round2(a, uint(2*(bd-8)))
 			d := round2(b, uint(bd-8))
 			p := max(0, a*n-d*d)
-			z := round2(p*s, sgrprojMtableBits)
+			// p*s and b2 need 32 unsigned bits; use 64 so that 32-bit
+			// platforms do not overflow.
+			z := int(round2w(int64(p)*int64(s), sgrprojMtableBits))
 			var a2 int
 			switch {
 			case z >= 255:
@@ -422,9 +424,9 @@ func (t *frameState) boxFilter(l *lrCtx, F *[4][4]int, x, y, w, h, set, pass int
 			default:
 				a2 = ((z << sgrprojSgrBits) + z/2) / (z + 1)
 			}
-			b2 := ((1 << sgrprojSgrBits) - a2) * b * oneOverN
+			b2 := int64((1<<sgrprojSgrBits)-a2) * int64(b) * int64(oneOverN)
 			A[i+1][j+1] = a2
-			B[i+1][j+1] = round2(b2, sgrprojRecipBits)
+			B[i+1][j+1] = int(round2w(b2, sgrprojRecipBits))
 		}
 	}
 	for i := 0; i < h; i++ {

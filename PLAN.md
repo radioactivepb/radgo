@@ -50,14 +50,16 @@ names runs.
 **Waiting board (cross-project; the Library Manager keeps it current and
 sends it to the lead project manager and the MentorSoft and Print2CAD
 project managers on every change).
-Updated 2026-12-08 3:10 PM CST. MentorSoft v3.2.0 passed Josh's real-Windows test (radlib-go v0.3.1, radui-go v0.2.1), 3:07 PM CST.**
+Updated 2026-12-08 4:50 PM CST. Tagged: radlib-go v0.3.3 (995dca6), radui-go v0.2.2.**
 
 | Who | Waits on | For |
 |---|---|---|
-| Print2CAD | Library Manager | v0.3.3 tag (PR #7 and #6 are on main, 2026-12-08 4:10 PM CST) |
-| Library Manager | builders, reviewers | outlinetext budget, radui v0.2.2 review, radlib v0.3.2 review |
-| Library Manager | Print2CAD | test of the Recognize budget API once on main |
-| Library Manager | Josh | Windows run of the v0.3.2 app/update test exe; DWG calibration file check (coming) |
+| MentorSoft | Library Manager | radlib v0.3.4 (security merge: dbus Highs) and radui v0.2.3 (plus/keypad shortcuts, ParseKey names, macOS ⌘W opt-in) |
+| Print2CAD | Library Manager | PR #9 (hole count) review and merge, for v0.3.4 |
+| Library Manager | reviewers | sec/round4-web + sec/round4-sys merge review; PR #9 review; independent review of fix/websocket-oidc and radui d50bd17/c6193ff |
+| Library Manager | review threads | rv/mentorsoft-sys (findings stay off main until independently reviewed), rv/fonts, au/unicode-intl, rv/p2c-parsers |
+| Library Manager | Josh | DWG calibration check (zip sent); Windows run of the v0.3.2 app/update test exe; Print2CAD 0.2.3-test2 test; Mac run of radui ⌘W |
+| Library Manager | lead PM | yes for v0.3.4 and radui v0.2.3 tags when ready |
 
 **app/update on Windows (PM decision, 2026-12-08 3:40 PM CST).** Unverified:
 no app adopts app/update on Windows until Josh's run of its test binary
@@ -1431,6 +1433,9 @@ session (and again into the reviewer session) once it is started.
     auth/{oidc,webauthn}; crypto/{ocsp,pkcs12}; script/js/ast.
 - **Remove in v0.4.0** (API removal, separate PR, in the release notes):
   net/ntlm, crypto/md4, net/bloburl.
+- **GPU renderer (radui-go, PM decision 2026-12-08 4:45 PM CST):** out of
+  scope; no app needs it. Deferred: revisit only if MentorSoft or another
+  app hits a measured rendering bottleneck.
 - **No new package and no new feature in an unused package** unless
   MentorSoft, Print2CAD or a named upcoming app needs it. Proposals go to the
   lead PM.

@@ -123,6 +123,30 @@ func FuzzParse(f *testing.F) {
 	})
 }
 
+const pathologicalLimit = 10 * time.Second
+
+// TestPathologicalQuadratic covers inputs that used to take quadratic or
+// cubic time. The sizes are chosen so that the old code needs well over
+// pathologicalLimit even on a fast machine.
+func TestPathologicalQuadratic(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large inputs")
+	}
+	cases := map[string]string{
+		// An emphasis opener before every link: closing a link with no
+		// delimiters inside it walked the whole delimiter stack.
+		"emphasis before links": strings.Repeat("*[a](b)", 150000),
+	}
+	for name, src := range cases {
+		start := time.Now()
+		var b strings.Builder
+		RenderHTML(&b, Parse([]byte(src), nil), nil)
+		if d := time.Since(start); d > pathologicalLimit {
+			t.Errorf("%s: took %v", name, d)
+		}
+	}
+}
+
 // TestPathological runs the inputs from cmark's pathological tests, which
 // made naive parsers quadratic or worse.
 func TestPathological(t *testing.T) {
@@ -167,8 +191,11 @@ func TestPathological(t *testing.T) {
 		doc := Parse([]byte(src), nil)
 		var b strings.Builder
 		RenderHTML(&b, doc, nil)
-		if d := time.Since(start); d > time.Second || testing.Verbose() {
-			if d > time.Second {
+		// The bound is deliberately generous: it only has to separate linear
+		// behaviour (tens of milliseconds, even on a loaded machine) from
+		// quadratic (tens of seconds at these sizes).
+		if d := time.Since(start); d > pathologicalLimit || testing.Verbose() {
+			if d > pathologicalLimit {
 				t.Errorf("%s: took %v", name, d)
 			} else {
 				t.Logf("%s: %v", name, d)

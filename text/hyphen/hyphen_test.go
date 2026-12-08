@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestGolden checks the engine against libhyphen's output (testdata/*.golden,
@@ -184,4 +185,27 @@ func FuzzParseTeX(f *testing.F) {
 			}
 		}
 	})
+}
+
+// TestLongWords guards against work that grows faster than the word:
+// 100 000 characters of each shape must take well under a second.
+func TestLongWords(t *testing.T) {
+	d, err := ParseTeX([]byte(`\patterns{.hy3p he2n hena4 hen5at 1na n2at 1tio 2io o2n a1b}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonstd, err := Open("testdata/nonstd.dic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, unit := range []string{"-", "a-", "ab", "hyphenation-", "’", "a–", "ffa", "zucker-"} {
+		w := strings.Repeat(unit, 100000/len(unit))
+		for _, dict := range []*Dict{d, nonstd} {
+			start := time.Now()
+			dict.Hyphenate(w)
+			if el := time.Since(start); el > time.Second {
+				t.Errorf("%q x %d: %v", unit, len(w)/len(unit), el)
+			}
+		}
+	}
 }

@@ -225,6 +225,7 @@ func (d *level) hyphDepth(word []byte, size int, hyphens []byte, r *reps,
 	rep2 := &reps{rep: make([]*string, size), pos: make([]int, size), cut: make([]int, size)}
 	hyphens2 := make([]byte, size+3)
 	begin := 0
+	dirty := 0 // rep2 entries the last part may have set
 	split := depth < maxCompoundDepth && *work >= size
 	if split {
 		*work -= size
@@ -285,6 +286,7 @@ func (d *level) hyphDepth(word []byte, size int, hyphens []byte, r *reps,
 				r2 = 0
 			}
 			d.hyphDepth(prep[begin+1:], sub, hyphens2, rep2, clhmin, crhmin, l2, r2, depth+1, work)
+			dirty = min(max(sub+3, i-begin), size)
 			if sub < i-begin {
 				hyphens2[sub] = '0'
 			}
@@ -312,9 +314,12 @@ func (d *level) hyphDepth(word []byte, size int, hyphens []byte, r *reps,
 			}
 		}
 		begin = i + 1
-		for k := range rep2.rep {
+		// Only the part's entries can be set (clearing all of rep2 here
+		// made words with many parts quadratic).
+		for k := range rep2.rep[:dirty] {
 			rep2.rep[k] = nil
 		}
+		dirty = 0
 	}
 	if begin == 0 {
 		d.next.hyphDepth(word, size, hyphens, r, clhmin, crhmin, lend, rend, depth+1, work)

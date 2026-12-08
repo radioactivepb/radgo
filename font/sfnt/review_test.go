@@ -2,10 +2,12 @@ package sfnt
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -183,6 +185,46 @@ func TestCFFFontMatrixNearIdentity(t *testing.T) {
 	} {
 		if got := fontMatrixScale(tc.m, tc.upem); got != tc.want {
 			t.Errorf("fontMatrixScale(%v, %d) = %v, want %v", tc.m, tc.upem, got, tc.want)
+		}
+	}
+}
+
+// testdata/composite.ttf holds composite glyphs that the installed fonts
+// rarely use: USE_MY_METRICS, point-matched components, a glyph that
+// contains itself, a component outside the font and a cut-off record.
+// The golden outlines come from HarfBuzz (gen_composite.py).
+func TestCompositeGolden(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("testdata", "composite.golden.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var golden map[string]struct {
+		GID    int       `json:"gid"`
+		Area   float64   `json:"area"`
+		Bounds []float32 `json:"bounds"`
+	}
+	if err := json.Unmarshal(b, &golden); err != nil {
+		t.Fatal(err)
+	}
+	f := loadFont(t, "composite.ttf", 0)
+	var o Outline
+	for name, g := range golden {
+		if err := f.LoadGlyph(GlyphID(g.GID), &o); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if g.Bounds == nil {
+			if len(o.Segments) != 0 {
+				t.Errorf("%s: %d segments, want none", name, len(o.Segments))
+			}
+			continue
+		}
+		x0, y0, x1, y1 := o.Bounds()
+		if got := []float32{x0, y0, x1, y1}; !slices.Equal(got, g.Bounds) {
+			t.Errorf("%s: bounds %v, want %v", name, got, g.Bounds)
+		}
+		if a := o.Area(); math.Abs(math.Abs(a)-math.Abs(g.Area)) > 1e-6 {
+			t.Errorf("%s: area %v, want %v", name, a, g.Area)
 		}
 	}
 }

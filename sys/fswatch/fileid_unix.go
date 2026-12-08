@@ -1,0 +1,36 @@
+//go:build unix
+
+package fswatch
+
+import (
+	"io/fs"
+	"syscall"
+)
+
+// fileID identifies a file independently of its name.
+type fileID struct{ dev, ino uint64 }
+
+func (f fileID) valid() bool { return f.ino != 0 }
+
+func idOf(info fs.FileInfo) fileID {
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		return fileID{uint64(st.Dev), uint64(st.Ino)}
+	}
+	return fileID{}
+}
+
+func isNotDir(err error) bool { return pathErrno(err) == syscall.ENOTDIR }
+
+func pathErrno(err error) syscall.Errno {
+	for err != nil {
+		if e, ok := err.(syscall.Errno); ok {
+			return e
+		}
+		u, ok := err.(interface{ Unwrap() error })
+		if !ok {
+			return 0
+		}
+		err = u.Unwrap()
+	}
+	return 0
+}

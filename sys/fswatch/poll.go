@@ -1,0 +1,265 @@
+package fswatch
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+	"time"
+)
+
+// entry is what a scan remembers about a file.
+type entry struct {
+	size  int64
+	mtime int64
+	mode  fs.FileMode
+	id    fileID
+	dir   bool
+}
+
+// root is a watched path and its last known contents.
+type root struct {
+	path string
+	dir  bool
+	snap map[string]entry // by name; a watched file has one entry named ""
+}
+
+func statEntry(info fs.FileInfo) entry {
+	return entry{size: info.Size(), mtime: info.ModTime().UnixNano(), mode: info.Mode(),
+		id: idOf(info), dir: info.IsDir()}
+}
+
+// scanRoot reads the current contents of a root.
+func scanRoot(path string, wantDir bool) (map[string]entry, error) {
+	if !wantDir {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]entry{"": statEntry(info)}, nil
+	}
+	des, err := os.ReadDir(path)
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[string]entry, len(des))
+	for _, d := range des {
+		info, err := d.Info()
+		if err != nil {
+			continue // removed since the listing
+		}
+		m[d.Name()] = statEntry(info)
+	}
+	return m, nil
+}
+
+// diff turns two snapshots into events, with names relative to the root.
+func diff(old, cur map[string]entry) []Event {
+	var removed, created []string
+	var out []Event
+	for n, o := range old {
+		c, ok := cur[n]
+		switch {
+		case !ok:
+			removed = append(removed, n)
+		case o.id != c.id || o.dir != c.dir || o.mode&fs.ModeType != c.mode&fs.ModeType:
+			removed = append(removed, n)
+			created = append(created, n)
+		default:
+			var op Op
+			if o.size != c.size || o.mtime != c.mtime {
+				op |= Write
+			}
+			if o.mode != c.mode {
+				op |= Chmod
+			}
+			if op != 0 && !c.dir {
+				out = append(out, Event{Name: n, Op: op})
+			} else if op&Chmod != 0 {
+				out = append(out, Event{Name: n, Op: Chmod, IsDir: true})
+			}
+		}
+	}
+	for n := range cur {
+		if _, ok := old[n]; !ok {
+			created = append(created, n)
+		}
+	}
+	sort.Strings(removed)
+	sort.Strings(created)
+	// Pair a disappearance and an appearance of the same file as a rename.
+	byID := map[fileID]string{}
+	for _, n := range removed {
+		if id := old[n].id; id.valid() {
+			byID[id] = n
+		}
+	}
+	used := map[string]bool{}
+	var creates []Event
+	for _, n := range created {
+		c := cur[n]
+		if from, ok := byID[c.id]; ok && c.id.valid() && !used[from] && from != n {
+			used[from] = true
+			out = append(out, Event{Name: from, Op: Rename, IsDir: old[from].dir})
+			creates = append(creates, Event{Name: n, Op: Create, IsDir: c.dir, From: from})
+			continue
+		}
+		creates = append(creates, Event{Name: n, Op: Create, IsDir: c.dir})
+	}
+	for _, n := range removed {
+		if !used[n] {
+			out = append(out, Event{Name: n, Op: Remove, IsDir: old[n].dir})
+		}
+	}
+	out = append(out, creates...)
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
+	return out
+}
+
+// rank orders events so that a rename's old name comes before its new one and
+// removals before creations.
+func rank(e Event) int {
+	switch {
+	case e.Op&Rename != 0:
+		return 0
+	case e.Op&Remove != 0:
+		return 1
+	case e.Op&Create != 0:
+		return 3
+	}
+	return 2
+}
+
+// scanner holds the watched roots and compares them on demand.
+type scanner struct {
+	w     *Watcher
+	mu    sync.Mutex
+	roots map[string]*root
+}
+
+func newScanner(w *Watcher) *scanner { return &scanner{w: w, roots: map[string]*root{}} }
+
+func (s *scanner) add(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	snap, err := scanRoot(path, info.IsDir())
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, dup := s.roots[path]; dup {
+		return nil
+	}
+	s.roots[path] = &root{path: path, dir: info.IsDir(), snap: snap}
+	return nil
+}
+
+func (s *scanner) remove(path string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.roots[path]; !ok {
+		return &fs.PathError{Op: "fswatch remove", Path: path, Err: fs.ErrNotExist}
+	}
+	delete(s.roots, path)
+	return nil
+}
+
+// paths lists the watched roots.
+func (s *scanner) paths() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, 0, len(s.roots))
+	for p := range s.roots {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// rescan compares one root with disk and emits what changed.
+func (s *scanner) rescan(path string) {
+	s.mu.Lock()
+	r := s.roots[path]
+	if r == nil {
+		s.mu.Unlock()
+		return
+	}
+	old := r.snap
+	s.mu.Unlock()
+	cur, err := scanRoot(r.path, r.dir)
+	var evs []Event
+	gone := false
+	if err != nil {
+		if !os.IsNotExist(err) && !isNotDir(err) {
+			s.w.fail(err)
+			return
+		}
+		gone = true
+		evs = []Event{{Name: r.path, Op: Remove, IsDir: r.dir}}
+	} else {
+		for _, e := range diff(old, cur) {
+			if r.dir {
+				e.Name = filepath.Join(r.path, e.Name)
+				if e.From != "" {
+					e.From = filepath.Join(r.path, e.From)
+				}
+			} else {
+				e.Name = r.path
+			}
+			evs = append(evs, e)
+		}
+	}
+	s.mu.Lock()
+	if s.roots[path] != r {
+		s.mu.Unlock()
+		return // removed while scanning
+	}
+	if gone {
+		delete(s.roots, path)
+	} else {
+		r.snap = cur
+	}
+	s.mu.Unlock()
+	for _, e := range evs {
+		s.w.emit(e)
+	}
+}
+
+// poller rescans every root on a timer.
+type poller struct {
+	*scanner
+	stop chan struct{}
+}
+
+func newPoller(w *Watcher, every time.Duration) (backend, error) {
+	if every < 10*time.Millisecond {
+		every = 10 * time.Millisecond
+	}
+	p := &poller{scanner: newScanner(w), stop: make(chan struct{})}
+	w.wg.Add(1)
+	go func() {
+		defer w.wg.Done()
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				for _, path := range p.paths() {
+					p.rescan(path)
+				}
+			case <-p.stop:
+				return
+			}
+		}
+	}()
+	return p, nil
+}
+
+func (p *poller) close() error {
+	close(p.stop)
+	return nil
+}

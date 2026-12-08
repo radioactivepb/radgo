@@ -501,6 +501,11 @@ type match struct {
 // place scores template t at em size with its ink left edge at x and its
 // baseline at base against cluster c.
 func place(c *framed, t *template, em, x, base float64) float64 {
+	return placeAbove(c, t, em, x, base, math.Inf(-1), false)
+}
+
+// placeAbove is place with tolerantAbove's early exit.
+func placeAbove(c *framed, t *template, em, x, base, floor float64, strict bool) float64 {
 	ox := x - t.minX*em
 	tx0, ty0 := ox+t.minX*em, base+t.minY*em
 	tx1, ty1 := ox+t.maxX*em, base+t.maxY*em
@@ -518,17 +523,23 @@ func place(c *framed, t *template, em, x, base float64) float64 {
 		rings[i] = q
 	}
 	b1.fill(rings, false)
-	return tolerantScore(b0, &b1)
+	return tolerantAbove(b0, &b1, floor, strict)
 }
 
 // scorer compares many templates against one cluster at a fixed em size
-// and baseline, rasterising the cluster once.
+// and baseline, rasterising the cluster once. A scorer is not safe for
+// concurrent use: it keeps scratch buffers and a cache between calls.
 type scorer struct {
 	c        *framed
 	em, base float64
 	win      *bitmap
 	dil      *bitmap
 	n        int
+
+	buf   []bool // template raster, all false between calls
+	edges []edge
+	winds map[placed]*windRaster
+	sum   []int32
 }
 
 func newScorer(c *framed, em, base float64) *scorer {
@@ -549,42 +560,138 @@ func (s *scorer) score(t *template) float64 {
 	return s.scoreAt([]placed{{t, s.c.x0 - t.minX*s.em}})
 }
 
-func (s *scorer) scoreAt(ps []placed) float64 {
+// wind returns the winding raster of one placed template in the cluster's
+// window, rasterising it on first use.
+func (s *scorer) wind(pl placed) *windRaster {
+	if w, ok := s.winds[pl]; ok {
+		return w
+	}
 	em := s.em
-	b := *s.win
-	b.bits = make([]bool, len(s.win.bits))
-	var rings [][]drawing.Point
-	for _, pl := range ps {
-		for _, rg := range pl.t.rings {
-			q := make([]drawing.Point, len(rg))
-			for k, p := range rg {
-				q[k] = drawing.Point{X: pl.ox + p.X*em, Y: s.base + p.Y*em}
-			}
-			rings = append(rings, q)
+	s.edges = s.edges[:0]
+	for _, rg := range pl.t.rings {
+		n := len(rg)
+		for k := 0; k < n; k++ {
+			p, q := rg[k], rg[(k+1)%n]
+			s.edges = appendEdge(s.edges,
+				drawing.Point{X: pl.ox + p.X*em, Y: s.base + p.Y*em},
+				drawing.Point{X: pl.ox + q.X*em, Y: s.base + q.Y*em})
 		}
 	}
-	b.fill(rings, false)
-	db := b.dilate()
-	nb, mb, ma, in, un := 0, 0, 0, 0, 0
-	for i, v := range b.bits {
-		a := s.win.bits[i]
-		if v {
+	w := s.win.windEdges(s.edges)
+	if s.winds == nil {
+		s.winds = map[placed]*windRaster{}
+	}
+	s.winds[pl] = w
+	return w
+}
+
+// scoreAt scores the placed templates, drawn together with the nonzero
+// rule, against the cluster. The templates' winding numbers add, so each
+// template is rasterised once per placement and pairs (splitPair) only
+// sum two small rasters. Only the pixels near the templates' ink are
+// visited: elsewhere the template raster is empty, so those pixels add
+// only to the cluster's own count s.n.
+func (s *scorer) scoreAt(ps []placed) float64 {
+	return s.scoreAbove(ps, math.Inf(-1), false)
+}
+
+// scoreAbove is scoreAt, except that it returns 0 early for a placement
+// whose score cannot exceed floor (or reach it, when orEqual is false).
+// The bound used is exact: with ra <= 1 the score is at most
+// 0.5*rb + 0.5*in/un, and those terms come from the first, cheaper pass.
+func (s *scorer) scoreAbove(ps []placed, floor float64, strict bool) float64 {
+	if s.n == 0 {
+		return 0
+	}
+	if s.buf == nil {
+		s.buf = make([]bool, len(s.win.bits))
+	}
+	var ws [4]*windRaster
+	list := ws[:0]
+	box := pixBox{s.win.w, s.win.h, -1, -1}
+	for _, pl := range ps {
+		w := s.wind(pl)
+		if w.box.empty() {
+			continue
+		}
+		list = append(list, w)
+		box = pixBox{min(box.i0, w.box.i0), min(box.j0, w.box.j0), max(box.i1, w.box.i1), max(box.j1, w.box.j1)}
+	}
+	if box.empty() {
+		return 0
+	}
+	w, h := s.win.w, s.win.h
+	win, dil, v := s.win.bits, s.dil.bits, s.buf
+	nb, mb, in := 0, 0, 0
+	set := pixBox{w, h, -1, -1}
+	if n := box.i1 - box.i0 + 1; cap(s.sum) < n {
+		s.sum = make([]int32, n)
+	}
+	sum := s.sum[:box.i1-box.i0+1]
+	for j := box.j0; j <= box.j1; j++ {
+		clear(sum)
+		for _, r := range list {
+			if j < r.box.j0 || j > r.box.j1 {
+				continue
+			}
+			bw := r.box.i1 - r.box.i0 + 1
+			row := r.wind[(j-r.box.j0)*bw : (j-r.box.j0+1)*bw]
+			dst := sum[r.box.i0-box.i0:]
+			for i, x := range row {
+				dst[i] += x
+			}
+		}
+		for i := box.i0; i <= box.i1; i++ {
+			if sum[i-box.i0] == 0 {
+				continue
+			}
+			k := j*w + i
+			v[k] = true
+			set = pixBox{min(set.i0, i), min(set.j0, j), max(set.i1, i), max(set.j1, j)}
 			nb++
-			if s.dil.bits[i] {
+			if dil[k] {
 				mb++
 			}
-		}
-		if a && db.bits[i] {
-			ma++
-		}
-		if a && v {
-			in++
-		}
-		if a || v {
-			un++
+			if win[k] {
+				in++
+			}
 		}
 	}
-	if nb == 0 || s.n == 0 || un == 0 {
+	if set.empty() {
+		return 0
+	}
+	if un := s.n + nb - in; un > 0 {
+		ub := 0.5*(float64(mb)/float64(nb)) + 0.5*float64(in)/float64(un)
+		if ub < floor || (strict && ub == floor) {
+			for j := set.j0; j <= set.j1; j++ {
+				clear(v[j*w+set.i0 : j*w+set.i1+1])
+			}
+			return 0
+		}
+	}
+	// cluster pixels with a template pixel in their 3×3 neighbourhood
+	ma := 0
+	for j := max(set.j0-1, 0); j <= min(set.j1+1, h-1); j++ {
+		for i := max(set.i0-1, 0); i <= min(set.i1+1, w-1); i++ {
+			if !win[j*w+i] {
+				continue
+			}
+		near:
+			for y := max(j-1, 0); y <= min(j+1, h-1); y++ {
+				for x := max(i-1, 0); x <= min(i+1, w-1); x++ {
+					if v[y*w+x] {
+						ma++
+						break near
+					}
+				}
+			}
+		}
+	}
+	for j := set.j0; j <= set.j1; j++ {
+		clear(v[j*w+set.i0 : j*w+set.i1+1])
+	}
+	un := s.n + nb - in
+	if un == 0 {
 		return 0
 	}
 	ra, rb := float64(ma)/float64(s.n), float64(mb)/float64(nb)
@@ -703,7 +810,14 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 				if math.Abs(c.w()/em-t.w()) > 0.12+0.15*t.w() {
 					continue
 				}
-				s := place(c, t, em, c.x0, c.y0-t.minY*em)
+				// best is kept only if it reaches MinScore, so a
+				// template that can neither beat it nor reach MinScore
+				// need not be scored in full
+				floor, strict := r.opt.MinScore, false
+				if best.score >= floor {
+					floor, strict = best.score, true
+				}
+				s := placeAbove(c, t, em, c.x0, c.y0-t.minY*em, floor, strict)
 				if s > best.score {
 					best = match{t: t, f: r.faces[fi], score: s, em: em, base: c.y0 - t.minY*em}
 				}
@@ -889,7 +1003,13 @@ func (r *rec) splitPair(sc *scorer, f *face) ([]placed, float64) {
 				continue
 			}
 			ps := []placed{{t1, o1}, {t2, o2}}
-			if s := sc.scoreAt(ps); s > bestScore {
+			// A pair must beat bestScore, and the caller drops a best
+			// below MinScore, so pairs that can do neither are skipped.
+			floor, strict := r.opt.MinScore, false
+			if bestScore >= floor {
+				floor, strict = bestScore, true
+			}
+			if s := sc.scoreAbove(ps, floor, strict); s > bestScore {
 				best, bestScore = ps, s
 			}
 		}

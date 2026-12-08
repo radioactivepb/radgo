@@ -1406,6 +1406,27 @@ tests it, and Josh checks it on Windows before any tag.
 does not reach a new session. Josh uploads the PDF into the DWG writer
 session (and again into the reviewer session) once it is started.
 
+## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
+
+- **Keep / freeze lists** below are approved. Frozen means correctness and
+  security fixes only: no features, no further fuzz or deep review unless an
+  app starts using the package.
+  - Keep: encoding/{ini,yaml}, image/{qr,icc,meta,sixel},
+    intl/{collate,displaynames,duration,message,reltime},
+    net/{websocket,sse,cookiejar}, auth/jwt, storage/kv,
+    sys/{autostart,hotkey,idle,keyring,netmon,power},
+    text/{atom,hyphen/patterns}, web/sri, font/woff, compress/snappy,
+    app/update.
+  - Freeze: net/{http3,dtls,srtp,rtp,rtcp,ice,ssh,sftp,doh,httpcache} and
+    the internal quic/stun/turn/mdns; media/{matroska,mp4,ogg}, video/av1,
+    image/{avif,apng,gifanim,svg}; doc/{epub,odf,rtf,xlsx}; encoding/sqlite;
+    auth/{oidc,webauthn}; crypto/{ocsp,pkcs12}; script/js/ast.
+- **Remove in v0.4.0** (API removal, separate PR, in the release notes):
+  net/ntlm, crypto/md4, net/bloburl.
+- **No new package and no new feature in an unused package** unless
+  MentorSoft, Print2CAD or a named upcoming app needs it. Proposals go to the
+  lead PM.
+
 ## Package usage (2026-12-08 4:05 PM CST, from `go list -deps` on linux, windows, darwin)
 
 Effort goes to used packages first (lead PM, 2026-12-08). Recompute with

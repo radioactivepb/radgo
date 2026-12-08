@@ -261,3 +261,31 @@ func TestOKLabWhite(t *testing.T) {
 		}
 	}
 }
+
+// TestStringNaN checks that String always gives text Parse accepts, and
+// that Parse never returns infinite or NaN channels.
+func TestStringNaN(t *testing.T) {
+	nan := math.NaN()
+	for _, c := range []RGB{{nan, 0, 0, 1}, {0, 0, 0, nan}, {math.Inf(1), 0, 0, 1}, {1e300, 0, 0, 1}} {
+		s := c.String()
+		if _, err := Parse(s); err != nil {
+			t.Errorf("%v: String() = %q does not parse: %v", c, s, err)
+		}
+	}
+	for _, s := range []string{"oklch(0.5 1e300 20)", "lab(50 1e300 -1e300)", "lch(50 1e300 20)", "oklab(0.5 -1e300 1e300)", "lab(1e300 0 0)"} {
+		c, err := Parse(s)
+		if err != nil {
+			t.Errorf("%s: %v", s, err)
+			continue
+		}
+		for _, v := range []float64{c.R, c.G, c.B, c.Alpha} {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				t.Errorf("%s parsed to %v", s, c)
+				break
+			}
+		}
+		if _, err := Parse(c.String()); err != nil {
+			t.Errorf("%s: String() = %q does not parse: %v", s, c.String(), err)
+		}
+	}
+}

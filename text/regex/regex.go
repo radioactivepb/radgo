@@ -15,6 +15,9 @@
 // backtrack stack on the heap, so it never recurses; a match that needs
 // more backtracking state than ErrStackLimit describes fails with it, and
 // a pattern that is nested too deeply or is too large is a SyntaxError.
+//
+// CompileOniguruma accepts Oniguruma's syntax instead, as TextMate grammars
+// and Ruby write it, and compiles it to the same matcher.
 package regex
 
 import (
@@ -150,7 +153,7 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error)
 		input[lastIndex-1]&0xfc00 == 0xd800 {
 		lastIndex--
 	}
-	st := &vm{p: re.prog, in: input, caps: make([]int, 2*(re.ncap+1)), regs: make([]int, re.prog.nreg), limit: re.BacktrackLimit}
+	st := &vm{p: re.prog, in: input, caps: make([]int, 2*(re.ncap+1)), regs: make([]int, re.prog.nreg), limit: re.BacktrackLimit, gpos: lastIndex}
 	for lastIndex <= len(input) {
 		if re.pf != nil && !re.flags.Sticky {
 			if lastIndex = re.pf.next(input, lastIndex); lastIndex > len(input) {

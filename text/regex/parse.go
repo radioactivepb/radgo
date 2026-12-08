@@ -95,6 +95,11 @@ const (
 	nBackref
 	nModifiers
 	nEmpty
+	// Oniguruma only (see onig.go).
+	nAtomic      // (?>...): matches like a group, then never backtracks into it
+	nSearchStart // \G: the position the search started at
+	nBOS         // \A: start of input
+	nEOS         // \z: end of input
 )
 
 type node struct {

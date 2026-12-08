@@ -30,6 +30,7 @@ const (
 	opLook            // lookaround: body at pc+1, continue at z; look[arg]
 	opLookEnd         // body of look[arg] matched
 	opBackref         // backref[arg]
+	opGPos            // \G: pos is where the search started
 )
 
 type inst struct {
@@ -49,14 +50,16 @@ type strClass struct {
 
 type lookInfo struct {
 	negate       bool
-	cont         int // the instruction after the look
-	reg          int // holds the marker's stack index
-	capLo, capHi int // capture slots [capLo, capHi) the body can write
+	atomic       bool // an atomic group: keep the position the body reached
+	cont         int  // the instruction after the look
+	reg          int  // holds the marker's stack index
+	capLo, capHi int  // capture slots [capLo, capHi) the body can write
 }
 
 type backrefInfo struct {
 	refs []int
 	cx   ctx
+	onig bool // a reference to a group that did not match fails
 }
 
 type prog struct {
@@ -78,6 +81,13 @@ const maxInsts = 1 << 22
 // past it Exec returns ErrStackLimit. (?:a|b)* gets millions of
 // iterations before that.
 const maxStack = 1 << 24
+
+func b2i(b bool) int32 {
+	if b {
+		return 1
+	}
+	return 0
+}
 
 func (cm *compiler) emit(in inst) int {
 	p := cm.prog
@@ -229,9 +239,28 @@ func (cm *compiler) gen(n *node, cx ctx) {
 	case nRepeat:
 		cm.genRepeat(n, cx)
 	case nStart:
-		cm.emit(inst{op: opBOL, flag: cx.multiline})
+		cm.emit(inst{op: opBOL, flag: cx.multiline, arg: b2i(cx.onig)})
 	case nEnd:
-		cm.emit(inst{op: opEOL, flag: cx.multiline})
+		cm.emit(inst{op: opEOL, flag: cx.multiline, arg: b2i(cx.onig)})
+	case nBOS:
+		cm.emit(inst{op: opBOL})
+	case nEOS:
+		cm.emit(inst{op: opEOL})
+	case nSearchStart:
+		cm.emit(inst{op: opGPos})
+	case nAtomic:
+		lo, hi := capRange(n.subs[0])
+		li := lookInfo{atomic: true, reg: cm.reg(1), capLo: 2 * lo, capHi: 2 * (hi + 1)}
+		if hi < lo {
+			li.capLo, li.capHi = 0, 0
+		}
+		cm.prog.looks = append(cm.prog.looks, li)
+		k := int32(len(cm.prog.looks) - 1)
+		look := cm.emit(inst{op: opLook, arg: k})
+		cm.gen(n.subs[0], cx)
+		cm.emit(inst{op: opLookEnd, arg: k})
+		cm.prog.insts[look].z = int32(len(cm.prog.insts))
+		cm.prog.looks[k].cont = len(cm.prog.insts)
 	case nWordB, nNotWordB:
 		cm.emit(inst{op: opWordB, flag: n.kind == nNotWordB, arg: cm.ctxIndex(cx)})
 	case nLook:
@@ -253,7 +282,7 @@ func (cm *compiler) gen(n *node, cx ctx) {
 		cm.prog.insts[look].z = int32(len(cm.prog.insts))
 		cm.prog.looks[k].cont = len(cm.prog.insts)
 	case nBackref:
-		cm.prog.backrefs = append(cm.prog.backrefs, backrefInfo{refs: n.refs, cx: cx})
+		cm.prog.backrefs = append(cm.prog.backrefs, backrefInfo{refs: n.refs, cx: cx, onig: cx.onig})
 		cm.emit(inst{op: opBackref, arg: int32(len(cm.prog.backrefs) - 1), back: back})
 	default:
 		panic("regex: unknown node")
@@ -289,7 +318,7 @@ func (cm *compiler) genRepeat(n *node, cx ctx) {
 	check := cm.emit(inst{op: opRepCheck, arg: int32(r), x: int32(n.min), y: int32(n.max), flag: n.greedy})
 	cm.emit(inst{op: opRepBody, arg: int32(r), x: int32(n.parenIndex), y: int32(n.parenCount)})
 	cm.gen(body, cx)
-	cm.emit(inst{op: opRepEnd, arg: int32(r), x: int32(n.min), z: int32(check)})
+	cm.emit(inst{op: opRepEnd, arg: int32(r), x: int32(n.min), z: int32(check), flag: cx.onig})
 	cm.prog.insts[check].z = int32(len(cm.prog.insts))
 }
 
@@ -396,6 +425,7 @@ type vm struct {
 	steps int
 	limit int
 	err   error
+	gpos  int // where the search started, for \G
 }
 
 func (m *vm) push(e entry) bool {
@@ -553,6 +583,12 @@ func (m *vm) run(start int) bool {
 			r := ins.arg
 			count := m.regs[r]
 			if count >= int(ins.x) && pos == m.regs[r+1] {
+				if ins.flag {
+					// Oniguruma keeps an empty iteration (and what it
+					// captured) but ends the loop there.
+					pc = int(insts[ins.z].z)
+					break
+				}
 				ok = false // an empty iteration past the minimum fails
 				break
 			}
@@ -562,10 +598,18 @@ func (m *vm) run(start int) bool {
 			ok = m.star(ins, pc, &pos)
 			pc++
 		case opBOL:
-			ok = pos == 0 || ins.flag && isLineTerminator(rune(in[pos-1]))
+			if ins.arg == 0 {
+				ok = pos == 0 || ins.flag && isLineTerminator(rune(in[pos-1]))
+			} else {
+				// Oniguruma: not after a newline that ends the input.
+				ok = pos == 0 || ins.flag && in[pos-1] == '\n' && pos < len(in)
+			}
 			pc++
 		case opEOL:
-			ok = pos == len(in) || ins.flag && isLineTerminator(rune(in[pos]))
+			ok = pos == len(in) || ins.flag && (ins.arg == 0 && isLineTerminator(rune(in[pos])) || in[pos] == '\n')
+			pc++
+		case opGPos:
+			ok = pos == m.gpos
 			pc++
 		case opWordB:
 			cx := &p.ctxs[ins.arg]
@@ -590,7 +634,9 @@ func (m *vm) run(start int) bool {
 			e := m.stack[mark]
 			m.pos = m.pos[:m.stack[mark+1].a]
 			m.stack = m.stack[:mark]
-			pos = int(e.b)
+			if !li.atomic {
+				pos = int(e.b)
+			}
 			if li.negate {
 				if e.c >= 0 {
 					copy(m.caps[li.capLo:li.capHi], m.snaps[e.c])
@@ -811,14 +857,18 @@ func (m *vm) strClass(ins *inst, pc, pos *int) bool {
 func (m *vm) backref(ins *inst, pos *int) bool {
 	br := &m.p.backrefs[ins.arg]
 	s, e := -1, -1
-	for _, g := range br.refs {
+	for j := range br.refs {
+		g := br.refs[j]
+		if br.onig {
+			g = br.refs[len(br.refs)-1-j] // the last group of that name first
+		}
 		if m.caps[2*g] >= 0 {
 			s, e = m.caps[2*g], m.caps[2*g+1]
 			break
 		}
 	}
 	if s < 0 {
-		return true
+		return !br.onig
 	}
 	ln := e - s
 	i := *pos

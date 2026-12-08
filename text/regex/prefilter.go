@@ -11,7 +11,7 @@ type firstInfo struct {
 
 func firstOf(n *node, cx ctx) firstInfo {
 	switch n.kind {
-	case nEmpty, nStart, nEnd, nWordB, nNotWordB, nLook:
+	case nEmpty, nStart, nEnd, nWordB, nNotWordB, nLook, nSearchStart, nBOS, nEOS:
 		return firstInfo{set: &charSet{}, nullable: true}
 	case nBackref:
 		return firstInfo{any: true, nullable: true}
@@ -44,7 +44,7 @@ func firstOf(n *node, cx ctx) firstInfo {
 		}
 		fi.set = icaseClose(s, cx)
 		return fi
-	case nGroup:
+	case nGroup, nAtomic:
 		return firstOf(n.subs[0], cx)
 	case nModifiers:
 		c2 := cx

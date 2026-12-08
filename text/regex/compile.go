@@ -3,7 +3,8 @@ package regex
 // ctx carries the flags that apply at a point of the pattern.
 type ctx struct {
 	icase, multiline, dotAll, unicode bool
-	dir                               int // 1 forward, -1 backward (lookbehind)
+	onig                              bool // Oniguruma: '\n' is the only line terminator, \w and \b are Unicode
+	dir                               int  // 1 forward, -1 backward (lookbehind)
 }
 
 func isLineTerminator(c rune) bool { return c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029 }
@@ -50,6 +51,9 @@ type compiler struct {
 }
 
 func (cx *ctx) isWordChar(c rune) bool {
+	if cx.onig {
+		return onigWordSet().contains(c)
+	}
 	basic := func(c rune) bool {
 		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
 	}
@@ -73,6 +77,9 @@ func (cm *compiler) charTest(n *node, cx ctx) charTest {
 	case nAny:
 		if cx.dotAll {
 			return func(c rune) bool { return true }
+		}
+		if cx.onig {
+			return func(c rune) bool { return c != '\n' }
 		}
 		return func(c rune) bool { return !isLineTerminator(c) }
 	}

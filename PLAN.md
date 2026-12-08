@@ -14,7 +14,7 @@ Read this first when picking the project up, for example from a new
 account. Everything needed is in the two repos; nothing lives only in a
 chat.
 
-**Released.** `v0.3.1` on 2026-12-08 (gfx.Rect.Contains, sys/assoc.Open on Windows, deterministic MergeCollinear; radui-go `v0.2.1` requires it). Before it: `v0.3.0` at a081b07 (radui-go `v0.2.0` requires it; notes in the Gitea release). Before it: `v0.2.0` at e4d3665. Published tags never move: fixes after this go into v0.3.1 or v0.4.0. Everything listed under "On main since the tag" and "Branches waiting" below as merged is in v0.3.0; cad/dwg is not (removed, clean-room rewrite under way). Release
+**Released.** `v0.3.2` on 2026-12-08 at d75e27a (app/update re-verify, doc/pdf budget, outlinetext speed, RecognizeContext and prefilter, spell, fts; app/update on Windows unverified, test exe attached to the release). Before it: `v0.3.1` on 2026-12-08 (gfx.Rect.Contains, sys/assoc.Open on Windows, deterministic MergeCollinear; radui-go `v0.2.1` requires it). Before it: `v0.3.0` at a081b07 (radui-go `v0.2.0` requires it; notes in the Gitea release). Before it: `v0.2.0` at e4d3665. Published tags never move: fixes after this go into v0.3.1 or v0.4.0. Everything listed under "On main since the tag" and "Branches waiting" below as merged is in v0.3.0; cad/dwg is not (removed, clean-room rewrite under way). Release
 rule: gaps are fine, wrong behaviour is not; a package that was not
 checked against a reference carries a `# Status` / `Experimental:` section
 in its package doc and a mark in the README (API.md, "Stability and
@@ -54,11 +54,10 @@ Updated 2026-12-08 3:10 PM CST. MentorSoft v3.2.0 passed Josh's real-Windows tes
 
 | Who | Waits on | For |
 |---|---|---|
-| Print2CAD | Library Manager | radlib-go v0.3.2 tag (bd71465 and fixes); all-clear for the pass-1 outlinetext perf PR |
-| Print2CAD | Josh | opendesign.com access or ODA spec PDF (DWG); Windows check of 0.2.2 text-size fix |
+| Print2CAD | Library Manager | review and merge of PR #7 (junk text) then #6 (pass-1), for v0.3.3 |
 | Library Manager | builders, reviewers | outlinetext budget, radui v0.2.2 review, radlib v0.3.2 review |
 | Library Manager | Print2CAD | test of the Recognize budget API once on main |
-| Library Manager | Josh | yes on tag radlib-go v0.3.2 (radui-go v0.2.2 released 3:22 PM CST); DWG spec access |
+| Library Manager | Josh | Windows run of the v0.3.2 app/update test exe; DWG calibration file check (coming) |
 
 **app/update on Windows (PM decision, 2026-12-08 3:40 PM CST).** Unverified:
 no app adopts app/update on Windows until Josh's run of its test binary

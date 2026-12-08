@@ -54,7 +54,7 @@ Updated 2026-12-08 3:10 PM CST. MentorSoft v3.2.0 passed Josh's real-Windows tes
 
 | Who | Waits on | For |
 |---|---|---|
-| Print2CAD | Library Manager | review and merge of PR #7 (junk text) then #6 (pass-1), for v0.3.3 |
+| Print2CAD | Library Manager | v0.3.3 tag (PR #7 and #6 are on main, 2026-12-08 4:10 PM CST) |
 | Library Manager | builders, reviewers | outlinetext budget, radui v0.2.2 review, radlib v0.3.2 review |
 | Library Manager | Print2CAD | test of the Recognize budget API once on main |
 | Library Manager | Josh | Windows run of the v0.3.2 app/update test exe; DWG calibration file check (coming) |
@@ -73,6 +73,14 @@ the MentorSoft and Print2CAD project managers; update the waiting board.
 review; tags only with Josh's yes. Windows code (sys/win32, radui
 Windows backend) stays experimental until more of Josh's real-Windows
 runs.
+
+**v0.3.3 (2026-12-08 4:10 PM CST).** In on main, untagged: Print2CAD PR #7
+(outlinetext junk-shape checks: counters, solidity, pair solidity) and
+PR #6 (pass-1 cluster raster cache, output identical to main), reviewed
+and merged by a reviewer with fixes on top (shape checks bounded to
+clusters of at most 64 rings, hull sort n log n, NoHoleMatch documented
+for bridged counters, negative MaxPairSolidity means default). Known: in
+heavy bold faces (DejaVu Sans Bold, Inter Bold) "S" can read as "5".
 
 **Where each workstream stopped.** Each section below ends with its own
 pick-up point: web platform (web/cors paused, then filters and text in

@@ -36,7 +36,16 @@ type state struct {
 	cm   *clipMask // anti-aliased path clip within clip; nil for none
 	fade uint8     // 255 - global alpha
 	mode BlendMode
+	// aliased turns off anti-aliasing of filled and stroked paths.
+	aliased bool
 }
+
+// SetAntialias turns anti-aliasing of filled and stroked paths on (the
+// default) or off. With it off, a pixel is painted fully when the shape
+// covers at least half of it and not at all otherwise, which keeps
+// thin horizontal and vertical lines crisp (SVG shape-rendering:
+// crispEdges). Save and Restore keep the setting.
+func (s *Surface) SetAntialias(on bool) { s.st.aliased = !on }
 
 // NewSurface allocates a transparent w×h surface.
 func NewSurface(w, h int) *Surface {

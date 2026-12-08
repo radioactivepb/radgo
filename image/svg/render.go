@@ -340,6 +340,13 @@ func multiplyAlpha(dst, mask *gfx.Surface) {
 
 // renderPath fills and strokes a path.
 func (r *renderer) renderPath(cv gfx.Canvas, p *Path) {
+	if p.Aliased {
+		if a, ok := cv.(interface{ SetAntialias(bool) }); ok {
+			cv.Save()
+			defer cv.Restore()
+			a.SetAntialias(false)
+		}
+	}
 	for _, part := range p.Order.Parts() {
 		switch part {
 		case PartFill:

@@ -194,6 +194,12 @@ func (r *rasterizer) render(s *Surface, rule FillRule, pt painter) {
 				c = 1
 			}
 			v := uint8(c*255 + 0.5)
+			if s != nil && s.st.aliased {
+				v = 0
+				if c >= 0.5 {
+					v = 255
+				}
+			}
 			r.cov[x] = v
 			if v != 0 {
 				if first < 0 {

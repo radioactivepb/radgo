@@ -23,7 +23,7 @@
 //
 // # Status
 //
-// Experimental: the renderer passes 1,021 of the 1,815 resvg tests,
+// Experimental: the renderer passes 1,025 of the 1,815 resvg tests,
 // and most of the other non-filter, non-text cases match Chrome
 // instead. Structure, shapes, paths, gradients, patterns, clipping,
 // masks, markers and images are in; filters and text are not (see

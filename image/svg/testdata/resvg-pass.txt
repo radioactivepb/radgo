@@ -538,8 +538,12 @@ painting/paint-order/stroke-markers
 painting/paint-order/stroke-markers-fill
 painting/paint-order/trailing-data
 painting/shape-rendering/auto-on-circle
+painting/shape-rendering/crispEdges-on-circle
 painting/shape-rendering/geometricPrecision-on-circle
 painting/shape-rendering/inheritance
+painting/shape-rendering/on-horizontal-line
+painting/shape-rendering/optimizeSpeed-on-circle
+painting/shape-rendering/path-with-marker
 painting/stroke-dasharray/0-n-with-butt-caps
 painting/stroke-dasharray/0-n-with-round-caps
 painting/stroke-dasharray/0-n-with-square-caps

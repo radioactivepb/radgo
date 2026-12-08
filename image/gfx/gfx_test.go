@@ -344,3 +344,28 @@ func BenchmarkStrokePolyline(b *testing.B) {
 		s.Stroke(&p, StrokeStyle{Width: 3, Join: RoundJoin}, white)
 	}
 }
+
+func TestSetAntialias(t *testing.T) {
+	s := NewSurface(10, 10)
+	s.SetAntialias(false)
+	s.Fill(NewPath().Rect(Rect{X: 2.3, Y: 2.6, W: 5, H: 0.4}), RGB(0, 0, 0))
+	s.Fill(NewPath().Rect(Rect{X: 2.3, Y: 5.2, W: 5, H: 0.6}), RGB(0, 0, 0))
+	for x := 0; x < 10; x++ {
+		for y := 0; y < 10; y++ {
+			_, _, _, a := s.At(x, y).RGBA()
+			want := uint32(0)
+			if y == 5 && x >= 3 && x < 7 { // edge pixels are under half covered
+				want = 0xffff
+			}
+			if a != want {
+				t.Fatalf("(%d,%d) alpha %x, want %x", x, y, a, want)
+			}
+		}
+	}
+	s.Save()
+	s.SetAntialias(true)
+	s.Restore()
+	if !s.st.aliased {
+		t.Error("Restore lost the setting")
+	}
+}

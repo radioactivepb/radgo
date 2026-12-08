@@ -98,7 +98,7 @@ record:
 	LOCK
 	XADDQ	R13, ·stubCount(SB)
 	CMPQ	R13, $1024
-	JGE	reply
+	JGE	notify
 	SHLQ	$7, R13
 	LEAQ	·stubCalls(SB), R14
 	ADDQ	R13, R14
@@ -118,6 +118,23 @@ copyf:
 	INCQ	R13
 	CMPQ	R13, $8
 	JLT	copyf
+
+notify:
+	// Call the notify function, if set, unless it was called since the
+	// last StubCalls.
+	MOVQ	·stubNotifyFn(SB), R11
+	TESTQ	R11, R11
+	JZ	reply
+	MOVQ	$1, R13
+	XCHGQ	R13, ·stubNotified(SB)
+	TESTQ	R13, R13
+	JNZ	reply
+	LEAQ	·stubNotifyArgs(SB), R13
+	MOVQ	0(R13), DI
+	MOVQ	8(R13), SI
+	MOVQ	16(R13), DX
+	MOVQ	24(R13), CX
+	CALL	R11
 
 reply:
 	TESTQ	$2, 56(BX)

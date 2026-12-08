@@ -84,7 +84,7 @@ inc:
 	STLXR	R14, (R12), R15
 	CBNZ	R15, inc
 	CMP	$1024, R13
-	BGE	reply
+	BGE	notify
 	MOVD	$·stubCalls(SB), R12
 	LSL	$7, R13
 	ADD	R13, R12
@@ -96,6 +96,26 @@ copy:
 	ADD	$1, R14
 	CMP	$16, R14
 	BLT	copy
+
+notify:
+	// Call the notify function, if set, unless it was called since the
+	// last StubCalls.
+	MOVD	$·stubNotifyFn(SB), R12
+	LDAR	(R12), R16
+	CBZ	R16, reply
+	MOVD	$·stubNotified(SB), R12
+	MOVD	$1, R14
+swap:
+	LDAXR	(R12), R13
+	STLXR	R14, (R12), R15
+	CBNZ	R15, swap
+	CBNZ	R13, reply
+	MOVD	$·stubNotifyArgs(SB), R12
+	MOVD	0(R12), R0
+	MOVD	8(R12), R1
+	MOVD	16(R12), R2
+	MOVD	24(R12), R3
+	BL	(R16)
 
 reply:
 	MOVD	8(R19), R0

@@ -176,6 +176,42 @@ func TestStubAsMethod(t *testing.T) {
 	Call(o.release, calls[0].Ints[2])
 	Call(o.release, mut)
 
+	// Notify calls its function once per batch of recorded calls: here
+	// -[NSMutableArray addObject:], so the array counts the calls.
+	arr := Call(o.msgSend, o.class("NSMutableArray"), o.sel("array"))
+	Call(o.msgSend, arr, o.sel("retain"))
+	SetStubNotify(o.msgSend, arr, o.sel("addObject:"), o.class("NSObject"), 0)
+	count := func() uintptr { return Call(o.msgSend, arr, o.sel("count")) }
+	Call(o.msgSend, obj, o.sel("answer"))
+	if n := count(); n != 0 {
+		t.Errorf("notified %d times for an unrecorded call", n)
+	}
+	for range 3 {
+		f = send("take:range:at:")
+		f.Int(0).Int(0).Int(0)
+		f.Call(o.msgSend)
+	}
+	if n := count(); n != 1 {
+		t.Errorf("notified %d times for one batch, want 1", n)
+	}
+	StubCalls()
+	f = send("take:range:at:")
+	f.Int(0).Int(0).Int(0)
+	f.Call(o.msgSend)
+	if n := count(); n != 2 {
+		t.Errorf("notified %d times after a second batch, want 2", n)
+	}
+	SetStubNotify(0, 0, 0, 0, 0)
+	StubCalls()
+	f = send("take:range:at:")
+	f.Int(0).Int(0).Int(0)
+	f.Call(o.msgSend)
+	if n := count(); n != 2 {
+		t.Errorf("notified with notification off")
+	}
+	StubCalls()
+	Call(o.release, arr)
+
 	// Overflow is counted, not written past the end.
 	for range maxStubCalls + 5 {
 		f = send("take:range:at:")

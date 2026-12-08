@@ -97,6 +97,10 @@ var (
 	stubMsgSend uintptr // objc_msgSend
 	stubCopySel uintptr // @selector(copy)
 
+	stubNotifyFn   uintptr    // C function called once a call is recorded, or 0
+	stubNotifyArgs [4]uintptr // its arguments
+	stubNotified   uintptr    // 1 once it was called, until StubCalls
+
 	stubABI0 uintptr // set in assembly
 )
 
@@ -166,11 +170,28 @@ func SetStubReply(sel uintptr, r StubReply) error {
 	return nil
 }
 
+// SetStubNotify makes the stub call the C function fn(a0, a1, a2, a3)
+// when it records a call, once until StubCalls is next called: a way to
+// wake the thread that reads the calls. A typical fn is objc_msgSend
+// posting an application-defined event to NSApp (a0 NSApp, a1
+// @selector(postEvent:atStart:), a2 the event, a3 NO), which ends a wait
+// in -[NSApplication nextEventMatchingMask:...]. The function runs on
+// whatever thread called the stub, while the caller waits, so it must be
+// quick and safe there. A zero fn turns notification off.
+func SetStubNotify(fn, a0, a1, a2, a3 uintptr) {
+	stubMu.Lock()
+	defer stubMu.Unlock()
+	atomic.StoreUintptr(&stubNotifyFn, 0)
+	stubNotifyArgs = [4]uintptr{a0, a1, a2, a3}
+	atomic.StoreUintptr(&stubNotifyFn, fn)
+}
+
 // StubCalls returns the calls recorded since the last call to StubCalls,
 // oldest first, and how many were lost because more than 1024 arrived in
 // between. Call it from the thread whose C calls produce the callbacks,
 // between those calls.
 func StubCalls() (calls []StubCall, lost int) {
+	atomic.StoreUintptr(&stubNotified, 0)
 	n := atomic.SwapUintptr(&stubCount, 0)
 	if n > maxStubCalls {
 		lost = int(n - maxStubCalls)

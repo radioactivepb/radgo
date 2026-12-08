@@ -14,7 +14,7 @@ Read this first when picking the project up, for example from a new
 account. Everything needed is in the two repos; nothing lives only in a
 chat.
 
-**Released.** `v0.2.0` at e4d3665 (radui-go `v0.1.0` requires it). Release
+**Released.** `v0.3.0` at a081b07 on 2026-12-08 (radui-go `v0.2.0` requires it; notes in the Gitea release). Before it: `v0.2.0` at e4d3665. Published tags never move: fixes after this go into v0.3.1 or v0.4.0. Everything listed under "On main since the tag" and "Branches waiting" below as merged is in v0.3.0; cad/dwg is not (removed, clean-room rewrite under way). Release
 rule: gaps are fine, wrong behaviour is not; a package that was not
 checked against a reference carries a `# Status` / `Experimental:` section
 in its package doc and a mark in the README (API.md, "Stability and

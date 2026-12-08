@@ -1742,45 +1742,27 @@ fuller round 4 notes are on sec/round4-web, not merged).
   to Node.Decode are rejected (countNodes depth limit).
   TestAliasBomb asserts the work bound (decoder.spent); rejection ~0.4 s.
 
-## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
+## Package policy (lead PM decisions, updated 2026-12-08 5:50 PM CST)
 
-- **Keep / freeze lists** below are approved. Frozen means correctness and
-  security fixes only: no features, no further fuzz or deep review unless an
-  app starts using the package.
-  - Keep: encoding/{ini,yaml}, image/{qr,icc,meta,sixel},
-    intl/{collate,displaynames,duration,message,reltime},
-    net/{websocket,sse,cookiejar}, auth/jwt, storage/kv,
-    sys/{autostart,hotkey,idle,keyring,netmon,power},
-    text/{atom,hyphen/patterns}, web/sri, font/woff, compress/snappy,
-    app/update.
-  - Freeze: net/{http3,dtls,srtp,rtp,rtcp,ice,ssh,sftp,doh,httpcache} and
-    the internal quic/stun/turn/mdns; media/{matroska,mp4,ogg}, video/av1,
-    image/{avif,apng,gifanim,svg}; doc/{epub,odf,rtf,xlsx}; encoding/sqlite;
-    auth/{oidc,webauthn}; crypto/{ocsp,pkcs12}; script/js/ast.
-- **Remove in v0.4.0** (API removal, separate PR, in the release notes):
-  net/ntlm, crypto/md4, net/bloburl.
-- **GPU renderer (radui-go, PM decision 2026-12-08 4:45 PM CST):** out of
-  scope; no app needs it. Deferred: revisit only if MentorSoft or another
-  app hits a measured rendering bottleneck.
+- **No removals.** Josh, 2026-12-08: "Don't get rid of unused things, this
+  is supposed to be a library." Every package is kept and maintained. The
+  former keep and freeze lists are one list now; nothing is frozen. Used
+  packages (MentorSoft, Print2CAD, radui) get attention first, then the rest
+  at normal priority: audits, fuzzing and coverage include the formerly
+  frozen packages. PR #8 (ntlm, md4, bloburl removal) was closed without
+  merging; branch remove/v0.4.0-legacy is kept for the record. The tiered
+  v0.4.0 removal proposal (38260d1) is withdrawn.
+- **Browser project is an app need.** Josh, 2026-12-08: "We plan on a
+  browser project so we need quite a few things on the library and ui
+  front." Browser work may add packages and features; see "Browser
+  readiness". Many formerly frozen packages are browser parts (WebRTC,
+  av1/avif, matroska/mp4/ogg, webauthn/cose/cbor, script/js/ast, ocsp,
+  http3/quic/qpack/hpack/altsvc/doh/httpcache, image/svg, web/*).
+- **GPU renderer: reopened** for the browser (was deferred 2026-12-08 4:45
+  PM CST). Josh: "GPU rendering all the way baby." See "Browser readiness".
 - **No new package and no new feature in an unused package** unless
-  MentorSoft, Print2CAD or a named upcoming app needs it. Proposals go to the
-  lead PM.
-
-## v0.4.0 removal proposal (Library Manager, 2026-12-08 5:45 PM CST; for the lead PM, not decided)
-
-Computed with `go list -deps` (linux, windows, darwin) over MentorSoft, Print2CAD and radui-go: 57 of 159 radlib packages are used, 106 are not. Already approved: net/ntlm, crypto/md4, net/bloburl (PR #8, branch remove/v0.4.0-legacy; needs a rebase on main, Gitea says not mergeable).
-
-- **Tier A, recommend removing** (frozen, no user, no fold-in candidate app needs them, untrusted-input or crypto-protocol code):
-  - WebRTC stack: net/{dtls,srtp,rtp,rtcp,ice,stun,turn,mdns}, about 12,800 lines; stun, turn, mdns, ice, rtp and rtcp are still on the reviewer's unread list.
-  - video/av1 and image/avif, about 20,200 lines.
-  - media, media/{matroska,mp4,ogg}, about 7,500 lines.
-  - auth/webauthn, crypto/cose, encoding/cbor (cbor is used only by those two), about 5,000 lines.
-  - script/js/ast (the JS engine is deferred), about 1,000 lines.
-  - crypto/ocsp, crypto/pkcs12, about 1,300 lines.
-- **Tier B, hold until Josh picks the fold-in apps** (gurl, a curl-like tool, would use them): net/{http3,quic,qpack,altsvc,hpack}, net/doh with net/dnsmsg, net/httpcache, net/ssh, net/sftp. crypto/chacha20poly1305 and crypto/pkcs8 stay while these do.
-- **Tier C, keep frozen:** doc/{docx,epub,odf,rtf,xlsx}, encoding/sqlite, image/{apng,gifanim,svg} and web/* (svg is the likely icon path for radui).
-
-Each removal: one PR per tier group, release notes list every removed import path, and the go.mod major stays v0 (v0.4.0 is the breaking minor).
+  MentorSoft, Print2CAD, the browser or another named upcoming app needs it.
+  Proposals go to the lead PM.
 
 ## Package usage (2026-12-08 4:05 PM CST, from `go list -deps` on linux, windows, darwin)
 

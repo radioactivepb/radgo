@@ -1,0 +1,114 @@
+// Package tray puts an icon with a menu in the system tray (the
+// notification area on Linux desktops, the menu bar's status items on
+// macOS).
+//
+// On Linux and the BSDs it implements the StatusNotifierItem protocol
+// with a com.canonical.dbusmenu menu, which KDE Plasma, most other
+// desktops and GNOME with the AppIndicator extension show. On macOS it
+// creates an NSStatusItem.
+//
+//	t, err := tray.New(tray.Options{
+//		ID:      "org.example.App",
+//		Title:   "Example",
+//		Icon:    "mail-unread",     // icon theme name (Linux)
+//		Image:   img,               // or a picture, used everywhere
+//		Tooltip: "3 unread messages",
+//		OnActivate: func() { showWindow() },
+//		Menu: []*tray.MenuItem{
+//			{Label: "Open", OnClick: showWindow},
+//			{Label: "Do not disturb", Check: tray.Checkbox, OnToggle: setDND},
+//			{Separator: true},
+//			{Label: "Quit", OnClick: quit},
+//		},
+//	})
+//
+// The setters (SetIcon, SetTooltip, SetMenu, ...) update the item while
+// it shows. Callbacks run on a goroutine of the tray's own on Linux. On
+// macOS, AppKit requires New and the setters to run on the main thread,
+// and callbacks run from Poll, which the program's event loop must call
+// (radui does this); Poll does nothing elsewhere.
+package tray
+
+import (
+	"errors"
+	"image"
+)
+
+// Status is how prominently the item shows.
+type Status string
+
+const (
+	// Active is the normal state.
+	Active Status = "Active"
+	// Passive items may be hidden in an overflow area.
+	Passive Status = "Passive"
+	// NeedsAttention items show their attention icon, or blink.
+	NeedsAttention Status = "NeedsAttention"
+)
+
+// Check is the kind of check mark a menu item has.
+type Check byte
+
+const (
+	NoCheck  Check = iota
+	Checkbox       // toggles on each click
+	Radio          // selects one of a run of adjacent Radio items
+)
+
+// MenuItem is an entry in the tray's menu. Fields are read when the
+// menu is given to New or SetMenu; to change an item, change it and call
+// SetMenu again.
+type MenuItem struct {
+	Label     string // an underscore before a letter marks its mnemonic: "_Open"
+	Icon      string // icon theme name (Linux)
+	Image     image.Image
+	Disabled  bool
+	Hidden    bool
+	Separator bool // a line between items; other fields are ignored
+
+	Check   Check
+	Checked bool // the initial state of a Checkbox or Radio item
+
+	Submenu []*MenuItem
+
+	// OnClick runs when the item is chosen.
+	OnClick func()
+	// OnToggle runs when a Checkbox or Radio item's state changes, with
+	// the new state. The tray flips the check itself.
+	OnToggle func(checked bool)
+}
+
+// Options describe the tray item.
+type Options struct {
+	// ID is a stable identifier, usually the app ID.
+	ID string
+	// Title is the program's name; hosts show it in settings and lists,
+	// and macOS shows it in the menu bar when there is no Image.
+	Title string
+	// Icon is an icon theme name (Linux); Image, if set, is used instead
+	// and is the only icon macOS shows. Small images (22 to 64 pixels)
+	// work best. On macOS a black-and-alpha Image set as Template adapts
+	// to light and dark menu bars.
+	Icon     string
+	Image    image.Image
+	Template bool
+	// AttentionIcon and AttentionImage show while Status is
+	// NeedsAttention (Linux).
+	AttentionIcon  string
+	AttentionImage image.Image
+	Tooltip        string
+	Status         Status // empty is Active
+	Menu           []*MenuItem
+
+	// OnActivate runs on a primary click (Linux; on macOS only when the
+	// item has no menu). OnSecondaryActivate runs on a middle click
+	// (Linux). OnScroll gets wheel movement over the icon (Linux).
+	OnActivate          func()
+	OnSecondaryActivate func()
+	OnScroll            func(delta int, horizontal bool)
+}
+
+// ErrUnavailable is returned when the desktop has no tray: on Linux,
+// when no StatusNotifierWatcher runs (GNOME without the AppIndicator
+// extension, for instance).
+var ErrUnavailable = errors.New("tray: no system tray")

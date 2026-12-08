@@ -1,0 +1,220 @@
+//go:build unix && !darwin
+
+package tray
+
+import (
+	"context"
+	"image"
+	"image/color"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/sys/dbus"
+)
+
+func startBus(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("dbus-daemon"); err != nil {
+		t.Skip("no dbus-daemon")
+	}
+	sock := filepath.Join(t.TempDir(), "bus")
+	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
+	if err := daemon.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+sock)
+	for i := 0; ; i++ {
+		if c, err := dbus.Dial(); err == nil {
+			c.Close()
+			return
+		}
+		if i == 100 {
+			t.Fatal("dbus-daemon didn't come up")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// startWatcher runs a StatusNotifierWatcher (what the panel provides)
+// and returns the services that register with it.
+func startWatcher(t *testing.T) (*dbus.Client, chan string) {
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { bus.Close() })
+	reg := make(chan string, 4)
+	bus.Export(watcherPath, watcherIface, &dbus.Interface{Methods: map[string]dbus.Method{
+		"RegisterStatusNotifierItem": {In: "s", Call: func(m *dbus.Message, a []any) ([]any, error) {
+			reg <- a[0].(string)
+			return nil, nil
+		}},
+	}})
+	if _, err := bus.RequestName(context.Background(), watcherName, dbus.NameFlagDoNotQueue); err != nil {
+		t.Fatal(err)
+	}
+	return bus, reg
+}
+
+func recv[T any](t *testing.T, ch chan T) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out")
+	}
+	var zero T
+	return zero
+}
+
+func TestSNI(t *testing.T) {
+	startBus(t)
+	host, reg := startWatcher(t)
+	ctx := context.Background()
+
+	img := image.NewNRGBA(image.Rect(0, 0, 1, 1))
+	img.Set(0, 0, color.NRGBA{10, 20, 30, 128})
+	clicks := make(chan string, 8)
+	toggles := make(chan bool, 8)
+	activated := make(chan bool, 1)
+	tr, err := New(Options{
+		ID: "org.example.Test", Title: "Test", Icon: "mail-unread", Image: img, Tooltip: "tip",
+		OnActivate: func() { activated <- true },
+		Menu: []*MenuItem{
+			{Label: "_Open", OnClick: func() { clicks <- "open" }},
+			{Label: "DND", Check: Checkbox, OnToggle: func(on bool) { toggles <- on }},
+			{Separator: true},
+			{Label: "Small", Check: Radio, Checked: true, OnToggle: func(on bool) { clicks <- "small" + map[bool]string{true: "+", false: "-"}[on] }},
+			{Label: "Large", Check: Radio, OnToggle: func(on bool) { clicks <- "large" + map[bool]string{true: "+", false: "-"}[on] }},
+			{Label: "More", Submenu: []*MenuItem{{Label: "Deep", Disabled: true}}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	svc := recv(t, reg)
+
+	props, err := host.GetAllProperties(ctx, svc, itemPath, itemIface)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if props["Id"] != "org.example.Test" || props["IconName"] != "mail-unread" || props["Status"] != "Active" || props["Menu"] != menuPath || props["ItemIsMenu"] != false {
+		t.Errorf("props %v", props)
+	}
+	pix := props["IconPixmap"].([]any)[0].([]any)
+	if pix[0] != int32(1) || string(pix[2].([]byte)) != "\x80\x0a\x14\x1e" {
+		t.Errorf("pixmap %v", pix)
+	}
+	if tt := props["ToolTip"].([]any); tt[2] != "tip" {
+		t.Errorf("tooltip %v", tt)
+	}
+	if _, err := host.Call(ctx, svc, itemPath, itemIface, "Activate", "ii", int32(0), int32(0)); err != nil {
+		t.Fatal(err)
+	}
+	recv(t, activated)
+
+	vs, err := host.Call(ctx, svc, menuPath, menuIface, "GetLayout", "iias", int32(0), int32(-1), []string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := vs[1].([]any)
+	items := root[2].([]any)
+	if len(items) != 6 {
+		t.Fatalf("%d items", len(items))
+	}
+	label := func(i int) map[string]any { return items[i].([]any)[1].(map[string]any) }
+	if label(0)["label"] != "_Open" || label(1)["toggle-type"] != "checkmark" || label(2)["type"] != "separator" ||
+		label(3)["toggle-state"] != int32(1) || label(5)["children-display"] != "submenu" {
+		t.Errorf("layout %v", items)
+	}
+	deep := items[5].([]any)[2].([]any)[0].([]any)
+	if deep[1].(map[string]any)["enabled"] != false {
+		t.Errorf("submenu %v", deep)
+	}
+
+	updates := make(chan []any, 4)
+	host.Subscribe(ctx, dbus.Match{Iface: menuIface, Member: "ItemsPropertiesUpdated"}, func(m *dbus.Message) {
+		vs, _ := m.Values()
+		updates <- vs[0].([]any)
+	})
+	event := func(id int32) {
+		t.Helper()
+		if _, err := host.Call(ctx, svc, menuPath, menuIface, "Event", "isvu", id, "clicked", int32(0), uint32(0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	event(1)
+	if c := recv(t, clicks); c != "open" {
+		t.Error(c)
+	}
+	event(2)
+	if !recv(t, toggles) {
+		t.Error("checkbox not on")
+	}
+	if u := recv(t, updates); u[0].([]any)[0] != int32(2) {
+		t.Errorf("update %v", u)
+	}
+	event(5) // Large: Small turns off, Large on
+	if a, b := recv(t, clicks), recv(t, clicks); a != "small-" || b != "large+" {
+		t.Errorf("radio %s %s", a, b)
+	}
+	if u := recv(t, updates); len(u) != 2 {
+		t.Errorf("radio update %v", u)
+	}
+	if _, err := host.Call(ctx, svc, menuPath, menuIface, "Event", "isvu", int32(99), "clicked", int32(0), uint32(0)); err == nil {
+		t.Error("unknown item accepted")
+	}
+
+	// Setters signal the host.
+	sigs := make(chan string, 4)
+	host.Subscribe(ctx, dbus.Match{Iface: itemIface}, func(m *dbus.Message) { sigs <- m.Member })
+	tr.SetTooltip("new")
+	if s := recv(t, sigs); s != "NewToolTip" {
+		t.Error(s)
+	}
+	tr.SetStatus(NeedsAttention)
+	if s := recv(t, sigs); s != "NewStatus" {
+		t.Error(s)
+	}
+	if v, _ := host.GetProperty(ctx, svc, itemPath, itemIface, "Status"); v != "NeedsAttention" {
+		t.Errorf("status %v", v)
+	}
+	layouts := make(chan uint32, 1)
+	host.Subscribe(ctx, dbus.Match{Iface: menuIface, Member: "LayoutUpdated"}, func(m *dbus.Message) {
+		vs, _ := m.Values()
+		layouts <- vs[0].(uint32)
+	})
+	tr.SetMenu([]*MenuItem{{Label: "Only"}})
+	if rev := recv(t, layouts); rev != 2 {
+		t.Errorf("revision %d", rev)
+	}
+}
+
+func TestReregister(t *testing.T) {
+	startBus(t)
+	host, reg := startWatcher(t)
+	tr, err := New(Options{ID: "x", Icon: "y"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	first := recv(t, reg)
+	// The panel restarts: a new watcher takes the name.
+	host.Close()
+	_, reg2 := startWatcher(t)
+	if again := recv(t, reg2); again != first {
+		t.Errorf("registered %q then %q", first, again)
+	}
+}
+
+func TestNoWatcher(t *testing.T) {
+	startBus(t)
+	if _, err := New(Options{ID: "x"}); err != ErrUnavailable {
+		t.Errorf("got %v", err)
+	}
+}

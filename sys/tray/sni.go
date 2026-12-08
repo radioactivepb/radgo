@@ -1,0 +1,533 @@
+//go:build unix && !darwin
+
+package tray
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"git.radon.win/radon/radlib-go/sys/dbus"
+)
+
+const (
+	itemPath     = "/StatusNotifierItem"
+	menuPath     = "/MenuBar"
+	itemIface    = "org.kde.StatusNotifierItem"
+	menuIface    = "com.canonical.dbusmenu"
+	watcherName  = "org.kde.StatusNotifierWatcher"
+	watcherPath  = "/StatusNotifierWatcher"
+	watcherIface = "org.kde.StatusNotifierWatcher"
+)
+
+var instances atomic.Uint32
+
+// Tray is an item in the system tray. Its methods may be called from any
+// goroutine.
+type Tray struct {
+	bus     *dbus.Client
+	name    string
+	stopObs func()
+
+	mu       sync.Mutex
+	o        Options
+	pixmap   []any // IconPixmap value
+	attnPix  []any
+	revision uint32
+	nodes    map[int32]*node
+	root     *node
+}
+
+// node is the tray's copy of a menu item.
+type node struct {
+	id       int32
+	item     MenuItem
+	children []*node
+	parent   *node
+}
+
+// New shows an item in the tray.
+func New(o Options) (*Tray, error) {
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	t := &Tray{bus: bus, o: o}
+	t.pixmap = pixmapOf(o.Image)
+	t.attnPix = pixmapOf(o.AttentionImage)
+	t.buildMenu(o.Menu)
+	bus.Export(itemPath, itemIface, t.itemInterface())
+	bus.Export(menuPath, menuIface, t.menuInterface())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	t.name = fmt.Sprintf("org.kde.StatusNotifierItem-%d-%d", os.Getpid(), instances.Add(1))
+	if _, err := bus.RequestName(ctx, t.name, dbus.NameFlagDoNotQueue); err != nil {
+		bus.Close()
+		return nil, err
+	}
+	// Register again whenever a (new) watcher appears, as when the
+	// panel restarts.
+	t.stopObs, err = bus.Subscribe(ctx, dbus.Match{Sender: "org.freedesktop.DBus", Iface: "org.freedesktop.DBus", Member: "NameOwnerChanged", Arg0: watcherName}, func(m *dbus.Message) {
+		vs, _ := m.Values()
+		if len(vs) == 3 && vs[2] != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			t.register(ctx)
+		}
+	})
+	if err != nil {
+		bus.Close()
+		return nil, err
+	}
+	if err := t.register(ctx); err != nil {
+		t.Close()
+		if dbus.NoService(err) {
+			return nil, ErrUnavailable
+		}
+		return nil, err
+	}
+	return t, nil
+}
+
+func (t *Tray) register(ctx context.Context) error {
+	_, err := t.bus.Call(ctx, watcherName, watcherPath, watcherIface, "RegisterStatusNotifierItem", "s", t.name)
+	return err
+}
+
+// Close removes the item from the tray.
+func (t *Tray) Close() error {
+	if t.stopObs != nil {
+		t.stopObs()
+	}
+	return t.bus.Close()
+}
+
+// Poll does nothing on Linux, where callbacks run on their own
+// goroutine. See the package doc.
+func (t *Tray) Poll() {}
+
+// pixmapOf converts an image to the a(iiay) icon format: ARGB32 in
+// network byte order.
+func pixmapOf(img image.Image) []any {
+	if img == nil {
+		return []any{}
+	}
+	b := img.Bounds()
+	data := make([]byte, 0, 4*b.Dx()*b.Dy())
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, a := img.At(x, y).RGBA()
+			// Un-premultiply.
+			if a != 0 && a != 0xffff {
+				r, g, bl = r*0xffff/a, g*0xffff/a, bl*0xffff/a
+			}
+			data = append(data, byte(a>>8), byte(r>>8), byte(g>>8), byte(bl>>8))
+		}
+	}
+	return []any{[]any{int32(b.Dx()), int32(b.Dy()), data}}
+}
+
+func (t *Tray) status() string {
+	if t.o.Status == "" {
+		return string(Active)
+	}
+	return string(t.o.Status)
+}
+
+func (t *Tray) itemInterface() *dbus.Interface {
+	get := func(f func() any) func() any {
+		return func() any {
+			t.mu.Lock()
+			defer t.mu.Unlock()
+			return f()
+		}
+	}
+	str := func(f func() string) dbus.Prop { return dbus.Prop{Sig: "s", Get: get(func() any { return f() })} }
+	call := func(f func()) {
+		if f != nil {
+			f()
+		}
+	}
+	return &dbus.Interface{
+		Props: map[string]dbus.Prop{
+			"Category":            str(func() string { return "ApplicationStatus" }),
+			"Id":                  str(func() string { return t.o.ID }),
+			"Title":               str(func() string { return t.o.Title }),
+			"Status":              str(t.status),
+			"WindowId":            {Sig: "i", Get: func() any { return int32(0) }},
+			"IconName":            str(func() string { return t.o.Icon }),
+			"IconPixmap":          {Sig: "a(iiay)", Get: get(func() any { return t.pixmap })},
+			"OverlayIconName":     str(func() string { return "" }),
+			"OverlayIconPixmap":   {Sig: "a(iiay)", Get: func() any { return []any{} }},
+			"AttentionIconName":   str(func() string { return t.o.AttentionIcon }),
+			"AttentionIconPixmap": {Sig: "a(iiay)", Get: get(func() any { return t.attnPix })},
+			"AttentionMovieName":  str(func() string { return "" }),
+			"ToolTip": {Sig: "(sa(iiay)ss)", Get: get(func() any {
+				return []any{"", []any{}, t.o.Tooltip, ""}
+			})},
+			"ItemIsMenu":    {Sig: "b", Get: get(func() any { return t.o.OnActivate == nil && len(t.o.Menu) > 0 })},
+			"Menu":          {Sig: "o", Get: func() any { return menuPath }},
+			"IconThemePath": str(func() string { return "" }),
+		},
+		Methods: map[string]dbus.Method{
+			"ContextMenu": {In: "ii", Call: func(*dbus.Message, []any) ([]any, error) { return nil, nil }},
+			"Activate": {In: "ii", Call: func(*dbus.Message, []any) ([]any, error) {
+				t.mu.Lock()
+				f := t.o.OnActivate
+				t.mu.Unlock()
+				call(f)
+				return nil, nil
+			}},
+			"SecondaryActivate": {In: "ii", Call: func(*dbus.Message, []any) ([]any, error) {
+				t.mu.Lock()
+				f := t.o.OnSecondaryActivate
+				t.mu.Unlock()
+				call(f)
+				return nil, nil
+			}},
+			"Scroll": {In: "is", Call: func(_ *dbus.Message, a []any) ([]any, error) {
+				t.mu.Lock()
+				f := t.o.OnScroll
+				t.mu.Unlock()
+				if f != nil {
+					d, _ := a[0].(int32)
+					o, _ := a[1].(string)
+					f(int(d), o == "horizontal" || o == "Horizontal")
+				}
+				return nil, nil
+			}},
+		},
+		Signals: map[string]string{
+			"NewTitle": "", "NewIcon": "", "NewAttentionIcon": "", "NewOverlayIcon": "",
+			"NewToolTip": "", "NewStatus": "s",
+		},
+	}
+}
+
+func (t *Tray) emit(member string, args ...any) {
+	sig := ""
+	if len(args) == 1 {
+		sig = "s"
+	}
+	t.bus.Emit(itemPath, itemIface, member, sig, args...)
+}
+
+// SetTitle changes the item's title.
+func (t *Tray) SetTitle(title string) {
+	t.mu.Lock()
+	t.o.Title = title
+	t.mu.Unlock()
+	t.emit("NewTitle")
+}
+
+// SetIcon changes the icon to a theme icon, dropping any Image.
+func (t *Tray) SetIcon(name string) {
+	t.mu.Lock()
+	t.o.Icon, t.o.Image, t.pixmap = name, nil, []any{}
+	t.mu.Unlock()
+	t.emit("NewIcon")
+}
+
+// SetImage changes the icon to a picture. Template marks a monochrome
+// image that macOS should tint for the menu bar.
+func (t *Tray) SetImage(img image.Image, template bool) {
+	t.mu.Lock()
+	t.o.Image, t.o.Template, t.pixmap = img, template, pixmapOf(img)
+	t.mu.Unlock()
+	t.emit("NewIcon")
+}
+
+// SetAttention changes the icon shown in the NeedsAttention state: a
+// theme name, or an image if img is not nil.
+func (t *Tray) SetAttention(name string, img image.Image) {
+	t.mu.Lock()
+	t.o.AttentionIcon, t.o.AttentionImage, t.attnPix = name, img, pixmapOf(img)
+	t.mu.Unlock()
+	t.emit("NewAttentionIcon")
+}
+
+// SetTooltip changes the tooltip text.
+func (t *Tray) SetTooltip(text string) {
+	t.mu.Lock()
+	t.o.Tooltip = text
+	t.mu.Unlock()
+	t.emit("NewToolTip")
+}
+
+// SetStatus changes how prominently the item shows.
+func (t *Tray) SetStatus(s Status) {
+	t.mu.Lock()
+	t.o.Status = s
+	st := t.status()
+	t.mu.Unlock()
+	t.emit("NewStatus", st)
+}
+
+// SetMenu replaces the menu.
+func (t *Tray) SetMenu(items []*MenuItem) {
+	t.mu.Lock()
+	t.o.Menu = items
+	t.buildMenu(items)
+	rev := t.revision
+	t.mu.Unlock()
+	t.bus.Emit(menuPath, menuIface, "LayoutUpdated", "ui", rev, int32(0))
+}
+
+// buildMenu copies items into nodes; t.mu is held (or t is new).
+func (t *Tray) buildMenu(items []*MenuItem) {
+	t.revision++
+	t.nodes = map[int32]*node{}
+	next := int32(0)
+	var build func(parent *node, items []*MenuItem)
+	build = func(parent *node, items []*MenuItem) {
+		for _, it := range items {
+			if it == nil {
+				continue
+			}
+			next++
+			n := &node{id: next, item: *it, parent: parent}
+			n.item.Submenu = nil
+			t.nodes[n.id] = n
+			parent.children = append(parent.children, n)
+			build(n, it.Submenu)
+		}
+	}
+	t.root = &node{}
+	t.nodes[0] = t.root
+	build(t.root, items)
+}
+
+// props returns a node's dbusmenu properties; t.mu is held.
+func (n *node) props(names []string) map[string]any {
+	all := map[string]any{}
+	it := &n.item
+	if n.id == 0 {
+		all["children-display"] = "submenu"
+	} else if it.Separator {
+		all["type"] = "separator"
+		if it.Hidden {
+			all["visible"] = false
+		}
+	} else {
+		all["label"] = it.Label
+		if it.Disabled {
+			all["enabled"] = false
+		}
+		if it.Hidden {
+			all["visible"] = false
+		}
+		if it.Icon != "" {
+			all["icon-name"] = it.Icon
+		}
+		if it.Image != nil {
+			var buf bytes.Buffer
+			if png.Encode(&buf, it.Image) == nil {
+				all["icon-data"] = buf.Bytes()
+			}
+		}
+		switch it.Check {
+		case Checkbox:
+			all["toggle-type"] = "checkmark"
+		case Radio:
+			all["toggle-type"] = "radio"
+		}
+		if it.Check != NoCheck {
+			state := int32(0)
+			if it.Checked {
+				state = 1
+			}
+			all["toggle-state"] = state
+		}
+		if len(n.children) > 0 {
+			all["children-display"] = "submenu"
+		}
+	}
+	if len(names) == 0 {
+		return all
+	}
+	out := map[string]any{}
+	for _, k := range names {
+		if v, ok := all[k]; ok {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// layout returns the (ia{sv}av) layout of n to depth (-1: all).
+func (n *node) layout(depth int32, names []string) []any {
+	children := []any{}
+	if depth != 0 {
+		for _, c := range n.children {
+			children = append(children, dbus.Variant{Sig: "(ia{sv}av)", Value: c.layout(depth-1, names)})
+		}
+	}
+	return []any{n.id, n.props(names), children}
+}
+
+func (t *Tray) menuInterface() *dbus.Interface {
+	unknown := func(id int32) error {
+		return &dbus.CallError{Name: dbus.ErrNameInvalidArgs, Message: fmt.Sprintf("no menu item %d", id)}
+	}
+	return &dbus.Interface{
+		Props: map[string]dbus.Prop{
+			"Version":       {Sig: "u", Get: func() any { return uint32(3) }},
+			"TextDirection": {Sig: "s", Get: func() any { return "ltr" }},
+			"Status":        {Sig: "s", Get: func() any { return "normal" }},
+			"IconThemePath": {Sig: "as", Get: func() any { return []string{} }},
+		},
+		Methods: map[string]dbus.Method{
+			"GetLayout": {In: "iias", Out: "u(ia{sv}av)", Call: func(_ *dbus.Message, a []any) ([]any, error) {
+				id, depth, names := a[0].(int32), a[1].(int32), a[2].([]string)
+				t.mu.Lock()
+				defer t.mu.Unlock()
+				n := t.nodes[id]
+				if n == nil {
+					return nil, unknown(id)
+				}
+				return []any{t.revision, n.layout(depth, names)}, nil
+			}},
+			"GetGroupProperties": {In: "aias", Out: "a(ia{sv})", Call: func(_ *dbus.Message, a []any) ([]any, error) {
+				ids, names := a[0].([]any), a[1].([]string)
+				t.mu.Lock()
+				defer t.mu.Unlock()
+				out := []any{}
+				add := func(n *node) { out = append(out, []any{n.id, n.props(names)}) }
+				if len(ids) == 0 {
+					for id := int32(0); int(id) < len(t.nodes); id++ {
+						add(t.nodes[id])
+					}
+				}
+				for _, v := range ids {
+					if n := t.nodes[v.(int32)]; n != nil {
+						add(n)
+					}
+				}
+				return []any{out}, nil
+			}},
+			"GetProperty": {In: "is", Out: "v", Call: func(_ *dbus.Message, a []any) ([]any, error) {
+				id, name := a[0].(int32), a[1].(string)
+				t.mu.Lock()
+				defer t.mu.Unlock()
+				n := t.nodes[id]
+				if n == nil {
+					return nil, unknown(id)
+				}
+				v, ok := n.props(nil)[name]
+				if !ok {
+					return nil, &dbus.CallError{Name: dbus.ErrNameInvalidArgs, Message: "no property " + name}
+				}
+				return []any{v}, nil
+			}},
+			"Event": {In: "isvu", Call: func(_ *dbus.Message, a []any) ([]any, error) {
+				id, ev := a[0].(int32), a[1].(string)
+				if ev == "clicked" {
+					return nil, t.click(id)
+				}
+				return nil, nil
+			}},
+			"EventGroup": {In: "a(isvu)", Out: "ai", Call: func(_ *dbus.Message, a []any) ([]any, error) {
+				bad := []any{}
+				for _, e := range a[0].([]any) {
+					f := e.([]any)
+					id, ev := f[0].(int32), f[1].(string)
+					if ev == "clicked" {
+						if t.click(id) != nil {
+							bad = append(bad, id)
+						}
+					}
+				}
+				return []any{bad}, nil
+			}},
+			"AboutToShow": {In: "i", Out: "b", Call: func(*dbus.Message, []any) ([]any, error) {
+				return []any{false}, nil
+			}},
+			"AboutToShowGroup": {In: "ai", Out: "aiai", Call: func(*dbus.Message, []any) ([]any, error) {
+				return []any{[]any{}, []any{}}, nil
+			}},
+		},
+		Signals: map[string]string{
+			"ItemsPropertiesUpdated":  "a(ia{sv})a(ias)",
+			"LayoutUpdated":           "ui",
+			"ItemActivationRequested": "iu",
+		},
+	}
+}
+
+// click handles a click on menu item id: flips checks, tells the host
+// what changed, and runs the callbacks.
+func (t *Tray) click(id int32) error {
+	t.mu.Lock()
+	n := t.nodes[id]
+	if n == nil || id == 0 {
+		t.mu.Unlock()
+		return &dbus.CallError{Name: dbus.ErrNameInvalidArgs, Message: fmt.Sprintf("no menu item %d", id)}
+	}
+	if n.item.Disabled || n.item.Separator {
+		t.mu.Unlock()
+		return nil
+	}
+	type toggled struct {
+		f  func(bool)
+		on bool
+	}
+	var toggles []toggled
+	var changed []*node
+	switch n.item.Check {
+	case Checkbox:
+		n.item.Checked = !n.item.Checked
+		changed = append(changed, n)
+		toggles = append(toggles, toggled{n.item.OnToggle, n.item.Checked})
+	case Radio:
+		if !n.item.Checked {
+			// Clear the other items of this run of adjacent radio items.
+			sibs := n.parent.children
+			i := 0
+			for sibs[i] != n {
+				i++
+			}
+			lo, hi := i, i
+			for lo > 0 && sibs[lo-1].item.Check == Radio {
+				lo--
+			}
+			for hi+1 < len(sibs) && sibs[hi+1].item.Check == Radio {
+				hi++
+			}
+			for _, s := range sibs[lo : hi+1] {
+				if s.item.Checked {
+					s.item.Checked = false
+					changed = append(changed, s)
+					toggles = append(toggles, toggled{s.item.OnToggle, false})
+				}
+			}
+			n.item.Checked = true
+			changed = append(changed, n)
+			toggles = append(toggles, toggled{n.item.OnToggle, true})
+		}
+	}
+	var updated []any
+	for _, c := range changed {
+		updated = append(updated, []any{c.id, c.props([]string{"toggle-state"})})
+	}
+	click := n.item.OnClick
+	t.mu.Unlock()
+	if len(updated) > 0 {
+		t.bus.Emit(menuPath, menuIface, "ItemsPropertiesUpdated", "a(ia{sv})a(ias)", updated, []any{})
+	}
+	for _, tg := range toggles {
+		if tg.f != nil {
+			tg.f(tg.on)
+		}
+	}
+	if click != nil {
+		click()
+	}
+	return nil
+}

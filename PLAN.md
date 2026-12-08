@@ -309,3 +309,28 @@ Still to review:
 - image/webp against a reference decoder (none in the sandbox).
 - sys/portal: read for hostile input. archive/zipx and compress/bcj have
   no fuzz target.
+
+## Round 4: real-time media, WebRTC and capture (started 2026-12-07 evening CT)
+
+Owner: the WebRTC thread. The audio/video codec thread provides Opus/VP8;
+this thread carries RTP payloads and does not encode media.
+
+Packages, in build order (all pure Go on stdlib crypto):
+
+| Package | What | Status |
+|---|---|---|
+| net/stun | STUN messages and client (RFC 8489, 5769 vectors) | in progress |
+| net/turn | TURN client (RFC 8656): allocations, permissions, channels | planned |
+| net/mdns | mDNS responder/resolver for `.local` ICE candidates | planned |
+| net/ice | ICE agent (RFC 8445), trickle (RFC 8838), mDNS candidates | planned |
+| net/dtls | DTLS 1.2 (RFC 6347) client and server, use_srtp (RFC 5764) | planned |
+| net/srtp | SRTP/SRTCP (RFC 3711, 7714): AES-CM-HMAC-SHA1, AES-GCM | planned |
+| net/rtp, net/rtcp | RTP/RTCP packets, jitter buffer, NACK, TWCC/REMB basics | planned |
+| net/sctp | SCTP over DTLS (RFC 8261) for data channels | planned |
+| net/sdp | SDP parse/serialize and JSEP offer/answer (RFC 8866, 8829) | planned |
+| net/webrtc | PeerConnection API, data channels (RFC 8831/8832) | planned |
+| sys/pipewire, video/capture | PipeWire screencast/camera via the portal (Linux); ScreenCaptureKit/AVFoundation via sys/ffi (macOS) | planned |
+
+Interop references: Pion v4 (test-only peer in a separate module under
+testdata, never imported by the library), OpenSSL `s_server -dtls1_2`,
+headless Chrome (libwebrtc).

@@ -1771,3 +1771,45 @@ Effort goes to used packages first (lead PM, 2026-12-08). Recompute with
   encoding/{ini,sqlite,yaml}, font/woff, image/{apng,avif,gifanim,icc,meta,qr,sixel,svg}, intl/{collate,displaynames,duration,message,reltime},
   media/{matroska,mp4,ogg}, net/{bloburl,cookiejar,doh,dtls,http3,httpcache,ice,ntlm,rtcp,rtp,sftp,srtp,sse,ssh,websocket},
   script/js/ast, storage/kv, sys/{autostart,hotkey,idle,keyring,netmon,power}, text/{atom,hyphen/patterns}, web/sri.
+
+## Audit: unicode and intl (2026-12-08 4:55 PM CST, branch au/unicode-intl)
+
+Scope: unicode/{bidi,linebreak,norm,segment,width} and intl/{datetime,locale,number,plural}, the packages MentorSoft uses for text and locale. Not merged: Library Manager reviews the branch.
+
+**Data versions and conformance (after this branch).**
+
+| Package | Data | Conformance run by the tests | Result |
+|---|---|---|---|
+| unicode/bidi | Unicode 18.0.0 (was 17) | BidiTest 770,241 cases; BidiCharacterTest 91,707 | 0 failures |
+| unicode/linebreak | Unicode 18.0.0 | LineBreakTest 19,346 | 0 failures |
+| unicode/norm | Unicode 18.0.0 | NormalizationTest 403,420 checks | 0 failures |
+| unicode/segment | Unicode 18.0.0 | GraphemeBreakTest 853, WordBreakTest 1,944, SentenceBreakTest 512 | 0 failures |
+| unicode/width | Unicode 18.0.0 | No official file exists for widths. New test: Rune against all 357,226 EastAsianWidth.txt code points (Wide/Fullwidth are 2 except 7 Mn marks; the rest at most 1) | 0 failures |
+| intl/plural | CLDR 48.2 | All 15,041 CLDR samples select their own category; 18,063 Node 22 (ICU 78.3) cases, 81 `und` skipped | 0 mismatches |
+| intl/locale | CLDR 48.2 | 14,929 Node tags (7 known data differences and 5 minimize quirks not compared; 22 minimize results accepted as equivalent) | 0 mismatches |
+| intl/number | CLDR 48.2 | 68,412 formats (60 skipped), 51,792 ranges (54 skipped) against Node 22 | 0 failures |
+| intl/datetime | CLDR 48.2 | 29,823 + 8,687 + 3,198 resolvedOptions, 96,353 range cases; 7 and 3 known differences not compared | 0 failures |
+
+The intl packages are checked against Node 22 (ICU 78.3), not against CLDR's own test data, except plural's samples. README Testing rows overstated: they gave golden-file line counts (14,442 locale tags, 18,144 plural, 68,472 number, 51,846 ranges) where the tests compare fewer, did not count datetime ranges, said "Unicode 17", and had no unicode/width row. Fixed; the tests now log how many cases they skip.
+
+**Newer releases.** Unicode 18.0.0 is out (data files dated 2026-02 to 2026-08, in the unicodetools mirror that internal/ucd/fetch.sh uses; unicode.org itself is blocked from this machine, 403 at the proxy). CLDR 49.0.0 is out (cldr-json tag 49.0.0; no 49.x or 50 tag exists yet). No Node, Bun or other ICU newer than 78.3 / CLDR 48.0 exists here (Node 26.14 and 27 alpha both ship ICU 78.3).
+
+**Update made: Unicode 18.0.0 for the five unicode packages.** `internal/ucd/fetch.sh DIR 18.0.0`, then each package's own gen.go (checked first: regenerating with 17.0.0 reproduced the committed tables byte for byte). Test files replaced with the 18.0.0 ones. The new data alone failed 9 LineBreakTest and 10 GraphemeBreakTest cases; both are rule changes, taken from the unicodetools Segmenter-18.0.0.txt (diff against 17.0.0 shows only these three rule lines):
+- UAX #29 GB9c: was `Consonant [Extend Linker]* Linker [Extend Linker]* x Consonant`, is now `Linker Extend* x Consonant` (no leading consonant; Linker no longer counts as an Extend between). segment.go:94.
+- UAX #14 LB12a: `[^SP BA HY HH] x GL` is now `[^SP HY HH] x GL` (BA breaks before GL no longer suppressed). linebreak.go:172.
+- UAX #9: no rule change in the test data; bidi tests pass with the new tables.
+
+What changed in the data for these packages: 13,007 newly assigned code points (new blocks and additions in Tangut, CJK Ext. J at 3D000..3FC3F, Egyptian hieroglyphs 12550..12686, Kawi/Sunuwar/other scripts, 93 So, 45 Sm; list in `git show 034e943 --stat` is the tables). East Asian Width: the new characters only, no existing character changed. Line_Break: 24 existing characters changed: U+00AD BA->HH, U+2012 and U+2013 HH->BA, U+00B7 and U+0387 now IS, U+FE51 ID->CL, U+1F7DB and U+1F7F1..1F7FF ID->AL, U+1FAF9..1FAFA ID->EB. Bidi_Class: U+1B3A, U+1B3C, U+1B42 (Balinese vowel signs) NSM->L; BidiBrackets gains U+2E62/U+2E63 (parenthesis with middle ring). Grapheme/Word/Sentence_Break: new characters only; Indic_Conjunct_Break is the input to the GB9c change. Normalization: new compositions are in the tables (961 composites, unchanged count; 18,500 bytes of decompositions, was 18,265).
+
+Not updated: text/regex, net/idna and font/shape still carry Unicode 17.0.0 tables (their own gen.go and fetch.sh; not in scope, same fetch.sh works with the version argument, untested for them). The width.go doc comment's go-runewidth/glibc comparison was measured at Unicode 17 and is marked so.
+
+**CLDR not updated.** CLDR 49.0.0 is fetchable and the plural generator reproduces the committed 48.2 data exactly, but the intl tests compare with Node 22 (ICU 78.3, CLDR 48), which cannot be regenerated on a newer ICU here. Trial in a scratch copy: plural data from CLDR 49 changes cardinal fr, gl, vi (+tg new) and ordinal af, bg, es (+tg new); TestAgainstICU then fails for af/bg/es ordinals (for example es ordinal 1 is `other` in 48, `one` in 49), as expected, with nothing to check the 49 values against but the CLDR samples. A full update needs the other generators (locale, number, datetime, ...) run on 49, new goldens from a newer ICU (Node with ICU 79 or later), and a decision on the other intl packages that share the data (list, reltime, collate, displaynames, duration, message). Not done: tables not hand-edited. The CLDR 49 likelySubtags also changed (about 9 entries changed, many added).
+
+**Bugs found and fixed (all with tests).**
+1. unicode/segment/segment.go:330 (v0.3.2), `lowerFollows`: SB8 lookahead ran at every position after an ATerm, so `"a." + ")"*N + "a"` was quadratic (N = 20,000: 1 s; 80,000: 18 s; same with spaces). Now cached until the deciding code point (segment.go:335). Test TestSentenceLinear.
+2. unicode/bidi/resolve.go:177 `Result.LineLevels` (with bidi.go:643 `make([]uint8, end-start)`): `LineLevels(Len(), Len())` on a multi-paragraph text, `LineLevels(2, 1)`, `LineLevels(99, 100)` panicked with makeslice, `LineLevels(-1, 2)` with slice bounds. Empty or out-of-range lines now return empty results. Test TestLineRanges. `Level(i)` and `Offset(i)` still panic out of range (plain indexing).
+3. intl/plural/plural.go:398 `lookup`: `Cardinal("EN")`, `Cardinal("En-US")`, and deprecated codes (`iw`, `ji`, `mo`, `sh`) fell back to root, so every number was `other`; Intl.PluralRules resolves them to en, he, yi, ro, sr. Tags matching nothing as written are now canonicalized with intl/locale and retried. intl/number and intl/datetime already handle these. Test TestLocaleForms. (`in` -> id and `jw` -> jv were `other` in both because those languages have no rules.)
+
+**Checked, no bug found.** Invalid UTF-8 (each bad byte is one code point of class ON/Other, norm copies it through as a non-composing starter, width counts 1), empty input in every package, and linear time over 70 adversarial inputs at 20k and 80k code points for linebreak, graphemes, words, sentences, NFC/NFD/NFKC/IsNormal, width and bidi (isolates, FSI nesting, embeddings, brackets, long paragraph lists; bidi.Resolve of 800k one-character paragraphs takes about 1 s, dominated by one allocation set per paragraph). 300,000 random strings built from tricky code points held these properties: segments tile the input, break offsets increase and end at len, normalization is idempotent, `IsNormal` agrees with `String`, NFC(NFD(x)) = NFC(x) and the other equivalences, Append and Bytes agree with String, VisualRuns cover each byte of the first paragraph once. The existing fuzz targets ran 12 s each (number x2, datetime x3, bidi, linebreak, segment, norm) with no finding. Bidi paragraph APIs: per-paragraph Auto direction, forced direction, empty text and a trailing separator behave as documented.
+
+**Notes for later.** intl/locale resolves some deprecated and case-varied tags only via Canonical; plural was the one place that skipped it. width.Cluster gives a lone regional indicator width 1 (documented: a flag takes 2). norm.Form.Bytes and IsNormal copy the whole input to a string first (speed only).

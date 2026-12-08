@@ -36,7 +36,26 @@ func NewSearchField(placeholder string, onSearch func(string)) *SearchField {
 	s := &SearchField{OnSearch: onSearch}
 	s.init(placeholder)
 	s.changeHook = s.changed
+	s.keyHook = s.key
 	return s
+}
+
+// key handles Escape (clear) and Enter (search now, then OnSubmit). It
+// runs as the field's keyHook, after TextField.OnKey, so OnKey still
+// sees every key first.
+func (s *SearchField) key(e *KeyEvent) bool {
+	if e.Pressed && e.Key == window.KeyEscape && s.Text() != "" {
+		s.Clear()
+		return true
+	}
+	if e.Pressed && (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) {
+		s.fire()
+		if s.OnSubmit != nil {
+			s.OnSubmit(s.Text())
+		}
+		return true
+	}
+	return false
 }
 
 func (s *SearchField) changed(text string) {
@@ -171,18 +190,6 @@ func (s *SearchField) Event(e Event) bool {
 				}
 				return true
 			}
-		}
-	case *KeyEvent:
-		if e.Pressed && e.Key == window.KeyEscape && s.Text() != "" {
-			s.Clear()
-			return true
-		}
-		if e.Pressed && (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) {
-			s.fire()
-			if s.OnSubmit != nil {
-				s.OnSubmit(s.Text())
-			}
-			return true
 		}
 	}
 	return s.TextField.Event(e)

@@ -97,3 +97,35 @@ func ExampleTextField_onKey() {
 	}
 	_ = Column(search, results)
 }
+
+// TextField.OnKey sees Escape and Enter in a SearchField before the
+// search box clears or submits (MentorSoft, 2026-12-08).
+func TestSearchFieldOnKeyFirst(t *testing.T) {
+	s := NewSearchField("Search", nil)
+	s.SetText("abc")
+	var seen []window.Key
+	submitted := 0
+	s.OnSubmit = func(string) { submitted++ }
+	s.OnKey = func(e *KeyEvent) bool {
+		if e.Pressed {
+			seen = append(seen, e.Key)
+		}
+		return e.Key == window.KeyEscape // take Escape, leave Enter
+	}
+	s.Event(&KeyEvent{Key: window.KeyEscape, Pressed: true})
+	if s.Text() != "abc" {
+		t.Errorf("Escape taken by OnKey still cleared the field: %q", s.Text())
+	}
+	s.Event(&KeyEvent{Key: window.KeyEnter, Pressed: true})
+	if len(seen) != 2 || seen[0] != window.KeyEscape || seen[1] != window.KeyEnter {
+		t.Errorf("OnKey saw %v, want [Escape Enter]", seen)
+	}
+	if submitted != 1 {
+		t.Errorf("Enter left by OnKey submitted %d times, want 1", submitted)
+	}
+	s.OnKey = nil
+	s.Event(&KeyEvent{Key: window.KeyEscape, Pressed: true})
+	if s.Text() != "" {
+		t.Errorf("Escape without OnKey did not clear: %q", s.Text())
+	}
+}

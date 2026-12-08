@@ -10,7 +10,14 @@
 //
 // # Use
 //
-// Add grammars to a Registry, then look one up by scope name or file name:
+// Subpackage grammars bundles grammars for common languages (Markdown,
+// Go, JSON, JavaScript/TypeScript, Python, Rust, shell, YAML, TOML, HTML,
+// CSS, C, diff) and subpackage themes bundles Dark+, Light+ and others:
+//
+//	g := grammars.ForFile("main.go", "")
+//	highlight.WriteHTML(w, g, themes.ForMode(dark), text)
+//
+// For other grammars, add them to a Registry, then look one up by scope name or file name:
 //
 //	reg := highlight.NewRegistry()
 //	reg.Add(goGrammarJSON)

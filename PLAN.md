@@ -733,7 +733,8 @@ and the small utilities.
 | auth/webauthn | Relying party: registration/login, attestation none/packed/fido-u2f/apple/android-key/tpm | done 03dc774 |
 | text/buffer | Piece-table editor buffer, undo/redo groups, line index, marks | done |
 | text/highlight | TextMate grammars (Oniguruma patterns via text/regex CompileOniguruma), VS Code themes, incremental Highlighter over text/buffer | done |
-| text/spell | Hunspell .aff/.dic checking and suggestions | next |
+| text/highlight/grammars, themes | 16 bundled grammars + 6 themes for the notes app | done |
+| text/spell | Hunspell .aff/.dic checking and suggestions | in progress |
 | text/hyphen | TeX/Liang hyphenation patterns | planned |
 | encoding/protobuf, net/grpc | Descriptor-driven protobuf runtime, optional Go generator, gRPC over net/http HTTP/2 | planned |
 | encoding/msgpack | MessagePack | planned |

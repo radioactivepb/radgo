@@ -1,0 +1,10 @@
+yaml.json.gz and toml.json.gz are converted from the TextMate bundles
+textmate/yaml.tmbundle and textmate/toml.tmbundle, whose README states:
+
+If not otherwise specified (see below), files in this repository fall under
+the following license:
+
+	Permission to copy, use, modify, sell and distribute this
+	software is granted. This software is provided "as is" without
+	express or implied warranty, and with no claim as to its
+	suitability for any purpose.

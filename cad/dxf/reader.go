@@ -1,0 +1,813 @@
+package dxf
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/text/textenc"
+)
+
+// Default limits for [Read].
+const (
+	// DefaultMaxEntities is the default limit on entities kept.
+	DefaultMaxEntities = 1 << 20
+	// DefaultMaxVertices is the default limit on polyline and hatch
+	// vertices, spline control points and knots, summed over the file.
+	DefaultMaxVertices = 1 << 24
+	// DefaultMaxLineLength is the default limit on one line of the
+	// file, in bytes. DXF strings are at most 2049 bytes.
+	DefaultMaxLineLength = 1 << 16
+)
+
+// ErrTooLarge is returned, wrapped, when a file goes over a [ReadOptions]
+// limit.
+var ErrTooLarge = errors.New("dxf: file too large")
+
+// SyntaxError reports a malformed group: a group code that is not an
+// integer, a value that is not a number where one is required, or a file
+// that ends inside a pair.
+type SyntaxError struct {
+	Line int // 1-based line number in the file
+	Msg  string
+}
+
+func (e *SyntaxError) Error() string { return fmt.Sprintf("dxf: line %d: %s", e.Line, e.Msg) }
+
+// ReadOptions are options for [Read]. The zero value and nil are the
+// defaults, which are safe for untrusted input.
+type ReadOptions struct {
+	// MaxEntities limits the entities kept. Zero means
+	// DefaultMaxEntities.
+	MaxEntities int
+	// MaxVertices limits the vertices, control points and knots kept,
+	// summed over the file. Zero means DefaultMaxVertices.
+	MaxVertices int
+	// MaxLineLength limits one line of the file, in bytes. Zero means
+	// DefaultMaxLineLength.
+	MaxLineLength int
+}
+
+// ReadFile reads the DXF file at path, as [Read] does.
+func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return Read(f, opt)
+}
+
+// Read reads an ASCII DXF file into a drawing. It keeps the model space
+// entities of the types cad/drawing models (LINE, CIRCLE, ARC,
+// LWPOLYLINE, ELLIPSE, SPLINE, TEXT, and HATCH with polyline boundary
+// loops), the LAYER, LTYPE and STYLE tables, and the $INSUNITS,
+// $EXTMIN and $EXTMAX header variables; everything else is skipped.
+// Strings in files before R2007 are decoded from the $DWGCODEPAGE code
+// page, \U+XXXX escapes are expanded, and the TEXT control codes %%d,
+// %%p, %%c and %%% become °, ±, Ø and %.
+//
+// Read streams r; it returns a *SyntaxError for malformed input, an
+// error wrapping ErrTooLarge past a limit, one wrapping ErrUnsupported
+// for a binary DXF file, or the error from r.
+func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
+	var o ReadOptions
+	if opt != nil {
+		o = *opt
+	}
+	if o.MaxEntities <= 0 {
+		o.MaxEntities = DefaultMaxEntities
+	}
+	if o.MaxVertices <= 0 {
+		o.MaxVertices = DefaultMaxVertices
+	}
+	if o.MaxLineLength <= 0 {
+		o.MaxLineLength = DefaultMaxLineLength
+	}
+	br := bufio.NewReaderSize(r, 1<<16)
+	if b, _ := br.Peek(18); string(b) == "AutoCAD Binary DXF" {
+		return nil, fmt.Errorf("%w: binary DXF", ErrUnsupported)
+	}
+	p := &parser{r: br, o: o, d: &drawing.Drawing{}, enc: textenc.Lookup("windows-1252"), budget: o.MaxVertices}
+	if err := p.run(); err != nil {
+		return nil, err
+	}
+	return p.d, nil
+}
+
+type pair struct {
+	code int
+	val  string
+}
+
+type parser struct {
+	r        *bufio.Reader
+	o        ReadOptions
+	d        *drawing.Drawing
+	line     int
+	peeked   *pair
+	ver      string
+	enc      *textenc.Encoding
+	budget   int // vertices left
+	units    int // $INSUNITS
+	unitsSet bool
+}
+
+func (p *parser) readLine() (string, error) {
+	var buf []byte
+	for {
+		chunk, isPrefix, err := p.r.ReadLine()
+		if err != nil {
+			if err == io.EOF && buf != nil {
+				break
+			}
+			return "", err
+		}
+		if len(buf)+len(chunk) > p.o.MaxLineLength {
+			return "", fmt.Errorf("%w: line %d longer than %d bytes", ErrTooLarge, p.line+1, p.o.MaxLineLength)
+		}
+		buf = append(buf, chunk...)
+		if !isPrefix {
+			break
+		}
+	}
+	p.line++
+	if p.line == 1 {
+		buf = bytes.TrimPrefix(buf, []byte("\xef\xbb\xbf"))
+	}
+	return string(buf), nil
+}
+
+// next returns the next group, or io.EOF at a clean end of file.
+func (p *parser) next() (pair, error) {
+	if p.peeked != nil {
+		g := *p.peeked
+		p.peeked = nil
+		return g, nil
+	}
+	cs, err := p.readLine()
+	if err != nil {
+		return pair{}, err
+	}
+	code, err := strconv.Atoi(strings.TrimSpace(cs))
+	if err != nil {
+		return pair{}, &SyntaxError{p.line, fmt.Sprintf("group code %q is not an integer", trim(cs))}
+	}
+	v, err := p.readLine()
+	if err == io.EOF {
+		return pair{}, &SyntaxError{p.line, "file ends after a group code"}
+	}
+	if err != nil {
+		return pair{}, err
+	}
+	return pair{code, strings.TrimRight(v, "\r")}, nil
+}
+
+func trim(s string) string {
+	if len(s) > 20 {
+		return s[:20] + "..."
+	}
+	return s
+}
+
+// record reads the groups up to the next group 0.
+func (p *parser) record() ([]pair, error) {
+	var gs []pair
+	for {
+		g, err := p.next()
+		if err == io.EOF {
+			return gs, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if g.code == 0 {
+			p.peeked = &g
+			return gs, nil
+		}
+		gs = append(gs, g)
+	}
+}
+
+func (p *parser) run() error {
+	section := ""
+	for {
+		g, err := p.next()
+		if err == io.EOF {
+			break // tolerate a missing EOF marker
+		}
+		if err != nil {
+			return err
+		}
+		if g.code == 999 { // comment
+			continue
+		}
+		if g.code != 0 {
+			return &SyntaxError{p.line, fmt.Sprintf("group %d outside a record", g.code)}
+		}
+		kind := strings.TrimSpace(g.val)
+		rec, err := p.record()
+		if err != nil {
+			return err
+		}
+		switch kind {
+		case "EOF":
+			p.finish()
+			return nil
+		case "SECTION":
+			section = ""
+			if len(rec) > 0 && rec[0].code == 2 {
+				section = strings.TrimSpace(rec[0].val)
+			}
+			if section == "HEADER" {
+				if err := p.header(rec[1:]); err != nil {
+					return err
+				}
+			}
+			continue
+		case "ENDSEC":
+			section = ""
+			continue
+		}
+		var err2 error
+		switch section {
+		case "TABLES":
+			err2 = p.table(kind, rec)
+		case "ENTITIES":
+			err2 = p.entity(kind, rec)
+		}
+		if err2 != nil {
+			return err2
+		}
+	}
+	p.finish()
+	return nil
+}
+
+func (p *parser) finish() {
+	switch p.units {
+	case 1:
+		p.d.Units = drawing.Inches
+	case 0:
+		if p.ver != "" && p.unitsSet {
+			p.d.Units = drawing.Points
+		}
+	}
+}
+
+// header reads the HEADER section variables, given as groups after the
+// SECTION record's name.
+func (p *parser) header(rec []pair) error {
+	// The HEADER section is one record: groups 9 name a variable and the
+	// following groups give its value.
+	name := ""
+	for _, g := range rec {
+		if g.code == 9 {
+			name = strings.TrimSpace(g.val)
+			continue
+		}
+		switch name {
+		case "$ACADVER":
+			if g.code == 1 {
+				p.ver = strings.TrimSpace(g.val)
+			}
+		case "$DWGCODEPAGE":
+			if g.code == 3 {
+				if e := codePage(g.val); e != nil {
+					p.enc = e
+				}
+			}
+		case "$INSUNITS":
+			if g.code == 70 {
+				n, err := p.int(g)
+				if err != nil {
+					return err
+				}
+				p.units, p.unitsSet = n, true
+			}
+		case "$EXTMIN", "$EXTMAX":
+			f, err := p.float(g)
+			if err != nil {
+				return err
+			}
+			pt := &p.d.Min
+			if name == "$EXTMAX" {
+				pt = &p.d.Max
+			}
+			switch g.code {
+			case 10:
+				pt.X = f
+			case 20:
+				pt.Y = f
+			}
+		}
+	}
+	return nil
+}
+
+// codePage maps a $DWGCODEPAGE value to an encoding, or nil if unknown.
+func codePage(v string) *textenc.Encoding {
+	v = strings.ToUpper(strings.TrimSpace(v))
+	switch v {
+	case "ANSI_932", "DOS932":
+		return textenc.Lookup("shift_jis")
+	case "ANSI_936":
+		return textenc.Lookup("gbk")
+	case "ANSI_949":
+		return textenc.Lookup("euc-kr")
+	case "ANSI_950":
+		return textenc.Lookup("big5")
+	}
+	if n, ok := strings.CutPrefix(v, "ANSI_"); ok {
+		return textenc.Lookup("windows-" + n)
+	}
+	return nil
+}
+
+func (p *parser) int(g pair) (int, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(g.val))
+	if err != nil {
+		return 0, &SyntaxError{p.line, fmt.Sprintf("group %d: %q is not an integer", g.code, trim(g.val))}
+	}
+	return n, nil
+}
+
+func (p *parser) float(g pair) (float64, error) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(g.val), 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0, &SyntaxError{p.line, fmt.Sprintf("group %d: %q is not a number", g.code, trim(g.val))}
+	}
+	return f, nil
+}
+
+// text decodes a string value.
+func (p *parser) text(v string) string {
+	if p.ver >= "AC1021" || p.enc == nil {
+		v = strings.ToValidUTF8(v, "�")
+	} else if !isASCII(v) {
+		v = p.enc.DecodeString([]byte(v))
+	}
+	if !strings.Contains(v, `\U+`) {
+		return v
+	}
+	var b strings.Builder
+	for i := 0; i < len(v); {
+		if strings.HasPrefix(v[i:], `\U+`) && i+7 <= len(v) {
+			if n, err := strconv.ParseUint(v[i+3:i+7], 16, 32); err == nil {
+				b.WriteRune(rune(n))
+				i += 7
+				continue
+			}
+		}
+		b.WriteByte(v[i])
+		i++
+	}
+	return b.String()
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+// controlCodes expands the TEXT %% codes.
+func controlCodes(s string) string {
+	if !strings.Contains(s, "%%") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) && s[i+1] == '%' {
+			switch s[i+2] {
+			case 'd', 'D':
+				b.WriteRune('°')
+			case 'p', 'P':
+				b.WriteRune('±')
+			case 'c', 'C':
+				b.WriteRune('Ø')
+			case '%':
+				b.WriteByte('%')
+			case 'u', 'U', 'o', 'O': // underline and overline toggles
+			default:
+				b.WriteString(s[i : i+3])
+			}
+			i += 2
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+func (p *parser) take(n int) error {
+	p.budget -= n
+	if p.budget < 0 {
+		return fmt.Errorf("%w: more than %d vertices", ErrTooLarge, p.o.MaxVertices)
+	}
+	return nil
+}
+
+func (p *parser) table(kind string, rec []pair) error {
+	switch kind {
+	case "LAYER":
+		var l drawing.Layer
+		aci, tc, hasTC := 7, drawing.Color{}, false
+		for _, g := range rec {
+			switch g.code {
+			case 2:
+				l.Name = p.text(g.val)
+			case 62:
+				n, err := p.int(g)
+				if err != nil {
+					return err
+				}
+				aci = n
+			case 420:
+				n, err := p.int(g)
+				if err != nil {
+					return err
+				}
+				tc, hasTC = drawing.Color{R: uint8(n >> 16), G: uint8(n >> 8), B: uint8(n)}, true
+			}
+		}
+		if aci < 0 {
+			aci = -aci // a negative colour means the layer is off
+		}
+		l.Color = drawing.ACIColor(aci)
+		if hasTC {
+			l.Color = tc
+		}
+		if l.Name != "" {
+			p.d.EnsureLayer(l.Name, l.Color)
+		}
+	case "LTYPE":
+		var lt drawing.Linetype
+		for _, g := range rec {
+			switch g.code {
+			case 2:
+				lt.Name = p.text(g.val)
+			case 3:
+				lt.Description = p.text(g.val)
+			case 49:
+				f, err := p.float(g)
+				if err != nil {
+					return err
+				}
+				if err := p.take(1); err != nil {
+					return err
+				}
+				lt.Pattern = append(lt.Pattern, f)
+			}
+		}
+		switch strings.ToUpper(lt.Name) {
+		case "", "BYBLOCK", "BYLAYER", "CONTINUOUS":
+		default:
+			p.d.EnsureLinetype(lt)
+		}
+	case "STYLE":
+		var ts drawing.TextStyle
+		inACAD := false
+		for _, g := range rec {
+			switch g.code {
+			case 2:
+				ts.Name = p.text(g.val)
+			case 3:
+				ts.FontFile = p.text(g.val)
+			case 1001:
+				inACAD = strings.TrimSpace(g.val) == "ACAD"
+			case 1000:
+				if inACAD {
+					ts.Family = p.text(g.val)
+				}
+			case 1071:
+				if inACAD {
+					n, err := p.int(g)
+					if err != nil {
+						return err
+					}
+					ts.Bold = n&0x2000000 != 0
+					ts.Italic = n&0x1000000 != 0
+				}
+			}
+		}
+		if ts.Name != "" && !strings.EqualFold(ts.Name, "Standard") {
+			p.d.EnsureTextStyle(ts)
+		}
+	}
+	return nil
+}
+
+// style reads the common entity groups; it reports false for an entity
+// in paper space.
+func (p *parser) style(rec []pair) (drawing.Style, bool, error) {
+	st := drawing.Style{ACI: drawing.ACIByLayer, Lineweight: drawing.LineweightByLayer}
+	tc := false
+	for _, g := range rec {
+		switch g.code {
+		case 8:
+			st.Layer = p.text(g.val)
+		case 6:
+			if lt := p.text(g.val); !strings.EqualFold(lt, "BYLAYER") {
+				st.Linetype = lt
+			}
+		case 62:
+			n, err := p.int(g)
+			if err != nil {
+				return st, false, err
+			}
+			switch {
+			case n == 0:
+				st.ACI = drawing.ACIByBlock
+			case n > 0 && n <= 256:
+				st.ACI = n
+			}
+			if !tc && n > 0 && n < 256 {
+				st.Color = drawing.ACIColor(n)
+			}
+		case 420:
+			n, err := p.int(g)
+			if err != nil {
+				return st, false, err
+			}
+			st.Color, st.TrueColor, tc = drawing.Color{R: uint8(n >> 16), G: uint8(n >> 8), B: uint8(n)}, true, true
+		case 370:
+			n, err := p.int(g)
+			if err != nil {
+				return st, false, err
+			}
+			switch {
+			case n == 0:
+				st.Lineweight, st.Hairline = 0, true
+			case n == -3:
+				st.Lineweight = 0
+			default:
+				st.Lineweight = n
+			}
+		case 67:
+			if strings.TrimSpace(g.val) == "1" {
+				return st, false, nil
+			}
+		}
+	}
+	if st.Layer == "0" {
+		st.Layer = ""
+	}
+	return st, true, nil
+}
+
+// fields collects the numeric groups an entity needs: the first value of
+// each code in want, as floats.
+func (p *parser) fields(rec []pair, want ...int) (map[int]float64, error) {
+	m := make(map[int]float64, len(want))
+	for _, g := range rec {
+		for _, c := range want {
+			if g.code == c {
+				if _, ok := m[c]; ok {
+					break
+				}
+				f, err := p.float(g)
+				if err != nil {
+					return nil, err
+				}
+				m[c] = f
+				break
+			}
+		}
+	}
+	return m, nil
+}
+
+func (p *parser) entity(kind string, rec []pair) error {
+	switch kind {
+	case "LINE", "CIRCLE", "ARC", "LWPOLYLINE", "ELLIPSE", "SPLINE", "TEXT", "HATCH":
+	default:
+		return nil
+	}
+	if len(p.d.Entities) >= p.o.MaxEntities {
+		return fmt.Errorf("%w: more than %d entities", ErrTooLarge, p.o.MaxEntities)
+	}
+	st, model, err := p.style(rec)
+	if err != nil || !model {
+		return err
+	}
+	var e drawing.Entity
+	switch kind {
+	case "LINE":
+		f, err := p.fields(rec, 10, 20, 11, 21)
+		if err != nil {
+			return err
+		}
+		e = &drawing.Line{Style: st, P1: drawing.Point{X: f[10], Y: f[20]}, P2: drawing.Point{X: f[11], Y: f[21]}}
+	case "CIRCLE", "ARC":
+		f, err := p.fields(rec, 10, 20, 40, 50, 51)
+		if err != nil {
+			return err
+		}
+		c := drawing.Point{X: f[10], Y: f[20]}
+		if kind == "CIRCLE" {
+			e = &drawing.Circle{Style: st, Center: c, Radius: f[40]}
+		} else {
+			e = &drawing.Arc{Style: st, Center: c, Radius: f[40], StartAngle: f[50], EndAngle: f[51]}
+		}
+	case "ELLIPSE":
+		f, err := p.fields(rec, 10, 20, 11, 21, 40, 41, 42)
+		if err != nil {
+			return err
+		}
+		e = &drawing.Ellipse{Style: st, Center: drawing.Point{X: f[10], Y: f[20]},
+			MajorAxis: drawing.Point{X: f[11], Y: f[21]}, Ratio: f[40], StartParam: f[41], EndParam: f[42]}
+	case "LWPOLYLINE":
+		pl := &drawing.Polyline{Style: st}
+		for _, g := range rec {
+			switch g.code {
+			case 70:
+				n, err := p.int(g)
+				if err != nil {
+					return err
+				}
+				pl.Closed = n&1 != 0
+			case 10:
+				if err := p.take(1); err != nil {
+					return err
+				}
+				x, err := p.float(g)
+				if err != nil {
+					return err
+				}
+				pl.Vertices = append(pl.Vertices, drawing.Vertex{P: drawing.Point{X: x}})
+			case 20, 42:
+				if len(pl.Vertices) == 0 {
+					continue
+				}
+				f, err := p.float(g)
+				if err != nil {
+					return err
+				}
+				if g.code == 20 {
+					pl.Vertices[len(pl.Vertices)-1].P.Y = f
+				} else {
+					pl.Vertices[len(pl.Vertices)-1].Bulge = f
+				}
+			}
+		}
+		e = pl
+	case "SPLINE":
+		sp := &drawing.Spline{Style: st}
+		for _, g := range rec {
+			switch g.code {
+			case 70:
+				n, err := p.int(g)
+				if err != nil {
+					return err
+				}
+				sp.Closed = n&1 != 0
+			case 71:
+				n, err := p.int(g)
+				if err != nil {
+					return err
+				}
+				sp.Degree = n
+			case 40:
+				if err := p.take(1); err != nil {
+					return err
+				}
+				f, err := p.float(g)
+				if err != nil {
+					return err
+				}
+				sp.Knots = append(sp.Knots, f)
+			case 10:
+				if err := p.take(1); err != nil {
+					return err
+				}
+				f, err := p.float(g)
+				if err != nil {
+					return err
+				}
+				sp.ControlPoints = append(sp.ControlPoints, drawing.Point{X: f})
+			case 20:
+				if len(sp.ControlPoints) == 0 {
+					continue
+				}
+				f, err := p.float(g)
+				if err != nil {
+					return err
+				}
+				sp.ControlPoints[len(sp.ControlPoints)-1].Y = f
+			}
+		}
+		e = sp
+	case "TEXT":
+		f, err := p.fields(rec, 10, 20, 11, 21, 40, 41, 50, 51, 72, 73)
+		if err != nil {
+			return err
+		}
+		t := &drawing.Text{Style: st, Insert: drawing.Point{X: f[10], Y: f[20]}, Align: drawing.Point{X: f[11], Y: f[21]},
+			Height: f[40], WidthScale: f[41], Rotation: f[50], Oblique: f[51], HAlign: drawing.HAlign(f[72]), VAlign: drawing.VAlign(f[73])}
+		for _, g := range rec {
+			switch g.code {
+			case 1:
+				t.Value = controlCodes(p.text(g.val))
+			case 7:
+				if s := p.text(g.val); !strings.EqualFold(s, "Standard") {
+					t.TextStyle = s
+				}
+			}
+		}
+		e = t
+	case "HATCH":
+		h, err := p.hatch(st, rec)
+		if err != nil || h == nil {
+			return err
+		}
+		e = h
+	}
+	p.d.Entities = append(p.d.Entities, e)
+	return nil
+}
+
+// hatch reads a HATCH with polyline boundary loops. Hatches with edge
+// boundaries (lines, arcs, ellipses, splines) are skipped: it returns
+// nil.
+func (p *parser) hatch(st drawing.Style, rec []pair) (*drawing.Hatch, error) {
+	h := &drawing.Hatch{Style: st}
+	i := 0
+	for ; i < len(rec) && rec[i].code != 91; i++ {
+	}
+	if i == len(rec) {
+		return h, nil
+	}
+	nloops, err := p.int(rec[i])
+	if err != nil {
+		return nil, err
+	}
+	i++
+	for l := 0; l < nloops; l++ {
+		for ; i < len(rec) && rec[i].code != 92; i++ {
+		}
+		if i == len(rec) {
+			return nil, &SyntaxError{p.line, "HATCH has fewer boundary loops than group 91 says"}
+		}
+		flags, err := p.int(rec[i])
+		if err != nil {
+			return nil, err
+		}
+		if flags&2 == 0 {
+			return nil, nil // edge boundary: not modelled
+		}
+		i++
+		var loop []drawing.Vertex
+		n := -1
+		for ; i < len(rec); i++ {
+			g := rec[i]
+			if g.code == 92 || g.code == 97 || g.code == 75 {
+				break
+			}
+			switch g.code {
+			case 93:
+				if n, err = p.int(g); err != nil {
+					return nil, err
+				}
+			case 10:
+				if err := p.take(1); err != nil {
+					return nil, err
+				}
+				f, err := p.float(g)
+				if err != nil {
+					return nil, err
+				}
+				loop = append(loop, drawing.Vertex{P: drawing.Point{X: f}})
+			case 20, 42:
+				if len(loop) == 0 {
+					continue
+				}
+				f, err := p.float(g)
+				if err != nil {
+					return nil, err
+				}
+				if g.code == 20 {
+					loop[len(loop)-1].P.Y = f
+				} else {
+					loop[len(loop)-1].Bulge = f
+				}
+			}
+		}
+		if n >= 0 && n != len(loop) {
+			return nil, &SyntaxError{p.line, fmt.Sprintf("HATCH loop has %d vertices, group 93 says %d", len(loop), n)}
+		}
+		h.Loops = append(h.Loops, loop)
+	}
+	return h, nil
+}

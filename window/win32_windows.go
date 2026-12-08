@@ -1,0 +1,877 @@
+//go:build windows
+
+package window
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"runtime"
+	"sync"
+	"time"
+	"unicode/utf16"
+	"unsafe"
+
+	"git.radon.win/radon/radlib-go/sys/win32"
+	"git.radon.win/radon/radui-go/gfx"
+)
+
+// The Windows backend: one process-wide window class whose window
+// procedure (a syscall.NewCallback, which can't be freed) dispatches to
+// the window registered for each HWND. NewApp locks its goroutine to the
+// OS thread, since Windows delivers a window's messages on the thread
+// that created it.
+//
+// Frames are drawn into a top-down 32-bit DIB section per window (the
+// same premultiplied BGRA layout as gfx.Surface, so the Surface aliases
+// the DIB bits) and copied to the window with BitBlt, damage rectangles
+// only when given. Present paces frames with a timer at the monitor's
+// refresh rate.
+//
+// Known limits: while the user drags a window edge or the title bar,
+// Windows runs its own modal loop inside DispatchMessage, so the app
+// does not draw until the mouse is released (WM_PAINT shows the last
+// frame). Popups are not native windows yet (NewPopup returns
+// ErrNoPopups, so widget draws menus inside the window), input methods
+// use the system's default composition window, and drag and drop is not
+// supported.
+
+func newBackend(a *App) (backend, error) { return newWin32(a) }
+
+const (
+	className  = "RaduiWindow"
+	msgWake    = win32.WM_APP + 1
+	frameTimer = 1
+)
+
+var (
+	procOnce  sync.Once
+	wndProc   uintptr
+	procErr   error
+	hwndTable sync.Map // win32.HWND -> msgHandler
+	creating  msgHandler
+)
+
+// msgHandler is a window that handles its own messages.
+type msgHandler interface {
+	handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, bool)
+}
+
+func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
+	var mh msgHandler
+	if v, ok := hwndTable.Load(h); ok {
+		mh = v.(msgHandler)
+	} else if msg == win32.WM_NCCREATE && creating != nil {
+		mh = creating
+		hwndTable.Store(h, mh)
+	}
+	if mh != nil {
+		if r, done := mh.handle(h, msg, wp, lp); done {
+			return r
+		}
+	}
+	if msg == win32.WM_NCDESTROY {
+		hwndTable.Delete(h)
+	}
+	return win32.DefWindowProc(h, msg, wp, lp)
+}
+
+type winBackend struct {
+	app     *App
+	inst    win32.HINSTANCE
+	msgWin  win32.HWND // message-only: wake-ups, clipboard owner, settings
+	windows []*winWindow
+	cursors map[Cursor]win32.HCURSOR
+	primary string
+	desk    *winDesktop
+
+	focus    *winWindow
+	keysDown []keyDown
+	surr     uint16 // pending high surrogate of WM_CHAR
+	closed   bool
+}
+
+type keyDown struct {
+	code uint32
+	key  Key
+}
+
+// msgWindow handles the message-only window's messages.
+type msgWindow struct{ b *winBackend }
+
+func newWin32(a *App) (*winBackend, error) {
+	runtime.LockOSThread()
+	procOnce.Do(func() {
+		// Per-monitor DPI (v2 scales the non-client area too); failure
+		// means an older Windows or a manifest that already chose.
+		_ = win32.SetProcessDpiAwarenessContext(win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
+		wndProc = win32.NewWndProc(globalProc)
+		inst := win32.GetModuleHandle()
+		arrow, _ := win32.LoadCursor(0, win32.MakeIntResource(win32.IDC_ARROW))
+		icon, _ := win32.LoadIcon(inst, win32.MakeIntResource(1)) // the app's own icon, if it embeds one
+		if icon == 0 {
+			icon, _ = win32.LoadIcon(0, win32.MakeIntResource(win32.IDI_APPLICATION))
+		}
+		_, err := win32.RegisterClassEx(&win32.WndClassEx{
+			Style: win32.CS_HREDRAW | win32.CS_VREDRAW | win32.CS_DBLCLKS, WndProc: wndProc,
+			Instance: inst, Cursor: arrow, Icon: icon, ClassName: win32.UTF16Ptr(className),
+		})
+		if err != nil {
+			procErr = fmt.Errorf("window: RegisterClassEx: %w", err)
+		}
+	})
+	if procErr != nil {
+		return nil, procErr
+	}
+	b := &winBackend{app: a, inst: win32.GetModuleHandle(), cursors: map[Cursor]win32.HCURSOR{}}
+	creating = &msgWindow{b}
+	h, err := win32.CreateWindowEx(0, className, "", 0, 0, 0, 0, 0, win32.HWND(win32.HWND_MESSAGE), 0, b.inst, 0)
+	creating = nil
+	if err != nil {
+		return nil, fmt.Errorf("window: message window: %w", err)
+	}
+	b.msgWin = h
+	return b, nil
+}
+
+func (m *msgWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, bool) {
+	switch msg {
+	case msgWake:
+		return 0, true
+	case win32.WM_SETTINGCHANGE:
+		if m.b.desk != nil {
+			m.b.desk.refresh()
+		}
+	}
+	return 0, false
+}
+
+func (b *winBackend) wake() { _ = win32.PostMessage(b.msgWin, msgWake, 0, 0) }
+
+func (b *winBackend) close() {
+	if b.closed {
+		return
+	}
+	b.closed = true
+	for len(b.windows) > 0 {
+		b.windows[0].close()
+	}
+	win32.DestroyWindow(b.msgWin)
+}
+
+// wait drains the thread's message queue, then waits for more messages,
+// the timeout or the next frame a window waits for.
+func (b *winBackend) wait(timeout time.Duration) error {
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	var m win32.Msg
+	for {
+		for win32.PeekMessage(&m, 0, 0, 0, win32.PM_REMOVE) {
+			if m.Message == win32.WM_QUIT {
+				continue
+			}
+			win32.TranslateMessage(&m)
+			win32.DispatchMessage(&m)
+		}
+		now := time.Now()
+		next := time.Duration(-1)
+		for _, ww := range b.windows {
+			if !ww.frameWait {
+				continue
+			}
+			if !now.Before(ww.nextFrame) {
+				ww.frameWait = false
+				ww.w.frameReady = true
+			} else if d := ww.nextFrame.Sub(now); next < 0 || d < next {
+				next = d
+			}
+		}
+		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {
+			return nil
+		}
+		limit := timeout
+		if timeout > 0 {
+			limit = time.Until(deadline)
+			if limit <= 0 {
+				return nil
+			}
+		}
+		if next >= 0 && (limit < 0 || next < limit) {
+			limit = next
+		}
+		ms := uint32(win32.INFINITE)
+		if limit >= 0 {
+			ms = uint32(min(limit.Milliseconds()+1, math.MaxInt32))
+		}
+		if _, err := win32.MsgWaitForMultipleObjectsEx(nil, ms, win32.QS_ALLINPUT, win32.MWMO_INPUTAVAILABLE); err != nil {
+			return fmt.Errorf("window: wait: %w", err)
+		}
+	}
+}
+
+// --- windows ---
+
+type winWindow struct {
+	b     *winBackend
+	w     *Window
+	hwnd  win32.HWND
+	style uint32
+	opts  Options
+
+	// framebuffer: a DIB section selected into a memory DC
+	dib       win32.HBITMAP
+	memDC     win32.HDC
+	oldBmp    win32.HGDIOBJ
+	surf      *gfx.Surface
+	fbW, fbH  int
+	presented bool
+
+	frameWait bool
+	nextFrame time.Time
+	interval  time.Duration
+
+	cursor    Cursor
+	inContent bool
+	held      []Button
+	lastX     float64
+	lastY     float64
+
+	fullscreen bool
+	savedStyle uint32
+	savedPlace win32.WindowPlacement
+	destroyed  bool
+}
+
+func (b *winBackend) newWindow(w *Window, o Options) (windowBackend, error) {
+	ww := &winWindow{b: b, w: w, opts: o, style: win32.WS_OVERLAPPEDWINDOW, interval: time.Second / 60}
+	scale := float64(win32.GetDpiForSystem()) / 96
+	r := win32.Rect{Right: int32(scaled(o.Width, scale)), Bottom: int32(scaled(o.Height, scale))}
+	_ = win32.AdjustWindowRectExForDpi(&r, ww.style, false, 0, uint32(scale*96))
+	creating = ww
+	h, err := win32.CreateWindowEx(win32.WS_EX_APPWINDOW, className, o.Title, ww.style,
+		win32.CW_USEDEFAULT, win32.CW_USEDEFAULT, r.Width(), r.Height(), 0, 0, b.inst, 0)
+	creating = nil
+	if err != nil {
+		return nil, fmt.Errorf("window: CreateWindowEx: %w", err)
+	}
+	ww.hwnd = h
+	b.windows = append(b.windows, ww)
+	w.scale = float64(win32.GetDpiForWindow(h)) / 96
+	if w.scale != scale { // created on a monitor with another DPI
+		r = win32.Rect{Right: int32(scaled(o.Width, w.scale)), Bottom: int32(scaled(o.Height, w.scale))}
+		_ = win32.AdjustWindowRectExForDpi(&r, ww.style, false, 0, uint32(w.scale*96))
+		_ = win32.SetWindowPos(h, 0, 0, 0, r.Width(), r.Height(), win32.SWP_NOMOVE|win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
+	}
+	ww.refreshRate()
+	if b.desk != nil {
+		b.desk.styleWindow(ww)
+	}
+	win32.ShowWindow(h, win32.SW_SHOWNORMAL)
+	win32.UpdateWindow(h)
+	w.width, w.height = 0, 0 // so sync reports the first size
+	ww.sync()
+	w.frameReady = true
+	return ww, nil
+}
+
+// refreshRate paces frames at the window's monitor refresh rate.
+func (ww *winWindow) refreshRate() {
+	dc := win32.GetDC(ww.hwnd)
+	hz := win32.GetDeviceCaps(dc, win32.VREFRESH)
+	win32.ReleaseDC(ww.hwnd, dc)
+	if hz >= 24 && hz <= 1000 {
+		ww.interval = time.Second / time.Duration(hz)
+	}
+}
+
+// sync reads the client size and reports changes.
+func (ww *winWindow) sync() {
+	if ww.destroyed {
+		return
+	}
+	rc, err := win32.GetClientRect(ww.hwnd)
+	if err != nil || win32.IsIconic(ww.hwnd) {
+		ww.syncState()
+		return
+	}
+	w := ww.w
+	nw := max(1, int(math.Round(float64(rc.Width())/w.scale)))
+	nh := max(1, int(math.Round(float64(rc.Height())/w.scale)))
+	if nw != w.width || nh != w.height {
+		w.width, w.height = nw, nh
+		fw, fh := w.FramebufferSize()
+		ww.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
+		w.frameReady = true
+	}
+	ww.syncState()
+}
+
+func (ww *winWindow) syncState() {
+	ww.w.setState(WindowState{
+		Maximized:  !ww.fullscreen && win32.IsZoomed(ww.hwnd),
+		Fullscreen: ww.fullscreen,
+		Minimized:  win32.IsIconic(ww.hwnd),
+	})
+}
+
+// pos converts client pixels to logical coordinates.
+func (ww *winWindow) pos(x, y int32) (float64, float64) {
+	return float64(x) / ww.w.scale, float64(y) / ww.w.scale
+}
+
+func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, bool) {
+	b, w := ww.b, ww.w
+	switch msg {
+	case win32.WM_CLOSE:
+		b.app.push(CloseEvent{w})
+		return 0, true
+	case win32.WM_DESTROY:
+		ww.destroyed = true
+		return 0, true
+	case win32.WM_ERASEBKGND:
+		return 1, true // every pixel is ours
+	case win32.WM_PAINT:
+		var ps win32.PaintStruct
+		dc := win32.BeginPaint(h, &ps)
+		if ww.presented && ww.memDC != 0 {
+			win32.BitBlt(dc, 0, 0, int32(ww.fbW), int32(ww.fbH), ww.memDC, 0, 0, win32.SRCCOPY)
+		}
+		win32.EndPaint(h, &ps)
+		w.frameReady = true
+		return 0, true
+	case win32.WM_SIZE:
+		ww.sync()
+		return 0, true
+	case win32.WM_GETMINMAXINFO:
+		ww.minMax(win32.FromLParam[win32.MinMaxInfo](lp))
+		return 0, true
+	case win32.WM_DPICHANGED:
+		s := float64(win32.HIWORD(wp)) / 96
+		if s > 0 && s != w.scale {
+			w.scale = s
+			b.app.push(ScaleEvent{w, s})
+			w.width = -1 // report the new framebuffer size
+		}
+		r := win32.FromLParam[win32.Rect](lp)
+		win32.SetWindowPos(h, 0, r.Left, r.Top, r.Width(), r.Height(), win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
+		ww.sync()
+		ww.refreshRate()
+		return 0, true
+	case win32.WM_SETFOCUS:
+		b.focus = ww
+		w.focused = true
+		b.app.push(FocusEvent{w, true})
+		return 0, true
+	case win32.WM_KILLFOCUS:
+		b.releaseKeys(ww)
+		if b.focus == ww {
+			b.focus = nil
+		}
+		w.focused = false
+		b.app.push(FocusEvent{w, false})
+		return 0, true
+	case win32.WM_SETCURSOR:
+		if win32.LOWORD(lp) == win32.HTCLIENT {
+			ww.applyCursor()
+			return 1, true
+		}
+	case win32.WM_MOUSEMOVE:
+		x, y := ww.pos(win32.XLParam(lp), win32.YLParam(lp))
+		ww.lastX, ww.lastY = x, y
+		kind := PointerMove
+		if !ww.inContent {
+			ww.inContent = true
+			kind = PointerEnter
+			win32.TrackMouseEventFor(h, win32.TME_LEAVE, 0)
+		}
+		b.app.push(PointerEvent{w, kind, x, y, b.mods()})
+		return 0, true
+	case win32.WM_MOUSELEAVE:
+		ww.inContent = false
+		if len(ww.held) == 0 {
+			b.app.push(PointerEvent{w, PointerLeave, ww.lastX, ww.lastY, b.mods()})
+		}
+		return 0, true
+	case win32.WM_LBUTTONDOWN, win32.WM_LBUTTONDBLCLK:
+		ww.button(ButtonLeft, true, lp)
+		return 0, true
+	case win32.WM_LBUTTONUP:
+		ww.button(ButtonLeft, false, lp)
+		return 0, true
+	case win32.WM_RBUTTONDOWN, win32.WM_RBUTTONDBLCLK:
+		ww.button(ButtonRight, true, lp)
+		return 0, true
+	case win32.WM_RBUTTONUP:
+		ww.button(ButtonRight, false, lp)
+		return 0, true
+	case win32.WM_MBUTTONDOWN, win32.WM_MBUTTONDBLCLK:
+		ww.button(ButtonMiddle, true, lp)
+		return 0, true
+	case win32.WM_MBUTTONUP:
+		ww.button(ButtonMiddle, false, lp)
+		return 0, true
+	case win32.WM_XBUTTONDOWN, win32.WM_XBUTTONDBLCLK, win32.WM_XBUTTONUP:
+		btn := ButtonBack
+		if win32.HIWORD(wp) == win32.XBUTTON2 {
+			btn = ButtonForward
+		}
+		ww.button(btn, msg != win32.WM_XBUTTONUP, lp)
+		return 1, true
+	case win32.WM_CAPTURECHANGED:
+		// Another window took the mouse while buttons were held: report
+		// the releases the app will not otherwise see.
+		if win32.HWND(lp) != h {
+			for len(ww.held) > 0 {
+				btn := ww.held[len(ww.held)-1]
+				ww.held = ww.held[:len(ww.held)-1]
+				b.app.push(ButtonEvent{w, btn, false, ww.lastX, ww.lastY, b.mods()})
+			}
+			if !ww.inContent {
+				b.app.push(PointerEvent{w, PointerLeave, ww.lastX, ww.lastY, b.mods()})
+			}
+		}
+		return 0, true
+	case win32.WM_MOUSEWHEEL, win32.WM_MOUSEHWHEEL:
+		d := int(win32.WheelDelta(wp))
+		p := win32.ScreenToClient(h, win32.Point{X: win32.XLParam(lp), Y: win32.YLParam(lp)})
+		x, y := ww.pos(p.X, p.Y)
+		v := float64(d) / win32.WHEEL_DELTA
+		ev := ScrollEvent{Window: w, Precise: d%win32.WHEEL_DELTA != 0, X: x, Y: y, Mods: b.mods()}
+		if msg == win32.WM_MOUSEWHEEL {
+			ev.DY = -v // the wheel turned away from the user scrolls up
+		} else {
+			ev.DX = v
+		}
+		b.app.push(ev)
+		return 0, true
+	case win32.WM_KEYDOWN, win32.WM_SYSKEYDOWN, win32.WM_KEYUP, win32.WM_SYSKEYUP:
+		pressed := msg == win32.WM_KEYDOWN || msg == win32.WM_SYSKEYDOWN
+		b.keyMessage(ww, wp, lp, pressed)
+		if msg == win32.WM_SYSKEYDOWN || msg == win32.WM_SYSKEYUP {
+			return 0, false // Alt+F4 and the system menu
+		}
+		return 0, true
+	case win32.WM_CHAR:
+		b.char(ww, uint16(wp))
+		return 0, true
+	case win32.WM_SYSCHAR:
+		return 0, true // Alt+letter is a shortcut, not text, and must not beep
+	case win32.WM_SYSCOMMAND:
+		// Alt alone would open the system menu and steal the keyboard;
+		// keep Alt+Space, which opens it on purpose.
+		if wp&0xFFF0 == win32.SC_KEYMENU && lp != ' ' {
+			return 0, true
+		}
+	}
+	return 0, false
+}
+
+func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {
+	b, w := ww.b, ww.w
+	x, y := ww.pos(win32.XLParam(lp), win32.YLParam(lp))
+	ww.lastX, ww.lastY = x, y
+	if pressed {
+		if len(ww.held) == 0 {
+			win32.SetCapture(ww.hwnd)
+		}
+		ww.held = append(ww.held, btn)
+		b.app.push(ButtonEvent{w, btn, true, x, y, b.mods()})
+		return
+	}
+	for i := len(ww.held) - 1; i >= 0; i-- {
+		if ww.held[i] == btn {
+			ww.held = append(ww.held[:i], ww.held[i+1:]...)
+			b.app.push(ButtonEvent{w, btn, false, x, y, b.mods()})
+			break
+		}
+	}
+	if len(ww.held) == 0 && win32.GetCapture() == ww.hwnd {
+		win32.ReleaseCapture()
+		if x < 0 || y < 0 || x >= float64(w.width) || y >= float64(w.height) {
+			ww.inContent = false
+			b.app.push(PointerEvent{w, PointerLeave, x, y, b.mods()})
+		}
+	}
+}
+
+// minMax applies the size limits, in logical units, to the frame.
+func (ww *winWindow) minMax(mm *win32.MinMaxInfo) {
+	o, s := ww.opts, ww.w.scale
+	frame := func(cw, ch int) (int32, int32) {
+		r := win32.Rect{Right: int32(scaled(cw, s)), Bottom: int32(scaled(ch, s))}
+		_ = win32.AdjustWindowRectExForDpi(&r, ww.style, false, 0, uint32(s*96))
+		return r.Width(), r.Height()
+	}
+	if o.MinWidth > 0 || o.MinHeight > 0 {
+		x, y := frame(max(o.MinWidth, 1), max(o.MinHeight, 1))
+		mm.MinTrackSize = win32.Point{X: x, Y: y}
+	}
+	if o.MaxWidth > 0 || o.MaxHeight > 0 {
+		mw, mh := o.MaxWidth, o.MaxHeight
+		if mw <= 0 {
+			mw = 1 << 20
+		}
+		if mh <= 0 {
+			mh = 1 << 20
+		}
+		x, y := frame(mw, mh)
+		mm.MaxTrackSize = win32.Point{X: min(x, mm.MaxTrackSize.X*4), Y: min(y, mm.MaxTrackSize.Y*4)}
+	}
+}
+
+func (ww *winWindow) setMaximized(on bool) {
+	if ww.fullscreen {
+		ww.setFullscreen(false)
+	}
+	if on {
+		win32.ShowWindow(ww.hwnd, win32.SW_MAXIMIZE)
+	} else {
+		win32.ShowWindow(ww.hwnd, win32.SW_RESTORE)
+	}
+	ww.sync()
+}
+
+// setFullscreen switches to a borderless window over the whole monitor,
+// and back to the saved style and placement.
+func (ww *winWindow) setFullscreen(on bool) {
+	if on == ww.fullscreen {
+		return
+	}
+	h := ww.hwnd
+	if on {
+		ww.savedStyle = uint32(win32.GetWindowLongPtr(h, win32.GWL_STYLE))
+		ww.savedPlace, _ = win32.GetWindowPlacement(h)
+		mi, err := win32.GetMonitorInfo(win32.MonitorFromWindow(h, win32.MONITOR_DEFAULTTONEAREST))
+		if err != nil {
+			return
+		}
+		ww.fullscreen = true
+		win32.SetWindowLongPtr(h, win32.GWL_STYLE, uintptr(ww.savedStyle&^win32.WS_OVERLAPPEDWINDOW|win32.WS_POPUP))
+		m := mi.Monitor
+		win32.SetWindowPos(h, win32.HWND_TOP, m.Left, m.Top, m.Width(), m.Height(),
+			win32.SWP_NOOWNERZORDER|win32.SWP_FRAMECHANGED|win32.SWP_SHOWWINDOW)
+	} else {
+		ww.fullscreen = false
+		win32.SetWindowLongPtr(h, win32.GWL_STYLE, uintptr(ww.savedStyle))
+		win32.SetWindowPlacement(h, &ww.savedPlace)
+		win32.SetWindowPos(h, 0, 0, 0, 0, 0, win32.SWP_NOMOVE|win32.SWP_NOSIZE|win32.SWP_NOZORDER|
+			win32.SWP_NOOWNERZORDER|win32.SWP_FRAMECHANGED)
+	}
+	ww.sync()
+}
+
+func (ww *winWindow) minimize() { win32.ShowWindow(ww.hwnd, win32.SW_MINIMIZE) }
+
+func (ww *winWindow) cursorHandle() win32.HCURSOR {
+	b := ww.b
+	if ww.cursor == CursorHidden {
+		return 0
+	}
+	if c, ok := b.cursors[ww.cursor]; ok {
+		return c
+	}
+	id := uint16(win32.IDC_ARROW)
+	switch ww.cursor {
+	case CursorText:
+		id = win32.IDC_IBEAM
+	case CursorPointer:
+		id = win32.IDC_HAND
+	case CursorCrosshair:
+		id = win32.IDC_CROSS
+	case CursorMove:
+		id = win32.IDC_SIZEALL
+	case CursorWait:
+		id = win32.IDC_WAIT
+	case CursorNotAllowed:
+		id = win32.IDC_NO
+	case CursorResizeEW:
+		id = win32.IDC_SIZEWE
+	case CursorResizeNS:
+		id = win32.IDC_SIZENS
+	case CursorResizeNESW:
+		id = win32.IDC_SIZENESW
+	case CursorResizeNWSE:
+		id = win32.IDC_SIZENWSE
+	}
+	c, _ := win32.LoadCursor(0, win32.MakeIntResource(id))
+	b.cursors[ww.cursor] = c
+	return c
+}
+
+func (ww *winWindow) applyCursor() { win32.SetCursor(ww.cursorHandle()) }
+
+func (ww *winWindow) setCursor(c Cursor) {
+	ww.cursor = c
+	if ww.inContent {
+		ww.applyCursor()
+	}
+}
+
+func (ww *winWindow) setTitle(t string) { win32.SetWindowText(ww.hwnd, t) }
+
+// --- framebuffer ---
+
+func (ww *winWindow) framebuffer() (*gfx.Surface, error) {
+	fw, fh := ww.w.FramebufferSize()
+	fw, fh = max(fw, 1), max(fh, 1)
+	if ww.surf != nil && ww.fbW == fw && ww.fbH == fh {
+		win32.GdiFlush()
+		return ww.surf, nil
+	}
+	ww.freeDIB()
+	if ww.memDC == 0 {
+		dc, err := win32.CreateCompatibleDC(0)
+		if err != nil {
+			return nil, fmt.Errorf("window: CreateCompatibleDC: %w", err)
+		}
+		ww.memDC = dc
+	}
+	bi := win32.BitmapInfo{Header: win32.BitmapInfoHeader{
+		Size: uint32(unsafe.Sizeof(win32.BitmapInfoHeader{})), Width: int32(fw), Height: -int32(fh),
+		Planes: 1, BitCount: 32, Compression: win32.BI_RGB,
+	}}
+	dib, bits, err := win32.CreateDIBSection(ww.memDC, &bi, win32.DIB_RGB_COLORS)
+	if err != nil {
+		return nil, fmt.Errorf("window: CreateDIBSection %dx%d: %w", fw, fh, err)
+	}
+	ww.dib = dib
+	ww.oldBmp = win32.SelectObject(ww.memDC, win32.HGDIOBJ(dib))
+	ww.surf = gfx.NewSurfaceFrom(bits, fw, fh, fw*4)
+	ww.fbW, ww.fbH = fw, fh
+	ww.presented = false
+	return ww.surf, nil
+}
+
+func (ww *winWindow) freeDIB() {
+	if ww.dib == 0 {
+		return
+	}
+	win32.SelectObject(ww.memDC, ww.oldBmp)
+	win32.DeleteObject(win32.HGDIOBJ(ww.dib))
+	ww.dib, ww.surf = 0, nil
+}
+
+// One buffer: after a present the framebuffer holds the frame shown.
+func (ww *winWindow) framebufferAge() int {
+	fw, fh := ww.w.FramebufferSize()
+	if ww.presented && ww.fbW == max(fw, 1) && ww.fbH == max(fh, 1) {
+		return 1
+	}
+	return 0
+}
+
+func (ww *winWindow) previousFrame() *gfx.Surface {
+	if ww.framebufferAge() == 1 {
+		return ww.surf
+	}
+	return nil
+}
+
+func (ww *winWindow) present(damage []gfx.Rect) error {
+	if _, err := ww.framebuffer(); err != nil {
+		return err
+	}
+	win32.GdiFlush()
+	dc := win32.GetDC(ww.hwnd)
+	if dc == 0 {
+		return errors.New("window: GetDC failed")
+	}
+	if damage == nil || !ww.presented {
+		win32.BitBlt(dc, 0, 0, int32(ww.fbW), int32(ww.fbH), ww.memDC, 0, 0, win32.SRCCOPY)
+	} else {
+		s := ww.w.scale
+		for _, r := range damage {
+			x0 := max(int32(math.Floor(r.X*s))-1, 0)
+			y0 := max(int32(math.Floor(r.Y*s))-1, 0)
+			x1 := min(int32(math.Ceil((r.X+r.W)*s))+1, int32(ww.fbW))
+			y1 := min(int32(math.Ceil((r.Y+r.H)*s))+1, int32(ww.fbH))
+			if x1 > x0 && y1 > y0 {
+				win32.BitBlt(dc, x0, y0, x1-x0, y1-y0, ww.memDC, x0, y0, win32.SRCCOPY)
+			}
+		}
+	}
+	win32.ReleaseDC(ww.hwnd, dc)
+	ww.presented = true
+	if !ww.frameWait {
+		ww.frameWait = true
+		ww.nextFrame = time.Now().Add(ww.interval)
+	}
+	return nil
+}
+
+func (ww *winWindow) pending() bool { return ww.frameWait }
+
+func (ww *winWindow) close() {
+	b := ww.b
+	if b.focus == ww {
+		b.focus = nil
+		b.keysDown = b.keysDown[:0]
+	}
+	ww.freeDIB()
+	if ww.memDC != 0 {
+		win32.DeleteDC(ww.memDC)
+		ww.memDC = 0
+	}
+	if !ww.destroyed {
+		ww.destroyed = true
+		win32.DestroyWindow(ww.hwnd)
+	}
+	hwndTable.Delete(ww.hwnd)
+	for i, x := range b.windows {
+		if x == ww {
+			b.windows = append(b.windows[:i], b.windows[i+1:]...)
+			break
+		}
+	}
+}
+
+func (ww *winWindow) reposition(PopupOptions) bool { return false }
+func (ww *winWindow) acceptDrop(string)            {}
+func (ww *winWindow) textInput(*TextInputSpec)     {}
+func (ww *winWindow) startDrag(map[string][]byte) bool {
+	return false
+}
+func (ww *winWindow) exportHandle() string { return "" }
+
+func (b *winBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
+	return nil, ErrNoPopups
+}
+
+// --- keyboard ---
+
+func (b *winBackend) mods() Mods {
+	var m Mods
+	down := func(vk int32) bool { return win32.GetKeyState(vk) < 0 }
+	if down(win32.VK_SHIFT) {
+		m |= ModShift
+	}
+	if down(win32.VK_CONTROL) {
+		m |= ModCtrl
+	}
+	if down(win32.VK_MENU) {
+		m |= ModAlt
+	}
+	if down(win32.VK_LWIN) || down(win32.VK_RWIN) {
+		m |= ModSuper
+	}
+	if win32.GetKeyState(win32.VK_CAPITAL)&1 != 0 {
+		m |= ModCapsLock
+	}
+	if win32.GetKeyState(win32.VK_NUMLOCK)&1 != 0 {
+		m |= ModNumLock
+	}
+	return m
+}
+
+func (b *winBackend) keyMessage(ww *winWindow, wp, lp uintptr, pressed bool) {
+	vk := uint32(wp)
+	scan := uint32(lp>>16) & 0xFF
+	ext := lp&(1<<24) != 0
+	code := scan
+	if ext {
+		code |= 0x100
+	}
+	if vk == win32.VK_PROCESSKEY || vk == win32.VK_PACKET {
+		return // the input method has the key; text follows as WM_CHAR
+	}
+	key := winKey(vk, scan, ext)
+	repeat := pressed && lp&(1<<30) != 0
+	if !pressed {
+		found := false
+		for i, k := range b.keysDown {
+			if k.code == code {
+				b.keysDown = append(b.keysDown[:i], b.keysDown[i+1:]...)
+				found = true
+				break
+			}
+		}
+		if !found && vk != win32.VK_SNAPSHOT { // Print Screen only sends key-up
+			return
+		}
+		if vk == win32.VK_SNAPSHOT {
+			b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code, Pressed: true, Mods: b.mods()})
+		}
+	} else if !repeat {
+		b.keysDown = append(b.keysDown, keyDown{code, key})
+	}
+	b.app.push(KeyEvent{Window: ww.w, Key: key, Code: code, Pressed: pressed, Repeat: repeat, Mods: b.mods()})
+	// Both Shift keys up at once only report one release; check the other.
+	if !pressed && vk == win32.VK_SHIFT {
+		for _, k := range b.keysDown {
+			if (k.key == KeyLeftShift || k.key == KeyRightShift) && win32.GetKeyState(win32.VK_SHIFT) >= 0 {
+				b.keysDown = removeKey(b.keysDown, k.code)
+				b.app.push(KeyEvent{Window: ww.w, Key: k.key, Code: k.code, Pressed: false, Mods: b.mods()})
+				break
+			}
+		}
+	}
+}
+
+func removeKey(ks []keyDown, code uint32) []keyDown {
+	for i, k := range ks {
+		if k.code == code {
+			return append(ks[:i], ks[i+1:]...)
+		}
+	}
+	return ks
+}
+
+// releaseKeys reports keys still down as released when focus leaves.
+func (b *winBackend) releaseKeys(ww *winWindow) {
+	for len(b.keysDown) > 0 {
+		k := b.keysDown[len(b.keysDown)-1]
+		b.keysDown = b.keysDown[:len(b.keysDown)-1]
+		b.app.push(KeyEvent{Window: ww.w, Key: k.key, Code: k.code, Pressed: false})
+	}
+	b.surr = 0
+}
+
+// char turns WM_CHAR's UTF-16 units into text, pairing surrogates.
+func (b *winBackend) char(ww *winWindow, u uint16) {
+	var r rune
+	switch {
+	case utf16.IsSurrogate(rune(u)) && u < 0xDC00:
+		b.surr = u
+		return
+	case utf16.IsSurrogate(rune(u)):
+		if b.surr == 0 {
+			return
+		}
+		r = utf16.DecodeRune(rune(b.surr), rune(u))
+		b.surr = 0
+	default:
+		r = rune(u)
+		b.surr = 0
+	}
+	if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+		return // Enter, Tab, Backspace and Ctrl+letter come as KeyEvents
+	}
+	// Ctrl+key alone is a shortcut; Ctrl+Alt (AltGr) types characters.
+	if m := b.mods(); m.Has(ModCtrl) && !m.Has(ModAlt) {
+		return
+	}
+	b.app.push(TextEvent{ww.w, string(r)})
+}
+
+// --- clipboard ---
+
+func (b *winBackend) setClipboard(primary bool, s string) {
+	if primary {
+		b.primary = s // no primary selection on Windows; keep it in the app
+		return
+	}
+	_ = win32.SetClipboardText(b.msgWin, s)
+}
+
+func (b *winBackend) clipboard(primary bool) (string, bool) {
+	if primary {
+		return b.primary, b.primary != ""
+	}
+	s, ok, err := win32.ClipboardText(b.msgWin)
+	if err != nil {
+		return "", false
+	}
+	return s, ok
+}

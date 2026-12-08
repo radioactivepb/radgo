@@ -27,6 +27,9 @@ import (
 
 const magic = "BSDIFF40"
 
+// maxEmpty is how many control entries in a row may produce no output.
+const maxEmpty = 1024
+
 // ErrCorrupt reports a patch that is malformed or was made for a
 // different old file.
 var ErrCorrupt = errors.New("bsdiff: corrupt patch")
@@ -73,6 +76,7 @@ func Patch(old, patch []byte) ([]byte, error) {
 	out := make([]byte, 0, min(h.newSize, int64(len(old))+int64(len(patch))*4, 1<<30))
 	var oldPos int64
 	var cbuf [24]byte
+	empty := 0
 	for int64(len(out)) < h.newSize {
 		if _, err := io.ReadFull(ctrl, cbuf[:]); err != nil {
 			return nil, corrupt(err)
@@ -81,6 +85,17 @@ func Patch(old, patch []byte) ([]byte, error) {
 		newPos := int64(len(out))
 		if x < 0 || y < 0 || x > h.newSize-newPos || y > h.newSize-newPos-x {
 			return nil, ErrCorrupt
+		}
+		// A control entry that adds no output only moves the old
+		// position. bsdiff never needs a run of them, and a compressed
+		// control stream can hold billions, so a long run is refused
+		// rather than spun through.
+		if x == 0 && y == 0 {
+			if empty++; empty > maxEmpty {
+				return nil, ErrCorrupt
+			}
+		} else {
+			empty = 0
 		}
 		start := len(out)
 		out, err = readN(out, diff, x)

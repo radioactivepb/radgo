@@ -124,6 +124,33 @@ func TestCorrupt(t *testing.T) {
 	}
 }
 
+// A control stream of entries that produce nothing compresses about a
+// million to one; Patch must refuse a long run instead of reading it all.
+func TestEmptyControlRun(t *testing.T) {
+	build := func(emptyEntries int) []byte {
+		c := make([]byte, 24*(emptyEntries+1))
+		offtout(c[len(c)-16:], 1) // last entry: one extra byte
+		ctrl, err := bz(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		diff, _ := bz(nil)
+		extra, _ := bz([]byte{'x'})
+		p := make([]byte, 32)
+		copy(p, magic)
+		offtout(p[8:], int64(len(ctrl)))
+		offtout(p[16:], int64(len(diff)))
+		offtout(p[24:], 1)
+		return append(append(append(p, ctrl...), diff...), extra...)
+	}
+	if out, err := Patch(nil, build(maxEmpty)); err != nil || string(out) != "x" {
+		t.Fatalf("short run: %q, %v", out, err)
+	}
+	if _, err := Patch(nil, build(maxEmpty+1)); err != ErrCorrupt {
+		t.Fatalf("long run: err = %v, want ErrCorrupt", err)
+	}
+}
+
 func FuzzPatch(f *testing.F) {
 	old := []byte("fuzzing old data, fuzzing old data")
 	p, _ := Diff(old, []byte("fuzzing new data, fuzzing old data!"))

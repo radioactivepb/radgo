@@ -40,6 +40,11 @@
 // if anything about it fails, the full file is used. MakePatch makes
 // them; SignManifest signs the manifest at release time.
 //
+// One key for several programs. The signature covers the manifest only,
+// not its URL, so set Manifest.Name and Updater.Name when a key signs
+// more than one program; otherwise a server could answer one program's
+// check with another's (correctly signed) manifest.
+//
 // Limits: a version is offered only when it is newer than the running
 // one (Compare), which stops rollbacks to old signed releases, but a
 // server can still withhold new releases; use the trusted comment or
@@ -66,6 +71,10 @@ import (
 
 // Manifest describes the latest release.
 type Manifest struct {
+	// Name says which program the manifest is for. Set it, and
+	// Updater.Name, when one key signs releases of several programs, so
+	// a manifest for one cannot be served to another.
+	Name    string    `json:"name,omitempty"`
 	Version string    `json:"version"`
 	Date    time.Time `json:"date,omitzero"`
 	Notes   string    `json:"notes,omitempty"` // release notes (plain text or Markdown)
@@ -114,6 +123,7 @@ var (
 	ErrManaged   = errors.New("update: installed by a package manager that updates it")
 	ErrSignature = errors.New("update: manifest signature is not valid")
 	ErrChecksum  = errors.New("update: download does not match its checksum")
+	ErrName      = errors.New("update: manifest is for a different program")
 )
 
 // Updater checks for and installs updates. Only ManifestURL, PublicKey
@@ -126,6 +136,11 @@ type Updater struct {
 	PublicKey string
 	// Version is the running version, compared with Compare.
 	Version string
+
+	// Name, if set, must equal the manifest's Name, or Check returns
+	// ErrName. Without it any manifest the key signed is accepted,
+	// including one for another program released with the same key.
+	Name string
 
 	// Prerelease allows updating to versions with a pre-release part
 	// ("2.0.0-beta.1"). The running version being a pre-release also
@@ -186,6 +201,9 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 	var m Manifest
 	if err := json.Unmarshal(body, &m); err != nil {
 		return nil, fmt.Errorf("update: manifest: %w", err)
+	}
+	if u.Name != "" && m.Name != u.Name {
+		return nil, fmt.Errorf("%w: %q, want %q", ErrName, m.Name, u.Name)
 	}
 	if m.Version == "" {
 		return nil, errors.New("update: manifest has no version")
@@ -261,14 +279,19 @@ func verify(keys []*minisign.PublicKey, body, sig []byte) (string, error) {
 	if err != nil {
 		return "", ErrSignature
 	}
+	known := false
 	for _, k := range keys {
 		if k.ID == s.KeyID {
-			c, err := k.Verify(body, sig)
-			if err != nil {
-				return "", ErrSignature
+			// Key IDs are random, not derived from the key, so two
+			// keys may share one: try each.
+			known = true
+			if c, err := k.Verify(body, sig); err == nil {
+				return c, nil
 			}
-			return c, nil
 		}
+	}
+	if known {
+		return "", ErrSignature
 	}
 	return "", fmt.Errorf("%w: signed by unknown key %s", ErrSignature, s.KeyID)
 }

@@ -358,3 +358,25 @@ func TestStageThenApply(t *testing.T) {
 		t.Fatal("Apply with nothing staged")
 	}
 }
+
+// A manifest signed by the right key but naming another program is
+// refused when the Updater names its own.
+func TestName(t *testing.T) {
+	_, v2 := binaries()
+	f := setup(t, []byte("old"))
+	f.srv.put("/rel/app", v2)
+	m := &Manifest{Name: "other", Version: "2.0.0", Assets: []Asset{{OS: "linux", Arch: "amd64", URL: "app", Size: int64(len(v2)), SHA256: sum(v2)}}}
+	f.publish(t, m)
+	if r, err := f.u.Check(context.Background()); err != nil || r == nil {
+		t.Fatalf("no Name set: %v, %v", r, err)
+	}
+	f.u.Name = "app"
+	if _, err := f.u.Check(context.Background()); !errors.Is(err, ErrName) {
+		t.Fatalf("err = %v, want ErrName", err)
+	}
+	m.Name = "app"
+	f.publish(t, m)
+	if r, err := f.u.Check(context.Background()); err != nil || r == nil {
+		t.Fatalf("matching Name: %v, %v", r, err)
+	}
+}

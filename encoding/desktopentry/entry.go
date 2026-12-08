@@ -1,0 +1,155 @@
+package desktopentry
+
+// Entry is the common content of an application's [Desktop Entry]
+// group. Fields left empty are not written.
+type Entry struct {
+	Type            string // "Application", "Link" or "Directory"
+	Name            string
+	GenericName     string
+	Comment         string
+	Icon            string
+	Exec            string // see QuoteExec
+	TryExec         string
+	Path            string // working directory
+	URL             string // for Type=Link
+	Terminal        bool
+	NoDisplay       bool
+	Hidden          bool
+	StartupNotify   bool
+	StartupWMClass  string
+	DBusActivatable bool
+	Categories      []string
+	MimeType        []string
+	Keywords        []string
+	OnlyShowIn      []string
+	NotShowIn       []string
+	// Actions are the extra entries a menu or task bar offers ("New
+	// Window"), each written as a [Desktop Action ID] group.
+	Actions []Action
+	// Extra holds other keys, such as X-GNOME-Autostart-enabled.
+	Extra map[string]string
+}
+
+// Action is a desktop action.
+type Action struct {
+	ID, Name, Icon, Exec string
+}
+
+// File converts e to a File with a [Desktop Entry] group (Version 1.5)
+// and its actions.
+func (e *Entry) File() *File {
+	f := &File{}
+	g := f.AddGroup("Desktop Entry")
+	typ := e.Type
+	if typ == "" {
+		typ = "Application"
+	}
+	g.Set("Type", typ)
+	g.Set("Version", "1.5")
+	set := func(k, v string) {
+		if v != "" {
+			g.Set(k, v)
+		}
+	}
+	setBool := func(k string, v bool) {
+		if v {
+			g.Set(k, "true")
+		}
+	}
+	set("Name", e.Name)
+	set("GenericName", e.GenericName)
+	set("Comment", e.Comment)
+	set("Icon", e.Icon)
+	set("Exec", e.Exec)
+	set("TryExec", e.TryExec)
+	set("Path", e.Path)
+	set("URL", e.URL)
+	setBool("Terminal", e.Terminal)
+	setBool("NoDisplay", e.NoDisplay)
+	setBool("Hidden", e.Hidden)
+	setBool("StartupNotify", e.StartupNotify)
+	set("StartupWMClass", e.StartupWMClass)
+	setBool("DBusActivatable", e.DBusActivatable)
+	g.SetStrings("Categories", e.Categories)
+	g.SetStrings("MimeType", e.MimeType)
+	g.SetStrings("Keywords", e.Keywords)
+	g.SetStrings("OnlyShowIn", e.OnlyShowIn)
+	g.SetStrings("NotShowIn", e.NotShowIn)
+	var ids []string
+	for _, a := range e.Actions {
+		ids = append(ids, a.ID)
+	}
+	g.SetStrings("Actions", ids)
+	for _, k := range sortedKeys(e.Extra) {
+		g.Set(k, e.Extra[k])
+	}
+	for _, a := range e.Actions {
+		ag := f.AddGroup("Desktop Action " + a.ID)
+		ag.Set("Name", a.Name)
+		if a.Icon != "" {
+			ag.Set("Icon", a.Icon)
+		}
+		if a.Exec != "" {
+			ag.Set("Exec", a.Exec)
+		}
+	}
+	return f
+}
+
+// Entry reads the [Desktop Entry] group of f (unlocalised values), or
+// returns nil if there is none.
+func (f *File) Entry() *Entry {
+	g := f.Group("Desktop Entry")
+	if g == nil {
+		return nil
+	}
+	get := func(k string) string { v, _ := g.Get(k); return v }
+	e := &Entry{
+		Type: get("Type"), Name: get("Name"), GenericName: get("GenericName"), Comment: get("Comment"),
+		Icon: get("Icon"), Exec: get("Exec"), TryExec: get("TryExec"), Path: get("Path"), URL: get("URL"),
+		Terminal: g.Bool("Terminal"), NoDisplay: g.Bool("NoDisplay"), Hidden: g.Bool("Hidden"),
+		StartupNotify: g.Bool("StartupNotify"), StartupWMClass: get("StartupWMClass"),
+		DBusActivatable: g.Bool("DBusActivatable"),
+		Categories:      g.Strings("Categories"), MimeType: g.Strings("MimeType"), Keywords: g.Strings("Keywords"),
+		OnlyShowIn: g.Strings("OnlyShowIn"), NotShowIn: g.Strings("NotShowIn"),
+	}
+	known := map[string]bool{"Version": true, "Actions": true}
+	for _, k := range []string{"Type", "Name", "GenericName", "Comment", "Icon", "Exec", "TryExec", "Path", "URL",
+		"Terminal", "NoDisplay", "Hidden", "StartupNotify", "StartupWMClass", "DBusActivatable",
+		"Categories", "MimeType", "Keywords", "OnlyShowIn", "NotShowIn"} {
+		known[k] = true
+	}
+	for _, k := range g.Keys() {
+		if !known[k] {
+			if e.Extra == nil {
+				e.Extra = map[string]string{}
+			}
+			e.Extra[k], _ = g.Get(k)
+		}
+	}
+	for _, id := range g.Strings("Actions") {
+		ag := f.Group("Desktop Action " + id)
+		if ag == nil {
+			continue
+		}
+		a := Action{ID: id}
+		a.Name, _ = ag.Get("Name")
+		a.Icon, _ = ag.Get("Icon")
+		a.Exec, _ = ag.Get("Exec")
+		e.Actions = append(e.Actions, a)
+	}
+	return e
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	for i := 1; i < len(keys); i++ {
+		for j := i; j > 0 && keys[j] < keys[j-1]; j-- {
+			keys[j], keys[j-1] = keys[j-1], keys[j]
+		}
+	}
+	return keys
+}

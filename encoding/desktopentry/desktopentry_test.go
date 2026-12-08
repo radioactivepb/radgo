@@ -1,0 +1,130 @@
+package desktopentry
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const sample = `# A comment
+[Desktop Entry]
+Type=Application
+Name=Example
+Name[de]=Beispiel
+Name[de_AT]=Beispiel (AT)
+Comment=Line one\nline two
+Exec=example --title="a b" %U
+Categories=Utility;Development;
+Keywords=semi\;colon;two;
+Actions=new;
+# trailing comment
+
+[Desktop Action new]
+Name=New Window
+Exec=example --new
+`
+
+func TestRoundTrip(t *testing.T) {
+	f, err := ParseBytes([]byte(sample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(f.Bytes()); got != sample {
+		t.Errorf("round trip:\n%s", got)
+	}
+	g := f.Group("Desktop Entry")
+	if v, _ := g.Get("Comment"); v != "Line one\nline two" {
+		t.Errorf("comment %q", v)
+	}
+	if kw := g.Strings("Keywords"); !reflect.DeepEqual(kw, []string{"semi;colon", "two"}) {
+		t.Errorf("keywords %q", kw)
+	}
+	for loc, want := range map[string]string{"de_AT.UTF-8": "Beispiel (AT)", "de_CH": "Beispiel", "de@euro": "Beispiel", "fr_FR": "Example", "": "Example"} {
+		if got := g.Localized("Name", loc); got != want {
+			t.Errorf("Localized(%q) = %q", loc, got)
+		}
+	}
+	g.Set("Name", " leading space")
+	g.SetStrings("Categories", []string{"Game"})
+	g.Delete("Keywords")
+	out := string(f.Bytes())
+	if !strings.Contains(out, `Name=\sleading space`) || !strings.Contains(out, "Categories=Game;\n") || strings.Contains(out, "Keywords") {
+		t.Errorf("edited:\n%s", out)
+	}
+	e := f.Entry()
+	if e.Name != " leading space" || len(e.Actions) != 1 || e.Actions[0].Name != "New Window" {
+		t.Errorf("entry %+v", e)
+	}
+}
+
+func TestExec(t *testing.T) {
+	for in, want := range map[string][]string{
+		`example %U`:                         {"example", "%U"},
+		`"/opt/my app/bin" --x "a \"q\" \$x"`: {"/opt/my app/bin", "--x", `a "q" $x`},
+		`a  b`:                               {"a", "b"},
+		`a ""`:                               {"a", ""},
+	} {
+		got, err := SplitExec(in)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("SplitExec(%q) = %q %v", in, got, err)
+		}
+		if back, _ := SplitExec(QuoteExec(want)); !reflect.DeepEqual(back, want) {
+			t.Errorf("QuoteExec(%q) = %q", want, QuoteExec(want))
+		}
+	}
+	for _, bad := range []string{`"unterminated`, `"bad \q escape"`} {
+		if _, err := SplitExec(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	got, err := Expand(`app %F --name=%c %i --file=%f 100%%`, []string{"/a", "/b"}, "ico", "App", "/x.desktop")
+	want := []string{"app", "/a", "/b", "--name=App", "--icon", "ico", "--file=/a", "100%"}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Expand = %q %v", got, err)
+	}
+}
+
+func TestValidate(t *testing.T) {
+	v, err := exec.LookPath("desktop-file-validate")
+	if err != nil {
+		t.Skip("no desktop-file-validate")
+	}
+	e := Entry{
+		Name: "Example", Comment: "Does things", Icon: "org.example.App",
+		Exec:       QuoteExec([]string{"/opt/my app/example", "%U"}),
+		Categories: []string{"Utility"}, MimeType: []string{"x-scheme-handler/example", "text/x-example"},
+		Keywords:   []string{"semi;colon"}, StartupNotify: true, StartupWMClass: "example",
+		Actions: []Action{{ID: "new-window", Name: "New Window", Exec: "example --new"}},
+		Extra:   map[string]string{"X-Example": "1"},
+	}
+	path := filepath.Join(t.TempDir(), "org.example.App.desktop")
+	os.WriteFile(path, e.File().Bytes(), 0o644)
+	if out, err := exec.Command(v, path).CombinedOutput(); err != nil || len(out) > 0 {
+		t.Errorf("desktop-file-validate: %v\n%s\n%s", err, out, e.File().Bytes())
+	}
+	back := e.File().Entry()
+	back.Type = ""
+	if !reflect.DeepEqual(*back, e) {
+		t.Errorf("Entry round trip %+v", back)
+	}
+}
+
+func FuzzParse(f *testing.F) {
+	f.Add([]byte(sample))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		file, err := ParseBytes(b)
+		if err != nil {
+			return
+		}
+		again, err := ParseBytes(file.Bytes())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(again.Bytes()) != string(file.Bytes()) {
+			t.Fatal("not stable")
+		}
+	})
+}

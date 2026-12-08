@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Relationship types used by more than one format. Strict OOXML files use
@@ -376,7 +377,7 @@ func (w *Writer) Close() error {
 // characters XML 1.0 does not allow. Tabs and line breaks become
 // character references, so they survive in attributes too.
 func Escape(s string) string {
-	need := false
+	need := !utf8.ValidString(s) // invalid bytes become U+FFFD
 	for _, c := range s {
 		if c == '<' || c == '>' || c == '&' || c == '"' || c == '\'' || c < 0x20 || !validXML(c) {
 			need = true

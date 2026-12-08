@@ -1,0 +1,203 @@
+package docx
+
+import "time"
+
+// Document is a Word document's content: a list of blocks (paragraphs
+// and tables), footnotes and properties. Read returns one; build one by
+// hand or with the helper functions (Heading, Para, Text, ...) and Write
+// it.
+type Document struct {
+	// Blocks is the body: *Paragraph and *Table values in order.
+	Blocks []Block
+	// Footnotes and Endnotes by ID, referred to by Runs with a Footnote
+	// or Endnote ID.
+	Footnotes, Endnotes map[int][]Block
+
+	// Title, Author, Subject, Created and Modified are the document
+	// properties (File > Info in Word); zero values are left out.
+	Title, Author, Subject string
+	Created, Modified      time.Time
+
+	// PageSize and margins for writing; zero means US Letter with 1 inch
+	// margins. Read fills them from the last section.
+	PageSize PageSize
+	Margins  float64 // points on every side
+}
+
+// PageSize is a page size in points.
+type PageSize struct {
+	Width, Height float64 // in points (1/72 inch)
+}
+
+// Common page sizes.
+var (
+	Letter = PageSize{612, 792}
+	A4     = PageSize{595.3, 841.9}
+)
+
+// Block is a Paragraph or a Table.
+type Block interface{ isBlock() }
+
+// Paragraph is a paragraph: a heading, a list item, a quote or plain
+// text, made of runs.
+type Paragraph struct {
+	// Style is the paragraph style's ID, such as "Heading1", "Quote" or
+	// "Title"; "" for the default (Normal).
+	Style string
+	// StyleName is the style's name ("heading 1"); filled by Read.
+	StyleName string
+	// Heading is the outline level, 1 to 9, for headings; 0 otherwise.
+	// When writing, a Heading without a Style uses "Heading<N>".
+	Heading int
+	// List makes the paragraph a list item.
+	List *List
+	// Align is "", "left", "center", "right" or "both" (justified).
+	Align string
+	// Runs is the paragraph's content.
+	Runs []Run
+}
+
+// List places a paragraph in a list.
+type List struct {
+	Level   int  // nesting, from 0
+	Ordered bool // numbered rather than bulleted
+	// ID tells lists apart: consecutive items with the same ID continue
+	// one numbering, a new ID restarts it. Read sets it from the
+	// document's numbering; when writing, 0 is one list.
+	ID int
+	// Start is the number an ordered list counts from at this level; 0
+	// means 1. When writing, the first item of a list at each level
+	// decides it.
+	Start int
+}
+
+// Run is a stretch of inline content with one formatting: text, an
+// image, a break or a footnote reference.
+type Run struct {
+	// Text is the run's text; "\t" is a tab and "\n" a line break.
+	Text string
+
+	// Bold, Italic, Underline, Strike (single or double),
+	// Superscript and Subscript are the run's resolved formatting.
+	Bold, Italic, Underline, Strike bool
+	Superscript, Subscript          bool
+	// Code marks a monospaced font (Read recognises the common code
+	// fonts; Write uses Consolas).
+	Code bool
+	// Font is the run's font name when set directly ("" for the style's).
+	Font string
+	// Color is the text colour as RRGGBB hex, "" for automatic.
+	Color string
+	// Highlight is a highlight colour name ("yellow"), "" for none.
+	Highlight string
+
+	// Link is the target of a hyperlink: a URL, or "#name" for a bookmark
+	// in the document.
+	Link string
+
+	// Image is an inline picture; Text is empty.
+	Image *Image
+	// PageBreak is a page break; Text is empty.
+	PageBreak bool
+	// Footnote and Endnote are the ID of the note this run refers to,
+	// 0 for none; such a run has no text.
+	Footnote, Endnote int
+}
+
+// Image is a picture in the document.
+type Image struct {
+	// Data is the image file (PNG, JPEG, GIF, ...), nil when read with
+	// Options.NoImages.
+	Data        []byte
+	ContentType string // "image/png", "image/jpeg", ...
+	// Width and Height are the displayed size in points.
+	Width, Height float64
+	// AltText is the description for accessibility.
+	AltText string
+	// Name is the picture's name in the document ("Picture 1").
+	Name string
+}
+
+// Table is a table of cells, each holding blocks.
+type Table struct {
+	// Rows are the table's rows, top to bottom.
+	Rows []TableRow
+	// Style is the table style's ID ("TableGrid"); filled by Read, used
+	// by Write (default: a grid with borders).
+	Style string
+}
+
+// TableRow is a row of a table.
+type TableRow struct {
+	// Cells are the row's cells, left to right.
+	Cells []TableCell
+	// Header repeats the row at the top of each page.
+	Header bool
+}
+
+// TableCell is a table cell.
+type TableCell struct {
+	// Blocks is the cell's content: paragraphs and nested tables.
+	Blocks []Block
+	// Span is the number of grid columns the cell covers (0 or 1 for
+	// one).
+	Span int
+	// Merged marks a cell that continues the cell above it (vertical
+	// merge); its Blocks are empty.
+	Merged bool
+}
+
+func (*Paragraph) isBlock() {}
+func (*Table) isBlock()     {}
+
+// Heading returns a heading paragraph (level 1 to 9).
+func Heading(level int, text string) *Paragraph {
+	return &Paragraph{Heading: level, Runs: []Run{{Text: text}}}
+}
+
+// Para returns a paragraph of runs.
+func Para(runs ...Run) *Paragraph { return &Paragraph{Runs: runs} }
+
+// ListItem returns a list item paragraph.
+func ListItem(level int, ordered bool, runs ...Run) *Paragraph {
+	return &Paragraph{List: &List{Level: level, Ordered: ordered}, Runs: runs}
+}
+
+// Text returns a plain text run.
+func Text(s string) Run { return Run{Text: s} }
+
+// Bold returns a bold text run.
+func Bold(s string) Run { return Run{Text: s, Bold: true} }
+
+// Italic returns an italic text run.
+func Italic(s string) Run { return Run{Text: s, Italic: true} }
+
+// Code returns a monospaced text run.
+func Code(s string) Run { return Run{Text: s, Code: true} }
+
+// Link returns a hyperlink run.
+func Link(text, url string) Run { return Run{Text: text, Link: url} }
+
+// Picture returns an image run; width and height are in points (see
+// image.DecodeConfig for the pixel size; 72 points is an inch).
+func Picture(data []byte, contentType string, width, height float64, alt string) Run {
+	return Run{Image: &Image{Data: data, ContentType: contentType, Width: width, Height: height, AltText: alt}}
+}
+
+// SimpleTable returns a table of text cells; with header set, the first
+// row is a header row.
+func SimpleTable(rows [][]string, header bool) *Table {
+	t := &Table{}
+	for i, r := range rows {
+		row := TableRow{Header: header && i == 0}
+		for _, c := range r {
+			run := Run{Text: c, Bold: header && i == 0}
+			row.Cells = append(row.Cells, TableCell{Blocks: []Block{Para(run)}})
+		}
+		t.Rows = append(t.Rows, row)
+	}
+	return t
+}
+
+// Add appends blocks to the document.
+func (d *Document) Add(blocks ...Block) { d.Blocks = append(d.Blocks, blocks...) }

@@ -167,6 +167,7 @@ panicking and is checked against the reference implementation named in
 | `doc/pdf` | PDF reader: objects, cross-reference tables and streams, object streams, incremental updates, repair of broken files, the standard security handler (RC4, AES-128, AES-256; user and owner passwords), stream filters, the page tree, annotation appearances and fonts (standard, built-in and custom encodings, the Adobe Glyph List, ToUnicode and embedded CMaps, CJK CMaps). `Page.Chars` gives positioned characters; `Page.Text` gives reading-order text with columns, paragraphs, right-to-left lines, ligatures and hyphenated words handled. PDF writer: pages drawn on a top-left canvas (paths, colours with alpha, transforms, clipping), standard fonts and embedded TrueType/OpenType subsets with ToUnicode (searchable, copyable text; shaped glyphs from `font/shape`), images (lossless with alpha, or JPEG as is), links, outlines and metadata. |
 | `doc/markdown` | CommonMark 0.31.2 and GitHub Flavored Markdown (tables, strikethrough, extended autolinks, task lists, footnotes, tag filter) to a syntax tree and HTML. Every node carries its source byte range and line, so editors and previews can map between text and output; the tree can be walked, edited and rendered by your own renderer. Options for smart punctuation, hard breaks and a safe mode for untrusted input. |
 | `doc/xlsx` | Excel workbooks. Reader: sheets, shared and inline strings, numbers, booleans, errors, formulas (shared formulas expanded with moved references), merged cells, the 1904 date system; rows streamed or read whole; `Cell.String` shows values as Excel does through their number formats (`FormatNumber`: placeholders, separators, percentages, fractions, scientific, sections and conditions, dates, times, elapsed times). Writer: sheets of Go values (text, numbers, bools, times, formulas, links) with styles (fonts, colours, fills, borders, alignment, number formats), merged cells, frozen panes, filters and column widths. |
+| `doc/docx` | Word documents. Reader: paragraphs and tables with formatting resolved through styles, headings, lists (level, kind, start number), hyperlinks and HYPERLINK fields, images, merged cells, footnotes and endnotes, drop caps, symbol fonts, tracked changes, document properties. Writer: headings with bookmarks, lists, character formatting, links, images, tables, notes, page breaks, page size. `Document.Text`, `Document.Markdown` and `FromMarkdown` convert to and from text and Markdown. |
 
 ### encoding
 
@@ -179,6 +180,7 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `doc/pdf` | Page counts agree with MuPDF and PDFium on all 858 files of pdf.js's test corpus where those two agree (`TestCorpusPages`, `PDF_CORPUS`/`PDF_CORPUS_REF`). Text compared word by word with poppler's `pdftotext` on 77 real files (LibreOffice, pdfTeX, Google Docs, ReportLab, pdfkit): bag-of-words agreement 0.89, most differences being pdftotext's own reading-order choices. Encryption fixtures for every revision made with pikepdf (qpdf). Fuzzed: whole files, content streams, CMaps. Writer output read back by this reader and checked with poppler (`pdftotext`, `pdffonts`: embedded subsets with ToUnicode, `pdftoppm`), MuPDF, PDFium and pikepdf, with no warnings; image pixels round-trip exactly; fuzzed text drawing. |
 | `doc/markdown` | All 655 CommonMark 0.31.2 spec examples; the GFM spec (661 of 672: task-list HTML follows cmark-gfm, and a few nested-emphasis examples predate CommonMark 0.31's rules); cmark-gfm's extensions and regression tests. Differential run of 250,000 random inputs against commonmark.js 0.31.2: the only differences are commonmark.js quirks (it trims U+00A0, rejects tabs around link destinations, adds a newline after HTML blocks). cmark's pathological inputs each parse in under 0.4 s. Fuzzed with source-range and tree-link checks. |
 | `doc/xlsx` | Formatted cells compared with LibreOffice 24.2's CSV export "as shown": a grid of 41 number formats over 21 values, and all 4,299 value cells of 14 Apache POI test workbooks (`TestCorpusLibreOffice`, `XLSX_CORPUS`), agreeing on all but Chinese-numeral formats, with the documented Excel/LibreOffice differences (Excel's 1900 leap day, hashes for out-of-range dates, rounded seconds). Written workbooks read back here, load in openpyxl, and open in LibreOffice with formulas calculated. Fuzzed: whole files and format codes. |
+| `doc/docx` | Reader compared with pandoc 3.1 on 50 documents (pandoc's test suite and Apache POI's): every word agrees except image alt texts, which pandoc leaves out (`TestCorpusPandoc`, `DOCX_CORPUS`); Markdown goldens for four POI files match pandoc's lists, numbering restarts and notes. Written files read back here and load in python-docx, pandoc and LibreOffice (rendered to PDF and looked at). Markdown → DOCX → Markdown is stable. Fuzzed: whole files and Markdown input. |
 | `encoding/cbor` | CBOR (RFC 8949): deterministic encoding, `cbor` struct tags with `keyasint` and `toarray`, tags, bignums, times, `RawMessage`, indefinite-length input, a streaming `Decoder` and diagnostic notation. Strict by default: duplicate keys, invalid UTF-8 and deep nesting are rejected. |
 | `encoding/toml` | TOML 1.1 and 1.0: `Parse` to maps, `Unmarshal` into structs (`toml` tags, embedded structs, `TextUnmarshaler`, `time.Duration`), `Marshal` back. Local dates and times have their own types. |
 | `encoding/ini` | INI files with Python `configparser` semantics: `[sections]`, `key = value` or `key: value`, continuation lines by indentation, comments, optional inline comments, quoted values, strict mode, bare keys. `Parse` to a `File` that keeps order and line numbers, `Unmarshal` into structs and maps (`ini` tags, repeated keys into slices), `Marshal` back. |
@@ -579,6 +581,20 @@ s.WriteStyledRow(&xlsx.Style{Bold: true}, "Item", "Qty", "Price")
 s.WriteRow("Apple", 3, xlsx.Styled{Value: 0.5, Style: &xlsx.Style{NumFormat: "$0.00"}})
 s.WriteRow("Total", xlsx.Formula("SUM(B2:B2)"))
 err = w.Close()
+```
+
+### Word documents
+
+```go
+d, err := docx.ReadFile("letter.docx", nil)
+if err != nil { ... }
+fmt.Print(d.Markdown(nil)) // or d.Text()
+
+out := &docx.Document{Title: "Notes"}
+out.Add(docx.Heading(1, "Today"), docx.Para(docx.Text("Ship "), docx.Bold("v0.1")))
+err = out.Write(f)
+
+err = docx.FromMarkdown(src, nil).Write(f) // Markdown export
 ```
 
 ### PDF writing

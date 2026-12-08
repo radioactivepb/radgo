@@ -426,10 +426,12 @@ TIFF and HEIF, maker notes.
 
 Resumed 2026-12-08 as the second breadth stream. Done: text/fts, image
 metadata, the PDF writer, doc/xlsx (reader with Excel number formatting,
-writer with styles; doc/internal/opc is the shared OPC package layer).
+writer with styles; doc/internal/opc is the shared OPC package layer),
+doc/docx (reader, writer, Markdown both ways).
 XLSX possible later: rich text runs and comments on read, images and
-charts on write, conditional formatting. Next, in order: DOCX read/write,
-QR encode/decode, EPUB, ODF read, RTF, the SQLite-format writer for encoding/sqlite, then PDF rendering (see doc/pdf
+charts on write, conditional formatting. DOCX possible later: headers
+and footers, comments, text boxes, equations as text, styles from a
+template document on write. Next, in order: QR encode/decode, EPUB, ODF read, RTF, the SQLite-format writer for encoding/sqlite, then PDF rendering (see doc/pdf
 Next).
 
 ## Round 4: web platform (started 2026-12-07 10:23 PM CT)

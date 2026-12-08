@@ -1,0 +1,849 @@
+package docx
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"git.radon.win/radon/radlib-go/doc/internal/opc"
+)
+
+// ErrFormat reports a file that is not a readable DOCX document.
+var ErrFormat = errors.New("docx: not a valid document")
+
+// Options configure reading.
+type Options struct {
+	// MaxPartSize limits the decompressed size of each part (the main
+	// document, images); 0 means 512 MiB.
+	MaxPartSize int64
+	// NoImages skips loading image data (Image.Data stays nil).
+	NoImages bool
+}
+
+// ReadFile reads a DOCX file.
+func ReadFile(name string, opt *Options) (*Document, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	return Read(f, st.Size(), opt)
+}
+
+// Read reads a DOCX (or DOCM, DOTX) document: the body's paragraphs and
+// tables with their formatting resolved through the document's styles,
+// lists through its numbering, hyperlinks, images, footnotes and the
+// document properties. Tracked insertions are kept and deletions
+// dropped; fields show their results.
+func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
+	var o Options
+	if opt != nil {
+		o = *opt
+	}
+	pkg, err := opc.NewReader(r, size, o.MaxPartSize)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	main, err := pkg.MainPart("/officeDocument")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	rd := &reader{pkg: pkg, opt: o, main: main, styles: map[string]*style{}, nums: map[string]*numDef{}}
+	rels, err := pkg.Rels(main)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	rd.rels = map[string]opc.Rel{}
+	for _, rel := range rels {
+		rd.rels[rel.ID] = rel
+		switch {
+		case rel.HasType("/styles") && !rel.External:
+			rd.readStyles(rel.Target)
+		case rel.HasType("/numbering") && !rel.External:
+			rd.readNumbering(rel.Target)
+		}
+	}
+	root, err := rd.tree(main)
+	if err != nil {
+		return nil, err
+	}
+	body := root.path("document", "body")
+	if body == nil {
+		return nil, fmt.Errorf("%w: no document body", ErrFormat)
+	}
+	doc := &Document{}
+	rd.doc = doc
+	doc.Blocks = rd.blocks(body, rd.rels)
+	if sp := body.child("sectPr"); sp != nil {
+		if sz := sp.child("pgSz"); sz != nil {
+			w, _ := strconv.ParseFloat(sz.attr("w"), 64)
+			h, _ := strconv.ParseFloat(sz.attr("h"), 64)
+			doc.PageSize = PageSize{w / 20, h / 20}
+		}
+		if m := sp.child("pgMar"); m != nil {
+			l, _ := strconv.ParseFloat(m.attr("left"), 64)
+			doc.Margins = l / 20
+		}
+	}
+	for _, rel := range rels {
+		switch {
+		case rel.HasType("/footnotes") && !rel.External:
+			doc.Footnotes = rd.readNotes(rel.Target, "footnote")
+		case rel.HasType("/endnotes") && !rel.External:
+			doc.Endnotes = rd.readNotes(rel.Target, "endnote")
+		}
+	}
+	rd.readCore()
+	return doc, nil
+}
+
+type reader struct {
+	pkg    *opc.Reader
+	opt    Options
+	main   string
+	rels   map[string]opc.Rel
+	styles map[string]*style
+	defRPr *elem // docDefaults run properties
+	// defaultPStyle is the style of paragraphs without one (Normal).
+	defaultPStyle string
+	nums          map[string]*numDef
+	doc           *Document
+	images        int
+}
+
+// style is a paragraph, character or table style.
+type style struct {
+	id, name, typ, basedOn string
+	pPr, rPr               *elem
+}
+
+// numDef is one numbering instance: its levels' formats.
+type numDef struct {
+	formats  [9]string
+	starts   [9]int
+	abstract string
+}
+
+func (rd *reader) tree(part string) (*elem, error) {
+	rc, err := rd.pkg.Open(part)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	defer rc.Close()
+	t, err := parseTree(rc, 4<<20)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %v", ErrFormat, part, err)
+	}
+	return t, nil
+}
+
+func (rd *reader) readStyles(part string) {
+	root, err := rd.tree(part)
+	if err != nil {
+		return
+	}
+	st := root.child("styles")
+	rd.defRPr = st.path("docDefaults", "rPrDefault", "rPr")
+	for _, s := range st.kids {
+		if s.name != "style" {
+			continue
+		}
+		if s.attr("type") == "paragraph" && xmlTrue(s.attr("default")) {
+			rd.defaultPStyle = s.attr("styleId")
+		}
+		rd.styles[s.attr("styleId")] = &style{
+			id: s.attr("styleId"), typ: s.attr("type"),
+			name:    s.child("name").attr("val"),
+			basedOn: s.child("basedOn").attr("val"),
+			pPr:     s.child("pPr"), rPr: s.child("rPr"),
+		}
+	}
+}
+
+// chain returns a style and the styles it is based on, nearest first.
+func (rd *reader) chain(id string) []*style {
+	var out []*style
+	for i := 0; id != "" && i < 20; i++ {
+		s, ok := rd.styles[id]
+		if !ok {
+			break
+		}
+		out = append(out, s)
+		id = s.basedOn
+	}
+	return out
+}
+
+func (rd *reader) readNumbering(part string) {
+	root, err := rd.tree(part)
+	if err != nil {
+		return
+	}
+	n := root.child("numbering")
+	abstract := map[string]numDef{}
+	for _, a := range n.kids {
+		if a.name != "abstractNum" {
+			continue
+		}
+		var d numDef
+		for _, l := range a.kids {
+			if l.name == "lvl" {
+				if i, err := strconv.Atoi(l.attr("ilvl")); err == nil && i >= 0 && i < 9 {
+					d.formats[i] = l.child("numFmt").attr("val")
+					d.starts[i], _ = strconv.Atoi(l.child("start").attr("val"))
+				}
+			}
+		}
+		abstract[a.attr("abstractNumId")] = d
+	}
+	for _, num := range n.kids {
+		if num.name != "num" {
+			continue
+		}
+		aid := num.child("abstractNumId").attr("val")
+		def := abstract[aid]
+		def.abstract = aid
+		for _, ov := range num.kids {
+			if ov.name != "lvlOverride" {
+				continue
+			}
+			i, err := strconv.Atoi(ov.attr("ilvl"))
+			if err != nil || i < 0 || i >= 9 {
+				continue
+			}
+			if l := ov.child("lvl"); l != nil {
+				if f := l.child("numFmt").attr("val"); f != "" {
+					def.formats[i] = f
+				}
+				if s := l.child("start"); s != nil {
+					def.starts[i], _ = strconv.Atoi(s.attr("val"))
+				}
+			}
+			if s := ov.child("startOverride"); s != nil {
+				def.starts[i], _ = strconv.Atoi(s.attr("val"))
+			}
+		}
+		rd.nums[num.attr("numId")] = &def
+	}
+}
+
+func (rd *reader) readNotes(part, kind string) map[int][]Block {
+	root, err := rd.tree(part)
+	if err != nil {
+		return nil
+	}
+	out := map[int][]Block{}
+	rels, _ := rd.pkg.Rels(part)
+	relMap := map[string]opc.Rel{}
+	for _, r := range rels {
+		relMap[r.ID] = r
+	}
+	notes := root.child(kind + "s")
+	for _, n := range notes.kids {
+		if n.name != kind || (n.attr("type") != "" && n.attr("type") != "normal") {
+			continue
+		}
+		id, err := strconv.Atoi(n.attr("id"))
+		if err != nil || id <= 0 {
+			continue
+		}
+		blocks := rd.blocks(n, relMap)
+		// Word puts a space after the note mark (w:footnoteRef); drop it.
+		if len(blocks) > 0 {
+			if p, ok := blocks[0].(*Paragraph); ok && len(p.Runs) > 0 && plainRun(p.Runs[0]) {
+				p.Runs[0].Text = strings.TrimLeft(p.Runs[0].Text, " \t")
+				if p.Runs[0].Text == "" && p.Runs[0].Link == "" {
+					p.Runs = p.Runs[1:]
+				}
+			}
+		}
+		out[id] = blocks
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func (rd *reader) readCore() {
+	part, err := rd.pkg.MainPart("/core-properties")
+	if err != nil {
+		return
+	}
+	root, err := rd.tree(part)
+	if err != nil {
+		return
+	}
+	cp := root.child("coreProperties")
+	if cp == nil {
+		return
+	}
+	for _, k := range cp.kids {
+		v := strings.TrimSpace(k.text)
+		switch k.name {
+		case "title":
+			rd.doc.Title = v
+		case "creator":
+			rd.doc.Author = v
+		case "subject":
+			rd.doc.Subject = v
+		case "created":
+			rd.doc.Created, _ = time.Parse(time.RFC3339, v)
+		case "modified":
+			rd.doc.Modified, _ = time.Parse(time.RFC3339, v)
+		}
+	}
+}
+
+// blocks reads the block-level content of a body, cell, footnote or
+// content control.
+func (rd *reader) blocks(e *elem, rels map[string]opc.Rel) []Block {
+	var out []Block
+	var dropCap []Run
+	for _, k := range e.kids {
+		switch k.name {
+		case "p":
+			if dc := k.path("pPr", "framePr").attr("dropCap"); dc != "" && dc != "none" {
+				// A drop cap is a framed paragraph holding the first
+				// letter(s) of the next one.
+				dropCap = append(dropCap, rd.paragraph(k, rels).Runs...)
+				continue
+			}
+			p := rd.paragraph(k, rels)
+			if dropCap != nil {
+				p.Runs = mergeRuns(append(dropCap, p.Runs...))
+				dropCap = nil
+			}
+			out = append(out, p)
+		case "tbl":
+			out = append(out, rd.table(k, rels))
+		case "sdt":
+			out = append(out, rd.blocks(k.child("sdtContent"), rels)...)
+		case "customXml", "ins", "smartTag":
+			out = append(out, rd.blocks(k, rels)...)
+		case "altChunk":
+			// Imported HTML or RTF chunks are not converted.
+		}
+	}
+	return out
+}
+
+func (rd *reader) table(e *elem, rels map[string]opc.Rel) *Table {
+	t := &Table{Style: e.path("tblPr", "tblStyle").attr("val")}
+	for _, tr := range e.kids {
+		if tr.name != "tr" {
+			continue
+		}
+		row := TableRow{}
+		if h, ok := on(tr.path("trPr", "tblHeader")); ok && h {
+			row.Header = true
+		}
+		for _, tc := range tr.kids {
+			if tc.name == "sdt" {
+				tc = tc.path("sdtContent", "tc")
+			}
+			if tc == nil || tc.name != "tc" {
+				continue
+			}
+			cell := TableCell{}
+			if s, err := strconv.Atoi(tc.path("tcPr", "gridSpan").attr("val")); err == nil && s > 1 {
+				cell.Span = min(s, 64)
+			}
+			if vm := tc.path("tcPr", "vMerge"); vm != nil && vm.attr("val") != "restart" {
+				cell.Merged = true
+			} else {
+				cell.Blocks = rd.blocks(tc, rels)
+			}
+			row.Cells = append(row.Cells, cell)
+		}
+		t.Rows = append(t.Rows, row)
+	}
+	return t
+}
+
+// paraCtx carries paragraph-level state while reading runs.
+type paraCtx struct {
+	rels   map[string]opc.Rel
+	pStyle string
+	runs   []Run
+	fields []field
+}
+
+// field is a complex field being read (fldChar begin ... end).
+type field struct {
+	instr     string
+	separated bool
+	link      string
+}
+
+func (rd *reader) paragraph(e *elem, rels map[string]opc.Rel) *Paragraph {
+	p := &Paragraph{}
+	ppr := e.child("pPr")
+	p.Style = ppr.child("pStyle").attr("val")
+	styleID := p.Style
+	if styleID == "" {
+		styleID = rd.defaultPStyle
+	}
+	chain := rd.chain(styleID)
+	if len(chain) > 0 {
+		p.StyleName = chain[0].name
+	}
+	// Heading level: the style's name, else an outline level.
+	for _, s := range chain {
+		n := strings.ToLower(s.name)
+		if strings.HasPrefix(n, "heading ") {
+			if l, err := strconv.Atoi(strings.TrimSpace(n[8:])); err == nil && l >= 1 && l <= 9 {
+				p.Heading = l
+				break
+			}
+		}
+	}
+	if p.Heading == 0 {
+		lvl := ppr.child("outlineLvl")
+		for _, s := range chain {
+			if lvl != nil {
+				break
+			}
+			lvl = s.pPr.child("outlineLvl")
+		}
+		if l, err := strconv.Atoi(lvl.attr("val")); err == nil && l >= 0 && l < 9 {
+			p.Heading = l + 1
+		}
+	}
+	// List: direct numbering, else the style's.
+	numPr := ppr.child("numPr")
+	for _, s := range chain {
+		if numPr != nil {
+			break
+		}
+		numPr = s.pPr.child("numPr")
+	}
+	if numPr != nil {
+		numID := numPr.child("numId").attr("val")
+		lvl, _ := strconv.Atoi(numPr.child("ilvl").attr("val"))
+		if def, ok := rd.nums[numID]; ok && numID != "0" {
+			lvl = max(0, min(lvl, 8))
+			f := def.formats[lvl]
+			if f != "none" {
+				id, _ := strconv.Atoi(numID)
+				p.List = &List{Level: lvl, Ordered: f != "bullet" && f != "", ID: id}
+				if s := def.starts[lvl]; p.List.Ordered && s != 1 && s >= 0 {
+					p.List.Start = max(s, 0)
+				}
+			}
+		}
+	}
+	p.Align = ppr.child("jc").attr("val")
+	switch p.Align {
+	case "start":
+		p.Align = "left"
+	case "end":
+		p.Align = "right"
+	case "left", "center", "right", "both":
+	default:
+		p.Align = ""
+	}
+	ctx := &paraCtx{rels: rels, pStyle: styleID}
+	rd.inline(e, ctx, "")
+	p.Runs = mergeRuns(ctx.runs)
+	return p
+}
+
+// inline reads the inline content of a paragraph or of a container in it.
+func (rd *reader) inline(e *elem, ctx *paraCtx, link string) {
+	for _, k := range e.kids {
+		switch k.name {
+		case "r":
+			rd.run(k, ctx, link)
+		case "hyperlink":
+			l := link
+			if id := k.attrNS("relationships", "id"); id != "" {
+				if rel, ok := ctx.rels[id]; ok {
+					l = rel.Target
+				}
+			}
+			if a := k.attr("anchor"); a != "" && l == link {
+				l = "#" + a
+			}
+			rd.inline(k, ctx, l)
+		case "ins", "smartTag", "customXml", "fldSimple", "dir", "bdo":
+			l := link
+			if k.name == "fldSimple" {
+				if u := hyperlinkField(k.attr("instr")); u != "" {
+					l = u
+				}
+			}
+			rd.inline(k, ctx, l)
+		case "sdt":
+			rd.inline(k.child("sdtContent"), ctx, link)
+		case "oMath", "oMathPara":
+			// Equations: keep their text.
+			for _, t := range collectText(k) {
+				ctx.runs = append(ctx.runs, Run{Text: t, Link: link})
+			}
+		}
+	}
+}
+
+func collectText(e *elem) []string {
+	var out []string
+	for _, k := range e.kids {
+		if k.name == "t" {
+			out = append(out, k.text)
+		} else {
+			out = append(out, collectText(k)...)
+		}
+	}
+	return out
+}
+
+// hyperlinkField returns the target of a HYPERLINK field instruction.
+func hyperlinkField(instr string) string {
+	f := strings.Fields(instr)
+	if len(f) < 2 || !strings.EqualFold(f[0], "HYPERLINK") {
+		return ""
+	}
+	target, anchor := "", ""
+	for i := 1; i < len(f); i++ {
+		a := strings.Trim(f[i], `"`)
+		switch {
+		case f[i] == `\l` && i+1 < len(f):
+			anchor = strings.Trim(f[i+1], `"`)
+			i++
+		case strings.HasPrefix(f[i], `\`):
+			if i+1 < len(f) && !strings.HasPrefix(f[i+1], `\`) {
+				i++ // switch argument
+			}
+		case target == "":
+			target = a
+		}
+	}
+	if target == "" && anchor != "" {
+		return "#" + anchor
+	}
+	if anchor != "" {
+		return target + "#" + anchor
+	}
+	return target
+}
+
+// runProps holds resolved run formatting.
+type runProps struct {
+	bold, italic, underline, strike, sup, sub, caps bool
+	font, color, highlight                          string
+	vanish                                          bool
+}
+
+func (rp *runProps) apply(rpr *elem) {
+	if rpr == nil {
+		return
+	}
+	if v, ok := on(rpr.child("b")); ok {
+		rp.bold = v
+	}
+	if v, ok := on(rpr.child("i")); ok {
+		rp.italic = v
+	}
+	if u := rpr.child("u"); u != nil {
+		rp.underline = u.attr("val") != "none" && u.attr("val") != "0"
+	}
+	if v, ok := on(rpr.child("strike")); ok {
+		rp.strike = v
+	}
+	if v, ok := on(rpr.child("dstrike")); ok && v {
+		rp.strike = true
+	}
+	if v, ok := on(rpr.child("vanish")); ok {
+		rp.vanish = v
+	}
+	if va := rpr.child("vertAlign"); va != nil {
+		rp.sup = va.attr("val") == "superscript"
+		rp.sub = va.attr("val") == "subscript"
+	}
+	if f := rpr.child("rFonts"); f != nil {
+		if a := f.attr("ascii"); a != "" {
+			rp.font = a
+		} else if a := f.attr("hAnsi"); a != "" {
+			rp.font = a
+		}
+	}
+	if c := rpr.child("color").attr("val"); c != "" {
+		rp.color = c
+		if c == "auto" {
+			rp.color = ""
+		}
+	}
+	if h := rpr.child("highlight").attr("val"); h != "" {
+		rp.highlight = h
+		if h == "none" {
+			rp.highlight = ""
+		}
+	}
+}
+
+// resolve computes a run's formatting: document defaults, the
+// paragraph style's chain, the character style's chain, direct.
+func (rd *reader) resolve(rpr *elem, pStyle string) runProps {
+	var rp runProps
+	rp.apply(rd.defRPr)
+	ch := rd.chain(pStyle)
+	for i := len(ch) - 1; i >= 0; i-- {
+		rp.apply(ch[i].rPr)
+	}
+	cs := rd.chain(rpr.child("rStyle").attr("val"))
+	for i := len(cs) - 1; i >= 0; i-- {
+		rp.apply(cs[i].rPr)
+	}
+	rp.apply(rpr)
+	return rp
+}
+
+func isCodeFont(f string) bool {
+	l := strings.ToLower(f)
+	for _, m := range []string{"courier", "consolas", "menlo", "monaco", "lucida console", "lucida sans typewriter", "inconsolata", "mono", "code", "andale"} {
+		if strings.Contains(l, m) {
+			return true
+		}
+	}
+	return false
+}
+
+func (rd *reader) run(e *elem, ctx *paraCtx, link string) {
+	rp := rd.resolve(e.child("rPr"), ctx.pStyle)
+	if rp.vanish {
+		return // hidden text
+	}
+	base := Run{
+		Bold: rp.bold, Italic: rp.italic, Underline: rp.underline, Strike: rp.strike,
+		Superscript: rp.sup, Subscript: rp.sub, Code: isCodeFont(rp.font),
+		Font: e.path("rPr", "rFonts").attr("ascii"), Color: rp.color, Highlight: rp.highlight,
+		Link: link,
+	}
+	if n := len(ctx.fields); n > 0 && ctx.fields[n-1].link != "" && base.Link == "" {
+		base.Link = ctx.fields[n-1].link
+	}
+	inInstr := func() bool {
+		n := len(ctx.fields)
+		return n > 0 && !ctx.fields[n-1].separated
+	}
+	add := func(r Run) {
+		if inInstr() {
+			return // field instructions are not shown
+		}
+		ctx.runs = append(ctx.runs, r)
+	}
+	symbol := strings.EqualFold(rp.font, "Symbol")
+	text := func(s string) {
+		if symbol {
+			s = strings.Map(symbolChar, s)
+		}
+		r := base
+		r.Text = s
+		add(r)
+	}
+	for _, k := range e.kids {
+		switch k.name {
+		case "t":
+			text(k.text)
+		case "tab", "ptab":
+			text("\t")
+		case "br":
+			if k.attr("type") == "page" {
+				r := base
+				r.PageBreak = true
+				add(r)
+			} else {
+				text("\n")
+			}
+		case "cr":
+			text("\n")
+		case "noBreakHyphen":
+			text("-")
+		case "sym":
+			if v, err := strconv.ParseUint(k.attr("char"), 16, 32); err == nil {
+				c := rune(v)
+				if strings.EqualFold(k.attr("font"), "Symbol") {
+					c = symbolChar(c)
+				} else if c >= 0xF020 && c <= 0xF0FF {
+					c -= 0xF000 // symbol fonts map into the private use area
+				}
+				if c >= 0x20 {
+					r := base
+					r.Text = string(c)
+					add(r)
+				}
+			}
+		case "instrText":
+			if n := len(ctx.fields); n > 0 && !ctx.fields[n-1].separated {
+				ctx.fields[n-1].instr += k.text
+			}
+		case "fldChar":
+			switch k.attr("fldCharType") {
+			case "begin":
+				if len(ctx.fields) < 16 {
+					ctx.fields = append(ctx.fields, field{})
+				}
+			case "separate":
+				if n := len(ctx.fields); n > 0 {
+					f := &ctx.fields[n-1]
+					f.separated = true
+					f.link = hyperlinkField(f.instr)
+					if f.link != "" {
+						base.Link = f.link
+					}
+				}
+			case "end":
+				if n := len(ctx.fields); n > 0 {
+					ctx.fields = ctx.fields[:n-1]
+				}
+			}
+		case "drawing":
+			if img := rd.drawing(k, ctx.rels); img != nil {
+				r := base
+				r.Image = img
+				add(r)
+			}
+		case "pict", "object":
+			if img := rd.vml(k, ctx.rels); img != nil {
+				r := base
+				r.Image = img
+				add(r)
+			}
+		case "footnoteReference", "endnoteReference":
+			if id, err := strconv.Atoi(k.attr("id")); err == nil {
+				r := base
+				if k.name == "footnoteReference" {
+					r.Footnote = id
+				} else {
+					r.Endnote = id
+				}
+				add(r)
+			}
+		case "AlternateContent":
+			// Prefer the fallback's content when the choice is unknown.
+			if fb := k.child("Fallback"); fb != nil {
+				rd.run(&elem{name: "r", kids: append([]*elem{e.child("rPr")}, fb.kids...)}, ctx, link)
+			} else if ch := k.child("Choice"); ch != nil {
+				rd.run(&elem{name: "r", kids: append([]*elem{e.child("rPr")}, ch.kids...)}, ctx, link)
+			}
+		}
+	}
+}
+
+// image loads the image of a relationship ID.
+func (rd *reader) image(rels map[string]opc.Rel, id string) *Image {
+	rel, ok := rels[id]
+	if !ok || rel.External {
+		return nil
+	}
+	img := &Image{ContentType: rd.pkg.ContentType(rel.Target), Name: path.Base(rel.Target)}
+	if !rd.opt.NoImages {
+		data, err := rd.pkg.Read(rel.Target)
+		if err != nil {
+			return nil
+		}
+		img.Data = data
+	}
+	return img
+}
+
+const emuPerPoint = 12700
+
+func (rd *reader) drawing(e *elem, rels map[string]opc.Rel) *Image {
+	blip := e.find("blip")
+	if blip == nil {
+		return nil
+	}
+	img := rd.image(rels, blip.attrNS("relationships", "embed"))
+	if img == nil {
+		return nil
+	}
+	if ext := e.find("extent"); ext != nil {
+		cx, _ := strconv.ParseFloat(ext.attr("cx"), 64)
+		cy, _ := strconv.ParseFloat(ext.attr("cy"), 64)
+		img.Width, img.Height = cx/emuPerPoint, cy/emuPerPoint
+	}
+	if dp := e.find("docPr"); dp != nil {
+		img.AltText = dp.attr("descr")
+		if n := dp.attr("name"); n != "" {
+			img.Name = n
+		}
+	}
+	return img
+}
+
+func (rd *reader) vml(e *elem, rels map[string]opc.Rel) *Image {
+	id := e.find("imagedata").attrNS("relationships", "id")
+	if id == "" {
+		return nil
+	}
+	img := rd.image(rels, id)
+	if img == nil {
+		return nil
+	}
+	if sh := e.find("shape"); sh != nil {
+		for _, decl := range strings.Split(sh.attr("style"), ";") {
+			k, v, _ := strings.Cut(decl, ":")
+			pt := parseCSSLength(v)
+			switch strings.TrimSpace(k) {
+			case "width":
+				img.Width = pt
+			case "height":
+				img.Height = pt
+			}
+		}
+		img.AltText = sh.attr("alt")
+	}
+	return img
+}
+
+// parseCSSLength converts a VML length ("72pt", "1in", "2.5cm") to points.
+func parseCSSLength(s string) float64 {
+	s = strings.TrimSpace(s)
+	for unit, f := range map[string]float64{"pt": 1, "in": 72, "cm": 72 / 2.54, "mm": 72 / 25.4, "px": 0.75} {
+		if strings.HasSuffix(s, unit) {
+			v, _ := strconv.ParseFloat(strings.TrimSuffix(s, unit), 64)
+			return v * f
+		}
+	}
+	v, _ := strconv.ParseFloat(s, 64)
+	return v * 0.75
+}
+
+// mergeRuns joins neighbouring text runs with the same formatting.
+func mergeRuns(rs []Run) []Run {
+	var out []Run
+	for _, r := range rs {
+		if n := len(out); n > 0 && plainRun(r) {
+			last := &out[n-1]
+			if plainRun(*last) && sameFormat(*last, r) {
+				last.Text += r.Text
+				continue
+			}
+		}
+		if r.Text == "" && plainRun(r) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// plainRun reports a text run (no image, break or note reference).
+func plainRun(r Run) bool { return r.Image == nil && !r.PageBreak && r.Footnote == 0 && r.Endnote == 0 }
+
+func sameFormat(a, b Run) bool {
+	a.Text, b.Text = "", ""
+	return a == b
+}
+
+func xmlTrue(s string) bool { return s == "1" || s == "true" || s == "on" }

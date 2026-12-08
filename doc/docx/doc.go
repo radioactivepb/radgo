@@ -1,0 +1,54 @@
+// Package docx reads and writes Word documents (.docx, Office Open XML
+// WordprocessingML) and converts them to and from Markdown.
+//
+// The package works with a document's content, not its layout: a
+// Document is a list of blocks (paragraphs and tables) made of runs of
+// formatted text, plus footnotes, endnotes and properties. That is what
+// text extraction, search indexing, previews, import and export need,
+// and it keeps building a document short:
+//
+//	d := &docx.Document{Title: "Report"}
+//	d.Add(
+//		docx.Heading(1, "Summary"),
+//		docx.Para(docx.Text("Sales rose "), docx.Bold("12%"), docx.Text(".")),
+//		docx.ListItem(0, false, docx.Text("North")),
+//		docx.SimpleTable([][]string{{"Region", "Sales"}, {"North", "40"}}, true),
+//	)
+//	err := d.Write(file)
+//
+// # Reading
+//
+// Read and ReadFile resolve each run's formatting through the document's
+// styles (document defaults, paragraph and character style chains,
+// direct formatting), so Bold or Italic mean what Word shows. Headings
+// come from heading styles or outline levels; list items from the
+// numbering definitions, with their level, kind and start number.
+// Hyperlinks (including HYPERLINK fields), images (DrawingML and VML),
+// tables with merged cells, footnotes, endnotes, drop caps, symbol
+// fonts, tracked changes (insertions kept, deletions dropped) and field
+// results are handled. Document.Text gives plain text and
+// Document.Markdown gives GitHub Flavored Markdown.
+//
+// # Writing
+//
+// Document.Write produces a file that follows the schema's element
+// order, which Word insists on (LibreOffice, pandoc and python-docx read
+// it back in the tests): headings with bookmarks (so "#slug" links work), bulleted
+// and numbered lists, character formatting, colours and highlights,
+// hyperlinks, inline images (sized from the image when no size is
+// given), tables with header rows and merged cells, footnotes, endnotes,
+// page breaks, page size and margins. The styles it defines (Title,
+// Heading1-9, Quote, SourceCode, ListParagraph and the table and link
+// styles) can be restyled in Word like any other.
+//
+// # Markdown
+//
+// FromMarkdown builds a Document from Markdown with the doc/markdown
+// parser, so Markdown can be exported to Word; Document.Markdown goes the
+// other way. Converting Markdown to a document and back gives the same
+// Markdown for the constructs both sides share.
+//
+// Not supported: headers and footers, comments, text boxes, shapes,
+// charts, equations (their text is skipped), embedded objects, page
+// layout, the binary .doc format and encrypted files.
+package docx

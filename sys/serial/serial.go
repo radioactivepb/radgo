@@ -3,6 +3,7 @@ package serial
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sync"
 	"time"
@@ -209,7 +210,9 @@ func (p *Port) SetReadTimeout(d time.Duration) error {
 
 // Read reads up to len(b) bytes. It waits for the first byte for at most
 // the read timeout, returning 0 and ErrTimeout if none came, and returns
-// an error matching os.ErrClosed after Close.
+// an error matching os.ErrClosed after Close. When the device hangs up
+// (on Linux, a USB adapter that was unplugged) Read returns io.EOF itself,
+// unwrapped, as io.Reader asks.
 func (p *Port) Read(b []byte) (int, error) {
 	if len(b) == 0 {
 		return 0, nil
@@ -220,7 +223,7 @@ func (p *Port) Read(b []byte) (int, error) {
 	p.rmu.Lock()
 	defer p.rmu.Unlock()
 	n, err := p.sys.read(b, d)
-	if err != nil && err != ErrTimeout {
+	if err != nil && err != ErrTimeout && err != io.EOF {
 		err = p.wrap(err)
 	}
 	return n, err

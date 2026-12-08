@@ -119,6 +119,22 @@ func TestCloseUnblocksRead(t *testing.T) {
 	}
 }
 
+// A hang-up (a USB adapter unplugged; here the pty's master closing) ends
+// the stream: Read must return io.EOF itself, as io.Reader requires, so
+// io.Copy, io.ReadFull and bufio see the end rather than an error.
+func TestReadEOFAtHangup(t *testing.T) {
+	m, name := openPty(t)
+	p, err := Open(name, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	m.Close()
+	if n, err := p.Read(make([]byte, 4)); n != 0 || err != io.EOF {
+		t.Fatalf("read after hang-up: n=%d err=%v, want io.EOF", n, err)
+	}
+}
+
 func TestExclusive(t *testing.T) {
 	_, name := openPty(t)
 	p, err := Open(name, nil)

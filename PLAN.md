@@ -1215,3 +1215,76 @@ was quadratic on NaN or infinite coordinates or tolerance
   **Fixed 2026-12-08 3:20 PM CST:** `RecognizeContext` (852e2b3) and a
   box-fill prefilter (4069c98): 1,000 squares 27 ms, read as nothing
   (was "M M M ..."); FreeSans/DejaVu readings unchanged.
+
+### Clean-room cad/dwg writer: brief (Library Manager, 2026-12-08 3:20 PM CST)
+
+**Source rule.** The only source is the ODA "Open Design Specification for
+.dwg files" PDF that Josh supplies. The writer session must never have seen
+LibreDWG (code, docs or notes), Print2CAD's DWG notes or code, or any
+earlier radlib-go history. It is cloned at depth 1 and must not fetch older
+history or clone print2cad. The PDF stays out of git: keep it under the
+session's scratchpad, never commit it or quote long passages from it, and
+check `git status` before every commit. Every structure, constant, CRC,
+bit code and section layout is cited in `cad/dwg/PROVENANCE.md` (spec
+section and page). Facts from elsewhere (Autodesk's public DXF reference
+for group-code meanings, the Go stdlib) are cited too.
+
+**Scope v1.** Write only, R2000 (AC1015) first: it has no section
+compression or encryption. Entities: the set cad/dxf writes (LINE, CIRCLE,
+ARC, LWPOLYLINE with bulges, ELLIPSE, SPLINE, TEXT, solid HATCH) in model
+space, with the layer, linetype and text style tables they use and the
+header variables that need them. Later, in this order: R2004+ (section
+compression/encryption), R2007+, then a reader. Not in v1: blocks/inserts,
+MTEXT, dimensions, paper space, 3D.
+
+**Interface** (mirrors cad/dxf so apps can switch on a flag):
+
+    package dwg // git.radon.win/radon/radlib-go/cad/dwg
+    type Version string
+    const R2000 Version = "AC1015"          // more added later
+    const DefaultVersion = R2000
+    type Options struct {
+        Version Version // zero means DefaultVersion
+        // more fields only as needed, all zero-value safe
+    }
+    var ErrUnsupported = errors.New("dwg: unsupported") // wrapped with the entity type or version
+    func Write(out io.Writer, d *drawing.Drawing, opt *Options) error
+    func WriteFile(path string, d *drawing.Drawing, opt *Options) error
+    func ParseVersion(name string) (Version, error) // "R2000"/"AC1015"
+
+Write and WriteFile are safe for concurrent use with different arguments.
+An entity it cannot store returns an error wrapping ErrUnsupported; it never
+writes a file AutoCAD would have to repair. WriteFile writes to a temp file
+and renames it, so a failure never leaves a partial file. The package is
+marked Experimental until Josh's Windows check passes.
+
+**Where.** radlib-go `cad/dwg`, on branch `feat/dwg`. Not merged to main
+until the reviewer passes it.
+
+**Test plan.**
+1. Unit tests for each primitive, against worked examples in the spec where
+   it gives them: the bit-stream codes (BS, BL, BD, MC, MS, handles, CRC-8
+   and CRC-16 values).
+2. A spec-derived test reader in the test files only (internal), written
+   from the same spec. It parses the writer's output back to a
+   drawing.Drawing for round-trip tests over every entity and table, and
+   checks every section CRC and the file-header sentinels.
+3. Fuzz: random drawings → Write → test reader → equal (within float
+   rules), and no panics.
+4. Limits: huge drawings (300k entities), NaN or Inf coordinates rejected
+   with an error, long strings.
+5. Acceptance (Josh, Windows): the same golden drawings open with no
+   recovery prompt in AutoCAD or the free ODA viewer/converter. Print2CAD
+   runs `-format dwg` on its test PDFs.
+6. Usual checks: gofmt, vet on 5 targets, Examples, package doc, README
+   Testing row, PROVENANCE complete.
+
+**Reviewer.** A second fresh session under the same source rule (never saw
+LibreDWG or the old code). It checks each PROVENANCE citation against the
+PDF, re-derives a sample of the bit-level structures, reviews the tests and
+API, and runs the checks. Then the Library Manager merges it, Print2CAD
+tests it, and Josh checks it on Windows before any tag.
+
+**Getting the PDF to the session.** A file uploaded to the Print2CAD session
+does not reach a new session. Josh uploads the PDF into the DWG writer
+session (and again into the reviewer session) once it is started.

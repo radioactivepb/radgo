@@ -1243,6 +1243,95 @@ DPoP, PAR, token exchange, signed/encrypted UserInfo, FIDO MDS3 metadata,
 android-safetynet and ECDAA attestation, Ed448/X448/ES256K (no stdlib curve),
 CBOR differential against cbor2 (appendix A and fuzzing cover it).
 
+## Security reviewer notes: round 4 sys (branch sec/round4-sys, 2026-12-08 4:20 PM CST)
+
+Branch sec/round4-sys from main at fb9ef04, not merged (v0.3.3 is frozen;
+the Library Manager decides). Scope: encoding/desktopentry, sys/dbus
+(client.go, dbus.go, value.go), app/pack, crypto/blake2b, crypto/scrypt,
+crypto/minisign, compress/bsdiff. Close-read and probed with hostile
+input; fuzzed 40 to 60 s each, clean after the fixes: desktopentry
+FuzzParse and new FuzzExec, dbus FuzzValue and new FuzzRead, bsdiff
+FuzzPatch, minisign FuzzParse. minisign 0.11 installed for TestCLI
+(passes, encrypted keys both ways).
+
+Fixed, each with a test that fails before:
+- desktopentry (3707323): Entry was quadratic (Get per extra key, Group
+  per action): 560 KB took 6.5 s. Now linear; repeated action IDs once.
+- desktopentry (0d6455d): new QuoteArgs. QuoteExec passes field codes
+  through, and app/pack, sys/assoc and sys/autostart used it for literal
+  paths and arguments, so "/opt/50%f/app" got the opened file spliced in
+  and "%20" in an autostart URL failed to launch. The three now use
+  QuoteArgs + " %U". Expand removes an argument made only of deprecated
+  codes (it left ""), and its doc warns that a target starting with "-"
+  can still be read as an option. Each target is one argument, no shell.
+- sys/dbus (d0fd391): string and array lengths of 2^31 and more panicked
+  on 32-bit (int overflow before the bounds check), headers included,
+  which killed the Client's reader and the process.
+- sys/dbus (d23f997): replies were matched on reply serial only, and the
+  session bus passes unrequested replies, so any peer could answer a
+  pending call, including GetNameOwner (which decides whose signals a
+  well-known Match trusts). Replies to unique names must come from that
+  name or be a bus error; replies to the bus from the bus. Calls to
+  well-known names can't be checked (owner unknown at reply time); Call's
+  doc says so.
+- sys/dbus (5c825fd): descriptors of messages handed to no one (unknown
+  object/method/signature, Peer, Introspect, Properties, late or
+  unrequested replies, error replies, unmatched signals) leaked: 140
+  calls left 140 fds open.
+- sys/dbus (7c8e40e): a 1 MB array of structs nested 32 deep (valid,
+  dbus-daemon passes it) decoded to 4 M values, ~170 MB and 0.6 s; 63
+  deep 340 MB. Decoders now refuse more than 2 values per byte + 256.
+- sys/dbus (9eef629): the dispatch queue was unbounded; past 64 MB of
+  waiting messages calls get LimitsExceeded and signals are dropped. New
+  ErrNameLimitsExceeded.
+- app/pack (2beb134): modes came from the umask; under 077 the AppImage
+  tree was 0600/0700 owned by root in SquashFS. Now exactly 0644/0755.
+- app/pack (2759b8b, test in 0407737): a runtime whose .upd_info lies
+  outside the file panicked AppImage.
+- app/pack (0407737): App.ID (used in file names) is now checked as a
+  reverse-DNS name ("../../x" wrote outside the AppDir); App.Name also
+  refuses '\' (a separator on Windows, where Bundle RemoveAlls it).
+- crypto/minisign (6f60154): a secret key whose public half is not its
+  seed's is refused (an unencrypted zero-checksum key had no check;
+  signing under two public halves leaks the scalar). ParsePrivateKey and
+  scrypt.Key docs state the cost limits.
+
+API changes (additions only): desktopentry.QuoteArgs (with Example),
+dbus.ErrNameLimitsExceeded. Behaviour changes: pack.App.check refuses
+IDs that are not reverse-DNS and Names with '\'; Client.Call ignores
+replies from the wrong sender; ParsePrivateKey refuses mismatched keys.
+
+Checked, no change needed: blake2b (RFC 7693 vector, Python hashlib
+keyed and unkeyed for 1 to 64-byte digests, uneven writes); scrypt
+(RFC 7914 vectors including N=2^20, OpenSSL via hashlib, parameter
+limits keep memory under 2 GiB and refuse r·p ≥ 2^30, 32-bit overflow
+of the products ruled out); minisign pickParams matches libsodium's,
+checksum compare is constant time, hostile ops/mem cap at 1 GiB and
+p ≤ 16 (16x minisign's time); ParsePublicKey/ParseSignature length and
+prefix checks; bsdiff parseHeader bounds, control entries checked
+against newSize, oldPos overflow (probed with ±MaxInt64 offsets on amd64
+and 386) cannot index out of range, empty-entry runs capped; Match rule
+quoting; NameOwnerChanged only from the bus; app/pack runs nothing
+(no shell-outs), Resources keys use filepath.IsLocal, Universal checks
+the 4 GiB limit. The sys/dbus test-only races noted below were already
+fixed on main (3372469); 30 runs of go test -race ./sys/dbus are clean.
+
+Open:
+- bsdiff: Patch costs up to 24 bytes of control stream per output byte,
+  so a small patch with a large declared NewSize costs CPU in bzip2;
+  callers must cap NewSize (app/update does).
+- minisign: a hostile encrypted secret key can still cost 1 GiB and
+  about 16x minisign's normal decrypt time; secret keys are trusted input.
+- sys/dbus: a Read error (any malformed message) closes the Client; the
+  bus validates messages, so only a broken bus or peer-to-peer use hits
+  it. fdQueue attributes descriptors by arrival order and trusts the
+  bus's UNIX_FDS count. Introspection XML uses %q for local names.
+- desktopentry: Parse is bounded per line (1 MiB) but not in lines;
+  callers read files whole (sys/assoc). Field codes in quoted arguments
+  are expanded (the spec leaves it undefined).
+- Not covered here: app/update close read, net/websocket, net/sse,
+  web/html and auth/* (another reviewer), and the rest of the list below.
+
 ## Security and protocol reviewer notes (parked 2026-12-08 01:55 AM CST)
 
 Reviewed through 875d260. The single remaining reviewer takes these over.
@@ -1260,7 +1349,9 @@ byte budget (20,000 references to one 100 KB blob used to decode to
 round-trip.
 
 Not reviewed yet: net/stun, turn, mdns, ice, rtp, rtcp beyond fuzzing;
-encoding/desktopentry Exec quoting; sys/dbus client.go; net/websocket server
+(desktopentry Exec quoting, sys/dbus client.go, blake2b, scrypt,
+minisign, bsdiff and app/pack: reviewed on sec/round4-sys, see the
+section above); net/websocket server
 (Upgrader, context takeover; fuzz not run), net/sse, web/html (fuzz not run);
 crypto/blake2b, scrypt, minisign and compress/bsdiff (4e5c4ee); app/update
 (landed d4a0dd0, needs a high-effort close read: update.go Check/verify/keys,

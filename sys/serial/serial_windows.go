@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -122,11 +123,18 @@ type sysPort struct {
 	rov, wov syscall.Overlapped
 	wmu      sync.Mutex // serialises Writes (one overlapped structure)
 
-	// rbuf and wbuf hold the buffer of the Read and the Write in flight.
-	// Storing them here makes the compiler put every buffer passed to
-	// Read and Write on the heap: the driver fills or drains it after
-	// ReadFile or WriteFile has returned, and a buffer on a goroutine
-	// stack could move (the stack grows or shrinks) while it does.
+	// DO NOT REMOVE rbuf and wbuf, though nothing reads them. They exist
+	// only so that the buffer given to Read and Write escapes to the
+	// heap. Overlapped ReadFile and WriteFile return at once and the
+	// driver keeps filling or reading the buffer afterwards. Without these
+	// stores, escape analysis reports "b does not escape" for read and
+	// write, a caller's stack buffer (var buf [64]byte; p.Read(buf[:]))
+	// stays on its goroutine stack, and that stack can be copied (grown,
+	// or shrunk by the GC) before GetOverlappedResult: the driver then
+	// writes into freed stack memory or sends stale bytes. That is the bug
+	// fixed in 21b911f. runtime.KeepAlive after each wait keeps the buffer
+	// alive but does not move it to the heap, so it cannot replace these
+	// fields. TestEscapeAnchors fails if the stores are removed.
 	rbuf, wbuf []byte
 }
 
@@ -360,6 +368,7 @@ func (s *sysPort) read(b []byte, d time.Duration) (int, error) {
 		var done uint32
 		err := syscall.ReadFile(s.h, b, &done, &s.rov)
 		n, err := s.wait(err, &s.rov)
+		runtime.KeepAlive(b) // the driver used b until wait returned
 		if err != nil {
 			return int(n), err
 		}
@@ -396,6 +405,7 @@ func (s *sysPort) write(b []byte) (int, error) {
 		var done uint32
 		err := syscall.WriteFile(s.h, chunk, &done, &s.wov)
 		n, err := s.wait(err, &s.wov)
+		runtime.KeepAlive(chunk) // the driver used chunk until wait returned
 		total += int(n)
 		if err != nil {
 			return total, err

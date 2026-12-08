@@ -137,12 +137,22 @@ func (f *Font) hasGlyph(r rune) bool {
 
 // variationGlyph maps a character plus variation selector to a glyph,
 // using cmap format 14.
+// clampCount returns a record count read from a table, at most the number
+// of size-byte records that fit in avail bytes, so that record offsets
+// stay within the table (and within int on 32-bit platforms).
+func clampCount(n uint32, avail, size int) int {
+	if avail < size {
+		return 0
+	}
+	return int(min(int64(n), int64(avail/size)))
+}
+
 func (f *Font) variationGlyph(r, vs rune) (uint32, bool) {
 	t := f.cmap14
 	if t == nil {
 		return 0, false
 	}
-	n := int(t.u32(6))
+	n := clampCount(t.u32(6), len(t)-10, 11)
 	lo, hi := 0, n
 	rec := -1
 	for lo < hi {
@@ -163,7 +173,7 @@ func (f *Font) variationGlyph(r, vs rune) (uint32, bool) {
 	}
 	if off := int(t.u32(rec + 7)); off != 0 { // non-default UVS
 		nd := t.from(off)
-		cnt := int(nd.u32(0))
+		cnt := clampCount(nd.u32(0), len(nd)-4, 5)
 		lo, hi := 0, cnt
 		for lo < hi {
 			m := int(uint(lo+hi) >> 1)
@@ -183,7 +193,7 @@ func (f *Font) variationGlyph(r, vs rune) (uint32, bool) {
 	}
 	if off := int(t.u32(rec + 3)); off != 0 { // default UVS
 		d := t.from(off)
-		cnt := int(d.u32(0))
+		cnt := clampCount(d.u32(0), len(d)-4, 4)
 		lo, hi := 0, cnt
 		for lo < hi {
 			m := int(uint(lo+hi) >> 1)

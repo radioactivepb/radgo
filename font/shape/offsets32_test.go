@@ -37,3 +37,20 @@ func TestOffsetsPast2GB(t *testing.T) {
 		t.Errorf("%d subtables, want 1", len(subs))
 	}
 }
+
+// A cmap 14 record count of 390451570 made the binary search read at
+// 10+11*m = 0x7ffffffd, where off+3 wrapped negative on 32-bit and u24
+// panicked. Counts are now bounded by the table's length.
+func TestCmap14HugeCount(t *testing.T) {
+	be := binary.BigEndian
+	f := loadTestFont(t)
+	ga, _ := f.nominalGlyph('a')
+	// The record count, the default UVS count, the non-default count.
+	for _, at := range []int{6, 21, 29} {
+		c := cmap14Seed(uint16(ga))
+		be.PutUint32(c[at:], 390451570)
+		f.cmap14 = data(c)
+		f.variationGlyph('a', 0xfe00)
+		f.variationGlyph('e', 0xfe00)
+	}
+}

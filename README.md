@@ -183,6 +183,12 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 | `sys/portal` | Unix | XDG desktop portal client: native file open/save/folder dialogs, appearance settings (dark mode, accent colour, contrast) with change notifications, and opening URIs in the user's default application. |
 | `sys/ffi` | macOS | Calls C functions in system libraries without cgo. It compiles and links for arm64 and amd64 but **has not yet been run on a Mac**. |
 
+### storage
+
+| Package | What it does |
+|---|---|
+| `storage/kv` | Embedded single-file key-value store. Named buckets of ordered keys in copy-on-write B+trees, snapshot read transactions alongside one write transaction, atomic and durable commits through two checksummed meta pages, overflow pages for large values, cursors and range scans, flock locking, `Check` for the whole file. |
+
 ### internal
 
 `internal/rtable`, `internal/ucd` and `internal/utf8g` are the range tables,
@@ -669,6 +675,7 @@ How each area was verified beyond its unit tests:
 | `encoding/yaml` | All 402 cases of yaml-test-suite (parser events, errors, values against `in.json`, and parse-write-parse equality), plus 60,000 mutated suite files compared with the npm `yaml` package (YAML 1.2 core schema): the same accept/reject decision and values except for the differences listed in `diff_test.go`, where npm yaml is lenient and this package follows the specification. |
 | `encoding/ini` | 90,000 mutated files parsed by Python's `configparser` (RawConfigParser, no interpolation) with the same accept/reject decision and values, except files with text after a `]` on a header line, which this package rejects; parse and marshal round trip fuzzed. |
 | `encoding/sqlite` | 460 random databases made by Python's SQLite 3.53 (page sizes 512 to 65536, UTF-8/16LE/16BE, auto-vacuum, overflow chains, WITHOUT ROWID, composite keys, generated columns, ADD COLUMN defaults, deletes, WAL files that were never checkpointed, copied from a live writer) whose every table and row, rowid, `Get` result and index entry count matches what SQLite reads; mutated and truncated copies of those files and hand-built corrupt trees (cycles, shared children, loops in overflow chains) all fail cleanly; fuzzed. |
+| `storage/kv` | Random operation sequences against a Go map (512 to 16384 byte pages, commits and rollbacks, reopen, every read path forward and backward); power failure injected at every I/O step of random commits with each unsynced write kept, lost or torn at a sector boundary, over many seeds, requiring the old or the new state and a clean `Check`; torn meta pages; snapshot isolation under concurrent writers; mutated and truncated files (with checksums repaired, so the structure checks run) and a fuzz target. |
 | `font/woff` | WOFF, WOFF2 and WOFF2-with-hmtx-transform files that fontTools made from all 109 installed fonts (324 files): every table equal to fontTools' own decoding, glyf compared glyph by glyph; `hmtx` also byte-equal to the original fonts where fontTools' decoder gets it wrong. |
 | `font/shape` | HarfBuzz's own shaping test suite (main branch, 5,288 cases with their fonts): 5,252 give identical glyphs, clusters and positions. The rest need AAT or cross-stream `kern`, the Arabic PUA remap, fonts `font/sfnt` cannot open (bitmap-only, CFF2, dfont), Unicode 18, or glyph IDs above 65,535. 1.3 million random Indic, Khmer, Myanmar and USE strings shaped over the 307 test fonts without a panic. Golden output from HarfBuzz on a DejaVu subset is in the unit tests. |
 | `font/color` | HarfBuzz main's paint traces (`test/api/results-paint`, printed the way `test-paint.c` does): 27 of 29 identical, the other 2 are CFF2 fonts `font/sfnt` cannot open. HarfBuzz's synthetic CBDT tests (overlapping index records, 256+ strikes). Golden paint traces and extents from HarfBuzz on fontTools-built COLRv0/v1 and `sbix` fonts, in two palettes, with and without synthetic slant. Fuzzed COLR, CPAL, CBDT/CBLC and `sbix`. |
@@ -702,7 +709,7 @@ seekable xz and zstd, deflate64, lz4, snappy, lzma (and its encoder), xz,
 bzip2 (round trip), ppmd (decoding and round trip), 7z, webp,
 intl/number, intl/datetime (options and raw patterns), apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, shape (text and corrupted fonts), mimesniff,
 regex, textenc, norm, segment, linebreak, bidi, intl/collate (rules and
-comparison order), toml, yaml and ini (parse, encode and parse again), sqlite (whole files, and WAL files).
+comparison order), toml, yaml and ini (parse, encode and parse again), sqlite (whole files, and WAL files) and the kv file format.
 
 ## Regenerating data
 

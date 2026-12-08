@@ -1,0 +1,384 @@
+package kv
+
+import (
+	"container/list"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"hash/crc32"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"sync"
+)
+
+// file is what the database needs from its storage; tests replace it to
+// inject crashes.
+type file interface {
+	io.ReaderAt
+	io.WriterAt
+	Sync() error
+	Truncate(size int64) error
+	Close() error
+}
+
+// Options configure Open.
+type Options struct {
+	// PageSize is used when the file is created: a power of two from 512 to
+	// 65536 (default 4096). An existing file keeps its own.
+	PageSize int
+	// ReadOnly opens the file for reading with a shared lock.
+	ReadOnly bool
+	// NoSync skips fsync. A crash can then lose or corrupt the database;
+	// use it for caches and tests only.
+	NoSync bool
+	// CachePages is the number of decoded pages kept in memory (default 1024).
+	CachePages int
+}
+
+const (
+	magic       = "RADKV\x00\x00\x01"
+	version     = 1
+	metaLen     = 60
+	maxBucket   = 255
+	defaultPage = 4096
+)
+
+type meta struct {
+	pageSize  int
+	txid      uint64
+	catalog   pgid   // root of the bucket catalog tree
+	freeStart pgid   // first page of the free list chain
+	freePages uint64 // pages in the chain
+	high      pgid   // pages in use: ids below this exist
+}
+
+func (m *meta) encode(ps int) []byte {
+	b := make([]byte, ps)
+	copy(b, magic)
+	binary.LittleEndian.PutUint32(b[8:], version)
+	binary.LittleEndian.PutUint32(b[12:], uint32(m.pageSize))
+	binary.LittleEndian.PutUint64(b[16:], m.txid)
+	binary.LittleEndian.PutUint64(b[24:], uint64(m.catalog))
+	binary.LittleEndian.PutUint64(b[32:], uint64(m.freeStart))
+	binary.LittleEndian.PutUint64(b[40:], m.freePages)
+	binary.LittleEndian.PutUint64(b[48:], uint64(m.high))
+	binary.LittleEndian.PutUint32(b[56:], crc32.Checksum(b[:56], castagnoli))
+	return b
+}
+
+func decodeMeta(b []byte) (meta, bool) {
+	var m meta
+	if len(b) < metaLen || string(b[:8]) != magic ||
+		binary.LittleEndian.Uint32(b[56:]) != crc32.Checksum(b[:56], castagnoli) ||
+		binary.LittleEndian.Uint32(b[8:]) != version {
+		return m, false
+	}
+	m.pageSize = int(binary.LittleEndian.Uint32(b[12:]))
+	m.txid = binary.LittleEndian.Uint64(b[16:])
+	m.catalog = pgid(binary.LittleEndian.Uint64(b[24:]))
+	m.freeStart = pgid(binary.LittleEndian.Uint64(b[32:]))
+	m.freePages = binary.LittleEndian.Uint64(b[40:])
+	m.high = pgid(binary.LittleEndian.Uint64(b[48:]))
+	ok := m.pageSize >= 512 && m.pageSize <= 65536 && m.pageSize&(m.pageSize-1) == 0 &&
+		m.high >= 2 && m.high < 1<<40 && m.freePages < uint64(m.high) &&
+		(m.freePages == 0 || (m.freeStart >= 2 && m.freeStart < m.high)) &&
+		(m.catalog == 0 || (m.catalog >= 2 && m.catalog < m.high))
+	return m, ok
+}
+
+// DB is an open database. It is safe for concurrent use: any number of
+// read transactions and one write transaction run at the same time, and each
+// read transaction sees the database as of its start.
+type DB struct {
+	f        file
+	closer   io.Closer // unlocks and closes an os file
+	ps       int
+	readOnly bool
+	noSync   bool
+
+	writer sync.Mutex // held by the write transaction
+
+	mu      sync.Mutex
+	closed  bool
+	m       meta              // the last committed meta
+	readers map[uint64]int    // snapshot txid -> open read transactions
+	free    []pgid            // pages free for reuse, ascending
+	flPages []pgid            // the pages holding the persisted free list
+	pending map[uint64][]pgid // pages freed by a transaction, not yet reusable
+
+	cmu   sync.Mutex
+	cache map[pgid]*list.Element
+	lru   *list.List
+	ccap  int
+}
+
+type centry struct {
+	id pgid
+	n  *node
+}
+
+// Open opens or creates the database at path.
+func Open(path string, o *Options) (*DB, error) {
+	if o == nil {
+		o = &Options{}
+	}
+	flag := os.O_RDWR | os.O_CREATE
+	if o.ReadOnly {
+		flag = os.O_RDONLY
+	}
+	f, err := os.OpenFile(path, flag, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockFile(f, !o.ReadOnly); err != nil {
+		f.Close()
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	db, err := open(f, st.Size() == 0, o)
+	if err != nil {
+		unlockFile(f)
+		f.Close()
+		return nil, err
+	}
+	db.closer = lockedFile{f}
+	if st.Size() == 0 {
+		syncDir(filepath.Dir(path))
+	}
+	return db, nil
+}
+
+type lockedFile struct{ f *os.File }
+
+func (l lockedFile) Close() error {
+	unlockFile(l.f)
+	return l.f.Close()
+}
+
+func syncDir(dir string) {
+	if d, err := os.Open(dir); err == nil {
+		d.Sync()
+		d.Close()
+	}
+}
+
+func open(f file, create bool, o *Options) (*DB, error) {
+	db := &DB{f: f, readOnly: o.ReadOnly, noSync: o.NoSync,
+		readers: map[uint64]int{}, pending: map[uint64][]pgid{},
+		cache: map[pgid]*list.Element{}, lru: list.New(), ccap: o.CachePages}
+	if db.ccap <= 0 {
+		db.ccap = 1024
+	}
+	if create {
+		if o.ReadOnly {
+			return nil, errors.New("kv: cannot create a database read-only")
+		}
+		ps := o.PageSize
+		if ps == 0 {
+			ps = defaultPage
+		}
+		if ps < 512 || ps > 65536 || ps&(ps-1) != 0 {
+			return nil, fmt.Errorf("kv: invalid page size %d", ps)
+		}
+		m := meta{pageSize: ps, txid: 0, high: 2}
+		if _, err := f.WriteAt(m.encode(ps), 0); err != nil {
+			return nil, err
+		}
+		if _, err := f.WriteAt(make([]byte, ps), int64(ps)); err != nil {
+			return nil, err
+		}
+		if err := db.sync(); err != nil {
+			return nil, err
+		}
+	}
+	m, err := readMetas(f)
+	if err != nil {
+		return nil, err
+	}
+	db.m, db.ps = m, m.pageSize
+	var last [1]byte
+	if n, _ := f.ReadAt(last[:], int64(m.high)*int64(m.pageSize)-1); n != 1 {
+		return nil, corruptf("the file is shorter than its %d pages", m.high)
+	}
+	if err := db.loadFree(); err != nil {
+		return nil, err
+	}
+	return db, nil
+}
+
+// readMetas finds the newest valid meta page. The page size is learned from
+// whichever meta page is intact.
+func readMetas(f file) (meta, error) {
+	var best meta
+	found := false
+	buf := make([]byte, 65536)
+	for ps := 512; ps <= 65536; ps *= 2 {
+		for slot := 0; slot < 2; slot++ {
+			n, err := f.ReadAt(buf[:metaLen], int64(slot*ps))
+			if n < metaLen && err != nil && err != io.EOF {
+				return best, err
+			}
+			if n < metaLen {
+				continue
+			}
+			m, ok := decodeMeta(buf[:metaLen])
+			if !ok || m.pageSize != ps || m.txid%2 != uint64(slot) {
+				continue
+			}
+			if !found || m.txid > best.txid {
+				best, found = m, true
+			}
+		}
+		if found {
+			return best, nil
+		}
+	}
+	return best, corruptf("no valid meta page: not a database")
+}
+
+func (db *DB) sync() error {
+	if db.noSync {
+		return nil
+	}
+	return db.f.Sync()
+}
+
+// Close waits for the open transactions' writer, then closes the file.
+func (db *DB) Close() error {
+	db.writer.Lock()
+	defer db.writer.Unlock()
+	db.mu.Lock()
+	if db.closed {
+		db.mu.Unlock()
+		return ErrClosed
+	}
+	db.closed = true
+	db.mu.Unlock()
+	if db.closer != nil {
+		return db.closer.Close()
+	}
+	return db.f.Close()
+}
+
+func (db *DB) readPage(id pgid, high pgid) ([]byte, error) {
+	if id < 2 || id >= high {
+		return nil, corruptf("page %d is outside the database", id)
+	}
+	buf := make([]byte, db.ps)
+	n, err := db.f.ReadAt(buf, int64(id)*int64(db.ps))
+	if n < len(buf) {
+		if err == nil || err == io.EOF {
+			return nil, corruptf("page %d is cut off by the end of the file", id)
+		}
+		return nil, err
+	}
+	if !sealed(buf) {
+		return nil, corruptf("page %d fails its checksum", id)
+	}
+	return buf, nil
+}
+
+func (db *DB) cached(id pgid) *node {
+	db.cmu.Lock()
+	defer db.cmu.Unlock()
+	if e, ok := db.cache[id]; ok {
+		db.lru.MoveToFront(e)
+		return e.Value.(*centry).n
+	}
+	return nil
+}
+
+func (db *DB) remember(n *node) {
+	db.cmu.Lock()
+	defer db.cmu.Unlock()
+	if _, ok := db.cache[n.id]; ok {
+		return
+	}
+	db.cache[n.id] = db.lru.PushFront(&centry{n.id, n})
+	for db.lru.Len() > db.ccap {
+		e := db.lru.Back()
+		db.lru.Remove(e)
+		delete(db.cache, e.Value.(*centry).id)
+	}
+}
+
+func (db *DB) forget(id pgid) {
+	db.cmu.Lock()
+	defer db.cmu.Unlock()
+	if e, ok := db.cache[id]; ok {
+		db.lru.Remove(e)
+		delete(db.cache, id)
+	}
+}
+
+// loadFree reads the persisted free list, a chain of pages. Nothing is in
+// use by a reader at open time, so everything on it is free.
+func (db *DB) loadFree() error {
+	m := db.m
+	id := m.freeStart
+	for i := uint64(0); i < m.freePages; i++ {
+		raw, err := db.readPage(id, m.high)
+		if err != nil {
+			return err
+		}
+		if raw[4] != ptFreelist {
+			return corruptf("page %d is not a free list page", id)
+		}
+		db.flPages = append(db.flPages, id)
+		cnt := int(binary.LittleEndian.Uint16(raw[6:]))
+		if hdrSize+8*cnt > len(raw) {
+			return corruptf("free list page %d overflows", id)
+		}
+		for j := 0; j < cnt; j++ {
+			p := pgid(binary.LittleEndian.Uint64(raw[hdrSize+8*j:]))
+			if p < 2 || p >= m.high {
+				return corruptf("free list names page %d", p)
+			}
+			db.free = append(db.free, p)
+		}
+		id = pgid(binary.LittleEndian.Uint64(raw[8:]))
+	}
+	if id != 0 {
+		return corruptf("free list is longer than recorded")
+	}
+	// The free list pages themselves are in use until the next commit
+	// replaces them, so they are not on the list.
+	sort.Slice(db.free, func(i, j int) bool { return db.free[i] < db.free[j] })
+	for i := 1; i < len(db.free); i++ {
+		if db.free[i] == db.free[i-1] {
+			return corruptf("free list names page %d twice", db.free[i])
+		}
+	}
+	return nil
+}
+
+// minReader returns the oldest snapshot in use, or MaxUint64 when none.
+func (db *DB) minReader() uint64 {
+	min := uint64(math.MaxUint64)
+	for t := range db.readers {
+		if t < min {
+			min = t
+		}
+	}
+	return min
+}
+
+// release moves pages freed by transactions no reader can still see into
+// the free list. db.mu must be held.
+func (db *DB) release() {
+	min := db.minReader()
+	for t, pages := range db.pending {
+		if t <= min {
+			db.free = append(db.free, pages...)
+			delete(db.pending, t)
+		}
+	}
+	sort.Slice(db.free, func(i, j int) bool { return db.free[i] < db.free[j] })
+}

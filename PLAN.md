@@ -202,7 +202,7 @@ Next, in order:
    CSV, logging and flag are in the standard library (Josh's rule), so
    they are not planned.
 2. SQLite file-format reader: done (encoding/sqlite). Not done: key lookup in indexes and WITHOUT ROWID tables (needs the collations), a writer.
-3. Embedded KV store (single file, crash-safe).
+3. Embedded KV store: done (storage/kv). Not done: nested buckets, a way to compact a file, online backup, a free list that is not rewritten whole at every commit.
 4. fs watching: inotify (Linux), kqueue (darwin).
 5. Standard paths: XDG base dirs and user dirs, macOS equivalents.
 6. Keyring over sys/dbus (Secret Service API).

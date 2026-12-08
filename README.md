@@ -651,7 +651,7 @@ package stops and returns an error instead.
 - `sys/ffi` has never run on real hardware.
 - `sys/dbus` cannot pass file descriptors, so `sys/portal` lacks the portal calls that take one (OpenURI.OpenFile, OpenDirectory). `sys/portal` has been tested against a fake portal on a private bus, not yet against xdg-desktop-portal itself.
 
-[PLAN.md](PLAN.md) tracks what comes next: AVIF.
+[PLAN.md](PLAN.md) tracks what comes next: AVIF (an AV1 decoder is in progress in `video/av1`, behind the `av1wip` build tag until it decodes).
 
 ## Testing
 

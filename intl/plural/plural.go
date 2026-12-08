@@ -31,6 +31,7 @@ const (
 
 var catNames = [...]string{"other", "zero", "one", "two", "few", "many"}
 
+// String returns the CLDR name of the category ("one", "other", ...).
 func (c Category) String() string { return catNames[c] }
 
 // ParseCategory parses "zero", "one", ... "other".

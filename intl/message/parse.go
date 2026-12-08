@@ -15,6 +15,7 @@ type SyntaxError struct {
 	Msg     string
 }
 
+// Error implements error.
 func (e *SyntaxError) Error() string {
 	return fmt.Sprintf("message: %s at offset %d in %q", e.Msg, e.Pos, trunc(e.Pattern, 60))
 }

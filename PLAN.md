@@ -344,6 +344,8 @@ medium per stage, high for stage 2 and 3.
 Pick-up point: start stage 1 (parser) and stage 3 (object model) in
 parallel workers, plus the test262 runner skeleton.
 
+Documentation rule (Josh, 2026-12-08): APIs must be easy to use and never broken; every package keeps a package comment, a doc comment on every exported identifier, runnable Example functions for the main uses, and a current README section. intl/duration, intl/displaynames and intl/datetime formatRange now have examples; still to add examples: the other intl packages, net/*, encoding/*, storage/kv, sys/*.
+
 ## Checks before pushing
 
 `go vet ./...`, `GOARCH=386 go vet ./...`, `go test ./...`, gofmt.

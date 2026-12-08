@@ -33,6 +33,7 @@ type FormatError struct {
 	Msg string
 }
 
+// Error implements error.
 func (e *FormatError) Error() string {
 	return "message: argument " + strconv.Quote(e.Arg) + ": " + e.Msg
 }

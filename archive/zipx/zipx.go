@@ -6,7 +6,8 @@
 //     and bzip2, LZMA, Zstandard, xz and PPMd for writing;
 //   - decryption of traditional PKWARE ("ZipCrypto") and WinZip AES
 //     entries, and writing AES-256 entries;
-//   - safe extraction to a directory (see Extract).
+//   - safe extraction to a directory, through package
+//     [git.radon.win/radon/radlib-go/archive/extract].
 //
 // Use Open instead of (*zip.File).Open so that encrypted entries and LZMA
 // streams without an end marker work.

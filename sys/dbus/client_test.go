@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -26,7 +27,8 @@ func TestClient(t *testing.T) {
 	defer cancel()
 	srv, cli := client(t), client(t)
 
-	volume := int32(5)
+	var volume atomic.Int32 // set on the client goroutine, read by the test
+	volume.Store(5)
 	srv.Export("/test/obj", "test.Iface", &Interface{
 		Methods: map[string]Method{
 			"Add": {In: "ii", Out: "i", Call: func(m *Message, a []any) ([]any, error) {
@@ -42,12 +44,12 @@ func TestClient(t *testing.T) {
 			}},
 		},
 		Props: map[string]Prop{
-			"Volume": {Sig: "i", Get: func() any { return volume }, Set: func(v any) error {
+			"Volume": {Sig: "i", Get: func() any { return volume.Load() }, Set: func(v any) error {
 				x, ok := v.(int32)
 				if !ok {
 					return errors.New("want int32")
 				}
-				volume = x
+				volume.Store(x)
 				return nil
 			}},
 			"Name": {Sig: "s", Get: func() any { return "radlib" }},
@@ -83,8 +85,8 @@ func TestClient(t *testing.T) {
 	if v, err := cli.GetProperty(ctx, "test.Service", "/test/obj", "test.Iface", "Volume"); err != nil || v != int32(5) {
 		t.Errorf("Get: %v %v", v, err)
 	}
-	if err := cli.SetProperty(ctx, "test.Service", "/test/obj", "test.Iface", "Volume", int32(9)); err != nil || volume != 9 {
-		t.Errorf("Set: %v %d", err, volume)
+	if err := cli.SetProperty(ctx, "test.Service", "/test/obj", "test.Iface", "Volume", int32(9)); err != nil || volume.Load() != 9 {
+		t.Errorf("Set: %v %d", err, volume.Load())
 	}
 	if err := cli.SetProperty(ctx, "test.Service", "/test/obj", "test.Iface", "Name", "x"); err == nil {
 		t.Error("read-only property set")

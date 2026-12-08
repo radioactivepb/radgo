@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func startBus(t *testing.T) {
 type fakePortal struct {
 	t       *testing.T
 	bus     *dbus.Conn
-	v1      bool // Settings version 1: no ReadOne
+	v1      atomic.Bool // Settings version 1: no ReadOne
 	mu      sync.Mutex
 	calls   []fakeCall
 	closed  []string // request paths closed by the client
@@ -99,7 +100,7 @@ func (f *fakePortal) serve(owned chan bool) {
 		}
 		switch m.Iface + "." + m.Member {
 		case ifSettings + ".ReadOne", ifSettings + ".Read":
-			if f.v1 && m.Member == "ReadOne" {
+			if f.v1.Load() && m.Member == "ReadOne" {
 				f.bus.ReplyError(m, "org.freedesktop.DBus.Error.UnknownMethod")
 				continue
 			}
@@ -115,7 +116,7 @@ func (f *fakePortal) serve(owned chan bool) {
 				f.bus.ReplyError(m, "org.freedesktop.portal.Error.NotFound")
 				continue
 			}
-			if f.v1 {
+			if f.v1.Load() {
 				v = dbus.Variant{Sig: "v", Value: v} // as old portals did
 			}
 			f.bus.ReplyValues(m, "v", v)
@@ -194,7 +195,7 @@ func TestSettings(t *testing.T) {
 	}
 	stop()
 
-	f.v1 = true
+	f.v1.Store(true)
 	if cs, err := p.ColorScheme(ctx); err != nil || cs != Dark {
 		t.Errorf("v1 color scheme %v %v", cs, err)
 	}

@@ -505,7 +505,10 @@ func TestFakeNewest(t *testing.T) {
 	if n, err := kr.Delete(ctx, map[string]string{"k": "v"}); n != 2 || err != nil {
 		t.Fatalf("Delete = %d, %v", n, err)
 	}
-	if len(f.items) != 0 {
+	f.mu.Lock()
+	left := len(f.items)
+	f.mu.Unlock()
+	if left != 0 {
 		t.Fatal("items left")
 	}
 }

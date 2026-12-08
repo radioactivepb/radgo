@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,10 +84,15 @@ func TestPortal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bus.Close()
+	var mu sync.Mutex // status is read on the bus goroutine
 	status := map[string]any{"available": true, "metered": false, "connectivity": uint32(4)}
 	const path, iface = "/org/freedesktop/portal/desktop", "org.freedesktop.portal.NetworkMonitor"
 	bus.Export(path, iface, &dbus.Interface{Methods: map[string]dbus.Method{
-		"GetStatus": {Out: "a{sv}", Call: func(*dbus.Message, []any) ([]any, error) { return []any{status}, nil }},
+		"GetStatus": {Out: "a{sv}", Call: func(*dbus.Message, []any) ([]any, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return []any{status}, nil
+		}},
 	}})
 	bus.RequestName(context.Background(), "org.freedesktop.portal.Desktop", dbus.NameFlagDoNotQueue)
 	m, err := New(context.Background())
@@ -96,7 +103,9 @@ func TestPortal(t *testing.T) {
 	if st := m.Status(); st != (Status{Online: true, Connectivity: Full}) {
 		t.Errorf("status %+v", st)
 	}
+	mu.Lock()
 	status = map[string]any{"available": true, "metered": true, "connectivity": uint32(3)}
+	mu.Unlock()
 	bus.Emit(path, iface, "changed", "")
 	if st := next(t, m); st != (Status{Online: true, Connectivity: Portal, Metered: true}) {
 		t.Errorf("changed %+v", st)
@@ -111,11 +120,13 @@ func TestNetworkManager(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer bus.Close()
-	state, conn, metered := uint32(70), uint32(4), uint32(4)
+	var state, conn atomic.Uint32 // read on the bus goroutine
+	state.Store(70)
+	conn.Store(4)
 	bus.Export(nmPath, nmIface, &dbus.Interface{Props: map[string]dbus.Prop{
-		"State":        {Sig: "u", Get: func() any { return state }},
-		"Connectivity": {Sig: "u", Get: func() any { return conn }},
-		"Metered":      {Sig: "u", Get: func() any { return metered }},
+		"State":        {Sig: "u", Get: func() any { return state.Load() }},
+		"Connectivity": {Sig: "u", Get: func() any { return conn.Load() }},
+		"Metered":      {Sig: "u", Get: func() any { return uint32(4) }},
 	}})
 	bus.RequestName(context.Background(), nmName, dbus.NameFlagDoNotQueue)
 	m, err := New(context.Background())
@@ -126,8 +137,9 @@ func TestNetworkManager(t *testing.T) {
 	if st := m.Status(); st != (Status{Online: true, Connectivity: Full}) {
 		t.Errorf("status %+v", st)
 	}
-	state, conn = 20, 1
-	bus.EmitPropertiesChanged(nmPath, nmIface, map[string]any{"State": state}, nil)
+	state.Store(20)
+	conn.Store(1)
+	bus.EmitPropertiesChanged(nmPath, nmIface, map[string]any{"State": uint32(20)}, nil)
 	if st := next(t, m); st != (Status{Connectivity: None}) {
 		t.Errorf("offline %+v", st)
 	}

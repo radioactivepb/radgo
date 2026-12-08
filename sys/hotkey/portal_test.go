@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -46,9 +47,22 @@ const (
 // fakeGS is a GlobalShortcuts portal.
 type fakeGS struct {
 	bus     *dbus.Client
+	mu      sync.Mutex // session and bound are set on the bus goroutine
 	session string
 	closed  chan string
 	bound   []any
+}
+
+func (f *fakeGS) getSession() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.session
+}
+
+func (f *fakeGS) getBound() []any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.bound
 }
 
 func requestPath(sender, token string) string {
@@ -74,18 +88,24 @@ func newFakeGS(t *testing.T) *fakeGS {
 			"CreateSession": {In: "a{sv}", Out: "o", Call: func(m *dbus.Message, a []any) ([]any, error) {
 				o := a[0].(map[string]any)
 				req := requestPath(m.Sender, o["handle_token"].(string))
-				f.session = pPath + "/session/x/" + o["session_handle_token"].(string)
-				bus.Export(f.session, "org.freedesktop.portal.Session", &dbus.Interface{Methods: map[string]dbus.Method{
-					"Close": {Call: func(*dbus.Message, []any) ([]any, error) { f.closed <- f.session; return nil, nil }},
+				session := pPath + "/session/x/" + o["session_handle_token"].(string)
+				f.mu.Lock()
+				f.session = session
+				f.mu.Unlock()
+				bus.Export(session, "org.freedesktop.portal.Session", &dbus.Interface{Methods: map[string]dbus.Method{
+					"Close": {Call: func(*dbus.Message, []any) ([]any, error) { f.closed <- session; return nil, nil }},
 				}})
 				respond(req, map[string]any{"session_handle": f.session})
 				return []any{req}, nil
 			}},
 			"BindShortcuts": {In: "oa(sa{sv})sa{sv}", Out: "o", Call: func(m *dbus.Message, a []any) ([]any, error) {
-				f.bound = a[1].([]any)
+				bound := a[1].([]any)
+				f.mu.Lock()
+				f.bound = bound
+				f.mu.Unlock()
 				req := requestPath(m.Sender, a[3].(map[string]any)["handle_token"].(string))
 				var out []any
-				for _, s := range f.bound {
+				for _, s := range bound {
 					s := s.([]any)
 					o := s[1].(map[string]any)
 					out = append(out, []any{s[0], map[string]any{"description": o["description"], "trigger_description": "Ctrl+Alt+T"}})
@@ -110,22 +130,22 @@ func TestPortal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.bound) != 2 {
-		t.Fatalf("bound %v", f.bound)
+	if len(f.getBound()) != 2 {
+		t.Fatalf("bound %v", f.getBound())
 	}
-	o := f.bound[0].([]any)[1].(map[string]any)
+	o := f.getBound()[0].([]any)[1].(map[string]any)
 	if o["preferred_trigger"] != "CTRL+ALT+t" || o["description"] != "Push to talk" {
 		t.Errorf("shortcut %v", o)
 	}
-	if _, ok := f.bound[1].([]any)[1].(map[string]any)["preferred_trigger"]; ok {
+	if _, ok := f.getBound()[1].([]any)[1].(map[string]any)["preferred_trigger"]; ok {
 		t.Error("trigger without keys")
 	}
 	if b := m.Bindings(); len(b) != 2 || b[0].ID != "talk" || b[0].Keys != "Ctrl+Alt+T" {
 		t.Errorf("bindings %v", b)
 	}
 	f.bus.Emit(pPath, gsIf, "Activated", "osta{sv}", "/other/session", "talk", uint64(1), map[string]any{})
-	f.bus.Emit(pPath, gsIf, "Activated", "osta{sv}", f.session, "talk", uint64(1000), map[string]any{"activation_token": "tk"})
-	f.bus.Emit(pPath, gsIf, "Deactivated", "osta{sv}", f.session, "talk", uint64(1500), map[string]any{})
+	f.bus.Emit(pPath, gsIf, "Activated", "osta{sv}", f.getSession(), "talk", uint64(1000), map[string]any{"activation_token": "tk"})
+	f.bus.Emit(pPath, gsIf, "Deactivated", "osta{sv}", f.getSession(), "talk", uint64(1500), map[string]any{})
 	for i, want := range []Event{{ID: "talk", Pressed: true, ActivationToken: "tk"}, {ID: "talk"}} {
 		select {
 		case ev := <-m.Events():
@@ -139,7 +159,7 @@ func TestPortal(t *testing.T) {
 	m.Close()
 	select {
 	case s := <-f.closed:
-		if s != f.session {
+		if s != f.getSession() {
 			t.Error(s)
 		}
 	case <-time.After(5 * time.Second):

@@ -20,6 +20,10 @@ func main() {
 	switch os.Args[1] {
 	case "ice":
 		err = iceAgent(os.Args[2:])
+	case "dtls-server":
+		err = dtlsServer(os.Args[2:])
+	case "dtls-client":
+		err = dtlsClient(os.Args[2:])
 	case "turnserver":
 		err = turnServer(os.Args[2:])
 	default:

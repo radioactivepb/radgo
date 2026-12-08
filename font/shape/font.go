@@ -291,7 +291,7 @@ func (f *Font) extents(g uint32) (extents, bool) {
 		} else {
 			start, end = 2*int(f.loca.u16(2*int(g))), 2*int(f.loca.u16(2*int(g)+2))
 		}
-		if end <= start || end > len(f.glyf) {
+		if start < 0 || end <= start || end > len(f.glyf) {
 			return extents{}, true
 		}
 		h := f.glyf[start:end]

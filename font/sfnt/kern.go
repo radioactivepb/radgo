@@ -346,7 +346,7 @@ func kernTable(k data, a, b GlyphID) int {
 	}
 	if k.u32(0) == 0x00010000 { // Apple
 		off := 8
-		for i, n := 0, int(k.u32(4)); i < n && off < len(k); i++ {
+		for i, n := 0, int64(k.u32(4)); int64(i) < n && off < len(k); i++ {
 			length := int(k.u32(off))
 			cov := k.u16(off + 4)
 			if cov&0xff == 0 && cov&0xe000 == 0 {

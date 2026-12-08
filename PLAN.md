@@ -50,12 +50,12 @@ names runs.
 **Waiting board (cross-project; the Library Manager keeps it current and
 sends it to the lead project manager and the MentorSoft and Print2CAD
 project managers on every change).
-Updated 2026-12-08 5:20 PM CST. Tagged: radlib-go v0.3.3 (995dca6), radui-go v0.2.2.**
+Updated 2026-12-08 5:25 PM CST. Tagged: radlib-go v0.3.4 (5f7e2e4), radui-go v0.2.3 (11511c2), both with lead PM yes.**
 
 | Who | Waits on | For |
 |---|---|---|
-| Library Manager | lead PM | yes for radlib v0.3.4 at f072673 (security web+sys, websocket/oidc, Print2CAD parser fixes, unicode SB8/LineLevels/plural fixes); yes for radui v0.2.3 at 11511c2 (now or after the Mac run) |
-| MentorSoft | Library Manager | v0.3.4 (dbus fixes), radui v0.2.3; later v0.3.5 (Windows serial/win32 memory safety, rv/mentorsoft-sys) |
+| MentorSoft, Print2CAD | themselves | repin to radlib v0.3.4 / radui v0.2.3 (lead PM wakes them) |
+| MentorSoft | Library Manager | v0.3.5 (Windows serial/win32 memory safety, rv/mentorsoft-sys): own release, off main until review and Josh's Windows drive run |
 | MentorSoft | MentorSoft | treat io.EOF from a real port as "port lost" (internal/ansi/client.go:256) before repinning to the serial release |
 | Print2CAD | Print2CAD | PR #9 fixes per review comment (false counters in notched glyphs when rounded; touching neighbours); not in v0.3.4 |
 | Library Manager | builders | rv/mentorsoft-sys review follow-ups (Drain bound, port-lost error, Windows checklist); Unicode 18 release-note paragraph (au/unicode-intl, reviewed: merge after it) |

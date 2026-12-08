@@ -27,6 +27,60 @@ func (f *Font) Subset(glyphs []GlyphID) ([]byte, error) {
 			keep[g] = true
 		}
 	}
+	return f.subset(keep, nil)
+}
+
+// SubsetRenumbered is like Subset, but the result holds only the given
+// glyphs, renumbered: order[i] becomes glyph i of the result. This makes
+// much smaller files than Subset for fonts with many glyphs. Glyph IDs
+// in order must be below NumGlyphs, and .notdef should normally come
+// first. A glyph may appear more than once (each copy becomes its own
+// glyph), which lets a document give each missing character its own
+// .notdef. The components of composite glyphs are appended after the
+// glyphs of order when order lacks them, so the returned slice, the
+// complete new order, can be longer than order.
+//
+// In a CID-keyed CFF font the charset is rewritten so that every glyph's
+// CID equals its new glyph ID, and the Encoding of a name-keyed CFF font
+// is dropped: address the result's glyphs by glyph ID.
+func (f *Font) SubsetRenumbered(order []GlyphID) ([]byte, []GlyphID, error) {
+	seen := make([]bool, f.numGlyphs)
+	ord := make([]int, 0, len(order))
+	for _, g := range order {
+		if int(g) >= f.numGlyphs {
+			return nil, nil, fmt.Errorf("%w: glyph %d out of range", ErrMalformed, g)
+		}
+		seen[g] = true
+		ord = append(ord, int(g))
+	}
+	if len(ord) == 0 || len(ord) > 0xFFFF {
+		return nil, nil, fmt.Errorf("%w: %d glyphs", ErrMalformed, len(ord))
+	}
+	if f.glyf != nil {
+		// Close over composite components, appending the missing ones.
+		for i := 0; i < len(ord) && len(ord) < 0xFFFF; i++ {
+			for _, c := range compositeComponents(f.glyfData(ord[i])) {
+				if c < f.numGlyphs && !seen[c] {
+					seen[c] = true
+					ord = append(ord, c)
+				}
+			}
+		}
+	}
+	b, err := f.subset(nil, ord)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]GlyphID, len(ord))
+	for i, g := range ord {
+		out[i] = GlyphID(g)
+	}
+	return b, out, nil
+}
+
+// subset builds a subset that either keeps glyph IDs (keep) or renumbers
+// them (order).
+func (f *Font) subset(keep []bool, order []int) ([]byte, error) {
 	tables := map[string][]byte{}
 	copyTable := func(name string) {
 		if t := f.tables[tag(name)]; t != nil {
@@ -42,14 +96,35 @@ func (f *Font) Subset(glyphs []GlyphID) ([]byte, error) {
 		binary.BigEndian.PutUint32(np, 0x00030000)
 		tables["post"] = np
 	}
+	if order != nil {
+		// Long metrics for every glyph, in the new order.
+		hmtx := make([]byte, 0, 4*len(order))
+		for _, g := range order {
+			adv, lsb := f.GlyphAdvance(GlyphID(g))
+			hmtx = binary.BigEndian.AppendUint16(hmtx, uint16(adv))
+			hmtx = binary.BigEndian.AppendUint16(hmtx, uint16(int16(lsb)))
+		}
+		tables["hmtx"] = hmtx
+		if h := tables["hhea"]; len(h) >= 36 {
+			binary.BigEndian.PutUint16(h[34:], uint16(len(order)))
+		}
+		if m := tables["maxp"]; len(m) >= 6 {
+			binary.BigEndian.PutUint16(m[4:], uint16(len(order)))
+		}
+	}
 	switch {
 	case f.glyf != nil:
-		f.closeComposites(keep)
-		glyf, loca := f.subsetGlyf(keep)
+		var glyf, loca []byte
+		if order != nil {
+			glyf, loca = f.subsetGlyfOrder(order)
+		} else {
+			f.closeComposites(keep)
+			glyf, loca = f.subsetGlyf(keep)
+		}
 		tables["glyf"], tables["loca"] = glyf, loca
 		binary.BigEndian.PutUint16(tables["head"][50:], 1) // long loca
 	case f.cff != nil:
-		cff, err := subsetCFF([]byte(f.tables[tag("CFF ")]), keep)
+		cff, err := subsetCFF([]byte(f.tables[tag("CFF ")]), f.cff, keep, order)
 		if err != nil {
 			return nil, err
 		}
@@ -58,6 +133,60 @@ func (f *Font) Subset(glyphs []GlyphID) ([]byte, error) {
 		return nil, fmt.Errorf("%w: no TrueType or CFF outlines", ErrUnsupported)
 	}
 	return assemble(tables, f.cff != nil), nil
+}
+
+// subsetGlyfOrder writes the glyphs of order, renumbered, patching the
+// component references of composite glyphs.
+func (f *Font) subsetGlyfOrder(order []int) (glyf, loca []byte) {
+	newID := make(map[int]int, len(order))
+	for i, g := range order {
+		if _, ok := newID[g]; !ok {
+			newID[g] = i
+		}
+	}
+	loca = make([]byte, 0, 4*(len(order)+1))
+	for _, g := range order {
+		loca = binary.BigEndian.AppendUint32(loca, uint32(len(glyf)))
+		start := len(glyf)
+		d := f.glyfData(g)
+		glyf = append(glyf, d...)
+		if len(d) >= 10 && d.i16(0) < 0 {
+			patchComponents(glyf[start:], newID)
+		}
+		for len(glyf)%4 != 0 {
+			glyf = append(glyf, 0)
+		}
+	}
+	loca = binary.BigEndian.AppendUint32(loca, uint32(len(glyf)))
+	return glyf, loca
+}
+
+// patchComponents rewrites the glyph indices of a composite glyph.
+func patchComponents(d []byte, newID map[int]int) {
+	p := 10
+	for n := 0; p+4 <= len(d) && n < 1024; n++ {
+		flags := binary.BigEndian.Uint16(d[p:])
+		if id, ok := newID[int(binary.BigEndian.Uint16(d[p+2:]))]; ok {
+			binary.BigEndian.PutUint16(d[p+2:], uint16(id))
+		}
+		p += 4
+		if flags&1 != 0 {
+			p += 4
+		} else {
+			p += 2
+		}
+		switch {
+		case flags&0x8 != 0:
+			p += 2
+		case flags&0x40 != 0:
+			p += 4
+		case flags&0x80 != 0:
+			p += 8
+		}
+		if flags&0x20 == 0 {
+			break
+		}
+	}
 }
 
 // closeComposites adds the components of kept composite glyphs.
@@ -254,10 +383,12 @@ func parseDictRaw(d []byte) ([]cffDictEntry, error) {
 	return out, nil
 }
 
+// dictInts returns the operands of op; when op repeats, the last one
+// counts, as in parseDict.
 func dictInts(es []cffDictEntry, op int) []int {
-	for _, e := range es {
-		if e.op == op {
-			return e.ints
+	for i := len(es) - 1; i >= 0; i-- {
+		if es[i].op == op {
+			return es[i].ints
 		}
 	}
 	return nil
@@ -287,9 +418,15 @@ func encodeDict(es []cffDictEntry, repl map[int][]int) []byte {
 
 // rawIndex returns the bytes of the INDEX at off and the offset after it.
 func rawIndex(d []byte, off int) ([]byte, cffIndex, int, error) {
+	if off < 0 || off > len(d) {
+		return nil, cffIndex{}, 0, fmt.Errorf("%w: CFF INDEX offset", ErrMalformed)
+	}
 	x, end, err := readIndex(data(d), off)
 	if err != nil {
 		return nil, x, 0, err
+	}
+	if end < off || end > len(d) {
+		return nil, x, 0, fmt.Errorf("%w: CFF INDEX", ErrMalformed)
 	}
 	return d[off:end], x, end, nil
 }
@@ -399,7 +536,7 @@ func fdSelectLen(d []byte, off, n int) (int, error) {
 
 // privateRegion returns the bytes of a Private DICT and the local Subrs
 // INDEX after it, which must stay at the same relative offset.
-func privateRegion(d []byte, size, off int) ([]byte, error) {
+func privateRegion(d []byte, size, off int, noSubrs bool) ([]byte, error) {
 	if off < 0 || size < 0 || off+size > len(d) {
 		return nil, fmt.Errorf("%w: CFF Private DICT", ErrMalformed)
 	}
@@ -408,7 +545,10 @@ func privateRegion(d []byte, size, off int) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s := dictInts(es, 19); len(s) == 1 && s[0] > 0 {
+	if noSubrs {
+		return encodeDict(setDictEntry(es, 19, false), nil), nil
+	}
+	if s := dictInts(es, 19); len(s) >= 1 && s[0] > 0 {
 		_, _, e, err := rawIndex(d, off+s[0])
 		if err != nil {
 			return nil, err
@@ -419,8 +559,10 @@ func privateRegion(d []byte, size, off int) ([]byte, error) {
 }
 
 // subsetCFF rebuilds a CFF table with the charstrings of dropped glyphs
-// replaced by endchar. Subroutines are kept whole.
-func subsetCFF(d []byte, keep []bool) ([]byte, error) {
+// replaced by endchar, or, with order set, with only the glyphs of order
+// in that order. With order set, subroutines are inlined and dropped
+// where possible; otherwise they are kept whole.
+func subsetCFF(d []byte, c *cffFont, keep []bool, order []int) ([]byte, error) {
 	if len(d) < 4 || d[0] != 1 {
 		return nil, fmt.Errorf("%w: CFF version", ErrUnsupported)
 	}
@@ -432,7 +574,7 @@ func subsetCFF(d []byte, keep []bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	strIdx, _, off, err := rawIndex(d, off)
+	strIdx, strX, off, err := rawIndex(d, off)
 	if err != nil {
 		return nil, err
 	}
@@ -445,7 +587,7 @@ func subsetCFF(d []byte, keep []bool) ([]byte, error) {
 		return nil, err
 	}
 	cs := dictInts(top, 17)
-	if len(cs) != 1 {
+	if len(cs) < 1 {
 		return nil, fmt.Errorf("%w: CFF CharStrings", ErrMissing)
 	}
 	_, csX, _, err := rawIndex(d, cs[0])
@@ -453,45 +595,85 @@ func subsetCFF(d []byte, keep []bool) ([]byte, error) {
 		return nil, err
 	}
 	n := csX.count
-	items := make([][]byte, n)
-	for g := 0; g < n; g++ {
-		if g < len(keep) && keep[g] {
-			items[g] = csX.get(g)
-		} else {
-			items[g] = []byte{14} // endchar
+	var items [][]byte
+	desubrd := false
+	if order != nil {
+		for _, g := range order {
+			if g >= n {
+				return nil, fmt.Errorf("%w: CFF glyph count", ErrMalformed)
+			}
+			items = append(items, csX.get(g))
+		}
+		if c != nil {
+			ds := &desubr{gsubrs: c.gsubrs}
+			inl := make([][]byte, len(order))
+			desubrd = true
+			for i, g := range order {
+				cs, err := ds.inline(data(items[i]), c.localSubrs(g))
+				if err != nil {
+					desubrd = false
+					break
+				}
+				inl[i] = cs
+			}
+			if desubrd {
+				items = inl
+				gsubrIdx = []byte{0, 0}
+			}
+		}
+	} else {
+		items = make([][]byte, n)
+		for g := 0; g < n; g++ {
+			if g < len(keep) && keep[g] {
+				items[g] = csX.get(g)
+			} else {
+				items[g] = []byte{14} // endchar
+			}
 		}
 	}
 	charStrings := buildIndex(items)
 
 	var charset, fdSelect []byte
-	if c := dictInts(top, 15); len(c) == 1 && c[0] > 2 {
+	if c := dictInts(top, 15); len(c) >= 1 && c[0] > 2 {
 		l, err := charsetLen(d, c[0], n)
-		if err != nil || c[0]+l > len(d) {
+		if err != nil || l < 1 || c[0]+l > len(d) {
 			return nil, fmt.Errorf("%w: CFF charset", ErrMalformed)
 		}
 		charset = d[c[0] : c[0]+l]
 	}
 	var encoding []byte
-	if e := dictInts(top, 16); len(e) == 1 && e[0] > 1 {
+	if e := dictInts(top, 16); len(e) >= 1 && e[0] > 1 {
 		l, err := encodingLen(d, e[0])
-		if err != nil || e[0]+l > len(d) {
+		if err != nil || l < 1 || e[0]+l > len(d) {
 			return nil, fmt.Errorf("%w: CFF Encoding", ErrMalformed)
 		}
 		encoding = d[e[0] : e[0]+l]
 	}
 	cid := dictInts(top, 1230) != nil
+	if order != nil {
+		charset, encoding = renumberCharset(charset, order, cid), nil
+		top = setDictEntry(top, 15, len(charset) > 0)
+		top = setDictEntry(top, 16, false)
+	}
 	var fds []([]cffDictEntry)
 	var privates [][]byte // per FD (CID) or one
 	if cid {
 		fa, fs := dictInts(top, 1236), dictInts(top, 1237)
-		if len(fa) != 1 || len(fs) != 1 {
+		if len(fa) < 1 || len(fs) < 1 {
 			return nil, fmt.Errorf("%w: CID font without FDArray/FDSelect", ErrMalformed)
 		}
 		l, err := fdSelectLen(d, fs[0], n)
-		if err != nil || fs[0]+l > len(d) {
+		if err != nil || l < 1 || fs[0]+l > len(d) {
 			return nil, fmt.Errorf("%w: FDSelect", ErrMalformed)
 		}
 		fdSelect = d[fs[0] : fs[0]+l]
+		if order != nil {
+			re := []byte{0}
+			for _, g := range order {
+				re = append(re, byte(max(0, fdSelectLookup(int(fdSelect[0]), data(fdSelect[1:]), g))))
+			}
+			fdSelect = re
+		}
 		_, faX, _, err := rawIndex(d, fa[0])
 		if err != nil {
 			return nil, err
@@ -502,26 +684,35 @@ func subsetCFF(d []byte, keep []bool) ([]byte, error) {
 				return nil, err
 			}
 			var priv []byte
-			if p := dictInts(fd, 18); len(p) == 2 {
-				if priv, err = privateRegion(d, p[0], p[1]); err != nil {
+			if p := dictInts(fd, 18); len(p) >= 2 {
+				if priv, err = privateRegion(d, p[0], p[1], desubrd); err != nil {
 					return nil, err
 				}
 			}
 			fds = append(fds, fd)
 			privates = append(privates, priv)
 		}
-	} else if p := dictInts(top, 18); len(p) == 2 {
-		priv, err := privateRegion(d, p[0], p[1])
+	} else if p := dictInts(top, 18); len(p) >= 2 {
+		priv, err := privateRegion(d, p[0], p[1], desubrd)
 		if err != nil {
 			return nil, err
 		}
 		privates = append(privates, priv)
 	}
 
+	var sidTop map[int][]int
+	var sidFD []map[int][]int
+	if order != nil {
+		strIdx, charset, sidTop, sidFD = compactStrings(strX, top, fds, charset, cid)
+	}
+
 	// Layout: header, Name, Top DICT, String, GSubrs, charset, FDSelect,
 	// FDArray, CharStrings, Private DICTs. Offsets in DICTs are 5-byte
 	// integers, so sizes are known before offsets.
 	topRepl := map[int][]int{17: {0}}
+	for op, v := range sidTop {
+		topRepl[op] = v
+	}
 	if charset != nil {
 		topRepl[15] = []int{0}
 	}
@@ -534,10 +725,16 @@ func subsetCFF(d []byte, keep []bool) ([]byte, error) {
 		topRepl[18] = []int{0, 0}
 	}
 	fdRepl := func(i int) map[int][]int {
-		if privates[i] == nil {
-			return nil
+		r := map[int][]int{}
+		if sidFD != nil {
+			for op, v := range sidFD[i] {
+				r[op] = v
+			}
 		}
-		return map[int][]int{18: {0, 0}}
+		if privates[i] != nil {
+			r[18] = []int{0, 0}
+		}
+		return r
 	}
 	topLen := len(buildIndex([][]byte{encodeDict(top, topRepl)}))
 	pos := 4 + len(nameIdx) + topLen + len(strIdx) + len(gsubrIdx)
@@ -563,6 +760,9 @@ func subsetCFF(d []byte, keep []bool) ([]byte, error) {
 		pos += len(p)
 	}
 	privSize := func(i int) int {
+		if desubrd {
+			return len(privates[i])
+		}
 		var es []cffDictEntry
 		if cid {
 			es = fds[i]
@@ -596,7 +796,7 @@ func subsetCFF(d []byte, keep []bool) ([]byte, error) {
 		var fdItems [][]byte
 		for i, fd := range fds {
 			r := fdRepl(i)
-			if r != nil {
+			if privates[i] != nil {
 				r[18] = []int{privSize(i), privOffs[i]}
 			}
 			fdItems = append(fdItems, encodeDict(fd, r))
@@ -617,4 +817,86 @@ func (f *Font) GlyphCID(g GlyphID) (int, bool) {
 		return 0, false
 	}
 	return f.cff.cidOf(int(g)), true
+}
+
+// renumberCharset returns a format 0 charset for the glyphs of order: the
+// original SIDs of a name-keyed font, or CIDs equal to the new glyph IDs
+// in a CID-keyed font. cs is the original custom charset, nil for the
+// predefined ISOAdobe one (SID = glyph ID).
+func renumberCharset(cs []byte, order []int, cid bool) []byte {
+	if len(order) <= 1 {
+		return nil
+	}
+	out := []byte{0}
+	for i, g := range order[1:] {
+		id := i + 1
+		if !cid {
+			id = g
+			if cs != nil {
+				id = charsetLookup(data(cs), g)
+			}
+		}
+		out = binary.BigEndian.AppendUint16(out, uint16(id))
+	}
+	return out
+}
+
+// setDictEntry makes sure a DICT has an entry for op (with a placeholder
+// operand, to be replaced) or, with present false, has none.
+func setDictEntry(es []cffDictEntry, op int, present bool) []cffDictEntry {
+	if !present {
+		return slices.DeleteFunc(slices.Clone(es), func(e cffDictEntry) bool { return e.op == op })
+	}
+	if dictInts(es, op) != nil {
+		return es
+	}
+	return append(slices.Clone(es), cffDictEntry{op: op, ints: []int{0}})
+}
+
+// compactStrings rebuilds the String INDEX with only the strings that the
+// DICTs and the (format 0) charset still use, returning the new INDEX and
+// charset and the DICT operands to replace.
+func compactStrings(strX cffIndex, top []cffDictEntry, fds [][]cffDictEntry, charset []byte, cid bool) ([]byte, []byte, map[int][]int, []map[int][]int) {
+	const nStd = 391
+	newSID := map[int]int{}
+	var strs [][]byte
+	sid := func(s int) int {
+		if s < nStd || s-nStd >= strX.count {
+			return s
+		}
+		if n, ok := newSID[s]; ok {
+			return n
+		}
+		n := nStd + len(strs)
+		newSID[s] = n
+		strs = append(strs, strX.get(s-nStd))
+		return n
+	}
+	sidOps := func(es []cffDictEntry, ops ...int) map[int][]int {
+		r := map[int][]int{}
+		for _, op := range ops {
+			v := slices.Clone(dictInts(es, op))
+			if len(v) == 0 {
+				continue
+			}
+			v[0] = sid(v[0])
+			if op == 1230 && len(v) >= 2 { // ROS: registry, ordering, supplement
+				v[1] = sid(v[1])
+			}
+			r[op] = v
+		}
+		return r
+	}
+	topR := sidOps(top, 0, 1, 2, 3, 4, 1200, 1221, 1222, 1230)
+	var fdR []map[int][]int
+	for _, fd := range fds {
+		fdR = append(fdR, sidOps(fd, 1238))
+	}
+	if !cid && len(charset) > 0 && charset[0] == 0 {
+		charset = slices.Clone(charset)
+		for p := 1; p+2 <= len(charset); p += 2 {
+			binary.BigEndian.PutUint16(charset[p:], uint16(sid(int(binary.BigEndian.Uint16(charset[p:])))))
+		}
+	}
+	return buildIndex(strs), charset, topR, fdR
 }

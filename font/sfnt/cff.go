@@ -268,7 +268,13 @@ func (c *cffFont) cidOf(g int) int {
 	if g == 0 || c.charset == nil {
 		return g
 	}
-	cs := c.charset
+	return charsetLookup(c.charset, g)
+}
+
+// charsetLookup maps a glyph to its SID (name-keyed) or CID through a
+// charset in format 0, 1 or 2; it returns g when the charset does not
+// cover it.
+func charsetLookup(cs data, g int) int {
 	switch cs.u8(0) {
 	case 0:
 		return int(cs.u16(1 + 2*(g-1)))
@@ -293,28 +299,33 @@ func (c *cffFont) cidOf(g int) int {
 	return g
 }
 
+// fdSelectLookup returns a glyph's Font DICT index from an FDSelect in
+// format 0 or 3 (fdsel without its format byte), or -1.
+func fdSelectLookup(format int, fdsel data, g int) int {
+	switch format {
+	case 0:
+		if g < len(fdsel) {
+			return int(fdsel[g])
+		}
+	case 3:
+		n := int(fdsel.u16(0))
+		for i := 0; i < n; i++ {
+			first := int(fdsel.u16(2 + 3*i))
+			next := int(fdsel.u16(2 + 3*(i+1)))
+			if g >= first && g < next {
+				return int(fdsel.u8(4 + 3*i))
+			}
+		}
+	}
+	return -1
+}
+
 // localSubrs returns the local subroutines for glyph g.
 func (c *cffFont) localSubrs(g int) cffIndex {
 	if c.fdSubrs == nil {
 		return c.subrs
 	}
-	fd := -1
-	switch c.fdFormat {
-	case 0:
-		if g < len(c.fdSelect) {
-			fd = int(c.fdSelect[g])
-		}
-	case 3:
-		n := int(c.fdSelect.u16(0))
-		for i := 0; i < n; i++ {
-			first := int(c.fdSelect.u16(2 + 3*i))
-			next := int(c.fdSelect.u16(2 + 3*(i+1)))
-			if g >= first && g < next {
-				fd = int(c.fdSelect.u8(4 + 3*i))
-				break
-			}
-		}
-	}
+	fd := fdSelectLookup(int(c.fdFormat), c.fdSelect, g)
 	if fd < 0 || fd >= len(c.fdSubrs) {
 		return cffIndex{}
 	}

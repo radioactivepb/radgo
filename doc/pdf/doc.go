@@ -1,4 +1,6 @@
-// Package pdf reads PDF files: their objects, pages, metadata and text.
+// Package pdf reads and writes PDF files. It reads their objects, pages,
+// metadata and text, and writes new documents with text, vector
+// graphics, images, links and outlines.
 //
 // Open or OpenFile reads the cross-reference data and gives a Reader.
 // Objects are loaded lazily and cached; a Reader is safe for concurrent
@@ -48,6 +50,41 @@
 // with a hyphen at a line end are joined, and characters drawn twice in
 // the same place (fake bold) are kept once. The result is close to
 // poppler's pdftotext.
+//
+// # Writing
+//
+// NewWriter starts a document. NewPage adds a page and returns a Canvas
+// to draw on, in points from the page's top-left corner with y growing
+// down, as in UI toolkits:
+//
+//	w := pdf.NewWriter(file, &pdf.WriterOptions{Info: pdf.Info{Title: "Notes"}})
+//	font, err := w.LoadFont(ttfBytes) // or w.StandardFont(pdf.Helvetica)
+//	page := w.NewPage(pdf.A4)
+//	page.Text(font, 12, 72, 72, "Hello")
+//	err = w.Close()
+//
+// A Canvas draws paths (MoveTo, LineTo, CurveTo, Rect, RoundedRect,
+// Ellipse, then Fill, Stroke or Clip) in any color.Color, with alpha,
+// line styles and transforms bracketed by Save and Restore. DrawImage
+// draws images added with Writer.Image (pixels, compressed losslessly,
+// with alpha) or Writer.JPEG (the file as is). Link and LinkTo make
+// areas link to a URI or to a Dest in the document, and
+// Writer.AddOutline builds the bookmark tree viewers show beside the
+// pages.
+//
+// Text uses either the 12 standard Latin fonts, which viewers supply
+// (Windows-1252 characters only), or TrueType and OpenType fonts (CFF
+// included), which are embedded as subsets holding only the glyphs
+// drawn, with a ToUnicode map so the text can be searched and copied.
+// Canvas.Text maps characters through the font with kerning; for complex
+// scripts and ligatures, shape with font/shape and draw with
+// Canvas.Glyphs and ShapedGlyphs. Font.Width, Ascent, Descent and
+// LineHeight measure text for layout.
+//
+// Pages stay open until Close, so a table of contents or page-count
+// footers can be drawn last; Canvas.Finish writes a page out early in
+// long documents. Not written (yet): encryption, forms, tagged PDF and
+// PDF/A conformance (an XMP packet can be supplied in WriterOptions).
 //
 // # Hostile files
 //

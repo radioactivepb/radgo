@@ -378,6 +378,21 @@ Deferred: JBIG2 and JPX images, public-key security, Adobe's predefined
 CMap files (CID mapping for CJK fonts that use them; text is decoded
 through the byte encoding instead), XFA forms, pdftotext -layout mode.
 
+Writer done 2026-12-08 (for the notes app's PDF export): NewWriter,
+pages as a top-left Canvas (paths, colours with alpha, line styles,
+transforms, clipping), standard-14 fonts (WinAnsi) and embedded
+TrueType/CFF/CID-keyed fonts as renumbered subsets with ToUnicode
+(font/sfnt SubsetRenumbered: inlined subroutines, compacted strings; a
+missing character gets its own .notdef copy so it still copies), shaped
+glyphs from font/shape, images (Flate with PNG prediction + SMask alpha;
+JPEG passthrough with ICC), URI and internal links, outlines, Info and
+XMP metadata. Pages stay open until Close (TOC, "page N of M" footers);
+Canvas.Finish streams a page early. Checked with our reader, poppler
+(pdftotext, pdffonts, pdftoppm), MuPDF, PDFium and pikepdf; fuzzed.
+Possible later: tagged PDF / PDF/A, encryption, form fields, xref
+streams and object streams (smaller files), gradients and patterns,
+vertical text, a text-layout helper (line breaking with unicode/linebreak).
+
 ### doc/markdown
 
 Done 2026-12-08: CommonMark 0.31.2 + GFM parser (port of the cmark /
@@ -409,11 +424,11 @@ TIFF and HEIF, maker notes.
 
 ### Pick-up for the remaining formats (parked 2026-12-08, notes-app path first)
 
-In this order once document formats resume: PDF rendering (see doc/pdf
-Next), then a PDF writer (priority for the notes app's export), DOCX and
-XLSX read/write (archive/zip + encoding/xml), ODF read, EPUB, RTF, QR
-encode/decode, the SQLite-format writer for encoding/sqlite. (Full-text
-search is done: text/fts.)
+Resumed 2026-12-08 as the second breadth stream. Done: text/fts, image
+metadata, the PDF writer. Next, in order: DOCX and XLSX read/write
+(archive/zip + encoding/xml), QR encode/decode, EPUB, ODF read, RTF, the
+SQLite-format writer for encoding/sqlite, then PDF rendering (see doc/pdf
+Next).
 
 ## Round 4: web platform (started 2026-12-07 10:23 PM CT)
 

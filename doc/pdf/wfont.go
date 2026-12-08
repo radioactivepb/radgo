@@ -1,0 +1,540 @@
+package pdf
+
+import (
+	"bytes"
+	"crypto/md5"
+	"errors"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/font/sfnt"
+	"git.radon.win/radon/radlib-go/font/shape"
+)
+
+// StandardFont names one of the fonts every PDF viewer has: they need no
+// embedding but cover only Western European text (Windows-1252).
+type StandardFont string
+
+// The standard Latin fonts.
+const (
+	Helvetica            StandardFont = "Helvetica"
+	HelveticaBold        StandardFont = "Helvetica-Bold"
+	HelveticaOblique     StandardFont = "Helvetica-Oblique"
+	HelveticaBoldOblique StandardFont = "Helvetica-BoldOblique"
+	TimesRoman           StandardFont = "Times-Roman"
+	TimesBold            StandardFont = "Times-Bold"
+	TimesItalic          StandardFont = "Times-Italic"
+	TimesBoldItalic      StandardFont = "Times-BoldItalic"
+	Courier              StandardFont = "Courier"
+	CourierBold          StandardFont = "Courier-Bold"
+	CourierOblique       StandardFont = "Courier-Oblique"
+	CourierBoldOblique   StandardFont = "Courier-BoldOblique"
+)
+
+// Font is a font for drawing text on a Writer's pages: one of the
+// standard fonts, or a TrueType or OpenType font that is embedded as a
+// subset of the glyphs the document uses.
+type Font struct {
+	w     *Writer
+	index int
+	ref   Ref
+
+	std StandardFont
+
+	sf     *sfnt.Font
+	scale  float64 // 1000 / unitsPerEm
+	psName string
+	// The subset renumbers glyphs in order of first use, and a glyph's
+	// code is its number in the subset.
+	order  []sfnt.GlyphID
+	codeOf map[sfnt.GlyphID]uint16
+	// Characters the font lacks draw .notdef; each gets its own copy of
+	// it, and so its own code, so that copying the text still works.
+	missing map[string]uint16
+	text    map[uint16]string // code to the text it stands for
+}
+
+// ErrNotEmbeddable is returned by LoadFont for fonts whose license flags
+// forbid embedding.
+var ErrNotEmbeddable = errors.New("pdf: font license does not allow embedding")
+
+// StandardFont returns one of the standard fonts.
+func (w *Writer) StandardFont(name StandardFont) *Font {
+	for _, f := range w.fonts {
+		if f.std == name {
+			return f
+		}
+	}
+	f := &Font{w: w, index: len(w.fonts), ref: w.alloc(), std: name, text: map[uint16]string{}}
+	w.fonts = append(w.fonts, f)
+	return f
+}
+
+// LoadFont loads a TrueType or OpenType font (the first font of a
+// collection) for embedding. Only the glyphs drawn are embedded.
+func (w *Writer) LoadFont(data []byte) (*Font, error) {
+	sf, err := sfnt.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	return w.AddFont(sf)
+}
+
+// AddFont is LoadFont for a font already parsed, such as one found with
+// font/sysfont or shared with a font/shape.Font.
+func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error) {
+	if !sf.HasOutlines() {
+		return nil, errors.New("pdf: font has no outlines")
+	}
+	if os2 := sf.Table("OS/2"); len(os2) >= 10 && os2[8]&0x0F == 2 && os2[9]&0x03 == 0 {
+		// fsType "restricted license embedding" without the bitmap or
+		// editable exceptions.
+		return nil, ErrNotEmbeddable
+	}
+	f := &Font{
+		w: w, index: len(w.fonts), ref: w.alloc(), sf: sf,
+		scale:  1000 / float64(sf.UnitsPerEm()),
+		order:  []sfnt.GlyphID{0},
+		codeOf: map[sfnt.GlyphID]uint16{0: 0}, text: map[uint16]string{},
+	}
+	f.psName = postScriptName(sf.Name(sfnt.NameID(6)))
+	w.fonts = append(w.fonts, f)
+	return f, nil
+}
+
+func postScriptName(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r > ' ' && r < 0x7F && !strings.ContainsRune("()<>[]{}/%#", r) {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "Font"
+	}
+	return b.String()
+}
+
+// Standard reports whether f is one of the standard fonts.
+func (f *Font) Standard() bool { return f.std != "" }
+
+// unitsPerEm returns the font's design units (1000 for standard fonts).
+func (f *Font) unitsPerEm() float64 {
+	if f.sf != nil {
+		return float64(f.sf.UnitsPerEm())
+	}
+	return 1000
+}
+
+// Ascent returns the height above the baseline, in points, at a size.
+func (f *Font) Ascent(size float64) float64 {
+	if f.sf != nil {
+		return float64(f.sf.Metrics().Ascent) * size / f.unitsPerEm()
+	}
+	return float64(standardMetrics(f.std)[0]) * size / 1000
+}
+
+// Descent returns the depth below the baseline, in points (positive).
+func (f *Font) Descent(size float64) float64 {
+	if f.sf != nil {
+		return -float64(f.sf.Metrics().Descent) * size / f.unitsPerEm()
+	}
+	return -float64(standardMetrics(f.std)[1]) * size / 1000
+}
+
+// LineHeight returns the font's recommended distance between baselines,
+// in points.
+func (f *Font) LineHeight(size float64) float64 {
+	if f.sf != nil {
+		m := f.sf.Metrics()
+		return float64(m.Ascent-m.Descent+m.LineGap) * size / f.unitsPerEm()
+	}
+	return 1.2 * size
+}
+
+// standardMetrics returns ascent, descent and cap height from the AFM
+// files.
+func standardMetrics(name StandardFont) [3]int {
+	switch {
+	case strings.HasPrefix(string(name), "Helvetica"):
+		return [3]int{718, -207, 718}
+	case strings.HasPrefix(string(name), "Times"):
+		return [3]int{683, -217, 662}
+	default: // Courier
+		return [3]int{629, -157, 562}
+	}
+}
+
+// Width returns the advance width of s in points at a size, as Text
+// draws it (with kerning for embedded fonts).
+func (f *Font) Width(s string, size float64) float64 {
+	if f.std != "" {
+		total := 0.0
+		for _, c := range winAnsiBytes(s) {
+			total += f.stdWidth(c)
+		}
+		return total * size / 1000
+	}
+	gs := f.simpleGlyphs(s)
+	total := 0.0
+	for _, g := range gs {
+		total += g.XAdvance
+	}
+	return total * size / f.unitsPerEm()
+}
+
+var (
+	winAnsiOnce sync.Once
+	winAnsiRev  map[rune]byte
+)
+
+// winAnsiBytes encodes s in WinAnsiEncoding, the encoding the writer
+// gives standard fonts. Characters it lacks become '?'.
+func winAnsiBytes(s string) []byte {
+	winAnsiOnce.Do(func() {
+		winAnsiRev = map[rune]byte{}
+		for c, name := range encoding("WinAnsi") {
+			if name == "" {
+				continue
+			}
+			if u := []rune(glyphUnicode(name)); len(u) == 1 {
+				if _, dup := winAnsiRev[u[0]]; !dup {
+					winAnsiRev[u[0]] = byte(c)
+				}
+			}
+		}
+	})
+	b := make([]byte, 0, len(s))
+	for _, r := range s {
+		c, ok := winAnsiRev[r]
+		if !ok {
+			c = '?'
+		}
+		b = append(b, c)
+	}
+	return b
+}
+
+func (f *Font) stdWidth(c byte) float64 {
+	name := encoding("WinAnsi")[c]
+	if name == "" {
+		name = "bullet"
+	}
+	w, _ := standardWidth(string(f.std), name)
+	return w
+}
+
+// Glyph is one positioned glyph of shaped text, as font/shape produces
+// (see ShapedGlyphs).
+type Glyph struct {
+	ID sfnt.GlyphID
+	// XAdvance moves the pen after the glyph; XOffset and YOffset place
+	// the glyph relative to the pen (y up). All in font units.
+	XAdvance, XOffset, YOffset float64
+	// Text is the text this glyph stands for, for copying and searching;
+	// "" for glyphs after the first in a cluster.
+	Text string
+}
+
+// ShapedGlyphs converts the output of font/shape.ShapeString for text
+// into Glyphs, attaching each cluster's text to its first glyph.
+func ShapedGlyphs(text string, gs []shape.Glyph) []Glyph {
+	starts := map[int]bool{}
+	for _, g := range gs {
+		starts[g.Cluster] = true
+	}
+	var sorted []int
+	for s := range starts {
+		sorted = append(sorted, s)
+	}
+	sort.Ints(sorted)
+	end := func(c int) int {
+		i := sort.SearchInts(sorted, c+1)
+		if i < len(sorted) {
+			return sorted[i]
+		}
+		return len(text)
+	}
+	seen := map[int]bool{}
+	out := make([]Glyph, len(gs))
+	for i, g := range gs {
+		out[i] = Glyph{ID: g.ID, XAdvance: float64(g.XAdvance), XOffset: float64(g.XOffset), YOffset: float64(g.YOffset)}
+		if !seen[g.Cluster] && g.Cluster >= 0 && g.Cluster <= len(text) {
+			seen[g.Cluster] = true
+			out[i].Text = text[g.Cluster:end(g.Cluster)]
+		}
+	}
+	return out
+}
+
+// simpleGlyphs maps text to glyphs through the font's cmap, with pair
+// kerning: no shaping, which is enough for Latin, Greek and Cyrillic
+// text and most symbols.
+func (f *Font) simpleGlyphs(s string) []Glyph {
+	var out []Glyph
+	for _, r := range s {
+		id := f.sf.GlyphIndex(r)
+		adv, _ := f.sf.GlyphAdvance(id)
+		if n := len(out); n > 0 {
+			out[n-1].XAdvance += float64(f.sf.Kern(out[n-1].ID, id))
+		}
+		out = append(out, Glyph{ID: id, XAdvance: float64(adv), Text: string(r)})
+	}
+	return out
+}
+
+// Text draws s with its baseline starting at (x, y) and returns the
+// advance width in points. Embedded fonts map characters through their
+// cmap with kerning; for scripts that need shaping, use Glyphs with
+// font/shape. Standard fonts draw characters outside Windows-1252 as "?".
+func (c *Canvas) Text(f *Font, size, x, y float64, s string) float64 {
+	if f == nil || f.w != c.w {
+		return 0
+	}
+	if f.std != "" {
+		b := winAnsiBytes(s)
+		for _, ch := range b {
+			f.text[uint16(ch)] = ""
+		}
+		c.useFont(f)
+		c.op("BT " + Format(f.resName()) + " " + num(size) + " Tf 1 0 0 -1 " + fnums(x, y) + " Tm " + Format(String(b)) + " Tj ET")
+		return f.Width(s, size)
+	}
+	return c.Glyphs(f, size, x, y, f.simpleGlyphs(s))
+}
+
+func (f *Font) resName() Name { return Name("F" + strconv.Itoa(f.index)) }
+
+func (c *Canvas) useFont(f *Font) { c.fontRes[f.resName()] = f.ref }
+
+// code returns the character code for a glyph, recording it as used.
+func (f *Font) code(g Glyph) uint16 {
+	if g.ID == 0 && g.Text != "" {
+		code, ok := f.missing[g.Text]
+		if !ok {
+			if len(f.order) >= 0xFFFF {
+				return 0
+			}
+			code = uint16(len(f.order))
+			f.order = append(f.order, 0)
+			if f.missing == nil {
+				f.missing = map[string]uint16{}
+			}
+			f.missing[g.Text] = code
+			f.text[code] = g.Text
+		}
+		return code
+	}
+	code, ok := f.codeOf[g.ID]
+	if !ok {
+		if len(f.order) > 0xFFFF || int(g.ID) >= f.sf.NumGlyphs() {
+			return 0
+		}
+		code = uint16(len(f.order))
+		f.order = append(f.order, g.ID)
+		f.codeOf[g.ID] = code
+	}
+	if g.Text != "" {
+		if _, ok := f.text[code]; !ok {
+			f.text[code] = g.Text
+		}
+	} else if _, ok := f.text[code]; !ok {
+		f.text[code] = ""
+	}
+	return code
+}
+
+// Glyphs draws positioned glyphs of an embedded font with the pen
+// starting at (x, y) on the baseline, and returns the advance width in
+// points.
+func (c *Canvas) Glyphs(f *Font, size, x, y float64, glyphs []Glyph) float64 {
+	if f == nil || f.w != c.w || f.sf == nil {
+		return 0
+	}
+	c.useFont(f)
+	upm := f.unitsPerEm()
+	var b strings.Builder
+	b.WriteString("BT " + Format(f.resName()) + " " + num(size) + " Tf 1 0 0 -1 " + fnums(x, y) + " Tm [")
+	rise := 0.0
+	var pendingAdj float64 // TJ adjustment in 1/1000 em before the next glyph
+	total := 0.0
+	flushAdj := func() {
+		if a := math1000(pendingAdj); a != 0 {
+			b.WriteString(" " + num(a) + " ")
+		}
+		pendingAdj = 0
+	}
+	for _, g := range glyphs {
+		code := f.code(g)
+		if r := g.YOffset * size / upm; r != rise {
+			flushAdj()
+			b.WriteString("] TJ " + num(r) + " Ts [")
+			rise = r
+		}
+		pendingAdj -= g.XOffset * f.scale
+		flushAdj()
+		fmt.Fprintf(&b, "<%04X>", code)
+		adv, _ := f.sf.GlyphAdvance(g.ID)
+		// PDF advances by the glyph's width; correct to XAdvance and
+		// undo the offset.
+		pendingAdj += (float64(adv) - g.XAdvance + g.XOffset) * f.scale
+		total += g.XAdvance
+	}
+	b.WriteString("] TJ")
+	if rise != 0 {
+		b.WriteString(" 0 Ts")
+	}
+	b.WriteString(" ET")
+	c.op(b.String())
+	return total * size / upm
+}
+
+func math1000(v float64) float64 {
+	r := float64(int64(v*100+copysign(0.5, v))) / 100
+	if r > -0.005 && r < 0.005 {
+		return 0
+	}
+	return r
+}
+
+func copysign(a, b float64) float64 {
+	if b < 0 {
+		return -a
+	}
+	return a
+}
+
+// write writes the font objects (at Close, once all glyphs are known).
+func (f *Font) write(w *Writer) error {
+	if f.std != "" {
+		w.writeObject(f.ref, Dict{"Type": Name("Font"), "Subtype": Name("Type1"), "BaseFont": Name(f.std), "Encoding": Name("WinAnsiEncoding")})
+		return nil
+	}
+	codes := make([]uint16, len(f.order))
+	for i := range codes {
+		codes[i] = uint16(i)
+	}
+	glyphOf := func(code uint16) sfnt.GlyphID { return f.order[code] }
+	sub, _, err := f.sf.SubsetRenumbered(f.order)
+	if err != nil {
+		return fmt.Errorf("pdf: subsetting font %s: %w", f.psName, err)
+	}
+	h := md5.Sum([]byte(fmt.Sprint(f.psName, f.order)))
+	var tag [6]byte
+	for i := range tag {
+		tag[i] = 'A' + h[i]%26
+	}
+	base := Name(string(tag[:]) + "+" + f.psName)
+
+	fileRef := w.alloc()
+	desc := Dict{}
+	if f.sf.IsCFF() {
+		w.writeStream(fileRef, Dict{"Subtype": Name("OpenType")}, sub, true)
+		desc["FontFile3"] = fileRef
+	} else {
+		w.writeStream(fileRef, Dict{"Length1": len(sub)}, sub, true)
+		desc["FontFile2"] = fileRef
+	}
+	m := f.sf.Metrics()
+	st := f.sf.Style()
+	flags := 4 // symbolic: glyphs outside the standard Latin set
+	if st.FixedPitch {
+		flags |= 1
+	}
+	if st.Italic {
+		flags |= 64
+	}
+	capH := m.CapHeight
+	if capH == 0 {
+		capH = m.Ascent * 7 / 10
+	}
+	sc := func(v int) float64 { return float64(int(float64(v)*f.scale + 0.5*sign(v))) }
+	desc["Type"] = Name("FontDescriptor")
+	desc["FontName"] = base
+	desc["Flags"] = flags
+	desc["FontBBox"] = Array{sc(m.Bounds[0]), sc(m.Bounds[1]), sc(m.Bounds[2]), sc(m.Bounds[3])}
+	desc["ItalicAngle"] = st.ItalicAngle
+	desc["Ascent"] = sc(m.Ascent)
+	desc["Descent"] = sc(m.Descent)
+	desc["CapHeight"] = sc(capH)
+	desc["StemV"] = 10 + 220*(st.Weight-50)/900
+	descRef := w.alloc()
+	w.writeObject(descRef, desc)
+
+	// Widths, grouped into runs of consecutive codes.
+	var wArr Array
+	for i := 0; i < len(codes); {
+		j := i
+		var ws Array
+		for j < len(codes) && (j == i || codes[j] == codes[j-1]+1) {
+			adv, _ := f.sf.GlyphAdvance(glyphOf(codes[j]))
+			ws = append(ws, float64(int(float64(adv)*f.scale+0.5)))
+			j++
+		}
+		wArr = append(wArr, int(codes[i]), ws)
+		i = j
+	}
+	cidFont := Dict{
+		"Type":           Name("Font"),
+		"BaseFont":       base,
+		"CIDSystemInfo":  Dict{"Registry": String("Adobe"), "Ordering": String("Identity"), "Supplement": 0},
+		"FontDescriptor": descRef,
+		"W":              wArr,
+	}
+	if f.sf.IsCFF() {
+		cidFont["Subtype"] = Name("CIDFontType0")
+	} else {
+		cidFont["Subtype"] = Name("CIDFontType2")
+		cidFont["CIDToGIDMap"] = Name("Identity")
+
+	}
+	cidRef := w.alloc()
+	w.writeObject(cidRef, cidFont)
+	tuRef := w.alloc()
+	w.writeStream(tuRef, nil, toUnicodeCMap(codes, f.text), true)
+	w.writeObject(f.ref, Dict{
+		"Type": Name("Font"), "Subtype": Name("Type0"), "BaseFont": base,
+		"Encoding": Name("Identity-H"), "DescendantFonts": Array{cidRef}, "ToUnicode": tuRef,
+	})
+	return nil
+}
+
+func sign(v int) float64 {
+	if v < 0 {
+		return -1
+	}
+	return 1
+}
+
+// toUnicodeCMap writes a ToUnicode CMap for two-byte codes.
+func toUnicodeCMap(codes []uint16, text map[uint16]string) []byte {
+	var b bytes.Buffer
+	b.WriteString("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n" +
+		"/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n" +
+		"/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n" +
+		"1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n")
+	var entries []string
+	for _, c := range codes {
+		t := text[c]
+		if t == "" || !utf8.ValidString(t) {
+			continue
+		}
+		var hex strings.Builder
+		for _, u := range utf16.Encode([]rune(t)) {
+			fmt.Fprintf(&hex, "%04X", u)
+		}
+		entries = append(entries, fmt.Sprintf("<%04X> <%s>", c, hex.String()))
+	}
+	for len(entries) > 0 {
+		n := min(100, len(entries))
+		fmt.Fprintf(&b, "%d beginbfchar\n%s\nendbfchar\n", n, strings.Join(entries[:n], "\n"))
+		entries = entries[n:]
+	}
+	b.WriteString("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n")
+	return b.Bytes()
+}

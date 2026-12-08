@@ -227,7 +227,7 @@ func ParseKey(name string) (Key, bool) {
 				return KeyKPMultiply, true
 			case "divide", "div", "slash":
 				return KeyKPDivide, true
-			case "decimal", "period", "dot", "comma":
+			case "decimal", "period", "dot":
 				return KeyKPDecimal, true
 			case "equal", "equals":
 				return KeyKPEqual, true

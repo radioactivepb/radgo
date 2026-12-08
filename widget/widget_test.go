@@ -198,3 +198,37 @@ func TestFollowSystemAndDialogs(t *testing.T) {
 		t.Errorf("OnEvent got %v", other)
 	}
 }
+
+// tallBox wants up to want pixels of height, whatever it is offered.
+type tallBox struct {
+	Base
+	want float64
+}
+
+func (b *tallBox) Measure(c Constraints) Size { return c.Clamp(Size{W: 10, H: b.want}) }
+
+func TestFlexGrowFitsSiblings(t *testing.T) {
+	// A growing child with more content than fits (a long note in a
+	// scroll view) must leave room for its fixed siblings.
+	top := WithSize(&Spacer{}, 10, 30)
+	big := &tallBox{want: 1000}
+	big.Grow = 1
+	bottom := WithSize(&Spacer{}, 10, 20)
+	col := Column(top, big, bottom).WithGap(0)
+	r, _ := newTestRoot(t, 100, 200, col)
+	_ = r
+	if got := big.Rect(); got.Y != 30 || got.H != 150 {
+		t.Errorf("growing child %+v, want y 30 h 150", got)
+	}
+	if got := bottom.WidgetBase().Rect(); got.Y != 180 {
+		t.Errorf("bottom child at y %v, want 180", got.Y)
+	}
+	// Two growing children split what is left by Grow.
+	big2 := &tallBox{want: 1000}
+	big2.Grow = 3
+	col.SetChildren(top, big, big2, bottom)
+	r.Layout()
+	if h1, h2 := big.Rect().H, big2.Rect().H; h1 != 37.5 || h2 != 112.5 {
+		t.Errorf("growing children %v and %v, want 37.5 and 112.5", h1, h2)
+	}
+}

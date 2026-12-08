@@ -159,17 +159,39 @@ func (f *Flex) layout(vis []Widget, innerMain, innerCross float64) ([]Size, floa
 	gap := f.gap() * float64(max(0, len(vis)-1))
 	sizes := f.sizes[:0]
 	total, grow, shrink := gap, 0.0, 0.0
+	bounded := innerMain < Inf
+	// Fixed children first; growing ones, when the space is bounded, are
+	// then measured against their share of what the fixed ones leave, so
+	// a growing child with a lot of content (a long note) cannot push its
+	// siblings out of the container.
 	for _, c := range vis {
 		b := c.WidgetBase()
-		cons := f.childConstraints(b, Inf, innerCross, false)
-		if b.Grow > 0 && innerMain < Inf {
-			cons = f.childConstraints(b, innerMain, innerCross, false)
+		grow += b.Grow
+		if bounded && b.Grow > 0 {
+			sizes = append(sizes, Size{})
+			continue
 		}
-		s := MeasureChild(c, cons)
+		s := MeasureChild(c, f.childConstraints(b, Inf, innerCross, false))
 		sizes = append(sizes, s)
 		total += f.main(s) + marginMain(f, b)
-		grow += b.Grow
-		shrink += b.Shrink * f.main(s)
+	}
+	if bounded && grow > 0 {
+		left := max(0, innerMain-total)
+		for i, c := range vis {
+			b := c.WidgetBase()
+			if b.Grow <= 0 {
+				continue
+			}
+			share := left * b.Grow / grow
+			sizes[i] = MeasureChild(c, f.childConstraints(b, share, innerCross, false))
+		}
+		total = gap
+		for i, c := range vis {
+			total += f.main(sizes[i]) + marginMain(f, c.WidgetBase())
+		}
+	}
+	for i, c := range vis {
+		shrink += c.WidgetBase().Shrink * f.main(sizes[i])
 	}
 	if innerMain < Inf {
 		free := innerMain - total

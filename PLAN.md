@@ -329,8 +329,8 @@ Widgets (cloud thread), in order:
   `Icon` type, `NewIconButton`, `Toolbar`, `StatusBar`, `SearchField`,
   `Root.ShowToast`, `Expander`, `IconView`, `MenuItem.Icon`,
   `Layer.Place` and `Layer.Overlay`.
-- [ ] A small real app on radui-go and radlib-go: `apps/notes`, the
-  Markdown notes app. First version done (tree, search, editor and live
+- [x] A small real app on radui-go and radlib-go: `apps/notes`, the
+  Markdown notes app (wrapped up 2026-12-08). First version done (tree, search, editor and live
   preview, autosave, trash with undo, file watching, TOML settings,
   single instance, tray, notifications, `.app` bundle via
   `apps/notes/pack`), then tabs, fts search, a shortcuts dialog and
@@ -338,8 +338,9 @@ Widgets (cloud thread), in order:
   text/highlight and its bundled grammars), PDF export (widget/pdfexport
   on doc/pdf's writer) and spell checking (widget/spellcheck over
   text/spell, layered with highlighting by CombineStylers; syntax
-  HasScope tells it to skip code and links). Next: AppImage/Flatpak when
-  radlib-go has them. radlib
+  HasScope tells it to skip code and links), then AppImages and a
+  Flatpak manifest from apps/notes/pack (radlib app/pack) and README
+  screenshots drawn by its tests. radlib
   text/buffer is not used by TextArea: laying text out a paragraph at a
   time made typing in an 88 KB note 178 ms to 7.6 ms with plain string
   storage, and the string API (OnChange, Text) would copy the buffer out
@@ -356,9 +357,34 @@ Widgets (cloud thread), in order:
   Root.OnThemeChange, gfx/pdfcanvas, widget/pdfexport, Root.PaintContent,
   text.GlyphDrawer, gfx.Path.Walk/Clone, RichText.Links/LineBreaks,
   ScrollView leaving Ctrl+Page Down to the app, Tree.RowLabel (Tree.Label
-  hid Base.Label; deprecated) with Base.SetLabel. Open snag: on macOS
-  sys/tray needs tray.Poll called from widget.Run (not wired yet, for the
-  Mac thread).
+  hid Base.Label; deprecated) with Base.SetLabel, CombineStylers,
+  TextResetter, EditMenu, widget/spellcheck, syntax ScopesAt/HasScope,
+  Flex measuring growing children against what fixed siblings leave (a
+  long note pushed the status bar off-screen), text.Face.TabWidth, and
+  in radlib app/pack no empty screenshots/releases tags.
+
+### Notes app: known snags
+
+- Never run on macOS (test Mac offline): the .app is built but untested,
+  and sys/tray needs tray.Poll called from widget.Run (Mac thread item
+  0 below).
+- The Flatpak has not been built for real: the cloud sandbox cannot
+  reach dl.flathub.org. The manifest parses (flatpak-builder
+  --show-manifest), and its desktop entry and metainfo validate. Inside
+  Flatpak, spelling dictionaries come from the runtime (likely only
+  en_US). The x86_64 AppImage runs (FUSE mount and extract-and-run,
+  under headless Weston); the aarch64 one is built, not run.
+- Tabs after other text advance by TabWidth spaces instead of snapping
+  to tab stops; leading tabs (indentation) line up.
+- `[[Wiki links]]` are not Markdown and show as typed; footnote
+  references are small text on the baseline (no superscript yet); raw
+  HTML shows as code.
+- Search snippets run a heading into the next paragraph (fts.Snippet
+  joins lines with spaces).
+- The editor context menu (spelling fixes, Cut/Copy/Paste) is tested
+  offscreen only; right-click in a real Wayland session not checked.
+- Not built (niche for now): WebSocket sync, image paste, link
+  autocompletion, :shortcode: emoji.
 - [ ] GPU renderer behind `gfx.Canvas` (after the app).
 
 radlib-go plans to move gfx's rasterizer core into a radlib package

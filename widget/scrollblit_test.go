@@ -28,7 +28,7 @@ func TestScrollBlit(t *testing.T) {
 		{2, true, 2, 1}, {3, true, 1.5, -1},
 	} {
 		t.Run(fmt.Sprintf("%d buffers keep %v scale %v", tc.buffers, tc.keep, tc.scale), func(t *testing.T) {
-			ah := newAgedHost(720, 300, tc.buffers)
+			ah := newAgedHost(720, 350, tc.buffers)
 			ah.scale = tc.scale
 			var host Host = ah
 			if tc.keep {
@@ -89,7 +89,10 @@ func TestScrollBlit(t *testing.T) {
 					small++
 				}
 			}
-			if tc.copies == 1 && small < 8 {
+			// Scroll 2 repaints the whole scroll view (moved past the
+			// damage margin), 6 the whole list (selection, then scroll),
+			// and 4 scrolls two views at once; the rest must copy.
+			if tc.copies == 1 && small < 7 {
 				t.Errorf("only %d of 10 scrolls painted less than half the list", small)
 			}
 			if tc.copies == 0 && small > 0 {

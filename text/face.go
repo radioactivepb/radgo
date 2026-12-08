@@ -18,6 +18,10 @@ import (
 type Face struct {
 	Fonts []*Font
 	Size  float64 // em size in logical pixels
+	// TabWidth is how wide a tab is, in spaces; 0 means 4. A tab
+	// advances by that much, so tabs at the start of a line (indentation)
+	// line up; tabs after other text do not snap to tab stops.
+	TabWidth float64
 }
 
 // NewFace returns a face of the given em size using fonts in fallback
@@ -145,6 +149,13 @@ func (f *Face) itemize(s string, start, end int, items []item) []item {
 	return items
 }
 
+func (f *Face) tabWidth() float64 {
+	if f.TabWidth > 0 {
+		return f.TabWidth
+	}
+	return 4
+}
+
 // shape shapes s[start:end], appending glyphs to buf.
 func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
 	if cap(buf) < end-start {
@@ -185,11 +196,15 @@ func (f *Face) shape(s string, start, end int, rtl bool, buf []Glyph) Run {
 		k := f.Size / it.font.upem
 		for _, g := range shape.Shape(it.font.shapeFont(), runes, &opt) {
 			dx := float64(g.XOffset) * k
+			adv := float64(g.XAdvance) * k
+			if s[offs[g.Cluster]] == '\t' {
+				adv *= f.tabWidth() // shaped as a space
+			}
 			run.Glyphs = append(run.Glyphs, Glyph{
 				Font: it.font, ID: g.ID, X: x + dx, Y: -float64(g.YOffset) * k,
-				Advance: float64(g.XAdvance) * k, Cluster: offs[g.Cluster], r: runes[g.Cluster], dx: dx,
+				Advance: adv, Cluster: offs[g.Cluster], r: runes[g.Cluster], dx: dx,
 			})
-			x += float64(g.XAdvance) * k
+			x += adv
 		}
 	}
 	run.Advance = x

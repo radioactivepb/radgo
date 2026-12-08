@@ -90,3 +90,23 @@ func TestTruncateLong(t *testing.T) {
 		t.Errorf("short text became %q", l.Text)
 	}
 }
+
+func TestTabWidth(t *testing.T) {
+	dv, _ := testFonts(t)
+	f := NewFace(14, dv)
+	near := func(a, b float64) bool { return a-b < 0.01 && b-a < 0.01 }
+	if a, b := f.Advance("\tx"), f.Advance("    x"); !near(a, b) {
+		t.Errorf("tab + x is %v wide, four spaces + x %v", a, b)
+	}
+	f.TabWidth = 8
+	if a, b := f.Advance("\t\tx"), f.Advance(strings.Repeat(" ", 16)+"x"); !near(a, b) {
+		t.Errorf("two 8-space tabs + x is %v wide, 16 spaces + x %v", a, b)
+	}
+	// The tab is still one cluster: caret positions skip over it.
+	l := f.Layout("\tx", Options{})
+	x0, _, _ := l.Caret(0)
+	x1, _, _ := l.Caret(1)
+	if !near(x1-x0, f.Advance("        ")) {
+		t.Errorf("caret after the tab at %v, want %v", x1-x0, f.Advance("        "))
+	}
+}

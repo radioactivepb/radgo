@@ -1,20 +1,24 @@
 package main
 
 import (
+	"strings"
 	"sync"
 
+	"git.radon.win/radon/radlib-go/doc/markdown"
 	"git.radon.win/radon/radlib-go/text/fts"
 )
 
 // Index is the notes' full-text index: radlib-go's text/fts over each
-// note's title and body, plus the text itself for result snippets.
+// note's title and body, plus the body's text for result snippets. The
+// body is indexed as plain text (Markdown syntax removed), so snippets
+// read like the preview and searches do not match link targets.
 // Searches understand phrases ("brown fox"), OR, -word, prefixes
 // (app*), typos (aple~) and title:word, ignore case and accents, and
 // treat the word being typed as a prefix.
 type Index struct {
 	mu   sync.Mutex
 	fts  *fts.Index
-	docs map[string]string // rel → text
+	docs map[string]string // rel → plain text
 }
 
 // Hit is one search result.
@@ -32,12 +36,19 @@ const titleWeight = 4
 // NewIndex returns an empty index.
 func NewIndex() *Index { return &Index{fts: fts.New(nil), docs: map[string]string{}} }
 
-// Set adds or replaces a note.
+// Set adds or replaces a note, given its Markdown.
 func (x *Index) Set(rel, text string) {
+	text = plainText(text)
 	x.mu.Lock()
 	x.docs[rel] = text
 	x.mu.Unlock()
 	x.fts.Add(rel, fts.Field{Name: "title", Text: Title(rel)}, fts.Field{Name: "body", Text: text})
+}
+
+// plainText returns the text of a Markdown note without its syntax: one
+// line per block, table cells separated by spaces.
+func plainText(md string) string {
+	return strings.ReplaceAll(markdown.Parse([]byte(md), &markdown.GFM).Text(), "\t", " ")
 }
 
 // Remove drops a note.

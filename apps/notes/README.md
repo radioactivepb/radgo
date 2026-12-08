@@ -3,10 +3,12 @@
 A Markdown notes app built on radui-go and radlib-go, to use both
 libraries the way a real app does. Pure Go, no cgo.
 
+![Notes in the light theme: notes tree, editor with Markdown highlighting and a spelling mark, live preview](docs/notes-light.png)
+
 ```sh
 go run ./apps/notes                 # notes in Documents/Notes
 go run ./apps/notes -dir ~/notes    # another folder
-go run ./apps/notes/pack -out dist  # Notes.app (universal) and Linux files
+go run ./apps/notes/pack -out dist  # Notes.app, AppImages, Flatpak manifest
 ```
 
 - Notes are plain `.md` files in a folder; subfolders group them. Other
@@ -44,11 +46,42 @@ go run ./apps/notes/pack -out dist  # Notes.app (universal) and Linux files
   view, sidebar, scroll sync, highlighting, spelling and its language,
   autosave delay, tray).
 - One instance per user (a second launch opens its files in the first),
-  a tray icon, desktop notifications, a macOS `.app` bundle.
+  a tray icon, desktop notifications; a macOS `.app`, AppImages and a
+  Flatpak (see Packages).
+
+| Dark theme | Full-text search |
+|---|---|
+| ![Dark theme](docs/notes-dark.png) | ![Search results with snippets](docs/notes-search.png) |
+
+The screenshots are drawn by the app's own tests:
+`RADUI_SNAP=docs go test -run ReadmeShots` in this folder.
+
+## Packages
+
+`go run ./apps/notes/pack -version 0.1.0 -out dist` builds every
+format from any OS, with radlib-go `app/pack`:
+
+| File | What |
+|---|---|
+| `Notes.app` | Universal macOS bundle (arm64 + amd64), icon, Markdown document type |
+| `Notes-0.1.0-x86_64.AppImage`, `-aarch64.AppImage` | Single-file Linux apps for any distribution: `chmod +x` and run |
+| `flatpak/win.radon.Notes.json` | flatpak-builder manifest for the prebuilt program (Freedesktop 25.08 runtime; Documents folder, Wayland, tray) |
+| `notes-linux-amd64`, `notes-linux-arm64` | The bare programs |
+
+The AppImage runtime is downloaded once from
+[AppImage/type2-runtime](https://github.com/AppImage/type2-runtime)
+into the cache folder; `-runtime-dir` points at local copies instead.
+Build and install the Flatpak with:
+
+```sh
+flatpak-builder --user --install --force-clean build dist/flatpak/win.radon.Notes.json
+flatpak run win.radon.Notes
+```
 
 Libraries used: `radui-go/widget`, `widget/pdfexport`, `widget/syntax` and `widget/spellcheck` (MarkdownView, TabBar, Tree, SearchField,
 Toolbar, StatusBar, toasts, dialogs), `radlib-go/doc/markdown`,
 `text/fts`, `text/highlight` (with its grammars and themes), `text/spell`, `intl/locale`, `doc/pdf`, `encoding/toml`, `sys/fswatch`, `sys/dirs`, `app/instance`, `sys/tray`,
 `sys/notify`, `sys/portal`, `app/pack`, `image/webp`.
 
-Planned as radlib-go lands them: AppImage and Flatpak packaging.
+What is still rough is listed in radui-go's PLAN.md under "Notes app:
+known snags".

@@ -129,6 +129,15 @@ func TestSearch(t *testing.T) {
 	if hits := x.Search("milk -bread", 0); len(hits) != 1 || hits[0].Path != "work/Plan.md" {
 		t.Fatalf("exclude: %v", hits)
 	}
+	// Markdown syntax is not indexed: snippets read like the preview and
+	// link targets do not match.
+	x.Set("Trip.md", "# Trip\n\nFour days in **Lisbon**. See [the guide](https://zzexample.com).\n\n| a | b |\n|---|---|\n| tram | 28 |\n")
+	if hits := x.Search("lisbon", 0); len(hits) != 1 || hits[0].Snippet != "Trip Four days in Lisbon. See the guide. a b tram 28" {
+		t.Errorf("markdown snippet: %+v", hits)
+	}
+	if hits := x.Search("zzexample", 0); len(hits) != 0 {
+		t.Errorf("link target matched: %v", hits)
+	}
 	x.Remove("Diary.md")
 	if x.Search("fox", 0) != nil {
 		t.Error("removed note still found")
@@ -160,7 +169,7 @@ func TestSettings(t *testing.T) {
 // host is an offscreen window for the app tests.
 type host struct{ fb *gfx.Surface }
 
-func (h *host) Size() (int, int)          { return 1000, 640 }
+func (h *host) Size() (int, int)          { return h.fb.W, h.fb.H }
 func (h *host) Scale() float64            { return 1 }
 func (h *host) Framebuffer() *gfx.Surface { return h.fb }
 func (h *host) Present() error            { return nil }

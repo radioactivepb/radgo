@@ -785,12 +785,32 @@ Open:
   second glyph's XPlacement, and ignores the MS kern override bit. CFF
   arithmetic operators are run (HarfBuzz rejects them). A composite's
   point-matching index ignores phantom points. charsetLookup is linear.
-- sysfont: no cache (radui's Catalog scans once). Windows junctions are
-  ModeIrregular and skipped; fonts only in the Windows registry
+- sysfont: no cache (radui's Catalog scans once). Fonts only in the Windows registry
   (per-user installs outside %LOCALAPPDATA%\Microsoft\Windows\Fonts) are
   not found, nor macOS fonts downloaded on demand (under
   /System/Library/AssetsV2). Not run on macOS or Windows here (vet only);
   TestScanLinks builds for linux and darwin.
+
+Independent review of the branch (2026-12-08 5:45 PM CST), fixed:
+- Medium, c718dbe: the u16/u24/u32 accessors of sfnt, shape and color
+  checked off+n > len, which wraps for off near the int maximum; on 386 a
+  cmap 14 count of 390451570 made u24 panic (on main too). Now
+  off > len-n; shape also bounds the cmap 14 counts by the table length.
+- Low, bb36280: Go 1.23+ reports Windows junctions, OneDrive placeholders
+  and other reparse points as ModeIrregular, which Scan skipped. It now
+  follows them and refuses only FIFOs, devices and sockets.
+- Low, 2de4c6e and 298c564: fonts and directories open with O_NONBLOCK on
+  Unix (a FIFO swapped in after the mode check no longer blocks), and
+  Scan reads at most 100,000 directory entries per root (a font directory
+  linked to / ends).
+- 91c8eea: font/color's hostile tests failed on wall clock under -race
+  (TestLayerBomb 2.5 s against 2 s); the bound is the call count, the
+  clock is now a 60 s hang guard.
+Not changed: the review asked that a glyph without an hmtx left side
+bearing not be shifted to xMin 0. HarfBuzz (hmtx accelerator gives 0,
+Glyph::get_points shifts by lsb - xMin) and FreeType (system libfreetype,
+FT_LOAD_NO_SCALE) both place it at xMin 0, as sfnt does; c448ab4 adds a
+test with those reference values.
 
 ## Reviewer notes: v0.3.4 security merge (2026-12-08 4:49 PM CST)
 

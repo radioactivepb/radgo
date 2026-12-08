@@ -1,0 +1,136 @@
+package jwt
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/auth/jose"
+)
+
+// RFC 7519 section 3.1, signed with the RFC 7515 appendix A.1 key.
+func TestRFC7519Example(t *testing.T) {
+	key, err := jose.ParseKey([]byte(`{"kty":"oct","k":"AyM1SysPpbyDfgZld3umj1qzKObwVMkoqQ-EstJQLr_T-1qS0gZH75aKtMN3Yj0iPS4hcgUuTwjAzZr1Z9CAow"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := "eyJ0eXAiOiJKV1QiLA0KICJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ.dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+	var c struct {
+		Claims
+		Root bool `json:"http://example.com/is_root"`
+	}
+	p := &Parser{Algorithms: []string{jose.HS256}, Key: key, Issuer: "joe", Type: "JWT",
+		Now: func() time.Time { return time.Unix(1300819379, 0) }}
+	tk, err := p.Parse(tok, &c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Root || c.Issuer != "joe" || c.ExpiresAt.Unix() != 1300819380 || tk.Header.Type != "JWT" {
+		t.Fatalf("%+v", c)
+	}
+	p.Now = func() time.Time { return time.Unix(1300819380, 0) }
+	if _, err := p.Parse(tok, nil); !errors.Is(err, ErrExpired) {
+		t.Fatalf("got %v", err)
+	}
+	p.Leeway = time.Minute
+	if _, err := p.Parse(tok, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClaims(t *testing.T) {
+	priv, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	now := time.Unix(1_800_000_000, 0)
+	c := Claims{Issuer: "https://issuer.example", Subject: "u1", Audience: Audience{"app"},
+		ExpiresAt: NewNumericDate(now.Add(time.Hour)), NotBefore: NewNumericDate(now), IssuedAt: NewNumericDate(now), ID: "j1"}
+	tok, err := Sign(c, jose.ES256, priv, &SignOptions{Type: "at+jwt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(tok, `"aud":[`) {
+		t.Fatal("single audience as array")
+	}
+	base := func() *Parser {
+		return &Parser{Algorithms: []string{jose.ES256}, Key: &priv.PublicKey, Issuer: "https://issuer.example",
+			Audience: "app", Subject: "u1", Type: "application/at+jwt", RequireExpiry: true, MaxAge: 2 * time.Hour,
+			Now: func() time.Time { return now.Add(time.Minute) }}
+	}
+	if _, err := base().Parse(tok, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		mod  func(*Parser)
+		want error
+	}{
+		{func(p *Parser) { p.Issuer = "other" }, ErrIssuer},
+		{func(p *Parser) { p.Audience = "other" }, ErrAudience},
+		{func(p *Parser) { p.Subject = "u2" }, ErrSubject},
+		{func(p *Parser) { p.Type = "JWT" }, ErrType},
+		{func(p *Parser) { p.Now = func() time.Time { return now.Add(-time.Second) } }, ErrNotYetValid},
+		{func(p *Parser) { p.Now = func() time.Time { return now.Add(2 * time.Hour) } }, ErrExpired},
+		{func(p *Parser) { p.MaxAge = time.Second }, ErrTooOld},
+		{func(p *Parser) { p.Required = []string{"nonce"} }, ErrMissingClaim},
+	} {
+		p := base()
+		tc.mod(p)
+		if _, err := p.Parse(tok, nil); !errors.Is(err, tc.want) {
+			t.Errorf("got %v, want %v", err, tc.want)
+		}
+	}
+	// iat in the future.
+	f, _ := Sign(Claims{IssuedAt: NewNumericDate(now.Add(time.Hour))}, jose.ES256, priv, nil)
+	if _, err := (&Parser{Algorithms: []string{jose.ES256}, Key: priv, Now: func() time.Time { return now }}).Parse(f, nil); !errors.Is(err, ErrIssuedInFuture) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestNested(t *testing.T) {
+	sig, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	enc, _ := rsa.GenerateKey(rand.Reader, 2048)
+	tok, err := SignAndEncrypt(map[string]any{"sub": "nested"}, jose.ES256, sig, nil,
+		EncryptOptions{Algorithm: jose.RSA_OAEP_256, Encryption: jose.A256GCM, Key: &enc.PublicKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Parser{Algorithms: []string{jose.ES256}, Key: &sig.PublicKey, DecryptionKey: enc, KeyAlgorithms: []string{jose.RSA_OAEP_256}}
+	tk, err := p.Parse(tok, nil)
+	if err != nil || tk.Claims.Subject != "nested" || tk.EncryptionHeader.ContentType != "JWT" {
+		t.Fatal(tk, err)
+	}
+	// Encrypted-only claims need an explicit opt-in.
+	eo, _ := jose.EncryptCompact([]byte(`{"sub":"x"}`), jose.RSA_OAEP_256, jose.A256GCM, &enc.PublicKey, nil)
+	if _, err := p.Parse(eo, nil); err == nil {
+		t.Fatal("unsigned encrypted token accepted")
+	}
+	p.AllowEncryptedOnly = true
+	if _, err := p.Parse(eo, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMalformed(t *testing.T) {
+	k := make([]byte, 32)
+	p := &Parser{Algorithms: []string{jose.HS256}, Key: k}
+	dup, _ := jose.SignCompact([]byte(`{"sub":"a","sub":"b"}`), jose.HS256, k, nil)
+	arr, _ := jose.SignCompact([]byte(`[1]`), jose.HS256, k, nil)
+	str, _ := jose.SignCompact([]byte(`{"exp":"1"}`), jose.HS256, k, nil)
+	aud, _ := jose.SignCompact([]byte(`{"aud":["a","b"],"exp":1.5e10}`), jose.HS256, k, nil)
+	for _, tok := range []string{dup, arr, str, "a.b", "", "a.b.c.d"} {
+		if _, err := p.Parse(tok, nil); err == nil {
+			t.Errorf("accepted %q", tok)
+		}
+	}
+	tk, err := p.Parse(aud, nil)
+	if err != nil || !tk.Claims.Audience.Contains("b") {
+		t.Fatal(err)
+	}
+	h, err := ParseUnverified(aud, nil)
+	if err != nil || h.Algorithm != jose.HS256 {
+		t.Fatal(err)
+	}
+}

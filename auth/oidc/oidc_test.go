@@ -1,0 +1,225 @@
+package oidc
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/auth/jose"
+	"git.radon.win/radon/radlib-go/auth/oauth2"
+)
+
+// OpenID Connect Core 1.0 appendix A.3 and A.4.
+func TestHalfHashSpec(t *testing.T) {
+	if h, _ := HalfHash("RS256", "jHkWEdUXMU1BwAsC4vtUsZwnNvTIxEl0z9K3vx5KF0Y"); h != "77QmUPtjPfzWtF2AnpK9RQ" {
+		t.Fatal(h)
+	}
+	if h, _ := HalfHash("RS256", "Qcb0Orv1zh30vL1MPRsbm-diHiMwcLyZvn1arpZv-Jxf_11jnpEX3Tgfvk"); h != "LDktKdoQak3Pk0cnXxCltA" {
+		t.Fatal(h)
+	}
+}
+
+type fakeOP struct {
+	*httptest.Server
+	key      *jose.Key
+	jwksHits atomic.Int32
+	keys     atomic.Pointer[jose.KeySet]
+}
+
+func newOP(t *testing.T) *fakeOP {
+	f := &fakeOP{}
+	f.key = newKey("k1")
+	f.keys.Store(&jose.KeySet{Keys: []*jose.Key{f.key.Public()}})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{
+			"issuer": f.URL, "authorization_endpoint": f.URL + "/auth", "token_endpoint": f.URL + "/token",
+			"jwks_uri": f.URL + "/jwks", "userinfo_endpoint": f.URL + "/userinfo", "end_session_endpoint": f.URL + "/logout",
+			"id_token_signing_alg_values_supported": []string{"ES256", "HS256", "none"},
+		})
+	})
+	mux.HandleFunc("/jwks", func(w http.ResponseWriter, r *http.Request) {
+		f.jwksHits.Add(1)
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		json.NewEncoder(w).Encode(f.keys.Load())
+	})
+	mux.HandleFunc("/userinfo", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer at" {
+			w.WriteHeader(401)
+			return
+		}
+		fmt.Fprint(w, `{"sub":"alice","email":"alice@example.com","email_verified":true,"locale":"en"}`)
+	})
+	f.Server = httptest.NewServer(mux)
+	t.Cleanup(f.Close)
+	return f
+}
+
+func newKey(kid string) *jose.Key {
+	p, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	k, _ := jose.NewKey(p)
+	k.KeyID = kid
+	return k
+}
+
+func (f *fakeOP) token(t *testing.T, key *jose.Key, claims map[string]any) string {
+	c := map[string]any{"iss": f.URL, "sub": "alice", "aud": "client", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "nonce": "n1"}
+	for k, v := range claims {
+		if v == nil {
+			delete(c, k)
+		} else {
+			c[k] = v
+		}
+	}
+	b, _ := json.Marshal(c)
+	tok, err := jose.SignCompact(b, jose.ES256, key, &jose.Header{Type: "JWT"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok
+}
+
+func TestVerify(t *testing.T) {
+	f := newOP(t)
+	ctx := context.Background()
+	p, err := Discover(ctx, f.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.UserInfoEndpoint != f.URL+"/userinfo" || p.TokenEndpoint != f.URL+"/token" {
+		t.Fatalf("%+v", p)
+	}
+	v := p.Verifier("client")
+	if strings.Join(v.Algorithms, ",") != "ES256" {
+		t.Fatal(v.Algorithms) // HS256 and none dropped
+	}
+	at := "jHkWEdUXMU1BwAsC4vtUsZwnNvTIxEl0z9K3vx5KF0Y"
+	ah, _ := HalfHash("ES256", at)
+	idt, err := v.Verify(ctx, f.token(t, f.key, map[string]any{"at_hash": ah, "email": "a@example.com"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := idt.CheckNonce("n1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := idt.CheckNonce("n2"); err == nil {
+		t.Fatal("wrong nonce accepted")
+	}
+	if err := idt.VerifyAccessToken(at); err != nil {
+		t.Fatal(err)
+	}
+	if err := idt.VerifyAccessToken("other"); err == nil {
+		t.Fatal("wrong access token accepted")
+	}
+	var extra struct{ Email string }
+	idt.Claims(&extra)
+	if extra.Email != "a@example.com" {
+		t.Fatal(extra)
+	}
+	for name, claims := range map[string]map[string]any{
+		"issuer":       {"iss": "https://evil"},
+		"audience":     {"aud": "other"},
+		"azp":          {"aud": []string{"client", "other"}, "azp": "other"},
+		"multi no azp": {"aud": []string{"client", "other"}},
+		"expired":      {"exp": time.Now().Add(-time.Hour).Unix()},
+		"future iat":   {"iat": time.Now().Add(time.Hour).Unix()},
+		"no exp":       {"exp": nil},
+		"no sub":       {"sub": nil},
+	} {
+		if _, err := v.Verify(ctx, f.token(t, f.key, claims)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := v.Verify(ctx, f.token(t, f.key, map[string]any{"aud": []string{"client", "other"}, "azp": "client"})); err != nil {
+		t.Fatal(err)
+	}
+	// max_age
+	v2 := *v
+	v2.MaxAge = time.Minute
+	if _, err := v2.Verify(ctx, f.token(t, f.key, nil)); err == nil {
+		t.Fatal("missing auth_time accepted")
+	}
+	if _, err := v2.Verify(ctx, f.token(t, f.key, map[string]any{"auth_time": time.Now().Add(-time.Hour).Unix()})); err == nil {
+		t.Fatal("old auth_time accepted")
+	}
+	// A key from someone else.
+	if _, err := v.Verify(ctx, f.token(t, newKey("k1"), nil)); err == nil {
+		t.Fatal("foreign key accepted")
+	}
+}
+
+func TestKeyRotation(t *testing.T) {
+	f := newOP(t)
+	ctx := context.Background()
+	p, err := Discover(ctx, f.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Keys.MinRefresh = time.Millisecond
+	v := p.Verifier("client")
+	if _, err := v.Verify(ctx, f.token(t, f.key, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if f.jwksHits.Load() != 1 {
+		t.Fatal(f.jwksHits.Load())
+	}
+	// Cached: no new fetch.
+	v.Verify(ctx, f.token(t, f.key, nil))
+	if f.jwksHits.Load() != 1 {
+		t.Fatal("refetched a cached set")
+	}
+	// The provider rotates to k2.
+	k2 := newKey("k2")
+	f.keys.Store(&jose.KeySet{Keys: []*jose.Key{k2.Public()}})
+	time.Sleep(2 * time.Millisecond)
+	if _, err := v.Verify(ctx, f.token(t, k2, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if f.jwksHits.Load() != 2 {
+		t.Fatal(f.jwksHits.Load())
+	}
+	// Unknown kids refetch at most once per MinRefresh.
+	p.Keys.MinRefresh = time.Hour
+	for i := 0; i < 5; i++ {
+		v.Verify(ctx, f.token(t, newKey("forged"), nil))
+	}
+	if f.jwksHits.Load() != 2 {
+		t.Fatalf("forged kids caused %d fetches", f.jwksHits.Load())
+	}
+}
+
+func TestUserInfoLogout(t *testing.T) {
+	f := newOP(t)
+	ctx := context.Background()
+	p, _ := Discover(ctx, f.URL)
+	idt, err := p.Verifier("client").Verify(ctx, f.token(t, f.key, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := p.UserInfo(ctx, oauth2.StaticSource(&oauth2.Token{AccessToken: "at"}), idt)
+	if err != nil || u.Email != "alice@example.com" || !u.EmailVerified {
+		t.Fatal(u, err)
+	}
+	var m map[string]any
+	u.Claims(&m)
+	if m["locale"] != "en" {
+		t.Fatal(m)
+	}
+	idt.Subject = "mallory"
+	if _, err := p.UserInfo(ctx, oauth2.StaticSource(&oauth2.Token{AccessToken: "at"}), idt); err == nil {
+		t.Fatal("sub mismatch accepted")
+	}
+	lu, err := p.EndSessionURL("tok", "", "https://app/bye", "s")
+	if err != nil || !strings.HasPrefix(lu, f.URL+"/logout?") || !strings.Contains(lu, "id_token_hint=tok") {
+		t.Fatal(lu, err)
+	}
+}

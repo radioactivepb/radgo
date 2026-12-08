@@ -1,0 +1,546 @@
+// Package oidc is an OpenID Connect relying party: discovery (OpenID
+// Connect Discovery 1.0), a JWKS cache that follows key rotation, ID token
+// validation (OpenID Connect Core 1.0 section 3.1.3.7, with nonce,
+// at_hash, c_hash, azp and max_age checks), the UserInfo endpoint, and
+// RP-initiated logout URLs.
+//
+// It builds on auth/oauth2 for the authorization code flow and on
+// auth/jose for signatures:
+//
+//	p, err := oidc.Discover(ctx, "https://accounts.example.com")
+//	cfg := p.OAuth2Config(clientID, secret, redirectURL, "openid", "email")
+//	// ... authorization code flow with a nonce, then:
+//	idt, err := p.Verifier(clientID).Verify(ctx, tok.IDToken)
+//	err = idt.CheckNonce(nonce)
+package oidc
+
+import (
+	"context"
+	"crypto"
+	_ "crypto/sha256"
+	_ "crypto/sha512"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"git.radon.win/radon/radlib-go/auth/jose"
+	"git.radon.win/radon/radlib-go/auth/oauth2"
+)
+
+// Provider is a discovered OpenID provider.
+type Provider struct {
+	oauth2.ServerMetadata
+	UserInfoEndpoint                 string   `json:"userinfo_endpoint,omitempty"`
+	EndSessionEndpoint               string   `json:"end_session_endpoint,omitempty"`
+	IDTokenSigningAlgValuesSupported []string `json:"id_token_signing_alg_values_supported,omitempty"`
+	ClaimsSupported                  []string `json:"claims_supported,omitempty"`
+
+	// Keys is the provider's JWKS, fetched on demand.
+	Keys *RemoteKeySet
+
+	client *http.Client
+}
+
+// Discover fetches the provider's configuration from
+// <issuer>/.well-known/openid-configuration and checks that its issuer
+// matches exactly. The context's oauth2.HTTPClientKey client is used if
+// set.
+func Discover(ctx context.Context, issuer string) (*Provider, error) {
+	client := http.DefaultClient
+	if hc, ok := ctx.Value(oauth2.HTTPClientKey).(*http.Client); ok && hc != nil {
+		client = hc
+	}
+	m, err := oauth2.FetchMetadata(ctx, client, issuer, "openid-configuration")
+	if err != nil {
+		return nil, err
+	}
+	p := &Provider{ServerMetadata: *m, client: client}
+	raw, _ := json.Marshal(m.Raw)
+	if err := json.Unmarshal(raw, p); err != nil {
+		return nil, err
+	}
+	p.ServerMetadata.Raw = m.Raw
+	if p.JWKSURI == "" {
+		return nil, errors.New("oidc: provider has no jwks_uri")
+	}
+	p.Keys = NewRemoteKeySet(p.JWKSURI, client)
+	return p, nil
+}
+
+// OAuth2Config returns an oauth2.Config for this provider.
+func (p *Provider) OAuth2Config(clientID, clientSecret, redirectURL string, scopes ...string) *oauth2.Config {
+	c := p.ServerMetadata.Config(clientID, clientSecret, redirectURL, scopes...)
+	c.HTTPClient = p.client
+	return c
+}
+
+// Verifier returns an ID token verifier for clientID that uses the
+// provider's keys and advertised algorithms.
+func (p *Provider) Verifier(clientID string) *Verifier {
+	return &Verifier{
+		Issuer:     p.Issuer,
+		ClientID:   clientID,
+		Keys:       p.Keys,
+		Algorithms: supportedAlgs(p.IDTokenSigningAlgValuesSupported),
+	}
+}
+
+var allSigAlgs = []string{jose.RS256, jose.RS384, jose.RS512, jose.PS256, jose.PS384, jose.PS512,
+	jose.ES256, jose.ES384, jose.ES512, jose.EdDSA, jose.Ed25519}
+
+// supportedAlgs keeps the advertised asymmetric algorithms this package
+// can verify; with none advertised it is RS256, the OIDC default. HMAC is
+// left out because ID tokens signed with the client secret need a
+// different key.
+func supportedAlgs(adv []string) []string {
+	if len(adv) == 0 {
+		return []string{jose.RS256}
+	}
+	var out []string
+	for _, a := range adv {
+		for _, s := range allSigAlgs {
+			if a == s {
+				out = append(out, a)
+			}
+		}
+	}
+	return out
+}
+
+// RemoteKeySet is a provider's JWK Set fetched over HTTPS and cached. It
+// refetches when a token names a "kid" it does not have (key rotation),
+// at most once per MinRefresh, and when the cache's max-age runs out.
+type RemoteKeySet struct {
+	URL    string
+	Client *http.Client
+	// MinRefresh limits refetches triggered by unknown kids (default one
+	// minute), so forged tokens cannot make us hammer the provider.
+	MinRefresh time.Duration
+	// MaxAge is used when the response has no Cache-Control max-age
+	// (default one hour).
+	MaxAge time.Duration
+
+	mu      sync.Mutex
+	set     *jose.KeySet
+	fetched time.Time
+	expires time.Time
+}
+
+// NewRemoteKeySet returns a key set backed by a JWKS URL.
+func NewRemoteKeySet(jwksURL string, client *http.Client) *RemoteKeySet {
+	return &RemoteKeySet{URL: jwksURL, Client: client}
+}
+
+// StaticKeySet returns a RemoteKeySet that never fetches.
+func StaticKeySet(set *jose.KeySet) *RemoteKeySet {
+	return &RemoteKeySet{set: set, fetched: time.Now(), expires: time.Now().Add(100 * 365 * 24 * time.Hour), MinRefresh: 1 << 62}
+}
+
+// KeySet returns the cached keys, fetching them if the cache is empty or
+// stale.
+func (r *RemoteKeySet) KeySet(ctx context.Context) (*jose.KeySet, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.set != nil && time.Now().Before(r.expires) {
+		return r.set, nil
+	}
+	return r.fetchLocked(ctx)
+}
+
+// keyFunc resolves keys for one verification, refetching once for an
+// unknown kid.
+func (r *RemoteKeySet) keyFunc(ctx context.Context) jose.KeyFunc {
+	return func(h *jose.Header) (any, error) {
+		set, err := r.KeySet(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if h.KeyID == "" || len(set.LookupKeyID(h.KeyID)) > 0 {
+			return set, nil
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		min := r.MinRefresh
+		if min == 0 {
+			min = time.Minute
+		}
+		if time.Since(r.fetched) < min {
+			return r.set, nil
+		}
+		return r.fetchLocked(ctx)
+	}
+}
+
+func (r *RemoteKeySet) fetchLocked(ctx context.Context) (*jose.KeySet, error) {
+	if r.URL == "" {
+		if r.set != nil {
+			return r.set, nil
+		}
+		return nil, errors.New("oidc: no JWKS URL")
+	}
+	client := r.Client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", r.URL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/jwk-set+json, application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		if r.set != nil {
+			return r.set, nil // keep serving the old keys
+		}
+		return nil, fmt.Errorf("oidc: fetching JWKS: %w", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	r.fetched = time.Now()
+	if resp.StatusCode != 200 {
+		if r.set != nil {
+			return r.set, nil
+		}
+		return nil, fmt.Errorf("oidc: JWKS: HTTP %d", resp.StatusCode)
+	}
+	set, _, err := jose.ParseKeySet(body)
+	if err != nil {
+		return nil, fmt.Errorf("oidc: JWKS: %w", err)
+	}
+	r.set = set
+	age := r.MaxAge
+	if age == 0 {
+		age = time.Hour
+	}
+	for _, d := range strings.Split(resp.Header.Get("Cache-Control"), ",") {
+		d = strings.TrimSpace(d)
+		if v, ok := strings.CutPrefix(d, "max-age="); ok {
+			if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+				age = time.Duration(n) * time.Second
+			}
+		}
+	}
+	if age < time.Minute {
+		age = time.Minute
+	}
+	r.expires = r.fetched.Add(age)
+	return set, nil
+}
+
+// Verifier validates ID tokens.
+type Verifier struct {
+	Issuer   string
+	ClientID string
+	// Keys supplies the provider keys.
+	Keys *RemoteKeySet
+	// Algorithms lists accepted signing algorithms.
+	Algorithms []string
+	// Leeway is the allowed clock skew (default one minute).
+	Leeway time.Duration
+	// Now returns the current time; nil means time.Now.
+	Now func() time.Time
+	// MaxAge, when non-zero, requires auth_time and rejects
+	// authentications older than this (the max_age request parameter).
+	MaxAge time.Duration
+	// SkipClientIDCheck skips the audience check (for tokens meant for
+	// other clients, which is rarely right).
+	SkipClientIDCheck bool
+}
+
+// IDToken is a verified ID token.
+type IDToken struct {
+	Issuer          string
+	Subject         string
+	Audience        []string
+	Expiry          time.Time
+	IssuedAt        time.Time
+	AuthTime        time.Time // zero if absent
+	Nonce           string
+	AuthorizedParty string   // azp
+	ACR             string   // acr
+	AMR             []string // amr
+	AccessTokenHash string   // at_hash
+	CodeHash        string   // c_hash
+	// SigningAlgorithm is the "alg" that signed the token.
+	SigningAlgorithm string
+
+	raw json.RawMessage
+}
+
+// Claims unmarshals the token's claims into v (for "email", "name" and
+// other provider-specific claims).
+func (t *IDToken) Claims(v any) error { return json.Unmarshal(t.raw, v) }
+
+type idClaims struct {
+	Iss      string          `json:"iss"`
+	Sub      string          `json:"sub"`
+	Aud      json.RawMessage `json:"aud"`
+	Exp      *float64        `json:"exp"`
+	Iat      *float64        `json:"iat"`
+	AuthTime *float64        `json:"auth_time"`
+	Nonce    string          `json:"nonce"`
+	Azp      string          `json:"azp"`
+	Acr      string          `json:"acr"`
+	Amr      []string        `json:"amr"`
+	AtHash   string          `json:"at_hash"`
+	CHash    string          `json:"c_hash"`
+}
+
+func unix(f float64) time.Time {
+	sec := int64(f)
+	return time.Unix(sec, int64((f-float64(sec))*1e9))
+}
+
+// Verify checks an ID token's signature and claims.
+func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, error) {
+	if v.Keys == nil {
+		return nil, errors.New("oidc: Verifier has no keys")
+	}
+	algs := v.Algorithms
+	if len(algs) == 0 {
+		algs = []string{jose.RS256}
+	}
+	j, err := jose.ParseJWS([]byte(strings.TrimSpace(rawIDToken)))
+	if err != nil {
+		return nil, fmt.Errorf("oidc: %w", err)
+	}
+	if strings.Count(strings.TrimSpace(rawIDToken), ".") != 2 {
+		return nil, errors.New("oidc: ID token must use the compact serialization")
+	}
+	payload, sig, err := j.Verify(v.Keys.keyFunc(ctx), &jose.VerifyOptions{Algorithms: algs})
+	if err != nil {
+		return nil, fmt.Errorf("oidc: %w", err)
+	}
+	var c idClaims
+	if err := json.Unmarshal(payload, &c); err != nil {
+		return nil, fmt.Errorf("oidc: ID token claims: %v", err)
+	}
+	t := &IDToken{
+		Issuer: c.Iss, Subject: c.Sub, Nonce: c.Nonce, AuthorizedParty: c.Azp, ACR: c.Acr, AMR: c.Amr,
+		AccessTokenHash: c.AtHash, CodeHash: c.CHash, raw: payload, SigningAlgorithm: sig.Protected.Algorithm,
+	}
+	if len(c.Aud) > 0 {
+		var one string
+		if json.Unmarshal(c.Aud, &one) == nil {
+			t.Audience = []string{one}
+		} else if err := json.Unmarshal(c.Aud, &t.Audience); err != nil {
+			return nil, errors.New(`oidc: "aud" is neither a string nor an array`)
+		}
+	}
+	if c.Iss != v.Issuer {
+		return nil, fmt.Errorf("oidc: issuer %q, want %q", c.Iss, v.Issuer)
+	}
+	if c.Sub == "" {
+		return nil, errors.New("oidc: ID token without sub")
+	}
+	if !v.SkipClientIDCheck {
+		found := false
+		for _, a := range t.Audience {
+			if a == v.ClientID {
+				found = true
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("oidc: ID token audience %q does not include %q", t.Audience, v.ClientID)
+		}
+		if c.Azp != "" && c.Azp != v.ClientID {
+			return nil, fmt.Errorf("oidc: azp %q is not this client", c.Azp)
+		}
+		if len(t.Audience) > 1 && c.Azp == "" {
+			return nil, errors.New("oidc: ID token with several audiences has no azp")
+		}
+	}
+	if c.Exp == nil || c.Iat == nil {
+		return nil, errors.New("oidc: ID token without exp or iat")
+	}
+	t.Expiry, t.IssuedAt = unix(*c.Exp), unix(*c.Iat)
+	now := time.Now()
+	if v.Now != nil {
+		now = v.Now()
+	}
+	leeway := v.Leeway
+	if leeway == 0 {
+		leeway = time.Minute
+	}
+	if !now.Before(t.Expiry.Add(leeway)) {
+		return nil, fmt.Errorf("oidc: ID token expired at %s", t.Expiry.Format(time.RFC3339))
+	}
+	if now.Add(leeway).Before(t.IssuedAt) {
+		return nil, errors.New("oidc: ID token issued in the future")
+	}
+	if c.AuthTime != nil {
+		t.AuthTime = unix(*c.AuthTime)
+	}
+	if v.MaxAge > 0 {
+		if c.AuthTime == nil {
+			return nil, errors.New("oidc: max_age requested but auth_time is missing")
+		}
+		if now.Sub(t.AuthTime) > v.MaxAge+leeway {
+			return nil, errors.New("oidc: authentication is older than max_age")
+		}
+	}
+	return t, nil
+}
+
+// CheckNonce compares the nonce claim with the one sent in the
+// authorization request. Always call it when you sent a nonce.
+func (t *IDToken) CheckNonce(nonce string) error {
+	if nonce == "" || t.Nonce != nonce {
+		return errors.New("oidc: nonce mismatch")
+	}
+	return nil
+}
+
+// VerifyAccessToken checks at_hash against an access token issued with the
+// ID token. A token without at_hash passes (it is optional in the code
+// flow).
+func (t *IDToken) VerifyAccessToken(accessToken string) error {
+	if t.AccessTokenHash == "" {
+		return nil
+	}
+	return checkHalfHash(t.SigningAlgorithm, accessToken, t.AccessTokenHash, "at_hash")
+}
+
+// VerifyCode checks c_hash against an authorization code (hybrid flow).
+func (t *IDToken) VerifyCode(code string) error {
+	if t.CodeHash == "" {
+		return errors.New("oidc: ID token has no c_hash")
+	}
+	return checkHalfHash(t.SigningAlgorithm, code, t.CodeHash, "c_hash")
+}
+
+// HalfHash computes an OIDC left-half hash (at_hash, c_hash) of value for
+// the signing algorithm alg.
+func HalfHash(alg, value string) (string, error) {
+	var h crypto.Hash
+	switch {
+	case strings.HasSuffix(alg, "256"):
+		h = crypto.SHA256
+	case strings.HasSuffix(alg, "384"):
+		h = crypto.SHA384
+	case strings.HasSuffix(alg, "512"), alg == jose.EdDSA, alg == jose.Ed25519:
+		// Ed25519 uses SHA-512 (OpenID Connect Core errata).
+		h = crypto.SHA512
+	default:
+		return "", fmt.Errorf("oidc: no hash for algorithm %q", alg)
+	}
+	hh := h.New()
+	hh.Write([]byte(value))
+	sum := hh.Sum(nil)
+	return base64.RawURLEncoding.EncodeToString(sum[:len(sum)/2]), nil
+}
+
+func checkHalfHash(alg, value, want, name string) error {
+	got, err := HalfHash(alg, value)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("oidc: %s does not match", name)
+	}
+	return nil
+}
+
+// UserInfo is a UserInfo response. Common claims are fields; Claims
+// decodes the rest.
+type UserInfo struct {
+	Subject       string `json:"sub"`
+	Email         string `json:"email,omitempty"`
+	EmailVerified bool   `json:"email_verified,omitempty"`
+	Name          string `json:"name,omitempty"`
+	Picture       string `json:"picture,omitempty"`
+	raw           json.RawMessage
+}
+
+// Claims unmarshals all claims into v.
+func (u *UserInfo) Claims(v any) error { return json.Unmarshal(u.raw, v) }
+
+// UserInfo calls the UserInfo endpoint with the token. When idt is not
+// nil, the response's sub must match the ID token's (Core 5.3.2).
+// Signed or encrypted UserInfo responses are not supported.
+func (p *Provider) UserInfo(ctx context.Context, src oauth2.TokenSource, idt *IDToken) (*UserInfo, error) {
+	if p.UserInfoEndpoint == "" {
+		return nil, errors.New("oidc: provider has no userinfo_endpoint")
+	}
+	tok, err := src.Token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", p.UserInfoEndpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	tok.SetAuthHeader(req)
+	req.Header.Set("Accept", "application/json")
+	client := p.client
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("oidc: userinfo: %w", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("oidc: userinfo: HTTP %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); strings.HasPrefix(ct, "application/jwt") {
+		return nil, errors.New("oidc: signed UserInfo responses are not supported")
+	}
+	u := &UserInfo{raw: body}
+	if err := json.Unmarshal(body, u); err != nil {
+		return nil, fmt.Errorf("oidc: userinfo: %v", err)
+	}
+	if u.Subject == "" {
+		return nil, errors.New("oidc: userinfo without sub")
+	}
+	if idt != nil && u.Subject != idt.Subject {
+		return nil, errors.New("oidc: userinfo sub does not match the ID token")
+	}
+	return u, nil
+}
+
+// EndSessionURL builds an RP-initiated logout URL (OpenID Connect
+// RP-Initiated Logout 1.0). Empty arguments are left out.
+func (p *Provider) EndSessionURL(idTokenHint, clientID, postLogoutRedirect, state string) (string, error) {
+	if p.EndSessionEndpoint == "" {
+		return "", errors.New("oidc: provider has no end_session_endpoint")
+	}
+	v := url.Values{}
+	for k, val := range map[string]string{"id_token_hint": idTokenHint, "client_id": clientID,
+		"post_logout_redirect_uri": postLogoutRedirect, "state": state} {
+		if val != "" {
+			v.Set(k, val)
+		}
+	}
+	sep := "?"
+	if strings.Contains(p.EndSessionEndpoint, "?") {
+		sep = "&"
+	}
+	return p.EndSessionEndpoint + sep + v.Encode(), nil
+}
+
+// NonceOption returns an oauth2 option that adds a nonce to the
+// authorization request. Generate the nonce with oauth2.GenerateState and
+// keep it in the session for CheckNonce.
+func NonceOption(nonce string) oauth2.AuthCodeOption { return oauth2.SetParam("nonce", nonce) }
+
+// MaxAgeOption adds max_age to the authorization request.
+func MaxAgeOption(d time.Duration) oauth2.AuthCodeOption {
+	return oauth2.SetParam("max_age", strconv.Itoa(int(d/time.Second)))
+}

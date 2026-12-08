@@ -16,33 +16,14 @@ chat.
 (`platform/darwin`, Cocoa window code, NSAccessibility adapter), which
 has had little time on a real Mac.
 
-**On main since the tag:** a11y NSAccessibility adapter for macOS
-(e8280f4, experimental, unreviewed) and the Windows backend design note.
+**State at 2026-12-08 3:30 PM CST.** v0.2.1 (requires radlib-go
+v0.3.1) holds everything merged so far: the Windows backend
+(experimental, run on real Windows only through MentorSoft), the macOS
+NSAccessibility adapter (experimental, unreviewed on a real Mac) and
+MentorSoft's gaps. Branches: main only. Open PRs: none.
 
-**For v0.2.1 (on main, not tagged):** MentorSoft's library gaps closed
-(2026-12-08 ~1:45 PM CST): `ButtonWarning` (amber, label picked for
-contrast), `Dialog.MaxWidth` and `DefaultDialogWidth` (was a fixed 560
-px), `TextField.OnKey` (sees keys first, so search boxes can leave
-Up/Down to a list), Mentor's Windows fix 9744204 (posted events no
-longer wait for input, 23c2a7e; no test, needs a real Windows run), and
-the radlib-go pin at ed2a9cf (`gfx.Rect.Contains`, `sys/assoc.Open` on
-Windows through ShellExecute). Menu item `Shortcut` is still
-display-only; bind keys in the app.
-
-**Merged since.** `feat/windows` (on main, 8bc0c7b): `window` backend for
-Windows on radlib-go `sys/win32` (radlib-go branch `feat/win32`), from
-the Windows backend thread. Experimental, never run on Windows, not yet
-reviewed. Design and pick-up point: "Windows backend" under "Next".
-Mentor II Drive Software also planned a Windows backend branch: compare
-the two before either goes further. `feat/xkb` is merged and can be
-deleted.
-
-**Goal of the next release.** MentorSoft (Mentor II Drive Software) and
-Print2CAD build on tagged releases, Windows included. Order: merge
-radlib-go feat/win32, tag or pin radlib-go, merge feat/windows here with
-the new pin, vet and build for windows/amd64 (apps/notes needs a Windows
-stand-in for radlib `sys/portal` before it builds there), run
-examples/widgets on a real Windows machine, then tag (Josh decides when).
+**Current batch:** hardening for v0.2.2: the open reviewer findings
+below. Tags only with Josh's yes.
 
 **After that.** GPU renderer (Vulkan on Linux, no cgo; Metal later),
 VoiceOver on the Mac when the Mac is back online, widget ideas under

@@ -305,12 +305,19 @@ Open decisions and known gaps in those three:
   non-ASCII names as raw bytes, and Query returns the cached *Message
   shared between callers (treat it as read-only).
 
+Round 3 check (2026-12-08 02:30 UTC): hostile-input probes of
+encoding/{yaml,toml,ini} (deep nesting, alias bombs, merges, 200k keys,
+long scalars: all bounded and linear), 40 s fuzz of sqlite, kv, icc,
+font/color, yaml and toml (clean), and 1,144 brotli/zstd/xz/bzip2 streams
+from the new encoders at every level decoded by the reference decoders
+(Python brotli, zstandard, lzma, bz2) with no mismatch. Depth, cycle and
+size limits are present in font/color, image/icc and encoding/sqlite.
+
 Still to review:
-- Round 3 packages have only had the mechanical checks and fuzzing:
-  encoding/{yaml,toml,ini,sqlite}, storage/kv (crash safety not tested
-  by the reviewer), sys/{fswatch,dirs}, image/icc, font/color,
-  compress/ppmd, the zstd/brotli/lzma encoders, sevenzip writer,
-  intl/collate.
+- Not read line by line: storage/kv (the worker's crash, torn-write and
+  model tests exist), image/icc colour accuracy, sevenzip writer and ppmd
+  against 7-Zip (not installed in the sandbox), intl/collate,
+  intl/message.
 - font/shape against hb-shape over the installed fonts, as was done for
   font/sfnt.
 - image/webp against a reference decoder (none in the sandbox).

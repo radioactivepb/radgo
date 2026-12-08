@@ -668,12 +668,20 @@ func (s *Sheet) ReadAll() ([][]string, error) {
 		if len(r.Cells) == 0 {
 			continue
 		}
-		budget -= r.Index - len(out) + r.Cells[len(r.Cells)-1].Col + 1
+		// The cost is what this row adds: the empty rows before it and
+		// its own padded width. A row whose index goes backwards (the
+		// format wants them ascending) adds no rows, so it must not
+		// earn budget back.
+		budget -= max(r.Index-len(out), 0) + r.Cells[len(r.Cells)-1].Col + 1
 		if budget < 0 {
 			return nil, ErrTooLarge
 		}
 		for len(out) < r.Index {
 			out = append(out, nil)
+		}
+		if r.Index < len(out) {
+			out[r.Index] = r.Strings() // out of order or repeated: the later row wins
+			continue
 		}
 		out = append(out, r.Strings())
 	}

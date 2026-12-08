@@ -1,0 +1,70 @@
+package win32
+
+import (
+	"testing"
+	"unsafe"
+)
+
+// Sizes from the Windows SDK headers (sizeof on x86 and x64). Run the
+// tests with GOARCH=386 as well to check the 32-bit layout.
+func TestStructSizes(t *testing.T) {
+	is64 := unsafe.Sizeof(uintptr(0)) == 8
+	pick := func(s32, s64 uintptr) uintptr {
+		if is64 {
+			return s64
+		}
+		return s32
+	}
+	cases := []struct {
+		name      string
+		got, want uintptr
+	}{
+		{"POINT", unsafe.Sizeof(Point{}), 8},
+		{"RECT", unsafe.Sizeof(Rect{}), 16},
+		{"MSG", unsafe.Sizeof(Msg{}), pick(28, 48)},
+		{"WNDCLASSEXW", unsafe.Sizeof(WndClassEx{}), pick(48, 80)},
+		{"BITMAPINFOHEADER", unsafe.Sizeof(BitmapInfoHeader{}), 40},
+		{"BITMAPINFO", unsafe.Sizeof(BitmapInfo{}), 44},
+		{"MINMAXINFO", unsafe.Sizeof(MinMaxInfo{}), 40},
+		{"TRACKMOUSEEVENT", unsafe.Sizeof(TrackMouseEvent{}), pick(16, 24)},
+		{"WINDOWPLACEMENT", unsafe.Sizeof(WindowPlacement{}), 44},
+		{"MONITORINFO", unsafe.Sizeof(MonitorInfo{}), 40},
+		{"PAINTSTRUCT", unsafe.Sizeof(PaintStruct{}), pick(64, 72)},
+		{"BLENDFUNCTION", unsafe.Sizeof(BlendFunction{}), 4},
+		{"COMPOSITIONFORM", unsafe.Sizeof(CompositionForm{}), 28},
+		{"CANDIDATEFORM", unsafe.Sizeof(CandidateForm{}), 32},
+		{"OPENFILENAMEW", unsafe.Sizeof(OpenFileName{}), pick(88, 152)},
+		{"BROWSEINFOW", unsafe.Sizeof(BrowseInfo{}), pick(32, 64)},
+	}
+	for _, c := range cases {
+		if c.got != c.want {
+			t.Errorf("%s: size %d, want %d", c.name, c.got, c.want)
+		}
+	}
+	if o := unsafe.Offsetof(Msg{}.Pt); o != pick(20, 36) {
+		t.Errorf("MSG.pt at %d", o)
+	}
+	if o := unsafe.Offsetof(OpenFileName{}.FlagsEx); o != pick(84, 148) {
+		t.Errorf("OPENFILENAMEW.FlagsEx at %d", o)
+	}
+}
+
+func TestLParamHelpers(t *testing.T) {
+	lp := uintptr(0xFFFE_0005) // x = 5, y = -2
+	if XLParam(lp) != 5 || YLParam(lp) != -2 {
+		t.Fatal(XLParam(lp), YLParam(lp))
+	}
+	if WheelDelta(uintptr(0xFF88)<<16) != -120 {
+		t.Fatal(WheelDelta(uintptr(0xFF88) << 16))
+	}
+	if LOWORD(0x12345678) != 0x5678 || HIWORD(0x12345678) != 0x1234 {
+		t.Fatal("words")
+	}
+	m := MinMaxInfo{MinTrackSize: Point{3, 4}}
+	if p := FromLParam[MinMaxInfo](uintptr(unsafe.Pointer(&m))); p.MinTrackSize.Y != 4 {
+		t.Fatal("FromLParam")
+	}
+	if HRESULT(-2147024809).Error() != "win32: HRESULT 0x80070057" {
+		t.Fatal(HRESULT(-2147024809).Error())
+	}
+}

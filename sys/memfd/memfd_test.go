@@ -39,3 +39,33 @@ func TestCreateShareResize(t *testing.T) {
 		t.Fatalf("size = %d", st.Size)
 	}
 }
+
+func TestCreateNoexecSeal(t *testing.T) {
+	// Where the kernel knows MFD_NOEXEC_SEAL, Create's file carries
+	// F_SEAL_EXEC: a shared pixel buffer has no reason to be executable,
+	// and with vm.memfd_noexec=2 (Linux 6.3-6.5) a memfd without the flag
+	// is refused.
+	const fGetSeals, fSealExec, mfdNoexecSeal = 1034, 0x20, 0x8
+	probe, err := Open("probe", Cloexec|mfdNoexecSeal)
+	if err != nil {
+		t.Skipf("kernel without MFD_NOEXEC_SEAL: %v", err)
+	}
+	syscall.Close(probe)
+	f, err := Create("test", 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	seals, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(f.FD), fGetSeals, 0)
+	if errno != 0 {
+		t.Fatal(errno)
+	}
+	if seals&fSealExec == 0 {
+		t.Fatalf("seals = %#x, want F_SEAL_EXEC", seals)
+	}
+	// Sealing stays open to the caller (a compositor may want
+	// F_SEAL_SHRINK), and the file still grows.
+	if err := f.Resize(8192); err != nil {
+		t.Fatal(err)
+	}
+}

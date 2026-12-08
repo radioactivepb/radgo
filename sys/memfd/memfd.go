@@ -6,6 +6,7 @@
 package memfd
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"syscall"
@@ -18,6 +19,10 @@ const (
 	AllowSealing = 0x2
 )
 
+// noexecSeal is MFD_NOEXEC_SEAL (Linux 6.3): the file can never be made
+// executable. It implies AllowSealing.
+const noexecSeal = 0x8
+
 // File is an anonymous memory file mapped read-write into this process.
 type File struct {
 	FD   int
@@ -26,9 +31,15 @@ type File struct {
 
 // Create makes an anonymous file named name (for debugging only; it does not
 // appear in the file system), sizes it and maps it shared and read-write.
-// The descriptor is close-on-exec.
+// The descriptor is close-on-exec and allows sealing. Where the kernel
+// supports it the file is also sealed against being made executable
+// (MFD_NOEXEC_SEAL), which kernels with vm.memfd_noexec=2 require.
 func Create(name string, size int) (*File, error) {
-	fd, err := Open(name, Cloexec|AllowSealing)
+	fd, err := Open(name, Cloexec|AllowSealing|noexecSeal)
+	if errors.Is(err, syscall.EINVAL) {
+		// Before Linux 6.3 the flag is unknown.
+		fd, err = Open(name, Cloexec|AllowSealing)
+	}
 	if err != nil {
 		return nil, err
 	}

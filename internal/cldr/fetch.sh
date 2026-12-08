@@ -15,6 +15,7 @@ for f in "${supp[@]}"; do
   curl -fsSL -o "$dir/supplemental/$f.json" "$base/cldr-core/supplemental/$f.json"
 done
 curl -fsSL -o "$dir/coverageLevels.json" "$base/cldr-core/coverageLevels.json"
+curl -fsSL -o "$dir/defaultContent.json" "$base/cldr-core/defaultContent.json"
 curl -fsSL -o "$dir/availableLocales.json" "$base/cldr-core/availableLocales.json"
 locales=$(python3 -I - "$dir" <<'PY'
 import json, sys
@@ -25,7 +26,7 @@ out = full
 print("\n".join(["und"] + out))
 PY
 )
-files="cldr-numbers-full:numbers cldr-numbers-full:currencies cldr-dates-full:ca-gregorian cldr-dates-full:timeZoneNames cldr-dates-full:dateFields cldr-misc-full:listPatterns cldr-units-full:units cldr-localenames-full:territories"
+files="cldr-numbers-full:numbers cldr-numbers-full:currencies cldr-dates-full:ca-gregorian cldr-dates-full:timeZoneNames cldr-dates-full:dateFields cldr-misc-full:listPatterns cldr-units-full:units cldr-localenames-full:territories cldr-localenames-full:languages cldr-localenames-full:scripts cldr-localenames-full:localeDisplayNames cldr-localenames-full:variants"
 for loc in $locales; do mkdir -p "$dir/main/$loc"; done
 for loc in $locales; do
   for pf in $files; do
@@ -40,3 +41,16 @@ done
 # regions (zoneinfo64.txt, built from tzdata zone.tab).
 curl -fsSL -o "$dir/supplemental/metaZones.xml" https://raw.githubusercontent.com/unicode-org/cldr/release-48-2/common/supplemental/metaZones.xml
 curl -fsSL -o "$dir/supplemental/zoneinfo64.txt" https://raw.githubusercontent.com/unicode-org/icu/release-78.1/icu4c/source/data/misc/zoneinfo64.txt
+# The locales ICU ships (what Intl.DisplayNames and friends report as
+# available): a locales/<name>.txt bundle exists in ICU's source and is not
+# an alias of another locale. CLDR's default content locales (en-US, ...)
+# have bundles too. (ICU's index also leaves out nb_SJ, whose bundle looks
+# like any empty one; the intl/displaynames generator skips it.)
+python3 -I - "$dir" > "$dir/icuCandidates.txt" <<'PY'
+import json, os, sys
+d = sys.argv[1]
+c = set(os.listdir(d + "/main")) | set(json.load(open(d + "/defaultContent.json"))["defaultContent"])
+print("\n".join(sorted(c)))
+PY
+xargs -P 16 -I{} sh -c 'l=$(echo {} | tr - _); b=$(curl -s --retry 3 -w "\n%{http_code}" https://raw.githubusercontent.com/unicode-org/icu/release-78.1/icu4c/source/data/locales/$l.txt); case "$b" in *"%%ALIAS"*) ;; *"
+200") echo {};; esac' < "$dir/icuCandidates.txt" | sort > "$dir/icuLocales.txt"

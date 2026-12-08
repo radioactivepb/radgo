@@ -115,6 +115,7 @@ are embedded (about 3 MB compressed across the packages).
 | `intl/plural` | CLDR plural rules: cardinal and ordinal categories, and plural ranges. |
 | `intl/number` | `Intl.NumberFormat`: decimal, percent, currency, unit, scientific, engineering and compact notation, every rounding and sign mode, numbering systems, `formatToParts`, `formatRange` and `formatRangeToParts` (ICU's collapsing and approximately rules, with V8's part sources), and exact formatting of big integers and decimal strings. |
 | `intl/list` | `Intl.ListFormat`: conjunction, disjunction and unit lists in every width. |
+| `intl/displaynames` | `Intl.DisplayNames`: language names with dialect handling ("Canadian French", "Chinese (Traditional, Hong Kong SAR China)"), regions, scripts, currencies, calendars and date-time fields, in long, short and narrow styles, with `fallback: none` and ICU's deprecated-code replacement. |
 | `intl/reltime` | `Intl.RelativeTimeFormat`: "in 3 days", "yesterday", with `numeric: auto`. |
 | `intl/datetime` | `Intl.DateTimeFormat` for the Gregorian calendar: components and date/time styles, ICU's skeleton matcher, hour cycles, day periods, every time zone name style, `-u-hc`, `-u-nu`, `-u-rg`, `formatToParts`, and `formatRange`/`formatRangeToParts` (a port of ICU's DateIntervalFormat with V8's part sources). Zone rules come from Go's tz database. |
 | `intl/collate` | `Intl.Collator`: a port of ICU 78.3 collation (root table, rule parser, tailoring builder, CLDR locale tailorings and `-u-co` types such as `phonebk`, `pinyin`, `stroke`, `trad`), with every option (`usage`, `sensitivity`, `ignorePunctuation`, `numeric`, `caseFirst`, `collation`) and V8's `resolvedOptions`. `NewRules` builds a collator from ICU tailoring rule syntax. |
@@ -657,8 +658,7 @@ package stops and returns an error instead.
   by more).
 - `intl/datetime` formats the Gregorian calendar only (other `-u-ca`
   values resolve to `gregory`). There is no
-  `Intl.Segmenter` (use `unicode/segment`) or
-  `Intl.DisplayNames` yet.
+  `Intl.Segmenter` (use `unicode/segment`) yet.
 - `sys/ffi` has never run on real hardware.
 - `sys/dbus` cannot pass file descriptors, so `sys/portal` lacks the portal calls that take one (OpenURI.OpenFile, OpenDirectory). `sys/portal` has been tested against a fake portal on a private bus, not yet against xdg-desktop-portal itself.
 

@@ -76,6 +76,16 @@ const (
 
 // Frame holds the arguments and results of one C call. Its layout is shared
 // with the assembly trampolines; do not reorder fields.
+//
+// R0 and R1 are whole registers. For a result narrower than 64 bits (int,
+// OSStatus, BOOL, bool) only the low bits are defined: convert with
+// int32(f.R0), or test f.R0&0xff for a BOOL. On arm64 a struct result of
+// more than 16 bytes that is not four or fewer doubles (CGAffineTransform)
+// is returned through a pointer in x8, which Frame cannot pass.
+//
+// Calls run on the calling goroutine's thread, in a system call as far
+// as the scheduler is concerned, so a long C call (an event loop) ties up
+// that thread but not the program.
 type Frame struct {
 	fn     uintptr           // 0
 	ints   [maxInt]uintptr   // 8

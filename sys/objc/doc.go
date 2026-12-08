@@ -23,4 +23,22 @@
 // as the selector, collects the senders for the program to poll; and
 // NoopBlock is a completion block that does nothing, for APIs that
 // insist on one.
+//
+// # Threads
+//
+// AppKit (NSApplication, windows, menus, status items) must be used from
+// the process's main thread. Go runs init functions and main on that
+// thread, so a program that uses AppKit locks the main goroutine there
+// with runtime.LockOSThread in an init function of package main (or of a
+// package it imports, as radui's window package does) and makes those
+// calls from it. Foundation and most C APIs may be used from any
+// goroutine. Autorelease pools are per thread; PoolPush locks the
+// goroutine to its thread until PoolPop.
+//
+// # Struct arguments
+//
+// AddArgs passes Point, Size and Rect field by field. That matches the C
+// convention while enough floating-point registers are left (eight in
+// all); a struct that would straddle the last register and the stack is
+// not supported (C passes it whole on the stack).
 package objc

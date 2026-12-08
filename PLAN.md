@@ -942,7 +942,7 @@ clock-jump sleep detection). Windows is far future.
 | archive/squashfs | SquashFS 4.0 writer (zstd/zlib, no fragments or xattrs) | done |
 | app/pack (Linux) | AppImage, Flatpak manifest, desktop entry, AppStream metainfo | done (see below) |
 | net/ipp | CUPS/IPP client (test against cupsd + ipptool) | parked |
-| sys/serial | serial ports (termios; test with socat ptys; IOKit names) | parked |
+| sys/serial | serial ports: termios on Linux and macOS, Win32 comm API on Windows (merged from Mentor II Drive Software's feat/serial, reviewed 2026-12-08) | experimental: Linux tested on ptys only; macOS and Windows not yet run on real hardware. Gaps: non-standard baud rates on Linux (termios2/BOTHER), XON/XOFF, RS-485 mode, USB details in Ports. Reviewer note: parity constants are bare None/Odd/Even while the others carry a type word (LineOn, OneStopBit); consider ParityNone etc. before it leaves experimental |
 | sys/hid | hidraw + report descriptors; IOKit HID | parked |
 | sys/bluez | Bluetooth LE central via BlueZ (fake BlueZ on a private system bus; needs fd passing, which sys/dbus has) | parked |
 | net/dnssd | DNS-SD browse/register over net/mdns (test with avahi or python zeroconf) | parked |

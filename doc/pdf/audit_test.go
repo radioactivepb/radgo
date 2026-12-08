@@ -2,8 +2,11 @@ package pdf
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"runtime"
 	"testing"
+	"time"
 )
 
 // A run of stray ')' or '>' bytes was skipped by recursing once per byte,
@@ -115,5 +118,50 @@ func TestPathSegmentCap(t *testing.T) {
 	in.run(content.Bytes(), Dict{})
 	if dev.n != maxPathSegs {
 		t.Errorf("path of %d segments reached the device, want %d", dev.n, maxPathSegs)
+	}
+}
+
+type countingReaderAt struct {
+	b []byte
+	n int64
+}
+
+func (c *countingReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	if off >= int64(len(c.b)) {
+		return 0, io.EOF
+	}
+	n := copy(p, c.b[off:])
+	c.n += int64(n)
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+// Many streams whose /Length is wrong and which have no "endstream"
+// each searched to the end of the file, and the repair scan searched for
+// "trailer" past every object: quadratic work for a small file.
+func TestRepairLinearWork(t *testing.T) {
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R>>endobj\n")
+	for i := 10; i < 10+12000; i++ {
+		fmt.Fprintf(&b, "%d 0 obj<</Length 99>>stream\nx\n", i)
+	}
+	c := &countingReaderAt{b: b.Bytes()}
+	start := time.Now()
+	r, err := Open(c, int64(len(c.b)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.NumPages() != 1 {
+		t.Errorf("%d pages", r.NumPages())
+	}
+	// The lexer reads 16 KB per object; a pass over the whole file per
+	// object is what this guards against.
+	if c.n > 12000*64<<10 {
+		t.Errorf("read %d bytes of a %d byte file", c.n, len(c.b))
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("took %v", d)
 	}
 }

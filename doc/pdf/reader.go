@@ -71,6 +71,10 @@ type Reader struct {
 	resolving map[uint32]bool
 	scanned   map[uint32]int64 // offsets found by scanning the file
 	didScan   bool
+	endHint   struct {
+		from, at int64
+		ok       bool
+	}
 	repaired  bool
 	crypt     *security
 	encRef    Ref
@@ -525,7 +529,36 @@ func (r *Reader) endstreamAt(off int64) bool {
 
 // findEndstream searches for "endstream" from start and returns the data
 // length, without the EOL before the keyword.
+//
+// The marker found is remembered with the offset the search began at: a
+// later search that starts between the two meets the same marker, so a
+// file of many streams with wrong /Length values and few or no markers
+// costs one pass over the file, not one pass per stream. The caller holds
+// r.mu, or is Open.
 func (r *Reader) findEndstream(start int64) int64 {
+	at := r.endMarker(start)
+	if at >= r.size {
+		return r.size - start
+	}
+	end := at
+	for end > start {
+		var c [1]byte
+		r.r.ReadAt(c[:], end-1)
+		if c[0] != '\n' && c[0] != '\r' {
+			break
+		}
+		end--
+	}
+	return end - start
+}
+
+// endMarker returns the offset of the first "endstream" or "endobj" at or
+// after start, or the file size when there is none.
+func (r *Reader) endMarker(start int64) int64 {
+	if r.endHint.ok && start >= r.endHint.from && start <= r.endHint.at {
+		return r.endHint.at
+	}
+	at := r.size
 	const chunk = 64 << 10
 	buf := make([]byte, chunk+16)
 	for pos := start; pos < r.size; pos += chunk {
@@ -536,22 +569,15 @@ func (r *Reader) findEndstream(start int64) int64 {
 			i = j
 		}
 		if i >= 0 {
-			end := pos + int64(i)
-			for end > start {
-				var c [1]byte
-				r.r.ReadAt(c[:], end-1)
-				if c[0] != '\n' && c[0] != '\r' {
-					break
-				}
-				end--
-			}
-			return end - start
+			at = pos + int64(i)
+			break
 		}
 		if n < chunk {
 			break
 		}
 	}
-	return r.size - start
+	r.endHint.from, r.endHint.at, r.endHint.ok = start, at, true
+	return at
 }
 
 // Resolve follows indirect references until it reaches a direct object.

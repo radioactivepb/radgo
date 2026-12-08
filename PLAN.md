@@ -124,33 +124,17 @@ Next, in order:
    curves, matrices, float CLUTs, the Lab/XYZ normalisations; checked on
    100 profiles from testdata/genfloat.c (12,020 transforms). Named colour
    and v5 are not planned.
-4. **image/avif** (PAUSED 2026-12-08 at Josh's request, mid-way). Needs a
-   pure-Go AV1 decoder in `video/av1` (port of the AV1 spec pseudocode,
-   spec variable names kept); the container, alpha, grid, irot/imir/clap
-   and YUV to RGB go in `image/avif`. Still images first, then inter frames
-   for animated AVIF. Oracle: dav1d (ffmpeg -c:v libdav1d, Pillow's AVIF
-   plugin) over aom/rav1e/SVT-AV1 encodes and libavif's tests/data.
-   **State**: `video/av1` is work in progress behind the `av1wip` build
-   tag (`go vet -tags av1wip ./video/av1`), so normal builds skip it.
-   Written: gentables.py (`python3 gentables.py <av1-spec checkout> >
-   tables.go`: every spec table and constant, the CDF context struct with
-   init/reset), bits.go, symbol.go (symbol decoder), header.go (sequence
-   header and full uncompressed header incl. set_frame_refs, tile info,
-   segmentation, loop filter/CDEF/LR params, global motion, film grain
-   params), decoder.go (OBU loop, tile groups, CDF save/load, reference
-   update, show_existing_frame, output), frame.go (per-frame state),
-   block.go (partition, decode_block, intra mode info, segment id, skip,
-   CDEF idx, delta q/lf, tx size incl. var-tx, palette mode info and
-   tokens, filter intra, CfL alphas, read_lr), residual.go (residual,
-   transform blocks/tree, coefficients with all contexts, tx type, scans),
-   intra.go (all intra predictors, edge filter/upsample, palette, CfL).
-   None of it has run yet.
-   **Resume with**: reconstruct + dequantisation and the inverse
-   transforms (spec 7.12-7.13), computePrediction (intra-only first),
-   then stub the inter pieces (interFrameModeInfo, findMvStack/assignMv
-   for intrabc, motion field) and get a first key frame bit-exact against
-   dav1d; then loop filter, CDEF, superres, loop restoration, film grain,
-   inter prediction, image/avif.
+4. **image/avif**: DONE 2026-12-08. `video/av1` is a full AV1 decoder
+   (port of the spec pseudocode, spec names kept; gentables.py regenerates
+   tables.go from an av1-spec checkout), bit-exact with dav1d on every
+   coding tool incl. film grain, on amd64 and 386. `image/avif` follows
+   libavif's reader (non-strict, as browsers use it) and ports its
+   built-in YUV->RGB converter: bit-exact with libavif built without
+   libyuv (testdata/avifh.c harness) on its tests/data and on 122 files
+   the tests build from the AV1 streams (mux_test.go has a small AVIF
+   writer). Not done: gain maps (tmap), sato, iovl, YCgCo-Re/Ro and the
+   constant-luminance matrices, large scale tile, AV2. DecodeAll fails
+   when any frame fails (libavif returns the frames before it).
 
 Known gaps: image/jpeg cannot decode arithmetic-coded or 12-bit JPEGs
 (jpegmeta reports them). apng/gifanim/webp return the ICC bytes; callers

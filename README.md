@@ -166,6 +166,7 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 
 | Package | What it does |
 |---|---|
+| `image/avif` | AVIF decoder: still images, grids, alpha (including premultiplied and per-tile alpha), the clean aperture, rotation and mirror transforms, image sequences (animated AVIF with an alpha track, durations and loop count), ICC/EXIF/XMP. YUV to RGB is a port of libavif's built-in converter, so output matches libavif bit for bit. 10- and 12-bit images decode to `image.NRGBA64`. Registers with `image.Decode`. Gain maps and sample transforms are ignored (the base image is decoded). |
 | `image/anim` | Animation model shared by the animated decoders (frames, disposal, blending) and a compositor that renders full canvases the way browsers do. |
 | `image/apng` | Animated PNG: frames, disposal, blending and colour chunks, decoded through the standard library's `image/png`. Falls back to the default image when the animation chunks are broken, as browsers do. |
 | `image/exif` | Reads EXIF tags (IFD0, Exif, GPS, Interop, thumbnail IFD) and rotates or mirrors an image for its Orientation tag. |
@@ -174,6 +175,12 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 | `image/jpegmeta` | What `image/jpeg` does not report: progressive/arithmetic/12-bit frame type, the ICC profile (reassembled from its chunks), EXIF and Orientation, XMP, JFIF density and the Adobe transform. |
 | `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
 | `image/webp` | WebP decoder: lossy, lossless, alpha, animation, ICC/EXIF/XMP. Output matches libwebp bit for bit. Registers with `image.Decode`. |
+
+### video
+
+| Package | What it does |
+|---|---|
+| `video/av1` | AV1 decoder, a port of the AV1 specification's decoding process: every intra and inter tool (compound modes, warped and global motion, OBMC, intra block copy, palette, film grain), loop filter, CDEF, superres, loop restoration, reference scaling, 8/10/12-bit, 4:2:0/4:2:2/4:4:4 and monochrome, operating point selection. Takes the low-overhead bitstream (as in MP4, Matroska and AVIF) and returns the frames it shows. Output is bit-exact with dav1d. Large scale tile is not supported. |
 
 ### sys
 
@@ -655,7 +662,7 @@ package stops and returns an error instead.
 - `sys/ffi` has never run on real hardware.
 - `sys/dbus` cannot pass file descriptors, so `sys/portal` lacks the portal calls that take one (OpenURI.OpenFile, OpenDirectory). `sys/portal` has been tested against a fake portal on a private bus, not yet against xdg-desktop-portal itself.
 
-[PLAN.md](PLAN.md) tracks what comes next: AVIF (an AV1 decoder is in progress in `video/av1`, behind the `av1wip` build tag until it decodes).
+[PLAN.md](PLAN.md) tracks what comes next.
 
 ## Testing
 
@@ -695,6 +702,8 @@ How each area was verified beyond its unit tests:
 | `image/gifanim` | Pillow's and Go's GIF test files (30) and Pillow-made animations: every canvas equal to Pillow, except where Pillow and Firefox differ (disposal to background, missing palettes, frames past the screen), where it follows Firefox's decoder source. Every truncation of the test files. |
 | `image/exif`, `image/jpegmeta` | Orientation transforms against Pillow's `exif_transpose`; Pillow-written progressive, CMYK and JFIF files; ICC profiles split over several APP2 segments, in and out of order. |
 | `image/icc` | LittleCMS master as a C harness (source in `testdata`): every pair of 63 profiles (the Compact-ICC set, 10 of which are committed in `testdata`, and the LittleCMS and Pillow test profiles) plus sRGB, in every intent with and without black point compensation: 22,326 transforms agree within 2×10⁻⁴ in `Float`, and both refuse the same 2,634. Floating-point tags: 100 profiles from a LittleCMS-based generator (`testdata/genfloat.c`: segmented curves with sampled and formula segments, matrices, float CLUTs of 1 to 5 inputs, every device space with XYZ and Lab PCS), every pair, 12,020 transforms within 2×10⁻⁴, the same 10,216 refused. Golden results for the committed profiles are in the unit tests. Pillow 13 (LittleCMS 2.19) on 8-bit images: within 1 level for matrix profiles. LittleCMS 2.19 has a black point bug fixed later on master (commit 6a5a890); this package follows master. Fuzzed. |
+| `video/av1` | Streams from libaom, rav1e and SVT-AV1 (via ffmpeg) covering every coding tool: lossless and lossy stills, intra block copy, palette, 8/10/12-bit, 4:2:0/4:2:2/4:4:4/monochrome, tiles, superres, loop restoration, compound (average, distance, wedge, difference), inter-intra, OBMC, local warp and rotzoom global motion, dual filter, skip mode, segmentation, resized references, film grain: every frame equal to dav1d's, on amd64 and 386 (`RADLIB_AV1_DIR` with `name.obu` and `name.yuv` pairs). Golden hashes of the committed streams are in the unit tests. Fuzzed. |
+| `image/avif` | libavif's tests/data (57 files) and 122 files built in the tests from the AV1 test streams (every supported matrix, both ranges, premultiplied and limited-range alpha, odd sizes, image sequences with alpha tracks): every frame equal to libavif built without libyuv, through the C harness in `testdata` (`RADLIB_AVIF_REF`, `RADLIB_AVIF_DIR`), and both reject the same invalid files. Transforms checked against `image/exif`'s orientations. Golden hashes in the unit tests. Fuzzed. |
 | `image/webp` | All 128 decodable files of libwebp-test-data (the VP8 conformance vectors, lossless vectors, alpha filters) and 219 files Pillow made across qualities, methods, sizes, palettes and animation: every pixel equal to libwebp 1.6.0's output. |
 | `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes, plus libzstd streams made with trained and raw dictionaries. The reference decoders (python `brotli` 1.2, `zstandard` 0.26) decode everything the encoders write at every level, with and without dictionaries; pyzstd reads our seekable files and we read its. |
 | `compress/lzma`, `compress/xz`, `compress/bcj` | Streams from xz 5 at presets 0-9e, unusual lc/lp/pb, 4-8 KiB dictionaries, end markers, uncompressed LZMA2 chunks, every check type, multithreaded output, every BCJ filter and Delta+x86 chains; xz decodes everything the encoders write. |

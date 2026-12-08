@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"math"
 	"runtime"
+	"strings"
 	"testing"
 	"unsafe"
 )
@@ -132,3 +133,37 @@ func TestLiveSymErrors(t *testing.T) {
 }
 
 var runtimeArm64 = runtime.GOARCH == "arm64"
+
+// growStack uses more than a new goroutine's initial stack, so that the
+// stack is copied somewhere else while it runs.
+//
+//go:noinline
+func growStack(n int) byte {
+	var pad [256]byte
+	pad[n%len(pad)] = byte(n)
+	if n == 0 {
+		return pad[0]
+	}
+	return growStack(n-1) + pad[n%len(pad)]
+}
+
+func TestLivePtrSurvivesStackGrowth(t *testing.T) {
+	// buf's address reaches C only as a uintptr. If buf stayed on the
+	// goroutine stack, the copy made when the stack grows would leave the
+	// frame pointing at the old stack, and memset would write there.
+	memset := libSystem(t).MustSym("memset")
+	got := make(chan string)
+	go func() {
+		var buf [32]byte
+		var f Frame
+		f.Ptr(unsafe.Pointer(&buf[0])).Int('x').Int(uintptr(len(buf)))
+		growStack(64)
+		if err := f.Call(memset); err != nil {
+			t.Error(err)
+		}
+		got <- string(buf[:])
+	}()
+	if s := <-got; s != strings.Repeat("x", 32) {
+		t.Fatalf("memset through Ptr wrote %q", s)
+	}
+}

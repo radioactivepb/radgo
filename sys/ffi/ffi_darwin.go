@@ -86,6 +86,11 @@ type Frame struct {
 
 	ni, nf int
 	err    error
+
+	// keep holds the pointers given to Ptr, so that what they point to
+	// stays alive until Call returns.
+	keep  [maxInt + maxStack]unsafe.Pointer
+	nkeep int
 }
 
 // intRegs is the number of integer argument registers on this platform.
@@ -110,9 +115,33 @@ func (f *Frame) Int(v uintptr) *Frame {
 	return f.Stack(v)
 }
 
-// Ptr adds a pointer argument. The caller must keep the pointee alive and
-// unmoved for the duration of the call (heap memory, or runtime.KeepAlive).
-func (f *Frame) Ptr(p unsafe.Pointer) *Frame { return f.Int(uintptr(p)) }
+// Ptr adds a pointer argument. What p points to is moved to the heap, so
+// that a growing goroutine stack cannot move it before the call, and the
+// frame keeps it alive until Call returns. A pointer added any other way
+// (Int or Stack with a uintptr) gets neither guarantee.
+func (f *Frame) Ptr(p unsafe.Pointer) *Frame {
+	escapes(p)
+	if f.nkeep < len(f.keep) {
+		f.keep[f.nkeep] = p
+		f.nkeep++
+	}
+	return f.Int(uintptr(p))
+}
+
+// escapes makes p escape to the heap in the compiler's escape analysis.
+// Without it, a variable whose address only reaches C as a uintptr may
+// be put on the goroutine stack, which is copied elsewhere when it grows:
+// C would then read or write the old copy. The store never happens.
+func escapes(p unsafe.Pointer) {
+	if escapeSink.never {
+		escapeSink.p = p
+	}
+}
+
+var escapeSink struct {
+	never bool
+	p     unsafe.Pointer
+}
 
 // Bool adds a C bool / Objective-C BOOL argument.
 func (f *Frame) Bool(v bool) *Frame {

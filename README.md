@@ -206,7 +206,7 @@ containers or into the codecs works the same for every format.
 | `sys/dirs` | All | Standard directories: the whole XDG Base Directory specification (config, data, state, cache, runtime, the XDG_*_DIRS search lists, rules for invalid values), user folders from `user-dirs.dirs` (Desktop, Documents, Downloads, ...), macOS and Windows equivalents, and per-application helpers that add the name and search the lists (`FindConfig`). Only what the standard library lacks; `os.UserConfigDir` and `os.UserCacheDir` agree with it. |
 | `sys/fswatch` | Unix, others by polling | Watches files and directories for create, write, remove, rename and chmod. inotify on Linux (exact events, rename pairs, overflow reported); on macOS and the BSDs kqueue wakes a listing comparison, which also runs on a timer as the polling backend anywhere. Recursive watches. The kqueue backend is tested on macOS; on the BSDs it only compiles. |
 | `sys/keyring` | Unix, macOS | Secret Service client (GNOME Keyring, KWallet, KeePassXC): store, find and delete secrets by attributes, with `SetPassword`/`GetPassword` compatible with go-keyring and Python keyring. Secrets cross the bus encrypted (dh-ietf1024-sha256-aes128-cbc-pkcs7, plain only as libsecret's fallback or never with `RequireEncryption`); unlock and create prompts with dismissal and context timeouts; prompt results are accepted only from the service. On macOS, `Open` uses the login Keychain's generic passwords through Security.framework over `sys/ffi` (attributes limited to service and username; tested on macOS 27). No Windows backend. |
-| `sys/ffi` | macOS | Calls C functions in system libraries without cgo. Live tests pass on macOS 27 on arm64, and on amd64 under Rosetta. |
+| `sys/ffi` | macOS | Calls C functions in system libraries without cgo. `Stub` is a C function to install as Objective-C method implementations: it returns replies set ahead of time per selector and records calls (retaining object arguments) for Go to read later, which covers protocols like NSTextInputClient without C calling into Go. Live tests pass on macOS 27 on arm64, and on amd64 under Rosetta. |
 
 ### script
 
@@ -679,7 +679,7 @@ package stops and returns an error instead.
 - `intl/datetime` formats the Gregorian calendar only (other `-u-ca`
   values resolve to `gregory`). There is no
   `Intl.Segmenter` (use `unicode/segment`) yet.
-- `sys/ffi` cannot take callbacks from C into Go yet.
+- `sys/ffi` cannot run Go code when C calls back; `Stub` covers callbacks whose answers can be set ahead of time.
 - `sys/dbus` cannot pass file descriptors, so `sys/portal` lacks the portal calls that take one (OpenURI.OpenFile, OpenDirectory). `sys/portal` has been tested against a fake portal on a private bus, not yet against xdg-desktop-portal itself.
 
 [PLAN.md](PLAN.md) tracks what comes next.

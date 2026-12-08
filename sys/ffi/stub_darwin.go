@@ -1,0 +1,162 @@
+package ffi
+
+import (
+	"errors"
+	"sync"
+	"sync/atomic"
+	"unsafe"
+)
+
+// Method stubs: answering calls from C without running Go.
+//
+// The package cannot run Go code when C calls a function pointer: that
+// needs the runtime's cgo machinery. Many callbacks don't need Go code,
+// though. Objective-C asks an object questions whose answers can be set
+// ahead of time (hasMarkedText, selectedRange, acceptsFirstResponder) and
+// tells it things that can be handled later (insertText:,
+// performDragOperation:). Stub is a C function, written in assembly, for
+// both: installed as the implementation (IMP) of such methods with
+// class_addMethod, it looks up the selector it was called with, returns
+// the reply set for it with SetStubReply, and, if asked to, records the
+// call's arguments for the program to read with StubCalls once control is
+// back in Go (for example after -[NSApplication sendEvent:] returns).
+//
+// The selector is the second argument of every Objective-C method, so a
+// single stub serves every method of every class. On amd64 a method that
+// returns a struct larger than 16 bytes (NSRect) receives a hidden result
+// pointer first, which shifts the selector to the third argument; replies
+// set with Stret handle that. On arm64 such results come back in
+// registers like any other.
+//
+// The stub is safe to call from any thread, but replies and recorded calls
+// are process-wide: there is one table of each.
+
+// StubCall is one recorded call: the integer and floating-point argument
+// registers as the stub received them. For an Objective-C method Ints[0]
+// is self and Ints[1] the selector. On amd64 only the first six integer
+// registers exist; for a Stret method they start with the result pointer.
+type StubCall struct {
+	Ints   [8]uintptr
+	Floats [8]float64
+}
+
+// StubReply is what the stub returns for one selector.
+type StubReply struct {
+	// R0 and R1 are the integer results (x0/x1, rax/rdx): an object, a
+	// BOOL, an NSUInteger, or the two words of an NSRange.
+	R0, R1 uintptr
+	// F holds floating-point results: a CGFloat, NSPoint, NSSize or NSRect.
+	F [4]float64
+	// Stret marks a method returning NSRect (or another struct of more
+	// than 16 bytes). On amd64 the stub then writes F[0:4] through the
+	// hidden result pointer.
+	Stret bool
+	// Record keeps a copy of the call's arguments for StubCalls.
+	Record bool
+	// Retain lists, as a bit mask, integer arguments that are objects to
+	// retain (objc_retain) before the call returns, so that a recorded
+	// call's objects outlive their caller's autorelease pool. Bit n is
+	// argument n, counting self as 0; bits 2 to 7 are honoured. Release
+	// them when done.
+	Retain uint8
+}
+
+// The tables the assembly reads. They hold no Go pointers, and are only
+// changed under stubMu with the stub's readers in mind: an entry is fully
+// written before stubN grows to include it.
+const (
+	maxStubReplies = 128
+	maxStubCalls   = 1024
+)
+
+type stubEntry struct {
+	sel    uintptr    // 0
+	r0, r1 uintptr    // 8, 16
+	f      [4]float64 // 24
+	flags  uintptr    // 56: 1 record, 2 stret
+	retain uintptr    // 64: bit mask of integer arguments to retain
+}
+
+const stubEntrySize = 72
+
+var (
+	stubMu      sync.Mutex
+	stubEntries [maxStubReplies]stubEntry
+	stubN       uintptr // entries in use
+	stubCalls   [maxStubCalls]StubCall
+	stubCount   uintptr // calls recorded since the last StubCalls; may pass maxStubCalls
+	stubRetain  uintptr // objc_retain, looked up on first use
+
+	stubABI0 uintptr // set in assembly
+)
+
+func stub()
+
+// Stub returns the address of the stub, to pass as an IMP to
+// class_addMethod or class_replaceMethod.
+func Stub() (uintptr, error) {
+	stubMu.Lock()
+	defer stubMu.Unlock()
+	if stubRetain == 0 {
+		objc, err := Open("/usr/lib/libobjc.A.dylib", RTLD_NOW|RTLD_GLOBAL)
+		if err != nil {
+			return 0, err
+		}
+		p, err := objc.Sym("objc_retain")
+		if err != nil {
+			return 0, err
+		}
+		atomic.StoreUintptr(&stubRetain, p)
+	}
+	return stubABI0, nil
+}
+
+// SetStubReply sets what the stub returns when called with selector sel
+// (a SEL from sel_registerName), replacing any earlier reply for it.
+func SetStubReply(sel uintptr, r StubReply) error {
+	if sel == 0 {
+		return errors.New("ffi: nil selector")
+	}
+	stubMu.Lock()
+	defer stubMu.Unlock()
+	e := stubEntry{sel: sel, r0: r.R0, r1: r.R1, f: r.F, retain: uintptr(r.Retain) &^ 3}
+	if r.Record {
+		e.flags |= 1
+	}
+	if r.Stret {
+		e.flags |= 2
+	}
+	n := atomic.LoadUintptr(&stubN)
+	for i := range n {
+		if stubEntries[i].sel == sel {
+			// Replace in place. A call racing with this may see a mix of
+			// old and new words; replies are meant to be set from the
+			// thread that runs the C code that calls back.
+			stubEntries[i] = e
+			return nil
+		}
+	}
+	if n == maxStubReplies {
+		return errors.New("ffi: too many stub replies")
+	}
+	stubEntries[n] = e
+	atomic.StoreUintptr(&stubN, n+1)
+	return nil
+}
+
+// StubCalls returns the calls recorded since the last call to StubCalls,
+// oldest first, and how many were lost because more than 1024 arrived in
+// between. Call it from the thread whose C calls produce the callbacks,
+// between those calls.
+func StubCalls() (calls []StubCall, lost int) {
+	n := atomic.SwapUintptr(&stubCount, 0)
+	if n > maxStubCalls {
+		lost = int(n - maxStubCalls)
+		n = maxStubCalls
+	}
+	calls = make([]StubCall, n)
+	copy(calls, stubCalls[:n])
+	return calls, lost
+}
+
+var _ = unsafe.Sizeof(stubEntry{}) // layout is checked in tests

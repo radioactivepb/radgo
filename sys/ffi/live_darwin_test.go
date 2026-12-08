@@ -1,6 +1,7 @@
 package ffi
 
 import (
+	"bytes"
 	"math"
 	"runtime"
 	"testing"
@@ -112,7 +113,7 @@ func TestLiveStackArgs(t *testing.T) {
 	if err := f.Call(l.MustSym("snprintf")); err != nil {
 		t.Fatal(err)
 	}
-	if got := GoString(uintptr(unsafe.Pointer(&buf[0]))); got != "1-2-3-4-5-6-7-8-9-10" {
+	if got := string(buf[:bytes.IndexByte(buf, 0)]); got != "1-2-3-4-5-6-7-8-9-10" {
 		t.Fatalf("snprintf = %q", got)
 	}
 }

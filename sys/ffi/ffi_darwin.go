@@ -11,7 +11,12 @@
 // Limitations: stack arguments occupy 8-byte slots. Apple's arm64 ABI packs
 // stack arguments smaller than 8 bytes, so a function that takes more than
 // eight integer arguments, some of them narrower than 64 bits, needs those
-// packed by hand with Frame.Stack. C must not call back into Go.
+// packed by hand with Frame.Stack.
+//
+// C must not call back into Go. For the common case of Objective-C asking
+// an object questions and telling it things, Stub is a C function that
+// answers from replies set ahead of time and records calls for Go to read
+// afterwards (see stub_darwin.go).
 //
 // Variadic arguments: on darwin/arm64 every variadic argument goes on the
 // stack (Frame.Stack), unlike the generic AAPCS64; on amd64 they go in

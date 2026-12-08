@@ -460,6 +460,40 @@ Deferred: WebSocket over HTTP/2 (RFC 8441) waits for net/http support.
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
 
+## Reviewer notes: step 1 complete (2026-12-08 4:05 AM CST)
+
+Reviewed through bbae55c except doc/docx, doc/xlsx and text/hyphen (not
+read): text/spell, text/highlight and grammars, text/fts, doc/pdf writer
+and sfnt subsets, archive/squashfs, app/pack AppImage/Flatpak, web/css
+with selector, media, property and cascade, image/meta, xmp, iptc. Vet
+on six targets, tests, 18 fuzz targets, and timing probes with hostile
+input. Docs are complete in all of these (package docs, every export,
+Examples).
+
+Fixed by the reviewer:
+- text/highlight: every nesting level copied every scope name, so 16 000
+  open brackets in a JSON block needed over 7 GB. Tokens keep the
+  innermost 128 names (maxScopes).
+- text/fts: a fuzzy query word was converted to runes once per indexed
+  term (a 100 KB word: 28 s on 20 000 documents).
+- gofmt on media/*, desktopentry test, interop/pion.
+
+Open for owners:
+- text/highlight speed (highest value): TypeScript and JavaScript take
+  about 3 ms per ordinary line (2000 lines: 6 s; Go: 0.4 ms per line),
+  and time grows with the square of an identifier's length (a 1000
+  letter word: 1.4 s). The profile is all text/regex vm.run plus
+  allocation in it. vscode-textmate is 30 to 50 times faster on the
+  same grammars. Until then callers should highlight big blocks off the
+  UI thread or cap their size.
+- text/spell: Check is fast (under 0.1 ms even for 200 letter words),
+  Suggest takes 0.4 to 2.4 s for long non-words (50 to 200 letters) even
+  with the tiny test dictionary. Refuse suggestions past about 40
+  letters, or shrink the work budget with word length.
+- text/fts: a query repeats work for repeated words ("common" 500 times:
+  3 s on 20 000 documents). Deduplicate terms or cap the query size.
+- Not checked against a real Hunspell dictionary here (none installed).
+
 ## Reviewer notes: step-1 milestone (2026-12-08 2:25 AM CST)
 
 Reviewed through d6bb573: app/update, crypto/minisign, compress/bsdiff,

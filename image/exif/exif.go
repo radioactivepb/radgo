@@ -95,7 +95,7 @@ func (d *Data) Orientation() int {
 const (
 	maxTags    = 4096
 	maxValue   = 1 << 20 // bytes of one tag value in the file
-	maxTotal   = 1 << 24 // bytes of all tag values together, as held in memory
+	maxTotal   = 1 << 26 // bytes of all tag values together, as held in memory (BYTE values cost 8 each)
 	maxEntries = 1 << 16 // directory entries looked at, valid or not
 )
 

@@ -1,0 +1,7 @@
+The tables in data/ and the file testdata/indexes.json are derived from the
+index files of the WHATWG Encoding Standard (https://encoding.spec.whatwg.org/,
+source https://github.com/whatwg/encoding, indexes.json fetched 2026-12-08).
+
+Copyright © WHATWG (Apple, Google, Mozilla, Microsoft). This work is licensed
+under a Creative Commons Attribution 4.0 International License:
+https://creativecommons.org/licenses/by/4.0/

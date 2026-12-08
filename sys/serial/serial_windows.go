@@ -4,6 +4,7 @@ package serial
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -100,8 +101,14 @@ const (
 	msRingOn = 0x0040
 	msRLSDOn = 0x0080
 
-	errorIOPending        = syscall.Errno(997)
-	errorOperationAborted = syscall.Errno(995)
+	errorIOPending          = syscall.Errno(997)
+	errorOperationAborted   = syscall.Errno(995)
+	errorBadCommand         = syscall.Errno(22)
+	errorGenFailure         = syscall.Errno(31)
+	errorDeviceNotConnected = syscall.Errno(1167)
+
+	drainPoll  = 5 * time.Millisecond // how often Drain looks at the queue
+	drainStall = time.Second          // queue not shrinking this long: ErrDrainStalled
 )
 
 type sysPort struct {
@@ -309,21 +316,28 @@ func (s *sysPort) wait(err error, ov *syscall.Overlapped) (uint32, error) {
 	return n, nil
 }
 
-// aborted reports an operation cancelled by Close as os.ErrClosed. An
-// abort with the port still open (ResetOutputBuffer purges a pending
-// Write) stays ERROR_OPERATION_ABORTED, so callers do not stop using a
-// port that is still open.
+// aborted sorts out how an I/O operation failed. An abort that Close
+// caused is os.ErrClosed. An abort with the port still open, and the codes
+// drivers give once the device has gone, match ErrPortLost (with the
+// system's error wrapped too), since the port is still open but will not
+// work again. Other errors are returned as they are.
 func (s *sysPort) aborted(err error) error {
-	if err != errorOperationAborted {
+	switch err {
+	case errorOperationAborted:
+		if s.isClosed() {
+			return os.ErrClosed
+		}
+	case errorDeviceNotConnected, errorGenFailure, errorBadCommand:
+	default:
 		return err
 	}
+	return fmt.Errorf("%w: %w", ErrPortLost, err)
+}
+
+func (s *sysPort) isClosed() bool {
 	s.mu.Lock()
-	closed := s.closed
-	s.mu.Unlock()
-	if closed {
-		return os.ErrClosed
-	}
-	return err
+	defer s.mu.Unlock()
+	return s.closed
 }
 
 func (s *sysPort) read(b []byte, d time.Duration) (int, error) {
@@ -352,10 +366,7 @@ func (s *sysPort) read(b []byte, d time.Duration) (int, error) {
 		if n > 0 {
 			return int(n), nil
 		}
-		s.mu.Lock()
-		closed := s.closed
-		s.mu.Unlock()
-		if closed {
+		if s.isClosed() {
 			return 0, os.ErrClosed
 		}
 		if d > 0 {
@@ -402,28 +413,27 @@ func (s *sysPort) write(b []byte) (int, error) {
 // synchronous call, which on a handle opened for overlapped I/O has no
 // OVERLAPPED of its own to complete into while a Read is pending on the
 // same handle, and it could not be woken by Close. pyserial drains the
-// same way.
+// same way. It gives up with ErrDrainStalled once the queue has not
+// shrunk for drainStall, and sees Close within one drainPoll.
 func (s *sysPort) drain() error {
 	if err := s.begin(); err != nil {
 		return err
 	}
 	defer s.end()
+	w := drainWatch{stall: drainStall}
 	for {
+		if s.isClosed() {
+			return os.ErrClosed
+		}
 		var errs uint32
 		var st comStat
 		if err := call(procClearCommError, uintptr(s.h), uintptr(unsafe.Pointer(&errs)), uintptr(unsafe.Pointer(&st))); err != nil {
+			return s.aborted(err)
+		}
+		if done, err := w.check(st.CbOutQue, time.Now()); done || err != nil {
 			return err
 		}
-		if st.CbOutQue == 0 {
-			return nil
-		}
-		s.mu.Lock()
-		closed := s.closed
-		s.mu.Unlock()
-		if closed {
-			return os.ErrClosed
-		}
-		time.Sleep(2 * time.Millisecond)
+		time.Sleep(drainPoll)
 	}
 }
 

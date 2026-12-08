@@ -480,6 +480,85 @@ Mac thread:
    Synthesized events can't drive the open/save panels (their contents
    run in another process), so accepting a panel is a manual check.
 
+### Windows backend (started 2026-12-08, paused at a stopping point)
+
+Experimental until run on real Windows. Software present first (GDI DIB
+sections), the GPU renderer later uses the same window (D3D or Vulkan,
+after the Linux one).
+
+Pick-up state: radlib-go `sys/win32` is half written and not pushed. The
+WIP (doc.go, types.go, consts.go; types/consts untagged so struct sizes
+can be tested on Linux) is in the project files at
+`wip/radlib-win32-wip.tar.gz`. types.go calls an `hresultMessage` that
+still needs writing (FormatMessage via syscall.Errno). Wine 9 installs in
+the cloud sandbox (`apt-get install wine64 wine`, plus xvfb for
+screenshots).
+
+Design worked out (no code yet in radui):
+- radlib `sys/win32`: own lazy DLL loader (LoadLibraryExW with
+  LOAD_LIBRARY_SEARCH_SYSTEM32, Proc.Call returns an error when a proc
+  is missing), typed wrappers for user32/gdi32/kernel32/imm32/dwmapi/
+  advapi32 (RegGetValueW helpers), ClipboardText/SetClipboardText,
+  NewWndProc over syscall.NewCallback. COM (`sys/com`) comes with file
+  dialogs and OLE drag and drop.
+- No `platform/windows` in radui: the bindings live in radlib, so the
+  backend is `window/win32_windows.go` (+ ime/popup/desktop files);
+  `unsupported.go` becomes `!linux && !darwin && !windows`.
+- One process-wide window class and one NewCallback wndproc (callbacks
+  are never freed), dispatching through an HWND table; windows created
+  mid-CreateWindowEx are found by an id passed as lpParam
+  (WM_NCCREATE). NewApp locks its goroutine to the OS thread.
+- wait: PeekMessage/TranslateMessage/DispatchMessage drain, then
+  MsgWaitForMultipleObjectsEx(QS_ALLINPUT, MWMO_INPUTAVAILABLE) bounded
+  by the timeout and frame timers; wake = PostMessage to a
+  message-only (HWND_MESSAGE) window, which also owns the clipboard.
+- Present: per-window DIB section (top-down 32bpp, the same premultiplied
+  BGRA as gfx.Surface, so Pix aliases the DIB bits), BitBlt of damage
+  rects; any client strip beyond FramebufferSize (fractional rounding)
+  is filled by stretching the edge row/column. Frame pacing by a timer
+  at the monitor refresh (GetDeviceCaps VREFRESH). FramebufferAge 1
+  after the first present, 0 after a resize; PreviousFrame is the
+  buffer itself.
+- DPI: SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2);
+  scale = GetDpiForWindow/96; WM_DPICHANGED pushes ScaleEvent, then
+  applies the suggested rect; WM_GETMINMAXINFO uses
+  AdjustWindowRectExForDpi.
+- Input: VK codes map to Key (OEM keys through MapVirtualKey
+  VK_TO_CHAR), L/R modifiers from scancode + extended bit, Code =
+  scancode|extended<<8, keys held at focus loss released. WM_CHAR with
+  surrogate pairing becomes TextEvent (control chars dropped).
+  WM_SYSKEYDOWN goes to DefWindowProc (Alt+F4) but SC_KEYMENU is
+  swallowed (except Alt+Space). Mouse: TrackMouseEvent for leave,
+  SetCapture while buttons are held, X buttons, wheel delta/120 lines
+  (Precise when not a multiple of 120), wheel coords via ScreenToClient.
+- IME (IMM32): ImmAssociateContextEx off unless EnableTextInput;
+  WM_IME_SETCONTEXT clears ISC_SHOWUICOMPOSITIONWINDOW;
+  WM_IME_COMPOSITION GCS_RESULTSTR -> Commit, GCS_COMPSTR +
+  GCS_CURSORPOS -> Preedit (UTF-16 to byte offsets), not passed to
+  DefWindowProc (no duplicate WM_CHAR); candidate window placed with
+  ImmSetCandidateWindow CFS_EXCLUDE at the caret.
+- Popups: WS_POPUP + WS_EX_LAYERED|NOACTIVATE|TOOLWINDOW (TRANSPARENT
+  when Passive), owned by the top-level, UpdateLayeredWindow with
+  per-pixel alpha, placed with PlacePopup in the monitor work area.
+  Keyboard stays with the top-level (as on macOS). Grab popups close
+  on a click in another app window (click consumed) or WM_ACTIVATEAPP
+  false.
+- State: SIZE_MAXIMIZED/MINIMIZED from WM_SIZE; fullscreen by switching
+  to WS_POPUP over the monitor rect and restoring the saved placement.
+- Desktop: appearance from HKCU ...\Themes\Personalize
+  AppsUseLightTheme, accent from DWM, refresh on WM_SETTINGCHANGE
+  "ImmersiveColorSet"; dark title bar via DWMWA_USE_IMMERSIVE_DARK_MODE.
+- Known limit (same as macOS): no redraw during the modal move/resize
+  loop; WM_PAINT re-blits the last frame. Live resize would need the
+  message pump on its own thread.
+
+Order: finish sys/win32 (+ struct size tests, Example) -> window
+backend (window, loop, input, DPI, clipboard, cursor, present) ->
+cross-compile/vet windows amd64+arm64+386 -> run examples/widgets under
+Wine + Xvfb for screenshots -> IME, popups, desktop -> file dialogs
+(IFileOpenDialog via sys/com), OLE drag and drop, UIA later. apps/notes
+also needs a Windows sys/portal stand-in before it builds for Windows.
+
 ### Later
 - Mirror layouts (rows, forms, tabs) for right-to-left locales.
 - Other platforms if wanted.

@@ -66,3 +66,29 @@ func ExampleNewExpander() {
 	x.SetTrailing(widget.NewIconButton(icon.Add, "New tag", func() {}))
 	x.SetExpanded(true)
 }
+
+// A Markdown preview that writes ticked task boxes back to the source.
+func ExampleNewMarkdownView() {
+	src := "# Groceries\n\n- [ ] milk\n- [x] bread\n"
+	view := widget.NewMarkdownView(src)
+	view.OnEdit = func(newSrc string) {
+		src = newSrc // save the note
+	}
+	view.OnLink = func(target any) { fmt.Println("open", target) }
+	_ = widget.NewScrollView(view)
+	fmt.Println(len(view.Blocks()), "blocks")
+	// Output: 2 blocks
+}
+
+// DocView renders blocks from any markup, here built by hand.
+func ExampleNewDocView() {
+	d := widget.NewDocView(
+		widget.Block{Kind: widget.BlockHeading, Level: 2, Spans: []widget.Span{widget.Plain("Status")}},
+		widget.Block{Kind: widget.BlockParagraph, Spans: []widget.Span{widget.Plain("All "), widget.B("green"), widget.Plain(".")}},
+		widget.Block{Kind: widget.BlockCode, Lang: "sh", Code: "go test ./...\n"},
+	)
+	d.Highlight = func(code, lang string) []widget.Span {
+		return []widget.Span{{Text: code, Color: gfx.RGB(30, 130, 60)}}
+	}
+	d.Rebuild() // hooks that shape widgets apply on the next build
+}

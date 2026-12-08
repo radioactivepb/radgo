@@ -1,0 +1,139 @@
+package widget
+
+import (
+	"image"
+	"image/color"
+	"testing"
+
+	"git.radon.win/radon/radui-go/a11y"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/text"
+)
+
+func sampleDoc() []Block {
+	return []Block{
+		{Kind: BlockHeading, Level: 1, Spans: []Span{Plain("Shopping notes")}, Source: 0, SourceEnd: 17},
+		{Kind: BlockParagraph, Spans: []Span{Plain("Mix "), B("bold"), Plain(", "), I("italic"), Plain(", "),
+			Code("code"), Plain(" and a "), Link("link", "https://example.com"), Plain(".")}, Source: 18, SourceEnd: 60},
+		{Kind: BlockHeading, Level: 2, Spans: []Span{Plain("Lists")}},
+		{Kind: BlockList, Tight: true, Children: []Block{
+			{Kind: BlockItem, Children: []Block{{Kind: BlockParagraph, Spans: []Span{Plain("Apples")}}}},
+			{Kind: BlockItem, Children: []Block{
+				{Kind: BlockParagraph, Spans: []Span{Plain("Pears, with a nested list")}},
+				{Kind: BlockList, Tight: true, Children: []Block{
+					{Kind: BlockItem, Children: []Block{{Kind: BlockParagraph, Spans: []Span{Plain("Conference")}}}},
+				}},
+			}},
+		}},
+		{Kind: BlockList, Ordered: true, Start: 9, Tight: true, Children: []Block{
+			{Kind: BlockItem, Children: []Block{{Kind: BlockParagraph, Spans: []Span{Plain("Nine")}}}},
+			{Kind: BlockItem, Children: []Block{{Kind: BlockParagraph, Spans: []Span{Plain("Ten")}}}},
+		}},
+		{Kind: BlockList, Tight: true, Children: []Block{
+			{Kind: BlockItem, Task: true, Checked: true, Children: []Block{{Kind: BlockParagraph, Spans: []Span{Plain("Done task")}}}, Source: 200, SourceEnd: 215},
+			{Kind: BlockItem, Task: true, Children: []Block{{Kind: BlockParagraph, Spans: []Span{Plain("Open task")}}}},
+		}},
+		{Kind: BlockQuote, Children: []Block{{Kind: BlockParagraph, Spans: []Span{Plain("A quoted remark that is long enough to wrap onto a second line in a narrow window.")}}}},
+		{Kind: BlockCode, Lang: "go", Code: "func main() {\n\tfmt.Println(\"hi\")\n}\n"},
+		{Kind: BlockTable, HeaderRows: 1, Align: []text.Align{text.AlignLeft, text.AlignRight},
+			Rows: [][]Block{
+				{{Spans: []Span{Plain("Item")}}, {Spans: []Span{Plain("Price")}}},
+				{{Spans: []Span{Plain("Tea")}}, {Spans: []Span{Plain("3.50")}}},
+				{{Spans: []Span{Plain("Cake")}}, {Spans: []Span{Plain("12.00")}}},
+			}},
+		{Kind: BlockRule},
+		{Kind: BlockImage, Image: "pic.png", Spans: []Span{Plain("a picture")}},
+		{Kind: BlockImage, Image: "missing.png", Spans: []Span{Plain("missing picture")}},
+	}
+}
+
+func TestDocView(t *testing.T) {
+	d := NewDocView()
+	var links []any
+	var tasks []bool
+	d.OnLink = func(x any) { links = append(links, x) }
+	d.OnTask = func(b *Block, v bool) { tasks = append(tasks, v) }
+	d.LoadImage = func(src any) image.Image {
+		if src != "pic.png" {
+			return nil
+		}
+		m := image.NewRGBA(image.Rect(0, 0, 80, 40))
+		for i := range m.Pix {
+			m.Pix[i] = 200
+		}
+		m.Set(0, 0, color.RGBA{255, 0, 0, 255})
+		return m
+	}
+	d.SetBlocks(sampleDoc())
+	sv := NewScrollView(Padded(Pad(16), d))
+	r, _ := newTestRoot(t, 420, 1100, sv)
+	r.Layout()
+	snapshot(t, r, "docview")
+
+	tr := r.AccessTree("doc")
+	if n := find(tr, a11y.RoleHeading, "Shopping notes"); n == nil || n.Level != 1 {
+		t.Errorf("heading node:\n%s", dump(tr))
+	}
+	if find(tr, a11y.RoleImage, "a picture") == nil {
+		t.Errorf("image node:\n%s", dump(tr))
+	}
+	// Ordered list numbers start at Start.
+	found := false
+	Walk(d, func(w Widget) bool {
+		if l, ok := w.(*Label); ok && l.Text() == "10." {
+			found = true
+		}
+		return true
+	})
+	if !found {
+		t.Error("ordered list item 10. missing")
+	}
+	// Task checkbox toggles the block and reports it.
+	var cb *Checkbox
+	Walk(d, func(w Widget) bool {
+		if c, ok := w.(*Checkbox); ok && cb == nil {
+			cb = c
+		}
+		return true
+	})
+	if cb == nil || !cb.Checked() {
+		t.Fatal("no ticked task checkbox")
+	}
+	cr := cb.WindowRect()
+	click(r, cr.X+cr.W/2, cr.Y+cr.H/2)
+	if len(tasks) != 1 || tasks[0] || d.Blocks()[5].Children[0].Checked {
+		t.Errorf("task toggle: %v, block %v", tasks, d.Blocks()[5].Children[0].Checked)
+	}
+	// Source mapping both ways.
+	rect, ok := d.SourceRect(20)
+	if !ok || rect.Y <= 0 {
+		t.Fatalf("SourceRect(20) = %v %v", rect, ok)
+	}
+	if off, ok := d.SourceAt(gfx.Point{X: rect.X + 2, Y: rect.Y + 2}); !ok || off != 18 {
+		t.Errorf("SourceAt = %d %v", off, ok)
+	}
+	if _, ok := d.SourceRect(205); !ok {
+		t.Errorf("SourceRect inside a task item failed")
+	}
+	if _, ok := d.SourceRect(5000); ok {
+		t.Errorf("SourceRect past the end succeeded")
+	}
+	// Custom replaces one kind.
+	d.Custom = func(b *Block) Widget {
+		if b.Kind == BlockRule {
+			return NewLabel("custom rule")
+		}
+		return nil
+	}
+	d.Rebuild()
+	got := false
+	Walk(d, func(w Widget) bool {
+		if l, ok := w.(*Label); ok && l.Text() == "custom rule" {
+			got = true
+		}
+		return true
+	})
+	if !got {
+		t.Error("Custom widget not used")
+	}
+}

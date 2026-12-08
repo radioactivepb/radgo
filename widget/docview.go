@@ -1,0 +1,653 @@
+package widget
+
+import (
+	"image"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/text"
+)
+
+// BlockKind is the kind of a Block.
+type BlockKind uint8
+
+const (
+	BlockParagraph BlockKind = iota // Spans as a wrapped paragraph
+	BlockHeading                    // Spans at heading Level 1 to 6
+	BlockQuote                      // Children, indented behind a bar
+	BlockList                       // Children are BlockItems
+	BlockItem                       // a list item holding Children
+	BlockCode                       // Code in monospace, Lang naming its language
+	BlockRule                       // a horizontal line
+	BlockTable                      // Rows of cells, each a paragraph Block
+	BlockImage                      // Image, with Spans as its text alternative
+)
+
+// Block is one block of a document shown by DocView: a paragraph, a
+// heading, a list, a code block and so on, with inline content as
+// Spans. It is the shape Markdown, HTML or any other markup converts
+// into; fields that do not apply to a Kind are ignored.
+type Block struct {
+	Kind BlockKind
+	// Spans is the inline content of paragraphs, headings and table
+	// cells, and the alternative text of images.
+	Spans []Span
+	// Level is a heading's level, 1 (largest) to 6.
+	Level int
+	// Children are the blocks inside a quote or list item, or the items
+	// of a list.
+	Children []Block
+	// Ordered lists number their items from Start; Tight lists put less
+	// space between items.
+	Ordered bool
+	Start   int
+	Tight   bool
+	// Task items show a checkbox, ticked when Checked; DocView.OnTask
+	// hears when the user toggles it.
+	Task, Checked bool
+	// Code is a code block's text and Lang its language, for
+	// DocView.Highlight.
+	Code, Lang string
+	// Rows are a table's rows of cells; the first HeaderRows rows are
+	// headings. Align gives each column's alignment.
+	Rows       [][]Block
+	HeaderRows int
+	Align      []text.Align
+	// Image is an image block's source, passed to DocView.LoadImage.
+	Image any
+	// Source and SourceEnd are the block's byte range in the text it
+	// came from, for keeping an editor and its preview in step
+	// (DocView.SourceRect, SourceAt). They may be left zero.
+	Source, SourceEnd int
+	// Data is for the application.
+	Data any
+}
+
+// DocView shows a document of Blocks, styled from the theme: headings,
+// paragraphs with rich text and links, quotes, bulleted, numbered and
+// task lists, code blocks, tables, rules and images. It is the
+// rendering half of a Markdown preview, and fits any markup that
+// converts to Blocks. Put it in a ScrollView for long documents.
+//
+// Set the hooks before SetBlocks (or call Rebuild after changing
+// LoadImage, Highlight or Custom); OnLink and OnTask may change at any
+// time.
+type DocView struct {
+	Flex
+	// OnLink is called with a link span's target when it is clicked.
+	OnLink func(target any)
+	// OnTask is called when the user ticks or unticks a task item's box.
+	OnTask func(item *Block, checked bool)
+	// LoadImage returns the picture for an image block's source; nil, or
+	// a nil result, shows the alternative text instead.
+	LoadImage func(src any) image.Image
+	// Highlight, if set, colours a code block: it returns the code as
+	// spans (Mono style is applied to spans without a style).
+	Highlight func(code, lang string) []Span
+	// Custom, if set, may return the widget for a block, replacing the
+	// built-in one; returning nil keeps the default. Use it for diagrams,
+	// embedded widgets or a different look for one kind.
+	Custom func(b *Block) Widget
+
+	blocks []Block
+	built  []docBuilt
+	kinds  []BlockKind
+}
+
+type docBuilt struct {
+	b *Block
+	w Widget
+}
+
+// NewDocView returns a view of blocks.
+func NewDocView(blocks ...Block) *DocView {
+	d := &DocView{}
+	d.Axis = Vertical
+	d.SetBlocks(blocks)
+	return d
+}
+
+// Blocks returns the document.
+func (d *DocView) Blocks() []Block { return d.blocks }
+
+// SetBlocks replaces the document.
+func (d *DocView) SetBlocks(blocks []Block) {
+	d.blocks = blocks
+	d.Rebuild()
+}
+
+// Rebuild recreates the widgets from the blocks, after a hook changed.
+func (d *DocView) Rebuild() {
+	d.built = d.built[:0]
+	kids, kinds := d.buildAll(d.blocks)
+	d.SetChildren(kids...)
+	d.kinds = kinds
+	d.applySpacing()
+}
+
+func (d *DocView) buildAll(bs []Block) ([]Widget, []BlockKind) {
+	ws := make([]Widget, 0, len(bs))
+	kinds := make([]BlockKind, 0, len(bs))
+	for i := range bs {
+		if w := d.build(&bs[i]); w != nil {
+			ws = append(ws, w)
+			kinds = append(kinds, bs[i].Kind)
+		}
+	}
+	return ws, kinds
+}
+
+func (d *DocView) build(b *Block) Widget {
+	var w Widget
+	if d.Custom != nil {
+		w = d.Custom(b)
+	}
+	if w == nil {
+		w = d.buildDefault(b)
+	}
+	if w != nil {
+		d.built = append(d.built, docBuilt{b, w})
+	}
+	return w
+}
+
+func (d *DocView) rich(spans []Span) *RichText {
+	t := NewRichText(spans...)
+	t.Selectable = true
+	t.OnLink = func(target any) {
+		if d.OnLink != nil {
+			d.OnLink(target)
+		}
+	}
+	return t
+}
+
+var headingScale = [7]float64{1, 1.9, 1.5, 1.25, 1.1, 1, 0.9}
+
+func (d *DocView) buildDefault(b *Block) Widget {
+	switch b.Kind {
+	case BlockParagraph:
+		return d.rich(b.Spans)
+	case BlockHeading:
+		lv := min(max(b.Level, 1), 6)
+		spans := make([]Span, len(b.Spans))
+		for i, s := range b.Spans {
+			if s.Scale == 0 && s.Size == 0 {
+				s.Scale = headingScale[lv]
+			}
+			switch s.Style {
+			case Regular:
+				s.Style = Bold
+			case Italic:
+				s.Style = BoldItalic
+			}
+			if lv == 6 && s.Color.A == 0 {
+				s.Muted = true
+			}
+			spans[i] = s
+		}
+		t := d.rich(spans)
+		t.HeadingLevel = lv
+		if lv <= 2 {
+			return newDocBox(docUnderline, t)
+		}
+		return t
+	case BlockQuote:
+		box := d.column(b.Children, 0.8)
+		q := newDocBox(docQuote, box)
+		q.SetThemeFunc(func(t *Theme) *Theme {
+			n := *t
+			n.Text = t.TextMuted
+			return &n
+		})
+		return q
+	case BlockList:
+		return d.list(b)
+	case BlockItem:
+		return d.column(b.Children, 0.8)
+	case BlockCode:
+		var spans []Span
+		if d.Highlight != nil {
+			spans = d.Highlight(b.Code, b.Lang)
+		}
+		if spans == nil {
+			spans = []Span{{Text: b.Code}}
+		}
+		col := 0
+		for i := range spans {
+			if spans[i].Style == Regular {
+				spans[i].Style = Mono
+			}
+			spans[i].Text, col = expandTabs(spans[i].Text, col)
+		}
+		// Drop the final newline: it would add an empty line.
+		if n := len(spans); n > 0 {
+			if t := spans[n-1].Text; len(t) > 0 && t[len(t)-1] == '\n' {
+				spans[n-1].Text = t[:len(t)-1]
+			}
+		}
+		return newDocBox(docCode, d.rich(spans))
+	case BlockRule:
+		s := NewSeparator()
+		return s
+	case BlockTable:
+		return d.table(b)
+	case BlockImage:
+		if d.LoadImage != nil {
+			if img := d.LoadImage(b.Image); img != nil {
+				im := NewImage(img)
+				im.AlignSelf = AlignStart
+				var alt string
+				for _, s := range b.Spans {
+					alt += s.Text
+				}
+				im.Label = alt
+				return im
+			}
+		}
+		spans := make([]Span, len(b.Spans))
+		for i, s := range b.Spans {
+			s.Muted = true
+			if s.Style == Regular {
+				s.Style = Italic
+			}
+			spans[i] = s
+		}
+		return d.rich(spans)
+	}
+	return nil
+}
+
+// expandTabs replaces tabs with spaces to the next multiple of four
+// columns; col is the column s starts at, and the column it ends at is
+// returned.
+func expandTabs(s string, col int) (string, int) {
+	if !strings.Contains(s, "\t") {
+		if i := strings.LastIndexByte(s, '\n'); i >= 0 {
+			return s, utf8.RuneCountInString(s[i+1:])
+		}
+		return s, col + utf8.RuneCountInString(s)
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch r {
+		case '\t':
+			n := 4 - col%4
+			b.WriteString("    "[:n])
+			col += n
+		case '\n':
+			b.WriteRune(r)
+			col = 0
+		default:
+			b.WriteRune(r)
+			col++
+		}
+	}
+	return b.String(), col
+}
+
+// column builds blocks into a vertical box with gapEm ems between them.
+func (d *DocView) column(bs []Block, gapEm float64) *docColumn {
+	kids, kinds := d.buildAll(bs)
+	c := &docColumn{gapEm: gapEm, kinds: kinds}
+	c.Axis = Vertical
+	c.SetChildren(kids...)
+	return c
+}
+
+func (d *DocView) list(b *Block) Widget {
+	gap := 0.8
+	if b.Tight {
+		gap = 0.3
+	}
+	items := &docColumn{gapEm: gap}
+	items.Axis = Vertical
+	digits := len(strconv.Itoa(max(b.Start, 0) + len(b.Children)))
+	depth := d.listDepth(b)
+	var rows []Widget
+	for i := range b.Children {
+		it := &b.Children[i]
+		var marker Widget
+		switch {
+		case it.Task:
+			cb := NewCheckbox("", nil)
+			cb.SetChecked(it.Checked)
+			cb.Label = "Done"
+			cb.OnChange = func(v bool) {
+				it.Checked = v
+				if d.OnTask != nil {
+					d.OnTask(it, v)
+				}
+			}
+			marker = cb
+		case b.Ordered:
+			l := NewLabel(strconv.Itoa(b.Start+i) + ".")
+			l.Align = text.AlignRight
+			marker = l
+		default:
+			l := NewLabel([]string{"•", "◦", "▪"}[depth%3])
+			l.Align = text.AlignRight
+			marker = l
+		}
+		var body Widget
+		if d.Custom != nil {
+			body = d.Custom(it)
+		}
+		if body == nil {
+			body = d.column(it.Children, gap) // tight lists keep items' blocks close too
+		}
+		d.built = append(d.built, docBuilt{it, body})
+		row := &docItem{marker: marker, body: body, digits: digits, ordered: b.Ordered, task: it.Task}
+		row.SetChildren(marker, body)
+		rows = append(rows, row)
+	}
+	items.SetChildren(rows...)
+	return items
+}
+
+// listDepth counts the lists around b, for choosing bullets.
+func (d *DocView) listDepth(b *Block) int {
+	var walk func(bs []Block, depth int) int
+	walk = func(bs []Block, depth int) int {
+		for i := range bs {
+			x := &bs[i]
+			if x == b {
+				return depth
+			}
+			nd := depth
+			if x.Kind == BlockList {
+				nd++
+			}
+			if r := walk(x.Children, nd); r >= 0 {
+				return r
+			}
+		}
+		return -1
+	}
+	return max(0, walk(d.blocks, 0))
+}
+
+func (d *DocView) table(b *Block) Widget {
+	cols := 0
+	for _, r := range b.Rows {
+		cols = max(cols, len(r))
+	}
+	if cols == 0 {
+		return nil
+	}
+	g := NewGrid(cols)
+	g.ColGap, g.RowGap = 1, 1
+	g.Padding = Pad(1)
+	var cells []Widget
+	for ri, r := range b.Rows {
+		head := ri < b.HeaderRows
+		for ci := 0; ci < cols; ci++ {
+			var spans []Span
+			var cb *Block
+			if ci < len(r) {
+				cb = &r[ci]
+				spans = cb.Spans
+			}
+			if head {
+				sp := make([]Span, len(spans))
+				for i, s := range spans {
+					if s.Style == Regular {
+						s.Style = Bold
+					}
+					sp[i] = s
+				}
+				spans = sp
+			}
+			t := d.rich(spans)
+			if ci < len(b.Align) {
+				t.Align = b.Align[ci]
+			}
+			cell := &docCell{head: head, stripe: !head && (ri-b.HeaderRows)%2 == 1}
+			cell.Axis = Vertical
+			cell.SetChildren(t)
+			if cb != nil {
+				d.built = append(d.built, docBuilt{cb, cell})
+			}
+			cells = append(cells, cell)
+		}
+	}
+	g.SetChildren(cells...)
+	tb := newDocBox(docTable, g)
+	tb.AlignSelf = AlignStart // as wide as its columns, not the page
+	return tb
+}
+
+// applySpacing sets the gaps and heading margins from the theme.
+func (d *DocView) applySpacing() {
+	t := d.Theme()
+	if t == nil {
+		return
+	}
+	spaceBlocks(&d.Flex, d.kinds, 1, t)
+}
+
+// ThemeChanged recomputes the spacing.
+func (d *DocView) ThemeChanged() { d.applySpacing() }
+
+func spaceBlocks(f *Flex, kinds []BlockKind, gapEm float64, t *Theme) {
+	em := t.FontSize
+	f.Gap = gapEm * em
+	for i, w := range f.Children() {
+		if i >= len(kinds) {
+			break
+		}
+		b := w.WidgetBase()
+		b.Margin = Insets{}
+		if kinds[i] == BlockHeading && i > 0 {
+			b.Margin.Top = 0.6 * em
+		}
+	}
+	f.Relayout()
+}
+
+// SourceRect returns the rectangle, in the view's coordinates, of the
+// innermost block whose source range holds offset, for scrolling a
+// preview to an editor's caret.
+func (d *DocView) SourceRect(offset int) (gfx.Rect, bool) {
+	best := -1
+	for i, e := range d.built {
+		if offset < e.b.Source || offset >= e.b.SourceEnd {
+			continue
+		}
+		if best < 0 || e.b.SourceEnd-e.b.Source <= d.built[best].b.SourceEnd-d.built[best].b.Source {
+			best = i
+		}
+	}
+	if best < 0 {
+		return gfx.Rect{}, false
+	}
+	wr := d.built[best].w.WidgetBase().WindowRect()
+	me := d.WindowRect()
+	return gfx.Rect{X: wr.X - me.X, Y: wr.Y - me.Y, W: wr.W, H: wr.H}, true
+}
+
+// SourceAt returns the source offset of the innermost block under p,
+// given in the view's coordinates, for jumping from the preview to the
+// editor; ok is false where no block with a source range lies.
+func (d *DocView) SourceAt(p gfx.Point) (offset int, ok bool) {
+	me := d.WindowRect()
+	at := gfx.Point{X: p.X + me.X, Y: p.Y + me.Y}
+	best := -1
+	for i, e := range d.built {
+		if e.b.SourceEnd <= e.b.Source || !contains(e.w.WidgetBase().WindowRect(), at) {
+			continue
+		}
+		if best < 0 || e.b.SourceEnd-e.b.Source <= d.built[best].b.SourceEnd-d.built[best].b.Source {
+			best = i
+		}
+	}
+	if best < 0 {
+		return 0, false
+	}
+	return d.built[best].b.Source, true
+}
+
+// WidgetFor returns the widget built for b (a pointer into Blocks), or
+// nil.
+func (d *DocView) WidgetFor(b *Block) Widget {
+	for _, e := range d.built {
+		if e.b == b {
+			return e.w
+		}
+	}
+	return nil
+}
+
+// docColumn is a vertical run of blocks inside a quote or list.
+type docColumn struct {
+	Flex
+	gapEm float64
+	kinds []BlockKind
+}
+
+func (c *docColumn) ThemeChanged() {
+	if t := c.Theme(); t != nil {
+		spaceBlocks(&c.Flex, c.kinds, c.gapEm, t)
+	}
+}
+
+type docBoxKind uint8
+
+const (
+	docUnderline docBoxKind = iota // h1, h2: a line under the text
+	docQuote                       // a bar on the left
+	docCode                        // a tinted, rounded panel
+	docTable                       // the grid's lines
+)
+
+// docBox decorates one child.
+type docBox struct {
+	Base
+	kind  docBoxKind
+	child Widget
+}
+
+func newDocBox(kind docBoxKind, child Widget) *docBox {
+	b := &docBox{kind: kind, child: child}
+	b.SetChildren(child)
+	return b
+}
+
+func (b *docBox) insets() Insets {
+	t := b.Theme()
+	em := t.FontSize
+	switch b.kind {
+	case docUnderline:
+		return Insets{Bottom: 0.35 * em}
+	case docQuote:
+		return Insets{Left: em}
+	case docCode:
+		return Insets{Top: 0.7 * em, Right: em, Bottom: 0.7 * em, Left: em}
+	}
+	return Insets{}
+}
+
+func (b *docBox) Measure(c Constraints) Size {
+	in := b.insets()
+	cc := c
+	cc.MinW, cc.MinH = 0, 0
+	cc.MaxW = max(0, c.MaxW-in.Left-in.Right)
+	cc.MaxH = max(0, c.MaxH-in.Top-in.Bottom)
+	s := MeasureChild(b.child, cc)
+	w := s.W + in.Left + in.Right
+	if b.kind != docTable {
+		w = max(w, c.MaxW) // blocks span the column, except tables
+		if w > 1e9 {
+			w = s.W + in.Left + in.Right
+		}
+	}
+	return c.Clamp(Size{w, s.H + in.Top + in.Bottom})
+}
+
+func (b *docBox) Arrange() {
+	in := b.insets()
+	b.child.WidgetBase().SetRect(in.Shrink(b.Bounds()))
+}
+
+func (b *docBox) Paint(p *Painter) {
+	t := p.Theme
+	r := b.Bounds()
+	switch b.kind {
+	case docUnderline:
+		p.Fill(gfx.Rect{Y: r.H - 1, W: r.W, H: 1}, t.Border)
+	case docQuote:
+		p.FillRound(gfx.Rect{W: 3, H: r.H}, 1.5, t.BorderStrong)
+	case docCode:
+		p.FillRound(r, t.Radius, Mix(t.Field, t.Text, 0.05))
+		p.StrokeRound(r, t.Radius, 1, t.Border)
+	case docTable:
+		p.Fill(r, t.Border)
+	}
+}
+
+// docCell is a table cell's background.
+type docCell struct {
+	Flex
+	head, stripe bool
+}
+
+func (c *docCell) ThemeChanged() {
+	if t := c.Theme(); t != nil {
+		c.Padding = Insets{Top: 0.35 * t.FontSize, Right: 0.7 * t.FontSize, Bottom: 0.35 * t.FontSize, Left: 0.7 * t.FontSize}
+		c.Relayout()
+	}
+}
+
+func (c *docCell) Paint(p *Painter) {
+	t := p.Theme
+	bg := t.Window
+	switch {
+	case c.head:
+		bg = Mix(t.Window, t.Text, 0.06)
+	case c.stripe:
+		bg = Mix(t.Window, t.Text, 0.025)
+	}
+	p.Fill(c.Bounds(), bg)
+}
+
+// docItem is a list item: a marker column and the item's blocks.
+type docItem struct {
+	Base
+	marker, body  Widget
+	digits        int
+	ordered, task bool
+}
+
+func (it *docItem) markerW() float64 {
+	em := it.Theme().FontSize
+	if it.ordered {
+		return 0.6*em*float64(it.digits) + 0.6*em
+	}
+	return 1.4 * em
+}
+
+func (it *docItem) Measure(c Constraints) Size {
+	mw := it.markerW()
+	gap := 0.5 * it.Theme().FontSize
+	ms := MeasureChild(it.marker, Loose(Size{mw, Inf}))
+	bc := Constraints{MaxW: max(0, c.MaxW-mw-gap), MaxH: Inf}
+	bs := MeasureChild(it.body, bc)
+	return c.Clamp(Size{mw + gap + bs.W, max(ms.H, bs.H)})
+}
+
+func (it *docItem) Arrange() {
+	mw := it.markerW()
+	gap := 0.5 * it.Theme().FontSize
+	ms := MeasureChild(it.marker, Loose(Size{mw, Inf}))
+	// Line the marker up with the body's first line.
+	line := it.Theme().Body().Metrics().LineHeight()
+	y := max(0, (line-ms.H)/2)
+	x := mw - ms.W
+	if it.task {
+		x = max(0, mw-ms.W)
+	}
+	it.marker.WidgetBase().SetRect(gfx.Rect{X: x, Y: y, W: ms.W, H: ms.H})
+	it.body.WidgetBase().SetRect(gfx.Rect{X: mw + gap, W: max(0, it.rect.W-mw-gap), H: it.rect.H})
+}

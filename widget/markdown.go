@@ -1,0 +1,278 @@
+package widget
+
+import (
+	"strconv"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/doc/markdown"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/text"
+)
+
+// MarkdownBlocks converts a document parsed by radlib-go's doc/markdown
+// into Blocks for a DocView. Each block's Source range is its node's,
+// links carry their destination (a string) as the span's Link, an
+// image alone in a paragraph becomes a BlockImage whose Image is its
+// destination, and footnotes become a numbered list at the end.
+func MarkdownBlocks(doc *markdown.Node) []Block {
+	if doc == nil {
+		return nil
+	}
+	return mdBlocks(doc)
+}
+
+func mdBlocks(parent *markdown.Node) []Block {
+	var out []Block
+	var notes []Block // consecutive footnote definitions
+	flush := func() {
+		if len(notes) > 0 {
+			start := notes[0].Start
+			out = append(out, Block{Kind: BlockRule},
+				Block{Kind: BlockList, Ordered: true, Start: start, Tight: true, Children: notes,
+					Source: notes[0].Source, SourceEnd: notes[len(notes)-1].SourceEnd})
+			notes = nil
+		}
+	}
+	for n := parent.FirstChild; n != nil; n = n.Next {
+		if n.Kind == markdown.FootnoteDefinition {
+			notes = append(notes, Block{Kind: BlockItem, Start: n.Index, Children: mdBlocks(n),
+				Source: n.Start, SourceEnd: n.End, Data: n})
+			continue
+		}
+		flush()
+		if b, ok := mdBlock(n); ok {
+			out = append(out, b)
+		}
+	}
+	flush()
+	return out
+}
+
+func mdBlock(n *markdown.Node) (Block, bool) {
+	b := Block{Source: n.Start, SourceEnd: n.End, Data: n}
+	switch n.Kind {
+	case markdown.Paragraph:
+		if img := n.FirstChild; img != nil && img == n.LastChild && img.Kind == markdown.Image {
+			b.Kind, b.Image = BlockImage, img.Destination
+			b.Spans = []Span{{Text: img.Text()}}
+			return b, true
+		}
+		b.Kind, b.Spans = BlockParagraph, mdSpans(n)
+	case markdown.Heading:
+		b.Kind, b.Level, b.Spans = BlockHeading, n.Level, mdSpans(n)
+	case markdown.BlockQuote:
+		b.Kind, b.Children = BlockQuote, mdBlocks(n)
+	case markdown.List:
+		b.Kind = BlockList
+		if l := n.List; l != nil {
+			b.Ordered, b.Start, b.Tight = l.Ordered, l.Start, l.Tight
+		}
+		b.Children = mdBlocks(n)
+	case markdown.Item:
+		b.Kind, b.Task, b.Checked, b.Children = BlockItem, n.Task, n.Checked, mdBlocks(n)
+	case markdown.CodeBlock:
+		b.Kind, b.Code = BlockCode, n.Literal
+		if f := strings.Fields(n.Info); len(f) > 0 {
+			b.Lang = f[0]
+		}
+	case markdown.HTMLBlock:
+		// Raw HTML is shown as written, quietly: the view renders no HTML.
+		b.Kind, b.Code, b.Lang = BlockCode, n.Literal, "html"
+	case markdown.ThematicBreak:
+		b.Kind = BlockRule
+	case markdown.Table:
+		b.Kind, b.HeaderRows = BlockTable, 1
+		for _, a := range n.Align {
+			b.Align = append(b.Align, mdAlign(a))
+		}
+		for row := n.FirstChild; row != nil; row = row.Next {
+			var cells []Block
+			for c := row.FirstChild; c != nil; c = c.Next {
+				cells = append(cells, Block{Kind: BlockParagraph, Spans: mdSpans(c), Source: c.Start, SourceEnd: c.End, Data: c})
+			}
+			b.Rows = append(b.Rows, cells)
+		}
+	default:
+		return b, false
+	}
+	return b, true
+}
+
+func mdAlign(a markdown.Align) text.Align {
+	switch a {
+	case markdown.AlignCenter:
+		return text.AlignCenter
+	case markdown.AlignRight:
+		return text.AlignRight
+	case markdown.AlignLeft:
+		return text.AlignLeft
+	}
+	return text.AlignStart
+}
+
+// mdStyle is the inline style in effect while walking inlines.
+type mdStyle struct {
+	bold, italic, strike int
+	link                 []string
+}
+
+func (s *mdStyle) span(t string) Span {
+	sp := Span{Text: t}
+	switch {
+	case s.bold > 0 && s.italic > 0:
+		sp.Style = BoldItalic
+	case s.bold > 0:
+		sp.Style = Bold
+	case s.italic > 0:
+		sp.Style = Italic
+	}
+	sp.Strikethrough = s.strike > 0
+	if len(s.link) > 0 {
+		sp.Link = s.link[len(s.link)-1]
+	}
+	return sp
+}
+
+// mdSpans converts the inline children of n.
+func mdSpans(n *markdown.Node) []Span {
+	var st mdStyle
+	var out []Span
+	add := func(sp Span) {
+		// Merge with the previous span when the style is the same.
+		if k := len(out); k > 0 {
+			p := out[k-1]
+			q := sp
+			p.Text, q.Text = "", ""
+			if p == q {
+				out[k-1].Text += sp.Text
+				return
+			}
+		}
+		out = append(out, sp)
+	}
+	for c := n.FirstChild; c != nil; c = c.Next {
+		c.Walk(func(x *markdown.Node, entering bool) bool {
+			switch x.Kind {
+			case markdown.Text:
+				add(st.span(x.Literal))
+			case markdown.SoftBreak:
+				add(st.span(" "))
+			case markdown.LineBreak:
+				add(st.span("\n"))
+			case markdown.Code:
+				sp := st.span(x.Literal)
+				sp.Style = Mono
+				sp.Background = gfx.RGBA(128, 128, 128, 40)
+				add(sp)
+			case markdown.HTMLInline:
+				if t := strings.ToLower(strings.ReplaceAll(x.Literal, " ", "")); entering && (t == "<br>" || t == "<br/>") {
+					add(st.span("\n"))
+				} else if entering {
+					sp := st.span(x.Literal)
+					sp.Muted = true
+					add(sp)
+				}
+			case markdown.Emph:
+				st.italic += step(entering)
+			case markdown.Strong:
+				st.bold += step(entering)
+			case markdown.Strikethrough:
+				st.strike += step(entering)
+			case markdown.Link:
+				if entering {
+					st.link = append(st.link, x.Destination)
+				} else {
+					st.link = st.link[:len(st.link)-1]
+				}
+			case markdown.Image:
+				// An image inside text shows its alternative text, as a link
+				// to the picture.
+				if entering {
+					sp := st.span(x.Text())
+					sp.Muted, sp.Link = true, x.Destination
+					add(sp)
+				}
+				return false
+			case markdown.FootnoteReference:
+				if entering {
+					sp := st.span(strconv.Itoa(x.Index))
+					sp.Scale, sp.Link = 0.75, "footnote:"+x.Label
+					add(sp)
+				}
+			}
+			return true
+		})
+	}
+	return out
+}
+
+func step(entering bool) int {
+	if entering {
+		return 1
+	}
+	return -1
+}
+
+// MarkdownView shows Markdown source as a formatted document: a DocView
+// fed by radlib-go's CommonMark and GFM parser. Ticking a task list
+// box edits the source and reports it through OnEdit, so a notes app
+// can save it; links go to DocView.OnLink with their destination.
+type MarkdownView struct {
+	DocView
+	// Options selects the Markdown dialect; nil means GFM.
+	Options *markdown.Options
+	// OnEdit is called with new source after the view changed it (a
+	// task box was ticked). The view already shows the new source.
+	OnEdit func(src string)
+
+	src string
+	doc *markdown.Node
+}
+
+// NewMarkdownView returns a view of src.
+func NewMarkdownView(src string) *MarkdownView {
+	v := &MarkdownView{}
+	v.Axis = Vertical
+	v.DocView.OnTask = v.task
+	v.SetMarkdown(src)
+	return v
+}
+
+// Markdown returns the source shown.
+func (v *MarkdownView) Markdown() string { return v.src }
+
+// Document returns the parsed tree of the source shown.
+func (v *MarkdownView) Document() *markdown.Node { return v.doc }
+
+// SetMarkdown parses and shows src.
+func (v *MarkdownView) SetMarkdown(src string) {
+	v.src = src
+	v.doc = markdown.Parse([]byte(src), v.Options)
+	v.SetBlocks(MarkdownBlocks(v.doc))
+}
+
+// task flips the [ ] or [x] of a task item in the source.
+func (v *MarkdownView) task(b *Block, checked bool) {
+	s, e := b.Source, min(b.SourceEnd, len(v.src))
+	if s < 0 || s >= e {
+		return
+	}
+	item := v.src[s:e]
+	i := strings.IndexByte(item, '[')
+	if i < 0 || i+2 >= len(item) || item[i+2] != ']' {
+		return
+	}
+	mark := " "
+	if checked {
+		mark = "x"
+	}
+	at := s + i + 1
+	src := v.src[:at] + mark + v.src[at+1:]
+	// Same length, so the other blocks' ranges stay right; keep the
+	// widgets (and the scroll position) and only swap the text.
+	v.src = src
+	v.doc = markdown.Parse([]byte(src), v.Options)
+	if v.OnEdit != nil {
+		v.OnEdit(src)
+	}
+}

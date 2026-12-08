@@ -66,6 +66,9 @@ type RichText struct {
 	LineSpacing float64
 	// Selectable lets the user select and copy the text.
 	Selectable bool
+	// HeadingLevel, when 1 to 6, tells screen readers the paragraph is a
+	// heading of that level.
+	HeadingLevel int
 
 	spans  []Span
 	lay    *text.RichLayout
@@ -172,7 +175,13 @@ func (t *RichText) Measure(c Constraints) Size {
 		w = 0
 	}
 	l := t.layoutFor(w)
-	return c.Clamp(Size{math.Ceil(l.Width), math.Ceil(l.Height)})
+	// The widest line, not l.Width, which is the full width for
+	// centred and right-aligned text.
+	var lw float64
+	for _, ln := range l.Lines {
+		lw = max(lw, ln.Width)
+	}
+	return c.Clamp(Size{math.Ceil(lw), math.Ceil(l.Height)})
 }
 
 func (t *RichText) Arrange() { t.layoutFor(t.rect.W) }
@@ -352,6 +361,9 @@ func (t *RichText) Event(e Event) bool {
 func (t *RichText) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleLabel
 	c.Node.Name = t.Text()
+	if t.HeadingLevel > 0 {
+		c.Node.Role, c.Node.Level = a11y.RoleHeading, t.HeadingLevel
+	}
 	if t.lay == nil {
 		return
 	}

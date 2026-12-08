@@ -276,7 +276,8 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		AddTab("Controls", widget.NewScrollView(controls)).
 		AddTab("Text", textPage).
 		AddTab("Lists", listsPage).
-		AddTab("Data", dataPage)
+		AddTab("Data", dataPage).
+		AddTab("Markdown", markdownPage(say))
 
 	content := widget.Column(
 		bar,
@@ -288,6 +289,24 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		return []*widget.MenuItem{{Label: "Context menu item", Action: func() { say("Context menu") }}}
 	}
 	return content
+}
+
+// markdownPage is a live Markdown editor: source on the left, preview
+// on the right.
+func markdownPage(say func(string)) widget.Widget {
+	const src = "# Markdown\n\nType on the left; the preview follows. **Bold**, *italic*, `code`, [links](https://example.com).\n\n- [x] Task lists\n- [ ] Tick a box: the source changes\n\n> Quotes\n\n| Table | Right |\n|-------|------:|\n| a     |     1 |\n\n```go\nfunc main() {}\n```\n"
+	edit := widget.NewTextArea()
+	edit.SetText(src)
+	view := widget.NewMarkdownView(src)
+	view.OnLink = func(target any) { say(fmt.Sprint("Link: ", target)) }
+	view.OnEdit = func(s string) { edit.SetText(s) }
+	edit.OnChange = func(s string) {
+		if s != view.Markdown() {
+			view.SetMarkdown(s)
+		}
+	}
+	return widget.Padded(widget.Pad(16), widget.NewSplitView(widget.Horizontal, edit,
+		widget.NewScrollView(widget.Padded(widget.PadXY(16, 4), view))))
 }
 
 // moreSection is an expander holding toast examples and the icon set.

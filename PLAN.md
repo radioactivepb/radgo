@@ -320,8 +320,10 @@ Widgets (cloud thread), in order:
 - [x] `Calendar`, `DatePicker`, `Base.ShowPopover`.
 - [x] `ColorPicker`, `ColorButton` (radlib-go `image/colorspace`).
 - [x] `text.LayoutRich`, `RichText`, theme italics.
-- [ ] Markdown view on radlib-go `doc/markdown` (the document-formats
-  thread is writing the parser; it will message when it lands).
+- [x] Markdown view on radlib-go `doc/markdown`: `DocView` (Blocks,
+  hooks, source mapping), `MarkdownBlocks`, `MarkdownView` (task boxes
+  edit the source). Footnote references are small text on the
+  baseline (no superscript in text layout yet); raw HTML shows as code.
 - [x] Reorderable lists (`List.Reorderable`, `OnMove`, `MoveRows`).
 - [x] Common widgets for the notes app: `widget/icon` (43 line icons),
   `Icon` type, `NewIconButton`, `Toolbar`, `StatusBar`, `SearchField`,

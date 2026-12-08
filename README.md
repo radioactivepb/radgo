@@ -53,7 +53,7 @@ go env -w GOPRIVATE=git.radon.win
 | `gfx` | Working | CPU rasterizer into a premultiplied BGRA surface. Paths with lines, quadratic and cubic Béziers, arcs, ellipses and rounded rectangles; analytic anti-aliasing; non-zero and even-odd fills; strokes with miter, round and bevel joins and butt, round and square caps; a rectangular clip stack; affine transforms; image drawing with bilinear filtering; coverage masks for cached glyphs. Headless: it imports no window or platform code. |
 | `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, OpenType shaping through `radlib-go/font/shape` (ligatures, Arabic joining, mark positioning, kerning), line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
 | `window` | Working on Wayland and macOS | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
-| `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
+| `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
 | `a11y` | Working on Linux | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. `widget` builds the tree; `widget.Run` connects it. |
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3 and xdg-foreign-v2. |
@@ -304,6 +304,24 @@ root.ShowToast(widget.Toast{Text: "Note deleted", Icon: icon.Delete,
 	Action: "Undo", OnAction: restore})
 tags := widget.NewExpander("Tags", tagList)
 tags.SetTrailing(widget.NewIconButton(icon.Add, "New tag", addTag))
+```
+
+`MarkdownView` shows Markdown (CommonMark and GitHub's extensions,
+parsed by `radlib-go/doc/markdown`) as a formatted document: headings,
+rich text and links, quotes, bulleted, numbered and task lists, code
+blocks, tables, rules, images and footnotes. Ticking a task box edits
+the source and reports it through `OnEdit`. It is a `DocView`, which
+renders any markup converted to `Block`s, with hooks for loading images
+(`LoadImage`), colouring code (`Highlight`) and replacing the widget for
+any block (`Custom`). `SourceRect` and `SourceAt` map between source
+offsets and the view, to keep an editor and its preview in step:
+
+```go
+preview := widget.NewMarkdownView(note)
+preview.OnLink = func(target any) { openURL(target.(string)) }
+preview.OnEdit = func(src string) { editor.SetText(src); save(src) }
+preview.LoadImage = func(src any) image.Image { return loadImage(src.(string)) }
+editor.OnChange = func(src string) { preview.SetMarkdown(src) }
 ```
 
 An `Icon` is any `func(p *Painter, r gfx.Rect, c gfx.Color)`, so the

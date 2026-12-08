@@ -286,6 +286,7 @@ func (s *Spinner) SetRunning(on bool) {
 // Running reports whether it spins.
 func (s *Spinner) Running() bool { return s.running }
 
+// Attached starts the animation if the spinner is running.
 func (s *Spinner) Attached() { s.animate() }
 
 func (s *Spinner) animate() {

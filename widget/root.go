@@ -88,6 +88,10 @@ type Layer struct {
 	// layer (and outside any layer above it) or Escape is pressed while
 	// it is on top. It usually pops the layer.
 	Dismiss func()
+	// Owner, if set, is the widget the layer belongs to, such as the
+	// button that opened it: the layer inherits its theme (Base.Theme).
+	Owner Widget
+
 	// passive layers (tooltips) never take input
 	passive bool
 
@@ -238,7 +242,7 @@ func (r *Root) relayoutAll() {
 		all = append(all, l.Widget)
 	}
 	for _, w := range all {
-		Walk(w, func(w Widget) bool { w.WidgetBase().mcOK = false; return true })
+		themeChanged(w)
 	}
 	r.needLayout, r.dirty = true, true
 	r.damageAll()
@@ -307,8 +311,9 @@ func (r *Root) Invalidate() { r.damage(r.windowRect()) }
 // Push shows a layer on top.
 func (r *Root) Push(l *Layer) {
 	r.layers = append(r.layers, l)
+	lb := l.Widget.WidgetBase()
+	lb.parent, lb.owner = nil, l.Owner
 	attach(l.Widget, r)
-	l.Widget.WidgetBase().parent = nil
 	l.native = r.wantsPopup(l)
 	l.pdirty = true
 	r.needLayout = true
@@ -960,6 +965,11 @@ func paintTree(p *Painter, w Widget, clip gfx.Rect) {
 		return
 	}
 	p.Save()
+	if b.themeFn != nil || (b.parent == nil && b.owner != nil) {
+		saved := p.Theme
+		p.Theme = b.Theme()
+		defer func() { p.Theme = saved }()
+	}
 	p.Translate(b.rect.X, b.rect.Y)
 	local := gfx.Rect{X: clip.X - b.rect.X, Y: clip.Y - b.rect.Y, W: clip.W, H: clip.H}
 	w.Paint(p)
@@ -1341,7 +1351,7 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 			for w := target; w != nil; w = w.WidgetBase().parent {
 				if cm := w.WidgetBase().ContextMenu; cm != nil && !w.WidgetBase().Disabled() {
 					if items := cm(); len(items) > 0 {
-						r.PopupMenu(items, p, nil)
+						r.popupMenu(w, items, gfx.Rect{X: p.X, Y: p.Y}, window.PopupBelow, nil)
 					}
 					return
 				}
@@ -1524,7 +1534,7 @@ func (r *Root) tooltipHover() {
 		wr := owner.WidgetBase().WindowRect()
 		// Under the widget at the pointer, or above it near the bottom.
 		anchor := gfx.Rect{X: r.pointer.X, Y: wr.Y - 4, H: wr.H + 8}
-		r.tipLayer = &Layer{Widget: tip, Anchor: anchor, passive: true}
+		r.tipLayer = &Layer{Widget: tip, Anchor: anchor, passive: true, Owner: owner}
 		r.Push(r.tipLayer)
 	})
 }

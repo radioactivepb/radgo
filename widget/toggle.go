@@ -38,7 +38,7 @@ func (t *toggle) layout() *text.Layout {
 	return t.lay
 }
 
-func (t *toggle) Attached() { t.lay = nil }
+func (t *toggle) ThemeChanged() { t.lay = nil }
 
 func (t *toggle) boxSize() float64 {
 	if t.kind == kindSwitch {

@@ -66,7 +66,17 @@ var (
 )
 
 // Theme is the look shared by a Root's widgets: colors, fonts and
-// metrics. Change it with Root.SetTheme, which repaints everything.
+// metrics. Change it with Root.SetTheme, which repaints everything, or
+// give part of the tree its own with Base.SetTheme or SetThemeFunc.
+//
+// A Theme may be copied by value to change fields; the copy shares the
+// fonts and their face cache:
+//
+//	big := *root.Theme()
+//	big.FontSize = 20
+//	heading.SetTheme(&big)
+//
+// Do not modify a theme that is in use; make a copy and set it.
 type Theme struct {
 	Scheme Scheme
 	Palette

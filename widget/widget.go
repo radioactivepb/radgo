@@ -62,11 +62,17 @@ type Base struct {
 	// click that the widget (or a descendant) did not handle.
 	ContextMenu func() []*MenuItem
 
-	self     Widget
-	parent   Widget
-	root     *Root
-	children []Widget
-	rect     gfx.Rect // in the parent's coordinates
+	self   Widget
+	parent Widget
+	owner  Widget // a layer's opener, whose theme it inherits
+	root   *Root
+
+	// theme override: themeFn derives the widget's theme from the one it
+	// would inherit; themeIn and themeOut cache the last derivation.
+	themeFn           func(*Theme) *Theme
+	themeIn, themeOut *Theme
+	children          []Widget
+	rect              gfx.Rect // in the parent's coordinates
 
 	hidden, disabled bool
 	focusable        bool
@@ -98,12 +104,86 @@ func (b *Base) Parent() Widget { return b.parent }
 // Root returns the Root the widget is attached to, or nil.
 func (b *Base) Root() *Root { return b.root }
 
-// Theme returns the attached Root's theme, or nil when detached.
+// Theme returns the theme the widget paints with: its own (SetTheme,
+// SetThemeFunc), else its parent's, else the Root's. A layer opened for
+// a widget (a menu, a popover) inherits that widget's theme. It is nil
+// while the widget is detached.
 func (b *Base) Theme() *Theme {
 	if b.root == nil {
 		return nil
 	}
-	return b.root.theme
+	var in *Theme
+	switch {
+	case b.parent != nil:
+		in = b.parent.WidgetBase().Theme()
+	case b.owner != nil && b.owner.WidgetBase().root == b.root:
+		in = b.owner.WidgetBase().Theme()
+	default:
+		in = b.root.theme
+	}
+	if b.themeFn == nil || in == nil {
+		return in
+	}
+	if in != b.themeIn || b.themeOut == nil {
+		b.themeIn, b.themeOut = in, b.themeFn(in)
+		if b.themeOut == nil {
+			b.themeOut = in
+		}
+	}
+	return b.themeOut
+}
+
+// SetTheme gives the widget and its descendants their own theme, such as
+// a copy of the Root's with other colours or fonts. nil goes back to the
+// inherited theme. A fixed theme does not follow the Root's theme
+// changes (light and dark, accent); use SetThemeFunc for a theme derived
+// from the inherited one.
+func (b *Base) SetTheme(t *Theme) {
+	if t == nil {
+		b.SetThemeFunc(nil)
+		return
+	}
+	b.SetThemeFunc(func(*Theme) *Theme { return t })
+}
+
+// SetThemeFunc makes the widget's theme a function of the theme it
+// inherits, so that an override follows the Root's light and dark
+// switches:
+//
+//	danger.SetThemeFunc(func(t *widget.Theme) *widget.Theme {
+//		return t.WithAccent(t.Danger)
+//	})
+//
+// f runs again only when the inherited theme changes; it must not
+// modify its argument. nil removes the override.
+func (b *Base) SetThemeFunc(f func(inherited *Theme) *Theme) {
+	b.themeFn, b.themeIn, b.themeOut = f, nil, nil
+	if b.self != nil {
+		themeChanged(b.self)
+	}
+	b.Relayout()
+}
+
+// ThemeChanger is implemented by widgets that cache things derived from
+// their theme, such as text layouts. ThemeChanged is called when the
+// theme the widget sees may have changed: when it is attached to a
+// Root, on Root.SetTheme, and on SetTheme or SetThemeFunc on it or an
+// ancestor. The widget's measured size is discarded at the same time.
+type ThemeChanger interface {
+	ThemeChanged()
+}
+
+// themeChanged tells w's subtree that its theme may have changed.
+func themeChanged(w Widget) {
+	Walk(w, func(w Widget) bool {
+		b := w.WidgetBase()
+		b.mcOK = false
+		b.accDirty = true
+		if t, ok := w.(ThemeChanger); ok {
+			t.ThemeChanged()
+		}
+		return true
+	})
 }
 
 // Children returns the children in paint order (last on top). Do not
@@ -205,6 +285,14 @@ func (b *Base) detachChild(c Widget) {
 	cb.parent = nil
 }
 
+// Attacher is implemented by widgets that act when they join a Root's
+// tree: start an animation, take the focus. Attached runs after the
+// widget's descendants are attached, so Root and Theme work in it. Drop
+// theme-derived caches in ThemeChanged instead.
+type Attacher interface {
+	Attached()
+}
+
 // attach links w's subtree to r, fixing self and parent pointers made
 // before the tree had a root.
 func attach(w Widget, r *Root) {
@@ -212,11 +300,14 @@ func attach(w Widget, r *Root) {
 	b.self = w
 	b.root = r
 	b.mcOK = false
+	if t, ok := w.(ThemeChanger); ok {
+		t.ThemeChanged()
+	}
 	for _, c := range b.children {
 		c.WidgetBase().parent = w
 		attach(c, r)
 	}
-	if a, ok := w.(interface{ Attached() }); ok {
+	if a, ok := w.(Attacher); ok {
 		a.Attached()
 	}
 }

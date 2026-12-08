@@ -202,6 +202,7 @@ func (b *ProgressBar) SetValue(v float64) {
 // Value returns the fraction done, or -1 when indeterminate.
 func (b *ProgressBar) Value() float64 { return b.value }
 
+// Attached starts the indeterminate animation if needed.
 func (b *ProgressBar) Attached() { b.animate() }
 
 func (b *ProgressBar) animate() {

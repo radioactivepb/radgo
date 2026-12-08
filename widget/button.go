@@ -65,8 +65,8 @@ func (b *Button) layout() *text.Layout {
 	return b.lay
 }
 
-// Attached drops cached text.
-func (b *Button) Attached() { b.lay = nil }
+// ThemeChanged drops the cached label layout.
+func (b *Button) ThemeChanged() { b.lay = nil }
 
 // Measure returns the label size plus padding, at least the theme's
 // control height tall.

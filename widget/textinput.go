@@ -84,7 +84,8 @@ func (f *TextField) CaretRect() gfx.Rect {
 	return gfx.Rect{X: w.X + x + r.X, Y: w.Y + y + r.Y, W: r.W, H: r.H}
 }
 
-func (f *TextField) Attached() { f.ed.layOK = false }
+// ThemeChanged drops the cached text layout.
+func (f *TextField) ThemeChanged() { f.ed.layOK = false }
 
 func (f *TextField) Measure(c Constraints) Size {
 	t := f.Theme()
@@ -266,7 +267,8 @@ func (a *TextArea) CaretRect() gfx.Rect {
 	return gfx.Rect{X: w.X + x + r.X, Y: w.Y + y + r.Y, W: r.W, H: r.H}
 }
 
-func (a *TextArea) Attached() {
+// ThemeChanged drops the cached text layout.
+func (a *TextArea) ThemeChanged() {
 	a.ed.layOK = false
 }
 

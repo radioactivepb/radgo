@@ -70,7 +70,8 @@ func (t *Tabs) layouts() []*text.Layout {
 	return t.lays
 }
 
-func (t *Tabs) Attached() { t.lays = nil }
+// ThemeChanged drops the cached tab title layouts.
+func (t *Tabs) ThemeChanged() { t.lays = nil }
 
 func (t *Tabs) Measure(c Constraints) Size {
 	h := t.headerH()

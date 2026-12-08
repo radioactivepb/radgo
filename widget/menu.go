@@ -165,7 +165,7 @@ func (m *menu) openSub(i int, focusFirst bool) {
 		// Beside the item, overlapping the menu by its padding so the
 		// first item lines up with this one.
 		row := gfx.Rect{X: wr.X, Y: wr.Y + m.rowY[i] - menuPad, W: wr.W - 4, H: m.rowY[i+1] - m.rowY[i] + 2*menuPad}
-		c.layer = &Layer{Widget: c, Anchor: row, Side: window.PopupRight, Dismiss: m.onDone}
+		c.layer = &Layer{Widget: c, Anchor: row, Side: window.PopupRight, Dismiss: m.onDone, Owner: m}
 		m.child = c
 		m.Root().Push(c.layer)
 	}
@@ -289,6 +289,12 @@ func (r *Root) PopupMenu(items []*MenuItem, pos gfx.Point, onClose func()) (clos
 // on side, such as below the button that opened it. It flips to the
 // other side where there is no room. Otherwise it is PopupMenu.
 func (r *Root) PopupMenuAt(items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func()) {
+	return r.popupMenu(nil, items, anchor, side, onClose)
+}
+
+// popupMenu is PopupMenuAt for a menu that belongs to owner and takes its
+// theme.
+func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func()) {
 	prevFocus := r.focus
 	m := &menu{items: items, hover: -1}
 	closed := false
@@ -306,7 +312,7 @@ func (r *Root) PopupMenuAt(items []*MenuItem, anchor gfx.Rect, side window.Popup
 			onClose()
 		}
 	}
-	m.layer = &Layer{Widget: m, Anchor: anchor, Side: side, Dismiss: m.onDone}
+	m.layer = &Layer{Widget: m, Anchor: anchor, Side: side, Dismiss: m.onDone, Owner: owner}
 	r.Push(m.layer)
 	return m.onDone
 }
@@ -335,7 +341,8 @@ func (b *MenuBar) AddMenu(title string, items ...*MenuItem) *MenuBar {
 	return b
 }
 
-func (b *MenuBar) Attached() { b.lays = nil }
+// ThemeChanged drops the cached title layouts.
+func (b *MenuBar) ThemeChanged() { b.lays = nil }
 
 func (b *MenuBar) Measure(c Constraints) Size {
 	th := b.Theme()
@@ -395,7 +402,7 @@ func (b *MenuBar) openMenu(i int) {
 	}
 	wr := b.WindowRect()
 	title := gfx.Rect{X: wr.X + b.x[i], Y: wr.Y, W: b.x[i+1] - b.x[i], H: wr.H - 1}
-	b.close = b.Root().PopupMenuAt(b.menus[i], title, window.PopupBelow, func() {
+	b.close = b.Root().popupMenu(b, b.menus[i], title, window.PopupBelow, func() {
 		if b.open == i {
 			b.open = -1
 			b.close = nil

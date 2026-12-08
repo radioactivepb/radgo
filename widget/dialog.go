@@ -187,7 +187,7 @@ func (d *Dropdown) open() {
 		}}
 	}
 	wr := d.WindowRect()
-	d.Root().PopupMenuAt(items, gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: wr.H + 4}, window.PopupBelow, nil)
+	d.Root().popupMenu(d, items, gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: wr.H + 4}, window.PopupBelow, nil)
 }
 
 func (d *Dropdown) Measure(c Constraints) Size {

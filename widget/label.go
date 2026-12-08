@@ -120,5 +120,5 @@ func (l *Label) Paint(p *Painter) {
 	p.DrawLayout(lay, x, y, col)
 }
 
-// Attached drops the cached layout, since the theme may differ.
-func (l *Label) Attached() { l.layoutOK = false }
+// ThemeChanged drops the cached text layout.
+func (l *Label) ThemeChanged() { l.layoutOK = false }

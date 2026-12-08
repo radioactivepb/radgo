@@ -93,12 +93,17 @@ func (d *Data) Orientation() int {
 
 // limits against hostile input
 const (
-	maxTags  = 4096
-	maxValue = 1 << 20 // bytes of one tag value
-	maxTotal = 1 << 24 // bytes of all tag values together
+	maxTags    = 4096
+	maxValue   = 1 << 20 // bytes of one tag value in the file
+	maxTotal   = 1 << 24 // bytes of all tag values together, as held in memory
+	maxEntries = 1 << 16 // directory entries looked at, valid or not
 )
 
 var typeSize = [...]int{0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8}
+
+// heldSize is the memory a decoded value takes per byte of file data:
+// integers and rationals are held as int64.
+var heldSize = [...]uint64{0, 8, 1, 4, 2, 2, 8, 1, 4, 2, 2, 1, 1}
 
 // Parse reads a TIFF structure. A leading "Exif\0\0" (as in JPEG APP1) is
 // skipped.
@@ -132,11 +137,12 @@ func Parse(b []byte) (*Data, error) {
 }
 
 type parser struct {
-	b     []byte
-	bo    binary.ByteOrder
-	seen  map[uint32]bool
-	err   error
-	total uint64
+	b       []byte
+	bo      binary.ByteOrder
+	seen    map[uint32]bool
+	err     error
+	total   uint64 // bytes held by decoded values so far
+	entries int    // directory entries looked at so far
 }
 
 func (p *parser) ifd(d *Data, off uint32, which IFD, followNext bool) {
@@ -155,19 +161,21 @@ func (p *parser) ifd(d *Data, off uint32, which IFD, followNext bool) {
 			n = (len(p.b) - base) / 12
 		}
 		for i := 0; i < n; i++ {
-			if len(d.Tags) >= maxTags {
+			if len(d.Tags) >= maxTags || p.entries >= maxEntries {
 				return
 			}
+			p.entries++
 			e := p.b[base+12*i:]
 			t := Tag{IFD: which, ID: p.bo.Uint16(e), Type: p.bo.Uint16(e[2:]), Count: p.bo.Uint32(e[4:])}
 			if int(t.Type) >= len(typeSize) || t.Type == 0 {
 				continue
 			}
 			size := uint64(typeSize[t.Type]) * uint64(t.Count)
-			if size > maxValue || p.total+size > maxTotal {
+			held := size * heldSize[t.Type]
+			if size > maxValue || p.total+held > maxTotal {
 				continue
 			}
-			p.total += size
+			p.total += held
 			var v []byte
 			if size <= 4 {
 				v = e[8 : 8+size]
@@ -206,12 +214,14 @@ func (p *parser) decode(t *Tag, v []byte) {
 	switch t.Type {
 	case 1, 7: // BYTE, UNDEFINED
 		if t.Type == 1 {
+			t.Ints = make([]int64, 0, len(v))
 			for _, c := range v {
 				t.Ints = append(t.Ints, int64(c))
 			}
 		}
 		t.Raw = v
 	case 6: // SBYTE
+		t.Ints = make([]int64, 0, len(v))
 		for _, c := range v {
 			t.Ints = append(t.Ints, int64(int8(c)))
 		}
@@ -225,6 +235,7 @@ func (p *parser) decode(t *Tag, v []byte) {
 		}
 		t.Str = string(s)
 	case 3, 8:
+		t.Ints = make([]int64, 0, n)
 		for i := 0; i < n; i++ {
 			x := bo.Uint16(v[2*i:])
 			if t.Type == 3 {
@@ -234,6 +245,7 @@ func (p *parser) decode(t *Tag, v []byte) {
 			}
 		}
 	case 4, 9:
+		t.Ints = make([]int64, 0, n)
 		for i := 0; i < n; i++ {
 			x := bo.Uint32(v[4*i:])
 			if t.Type == 4 {
@@ -243,6 +255,7 @@ func (p *parser) decode(t *Tag, v []byte) {
 			}
 		}
 	case 5, 10:
+		t.Rats = make([][2]int64, 0, n)
 		for i := 0; i < n; i++ {
 			a, b := bo.Uint32(v[8*i:]), bo.Uint32(v[8*i+4:])
 			if t.Type == 5 {

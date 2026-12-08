@@ -921,7 +921,8 @@ package stops and returns an error instead.
   before allocating them.
 - **`image/apng`** and **`image/gifanim`** refuse canvases plus frames over
   `Decoder.MaxPixels` (default 2^28). **`image/exif`** keeps at most 4096
-  tags and 16 MB of values; **`image/jpegmeta`** accepts ICC profiles up to
+  tags and 16 MB of decoded values, and looks at no more than 65,536
+  directory entries; **`image/jpegmeta`** accepts ICC profiles up to
   64 MB.
 - **`image/icc`** reads at most 100 tags, bounds every curve, CLUT and
   text record by the tag's size before allocating, refuses CLUTs over 15

@@ -464,17 +464,45 @@ Packages, in build order (all pure Go on stdlib crypto):
 
 | Package | What | Status |
 |---|---|---|
-| net/stun | STUN messages and client (RFC 8489, 5769 vectors) | in progress |
-| net/turn | TURN client (RFC 8656): allocations, permissions, channels | planned |
-| net/mdns | mDNS responder/resolver for `.local` ICE candidates | planned |
-| net/ice | ICE agent (RFC 8445), trickle (RFC 8838), mDNS candidates | planned |
-| net/dtls | DTLS 1.2 (RFC 6347) client and server, use_srtp (RFC 5764) | planned |
-| net/srtp | SRTP/SRTCP (RFC 3711, 7714): AES-CM-HMAC-SHA1, AES-GCM | planned |
-| net/rtp, net/rtcp | RTP/RTCP packets, jitter buffer, NACK, TWCC/REMB basics | planned |
-| net/sctp | SCTP over DTLS (RFC 8261) for data channels | planned |
+| net/stun | STUN messages and client (RFC 8489, 5769 vectors) | done (0316377) |
+| net/turn | TURN client (RFC 8656): allocations, permissions, channels; UDP/TCP/TLS | done (0316377) |
+| net/mdns | mDNS responder/resolver for `.local` ICE candidates | done (bc9ae68) |
+| net/ice | ICE agent (RFC 8445), trickle (RFC 8838), mDNS candidates, consent | done (8be70f7) |
+| net/dtls | DTLS 1.2 (RFC 6347) client and server, use_srtp (RFC 5764), EMS, exporter | done (2daf2e6), awaiting Fable close read |
+| net/srtp | SRTP/SRTCP (RFC 3711, 7714): AES-CM-HMAC-SHA1, AES-GCM | done (13caa36), awaiting Fable close read |
+| net/rtp, net/rtcp | RTP/RTCP packets, Opus/VP8/H.264 payloaders, RTX, sample builder, jitter buffer, NACK, TWCC/REMB, GCC-style estimator | done (c5fe27c, c2f41ac) |
+| net/sctp | SCTP over DTLS (RFC 8261) for data channels | PARKED mid-write (see pick-up) |
 | net/sdp | SDP parse/serialize and JSEP offer/answer (RFC 8866, 8829) | planned |
 | net/webrtc | PeerConnection API, data channels (RFC 8831/8832) | planned |
 | sys/pipewire, video/capture | PipeWire screencast/camera via the portal (Linux); ScreenCaptureKit/AVFoundation via sys/ffi (macOS) | planned |
+
+**Parked 2026-12-08 ~1:55 AM CT** by the resume plan (WebRTC is last in the
+breadth order). Pick-up point:
+
+1. net/sctp draft is not in the repo (it does not build yet). It is saved in
+   the project files at `radlib-webrtc-wip/net/sctp/`: `chunk.go` (packet,
+   CRC32c, INIT/DATA/SACK codecs, done) and `association.go` (handshake with
+   INIT collision and signed cookie, send queue with TSN-at-enqueue, SACK
+   gap blocks, RTO/Karn, cwnd/ssthresh, fast retransmit, PR-SCTP abandon +
+   FORWARD-TSN, RE-CONFIG outgoing reset incl. deferred "in progress",
+   SHUTDOWN). Still to do there: add the missing `rawPkts [][]byte` field,
+   write `stream.go` (Stream with push/forward/recvReset/notifyLocked/
+   checkLow, ordered and unordered reassembly, Read/Write/ReadSCTP/WriteSCTP,
+   SetReliability{Unordered, Policy Reliable|MaxRetransmits|MaxLifetime,
+   Limit}, BufferedAmount + low threshold callback, deadlines, Close = stream
+   reset both ways), then hermetic tests over a lossy pipe, a Pion `sctp`
+   subcommand in internal/interop/pion, fuzz parsePacket, Examples, README.
+2. Then data channels (DCEP, RFC 8832) inside net/webrtc, net/sdp, the
+   PeerConnection (RFC 7983 demux, tracks over SRTP with NACK/TWCC), and
+   headless Chrome interop (google-chrome is in the sandbox).
+3. Capture last: sys/pipewire native protocol + portal (sys/dbus passes fds
+   since 4752bfe); macOS needs the Mac thread.
+
+Deferrals (by design, not planned): ICE-TCP and `stuns:` ICE servers, DTLS
+resumption/renegotiation/CBC suites/DTLS 1.3, SRTP MKI and key derivation
+rate, SCTP I-DATA (RFC 8260), multi-homing and restart.
+README sections for stun/turn/mdns/ice/dtls/srtp/rtp/rtcp are still owed
+(package docs and Examples exist).
 
 Interop references: Pion v4 (test-only peer in a separate module under
 testdata, never imported by the library), OpenSSL `s_server -dtls1_2`,

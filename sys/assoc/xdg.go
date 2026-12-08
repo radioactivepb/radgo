@@ -308,7 +308,7 @@ func IsDefault(app App, t Types) (bool, error) {
 func Open(ctx context.Context, target string) error {
 	if p, err := exec.LookPath("xdg-open"); err == nil {
 		var stderr bytes.Buffer
-		cmd := exec.CommandContext(ctx, p, target)
+		cmd := exec.CommandContext(ctx, p, optionSafe(target))
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("assoc: xdg-open: %v: %s", err, strings.TrimSpace(stderr.String()))

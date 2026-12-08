@@ -106,6 +106,17 @@ func Targets(args []string, dir string) (urls []*url.URL, files []string) {
 	return urls, files
 }
 
+// optionSafe keeps a target from being read as an option by xdg-open or
+// open(1). Only a relative path can start with "-" (a URL starts with its
+// scheme, an absolute path with "/"), and "./" in front names the same
+// file.
+func optionSafe(target string) string {
+	if strings.HasPrefix(target, "-") {
+		return "./" + target
+	}
+	return target
+}
+
 func (a App) exec() []string {
 	if len(a.Exec) > 0 {
 		return a.Exec

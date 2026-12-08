@@ -3,6 +3,7 @@
 package assoc
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -155,5 +156,32 @@ func TestRegisterPercent(t *testing.T) {
 	got, err := desktopentry.Expand(f.Entry().Exec, []string{"example:x"}, "", "", "")
 	if want := []string{"/opt/50%f/example", "--url=a%20b", "example:x"}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Exec expands to %q, %v; want %q", got, err, want)
+	}
+}
+
+// TestOpenOptionLikeName checks that a file whose name starts with "-"
+// reaches xdg-open as a path, not as an option.
+func TestOpenOptionLikeName(t *testing.T) {
+	bin := t.TempDir()
+	log := filepath.Join(bin, "args")
+	script := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> " + log + "; done\n"
+	if err := os.WriteFile(filepath.Join(bin, "xdg-open"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	for _, target := range []string{"--help", "-x.txt", "/abs/-x.txt", "https://example.org/-x"} {
+		os.Remove(log)
+		if err := Open(context.Background(), target); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(log)
+		got := strings.TrimSuffix(string(b), "\n")
+		want := target
+		if strings.HasPrefix(target, "-") {
+			want = "./" + target
+		}
+		if got != want {
+			t.Errorf("Open(%q) ran xdg-open %q, want %q", target, got, want)
+		}
 	}
 }

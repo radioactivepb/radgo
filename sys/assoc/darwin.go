@@ -139,7 +139,9 @@ func IsDefault(app App, t Types) (bool, error) {
 
 // Open opens a URL or file with its default handler, using open(1).
 func Open(ctx context.Context, target string) error {
-	out, err := exec.CommandContext(ctx, "open", target).CombinedOutput()
+	// open(1) would take a file named "-a..." for its -a option, which
+	// names an application to launch.
+	out, err := exec.CommandContext(ctx, "open", optionSafe(target)).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("assoc: open: %v: %s", err, strings.TrimSpace(string(out)))
 	}

@@ -457,6 +457,34 @@ parsers; niton's engines build on them.
 
 Deferred: WebSocket over HTTP/2 (RFC 8441) waits for net/http support.
 
+## Docs pass for v0.1 (paused 2026-12-08 7:05 AM CST)
+
+Done: a doc comment on every exported identifier outside script/js
+(9dae7c2); runnable Examples, with checked output where the result is
+deterministic, for compress/*, archive/*, crypto/*, hash/xxhash,
+encoding/{ini,sqlite,toml,yaml}, font/*, image/*, media, video/av1 and
+net/* (net/{doh,http3,quic,sftp,ssh} compile-only, they need a server).
+Added ssh.KnownHosts.HostKeyCallback (tested).
+
+Pick-up:
+- Examples still missing: net/ntlm has one; left are storage/kv, sys/{dirs,
+  ffi,fswatch,keyring,memfd,objc,portal}, text/atom (cmd /tmp/doccheck
+  lists them: packages with example=false). script/js/ast doc comments
+  wait for the JS stage.
+- API.md conformance list for radlib, not written yet. Notes so far:
+  image/gifanim has package-level Decode/DecodeAll/Parse while apng, webp
+  and avif use a Decoder struct (MaxPixels) with methods; ppmd takes
+  WriterOptions by value where the other codecs take *WriterOptions;
+  bzip2.NewWriter takes a level int, not options; snappy.Decode(dst, src)
+  differs from Decode(src) elsewhere (matches golang/snappy on purpose);
+  ssh.FingerprintSHA256 returns the body without "SHA256:" (x/crypto
+  includes it; changing it would break callers); cookiejar.SetCookieString
+  is document.cookie (refuses HttpOnly), easy to mistake for setting a
+  Set-Cookie line; sftp.Client works with string handles only, no
+  io.ReadWriteSeeker file type or fs.FS (bigger, for the owner).
+- Then: radui docs check, full test runs in both repos, release notes,
+  v0.1 tag (only when Josh says so).
+
 ## Checks before pushing
 
 `go vet ./...`, `GOARCH=386 go vet ./...`, `go test ./...`, gofmt.

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -231,4 +232,20 @@ func wildMatch(p, s string) bool {
 		p, s = p[1:], s[1:]
 	}
 	return len(s) == 0
+}
+
+// HostKeyCallback returns a ClientConfig.HostKeyCallback that checks the
+// server's key with Check. The hostname it receives is NewClient's addr:
+// "host:port", or a bare host for port 22.
+func (k *KnownHosts) HostKeyCallback() func(hostname string, remote net.Addr, key PublicKey) error {
+	return func(hostname string, _ net.Addr, key PublicKey) error {
+		host, port := hostname, 22
+		if h, p, err := net.SplitHostPort(hostname); err == nil {
+			host = h
+			if n, err := strconv.Atoi(p); err == nil {
+				port = n
+			}
+		}
+		return k.Check(host, port, key)
+	}
 }

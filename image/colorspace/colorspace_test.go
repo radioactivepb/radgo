@@ -215,3 +215,19 @@ func ExampleHSV() {
 	fmt.Println(c.Hex())
 	// Output: #66cc66
 }
+
+// TestHueRange checks that hues are in [0, 360): a tiny negative angle
+// used to come out as exactly 360, and -360 as negative zero.
+func TestHueRange(t *testing.T) {
+	for _, h := range []float64{-1e-20, -1e-15, -360, -720, 360, 1e300, -1e300, math.NaN(), math.Inf(-1)} {
+		if got := normHue(h); !(got >= 0 && got < 360) || math.Signbit(got) {
+			t.Errorf("normHue(%g) = %g", h, got)
+		}
+	}
+	c := RGB{1, 0, 1e-17, 1} // hue a hair below 360
+	for name, h := range map[string]float64{"HSV": c.HSV().H, "HSL": c.HSL().H, "HWB": c.HWB().H, "OKLCH": RGB{0.5, 0.5, 0.5, 1}.OKLCH().H} {
+		if !(h >= 0 && h < 360) {
+			t.Errorf("%s hue = %g", name, h)
+		}
+	}
+}

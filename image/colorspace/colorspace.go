@@ -89,6 +89,10 @@ func normHue(h float64) float64 {
 	if h < 0 {
 		h += 360
 	}
+	if h >= 360 || h == 0 {
+		// -1e-20+360 rounds to 360, and Mod(-360, 360) is -0.
+		return 0
+	}
 	return h
 }
 

@@ -276,6 +276,14 @@ func (p *blockParser) advanceNextNonspace() {
 }
 
 func (p *blockParser) findNextNonspace() {
+	if p.nextNonspace >= p.offset {
+		// Already scanned past offset on this line (incorporateLine resets
+		// nextNonspace). Rescanning the same whitespace for every open
+		// container made deeply nested, indented lists cubic.
+		p.indent = p.nextNonspaceColumn - p.column
+		p.indented = p.indent >= codeIndent
+		return
+	}
 	i, cols := p.offset, p.column
 	for i < len(p.line) {
 		c := p.line[i]
@@ -392,6 +400,7 @@ func (p *blockParser) incorporateLine(ln []byte) {
 	p.blank, p.partialTab = false, false
 	p.lineNum++
 	p.line = ln
+	p.nextNonspace = -1
 	p.tableStarted = false
 	allMatched := true
 	for container.LastChild != nil && container.LastChild.open {

@@ -123,6 +123,24 @@ func FuzzParse(f *testing.F) {
 	})
 }
 
+// TestPathologicalIndentedLists covers a 3500-deep indented nested list
+// (12 MB). Every line rescanned its leading whitespace once per open
+// container, which made the parse cubic in depth: 13.9 s before the fix,
+// 0.3 s after (4.3-5.0 s under -race). The 2 s limit leaves room for a
+// loaded machine and is still 7x below the old time.
+func TestPathologicalIndentedLists(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large input")
+	}
+	src := buildNestedLists(3500)
+	start := time.Now()
+	var b strings.Builder
+	RenderHTML(&b, Parse([]byte(src), nil), nil)
+	if d := time.Since(start); d > 2*time.Second*raceTimeScale {
+		t.Errorf("indented nested lists: took %v", d)
+	}
+}
+
 // TestPathological runs the inputs from cmark's pathological tests, which
 // made naive parsers quadratic or worse.
 func TestPathological(t *testing.T) {

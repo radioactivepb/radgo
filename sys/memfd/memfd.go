@@ -8,8 +8,12 @@ package memfd
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -34,11 +38,21 @@ type File struct {
 // The descriptor is close-on-exec and allows sealing. Where the kernel
 // supports it the file is also sealed against being made executable
 // (MFD_NOEXEC_SEAL), which kernels with vm.memfd_noexec=2 require.
+//
+// Without memfd_create (Linux before 3.17, or a seccomp filter that
+// refuses it with ENOSYS or EPERM) Create falls back to a file it creates
+// and at once removes in XDG_RUNTIME_DIR, /dev/shm or the temporary
+// directory: shared the same way, but not sealable.
 func Create(name string, size int) (*File, error) {
 	fd, err := Open(name, Cloexec|AllowSealing|noexecSeal)
 	if errors.Is(err, syscall.EINVAL) {
 		// Before Linux 6.3 the flag is unknown.
 		fd, err = Open(name, Cloexec|AllowSealing)
+	}
+	if errors.Is(err, syscall.ENOSYS) || errors.Is(err, syscall.EPERM) {
+		if tfd, terr := unlinkedFile(); terr == nil {
+			fd, err = tfd, nil
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -98,4 +112,38 @@ func (f *File) Close() error {
 		f.Data = nil
 	}
 	return syscall.Close(f.FD)
+}
+
+var unlinkedSeq atomic.Uint64
+
+// unlinkedFile opens a new file, private to this user, in the first
+// usable of XDG_RUNTIME_DIR, /dev/shm and the temporary directory, and
+// removes its name. O_EXCL makes a name another user created first (or a
+// link planted there) an error rather than something to open.
+func unlinkedFile() (int, error) {
+	var dirs []string
+	if d := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(d) {
+		dirs = append(dirs, d)
+	}
+	dirs = append(dirs, "/dev/shm", os.TempDir())
+	err := error(syscall.ENOENT)
+	for _, dir := range dirs {
+		for range 16 {
+			path := filepath.Join(dir, fmt.Sprintf(".memfd-%d-%d-%d", os.Getpid(), time.Now().UnixNano(), unlinkedSeq.Add(1)))
+			var fd int
+			fd, err = syscall.Open(path, syscall.O_RDWR|syscall.O_CREAT|syscall.O_EXCL|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600)
+			if err == syscall.EEXIST {
+				continue
+			}
+			if err != nil {
+				break
+			}
+			if err = syscall.Unlink(path); err != nil {
+				syscall.Close(fd)
+				break
+			}
+			return fd, nil
+		}
+	}
+	return -1, fmt.Errorf("memfd: no memfd_create, and no temporary file: %w", err)
 }

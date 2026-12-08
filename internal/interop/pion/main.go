@@ -24,6 +24,8 @@ func main() {
 		err = dtlsServer(os.Args[2:])
 	case "dtls-client":
 		err = dtlsClient(os.Args[2:])
+	case "srtp-vectors":
+		err = srtpVectors(os.Args[2:])
 	case "turnserver":
 		err = turnServer(os.Args[2:])
 	default:

@@ -4,6 +4,7 @@ package serial
 
 import (
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -105,8 +106,22 @@ type sysPort struct {
 	tmoSet   bool
 	rov, wov syscall.Overlapped
 	wmu      sync.Mutex // serialises Writes (one overlapped structure)
+
+	// rbuf and wbuf hold the buffer of the Read and the Write in flight.
+	// Storing them here makes the compiler put every buffer passed to
+	// Read and Write on the heap: the driver fills or drains it after
+	// ReadFile or WriteFile has returned, and a buffer on a goroutine
+	// stack could move (the stack grows or shrinks) while it does.
+	rbuf, wbuf []byte
 }
 
+// call calls a Win32 function that returns a BOOL. Like LazyProc.Call it
+// is marked uintptrescapes: arguments converted from pointers keep their
+// objects alive, and on the heap, until the call returns. Without it a
+// structure on the caller's stack could move between the conversion and
+// the system call.
+//
+//go:uintptrescapes
 func call(p *syscall.LazyProc, args ...uintptr) error {
 	if err := p.Find(); err != nil {
 		return err
@@ -167,6 +182,11 @@ func (s *sysPort) open(name string, o Options) error {
 	if err := s.configure(o, true); err != nil {
 		return fail(err)
 	}
+	// Set COMMTIMEOUTS now, so that Writes before the first Read do not
+	// run with the timeouts the previous program left on the port.
+	if err := s.setTimeout(o.ReadTimeout); err != nil {
+		return fail(err)
+	}
 	_ = call(procPurgeComm, uintptr(h), purgeRxClear|purgeTxClear|purgeRxAbort|purgeTxAbort)
 	return nil
 }
@@ -205,6 +225,9 @@ func (s *sysPort) configure(o Options, open bool) error {
 		return err
 	}
 	d.BaudRate = uint32(o.BaudRate)
+	// SetCommState fails when XonChar equals XoffChar, which some drivers
+	// report; use the standard characters (software flow control is off).
+	d.XonChar, d.XoffChar = 0x11, 0x13
 	d.ByteSize = uint8(o.DataBits)
 	d.Parity = uint8(o.Parity)     // NOPARITY 0, ODD 1, EVEN 2, MARK 3, SPACE 4
 	d.StopBits = uint8(o.StopBits) // ONESTOPBIT 0, ONE5STOPBITS 1, TWOSTOPBITS 2
@@ -268,17 +291,31 @@ func (s *sysPort) setTimeout(d time.Duration) error {
 // wait completes an overlapped operation started on ov.
 func (s *sysPort) wait(err error, ov *syscall.Overlapped) (uint32, error) {
 	if err != nil && err != errorIOPending {
-		return 0, err
+		return 0, s.aborted(err)
 	}
 	var n uint32
 	r, _, e := procGetOverlappedResult.Call(uintptr(s.h), uintptr(unsafe.Pointer(ov)), uintptr(unsafe.Pointer(&n)), 1)
 	if r == 0 {
-		if e == errorOperationAborted {
-			return n, os.ErrClosed
-		}
-		return n, e
+		return n, s.aborted(e)
 	}
 	return n, nil
+}
+
+// aborted reports an operation cancelled by Close as os.ErrClosed. An
+// abort with the port still open (ResetOutputBuffer purges a pending
+// Write) stays ERROR_OPERATION_ABORTED, so callers do not stop using a
+// port that is still open.
+func (s *sysPort) aborted(err error) error {
+	if err != errorOperationAborted {
+		return err
+	}
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return os.ErrClosed
+	}
+	return err
 }
 
 func (s *sysPort) read(b []byte, d time.Duration) (int, error) {
@@ -295,6 +332,8 @@ func (s *sysPort) read(b []byte, d time.Duration) (int, error) {
 	if len(b) > 1<<30 {
 		b = b[:1<<30]
 	}
+	s.rbuf = b
+	defer func() { s.rbuf = nil }()
 	for {
 		var done uint32
 		err := syscall.ReadFile(s.h, b, &done, &s.rov)
@@ -327,6 +366,8 @@ func (s *sysPort) write(b []byte) (int, error) {
 	}
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
+	s.wbuf = b
+	defer func() { s.wbuf = nil }()
 	total := 0
 	for len(b) > 0 {
 		chunk := b
@@ -339,6 +380,9 @@ func (s *sysPort) write(b []byte) (int, error) {
 		total += int(n)
 		if err != nil {
 			return total, err
+		}
+		if n == 0 {
+			return total, io.ErrShortWrite
 		}
 		b = b[n:]
 	}

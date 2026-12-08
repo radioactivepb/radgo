@@ -435,8 +435,8 @@ func (w *Window) setState(s WindowState) {
 
 // Native returns the platform's own handle for the window, for packages
 // that talk to the platform about it (package a11y on macOS): the
-// window's content NSView on macOS, 0 on Wayland and once the window is
-// closed. The handle belongs to the window; don't release it.
+// window's content NSView on macOS, its HWND on Windows, 0 on Wayland
+// and once the window is closed. The handle belongs to the window; don't release it.
 func (w *Window) Native() uintptr {
 	if w.closed || w.be == nil {
 		return 0

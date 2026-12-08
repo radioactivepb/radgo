@@ -735,6 +735,8 @@ func (ww *winWindow) startDrag(map[string][]byte) bool {
 }
 func (ww *winWindow) exportHandle() string { return "" }
 
+func (ww *winWindow) native() uintptr { return uintptr(ww.hwnd) }
+
 func (b *winBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
 	return nil, ErrNoPopups
 }

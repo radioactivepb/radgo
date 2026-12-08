@@ -523,21 +523,33 @@ Mac thread:
    Synthesized events can't drive the open/save panels (their contents
    run in another process), so accepting a panel is a manual check.
 
-### Windows backend (started 2026-12-08, paused at a stopping point)
+### Windows backend (experimental, merged 2026-12-08)
 
-Experimental until run on real Windows. Software present first (GDI DIB
-sections), the GPU renderer later uses the same window (D3D or Vulkan,
-after the Linux one).
+Merged from the feat/windows branch (Mentor II's thread) with radlib-go
+`sys/win32` (0f7ad06), both marked Experimental. Builds and vets for
+windows amd64, arm64 and 386; never run on real Windows yet. Wine 9 in
+the cloud sandbox crashes at `wineboot` ("free(): invalid pointer",
+before any of our code runs), so it is not a test option here.
 
-Pick-up state: radlib-go `sys/win32` is half written and not pushed. The
-WIP (doc.go, types.go, consts.go; types/consts untagged so struct sizes
-can be tested on Linux) is in the project files at
-`wip/radlib-win32-wip.tar.gz`. types.go calls an `hresultMessage` that
-still needs writing (FormatMessage via syscall.Errno). Wine 9 installs in
-the cloud sandbox (`apt-get install wine64 wine`, plus xvfb for
-screenshots).
+Done: window, message loop with wake and frame pacing, keyboard (VK to
+Key, L/R modifiers, held keys released on focus loss), WM_CHAR text with
+surrogates, mouse/capture/leave/X buttons/wheel, per-monitor DPI v2 with
+WM_DPICHANGED, min/max size, maximize/minimize/fullscreen, cursors,
+clipboard, DIB-section present with damage, dark title bar and
+appearance/accent from the registry, file dialogs (comdlg32, modal),
+`Window.Native` = HWND.
 
-Design worked out (no code yet in radui):
+Next, in order:
+1. Josh runs `examples/widgets` on real Windows (GOOS=windows go build
+   ./examples/widgets) and reports what breaks.
+2. Native popups (layered WS_POPUP windows, design below); NewPopup
+   returns ErrNoPopups now, so menus draw inside the window.
+3. IMM32 inline preedit (design below); now the IME shows its own
+   composition window and commits arrive as WM_CHAR text.
+4. A Windows stand-in for sys/portal so apps/notes builds.
+5. OLE drag and drop and IFileDialog via a `sys/com`, UIA later.
+
+Design notes (from the first pass; popups and IME not built yet):
 - radlib `sys/win32`: own lazy DLL loader (LoadLibraryExW with
   LOAD_LIBRARY_SEARCH_SYSTEM32, Proc.Call returns an error when a proc
   is missing), typed wrappers for user32/gdi32/kernel32/imm32/dwmapi/

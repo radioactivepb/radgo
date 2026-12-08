@@ -25,6 +25,25 @@ func TestLookup(t *testing.T) {
 	}
 }
 
+// Labels are matched ASCII case-insensitively: letters that Unicode folds
+// onto ASCII (the Kelvin sign, the dotted capital I) must not match.
+func TestLookupASCIIOnly(t *testing.T) {
+	for _, label := range []string{"\u212Aoi8-r", "\u212Aoi8-u", "\u0130so-8859-2", "latin\u0130", "utf\u212A", "UTF-8\u212A"} {
+		if e := Lookup(label); e != nil {
+			t.Errorf("Lookup(%q) = %v, want nil", label, e)
+		}
+	}
+	for label, want := range map[string]string{"KOI8-R": "KOI8-R", "ISO-8859-2": "ISO-8859-2", "\tUTF-8\f": "UTF-8", "Windows-1252": "windows-1252"} {
+		if e := Lookup(label); e == nil || e.Name() != want {
+			t.Errorf("Lookup(%q) = %v, want %s", label, e, want)
+		}
+	}
+	// Whitespace trimming is ASCII only too.
+	if Lookup("\u00a0utf-8") != nil || Lookup("utf-8\u2003") != nil {
+		t.Error("Lookup trimmed non-ASCII whitespace")
+	}
+}
+
 func TestVectors(t *testing.T) {
 	cases := []struct {
 		enc, in, want string

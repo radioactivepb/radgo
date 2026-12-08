@@ -16,7 +16,10 @@ import (
 
 // Key derives a keyLen-byte key from password and salt. N is the CPU and
 // memory cost (a power of two greater than 1), r the block size and p the
-// parallelism; r·p must be below 1<<30.
+// parallelism; r·p must be below 1<<30, and parameters that need 2 GiB
+// or more of memory are refused. Key allocates 128·N·r bytes at once and
+// runs for time proportional to N·r·p, so bound all three before passing
+// parameters that come from a file or the network.
 func Key(password, salt []byte, N, r, p, keyLen int) ([]byte, error) {
 	if N <= 1 || N&(N-1) != 0 {
 		return nil, errors.New("scrypt: N must be a power of two greater than 1")

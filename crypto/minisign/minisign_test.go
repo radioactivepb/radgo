@@ -2,6 +2,7 @@ package minisign
 
 import (
 	"bytes"
+	"encoding/base64"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -161,4 +162,31 @@ func FuzzParse(f *testing.F) {
 		ParsePublicKey(string(b))
 		ParsePrivateKey(b, nil)
 	})
+}
+
+// TestPrivateKeyPublicHalf checks that a secret key whose stored public
+// half does not belong to its seed is refused. Signing with a wrong
+// public half makes signatures nobody can verify, and two signatures of
+// one message under different public halves give away the secret key.
+// An unencrypted key with a zero checksum (minisign -W) is not otherwise
+// checked.
+func TestPrivateKeyPublicHalf(t *testing.T) {
+	k, _ := GenerateKey(nil)
+	other, _ := GenerateKey(nil)
+	skf, _ := k.Marshal(nil)
+	b, err := base64.StdEncoding.DecodeString(strings.Split(string(skf), "\n")[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy(b[54+8+32:], other.Key[32:]) // the public half
+	clear(b[54+72:])                  // minisign -W's zero checksum
+	bad := "untrusted comment: x\n" + base64.StdEncoding.EncodeToString(b) + "\n"
+	if _, err := ParsePrivateKey([]byte(bad), nil); err == nil {
+		t.Fatal("key with a foreign public half accepted")
+	}
+	copy(b[54+8+32:], k.Key[32:])
+	good := "untrusted comment: x\n" + base64.StdEncoding.EncodeToString(b) + "\n"
+	if k2, err := ParsePrivateKey([]byte(good), nil); err != nil || !k2.Key.Equal(k.Key) {
+		t.Fatalf("zero-checksum key: %v", err)
+	}
 }

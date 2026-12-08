@@ -399,11 +399,18 @@ WriteTo/ReadFrom. Possible later: stemming (Porter2) as an opt-in
 Tokenizer, term suggestions for autocomplete, faster Add (tokenizer
 allocations dominate: ~0.17 ms per 300-word document).
 
+### Image metadata
+
+Done 2026-12-08: image/xmp, image/iptc, image/meta (read six formats,
+merged Summary, Rewrite/Strip for JPEG, PNG, WebP). Possible later: an
+EXIF encoder (edit tags, not just replace the block), JPEG extended XMP
+on write (packets over 64 KB are refused with ErrTooLarge), rewriting
+TIFF and HEIF, maker notes.
+
 ### Pick-up for the remaining formats (parked 2026-12-08, notes-app path first)
 
 In this order once document formats resume: PDF rendering (see doc/pdf
-Next), then image metadata (EXIF/XMP/IPTC: image/exif and image/jpegmeta
-already exist, so add XMP and IPTC readers and writers there), DOCX and
+Next), then a PDF writer (priority for the notes app's export), DOCX and
 XLSX read/write (archive/zip + encoding/xml), ODF read, EPUB, RTF, QR
 encode/decode, the SQLite-format writer for encoding/sqlite. (Full-text
 search is done: text/fts.)

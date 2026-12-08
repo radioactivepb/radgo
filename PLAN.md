@@ -295,9 +295,11 @@ hosts compared case-sensitively; a short framed message panicked the
 NetResolver conn. ErrOnlyIfCached is now exported.
 
 Open decisions and known gaps in those three:
-- cookiejar ignores an empty Domain attribute (RFC 6265, http-state case
-  optional-domain0042). RFC 6265bis 5.6.3 and Chromium let an empty last
-  Domain win and make the cookie host-only. Pick one and adjust the test.
+- cookiejar: decided 2026-12-08 (coordinator, for Josh): an empty last
+  Domain attribute makes the cookie host-only, as RFC 6265bis 5.6.3 and
+  Chromium do; optional-domain0042 moved to bisChanges. __Host- now
+  follows RFC 6265bis 5.7 step 21 (host-only and an explicit Path=/,
+  so "Domain=" with nothing after it is allowed and a missing Path is not).
 - httpcache keys on the URL only: no partitioning by top-level site (a
   browser needs it) and no keying on credentials; a 304 whose validator
   differs from the stored one still updates the entry.

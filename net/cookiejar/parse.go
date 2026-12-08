@@ -96,12 +96,9 @@ func ParseSetCookie(v string) (sc SetCookie, ok bool) {
 				sc.HasMaxAge, sc.MaxAge = true, n
 			}
 		case "domain":
-			if value == "" {
-				// Ignored, as RFC 6265 and the http-state suite want.
-				// RFC 6265bis 5.6.3 lets an empty last Domain win instead
-				// (host-only); see PLAN.md.
-				continue
-			}
+			// An empty value is kept, as RFC 6265bis 5.6.3 and Chromium do:
+			// the last Domain attribute wins, and an empty one makes the
+			// cookie host-only. RFC 6265 ignored it instead.
 			value = strings.TrimPrefix(value, ".")
 			sc.HasDomain, sc.Domain = true, strings.ToLower(value)
 		case "path":

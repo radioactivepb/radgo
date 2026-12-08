@@ -14,8 +14,15 @@ import (
 )
 
 // bisChanges lists http-state cases whose expected result changed with
-// RFC 6265bis, with the result the current rules give. All of them are
-// nameless cookies: RFC 6265 ignored a Set-Cookie without "=", while
+// RFC 6265bis, with the result the current rules give.
+//
+// optional-domain0042 ("domain=foo.example.org; domain=" from
+// home.example.org): RFC 6265 ignored the empty Domain, so the first one
+// applied and did not match; under RFC 6265bis 5.6.3 and 5.7 step 7 the
+// last Domain attribute wins even when empty, which makes the cookie
+// host-only, as in Chromium.
+//
+// The rest are nameless cookies: RFC 6265 ignored a Set-Cookie without "=", while
 // RFC 6265bis 5.6 step 3 (and current browsers) store it with an empty
 // name, and an empty name serializes as the bare value. Nameless cookies
 // share one key, so a later one replaces an earlier one but keeps its
@@ -44,6 +51,8 @@ var bisChanges = map[string]string{
 	"name0031":     `"foo`,
 	"name0032":     `"foo\"bar`,
 	"name0033":     "aaa",
+
+	"optional-domain0042": "foo=bar",
 }
 
 func readFields(t *testing.T, path string) (fields [][2]string) {
@@ -324,5 +333,59 @@ func TestReviewEdgeCases(t *testing.T) {
 	j.SetCookieHeaders(u1, []string{"a=b"}, Context{})
 	if got := j.CookieHeader(u2, Context{}); got != "a=b" {
 		t.Errorf("IPv6 host case: got %q", got)
+	}
+}
+
+// RFC 6265bis 5.6.3 and 5.7: the last Domain attribute wins, and an empty
+// one makes the cookie host-only (RFC 6265 ignored it).
+func TestEmptyDomain(t *testing.T) {
+	for _, c := range []struct {
+		set      string
+		hostOnly bool
+		stored   bool
+	}{
+		{"a=b; Domain=", true, true},
+		{"a=b; Domain=example.com; Domain=", true, true},
+		{"a=b; Domain=; Domain=example.com", false, true},
+		{"a=b; Domain=other.com; Domain=", true, true},
+		{"a=b; Domain=; Domain=other.com", false, false},
+		// A Domain longer than 1024 octets is skipped, so the one before it stays.
+		{"a=b; Domain=example.com; Domain=" + strings.Repeat("x", 1025), false, true},
+	} {
+		j := New(nil)
+		j.SetCookieHeaders(mustURL("https://www.example.com/"), []string{c.set}, Context{})
+		cs := j.All()
+		if len(cs) == 1 != c.stored {
+			t.Errorf("%.60s: stored %d", c.set, len(cs))
+			continue
+		}
+		if c.stored && cs[0].HostOnly != c.hostOnly {
+			t.Errorf("%.60s: host-only %v", c.set, cs[0].HostOnly)
+		}
+		// Host-only cookies are not sent to subdomains.
+		got := j.CookieHeader(mustURL("https://sub.www.example.com/"), Context{})
+		if want := c.stored && !c.hostOnly; (got != "") != want {
+			t.Errorf("%.60s: subdomain got %q", c.set, got)
+		}
+	}
+}
+
+// RFC 6265bis 5.7 step 21: a __Host- cookie must be Secure and host-only
+// and carry Path=/ explicitly.
+func TestHostPrefix(t *testing.T) {
+	for set, ok := range map[string]bool{
+		"__Host-a=1; Secure; Path=/":                         true,
+		"__Host-a=1; Secure; Path=/; Domain=":                true, // host-only
+		"__Host-a=1; Secure; Path=/; Domain=www.example.com": false,
+		"__Host-a=1; Secure; Path=/; Domain=example.com":     false,
+		"__Host-a=1; Secure":                                 false, // no Path attribute, though the default is /
+		"__Host-a=1; Path=/":                                 false,
+		"__Host-a=1; Secure; Path=/x":                        false,
+	} {
+		j := New(nil)
+		j.SetCookieHeaders(mustURL("https://www.example.com/"), []string{set}, Context{})
+		if got := len(j.All()) == 1; got != ok {
+			t.Errorf("%s: stored %v, want %v", set, got, ok)
+		}
 	}
 }

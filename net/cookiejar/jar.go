@@ -350,7 +350,7 @@ func (j *Jar) store(u *url.URL, sc SetCookie, ctx Context) {
 	if hasPrefixFold(c.Name, "__Secure-") && !c.Secure {
 		return
 	}
-	if hasPrefixFold(c.Name, "__Host-") && !(c.Secure && c.HostOnly && !sc.HasDomain && c.Path == "/") {
+	if hasPrefixFold(c.Name, "__Host-") && !(c.Secure && c.HostOnly && sc.HasPath && c.Path == "/") {
 		return
 	}
 	if sc.Partitioned {

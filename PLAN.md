@@ -19,6 +19,16 @@ has had little time on a real Mac.
 **On main since the tag:** a11y NSAccessibility adapter for macOS
 (e8280f4, experimental, unreviewed) and the Windows backend design note.
 
+**For v0.2.1 (on main, not tagged):** MentorSoft's library gaps closed
+(2026-12-08 ~1:45 PM CST): `ButtonWarning` (amber, label picked for
+contrast), `Dialog.MaxWidth` and `DefaultDialogWidth` (was a fixed 560
+px), `TextField.OnKey` (sees keys first, so search boxes can leave
+Up/Down to a list), Mentor's Windows fix 9744204 (posted events no
+longer wait for input, 23c2a7e; no test, needs a real Windows run), and
+the radlib-go pin at ed2a9cf (`gfx.Rect.Contains`, `sys/assoc.Open` on
+Windows through ShellExecute). Menu item `Shortcut` is still
+display-only; bind keys in the app.
+
 **Merged since.** `feat/windows` (on main, 8bc0c7b): `window` backend for
 Windows on radlib-go `sys/win32` (radlib-go branch `feat/win32`), from
 the Windows backend thread. Experimental, never run on Windows, not yet

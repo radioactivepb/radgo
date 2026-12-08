@@ -19,7 +19,13 @@ type TextField struct {
 	// pressed.
 	OnChange func(string)
 	OnSubmit func(string)
-	scrollX  float64
+	// OnKey, if set, sees every key event before the field does;
+	// returning true marks it handled and the field ignores it. Use it
+	// to let Up and Down move through a list while focus stays in a
+	// search box, or to bind keys of your own. It runs on the UI
+	// goroutine, like every widget callback.
+	OnKey   func(*KeyEvent) bool
+	scrollX float64
 
 	leftPad    float64              // room kept free on the left (search icon)
 	rightPad   float64              // room kept free on the right (spin box arrows)
@@ -191,6 +197,9 @@ func (f *TextField) Event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
+		if f.OnKey != nil && f.OnKey(e) {
+			return true
+		}
 		if f.keyHook != nil && f.keyHook(e) {
 			return true
 		}

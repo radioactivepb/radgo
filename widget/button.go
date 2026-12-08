@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"math"
+
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/text"
 	"git.radon.win/radon/radui-go/window"
@@ -14,6 +16,10 @@ const (
 	ButtonPrimary                   // filled with the accent color: the default action
 	ButtonFlat                      // no border until hovered: toolbars
 	ButtonDanger                    // destructive actions
+	// ButtonWarning is filled with the theme's Warning colour (amber):
+	// an action that needs attention, such as saving unsaved changes.
+	// The label is dark or light, whichever reads better on it.
+	ButtonWarning
 )
 
 // Button runs OnClick when clicked, or activated with Space or Enter
@@ -94,12 +100,16 @@ func (b *Button) Paint(p *Painter) {
 	down := (b.pressed && b.hovered) || b.keyDown
 	face, fg, border := t.Control, t.Text, t.BorderStrong
 	switch b.Kind {
-	case ButtonPrimary, ButtonDanger:
-		face = t.Accent
-		if b.Kind == ButtonDanger {
+	case ButtonPrimary, ButtonDanger, ButtonWarning:
+		face, fg = t.Accent, t.AccentText
+		switch b.Kind {
+		case ButtonDanger:
 			face = t.Danger
+		case ButtonWarning:
+			face = t.Warning
+			fg = textOn(face)
 		}
-		fg, border = t.AccentText, gfx.Color{}
+		border = gfx.Color{}
 		if down {
 			face = Mix(face, gfx.RGB(0, 0, 0), 0.18)
 		} else if b.hovered {
@@ -121,9 +131,13 @@ func (b *Button) Paint(p *Painter) {
 	}
 	if b.Disabled() {
 		fg = t.TextDisabled
-		if b.Kind == ButtonPrimary || b.Kind == ButtonDanger {
+		if b.Kind == ButtonPrimary || b.Kind == ButtonDanger || b.Kind == ButtonWarning {
+			on := t.AccentText
+			if b.Kind == ButtonWarning {
+				on = textOn(t.Warning)
+			}
 			face = Mix(face, t.Window, 0.55)
-			fg = Mix(t.AccentText, face, 0.3)
+			fg = Mix(on, face, 0.3)
 		}
 	}
 	if b.Kind != ButtonFlat && !down && !b.Disabled() {
@@ -203,3 +217,21 @@ func (b *Button) Click() { b.click() }
 
 // PaintsHover reports that the widget paints its hover state.
 func (b *Button) PaintsHover() bool { return true }
+
+// textOn returns near-black or white, whichever has the higher WCAG
+// contrast on c.
+func textOn(c gfx.Color) gfx.Color {
+	lin := func(v uint8) float64 {
+		f := float64(v) / 255
+		if f <= 0.04045 {
+			return f / 12.92
+		}
+		return math.Pow((f+0.055)/1.055, 2.4)
+	}
+	l := 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
+	const dark = 0.007 // relative luminance of RGB(20, 20, 20)
+	if (l+0.05)/(dark+0.05) > 1.05/(l+0.05) {
+		return gfx.RGB(20, 20, 20)
+	}
+	return gfx.RGB(255, 255, 255)
+}

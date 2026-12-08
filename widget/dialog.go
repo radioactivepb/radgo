@@ -5,6 +5,10 @@ import (
 	"git.radon.win/radon/radui-go/window"
 )
 
+// DefaultDialogWidth is the content width cap, in logical pixels, of a
+// Dialog whose MaxWidth is zero.
+const DefaultDialogWidth = 560
+
 // Dialog is a modal panel above the window's content: a title, a body
 // and a row of buttons. Show it with Root.ShowDialog.
 type Dialog struct {
@@ -15,8 +19,12 @@ type Dialog struct {
 	OnCancel func()
 	// Default is clicked by Enter when focus is not on another button.
 	Default *Button
-	title   string
-	prev    Widget // focus before the dialog opened
+	// MaxWidth is the widest the dialog's content may be, in
+	// logical pixels. Zero means DefaultDialogWidth. The dialog still
+	// shrinks to fit a smaller window.
+	MaxWidth float64
+	title    string
+	prev     Widget // focus before the dialog opened
 }
 
 // NewDialog builds a dialog. Buttons are placed right-aligned in the
@@ -26,7 +34,6 @@ func NewDialog(title string, body Widget, buttons ...*Button) *Dialog {
 	h := NewHeading(title)
 	row := Row(append([]Widget{NewSpacer()}, toWidgets(buttons)...)...)
 	col := Column(h, body, row).WithPadding(Pad(20)).WithGap(16)
-	col.MaxW = 560
 	d.SetChildren(col)
 	for _, b := range buttons {
 		if b.Kind == ButtonPrimary && d.Default == nil {
@@ -59,7 +66,11 @@ func (d *Dialog) Close() {
 
 // Measure returns the size the Dialog wants within c (Widget).
 func (d *Dialog) Measure(c Constraints) Size {
-	s := MeasureChild(d.children[0], Constraints{MaxW: min(c.MaxW-40, 560), MaxH: c.MaxH - 40})
+	w := d.MaxWidth
+	if w <= 0 {
+		w = DefaultDialogWidth
+	}
+	s := MeasureChild(d.children[0], Constraints{MaxW: min(c.MaxW-40, w), MaxH: c.MaxH - 40})
 	return c.Clamp(Size{max(s.W, 320), s.H})
 }
 

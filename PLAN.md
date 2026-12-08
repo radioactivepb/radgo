@@ -37,6 +37,20 @@ size limits for untrusted input. Open PRs: none.
 hardening for v0.3.2: the open reviewer findings below. PRs from app
 projects are reviewed and merged by the Library Manager only.
 
+**Waiting board (cross-project; the Library Manager keeps it current and
+sends it to the MentorSoft and Print2CAD project managers on every change).
+Updated 2026-12-08 3:10 PM CST.**
+
+| Who | Waits on | For |
+|---|---|---|
+| MentorSoft | Library Manager | radui-go v0.2.2 tag (PR #2, f0abeff), on radlib-go v0.3.1 |
+| MentorSoft | Josh | v3.2.0 drive test on Windows |
+| Print2CAD | Library Manager | radlib-go v0.3.2 tag (bd71465 and fixes); all-clear for the pass-1 outlinetext perf PR |
+| Print2CAD | Josh | opendesign.com access or ODA spec PDF (DWG); Windows check of 0.2.2 text-size fix |
+| Library Manager | builders, reviewers | outlinetext budget, radui v0.2.2 review, radlib v0.3.2 review |
+| Library Manager | Print2CAD | test of the Recognize budget API once on main |
+| Library Manager | Josh | yes on tags radui-go v0.2.2 and radlib-go v0.3.2; DWG spec access |
+
 **Next release.** v0.3.2 (fixes only) when the hardening batch passes
 review; tags only with Josh's yes. Windows code (sys/win32, radui
 Windows backend) stays experimental until more of Josh's real-Windows

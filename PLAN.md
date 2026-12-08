@@ -498,6 +498,40 @@ Pick-up:
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
 
+## Reviewer notes: paused mid-review (2026-12-08 7:05 AM CST)
+
+Josh paused all work. This review (diffs bbae55c..3c41dcc plus doc/docx,
+doc/xlsx, text/hyphen) stopped after the mechanical pass.
+
+Done: vet on six targets, tests, 15 s of each of 13 fuzz targets
+(docx, xlsx, hyphen, qr, svg, gfx), all clean. Timing probes with
+bomb-style input on svg, xlsx, docx, hyphen.
+
+Found, NOT fixed yet (reviewer's on resume, or the owner's):
+- image/svg: nested references multiply at render time. Thirty masks
+  that each use the previous one twice (a 4 KB file) did not finish
+  rasterizing in 4 minutes; Options.MaxNodes does not cover it because
+  masks (and probably patterns, clip paths, markers, filters) are
+  rendered per reference, not expanded into the tree. Needs a render
+  work budget or memoised mask/pattern surfaces. A <use> doubling chain
+  40 deep is stopped by MaxNodes but still takes 47 s at the default of
+  1,000,000 nodes; the default is too high or building a node is too
+  slow.
+- doc/xlsx: Sheet.ReadAll pads every row to its last column, so 20 000
+  rows with one cell each in column XFD (a file of about 1 MB) return
+  327 million cells, several GB. One cell at XFD1048576 gives 1 048 576
+  rows. Needs a cell budget in ReadAll (Rows is the streaming way) or
+  sparse rows.
+- doc/docx: a paragraph of 500 000 runs took 33 s to read and convert
+  (quadratic in runs per paragraph; 200 000 paragraphs take 1.2 s).
+- text/hyphen: a 50 000 character word of hyphens takes 1 s (mildly
+  quadratic); low priority, cap word length.
+
+Not started: image/qr and image/svg beyond fuzzing, the image/gfx move
+(7471be8, a88c873) and radui-go's aliases (189e813) for API breaks,
+API.md in both repos, design tokens and theme files (radui-go 1fe8216,
+26af92f), docs check of the new packages.
+
 ## Reviewer notes: step 1 complete (2026-12-08 4:05 AM CST)
 
 Reviewed through bbae55c except doc/docx, doc/xlsx and text/hyphen (not

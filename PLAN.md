@@ -5,6 +5,51 @@ browsers or any one application. It is organized in layers so an app can use
 as much or as little as it needs: just the rasterizer, a window with a
 framebuffer, or eventually the widget toolkit.
 
+## Current state and next steps (2026-12-08 10:45 AM CST)
+
+Read this first when picking the project up, for example from a new
+account. Everything needed is in the two repos; nothing lives only in a
+chat.
+
+**Released.** `v0.1.0` at 240cd8e, requiring radlib-go `v0.2.0`. Linux
+(Wayland) is the verified platform. Experimental: the macOS backend
+(`platform/darwin`, Cocoa window code, NSAccessibility adapter), which
+has had little time on a real Mac.
+
+**On main since the tag:** a11y NSAccessibility adapter for macOS
+(e8280f4, experimental, unreviewed) and the Windows backend design note.
+
+**Branch waiting.** `feat/windows` (2f91781): `window` backend for
+Windows on radlib-go `sys/win32` (radlib-go branch `feat/win32`), from
+the Windows backend thread. Experimental, never run on Windows, not yet
+reviewed. Design and pick-up point: "Windows backend" under "Next".
+Mentor II Drive Software also planned a Windows backend branch: compare
+the two before either goes further. `feat/xkb` is merged and can be
+deleted.
+
+**Goal of the next release.** MentorSoft (Mentor II Drive Software) and
+Print2CAD build on tagged releases, Windows included. Order: merge
+radlib-go feat/win32, tag or pin radlib-go, merge feat/windows here with
+the new pin, vet and build for windows/amd64 (apps/notes needs a Windows
+stand-in for radlib `sys/portal` before it builds there), run
+examples/widgets on a real Windows machine, then tag (Josh decides when).
+
+**After that.** GPU renderer (Vulkan on Linux, no cgo; Metal later),
+VoiceOver on the Mac when the Mac is back online, widget ideas under
+"Later".
+
+**Open reviewer findings** are in the "Reviewer notes" sections: about
+108 undocumented Measure/Arrange/Paint/Event methods in `widget`, design
+tokens are not clamped, `gfx/pdfcanvas` has no Example, a Wayland
+pointer leave during a drag gives PointerLeave with no button release.
+
+**How to work here.** Push tested work to main, `git pull --rebase`
+first. Before a push: gofmt, `go vet` for linux amd64/arm64, darwin and
+windows, tests (headless Weston or sway for e2e, see "Round 2 status").
+Bump the radlib-go requirement with a real fetch (`GOWORK=off
+GOPRIVATE=git.radon.win go mod tidy`). Auth is the `RADON_GIT_TOKEN`
+environment variable.
+
 ## Ground rules
 
 - **Pure Go, never cgo.** Every build is `CGO_ENABLED=0`.

@@ -1,0 +1,296 @@
+package pack
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/encoding/plist"
+	"git.radon.win/radon/radlib-go/sys/assoc"
+)
+
+// App describes a macOS application bundle.
+type App struct {
+	ID         string // CFBundleIdentifier, reverse DNS ("org.example.Notes")
+	Name       string // the bundle name and the name shown to people
+	Version    string // CFBundleShortVersionString ("1.2.0")
+	Build      string // CFBundleVersion; empty means Version
+	Executable string // path of the built program (darwin, thin or universal)
+	// Icons are PNG files of square sizes 16 to 1024 pixels, or one .icns
+	// file. PNGs are packed into an .icns; give at least 512 and 1024 for
+	// a sharp icon on Retina screens.
+	Icons     []string
+	Copyright string // NSHumanReadableCopyright
+	// Category is the App Store category
+	// ("public.app-category.productivity"), LSApplicationCategoryType.
+	Category string
+	MinOS    string // LSMinimumSystemVersion; empty means "11.0"
+	// Agent makes a menu-bar-only app with no Dock icon or menu bar
+	// (LSUIElement), as tray apps usually want.
+	Agent bool
+	// Types are the URL schemes and file types the app opens: the same
+	// value the program passes to assoc.Register on Linux. A file type
+	// with Patterns and a UTI under the app's own domain (the ID without
+	// its last part: "org.example." for "org.example.Notes") is declared
+	// as the app's own type; one with another non-system UTI, such as
+	// "net.daringfireball.markdown", is declared as imported, so macOS
+	// knows it even if no other app defines it.
+	Types assoc.Types
+	// Resources are extra files copied into Contents/Resources, keyed by
+	// their path there.
+	Resources map[string]string
+	// Plist holds extra Info.plist keys; they override the generated ones
+	// (for example NSMicrophoneUsageDescription).
+	Plist map[string]any
+}
+
+func (a *App) check() error {
+	if a.ID == "" || a.Name == "" || a.Executable == "" {
+		return errors.New("pack: App needs ID, Name and Executable")
+	}
+	if strings.ContainsAny(a.Name, "/\x00") {
+		return errors.New("pack: App.Name must not contain '/'")
+	}
+	return nil
+}
+
+// exeName is the file name inside Contents/MacOS.
+func (a *App) exeName() string { return filepath.Base(a.Executable) }
+
+// InfoPlist returns the Info.plist keys Bundle writes.
+func (a *App) InfoPlist() map[string]any {
+	build := a.Build
+	if build == "" {
+		build = a.Version
+	}
+	minOS := a.MinOS
+	if minOS == "" {
+		minOS = "11.0"
+	}
+	p := map[string]any{
+		"CFBundleDevelopmentRegion":            "en",
+		"CFBundleExecutable":                   a.exeName(),
+		"CFBundleIdentifier":                   a.ID,
+		"CFBundleInfoDictionaryVersion":        "6.0",
+		"CFBundleName":                         a.Name,
+		"CFBundleDisplayName":                  a.Name,
+		"CFBundlePackageType":                  "APPL",
+		"LSMinimumSystemVersion":               minOS,
+		"NSHighResolutionCapable":              true,
+		"NSSupportsAutomaticGraphicsSwitching": true,
+	}
+	if a.Version != "" {
+		p["CFBundleShortVersionString"] = a.Version
+	}
+	if build != "" {
+		p["CFBundleVersion"] = build
+	}
+	if len(a.Icons) > 0 {
+		p["CFBundleIconFile"] = "AppIcon"
+	}
+	if a.Copyright != "" {
+		p["NSHumanReadableCopyright"] = a.Copyright
+	}
+	if a.Category != "" {
+		p["LSApplicationCategoryType"] = a.Category
+	}
+	if a.Agent {
+		p["LSUIElement"] = true
+	}
+	if len(a.Types.Schemes) > 0 {
+		p["CFBundleURLTypes"] = []any{map[string]any{
+			"CFBundleURLName":    a.ID,
+			"CFBundleURLSchemes": toAny(a.Types.Schemes),
+		}}
+	}
+	var docs, exported, imported []any
+	domain := a.ID
+	if i := strings.LastIndexByte(domain, '.'); i >= 0 {
+		domain = domain[:i+1]
+	}
+	for _, t := range a.Types.Files {
+		uti := t.UTI
+		declare := uti != "" && !strings.HasPrefix(uti, "public.") && !strings.HasPrefix(uti, "com.apple.") && len(extensions(t.Patterns)) > 0
+		own := declare && strings.HasPrefix(uti, domain)
+		d := map[string]any{"CFBundleTypeRole": "Editor"}
+		if t.Description != "" {
+			d["CFBundleTypeName"] = t.Description
+		} else {
+			d["CFBundleTypeName"] = firstNonEmpty(uti, t.MIME)
+		}
+		if uti != "" {
+			d["LSItemContentTypes"] = []any{uti}
+		} else if exts := extensions(t.Patterns); len(exts) > 0 {
+			d["CFBundleTypeExtensions"] = toAny(exts)
+		}
+		if t.MIME != "" && uti == "" {
+			d["CFBundleTypeMIMETypes"] = []any{t.MIME}
+		}
+		d["LSHandlerRank"] = "Default"
+		if declare {
+			tags := map[string]any{"public.filename-extension": toAny(extensions(t.Patterns))}
+			if t.MIME != "" {
+				tags["public.mime-type"] = []any{t.MIME}
+			}
+			decl := map[string]any{
+				"UTTypeIdentifier":       uti,
+				"UTTypeDescription":      firstNonEmpty(t.Description, uti),
+				"UTTypeConformsTo":       []any{"public.data"},
+				"UTTypeTagSpecification": tags,
+			}
+			if own {
+				d["LSHandlerRank"] = "Owner"
+				exported = append(exported, decl)
+			} else {
+				imported = append(imported, decl)
+			}
+		}
+		docs = append(docs, d)
+	}
+	if len(docs) > 0 {
+		p["CFBundleDocumentTypes"] = docs
+	}
+	if len(exported) > 0 {
+		p["UTExportedTypeDeclarations"] = exported
+	}
+	if len(imported) > 0 {
+		p["UTImportedTypeDeclarations"] = imported
+	}
+	for k, v := range a.Plist {
+		p[k] = v
+	}
+	return p
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, x := range s {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
+}
+
+// extensions turns "*.md" patterns into "md".
+func extensions(patterns []string) []string {
+	var out []string
+	for _, p := range patterns {
+		if e, ok := strings.CutPrefix(p, "*."); ok && !strings.ContainsAny(e, "*?[") {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func toAny(s []string) []any {
+	out := make([]any, len(s))
+	for i, v := range s {
+		out[i] = v
+	}
+	return out
+}
+
+// Bundle writes Name.app into dir, replacing an existing one, and returns
+// its path.
+func (a *App) Bundle(dir string) (string, error) {
+	if err := a.check(); err != nil {
+		return "", err
+	}
+	final := filepath.Join(dir, a.Name+".app")
+	tmp := filepath.Join(dir, "."+a.Name+".app.tmp")
+	os.RemoveAll(tmp)
+	if err := a.write(tmp); err != nil {
+		os.RemoveAll(tmp)
+		return "", err
+	}
+	if err := os.RemoveAll(final); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		return "", err
+	}
+	return final, nil
+}
+
+func (a *App) write(root string) error {
+	contents := filepath.Join(root, "Contents")
+	res := filepath.Join(contents, "Resources")
+	for _, d := range []string{filepath.Join(contents, "MacOS"), res} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
+	}
+	if err := copyFile(filepath.Join(contents, "MacOS", a.exeName()), a.Executable, 0o755); err != nil {
+		return err
+	}
+	info, err := plist.Marshal(a.InfoPlist(), plist.XML)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), info, 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(contents, "PkgInfo"), []byte("APPL????"), 0o644); err != nil {
+		return err
+	}
+	if len(a.Icons) > 0 {
+		icns := filepath.Join(res, "AppIcon.icns")
+		if len(a.Icons) == 1 && strings.EqualFold(filepath.Ext(a.Icons[0]), ".icns") {
+			err = copyFile(icns, a.Icons[0], 0o644)
+		} else {
+			err = writeICNSFile(icns, a.Icons)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	for dst, src := range a.Resources {
+		if !filepath.IsLocal(dst) {
+			return fmt.Errorf("pack: resource path %q leaves Contents/Resources", dst)
+		}
+		p := filepath.Join(res, dst)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
+		}
+		if err := copyFile(p, src, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeICNSFile(dst string, pngs []string) error {
+	var imgs [][]byte
+	for _, p := range pngs {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		imgs = append(imgs, b)
+	}
+	b, err := ICNS(imgs...)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, b, 0o644)
+}
+
+func copyFile(dst, src string, mode os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}

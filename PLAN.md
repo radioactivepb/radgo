@@ -627,13 +627,25 @@ clock-jump sleep detection). Windows is far future.
 | sys/power | battery, power saver, idle/sleep inhibit, sleep/resume events | done |
 | sys/netmon | online/metered/connectivity and changes | done |
 | sys/idle | user idle time and screen lock | done |
-| app/update | signed manifests (ed25519), bsdiff and zstd delta patches, atomic replace | next |
-| app/pack | .app bundle, AppImage, Flatpak manifest, AppStream metainfo | planned |
-| net/ipp | CUPS/IPP client | planned |
-| sys/serial | serial ports (termios, IOKit names) | planned |
-| sys/hid | hidraw + report descriptors; IOKit HID | planned |
-| sys/bluez | Bluetooth LE central via BlueZ | planned |
-| net/dnssd | DNS-SD browse/register over net/mdns | planned |
+| crypto/{blake2b,scrypt,minisign}, compress/bsdiff | building blocks for app/update, checked against hashlib, OpenSSL, the minisign CLI, bsdiff/bspatch | done |
+| app/update | minisign-signed manifest, bsdiff and zstd patches, atomic replace, Restart | done |
+| app/pack | .app bundle, universal binaries, .icns | done (bundle run on a Mac: untested) |
+| app/pack (rest) | AppImage (needs a squashfs writer + user-supplied runtime), Flatpak manifest, AppStream metainfo | parked |
+| net/ipp | CUPS/IPP client (test against cupsd + ipptool) | parked |
+| sys/serial | serial ports (termios; test with socat ptys; IOKit names) | parked |
+| sys/hid | hidraw + report descriptors; IOKit HID | parked |
+| sys/bluez | Bluetooth LE central via BlueZ (fake BlueZ on a private system bus; needs fd passing, which sys/dbus has) | parked |
+| net/dnssd | DNS-SD browse/register over net/mdns (test with avahi or python zeroconf) | parked |
+
+**Parked 2026-12-08 (coordinator's resume plan):** the desktop basics for
+the notes app are done (notify, tray, instance, assoc, update, .app
+bundle). Pick-up order for the rest: app/pack AppImage/Flatpak/AppStream,
+then net/ipp, sys/serial, sys/hid, sys/bluez, net/dnssd. Sandbox tools
+for them: `apt-get install cups-daemon cups-ipp-utils socat avahi-daemon
+avahi-utils`, pip zeroconf and pyserial. Tests that share state with a
+dbus.Client handler must guard it (mutex or atomic); run
+`CGO_ENABLED=1 go test -race ./sys/... ./app/...` before pushing (gcc is
+in the sandbox).
 
 Deferred (on purpose):
 - sys/keyring still has its own D-Bus dispatcher; move it onto dbus.Client.
@@ -649,7 +661,9 @@ Mac-untested (for the Mac thread): sys/objc, sys/notify (UN and
 osascript), sys/tray (NSStatusItem), sys/hotkey (Carbon, HandleEvent),
 sys/assoc (Launch Services, Receiver), sys/autostart (launchd), sys/power
 (IOKit power sources and assertions), sys/idle (HIDIdleTime,
-CGSession), sys/netmon (route socket).
+CGSession), sys/netmon (route socket), app/pack (open the bundle it
+builds, check Finder shows the icon and document types), app/update
+(.app swap and Restart).
 ## Round 4: app infrastructure (started 2026-12-08)
 
 Owner: the app-infra thread. Order adjusted for the Markdown notes app:

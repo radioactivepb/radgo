@@ -48,6 +48,7 @@ ZIP (with ZIP64) and tar; use those. These packages cover what it lacks.
 | `compress/xz` | The `.xz` format, both ways: CRC32/CRC64/SHA-256 checks, multiple blocks and streams, BCJ and Delta filters. `NewSeekableReader` gives random access through the index (fast for multi-block files from `xz -T`, `--block-size` or `WriterOptions.BlockSize`). |
 | `compress/ppmd` | PPMd variant H with 7-Zip's range coder (7z method 030401) and variant I rev. 1 with the carry-less range coder (ZIP method 98, restart and cut-off restore), both ways. Byte-identical to 7-Zip's output. |
 | `compress/bzip2` | bzip2 encoder (decode with the standard library's `compress/bzip2`). SA-IS block sorting, parallel blocks, same size as `bzip2 -9`. |
+| `compress/bsdiff` | Binary patches in bsdiff 4's BSDIFF40 format, both ways (`Diff`, `Patch`); interchangeable with bsdiff(1)/bspatch(1). |
 | `compress/bcj` | The branch converters of xz and 7z (x86, ARM, ARM-Thumb, ARM64, RISC-V, PowerPC, SPARC, IA-64) and the Delta filter. |
 | `compress/deflate64` | Deflate64 decoder (ZIP method 9, written by 7-Zip and Windows for big files). |
 
@@ -69,11 +70,14 @@ ZIP (with ZIP64) and tar; use those. These packages cover what it lacks.
 
 | Package | What it does |
 |---|---|
+| `crypto/blake2b` | BLAKE2b (RFC 7693), keyed or not, digest sizes 1 to 64, as `hash.Hash`; matches libsodium and `hashlib.blake2b`. |
 | `crypto/cose` | COSE (RFC 9052/9053): COSE_Key public keys (EC2, OKP, RSA) and COSE_Sign1 signing and verification with ES256/384/512, EdDSA, PS256/384/512 and RS256/384/512; raw or DER ECDSA signatures. |
 | `crypto/chacha20poly1305` | ChaCha20 and the ChaCha20-Poly1305 AEAD (RFC 8439) as a `cipher.AEAD`, plus raw `XORKeyStream` and `Poly1305` for protocols such as SSH that use them separately. |
+| `crypto/minisign` | minisign signatures and keys (Ed25519): prehashed and legacy signatures with trusted comments, streaming verify, secret keys plain or password-encrypted. Interchangeable with the `minisign` CLI. |
 | `crypto/md4` | MD4 (RFC 1320). Broken; here only because NTLM needs it. |
 | `crypto/ocsp` | Parses and verifies OCSP responses (RFC 6960), such as stapled ones. |
 | `crypto/pkcs8` | Decrypts password-protected private keys: PKCS#8 PBES2 (PBKDF2 with AES-CBC or 3DES-CBC) and legacy OpenSSL PEM encryption. scrypt and PBES1 are rejected with a clear error. |
+| `crypto/scrypt` | scrypt (RFC 7914), same output as `x/crypto/scrypt`, OpenSSL and libsodium. |
 | `crypto/pkcs12` | Reads `.p12`/`.pfx` files: key, certificate and CA chain, in both the OpenSSL 3 layout and the legacy 3DES/RC2 one. |
 
 ### auth
@@ -273,6 +277,8 @@ Building blocks for desktop applications.
 | Package | What it does |
 |---|---|
 | `app/instance` | Single instance per user: the first launch holds an flock and listens on a Unix socket in the runtime directory; later launches send their arguments, working directory and activation token (`Start` does it in one call) and can get a reply, which also makes a command-line remote control (`Call`). A crash never leaves a stale lock. |
+| `app/update` | Auto-update from a minisign-signed JSON manifest: `Check` finds a newer version for this OS/arch, `Install` downloads it (or a bsdiff/zstd patch against the installed file, falling back to the full file), verifies SHA-256s, and swaps the executable, AppImage or `.app` bundle in with a rename; `Restart` execs the new one. Release side: `SignManifest`, `HashFile`, `MakePatch`. Refuses under Flatpak/Snap. |
+| `app/pack` | Packaging from any OS: macOS `.app` bundles (`Info.plist` with URL schemes, document types and exported/imported UTIs from the same `assoc.Types` used on Linux, icon, resources, agent apps), universal Mach-O binaries (`Universal`, like `lipo -create`) and `.icns` icons from PNGs. |
 
 ### script
 
@@ -828,6 +834,7 @@ package stops and returns an error instead.
   `Intl.Segmenter` (use `unicode/segment`) yet.
 - `sys/ffi` cannot run Go code when C calls back; `Stub` covers callbacks whose answers can be set ahead of time.
 - `sys/portal` has been tested against fake portals on a private bus, not yet against xdg-desktop-portal itself; likewise `sys/notify`, `sys/tray`, `sys/hotkey`, `sys/power`, `sys/netmon` and `sys/idle` against fake services (notification server, StatusNotifierWatcher and host, GlobalShortcuts, logind, NetworkManager, ScreenSaver). Their macOS backends compile but have not run on a Mac yet (see PLAN.md).
+- `app/pack` writes `.app` bundles but does not code-sign or notarize them (use codesign and notarytool on a Mac); it builds no AppImage or Flatpak yet. `app/update` swaps a `.app` directory with two renames rather than one atomic exchange, and patches only single-file assets.
 - macOS: notification clicks, sleep and lock notifications need a delegate or run loop observer, so `sys/notify` reports no events there and `sys/power`/`sys/idle` notice wake-ups and locks by polling. `sys/ffi.Stub` can provide the delegates later.
 - `sys/hotkey` on Linux needs the GlobalShortcuts portal (KDE Plasma 5.27+, GNOME 48+); there is no X11 grab fallback.
 

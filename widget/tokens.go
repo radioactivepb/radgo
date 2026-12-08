@@ -72,6 +72,60 @@ type Tokens struct {
 	Density float64 `json:"density,omitzero" toml:"density,omitzero"`
 }
 
+// Limits Tokens.Clamped enforces on the numeric tokens.
+const (
+	minFontSize  = 6.0
+	maxFontSize  = 96.0
+	maxUnit      = 32.0
+	maxRadius    = 64.0
+	maxTypeRatio = 3.0
+)
+
+// Clamped returns tk with every numeric token brought into its valid
+// range, so a theme file or a slider can never produce a negative size
+// or a NaN. Theme.WithTokens applies it, and Theme.Tokens returns the
+// clamped result. The rules:
+//
+//   - NaN, infinite and non-positive FontSize, Unit and Radius mean
+//     "unset" (zero, the default); FontSize is then limited to 6..96,
+//     Unit to at most 32 and Radius to at most 64 logical pixels.
+//   - Contrast is limited to 0..1 and Density to -1..1; NaN becomes 0.
+//   - TypeRatio must be above 1 and at most 3; NaN, infinite and other
+//     values mean "unset" (zero, the built-in heading sizes).
+//
+// Colours cannot be out of range: a channel is a byte, and an alpha of
+// zero means unset.
+func (tk Tokens) Clamped() Tokens {
+	tk.FontSize = clampToken(tk.FontSize, minFontSize, maxFontSize)
+	tk.Unit = clampToken(tk.Unit, 0, maxUnit)
+	tk.Radius = clampToken(tk.Radius, 0, maxRadius)
+	tk.Contrast = clampRange(tk.Contrast, 0, 1)
+	tk.Density = clampRange(tk.Density, -1, 1)
+	if r := tk.TypeRatio; !(r > 1) || math.IsInf(r, 0) {
+		tk.TypeRatio = 0
+	} else {
+		tk.TypeRatio = min(r, maxTypeRatio)
+	}
+	return tk
+}
+
+// clampToken returns 0 (unset) for NaN, infinite and non-positive v,
+// and otherwise v limited to lo..hi.
+func clampToken(v, lo, hi float64) float64 {
+	if !(v > 0) || math.IsInf(v, 0) {
+		return 0
+	}
+	return max(lo, min(hi, v))
+}
+
+// clampRange limits v to lo..hi, mapping NaN to 0.
+func clampRange(v, lo, hi float64) float64 {
+	if math.IsNaN(v) {
+		return 0
+	}
+	return max(lo, min(hi, v))
+}
+
 func (tk Tokens) fontSize() float64 { return orDefault(tk.FontSize, 14) }
 func (tk Tokens) unit() float64     { return orDefault(tk.Unit, 4) }
 
@@ -91,7 +145,7 @@ func orDefault(v, d float64) float64 {
 
 // density returns the factor control heights and padding scale by.
 func (tk Tokens) density() float64 {
-	return 1 + 0.2*max(-1, min(1, tk.Density))
+	return 1 + 0.2*clampRange(tk.Density, -1, 1)
 }
 
 // Palette returns the colours for scheme s.
@@ -122,7 +176,7 @@ func (tk Tokens) Palette(s Scheme) Palette {
 	if tk.Success.A != 0 {
 		p.Success = statusColor(tk.Success, s)
 	}
-	if c := max(0, min(1, tk.Contrast)); c > 0 {
+	if c := clampRange(tk.Contrast, 0, 1); c > 0 {
 		end := gfx.RGB(0, 0, 0)
 		if s == Dark {
 			end = gfx.RGB(255, 255, 255)
@@ -264,7 +318,8 @@ func (t *Theme) Tokens() Tokens { return t.tokens }
 
 // WithTokens returns a copy of t restyled by tk: its palette for t's
 // scheme, sizes, spacing, corner radius and type scale. The copy keeps
-// the fonts. WithScheme on the result keeps the tokens.
+// the fonts. WithScheme on the result keeps the tokens. Out-of-range
+// values are clamped first, see Tokens.Clamped.
 func (t *Theme) WithTokens(tk Tokens) *Theme {
 	n := *t
 	n.faces = t.faces
@@ -274,6 +329,7 @@ func (t *Theme) WithTokens(tk Tokens) *Theme {
 
 // applyTokens sets everything tokens decide.
 func (t *Theme) applyTokens(tk Tokens) {
+	tk = tk.Clamped()
 	t.tokens = tk
 	t.Palette = tk.Palette(t.Scheme)
 	fs, u, d := tk.fontSize(), tk.unit(), tk.density()

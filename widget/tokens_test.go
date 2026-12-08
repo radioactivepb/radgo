@@ -2,6 +2,7 @@ package widget
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 
 	"git.radon.win/radon/radlib-go/encoding/toml"
@@ -228,5 +229,58 @@ func TestTokensText(t *testing.T) {
 	}
 	if err := toml.Unmarshal([]byte("accent = \"#f80\"\nradius = 8\n"), &tout); err != nil || tout.Accent != gfx.RGB(255, 136, 0) || tout.Radius != 8 {
 		t.Fatalf("toml file: %+v, %v", tout, err)
+	}
+}
+
+func TestTokensClamped(t *testing.T) {
+	nan, inf := math.NaN(), math.Inf(1)
+	got := Tokens{
+		FontSize: -3, Unit: inf, Radius: 1e9, Contrast: 7, Density: -9, TypeRatio: 50,
+	}.Clamped()
+	want := Tokens{Radius: 64, Contrast: 1, Density: -1, TypeRatio: 3}
+	if got != want {
+		t.Errorf("Clamped = %+v, want %+v", got, want)
+	}
+	got = Tokens{FontSize: nan, Unit: nan, Radius: nan, Contrast: nan, Density: nan, TypeRatio: nan}.Clamped()
+	if got != (Tokens{}) {
+		t.Errorf("NaN tokens became %+v", got)
+	}
+	if got := (Tokens{FontSize: 1}).Clamped().FontSize; got != 6 {
+		t.Errorf("small font size %v", got)
+	}
+	if got := (Tokens{FontSize: 1000, Unit: 99}).Clamped(); got.FontSize != 96 || got.Unit != 32 {
+		t.Errorf("large sizes %+v", got)
+	}
+	if got := (Tokens{TypeRatio: 0.5}).Clamped().TypeRatio; got != 0 {
+		t.Errorf("ratio below 1 kept: %v", got)
+	}
+	in := Tokens{FontSize: 16, Unit: 5, Radius: 8, Contrast: 0.5, Density: 0.5, TypeRatio: 1.25}
+	if in.Clamped() != in {
+		t.Errorf("valid tokens changed: %+v", in.Clamped())
+	}
+}
+
+func TestWithTokensClampsSizes(t *testing.T) {
+	base := testTheme(t, Light)
+	th := base.WithTokens(Tokens{FontSize: -5, Unit: -1, Radius: -2, Density: 40, Contrast: math.NaN(), TypeRatio: math.Inf(1)})
+	for name, v := range map[string]float64{
+		"FontSize": th.FontSize, "Radius": th.Radius, "ControlHeight": th.ControlHeight,
+		"Spacing": th.Spacing, "Padding": th.Padding,
+	} {
+		if !(v > 0) || math.IsInf(v, 0) {
+			t.Errorf("%s = %v", name, v)
+		}
+	}
+	if th.FontSize != 14 || th.Spacing != 8 || th.Radius != 5 {
+		t.Errorf("invalid sizes did not fall back to defaults: %v %v %v", th.FontSize, th.Spacing, th.Radius)
+	}
+	if want := math.Round(14 * 30 / 14 * 1.2); th.ControlHeight != want {
+		t.Errorf("density not clamped to 1: height %v, want %v", th.ControlHeight, want)
+	}
+	if th.Tokens().Density != 1 || th.Tokens().TypeRatio != 0 {
+		t.Errorf("stored tokens not clamped: %+v", th.Tokens())
+	}
+	if th.Type != defaultTypeScale {
+		t.Errorf("infinite ratio changed the type scale")
 	}
 }

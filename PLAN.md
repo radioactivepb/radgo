@@ -187,34 +187,22 @@ Leftovers pass (2026-12-08, paused at Josh's request 00:17 UTC):
   ~300 MB/s, streaming NewReader ~150 to 360-550 MB/s on 5 MB of Go
   source (libzstd ~1100 MB/s). Pull-based reader, pooled history, wild
   copies, FSE tables with base values folded in.
-- RESUME HERE: Brotli block splitting for q10-11. Nothing written yet.
-  Gap today (q11, ours vs reference): text 4.7%, JS 2.3%, JSON 1.7%,
-  binary 6.8%. Plan, ported from the reference encoder (metablock.c,
-  block_splitter_inc.h, cluster_inc.h, bit_cost_inc.h,
-  brotli_bit_stream.c BrotliStoreMetaBlock):
-  1. NPOSTFIX/NDIRECT search (BrotliBuildMetaBlock loop with
-     ComputeDistanceCost; PrefixEncodeCopyDistance generalises
-     distSymbol). Decoder already supports both.
-  2. SplitByteVector for literals, command codes and explicit distance
-     codes (only commands that code a distance): InitialEntropyCodes,
-     RefineEntropyCodes (seed 7, *=16807), FindBlocks DP (switch costs
-     28.1/13.5/14.6, strides 70/40/40, 544/530/544 symbols per
-     histogram, max 100/50/50 histograms, 10 iterations at q>=10,
-     prologue scaling for the first 2000 symbols), ClusterBlocks
-     (batches of 64, HistogramCombine, final combine to 256 types,
-     remap; first block must be type 0).
-  3. Literal histograms per (type, 64 contexts) and distance histograms
-     per (type, 4 copy-length contexts), each clustered to <=256 with
-     BrotliClusterHistograms; PopulationCost as in bit_cost_inc.h.
-  4. Store: per category NBLTYPES, type-code tree (n+2 symbols, codes
-     0 = second last, 1 = last+1, else type+2), block-length tree (26
-     symbols, blockLenOffset/Extra already in brotli.go), first block
-     length; then per-symbol block switches. Context modes per literal
-     type, two context maps (writeContextMap already general).
-  5. Larger meta-blocks at q>=10 (reference goes to 1<<lgwin, capped by
-     literals/commands at size/8); try 1-2 MiB.
-  Verify with the Python brotli decoder, FuzzEncodeRoundTrip and size
-  checks against the reference CLI.
+- DONE: Brotli q10-11 block splitting (compress/brotli/enc_split.go,
+  ported from the reference encoder's block_splitter, cluster, bit_cost
+  and metablock code): literal/command/distance block types, literal
+  context maps per block type and distance context maps clustered to at
+  most 256 codes, NPOSTFIX/NDIRECT chosen by cost, 1 MiB meta-blocks.
+  The parser also improved: short matches (length 2-3) from a scan of
+  the last 16/64 bytes, all 16 distance-cache codes, second-pass literal
+  costs from the literals the first pass left, 2 passes at q10 and 3 at
+  q11. Sizes (q11 ours / reference): 1 MB text 176733/174872, JS
+  71373/70598, JSON 43494/44213, 1 MB binary 401205/396015, 5 MB Go
+  source 718901/706053. q10 is smaller than the reference q10 on all of
+  them. Speed: q11 about 0.45 MB/s (reference 0.5), q10 about 0.6 MB/s
+  (reference 1.3). Remaining gap ideas: the reference's multi-start
+  zopfli queue (several insert lengths per position), all dictionary
+  match lengths per position, histogram RLE optimisation before
+  building codes.
 - Not started: ZIP PPMd (method 98, PPMd var.I / Ppmd8) for archive/zipx;
   sources are ip7z/7zip C/Ppmd8.c, Ppmd8Dec.c, Ppmd8Enc.c; test with
   `7z a -tzip -mm=PPMd`.

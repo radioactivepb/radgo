@@ -78,3 +78,59 @@ func TestEncodeDump(t *testing.T) {
 		os.WriteFile(dir+"/"+name+".stream.br", buf.Bytes(), 0o644)
 	}
 }
+
+// mixedInput alternates text, binary records and noise so quality 10 and
+// 11 use several block types, context maps and distance parameters.
+func mixedInput(seed int64, n int) []byte {
+	rng := rand.New(rand.NewSource(seed))
+	text, _ := os.ReadFile("../../README.md")
+	var b []byte
+	for len(b) < n {
+		switch rng.Intn(4) {
+		case 0:
+			o := rng.Intn(len(text) - 4000)
+			b = append(b, text[o:o+500+rng.Intn(3000)]...)
+		case 1:
+			// fixed-size records: long distances that are multiples of 16
+			for k := 0; k < 200; k++ {
+				var r [16]byte
+				r[0] = byte(k)
+				r[4] = byte(rng.Intn(3))
+				r[8] = 0xff
+				b = append(b, r[:]...)
+			}
+		case 2:
+			for k := 0; k < 1000; k++ {
+				b = append(b, byte(rng.Intn(256)))
+			}
+		default:
+			for k := 0; k < 2000; k++ {
+				b = append(b, "ACGT"[rng.Intn(4)])
+			}
+		}
+	}
+	return b[:n]
+}
+
+func TestEncodeSplitRoundTrip(t *testing.T) {
+	for seed := int64(1); seed <= 2; seed++ {
+		in := mixedInput(seed, 200000+int(seed)*50000)
+		for _, q := range []int{10, 11} {
+			for _, lg := range []int{0, 16} {
+				c, err := Encode(in, &WriterOptions{Quality: q, LGWin: lg})
+				if err != nil {
+					t.Fatal(err)
+				}
+				out, err := Decode(c)
+				if err != nil || !bytes.Equal(out, in) {
+					t.Fatalf("seed %d q%d lgwin %d: %v", seed, q, lg, err)
+				}
+				if dir := os.Getenv("BROTLI_DUMP"); dir != "" && lg == 0 {
+					name := dir + "/mixed" + string(rune('0'+seed))
+					os.WriteFile(name+".raw", in, 0o644)
+					os.WriteFile(name+".q"+string(rune('a'+q))+".br", c, 0o644)
+				}
+			}
+		}
+	}
+}

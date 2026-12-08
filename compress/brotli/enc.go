@@ -230,9 +230,10 @@ type encoder struct {
 	bt   *btMatcher // quality 10 and 11
 	cmds []command
 
-	mOff  []int32
-	mAll  []optMatch
-	nodes []zNode
+	mOff    []int32
+	mAll    []optMatch
+	nodes   []zNode
+	dmCache []dictMatch
 
 	// scratch for meta-block coding
 	litCount  [][256]uint32
@@ -251,6 +252,7 @@ type cmdSym struct {
 	dcode               uint8 // 0xff: none
 	dExtra              uint32
 	dBits               uint8
+	dval                uint32 // distance code before prefix coding: 0-15 short codes, else distance+15
 }
 
 func (e *encoder) init(q int, lgwin uint) {
@@ -262,6 +264,7 @@ func (e *encoder) init(q int, lgwin uint) {
 	}
 	if q >= 10 {
 		e.bt = newBT(lgwin, 64<<(q-10), 325)
+		e.mbSize = 1 << 20
 	} else {
 		e.m = newHashChain(q, lgwin)
 	}
@@ -458,9 +461,9 @@ const (
 	modeSigned
 )
 
-func (e *encoder) writeCompressed(b *bitWriter, start, end int, last bool) {
-	h := e.hist
-	// symbols
+// buildSyms turns e.cmds into coded symbols (NPOSTFIX = NDIRECT = 0) and
+// counts commands and distances.
+func (e *encoder) buildSyms() {
 	ring := e.dist
 	e.syms = e.syms[:0]
 	clear(e.cmdCount[:])
@@ -481,6 +484,10 @@ func (e *encoder) writeCompressed(b *bitWriter, start, end int, last bool) {
 		implicit := false
 		if c.copy > 0 {
 			code, ex, nb := distSymbol(c.dist, &ring, !c.dict)
+			s.dval = uint32(code)
+			if code >= 16 {
+				s.dval = uint32(c.dist + 15)
+			}
 			if code == 0 {
 				implicit = true
 			} else {
@@ -504,6 +511,15 @@ func (e *encoder) writeCompressed(b *bitWriter, start, end int, last bool) {
 		e.syms = append(e.syms, s)
 	}
 	e.dist = ring
+}
+
+func (e *encoder) writeCompressed(b *bitWriter, start, end int, last bool) {
+	h := e.hist
+	e.buildSyms()
+	if e.q >= 10 {
+		e.writeSplit(b, start, end, last)
+		return
+	}
 
 	// literal contexts
 	mode := modeUTF8

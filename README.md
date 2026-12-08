@@ -40,7 +40,7 @@ ZIP (with ZIP64) and tar; use those. These packages cover what it lacks.
 
 | Package | What it does |
 |---|---|
-| `compress/brotli` | Brotli (RFC 7932), both ways. Encoder qualities 1-11: context modelling and the static dictionary from 5, a zopfli-style optimal parse at 10-11. `Flush` for streaming responses. |
+| `compress/brotli` | Brotli (RFC 7932), both ways. Encoder qualities 1-11: context modelling and the static dictionary from 5, a zopfli-style optimal parse with block splitting and clustered context maps at 10-11. `Flush` for streaming responses. |
 | `compress/zstd` | Zstandard (RFC 8878), both ways. Encoder levels 1-22 (libzstd's fast to btopt strategies, price-based optimal parse from 16), dictionaries (formatted and raw, `BuildDict` trains one from samples), dictionary-compressed HTTP (`dcz`, RFC 9842) helpers, and the seekable format (`NewSeekableWriter`, `NewSeekableReader`). |
 | `compress/lz4` | LZ4 block and frame formats, both ways. Fast and LZ4HC-style (levels 2-12) encoders; frames with linked or independent blocks, checksums, skippable and legacy frames. |
 | `compress/snappy` | Snappy block format (Parquet, LevelDB) and the `sNaPpY` framing format, both ways. |
@@ -627,8 +627,9 @@ package stops and returns an error instead.
 - `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
   dynamic table. `net/ssh` is a client only and has no port forwarding.
 - `compress/deflate64` is a decoder only.
-- Brotli quality 10-11 output is 2-4% larger than the reference encoder's
-  (no block splitting). Shared Brotli dictionaries (`dcb`) are not
+- Brotli quality 11 output is within about 2% of the reference encoder's
+  (smaller on some inputs); quality 10 is smaller than the reference's
+  quality 10. Both are about half the reference's speed. Shared Brotli dictionaries (`dcb`) are not
   supported; `dcz` (zstd) is.
 - zstd level 19 output is about 1.5% larger than libzstd's. The zstd
   decoder runs at about 300 MB/s one-shot and 360-550 MB/s streaming on

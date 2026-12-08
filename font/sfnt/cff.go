@@ -15,6 +15,8 @@ type cffFont struct {
 	fdFormat    uint8
 	numGlyphs   int
 	scale       float32 // FontMatrix scale to font units; 0 means 1
+	cid         bool    // CID-keyed
+	charset     data    // CID fonts: glyph to CID map
 }
 
 // cffIndex is a CFF INDEX structure.
@@ -225,6 +227,10 @@ func parseCFF(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
 		return x, err
 	}
 	if _, cid := top[1230]; cid {
+		c.cid = true
+		if co, ok := top.int(15, 0); ok && co > 2 {
+			c.charset = d.from(co)
+		}
 		fdaOff, ok1 := top.int(1236, 0)
 		fdsOff, ok2 := top.int(1237, 0)
 		if !ok1 || !ok2 {
@@ -254,6 +260,37 @@ func parseCFF(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// cidOf maps a glyph of a CID-keyed font to its CID through the charset
+// (identity when there is none).
+func (c *cffFont) cidOf(g int) int {
+	if g == 0 || c.charset == nil {
+		return g
+	}
+	cs := c.charset
+	switch cs.u8(0) {
+	case 0:
+		return int(cs.u16(1 + 2*(g-1)))
+	case 1, 2:
+		w := 1
+		if cs.u8(0) == 2 {
+			w = 2
+		}
+		gid := 1
+		for p := 1; p+2+w <= len(cs); p += 2 + w {
+			first := int(cs.u16(p))
+			left := int(cs.u8(p + 2))
+			if w == 2 {
+				left = int(cs.u16(p + 2))
+			}
+			if g <= gid+left {
+				return first + g - gid
+			}
+			gid += left + 1
+		}
+	}
+	return g
 }
 
 // localSubrs returns the local subroutines for glyph g.

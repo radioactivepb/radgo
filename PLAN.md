@@ -694,14 +694,16 @@ dbus.Dial/DialSystem/DialAddr, which connect to local sockets.
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
 
-## Reviewer notes: MentorSoft sys packages (2026-12-08 4:56 PM CST)
+## Reviewer notes: MentorSoft sys packages (2026-12-08 4:56 PM CST, updated 5:20 PM CST)
 
-Branch `rv/mentorsoft-sys` (from main at 995dca6; not merged). Scope:
+Branch `rv/mentorsoft-sys` (from main at 995dca6; not merged). An
+independent review returned "merge after fixes"; those fixes are the
+last four commits in the table (5:20 PM CST). Scope:
 sys/serial, sys/win32, sys/portal, which MentorSoft depends on (see
 "Package usage"). sys/dbus and encoding/desktopentry were read only, not
 edited (a separate reviewer is merging dbus fixes). Checks run: gofmt;
 go vet ./sys/... ./app/... for linux/amd64, linux/386, linux/arm64,
-darwin/arm64, windows/amd64, windows/386; `go test -race` on serial,
+darwin/arm64, darwin/amd64, windows/amd64, windows/386; `go test -race` on serial,
 win32, portal and their in-repo users (assoc, hotkey, notify, power,
 netmon, autostart); GOARCH=386 tests of the three. Windows-only code was
 checked by cross-compiled vet and the compiler's escape analysis
@@ -721,6 +723,9 @@ checked by cross-compiled vet and the compiler's escape analysis
 | Low | b179f11 | sys/serial (Unix): SetDTR, ModemStatus, Drain, SetOptions, Break etc. after Close returned "use of closed file", not os.ErrClosed. |
 | Low | 20c0247 | sys/serial (Unix): a device the poller refuses would give Reads that fail at once with EAGAIN and no timeouts; Open now returns ErrUnsupported. Matters for macOS (kqueue on ttys unverified). |
 | Low | 27ae673 | sys/win32: ImmCompositionString indexed an empty buffer on a 1-byte size and ignored the second call's count; BrowseForFolder initialised COM on whatever thread it was on and never balanced it. **Needs a real Windows run.** |
+| Low-Med | 515a6ea | sys/serial (Windows): Drain had no limit; it now returns an error matching the new `ErrDrainStalled` once the output queue has not shrunk for 1 s (poll every 5 ms; Close ends it within one poll). An abort with the port still open, and ERROR_DEVICE_NOT_CONNECTED / ERROR_GEN_FAILURE / ERROR_BAD_COMMAND (what USB serial drivers report after removal), now match the new `ErrPortLost` (Errno wrapped too); a Close-caused abort is still os.ErrClosed. Read and Drain docs say what each platform returns when the adapter goes away. Stall rule tested on Linux (TestDrainWatch). **Needs a real Windows run.** |
+| Low | 056ca21 | sys/serial (Windows): rbuf/wbuf, which exist only to force the overlapped buffers onto the heap, carry a DO NOT REMOVE comment naming the bug; runtime.KeepAlive after each wait; TestEscapeAnchors (portable, source-anchored) fails if the stores, the KeepAlive calls or call()'s uintptrescapes go. KeepAlive alone would not move a buffer off the stack. |
+| Low | 1b4ad89 | sys/portal: TestInhibitClose covers release() and the ctx-ends-mid-call Close in Inhibit. |
 | Doc | 06ba308 | Doc comments on DLLError.Error/Unwrap, DialogError.Error, portal.ErrClosed. |
 
 **Windows Close change 8ee33c1, reviewed statically.** Correct as far as
@@ -735,19 +740,30 @@ that does not cancel reads holds Close until the read timeout (500 ms
 with no timeout set, else the timeout); a Drain could not be cancelled
 before 5e6a3b6.
 
-**For Josh's Windows run (MentorSoft against this branch, drive at 4800
-7E1):** open, read replies, write, Drain, SetDTR/SetRTS, ModemStatus;
-Close while a Read is blocked (must return within ~20 ms with an error
-matching os.ErrClosed); ResetOutputBuffer during a long Write (the Write
-must not report os.ErrClosed); unplug the adapter mid-read; a window, a
-file dialog, BrowseForFolder, the clipboard, IME composition (radui-go's
-Windows backend exercises Proc.Call everywhere). Test binaries:
-`GOOS=windows GOARCH=amd64 go test -c ./sys/win32` and `./sys/serial`
-build (the serial tests are Linux-only; the win32 ones run).
+**Josh: Windows run for rv/mentorsoft-sys** (MentorSoft built against
+this branch, drive connected; test binaries:
+`GOOS=windows GOARCH=amd64 go test -c ./sys/win32` and `./sys/serial`,
+386 too; the serial tests are Linux-only except TestEscapeAnchors and
+TestDrainWatch):
+
+1. Connect and leave live monitoring running 10 minutes: no garbled values, errors or crash.
+2. Write a parameter, read it back, then save and load a parameter set.
+3. With RTS set to "toggle" (RS-485 converter), repeat 1–2: replies arrive and nothing hangs.
+4. Run auto-find over two ports with the drive on the second: it is found and the first port is dropped.
+5. Disconnect while a read is waiting: the app responds within a second, no freeze.
+6. Unplug the USB adapter mid-monitoring: an error within a few seconds, no hang or CPU spin. Replug and reconnect.
+7. Start another serial program, change its port settings, close it, then connect with MentorSoft: works first time.
+8. Exercise the UI: open/resize windows, file open/save dialogs, folder picker, copy/paste, typing in fields, IME if available.
+9. Run win32.test.exe -test.v (GOOS=windows go test -c ./sys/win32): all pass.
+10. Leave MentorSoft idle and connected 1 hour, then use it: no crash.
 
 **Open (not fixed):**
-- sys/serial: Linux and macOS Close waits for a Drain in progress
-  (tcdrain is not interruptible; documented in the Drain doc). Parity
+- sys/serial: Linux and macOS Close waits for a Drain in progress, and
+  Drain has no limit there (tcdrain is not interruptible; documented in
+  the Drain doc). On Windows, which error a given USB driver returns on
+  removal is not verified: ErrPortLost covers the codes known from
+  usbser/FTDI/Prolific reports; others (such as ERROR_ACCESS_DENIED)
+  come through as the driver's error (checklist item 6). Parity
   errors read as NUL on Linux (INPCK without PARMRK) but pass the
   received byte on Windows (fErrorChar off); not documented as a
   difference yet. Ports sorts "COM10" before "COM3" (string order).

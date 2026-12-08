@@ -106,8 +106,9 @@ var (
 	// Read, Write and Drain on Windows when the driver ended an operation
 	// while the port was still open, as USB serial drivers do when the
 	// adapter is unplugged. The port is not usable again: Close it and
-	// Open it anew once the device is back. A Close of the port's own
-	// gives os.ErrClosed instead.
+	// Open it anew once the device is back. An operation ended by Close
+	// gives os.ErrClosed instead, and a Write cut short by
+	// ResetOutputBuffer gives neither.
 	ErrPortLost = errors.New("serial: port lost")
 	// ErrDrainStalled is returned by Drain on Windows when the driver's
 	// output queue has not shrunk for about a second, for example with
@@ -275,7 +276,10 @@ func (p *Port) Drain() error { return p.wrap(p.sys.drain()) }
 // ResetInputBuffer discards bytes received but not yet read.
 func (p *Port) ResetInputBuffer() error { return p.wrap(p.sys.flush(true, false)) }
 
-// ResetOutputBuffer discards bytes written but not yet transmitted.
+// ResetOutputBuffer discards bytes written but not yet transmitted. On
+// Windows a Write in progress on another goroutine then returns early with
+// the count it sent and an error that is neither ErrPortLost nor
+// os.ErrClosed: the port stays usable.
 func (p *Port) ResetOutputBuffer() error { return p.wrap(p.sys.flush(false, true)) }
 
 // SetDTR asserts (true) or clears (false) the DTR line.

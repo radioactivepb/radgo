@@ -117,6 +117,7 @@ type sysPort struct {
 
 	mu       sync.Mutex
 	closed   bool
+	purges   uint64 // ResetOutputBuffer calls so far, guarded by mu
 	ops      sync.WaitGroup
 	tmo      time.Duration
 	tmoSet   bool
@@ -403,11 +404,15 @@ func (s *sysPort) write(b []byte) (int, error) {
 			chunk = chunk[:1<<30]
 		}
 		var done uint32
+		purges := s.purgeCount()
 		err := syscall.WriteFile(s.h, chunk, &done, &s.wov)
 		n, err := s.wait(err, &s.wov)
 		runtime.KeepAlive(chunk) // the driver used chunk until wait returned
 		total += int(n)
 		if err != nil {
+			if errors.Is(err, ErrPortLost) && errors.Is(err, errorOperationAborted) && s.purgeCount() != purges {
+				err = errWritePurged // ResetOutputBuffer, not a lost port
+			}
 			return total, err
 		}
 		if n == 0 {
@@ -458,8 +463,24 @@ func (s *sysPort) flush(in, out bool) error {
 	}
 	if out {
 		f |= purgeTxClear | purgeTxAbort
+		// PURGE_TXABORT ends a Write in progress with
+		// ERROR_OPERATION_ABORTED; counting purges lets write tell that
+		// from an abort by a driver that lost the device.
+		s.mu.Lock()
+		s.purges++
+		s.mu.Unlock()
 	}
 	return call(procPurgeComm, uintptr(s.h), f)
+}
+
+// errWritePurged is what a Write returns when ResetOutputBuffer, on
+// another goroutine, discarded what it was sending. The port is fine.
+var errWritePurged = fmt.Errorf("serial: write cut short by ResetOutputBuffer: %w", errorOperationAborted)
+
+func (s *sysPort) purgeCount() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.purges
 }
 
 func (s *sysPort) setLine(l line, on bool) error {

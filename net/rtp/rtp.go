@@ -16,6 +16,13 @@
 //	for s := sb.Pop(); s != nil; s = sb.Pop() { decode(s.Data) }
 //
 // RTCP lives in net/rtcp and SRTP in net/srtp.
+//
+// # Status
+//
+// Experimental: one of the WebRTC building blocks, parked before the
+// stack was finished (there is no SCTP or peer connection yet), so the
+// API may change when it is. Not yet checked against another
+// implementation beyond one recorded Chrome packet.
 package rtp
 
 import (

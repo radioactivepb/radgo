@@ -9,6 +9,13 @@
 // The Responder shares UDP port 5353 with other mDNS software on the host
 // (SO_REUSEADDR/SO_REUSEPORT). Service discovery (DNS-SD) is not part of
 // this package yet.
+//
+// # Status
+//
+// Experimental: one of the WebRTC building blocks, parked before the
+// stack was finished (there is no SCTP or peer connection yet), so the
+// API may change when it is. Not yet checked against another mDNS
+// implementation (Avahi, Bonjour).
 package mdns
 
 import (

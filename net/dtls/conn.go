@@ -28,6 +28,13 @@
 // ChaCha20-Poly1305 cipher suites; ECDSA, Ed25519 and RSA (PKCS #1 v1.5
 // and PSS) certificates. Not supported: session resumption, renegotiation
 // (refused), PSK suites, CBC suites, DTLS 1.0 and DTLS 1.3.
+//
+// # Status
+//
+// Experimental: one of the WebRTC building blocks, parked before the
+// stack was finished (there is no SCTP or peer connection yet), so the
+// API may change when it is. Checked against Pion DTLS and OpenSSL, and
+// reviewed closely.
 package dtls
 
 import (

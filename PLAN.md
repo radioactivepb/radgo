@@ -523,6 +523,53 @@ dbus.Dial/DialSystem/DialAddr, which connect to local sockets.
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
 
+## Reviewer audit for v0.1: reference checks (2026-12-08 7:50 AM CST)
+
+Rule (API.md "Stability"): a package is stable when it was checked
+against a reference; incomplete or unchecked ones are experimental.
+Every package was mapped to its check from the README "Testing" table
+and its tests (reference tools run from tests, RFC vectors, conformance
+files, recorded goldens).
+
+Experimental (Status section in the package doc, marked in README):
+- image/svg: 1,001 of 1,815 resvg tests; no filters or text.
+- script/js/ast: tree only, no parser or engine.
+- auth/oauth2, auth/oidc: fake providers only (marked by their owner).
+- net/stun, turn, ice, dtls, srtp, rtcp, rtp, mdns: WebRTC building
+  blocks parked without SCTP or a peer connection. Six are checked
+  (RFC vectors, Pion); rtp and mdns are not. They were missing from
+  the README; a section lists them now.
+- radui-go: platform/darwin and the macOS side of window (ran on a Mac
+  once; later changes only compiled; no VoiceOver).
+
+Stable, checked by the reviewer in this audit: net/ssh, net/sftp
+(asyncssh), net/quic, net/http3 (aioquic, with loss), image/qr
+(zxing-cpp, python-qrcode), image/sixel (ImageMagick: five images,
+pixels equal within 1), text/regex after c70330f and 714058d (60,000
+random cases equal to V8), doc/odf (pandoc corpus in its tests, fuzzed,
+repeat-count bomb refused), doc/docx and doc/xlsx fixes.
+
+Stable on existing evidence: everything in the README "Testing" table,
+and these without a row there, whose tests name their reference:
+auth/jose, jwt, webauthn; crypto/*; encoding/cbor; compress/bsdiff;
+app/update, app/pack, archive/squashfs (reference tools run from the
+tests); doc/pdf, markdown, epub; intl/*; unicode/*; net/cookiejar,
+httpcache, doh, dnsmsg, hpack, qpack, altsvc, ntlm, punycode, dataurl;
+image/gfx (cairo goldens), colorspace, anim (through apng, gif, webp).
+Small utilities with unit tests only, where no outside reference
+applies: text/atom, net/bloburl, sys/memfd, media, font/sysfont,
+highlight themes and grammars data, hyphen patterns data.
+README gap for the docs pass: add "Testing" rows for the packages named
+in this paragraph.
+
+image/svg after e18c308, verified: the <use> chain now takes 1.7 s (was
+47 s), the nested mask file renders (was unbounded), patterns and clip
+paths are fine. Still open there: thousands of nested groups with
+opacity take a full-size layer each and exhaust memory at 2000x2000
+(a 30 KB file); a mask and pattern chain that refer to each other takes
+10 s. Sent to the web thread. Not a release blocker while the package
+is experimental.
+
 ## Reviewer notes: milestone finished (2026-12-08 7:40 AM CST)
 
 Finishes the review paused below; reviewed through ffdc2fd.

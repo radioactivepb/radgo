@@ -11,6 +11,12 @@
 //
 // Only UDP relaying is supported (REQUESTED-TRANSPORT UDP), which is what
 // WebRTC uses; TCP allocations (RFC 6062) are not.
+//
+// # Status
+//
+// Experimental: one of the WebRTC building blocks, parked before the
+// stack was finished (there is no SCTP or peer connection yet), so the
+// API may change when it is. Checked against a Pion TURN server.
 package turn
 
 import (

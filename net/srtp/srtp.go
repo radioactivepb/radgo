@@ -18,6 +18,13 @@
 // are safe for concurrent use. Master key identifiers (MKI) and key
 // derivation rates other than zero are not supported (WebRTC uses
 // neither).
+//
+// # Status
+//
+// Experimental: one of the WebRTC building blocks, parked before the
+// stack was finished (there is no SCTP or peer connection yet), so the
+// API may change when it is. Checked against the RFC 3711 vectors and
+// Pion SRTP, and reviewed closely.
 package srtp
 
 import (

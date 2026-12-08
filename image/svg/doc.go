@@ -26,7 +26,9 @@
 // Experimental: the renderer passes 1,001 of the 1,815 resvg tests.
 // Structure, shapes, paths, gradients, patterns, clipping, masks,
 // markers and images are in; filters and text are not (see
-// Conformance), and the API may still change.
+// Conformance), and the API may still change. Known problem: every
+// nested group with opacity takes a full-size layer, so a file with
+// thousands of them nested can exhaust memory.
 //
 // # Conformance
 //

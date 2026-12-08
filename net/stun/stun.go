@@ -7,6 +7,12 @@
 //
 // Messages are built with a Builder and parsed with Parse. Parsed messages
 // keep a reference to their input; Clone copies it.
+//
+// # Status
+//
+// Experimental: one of the WebRTC building blocks, parked before the
+// stack was finished (there is no SCTP or peer connection yet), so the
+// API may change when it is. Checked against the RFC 5769 vectors.
 package stun
 
 import (

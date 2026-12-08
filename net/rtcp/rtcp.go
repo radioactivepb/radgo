@@ -19,6 +19,12 @@
 //		}
 //	}
 //	b, err = rtcp.Marshal(&rtcp.ReceiverReport{SSRC: me, Reports: reports})
+//
+// # Status
+//
+// Experimental: one of the WebRTC building blocks, parked before the
+// stack was finished (there is no SCTP or peer connection yet), so the
+// API may change when it is. Checked against Pion RTCP.
 package rtcp
 
 import (

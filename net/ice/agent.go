@@ -17,6 +17,12 @@
 // The agent uses one component (as WebRTC does with rtcp-mux and BUNDLE)
 // and regular nomination. TCP candidates (RFC 6544) are not gathered or
 // paired.
+//
+// # Status
+//
+// Experimental: one of the WebRTC building blocks, parked before the
+// stack was finished (there is no SCTP or peer connection yet), so the
+// API may change when it is. Checked against a Pion ICE agent.
 package ice
 
 import (

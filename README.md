@@ -125,6 +125,23 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
 
+### net: WebRTC building blocks (experimental)
+
+These were parked before the stack was finished: there is no SCTP or
+peer connection yet, so they are **experimental** and their APIs may
+change.
+
+| Package | What it does | Checked against |
+|---|---|---|
+| `net/stun` | STUN messages and client (RFC 8489). | RFC 5769 vectors |
+| `net/turn` | TURN client (RFC 8656). | A Pion TURN server |
+| `net/ice` | ICE agent (RFC 8445). | A Pion ICE agent |
+| `net/dtls` | DTLS 1.2 for WebRTC. | Pion DTLS and OpenSSL; close review |
+| `net/srtp` | SRTP and SRTCP (RFC 3711, AEAD modes). | RFC 3711 vectors, Pion SRTP; close review |
+| `net/rtcp` | RTCP packets, NACK/RTX helpers, TWCC feedback, bandwidth estimation. | Pion RTCP |
+| `net/rtp` | RTP packets, payload formats, sample builder, jitter buffer. | Not yet checked against another implementation |
+| `net/mdns` | The address part of Multicast DNS: a responder and `Resolve`. | Not yet checked against another implementation |
+
 ### web
 
 Parsers and helpers for the web platform's own formats, for browsers,

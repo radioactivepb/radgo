@@ -264,3 +264,66 @@ func BenchmarkSplitPair(b *testing.B) {
 		r.splitPair(sc, f)
 	}
 }
+
+// refPlace is the v0.3.1 place.
+func refPlace(c *framed, t *template, em, x, base float64) float64 {
+	ox := x - t.minX*em
+	tx0, ty0 := ox+t.minX*em, base+t.minY*em
+	tx1, ty1 := ox+t.maxX*em, base+t.maxY*em
+	px := em / 28
+	b0 := newBitmap(math.Min(c.x0, tx0)-px, math.Min(c.y0, ty0)-px, math.Max(c.x1, tx1)+px, math.Max(c.y1, ty1)+px, px)
+	b1 := *b0
+	b1.bits = make([]bool, len(b0.bits))
+	b0.refFill(c.rings, true)
+	rings := make([][]drawing.Point, len(t.rings))
+	for i, rg := range t.rings {
+		q := make([]drawing.Point, len(rg))
+		for k, p := range rg {
+			q[k] = drawing.Point{X: ox + p.X*em, Y: base + p.Y*em}
+		}
+		rings[i] = q
+	}
+	b1.refFill(rings, false)
+	return refTolerantScore(b0, &b1)
+}
+
+func TestPlaceMatchesReference(t *testing.T) {
+	rz, err := New(&Options{NoSystemFonts: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := rz.faces[0]
+	rnd := rand.New(rand.NewSource(11))
+	for iter := 0; iter < 60; iter++ {
+		em := 2 + rnd.Float64()*10
+		g := f.glyphs[rnd.Intn(len(f.glyphs))]
+		var rings [][]drawing.Point
+		for _, rg := range g.rings {
+			q := make([]drawing.Point, len(rg))
+			for k, p := range rg {
+				q[k] = drawing.Point{X: 3 + p.X*em + rnd.Float64()*0.03*em, Y: 1 + p.Y*em + rnd.Float64()*0.03*em}
+			}
+			rings = append(rings, q)
+		}
+		c := &framed{x0: math.Inf(1), y0: math.Inf(1), x1: math.Inf(-1), y1: math.Inf(-1), rings: rings}
+		for _, rg := range rings {
+			for _, p := range rg {
+				c.x0, c.y0 = math.Min(c.x0, p.X), math.Min(c.y0, p.Y)
+				c.x1, c.y1 = math.Max(c.x1, p.X), math.Max(c.y1, p.Y)
+			}
+		}
+		// the pass-1 loop: every template, sized to the cluster, one cache
+		pc := &placeCache{c: c}
+		for _, tp := range f.glyphs {
+			if tp.h() < 0.3 {
+				continue
+			}
+			e := c.h() / tp.h()
+			base := c.y0 - tp.minY*e
+			got := placeAbove(c, tp, e, c.x0, base, math.Inf(-1), false, pc)
+			if want := refPlace(c, tp, e, c.x0, base); got != want {
+				t.Fatalf("iter %d %q: place = %v, reference %v", iter, tp.r, got, want)
+			}
+		}
+	}
+}

@@ -599,29 +599,70 @@ type match struct {
 // place scores template t at em size with its ink left edge at x and its
 // baseline at base against cluster c.
 func place(c *framed, t *template, em, x, base float64) float64 {
-	return placeAbove(c, t, em, x, base, math.Inf(-1), false)
+	return placeAbove(c, t, em, x, base, math.Inf(-1), false, nil)
 }
 
-// placeAbove is place with tolerantAbove's early exit.
-func placeAbove(c *framed, t *template, em, x, base, floor float64, strict bool) float64 {
+// placeCache serves the place calls of one cluster. The cluster's raster
+// depends only on the window, and templates of the same height share a
+// window, so each window's raster is kept; the template raster reuses one
+// buffer. It is not safe for concurrent use.
+type placeCache struct {
+	c       *framed
+	windows map[placeKey][]bool
+	buf     []bool
+	edges   []edge
+	fs      fillScratch
+}
+
+type placeKey struct {
+	x0, y0, px float64
+	w, h       int
+}
+
+// placeAbove is place with tolerantAbove's early exit. pc, if not nil,
+// must have been made for c.
+func placeAbove(c *framed, t *template, em, x, base, floor float64, strict bool, pc *placeCache) float64 {
+	if pc == nil {
+		pc = &placeCache{c: c}
+	}
 	ox := x - t.minX*em
 	tx0, ty0 := ox+t.minX*em, base+t.minY*em
 	tx1, ty1 := ox+t.maxX*em, base+t.maxY*em
 	px := em / 28
-	b0 := newBitmap(math.Min(c.x0, tx0)-px, math.Min(c.y0, ty0)-px, math.Max(c.x1, tx1)+px, math.Max(c.y1, ty1)+px, px)
-	b1 := *b0
-	b1.bits = make([]bool, len(b0.bits))
-	b0.fill(c.rings, true)
-	rings := make([][]drawing.Point, len(t.rings))
-	for i, rg := range t.rings {
-		q := make([]drawing.Point, len(rg))
-		for k, p := range rg {
-			q[k] = drawing.Point{X: ox + p.X*em, Y: base + p.Y*em}
+	b0 := windowBitmap(math.Min(c.x0, tx0)-px, math.Min(c.y0, ty0)-px, math.Max(c.x1, tx1)+px, math.Max(c.y1, ty1)+px, px)
+	key := placeKey{b0.x0, b0.y0, b0.px, b0.w, b0.h}
+	if bits, ok := pc.windows[key]; ok {
+		b0.bits = bits
+	} else {
+		b0.bits = make([]bool, b0.w*b0.h)
+		b0.fill(c.rings, true)
+		if pc.windows == nil {
+			pc.windows = map[placeKey][]bool{}
 		}
-		rings[i] = q
+		pc.windows[key] = b0.bits
 	}
-	b1.fill(rings, false)
-	return tolerantAbove(b0, &b1, floor, strict)
+	n := b0.w * b0.h
+	if cap(pc.buf) < n {
+		pc.buf = make([]bool, n)
+	}
+	b1 := b0
+	b1.bits = pc.buf[:n]
+	pc.edges = pc.edges[:0]
+	for _, rg := range t.rings {
+		m := len(rg)
+		for k := 0; k < m; k++ {
+			p, q := rg[k], rg[(k+1)%m]
+			pc.edges = appendEdge(pc.edges,
+				drawing.Point{X: ox + p.X*em, Y: base + p.Y*em},
+				drawing.Point{X: ox + q.X*em, Y: base + q.Y*em})
+		}
+	}
+	box := b1.fillEdges(pc.edges, &pc.fs, false)
+	s := tolerantAbove(&b0, &b1, floor, strict)
+	for j := box.j0; j <= box.j1; j++ {
+		clear(b1.bits[j*b1.w+box.i0 : j*b1.w+box.i1+1])
+	}
+	return s
 }
 
 // scorer compares many templates against one cluster at a fixed em size
@@ -902,6 +943,7 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 			continue
 		}
 		var best match
+		pc := &placeCache{c: c}
 		for fi, f := range r.faces {
 			for _, t := range f.glyphs {
 				if t.h() < 0.3 {
@@ -918,7 +960,7 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 				if best.score >= floor {
 					floor, strict = best.score, true
 				}
-				s := placeAbove(c, t, em, c.x0, c.y0-t.minY*em, floor, strict)
+				s := placeAbove(c, t, em, c.x0, c.y0-t.minY*em, floor, strict, pc)
 				if s > best.score {
 					best = match{t: t, f: r.faces[fi], score: s, em: em, base: c.y0 - t.minY*em}
 				}

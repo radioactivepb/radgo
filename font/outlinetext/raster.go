@@ -16,6 +16,13 @@ type bitmap struct {
 }
 
 func newBitmap(x0, y0, x1, y1, px float64) *bitmap {
+	b := windowBitmap(x0, y0, x1, y1, px)
+	b.bits = make([]bool, b.w*b.h)
+	return &b
+}
+
+// windowBitmap is newBitmap's geometry without the pixels.
+func windowBitmap(x0, y0, x1, y1, px float64) bitmap {
 	w := int(math.Ceil((x1-x0)/px)) + 1
 	h := int(math.Ceil((y1-y0)/px)) + 1
 	if w > 512 {
@@ -24,7 +31,7 @@ func newBitmap(x0, y0, x1, y1, px float64) *bitmap {
 	if h > 512 {
 		h = 512
 	}
-	return &bitmap{w: w, h: h, x0: x0, y0: y0, px: px, bits: make([]bool, w*h)}
+	return bitmap{w: w, h: h, x0: x0, y0: y0, px: px}
 }
 
 // fill rasterises closed polygons (each a ring of points). With evenOdd false

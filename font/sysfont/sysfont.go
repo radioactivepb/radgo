@@ -81,9 +81,10 @@ func dirsFor(goos string, getenv func(string) string) []string {
 // follows symbolic links to files and directories (a directory reached
 // twice, as through a link loop, is read once, and a file reached through
 // several links is listed once). It reads files with a font extension
-// except FIFOs, devices and sockets, which are skipped, not opened; on
-// Windows it follows junctions and reads reparse-point files such as
-// OneDrive placeholders.
+// except FIFOs, devices and sockets, which are skipped, not opened (on
+// Unix files are opened non-blocking and checked again, so a FIFO swapped
+// in during the scan cannot block it); on Windows it follows junctions
+// and reads reparse-point files such as OneDrive placeholders.
 // Unreadable files and directories are skipped.
 func Scan(dirs ...string) []Font {
 	if len(dirs) == 0 {
@@ -178,7 +179,7 @@ func isFontFile(p string) bool {
 
 // readFile returns every font in the file at path.
 func readFile(path string) []Font {
-	f, err := os.Open(path)
+	f, err := openFont(path)
 	if err != nil {
 		return nil
 	}

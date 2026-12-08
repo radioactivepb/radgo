@@ -76,3 +76,26 @@ func TestScanLinks(t *testing.T) {
 		t.Errorf("through a linked root: %d fonts, want 2", len(fonts))
 	}
 }
+
+// A FIFO can replace a font between the walk's check of its mode and the
+// open. Opening it must not wait for a writer.
+func TestReadFileFIFO(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "swapped.ttf")
+	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan []Font, 1)
+	go func() { done <- readFile(fifo) }()
+	select {
+	case fonts := <-done:
+		if len(fonts) != 0 {
+			t.Errorf("read %d fonts from a FIFO", len(fonts))
+		}
+	case <-time.After(5 * time.Second):
+		// Unblock the open so the test binary can exit.
+		if w, err := os.OpenFile(fifo, os.O_WRONLY, 0); err == nil {
+			w.Close()
+		}
+		t.Fatal("readFile blocks on a FIFO")
+	}
+}

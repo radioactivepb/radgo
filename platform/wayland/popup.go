@@ -42,6 +42,7 @@ const (
 // or repositioned, so the positioner may be destroyed right after.
 type Positioner struct{ Proxy }
 
+// Dispatch decodes event op for the Positioner (Object).
 func (p *Positioner) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the positioner.
@@ -111,6 +112,7 @@ type Popup struct {
 	OnRepositioned func(token uint32)
 }
 
+// Dispatch decodes event op for the Popup (Object).
 func (p *Popup) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:

@@ -202,6 +202,7 @@ func (t *Tree[N]) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 	p.DrawLayout(lay, r.X+x, r.Y+(r.H-lay.Height)/2, col)
 }
 
+// Event handles an input event for the Tree and reports whether it used it (Widget).
 func (t *Tree[N]) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:

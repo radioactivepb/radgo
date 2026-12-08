@@ -387,6 +387,7 @@ type ProtocolError struct {
 	Message  string
 }
 
+// Error describes the protocol error the compositor reported.
 func (e *ProtocolError) Error() string {
 	return fmt.Sprintf("wayland: protocol error on object %d, code %d: %s", e.ObjectID, e.Code, e.Message)
 }

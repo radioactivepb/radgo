@@ -81,6 +81,7 @@ type PointerEvent struct {
 // PointerKind distinguishes pointer events.
 type PointerKind uint8
 
+// PointerKind values.
 const (
 	PointerMove PointerKind = iota
 	PointerEnter
@@ -103,6 +104,7 @@ type ButtonEvent struct {
 // Button is a mouse button.
 type Button uint8
 
+// Button values.
 const (
 	ButtonLeft Button = iota + 1
 	ButtonRight
@@ -148,6 +150,7 @@ type DropEvent struct {
 // DragAction says what happened to data dragged out of the app.
 type DragAction uint8
 
+// DragAction values.
 const (
 	DragNone DragAction = iota // cancelled or refused
 	DragCopy
@@ -186,23 +189,49 @@ type TextInputSpec struct {
 	Password       bool // input methods should not learn or predict
 }
 
-func (e IMEEvent) Target() *Window     { return e.Window }
-func (e DropEvent) Target() *Window    { return e.Window }
+// Target returns the window the event is for (Event).
+func (e IMEEvent) Target() *Window { return e.Window }
+
+// Target returns the window the event is for (Event).
+func (e DropEvent) Target() *Window { return e.Window }
+
+// Target returns the window the event is for (Event).
 func (e DragEndEvent) Target() *Window { return e.Window }
-func (e CloseEvent) Target() *Window   { return e.Window }
-func (e ResizeEvent) Target() *Window  { return e.Window }
-func (e ScaleEvent) Target() *Window   { return e.Window }
-func (e FocusEvent) Target() *Window   { return e.Window }
-func (e StateEvent) Target() *Window   { return e.Window }
-func (e KeyEvent) Target() *Window     { return e.Window }
-func (e TextEvent) Target() *Window    { return e.Window }
+
+// Target returns the window the event is for (Event).
+func (e CloseEvent) Target() *Window { return e.Window }
+
+// Target returns the window the event is for (Event).
+func (e ResizeEvent) Target() *Window { return e.Window }
+
+// Target returns the window the event is for (Event).
+func (e ScaleEvent) Target() *Window { return e.Window }
+
+// Target returns the window the event is for (Event).
+func (e FocusEvent) Target() *Window { return e.Window }
+
+// Target returns the window the event is for (Event).
+func (e StateEvent) Target() *Window { return e.Window }
+
+// Target returns the window the event is for (Event).
+func (e KeyEvent) Target() *Window { return e.Window }
+
+// Target returns the window the event is for (Event).
+func (e TextEvent) Target() *Window { return e.Window }
+
+// Target returns the window the event is for (Event).
 func (e PointerEvent) Target() *Window { return e.Window }
-func (e ButtonEvent) Target() *Window  { return e.Window }
-func (e ScrollEvent) Target() *Window  { return e.Window }
+
+// Target returns the window the event is for (Event).
+func (e ButtonEvent) Target() *Window { return e.Window }
+
+// Target returns the window the event is for (Event).
+func (e ScrollEvent) Target() *Window { return e.Window }
 
 // Mods is a set of modifier keys.
 type Mods uint8
 
+// Mods values.
 const (
 	ModShift Mods = 1 << iota
 	ModCtrl
@@ -218,6 +247,7 @@ func (m Mods) Has(m2 Mods) bool { return m&m2 == m2 }
 // Cursor is a standard pointer shape.
 type Cursor uint8
 
+// Cursor values.
 const (
 	CursorDefault Cursor = iota
 	CursorText

@@ -63,6 +63,7 @@ func (s *Slider) change(v float64) {
 
 const knobR = 8
 
+// Measure returns the size the Slider wants within c (Widget).
 func (s *Slider) Measure(c Constraints) Size {
 	return c.Clamp(Size{max(c.MinW, 120), s.Theme().ControlHeight - 6})
 }
@@ -76,8 +77,10 @@ func (s *Slider) frac() float64 {
 
 func (s *Slider) knobX() float64 { return knobR + s.frac()*(s.rect.W-2*knobR) }
 
+// Overflows reports that the Slider draws outside its rectangle (Overflower).
 func (s *Slider) Overflows() bool { return true }
 
+// Paint draws the Slider (Widget).
 func (s *Slider) Paint(p *Painter) {
 	t := p.Theme
 	cy := s.rect.H / 2
@@ -108,6 +111,7 @@ func (s *Slider) valueAt(x float64) float64 {
 	return s.Min + clamp((x-knobR)/w, 0, 1)*(s.Max-s.Min)
 }
 
+// Event handles an input event for the Slider and reports whether it used it (Widget).
 func (s *Slider) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:
@@ -230,10 +234,12 @@ func (b *ProgressBar) animate() {
 	})
 }
 
+// Measure returns the size the ProgressBar wants within c (Widget).
 func (b *ProgressBar) Measure(c Constraints) Size {
 	return c.Clamp(Size{max(c.MinW, 120), 6})
 }
 
+// Paint draws the ProgressBar (Widget).
 func (b *ProgressBar) Paint(p *Painter) {
 	t := p.Theme
 	r := b.Bounds()
@@ -258,6 +264,7 @@ type Separator struct {
 // NewSeparator returns a horizontal separator.
 func NewSeparator() *Separator { return &Separator{} }
 
+// Measure returns the size the Separator wants within c (Widget).
 func (s *Separator) Measure(c Constraints) Size {
 	if s.Axis == Horizontal {
 		return c.Clamp(Size{0, 9})
@@ -265,6 +272,7 @@ func (s *Separator) Measure(c Constraints) Size {
 	return c.Clamp(Size{9, 0})
 }
 
+// Paint draws the Separator (Widget).
 func (s *Separator) Paint(p *Painter) {
 	t := p.Theme
 	if s.Axis == Horizontal {

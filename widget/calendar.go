@@ -297,6 +297,7 @@ func (c *Calendar) cellSize() float64 {
 	return max(th.ControlHeight+2, w+12)
 }
 
+// Measure returns the size the Calendar wants within c (Widget).
 func (c *Calendar) Measure(cs Constraints) Size {
 	th := c.Theme()
 	cell := c.cellSize()
@@ -308,6 +309,7 @@ func (c *Calendar) Measure(cs Constraints) Size {
 	return cs.Clamp(Size{cols * cell, head + cell*0.8 + 6*cell})
 }
 
+// Arrange places the Calendar's children in its bounds (Widget).
 func (c *Calendar) Arrange() {
 	th := c.Theme()
 	c.cell = c.cellSize()
@@ -381,6 +383,7 @@ func (c *Calendar) canShow(d int) bool {
 
 // --- painting ---
 
+// Overflows reports that the Calendar draws outside its rectangle (Overflower).
 func (c *Calendar) Overflows() bool { return true }
 
 func (c *Calendar) state(i int, day time.Time) DayState {
@@ -401,6 +404,7 @@ func (c *Calendar) state(i int, day time.Time) DayState {
 	return s
 }
 
+// Paint draws the Calendar (Widget).
 func (c *Calendar) Paint(p *Painter) {
 	th := p.Theme
 	n := c.localeData()
@@ -557,6 +561,7 @@ func (c *Calendar) step(months int) {
 	c.moveCursor(time.Date(t.Year(), t.Month(), min(d.Day(), last), 0, 0, 0, 0, c.location()))
 }
 
+// Event handles an input event for the Calendar and reports whether it used it (Widget).
 func (c *Calendar) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:

@@ -402,7 +402,32 @@ Polish (step 4, cloud thread):
 - [ ] Theme files: Tokens from TOML/JSON need gfx.Color text
   (un)marshalling; wait for the gfx move to radlib (image/gfx) and add
   it there.
-- [ ] API style guide and docs pass (with the reviewer), v0.1 tag.
+- [x] API style guide: API.md (same file in radlib-go), written from
+  what the best packages already do.
+- [x] radui sweep against API.md (2026-12-08): every exported
+  identifier has a doc comment (about 200 added: interface methods,
+  const groups, gfx.Point, pdfcanvas); capabilities the root checked
+  with anonymous interfaces are now named optional interfaces
+  (ChildOffsetter, Overflower, OverPainter, HitTester, Interceptor,
+  Cursorer; same method sets, nothing changes for implementers);
+  Examples for gfx, gfx/pdfcanvas, window and text; compose errors
+  carry the package prefix; read-only package values and the
+  Root/Theme/Window concurrency and zero-value rules are documented.
+- Open API notes (not cheap, or would break callers):
+  - `Label.FontSize` uses negative values as multiples of the body size
+    (a sentinel the guide avoids). Kept for compatibility; `Label.Role`
+    and the type scale are the way to size labels now.
+  - Exported package values that are really constants (`LightPalette`,
+    `DarkPalette`, `Inf`, `gfx.Identity`, `gfx.Transparent`,
+    `icon.All`) are mutable vars; documented as read-only. The gfx ones
+    move with gfx to radlib image/gfx.
+  - No Examples yet in a11y, platform/wayland, platform/darwin and
+    xkb/compose (low level, used through window and widget).
+  - Wayland bindings keep protocol request names (`Seat.GetPointer`);
+    API.md allows this.
+  - gfx/pdfcanvas ignores blend modes and backdrop filters (documented;
+    PDF has blend modes, so this could be added if wanted).
+- [ ] Docs pass with the reviewer, v0.1 tag.
 - [ ] GPU renderer behind `gfx.Canvas` (after the app).
 
 radlib-go plans to move gfx's rasterizer core into a radlib package

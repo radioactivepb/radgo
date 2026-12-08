@@ -117,8 +117,9 @@ type Layer struct {
 	focused bool        // it has the keyboard
 }
 
-// Root binds a widget tree to a window. It is not safe for concurrent
-// use: call it from the goroutine that polls the window.
+// Root binds a widget tree to a window. Make one with NewRoot; the zero
+// Root is not usable. It is not safe for concurrent use: call it from
+// the goroutine that polls the window (Post hands work to it).
 type Root struct {
 	// FollowSystem makes the root switch between the built-in light and
 	// dark palettes, and take the desktop's accent colour, as the
@@ -1078,7 +1079,7 @@ func paintTree(p *Painter, w Widget, clip gfx.Rect) {
 	for _, c := range b.children {
 		paintTree(p, c, local)
 	}
-	if po, ok := w.(interface{ PaintOver(*Painter) }); ok {
+	if po, ok := w.(OverPainter); ok {
 		p.Translate(-off.X, -off.Y)
 		po.PaintOver(p)
 	}
@@ -1088,7 +1089,7 @@ func paintTree(p *Painter, w Widget, clip gfx.Rect) {
 // overflows reports widgets that draw outside their rectangle (focus
 // rings, shadows) and must not be culled at its edge.
 func overflows(w Widget) bool {
-	o, ok := w.(interface{ Overflows() bool })
+	o, ok := w.(Overflower)
 	return ok && o.Overflows()
 }
 
@@ -1278,12 +1279,12 @@ func hitWidget(w Widget, p gfx.Point) Widget {
 	if b.hidden || !contains(b.rect, p) {
 		return nil
 	}
-	if h, ok := w.(interface{ HitTest(gfx.Point) bool }); ok {
+	if h, ok := w.(HitTester); ok {
 		if !h.HitTest(gfx.Point{X: p.X - b.rect.X, Y: p.Y - b.rect.Y}) {
 			return nil
 		}
 	}
-	if ic, ok := w.(interface{ Intercepts(gfx.Point) bool }); ok && ic.Intercepts(gfx.Point{X: p.X - b.rect.X, Y: p.Y - b.rect.Y}) {
+	if ic, ok := w.(Interceptor); ok && ic.Intercepts(gfx.Point{X: p.X - b.rect.X, Y: p.Y - b.rect.Y}) {
 		return w
 	}
 	off := childOffset(w)
@@ -1374,7 +1375,7 @@ func (r *Root) updateCursor() {
 		ch = chain(r.capture)
 	}
 	for i := len(ch) - 1; i >= 0; i-- {
-		if cw, ok := ch[i].(interface{ Cursor() window.Cursor }); ok && !ch[i].WidgetBase().Disabled() {
+		if cw, ok := ch[i].(Cursorer); ok && !ch[i].WidgetBase().Disabled() {
 			c = cw.Cursor()
 			break
 		}

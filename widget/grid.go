@@ -89,6 +89,7 @@ func (g *Grid) measureCells(w, h float64) []Widget {
 	return cells
 }
 
+// Measure returns the size the Grid wants within c (Widget).
 func (g *Grid) Measure(c Constraints) Size {
 	cg, rg := g.gaps()
 	inner := g.Padding.Shrink(gfx.Rect{W: c.MaxW, H: c.MaxH})
@@ -111,6 +112,7 @@ func (g *Grid) Measure(c Constraints) Size {
 	return c.Clamp(s)
 }
 
+// Arrange places the Grid's children in its bounds (Widget).
 func (g *Grid) Arrange() {
 	cg, rg := g.gaps()
 	inner := g.Padding.Shrink(g.Bounds())

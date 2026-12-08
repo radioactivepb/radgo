@@ -309,6 +309,7 @@ func (r *Root) HandleAccess(req a11y.Request) {
 
 // --- the widgets ---
 
+// Access describes the Label to assistive technology (Accessible).
 func (l *Label) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleLabel
 	switch {
@@ -322,6 +323,7 @@ func (l *Label) Access(c *AccessContext) {
 	c.Node.Name = l.text
 }
 
+// Access describes the Button to assistive technology (Accessible).
 func (b *Button) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleButton
 	c.Node.Name = b.text
@@ -331,6 +333,7 @@ func (b *Button) Access(c *AccessContext) {
 	}
 }
 
+// AccessRequest carries out an assistive technology request on part key of the Button (AccessRequester).
 func (b *Button) AccessRequest(key int, r a11y.Request) bool {
 	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !b.Disabled() {
 		if b.OnClick != nil {
@@ -341,6 +344,7 @@ func (b *Button) AccessRequest(key int, r a11y.Request) bool {
 	return false
 }
 
+// Access describes the Dropdown to assistive technology (Accessible).
 func (d *Dropdown) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleComboBox
 	c.Node.Name = d.label()
@@ -348,6 +352,7 @@ func (d *Dropdown) Access(c *AccessContext) {
 	c.Node.Actions = []a11y.Action{a11y.Click}
 }
 
+// AccessRequest carries out an assistive technology request on part key of the Dropdown (AccessRequester).
 func (d *Dropdown) AccessRequest(key int, r a11y.Request) bool {
 	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !d.Disabled() {
 		d.open()
@@ -386,6 +391,7 @@ func (t *toggle) AccessRequest(key int, r a11y.Request) bool {
 	return false
 }
 
+// Access describes the Slider to assistive technology (Accessible).
 func (s *Slider) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleSlider
 	c.Node.States |= a11y.Horizontal
@@ -393,6 +399,7 @@ func (s *Slider) Access(c *AccessContext) {
 	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
 }
 
+// AccessRequest carries out an assistive technology request on part key of the Slider (AccessRequester).
 func (s *Slider) AccessRequest(key int, r a11y.Request) bool {
 	if key != -1 || s.Disabled() {
 		return false
@@ -410,6 +417,7 @@ func (s *Slider) AccessRequest(key int, r a11y.Request) bool {
 	return true
 }
 
+// Access describes the ProgressBar to assistive technology (Accessible).
 func (b *ProgressBar) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleProgressBar
 	if b.value < 0 {
@@ -419,6 +427,7 @@ func (b *ProgressBar) Access(c *AccessContext) {
 	c.Node.Value = &a11y.Value{Min: 0, Max: 1, Step: 0.01, Now: b.value}
 }
 
+// Access describes the Separator to assistive technology (Accessible).
 func (s *Separator) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleSeparator
 	if s.Axis == Horizontal {
@@ -428,8 +437,10 @@ func (s *Separator) Access(c *AccessContext) {
 	}
 }
 
+// Access describes the ScrollView to assistive technology (Accessible).
 func (s *ScrollView) Access(c *AccessContext) { c.Node.Role = a11y.RoleScrollView }
 
+// Access describes the Image to assistive technology (Accessible).
 func (i *Image) Access(c *AccessContext) { c.Node.Role = a11y.RoleImage }
 
 func (t *tooltip) Access(c *AccessContext) {
@@ -437,6 +448,7 @@ func (t *tooltip) Access(c *AccessContext) {
 	c.Node.Name = t.text
 }
 
+// Access describes the Dialog to assistive technology (Accessible).
 func (d *Dialog) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleDialog
 	c.Node.Name = d.title
@@ -527,6 +539,7 @@ func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
 	return true, true
 }
 
+// Access describes the TextField to assistive technology (Accessible).
 func (f *TextField) Access(c *AccessContext) {
 	name := f.Placeholder
 	ok := f.Theme() != nil && !f.rect.Empty()
@@ -537,6 +550,7 @@ func (f *TextField) Access(c *AccessContext) {
 	f.ed.access(c, a11y.RoleTextField, name, gfx.Point{X: x, Y: y}, ok)
 }
 
+// AccessRequest carries out an assistive technology request on part key of the TextField (AccessRequester).
 func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
 	if key != -1 || f.Disabled() {
 		return false
@@ -551,6 +565,7 @@ func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
 	return ok
 }
 
+// Access describes the TextArea to assistive technology (Accessible).
 func (a *TextArea) Access(c *AccessContext) {
 	ok := a.Theme() != nil && !a.rect.Empty()
 	var x, y float64
@@ -561,6 +576,7 @@ func (a *TextArea) Access(c *AccessContext) {
 	a.ed.access(c, a11y.RoleTextArea, a.Placeholder, gfx.Point{X: x, Y: y}, ok)
 }
 
+// AccessRequest carries out an assistive technology request on part key of the TextArea (AccessRequester).
 func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
 	if key != -1 || a.Disabled() {
 		return false
@@ -623,6 +639,7 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 	}
 }
 
+// AccessRequest carries out an assistive technology request on part key of the List (AccessRequester).
 func (l *List) AccessRequest(key int, r a11y.Request) bool {
 	if key < 0 || key >= l.count || l.Disabled() {
 		return false
@@ -634,6 +651,7 @@ func (l *List) AccessRequest(key int, r a11y.Request) bool {
 	return false
 }
 
+// Access describes the Tree to assistive technology (Accessible).
 func (t *Tree[N]) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTree
 	t.accessRows(c, a11y.RoleTreeItem, func(i int) string {
@@ -659,6 +677,7 @@ func (t *Tree[N]) Access(c *AccessContext) {
 	})
 }
 
+// AccessRequest carries out an assistive technology request on part key of the Tree (AccessRequester).
 func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool {
 	if key >= 0 && key < len(t.flat) && r.Kind == a11y.DoAction && (r.Action == a11y.Expand || r.Action == a11y.Collapse) {
 		t.SetExpanded(t.flat[key].node, r.Action == a11y.Expand)
@@ -667,6 +686,7 @@ func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool {
 	return t.List.AccessRequest(key, r)
 }
 
+// Access describes the Tabs to assistive technology (Accessible).
 func (t *Tabs) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTabList
 	hh := t.headerH()
@@ -687,6 +707,7 @@ func (t *Tabs) Access(c *AccessContext) {
 	c.FocusVirtual(t.sel)
 }
 
+// AccessRequest carries out an assistive technology request on part key of the Tabs (AccessRequester).
 func (t *Tabs) AccessRequest(key int, r a11y.Request) bool {
 	if key >= 0 && key < len(t.titles) && r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
 		t.change(key)
@@ -745,6 +766,7 @@ func (m *menu) AccessRequest(key int, r a11y.Request) bool {
 	return false
 }
 
+// Access describes the MenuBar to assistive technology (Accessible).
 func (b *MenuBar) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleMenuBar
 	for i, title := range b.titles {
@@ -765,6 +787,7 @@ func (b *MenuBar) Access(c *AccessContext) {
 	}
 }
 
+// AccessRequest carries out an assistive technology request on part key of the MenuBar (AccessRequester).
 func (b *MenuBar) AccessRequest(key int, r a11y.Request) bool {
 	if key >= 0 && key < len(b.titles) && r.Kind == a11y.DoAction && r.Action == a11y.Click {
 		b.openMenu(key)
@@ -775,6 +798,7 @@ func (b *MenuBar) AccessRequest(key int, r a11y.Request) bool {
 
 func moved(r gfx.Rect, dx, dy float64) gfx.Rect { r.X += dx; r.Y += dy; return r }
 
+// Access describes the Table to assistive technology (Accessible).
 func (t *Table) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTable
 	h := t.headerH()
@@ -798,6 +822,7 @@ func (t *Table) Access(c *AccessContext) {
 	}
 }
 
+// AccessRequest carries out an assistive technology request on part key of the Table (AccessRequester).
 func (t *Table) AccessRequest(key int, r a11y.Request) bool {
 	if key < 0 || key >= len(t.Columns) || t.OnSort == nil || t.Disabled() {
 		return false
@@ -843,12 +868,14 @@ func (h *splitHandle) AccessRequest(key int, r a11y.Request) bool {
 	return true
 }
 
+// Access describes the SpinBox to assistive technology (Accessible).
 func (s *SpinBox) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleSpinButton
 	c.Node.Value = &a11y.Value{Min: min(s.Min, s.Max), Max: max(s.Min, s.Max), Step: s.step(), Now: s.value, Text: s.format(s.value)}
 	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
 }
 
+// AccessRequest carries out an assistive technology request on part key of the SpinBox (AccessRequester).
 func (s *SpinBox) AccessRequest(key int, r a11y.Request) bool {
 	if key != -1 || s.Disabled() {
 		return false
@@ -866,6 +893,7 @@ func (s *SpinBox) AccessRequest(key int, r a11y.Request) bool {
 	return true
 }
 
+// Access describes the Spinner to assistive technology (Accessible).
 func (s *Spinner) Access(c *AccessContext) {
 	if !s.running {
 		return

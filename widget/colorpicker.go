@@ -167,6 +167,7 @@ const (
 	swatchSize   = 20.0
 )
 
+// Measure returns the size the ColorPicker wants within c (Widget).
 func (p *ColorPicker) Measure(c Constraints) Size {
 	th := p.Theme()
 	w := max(c.MinW, 232)
@@ -180,6 +181,7 @@ func (p *ColorPicker) Measure(c Constraints) Size {
 	return c.Clamp(Size{w, h})
 }
 
+// Arrange places the ColorPicker's children in its bounds (Widget).
 func (p *ColorPicker) Arrange() {
 	th := p.Theme()
 	w := p.rect.W
@@ -679,11 +681,13 @@ func (b *ColorButton) Open() {
 // IsOpen reports whether the picker is showing.
 func (b *ColorButton) IsOpen() bool { return b.close != nil }
 
+// Measure returns the size the ColorButton wants within c (Widget).
 func (b *ColorButton) Measure(c Constraints) Size {
 	th := b.Theme()
 	return c.Clamp(Size{th.ControlHeight + 16, th.ControlHeight})
 }
 
+// Paint draws the ColorButton (Widget).
 func (b *ColorButton) Paint(p *Painter) {
 	saved, savedLay := b.text, b.lay
 	b.text, b.lay = "", nil
@@ -702,6 +706,7 @@ func (b *ColorButton) Paint(p *Painter) {
 	p.StrokeRound(r, th.Radius-2, 1, th.Border)
 }
 
+// Event handles an input event for the ColorButton and reports whether it used it (Widget).
 func (b *ColorButton) Event(e Event) bool {
 	if k, ok := e.(*KeyEvent); ok && k.Pressed && k.Key == window.KeyDown && k.Mods.Has(window.ModAlt) {
 		b.Open()

@@ -138,11 +138,13 @@ func (s *SpinBox) key(e *KeyEvent) bool {
 	return true
 }
 
+// Measure returns the size the SpinBox wants within c (Widget).
 func (s *SpinBox) Measure(c Constraints) Size {
 	f := MeasureChild(s.field, c.Loosen())
 	return c.Clamp(Size{max(c.MinW, 110), f.H})
 }
 
+// Arrange places the SpinBox's children in its bounds (Widget).
 func (s *SpinBox) Arrange() { s.field.SetRect(s.Bounds()) }
 
 // arrows returns the up and down button rectangles.
@@ -166,6 +168,7 @@ func (s *SpinBox) arrowAt(p gfx.Point) int {
 // Intercepts takes pointer events over the arrows from the field.
 func (s *SpinBox) Intercepts(p gfx.Point) bool { return s.press != 0 || s.arrowAt(p) != 0 }
 
+// PaintOver draws over the SpinBox's children (OverPainter).
 func (s *SpinBox) PaintOver(p *Painter) {
 	t := p.Theme
 	up, down := s.arrows()
@@ -213,6 +216,7 @@ func (s *SpinBox) startRepeat(delay time.Duration) {
 	})
 }
 
+// Event handles an input event for the SpinBox and reports whether it used it (Widget).
 func (s *SpinBox) Event(e Event) bool {
 	pe, ok := e.(*PointerEvent)
 	if !ok {
@@ -321,11 +325,13 @@ func (s *Spinner) diameter() float64 {
 	return 20
 }
 
+// Measure returns the size the Spinner wants within c (Widget).
 func (s *Spinner) Measure(c Constraints) Size {
 	d := s.diameter()
 	return c.Clamp(Size{d, d})
 }
 
+// Paint draws the Spinner (Widget).
 func (s *Spinner) Paint(p *Painter) {
 	if !s.running {
 		return

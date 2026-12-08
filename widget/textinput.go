@@ -110,14 +110,17 @@ func (f *TextField) CaretRect() gfx.Rect {
 // ThemeChanged drops the cached text layout.
 func (f *TextField) ThemeChanged() { f.ed.layOK = false }
 
+// Measure returns the size the TextField wants within c (Widget).
 func (f *TextField) Measure(c Constraints) Size {
 	t := f.Theme()
 	h := max(t.ControlHeight, f.ed.face().Metrics().LineHeight()+8)
 	return c.Clamp(Size{max(c.MinW, 200), h})
 }
 
+// Cursor returns the pointer shape over the TextField (Cursorer).
 func (f *TextField) Cursor() window.Cursor { return window.CursorText }
 
+// Overflows reports that the TextField draws outside its rectangle (Overflower).
 func (f *TextField) Overflows() bool { return true }
 
 func (f *TextField) inner() gfx.Rect {
@@ -152,6 +155,7 @@ func (f *TextField) reveal() {
 	f.Invalidate()
 }
 
+// Paint draws the TextField (Widget).
 func (f *TextField) Paint(p *Painter) {
 	t := p.Theme
 	r := f.Bounds()
@@ -177,6 +181,7 @@ func (f *TextField) Paint(p *Painter) {
 	p.Restore()
 }
 
+// Event handles an input event for the TextField and reports whether it used it (Widget).
 func (f *TextField) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:
@@ -351,6 +356,7 @@ func (a *TextArea) ThemeChanged() {
 
 func (a *TextArea) pad() float64 { return a.Theme().Padding * 0.8 }
 
+// Measure returns the size the TextArea wants within c (Widget).
 func (a *TextArea) Measure(c Constraints) Size {
 	lh := a.ed.face().Metrics().LineHeight()
 	n := a.Lines
@@ -360,8 +366,10 @@ func (a *TextArea) Measure(c Constraints) Size {
 	return c.Clamp(Size{max(c.MinW, 300), float64(n)*lh + 2*a.pad()})
 }
 
+// Arrange places the TextArea's children in its bounds (Widget).
 func (a *TextArea) Arrange() { a.sync(false) }
 
+// Cursor returns the pointer shape over the TextArea (Cursorer).
 func (a *TextArea) Cursor() window.Cursor {
 	if a.s.hoverBar != 0 || a.s.dragBar != 0 {
 		return window.CursorDefault
@@ -369,6 +377,7 @@ func (a *TextArea) Cursor() window.Cursor {
 	return window.CursorText
 }
 
+// Overflows reports that the TextArea draws outside its rectangle (Overflower).
 func (a *TextArea) Overflows() bool { return true }
 
 // textWidth is the wrapping width: the inside less room for the bar.
@@ -397,6 +406,7 @@ func (a *TextArea) sync(reveal bool) {
 	a.Invalidate()
 }
 
+// Paint draws the TextArea (Widget).
 func (a *TextArea) Paint(p *Painter) {
 	t := p.Theme
 	r := a.Bounds()
@@ -421,6 +431,7 @@ func (a *TextArea) Paint(p *Painter) {
 	a.s.paintBars(p)
 }
 
+// Event handles an input event for the TextArea and reports whether it used it (Widget).
 func (a *TextArea) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:

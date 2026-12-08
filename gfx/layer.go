@@ -12,6 +12,7 @@ import (
 // values and CSS's mix-blend-mode.
 type BlendMode uint8
 
+// BlendMode values.
 const (
 	SrcOver  BlendMode = iota // "source-over", the default
 	Src                       // "copy"

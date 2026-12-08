@@ -25,6 +25,7 @@ var ErrUnsupported = errors.New("a11y: no accessibility service")
 // Role is what kind of thing a node is.
 type Role uint8
 
+// Role values.
 const (
 	RoleNone         Role = iota // not exposed; its children take its place
 	RoleWindow                   // a top-level window; the root of a Tree
@@ -72,6 +73,7 @@ const (
 // State is a set of state flags.
 type State uint32
 
+// State values.
 const (
 	Focusable State = 1 << iota
 	Focused
@@ -101,6 +103,7 @@ const (
 // Action is something an assistive technology can ask a node to do.
 type Action uint8
 
+// Action values.
 const (
 	Click Action = iota + 1 // press a button, toggle a checkbox, pick an item
 	Focus
@@ -111,6 +114,7 @@ const (
 	ShowMenu
 )
 
+// String returns the action's name, as AT-SPI uses it.
 func (a Action) String() string {
 	switch a {
 	case Click:

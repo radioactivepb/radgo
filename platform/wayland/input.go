@@ -25,6 +25,7 @@ type Seat struct {
 	OnName         func(name string)
 }
 
+// Dispatch decodes event op for the Seat (Object).
 func (s *Seat) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:
@@ -108,6 +109,7 @@ type Pointer struct {
 	OnAxisRelativeDirection func(axis, direction uint32)
 }
 
+// Dispatch decodes event op for the Pointer (Object).
 func (p *Pointer) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:
@@ -216,6 +218,7 @@ type Keyboard struct {
 	OnRepeatInfo func(rate, delay int32)
 }
 
+// Dispatch decodes event op for the Keyboard (Object).
 func (k *Keyboard) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:

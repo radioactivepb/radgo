@@ -79,6 +79,7 @@ func (t *Tabs) layouts() []*text.Layout {
 // ThemeChanged drops the cached tab title layouts.
 func (t *Tabs) ThemeChanged() { t.lays = nil }
 
+// Measure returns the size the Tabs wants within c (Widget).
 func (t *Tabs) Measure(c Constraints) Size {
 	h := t.headerH()
 	var s Size
@@ -93,6 +94,7 @@ func (t *Tabs) Measure(c Constraints) Size {
 	return c.Clamp(Size{max(s.W, w), s.H + h})
 }
 
+// Arrange places the Tabs's children in its bounds (Widget).
 func (t *Tabs) Arrange() {
 	h := t.headerH()
 	for _, ch := range t.children {
@@ -120,8 +122,10 @@ func (t *Tabs) tabAt(p gfx.Point) int {
 	return -1
 }
 
+// Overflows reports that the Tabs draws outside its rectangle (Overflower).
 func (t *Tabs) Overflows() bool { return true }
 
+// Paint draws the Tabs (Widget).
 func (t *Tabs) Paint(p *Painter) {
 	th := p.Theme
 	h := t.headerH()
@@ -148,6 +152,7 @@ func (t *Tabs) Paint(p *Painter) {
 	}
 }
 
+// Event handles an input event for the Tabs and reports whether it used it (Widget).
 func (t *Tabs) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:

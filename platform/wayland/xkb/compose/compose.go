@@ -262,7 +262,7 @@ func parseResult(s string) (string, bool) {
 // quoted decodes the leading C-style string in s.
 func quoted(s string) (string, error) {
 	if !strings.HasPrefix(s, `"`) {
-		return "", errors.New("not a string")
+		return "", errors.New("compose: not a string")
 	}
 	var b strings.Builder
 	for i := 1; i < len(s); i++ {
@@ -302,7 +302,7 @@ func quoted(s string) (string, error) {
 			b.WriteByte(c)
 		}
 	}
-	return "", errors.New("unterminated string")
+	return "", errors.New("compose: unterminated string")
 }
 
 func isHex(c byte) bool {

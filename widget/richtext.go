@@ -169,6 +169,7 @@ func (t *RichText) layoutFor(w float64) *text.RichLayout {
 	return t.lay
 }
 
+// Measure returns the size the RichText wants within c (Widget).
 func (t *RichText) Measure(c Constraints) Size {
 	w := c.MaxW
 	if math.IsInf(w, 1) || w <= 0 {
@@ -184,8 +185,10 @@ func (t *RichText) Measure(c Constraints) Size {
 	return c.Clamp(Size{math.Ceil(lw), math.Ceil(l.Height)})
 }
 
+// Arrange places the RichText's children in its bounds (Widget).
 func (t *RichText) Arrange() { t.layoutFor(t.rect.W) }
 
+// Paint draws the RichText (Widget).
 func (t *RichText) Paint(p *Painter) {
 	th := p.Theme
 	l := t.layoutFor(t.rect.W)
@@ -277,6 +280,7 @@ func wordAt(s string, i int) (int, int) {
 	return a, b
 }
 
+// Event handles an input event for the RichText and reports whether it used it (Widget).
 func (t *RichText) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:

@@ -2,6 +2,7 @@ package widget
 
 import (
 	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/window"
 )
 
 // Widget is a node of the tree. Embed Base to get the tree links and
@@ -528,10 +529,38 @@ func (b *Base) Paint(*Painter) {}
 // Event consumes nothing.
 func (b *Base) Event(Event) bool { return false }
 
+// Optional capabilities. The root checks for these with a type
+// assertion, so any widget, built in or not, can implement them.
+type (
+	// ChildOffsetter is implemented by containers that move their
+	// children's content, such as scroll views: ChildOffset is how far,
+	// in logical pixels. Hit testing and painting apply it.
+	ChildOffsetter interface{ ChildOffset() gfx.Point }
+	// Overflower is implemented by widgets that draw outside their
+	// rectangle (focus rings, shadows), up to 32 logical pixels, so the
+	// root does not cut them off or miss their damage.
+	Overflower interface{ Overflows() bool }
+	// OverPainter is implemented by containers that draw over their
+	// children after them (scroll bars, drop indicators).
+	OverPainter interface{ PaintOver(*Painter) }
+	// HitTester is implemented by widgets that are not solid rectangles:
+	// HitTest reports whether p, relative to the widget's top left, is
+	// on it; presses elsewhere go to what is behind.
+	HitTester interface{ HitTest(p gfx.Point) bool }
+	// Interceptor is implemented by containers that take some presses
+	// themselves instead of passing them to the child under the pointer
+	// (a split view's divider, a list's drag handle); p is relative to
+	// the container's top left.
+	Interceptor interface{ Intercepts(p gfx.Point) bool }
+	// Cursorer is implemented by widgets that show their own pointer
+	// shape (a text cursor over text, a resize arrow over a divider).
+	Cursorer interface{ Cursor() window.Cursor }
+)
+
 // childOffset is how far a widget moves its children's content, for
 // scrolling containers.
 func childOffset(w Widget) gfx.Point {
-	if s, ok := w.(interface{ ChildOffset() gfx.Point }); ok {
+	if s, ok := w.(ChildOffsetter); ok {
 		return s.ChildOffset()
 	}
 	return gfx.Point{}

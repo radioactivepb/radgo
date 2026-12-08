@@ -22,7 +22,9 @@ type Painter struct {
 }
 
 // Save and Restore push and pop the transform and clip.
-func (p *Painter) Save()    { p.Canvas.Save() }
+func (p *Painter) Save() { p.Canvas.Save() }
+
+// Restore pops the canvas state that Save pushed.
 func (p *Painter) Restore() { p.Canvas.Restore() }
 
 // Translate moves the origin.

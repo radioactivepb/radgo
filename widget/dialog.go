@@ -57,13 +57,16 @@ func (d *Dialog) Close() {
 	}
 }
 
+// Measure returns the size the Dialog wants within c (Widget).
 func (d *Dialog) Measure(c Constraints) Size {
 	s := MeasureChild(d.children[0], Constraints{MaxW: min(c.MaxW-40, 560), MaxH: c.MaxH - 40})
 	return c.Clamp(Size{max(s.W, 320), s.H})
 }
 
+// Overflows reports that the Dialog draws outside its rectangle (Overflower).
 func (d *Dialog) Overflows() bool { return true }
 
+// Paint draws the Dialog (Widget).
 func (d *Dialog) Paint(p *Painter) {
 	t := p.Theme
 	r := d.Bounds()
@@ -72,6 +75,7 @@ func (d *Dialog) Paint(p *Painter) {
 	p.StrokeRound(r, 10, 1, t.Border)
 }
 
+// Event handles an input event for the Dialog and reports whether it used it (Widget).
 func (d *Dialog) Event(e Event) bool {
 	switch e := e.(type) {
 	case *KeyEvent:
@@ -229,6 +233,7 @@ func (d *Dropdown) open() {
 	d.Root().popupMenu(d, items, gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: wr.H + 4}, window.PopupBelow, nil)
 }
 
+// Measure returns the size the Dropdown wants within c (Widget).
 func (d *Dropdown) Measure(c Constraints) Size {
 	th := d.Theme()
 	f := th.Body()
@@ -239,6 +244,7 @@ func (d *Dropdown) Measure(c Constraints) Size {
 	return c.Clamp(Size{w + 2*th.Padding + 22, th.ControlHeight})
 }
 
+// Paint draws the Dropdown (Widget).
 func (d *Dropdown) Paint(p *Painter) {
 	th := p.Theme
 	saved := d.lay
@@ -256,6 +262,7 @@ func (d *Dropdown) Paint(p *Painter) {
 	p.Chevron(d.rect.W-th.Padding-3, d.rect.H/2, 8, 1, 1.5, th.TextMuted)
 }
 
+// Event handles an input event for the Dropdown and reports whether it used it (Widget).
 func (d *Dropdown) Event(e Event) bool {
 	if k, ok := e.(*KeyEvent); ok && k.Pressed && k.Key == window.KeyDown && k.Mods.Has(window.ModAlt) {
 		d.open()

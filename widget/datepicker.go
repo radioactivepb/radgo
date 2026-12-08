@@ -111,6 +111,7 @@ func (d *DatePicker) ThemeChanged() {
 	d.cal.ThemeChanged()
 }
 
+// Measure returns the size the DatePicker wants within c (Widget).
 func (d *DatePicker) Measure(c Constraints) Size {
 	th := d.Theme()
 	f := th.Body()
@@ -126,6 +127,7 @@ func (d *DatePicker) Measure(c Constraints) Size {
 	return c.Clamp(Size{max(w+2*th.Padding+26, 120), th.ControlHeight})
 }
 
+// Paint draws the DatePicker (Widget).
 func (d *DatePicker) Paint(p *Painter) {
 	th := p.Theme
 	saved, savedLay := d.text, d.lay
@@ -168,6 +170,7 @@ func CalendarIcon(p *Painter, r gfx.Rect, c gfx.Color) {
 	}
 }
 
+// Event handles an input event for the DatePicker and reports whether it used it (Widget).
 func (d *DatePicker) Event(e Event) bool {
 	if k, ok := e.(*KeyEvent); ok && k.Pressed && k.Key == window.KeyDown && k.Mods.Has(window.ModAlt) {
 		d.Open()

@@ -84,6 +84,7 @@ func (s *SplitView) barRect() gfx.Rect {
 	return gfx.Rect{Y: p, W: s.rect.W, H: splitBar}
 }
 
+// Measure returns the size the SplitView wants within c (Widget).
 func (s *SplitView) Measure(c Constraints) Size {
 	a := MeasureChild(s.first, c.Loosen())
 	b := MeasureChild(s.second, c.Loosen())
@@ -93,6 +94,7 @@ func (s *SplitView) Measure(c Constraints) Size {
 	return c.Clamp(Size{max(a.W, b.W), max(a.H, s.MinFirst) + splitBar + max(b.H, s.MinSecond)})
 }
 
+// Arrange places the SplitView's children in its bounds (Widget).
 func (s *SplitView) Arrange() {
 	p := s.barPos()
 	if s.Axis == Horizontal {

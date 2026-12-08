@@ -253,6 +253,7 @@ func (t *TabBar) tabAt(p gfx.Point) (i int, onClose bool) {
 	return -1, false
 }
 
+// PaintsHover reports that the TabBar looks different when hovered (HoverPainter).
 func (t *TabBar) PaintsHover() bool { return true }
 
 // Paint draws the tabs: the selected one raised in the editor's colour,
@@ -319,6 +320,7 @@ func (t *TabBar) Paint(p *Painter) {
 	p.Restore()
 }
 
+// Event handles an input event for the TabBar and reports whether it used it (Widget).
 func (t *TabBar) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:
@@ -412,6 +414,7 @@ func (t *TabBar) Access(c *AccessContext) {
 	}
 }
 
+// AccessRequest carries out an assistive technology request on part key of the TabBar (AccessRequester).
 func (t *TabBar) AccessRequest(key int, r a11y.Request) bool {
 	if key >= 0 && key < len(t.tabs) && r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
 		t.pick(key)

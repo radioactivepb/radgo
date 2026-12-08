@@ -31,6 +31,7 @@ const (
 // DataDeviceManager is wl_data_device_manager.
 type DataDeviceManager struct{ Proxy }
 
+// Dispatch decodes event op for the DataDeviceManager (Object).
 func (*DataDeviceManager) Dispatch(uint16, *Decoder) error { return nil }
 
 // CreateDataSource creates a source the client offers data from.
@@ -60,6 +61,7 @@ type DataSource struct {
 	OnAction    func(action uint32)
 }
 
+// Dispatch decodes event op for the DataSource (Object).
 func (s *DataSource) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:
@@ -128,6 +130,7 @@ type DataDevice struct {
 	OnSelection func(o *DataOffer)
 }
 
+// Dispatch decodes event op for the DataDevice (Object).
 func (d *DataDevice) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:
@@ -198,6 +201,7 @@ type DataOffer struct {
 	Action        uint32
 }
 
+// Dispatch decodes event op for the DataOffer (Object).
 func (o *DataOffer) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:
@@ -264,6 +268,7 @@ func (o *DataOffer) SetActions(actions, preferred uint32) error {
 // PrimarySelectionManager is zwp_primary_selection_device_manager_v1.
 type PrimarySelectionManager struct{ Proxy }
 
+// Dispatch decodes event op for the PrimarySelectionManager (Object).
 func (*PrimarySelectionManager) Dispatch(uint16, *Decoder) error { return nil }
 
 // CreateSource creates a primary selection source.
@@ -287,6 +292,7 @@ type PrimarySource struct {
 	OnCancelled func()
 }
 
+// Dispatch decodes event op for the PrimarySource (Object).
 func (s *PrimarySource) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:
@@ -323,6 +329,7 @@ type PrimaryDevice struct {
 	OnSelection func(o *PrimaryOffer)
 }
 
+// Dispatch decodes event op for the PrimaryDevice (Object).
 func (d *PrimaryDevice) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:
@@ -355,6 +362,7 @@ type PrimaryOffer struct {
 	Mimes []string
 }
 
+// Dispatch decodes event op for the PrimaryOffer (Object).
 func (o *PrimaryOffer) Dispatch(op uint16, m *Decoder) error {
 	if op == 0 {
 		o.Mimes = append(o.Mimes, m.String())

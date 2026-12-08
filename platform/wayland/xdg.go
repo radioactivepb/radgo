@@ -7,6 +7,7 @@ package wayland
 // WmBase is xdg_wm_base. It answers pings itself.
 type WmBase struct{ Proxy }
 
+// Dispatch decodes event op for the WmBase (Object).
 func (w *WmBase) Dispatch(op uint16, m *Decoder) error {
 	if op == 0 { // ping
 		serial := m.Uint()
@@ -32,6 +33,7 @@ type XdgSurface struct {
 	OnConfigure func(serial uint32)
 }
 
+// Dispatch decodes event op for the XdgSurface (Object).
 func (x *XdgSurface) Dispatch(op uint16, m *Decoder) error {
 	if op == 0 {
 		serial := m.Uint()
@@ -125,6 +127,7 @@ func uint32s(raw []byte) []uint32 {
 	return v
 }
 
+// Dispatch decodes event op for the Toplevel (Object).
 func (t *Toplevel) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:

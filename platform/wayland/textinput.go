@@ -18,6 +18,7 @@ const (
 // TextInputManager is zwp_text_input_manager_v3.
 type TextInputManager struct{ Proxy }
 
+// Dispatch decodes event op for the TextInputManager (Object).
 func (*TextInputManager) Dispatch(uint16, *Decoder) error { return nil }
 
 // GetTextInput creates the text input object of a seat.
@@ -49,6 +50,7 @@ type TextInput struct {
 	commits uint32
 }
 
+// Dispatch decodes event op for the TextInput (Object).
 func (t *TextInput) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:

@@ -170,6 +170,7 @@ func statusColor(c gfx.Color, s Scheme) gfx.Color {
 // TypeRole names a kind of text in the type scale.
 type TypeRole uint8
 
+// TypeRole values.
 const (
 	TypeBody    TypeRole = iota // running text
 	TypeCaption                 // status bars and other small print

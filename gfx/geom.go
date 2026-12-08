@@ -11,12 +11,26 @@ type Point struct{ X, Y float64 }
 // Pt is shorthand for Point{x, y}.
 func Pt(x, y float64) Point { return Point{x, y} }
 
-func (p Point) Add(q Point) Point             { return Point{p.X + q.X, p.Y + q.Y} }
-func (p Point) Sub(q Point) Point             { return Point{p.X - q.X, p.Y - q.Y} }
-func (p Point) Mul(k float64) Point           { return Point{p.X * k, p.Y * k} }
-func (p Point) Dot(q Point) float64           { return p.X*q.X + p.Y*q.Y }
-func (p Point) Cross(q Point) float64         { return p.X*q.Y - p.Y*q.X }
-func (p Point) Len() float64                  { return math.Hypot(p.X, p.Y) }
+// Add returns p+q.
+func (p Point) Add(q Point) Point { return Point{p.X + q.X, p.Y + q.Y} }
+
+// Sub returns p-q.
+func (p Point) Sub(q Point) Point { return Point{p.X - q.X, p.Y - q.Y} }
+
+// Mul returns p scaled by k.
+func (p Point) Mul(k float64) Point { return Point{p.X * k, p.Y * k} }
+
+// Dot returns the dot product of p and q.
+func (p Point) Dot(q Point) float64 { return p.X*q.X + p.Y*q.Y }
+
+// Cross returns the z component of the cross product of p and q:
+// positive when q is clockwise from p in y-down coordinates.
+func (p Point) Cross(q Point) float64 { return p.X*q.Y - p.Y*q.X }
+
+// Len returns the length of p as a vector.
+func (p Point) Len() float64 { return math.Hypot(p.X, p.Y) }
+
+// Lerp returns the point a fraction t of the way from p to q.
 func (p Point) Lerp(q Point, t float64) Point { return Point{p.X + (q.X-p.X)*t, p.Y + (q.Y-p.Y)*t} }
 
 // Rect is an axis-aligned rectangle given by its top-left corner and size.

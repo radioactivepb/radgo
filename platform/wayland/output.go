@@ -44,6 +44,7 @@ type Output struct {
 	OnDone func()
 }
 
+// Dispatch decodes event op for the Output (Object).
 func (o *Output) Dispatch(op uint16, m *Decoder) error {
 	if !o.started {
 		o.pending = o.Info

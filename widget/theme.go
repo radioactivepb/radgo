@@ -8,6 +8,7 @@ import (
 // Scheme selects light or dark colors.
 type Scheme uint8
 
+// Scheme values.
 const (
 	Light Scheme = iota
 	Dark
@@ -41,7 +42,9 @@ type Palette struct {
 	TooltipText   gfx.Color
 }
 
-// LightPalette and DarkPalette are the built-in colors.
+// LightPalette and DarkPalette are the built-in colors, and the base
+// Tokens derive palettes from. Treat them as read-only: to change
+// colours, use Theme.WithTokens or copy a theme and set its Palette.
 var (
 	LightPalette = Palette{
 		Window: gfx.RGB(246, 246, 247), Surface: gfx.RGB(255, 255, 255), Field: gfx.RGB(255, 255, 255),
@@ -72,6 +75,8 @@ var (
 // Theme is the look shared by a Root's widgets: colors, fonts and
 // metrics. Change it with Root.SetTheme, which repaints everything, or
 // give part of the tree its own with Base.SetTheme or SetThemeFunc.
+// Make one with NewTheme or NewThemeFonts (the zero Theme has no fonts)
+// and restyle it with WithTokens.
 //
 // A Theme may be copied by value to change fields; the copy shares the
 // fonts and their face cache:
@@ -114,6 +119,7 @@ type faceKey struct {
 // FontStyle picks one of the theme's font families.
 type FontStyle uint8
 
+// FontStyle values.
 const (
 	Regular FontStyle = iota
 	Bold

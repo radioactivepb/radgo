@@ -59,6 +59,7 @@ func (im *Image) natural() Size {
 	return Size{float64(im.src.W) / s, float64(im.src.H) / s}
 }
 
+// Measure returns the size the Image wants within c (Widget).
 func (im *Image) Measure(c Constraints) Size {
 	n := im.natural()
 	if n.W == 0 || n.H == 0 {
@@ -69,6 +70,7 @@ func (im *Image) Measure(c Constraints) Size {
 	return c.Clamp(Size{n.W * k, n.H * k})
 }
 
+// Paint draws the Image (Widget).
 func (im *Image) Paint(p *Painter) {
 	if im.src == nil {
 		return

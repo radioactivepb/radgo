@@ -128,6 +128,7 @@ type MoveEvent struct {
 	X, Y   int
 }
 
+// Target returns the window the event is for (Event).
 func (e MoveEvent) Target() *Window { return e.Window }
 
 // PlacePopup does what a Wayland compositor does with a positioner, for

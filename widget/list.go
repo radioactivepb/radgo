@@ -167,10 +167,12 @@ func (l *List) ScrollToRow(i int) {
 	l.syncRows()
 }
 
+// Measure returns the size the List wants within c (Widget).
 func (l *List) Measure(c Constraints) Size {
 	return c.Clamp(Size{max(c.MinW, 200), min(max(c.MinH, 8*l.rowH()), c.MaxH)})
 }
 
+// Arrange places the List's children in its bounds (Widget).
 func (l *List) Arrange() {
 	if l.rect.W != l.s.view.W {
 		l.textCache = nil // truncation depends on the width
@@ -255,6 +257,7 @@ func (l *List) rowAt(p gfx.Point) int {
 	return i
 }
 
+// Paint draws the List (Widget).
 func (l *List) Paint(p *Painter) {
 	t := p.Theme
 	focused := l.focused && l.Root().WindowFocused()
@@ -312,6 +315,7 @@ func (l *List) layoutRow(face *text.Face, i int) *text.Layout {
 	return lay
 }
 
+// PaintOver draws over the List's children (OverPainter).
 func (l *List) PaintOver(p *Painter) {
 	if l.dragging {
 		t := p.Theme
@@ -324,8 +328,10 @@ func (l *List) PaintOver(p *Painter) {
 	p.StrokeRound(l.Bounds(), p.Theme.Radius, 1, p.Theme.Border)
 }
 
+// Overflows reports that the List draws outside its rectangle (Overflower).
 func (l *List) Overflows() bool { return false }
 
+// Intercepts reports whether the List takes a press at p from its children (Interceptor).
 func (l *List) Intercepts(p gfx.Point) bool { return l.s.barAt(p) != 0 || l.s.dragBar != 0 }
 
 func (l *List) notify() {
@@ -364,6 +370,7 @@ func (l *List) pick(i int, mods window.Mods, toggle bool) {
 	l.notify()
 }
 
+// Event handles an input event for the List and reports whether it used it (Widget).
 func (l *List) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:

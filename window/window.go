@@ -186,7 +186,8 @@ func (a *App) Close() {
 	a.closed = true
 }
 
-// Window is a top-level or popup window with a CPU framebuffer.
+// Window is a top-level or popup window with a CPU framebuffer. Use it
+// from the goroutine that owns its App.
 type Window struct {
 	app           *App
 	be            windowBackend
@@ -432,6 +433,7 @@ func (w *Window) setState(s WindowState) {
 	}
 }
 
+// Closed reports whether the window has been closed and destroyed.
 func (w *Window) Closed() bool { return w.closed }
 
 func (a *App) fail(err error) {

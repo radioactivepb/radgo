@@ -5,6 +5,7 @@ import "math"
 // Join is how two stroked segments meet.
 type Join uint8
 
+// Join values.
 const (
 	MiterJoin Join = iota // sharp corner, beveled past MiterLimit
 	RoundJoin

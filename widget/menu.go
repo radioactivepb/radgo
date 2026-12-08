@@ -349,6 +349,7 @@ func (b *MenuBar) AddMenu(title string, items ...*MenuItem) *MenuBar {
 // ThemeChanged drops the cached title layouts.
 func (b *MenuBar) ThemeChanged() { b.lays = nil }
 
+// Measure returns the size the MenuBar wants within c (Widget).
 func (b *MenuBar) Measure(c Constraints) Size {
 	th := b.Theme()
 	if len(b.lays) != len(b.titles) {
@@ -367,6 +368,7 @@ func (b *MenuBar) Measure(c Constraints) Size {
 	return c.Clamp(Size{max(c.MinW, x), th.ControlHeight})
 }
 
+// Paint draws the MenuBar (Widget).
 func (b *MenuBar) Paint(p *Painter) {
 	th := p.Theme
 	p.Fill(b.Bounds(), th.Window)
@@ -416,6 +418,7 @@ func (b *MenuBar) openMenu(i int) {
 	})
 }
 
+// Event handles an input event for the MenuBar and reports whether it used it (Widget).
 func (b *MenuBar) Event(e Event) bool {
 	pe, ok := e.(*PointerEvent)
 	if !ok {

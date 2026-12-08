@@ -1,0 +1,40 @@
+package window_test
+
+import (
+	"log"
+
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// Open a window, draw into its framebuffer and handle events. This is
+// the layer under package widget, for programs that paint everything
+// themselves; most apps use widget.Root and widget.Run instead.
+func Example() {
+	app := window.NewApp()
+	w, err := app.NewWindow(window.Options{Title: "Hello", Width: 400, Height: 300})
+	if err != nil {
+		log.Fatal(err) // no display, or an unsupported platform
+	}
+	draw := func() {
+		fb := w.Framebuffer() // device pixels; check w.Scale() for HiDPI
+		fb.FillRect(gfx.Rect{W: float64(fb.W), H: float64(fb.H)}, gfx.RGB(246, 246, 247))
+		fb.Fill(gfx.NewPath().Circle(float64(fb.W)/2, float64(fb.H)/2, 60), gfx.RGB(38, 112, 222))
+		w.Present()
+	}
+	draw()
+	for !w.Closed() {
+		for ev := range app.Poll() { // blocks until there are events
+			switch e := ev.(type) {
+			case window.CloseEvent:
+				e.Window.Close()
+			case window.ResizeEvent, window.ScaleEvent:
+				draw()
+			case window.KeyEvent:
+				if e.Pressed && e.Key == window.KeyEscape {
+					w.Close()
+				}
+			}
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 // ColorScheme is the desktop's light or dark preference.
 type ColorScheme uint8
 
+// ColorScheme values.
 const (
 	NoPreference ColorScheme = iota
 	PreferDark
@@ -25,6 +26,7 @@ type AppearanceEvent struct {
 	HasAccent    bool
 }
 
+// Target returns the window the event is for (Event).
 func (AppearanceEvent) Target() *Window { return nil }
 
 // Appearance returns the latest appearance settings the app knows of
@@ -85,8 +87,10 @@ type FileDialogEvent struct {
 	Err error
 }
 
+// Target returns the window the event is for (Event).
 func (e FileDialogEvent) Target() *Window { return e.Window }
 
+// Errors a FileDialogEvent carries.
 var (
 	ErrDialogCancelled = errors.New("window: dialog cancelled")
 	ErrNoFileDialogs   = errors.New("window: the desktop has no file dialog service")

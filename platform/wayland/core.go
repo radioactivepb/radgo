@@ -26,6 +26,7 @@ func (d *Display) GetRegistry() (*Registry, error) {
 	return r, d.Send(1, func(e *Encoder) { e.Uint(r.id) })
 }
 
+// Dispatch decodes event op for the Display (Object).
 func (d *Display) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0: // error
@@ -43,6 +44,7 @@ type Callback struct {
 	OnDone func(data uint32)
 }
 
+// Dispatch decodes event op for the Callback (Object).
 func (c *Callback) Dispatch(op uint16, m *Decoder) error {
 	if op == 0 {
 		data := m.Uint()
@@ -93,6 +95,7 @@ func (r *Registry) Bind(g Global, v uint32, p *Proxy, obj Object) error {
 	})
 }
 
+// Dispatch decodes event op for the Registry (Object).
 func (r *Registry) Dispatch(op uint16, m *Decoder) error {
 	if r.Globals == nil {
 		r.Globals = make(map[uint32]Global)
@@ -117,6 +120,7 @@ func (r *Registry) Dispatch(op uint16, m *Decoder) error {
 // Compositor is wl_compositor.
 type Compositor struct{ Proxy }
 
+// Dispatch decodes event op for the Compositor (Object).
 func (c *Compositor) Dispatch(uint16, *Decoder) error { return nil }
 
 // CreateSurface creates a new wl_surface.
@@ -133,6 +137,7 @@ type Surface struct {
 	OnPreferredBufferScale func(scale int32)
 }
 
+// Dispatch decodes event op for the Surface (Object).
 func (s *Surface) Dispatch(op uint16, m *Decoder) error {
 	switch op {
 	case 0:
@@ -205,6 +210,7 @@ type Shm struct {
 	Formats []uint32
 }
 
+// Dispatch decodes event op for the Shm (Object).
 func (s *Shm) Dispatch(op uint16, m *Decoder) error {
 	if op == 0 {
 		s.Formats = append(s.Formats, m.Uint())
@@ -222,6 +228,7 @@ func (s *Shm) CreatePool(fd int, size int32) (*ShmPool, error) {
 // ShmPool is wl_shm_pool.
 type ShmPool struct{ Proxy }
 
+// Dispatch decodes event op for the ShmPool (Object).
 func (p *ShmPool) Dispatch(uint16, *Decoder) error { return nil }
 
 // CreateBuffer creates a buffer from part of the pool.
@@ -250,6 +257,7 @@ type Buffer struct {
 	OnRelease func()
 }
 
+// Dispatch decodes event op for the Buffer (Object).
 func (b *Buffer) Dispatch(op uint16, m *Decoder) error {
 	if op == 0 && b.OnRelease != nil {
 		b.OnRelease()
@@ -270,6 +278,7 @@ func (c *Compositor) CreateRegion() (*Region, error) {
 // Region is wl_region, a set of rectangles in surface coordinates.
 type Region struct{ Proxy }
 
+// Dispatch decodes event op for the Region (Object).
 func (r *Region) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the region.

@@ -26,6 +26,8 @@ public proxy, and git needs credentials for git.radon.win:
 go env -w GOPRIVATE=git.radon.win
 ```
 
+API conventions for this repository and radlib-go are in [API.md](API.md).
+
 ## Rules
 
 - **Never cgo.** No C compiler, no linked C libraries. Wayland is spoken

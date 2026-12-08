@@ -120,6 +120,7 @@ func (t *Table) layoutColumns(w float64) {
 	}
 }
 
+// Measure returns the size the Table wants within c (Widget).
 func (t *Table) Measure(c Constraints) Size {
 	h := t.headerH()
 	inner := c
@@ -128,6 +129,7 @@ func (t *Table) Measure(c Constraints) Size {
 	return c.Clamp(Size{s.W, s.H + h})
 }
 
+// Arrange places the Table's children in its bounds (Widget).
 func (t *Table) Arrange() {
 	h := t.headerH()
 	old := append([]float64(nil), t.widths...)
@@ -174,6 +176,7 @@ func (t *Table) colAt(x float64) int {
 	return -1
 }
 
+// Paint draws the Table (Widget).
 func (t *Table) Paint(p *Painter) {
 	th := p.Theme
 	h := t.headerH()
@@ -259,6 +262,7 @@ func (t *Table) Cursor() window.Cursor {
 	return t.cursor
 }
 
+// Event handles an input event for the Table and reports whether it used it (Widget).
 func (t *Table) Event(e Event) bool {
 	pe, ok := e.(*PointerEvent)
 	if !ok {

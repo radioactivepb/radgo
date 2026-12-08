@@ -4,6 +4,7 @@ package window
 // in the active layout, ignoring modifiers. Shift+1 is still Key1.
 type Key uint16
 
+// Key values.
 const (
 	KeyUnknown Key = iota
 	KeyA

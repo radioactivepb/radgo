@@ -8,6 +8,7 @@ package wayland
 // FractionalScaleManager is wp_fractional_scale_manager_v1.
 type FractionalScaleManager struct{ Proxy }
 
+// Dispatch decodes event op for the FractionalScaleManager (Object).
 func (*FractionalScaleManager) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the manager.
@@ -27,6 +28,7 @@ type FractionalScale struct {
 	OnPreferredScale func(scale120 uint32)
 }
 
+// Dispatch decodes event op for the FractionalScale (Object).
 func (f *FractionalScale) Dispatch(op uint16, m *Decoder) error {
 	if op == 0 {
 		if v := m.Uint(); f.OnPreferredScale != nil {
@@ -42,6 +44,7 @@ func (f *FractionalScale) Destroy() error { return f.destroy(0) }
 // Viewporter is wp_viewporter.
 type Viewporter struct{ Proxy }
 
+// Dispatch decodes event op for the Viewporter (Object).
 func (*Viewporter) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the viewporter.
@@ -57,6 +60,7 @@ func (v *Viewporter) GetViewport(s *Surface) (*Viewport, error) {
 // Viewport is wp_viewport: it crops and scales a surface's buffer.
 type Viewport struct{ Proxy }
 
+// Dispatch decodes event op for the Viewport (Object).
 func (*Viewport) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the viewport.
@@ -83,6 +87,7 @@ const (
 // DecorationManager is zxdg_decoration_manager_v1.
 type DecorationManager struct{ Proxy }
 
+// Dispatch decodes event op for the DecorationManager (Object).
 func (*DecorationManager) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the manager.
@@ -105,6 +110,7 @@ type ToplevelDecoration struct {
 	OnConfigure func(mode uint32)
 }
 
+// Dispatch decodes event op for the ToplevelDecoration (Object).
 func (d *ToplevelDecoration) Dispatch(op uint16, m *Decoder) error {
 	if op == 0 {
 		d.Mode = m.Uint()
@@ -169,6 +175,7 @@ const (
 // CursorShapeManager is wp_cursor_shape_manager_v1.
 type CursorShapeManager struct{ Proxy }
 
+// Dispatch decodes event op for the CursorShapeManager (Object).
 func (*CursorShapeManager) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the manager.
@@ -184,6 +191,7 @@ func (c *CursorShapeManager) GetPointer(p *Pointer) (*CursorShapeDevice, error) 
 // CursorShapeDevice is wp_cursor_shape_device_v1.
 type CursorShapeDevice struct{ Proxy }
 
+// Dispatch decodes event op for the CursorShapeDevice (Object).
 func (*CursorShapeDevice) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the device.
@@ -199,6 +207,7 @@ func (c *CursorShapeDevice) SetShape(serial, shape uint32) error {
 // can use to place a dialog over it.
 type Exporter struct{ Proxy }
 
+// Dispatch decodes event op for the Exporter (Object).
 func (*Exporter) Dispatch(uint16, *Decoder) error { return nil }
 
 // Destroy destroys the exporter.
@@ -219,6 +228,7 @@ type Exported struct {
 	OnHandle func(handle string)
 }
 
+// Dispatch decodes event op for the Exported (Object).
 func (x *Exported) Dispatch(op uint16, m *Decoder) error {
 	if op == 0 {
 		x.Handle = m.String()

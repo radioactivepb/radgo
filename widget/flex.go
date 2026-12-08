@@ -7,6 +7,7 @@ import (
 // Axis is a layout direction.
 type Axis uint8
 
+// Axis values.
 const (
 	Horizontal Axis = iota
 	Vertical
@@ -15,6 +16,7 @@ const (
 // Justify distributes free space along a Flex container's main axis.
 type Justify uint8
 
+// Justify values.
 const (
 	JustifyStart Justify = iota
 	JustifyCenter

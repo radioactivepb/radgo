@@ -19,8 +19,10 @@ func Pad(v float64) Insets { return Insets{v, v, v, v} }
 // bottom.
 func PadXY(x, y float64) Insets { return Insets{y, x, y, x} }
 
-// H and V return the total horizontal and vertical insets.
+// H returns the total horizontal inset, Left plus Right.
 func (in Insets) H() float64 { return in.Left + in.Right }
+
+// V returns the total vertical inset, Top plus Bottom.
 func (in Insets) V() float64 { return in.Top + in.Bottom }
 
 // Shrink returns r with the insets removed.
@@ -28,7 +30,8 @@ func (in Insets) Shrink(r gfx.Rect) gfx.Rect {
 	return gfx.Rect{X: r.X + in.Left, Y: r.Y + in.Top, W: max(0, r.W-in.H()), H: max(0, r.H-in.V())}
 }
 
-// Inf is an unbounded constraint.
+// Inf is an unbounded constraint (positive infinity). Treat it as a
+// constant.
 var Inf = math.Inf(1)
 
 // Constraints bound the size a widget may take. Max values may be Inf.

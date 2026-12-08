@@ -629,7 +629,8 @@ package stops and returns an error instead.
   (no block splitting). Shared Brotli dictionaries (`dcb`) are not
   supported; `dcz` (zstd) is.
 - zstd level 19 output is about 1.5% larger than libzstd's. The zstd
-  decoder runs at about 90 MB/s, well below libzstd.
+  decoder runs at about 300 MB/s one-shot and 360-550 MB/s streaming on
+  source text (libzstd about 1100 MB/s).
 - The LZMA encoder runs at about 3 MB/s at level 6 (xz -6 about 3.2 MB/s
   on the same input).
 - PPMd runs at about 10 MB/s at order 6 (7-Zip about 15 MB/s). ZIP's PPMd

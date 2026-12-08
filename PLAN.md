@@ -156,11 +156,47 @@ order, all pushed to main:
 6. hash/xxhash XXH3/XXH128; seekable xz reader; zstd seekable format
    (compress/internal/seekable is the shared ReaderAt core).
 
-Left over / ideas, not started:
-- Brotli block splitting (q10-11 are 2-4% behind the reference) and
-  shared dictionaries (dcb; no reference implementation in the sandbox).
-- zstd decoder speed (~90 MB/s); zstd long-distance matching.
-- ZIP PPMd (method 98, PPMd var.I / Ppmd8) for archive/zipx.
+Leftovers pass (2026-12-08, paused at Josh's request 00:17 UTC):
+- DONE: zstd decoder about 3x faster (9340e3b, 9cfc11e). Decode ~95 to
+  ~300 MB/s, streaming NewReader ~150 to 360-550 MB/s on 5 MB of Go
+  source (libzstd ~1100 MB/s). Pull-based reader, pooled history, wild
+  copies, FSE tables with base values folded in.
+- RESUME HERE: Brotli block splitting for q10-11. Nothing written yet.
+  Gap today (q11, ours vs reference): text 4.7%, JS 2.3%, JSON 1.7%,
+  binary 6.8%. Plan, ported from the reference encoder (metablock.c,
+  block_splitter_inc.h, cluster_inc.h, bit_cost_inc.h,
+  brotli_bit_stream.c BrotliStoreMetaBlock):
+  1. NPOSTFIX/NDIRECT search (BrotliBuildMetaBlock loop with
+     ComputeDistanceCost; PrefixEncodeCopyDistance generalises
+     distSymbol). Decoder already supports both.
+  2. SplitByteVector for literals, command codes and explicit distance
+     codes (only commands that code a distance): InitialEntropyCodes,
+     RefineEntropyCodes (seed 7, *=16807), FindBlocks DP (switch costs
+     28.1/13.5/14.6, strides 70/40/40, 544/530/544 symbols per
+     histogram, max 100/50/50 histograms, 10 iterations at q>=10,
+     prologue scaling for the first 2000 symbols), ClusterBlocks
+     (batches of 64, HistogramCombine, final combine to 256 types,
+     remap; first block must be type 0).
+  3. Literal histograms per (type, 64 contexts) and distance histograms
+     per (type, 4 copy-length contexts), each clustered to <=256 with
+     BrotliClusterHistograms; PopulationCost as in bit_cost_inc.h.
+  4. Store: per category NBLTYPES, type-code tree (n+2 symbols, codes
+     0 = second last, 1 = last+1, else type+2), block-length tree (26
+     symbols, blockLenOffset/Extra already in brotli.go), first block
+     length; then per-symbol block switches. Context modes per literal
+     type, two context maps (writeContextMap already general).
+  5. Larger meta-blocks at q>=10 (reference goes to 1<<lgwin, capped by
+     literals/commands at size/8); try 1-2 MiB.
+  Verify with the Python brotli decoder, FuzzEncodeRoundTrip and size
+  checks against the reference CLI.
+- Not started: ZIP PPMd (method 98, PPMd var.I / Ppmd8) for archive/zipx;
+  sources are ip7z/7zip C/Ppmd8.c, Ppmd8Dec.c, Ppmd8Enc.c; test with
+  `7z a -tzip -mm=PPMd`.
+
+Other ideas, not started:
+- Brotli shared dictionaries (dcb; no reference implementation in the
+  sandbox).
+- zstd long-distance matching.
 - 7z writer: encoder reuse across non-solid files; BCJ2.
 - Fuzz targets for archive/zipx and compress/bcj (reviewer note below).
 

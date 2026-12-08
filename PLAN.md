@@ -530,6 +530,38 @@ dbus.Dial/DialSystem/DialAddr, which connect to local sockets.
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
 
+## Reviewer notes: milestone finished (2026-12-08 7:40 AM CST)
+
+Finishes the review paused below; reviewed through ffdc2fd.
+
+- image/gfx move: every exported identifier of radui-go's old gfx is in
+  radlib image/gfx and in radui's alias package; nothing breaks.
+- API.md: reads well and matches Josh's rules. Added "Stability and
+  experimental packages" (both repos): a gap is fine for v0.1, wrong
+  behaviour is not; incomplete or unverified packages carry a "# Status
+  Experimental: ..." section and a README mark. image/svg is marked
+  (1,001 of 1,815 resvg tests; no filters, no text).
+- image/qr: 46 of our codes read by zxing-cpp, 48 python-qrcode codes
+  read by ours, version-40 capacities match ISO 18004 at the limits.
+  API nit: Encoder.Mask is 1 to 8 for patterns 0 to 7 while Code.Mask is
+  0 to 7; easy to get wrong.
+- text/regex c70330f (optimiser): 60,000 random patterns and subjects
+  give the same matches and groups as V8; fuzzed. TypeScript
+  highlighting is now 0.5 ms per line (was 3), a 1000 letter word 0.1 s
+  (was 1.4 s).
+- text/hyphen 25d6cf9: verified, the slow word now takes 6 ms.
+- Design tokens (radui): extreme theme file values (1e300, negative)
+  neither panic nor hang, but sizes are not clamped.
+
+Still open, owners are on them; the reviewer verifies when they land:
+image/svg render-time reference multiplication and <use> cost,
+doc/xlsx ReadAll padding, doc/docx runs per paragraph (details below).
+
+To mark experimental before v0.1 unless verified first (candidates):
+net/ssh, net/quic, net/http3 (interop tests need servers that are not
+in the sandbox), script/js, doc/epub and the ODF reader, anything else
+whose README row names no reference.
+
 ## Reviewer notes: paused mid-review (2026-12-08 7:05 AM CST)
 
 Josh paused all work. This review (diffs bbae55c..3c41dcc plus doc/docx,

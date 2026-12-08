@@ -175,6 +175,7 @@ func (b *winBackend) wait(timeout time.Duration) error {
 			win32.TranslateMessage(&m)
 			win32.DispatchMessage(&m)
 		}
+		b.app.takePosted() // App.Post's wake-up only ends the wait if the events are queued
 		now := time.Now()
 		next := time.Duration(-1)
 		for _, ww := range b.windows {

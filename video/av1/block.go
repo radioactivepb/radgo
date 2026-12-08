@@ -253,6 +253,9 @@ func (t *frameState) partitionCdf(r, c, bSize int, availU, availL bool) []uint16
 }
 
 // decodeBlock is decode_block.
+// blockHook, when set (by tests), sees every block after prediction.
+var blockHook func(*frameState)
+
 func (t *frameState) decodeBlock(r, c, subSize int) {
 	t.miRow, t.miCol, t.miSize = r, c, subSize
 	bw4 := int(num4x4BlocksWide[subSize])
@@ -330,6 +333,9 @@ func (t *frameState) decodeBlock(r, c, subSize int) {
 		}
 	}
 	t.computePrediction()
+	if blockHook != nil {
+		blockHook(t)
+	}
 	t.residual()
 	for y := r; y < rEnd; y++ {
 		for x := c; x < cEnd; x++ {

@@ -119,6 +119,7 @@ type frameState struct {
 
 	// Inter-frame neighbour info (set by the ref frames syntax helpers).
 	inter interBlockState
+	pred  *interPredState // scratch shared by the decoder's frames
 
 	// Coefficients.
 	quant   [1024]int32
@@ -126,7 +127,6 @@ type frameState struct {
 	residue [64 * 64]int32
 	// Scratch for prediction.
 	predBuf [2][128 * 128]int32
-	mask    [128 * 128]int32
 }
 
 const bdStride = 35 // BlockDecoded row stride (sbSize4 + 3)
@@ -139,6 +139,10 @@ func (d *Decoder) startFrame() {
 	s := d.seq
 	t := &frameState{d: d, seq: s, fh: h}
 	d.cur = t
+	if d.predScratch == nil {
+		d.predScratch = new(interPredState)
+	}
+	t.pred = d.predScratch
 	t.miRows, t.miCols = h.miRows, h.miCols
 	t.subX, t.subY = s.SubsamplingX, s.SubsamplingY
 	t.numPlanes = s.numPlanes
@@ -148,6 +152,9 @@ func (d *Decoder) startFrame() {
 	t.yModes = make([]uint8, n)
 	t.uvModes = make([]uint8, n)
 	t.refFrames = make([][2]int8, n)
+	for i := range t.refFrames {
+		t.refFrames[i] = [2]int8{unwritten, none}
+	}
 	t.isInters = make([]bool, n)
 	t.skipModes = make([]bool, n)
 	t.skips = make([]bool, n)

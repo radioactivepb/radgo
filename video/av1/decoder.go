@@ -68,6 +68,8 @@ type Decoder struct {
 
 	cur *frameState // the frame being decoded
 
+	predScratch *interPredState
+
 	out []*Frame
 }
 
@@ -148,6 +150,9 @@ func (d *Decoder) failf(format string, args ...any) {
 // Decode decodes one temporal unit: a sequence of OBUs in the low-overhead
 // format, each with obu_has_size_field set (the last OBU may omit its size).
 // It returns the frames shown by the temporal unit, usually one.
+// debugPanics makes internal errors panic (set by tests to get a trace).
+var debugPanics = false
+
 func (d *Decoder) Decode(data []byte) (frames []*Frame, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -155,6 +160,9 @@ func (d *Decoder) Decode(data []byte) (frames []*Frame, err error) {
 			case decodeError:
 				err = e.err
 			case runtime.Error:
+				if debugPanics {
+					panic(r)
+				}
 				err = fmt.Errorf("av1: internal error: %v", e)
 			default:
 				panic(r)

@@ -385,6 +385,24 @@ Widgets (cloud thread), in order:
   offscreen only; right-click in a real Wayland session not checked.
 - Not built (niche for now): WebSocket sync, image paste, link
   autocompletion, :shortcode: emoji.
+Polish (step 4, cloud thread):
+- [x] Design tokens: `Tokens` (accent, neutral tint, status colours,
+  contrast, font size, heading ratio, unit, radius, density) →
+  `Theme.WithTokens`; palettes for both schemes derived in OKLCH from
+  the built-in ones (zero Tokens = exactly the old look); `WithScheme`
+  and desktop following keep the tokens (the desktop accent replaces the
+  app's while reported, then the app's comes back). Type scale
+  (`Theme.Type`, `TypeRole`, `Theme.Font/TypeSize`, `Label.Role`) used by
+  headings, table headers, tooltips, status bars, DocView headings.
+  Palette gained Warning and Success.
+- [x] Widget gallery covers every widget: new More tab (inline calendar
+  and colour picker, Image, Stack, TabBar, popovers, Prompt, custom
+  Dialog, syntax-highlighted code) and a Theme tab that edits the tokens
+  live, shows the palette and type scale, and copies the tokens as Go.
+- [ ] Theme files: Tokens from TOML/JSON need gfx.Color text
+  (un)marshalling; wait for the gfx move to radlib (image/gfx) and add
+  it there.
+- [ ] API style guide and docs pass (with the reviewer), v0.1 tag.
 - [ ] GPU renderer behind `gfx.Canvas` (after the app).
 
 radlib-go plans to move gfx's rasterizer core into a radlib package

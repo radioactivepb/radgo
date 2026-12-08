@@ -37,7 +37,7 @@ func main() {
 // build makes the gallery. It is separate from main so the test can
 // render it offscreen.
 func build(root *widget.Root, light *widget.Theme) widget.Widget {
-	dark := light.WithScheme(widget.Dark)
+	lk := &look{root: root, base: light, scheme: light.Scheme}
 	status := widget.NewStatusBar(widget.NewLabel("radui-go"))
 	status.SetText("Ready")
 	say := func(s string) { status.SetText(s) }
@@ -84,12 +84,11 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		AddMenu("View",
 			&widget.MenuItem{Label: "Dark mode", Checked: &darkMode, Action: func() {
 				root.FollowSystem = false // chosen by hand from now on
-				darkMode = root.Theme().Scheme != widget.Dark
-				if darkMode {
-					root.SetTheme(dark)
-				} else {
-					root.SetTheme(light)
+				lk.scheme = widget.Light
+				if root.Theme().Scheme != widget.Dark {
+					lk.scheme = widget.Dark
 				}
+				lk.apply()
 			}},
 		).
 		AddMenu("Help",
@@ -272,12 +271,21 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 	dataPage := widget.Padded(widget.Pad(16), widget.NewSplitView(widget.Horizontal, table,
 		widget.Column(widget.NewHeading("Options"), form).WithPadding(widget.Pad(12))))
 
+	more, moreTheme := morePage(root, say)
 	tabs := widget.NewTabs().
 		AddTab("Controls", widget.NewScrollView(controls)).
 		AddTab("Text", textPage).
 		AddTab("Lists", listsPage).
 		AddTab("Data", dataPage).
-		AddTab("Markdown", markdownPage(say))
+		AddTab("Markdown", markdownPage(say)).
+		AddTab("More", more).
+		AddTab("Theme", themePage(lk, say))
+	lk.onChange = append(lk.onChange, func() { darkMode = lk.scheme == widget.Dark })
+	root.OnThemeChange = func(t *widget.Theme) {
+		lk.scheme = t.Scheme
+		darkMode = t.Scheme == widget.Dark
+		moreTheme(t)
+	}
 
 	content := widget.Column(
 		bar,

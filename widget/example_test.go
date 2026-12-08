@@ -111,3 +111,36 @@ func ExampleNewTabBar() {
 	fmt.Println(tabs.Len(), tabs.Title(tabs.Selected()), tabs.Modified(tabs.Selected()))
 	// Output: 1 Plan true
 }
+
+// Design tokens restyle every widget, in light and dark: a few seed
+// colours and sizes become the whole palette and all metrics.
+func ExampleTheme_WithTokens() {
+	theme := widget.NewThemeFonts(widget.Light, nil, nil, nil) // NewTheme loads the system fonts
+	brand := theme.WithTokens(widget.Tokens{
+		Accent:   gfx.RGB(0, 150, 136), // teal
+		Radius:   8,
+		Density:  -1, // compact
+		FontSize: 15,
+	})
+	fmt.Println(brand.Accent == gfx.RGB(0, 150, 136), brand.Radius, brand.ControlHeight, brand.TypeSize(widget.TypeTitle))
+
+	// The tokens survive a scheme switch: the dark palette is restyled too.
+	dark := brand.WithScheme(widget.Dark)
+	fmt.Println(dark.Accent == brand.Accent, dark.Window == widget.DarkPalette.Window, dark.Radius)
+	// Output:
+	// true 8 26 19.5
+	// true true 8
+}
+
+// The type scale sets the size and style of each kind of text; labels
+// pick a role and follow it.
+func ExampleTypeScale() {
+	theme := *widget.NewThemeFonts(widget.Light, nil, nil, nil)
+	theme.Type[widget.TypeTitle] = widget.TypeSpec{Scale: 1.6, Style: widget.Bold}
+	title := widget.NewHeading("Settings") // Role TypeTitle
+	note := widget.NewLabel("Changes apply at once")
+	note.Role = widget.TypeCaption
+	_, _ = title, note
+	fmt.Println(theme.TypeSize(widget.TypeTitle), theme.TypeSize(widget.TypeCaption))
+	// Output: 22.4 12
+}

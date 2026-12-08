@@ -125,6 +125,8 @@ type Root struct {
 	// desktop's appearance settings say (window.AppearanceEvent). It is
 	// on by default; turn it off to choose the theme yourself.
 	FollowSystem bool
+	sysAccent    bool      // the theme's accent is the desktop's
+	ownAccent    gfx.Color // the app's accent token from before
 	// OnThemeChange, if set, is called after the theme changed, by
 	// SetTheme or by following the desktop: the place to switch colours
 	// the widgets do not take from the theme (a syntax theme, a chart's
@@ -1200,10 +1202,20 @@ func (r *Root) followAppearance(e window.AppearanceEvent) {
 	case window.PreferLight:
 		s = Light
 	}
-	t := r.theme.WithScheme(s)
-	if e.HasAccent {
-		t = t.WithAccent(e.Accent)
+	// The desktop's accent replaces the app's own while it reports one;
+	// the app's comes back when it stops.
+	acc := r.theme.tokens.Accent
+	switch {
+	case e.HasAccent:
+		if !r.sysAccent {
+			r.ownAccent, r.sysAccent = acc, true
+		}
+		acc = e.Accent
+		acc.A = 255
+	case r.sysAccent:
+		acc, r.sysAccent = r.ownAccent, false
 	}
+	t := r.theme.withSchemeAccent(s, acc)
 	if t.Palette != r.theme.Palette || t.Scheme != r.theme.Scheme {
 		r.SetTheme(t)
 	}

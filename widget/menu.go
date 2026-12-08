@@ -89,9 +89,9 @@ func (m *menu) Overflows() bool { return true }
 func (m *menu) Paint(p *Painter) {
 	th := p.Theme
 	r := m.Bounds()
-	p.Shadow(r, th.Radius+2, 10, th.Shadow)
-	p.FillRound(r, th.Radius+2, th.Surface)
-	p.StrokeRound(r, th.Radius+2, 1, th.Border)
+	p.Shadow(r, th.Radius*1.4, 10, th.Shadow)
+	p.FillRound(r, th.Radius*1.4, th.Surface)
+	p.StrokeRound(r, th.Radius*1.4, 1, th.Border)
 	for i, it := range m.items {
 		if i+1 >= len(m.rowY) || i >= len(m.lays) {
 			break

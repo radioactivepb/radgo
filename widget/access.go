@@ -311,7 +311,11 @@ func (r *Root) HandleAccess(req a11y.Request) {
 
 func (l *Label) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleLabel
-	if l.Style == Bold && l.FontSize < 0 {
+	switch {
+	case l.Role >= TypeH1 && l.Role <= TypeH6:
+		c.Node.Role = a11y.RoleHeading
+		c.Node.Level = int(l.Role-TypeH1) + 1
+	case l.Role == TypeTitle, l.Style == Bold && l.FontSize < 0:
 		c.Node.Role = a11y.RoleHeading
 		c.Node.Level = 2
 	}

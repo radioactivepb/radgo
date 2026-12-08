@@ -32,7 +32,9 @@ type Palette struct {
 	Selection     gfx.Color // selected text and list rows
 	SelectionText gfx.Color
 	Hover         gfx.Color // translucent overlay for hovered rows and items
-	Danger        gfx.Color
+	Danger        gfx.Color // errors, destructive actions
+	Warning       gfx.Color
+	Success       gfx.Color
 	Shadow        gfx.Color
 	Scrim         gfx.Color // behind modal dialogs
 	TooltipBg     gfx.Color
@@ -49,6 +51,7 @@ var (
 		Accent: gfx.RGB(38, 112, 222), AccentHover: gfx.RGB(28, 98, 204), AccentText: gfx.RGB(255, 255, 255),
 		Selection: gfx.RGB(193, 216, 250), SelectionText: gfx.RGB(28, 30, 33),
 		Hover: gfx.RGBA(0, 0, 0, 14), Danger: gfx.RGB(204, 46, 46),
+		Warning: gfx.RGB(176, 110, 0), Success: gfx.RGB(30, 135, 70),
 		Shadow: gfx.RGBA(0, 0, 0, 60), Scrim: gfx.RGBA(0, 0, 0, 90),
 		TooltipBg: gfx.RGB(48, 50, 54), TooltipText: gfx.RGB(240, 240, 240),
 	}
@@ -60,6 +63,7 @@ var (
 		Accent: gfx.RGB(76, 146, 245), AccentHover: gfx.RGB(98, 160, 248), AccentText: gfx.RGB(255, 255, 255),
 		Selection: gfx.RGB(38, 79, 138), SelectionText: gfx.RGB(240, 242, 245),
 		Hover: gfx.RGBA(255, 255, 255, 16), Danger: gfx.RGB(240, 90, 90),
+		Warning: gfx.RGB(240, 175, 60), Success: gfx.RGB(90, 200, 125),
 		Shadow: gfx.RGBA(0, 0, 0, 110), Scrim: gfx.RGBA(0, 0, 0, 120),
 		TooltipBg: gfx.RGB(230, 231, 233), TooltipText: gfx.RGB(28, 30, 33),
 	}
@@ -87,12 +91,16 @@ type Theme struct {
 	Padding       float64 // inner padding of controls
 	BorderWidth   float64
 	FocusWidth    float64 // focus ring
+	// Type is the type scale: the size and style of each kind of text,
+	// such as Type[TypeTitle]. Theme.Font(role) gives the face.
+	Type TypeScale
 	// ScrimBlur, if positive, blurs the window behind modal dialogs, as
 	// a Gaussian of this standard deviation in logical pixels, under the
 	// scrim colour. The blurred backdrop is cached while the dialog is
 	// open and redone when something behind it changes.
 	ScrimBlur float64
 
+	tokens              Tokens
 	regular, bold, mono []*text.Font
 	italic, boldItalic  []*text.Font // nil: use regular and bold
 	faces               map[faceKey]*text.Face
@@ -147,26 +155,20 @@ func NewThemeFonts(s Scheme, regular, bold, mono []*text.Font) *Theme {
 	if mono == nil {
 		mono = regular
 	}
-	t := &Theme{
-		FontSize: 14, Radius: 5, ControlHeight: 30, Spacing: 8, Padding: 10,
-		BorderWidth: 1, FocusWidth: 2,
-		regular: regular, bold: bold, mono: mono, faces: map[faceKey]*text.Face{},
-	}
-	t.setScheme(s)
+	t := &Theme{Scheme: s, regular: regular, bold: bold, mono: mono, faces: map[faceKey]*text.Face{}}
+	t.applyTokens(Tokens{})
 	return t
 }
 
 func (t *Theme) setScheme(s Scheme) {
 	t.Scheme = s
-	if s == Dark {
-		t.Palette = DarkPalette
-	} else {
-		t.Palette = LightPalette
-	}
+	t.Palette = t.tokens.Palette(s)
 }
 
-// WithScheme returns a copy of t with the other scheme's palette, sharing
-// fonts and metrics.
+// WithScheme returns a copy of t with the other scheme's palette, made
+// from the theme's Tokens, sharing fonts and metrics. Palette colours set
+// by hand are not carried over; restyle with WithTokens to keep them
+// across schemes.
 func (t *Theme) WithScheme(s Scheme) *Theme {
 	c := *t
 	c.faces = t.faces
@@ -229,30 +231,24 @@ func (t *Theme) WithFonts(style FontStyle, fonts []*text.Font) *Theme {
 // Body returns the regular face at FontSize.
 func (t *Theme) Body() *text.Face { return t.Face(Regular, 0) }
 
+// withSchemeAccent returns a copy of t in scheme s with accent token
+// acc (zero for the default).
+func (t *Theme) withSchemeAccent(s Scheme, acc gfx.Color) *Theme {
+	n := *t
+	n.faces = t.faces
+	n.tokens.Accent = acc
+	n.setScheme(s)
+	return &n
+}
+
 // WithAccent returns a copy of t whose accent, accent hover, text on
-// accent and selection colours derive from c.
+// accent and selection colours derive from c. It sets Tokens.Accent, so
+// WithScheme keeps the accent; other colours are left as they are.
 func (t *Theme) WithAccent(c gfx.Color) *Theme {
 	n := *t
 	n.faces = t.faces
 	c.A = 255
-	n.Accent = c
-	lum := (299*int(c.R) + 587*int(c.G) + 114*int(c.B)) / 1000
-	if t.Scheme == Dark {
-		n.AccentHover = mix(c, gfx.RGB(255, 255, 255), 0.15)
-		n.Selection = mix(t.Field, c, 0.45)
-	} else {
-		n.AccentHover = mix(c, gfx.RGB(0, 0, 0), 0.12)
-		n.Selection = mix(t.Field, c, 0.3)
-	}
-	n.AccentText = gfx.RGB(255, 255, 255)
-	if lum > 160 {
-		n.AccentText = gfx.RGB(20, 20, 20)
-	}
+	n.tokens.Accent = c
+	accentColors(&n.Palette, c, n.Scheme)
 	return &n
-}
-
-// mix blends from a toward b by f (0 to 1), opaque.
-func mix(a, b gfx.Color, f float64) gfx.Color {
-	m := func(x, y uint8) uint8 { return uint8(float64(x) + (float64(y)-float64(x))*f + 0.5) }
-	return gfx.RGB(m(a.R, b.R), m(a.G, b.G), m(a.B, b.B))
 }

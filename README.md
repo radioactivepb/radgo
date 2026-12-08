@@ -53,7 +53,7 @@ go env -w GOPRIVATE=git.radon.win
 | `gfx` | Working | CPU rasterizer into a premultiplied BGRA surface. Paths with lines, quadratic and cubic Béziers, arcs, ellipses and rounded rectangles; analytic anti-aliasing; non-zero and even-odd fills; strokes with miter, round and bevel joins and butt, round and square caps; a rectangular clip stack; affine transforms; image drawing with bilinear filtering; coverage masks for cached glyphs. Headless: it imports no window or platform code. |
 | `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, OpenType shaping through `radlib-go/font/shape` (ligatures, Arabic joining, mark positioning, kerning), line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
 | `window` | Working on Wayland and macOS | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
-| `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
+| `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes made from design tokens that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
 | `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib-go/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
 | `widget/spellcheck` | Working | Spell checking for `TextArea` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
@@ -359,6 +359,35 @@ editor.OnChange = func(src string) { preview.SetMarkdown(src) }
 An `Icon` is any `func(p *Painter, r gfx.Rect, c gfx.Color)`, so the
 `widget/icon` set, `ImageIcon` bitmaps, `TintIcon` recolourings and an
 app's own drawings are interchangeable.
+
+### Themes and design tokens
+
+A `Theme` is made from `Tokens`: a few seed colours (accent, a neutral
+tint for the greys, danger, warning, success, contrast) and base sizes
+(font size, heading ratio, spacing unit, corner radius, density).
+`Theme.WithTokens` derives the whole palette, for light and dark, and
+every metric from them, so one change restyles all widgets, and
+`WithScheme` (and following the desktop) keeps the restyle. The zero
+`Tokens` are the built-in look.
+
+```go
+theme = theme.WithTokens(widget.Tokens{
+	Accent:  gfx.RGB(0, 150, 136),   // teal
+	Neutral: gfx.RGB(150, 110, 70),  // warm greys
+	Radius:  8,
+	Density: -1,                     // compact
+})
+root.SetTheme(theme)
+```
+
+Text sizes come from the theme's type scale: `Theme.Type[role]` gives
+the size (a multiple of the body size) and style of each kind of text
+(`TypeBody`, `TypeCaption`, `TypeSmall`, `TypeLabel`, `TypeTitle`,
+`TypeCode`, `TypeH1` to `TypeH6`), `Theme.Font(role)` the face, and
+`Label.Role` picks one. Markdown headings, table headers, tooltips and
+status bars use it, so editing the scale restyles them. The gallery's
+Theme tab (`go run ./examples/widgets`) edits the tokens live and copies
+them as Go.
 
 ### Customising
 

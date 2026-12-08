@@ -210,7 +210,7 @@ func (c *toastCard) Overflows() bool { return true }
 
 func (c *toastCard) Paint(p *Painter) {
 	r := c.Bounds()
-	rad := p.Theme.Radius + 3
+	rad := p.Theme.Radius * 1.6
 	p.Shadow(r, rad, 12, p.Theme.Shadow)
 	p.FillRound(r, rad, p.Theme.TooltipBg)
 }

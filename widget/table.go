@@ -183,7 +183,7 @@ func (t *Table) Paint(p *Painter) {
 	p.Save()
 	p.Clip(hdr)
 	defer p.Restore()
-	face := th.Face(Bold, th.FontSize*0.92)
+	face := th.Font(TypeLabel)
 	for i, c := range t.Columns {
 		if i >= len(t.widths) {
 			break

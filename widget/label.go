@@ -8,9 +8,14 @@ import (
 // Label shows text: one line by default, wrapped when Wrap is set.
 type Label struct {
 	Base
-	text  string
+	text string
+	// Role picks the size and style from the theme's type scale
+	// (Theme.Type), so the label follows restyling; the default is body
+	// text. Style and FontSize, when set, override it.
+	Role  TypeRole
 	Style FontStyle
-	// FontSize overrides the theme's body size when positive.
+	// FontSize overrides the role's size when positive; negative values
+	// are multiples of the theme's body size.
 	FontSize float64
 	// Color overrides the theme's text color when its alpha is not 0.
 	Color gfx.Color
@@ -29,9 +34,10 @@ type Label struct {
 // NewLabel returns a one-line label.
 func NewLabel(s string) *Label { return &Label{text: s} }
 
-// NewHeading returns a bold label at 1.3 times the body size.
+// NewHeading returns a label in the theme's title style
+// (Type[TypeTitle]: bold, 1.3 times the body size by default).
 func NewHeading(s string) *Label {
-	return &Label{text: s, Style: Bold, FontSize: -1.3}
+	return &Label{text: s, Role: TypeTitle}
 }
 
 // NewParagraph returns a wrapping label.
@@ -52,11 +58,17 @@ func (l *Label) SetText(s string) {
 
 func (l *Label) face() *text.Face {
 	t := l.Theme()
-	size := l.FontSize
-	if size < 0 {
-		size = t.FontSize * -size // negative sizes are multiples of the body size
+	size, style := t.TypeSize(l.Role), l.Style
+	if l.Role < NumTypeRoles && style == Regular {
+		style = t.Type[l.Role].Style
 	}
-	return t.Face(l.Style, size)
+	switch {
+	case l.FontSize > 0:
+		size = l.FontSize
+	case l.FontSize < 0:
+		size = t.FontSize * -l.FontSize
+	}
+	return t.Face(style, size)
 }
 
 func (l *Label) layoutFor(w float64) *text.Layout {

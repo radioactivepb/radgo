@@ -34,9 +34,9 @@ func (p *popover) Overflows() bool { return true }
 func (p *popover) Paint(pt *Painter) {
 	th := pt.Theme
 	r := p.Bounds()
-	pt.Shadow(r, th.Radius+2, 10, th.Shadow)
-	pt.FillRound(r, th.Radius+2, th.Surface)
-	pt.StrokeRound(r, th.Radius+2, 1, th.Border)
+	pt.Shadow(r, th.Radius*1.4, 10, th.Shadow)
+	pt.FillRound(r, th.Radius*1.4, th.Surface)
+	pt.StrokeRound(r, th.Radius*1.4, 1, th.Border)
 }
 
 // Event keeps clicks on the panel from reaching what is below.

@@ -13,7 +13,7 @@ func newTooltip(s string) *tooltip { return &tooltip{text: s} }
 
 func (t *tooltip) Measure(c Constraints) Size {
 	th := t.Theme()
-	t.lay = th.Face(Regular, th.FontSize*0.9).Layout(t.text, text.Options{MaxWidth: min(360, c.MaxW-12)})
+	t.lay = th.Font(TypeSmall).Layout(t.text, text.Options{MaxWidth: min(360, c.MaxW-12)})
 	return c.Clamp(Size{t.lay.Width + 16, t.lay.Height + 10})
 }
 

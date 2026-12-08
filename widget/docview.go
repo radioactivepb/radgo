@@ -98,6 +98,7 @@ type DocView struct {
 
 	blocks []Block
 	top    []docTop    // one per top-level block
+	heads  TypeScale   // the type scale headings were built with
 	built  []*docBuilt // every block with a widget, outermost first
 	kinds  []BlockKind // the kinds of the children, for spacing
 	cur    []*docBuilt // collects d.built while building one block
@@ -318,7 +319,14 @@ func (d *DocView) rich(spans []Span) *RichText {
 	return t
 }
 
-var headingScale = [7]float64{1, 1.9, 1.5, 1.25, 1.1, 1, 0.9}
+// typeScale returns the theme's type scale, or the default before the
+// view is in a tree.
+func (d *DocView) typeScale() TypeScale {
+	if t := d.Theme(); t != nil {
+		return t.Type
+	}
+	return defaultTypeScale
+}
 
 func (d *DocView) buildDefault(b *Block) Widget {
 	switch b.Kind {
@@ -326,16 +334,20 @@ func (d *DocView) buildDefault(b *Block) Widget {
 		return d.rich(b.Spans)
 	case BlockHeading:
 		lv := min(max(b.Level, 1), 6)
+		d.heads = d.typeScale()
+		spec := d.heads[TypeH1+TypeRole(lv-1)]
 		spans := make([]Span, len(b.Spans))
 		for i, s := range b.Spans {
 			if s.Scale == 0 && s.Size == 0 {
-				s.Scale = headingScale[lv]
+				s.Scale = spec.Scale
 			}
-			switch s.Style {
-			case Regular:
-				s.Style = Bold
-			case Italic:
-				s.Style = BoldItalic
+			if spec.Style == Bold || spec.Style == BoldItalic {
+				switch s.Style {
+				case Regular:
+					s.Style = Bold
+				case Italic:
+					s.Style = BoldItalic
+				}
 			}
 			if lv == 6 && s.Color.A == 0 {
 				s.Muted = true
@@ -588,8 +600,23 @@ func (d *DocView) applySpacing() {
 	spaceBlocks(&d.Flex, d.kinds, 1, t)
 }
 
-// ThemeChanged recomputes the spacing.
-func (d *DocView) ThemeChanged() { d.applySpacing() }
+// ThemeChanged recomputes the spacing, and rebuilds the headings when
+// the theme's type scale gives them another size or style.
+func (d *DocView) ThemeChanged() {
+	d.applySpacing()
+	if t := d.Theme(); t != nil && t.Type != d.heads && len(d.top) > 0 && d.hasHeadings() {
+		d.Rebuild()
+	}
+}
+
+func (d *DocView) hasHeadings() bool {
+	for _, k := range d.kinds {
+		if k == BlockHeading {
+			return true
+		}
+	}
+	return false
+}
 
 func spaceBlocks(f *Flex, kinds []BlockKind, gapEm float64, t *Theme) {
 	em := t.FontSize

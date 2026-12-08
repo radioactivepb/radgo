@@ -1,0 +1,170 @@
+package widget
+
+import (
+	"testing"
+
+	"git.radon.win/radon/radlib-go/image/colorspace"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/window"
+)
+
+func TestTokensDefault(t *testing.T) {
+	for _, s := range []Scheme{Light, Dark} {
+		th := testTheme(t, s)
+		want := LightPalette
+		if s == Dark {
+			want = DarkPalette
+		}
+		if th.Palette != want || (Tokens{}).Palette(s) != want {
+			t.Errorf("scheme %v: zero tokens changed the built-in palette", s)
+		}
+		if th.FontSize != 14 || th.Radius != 5 || th.ControlHeight != 30 || th.Spacing != 8 ||
+			th.Padding != 10 || th.BorderWidth != 1 || th.FocusWidth != 2 || th.Type != defaultTypeScale {
+			t.Errorf("scheme %v: default metrics changed: %+v", s, th)
+		}
+		if got := th.TypeSize(TypeCaption); got != 12 {
+			t.Errorf("caption size %v, want 12", got)
+		}
+		if got := th.WithTokens(Tokens{}); got.Palette != th.Palette || got.ControlHeight != 30 {
+			t.Error("WithTokens(zero) changed the theme")
+		}
+	}
+}
+
+func contrast(a, b gfx.Color) float64 {
+	return colorspace.Contrast(colorspace.FromColor(a), colorspace.FromColor(b))
+}
+
+func TestTokensColors(t *testing.T) {
+	base := testTheme(t, Light)
+	teal := gfx.RGB(0, 150, 136)
+	th := base.WithTokens(Tokens{Accent: teal, Neutral: gfx.RGB(150, 110, 70)})
+	if th.Accent != teal || th.Tokens().Accent != teal {
+		t.Errorf("accent %v", th.Accent)
+	}
+	// The neutral tint changes the hue of the greys, not their lightness.
+	w0, w1 := colorspace.FromColor(base.Window).OKLCH(), colorspace.FromColor(th.Window).OKLCH()
+	if d := w1.L - w0.L; d > 0.01 || d < -0.01 {
+		t.Errorf("tint moved the window lightness %v to %v", w0.L, w1.L)
+	}
+	if th.Window == base.Window || th.Border == base.Border {
+		t.Error("neutral tint left the greys alone")
+	}
+	if c := colorspace.FromColor(th.Text).OKLCH(); c.C > 0.03 {
+		t.Errorf("text too colourful: chroma %v", c.C)
+	}
+	// Switching scheme keeps the tokens.
+	dark := th.WithScheme(Dark)
+	if dark.Accent != teal || dark.Window == DarkPalette.Window || dark.Tokens() != th.Tokens() {
+		t.Error("WithScheme lost the tokens")
+	}
+	if dark.WithScheme(Light).Palette != th.Palette {
+		t.Error("light, dark, light is not the same palette")
+	}
+
+	// Status colours stay readable on both schemes, whatever the seed.
+	for _, seed := range []gfx.Color{gfx.RGB(255, 230, 0), gfx.RGB(0, 0, 90), gfx.RGB(120, 255, 120), gfx.RGB(255, 40, 40)} {
+		tk := Tokens{Danger: seed, Warning: seed, Success: seed}
+		for _, s := range []Scheme{Light, Dark} {
+			p := tk.Palette(s)
+			for _, c := range []gfx.Color{p.Danger, p.Warning, p.Success} {
+				if r := contrast(c, p.Window); r < 3 {
+					t.Errorf("seed %v scheme %v: status colour %v has contrast %.2f on the window", seed, s, c, r)
+				}
+			}
+		}
+	}
+
+	// Contrast raises the text and border contrast in both schemes.
+	for _, s := range []Scheme{Light, Dark} {
+		p0, p1 := Tokens{}.Palette(s), Tokens{Contrast: 1}.Palette(s)
+		if contrast(p1.TextMuted, p1.Window) <= contrast(p0.TextMuted, p0.Window) ||
+			contrast(p1.Border, p1.Window) <= contrast(p0.Border, p0.Window) {
+			t.Errorf("scheme %v: Contrast did not raise contrast", s)
+		}
+	}
+}
+
+func TestTokensSizes(t *testing.T) {
+	base := testTheme(t, Light)
+	th := base.WithTokens(Tokens{FontSize: 16, Unit: 5, Radius: 8, Density: -1})
+	if th.FontSize != 16 || th.Spacing != 10 || th.Radius != 8 {
+		t.Errorf("sizes %v %v %v", th.FontSize, th.Spacing, th.Radius)
+	}
+	if th.ControlHeight >= 16*30/14.0 || th.Padding >= 12.5 {
+		t.Errorf("compact density did not shrink controls: %v %v", th.ControlHeight, th.Padding)
+	}
+	if sq := base.WithTokens(Tokens{Square: true, Radius: 8}); sq.Radius != 0 {
+		t.Errorf("Square kept radius %v", sq.Radius)
+	}
+	if roomy := base.WithTokens(Tokens{Density: 1}); roomy.ControlHeight <= 30 {
+		t.Errorf("comfortable density height %v", roomy.ControlHeight)
+	}
+	r := base.WithTokens(Tokens{TypeRatio: 1.25})
+	for i := TypeH1; i < TypeH6; i++ {
+		if r.Type[i].Scale <= r.Type[i+1].Scale {
+			t.Errorf("heading %d not larger than the next", i-TypeH1+1)
+		}
+	}
+	if r.Type[TypeH5].Scale != 1 || r.Type[TypeH1].Scale < 2.4 {
+		t.Errorf("ratio headings %v", r.Type)
+	}
+}
+
+func TestAccentFollowsSystem(t *testing.T) {
+	host := newTestHost(200, 100)
+	brand := gfx.RGB(0, 150, 136)
+	r := NewRoot(host, testTheme(t, Light).WithTokens(Tokens{Accent: brand, Radius: 9}))
+	r.SetContent(NewLabel("x"))
+	r.Frame()
+	sys := gfx.RGB(200, 40, 120)
+	r.Handle(window.AppearanceEvent{Accent: sys, HasAccent: true})
+	if r.Theme().Accent != sys || r.Theme().Radius != 9 {
+		t.Errorf("system accent: %v radius %v", r.Theme().Accent, r.Theme().Radius)
+	}
+	r.Handle(window.AppearanceEvent{})
+	if r.Theme().Accent != brand {
+		t.Errorf("app accent not restored: %v", r.Theme().Accent)
+	}
+}
+
+func TestTypeRoles(t *testing.T) {
+	h := NewHeading("Title")
+	body := NewLabel("body")
+	r, _ := newTestRoot(t, 300, 200, Column(h, body))
+	if f := h.face(); f.Size != r.Theme().TypeSize(TypeTitle) || h.Theme().Type[TypeTitle].Style != Bold {
+		t.Errorf("heading size %v", f.Size)
+	}
+	// Restyling the type scale restyles labels by role.
+	big := *r.Theme()
+	big.Type[TypeTitle] = TypeSpec{Scale: 2, Style: Italic}
+	r.SetTheme(&big)
+	r.Layout()
+	if f := h.face(); f.Size != 28 {
+		t.Errorf("heading after restyle %v", f.Size)
+	}
+	if f := body.face(); f.Size != 14 {
+		t.Errorf("body changed: %v", f.Size)
+	}
+	// Explicit fields still win.
+	h.FontSize = 10
+	if f := h.face(); f.Size != 10 {
+		t.Errorf("FontSize override %v", f.Size)
+	}
+
+	// Markdown headings follow the theme's H sizes.
+	v := NewMarkdownView("# Big\n\ntext\n")
+	r.SetContent(v)
+	r.Layout()
+	hd := v.WidgetFor(&v.Blocks()[0])
+	h1 := func() float64 { return hd.WidgetBase().Rect().H }
+	before := h1()
+	th := *r.Theme()
+	th.Type[TypeH1].Scale = 3
+	r.SetTheme(&th)
+	r.Layout()
+	hd = v.WidgetFor(&v.Blocks()[0])
+	if h1() <= before {
+		t.Errorf("H1 did not grow with the type scale: %v -> %v", before, h1())
+	}
+}

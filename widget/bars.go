@@ -141,7 +141,7 @@ func NewStatusBar(items ...Widget) *StatusBar {
 	s.SetChildren(append([]Widget{s.msg}, items...)...)
 	s.SetThemeFunc(func(t *Theme) *Theme {
 		c := *t
-		c.FontSize = t.FontSize - 2
+		c.FontSize = t.TypeSize(TypeCaption)
 		c.ControlHeight = t.ControlHeight - 6
 		return &c
 	})

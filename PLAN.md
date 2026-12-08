@@ -8,6 +8,63 @@ official conformance suite for its standard where one exists.
 
 Status as of 2026-12-07: round 2 in progress (sections below).
 
+## Current state and next steps (2026-12-08 10:45 AM CST)
+
+Read this first when picking the project up, for example from a new
+account. Everything needed is in the two repos; nothing lives only in a
+chat.
+
+**Released.** `v0.2.0` at e4d3665 (radui-go `v0.1.0` requires it). Release
+rule: gaps are fine, wrong behaviour is not; a package that was not
+checked against a reference carries a `# Status` / `Experimental:` section
+in its package doc and a mark in the README (API.md, "Stability and
+experimental packages"). Experimental now: image/svg, script/js/ast,
+auth/oauth2, auth/oidc, net/{stun,turn,ice,dtls,srtp,rtcp,rtp,mdns},
+sys/serial.
+
+**On main since the tag** (not yet in a release): image/svg limits (use,
+mask, pattern, opacity and clip nesting; past the cap content is left
+out), web/sri, sys/serial (from Mentor II Drive Software; Linux tested on
+ptys, Windows on real hardware, macOS unrun).
+
+**Branches waiting.**
+
+| Branch | From | State |
+|---|---|---|
+| feat/cad | Print2CAD | cad/dxf, cad/dwg, cad/cleanup, font/outlinetext. Not reviewed. Its owner says when it is ready; the reviewer then checks it against API.md and the hostile-input bar and merges it. |
+| feat/win32 | Windows backend thread | sys/win32 bindings for radui's Windows backend (radui-go feat/windows). Not reviewed. Mentor II Drive Software also planned a radui Windows backend: compare before either goes further. |
+| feat/scan | Print2CAD | text/ocr, work in progress (model not trained). Not ready. |
+| feat/serial, feat/dbus, feat/sixel, feat/unicode-width | | merged; can be deleted. |
+
+**Goal of the next release.** MentorSoft (Mentor II Drive Software) and
+Print2CAD build on tagged releases of both repos, Windows included. That
+needs: feat/cad and feat/win32 reviewed and merged, radui-go feat/windows
+merged, `go vet` clean for windows/amd64, then tags (Josh decides when;
+`tag-v0.1.sh` from the docs thread is the model).
+
+**Where each workstream stopped.** Each section below ends with its own
+pick-up point: web platform (web/cors paused, then filters and text in
+image/svg, web/csp), documents (SQLite-format writer paused), media,
+WebRTC, desktop (net/ipp, sys/hid, sys/bluez parked), app infrastructure
+(protobuf, gRPC, msgpack, CRDT held until after the release), JavaScript
+engine (deferred to the very end, staged plan in its section).
+
+**Open reviewer findings** are in the "Reviewer notes" sections, newest
+first. The ones that matter most: spell.Suggest is slow on long
+non-words; fts repeated query words; doc/pdf MaxDecodeTotal counts over
+the Reader's life; app/update does not re-verify the staged file at Apply
+and accepts legacy minisign signatures; about 35 packages lack a README
+"Testing" row; sys/serial's Windows Close change (8ee33c1) is unrun. The
+parked security reviewer's unread list (stun, turn, mdns, ice, rtp, rtcp,
+desktopentry Exec quoting, dbus client, websocket server, sse, web/html)
+is under "Security and protocol reviewer notes".
+
+**How to work here.** Push tested work to main, `git pull --rebase`
+first. Before a push: gofmt, `go vet` for linux amd64/386/arm64,
+darwin/arm64 and windows/amd64, tests. Auth is the `RADON_GIT_TOKEN`
+environment variable. Reference tools and review methods are in
+"Checks before pushing" and the reviewer sections.
+
 ## Done
 
 | Package | Standard | Conformance |

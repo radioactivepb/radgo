@@ -38,7 +38,9 @@ var (
 	// ErrUnavailable is returned when no portal (or not the needed
 	// interface) runs on the session bus.
 	ErrUnavailable = errors.New("portal: not available")
-	ErrClosed      = errors.New("portal: closed")
+	// ErrClosed is returned by calls on a closed Portal, and by calls in
+	// progress when Close runs.
+	ErrClosed = errors.New("portal: closed")
 )
 
 // Error is a D-Bus error the portal answered with.

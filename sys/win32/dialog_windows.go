@@ -97,6 +97,7 @@ func (d *FileDialog) run(p *Proc, o *OpenFileName) error {
 // DialogError is a common dialog failure (CommDlgExtendedError).
 type DialogError struct{ Code uint32 }
 
+// Error returns the CommDlgExtendedError code in hexadecimal.
 func (e *DialogError) Error() string {
 	return "win32: file dialog failed: " + HRESULT(int32(e.Code)).Error()[len("win32: HRESULT "):]
 }

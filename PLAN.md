@@ -284,8 +284,23 @@ Test setup is in the project notes: headless Weston for
 
 ## Next
 
-Paused 2026-12-07 23:20 UTC (Josh chose "Pause radui here"). Nothing is
-half done. Resume here when asked.
+Round 3 (resumed 2026-12-08 04:30 UTC). Two threads work on radui: the
+cloud thread does widgets, then a small real app on both libraries,
+then the GPU renderer; a thread on Josh's Mac owns the darwin backend
+(items 1 and 2). Pull before each push.
+
+Widgets (cloud thread), in order:
+- [x] Per-widget themes (`SetTheme`, `SetThemeFunc`), `ThemeChanger` /
+  `Attacher`, layer `Owner`, `Root.Locale`.
+- [x] `Calendar`, `DatePicker`, `Base.ShowPopover`.
+- [ ] Colour picker.
+- [ ] Rich-text / markdown view.
+- [ ] Drag-to-reorder lists.
+- [ ] Other common widgets real apps need.
+- [ ] A small real app on radui-go and radlib-go.
+- [ ] GPU renderer behind `gfx.Canvas` (after the app).
+
+Mac thread:
 
 1. macOS: the backend runs and its e2e tests pass on macOS 27 (fixed a
    popup crash: int64 message arguments). IME, drag and drop and
@@ -297,11 +312,7 @@ half done. Resume here when asked.
    incremental updates are done.)
 
 ### Later
-- More widgets, not started: date picker (radlib-go `intl/locale`
-  `Tag.WeekInfo` now gives first day, weekend and minimal days; month
-  and weekday names come from `intl/datetime`), colour picker,
-  rich-text/markdown view, drag-to-reorder lists.
-- GPU renderer behind `gfx.Canvas`.
+- Mirror layouts (rows, forms, tabs) for right-to-left locales.
 - Other platforms if wanted.
 
 ## Reviewer notes (round 2, stopped 2026-12-08 00:17 UTC)

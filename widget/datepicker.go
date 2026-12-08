@@ -1,0 +1,197 @@
+package widget
+
+import (
+	"time"
+
+	"git.radon.win/radon/radlib-go/intl/datetime"
+	"git.radon.win/radon/radui-go/a11y"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// DatePicker shows a date and opens a Calendar below it to change it,
+// when clicked or with Space, Enter or Alt+Down. The date is formatted
+// for the locale (the Root's, or the calendar's Locale) in DateStyle.
+//
+// Configure the calendar (Min, Max, DayDisabled, WeekNumbers, PaintDay)
+// through Calendar; its OnChange belongs to the picker.
+type DatePicker struct {
+	Button
+	// OnChange is called with the day the user picks.
+	OnChange func(day time.Time)
+	// DateStyle is how the date is written: "short", "medium" (the
+	// default), "long" or "full", as in Intl.DateTimeFormat.
+	DateStyle string
+	// Placeholder is shown while no date is chosen.
+	Placeholder string
+
+	cal   *Calendar
+	close func()
+	fmtr  *datetime.Formatter
+	fmtK  string // locale and style fmtr was made for
+}
+
+// NewDatePicker returns a picker showing sel; a zero sel shows the
+// placeholder until a date is picked.
+func NewDatePicker(sel time.Time, onChange func(day time.Time)) *DatePicker {
+	d := &DatePicker{OnChange: onChange, Placeholder: "Pick a date"}
+	d.cal = NewCalendar(sel, nil)
+	d.cal.OnChange = d.picked
+	d.SetFocusable(true)
+	d.OnClick = d.Open
+	return d
+}
+
+// Calendar returns the calendar the picker opens, to configure.
+func (d *DatePicker) Calendar() *Calendar { return d.cal }
+
+// Selected returns the chosen day, or the zero time.
+func (d *DatePicker) Selected() time.Time { return d.cal.Selected() }
+
+// SetSelected chooses a day without calling OnChange; zero clears it.
+func (d *DatePicker) SetSelected(day time.Time) {
+	d.cal.SetSelected(day)
+	d.Relayout()
+}
+
+// Open shows the calendar, at the chosen day's month.
+func (d *DatePicker) Open() {
+	if d.close != nil || d.Root() == nil {
+		return
+	}
+	if sel := d.cal.Selected(); !sel.IsZero() {
+		d.cal.SetSelected(sel) // back to its month and cursor
+	}
+	d.close = d.ShowPopover(d.cal, window.PopupBelow, func() {
+		d.close = nil
+		d.Invalidate()
+	})
+	d.Invalidate()
+}
+
+// IsOpen reports whether the calendar is showing.
+func (d *DatePicker) IsOpen() bool { return d.close != nil }
+
+func (d *DatePicker) picked(day time.Time) {
+	if d.close != nil {
+		d.close()
+	}
+	d.Relayout()
+	if d.OnChange != nil {
+		d.OnChange(day)
+	}
+}
+
+// Text returns the text the picker shows: the formatted date, or the
+// placeholder.
+func (d *DatePicker) Text() string {
+	sel := d.cal.Selected()
+	tag := resolveLocale(d.cal.Locale, d.Root()).String()
+	style := d.DateStyle
+	if style == "" {
+		style = "medium"
+	}
+	if k := tag + " " + style; d.fmtr == nil || d.fmtK != k {
+		f, err := datetime.New(tag, datetime.Options{DateStyle: style, TimeZone: "UTC"})
+		if err != nil {
+			f, _ = datetime.New("en", datetime.Options{DateStyle: "medium", TimeZone: "UTC"})
+		}
+		d.fmtr, d.fmtK = f, k
+	}
+	if sel.IsZero() {
+		return d.Placeholder
+	}
+	return d.fmtr.Format(time.Date(sel.Year(), sel.Month(), sel.Day(), 12, 0, 0, 0, time.UTC))
+}
+
+// ThemeChanged drops the cached formatter, as the locale may change.
+func (d *DatePicker) ThemeChanged() {
+	d.Button.ThemeChanged()
+	d.fmtr = nil
+	d.cal.ThemeChanged()
+}
+
+func (d *DatePicker) Measure(c Constraints) Size {
+	th := d.Theme()
+	f := th.Body()
+	w := f.Advance(d.Placeholder)
+	// As wide as the widest date of the year, so the field does not
+	// change size with the date.
+	d.Text()
+	if d.fmtr != nil {
+		for m := time.January; m <= time.December; m++ {
+			w = max(w, f.Advance(d.fmtr.Format(time.Date(2026, m, 28, 12, 0, 0, 0, time.UTC))))
+		}
+	}
+	return c.Clamp(Size{max(w+2*th.Padding+26, 120), th.ControlHeight})
+}
+
+func (d *DatePicker) Paint(p *Painter) {
+	th := p.Theme
+	saved, savedLay := d.text, d.lay
+	d.text, d.lay = "", nil
+	d.Button.Paint(p)
+	d.text, d.lay = saved, savedLay
+	col := th.Text
+	if d.Disabled() {
+		col = th.TextDisabled
+	} else if d.cal.Selected().IsZero() {
+		col = th.TextMuted
+	}
+	f := th.Body()
+	p.DrawText(f, d.Text(), th.Padding, (d.rect.H-f.Metrics().LineHeight())/2, col)
+	ic := th.TextMuted
+	if d.Disabled() {
+		ic = th.TextDisabled
+	}
+	s := 14.0
+	CalendarIcon(p, gfx.Rect{X: d.rect.W - th.Padding - s, Y: (d.rect.H - s) / 2, W: s, H: s}, ic)
+}
+
+// CalendarIcon draws a small calendar sheet filling r in colour c.
+func CalendarIcon(p *Painter, r gfx.Rect, c gfx.Color) {
+	w := max(1, r.W/12)
+	body := gfx.Rect{X: r.X + w/2, Y: r.Y + r.H*0.15 + w/2, W: r.W - w, H: r.H*0.85 - w}
+	p.StrokeRound(body, r.W*0.12, w, c)
+	p.Fill(gfx.Rect{X: body.X, Y: body.Y, W: body.W, H: r.H * 0.22}, c)
+	for _, fx := range []float64{0.3, 0.7} {
+		x := r.X + r.W*fx
+		p.Line(x, r.Y, x, r.Y+r.H*0.3, w*1.2, c)
+	}
+	d := r.W * 0.12
+	for row := 0; row < 2; row++ {
+		for col := 0; col < 3; col++ {
+			x := body.X + body.W*(0.22+0.28*float64(col)) - d/2
+			y := body.Y + r.H*0.38 + float64(row)*r.H*0.22
+			p.Fill(gfx.Rect{X: x, Y: y, W: d, H: d}, c)
+		}
+	}
+}
+
+func (d *DatePicker) Event(e Event) bool {
+	if k, ok := e.(*KeyEvent); ok && k.Pressed && k.Key == window.KeyDown && k.Mods.Has(window.ModAlt) {
+		d.Open()
+		return true
+	}
+	return d.Button.Event(e)
+}
+
+// Access describes the picker as a combo box named by its date.
+func (d *DatePicker) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleComboBox
+	c.Node.Name = d.Text()
+	c.Node.States |= a11y.HasPopup
+	if d.close != nil {
+		c.Node.States |= a11y.Expanded
+	}
+	c.Node.Actions = []a11y.Action{a11y.Click}
+}
+
+// AccessRequest opens the calendar on a click action.
+func (d *DatePicker) AccessRequest(key int, r a11y.Request) bool {
+	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !d.Disabled() {
+		d.Open()
+		return true
+	}
+	return false
+}

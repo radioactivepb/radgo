@@ -229,6 +229,49 @@ typing in the dialog does not blur again.
 `Root.ShowFileDialog` shows the desktop's file dialog and calls back with
 the answer. `go run ./examples/widgets` is a gallery of every widget.
 
+`Calendar` and `DatePicker` pick a day. Month and weekday names, digits,
+the first day of the week, the weekend and week numbers follow
+`Root.Locale()`, which comes from LC_ALL, LC_TIME or LANG
+(`radlib-go/intl/locale.FromEnv`) and can be set with `Root.SetLocale`;
+right-to-left locales get a mirrored grid. Calendars take `Min`, `Max`
+and a `DayDisabled` function, and `PaintDay` replaces or decorates the
+day cells:
+
+```go
+due := widget.NewDatePicker(time.Now(), func(d time.Time) { fmt.Println("due", d) })
+cal := due.Calendar()
+cal.Min = time.Now()
+cal.WeekNumbers = true
+cal.PaintDay = func(p *widget.Painter, cell gfx.Rect, day time.Time, s widget.DayState) {
+	cal.PaintDayDefault(p, cell, day, s)
+	if hasEvents(day) {
+		p.FillCircle(cell.X+cell.W/2, cell.Y+cell.H-5, 2, p.Theme.Accent)
+	}
+}
+```
+
+### Customising
+
+Built-in widgets have no private hooks: a custom widget embeds `Base`
+and implements the same methods they do (`Measure`, `Arrange`, `Paint`,
+`Event`, and optionally `Access` for accessibility, `ThemeChanged` to
+drop theme-derived caches, `Attached` to start work once in a tree).
+Part of a tree can have its own theme: `SetTheme` fixes one, and
+`SetThemeFunc` derives one from the inherited theme, so it still follows
+light and dark switches:
+
+```go
+danger.SetThemeFunc(func(t *widget.Theme) *widget.Theme { return t.WithAccent(t.Danger) })
+big := *root.Theme() // themes copy by value and share their fonts
+big.FontSize = 20
+heading.SetTheme(&big)
+```
+
+Menus, tooltips and popovers opened for a widget take its theme.
+`Base.ShowPopover` floats any widget next to another one (the date
+picker's calendar is one), and `Painter.Canvas` is the full `gfx.Canvas`
+for drawing that the painter helpers do not cover.
+
 ## Drawing
 
 ```go
@@ -444,6 +487,9 @@ useful under a headless compositor.
   xdg-desktop-portal on the session bus (standard on KDE and GNOME).
   Without it, dialogs answer `ErrNoFileDialogs` and the theme stays as
   set.
+- **Right to left.** Text is bidirectional and the `Calendar` grid
+  mirrors for right-to-left locales, but layouts (rows, forms, tabs) do
+  not mirror yet.
 - **gfx.** Filters are the CSS shorthand functions plus a colour
   matrix; SVG's other filter primitives (lighting, turbulence,
   displacement, convolution) are not there.

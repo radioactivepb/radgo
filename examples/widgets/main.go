@@ -8,7 +8,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
+	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/text"
 	"git.radon.win/radon/radui-go/widget"
 	"git.radon.win/radon/radui-go/window"
@@ -113,6 +115,7 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 			widget.NewPrimaryButton("Primary", func() { say("Primary clicked") }),
 			widget.WithTooltip(&widget.Button{Kind: widget.ButtonFlat, OnClick: func() { say("Flat clicked") }}, "A flat button"),
 			disabled(widget.NewButton("Disabled", nil)),
+			greenButton(say),
 			widget.NewButton("Confirm…", func() {
 				root.Confirm("Delete file?", "This cannot be undone.", "Delete", "", func(ok bool) { say(fmt.Sprint("Confirmed: ", ok)) })
 			}),
@@ -129,6 +132,11 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		widget.Row(widget.Grow(slider, 1), sliderVal).WithAlign(widget.AlignCenter),
 		progress,
 		widget.Row(widget.NewLabel("Size:"), widget.NewDropdown([]string{"Small", "Medium", "Large"}, 1, func(i int) { say(fmt.Sprint("Dropdown: ", i)) })).WithAlign(widget.AlignCenter),
+		widget.NewSeparator(),
+		widget.NewHeading("Dates"),
+		widget.Row(widget.NewLabel("Due:"), widget.NewDatePicker(time.Now(), func(d time.Time) {
+			say("Date: " + d.Format(time.DateOnly))
+		})).WithAlign(widget.AlignCenter),
 	).WithPadding(widget.Pad(16)).WithAlign(widget.AlignStart)
 	setFlat(controls)
 
@@ -236,6 +244,14 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 }
 
 func disabled(b *widget.Button) *widget.Button { b.SetDisabled(true); return b }
+
+// greenButton shows a per-widget theme: a primary button with its own
+// accent, which still follows light and dark switches.
+func greenButton(say func(string)) *widget.Button {
+	b := widget.NewPrimaryButton("Themed", func() { say("Themed clicked") })
+	b.SetThemeFunc(func(t *widget.Theme) *widget.Theme { return t.WithAccent(gfx.RGB(30, 150, 80)) })
+	return b
+}
 
 // setFlat gives the flat button in the gallery its label (the struct
 // literal above leaves it empty).

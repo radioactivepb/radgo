@@ -165,10 +165,10 @@ func (b *Base) SetThemeFunc(f func(inherited *Theme) *Theme) {
 }
 
 // ThemeChanger is implemented by widgets that cache things derived from
-// their theme, such as text layouts. ThemeChanged is called when the
-// theme the widget sees may have changed: when it is attached to a
-// Root, on Root.SetTheme, and on SetTheme or SetThemeFunc on it or an
-// ancestor. The widget's measured size is discarded at the same time.
+// their theme or locale, such as text layouts. ThemeChanged is called
+// when the theme the widget sees may have changed: when it is attached
+// to a Root, on Root.SetTheme and Root.SetLocale, and on SetTheme or
+// SetThemeFunc on it or an ancestor. The widget's measured size is discarded at the same time.
 type ThemeChanger interface {
 	ThemeChanged()
 }

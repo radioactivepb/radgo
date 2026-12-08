@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"git.radon.win/radon/radlib-go/intl/locale"
 	"git.radon.win/radon/radui-go/a11y"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/text"
@@ -208,6 +209,8 @@ type Root struct {
 	// OnEvent receives the events the root has no use for, such as the
 	// app's own events sent with window.App.Post.
 	OnEvent func(window.Event)
+
+	locale *locale.Tag // nil until asked: the environment's
 }
 
 // NewRoot returns a Root drawing into h with theme t.
@@ -246,6 +249,23 @@ func (r *Root) relayoutAll() {
 	}
 	r.needLayout, r.dirty = true, true
 	r.damageAll()
+}
+
+// Locale returns the locale widgets use for dates, numbers and names,
+// such as the month names and week layout of a Calendar. It defaults to
+// the environment's (LC_ALL, LC_TIME or LANG, see locale.FromEnv).
+func (r *Root) Locale() locale.Tag {
+	if r.locale == nil {
+		t := locale.FromEnv("LC_TIME")
+		r.locale = &t
+	}
+	return *r.locale
+}
+
+// SetLocale changes the locale and lays everything out again.
+func (r *Root) SetLocale(t locale.Tag) {
+	r.locale = &t
+	r.relayoutAll()
 }
 
 // Content returns the content widget.

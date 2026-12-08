@@ -20,6 +20,15 @@ import (
 // ErrFormat reports data that is not a JPEG stream.
 var ErrFormat = errors.New("jpegmeta: invalid JPEG")
 
+// ErrTooLarge reports an image whose frame header declares more pixels than
+// Decode is allowed to allocate.
+var ErrTooLarge = errors.New("jpegmeta: image too large")
+
+// DefaultMaxPixels is the largest width times height Decode accepts. The
+// standard library allocates the whole image from the frame header before
+// it reads any data, so a 40-byte file can ask for gigabytes.
+const DefaultMaxPixels = 1 << 26
+
 // Info is what Parse found before the first scan.
 type Info struct {
 	Width, Height int
@@ -176,8 +185,20 @@ func finish(info *Info, icc [][]byte, count int, bad bool, err error) (*Info, er
 
 // Decode reads a whole JPEG, returning the image from image/jpeg (as
 // stored, not rotated: pass Info.Orientation to exif.Orient for display)
-// and its metadata.
+// and its metadata. It refuses images of more than DefaultMaxPixels with
+// ErrTooLarge (the Info is returned with it). It reads all of r into
+// memory; wrap r in an io.LimitReader to bound that.
 func Decode(r io.Reader) (image.Image, *Info, error) {
+	return DecodeMax(r, DefaultMaxPixels)
+}
+
+// DecodeMax is Decode with a limit of maxPixels (width times height of the
+// frame header) in place of DefaultMaxPixels. maxPixels of zero or less
+// means DefaultMaxPixels.
+func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error) {
+	if maxPixels <= 0 {
+		maxPixels = DefaultMaxPixels
+	}
 	b, err := io.ReadAll(r)
 	if err != nil {
 		return nil, nil, err
@@ -185,6 +206,9 @@ func Decode(r io.Reader) (image.Image, *Info, error) {
 	info, err := Parse(bytes.NewReader(b))
 	if err != nil {
 		return nil, nil, err
+	}
+	if int64(info.Width)*int64(info.Height) > int64(maxPixels) {
+		return nil, info, ErrTooLarge
 	}
 	img, err := jpeg.Decode(bytes.NewReader(b))
 	if err != nil {

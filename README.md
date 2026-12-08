@@ -921,8 +921,10 @@ package stops and returns an error instead.
   before allocating them.
 - **`image/apng`** and **`image/gifanim`** refuse canvases plus frames over
   `Decoder.MaxPixels` (default 2^28). **`image/exif`** keeps at most 4096
-  tags and 16 MB of values; **`image/jpegmeta`** accepts ICC profiles up to
-  64 MB.
+  tags and 16 MB of decoded values, and looks at no more than 65,536
+  directory entries; **`image/jpegmeta`** accepts ICC profiles up to
+  64 MB, and `Decode` refuses frames of more than 2^26 pixels
+  (`DecodeMax` takes another limit) before `image/jpeg` allocates them.
 - **`image/icc`** reads at most 100 tags, bounds every curve, CLUT and
   text record by the tag's size before allocating, refuses CLUTs over 15
   inputs, and stops black point detection after 4 nested profile links.
@@ -1021,7 +1023,7 @@ How each area was verified beyond its unit tests:
 | `encoding/plist` | Python's `plistlib` reads what we write in both formats and we read what it writes back, for every value type (big unsigned integers, non-ASCII strings, dates, data, nesting); fuzzed decode/re-encode. |
 | `app/instance` | Two real processes: the second hands over its arguments, directory and activation token and exits. |
 | `net/url`, `net/idna`, `net/mimesniff`, `net/psl` | Web Platform Tests `urltestdata`, setters and `toascii`; IdnaTestV2; the WPT MIME type tests; the PSL's own test list. |
-| `text/textenc` | The standard's index files, and 780,000 random byte strings compared with WebKit's decoders, whole and streamed, in replacement and fatal modes. |
+| `text/textenc` | The standard's own `indexes.json` (`testdata/`): every single-byte table, every pointer of Big5, EUC-KR, GB18030, JIS X 0208 and 0212 decoded through each encoding that uses it, the encoders' choice of pointer for every code point, and all of GB18030's four-byte ranges. Vectors for the standard's error handling, round trips of every code point an encoder accepts, byte-at-a-time streaming equal to whole-buffer decoding; fuzzed. Data is CC BY 4.0 (WHATWG); see `text/textenc/NOTICE`. |
 | `text/buffer` | Random edit, undo, redo, multi-edit and mark sequences against a byte-slice model with piece sizes from 3 bytes to 4 KiB, checking every read method, the tree's balance and totals, and old snapshots; fuzzed. |
 | `text/regex` | 600,000 random patterns and inputs compared with V8 and JavaScriptCore on syntax errors and match indices. The remaining differences are a V8 bug in `v`-mode case folding and JavaScriptCore accepting some invalid `v`-mode classes. The bytecode matcher that replaced the recursive one agrees with it on 1.7 million further random cases. `CompileOniguruma`: the 15,000 regular expressions of the 260 grammars in npm tm-grammars, 116,000 searches on source lines (half of them matching, chained from each match end so `\G` is exercised) against vscode-oniguruma 2.0.1 (Oniguruma 6.9.8), no differences apart from two Oniguruma bugs listed in `onig_diff_test.go`; 128 patterns use unsupported syntax (`\g<>` calls, `\K`, absent operators). |
 | `text/fts` | Scores equal SQLite FTS5's `bm25()` (unicode61, remove_diacritics 2) to 1e-9 on 61 queries over a generated corpus, before and after removing and re-adding documents and after a save/load round trip (`testdata/gen_fts5.py`). Query parser and loader fuzzed; every byte flip of a saved index is detected. 10,000 documents of 300 words search in 2-12 ms. |
@@ -1046,7 +1048,7 @@ How each area was verified beyond its unit tests:
 | `font/sfnt` | Every glyph of 121 installed fonts (293,470 glyphs, 47 CFF fonts): outline area against fontTools, bounds and advances against FreeType, and cmap and kerning against HarfBuzz. Subsets (both kinds) keep outlines and advances of the chosen glyphs identical and load in fontTools (`FONTTOOLS_PYTHON`); subsetting fuzzed. |
 | `image/apng` | Pillow-made APNGs (RGBA, palette, grey+alpha, every dispose and blend mode, hidden default image): every composited canvas equal to Pillow 13.0.0 where Pillow follows the spec. |
 | `image/gifanim` | Pillow's and Go's GIF test files (30) and Pillow-made animations: every canvas equal to Pillow, except where Pillow and Firefox differ (disposal to background, missing palettes, frames past the screen), where it follows Firefox's decoder source. Every truncation of the test files. |
-| `image/exif`, `image/jpegmeta` | Orientation transforms against Pillow's `exif_transpose`; Pillow-written progressive, CMYK and JFIF files; ICC profiles split over several APP2 segments, in and out of order. |
+| `image/exif`, `image/jpegmeta` | Orientation transforms against the pixel order Pillow's `exif_transpose` gives on a 3x2 image; progressive, CMYK and JFIF files written by Pillow 13.0.0; an ICC profile split over three APP2 segments, in and out of order, and inconsistent chunk sets refused. Hostile EXIF (self-pointing IFDs, shared values, pointer floods) and JPEG headers (65535 x 65535) stay within their limits. Fuzzed. |
 | `image/xmp`, `image/iptc` | Packets and APP13 segments written by exiftool 12.76 (multilingual titles, keywords, creator contact structure, MWG face regions, Latin-1 and UTF-8 IIM). XMP: our output read by exiftool gives the same tags as the original; Adobe-style shorthand forms covered. Both fuzzed with re-encode checks. |
 | `image/meta` | Files in six formats tagged by exiftool 12.76 (`testdata/gen.py`) read back to the values written; libavif's EXIF/XMP AVIF. Rewritten and stripped files decode with the standard decoders and pass `exiftool -validate`. Fuzzed: reading never panics, stripping never breaks an image that decoded. |
 | `image/qr` | Encoder output identical, mask choice included, to zxing-cpp 3.2 for 48 symbols up to version 29 (`testdata/gen_zxing.py`), and module for module to segno 1.6.6 with forced masks across all 40 versions. Decoder reads 494 of the 608 images (ZXing's six QR photo sets, each at four rotations, `QR_CORPUS`), where zxing-cpp reads 464; four of those photos are in testdata. Reed-Solomon decoding is checked with random errors up to capacity. Fuzzed: encode/decode round trips, grids and images. |

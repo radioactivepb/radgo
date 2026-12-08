@@ -173,6 +173,7 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 | `image/apng` | Animated PNG: frames, disposal, blending and colour chunks, decoded through the standard library's `image/png`. Falls back to the default image when the animation chunks are broken, as browsers do. |
 | `image/exif` | Reads EXIF tags (IFD0, Exif, GPS, Interop, thumbnail IFD) and rotates or mirrors an image for its Orientation tag. |
 | `image/gifanim` | Animated GIF into the `image/anim` model. Pixels come from the standard library's `image/gif`; this package adds the leniency Firefox shows (truncated files, frames past the screen, missing or short palettes, disposal 4). |
+| `image/colorspace` | sRGB to and from HSV, HSL, HWB, OKLab/OKLCH and CIE Lab/LCH; CSS Color 4 parsing (hex, named, `rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`) and formatting; CSS gamut mapping; WCAG luminance and contrast. Parsing matches Bun's lightningcss on 2,800 in-gamut cases. |
 | `image/icc` | ICC colour profiles (v2 and v4): matrix/TRC, LUT-based and floating-point (`DToBx`) profiles of any colour space, all four rendering intents, black point compensation. A port of LittleCMS 2, so results agree with it. `ToSRGB` applies an embedded profile to a decoded image. |
 | `image/jpegmeta` | What `image/jpeg` does not report: progressive/arithmetic/12-bit frame type, the ICC profile (reassembled from its chunks), EXIF and Orientation, XMP, JFIF density and the Adobe transform. |
 | `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |

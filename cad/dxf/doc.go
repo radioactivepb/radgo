@@ -1,0 +1,31 @@
+// Package dxf reads and writes AutoCAD DXF files in the ASCII form, from
+// and to the model in cad/drawing.
+//
+// [Write] produces R2000 to R2018 files (AC1015 to AC1032) that AutoCAD,
+// BricsCAD, LibreCAD and ezdxf open without a recovery prompt: LINE,
+// CIRCLE, ARC, LWPOLYLINE, ELLIPSE, SPLINE, TEXT and solid HATCH entities
+// in model space, with the layer, linetype and text style tables they
+// use.
+//
+//	var d drawing.Drawing
+//	d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
+//	err := dxf.Write(w, &d, nil)
+//
+// [Read] reads the same entity types back from any ASCII DXF file, along
+// with the layer, linetype and text style tables and the drawing units
+// and extents, and skips what it does not model (blocks, inserts,
+// dimensions, paper space, objects). It is bounded by [ReadOptions]
+// limits, so it is safe on untrusted input.
+//
+// The reference is Autodesk's DXF Reference for AutoCAD 2018. Writer
+// output is checked with ezdxf's auditor (an interop test, gated by
+// DXF_EZDXF=1) and read back by [Read].
+//
+// # Status
+//
+// Experimental: not yet opened in AutoCAD by an automated test; Read
+// does not handle binary DXF, polyline HATCH edges other than polyline
+// loops, or the old POLYLINE/VERTEX entities.
+//
+// Write and Read are safe for concurrent use with different arguments.
+package dxf

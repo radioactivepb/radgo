@@ -1132,3 +1132,45 @@ Design notes for the workers, not fixed:
 - internal/interop/pion is a separate test-only module with external deps
   (the main go.mod is clean). Build it to a temp dir and run with RADLIB_PION;
   do not commit its go.mod changes.
+
+## cad packages from Print2CAD (2026-12-08, branch feat/cad)
+
+Print2CAD's coordinator moved its general code here: `cad/drawing`,
+`cad/dxf`, `cad/dwg`, `cad/cleanup` and `font/outlinetext`, all
+experimental. Decisions and gaps:
+
+- `drawing.Style`: zero Lineweight means the default weight; `Hairline`
+  asks for 0.00 mm. Zero ACI means the index nearest to Color. The ACI
+  palette rounds like AutoCAD's table (index 11 is 255,127,127).
+- `dxf.Read` handles ASCII DXF only (binary DXF returns ErrUnsupported),
+  keeps model space LINE, CIRCLE, ARC, LWPOLYLINE, ELLIPSE, SPLINE, TEXT
+  and polyline-loop HATCH, and skips the rest. Limits: entities, vertices,
+  line length.
+- `dwg` writes R2000 only; reading DWG is not offered. The validating
+  reader stays in the tests: it indexes the file without the bounds checks
+  an exported reader on untrusted input would need.
+- `cleanup`: work bounded by `ArcOptions.MaxArcSegments` (default 128),
+  `DefaultMaxUnionEdges` (4000) and 64 ends per point in `Join`.
+- `outlinetext` imports `cad/drawing` for its point type. It bundles
+  Liberation Sans Regular and Bold (SIL OFL 1.1, `fonts/OFL.txt`,
+  approved by Josh). Without the text's font it reads 96% of words on the
+  reference drawing (98% with Arial).
+- Not yet: AutoCAD opening the output in an automated test, DWG R2004+,
+  MTEXT, blocks and inserts in the reader.
+
+Reviewer notes (2026-12-08 11:55 AM CST, merged to main): vet clean on
+linux amd64/386, darwin/arm64 and windows/amd64; FuzzRead and
+FuzzRecognize ran clean; `dxf.Read`, `dxf.Write` and `dwg.Write` held up
+on bomb-shaped files (huge declared counts, 8 MB lines, 300,000
+entities, non-finite numbers). Fixed at merge: `cleanup.MergeCollinear`
+was quadratic on NaN or infinite coordinates or tolerance
+(TestMergeCollinearNonFinite). Open for the owner:
+
+- `outlinetext.Recognize` costs 10 to 20 ms per polygon on shapes that
+  are not glyphs (1,000 small squares in a row: 19 s), linear but with
+  `DefaultMaxPolys` at 262,144 one hostile PDF page can hold a core for
+  over an hour. Wanted before it leaves experimental: a work budget or a
+  context, and a cheap reject of blobs that cannot be text before
+  templates are rasterised (time is in place, bitmap.fill and dilate).
+- `cad/dwg` names LibreDWG (GPL) as a source of format knowledge in
+  bits.go. Josh should confirm no LibreDWG code or tables were copied.

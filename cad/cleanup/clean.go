@@ -1,0 +1,656 @@
+package cleanup
+
+import (
+	"math"
+	"sort"
+
+	"git.radon.win/radon/radlib-go/cad/drawing"
+)
+
+// MergeCollinear merges line pieces of the same style that lie on the same
+// infinite line and overlap or touch (within tol) into single lines. This
+// removes duplicated strokes and re-unites lines that the PDF producer split
+// into many short segments.
+type lineRec struct {
+	bucket   int64
+	ang, off float64
+	t0, t1   float64
+	p        Piece
+}
+
+func MergeCollinear(lines []Piece, tol float64) []Piece {
+	if !(tol >= 0) || math.IsInf(tol, 0) {
+		tol = 0 // NaN, negative or infinite
+	}
+	groups := map[drawing.Style][]lineRec{}
+	var out []Piece
+	for _, p := range lines {
+		d := p.P1.Sub(p.P0)
+		l := d.Len()
+		if l < tol*0.01 {
+			continue // degenerate
+		}
+		if !finite(p.P0.X, p.P0.Y, p.P1.X, p.P1.Y) {
+			// Not comparable: NaN offsets would defeat the sorted scan
+			// below and make it quadratic.
+			out = append(out, p)
+			continue
+		}
+		ang := math.Atan2(d.Y, d.X)
+		if ang < 0 {
+			ang += math.Pi
+		}
+		if ang >= math.Pi-1e-7 {
+			ang -= math.Pi
+		}
+		dir := drawing.Point{X: math.Cos(ang), Y: math.Sin(ang)}
+		n := drawing.Point{X: -dir.Y, Y: dir.X}
+		off := n.Dot(p.P0)
+		t0, t1 := dir.Dot(p.P0), dir.Dot(p.P1)
+		if t0 > t1 {
+			t0, t1 = t1, t0
+		}
+		groups[p.Style] = append(groups[p.Style], lineRec{int64(math.Round(ang / 1e-5)), ang, off, t0, t1, p})
+	}
+	for st, rs := range groups {
+		sort.Slice(rs, func(i, j int) bool {
+			if rs[i].bucket != rs[j].bucket {
+				return rs[i].bucket < rs[j].bucket
+			}
+			return rs[i].off < rs[j].off
+		})
+		used := make([]bool, len(rs))
+		for i := range rs {
+			if used[i] {
+				continue
+			}
+			// collect a cluster of lines on the same carrier line
+			cl := []lineRec{rs[i]}
+			used[i] = true
+			for j := i + 1; j < len(rs); j++ {
+				if used[j] {
+					continue
+				}
+				if rs[j].bucket != rs[i].bucket || rs[j].off-rs[i].off > tol {
+					break
+				}
+				if !sameCarrier(rs[i], rs[j], tol) {
+					continue
+				}
+				cl = append(cl, rs[j])
+				used[j] = true
+			}
+			// merge intervals along the carrier
+			sort.Slice(cl, func(a, b int) bool { return cl[a].t0 < cl[b].t0 })
+			ang, off := cl[0].ang, cl[0].off
+			dir := drawing.Point{X: math.Cos(ang), Y: math.Sin(ang)}
+			n := drawing.Point{X: -dir.Y, Y: dir.X}
+			emit := func(t0, t1 float64) {
+				out = append(out, Piece{Kind: KindLine, P0: dir.Scale(t0).Add(n.Scale(off)), P1: dir.Scale(t1).Add(n.Scale(off)), Style: st})
+			}
+			if len(cl) == 1 {
+				out = append(out, cl[0].p) // keep exact original coordinates
+				continue
+			}
+			s0, s1 := cl[0].t0, cl[0].t1
+			count := 1
+			first := cl[0].p
+			for _, r := range cl[1:] {
+				if r.t0 <= s1+tol {
+					s1 = math.Max(s1, r.t1)
+					count++
+					continue
+				}
+				if count == 1 {
+					out = append(out, first)
+				} else {
+					emit(s0, s1)
+				}
+				s0, s1, count, first = r.t0, r.t1, 1, r.p
+			}
+			if count == 1 {
+				out = append(out, first)
+			} else {
+				emit(s0, s1)
+			}
+		}
+	}
+	return out
+}
+
+func sameCarrier(a, b lineRec, tol float64) bool {
+	// distance of b's end points from a's carrier line
+	dir := drawing.Point{X: math.Cos(a.ang), Y: math.Sin(a.ang)}
+	n := drawing.Point{X: -dir.Y, Y: dir.X}
+	return math.Abs(n.Dot(b.p.P0)-a.off) <= tol && math.Abs(n.Dot(b.p.P1)-a.off) <= tol
+}
+
+// MergeArcs merges arcs of the same style, centre and radius whose angular
+// ranges touch or overlap; complete 360° coverage becomes a full circle.
+func MergeArcs(arcs []Piece, tol float64) []Piece {
+	type key struct {
+		st     drawing.Style
+		cx, cy int64
+		r      int64
+	}
+	q := func(v float64) int64 { return int64(math.Round(v / tol)) }
+	groups := map[key][]Piece{}
+	var order []key
+	for _, a := range arcs {
+		k := key{a.Style, q(a.Center.X), q(a.Center.Y), q(a.Radius)}
+		if _, ok := groups[k]; !ok {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], a)
+	}
+	var out []Piece
+	for _, k := range order {
+		g := groups[k]
+		if len(g) == 1 {
+			out = append(out, g[0])
+			continue
+		}
+		c, r := g[0].Center, g[0].Radius
+		// normalise to CCW intervals [s, s+len)
+		type iv struct{ s, e float64 }
+		var ivs []iv
+		for _, a := range g {
+			if a.IsFullCircle() {
+				ivs = []iv{{0, 2 * math.Pi}}
+				break
+			}
+			s := a.StartAngle()
+			sw := a.Sweep
+			if sw < 0 {
+				s += sw
+				sw = -sw
+			}
+			s = math.Mod(s+4*math.Pi, 2*math.Pi)
+			ivs = append(ivs, iv{s, s + sw})
+		}
+		sort.Slice(ivs, func(i, j int) bool { return ivs[i].s < ivs[j].s })
+		angTol := tol / r
+		var merged []iv
+		for _, v := range ivs {
+			if n := len(merged); n > 0 && v.s <= merged[n-1].e+angTol {
+				merged[n-1].e = math.Max(merged[n-1].e, v.e)
+			} else {
+				merged = append(merged, v)
+			}
+		}
+		// wrap-around join
+		if n := len(merged); n > 1 && merged[n-1].e >= merged[0].s+2*math.Pi-angTol {
+			merged[0].s = merged[n-1].s - 2*math.Pi
+			merged[0].e = math.Max(merged[0].e, merged[n-1].e-2*math.Pi)
+			merged = merged[:n-1]
+		}
+		for _, v := range merged {
+			sw := v.e - v.s
+			pt := func(a float64) drawing.Point { return drawing.Point{X: c.X + r*math.Cos(a), Y: c.Y + r*math.Sin(a)} }
+			if sw >= 2*math.Pi-angTol {
+				p0 := pt(0)
+				out = append(out, Piece{Kind: KindArc, P0: p0, P1: p0, Center: c, Radius: r, Sweep: 2 * math.Pi, Style: g[0].Style})
+				continue
+			}
+			out = append(out, Piece{Kind: KindArc, P0: pt(v.s), P1: pt(v.e), Center: c, Radius: r, Sweep: sw, Style: g[0].Style})
+		}
+	}
+	return out
+}
+
+// ArcOptions are options for [ArcsFromSegments]. The zero value and nil
+// are the defaults.
+type ArcOptions struct {
+	// MaxTurn is the most the direction may change at one vertex of an
+	// arc, in radians. Zero means 30°.
+	MaxTurn float64
+	// MaxDeviationPct is the most a vertex may lie off the fitted circle,
+	// in percent of the radius. Zero means 1.
+	MaxDeviationPct float64
+	// MinSegments is the fewest segments that make an arc. Zero means 4.
+	MinSegments int
+	// Tolerance is the distance at which two points are the same, in
+	// drawing units; a run that closes within it becomes a full circle.
+	// Zero means 0.01.
+	Tolerance float64
+	// AbsDeviation, when positive, is a deviation in drawing units that
+	// is always allowed (the coordinate quantisation of the source, such
+	// as 0.06 pt in plotter output). It also switches from the circle
+	// through three points to a least-squares fit, and caps the
+	// percentage deviation at four times itself, so large, flat arcs
+	// cannot drift visibly from the source.
+	AbsDeviation float64
+	// MaxArcSegments is the most segments one arc may span. Zero means
+	// DefaultMaxArcSegments.
+	MaxArcSegments int
+}
+
+// DefaultMaxArcSegments is the default for ArcOptions.MaxArcSegments. Growing
+// an arc re-checks every vertex it spans, so this bounds the work per
+// vertex.
+const DefaultMaxArcSegments = 128
+
+// ArcsFromSegments scans a run of straight segments (a flattened polyline,
+// given as consecutive points) and replaces the sub-runs that lie on a
+// circle with arc pieces; the rest become line pieces. Every piece gets
+// style st. It does not keep pts.
+func ArcsFromSegments(pts []drawing.Point, st drawing.Style, opt *ArcOptions) []Piece {
+	var o ArcOptions
+	if opt != nil {
+		o = *opt
+	}
+	if o.MaxTurn <= 0 {
+		o.MaxTurn = 30 * math.Pi / 180
+	}
+	if o.MaxDeviationPct <= 0 {
+		o.MaxDeviationPct = 1
+	}
+	if o.MinSegments <= 0 {
+		o.MinSegments = 4
+	}
+	if o.Tolerance <= 0 {
+		o.Tolerance = 0.01
+	}
+	if o.MaxArcSegments <= 0 {
+		o.MaxArcSegments = DefaultMaxArcSegments
+	}
+	maxTurn, devPct, minSegs, tol, absDev := o.MaxTurn, o.MaxDeviationPct, o.MinSegments, o.Tolerance, o.AbsDeviation
+	var out []Piece
+	n := len(pts)
+	line := func(a, b drawing.Point) {
+		if a.Dist(b) > 0 {
+			out = append(out, Piece{Kind: KindLine, P0: a, P1: b, Style: st})
+		}
+	}
+	turn := func(i int) float64 { // direction change at vertex i (between seg i-1 and seg i)
+		d1 := pts[i].Sub(pts[i-1])
+		d2 := pts[i+1].Sub(pts[i])
+		return math.Atan2(d1.Cross(d2), d1.Dot(d2))
+	}
+	i := 0
+	for i < n-1 {
+		best := -1
+		var bestArc Piece
+		// try to grow an arc from i
+		if i+minSegs < n {
+			// All turns in (i, j) must share sign, be at most maxTurn
+			// and be similar; they are checked once each as j grows.
+			ok := true
+			var sgn float64
+			var tmin, tmax float64 = math.Inf(1), 0
+			checked := i + 1
+			for j := i + minSegs; j < n && j-i <= o.MaxArcSegments; j++ {
+				for k := checked; ok && k < j; k++ {
+					checked = k + 1
+					t := turn(k)
+					if math.Abs(t) < 1e-6 || math.Abs(t) > maxTurn {
+						ok = false
+						break
+					}
+					if sgn == 0 {
+						sgn = math.Copysign(1, t)
+					} else if math.Copysign(1, t) != sgn {
+						ok = false
+						break
+					}
+					tmin = math.Min(tmin, math.Abs(t))
+					tmax = math.Max(tmax, math.Abs(t))
+				}
+				if !ok || (tmax > 2.5*tmin+1e-3 && tmax-tmin > maxTurn*0.6) {
+					break
+				}
+				mid := pts[(i+j)/2]
+				if (j-i)%2 == 1 {
+					mid = pts[(i+j)/2].Lerp(pts[(i+j)/2+1], 0.5)
+				}
+				c, r, okc := circleThrough(pts[i], mid, pts[j])
+				if absDev > 0 {
+					c, r, okc = FitCircle(pts[i : j+1])
+				}
+				if !okc {
+					break
+				}
+				dev := math.Max(math.Max(r*devPct/100, tol*0.1), absDev)
+				if absDev > 0 {
+					// The percentage alone lets large, flat arcs drift
+					// visibly from the source curve (a sampled sine
+					// became 12 arcs with 1 mm kinks): cap it.
+					dev = math.Min(dev, 4*absDev)
+				}
+				fits := true
+				for k := i + 1; k < j; k++ {
+					if math.Abs(pts[k].Dist(c)-r) > dev {
+						fits = false
+						break
+					}
+				}
+				if !fits {
+					break
+				}
+				best = j
+				bestArc = arcFromPoints(pts[i], mid, pts[j], c, r, st)
+				if pts[j].Dist(pts[i]) < tol && j-i >= minSegs { // closed circle
+					bestArc.P1 = bestArc.P0
+					if bestArc.Sweep > 0 {
+						bestArc.Sweep = 2 * math.Pi
+					} else {
+						bestArc.Sweep = -2 * math.Pi
+					}
+				}
+			}
+		}
+		if best > 0 {
+			out = append(out, bestArc)
+			i = best
+			continue
+		}
+		line(pts[i], pts[i+1])
+		i++
+	}
+	return out
+}
+
+// Chain is a sequence of connected pieces.
+type Chain struct {
+	Pieces []Piece
+	Closed bool
+}
+
+// Join links pieces with coincident end points into chains. Pieces are only
+// joined through nodes where exactly two piece ends meet and the styles match,
+// so junctions (T-joints, wire branch points) remain separate entities.
+func Join(pieces []Piece, tol float64) []Chain {
+	type end struct {
+		piece int
+		atEnd bool // true = P1, false = P0
+	}
+	cell := tol * 2
+	if cell <= 0 {
+		cell = 1e-6
+	}
+	type ck struct{ x, y int64 }
+	grid := map[ck][]end{}
+	key := func(p drawing.Point) ck { return ck{int64(math.Floor(p.X / cell)), int64(math.Floor(p.Y / cell))} }
+	pt := func(e end) drawing.Point {
+		if e.atEnd {
+			return pieces[e.piece].P1
+		}
+		return pieces[e.piece].P0
+	}
+	for i, p := range pieces {
+		if p.IsFullCircle() {
+			continue
+		}
+		grid[key(p.P0)] = append(grid[key(p.P0)], end{i, false})
+		grid[key(p.P1)] = append(grid[key(p.P1)], end{i, true})
+	}
+	near := func(e end) []end {
+		p := pt(e)
+		k := key(p)
+		// Callers only tell one or two ends from more, so stop at
+		// three; a crowded cell (over 64 ends) counts as a junction,
+		// which keeps the work per end bounded.
+		var res []end
+		seen := 0
+		for dx := int64(-1); dx <= 1; dx++ {
+			for dy := int64(-1); dy <= 1; dy++ {
+				for _, o := range grid[ck{k.x + dx, k.y + dy}] {
+					if seen++; seen > 64 {
+						return append(res, e, e, e)[:3]
+					}
+					if pt(o).Dist(p) <= tol {
+						if res = append(res, o); len(res) == 3 {
+							return res
+						}
+					}
+				}
+			}
+		}
+		return res
+	}
+	used := make([]bool, len(pieces))
+	// partner returns the single other end meeting at e, if the node has degree 2.
+	partner := func(e end) (end, bool) {
+		ns := near(e)
+		if len(ns) != 2 {
+			return end{}, false
+		}
+		for _, o := range ns {
+			if o != e {
+				if pieces[o.piece].Style != pieces[e.piece].Style {
+					return end{}, false
+				}
+				return o, true
+			}
+		}
+		return end{}, false
+	}
+	var chains []Chain
+	for i := range pieces {
+		if used[i] {
+			continue
+		}
+		used[i] = true
+		if pieces[i].IsFullCircle() {
+			chains = append(chains, Chain{Pieces: []Piece{pieces[i]}, Closed: true})
+			continue
+		}
+		seq := []Piece{pieces[i]}
+		closed := false
+		// extend forward from P1
+		cur := end{i, true}
+		for {
+			o, ok := partner(cur)
+			if !ok {
+				break
+			}
+			if o.piece == i {
+				closed = true
+				break
+			}
+			if used[o.piece] {
+				break
+			}
+			used[o.piece] = true
+			p := pieces[o.piece]
+			if o.atEnd {
+				p = p.Reverse()
+			}
+			seq = append(seq, p)
+			cur = end{o.piece, !o.atEnd}
+		}
+		if !closed {
+			// extend backward from P0
+			cur = end{i, false}
+			var pre []Piece
+			for {
+				o, ok := partner(cur)
+				if !ok || used[o.piece] {
+					break
+				}
+				used[o.piece] = true
+				p := pieces[o.piece]
+				if !o.atEnd {
+					p = p.Reverse()
+				}
+				pre = append(pre, p)
+				cur = end{o.piece, !o.atEnd}
+			}
+			if len(pre) > 0 {
+				for l, r := 0, len(pre)-1; l < r; l, r = l+1, r-1 {
+					pre[l], pre[r] = pre[r], pre[l]
+				}
+				seq = append(pre, seq...)
+			}
+			if len(seq) > 2 && seq[0].P0.Dist(seq[len(seq)-1].P1) <= tol {
+				// closed through a degree-2 node already consumed
+				if _, ok := partner(end{i, false}); ok {
+					closed = true
+				}
+			}
+		}
+		// snap consecutive joints exactly
+		for k := 1; k < len(seq); k++ {
+			seq[k].P0 = seq[k-1].P1
+		}
+		if closed && len(seq) > 1 {
+			seq[len(seq)-1].P1 = seq[0].P0
+		}
+		chains = append(chains, Chain{Pieces: seq, Closed: closed})
+	}
+	return chains
+}
+
+// PurgeCollinear merges consecutive straight pieces in a chain that are
+// collinear within tol.
+func PurgeCollinear(c Chain, tol float64) Chain {
+	if len(c.Pieces) < 2 {
+		return c
+	}
+	out := []Piece{c.Pieces[0]}
+	// absorbed holds the vertices merged into the last line, which must
+	// all stay within tol of it; checking only the newest one lets the
+	// error accumulate along a gently curving polyline.
+	var absorbed []drawing.Point
+	for _, p := range c.Pieces[1:] {
+		last := &out[len(out)-1]
+		if last.Kind == KindLine && p.Kind == KindLine && len(absorbed) < 4096 {
+			d := p.P1.Sub(last.P0)
+			if l := d.Len(); l > 0 && last.P1.Sub(last.P0).Dot(p.P1.Sub(p.P0)) > 0 {
+				ok := math.Abs(d.Cross(last.P1.Sub(last.P0)))/l <= tol
+				for _, q := range absorbed {
+					if !ok {
+						break
+					}
+					ok = math.Abs(d.Cross(q.Sub(last.P0)))/l <= tol
+				}
+				if ok {
+					absorbed = append(absorbed, last.P1)
+					last.P1 = p.P1
+					continue
+				}
+			}
+		}
+		absorbed = absorbed[:0]
+		out = append(out, p)
+	}
+	c.Pieces = out
+	return c
+}
+
+// FitCircle returns the least-squares (Kåsa) circle through the points:
+// its centre and radius, and false if there are fewer than three points or
+// they are collinear.
+func FitCircle(pts []drawing.Point) (drawing.Point, float64, bool) {
+	n := float64(len(pts))
+	if n < 3 {
+		return drawing.Point{}, 0, false
+	}
+	var mx, my float64
+	for _, p := range pts {
+		mx += p.X
+		my += p.Y
+	}
+	mx /= n
+	my /= n
+	var suu, svv, suv, suuu, svvv, suvv, svuu float64
+	for _, p := range pts {
+		u, v := p.X-mx, p.Y-my
+		suu += u * u
+		svv += v * v
+		suv += u * v
+		suuu += u * u * u
+		svvv += v * v * v
+		suvv += u * v * v
+		svuu += v * u * u
+	}
+	det := suu*svv - suv*suv
+	if math.Abs(det) < 1e-18 {
+		return drawing.Point{}, 0, false
+	}
+	b1 := 0.5 * (suuu + suvv)
+	b2 := 0.5 * (svvv + svuu)
+	uc := (b1*svv - b2*suv) / det
+	vc := (b2*suu - b1*suv) / det
+	r := math.Sqrt(uc*uc + vc*vc + (suu+svv)/n)
+	return drawing.Point{X: uc + mx, Y: vc + my}, r, true
+}
+
+// FitEllipseAxis fits an axis-aligned ellipse to points (least squares on
+// A·x² + C·y² + D·x + E·y = 1 around the centroid) and returns its centre and
+// semi-axes along x and y, plus the largest deviation of a point from it.
+func FitEllipseAxis(pts []drawing.Point) (c drawing.Point, ax, ay, maxDev float64, ok bool) {
+	n := len(pts)
+	if n < 6 {
+		return
+	}
+	var mx, my float64
+	for _, p := range pts {
+		mx += p.X
+		my += p.Y
+	}
+	mx /= float64(n)
+	my /= float64(n)
+	// normal equations for [A C D E]
+	var m [4][5]float64
+	for _, p := range pts {
+		u, v := p.X-mx, p.Y-my
+		row := [4]float64{u * u, v * v, u, v}
+		for i := 0; i < 4; i++ {
+			for j := 0; j < 4; j++ {
+				m[i][j] += row[i] * row[j]
+			}
+			m[i][4] += row[i]
+		}
+	}
+	// Gaussian elimination with partial pivoting
+	for col := 0; col < 4; col++ {
+		piv := col
+		for r := col + 1; r < 4; r++ {
+			if math.Abs(m[r][col]) > math.Abs(m[piv][col]) {
+				piv = r
+			}
+		}
+		if math.Abs(m[piv][col]) < 1e-18 {
+			return
+		}
+		m[col], m[piv] = m[piv], m[col]
+		for r := 0; r < 4; r++ {
+			if r == col {
+				continue
+			}
+			f := m[r][col] / m[col][col]
+			for k := col; k < 5; k++ {
+				m[r][k] -= f * m[col][k]
+			}
+		}
+	}
+	A, C, D, E := m[0][4]/m[0][0], m[1][4]/m[1][1], m[2][4]/m[2][2], m[3][4]/m[3][3]
+	if A <= 0 || C <= 0 {
+		return
+	}
+	u0, v0 := -D/(2*A), -E/(2*C)
+	k := 1 + A*u0*u0 + C*v0*v0
+	if k <= 0 {
+		return
+	}
+	ax, ay = math.Sqrt(k/A), math.Sqrt(k/C)
+	c = drawing.Point{X: u0 + mx, Y: v0 + my}
+	for _, p := range pts {
+		dx, dy := p.X-c.X, p.Y-c.Y
+		v := dx*dx/(ax*ax) + dy*dy/(ay*ay)
+		d := math.Abs(math.Sqrt(v)-1) * math.Hypot(dx, dy) / math.Max(math.Sqrt(v), 1e-9)
+		maxDev = math.Max(maxDev, d)
+	}
+	return c, ax, ay, maxDev, true
+}
+
+// finite reports whether every value is a finite number.
+func finite(v ...float64) bool {
+	for _, x := range v {
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return false
+		}
+	}
+	return true
+}

@@ -64,3 +64,29 @@ func TestModuleNameAmbiguity(t *testing.T) {
 		t.Error(`export * from and export * as "" from are equal`)
 	}
 }
+
+// TestScopeOwners checks that every scope kind the resolver creates has
+// a node to hang on, so the compiler can find a node's scope without
+// searching Scope.Children. ScopeWith had none.
+func TestScopeOwners(t *testing.T) {
+	owners := map[ScopeKind]func(*Scope) Node{
+		ScopeScript:   func(s *Scope) Node { return &Program{Scope: s} },
+		ScopeModule:   func(s *Scope) Node { return &Program{Module: true, Scope: s} },
+		ScopeEval:     func(s *Scope) Node { return &Program{Scope: s} },
+		ScopeFunction: func(s *Scope) Node { return &FuncExpr{F: &Func{Scope: s}} },
+		ScopeBlock:    func(s *Scope) Node { return &BlockStmt{Scope: s} },
+		ScopeCatch:    func(s *Scope) Node { return &TryStmt{CatchScope: s} },
+		ScopeClass:    func(s *Scope) Node { return &ClassExpr{C: &Class{Scope: s}} },
+		ScopeFuncName: func(s *Scope) Node { return &FuncExpr{F: &Func{FuncNameScope: s}} },
+		ScopeWith:     func(s *Scope) Node { return &WithStmt{Scope: s} },
+	}
+	for k := ScopeScript; k <= ScopeWith; k++ {
+		if owners[k] == nil {
+			t.Errorf("scope kind %d has no owning node", k)
+		}
+	}
+	w := owners[ScopeWith](&Scope{Kind: ScopeWith, Dynamic: true}).(*WithStmt)
+	if w.Scope == nil || !w.Scope.Dynamic {
+		t.Error("with statement lost its scope")
+	}
+}

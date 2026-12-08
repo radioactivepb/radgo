@@ -589,6 +589,9 @@ type WithStmt struct {
 	Span
 	Object Expr
 	Body   Stmt
+	// Scope is the ScopeWith object environment the body runs in; it is
+	// Dynamic, so references that pass through it are looked up by name.
+	Scope *Scope
 }
 
 type SwitchStmt struct {

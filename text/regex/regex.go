@@ -38,6 +38,13 @@ type Regexp struct {
 	// BacktrackLimit, if positive, bounds the work of one match attempt;
 	// Exec returns ErrBacktrackLimit when it is exceeded.
 	BacktrackLimit int
+
+	// SearchLimit, if positive, bounds the total work of one ExecUTF16
+	// call over every start position it tries, in the same units as
+	// BacktrackLimit; ExecUTF16 returns ErrBacktrackLimit past it. Use it
+	// to bound the time of a search over a long input, where each attempt
+	// alone stays under BacktrackLimit.
+	SearchLimit int
 }
 
 // ErrBacktrackLimit is returned when a match exceeds BacktrackLimit.
@@ -154,6 +161,7 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error)
 		lastIndex--
 	}
 	st := &vm{p: re.prog, in: input, caps: make([]int, 2*(re.ncap+1)), regs: make([]int, re.prog.nreg), limit: re.BacktrackLimit, gpos: lastIndex}
+	total := 0
 	for lastIndex <= len(input) {
 		if re.pf != nil && !re.flags.Sticky {
 			if lastIndex = re.pf.next(input, lastIndex); lastIndex > len(input) {
@@ -161,6 +169,12 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error)
 			}
 		}
 		st.steps = 0
+		if re.SearchLimit > 0 {
+			st.limit = re.BacktrackLimit
+			if rem := re.SearchLimit - total; st.limit <= 0 || rem < st.limit {
+				st.limit = max(rem, 1)
+			}
+		}
 		for x := range st.caps {
 			st.caps[x] = -1
 		}
@@ -169,6 +183,12 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error)
 		}
 		if st.err != nil {
 			return nil, st.err
+		}
+		if re.SearchLimit > 0 {
+			total += st.steps
+			if total > re.SearchLimit {
+				return nil, ErrBacktrackLimit
+			}
 		}
 		if re.flags.Sticky {
 			return nil, nil

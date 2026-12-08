@@ -17,8 +17,8 @@ type OnigOptions struct {
 }
 
 // ErrOnigUnsupported is wrapped by the error CompileOniguruma returns for
-// Oniguruma syntax this package does not implement: subexpression calls
-// (\g<name>), \K, absent operators (?~...), conditionals (?(cond)...) and
+// Oniguruma syntax this package does not implement:
+// \K, absent operators (?~...), conditionals (?(cond)...) and
 // backreferences with a nest level (\k<n+level>).
 var ErrOnigUnsupported = errors.New("regex: unsupported Oniguruma syntax")
 
@@ -48,6 +48,8 @@ var ErrOnigUnsupported = errors.New("regex: unsupported Oniguruma syntax")
 //     grammars use). A backreference to a group that did not take part in
 //     the match fails, and captures inside a repetition keep the value of
 //     the last iteration that set them.
+//   - Subexpression calls (\g<name>, \g<1>, \g<-1>, \g<0>) are expanded
+//     when compiling, recursion included, to a nesting depth of 20.
 //   - Escaped punctuation is literal, and unbalanced ']' and '}' and a '{'
 //     that does not start a quantifier are literal characters.
 //
@@ -61,6 +63,9 @@ func CompileOniguruma(pattern string, opts OnigOptions) (*Regexp, error) {
 	}
 	if op.i < len(op.p) {
 		return nil, op.errorf("unmatched ')'")
+	}
+	if n, err = op.expandCalls(n); err != nil {
+		return nil, err
 	}
 	for _, b := range op.backrefs {
 		if b.refName != "" {
@@ -111,6 +116,8 @@ type oparser struct {
 	total    int // capture groups in the whole pattern
 	names    []string
 	backrefs []*node
+	calls    []*node
+	groups   map[int]*node // capture groups, for subexpression calls
 	depth    int
 }
 
@@ -496,7 +503,9 @@ func (op *oparser) group() (*node, error) {
 		if !op.eat(')') {
 			return nil, op.errorf("end pattern with unmatched parenthesis")
 		}
-		return &node{kind: nGroup, group: idx, subs: []*node{d}}, nil
+		n := &node{kind: nGroup, group: idx, subs: []*node{d}}
+		op.addGroup(n)
+		return n, nil
 	}
 	c := op.peek()
 	var n *node
@@ -594,7 +603,82 @@ func (op *oparser) group() (*node, error) {
 		return nil, op.errorf("end pattern with unmatched parenthesis")
 	}
 	n.subs = []*node{d}
+	if n.kind == nGroup && n.group > 0 {
+		op.addGroup(n)
+	}
 	return n, nil
+}
+
+func (op *oparser) addGroup(n *node) {
+	if op.groups == nil {
+		op.groups = map[int]*node{}
+	}
+	op.groups[n.group] = n
+}
+
+// maxCallDepth bounds how deeply subexpression calls (\g<name>) are
+// expanded; a call nested deeper fails to match. Calls are expanded at
+// compile time, so recursive patterns such as balanced brackets match up to
+// this nesting.
+const maxCallDepth = 20
+
+// maxCallNodes bounds the total size of the expansion.
+const maxCallNodes = 50000
+
+// expandCalls replaces each subexpression call by a copy of the group it
+// calls.
+func (op *oparser) expandCalls(root *node) (*node, error) {
+	if len(op.calls) == 0 {
+		return root, nil
+	}
+	for _, c := range op.calls {
+		if c.refName != "" {
+			var found []int
+			for k, name := range op.names {
+				if name == c.refName {
+					found = append(found, k+1)
+				}
+			}
+			if len(found) != 1 {
+				return nil, op.errorf("undefined name or multiplex definition name <%s> call", c.refName)
+			}
+			c.refs = []int{found[0]}
+		}
+		if g := c.refs[0]; g != 0 && op.groups[g] == nil {
+			return nil, op.errorf("undefined group <%s> reference", strconv.Itoa(g))
+		}
+	}
+	budget := maxCallNodes
+	var expand func(n *node, depth int) *node
+	expand = func(n *node, depth int) *node {
+		budget--
+		if n.kind == nCall {
+			if depth >= maxCallDepth || budget <= 0 {
+				return &node{kind: nClass, set: &charSet{}} // never matches
+			}
+			var target *node
+			if g := n.refs[0]; g == 0 {
+				target = root
+			} else {
+				target = op.groups[g]
+			}
+			return expand(target, depth+1)
+		}
+		if len(n.subs) == 0 {
+			return n
+		}
+		c := *n
+		c.subs = make([]*node, len(n.subs))
+		for i, s := range n.subs {
+			c.subs[i] = expand(s, depth)
+		}
+		return &c
+	}
+	out := expand(root, 0)
+	if budget <= 0 {
+		return nil, op.errorf("subexpression calls expand too far")
+	}
+	return out, nil
 }
 
 func (op *oparser) name(end rune) (string, error) {
@@ -648,7 +732,32 @@ func (op *oparser) escape() (*node, error) {
 		op.i++
 		return &node{kind: nClass, set: &charSet{}, invert: true}, nil
 	case 'g':
-		return nil, op.unsupported("subexpression call")
+		op.i++
+		if op.peek() != '<' && op.peek() != '\'' {
+			return &node{kind: nChar, c: 'g'}, nil
+		}
+		end := '>'
+		if op.peek() == '\'' {
+			end = '\''
+		}
+		op.i++
+		name, err := op.name(end)
+		if err != nil {
+			return nil, err
+		}
+		call := &node{kind: nCall, refName: name}
+		if v, err := strconv.Atoi(name); err == nil {
+			switch {
+			case strings.HasPrefix(name, "-"):
+				v = op.ncap + 1 + v
+			case strings.HasPrefix(name, "+"):
+				v = op.ncap + v
+			}
+			call.refName = ""
+			call.refs = []int{v}
+		}
+		op.calls = append(op.calls, call)
+		return call, nil
 	case 'R':
 		op.i++
 		// (?>\r\n|[\n\v\f\r\x85  ])

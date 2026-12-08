@@ -100,6 +100,7 @@ const (
 	nSearchStart // \G: the position the search started at
 	nBOS         // \A: start of input
 	nEOS         // \z: end of input
+	nCall        // \g<name>: replaced by the group's pattern before compiling
 )
 
 type node struct {

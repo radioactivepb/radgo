@@ -1,0 +1,8 @@
+{
+  "name": "radlib",
+  "version": 1.5e3,
+  "tags": ["go", "ui", null, true, false],
+  "nested": {"escape": "line\nbreak é", "empty": {}},
+  // comments are not JSON, but the grammar accepts them
+  "last": -0.25
+}

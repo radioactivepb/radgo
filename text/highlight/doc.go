@@ -1,0 +1,49 @@
+// Package highlight is a syntax highlighter for TextMate grammars and
+// VS Code colour themes: the same grammars (.tmLanguage.json or XML
+// .tmLanguage) and themes (.json or .tmTheme) that VS Code, Sublime Text,
+// Shiki and GitHub's Linguist use, so any language with a grammar works.
+//
+// The tokenizer is a port of vscode-textmate and gives the same tokens and
+// scopes, and the theme matcher gives the same styles as VS Code. Grammar
+// regular expressions use Oniguruma syntax; they are compiled with
+// text/regex's CompileOniguruma, so no C library is involved.
+//
+// # Use
+//
+// Add grammars to a Registry, then look one up by scope name or file name:
+//
+//	reg := highlight.NewRegistry()
+//	reg.Add(goGrammarJSON)
+//	g := reg.ForFile("main.go", firstLine)
+//
+// Tokenize line by line, passing each line's end State to the next line.
+// Tokens give byte offsets into the line and the scope stack, outermost
+// first ("source.go", "string.quoted.double.go"):
+//
+//	var st *highlight.State
+//	for _, line := range lines {
+//		var toks []highlight.Token
+//		toks, st = g.TokenizeLine(line, st)
+//		...
+//	}
+//
+// Grammar.Tokenize does the same for a whole text. A Theme turns scopes
+// into a Style (colours and font style): Theme.Style for one token,
+// Theme.Spans for a line, WriteHTML for a whole text as HTML.
+//
+// # Editors
+//
+// A Highlighter keeps the tokens of a text/buffer Buffer current as it is
+// edited. It tokenizes lazily up to the lines asked for and, after an edit,
+// re-tokenizes only until the tokenizer state is back to what it was, so a
+// keystroke usually costs one line. Call Highlighter.Advance from idle time
+// to tokenize ahead.
+//
+// # Limits
+//
+// Lines longer than DefaultMaxLineLength bytes (Highlighter.MaxLineLength)
+// are not tokenized by the Highlighter and come back as one token with the
+// grammar's root scope, as VS Code does. Each regular expression search is
+// bounded, so a pathological grammar pattern makes a token plain rather
+// than stalling; Registry.Errors lists patterns that failed to compile.
+package highlight

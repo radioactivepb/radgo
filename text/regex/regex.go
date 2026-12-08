@@ -163,6 +163,7 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error)
 	st := re.prog.getVM(2 * (re.ncap + 1))
 	defer re.prog.putVM(st)
 	st.in, st.limit, st.gpos, st.err = input, re.BacktrackLimit, lastIndex, nil
+	st.capLo, st.capHi = 0, len(st.caps)
 	total := 0
 	for lastIndex <= len(input) {
 		if re.pf != nil && !re.flags.Sticky {
@@ -177,9 +178,7 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error)
 				st.limit = max(rem, 1)
 			}
 		}
-		for x := range st.caps {
-			st.caps[x] = -1
-		}
+		st.resetCaps()
 		st.leadEnd = -1
 		if st.run(lastIndex) {
 			return &Match{Groups: append([]int(nil), st.caps...), re: re}, nil

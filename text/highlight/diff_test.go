@@ -45,7 +45,7 @@ func TestVSCodeDiff(t *testing.T) {
 	sc := bufio.NewScanner(f)
 	sc.Buffer(nil, 1<<28)
 	only := os.Getenv("HL_ONLY")
-	var nFiles, nLines, badLines, badFiles int
+	var nFiles, nLines, badLines, badFiles, stale int
 	for sc.Scan() {
 		var c struct {
 			Scope string
@@ -67,8 +67,13 @@ func TestVSCodeDiff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		nFiles++
 		lines := strings.Split(string(data), "\n")
+		if len(lines) != len(c.Lines) {
+			// The file changed since the reference was made.
+			stale++
+			continue
+		}
+		nFiles++
 		var st *State
 		fileBad := 0
 		for i, line := range lines {
@@ -92,7 +97,7 @@ func TestVSCodeDiff(t *testing.T) {
 	if err := sc.Err(); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("%d files, %d lines, %d lines differ in %d files", nFiles, nLines, badLines, badFiles)
+	t.Logf("%d files, %d lines, %d lines differ in %d files (%d files skipped: changed since the reference was made)", nFiles, nLines, badLines, badFiles, stale)
 	if errs := reg.Errors(); len(errs) > 0 {
 		t.Logf("%d regexps failed to compile, first: %s", len(errs), errs[0])
 	}

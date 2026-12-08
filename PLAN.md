@@ -585,6 +585,8 @@ Found, NOT fixed yet (reviewer's on resume, or the owner's):
   TestManyRuns checks 8x the runs costs under 24x the time.
 - text/hyphen: a 50 000 character word of hyphens takes 1 s (mildly
   quadratic); low priority, cap word length.
+- text/hyphen: a 50 000 character word of hyphens took 1 s. Fixed
+  (25d6cf9): 5 ms, TestLongWords.
 
 Not started: image/qr and image/svg beyond fuzzing, the image/gfx move
 (7471be8, a88c873) and radui-go's aliases (189e813) for API breaks,
@@ -610,20 +612,22 @@ Fixed by the reviewer:
 - gofmt on media/*, desktopentry test, interop/pion.
 
 Open for owners:
-- text/highlight speed (highest value), partly done 2026-12-08 by the
-  app-infra thread: text/regex now makes single-class loops possessive
-  when what follows cannot start with that class (as Oniguruma does),
-  skips start positions inside a leading loop that already failed,
-  guards alternation branches by their first character, reads ASCII
-  class tests from tables, uses lookaheads for the first-character
-  prefilter and reuses matcher state. text/highlight/grammars
-  BenchmarkTypeScript: about 1.0 ms to 0.23 ms per line (4x); a 1000
-  letter word 0.72 s to 10 ms. Onig diff (15,105 patterns) and
-  vscode-textmate diff unchanged (the only diff is media/mp4/box.go,
-  whose reference tokens are stale since the file changed). Still about
-  5x slower than vscode-textmate. Next ideas: guards for optional groups
-  (opRepCheck), a cheaper path for X? in Onig mode, per-line memo of
-  failed start positions for lookahead-heavy patterns.
+- text/highlight speed (highest value), two rounds done 2026-12-08 by
+  the app-infra thread (c70330f and the commit after it): text/regex
+  makes single-class loops possessive when what follows cannot start
+  with that class (as Oniguruma does), skips start positions inside a
+  leading loop that already failed (also after zero-width assertions and
+  optional characters such as #?), guards alternation branches by their
+  first character, reads ASCII class tests from tables, uses lookaheads
+  for the first-character prefilter, reuses matcher state and resets
+  only the captures an attempt wrote. text/highlight/grammars
+  BenchmarkTypeScript: about 1.0 ms to 0.2 ms per line (5x, noisy
+  machine); a 1000 letter word 0.72 s to 5 ms. Onig diff (15,105
+  patterns) and vscode-textmate diffs unchanged (diff tests now skip
+  files that changed since their reference was made). Still about 4x
+  slower than vscode-textmate; what is left is the VM's per-instruction
+  cost on the huge TypeScript lookaheads. A guard on optional groups
+  (opRepCheck) was tried and gave nothing.
 - text/spell: Check is fast (under 0.1 ms even for 200 letter words),
   Suggest takes 0.4 to 2.4 s for long non-words (50 to 200 letters) even
   with the tiny test dictionary. Refuse suggestions past about 40

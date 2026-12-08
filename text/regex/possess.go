@@ -112,41 +112,81 @@ func (s *charSet) intersects(o *charSet) bool {
 
 // leadLoop finds a possessive loop the pattern starts with, alone (C+)
 // or after one character of a subset of its class (C1 C2* with C1 in
-// C2), with only group openings before it. When an attempt from s fails
-// after that loop ran to e, attempts from s+1 to e-1 run the same loop to
-// the same e and fail the same way (nothing after the loop can see where
-// the match started, unless a backreference reads the loop's text), so
-// the search can go on from e.
+// C2). Before it there may be group openings, zero-width assertions and
+// optional single characters outside the loop's class (#? in
+// #?[a-z][a-z0-9]*). When an attempt from s fails after that loop ran
+// to e, every attempt from s+1 to e-1 can only enter the loop inside
+// the same run of class characters, so it runs to the same e, and what
+// follows fails the same way: nothing after the loop can see where the
+// match started, unless a backreference reads the loop's text. So the
+// search can go on from e.
 func leadLoop(n *node, cx ctx) *node {
 	if hasBackref(n, 0) {
 		return nil
 	}
-	for {
-		switch n.kind {
-		case nGroup:
-			n = n.subs[0]
-			continue
-		case nRepeat:
-			if n.possessive && n.min >= 1 {
-				return n
-			}
+	var pre []*charSet
+	loop := findLead(n, cx, &pre, 0)
+	if loop == nil {
+		return nil
+	}
+	lf := firstOf(loop.subs[0], cx)
+	if lf.any {
+		return nil
+	}
+	for _, p := range pre {
+		if p.intersects(lf.set) {
 			return nil
-		case nSeq:
-			if len(n.subs) == 0 {
-				return nil
-			}
-			if len(n.subs) >= 2 && isSingle(n.subs[0]) && n.subs[1].kind == nRepeat && n.subs[1].possessive {
-				a, b := firstOf(n.subs[0], cx), firstOf(n.subs[1].subs[0], cx)
+		}
+	}
+	return loop
+}
+
+// findLead walks the start of the pattern for leadLoop, collecting the
+// classes of optional characters before the loop in pre.
+func findLead(n *node, cx ctx, pre *[]*charSet, depth int) *node {
+	if depth > maxNesting {
+		return nil
+	}
+	switch n.kind {
+	case nGroup:
+		return findLead(n.subs[0], cx, pre, depth+1)
+	case nRepeat:
+		if n.possessive && n.min >= 1 {
+			return n
+		}
+		return nil
+	case nSeq:
+		for i, sub := range n.subs {
+			switch {
+			case isZeroWidth(sub):
+				continue
+			case sub.kind == nRepeat && sub.min == 0 && sub.max == 1 && sub.parenCount == 0 && isSingle(sub.subs[0]):
+				fi := firstOf(sub.subs[0], cx)
+				if fi.any {
+					return nil
+				}
+				*pre = append(*pre, fi.set)
+				continue
+			case i+1 < len(n.subs) && isSingle(sub) && n.subs[i+1].kind == nRepeat && n.subs[i+1].possessive:
+				a, b := firstOf(sub, cx), firstOf(n.subs[i+1].subs[0], cx)
 				if !a.any && !b.any && !a.set.intersects(b.set.complement()) {
-					return n.subs[1]
+					return n.subs[i+1]
 				}
 				return nil
 			}
-			n = n.subs[0]
-			continue
+			return findLead(sub, cx, pre, depth+1)
 		}
-		return nil
 	}
+	return nil
+}
+
+// isZeroWidth reports assertions that consume nothing.
+func isZeroWidth(n *node) bool {
+	switch n.kind {
+	case nStart, nEnd, nWordB, nNotWordB, nLook, nSearchStart, nBOS, nEOS, nEmpty:
+		return true
+	}
+	return false
 }
 
 func hasBackref(n *node, depth int) bool {

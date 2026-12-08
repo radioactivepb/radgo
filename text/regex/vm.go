@@ -501,6 +501,11 @@ type vm struct {
 	limit int
 	err   error
 	gpos  int // where the search started, for \G
+	// capLo and capHi bound the captures written since the last
+	// reset, so that a failed attempt resets only those. (Copying a
+	// lookaround snapshot back only restores values from that range or
+	// -1, so it needs no marking.)
+	capLo, capHi int
 	// leadEnd is where the leading loop (prog.leadPC) stopped in the
 	// last attempt, -1 if it did not run.
 	leadEnd int
@@ -515,10 +520,24 @@ func (m *vm) push(e entry) bool {
 	return true
 }
 
+func (m *vm) dirtyCaps(lo, hi int) {
+	m.capLo = min(m.capLo, lo)
+	m.capHi = max(m.capHi, hi)
+}
+
+// resetCaps sets the written captures back to -1.
+func (m *vm) resetCaps() {
+	for x := m.capLo; x < m.capHi; x++ {
+		m.caps[x] = -1
+	}
+	m.capLo, m.capHi = len(m.caps), 0
+}
+
 func (m *vm) setCap(i, v int) {
 	if m.caps[i] != v {
 		m.push(entry{kind: bkCap, a: int32(i), b: int32(m.caps[i])})
 		m.caps[i] = v
+		m.dirtyCaps(i, i+1)
 	}
 }
 
@@ -569,9 +588,8 @@ func (m *vm) run(start int) bool {
 	m.stack = m.stack[:0]
 	m.pos = m.pos[:0]
 	m.snaps = m.snaps[:0]
-	for i := range m.regs {
-		m.regs[i] = -1
-	}
+	// Registers need no reset: every path writes a register (group
+	// start, loop counter, lookaround mark) before it reads it.
 	pc, pos := 0, start
 	for {
 		ins := &insts[pc]

@@ -1,0 +1,192 @@
+package ogg
+
+import (
+	"errors"
+	"io"
+	"time"
+
+	"git.radon.win/radon/radlib-go/media"
+)
+
+// findDurations reads the last pages of the file to find each track's
+// final granule position.
+func (rd *Reader) findDurations() {
+	cur, err := rd.rs.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return
+	}
+	defer rd.rs.Seek(cur, io.SeekStart)
+	want := map[uint32]*stream{}
+	for _, s := range rd.order {
+		if s.id != 0 {
+			want[s.serial] = s
+		}
+	}
+	found := map[uint32]int64{}
+	for chunk := int64(64 << 10); chunk <= 4<<20 && len(found) < len(want); chunk *= 4 {
+		start := rd.size - chunk
+		if start < 0 {
+			start = 0
+		}
+		pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, start, rd.size-start))
+		for {
+			pg, err := pr.ReadPage()
+			if err != nil {
+				break
+			}
+			if _, ok := want[pg.Serial]; ok && pg.Granule != -1 {
+				found[pg.Serial] = pg.Granule
+			}
+		}
+		if start == 0 {
+			break
+		}
+	}
+	for serial, g := range found {
+		s := want[serial]
+		t := rd.track(s)
+		switch s.codec {
+		case media.CodecTheora:
+			t.Duration = (g>>s.theora + g&(1<<s.theora-1)) * s.flacBlock
+		case media.CodecOpus:
+			t.Duration = g - s.preSkip
+		default:
+			t.Duration = g
+		}
+		if t.Duration < 0 {
+			t.Duration = 0
+		}
+	}
+}
+
+// Seek positions the reader so that the next packet of the given track
+// (0 means the first audio or video track) is the first one that ends
+// after t minus the track's seek pre-roll. Times are presentation times:
+// for Opus, pre-skip is added. Other tracks resume at their next page.
+func (rd *Reader) Seek(track int, t time.Duration) error {
+	if rd.rs == nil {
+		return errors.New("ogg: Seek needs an io.ReadSeeker")
+	}
+	var s *stream
+	for _, x := range rd.order {
+		if x.id != 0 && (track == 0 || x.id == track) {
+			s = x
+			break
+		}
+	}
+	if s == nil {
+		return errors.New("ogg: no such track")
+	}
+	tr := rd.track(s)
+	t -= time.Duration(tr.SeekPreroll)
+	if t < 0 {
+		t = 0
+	}
+	target := media.FromDuration(t, tr.Timescale)
+	if s.codec == media.CodecOpus {
+		target += s.preSkip
+	}
+	if s.codec == media.CodecTheora && s.flacBlock > 0 {
+		target /= s.flacBlock
+	}
+	gran := func(g int64) int64 {
+		if s.codec == media.CodecTheora {
+			return g>>s.theora + g&(1<<s.theora-1)
+		}
+		return g
+	}
+	// Bisect for a region, then scan it for the last page at or before target.
+	lo, hi := int64(0), rd.size
+	for hi-lo > 256<<10 {
+		mid := lo + (hi-lo)/2
+		pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, mid, rd.size-mid))
+		g := int64(-1)
+		for pr.Pos() < 1<<20 {
+			pg, err := pr.ReadPage()
+			if err != nil {
+				break
+			}
+			if pg.Serial == s.serial && pg.Granule != -1 {
+				g = gran(pg.Granule)
+				break
+			}
+		}
+		if g >= 0 && g <= target {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	best := int64(-1) // position of the last page with granule <= target
+	firstPos := int64(-1)
+	pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, lo, rd.size-lo))
+	for {
+		pg, err := pr.ReadPage()
+		if err != nil {
+			break
+		}
+		if pg.Serial != s.serial {
+			continue
+		}
+		if firstPos < 0 {
+			firstPos = lo + pg.Pos
+		}
+		if pg.Granule == -1 {
+			continue
+		}
+		if gran(pg.Granule) > target {
+			break
+		}
+		best = lo + pg.Pos
+	}
+	if best < 0 {
+		// Target is before the first page with a granule: start from the
+		// first data page we know of.
+		return rd.restart()
+	}
+	if _, err := rd.rs.Seek(best, io.SeekStart); err != nil {
+		return err
+	}
+	rd.pr.Reset(rd.rs, best)
+	rd.queue = rd.queue[:0]
+	rd.eof = false
+	for _, x := range rd.order {
+		x.pending = x.pending[:0]
+		x.partial = nil
+		x.skipCont = true
+		x.vorbisPrv = 0
+		x.gran = -1
+		x.resume = x == s
+	}
+	return nil
+}
+
+// restart rewinds to the start of the file, skipping the header packets.
+func (rd *Reader) restart() error {
+	if _, err := rd.rs.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	nr, err := NewReader(rd.rs)
+	if err != nil {
+		return err
+	}
+	// Keep the track list (and IDs) of the current reader.
+	nr.tracks = rd.tracks
+	*rd = *nr
+	return nil
+}
+
+// readerAt adapts an io.ReadSeeker for io.NewSectionReader. Callers
+// restore the seek position afterwards.
+type readerAt struct{ rs io.ReadSeeker }
+
+func (r readerAt) ReadAt(p []byte, off int64) (int, error) {
+	if _, err := r.rs.Seek(off, io.SeekStart); err != nil {
+		return 0, err
+	}
+	n, err := io.ReadFull(r.rs, p)
+	if err == io.ErrUnexpectedEOF {
+		err = io.EOF
+	}
+	return n, err
+}

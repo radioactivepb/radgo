@@ -1,0 +1,181 @@
+// Package media holds the types shared by the container packages
+// (media/mp4, media/matroska, media/ogg) and the codecs: tracks, packets
+// and the codec names that tie a track to its decoder.
+//
+// A demuxer returns Packets in file order; Packet.Track matches Track.ID.
+// Timestamps are in the track's time base (Track.Timescale ticks per
+// second), so seconds are PTS / Timescale.
+package media
+
+import (
+	"errors"
+	"time"
+)
+
+// Kind is the type of a track.
+type Kind uint8
+
+const (
+	KindUnknown Kind = iota
+	KindAudio
+	KindVideo
+	KindSubtitle
+	KindData
+)
+
+func (k Kind) String() string {
+	switch k {
+	case KindAudio:
+		return "audio"
+	case KindVideo:
+		return "video"
+	case KindSubtitle:
+		return "subtitle"
+	case KindData:
+		return "data"
+	}
+	return "unknown"
+}
+
+// Codec names. Containers map their own identifiers (MP4 sample entry
+// types, Matroska CodecIDs, Ogg header magic) to these.
+const (
+	CodecOpus   = "opus"
+	CodecVorbis = "vorbis"
+	CodecFLAC   = "flac"
+	CodecAAC    = "aac"
+	CodecMP3    = "mp3"
+	CodecPCM    = "pcm" // see Track.PCM
+	CodecAV1    = "av1"
+	CodecVP8    = "vp8"
+	CodecVP9    = "vp9"
+	CodecH264   = "h264"
+	CodecH265   = "h265"
+	CodecTheora = "theora"
+	CodecWebVTT = "webvtt"
+	CodecText   = "text" // plain UTF-8 subtitles (S_TEXT/UTF8, tx3g)
+)
+
+// PCMFormat describes uncompressed samples.
+type PCMFormat struct {
+	BitsPerSample int
+	Float         bool
+	BigEndian     bool
+}
+
+// Track describes one elementary stream.
+type Track struct {
+	ID    int // container track number; Packet.Track refers to it
+	Kind  Kind
+	Codec string // one of the Codec constants, or the container's own ID when unknown
+
+	// CodecPrivate is the codec's out-of-band setup data in the form its
+	// decoder expects: the OpusHead packet for Opus, the
+	// AudioSpecificConfig for AAC, the AVCDecoderConfigurationRecord for
+	// H.264, the av1C box payload for AV1, the vpcC payload for VP9 in MP4,
+	// the three Xiph-laced headers for Vorbis and Theora, the STREAMINFO
+	// based fLaC header for FLAC.
+	CodecPrivate []byte
+
+	Timescale int64 // ticks per second of the track's timestamps
+	Duration  int64 // presentation length in Timescale ticks (after CodecDelay); 0 if unknown
+	Language  string
+	Name      string
+	Default   bool
+
+	// Audio.
+	SampleRate int
+	Channels   int
+	PCM        PCMFormat
+	// CodecDelay is the number of decoder output samples (at SampleRate)
+	// to drop at the start (Opus pre-skip, MP4 edit list, Matroska
+	// CodecDelay). SeekPreroll is how far before a seek target decoding
+	// must start, in nanoseconds.
+	CodecDelay  int64
+	SeekPreroll int64
+
+	// Video.
+	Width, Height               int
+	DisplayWidth, DisplayHeight int // 0 when equal to Width/Height
+	FrameRate                   float64 // nominal, 0 if unknown
+	Rotation                    int     // clockwise degrees from the MP4 matrix
+	Color                       ColorInfo
+}
+
+// ColorInfo is the colour description stored by the container
+// (MP4 colr nclx, Matroska Colour), using the ITU-T H.273 code points.
+// Zero values mean unspecified.
+type ColorInfo struct {
+	Primaries, Transfer, Matrix int
+	FullRange                   bool
+	BitDepth                    int
+}
+
+// Packet is one coded frame (or a group of them, for codecs that pack
+// several frames per packet such as Opus).
+type Packet struct {
+	Track    int
+	PTS, DTS int64 // in the track's Timescale; DTS equals PTS when the container has no reordering
+	Duration int64 // 0 if unknown
+	Key      bool  // random access point
+	Data     []byte
+	// Discard is set on packets the container marks as decode-only
+	// (for example Matroska's invisible frames).
+	Discard bool
+	// Pos is the packet's byte offset in the file, -1 when unknown.
+	Pos int64
+}
+
+// Demuxer is implemented by the container readers.
+type Demuxer interface {
+	Tracks() []Track
+	// ReadPacket returns the next packet in file order, or io.EOF.
+	ReadPacket() (Packet, error)
+}
+
+// Seeker is implemented by demuxers that can seek. Seek moves to the last
+// key frame at or before t on the given track (or the first video track,
+// or the first track, when track is 0) so the next ReadPacket starts there.
+type Seeker interface {
+	Seek(track int, t time.Duration) error
+}
+
+// Muxer is implemented by the container writers.
+type Muxer interface {
+	// AddTrack registers a track before the first WritePacket and returns
+	// the ID that packets must use.
+	AddTrack(t Track) (int, error)
+	WritePacket(p Packet) error
+	// Close finishes the file; it does not close the underlying writer.
+	Close() error
+}
+
+// ErrUnsupported is returned for valid files that use a feature the
+// package does not implement.
+var ErrUnsupported = errors.New("media: unsupported feature")
+
+// ToDuration converts ticks in the given time base to a time.Duration,
+// without overflow for any timestamp that fits a Duration.
+func ToDuration(ticks, timescale int64) time.Duration {
+	if timescale <= 0 {
+		return 0
+	}
+	s := ticks / timescale
+	r := ticks % timescale
+	return time.Duration(s)*time.Second + time.Duration(r*int64(time.Second)/timescale)
+}
+
+// FromDuration converts a time.Duration to ticks in the given time base,
+// rounding toward negative infinity.
+func FromDuration(d time.Duration, timescale int64) int64 {
+	if timescale <= 0 {
+		return 0
+	}
+	s := int64(d / time.Second)
+	r := int64(d % time.Second)
+	if r < 0 {
+		s--
+		r += int64(time.Second)
+	}
+	return s*timescale + r*timescale/int64(time.Second)
+}

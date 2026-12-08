@@ -184,6 +184,18 @@ All tables are Unicode 17.0.0. Every function takes a `string` or a `[]byte`.
 |---|---|
 | `video/av1` | AV1 decoder, a port of the AV1 specification's decoding process: every intra and inter tool (compound modes, warped and global motion, OBMC, intra block copy, palette, film grain), loop filter, CDEF, superres, loop restoration, reference scaling, 8/10/12-bit, 4:2:0/4:2:2/4:4:4 and monochrome, operating point selection. Takes the low-overhead bitstream (as in MP4, Matroska and AVIF) and returns the frames it shows. Output is bit-exact with dav1d. Large scale tile is not supported. |
 
+### media
+
+Containers for audio and video. Each reader implements `media.Demuxer`
+(tracks, then packets in file order with timestamps in the track's time
+base) and each writer `media.Muxer`, so code that moves packets between
+containers or into the codecs works the same for every format.
+
+| Package | What it does |
+|---|---|
+| `media` | Shared types: `Track`, `Packet`, codec names, the `Demuxer`/`Muxer`/`Seeker` interfaces, tick and `time.Duration` conversion. |
+| `media/ogg` | Ogg (RFC 3533) both ways: page layer with resync and CRC checks, Opus (RFC 7845), Vorbis, FLAC and Theora mappings, exact packet timestamps and end trimming (matching ffprobe), duration from the last page, bisection seeking with pre-roll, chained files. Writer for Opus, Vorbis, FLAC and Theora tracks. |
+
 ### sys
 
 | Package | Platform | What it does |
@@ -710,6 +722,7 @@ How each area was verified beyond its unit tests:
 | `image/gifanim` | Pillow's and Go's GIF test files (30) and Pillow-made animations: every canvas equal to Pillow, except where Pillow and Firefox differ (disposal to background, missing palettes, frames past the screen), where it follows Firefox's decoder source. Every truncation of the test files. |
 | `image/exif`, `image/jpegmeta` | Orientation transforms against Pillow's `exif_transpose`; Pillow-written progressive, CMYK and JFIF files; ICC profiles split over several APP2 segments, in and out of order. |
 | `image/icc` | LittleCMS master as a C harness (source in `testdata`): every pair of 63 profiles (the Compact-ICC set, 10 of which are committed in `testdata`, and the LittleCMS and Pillow test profiles) plus sRGB, in every intent with and without black point compensation: 22,326 transforms agree within 2×10⁻⁴ in `Float`, and both refuse the same 2,634. Floating-point tags: 100 profiles from a LittleCMS-based generator (`testdata/genfloat.c`: segmented curves with sampled and formula segments, matrices, float CLUTs of 1 to 5 inputs, every device space with XYZ and Lab PCS), every pair, 12,020 transforms within 2×10⁻⁴, the same 10,216 refused. Golden results for the committed profiles are in the unit tests. Pillow 13 (LittleCMS 2.19) on 8-bit images: within 1 level for matrix profiles. LittleCMS 2.19 has a black point bug fixed later on master (commit 6a5a890); this package follows master. Fuzzed. |
+| `media/ogg` | Files from ffmpeg (libopus at 2.5 ms frames, VBR, 5.1; libvorbis mono and stereo; FLAC) and opusenc (10 and 60 ms frames): every packet's size, timestamp and duration equal to ffprobe's (`RADLIB_OGG_REF=1`). Write-read round trips, packets spanning many pages, seeking on a 60 s stream. Fuzzed. |
 | `video/av1` | Streams from libaom, rav1e and SVT-AV1 (via ffmpeg) covering every coding tool: lossless and lossy stills, intra block copy, palette, 8/10/12-bit, 4:2:0/4:2:2/4:4:4/monochrome, tiles, superres, loop restoration, compound (average, distance, wedge, difference), inter-intra, OBMC, local warp and rotzoom global motion, dual filter, skip mode, segmentation, resized references, film grain: every frame equal to dav1d's, on amd64 and 386 (`RADLIB_AV1_DIR` with `name.obu` and `name.yuv` pairs). Golden hashes of the committed streams are in the unit tests. Fuzzed. |
 | `image/avif` | libavif's tests/data (57 files) and 122 files built in the tests from the AV1 test streams (every supported matrix, both ranges, premultiplied and limited-range alpha, odd sizes, image sequences with alpha tracks): every frame equal to libavif built without libyuv, through the C harness in `testdata` (`RADLIB_AVIF_REF`, `RADLIB_AVIF_DIR`), and both reject the same invalid files. Transforms checked against `image/exif`'s orientations. Golden hashes in the unit tests. Fuzzed. |
 | `image/webp` | All 128 decodable files of libwebp-test-data (the VP8 conformance vectors, lossless vectors, alpha filters) and 219 files Pillow made across qualities, methods, sizes, palettes and animation: every pixel equal to libwebp 1.6.0's output. |

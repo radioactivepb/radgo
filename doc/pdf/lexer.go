@@ -176,11 +176,27 @@ func (l *lexer) token() token {
 		l.back = l.back[:n-1]
 		return t
 	}
-	l.skipSpace()
-	off := l.offset()
-	c, ok := l.next()
-	if !ok {
-		return token{kind: tEOF, off: off}
+	var off int64
+	var c byte
+	for {
+		l.skipSpace()
+		off = l.offset()
+		var ok bool
+		c, ok = l.next()
+		if !ok {
+			return token{kind: tEOF, off: off}
+		}
+		// A stray ')' or '>' is skipped, in a loop: a run of them must
+		// not recurse once per byte.
+		if c == ')' {
+			continue
+		}
+		if c == '>' {
+			if c2, ok := l.peek(); !ok || c2 != '>' {
+				continue
+			}
+		}
+		break
 	}
 	switch c {
 	case '[':
@@ -206,9 +222,6 @@ func (l *lexer) token() token {
 			l.pos++
 			return token{kind: tDictClose, off: off}
 		}
-		return l.token() // stray '>'
-	case ')':
-		return l.token() // stray ')'
 	}
 	// A regular run: number or keyword.
 	word := []byte{c}

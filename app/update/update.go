@@ -9,9 +9,12 @@
 // compromised server or mirror cannot push anything the release key did
 // not sign; every download is also checked against the SHA-256 the
 // manifest lists. TLS still matters for privacy, but not for integrity.
-// Apply hashes the staged update again before swapping it in, so one
-// staged early and applied later (for example when the program quits) is
-// refused if it was changed in between.
+// Only prehashed minisign signatures (what current minisign writes by
+// default, and what SignManifest writes) are accepted unless
+// Updater.AllowLegacySignature is set. Apply hashes the staged update
+// again before swapping it in, so one staged early and applied later
+// (for example when the program quits) is refused if it was changed in
+// between.
 //
 //	u := &update.Updater{
 //		ManifestURL: "https://example.com/myapp/latest.json",
@@ -158,6 +161,13 @@ type Updater struct {
 	OS, Arch string
 	// MaxManifest caps the manifest size; 0 means 1 MiB.
 	MaxManifest int64
+	// AllowLegacySignature accepts manifests signed in minisign's legacy
+	// form (Ed25519 over the whole file, `minisign -S -l`; algorithm
+	// "Ed"). By default only prehashed signatures ("ED", BLAKE2b-512,
+	// what current minisign and SignManifest write) are accepted, so a
+	// signature cannot be downgraded to the older form. Set it only for
+	// a release pipeline that still signs with -l.
+	AllowLegacySignature bool
 }
 
 // Release is a newer version found by Check.
@@ -198,7 +208,7 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 	if err != nil {
 		return nil, fmt.Errorf("update: fetching signature: %w", err)
 	}
-	comment, err := verify(keys, body, sig)
+	comment, err := verify(keys, body, sig, u.AllowLegacySignature)
 	if err != nil {
 		return nil, err
 	}
@@ -278,10 +288,13 @@ func (u *Updater) keys() ([]*minisign.PublicKey, error) {
 	return keys, nil
 }
 
-func verify(keys []*minisign.PublicKey, body, sig []byte) (string, error) {
+func verify(keys []*minisign.PublicKey, body, sig []byte, legacy bool) (string, error) {
 	s, err := minisign.ParseSignature(sig)
 	if err != nil {
 		return "", ErrSignature
+	}
+	if !s.Prehashed && !legacy {
+		return "", fmt.Errorf("%w: legacy (non-prehashed) signature; see Updater.AllowLegacySignature", ErrSignature)
 	}
 	known := false
 	for _, k := range keys {

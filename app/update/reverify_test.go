@@ -5,10 +5,14 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/crypto/minisign"
 )
 
 // A file swapped or edited after Download is refused by Apply, and the
@@ -112,6 +116,40 @@ func TestApplyReverifiesBundle(t *testing.T) {
 	}
 	if err := r.Apply(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// legacySign makes a minisign signature in the legacy (non-prehashed)
+// form, as `minisign -S -l` writes.
+func legacySign(k *minisign.PrivateKey, msg []byte, comment string) []byte {
+	sig := ed25519.Sign(k.Key, msg)
+	global := ed25519.Sign(k.Key, append(append([]byte(nil), sig...), comment...))
+	b := append(append([]byte("Ed"), k.ID[:]...), sig...)
+	return []byte("untrusted comment: legacy\n" + base64.StdEncoding.EncodeToString(b) + "\n" +
+		"trusted comment: " + comment + "\n" + base64.StdEncoding.EncodeToString(global) + "\n")
+}
+
+func TestLegacySignature(t *testing.T) {
+	_, v2 := binaries()
+	f := setup(t, []byte("old"))
+	f.srv.put("/rel/app", v2)
+	m := &Manifest{Version: "2.0.0", Assets: []Asset{{OS: "linux", Arch: "amd64", URL: "app", Size: int64(len(v2)), SHA256: sum(v2)}}}
+	body, _, err := SignManifest(m, f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := legacySign(f.key, body, "legacy")
+	if _, err := f.key.Public().Verify(body, sig); err != nil {
+		t.Fatalf("test signature does not verify: %v", err)
+	}
+	f.srv.put("/rel/latest.json", body)
+	f.srv.put("/rel/latest.json.minisig", sig)
+	if _, err := f.u.Check(context.Background()); !errors.Is(err, ErrSignature) {
+		t.Fatalf("legacy signature accepted by default: %v", err)
+	}
+	f.u.AllowLegacySignature = true
+	if r, err := f.u.Check(context.Background()); err != nil || r == nil || r.Comment != "legacy" {
+		t.Fatalf("AllowLegacySignature: %v, %v", r, err)
 	}
 }
 

@@ -12,8 +12,19 @@
 // stack arguments smaller than 8 bytes, so a function that takes more than
 // eight integer arguments, some of them narrower than 64 bits, needs those
 // packed by hand with Frame.Stack. C must not call back into Go.
-// Status: compiles for darwin/arm64 and darwin/amd64 but has NOT yet been
-// run on a Mac.
+//
+// Variadic arguments: on darwin/arm64 every variadic argument goes on the
+// stack (Frame.Stack), unlike the generic AAPCS64; on amd64 they go in
+// registers as usual (the trampoline sets AL to 8).
+//
+// Structs: on arm64 a homogeneous float aggregate of up to four doubles
+// (CGRect, CGPoint, CGSize) is passed in consecutive float registers and
+// returned in F. On amd64 a struct larger than 16 bytes is passed in
+// memory (its words as stack slots) and returned through a hidden pointer
+// passed as the first integer argument.
+//
+// Status: live tests (live_darwin_test.go) pass on macOS 27 on
+// darwin/arm64 and on darwin/amd64 under Rosetta.
 package ffi
 
 import (

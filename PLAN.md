@@ -389,7 +389,7 @@ parsers; niton's engines build on them.
 
 | Item | State |
 |---|---|
-| net/websocket server | DONE. `Upgrader`, server-side permessage-deflate with context takeover, server_max_window_bits via Huffman-only output. Autobahn: 1-10 all OK (301 cases), 12.1-12.4 all OK (72 cases, messages up to 4 MiB); 12.5 and 13.x running, run each group in its own container (the suite's memory grows across cases). |
+| net/websocket server | DONE. `Upgrader`, server-side permessage-deflate with context takeover, server_max_window_bits via Huffman-only output. Autobahn: 1-10 all OK (301 cases), 12.x and 13.x all OK (216 cases, messages up to 4 MiB, every window size and context-takeover combination); run each group in its own container (the suite's memory grows across cases). |
 | net/sse | DONE. Decoder, Client (reconnect, Last-Event-ID, retry), Writer. Checked against undici. |
 | web/html | DONE. Spec as of whatwg/html main, Nov 2026 (processing instructions, customizable select, frameset-ok reset on implicit body). Not done: declarative shadow roots, `<template for>` patching, sanitizer config, document.write. |
 | web/css | next: tokenizer + parser (css-parsing-tests), selectors level 4 matching on web/html nodes, cascade and specificity. |

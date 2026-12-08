@@ -5,6 +5,12 @@ import "unicode/utf8"
 // EncodeWTF8 converts UTF-16 code units, which may include lone
 // surrogates, to a WTF-8 Go string. Paired surrogates become ordinary
 // four-byte UTF-8; lone surrogates become three-byte sequences.
+//
+// The result is canonical: equal UTF-16 gives equal strings, so they
+// can be compared and used as map keys. Joining two WTF-8 strings byte by
+// byte is not canonical when the first ends in a lone high surrogate and
+// the second starts with a lone low one; join the UTF-16 forms, or
+// re-encode, instead.
 func EncodeWTF8(u []uint16) string {
 	b := make([]byte, 0, len(u))
 	for i := 0; i < len(u); i++ {
@@ -27,7 +33,8 @@ func EncodeWTF8(u []uint16) string {
 }
 
 // DecodeWTF8 converts a WTF-8 string to UTF-16 code units. Invalid bytes
-// decode to U+FFFD.
+// decode to U+FFFD. It also accepts a surrogate pair written as two
+// three-byte sequences, which EncodeWTF8 never produces.
 func DecodeWTF8(s string) []uint16 {
 	u := make([]uint16, 0, len(s))
 	for i := 0; i < len(s); {

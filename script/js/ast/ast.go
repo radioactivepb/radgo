@@ -14,7 +14,8 @@
 // reference, and the types may change when they are.
 package ast
 
-// Pos is a byte offset into the source text.
+// Pos is a byte offset into the source text (Program.Source), so a
+// source is at most math.MaxInt32 bytes.
 type Pos int32
 
 // Node is implemented by every syntax tree node.
@@ -62,6 +63,8 @@ type Program struct {
 	Strict bool // script begins with "use strict" (always true for modules)
 	Body   []Stmt
 	Scope  *Scope // filled in by the parser
+	// Source is the source text in WTF-8: eval and new Function take
+	// strings that may hold lone surrogates.
 	Source string
 }
 

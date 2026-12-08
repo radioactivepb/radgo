@@ -290,8 +290,9 @@ Open decisions and known gaps in those three:
   so "Domain=" with nothing after it is allowed and a missing Path is not).
 - httpcache: optional partitioning added 2026-12-08 (WithPartition,
   PartitionKey; unsafe methods invalidate within their own partition).
-  Still no keying on credentials, and no per-partition clearing; a 304 whose validator
-  differs from the stored one still updates the entry.
+  A 304 now updates the stored response only when its validators select
+  it (RFC 9111 4.3.4; otherwise the full response is fetched). Still no
+  keying on credentials, and no per-partition clearing.
 - doh (fixed 2026-12-08): http:// URLs are refused unless
   Resolver.AllowHTTP is set; non-ASCII names go out as A-labels (UTS #46
   via net/url DomainToASCII); Query returns a fresh Message each call

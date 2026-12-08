@@ -473,3 +473,61 @@ func TestPartitionKey(t *testing.T) {
 		seen[k] = c.p + "|" + c.u
 	}
 }
+
+// RFC 9111 4.3.4: a 304 updates the stored response only when its
+// validators select it; otherwise the cache fetches the full response.
+func TestNotModifiedSelection(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		stored, notMod [2]string // ETag, Last-Modified
+		updated        bool
+	}{
+		{"same strong etag", [2]string{`"v1"`, ""}, [2]string{`"v1"`, ""}, true},
+		{"other strong etag", [2]string{`"v1"`, ""}, [2]string{`"v2"`, ""}, false},
+		{"weak matches weak", [2]string{`W/"v1"`, ""}, [2]string{`W/"v1"`, ""}, true},
+		{"weak 304 matches strong stored", [2]string{`"v1"`, ""}, [2]string{`W/"v1"`, ""}, true},
+		{"strong 304 does not match weak stored", [2]string{`W/"v1"`, ""}, [2]string{`"v1"`, ""}, false},
+		{"etag where none was stored", [2]string{"", "Mon, 01 Jan 2024 00:00:00 GMT"}, [2]string{`"v1"`, ""}, false},
+		{"same last-modified", [2]string{"", "Mon, 01 Jan 2024 00:00:00 GMT"}, [2]string{"", "Mon, 01 Jan 2024 00:00:00 GMT"}, true},
+		{"other last-modified", [2]string{"", "Mon, 01 Jan 2024 00:00:00 GMT"}, [2]string{"", "Tue, 02 Jan 2024 00:00:00 GMT"}, false},
+		{"no validators in the 304", [2]string{`"v1"`, ""}, [2]string{"", ""}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t, nil, func(e *env, w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Cache-Control", "max-age=10")
+				conditional := r.Header.Get("If-None-Match") != "" || r.Header.Get("If-Modified-Since") != ""
+				v := c.stored
+				if e.hits.Load() > 1 {
+					v = c.notMod
+				}
+				if v[0] != "" {
+					w.Header().Set("ETag", v[0])
+				}
+				if v[1] != "" {
+					w.Header().Set("Last-Modified", v[1])
+				}
+				if conditional {
+					w.WriteHeader(304)
+					return
+				}
+				io.WriteString(w, "body-"+strconv.Itoa(int(e.hits.Load())))
+			})
+			e.get("/a")
+			e.clk.advance(20 * time.Second)
+			resp, b := e.get("/a")
+			if c.updated {
+				if b != "body-1" || e.hits.Load() != 2 || !strings.Contains(resp.Header.Get("Cache-Status"), "fwd-status=304") {
+					t.Fatalf("not updated: %q hits %d %q", b, e.hits.Load(), resp.Header.Get("Cache-Status"))
+				}
+				return
+			}
+			if b != "body-3" || e.hits.Load() != 3 {
+				t.Fatalf("304 used: %q hits %d", b, e.hits.Load())
+			}
+			// The full response replaced the entry.
+			if _, b := e.get("/a"); b != "body-3" || e.hits.Load() != 3 {
+				t.Fatalf("after refetch: %q hits %d", b, e.hits.Load())
+			}
+		})
+	}
+}

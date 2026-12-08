@@ -529,10 +529,39 @@ func (t *Transport) revalidate(req *http.Request, key string, m *Meta, body io.R
 	}
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	resp.Body.Close()
+	if !validates(resp.Header, m.Header) {
+		// The 304 is about some other representation (RFC 9111 4.3.4):
+		// it must not update this one, and says nothing about its body.
+		body.Close()
+		return t.fetch(req, key, nil, "fwd=stale")
+	}
 	nm := updateHeaders(m, resp.Header)
 	nm.RequestTime, nm.ResponseTime = reqTime, respTime
 	t.Store.UpdateMeta(key, nm)
 	return t.serve(req, nm, body, t.currentAge(nm, t.Now()), "fwd=stale; fwd-status=304"), nil
+}
+
+// validates reports whether a 304 with header h may update the stored
+// response with header stored (RFC 9111 4.3.4). A strong ETag in the 304
+// selects only a stored response with the same strong ETag; a weak one
+// matches by weak comparison; with no ETag, a Last-Modified must equal the
+// stored one. A 304 with no validator at all answers the validators this
+// cache sent, which all came from the stored response, so it is accepted.
+func validates(h, stored http.Header) bool {
+	if et := h.Get("ETag"); et != "" {
+		st := stored.Get("ETag")
+		if st == "" {
+			return false
+		}
+		if !strings.HasPrefix(et, "W/") {
+			return st == et
+		}
+		return strings.TrimPrefix(st, "W/") == strings.TrimPrefix(et, "W/")
+	}
+	if lm := h.Get("Last-Modified"); lm != "" {
+		return lm == stored.Get("Last-Modified")
+	}
+	return true
 }
 
 // updateHeaders merges a 304's fields into a stored response (RFC 9111

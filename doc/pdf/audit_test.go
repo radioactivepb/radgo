@@ -43,3 +43,21 @@ func TestICCBasedShortArray(t *testing.T) {
 	}
 	p.Text()
 }
+
+// An RC4 /Length of 256 bits asked for a key longer than the 16 bytes an
+// MD5 sum holds, and slicing it panicked.
+func TestEncryptOversizedKeyLength(t *testing.T) {
+	hex32 := "<" + string(bytes.Repeat([]byte("00"), 32)) + ">"
+	for _, enc := range []string{
+		"<</Filter/Standard/V 2/R 3/Length 256/P -4/O " + hex32 + "/U " + hex32 + ">>",
+		"<</Filter/Standard/V 5/R 3/P -4/O " + hex32 + "/U " + hex32 + ">>",
+		"<</Filter/Standard/V 3/R 2/Length 256/P -4/O " + hex32 + "/U " + hex32 + ">>",
+	} {
+		doc := minimalPDF("")
+		doc = bytes.Replace(doc, []byte("/Root 1 0 R"), []byte("/Root 1 0 R/Encrypt "+enc+"/ID[<00><00>]"), 1)
+		_, err := Open(bytes.NewReader(doc), int64(len(doc)), nil)
+		if err == nil {
+			t.Logf("%s: opened", enc)
+		}
+	}
+}

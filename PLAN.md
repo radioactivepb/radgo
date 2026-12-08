@@ -1773,6 +1773,85 @@ fuller round 4 notes are on sec/round4-web, not merged).
   - Priority order still holds: work the apps need (browser Stage 1, fixes
     for used packages) comes before general toolkit growth.
 
+## Toolkit roadmap (Library Manager, 2026-12-08 6:00 PM CST)
+
+Josh: "the libraries themselves ... should be a wealth of tools." These are
+candidates, picked by the Library Manager; browser Stage 1 work comes first
+and these fill the remaining threads. Every one gets an API sketch reviewed
+first, then branch, independent review, merge, conformance tests where a
+standard exists and fuzzing where input is untrusted. Sizes: S under 1k
+lines, M 1-5k, L 5-20k. Nothing here duplicates a package that exists;
+browser parts live in "Browser readiness".
+
+**Terminal (RadTerm fold-in candidate)**
+- term/vt: VT100/xterm escape parser and screen model (scrollback, SGR, OSC 8, mouse modes). L.
+- sys/pty: pseudo-terminals on Linux and macOS, ConPTY on Windows. M.
+- term/terminfo: read compiled terminfo entries and expand capabilities. S.
+- radui widget/terminal: terminal view on term/vt with selection and IME. M.
+
+**Networking (gurl fold-in candidate)**
+- net/socks: SOCKS4a/5 client dialer and server, with auth. S.
+- net/netrc: .netrc parsing and lookup. S.
+- net/ftp: FTP/FTPS client (passive, EPSV, MLSD, resume). M.
+- net/imap: IMAP4rev2 client with IDLE. M.
+- net/mqtt: MQTT 5 client. M.
+- net/webdav: WebDAV client and server handler. M.
+- net/ntp: SNTP client. S.
+
+**Encoding and data**
+- encoding/protobuf: protobuf wire format, reflection-based marshal from struct tags, no codegen. M.
+- encoding/msgpack: MessagePack. S.
+- encoding/jsonc: JSON with comments and trailing commas (JSON5 subset). S.
+- encoding/jsonpointer and encoding/jsonpatch: RFC 6901, 6902 and 7396 merge patch. S.
+- encoding/jsonschema: JSON Schema 2020-12 validator (official test suite). M.
+- encoding/vcard and encoding/ical: RFC 6350 and RFC 5545 with recurrence expansion (radlink fold-in). M.
+- encoding/bencode: S.
+- doc/email: RFC 5322 and MIME parse and build (multipart, encoded words, attachments). M.
+
+**Text**
+- text/fuzzy: fuzzy matching and ranking for pickers (radlux fold-in). S.
+- text/diff: Myers and patience diff, unified patches, apply. M.
+- text/calc: expression evaluator with units and big decimals (radlux fold-in). M.
+- text/glob: gitignore and doublestar path matching. S.
+- text/semver: semantic versions and ranges. S.
+- text/translit: Unicode to ASCII transliteration and slugs (CLDR transforms subset). M.
+
+**Images**
+- image/tiff: TIFF read and write (strips, tiles, LZW, Deflate, PackBits, CCITT G3/G4, which suits scanned drawings). M.
+- image/bmp and image/ico: BMP and ICO/CUR read and write. S.
+- image/jxl: JPEG XL decoder. L.
+- image/resize: high-quality resampling (Lanczos, Mitchell), gamma-correct. M.
+- image/quantize: palette quantization and dithering. S.
+- image/blurhash: S.
+
+**Crypto**
+- crypto/argon2 and crypto/bcrypt: password hashing (RFC 9106). S.
+- crypto/otp: HOTP and TOTP (RFC 4226, 6238). S.
+- crypto/age: age file encryption (X25519, scrypt recipients). M.
+
+**Storage and data structures**
+- storage/btree: in-memory B-tree with ordered iteration. S.
+- storage/lru: size-bounded LRU and ARC caches. S.
+- storage/bloom: Bloom and cuckoo filters. S.
+- storage/wal: append-only log with checksums and recovery. M.
+
+**Math and geometry**
+- math/geom: 2D vectors, Bezier ops, polygon booleans and offsetting (useful to cad/cleanup). M.
+- math/spatial: R-tree and k-d tree indexes. M.
+- math/decimal: arbitrary-precision decimal arithmetic. M.
+- math/stats: descriptive stats, histograms, quantile sketches. S.
+
+**System**
+- sys/sandbox: Landlock and seccomp on Linux, sandbox profiles on macOS (also a browser need). M.
+- sys/proc: process list and info, cross-platform. S.
+- sys/usb and sys/hid: USB and HID device enumeration and I/O without cgo. M.
+
+**radui widgets**
+- widget/tree: tree view with lazy children and keyboard navigation. M.
+- widget/chart: line, bar and scatter charts on gfx.Canvas. M.
+- widget/codeedit: code editor on TextArea and text/highlight (gutter, folding, multi-cursor). M.
+- widget/terminal: see Terminal.
+
 ## Package usage (2026-12-08 4:05 PM CST, from `go list -deps` on linux, windows, darwin)
 
 Effort goes to used packages first (lead PM, 2026-12-08). Recompute with

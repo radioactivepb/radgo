@@ -192,13 +192,7 @@ func parseCFF(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
 	if t, ok := top.int(1206, 0); ok && t != 2 {
 		return nil, fmt.Errorf("%w: CFF charstring type %d", ErrUnsupported, t)
 	}
-	// Charstrings are in units of FontMatrix; convert to font units when
-	// that is not the usual 1/unitsPerEm.
-	if m, ok := top[1207]; ok && len(m) == 6 && m[0] > 0 {
-		if s := m[0] * float64(unitsPerEm); math.Abs(s-1) > 1e-6 {
-			c.scale = float32(s)
-		}
-	}
+	c.scale = fontMatrixScale(top[1207], unitsPerEm)
 	csOff, ok := top.int(17, 0)
 	if !ok {
 		return nil, fmt.Errorf("%w: CFF CharStrings", ErrMissing)
@@ -260,6 +254,27 @@ func parseCFF(d data, numGlyphs, unitsPerEm int) (*cffFont, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// fontMatrixScale returns the factor from charstring units to font units
+// for a FontMatrix, or 0 for none. The matrix is normally 1/unitsPerEm
+// written as a short decimal (Inter has 0.00048828 for 1/2048), and
+// FreeType and HarfBuzz then draw in plain font units: so must this, or
+// every coordinate is off by a few thousandths. FreeType does the same
+// test, rounding the em the matrix implies. A matrix that implies another
+// em scales the outlines; a degenerate one is ignored.
+func fontMatrixScale(m []float64, unitsPerEm int) float32 {
+	if len(m) != 6 || !(m[0] > 0) || math.IsInf(m[0], 0) {
+		return 0
+	}
+	if math.Round(1/m[0]) == float64(unitsPerEm) {
+		return 0
+	}
+	s := m[0] * float64(unitsPerEm)
+	if s < 1.0/64 || s > 64 {
+		return 0
+	}
+	return float32(s)
 }
 
 // cidOf maps a glyph of a CID-keyed font to its CID through the charset

@@ -149,3 +149,40 @@ func TestCompositeBomb(t *testing.T) {
 		t.Fatalf("bomb: err = %v, want ErrMalformed", err)
 	}
 }
+
+// Inter's FontMatrix is 0.00048828, its 1/2048 rounded to a short
+// decimal. Outlines must come out in exact font units, as FreeType and
+// HarfBuzz draw them, not scaled by 0.9999974.
+func TestCFFFontMatrixNearIdentity(t *testing.T) {
+	f := loadFont(t, "inter-subset.otf", 0)
+	var o Outline
+	for g := 0; g < f.NumGlyphs(); g++ {
+		if err := f.LoadGlyph(GlyphID(g), &o); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range o.Segments {
+			for _, p := range s.Args {
+				if p.X != float32(math.Round(float64(p.X))) || p.Y != float32(math.Round(float64(p.Y))) {
+					t.Fatalf("glyph %d: point %v is not in font units", g, p)
+				}
+			}
+		}
+	}
+	for _, tc := range []struct {
+		m    []float64
+		upem int
+		want float32
+	}{
+		{[]float64{0.001, 0, 0, 0.001, 0, 0}, 1000, 0},
+		{[]float64{0.00048828, 0, 0, 0.00048828, 0, 0}, 2048, 0},
+		{[]float64{0.001, 0, 0, 0.001, 0, 0}, 2048, 2.048},
+		{[]float64{1e300, 0, 0, 1e300, 0, 0}, 1000, 0},
+		{[]float64{math.NaN(), 0, 0, 1, 0, 0}, 1000, 0},
+		{[]float64{1e-300, 0, 0, 1e-300, 0, 0}, 1000, 0},
+		{nil, 1000, 0},
+	} {
+		if got := fontMatrixScale(tc.m, tc.upem); got != tc.want {
+			t.Errorf("fontMatrixScale(%v, %d) = %v, want %v", tc.m, tc.upem, got, tc.want)
+		}
+	}
+}

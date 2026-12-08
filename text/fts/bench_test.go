@@ -47,3 +47,12 @@ func BenchmarkSearch(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkSearchRepeated searches for one word repeated 500 times.
+func BenchmarkSearchRepeated(b *testing.B) {
+	ix, vocab := benchIndex(10000)
+	q := ParseQuery(strings.Repeat(vocab[0]+" ", 500))
+	for b.Loop() {
+		ix.Search(q, &SearchOptions{Limit: 20})
+	}
+}

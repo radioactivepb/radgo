@@ -352,3 +352,38 @@ func TestLongFuzzyWord(t *testing.T) {
 		t.Fatalf("fuzzy search found %d", len(hits))
 	}
 }
+
+// TestRepeatedQueryWords checks that a query repeating a word is
+// evaluated quickly (each distinct word once) and that repeats still
+// count in the score, as FTS5 counts each phrase of the query.
+func TestRepeatedQueryWords(t *testing.T) {
+	ix := New(nil)
+	for i := 0; i < 2000; i++ {
+		text := "common filler"
+		if i%10 == 0 {
+			text += " rare"
+		}
+		ix.Add(strconv.Itoa(i), Field{"body", text})
+	}
+	one := ix.Search(ParseQuery("common"), nil)
+	many := ix.Search(ParseQuery(strings.Repeat("common ", 500)), nil)
+	if len(one) != len(many) || len(many) != 2000 {
+		t.Fatalf("hits: one %d, many %d", len(one), len(many))
+	}
+	if ix.Count(ParseQuery(strings.Repeat("common ", 500))) != 2000 {
+		t.Error("Count differs")
+	}
+	// Two occurrences score twice one (same idf, same frequency).
+	s1 := ix.Search(ParseQuery("rare"), nil)[0].Score
+	s2 := ix.Search(ParseQuery("rare rare"), nil)[0].Score
+	if math.Abs(s2-2*s1) > 1e-9 {
+		t.Errorf("score of repeated word %v, want %v", s2, 2*s1)
+	}
+	start := time.Now()
+	for i := 0; i < 20; i++ {
+		ix.Search(ParseQuery(strings.Repeat("common rare~ ", 250)), nil)
+	}
+	if el := time.Since(start); el > 5*time.Second {
+		t.Errorf("repeated words took %v", el)
+	}
+}

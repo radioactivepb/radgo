@@ -127,10 +127,18 @@ type evaluator struct {
 	ix      *Index
 	weights []float64 // by field number
 	leaves  map[*qnode]*leafRes
+	cache   map[leafKey]*leafRes // equal leaves share one evaluation
+}
+
+// leafKey is what decides a leaf's matches.
+type leafKey struct {
+	text, field, whole string
+	prefix             bool
+	fuzzy              int
 }
 
 func (ix *Index) newEval(w map[string]float64) *evaluator {
-	e := &evaluator{ix: ix, weights: make([]float64, len(ix.fields)), leaves: map[*qnode]*leafRes{}}
+	e := &evaluator{ix: ix, weights: make([]float64, len(ix.fields)), leaves: map[*qnode]*leafRes{}, cache: map[leafKey]*leafRes{}}
 	for i, name := range ix.fields {
 		e.weights[i] = 1
 		if v, ok := w[name]; ok {
@@ -272,6 +280,18 @@ func (ix *Index) expand(n *qnode, terms []string, i int) []*postings {
 
 // leaf evaluates a word or phrase.
 func (e *evaluator) leaf(n *qnode) (*leafRes, bool) {
+	// A word repeated in a query is evaluated once; each occurrence still
+	// scores separately, as in FTS5.
+	key := leafKey{n.text, n.field, n.whole, n.prefix, n.fuzzy}
+	if r, ok := e.cache[key]; ok {
+		return r, r != nil
+	}
+	r, ok := e.leafEval(n)
+	e.cache[key] = r
+	return r, ok
+}
+
+func (e *evaluator) leafEval(n *qnode) (*leafRes, bool) {
 	ix := e.ix
 	text, field := ix.resolve(n)
 	terms := ix.leafTerms(text)

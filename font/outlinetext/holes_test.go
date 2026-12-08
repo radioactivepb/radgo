@@ -2,6 +2,7 @@ package outlinetext
 
 import (
 	"math"
+	"os"
 	"strings"
 	"testing"
 
@@ -166,6 +167,78 @@ func TestBridgedLabels(t *testing.T) {
 					t.Errorf("%s %q at %.0f°: separate %q, bridged %q", f.name, s, a*180/math.Pi, sep, br)
 				}
 			}
+		}
+	}
+}
+
+// Notched glyphs (M, N, W, V, K, ...) gain no false counters from the
+// raster at small sizes: every glyph of the bundled faces, and of
+// FreeSans, FreeSans Bold and DejaVu Sans when installed, laid out at cap
+// heights down to 1.8 (print2cad's MinCapH) with coordinates rounded as
+// PDF producers round them, has the cluster hole count (holesMatch) of
+// its template. Rounding to 0.1 at the smallest size can only close
+// counters, so there the count may fall but never rise.
+func TestNotchedSmall(t *testing.T) {
+	rz, err := New(&Options{NoSystemFonts: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	faces := []*face{rz.faces[0], rz.faces[1]}
+	for _, p := range []string{"freefont/FreeSans.ttf", "freefont/FreeSansBold.ttf", "dejavu/DejaVuSans.ttf"} {
+		data, err := os.ReadFile("/usr/share/fonts/truetype/" + p)
+		if err != nil {
+			t.Log("not installed:", p)
+			continue
+		}
+		f, err := loadFace(p, data, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		faces = append(faces, f)
+	}
+	notched := "MNWVKXYZkvwxyz/\\<>^7"
+	for _, capH := range []float64{1.8, 2.5, 4, 8} {
+		for _, q := range []float64{0.01, 0.1} {
+			glyphs, rose, fell, notchedRose := 0, 0, 0, 0
+			for _, f := range faces {
+				em := capH / 0.716
+				for _, g := range f.glyphs {
+					c := &framed{x0: math.Inf(1), y0: math.Inf(1), x1: math.Inf(-1), y1: math.Inf(-1)}
+					for _, rg := range g.rings {
+						ring := make([]drawing.Point, len(rg))
+						for i, p := range rg {
+							pt := drawing.Point{X: math.Round(p.X*em/q) * q, Y: math.Round(p.Y*em/q) * q}
+							ring[i] = pt
+							c.x0, c.y0 = math.Min(c.x0, pt.X), math.Min(c.y0, pt.Y)
+							c.x1, c.y1 = math.Max(c.x1, pt.X), math.Max(c.y1, pt.Y)
+						}
+						c.rings = append(c.rings, ring)
+					}
+					c.parts = []int{len(c.rings)}
+					glyphs++
+					n := -1
+					for k := 0; k <= 4; k++ {
+						if c.holesMatch(func(m int) bool { return m == k }) {
+							n = k
+						}
+					}
+					want := holeCount(g.rings)
+					switch {
+					case n > want:
+						rose++
+						if strings.Contains(notched, g.r) {
+							notchedRose++
+						}
+						t.Errorf("cap %.1f, rounded to %.2f: %s %q has %d holes, template %d", capH, q, f.name, g.r, n, want)
+					case n < want:
+						fell++
+						if q < 0.1 {
+							t.Errorf("cap %.1f, rounded to %.2f: %s %q has %d holes, template %d", capH, q, f.name, g.r, n, want)
+						}
+					}
+				}
+			}
+			t.Logf("cap %.1f, rounded to %.2f: %d glyphs, %d gained holes (%d notched), %d lost", capH, q, glyphs, rose, notchedRose, fell)
 		}
 	}
 }

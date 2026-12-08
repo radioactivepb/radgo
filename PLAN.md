@@ -378,6 +378,28 @@ Deferred: JBIG2 and JPX images, public-key security, Adobe's predefined
 CMap files (CID mapping for CJK fonts that use them; text is decoded
 through the byte encoding instead), XFA forms, pdftotext -layout mode.
 
+### doc/markdown
+
+Done 2026-12-08: CommonMark 0.31.2 + GFM parser (port of the cmark /
+commonmark.js block and inline algorithms with cmark-gfm's extensions),
+source ranges on every node, HTML renderer with smart punctuation, hard
+breaks and a safe mode. Spec, extension and regression tests pass; a
+differential harness against commonmark.js lives outside the repo (random
+inputs from markup fragments; differences left are commonmark.js quirks).
+
+Possible later: front matter (YAML/TOML) as a node, heading IDs, math
+($...$), definition lists, a CommonMark renderer (tree back to Markdown,
+for editors that rewrite documents), alerts (> [!NOTE]).
+
+### Pick-up for the remaining formats (parked 2026-12-08, notes-app path first)
+
+In this order once document formats resume: PDF rendering (see doc/pdf
+Next), then image metadata (EXIF/XMP/IPTC: image/exif and image/jpegmeta
+already exist, so add XMP and IPTC readers and writers there), DOCX and
+XLSX read/write (archive/zip + encoding/xml), ODF read, EPUB, RTF, QR
+encode/decode, the SQLite-format writer for encoding/sqlite, full-text
+search (FTS index over encoding/sqlite or a standalone inverted index).
+
 ## Round 4: web platform (started 2026-12-07 10:23 PM CT)
 
 Scope (Josh, via the coordinator): WebSocket client and server, Server-Sent

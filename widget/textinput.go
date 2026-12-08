@@ -20,22 +20,32 @@ type TextField struct {
 	OnSubmit func(string)
 	scrollX  float64
 
-	rightPad  float64              // room kept free on the right (spin box arrows)
-	keyHook   func(*KeyEvent) bool // sees keys first (spin box)
-	focusHook func(focused bool)   // told of focus changes (spin box)
+	leftPad    float64              // room kept free on the left (search icon)
+	rightPad   float64              // room kept free on the right (spin box arrows)
+	changeHook func(string)         // told of every edit after OnChange (search field)
+	keyHook    func(*KeyEvent) bool // sees keys first (spin box)
+	focusHook  func(focused bool)   // told of focus changes (spin box)
 }
 
 // NewTextField returns an empty field.
 func NewTextField(placeholder string) *TextField {
-	f := &TextField{Placeholder: placeholder}
+	f := &TextField{}
+	f.init(placeholder)
+	return f
+}
+
+func (f *TextField) init(placeholder string) {
+	f.Placeholder = placeholder
 	f.ed.owner = &f.Base
 	f.ed.onChange = func(s string) {
 		if f.OnChange != nil {
 			f.OnChange(s)
 		}
+		if f.changeHook != nil {
+			f.changeHook(s)
+		}
 	}
 	f.SetFocusable(true)
-	return f
 }
 
 // NewPasswordField returns a field that shows dots and never copies.
@@ -102,7 +112,7 @@ func (f *TextField) Overflows() bool { return true }
 
 func (f *TextField) inner() gfx.Rect {
 	t := f.Theme()
-	return gfx.Rect{X: t.Padding * 0.8, Y: 0, W: max(0, f.rect.W-1.6*t.Padding-f.rightPad), H: f.rect.H}
+	return gfx.Rect{X: t.Padding*0.8 + f.leftPad, Y: 0, W: max(0, f.rect.W-1.6*t.Padding-f.leftPad-f.rightPad), H: f.rect.H}
 }
 
 func (f *TextField) textOrigin() (float64, float64) {

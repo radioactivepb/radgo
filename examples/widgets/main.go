@@ -13,6 +13,7 @@ import (
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/text"
 	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/widget/icon"
 	"git.radon.win/radon/radui-go/window"
 )
 
@@ -37,8 +38,8 @@ func main() {
 // render it offscreen.
 func build(root *widget.Root, light *widget.Theme) widget.Widget {
 	dark := light.WithScheme(widget.Dark)
-	status := widget.NewLabel("Ready")
-	status.Muted = true
+	status := widget.NewStatusBar(widget.NewLabel("radui-go"))
+	status.SetText("Ready")
 	say := func(s string) { status.SetText(s) }
 
 	darkMode := false
@@ -97,6 +98,30 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 			}},
 		)
 
+	// Toolbar under the menus: icon buttons, a search field and a
+	// spacer pushing the last buttons to the right.
+	search := widget.NewSearchField("Search", func(q string) { say("Search: " + q) })
+	toolbar := widget.NewToolbar(
+		widget.NewIconButton(icon.NewFile, "New", func() { say("New") }),
+		widget.NewIconButton(icon.Folder, "Open", func() { say("Open") }),
+		widget.NewIconButton(icon.Download, "Save", func() {
+			root.ShowToast(widget.Toast{Text: "Saved", Icon: icon.Check})
+		}),
+		widget.NewSeparator(),
+		widget.NewIconButton(icon.Undo, "Undo", func() { say("Undo") }),
+		widget.NewIconButton(icon.Redo, "Redo", func() { say("Redo") }),
+		widget.NewSeparator(),
+		widget.NewIconButton(icon.Bold, "Bold", func() { say("Bold") }),
+		widget.NewIconButton(icon.Italic, "Italic", func() { say("Italic") }),
+		widget.NewIconButton(icon.Link, "Link", func() { say("Link") }),
+		widget.NewSpacer(),
+		search,
+		widget.NewIconButton(icon.Delete, "Delete", func() {
+			root.ShowToast(widget.Toast{Text: "Item deleted", Action: "Undo", OnAction: func() { say("Undone") }})
+		}),
+		widget.NewIconButton(icon.Settings, "Settings", func() { say("Settings") }),
+	)
+
 	// Controls page.
 	slider := widget.NewSlider(0, 100, 40, nil)
 	progress := widget.NewProgressBar(0.4)
@@ -137,6 +162,8 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		widget.Row(widget.NewLabel("Due:"), widget.NewDatePicker(time.Now(), func(d time.Time) {
 			say("Date: " + d.Format(time.DateOnly))
 		}), widget.NewLabel("Colour:"), colorButton(say)).WithAlign(widget.AlignCenter),
+		widget.NewSeparator(),
+		moreSection(say),
 	).WithPadding(widget.Pad(16)).WithAlign(widget.AlignStart)
 	setFlat(controls)
 
@@ -253,13 +280,46 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 
 	content := widget.Column(
 		bar,
+		toolbar,
 		widget.Grow(tabs, 1),
-		widget.Padded(widget.PadXY(12, 4), status),
+		status,
 	).WithGap(0)
 	content.ContextMenu = func() []*widget.MenuItem {
 		return []*widget.MenuItem{{Label: "Context menu item", Action: func() { say("Context menu") }}}
 	}
 	return content
+}
+
+// moreSection is an expander holding toast examples and the icon set.
+func moreSection(say func(string)) *widget.Expander {
+	var icons []widget.Widget
+	for _, n := range icon.Names() {
+		ic, _ := icon.Lookup(n)
+		v := widget.NewIconView(ic, 20)
+		v.Tooltip, v.Label = n, n
+		icons = append(icons, v)
+	}
+	grid := widget.NewGrid(15, icons...)
+	toast := widget.Row(
+		widget.NewButton("Toast", func() {}),
+		widget.NewButton("Toast with action", func() {}),
+		widget.NewButton("Warning toast", func() {}),
+	)
+	kids := toast.Children()
+	kids[0].(*widget.Button).OnClick = func() {
+		kids[0].WidgetBase().ShowToast(widget.Toast{Text: "Copied to the clipboard", Icon: icon.Copy})
+	}
+	kids[1].(*widget.Button).OnClick = func() {
+		kids[1].WidgetBase().ShowToast(widget.Toast{Text: "Note moved to the bin", Icon: icon.Delete,
+			Action: "Undo", OnAction: func() { say("Undo") }})
+	}
+	kids[2].(*widget.Button).OnClick = func() {
+		kids[2].WidgetBase().ShowToast(widget.Toast{Text: "Disk almost full: 2 GB left",
+			Icon: icon.Warning, IconColor: gfx.RGB(240, 180, 40), Duration: -1})
+	}
+	x := widget.NewExpander("More: toasts and icons", widget.Column(toast, grid).WithPadding(widget.Insets{Top: 6, Left: 24}))
+	x.SetTrailing(widget.NewLabel(fmt.Sprint(len(icons), " icons")))
+	return x
 }
 
 func disabled(b *widget.Button) *widget.Button { b.SetDisabled(true); return b }
@@ -288,7 +348,7 @@ func greenButton(say func(string)) *widget.Button {
 // literal above leaves it empty).
 func setFlat(w widget.Widget) {
 	widget.Walk(w, func(x widget.Widget) bool {
-		if b, ok := x.(*widget.Button); ok && b.Kind == widget.ButtonFlat && b.Text() == "" {
+		if b, ok := x.(*widget.Button); ok && b.Kind == widget.ButtonFlat && b.Text() == "" && b.Icon == nil {
 			b.SetText("Flat")
 			b.SetFocusable(true)
 		}

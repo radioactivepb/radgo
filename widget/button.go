@@ -24,8 +24,9 @@ type Button struct {
 	Kind    ButtonKind
 	OnClick func()
 	// Icon, if set, is drawn before the text in a square of the text
-	// height, in the text color.
-	Icon func(p *Painter, r gfx.Rect, c gfx.Color)
+	// height, in the text color. With no text the button is square:
+	// see NewIconButton.
+	Icon Icon
 
 	keyDown bool
 	lay     *text.Layout

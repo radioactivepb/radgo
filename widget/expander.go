@@ -1,0 +1,217 @@
+package widget
+
+import (
+	"git.radon.win/radon/radui-go/a11y"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// Expander is a titled section whose content can be shown or hidden by
+// clicking the title, as in settings pages and sidebars ("Tags",
+// "Recent"). The header takes focus; Space or Enter toggles it, Right
+// opens and Left closes it. It is a vertical Flex of the header and the
+// content.
+type Expander struct {
+	Flex
+	// OnToggle is called after the user opens or closes the section.
+	OnToggle func(expanded bool)
+
+	header  *expanderHeader
+	content Widget
+}
+
+// NewExpander returns a closed section titled title showing content
+// when open.
+func NewExpander(title string, content Widget) *Expander {
+	x := &Expander{content: content}
+	x.Axis, x.Gap = Vertical, 0
+	x.header = &expanderHeader{x: x, title: NewLabel(title), row: Row()}
+	x.header.title.Style = Bold
+	x.header.title.Grow, x.header.title.Shrink = 1, 1
+	x.header.row.SetChildren(x.header.title)
+	x.header.row.Gap = 6
+	x.header.SetChildren(x.header.row)
+	x.header.SetFocusable(true)
+	if content != nil {
+		content.WidgetBase().SetHidden(true)
+		x.SetChildren(x.header, content)
+	} else {
+		x.SetChildren(x.header)
+	}
+	return x
+}
+
+// Title returns the header text.
+func (x *Expander) Title() string { return x.header.title.Text() }
+
+// SetTitle changes the header text.
+func (x *Expander) SetTitle(s string) { x.header.title.SetText(s) }
+
+// TitleLabel returns the header's label, to restyle it.
+func (x *Expander) TitleLabel() *Label { return x.header.title }
+
+// SetTrailing puts w at the right end of the header, such as a count or
+// an add button; nil removes it. Clicks on a focusable w go to w, not
+// the header.
+func (x *Expander) SetTrailing(w Widget) {
+	kids := []Widget{x.header.title}
+	if w != nil {
+		kids = append(kids, w)
+	}
+	x.header.row.SetChildren(kids...)
+}
+
+// Content returns the section's content.
+func (x *Expander) Content() Widget { return x.content }
+
+// SetContent replaces the content, keeping the open or closed state.
+func (x *Expander) SetContent(w Widget) {
+	open := x.Expanded()
+	x.content = w
+	if w == nil {
+		x.SetChildren(x.header)
+		return
+	}
+	w.WidgetBase().SetHidden(!open)
+	x.SetChildren(x.header, w)
+}
+
+// Expanded reports whether the content is shown.
+func (x *Expander) Expanded() bool { return x.header.open }
+
+// SetExpanded shows or hides the content. It does not call OnToggle.
+func (x *Expander) SetExpanded(open bool) {
+	if open == x.header.open {
+		return
+	}
+	x.header.open = open
+	if x.content != nil {
+		x.content.WidgetBase().SetHidden(!open)
+	}
+	x.header.Invalidate()
+	x.header.accessChanged()
+	x.Relayout()
+}
+
+// Toggle flips the section as a click would, calling OnToggle.
+func (x *Expander) Toggle() {
+	x.SetExpanded(!x.header.open)
+	if x.OnToggle != nil {
+		x.OnToggle(x.header.open)
+	}
+}
+
+// expanderHeader is the clickable title row.
+type expanderHeader struct {
+	Base
+	x     *Expander
+	row   *Flex
+	title *Label
+	open  bool
+}
+
+func (h *expanderHeader) chevronW() float64 { return h.Theme().FontSize + 4 }
+
+func (h *expanderHeader) Measure(c Constraints) Size {
+	t := h.Theme()
+	cw := h.chevronW()
+	in := c
+	in.MaxW = max(0, c.MaxW-cw-t.Padding*0.6)
+	in.MinW = 0
+	s := MeasureChild(h.row, in)
+	return c.Clamp(Size{s.W + cw + t.Padding*0.6, max(t.ControlHeight, s.H)})
+}
+
+func (h *expanderHeader) Arrange() {
+	cw := h.chevronW()
+	x := cw + h.Theme().Padding*0.2
+	h.row.WidgetBase().SetRect(gfx.Rect{X: x, Y: 0, W: max(0, h.rect.W-x-h.Theme().Padding*0.4), H: h.rect.H})
+}
+
+func (h *expanderHeader) PaintsHover() bool { return true }
+func (h *expanderHeader) Overflows() bool   { return true }
+
+func (h *expanderHeader) Paint(p *Painter) {
+	t := p.Theme
+	r := h.Bounds()
+	if h.hovered {
+		p.FillRound(r, t.Radius, t.Hover)
+	}
+	dir := 0 // pointing right (forward for right-to-left too, for now)
+	if h.open {
+		dir = 1
+	}
+	cw := h.chevronW()
+	p.Chevron(cw/2+2, r.H/2, 9, dir, 1.6, t.TextMuted)
+	if h.focused && h.Root().WindowFocused() {
+		p.FocusRing(r, t.Radius)
+	}
+}
+
+func (h *expanderHeader) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		switch e.Kind {
+		case PointerDown:
+			return e.Button == window.ButtonLeft
+		case PointerUp:
+			if e.Button == window.ButtonLeft && contains(h.Bounds(), e.Pos) {
+				h.x.Toggle()
+			}
+			return true
+		}
+	case *KeyEvent:
+		if !e.Pressed {
+			return false
+		}
+		switch e.Key {
+		case window.KeySpace, window.KeyEnter, window.KeyKPEnter:
+			h.x.Toggle()
+			return true
+		case window.KeyRight:
+			if !h.open {
+				h.x.Toggle()
+			}
+			return true
+		case window.KeyLeft:
+			if h.open {
+				h.x.Toggle()
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func (h *expanderHeader) Access(c *AccessContext) {
+	c.Node.Role = a11y.RoleButton
+	c.Node.Name = h.title.Text()
+	c.Node.States |= a11y.Expandable
+	if h.open {
+		c.Node.States |= a11y.Expanded
+		c.Node.Actions = []a11y.Action{a11y.Click, a11y.Collapse}
+	} else {
+		c.Node.Actions = []a11y.Action{a11y.Click, a11y.Expand}
+	}
+}
+
+func (h *expanderHeader) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 || r.Kind != a11y.DoAction {
+		return false
+	}
+	switch r.Action {
+	case a11y.Click:
+		h.x.Toggle()
+	case a11y.Expand:
+		if !h.open {
+			h.x.Toggle()
+		}
+	case a11y.Collapse:
+		if h.open {
+			h.x.Toggle()
+		}
+	default:
+		return false
+	}
+	return true
+}

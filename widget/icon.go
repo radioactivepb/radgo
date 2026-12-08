@@ -1,0 +1,54 @@
+package widget
+
+import (
+	"image"
+
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/widget/internal/icons"
+)
+
+// An Icon draws a small picture filling r in colour c. Buttons, menu
+// items, toolbars and search fields take one. Any function with this
+// signature is an icon, so an app can draw its own with the Painter or
+// straight on p.Canvas; package widget/icon has a ready-made line set,
+// and ImageIcon wraps a bitmap.
+type Icon func(p *Painter, r gfx.Rect, c gfx.Color)
+
+// fromIcons adapts a canvas-level icon from the internal set.
+func fromIcons(f icons.Func) Icon {
+	return func(p *Painter, r gfx.Rect, c gfx.Color) { f(p.Canvas, r, c) }
+}
+
+var (
+	searchIcon = fromIcons(icons.Search)
+	closeIcon  = fromIcons(icons.Close)
+)
+
+// ImageIcon returns an Icon that draws img scaled to fit r, keeping its
+// aspect ratio and ignoring the colour: for app logos and file type
+// pictures. The image is converted once, on first use.
+func ImageIcon(img image.Image) Icon {
+	var s *gfx.Surface
+	return func(p *Painter, r gfx.Rect, _ gfx.Color) {
+		if s == nil {
+			if v, ok := img.(*gfx.Surface); ok {
+				s = v
+			} else {
+				s = gfx.FromImage(img)
+			}
+		}
+		w, h := float64(s.W), float64(s.H)
+		if w == 0 || h == 0 {
+			return
+		}
+		k := min(r.W/w, r.H/h)
+		dw, dh := w*k, h*k
+		p.Canvas.DrawImage(s, gfx.Rect{X: r.X + (r.W-dw)/2, Y: r.Y + (r.H-dh)/2, W: dw, H: dh})
+	}
+}
+
+// TintIcon returns ic drawn in colour c whatever colour it is asked
+// for, such as a red delete icon or a starred star.
+func TintIcon(ic Icon, c gfx.Color) Icon {
+	return func(p *Painter, r gfx.Rect, _ gfx.Color) { ic(p, r, c) }
+}

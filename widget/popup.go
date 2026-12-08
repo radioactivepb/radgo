@@ -54,7 +54,7 @@ func (l *Layer) anchor() gfx.Rect {
 
 // wantsPopup reports whether a layer should get its own window.
 func (r *Root) wantsPopup(l *Layer) bool {
-	return r.NativePopups && r.newPopup != nil && !l.Modal && !l.Center
+	return r.NativePopups && r.newPopup != nil && !l.Modal && !l.Center && l.Place == nil && !l.Overlay
 }
 
 // nativeLayer returns the layer shown in its own window whose widget is

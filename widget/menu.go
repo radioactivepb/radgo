@@ -14,6 +14,9 @@ type MenuItem struct {
 	Disabled bool
 	// Checked draws a check mark when not nil and true.
 	Checked *bool
+	// Icon, if set, is drawn where the check mark goes (unchecked items
+	// only), in the item's text colour.
+	Icon Icon
 	// Separator makes the item a divider line; other fields are ignored.
 	Separator bool
 	// Submenu opens to the side.
@@ -107,6 +110,8 @@ func (m *menu) Paint(p *Painter) {
 		}
 		if it.Checked != nil && *it.Checked {
 			p.Check(gfx.Rect{X: row.X + 6, Y: row.Y + (row.H-14)/2, W: 14, H: 14}, 1.8, col)
+		} else if it.Icon != nil {
+			it.Icon(p, gfx.Rect{X: row.X + 5, Y: row.Y + (row.H-16)/2, W: 16, H: 16}, col)
 		}
 		l := m.lays[i]
 		p.DrawLayout(l, row.X+28, row.Y+(row.H-l.Height)/2, col)

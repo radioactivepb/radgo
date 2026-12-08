@@ -92,6 +92,16 @@ type Layer struct {
 	// Owner, if set, is the widget the layer belongs to, such as the
 	// button that opened it: the layer inherits its theme (Base.Theme).
 	Owner Widget
+	// Place, if set, positions the layer instead of Anchor, Pos and
+	// Center: it gets the layer's measured size and the window's size
+	// and returns the top left, in window coordinates. It runs on every
+	// layout, so the layer follows window resizes. Such a layer is
+	// always drawn inside the window, never in a popup window.
+	Place func(layer, window Size) gfx.Point
+	// Overlay layers take pointer input but leave the keyboard where it
+	// is: Tab and Escape keep working on the layers below. Toasts and
+	// floating tool panels use it. They are drawn inside the window.
+	Overlay bool
 
 	// passive layers (tooltips) never take input
 	passive bool
@@ -121,6 +131,7 @@ type Root struct {
 	NativePopups bool
 
 	host      Host
+	toasts    *toastStack
 	newPopup  popupFactory // nil where the host has no popups
 	ptrWin    *window.Window
 	mainFocus bool
@@ -407,7 +418,7 @@ func (r *Root) WindowFocused() bool { return r.winFocus }
 
 func (r *Root) focusScope() Widget {
 	for i := len(r.layers) - 1; i >= 0; i-- {
-		if l := r.layers[i]; !l.passive {
+		if l := r.layers[i]; !l.passive && !l.Overlay {
 			return l.Widget
 		}
 	}
@@ -751,7 +762,9 @@ func (r *Root) Layout() {
 		}
 		s := MeasureChild(lw, Loose(full))
 		var pos gfx.Point
-		if l.Center {
+		if l.Place != nil {
+			pos = l.Place(s, full)
+		} else if l.Center {
 			pos = gfx.Point{X: (full.W - s.W) / 2, Y: (full.H - s.H) / 3}
 		} else {
 			pos.X, pos.Y = window.PlacePopup(l.anchor(), l.Side, s.W, s.H, gfx.Rect{W: full.W, H: full.H})

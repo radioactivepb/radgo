@@ -323,7 +323,10 @@ Widgets (cloud thread), in order:
 - [ ] Markdown view on radlib-go `doc/markdown` (the document-formats
   thread is writing the parser; it will message when it lands).
 - [x] Reorderable lists (`List.Reorderable`, `OnMove`, `MoveRows`).
-- [ ] Other common widgets real apps need.
+- [x] Common widgets for the notes app: `widget/icon` (43 line icons),
+  `Icon` type, `NewIconButton`, `Toolbar`, `StatusBar`, `SearchField`,
+  `Root.ShowToast`, `Expander`, `IconView`, `MenuItem.Icon`,
+  `Layer.Place` and `Layer.Overlay`.
 - [ ] A small real app on radui-go and radlib-go.
 - [ ] GPU renderer behind `gfx.Canvas` (after the app).
 

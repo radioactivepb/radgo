@@ -342,3 +342,17 @@ func TestNameSymbolEncoding(t *testing.T) {
 		t.Errorf("ReadInfo = %+v, %v", info, err)
 	}
 }
+
+// A cmap that maps a character past the last glyph does not give that
+// glyph out: it has no outline or advance.
+func TestGlyphIndexPastNumGlyphs(t *testing.T) {
+	f := loadFont(t, "dejavu-subset.ttf", 0)
+	g := f.GlyphIndex('A')
+	if g == 0 {
+		t.Fatal("test font lacks A")
+	}
+	f.numGlyphs = int(g)
+	if got := f.GlyphIndex('A'); got != 0 {
+		t.Errorf("GlyphIndex(A) = %d with %d glyphs, want 0", got, f.numGlyphs)
+	}
+}

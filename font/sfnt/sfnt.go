@@ -362,7 +362,16 @@ func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int) {
 }
 
 // GlyphIndex returns the glyph for a character, or 0 if the font lacks it.
-func (f *Font) GlyphIndex(r rune) GlyphID { return f.cmap.lookup(r) }
+// A cmap entry naming a glyph past NumGlyphs counts as lacking it, as in
+// FreeType: such a glyph has no outline or advance, and 0 lets callers
+// fall back to another font instead of drawing nothing.
+func (f *Font) GlyphIndex(r rune) GlyphID {
+	g := f.cmap.lookup(r)
+	if int(g) >= f.numGlyphs {
+		return 0
+	}
+	return g
+}
 
 // Kern returns the horizontal kerning adjustment between two glyphs in
 // font units, from GPOS pair positioning or, failing that, the kern table.

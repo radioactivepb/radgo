@@ -987,3 +987,5 @@ func (b *cocoaBackend) clipboard(primary bool) (string, bool) {
 }
 
 func (cw *cocoaWindow) exportHandle() string { return "" }
+
+func (cw *cocoaWindow) native() uintptr { return uintptr(cw.view) }

@@ -61,7 +61,7 @@ API conventions for this repository and radlib-go are in [API.md](API.md).
 | `widget/spellcheck` | Working | Spell checking for `TextArea` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
-| `a11y` | Working on Linux | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. `widget` builds the tree; `widget.Run` connects it. |
+| `a11y` | Working on Linux; macOS experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. `widget` builds the tree; `widget.Run` connects it. |
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3 and xdg-foreign-v2. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
 | `platform/wayland/xkb/compose` | Working | X11 Compose tables: dead keys and the Compose key, locale lookup, `~/.XCompose` with includes. |
@@ -659,8 +659,8 @@ useful under a headless compositor.
   that paint their hover state implement `widget.HoverPainter`; the root
   repaints only those when the pointer moves. macOS presents whole
   frames.
-- **Accessibility.** AT-SPI on Linux only (NSAccessibility on macOS is
-  next). Text exposes characters, words, sentences and visual lines
+- **Accessibility.** AT-SPI on Linux; NSAccessibility on macOS is
+  Experimental (tested in-process, not yet with VoiceOver). Text exposes characters, words, sentences and visual lines
   (soft wraps included), with character extents and offset-at-point
   from the layout; password fields expose neither. While an assistive
   technology listens, the tree is updated after each painted frame,

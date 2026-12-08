@@ -65,6 +65,7 @@ func (f *fakeWindow) acceptDrop(string)                {}
 func (f *fakeWindow) textInput(*TextInputSpec)         {}
 func (f *fakeWindow) startDrag(map[string][]byte) bool { return false }
 func (f *fakeWindow) exportHandle() string             { return "" }
+func (f *fakeWindow) native() uintptr                  { return 0 }
 
 func newFakeApp() (*App, *fakeBackend) {
 	a := &App{}

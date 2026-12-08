@@ -433,6 +433,17 @@ func (w *Window) setState(s WindowState) {
 	}
 }
 
+// Native returns the platform's own handle for the window, for packages
+// that talk to the platform about it (package a11y on macOS): the
+// window's content NSView on macOS, 0 on Wayland and once the window is
+// closed. The handle belongs to the window; don't release it.
+func (w *Window) Native() uintptr {
+	if w.closed || w.be == nil {
+		return 0
+	}
+	return w.be.native()
+}
+
 // Closed reports whether the window has been closed and destroyed.
 func (w *Window) Closed() bool { return w.closed }
 
@@ -475,5 +486,7 @@ type windowBackend interface {
 	// exportHandle identifies the window to other programs, such as the
 	// desktop portal, as "wayland:HANDLE"; "" when it can't.
 	exportHandle() string
+	// native is the platform's handle for the window, or 0.
+	native() uintptr
 	close()
 }

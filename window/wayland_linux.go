@@ -1089,6 +1089,8 @@ func (ww *wlWindow) pending() bool { return ww.frameWait }
 
 // exportHandle exports the toplevel with xdg-foreign, once, and returns
 // "wayland:HANDLE" for the desktop portal.
+func (ww *wlWindow) native() uintptr { return 0 }
+
 func (ww *wlWindow) exportHandle() string {
 	b := ww.b
 	if b.exporter == nil {

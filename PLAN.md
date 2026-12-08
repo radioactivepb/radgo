@@ -457,25 +457,23 @@ Mac thread:
    platforms) and check the notes app's tray, notifications (needs the
    .app bundle from apps/notes/pack) and single-instance handoff there.
 
-1. Accessibility on macOS (NSAccessibility): NSAccessibilityElement
-   objects built from the `a11y.Tree`, with actions recorded through
-   `ffi.Stub` like IME and drag and drop. (Per-character extents,
-   soft-wrapped lines and incremental updates are done.)
-   Probed on macOS 27 (2026-12-08): NSAccessibilityElement properties
-   set with setters work (`setAccessibilityFrameInParentSpace:` is
-   relative to the parent's frame, bottom-left origin), the content
-   view's `setAccessibilityChildren:` puts them under the NSWindow, a
-   stub `accessibilityPerformPress` is advertised and recorded, and a
-   stub `accessibilityFocusedUIElement` added to RaduiContentView
-   (class_addMethod after registration) is what NSApp reports as
-   focused (a nil reply means no focus, so always reply the element or
-   the key window). Hit testing only reaches the view's direct
-   children; NSAccessibilityElement doesn't descend. Plan: a11y
-   adapter in `a11y/nsax_darwin.go` with `Options.Native` (new
-   `window.Window.Native()` returning the NSView), a call-handler
-   registry in platform/darwin so the window backend passes element
-   calls on, one element class per action set, Active() from
-   NSWorkspace isVoiceOverEnabled/isSwitchControlEnabled.
+1. Accessibility on macOS: written 2026-12-08 (`a11y/nsax_darwin.go`).
+   NSAccessibilityElement per exposed node under the content view
+   (`Options.Native`, `window.Window.Native`), properties set only when
+   they change, one stub subclass per action set (press, increment,
+   decrement, show menu) whose recorded calls reach the adapter through
+   `darwin.HandleRecorded`/`Dispatch`, focus through a stub
+   `accessibilityFocusedUIElement` on RaduiContentView. Active() polls
+   VoiceOver/Switch Control, or RADUI_A11Y=1. `RADUI_E2E=1 go test
+   ./a11y` passes (roles, values, frames, focus, actions, updates).
+   **Pick up here:** Josh runs VoiceOver (Cmd-F5) over examples/widgets
+   (paused 2026-12-08 before he tried it). Unverified: whether the AX
+   server lists only the stubbed actions (NSAccessibilityElement
+   responds to every perform selector itself). Gaps: hit testing below
+   the top level, no per-line/character text geometry, AT can't set
+   values, text or focus. On macOS, widget TestToolbarAndStatusBar and
+   TestParaLayoutMatchesLayout fail before and after this work (font
+   metrics differ from Linux).
 2. macOS notes: the backend, IME and drag and drop work on macOS 27.
    Synthesized events can't drive the open/save panels (their contents
    run in another process), so accepting a panel is a manual check.

@@ -1,7 +1,7 @@
 // Package a11y describes a user interface to assistive technologies such
 // as screen readers, and serves that description to the platform's
-// accessibility service: AT-SPI over D-Bus on Linux. Elsewhere Open
-// returns ErrUnsupported.
+// accessibility service: AT-SPI over D-Bus on Linux, NSAccessibility on
+// macOS. Elsewhere Open returns ErrUnsupported.
 //
 // The toolkit describes each window as a Tree of Nodes and hands a new
 // tree to the Adapter whenever it changes. The adapter answers the
@@ -10,6 +10,21 @@
 // the assistive technology's requests (press this button, move the
 // caret) back through a callback, which runs on the adapter's goroutine:
 // forward them to the UI goroutine (with window.App.Post, say).
+//
+// On macOS the adapter works with AppKit objects, so Update, Remove,
+// Active and Close must run on the main thread (the goroutine that
+// called window.NewApp), and Options.Native must give each window's
+// NSView (window.Window.Native). AppKit asks the elements the adapter
+// makes for what they show without calling into Go; requests come back
+// as calls recorded while the window package polls, and OnRequest runs
+// there, on the main thread. Open itself may run on any goroutine.
+// VoiceOver and Switch Control make Active true, as does the
+// environment variable RADUI_A11Y=1 (for Accessibility Inspector).
+// Known gaps on macOS: hit testing reaches only the top level of a
+// window (VoiceOver's cursor and keyboard navigation reach everything),
+// text has no per-line or per-character geometry, and assistive
+// technologies cannot set values, text or focus directly; they press,
+// increment and decrement.
 package a11y
 
 import (
@@ -231,4 +246,9 @@ type Options struct {
 	// OnActive, if set, is called (on the adapter's goroutine) when
 	// assistive technologies start or stop listening.
 	OnActive func(active bool)
+	// Native returns the platform's handle for window win, as
+	// window.Window.Native does, or 0 if there is none. macOS needs it
+	// (the adapter attaches each window's elements to its NSView); it
+	// is ignored elsewhere. Called from Update, on its goroutine.
+	Native func(win uint32) uintptr
 }

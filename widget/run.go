@@ -35,6 +35,14 @@ func Run(app *window.App, roots ...*Root) error {
 			AppName:   filepath.Base(os.Args[0]),
 			OnRequest: func(r a11y.Request) { app.Post(accessRequest{r}) },
 			OnActive:  func(bool) { app.Post(accessRefresh{}) },
+			Native: func(win uint32) uintptr {
+				if i := int(win) - 1; i >= 0 && i < len(roots) {
+					if w, ok := roots[i].host.(*window.Window); ok {
+						return w.Native()
+					}
+				}
+				return 0
+			},
 		})
 		if err == nil {
 			app.Post(accessReady{ad})

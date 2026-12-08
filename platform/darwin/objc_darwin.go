@@ -27,6 +27,10 @@ type (
 	}
 )
 
+// Range is an NSRange: a start and a length, in UTF-16 code units for
+// strings.
+type Range struct{ Loc, Len uint64 }
+
 // Libraries and the C entry points the bridge uses. They are looked up
 // once per process: they are immutable facts about the system, not app
 // state, so caching them breaks no isolation between apps.
@@ -141,7 +145,8 @@ func Sel(name string) SEL {
 
 // addArgs appends message arguments to f following the C calling
 // convention for each type. Supported: ID, SEL, uintptr, int, int32,
-// uint32, int64, uint64, bool, float64, unsafe.Pointer, Point, Size, Rect.
+// uint32, int64, uint64, bool, float64, unsafe.Pointer, Point, Size, Rect,
+// Range.
 func addArgs(f *ffi.Frame, args []any) {
 	for _, a := range args {
 		switch v := a.(type) {
@@ -171,6 +176,9 @@ func addArgs(f *ffi.Frame, args []any) {
 			f.Float(v.X).Float(v.Y)
 		case Size:
 			f.Float(v.W).Float(v.H)
+		case Range:
+			// Two integers: two registers on arm64 and amd64.
+			f.Int(uintptr(v.Loc)).Int(uintptr(v.Len))
 		case Rect:
 			// arm64: a homogeneous aggregate of four doubles goes in four
 			// floating-point registers. amd64: a 32-byte struct is passed

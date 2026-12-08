@@ -31,10 +31,6 @@ func DefineClass(name, super string, protocols []string, methods []Method) (ID, 
 	if c := Class(name); c != 0 {
 		return c, nil
 	}
-	imp, err := ffi.Stub()
-	if err != nil {
-		return 0, err
-	}
 	sup := Class(super)
 	if sup == 0 {
 		return 0, errors.New("darwin: no class " + super)
@@ -53,18 +49,51 @@ func DefineClass(name, super string, protocols []string, methods []Method) (ID, 
 			ffi.Call(Func("class_addProtocol"), uintptr(cls), proto)
 		}
 	}
-	for _, m := range methods {
-		ty := ffi.CString(m.Types)
-		ok := ffi.Call(Func("class_addMethod"), uintptr(cls), uintptr(Sel(m.Sel)), imp, uintptr(unsafe.Pointer(&ty[0])))
-		runtime.KeepAlive(ty)
-		if ok&0xff == 0 {
-			return 0, errors.New("darwin: cannot add method " + m.Sel + " to " + name)
-		}
+	if err := addMethods(cls, name, methods); err != nil {
+		return 0, err
 	}
 	ffi.Call(Func("objc_registerClassPair"), uintptr(cls))
 	clsCache.Store(name, cls)
 	return cls, nil
 }
+
+// AddMethods adds stub-implemented methods to an existing class, such as
+// one made with DefineClass. Methods the class already has are left as
+// they are.
+func AddMethods(cls ID, methods []Method) error {
+	defineMu.Lock()
+	defer defineMu.Unlock()
+	if cls == 0 {
+		return errors.New("darwin: nil class")
+	}
+	return addMethods(cls, ClassName(cls), methods)
+}
+
+func addMethods(cls ID, name string, methods []Method) error {
+	imp, err := ffi.Stub()
+	if err != nil {
+		return err
+	}
+	for _, m := range methods {
+		if ffi.Call(Func("class_getInstanceMethod"), uintptr(cls), uintptr(Sel(m.Sel))) != 0 &&
+			ffi.Call(Func("class_getMethodImplementation"), uintptr(cls), uintptr(Sel(m.Sel))) == imp {
+			continue
+		}
+		ty := ffi.CString(m.Types)
+		ok := ffi.Call(Func("class_addMethod"), uintptr(cls), uintptr(Sel(m.Sel)), imp, uintptr(unsafe.Pointer(&ty[0])))
+		runtime.KeepAlive(ty)
+		if ok&0xff == 0 {
+			return errors.New("darwin: cannot add method " + m.Sel + " to " + name)
+		}
+	}
+	return nil
+}
+
+// ClassOf returns the class of an object.
+func ClassOf(id ID) ID { return ID(ffi.Call(Func("object_getClass"), uintptr(id))) }
+
+// ClassName returns a class's name.
+func ClassName(cls ID) string { return ffi.GoString(ffi.Call(Func("class_getName"), uintptr(cls))) }
 
 // Reply is what a stub-implemented method returns; see ffi.StubReply.
 type Reply = ffi.StubReply
@@ -103,6 +132,61 @@ func NotifyRecorded(target ID, sel string, arg ID) {
 		return
 	}
 	ffi.SetStubNotify(Func("objc_msgSend"), uintptr(target), uintptr(Sel(sel)), uintptr(arg), 0)
+}
+
+var (
+	handlersMu sync.Mutex
+	handlers   []*func(Call) bool
+)
+
+// HandleRecorded registers f to take recorded calls that its owner
+// knows: Dispatch offers each call to the handlers in the order they
+// were registered, and f returns true for a call it took. Calls are
+// offered on the thread that runs Dispatch (for package window, the
+// main thread, while it polls). The returned function unregisters f.
+//
+// f must recognise calls by their receiver (Call.Self) without
+// messaging it: an object may have been released since it was called.
+func HandleRecorded(f func(Call) bool) (remove func()) {
+	handlersMu.Lock()
+	defer handlersMu.Unlock()
+	p := &f
+	handlers = append(handlers, p)
+	return func() {
+		handlersMu.Lock()
+		defer handlersMu.Unlock()
+		for i, h := range handlers {
+			if h == p {
+				handlers = append(handlers[:i:i], handlers[i+1:]...)
+				return
+			}
+		}
+	}
+}
+
+// Dispatch offers calls to the handlers registered with HandleRecorded
+// and returns, in order, those none took.
+func Dispatch(calls []Call) []Call {
+	handlersMu.Lock()
+	hs := append([]*func(Call) bool(nil), handlers...)
+	handlersMu.Unlock()
+	if len(hs) == 0 {
+		return calls
+	}
+	rest := calls[:0:0]
+	for _, c := range calls {
+		taken := false
+		for _, h := range hs {
+			if (*h)(c) {
+				taken = true
+				break
+			}
+		}
+		if !taken {
+			rest = append(rest, c)
+		}
+	}
+	return rest
 }
 
 // Arg returns the n-th integer argument, counting self as 0, as an object.

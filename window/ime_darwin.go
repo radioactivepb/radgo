@@ -146,6 +146,7 @@ func (b *cocoaBackend) imeKeyDown(cw *cocoaWindow, ev darwin.ID) (composing bool
 	b.drainStub() // calls that came outside a key press, such as from the Character Viewer
 	ctx.SendBool("handleEvent:", ev)
 	calls, _ := darwin.Recorded()
+	calls = darwin.Dispatch(calls)
 	return b.imeCalls(cw, b.splitDnD(calls))
 }
 
@@ -154,6 +155,7 @@ func (b *cocoaBackend) imeKeyDown(cw *cocoaWindow, ev darwin.ID) (composing bool
 // candidate window or dictation.
 func (b *cocoaBackend) drainStub() {
 	calls, _ := darwin.Recorded()
+	calls = darwin.Dispatch(calls)
 	if len(calls) == 0 {
 		return
 	}

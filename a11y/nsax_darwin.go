@@ -1,0 +1,712 @@
+//go:build darwin
+
+package a11y
+
+import (
+	"fmt"
+	"os"
+	"slices"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/sys/ffi"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/platform/darwin"
+)
+
+// The macOS adapter turns each window's tree into NSAccessibilityElement
+// objects under the window's content view. AppKit answers assistive
+// technologies from the properties set on them, so nothing calls into
+// Go. The actions an element offers (press, increment, decrement, show
+// menu) are methods of a per-action-set subclass implemented by ffi.Stub:
+// they answer YES and are recorded, and the window package hands the
+// recorded calls to the adapter (darwin.HandleRecorded) when it polls.
+//
+// Nodes with RoleNone are not exposed: their children take their place.
+// The window node is the content view itself, which AppKit leaves out of
+// the hierarchy, so the window's elements appear as the NSWindow's
+// children.
+
+// Adapter serves trees to macOS accessibility (NSAccessibility).
+type Adapter struct {
+	o       Options
+	force   bool
+	on      bool
+	closed  bool
+	windows map[uint32]*axWindow
+	elems   map[darwin.ID]axRef
+	classes map[uint8]darwin.ID
+	views   map[darwin.ID]bool // content view classes given accessibilityFocusedUIElement
+	unhook  func()
+	focus   darwin.ID // what accessibilityFocusedUIElement answers
+}
+
+type axRef struct {
+	win uint32
+	id  uint64
+}
+
+type axWindow struct {
+	view  darwin.ID
+	tree  *Tree
+	elems map[uint64]*axElem
+	kids  []darwin.ID
+	focus darwin.ID
+}
+
+type axElem struct {
+	obj    darwin.ID
+	mask   uint8
+	parent darwin.ID
+	kids   []darwin.ID
+	props  axProps
+}
+
+// Action bits, one subclass per combination.
+const (
+	axPress uint8 = 1 << iota
+	axIncrement
+	axDecrement
+	axShowMenu
+)
+
+var axActions = []struct {
+	bit    uint8
+	sel    string
+	action Action
+}{
+	{axPress, "accessibilityPerformPress", Click},
+	{axIncrement, "accessibilityPerformIncrement", Increment},
+	{axDecrement, "accessibilityPerformDecrement", Decrement},
+	{axShowMenu, "accessibilityPerformShowMenu", ShowMenu},
+}
+
+// Open returns an adapter. It does not touch AppKit, so it may run on
+// any goroutine; see the package documentation for the rest.
+func Open(o Options) (*Adapter, error) {
+	if o.Native == nil {
+		return nil, fmt.Errorf("a11y: Options.Native is needed on macOS: %w", ErrUnsupported)
+	}
+	if err := darwin.Load(); err != nil {
+		return nil, fmt.Errorf("a11y: %w", err)
+	}
+	return &Adapter{
+		o:       o,
+		force:   os.Getenv("RADUI_A11Y") != "",
+		windows: map[uint32]*axWindow{},
+		elems:   map[darwin.ID]axRef{},
+		classes: map[uint8]darwin.ID{},
+		views:   map[darwin.ID]bool{},
+	}, nil
+}
+
+// Active reports whether an assistive technology is running: VoiceOver
+// or Switch Control, or RADUI_A11Y is set. OnActive is called when this
+// changes. Call it on the main thread.
+func (a *Adapter) Active() bool {
+	if a.closed {
+		return false
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	on := a.force
+	if !on {
+		ws := darwin.Class("NSWorkspace").Send("sharedWorkspace")
+		on = ws.SendBool("isVoiceOverEnabled") ||
+			(ws.SendBool("respondsToSelector:", darwin.Sel("isSwitchControlEnabled")) && ws.SendBool("isSwitchControlEnabled"))
+	}
+	if on != a.on {
+		a.on = on
+		if a.o.OnActive != nil {
+			a.o.OnActive(on)
+		}
+	}
+	if on {
+		a.syncFocus()
+	}
+	return on
+}
+
+// Update replaces window win's tree, changing only the elements whose
+// properties differ. Call it on the main thread. The adapter keeps t.
+func (a *Adapter) Update(win uint32, t *Tree) {
+	if a.closed || t == nil {
+		return
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	w := a.windows[win]
+	if w == nil {
+		view := darwin.ID(a.o.Native(win))
+		if view == 0 {
+			return
+		}
+		a.install(view)
+		w = &axWindow{view: view, elems: map[uint64]*axElem{}}
+		a.windows[win] = w
+	}
+	w.tree = t
+	size := w.view.SendRect("bounds").Size
+	seen := map[uint64]bool{}
+	var kids []darwin.ID
+	if root := t.Nodes[t.Root]; root != nil {
+		seen[root.ID] = true
+		kids = a.children(win, w, root, w.view, gfx.Rect{W: size.W, H: size.H}, seen)
+	}
+	if !slices.Equal(kids, w.kids) {
+		w.view.Send("setAccessibilityChildren:", nsArray(kids))
+		w.kids = kids
+		post(w.view, "AXLayoutChanged")
+	}
+	for id, e := range w.elems {
+		if !seen[id] {
+			a.destroy(w, id, e)
+		}
+	}
+	var focus darwin.ID
+	if e := w.elems[t.Focus]; e != nil {
+		focus = e.obj
+	}
+	if focus != w.focus {
+		if w.focus != 0 {
+			if _, alive := a.elems[w.focus]; alive {
+				w.focus.Send("setAccessibilityFocused:", false)
+			}
+		}
+		w.focus = focus
+		a.syncFocus()
+		if focus != 0 {
+			focus.Send("setAccessibilityFocused:", true)
+			post(focus, "AXFocusedUIElementChanged")
+		}
+	} else {
+		a.syncFocus()
+	}
+}
+
+// Remove forgets window win. It doesn't touch the window's view, which
+// may be gone. Call it on the main thread.
+func (a *Adapter) Remove(win uint32) {
+	w := a.windows[win]
+	if w == nil {
+		return
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	delete(a.windows, win)
+	for id, e := range w.elems {
+		a.destroy(w, id, e)
+	}
+	a.syncFocus()
+}
+
+// Close releases every element. Call it on the main thread.
+func (a *Adapter) Close() {
+	if a.closed {
+		return
+	}
+	a.closed = true
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	if a.unhook != nil {
+		a.unhook()
+	}
+	for _, w := range a.windows {
+		for id, e := range w.elems {
+			a.destroy(w, id, e)
+		}
+	}
+	a.windows = nil
+	if len(a.views) > 0 {
+		a.setFocusReply(darwin.Class("NSApplication").Send("sharedApplication").Send("keyWindow"))
+	}
+}
+
+// install sets up what every window needs: the call handler, and an
+// accessibilityFocusedUIElement for the content view's class, since the
+// view is what AppKit asks for the focused element.
+func (a *Adapter) install(view darwin.ID) {
+	if a.unhook == nil {
+		a.unhook = darwin.HandleRecorded(a.handle)
+		for _, act := range axActions {
+			darwin.SetReply(act.sel, darwin.Reply{R0: 1, Record: true})
+		}
+	}
+	cls := darwin.ClassOf(view)
+	if a.views[cls] {
+		return
+	}
+	name := darwin.ClassName(cls)
+	if len(name) < 5 || name[:5] != "Radui" {
+		return // never add methods to AppKit's own classes
+	}
+	// A nil answer would mean nothing has focus, so the reply is set
+	// before the method exists.
+	a.setFocusReply(darwin.Class("NSApplication").Send("sharedApplication").Send("keyWindow"))
+	if darwin.AddMethods(cls, []darwin.Method{{Sel: "accessibilityFocusedUIElement", Types: "@@:"}}) == nil {
+		a.views[cls] = true
+	}
+}
+
+func (a *Adapter) setFocusReply(id darwin.ID) {
+	a.focus = id
+	darwin.SetReply("accessibilityFocusedUIElement", darwin.Reply{R0: uintptr(id)})
+}
+
+// syncFocus points accessibilityFocusedUIElement at the focused element
+// of the key window, or the key window itself.
+func (a *Adapter) syncFocus() {
+	if len(a.views) == 0 {
+		return
+	}
+	key := darwin.Class("NSApplication").Send("sharedApplication").Send("keyWindow")
+	want := key
+	if key != 0 {
+		content := key.Send("contentView")
+		for _, w := range a.windows {
+			if w.view == content && w.focus != 0 {
+				want = w.focus
+			}
+		}
+	}
+	if want != a.focus {
+		a.setFocusReply(want)
+	}
+}
+
+// handle turns a recorded action call on one of the elements into a
+// Request.
+func (a *Adapter) handle(c darwin.Call) bool {
+	ref, ok := a.elems[c.Self]
+	if !ok {
+		return false
+	}
+	for _, act := range axActions {
+		if c.Sel == darwin.Sel(act.sel) {
+			if a.o.OnRequest != nil {
+				a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: DoAction, Action: act.action})
+			}
+			break
+		}
+	}
+	return true
+}
+
+func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
+	post(e.obj, "AXUIElementDestroyed")
+	if w.focus == e.obj {
+		w.focus = 0
+	}
+	delete(a.elems, e.obj)
+	delete(w.elems, id)
+	e.obj.Release()
+}
+
+// children returns the elements for n's children, with RoleNone nodes
+// replaced by their own children. pb is the bounds of parent, the
+// element (or view) they belong to.
+func (a *Adapter) children(win uint32, w *axWindow, n *Node, parent darwin.ID, pb gfx.Rect, seen map[uint64]bool) []darwin.ID {
+	var out []darwin.ID
+	for _, id := range n.Children {
+		c := w.tree.Nodes[id]
+		if c == nil || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if c.Role == RoleNone || c.Role == RoleWindow {
+			out = append(out, a.children(win, w, c, parent, pb, seen)...)
+			continue
+		}
+		out = append(out, a.element(win, w, c, parent, pb, seen))
+	}
+	return out
+}
+
+func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb gfx.Rect, seen map[uint64]bool) darwin.ID {
+	mask := actionMask(n)
+	e := w.elems[n.ID]
+	if e != nil && e.mask != mask {
+		a.destroy(w, n.ID, e)
+		e = nil
+	}
+	created := e == nil
+	if created {
+		e = &axElem{obj: a.class(mask).Send("alloc").Send("init"), mask: mask}
+		w.elems[n.ID] = e
+		a.elems[e.obj] = axRef{win, n.ID}
+	}
+	if e.parent != parent {
+		e.obj.Send("setAccessibilityParent:", parent)
+		e.parent = parent
+	}
+	p := propsOf(n, pb)
+	var old *axProps
+	if !created {
+		old = &e.props
+	}
+	applyProps(e.obj, old, &p)
+	e.props = p
+	kids := a.children(win, w, n, e.obj, n.Bounds, seen)
+	if !slices.Equal(kids, e.kids) {
+		e.obj.Send("setAccessibilityChildren:", nsArray(kids))
+		e.kids = kids
+	}
+	if created {
+		post(e.obj, "AXCreated")
+	}
+	return e.obj
+}
+
+// class returns the element class whose instances offer the actions in
+// mask.
+func (a *Adapter) class(mask uint8) darwin.ID {
+	if c := a.classes[mask]; c != 0 {
+		return c
+	}
+	var methods []darwin.Method
+	for _, act := range axActions {
+		if mask&act.bit != 0 {
+			methods = append(methods, darwin.Method{Sel: act.sel, Types: "B@:"})
+		}
+	}
+	c, err := darwin.DefineClass(fmt.Sprintf("RaduiAXElement%d", mask), "NSAccessibilityElement", nil, methods)
+	if err != nil {
+		c = darwin.Class("NSAccessibilityElement")
+	}
+	a.classes[mask] = c
+	return c
+}
+
+func actionMask(n *Node) uint8 {
+	var m uint8
+	for _, act := range n.Actions {
+		switch act {
+		case Click:
+			m |= axPress
+		case Increment:
+			m |= axIncrement
+		case Decrement:
+			m |= axDecrement
+		case ShowMenu:
+			m |= axShowMenu
+		}
+	}
+	return m
+}
+
+// axProps are the properties set on an element.
+type axProps struct {
+	role, subrole, label, help string
+	valueKind                  uint8 // 0 none, 1 string, 2 number
+	str                        string
+	num                        float64
+	hasRange                   bool
+	min, max                   float64
+	valueDesc                  string
+	enabled, selected          bool
+	expandable, expanded       bool
+	level                      int // disclosure level of a tree item, -1 for none
+	frame                      darwin.Rect
+	text                       bool
+	sel                        darwin.Range
+	chars                      uint64
+	line                       int
+}
+
+const (
+	valNone = iota
+	valString
+	valNumber
+)
+
+func propsOf(n *Node, pb gfx.Rect) axProps {
+	p := axProps{label: n.Name, help: n.Description, enabled: n.States&Disabled == 0,
+		selected: n.States&Selected != 0, level: -1,
+		expandable: n.States&Expandable != 0, expanded: n.States&Expanded != 0}
+	b := n.Bounds
+	p.frame = darwin.Rect{
+		Origin: darwin.Point{X: b.X - pb.X, Y: (pb.Y + pb.H) - (b.Y + b.H)},
+		Size:   darwin.Size{W: b.W, H: b.H},
+	}
+	var static bool
+	p.role, p.subrole, static = axRole(n)
+	checked := func() {
+		p.valueKind = valNumber
+		switch {
+		case n.States&Mixed != 0:
+			p.num = 2
+		case n.States&(Checked|Pressed) != 0:
+			p.num = 1
+		}
+	}
+	switch n.Role {
+	case RoleCheckBox, RoleToggleButton, RoleRadioButton, RoleCheckMenuItem:
+		checked()
+	case RoleTab:
+		p.valueKind = valNumber
+		if n.States&Selected != 0 {
+			p.num = 1
+		}
+	case RoleHeading:
+		if n.Level > 0 {
+			p.valueKind, p.num = valNumber, float64(n.Level)
+		}
+	case RoleTreeItem:
+		if n.Level > 0 {
+			p.level = n.Level - 1
+		}
+	}
+	if static {
+		p.valueKind, p.str, p.label = valString, n.Name, ""
+	}
+	if v := n.Value; v != nil {
+		p.valueKind, p.num = valNumber, v.Now
+		p.hasRange, p.min, p.max = true, v.Min, v.Max
+		p.valueDesc = v.Text
+	}
+	if t := n.Text; t != nil && n.Role != RolePassword {
+		p.text = true
+		p.valueKind, p.str = valString, t.Value
+		lo, hi := min(t.SelStart, t.SelEnd), max(t.SelStart, t.SelEnd)
+		if lo == hi {
+			lo, hi = t.Caret, t.Caret
+		}
+		ulo := utf16Len(t.Value, lo)
+		p.sel = darwin.Range{Loc: uint64(ulo), Len: uint64(utf16Len(t.Value, hi) - ulo)}
+		p.chars = uint64(utf16Len(t.Value, len(t.Value)))
+		p.line = lineIndex(t, t.Caret)
+	}
+	return p
+}
+
+// axRole maps a role to an NSAccessibility role and subrole, and says
+// whether the name is the element's text (static text) rather than its
+// label.
+func axRole(n *Node) (role, subrole string, static bool) {
+	switch n.Role {
+	case RoleGroup, RoleTabPanel, RoleSeparator:
+		return "AXGroup", "", false
+	case RoleLabel:
+		return "AXStaticText", "", true
+	case RoleHeading:
+		return "AXHeading", "", false
+	case RoleButton:
+		if n.States&HasPopup != 0 {
+			return "AXMenuButton", "", false
+		}
+		return "AXButton", "", false
+	case RoleToggleButton:
+		return "AXCheckBox", "AXSwitch", false
+	case RoleCheckBox:
+		return "AXCheckBox", "", false
+	case RoleRadioButton:
+		return "AXRadioButton", "", false
+	case RoleTextField:
+		return "AXTextField", "", false
+	case RoleTextArea:
+		return "AXTextArea", "", false
+	case RolePassword:
+		return "AXTextField", "AXSecureTextField", false
+	case RoleSlider:
+		return "AXSlider", "", false
+	case RoleProgressBar:
+		if n.States&Busy != 0 {
+			return "AXBusyIndicator", "", false
+		}
+		return "AXProgressIndicator", "", false
+	case RoleList:
+		return "AXList", "", false
+	case RoleListItem:
+		if len(n.Children) == 0 {
+			return "AXStaticText", "", true
+		}
+		return "AXGroup", "", false
+	case RoleTree:
+		return "AXOutline", "", false
+	case RoleTreeItem:
+		return "AXRow", "AXOutlineRow", false
+	case RoleTabList:
+		return "AXTabGroup", "", false
+	case RoleTab:
+		return "AXRadioButton", "AXTabButton", false
+	case RoleMenuBar:
+		return "AXMenuBar", "", false
+	case RoleMenu:
+		return "AXMenu", "", false
+	case RoleMenuItem, RoleCheckMenuItem:
+		return "AXMenuItem", "", false
+	case RoleDialog:
+		return "AXGroup", "AXApplicationDialog", false
+	case RoleAlert:
+		return "AXGroup", "AXApplicationAlert", false
+	case RoleComboBox:
+		if n.States&Editable != 0 {
+			return "AXComboBox", "", false
+		}
+		return "AXPopUpButton", "", false
+	case RoleScrollView:
+		return "AXScrollArea", "", false
+	case RoleImage:
+		return "AXImage", "", false
+	case RoleTooltip:
+		return "AXGroup", "AXUserInterfaceTooltip", false
+	case RoleStatusBar:
+		return "AXGroup", "AXApplicationStatus", false
+	case RoleLink:
+		return "AXLink", "", false
+	case RoleTable:
+		return "AXTable", "", false
+	case RoleTableRow:
+		return "AXRow", "", false
+	case RoleTableCell:
+		return "AXCell", "", false
+	case RoleColumnHeader:
+		return "AXButton", "AXSortButton", false
+	case RoleSpinButton:
+		return "AXIncrementor", "", false
+	case RoleSplitPane:
+		return "AXSplitter", "", false
+	case RoleToolBar:
+		return "AXToolbar", "", false
+	}
+	return "AXGroup", "", false
+}
+
+// applyProps sets the properties of p that differ from old (all of them
+// when old is nil) and posts the notifications the changes call for.
+func applyProps(obj darwin.ID, old, p *axProps) {
+	isNew := old == nil
+	if isNew {
+		old = &axProps{enabled: true, level: -1}
+	}
+	if isNew || p.role != old.role {
+		obj.Send("setAccessibilityRole:", darwin.String(p.role))
+	}
+	if p.subrole != old.subrole {
+		obj.Send("setAccessibilitySubrole:", nsString(p.subrole))
+	}
+	if p.label != old.label {
+		obj.Send("setAccessibilityLabel:", nsString(p.label))
+		if !isNew {
+			post(obj, "AXTitleChanged")
+		}
+	}
+	if p.help != old.help {
+		obj.Send("setAccessibilityHelp:", nsString(p.help))
+	}
+	if p.frame != old.frame || isNew {
+		obj.Send("setAccessibilityFrameInParentSpace:", p.frame)
+	}
+	if p.enabled != old.enabled || isNew {
+		obj.Send("setAccessibilityEnabled:", p.enabled)
+	}
+	if p.selected != old.selected {
+		obj.Send("setAccessibilitySelected:", p.selected)
+	}
+	if p.expanded != old.expanded || p.expandable != old.expandable {
+		obj.Send("setAccessibilityExpanded:", p.expanded)
+		if p.level >= 0 {
+			obj.Send("setAccessibilityDisclosed:", p.expanded)
+		}
+	}
+	if p.level != old.level && p.level >= 0 {
+		obj.Send("setAccessibilityDisclosureLevel:", p.level)
+	}
+	valueChanged := p.valueKind != old.valueKind ||
+		(p.valueKind == valString && p.str != old.str) ||
+		(p.valueKind == valNumber && p.num != old.num)
+	if valueChanged {
+		switch p.valueKind {
+		case valNone:
+			obj.Send("setAccessibilityValue:", darwin.ID(0))
+		case valString:
+			obj.Send("setAccessibilityValue:", darwin.String(p.str))
+		case valNumber:
+			obj.Send("setAccessibilityValue:", number(p.num))
+		}
+		if !isNew {
+			post(obj, "AXValueChanged")
+		}
+	}
+	if p.hasRange && (p.min != old.min || p.max != old.max || !old.hasRange) {
+		obj.Send("setAccessibilityMinValue:", number(p.min))
+		obj.Send("setAccessibilityMaxValue:", number(p.max))
+	}
+	if p.valueDesc != old.valueDesc {
+		obj.Send("setAccessibilityValueDescription:", nsString(p.valueDesc))
+	}
+	if p.text {
+		if p.chars != old.chars || !old.text {
+			obj.Send("setAccessibilityNumberOfCharacters:", int(p.chars))
+			obj.Send("setAccessibilityVisibleCharacterRange:", darwin.Range{Len: p.chars})
+		}
+		if p.line != old.line || !old.text {
+			obj.Send("setAccessibilityInsertionPointLineNumber:", p.line)
+		}
+		if p.sel != old.sel || !old.text {
+			obj.Send("setAccessibilitySelectedTextRange:", p.sel)
+			if !isNew {
+				post(obj, "AXSelectedTextChanged")
+			}
+		}
+	}
+}
+
+func nsString(s string) darwin.ID {
+	if s == "" {
+		return 0
+	}
+	return darwin.String(s)
+}
+
+func number(v float64) darwin.ID {
+	return darwin.Class("NSNumber").Send("numberWithDouble:", v)
+}
+
+func nsArray(ids []darwin.ID) darwin.ID {
+	arr := darwin.Class("NSMutableArray").Send("array")
+	for _, id := range ids {
+		arr.Send("addObject:", id)
+	}
+	return arr
+}
+
+// post sends an NSAccessibility notification about obj.
+func post(obj darwin.ID, name string) {
+	if fn := darwin.Func("NSAccessibilityPostNotification"); fn != 0 && obj != 0 {
+		ffi.Call(fn, uintptr(obj), uintptr(darwin.String(name)))
+	}
+}
+
+// utf16Len is the length in UTF-16 code units of s[:b].
+func utf16Len(s string, b int) int {
+	b = min(max(b, 0), len(s))
+	n := 0
+	for _, r := range s[:b] {
+		if r == utf8.RuneError {
+			n++
+			continue
+		}
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// lineIndex is the visual line holding byte offset b, counting from 0.
+func lineIndex(t *Text, b int) int {
+	if len(t.Lines) == 0 {
+		n := 0
+		for i := 0; i < min(b, len(t.Value)); i++ {
+			if t.Value[i] == '\n' {
+				n++
+			}
+		}
+		return n
+	}
+	for i, l := range t.Lines {
+		if b <= l.End {
+			return i
+		}
+	}
+	return len(t.Lines) - 1
+}

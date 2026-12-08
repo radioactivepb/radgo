@@ -1,0 +1,190 @@
+//go:build darwin
+
+package a11y_test
+
+import (
+	"os"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radui-go/a11y"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/platform/darwin"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// AppKit only runs on the main thread: TestMain keeps it (package
+// window's init locks it) and runs the tests elsewhere.
+var mainQueue = make(chan func())
+
+func TestMain(m *testing.M) {
+	done := make(chan int)
+	go func() { done <- m.Run() }()
+	for {
+		select {
+		case f := <-mainQueue:
+			f()
+		case code := <-done:
+			os.Exit(code)
+		}
+	}
+}
+
+// onMain runs f on the main thread; f reports with t.Error, never
+// t.Fatal.
+func onMain(f func()) {
+	done := make(chan struct{})
+	mainQueue <- func() {
+		defer close(done)
+		f()
+	}
+	<-done
+}
+
+func pump(a *window.App, d time.Duration) {
+	end := time.Now().Add(d)
+	for time.Now().Before(end) {
+		for range a.PollTimeout(10 * time.Millisecond) {
+		}
+	}
+}
+
+// TestNSAccessibility builds elements for a tree in a real window and
+// checks what AppKit reports for them, the way the accessibility server
+// asks on behalf of VoiceOver.
+func TestNSAccessibility(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "a11y", Width: 300, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		pump(app, 200*time.Millisecond)
+		var reqs []a11y.Request
+		ad, err := a11y.Open(a11y.Options{
+			OnRequest: func(r a11y.Request) { reqs = append(reqs, r) },
+			Native:    func(uint32) uintptr { return w.Native() },
+		})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+
+		nodes := map[uint64]*a11y.Node{
+			1: {ID: 1, Role: a11y.RoleWindow, Name: "a11y", Children: []uint64{2, 3}},
+			2: {ID: 2, Role: a11y.RoleButton, Name: "OK", States: a11y.Focusable | a11y.Focused,
+				Bounds: gfx.Rect{X: 10, Y: 10, W: 80, H: 30}, Actions: []a11y.Action{a11y.Click}},
+			3: {ID: 3, Role: a11y.RoleNone, Children: []uint64{4, 6}, Bounds: gfx.Rect{X: 0, Y: 50, W: 300, H: 150}},
+			4: {ID: 4, Role: a11y.RoleGroup, Name: "Options", Children: []uint64{5}, Bounds: gfx.Rect{X: 100, Y: 60, W: 200, H: 100}},
+			5: {ID: 5, Role: a11y.RoleSlider, Name: "Volume", Bounds: gfx.Rect{X: 110, Y: 70, W: 100, H: 20},
+				Value: &a11y.Value{Min: 0, Max: 10, Step: 1, Now: 3}, Actions: []a11y.Action{a11y.Increment, a11y.Decrement}},
+			6: {ID: 6, Role: a11y.RoleTextField, Name: "Name", Bounds: gfx.Rect{X: 10, Y: 170, W: 200, H: 24},
+				Text: &a11y.Text{Value: "héllo 😀", Caret: 3, SelStart: 3, SelEnd: 3}},
+		}
+		tree := &a11y.Tree{Root: 1, Nodes: nodes, Focus: 2}
+		ad.Update(1, tree)
+
+		view := darwin.ID(w.Native())
+		kids := view.Send("accessibilityChildren")
+		if n := kids.SendUint("count"); n != 3 {
+			t.Errorf("view has %d children, want 3 (button, group, text field)", n)
+			return
+		}
+		button, group, field := kids.Send("objectAtIndex:", 0), kids.Send("objectAtIndex:", 1), kids.Send("objectAtIndex:", 2)
+		check := func(what string, got, want string) {
+			if got != want {
+				t.Errorf("%s = %q, want %q", what, got, want)
+			}
+		}
+		check("button role", button.Send("accessibilityRole").GoString(), "AXButton")
+		check("button label", button.Send("accessibilityLabel").GoString(), "OK")
+		check("group role", group.Send("accessibilityRole").GoString(), "AXGroup")
+		check("field role", field.Send("accessibilityRole").GoString(), "AXTextField")
+		check("field value", field.Send("accessibilityValue").GoString(), "héllo 😀")
+		if loc := field.SendUint("accessibilitySelectedTextRange"); loc != 2 {
+			t.Errorf("caret at %d, want 2 (UTF-16)", loc)
+		}
+		if n := field.SendUint("accessibilityNumberOfCharacters"); n != 8 {
+			t.Errorf("field has %d characters, want 8 (UTF-16)", n)
+		}
+		slider := group.Send("accessibilityChildren").Send("objectAtIndex:", 0)
+		check("slider role", slider.Send("accessibilityRole").GoString(), "AXSlider")
+		if v := slider.Send("accessibilityValue").SendFloat("doubleValue"); v != 3 {
+			t.Errorf("slider value %v", v)
+		}
+		if v := slider.Send("accessibilityMaxValue").SendFloat("doubleValue"); v != 10 {
+			t.Errorf("slider max %v", v)
+		}
+
+		// Frames: screen rectangles in the window, y up.
+		cf := view.Send("window").SendRect("contentRectForFrameRect:", view.Send("window").SendRect("frame"))
+		bf := button.SendRect("accessibilityFrame")
+		if bf.Origin.X != cf.Origin.X+10 || bf.Origin.Y != cf.Origin.Y+200-40 || bf.Size.W != 80 || bf.Size.H != 30 {
+			t.Errorf("button frame %+v in content %+v", bf, cf)
+		}
+		sf := slider.SendRect("accessibilityFrame")
+		if sf.Origin.X != cf.Origin.X+110 || sf.Origin.Y != cf.Origin.Y+200-90 {
+			t.Errorf("slider frame %+v in content %+v", sf, cf)
+		}
+		if p := slider.Send("accessibilityParent"); p != group {
+			t.Errorf("slider parent %v, want group %v", p, group)
+		}
+
+		// Focus: AppKit reports the focused element through the view.
+		nsapp := darwin.Class("NSApplication").Send("sharedApplication")
+		if view.Send("window").SendBool("isKeyWindow") {
+			if f := nsapp.Send("accessibilityFocusedUIElement"); f != button {
+				t.Errorf("focused element %v, want the button %v", f, button)
+			}
+		} else {
+			t.Log("window isn't key; focus not checked")
+		}
+
+		// Actions come back as requests once the window polls.
+		if !button.SendBool("accessibilityPerformPress") {
+			t.Error("press said NO")
+		}
+		slider.SendBool("accessibilityPerformIncrement")
+		pump(app, 50*time.Millisecond)
+		if len(reqs) != 2 || reqs[0] != (a11y.Request{Window: 1, Node: 2, Kind: a11y.DoAction, Action: a11y.Click}) ||
+			reqs[1].Node != 5 || reqs[1].Action != a11y.Increment {
+			t.Errorf("requests %+v", reqs)
+		}
+
+		// A new tree changes elements in place and drops removed ones.
+		n2 := map[uint64]*a11y.Node{}
+		for id, n := range nodes {
+			c := *n
+			n2[id] = &c
+		}
+		n2[2].Name = "Done"
+		n2[5].Value = &a11y.Value{Min: 0, Max: 10, Step: 1, Now: 4}
+		n2[3].Children = []uint64{4}
+		delete(n2, 6)
+		ad.Update(1, &a11y.Tree{Root: 1, Nodes: n2, Focus: 2})
+		kids = view.Send("accessibilityChildren")
+		if kids.SendUint("count") != 2 || kids.Send("objectAtIndex:", 0) != button {
+			t.Errorf("after update: %d children", kids.SendUint("count"))
+		}
+		check("renamed button", button.Send("accessibilityLabel").GoString(), "Done")
+		if v := slider.Send("accessibilityValue").SendFloat("doubleValue"); v != 4 {
+			t.Errorf("slider value after update %v", v)
+		}
+
+		ad.Remove(1)
+		w.Close()
+		pump(app, 100*time.Millisecond)
+	})
+}

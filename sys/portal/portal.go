@@ -174,13 +174,23 @@ func (p *Portal) call(ctx context.Context, dest, path, iface, member, sig string
 	return vs, err
 }
 
-// property reads a property of a portal interface.
-func (p *Portal) property(ctx context.Context, iface, name string) (any, error) {
-	vs, err := p.call(ctx, busName, objPath, "org.freedesktop.DBus.Properties", "Get", "ss", iface, name)
+// call1 makes a method call whose reply has one value and returns it. A
+// reply without values is an error rather than an index out of range:
+// whatever owns the portal's name on the bus decides what it sends.
+func (p *Portal) call1(ctx context.Context, dest, path, iface, member, sig string, args ...any) (any, error) {
+	vs, err := p.call(ctx, dest, path, iface, member, sig, args...)
 	if err != nil {
 		return nil, err
 	}
+	if len(vs) == 0 {
+		return nil, fmt.Errorf("portal: %s.%s: empty reply", iface, member)
+	}
 	return vs[0], nil
+}
+
+// property reads a property of a portal interface.
+func (p *Portal) property(ctx context.Context, iface, name string) (any, error) {
+	return p.call1(ctx, busName, objPath, "org.freedesktop.DBus.Properties", "Get", "ss", iface, name)
 }
 
 // Version returns the version of a portal interface, such as
@@ -219,12 +229,18 @@ func (p *Portal) request(ctx context.Context, iface, member, sig string, opts ma
 		delete(p.requests, handle)
 		p.mu.Unlock()
 	}
-	vs, err := p.call(ctx, busName, objPath, iface, member, sig, append(args, opts)...)
+	v, err := p.call1(ctx, busName, objPath, iface, member, sig, append(args, opts)...)
 	if err != nil {
 		forget()
+		if ctx.Err() != nil {
+			// The context ended while the call was in flight. The portal
+			// may already show the dialog; its handle follows from the
+			// token, so close it as the ctx.Done case below does.
+			p.bus.CallNoReply(busName, handle, ifRequest, "Close", "")
+		}
 		return nil, err
 	}
-	if got, _ := vs[0].(string); got != handle {
+	if got, _ := v.(string); got != handle {
 		// An old portal that ignores handle_token: follow the path it
 		// gave. Its response may already have come and gone, which is
 		// why every current portal honours the token.
@@ -238,6 +254,11 @@ func (p *Portal) request(ctx context.Context, iface, member, sig string, opts ma
 	case m, ok := <-ch:
 		if !ok {
 			return nil, ErrClosed
+		}
+		// Only (ua{sv}) is a response; anything else would read as code
+		// 0, success.
+		if m.Sig != "ua{sv}" {
+			return nil, fmt.Errorf("portal: bad response signature %q", m.Sig)
 		}
 		vs, err := m.Values()
 		if err != nil || len(vs) != 2 {

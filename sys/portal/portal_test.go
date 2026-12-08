@@ -128,8 +128,23 @@ func (f *fakePortal) serve(owned chan bool) {
 			f.mu.Unlock()
 			sender := strings.ReplaceAll(strings.TrimPrefix(m.Sender, ":"), ".", "_")
 			handle := objPath + "/request/" + sender + "/" + opts["handle_token"].(string)
+			if c.title == "empty" {
+				f.bus.ReplyValues(m, "") // no handle: must not panic the client
+				continue
+			}
+			if c.title == "slow" {
+				// The dialog opens, but the reply to the call itself is
+				// late: the caller's context ends before it comes.
+				f.mu.Lock()
+				f.pending[handle] = true
+				f.mu.Unlock()
+				time.Sleep(300 * time.Millisecond)
+			}
 			f.bus.ReplyValues(m, "o", handle)
 			switch c.title {
+			case "slow":
+			case "badsig":
+				f.bus.EmitValues(handle, ifRequest, "Response", "sa{sv}", "x", map[string]any{"uris": []string{"file:///tmp/x"}})
 			case "cancel":
 				f.bus.EmitValues(handle, ifRequest, "Response", "ua{sv}", uint32(1), map[string]any{})
 			case "hang":
@@ -275,6 +290,67 @@ func TestFileChooser(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+// A context that ends while the call itself is in flight must still close
+// the dialog the portal opened: its handle is known from the token.
+func TestCancelDuringCall(t *testing.T) {
+	startBus(t)
+	f := newFakePortal(t)
+	p, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := p.OpenFile(ctx, FileOptions{Title: "slow"}, false); err != context.DeadlineExceeded {
+		t.Fatalf("slow: %v", err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		f.mu.Lock()
+		closed := append([]string(nil), f.closed...)
+		pending := f.pending
+		f.mu.Unlock()
+		if len(closed) == 1 && pending[closed[0]] {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("dialog not closed: closed %v, pending %v", closed, pending)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// A Response whose body is not (ua{sv}) is not a success.
+func TestBadResponse(t *testing.T) {
+	startBus(t)
+	newFakePortal(t)
+	p, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if r, err := p.OpenFile(context.Background(), FileOptions{Title: "badsig"}, false); err == nil {
+		t.Fatalf("bad response accepted: %+v", r)
+	}
+	if r, err := p.OpenFile(context.Background(), FileOptions{Title: "empty"}, false); err == nil {
+		t.Fatalf("empty reply accepted: %+v", r)
+	}
+}
+
+func TestFileResultHost(t *testing.T) {
+	for _, u := range []string{"file:///tmp/a", "file://localhost/tmp/a"} {
+		if r, err := fileResult(map[string]any{"uris": []string{u}}); err != nil || r.Paths[0] != "/tmp/a" {
+			t.Errorf("%s: %v %v", u, r, err)
+		}
+	}
+	for _, u := range []string{"file://server/etc/passwd", "file:relative", "https://x/y"} {
+		if r, err := fileResult(map[string]any{"uris": []string{u}}); err == nil {
+			t.Errorf("%s accepted as %v", u, r.Paths)
+		}
+	}
 }
 
 func TestUnavailable(t *testing.T) {

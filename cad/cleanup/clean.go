@@ -22,14 +22,25 @@ func MergeCollinear(lines []Piece, tol float64) []Piece {
 	if !(tol >= 0) || math.IsInf(tol, 0) {
 		tol = 0 // NaN, negative or infinite
 	}
+	// Lines are compared only within one bucket of direction, so two
+	// lines whose directions straddle a bucket edge are not merged. A
+	// second pass with the edges moved half a bucket merges the pairs
+	// the first one split (the ones less than half a bucket apart).
+	return mergeCollinear(mergeCollinear(lines, tol, 0.5), tol, 0)
+}
+
+// angleBucket is the width in radians of a bucket of line directions.
+const angleBucket = 1e-5
+
+func mergeCollinear(lines []Piece, tol, shift float64) []Piece {
 	groups := map[drawing.Style][]lineRec{}
 	var order []drawing.Style // first-seen order keeps output deterministic
 	var out []Piece
 	for _, p := range lines {
 		d := p.P1.Sub(p.P0)
 		l := d.Len()
-		if l < tol*0.01 {
-			continue // degenerate
+		if l <= tol*0.01 {
+			continue // degenerate, including a zero-length line at tol 0
 		}
 		if !finite(p.P0.X, p.P0.Y, p.P1.X, p.P1.Y) {
 			// Not comparable: NaN offsets would defeat the sorted scan
@@ -37,24 +48,31 @@ func MergeCollinear(lines []Piece, tol float64) []Piece {
 			out = append(out, p)
 			continue
 		}
+		// The direction as an angle in [-w/2, π-w/2): a line drawn the
+		// other way, or just under horizontal, joins the horizontal ones
+		// in bucket 0 instead of one at the far end.
 		ang := math.Atan2(d.Y, d.X)
-		if ang < 0 {
+		if ang < -angleBucket/2 {
 			ang += math.Pi
 		}
-		if ang >= math.Pi-1e-7 {
+		if ang >= math.Pi-angleBucket/2 {
 			ang -= math.Pi
 		}
 		dir := drawing.Point{X: math.Cos(ang), Y: math.Sin(ang)}
 		n := drawing.Point{X: -dir.Y, Y: dir.X}
 		off := n.Dot(p.P0)
 		t0, t1 := dir.Dot(p.P0), dir.Dot(p.P1)
+		if !finite(off, t0, t1) {
+			out = append(out, p) // coordinates so large that the sums overflow
+			continue
+		}
 		if t0 > t1 {
 			t0, t1 = t1, t0
 		}
 		if _, ok := groups[p.Style]; !ok {
 			order = append(order, p.Style)
 		}
-		groups[p.Style] = append(groups[p.Style], lineRec{int64(math.Round(ang / 1e-5)), ang, off, t0, t1, p})
+		groups[p.Style] = append(groups[p.Style], lineRec{int64(math.Floor(ang/angleBucket + shift)), ang, off, t0, t1, p})
 	}
 	for _, st := range order {
 		rs := groups[st]
@@ -138,17 +156,32 @@ func MergeArcs(arcs []Piece, tol float64) []Piece {
 		cx, cy int64
 		r      int64
 	}
-	q := func(v float64) int64 { return int64(math.Round(v / tol)) }
+	// q quantises to tol. For tol 0, or a value too large to quantise
+	// (the integer would overflow and far-apart arcs would share a key),
+	// the exact value is the key.
+	q := func(v float64) int64 {
+		if x := v / tol; tol > 0 && math.Abs(x) < 1<<62 {
+			return int64(math.Round(x))
+		}
+		return int64(math.Float64bits(v))
+	}
+	if math.IsNaN(tol) || tol < 0 || math.IsInf(tol, 0) {
+		tol = 0
+	}
 	groups := map[key][]Piece{}
 	var order []key
+	var out []Piece
 	for _, a := range arcs {
+		if !(a.Radius > 0) || !finite(a.Center.X, a.Center.Y, a.Radius, a.Sweep, a.P0.X, a.P0.Y) {
+			out = append(out, a) // nothing to merge it with
+			continue
+		}
 		k := key{a.Style, q(a.Center.X), q(a.Center.Y), q(a.Radius)}
 		if _, ok := groups[k]; !ok {
 			order = append(order, k)
 		}
 		groups[k] = append(groups[k], a)
 	}
-	var out []Piece
 	for _, k := range order {
 		g := groups[k]
 		if len(g) == 1 {
@@ -174,7 +207,7 @@ func MergeArcs(arcs []Piece, tol float64) []Piece {
 			ivs = append(ivs, iv{s, s + sw})
 		}
 		sort.Slice(ivs, func(i, j int) bool { return ivs[i].s < ivs[j].s })
-		angTol := tol / r
+		angTol := tol / r // 0 for tol 0: only arcs that touch exactly merge
 		var merged []iv
 		for _, v := range ivs {
 			if n := len(merged); n > 0 && v.s <= merged[n-1].e+angTol {
@@ -570,7 +603,9 @@ func FitCircle(pts []drawing.Point) (drawing.Point, float64, bool) {
 		svuu += v * u * u
 	}
 	det := suu*svv - suv*suv
-	if math.Abs(det) < 1e-18 {
+	// Relative to the spread, so that the answer does not depend on the
+	// units: det is 0 for collinear points.
+	if !(det > 1e-13*suu*svv) || !finite(det) {
 		return drawing.Point{}, 0, false
 	}
 	b1 := 0.5 * (suuu + suvv)
@@ -596,10 +631,20 @@ func FitEllipseAxis(pts []drawing.Point) (c drawing.Point, ax, ay, maxDev float6
 	}
 	mx /= float64(n)
 	my /= float64(n)
+	// Work in units of the spread of the points, so that the pivot
+	// tests below do not depend on the scale of the drawing.
+	var sp float64
+	for _, p := range pts {
+		sp += (p.X-mx)*(p.X-mx) + (p.Y-my)*(p.Y-my)
+	}
+	sp = math.Sqrt(sp / float64(n))
+	if !(sp > 0) || !finite(sp, mx, my) {
+		return
+	}
 	// normal equations for [A C D E]
 	var m [4][5]float64
 	for _, p := range pts {
-		u, v := p.X-mx, p.Y-my
+		u, v := (p.X-mx)/sp, (p.Y-my)/sp
 		row := [4]float64{u * u, v * v, u, v}
 		for i := 0; i < 4; i++ {
 			for j := 0; j < 4; j++ {
@@ -639,8 +684,8 @@ func FitEllipseAxis(pts []drawing.Point) (c drawing.Point, ax, ay, maxDev float6
 	if k <= 0 {
 		return
 	}
-	ax, ay = math.Sqrt(k/A), math.Sqrt(k/C)
-	c = drawing.Point{X: u0 + mx, Y: v0 + my}
+	ax, ay = math.Sqrt(k/A)*sp, math.Sqrt(k/C)*sp
+	c = drawing.Point{X: u0*sp + mx, Y: v0*sp + my}
 	for _, p := range pts {
 		dx, dy := p.X-c.X, p.Y-c.Y
 		v := dx*dx/(ax*ax) + dy*dy/(ay*ay)

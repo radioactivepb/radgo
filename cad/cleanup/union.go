@@ -2,6 +2,7 @@ package cleanup
 
 import (
 	"math"
+	"sort"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
 )
@@ -15,14 +16,29 @@ const DefaultMaxUnionEdges = 4000
 // drivers cut filled shapes) into the region's outline loops: shared edges
 // cancel, the remaining edges are chained into loops. Edges are split at
 // vertices lying on them first, so T-junctions cancel too. ok is false if
-// the boundary cannot be chained cleanly.
+// the boundary cannot be chained cleanly, which includes an eps that is not
+// positive and finite, a coordinate that is not finite, and coordinates
+// too large for eps to resolve.
 func UnionRings(rings [][]drawing.Point, eps float64) (loops [][]drawing.Point, ok bool) {
+	if !(eps > 0) || math.IsInf(eps, 0) {
+		return nil, false
+	}
 	type edge struct{ a, b drawing.Point }
 	var edges []edge
 	var verts []drawing.Point
 	for _, r := range rings {
 		if len(r) < 3 {
 			continue
+		}
+		if len(edges)+len(r) > DefaultMaxUnionEdges {
+			return nil, false
+		}
+		for _, p := range r {
+			// Edges are matched by rounding to eps, which needs the
+			// result to fit an int64.
+			if !finite(p.X, p.Y) || math.Abs(p.X/eps) > 1<<60 || math.Abs(p.Y/eps) > 1<<60 {
+				return nil, false
+			}
 		}
 		rr := r
 		if ringArea(r) < 0 { // make every ring counter-clockwise
@@ -62,12 +78,7 @@ func UnionRings(rings [][]drawing.Point, eps float64) (loops [][]drawing.Point, 
 			split = append(split, e)
 			continue
 		}
-		// sort ts
-		for i := 1; i < len(ts); i++ {
-			for j := i; j > 0 && ts[j] < ts[j-1]; j-- {
-				ts[j], ts[j-1] = ts[j-1], ts[j]
-			}
-		}
+		sort.Float64s(ts)
 		prev := e.a
 		for _, t := range ts {
 			p := e.a.Add(d.Scale(t))

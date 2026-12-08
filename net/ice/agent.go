@@ -116,6 +116,7 @@ const (
 	StateClosed
 )
 
+// String returns the State as readable text.
 func (s State) String() string {
 	return [...]string{"new", "checking", "connected", "disconnected", "failed", "closed"}[s]
 }

@@ -26,6 +26,7 @@ var ErrImageFilter = errors.New("pdf: stream holds an encoded image")
 // decode.
 type UnsupportedFilterError struct{ Filter Name }
 
+// Error returns the error message.
 func (e UnsupportedFilterError) Error() string { return "pdf: unsupported filter " + string(e.Filter) }
 
 var filterAbbrev = map[Name]Name{

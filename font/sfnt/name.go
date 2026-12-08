@@ -7,6 +7,8 @@ import (
 // NameID identifies a string in the name table.
 type NameID uint16
 
+// Name IDs of the commonly used name table strings (OpenType name table,
+// name IDs 0 to 17).
 const (
 	NameCopyright         NameID = 0
 	NameFamily            NameID = 1

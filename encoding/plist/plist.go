@@ -40,6 +40,7 @@ const (
 	Binary               // bplist00
 )
 
+// String returns the Format as readable text.
 func (f Format) String() string {
 	if f == Binary {
 		return "binary"

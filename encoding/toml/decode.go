@@ -36,6 +36,7 @@ type DecodeError struct {
 	Msg string
 }
 
+// Error returns the error message.
 func (e *DecodeError) Error() string {
 	if e.Key == "" {
 		return "toml: " + e.Msg

@@ -122,6 +122,8 @@ const (
 // it was written (live streams).
 const UnknownSize = -1
 
+// Errors the reader returns (possibly wrapped): ErrFormat for malformed
+// data, ErrTooLarge for an element over the reader's size limit.
 var (
 	ErrFormat   = errors.New("matroska: malformed file")
 	ErrTooLarge = errors.New("matroska: element too large")

@@ -49,6 +49,7 @@ const (
 // Check is the kind of check mark a menu item has.
 type Check byte
 
+// Check mark kinds of a menu item.
 const (
 	NoCheck  Check = iota
 	Checkbox       // toggles on each click

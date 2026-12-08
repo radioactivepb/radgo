@@ -368,6 +368,7 @@ type Body struct {
 	Trailer []HeaderField
 }
 
+// Read implements io.Reader.
 func (b *Body) Read(p []byte) (int, error) {
 	for b.left == 0 {
 		if b.err != nil {

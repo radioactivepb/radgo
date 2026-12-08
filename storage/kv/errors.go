@@ -5,6 +5,7 @@ import (
 	"fmt"
 )
 
+// Errors returned by the database, possibly wrapped; test with errors.Is.
 var (
 	ErrLocked         = errors.New("kv: database is locked by another process")
 	ErrClosed         = errors.New("kv: database or transaction is closed")
@@ -22,6 +23,7 @@ var (
 // CorruptError reports a database file that is damaged or not a database.
 type CorruptError struct{ Msg string }
 
+// Error returns the error message.
 func (e *CorruptError) Error() string { return "kv: corrupt database: " + e.Msg }
 
 func corruptf(format string, a ...any) error {

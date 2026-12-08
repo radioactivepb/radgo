@@ -97,6 +97,7 @@ func cloneMeta(m *Meta) Meta {
 	return c
 }
 
+// Get implements Store.
 func (s *MemoryStore) Get(key string) (*Meta, io.ReadCloser, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -111,6 +112,7 @@ func (s *MemoryStore) Get(key string) (*Meta, io.ReadCloser, error) {
 	return &m, io.NopCloser(bytes.NewReader(e.body)), nil
 }
 
+// Put implements Store.
 func (s *MemoryStore) Put(key string, m *Meta, body []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -130,6 +132,7 @@ func (s *MemoryStore) Put(key string, m *Meta, body []byte) error {
 	return nil
 }
 
+// UpdateMeta implements Store.
 func (s *MemoryStore) UpdateMeta(key string, m *Meta) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -146,6 +149,7 @@ func (s *MemoryStore) UpdateMeta(key string, m *Meta) error {
 	return nil
 }
 
+// Delete implements Store.
 func (s *MemoryStore) Delete(key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -201,6 +205,7 @@ func (s *DiskStore) scanLocked() {
 	})
 }
 
+// Get implements Store.
 func (s *DiskStore) Get(key string) (*Meta, io.ReadCloser, error) {
 	p := s.path(key)
 	f, err := os.Open(p)
@@ -288,6 +293,7 @@ func fileSize(p string) int64 {
 	return 0
 }
 
+// Put implements Store.
 func (s *DiskStore) Put(key string, m *Meta, body []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -309,6 +315,7 @@ func (s *DiskStore) Put(key string, m *Meta, body []byte) error {
 	return nil
 }
 
+// UpdateMeta implements Store.
 func (s *DiskStore) UpdateMeta(key string, m *Meta) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -331,6 +338,7 @@ func (s *DiskStore) UpdateMeta(key string, m *Meta) error {
 	return nil
 }
 
+// Delete implements Store.
 func (s *DiskStore) Delete(key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

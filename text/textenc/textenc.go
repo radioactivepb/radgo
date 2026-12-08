@@ -22,6 +22,7 @@ type Encoding struct {
 // "windows-1252".
 func (e *Encoding) Name() string { return e.name }
 
+// String returns the Encoding as readable text.
 func (e *Encoding) String() string { return e.name }
 
 var byName = map[string]*Encoding{}
@@ -240,6 +241,7 @@ const (
 // UnencodableError reports a code point the encoding cannot represent.
 type UnencodableError struct{ Rune rune }
 
+// Error returns the error message.
 func (e *UnencodableError) Error() string {
 	return "textenc: cannot encode U+" + strings.ToUpper(strconv.FormatInt(int64(e.Rune), 16))
 }

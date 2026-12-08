@@ -24,6 +24,7 @@ type Marshaler interface {
 // EncodeError reports a Go value that cannot be encoded as YAML.
 type EncodeError struct{ Msg string }
 
+// Error returns the error message.
 func (e *EncodeError) Error() string { return "yaml: " + e.Msg }
 
 // Marshal returns the YAML encoding of v: block style with two-space

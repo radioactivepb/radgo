@@ -24,6 +24,7 @@ type DisconnectError struct {
 	Message string
 }
 
+// Error returns the error message.
 func (e *DisconnectError) Error() string {
 	return fmt.Sprintf("ssh: disconnected by server (reason %d): %s", e.Reason, e.Message)
 }

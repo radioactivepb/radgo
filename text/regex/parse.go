@@ -75,6 +75,7 @@ type SyntaxError struct {
 	Pos int // index into the pattern, in pattern characters
 }
 
+// Error returns the error message.
 func (e *SyntaxError) Error() string { return "regex: " + e.Msg }
 
 type nodeKind int

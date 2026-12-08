@@ -121,6 +121,7 @@ type Error struct {
 	NotFound bool // NXDOMAIN
 }
 
+// Error returns the error message.
 func (e *Error) Error() string {
 	if e.NotFound {
 		return "doh: no such host " + e.Name

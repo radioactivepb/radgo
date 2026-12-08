@@ -30,8 +30,13 @@ type Bytes struct {
 	MIMEType string
 }
 
-func (b *Bytes) Size() int64  { return int64(len(b.Data)) }
+// Size implements Blob: the length of Data.
+func (b *Bytes) Size() int64 { return int64(len(b.Data)) }
+
+// Type implements Blob: MIMEType.
 func (b *Bytes) Type() string { return b.MIMEType }
+
+// ReadAt implements io.ReaderAt.
 func (b *Bytes) ReadAt(p []byte, off int64) (int, error) {
 	if off < 0 {
 		return 0, errors.New("bloburl: negative offset")

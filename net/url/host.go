@@ -31,6 +31,7 @@ type Host struct {
 
 var errHost = errors.New("url: invalid host")
 
+// String returns the Host as readable text.
 func (h *Host) String() string {
 	switch h.Kind {
 	case HostIPv4:

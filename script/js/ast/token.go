@@ -100,6 +100,7 @@ var tokNames = [...]string{
 	In: "in", InstanceOf: "instanceof",
 }
 
+// String returns the Token as readable text.
 func (t Token) String() string {
 	if int(t) < len(tokNames) && tokNames[t] != "" {
 		return tokNames[t]

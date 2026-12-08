@@ -65,6 +65,7 @@ import (
 // Op is a set of operations. An Event carries one or more.
 type Op uint32
 
+// Operations. Chmod covers any metadata change.
 const (
 	Create Op = 1 << iota
 	Write
@@ -73,6 +74,7 @@ const (
 	Chmod
 )
 
+// String returns the Op as readable text.
 func (o Op) String() string {
 	if o == 0 {
 		return "none"
@@ -100,6 +102,7 @@ type Event struct {
 	From  string // for the Create that completes a rename: the old name
 }
 
+// String returns the Event as readable text.
 func (e Event) String() string {
 	s := e.Op.String() + " " + e.Name
 	if e.From != "" {

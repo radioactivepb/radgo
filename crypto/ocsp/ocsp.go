@@ -17,12 +17,14 @@ import (
 // Status is a certificate's revocation status.
 type Status int
 
+// Revocation statuses an OCSP responder reports.
 const (
 	Good Status = iota
 	Revoked
 	Unknown
 )
 
+// String returns the Status as readable text.
 func (s Status) String() string {
 	switch s {
 	case Good:
@@ -47,6 +49,7 @@ type Response struct {
 // ResponseError is a non-successful OCSP response status.
 type ResponseError struct{ Status int }
 
+// Error returns the error message.
 func (e ResponseError) Error() string {
 	names := map[int]string{1: "malformed request", 2: "internal error", 3: "try later", 5: "signature required", 6: "unauthorized"}
 	if n, ok := names[e.Status]; ok {

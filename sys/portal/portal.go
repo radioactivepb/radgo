@@ -44,8 +44,10 @@ var (
 // Error is a D-Bus error the portal answered with.
 type Error struct{ Name, Message string }
 
+// Error returns the error message.
 func (e *Error) Error() string { return "portal: " + e.Name + ": " + e.Message }
 
+// Is reports whether the error matches target, for errors.Is.
 func (e *Error) Is(target error) bool {
 	if target != ErrUnavailable {
 		return false

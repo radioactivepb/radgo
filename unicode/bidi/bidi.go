@@ -48,6 +48,7 @@ const (
 var classNames = [...]string{"L", "R", "AL", "EN", "ES", "ET", "AN", "CS", "NSM", "BN", "B", "S", "WS", "ON",
 	"LRE", "LRO", "RLE", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"}
 
+// String returns the Class as readable text.
 func (c Class) String() string {
 	if int(c) < len(classNames) {
 		return classNames[c]

@@ -49,6 +49,7 @@ type HandshakeError struct {
 	Reason string
 }
 
+// Error returns the error message.
 func (e *HandshakeError) Error() string { return "websocket: handshake: " + e.Reason }
 
 // Upgrade completes the opening handshake and returns the connection.

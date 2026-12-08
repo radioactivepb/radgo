@@ -113,6 +113,7 @@ type SyntaxError struct {
 	Msg    string
 }
 
+// Error returns the error message.
 func (e *SyntaxError) Error() string {
 	return fmt.Sprintf("cbor: %s at offset %d", e.Msg, e.Offset)
 }
@@ -127,6 +128,7 @@ type UnmarshalTypeError struct {
 	Field    string
 }
 
+// Error returns the error message.
 func (e *UnmarshalTypeError) Error() string {
 	s := "cbor: cannot unmarshal " + e.CBORType + " into Go value of type " + e.GoType
 	if e.Field != "" {

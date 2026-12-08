@@ -28,6 +28,7 @@ type khEntry struct {
 // KeyUnknownError means no key is recorded for the host.
 type KeyUnknownError struct{ Host string }
 
+// Error returns the error message.
 func (e *KeyUnknownError) Error() string {
 	return fmt.Sprintf("ssh: no host key for %s in known_hosts", e.Host)
 }
@@ -39,6 +40,7 @@ type KeyMismatchError struct {
 	Line int
 }
 
+// Error returns the error message.
 func (e *KeyMismatchError) Error() string {
 	return fmt.Sprintf("ssh: host key for %s does not match the one in %s:%d", e.Host, e.File, e.Line)
 }

@@ -13,11 +13,14 @@ const (
 	// SameSiteDefault is used when the attribute is absent or unknown.
 	// Retrieval treats it as Lax.
 	SameSiteDefault SameSite = iota
+	// SameSiteNone, SameSiteLax and SameSiteStrict are the attribute's
+	// values.
 	SameSiteNone
 	SameSiteLax
 	SameSiteStrict
 )
 
+// String returns the SameSite as readable text.
 func (s SameSite) String() string {
 	switch s {
 	case SameSiteNone:

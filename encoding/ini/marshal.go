@@ -49,6 +49,7 @@ type DecodeError struct {
 	Msg          string
 }
 
+// Error returns the error message.
 func (e *DecodeError) Error() string {
 	s := "ini:"
 	if e.Line > 0 {
@@ -470,6 +471,7 @@ func (o Options) Marshal(v any) ([]byte, error) {
 // EncodeError reports a Go value that cannot be written.
 type EncodeError struct{ Msg string }
 
+// Error returns the error message.
 func (e *EncodeError) Error() string { return "ini: " + e.Msg }
 
 type ent struct {

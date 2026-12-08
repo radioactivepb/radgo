@@ -10,6 +10,7 @@ import (
 	"math/bits"
 )
 
+// Sizes in bytes: the key, the nonce, and the tag Seal appends.
 const (
 	KeySize   = 32
 	NonceSize = 12

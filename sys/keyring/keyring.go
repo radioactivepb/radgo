@@ -86,6 +86,7 @@ type Error struct {
 	Message string
 }
 
+// Error returns the error message.
 func (e *Error) Error() string {
 	if e.Message != "" {
 		return "keyring: " + e.Name + ": " + e.Message

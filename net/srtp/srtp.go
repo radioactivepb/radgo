@@ -44,6 +44,7 @@ const (
 	AEAD_AES_256_GCM       Profile = 0x0008
 )
 
+// String returns the Profile as readable text.
 func (p Profile) String() string {
 	switch p {
 	case AES128_CM_HMAC_SHA1_80:

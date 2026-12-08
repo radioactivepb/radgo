@@ -241,6 +241,7 @@ func NewReaderProps(r io.Reader, props []byte, size int64) (*Reader, error) {
 	return NewReader(r, int(props[0]), mem, size)
 }
 
+// Read implements io.Reader.
 func (z *Reader) Read(b []byte) (int, error) {
 	if z.err != nil {
 		return 0, z.err

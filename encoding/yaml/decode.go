@@ -27,6 +27,7 @@ type DecodeError struct {
 	Msg          string
 }
 
+// Error returns the error message.
 func (e *DecodeError) Error() string {
 	s := "yaml:"
 	if e.Line > 0 {

@@ -123,6 +123,7 @@ type ParseError struct {
 	Msg  string
 }
 
+// Error returns the error message.
 func (e *ParseError) Error() string { return fmt.Sprintf("ini: line %d: %s", e.Line, e.Msg) }
 
 // maxLine bounds the length of one logical value, so a hostile file of

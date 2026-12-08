@@ -370,6 +370,7 @@ func (p *Packet) Clone() *Packet {
 	return &c
 }
 
+// String returns the Packet as readable text.
 func (p *Packet) String() string {
 	return fmt.Sprintf("RTP pt=%d seq=%d ts=%d ssrc=%08x marker=%v payload=%d", p.PayloadType,
 		p.SequenceNumber, p.Timestamp, p.SSRC, p.Marker, len(p.Payload))

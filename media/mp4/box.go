@@ -23,6 +23,8 @@ import (
 	"io"
 )
 
+// Errors the reader returns (possibly wrapped): ErrFormat for malformed
+// data, ErrTooLarge for a box over the reader's size limit.
 var (
 	ErrFormat   = errors.New("mp4: malformed file")
 	ErrTooLarge = errors.New("mp4: box too large")

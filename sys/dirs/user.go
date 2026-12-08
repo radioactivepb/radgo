@@ -7,6 +7,8 @@ import (
 // Folder is one of the user's well-known folders.
 type Folder string
 
+// The well-known folders (XDG user directories on Linux, the standard
+// folders on macOS).
 const (
 	Desktop   Folder = "DESKTOP"
 	Documents Folder = "DOCUMENTS"

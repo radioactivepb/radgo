@@ -38,6 +38,7 @@ type TransportError struct {
 // Unwrap returns the underlying TLS error, if any.
 func (e *TransportError) Unwrap() error { return e.Err }
 
+// Error returns the error message.
 func (e *TransportError) Error() string {
 	who := "local"
 	if e.Remote {
@@ -63,6 +64,7 @@ type ApplicationError struct {
 	Remote bool
 }
 
+// Error returns the error message.
 func (e *ApplicationError) Error() string {
 	who := "local"
 	if e.Remote {
@@ -81,6 +83,7 @@ type StreamError struct {
 	Remote   bool
 }
 
+// Error returns the error message.
 func (e *StreamError) Error() string {
 	if e.Remote {
 		return fmt.Sprintf("quic: stream %d reset by peer with error 0x%x", e.StreamID, e.Code)

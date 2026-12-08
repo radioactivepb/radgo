@@ -41,6 +41,7 @@ type ResponseError struct {
 	ContentType string
 }
 
+// Error returns the error message.
 func (e *ResponseError) Error() string {
 	if e.StatusCode != http.StatusOK {
 		return fmt.Sprintf("sse: server returned %d %s", e.StatusCode, http.StatusText(e.StatusCode))

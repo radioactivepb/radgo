@@ -23,6 +23,7 @@ import (
 // Signature is a four-byte ICC signature such as 'RGB ' or 'mntr'.
 type Signature uint32
 
+// String returns the Signature as readable text.
 func (s Signature) String() string {
 	b := [4]byte{byte(s >> 24), byte(s >> 16), byte(s >> 8), byte(s)}
 	for _, c := range b {
@@ -100,6 +101,7 @@ func Channels(s Signature) int {
 // Intent is an ICC rendering intent.
 type Intent uint32
 
+// The four ICC rendering intents.
 const (
 	Perceptual           Intent = 0
 	RelativeColorimetric Intent = 1
@@ -107,6 +109,7 @@ const (
 	AbsoluteColorimetric Intent = 3
 )
 
+// String returns the Intent as readable text.
 func (i Intent) String() string {
 	switch i {
 	case Perceptual:

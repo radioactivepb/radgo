@@ -42,6 +42,7 @@ const (
 	Full
 )
 
+// String returns the Connectivity as readable text.
 func (c Connectivity) String() string {
 	return [...]string{"unknown", "none", "local", "limited", "portal", "full"}[c]
 }

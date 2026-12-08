@@ -17,6 +17,7 @@ type ParseError struct {
 	Msg    string
 }
 
+// Error returns the error message.
 func (e *ParseError) Error() string {
 	return fmt.Sprintf("toml: line %d, column %d: %s", e.Line, e.Column, e.Msg)
 }

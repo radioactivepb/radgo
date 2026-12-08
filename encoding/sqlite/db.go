@@ -14,6 +14,7 @@ import (
 // Error is returned for files that are not valid SQLite databases.
 type Error struct{ Msg string }
 
+// Error returns the error message.
 func (e *Error) Error() string { return "sqlite: " + e.Msg }
 
 func corrupt(format string, a ...any) error {

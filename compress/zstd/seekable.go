@@ -61,6 +61,7 @@ func NewSeekableWriter(w io.Writer, frameSize int, opt *WriterOptions) (*Seekabl
 	return z, nil
 }
 
+// Write implements io.Writer.
 func (z *SeekableWriter) Write(p []byte) (int, error) {
 	if z.err != nil {
 		return 0, z.err

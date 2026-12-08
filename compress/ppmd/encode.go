@@ -225,6 +225,7 @@ func (z *Writer) Props() []byte {
 	return []byte{byte(z.order), byte(z.mem), byte(z.mem >> 8), byte(z.mem >> 16), byte(z.mem >> 24)}
 }
 
+// Write implements io.Writer.
 func (z *Writer) Write(b []byte) (int, error) {
 	if z.closed {
 		return 0, errors.New("ppmd: write after close")

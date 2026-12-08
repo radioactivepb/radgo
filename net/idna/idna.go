@@ -51,6 +51,7 @@ type Error struct {
 	Codes []string // UTS #46 status codes, such as "V6" or "B1"
 }
 
+// Error returns the error message.
 func (e *Error) Error() string { return "idna: invalid domain name: " + strings.Join(e.Codes, ", ") }
 
 type errs struct{ codes []string }

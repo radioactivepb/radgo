@@ -496,9 +496,16 @@ func New3(seed uint64) *Digest3 {
 
 var _ hash.Hash64 = (*Digest3)(nil)
 
-func (d *Digest3) Reset()                      { d.s.reset(d.s.seed) }
-func (d *Digest3) Size() int                   { return 8 }
-func (d *Digest3) BlockSize() int              { return stripeLen }
+// Reset implements hash.Hash: it returns the hash to its initial state.
+func (d *Digest3) Reset() { d.s.reset(d.s.seed) }
+
+// Size implements hash.Hash: the number of bytes Sum appends.
+func (d *Digest3) Size() int { return 8 }
+
+// BlockSize implements hash.Hash.
+func (d *Digest3) BlockSize() int { return stripeLen }
+
+// Write implements io.Writer.
 func (d *Digest3) Write(p []byte) (int, error) { d.s.write(p); return len(p), nil }
 
 // Sum64 returns the hash of everything written so far.
@@ -529,9 +536,16 @@ func New128(seed uint64) *Digest128 {
 
 var _ hash.Hash = (*Digest128)(nil)
 
-func (d *Digest128) Reset()                      { d.s.reset(d.s.seed) }
-func (d *Digest128) Size() int                   { return 16 }
-func (d *Digest128) BlockSize() int              { return stripeLen }
+// Reset implements hash.Hash: it returns the hash to its initial state.
+func (d *Digest128) Reset() { d.s.reset(d.s.seed) }
+
+// Size implements hash.Hash: the number of bytes Sum appends.
+func (d *Digest128) Size() int { return 16 }
+
+// BlockSize implements hash.Hash.
+func (d *Digest128) BlockSize() int { return stripeLen }
+
+// Write implements io.Writer.
 func (d *Digest128) Write(p []byte) (int, error) { d.s.write(p); return len(p), nil }
 
 // Sum128 returns the hash of everything written so far.

@@ -64,6 +64,7 @@ const (
 // handler returns to send a named error.
 type CallError struct{ Name, Message string }
 
+// Error returns the error message.
 func (e *CallError) Error() string {
 	if e.Message == "" {
 		return "d-bus: " + e.Name

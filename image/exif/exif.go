@@ -31,6 +31,8 @@ const (
 // IFD names the directory a tag came from.
 type IFD uint8
 
+// The directories of an Exif block: IFD0 (the main image), IFD1 (the
+// thumbnail), and the Exif, GPS and interoperability sub-IFDs.
 const (
 	IFD0 IFD = iota
 	IFD1     // thumbnail

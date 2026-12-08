@@ -20,6 +20,7 @@ const (
 	Relay
 )
 
+// String returns the CandidateType as readable text.
 func (t CandidateType) String() string {
 	switch t {
 	case Host:

@@ -25,6 +25,7 @@ const (
 // values and 255*255 data bytes.
 const MaxPageSize = 27 + 255 + 255*255
 
+// Errors returned, possibly wrapped, for damaged or unsupported pages.
 var (
 	ErrCRC     = errors.New("ogg: page CRC mismatch")
 	ErrVersion = errors.New("ogg: unsupported stream structure version")

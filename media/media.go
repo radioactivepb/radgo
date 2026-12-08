@@ -15,6 +15,7 @@ import (
 // Kind is the type of a track.
 type Kind uint8
 
+// Track kinds.
 const (
 	KindUnknown Kind = iota
 	KindAudio
@@ -23,6 +24,7 @@ const (
 	KindData
 )
 
+// String returns the Kind as readable text.
 func (k Kind) String() string {
 	switch k {
 	case KindAudio:

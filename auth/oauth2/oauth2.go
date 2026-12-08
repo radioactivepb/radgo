@@ -143,6 +143,7 @@ type Error struct {
 	Body        []byte
 }
 
+// Error returns the error message.
 func (e *Error) Error() string {
 	s := "oauth2: " + e.Code
 	if e.Code == "" {

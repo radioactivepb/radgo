@@ -7,6 +7,7 @@ import (
 // Kind is the kind of a Node.
 type Kind uint8
 
+// The kinds of Node.
 const (
 	DocumentNode Kind = 1 + iota
 	SequenceNode
@@ -15,6 +16,7 @@ const (
 	AliasNode
 )
 
+// String returns the Kind as readable text.
 func (k Kind) String() string {
 	switch k {
 	case DocumentNode:

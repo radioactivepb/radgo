@@ -31,6 +31,7 @@ import (
 // MessageType is the kind of a data message.
 type MessageType int
 
+// Message types: Text holds UTF-8, Binary any bytes.
 const (
 	Text   MessageType = 1
 	Binary MessageType = 2
@@ -66,6 +67,7 @@ type CloseError struct {
 	Reason string
 }
 
+// Error returns the error message.
 func (e *CloseError) Error() string {
 	if e.Reason == "" {
 		return "websocket: closed: " + strconv.Itoa(e.Code)

@@ -25,6 +25,8 @@ import (
 // Mode is a Fetch Standard request cache mode.
 type Mode int
 
+// Cache modes, as in the Fetch Standard. ModeDefault uses fresh entries,
+// revalidates stale ones and stores what may be stored.
 const (
 	ModeDefault      Mode = iota
 	ModeNoStore           // bypass the cache entirely

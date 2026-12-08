@@ -67,7 +67,8 @@ var StaticTable = []HeaderField{
 	{Name: "www-authenticate", Value: ""},
 }
 
-// HuffmanCodes and HuffmanCodeLen are the canonical Huffman code (RFC 7541 appendix B).
+// HuffmanCodes is the canonical Huffman code of RFC 7541 appendix B: the
+// code of each byte value, right-aligned; HuffmanCodeLen holds the lengths.
 var HuffmanCodes = [256]uint32{
 	0x1ff8,
 	0x7fffd8,
@@ -327,6 +328,7 @@ var HuffmanCodes = [256]uint32{
 	0x3ffffee,
 }
 
+// HuffmanCodeLen is the length in bits of each code in HuffmanCodes.
 var HuffmanCodeLen = [256]uint8{
 	13, 23, 28, 28, 28, 28, 28, 28, 28, 24, 30, 28, 28, 30, 28, 28,
 	28, 28, 28, 28, 28, 28, 30, 28, 28, 28, 28, 28, 28, 28, 28, 28,

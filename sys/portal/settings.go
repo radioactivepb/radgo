@@ -12,12 +12,14 @@ const ifSettings = "org.freedesktop.portal.Settings"
 // ColorScheme is the user's light or dark preference.
 type ColorScheme uint32
 
+// Colour scheme preferences, as the appearance portal reports them.
 const (
 	NoPreference ColorScheme = iota
 	Dark
 	Light
 )
 
+// String returns the ColorScheme as readable text.
 func (c ColorScheme) String() string {
 	switch c {
 	case Dark:

@@ -30,6 +30,7 @@ const (
 	ProcessingInstructionToken
 )
 
+// String returns the TokenType as readable text.
 func (t TokenType) String() string {
 	switch t {
 	case EOFToken:

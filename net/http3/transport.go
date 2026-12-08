@@ -47,7 +47,10 @@ type connEntry struct {
 // request was sent, so it is safe to retry over another protocol.
 type DialError struct{ Err error }
 
+// Error returns the error message.
 func (e *DialError) Error() string { return "http3: dial: " + e.Err.Error() }
+
+// Unwrap returns the underlying error, for errors.Is and errors.As.
 func (e *DialError) Unwrap() error { return e.Err }
 
 // RoundTrip implements http.RoundTripper for https URLs.

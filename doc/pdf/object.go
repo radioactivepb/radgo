@@ -31,6 +31,7 @@ type Ref struct {
 	Gen uint16
 }
 
+// String returns the Ref as readable text.
 func (r Ref) String() string { return fmt.Sprintf("%d %d R", r.Num, r.Gen) }
 
 // Stream is a stream object. Its data is read from the file on demand by

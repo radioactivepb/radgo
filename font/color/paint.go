@@ -63,6 +63,8 @@ type Painter interface {
 // blending modes).
 type CompositeMode uint8
 
+// Composite modes of PaintComposite: the Porter-Duff operators, then the
+// separable and non-separable blend modes, in the COLR v1 order.
 const (
 	CompositeClear CompositeMode = iota
 	CompositeSrc
@@ -97,6 +99,8 @@ const (
 // Extend says how a gradient continues past its first and last stops.
 type Extend uint8
 
+// Gradient extend modes: Pad repeats the end colours, Repeat tiles the
+// gradient, Reflect tiles it mirrored.
 const (
 	ExtendPad Extend = iota
 	ExtendRepeat

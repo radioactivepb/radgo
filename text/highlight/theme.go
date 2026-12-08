@@ -13,6 +13,7 @@ import (
 // FontStyle is a set of font style flags.
 type FontStyle uint8
 
+// Font style flags; combine them with |.
 const (
 	Italic FontStyle = 1 << iota
 	Bold

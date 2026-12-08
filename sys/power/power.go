@@ -35,6 +35,7 @@ import (
 // State is what a battery is doing.
 type State int
 
+// Battery states.
 const (
 	Unknown State = iota
 	Charging
@@ -43,6 +44,7 @@ const (
 	NotCharging // plugged in but held (charge limits, calibration)
 )
 
+// String returns the State as readable text.
 func (s State) String() string {
 	return [...]string{"unknown", "charging", "discharging", "full", "not charging"}[s]
 }

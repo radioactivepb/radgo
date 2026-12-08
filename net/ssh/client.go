@@ -69,6 +69,7 @@ type AuthError struct {
 	Allowed []string
 }
 
+// Error returns the error message.
 func (e *AuthError) Error() string {
 	return fmt.Sprintf("ssh: authentication failed (tried %s; server allows %s)",
 		strings.Join(e.Tried, ","), strings.Join(e.Allowed, ","))

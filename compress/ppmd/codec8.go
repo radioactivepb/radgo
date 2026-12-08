@@ -390,6 +390,7 @@ func NewReaderI(r io.Reader, order int, memSize uint32, restore int, size int64)
 	return z, nil
 }
 
+// Read implements io.Reader.
 func (z *ReaderI) Read(b []byte) (int, error) {
 	if z.err != nil {
 		return 0, z.err
@@ -514,6 +515,7 @@ func NewWriterI(w io.Writer, opt WriterIOptions) (*WriterI, error) {
 	return z, nil
 }
 
+// Write implements io.Writer.
 func (z *WriterI) Write(b []byte) (int, error) {
 	if z.closed {
 		return 0, errors.New("ppmd: write after close")

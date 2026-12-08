@@ -40,6 +40,7 @@ func (d Direction) Reverse() Direction {
 	return d ^ 1
 }
 
+// String returns the Direction as readable text.
 func (d Direction) String() string {
 	switch d {
 	case LTR:

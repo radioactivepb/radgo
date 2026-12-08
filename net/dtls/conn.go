@@ -172,6 +172,7 @@ type Alert struct {
 	cause error
 }
 
+// Error returns the error message.
 func (a *Alert) Error() string {
 	who := "remote"
 	if a.Local {

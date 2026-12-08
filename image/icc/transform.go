@@ -54,12 +54,17 @@ func NewTransform(src, dst *Profile, intent Intent, flags Flags) (*Transform, er
 	return t, nil
 }
 
-// SrcSpace and DstSpace return the colour spaces the transform converts
-// between; SrcChannels and DstChannels their channel counts.
+// SrcSpace returns the colour space the transform converts from.
 func (t *Transform) SrcSpace() Signature { return t.src }
+
+// DstSpace returns the colour space the transform converts to.
 func (t *Transform) DstSpace() Signature { return t.dst }
-func (t *Transform) SrcChannels() int    { return t.nIn }
-func (t *Transform) DstChannels() int    { return t.nOut }
+
+// SrcChannels returns the number of channels of a source pixel.
+func (t *Transform) SrcChannels() int { return t.nIn }
+
+// DstChannels returns the number of channels of a destination pixel.
+func (t *Transform) DstChannels() int { return t.nOut }
 
 // Float converts interleaved pixels from src to dst, which hold
 // SrcChannels and DstChannels values per pixel. Device values are 0..1

@@ -43,6 +43,7 @@ const (
 // ScalarStyle is how a scalar was written.
 type ScalarStyle int
 
+// Scalar styles. AnyStyle lets the encoder choose.
 const (
 	AnyStyle ScalarStyle = iota
 	PlainStyle
@@ -82,6 +83,7 @@ type SyntaxError struct {
 	Msg  string
 }
 
+// Error returns the error message.
 func (e *SyntaxError) Error() string {
 	return fmt.Sprintf("yaml: line %d, column %d: %s", e.Mark.Line, e.Mark.Column, e.Msg)
 }

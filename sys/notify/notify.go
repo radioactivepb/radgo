@@ -50,6 +50,8 @@ const DefaultAction = "default"
 // notifications until dismissed, and hide low ones during do-not-disturb.
 type Urgency byte
 
+// Urgency levels. Critical notifications stay until dismissed on most
+// desktops.
 const (
 	Normal Urgency = iota
 	Low
@@ -100,7 +102,7 @@ type Notification struct {
 type CloseReason uint32
 
 const (
-	ClosedUnknown   CloseReason = 0
+	ClosedUnknown   CloseReason = 0 // the server gave no reason
 	ClosedExpired   CloseReason = 1 // its timeout ran out
 	ClosedDismissed CloseReason = 2 // the user dismissed it
 	ClosedWithdrawn CloseReason = 3 // the program withdrew it

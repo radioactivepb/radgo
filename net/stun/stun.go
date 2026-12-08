@@ -43,6 +43,7 @@ const (
 	MethodChannelBind      Method = 0x009
 )
 
+// String returns the Method as readable text.
 func (m Method) String() string {
 	switch m {
 	case MethodBinding:
@@ -74,6 +75,7 @@ const (
 	ClassError      Class = 3
 )
 
+// String returns the Class as readable text.
 func (c Class) String() string {
 	switch c {
 	case ClassRequest:
@@ -94,6 +96,7 @@ type Type struct {
 	Class  Class
 }
 
+// String returns the Type as readable text.
 func (t Type) String() string { return t.Method.String() + " " + t.Class.String() }
 
 // value returns the 14-bit on-the-wire message type.
@@ -369,6 +372,7 @@ type ErrorCode struct {
 	Reason string
 }
 
+// Error returns the error message.
 func (e *ErrorCode) Error() string { return fmt.Sprintf("stun: error %d %s", e.Code, e.Reason) }
 
 // Common error codes.

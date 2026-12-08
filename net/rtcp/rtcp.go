@@ -694,6 +694,7 @@ func (p *RawPacket) Type() uint8 {
 	return p.Data[1]
 }
 
+// String returns the RawPacket as readable text.
 func (p *RawPacket) String() string {
 	return fmt.Sprintf("RTCP raw type %d (%d bytes)", p.Type(), len(p.Data))
 }

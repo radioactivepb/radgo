@@ -71,6 +71,7 @@ type StatusError struct {
 	Msg  string
 }
 
+// Error returns the error message.
 func (e *StatusError) Error() string {
 	if e.Msg != "" {
 		return fmt.Sprintf("sftp: %s (status %d)", e.Msg, e.Code)

@@ -64,6 +64,7 @@ type EncodeError struct {
 	Msg string
 }
 
+// Error returns the error message.
 func (e *EncodeError) Error() string {
 	if e.Key == "" {
 		return "toml: " + e.Msg

@@ -1,0 +1,255 @@
+//go:build unix && !darwin
+
+package notify
+
+import (
+	"context"
+	"image"
+	"image/draw"
+	"os"
+	"sync"
+	"time"
+
+	"git.radon.win/radon/radlib-go/sys/dbus"
+)
+
+const (
+	fdName  = "org.freedesktop.Notifications"
+	fdPath  = "/org/freedesktop/Notifications"
+	fdIface = "org.freedesktop.Notifications"
+)
+
+func open(o Options, emit func(Event)) (backend, Backend, error) {
+	switch o.Backend {
+	case Freedesktop:
+		return openFreedesktop(o, emit)
+	case Portal:
+		return openPortal(o, emit)
+	case "":
+	default:
+		return nil, "", ErrUnavailable
+	}
+	if sandboxed() {
+		if b, kind, err := openPortal(o, emit); err == nil {
+			return b, kind, nil
+		}
+	}
+	b, kind, err := openFreedesktop(o, emit)
+	if err == nil {
+		return b, kind, nil
+	}
+	if b, kind, err2 := openPortal(o, emit); err2 == nil {
+		return b, kind, nil
+	}
+	return nil, "", err
+}
+
+// sandboxed reports whether the program runs inside Flatpak or Snap,
+// where the portal is the supported way to notify.
+func sandboxed() bool {
+	if _, err := os.Stat("/.flatpak-info"); err == nil {
+		return true
+	}
+	return os.Getenv("SNAP") != ""
+}
+
+type freedesktop struct {
+	bus  *dbus.Client
+	o    Options
+	emit func(Event)
+	stop []func()
+
+	mu     sync.Mutex
+	server map[string]uint32 // our ID -> server ID
+	ours   map[uint32]string // server ID -> our ID
+	tokens map[uint32]string // activation tokens waiting for their action
+}
+
+func openFreedesktop(o Options, emit func(Event)) (backend, Backend, error) {
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		return nil, "", ErrUnavailable
+	}
+	f := &freedesktop{bus: bus, o: o, emit: emit, server: map[string]uint32{}, ours: map[uint32]string{}, tokens: map[uint32]string{}}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// The server is usually started on demand; GetCapabilities starts it
+	// and tells us it works.
+	if _, err := f.capabilities(ctx); err != nil {
+		bus.Close()
+		return nil, "", ErrUnavailable
+	}
+	for member, h := range map[string]func(*dbus.Message){
+		"ActionInvoked":      f.onAction,
+		"NotificationClosed": f.onClosed,
+		"ActivationToken":    f.onToken,
+	} {
+		stop, err := bus.Subscribe(ctx, dbus.Match{Sender: fdName, Path: fdPath, Iface: fdIface, Member: member}, h)
+		if err != nil {
+			bus.Close()
+			return nil, "", err
+		}
+		f.stop = append(f.stop, stop)
+	}
+	return f, Freedesktop, nil
+}
+
+func (f *freedesktop) onAction(m *dbus.Message) {
+	vs, err := m.Values()
+	if err != nil || len(vs) != 2 {
+		return
+	}
+	sid, _ := vs[0].(uint32)
+	action, _ := vs[1].(string)
+	f.mu.Lock()
+	id, ok := f.ours[sid]
+	tok := f.tokens[sid]
+	delete(f.tokens, sid)
+	f.mu.Unlock()
+	if ok {
+		f.emit(Event{ID: id, Action: action, ActivationToken: tok})
+	}
+}
+
+func (f *freedesktop) onToken(m *dbus.Message) {
+	vs, err := m.Values()
+	if err != nil || len(vs) != 2 {
+		return
+	}
+	sid, _ := vs[0].(uint32)
+	tok, _ := vs[1].(string)
+	f.mu.Lock()
+	if _, ok := f.ours[sid]; ok {
+		f.tokens[sid] = tok
+	}
+	f.mu.Unlock()
+}
+
+func (f *freedesktop) onClosed(m *dbus.Message) {
+	vs, err := m.Values()
+	if err != nil || len(vs) != 2 {
+		return
+	}
+	sid, _ := vs[0].(uint32)
+	reason, _ := vs[1].(uint32)
+	f.mu.Lock()
+	id, ok := f.ours[sid]
+	if ok {
+		delete(f.ours, sid)
+		delete(f.tokens, sid)
+		if f.server[id] == sid {
+			delete(f.server, id)
+		}
+	}
+	f.mu.Unlock()
+	if ok {
+		f.emit(Event{ID: id, Closed: true, Reason: CloseReason(reason)})
+	}
+}
+
+func (f *freedesktop) send(ctx context.Context, id string, n *Notification) error {
+	actions := []string{}
+	for _, a := range n.Actions {
+		actions = append(actions, a.ID, a.Label)
+	}
+	hints := map[string]any{"urgency": byte(urgencyByte(n.Urgency))}
+	if f.o.DesktopEntry != "" {
+		hints["desktop-entry"] = f.o.DesktopEntry
+	}
+	if n.Category != "" {
+		hints["category"] = n.Category
+	}
+	if n.Sound != "" {
+		hints["sound-name"] = n.Sound
+	}
+	if n.Silent {
+		hints["suppress-sound"] = true
+	}
+	if n.Transient {
+		hints["transient"] = true
+	}
+	if n.Image != nil {
+		hints["image-data"] = dbus.Variant{Sig: "(iiibiiay)", Value: imageData(n.Image)}
+	}
+	icon := n.Icon
+	if icon == "" {
+		icon = f.o.AppIcon
+	}
+	if len(icon) > 0 && icon[0] == '/' {
+		icon = "file://" + icon
+	}
+	timeout := int32(-1)
+	switch {
+	case n.Timeout < 0:
+		timeout = 0
+	case n.Timeout > 0:
+		timeout = int32(min(n.Timeout.Milliseconds(), 1<<31-1))
+	}
+	f.mu.Lock()
+	replaces := f.server[id]
+	f.mu.Unlock()
+	vs, err := f.bus.Call(ctx, fdName, fdPath, fdIface, "Notify", "susssasa{sv}i",
+		f.o.AppName, replaces, icon, n.Title, n.Body, actions, hints, timeout)
+	if err != nil {
+		return err
+	}
+	sid, _ := vs[0].(uint32)
+	f.mu.Lock()
+	if replaces != 0 && replaces != sid {
+		delete(f.ours, replaces)
+	}
+	f.server[id] = sid
+	f.ours[sid] = id
+	f.mu.Unlock()
+	return nil
+}
+
+func urgencyByte(u Urgency) byte {
+	switch u {
+	case Low:
+		return 0
+	case Critical:
+		return 2
+	}
+	return 1
+}
+
+// imageData converts an image to the image-data hint: width, height,
+// rowstride, has alpha, bits per sample, channels, RGBA bytes (not
+// premultiplied).
+func imageData(img image.Image) []any {
+	b := img.Bounds()
+	nrgba, ok := img.(*image.NRGBA)
+	if !ok || nrgba.Rect.Min != (image.Point{}) || nrgba.Stride != 4*b.Dx() {
+		nrgba = image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+		draw.Draw(nrgba, nrgba.Rect, img, b.Min, draw.Src)
+	}
+	return []any{int32(b.Dx()), int32(b.Dy()), int32(nrgba.Stride), true, int32(8), int32(4), nrgba.Pix}
+}
+
+func (f *freedesktop) withdraw(ctx context.Context, id string) error {
+	f.mu.Lock()
+	sid, ok := f.server[id]
+	f.mu.Unlock()
+	if !ok {
+		return ErrUnknownID
+	}
+	_, err := f.bus.Call(ctx, fdName, fdPath, fdIface, "CloseNotification", "u", sid)
+	return err
+}
+
+func (f *freedesktop) capabilities(ctx context.Context) ([]string, error) {
+	vs, err := f.bus.Call(ctx, fdName, fdPath, fdIface, "GetCapabilities", "")
+	if err != nil {
+		return nil, err
+	}
+	caps, _ := vs[0].([]string)
+	return caps, nil
+}
+
+func (f *freedesktop) close() error {
+	for _, s := range f.stop {
+		s()
+	}
+	return f.bus.Close()
+}

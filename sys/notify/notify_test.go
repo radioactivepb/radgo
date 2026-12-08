@@ -1,0 +1,235 @@
+//go:build unix && !darwin
+
+package notify
+
+import (
+	"context"
+	"image"
+	"image/color"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/sys/dbus"
+)
+
+func startBus(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("dbus-daemon"); err != nil {
+		t.Skip("no dbus-daemon")
+	}
+	sock := filepath.Join(t.TempDir(), "bus")
+	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
+	if err := daemon.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { daemon.Process.Kill(); daemon.Wait() })
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+sock)
+	for i := 0; ; i++ {
+		if c, err := dbus.Dial(); err == nil {
+			c.Close()
+			return
+		}
+		if i == 100 {
+			t.Fatal("dbus-daemon didn't come up")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+type notifyCall struct {
+	app, icon, summary, body string
+	replaces                 uint32
+	actions                  []string
+	hints                    map[string]any
+	timeout                  int32
+}
+
+// fakeServer is a freedesktop notification server.
+type fakeServer struct {
+	bus   *dbus.Client
+	mu    sync.Mutex
+	calls []notifyCall
+	next  uint32
+}
+
+func newFakeServer(t *testing.T) *fakeServer {
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { bus.Close() })
+	f := &fakeServer{bus: bus}
+	bus.Export(fdPath, fdIface, &dbus.Interface{Methods: map[string]dbus.Method{
+		"GetCapabilities": {Out: "as", Call: func(*dbus.Message, []any) ([]any, error) {
+			return []any{[]string{"actions", "body", "sound"}}, nil
+		}},
+		"Notify": {In: "susssasa{sv}i", Out: "u", Call: func(_ *dbus.Message, a []any) ([]any, error) {
+			c := notifyCall{app: a[0].(string), replaces: a[1].(uint32), icon: a[2].(string), summary: a[3].(string),
+				body: a[4].(string), actions: a[5].([]string), hints: a[6].(map[string]any), timeout: a[7].(int32)}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.calls = append(f.calls, c)
+			id := c.replaces
+			if id == 0 {
+				f.next++
+				id = f.next
+			}
+			return []any{id}, nil
+		}},
+		"CloseNotification": {In: "u", Call: func(_ *dbus.Message, a []any) ([]any, error) {
+			bus.Emit(fdPath, fdIface, "NotificationClosed", "uu", a[0].(uint32), uint32(3))
+			return nil, nil
+		}},
+	}})
+	if r, err := bus.RequestName(context.Background(), fdName, dbus.NameFlagDoNotQueue); err != nil || r != dbus.NameReplyPrimaryOwner {
+		t.Fatal("name", r, err)
+	}
+	return f
+}
+
+func (f *fakeServer) last() notifyCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls[len(f.calls)-1]
+}
+
+func next(t *testing.T, n *Notifier) Event {
+	t.Helper()
+	select {
+	case e := <-n.Events():
+		return e
+	case <-time.After(5 * time.Second):
+		t.Fatal("no event")
+	}
+	return Event{}
+}
+
+func TestFreedesktop(t *testing.T) {
+	startBus(t)
+	srv := newFakeServer(t)
+	n, err := New(Options{AppName: "Test", DesktopEntry: "org.example.Test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	if n.Backend() != Freedesktop {
+		t.Fatal(n.Backend())
+	}
+	ctx := context.Background()
+	img := image.NewRGBA(image.Rect(0, 0, 2, 1))
+	img.Set(1, 0, color.RGBA{255, 0, 0, 255})
+	id, err := n.Send(ctx, Notification{Title: "Hello", Body: "World", Icon: "/x/y.png", Urgency: Critical,
+		Actions: []Action{{DefaultAction, ""}, {"reply", "Reply"}}, Timeout: -1, Sound: "bell", Image: img})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := srv.last()
+	if c.app != "Test" || c.summary != "Hello" || c.body != "World" || c.icon != "file:///x/y.png" || c.timeout != 0 || c.replaces != 0 {
+		t.Errorf("call %+v", c)
+	}
+	if len(c.actions) != 4 || c.actions[2] != "reply" || c.actions[3] != "Reply" {
+		t.Errorf("actions %v", c.actions)
+	}
+	if c.hints["urgency"] != byte(2) || c.hints["desktop-entry"] != "org.example.Test" || c.hints["sound-name"] != "bell" {
+		t.Errorf("hints %v", c.hints)
+	}
+	if d, ok := c.hints["image-data"].([]any); !ok || d[0] != int32(2) || d[2] != int32(8) || string(d[6].([]byte)) != "\x00\x00\x00\x00\xff\x00\x00\xff" {
+		t.Errorf("image-data %v", c.hints["image-data"])
+	}
+
+	// Replacing reuses the server's ID.
+	if _, err := n.Send(ctx, Notification{ID: id, Title: "Hello again"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := srv.last(); c.replaces != 1 || c.timeout != -1 {
+		t.Errorf("replace %+v", c)
+	}
+
+	srv.bus.Emit(fdPath, fdIface, "ActivationToken", "us", uint32(1), "tok123")
+	srv.bus.Emit(fdPath, fdIface, "ActionInvoked", "us", uint32(1), "reply")
+	if e := next(t, n); e.ID != id || e.Action != "reply" || e.ActivationToken != "tok123" {
+		t.Errorf("event %+v", e)
+	}
+	// Another program's notification is not ours.
+	srv.bus.Emit(fdPath, fdIface, "ActionInvoked", "us", uint32(99), "x")
+	if err := n.Withdraw(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if e := next(t, n); e.ID != id || !e.Closed || e.Reason != ClosedWithdrawn {
+		t.Errorf("close event %+v", e)
+	}
+	if err := n.Withdraw(ctx, id); err != ErrUnknownID {
+		t.Errorf("second withdraw: %v", err)
+	}
+	caps, err := n.Capabilities(ctx)
+	if err != nil || len(caps) != 3 {
+		t.Errorf("caps %v %v", caps, err)
+	}
+}
+
+func TestPortal(t *testing.T) {
+	startBus(t)
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bus.Close()
+	got := make(chan map[string]any, 4)
+	removed := make(chan string, 1)
+	bus.Export(portalPath, portalIface, &dbus.Interface{
+		Methods: map[string]dbus.Method{
+			"AddNotification": {In: "sa{sv}", Call: func(_ *dbus.Message, a []any) ([]any, error) {
+				m := a[1].(map[string]any)
+				m["id"] = a[0]
+				got <- m
+				return nil, nil
+			}},
+			"RemoveNotification": {In: "s", Call: func(_ *dbus.Message, a []any) ([]any, error) {
+				removed <- a[0].(string)
+				return nil, nil
+			}},
+		},
+		Props: map[string]dbus.Prop{"version": {Sig: "u", Get: func() any { return uint32(2) }}},
+	})
+	bus.RequestName(context.Background(), portalName, dbus.NameFlagDoNotQueue)
+
+	n, err := New(Options{AppName: "Test", Backend: Portal})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	ctx := context.Background()
+	id, err := n.Send(ctx, Notification{Title: "T", Body: "B", Icon: "mail-unread", Urgency: Low, Actions: []Action{{"ok", "OK"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := <-got
+	if m["id"] != id || m["title"] != "T" || m["body"] != "B" || m["priority"] != "low" || m["default-action"] != "default" {
+		t.Errorf("add %v", m)
+	}
+	icon := m["icon"].([]any)
+	if icon[0] != "themed" || icon[1].([]string)[0] != "mail-unread" {
+		t.Errorf("icon %v", icon)
+	}
+	if b := m["buttons"].([]any); len(b) != 1 || b[0].(map[string]any)["action"] != "ok" {
+		t.Errorf("buttons %v", b)
+	}
+	bus.Emit(portalPath, portalIface, "ActionInvoked", "ssav", id, "ok", []any{map[string]any{"activation-token": "t1"}})
+	if e := next(t, n); e.ID != id || e.Action != "ok" || e.ActivationToken != "t1" {
+		t.Errorf("event %+v", e)
+	}
+	n.Withdraw(ctx, id)
+	if r := <-removed; r != id {
+		t.Errorf("removed %q", r)
+	}
+}
+
+func TestNoServer(t *testing.T) {
+	startBus(t)
+	if _, err := New(Options{AppName: "x"}); err != ErrUnavailable {
+		t.Errorf("got %v", err)
+	}
+}

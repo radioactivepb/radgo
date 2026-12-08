@@ -10,9 +10,9 @@ take as much as it needs: only the rasterizer (headless), a window with a
 framebuffer, text on top of both, or the widgets.
 
 Linux on Wayland works today, on KDE, GNOME (with drawn decorations) and
-wlroots desktops. macOS works too (tested on macOS 27, Apple silicon),
-including input methods and drag and drop; accessibility is Linux-only
-for now.
+wlroots desktops. macOS support is **experimental**: it ran on macOS 27
+(Apple silicon) with input methods and drag and drop, but later changes
+have not been run on a Mac yet, and accessibility is Linux-only for now.
 [PLAN.md](PLAN.md) has the design, the roadmap and the place to pick up.
 
 ```
@@ -65,7 +65,7 @@ API conventions for this repository and radlib-go are in [API.md](API.md).
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3 and xdg-foreign-v2. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
 | `platform/wayland/xkb/compose` | Working | X11 Compose tables: dead keys and the Compose key, locale lookup, `~/.XCompose` with includes. |
-| `platform/darwin` | Working | Objective-C runtime bridge over `radlib-go/sys/ffi` (message sends with struct arguments and returns, autorelease pools), classes defined at run time whose methods `ffi.Stub` answers (`DefineClass`, `SetReply`, `Recorded`), IOSurface, and keyboard layout translation. Live tests pass on macOS 27 arm64 and on amd64 under Rosetta. |
+| `platform/darwin` | Experimental | Objective-C runtime bridge over `radlib-go/sys/ffi` (message sends with struct arguments and returns, autorelease pools), classes defined at run time whose methods `ffi.Stub` answers (`DefineClass`, `SetReply`, `Recorded`), IOSurface, and keyboard layout translation. Live tests pass on macOS 27 arm64 and on amd64 under Rosetta. |
 | `internal/wltest` | Tests | Drives a wlroots compositor from tests: virtual pointer and a fake input method. |
 
 Dependencies point one way: `text` uses `gfx`; `window` uses `gfx`, `text`

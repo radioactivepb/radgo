@@ -16,5 +16,10 @@
 // Go. Call.Arg and ID.Text read their arguments. Objects a reply retains
 // or copies (Reply.Retain, Reply.Copy) must be released after reading.
 //
-// Status: tested on macOS 27 on arm64, and on amd64 under Rosetta.
+// # Status
+//
+// Experimental, with the macOS side of package window: the live tests
+// passed on macOS 27 (arm64, and amd64 under Rosetta) on 2026-12-08, but
+// changes since then have only been compiled for macOS, not run, and
+// accessibility (NSAccessibility, VoiceOver) is not there yet.
 package darwin

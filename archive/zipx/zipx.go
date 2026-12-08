@@ -2,8 +2,8 @@
 // writes ZIP64 but only stores and deflates and cannot decrypt. It adds:
 //
 //   - the other compression methods in common use: Deflate64 (9), bzip2
-//     (12), LZMA (14), Zstandard (93) and xz (95) for reading, and bzip2,
-//     LZMA and xz for writing;
+//     (12), LZMA (14), Zstandard (93), xz (95) and PPMd (98) for reading,
+//     and bzip2, LZMA, Zstandard, xz and PPMd for writing;
 //   - decryption of traditional PKWARE ("ZipCrypto") and WinZip AES
 //     entries, and writing AES-256 entries;
 //   - safe extraction to a directory (see Extract).
@@ -25,6 +25,7 @@ import (
 	bzenc "git.radon.win/radon/radlib-go/compress/bzip2"
 	"git.radon.win/radon/radlib-go/compress/deflate64"
 	"git.radon.win/radon/radlib-go/compress/lzma"
+	"git.radon.win/radon/radlib-go/compress/ppmd"
 	"git.radon.win/radon/radlib-go/compress/xz"
 	"git.radon.win/radon/radlib-go/compress/zstd"
 )
@@ -36,6 +37,7 @@ const (
 	LZMA      uint16 = 14
 	Zstd      uint16 = 93
 	XZ        uint16 = 95
+	PPMd      uint16 = 98
 	aesMethod uint16 = 99
 )
 
@@ -70,6 +72,8 @@ func decompressor(method uint16, size int64) (func(io.Reader) (io.ReadCloser, er
 			}
 			return io.NopCloser(z), nil
 		}, true
+	case PPMd:
+		return func(r io.Reader) (io.ReadCloser, error) { return newPPMd(r, size) }, true
 	}
 	return nil, false
 }
@@ -96,6 +100,45 @@ func newLZMA(r io.Reader, size int64) (io.ReadCloser, error) {
 	return z, nil
 }
 
+// newPPMd reads ZIP's PPMd framing: a little-endian uint16 holding the
+// order-1 (4 bits), the memory size in MiB-1 (8 bits) and the restore
+// method (4 bits), then a PPMd variant I stream. The model takes up to
+// 256 MiB, as the header asks. size < 0 means read to the end marker.
+func newPPMd(r io.Reader, size int64) (io.ReadCloser, error) {
+	var h [2]byte
+	if _, err := io.ReadFull(r, h[:]); err != nil {
+		return nil, err
+	}
+	v := binary.LittleEndian.Uint16(h[:])
+	order := int(v&15) + 1
+	mem := (uint32(v>>4)&0xFF + 1) << 20
+	restore := int(v >> 12)
+	if restore == 2 {
+		return nil, fmt.Errorf("%w: PPMd freeze restore method", ErrUnsupported)
+	}
+	z, err := ppmd.NewReaderI(r, order, mem, restore, size)
+	if err != nil {
+		return nil, err
+	}
+	return io.NopCloser(z), nil
+}
+
+// newPPMdWriter writes ZIP's PPMd framing with 7-Zip's default settings
+// (order 8, 16 MiB, restart).
+func newPPMdWriter(out io.Writer) (io.WriteCloser, error) {
+	return &lazyWriter{newW: func() (io.WriteCloser, error) {
+		z, err := ppmd.NewWriterI(out, ppmd.WriterIOptions{})
+		if err != nil {
+			return nil, err
+		}
+		v := uint16(z.Order-1) | uint16(z.MemSize>>20-1)<<4 | uint16(z.Restore)<<12
+		if _, err := out.Write(binary.LittleEndian.AppendUint16(nil, v)); err != nil {
+			return nil, err
+		}
+		return z, nil
+	}}, nil
+}
+
 func lzmaProps(b []byte) (lzma.Props, error) {
 	d := int(b[0])
 	if d >= 9*5*5 {
@@ -106,13 +149,13 @@ func lzmaProps(b []byte) (lzma.Props, error) {
 
 var registerOnce sync.Once
 
-// RegisterDecompressors registers Deflate64, bzip2, LZMA, Zstandard and xz
+// RegisterDecompressors registers Deflate64, bzip2, LZMA, Zstandard, xz and PPMd
 // with archive/zip globally, so (*zip.File).Open handles them. LZMA
 // entries then need an end marker (bit 1 of the flags), which 7-Zip
 // writes; Open does not have that limit. Calling it again does nothing.
 func RegisterDecompressors() {
 	registerOnce.Do(func() {
-		for _, m := range []uint16{Deflate64, BZIP2, LZMA, Zstd, XZ} {
+		for _, m := range []uint16{Deflate64, BZIP2, LZMA, Zstd, XZ, PPMd} {
 			d, _ := decompressor(m, -1)
 			zip.RegisterDecompressor(m, func(r io.Reader) io.ReadCloser {
 				rc, err := d(r)
@@ -130,7 +173,7 @@ type errReader struct{ err error }
 func (e errReader) Read([]byte) (int, error) { return 0, e.err }
 func (e errReader) Close() error             { return nil }
 
-// RegisterCompressors registers bzip2, LZMA, Zstandard and xz on w, so that
+// RegisterCompressors registers bzip2, LZMA, Zstandard, xz and PPMd on w, so that
 // w.CreateHeader with those methods compresses. LZMA streams end with an
 // end marker; set bit 1 of the header's Flags (CreateHeader does).
 func RegisterCompressors(w *zip.Writer) {
@@ -146,6 +189,7 @@ func RegisterCompressors(w *zip.Writer) {
 	w.RegisterCompressor(Zstd, func(out io.Writer) (io.WriteCloser, error) {
 		return zstd.NewWriter(out, &zstd.WriterOptions{Level: 9})
 	})
+	w.RegisterCompressor(PPMd, newPPMdWriter)
 }
 
 // newLZMAWriter writes ZIP's LZMA framing. archive/zip creates the

@@ -46,7 +46,7 @@ ZIP (with ZIP64) and tar; use those. These packages cover what it lacks.
 | `compress/snappy` | Snappy block format (Parquet, LevelDB) and the `sNaPpY` framing format, both ways. |
 | `compress/lzma` | LZMA and LZMA2, both ways: raw streams (7z, ZIP), the legacy `.lzma` file format and LZMA2 chunk streams. Price-based optimal parsing at levels 4-9, like xz's normal mode: level 6 is within 0.2% of xz -6's size. |
 | `compress/xz` | The `.xz` format, both ways: CRC32/CRC64/SHA-256 checks, multiple blocks and streams, BCJ and Delta filters. `NewSeekableReader` gives random access through the index (fast for multi-block files from `xz -T`, `--block-size` or `WriterOptions.BlockSize`). |
-| `compress/ppmd` | PPMd variant H with 7-Zip's range coder (7z method 030401), both ways. Byte-identical to 7-Zip's output. |
+| `compress/ppmd` | PPMd variant H with 7-Zip's range coder (7z method 030401) and variant I rev. 1 with the carry-less range coder (ZIP method 98, restart and cut-off restore), both ways. Byte-identical to 7-Zip's output. |
 | `compress/bzip2` | bzip2 encoder (decode with the standard library's `compress/bzip2`). SA-IS block sorting, parallel blocks, same size as `bzip2 -9`. |
 | `compress/bcj` | The branch converters of xz and 7z (x86, ARM, ARM-Thumb, ARM64, PowerPC, SPARC, IA-64) and the Delta filter. |
 | `compress/deflate64` | Deflate64 decoder (ZIP method 9, written by 7-Zip and Windows for big files). |
@@ -55,7 +55,7 @@ ZIP (with ZIP64) and tar; use those. These packages cover what it lacks.
 
 | Package | What it does |
 |---|---|
-| `archive/zipx` | Extends the standard library's `archive/zip`: Deflate64, bzip2, LZMA, Zstandard and xz entries; ZipCrypto and WinZip AES decryption; bzip2/LZMA/xz compressors and AES-256 encrypted entries for writing. |
+| `archive/zipx` | Extends the standard library's `archive/zip`: Deflate64, bzip2, LZMA, Zstandard, xz and PPMd entries; ZipCrypto and WinZip AES decryption; bzip2/LZMA/Zstandard/xz/PPMd compressors and AES-256 encrypted entries for writing. |
 | `archive/sevenzip` | 7z, both ways. Reader: solid archives, encrypted files and headers (7zAES), LZMA, LZMA2, PPMd, Deflate, Deflate64, BZip2, Copy, BCJ, BCJ2, ARM64 and Delta. Writer: solid, block-solid or non-solid archives with LZMA2, LZMA, PPMd, BZip2, Deflate or Copy, a BCJ/ARM64/Delta filter, AES-256 for contents and names, Unix modes, symlinks and mtimes; `AddFS` adds a directory tree. |
 | `archive/extract` | Safe extraction of ZIP, 7z, tar, and tar or single files under gzip, bzip2, xz, Zstandard or LZ4, detected from the content. Path and symlink checks through `os.Root`, size and file-count limits. |
 
@@ -395,7 +395,7 @@ ew, _ := zipx.CreateEncrypted(zw, &zip.FileHeader{Name: "secret.txt", Method: zi
 ew.Write(secret)
 ew.Close()
 zw.Close()
-rc, _ := zipx.Open(zr.File[0], "pa55") // also Deflate64, bzip2, LZMA, zstd, xz
+rc, _ := zipx.Open(zr.File[0], "pa55") // also Deflate64, bzip2, LZMA, zstd, xz, PPMd
 
 // 7z, including solid and encrypted archives.
 r, _ := sevenzip.OpenReader("photos.7z", password)
@@ -628,16 +628,17 @@ package stops and returns an error instead.
   dynamic table. `net/ssh` is a client only and has no port forwarding.
 - `compress/deflate64` is a decoder only.
 - Brotli quality 11 output is within about 2% of the reference encoder's
-  (smaller on some inputs); quality 10 is smaller than the reference's
-  quality 10. Both are about half the reference's speed. Shared Brotli dictionaries (`dcb`) are not
+  (smaller on some inputs) at about the same speed; quality 10 is smaller
+  than the reference's quality 10 but about half as fast. Shared Brotli dictionaries (`dcb`) are not
   supported; `dcz` (zstd) is.
 - zstd level 19 output is about 1.5% larger than libzstd's. The zstd
   decoder runs at about 300 MB/s one-shot and 360-550 MB/s streaming on
   source text (libzstd about 1100 MB/s).
 - The LZMA encoder runs at about 3 MB/s at level 6 (xz -6 about 3.2 MB/s
   on the same input).
-- PPMd runs at about 10 MB/s at order 6 (7-Zip about 15 MB/s). ZIP's PPMd
-  (method 98, variant I) is not supported.
+- PPMd runs at about 10 MB/s at order 6 (7-Zip about 15 MB/s). ZIP PPMd's
+  "freeze" restore method is not supported (7-Zip does not support it
+  either), and a ZIP PPMd entry may ask for up to 256 MiB of model memory.
 - The 7z writer needs an `io.WriteSeeker`. It does not write BCJ2, and
   non-solid archives allocate a new encoder per file (about 11 MB for
   LZMA2 level 6), which is slow for many small files.
@@ -700,8 +701,8 @@ How each area was verified beyond its unit tests:
 | `compress/lz4`, `compress/snappy` | Frames from the lz4 command (levels 1-12, linked blocks, checksums, legacy) and python-snappy blocks and streams; both tools decode our output. |
 | `compress/bzip2` | The standard library and bzip2(1) decode the output; SA-IS checked against a naive rotation sort. |
 | `compress/deflate64` | 7-Zip's Deflate64 at levels 1, 5 and 9 (including distances past 32 KiB), and the standard library's DEFLATE at every level. |
-| `compress/ppmd` | 7-Zip 23 archives at orders 2-32 and 64 KiB to 16 MiB of model memory (including runs where the model restarts): the encoder's output is byte-identical to 7-Zip's. |
-| `archive/zipx`, `archive/sevenzip` | Archives from 7-Zip 23 (every 7z method and filter, BCJ2, AES with encrypted headers; ZIP Deflate64, BZip2, LZMA, ZipCrypto, AES-128/256), Python's zipfile and Info-ZIP; `7z t` accepts the ZIPs we write. 7-Zip and py7zr extract every kind of 7z the writer makes, with modes, symlinks and mtimes intact. |
+| `compress/ppmd` | 7-Zip 23 archives at orders 2-32 and 64 KiB to 16 MiB of model memory (including runs where the model restarts): the encoder's output is byte-identical to 7-Zip's. Variant I: 15 ZIP entries from 7-Zip 23 (orders 2-16, 1-128 MiB, restart and cut-off, inputs up to 5 MB so both restore paths run many times) decode, and our encoder reproduces each byte for byte. |
+| `archive/zipx`, `archive/sevenzip` | Archives from 7-Zip 23 (every 7z method and filter, BCJ2, AES with encrypted headers; ZIP Deflate64, BZip2, LZMA, PPMd, ZipCrypto, AES-128/256), Python's zipfile and Info-ZIP; `7z t` accepts the ZIPs we write. 7-Zip and py7zr extract every kind of 7z the writer makes, with modes, symlinks and mtimes intact. |
 | `hash/xxhash` | The reference library's XXH32/XXH64 digests for 219 inputs and seeds, and its XXH3/XXH128 digests for every length 0-261 and long inputs up to 1 MiB with three seeds, one-shot and streamed. |
 | `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
 | `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |

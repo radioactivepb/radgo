@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"hash/crc32"
 	"io"
 	"os"
@@ -32,7 +33,7 @@ func readAll(t *testing.T, z *zip.Reader, password string) map[string][]byte {
 	return m
 }
 
-// testdata zips come from 7-Zip (Deflate, Deflate64, BZip2, LZMA,
+// testdata zips come from 7-Zip (Deflate, Deflate64, BZip2, LZMA, PPMd,
 // ZipCrypto, AES-128 with LZMA, AES-256), Python's zipfile (bzip2, LZMA)
 // and Info-ZIP (ZipCrypto with data descriptors). Encrypted ones use the
 // password "Secret1".
@@ -115,8 +116,8 @@ func TestWriteMethodsAndAES(t *testing.T) {
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
 	RegisterCompressors(w)
-	for _, m := range []uint16{BZIP2, LZMA, XZ, zip.Deflate} {
-		fw, err := CreateHeader(w, &zip.FileHeader{Name: "plain-" + string(rune('0'+m%10)) + ".txt", Method: m})
+	for _, m := range []uint16{BZIP2, LZMA, XZ, PPMd, zip.Deflate} {
+		fw, err := CreateHeader(w, &zip.FileHeader{Name: fmt.Sprintf("plain-%d.txt", m), Method: m})
 		if err != nil {
 			t.Fatal(err)
 		}

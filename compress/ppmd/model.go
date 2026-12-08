@@ -1,5 +1,7 @@
 // Package ppmd implements PPMd variant H (PPMdH) with the range coder used
-// by 7-Zip (method 030401), as an encoder and a decoder.
+// by 7-Zip (method 030401), and PPMd variant I revision 1 (PPMdI) with the
+// carry-less range coder used by ZIP method 98 (NewReaderI, NewWriterI),
+// as encoders and decoders.
 //
 // The model is a port of 7-Zip's public-domain Ppmd7.c (Igor Pavlov,
 // based on Dmitry Shkarin's PPMd var.H). It keeps the original memory

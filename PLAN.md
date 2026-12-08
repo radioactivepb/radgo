@@ -203,9 +203,13 @@ Leftovers pass (2026-12-08, paused at Josh's request 00:17 UTC):
   zopfli queue (several insert lengths per position), all dictionary
   match lengths per position, histogram RLE optimisation before
   building codes.
-- Not started: ZIP PPMd (method 98, PPMd var.I / Ppmd8) for archive/zipx;
-  sources are ip7z/7zip C/Ppmd8.c, Ppmd8Dec.c, Ppmd8Enc.c; test with
-  `7z a -tzip -mm=PPMd`.
+- DONE: ZIP PPMd (method 98). compress/ppmd variant I (model8.go,
+  codec8.go: port of 7-Zip's Ppmd8.c/Ppmd8Dec.c/Ppmd8Enc.c) and zipx
+  read/write. Byte-identical to 7-Zip 23.01 on 15 entries (orders 2-16,
+  1-128 MiB, restart and cut-off, up to 5 MB). Minimum model memory 4 KiB:
+  at 2 KiB the cut-off restore loops forever (the order-0 context alone is
+  over 3/4 of memory), in 7-Zip's code too. Freeze restore (method 2) is
+  rejected, as 7-Zip does.
 
 Other ideas, not started:
 - Brotli shared dictionaries (dcb; no reference implementation in the

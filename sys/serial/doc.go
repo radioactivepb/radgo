@@ -49,6 +49,7 @@
 //
 // Experimental: the Linux backend is tested against pseudo-terminals,
 // which accept but do not act on baud rate, parity and modem lines. The
-// Windows and macOS backends compile and are written to their platform
-// documentation but have not yet run against real hardware.
+// Windows backend has run against real hardware (a USB RS-232 adapter
+// talking to a drive at 4800 baud, 7E1). The macOS backend compiles and
+// is written to its platform documentation but has not yet run on a Mac.
 package serial

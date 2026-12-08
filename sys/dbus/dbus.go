@@ -1,10 +1,24 @@
-// Package dbus is a minimal D-Bus client for the session bus (or any bus
-// address): enough to authenticate, call methods, emit signals, answer
-// calls, and read messages whose bodies hold strings, integers, doubles and
-// variants of those. Message bodies are built and read by hand with Msg and
-// Decoder rather than by reflection. It is meant for the small jobs desktop
-// programs need (notifications, the settings portal, accessibility) without
-// a full D-Bus library.
+// Package dbus is a small D-Bus implementation for the session and
+// system buses: authentication, method calls, signals, exported objects
+// and the full type system (see Decoder.Value for the Go types each
+// D-Bus type maps to). It is meant for the jobs desktop programs need
+// (notifications, portals, tray icons, BlueZ, UPower, accessibility)
+// without a large library.
+//
+// Most programs use a Client, which owns a connection and runs a reader
+// goroutine:
+//
+//	bus, err := dbus.SessionClient() // or dbus.SystemClient()
+//	vs, err := bus.Call(ctx, dest, path, iface, "Method", "su", "arg", uint32(1))
+//	stop, err := bus.Subscribe(ctx, dbus.Match{Sender: dest, Member: "Changed"}, handler)
+//	bus.Export("/my/object", "my.Interface", &dbus.Interface{...})
+//
+// Errors from the other side come back as *CallError; NoService reports
+// whether the service or method is missing. Conn is the lower layer: one
+// connection whose messages the caller reads itself with Read, building
+// bodies by hand with Msg and reading them with Decoder.
+//
+// Unix file descriptor passing is not supported.
 package dbus
 
 import (
@@ -305,9 +319,13 @@ const (
 	Signal       = 4
 )
 
+// FlagNoReply marks a method call whose caller wants no reply.
+const FlagNoReply = 1
+
 // Message is a message read from the bus.
 type Message struct {
 	Type                     byte
+	Flags                    byte // FlagNoReply and others
 	Serial, ReplySerial      uint32
 	Path, Iface, Member, Sig string
 	Sender                   string
@@ -342,7 +360,7 @@ func (c *Conn) Read() (*Message, error) {
 	if _, err := io.ReadFull(c.r, rest); err != nil {
 		return nil, err
 	}
-	m := &Message{Type: fixed[1], Serial: bo.Uint32(fixed[8:]), bigEndian: fixed[0] == 'B'}
+	m := &Message{Type: fixed[1], Flags: fixed[2], Serial: bo.Uint32(fixed[8:]), bigEndian: fixed[0] == 'B'}
 	// The fields: an array of (byte code, variant value), with offsets
 	// counted from the message start (16 bytes before them).
 	d := &Decoder{b: append(fixed[:], rest[:fieldsLen]...), pos: 16, bo: bo}

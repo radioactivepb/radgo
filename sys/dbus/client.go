@@ -1,0 +1,862 @@
+package dbus
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+)
+
+// SystemBusAddress returns where the system bus listens.
+func SystemBusAddress() (network, addr string, err error) {
+	a := os.Getenv("DBUS_SYSTEM_BUS_ADDRESS")
+	if a == "" {
+		return "unix", "/var/run/dbus/system_bus_socket", nil
+	}
+	return ParseAddress(a)
+}
+
+// DialSystem connects to the system bus and says Hello.
+func DialSystem() (*Conn, error) {
+	network, addr, err := SystemBusAddress()
+	if err != nil {
+		return nil, err
+	}
+	return DialAddr(network, addr)
+}
+
+// ReplyErrorMessage answers the method call m with the error name and a
+// human-readable message.
+func (c *Conn) ReplyErrorMessage(m *Message, name, msg string) error {
+	_, err := c.send(Error, 1, func(field func(byte, string, any)) {
+		field(4, "s", name)
+		field(5, "u", m.Serial)
+		if m.Sender != "" {
+			field(6, "s", m.Sender)
+		}
+	}, "s", func(b *Msg) { b.Str(msg) })
+	return err
+}
+
+// Errors returned by Client.
+var (
+	// ErrClosed is returned by calls on a closed or failed Client.
+	ErrClosed = errors.New("d-bus: connection closed")
+)
+
+// Standard error names.
+const (
+	ErrNameUnknownMethod    = "org.freedesktop.DBus.Error.UnknownMethod"
+	ErrNameUnknownObject    = "org.freedesktop.DBus.Error.UnknownObject"
+	ErrNameUnknownInterface = "org.freedesktop.DBus.Error.UnknownInterface"
+	ErrNameUnknownProperty  = "org.freedesktop.DBus.Error.UnknownProperty"
+	ErrNameInvalidArgs      = "org.freedesktop.DBus.Error.InvalidArgs"
+	ErrNamePropertyReadOnly = "org.freedesktop.DBus.Error.PropertyReadOnly"
+	ErrNameFailed           = "org.freedesktop.DBus.Error.Failed"
+	ErrNameServiceUnknown   = "org.freedesktop.DBus.Error.ServiceUnknown"
+	ErrNameNameHasNoOwner   = "org.freedesktop.DBus.Error.NameHasNoOwner"
+)
+
+// CallError is an error reply to a method call, or an error a method
+// handler returns to send a named error.
+type CallError struct{ Name, Message string }
+
+func (e *CallError) Error() string {
+	if e.Message == "" {
+		return "d-bus: " + e.Name
+	}
+	return "d-bus: " + e.Name + ": " + e.Message
+}
+
+// NoService reports whether err says the destination doesn't exist or
+// doesn't implement what was called: no owner for the name, no such
+// object, interface or method.
+func NoService(err error) bool {
+	var ce *CallError
+	if !errors.As(err, &ce) {
+		return false
+	}
+	switch ce.Name {
+	case ErrNameServiceUnknown, ErrNameNameHasNoOwner, ErrNameUnknownMethod,
+		ErrNameUnknownObject, ErrNameUnknownInterface:
+		return true
+	}
+	return false
+}
+
+// Match selects signals for Client.Subscribe. Empty fields match
+// anything. Sender may be a unique or well-known name; the Client
+// follows the well-known name's owner.
+type Match struct {
+	Sender, Path, PathNamespace, Iface, Member string
+	// Arg0 matches the first argument when it is a string.
+	Arg0 string
+}
+
+func (m Match) rule() string {
+	var parts []string
+	add := func(k, v string) {
+		if v != "" {
+			parts = append(parts, k+"='"+strings.ReplaceAll(v, "'", `'\''`)+"'")
+		}
+	}
+	parts = append(parts, "type='signal'")
+	add("sender", m.Sender)
+	add("path", m.Path)
+	add("path_namespace", m.PathNamespace)
+	add("interface", m.Iface)
+	add("member", m.Member)
+	add("arg0", m.Arg0)
+	return strings.Join(parts, ",")
+}
+
+// Method handles a call of an exported method. It gets the call's
+// arguments (decoded with the call's own signature) and returns its
+// results, which must match the method's Out signature. An error that is
+// a *CallError is sent with its name; any other error becomes
+// org.freedesktop.DBus.Error.Failed.
+type Method struct {
+	In, Out string // signatures, for introspection and argument checks
+	Call    func(m *Message, args []any) ([]any, error)
+}
+
+// Prop is an exported property. Get is required; Set nil makes the
+// property read-only.
+type Prop struct {
+	Sig string
+	Get func() any
+	Set func(v any) error
+}
+
+// Interface is an exported D-Bus interface.
+type Interface struct {
+	Methods map[string]Method
+	Props   map[string]Prop
+	// Signals maps signal names to their signatures, for introspection.
+	Signals map[string]string
+}
+
+// Client is a D-Bus connection with a reader goroutine that matches
+// replies to calls, delivers signals to subscribers and serves calls on
+// exported objects. It serves calls from any number of goroutines.
+// Signal and method handlers run one at a time, in order, on a goroutine
+// of their own, and may make calls.
+type Client struct {
+	conn *Conn
+
+	mu      sync.Mutex
+	replies map[uint32]chan *Message
+	subs    map[int]*subscription
+	nextSub int
+	objects map[string]map[string]*Interface // path -> interface name -> interface
+	owners  map[string]string                // well-known name -> unique owner, for followed names
+	follow  map[string]int                   // well-known name -> subscriptions using it
+	err     error
+
+	qmu    sync.Mutex
+	qcond  *sync.Cond
+	queue  []func()
+	qdone  bool
+	done   chan struct{}
+	closed chan struct{}
+	once   sync.Once
+}
+
+type subscription struct {
+	m    Match
+	f    func(*Message)
+	rule string
+}
+
+// SessionClient connects to the session bus.
+func SessionClient() (*Client, error) {
+	c, err := Dial()
+	if err != nil {
+		return nil, err
+	}
+	return NewClient(c), nil
+}
+
+// SystemClient connects to the system bus.
+func SystemClient() (*Client, error) {
+	c, err := DialSystem()
+	if err != nil {
+		return nil, err
+	}
+	return NewClient(c), nil
+}
+
+// NewClient takes over conn: from now on only the Client reads it.
+func NewClient(conn *Conn) *Client {
+	c := &Client{
+		conn:    conn,
+		replies: map[uint32]chan *Message{},
+		subs:    map[int]*subscription{},
+		objects: map[string]map[string]*Interface{},
+		owners:  map[string]string{},
+		follow:  map[string]int{},
+		done:    make(chan struct{}),
+		closed:  make(chan struct{}),
+	}
+	c.qcond = sync.NewCond(&c.qmu)
+	go c.read()
+	go c.dispatch()
+	return c
+}
+
+// Name returns the connection's unique bus name.
+func (c *Client) Name() string { return c.conn.Name }
+
+// Conn returns the underlying connection, for sending with Msg-built
+// bodies. Do not read from it.
+func (c *Client) Conn() *Conn { return c.conn }
+
+// Done is closed when the connection ends.
+func (c *Client) Done() <-chan struct{} { return c.done }
+
+// Close closes the connection; calls in progress return ErrClosed.
+func (c *Client) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	c.conn.Close()
+	<-c.done
+	return nil
+}
+
+func (c *Client) read() {
+	defer close(c.done)
+	for {
+		m, err := c.conn.Read()
+		if err != nil {
+			c.mu.Lock()
+			c.err = ErrClosed
+			for s, ch := range c.replies {
+				close(ch)
+				delete(c.replies, s)
+			}
+			c.mu.Unlock()
+			return
+		}
+		switch m.Type {
+		case MethodReturn, Error:
+			c.mu.Lock()
+			ch := c.replies[m.ReplySerial]
+			delete(c.replies, m.ReplySerial)
+			c.mu.Unlock()
+			if ch != nil {
+				ch <- m
+			}
+		case Signal:
+			c.signal(m)
+		case MethodCall:
+			c.enqueue(func() { c.serve(m) })
+		}
+	}
+}
+
+// enqueue hands f to the dispatch goroutine. The queue is unbounded so
+// the reader never waits for a handler (which may itself be waiting for
+// a reply the reader must deliver).
+func (c *Client) enqueue(f func()) {
+	c.qmu.Lock()
+	c.queue = append(c.queue, f)
+	c.qmu.Unlock()
+	c.qcond.Signal()
+}
+
+func (c *Client) dispatch() {
+	go func() {
+		<-c.done
+		c.qmu.Lock()
+		c.qdone = true
+		c.qmu.Unlock()
+		c.qcond.Signal()
+	}()
+	for {
+		c.qmu.Lock()
+		for len(c.queue) == 0 && !c.qdone {
+			c.qcond.Wait()
+		}
+		if len(c.queue) == 0 {
+			c.qmu.Unlock()
+			return
+		}
+		f := c.queue[0]
+		c.queue[0] = nil
+		c.queue = c.queue[1:]
+		c.qmu.Unlock()
+		f()
+	}
+}
+
+func (c *Client) signal(m *Message) {
+	// Track owners of followed names first, so a NameOwnerChanged that
+	// hands a name to a new owner applies before that owner's signals.
+	if m.Iface == "org.freedesktop.DBus" && m.Member == "NameOwnerChanged" && m.Sender == "org.freedesktop.DBus" {
+		if vs, err := m.Values(); err == nil && len(vs) == 3 {
+			name, _ := vs[0].(string)
+			owner, _ := vs[2].(string)
+			c.mu.Lock()
+			if _, ok := c.follow[name]; ok {
+				c.owners[name] = owner
+			}
+			c.mu.Unlock()
+		}
+	}
+	var arg0 string
+	var haveArg0 bool
+	c.mu.Lock()
+	var fs []func(*Message)
+	ids := make([]int, 0, len(c.subs))
+	for id := range c.subs {
+		ids = append(ids, id)
+	}
+	sort.Ints(ids)
+	for _, id := range ids {
+		s := c.subs[id]
+		if !c.matches(s.m, m) {
+			continue
+		}
+		if s.m.Arg0 != "" {
+			if !haveArg0 {
+				haveArg0 = true
+				if strings.HasPrefix(m.Sig, "s") || strings.HasPrefix(m.Sig, "o") {
+					arg0 = m.Decoder().Str()
+				}
+			}
+			if arg0 != s.m.Arg0 {
+				continue
+			}
+		}
+		fs = append(fs, s.f)
+	}
+	c.mu.Unlock()
+	if len(fs) > 0 {
+		c.enqueue(func() {
+			for _, f := range fs {
+				f(m)
+			}
+		})
+	}
+}
+
+// matches checks m against s; c.mu is held.
+func (c *Client) matches(s Match, m *Message) bool {
+	if s.Sender != "" && s.Sender != m.Sender {
+		if strings.HasPrefix(s.Sender, ":") || c.owners[s.Sender] != m.Sender {
+			return false
+		}
+	}
+	if s.Path != "" && s.Path != m.Path {
+		return false
+	}
+	if s.PathNamespace != "" && s.PathNamespace != "/" && m.Path != s.PathNamespace && !strings.HasPrefix(m.Path, s.PathNamespace+"/") {
+		return false
+	}
+	if s.Iface != "" && s.Iface != m.Iface {
+		return false
+	}
+	if s.Member != "" && s.Member != m.Member {
+		return false
+	}
+	return true
+}
+
+// Subscribe asks the bus for signals matching m and calls f for each,
+// on the handler goroutine. The returned function cancels the
+// subscription.
+func (c *Client) Subscribe(ctx context.Context, m Match, f func(*Message)) (cancel func(), err error) {
+	s := &subscription{m: m, f: f, rule: m.rule()}
+	wellKnown := m.Sender != "" && !strings.HasPrefix(m.Sender, ":") && m.Sender != "org.freedesktop.DBus"
+	if wellKnown {
+		c.mu.Lock()
+		c.follow[m.Sender]++
+		first := c.follow[m.Sender] == 1
+		c.mu.Unlock()
+		if first {
+			if err := c.addMatch(ctx, Match{Sender: "org.freedesktop.DBus", Iface: "org.freedesktop.DBus", Member: "NameOwnerChanged", Arg0: m.Sender}.rule()); err != nil {
+				c.unfollow(m.Sender)
+				return nil, err
+			}
+			if vs, err := c.Call(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner", "s", m.Sender); err == nil && len(vs) == 1 {
+				owner, _ := vs[0].(string)
+				c.mu.Lock()
+				if c.owners[m.Sender] == "" {
+					c.owners[m.Sender] = owner
+				}
+				c.mu.Unlock()
+			}
+		}
+	}
+	if err := c.addMatch(ctx, s.rule); err != nil {
+		if wellKnown {
+			c.unfollow(m.Sender)
+		}
+		return nil, err
+	}
+	c.mu.Lock()
+	id := c.nextSub
+	c.nextSub++
+	c.subs[id] = s
+	c.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			c.mu.Lock()
+			delete(c.subs, id)
+			c.mu.Unlock()
+			c.conn.CallValues("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RemoveMatch", "s", true, s.rule)
+			if wellKnown {
+				c.unfollow(m.Sender)
+			}
+		})
+	}, nil
+}
+
+func (c *Client) unfollow(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.follow[name]--
+	if c.follow[name] <= 0 {
+		delete(c.follow, name)
+		delete(c.owners, name)
+		c.conn.CallValues("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RemoveMatch", "s", true,
+			Match{Sender: "org.freedesktop.DBus", Iface: "org.freedesktop.DBus", Member: "NameOwnerChanged", Arg0: name}.rule())
+	}
+}
+
+func (c *Client) addMatch(ctx context.Context, rule string) error {
+	_, err := c.Call(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", rule)
+	return err
+}
+
+// Call calls a method and waits for its reply's values. An error reply
+// is returned as a *CallError.
+func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error) {
+	body, err := encodeBody(sig, args)
+	if err != nil {
+		return nil, err
+	}
+	ch := make(chan *Message, 1)
+	c.mu.Lock()
+	if c.err != nil {
+		c.mu.Unlock()
+		return nil, c.err
+	}
+	// Register under the lock across the send, so the reply can't
+	// arrive before its channel exists.
+	serial, err := c.conn.Call(dest, path, iface, member, sig, body, false)
+	if err != nil {
+		c.mu.Unlock()
+		return nil, err
+	}
+	c.replies[serial] = ch
+	c.mu.Unlock()
+	select {
+	case m, ok := <-ch:
+		if !ok {
+			return nil, ErrClosed
+		}
+		if m.Type == Error {
+			e := &CallError{Name: m.ErrorName}
+			if strings.HasPrefix(m.Sig, "s") {
+				e.Message = m.Decoder().Str()
+			}
+			return nil, e
+		}
+		return m.Values()
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.replies, serial)
+		c.mu.Unlock()
+		return nil, ctx.Err()
+	}
+}
+
+// CallNoReply sends a method call that wants no reply.
+func (c *Client) CallNoReply(dest, path, iface, member, sig string, args ...any) error {
+	_, err := c.conn.CallValues(dest, path, iface, member, sig, true, args...)
+	return err
+}
+
+// Emit sends a signal.
+func (c *Client) Emit(path, iface, member, sig string, args ...any) error {
+	return c.conn.EmitValues(path, iface, member, sig, args...)
+}
+
+// GetProperty reads a property through org.freedesktop.DBus.Properties.
+func (c *Client) GetProperty(ctx context.Context, dest, path, iface, prop string) (any, error) {
+	vs, err := c.Call(ctx, dest, path, "org.freedesktop.DBus.Properties", "Get", "ss", iface, prop)
+	if err != nil {
+		return nil, err
+	}
+	if len(vs) != 1 {
+		return nil, errors.New("d-bus: bad Get reply")
+	}
+	return vs[0], nil
+}
+
+// GetAllProperties reads all of an interface's properties.
+func (c *Client) GetAllProperties(ctx context.Context, dest, path, iface string) (map[string]any, error) {
+	vs, err := c.Call(ctx, dest, path, "org.freedesktop.DBus.Properties", "GetAll", "s", iface)
+	if err != nil {
+		return nil, err
+	}
+	if len(vs) != 1 {
+		return nil, errors.New("d-bus: bad GetAll reply")
+	}
+	m, _ := vs[0].(map[string]any)
+	return m, nil
+}
+
+// SetProperty writes a property. v is sent as a variant: wrap it in a
+// Variant when its Go type doesn't imply the property's D-Bus type.
+func (c *Client) SetProperty(ctx context.Context, dest, path, iface, prop string, v any) error {
+	_, err := c.Call(ctx, dest, path, "org.freedesktop.DBus.Properties", "Set", "ssv", iface, prop, v)
+	return err
+}
+
+// RequestName flags and replies.
+const (
+	NameFlagAllowReplacement = 1
+	NameFlagReplaceExisting  = 2
+	NameFlagDoNotQueue       = 4
+
+	NameReplyPrimaryOwner = 1
+	NameReplyInQueue      = 2
+	NameReplyExists       = 3
+	NameReplyAlreadyOwner = 4
+)
+
+// RequestName asks the bus for a well-known name and returns the bus's
+// answer (NameReply...).
+func (c *Client) RequestName(ctx context.Context, name string, flags uint32) (uint32, error) {
+	vs, err := c.Call(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", name, flags)
+	if err != nil {
+		return 0, err
+	}
+	r, _ := vs[0].(uint32)
+	return r, nil
+}
+
+// ReleaseName gives up a well-known name.
+func (c *Client) ReleaseName(ctx context.Context, name string) error {
+	_, err := c.Call(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ReleaseName", "s", name)
+	return err
+}
+
+// NameHasOwner reports whether a name has an owner on the bus.
+func (c *Client) NameHasOwner(ctx context.Context, name string) (bool, error) {
+	vs, err := c.Call(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", "s", name)
+	if err != nil {
+		return false, err
+	}
+	b, _ := vs[0].(bool)
+	return b, nil
+}
+
+// Export serves iface under the interface name at path. Exporting nil
+// removes it. Every exported path also answers
+// org.freedesktop.DBus.Properties, Introspectable and Peer, and
+// introspecting a parent path lists its exported children.
+func (c *Client) Export(path, name string, iface *Interface) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if iface == nil {
+		delete(c.objects[path], name)
+		if len(c.objects[path]) == 0 {
+			delete(c.objects, path)
+		}
+		return
+	}
+	if c.objects[path] == nil {
+		c.objects[path] = map[string]*Interface{}
+	}
+	c.objects[path][name] = iface
+}
+
+// EmitPropertiesChanged sends org.freedesktop.DBus.Properties
+// PropertiesChanged for the exported interface at path.
+func (c *Client) EmitPropertiesChanged(path, iface string, changed map[string]any, invalidated []string) error {
+	c.mu.Lock()
+	in := c.objects[path][iface]
+	c.mu.Unlock()
+	vals := map[string]any{}
+	for k, v := range changed {
+		if in != nil {
+			if p, ok := in.Props[k]; ok {
+				v = Variant{p.Sig, v}
+			}
+		}
+		vals[k] = v
+	}
+	if invalidated == nil {
+		invalidated = []string{}
+	}
+	return c.Emit(path, "org.freedesktop.DBus.Properties", "PropertiesChanged", "sa{sv}as", iface, vals, invalidated)
+}
+
+// serve answers a method call on an exported object.
+func (c *Client) serve(m *Message) {
+	c.mu.Lock()
+	ifaces := c.objects[m.Path]
+	var in *Interface
+	if ifaces != nil {
+		in = ifaces[m.Iface]
+	}
+	children := c.childrenOf(m.Path)
+	c.mu.Unlock()
+
+	fail := func(name, msg string) {
+		if m.Flags&FlagNoReply == 0 {
+			c.conn.ReplyErrorMessage(m, name, msg)
+		}
+	}
+	args, err := m.Values()
+	if err != nil {
+		fail(ErrNameInvalidArgs, err.Error())
+		return
+	}
+	switch m.Iface {
+	case "org.freedesktop.DBus.Peer":
+		switch m.Member {
+		case "Ping":
+			c.conn.ReplyValues(m, "")
+		case "GetMachineId":
+			id, _ := os.ReadFile("/etc/machine-id")
+			c.conn.ReplyValues(m, "s", strings.TrimSpace(string(id)))
+		default:
+			fail(ErrNameUnknownMethod, m.Member)
+		}
+		return
+	case "org.freedesktop.DBus.Introspectable":
+		if m.Member != "Introspect" {
+			fail(ErrNameUnknownMethod, m.Member)
+			return
+		}
+		if ifaces == nil && len(children) == 0 {
+			fail(ErrNameUnknownObject, m.Path)
+			return
+		}
+		c.conn.ReplyValues(m, "s", introspect(ifaces, children))
+		return
+	case "org.freedesktop.DBus.Properties":
+		if ifaces == nil {
+			fail(ErrNameUnknownObject, m.Path)
+			return
+		}
+		c.serveProps(m, ifaces, args)
+		return
+	}
+	if ifaces == nil {
+		fail(ErrNameUnknownObject, m.Path)
+		return
+	}
+	if in == nil && m.Iface == "" {
+		// No interface given: any interface with the method will do.
+		names := make([]string, 0, len(ifaces))
+		for n := range ifaces {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			if _, ok := ifaces[n].Methods[m.Member]; ok {
+				in = ifaces[n]
+				break
+			}
+		}
+	}
+	if in == nil {
+		fail(ErrNameUnknownInterface, m.Iface)
+		return
+	}
+	meth, ok := in.Methods[m.Member]
+	if !ok {
+		fail(ErrNameUnknownMethod, m.Member)
+		return
+	}
+	if meth.In != m.Sig {
+		fail(ErrNameInvalidArgs, fmt.Sprintf("%s takes %q, got %q", m.Member, meth.In, m.Sig))
+		return
+	}
+	out, err := meth.Call(m, args)
+	if err != nil {
+		var ce *CallError
+		if errors.As(err, &ce) {
+			fail(ce.Name, ce.Message)
+		} else {
+			fail(ErrNameFailed, err.Error())
+		}
+		return
+	}
+	if m.Flags&FlagNoReply != 0 {
+		return
+	}
+	if err := c.conn.ReplyValues(m, meth.Out, out...); err != nil {
+		fail(ErrNameFailed, err.Error())
+	}
+}
+
+func (c *Client) serveProps(m *Message, ifaces map[string]*Interface, args []any) {
+	fail := func(name, msg string) { c.conn.ReplyErrorMessage(m, name, msg) }
+	name := ""
+	if len(args) > 0 {
+		name, _ = args[0].(string)
+	}
+	in := ifaces[name]
+	if in == nil {
+		fail(ErrNameUnknownInterface, name)
+		return
+	}
+	switch m.Member {
+	case "Get":
+		if m.Sig != "ss" {
+			fail(ErrNameInvalidArgs, m.Sig)
+			return
+		}
+		pn, _ := args[1].(string)
+		p, ok := in.Props[pn]
+		if !ok {
+			fail(ErrNameUnknownProperty, pn)
+			return
+		}
+		if err := c.conn.ReplyValues(m, "v", Variant{p.Sig, p.Get()}); err != nil {
+			fail(ErrNameFailed, err.Error())
+		}
+	case "GetAll":
+		if m.Sig != "s" {
+			fail(ErrNameInvalidArgs, m.Sig)
+			return
+		}
+		all := map[string]any{}
+		for pn, p := range in.Props {
+			all[pn] = Variant{p.Sig, p.Get()}
+		}
+		if err := c.conn.ReplyValues(m, "a{sv}", all); err != nil {
+			fail(ErrNameFailed, err.Error())
+		}
+	case "Set":
+		if m.Sig != "ssv" {
+			fail(ErrNameInvalidArgs, m.Sig)
+			return
+		}
+		pn, _ := args[1].(string)
+		p, ok := in.Props[pn]
+		if !ok {
+			fail(ErrNameUnknownProperty, pn)
+			return
+		}
+		if p.Set == nil {
+			fail(ErrNamePropertyReadOnly, pn)
+			return
+		}
+		if err := p.Set(args[2]); err != nil {
+			var ce *CallError
+			if errors.As(err, &ce) {
+				fail(ce.Name, ce.Message)
+			} else {
+				fail(ErrNameInvalidArgs, err.Error())
+			}
+			return
+		}
+		c.conn.ReplyValues(m, "")
+	default:
+		fail(ErrNameUnknownMethod, m.Member)
+	}
+}
+
+// childrenOf lists the next path element of exported paths below path;
+// c.mu is held.
+func (c *Client) childrenOf(path string) []string {
+	prefix := path + "/"
+	if path == "/" {
+		prefix = "/"
+	}
+	seen := map[string]bool{}
+	for p := range c.objects {
+		if p != path && strings.HasPrefix(p, prefix) {
+			rest := p[len(prefix):]
+			if i := strings.IndexByte(rest, '/'); i >= 0 {
+				rest = rest[:i]
+			}
+			seen[rest] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for s := range seen {
+		out = append(out, s)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func introspect(ifaces map[string]*Interface, children []string) string {
+	var b strings.Builder
+	b.WriteString(`<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">` + "\n<node>\n")
+	if ifaces != nil {
+		b.WriteString(`  <interface name="org.freedesktop.DBus.Introspectable"><method name="Introspect"><arg name="xml" type="s" direction="out"/></method></interface>` + "\n")
+		b.WriteString(`  <interface name="org.freedesktop.DBus.Peer"><method name="Ping"/><method name="GetMachineId"><arg name="id" type="s" direction="out"/></method></interface>` + "\n")
+		b.WriteString(`  <interface name="org.freedesktop.DBus.Properties">` +
+			`<method name="Get"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="out"/></method>` +
+			`<method name="GetAll"><arg type="s" direction="in"/><arg type="a{sv}" direction="out"/></method>` +
+			`<method name="Set"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="in"/></method>` +
+			`<signal name="PropertiesChanged"><arg type="s"/><arg type="a{sv}"/><arg type="as"/></signal></interface>` + "\n")
+		names := make([]string, 0, len(ifaces))
+		for n := range ifaces {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			in := ifaces[n]
+			fmt.Fprintf(&b, "  <interface name=%q>\n", n)
+			for _, mn := range sortedKeys(in.Methods) {
+				meth := in.Methods[mn]
+				fmt.Fprintf(&b, "    <method name=%q>", mn)
+				writeArgs(&b, meth.In, "in")
+				writeArgs(&b, meth.Out, "out")
+				b.WriteString("</method>\n")
+			}
+			for _, sn := range sortedKeys(in.Signals) {
+				fmt.Fprintf(&b, "    <signal name=%q>", sn)
+				writeArgs(&b, in.Signals[sn], "")
+				b.WriteString("</signal>\n")
+			}
+			for _, pn := range sortedKeys(in.Props) {
+				p := in.Props[pn]
+				access := "read"
+				if p.Set != nil {
+					access = "readwrite"
+				}
+				fmt.Fprintf(&b, "    <property name=%q type=%q access=%q/>\n", pn, p.Sig, access)
+			}
+			b.WriteString("  </interface>\n")
+		}
+	}
+	for _, ch := range children {
+		fmt.Fprintf(&b, "  <node name=%q/>\n", ch)
+	}
+	b.WriteString("</node>\n")
+	return b.String()
+}
+
+func writeArgs(b *strings.Builder, sig, dir string) {
+	types, _ := splitSig(sig)
+	for _, t := range types {
+		if dir != "" {
+			fmt.Fprintf(b, "<arg type=%q direction=%q/>", t, dir)
+		} else {
+			fmt.Fprintf(b, "<arg type=%q/>", t)
+		}
+	}
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

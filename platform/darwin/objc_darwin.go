@@ -141,7 +141,7 @@ func Sel(name string) SEL {
 
 // addArgs appends message arguments to f following the C calling
 // convention for each type. Supported: ID, SEL, uintptr, int, int32,
-// uint32, uint64, bool, float64, unsafe.Pointer, Point, Size, Rect.
+// uint32, int64, uint64, bool, float64, unsafe.Pointer, Point, Size, Rect.
 func addArgs(f *ffi.Frame, args []any) {
 	for _, a := range args {
 		switch v := a.(type) {
@@ -156,6 +156,8 @@ func addArgs(f *ffi.Frame, args []any) {
 		case int32:
 			f.Int(uintptr(uint32(v)))
 		case uint32:
+			f.Int(uintptr(v))
+		case int64:
 			f.Int(uintptr(v))
 		case uint64:
 			f.Int(uintptr(v))

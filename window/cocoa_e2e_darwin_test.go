@@ -1,0 +1,342 @@
+//go:build darwin
+
+package window
+
+import (
+	"os"
+	"runtime"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/sys/ffi"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/platform/darwin"
+)
+
+// The macOS end-to-end tests open real windows. They need a logged-in
+// session and take keyboard focus for a moment, so they only run with
+// RADUI_E2E=1. Input is synthesized with posted NSEvents, so nothing the
+// user types is involved.
+
+func needE2E(t *testing.T) {
+	t.Helper()
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+}
+
+// pump runs the loop for d and returns the events it saw.
+func pump(a *App, d time.Duration) []Event {
+	var out []Event
+	end := time.Now().Add(d)
+	for time.Now().Before(end) {
+		for ev := range a.PollTimeout(10 * time.Millisecond) {
+			out = append(out, ev)
+		}
+	}
+	return out
+}
+
+func find[T Event](evs []Event) (T, bool) {
+	for _, e := range evs {
+		if v, ok := e.(T); ok {
+			return v, true
+		}
+	}
+	var zero T
+	return zero, false
+}
+
+func findAll[T Event](evs []Event) []T {
+	var out []T
+	for _, e := range evs {
+		if v, ok := e.(T); ok {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func post(ev darwin.ID) {
+	darwin.Class("NSApplication").Send("sharedApplication").Send("postEvent:atStart:", ev, false)
+}
+
+// postKey posts a key press or release to window number win. The last two
+// arguments of keyEventWithType:... (BOOL isARepeat, unsigned short
+// keyCode) fall past the eight integer registers on arm64, where Apple's
+// ABI packs them into one stack slot; on amd64 they still fit registers.
+func postKey(win int, down bool, code uint16, flags uint64, chars string) {
+	typ := uint64(evKeyUp)
+	if down {
+		typ = evKeyDown
+	}
+	f := new(ffi.Frame)
+	f.Int(uintptr(darwin.Class("NSEvent"))).
+		Int(uintptr(darwin.Sel("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:"))).
+		Int(uintptr(typ)).Float(0).Float(0).Int(uintptr(flags)).Float(0).Int(uintptr(win)).Int(0).
+		Int(uintptr(darwin.String(chars))).Int(uintptr(darwin.String(chars)))
+	if isArm64 {
+		f.Stack(uintptr(code) << 16) // isARepeat=NO at byte 0, keyCode at byte 2
+	} else {
+		f.Int(0).Int(uintptr(code))
+	}
+	if err := f.Call(darwin.Func("objc_msgSend")); err != nil {
+		panic(err)
+	}
+	post(darwin.ID(f.R0))
+}
+
+// postMouse posts a mouse event at x, y in window coordinates (y up).
+func postMouse(win int, typ uint64, x, y float64) {
+	ev := darwin.Class("NSEvent").Send("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
+		typ, darwin.Point{X: x, Y: y}, uint64(0), 0.0, win, darwin.ID(0), 0, 1, 1.0)
+	post(ev)
+}
+
+func TestCocoaWindowE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		w, err := a.NewWindow(Options{Title: "radui e2e", Width: 320, Height: 240})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		cw := w.be.(*cocoaWindow)
+		evs := pump(a, 300*time.Millisecond)
+		r, ok := find[ResizeEvent](evs)
+		if !ok || r.Width != 320 || r.Height != 240 {
+			t.Errorf("first resize = %+v, %v", r, ok)
+		}
+		if w.Scale() <= 0 {
+			t.Errorf("scale %v", w.Scale())
+		}
+		fw, fh := w.FramebufferSize()
+		if fw != int(320*w.Scale()+0.5) || fh != int(240*w.Scale()+0.5) {
+			t.Errorf("framebuffer %dx%d at scale %v", fw, fh, w.Scale())
+		}
+
+		// A presented frame becomes the layer's contents, and the
+		// IOSurface holds what was drawn.
+		w.Framebuffer().Clear(gfx.RGBA(10, 200, 30, 255))
+		if err := w.Present(); err != nil {
+			t.Error(err)
+		}
+		if got := darwin.ID(cw.layer.Send("contents")); got != darwin.ID(cw.shown.Ref) {
+			t.Errorf("layer contents %#x, want surface %#x", got, cw.shown.Ref)
+		}
+		pix, err := cw.shown.Lock()
+		if err == nil {
+			t.Logf("first pixel bytes % x", pix[:4])
+			cw.shown.Unlock()
+		}
+		evs = pump(a, 300*time.Millisecond)
+		if !w.Focused() {
+			t.Log("window did not become key (another app kept focus); keyboard checks skipped")
+		}
+		num := int(cw.win.SendUint("windowNumber"))
+
+		// Keyboard: 'a' (key code 0) types "a".
+		if w.Focused() {
+			postKey(num, true, 0, 0, "a")
+			postKey(num, false, 0, 0, "a")
+			evs = pump(a, 200*time.Millisecond)
+			keys := findAll[KeyEvent](evs)
+			if len(keys) != 2 || keys[0].Key != KeyA || !keys[0].Pressed || keys[1].Pressed {
+				t.Errorf("key events %+v", keys)
+			}
+			if te, ok := find[TextEvent](evs); !ok || te.Text != "a" {
+				t.Errorf("text event %+v, %v", te, ok)
+			}
+			// Shift+2 types "@" on a US layout; the layout decides, so only log.
+			postKey(num, true, 0x13, darwin.FlagShift, "@")
+			postKey(num, false, 0x13, darwin.FlagShift, "@")
+			te, _ := find[TextEvent](pump(a, 200*time.Millisecond))
+			t.Logf("shift+2 typed %q", te.Text)
+			// Command-W goes through the Window menu and closes.
+			postKey(num, true, 0x0D, darwin.FlagCommand, "w")
+			postKey(num, false, 0x0D, darwin.FlagCommand, "w")
+			if c, ok := find[CloseEvent](pump(a, 200*time.Millisecond)); !ok || c.Window != w {
+				t.Errorf("Command-W: close event %v", ok)
+			}
+		}
+
+		// Mouse: a click at (50, 40) from the top left.
+		postMouse(num, evMouseMoved, 50, 200)
+		postMouse(num, evLeftDown, 50, 200)
+		postMouse(num, evLeftUp, 50, 200)
+		evs = pump(a, 200*time.Millisecond)
+		btns := findAll[ButtonEvent](evs)
+		if len(btns) != 2 || btns[0].Button != ButtonLeft || !btns[0].Pressed || btns[0].X != 50 || btns[0].Y != 40 || btns[1].Pressed {
+			t.Errorf("button events %+v", btns)
+		}
+		if p, ok := find[PointerEvent](evs); !ok || p.X != 50 || p.Y != 40 {
+			t.Errorf("pointer event %+v, %v", p, ok)
+		}
+
+		// The close button reports a CloseEvent instead of closing.
+		cw.closeBtn.Send("performClick:", darwin.ID(0))
+		if c, ok := find[CloseEvent](pump(a, 200*time.Millisecond)); !ok || c.Window != w {
+			t.Errorf("close button: close event %v", ok)
+		}
+		if !cw.win.SendBool("isVisible") {
+			t.Error("window hid itself on the close button")
+		}
+
+		// Title, state and resize from the app.
+		w.SetTitle("renamed")
+		if got := cw.win.Send("title").GoString(); got != "renamed" {
+			t.Errorf("title %q", got)
+		}
+		cw.win.Send("setContentSize:", darwin.Size{W: 400, H: 300})
+		if r, ok := find[ResizeEvent](pump(a, 200*time.Millisecond)); !ok || r.Width != 400 || r.Height != 300 {
+			t.Errorf("resize after setContentSize: %+v, %v", r, ok)
+		}
+		w.Close()
+		pump(a, 100*time.Millisecond)
+	})
+}
+
+func TestCocoaClipboardE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+		// Save every item and type on the clipboard as raw data, and put
+		// them all back afterwards.
+		pb := darwin.Class("NSPasteboard").Send("generalPasteboard")
+		type saved struct {
+			types, data []darwin.ID
+		}
+		var items []saved
+		list := pb.Send("pasteboardItems")
+		for i := range int(list.SendUint("count")) {
+			it := list.Send("objectAtIndex:", i)
+			var sv saved
+			types := it.Send("types")
+			for j := range int(types.SendUint("count")) {
+				ty := types.Send("objectAtIndex:", j)
+				if d := it.Send("dataForType:", ty); d != 0 {
+					sv.types = append(sv.types, ty.Retain())
+					sv.data = append(sv.data, d.Retain())
+				}
+			}
+			items = append(items, sv)
+		}
+		defer func() {
+			pb.Send("clearContents")
+			arr := darwin.Class("NSMutableArray").Send("array")
+			for _, sv := range items {
+				it := darwin.Alloc("NSPasteboardItem")
+				for k := range sv.types {
+					it.Send("setData:forType:", sv.data[k], sv.types[k])
+					sv.types[k].Release()
+					sv.data[k].Release()
+				}
+				arr.Send("addObject:", it)
+				it.Release()
+			}
+			if len(items) > 0 && !pb.SendBool("writeObjects:", arr) {
+				t.Error("could not restore the clipboard")
+			}
+		}()
+		want := "radui ✓ clipboard\nline 2"
+		a.SetClipboard(want)
+		if got, ok := a.Clipboard(); !ok || got != want {
+			t.Errorf("clipboard = %q, %v", got, ok)
+		}
+		a.SetPrimarySelection("primary")
+		if got, _ := a.PrimarySelection(); got != "primary" {
+			t.Errorf("primary = %q", got)
+		}
+	})
+}
+
+func TestCocoaAppearanceE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		look := a.Appearance()
+		t.Logf("appearance %+v", look)
+		if !look.HasAccent {
+			t.Error("no accent colour")
+		}
+	})
+}
+
+func TestCocoaPopupE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		w, err := a.NewWindow(Options{Title: "popups", Width: 400, Height: 300})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.Framebuffer().Clear(gfx.RGBA(255, 255, 255, 255))
+		w.Present()
+		pump(a, 200*time.Millisecond)
+		p, err := w.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 20, Y: 30, W: 60, H: 20}, Width: 100, Height: 80, Margin: 5})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		p.Framebuffer().Clear(gfx.RGBA(0, 0, 255, 255))
+		p.Present()
+		pump(a, 200*time.Millisecond)
+		if x, y := p.Position(); x != 15 || y != 45 {
+			t.Errorf("popup at %d,%d, want 15,45", x, y)
+		}
+		if pw, ph := p.Size(); pw != 110 || ph != 90 {
+			t.Errorf("popup size %dx%d", pw, ph)
+		}
+		// Its screen frame sits at the anchor below the parent's top edge.
+		pcw, tcw := p.be.(*cocoaWindow), w.be.(*cocoaWindow)
+		pf := pcw.win.SendRect("frame")
+		cr := tcw.win.SendRect("contentRectForFrameRect:", tcw.win.SendRect("frame"))
+		if dx, dy := pf.Origin.X-cr.Origin.X, (cr.Origin.Y+cr.Size.H)-(pf.Origin.Y+pf.Size.H); dx != 15 || dy != 45 {
+			t.Errorf("popup frame offset %v,%v from content top left, want 15,45", dx, dy)
+		}
+		if pcw.win.Send("parentWindow") != tcw.win {
+			t.Error("popup is not a child window")
+		}
+		sub, err := p.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 20, Y: 60, W: 100, H: 20}, Side: PopupRight, Width: 50, Height: 40})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		sub.Framebuffer().Clear(gfx.RGBA(255, 0, 0, 255))
+		sub.Present()
+		pump(a, 100*time.Millisecond)
+		if x, y := sub.Position(); x != 120 || y != 60 {
+			t.Errorf("submenu at %d,%d, want 120,60", x, y)
+		}
+		sub.Close()
+		p.Close()
+		w.Close()
+		pump(a, 100*time.Millisecond)
+	})
+}
+
+var isArm64 = runtime.GOARCH == "arm64"

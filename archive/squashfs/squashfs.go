@@ -58,11 +58,11 @@ type Options struct {
 }
 
 const (
-	magic         = 0x73717368
-	metaBlock     = 8192
-	noTable       = ^uint64(0)
-	flagNoFrags   = 0x0010
-	flagNoXattrs  = 0x0200
+	magic        = 0x73717368
+	metaBlock    = 8192
+	noTable      = ^uint64(0)
+	flagNoFrags  = 0x0010
+	flagNoXattrs = 0x0200
 
 	typeDir     = 1
 	typeFile    = 2

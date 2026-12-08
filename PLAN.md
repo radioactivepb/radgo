@@ -53,6 +53,28 @@ Bump the radlib-go requirement with a real fetch (`GOWORK=off
 GOPRIVATE=git.radon.win go mod tidy`). Auth is the `RADON_GIT_TOKEN`
 environment variable.
 
+## Outstanding work, not in progress (added 2026-12-08 4:00 PM CST)
+
+Everything planned or deferred that nobody is working on now. The shared
+cross-repo list (JS engine, protobuf/gRPC, web, media, repo-survey) is in
+radlib-go PLAN.md, "Outstanding work". Tags need Josh's yes.
+
+- **GPU renderer:** Vulkan on Linux, no cgo, then Metal. Waits until after
+  v0.1; the notes app has now dogfooded the APIs, so it can start.
+- **Mac:** a real VoiceOver pass over examples/widgets (test Mac is
+  offline), then the other Mac-only items under Phase 4.
+- **Windows backend (experimental):** Josh's run of examples/widgets on
+  real Windows and the fixes it finds; native menus (menus draw inside the
+  window today), native popups and in-place (inline preedit) IME beyond
+  what the design notes list, OLE drag and drop, IFileDialog via a
+  sys/com, UIA accessibility, a Windows stand-in for sys/portal so
+  apps/notes builds, live resize during the modal move loop. See
+  "Windows backend".
+- **Widgets, "Later":** mirrored layouts for right-to-left locales, a code
+  editor widget on radlib text/buffer (huge files, multiple cursors),
+  superscript in text layout (footnote refs), other platforms if wanted.
+- **v0.1-era snags:** see "Notes app: known snags".
+
 ## Ground rules
 
 - **Pure Go, never cgo.** Every build is `CGO_ENABLED=0`.

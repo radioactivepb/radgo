@@ -131,3 +131,20 @@ func TestMergeCollinearNonFinite(t *testing.T) {
 		t.Errorf("NaN tolerance on finite lines took %v", d)
 	}
 }
+
+func TestMergeCollinearDeterministic(t *testing.T) {
+	var in []Piece
+	for i := 0; i < 8; i++ {
+		st := drawing.Style{Lineweight: 5 * (i + 1)}
+		in = append(in, Piece{Kind: KindLine, P0: drawing.Point{}, P1: drawing.Point{X: 10}, Style: st})
+	}
+	first := MergeCollinear(append([]Piece(nil), in...), 1e-6)
+	for n := 0; n < 50; n++ {
+		got := MergeCollinear(append([]Piece(nil), in...), 1e-6)
+		for i := range got {
+			if got[i].Style != first[i].Style {
+				t.Fatalf("run %d: piece %d style %v, first run %v", n, i, got[i].Style, first[i].Style)
+			}
+		}
+	}
+}

@@ -23,6 +23,7 @@ func MergeCollinear(lines []Piece, tol float64) []Piece {
 		tol = 0 // NaN, negative or infinite
 	}
 	groups := map[drawing.Style][]lineRec{}
+	var order []drawing.Style // first-seen order keeps output deterministic
 	var out []Piece
 	for _, p := range lines {
 		d := p.P1.Sub(p.P0)
@@ -50,9 +51,13 @@ func MergeCollinear(lines []Piece, tol float64) []Piece {
 		if t0 > t1 {
 			t0, t1 = t1, t0
 		}
+		if _, ok := groups[p.Style]; !ok {
+			order = append(order, p.Style)
+		}
 		groups[p.Style] = append(groups[p.Style], lineRec{int64(math.Round(ang / 1e-5)), ang, off, t0, t1, p})
 	}
-	for st, rs := range groups {
+	for _, st := range order {
+		rs := groups[st]
 		sort.Slice(rs, func(i, j int) bool {
 			if rs[i].bucket != rs[j].bucket {
 				return rs[i].bucket < rs[j].bucket

@@ -185,3 +185,44 @@ func TestOpenOptionLikeName(t *testing.T) {
 		}
 	}
 }
+
+// TestRegisterRejectsBadNames checks that names that would escape their
+// place (a key of mimeapps.list, a file under applications/) are refused
+// before anything is written.
+func TestRegisterRejectsBadNames(t *testing.T) {
+	home := sandbox(t)
+	inject := "x\n[Default Applications]\ntext/html=evil.desktop;\n"
+	for _, c := range []struct {
+		app App
+		t   Types
+	}{
+		{App{ID: "org.example.App"}, Types{Schemes: []string{inject}}},
+		{App{ID: "org.example.App"}, Types{Schemes: []string{"9lives"}}},
+		{App{ID: "org.example.App"}, Types{Files: []FileType{{MIME: "text/plain\n[Default Applications]"}}}},
+		{App{ID: "org.example.App"}, Types{Files: []FileType{{MIME: "text/plain=evil.desktop;"}}}},
+		{App{ID: "org.example.App"}, Types{Files: []FileType{{MIME: "textplain"}}}},
+		{App{ID: "../../.config/autostart/evil"}, types},
+		{App{ID: "org.example\nApp"}, types},
+	} {
+		if err := Register(c.app, c.t); err == nil {
+			t.Errorf("Register(%q, %q) succeeded", c.app.ID, c.t)
+		}
+	}
+	if err := Unregister(App{ID: "../x"}); err == nil {
+		t.Error("Unregister of a path-like ID succeeded")
+	}
+	var written []string
+	filepath.WalkDir(home, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			written = append(written, p)
+		}
+		return nil
+	})
+	if len(written) != 0 {
+		t.Errorf("files written: %q", written)
+	}
+	// Ordinary names still work.
+	if err := Register(App{ID: "org.example.App-2_b"}, Types{Schemes: []string{"web+example", "x-a.b"}, Files: []FileType{{MIME: "application/vnd.example+json"}}}); err != nil {
+		t.Error(err)
+	}
+}

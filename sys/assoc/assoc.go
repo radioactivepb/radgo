@@ -30,6 +30,7 @@ package assoc
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -104,6 +105,67 @@ func Targets(args []string, dir string) (urls []*url.URL, files []string) {
 		files = append(files, a)
 	}
 	return urls, files
+}
+
+// checkID reports an App.ID that cannot be a file name: Register and
+// Unregister put it in paths (<ID>.desktop, <ID>.xml) and in
+// mimeapps.list.
+func checkID(id string) error {
+	if id == "" {
+		return errors.New("assoc: App.ID is empty")
+	}
+	if strings.ContainsAny(id, `/\;=[]`) || hasControl(id) {
+		return fmt.Errorf("assoc: App.ID %q is not a valid desktop file ID", id)
+	}
+	return nil
+}
+
+// checkScheme reports a URL scheme that does not follow RFC 3986
+// (a letter, then letters, digits, "+", "-" and ".").
+func checkScheme(s string) error {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.') {
+			continue
+		}
+		return fmt.Errorf("assoc: invalid URL scheme %q", s)
+	}
+	if s == "" {
+		return errors.New("assoc: empty URL scheme")
+	}
+	return nil
+}
+
+// checkMIME reports a MIME type that is not type/subtype made of RFC 2045
+// token characters. A type is written as a key of mimeapps.list, where
+// a newline, "=" or "[" would start another entry or group.
+func checkMIME(m string) error {
+	typ, sub, ok := strings.Cut(m, "/")
+	if !ok || !isToken(typ) || !isToken(sub) {
+		return fmt.Errorf("assoc: invalid MIME type %q", m)
+	}
+	return nil
+}
+
+func isToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c <= ' ' || c >= 0x7f || strings.IndexByte(`()<>@,;:\"/[]?=`, c) >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func hasControl(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < ' ' || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 // optionSafe keeps a target from being read as an option by xdg-open or

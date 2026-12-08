@@ -1,0 +1,196 @@
+package odf
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"strings"
+)
+
+// ErrFormat reports a file that is not a readable OpenDocument file of
+// the kind asked for.
+var ErrFormat = errors.New("odf: not a valid OpenDocument file")
+
+// Options configure reading.
+type Options struct {
+	// MaxPartSize limits the decompressed size of each part (content,
+	// styles, images); 0 means 256 MiB.
+	MaxPartSize int64
+	// NoImages skips loading image data.
+	NoImages bool
+}
+
+const maxNodes = 1 << 23
+
+// pkg is an opened OpenDocument file: a zip package or a flat XML
+// document (.fodt, .fods).
+type pkg struct {
+	mimetype string
+	content  *node // office:document-content or office:document
+	styles   *node // office:document-styles, nil for flat files
+	meta     *node // office:meta
+	files    map[string]*zip.File
+	opt      Options
+}
+
+func openFile(name string, opt *Options, f func(io.ReaderAt, int64, *Options) error) error {
+	fh, err := os.Open(name)
+	if err != nil {
+		return err
+	}
+	defer fh.Close()
+	st, err := fh.Stat()
+	if err != nil {
+		return err
+	}
+	return f(fh, st.Size(), opt)
+}
+
+func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
+	p := &pkg{}
+	if opt != nil {
+		p.opt = *opt
+	}
+	if p.opt.MaxPartSize <= 0 {
+		p.opt.MaxPartSize = 256 << 20
+	}
+	var head [4]byte
+	r.ReadAt(head[:], 0)
+	if string(head[:2]) != "PK" {
+		// Flat XML.
+		if size > p.opt.MaxPartSize {
+			return nil, fmt.Errorf("%w: file too large", ErrFormat)
+		}
+		root, err := parseTree(io.NewSectionReader(r, 0, size), maxNodes)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		}
+		doc := root.child(nsOffice, "document")
+		if doc == nil {
+			return nil, ErrFormat
+		}
+		p.mimetype = doc.attr(nsOffice, "mimetype")
+		p.content = doc
+		p.styles = doc
+		p.meta = doc.child(nsOffice, "meta")
+		return p, nil
+	}
+	zr, err := zip.NewReader(r, size)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	p.files = map[string]*zip.File{}
+	for _, f := range zr.File {
+		p.files[f.Name] = f
+	}
+	if mt, err := p.read("mimetype"); err == nil {
+		p.mimetype = strings.TrimSpace(string(mt))
+	}
+	content, err := p.tree("content.xml")
+	if err != nil {
+		return nil, fmt.Errorf("%w: content.xml: %v", ErrFormat, err)
+	}
+	p.content = content.child(nsOffice, "document-content")
+	if p.content == nil {
+		return nil, fmt.Errorf("%w: no document content", ErrFormat)
+	}
+	if st, err := p.tree("styles.xml"); err == nil {
+		p.styles = st.child(nsOffice, "document-styles")
+	}
+	if m, err := p.tree("meta.xml"); err == nil {
+		p.meta = m.path(nsOffice, "document-meta", nsOffice, "meta")
+	}
+	return p, nil
+}
+
+func (p *pkg) read(name string) ([]byte, error) {
+	f, ok := p.files[strings.TrimPrefix(path.Clean("/"+name), "/")]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	rc, err := f.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	b, err := io.ReadAll(io.LimitReader(rc, p.opt.MaxPartSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > p.opt.MaxPartSize {
+		return nil, fmt.Errorf("odf: %s: part too large", name)
+	}
+	return b, nil
+}
+
+func (p *pkg) tree(name string) (*node, error) {
+	b, err := p.read(name)
+	if err != nil {
+		return nil, err
+	}
+	return parseTree(bytes.NewReader(b), maxNodes)
+}
+
+// image returns the data of a draw:image: a package file or inline
+// base64 data.
+func (p *pkg) image(img *node) ([]byte, string) {
+	if bin := img.child(nsOffice, "binary-data"); bin != nil {
+		data, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(bin.textContent()), ""))
+		if err != nil {
+			return nil, ""
+		}
+		return data, sniffImage(data)
+	}
+	href := img.attr(nsXlink, "href")
+	if href == "" || strings.Contains(href, "://") || p.files == nil {
+		return nil, ""
+	}
+	data, err := p.read(strings.TrimPrefix(href, "./"))
+	if err != nil {
+		return nil, ""
+	}
+	ct := img.attr(nsDraw, "mime-type")
+	if ct == "" {
+		ct = sniffImage(data)
+	}
+	return data, ct
+}
+
+func sniffImage(b []byte) string {
+	switch {
+	case bytes.HasPrefix(b, []byte("\x89PNG")):
+		return "image/png"
+	case bytes.HasPrefix(b, []byte("\xff\xd8")):
+		return "image/jpeg"
+	case bytes.HasPrefix(b, []byte("GIF8")):
+		return "image/gif"
+	case len(b) > 12 && string(b[:4]) == "RIFF" && string(b[8:12]) == "WEBP":
+		return "image/webp"
+	case bytes.Contains(b[:min(len(b), 512)], []byte("<svg")):
+		return "image/svg+xml"
+	}
+	return "application/octet-stream"
+}
+
+// length converts an ODF length ("2.5cm", "12pt", "1in") to points.
+func length(s string) float64 {
+	s = strings.TrimSpace(s)
+	units := []struct {
+		u string
+		f float64
+	}{{"cm", 72 / 2.54}, {"mm", 72 / 25.4}, {"in", 72}, {"pt", 1}, {"pc", 12}, {"px", 0.75}}
+	for _, u := range units {
+		if strings.HasSuffix(s, u.u) {
+			var v float64
+			if _, err := fmt.Sscanf(strings.TrimSuffix(s, u.u), "%g", &v); err == nil {
+				return v * u.f
+			}
+		}
+	}
+	return 0
+}

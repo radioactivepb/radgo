@@ -1,0 +1,329 @@
+package odf
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Spreadsheet is an OpenDocument spreadsheet's content.
+type Spreadsheet struct {
+	Sheets []*Sheet // in tab order
+}
+
+// Sheet is a table of a spreadsheet.
+type Sheet struct {
+	Name   string // the tab name
+	Hidden bool   // hidden from the tab bar
+	// Rows are the sheet's rows from the first, each as long as its last
+	// non-empty cell; trailing empty rows are dropped.
+	Rows [][]Cell
+}
+
+// Cell is a spreadsheet cell.
+type Cell struct {
+	// Text is the cell as displayed (formatted by the application that
+	// saved the file).
+	Text string
+	// Type is the value type: "float", "percentage", "currency", "date",
+	// "time", "boolean", "string", or "" for an empty cell.
+	Type string
+	// Value is the typed value as stored: a number ("0.25"), an ISO date
+	// ("2024-03-01" or with a time), an ISO duration ("PT12H30M00S"),
+	// "true"/"false", or the string. Currency is the currency code.
+	Value, Currency string
+	// Formula is the formula, such as "of:=SUM([.A1:.A3])", or "".
+	Formula string
+	// SpanCols and SpanRows are the size of a merged range starting at
+	// this cell (0 or 1 for none). Covered marks cells hidden under one.
+	SpanCols, SpanRows int
+	Covered            bool // hidden under a merged range
+}
+
+// Float returns a numeric cell's value (float, percentage, currency).
+func (c Cell) Float() (float64, bool) {
+	switch c.Type {
+	case "float", "percentage", "currency":
+		f, err := strconv.ParseFloat(c.Value, 64)
+		return f, err == nil
+	}
+	return 0, false
+}
+
+// Bool returns a boolean cell's value.
+func (c Cell) Bool() (bool, bool) {
+	if c.Type != "boolean" {
+		return false, false
+	}
+	return c.Value == "true", true
+}
+
+// Time returns a date cell's value, in UTC when no zone is given.
+func (c Cell) Time() (time.Time, bool) {
+	if c.Type != "date" {
+		return time.Time{}, false
+	}
+	t := parseTime(c.Value)
+	return t, !t.IsZero()
+}
+
+// Duration returns a time cell's value (an ISO 8601 duration).
+func (c Cell) Duration() (time.Duration, bool) {
+	if c.Type != "time" {
+		return 0, false
+	}
+	return parseDuration(c.Value)
+}
+
+func parseDuration(s string) (time.Duration, bool) {
+	neg := strings.HasPrefix(s, "-")
+	s = strings.TrimPrefix(s, "-")
+	if !strings.HasPrefix(s, "P") {
+		return 0, false
+	}
+	s = s[1:]
+	var d float64
+	inTime := false
+	for s != "" {
+		if s[0] == 'T' {
+			inTime = true
+			s = s[1:]
+			continue
+		}
+		i := 0
+		for i < len(s) && (s[i] >= '0' && s[i] <= '9' || s[i] == '.') {
+			i++
+		}
+		if i == 0 || i == len(s) {
+			return 0, false
+		}
+		v, err := strconv.ParseFloat(s[:i], 64)
+		if err != nil {
+			return 0, false
+		}
+		switch u := s[i]; {
+		case u == 'D' && !inTime:
+			d += v * 86400
+		case u == 'H' && inTime:
+			d += v * 3600
+		case u == 'M' && inTime:
+			d += v * 60
+		case u == 'S' && inTime:
+			d += v
+		default:
+			return 0, false
+		}
+		s = s[i+1:]
+	}
+	if neg {
+		d = -d
+	}
+	return time.Duration(d * float64(time.Second)), true
+}
+
+// Strings returns the sheet as displayed text, one slice per row.
+func (s *Sheet) Strings() [][]string {
+	out := make([][]string, len(s.Rows))
+	for i, r := range s.Rows {
+		if len(r) == 0 {
+			continue
+		}
+		out[i] = make([]string, len(r))
+		for j, c := range r {
+			out[i][j] = c.Text
+		}
+	}
+	return out
+}
+
+// MaxCells is the most cells ReadSpreadsheet expands a file into,
+// counting repeated and padding cells. Repeat counts let a tiny file
+// describe millions of cells; past this (about four million, half a
+// gigabyte of Cell values), reading fails with
+// ErrTooLarge.
+const MaxCells = 1 << 22
+
+// ErrTooLarge reports a spreadsheet with more than MaxCells cells.
+var ErrTooLarge = errors.New("odf: spreadsheet too large")
+
+// ReadSpreadsheetFile reads an OpenDocument spreadsheet (.ods, .ots or
+// flat .fods); see ReadSpreadsheet.
+func ReadSpreadsheetFile(name string, opt *Options) (*Spreadsheet, error) {
+	var s *Spreadsheet
+	err := openFile(name, opt, func(r io.ReaderAt, size int64, opt *Options) error {
+		var err error
+		s, err = ReadSpreadsheet(r, size, opt)
+		return err
+	})
+	return s, err
+}
+
+// ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet:
+// cells with their displayed text, typed value and formula, merged
+// ranges and hidden sheets. Repeated rows and cells are expanded, and
+// trailing empty ones dropped.
+func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, error) {
+	p, err := openPkg(r, size, opt)
+	if err != nil {
+		return nil, err
+	}
+	if p.mimetype != "" && !strings.HasPrefix(p.mimetype, "application/vnd.oasis.opendocument.spreadsheet") {
+		return nil, fmt.Errorf("%w: %s is not a spreadsheet", ErrFormat, p.mimetype)
+	}
+	body := p.content.path(nsOffice, "body", nsOffice, "spreadsheet")
+	if body == nil {
+		return nil, fmt.Errorf("%w: no spreadsheet body", ErrFormat)
+	}
+	hidden := map[string]bool{}
+	if auto := p.content.child(nsOffice, "automatic-styles"); auto != nil {
+		for _, st := range auto.kids {
+			if st.is(nsStyle, "style") && st.attr(nsStyle, "family") == "table" &&
+				st.child(nsStyle, "table-properties").attr(nsTable, "display") == "false" {
+				hidden[st.attr(nsStyle, "name")] = true
+			}
+		}
+	}
+	ss := &Spreadsheet{}
+	budget := MaxCells
+	for _, t := range body.kids {
+		if !t.is(nsTable, "table") {
+			continue
+		}
+		sh := &Sheet{Name: t.attr(nsTable, "name"), Hidden: hidden[t.attr(nsTable, "style-name")]}
+		if err := readRows(t, sh, &budget); err != nil {
+			return nil, err
+		}
+		ss.Sheets = append(ss.Sheets, sh)
+	}
+	return ss, nil
+}
+
+func readRows(e *node, sh *Sheet, budget *int) error {
+	empty := 0
+	if err := readRowsIn(e, sh, budget, &empty); err != nil {
+		return err
+	}
+	// Trailing empty rows (sheets often end with one repeated a million
+	// times to fill the grid) are dropped.
+	return nil
+}
+
+func readRowsIn(e *node, sh *Sheet, budget *int, empty *int) error {
+	for _, k := range e.kids {
+		switch {
+		case k.is(nsTable, "table-header-rows"), k.is(nsTable, "table-rows"), k.is(nsTable, "table-row-group"):
+			if err := readRowsIn(k, sh, budget, empty); err != nil {
+				return err
+			}
+		case k.is(nsTable, "table-row"):
+			row, err := readRow(k, budget)
+			if err != nil {
+				return err
+			}
+			rep := 1
+			if n, err := strconv.Atoi(k.attr(nsTable, "number-rows-repeated")); err == nil && n > 1 {
+				rep = n
+			}
+			if len(row) == 0 {
+				// Empty rows count only when content follows.
+				*empty = min(*empty+rep, 1<<21)
+				continue
+			}
+			if *empty > *budget {
+				return ErrTooLarge
+			}
+			*budget -= *empty
+			for ; *empty > 0; *empty-- {
+				sh.Rows = append(sh.Rows, nil)
+			}
+			if rep > *budget/len(row) {
+				return ErrTooLarge
+			}
+			*budget -= rep * len(row)
+			for i := 0; i < rep; i++ {
+				if i == 0 {
+					sh.Rows = append(sh.Rows, row)
+				} else {
+					sh.Rows = append(sh.Rows, append([]Cell(nil), row...))
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func readRow(e *node, budget *int) ([]Cell, error) {
+	var row []Cell
+	pending := 0 // empty cells not yet appended
+	for _, c := range e.kids {
+		covered := c.is(nsTable, "covered-table-cell")
+		if !c.is(nsTable, "table-cell") && !covered {
+			continue
+		}
+		cell := readCell(c)
+		cell.Covered = covered
+		rep := 1
+		if n, err := strconv.Atoi(c.attr(nsTable, "number-columns-repeated")); err == nil && n > 1 {
+			rep = n
+		}
+		if cell == (Cell{}) {
+			pending += rep
+			if pending > 1<<20 {
+				pending = 1 << 20 // beyond the last column; only matters if content follows
+			}
+			continue
+		}
+		if pending > *budget || rep > *budget-pending {
+			return nil, ErrTooLarge
+		}
+		*budget -= pending + rep
+		for ; pending > 0; pending-- {
+			row = append(row, Cell{})
+		}
+		for range rep {
+			row = append(row, cell)
+		}
+	}
+	return row, nil
+}
+
+func readCell(c *node) Cell {
+	var cell Cell
+	cell.Type = c.attr(nsOffice, "value-type")
+	switch cell.Type {
+	case "float", "percentage", "currency":
+		cell.Value = c.attr(nsOffice, "value")
+		cell.Currency = c.attr(nsOffice, "currency")
+	case "date":
+		cell.Value = c.attr(nsOffice, "date-value")
+	case "time":
+		cell.Value = c.attr(nsOffice, "time-value")
+	case "boolean":
+		cell.Value = c.attr(nsOffice, "boolean-value")
+	case "string":
+		cell.Value = c.attr(nsOffice, "string-value")
+	}
+	cell.Formula = c.attr(nsTable, "formula")
+	cell.SpanCols, _ = strconv.Atoi(c.attr(nsTable, "number-columns-spanned"))
+	cell.SpanRows, _ = strconv.Atoi(c.attr(nsTable, "number-rows-spanned"))
+	var paras []string
+	for _, k := range c.kids {
+		if k.is(nsText, "p") || k.is(nsText, "h") {
+			paras = append(paras, k.textContent())
+		}
+	}
+	cell.Text = strings.Join(paras, "\n")
+	if cell.Type == "string" && cell.Value == "" {
+		cell.Value = cell.Text
+	}
+	if cell.SpanCols == 1 {
+		cell.SpanCols = 0
+	}
+	if cell.SpanRows == 1 {
+		cell.SpanRows = 0
+	}
+	return cell
+}

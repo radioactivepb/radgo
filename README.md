@@ -171,6 +171,7 @@ panicking and is checked against the reference implementation named in
 | `doc/xlsx` | Excel workbooks. Reader: sheets, shared and inline strings, numbers, booleans, errors, formulas (shared formulas expanded with moved references), merged cells, the 1904 date system; rows streamed or read whole; `Cell.String` shows values as Excel does through their number formats (`FormatNumber`: placeholders, separators, percentages, fractions, scientific, sections and conditions, dates, times, elapsed times). Writer: sheets of Go values (text, numbers, bools, times, formulas, links) with styles (fonts, colours, fills, borders, alignment, number formats), merged cells, frozen panes, filters and column widths. |
 | `doc/docx` | Word documents. Reader: paragraphs and tables with formatting resolved through styles, headings, lists (level, kind, start number), hyperlinks and HYPERLINK fields, images, merged cells, footnotes and endnotes, drop caps, symbol fonts, tracked changes, document properties. Writer: headings with bookmarks, lists, character formatting, links, images, tables, notes, page breaks, page size. `Document.Text`, `Document.Markdown` and `FromMarkdown` convert to and from text and Markdown. |
 | `doc/epub` | E-books, EPUB 2 and 3. Reader: metadata (title, authors with roles, language, identifier, dates, subjects, cover), manifest, spine with reading direction, table of contents from the navigation document or NCX, text extraction from XHTML chapters, obfuscated fonts. Writer: EPUB 3 with an NCX for EPUB 2 readers, chapters from XHTML or Markdown, nested table of contents, cover, images and other files. |
+| `doc/odf` | OpenDocument text and spreadsheets (.odt, .ods, templates, flat .fodt/.fods). Text documents are read into `doc/docx`'s model (headings, formatting through styles, nested and numbered lists, links, tables with merged cells, images, footnotes and endnotes, sections, properties), so they convert to text, Markdown or DOCX. Spreadsheets give each cell's displayed text, typed value (numbers, dates, durations, booleans, currency) and formula, merged ranges and hidden sheets, with a cell budget against repeat-count bombs. |
 
 ### encoding
 
@@ -185,6 +186,7 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `doc/xlsx` | Formatted cells compared with LibreOffice 24.2's CSV export "as shown": a grid of 41 number formats over 21 values, and all 4,299 value cells of 14 Apache POI test workbooks (`TestCorpusLibreOffice`, `XLSX_CORPUS`), agreeing on all but Chinese-numeral formats, with the documented Excel/LibreOffice differences (Excel's 1900 leap day, hashes for out-of-range dates, rounded seconds). Written workbooks read back here, load in openpyxl, and open in LibreOffice with formulas calculated. Fuzzed: whole files and format codes. |
 | `doc/docx` | Reader compared with pandoc 3.1 on 50 documents (pandoc's test suite and Apache POI's): every word agrees except image alt texts, which pandoc leaves out (`TestCorpusPandoc`, `DOCX_CORPUS`); Markdown goldens for four POI files match pandoc's lists, numbering restarts and notes. Written files read back here and load in python-docx, pandoc and LibreOffice (rendered to PDF and looked at). Markdown → DOCX → Markdown is stable. Fuzzed: whole files and Markdown input. |
 | `doc/epub` | Text compared with pandoc 3.1's on 16 IDPF EPUB 3 samples and pandoc-made EPUB 2/3 books: all of pandoc's words in 15 of the 18; the other three differ where pandoc keeps ruby readings, renders MathML as TeX or turns note references into footnotes. Written books read back here, in pandoc and in EbookLib, and every XML part passes xmllint. Fuzzed. |
+| `doc/odf` | Text agrees with `pandoc -f odt` on every word of 50 documents (the doc/docx corpus converted by LibreOffice 24.2; our reader also keeps tables of contents, which pandoc drops). Cells agree with LibreOffice's CSV export on all 58,038 cells of 13 spreadsheets (Apache POI files converted to ODS). A Markdown → DOCX → ODT/FODT round trip gives the same Markdown back. Fuzzed, plus repeat-count bomb tests. |
 | `encoding/cbor` | CBOR (RFC 8949): deterministic encoding, `cbor` struct tags with `keyasint` and `toarray`, tags, bignums, times, `RawMessage`, indefinite-length input, a streaming `Decoder` and diagnostic notation. Strict by default: duplicate keys, invalid UTF-8 and deep nesting are rejected. |
 | `encoding/toml` | TOML 1.1 and 1.0: `Parse` to maps, `Unmarshal` into structs (`toml` tags, embedded structs, `TextUnmarshaler`, `time.Duration`), `Marshal` back. Local dates and times have their own types. |
 | `encoding/ini` | INI files with Python `configparser` semantics: `[sections]`, `key = value` or `key: value`, continuation lines by indentation, comments, optional inline comments, quoted values, strict mode, bare keys. `Parse` to a `File` that keeps order and line numbers, `Unmarshal` into structs and maps (`ini` tags, repeated keys into slices), `Marshal` back. |
@@ -610,6 +612,16 @@ text, _ := b.Text() // chapters in reading order; b.TOC, b.Cover, b.Items
 w := epub.NewWriter(f, &epub.Metadata{Title: "Notes"})
 w.AddMarkdown(src)
 err = w.Close()
+```
+
+### OpenDocument
+
+```go
+d, err := odf.ReadTextFile("letter.odt", nil) // a *docx.Document
+fmt.Print(d.Markdown(nil))
+
+ss, err := odf.ReadSpreadsheetFile("budget.ods", nil)
+rows := ss.Sheets[0].Strings() // as displayed
 ```
 
 ### Word documents

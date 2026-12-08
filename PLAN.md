@@ -434,14 +434,7 @@ and footers, comments, text boxes, equations as text, styles from a
 template document on write. image/qr done (encoder, decoder; possible
 later: a sampler that follows the timing patterns for lens-distorted
 photos, several codes per image, Micro QR). doc/epub done (reader,
-writer). PAUSED 2026-12-08 7:05 AM CT (Josh). Pick-up: doc/odf
-reader, half written, not in the repo: files in the project folder
-radlib-wip/doc-odf (pkg.go: zip or flat XML package; tree.go; text.go:
-ODT into docx.Document). Still to write: styles.go (style chains,
-text properties, list levels, outline levels), ods.go (spreadsheets:
-repeated rows and cells, value types, display text), tests against
-pandoc -f odt and LibreOffice CSV; corpora are LibreOffice conversions
-of the DOCX and XLSX corpora. Then, in order: RTF, the SQLite-format writer for encoding/sqlite, then PDF rendering (see doc/pdf
+writer), doc/odf (ODT/ODS readers). Next, in order: RTF, the SQLite-format writer for encoding/sqlite, then PDF rendering (see doc/pdf
 Next).
 
 ## Round 4: web platform (started 2026-12-07 10:23 PM CT)

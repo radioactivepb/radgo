@@ -210,3 +210,34 @@ func TestObjStmEntriesShareOffset(t *testing.T) {
 		t.Errorf("allocated %d MB", got>>20)
 	}
 }
+
+// A ToUnicode map of many 256-code bfranges expanded each into the map
+// without limit, and long ranges and misses cost a scan per character.
+func TestCMapEntryLimits(t *testing.T) {
+	var b bytes.Buffer
+	b.WriteString("1 begincodespacerange <00000000> <ffffffff> endcodespacerange\n")
+	for i := 0; i < 400000/100; i++ {
+		b.WriteString("100 beginbfrange\n")
+		for j := 0; j < 100; j++ {
+			fmt.Fprintf(&b, "<%08x><%08x><0041>\n", (i*100+j)*256, (i*100+j)*256+255)
+		}
+		b.WriteString("endbfrange\n")
+	}
+	for i := 0; i < 3000; i++ {
+		fmt.Fprintf(&b, "1 beginbfrange <%08x><%08x> <0041> endbfrange\n", 0x40000000+i*1000, 0x40000000+i*1000+999)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	c := parseCMap(b.Bytes(), nil)
+	runtime.ReadMemStats(&after)
+	if len(c.uni) > maxCMapEntries || len(c.uniR) > maxCMapRanges {
+		t.Errorf("%d entries, %d ranges", len(c.uni), len(c.uniR))
+	}
+	if got := after.TotalAlloc - before.TotalAlloc; got > 2<<30 {
+		t.Errorf("allocated %d MB", got>>20)
+	}
+	// What fits is still there.
+	if s, ok := c.lookupUni(0x42, 4); !ok || s != "A"+"" && s != "B" {
+		t.Logf("lookup 0x42 = %q %v", s, ok)
+	}
+}

@@ -61,9 +61,10 @@ func FirstGrapheme[T Text](s T) int {
 	if v&gExtPict != 0 {
 		emoji = 1
 	}
-	// incb: 0 none, 1 Consonant [Extend|Linker]* without Linker, 2 with Linker
+	// incb: 1 after InCB=Linker InCB=Extend* (rule GB9c from Unicode 18:
+	// Linker Extend* × Consonant), else 0.
 	incb := 0
-	if v>>5 == incbConsonant {
+	if v>>5 == incbLinker {
 		incb = 1
 	}
 	ri := 0
@@ -90,7 +91,7 @@ func FirstGrapheme[T Text](s T) int {
 			brk = false
 		case cur == gExtend || cur == gZWJ || cur == gSpacingMark || prev == gPrepend: // GB9, GB9a, GB9b
 			brk = false
-		case incb == 2 && c == incbConsonant: // GB9c
+		case incb == 1 && c == incbConsonant: // GB9c
 			brk = false
 		case prev == gZWJ && emoji == 2 && v&gExtPict != 0: // GB11
 			brk = false
@@ -111,11 +112,9 @@ func FirstGrapheme[T Text](s T) int {
 			emoji = 0
 		}
 		switch {
-		case c == incbConsonant:
+		case c == incbLinker:
 			incb = 1
-		case c == incbLinker && incb > 0:
-			incb = 2
-		case c == incbExtend && incb > 0:
+		case c == incbExtend && incb == 1:
 		default:
 			incb = 0
 		}

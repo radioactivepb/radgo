@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# fetch.sh DIR: download the Unicode 17.0.0 data files the radlib-go table
+# fetch.sh DIR [VERSION]: download the Unicode (default 18.0.0) data files the radlib-go table
 # generators read. unicode.org is mirrored by the unicode-org/unicodetools
 # repository, which is used here.
 set -euo pipefail
-dir=${1:?usage: fetch.sh DIR}
-ver=17.0.0
+dir=${1:?usage: fetch.sh DIR [VERSION]}
+ver=${2:-18.0.0}
 base=https://raw.githubusercontent.com/unicode-org/unicodetools/main/unicodetools/data
 mkdir -p "$dir"
 files=(

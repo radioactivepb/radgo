@@ -136,6 +136,9 @@ func TestPathologicalQuadratic(t *testing.T) {
 		// An emphasis opener before every link: closing a link with no
 		// delimiters inside it walked the whole delimiter stack.
 		"emphasis before links": strings.Repeat("*[a](b)", 150000),
+		// Every line of an indented nested list rescanned its leading
+		// whitespace once per open container.
+		"indented nested lists": buildNestedLists(3500),
 	}
 	for name, src := range cases {
 		start := time.Now()

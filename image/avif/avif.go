@@ -26,8 +26,15 @@ import (
 )
 
 // DefaultMaxPixels bounds an image's area when a Decoder sets no limit:
-// 2^28 pixels.
-const DefaultMaxPixels = 1 << 28
+// 2^25 pixels (8K UHD fits). A 12-bit 4:4:4 image with alpha at this size
+// needs about 800 MB while decoding; an 8-bit 4:2:0 one about 250 MB.
+const DefaultMaxPixels = 1 << 25
+
+// DefaultMaxTotalPixels bounds the pixels of all frames DecodeAll returns
+// together when a Decoder sets no limit: 2^27, 512 MB as NRGBA. AV1 can
+// repeat a frame in a few bytes, so a tiny file can describe any number
+// of full frames.
+const DefaultMaxTotalPixels = 1 << 27
 
 var (
 	// ErrFormat reports data that is not an AVIF file.
@@ -81,9 +88,11 @@ type Info struct {
 // Decoder holds decoding options. The zero value is ready to use.
 type Decoder struct {
 	// MaxPixels bounds the area of the image and of every tile and frame.
-	// DecodeAll also bounds the total over all frames by 4*MaxPixels.
 	// Zero means DefaultMaxPixels.
 	MaxPixels int
+	// MaxTotalPixels bounds the sum of the frame areas DecodeAll returns.
+	// Zero means DefaultMaxTotalPixels.
+	MaxTotalPixels int
 	// IgnoreTransforms returns pixels as coded, without applying the
 	// clap, irot and imir properties.
 	IgnoreTransforms bool
@@ -96,6 +105,13 @@ func (d *Decoder) max() int {
 	return d.MaxPixels
 }
 
+func (d *Decoder) maxTotal() int {
+	if d == nil || d.MaxTotalPixels <= 0 {
+		return DefaultMaxTotalPixels
+	}
+	return d.MaxTotalPixels
+}
+
 func (d *Decoder) ignoreTransforms() bool { return d != nil && d.IgnoreTransforms }
 
 // tileSrc is one coded image: an item (one sample, or one layer set) or a
@@ -103,8 +119,9 @@ func (d *Decoder) ignoreTransforms() bool { return d != nil && d.IgnoreTransform
 type tileSrc struct {
 	samples [][]byte
 	op      int
-	w, h    int // declared size
-	dec     *av1.Decoder
+	w, h    int          // declared size
+	dec     *av1.Decoder // tracks: the track's decoder
+	item    bool         // an item: decoded with the source's shared decoder
 }
 
 type gridInfo struct{ rows, cols, w, h int }
@@ -129,6 +146,10 @@ type source struct {
 
 	// Colour from the first decoded frame's sequence header, used when no
 	// nclx property is present.
+	// Item tiles are independent intra pictures, so they share decoders
+	// (one per operating point) instead of each keeping one alive.
+	decs map[int]*av1.Decoder
+
 	seqSet  bool
 	seqCP   int
 	seqTC   int
@@ -311,7 +332,7 @@ func itemTile(data []byte, m *meta, it *item) (*tileSrc, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &tileSrc{w: int(it.width), h: int(it.height)}
+	t := &tileSrc{w: int(it.width), h: int(it.height), item: true}
 	if p := findProp(it.props, "a1op"); p != nil {
 		t.op = int(p.opIndex)
 	}
@@ -697,14 +718,25 @@ func (t *track) hasRef(typ string) bool {
 }
 
 // decodeTile decodes frame k of a tile and returns its last shown picture.
-func (d *Decoder) decodeTile(t *tileSrc, k int) (*av1.Frame, error) {
-	if t.dec == nil {
-		t.dec = &av1.Decoder{MaxPixels: d.max(), OperatingPoint: t.op}
+func (d *Decoder) decodeTile(s *source, t *tileSrc, k int) (*av1.Frame, error) {
+	dec := t.dec
+	if t.item {
+		if s.decs == nil {
+			s.decs = map[int]*av1.Decoder{}
+		}
+		dec = s.decs[t.op]
+		if dec == nil {
+			dec = &av1.Decoder{MaxPixels: d.max(), OperatingPoint: t.op}
+			s.decs[t.op] = dec
+		}
+	} else if dec == nil {
+		dec = &av1.Decoder{MaxPixels: d.max(), OperatingPoint: t.op}
+		t.dec = dec
 	}
 	if k >= len(t.samples) {
 		return nil, errTrunc
 	}
-	fs, err := t.dec.Decode(t.samples[k])
+	fs, err := dec.Decode(t.samples[k])
 	if err != nil {
 		return nil, err
 	}
@@ -720,9 +752,9 @@ func (d *Decoder) decodeTile(t *tileSrc, k int) (*av1.Frame, error) {
 
 // decodeLayer decodes frame k of a layer into planes. For alpha only the
 // Y plane is kept, converted to full range.
-func (d *Decoder) decodeLayer(l *layer, k int, alpha bool) (*planes, *av1.Frame, error) {
+func (d *Decoder) decodeLayer(s *source, l *layer, k int, alpha bool) (*planes, *av1.Frame, error) {
 	if l.grid == nil {
-		f, err := d.decodeTile(l.tiles[0], k)
+		f, err := d.decodeTile(s, l.tiles[0], k)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -736,7 +768,7 @@ func (d *Decoder) decodeLayer(l *layer, k int, alpha bool) (*planes, *av1.Frame,
 	var out *planes
 	var first *av1.Frame
 	for i, t := range l.tiles {
-		f, err := d.decodeTile(t, k)
+		f, err := d.decodeTile(s, t, k)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -850,7 +882,7 @@ func (s *source) colour(p *planes, f *av1.Frame) {
 
 // decodeFrame decodes frame k to RGBA at the given output depth (8 or 16).
 func (d *Decoder) decodeFrame(s *source, k, outDepth int) (image.Image, error) {
-	p, f, err := d.decodeLayer(s.color, k, false)
+	p, f, err := d.decodeLayer(s, s.color, k, false)
 	if err != nil {
 		return nil, err
 	}
@@ -859,7 +891,7 @@ func (d *Decoder) decodeFrame(s *source, k, outDepth int) (image.Image, error) {
 	}
 	s.colour(p, f)
 	if s.alpha != nil {
-		a, _, err := d.decodeLayer(s.alpha, k, true)
+		a, _, err := d.decodeLayer(s, s.alpha, k, true)
 		if err != nil {
 			return nil, err
 		}
@@ -985,7 +1017,7 @@ func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if uint64(s.frames)*uint64(s.color.w)*uint64(s.color.h) > 4*uint64(d.max()) {
+	if uint64(s.frames)*uint64(s.color.w)*uint64(s.color.h) > uint64(d.maxTotal()) {
 		return nil, nil, errTooBig
 	}
 	a := &anim.Animation{LoopCount: s.loopCount}

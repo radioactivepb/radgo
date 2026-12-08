@@ -732,6 +732,7 @@ package stops and returns an error instead.
   Patterns nested more than 2000 deep, or compiling to more than 4 million
   instructions, are syntax errors. The `*String` helpers report either limit
   as "no match"; use `ExecUTF16` where the difference matters.
+- **`image/avif`** refuses images over `Decoder.MaxPixels` (default 2²⁵ pixels, enough for 8K) before allocating, and `DecodeAll` refuses animations whose frames add up to more than `MaxTotalPixels` (default 2²⁷, 512 MB as NRGBA): AV1 can repeat a whole frame in three bytes. Grid tiles share decoders, so a grid of many tiny tiles costs no more memory than its output.
 - **`font/woff`** refuses fonts whose decoded size is over the caller's
   limit (default 256 MB) before allocating, and WOFF2 files whose declared
   data is over 100 times the file size, as the reference decoder does.

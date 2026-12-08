@@ -242,3 +242,59 @@ func FuzzDecode(f *testing.F) {
 		d.DecodeAll(b)
 	})
 }
+
+// TestSizeLimits checks that the default limits refuse tiny files that
+// declare huge images or animations, before anything is allocated.
+func TestSizeLimits(t *testing.T) {
+	cfg := av1CBox(probe(t, readStream(t, "still-aom.obu")).seq)
+	huge := func(typ string, data []byte, w, h int) []byte {
+		props := []mprop{{ispeBox(w, h), false}, {cfg, true}}
+		return muxStill(1, []mitem{{id: 1, typ: typ, data: data, props: props}})
+	}
+	// An 8192x8192 av01 item and grid (2^26 pixels) in a few hundred bytes.
+	grid := []byte{0, 0, 0, 0, 0x20, 0x00, 0x20, 0x00}
+	for _, b := range [][]byte{huge("av01", []byte{0}, 8192, 8192), huge("grid", grid, 8192, 8192)} {
+		if len(b) > 1000 {
+			t.Fatalf("test file is %d bytes", len(b))
+		}
+		if _, err := (&Decoder{}).Parse(b); err != errTooBig {
+			t.Errorf("default limit: got %v, want errTooBig", err)
+		}
+		if _, _, err := (&Decoder{}).DecodeImage(b); err != errTooBig {
+			t.Errorf("default limit: DecodeImage got %v", err)
+		}
+		if _, err := (&Decoder{MaxPixels: 1 << 26}).Parse(b); err == errTooBig {
+			t.Errorf("MaxPixels 2^26 should admit an 8192x8192 image")
+		}
+	}
+
+	// An animation: one key frame, then thousands of 3-byte
+	// show_existing_frame temporal units.
+	b := readStream(t, "clip-svt.obu")
+	si := probe(t, b)
+	first := temporalUnits(b)[0]
+	n := DefaultMaxTotalPixels/(si.w*si.h) + 1
+	tus := [][]byte{first}
+	deltas := []int{1}
+	for len(tus) < n {
+		tus = append(tus, []byte{0x1A, 0x01, 0x88}) // frame header OBU: show_existing_frame, slot 0
+		deltas = append(deltas, 1)
+	}
+	seq := muxSequence(tus, nil, si.seq, nil, si.w, si.h, deltas, 30, -1, false)
+	if len(seq) > 64<<10 {
+		t.Fatalf("test file is %d bytes", len(seq))
+	}
+	if _, _, err := (&Decoder{}).DecodeAll(seq); err != errTooBig {
+		t.Errorf("animation total: got %v, want errTooBig", err)
+	}
+	// The first frames are fine on their own, and a smaller animation of
+	// the same frames decodes.
+	small := muxSequence(tus[:20], nil, si.seq, nil, si.w, si.h, deltas[:20], 30, -1, false)
+	a, _, err := (&Decoder{}).DecodeAll(small)
+	if err != nil || len(a.Frames) != 20 {
+		t.Fatalf("small animation: %v", err)
+	}
+	if !bytes.Equal(a.Frames[0].Image.Pix, a.Frames[19].Image.Pix) {
+		t.Errorf("show_existing_frame should repeat the key frame")
+	}
+}

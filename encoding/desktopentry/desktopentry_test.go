@@ -62,10 +62,10 @@ func TestRoundTrip(t *testing.T) {
 
 func TestExec(t *testing.T) {
 	for in, want := range map[string][]string{
-		`example %U`:                         {"example", "%U"},
+		`example %U`:                          {"example", "%U"},
 		`"/opt/my app/bin" --x "a \"q\" \$x"`: {"/opt/my app/bin", "--x", `a "q" $x`},
-		`a  b`:                               {"a", "b"},
-		`a ""`:                               {"a", ""},
+		`a  b`:                                {"a", "b"},
+		`a ""`:                                {"a", ""},
 	} {
 		got, err := SplitExec(in)
 		if err != nil || !reflect.DeepEqual(got, want) {
@@ -96,7 +96,7 @@ func TestValidate(t *testing.T) {
 		Name: "Example", Comment: "Does things", Icon: "org.example.App",
 		Exec:       QuoteExec([]string{"/opt/my app/example", "%U"}),
 		Categories: []string{"Utility"}, MimeType: []string{"x-scheme-handler/example", "text/x-example"},
-		Keywords:   []string{"semi;colon"}, StartupNotify: true, StartupWMClass: "example",
+		Keywords: []string{"semi;colon"}, StartupNotify: true, StartupWMClass: "example",
 		Actions: []Action{{ID: "new-window", Name: "New Window", Exec: "example --new"}},
 		Extra:   map[string]string{"X-Example": "1"},
 	}

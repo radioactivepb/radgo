@@ -32,22 +32,22 @@ type Writer struct {
 	// Title is stored in the segment info.
 	Title string
 
-	started   bool
-	closed    bool
-	off       int64 // bytes written
-	segData   int64 // offset of the segment payload
-	segSizeAt int64
-	seekAt    int64 // offset of the reserved SeekHead
-	durAt     int64 // offset of the Duration float payload
+	started            bool
+	closed             bool
+	off                int64 // bytes written
+	segData            int64 // offset of the segment payload
+	segSizeAt          int64
+	seekAt             int64 // offset of the reserved SeekHead
+	durAt              int64 // offset of the Duration float payload
 	infoPos, tracksPos int64
-	maxEnd    int64 // ms
-	hasVideo  bool
+	maxEnd             int64 // ms
+	hasVideo           bool
 
-	cluster  []byte // buffered cluster body
-	cTime    int64  // cluster timestamp (ms)
-	cOpen    bool
-	cKey     bool // cluster starts with a video key frame
-	cues     []wcue
+	cluster []byte // buffered cluster body
+	cTime   int64  // cluster timestamp (ms)
+	cOpen   bool
+	cKey    bool // cluster starts with a video key frame
+	cues    []wcue
 }
 
 type wtrack struct {

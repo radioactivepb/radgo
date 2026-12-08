@@ -8,8 +8,10 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func terms(s string) []string {
@@ -329,4 +331,24 @@ func FuzzReadFrom(f *testing.F) {
 		ix.Search(ParseQuery("apple* OR \"apple pie\" OR aple~"), nil)
 		ix.Add("new", Field{"body", "apple"})
 	})
+}
+
+// A very long fuzzy word (a paste into a search box) must not be
+// converted once per indexed term.
+func TestLongFuzzyWord(t *testing.T) {
+	ix := New(nil)
+	for i := 0; i < 20000; i++ {
+		ix.Add(strconv.Itoa(i), Field{Name: "body", Text: "w" + strconv.Itoa(i)})
+	}
+	q := ParseQuery(strings.Repeat("x", 200000) + "~")
+	start := time.Now()
+	if hits := ix.Search(q, nil); len(hits) != 0 {
+		t.Fatalf("%d hits", len(hits))
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("took %v", d)
+	}
+	if hits := ix.Search(ParseQuery("w1234~"), &SearchOptions{Limit: 100}); len(hits) < 10 {
+		t.Fatalf("fuzzy search found %d", len(hits))
+	}
 }

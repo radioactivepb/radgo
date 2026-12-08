@@ -237,16 +237,25 @@ func (g *Grammar) init() {
 
 // A Token is a run of a line with the same scopes. Start and End are byte
 // offsets into the line. Scopes run from the grammar's scope name to the
-// innermost scope; the slice is shared and must not be modified.
+// innermost scope; the slice is shared and must not be modified. Text
+// nested more than 128 scopes deep keeps the innermost 128.
 type Token struct {
 	Start, End int
 	Scopes     []string
 }
 
+// maxScopes is the most scope names a token carries. Real grammars nest
+// a few dozen deep; text such as ten thousand open brackets nests without
+// limit, and a full copy of the names at every level would take memory
+// quadratic in the depth. Past this depth the outermost names are left
+// out.
+const maxScopes = 128
+
 // scopeList is an immutable stack of scope names.
 type scopeList struct {
 	parent *scopeList
-	names  []string // every name from the root, this one last
+	depth  int      // names from the root, this one included
+	names  []string // the innermost maxScopes names, this one last
 }
 
 func (s *scopeList) push(path string) *scopeList {
@@ -256,13 +265,18 @@ func (s *scopeList) push(path string) *scopeList {
 	cur := s
 	for _, name := range strings.Split(path, " ") {
 		var base []string
+		depth := 1
 		if cur != nil {
 			base = cur.names
+			depth = cur.depth + 1
+		}
+		if len(base) == maxScopes {
+			base = base[1:]
 		}
 		names := make([]string, len(base)+1)
 		copy(names, base)
 		names[len(base)] = name
-		cur = &scopeList{parent: cur, names: names}
+		cur = &scopeList{parent: cur, depth: depth, names: names}
 	}
 	return cur
 }
@@ -282,7 +296,7 @@ func scopeListEqual(a, b *scopeList) bool {
 		if a == nil || b == nil {
 			return false
 		}
-		if a.names[len(a.names)-1] != b.names[len(b.names)-1] || len(a.names) != len(b.names) {
+		if a.names[len(a.names)-1] != b.names[len(b.names)-1] || a.depth != b.depth {
 			return false
 		}
 		a, b = a.parent, b.parent

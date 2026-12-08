@@ -26,12 +26,12 @@ func TestFFprobe(t *testing.T) {
 	v := []string{"-f", "lavfi", "-i", "testsrc2=size=176x144:rate=25:duration=6"}
 	a := []string{"-f", "lavfi", "-i", "sine=frequency=440:duration=6.1"}
 	gen := map[string][]string{
-		"vp9opus.webm":  append(append(append([]string{}, v...), a...), "-c:v", "libvpx-vp9", "-b:v", "200k", "-c:a", "libopus"),
+		"vp9opus.webm":   append(append(append([]string{}, v...), a...), "-c:v", "libvpx-vp9", "-b:v", "200k", "-c:a", "libopus"),
 		"vp8vorbis.webm": append(append(append([]string{}, v...), a...), "-c:v", "libvpx", "-c:a", "libvorbis"),
-		"h264aac.mkv":   append(append(append([]string{}, v...), a...), "-c:v", "libx264", "-bf", "3", "-c:a", "aac"),
-		"opus.mka":      append(append([]string{}, a...), "-c:a", "libopus", "-frame_duration", "60"),
-		"flacpcm.mkv":   append(append(append([]string{}, a...), a...), "-map", "0", "-map", "1", "-c:a:0", "flac", "-c:a:1", "pcm_s16le"),
-		"live.webm":     append(append(append([]string{}, v...), a...), "-c:v", "libvpx", "-c:a", "libopus", "-live", "1", "-cluster_time_limit", "500"),
+		"h264aac.mkv":    append(append(append([]string{}, v...), a...), "-c:v", "libx264", "-bf", "3", "-c:a", "aac"),
+		"opus.mka":       append(append([]string{}, a...), "-c:a", "libopus", "-frame_duration", "60"),
+		"flacpcm.mkv":    append(append(append([]string{}, a...), a...), "-map", "0", "-map", "1", "-c:a:0", "flac", "-c:a:1", "pcm_s16le"),
+		"live.webm":      append(append(append([]string{}, v...), a...), "-c:v", "libvpx", "-c:a", "libopus", "-live", "1", "-cluster_time_limit", "500"),
 	}
 	for name, args := range gen {
 		args = append([]string{"-v", "error", "-y"}, args...)

@@ -20,16 +20,16 @@ const (
 
 // Reader demultiplexes an MP4 file.
 type Reader struct {
-	r        io.Reader
-	rs       io.ReadSeeker
-	pos      int64 // stream position (for non-seekable input)
-	size     int64 // file size, -1 if unknown
-	Brand    string   // major brand from ftyp
-	Brands   []string // compatible brands
-	tracks   []media.Track
-	ti       []*trackState
-	byID     map[uint32]*trackState
-	movieTS  uint32
+	r       io.Reader
+	rs      io.ReadSeeker
+	pos     int64    // stream position (for non-seekable input)
+	size    int64    // file size, -1 if unknown
+	Brand   string   // major brand from ftyp
+	Brands  []string // compatible brands
+	tracks  []media.Track
+	ti      []*trackState
+	byID    map[uint32]*trackState
+	movieTS uint32
 
 	fragmented bool
 	samples    []sampleRef // file-order queue (progressive files and loaded fragments)
@@ -55,12 +55,12 @@ type trackState struct {
 }
 
 type sample struct {
-	off      int64
-	size     uint32
-	dts      int64
-	cts      int32
-	dur      uint32
-	key      bool
+	off  int64
+	size uint32
+	dts  int64
+	cts  int32
+	dur  uint32
+	key  bool
 }
 
 type sampleRef struct {

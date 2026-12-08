@@ -9,13 +9,13 @@ import (
 )
 
 type srtpVector struct {
-	Profile    uint16   `json:"profile"`
-	Key        string   `json:"key"`
-	Salt       string   `json:"salt"`
-	RTP        []string `json:"rtp"`
-	SRTP       []string `json:"srtp"`
-	RTCP       []string `json:"rtcp"`
-	SRTCP      []string `json:"srtcp"`
+	Profile uint16   `json:"profile"`
+	Key     string   `json:"key"`
+	Salt    string   `json:"salt"`
+	RTP     []string `json:"rtp"`
+	SRTP    []string `json:"srtp"`
+	RTCP    []string `json:"rtcp"`
+	SRTCP   []string `json:"srtcp"`
 }
 
 // srtpVectors prints Pion-encrypted RTP and RTCP packets as JSON for

@@ -96,7 +96,7 @@ type Track struct {
 
 	// Video.
 	Width, Height               int
-	DisplayWidth, DisplayHeight int // 0 when equal to Width/Height
+	DisplayWidth, DisplayHeight int     // 0 when equal to Width/Height
 	FrameRate                   float64 // nominal, 0 if unknown
 	Rotation                    int     // clockwise degrees from the MP4 matrix
 	Color                       ColorInfo

@@ -239,8 +239,12 @@ func (ix *Index) expand(n *qnode, terms []string, i int) []*postings {
 	switch {
 	case n.fuzzy > 0 && len(terms) == 1:
 		var out []*postings
+		rt := []rune(t) // once, not per indexed term
 		for _, s := range ix.sortedTerms() {
-			if withinEdits(t, s, n.fuzzy) {
+			if d := len(s) - len(t); d > 4*(len(rt)+n.fuzzy) || -d > 4*(len(s)+n.fuzzy) {
+				continue // byte lengths too far apart for any rune counts to be close
+			}
+			if withinEditsRunes(rt, s, n.fuzzy) {
 				out = append(out, ix.terms[s])
 				if len(out) == maxExpansions {
 					break
@@ -410,11 +414,15 @@ func difference(a, b []uint32) []uint32 {
 // withinEdits reports whether a and b are at most k edits apart, counting
 // insertions, deletions, substitutions and swaps of adjacent runes.
 func withinEdits(a, b string, k int) bool {
-	ra, rb := []rune(a), []rune(b)
-	if d := len(ra) - len(rb); d > k || -d > k {
+	return withinEditsRunes([]rune(a), b, k)
+}
+
+func withinEditsRunes(ra []rune, b string, k int) bool {
+	if d := len(ra) - utf8.RuneCountInString(b); d > k || -d > k {
 		return false
 	}
-	if utf8.RuneCountInString(a) == 0 {
+	rb := []rune(b)
+	if len(ra) == 0 {
 		return len(rb) <= k
 	}
 	// Optimal string alignment distance, rows of length len(rb)+1, with

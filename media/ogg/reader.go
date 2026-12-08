@@ -48,7 +48,7 @@ type stream struct {
 	preSkip   int64
 	theora    uint // Theora granule shift; 0 for other codecs
 	vorbis    *pktdur.Vorbis
-	flacBlock int64  // fixed block size from STREAMINFO (if min == max)
+	flacBlock int64 // fixed block size from STREAMINFO (if min == max)
 	ended     bool
 	resume    bool // after a seek: drop complete packets on the first page
 }

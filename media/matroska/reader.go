@@ -21,9 +21,9 @@ const (
 
 // Reader demultiplexes a Matroska or WebM file.
 type Reader struct {
-	er       *ElementReader
-	DocType  string
-	Title    string
+	er                    *ElementReader
+	DocType               string
+	Title                 string
 	MuxingApp, WritingApp string
 
 	tracks   []media.Track
@@ -49,13 +49,13 @@ type Reader struct {
 }
 
 type trackInfo struct {
-	idx         int // index in tracks
-	defaultDur  int64 // ns
-	strip       []byte // header stripping prefix
-	compressed  bool   // unsupported compression or encryption
-	lacing      bool
-	samples     func([]byte) int64 // samples in an audio frame, -1 if unknown
-	rate        int64
+	idx        int    // index in tracks
+	defaultDur int64  // ns
+	strip      []byte // header stripping prefix
+	compressed bool   // unsupported compression or encryption
+	lacing     bool
+	samples    func([]byte) int64 // samples in an audio frame, -1 if unknown
+	rate       int64
 }
 
 type cue struct {

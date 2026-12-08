@@ -30,10 +30,10 @@ var (
 
 // box is a parsed box header.
 type box struct {
-	typ    string
-	start  int64 // offset of the header
-	data   int64 // offset of the payload
-	size   int64 // payload size; -1 means "to end of file"
+	typ   string
+	start int64 // offset of the header
+	data  int64 // offset of the payload
+	size  int64 // payload size; -1 means "to end of file"
 }
 
 // readBoxHeader reads a box header from r at offset off.

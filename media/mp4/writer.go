@@ -47,13 +47,13 @@ type wtrack struct {
 	scale   int64
 	samples []wsample
 	// fragmented: samples of the current fragment
-	frag    []wsample
-	fragDTS int64 // decode time of the next fragment
-	data    [][]byte
+	frag     []wsample
+	fragDTS  int64 // decode time of the next fragment
+	data     [][]byte
 	firstPTS int64
-	seenPTS bool
+	seenPTS  bool
 	ctsShift int64
-	lastDTS int64
+	lastDTS  int64
 	totalDur int64
 }
 
@@ -301,7 +301,10 @@ func fixTimes(s []wsample, video bool, next int64, haveNext bool) {
 func (w *Writer) flushFragment() error {
 	w.seq++
 	var moof buf
-	type fix struct{ at int; t *wtrack }
+	type fix struct {
+		at int
+		t  *wtrack
+	}
 	var fixes []fix
 	moof.box("moof", func(b *buf) {
 		b.full("mfhd", 0, 0, func(b *buf) { b.u32(w.seq) })

@@ -37,17 +37,17 @@ func TestFFprobe(t *testing.T) {
 		return o
 	}
 	gen := map[string][]string{
-		"h264aac.mp4":      cat(va, []string{"-c:v", "libx264", "-bf", "3", "-c:a", "aac"}),
-		"faststart.mp4":    cat(va, []string{"-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart"}),
-		"frag.mp4":         cat(va, []string{"-c:v", "libx264", "-bf", "2", "-c:a", "aac", "-movflags", "frag_keyframe+empty_moov+default_base_moof"}),
-		"cmaf.mp4":         cat(va, []string{"-c:v", "libx264", "-c:a", "aac", "-movflags", "frag_every_frame+empty_moov+separate_moof"}),
-		"opus.mp4":         cat(a, []string{"-c:a", "libopus"}),
-		"flac.mp4":         cat(a, []string{"-c:a", "flac", "-strict", "-2"}),
-		"vp9.mp4":          cat(v, []string{"-c:v", "libvpx-vp9", "-b:v", "100k"}),
-		"quicktime.mov":    cat(va, []string{"-c:v", "libx264", "-c:a", "aac"}),
-		"av1.mp4":          cat(v, []string{"-c:v", "libaom-av1", "-cpu-used", "8", "-b:v", "100k"}),
-		"hevc.mp4":         cat(va, []string{"-c:v", "libx265", "-x265-params", "log-level=none", "-c:a", "aac"}),
-		"rotated.mp4":      cat(v, []string{"-c:v", "libx264", "-metadata:s:v", "rotate=90"}),
+		"h264aac.mp4":   cat(va, []string{"-c:v", "libx264", "-bf", "3", "-c:a", "aac"}),
+		"faststart.mp4": cat(va, []string{"-c:v", "libx264", "-c:a", "aac", "-movflags", "+faststart"}),
+		"frag.mp4":      cat(va, []string{"-c:v", "libx264", "-bf", "2", "-c:a", "aac", "-movflags", "frag_keyframe+empty_moov+default_base_moof"}),
+		"cmaf.mp4":      cat(va, []string{"-c:v", "libx264", "-c:a", "aac", "-movflags", "frag_every_frame+empty_moov+separate_moof"}),
+		"opus.mp4":      cat(a, []string{"-c:a", "libopus"}),
+		"flac.mp4":      cat(a, []string{"-c:a", "flac", "-strict", "-2"}),
+		"vp9.mp4":       cat(v, []string{"-c:v", "libvpx-vp9", "-b:v", "100k"}),
+		"quicktime.mov": cat(va, []string{"-c:v", "libx264", "-c:a", "aac"}),
+		"av1.mp4":       cat(v, []string{"-c:v", "libaom-av1", "-cpu-used", "8", "-b:v", "100k"}),
+		"hevc.mp4":      cat(va, []string{"-c:v", "libx265", "-x265-params", "log-level=none", "-c:a", "aac"}),
+		"rotated.mp4":   cat(v, []string{"-c:v", "libx264", "-metadata:s:v", "rotate=90"}),
 	}
 	for name, args := range gen {
 		args = append([]string{"-v", "error", "-y"}, args...)

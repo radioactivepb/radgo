@@ -150,7 +150,7 @@ func TestSeek(t *testing.T) {
 	w.PageDuration = 0.1
 	w.AddTrack(media.Track{Codec: media.CodecOpus, Channels: 1, CodecDelay: 312})
 	pkt := make([]byte, 400)
-	pkt[0] = 0xf8 // CELT FB 20 ms mono
+	pkt[0] = 0xf8               // CELT FB 20 ms mono
 	for i := 0; i < 3000; i++ { // 60 s
 		pkt[1] = byte(i)
 		pkt[2] = byte(i >> 8)

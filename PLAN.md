@@ -138,16 +138,31 @@ archive/zip and archive/tar are used, not rewritten.
 Done: compress/deflate64, compress/lz4, compress/snappy, compress/lzma
 (LZMA, LZMA2, .lzma), compress/xz, compress/bcj, compress/bzip2 (encoder),
 hash/xxhash, archive/zipx, archive/sevenzip (reader), archive/extract.
+Round 3 below added the encoders and the rest.
 
-Possible next steps (not started; ask Josh first):
-1. LZMA optimal parsing (price tables, like xz's normal mode): about 5-10%
-   smaller output; and a faster encoder (currently ~4 MB/s at level 6).
-2. Zstandard encoder and dictionary support in compress/zstd (zstd is the
-   modern default for packages, HTTP and databases).
-3. Brotli encoder (HTTP `Content-Encoding: br` for servers, WOFF2 writing).
-4. PPMd (7z's text method, ZIP method 98) decoder for archive/sevenzip.
-5. A 7z writer (LZMA2, BCJ, AES) for apps that create archives.
-6. XXH3 in hash/xxhash; seekable xz/zstd readers (random access by block).
+## Round 3: compression (2026-12-07/08)
+
+Josh said "continue all work"; the round-2 suggestions were done in this
+order, all pushed to main:
+1. compress/zstd encoder (levels 1-22, fast/dfast/greedy/lazy/btlazy2 and
+   btopt from 16), dictionaries (ParseDict, RawDict, BuildDict fastCover
+   trainer), dcz helpers (RFC 9842), archive/zipx method 93 writer.
+2. compress/brotli encoder (q1-11; context clustering and static
+   dictionary from q5, zopfli-style DP at q10-11).
+3. compress/lzma optimal parsing at levels 4-9.
+4. compress/ppmd (PPMdH + 7z range coder, encoder and decoder), wired into
+   archive/sevenzip.
+5. archive/sevenzip writer.
+6. hash/xxhash XXH3/XXH128; seekable xz reader; zstd seekable format
+   (compress/internal/seekable is the shared ReaderAt core).
+
+Left over / ideas, not started:
+- Brotli block splitting (q10-11 are 2-4% behind the reference) and
+  shared dictionaries (dcb; no reference implementation in the sandbox).
+- zstd decoder speed (~90 MB/s); zstd long-distance matching.
+- ZIP PPMd (method 98, PPMd var.I / Ppmd8) for archive/zipx.
+- 7z writer: encoder reuse across non-solid files; BCJ2.
+- Fuzz targets for archive/zipx and compress/bcj (reviewer note below).
 
 ## Round 2: networking, Intl and app libraries (2026-12-07)
 

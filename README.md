@@ -40,12 +40,13 @@ ZIP (with ZIP64) and tar; use those. These packages cover what it lacks.
 
 | Package | What it does |
 |---|---|
-| `compress/brotli` | Brotli decoder (RFC 7932). `Decode` and a streaming `NewReader`. |
-| `compress/zstd` | Zstandard decoder (RFC 8878). No dictionaries. |
+| `compress/brotli` | Brotli (RFC 7932), both ways. Encoder qualities 1-11: context modelling and the static dictionary from 5, a zopfli-style optimal parse at 10-11. `Flush` for streaming responses. |
+| `compress/zstd` | Zstandard (RFC 8878), both ways. Encoder levels 1-22 (libzstd's fast to btopt strategies, price-based optimal parse from 16), dictionaries (formatted and raw, `BuildDict` trains one from samples), dictionary-compressed HTTP (`dcz`, RFC 9842) helpers, and the seekable format (`NewSeekableWriter`, `NewSeekableReader`). |
 | `compress/lz4` | LZ4 block and frame formats, both ways. Fast and LZ4HC-style (levels 2-12) encoders; frames with linked or independent blocks, checksums, skippable and legacy frames. |
 | `compress/snappy` | Snappy block format (Parquet, LevelDB) and the `sNaPpY` framing format, both ways. |
-| `compress/lzma` | LZMA and LZMA2, both ways: raw streams (7z, ZIP), the legacy `.lzma` file format and LZMA2 chunk streams. Binary-tree match finder; level 6 is about xz -6's size. |
-| `compress/xz` | The `.xz` format, both ways: CRC32/CRC64/SHA-256 checks, multiple blocks and streams, BCJ and Delta filters. |
+| `compress/lzma` | LZMA and LZMA2, both ways: raw streams (7z, ZIP), the legacy `.lzma` file format and LZMA2 chunk streams. Price-based optimal parsing at levels 4-9, like xz's normal mode: level 6 is within 0.2% of xz -6's size. |
+| `compress/xz` | The `.xz` format, both ways: CRC32/CRC64/SHA-256 checks, multiple blocks and streams, BCJ and Delta filters. `NewSeekableReader` gives random access through the index (fast for multi-block files from `xz -T`, `--block-size` or `WriterOptions.BlockSize`). |
+| `compress/ppmd` | PPMd variant H with 7-Zip's range coder (7z method 030401), both ways. Byte-identical to 7-Zip's output. |
 | `compress/bzip2` | bzip2 encoder (decode with the standard library's `compress/bzip2`). SA-IS block sorting, parallel blocks, same size as `bzip2 -9`. |
 | `compress/bcj` | The branch converters of xz and 7z (x86, ARM, ARM-Thumb, ARM64, PowerPC, SPARC, IA-64) and the Delta filter. |
 | `compress/deflate64` | Deflate64 decoder (ZIP method 9, written by 7-Zip and Windows for big files). |
@@ -55,14 +56,14 @@ ZIP (with ZIP64) and tar; use those. These packages cover what it lacks.
 | Package | What it does |
 |---|---|
 | `archive/zipx` | Extends the standard library's `archive/zip`: Deflate64, bzip2, LZMA, Zstandard and xz entries; ZipCrypto and WinZip AES decryption; bzip2/LZMA/xz compressors and AES-256 encrypted entries for writing. |
-| `archive/sevenzip` | 7z reader: solid archives, encrypted files and headers (7zAES), LZMA, LZMA2, Deflate, Deflate64, BZip2, Copy, BCJ, BCJ2, ARM64 and Delta. |
+| `archive/sevenzip` | 7z, both ways. Reader: solid archives, encrypted files and headers (7zAES), LZMA, LZMA2, PPMd, Deflate, Deflate64, BZip2, Copy, BCJ, BCJ2, ARM64 and Delta. Writer: solid, block-solid or non-solid archives with LZMA2, LZMA, PPMd, BZip2, Deflate or Copy, a BCJ/ARM64/Delta filter, AES-256 for contents and names, Unix modes, symlinks and mtimes; `AddFS` adds a directory tree. |
 | `archive/extract` | Safe extraction of ZIP, 7z, tar, and tar or single files under gzip, bzip2, xz, Zstandard or LZ4, detected from the content. Path and symlink checks through `os.Root`, size and file-count limits. |
 
 ### hash
 
 | Package | What it does |
 |---|---|
-| `hash/xxhash` | XXH32 and XXH64, one-shot and as `hash.Hash32`/`hash.Hash64`. |
+| `hash/xxhash` | XXH32, XXH64, XXH3 (64-bit) and XXH128, one-shot and as streaming `hash.Hash` digests. XXH3 runs at about 8 GB/s. |
 
 ### crypto
 
@@ -353,6 +354,18 @@ case "br":
 case "zstd":
 	body = zstd.NewReader(body)
 }
+
+// Serving: compress a response body, flushing as the handler does.
+bw, _ := brotli.NewWriter(w, &brotli.WriterOptions{Quality: 5})
+bw.Write(page)
+bw.Flush()
+bw.Close()
+
+// zstd with a dictionary trained on similar small payloads.
+raw, _ := zstd.BuildDict(samples, &zstd.DictOptions{Size: 16 << 10})
+dict, _ := zstd.ParseDict(raw) // raw is also the file zstd --train would write
+small, _ := zstd.Encode(msg, &zstd.WriterOptions{Level: 9, Dict: dict})
+back, _ := zstd.DecodeDict(small, dict)
 ```
 
 ### Compression and archives
@@ -380,6 +393,19 @@ for _, f := range r.File {
 	rc, _ := f.Open() // in order: a solid folder is decoded once
 	_ = rc
 }
+
+// Write a 7z of a directory, encrypted with its file names hidden.
+out, _ := os.Create("backup.7z")
+zw, _ := sevenzip.NewWriter(out, &sevenzip.WriterOptions{Password: pw, EncryptHeader: true})
+zw.AddFS(os.DirFS("docs"))
+zw.Close()
+out.Close()
+
+// Random access into a big compressed file.
+f, _ := os.Open("dump.xz") // or a seekable .zst with zstd.NewSeekableReader
+fi, _ := f.Stat()
+sr, _ := xz.NewSeekableReader(f, fi.Size())
+sr.ReadAt(buf, 1<<30) // decodes only the block holding that offset
 
 // Unpack anything into a directory, refusing paths and links that escape.
 err := extract.File("out/", "download.tar.xz", &extract.Options{MaxBytes: 10 << 30})
@@ -590,10 +616,19 @@ package stops and returns an error instead.
   punctuation; there is no dictionary breaker.
 - `net/quic` and `net/http3` are clients only. `net/qpack` never uses the
   dynamic table. `net/ssh` is a client only and has no port forwarding.
-- Decoders only: `compress/brotli`, `compress/zstd`, `compress/deflate64`
-  and `archive/sevenzip` (no 7z writer). `archive/sevenzip` has no PPMd.
-- The LZMA encoder parses greedily with lazy matching, not with xz's
-  price-based optimal parser; it runs at about 4 MB/s at level 6.
+- `compress/deflate64` is a decoder only.
+- Brotli quality 10-11 output is 2-4% larger than the reference encoder's
+  (no block splitting). Shared Brotli dictionaries (`dcb`) are not
+  supported; `dcz` (zstd) is.
+- zstd level 19 output is about 1.5% larger than libzstd's. The zstd
+  decoder runs at about 90 MB/s, well below libzstd.
+- The LZMA encoder runs at about 3 MB/s at level 6 (xz -6 about 3.2 MB/s
+  on the same input).
+- PPMd runs at about 10 MB/s at order 6 (7-Zip about 15 MB/s). ZIP's PPMd
+  (method 98, variant I) is not supported.
+- The 7z writer needs an `io.WriteSeeker`. It does not write BCJ2, and
+  non-solid archives allocate a new encoder per file (about 11 MB for
+  LZMA2 level 6), which is slow for many small files.
 - JPEG: the standard library's `image/jpeg` cannot decode arithmetic-coded
   or 12-bit files; `image/jpegmeta` reports them.
 - `image/icc`: no named-colour profiles, no ICC v5. The 8-bit
@@ -643,13 +678,14 @@ How each area was verified beyond its unit tests:
 | `image/exif`, `image/jpegmeta` | Orientation transforms against Pillow's `exif_transpose`; Pillow-written progressive, CMYK and JFIF files; ICC profiles split over several APP2 segments, in and out of order. |
 | `image/icc` | LittleCMS master as a C harness (source in `testdata`): every pair of 63 profiles (the Compact-ICC set, 10 of which are committed in `testdata`, and the LittleCMS and Pillow test profiles) plus sRGB, in every intent with and without black point compensation: 22,326 transforms agree within 2×10⁻⁴ in `Float`, and both refuse the same 2,634. Floating-point tags: 100 profiles from a LittleCMS-based generator (`testdata/genfloat.c`: segmented curves with sampled and formula segments, matrices, float CLUTs of 1 to 5 inputs, every device space with XYZ and Lab PCS), every pair, 12,020 transforms within 2×10⁻⁴, the same 10,216 refused. Golden results for the committed profiles are in the unit tests. Pillow 13 (LittleCMS 2.19) on 8-bit images: within 1 level for matrix profiles. LittleCMS 2.19 has a black point bug fixed later on master (commit 6a5a890); this package follows master. Fuzzed. |
 | `image/webp` | All 128 decodable files of libwebp-test-data (the VP8 conformance vectors, lossless vectors, alpha filters) and 219 files Pillow made across qualities, methods, sizes, palettes and animation: every pixel equal to libwebp 1.6.0's output. |
-| `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes. |
+| `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes, plus libzstd streams made with trained and raw dictionaries. The reference decoders (python `brotli` 1.2, `zstandard` 0.26) decode everything the encoders write at every level, with and without dictionaries; pyzstd reads our seekable files and we read its. |
 | `compress/lzma`, `compress/xz`, `compress/bcj` | Streams from xz 5 at presets 0-9e, unusual lc/lp/pb, 4-8 KiB dictionaries, end markers, uncompressed LZMA2 chunks, every check type, multithreaded output, every BCJ filter and Delta+x86 chains; xz decodes everything the encoders write. |
 | `compress/lz4`, `compress/snappy` | Frames from the lz4 command (levels 1-12, linked blocks, checksums, legacy) and python-snappy blocks and streams; both tools decode our output. |
 | `compress/bzip2` | The standard library and bzip2(1) decode the output; SA-IS checked against a naive rotation sort. |
 | `compress/deflate64` | 7-Zip's Deflate64 at levels 1, 5 and 9 (including distances past 32 KiB), and the standard library's DEFLATE at every level. |
-| `archive/zipx`, `archive/sevenzip` | Archives from 7-Zip 23 (every 7z method and filter, BCJ2, AES with encrypted headers; ZIP Deflate64, BZip2, LZMA, ZipCrypto, AES-128/256), Python's zipfile and Info-ZIP; `7z t` accepts the ZIPs we write. |
-| `hash/xxhash` | The reference library's digests for 219 inputs and seeds. |
+| `compress/ppmd` | 7-Zip 23 archives at orders 2-32 and 64 KiB to 16 MiB of model memory (including runs where the model restarts): the encoder's output is byte-identical to 7-Zip's. |
+| `archive/zipx`, `archive/sevenzip` | Archives from 7-Zip 23 (every 7z method and filter, BCJ2, AES with encrypted headers; ZIP Deflate64, BZip2, LZMA, ZipCrypto, AES-128/256), Python's zipfile and Info-ZIP; `7z t` accepts the ZIPs we write. 7-Zip and py7zr extract every kind of 7z the writer makes, with modes, symlinks and mtimes intact. |
+| `hash/xxhash` | The reference library's XXH32/XXH64 digests for 219 inputs and seeds, and its XXH3/XXH128 digests for every length 0-261 and long inputs up to 1 MiB with three seeds, one-shot and streamed. |
 | `crypto/*` | RFC vectors, OpenSSL-generated keys and files, and the Go standard library where it has the same primitive. |
 | `net/ssh`, `net/sftp` | A real asyncssh server across every key exchange, cipher, MAC and host key type, with forced re-keying, all 28 key file encodings and transfers of tens of megabytes. |
 | `net/quic`, `net/http3` | A real aioquic server, including runs through a relay that drops 15% of datagrams. |
@@ -661,7 +697,9 @@ them. Without those servers the hermetic coverage of `net/ssh`, `net/quic`
 and `net/http3` is low, because there is no in-process server yet.
 
 Parsers that take untrusted bytes have fuzz targets (`go test -fuzz`):
-brotli, zstd, deflate64, lz4, snappy, lzma, xz, bzip2 (round trip), 7z, webp,
+brotli and zstd (decoding, and encoder round trips), zstd dictionaries,
+seekable xz and zstd, deflate64, lz4, snappy, lzma (and its encoder), xz,
+bzip2 (round trip), ppmd (decoding and round trip), 7z, webp,
 intl/number, intl/datetime (options and raw patterns), apng, gif, exif, jpegmeta, woff, hpack, qpack, ntlm, pkcs8, pkcs12, ocsp, sfnt, shape (text and corrupted fonts), mimesniff,
 regex, textenc, norm, segment, linebreak, bidi, intl/collate (rules and
 comparison order), toml, yaml and ini (parse, encode and parse again), sqlite (whole files, and WAL files).

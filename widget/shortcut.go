@@ -90,8 +90,11 @@ names:
 // Num Lock, with one extension: a plus ("Ctrl++" or "Ctrl+Plus") also
 // matches the Equal key with Shift added (how "+" is typed on US layouts,
 // Ctrl+Shift+=) and the keypad plus key (KeyKPAdd) with the label's own
-// modifiers. Write "KP+" to bind the keypad plus alone, "Ctrl+=" to bind
-// the Equal key alone.
+// modifiers. Because "Plus" and "+" name the Equal key, a plus label also
+// matches the Equal key without Shift (Ctrl+= fires "Ctrl++"). Write "KP+"
+// to bind the keypad plus alone, "Ctrl+=" to bind the Equal key alone.
+// When two items match one press (say "Ctrl+=" and "Ctrl++"), runShortcut
+// runs the first in menu order.
 func matchShortcut(s string, e *KeyEvent) bool {
 	m, k, plus, ok := parseShortcutPlus(s)
 	if !ok {

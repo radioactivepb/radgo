@@ -439,6 +439,11 @@ Polish (step 4, cloud thread):
   comment, and every public package a runnable Example (a11y, wayland,
   darwin and compose added; gfx has a small one, its full set lives in
   radlib image/gfx).
+- [x] Released 2026-12-08: radui-go v0.1.0 (240cd8e) with radlib-go
+  v0.2.0. Notes and the reusable tag script: project files
+  release/v0.1-notes.md and release/tag-v0.1.sh.
+- Stopped here 2026-12-08 7:40 AM CST (Josh low on usage); nothing in
+  progress. Pick up with the item below.
 - [ ] After v0.1: GPU renderer behind `gfx.Canvas` (Vulkan on Linux
   without cgo, Metal later). Josh 2026-12-08: after the v0.1 tag.
 

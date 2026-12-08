@@ -37,7 +37,10 @@ type Stmt interface {
 
 // Pattern is a binding or assignment target: *Ident, *ArrayPattern,
 // *ObjectPattern, *AssignPattern (target with default) and, for
-// assignment targets only, *Member.
+// assignment targets only, *Member, *CallExpr (sloppy web compatibility)
+// and *ParenExpr around a simple target. The parentheses are kept because
+// (f) = function () {} does not name the function (IsIdentifierRef is
+// false for a parenthesised target) while f = function () {} does.
 type Pattern interface {
 	Node
 	patternNode()
@@ -386,7 +389,10 @@ type ImportCall struct {
 }
 
 // ParenExpr records parenthesised expressions (needed for early errors and
-// function name inference); the compiler treats it transparently.
+// function name inference); the compiler treats it transparently. As a
+// Pattern it is a parenthesised simple assignment target such as the (a)
+// in (a) = 1 or [(o.p)] = xs; it never wraps a binding or a destructuring
+// pattern.
 type ParenExpr struct {
 	Span
 	X Expr
@@ -429,6 +435,8 @@ func (*AssignPattern) patternNode() {}
 // Call expressions are only valid targets in sloppy non-strict code for
 // web compatibility (f() = 1 throws a ReferenceError at runtime).
 func (*CallExpr) patternNode() {}
+
+func (*ParenExpr) patternNode() {}
 
 func (*Ident) exprNode()          {}
 func (*PrivateName) exprNode()    {}

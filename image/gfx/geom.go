@@ -51,6 +51,14 @@ func (r Rect) Intersect(s Rect) Rect {
 	return Rect{x0, y0, x1 - x0, y1 - y0}
 }
 
+// Contains reports whether p lies in r. Like image.Point.In, the left and
+// top edges are inside and the right and bottom edges are not, so
+// adjacent rectangles never both contain a point. An empty r contains
+// nothing.
+func (r Rect) Contains(p Point) bool {
+	return p.X >= r.X && p.X < r.X+r.W && p.Y >= r.Y && p.Y < r.Y+r.H
+}
+
 // Inset shrinks r by d on every side (grows it when d is negative).
 func (r Rect) Inset(d float64) Rect { return Rect{r.X + d, r.Y + d, r.W - 2*d, r.H - 2*d} }
 

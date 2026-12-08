@@ -369,3 +369,26 @@ func TestSetAntialias(t *testing.T) {
 		t.Error("Restore lost the setting")
 	}
 }
+
+func TestRectContains(t *testing.T) {
+	r := Rect{X: 10, Y: 20, W: 30, H: 40}
+	for _, c := range []struct {
+		p    Point
+		want bool
+	}{
+		{Pt(10, 20), true}, {Pt(39.9, 59.9), true}, {Pt(25, 40), true},
+		{Pt(40, 30), false}, {Pt(20, 60), false}, {Pt(9.9, 30), false}, {Pt(20, 19.9), false},
+	} {
+		if got := r.Contains(c.p); got != c.want {
+			t.Errorf("Contains(%v) = %v", c.p, got)
+		}
+	}
+	if (Rect{X: 1, Y: 1}).Contains(Pt(1, 1)) || (Rect{W: -5, H: 5}).Contains(Pt(-1, 1)) {
+		t.Error("empty rect contains a point")
+	}
+	// Adjacent rectangles share no point.
+	a, b := Rect{W: 10, H: 10}, Rect{X: 10, W: 10, H: 10}
+	if a.Contains(Pt(10, 5)) == b.Contains(Pt(10, 5)) {
+		t.Error("shared edge")
+	}
+}

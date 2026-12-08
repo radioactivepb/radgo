@@ -474,3 +474,23 @@ func TestSurfaceSizeOverflow(t *testing.T) {
 		t.Error("small surface changed")
 	}
 }
+
+// TestDrawMaskFarOffsets draws masks at offsets whose sum with the mask
+// origin wraps a 32-bit int; that used to index the mask out of range.
+func TestDrawMaskFarOffsets(t *testing.T) {
+	var p Path
+	p.Rect(Rect{-5, -5, 10, 10})
+	m := RasterizeMask(&p, Identity, 0)
+	vals := []int{math.MinInt, math.MinInt32, -1 << 30, -1, 0, 1, 1 << 30, math.MaxInt32 - 3, math.MaxInt32, math.MaxInt}
+	for _, x := range vals {
+		for _, y := range vals {
+			s := NewSurface(16, 16)
+			s.DrawMask(m, x, y, RGB(1, 2, 3))
+		}
+	}
+	s := NewSurface(16, 16)
+	s.DrawMask(m, 8, 8, RGB(1, 2, 3))
+	if s.Pixel(8, 8).A != 255 {
+		t.Error("mask not drawn at its place")
+	}
+}

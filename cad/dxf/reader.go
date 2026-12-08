@@ -40,6 +40,7 @@ type SyntaxError struct {
 	Msg  string
 }
 
+// Error returns the message with its line number.
 func (e *SyntaxError) Error() string { return fmt.Sprintf("dxf: line %d: %s", e.Line, e.Msg) }
 
 // ReadOptions are options for [Read]. The zero value and nil are the

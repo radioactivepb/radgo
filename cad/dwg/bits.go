@@ -1,8 +1,7 @@
-// Package dwg writes drawing.Drawing values as native AutoCAD DWG files.
-//
-// The format knowledge comes from the Open Design Alliance specification and
-// from studying LibreDWG's format description (docs/dwg/R2000_WRITE_SPEC.md);
+// Provenance: the format knowledge comes from the Open Design Alliance
+// specification and from studying LibreDWG's description of the format;
 // the code here is an independent implementation.
+
 package dwg
 
 import (

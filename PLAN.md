@@ -1085,3 +1085,20 @@ experimental. Decisions and gaps:
   reference drawing (98% with Arial).
 - Not yet: AutoCAD opening the output in an automated test, DWG R2004+,
   MTEXT, blocks and inserts in the reader.
+
+Reviewer notes (2026-12-08 11:55 AM CST, merged to main): vet clean on
+linux amd64/386, darwin/arm64 and windows/amd64; FuzzRead and
+FuzzRecognize ran clean; `dxf.Read`, `dxf.Write` and `dwg.Write` held up
+on bomb-shaped files (huge declared counts, 8 MB lines, 300,000
+entities, non-finite numbers). Fixed at merge: `cleanup.MergeCollinear`
+was quadratic on NaN or infinite coordinates or tolerance
+(TestMergeCollinearNonFinite). Open for the owner:
+
+- `outlinetext.Recognize` costs 10 to 20 ms per polygon on shapes that
+  are not glyphs (1,000 small squares in a row: 19 s), linear but with
+  `DefaultMaxPolys` at 262,144 one hostile PDF page can hold a core for
+  over an hour. Wanted before it leaves experimental: a work budget or a
+  context, and a cheap reject of blobs that cannot be text before
+  templates are rasterised (time is in place, bitmap.fill and dilate).
+- `cad/dwg` names LibreDWG (GPL) as a source of format knowledge in
+  bits.go. Josh should confirm no LibreDWG code or tables were copied.

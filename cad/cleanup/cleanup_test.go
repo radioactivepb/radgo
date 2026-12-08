@@ -3,6 +3,7 @@ package cleanup
 import (
 	"math"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
 )
@@ -101,5 +102,32 @@ func TestFits(t *testing.T) {
 	ec, ax, ay, dev, ok := FitEllipseAxis(pts)
 	if !ok || ec.Dist(drawing.Point{X: 5, Y: 1}) > 1e-6 || math.Abs(ax-3) > 1e-6 || math.Abs(ay-1.5) > 1e-6 || dev > 1e-6 {
 		t.Errorf("ellipse %v %g %g %g %v", ec, ax, ay, dev, ok)
+	}
+}
+
+// Non-finite coordinates or tolerance once made MergeCollinear quadratic:
+// 100,000 lines with a NaN took minutes.
+func TestMergeCollinearNonFinite(t *testing.T) {
+	var lines []Piece
+	for i := 0; i < 100000; i++ {
+		lines = append(lines, Piece{Kind: KindLine, P0: drawing.Point{X: math.NaN(), Y: float64(i)}, P1: drawing.Point{X: math.Inf(1), Y: float64(i + 1)}})
+	}
+	for _, tol := range []float64{0.01, math.NaN(), math.Inf(1), -1} {
+		t0 := time.Now()
+		if got := MergeCollinear(lines, tol); len(got) != len(lines) {
+			t.Errorf("tol %v: %d pieces, want %d unchanged", tol, len(got), len(lines))
+		}
+		if d := time.Since(t0); d > 5*time.Second {
+			t.Errorf("tol %v: took %v", tol, d)
+		}
+	}
+	fin := []Piece{{Kind: KindLine, P1: drawing.Point{X: 1}}, {Kind: KindLine, P0: drawing.Point{X: 1}, P1: drawing.Point{X: 2}}}
+	for i := 0; i < 50000; i++ {
+		fin = append(fin, Piece{Kind: KindLine, P0: drawing.Point{Y: float64(i + 1)}, P1: drawing.Point{X: 1, Y: float64(i + 1)}})
+	}
+	t0 := time.Now()
+	MergeCollinear(fin, math.NaN())
+	if d := time.Since(t0); d > 5*time.Second {
+		t.Errorf("NaN tolerance on finite lines took %v", d)
 	}
 }

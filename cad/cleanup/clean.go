@@ -19,6 +19,9 @@ type lineRec struct {
 }
 
 func MergeCollinear(lines []Piece, tol float64) []Piece {
+	if !(tol >= 0) || math.IsInf(tol, 0) {
+		tol = 0 // NaN, negative or infinite
+	}
 	groups := map[drawing.Style][]lineRec{}
 	var out []Piece
 	for _, p := range lines {
@@ -26,6 +29,12 @@ func MergeCollinear(lines []Piece, tol float64) []Piece {
 		l := d.Len()
 		if l < tol*0.01 {
 			continue // degenerate
+		}
+		if !finite(p.P0.X, p.P0.Y, p.P1.X, p.P1.Y) {
+			// Not comparable: NaN offsets would defeat the sorted scan
+			// below and make it quadratic.
+			out = append(out, p)
+			continue
 		}
 		ang := math.Atan2(d.Y, d.X)
 		if ang < 0 {
@@ -634,4 +643,14 @@ func FitEllipseAxis(pts []drawing.Point) (c drawing.Point, ax, ay, maxDev float6
 		maxDev = math.Max(maxDev, d)
 	}
 	return c, ax, ay, maxDev, true
+}
+
+// finite reports whether every value is a finite number.
+func finite(v ...float64) bool {
+	for _, x := range v {
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return false
+		}
+	}
+	return true
 }

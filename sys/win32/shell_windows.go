@@ -1,0 +1,60 @@
+//go:build windows
+
+package win32
+
+import (
+	"fmt"
+	"runtime"
+	"unsafe"
+)
+
+var procShellExecuteW = shell32.Proc("ShellExecuteW")
+
+// ShellExecute asks the shell to perform verb ("open", "print", "edit";
+// "" means the default verb) on file, which may be a path, a URL or a
+// program; params and dir are passed to a program and may be empty, and
+// show is an SW_ value. It returns once the shell has handed the job to
+// the handler, not when the handler finishes. Some handlers need COM on
+// the calling thread; call it from a thread that runs a message loop or
+// has called CoInitializeEx.
+func ShellExecute(owner HWND, verb, file, params, dir string, show int32) error {
+	if err := procShellExecuteW.Find(); err != nil {
+		return err
+	}
+	ptr := func(s string) *uint16 {
+		if s == "" {
+			return nil
+		}
+		return UTF16Ptr(s)
+	}
+	v, f, p, d := ptr(verb), ptr(file), ptr(params), ptr(dir)
+	r, _, _ := procShellExecuteW.Call(uintptr(owner), uintptr(unsafe.Pointer(v)), uintptr(unsafe.Pointer(f)),
+		uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(d)), uintptr(show))
+	runtime.KeepAlive(v)
+	runtime.KeepAlive(f)
+	runtime.KeepAlive(p)
+	runtime.KeepAlive(d)
+	// Results above 32 mean success; smaller ones are SE_ERR codes.
+	if r > 32 {
+		return nil
+	}
+	return &ShellError{Code: int(r)}
+}
+
+// ShellError is a failed ShellExecute; Code is its SE_ERR value.
+type ShellError struct{ Code int }
+
+// Error returns the error message.
+func (e *ShellError) Error() string {
+	msg := map[int]string{
+		0: "out of memory", 2: "file not found", 3: "path not found",
+		5: "access denied", 8: "out of memory", 26: "sharing violation",
+		27: "file association incomplete", 28: "DDE timeout", 29: "DDE failed",
+		30: "DDE busy", 31: "no application is associated with this file type",
+		32: "DLL not found",
+	}[e.Code]
+	if msg == "" {
+		msg = "error"
+	}
+	return fmt.Sprintf("win32: ShellExecute: %s (%d)", msg, e.Code)
+}

@@ -22,6 +22,10 @@
 // program starts with the URL or path as an argument on Linux (Targets
 // sorts them out, and app/instance hands them to a running instance).
 // On macOS they arrive as Apple events instead: see Receiver.
+//
+// On Windows only Open works (through the shell, as a double click in
+// Explorer does); Register, Unregister, Default and IsDefault return
+// ErrUnsupported there for now.
 package assoc
 
 import (

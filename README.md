@@ -250,6 +250,11 @@ cal.PaintDay = func(p *widget.Painter, cell gfx.Rect, day time.Time, s widget.Da
 }
 ```
 
+`ColorPicker` edits a colour with a saturation and brightness square,
+hue and opacity sliders, a field that takes any CSS colour, and optional
+swatches; `ColorButton` opens one in a popover. Colour models and CSS
+parsing come from `radlib-go/image/colorspace`.
+
 ### Customising
 
 Built-in widgets have no private hooks: a custom widget embeds `Base`

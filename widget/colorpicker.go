@@ -1,0 +1,733 @@
+package widget
+
+import (
+	"math"
+	"strconv"
+
+	"git.radon.win/radon/radlib-go/image/colorspace"
+	"git.radon.win/radon/radui-go/a11y"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/window"
+)
+
+// ColorPicker edits a colour: a saturation and brightness square, hue
+// and opacity sliders, a text field that takes any CSS colour (#hex,
+// rgb(), hsl(), oklch(), names) and an optional row of swatches. Each
+// part takes the keyboard focus in turn (Tab), and the square and
+// sliders move with the arrow keys.
+//
+// The colour is kept as HSV, so the hue survives dragging to grey or
+// black and back.
+type ColorPicker struct {
+	Base
+	// OnChange is called as the colour changes, also while dragging.
+	OnChange func(c gfx.Color)
+
+	hsv      colorspace.HSV
+	plane    *colorPlane
+	hue      *colorSlider
+	alpha    *colorSlider
+	field    *TextField
+	swatches *swatchGrid
+	noAlpha  bool
+	setting  bool // the field is being updated from the colour
+}
+
+// NewColorPicker returns a picker showing c.
+func NewColorPicker(c gfx.Color, onChange func(c gfx.Color)) *ColorPicker {
+	p := &ColorPicker{OnChange: onChange}
+	p.plane = &colorPlane{p: p}
+	p.plane.SetFocusable(true)
+	p.plane.Label = "Saturation and brightness"
+	p.hue = &colorSlider{p: p, hue: true}
+	p.hue.SetFocusable(true)
+	p.hue.Label = "Hue"
+	p.alpha = &colorSlider{p: p}
+	p.alpha.SetFocusable(true)
+	p.alpha.Label = "Opacity"
+	p.field = NewTextField("#rrggbb")
+	p.field.Label = "Colour"
+	p.field.OnChange = p.typed
+	p.field.OnSubmit = func(string) { p.showHex() }
+	p.swatches = &swatchGrid{p: p, hover: -1}
+	p.swatches.SetHidden(true)
+	p.SetChildren(p.plane, p.hue, p.alpha, p.field, p.swatches)
+	p.setColor(c, false)
+	return p
+}
+
+// Color returns the colour.
+func (p *ColorPicker) Color() gfx.Color {
+	n := p.hsv.RGB().NRGBA()
+	return gfx.RGBA(n.R, n.G, n.B, n.A)
+}
+
+// SetColor shows c without calling OnChange.
+func (p *ColorPicker) SetColor(c gfx.Color) { p.setColor(c, false) }
+
+// HSV returns the colour as hue (degrees), saturation, value and alpha.
+func (p *ColorPicker) HSV() colorspace.HSV { return p.hsv }
+
+// SetHSV shows a colour given as HSV without calling OnChange.
+func (p *ColorPicker) SetHSV(h colorspace.HSV) { p.setHSV(h, false) }
+
+// SetAlphaEnabled shows or hides the opacity slider. Without it,
+// colours are made opaque.
+func (p *ColorPicker) SetAlphaEnabled(on bool) {
+	p.noAlpha = !on
+	p.alpha.SetHidden(!on)
+	if !on && p.hsv.Alpha < 1 {
+		h := p.hsv
+		h.Alpha = 1
+		p.setHSV(h, false)
+	}
+	p.Relayout()
+}
+
+// SetSwatches sets the preset colours shown under the field; nil hides
+// the row.
+func (p *ColorPicker) SetSwatches(cs []gfx.Color) {
+	p.swatches.colors = cs
+	p.swatches.SetHidden(len(cs) == 0)
+	p.Relayout()
+}
+
+func (p *ColorPicker) setColor(c gfx.Color, notify bool) {
+	h := toRGB(c).HSV()
+	// Greys and black have no hue (or saturation): keep the current one.
+	if h.S == 0 || h.V == 0 {
+		h.H = p.hsv.H
+	}
+	if h.V == 0 {
+		h.S = p.hsv.S
+	}
+	p.setHSV(h, notify)
+}
+
+func (p *ColorPicker) setHSV(h colorspace.HSV, notify bool) {
+	h.H = math.Mod(math.Mod(h.H, 360)+360, 360)
+	h.S, h.V, h.Alpha = clamp(h.S, 0, 1), clamp(h.V, 0, 1), clamp(h.Alpha, 0, 1)
+	if p.noAlpha {
+		h.Alpha = 1
+	}
+	if math.IsNaN(h.H) {
+		h.H = 0
+	}
+	if h == p.hsv && p.field.Text() != "" {
+		return
+	}
+	old := p.Color()
+	p.hsv = h
+	p.plane.Invalidate()
+	p.hue.Invalidate()
+	p.alpha.Invalidate()
+	p.swatches.Invalidate()
+	p.Invalidate()
+	if !p.field.Focused() {
+		p.showHex()
+	}
+	if notify && p.OnChange != nil && p.Color() != old {
+		p.OnChange(p.Color())
+	}
+}
+
+// showHex writes the colour into the field.
+func (p *ColorPicker) showHex() {
+	c := p.Color()
+	s := toRGB(c).Hex()
+	if p.field.Text() != s {
+		p.setting = true
+		p.field.SetText(s)
+		p.setting = false
+	}
+}
+
+// typed applies the field's text once it parses as a colour.
+func (p *ColorPicker) typed(s string) {
+	if p.setting {
+		return
+	}
+	c, err := colorspace.Parse(s)
+	if err != nil {
+		return
+	}
+	n := c.MapToGamut().NRGBA()
+	p.setColor(gfx.RGBA(n.R, n.G, n.B, n.A), true)
+}
+
+// toRGB converts a gfx colour for colorspace.
+func toRGB(c gfx.Color) colorspace.RGB {
+	return colorspace.RGB{R: float64(c.R) / 255, G: float64(c.G) / 255, B: float64(c.B) / 255, Alpha: float64(c.A) / 255}
+}
+
+const (
+	colorPlaneH  = 150.0
+	colorSliderH = 16.0
+	colorPreview = 38.0
+	swatchSize   = 20.0
+)
+
+func (p *ColorPicker) Measure(c Constraints) Size {
+	th := p.Theme()
+	w := max(c.MinW, 232)
+	if c.MaxW > 0 && w > c.MaxW {
+		w = c.MaxW
+	}
+	h := colorPlaneH + th.Spacing + colorPreview + th.Spacing + th.ControlHeight
+	if !p.swatches.Hidden() {
+		h += th.Spacing + p.swatches.height(w)
+	}
+	return c.Clamp(Size{w, h})
+}
+
+func (p *ColorPicker) Arrange() {
+	th := p.Theme()
+	w := p.rect.W
+	p.plane.SetRect(gfx.Rect{W: w, H: colorPlaneH})
+	y := colorPlaneH + th.Spacing
+	sx := colorPreview + th.Spacing
+	sw := w - sx
+	if p.noAlpha {
+		p.hue.SetRect(gfx.Rect{X: sx, Y: y + (colorPreview-colorSliderH)/2, W: sw, H: colorSliderH})
+	} else {
+		gap := colorPreview - 2*colorSliderH
+		p.hue.SetRect(gfx.Rect{X: sx, Y: y, W: sw, H: colorSliderH})
+		p.alpha.SetRect(gfx.Rect{X: sx, Y: y + colorSliderH + gap, W: sw, H: colorSliderH})
+	}
+	y += colorPreview + th.Spacing
+	p.field.SetRect(gfx.Rect{Y: y, W: w, H: th.ControlHeight})
+	y += th.ControlHeight + th.Spacing
+	p.swatches.SetRect(gfx.Rect{Y: y, W: w, H: p.swatches.height(w)})
+}
+
+// Paint draws the preview swatch: the colour over a checkerboard.
+func (p *ColorPicker) Paint(pt *Painter) {
+	th := pt.Theme
+	y := colorPlaneH + th.Spacing
+	r := gfx.Rect{Y: y, W: colorPreview, H: colorPreview}
+	c := p.Color()
+	if c.A < 255 {
+		pt.Checkerboard(r, colorPreview/2, 6)
+	}
+	pt.FillRound(r, colorPreview/2, c)
+	pt.StrokeRound(r, colorPreview/2, 1, th.Border)
+}
+
+// colorPlane is the saturation (x) and value (y) square.
+type colorPlane struct {
+	Base
+	p *ColorPicker
+}
+
+func (c *colorPlane) Overflows() bool { return true }
+
+func (c *colorPlane) Paint(pt *Painter) {
+	th := pt.Theme
+	r := c.Bounds()
+	h := c.p.hsv
+	pure := colorspace.HSV{H: h.H, S: 1, V: 1, Alpha: 1}.RGB().NRGBA()
+	rad := th.Radius
+	pt.FillRoundPaint(r, rad, gfx.LinearGradient{
+		Start: gfx.Point{X: r.X, Y: 0}, End: gfx.Point{X: r.X + r.W, Y: 0},
+		Stops: []gfx.Stop{{Offset: 0, Color: gfx.RGB(255, 255, 255)}, {Offset: 1, Color: gfx.RGB(pure.R, pure.G, pure.B)}},
+	})
+	pt.FillRoundPaint(r, rad, gfx.LinearGradient{
+		Start: gfx.Point{X: 0, Y: r.Y}, End: gfx.Point{X: 0, Y: r.Y + r.H},
+		Stops: []gfx.Stop{{Offset: 0, Color: gfx.RGBA(0, 0, 0, 0)}, {Offset: 1, Color: gfx.RGB(0, 0, 0)}}, Dither: true,
+	})
+	pt.StrokeRound(r, rad, 1, th.Border.WithAlpha(th.Border.A/2))
+	x, y := r.X+h.S*r.W, r.Y+(1-h.V)*r.H
+	col := c.p.Color()
+	col.A = 255
+	pt.FillCircle(x, y, 7, col)
+	pt.StrokeCircle(x, y, 8, 2, gfx.RGB(255, 255, 255))
+	pt.StrokeCircle(x, y, 9, 1, gfx.RGBA(0, 0, 0, 90))
+	if c.focused && c.Root().WindowFocused() {
+		pt.StrokeCircle(x, y, 9+th.FocusWidth, th.FocusWidth, th.Accent.WithAlpha(170))
+	}
+}
+
+func (c *colorPlane) set(pos gfx.Point) {
+	r := c.Bounds()
+	h := c.p.hsv
+	// The last pixel row and column reach the ends.
+	h.S = clamp(pos.X/max(r.W-1, 1), 0, 1)
+	h.V = clamp(1-pos.Y/max(r.H-1, 1), 0, 1)
+	c.p.setHSV(h, true)
+}
+
+func (c *colorPlane) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		switch e.Kind {
+		case PointerDown:
+			if e.Button != window.ButtonLeft {
+				return false
+			}
+			c.set(e.Pos)
+			return true
+		case PointerMove:
+			if c.pressed {
+				c.set(e.Pos)
+				return true
+			}
+		case PointerUp:
+			return true
+		}
+	case *KeyEvent:
+		if !e.Pressed {
+			return false
+		}
+		step := 0.01
+		if e.Mods.Has(window.ModShift) {
+			step = 0.1
+		}
+		h := c.p.hsv
+		switch e.Key {
+		case window.KeyLeft:
+			h.S -= step
+		case window.KeyRight:
+			h.S += step
+		case window.KeyUp:
+			h.V += step
+		case window.KeyDown:
+			h.V -= step
+		default:
+			return false
+		}
+		c.p.setHSV(h, true)
+		return true
+	}
+	return false
+}
+
+// Access describes the square as a slider over saturation; its
+// description gives both values.
+func (c *colorPlane) Access(ac *AccessContext) {
+	h := c.p.hsv
+	ac.Node.Role = a11y.RoleSlider
+	ac.Node.Value = &a11y.Value{Min: 0, Max: 100, Step: 1, Now: math.Round(h.S * 100)}
+	ac.Node.Description = "saturation " + strconv.Itoa(int(math.Round(h.S*100))) + "%, brightness " + strconv.Itoa(int(math.Round(h.V*100))) + "%"
+	ac.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
+}
+
+// AccessRequest changes saturation.
+func (c *colorPlane) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 {
+		return false
+	}
+	h := c.p.hsv
+	switch {
+	case r.Kind == a11y.SetValue:
+		h.S = r.Number / 100
+	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:
+		h.S += 0.01
+	case r.Kind == a11y.DoAction && r.Action == a11y.Decrement:
+		h.S -= 0.01
+	default:
+		return false
+	}
+	c.p.setHSV(h, true)
+	return true
+}
+
+// colorSlider is the hue or opacity strip.
+type colorSlider struct {
+	Base
+	p   *ColorPicker
+	hue bool
+}
+
+func (s *colorSlider) value() float64 {
+	if s.hue {
+		return s.p.hsv.H / 360
+	}
+	return s.p.hsv.Alpha
+}
+
+func (s *colorSlider) set(v float64) {
+	h := s.p.hsv
+	if s.hue {
+		h.H = clamp(v, 0, 1) * 359.999
+	} else {
+		h.Alpha = clamp(v, 0, 1)
+	}
+	s.p.setHSV(h, true)
+}
+
+func (s *colorSlider) Overflows() bool { return true }
+
+func (s *colorSlider) Paint(pt *Painter) {
+	th := pt.Theme
+	r := s.Bounds()
+	rad := r.H / 2
+	var stops []gfx.Stop
+	if s.hue {
+		for i := 0; i <= 6; i++ {
+			n := colorspace.HSV{H: float64(i) * 60, S: 1, V: 1, Alpha: 1}.RGB().NRGBA()
+			stops = append(stops, gfx.Stop{Offset: float64(i) / 6, Color: gfx.RGB(n.R, n.G, n.B)})
+		}
+	} else {
+		pt.Checkerboard(r, rad, r.H/2)
+		c := s.p.Color()
+		stops = []gfx.Stop{{Offset: 0, Color: c.WithAlpha(0)}, {Offset: 1, Color: c.WithAlpha(255)}}
+	}
+	pt.FillRoundPaint(r, rad, gfx.LinearGradient{Start: gfx.Point{X: r.X + rad, Y: 0}, End: gfx.Point{X: r.X + r.W - rad, Y: 0}, Stops: stops})
+	pt.StrokeRound(r, rad, 1, th.Border.WithAlpha(th.Border.A/2))
+	x := rad + s.value()*(r.W-2*rad)
+	cy := r.H / 2
+	var knob gfx.Color
+	if s.hue {
+		n := colorspace.HSV{H: s.p.hsv.H, S: 1, V: 1, Alpha: 1}.RGB().NRGBA()
+		knob = gfx.RGB(n.R, n.G, n.B)
+	} else {
+		knob = s.p.Color()
+	}
+	pt.FillCircle(x, cy, rad+1, gfx.RGB(255, 255, 255))
+	pt.FillCircle(x, cy, rad-2, knob)
+	pt.StrokeCircle(x, cy, rad+2, 1, gfx.RGBA(0, 0, 0, 90))
+	if s.focused && s.Root().WindowFocused() {
+		pt.StrokeCircle(x, cy, rad+2+th.FocusWidth, th.FocusWidth, th.Accent.WithAlpha(170))
+	}
+}
+
+func (s *colorSlider) at(x float64) float64 {
+	rad := s.rect.H / 2
+	w := s.rect.W - 2*rad
+	if w <= 0 {
+		return 0
+	}
+	return (x - rad) / w
+}
+
+func (s *colorSlider) step() float64 {
+	if s.hue {
+		return 1.0 / 360
+	}
+	return 0.01
+}
+
+func (s *colorSlider) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		switch e.Kind {
+		case PointerDown:
+			if e.Button != window.ButtonLeft {
+				return false
+			}
+			s.set(s.at(e.Pos.X))
+			return true
+		case PointerMove:
+			if s.pressed {
+				s.set(s.at(e.Pos.X))
+				return true
+			}
+		case PointerUp:
+			return true
+		}
+	case *KeyEvent:
+		if !e.Pressed {
+			return false
+		}
+		st := s.step()
+		if e.Mods.Has(window.ModShift) {
+			st *= 10
+		}
+		v := s.value()
+		switch e.Key {
+		case window.KeyRight, window.KeyUp:
+			v += st
+		case window.KeyLeft, window.KeyDown:
+			v -= st
+		case window.KeyPageUp:
+			v += 10 * s.step()
+		case window.KeyPageDown:
+			v -= 10 * s.step()
+		case window.KeyHome:
+			v = 0
+		case window.KeyEnd:
+			v = 1
+		default:
+			return false
+		}
+		s.set(v)
+		return true
+	}
+	return false
+}
+
+// Access describes the strip as a slider in degrees or percent.
+func (s *colorSlider) Access(ac *AccessContext) {
+	ac.Node.Role = a11y.RoleSlider
+	ac.Node.States |= a11y.Horizontal
+	if s.hue {
+		ac.Node.Value = &a11y.Value{Min: 0, Max: 360, Step: 1, Now: math.Round(s.p.hsv.H)}
+	} else {
+		ac.Node.Value = &a11y.Value{Min: 0, Max: 100, Step: 1, Now: math.Round(s.p.hsv.Alpha * 100)}
+	}
+	ac.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
+}
+
+// AccessRequest sets or steps the value.
+func (s *colorSlider) AccessRequest(key int, r a11y.Request) bool {
+	if key != -1 {
+		return false
+	}
+	scale := 100.0
+	if s.hue {
+		scale = 360
+	}
+	switch {
+	case r.Kind == a11y.SetValue:
+		s.set(r.Number / scale)
+	case r.Kind == a11y.DoAction && r.Action == a11y.Increment:
+		s.set(s.value() + s.step())
+	case r.Kind == a11y.DoAction && r.Action == a11y.Decrement:
+		s.set(s.value() - s.step())
+	default:
+		return false
+	}
+	return true
+}
+
+// swatchGrid is the row (wrapping) of preset colours.
+type swatchGrid struct {
+	Base
+	p      *ColorPicker
+	colors []gfx.Color
+	hover  int
+	cursor int
+}
+
+func (g *swatchGrid) perRow(w float64) int {
+	n := int((w + 6) / (swatchSize + 6))
+	return max(n, 1)
+}
+
+func (g *swatchGrid) height(w float64) float64 {
+	if len(g.colors) == 0 {
+		return 0
+	}
+	rows := (len(g.colors) + g.perRow(w) - 1) / g.perRow(w)
+	return float64(rows)*(swatchSize+6) - 6
+}
+
+func (g *swatchGrid) cell(i int) gfx.Rect {
+	n := g.perRow(g.rect.W)
+	return gfx.Rect{X: float64(i%n) * (swatchSize + 6), Y: float64(i/n) * (swatchSize + 6), W: swatchSize, H: swatchSize}
+}
+
+func (g *swatchGrid) at(p gfx.Point) int {
+	for i := range g.colors {
+		if contains(g.cell(i), p) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (g *swatchGrid) Attached() { g.SetFocusable(true) }
+
+func (g *swatchGrid) Overflows() bool { return true }
+
+func (g *swatchGrid) PaintsHover() bool { return true }
+
+func (g *swatchGrid) Paint(pt *Painter) {
+	th := pt.Theme
+	cur := g.p.Color()
+	for i, c := range g.colors {
+		r := g.cell(i)
+		if c.A < 255 {
+			pt.Checkerboard(r, th.Radius, 5)
+		}
+		pt.FillRound(r, th.Radius, c)
+		pt.StrokeRound(r, th.Radius, 1, th.Border)
+		if c == cur {
+			pt.StrokeRound(r.Inset(-3), th.Radius+3, 2, th.Text)
+		} else if i == g.hover {
+			pt.StrokeRound(r.Inset(-3), th.Radius+3, 1, th.BorderStrong)
+		}
+		if i == g.cursor && g.focused && g.Root().WindowFocused() {
+			pt.StrokeRound(r.Inset(-3-th.FocusWidth), th.Radius+3+th.FocusWidth, th.FocusWidth, th.Accent.WithAlpha(170))
+		}
+	}
+}
+
+func (g *swatchGrid) Event(e Event) bool {
+	switch e := e.(type) {
+	case *PointerEvent:
+		switch e.Kind {
+		case PointerMove, PointerEnter:
+			if i := g.at(e.Pos); i != g.hover {
+				g.hover = i
+				g.Invalidate()
+			}
+		case PointerLeave:
+			g.hover = -1
+			g.Invalidate()
+		case PointerDown:
+			return e.Button == window.ButtonLeft
+		case PointerUp:
+			if i := g.at(e.Pos); i >= 0 && e.Button == window.ButtonLeft {
+				g.cursor = i
+				g.p.setColor(g.colors[i], true)
+			}
+			return true
+		}
+	case *KeyEvent:
+		if !e.Pressed || len(g.colors) == 0 {
+			return false
+		}
+		n := g.perRow(g.rect.W)
+		switch e.Key {
+		case window.KeyLeft:
+			g.cursor--
+		case window.KeyRight:
+			g.cursor++
+		case window.KeyUp:
+			g.cursor -= n
+		case window.KeyDown:
+			g.cursor += n
+		case window.KeyEnter, window.KeyKPEnter, window.KeySpace:
+			g.p.setColor(g.colors[g.cursor], true)
+			return true
+		default:
+			return false
+		}
+		g.cursor = max(0, min(g.cursor, len(g.colors)-1))
+		g.Invalidate()
+		return true
+	}
+	return false
+}
+
+// Access lists the swatches as a list of colours named by hex value.
+func (g *swatchGrid) Access(ac *AccessContext) {
+	ac.Node.Role = a11y.RoleList
+	ac.Node.Name = "Swatches"
+	cur := g.p.Color()
+	for i, c := range g.colors {
+		v := ac.Virtual(i, g.cell(i))
+		v.Role = a11y.RoleListItem
+		v.Name = toRGB(c).Hex()
+		v.States |= a11y.Selectable
+		if c == cur {
+			v.States |= a11y.Selected
+		}
+		v.Actions = []a11y.Action{a11y.Click}
+	}
+	if g.cursor < len(g.colors) {
+		ac.FocusVirtual(g.cursor)
+	}
+}
+
+// AccessRequest picks a swatch.
+func (g *swatchGrid) AccessRequest(key int, r a11y.Request) bool {
+	if key < 0 || key >= len(g.colors) || r.Kind != a11y.DoAction || r.Action != a11y.Click {
+		return false
+	}
+	g.cursor = key
+	g.p.setColor(g.colors[key], true)
+	return true
+}
+
+// ColorButton shows a colour and opens a ColorPicker below it when
+// clicked. Configure the picker through Picker; its OnChange belongs to
+// the button.
+type ColorButton struct {
+	Button
+	// OnChange is called as the colour changes in the open picker.
+	OnChange func(c gfx.Color)
+	picker   *ColorPicker
+	close    func()
+}
+
+// NewColorButton returns a button showing c.
+func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) *ColorButton {
+	b := &ColorButton{OnChange: onChange}
+	b.picker = NewColorPicker(c, func(c gfx.Color) {
+		b.Invalidate()
+		if b.OnChange != nil {
+			b.OnChange(c)
+		}
+	})
+	b.SetFocusable(true)
+	b.OnClick = b.Open
+	return b
+}
+
+// Picker returns the picker the button opens.
+func (b *ColorButton) Picker() *ColorPicker { return b.picker }
+
+// Color returns the colour.
+func (b *ColorButton) Color() gfx.Color { return b.picker.Color() }
+
+// SetColor changes the colour without calling OnChange.
+func (b *ColorButton) SetColor(c gfx.Color) {
+	b.picker.SetColor(c)
+	b.Invalidate()
+}
+
+// Open shows the picker.
+func (b *ColorButton) Open() {
+	if b.close != nil || b.Root() == nil {
+		return
+	}
+	b.close = b.ShowPopover(b.picker, window.PopupBelow, func() { b.close = nil })
+}
+
+// IsOpen reports whether the picker is showing.
+func (b *ColorButton) IsOpen() bool { return b.close != nil }
+
+func (b *ColorButton) Measure(c Constraints) Size {
+	th := b.Theme()
+	return c.Clamp(Size{th.ControlHeight + 16, th.ControlHeight})
+}
+
+func (b *ColorButton) Paint(p *Painter) {
+	saved, savedLay := b.text, b.lay
+	b.text, b.lay = "", nil
+	b.Button.Paint(p)
+	b.text, b.lay = saved, savedLay
+	th := p.Theme
+	r := b.Bounds().Inset(5)
+	c := b.Color()
+	if c.A < 255 {
+		p.Checkerboard(r, th.Radius-2, 5)
+	}
+	if b.Disabled() {
+		c = Mix(c, th.Window, 0.55)
+	}
+	p.FillRound(r, th.Radius-2, c)
+	p.StrokeRound(r, th.Radius-2, 1, th.Border)
+}
+
+func (b *ColorButton) Event(e Event) bool {
+	if k, ok := e.(*KeyEvent); ok && k.Pressed && k.Key == window.KeyDown && k.Mods.Has(window.ModAlt) {
+		b.Open()
+		return true
+	}
+	return b.Button.Event(e)
+}
+
+// Access describes the button as one that opens a colour picker, named
+// by its colour.
+func (b *ColorButton) Access(c *AccessContext) {
+	col := b.Color()
+	c.Node.Role = a11y.RoleButton
+	c.Node.Name = toRGB(col).Hex()
+	c.Node.States |= a11y.HasPopup
+	if b.close != nil {
+		c.Node.States |= a11y.Expanded
+	}
+	c.Node.Actions = []a11y.Action{a11y.Click}
+}
+
+// AccessRequest opens the picker on a click action.
+func (b *ColorButton) AccessRequest(key int, r a11y.Request) bool {
+	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !b.Disabled() {
+		b.Open()
+		return true
+	}
+	return false
+}

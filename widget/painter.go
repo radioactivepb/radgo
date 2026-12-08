@@ -48,6 +48,42 @@ func (p *Painter) FillRound(r gfx.Rect, rad float64, c gfx.Color) {
 	p.Canvas.Fill(&p.path, c)
 }
 
+// FillRoundPaint is FillRound with any paint, such as a gradient.
+func (p *Painter) FillRoundPaint(r gfx.Rect, rad float64, paint gfx.Paint) {
+	if r.Empty() {
+		return
+	}
+	p.path.Reset()
+	if rad > 0 {
+		p.path.RoundRect(r, min(rad, r.W/2, r.H/2))
+	} else {
+		p.path.Rect(r)
+	}
+	p.Canvas.Fill(&p.path, paint)
+}
+
+// Checkerboard fills r, with corners of radius rad, with grey and white
+// squares of size cell: the backdrop that shows a colour's transparency.
+func (p *Painter) Checkerboard(r gfx.Rect, rad, cell float64) {
+	if r.Empty() || cell <= 0 {
+		return
+	}
+	p.Save()
+	p.path.Reset()
+	p.path.RoundRect(r, max(0, min(rad, r.W/2, r.H/2)))
+	p.Canvas.ClipPath(&p.path)
+	p.Canvas.FillRect(r, gfx.RGB(255, 255, 255))
+	grey := gfx.RGB(204, 204, 204)
+	for y, row := r.Y, 0; y < r.Y+r.H; y, row = y+cell, row+1 {
+		for x, col := r.X, 0; x < r.X+r.W; x, col = x+cell, col+1 {
+			if (row+col)%2 == 1 {
+				p.Canvas.FillRect(gfx.Rect{X: x, Y: y, W: cell, H: cell}, grey)
+			}
+		}
+	}
+	p.Restore()
+}
+
 // StrokeRound outlines r with a line of width w drawn inside it, so a
 // 1-pixel border is crisp at integer coordinates.
 func (p *Painter) StrokeRound(r gfx.Rect, rad, w float64, c gfx.Color) {

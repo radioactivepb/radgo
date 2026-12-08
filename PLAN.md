@@ -293,7 +293,7 @@ Widgets (cloud thread), in order:
 - [x] Per-widget themes (`SetTheme`, `SetThemeFunc`), `ThemeChanger` /
   `Attacher`, layer `Owner`, `Root.Locale`.
 - [x] `Calendar`, `DatePicker`, `Base.ShowPopover`.
-- [ ] Colour picker.
+- [x] `ColorPicker`, `ColorButton` (radlib-go `image/colorspace`).
 - [ ] Rich-text / markdown view.
 - [ ] Drag-to-reorder lists.
 - [ ] Other common widgets real apps need.

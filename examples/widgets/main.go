@@ -133,10 +133,10 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		progress,
 		widget.Row(widget.NewLabel("Size:"), widget.NewDropdown([]string{"Small", "Medium", "Large"}, 1, func(i int) { say(fmt.Sprint("Dropdown: ", i)) })).WithAlign(widget.AlignCenter),
 		widget.NewSeparator(),
-		widget.NewHeading("Dates"),
+		widget.NewHeading("Pickers"),
 		widget.Row(widget.NewLabel("Due:"), widget.NewDatePicker(time.Now(), func(d time.Time) {
 			say("Date: " + d.Format(time.DateOnly))
-		})).WithAlign(widget.AlignCenter),
+		}), widget.NewLabel("Colour:"), colorButton(say)).WithAlign(widget.AlignCenter),
 	).WithPadding(widget.Pad(16)).WithAlign(widget.AlignStart)
 	setFlat(controls)
 
@@ -244,6 +244,18 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 }
 
 func disabled(b *widget.Button) *widget.Button { b.SetDisabled(true); return b }
+
+// colorButton opens a colour picker with a few swatches.
+func colorButton(say func(string)) *widget.ColorButton {
+	b := widget.NewColorButton(gfx.RGB(38, 112, 222), func(c gfx.Color) {
+		say(fmt.Sprintf("Colour: #%02x%02x%02x%02x", c.R, c.G, c.B, c.A))
+	})
+	b.Picker().SetSwatches([]gfx.Color{
+		gfx.RGB(204, 46, 46), gfx.RGB(230, 140, 30), gfx.RGB(240, 200, 40), gfx.RGB(60, 170, 80),
+		gfx.RGB(38, 112, 222), gfx.RGB(130, 80, 200), gfx.RGB(40, 40, 40), gfx.RGBA(255, 255, 255, 0),
+	})
+	return b
+}
 
 // greenButton shows a per-widget theme: a primary button with its own
 // accent, which still follows light and dark switches.

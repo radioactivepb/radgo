@@ -50,15 +50,15 @@ names runs.
 **Waiting board (cross-project; the Library Manager keeps it current and
 sends it to the lead project manager and the MentorSoft and Print2CAD
 project managers on every change).
-Updated 2026-12-08 5:25 PM CST. Tagged: radlib-go v0.3.4 (5f7e2e4), radui-go v0.2.3 (11511c2), both with lead PM yes.**
+Updated 2026-12-08 5:30 PM CST. Tagged: radlib-go v0.3.5 (bab7214, Unicode 18), v0.3.4 (5f7e2e4); radui-go v0.2.3 (11511c2). Apps paused until 2026-12-09 8:00 AM CST (lead PM wakes them).**
 
 | Who | Waits on | For |
 |---|---|---|
 | MentorSoft, Print2CAD | themselves | repin to radlib v0.3.4 / radui v0.2.3 (lead PM wakes them) |
-| MentorSoft | Library Manager | v0.3.5 (Windows serial/win32 memory safety, rv/mentorsoft-sys): own release, off main until review and Josh's Windows drive run |
+| MentorSoft | Library Manager | v0.3.6 (Windows serial/win32 memory safety, rv/mentorsoft-sys): own release, off main until Josh's Windows drive run; list of Windows errors mapped to ErrPortLost (995 while open, 1167, 31, 22; 5 pending Josh's unplug test) |
 | MentorSoft | MentorSoft | treat io.EOF from a real port as "port lost" (internal/ansi/client.go:256) before repinning to the serial release |
 | Print2CAD | Print2CAD | PR #9 fixes per review comment (false counters in notched glyphs when rounded; touching neighbours); not in v0.3.4 |
-| Library Manager | builders | rv/mentorsoft-sys review follow-ups (Drain bound, port-lost error, Windows checklist); Unicode 18 release-note paragraph (au/unicode-intl, reviewed: merge after it) |
+| Library Manager | builders | rv/mentorsoft-sys purge-counter race fix (reviewed: merge; v0.3.6 after Josh's drive run); fix/yaml-alias-budget (TestAliasBomb flake, alias amplification) |
 | Library Manager | reviewers | rv/fonts |
 | Library Manager | Josh | DWG calibration check; Windows run of the v0.3.2 app/update test exe; Print2CAD 0.2.3-test2; Mac run of radui ⌘W; Windows serial checklist for rv/mentorsoft-sys (when final) |
 

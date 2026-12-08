@@ -204,9 +204,9 @@ func (r *Reader) decodeImage(s *Stream) ([]byte, *filterStep, error) {
 // decoded, so reading a page again costs the budget nothing unless it
 // decodes more than before.
 type pass struct {
-	key    passKey
-	used   int64
-	charge bool // false: not counted (a stream with no object number)
+	key   passKey
+	used  int64
+	every bool // charged on every read: no object number to know a reread by
 }
 
 type passKey struct {
@@ -216,18 +216,22 @@ type passKey struct {
 
 // pagePass starts a read of page p.
 func (r *Reader) pagePass(p *Page) *pass {
-	return &pass{key: passKey{page: p.Index, ref: p.Ref}, charge: true}
+	return &pass{key: passKey{page: p.Index, ref: p.Ref}}
 }
 
-// passFor returns ps, or a pass for reading s by itself. Streams without
-// an object number (inline images, streams built in memory) are bounded
-// by MaxStreamSize only: their bytes come from a content stream that was
-// charged already.
+// passFor returns ps, or a pass for reading s by itself. A stream without
+// an object number (an inline image from ParseContent, a stream built in
+// memory) cannot be told apart from the next one, so it is charged
+// everything it decodes on every read: a content stream holding many
+// small compressed inline images must not decode without bound.
 func (r *Reader) passFor(s *Stream, ps *pass) *pass {
 	if ps != nil {
 		return ps
 	}
-	return &pass{key: passKey{page: -1, ref: s.Ref}, charge: s.Ref != Ref{}}
+	if s.Ref == (Ref{}) {
+		return &pass{every: true}
+	}
+	return &pass{key: passKey{page: -1, ref: s.Ref}}
 }
 
 // budget returns the most one decode step of ps may produce:
@@ -235,11 +239,14 @@ func (r *Reader) passFor(s *Stream, ps *pass) *pass {
 // false when the total is spent.
 func (r *Reader) budget(ps *pass) (limit int64, ok bool) {
 	limit = r.opt.MaxStreamSize
-	if r.opt.MaxDecodeTotal < 0 || !ps.charge {
+	if r.opt.MaxDecodeTotal < 0 {
 		return limit, true
 	}
 	r.budgetMu.Lock()
-	left := r.opt.MaxDecodeTotal - r.decoded + r.charged[ps.key] - ps.used
+	left := r.opt.MaxDecodeTotal - r.decoded
+	if !ps.every {
+		left += r.charged[ps.key] - ps.used
+	}
 	r.budgetMu.Unlock()
 	if left <= 0 {
 		return 0, false
@@ -250,11 +257,13 @@ func (r *Reader) budget(ps *pass) (limit int64, ok bool) {
 // spend charges n decoded bytes to ps.
 func (r *Reader) spend(ps *pass, n int64) {
 	ps.used += n
-	if r.opt.MaxDecodeTotal < 0 || !ps.charge {
+	if r.opt.MaxDecodeTotal < 0 {
 		return
 	}
 	r.budgetMu.Lock()
-	if prev := r.charged[ps.key]; ps.used > prev {
+	if ps.every {
+		r.decoded += n
+	} else if prev := r.charged[ps.key]; ps.used > prev {
 		if r.charged == nil {
 			r.charged = map[passKey]int64{}
 		}

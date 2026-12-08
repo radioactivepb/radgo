@@ -236,3 +236,40 @@ func TestDecodeBudgetCountsOversized(t *testing.T) {
 		t.Errorf("%d of %d oversized pages hit ErrDecodeBudget; the rest decoded 1 MB each uncharged", budget, n)
 	}
 }
+
+// Inline images have no object number, so every ReadStream of one is
+// charged: a content stream of many small compressed inline images still
+// runs out of budget instead of decoding MaxStreamSize each.
+func TestDecodeBudgetInlineImages(t *testing.T) {
+	var z bytes.Buffer
+	w := zlib.NewWriter(&z)
+	w.Write(make([]byte, 2<<20))
+	w.Close()
+	var content bytes.Buffer
+	for i := 0; i < 50; i++ {
+		fmt.Fprintf(&content, "BI /W 1024 /H 2048 /BPC 8 /CS /G /F /Fl ID\n%s\nEI\n", z.String())
+	}
+	data := budgetPDF("<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [] /Count 0 >>")
+	r, err := Open(bytes.NewReader(data), int64(len(data)), &Options{MaxDecodeTotal: 10 << 20, MaxStreamSize: 4 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, refused := 0, 0
+	for _, op := range ParseContent(content.Bytes()) {
+		if op.Name != "BI" {
+			continue
+		}
+		_, err := r.ReadStream(op.Args[0].(*Stream))
+		switch {
+		case err == nil:
+			decoded++
+		case errors.Is(err, ErrDecodeBudget):
+			refused++
+		default:
+			t.Fatal(err)
+		}
+	}
+	if decoded+refused != 50 || decoded > 5 {
+		t.Errorf("%d inline images of 2 MB decoded and %d refused with a 10 MB total", decoded, refused)
+	}
+}

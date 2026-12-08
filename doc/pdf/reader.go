@@ -31,7 +31,8 @@ type Options struct {
 	// streams) what it decodes. Reading a page or stream again charges
 	// only what it decodes beyond its earlier reads, so a viewer that
 	// rereads pages, or calls Reader.Text twice, does not use the
-	// budget up. Once it is spent, further decoding fails with
+	// budget up. Streams without an object number (inline images from
+	// ParseContent) are charged on every ReadStream. Once it is spent, further decoding fails with
 	// ErrDecodeBudget. Zero means 16 GB; a negative value means no limit.
 	MaxDecodeTotal int64
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/doc/pdf"
+	"git.radon.win/radon/radlib-go/encoding/toml"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/widget"
 	"git.radon.win/radon/radui-go/window"
@@ -710,5 +711,30 @@ func TestWebLink(t *testing.T) {
 		if got := webLink(dest); got != want {
 			t.Errorf("webLink(%q) = %v, want %v", dest, got, want)
 		}
+	}
+}
+
+func TestLookSettings(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "settings.toml")
+	os.WriteFile(p, []byte("font_size = 15\n[look]\naccent = \"#009688\"\nradius = 9\n"), 0o644)
+	s, err := LoadSettings(p)
+	if err != nil || s.Look.Accent != gfx.RGB(0, 150, 136) || s.Look.Radius != 9 {
+		t.Fatalf("look: %+v %v", s.Look, err)
+	}
+	a, _ := newTestApp(t, map[string]string{"a.md": "# A\n"})
+	a.set.Look, a.set.FontSize = s.Look, s.FontSize
+	a.applySettings()
+	th := a.root.Theme()
+	if th.Tokens().Accent != s.Look.Accent || th.Radius != 9 || th.FontSize != 15 || !a.root.KeepAccent {
+		t.Fatalf("theme: tokens %+v radius %v font %v keep %v", th.Tokens(), th.Radius, th.FontSize, a.root.KeepAccent)
+	}
+	// Taking the look out of the settings goes back to the built-in one.
+	a.set.Look = widget.Tokens{}
+	a.applySettings()
+	if acc := a.root.Theme().Tokens().Accent; acc != (gfx.Color{}) || a.root.KeepAccent {
+		t.Fatalf("after reset: accent %v keep %v", acc, a.root.KeepAccent)
+	}
+	if b, _ := toml.Marshal(DefaultSettings()); strings.Contains(string(b), "look") {
+		t.Errorf("default settings write an empty [look]:\n%s", b)
 	}
 }

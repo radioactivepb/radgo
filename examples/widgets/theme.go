@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"git.radon.win/radon/radlib-go/encoding/toml"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/widget"
 )
@@ -75,6 +76,16 @@ func themePage(l *look, say func(string)) widget.Widget {
 		l.root.SetClipboard(tokensGo(l.tokens))
 		say("Copied the tokens as Go")
 	}
+	copyTOML := widget.NewButton("Copy as TOML", nil)
+	copyTOML.OnClick = func() {
+		b, err := toml.Marshal(l.tokens)
+		if err != nil {
+			say(err.Error())
+			return
+		}
+		l.root.SetClipboard(string(b))
+		say("Copied the tokens as TOML, for a theme file")
+	}
 	l.onChange = append(l.onChange, func() { dark.SetOn(l.scheme == widget.Dark) })
 
 	editor := widget.Form(
@@ -91,7 +102,7 @@ func themePage(l *look, say func(string)) widget.Widget {
 		widget.NewHeading("Design tokens"),
 		widget.NewParagraph("Every colour and size below comes from these few tokens. Change one and all widgets restyle, in light and dark."),
 		editor,
-		widget.Row(reset, copyGo),
+		widget.Row(reset, copyGo, copyTOML),
 	).WithAlign(widget.AlignStretch)
 	left.MaxW = 360
 

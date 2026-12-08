@@ -51,11 +51,12 @@ type App struct {
 	scanTimer func()
 	saveErr   error
 
-	setTimer func()
-	images   map[string]cachedImage
-	syntax   *highlighting // nil if the grammars did not load
-	spell    *spelling     // nil without a dictionary
-	styled   styling       // the editor styling applied
+	setTimer   func()
+	images     map[string]cachedImage
+	syntax     *highlighting // nil if the grammars did not load
+	spell      *spelling     // nil without a dictionary
+	styled     styling       // the editor styling applied
+	lookAccent gfx.Color     // the accent of the [look] settings last applied
 
 	darkMenu, monoMenu, sidebarMenu, syncMenu, hlMenu, spellMenu bool
 	syncing                                                      bool      // applying a scroll sync
@@ -293,26 +294,25 @@ func (a *App) applySettings() {
 		a.body.SetRatio(0)
 	}
 	if base := a.root.Theme(); base != nil {
+		look := a.set.Look
+		look.FontSize = a.set.FontSize
+		a.root.KeepAccent = look.Accent != (gfx.Color{})
+		s := base.Scheme
 		switch a.set.Theme {
-		case "light", "dark":
-			a.root.FollowSystem = false
-			s := widget.Light
-			if a.set.Theme == "dark" {
-				s = widget.Dark
-			}
-			if base.Scheme != s || base.FontSize != a.set.FontSize {
-				t := *base.WithScheme(s)
-				t.FontSize = a.set.FontSize
-				a.root.SetTheme(&t)
-			}
+		case "light":
+			a.root.FollowSystem, s = false, widget.Light
+		case "dark":
+			a.root.FollowSystem, s = false, widget.Dark
 		default:
 			a.root.FollowSystem = true
-			if base.FontSize != a.set.FontSize {
-				t := *base
-				t.FontSize = a.set.FontSize
-				a.root.SetTheme(&t)
-			}
 		}
+		if look != base.Tokens() || s != base.Scheme {
+			if acc := base.Tokens().Accent; !a.root.KeepAccent && a.root.FollowSystem && acc != a.lookAccent {
+				look.Accent = acc // the desktop's, applied by the root
+			}
+			a.root.SetTheme(base.WithScheme(s).WithTokens(look))
+		}
+		a.lookAccent = a.set.Look.Accent
 		a.darkMenu = a.root.Theme().Scheme == widget.Dark
 	}
 	a.applyStyling(a.root.Theme())

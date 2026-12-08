@@ -1,6 +1,7 @@
 package widget_test
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"git.radon.win/radon/radui-go/gfx"
@@ -143,4 +144,23 @@ func ExampleTypeScale() {
 	_, _ = title, note
 	fmt.Println(theme.TypeSize(widget.TypeTitle), theme.TypeSize(widget.TypeCaption))
 	// Output: 22.4 12
+}
+
+// Tokens load from (and save to) theme files: colours are CSS hex text,
+// and a file lists only the tokens it changes.
+func ExampleTokens_themeFile() {
+	file := `{"accent": "#009688", "neutral": "#967046", "radius": 8, "density": -1}`
+	var tk widget.Tokens
+	if err := json.Unmarshal([]byte(file), &tk); err != nil {
+		panic(err)
+	}
+	fmt.Println(tk.Accent, tk.Radius, tk.FontSize == 0)
+	// Then: root.SetTheme(theme.WithTokens(tk))
+
+	tk.Square = true
+	out, _ := json.Marshal(tk)
+	fmt.Println(string(out))
+	// Output:
+	// #009688 8 true
+	// {"accent":"#009688","neutral":"#967046","radius":8,"square":true,"density":-1}
 }

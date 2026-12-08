@@ -403,8 +403,12 @@ Polish (step 4, cloud thread):
   now generated aliases (gfx/alias.go from gfx/internal/genalias; run
   go generate in gfx after a radlib bump, TestAliasCurrent catches a
   stale file). Tests, goldens and fuzzing live in radlib.
-- [ ] Theme files: Tokens from TOML/JSON need gfx.Color text
-  (un)marshalling; add it in radlib image/gfx.
+- [x] Theme files: gfx.Color reads and writes CSS hex text (radlib
+  a88c873: ParseColor, MarshalText/UnmarshalText, String); Tokens have
+  snake_case json/toml tags with omitzero; Root.KeepAccent keeps an app
+  or user accent over the desktop's (and a theme the app sets while the
+  desktop accent is applied is no longer reverted when it goes away).
+  Notes app: [look] table in settings.toml. Gallery: Copy as TOML.
 - [x] API style guide: API.md (same file in radlib-go), written from
   what the best packages already do.
 - [x] radui sweep against API.md (2026-12-08): every exported

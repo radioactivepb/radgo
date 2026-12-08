@@ -6,6 +6,7 @@ import (
 
 	"git.radon.win/radon/radlib-go/encoding/toml"
 	"git.radon.win/radon/radlib-go/sys/dirs"
+	"git.radon.win/radon/radui-go/widget"
 )
 
 // Settings are the app's preferences, kept in settings.toml in the
@@ -17,8 +18,13 @@ type Settings struct {
 	NotesDir string `toml:"notes_dir"`
 	// Theme is "system", "light" or "dark".
 	Theme string `toml:"theme"`
-	// FontSize is the body text size in logical pixels.
+	// FontSize is the body text size in logical pixels. It wins over
+	// Look's font_size.
 	FontSize float64 `toml:"font_size"`
+	// Look restyles the app: a [look] table of design tokens such as
+	// accent = "#009688", neutral, radius, density (see widget.Tokens).
+	// An accent set here wins over the desktop's.
+	Look widget.Tokens `toml:"look,omitzero"`
 	// View is "split", "editor" or "preview".
 	View string `toml:"view"`
 	// Sidebar shows the notes list; SidebarRatio is its share of the width.

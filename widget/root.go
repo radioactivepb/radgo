@@ -126,8 +126,13 @@ type Root struct {
 	// desktop's appearance settings say (window.AppearanceEvent). It is
 	// on by default; turn it off to choose the theme yourself.
 	FollowSystem bool
-	sysAccent    bool      // the theme's accent is the desktop's
-	ownAccent    gfx.Color // the app's accent token from before
+	// KeepAccent keeps the theme's own accent colour while following the
+	// system: only light and dark follow the desktop. Set it when the
+	// accent is part of the app's brand or the user chose it.
+	KeepAccent bool
+	sysAccent  bool      // the theme's accent is the desktop's
+	sysColor   gfx.Color // the desktop accent the root applied
+	ownAccent  gfx.Color // the app's accent token from before
 	// OnThemeChange, if set, is called after the theme changed, by
 	// SetTheme or by following the desktop: the place to switch colours
 	// the widgets do not take from the theme (a syntax theme, a chart's
@@ -1203,16 +1208,20 @@ func (r *Root) followAppearance(e window.AppearanceEvent) {
 	case window.PreferLight:
 		s = Light
 	}
-	// The desktop's accent replaces the app's own while it reports one;
-	// the app's comes back when it stops.
+	// The desktop's accent replaces the app's own while it reports one
+	// (unless KeepAccent); the app's comes back when it stops.
 	acc := r.theme.tokens.Accent
+	if r.sysAccent && acc != r.sysColor {
+		r.sysAccent = false // the app set a theme of its own since
+	}
 	switch {
-	case e.HasAccent:
+	case e.HasAccent && !r.KeepAccent:
 		if !r.sysAccent {
 			r.ownAccent, r.sysAccent = acc, true
 		}
 		acc = e.Accent
 		acc.A = 255
+		r.sysColor = acc
 	case r.sysAccent:
 		acc, r.sysAccent = r.ownAccent, false
 	}

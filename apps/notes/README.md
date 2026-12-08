@@ -44,7 +44,9 @@ go run ./apps/notes/pack -out dist  # Notes.app, AppImages, Flatpak manifest
   lists, tasks, quotes.
 - Settings in `settings.toml` in the config folder (theme, font size,
   view, sidebar, scroll sync, highlighting, spelling and its language,
-  autosave delay, tray).
+  autosave delay, tray), and a `[look]` table of design tokens to
+  restyle the app (`accent = "#009688"`, `neutral`, `radius`,
+  `density`; see `widget.Tokens`).
 - One instance per user (a second launch opens its files in the first),
   a tray icon, desktop notifications; a macOS `.app`, AppImages and a
   Flatpak (see Packages).

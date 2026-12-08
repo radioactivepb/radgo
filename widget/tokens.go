@@ -23,41 +23,53 @@ import (
 //	})
 //	root.SetTheme(t)
 //
+// Tokens can be kept in a theme file: colours read and write as CSS hex
+// text ("#009688"), keys are lower case with underscores (font_size) in
+// every format, and zero fields are left out, so a file lists only what
+// it changes:
+//
+//	var tk widget.Tokens
+//	err := json.Unmarshal([]byte(`{"accent": "#009688", "radius": 8}`), &tk)
+//
+// The same works with radlib-go's encoding/toml.
+//
 // For changes tokens do not cover, copy the theme and set fields (a
 // Palette colour, a TypeScale entry), or give part of the tree its own
 // theme with Base.SetTheme.
 type Tokens struct {
 	// Accent is the brand colour: default buttons, checked boxes, focus
 	// rings and selections derive from it. Zero is the built-in blue.
-	Accent gfx.Color
+	Accent gfx.Color `json:"accent,omitzero" toml:"accent,omitzero"`
 	// Neutral tints the greys (backgrounds, borders, text): only its hue
 	// and chroma count, so any colour of the wanted hue works, and its
 	// chroma is capped to keep greys grey. Zero keeps them cool grey.
-	Neutral gfx.Color
+	Neutral gfx.Color `json:"neutral,omitzero" toml:"neutral,omitzero"`
 	// Danger, Warning and Success are the status colours; each is
 	// adjusted per scheme to stay readable. Zero keeps the built-ins.
-	Danger, Warning, Success gfx.Color
+	Danger  gfx.Color `json:"danger,omitzero" toml:"danger,omitzero"`
+	Warning gfx.Color `json:"warning,omitzero" toml:"warning,omitzero"`
+	Success gfx.Color `json:"success,omitzero" toml:"success,omitzero"`
 	// Contrast, from 0 to 1, darkens text and borders in the light
 	// scheme and lightens them in the dark one, for readability.
-	Contrast float64
+	Contrast float64 `json:"contrast,omitzero" toml:"contrast,omitzero"`
 
 	// FontSize is the body text size in logical pixels; default 14.
 	// Control heights and the type scale follow it.
-	FontSize float64
+	FontSize float64 `json:"font_size,omitzero" toml:"font_size,omitzero"`
 	// TypeRatio, if set, makes the heading sizes a geometric scale with
 	// this ratio between levels (1.2 is gentle, 1.333 bold); zero keeps
 	// the built-in heading sizes.
-	TypeRatio float64
+	TypeRatio float64 `json:"type_ratio,omitzero" toml:"type_ratio,omitzero"`
 	// Unit is the spacing unit in logical pixels; default 4. The gap
 	// between widgets is 2 units and control padding 2.5.
-	Unit float64
+	Unit float64 `json:"unit,omitzero" toml:"unit,omitzero"`
 	// Radius is the corner radius of controls; default 5. Menus, popovers
 	// and toasts use 1.4 to 1.6 times it. Set Square for square corners.
-	Radius float64
-	Square bool
+	Radius float64 `json:"radius,omitzero" toml:"radius,omitzero"`
+	Square bool    `json:"square,omitzero" toml:"square,omitzero"`
 	// Density, from -1 (compact) to 1 (comfortable), scales control
 	// heights and padding; 0 is the default.
-	Density float64
+	Density float64 `json:"density,omitzero" toml:"density,omitzero"`
 }
 
 func (tk Tokens) fontSize() float64 { return orDefault(tk.FontSize, 14) }

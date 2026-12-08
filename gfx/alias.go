@@ -248,6 +248,12 @@ const (
 // It is a copy of [gfx.Transparent].
 var Transparent = gfx.Transparent
 
+// ErrColorSyntax is returned, wrapped, by [ParseColor] and
+// [Color.UnmarshalText] for text that is not a hex colour.
+//
+// It is a copy of [gfx.ErrColorSyntax].
+var ErrColorSyntax = gfx.ErrColorSyntax
+
 // Identity is the transform that changes nothing.
 //
 // It is a copy of [gfx.Identity].
@@ -335,6 +341,13 @@ func NewSurfaceFrom(pix []byte, w, h, stride int) *Surface {
 //
 // It calls [gfx.Opacity].
 func Opacity(a float64) FilterFunc { return gfx.Opacity(a) }
+
+// ParseColor parses a CSS hex colour: "#rgb", "#rgba", "#rrggbb" or
+// "#rrggbbaa", in either letter case. The short forms repeat each digit,
+// so "#f80" is "#ff8800". A colour without an alpha digit is opaque.
+//
+// It calls [gfx.ParseColor].
+func ParseColor(s string) (Color, error) { return gfx.ParseColor(s) }
 
 // Pt is shorthand for Point{x, y}.
 //

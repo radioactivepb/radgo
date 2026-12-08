@@ -1,7 +1,10 @@
 package widget
 
 import (
+	"encoding/json"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/encoding/toml"
 
 	"git.radon.win/radon/radlib-go/image/colorspace"
 	"git.radon.win/radon/radui-go/gfx"
@@ -166,5 +169,64 @@ func TestTypeRoles(t *testing.T) {
 	hd = v.WidgetFor(&v.Blocks()[0])
 	if h1() <= before {
 		t.Errorf("H1 did not grow with the type scale: %v -> %v", before, h1())
+	}
+}
+
+func TestKeepAccent(t *testing.T) {
+	brand := gfx.RGB(0, 150, 136)
+	desk := gfx.RGB(200, 40, 120)
+	r, _ := newTestRoot(t, 200, 100, NewLabel("x"))
+	r.SetTheme(r.Theme().WithTokens(Tokens{Accent: brand}))
+	want := r.Theme().Accent
+
+	r.KeepAccent = true
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferDark, Accent: desk, HasAccent: true})
+	if r.Theme().Scheme != Dark || r.Theme().Tokens().Accent != brand {
+		t.Fatalf("KeepAccent: scheme %v, accent token %v", r.Theme().Scheme, r.Theme().Tokens().Accent)
+	}
+
+	// Without KeepAccent the desktop's accent wins while it is reported.
+	r.KeepAccent = false
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferLight, Accent: desk, HasAccent: true})
+	if r.Theme().Accent != desk {
+		t.Fatalf("desktop accent not taken: %v", r.Theme().Accent)
+	}
+	// The app sets a theme of its own meanwhile: when the desktop stops
+	// reporting an accent, that theme's accent stays (not the old one).
+	other := gfx.RGB(240, 140, 0)
+	r.SetTheme(r.Theme().WithTokens(Tokens{Accent: other}))
+	r.Handle(window.AppearanceEvent{Scheme: window.PreferLight})
+	if r.Theme().Tokens().Accent != other {
+		t.Fatalf("app theme lost: accent token %v", r.Theme().Tokens().Accent)
+	}
+	r.SetTheme(r.Theme().WithTokens(Tokens{Accent: brand}))
+	if r.Theme().Accent != want {
+		t.Fatalf("accent %v, want %v", r.Theme().Accent, want)
+	}
+}
+
+func TestTokensText(t *testing.T) {
+	in := Tokens{Accent: gfx.RGB(0, 150, 136), FontSize: 15, Square: true}
+	b, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"accent":"#009688","font_size":15,"square":true}`; string(b) != want {
+		t.Fatalf("json %s, want %s", b, want)
+	}
+	var out Tokens
+	if err := json.Unmarshal(b, &out); err != nil || out != in {
+		t.Fatalf("json round trip %+v, %v", out, err)
+	}
+	tb, err := toml.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tout Tokens
+	if err := toml.Unmarshal(tb, &tout); err != nil || tout != in {
+		t.Fatalf("toml round trip %+v, %v\n%s", tout, err, tb)
+	}
+	if err := toml.Unmarshal([]byte("accent = \"#f80\"\nradius = 8\n"), &tout); err != nil || tout.Accent != gfx.RGB(255, 136, 0) || tout.Radius != 8 {
+		t.Fatalf("toml file: %+v, %v", tout, err)
 	}
 }

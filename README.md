@@ -389,7 +389,18 @@ the size (a multiple of the body size) and style of each kind of text
 `Label.Role` picks one. Markdown headings, table headers, tooltips and
 status bars use it, so editing the scale restyles them. The gallery's
 Theme tab (`go run ./examples/widgets`) edits the tokens live and copies
-them as Go.
+them as Go or TOML.
+
+Tokens also load from theme files: `gfx.Color` reads and writes CSS hex
+text (`"#009688"`, `"#0096884d"`), keys are lower case with underscores,
+and zero fields are left out, so a file holds only what it changes.
+
+```go
+var tk widget.Tokens
+err := toml.Unmarshal([]byte("accent = \"#009688\"\nradius = 8\n"), &tk) // or encoding/json
+root.SetTheme(theme.WithTokens(tk))
+root.KeepAccent = true // keep this accent even if the desktop reports one
+```
 
 ### Customising
 

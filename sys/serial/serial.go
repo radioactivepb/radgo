@@ -241,7 +241,10 @@ func (p *Port) Write(b []byte) (int, error) {
 }
 
 // Drain waits until everything written has been transmitted. Some USB
-// adapters report this as soon as the bytes reach the adapter.
+// adapters report this as soon as the bytes reach the adapter. On Windows
+// Close ends a Drain in progress; on Linux and macOS (tcdrain) Close
+// waits for it, which with hardware flow control and CTS held off can be
+// forever.
 func (p *Port) Drain() error { return p.wrap(p.sys.drain()) }
 
 // ResetInputBuffer discards bytes received but not yet read.

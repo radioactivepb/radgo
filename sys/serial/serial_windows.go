@@ -24,6 +24,7 @@ var (
 	procPurgeComm           = kernel32.NewProc("PurgeComm")
 	procSetCommBreak        = kernel32.NewProc("SetCommBreak")
 	procClearCommBreak      = kernel32.NewProc("ClearCommBreak")
+	procClearCommError      = kernel32.NewProc("ClearCommError")
 	procCreateEventW        = kernel32.NewProc("CreateEventW")
 	procGetOverlappedResult = kernel32.NewProc("GetOverlappedResult")
 )
@@ -66,6 +67,13 @@ const (
 	dcbRtsHandshake   = 2 << 12
 	dcbAbortOnError   = 1 << 14
 )
+
+// comStat is COMSTAT: status bits, then the input and output queue sizes.
+type comStat struct {
+	Flags    uint32
+	CbInQue  uint32
+	CbOutQue uint32
+}
 
 type commTimeouts struct {
 	ReadIntervalTimeout         uint32
@@ -389,12 +397,34 @@ func (s *sysPort) write(b []byte) (int, error) {
 	return total, nil
 }
 
+// drain waits until the driver's output queue is empty. It polls
+// ClearCommError rather than calling FlushFileBuffers: that is a
+// synchronous call, which on a handle opened for overlapped I/O has no
+// OVERLAPPED of its own to complete into while a Read is pending on the
+// same handle, and it could not be woken by Close. pyserial drains the
+// same way.
 func (s *sysPort) drain() error {
 	if err := s.begin(); err != nil {
 		return err
 	}
 	defer s.end()
-	return syscall.FlushFileBuffers(s.h)
+	for {
+		var errs uint32
+		var st comStat
+		if err := call(procClearCommError, uintptr(s.h), uintptr(unsafe.Pointer(&errs)), uintptr(unsafe.Pointer(&st))); err != nil {
+			return err
+		}
+		if st.CbOutQue == 0 {
+			return nil
+		}
+		s.mu.Lock()
+		closed := s.closed
+		s.mu.Unlock()
+		if closed {
+			return os.ErrClosed
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 }
 
 func (s *sysPort) flush(in, out bool) error {

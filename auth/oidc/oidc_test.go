@@ -307,3 +307,46 @@ func TestDiscoverIgnoresKeysMember(t *testing.T) {
 		t.Fatalf("keys %+v", p.Keys)
 	}
 }
+
+// encoding/json matches claim names case-insensitively; Verify must not
+// let a differently-cased name shadow a registered claim, nor accept
+// duplicate names.
+func TestVerifyRejectsAmbiguousClaimNames(t *testing.T) {
+	f := newOP(t)
+	ctx := context.Background()
+	p, err := Discover(ctx, f.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := p.Verifier("client")
+	now := time.Now()
+	good := fmt.Sprintf(`"iss":%q,"sub":"alice","aud":"client","exp":%d,"iat":%d,"nonce":"n1"`, f.URL, now.Add(time.Hour).Unix(), now.Unix())
+	sign := func(body string) string {
+		tok, err := jose.SignCompact([]byte("{"+body+"}"), jose.ES256, f.key, &jose.Header{Type: "JWT"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	if _, err := v.Verify(ctx, sign(good)); err != nil {
+		t.Fatal(err)
+	}
+	past := now.Add(-time.Hour).Unix()
+	for name, body := range map[string]string{
+		"EXP overrides":   fmt.Sprintf(`"iss":%q,"sub":"alice","aud":"client","exp":%d,"iat":%d,"EXP":%d`, f.URL, past, now.Unix(), now.Add(time.Hour).Unix()),
+		"NONCE overrides": good + `,"NONCE":"attacker"`,
+		"Aud overrides":   good + `,"Aud":"other"`,
+		"Sub case":        good + `,"SUB":"mallory"`,
+		"nonce twice":     good + `,"nonce":"x","NONCE":"y"`,
+		"duplicate":       good + `,"sub":"bob"`,
+		"unknown folded":  good + `,"email":"a","Email":"b"`,
+	} {
+		if _, err := v.Verify(ctx, sign(body)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// Other claim names still pass.
+	if _, err := v.Verify(ctx, sign(good+`,"email":"a","Name":"b"`)); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -21,6 +21,7 @@
 package oidc
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	_ "crypto/sha256"
@@ -36,6 +37,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/auth/jose"
 	"git.radon.win/radon/radlib-go/auth/oauth2"
@@ -348,6 +351,9 @@ func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, err
 	if err != nil {
 		return nil, fmt.Errorf("oidc: %w", err)
 	}
+	if err := checkClaimNames(payload); err != nil {
+		return nil, err
+	}
 	var c idClaims
 	if err := json.Unmarshal(payload, &c); err != nil {
 		return nil, fmt.Errorf("oidc: ID token claims: %v", err)
@@ -569,4 +575,80 @@ func NonceOption(nonce string) oauth2.AuthCodeOption { return oauth2.SetParam("n
 // MaxAgeOption adds max_age to the authorization request.
 func MaxAgeOption(d time.Duration) oauth2.AuthCodeOption {
 	return oauth2.SetParam("max_age", strconv.Itoa(int(d/time.Second)))
+}
+
+// knownClaims lists the claims Verify reads, keyed by their folded form.
+var knownClaims = map[string]string{}
+
+func init() {
+	for _, n := range []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "azp", "acr", "amr", "at_hash", "c_hash"} {
+		knownClaims[foldName(n)] = n
+	}
+}
+
+// foldName folds s the way encoding/json matches member names to struct
+// fields (ASCII upper case, Unicode simple folding to the smallest rune
+// of the orbit).
+func foldName(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r < utf8.RuneSelf {
+			if 'a' <= r && r <= 'z' {
+				r -= 'a' - 'A'
+			}
+			b.WriteRune(r)
+			continue
+		}
+		for {
+			r2 := unicode.SimpleFold(r)
+			if r2 <= r {
+				r = r2
+				break
+			}
+			r = r2
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// checkClaimNames rejects an ID token payload that has a duplicate member
+// name, two names that differ only in case, or a name that differs only in
+// case from a claim Verify reads. Claim names are case-sensitive, but
+// encoding/json matches them to struct fields case-insensitively, so
+// without this "NONCE" or "EXP" could stand in for or override "nonce"
+// or "exp". It is the rule auth/jwt applies to its claims.
+func checkClaimNames(payload []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(payload))
+	t, err := dec.Token()
+	if err != nil {
+		return fmt.Errorf("oidc: ID token claims: %v", err)
+	}
+	if d, ok := t.(json.Delim); !ok || d != '{' {
+		return errors.New("oidc: ID token claims are not a JSON object")
+	}
+	seen := map[string]string{}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return fmt.Errorf("oidc: ID token claims: %v", err)
+		}
+		name := t.(string)
+		f := foldName(name)
+		if k, ok := knownClaims[f]; ok && k != name {
+			return fmt.Errorf("oidc: claim %q differs from the claim %q only in case", name, k)
+		}
+		if other, ok := seen[f]; ok {
+			if other == name {
+				return fmt.Errorf("oidc: duplicate claim %q", name)
+			}
+			return fmt.Errorf("oidc: claims %q and %q differ only in case", other, name)
+		}
+		seen[f] = name
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return fmt.Errorf("oidc: ID token claims: %v", err)
+		}
+	}
+	return nil
 }

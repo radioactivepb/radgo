@@ -60,6 +60,10 @@ Updated 2026-12-08 3:10 PM CST. MentorSoft v3.2.0 passed Josh's real-Windows tes
 | Library Manager | Print2CAD | test of the Recognize budget API once on main |
 | Library Manager | Josh | yes on tag radlib-go v0.3.2 (radui-go v0.2.2 released 3:22 PM CST); DWG spec access |
 
+**app/update on Windows (PM decision, 2026-12-08 3:40 PM CST).** Unverified:
+no app adopts app/update on Windows until Josh's run of its test binary
+(`go test -c` for windows/amd64, attached to the v0.3.2 release) passes.
+
 **Next release.** v0.3.2 (fixes only) when the hardening batch passes
 review; tags only with Josh's yes. Windows code (sys/win32, radui
 Windows backend) stays experimental until more of Josh's real-Windows

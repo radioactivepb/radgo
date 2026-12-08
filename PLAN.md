@@ -22,24 +22,25 @@ experimental packages"). Experimental now: image/svg, script/js/ast,
 auth/oauth2, auth/oidc, net/{stun,turn,ice,dtls,srtp,rtcp,rtp,mdns},
 sys/serial, sys/win32, cad/*, font/outlinetext.
 
-**On main since the tag** (not yet in a release): image/svg limits (use,
-mask, pattern, opacity and clip nesting; past the cap content is left
-out), web/sri, sys/serial (from Mentor II Drive Software; Linux tested on
-ptys, Windows on real hardware, macOS unrun).
+**State at 2026-12-08 3:30 PM CST.** v0.3.1 holds everything merged so
+far (image/svg limits, web/sri, sys/serial and feat/cad included); main
+is v0.3.1 plus PLAN edits. Branches: main and feat/scan only. feat/scan
+(Print2CAD: image/docscan, image/vectorize, text/ocr, [wip]) was reviewed
+2026-12-08 2:15 PM CST and NOT merged; Josh: leave it, do not merge or
+delete. To pass it needs tests checked against a reference or corpus,
+Examples, a trained `text/ocr/model.bin`, removal of
+`image/vectorize/debug_tmp.go`, the Windows vet fix at
+text/ocr/windows.go:124, a doc comment on vectorize's String, and image
+size limits for untrusted input. Open PRs: none.
 
-**Branches waiting.**
+**Current batch (lead: Library Manager, started 2026-12-08 3:30 PM CST):**
+hardening for v0.3.2: the open reviewer findings below. PRs from app
+projects are reviewed and merged by the Library Manager only.
 
-| Branch | From | State |
-|---|---|---|
-| feat/cad | Print2CAD | merged 2026-12-08 (cad/drawing, cad/dxf, cad/cleanup, font/outlinetext, all experimental; cad/dwg was merged and then removed, see that section); reviewer notes under "cad packages from Print2CAD". |
-| (all others) | | deleted 2026-12-08 2:20 PM CST after checking each added nothing to main: feat/dbus, feat/serial, feat/sixel, feat/unicode-width, feat/win32, fix/mergecollinear-order here; feat/windows and feat/xkb in radui-go. No open PRs in either repo. radui-go has only main. |
-| feat/scan | Print2CAD | image/docscan, image/vectorize, text/ocr, all marked [wip]. Reviewed 2026-12-08 2:15 PM CST and NOT merged. To pass: tests for all three packages (there are none) checked against a reference or a corpus, Examples, a trained `text/ocr/model.bin` (the embedded file is empty, so Builtin cannot work), remove `image/vectorize/debug_tmp.go` (reads VDEBUG and prints to stdout), fix the Windows vet warning at text/ocr/windows.go:124 (unsafe.Pointer misuse), a doc comment on vectorize's String, and limits on image size for untrusted input. It contains nothing from cad/dwg. |
-
-**Goal of the next release.** MentorSoft (Mentor II Drive Software) and
-Print2CAD build on tagged releases of both repos, Windows included. That
-needs: feat/cad and feat/win32 reviewed and merged, radui-go feat/windows
-merged, `go vet` clean for windows/amd64, then tags (Josh decides when;
-`tag-v0.1.sh` from the docs thread is the model).
+**Next release.** v0.3.2 (fixes only) when the hardening batch passes
+review; tags only with Josh's yes. Windows code (sys/win32, radui
+Windows backend) stays experimental until more of Josh's real-Windows
+runs.
 
 **Where each workstream stopped.** Each section below ends with its own
 pick-up point: web platform (web/cors paused, then filters and text in

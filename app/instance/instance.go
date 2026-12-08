@@ -1,0 +1,329 @@
+// Package instance keeps a program to one running instance per user and
+// lets later launches talk to it: the usual behaviour of desktop apps,
+// where opening a file or a link while the app runs hands it to the
+// window already open instead of starting a second copy.
+//
+// The first instance holds a lock and listens on a Unix socket in the
+// user's runtime directory. A later launch finds the lock taken, sends
+// its arguments, working directory and activation token to the first
+// one, waits for its reply and exits:
+//
+//	inst, err := instance.Start("org.example.App", os.Args[1:])
+//	if errors.Is(err, instance.ErrRunning) {
+//		os.Exit(0) // the running instance got our arguments
+//	}
+//	if err != nil { log.Fatal(err) }
+//	defer inst.Close()
+//	go func() {
+//		for msg := range inst.Messages() {
+//			openFiles(msg.Dir, msg.Args)
+//			raiseWindow(msg.ActivationToken)
+//			msg.Reply(nil)
+//		}
+//	}()
+//
+// Messages can also carry arbitrary Data and get a reply, so the same
+// channel serves a command-line remote control (Call).
+//
+// The lock is an advisory flock on a file next to the socket, so a
+// crashed instance never leaves the program unable to start.
+package instance
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"git.radon.win/radon/radlib-go/sys/dirs"
+)
+
+// Errors.
+var (
+	// ErrRunning is returned by Lock and Start when another instance
+	// holds the lock.
+	ErrRunning = errors.New("instance: another instance is running")
+	// ErrNotRunning is returned by Send and Call when no instance runs.
+	ErrNotRunning = errors.New("instance: no instance is running")
+)
+
+// Message is what a later launch sends to the running instance.
+type Message struct {
+	Args []string `json:"args,omitempty"`
+	// Dir is the sender's working directory, for resolving relative
+	// paths in Args.
+	Dir string `json:"dir,omitempty"`
+	// ActivationToken is the sender's XDG_ACTIVATION_TOKEN (or
+	// DESKTOP_STARTUP_ID on X11), which a Wayland program needs to raise
+	// its window when asked to by another launch.
+	ActivationToken string `json:"token,omitempty"`
+	// Data is free for the program's own use.
+	Data []byte `json:"data,omitempty"`
+
+	reply chan<- []byte
+	once  *sync.Once
+}
+
+// Reply answers the message; the sender's Call returns data. A message
+// not answered within 25 seconds, or by the time the instance closes,
+// gets an empty reply. Answering more than once does nothing.
+func (m *Message) Reply(data []byte) {
+	if m.reply == nil {
+		return
+	}
+	m.once.Do(func() { m.reply <- data })
+}
+
+// Options configure Lock.
+type Options struct {
+	// Dir holds the lock and socket. Empty means the user's runtime
+	// directory (XDG_RUNTIME_DIR, or a private directory in the
+	// temporary directory).
+	Dir string
+}
+
+// Instance is the running, primary instance.
+type Instance struct {
+	lock     *os.File
+	ln       net.Listener
+	sock     string
+	messages chan *Message
+	wg       sync.WaitGroup
+	once     sync.Once
+	done     chan struct{}
+}
+
+// paths returns the lock and socket paths for id. Socket paths are
+// limited to about 100 bytes, so long IDs are hashed.
+func paths(id string, o *Options) (lock, sock string, err error) {
+	if id == "" {
+		return "", "", errors.New("instance: empty ID")
+	}
+	dir := ""
+	if o != nil {
+		dir = o.Dir
+	}
+	if dir == "" {
+		d := dirs.Default()
+		if rd, ok := d.RuntimeDir(); ok {
+			dir = rd
+		} else {
+			dir, err = dirs.Ensure(d.TempRuntimeDir(""))
+			if err != nil {
+				return "", "", err
+			}
+		}
+	}
+	name := id
+	if len(filepath.Join(dir, name+".sock")) > 100 || filepath.Base(name) != name {
+		sum := sha256.Sum256([]byte(id))
+		name = "instance-" + hex.EncodeToString(sum[:12])
+	}
+	return filepath.Join(dir, name+".lock"), filepath.Join(dir, name+".sock"), nil
+}
+
+// Lock makes this process the instance for id, or returns ErrRunning.
+// id is usually the app ID ("org.example.App"); o may be nil.
+func Lock(id string, o *Options) (*Instance, error) {
+	lockPath, sock, err := paths(id, o)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := tryLock(f); err != nil {
+		f.Close()
+		if errors.Is(err, errLocked) {
+			return nil, ErrRunning
+		}
+		return nil, err
+	}
+	// We hold the lock, so any socket file left is stale.
+	os.Remove(sock)
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	os.Chmod(sock, 0o600)
+	f.Truncate(0)
+	fmt.Fprintf(f, "%d\n", os.Getpid())
+	inst := &Instance{lock: f, ln: ln, sock: sock, messages: make(chan *Message), done: make(chan struct{})}
+	inst.wg.Add(1)
+	go inst.accept()
+	return inst, nil
+}
+
+// Messages delivers what later launches send. It is closed by Close.
+// Read it promptly: senders wait (up to their timeout) until a message
+// is taken.
+func (in *Instance) Messages() <-chan *Message { return in.messages }
+
+func (in *Instance) accept() {
+	defer in.wg.Done()
+	var conns sync.WaitGroup
+	defer func() {
+		conns.Wait()
+		close(in.messages)
+	}()
+	for {
+		c, err := in.ln.Accept()
+		if err != nil {
+			return
+		}
+		conns.Add(1)
+		go func() {
+			defer conns.Done()
+			in.serve(c)
+		}()
+	}
+}
+
+// maxFrame bounds one message.
+const maxFrame = 16 << 20
+
+func (in *Instance) serve(c net.Conn) {
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(30 * time.Second))
+	r := bufio.NewReader(c)
+	b, err := readFrame(r)
+	if err != nil {
+		return
+	}
+	var m Message
+	if json.Unmarshal(b, &m) != nil {
+		return
+	}
+	reply := make(chan []byte, 1)
+	m.reply, m.once = reply, new(sync.Once)
+	select {
+	case in.messages <- &m:
+	case <-in.done:
+		return
+	}
+	var data []byte
+	select {
+	case data = <-reply:
+	case <-in.done:
+	case <-time.After(25 * time.Second):
+	}
+	writeFrame(c, data)
+}
+
+func readFrame(r io.Reader) ([]byte, error) {
+	var n [4]byte
+	if _, err := io.ReadFull(r, n[:]); err != nil {
+		return nil, err
+	}
+	size := binary.BigEndian.Uint32(n[:])
+	if size > maxFrame {
+		return nil, errors.New("instance: message too big")
+	}
+	b := make([]byte, size)
+	_, err := io.ReadFull(r, b)
+	return b, err
+}
+
+func writeFrame(w io.Writer, b []byte) error {
+	buf := binary.BigEndian.AppendUint32(make([]byte, 0, 4+len(b)), uint32(len(b)))
+	_, err := w.Write(append(buf, b...))
+	return err
+}
+
+// Close stops listening and releases the lock.
+func (in *Instance) Close() error {
+	in.once.Do(func() {
+		close(in.done)
+		in.ln.Close()
+		in.wg.Wait()
+		os.Remove(in.sock)
+		in.lock.Close()
+	})
+	return nil
+}
+
+// NewMessage returns a Message holding args, the working directory and
+// the activation token from the environment.
+func NewMessage(args []string) Message {
+	m := Message{Args: args}
+	m.Dir, _ = os.Getwd()
+	m.ActivationToken = os.Getenv("XDG_ACTIVATION_TOKEN")
+	if m.ActivationToken == "" {
+		m.ActivationToken = os.Getenv("DESKTOP_STARTUP_ID")
+	}
+	return m
+}
+
+// Call sends m to the running instance for id and returns its reply. o
+// may be nil.
+func Call(ctx context.Context, id string, o *Options, m Message) ([]byte, error) {
+	_, sock, err := paths(id, o)
+	if err != nil {
+		return nil, err
+	}
+	var d net.Dialer
+	var c net.Conn
+	// The instance may have just taken the lock and not be listening yet.
+	for try := 0; ; try++ {
+		c, err = d.DialContext(ctx, "unix", sock)
+		if err == nil {
+			break
+		}
+		if try == 20 || ctx.Err() != nil {
+			return nil, ErrNotRunning
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	defer c.Close()
+	if dl, ok := ctx.Deadline(); ok {
+		c.SetDeadline(dl)
+	}
+	stop := context.AfterFunc(ctx, func() { c.SetDeadline(time.Now()) })
+	defer stop()
+	b, err := json.Marshal(m)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeFrame(c, b); err != nil {
+		return nil, err
+	}
+	reply, err := readFrame(bufio.NewReader(c))
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return reply, err
+}
+
+// Send is Call without the reply.
+func Send(ctx context.Context, id string, o *Options, m Message) error {
+	_, err := Call(ctx, id, o, m)
+	return err
+}
+
+// Start takes the lock for id or, if another instance has it, sends it
+// args (with NewMessage) and returns ErrRunning once it has answered,
+// so the caller can exit.
+func Start(id string, args []string) (*Instance, error) {
+	inst, err := Lock(id, nil)
+	if !errors.Is(err, ErrRunning) {
+		return inst, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := Send(ctx, id, nil, NewMessage(args)); err != nil {
+		return nil, fmt.Errorf("%w (and sending to it failed: %v)", ErrRunning, err)
+	}
+	return nil, ErrRunning
+}

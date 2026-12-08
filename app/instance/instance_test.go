@@ -1,0 +1,126 @@
+//go:build unix
+
+package instance
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestLockAndCall(t *testing.T) {
+	o := &Options{Dir: t.TempDir()}
+	inst, err := Lock("org.example.Test", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Lock("org.example.Test", o); err != ErrRunning {
+		t.Fatalf("second lock: %v", err)
+	}
+	go func() {
+		for m := range inst.Messages() {
+			m.Reply([]byte(strings.Join(m.Args, ",") + "@" + m.Dir + "#" + string(m.Data)))
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	reply, err := Call(ctx, "org.example.Test", o, Message{Args: []string{"a", "b"}, Dir: "/d", Data: []byte("x")})
+	if err != nil || string(reply) != "a,b@/d#x" {
+		t.Fatalf("call: %q %v", reply, err)
+	}
+	inst.Close()
+	if _, err := Call(ctx, "org.example.Test", o, Message{}); err != ErrNotRunning {
+		t.Errorf("call after close: %v", err)
+	}
+	inst2, err := Lock("org.example.Test", o)
+	if err != nil {
+		t.Fatalf("relock: %v", err)
+	}
+	inst2.Close()
+}
+
+func TestLongID(t *testing.T) {
+	o := &Options{Dir: t.TempDir()}
+	id := strings.Repeat("x", 200) + "/../y"
+	inst, err := Lock(id, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close()
+	go func() {
+		for m := range inst.Messages() {
+			m.Reply([]byte("ok"))
+		}
+	}()
+	if r, err := Call(context.Background(), id, o, Message{}); err != nil || string(r) != "ok" {
+		t.Errorf("%q %v", r, err)
+	}
+}
+
+func TestNoReply(t *testing.T) {
+	o := &Options{Dir: t.TempDir()}
+	inst, err := Lock("noreply", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan bool)
+	go func() {
+		<-inst.Messages()
+		got <- true
+	}()
+	done := make(chan error)
+	go func() { _, err := Call(context.Background(), "noreply", o, Message{}); done <- err }()
+	<-got
+	inst.Close() // an unanswered message gets an empty reply
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("caller still waiting")
+	}
+}
+
+// TestStartProcesses runs the test binary twice: the second process
+// hands its arguments to the first and exits.
+func TestStartProcesses(t *testing.T) {
+	if os.Getenv("INSTANCE_HELPER") == "1" {
+		_, err := Start("org.example.Proc", []string{"file.txt"})
+		if errors.Is(err, ErrRunning) {
+			os.Exit(3)
+		}
+		os.Exit(1)
+	}
+	dir := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	t.Setenv("XDG_ACTIVATION_TOKEN", "tok")
+	inst, err := Start("org.example.Proc", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close()
+	cmd := exec.Command(os.Args[0], "-test.run=TestStartProcesses")
+	cmd.Env = append(os.Environ(), "INSTANCE_HELPER=1")
+	cmd.Dir = dir
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Run() }()
+	select {
+	case m := <-inst.Messages():
+		if len(m.Args) != 1 || m.Args[0] != "file.txt" || m.Dir != dir || m.ActivationToken != "tok" {
+			t.Errorf("message %+v", m)
+		}
+		m.Reply(nil)
+	case <-time.After(10 * time.Second):
+		t.Fatal("no message")
+	}
+	err = <-exited
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != 3 {
+		t.Errorf("helper: %v", err)
+	}
+}

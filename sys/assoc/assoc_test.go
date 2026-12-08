@@ -226,3 +226,28 @@ func TestRegisterRejectsBadNames(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestPortalTarget(t *testing.T) {
+	wd, _ := os.Getwd()
+	for _, c := range []struct {
+		in     string
+		path   string
+		isFile bool
+	}{
+		{"file:///tmp/a%20b.txt", "/tmp/a b.txt", true},
+		{"file:/tmp/x.txt", "/tmp/x.txt", true},
+		{"file://localhost/tmp/x.txt", "/tmp/x.txt", true},
+		{"/tmp/x.txt", "/tmp/x.txt", true},
+		{"doc.txt", filepath.Join(wd, "doc.txt"), true},
+		{"https://example.org/a%20b", "", false},
+		{"mailto:ada@example.org", "", false},
+	} {
+		path, isFile, err := portalTarget(c.in)
+		if err != nil || path != c.path || isFile != c.isFile {
+			t.Errorf("portalTarget(%q) = %q, %v, %v; want %q, %v", c.in, path, isFile, err, c.path, c.isFile)
+		}
+	}
+	if _, _, err := portalTarget("file://server/share/x"); err == nil {
+		t.Error("file URL on another host accepted")
+	}
+}

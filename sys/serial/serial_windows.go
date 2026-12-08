@@ -1,0 +1,435 @@
+//go:build windows
+
+package serial
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+)
+
+var (
+	kernel32                = syscall.NewLazyDLL("kernel32.dll")
+	procGetCommState        = kernel32.NewProc("GetCommState")
+	procSetCommState        = kernel32.NewProc("SetCommState")
+	procSetCommTimeouts     = kernel32.NewProc("SetCommTimeouts")
+	procSetupComm           = kernel32.NewProc("SetupComm")
+	procEscapeCommFunction  = kernel32.NewProc("EscapeCommFunction")
+	procGetCommModemStatus  = kernel32.NewProc("GetCommModemStatus")
+	procPurgeComm           = kernel32.NewProc("PurgeComm")
+	procSetCommBreak        = kernel32.NewProc("SetCommBreak")
+	procClearCommBreak      = kernel32.NewProc("ClearCommBreak")
+	procCreateEventW        = kernel32.NewProc("CreateEventW")
+	procGetOverlappedResult = kernel32.NewProc("GetOverlappedResult")
+)
+
+// dcb is the Win32 DCB structure (28 bytes).
+type dcb struct {
+	DCBlength  uint32
+	BaudRate   uint32
+	Flags      uint32
+	wReserved  uint16
+	XonLim     uint16
+	XoffLim    uint16
+	ByteSize   uint8
+	Parity     uint8
+	StopBits   uint8
+	XonChar    int8
+	XoffChar   int8
+	ErrorChar  int8
+	EofChar    int8
+	EvtChar    int8
+	wReserved1 uint16
+}
+
+// DCB flag bits.
+const (
+	dcbBinary         = 1 << 0
+	dcbParity         = 1 << 1
+	dcbOutxCtsFlow    = 1 << 2
+	dcbOutxDsrFlow    = 1 << 3
+	dcbDtrControlMask = 3 << 4
+	dcbDtrEnable      = 1 << 4
+	dcbDsrSensitivity = 1 << 6
+	dcbTXContinueXoff = 1 << 7
+	dcbOutX           = 1 << 8
+	dcbInX            = 1 << 9
+	dcbErrorChar      = 1 << 10
+	dcbNull           = 1 << 11
+	dcbRtsControlMask = 3 << 12
+	dcbRtsEnable      = 1 << 12
+	dcbRtsHandshake   = 2 << 12
+	dcbAbortOnError   = 1 << 14
+)
+
+type commTimeouts struct {
+	ReadIntervalTimeout         uint32
+	ReadTotalTimeoutMultiplier  uint32
+	ReadTotalTimeoutConstant    uint32
+	WriteTotalTimeoutMultiplier uint32
+	WriteTotalTimeoutConstant   uint32
+}
+
+const (
+	maxDWORD = 0xFFFFFFFF
+
+	escSetRTS    = 3
+	escClrRTS    = 4
+	escSetDTR    = 5
+	escClrDTR    = 6
+	purgeTxAbort = 0x0001
+	purgeRxAbort = 0x0002
+	purgeTxClear = 0x0004
+	purgeRxClear = 0x0008
+
+	msCTSOn  = 0x0010
+	msDSROn  = 0x0020
+	msRingOn = 0x0040
+	msRLSDOn = 0x0080
+
+	errorIOPending        = syscall.Errno(997)
+	errorOperationAborted = syscall.Errno(995)
+)
+
+type sysPort struct {
+	h syscall.Handle
+
+	mu       sync.Mutex
+	closed   bool
+	ops      sync.WaitGroup
+	tmo      time.Duration
+	tmoSet   bool
+	rov, wov syscall.Overlapped
+	wmu      sync.Mutex // serialises Writes (one overlapped structure)
+}
+
+func call(p *syscall.LazyProc, args ...uintptr) error {
+	if err := p.Find(); err != nil {
+		return err
+	}
+	r, _, err := p.Call(args...)
+	if r == 0 {
+		if err == nil || err == syscall.Errno(0) {
+			return syscall.EINVAL
+		}
+		return err
+	}
+	return nil
+}
+
+func newEvent() (syscall.Handle, error) {
+	if err := procCreateEventW.Find(); err != nil {
+		return 0, err
+	}
+	r, _, err := procCreateEventW.Call(0, 1, 0, 0) // manual reset, not signalled
+	if r == 0 {
+		return 0, err
+	}
+	return syscall.Handle(r), nil
+}
+
+func devicePath(name string) string {
+	if strings.HasPrefix(name, `\\`) {
+		return name
+	}
+	return `\\.\` + name
+}
+
+func (s *sysPort) open(name string, o Options) error {
+	p, err := syscall.UTF16PtrFromString(devicePath(name))
+	if err != nil {
+		return err
+	}
+	h, err := syscall.CreateFile(p, syscall.GENERIC_READ|syscall.GENERIC_WRITE, 0, nil,
+		syscall.OPEN_EXISTING, syscall.FILE_FLAG_OVERLAPPED, 0)
+	if err != nil {
+		if errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) || errors.Is(err, syscall.ERROR_PATH_NOT_FOUND) {
+			return &os.PathError{Op: "open", Path: name, Err: os.ErrNotExist}
+		}
+		return &os.PathError{Op: "open", Path: name, Err: err}
+	}
+	s.h = h
+	fail := func(err error) error {
+		s.closeHandles()
+		return err
+	}
+	if s.rov.HEvent, err = newEvent(); err != nil {
+		return fail(err)
+	}
+	if s.wov.HEvent, err = newEvent(); err != nil {
+		return fail(err)
+	}
+	_ = call(procSetupComm, uintptr(h), 4096, 4096)
+	if err := s.configure(o, true); err != nil {
+		return fail(err)
+	}
+	_ = call(procPurgeComm, uintptr(h), purgeRxClear|purgeTxClear|purgeRxAbort|purgeTxAbort)
+	return nil
+}
+
+func (s *sysPort) closeHandles() {
+	if s.rov.HEvent != 0 {
+		syscall.CloseHandle(s.rov.HEvent)
+	}
+	if s.wov.HEvent != 0 {
+		syscall.CloseHandle(s.wov.HEvent)
+	}
+	syscall.CloseHandle(s.h)
+}
+
+// begin registers an operation on the handle; it fails once Close started.
+func (s *sysPort) begin() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return os.ErrClosed
+	}
+	s.ops.Add(1)
+	return nil
+}
+
+func (s *sysPort) end() { s.ops.Done() }
+
+func (s *sysPort) configure(o Options, open bool) error {
+	if err := s.begin(); err != nil {
+		return err
+	}
+	defer s.end()
+	var d dcb
+	d.DCBlength = uint32(unsafe.Sizeof(d))
+	if err := call(procGetCommState, uintptr(s.h), uintptr(unsafe.Pointer(&d))); err != nil {
+		return err
+	}
+	d.BaudRate = uint32(o.BaudRate)
+	d.ByteSize = uint8(o.DataBits)
+	d.Parity = uint8(o.Parity)     // NOPARITY 0, ODD 1, EVEN 2, MARK 3, SPACE 4
+	d.StopBits = uint8(o.StopBits) // ONESTOPBIT 0, ONE5STOPBITS 1, TWOSTOPBITS 2
+	f := d.Flags
+	f &^= dcbParity | dcbOutxCtsFlow | dcbOutxDsrFlow | dcbDsrSensitivity |
+		dcbOutX | dcbInX | dcbErrorChar | dcbNull | dcbAbortOnError
+	f |= dcbBinary | dcbTXContinueXoff
+	if o.Parity != None {
+		f |= dcbParity
+	}
+	if open {
+		f &^= dcbDtrControlMask
+		if o.DTR == LineOn {
+			f |= dcbDtrEnable
+		}
+	}
+	if o.HardwareFlowControl {
+		f = f&^dcbRtsControlMask | dcbRtsHandshake | dcbOutxCtsFlow
+	} else if open {
+		f &^= dcbRtsControlMask
+		if o.RTS == LineOn {
+			f |= dcbRtsEnable
+		}
+	} else if f&dcbRtsControlMask == dcbRtsHandshake {
+		f = f&^dcbRtsControlMask | dcbRtsEnable // leaving handshake: RTS on
+	}
+	d.Flags = f
+	if err := call(procSetCommState, uintptr(s.h), uintptr(unsafe.Pointer(&d))); err != nil {
+		if errors.Is(err, syscall.EINVAL) || errors.Is(err, syscall.Errno(87)) {
+			return ErrUnsupported
+		}
+		return err
+	}
+	return nil
+}
+
+func (s *sysPort) setTimeout(d time.Duration) error {
+	if s.tmoSet && s.tmo == d {
+		return nil
+	}
+	// MAXDWORD interval and multiplier: return at once with what is
+	// buffered, else wait up to the constant for the first byte.
+	t := commTimeouts{ReadIntervalTimeout: maxDWORD, ReadTotalTimeoutMultiplier: maxDWORD}
+	ms := d.Milliseconds()
+	switch {
+	case d <= 0:
+		ms = 500 // read loops; a short wait lets Close be noticed
+	case ms < 1:
+		ms = 1
+	case ms > maxDWORD-1:
+		ms = maxDWORD - 1
+	}
+	t.ReadTotalTimeoutConstant = uint32(ms)
+	if err := call(procSetCommTimeouts, uintptr(s.h), uintptr(unsafe.Pointer(&t))); err != nil {
+		return err
+	}
+	s.tmo, s.tmoSet = d, true
+	return nil
+}
+
+// wait completes an overlapped operation started on ov.
+func (s *sysPort) wait(err error, ov *syscall.Overlapped) (uint32, error) {
+	if err != nil && err != errorIOPending {
+		return 0, err
+	}
+	var n uint32
+	r, _, e := procGetOverlappedResult.Call(uintptr(s.h), uintptr(unsafe.Pointer(ov)), uintptr(unsafe.Pointer(&n)), 1)
+	if r == 0 {
+		if e == errorOperationAborted {
+			return n, os.ErrClosed
+		}
+		return n, e
+	}
+	return n, nil
+}
+
+func (s *sysPort) read(b []byte, d time.Duration) (int, error) {
+	if err := s.begin(); err != nil {
+		return 0, err
+	}
+	defer s.end()
+	if err := procGetOverlappedResult.Find(); err != nil {
+		return 0, err
+	}
+	if err := s.setTimeout(d); err != nil {
+		return 0, err
+	}
+	if len(b) > 1<<30 {
+		b = b[:1<<30]
+	}
+	for {
+		var done uint32
+		err := syscall.ReadFile(s.h, b, &done, &s.rov)
+		n, err := s.wait(err, &s.rov)
+		if err != nil {
+			return int(n), err
+		}
+		if n > 0 {
+			return int(n), nil
+		}
+		s.mu.Lock()
+		closed := s.closed
+		s.mu.Unlock()
+		if closed {
+			return 0, os.ErrClosed
+		}
+		if d > 0 {
+			return 0, ErrTimeout
+		}
+	}
+}
+
+func (s *sysPort) write(b []byte) (int, error) {
+	if err := s.begin(); err != nil {
+		return 0, err
+	}
+	defer s.end()
+	if err := procGetOverlappedResult.Find(); err != nil {
+		return 0, err
+	}
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	total := 0
+	for len(b) > 0 {
+		chunk := b
+		if len(chunk) > 1<<30 {
+			chunk = chunk[:1<<30]
+		}
+		var done uint32
+		err := syscall.WriteFile(s.h, chunk, &done, &s.wov)
+		n, err := s.wait(err, &s.wov)
+		total += int(n)
+		if err != nil {
+			return total, err
+		}
+		b = b[n:]
+	}
+	return total, nil
+}
+
+func (s *sysPort) drain() error {
+	if err := s.begin(); err != nil {
+		return err
+	}
+	defer s.end()
+	return syscall.FlushFileBuffers(s.h)
+}
+
+func (s *sysPort) flush(in, out bool) error {
+	if err := s.begin(); err != nil {
+		return err
+	}
+	defer s.end()
+	var f uintptr
+	if in {
+		f |= purgeRxClear
+	}
+	if out {
+		f |= purgeTxClear | purgeTxAbort
+	}
+	return call(procPurgeComm, uintptr(s.h), f)
+}
+
+func (s *sysPort) setLine(l line, on bool) error {
+	if err := s.begin(); err != nil {
+		return err
+	}
+	defer s.end()
+	fn := map[line][2]uintptr{lineDTR: {escClrDTR, escSetDTR}, lineRTS: {escClrRTS, escSetRTS}}[l]
+	i := 0
+	if on {
+		i = 1
+	}
+	return call(procEscapeCommFunction, uintptr(s.h), fn[i])
+}
+
+func (s *sysPort) status() (ModemStatus, error) {
+	if err := s.begin(); err != nil {
+		return ModemStatus{}, err
+	}
+	defer s.end()
+	var bits uint32
+	if err := call(procGetCommModemStatus, uintptr(s.h), uintptr(unsafe.Pointer(&bits))); err != nil {
+		return ModemStatus{}, err
+	}
+	return ModemStatus{
+		CTS: bits&msCTSOn != 0,
+		DSR: bits&msDSROn != 0,
+		RI:  bits&msRingOn != 0,
+		DCD: bits&msRLSDOn != 0,
+	}, nil
+}
+
+func (s *sysPort) setBreak(on bool) error {
+	if err := s.begin(); err != nil {
+		return err
+	}
+	defer s.end()
+	if on {
+		return call(procSetCommBreak, uintptr(s.h))
+	}
+	return call(procClearCommBreak, uintptr(s.h))
+}
+
+func (s *sysPort) close() error {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return os.ErrClosed
+	}
+	s.closed = true
+	s.mu.Unlock()
+	// An operation that passed begin but has not reached the driver yet is
+	// missed by one CancelIoEx, and a Read with a long timeout would then
+	// hold Close for that long. Cancel again until every operation is out.
+	done := make(chan struct{})
+	go func() { s.ops.Wait(); close(done) }()
+	for waiting := true; waiting; {
+		syscall.CancelIoEx(s.h, nil)
+		select {
+		case <-done:
+			waiting = false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	s.closeHandles()
+	return nil
+}

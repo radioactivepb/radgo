@@ -1,0 +1,190 @@
+//go:build linux && (386 || amd64 || arm || arm64 || riscv64 || loong64 || s390x)
+
+package serial
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"syscall"
+	"testing"
+	"time"
+	"unsafe"
+)
+
+// openPty returns the master side of a new pseudo-terminal and the path of
+// its slave, which stands in for a serial device.
+func openPty(t *testing.T) (*os.File, string) {
+	t.Helper()
+	m, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	if err != nil {
+		t.Skip("no /dev/ptmx:", err)
+	}
+	t.Cleanup(func() { m.Close() })
+	var unlock int32
+	var n uint32
+	rc, _ := m.SyscallConn()
+	var e1, e2 syscall.Errno
+	rc.Control(func(fd uintptr) {
+		_, _, e1 = syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TIOCSPTLCK, uintptr(unsafe.Pointer(&unlock)))
+		_, _, e2 = syscall.Syscall(syscall.SYS_IOCTL, fd, syscall.TIOCGPTN, uintptr(unsafe.Pointer(&n)))
+	})
+	if e1 != 0 || e2 != 0 {
+		t.Skip("pty setup:", e1, e2)
+	}
+	return m, fmt.Sprintf("/dev/pts/%d", n)
+}
+
+func TestReadWrite(t *testing.T) {
+	m, name := openPty(t)
+	p, err := Open(name, &Options{BaudRate: 4800, DataBits: 7, Parity: Even})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if o := p.Options(); o.BaudRate != 4800 || o.DataBits != 7 || o.Parity != Even {
+		t.Fatalf("options %+v", o)
+	}
+	if _, err := m.Write([]byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	p.SetReadTimeout(time.Second)
+	buf := make([]byte, 16)
+	got := ""
+	for len(got) < 5 {
+		n, err := p.Read(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got += string(buf[:n])
+	}
+	if got != "hello" {
+		t.Fatalf("read %q", got)
+	}
+	if _, err := p.Write([]byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Drain(); err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 3)
+	if _, err := io.ReadFull(m, b); err != nil || string(b) != "abc" {
+		t.Fatalf("master read %q %v", b, err)
+	}
+}
+
+func TestReadTimeout(t *testing.T) {
+	_, name := openPty(t)
+	p, err := Open(name, &Options{ReadTimeout: 50 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	start := time.Now()
+	n, err := p.Read(make([]byte, 4))
+	if n != 0 || !errors.Is(err, ErrTimeout) || !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if el := time.Since(start); el < 40*time.Millisecond || el > 2*time.Second {
+		t.Fatalf("timeout took %v", el)
+	}
+}
+
+func TestCloseUnblocksRead(t *testing.T) {
+	_, name := openPty(t)
+	p, err := Open(name, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.Read(make([]byte, 4))
+		done <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, os.ErrClosed) {
+			t.Fatalf("read after close: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Read still blocked after Close")
+	}
+	if err := p.Close(); err == nil {
+		t.Fatal("second Close succeeded")
+	}
+}
+
+func TestExclusive(t *testing.T) {
+	_, name := openPty(t)
+	p, err := Open(name, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores TIOCEXCL")
+	}
+	if q, err := Open(name, nil); err == nil {
+		q.Close()
+		t.Fatal("second Open succeeded")
+	}
+}
+
+func TestSetOptionsAndFlush(t *testing.T) {
+	m, name := openPty(t)
+	p, err := Open(name, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if err := p.SetOptions(&Options{BaudRate: 115200, StopBits: TwoStopBits, Parity: Odd}); err != nil {
+		t.Fatal(err)
+	}
+	if o := p.Options(); o.BaudRate != 115200 || o.StopBits != TwoStopBits {
+		t.Fatalf("options %+v", o)
+	}
+	m.Write([]byte("stale"))
+	time.Sleep(20 * time.Millisecond)
+	if err := p.ResetInputBuffer(); err != nil {
+		t.Fatal(err)
+	}
+	p.SetReadTimeout(50 * time.Millisecond)
+	if n, err := p.Read(make([]byte, 8)); !errors.Is(err, ErrTimeout) {
+		t.Fatalf("after flush read n=%d err=%v", n, err)
+	}
+}
+
+func TestInvalidOptions(t *testing.T) {
+	for _, o := range []Options{{DataBits: 9}, {DataBits: 4}, {Parity: 9}, {StopBits: 5}, {BaudRate: -1}, {DTR: 3}} {
+		if _, err := Open("/dev/null", &o); !errors.Is(err, ErrInvalidOptions) {
+			t.Errorf("%+v: %v", o, err)
+		}
+	}
+	_, name := openPty(t)
+	if _, err := Open(name, &Options{BaudRate: 12345}); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("non-standard baud: %v", err)
+	}
+}
+
+func TestOpenMissing(t *testing.T) {
+	if _, err := Open("/dev/does-not-exist-serial", nil); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+}
+
+func TestPorts(t *testing.T) {
+	ps, err := Ports()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ps {
+		if len(p) < 6 || p[:5] != "/dev/" {
+			t.Errorf("port %q", p)
+		}
+	}
+}

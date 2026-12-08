@@ -316,6 +316,7 @@ containers or into the codecs works the same for every format.
 | `sys/power` | Linux, macOS | Battery state (per battery and combined, charging state, time estimates; peripheral batteries skipped) from sysfs or IOKit, power saver mode, `Inhibit` idle or sleep (portal, org.freedesktop.ScreenSaver, logind with its descriptor; IOKit assertions), and `Watch` for sleeping, resumed (logind, or the wall clock jumping past the monotonic clock) and changed events. |
 | `sys/netmon` | Linux, macOS/BSD | Network state: online, connectivity (local, limited, captive portal, full) and metered, with a `Changes` channel. NetworkMonitor portal or NetworkManager, else the routing table watched over netlink; on macOS and the BSDs the interfaces, watched over a routing socket. |
 | `sys/idle` | Linux/BSD, macOS | Time since the user's last input and screen lock state (Mutter IdleMonitor, org.freedesktop.ScreenSaver, logind; IOKit HIDIdleTime and the window server on macOS), and `Watch(threshold)` for idle/back and lock/unlock events. |
+| `sys/serial` | Linux, macOS, Windows | **Experimental.** Serial ports: `Open` with baud rate, data bits, parity, stop bits and RTS/CTS flow control; `Read` with a read timeout (`ErrTimeout`), DTR and RTS lines, CTS/DSR/RI/DCD status, break, drain and buffer flushes; `Ports` lists the machine's ports. termios through the runtime poller on Linux and macOS, overlapped Win32 comm I/O on Windows. Tested against pseudo-terminals on Linux; the macOS and Windows backends have not met real hardware yet. |
 
 ### app
 

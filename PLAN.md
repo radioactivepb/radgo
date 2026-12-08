@@ -714,7 +714,9 @@ Not reviewed yet: net/stun, turn, mdns, ice, rtp, rtcp beyond fuzzing;
 encoding/desktopentry Exec quoting; sys/dbus client.go; net/websocket server
 (Upgrader, context takeover; fuzz not run), net/sse, web/html (fuzz not run);
 crypto/blake2b, scrypt, minisign and compress/bsdiff (4e5c4ee); app/update
-when it lands (close read: manifest verification, bsdiff bounds, swap step);
+(landed d4a0dd0, needs a high-effort close read: update.go Check/verify/keys,
+install.go fetch/tryPatch/stageFile/stageArchive/Apply, minisign
+ParsePrivateKey, bsdiff Patch/parseHeader); app/pack (718e771);
 SCTP; the API usability and docs check for all of round 4's security scope.
 
 Test-only data races under `go test -race` (sent to the desktop thread):

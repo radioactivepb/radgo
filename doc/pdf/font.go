@@ -312,6 +312,10 @@ func type1Encoding(data []byte) *[256]string {
 	return &enc
 }
 
+// maxCID is the largest character identifier: CIDs are 16-bit. Width
+// tables keep no more than 65536 entries, whatever ranges /W and /W2 list.
+const maxCID = 0xFFFF
+
 func (r *Reader) loadComposite(f *font, ps *pass) {
 	desc := f.descendant(r)
 	switch e := r.Resolve(f.dict["Encoding"]).(type) {
@@ -366,7 +370,7 @@ func (r *Reader) loadComposite(f *font, ps *pass) {
 			}
 			if a, ok := r.Resolve(w[i+1]).(Array); ok {
 				for k, o := range a {
-					if v, ok := Num(r.Resolve(o)); ok && c1 >= 0 {
+					if v, ok := Num(r.Resolve(o)); ok && c1 >= 0 && c1+int64(k) <= maxCID {
 						f.cidWidths[uint32(c1)+uint32(k)] = v
 					}
 				}
@@ -379,7 +383,7 @@ func (r *Reader) loadComposite(f *font, ps *pass) {
 			c2, _ := Int(r.Resolve(w[i+1]))
 			v, _ := Num(r.Resolve(w[i+2]))
 			if c1 >= 0 && c2 >= c1 && c2-c1 < 1<<16 {
-				for c := c1; c <= c2; c++ {
+				for c := c1; c <= min(c2, maxCID); c++ {
 					f.cidWidths[uint32(c)] = v
 				}
 			}
@@ -405,7 +409,9 @@ func (r *Reader) loadComposite(f *font, ps *pass) {
 						for j := range t {
 							t[j], _ = Num(r.Resolve(a[k+j]))
 						}
-						f.cidW2[uint32(c1)+uint32(k/3)] = t
+						if c1 >= 0 && c1+int64(k/3) <= maxCID {
+							f.cidW2[uint32(c1)+uint32(k/3)] = t
+						}
 					}
 					i += 2
 					continue
@@ -419,7 +425,7 @@ func (r *Reader) loadComposite(f *font, ps *pass) {
 					t[j], _ = Num(r.Resolve(w[i+2+j]))
 				}
 				if c1 >= 0 && c2 >= c1 && c2-c1 < 1<<16 {
-					for c := c1; c <= c2; c++ {
+					for c := c1; c <= min(c2, maxCID); c++ {
 						f.cidW2[uint32(c)] = t
 					}
 				}

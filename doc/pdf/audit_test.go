@@ -241,3 +241,23 @@ func TestCMapEntryLimits(t *testing.T) {
 		t.Logf("lookup 0x42 = %q %v", s, ok)
 	}
 }
+
+// /W ranges of 65536 CIDs each, many of them, filled a map entry per CID
+// each: 100000 ranges asked for 6.5 billion entries. CIDs are 16-bit.
+func TestCIDWidthTableBounded(t *testing.T) {
+	var w Array
+	for i := int64(0); i < 40; i++ {
+		w = append(w, i*65536, i*65536+65535, int64(500))
+	}
+	w = append(w, int64(65530), Array{int64(1), int64(2), int64(3), int64(4), int64(5), int64(6), int64(7), int64(8)})
+	desc := Dict{"Type": Name("Font"), "Subtype": Name("CIDFontType2"), "W": w}
+	d := Dict{"Subtype": Name("Type0"), "Encoding": Name("Identity-H"), "DescendantFonts": Array{desc}}
+	r := &Reader{opt: Options{MaxStreamSize: 1 << 20}}
+	f := r.loadFont(d, nil)
+	if len(f.cidWidths) > 1<<16 {
+		t.Errorf("%d width entries", len(f.cidWidths))
+	}
+	if f.cidWidths[0xFFFF] == 0 || f.cidWidths[100] != 500 {
+		t.Errorf("widths lost: %v %v", f.cidWidths[0xFFFF], f.cidWidths[100])
+	}
+}

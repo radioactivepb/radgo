@@ -425,3 +425,124 @@ func FuzzParseMessages(f *testing.F) {
 		parseHelloVerifyRequest(b)
 	})
 }
+
+// plainRecord builds an unprotected epoch 0 record.
+func plainRecord(typ byte, seq uint64, payload []byte) []byte {
+	return append(appendRecordHeader(nil, typ, versionDTLS12, 0, seq, len(payload)), payload...)
+}
+
+// An off-path attacker can inject epoch 0 records. After the handshake
+// none of them may end the connection or make us send anything.
+func TestSpoofedPlaintextAfterHandshake(t *testing.T) {
+	a, b := pipe()
+	cfg := &Config{Certificates: []tls.Certificate{ecdsaCert(t)}, InsecureSkipVerify: true}
+	x, y := handshakePair(t, cfg, cfg, a, b)
+	buf := make([]byte, 100)
+
+	b.in <- plainRecord(typeAlert, 100, []byte{1, alertCloseNotify})
+	b.in <- plainRecord(typeAlert, 101, []byte{2, alertHandshakeFailure})
+	y.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	var ne net.Error
+	if _, err := y.Read(buf); !errors.As(err, &ne) || !ne.Timeout() {
+		t.Fatalf("spoofed alert ended the connection: %v", err)
+	}
+
+	// A spoofed ClientHello (renegotiation attempt) and a spoofed repeat of
+	// an old handshake message must be ignored without a reply.
+	ch := (&clientHello{version: versionDTLS12, random: make([]byte, 32), cipherSuites: cfg.suites()}).marshal()
+	for i, seq := range []uint16{50, 0} {
+		frag := []byte{hsClientHello}
+		frag = appendU24(frag, len(ch))
+		frag = append(frag, byte(seq>>8), byte(seq))
+		frag = appendU24(frag, 0)
+		frag = appendU24(frag, len(ch))
+		frag = append(frag, ch...)
+		b.mu.Lock()
+		before := b.sent
+		b.mu.Unlock()
+		time.Sleep(110 * time.Millisecond) // past the resend rate limit
+		b.in <- plainRecord(typeHandshake, 200+uint64(i), frag)
+		y.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+		if _, err := y.Read(buf); !errors.As(err, &ne) || !ne.Timeout() {
+			t.Fatalf("seq %d: %v", seq, err)
+		}
+		b.mu.Lock()
+		after := b.sent
+		b.mu.Unlock()
+		if after != before {
+			t.Fatalf("seq %d: a spoofed handshake record made us send %d datagrams", seq, after-before)
+		}
+	}
+	y.SetReadDeadline(time.Time{})
+	exchange(t, x, y, 3)
+}
+
+// A read deadline set before the implicit handshake still applies to the
+// Read that ran it.
+func TestDeadlineSurvivesHandshake(t *testing.T) {
+	a, b := pipe()
+	cfg := &Config{Certificates: []tls.Certificate{ecdsaCert(t)}, InsecureSkipVerify: true}
+	x, y := Client(a, cfg), Server(b, cfg)
+	go y.Handshake()
+	x.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+	done := make(chan error, 1)
+	go func() { _, err := x.Read(make([]byte, 10)); done <- err }()
+	select {
+	case err := <-done:
+		var ne net.Error
+		if !errors.As(err, &ne) || !ne.Timeout() {
+			t.Fatalf("err %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Read ignored the deadline set before the handshake")
+	}
+	if !x.ConnectionState().ExtendedMasterSecret {
+		t.Fatal("handshake did not complete")
+	}
+}
+
+// The handshake itself gives up at the caller's read deadline.
+func TestHandshakeHonoursDeadline(t *testing.T) {
+	a, _ := pipe()
+	x := Client(a, &Config{InsecureSkipVerify: true})
+	x.SetDeadline(time.Now().Add(300 * time.Millisecond))
+	start := time.Now()
+	err := x.Handshake()
+	var ne net.Error
+	if !errors.As(err, &ne) || !ne.Timeout() || time.Since(start) > 3*time.Second {
+		t.Fatalf("err %v after %v", err, time.Since(start))
+	}
+}
+
+func TestConfigSuitesFiltered(t *testing.T) {
+	c := &Config{CipherSuites: []uint16{0x1301, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 0xc013}}
+	if got := c.suites(); len(got) != 1 || got[0] != TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 {
+		t.Fatalf("suites %x", got)
+	}
+}
+
+func TestExporterBadLength(t *testing.T) {
+	a, b := pipe()
+	cfg := &Config{Certificates: []tls.Certificate{ecdsaCert(t)}, InsecureSkipVerify: true}
+	x, _ := handshakePair(t, cfg, cfg, a, b)
+	cs := x.ConnectionState()
+	if _, err := cs.ExportKeyingMaterial("EXTRACTOR-test", nil, -1); err == nil {
+		t.Fatal("negative length accepted")
+	}
+}
+
+// Verification failures keep their cause.
+func TestVerifyErrorCause(t *testing.T) {
+	a, b := pipe()
+	server := Server(b, &Config{Certificates: []tls.Certificate{ecdsaCert(t)}})
+	go server.Handshake()
+	client := Client(a, &Config{ServerName: "dtls.test", RootCAs: x509.NewCertPool()})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := client.HandshakeContext(ctx)
+	var ua x509.UnknownAuthorityError
+	var al *Alert
+	if !errors.As(err, &ua) || !errors.As(err, &al) || al.Description != alertBadCertificate {
+		t.Fatalf("err %v", err)
+	}
+}

@@ -7,7 +7,15 @@
 // The API follows crypto/tls: wrap a datagram net.Conn (one Read returns
 // one datagram, as from net.DialUDP or an ICE connection) with Client or
 // Server, then Read and Write application data. Each Write sends one
-// record; each Read returns one record's data.
+// record; each Read returns one record's data. As with a UDP socket, a
+// Read into a buffer smaller than the record drops the rest of it, so
+// read into a buffer of at least 16384 bytes, or the largest message the
+// application protocol allows.
+//
+// Keep a Read running (or call Read regularly) after the handshake even if
+// the application only sends: Read is what answers the peer's
+// retransmitted final flight when this side's Finished was lost, and what
+// notices alerts.
 //
 //	conn, err := dtls.Client(udpConn, &dtls.Config{
 //		Certificates:       []tls.Certificate{cert},
@@ -123,7 +131,15 @@ func (c *Config) time() time.Time {
 
 func (c *Config) suites() []uint16 {
 	if len(c.CipherSuites) > 0 {
-		return c.CipherSuites
+		// Unsupported IDs are dropped, so a peer can never select a suite
+		// this package has no implementation for.
+		var ids []uint16
+		for _, id := range c.CipherSuites {
+			if suiteByID(id) != nil {
+				ids = append(ids, id)
+			}
+		}
+		return ids
 	}
 	ids := make([]uint16, len(cipherSuites))
 	for i, s := range cipherSuites {
@@ -152,6 +168,8 @@ type Alert struct {
 	Description uint8
 	// Local is true when this side sent the alert.
 	Local bool
+
+	cause error
 }
 
 func (a *Alert) Error() string {
@@ -159,8 +177,16 @@ func (a *Alert) Error() string {
 	if a.Local {
 		who = "local"
 	}
+	if a.cause != nil {
+		return fmt.Sprintf("dtls: %s alert: %s: %v", who, alertText(a.Description), a.cause)
+	}
 	return fmt.Sprintf("dtls: %s alert: %s", who, alertText(a.Description))
 }
+
+// Unwrap returns the local error that led to the alert, if there is one:
+// for example the x509 error when the peer's certificate did not verify,
+// or the error VerifyPeerCertificate returned.
+func (a *Alert) Unwrap() error { return a.cause }
 
 // Alert descriptions.
 const (
@@ -229,8 +255,11 @@ func alertText(d uint8) string {
 // ErrTooLarge is returned by Write for data that does not fit one record.
 var ErrTooLarge = errors.New("dtls: write exceeds the maximum record size")
 
-// errHandshakeTimeout is returned when flights are lost too many times.
-var errHandshakeTimeout = errors.New("dtls: handshake timed out")
+// ErrHandshakeTimeout is returned by the handshake when a flight got no
+// answer after every retransmission (about four minutes with the default
+// RetransmitInterval). Use HandshakeContext or a deadline to give up
+// sooner.
+var ErrHandshakeTimeout = errors.New("dtls: handshake timed out")
 
 // ConnectionState describes a completed handshake.
 type ConnectionState struct {
@@ -322,6 +351,12 @@ type Conn struct {
 	serverRand []byte
 	state      ConnectionState
 	hsCtx      context.Context
+
+	// The caller's read deadline. The handshake moves the underlying
+	// connection's read deadline for its retransmission timer, so it keeps
+	// the caller's here, honours it and puts it back afterwards.
+	dlMu     sync.Mutex
+	userRead time.Time
 }
 
 // Client returns a client-side DTLS connection over conn. The handshake
@@ -350,8 +385,16 @@ func (c *Conn) HandshakeContext(ctx context.Context) error {
 	}
 	c.rmu.Lock()
 	defer c.rmu.Unlock()
+	c.dlMu.Lock()
 	c.hsCtx = ctx
-	stop := context.AfterFunc(ctx, func() { c.conn.SetReadDeadline(time.Unix(1, 0)) })
+	c.dlMu.Unlock()
+	stop := context.AfterFunc(ctx, func() {
+		c.dlMu.Lock()
+		if c.hsCtx != nil { // still handshaking: wake its read
+			c.conn.SetReadDeadline(time.Unix(1, 0))
+		}
+		c.dlMu.Unlock()
+	})
 	var err error
 	if c.isClient {
 		err = c.clientHandshake()
@@ -359,7 +402,10 @@ func (c *Conn) HandshakeContext(ctx context.Context) error {
 		err = c.serverHandshake()
 	}
 	stop()
-	c.conn.SetReadDeadline(time.Time{})
+	c.dlMu.Lock()
+	c.hsCtx = nil
+	c.conn.SetReadDeadline(c.userRead)
+	c.dlMu.Unlock()
 	if err != nil {
 		if ctx.Err() != nil {
 			err = ctx.Err()
@@ -391,6 +437,10 @@ func alertFor(err error) uint8 {
 }
 
 func localAlert(d uint8) *Alert { return &Alert{Fatal: true, Description: d, Local: true} }
+
+func localAlertCause(d uint8, cause error) *Alert {
+	return &Alert{Fatal: true, Description: d, Local: true, cause: cause}
+}
 
 // ConnectionState returns the negotiated parameters.
 func (c *Conn) ConnectionState() ConnectionState {
@@ -525,19 +575,29 @@ func (c *Conn) nextMessage() (*handshakeMessage, error) {
 		}
 		if err := c.readDatagram(true); err != nil {
 			var ne net.Error
-			if errors.As(err, &ne) && ne.Timeout() && len(c.flight) > 0 && !time.Now().Before(c.rtoAt) {
+			if !errors.As(err, &ne) || !ne.Timeout() || c.hsCtx.Err() != nil {
+				return nil, err
+			}
+			now := time.Now()
+			c.dlMu.Lock()
+			u := c.userRead
+			c.dlMu.Unlock()
+			if !u.IsZero() && !now.Before(u) {
+				return nil, err // the caller's read deadline
+			}
+			if len(c.flight) > 0 && !now.Before(c.rtoAt) {
 				if c.retries >= 8 {
-					return nil, errHandshakeTimeout
+					return nil, ErrHandshakeTimeout
 				}
 				c.retries++
 				c.rto = min(2*c.rto, 60*time.Second)
-				c.rtoAt = time.Now().Add(c.rto)
+				c.rtoAt = now.Add(c.rto)
 				if err := c.transmitFlight(); err != nil {
 					return nil, err
 				}
-				continue
 			}
-			return nil, err
+			// Otherwise SetReadDeadline woke us to pick up a new deadline.
+			continue
 		}
 	}
 }
@@ -550,7 +610,12 @@ func (c *Conn) readDatagram(handshaking bool) error {
 		if len(c.flight) > 0 {
 			dl = c.rtoAt
 		}
+		c.dlMu.Lock()
+		if u := c.userRead; !u.IsZero() && (dl.IsZero() || u.Before(dl)) {
+			dl = u
+		}
 		c.conn.SetReadDeadline(dl)
+		c.dlMu.Unlock()
 		// Checked after setting the deadline so a cancellation that races
 		// with it is never lost (the AfterFunc sets a past deadline).
 		if err := c.hsCtx.Err(); err != nil {
@@ -624,10 +689,13 @@ func (c *Conn) processRecord(h recordHeader, p []byte) error {
 		if len(p) != 2 {
 			return nil
 		}
+		if h.epoch == 0 && c.hsDone {
+			// Unauthenticated alert after the handshake, close_notify
+			// included: anyone who can send us a datagram could have
+			// written it, so it must not end the connection.
+			return nil
+		}
 		if p[0] == 2 || p[1] != alertCloseNotify {
-			if h.epoch == 0 && c.hsDone {
-				return nil // unauthenticated alert after the handshake: ignore
-			}
 			c.readErr = &Alert{Fatal: p[0] == 2, Description: p[1]}
 			return c.readErr
 		}
@@ -660,7 +728,14 @@ func (c *Conn) processHandshake(h recordHeader, p []byte) error {
 		if c.hsDone {
 			// After the handshake the only valid handshake traffic is a
 			// retransmission of the peer's final flight (our Finished was
-			// lost), or a renegotiation attempt.
+			// lost), or a renegotiation attempt. Both are acted on only
+			// when they arrive protected (the peer's Finished is, and so
+			// is a real renegotiation): a plaintext record can come from
+			// anyone, and answering one with no_renegotiation would let
+			// a spoofed datagram make the real peer drop the connection.
+			if h.epoch == 0 {
+				continue
+			}
 			if seq < c.recvSeq {
 				c.maybeResend()
 			} else if typ == hsHelloRequest || typ == hsClientHello {
@@ -807,11 +882,31 @@ func (c *Conn) LocalAddr() net.Addr { return c.conn.LocalAddr() }
 // RemoteAddr returns the underlying connection's remote address.
 func (c *Conn) RemoteAddr() net.Addr { return c.conn.RemoteAddr() }
 
-// SetDeadline sets read and write deadlines on the underlying connection.
-func (c *Conn) SetDeadline(t time.Time) error { return c.conn.SetDeadline(t) }
+// SetDeadline sets the read and write deadlines. See SetReadDeadline for
+// how the read deadline applies to the handshake.
+func (c *Conn) SetDeadline(t time.Time) error {
+	if err := c.conn.SetWriteDeadline(t); err != nil {
+		return err
+	}
+	return c.SetReadDeadline(t)
+}
 
-// SetReadDeadline sets the read deadline on the underlying connection.
-func (c *Conn) SetReadDeadline(t time.Time) error { return c.conn.SetReadDeadline(t) }
+// SetReadDeadline sets the read deadline. A handshake that is still
+// running when the deadline passes fails with a timeout error, and like
+// every handshake error that is final for the connection (as in
+// crypto/tls). A deadline set before the handshake also applies to the
+// Read that started it.
+func (c *Conn) SetReadDeadline(t time.Time) error {
+	c.dlMu.Lock()
+	defer c.dlMu.Unlock()
+	c.userRead = t
+	if c.hsCtx != nil {
+		// A handshake is reading. Wake it so that it picks the new
+		// deadline up; it sets the real one before its next read.
+		return c.conn.SetReadDeadline(time.Unix(1, 0))
+	}
+	return c.conn.SetReadDeadline(t)
+}
 
 // SetWriteDeadline sets the write deadline on the underlying connection.
 func (c *Conn) SetWriteDeadline(t time.Time) error { return c.conn.SetWriteDeadline(t) }
@@ -856,6 +951,9 @@ func (c *Conn) finishState() {
 		switch label {
 		case "client finished", "server finished", "master secret", "key expansion", "extended master secret":
 			return nil, errors.New("dtls: reserved exporter label")
+		}
+		if length < 0 {
+			return nil, errors.New("dtls: negative exporter length")
 		}
 		seed := append(append([]byte(nil), cr...), sr...)
 		if context != nil {

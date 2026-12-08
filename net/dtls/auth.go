@@ -155,7 +155,7 @@ func (c *Conn) verifyChain(raw [][]byte, server bool) error {
 	for i, r := range raw {
 		x, err := x509.ParseCertificate(r)
 		if err != nil {
-			return localAlert(alertBadCertificate)
+			return localAlertCause(alertBadCertificate, err)
 		}
 		certs[i] = x
 	}
@@ -185,12 +185,12 @@ func (c *Conn) verifyChain(raw [][]byte, server bool) error {
 		var err error
 		chains, err = certs[0].Verify(opts)
 		if err != nil {
-			return localAlert(alertBadCertificate)
+			return localAlertCause(alertBadCertificate, err)
 		}
 	}
 	if cfg.VerifyPeerCertificate != nil {
 		if err := cfg.VerifyPeerCertificate(raw, chains); err != nil {
-			return localAlert(alertBadCertificate)
+			return localAlertCause(alertBadCertificate, err)
 		}
 	}
 	c.state.PeerCertificates = certs

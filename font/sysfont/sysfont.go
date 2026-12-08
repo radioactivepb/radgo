@@ -77,34 +77,21 @@ func dirsFor(goos string, getenv func(string) string) []string {
 }
 
 // Scan walks dirs (Dirs() when none are given) and returns every font it
-// can read, sorted by family and then by weight. Unreadable files and
-// directories are skipped.
+// can read, sorted by family and then by weight. Like fontconfig, it
+// follows symbolic links to files and directories (a directory reached
+// twice, as through a link loop, is read once, and a file reached through
+// several links is listed once), and reads only regular files with a font
+// extension: a FIFO or device named like a font is skipped, not opened.
+// Unreadable files and directories are skipped.
 func Scan(dirs ...string) []Font {
 	if len(dirs) == 0 {
 		dirs = Dirs()
 	}
-	var out []Font
-	seen := map[string]bool{}
+	s := scanner{files: map[string]bool{}, dirs: map[string]bool{}}
 	for _, root := range dirs {
-		filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				if d != nil && d.IsDir() {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			if d.IsDir() || !isFontFile(path) {
-				return nil
-			}
-			real, err := filepath.EvalSymlinks(path)
-			if err != nil || seen[real] {
-				return nil
-			}
-			seen[real] = true
-			out = append(out, readFile(path)...)
-			return nil
-		})
+		s.walk(root, 0)
 	}
+	out := s.out
 	slices.SortStableFunc(out, func(a, b Font) int {
 		return cmp.Or(
 			strings.Compare(strings.ToLower(a.Family), strings.ToLower(b.Family)),
@@ -115,6 +102,48 @@ func Scan(dirs ...string) []Font {
 		)
 	})
 	return out
+}
+
+// maxDepth bounds how deep Scan descends below each directory it is given.
+const maxDepth = 64
+
+type scanner struct {
+	files, dirs map[string]bool // real paths already read
+	out         []Font
+}
+
+func (s *scanner) walk(dir string, depth int) {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || s.dirs[real] || depth > maxDepth {
+		return
+	}
+	s.dirs[real] = true
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		path := filepath.Join(dir, e.Name())
+		mode := e.Type()
+		if mode&fs.ModeSymlink != 0 {
+			fi, err := os.Stat(path)
+			if err != nil {
+				continue // dangling link
+			}
+			mode = fi.Mode().Type()
+		}
+		switch {
+		case mode.IsDir():
+			s.walk(path, depth+1)
+		case mode.IsRegular() && isFontFile(path):
+			real, err := filepath.EvalSymlinks(path)
+			if err != nil || s.files[real] {
+				continue
+			}
+			s.files[real] = true
+			s.out = append(s.out, readFile(path)...)
+		}
+	}
 }
 
 func cmpBool(a, b bool) int {
@@ -142,6 +171,9 @@ func readFile(path string) []Font {
 		return nil
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return nil
+	}
 	var out []Font
 	info, n, err := sfnt.ReadInfo(f, 0)
 	if err == nil && info.Family != "" {

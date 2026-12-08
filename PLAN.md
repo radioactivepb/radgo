@@ -521,10 +521,11 @@ Polish (step 4, cloud thread):
   release/v0.1-notes.md and release/tag-v0.1.sh.
 - Stopped here 2026-12-08 7:40 AM CST (Josh low on usage); nothing in
   progress. Pick up with the item below.
-- [ ] GPU renderer behind `gfx.Canvas` (Vulkan on Linux without cgo,
-  Metal later). Deferred (lead PM, 2026-12-08 4:45 PM CST): out of scope,
-  no app needs it; revisit only if MentorSoft or another app hits a
-  measured rendering bottleneck.
+- [ ] GPU renderer: **reopened 2026-12-08 for the browser (niton).** Josh:
+  "GPU rendering all the way baby." GPU is the product renderer, Metal on
+  macOS and Vulkan on Linux, Windows later, behind a display-list interface;
+  CPU only as a headless test oracle. API sketch and independent review
+  before code. See radlib-go PLAN.md "Browser readiness".
 
 Mac thread:
 

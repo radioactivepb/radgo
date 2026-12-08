@@ -20,7 +20,7 @@ checked against a reference carries a `# Status` / `Experimental:` section
 in its package doc and a mark in the README (API.md, "Stability and
 experimental packages"). Experimental now: image/svg, script/js/ast,
 auth/oauth2, auth/oidc, net/{stun,turn,ice,dtls,srtp,rtcp,rtp,mdns},
-sys/serial.
+sys/serial, sys/win32, cad/*, font/outlinetext.
 
 **On main since the tag** (not yet in a release): image/svg limits (use,
 mask, pattern, opacity and clip nesting; past the cap content is left
@@ -31,8 +31,8 @@ ptys, Windows on real hardware, macOS unrun).
 
 | Branch | From | State |
 |---|---|---|
-| feat/cad | Print2CAD | cad/dxf, cad/dwg, cad/cleanup, font/outlinetext. Not reviewed. Its owner says when it is ready; the reviewer then checks it against API.md and the hostile-input bar and merges it. |
-| feat/win32 | Windows backend thread | sys/win32 bindings for radui's Windows backend (radui-go feat/windows). Not reviewed. Mentor II Drive Software also planned a radui Windows backend: compare before either goes further. |
+| feat/cad | Print2CAD | merged 2026-12-08 (cad/drawing, cad/dxf, cad/dwg, cad/cleanup, font/outlinetext, all experimental); reviewer notes under "cad packages from Print2CAD". |
+| feat/win32 | Windows backend thread | sys/win32 merged 2026-12-08 (experimental, run under Wine only). radui-go feat/windows builds on it. Mentor II Drive Software also planned a radui Windows backend: compare before either goes further. |
 | feat/scan | Print2CAD | text/ocr, work in progress (model not trained). Not ready. |
 | feat/serial, feat/dbus, feat/sixel, feat/unicode-width | | merged; can be deleted. |
 

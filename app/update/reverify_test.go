@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"git.radon.win/radon/radlib-go/crypto/minisign"
@@ -20,51 +21,55 @@ import (
 func TestApplyReverifiesFile(t *testing.T) {
 	v1, v2 := binaries()
 	for _, change := range []string{"edit", "swap", "symlink", "remove"} {
-		f := setup(t, v1)
-		f.srv.put("/rel/full", v2)
-		f.publish(t, &Manifest{Version: "1.1.0", Assets: []Asset{{OS: "linux", URL: "full", Size: int64(len(v2)), SHA256: sum(v2)}}})
-		r, err := f.u.Check(context.Background())
-		if err != nil {
+		t.Run(change, func(t *testing.T) { applyChangedFile(t, v1, v2, change) })
+	}
+}
+
+func applyChangedFile(t *testing.T, v1, v2 []byte, change string) {
+	f := setup(t, v1)
+	f.srv.put("/rel/full", v2)
+	f.publish(t, &Manifest{Version: "1.1.0", Assets: []Asset{{OS: "linux", URL: "full", Size: int64(len(v2)), SHA256: sum(v2)}}})
+	r, err := f.u.Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Download(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	staged := r.Staged()
+	evil := append([]byte("evil"), v2[4:]...)
+	switch change {
+	case "edit":
+		fh, _ := os.OpenFile(staged, os.O_WRONLY, 0)
+		fh.WriteAt([]byte("evil"), 0)
+		fh.Close()
+	case "swap":
+		other := staged + ".x"
+		os.WriteFile(other, evil, 0o755)
+		if err := os.Rename(other, staged); err != nil {
 			t.Fatal(err)
 		}
-		if err := r.Download(context.Background(), nil); err != nil {
-			t.Fatal(err)
+	case "symlink":
+		other := filepath.Join(t.TempDir(), "evil")
+		os.WriteFile(other, evil, 0o755)
+		os.Remove(staged)
+		if err := os.Symlink(other, staged); err != nil {
+			t.Skip("no symlinks:", err)
 		}
-		staged := r.Staged()
-		evil := append([]byte("evil"), v2[4:]...)
-		switch change {
-		case "edit":
-			fh, _ := os.OpenFile(staged, os.O_WRONLY, 0)
-			fh.WriteAt([]byte("evil"), 0)
-			fh.Close()
-		case "swap":
-			other := staged + ".x"
-			os.WriteFile(other, evil, 0o755)
-			if err := os.Rename(other, staged); err != nil {
-				t.Fatal(err)
-			}
-		case "symlink":
-			other := filepath.Join(t.TempDir(), "evil")
-			os.WriteFile(other, evil, 0o755)
-			os.Remove(staged)
-			if err := os.Symlink(other, staged); err != nil {
-				t.Skip("no symlinks:", err)
-			}
-		case "remove":
-			os.Remove(staged)
-		}
-		if err := r.Apply(); err == nil || (change != "remove" && !errors.Is(err, ErrChecksum)) {
-			t.Fatalf("%s: Apply = %v, want ErrChecksum", change, err)
-		}
-		if got, _ := os.ReadFile(f.target); !bytes.Equal(got, v1) {
-			t.Fatalf("%s: target replaced by a changed staged file", change)
-		}
-		if r.Staged() != "" {
-			t.Fatalf("%s: refused update still staged", change)
-		}
-		if ents, _ := os.ReadDir(filepath.Dir(f.target)); len(ents) != 1 {
-			t.Fatalf("%s: leftover files: %v", change, ents)
-		}
+	case "remove":
+		os.Remove(staged)
+	}
+	if err := r.Apply(); err == nil || (change != "remove" && !errors.Is(err, ErrChecksum)) {
+		t.Fatalf("%s: Apply = %v, want ErrChecksum", change, err)
+	}
+	if got, _ := os.ReadFile(f.target); !bytes.Equal(got, v1) {
+		t.Fatalf("%s: target replaced by a changed staged file", change)
+	}
+	if r.Staged() != "" {
+		t.Fatalf("%s: refused update still staged", change)
+	}
+	if ents, _ := os.ReadDir(filepath.Dir(f.target)); len(ents) != 1 {
+		t.Fatalf("%s: leftover files: %v", change, ents)
 	}
 }
 
@@ -87,26 +92,12 @@ func TestApplyReverifiesBundle(t *testing.T) {
 		},
 	}
 	for name, change := range changes {
-		f := bundleFixture(t)
-		r, err := f.u.Check(context.Background())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := r.Download(context.Background(), nil); err != nil {
-			t.Fatal(err)
-		}
-		if err := change(r.Staged()); err != nil {
-			t.Skip(name, err)
-		}
-		if err := r.Apply(); !errors.Is(err, ErrChecksum) {
-			t.Fatalf("%s: Apply = %v, want ErrChecksum", name, err)
-		}
-		if got, _ := os.ReadFile(filepath.Join(f.target, "Contents", "MacOS", "my")); string(got) != "old" {
-			t.Fatalf("%s: bundle replaced: %q", name, got)
-		}
-		if ents, _ := os.ReadDir(filepath.Dir(f.target)); len(ents) != 1 {
-			t.Fatalf("%s: leftovers: %v", name, ents)
-		}
+		t.Run(name, func(t *testing.T) {
+			if name == "chmod" && runtime.GOOS == "windows" {
+				t.Skip("Windows keeps only a read-only bit")
+			}
+			applyChangedBundle(t, name, change)
+		})
 	}
 	// Unchanged, it applies.
 	f := bundleFixture(t)
@@ -116,6 +107,29 @@ func TestApplyReverifiesBundle(t *testing.T) {
 	}
 	if err := r.Apply(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func applyChangedBundle(t *testing.T, name string, change func(dir string) error) {
+	f := bundleFixture(t)
+	r, err := f.u.Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Download(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(r.Staged()); err != nil {
+		t.Skip(name, err)
+	}
+	if err := r.Apply(); !errors.Is(err, ErrChecksum) {
+		t.Fatalf("%s: Apply = %v, want ErrChecksum", name, err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(f.target, "Contents", "MacOS", "my")); string(got) != "old" {
+		t.Fatalf("%s: bundle replaced: %q", name, got)
+	}
+	if ents, _ := os.ReadDir(filepath.Dir(f.target)); len(ents) != 1 {
+		t.Fatalf("%s: leftovers: %v", name, ents)
 	}
 }
 

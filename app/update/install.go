@@ -337,8 +337,17 @@ func (r *Release) stageArchive(dl string) error {
 var errStaged = fmt.Errorf("%w: the staged update changed after Download", ErrChecksum)
 
 // stagedFileSum hashes a staged file, refusing anything but a regular file and
-// checking that the file hashed is the one at the path.
+// checking that the file hashed is the one at the path. The path is
+// checked before it is opened, so a symlink (to /dev/zero, say) or a FIFO
+// put in its place is refused instead of read without end or waited on.
 func stagedFileSum(name string) ([]byte, error) {
+	lst, err := os.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !lst.Mode().IsRegular() {
+		return nil, errStaged
+	}
 	f, err := os.Open(name)
 	if err != nil {
 		return nil, err
@@ -348,16 +357,12 @@ func stagedFileSum(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !st.Mode().IsRegular() || !os.SameFile(st, lst) {
+		return nil, errStaged
+	}
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
 		return nil, err
-	}
-	lst, err := os.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !st.Mode().IsRegular() || !lst.Mode().IsRegular() || !os.SameFile(st, lst) {
-		return nil, errStaged
 	}
 	return h.Sum(nil), nil
 }

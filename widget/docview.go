@@ -731,6 +731,8 @@ type docColumn struct {
 	kinds []BlockKind
 }
 
+// ThemeChanged recomputes the spacing between the column's blocks from the
+// theme's font size.
 func (c *docColumn) ThemeChanged() {
 	if t := c.Theme(); t != nil {
 		spaceBlocks(&c.Flex, c.kinds, c.gapEm, t)
@@ -773,6 +775,8 @@ func (b *docBox) insets() Insets {
 	return Insets{}
 }
 
+// Measure measures the child inside the box's insets; blocks fill the
+// available width except tables.
 func (b *docBox) Measure(c Constraints) Size {
 	in := b.insets()
 	cc := c
@@ -790,11 +794,14 @@ func (b *docBox) Measure(c Constraints) Size {
 	return c.Clamp(Size{w, s.H + in.Top + in.Bottom})
 }
 
+// Arrange places the child inside the box's insets.
 func (b *docBox) Arrange() {
 	in := b.insets()
 	b.child.WidgetBase().SetRect(in.Shrink(b.Bounds()))
 }
 
+// Paint draws the box's decoration: underline rule, quote bar, code background
+// or table border colour.
 func (b *docBox) Paint(p *Painter) {
 	t := p.Theme
 	r := b.Bounds()
@@ -817,6 +824,7 @@ type docCell struct {
 	head, stripe bool
 }
 
+// ThemeChanged recomputes the cell padding from the theme's font size.
 func (c *docCell) ThemeChanged() {
 	if t := c.Theme(); t != nil {
 		c.Padding = Insets{Top: 0.35 * t.FontSize, Right: 0.7 * t.FontSize, Bottom: 0.35 * t.FontSize, Left: 0.7 * t.FontSize}
@@ -824,6 +832,7 @@ func (c *docCell) ThemeChanged() {
 	}
 }
 
+// Paint fills the cell with the header, stripe or plain window background.
 func (c *docCell) Paint(p *Painter) {
 	t := p.Theme
 	bg := t.Window
@@ -852,6 +861,7 @@ func (it *docItem) markerW() float64 {
 	return 1.4 * em
 }
 
+// Measure sizes the marker column plus the item's body.
 func (it *docItem) Measure(c Constraints) Size {
 	mw := it.markerW()
 	gap := 0.5 * it.Theme().FontSize
@@ -861,6 +871,8 @@ func (it *docItem) Measure(c Constraints) Size {
 	return c.Clamp(Size{mw + gap + bs.W, max(ms.H, bs.H)})
 }
 
+// Arrange places the marker, lined up with the body's first line, and the
+// body.
 func (it *docItem) Arrange() {
 	mw := it.markerW()
 	gap := 0.5 * it.Theme().FontSize

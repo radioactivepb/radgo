@@ -221,8 +221,11 @@ type colorPlane struct {
 	p *ColorPicker
 }
 
+// Overflows reports true: the focus ring and handle are drawn past the plane's
+// bounds.
 func (c *colorPlane) Overflows() bool { return true }
 
+// Paint draws the hue's saturation/value gradient and the position handle.
 func (c *colorPlane) Paint(pt *Painter) {
 	th := pt.Theme
 	r := c.Bounds()
@@ -258,6 +261,8 @@ func (c *colorPlane) set(pos gfx.Point) {
 	c.p.setHSV(h, true)
 }
 
+// Event picks a saturation and value from pointer presses and drags, and
+// nudges them with the arrow keys (Shift for larger steps).
 func (c *colorPlane) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:
@@ -357,8 +362,11 @@ func (s *colorSlider) set(v float64) {
 	s.p.setHSV(h, true)
 }
 
+// Overflows reports true: the focus ring and handle are drawn past the
+// slider's bounds.
 func (s *colorSlider) Overflows() bool { return true }
 
+// Paint draws the slider's track (hue spectrum or alpha ramp) and its thumb.
 func (s *colorSlider) Paint(pt *Painter) {
 	th := pt.Theme
 	r := s.Bounds()
@@ -409,6 +417,8 @@ func (s *colorSlider) step() float64 {
 	return 0.01
 }
 
+// Event sets the slider value from pointer presses and drags, and steps it
+// with the arrow keys.
 func (s *colorSlider) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:
@@ -528,12 +538,18 @@ func (g *swatchGrid) at(p gfx.Point) int {
 	return -1
 }
 
+// Attached makes the grid focusable.
 func (g *swatchGrid) Attached() { g.SetFocusable(true) }
 
+// Overflows reports true: the hover and focus rings are drawn past each
+// swatch.
 func (g *swatchGrid) Overflows() bool { return true }
 
+// PaintsHover reports true: the grid draws its own hover ring.
 func (g *swatchGrid) PaintsHover() bool { return true }
 
+// Paint draws the swatches, marking the current colour, the hovered one and
+// the keyboard cursor.
 func (g *swatchGrid) Paint(pt *Painter) {
 	th := pt.Theme
 	cur := g.p.Color()
@@ -555,6 +571,7 @@ func (g *swatchGrid) Paint(pt *Painter) {
 	}
 }
 
+// Event picks a swatch by pointer click or with the arrow and activation keys.
 func (g *swatchGrid) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:

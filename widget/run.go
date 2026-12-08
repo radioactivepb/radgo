@@ -134,8 +134,13 @@ type (
 	accessRequest struct{ r a11y.Request }
 )
 
-func (accessReady) Target() *window.Window   { return nil }
+// Target returns nil: the event belongs to no window.
+func (accessReady) Target() *window.Window { return nil }
+
+// Target returns nil: the event belongs to no window.
 func (accessRefresh) Target() *window.Window { return nil }
+
+// Target returns nil: the event belongs to no window.
 func (accessRequest) Target() *window.Window { return nil }
 
 // A window is a full host.

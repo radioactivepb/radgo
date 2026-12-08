@@ -669,6 +669,7 @@ func (r *Root) Post(fn func()) {
 // wakeEvent only wakes the event loop; Run then calls Frame.
 type wakeEvent struct{}
 
+// Target returns nil: a wake event belongs to no window.
 func (wakeEvent) Target() *window.Window { return nil }
 
 func (r *Root) runPosted() {

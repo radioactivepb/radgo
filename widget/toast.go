@@ -206,8 +206,10 @@ func (c *toastCard) Measure(cs Constraints) Size {
 	return c.Flex.Measure(cs)
 }
 
+// Overflows reports true: the shadow is drawn past the card's bounds.
 func (c *toastCard) Overflows() bool { return true }
 
+// Paint draws the card's shadow and background.
 func (c *toastCard) Paint(p *Painter) {
 	r := c.Bounds()
 	rad := p.Theme.Radius * 1.6
@@ -215,6 +217,8 @@ func (c *toastCard) Paint(p *Painter) {
 	p.FillRound(r, rad, p.Theme.TooltipBg)
 }
 
+// Event pauses the dismissal timer while the pointer is over the card and
+// resumes it when it leaves; it consumes nothing.
 func (c *toastCard) Event(e Event) bool {
 	if pe, ok := e.(*PointerEvent); ok {
 		switch pe.Kind {

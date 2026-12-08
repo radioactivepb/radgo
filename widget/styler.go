@@ -219,18 +219,21 @@ func CombineStylers(stylers ...TextStyler) TextStyler {
 
 type combined []TextStyler
 
+// TextChanged forwards the edit to every styler.
 func (c combined) TextChanged(start, end int, text string) {
 	for _, s := range c {
 		s.TextChanged(start, end, text)
 	}
 }
 
+// ResetText forwards the new text to every styler.
 func (c combined) ResetText(text string) {
 	for _, s := range c {
 		resetText(s, text)
 	}
 }
 
+// StyleLine returns the styles of all stylers for the line, layered in order.
 func (c combined) StyleLine(i int, line string) []TextStyle {
 	var layers [][]TextStyle
 	for _, s := range c {

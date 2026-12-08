@@ -38,6 +38,7 @@ func (t *toggle) layout() *text.Layout {
 	return t.lay
 }
 
+// ThemeChanged drops the cached label layout.
 func (t *toggle) ThemeChanged() { t.lay = nil }
 
 func (t *toggle) boxSize() float64 {
@@ -54,6 +55,8 @@ func (t *toggle) indicatorW() float64 {
 	return t.boxSize()
 }
 
+// Measure sizes the box or switch plus the label, at least six pixels
+// shorter than a control height.
 func (t *toggle) Measure(c Constraints) Size {
 	th := t.Theme()
 	w := t.indicatorW()
@@ -66,8 +69,11 @@ func (t *toggle) Measure(c Constraints) Size {
 	return c.Clamp(Size{w, max(h, th.ControlHeight-6)})
 }
 
+// Overflows reports true: the focus ring is drawn past the widget's bounds.
 func (t *toggle) Overflows() bool { return true }
 
+// Paint draws the checkbox, radio button or switch, its label and the focus
+// ring.
 func (t *toggle) Paint(p *Painter) {
 	th := p.Theme
 	s := t.boxSize()
@@ -131,6 +137,7 @@ func (t *toggle) Paint(p *Painter) {
 	}
 }
 
+// Event activates the toggle on a click or on Space.
 func (t *toggle) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:

@@ -49,6 +49,8 @@ func (m *menu) itemH(it *MenuItem) float64 {
 	return m.Theme().ControlHeight - 4
 }
 
+// Measure lays out every item's label and shortcut and returns the menu's
+// size, at least 160 wide.
 func (m *menu) Measure(c Constraints) Size {
 	th := m.Theme()
 	f := th.Body()
@@ -74,6 +76,7 @@ func (m *menu) Measure(c Constraints) Size {
 	return c.Clamp(Size{w, h})
 }
 
+// Arrange computes the vertical position of each row.
 func (m *menu) Arrange() {
 	m.rowY = m.rowY[:0]
 	y := float64(menuPad)
@@ -84,8 +87,11 @@ func (m *menu) Arrange() {
 	m.rowY = append(m.rowY, y)
 }
 
+// Overflows reports true: the shadow is drawn past the menu's bounds.
 func (m *menu) Overflows() bool { return true }
 
+// Paint draws the menu panel and its items, with separators, hover, shortcuts
+// and submenu arrows.
 func (m *menu) Paint(p *Painter) {
 	th := p.Theme
 	r := m.Bounds()
@@ -210,6 +216,8 @@ func (m *menu) move(d int) {
 	}
 }
 
+// Event handles hover, clicks and keyboard navigation of the menu, and opens
+// submenus.
 func (m *menu) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:

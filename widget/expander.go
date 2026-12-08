@@ -112,6 +112,8 @@ type expanderHeader struct {
 
 func (h *expanderHeader) chevronW() float64 { return h.Theme().FontSize + 4 }
 
+// Measure sizes the header: chevron, then the title row, at least a control
+// height tall.
 func (h *expanderHeader) Measure(c Constraints) Size {
 	t := h.Theme()
 	cw := h.chevronW()
@@ -122,15 +124,20 @@ func (h *expanderHeader) Measure(c Constraints) Size {
 	return c.Clamp(Size{s.W + cw + t.Padding*0.6, max(t.ControlHeight, s.H)})
 }
 
+// Arrange places the title row after the chevron.
 func (h *expanderHeader) Arrange() {
 	cw := h.chevronW()
 	x := cw + h.Theme().Padding*0.2
 	h.row.WidgetBase().SetRect(gfx.Rect{X: x, Y: 0, W: max(0, h.rect.W-x-h.Theme().Padding*0.4), H: h.rect.H})
 }
 
+// PaintsHover reports true: the header draws its own hover highlight.
 func (h *expanderHeader) PaintsHover() bool { return true }
-func (h *expanderHeader) Overflows() bool   { return true }
 
+// Overflows reports true: the focus ring is drawn past the header's bounds.
+func (h *expanderHeader) Overflows() bool { return true }
+
+// Paint draws the hover highlight, the chevron and the focus ring.
 func (h *expanderHeader) Paint(p *Painter) {
 	t := p.Theme
 	r := h.Bounds()
@@ -148,6 +155,8 @@ func (h *expanderHeader) Paint(p *Painter) {
 	}
 }
 
+// Event toggles the expander on a click or Space/Enter, and opens or closes it
+// with Right/Left.
 func (h *expanderHeader) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:
@@ -183,6 +192,7 @@ func (h *expanderHeader) Event(e Event) bool {
 	return false
 }
 
+// Access describes the header as an expandable button (Accessible).
 func (h *expanderHeader) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleButton
 	c.Node.Name = h.title.Text()
@@ -195,6 +205,7 @@ func (h *expanderHeader) Access(c *AccessContext) {
 	}
 }
 
+// AccessRequest toggles, expands or collapses the expander (AccessRequester).
 func (h *expanderHeader) AccessRequest(key int, r a11y.Request) bool {
 	if key != -1 || r.Kind != a11y.DoAction {
 		return false

@@ -18,19 +18,23 @@ type popover struct {
 	onClose   func()
 }
 
+// Measure sizes the popover as its content plus padding on every side.
 func (p *popover) Measure(c Constraints) Size {
 	in := Constraints{MaxW: c.MaxW - 2*popoverPad, MaxH: c.MaxH - 2*popoverPad}
 	s := MeasureChild(p.content, in)
 	return c.Clamp(Size{s.W + 2*popoverPad, s.H + 2*popoverPad})
 }
 
+// Arrange places the content inside the padding.
 func (p *popover) Arrange() {
 	r := p.Bounds()
 	p.content.WidgetBase().SetRect(gfx.Rect{X: popoverPad, Y: popoverPad, W: r.W - 2*popoverPad, H: r.H - 2*popoverPad})
 }
 
+// Overflows reports true: the shadow is drawn past the popover's bounds.
 func (p *popover) Overflows() bool { return true }
 
+// Paint draws the popover's shadow, fill and border.
 func (p *popover) Paint(pt *Painter) {
 	th := pt.Theme
 	r := p.Bounds()

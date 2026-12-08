@@ -361,6 +361,8 @@ func (d *Dropdown) AccessRequest(key int, r a11y.Request) bool {
 	return false
 }
 
+// Access describes the checkbox, radio button or switch to assistive
+// technology (Accessible).
 func (t *toggle) Access(c *AccessContext) {
 	switch t.kind {
 	case kindSwitch:
@@ -381,6 +383,7 @@ func (t *toggle) Access(c *AccessContext) {
 	c.Node.Actions = []a11y.Action{a11y.Click}
 }
 
+// AccessRequest carries out a click request on the toggle (AccessRequester).
 func (t *toggle) AccessRequest(key int, r a11y.Request) bool {
 	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !t.Disabled() {
 		if t.onClick != nil {
@@ -443,6 +446,7 @@ func (s *ScrollView) Access(c *AccessContext) { c.Node.Role = a11y.RoleScrollVie
 // Access describes the Image to assistive technology (Accessible).
 func (i *Image) Access(c *AccessContext) { c.Node.Role = a11y.RoleImage }
 
+// Access describes the tooltip bubble to assistive technology (Accessible).
 func (t *tooltip) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTooltip
 	c.Node.Name = t.text
@@ -591,8 +595,9 @@ func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
 	return ok
 }
 
-// List rows drawn by the list itself become virtual list items; rows
-// that are widgets are exposed as those widgets.
+// Access describes the List to assistive technology (Accessible). Rows drawn
+// by the list itself become virtual list items; rows that are widgets
+// are exposed as those widgets.
 func (l *List) Access(c *AccessContext) {
 	if t := l.table; t != nil {
 		// The rows of a table: the table node holds the header.
@@ -716,6 +721,8 @@ func (t *Tabs) AccessRequest(key int, r a11y.Request) bool {
 	return false
 }
 
+// Access describes the menu and its items, as virtual children, to assistive
+// technology (Accessible).
 func (m *menu) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleMenu
 	for i, it := range m.items {
@@ -758,6 +765,8 @@ func (m *menu) Access(c *AccessContext) {
 	}
 }
 
+// AccessRequest activates the menu item with index key on a click request
+// (AccessRequester).
 func (m *menu) AccessRequest(key int, r a11y.Request) bool {
 	if key >= 0 && key < len(m.items) && r.Kind == a11y.DoAction && r.Action == a11y.Click {
 		m.activate(key)
@@ -837,6 +846,8 @@ func (t *Table) AccessRequest(key int, r a11y.Request) bool {
 	return false
 }
 
+// Access describes the divider as a split pane with a value between 0 and 1
+// (Accessible).
 func (h *splitHandle) Access(c *AccessContext) {
 	s := h.s
 	c.Node.Role = a11y.RoleSplitPane
@@ -849,6 +860,8 @@ func (h *splitHandle) Access(c *AccessContext) {
 	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
 }
 
+// AccessRequest moves the divider on a value or increment/decrement request
+// (AccessRequester).
 func (h *splitHandle) AccessRequest(key int, r a11y.Request) bool {
 	s := h.s
 	if key != -1 || h.Disabled() {

@@ -107,6 +107,7 @@ func (s *SplitView) Arrange() {
 	s.handle.SetRect(s.barRect())
 }
 
+// Paint draws the divider, highlighted while hovered or dragged.
 func (h *splitHandle) Paint(p *Painter) {
 	s := h.s
 	t := p.Theme
@@ -166,6 +167,7 @@ func (s *SplitView) moveTo(pos float64) {
 	}
 }
 
+// Event drags the divider with the pointer and tracks hover.
 func (h *splitHandle) Event(e Event) bool {
 	s := h.s
 	switch e := e.(type) {

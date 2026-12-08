@@ -475,6 +475,17 @@ func (c *cffFont) load(g int, o *Outline) error {
 		o.Segments = o.Segments[:0]
 		return err
 	}
+	// The arithmetic operators can overflow float32 (32767 mul 32767 mul
+	// ...). Infinite or NaN points would reach rasterizers as loop bounds.
+	for _, s := range o.Segments {
+		for _, p := range s.Args {
+			if math.IsInf(float64(p.X), 0) || math.IsNaN(float64(p.X)) ||
+				math.IsInf(float64(p.Y), 0) || math.IsNaN(float64(p.Y)) {
+				o.Segments = o.Segments[:0]
+				return t.err("coordinate overflow")
+			}
+		}
+	}
 	return nil
 }
 

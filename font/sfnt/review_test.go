@@ -277,3 +277,38 @@ func TestSubsetSeac(t *testing.T) {
 	}
 	check("SubsetRenumbered", b, 1)
 }
+
+// The charstring arithmetic operators can overflow float32; a glyph whose
+// points are infinite or NaN is malformed rather than drawn.
+func TestCharstringOverflow(t *testing.T) {
+	// 32767 (dup mul)x4 0 rmoveto 10 10 rlineto endchar: 32767^16 is far
+	// past float32.
+	big := []byte{28, 0x7f, 0xff}
+	cs := append([]byte{}, big...)
+	for range 4 {
+		cs = append(cs, 12, 27, 12, 24) // dup mul
+	}
+	cs = append(cs, 139, 21, 149, 149, 5, 14)
+	nan := append([]byte{}, big...)
+	for range 4 {
+		nan = append(nan, 12, 27, 12, 24)
+	}
+	nan = append(nan, 12, 27, 12, 14, 12, 10, 139, 21, 14) // dup neg add: Inf-Inf
+	idx := buildIndex([][]byte{{14}, cs, nan, {139, 139, 21, 149, 149, 5, 14}})
+	x, _, err := readIndex(idx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &cffFont{charStrings: x, numGlyphs: x.count}
+	var o Outline
+	for g := 1; g <= 2; g++ {
+		o.Segments = o.Segments[:0]
+		if err := c.load(g, &o); !errors.Is(err, ErrMalformed) || len(o.Segments) != 0 {
+			t.Errorf("glyph %d: err %v, %d segments", g, err, len(o.Segments))
+		}
+	}
+	o.Segments = o.Segments[:0]
+	if err := c.load(3, &o); err != nil || len(o.Segments) != 2 {
+		t.Errorf("finite glyph: err %v, %v", err, o.Segments)
+	}
+}

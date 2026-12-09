@@ -63,7 +63,9 @@ type treeBuilder struct {
 	// open counts the HTML elements on the stack by local name, so that
 	// scope checks for elements that are not open cost nothing. Without
 	// it, deeply nested markup makes each check walk the whole stack.
-	open map[string]int
+	open            map[string]int
+	selState        map[*Node]*selectState
+	selectedContent bool // a selectedcontent element was created
 	// textNode is the text node whose content textBuf holds.
 	textNode *Node
 	textBuf  strings.Builder
@@ -642,6 +644,9 @@ func (p *treeBuilder) insertionPlace(override *Node) (parent, ref *Node) {
 
 func (p *treeBuilder) createElement(name, ns string, attr []Attribute) *Node {
 	n := &Node{Type: ElementNode, Data: name, Namespace: ns}
+	if name == "selectedcontent" && ns == HTMLNS {
+		p.selectedContent = true
+	}
 	if len(attr) > 0 {
 		n.Attr = append([]Attribute(nil), attr...)
 	}
@@ -2402,11 +2407,37 @@ func (p *treeBuilder) childrenParsed(n *Node) {
 		if _, multi := sel.Attrib("multiple"); multi {
 			return
 		}
-		if selectedOption(sel) == n {
+		// Whether n is the select's selected option is tracked
+		// incrementally (see selectedOption for the rule): options
+		// close in tree order.
+		st := p.selState[sel]
+		if st == nil {
+			if p.selState == nil {
+				p.selState = map[*Node]*selectState{}
+			}
+			st = &selectState{}
+			p.selState[sel] = st
+		}
+		_, selected := n.Attrib("selected")
+		_, disabled := n.Attrib("disabled")
+		chosen := false
+		switch {
+		case selected:
+			chosen, st.hasSelected = true, true
+		case !st.hasSelected && !disabled && !st.hasFirst:
+			chosen = true
+		}
+		if !disabled {
+			st.hasFirst = true
+		}
+		if chosen && p.selectedContent {
 			updateSelectedContent(sel, n)
 		}
 	}
 }
+
+// selectState is what the parser knows of a select's options so far.
+type selectState struct{ hasSelected, hasFirst bool }
 
 // nearestSelect is "get the nearest ancestor select": the parent, or an
 // optgroup parent's parent.
@@ -2423,28 +2454,6 @@ func nearestSelect(n *Node) *Node {
 		}
 	}
 	return nil
-}
-
-// selectedOption approximates the select's selectedness rules while
-// parsing: the last option with a selected attribute, else the first
-// option that is not disabled.
-func selectedOption(sel *Node) *Node {
-	var first, chosen *Node
-	sel.Descendants(func(c *Node) bool {
-		if c.IsHTML("option") && nearestSelect(c) == sel {
-			if _, ok := c.Attrib("selected"); ok {
-				chosen = c
-			}
-			if _, dis := c.Attrib("disabled"); first == nil && !dis {
-				first = c
-			}
-		}
-		return !c.IsHTML("select")
-	})
-	if chosen != nil {
-		return chosen
-	}
-	return first
 }
 
 func updateSelectedContent(sel, opt *Node) {

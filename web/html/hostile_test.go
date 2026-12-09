@@ -2,6 +2,7 @@ package html
 
 import (
 	"fmt"
+	"math/rand"
 	"strings"
 	"testing"
 	"time"
@@ -136,4 +137,68 @@ func TestHostileTextMerge(t *testing.T) {
 			t.Errorf("text length %d", len(got))
 		}
 	})
+}
+
+func TestHostileSelectOptions(t *testing.T) {
+	mustBeFast(t, "options", func() {
+		ParseString("<select><button><selectedcontent></button>" + strings.Repeat("<option>x", 100000))
+	})
+	mustBeFast(t, "options before selectedcontent", func() {
+		ParseString("<select>" + strings.Repeat("<option selected>x", 100000) + "<button><selectedcontent></button>")
+	})
+}
+
+// TestSelectedContentRule checks the incremental choice of the selected
+// option against a scan of the finished select.
+func TestSelectedContentRule(t *testing.T) {
+	rnd := rand.New(rand.NewSource(1))
+	for i := 0; i < 2000; i++ {
+		var b strings.Builder
+		b.WriteString("<select><button><selectedcontent></button>")
+		for j, n := 0, rnd.Intn(6); j < n; j++ {
+			b.WriteString("<option")
+			if rnd.Intn(3) == 0 {
+				b.WriteString(" selected")
+			}
+			if rnd.Intn(3) == 0 {
+				b.WriteString(" disabled")
+			}
+			fmt.Fprintf(&b, ">o%d", j)
+			if rnd.Intn(4) == 0 {
+				b.WriteString("<optgroup>")
+			}
+		}
+		doc := ParseString(b.String())
+		sel := findFirst(doc, "select")
+		sc := findFirst(doc, "selectedcontent")
+		want := ""
+		if o := selectedOption(sel); o != nil {
+			want = o.Text()
+		}
+		if got := sc.Text(); got != want {
+			t.Fatalf("%q: selectedcontent %q, want %q", b.String(), got, want)
+		}
+	}
+}
+
+// selectedOption approximates the select's selectedness rules while
+// parsing: the last option with a selected attribute, else the first
+// option that is not disabled.
+func selectedOption(sel *Node) *Node {
+	var first, chosen *Node
+	sel.Descendants(func(c *Node) bool {
+		if c.IsHTML("option") && nearestSelect(c) == sel {
+			if _, ok := c.Attrib("selected"); ok {
+				chosen = c
+			}
+			if _, dis := c.Attrib("disabled"); first == nil && !dis {
+				first = c
+			}
+		}
+		return !c.IsHTML("select")
+	})
+	if chosen != nil {
+		return chosen
+	}
+	return first
 }

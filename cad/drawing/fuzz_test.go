@@ -64,7 +64,8 @@ func FuzzNearestLineweight(f *testing.F) {
 		}
 		h := mm * 100
 		for _, w := range ws[1:] {
-			if math.Abs(float64(w)-h) < math.Abs(float64(got)-h) {
+			// Ties round up, and mm*100 carries float error, so allow 1e-9.
+			if math.Abs(float64(w)-h) < math.Abs(float64(got)-h)-1e-9 {
 				t.Fatalf("NearestLineweight(%v) = %d, %d is nearer", mm, got, w)
 			}
 		}

@@ -81,6 +81,11 @@ type Regexp struct {
 // per code unit of the input, and a zero Regexp.SearchLimit means
 // DefaultSearchLimit plus 1024 steps per code unit, so the time of a
 // match grows at most linearly with the input instead of exponentially.
+// At about 35 million steps a second that is, in the worst case, roughly
+// 0.5 s plus 30 s per MB of hostile input for one search (the search
+// allowance, 1024 steps per code unit, dominates); a caller that needs a
+// tighter bound sets SearchLimit, and a caller that needs no bound (a
+// JavaScript engine) sets Unbounded.
 //
 // The budgets were chosen against this package's tests and 114,579
 // searches of the 15,105 patterns in the npm tm-grammars TextMate

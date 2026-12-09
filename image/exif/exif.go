@@ -44,7 +44,12 @@ const (
 // Tag is one directory entry. Values are decoded from the TIFF types:
 // integers (BYTE, SHORT, LONG and their signed forms) into Ints,
 // RATIONAL and SRATIONAL into Rats as numerator/denominator pairs,
-// ASCII into Str (without the terminating NUL), and the rest kept raw.
+// ASCII into Str (without the terminating NUL), and the rest (UNDEFINED,
+// FLOAT, DOUBLE) kept in Raw. BYTE values are in both Ints and Raw.
+//
+// Raw is not a copy: it aliases the slice given to Parse, so it keeps
+// that buffer alive and changes if the caller changes the buffer. Copy it
+// to keep it independently. Ints, Rats and Str are owned by the Tag.
 type Tag struct {
 	IFD   IFD
 	ID    uint16

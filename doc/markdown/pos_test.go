@@ -104,6 +104,8 @@ func FuzzParse(f *testing.F) {
 		"- [ ] t\n- [x] u\n\n1) a\n2) b\n",
 		"| a | b |\n|:-|-:|\n| c | d |\n",
 		"x[^1]\n\n[^1]: note\n",
+		"[^1]: a [^1]\n\n[^1]\n",
+		"[^a]\n\n[^a]: x [^b]\n\n[^b]: y [^a]\n",
 		"> q\n> > r\n\n```\ncode\n```\n<div>\nhtml\n</div>\n",
 		"www.example.com ~~s~~ a@b.co\n",
 		"[ref]\n\n[ref]: /u \"t\"\n",

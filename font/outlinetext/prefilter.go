@@ -58,7 +58,7 @@ func (c *framed) clusterFill() float64 {
 // mayMatch reports whether template t is worth scoring against c.
 func (r *rec) mayMatch(c *framed, t *template) bool {
 	shape := c.shapeChecked()
-	if shape && !r.opt.NoHoleMatch && !holesOK(c.clusterHoles(), t) {
+	if shape && !r.opt.NoHoleMatch && !c.holesMatch(func(n int) bool { return holesOK(n, t) }) {
 		return false
 	}
 	if tol := r.opt.ShapeTol; shape && tol >= 0 {

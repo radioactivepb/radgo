@@ -1,6 +1,7 @@
 package outlinetext
 
 import (
+	"math"
 	"sort"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
@@ -27,10 +28,16 @@ import (
 // On random filled polygons this removes most false text; see
 // junk_test.go for the numbers.
 //
-// Both facts are taken from the rings as given: a counter must be a ring
-// of its own. Input that joins counters to the outline (simple polygons
-// with a bridge, as some polygon clippers emit) or splits glyphs into
-// pieces that only together enclose a counter needs Options.NoHoleMatch.
+// Holes are counted from the rings: a ring inside an odd number of others
+// is a counter. A counter joined to the outline by a zero-width bridge
+// (as some polygon clippers and drivers emit), or enclosed by pieces that
+// share an edge, is not a ring of its own. Such input has edges that
+// coincide exactly and run opposite ways (the two sides of the bridge,
+// the shared edge of two pieces); seamHoles cancels those pairs, retraces
+// the rings and counts again, and the larger count is used. A notch that
+// rounding pinches shut, or two letters that touch, has no such pair, so
+// it keeps the count from its rings. Solidity is taken from the rings as
+// given.
 //
 // Counting holes and the solidity's area compare every ring with every
 // other, so clusters of more than maxShapeRings rings (no glyph has more
@@ -91,7 +98,206 @@ func holesOK(n int, t *template) bool {
 	return n == t.holes
 }
 
-// clusterHoles returns c's hole count, computing it once.
+// minSeamHole is the smallest counter seamHoles adds, as a fraction of
+// the square on the cluster's shorter side. The smallest real counter in
+// eight faces at seven angles is 0.023 of it; a sliver that rounding
+// leaves between coinciding edges is smaller.
+const minSeamHole = 0.008
+
+// seamCount turns seamHoles on; tests turn it off to compare with the
+// count from the rings alone.
+var seamCount = true
+
+// maxSeamEdges is the most edges a cluster may have for seamHoles, about
+// eight times a pair of the largest glyphs (461 points). Larger clusters,
+// and clusters that retrace into more than maxShapeRings loops, keep the
+// count from their rings: the inside test compares every loop with every
+// other, and a ring that touches itself many times retraces into a loop
+// per touch.
+const maxSeamEdges = 8192
+
+// seam is a directed edge between two vertices.
+type seam struct{ a, b drawing.Point }
+
+// seamHoles counts the counters of rings once edges that coincide exactly
+// and run opposite ways have cancelled, retracing the edges left into
+// rings. Counters it finds below minSeamHole are not counted. It reports
+// false, and counts nothing, when no edges cancel, when the rings have
+// more than maxSeamEdges edges, or when the edges left retrace into more
+// than maxShapeRings loops; the caller then keeps the ring count.
+func seamHoles(rings [][]drawing.Point) (int, bool) {
+	n := 0
+	for _, r := range rings {
+		n += len(r)
+	}
+	if n > maxSeamEdges {
+		return 0, false
+	}
+	count := make(map[seam]int, n)
+	for _, r := range rings {
+		for i := range r {
+			if a, b := r[i], r[(i+1)%len(r)]; a != b {
+				count[seam{a, b}]++
+			}
+		}
+	}
+	drop := map[seam]int{}
+	for s, k := range count {
+		if m := count[seam{s.b, s.a}]; m > 0 {
+			drop[s] = min(k, m)
+		}
+	}
+	if len(drop) == 0 {
+		return 0, false
+	}
+	// the edges left, in ring order, by start vertex
+	var edges []seam
+	from := map[drawing.Point][]int{}
+	for _, r := range rings {
+		for i := range r {
+			s := seam{r[i], r[(i+1)%len(r)]}
+			if s.a == s.b {
+				continue
+			}
+			if drop[s] > 0 {
+				drop[s]--
+				continue
+			}
+			from[s.a] = append(from[s.a], len(edges))
+			edges = append(edges, s)
+		}
+	}
+	// retrace: from each unused edge, follow at every vertex the unused
+	// edge that turns furthest right, until the trace closes or stops
+	used := make([]bool, len(edges))
+	var loops [][]drawing.Point
+	for e0 := range edges {
+		if used[e0] {
+			continue
+		}
+		var loop []drawing.Point
+		for e := e0; e >= 0; {
+			used[e] = true
+			s := edges[e]
+			loop = append(loop, s.a)
+			dx, dy := s.b.X-s.a.X, s.b.Y-s.a.Y
+			next, best := -1, math.Inf(1)
+			for _, f := range from[s.b] {
+				if used[f] {
+					continue
+				}
+				ex, ey := edges[f].b.X-s.b.X, edges[f].b.Y-s.b.Y
+				if t := math.Atan2(dx*ey-dy*ex, dx*ex+dy*ey); t < best {
+					next, best = f, t
+				}
+			}
+			e = next
+		}
+		loops = append(loops, loop)
+		if len(loops) > maxShapeRings {
+			return 0, false
+		}
+	}
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, r := range rings {
+		for _, p := range r {
+			x0, y0, x1, y1 = math.Min(x0, p.X), math.Min(y0, p.Y), math.Max(x1, p.X), math.Max(y1, p.Y)
+		}
+	}
+	short := math.Min(x1-x0, y1-y0)
+	tiny := 1e-12 * short * short
+	var kept [][]drawing.Point
+	var area []float64
+	for _, l := range loops {
+		if a := ringArea(l); math.Abs(a) > tiny {
+			kept = append(kept, l)
+			area = append(area, a)
+		}
+	}
+	// a counter lies inside an odd number of loops and runs opposite to
+	// the smallest one around it, as the inside of a keyhole does; pieces
+	// a rounded stroke falls into touch and lie side by side
+	holes := 0
+	for i, l := range kept {
+		if math.Abs(area[i]) < minSeamHole*short*short {
+			continue
+		}
+		depth, around := 0, -1
+		for j, q := range kept {
+			if j == i {
+				continue
+			}
+			if j != i && loopInside(l, q) {
+				depth++
+				if around < 0 || math.Abs(area[j]) < math.Abs(area[around]) {
+					around = j
+				}
+			}
+		}
+		if depth%2 == 1 && (area[i] > 0) != (area[around] > 0) {
+			holes++
+		}
+	}
+	return holes, true
+}
+
+// loopInside reports whether loop l lies inside loop q, tested at the
+// midpoint of the first edge of l that does not touch q's boundary; a
+// loop whose first 16 edges all touch q is taken as not inside it.
+func loopInside(l, q []drawing.Point) bool {
+	for i := range l[:min(len(l), 16)] {
+		a, b := l[i], l[(i+1)%len(l)]
+		m := drawing.Point{X: (a.X + b.X) / 2, Y: (a.Y + b.Y) / 2}
+		if !onRing(m, q) {
+			return inRing(m, q)
+		}
+	}
+	return false
+}
+
+// onRing reports whether p lies on an edge of ring q.
+func onRing(p drawing.Point, q []drawing.Point) bool {
+	for i := range q {
+		a, b := q[i], q[(i+1)%len(q)]
+		if (p.X-a.X)*(b.Y-a.Y)-(p.Y-a.Y)*(b.X-a.X) == 0 &&
+			math.Min(a.X, b.X) <= p.X && p.X <= math.Max(a.X, b.X) &&
+			math.Min(a.Y, b.Y) <= p.Y && p.Y <= math.Max(a.Y, b.Y) {
+			return true
+		}
+	}
+	return false
+}
+
+// ringArea returns the signed area of ring r.
+func ringArea(r []drawing.Point) float64 {
+	s := 0.0
+	for i := range r {
+		p, q := r[i], r[(i+1)%len(r)]
+		s += p.X*q.Y - q.X*p.Y
+	}
+	return s / 2
+}
+
+// holesMatch reports whether c's holes satisfy ok: the count from its
+// rings, or else the count seamHoles finds once coinciding opposite
+// edges cancel, if that is larger: a bridge or a split hides counters
+// but never adds them. The seam count only adds a count that is
+// accepted, never rejects one: a notch that rounding pinches shut can
+// look exactly like a bridged counter, so it must not refuse what the
+// rings accept.
+func (c *framed) holesMatch(ok func(n int) bool) bool {
+	n := c.clusterHoles()
+	if ok(n) || !seamCount {
+		return ok(n)
+	}
+	if !c.seamDone {
+		c.seamHoles, c.seamed = seamHoles(c.rings)
+		c.seamDone = true
+	}
+	return c.seamed && c.seamHoles > n && ok(c.seamHoles)
+}
+
+// clusterHoles returns c's hole count from its rings, computing it once.
 func (c *framed) clusterHoles() int {
 	if !c.holesDone {
 		c.holes = holeCount(c.rings)

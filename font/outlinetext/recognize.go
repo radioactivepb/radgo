@@ -115,10 +115,13 @@ type Options struct {
 	MaxPairSolidity float64
 	// NoHoleMatch tries templates whatever their number of counters
 	// (holes); by default a template, or a touching pair, is tried only
-	// on a cluster with as many holes as it has. Counters are counted
-	// from the rings as given, so set NoHoleMatch for input whose
-	// counters are not rings of their own (outlines joined to their
-	// counters by a bridge, glyphs split into pieces).
+	// on a cluster with as many holes as it has. Counters are found
+	// both as rings of their own and, for outlines joined to their
+	// counters by a zero-width bridge or glyphs split into pieces that
+	// share an edge, once the edges such input has twice, in opposite
+	// directions, cancel; such input need not set it. A cluster with more
+	// than 8,192 edges, or whose edges retrace into more than 64 loops,
+	// keeps the plain ring count.
 	NoHoleMatch bool
 	// Debug, if not nil, receives a line per character cluster tried.
 	Debug io.Writer
@@ -250,6 +253,9 @@ type framed struct {
 	fillDone       bool
 	holes          int // see clusterHoles
 	holesDone      bool
+	seamHoles      int // see holesMatch
+	seamed         bool
+	seamDone       bool
 	sol            float64 // see clusterSolidity
 	solDone        bool
 }
@@ -1152,7 +1158,7 @@ func (r *rec) splitPair(sc *scorer, f *face) ([]placed, float64) {
 			if t2.minY*em+sc.base < c.y0-0.1*em || t2.maxY*em+sc.base > c.y1+0.1*em {
 				continue
 			}
-			if shape && !r.opt.NoHoleMatch && t1.holes+t2.holes != c.clusterHoles() {
+			if shape && !r.opt.NoHoleMatch && !c.holesMatch(func(n int) bool { return n == t1.holes+t2.holes }) {
 				continue
 			}
 			ps := []placed{{t1, o1}, {t2, o2}}

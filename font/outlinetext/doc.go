@@ -30,9 +30,12 @@
 // mostly rejected before scoring by two font-independent shape facts: a
 // template is tried only on a cluster with as many counters (holes) and a
 // similar solidity (area over convex hull area), and a convex blob is
-// never read as two touching letters. Counters are counted from the
-// rings as given, so input whose counters are not rings of their own (a
-// bridged outline, a glyph split into pieces) needs NoHoleMatch. See
+// never read as two touching letters. Counters that are not rings of
+// their own (an outline joined to its counters by a zero-width bridge, a
+// glyph split into pieces that share an edge) are also counted, once the
+// edges such input has twice, in opposite directions, cancel. A cluster
+// with more than 8,192 edges, or whose edges retrace into more than 64
+// loops, keeps the plain ring count instead, so the count stays cheap. See
 // [Options].ShapeTol, MaxPairSolidity and NoHoleMatch.
 //
 // The character set is ASCII letters, digits and punctuation plus

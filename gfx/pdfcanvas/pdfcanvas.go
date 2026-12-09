@@ -19,6 +19,19 @@
 //
 // Package widget/pdfexport uses it to print widget trees, such as a
 // Markdown document, across pages.
+//
+// # Known limits
+//
+// The page text (what search, copy and screen readers get) is attached
+// per shaping cluster. When one cluster's glyphs come from different
+// fonts, such as a base letter from the primary font and its combining
+// mark from a fallback font, the cluster's whole text is attached to
+// its first glyph in glyph order, and the glyphs from the other font
+// carry no text. The text is never repeated, but copying only the
+// second font's glyphs copies nothing, and if the first font is not
+// drawn as PDF text (a colour font, say) the cluster's text is missing.
+// Glyphs not drawn as PDF text (colour emoji, fonts that forbid
+// embedding, rotated or non-solid text) carry no text at all.
 package pdfcanvas
 
 import (

@@ -121,6 +121,11 @@ func TestGlyphTextsPieces(t *testing.T) {
 			[]int{A, B, A, A}, []string{"d", "X", "cab"}},
 		{"interleaved", "aXbYc", text.Run{Glyphs: glyphs(0, 2, 1, 4, 3), End: 5},
 			[]int{A, A, B, A, B}, []string{"ab", "X", "c", "Y"}},
+		// Known gap (glyphTexts doc): base e and combining acute share
+		// cluster 0 but come from different fonts; the whole text goes
+		// on the first glyph, so the mark's piece carries none.
+		{"split-cluster", "e\u0301x", text.Run{Glyphs: glyphs(0, 0, 3), End: 4},
+			[]int{A, B, A}, []string{"e\u0301", "", "x"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fonts := map[int]*text.Font{A: new(text.Font), B: new(text.Font)}

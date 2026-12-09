@@ -2035,6 +2035,72 @@ Open items:
 - Independent review: approve; end to end against aioquic (internal/interop h3srv.py) passed: `//a/b`, Opaque strip, query bytes, `resp.TLS` with h3 and TLS 1.3. Five follow-ups (docs, stronger and differential fuzzers, extended CONNECT error, `x:443` parity test) done.
 - Open: web/fetch DESIGN and fetch.go text saying http3 leaves `resp.TLS` nil is out of date; `RemoteAddr` and reuse are still not exposed for `ConnInfo`.
 
+## Reviewer notes: fuzz-net (2026-12-09, 5:40 AM CST)
+
+Scope: Fuzz tests for the network parsers that had none. Stopped early
+because the Print2CAD release took priority. Done: net/quic,
+net/http3 and net/doh. Not started: net/ssh, net/sftp, net/turn,
+net/httpcache, net/idna, net/psl (open below). No earlier PLAN
+findings were open for these three packages.
+
+Fixed (each commit has a test that fails without the fix):
+- net/quic stream.go onReset: a RESET_STREAM final size was charged
+  only to the connection window, so a peer could reset a stream at up
+  to 16 MiB against its 8 MiB window. It is now FLOW_CONTROL_ERROR
+  (RFC 9000 4.5, 19.4). d19bf0d, TestResetPastStreamLimit, corpus
+  testdata/fuzz/FuzzFrames/851fe8125376d85e. FuzzFrames found it.
+- net/quic recv.go newConnectionID: maxRetireQueue (64) was enforced
+  only for an ID that arrives already retired. Frames that each raise
+  Retire Prior To queued one retirement per frame with no limit (200
+  from one packet). Past the bound it now closes with
+  CONNECTION_ID_LIMIT_ERROR (RFC 9000 5.1.2). 10137dd,
+  TestRetireQueueBounded, corpus testdata/fuzz/FuzzFrames/retire-queue.
+  Found by reading the code, then proven.
+- net/doh doh.go Exchange: the body was read up to 65536 bytes and
+  returned. A longer body came back cut short as if it were complete,
+  and one of exactly 65536 bytes was framed with length 0 by
+  NetResolver's DNS-over-TCP conn, which desynchronises Go's resolver.
+  Bodies over 65535 bytes are now an error, and NetResolver answers
+  SERVFAIL. 7fed7fc, TestExchangeTooLong. Found by reading the code,
+  then proven.
+
+Fuzzers (all 2 workers on a shared, loaded machine; result clean unless noted):
+| Fuzzer | Checks | Runs |
+|---|---|---|
+| quic FuzzVarint | reads stay inside the input, shortest re-encoding, round trip | 60 s, 1,091,251 execs |
+| quic FuzzParams | RFC 9000 18.2 limits on accepted params; client subset round-trips through marshalClient | 60 s, 1,153,360 execs |
+| quic FuzzFrames | 1-RTT and Handshake frames on an established conn with packets in flight, then buildDatagram; flow control, CID, retire/PATH_RESPONSE queues, ACK-range and reassembly bounds | found the RESET_STREAM bug at 48 s; after the fix 62 s, 90,341 execs; after the retire fix 61 s, 38,687 execs |
+| quic FuzzDatagram | input protected with Initial/Handshake/1-RTT keys so that it decrypts, plus a raw form; same invariants | 60 s, 216,603 execs (before both fixes; not rerun since) |
+| http3 FuzzReadFrame | readFrame agrees with a separate quic.ReadVarint parse; size limit; io.EOF only on a frame boundary | 61 s, 357,248 execs (after a harness fix) |
+| http3 FuzzBody | Body.Read returns exactly the DATA payloads, skips unknown frames, stops on reserved ones, sticky error | 62 s, 278,642 execs |
+| doh FuzzLookup | LookupHTTPS/LookupIP/Query via a fake server: at most 8 alias hops, service-mode records sorted, addresses come from the answers, cached answer equals the fresh one, a changed result (ECH, Params) does not change the cache | 61 s, 69,864 execs; 21 s, 4,329 execs |
+| doh FuzzStreamConn | one framed reply per framed query, same ID, split writes | 61 s, 19,335 execs |
+
+Both doh runs started after the doh fix. The coordinator's exec count sat at 0/sec for stretches.
+That was minimization, not a hang: killing the worker made the count jump.
+
+Checked, no bug: quic ACK range arithmetic, ACK delay clamp, CRYPTO
+buffering (1 MiB and maxChunks), insertChunk bounds, PATH_CHALLENGE
+queue, Retry and Version Negotiation header paths; http3 control and
+request stream framing limits (64 KiB, 1 MiB); doh cache copies
+(Query re-parses a private copy).
+
+Open, not fixed:
+- Not fuzzed yet: net/ssh, net/sftp, net/turn, net/httpcache
+  (header parsing, DiskStore entries), net/idna (ToASCII/ToUnicode
+  round trip and idempotence), net/psl.
+- net/http3 readControl ignores the SETTINGS payload. Duplicate
+  identifiers and the reserved HTTP/2 identifiers (0x02-0x05) are not
+  rejected with H3_SETTINGS_ERROR (RFC 9114 7.2.4.1). This is a
+  conformance gap, not a safety problem.
+- net/http3 RoundTrip decodes the response HEADERS inline, so no
+  fuzzer reaches the :status checks. The QPACK decoder has its own
+  fuzzer.
+- net/doh LookupHTTPS takes every SVCB answer whatever its owner
+  name. Its doc says it follows CNAMEs within the answer. Not proven
+  or changed here.
+- Rerun quic FuzzDatagram for 60 s on an idle machine.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

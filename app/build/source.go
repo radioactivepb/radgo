@@ -31,8 +31,9 @@ func (b *Builder) git(args ...string) string {
 // given, else `git describe --tags --always --dirty` without a leading
 // "v" (such as "1.2.0", "1.2.0-3-g1a2b3c4" three commits after the tag,
 // with "-dirty" for uncommitted changes), "0.0.0-1a2b3c4" in a
-// repository without tags, and "dev" outside a git repository. The packaging and archive steps use it when no version is
-// set. It runs git at most once and is safe for concurrent use.
+// repository without tags, and "dev" outside a git repository. The
+// packaging and archive steps use it when no version is set. It runs
+// git at most once and is safe for concurrent use.
 func (b *Builder) Version() string {
 	b.versionOnce.Do(func() {
 		if v, ok := b.defines["version"]; ok {

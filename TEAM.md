@@ -12,7 +12,7 @@ The team that builds radlib-go and radui-go. It runs on the Rad Engineering Team
 
 | Role | Who | Session | Model | Reports to | Hands off to | Status (2026-12-09 3:45 PM CT) |
 |---|---|---|---|---|---|---|
-| lead | Library Manager | session_0128EypZtoaAzXnzsSL2NX6U | Opus | lead PM, Josh | release (merged work), reviewer (briefs) | active: branch sweep to main-only, Josh's first steps |
+| lead | Library Manager | session_0128EypZXGX76s7xYQbtmkmz | Opus | lead PM, Josh | release (merged work), reviewer (briefs) | active: branch sweep to main-only, Josh's first steps |
 | senior, radlib | Toolkit worker | session_0128EypahN2CMmLG41tETSrW | Opus | lead | reviewer | active: fix/regex-default-limit, fix/mkv-strip-prefix |
 | senior, radui | UI/GPU worker | session_0128EypZjh9CBmyAh3n1Nm6Q | Opus | lead | reviewer | idle until the branch triage assigns radui work |
 | senior, clean-room DWG | DWG clean-room | session_0128EypbJT9kjh9QQMQib9oQ | Opus | lead | reviewer (one that has never seen LibreDWG) | idle (feat/dwg waits for its own review) |

@@ -67,7 +67,7 @@ Written by the Library Manager (lead) session session_0128EypZtoaAzXnzsSL2NX6U, 
 - QA's full `go test` / `-race` run on both mains (TASKS L1) did not finish (stalled on a permission prompt): no results, no failures recorded.
 - Security auditor: clean, nothing open except confirming the matroska zlib fix and the regex default limit once they land.
 - RL fix/exp-stubs (8e2c415, toolkit senior): unfinished; all 11 exp packages have their silent stubs fixed (panic or ErrUnsupported) with tests, build and go test passing on linux/amd64; cross-platform vet, -race, 386 and apicompat not run. Open question: should diff.ErrUnsupported wrap errors.ErrUnsupported. fix/mkv-strip-zlib (ff51f45) is merged.
-- No reply from the DWG clean-room senior; feat/dwg is 615dd33 on the remote.
+- RL feat/dwg (615dd33, DWG clean-room senior, relayed by Josh because its messages to the lead were blocked): clean, rebased onto main cf8ab36 with EXPERIMENTAL labels, all checks pass; ready for a clean-room reviewer (one that has never seen LibreDWG or the removed writer). Its handoff to the previous lead did not get through.
 
 **Also in flight:** QA is running the full `go test` and `go test -race ./...` on both mains (TASKS L1). Josh's first steps are otherwise done: the security re-check of F2-F4 passed with heap and time measured (release/sec-v050-audit.md, Addendum 13).
 

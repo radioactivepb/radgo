@@ -368,10 +368,14 @@ func (sv *ScrollView) SetAxes(horizontal, vertical bool) {
 	sv.Relayout()
 }
 
-// Offset returns the scroll position.
+// Offset returns the scroll position: how far the content is moved up and
+// left, in whole logical pixels, never negative. An axis that does not
+// scroll (see SetAxes) is 0.
 func (sv *ScrollView) Offset() gfx.Point { return sv.s.off }
 
-// ScrollTo scrolls to p immediately.
+// ScrollTo scrolls to p immediately, without animation. p is rounded to
+// whole logical pixels and clamped to the content (an axis that does not
+// scroll stays 0).
 func (sv *ScrollView) ScrollTo(p gfx.Point) {
 	sv.s.target = p
 	sv.s.setOffset(p)

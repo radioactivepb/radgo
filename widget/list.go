@@ -94,7 +94,7 @@ func NewList(n int, label func(i int) string) *List {
 	return l
 }
 
-// Count returns the number of rows.
+// Count returns the number of rows set by NewList or SetCount.
 func (l *List) Count() int { return l.count }
 
 // SetCount changes the number of rows (the model changed). Selections
@@ -167,7 +167,10 @@ func (l *List) Select(i int) {
 	l.Invalidate()
 }
 
-// ScrollToRow scrolls row i into view.
+// ScrollToRow scrolls the least distance that shows row i completely, and stops any
+// scroll animation in progress. It does not select the row. A row
+// taller than the list shows its top. The offset is clamped to the
+// content.
 func (l *List) ScrollToRow(i int) {
 	h := l.rowH()
 	l.s.reveal(gfx.Rect{Y: float64(i) * h, W: 1, H: h})
@@ -190,7 +193,8 @@ func (l *List) Arrange() {
 	l.syncRows()
 }
 
-// ChildOffset scrolls the row widgets.
+// ChildOffset returns the offset, in logical pixels, that moves the row
+// widgets with the scroll position (Widget).
 func (l *List) ChildOffset() gfx.Point { return gfx.Point{X: 0, Y: -l.s.off.Y} }
 
 // visible returns the range of rows on screen.

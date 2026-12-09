@@ -83,6 +83,11 @@ var axActions = []struct {
 
 // Open returns an adapter. It does not touch AppKit, so it may run on
 // any goroutine; see the package documentation for the rest.
+//
+// It fails with an error wrapping ErrUnsupported when o.Native is nil
+// (the adapter needs each window's NSView), and with the runtime
+// loader's error when the Objective-C runtime cannot be loaded. The
+// callbacks in o run on the main thread, while the window package polls.
 func Open(o Options) (*Adapter, error) {
 	if o.Native == nil {
 		return nil, fmt.Errorf("a11y: Options.Native is needed on macOS: %w", ErrUnsupported)

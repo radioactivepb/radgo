@@ -47,7 +47,8 @@ func Tight(s Size) Constraints { return Constraints{s.W, s.H, s.W, s.H} }
 // Loose returns constraints from zero up to s.
 func Loose(s Size) Constraints { return Constraints{0, 0, s.W, s.H} }
 
-// Clamp returns s limited to c.
+// Clamp returns s with each side limited to c's range. Where a minimum
+// exceeds its maximum, the minimum wins.
 func (c Constraints) Clamp(s Size) Size {
 	return Size{clamp(s.W, c.MinW, c.MaxW), clamp(s.H, c.MinH, c.MaxH)}
 }
@@ -60,7 +61,7 @@ func (c Constraints) Deflate(in Insets) Constraints {
 	}
 }
 
-// Loosen drops the minimums.
+// Loosen returns c with both minimums set to 0 and the maximums kept.
 func (c Constraints) Loosen() Constraints { c.MinW, c.MinH = 0, 0; return c }
 
 func clamp(v, lo, hi float64) float64 {

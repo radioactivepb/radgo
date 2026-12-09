@@ -230,7 +230,9 @@ func (d *Dropdown) label() string {
 	return ""
 }
 
-// Selected returns the chosen index.
+// Selected returns the chosen index: the sel given to NewDropdown or
+// Select, or the user's pick. It is not checked against the options, so
+// it may be outside them (shown as no text).
 func (d *Dropdown) Selected() int { return d.sel }
 
 // Select chooses option i without calling OnChange; an i outside the

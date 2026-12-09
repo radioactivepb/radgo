@@ -277,10 +277,12 @@ func NewRoot(h Host, t *Theme) *Root {
 	return r
 }
 
-// Host returns the Root's host.
+// Host returns the Host the Root was made with: the window, or an
+// offscreen host for tests and printing.
 func (r *Root) Host() Host { return r.host }
 
-// Theme returns the theme.
+// Theme returns the Root's current theme. It changes with SetTheme, and
+// with the desktop when FollowSystem is on.
 func (r *Root) Theme() *Theme { return r.theme }
 
 // SetTheme switches themes and repaints everything.
@@ -325,10 +327,12 @@ func (r *Root) SetLocale(t locale.Tag) {
 	r.relayoutAll()
 }
 
-// Content returns the content widget.
+// Content returns the widget tree set by SetContent, or nil.
 func (r *Root) Content() Widget { return r.content }
 
-// SetContent replaces the widget tree.
+// SetContent makes w the root of the widget tree, detaching the old one
+// (which the caller may reuse), and relayouts. A nil w leaves the window
+// empty.
 func (r *Root) SetContent(w Widget) {
 	if r.content != nil {
 		detach(r.content, r)
@@ -385,7 +389,9 @@ func (r *Root) Invalidate() { r.damage(r.windowRect()) }
 
 // --- layers ---
 
-// Push shows a layer on top.
+// Push shows l above the content and every layer already shown. The Root
+// takes l.Widget into its tree, and on a platform with popups opens it as
+// one when Root.NativePopups allows (see Layer). Pop removes it.
 func (r *Root) Push(l *Layer) {
 	r.layers = append(r.layers, l)
 	lb := l.Widget.WidgetBase()
@@ -407,7 +413,8 @@ func (r *Root) Push(l *Layer) {
 	}
 }
 
-// Pop removes a layer.
+// Pop removes l and detaches its widget. A layer that is not shown is
+// ignored.
 func (r *Root) Pop(l *Layer) {
 	for i, x := range r.layers {
 		if x == l {
@@ -876,6 +883,11 @@ func arrangeTree(w Widget) {
 
 // Frame runs due timers and animations, lays out, and paints and
 // presents a frame if anything changed and the window is ready for one.
+// Call it on the UI goroutine once per loop iteration.
+//
+// The error is the host's: a failed Present or PresentDamage of the
+// window, or of a popup window. The frame has been painted by then, and
+// the Root is still usable; Run stops at the first such error.
 func (r *Root) Frame() error {
 	now := time.Now()
 	r.runPosted()

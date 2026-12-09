@@ -27,7 +27,9 @@ func NewTabs() *Tabs {
 	return t
 }
 
-// AddTab appends a page and returns t.
+// AddTab appends a page titled title and returns t, so calls chain. The
+// Tabs takes the page as a child (a page that had another parent is
+// removed from it); the first page added is the one shown.
 func (t *Tabs) AddTab(title string, page Widget) *Tabs {
 	t.titles = append(t.titles, title)
 	page.WidgetBase().hidden = len(t.titles)-1 != t.sel
@@ -39,10 +41,10 @@ func (t *Tabs) AddTab(title string, page Widget) *Tabs {
 // Selected returns the index of the shown page.
 func (t *Tabs) Selected() int { return t.sel }
 
-// Len returns the number of pages.
+// Len returns the number of pages added.
 func (t *Tabs) Len() int { return len(t.titles) }
 
-// Title returns page i's title.
+// Title returns page i's title. It panics if i is not in [0, Len).
 func (t *Tabs) Title(i int) string { return t.titles[i] }
 
 // Select shows page i without calling OnChange.

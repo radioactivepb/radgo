@@ -240,7 +240,8 @@ func (p *Painter) Chevron(cx, cy, size float64, dir int, w float64, c gfx.Color)
 	p.Polyline(pts, w, c)
 }
 
-// Mix blends a toward b by t in [0, 1].
+// Mix returns a blended toward b by t, channel by channel including
+// alpha. t is clamped to [0, 1]: 0 gives a, 1 gives b.
 func Mix(a, b gfx.Color, t float64) gfx.Color {
 	t = clamp(t, 0, 1)
 	m := func(x, y uint8) uint8 { return uint8(math.Round(float64(x) + (float64(y)-float64(x))*t)) }

@@ -50,13 +50,15 @@ type Options struct {
 	Password string // for encrypted ZIP and 7z archives
 	// MaxBytes stops extraction with ErrTooLarge once more than this many
 	// bytes of file data would be written in total; exactly MaxBytes is
-	// allowed. Zero means DefaultMaxBytes; a negative value means no
-	// limit.
+	// allowed. It bounds bytes written, not decompression work: entries
+	// OnEntry skips are still decompressed but are not charged. Zero
+	// means DefaultMaxBytes; a negative value means no limit.
 	MaxBytes int64
 	// MaxFiles stops extraction with ErrTooMany at the entry after this
 	// many. Archive entries count, including directories, links and
 	// entries OnEntry skips; 7z anti-items, a single compressed file and
-	// parent directories created implicitly for an entry do not. Zero
+	// directories created implicitly for an entry's deep path do not
+	// (one entry can create many). Zero
 	// means DefaultMaxFiles; a negative value means no limit.
 	MaxFiles  int
 	Overwrite bool // replace existing files instead of failing

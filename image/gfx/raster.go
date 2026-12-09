@@ -115,6 +115,11 @@ func (r *rasterizer) edge(x0, y0, x1, y1 float64) {
 		return
 	}
 	dxdy := (x1 - x0) / (y1 - y0)
+	// Compare as floats first: y0 may be 2^60, which int() cannot hold on
+	// 32-bit platforms.
+	if y0 >= float64(r.h) || y1 <= 0 {
+		return
+	}
 	ystart := int(math.Max(0, math.Floor(y0)))
 	yend := int(math.Min(float64(r.h), math.Ceil(y1)))
 	stride := r.w + 2

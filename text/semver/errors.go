@@ -2,6 +2,7 @@ package semver
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 )
 
@@ -57,5 +58,11 @@ func (e *SyntaxError) Error() string {
 // Unwrap returns e.Err.
 func (e *SyntaxError) Unwrap() error { return e.Err }
 
-// errUnimplemented is the panic value of every stub in this sketch.
-const errUnimplemented = "unimplemented"
+// unimplemented is the panic value of the stubs in this sketch that have
+// no error result.
+const unimplemented = "semver: unimplemented"
+
+// errUnimplemented is returned by the stubs that have an error result. It
+// wraps errors.ErrUnsupported (from the standard library, not this
+// package's ErrUnsupported).
+var errUnimplemented = fmt.Errorf("semver: not implemented: %w", errors.ErrUnsupported)

@@ -16,7 +16,7 @@ const (
 // String returns the operator as written in a range: "=", "<", "<=", ">"
 // or ">=", or "Op(n)" for an unknown value.
 func (o Op) String() string {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // Comparator is one primitive comparison, such as ">=1.2.3", that a
@@ -36,7 +36,7 @@ type Comparator struct {
 // that Range.Contains applies. A Comparator with an unknown Op matches
 // nothing.
 func (c Comparator) Matches(v Version) bool {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // String returns the comparator as Range.String writes it: the operator
@@ -44,7 +44,7 @@ func (c Comparator) Matches(v Version) bool {
 // Build metadata of the version, which only a hand-built Comparator can
 // have, is written as well.
 func (c Comparator) String() string {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // Range is a parsed node-semver version range: a union (||) of
@@ -147,7 +147,7 @@ type Range struct {
 //
 // The returned Range shares no memory with s or opt.
 func ParseRange(s string, opt *Options) (Range, error) {
-	panic(errUnimplemented)
+	return Range{}, errUnimplemented
 }
 
 // MustParseRange is like ParseRange(s, nil) but panics with the error if
@@ -167,7 +167,7 @@ func MustParseRange(s string) Range {
 // patch as v. Build metadata, of v and in r, is ignored. The zero Range
 // contains nothing.
 func (r Range) Contains(v Version) bool {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // MaxSatisfying returns the highest-precedence version in vs that r
@@ -175,7 +175,7 @@ func (r Range) Contains(v Version) bool {
 // returned). Of versions with equal precedence the first in vs is
 // returned. vs is only read. It is node-semver's maxSatisfying.
 func (r Range) MaxSatisfying(vs []Version) (Version, bool) {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // MinSatisfying returns the lowest-precedence version in vs that r
@@ -183,7 +183,7 @@ func (r Range) MaxSatisfying(vs []Version) (Version, bool) {
 // returned). Of versions with equal precedence the first in vs is
 // returned. vs is only read. It is node-semver's minSatisfying.
 func (r Range) MinSatisfying(vs []Version) (Version, bool) {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // Sets returns the normalized comparators: one slice per || alternative,
@@ -191,7 +191,7 @@ func (r Range) MinSatisfying(vs []Version) (Version, bool) {
 // alternative; the zero Range gives nil. The slices are newly allocated
 // on each call, so the caller may modify them without affecting r.
 func (r Range) Sets() [][]Comparator {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // IncludePrerelease reports whether r was parsed with
@@ -205,5 +205,5 @@ func (r Range) IncludePrerelease() bool { return r.includePrerelease }
 // with the same IncludePrerelease gives a Range with the same Sets. The
 // text does not record IncludePrerelease.
 func (r Range) String() string {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }

@@ -43,7 +43,7 @@ func Parse(s string) (Version, error) {
 // Dialect gives a *SyntaxError wrapping ErrUnsupported. Options fields
 // that only apply to ranges are ignored.
 func ParseWith(s string, opt *Options) (Version, error) {
-	panic(errUnimplemented)
+	return Version{}, errUnimplemented
 }
 
 // MustParse is like Parse but panics with the error if s is not a strict
@@ -59,6 +59,10 @@ func MustParse(s string) Version {
 // IsValid reports whether Parse accepts s.
 func IsValid(s string) bool {
 	_, err := Parse(s)
+	if err == errUnimplemented {
+		// Reporting false would be a silent wrong answer.
+		panic(unimplemented)
+	}
 	return err == nil
 }
 
@@ -82,13 +86,13 @@ func (v Version) Build() string { return v.build }
 // PrereleaseIdentifiers returns the pre-release identifiers, or nil if v
 // has none. The slice is newly allocated.
 func (v Version) PrereleaseIdentifiers() []string {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // BuildIdentifiers returns the build metadata identifiers, or nil if v
 // has none. The slice is newly allocated.
 func (v Version) BuildIdentifiers() []string {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // IsPrerelease reports whether v has pre-release identifiers.
@@ -106,7 +110,7 @@ func (v Version) Core() Version { return New(v.major, v.minor, v.patch) }
 // length limit applies: the limits are for parsing untrusted strings.
 // Errors wrap ErrInvalid; on error v is returned unchanged.
 func (v Version) WithPrerelease(ids ...string) (Version, error) {
-	panic(errUnimplemented)
+	return v, errUnimplemented
 }
 
 // WithBuild returns v with its build metadata replaced by ids. No ids
@@ -114,14 +118,14 @@ func (v Version) WithPrerelease(ids ...string) (Version, error) {
 // only ASCII letters, digits and "-"; leading zeros are allowed (section
 // 10). Errors are as for WithPrerelease.
 func (v Version) WithBuild(ids ...string) (Version, error) {
-	panic(errUnimplemented)
+	return v, errUnimplemented
 }
 
 // String returns v in the strict form of section 2, 9 and 10:
 // "MAJOR.MINOR.PATCH", then "-" and the pre-release if any, then "+" and
 // the build metadata if any. It never adds a "v".
 func (v Version) String() string {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // Tag returns "v" followed by String: the form of git release tags and

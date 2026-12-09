@@ -18,7 +18,7 @@ package semver
 // equal precedence, and transitive. Its signature suits slices.SortFunc
 // and slices.BinarySearchFunc.
 func Compare(a, b Version) int {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // CompareBuild is Compare with ties broken by build metadata, so that
@@ -33,7 +33,7 @@ func Compare(a, b Version) int {
 // ordered by bytes, compared only after all identifiers have tied
 // numerically.
 func CompareBuild(a, b Version) int {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // Compare returns Compare(v, w).
@@ -51,5 +51,5 @@ func (v Version) Equal(w Version) bool { return Compare(v, w) == 0 }
 // For a stable sort by precedence alone, use
 // slices.SortStableFunc(vs, Compare).
 func Sort(vs []Version) {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }

@@ -143,8 +143,27 @@
 //
 // # Status
 //
-// Experimental: API sketch only; functions that need real work panic
-// with "unimplemented". Conformance is planned against the semver.org
+// Experimental: API sketch only. No stub silently does nothing:
+//
+//   - Panic with "semver: unimplemented" (no error result): Compare,
+//     CompareBuild, Sort, IsValid, Version.String,
+//     Version.PrereleaseIdentifiers, Version.BuildIdentifiers,
+//     Comparator.Matches, Comparator.String, Range.Contains,
+//     Range.MaxSatisfying, Range.MinSatisfying, Range.Sets, Range.String,
+//     and the String methods of Part, Dialect and Op. Version.Compare,
+//     Version.Less, Version.Equal, Version.Tag and Version.MarshalText
+//     call these and panic too.
+//   - Return an error matching errors.ErrUnsupported (the standard
+//     library's, not this package's ErrUnsupported): Parse, ParseWith,
+//     ParseRange, Version.Inc, Version.IncMajor, Version.IncMinor,
+//     Version.IncPatch, Version.WithPrerelease, Version.WithBuild and
+//     Version.UnmarshalText. MustParse and MustParseRange panic with that
+//     error.
+//   - Implemented: New, the Version accessors (Major, Minor, Patch,
+//     Prerelease, Build, IsPrerelease, Core), Range.IncludePrerelease and
+//     the SyntaxError methods.
+//
+// Conformance is planned against the semver.org
 // specification examples, the specification's regular expression as an
 // oracle, node-semver 7.x's test fixtures and golang.org/x/mod/semver.
 package semver

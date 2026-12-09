@@ -53,7 +53,7 @@ const (
 // "premajor", "preminor", "prepatch", "prerelease" or "release", or
 // "Part(n)" for an unknown value.
 func (p Part) String() string {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // Inc returns v incremented as p describes. preid, which may be empty, is
@@ -69,7 +69,7 @@ func (p Part) String() string {
 // is not dot-separated valid pre-release identifiers, Release on a
 // release). On error v is returned unchanged.
 func (v Version) Inc(p Part, preid string) (Version, error) {
-	panic(errUnimplemented)
+	return v, errUnimplemented
 }
 
 // IncMajor is Inc(Major, "").

@@ -76,7 +76,8 @@
 // key hashes the step's name, its key strings, the contents of its
 // input files and of the outputs of the steps it depends on. When the
 // key matches the one stored after its last successful run, and every
-// [Step.Outputs] path exists, the step is skipped. -f runs everything.
+// [Step.Outputs] path exists, the step is skipped and reported as
+// "• name (up to date)". -f runs everything.
 // Keys live in the cache directory (default .build-cache), which belongs
 // in .gitignore along with the output directory (default dist).
 //

@@ -1,5 +1,5 @@
 // Package ffi calls C functions in system libraries from pure Go, without
-// cgo. It is darwin-only: Go binaries there already link libSystem
+// cgo. On macOS, Go binaries already link libSystem
 // dynamically, so dlopen and dlsym can be imported with
 // //go:cgo_import_dynamic, and calls run on the system stack through the
 // runtime's libc call path (syscall.syscall6).
@@ -45,6 +45,7 @@
 //
 // Experimental: a low-level binding for the packages built on it. Live
 // tests (live_darwin_test.go) pass on macOS 27 on darwin/arm64 and on
-// darwin/amd64 under Rosetta. The package is empty on other
+// darwin/amd64 under Rosetta. See ffi_linux_amd64.go for the Linux
+// documentation. The package is empty on other
 // systems, so nothing runs there.
 package ffi

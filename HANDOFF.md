@@ -2,6 +2,19 @@
 
 Two lead teams take turns on radlib-go and radui-go. Whichever team stops writes this file for the team that picks up. radlib-go and radui-go carry the same file.
 
+## Git access (read first)
+
+The token for git.radon.win is in the environment variable `RADON_GIT_TOKEN`. Use it through a git credential helper that reads the variable when git needs it:
+
+```
+git config --global credential.https://git.radon.win.helper '!f() { echo username=x; echo "password=$RADON_GIT_TOKEN"; }; f'
+git ls-remote https://git.radon.win/radon/<repo>.git main   # check access
+```
+
+- Clone with the plain URL `https://git.radon.win/radon/<repo>.git`. Never put the token in a remote URL, a file, a commit or a message, and never print it or a remote URL.
+- For Go module fetches, also set `GOPRIVATE=git.radon.win GOPROXY=direct`.
+- If access fails, check that `RADON_GIT_TOKEN` is set (`[ -n "$RADON_GIT_TOKEN" ] && echo set`), clear any stored credentials for git.radon.win, and try again. If it still fails, tell the PM.
+
 ## Token rules (Josh, 2026-12-09; every team and project)
 
 1. Fresh context: no session runs past about 150K tokens of context. At a clean point, update HANDOFF.md and TASKS.md, push, end the session, and start a fresh one from HANDOFF.md. Leads too.

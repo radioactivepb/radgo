@@ -155,3 +155,168 @@ The main thing that cuts across the area is limit errors. Of the decoders, only 
 - `Decoder.MaxPixels int64` (gifanim.go:57) differs from the `int` its siblings use. Changing it would break callers, and it is not worth doing. Keep `int64` and document the field ("Zero means DefaultMaxPixels; the canvas plus all frames together").
 - Shape gap (add-only): siblings have `Decoder.Parse` and `Decoder.DecodeImage`, but gifanim has only `Decoder.DecodeAll` beside the package funcs. Add `func (d *Decoder) Decode(b []byte) (*image.NRGBA, *Info, error)` so the still path also honours `MaxPixels`.
 
+
+## (b) MentorSoft packages
+
+MentorSoft imports from PLAN.md "Package usage" (MentorSoft repo not read). doc/markdown, encoding/desktopentry, intl/*, unicode/* and sys/*; font/* and image/{gfx,colorspace} are in (a). The remaining intl/*, unicode/* and sys/* packages are included for area consistency.
+
+### MentorSoft: markdown, desktop entries, intl and unicode
+
+Audited 2026-12-09 (US Central) against API.md on main, using `go doc -all`, the source, and small probes run from a scratch module (repo untouched). Also run: 200k-rune pathological inputs (RLE/RLI runs, bracket pairs, QU SP* OP, mark runs, ATerm/Close/Sp, RI and ZWJ runs) through bidi, linebreak, segment, width and norm, and deep quotes, brackets, emphasis and links through markdown. All finished in under 0.3 s and scaled linearly.
+
+**Area notes (no verdict change):**
+- Every intl formatter takes `New(tag string, o Options)` with a **value** Options, not API.md's `opt *Options` with nil meaning defaults. Zero Options already means the ECMA-402 defaults, so nil would add nothing, and changing 8 signatures would not pay for itself. Recommendation: record this in API.md as an area-wide exception ("an ECMA-402 options bag is passed by value; the zero value is the JS defaults"). The `*int`/`*bool` "unset" fields (number, datetime, collate, duration) also mirror JS `undefined`. They are consistent across the area and acceptable under the same exception.
+- `locale.ErrSyntax` comes back unwrapped from every intl `New`, so `errors.Is` works. The message does not name the bad tag (locale.go:165-307).
+- Concurrency is documented only for number.Formatter (format.go:58), duration.Formatter (duration.go:108), collate.Collator (collate.go:55) and message.Formatter/Message. It is missing on datetime, list, reltime and displaynames Formatters (datetime uses internal mutexes and is likely safe, so say so), plural.Rules, locale.Tag, bidi.Result, linebreak.Breaker (one goroutine), markdown.Node and desktopentry.File/Group.
+- Doc gate item 3 (runnable Examples) fails for intl/number, intl/plural, intl/list, intl/reltime, intl/collate and all five unicode/* packages. intl/datetime has only range examples.
+- Unused exported enum types: `number.RoundingMode` + consts (decimal.go:146-159) and `collate.Strength`/`collate.CaseFirst`. No exported API accepts them, because Options takes strings. Document them as informational or give them `String()`; do not remove them.
+
+| Package | Verdict | Notes |
+|---|---|---|
+| doc/markdown | keep | Parse never fails, and the tree walk is iterative (node.go:199), so deep nesting is safe. nil = GFM while `Options{}` = CommonMark is a documented divergence from "nil = zero". The `CommonMark`/`GFM` vars need "do not modify". Node has no concurrency note. No size limit on input, but parsing is linear (measured). |
+| encoding/desktopentry | keep | Lines are capped at 1 MiB, but `bufio.ErrTooLong` comes back bare, without the "desktopentry:" prefix or a sentinel (desktopentry.go:96-97). Wrap it, add-only. `Group.Get` is a map-style lookup (like url.Values) and is fine. File/Group need a concurrency note. |
+| intl/datetime | keep | ErrOption/ErrRange/ErrTimeZone are wrapped with %w (format.go:92, zone.go:63). Needs a concurrency note on Formatter and an Example for Format. |
+| intl/locale | keep | API is fine. **Bug (fix in place, not an API change):** `SetKeyword` writes into a backing array that copies share (locale.go:398, 404). After `b := a; b.SetKeyword("ca","buddhist")`, `a` also changes (verified). It should copy on write. The removal sentinel `"-"` (locale.go:392) could get an add-only `DeleteKeyword`. The zero `Tag{}` prints "und", which is undocumented. |
+| intl/number | keep | Decimal strings are bounded (exponent ±1e8, 1e6 digits, decimal.go:84-109). `FormatString` errors wrap the unexported `errDecimal` (decimal.go:61, format.go:385), so callers cannot match them. Export it, add-only, e.g. `ErrDecimal`. `RoundingMode` is an unused export (see area notes). No Example. |
+| intl/plural | fix before stable | `Cardinal`/`Ordinal` return a shared, package-cached `*Rules` whose exported `Samples` map is mutable global state. A caller's write changes the result for every later caller (verified) and races. |
+| unicode/bidi | keep | Unicode 18 conformance passes and the pathological probes are linear. Result needs a concurrency or immutability note. `Level(i)` out of range behaviour is undocumented. No Example. |
+| unicode/linebreak | keep | `Class(r) string` vs bidi's `LookupClass(r) Class` is a naming inconsistency, but both are acceptable. Breaker needs "use from one goroutine". No Example. |
+| unicode/norm | keep | Mark-run sorting is guarded against quadratic time (norm.go:274-288, TestLongMarkRuns). Byte/string method pairs mirror x/text rather than the siblings' generic `Text`; acceptable. No Example. |
+| unicode/segment | keep | The SB8 lookahead linearity is tested (segment_test.go:165). No Example. |
+| unicode/width | keep | Thoroughly documented. No Example. |
+| intl/collate | fix before stable | `var DefaultLocale = "en-US"` (collate.go:64) is mutable package-level state that changes every later `New` (collate.go:161), against API.md "Concurrency". The rule parser has depth and size limits (parser.go:15, builder.go:118, 555). |
+| intl/displaynames | keep | ErrCode/ErrOption are wrapped (displaynames.go:71, 92). Needs a concurrency note and Examples, which exist. |
+| intl/duration | keep | Errors and concurrency are documented. Its internal panic on invalid built options (duration.go:307) is a programmer-error panic and is fine. |
+| intl/list | keep | No `ErrOption`, unlike every sibling: errors are plain `fmt.Errorf` (list.go:67, 74). Add `var ErrOption` and wrap, add-only. Needs a concurrency note and an Example. |
+| intl/reltime | keep | Same as list: unwrapped option and unit errors (reltime.go:58, 65, 98, 101). Add `ErrOption` (and fold the unit and value errors into it or an `ErrValue`), add-only. Needs a concurrency note and an Example. |
+| intl/message | fix before stable | Uses functional options (`New(tag, opts ...Option)`), which API.md forbids and which differs from its intl siblings. Several errors lack the package prefix and a sentinel. The doc wrongly claims the parsed form is cached. Its caches grow without bound. |
+
+**intl/plural (fix before stable)**
+- `Rules.Samples map[Category]string` (plural.go:287) lives on rules shared through the package cache (plural.go:333-363, 435-450). Route: add-only, which I recommend. Document `Samples` as "shared; must not be modified" and add the accessor below, then mark the field `// Deprecated: use Rules.Sample`. At v1, unexport the field.
+  ```go
+  // Sample returns the CLDR sample string of category c ("@integer 1, ..."), or "".
+  func (r *Rules) Sample(c Category) string
+  ```
+  Release note: "plural.Rules.Samples is shared and read-only; use Rules.Sample."
+- Document what `Cardinal`/`Ordinal` return for an unknown or malformed locale: an other-only rule set (plural.go:440). Siblings return an error, so the silent fallback must at least be stated. Doc only.
+
+**intl/collate (fix before stable)**
+- `var DefaultLocale = "en-US"` → `const DefaultLocale = "en-US"`. Release note: "collate.DefaultLocale is now a constant; the fallback locale can no longer be changed globally." This is a breaking change only for code that assigns to it. Add-only route, which I recommend for now: add "must not be modified" to its doc, and if a per-collator fallback is wanted, add `Options.DefaultLocale string` ("empty means en-US"). Make it a const at v1.
+- `CaseFirst` and `Strength` are exported types that no API accepts (see area notes). Doc only.
+
+**intl/message (fix before stable)**
+- `func New(tag string, opts ...Option) (*Formatter, error)` (format.go:62) with `type Option func(*Formatter)` and `Lenient()` (format.go:55-59). Route: add-only, which I recommend, because `New("en")` keeps compiling and stays the common call:
+  ```go
+  // Options configure a Formatter. The zero value formats strictly.
+  type Options struct {
+      // Lenient makes a missing or mistyped argument appear in the output
+      // as {name} instead of an error, as ICU does.
+      Lenient bool
+  }
+  func NewWith(tag string, o Options) (*Formatter, error)
+  ```
+  Mark `Option` and `Lenient` with `// Deprecated: use NewWith(tag, Options{Lenient: true})`. At v1, `New(tag string)` drops the variadic. Release note: "message.NewWith takes an Options struct; the Option/Lenient functional options are deprecated."
+- Errors: the style and skeleton errors have no "message:" prefix and no sentinel (style.go:28, 39, 222-229, 260, 315, 338), and catalog errors start with the locale tag instead of the package (catalog.go:56, 79, 93). Add `var ErrUnsupported = errors.New("message: unsupported style")`, wrap these errors with it, and prefix them with "message:". Add-only; the message text changes.
+- Docs: doc.go:15 says a Formatter "caches the parsed form", but `Format` re-parses on every call (format.go:83-88). Fix the doc, or cache with a bound.
+- Limits: the per-Formatter caches of number and date formatters are keyed by style, skeleton and zone strings, with no bound (format.go:109-148). A long-lived Formatter fed translator-supplied or untrusted patterns grows without limit. Cap the caches, for example at 256 entries, falling back to an uncached formatter after that. This is not an API change.
+- Concurrency: `Catalog` (which holds an RWMutex, catalog.go:25) and `Printer` have no concurrency statement.
+
+### MentorSoft: system
+
+Audited main at 8873d16, 2026-12-09 5:32 AM CST. I ran `go doc -all` under GOOS=linux, darwin and windows for every sys/* package, and file:line references point into sys/. In-flight branches (fix/win32-call-escape, au/sys-ffi-objc, rv/mentorsoft-sys) were not looked at.
+
+**Exported API by GOOS:**
+- These packages expose the same names on every OS, with stubs where a backend is missing: assoc, autostart, dbus, dirs, fswatch, hotkey, idle, keyring, netmon, notify, power, serial and tray.
+  - The stubs return ErrUnsupported or ErrUnavailable. The one exception is `power.Read`, which returns `Status{Percent: -1}, nil` on Windows (power/other.go:8).
+  - Two types differ only in how they are declared: hotkey `Binding` and `Manager`, and `tray.Tray`.
+- These packages change their exported API by GOOS:
+  - **sys/ffi** and **sys/objc** are darwin-only. Elsewhere they are empty, and ffi even has no package doc, because ffi/doc.go only points to ffi_darwin.go.
+  - **sys/portal** is empty on non-unix (portal/portal_other.go). This is unlike its siblings assoc, notify and tray, which stub.
+  - **sys/memfd** has *no buildable files* off Linux (`go doc` fails), so a cross-platform import does not build.
+  - **sys/win32** defines types and constants everywhere but functions only on Windows (793 vs 1287 doc lines).
+
+**Area-wide notes (no breaking change recommended):**
+- *Options style.* hotkey, tray, notify and portal take Options by value. keyring, fswatch and serial take `*Options` with nil meaning defaults. A zero value already means the defaults, so switching to pointers is not worth the break; new APIs should use `*Options`.
+- *Context on constructors.* keyring.Open, netmon.New and hotkey.Register take ctx. dbus.Dial/SessionClient, portal.Open, notify.New and tray.New do not, and use internal timeouts or `context.Background()` (notify/freedesktop.go:74, tray/sni.go:68, portal/portal.go:96).
+- *"Not supported" sentinels.* Only serial wraps `errors.ErrUnsupported` (serial/serial.go:100). The ErrUnsupported in assoc, autostart, idle and power should wrap it too (add-only). The names are also split between ErrUnsupported and ErrUnavailable across the packages.
+- *D-Bus error types.* There are three of them, `dbus.CallError`, `portal.Error` and `keyring.Error`. Neither `portal.Error` nor `keyring.Error` unwraps to `*dbus.CallError`, so `dbus.NoService` and `errors.As` do not work across packages. Fix by adding `Unwrap` (add-only).
+- *Concurrency docs.* There is no concurrency statement for dirs.Dirs/App, hotkey.Manager, netmon.Monitor, fswatch.Watcher, memfd.File, or the function-only packages assoc, autostart, idle and power.
+- *Status sections.* Only win32 and serial carry `# Status`. The README (line 999) says portal, notify, tray, hotkey, power, netmon and idle have run only against fake services, and their macOS backends have never run on a Mac. Under API.md these are experimental and need a Status section.
+
+| Package | Verdict | Notes |
+|---|---|---|
+| sys/assoc | fix before stable | Register/Unregister run external tools (up to 20 s each) without ctx, unlike sibling autostart.Enable(ctx) and its own Open(ctx) |
+| sys/dbus | fix before stable | `Conn.Close()` returns no error (not io.Closer); dialling takes no ctx; limits and ErrTooLarge are unexported |
+| sys/dirs | keep | Good. Gaps: `New` has 5 positional args and can't grow (add-only `Env` struct later); exported `var Folders` (dirs/user.go:24) is read internally at user.go:53, so changing it changes behaviour (document "do not modify"); zero `App` panics; no concurrency doc |
+| sys/ffi | stays experimental | Low-level darwin-only binding. Process-global stub state (stub_darwin.go:90). `Call` panics on error (ffi_darwin.go:164) without saying so. RTLD_* names mirror C (fine). No package doc off darwin |
+| sys/memfd | keep | Small and correct. Add a tag-free doc.go so it builds and documents itself off Linux. `Open` returns a raw fd despite the os.Open-like name. Flags are untyped. File fields and concurrency are undocumented |
+| sys/objc | stays experimental | darwin-only. `Send`/`AddArgs` panic on unsupported args and before `Load` (objc_darwin.go:96,191,205); fine for a binding, but it needs a Status section and a doc of the panics. Only live smoke tests |
+| sys/portal | fix before stable | `Open` takes no ctx and drops the dbus error (`%v`, portal.go:81); `Error` doesn't unwrap; untyped Inhibit flags; empty package off unix; tested only against a fake portal |
+| sys/serial | stays experimental | Marked Experimental: macOS backend never run, Linux only against ptys. API is exemplary (`Open(name, *Options)`, nil = defaults, sentinels wrap stdlib) |
+| sys/win32 | stays experimental | Marked Experimental: run only under Wine. Mirrors Win32 names (allowed protocol-binding exception). Typed errors `DLLError` (Unwrap), `DialogError`, `ShellError`, `HRESULT` |
+| sys/autostart | keep | Enable/Disable take ctx; `Enabled(id)` only reads files. ErrUnsupported should wrap errors.ErrUnsupported (add-only) |
+| sys/fswatch | keep | `New(*Options)` with nil = defaults; tested with inotify, polling and macOS kqueue. Exported `Events`/`Errors` channel fields mirror fsnotify. Watcher concurrency is undocumented |
+| sys/hotkey | stays experimental | Fake portal only; Carbon path never run on a Mac. `HandleEvent(uintptr)` is a darwin-only escape hatch; Manager concurrency is undocumented |
+| sys/idle | stays experimental | Fake services only; macOS never run. API is fine (ctx everywhere, Watch closes on ctx) |
+| sys/keyring | keep | `Open(ctx, *Options)`; live against gnome-keyring 46 and the macOS login keychain; documented concurrency. `Error` should get `Unwrap` (add-only) |
+| sys/netmon | stays experimental | Fake NetworkManager/portal only. `New(ctx)`: "ctx bounds only the setup" is OK, and it has Close. Monitor concurrency is undocumented |
+| sys/notify | stays experimental | Fake server only; macOS never run. `New(Options)` takes no ctx (internal 5 s, notify/freedesktop.go:74) |
+| sys/power | stays experimental | Fake logind only; macOS never run. Windows `Read` returns an empty status with nil error rather than ErrUnsupported (power/other.go:8), unlike idle. Percent -1 means "no battery" (a sentinel) |
+| sys/tray | stays experimental | Fake watcher/host only; macOS never run. `New(Options)` takes no ctx (internal 5 s, tray/sni.go:68). Thread rule differs by OS (documented) |
+
+**sys/assoc (fix before stable)**
+- The problem: `Register(app App, t Types) error` (assoc/xdg.go:30) and `Unregister(app App) error` (xdg.go:66) take no ctx. They call `refresh` (xdg.go:216), which runs update-desktop-database and update-mime-database with a hard-coded 20 s timeout each from `context.Background()` (xdg.go:219). That breaks API.md "Context", and is inconsistent with `assoc.Open(ctx, ...)` and `autostart.Enable(ctx, ...)`.
+- Proposed signatures:
+  ```go
+  func RegisterContext(ctx context.Context, app App, t Types) error
+  func UnregisterContext(ctx context.Context, app App) error
+  ```
+  The old `Register`/`Unregister` become `// Deprecated: use RegisterContext` wrappers over `context.Background()`.
+- Release note: "assoc: RegisterContext and UnregisterContext take a context that bounds the desktop-cache refresh; Register and Unregister are deprecated."
+- Route: add-only (recommended, as the policy requires). A breaking `Register(ctx, app, t)` is the cleaner v1 shape, but only if v1 is allowed to break.
+- Also (add-only): wrap `errors.ErrUnsupported` in `ErrUnsupported` (assoc.go:79). Document that `Default` returns `""` with a nil error when there is no handler, on every OS (the darwin doc omits it). Add a concurrency statement for `Receiver` (main thread on macOS?).
+
+**sys/dbus (fix before stable)**
+- `Conn.Close()` (dbus/dbus.go:177) returns nothing, so `*Conn` is not an `io.Closer`. That goes against API.md "Types holding resources implement io.Closer", and against sibling `Client.Close() error`.
+  - Proposed signature: `func (c *Conn) Close() error`.
+  - Release note: "dbus: Conn.Close now returns an error, so *Conn implements io.Closer."
+  - Route: breaking, but cheap. Plain `c.Close()` and `defer c.Close()` still compile. Only method values used as a `func()`, and interfaces declaring `Close()`, break. No add-only route exists for a method signature. Recommended before v1.
+- Connecting takes no ctx: `Dial`, `DialAddr`, `DialSystem`, `SessionClient` and `SystemClient`. They are bounded by a fixed 2 s (dbus.go:119-122), which callers cannot shorten or cancel.
+  - Proposed signatures:
+    ```go
+    func DialContext(ctx context.Context, network, addr string) (*Conn, error)
+    func SessionClientContext(ctx context.Context) (*Client, error)
+    func SystemClientContext(ctx context.Context) (*Client, error)
+    ```
+  - Route: add-only (recommended). Keep the old functions as the 2 s defaults; they need not be deprecated.
+- The limits are unexported and have no sentinel: `maxMessage` is 1 MB (dbus.go:398, "message too big" at :416), `maxDepth` is 64 (value.go:45), and `maxQueued` is 64 MB (client.go:315, a mutable package var).
+  - Proposed: `const MaxMessageSize = 1 << 20`, `const MaxDepth = 64`, and `var ErrTooLarge = errors.New("dbus: message too large")`, wrapped by the read-path errors.
+  - Route: add-only.
+- Doc fixes:
+  - The `Conn` doc says "a connection to the session bus" (dbus.go:41), but it is also used for the system bus.
+  - The `ErrName*` constants are strings, not errors. Document that they are compared with `CallError.Name`.
+  - The message-type constant `Error = 3` reads like an error identifier; document it next to `MethodCall`/`Signal`.
+
+**sys/portal (fix before stable)**
+- `Open() (*Portal, error)` (portal/portal.go:78) has two problems:
+  - It takes no ctx, and subscribes with `context.Background()` (portal.go:96).
+  - It wraps the dbus error with `%v` (portal.go:81), so callers cannot `errors.As` the cause.
+  - Proposed signature: `func OpenContext(ctx context.Context) (*Portal, error)`. Change `Open` to wrap both errors (`fmt.Errorf("%w: %w", ErrUnavailable, err)`, a bug fix).
+  - Release note: "portal: OpenContext takes a context for connecting; Open's error now unwraps to the D-Bus error."
+  - Route: add-only (recommended).
+- `portal.Error` (portal.go:48) copies `dbus.CallError`'s fields and drops the original, so `dbus.NoService(err)` fails on portal errors.
+  - Proposed: add `func (e *Error) Unwrap() error` (returning the `*dbus.CallError`).
+  - Route: add-only.
+  - Related: `OpenURI`'s file-URI refusal is returned as a made-up D-Bus name, `"radlib.portal.FileURI"` (openuri.go:20). Return a plain package error instead (a bug fix).
+- `Inhibit(ctx, parent string, flags uint32, reason string)` (inhibit.go:22) uses untyped constants (inhibit.go:13). Its sibling `power.Inhibit` takes a typed `power.Inhibition`.
+  - Proposed: `type InhibitFlags uint32`, with the constants typed `InhibitFlags`, and `func (p *Portal) Inhibit(ctx context.Context, parent string, flags InhibitFlags, reason string) (release func(), err error)`.
+  - Release note: "portal: Inhibit flags have type InhibitFlags."
+  - Route: breaking only for callers passing a `uint32` variable (constants still compile). Recommend doing it before v1, or else leaving it as is. There is no add-only route short of a new method name.
+- Non-unix: the package is empty (portal_other.go), so every importer must use build tags. Siblings assoc, notify and tray stub instead.
+  - Proposed: add portal_other.go stubs (`Open` returning `ErrUnavailable` and the same types).
+  - Route: add-only (recommended, for MentorSoft's cross-platform builds).
+- Not breaking, notes only:
+  - `FileOptions.Filter` (filechooser.go:71) uses -1 as a sentinel for "portal's choice", because zero means the first filter. API.md says to use a flag, but zero's meaning must stay. Document it, and if needed later add `PortalFilter bool`.
+  - `Watch` returns only `stop`, while `WatchNetwork` and `WatchPowerSaver` (inhibit.go:91) return `(stop, err)`. Document why.
+  - `NetworkStatus.Connectivity` is a raw uint32, where netmon has a typed `Connectivity`.
+  - Add a `# Status` section: the package has been tested only against a fake portal (README:1114).

@@ -25,14 +25,14 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 |---|---|---|---|---|---|
 | B1 | Bug hunt: full `go test -race ./...`, `go vet`, fuzz smoke on both mains; file each failure as a B-task | both | in progress | QA | |
 | B2 | Windows `file://` URI leading-slash fix | radui | done: merged 87af446; not run on real Windows | senior, reviewer | |
-| B3 | PDF right-to-left text extracts wrong (root cause: radlib doc/pdf gave each glyph one ToUnicode text doc-wide) | radlib `fix/pdf-per-use-glyph-text` merged 5c9f0d5; then radui `fix/pdfcanvas-rtl-mark` (1a350f6) in review | senior, reviewer | radlib merge |
+| B3 | PDF right-to-left text extracted wrong (root cause in radlib doc/pdf ToUnicode) | radlib merged 5c9f0d5; radui merged 99c7817 (pins radlib 5c9f0d5) | done | senior, reviewer | |
 | B4 | DXF writer dropped height-0 TEXT; now written at new `Options.TextHeight` (default 2.5 mm) | radlib | done: merged 002a818; not checked in AutoCAD or ezdxf | senior, reviewer | |
 | B5 | AppImage runtime checksum pin | radlib | done: already on main (44b0390, `AppImageOptions.RuntimeSHA256`); no build.go sets real hashes yet | junior | |
 | B6 | Security pass findings become fixes here | radlib | in progress | security auditor | |
 | B7 | Test gaps: list packages under 50% coverage (`go test -cover`), add table tests for the most-used ones first | both `test/coverage-*` | in progress | junior | |
 | B8 | Cross-platform test runs: `GOOS=darwin` and `windows` builds and vet; real-machine runs wait on Josh's Mac and a Windows box | both | in progress | QA | |
 | B9 | widget fileURLPath: `file:` URLs with no path lost the dropped text | radui | done: merged c341ee7 | junior, reviewer | |
-| B10 | doc/markdown: deeply nested lists were O(depth³) slow (found via a -race test timeout); now cached like cmark | radlib `fix/markdown-pathological-race` (26d1777) | in review | senior, reviewer | |
+| B10 | doc/markdown: deeply nested lists were O(depth³) slow; now cached like cmark | radlib | done: merged 28a1410 | senior, reviewer | |
 | B11 | web/css TestLinearBlocks times out under -race only (3 s limit); scale limit under -race like doc/pdf | radlib `fix/css-linear-race` | in progress | junior | |
 
 ## Tier 1: familiarize
@@ -88,6 +88,8 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | 31 | Later widgets | radui | open | senior | tier 4 |
 
 ## The other team
+**Heads-up for the other team:** radlib doc/markdown changed at 28a1410 (block parser nonspace cache). Your `au/markdown-gfx` and `fix/markdown-footnote-cycle` will need a rebase over it. radui-go now pins radlib-go 5c9f0d5.
+
 Josh (11:28 AM CT): this first coordinated round focuses on bug fixes, and overlap with the other team is fine for now. The no-overlap rule applies from the next handover. We still never delete, rebase or push to their branches.
 
 Josh (11:24 AM CT): two teams work toward v0.5.0 in these repos. This team never reviews, merges, rebases, deletes or pushes to the other team's branches, and checks for overlap before picking up any task, unless the other team asks us to resume their work for them (Josh, 11:25 AM CT). Both files are kept current for the other team's sake. Theirs, by commit trailer (reviewer check, 11:30 AM CT): every branch in both repos except this team's `docs/*` branches, which includes all `au/*`, `be/*`, `fix/*`, `jr/*`, `sketch/*`, `ui/*`, `tk/apicompat`, `feat/dwg`, `rel/v050`, `sec/v050-audit`, `remove/v0.4.0-legacy`, `release/v0.4` and `rv/mentorsoft-sys`, and today's radui-go merges 3143ba7, 264c4a7, 0337646, c1d7bf6, 0d44c89 and 4067794. So tasks 7, 8, 9, 16, 17, 18, 20 and 26 to 29 name their branches: this team does not act on them unless asked, and the lead is re-scoping this list.

@@ -3,6 +3,9 @@ package build_test
 import (
 	"context"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
 	"io"
 	"os"
 	"path/filepath"
@@ -21,11 +24,11 @@ func Example() {
 	name := b.String("name", "world", "who to greet")
 
 	hello := b.Step("hello", func(ctx context.Context, r *build.Run) error {
-		fmt.Fprintln(r.Stdout, "hello,")
+		r.Printf("hello,")
 		return nil
 	})
 	b.Step("greet", func(ctx context.Context, r *build.Run) error {
-		fmt.Fprintln(r.Stdout, name)
+		r.Printf("%s", name)
 		return nil
 	}).DependOn(hello).Describe("greet someone")
 
@@ -81,7 +84,7 @@ func ExampleBuilder_Run_dryRun() {
 // Run "go run build.go -Dversion=1.2.0 release" to make it.
 func ExampleBuilder_Publish() {
 	b := build.New(nil)
-	version := b.String("version", "dev", "release version")
+	version := b.Version() // -Dversion=..., or from git describe
 
 	notes := b.Exe("notes", "./cmd/notes", &build.ExeOptions{
 		Targets: build.MustTargets("linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64"),
@@ -100,6 +103,32 @@ func ExampleBuilder_Publish() {
 		Tag:    "v" + version,
 		Token:  os.Getenv("FORGEJO_TOKEN"),
 	}, appimage, archives, sums, sig).DependOn(mac).Describe("publish a release")
+	b.Main()
+}
+
+// A complete build.go for a desktop program: go run build.go package
+// builds the .app, AppImages, Flatpak manifest and archives;
+// go run build.go release checks, signs (with -Dsign-key) and uploads.
+func ExampleBuilder_App() {
+	b := build.New(nil)
+	b.App(&build.AppSpec{
+		App: pack.App{
+			ID: "org.example.Pad", Name: "Pad",
+			Summary:    "Plain-text editor",
+			Categories: []string{"Utility", "TextEditor"},
+		},
+		Icon: func(size int) image.Image {
+			img := image.NewRGBA(image.Rect(0, 0, size, size))
+			draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{40, 90, 200, 255}), image.Point{}, draw.Src)
+			return img
+		},
+		Files: []string{"README.md", "LICENSE"},
+		Release: &build.ForgejoRelease{
+			Server: "https://codeberg.org",
+			Repo:   "example/pad",
+			Token:  os.Getenv("FORGEJO_TOKEN"),
+		},
+	})
 	b.Main()
 }
 

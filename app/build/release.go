@@ -31,7 +31,7 @@ func files(steps []*Step) []string {
 	return dedupSorted(out)
 }
 
-func (b *Builder) ownAll(ts []Task) []*Step {
+func (b *Builder) ownAll(ts []*Step) []*Step {
 	out := make([]*Step, len(ts))
 	for i, t := range ts {
 		out[i] = b.own(t)
@@ -43,7 +43,7 @@ func (b *Builder) ownAll(ts []Task) []*Step {
 // sha256sum -c reads, for the regular files the steps in from output
 // (directories are skipped), named relative to OutDir. It depends on
 // from and is cacheable. It panics like [Builder.Step].
-func (b *Builder) Checksums(name string, from ...Task) *Step {
+func (b *Builder) Checksums(name string, from ...*Step) *Step {
 	deps := b.ownAll(from)
 	out := filepath.Join(b.outDir, "SHA256SUMS")
 	s := b.newStep(name, func(ctx context.Context, r *Run) error {
@@ -88,7 +88,7 @@ type SignOptions struct {
 // and is cacheable; the key file is one of its inputs. Signing fails if
 // the key cannot be read or decrypted. It panics if opt or
 // opt.KeyFile is empty, and like [Builder.Step].
-func (b *Builder) Sign(name string, opt *SignOptions, from ...Task) *Step {
+func (b *Builder) Sign(name string, opt *SignOptions, from ...*Step) *Step {
 	if opt == nil || opt.KeyFile == "" {
 		panic("build: Sign needs a KeyFile")
 	}
@@ -197,7 +197,7 @@ type ForgejoRelease struct {
 // with an error naming the HTTP status when the server refuses a
 // request, and when Token is empty. It panics if rel, rel.Server,
 // rel.Repo or rel.Tag is empty, and like [Builder.Step].
-func (b *Builder) Publish(name string, rel *ForgejoRelease, from ...Task) *Step {
+func (b *Builder) Publish(name string, rel *ForgejoRelease, from ...*Step) *Step {
 	if rel == nil || rel.Server == "" || rel.Repo == "" || rel.Tag == "" {
 		panic("build: Publish needs Server, Repo and Tag")
 	}

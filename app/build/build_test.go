@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -70,7 +73,7 @@ func TestOrderAndParallel(t *testing.T) {
 func TestJobsLimit(t *testing.T) {
 	b, _ := newTest(t, "", "-j1", "all")
 	var running, peak atomic.Int32
-	var steps []Task
+	var steps []*Step
 	for _, n := range []string{"x", "y", "z"} {
 		steps = append(steps, b.Step(n, func(context.Context, *Run) error {
 			if v := running.Add(1); v > peak.Load() {
@@ -159,7 +162,7 @@ func TestUsageErrors(t *testing.T) {
 
 func TestBuildOptions(t *testing.T) {
 	b, _ := newTest(t, "", "-Dversion=1.2.0", "-D", "level=3", "-Drelease", "-Dempty=", "-j=3", "-n", "-v", "-f")
-	if v := b.String("version", "dev", ""); v != "1.2.0" {
+	if v := b.Version(); v != "1.2.0" {
 		t.Errorf("version %q", v)
 	}
 	if v := b.Int("level", 1, ""); v != 3 {
@@ -182,18 +185,18 @@ func TestBuildOptions(t *testing.T) {
 			t.Error("duplicate option did not panic")
 		}
 	}()
-	b.String("version", "", "")
+	b.String("level", "", "")
 }
 
 func TestList(t *testing.T) {
 	b, out := newTest(t, "", "-l")
-	b.String("version", "dev", "release version")
+	b.String("channel", "stable", "release channel")
 	s := b.Step("test", nil).Describe("run the tests")
 	b.Default(s)
 	if err := b.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"test  run the tests (default)", `version=string  release version (default "dev")`, "-Dname=value"} {
+	for _, want := range []string{"test  run the tests (default)", `channel=string  release channel (default "stable")`, `version=string  the version for packages and archives (default "from git describe")`, "-Dname=value"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("listing lacks %q:\n%s", want, out)
 		}
@@ -293,7 +296,7 @@ func TestDryRun(t *testing.T) {
 }
 
 func TestPrefixedOutput(t *testing.T) {
-	b, out := newTest(t, "", "-j2", "all")
+	b, out := newTest(t, "", "-v", "-j2", "all")
 	started := make(chan struct{})
 	x := b.Step("x", func(ctx context.Context, r *Run) error {
 		<-started
@@ -385,35 +388,128 @@ func TestPanics(t *testing.T) {
 	mustPanic("empty cmd", func() { b.Cmd("c") })
 	other, _ := newTest(t, "")
 	mustPanic("foreign step", func() { b.Group("g", other.Step("o", nil)) })
-	exe := b.Exe("e", "./x", &ExeOptions{Targets: MustTargets("linux/amd64")}).Describe("chains as *Exe")
+	exe := b.Exe("e", "./x", &ExeOptions{Targets: MustTargets("linux/amd64")})
 	mustPanic("MacApp without darwin", func() { b.MacApp("m", exe, nil, nil) })
 	mustPanic("Sign without key", func() { b.Sign("sig", nil, exe) })
 }
 
-// embedded checks that a type embedding *Step is a Task.
-type embedded struct{ *Step }
-
-func TestEmbeddedTask(t *testing.T) {
-	b, _ := newTest(t, "", "g")
-	ran := false
-	e := embedded{b.Step("e", func(context.Context, *Run) error { ran = true; return nil })}
-	b.Group("g", e)
-	if err := b.Run(context.Background()); err != nil || !ran {
-		t.Fatal(err, ran)
+func TestQuietOutput(t *testing.T) {
+	dir := t.TempDir()
+	run := func(fail bool) string {
+		var errOut, out bytes.Buffer
+		b := New(&Options{Dir: dir, Args: []string{"all"}, Stdout: &out, Stderr: &errOut})
+		s := b.Step("s", func(ctx context.Context, r *Run) error {
+			fmt.Fprintln(r.Stdout, "log line")
+			r.Printf("result")
+			return nil
+		}).Key("k")
+		f := b.Step("f", func(ctx context.Context, r *Run) error {
+			r.Logf("why it failed")
+			if fail {
+				return errors.New("boom")
+			}
+			return nil
+		}).DependOn(s)
+		b.Group("all", s, f)
+		b.Run(context.Background())
+		if fail && !strings.Contains(out.String(), "result\n") || strings.Contains(out.String(), "log line") {
+			t.Errorf("stdout %q", out.String())
+		}
+		return errOut.String()
+	}
+	got := run(true)
+	for _, re := range []string{`(?m)^✓ s \d+\.\ds$`, `(?m)^✗ f failed after \d+\.\ds\nwhy it failed$`, `(?m)^build: 1 ran, 1 failed in `} {
+		if !regexp.MustCompile(re).MatchString(got) {
+			t.Errorf("first run: no %s in\n%s", re, got)
+		}
+	}
+	if strings.Contains(got, "log line") {
+		t.Errorf("log of a passing step shown:\n%s", got)
+	}
+	got = run(false)
+	for _, re := range []string{`(?m)^✓ s \(up to date\)$`, `(?m)^✓ f `, `(?m)^build: 1 ran, 1 up to date in `} {
+		if !regexp.MustCompile(re).MatchString(got) {
+			t.Errorf("second run: no %s in\n%s", re, got)
+		}
 	}
 }
 
-func TestUpToDateLine(t *testing.T) {
+func TestTailBuffer(t *testing.T) {
+	var tb tailBuffer
+	chunk := bytes.Repeat([]byte("x"), maxLog/2)
+	for i := 0; i < 6; i++ {
+		tb.Write(chunk)
+	}
+	tb.Write([]byte("END"))
+	got := tb.Bytes()
+	if !bytes.HasPrefix(got, []byte("[earlier output dropped]\n")) || !bytes.HasSuffix(got, []byte("END")) || len(got) > maxLog+100 {
+		t.Fatalf("len %d, prefix %q", len(got), got[:30])
+	}
+}
+
+func TestVersionAndDate(t *testing.T) {
 	dir := t.TempDir()
-	for i, want := range []string{"• s\n", "• s (up to date)\n"} {
-		var errOut bytes.Buffer
-		b := New(&Options{Dir: dir, Args: []string{"s"}, Stdout: io.Discard, Stderr: &errOut})
-		b.Step("s", func(context.Context, *Run) error { return nil }).Key("k")
-		if err := b.Run(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		if errOut.String() != want {
-			t.Errorf("run %d: stderr %q, want %q", i, errOut.String(), want)
+	b, _ := newTest(t, dir)
+	if v := b.Version(); v != "dev" {
+		t.Errorf("version outside git: %q", v)
+	}
+	if d := b.SourceDate(); !d.IsZero() {
+		t.Errorf("date outside git: %v", d)
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t",
+			"GIT_COMMITTER_EMAIL=t@example.com", "GIT_COMMITTER_DATE=1700000000 +0000", "GIT_AUTHOR_DATE=1700000000 +0000")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
+	git("init", "-q")
+	writeFile(t, filepath.Join(dir, "a"), "a")
+	git("add", "a")
+	git("commit", "-q", "-m", "one")
+	b, _ = newTest(t, dir)
+	if v := b.Version(); !regexp.MustCompile(`^0\.0\.0-[0-9a-f]{7,}$`).MatchString(v) {
+		t.Errorf("untagged version %q", v)
+	}
+	git("tag", "v1.2.0")
+	b, _ = newTest(t, dir)
+	if v := b.Version(); v != "1.2.0" {
+		t.Errorf("tagged version %q", v)
+	}
+	if d := b.SourceDate(); d.Unix() != 1700000000 {
+		t.Errorf("commit date %v", d)
+	}
+	writeFile(t, filepath.Join(dir, "a"), "changed")
+	b, _ = newTest(t, dir, "-Dversion=9")
+	if v := b.Version(); v != "9" {
+		t.Errorf("-Dversion: %q", v)
+	}
+	b, _ = newTest(t, dir)
+	if v := b.Version(); v != "1.2.0-dirty" {
+		t.Errorf("dirty version %q", v)
+	}
+	t.Setenv("SOURCE_DATE_EPOCH", "1600000000")
+	b, _ = newTest(t, dir)
+	if d := b.SourceDate(); d.Unix() != 1600000000 {
+		t.Errorf("SOURCE_DATE_EPOCH: %v", d)
+	}
+	t.Setenv("SOURCE_DATE_EPOCH", "soon")
+	b, _ = newTest(t, dir, "s")
+	b.Step("s", nil)
+	b.SourceDate()
+	if err := b.Run(context.Background()); !errors.Is(err, ErrUsage) {
+		t.Errorf("bad SOURCE_DATE_EPOCH: %v", err)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("declaring version did not panic")
+		}
+	}()
+	b.String("version", "", "")
 }

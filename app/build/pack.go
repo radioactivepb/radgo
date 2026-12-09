@@ -16,7 +16,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -38,9 +37,10 @@ var appImageArch = map[string]string{"amd64": "x86_64", "arm64": "aarch64", "386
 // targetsFor returns e's targets for goos, panicking if there are none:
 // a packaging step for a platform the program is not built for is a
 // mistake in build.go.
-func targetsFor(e *Exe, goos, what string) []Target {
+func targetsFor(e *Step, goos, what string) []Target {
+	info := mustExe(e, what)
 	var ts []Target
-	for _, t := range e.targets {
+	for _, t := range info.targets {
 		if t.OS == goos {
 			ts = append(ts, t)
 		}
@@ -65,6 +65,22 @@ func versioned(name, version string) string {
 		return name
 	}
 	return name + "-" + version
+}
+
+// appCopy returns a copy of app with icons (if not nil) and the
+// builder's version and source date filled in where app has none.
+func (b *Builder) appCopy(app *pack.App, icons []string) pack.App {
+	a := *app
+	if icons != nil {
+		a.Icons = append([]string(nil), icons...)
+	}
+	if a.Version == "" {
+		a.Version = b.Version()
+	}
+	if a.ReleaseDate.IsZero() {
+		a.ReleaseDate = b.SourceDate()
+	}
+	return a
 }
 
 // AppImageOptions configure [Builder.AppImage]. The zero value uses the
@@ -99,20 +115,19 @@ type AppImageOptions struct {
 // AppImage adds a step that writes an AppImage of exe for each Linux
 // target it is built for, as OutDir/Name-Version-ARCH.AppImage (ARCH is
 // x86_64, aarch64, i686 or armhf), with app/pack. app is copied when the
-// step is made. The step depends on exe and is cacheable: it reruns when
-// the binary, the icons or the app description change (so a
-// ReleaseDate of time.Now() reruns it every time). It panics if exe has
+// step is made; an empty Version means [Builder.Version] and a zero
+// ReleaseDate means [Builder.SourceDate], which also fixes the file
+// times inside the image. The step depends on exe and is cacheable: it
+// reruns when the binary, the icons or the app description change. It
+// panics if exe is not an Exe step, if it has
 // no Linux target, for an architecture AppImages do not support, and
 // like [Builder.Step].
-func (b *Builder) AppImage(name string, exe *Exe, app *pack.App, opt *AppImageOptions) *Step {
+func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageOptions) *Step {
 	o := AppImageOptions{}
 	if opt != nil {
 		o = *opt
 	}
-	a := *app
-	if o.Icons != nil {
-		a.Icons = append([]string(nil), o.Icons...)
-	}
+	a := b.appCopy(app, o.Icons)
 	targets := targetsFor(exe, "linux", "AppImage")
 	out := map[Target]string{}
 	for _, t := range targets {
@@ -132,8 +147,8 @@ func (b *Builder) AppImage(name string, exe *Exe, app *pack.App, opt *AppImageOp
 				return err
 			}
 			a := a // per target: Executable differs
-			a.Executable = exe.Path(t)
-			return a.AppImage(out[t], &pack.AppImageOptions{Runtime: rt, Executable: exe.Path(t), UpdateInfo: o.UpdateInfo})
+			a.Executable = exe.Binary(t)
+			return a.AppImage(out[t], &pack.AppImageOptions{Runtime: rt, Executable: exe.Binary(t), UpdateInfo: o.UpdateInfo, ModTime: b.SourceDate()})
 		})
 	})
 	s.DependOn(exe).Key(appKey(a, o))
@@ -285,10 +300,11 @@ type FlatpakOptions struct {
 // Flatpak adds a step that writes a flatpak-builder manifest for one
 // Linux build of exe, as Dir/ID.json with the files it installs under
 // Dir/app (see pack.App.Flatpak). Building the Flatpak itself is left to
-// flatpak-builder. app is copied when the step is made; the step depends
+// flatpak-builder. app is copied and completed as for [Builder.AppImage]
+// when the step is made; the step depends
 // on exe and is cacheable like [Builder.AppImage]. It panics if exe is
 // not built for the target, and like [Builder.Step].
-func (b *Builder) Flatpak(name string, exe *Exe, app *pack.App, opt *FlatpakOptions) *Step {
+func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOptions) *Step {
 	o := FlatpakOptions{}
 	if opt != nil {
 		o = *opt
@@ -296,18 +312,11 @@ func (b *Builder) Flatpak(name string, exe *Exe, app *pack.App, opt *FlatpakOpti
 	if o.Target == (Target{}) {
 		o.Target = Target{OS: "linux", Arch: "amd64"}
 	}
-	found := false
-	for _, t := range exe.targets {
-		found = found || t == o.Target
-	}
-	if !found {
+	if exe.Binary(o.Target) == "" {
 		panic(fmt.Sprintf("build: Flatpak needs %s built for %s", exe.name, o.Target))
 	}
-	a := *app
-	if o.Icons != nil {
-		a.Icons = append([]string(nil), o.Icons...)
-	}
-	a.Executable = exe.Path(o.Target)
+	a := b.appCopy(app, o.Icons)
+	a.Executable = exe.Binary(o.Target)
 	dir := b.abs(o.Dir, filepath.Join(b.outDir, "flatpak"))
 	s := b.newStep(name, func(ctx context.Context, r *Run) error {
 		_, err := a.Flatpak(dir, &pack.FlatpakOptions{
@@ -333,18 +342,16 @@ type MacAppOptions struct {
 // into a universal binary first (pack.Universal). The bundle is ad-hoc
 // signed by the Go linker, which runs locally; Developer ID signing and
 // notarization need Apple's tools on a Mac, after this step. app is
-// copied when the step is made; the step depends on exe and is
+// copied and completed as for [Builder.AppImage] when the step is made;
+// the step depends on exe and is
 // cacheable like [Builder.AppImage]. It panics if exe has no darwin
 // target, and like [Builder.Step].
-func (b *Builder) MacApp(name string, exe *Exe, app *pack.App, opt *MacAppOptions) *Step {
+func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptions) *Step {
 	o := MacAppOptions{}
 	if opt != nil {
 		o = *opt
 	}
-	a := *app
-	if o.Icons != nil {
-		a.Icons = append([]string(nil), o.Icons...)
-	}
+	a := b.appCopy(app, o.Icons)
 	targets := targetsFor(exe, "darwin", "MacApp")
 	work := filepath.Join(b.cacheDir, "macapp", name)
 	s := b.newStep(name, func(ctx context.Context, r *Run) error {
@@ -356,7 +363,7 @@ func (b *Builder) MacApp(name string, exe *Exe, app *pack.App, opt *MacAppOption
 		a.Executable = filepath.Join(work, a.Name)
 		var thin []string
 		for _, t := range targets {
-			thin = append(thin, exe.Path(t))
+			thin = append(thin, exe.Binary(t))
 		}
 		var err error
 		if len(thin) == 1 {
@@ -395,13 +402,14 @@ func copyFile(dst, src string, perm os.FileMode) error {
 // ArchiveOptions configure [Builder.Archive]. The zero value archives
 // the bare binaries without a version in the name.
 type ArchiveOptions struct {
-	// Version goes into the archive names.
+	// Version goes into the archive names. Empty means
+	// [Builder.Version].
 	Version string
 	// Files are added next to the binary (README, LICENSE), relative to
 	// the project root; they are inputs of the step.
 	Files []string
 	// ModTime fixes every file time in the archives. Zero means
-	// SOURCE_DATE_EPOCH when it is set, else each file's own time.
+	// [Builder.SourceDate].
 	ModTime time.Time
 }
 
@@ -409,13 +417,17 @@ type ArchiveOptions struct {
 // OutDir/NAME-VERSION-OS-ARCH.zip for Windows, .tar.gz otherwise, each
 // holding a folder of the same name with the binary and Files. The step
 // depends on exe and is cacheable. It panics like [Builder.Step].
-func (b *Builder) Archive(name string, exe *Exe, opt *ArchiveOptions) *Step {
+func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 	o := ArchiveOptions{}
 	if opt != nil {
 		o = *opt
 		o.Files = append([]string(nil), o.Files...)
 	}
-	base := func(t Target) string { return versioned(exe.name, o.Version) + "-" + t.OS + "-" + t.Arch }
+	info := mustExe(exe, "Archive")
+	if o.Version == "" {
+		o.Version = b.Version()
+	}
+	base := func(t Target) string { return versioned(info.name, o.Version) + "-" + t.OS + "-" + t.Arch }
 	path := func(t Target) string {
 		if t.OS == "windows" {
 			return filepath.Join(b.outDir, base(t)+".zip")
@@ -425,16 +437,10 @@ func (b *Builder) Archive(name string, exe *Exe, opt *ArchiveOptions) *Step {
 	s := b.newStep(name, func(ctx context.Context, r *Run) error {
 		mtime := o.ModTime
 		if mtime.IsZero() {
-			if v := os.Getenv("SOURCE_DATE_EPOCH"); v != "" {
-				sec, err := strconv.ParseInt(v, 10, 64)
-				if err != nil {
-					return fmt.Errorf("SOURCE_DATE_EPOCH: %w", err)
-				}
-				mtime = time.Unix(sec, 0).UTC()
-			}
+			mtime = b.SourceDate()
 		}
-		return forTargets(exe.targets, func(t Target) error {
-			files := []string{exe.Path(t)}
+		return forTargets(info.targets, func(t Target) error {
+			files := []string{exe.Binary(t)}
 			for _, f := range o.Files {
 				files = append(files, r.Path(f))
 			}
@@ -442,7 +448,7 @@ func (b *Builder) Archive(name string, exe *Exe, opt *ArchiveOptions) *Step {
 		})
 	})
 	s.DependOn(exe).Key(appKey(o)).Inputs(o.Files...)
-	for _, t := range exe.targets {
+	for _, t := range info.targets {
 		s.Outputs(path(t))
 	}
 	return s

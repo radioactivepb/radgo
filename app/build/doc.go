@@ -16,40 +16,59 @@
 //
 // # Quick start
 //
-// Put this in build.go at the module root:
+// For a desktop program, put this in build.go at the module root:
 //
 //	//go:build ignore
 //
 //	package main
 //
-//	import "git.radon.win/radon/radlib-go/app/build"
+//	import (
+//		"git.radon.win/radon/radlib-go/app/build"
+//		"git.radon.win/radon/radlib-go/app/pack"
+//
+//		"example.com/pad/internal/brand"
+//	)
 //
 //	func main() {
 //		b := build.New(nil)
-//		version := b.String("version", "dev", "version stamped into the program")
-//
-//		app := b.Exe("app", "./cmd/app", &build.ExeOptions{
-//			Targets: build.MustTargets("linux/amd64", "linux/arm64", "darwin/arm64", "windows/amd64"),
-//			LDFlags: []string{"-X main.version=" + version},
-//		}).Describe("build the program for every platform")
-//		test := b.Test("test", nil).Describe("run the tests")
-//		vet := b.Vet("vet", &build.VetOptions{Targets: build.MustTargets("linux/386", "darwin/arm64")})
-//		b.Group("check", test, vet).Describe("vet and test")
-//		b.Archive("dist", app, &build.ArchiveOptions{Version: version}).Describe("one archive per platform")
-//
-//		b.Default(test, app)
+//		b.App(&build.AppSpec{
+//			App:  pack.App{ID: "org.example.Pad", Name: "Pad", Summary: "Plain-text editor"},
+//			Icon: brand.Icon, // func(size int) image.Image
+//		})
 //		b.Main()
 //	}
 //
 // Then:
 //
-//	go run build.go               # the default steps: test and app
+//	go run build.go               # check and build: gofmt, vet, test, then dist/pad
 //	go run build.go -l            # list steps and options
-//	go run build.go -Dversion=1.2.0 -j4 dist
-//	go run build.go -n dist       # print the plan without running it
+//	go run build.go package       # Pad.app, AppImages, Flatpak manifest, archives, SHA256SUMS
+//	go run build.go -n package    # print the plan without running it
+//
+// [Builder.App] adds the usual steps for a program (see [AppSteps]),
+// builds for Linux, macOS and Windows, takes the version from git
+// describe ([Builder.Version], -Dversion=... overrides it) and stamps
+// packages with the last commit's time ([Builder.SourceDate]), so the
+// same commit gives the same files. With AppSpec.Release it also signs
+// and publishes a Forgejo or Gitea release.
 //
 // The //go:build ignore line keeps build.go out of the module's own
 // packages; go run still compiles it with the module's go.mod.
+//
+// # Your own steps
+//
+// Everything App does is built from public steps, and they can be used
+// on their own or added next to App's:
+//
+//	b := build.New(nil)
+//	tool := b.Exe("tool", "./cmd/tool", &build.ExeOptions{
+//		Targets: build.MustTargets("linux/amd64", "darwin/arm64", "windows/amd64"),
+//		LDFlags: []string{"-X main.version=" + b.Version()},
+//	}).Describe("build the tool for every platform")
+//	test := b.Test("test", nil).Describe("run the tests")
+//	b.Archive("dist", tool, nil).Describe("one archive per platform")
+//	b.Default(test, tool)
+//	b.Main()
 //
 // # Steps
 //
@@ -57,10 +76,12 @@
 // Go function; [Builder.Cmd] runs a command; [Builder.Exe],
 // [Builder.Test], [Builder.Vet], [Builder.Generate] and [Builder.Fmt]
 // wrap the go tool; [Builder.AppImage], [Builder.Flatpak],
-// [Builder.MacApp] and [Builder.Archive] package an [Exe] with app/pack
-// and the standard archive formats; [Builder.Checksums], [Builder.Sign]
-// and [Builder.Publish] make a release. [Builder.Group] names a set of
-// steps.
+// [Builder.MacApp] and [Builder.Archive] package an Exe step's binaries
+// ([Step.Binary]) with app/pack and the standard archive formats;
+// [Builder.Checksums], [Builder.Sign] and [Builder.Publish] make a
+// release. [Builder.Group] names a set of steps. Every one returns a
+// *Step; output paths are fixed by the step methods, not chosen in
+// build.go.
 //
 // [Step.DependOn] orders steps. When several are asked for, independent
 // steps run in parallel, at most -j at a time (default: the number of
@@ -85,10 +106,19 @@
 // does not list will not rerun when that file changes. Packaging steps
 // declare their own inputs.
 //
+// # Output
+//
+// Each step's output (commands it runs, [Run.Logf]) is kept and shown
+// only if the step fails; a line reports each step as it ends, with its
+// time, and a summary with the slowest steps closes the run. On a
+// terminal, running steps show as live lines below. -v streams all
+// output instead and prints each command. [Run.Printf] writes output
+// that is the point of a step (a version, a list) straight away.
+//
 // # Options
 //
 // [Builder.String], [Builder.Bool] and [Builder.Int] declare typed
-// options set with -Dname=value. They return the value at once, so
+// options set with -Dname=value; -Dversion is built in. They return the value at once, so
 // they are ordinary Go values while the graph is described. Unknown
 // names and malformed values are reported when the build runs.
 //
@@ -98,7 +128,7 @@
 //	-j N          run at most N steps at once
 //	-n            dry run: print the steps that would run, run nothing
 //	-f            force: ignore the cache
-//	-v            verbose: print each command
+//	-v            verbose: stream every step's output and print each command
 //	-l, -h        list steps, options and flags
 //
 // # Concurrency
@@ -109,7 +139,8 @@
 //
 // # Status
 //
-// Experimental: new in December 2026 and used by radui-go's build.go.
+// Experimental: new in December 2026, used by the build.go files of
+// radui-go and RadPad (git.radon.win/radon/notepad).
 // [Builder.Publish] is tested against a fake server written from the
 // Gitea and Forgejo API documentation, not against a live server.
 // Watch mode and a CI workflow generator are not implemented.

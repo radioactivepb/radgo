@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"image"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -40,7 +41,7 @@ func TestGoSteps(t *testing.T) {
 	dir := module(t)
 	writeFile(t, filepath.Join(dir, "bad/bad.go"), "package bad\nvar  x = 1\n")
 	b, _ := newTest(t, dir, "-Dversion=1.0", "all")
-	version := b.String("version", "dev", "")
+	version := b.Version()
 	exe := b.Exe("hello", "./cmd/hello", &ExeOptions{
 		Targets: MustTargets("linux/amd64", "windows/amd64", "darwin/arm64"),
 		LDFlags: []string{"-X main.version=" + version},
@@ -55,7 +56,7 @@ func TestGoSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tg := range exe.Targets() {
-		bin, err := os.ReadFile(exe.Path(tg))
+		bin, err := os.ReadFile(exe.Binary(tg))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,8 +64,8 @@ func TestGoSteps(t *testing.T) {
 			t.Errorf("%s: version not stamped", tg)
 		}
 	}
-	if !strings.HasSuffix(exe.Path(Target{"windows", "amd64"}), filepath.Join("dist", "bin", "windows-amd64", "hello.exe")) {
-		t.Errorf("windows path %s", exe.Path(Target{"windows", "amd64"}))
+	if !strings.HasSuffix(exe.Binary(Target{"windows", "amd64"}), filepath.Join("dist", "bin", "windows-amd64", "hello.exe")) {
+		t.Errorf("windows path %s", exe.Binary(Target{"windows", "amd64"}))
 	}
 
 	// The tar.gz holds the folder with the binary and README.
@@ -341,4 +342,76 @@ func newFakeForgejo(t *testing.T) *fakeForgejo {
 		}
 	}))
 	return f
+}
+
+func TestAppPreset(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	dir := module(t)
+	os.MkdirAll(filepath.Join(dir, "runtimes"), 0o755)
+	fakeRuntime(t, filepath.Join(dir, "runtimes"), "runtime-x86_64")
+	fakeRuntime(t, filepath.Join(dir, "runtimes"), "runtime-aarch64")
+	priv, _ := minisign.GenerateKey(nil)
+	keyText, _ := priv.Marshal(nil)
+	writeFile(t, filepath.Join(dir, "secret.key"), string(keyText))
+	srv := newFakeForgejo(t)
+	defer srv.Close()
+
+	drawn := 0
+	var mu sync.Mutex
+	b, _ := newTest(t, dir, "-Dversion=1.0", "-Dappimage-runtimes=runtimes", "-Dsign-key=secret.key", "package", "release")
+	st := b.App(&AppSpec{
+		App:  pack.App{ID: "com.example.Hello", Name: "Hello World", Summary: "says hello"},
+		Main: "./cmd/hello",
+		Icon: func(size int) image.Image {
+			mu.Lock()
+			drawn++
+			mu.Unlock()
+			return image.NewRGBA(image.Rect(0, 0, size, size))
+		},
+		Files:   []string{"README"},
+		Release: &ForgejoRelease{Server: srv.URL, Repo: "me/app", Token: "tok"},
+	})
+	if st.Sign == nil || st.Release == nil || st.Icons == nil {
+		t.Fatal("missing steps")
+	}
+	if err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if drawn != 8 {
+		t.Errorf("icon drawn %d times", drawn)
+	}
+	for _, p := range []string{
+		"dist/Hello World.app/Contents/MacOS/Hello World", "dist/Hello World-1.0-x86_64.AppImage",
+		"dist/flatpak/com.example.Hello.json", "dist/helloworld-1.0-windows-amd64.zip",
+		"dist/bin/linux-arm64/helloworld", "dist/SHA256SUMS",
+	} {
+		if _, err := os.Stat(filepath.Join(dir, p)); err != nil {
+			t.Error(err)
+		}
+	}
+	srv.mu.Lock()
+	sort.Strings(srv.uploaded)
+	got := strings.Join(srv.uploaded, " ")
+	tag := srv.created["tag_name"]
+	srv.mu.Unlock()
+	for _, want := range []string{"Hello World-1.0-aarch64.AppImage.minisig", "SHA256SUMS", "SHA256SUMS.minisig", "helloworld-1.0-darwin-arm64.tar.gz"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("not uploaded: %s (got %s)", want, got)
+		}
+	}
+	if tag != "v1.0" {
+		t.Errorf("tag %v", tag)
+	}
+
+	// The default steps build for this machine into dist.
+	b, _ = newTest(t, dir)
+	b.App(&AppSpec{App: pack.App{ID: "com.example.Hello", Name: "Hello World"}, Main: "./cmd/hello"})
+	if err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dist", Host().ExeName("helloworld"))); err != nil {
+		t.Error(err)
+	}
 }

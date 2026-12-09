@@ -70,3 +70,15 @@ func TestAppImageRuntimePin(t *testing.T) {
 		t.Fatalf("wrong pin: %v", err)
 	}
 }
+
+func TestTaggedVersion(t *testing.T) {
+	for v, want := range map[string]bool{
+		"1.2.0": true, "1.2.0-rc1": true, "1.2.0-beta-2": true, "2.0.0-go": true,
+		"1.2.0-3-g1a2b3c4": false, "1.2.0-rc1-12-gdeadbeef": false, "1.2.0-dirty": false,
+		"1.2.0-3-g1a2b3c4-dirty": false, "0.0.0-1a2b3c4": false, "dev": false, "": false,
+	} {
+		if got := taggedVersion(v); got != want {
+			t.Errorf("taggedVersion(%q) = %v, want %v", v, got, want)
+		}
+	}
+}

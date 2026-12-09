@@ -476,6 +476,21 @@ type target struct {
 	n    *Node
 }
 
+// parent returns the ID and node of t's parent. ok is false for the
+// root, a node with no parent link, and a link to a node the tree does
+// not have (a stale link left by an incremental update).
+func (t target) parent() (uint64, *Node, bool) {
+	if t.root || t.w == nil || t.n == nil {
+		return 0, nil, false
+	}
+	id, ok := t.w.parent[t.n.ID]
+	if !ok {
+		return 0, nil, false
+	}
+	pn, ok := t.w.tree.Nodes[id]
+	return id, pn, ok && pn != nil
+}
+
 func (a *Adapter) lookup(path string) (target, bool) {
 	if path == rootPath {
 		return target{root: true}, true
@@ -735,8 +750,8 @@ func (a *Adapter) parentRef(t target) []any {
 	if t.n.ID == t.w.tree.Root {
 		return []any{a.bus.c.Name, rootPath}
 	}
-	if p, ok := t.w.parent[t.n.ID]; ok {
-		return a.ref(t.win, p)
+	if id, _, ok := t.parent(); ok {
+		return a.ref(t.win, id)
 	}
 	return nullRef()
 }
@@ -748,8 +763,8 @@ func (a *Adapter) indexInParent(t target) int32 {
 	if t.n.ID == t.w.tree.Root {
 		return int32(slices.Index(a.order, t.win))
 	}
-	if p, ok := t.w.parent[t.n.ID]; ok {
-		return int32(slices.Index(t.w.tree.Nodes[p].Children, t.n.ID))
+	if _, p, ok := t.parent(); ok {
+		return int32(slices.Index(p.Children, t.n.ID))
 	}
 	return -1
 }
@@ -932,8 +947,8 @@ func (a *Adapter) bounds(t target, coordType uint32) (x, y, w, h int32) {
 // (0) and window (1), the parent node's origin for parent (2).
 func (a *Adapter) rel(t target, b gfx.Rect, coordType uint32) (x, y, w, h int32) {
 	if coordType == 2 {
-		if p, ok := t.w.parent[t.n.ID]; ok {
-			pb := t.w.tree.Nodes[p].Bounds
+		if _, p, ok := t.parent(); ok {
+			pb := p.Bounds
 			b.X -= pb.X
 			b.Y -= pb.Y
 		}

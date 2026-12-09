@@ -731,8 +731,11 @@ medium per stage, high for stage 2 and 3.
 2. **Compiler and interpreter core** (`script/js`: compile*.go, vm*.go).
    Bytecode stack machine with inline cache slots, registers for uncaptured
    locals, heap environments for captured ones, by-name lookup for dynamic
-   scopes, closures, try/catch/finally via handler tables and panic/recover,
-   generators and async functions as suspendable frames, classes (fields,
+   scopes, closures, an explicit frame stack (JS-to-JS calls stay in one
+   run loop; only native re-entry recurses in Go, on the same depth
+   counter), try/catch/finally via handler tables with throws as error
+   values (no panic/recover; natives return `(Value, error)`),
+   generators and async functions as saved frames, classes (fields,
    private names, static blocks, super), destructuring, spread,
    for-in/of, labels, direct and indirect eval, `arguments` (mapped and
    unmapped), tail of strict/sloppy differences.
@@ -786,6 +789,12 @@ medium per stage, high for stage 2 and 3.
 
 Pick-up point: start stage 1 (parser) and stage 3 (object model) in
 parallel workers, plus the test262 runner skeleton.
+
+API sketch (2026-12-08 9:30 PM CST, branch `sketch/js-engine`):
+`script/js/DESIGN.md` now holds the embedding API, package layout, limits,
+stage plan and the first three branches with their review gates. It
+supersedes this section where they differ (ES2026 scope, frame stack,
+error-return throws).
 
 Documentation rule (Josh, 2026-12-08): APIs must be easy to use and never broken; every package keeps a package comment, a doc comment on every exported identifier, runnable Example functions for the main uses, and a current README section. intl/duration, intl/displaynames and intl/datetime formatRange now have examples; still to add examples: the other intl packages, net/*, encoding/*, storage/kv, sys/*.
 

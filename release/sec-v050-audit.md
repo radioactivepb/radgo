@@ -1,0 +1,658 @@
+# Security audit: v0.5.0 release range
+
+Auditor: security-auditor (RadLib Security Auditor session). Date: 2026-12-09 (US Central).
+
+Range audited:
+
+- radlib-go `v0.4.0` (3c8cce3) .. `main` (dcf92ea): 106 files, +10079/-607.
+- radui-go `v0.3.0` (0236f07) .. `main` (4e99158): 24 files, +785/-222.
+
+`cad/dwg` and `feat/dwg` were not opened. `feat/scan` was not touched.
+
+## Verdict
+
+**Block the tag** until two fixes that already have branches are merged:
+`fix/webauthn-fail-open` (8d9f296) and `fix/pkcs12-no-mac` (71e3909).
+Both are fail-open defaults in authentication and key handling, both are one
+commit ahead of main, and neither is on main at dcf92ea.
+
+After those two land, the verdict becomes **tag with known issues**: finding
+S1 below and the three known limits (regex, matroska, archive/extract) should
+either be fixed or be listed in the release notes. Nothing found in the range
+itself is worse than Medium.
+
+## Findings in the range
+
+### S1 (Medium): doc/pdf object-stream offsets overflow and refund the decode budget
+
+- Where: `doc/pdf/reader.go:882` (`os.offs = append(os.offs, first+b.i)`) and
+  `doc/pdf/reader.go:839` (`n := l.offset() - off`, then `r.decoded += n`).
+- New in the range (lazy object-stream parsing).
+- What happens: an object-stream header entry may give any offset up to
+  2^63-1. `first+b.i` wraps to a negative `off`. `objStreamObject` only
+  refuses `off > os.size`, the lexer clamps the seek to 0, and
+  `n = l.offset() - off` wraps too. One such entry leaves `Reader.decoded`
+  near -2^63 (every later decode is then refused: the file breaks itself,
+  harmless). Two such entries wrap back and leave `decoded` lower than
+  before by about twice `/First`. Each further pair refunds the same again,
+  at a cost of about 50 header bytes per pair. A crafted file therefore
+  gets as much of `Options.MaxDecodeTotal` back as it likes, and the
+  total-decode limit (16 GB by default, or whatever the caller set) stops
+  bounding work. `MaxStreamSize` per stream still applies. The entry also
+  resolves to whatever object sits at offset 0 of the stream (the header's
+  first number) instead of null.
+- Failing test (package `pdf`, uses the helpers in `budget_test.go`); on
+  dcf92ea it prints `decoded after one entry=-9223372036854775518, after
+  two=-204533 (stream is 204855 bytes)`:
+
+```go
+func TestObjStmOffsetOverflow(t *testing.T) {
+	hdr := "100 9223372036854775807 101 9223372036854775806 " + strings.Repeat(" ", 200<<10)
+	z := flateStream(fmt.Sprintf("/Type /ObjStm /N 2 /First %d", len(hdr)), []byte(hdr+"[1 2 3]"))
+	doc := budgetPDF(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+		z,
+	)
+	r, err := Open(bytes.NewReader(doc), int64(len(doc)), &Options{MaxDecodeTotal: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.xref[100] = xrefEntry{kind: 2, off: 4, idx: 0}
+	r.xref[101] = xrefEntry{kind: 2, off: 4, idx: 1}
+	r.mu.Unlock()
+	r.Object(Ref{Num: 100})
+	r.Object(Ref{Num: 101})
+	r.budgetMu.Lock()
+	d := r.decoded
+	r.budgetMu.Unlock()
+	if d < int64(len(hdr)) {
+		t.Fatalf("decode budget refunded: charged %d for a %d-byte stream", d, len(hdr)+7)
+	}
+}
+```
+
+- Suggested fix: in `loadObjStream`, treat an entry with
+  `b.i > int64(len(data))-first` as out of range (store an offset past
+  `os.size`, which `objStreamObject` already answers with null) so the sum
+  cannot wrap; and in `objStreamObject` refuse `off < 0` and never charge a
+  negative `n`.
+
+### S2 (Low): app/build follows redirects to plain http with the token and for the runtime download
+
+- Where: `app/build/release.go:215` (Publish uses `http.DefaultClient` when
+  `ForgejoRelease.Client` is nil) and `app/build/pack.go:210` (AppImage
+  runtime download). `secureURL` (`app/build/pack.go:244`) checks only the
+  first URL.
+- By reading, not by test: `net/http` follows an https to http redirect, and
+  it keeps the `Authorization` header when the redirect stays on the same
+  host name. A server (or a proxy in front of it) that answers with a
+  redirect to `http://` on its own name gets the release token sent in the
+  clear; a redirect of the runtime download to http lets a network attacker
+  swap an unpinned runtime. Both need the https server itself to send the
+  redirect, so this is hardening, not an open hole.
+- The file was only lightly changed in the range; the behaviour is older.
+- Suggested fix: give both requests a client whose `CheckRedirect` runs
+  `secureURL` on each hop (wrap a caller-supplied `Client` the same way).
+
+### S3 (Low): radui-go release builds use an unpinned AppImage runtime
+
+- Where: radui-go `build.go` (the `AppSpec` it passes to `Builder.App` sets
+  no `AppImage.RuntimeSHA256`); radlib-go `app/build/pack.go:28` and
+  `:101-110`.
+- An empty `RuntimeSHA256` means "trust whatever the URL serves", and the
+  default URL is a `continuous` release that is rebuilt in place. The field
+  and its warning were added in this range, so the default is documented,
+  but the first AppImages built for radui v0.5.0 would still start with an
+  unverified runtime.
+- Suggested fix: pin the two runtimes in radui-go's `build.go` before
+  building release AppImages (PLAN.md already lists this as a junior task).
+
+### S4 (Informational): web/origin trusts the stored reason byte
+
+- Where: `web/origin/origin.go:673` (`IsPotentiallyTrustworthy` returns true
+  for an opaque origin whose reason is `ReasonFile`) and `:965`
+  (`UnmarshalBinary` accepts any reason from 1 to 7).
+- The type's comment says the reason is informational and ignored by
+  comparisons, yet it decides trustworthiness, and it round-trips through
+  the binary encoding. Anyone who can alter stored origin bytes can turn an
+  opaque origin into a "potentially trustworthy" one. Callers that persist
+  origins already have to protect that storage, so no change is required;
+  the godoc of `UnmarshalBinary` and of `NewOpaqueFromNonce` should say that
+  the reason carries trust.
+
+## Checked and found sound
+
+- `compress/zstd`: the new `ReaderOptions.MaxWindow`. Zero means the 128 MiB
+  default, values outside [1 KiB, 128 MiB] fail the constructor, and every
+  `decoder` literal sets `maxWindow` (a missing one would refuse every
+  frame, not accept it). Single_Segment frames are held to the same limit.
+- `doc/pdf`: CMap entry and range caps, `/W` and `/W2` work caps, path
+  segment cap, predictor row length computed in 64 bits and cut to the
+  data, the stray-delimiter loop that replaced recursion, the end-marker
+  cache, object-stream eviction, RC4 key length clamp. Only S1 found.
+- `encoding/plist`: saturating budgets on 32-bit, cycle and depth checks in
+  `Marshal`, stricter integer parsing.
+- `cad/dxf`, `encoding/desktopentry`, `cad/cleanup`, `cad/drawing`,
+  `font/outlinetext`, `text/textenc`: no new exposure to untrusted input
+  beyond bounded maps keyed by table entries that were already limited.
+- `net/http3`: connection cache keyed by server name and address, GOAWAY
+  retry closes the old body and takes a fresh one. `net/httpcache`:
+  `DiskStore` now counts and evicts only its own files (two hex characters,
+  then 64 lower-case hex characters or `.tmp-`), so a `Dir` shared with
+  other files no longer has them deleted; zero `MaxBytes` and
+  `MaxEntryBytes` mean bounded defaults.
+- `web/origin`: opaque origins compare by nonce only, tuples are validated
+  and re-serialized on decode, `FromHeader` requires an exact round trip,
+  `RelateChain` fails closed on invalid targets, binary input is capped at
+  2.3 KiB.
+- `app/build`: versions that reach file names are limited to
+  `[0-9A-Za-z.+-]` and cannot start with a dot or dash, so a git tag cannot
+  steer an output path; `TagPrefix` refuses glob characters; git runs with a
+  fixed argv and a timeout. Versions given to MacApp and Flatpak go through
+  the plist and XML encoders, not into paths.
+- `app/instance`: frame body is read through a `LimitReader` instead of
+  allocating the claimed size first.
+- `sys/memfd`: the fallback file is made with `O_EXCL|O_NOFOLLOW`, mode
+  0600, and unlinked at once. `sys/ffi`, `sys/objc`: NUL bytes refused
+  before C sees a name, pointer arguments kept alive across the call,
+  callee-saved registers restored in the stubs. `sys/win32`: DLLs load from
+  System32 only; the handle slice is passed as a pointer. `sys/dirs`:
+  relative home directories are dropped. `sys/assoc`: IDs, schemes and MIME
+  types are validated before they reach file names and `mimeapps.list`;
+  targets starting with `-` cannot be read as options by `open` or
+  `xdg-open`.
+- radui-go: Objective-C pool calls pinned to their thread, invalid UTF-8
+  replaced before `NSString`, menu dismissal fix, notes app key handling.
+  Nothing that parses untrusted input or handles credentials.
+
+Fuzzing: nine targets ran 20 seconds each on dcf92ea with no failure
+(see "Evidence" in the handoff): pdf `FuzzOpen`, `FuzzObject`, `FuzzFilter`;
+zstd `FuzzDecodeOptions`, `FuzzSeekable`; plist `FuzzUnmarshal`; origin
+`FuzzUnmarshalBinary`, `FuzzFromHeader`; dxf `FuzzRead`. Twenty seconds is a
+smoke run, not coverage.
+
+## Known issues, status on main dcf92ea
+
+Not re-reported; listed so the sign-off can be checked.
+
+| Issue | Status |
+|---|---|
+| auth/webauthn: zero `Session.Expires` accepted, allow list | Open on main (`auth/webauthn/webauthn.go:313` still skips a zero `Expires`). Fix on `fix/webauthn-fail-open` (8d9f296), not merged. **Blocks the tag.** |
+| crypto/pkcs12: file with no MAC accepted | Open on main. Fix on `fix/pkcs12-no-mac` (71e3909), not merged. **Blocks the tag.** |
+| text/regex: `BacktrackLimit` 0 means unbounded | Open on main (`text/regex/regex.go:38`). No branch seen. |
+| media/matroska | Not checked: my brief names the package only, and no fix branch for it is on the remote. Treated as open. |
+| archive/extract: `MaxBytes` 0 means no limit | Open on main (`archive/extract/extract.go:42`, `:311`). Not assigned. |
+
+I will confirm the two blocking fixes in the code once their branches are on
+main, and re-check the other three if they land before the tag.
+
+## Records
+
+- Secrets: every added line and commit message in both ranges was searched
+  for token patterns (Gitea/GitHub/GitLab/AWS/Slack keys, private-key
+  headers, JWTs, 40- and 64-digit hex strings, `token|secret|password|
+  api key = "..."` assignments, URLs carrying a password) and for the live
+  `$RADON_GIT_TOKEN` value. No hits except five test URLs of the form
+  `https://user:...@example.com` in `web/origin/origin_test.go` and
+  `web/origin/example_test.go` (commits 9f79761, 63c1394), which are fixtures
+  for "credentials are never serialized". radui-go `build.go` reads the
+  token from the environment.
+- Licences: no vendored code, data tables or third-party test corpora were
+  added in either range. The only new test data are four fuzz corpus files
+  under `web/origin/testdata/fuzz/`, generated by `go test -fuzz`. No binary
+  files were added.
+- radui-go `go.mod` requires radlib-go at pseudo-version
+  `v0.4.1-0.20261209060505-dc7a46cde6d4`, 128 commits behind radlib main. A
+  matched v0.5.0 pair needs it moved to `v0.5.0` (release checklist item),
+  otherwise radui v0.5.0 ships without the fixes merged since.
+
+## Limits of this audit
+
+- Read by one auditor in one pass; the diff was read in full for non-test
+  code except `app/build/ui.go` (skimmed: terminal drawing and a 4 MiB log
+  tail) and `font/outlinetext/holes.go` (geometry, no parsing).
+- Darwin and Windows code was read, not run: no such machines here.
+- S2 is from reading `net/http`'s redirect rules, not from a test.
+
+## Addendum 1 (2026-12-09, about 10:40 AM CT): verdicts given after the audit
+
+The overall verdict is unchanged: block the tag until
+`fix/webauthn-fail-open` and `fix/pkcs12-no-mac` are on main, then tag with
+known issues.
+
+### Fix branches read ahead of their merge
+
+Read with `git diff origin/main...<branch>` (non-test code); `go test
+-count=1` on each head passed for its package on linux/amd64. No `-race`,
+386 or vet run by me. Not yet confirmed on main.
+
+| Branch | Head | Result |
+|---|---|---|
+| `fix/webauthn-fail-open` | 03dd16f | Closes the issue. Zero `Session.Expires` fails closed (`ErrSessionExpired`); `VerifyAssertion` checks the allow list and the session user; a nil session is an error; the break is in `api-breaks.txt`. |
+| `fix/pkcs12-no-mac` | 71e3909 | Closes the issue. No MacData is refused with `ErrNoMAC` unless `DecodeOptions.AllowNoMAC`; zero options mean bounded defaults; key-derivation work is charged before it runs, and the PBES2 cost reader matches `crypto/pkcs8`, which still caps each derivation. |
+| `fix/extract-zero-limits` | 3f53c4f | Closes the issue. Zero `MaxBytes` and `MaxFiles` mean 4 GiB and 65,536; only a negative value is unlimited; both breaks are in `api-breaks.txt`. |
+
+Not read: the matroska and regex fixes, `fix/pdf-objstm-offset` (S1) and
+`fix/build-redirect-http` (S2).
+
+### auth/webauthn, older behaviour found by the reviewer and QA
+
+- **W1 (Medium, conditional): a stored credential with an empty `UserID`
+  skips the user-handle and session-user checks** (`webauthn.go:622` and
+  `:680` on 03dd16f), in `FinishLogin` and `VerifyAssertion`. The signature
+  is still verified against the stored key and the package never creates
+  such a credential, so it matters only to an app that holds imported
+  credentials without a `UserID` and takes the identity from the user handle
+  or `s.UserID` instead of from the returned credential. Does not block.
+  Suggested fix: fail when `cred.UserID` is empty and a user handle or
+  `s.UserID` is present, listed in `api-breaks.txt`. Read in the code; QA's
+  probes not re-run by me. The lead accepted it as a known issue for v0.5.0
+  (DECISIONS.md, 67795a6). Release note rule: take the user from the
+  returned `Credential`, never from the user handle, and store a `UserID` on
+  every imported credential.
+- **W2 (Low): an empty credential ID is accepted when the allow list is
+  empty.** It needs a stored credential with an empty ID and its private
+  key. Does not block; a one-line rejection of zero-length IDs fixes it.
+  Accepted with W1.
+
+### media/matroska
+
+`fix/matroska-content-encoding` at 6616464 must not merge as it is: by the
+reviewer's report it adds a quadratic CPU cost from unbounded
+ContentEncodings and can return encrypted bytes as frames. If it is not
+ready, v0.5.0 can go with matroska listed as a known issue; main's
+behaviour is the smaller risk. Not read by me.
+
+### archive/extract, older behaviour found by the reviewer
+
+From the reviewer's report; not reproduced by me. Neither blocks.
+
+- **E1 (Low to Medium): parent directories made for a deep entry are not
+  counted toward `MaxFiles`** (`extract.go:306`): one entry 2,000 levels
+  deep made 2,002 inodes under `MaxFiles: 1`, in quadratic time. Suggested
+  fix: count each directory actually created and cap path depth.
+- **E2 (Low): entries skipped by `OnEntry` are still decompressed and not
+  charged to `MaxBytes`.** A doc line saying `MaxBytes` bounds bytes written
+  only is enough for v0.5.0.
+
+If neither is fixed before the tag, the release notes should say that the
+default limits bound bytes written and entries, not directories created for
+deep paths or the decompression of skipped entries.
+
+## Addendum 2 (2026-12-09, about 10:45 AM CT): matroska inflated-block cap
+
+From the reviewer's report on `fix/matroska-content-encoding` at fa87b80
+(Changes required again); the branch was not read by me.
+
+- The two blockers the reviewer names (nested zlib steps in one scope; decoded
+  CodecPrivate unbounded across tracks) should be fixed as proposed: one zlib
+  step per scope, and a total CodecPrivate budget of 64 MiB. I agree both
+  block that branch from merging. They do not block the tag: main does not
+  have the branch.
+- **The 256 MiB per-block inflated cap is too high as a fixed default.** One
+  small block may then cost 256 MiB of memory and most of a second of CPU,
+  and a file may hold many. Verdict: acceptable only as an upper bound a
+  caller may raise to. The default should be 64 MiB or less (the reviewer
+  reports elements are already held to 64 MiB, so a decoded block has no
+  reason to exceed what a stored one may be), with the usual rule that zero
+  means the default and the limit cannot be turned off by a zero value. If
+  the reader exposes no options yet, use a fixed 64 MiB.
+- Severity if it ships at 256 MiB: Low to Medium (memory and CPU pressure
+  from a small file, bounded per block). Not a tag blocker on its own.
+
+## Addendum 3 (2026-12-09, about 10:50 AM CT): archive/extract zero limits confirmed on main
+
+Confirmed on radlib-go main at 10110bf. Verdict for this item: fixed.
+
+- `git branch -r --merged origin/main` lists `fix/extract-zero-limits`.
+- `archive/extract/extract.go:273-277`: a zero `MaxBytes` or `MaxFiles`
+  becomes `DefaultMaxBytes` (4 GiB) or `DefaultMaxFiles` (65,536); lines 302
+  and 345 enforce the limit when positive, so only a negative value is
+  unlimited. A nil `*Options` gets the defaults too (probe test of mine,
+  not committed: zero options defaulted, negative kept).
+- `api-breaks.txt` has both lines.
+- `go test -count=1 -race ./archive/extract/` ok; `GOARCH=386 go test
+  -count=1 ./archive/extract/` ok (linux, this container). The branch's own
+  tests `TestZeroMaxFilesFailsClosed` and `TestZeroLimitsUseDefaults` are on
+  main.
+
+E1 and E2 (Addendum 1) are still open. The overall verdict is unchanged:
+block until the webauthn and pkcs12 fixes are on main.
+
+## Addendum 4 (2026-12-09, about 10:55 AM CT): S1 fix re-checked; new finding S5
+
+### S1 fix, `fix/pdf-objstm-offset` at 65de879 (approved by the reviewer, not yet on main)
+
+Closes S1. An entry offset past the stream is stored as `os.size+1` (null),
+`objStreamObject` refuses `off < 0`, and a negative charge is clamped to 0.
+My S1 test passes on the branch: `decoded after one entry=205114, after
+two=205114 (stream is 204855 bytes)`. `go test -count=1 -race ./doc/pdf/`
+ok; `GOARCH=386 go test -count=1 ./doc/pdf/` ok. To be confirmed on main.
+
+### S5 (Medium on 32-bit targets, none on 64-bit): doc/pdf panics on a large object-stream index
+
+Found by the reviewer; reproduced by me on main 10110bf. I missed it in the
+first pass. The condition is older than the range.
+
+- Where: `doc/pdf/reader.go:714`,
+  `if int(idx) < len(os.nums) && os.nums[idx] == num`.
+- `idx` is the `uint32` index from a type-2 cross-reference entry. On
+  386 and 32-bit arm, `int(idx)` is negative for `idx >= 2^31`, the length
+  check passes, and `os.nums[idx]` panics. A small crafted PDF crashes any
+  32-bit program that resolves the object; the reader has no recover.
+- Evidence: with `r.xref[100] = xrefEntry{kind: 2, off: 4, idx: 1 << 31}` on
+  a one-member object stream, `GOARCH=386 go test` panics with `index out of
+  range [2147483648] with length 1`; the same test passes on amd64.
+- Fix: compare without narrowing, `uint64(idx) < uint64(len(os.nums))`.
+- Verdict: does not block the tag by itself (32-bit only, a crash and not
+  memory corruption), but it is a one-line fix to a parser crash on hostile
+  input and 386 is a target the project vets and tests: fix it before the
+  tag, in its own small branch with the 386 regression test. If it cannot
+  land, list it in the release notes as a known issue for 32-bit builds.
+
+## Addendum 5 (2026-12-09, about 11:00 AM CT): webauthn and S1 confirmed on main
+
+Checked on radlib-go main at 25620e9. `git branch -r --merged origin/main`
+lists `fix/webauthn-fail-open` and `fix/pdf-objstm-offset`.
+
+- **auth/webauthn: fixed.** `webauthn.go:327` rejects a zero
+  `Session.Expires` with `ErrSessionExpired`; `:315` and `:584` refuse a nil
+  session; `VerifyAssertion` calls `checkAllowed` (`:677`), which never
+  matches a zero-length ID against a non-empty list (`:639`). The break is
+  in `api-breaks.txt`. Regression tests on main: `TestZeroExpiresRejected`,
+  `TestVerifyAssertionAllowList`, `TestFinishLoginNilSession`,
+  `TestAllowListEmptyID`. W1 and W2 (Addendum 1) remain, accepted as known
+  issues.
+- **S1 (doc/pdf decode-budget refund): fixed.** `reader.go:807`, `:840` and
+  `:889` carry the three guards. My S1 test passes on main: `decoded after
+  one entry=205114, after two=205114 (stream is 204855 bytes)`.
+- `go test -count=1 -race ./auth/webauthn/ ./doc/pdf/` ok;
+  `GOARCH=386 go test -count=1` on both ok (linux, this container).
+
+### Where the verdict stands
+
+**Still block**, on one item: `fix/pkcs12-no-mac` is not on main (the lead
+reports a change to its defaults and PBMAC1 handling is in progress; I will
+read the new head before confirming). After it lands the verdict is **tag
+with known issues**:
+
+| Item | State |
+|---|---|
+| S5 doc/pdf index panic on 32-bit | Fix in progress on `fix/pdf-objstm-idx-386`; wanted before the tag, otherwise a release note |
+| S2 app/build redirects to http | Fix branch `fix/build-redirect-http`; not read yet |
+| S3 radui-go unpinned AppImage runtime, S4 web/origin reason byte | Release notes |
+| W1, W2 webauthn | Accepted known issues (DECISIONS.md) |
+| E1, E2 archive/extract | Open; release notes unless fixed |
+| text/regex `BacktrackLimit` 0, media/matroska | Open; release notes unless fixed |
+
+## Addendum 6 (2026-12-09, about 11:05 AM CT): S5 fix read ahead of merge
+
+`fix/pdf-objstm-idx-386` at e85b863 (in review, not on main): closes S5.
+`doc/pdf/reader.go:714` now compares `idx < uint32(len(os.nums))`, and the
+same narrowing in `doc/pdf/cmap.go` (`int(off) < len(r.list)`) is fixed the
+same way. `GOARCH=386 go test -count=1 ./doc/pdf/` ok on the branch. A
+search of `doc/pdf` for other `int(idx)` or `[idx]` uses found only the
+guarded ones. To be confirmed on main.
+
+## Addendum 7 (2026-12-09, about 11:10 AM CT): S5 confirmed on main
+
+Checked on radlib-go main at 82634aa; e85b863 is an ancestor of main.
+**S5: fixed.** `doc/pdf/reader.go:714` reads
+`idx < uint32(len(os.nums))`, `doc/pdf/cmap.go:128` reads
+`off < uint32(len(r.list))`, and the 386 regression test is in
+`doc/pdf/budget_test.go`. `GOARCH=386 go test -count=1 ./doc/pdf/` ok;
+`go test -count=1 -race ./doc/pdf/` ok.
+
+The verdict is unchanged: block on `fix/pkcs12-no-mac` only.
+
+## Addendum 8 (2026-12-09, about 11:15 AM CT): M1, doc/markdown footnote recursion (blocks the tag)
+
+### M1 (High): a self-referencing footnote kills the process
+
+Found by the reviewer; reproduced by me on main 82634aa. Older than the
+range (the file is unchanged since v0.4.0), so it was outside my first pass.
+
+- Where: `doc/markdown/autolink.go:236-239`, `collectFootnotes`. A
+  definition is marked as seen (`counts[def]++`) only after `visit(def)`
+  returns, so a definition that references itself (or two that reference
+  each other) recurses without end.
+- Impact: `fatal error: stack overflow`, which no `recover` can catch: the
+  whole program dies. Twenty bytes of untrusted Markdown are enough, on
+  every platform, with the default options (`ToHTML(src, nil)`), and
+  `SafeHTML` does not help.
+- Evidence (package `markdown`, main 82634aa): `ToHTML([]byte("[^1]: a
+  [^1]\n\n[^1]\n"), nil)` ends with `runtime: goroutine stack exceeds
+  1000000000-byte limit` / `fatal error: stack overflow`.
+- Fix: mark the definition as visited before descending (for example a
+  `seen` set, or assign `def.Index` and test that), with this input and a
+  two-footnote cycle as regression tests.
+- Verdict: **blocks the tag.** It is not a regression, but it is an
+  unrecoverable crash from untrusted input in a package whose docs offer a
+  mode for untrusted input, and the fix is one line.
+
+### Where the verdict stands
+
+Block on two items: `fix/pkcs12-no-mac` on main, and the M1 fix on main.
+
+## Addendum 9 (2026-12-09, about 11:20 AM CT): matroska notes from the reviewer
+
+From the reviewer's report on `fix/matroska-content-encoding` at f39ffd3;
+not read or reproduced by me. None of these blocks the tag.
+
+- Nested zlib steps and the CodecPrivate heap bound are reported fixed.
+- The CodecPrivate budget charges nothing for a track that fails (about
+  3.6 s per MB of hostile Tracks in `NewReader`): must be fixed on that
+  branch before it merges, since the branch introduces the budget.
+- Older, on main (`media/matroska/reader.go:745`): the header-stripping
+  prefix has no cap and every block copies it, quadratic at about 0.95 s
+  per MB. Low to Medium (CPU only). A separate branch with a cap is right;
+  64 KiB is generous and fine. Release note if it misses the tag.
+- 64 MiB inflated cap per block (about 3.8 s per MB of file, about 200 MiB
+  peak for a 64 KB block): acceptable for v0.5.0 as a known issue. The
+  remaining gap is that the cap is per block with no total: a later change
+  should add a reader-wide budget for inflated bytes, zero meaning a
+  bounded default.
+
+## Addendum 10 (2026-12-09, about 3:45 PM CT): re-check of merges made without a security review
+
+Brief from the lead (TASKS.md L2). Checked on radlib-go main at 9daef1f,
+linux/amd64, this container. Tag talk is paused, so each item gets its own
+verdict: fixed, or fix requested with a severity. F2 to F4 are the findings
+of the earlier pass in `sec/pre-v040-pass.md` (branch `sec/pre-v040-pass`).
+
+### Result per item
+
+| Item | Merge | Verdict | How checked |
+|---|---|---|---|
+| F2 image/webp `DecodeAll` across frames | c79fa02 | Fixed | Probe: the 1,884-byte file of 40 frames of 4096 x 4096 now fails with `webp: image too large` before any pixel is allocated (0 MiB). Diff read. |
+| F3 web/html quadratic tokenizer | 71a26a7 | Fixed | Probe: the six rows of the earlier report take 1 to 104 ms (were 1 to 36 s); five further shapes (long public identifier, script double escape, entities, table foster parenting, formatting elements) take 6 to 41 ms. |
+| F4 web/html nesting | 71a26a7 | Fixed | Probe: 2,000,000 `<div>` parse, `Render`, `Text` and `Clone` in 0.4 s with no crash. Twenty hostile shapes of 100,000 repeats (formatting, foster parenting, tables, select, svg, math, templates, frameset, misnesting) all stay at depth 513 or less; `ParseFragment` too. A negative `MaxDepth` removes the limit, as documented. |
+| web/css cascade and selector changes | 71a26a7 | No issue seen | Diff read only: substitution memo is bounded (2^20 values, then reset), copies by `var()` capped. |
+| net/quic, net/doh | a89a663 | No issue seen | Diff read: RESET_STREAM final size held to the flow-control limit, retire queue bounded, DoH response over 65,535 bytes refused. |
+| auth/oidc, crypto/cose, encoding/cbor | b618d6c | No issue seen | Diff read: out-of-range dates refused, RSA exponent and algorithm ranges checked, unhashable map keys refused. |
+| text/regex, text/buffer, text/highlight | bb21fa7 | No issue seen | Diff read: long scans are charged to `BacktrackLimit`, `Apply` bounds check no longer overflows. The zero `BacktrackLimit` default is still unbounded on main (`fix/regex-default-limit` is not merged). |
+| compress/zstd, archive/squashfs | b960e2e | No issue seen | Diff read: non-positive offsets and repeat codes refused on 32-bit, writer name and link limits. |
+| intl | 808b5a0 | No issue seen | Diff read: locale paths linear, number parsing stricter. |
+| M1 doc/markdown footnote cycle | 3107568 | Fixed | Probe: the self-reference and a two-footnote cycle finish at once; a chain of 2,000,000 footnotes (50 MB) finishes without a crash. |
+| media/matroska ContentEncodings | 4f8f816 | Fixed for the items below; one fix requested (K1) | Diff read; K1 measured. |
+
+For the "diff read" rows I ran no tests: the full test and race runs are
+QA's task L1.
+
+### media/matroska, the Addendum 9 items on main
+
+- Nested zlib: refused (more than one zlib step per scope is
+  `ErrUnsupported`), and at most 8 ContentEncoding elements. Fixed.
+- CodecPrivate budget: 64 MiB shared by all tracks, and a failing track is
+  charged for the bytes it inflated or stored. Fixed.
+- A repeated or malformed ContentEncodings element fails the track and its
+  CodecPrivate is dropped, so stored bytes are not handed out. Fixed.
+- Inflated frames per block: 64 MiB, as asked in Addendum 2. Accepted.
+
+### K1 (Medium): header-stripping prefix has no cap; empty laced frames multiply it
+
+- Where: `media/matroska/encoding.go`, `compile` and `decodeContent` (the
+  prefix is `ContentCompSettings`, any length), applied to every laced
+  frame in `media/matroska/reader.go` `block`.
+- What happens: a block may hold 256 laced frames of zero bytes, and each
+  gets a copy of the prefix. The 64 MiB per-block limit is the only bound.
+- Evidence (probe, package `matroska`, with the helpers in
+  `encoding_test.go`): prefix of 240 KiB, each block 256 bytes of Xiph
+  lacing. A 259,015-byte file with 50 blocks yields 12,800 packets, 3,000
+  MiB, in 0.7 s; 298,466 bytes with 200 blocks yields 12,000 MiB in 3.1 s.
+  So each further 263 bytes of file cost 60 MiB of copying: about 60 s of
+  CPU and 230 GiB of packet data per MB of file. Memory stays bounded
+  (packets are handed out one at a time).
+- The reviewer reported the uncapped prefix before the merge; the cost
+  with laced frames is new information.
+- Fix requested: cap the header-stripping prefix. Real prefixes are a few
+  bytes; 256 bytes (then `ErrFormat` or `ErrUnsupported` for the track)
+  brings the gain down to about 250 times. A 64 KiB cap still leaves 16 MiB
+  per 263-byte block, so it is too generous.
+
+## Addendum 11 (2026-12-09, about 3:50 PM CT): pkcs12 confirmed on main
+
+Checked on radlib-go main at 14da458; merge 92a319d is an ancestor.
+**crypto/pkcs12 (no MAC accepted): fixed.**
+
+- `crypto/pkcs12/pkcs12.go:321`: a file with no MacData is refused with
+  `ErrNoMAC` unless `DecodeOptions.AllowNoMAC` is set. Probe: `Decode` on
+  `testdata/nomac.p12` with four passwords, and `DecodeChainWith` with zero
+  options, all return `pkcs12: no MAC in data`.
+- Since the head I read earlier (71e3909): the total key-derivation budget
+  default is 2,000,000 iterations (was 20,000,000), and an unknown MAC
+  algorithm, PBMAC1 included, fails with the new `ErrUnsupported` (fail
+  closed). No objection.
+- `api-breaks.txt` has the pkcs12 lines. `go test -count=1 -race
+  ./crypto/pkcs12/` ok; `GOARCH=386 go test -count=1` ok.
+
+### State of the items that blocked the tag
+
+Both blockers are now on main and confirmed: the webauthn and pkcs12
+fail-open fixes (Addenda 5 and 11), and M1, the markdown footnote crash
+(Addendum 10). Nothing I have checked blocks a tag any more. Open, as
+known issues or requested fixes: K1 matroska prefix cap (fix in progress),
+text/regex zero `BacktrackLimit` default (fix in review), S2, S3, S4, W1,
+W2, E1, E2. Tag work itself is paused by Josh.
+
+## Addendum 12 (2026-12-09, about 3:55 PM CT): K1 confirmed on main
+
+Checked on radlib-go main at bb3884c; merge 50529c3 is an ancestor.
+**K1 (matroska header-stripping prefix): fixed.** A prefix over 256 bytes
+fails the track with `ErrTooLarge`. My probe from Addendum 10: with a 240
+KiB or a 257-byte prefix every block is a track error and no packet is
+produced; with a 256-byte prefix a 52,956-byte file yields 12,800 KiB in
+14 ms (about 240 times the file, as expected). `go test -count=1 -race
+./media/matroska/` ok; `GOARCH=386 go test -count=1` ok.
+
+Still open in this package: a strip prefix feeding a zlib step (reported by
+the lead, fix branch `fix/mkv-strip-zlib` pending); not examined by me yet.
+
+## Addendum 13 (2026-12-09, about 4:10 PM CT): F2 to F4 measured for heap and time
+
+The outgoing auditor's hand-off (section 4, item 1) asks for live heap and
+time, the tokenizer at 1x and 4x input, and deep nesting through Parse,
+Render, Text, Clone and selector queries. Addendum 10 had time for all
+three but heap for F2 only, no 1x/4x rows and no selector queries; this
+redoes it. radlib-go main at bb3884c, linux/amd64, 16 GiB container, each
+probe in its own process. Heap is `runtime.MemStats.HeapAlloc` over the
+value before the call: peak sampled every 2 ms during the call, live after
+a forced collection with the result still held. Live figures under about
+1 MiB are noise.
+
+**Verdicts are unchanged: F2, F3 and F4 are fixed.** One low-severity note
+(F4a) on a raised `MaxDepth`.
+
+### F2 image/webp `DecodeAll` (frames of 4096 x 4096, one colour, 47 bytes each)
+
+| Frames | File | MaxPixels | Result | Live heap | Allocated | Time |
+|---|---|---|---|---|---|---|
+| 40 | 1,884 B | default (2^28) | `webp: image too large` | 0 | 0 | 0 s |
+| 17 | 826 B | default | `webp: image too large` | 0 | 0 | 0 s |
+| 16 | 780 B | default | accepted | 1,024 MiB | 2,048 MiB | 5.1 s |
+| 4 | 228 B | default | accepted | 256 MiB | 512 MiB | 1.2 s |
+| 2 | 136 B | 2^24 | `webp: image too large` | 0 | 0 | 0 s |
+| 1 | 90 B | 2^24 | accepted | 64 MiB | 128 MiB | 0.3 s |
+
+The total is now bounded by `MaxPixels` and refused before any pixel is
+allocated. What is left is F5 of the earlier pass (the 2^28 default): a
+780-byte file may still hold 1 GiB and allocate 2 GiB. Callers with
+untrusted input should set `MaxPixels`.
+
+### F3 web/html tokenizer, `Parser.ParseString` at 1x, 4x and 16x
+
+| Input | 1x | 4x | 16x | Peak heap at 16x |
+|---|---|---|---|---|
+| `<!--` then `<!-` repeated | 88 KB, 1.7 ms | 351 KB, 5.3 ms | 1.4 MB, 27 ms | 5 MiB |
+| `<!--` then `- ` repeated | 59 KB, 1.2 ms | 234 KB, 3.0 ms | 936 KB, 12 ms | 3 MiB |
+| `<?` then `a?` repeated | 59 KB, 1.3 ms | 234 KB, 3.4 ms | 936 KB, 16 ms | 3 MiB |
+| `<!DOCTYPE ` then `a` repeated | 29 KB, 1.1 ms | 117 KB, 2.1 ms | 468 KB, 8 ms | 2 MiB |
+| one tag, distinct attributes | 259 KB, 19 ms | 1.1 MB, 126 ms | 4.7 MB, 514 ms | 154 MiB (32 MiB live) |
+| `<a><div>` repeated | 160 KB, 10 ms | 640 KB, 40 ms | 2.6 MB, 152 ms | 4 MiB |
+
+Growth per 4x of input is between 2x and 6.6x, against 12x to 23x before
+the fix: linear, with the first step also paying start-up cost. The
+attribute row peaks at about 33 times the input (a map plus the attribute
+slice for 480,000 attributes); bounded by input size.
+
+### F4 web/html nesting: 2,000,000 `<div>` (10 MB), default `MaxDepth` 512
+
+| Call | Time | Peak heap |
+|---|---|---|
+| `ParseString` | 0.49 s | 10 MiB |
+| `Parse` (reader) | 0.64 s | 38 MiB |
+| `Render` | 0.8 ms | under 1 MiB |
+| `Text`, `Descendants` | under 0.1 ms | 0 |
+| `Clone(true)` | 0.1 ms | under 1 MiB |
+| `selector.QueryAll`, six selectors (descendant, child, `:has`, `:not`, sibling, `:nth-last-child`) | 0.3 to 4.4 ms | under 1 MiB |
+
+Tags past depth 512 are dropped, so the tree has 512 elements and every
+walker is trivial. A page that is both wide and deep (200 chains of 500
+nested `<div>`, 1.1 MB, 100,000 elements): `div div` 11 ms,
+`div:has(div div)` 105 ms, `div:not(:has(span)) div` 606 ms, peak 4 MiB;
+four times the 50-chain times, so linear in the number of chains.
+
+### F4a (Low): `:has()` is roughly cubic in depth once `MaxDepth` is raised
+
+With `Parser.MaxDepth = 100000` and 200,000 `<div>` (1 MB):
+parse 95 ms (34 MiB peak, 18 MiB live), `Render` 118 ms, `QueryAll("div
+div")` 14 ms, but `QueryAll("div:has(div div)")` takes 58 s (9 MiB peak).
+Not reachable at the default depth. The doc comment on `MaxDepth` already
+says a raised or removed limit is for trusted input only; it should also
+name selector cost, not just stack depth. No code fix requested.
+
+## Record note (2026-12-09, about 4:20 PM CT)
+
+This file was written on branch `sec/v050-audit` as `sec/v050-audit.md`
+(last commit 9827ef9) and is kept here as a record; paths and branch names
+above are as they were when each part was written. The companion record of
+the earlier pass, by the other team's auditor, is
+[sec-pre-v040-pass.md](sec-pre-v040-pass.md) (from branch
+`sec/pre-v040-pass`, commit e602c51, unchanged).
+
+State at radlib-go main cf8ab36: fixed and confirmed on main are the
+webauthn and pkcs12 fail-open defaults, archive/extract zero limits, S1,
+S5, M1, K1, and F2 to F4 of the earlier pass. Also fixed on main, from the
+earlier pass:
+
+- F1 (archive/sevenzip header bomb): merge 5a7e70f of
+  `fix/sevenzip-header-limits` and 8e34a0a, recorded in DECISIONS.md with
+  the other auditor's pass on that commit. Both commits are ancestors of
+  main and `go test ./archive/sevenzip/` passes, `TestHeaderBombs`
+  included. I did not re-run the original 2.5 KB probe: its file is one of
+  the two lost files below.
+- F6 (auth/jwt `Required` accepted a null claim): 1efab84, an ancestor of
+  main. A `null` member now counts as missing; I read the change, and
+  `TestRequiredNull` passes.
+
+Open: S2, S3, S4, W1, W2, E1, E2, F4a, the text/regex zero
+`BacktrackLimit` default, the matroska strip-then-zlib case, and F5 of the
+earlier pass (2^28-pixel image defaults).
+
+Two files the other team's auditor kept outside the repository, the
+archive/sevenzip probe files and a DWG provenance note, are on no branch
+of radlib-go or radui-go that I searched (every branch except `feat/dwg`,
+which this role does not open) and are not in this record.

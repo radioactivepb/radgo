@@ -1,0 +1,162 @@
+package dwg
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/cad/drawing"
+)
+
+// The test reader's primitives applied to bytes the writer did not
+// produce: the R14 LINE example of ODA spec §20.4.21.1 p. 120, decoded
+// with the R13-R14 entity layout (§20.4.1, §20.4.21).
+func TestReaderOnSpecLineExample(t *testing.T) {
+	b := mustHex("350044C07322E808000113006BB595B2D92408048893FDFD9A00FA0453E6F4DBB6B6902012024FF7F66803E8154E081182887A889A0306")
+	size, k, err := readMS(b)
+	if err != nil || int(size) != len(b)-2 || k != 2 { // the dump excludes the CRC
+		t.Fatalf("MS %d %d %v", size, k, err)
+	}
+	r := &bitReader{b: b[2:]}
+	if typ := r.bs(); typ != typeLine {
+		t.Fatalf("type %#x", typ)
+	}
+	if h := r.handle(); h != (href{0, 0xCC}) {
+		t.Fatalf("handle %+v", h)
+	}
+	if eed := r.bs(); eed != 0 {
+		t.Fatalf("eed %d", eed)
+	}
+	if r.bit() {
+		t.Fatal("graphic")
+	}
+	end := int(r.rl()) // R13-R14: RL after the graphic flag
+	if mode := r.bb(); mode > 2 {
+		t.Fatalf("mode %d", mode)
+	}
+	r.bl()  // reactors
+	r.bit() // is-bylayer-linetype
+	r.bit() // nolinks
+	if c := r.bs(); c < 0 || c > 256 {
+		t.Fatalf("colour %d", c)
+	}
+	r.bd()
+	r.bs()
+	p := []float64{r.bd(), r.bd(), r.bd(), r.bd(), r.bd(), r.bd()}
+	r.bd() // thickness (R14: BD)
+	ext := r.bd3r()
+	if r.err != nil || r.p != end {
+		t.Fatalf("end at %d, RL %d, err %v", r.p, end, r.err)
+	}
+	if math.Abs(p[0]-8.3937277) > 1e-6 || math.Abs(p[3]-8.2137277) > 1e-6 || p[1] != p[4] && math.Abs(p[1]-p[4]) > 1e-12 || ext != [3]float64{0, 0, 1} {
+		t.Fatalf("points %v ext %v", p, ext)
+	}
+	if crc8(0xC0C1, b) != 0xFEFA { // printed after the dump as FA FE
+		t.Fatal("crc")
+	}
+}
+
+// Names that are stored alike after escaping share one table record
+// (two records with one name are invalid, ODA spec §20 p. 100).
+func TestNameCollisionAfterEscaping(t *testing.T) {
+	d := &drawing.Drawing{Entities: []drawing.Entity{
+		&drawing.Line{Style: drawing.Style{Layer: "Ω"}, P2: drawing.Point{X: 1}},
+		&drawing.Line{Style: drawing.Style{Layer: `\u+03a9`}, P2: drawing.Point{X: 1}},
+	}}
+	d.EnsureLayer(`\U+03A9`, drawing.Color{R: 255})
+	got, _ := roundTrip(t, d)
+	if len(got.Layers) != 2 {
+		t.Fatalf("layers %+v", got.Layers)
+	}
+}
+
+func TestFullTurnArcIsCircle(t *testing.T) {
+	d := &drawing.Drawing{Entities: []drawing.Entity{
+		&drawing.Arc{Center: drawing.Point{X: 1}, Radius: 2, StartAngle: 0, EndAngle: 360},
+		&drawing.Arc{Center: drawing.Point{X: 1}, Radius: 2, StartAngle: 10, EndAngle: 10},
+	}}
+	got, _ := roundTrip(t, d)
+	if c, ok := got.Entities[0].(*drawing.Circle); !ok || c.Radius != 2 {
+		t.Fatalf("entity 0 %+v", got.Entities[0])
+	}
+	if _, ok := got.Entities[1].(*drawing.Arc); !ok {
+		t.Fatalf("entity 1 %+v", got.Entities[1])
+	}
+}
+
+func TestWriteFileMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permissions")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "m.dwg")
+	if err := WriteFile(path, sample(), nil); err != nil {
+		t.Fatal(err)
+	}
+	ref := filepath.Join(dir, "ref")
+	f, err := os.Create(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	a, _ := os.Stat(path)
+	b, _ := os.Stat(ref)
+	if a.Mode().Perm() != b.Mode().Perm() {
+		t.Fatalf("new file mode %v, os.Create gives %v", a.Mode().Perm(), b.Mode().Perm())
+	}
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFile(path, sample(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o640 {
+		t.Fatalf("replaced file mode %v", fi.Mode().Perm())
+	}
+}
+
+// The internal switches used by the calibration files keep the file
+// readable, and noHatch cuts HATCH.
+func TestLayoutSwitches(t *testing.T) {
+	lay := defaultLayout
+	lay.secondHeader = true
+	lay.layerUnknownHandle = true
+	lay.layerOnBits = 0
+	lay.imageSize = -1
+	b, err := build(sample(), lay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := readDWG(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.toDrawing(); err == nil {
+		// layerUnknownHandle adds a handle the reader does not
+		// expect; the strict reader must notice.
+		t.Fatal("reader accepted an extra layer handle")
+	}
+	i := bytes.Index(b, sentSecondStart[:])
+	if i < 0 {
+		t.Fatal("no second header")
+	}
+	size := int(binary.LittleEndian.Uint32(b[i+16:]))
+	body := b[i+16 : i+20+size-2]
+	if crc8(0xC0C1, body) != binary.LittleEndian.Uint16(b[i+20+size-2:]) || !bytes.Equal(b[i+20+size:i+36+size], sentSecondEnd[:]) {
+		t.Fatal("second header framing")
+	}
+	if int(binary.LittleEndian.Uint32(b[i+20:])) != i {
+		t.Fatal("second header location")
+	}
+
+	lay = defaultLayout
+	lay.noHatch = true
+	if _, err := build(sample(), lay); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("noHatch: %v", err)
+	}
+}

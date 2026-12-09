@@ -1,0 +1,271 @@
+package dwg
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/cad/drawing"
+)
+
+// Version is a DWG file version, named by the six-byte version ID at the
+// start of the file (ODA spec §3.2.1 p. 19).
+type Version string
+
+// File versions that [Write] can produce.
+const (
+	R2000 Version = "AC1015"
+)
+
+// DefaultVersion is the version [Write] produces when Options.Version is
+// empty.
+const DefaultVersion = R2000
+
+// Errors returned by this package.
+var (
+	// ErrUnsupported is returned, wrapped with details, for a version or
+	// entity type this package cannot write.
+	ErrUnsupported = errors.New("dwg: unsupported")
+	// ErrInvalid is returned, wrapped with details, for a drawing that
+	// cannot be stored, such as one with a NaN or infinite number, a
+	// string too long for the format or too many objects.
+	ErrInvalid = errors.New("dwg: invalid drawing")
+)
+
+// ParseVersion returns the version named by a release name such as
+// "R2000" or "2000", or by a version ID such as "AC1015". Case and
+// surrounding space are ignored. Other names return an error wrapping
+// ErrUnsupported.
+func ParseVersion(name string) (Version, error) {
+	switch strings.ToUpper(strings.TrimSpace(name)) {
+	case "R2000", "2000", "AC1015":
+		return R2000, nil
+	}
+	return "", fmt.Errorf("%w: version %q", ErrUnsupported, name)
+}
+
+// Options are options for [Write]. The zero value and nil are the
+// defaults.
+type Options struct {
+	// Version is the file version. Empty means DefaultVersion.
+	Version Version
+}
+
+// WriteFile writes d to the file at path, as [Write] does. It writes to a
+// temporary file in the same directory and renames it over path only
+// when the whole file was written, so a failure never leaves a partial
+// file at path. A new file gets mode 0666 less the umask, as os.Create
+// gives; a replaced file keeps its mode.
+func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
+	b, err := encode(d, opt)
+	if err != nil {
+		return err
+	}
+	mode := os.FileMode(0o666)
+	existing := false
+	if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
+		mode, existing = fi.Mode().Perm(), true
+	}
+	var f *os.File
+	var tmp string
+	var rnd [8]byte
+	for i := 0; ; i++ {
+		if _, err := rand.Read(rnd[:]); err != nil {
+			return err
+		}
+		tmp = filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+hex.EncodeToString(rnd[:])+".tmp")
+		f, err = os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrExist) || i >= 9 {
+			return err
+		}
+	}
+	defer func() {
+		if err != nil {
+			f.Close()
+			os.Remove(tmp)
+		}
+	}()
+	if _, err = f.Write(b); err != nil {
+		return err
+	}
+	if existing {
+		// The umask does not apply to an explicit chmod, so the
+		// replaced file's mode is kept exactly.
+		if err = f.Chmod(mode); err != nil {
+			return err
+		}
+	}
+	if err = f.Sync(); err != nil {
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// Write writes d to out as a DWG file. The file holds the drawing's
+// entities in model space and the layer, linetype and text style tables
+// they use, along with the objects every drawing needs (block records
+// for model and paper space, layouts, the standard dimension and
+// multiline styles, the root dictionaries).
+//
+// Write does not modify d. It builds the whole file in memory and writes
+// it to out in one call, so nothing is written when it returns an
+// encoding error.
+//
+// Strings are stored as ASCII bytes (R2000 has no Unicode strings):
+// other characters are written as the \U+XXXX escapes DXF readers use,
+// and control characters as spaces. Table names (layers, linetypes,
+// text styles) are matched case-insensitively after this escaping.
+//
+// A polyline's Style.LineWidth is stored as its constant width. An arc
+// whose sweep is a whole turn (start and end angles equal modulo 360 but
+// not equal) is stored as a circle.
+//
+// It returns an error wrapping ErrUnsupported for an unknown version or
+// an Entity type not defined in cad/drawing, ErrInvalid for a drawing it
+// cannot store (a non-finite number, a string or list too long for the
+// format, a degenerate entity), or the error from out.
+//
+// Write and WriteFile are safe for concurrent use with different
+// arguments.
+func Write(out io.Writer, d *drawing.Drawing, opt *Options) error {
+	b, err := encode(d, opt)
+	if err != nil {
+		return err
+	}
+	_, err = out.Write(b)
+	return err
+}
+
+// encode checks the options and the drawing and builds the file.
+func encode(d *drawing.Drawing, opt *Options) ([]byte, error) {
+	ver := DefaultVersion
+	if opt != nil && opt.Version != "" {
+		ver = opt.Version
+	}
+	if _, err := ParseVersion(string(ver)); err != nil {
+		return nil, err
+	}
+	if d == nil {
+		return nil, fmt.Errorf("%w: nil drawing", ErrInvalid)
+	}
+	if err := check(d); err != nil {
+		return nil, err
+	}
+	return build(d, defaultLayout)
+}
+
+func finite(f ...float64) bool {
+	for _, x := range f {
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return false
+		}
+	}
+	return true
+}
+
+func finitePts(ps ...drawing.Point) bool {
+	for _, p := range ps {
+		if !finite(p.X, p.Y) {
+			return false
+		}
+	}
+	return true
+}
+
+// Limits of the format: counts stored as BS must fit an int16, and BL
+// counts an int32. maxEntities keeps the handle space and the object map
+// within reason.
+const (
+	maxString   = math.MaxInt16
+	maxList     = math.MaxInt32 / 64
+	maxEntities = 1 << 24
+)
+
+// check rejects drawings this package cannot store.
+func check(d *drawing.Drawing) error {
+	inv := func(format string, a ...any) error {
+		return fmt.Errorf("%w: "+format, append([]any{ErrInvalid}, a...)...)
+	}
+	if !finitePts(d.Min, d.Max) {
+		return inv("non-finite extents")
+	}
+	if len(d.Entities) > maxEntities {
+		return inv("%d entities, more than %d", len(d.Entities), maxEntities)
+	}
+	for _, lt := range d.Linetypes {
+		if !finite(lt.Pattern...) {
+			return inv("linetype %q: non-finite pattern", lt.Name)
+		}
+		if len(lt.Pattern) > 255 {
+			return inv("linetype %q: %d dashes, more than 255", lt.Name, len(lt.Pattern))
+		}
+	}
+	for i, e := range d.Entities {
+		if e == nil {
+			return inv("entity %d is nil", i)
+		}
+		st := e.EntityStyle()
+		if !finite(st.LineWidth) {
+			return inv("entity %d: non-finite line width", i)
+		}
+		bad := false
+		switch e := e.(type) {
+		case *drawing.Line:
+			bad = !finitePts(e.P1, e.P2)
+		case *drawing.Circle:
+			bad = !finitePts(e.Center) || !finite(e.Radius)
+		case *drawing.Arc:
+			bad = !finitePts(e.Center) || !finite(e.Radius, e.StartAngle, e.EndAngle)
+		case *drawing.Ellipse:
+			bad = !finitePts(e.Center, e.MajorAxis) || !finite(e.Ratio, e.StartParam, e.EndParam)
+		case *drawing.Polyline:
+			if len(e.Vertices) > maxList {
+				return inv("entity %d: too many vertices", i)
+			}
+			for _, v := range e.Vertices {
+				bad = bad || !finitePts(v.P) || !finite(v.Bulge)
+			}
+		case *drawing.Spline:
+			if len(e.ControlPoints) > maxList || len(e.Knots) > maxList {
+				return inv("entity %d: too many spline points", i)
+			}
+			bad = !finitePts(e.ControlPoints...) || !finite(e.Knots...)
+			if !bad && (e.Degree < 1 || len(e.ControlPoints) < e.Degree+1 || len(e.Knots) != len(e.ControlPoints)+e.Degree+1) {
+				return inv("entity %d: spline needs degree >= 1, degree+1 control points and len(points)+degree+1 knots", i)
+			}
+		case *drawing.Text:
+			bad = !finitePts(e.Insert, e.Align) || !finite(e.Height, e.Rotation, e.WidthScale, e.Oblique)
+		case *drawing.Hatch:
+			if len(e.Loops) > maxList {
+				return inv("entity %d: too many hatch loops", i)
+			}
+			for _, l := range e.Loops {
+				if len(l) > maxList {
+					return inv("entity %d: too many hatch vertices", i)
+				}
+				for _, v := range l {
+					bad = bad || !finitePts(v.P) || !finite(v.Bulge)
+				}
+			}
+		default:
+			return fmt.Errorf("%w: entity %d of type %T", ErrUnsupported, i, e)
+		}
+		if bad {
+			return inv("entity %d (%T): non-finite number", i, e)
+		}
+	}
+	return nil
+}

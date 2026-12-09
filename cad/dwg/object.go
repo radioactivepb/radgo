@@ -1,0 +1,209 @@
+package dwg
+
+// Handle reference codes (ODA spec §2.13 p. 14).
+const (
+	softOwner   = 2
+	hardOwner   = 3
+	softPointer = 4
+	hardPointer = 5
+)
+
+// Object type codes with fixed values (ODA spec §20.3 pp. 104-105).
+const (
+	typeText         = 0x01
+	typeBlock        = 0x04
+	typeEndblk       = 0x05
+	typeSeqend       = 0x06
+	typeVertex2D     = 0x0A
+	typePolyline2D   = 0x0F
+	typeArc          = 0x11
+	typeCircle       = 0x12
+	typeLine         = 0x13
+	typeEllipse      = 0x23
+	typeSpline       = 0x24
+	typeDictionary   = 0x2A
+	typeBlockControl = 0x30
+	typeBlockHeader  = 0x31
+	typeLayerControl = 0x32
+	typeLayer        = 0x33
+	typeStyleControl = 0x34
+	typeStyle        = 0x35
+	typeLtypeControl = 0x38
+	typeLtype        = 0x39
+	typeViewControl  = 0x3C
+	typeUCSControl   = 0x3E
+	typeVportControl = 0x40
+	typeVport        = 0x41
+	typeAppidControl = 0x42
+	typeAppid        = 0x43
+	typeDimstyleCtl  = 0x44
+	typeDimstyle     = 0x45
+	typeVpEntCtl     = 0x46
+	typeMlinestyle   = 0x49
+)
+
+// object assembles one object in the R2000 layout (ODA spec §20.1
+// pp. 100-101 for objects, §20.2 pp. 101-103 and §20.4.1-2 pp. 106-108
+// for entities): a main bit stream holding the type, the size in bits
+// of that stream, the handle, extended data and the object's fields,
+// then a separate handle stream.
+type object struct {
+	handle uint64
+	main   bitWriter
+	hs     bitWriter // handle stream
+	rlPos  int       // bit position of the RL "size in bits" field
+}
+
+// start begins an object of the given type: BS type, RL size in bits
+// (patched by finish), H handle (code 0), then the extended data,
+// which this package writes only for text styles (eed may be nil).
+func newObject(typ int, handle uint64, eed []eedApp) *object {
+	o := &object{handle: handle}
+	o.main.bs(int16(typ))
+	o.rlPos = o.main.pos()
+	o.main.rl(0)
+	o.main.handle(0, handle)
+	writeEED(&o.main, eed)
+	return o
+}
+
+// newPlainObject starts a non-entity object (§20.1): after the common
+// header comes BL numreactors (0 here: this package attaches no
+// reactors).
+func newPlainObject(typ int, handle uint64, eed []eedApp) *object {
+	o := newObject(typ, handle, eed)
+	o.main.bl(0) // numreactors
+	return o
+}
+
+// ownerAndXdict writes the common handles of a non-entity object: the
+// parent (soft pointer), no reactors, and a null xdictionary (hard
+// owner).
+func (o *object) ownerAndXdict(owner uint64) {
+	o.hs.handle(softPointer, owner)
+	o.hs.handle(hardOwner, 0)
+}
+
+// finish patches the RL size, appends the handle stream, pads to a byte
+// boundary and returns MS size, data and CRC (§20.1 p. 101: "The CRC
+// includes the size bytes").
+func (o *object) finish() []byte {
+	endbit := o.main.pos()
+	// The RL counts bits from the start of the object data (after the
+	// MS size) to the start of the handle stream; checked against the
+	// R14 examples of §20.4, whose RL is at a different position but
+	// has the same meaning.
+	o.main.patch32(o.rlPos, uint32(endbit))
+	for i := 0; i < o.hs.pos(); i++ {
+		o.main.bit(o.hs.buf[i>>3]>>(7-uint(i&7))&1 == 1)
+	}
+	data := o.main.bytes()
+	out := appendMS(make([]byte, 0, len(data)+8), uint32(len(data)))
+	out = append(out, data...)
+	crc := crc8(crcSeedSection, out)
+	return append(out, byte(crc), byte(crc>>8))
+}
+
+// patch32 overwrites the 32 bits at bit position pos with v as a raw
+// little-endian long.
+func (w *bitWriter) patch32(pos int, v uint32) {
+	for k := 0; k < 32; k++ {
+		bitIdx := pos + k
+		byteNo, bitNo := k/8, 7-k%8
+		set := (v>>(8*uint(byteNo)))>>uint(bitNo)&1 == 1
+		mask := byte(0x80) >> uint(bitIdx&7)
+		if set {
+			w.buf[bitIdx>>3] |= mask
+		} else {
+			w.buf[bitIdx>>3] &^= mask
+		}
+	}
+}
+
+// Entity modes (§20.2 p. 103, the FE bits).
+const (
+	entOwned  = 0 // owner handle present
+	entPspace = 1 // paper space, no owner handle
+	entMspace = 2 // model space, no owner handle
+)
+
+// entityCommon holds what §20.4.1 calls Common Entity Data.
+type entityCommon struct {
+	mode      int
+	owner     uint64 // when mode is entOwned
+	prev      uint64 // previous entity in the owner's list, or 0
+	next      uint64 // next entity, or 0
+	color     int16  // ACI, 0 = BYBLOCK, 256 = BYLAYER
+	layer     uint64
+	ltype     uint64 // 0 = BYLAYER
+	ltypeCode int    // linetype flags: 0 bylayer, 1 byblock, 2 continuous, 3 handle
+	lweight   byte   // entity lineweight code (see lineweight.go)
+}
+
+// newEntity starts an entity (§20.4.1): the common header, no graphic,
+// then entmode, numreactors, nolinks, colour, linetype scale, linetype
+// and plot style flags, invisibility and lineweight; and the common
+// handles (§20.4.2) in the handle stream.
+func newEntity(typ int, handle uint64, c *entityCommon) *object {
+	o := newObject(typ, handle, nil)
+	m := &o.main
+	m.bit(false) // no graphic image
+	m.bb(c.mode)
+	m.bl(0) // numreactors
+	// Nolinks 0: previous and next handles are always written, as
+	// handle references, so they need not be handle-1 and handle+1.
+	m.bit(false)
+	m.cmc(c.color)
+	m.bd(1) // linetype scale
+	m.bb(c.ltypeCode)
+	m.bb(0) // plot style BYLAYER
+	m.bs(0) // visible
+	m.rc(c.lweight)
+
+	h := &o.hs
+	if c.mode == entOwned {
+		h.handle(softPointer, c.owner)
+	}
+	h.handle(hardOwner, 0) // xdictionary
+	h.handle(softPointer, c.prev)
+	h.handle(softPointer, c.next)
+	h.handle(hardPointer, c.layer)
+	if c.ltypeCode == 3 {
+		h.handle(hardPointer, c.ltype)
+	}
+	return o
+}
+
+// eedApp is one application's extended data (ODA spec §28 p. 261).
+type eedApp struct {
+	app   uint64
+	items []byte // encoded data items
+}
+
+// writeEED writes the extended data list: for each application a BS
+// length of its items, the application handle (code 5) and the items;
+// a zero length ends the list.
+func writeEED(w *bitWriter, apps []eedApp) {
+	for _, a := range apps {
+		w.bs(int16(len(a.items)))
+		w.handle(hardPointer, a.app)
+		w.rawBytes(a.items)
+	}
+	w.bs(0)
+}
+
+// eedString appends a 1000-group string item: code 0, a length byte, a
+// code page short and the bytes (§28 p. 261, R13-R2004 form).
+func eedString(dst []byte, s []byte, codepage uint16) []byte {
+	if len(s) > 255 {
+		s = s[:255]
+	}
+	dst = append(dst, 0, byte(len(s)), byte(codepage), byte(codepage>>8))
+	return append(dst, s...)
+}
+
+// eedLong appends a 1071-group long item: code 71 and 4 bytes,
+// little-endian (§28 p. 261; byte order per §2 p. 6).
+func eedLong(dst []byte, v int32) []byte {
+	return append(dst, 71, byte(v), byte(v>>8), byte(v>>16), byte(v>>24))
+}

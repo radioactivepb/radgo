@@ -196,7 +196,7 @@ Josh wants the structure of everything in use settled now, so that later fixes a
 
 The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
 
-**EXPERIMENTAL, WORK IN PROGRESS (labelled per DECISIONS.md, 2026-12-09 2:46 PM CT):** `web/origin` (new since v0.4.0; the first piece of web/fetch). The label is in its package doc, the README status row and here. The sys packages that have run only against fake services (portal, notify, tray, hotkey, power, netmon, idle, ffi, objc) carry the marker line `Experimental:` in their package docs (merged d8c393e).
+**EXPERIMENTAL, WORK IN PROGRESS (labelled per DECISIONS.md, 2026-12-09 2:46 PM CT):** `web/origin` (new since v0.4.0; the first piece of web/fetch), and `cad/dwg` (clean-room R2000 DWG writer, merged 2026-12-09 on Josh's confirmation that he supplied the ODA spec PDF; lineweight codes and the other open items in cad/dwg/PROVENANCE.md stay unverified until the AutoCAD calibration). The label is in their package docs, the README status rows and here. The sys packages that have run only against fake services (portal, notify, tray, hotkey, power, netmon, idle, ffi, objc) carry the marker line `Experimental:` in their package docs (merged d8c393e).
 
 **Stable/experimental list:** this starts empty. A package is moved to stable when it passes the review, the documentation gate, tests and fuzzing. Used packages are done first.
 
@@ -2086,6 +2086,20 @@ tests it, and Josh checks it on Windows before any tag.
 does not reach a new session. Josh uploads the PDF into the DWG writer
 session (and again into the reviewer session) once it is started.
 
+**Writer status (DWG writer session, 2026-12-08 4:00 PM CST, branch
+feat/dwg).** R2000 writer complete: all v1 entities and tables,
+cad/dwg/PROVENANCE.md with every citation, tests (spec examples, a test
+reader from the spec, a verifier of every object, fuzz, limits). A
+fresh-context reviewer found no field mismatches; its findings are fixed
+(layer on bit follows the R2000 text, WriteFile mode, name collisions
+after escaping, whole-turn arcs, more calibration variants). Waiting on
+Josh's Windows check: `DWG_CALIBRATE=dir go test ./cad/dwg -run
+Calibration` writes ten files and CALIBRATION.txt. The lineweight codes
+and the other "Open items" in PROVENANCE.md are filled in from his
+report; HATCH is cut (`fileLayout.noHatch`) if its class record is
+rejected. Pick-up: read PROVENANCE.md "Open items" and
+cad/dwg/calibration_test.go.
+
 ## Security reviewer notes: websocket and oidc (2026-12-08, branch fix/websocket-oidc)
 
 Round 4 web and auth, two findings fixed (the main-based branch; the
@@ -3465,3 +3479,4 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - crypto/cose: RSA exponents over 2^31-1 are refused; `Sign1.Algorithm` returns 0 for an alg that does not fit an int.
 - encoding/cbor: a map key that cannot be hashed in Go is a `*SyntaxError` (was a panic).
 - net/ssh: the null cipher reads back an empty payload.
+

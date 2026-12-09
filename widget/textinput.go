@@ -710,14 +710,15 @@ func (f *TextField) EditMenu() []*MenuItem { return f.ed.editMenu(f.reveal) }
 func (a *TextArea) EditMenu() []*MenuItem { return a.ed.editMenu(func() { a.sync(true) }) }
 
 // fileURLPath returns the local path a file: URL (RFC 8089) names, or
-// uri unchanged when it is not a file: URL or names no local file. With
+// uri unchanged when it is not a file: URL or names no local file (that
+// includes an empty path, as in file:, file:// and file:C:/x.txt). With
 // windows set, file:///C:/x gives C:\x (dropping the slash before the
 // drive letter, and accepting the old C| form) and file://server/share/x
 // gives the UNC path \\server\share\x; elsewhere a file: URL on another
 // host is kept as the URI.
 func fileURLPath(uri string, windows bool) string {
 	u, err := url.Parse(uri)
-	if err != nil || u.Scheme != "file" {
+	if err != nil || u.Scheme != "file" || u.Path == "" {
 		return uri
 	}
 	local := u.Host == "" || strings.EqualFold(u.Host, "localhost")

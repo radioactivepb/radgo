@@ -76,6 +76,12 @@ func TestFileURLPath(t *testing.T) {
 		{"file://server/share/My%20Notes.txt", true, `\\server\share\My Notes.txt`},
 		{"https://example.com/x", true, "https://example.com/x"},
 		{"https://example.com/x", false, "https://example.com/x"},
+		{"file:C:/x.txt", false, "file:C:/x.txt"},
+		{"file:C:/x.txt", true, "file:C:/x.txt"},
+		{"file:", false, "file:"},
+		{"file:", true, "file:"},
+		{"file://", false, "file://"},
+		{"file://", true, "file://"},
 	} {
 		if got := fileURLPath(c.uri, c.windows); got != c.want {
 			t.Errorf("fileURLPath(%q, %v) = %q, want %q", c.uri, c.windows, got, c.want)

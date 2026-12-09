@@ -106,11 +106,12 @@ const (
 // entry takes about 270 bytes in a solid archive and up to about 1 KB in
 // a non-solid one (its own folder, coders and streams). The reader
 // allows at most 1 KiB of header structures per MaxFiles, shared by all
-// kinds of entry and names included, so the header's memory stays under
-// MaxFiles x 1 KiB plus the header itself (at most MaxHeaderSize). The
-// worst cases measured on linux/amd64 peak at 350 MiB with the defaults
-// and 190 MiB with MaxFiles 65,536 (the archive/extract default), from
-// archives of a few kilobytes.
+// kinds of entry and names included. Reading the header therefore takes
+// at most MaxFiles x 1 KiB plus twice MaxHeaderSize (the unpacked header
+// and, for a packed one, the decoder's buffers): 384 MiB with the
+// defaults and 192 MiB with MaxFiles 65,536 (the archive/extract
+// default), even for a hostile archive of a few kilobytes. The worst
+// cases measured on linux/amd64 peak at 350 MiB and 190 MiB.
 type ReaderOptions struct {
 	// Password decrypts an encrypted header and encrypted files. Empty
 	// means none.

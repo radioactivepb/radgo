@@ -5,10 +5,12 @@ The team that builds radlib-go and radui-go. It runs on the Rad Engineering Team
 ## Above the team
 
 - **Josh**: owner. Approves every tag, in the lead's session.
-- **Lead PM** (session_0128EypZHUZTuPDtxcuxbtZt): coordinates the three teams (Rad Libraries, RadTrace, MentorSoft). Its confirmations count as Josh's yes. Only the lead contacts it, and only for tags, blockers or things that need Josh.
+- **Lead PM** (session_0128EypYhQhMebtVi2q5Zima, since 4:15 PM CT 2026-12-09; was session_0128EypZHUZTuPDtxcuxbtZt). From the 4:20 PM handoff the other team runs with a single RadLib/RadUI project lead that reports to Josh directly. The PM coordinates the three teams (Rad Libraries, RadTrace, MentorSoft). Its confirmations count as Josh's yes. Only the lead contacts it, and only for tags, blockers or things that need Josh.
 - **App teams**: RadTrace PM (session_0128Eypc6aoWcfnc9pxh8wSa) and MentorSoft PM (session_0128EypbEospCgxrnfd4V47g, paused). They report library bugs to the lead; the library team fixes them. The library team does not plan or ship app releases.
 
 ## Roster
+
+This is the halted team's roster (3:45 PM CT). Those sessions are idle; don't wake them (HANDOFF.md). An incoming lead builds its own roster from the skills; HANDOFF.md "Start here" has a suggested one.
 
 | Role | Who | Session | Model | Reports to | Hands off to | Status (2026-12-09 3:45 PM CT) |
 |---|---|---|---|---|---|---|

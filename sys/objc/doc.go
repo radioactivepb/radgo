@@ -44,12 +44,16 @@
 //
 // # Panics
 //
-// Send and its typed variants, and AddArgs, panic on an argument of an
-// unsupported type (the supported ones are ID, SEL, uintptr, int, int32,
-// uint32, int64, uint64, bool, float64, unsafe.Pointer, Point, Size and
-// Rect) and on a failed call. They also panic if they run before Load has
-// succeeded. Sel panics on a name containing NUL. Call
-// Load first and check its error.
+// AddArgs panics on an argument of an unsupported type (the supported
+// ones are ID, SEL, uintptr, int, int32, uint32, int64, uint64, bool,
+// float64, unsafe.Pointer, Point, Size and Rect); it makes no call and
+// does not need Load. Send and its typed variants panic on an unsupported
+// argument and on a failed call. CallFunc panics on an unsupported
+// argument too, although it returns an error for a missing symbol or a
+// failed call. Class, Func, Global, New, String, PoolPush and PoolPop,
+// and the calls built on them, panic if they run before Load has
+// succeeded; so does Send. Sel panics on a name containing NUL. Call Load
+// first and check its error.
 //
 // # Status
 //

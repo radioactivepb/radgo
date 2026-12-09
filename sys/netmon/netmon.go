@@ -20,7 +20,8 @@
 //
 // Experimental: the Linux backend has been tested against a fake
 // NetworkManager and a fake NetworkMonitor portal on a private bus, not
-// against the real services. The macOS and BSD routing-socket backend
+// against the real services. The routing-table fallback is tested
+// against /proc fixtures. The macOS and BSD routing-socket backend
 // compiles but has never run on a Mac.
 package netmon
 

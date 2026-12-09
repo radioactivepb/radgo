@@ -15,7 +15,11 @@
 //
 // # Status
 //
-// Experimental: the portal calls have been tested against fake portals on
-// a private bus, not against xdg-desktop-portal itself or a real desktop
-// backend.
+// Experimental: nothing here has run against xdg-desktop-portal itself or
+// a real desktop backend. This package's tests use a fake portal on a
+// private bus and cover Settings, the FileChooser calls (OpenFile,
+// OpenFolder, SaveFile) and the unavailable case. GlobalShortcuts and
+// NetworkMonitor are tested through sys/hotkey and sys/netmon. OpenURI
+// and OpenLocalFile, Background, Inhibit, PowerSaver and WatchPowerSaver
+// have no tests.
 package portal

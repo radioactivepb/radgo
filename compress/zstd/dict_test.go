@@ -2,6 +2,7 @@ package zstd
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"math/rand"
 	"os"
@@ -179,6 +180,27 @@ func TestBuildDict(t *testing.T) {
 			os.WriteFile(fmt.Sprintf("%s/t%02d.raw", dir, i), s, 0o644)
 			c, _ := Encode(s, &WriterOptions{Dict: d})
 			os.WriteFile(fmt.Sprintf("%s/t%02d.zst", dir, i), c, 0o644)
+		}
+	}
+}
+
+// A formatted dictionary's repeat offsets must be 1 to the content size,
+// on every platform (an offset of 2^31 or more is negative in a 32-bit int).
+func TestParseDictBadRep(t *testing.T) {
+	b, err := os.ReadFile("testdata/dict/dict.bin")
+	if err != nil {
+		t.Skip(err)
+	}
+	d, err := ParseDict(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := len(b) - len(d.Content()) - 12
+	for _, v := range []uint32{0, uint32(len(d.Content())) + 1, 1 << 31, 1<<32 - 1} {
+		m := append([]byte(nil), b...)
+		binary.LittleEndian.PutUint32(m[at+4:], v)
+		if _, err := ParseDict(m); err == nil {
+			t.Errorf("repeat offset %#x accepted", v)
 		}
 	}
 }

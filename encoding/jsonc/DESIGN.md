@@ -189,9 +189,9 @@ Rationale:
 
 ### 4.1 Convention shared with encoding/jsonpatch
 
-Agreed after the jsonpatch review, so both JSON packages give their
-options and errors the same meaning (encoding/jsonpatch is being aligned;
-nothing here depends on it). The **meaning** is shared; the **argument
+Agreed after the jsonpatch review (both sketches approved), so both JSON
+packages give their options and errors the same meaning; nothing here
+depends on jsonpatch. The **meaning** is shared; the **argument
 order** need not match: jsonc uses two-argument package functions plus
 `*Options` methods (section 4, O3), jsonpatch uses a trailing `opt
 *Options`.
@@ -204,14 +204,19 @@ order** need not match: jsonc uses two-argument package functions plus
 - Limits are reported as `*LimitError{Limit string, Max int64}`, where
   `Limit` is the Options field name and `Max` the value that applied; it
   wraps the sentinel `ErrTooLarge`. Units are documented per limit
-  ("MaxSize": bytes; "MaxDepth": levels). Revision 2's `ErrTooDeep` is
+  ("MaxSize": bytes; "MaxDepth": levels). Message form, shared with
+  jsonpatch: `jsonc: too large: over <Limit> (<Max> <unit>)`, e.g.
+  `jsonc: too large: over MaxDepth (1000 levels)`. Revision 2's `ErrTooDeep` is
   gone (no alias: the package is unreleased).
 - Text errors are `*SyntaxError{Offset int64, Line, Column int, Msg
   string, Err error}`; `Err` may be `ErrDuplicateKey` or a `*LimitError`.
-- **One duplicate-name sentinel across packages:** once jsonscan exists,
-  both packages declare `var ErrDuplicateKey = jsonscan.ErrDuplicateName`
-  (same value, so `errors.Is` matches across them). The sketch's
-  `errors.New` is a placeholder for that.
+- **One duplicate-member sentinel across packages:** once jsonscan
+  exists, jsonc, jsonpointer and jsonpatch declare `var ErrDuplicateKey =
+  jsonscan.ErrDuplicateName` (same value, so `errors.Is` matches across
+  them). Its message is exactly `json: duplicate object member`: a
+  **deliberate exception to API.md's package-prefix rule**, since one
+  value cannot carry three package names. The sketch's `errors.New` uses
+  that message already and is a placeholder for the shared value.
 - Duplicate names are compared after unescaping as encoding/json does
   (`"a"` equals `"\u0061"`; lone surrogates become U+FFFD), through
   `jsonscan.Unquote` (section 7.1).
@@ -229,10 +234,11 @@ order** need not match: jsonc uses two-argument package functions plus
     (`MaxSize` for `[]byte` input, which is checked before scanning;
     Line/Column are counted over the first `MaxSize` bytes; for the
     Decoder, stream-absolute). Message: `input longer than MaxSize
-    (33554432 bytes)`.
+    (33554432 bytes)`; the `*LimitError` itself reads `jsonc: too large:
+    over MaxSize (33554432 bytes)`.
   - `*LimitError{Limit: "MaxDepth"}` (matches `ErrTooLarge`): positioned
     at the `[` or `{` that crossed `MaxDepth`. Message: `nesting deeper
-    than MaxDepth (1000)`.
+    than MaxDepth (1000 levels)`.
   - `ErrDuplicateKey`: positioned at the second key (message above).
   - nil otherwise.
 
@@ -393,7 +399,7 @@ func Scan(src []byte, cfg *Config, visit func(Token)) error
 // before the value (or a comment) does.
 func Next(buf []byte, cfg *Config, atEOF bool) (n int, needMore bool, err error)
 
-var ErrDuplicateName = errors.New("json: duplicate object name")
+var ErrDuplicateName = errors.New("json: duplicate object member")
 
 // LimitError is the scanner's limit report; callers convert it to their
 // own *LimitError (same Limit and Max).
@@ -667,11 +673,16 @@ take `EditOptions` embedding `Options`.
 Revision 4 (re-review, approved with changes): O3 decided (two-argument
 package functions plus nil-safe `*Options` methods, section 4); O2
 decided (5.1 step 4); offset clamp and two new 5.1 rows; fuzzers at
-`MaxDepth` 10000; jsonpatch described as "being aligned"; one
+`MaxDepth` 10000; one
 duplicate-name sentinel via `jsonscan.ErrDuplicateName`, limit stored
 once in `jsonscan.Error`; Decoder docs point at `Options.Unmarshal`
 again; DecodeError documents position-less errors (unknown fields,
 Unmarshaler errors, malformed `,string` values); long lines wrapped.
+
+Revision 4a (after the jsonpatch re-review, doc only): `ErrDuplicateKey`
+message is `json: duplicate object member` (shared value, exception to
+the prefix rule); `LimitError` message names the unit; "being aligned"
+dropped, the shared shape is settled.
 
 ## 15. Open questions
 

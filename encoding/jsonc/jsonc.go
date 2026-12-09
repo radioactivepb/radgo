@@ -14,8 +14,8 @@ const (
 
 	// DefaultMaxDepth is the default bound on the nesting of arrays and
 	// objects, in levels: a scalar at the top level has depth 0 and "[[]]"
-	// has depth 2. It matches encoding/yaml and encoding/toml (and
-	// encoding/jsonpatch, being aligned).
+	// has depth 2. It matches encoding/yaml, encoding/toml and
+	// encoding/jsonpatch.
 	DefaultMaxDepth = 1000
 )
 
@@ -30,9 +30,11 @@ var (
 
 	// ErrDuplicateKey reports an object with two members whose keys are
 	// equal after unescaping, when Options.AllowDuplicateKeys is false.
-	// It will be the same value as encoding/jsonpatch's ErrDuplicateKey,
-	// so errors.Is matches across the two packages.
-	ErrDuplicateKey = errors.New("jsonc: duplicate object key")
+	// It is one value shared with encoding/jsonpointer and
+	// encoding/jsonpatch, so errors.Is matches across the packages; its
+	// message is therefore "json: duplicate object member", without this
+	// package's name.
+	ErrDuplicateKey = errors.New("json: duplicate object member")
 )
 
 // errUnimplemented is returned by every function of the sketch.
@@ -46,8 +48,8 @@ var errUnimplemented = errors.New("jsonc: not implemented")
 //     together with the whitespace and comments before it);
 //   - "MaxDepth": levels of array and object nesting.
 //
-// The type shape and field names are shared with encoding/jsonpatch
-// (being aligned). A LimitError holds no reference to the input and is
+// The type shape, field names and message form are shared with
+// encoding/jsonpatch. A LimitError holds no reference to the input and is
 // safe to read from several goroutines. The zero LimitError is never
 // returned.
 type LimitError struct {
@@ -58,10 +60,18 @@ type LimitError struct {
 	Max int64
 }
 
-// Error returns the error message, such as
-// "jsonc: too large: over MaxDepth (1000)".
+// Error returns "jsonc: too large: over <Limit> (<Max> <unit>)", such as
+// "jsonc: too large: over MaxDepth (1000 levels)" or
+// "jsonc: too large: over MaxSize (33554432 bytes)". An unknown Limit has
+// no unit.
 func (e *LimitError) Error() string {
 	n := strconv.FormatInt(e.Max, 10)
+	switch e.Limit {
+	case "MaxSize":
+		n += " bytes"
+	case "MaxDepth":
+		n += " levels"
+	}
 	return "jsonc: too large: over " + e.Limit + " (" + n + ")"
 }
 
@@ -85,7 +95,7 @@ func (e *LimitError) Unwrap() error { return ErrTooLarge }
 // pointer; NewDecoder copies them. An Options value is never modified, so
 // one may be shared by concurrent calls. The meaning of the fields (nil,
 // zero or negative limit means the default; *LimitError naming the field)
-// is shared with encoding/jsonpatch (being aligned).
+// is shared with encoding/jsonpatch.
 type Options struct {
 	// Strict accepts exactly RFC 8259 JSON: no comments, no trailing
 	// commas and no byte order mark. False means JSONC.

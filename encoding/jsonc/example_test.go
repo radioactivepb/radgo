@@ -110,5 +110,5 @@ func ExampleLimitError() {
 	}
 	// Intended output once implemented:
 	// MaxDepth 2 true
-	// jsonc: line 1, column 3: nesting deeper than MaxDepth (2)
+	// jsonc: line 1, column 3: nesting deeper than MaxDepth (2 levels)
 }

@@ -2,7 +2,6 @@ package objc
 
 import (
 	"runtime"
-	"sync"
 	"testing"
 	"time"
 
@@ -91,44 +90,67 @@ func TestNamesWithNUL(t *testing.T) {
 }
 
 func TestPoolStaysOnItsThread(t *testing.T) {
-	// A goroutine that sleeps is usually resumed on another thread when
-	// other goroutines keep the scheduler busy. Between PoolPush and
-	// PoolPop it must not be: the pool belongs to the pushing thread.
+	// Between PoolPush and PoolPop the goroutine must stay on the thread
+	// that pushed the pool. To force a move if it were not locked there,
+	// the test parks it and then takes its thread away: goroutines lock
+	// themselves to whatever thread they start on until one finds itself
+	// on the pool's thread and holds it, blocked. A woken goroutine that is
+	// not locked then has to run on another thread. With PoolPush's lock
+	// nothing else can start on that thread, the capture never succeeds
+	// (the test waits out its time limit), and the goroutine must wake on
+	// its own thread.
+	//
+	// Without the lock this is deterministic only once the capture
+	// succeeds; if no capturing goroutine reaches the free thread within
+	// the time limit the test cannot tell, and says so in its log.
 	if err := Load(); err != nil {
 		t.Fatal(err)
 	}
 	self := Func("pthread_self")
-	stop := make(chan struct{})
-	var wg sync.WaitGroup
-	for range runtime.GOMAXPROCS(0) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-					runtime.Gosched()
-				}
-			}
-		}()
-	}
-	defer func() { close(stop); wg.Wait() }()
-	moved := make(chan bool)
+	tids := make(chan uintptr)
+	resume := make(chan struct{})
 	go func() {
 		pool := PoolPush()
+		tids <- ffi.Call(self)
+		<-resume
 		tid := ffi.Call(self)
-		m := false
-		for i := 0; i < 200 && !m; i++ {
-			time.Sleep(50 * time.Microsecond)
-			m = ffi.Call(self) != tid
-		}
 		String("in the pool").Send("length")
 		PoolPop(pool)
-		moved <- m
+		tids <- tid
 	}()
-	if <-moved {
-		t.Fatal("goroutine changed threads between PoolPush and PoolPop")
+	tid0 := <-tids
+
+	release := make(chan struct{})
+	defer close(release)
+	captured := false
+	for deadline := time.Now().Add(time.Second); !captured && time.Now().Before(deadline); {
+		const batch = 32
+		hit := make(chan bool, batch)
+		for range batch {
+			go func() {
+				runtime.LockOSThread()
+				defer runtime.UnlockOSThread()
+				if ffi.Call(self) != tid0 {
+					hit <- false
+					return
+				}
+				hit <- true
+				<-release // hold the pool's thread, blocked
+			}()
+		}
+		for range batch {
+			if <-hit {
+				captured = true
+			}
+		}
+	}
+	close(resume)
+	if tid := <-tids; tid != tid0 {
+		t.Fatalf("goroutine changed threads between PoolPush and PoolPop (%#x, then %#x)", tid0, tid)
+	}
+	if captured {
+		t.Error("another goroutine started on the pool's thread while the pool was open")
+	} else {
+		t.Log("the pool's thread stayed reserved (expected with the lock)")
 	}
 }

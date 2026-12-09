@@ -5,17 +5,25 @@ import (
 	"math"
 )
 
-// Color is a 24-bit RGB colour. It implements [color.Color] as an opaque
-// colour. The zero Color is black.
+// Color is a 24-bit RGB colour, 8 bits per channel, with no alpha. It
+// implements [color.Color] as an opaque colour, so it can be passed to
+// image code. The zero Color is black.
+//
+// In CAD files most colours are an AutoCAD Color Index instead (see
+// [Style].ACI). Use [NearestACI] or [BaseACI] to get one from a Color and
+// [ACIColor] to go back.
 type Color struct{ R, G, B uint8 }
 
-// RGBA implements [color.Color].
+// RGBA implements [color.Color]: each channel scaled to 16 bits, alpha
+// 0xffff.
 func (c Color) RGBA() (r, g, b, a uint32) {
 	return uint32(c.R) * 0x101, uint32(c.G) * 0x101, uint32(c.B) * 0x101, 0xffff
 }
 
-// ColorOf converts any colour to a Color, composited over black if it is
-// not opaque.
+// ColorOf converts any colour to a Color, keeping the top 8 bits of each
+// channel. Translucent colours come out composited over black, because
+// [color.Color] returns alpha-premultiplied values; the alpha itself is
+// dropped.
 func ColorOf(c color.Color) Color {
 	r, g, b, _ := c.RGBA()
 	return Color{uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)}
@@ -23,9 +31,13 @@ func ColorOf(c color.Color) Color {
 
 var aciPalette = buildACI()
 
-// ACIColor returns the RGB colour of AutoCAD Color Index i, 0 to 255.
-// Index 7, black or white depending on the background, is given as white;
-// index 0 (ByBlock) and out of range indexes as black.
+// ACIColor returns the RGB colour of AutoCAD Color Index i, 0 to 255,
+// from AutoCAD's standard palette: 1 to 9 are the named colours (red,
+// yellow, green, cyan, blue, magenta, white, dark and light grey), 10 to
+// 249 are 24 hues of 10 shades each, and 250 to 255 are greys. Index 7,
+// black or white depending on the background, is given as white; index 0
+// (ByBlock), 256 (ByLayer) and any other value outside 0 to 255 as
+// black.
 func ACIColor(i int) Color {
 	if i < 0 || i > 255 {
 		return Color{}
@@ -90,9 +102,13 @@ func colorDist(c, q Color) float64 {
 	return 2*dr*dr + 4*dg*dg + 3*db*db // weighted, roughly perceptual
 }
 
-// NearestACI returns the colour index, 1 to 255, closest to c. Near-black
-// and near-white both give 7, which CAD programs show in the contrast
-// colour of the background.
+// NearestACI returns the colour index, 1 to 255, closest to c by a
+// weighted RGB distance (green counts most). Near-black and near-white
+// (every channel below 16, or every channel above 240) give 7, which CAD
+// programs show in the contrast colour of the background; no other colour
+// gives 7. Exact palette colours give their own index, except where the
+// palette repeats a colour (10, 20, ... repeat base hues and 255 is
+// white) and for palette colours that count as near-black or near-white.
 func NearestACI(c Color) int {
 	if (c.R < 16 && c.G < 16 && c.B < 16) || (c.R > 240 && c.G > 240 && c.B > 240) {
 		return 7
@@ -109,8 +125,10 @@ func NearestACI(c Color) int {
 	return best
 }
 
-// BaseACI returns the closest of the nine base colour indexes 1 to 9, with
-// dark and light colours giving 7.
+// BaseACI returns the closest of the nine base colour indexes 1 to 9,
+// using the same distance as [NearestACI]. Dark and light colours (every
+// channel below 40, or every channel above 215) give 7; no other colour
+// gives 7.
 func BaseACI(c Color) int {
 	if (c.R < 40 && c.G < 40 && c.B < 40) || (c.R > 215 && c.G > 215 && c.B > 215) {
 		return 7
@@ -129,7 +147,7 @@ func BaseACI(c Color) int {
 
 // IsBlackOrWhite reports whether c is pure black, or has every component
 // at least whiteThreshold (clamped to 0..255), so it should be drawn as
-// index 7.
+// index 7. A whiteThreshold of 0 or less makes every colour count.
 func IsBlackOrWhite(c Color, whiteThreshold int) bool {
 	if c.R == 0 && c.G == 0 && c.B == 0 {
 		return true
@@ -138,8 +156,9 @@ func IsBlackOrWhite(c Color, whiteThreshold int) bool {
 	return c.R >= t && c.G >= t && c.B >= t
 }
 
-// Lineweights returns the standard lineweights in 1/100 mm that DXF and
-// DWG allow, in increasing order. The slice is a new copy.
+// Lineweights returns the 24 standard lineweights in 1/100 mm that DXF
+// and DWG allow, 0 (0.00 mm) to 211 (2.11 mm), in increasing order. The
+// slice is a new copy on every call, which the caller may change.
 func Lineweights() []int {
 	return []int{0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211}
 }

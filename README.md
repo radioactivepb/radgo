@@ -121,6 +121,7 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/httpcache` | Private HTTP cache (RFC 9111) as an `http.RoundTripper`: validation, Vary, stale-while-revalidate and stale-if-error, Fetch cache modes, optional partitioning by top-level site (`WithPartition`, as browsers key their caches), memory and disk stores. |
 | `net/dataurl` | The Fetch Standard's `data:` URL processor and forgiving-base64. |
 | `net/bloburl` | A blob URL store (File API): mint, resolve and revoke `blob:` URLs. |
+| `net/httpencoding` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: decodes HTTP Content-Encoding response bodies (gzip, deflate, br, zstd) as a RoundTripper wrapper or a Reader, with size and ratio limits. Only ParseCodings, WithStats, the errors and the limit defaults work; NewReader, Transport.RoundTrip and the Reader and Stats methods panic. |
 | `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
 | `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
@@ -157,6 +158,13 @@ crawlers, sanitizers and tools that read web pages.
 | `web/css/cascade` | The CSS cascade: applies style sheets to any `selector.Element` tree. Origins and `!important`, cascade layers, specificity, inline styles and presentational hints, `initial`/`inherit`/`unset`/`revert`/`revert-layer` and `all`, inheritance, custom properties with `var()` (cycles, fallbacks, `@property` and `RegisterProperty`), shorthand expansion, logical properties by writing mode, `@media`/`@supports`/`@import`/`@namespace`, nesting and pseudo-elements. A `ComputeFunc` hook turns specified values into computed ones; `Style.Declarations` says where each value came from. `UserAgentSheets` gives the HTML Standard's default styles (generated from its Rendering section); `DocumentSheets` and `StyleDocument` handle HTML documents. |
 | `web/sri` | Subresource Integrity: parse `integrity` metadata, check bytes (or a stream, with `Verifier`) against the strongest algorithm listed, and compute values with `Sum`. Accepts base64 and base64url digests with or without padding, as Chrome does. |
 | `web/origin` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. The web origin model: tuple and opaque origins (opaque ones keep their identity across IPC through `MarshalBinary`), ASCII serialization, same-origin and schemeful same-site through `net/psl`, `Site` keys for partitions, `StorageKey` checks for blob URLs, about:blank/data:/blob:/file: and sandbox rules, Secure Contexts trustworthiness, the Origin header and the Sec-Fetch-Site relation. Zero values fail closed. |
+| `web/csp` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: Content Security Policy Level 3: header and meta parsing, source lists, fetch and inline checks, reporting. Function bodies panic. |
+| `web/dom` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: the WHATWG DOM: node tree, mutation, events, MutationObserver, live collections. Function bodies panic. |
+| `web/eventloop` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: the HTML event loop: task sources, microtask checkpoint, timers, rendering steps, idle callbacks, virtual clock. Nothing runs yet. |
+| `web/fetch` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented: the types of a browser request loader (the Fetch Standard's fetch over net/http) and its header rules (forbidden and CORS-safelisted headers, CORS list headers, bad ports). The loader itself is designed but not written, so it cannot load anything yet. |
+| `web/layout` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: CSS box tree and block and inline layout into an immutable fragment tree. Function bodies panic. |
+| `web/wpt` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: web-platform-tests runner for Go tests: pins, manifests, expectations, fuzzy matching. Most functions panic. |
+| `web/wpt/server` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: web-platform-tests server for tests (wptserve or a Go stand-in). Connect panics. |
 
 ### intl
 
@@ -259,6 +267,8 @@ All tables are Unicode 18.0.0. Every function takes a `string` or a `[]byte`.
 | `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
 | `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
 | `font/outlinetext` | (**experimental**) Reads text drawn as filled glyph outlines (PDF plots of CAD drawings) back into characters with position, size and angle, matching against the text's font, the installed Arial, or bundled Liberation Sans. `RecognizeContext` takes a deadline for untrusted pages; solid blobs (squares, dots, hatching) are rejected before templates are rasterised, and a template is tried only on shapes with its number of counters and a similar solidity (`Options.ShapeTol`, `MaxPairSolidity`, `NoHoleMatch`). |
+| `font/fontconfig` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: reads fontconfig configuration files on Linux without cgo. Function bodies panic. |
+| `font/fontset` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: browser-style font fallback and matching: cuts text into runs, each with the font to draw it. Function bodies panic. |
 
 ### cad (experimental)
 
@@ -292,6 +302,10 @@ ezdxf, but not yet by AutoCAD itself in an automated test.
 | `image/iptc` | IPTC-IIM metadata (titles, captions, keywords, bylines, copyright, locations): data sets with character-set handling (UTF-8 marker, else UTF-8 or Windows-1252 as MWG recommends), editing, and Photoshop image resource blocks (JPEG APP13) in and out. |
 | `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
 | `image/webp` | WebP decoder: lossy, lossless, alpha, animation, ICC/EXIF/XMP. Output matches libwebp bit for bit. Registers with `image.Decode`. |
+| `image/bmp` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: BMP and DIB decoder as browsers show them. Function bodies panic. |
+| `image/ico` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: ICO and CUR decoder with entry choice by size and pixel ratio. Function bodies panic. |
+| `image/incremental` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: decodes images while bytes are still arriving, for progressive display. Function bodies panic. |
+| `image/gfx/displaylist` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: a display list of paint commands recorded into immutable pictures for a renderer to draw later, possibly in another process. Function bodies panic. |
 
 ### video
 
@@ -328,7 +342,8 @@ containers or into the codecs works the same for every format.
 | `sys/dirs` | All | Standard directories: the whole XDG Base Directory specification (config, data, state, cache, runtime, the XDG_*_DIRS search lists, rules for invalid values), user folders from `user-dirs.dirs` (Desktop, Documents, Downloads, ...), macOS and Windows equivalents, and per-application helpers that add the name and search the lists (`FindConfig`). Only what the standard library lacks; `os.UserConfigDir` and `os.UserCacheDir` agree with it. |
 | `sys/fswatch` | Unix, others by polling | Watches files and directories for create, write, remove, rename and chmod. inotify on Linux (exact events, rename pairs, overflow reported); on macOS and the BSDs kqueue wakes a listing comparison, which also runs on a timer as the polling backend anywhere. Recursive watches. The kqueue backend is tested on macOS; on the BSDs it only compiles. |
 | `sys/keyring` | Unix, macOS | Secret Service client (GNOME Keyring, KWallet, KeePassXC): store, find and delete secrets by attributes, with `SetPassword`/`GetPassword` compatible with go-keyring and Python keyring. Secrets cross the bus encrypted (dh-ietf1024-sha256-aes128-cbc-pkcs7, plain only as libsecret's fallback or never with `RequireEncryption`); unlock and create prompts with dismissal and context timeouts; prompt results are accepted only from the service. On macOS, `Open` uses the login Keychain's generic passwords through Security.framework over `sys/ffi` (attributes limited to service and username; tested on macOS 27). No Windows backend. |
-| `sys/ffi` | macOS | **Experimental.** Calls C functions in system libraries without cgo. `Stub` is a C function to install as Objective-C method implementations: it returns replies set ahead of time per selector and records calls (retaining or copying object arguments) for Go to read later, optionally calling a notify function such as one that posts an event to wake an AppKit loop; that covers protocols like NSTextInputClient without C calling into Go. Live tests pass on macOS 27 on arm64, and on amd64 under Rosetta. |
+| `sys/ffi` | macOS, Linux amd64 (Linux experimental, needs `sys/ffi/dynlink`) | **Experimental.** Calls C functions in system libraries without cgo. `Stub` is a C function to install as Objective-C method implementations: it returns replies set ahead of time per selector and records calls (retaining or copying object arguments) for Go to read later, optionally calling a notify function such as one that posts an event to wake an AppKit loop; that covers protocols like NSTextInputClient without C calling into Go. Live tests pass on macOS 27 on arm64, and on amd64 under Rosetta. |
+| `sys/ffi/dynlink` | Linux amd64 | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Dynamic loader hook so `sys/ffi` can call C on Linux (for libvulkan.so.1); import it from GPU binaries only. |
 | `sys/objc` | macOS | **Experimental.** Objective-C on top of `sys/ffi`: classes, selectors, `Send` with typed results (integers, BOOL, doubles, NSPoint/NSSize/NSRect), NSString/NSData/NSURL/NSArray helpers, autorelease pools, frameworks opened by name, C functions and globals (`CallFunc`, `Global`). Callback-free patterns: `Collector` (an NSMutableArray as the target or observer, `addObject:` as the selector, drained by the program) and `NoopBlock` for APIs that insist on a completion block. |
 | `sys/notify` | Linux/BSD, macOS | **Experimental.** Desktop notifications: title, body, icon or image, buttons, urgency, timeout, sound, category, replacing and withdrawing by ID, and an `Events` channel of clicks (with Wayland activation tokens) and closes. freedesktop.org Notifications (KDE, GNOME, dunst, mako), the Notification portal in Flatpak/Snap, UserNotifications in a macOS app bundle and AppleScript otherwise. |
 | `sys/tray` | Linux/BSD, macOS | **Experimental.** System tray icon with a menu: StatusNotifierItem with a com.canonical.dbusmenu menu (submenus, checkboxes and radio groups that toggle themselves, icons, disabled and hidden items), theme icons or images, tooltip, attention state, activate/secondary/scroll callbacks, re-registration when the panel restarts; NSStatusItem on macOS (callbacks through `Poll` on the main thread). |
@@ -356,8 +371,9 @@ Building blocks for desktop applications.
 
 - `script/js/ast` (**experimental**): ECMAScript syntax tree, tokens, scopes and bindings,
   WTF-8 helpers for strings with lone surrogates. The JavaScript engine
-  built on it is planned (see `script/js/DESIGN.md` and PLAN.md) and not
-  started yet.
+  built on it is an API sketch only (see `script/js/DESIGN.md` and PLAN.md).
+- `script/js` (**experimental**): EXPERIMENTAL, WORK IN PROGRESS. The ECMAScript 2026 engine API sketch (values, realms, agent, jobs, embedding hooks). Unimplemented: function bodies panic.
+- `script/js/parser` (**experimental**): EXPERIMENTAL, WORK IN PROGRESS. The ECMAScript parser API sketch. Unimplemented: function bodies panic.
 
 ### container
 

@@ -10,10 +10,17 @@ import (
 	"sync"
 )
 
-// Options configure Open.
+// Options configure Open and OpenFile. The zero value (or a nil
+// *Options) opens unencrypted files and files whose user password is
+// empty, with the default limits below.
 type Options struct {
 	// Password opens an encrypted file. Both the user and the owner
-	// password work; the empty user password is always tried first.
+	// password work. The empty user password is always tried first, so a
+	// file whose user password is empty opens whatever Password says
+	// (check Reader.OwnerAuthenticated to learn whether Password was the
+	// owner password). Passwords are UTF-8; for revisions before 5 a
+	// password that fits Latin-1 is also tried in that encoding. It is
+	// ignored for unencrypted files.
 	Password string
 
 	// MaxStreamSize bounds the decoded size of one stream, against
@@ -61,7 +68,11 @@ type objStream struct {
 	err    error
 }
 
-// Reader reads a PDF file. Its methods are safe for concurrent use.
+// Reader reads a PDF file. Its methods are safe for concurrent use, and so
+// are those of the Pages it returns; decoding runs outside the Reader's
+// lock, so pages and streams can be read in parallel. Objects it returns
+// are shared (see the package doc's Ownership section): do not modify
+// them. The zero Reader is not usable; get one from Open or OpenFile.
 type Reader struct {
 	r       io.ReaderAt
 	size    int64
@@ -97,7 +108,9 @@ type Reader struct {
 	charged  map[passKey]int64 // the most one read of each page or stream decoded
 }
 
-// OpenFile opens the named file. Close the Reader when done.
+// OpenFile opens the named file and calls Open on it. Close the Reader
+// when done: it keeps the file open, since objects load lazily. Errors are
+// those of os.Open (an *fs.PathError) and of Open.
 func OpenFile(name string, opt *Options) (*Reader, error) {
 	f, err := os.Open(name)
 	if err != nil {
@@ -117,8 +130,10 @@ func OpenFile(name string, opt *Options) (*Reader, error) {
 	return r, nil
 }
 
-// Close closes the file opened by OpenFile. It does nothing for a Reader
-// made by Open.
+// Close closes the file opened by OpenFile and returns its error; calling
+// it twice returns the file's "already closed" error. It does nothing
+// and returns nil for a Reader made by Open, whose io.ReaderAt the caller
+// closes. Do not use the Reader, or its Pages and Streams, after Close.
 func (r *Reader) Close() error {
 	if r.closer != nil {
 		return r.closer.Close()
@@ -126,9 +141,22 @@ func (r *Reader) Close() error {
 	return nil
 }
 
-// Open reads the cross-reference data of a PDF held in r. Broken
+// Open reads the cross-reference data of a PDF of size bytes held in ra
+// and authenticates the password of an encrypted file. Broken
 // cross-reference tables are repaired by scanning the file for objects, as
-// other readers do; Repaired reports when that happened.
+// other readers do; Repaired reports when that happened. A nil opt means
+// the zero Options.
+//
+// Objects and streams are read from ra later, on demand, so ra must stay
+// readable and unchanged until the Reader is no longer used; ra.ReadAt is
+// called from several goroutines when the Reader is used concurrently, as
+// the io.ReaderAt contract allows. Open does not close ra.
+//
+// Errors: ErrPassword when the file is encrypted and neither the empty
+// user password nor opt.Password opens it; an error wrapping
+// ErrUnsupportedSecurity for a security handler or version it cannot
+// decrypt; an error wrapping ErrMalformed when no usable cross-reference
+// data, catalog or encryption dictionary can be found, even by repair.
 func Open(ra io.ReaderAt, size int64, opt *Options) (*Reader, error) {
 	r := &Reader{
 		r:         ra,
@@ -185,39 +213,48 @@ func Open(ra io.ReaderAt, size int64, opt *Options) (*Reader, error) {
 	return r, nil
 }
 
-// Version is the PDF version from the header, or the catalog's /Version
-// when that is newer.
+// Version is the PDF version from the header, such as "1.7", or the
+// catalog's /Version when that is newer. It is "" when the header is
+// missing and the catalog names no version.
 func (r *Reader) Version() string { return r.version }
 
 // Trailer returns the trailer dictionary (for cross-reference streams, the
-// stream's dictionary), merged across incremental updates.
+// stream's dictionary), merged across incremental updates: the newest
+// value of each key wins. The Dict is the Reader's own: do not modify it.
 func (r *Reader) Trailer() Dict { return r.trailer }
 
 // Repaired reports whether the cross-reference data was broken and the
 // object table was rebuilt by scanning the file.
 func (r *Reader) Repaired() bool { return r.repaired }
 
-// Encrypted reports whether the file is encrypted.
+// Encrypted reports whether the file is encrypted. Strings and streams
+// returned by the Reader are already decrypted.
 func (r *Reader) Encrypted() bool { return r.crypt != nil }
 
-// Catalog returns the document catalog (/Root).
+// Catalog returns the document catalog (/Root), resolved. It is nil only
+// for a Reader whose catalog cannot be loaded, which Open normally
+// rejects. The Dict is shared: do not modify it.
 func (r *Reader) Catalog() Dict {
 	d, _ := r.Resolve(r.trailer["Root"]).(Dict)
 	return d
 }
 
-// Info returns the document information dictionary, or nil.
+// Info returns the document information dictionary (/Info in the
+// trailer), resolved, or nil when there is none. Its values may be
+// indirect: pass them through Resolve and TextString. The Dict is shared:
+// do not modify it.
 func (r *Reader) Info() Dict {
 	d, _ := r.Resolve(r.trailer["Info"]).(Dict)
 	return d
 }
 
-// Updates returns the number of revisions: 1 for a file without
-// incremental updates.
+// Updates returns the number of cross-reference sections read, which is
+// the number of revisions: 1 for a file without incremental updates.
 func (r *Reader) Updates() int { return max(1, len(r.sections)) }
 
 // Objects returns the numbers of all objects in the cross-reference table
-// that are in use, in increasing order.
+// that are in use, in increasing order. Some of them may fail to load
+// (Object returns nil). The slice is newly allocated.
 func (r *Reader) Objects() []uint32 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -621,8 +658,13 @@ func (r *Reader) markIn(buf []byte, from, to int64) int64 {
 	return from + int64(i)
 }
 
-// Resolve follows indirect references until it reaches a direct object.
-// A missing or broken object resolves to nil.
+// Resolve follows indirect references until it reaches a direct object
+// and returns it; an o that is not a Ref is returned as is. A missing,
+// free or broken object, a reference cycle, or a chain longer than 32
+// resolves to nil, as does an object that cannot be loaded because
+// Options.MaxDecodeTotal is spent ([ErrDecodeBudget]); that nil is not
+// cached. Only o itself is resolved: Arrays and Dicts may still hold
+// Refs. The result is cached and shared: do not modify it.
 func (r *Reader) Resolve(o Object) Object {
 	if _, ok := o.(Ref); !ok {
 		return o
@@ -643,7 +685,13 @@ func (r *Reader) resolve(o Object) Object {
 	return nil
 }
 
-// Object returns the object with the given reference, or nil.
+// Object returns the object with the given object number, or nil when it
+// is missing, free or cannot be parsed, or when it cannot be loaded because
+// Options.MaxDecodeTotal is spent ([ErrDecodeBudget]); that nil is not
+// cached, so the object may load later. The generation number in ref is
+// ignored. Unlike Resolve, a stored object that is itself a Ref is
+// returned without following it. The result is cached and shared: do not
+// modify it.
 func (r *Reader) Object(ref Ref) Object {
 	r.mu.Lock()
 	defer r.mu.Unlock()

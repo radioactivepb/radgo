@@ -1,8 +1,13 @@
 # web/fetch pick-up notes (be/fetch-core, paused 2026-12-09)
 
-Work on this branch was paused by Josh's stop on large feature work. No code
-past the sketch has been committed: `fetch.go` is still the approved sketch
-from 95265f8 (bodies panic with "sketch"), and nothing here is reviewed.
+Work on this branch was paused by Josh's stop on large feature work. Since
+these notes were first written, 727ca16 replaced the sketch panics in
+`fetch.go` with plain types (`Raw` dropped, `NewClient` added) and added the
+package doc and `headers.go` (header rules, `ParseAllowList`, `ParseMaxAge`,
+`IsBadPort`); lm/merge-batch-4 added table tests for the header rules. The
+loader itself (the `Fetcher`, request constructors, `Fetch`, `Validate`,
+`HTTPRequest` and the context accessors named below and in DESIGN.md) does
+not exist yet. Names below that are not in `go doc` are planned, not real.
 
 ## Done
 

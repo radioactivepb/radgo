@@ -20,7 +20,8 @@ import (
 type Mode uint8
 
 // Request modes. The zero value is ModeNoCORS, as in the Fetch Standard
-// default; [Fetcher.NewRequest] sets the mode explicitly.
+// default; the planned request constructors (see the package documentation)
+// will set the mode explicitly.
 const (
 	ModeNoCORS     Mode = iota // cross-origin allowed, the response is opaque
 	ModeCORS                   // cross-origin allowed only with CORS headers
@@ -275,7 +276,8 @@ type Referrer struct {
 
 // Header returns the Referer header value: the serialized URL for
 // ReferrerURL, and "" for the other kinds (ReferrerClient has not been
-// determined yet). It does not strip anything; [DetermineReferrer] does.
+// determined yet). It does not strip anything; the referrer policy step
+// of the loader (not written yet) will.
 func (r Referrer) Header() string {
 	if r.Kind != ReferrerURL || r.URL == nil {
 		return ""
@@ -284,10 +286,10 @@ func (r Referrer) Header() string {
 }
 
 // Request is a Fetch request. Fields are the Fetch Standard's, in Go
-// naming. Create one with [Fetcher.NewRequest] or
-// [Fetcher.NewPotentialCORSRequest] so the defaults are applied; the zero
-// Request is a no-cors GET with no URL, which Fetch rejects.
-// [Fetcher.Fetch] does not modify it. A Request is owned by one goroutine.
+// naming. The zero Request is a no-cors GET with no URL. The loader and
+// the constructors that apply the Fetch defaults are not written yet (see
+// the package documentation); the loader will work on a copy and not
+// modify the Request. A Request is owned by one goroutine.
 type Request struct {
 	// Method is the request method, sent as given: the JavaScript
 	// bindings normalize DELETE, GET, HEAD, OPTIONS, POST and PUT to
@@ -311,8 +313,8 @@ type Request struct {
 	// also set BrowserInitiated.
 	Client *Client
 	// Origin is the request origin: the initiator's origin, or the zero
-	// (invalid) Origin, which fails closed. NewRequest copies
-	// Client.Origin.
+	// (invalid) Origin, which fails closed. The planned request
+	// constructors copy Client.Origin.
 	Origin origin.Origin
 	// OriginTainted is the Fetch Standard's tainted origin flag (its
 	// "redirect-taint" is not same-origin): set on a redirect when the
@@ -364,7 +366,7 @@ type Request struct {
 	Keepalive bool
 	// Urgency is the RFC 9218 urgency and Incremental the incremental
 	// flag, sent in the Priority header when not the default and passed
-	// to transports through [UrgencyFrom].
+	// to transports through a context accessor (not written yet).
 	Urgency     Urgency
 	Incremental bool
 	// FetchPriority is the HTML fetchpriority attribute hint. It is an
@@ -800,7 +802,8 @@ const (
 	MaxKeepaliveBytes = 64 << 10
 )
 
-// Options configures a Fetcher. All fields are optional; nil Options and
+// Options configures the loader (not written yet; see the package
+// documentation). All fields are optional; nil Options and
 // the zero value mean all defaults.
 type Options struct {
 	// Network sends one HTTP request (no redirects, cookies, cache or
@@ -841,7 +844,7 @@ type Options struct {
 	Now func() time.Time
 }
 
-// Limits are the resource limits of a Fetcher. Zero fields mean the
+// Limits are the resource limits of the loader. Zero fields mean the
 // Default constants of the same name.
 type Limits struct {
 	MaxRedirects      int           // redirects followed per fetch, default 20
@@ -861,10 +864,11 @@ type Limits struct {
 
 // Network is the narrow seam to the wire. It must not follow redirects,
 // add cookies, read the cache or decompress. Implementations choose a
-// connection pool from the context accessors [PartitionFrom] and
-// [CredentialsFrom], and must be safe for concurrent use.
+// connection pool from the request's partition and credentials, which
+// the loader will pass in the context (accessors not written yet), and
+// must be safe for concurrent use.
 //
-// The request it receives has URL.Opaque set (see [Request.HTTPRequest]).
+// The request it receives will have URL.Opaque set (see DESIGN.md).
 // A Network that sends plain-http requests through a proxy must write the
 // absolute form itself (set Opaque to "//" + Host + Opaque): net/http
 // writes the absolute form only when Opaque is empty.
@@ -885,7 +889,7 @@ var _ CookieStore = (*cookiejar.Jar)(nil)
 
 // CacheStore is the HTTP cache: Wrap returns a Network that consults the
 // cache and uses next for the network, typically a net/httpcache.Transport
-// with Base set to next. Fetch calls Wrap once, in New. The returned
+// with Base set to next. The loader will call Wrap once, when it is created. The returned
 // Network must add the cache's member to Cache-Status as net/httpcache
 // does (httpcache.CacheStatusName), which Fetch removes and reports in
 // Response.Cache.

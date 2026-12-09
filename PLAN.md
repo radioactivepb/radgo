@@ -69,6 +69,38 @@ The reviewer is never weaker than the author. Decisions are logged in [DECISIONS
 > - The doc audit goes: packages the apps use, then browser packages, then the rest. It checks that docs are accurate (match behaviour, units, errors), not only present.
 > - Each library has a top-level guide (README or doc.go) with a map of the areas and where to start.
 
+## v0.5.0 board (2026-12-09 10:45 AM CT, lead)
+
+Roster and flow: [TEAM.md](TEAM.md). Only today's plan runs (DECISIONS.md, Josh's standing feature pause).
+
+**Gates before the tag** (owner → next step):
+- tk/apicompat: 8 required fixes from review (Toolkit senior) → reviewer.
+- fix/v050-race-timing (radlib): race-only time scale for web/css and doc/markdown, plus the cubic nested-list fix 8ee3e4d (lead's Opus senior thread) → reviewer → QA.
+- fix/v050-radui-race (radui 22a1ee8): test clock for TestDamageRepaint, linux/386 vet step → in review.
+- a11y crash guards properties-set, index-in-parent, close-once (radui): approved → QA. darwin-class is a refactor only; it waits for a Mac run.
+- Fail-open security fixes: webauthn, pkcs12, regex BacktrackLimit 0, matroska (Toolkit senior) → reviewer → QA → security-auditor confirms.
+- jr/v050-sys-experimental (1d87df7): docs only → in review.
+- Security audit of v0.4.0..main / v0.3.0..main (security-auditor) → verdict to lead.
+- Release checklist and notes (release, branch rel/v050) → lead.
+- QA full `go test -race ./...` on both mains after the above merge.
+- radui go.mod bumped to radlib v0.5.0 in radui's release commit.
+
+**In review, not gating:** radui fix/pdfcanvas-actualtext (approved with comment-only nits → QA), fix/a11y-env-parse, ui/widget-godoc; radlib au/docs-p2c-drawing, -cleanup, -pdf (author was Audits, now QA: findings go to the junior).
+
+**Bugs queued (tier 2), unassigned until a gate frees a worker:**
+- cad/dxf Write panics on a typed-nil entity (confirmed by QA).
+- archive/extract MaxBytes/MaxFiles 0 means "no limit" (fails open; security).
+- cad/cleanup: a NaN ArcOptions value turns off the deviation check.
+- doc/pdf Writer.Image may overflow on a huge image.Uniform (unproven).
+- font/outlinetext Options.Debug written from worker goroutines (possible race; QA sweep covers it).
+- doc/pdf: ActualText marked content, so radui pdfexport stops depending on per-document ToUnicode for reordered clusters (reviewer note on fix/pdfcanvas-actualtext).
+- text/bidi zero Result Offset(0) panic; "\r\n" counted as two paragraph separators (junior, queued).
+- compress/zstd/zstd.test, a 6 MB test binary, is committed on main.
+
+**Docs queued (tier 3), after the gates:** gfx.ParseColor error-text godoc (radlib) then `go generate` in radui gfx; radui widget setter/accessor docs (~100) and platform/wayland binding docs (~350); a radui "UI goroutine and threading" page (documentation gate item 4).
+
+**Parked, idle:** radui ui/a11y-audit (9567494), ui/hidpi-keys (6fdfb97); radlib docs-guide notes and docs-js-ast (local to QA); A11Y parity; GPU; DWG.
+
 ## Documentation gate: au/encoding-app (2026-12-08 11:05 PM CST)
 
 Done on the branch (review of 59182cb): plist.Marshal documents the cycle

@@ -38,7 +38,7 @@ The reviewer is never weaker than the author. Decisions are logged in [DECISIONS
   - `RADUI_A11Y` parsing parity, package doc sample, document the macOS Expand/Collapse gap: junior, Sonnet.
   - Windows `file://` URI with the leading slash before the drive letter: senior, Opus.
   - AppImage runtime checksum pin in `build.go`: junior, Sonnet.
-  - `ui/widget-godoc`, `ui/a11y-audit` and `ui/hidpi-keys` are `[wip]` branches paused at a usage limit, not for merge: a senior (Opus) picks each up from its branch, finishes it, and the reviewer then reviews it. Docs-gate audit of radui packages: junior, Sonnet, with the reviewer checking.
+  - `ui/widget-godoc`, `ui/a11y-audit` and `ui/hidpi-keys` are finished. `ui/widget-godoc` is merged (via `mrg/widget-godoc`). `ui/a11y-audit` is in review as `mrg/a11y-audit`. `ui/hidpi-keys` (6fdfb97) is in review as `mrg/hidpi-keys`, with the review's fixes on that branch (see "Builder notes: hidpi-keys review fixes" at the end of this file); it rebases onto main after `mrg/a11y-audit` merges, as both change `widget/root.go` and this file. Docs-gate audit of radui packages: junior, Sonnet, with the reviewer checking.
 - Tier 4, major:
   - `a11y.Open(*Options)` and `widget.Run` options plus `Root.Step(ev)`, one reviewed API sketch first: senior, Opus.
   - `Primary+` shortcut token resolved in `window`: senior, Opus.
@@ -813,8 +813,11 @@ Design notes (from the first pass; popups and IME not built yet):
   message-only (HWND_MESSAGE) window, which also owns the clipboard.
 - Present: per-window DIB section (top-down 32bpp, the same premultiplied
   BGRA as gfx.Surface, so Pix aliases the DIB bits), BitBlt of damage
-  rects; any client strip beyond FramebufferSize (fractional rounding)
-  is filled by stretching the edge row/column. Frame pacing by a timer
+  rects. At a fractional scale the logical size is picked so that
+  FramebufferSize always covers the whole client area (logicalSize in
+  window/window.go, TestLogicalSize); the framebuffer may be up to one
+  logical pixel bigger, and the window clips the excess, so no strip
+  along the right or bottom edge goes unpainted. Frame pacing by a timer
   at the monitor refresh (GetDeviceCaps VREFRESH). FramebufferAge 1
   after the first present, 0 after a resize; PreviousFrame is the
   buffer itself.

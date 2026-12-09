@@ -199,3 +199,33 @@ func TestTextAreaScrollAPI(t *testing.T) {
 		t.Error("ScrollView.OnScroll not called")
 	}
 }
+
+func TestTextAreaTab(t *testing.T) {
+	a := NewTextArea()
+	r, _ := newTestRoot(t, 400, 200, Column(a).WithPadding(Pad(10)))
+	r.SetFocus(a)
+	a.SetText("a\nb")
+	press(r, window.KeyTab, 0)
+	if a.Text() != "\ta\nb" {
+		t.Fatalf("tab: %q", a.Text())
+	}
+	a.SelectAll()
+	press(r, window.KeyTab, 0)
+	if a.Text() != "\t\ta\n\tb" {
+		t.Fatalf("block indent: %q", a.Text())
+	}
+	press(r, window.KeyTab, window.ModShift)
+	if a.Text() != "\ta\nb" {
+		t.Fatalf("outdent: %q", a.Text())
+	}
+	press(r, window.KeyEscape, 0)
+	press(r, window.KeyTab, 0)
+	if a.Text() != "\ta\nb" {
+		t.Fatalf("esc,tab inserted: %q", a.Text())
+	}
+	a.SetIndent("")
+	press(r, window.KeyTab, 0)
+	if a.Text() != "\ta\nb" {
+		t.Fatalf("empty indent inserted: %q", a.Text())
+	}
+}

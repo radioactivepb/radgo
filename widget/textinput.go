@@ -283,6 +283,17 @@ func (a *TextArea) SetWrap(wrap bool) {
 	a.sync(true)
 }
 
+// SetIndent sets the text the Tab key inserts, "\t" by default, for
+// example "    " for four spaces. Tab on a selection of several lines
+// indents each line, and Shift+Tab removes one indent from the lines.
+// An empty indent gives Tab back to focus traversal. Either way, Escape
+// followed by Tab moves the focus on, so keyboard users are never
+// trapped in the editor.
+func (a *TextArea) SetIndent(s string) { a.ed.indent = s }
+
+// Indent returns the text the Tab key inserts (see SetIndent).
+func (a *TextArea) Indent() string { return a.ed.indent }
+
 // Wrap reports whether long lines wrap (see SetWrap).
 func (a *TextArea) Wrap() bool { return !a.noWrap }
 
@@ -298,6 +309,7 @@ func NewTextArea() *TextArea {
 	a := &TextArea{Lines: 6}
 	a.ed.owner = &a.Base
 	a.ed.multiline = true
+	a.ed.indent = "\t"
 	a.ContextMenu = a.EditMenu
 	a.ed.onChange = func(s string) {
 		if a.OnChange != nil {

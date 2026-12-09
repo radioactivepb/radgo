@@ -2053,6 +2053,13 @@ Open items:
 - Windows run: `go test -count=1 -run TestCallPointerSurvivesStackGrowth ./sys/win32 ./sys/serial` (amd64 and `GOARCH=386`).
 - No behaviour change an app would notice, apart from a few more small heap allocations per call.
 
+## Reviewer notes: net/httpcache docs gate and DiskStore fixes (2026-12-09, 6:05 AM CST, branch be/docs-httpcache)
+
+- Docs-gate pass for the whole package (package doc with when to use and quick start; RoundTrip, Store, DiskStore, MemoryStore, Meta, Transport fields), cherry-picked e06e7ee plus follow-ups.
+- Code fixes: an empty DiskStore.Dir (the current directory) now enforces MaxBytes; the scan and eviction see only the store's own files (two-hex directories in either case, 64-hex entry names, .tmp-* leftovers), so other files in Dir are never counted or deleted.
+- Independent docs and code review: passes after the fixes; the tests fail against the old walk.
+- Open: the zero DiskStore writes into the current directory (pre-existing, now documented); symlinked entry subdirectories are written through but not counted (documented).
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

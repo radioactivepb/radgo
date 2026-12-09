@@ -38,7 +38,7 @@ The reviewer is never weaker than the author. Decisions are logged in [DECISIONS
   - `RADUI_A11Y` parsing parity, package doc sample, document the macOS Expand/Collapse gap: junior, Sonnet.
   - Windows `file://` URI with the leading slash before the drive letter: senior, Opus.
   - AppImage runtime checksum pin in `build.go`: junior, Sonnet.
-  - `ui/widget-godoc`, `ui/a11y-audit` and `ui/hidpi-keys` are finished. `ui/widget-godoc` is merged (via `mrg/widget-godoc`). `ui/a11y-audit` is in review as `mrg/a11y-audit`. `ui/hidpi-keys` (6fdfb97) is in review as `mrg/hidpi-keys`, with the review's fixes on that branch (see "Builder notes: hidpi-keys review fixes" at the end of this file); it rebases onto main after `mrg/a11y-audit` merges, as both change `widget/root.go` and this file. Docs-gate audit of radui packages: junior, Sonnet, with the reviewer checking.
+  - `ui/widget-godoc`, `ui/a11y-audit` and `ui/hidpi-keys` are finished. `ui/widget-godoc` is merged (via `mrg/widget-godoc`). `ui/a11y-audit` is in review as `mrg/a11y-audit`. `ui/hidpi-keys` (6fdfb97) is in review as `mrg/hidpi-keys`, with the review's fixes on that branch (see "Builder notes: hidpi-keys review fixes" at the end of this file); `mrg/a11y-audit` merged (c4b1c30) and main is merged into `mrg/hidpi-keys` (cf3ec02); next is review, then QA. Docs-gate audit of radui packages: junior, Sonnet, with the reviewer checking.
 - Tier 4, major:
   - `a11y.Open(*Options)` and `widget.Run` options plus `Root.Step(ev)`, one reviewed API sketch first: senior, Opus.
   - `Primary+` shortcut token resolved in `window`: senior, Opus.
@@ -1132,3 +1132,55 @@ on main, for the reviewer's points:
   alert (2), so an app that used RoleAlert for a modal alert has it
   read as a notification. There is no separate alert role; adding one
   needs an API sketch.
+
+## Builder notes: hidpi-keys review fixes (2026-12-09, branch mrg/hidpi-keys)
+
+`ui/hidpi-keys` (6fdfb97) was one `[wip]` commit paused at a usage limit.
+`mrg/hidpi-keys` merges that exact commit (9024cd2, so 6fdfb97 is an
+ancestor of the branch: not a rebased copy) and adds the fixes on top.
+`git cherry` cannot match it because it is merged, not re-applied;
+`git merge-base --is-ancestor origin/ui/hidpi-keys origin/mrg/hidpi-keys`
+is the check before deleting `ui/hidpi-keys`.
+
+What the branch does:
+- Fractional-scale buffers. Wayland sizes the whole buffer (content,
+  title bar, margins) as the logical surface times the scale, rounded
+  once, as fractional-scale-v1 asks, so the compositor does not
+  resample the window (bufferLayout in window/wayland_linux.go,
+  csd_linux_test.go). Windows picks the logical size so the framebuffer
+  always covers the client area (logicalSize, TestLogicalSize).
+- Keyboard navigation and focus: Tab skips hidden, disabled and
+  zero-size widgets; a RadioGroup is one Tab stop; modal layers take the
+  focus from below and Pop gives it back; Escape stops at a modal layer;
+  hiding or disabling the focused widget moves the focus up. The rules
+  are written once in the widget package doc ("Keyboard focus").
+  Tests: widget/keyboard_test.go.
+- Scroll offsets are whole device pixels, the end included (the largest
+  offset is rounded down, so less than one device pixel of the far edge
+  can stay unshown at a fractional scale), and a smooth scroll always
+  settles. Tests: TestScrollEndWholeDevicePixels, TestScrollSmoothSettles.
+
+Review fixes on the branch: the window package did not build and
+root.go was not gofmt'd (1b4dc9e); scroll end offsets and glides that
+never ended (950f822); no test for logicalSize (4bde104); the
+TestDamageRepaint note cited a test that does not exist (9413f34);
+focus rules only in code (6f70dab); SetDisabled's focus and press
+clean-up undocumented and untested (93b0403); the Windows present note
+here described edge stretching the code no longer does (b5aeb85).
+
+Relation to TASKS L8 and L9 (main's TASKS.md, not changed here):
+- L8 (smooth scroll never ends, widget/scroll.go on main): 950f822
+  changes the same glide so each step moves at least one device pixel
+  and a step that cannot move stops it; TestScrollSmoothSettles covers
+  it. The reviewer should confirm before the lead closes L8 at merge.
+- L9 (partial repaint differs from a full one at 1.25/1.5/1.75): not
+  fixed. Known issue: a partial repaint whose edge cuts a button differs
+  by one colour level along the button's top and bottom edges at
+  fractional scales (and a single pixel at some positions at 2).
+  TestPartialRepaintEdgeInsideButton reproduces it and is skipped;
+  TestDamageRepaint steps around it with a Focus() step. The cause is
+  not found (the same stroke drawn with gfx alone does not show it).
+
+Not tested on a real machine: KDE at 125% and 150%, Windows, macOS
+(TASKS J9, Josh's machines). Tested only with the in-process test host
+and the Wayland buffer-layout unit tests on Linux, plus cross-builds.

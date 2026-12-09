@@ -698,6 +698,13 @@ useful under a headless compositor.
   that paint their hover state implement `widget.HoverPainter`; the root
   repaints only those when the pointer moves. macOS presents whole
   frames.
+- **Fractional scales.** At 1.25, 1.5 and 1.75 a partial repaint whose
+  edge cuts a button can differ from a full repaint by one colour level
+  along the button's top and bottom edges, until the next full repaint
+  (known issue, cause not found; `TestPartialRepaintEdgeInsideButton`
+  is skipped). Fractional-scale buffers and keyboard focus are tested
+  in-process only: not yet on real KDE at 125% or 150%, Windows or
+  macOS.
 - **Accessibility.** AT-SPI on Linux; NSAccessibility on macOS is
   Experimental (tested in-process, not yet with VoiceOver). Text exposes characters, words, sentences and visual lines
   (soft wraps included), with character extents and offset-at-point

@@ -76,7 +76,8 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // page, \U+XXXX escapes are expanded, and the TEXT control codes %%d,
 // %%p, %%c and %%% become °, ±, Ø and %. A TEXT height of 0, which
 // DXF reads as the height of the text style, becomes the fixed height
-// of the STYLE entry the text names (Standard if none) when that is
+// of the STYLE entry the text names (Standard if none; the first entry
+// of a name counts, and shape file entries do not) when that is
 // positive; otherwise, for a style with no fixed height or one the file
 // does not define, the height stays 0.
 //
@@ -125,8 +126,9 @@ type parser struct {
 	units    int // $INSUNITS
 	unitsSet bool
 	seen     map[string]bool // table entries read, by kind and upper-case name
-	// styleHeight is the fixed height of each STYLE entry that has one,
-	// by upper-case name; zero-height TEXT takes it in finish.
+	// styleHeight is the fixed height (0 for none) of the first text
+	// STYLE entry of each upper-case name; zero-height TEXT takes it in
+	// finish.
 	styleHeight map[string]float64
 }
 
@@ -294,6 +296,8 @@ func (p *parser) finish() {
 	// TEXT height 0 means the height of the text style: take the style's
 	// fixed height where it has one (the STYLE table may come after the
 	// entities), and keep 0 where it has none or the style is missing.
+	// ALIGNED text (72=3) is drawn at a height set by its alignment
+	// points; Read reports group 40 for it all the same.
 	if len(p.styleHeight) > 0 {
 		for _, e := range p.d.Entities {
 			t, ok := e.(*drawing.Text)
@@ -304,7 +308,7 @@ func (p *parser) finish() {
 			if name == "" {
 				name = "Standard"
 			}
-			if h, ok := p.styleHeight[strings.ToUpper(name)]; ok {
+			if h := p.styleHeight[strings.ToUpper(name)]; h > 0 {
 				t.Height = h
 			}
 		}
@@ -551,6 +555,7 @@ func (p *parser) table(kind string, rec []pair) error {
 	case "STYLE":
 		var ts drawing.TextStyle
 		var height float64
+		shape := false
 		inACAD := false
 		for _, g := range rec {
 			switch g.code {
@@ -561,6 +566,12 @@ func (p *parser) table(kind string, rec []pair) error {
 				// looked at it.
 				if f, err := p.float(g); err == nil {
 					height = f
+				}
+			case 70:
+				// Flag 1 marks a shape file entry, not a text style; a
+				// bad flag reads as none.
+				if n, err := strconv.Atoi(strings.TrimSpace(g.val)); err == nil {
+					shape = n&1 != 0
 				}
 			case 3:
 				ts.FontFile = p.text(g.val)
@@ -581,11 +592,11 @@ func (p *parser) table(kind string, rec []pair) error {
 				}
 			}
 		}
-		if u := strings.ToUpper(ts.Name); u != "" && height > 0 {
+		if u := strings.ToUpper(ts.Name); u != "" && !shape {
 			if p.styleHeight == nil {
 				p.styleHeight = map[string]float64{}
 			}
-			if _, ok := p.styleHeight[u]; !ok { // the first entry of a name wins
+			if _, ok := p.styleHeight[u]; !ok { // the first entry of a name wins, whatever its height
 				p.styleHeight[u] = height
 			}
 		}

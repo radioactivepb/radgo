@@ -184,7 +184,7 @@ func TestDegenerateEntitiesAreLeftOut(t *testing.T) {
 		&drawing.Arc{Radius: 1, StartAngle: 10, EndAngle: 10}, &drawing.Arc{},
 		&drawing.Ellipse{}, &drawing.Ellipse{MajorAxis: pt(1, 0), EndParam: 6},
 		&drawing.Spline{Degree: 3, ControlPoints: []drawing.Point{{}}, Knots: []float64{0}},
-		&drawing.Text{Height: -1, Value: "x"}, &drawing.Text{Height: 1},
+		&drawing.Text{Height: 0, Value: "x"}, &drawing.Text{Height: -1, Value: "x"}, &drawing.Text{Height: 1},
 		&drawing.Line{}, // zero length is valid
 	}}
 	s := writeStr(t, d, R2018)

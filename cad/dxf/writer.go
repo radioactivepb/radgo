@@ -115,12 +115,10 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) error {
 // no valid form are left out: polylines with fewer than two vertices,
 // hatches with no loop of three vertices, circles and arcs without a
 // positive radius or a sweep, ellipses with no axis, ratio or sweep,
-// splines whose degree, point count or knots do not fit, and text with a
-// negative height or no characters. Text with height 0 is written with
-// height 0 and its style, as DXF allows; DXF reads it as the height of
-// the text style, and every style Write writes has no fixed height, so
-// the program that opens the file chooses the height. Give the text a
-// height of its own where that matters.
+// splines whose degree, point count or knots do not fit, and text with
+// no characters or a height that is not positive. [Read] replaces a TEXT
+// height of 0 with its style's fixed height, so TEXT with height 0 whose
+// style has no fixed height is left out.
 //
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a non-finite
@@ -999,8 +997,7 @@ func (w *writer) entities() {
 // the ones that cannot: polylines with fewer than two vertices, hatches
 // with no usable loop, circles and arcs with no positive radius, arcs
 // that sweep nothing, ellipses and splines that are not well formed, and
-// text with no characters or a negative height. Height 0 is valid: it
-// means the height of the text style.
+// text with no characters or no height.
 func writable(e drawing.Entity) bool {
 	switch v := e.(type) {
 	case *drawing.Line:
@@ -1026,7 +1023,7 @@ func writable(e drawing.Entity) bool {
 		}
 		return v.Knots[len(v.Knots)-1] > v.Knots[0]
 	case *drawing.Text:
-		return v.Height >= 0 && !math.IsInf(v.Height, 0) && strings.TrimSpace(v.Value) != ""
+		return v.Height > 0 && !math.IsInf(v.Height, 0) && strings.TrimSpace(v.Value) != ""
 	case *drawing.Hatch:
 		return len(hatchLoops(v.Loops)) > 0
 	}

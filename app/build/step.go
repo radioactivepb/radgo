@@ -375,9 +375,9 @@ func (b *Builder) runStep(ctx context.Context, s *Step) error {
 			return err
 		}
 		if b.upToDate(s, key) {
-			if b.verbose {
-				b.printf(b.stderr, "• %s (up to date)\n", s.name)
-			}
+			// Printed always, so a skipped step does not look like one
+			// that never ran.
+			b.printf(b.stderr, "• %s (up to date)\n", s.name)
 			return nil
 		}
 	}

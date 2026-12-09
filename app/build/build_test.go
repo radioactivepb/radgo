@@ -402,3 +402,18 @@ func TestEmbeddedTask(t *testing.T) {
 		t.Fatal(err, ran)
 	}
 }
+
+func TestUpToDateLine(t *testing.T) {
+	dir := t.TempDir()
+	for i, want := range []string{"• s\n", "• s (up to date)\n"} {
+		var errOut bytes.Buffer
+		b := New(&Options{Dir: dir, Args: []string{"s"}, Stdout: io.Discard, Stderr: &errOut})
+		b.Step("s", func(context.Context, *Run) error { return nil }).Key("k")
+		if err := b.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if errOut.String() != want {
+			t.Errorf("run %d: stderr %q, want %q", i, errOut.String(), want)
+		}
+	}
+}

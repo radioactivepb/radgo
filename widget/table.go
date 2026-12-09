@@ -11,6 +11,7 @@ import (
 
 // TableColumn describes one column of a Table.
 type TableColumn struct {
+	// Title is the header text.
 	Title string
 	// Width is the column's width in logical pixels; 0 shares the room
 	// the fixed columns leave. Dragging a header edge fixes it.
@@ -23,10 +24,14 @@ type TableColumn struct {
 // resized by dragging their edges, and sorted by clicking when OnSort is
 // set, over virtualized rows of cells. Selection, keyboard handling and
 // activation are the List's (Table.List).
+//
+// Make one with NewTable; the zero Table has no rows.
 type Table struct {
 	Base
+	// Columns are the columns, left to right. The table writes a
+	// column's Width when the user resizes it.
 	Columns []TableColumn
-	// Cell returns the text of a cell.
+	// Cell returns the text of a cell. It must be set.
 	Cell func(row, col int) string
 	// OnSort is called when a header is clicked, with the column and
 	// direction to sort by; the app sorts its rows and calls Refresh.

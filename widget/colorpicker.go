@@ -18,6 +18,8 @@ import (
 //
 // The colour is kept as HSV, so the hue survives dragging to grey or
 // black and back.
+//
+// Make one with NewColorPicker; the zero ColorPicker is not usable.
 type ColorPicker struct {
 	Base
 	// OnChange is called as the colour changes, also while dragging.
@@ -653,6 +655,8 @@ func (g *swatchGrid) AccessRequest(key int, r a11y.Request) bool {
 // ColorButton shows a colour and opens a ColorPicker below it when
 // clicked. Configure the picker through Picker; its OnChange belongs to
 // the button.
+//
+// Make one with NewColorButton; the zero ColorButton is not usable.
 type ColorButton struct {
 	Button
 	// OnChange is called as the colour changes in the open picker.

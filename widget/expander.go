@@ -11,6 +11,8 @@ import (
 // "Recent"). The header takes focus; Space or Enter toggles it, Right
 // opens and Left closes it. It is a vertical Flex of the header and the
 // content.
+//
+// Make one with NewExpander; the zero Expander is not usable.
 type Expander struct {
 	Flex
 	// OnToggle is called after the user opens or closes the section.
@@ -205,7 +207,7 @@ func (h *expanderHeader) Access(c *AccessContext) {
 	}
 }
 
-// AccessRequest toggles, expands or collapses the expander (AccessRequester).
+// AccessRequest toggles, expands or collapses the expander (AccessActor).
 func (h *expanderHeader) AccessRequest(key int, r a11y.Request) bool {
 	if key != -1 || r.Kind != a11y.DoAction {
 		return false

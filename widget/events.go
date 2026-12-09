@@ -26,6 +26,9 @@ const (
 // PointerEvent is pointer input. Pos is in the receiving widget's
 // coordinates: (0, 0) is its top left corner.
 type PointerEvent struct {
+	// Kind says what happened and Pos where. Button is the button that
+	// went down or up (PointerDown and PointerUp), zero otherwise; Mods
+	// are the modifier keys held.
 	Kind    PointerKind
 	Pos     gfx.Point
 	Button  window.Button
@@ -38,6 +41,11 @@ type PointerEvent struct {
 // KeyEvent is a key press, repeat or release, sent to the focused widget
 // and then its ancestors until one handles it.
 type KeyEvent struct {
+	// Key is the logical key for the current keyboard layout (or
+	// window.KeyUnknown) and Code the platform's physical key code, as
+	// in window.KeyEvent. Pressed is false for a release; Repeat marks
+	// a press repeated while the key is held. Mods are the modifier keys
+	// held, Caps Lock and Num Lock included.
 	Key     window.Key
 	Code    uint32
 	Pressed bool

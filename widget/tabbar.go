@@ -14,6 +14,8 @@ import (
 // lets many tabs share one editor. Tabs shrink, then scroll, when they
 // do not fit. Clicking the close button or middle-clicking a tab calls
 // OnClose; the application removes the tab (or asks first).
+//
+// Make one with NewTabBar; the zero TabBar is not usable.
 type TabBar struct {
 	Base
 	// OnSelect is called when the user picks a tab.
@@ -60,7 +62,10 @@ func (t *TabBar) Add(title string) int {
 	return len(t.tabs) - 1
 }
 
-// Insert puts a tab at index i.
+// Insert puts a tab titled title at index i; an i outside [0, Len] is
+// moved to the nearest end. The selected tab stays selected (its index
+// moves up when the new tab goes before it); the first tab ever added is
+// selected. OnSelect is not called.
 func (t *TabBar) Insert(i int, title string) {
 	i = clampInt(i, 0, len(t.tabs))
 	t.tabs = append(t.tabs[:i], append([]tabItem{{title: title}}, t.tabs[i:]...)...)
@@ -90,10 +95,10 @@ func (t *TabBar) Remove(i int) {
 	t.changed()
 }
 
-// Title returns tab i's title.
+// Title returns tab i's title. It panics if i is not in [0, Len).
 func (t *TabBar) Title(i int) string { return t.tabs[i].title }
 
-// SetTitle renames tab i.
+// SetTitle renames tab i. An i outside [0, Len) does nothing.
 func (t *TabBar) SetTitle(i int, s string) {
 	if i >= 0 && i < len(t.tabs) && t.tabs[i].title != s {
 		t.tabs[i].title, t.tabs[i].lay = s, nil
@@ -414,7 +419,7 @@ func (t *TabBar) Access(c *AccessContext) {
 	}
 }
 
-// AccessRequest carries out an assistive technology request on part key of the TabBar (AccessRequester).
+// AccessRequest carries out an assistive technology request on part key of the TabBar (AccessActor).
 func (t *TabBar) AccessRequest(key int, r a11y.Request) bool {
 	if key >= 0 && key < len(t.tabs) && r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
 		t.pick(key)

@@ -14,6 +14,10 @@
 // text, so typing re-checks only the line being edited. URLs and email
 // addresses are skipped; Ignore skips anything else that is not prose,
 // such as code (syntax.Highlighter.HasScope tells where that is).
+//
+// It needs a Hunspell dictionary on disk (spell.OpenLang finds the
+// installed ones); without one there is nothing to check against. It
+// checks words, not grammar.
 package spellcheck
 
 import (
@@ -26,7 +30,8 @@ import (
 )
 
 // Checker is a widget.TextStyler that underlines misspelled words. Use
-// it from the UI goroutine.
+// it from the UI goroutine (it is not safe for concurrent use). Make one
+// with New; the zero Checker is not usable.
 type Checker struct {
 	// Color is the wavy underline's colour; zero means red.
 	Color gfx.Color
@@ -48,7 +53,8 @@ type Checker struct {
 // starts forgetting the least recently checked.
 const cacheLines = 20000
 
-// New returns a checker using dictionary d.
+// New returns a checker using dictionary d. With a nil d it marks
+// nothing until SetDictionary gives it one.
 func New(d *spell.Dictionary) *Checker {
 	return &Checker{dict: d, cur: map[string][]spell.Misspelling{}}
 }
@@ -165,7 +171,8 @@ func (c *Checker) WordAt(text string, i int) (start, end int, word string, ok bo
 
 // AddWord adds word to the dictionary for this run, forgets cached
 // results and restyles area. Keep a personal word list yourself to add
-// the words again at the next start.
+// the words again at the next start. area may be nil. The checker must
+// have a dictionary.
 func (c *Checker) AddWord(area *widget.TextArea, word string) {
 	c.dict.Add(word)
 	c.Forget()

@@ -4,6 +4,33 @@
 // Core Foundation basics, and the keyboard layout for text input).
 // Apps use package window instead.
 //
+// # When to use it
+//
+// Use it to reach a macOS API that radui does not wrap, or when working
+// on the macOS backend. Its Objective-C API exists only when building
+// for macOS. It is a thin layer and does not hide Objective-C's memory
+// rules. Do not use it for windows,
+// input or drawing; package window and package widget do that, the same
+// on every platform.
+//
+// # Quick start
+//
+// Load the system libraries, open an autorelease pool, and send messages.
+// PoolPush locks the goroutine to its OS thread, so pop the pool on the
+// same goroutine:
+//
+//	if err := darwin.Load(); err != nil {
+//		return err
+//	}
+//	pool := darwin.PoolPush()
+//	defer darwin.PoolPop(pool)
+//	info := darwin.Class("NSProcessInfo").Send("processInfo")
+//	fmt.Println(info.Send("operatingSystemVersionString").GoString())
+//
+// AppKit objects may be used only from the main thread, the goroutine that
+// called window.NewApp. Once Load has succeeded, Class and Sel may be
+// called from any goroutine.
+//
 // Nothing here calls back from C into Go, which radlib-go/sys/ffi does
 // not support. The window backend is built around that: it pulls events
 // with -[NSApplication nextEventMatchingMask:...], polls window state,
@@ -20,6 +47,7 @@
 //
 // Experimental, with the macOS side of package window: the live tests
 // passed on macOS 27 (arm64, and amd64 under Rosetta) on 2026-12-08, but
-// changes since then have only been compiled for macOS, not run, and
-// accessibility (NSAccessibility, VoiceOver) is not there yet.
+// changes since then have only been compiled for macOS, not run. Package
+// a11y's NSAccessibility adapter uses this package and has been tested
+// in-process only, never with VoiceOver.
 package darwin

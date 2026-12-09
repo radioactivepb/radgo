@@ -2,6 +2,12 @@
 // widgets laid out with flex-style rows and columns, themed (light and
 // dark), and driven by the same explicit poll loop as package window.
 //
+// Use it for desktop application windows: forms, lists, editors,
+// documents, dialogs and menus. It is not a web view and does not lay out
+// HTML. An app that draws everything itself (a game, a canvas) needs only
+// package window and gfx; to render without a window, give a Root an
+// offscreen Host (see Host) or print with package widget/pdfexport.
+//
 // A Root binds a widget tree to a window. Feed it the window's events and
 // call Frame once per loop iteration; it lays out, paints and presents
 // only when something changed:
@@ -23,6 +29,65 @@
 // coordinates are logical pixels; the Painter applies the window's
 // scale. Each widget's rectangle is relative to its parent.
 //
-// Everything runs on the goroutine that owns the window. Nothing in the
-// package is global: two Roots, or two apps, never share state.
+// Nothing in the package is global: two Roots, or two apps, never share
+// state.
+//
+// # Threading
+//
+// Widgets, Roots and Themes are not safe for concurrent use. Create,
+// read and change them only on the UI goroutine: the one that polls the
+// window's App, which is the goroutine running Run (or your own loop of
+// Root.Handle and Root.Frame). On macOS that is the main goroutine, since
+// window.NewApp must be called from main; on Windows it is the goroutine
+// that called window.NewApp, which NewApp locks to its OS thread.
+//
+// Every callback the package makes runs on that goroutine, from Handle
+// or Frame: the On... fields, hooks such as List.Text or DocView.Custom,
+// Layer.Dismiss, and the functions given to Root.After, Root.Animate and
+// Root.Post. A callback may change any widget directly.
+//
+// From any other goroutine (a file watcher, a network reply, a tray
+// callback), hand work back with Root.Post, which runs a function on the
+// UI goroutine at the Root's next Frame and wakes the loop, or post an
+// event of your own with window.App.Post, which reaches Root.OnEvent.
+// These two are the only calls that are safe from other goroutines. Run
+// itself forwards assistive technologies' requests to the UI goroutine.
+// Slow work (loading a file, highlighting a large document) belongs on
+// another goroutine, with the result posted back: while a callback runs,
+// the window does not repaint.
+//
+// # Zero values
+//
+// Make widgets with their New function (NewButton, NewList, Row, ...):
+// most keep internal state that the constructor sets up, such as
+// focusability, scroll state and selection, and their zero value is not
+// usable. The exceptions are said in their docs: Base, Flex, Stack,
+// Spacer, Padding, Grid, Label, Separator, IconView, Image, ProgressBar
+// and Spinner work as zero values (or struct literals), with the zero
+// fields meaning what their docs say.
+//
+// The zero Root and the zero Theme are not usable: use NewRoot, and
+// NewTheme or NewThemeFonts.
+//
+// Plain data types are made as literals, and their zero fields mean the
+// default: Layer, MenuItem, Toast, Span, Block, TableColumn, TextStyle,
+// Tokens, Insets, Size and Constraints. A zero Tokens is the built-in
+// look.
+//
+// A nil callback means nobody is listening: OnClick, OnChange and the
+// other On... fields, and the onChange and onClose arguments of the New
+// functions, may be nil, and nil ones are not called. Fields that supply
+// content say when they are required (Table.Cell and Tree.Children are);
+// optional ones say what nil does.
+//
+// # Errors
+//
+// Few calls return errors. NewTheme fails when no UI font is installed.
+// Root.Frame, and so Run, return the error of presenting a frame; with a
+// window.Window host that error is fatal (the connection to the display
+// is gone) and window.App.Err reports it too. Run otherwise returns the
+// app's error once it stops. File dialogs answer through
+// window.FileDialogEvent.Err: window.ErrDialogCancelled when the user
+// dismissed the dialog, window.ErrNoFileDialogs where the desktop has no
+// file dialog service.
 package widget

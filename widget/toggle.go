@@ -137,7 +137,7 @@ func (t *toggle) Paint(p *Painter) {
 	}
 }
 
-// Event activates the toggle on a click or on Space.
+// Event activates the toggle on a left click or on Space.
 func (t *toggle) Event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:
@@ -161,10 +161,11 @@ func (t *toggle) Event(e Event) bool {
 	return false
 }
 
-// Checkbox is a box that toggles between checked and unchecked.
+// Checkbox is a box that toggles between checked and unchecked. Make
+// one with NewCheckbox; the zero Checkbox is not usable.
 type Checkbox struct {
 	toggle
-	OnChange func(checked bool)
+	OnChange func(checked bool) // the user toggled it, if set
 }
 
 // NewCheckbox returns an unchecked checkbox with a label.
@@ -192,10 +193,11 @@ func (c *Checkbox) SetChecked(v bool) {
 	}
 }
 
-// Switch is an on/off toggle drawn as a sliding switch.
+// Switch is an on/off toggle drawn as a sliding switch. Make one with
+// NewSwitch; the zero Switch is not usable.
 type Switch struct {
 	toggle
-	OnChange func(on bool)
+	OnChange func(on bool) // the user toggled it, if set
 }
 
 // NewSwitch returns a switch that is off.
@@ -223,10 +225,12 @@ func (s *Switch) SetOn(v bool) {
 }
 
 // RadioGroup ties Radios together so that one at a time is selected.
+// Make one with NewRadioGroup and its radios with NewRadio: the zero
+// RadioGroup starts with index 0 selected, not -1.
 type RadioGroup struct {
 	radios   []*Radio
 	selected int
-	// OnChange is called with the newly selected index.
+	// OnChange, if set, is called with the index the user selects.
 	OnChange func(index int)
 }
 
@@ -252,7 +256,9 @@ func (g *RadioGroup) Select(i int) {
 	}
 }
 
-// Radio is one option of a RadioGroup.
+// Radio is one option of a RadioGroup, made by RadioGroup.NewRadio.
+// Up, Down, Left and Right move the selection to the next radio of the
+// group, wrapping at the ends.
 type Radio struct {
 	toggle
 	group *RadioGroup

@@ -11,8 +11,17 @@ import (
 )
 
 // Run drives roots until the app has no windows left: it polls events,
-// hands each to the Root of its window, closes windows whose Root allows
-// it, and calls Frame on every root. It returns the app's error, if any.
+// hands each to the Root of its window (events for no window, such as
+// the app's own posted events, to every root), closes a window on a
+// close request when its Root's OnClose allows it, and calls Frame on
+// every root. It also connects the roots to the platform's
+// accessibility service, in the background, and serves their trees
+// while an assistive technology listens.
+//
+// Run must be called on the goroutine that made the app (see Threading
+// in the package doc) and returns when the app stops: nil once the last
+// window is closed, the app's error (window.App.Err) when it failed, or
+// the first error a Root's Frame returned.
 //
 // Run is a convenience; an app that needs its own loop can do the same
 // with Root.Handle, Root.Frame and Root.Deadline.

@@ -31,6 +31,7 @@ const (
 // Spans. It is the shape Markdown, HTML or any other markup converts
 // into; fields that do not apply to a Kind are ignored.
 type Block struct {
+	// Kind says what the block is and so which fields apply.
 	Kind BlockKind
 	// Spans is the inline content of paragraphs, headings and table
 	// cells, and the alternative text of images.
@@ -75,6 +76,8 @@ type Block struct {
 // Set the hooks before SetBlocks (or call Rebuild after changing
 // LoadImage, Highlight or Custom); OnLink and OnTask may change at any
 // time.
+//
+// Make one with NewDocView; the zero DocView is not usable.
 type DocView struct {
 	Flex
 	// OnLink is called with a link span's target when it is clicked.

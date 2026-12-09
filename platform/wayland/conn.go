@@ -95,7 +95,11 @@ type Conn struct {
 }
 
 // Dial connects to the compositor named by $WAYLAND_SOCKET or
-// $WAYLAND_DISPLAY (default "wayland-0") under $XDG_RUNTIME_DIR.
+// $WAYLAND_DISPLAY (default "wayland-0") under $XDG_RUNTIME_DIR; an
+// absolute $WAYLAND_DISPLAY is used as the socket path. It returns an
+// error when $XDG_RUNTIME_DIR is needed and not set, when
+// $WAYLAND_SOCKET is not a number or not a Unix socket, or when the
+// connection fails. The caller closes the connection with Conn().Close.
 func Dial() (*Display, error) {
 	if s := os.Getenv("WAYLAND_SOCKET"); s != "" {
 		var fd int
@@ -135,7 +139,8 @@ func Dial() (*Display, error) {
 }
 
 // NewConn wraps an established socket. It returns the wl_display object,
-// which always has id 1.
+// which always has id 1. The Conn owns uc from here on and closes it in
+// Close.
 func NewConn(uc *net.UnixConn) *Display {
 	c := &Conn{
 		uc:      uc,
@@ -179,7 +184,8 @@ func (c *Conn) registerServer(id uint32, p *Proxy, obj Object) {
 // it. Server ids are never reused by the client.
 func (c *Conn) dropServer(id uint32) { delete(c.objects, id) }
 
-// Lookup returns the object with the given id, or nil.
+// Lookup returns the object with the given id, or nil. It is not safe
+// for concurrent use.
 func (c *Conn) Lookup(id uint32) Object { return c.objects[id] }
 
 // forget drops an id after the server confirms it with wl_display.delete_id.
@@ -255,7 +261,10 @@ func (c *Conn) read() error {
 }
 
 // Dispatch blocks until at least one event arrives, then dispatches every
-// complete event in the buffer.
+// complete event in the buffer. Event handlers run before it returns.
+// It returns the read error (a closed socket included), a *ProtocolError
+// the compositor sent, or a decoding error; once it has failed, every
+// later call returns the same error.
 func (c *Conn) Dispatch() error {
 	if c.err != nil {
 		return c.err
@@ -287,7 +296,8 @@ func (c *Conn) Wake() {
 // DispatchTimeout waits up to timeout for events and dispatches every
 // complete event that arrived. A zero timeout only handles what is
 // already readable; a negative one waits indefinitely. It reports whether
-// anything was read.
+// anything was read; false with a nil error means it timed out or Wake
+// interrupted it. Errors are as for Dispatch.
 func (c *Conn) DispatchTimeout(timeout time.Duration) (bool, error) {
 	if c.err != nil {
 		return false, c.err
@@ -355,7 +365,9 @@ func (c *Conn) dispatchBuffered() error {
 }
 
 // Roundtrip sends wl_display.sync and dispatches events until the server
-// answers, so every request sent before it has been processed.
+// answers, so every request sent before it has been processed. Event
+// handlers run while it waits. Errors are those of Dispatch, or of
+// sending the request.
 func (c *Conn) Roundtrip() error {
 	done := false
 	cb, err := c.display.Sync()
@@ -371,7 +383,8 @@ func (c *Conn) Roundtrip() error {
 	return nil
 }
 
-// Close closes the socket and any received file descriptors nobody claimed.
+// Close closes the socket and any received file descriptors nobody
+// claimed. Do not use the Conn or its objects afterwards.
 func (c *Conn) Close() error {
 	for _, fd := range c.rfds {
 		syscall.Close(fd)
@@ -380,7 +393,10 @@ func (c *Conn) Close() error {
 	return c.uc.Close()
 }
 
-// ProtocolError is a fatal error sent by the compositor.
+// ProtocolError is a fatal error sent by the compositor about one object
+// (ObjectID, its protocol id) with an interface-specific Code and a
+// Message for humans. Dispatch returns it; the connection is then
+// unusable.
 type ProtocolError struct {
 	ObjectID uint32
 	Code     uint32

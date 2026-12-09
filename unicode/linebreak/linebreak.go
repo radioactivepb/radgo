@@ -1,10 +1,55 @@
 // Package linebreak finds line break opportunities in UTF-8 text, following
 // UAX #14 (Unicode Line Breaking Algorithm) with its default rules.
 //
+// A break opportunity is a byte offset where a line may end when text is
+// wrapped: after "Hello, " or "world-", but not inside "word" or before a
+// closing parenthesis. Use it to wrap paragraphs: measure each segment and
+// put as many as fit on a line. It does not measure text or choose where to
+// wrap: measure with your font, or with
+// [git.radon.win/radon/radlib-go/unicode/width] for terminal columns. For
+// cursor movement or counting user-perceived characters use
+// [git.radon.win/radon/radlib-go/unicode/segment] (grapheme clusters, words,
+// sentences) instead; a line break opportunity is not a word boundary.
+//
+// # Quick start
+//
+//	for seg := range linebreak.Segments("Hello, world-wide web.\nNext") {
+//		// seg.Text is "Hello, ", "world-", "wide ", "web.\n", "Next".
+//		// seg.Mandatory is true after "\n" and at the end: the line
+//		// must end there; elsewhere it may.
+//		fmt.Printf("%q %v\n", seg.Text, seg.Mandatory)
+//	}
+//
+// # Units and ownership
+//
+// All positions are byte offsets into the input (a string or []byte). A
+// break offset is always at a code point boundary; offset 0 is never a
+// break, and len(s) always is (for non-empty s). Segment texts are
+// subslices of the input, not copies: for a []byte input they alias it.
+// Invalid UTF-8 is not an error: each invalid byte is one code point
+// treated like U+FFFD (class AL).
+//
+// Trailing spaces stay on the segment before the break ("Hello, " above);
+// a renderer usually lets them hang past the right margin.
+//
+// # Tailoring
+//
 // Conditional Japanese starters (CJ) are treated as NS, which corresponds
 // to CSS line-break: strict. Complex-context scripts (Thai, Lao, Khmer,
 // Myanmar and similar) are treated as alphabetic, so they only break at
 // spaces and punctuation; a dictionary-based breaker is out of scope.
+// Nothing else is tailored: there is no hyphenation and no locale option.
+//
+// # Conformance
+//
+// The tables are built from Unicode [UnicodeVersion] (gen.go). The tests run
+// the full LineBreakTest.txt of that version (19,346 cases) with no
+// failures. Breaking is linear in the length of the text.
+//
+// # Concurrency
+//
+// [Segments], [Breaks] and [Class] are safe for concurrent use. A [Breaker]
+// holds scanning state and must be used by one goroutine at a time.
 package linebreak
 
 import (
@@ -13,7 +58,8 @@ import (
 	"git.radon.win/radon/radlib-go/internal/utf8g"
 )
 
-// Text is a string or byte slice.
+// Text is the input type of the functions here: a string or a byte slice
+// holding UTF-8 text (any type whose underlying type is string or []byte).
 type Text = utf8g.Text
 
 // Line_Break classes, in table order (see gen.go).
@@ -76,7 +122,10 @@ const (
 
 // Class returns the Line_Break property of r as its two- or three-letter
 // alias (for example "AL", "NU", "ZWJ"), after the default resolution of
-// AI, SG, XX and SA described in rule LB1.
+// AI, SG, XX and SA described in rule LB1 (AI, SG and XX become AL; SA
+// becomes CM for combining marks and AL otherwise). CJ is reported as
+// "CJ", although the breaking rules treat it as NS (see Tailoring in the
+// package doc). It is safe for concurrent use.
 func Class(r rune) string { return classNames[lbTable.Lookup(r)&0x3F] }
 
 type unit struct {
@@ -382,8 +431,14 @@ func (st *state) advance(cur unit) {
 	st.prevPrev, st.prev = st.prev, cur
 }
 
-// Breaker scans text for break opportunities, carrying context across
-// calls so that rules looking before the previous break still apply.
+// Breaker scans text for break opportunities one at a time, carrying
+// context across calls so that rules looking before the previous break
+// still apply. Use it to stop early (for example after the first line);
+// [Segments] and [Breaks] are simpler when you want them all.
+//
+// A Breaker keeps a reference to its text: for a []byte input do not
+// modify the bytes while scanning. It is not safe for concurrent use. The
+// zero value is a Breaker over empty text: Next returns -1, false at once.
 type Breaker[T Text] struct {
 	s    T
 	pos  int // next code point to examine
@@ -391,7 +446,7 @@ type Breaker[T Text] struct {
 	done bool
 }
 
-// NewBreaker returns a Breaker over s.
+// NewBreaker returns a Breaker positioned at the start of s.
 func NewBreaker[T Text](s T) *Breaker[T] {
 	b := &Breaker[T]{s: s}
 	b.st = state{prev: unit{cl: clSOT}, prevPrev: unit{cl: clSOT}, rawPrev: clSOT}
@@ -418,8 +473,11 @@ func (b *Breaker[T]) consume(cur unit) {
 }
 
 // Next returns the byte offset of the next break opportunity, and whether
-// it is mandatory (after a hard line break character, or at the end of the
-// text). After the break at len(s) it returns -1, false.
+// it is mandatory (after a hard line break character: LF, CR not followed
+// by LF, NEL, U+2028, U+2029 or another BK; or at the end of the text). A
+// break at offset p means a line may end after s[:p]. Offsets strictly
+// increase. After the break at len(s) it returns -1, false, and so it does
+// at once for empty text.
 func (b *Breaker[T]) Next() (pos int, mandatory bool) {
 	s := b.s
 	if b.done || len(s) == 0 {
@@ -440,14 +498,22 @@ func (b *Breaker[T]) Next() (pos int, mandatory bool) {
 	return len(s), true
 }
 
-// Segment is a run of text ending at a break opportunity.
+// Segment is a run of text ending at a break opportunity, as yielded by
+// [Segments].
 type Segment[T Text] struct {
-	Text      T
-	Mandatory bool // the segment ends with a hard line break or the end of text
+	// Text is the segment, a subslice of the input (it aliases a []byte
+	// input). It includes trailing spaces and any hard line break
+	// characters that end it.
+	Text T
+	// Mandatory reports that the segment ends with a hard line break or
+	// the end of the text, so the line must end here.
+	Mandatory bool
 }
 
-// Segments yields the line segments of s: each ends at a break
-// opportunity, including any trailing spaces.
+// Segments yields the line segments of s in order: each ends at a break
+// opportunity, including any trailing spaces. Concatenated they give s
+// exactly. Empty s yields nothing. Breaking stops when the loop body
+// returns early.
 func Segments[T Text](s T) iter.Seq[Segment[T]] {
 	return func(yield func(Segment[T]) bool) {
 		b := NewBreaker(s)
@@ -466,7 +532,8 @@ func Segments[T Text](s T) iter.Seq[Segment[T]] {
 }
 
 // Breaks returns the byte offsets of every break opportunity in s, in
-// order, ending with len(s) when s is not empty.
+// increasing order, ending with len(s) when s is not empty, or nil for
+// empty s. The slice is newly allocated.
 func Breaks[T Text](s T) []int {
 	var out []int
 	b := NewBreaker(s)

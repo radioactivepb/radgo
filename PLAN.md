@@ -2390,6 +2390,26 @@ Independent review (merge after fixes), five findings fixed 2026-12-09 on the re
 - Medium: /W and /W2 iteration was unbounded (`0 65535 500` x 2000: 2.0 s). Each table now stops after 8 x 65536 CID writes (15 ms). Tables that set a CID more than eight times over lose the later entries (TestCIDWidthWork).
 - Low: past MaxDecodeTotal, members of already-decoded object streams resolved to nil and that nil was cached. Budget refusals are no longer cached (object cache or object-stream table), and members of held streams still parse, up to the stream's size again (TestObjStmBudgetSpent).
 
+## Reviewer notes: docs pass, used packages (2026-12-09, 5:27 AM CST)
+
+Branch au/docs-used. Docs only, against the documentation gate (top of this file): no behaviour change, no new exported API; Example tests added. Scope narrowed by the Library Manager (RadTrace release): unicode/{bidi,linebreak,norm,segment,width} and sys/{assoc,dirs,memfd}. cad/{cleanup,drawing,dxf}, image/jpegmeta and text/textenc moved to separate au/docs-p2c-* branches (none were started here).
+
+Done (one commit per package): unicode/bidi, unicode/linebreak, unicode/norm, unicode/segment, unicode/width. Each now has a package doc with when to use it and when not (pointing to linebreak, segment, width, font/shape, net/idna as fits), a quick start matching an Example, units (bytes vs code points vs grapheme clusters vs terminal cells), ownership and aliasing of returned slices, concurrency, zero values, invalid-UTF-8 handling and the existing conformance numbers; every exported identifier documented (the doc checker reports 0 undocumented; bidi's Class constants and Direction values were bare). New Example tests: bidi 5, linebreak 4, norm 5, segment 5, width 3, all with // Output.
+
+Wrong docs found and fixed:
+- `bidi.Result.IsMixed` said "any code point has an odd level"; the code reports any level other than 0 (an RLE before Latin text gives level 2 only, IsMixed true). Doc now says that.
+- segment: checked while writing that Thai and other SA text splits into one word segment per grapheme cluster (not one per run), and WB3d joins spaces but not tabs; documented as measured.
+- linebreak: invalid UTF-8 is treated like U+FFFD, which is class AL (not XX).
+
+Behaviour bugs found: none. Noted, not bugs: an invalid `norm.Form` value (not one of the four constants) gives unspecified results (the quick check and the normalizer disagree), now documented as invalid; norm has no stream-safe limit on combining-mark runs (memory grows with the run), documented.
+
+Review follow-up (approve with changes): segment's invalid-byte note now says combining marks still attach (GB9: "a\xff\u0301b" is "a", "\xff\u0301", "b"); bidi.LookupClass says unassigned code points take the DerivedBidiClass default (R, AL, ET or BN in some ranges, L otherwise: U+07BF AL, U+20C1 ET, U+FDD0 and U+E0000 BN, U+1EC71 AL); Result docs no longer call the zero value valid; Level gives the paragraph level for X9-removed characters at a paragraph start; width.Runes doc rewrapped.
+
+Open items (not fixed, docs-only branch):
+- `bidi.Result` zero value: `Offset(0)` panics (index out of range) while `Resolve("")` gives `Offset(0) == 0`. Documented; a fix would make the zero value behave like `Resolve("")`.
+- `bidi.Resolve` treats "\r\n" as two paragraphs (CR and LF are each class B), so "a\r\nb" has three: "a\r", "\n", "b". Documented on `Paragraph`; other implementations may treat CRLF as one separator, so check before an app relies on paragraph counts.
+- sys/assoc, sys/dirs and sys/memfd are not done here and no longer need to be: main already covers them through other branches (the au/sys-ffi-objc review notes above, and the sys section of api-review/radlib.md on au/api-review; its memfd row recommends a tag-free doc.go). Checks used on this branch: gofmt, go vet on the five targets, `go test -p 2` on the unicode packages and their importers.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

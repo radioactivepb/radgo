@@ -452,3 +452,33 @@ func TestIncrementalParents(t *testing.T) {
 		t.Errorf("stale Prev: parents %v", got)
 	}
 }
+
+// RADUI_A11Y forces Active on only for true values (strconv.ParseBool),
+// checked through Open on a private bus with no org.a11y.Status.
+func TestOpenRADUIA11YEnv(t *testing.T) {
+	privateBus(t)
+	reg := newClient(t, func(c *dbus.Conn, m *dbus.Message) {
+		if m.Member == "Embed" {
+			c.ReplyValues(m, "(so)", []any{c.Name, rootPath})
+		} else {
+			c.ReplyValues(m, "")
+		}
+	})
+	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
+	for _, tc := range []struct {
+		env  string
+		want bool
+	}{{"true", true}, {"1", true}, {"0", false}, {"", false}, {"yes", false}} {
+		t.Run("env="+tc.env, func(t *testing.T) {
+			t.Setenv("RADUI_A11Y", tc.env)
+			a, err := Open(Options{AppName: "env test"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer a.Close()
+			if got := a.Active(); got != tc.want {
+				t.Errorf("RADUI_A11Y=%q: Active() = %v, want %v", tc.env, got, tc.want)
+			}
+		})
+	}
+}

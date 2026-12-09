@@ -2,6 +2,9 @@ package pdfcanvas
 
 import (
 	"bytes"
+	"fmt"
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -11,13 +14,40 @@ import (
 	"git.radon.win/radon/radui-go/text"
 )
 
+// Font-dependent tests use the fonts installed on the machine. When a
+// font they need is missing (no system fonts at all, or no fallback
+// font that splits a mixed-script run) they skip, so a bare CI image
+// still passes. Set RADUI_REQUIRE_FONTS to a true value (strconv.ParseBool:
+// 1, t, true, ...) on machines that are meant to have the fonts, and
+// those tests fail instead, naming the missing font:
+//
+//	RADUI_REQUIRE_FONTS=1 go test ./gfx/pdfcanvas/
+
+// needFont skips t because the font described by format and args is
+// missing, or fails it when RADUI_REQUIRE_FONTS is true.
+func needFont(t *testing.T, format string, args ...any) {
+	t.Helper()
+	msg := "missing font: " + fmt.Sprintf(format, args...)
+	if requireFonts() {
+		t.Fatalf("%s (RADUI_REQUIRE_FONTS is set)", msg)
+	}
+	t.Skip(msg)
+}
+
+// requireFonts reports whether RADUI_REQUIRE_FONTS is set to a true
+// value. Unset or unparsable values mean false.
+func requireFonts() bool {
+	v, err := strconv.ParseBool(os.Getenv("RADUI_REQUIRE_FONTS"))
+	return err == nil && v
+}
+
 // TestDrawGlyphsMixedFontText draws runs that mix a primary font with
 // fallback fonts and checks the page text holds each character once:
 // the text of one font's glyphs must not repeat in another's.
 func TestDrawGlyphsMixedFontText(t *testing.T) {
 	fonts, err := text.SystemFonts(400)
 	if err != nil || len(fonts) == 0 {
-		t.Skip("no system fonts:", err)
+		needFont(t, "no system fonts (err %v)", err)
 	}
 	face := text.NewFace(14, fonts...)
 	for _, tc := range []struct {
@@ -31,7 +61,7 @@ func TestDrawGlyphsMixedFontText(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			run := face.Shape(tc.src, tc.rtl)
 			if !mixedFonts(run) {
-				t.Skip("no fallback font splits", tc.src)
+				needFont(t, "no fallback font for %q: the primary font draws the whole run", tc.src)
 			}
 			var buf bytes.Buffer
 			w := pdf.NewWriter(&buf, nil)

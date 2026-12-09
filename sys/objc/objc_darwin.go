@@ -318,10 +318,11 @@ func PoolPop(p uintptr) {
 	runtime.UnlockOSThread()
 }
 
-// String returns an autoreleased NSString with the text of s. Bytes of s
-// that are not valid UTF-8 become U+FFFD: NSString would otherwise refuse
-// the whole string and return nil, which many AppKit methods reject with
-// an exception that ends the process.
+// String returns an autoreleased NSString with the text of s. Each run of
+// bytes in s that are not valid UTF-8 becomes one U+FFFD, as with
+// strings.ToValidUTF8: NSString would otherwise refuse the whole string
+// and return nil, which many AppKit methods reject with an exception that
+// ends the process.
 func String(s string) ID {
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "\uFFFD")

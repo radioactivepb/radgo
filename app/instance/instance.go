@@ -91,6 +91,11 @@ type Options struct {
 	// temporary directory). Whoever can write to Dir can talk to the
 	// instance and read what later launches send it, so a directory you
 	// set here must be private to the user (dirs.EnsurePrivate checks).
+	//
+	// On Windows, where Lock is not supported yet, the fallback moved on
+	// 2026-12-09 from \tmp\runtime-<uid> to the user's %TMP%; builds
+	// from before and after that date use different directories, so
+	// they would not find each other's instance.
 	Dir string
 }
 

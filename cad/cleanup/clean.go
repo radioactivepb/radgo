@@ -29,8 +29,13 @@ func MergeCollinear(lines []Piece, tol float64) []Piece {
 	return mergeCollinear(mergeCollinear(lines, tol, 0.5), tol, 0)
 }
 
+// angleBuckets is the number of buckets of line directions in a half
+// turn, each about 1e-5 radians wide. The buckets wrap: the last one is
+// next to the first, as a direction just under π is next to 0.
+const angleBuckets = 314159
+
 // angleBucket is the width in radians of a bucket of line directions.
-const angleBucket = 1e-5
+const angleBucket = math.Pi / angleBuckets
 
 func mergeCollinear(lines []Piece, tol, shift float64) []Piece {
 	groups := map[drawing.Style][]lineRec{}
@@ -48,14 +53,21 @@ func mergeCollinear(lines []Piece, tol, shift float64) []Piece {
 			out = append(out, p)
 			continue
 		}
-		// The direction as an angle in [-w/2, π-w/2): a line drawn the
-		// other way, or just under horizontal, joins the horizontal ones
-		// in bucket 0 instead of one at the far end.
+		// The direction as an angle in [0, π), so a line drawn the other
+		// way gets the same one. Its bucket wraps: a direction just under
+		// π that falls in bucket angleBuckets is in bucket 0, as -ε, next
+		// to the directions just over 0. Every bucket edge, 0 included,
+		// is then one of the edges the second pass moves.
 		ang := math.Atan2(d.Y, d.X)
-		if ang < -angleBucket/2 {
+		if ang < 0 {
 			ang += math.Pi
 		}
-		if ang >= math.Pi-angleBucket/2 {
+		if ang >= math.Pi {
+			ang -= math.Pi
+		}
+		bucket := int64(math.Floor(ang/angleBucket + shift))
+		if bucket >= angleBuckets {
+			bucket -= angleBuckets
 			ang -= math.Pi
 		}
 		dir := drawing.Point{X: math.Cos(ang), Y: math.Sin(ang)}
@@ -72,7 +84,7 @@ func mergeCollinear(lines []Piece, tol, shift float64) []Piece {
 		if _, ok := groups[p.Style]; !ok {
 			order = append(order, p.Style)
 		}
-		groups[p.Style] = append(groups[p.Style], lineRec{int64(math.Floor(ang/angleBucket + shift)), ang, off, t0, t1, p})
+		groups[p.Style] = append(groups[p.Style], lineRec{bucket, ang, off, t0, t1, p})
 	}
 	for _, st := range order {
 		rs := groups[st]

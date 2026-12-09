@@ -33,6 +33,41 @@ func TestMergeCollinearBucketEdges(t *testing.T) {
 	}
 }
 
+// Two overlapping halves of one line merge whatever its direction, drawn
+// either way: directions across the whole half turn, including both
+// sides of 0 and of ±w/2, where the buckets used to wrap.
+func TestMergeCollinearAllDirections(t *testing.T) {
+	var angs []float64
+	for _, a := range []float64{0, angleBucket / 2, angleBucket, math.Pi / 4, math.Pi / 2, math.Pi} {
+		for _, d := range []float64{-1.2e-6, -0.6e-6, -0.1e-6, 0, 0.1e-6, 0.6e-6, 1.2e-6} {
+			angs = append(angs, a+d, a-angleBucket/2+d, -a+d)
+		}
+	}
+	for i := 0; i < 2000; i++ {
+		angs = append(angs, float64(i)*math.Pi/2000+1.7e-7*float64(i%7))
+	}
+	for _, a := range angs {
+		for _, da := range []float64{-1e-6, 0, 1e-6} {
+			u := pt(math.Cos(a), math.Sin(a))
+			v := pt(math.Cos(a+da), math.Sin(a+da))
+			for _, flip := range []bool{false, true} {
+				p := line(u.Scale(0), u.Scale(60))
+				q := line(v.Scale(40), v.Scale(100))
+				if flip {
+					q.P0, q.P1 = q.P1, q.P0
+				}
+				got := MergeCollinear([]Piece{p, q}, 0.01)
+				if len(got) != 1 {
+					t.Fatalf("direction %.9f and %.9f (reversed %v): %d lines, want 1", a, a+da, flip, len(got))
+				}
+				if l := got[0].P1.Sub(got[0].P0).Len(); math.Abs(l-100) > 0.02 {
+					t.Fatalf("direction %.9f: merged length %v, want 100", a, l)
+				}
+			}
+		}
+	}
+}
+
 func TestMergeCollinearDegenerateAndHuge(t *testing.T) {
 	zero := line(pt(5, 5), pt(5, 5))
 	if got := MergeCollinear([]Piece{zero, line(pt(0, 0), pt(1, 0))}, 0); len(got) != 1 {

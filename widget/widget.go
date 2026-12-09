@@ -82,6 +82,9 @@ type Base struct {
 	focused          bool
 
 	aid uint32 // accessibility id, from the root
+	// formLabel is the text Form put beside the widget, which names it
+	// when Label does not.
+	formLabel string
 	// acc is what the last accessibility build made for the widget;
 	// accDirty says the widget or a descendant changed since.
 	acc      *accCache

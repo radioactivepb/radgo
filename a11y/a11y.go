@@ -101,7 +101,7 @@ const (
 	RoleCheckMenuItem
 	RoleSeparator
 	RoleDialog
-	RoleAlert
+	RoleAlert // a passing message that is announced (a toast)
 	RoleComboBox
 	RoleScrollView
 	RoleImage

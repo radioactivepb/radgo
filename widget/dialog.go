@@ -211,6 +211,7 @@ type Dropdown struct {
 	options  []string
 	sel      int
 	OnChange func(index int) // the user picked another option, if set
+	menuOpen bool            // its menu is showing
 }
 
 // NewDropdown returns a dropdown with option sel chosen; a sel outside
@@ -256,7 +257,12 @@ func (d *Dropdown) open() {
 		}}
 	}
 	wr := d.WindowRect()
-	d.Root().popupMenu(d, items, gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: wr.H + 4}, window.PopupBelow, nil)
+	d.menuOpen = true
+	d.Invalidate()
+	d.Root().popupMenu(d, items, gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: wr.H + 4}, window.PopupBelow, func() {
+		d.menuOpen = false
+		d.Invalidate()
+	})
 }
 
 // Measure returns the size the Dropdown wants within c (Widget).

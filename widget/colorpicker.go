@@ -696,7 +696,11 @@ func (b *ColorButton) Open() {
 	if b.close != nil || b.Root() == nil {
 		return
 	}
-	b.close = b.ShowPopover(b.picker, window.PopupBelow, func() { b.close = nil })
+	b.close = b.ShowPopover(b.picker, window.PopupBelow, func() {
+		b.close = nil
+		b.Invalidate() // no longer expanded
+	})
+	b.Invalidate()
 }
 
 // IsOpen reports whether the picker is showing.
@@ -737,12 +741,13 @@ func (b *ColorButton) Event(e Event) bool {
 }
 
 // Access describes the button as one that opens a colour picker, named
-// by its colour.
+// by its colour in hex (such as #1a73e8), expandable, and expanded while the picker
+// shows.
 func (b *ColorButton) Access(c *AccessContext) {
 	col := b.Color()
 	c.Node.Role = a11y.RoleButton
 	c.Node.Name = toRGB(col).Hex()
-	c.Node.States |= a11y.HasPopup
+	c.Node.States |= a11y.HasPopup | a11y.Expandable
 	if b.close != nil {
 		c.Node.States |= a11y.Expanded
 	}

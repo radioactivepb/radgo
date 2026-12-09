@@ -1036,3 +1036,60 @@ Open (still failing the gate):
 - `internal/wltest`, `apps/notes`: partial godoc on exports (internal helper and an application).
 - darwin-only comments were checked with `GOOS=darwin go vet` and `go doc`, not run on a Mac.
 - The a11y package doc's `RADUI_A11Y` text now follows strconv.ParseBool parsing (fix/a11y-env-parse, merged).
+
+## Builder notes: accessibility audit (2026-12-08, 9:34 PM CST)
+
+Builder notes on branch ui/a11y-audit (not a review). Checked every
+widget's Access/AccessRequest (role, name and its source, description,
+states, actions, values, text, change events), the AT-SPI tables
+(roles, states, interface signatures against at-spi2-core) and the
+NSAccessibility mapping (roles, subroles, attributes, actions,
+notifications, frame flip, main thread, struct arguments on arm64 and
+amd64). The AT-SPI role, state and method tables were all right.
+
+Fixed:
+- Requests reached widgets inside a disabled or hidden container
+  (Tabs, TabBar, MenuBar, Tree, Expander, links do not check
+  themselves). HandleAccess ignores them now
+  (TestAccessDisabledIgnoresRequests).
+- ColorButton did not invalidate on open and close, so its Expanded
+  state went stale with no event; Dropdown never reported its menu as
+  open; Dropdown, DatePicker and ColorButton were not Expandable. AT-SPI
+  reported "expanded" only with Expandable while the StateChanged event
+  went out anyway (TestAccessPopupsExpanded, TestStatesExpanded,
+  TestAccessActionsKeepTreeCurrent drives every action of every widget
+  and compares the incremental tree with a full build).
+- A SpinBox's focused field was a nameless text field and the spin
+  button node never had focus: the field is now the spin button (text,
+  value, step actions) and SpinBox adds no node (TestAccessFormLabels).
+- Form labels now name the widget beside them (unexported
+  Base.formLabel); a field's placeholder becomes its description. The
+  gallery's "Working" switch and spin boxes were nameless
+  (TestAccessFormLabels).
+- An icon button's tooltip repeated its name as the description, read
+  twice (TestToolbarAndStatusBar updated).
+- Toasts were never announced. AT-SPI: RoleAlert maps to notification
+  (101, as GTK 4 does) and a new one sends state-changed:showing,
+  which Orca announces (TestNotificationShowing). macOS: an alert
+  posts AXAnnouncementRequested when it appears or changes
+  (TestAXAnnouncement, darwin only).
+- macOS: elements now set accessibilityElement YES explicitly
+  (TestNSAccessibility checks, RADUI_E2E); an expandable button
+  (Expander header) is AXDisclosureTriangle with value 0/1
+  (TestAXDisclosureTriangle, darwin only).
+
+Open (proposals need API sketches):
+- No labelled-by relation or combo box value: Base.Label on a Dropdown
+  or DatePicker replaces the choice in the name. Proposal: a
+  `Node.Labels []uint64` relation, or a string value field for combo
+  boxes.
+- No group position for radio buttons, tabs, list items ("2 of 3"):
+  proposal `Node.PosInSet, SetSize int`.
+- TabBar close buttons, the SearchField clear button and table cells
+  are not exposed; tables have rows only. Image without Label is an
+  unnamed image (IconView hides itself instead).
+- macOS: AT cannot set values, focus or AXDisclosing (VO-\ on tree
+  rows); no AXSelectedChildrenChanged / AXRowExpanded; hit testing
+  top level only; AXMenu inside the window may confuse VoiceOver.
+- a11y/VOICEOVER_CHECKLIST.md: 85 numbered steps for the first
+  VoiceOver run on a Mac.

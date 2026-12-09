@@ -17,7 +17,7 @@ One dated line per decision: who decided and why. Add a line when a decision is 
 - 2026-12-09 5:49 AM CT, lead PM: major.minor match across radlib-go and radui-go (patch numbers are independent). Strict semver from v0.5.0: patches never change API, and a breaking change is listed in api-breaks.txt and the release note and waits for the next minor. Pending Josh's word for v0.5.0 as the first matched pair. (PLAN.md "Versioning policy".)
 - 2026-12-09 5:18 AM CT, Josh via the lead PM: bugs and removing Experimental labels come before large features; huge browser features (JS engine, GPU renderer, web/dom, web/layout, CSS engine) stay paused. Work order: read in, bugs, minor, major, features. (PLAN.md "Priorities", handoff-2026-12-09.md.)
 - 2026-12-08, Josh: zero values and nil options keep their meaning forever; add rather than change; replace an API with a `// Deprecated:` note. (API.md "Compatibility and deprecation".)
-- 2026-12-09, Josh as relayed by the lead: Print2CAD and MentorSoft are no longer part of this project; the scope is radlib-go and radui-go only. (Not yet written in PLAN.md or the handoff, and PLAN.md still plans around both apps, for example their v0.5.0 pins and feat/scan: confirm with Josh and update PLAN.md. Reviewer note, 2026-12-09 7:15 AM CT.)
+- 2026-12-09 6:59 AM CT, Josh (to his personal agent, relayed to the lead): "I did remove them. It's just the rad libraries now." Print2CAD and MentorSoft are no longer part of this project; the scope is radlib-go and radui-go only. Confirmed. PLAN.md items about their pins, switch-overs and releases are no longer in scope; `feat/scan` stays only as an orphaned branch until Josh decides to keep or delete it.
 
 ## radlib-go specific
 

@@ -46,7 +46,7 @@ The reviewer is never weaker than the author. Decisions are logged in [DECISIONS
 - Tier 5, features (each starts with a reviewed API sketch; huge browser features stay paused until Josh says):
   - Repo-survey fold-ins: wait for Josh's pick.
   - Clean-room DWG: only a session that never saw LibreDWG, ODA spec only; senior, Opus.
-  - `feat/scan`: wait for Print2CAD to finish.
+  - `feat/scan`: orphaned (Print2CAD is out of scope, 2026-12-09); stays listed until Josh decides to keep or delete it.
   - JS engine, `web/*`, `storage/*`, `text/*` sketches: senior, Opus; JS engine staged across workers.
 
 > **Josh's guiding line (2026-12-08, via the lead PM):** "Basically the radlib and radui should be moving towards a beautiful library set right now at light speed but also following our rules and correctness ideals."
@@ -92,7 +92,7 @@ Status as of 2026-12-07: round 2 in progress (sections below).
 
 What this means:
 
-1. **Print2CAD stable comes first.** Its packages are cad/dxf, cad/drawing, cad/cleanup, doc/pdf and font/outlinetext; image, exif/jpegmeta, textenc and fonts come next. Print2CAD 0.2.3 can ship on radlib v0.4.0. Fixes found today go into radlib **v0.4.1**: bug fixes only, and every commit in the range is reviewed.
+1. **[No longer in scope, 2026-12-09, Josh: "I did remove them. It's just the rad libraries now"]** **Print2CAD stable comes first.** Its packages are cad/dxf, cad/drawing, cad/cleanup, doc/pdf and font/outlinetext; image, exif/jpegmeta, textenc and fonts come next. Print2CAD 0.2.3 can ship on radlib v0.4.0. Fixes found today go into radlib **v0.4.1**: bug fixes only, and every commit in the range is reviewed.
 2. **Huge browser features are paused** (revised 11:22 AM CST: "keep the library work going too ... Just keep huge browser features paused like the js engine and whatnot"): JS engine, GPU renderer, web/dom, web/layout, css engine, event loop and bindings. Each stopped at a clean point with pick-up notes. Normal library work goes on, reviewed as usual: toolkit packages, fixes, audits, fuzzing, docs, and small browser-adjacent pieces that are useful alone (origin, URL, HTTP, image decoders, CSP). New packages start in the stable shape the API review sets.
 3. **Queue order:**
    - (1) read in;
@@ -108,7 +108,7 @@ What this means:
 > "We also would like to 1.0 and version match libraries and ui today but I understand that probably won't happen. At the very least we should shoot for version matching the libraries before we 1.0 print2cad and before our next release of mentorsoft"
 
 - **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. Print2CAD 1.0 and MentorSoft's next release pin v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
-- **release/v0.4** (v0.4.0 plus Print2CAD fixes, at 0ff2106) is not tagged; it is kept only in case v0.5.0 slips.
+**[No longer in scope, 2026-12-09, Josh: "I did remove them. It's just the rad libraries now"]** - **release/v0.4** (v0.4.0 plus Print2CAD fixes, at 0ff2106) is not tagged; it is kept only in case v0.5.0 slips.
 - **Stretch:** a matched v1.0.0, likely within days. The API review lists what blocks 1.0.
 
 ### Pick-up notes, v0.5.0 (paused 2026-12-09 ~5:56 AM CST until 9:01 AM)
@@ -122,7 +122,7 @@ What this means:
   2. fix/pdfcanvas-actualtext needs its review fixes: out-of-order clusters, a documented base+mark gap, RADUI_REQUIRE_FONTS=1.
   3. build.go `check` must vet linux/386 again.
   Then pin radlib v0.5.0 in go.mod (the release commit) and tag radui v0.5.0. The builder for these was stopped by the pause with nothing pushed; restart it.
-- **Not in v0.5.0:** release/v0.4 at 0ff2106 is kept untagged; rv/mentorsoft-sys is waiting on Josh's Windows run.
+- **Not in v0.5.0:** release/v0.4 at 0ff2106 is kept untagged; rv/mentorsoft-sys (MentorSoft is out of scope, 2026-12-09) waits for Josh's keep or delete call.
 - **Waiting review:** au/text (9b1138d), au/web-html-css (9f3890c), au/markdown-gfx (fixes pending), au/sys-desktop, au/zstd-squashfs, au/intl-tables, au/fuzz-net, au/fuzz-formats, au/docs-used (worker-reviewed, ready to merge), au/docs-p2c-*, be/sketch-httpencoding (signed off).
 - **Filed:** outlinetext 16k-triangle fan takes 56 s in raster fillEdges and ignores the RecognizeContext deadline (pre-existing). archive/extract MaxBytes/MaxFiles=0 fails open (proof pending). intl/locale SetKeyword aliasing and intl/plural Samples aliasing (MentorSoft) are to be fixed after 8.
 
@@ -154,7 +154,7 @@ Josh wants the structure of everything in use settled now, so that later fixes a
 - **fix before stable**, a deliberate break with a one-line release note, batched into v0.5.0;
 - **stays experimental**, with the marker line `Experimental:` in its package doc.
 
-**Order:** Print2CAD's packages first, then MentorSoft's, then the rest.
+**[No longer in scope, 2026-12-09, Josh: "I did remove them. It's just the rad libraries now"]** **Order:** Print2CAD's packages first, then MentorSoft's, then the rest.
 
 **Who does what:**
 - radlib inventory: au/api-review (`api-review/radlib.md`), written by the Browser Engine worker, now redirected.
@@ -170,6 +170,8 @@ The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
 | (none yet) | | | |
 
 ### Print2CAD today and radlib v0.4.1
+
+> **[No longer in scope, 2026-12-09, Josh: "I did remove them. It's just the rad libraries now"]** Historical; the Print2CAD pin and switch-over items below are not planned work.
 
 Print2CAD pins radlib v0.3.1 and imports cad/drawing, cad/cleanup, doc/pdf, font/outlinetext and cad/dxf. Its PM says 0.2.3 can ship on v0.4.0.
 

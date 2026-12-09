@@ -53,22 +53,30 @@ func FuzzDiscover(f *testing.F) {
 
 type fuzzOP struct {
 	key *jose.Key
+	alg string
 	v   *Verifier
 	now time.Time
 }
 
-func newFuzzOP(f *testing.F) *fuzzOP {
-	key := newKey("k1")
+// newFuzzOP returns a provider signing with ES256 or, for speed where the
+// algorithm does not matter, HS256.
+func newFuzzOP(f *testing.F, hmac bool) *fuzzOP {
+	key, alg := newKey("k1"), jose.ES256
+	pub := key.Public()
+	if hmac {
+		key, alg = &jose.Key{Key: make([]byte, 32), KeyID: "k1"}, jose.HS256
+		pub = key
+	}
 	now := time.Unix(1_800_000_000, 0)
-	return &fuzzOP{key: key, now: now, v: &Verifier{
-		Issuer: fuzzIssuer, ClientID: "client", Algorithms: []string{jose.ES256},
-		Keys: StaticKeySet(&jose.KeySet{Keys: []*jose.Key{key.Public()}}),
+	return &fuzzOP{key: key, alg: alg, now: now, v: &Verifier{
+		Issuer: fuzzIssuer, ClientID: "client", Algorithms: []string{alg},
+		Keys: StaticKeySet(&jose.KeySet{Keys: []*jose.Key{pub}}),
 		Now:  func() time.Time { return now },
 	}}
 }
 
 func (o *fuzzOP) sign(t testing.TB, payload []byte) string {
-	tok, err := jose.SignCompact(payload, jose.ES256, o.key, &jose.Header{Type: "JWT"})
+	tok, err := jose.SignCompact(payload, o.alg, o.key, &jose.Header{Type: "JWT"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +88,7 @@ const fuzzClaims = `{"iss":"https://op.example","sub":"alice","aud":"client","ex
 // FuzzVerifyMutated checks that Verify never accepts a changed ID token:
 // an accepted token is the original, up to surrounding whitespace.
 func FuzzVerifyMutated(f *testing.F) {
-	o := newFuzzOP(f)
+	o := newFuzzOP(f, false)
 	orig := o.sign(f, []byte(fuzzClaims))
 	if _, err := o.v.Verify(context.Background(), orig); err != nil {
 		f.Fatal(err)
@@ -115,7 +123,7 @@ func FuzzVerifyMutated(f *testing.F) {
 // every check of OpenID Connect Core section 3.1.3.7 when the claims are
 // read case-sensitively and as numbers.
 func FuzzVerifyClaims(f *testing.F) {
-	o := newFuzzOP(f)
+	o := newFuzzOP(f, true)
 	f.Add([]byte(fuzzClaims))
 	f.Add([]byte(`{"iss":"https://op.example","sub":"alice","aud":["client","b"],"azp":"client","exp":1800003600.5,"iat":1800000000,"auth_time":1799999000,"amr":["pwd"]}`))
 	f.Add([]byte(`{"iss":"https://op.example","sub":"alice","aud":"client","exp":1800003600,"iat":1800000000,"NONCE":"x"}`))

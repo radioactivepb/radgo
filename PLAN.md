@@ -30,7 +30,7 @@ Read this first when picking the project up, for example from a new
 account. Everything needed is in the two repos; nothing lives only in a
 chat.
 
-**Released.** `v0.2.2` on 2026-12-08 at 020de7d, requiring radlib-go `v0.3.1` (MenuBar binds shortcuts, window.ParseKey, SearchField OnKey order, Tokens.Clamped; notes in the Gitea release). Before it: `v0.2.1` on 2026-12-08, requiring radlib-go `v0.3.1` (ButtonWarning, Dialog.MaxWidth, TextField.OnKey, Windows App.Post fix). Before it: `v0.2.0` at 274638c, requiring radlib-go `v0.3.0` (adds the experimental Windows backend; notes in the Gitea release). Before it: `v0.1.0` at 240cd8e. Published tags never move: fixes after this go into v0.2.1 or v0.3.0. Linux
+**Released.** `v0.3.0` on 2026-12-08 11:55 PM CST, requiring radlib-go `v0.4.0` (TextArea Tab inserts an indent by default, TextArea editor API, build.go; notes in the Gitea release). Before it: v0.2.2 and v0.2.3 (see their releases). Before those: `v0.2.2` on 2026-12-08 at 020de7d, requiring radlib-go `v0.3.1` (MenuBar binds shortcuts, window.ParseKey, SearchField OnKey order, Tokens.Clamped; notes in the Gitea release). Before it: `v0.2.1` on 2026-12-08, requiring radlib-go `v0.3.1` (ButtonWarning, Dialog.MaxWidth, TextField.OnKey, Windows App.Post fix). Before it: `v0.2.0` at 274638c, requiring radlib-go `v0.3.0` (adds the experimental Windows backend; notes in the Gitea release). Before it: `v0.1.0` at 240cd8e. Published tags never move: fixes after this go into v0.2.1 or v0.3.0. Linux
 (Wayland) is the verified platform. Experimental: the macOS backend
 (`platform/darwin`, Cocoa window code, NSAccessibility adapter), which
 has had little time on a real Mac.

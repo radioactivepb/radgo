@@ -31,6 +31,8 @@ Written by: the Library Manager's team (lead session session_0128EypZtoaAzXnzsSL
 - fix/pkcs12-no-mac merged in radlib (92a319d), after review and a QA spot-check of the 2M total-iteration budget and PBMAC1.
 - Role skills refreshed to rad-engineering-team 2.2.0 in radlib team/.
 
+**The other team's hand-off notes:** release/handoff-2026-12-09.md and release/handoff/2026-12-09-ot-*.md in radlib (recovered from outside the repo; their open items are in TASKS.md).
+
 **In flight:** see TASKS.md "Lead team pickup" for owners and state.
 
 **First steps for the team that picks up:** pull both mains, read TASKS.md, and continue the branch sweep from the branch log there.

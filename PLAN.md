@@ -2256,6 +2256,14 @@ Open:
 - desktopentry TestEntryLinear (1 s limit) failed once under -race at load
   30; it passes alone.
 
+## Reviewer notes: fix NearestLineweight (2026-12-09, 5:42 AM CST, branch fix/p2c-nearest-lineweight)
+
+- Bug: `drawing.NearestLineweight` returned 5 (0.05 mm, the thinnest weight) for huge widths (from about 2e16 mm the float distances tie or lose precision, and +Inf) instead of 211. Fixed in 55d065a; widths of 2.11 mm or more now give 211, NaN, -Inf and negative widths give 5.
+- Tie rule (review follow-up): a width exactly halfway between two standard weights rounds up, to the thicker weight. Before, the strict `<` kept the thinner weight, but float error in `mm*100` made some ties round up (0.07 gave 9, 0.14 gave 15) and others down (0.11 gave 9, 1.13 gave 106). The width is now rounded to 1e-6 hundredths and compared with the midpoints. AutoCAD's own rounding could not be verified here (no AutoCAD); half up is the chosen rule and is documented in the godoc. The cad/dxf writer now writes `Style.Lineweight` 11 as 13 (was 9); 7 stays 9.
+- Test: TestNearestLineweight covers the listed midpoint cases, every standard weight and every standard-pair midpoint, 2e16/1e300/+Inf, NaN/-Inf/negative; the cases fail without the fix.
+- Print2CAD impact: internal/convert/convert.go:586 passes a width in mm taken from the PDF, so a huge line width became the thinnest weight, and widths at a midpoint rounded inconsistently. Print2CAD pins radlib-go v0.3.1 and needs the version bump to get this.
+- Open (follow-up, new API, not added): a `LineweightDefault` (-3) constant; Print2CAD writes the literal -3.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

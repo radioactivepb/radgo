@@ -4,7 +4,8 @@
 // stale-while-revalidate and stale-if-error (RFC 5861), invalidates on
 // unsafe methods, and supports the Fetch Standard's cache modes per
 // request. Every response it returns carries a Cache-Status field
-// (RFC 9211).
+// (RFC 9211) that ends with the cache's own member (CacheStatusName),
+// after any members the origin server and upstream caches sent.
 package httpcache
 
 import (
@@ -255,10 +256,6 @@ func (t *Transport) invalidate(partition string, u *url.URL, resp *http.Response
 	}
 }
 
-func setStatus(resp *http.Response, s string) {
-	resp.Header.Set("Cache-Status", CacheStatusName+"; "+s)
-}
-
 // currentAge implements RFC 9111 4.2.3.
 func (t *Transport) currentAge(m *Meta, now time.Time) time.Duration {
 	ageValue := time.Duration(0)
@@ -400,8 +397,10 @@ func (t *Transport) storable(req *http.Request, resp *http.Response) bool {
 }
 
 func (t *Transport) metaFor(req *http.Request, resp *http.Response, reqTime, respTime time.Time) *Meta {
+	// Cache-Status is stored as the origin server and upstream caches sent
+	// it; this cache's own member is added to each response it returns.
 	h := resp.Header.Clone()
-	for _, k := range []string{"Connection", "Keep-Alive", "Proxy-Connection", "Transfer-Encoding", "Upgrade", "Cache-Status", "Set-Cookie"} {
+	for _, k := range []string{"Connection", "Keep-Alive", "Proxy-Connection", "Transfer-Encoding", "Upgrade", "Set-Cookie"} {
 		h.Del(k)
 	}
 	m := &Meta{URL: Key(req.URL), Status: resp.StatusCode, Proto: resp.Proto, Header: h, RequestTime: reqTime, ResponseTime: respTime}
@@ -567,12 +566,14 @@ func validates(h, stored http.Header) bool {
 }
 
 // updateHeaders merges a 304's fields into a stored response (RFC 9111
-// 3.2): every field replaces the stored one, except framing fields.
+// 3.2): every field replaces the stored one, except framing fields. A
+// Cache-Status in the 304 replaces the stored one, as it describes how the
+// upstream caches handled this validation.
 func updateHeaders(m *Meta, h http.Header) *Meta {
 	nm := cloneMeta(m)
 	for k, vs := range h {
 		switch k {
-		case "Content-Length", "Content-Encoding", "Transfer-Encoding", "Content-Range", "Connection", "Keep-Alive", "Set-Cookie", "Cache-Status":
+		case "Content-Length", "Content-Encoding", "Transfer-Encoding", "Content-Range", "Connection", "Keep-Alive", "Set-Cookie":
 			continue
 		}
 		nm.Header[k] = append([]string(nil), vs...)

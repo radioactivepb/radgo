@@ -105,7 +105,7 @@ func (o DecOptions) UnmarshalFirst(data []byte, v any) (rest []byte, err error) 
 // within the default limits: no 0xc1, valid UTF-8 in every str, valid
 // timestamps, no truncation and no trailing bytes. Duplicate map keys are
 // not checked.
-func Valid(data []byte) bool { return false }
+func Valid(data []byte) bool { panic(unimplemented) }
 
 // Decoder reads a stream of MessagePack items written back to back. It
 // reads from the underlying reader in chunks of up to 4 KiB and may read

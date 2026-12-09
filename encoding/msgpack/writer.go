@@ -34,7 +34,7 @@ func NewWriter(w io.Writer) *Writer { return &Writer{w: w} }
 func (w *Writer) SetOptions(o EncOptions) { w.opts = o }
 
 // Reset discards unflushed data and the error and writes to wr.
-func (w *Writer) Reset(wr io.Writer) {}
+func (w *Writer) Reset(wr io.Writer) { panic(unimplemented) }
 
 // Flush writes buffered data to the underlying writer and returns its
 // error (or the sticky error). A Writer flushes by itself only when its
@@ -110,6 +110,9 @@ func (w *Writer) WriteRaw(b []byte) error { return errUnimplemented }
 // Writer for old-spec raw output. They never fail, allocate only when b
 // lacks capacity, keep no reference to their arguments, and are safe for
 // concurrent use on different b.
+//
+// Unimplemented: every Append function except AppendNil and AppendBool
+// panics until it is written, so that no value is silently dropped.
 
 // AppendNil appends nil.
 func AppendNil(b []byte) []byte { return append(b, 0xc0) }
@@ -123,44 +126,44 @@ func AppendBool(b []byte, v bool) []byte {
 }
 
 // AppendInt appends n; non-negative values use the unsigned formats.
-func AppendInt(b []byte, n int64) []byte { return b }
+func AppendInt(b []byte, n int64) []byte { panic(unimplemented) }
 
 // AppendUint appends n.
-func AppendUint(b []byte, n uint64) []byte { return b }
+func AppendUint(b []byte, n uint64) []byte { panic(unimplemented) }
 
 // AppendFloat32 appends a float 32.
-func AppendFloat32(b []byte, f float32) []byte { return b }
+func AppendFloat32(b []byte, f float32) []byte { panic(unimplemented) }
 
 // AppendFloat64 appends a float 64.
-func AppendFloat64(b []byte, f float64) []byte { return b }
+func AppendFloat64(b []byte, f float64) []byte { panic(unimplemented) }
 
 // AppendString appends s as a str. UTF-8 is not checked.
-func AppendString(b []byte, s string) []byte { return b }
+func AppendString(b []byte, s string) []byte { panic(unimplemented) }
 
 // AppendStringBytes appends s as a str. UTF-8 is not checked.
-func AppendStringBytes(b, s []byte) []byte { return b }
+func AppendStringBytes(b, s []byte) []byte { panic(unimplemented) }
 
 // AppendBytes appends v as a bin.
-func AppendBytes(b, v []byte) []byte { return b }
+func AppendBytes(b, v []byte) []byte { panic(unimplemented) }
 
 // AppendArrayHeader appends the header of an array of n elements.
-func AppendArrayHeader(b []byte, n uint32) []byte { return b }
+func AppendArrayHeader(b []byte, n uint32) []byte { panic(unimplemented) }
 
 // AppendMapHeader appends the header of a map of n pairs.
-func AppendMapHeader(b []byte, n uint32) []byte { return b }
+func AppendMapHeader(b []byte, n uint32) []byte { panic(unimplemented) }
 
 // AppendStringHeader appends the header of an n-byte str.
-func AppendStringHeader(b []byte, n uint32) []byte { return b }
+func AppendStringHeader(b []byte, n uint32) []byte { panic(unimplemented) }
 
 // AppendBinHeader appends the header of an n-byte bin.
-func AppendBinHeader(b []byte, n uint32) []byte { return b }
+func AppendBinHeader(b []byte, n uint32) []byte { panic(unimplemented) }
 
 // AppendExtHeader appends the header of an extension of type typ with an
 // n-byte payload.
-func AppendExtHeader(b []byte, typ int8, n uint32) []byte { return b }
+func AppendExtHeader(b []byte, typ int8, n uint32) []byte { panic(unimplemented) }
 
 // AppendExt appends an extension with its payload.
-func AppendExt(b []byte, typ int8, data []byte) []byte { return b }
+func AppendExt(b []byte, typ int8, data []byte) []byte { panic(unimplemented) }
 
 // AppendTime appends t as a timestamp extension in the smallest format.
-func AppendTime(b []byte, t time.Time) []byte { return b }
+func AppendTime(b []byte, t time.Time) []byte { panic(unimplemented) }

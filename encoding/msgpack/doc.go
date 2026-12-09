@@ -178,8 +178,25 @@
 //
 // # Status
 //
-// Experimental: API sketch only. Apart from AppendNil and AppendBool,
-// every function returns an "unimplemented" error or a zero value;
-// nothing has been checked against msgpack-test-suite or msgpack-python
+// Experimental: API sketch only. No unimplemented function silently
+// does nothing:
+//
+//   - Implemented: AppendNil, AppendBool, NewReader, NewWriter,
+//     NewEncoder, NewDecoder, the SetOptions methods, Writer.Buffered,
+//     Reader.InputOffset, Decoder.Buffered, Type.String, the RawMessage
+//     methods and the error types' methods.
+//   - Panic with "msgpack: unimplemented" (no error result): Valid,
+//     Reader.IsNil, Reader.Reset, Reader.ResetBytes, Writer.Reset, and
+//     every other Append function (AppendInt, AppendUint, AppendFloat32,
+//     AppendFloat64, AppendString, AppendStringBytes, AppendBytes,
+//     AppendArrayHeader, AppendMapHeader, AppendStringHeader,
+//     AppendBinHeader, AppendExtHeader, AppendExt, AppendTime).
+//   - Return an error matching errors.ErrUnsupported: every other
+//     function and method (Marshal, Unmarshal, UnmarshalFirst, the
+//     EncOptions and DecOptions methods, Encoder.Encode, Decoder.Decode,
+//     Writer.Flush and every Writer.Write method, and every Reader method
+//     that reads, peeks or skips).
+//
+// Nothing has been checked against msgpack-test-suite or msgpack-python
 // yet (see DESIGN.md for the conformance plan).
 package msgpack

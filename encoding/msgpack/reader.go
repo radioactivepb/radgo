@@ -64,13 +64,13 @@ func NewReader(r io.Reader) *Reader { return &Reader{r: r} }
 func (r *Reader) SetOptions(o DecOptions) { r.opts = o }
 
 // Reset discards buffered data and reads from rd, keeping options.
-func (r *Reader) Reset(rd io.Reader) {}
+func (r *Reader) Reset(rd io.Reader) { panic(unimplemented) }
 
 // ResetBytes reads from b in place, without copying: Token.Bytes and
 // ReadStringBytes/ReadBytes with a nil dst then alias b, so b must not be
 // modified while they are in use. Options are kept. At the end of b,
 // reads return io.EOF (between items) or ErrUnexpectedEnd (inside one).
-func (r *Reader) ResetBytes(b []byte) {}
+func (r *Reader) ResetBytes(b []byte) { panic(unimplemented) }
 
 // InputOffset returns the byte offset of the next item in the input.
 func (r *Reader) InputOffset() int64 { return r.pos }
@@ -91,7 +91,7 @@ func (r *Reader) ReadNil() error { return errUnimplemented }
 
 // IsNil reports whether the next item is nil, without consuming it. It
 // reports false on error.
-func (r *Reader) IsNil() bool { return false }
+func (r *Reader) IsNil() bool { panic(unimplemented) }
 
 // ReadBool reads a bool.
 func (r *Reader) ReadBool() (bool, error) { return false, errUnimplemented }

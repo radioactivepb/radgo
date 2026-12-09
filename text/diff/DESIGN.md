@@ -468,3 +468,19 @@ in one consistent API.
    level rules) as the only behaviour?
 8. Should `Words` also offer git's whitespace-delimited words (a second
    unit, `Fields`) for `--word-diff` compatibility?
+
+## Pick-up notes (paused 2026-12-09 5:30 AM CST)
+
+Josh paused large feature work, sketch/* toolkit packages included (Library Manager, 2026-12-09). Stage: API sketch only; nothing implemented. Not yet sent to the Library Manager for approval.
+
+**Done.** First sketch (3db13e0). Independent review verdict: revise and re-review. Findings were sent to the builder; the revision had not started (no changes in the work tree).
+
+**Next (the whole review, to apply).** Scope v0.1 = Myers, Slices, Text, Group, Unified, Parse, Apply; stage 2 Histogram/Patience; stage 3 Merge.
+- [must] one shared MaxWork budget for all algorithms and fallbacks; explicit stacks, no recursion; default 2^28.
+- [must] drop or measure the "cost cap 1024 as GNU" claim; Group is for Slices scripts (Text holds byte offsets); "applies to a giving b" false with IgnoreCase/Space/StripCR; keep raw header text instead of time.Time, epoch timestamp marks missing files in GNU -N; ErrUnsupported vs Parse docs; reject out-of-range enums, document unhashable Slices[any] panic and bad hunk counts in WriteTo.
+- [must] licence hygiene: write GNU patch's undocumented rules as a black-box spec from running the tools; no GNU/xdiff source reading (JGit HistogramDiff, EDL, is fine).
+- [should] Apply details (reverse only on first hunk, CRLF patches, indentation, -l semantics, HunkResult.Line), git header order and TAB rules, empty-range start, Parse leniency on stripped context lines, unify MaxLines/MaxElements.
+- Documentation gate: "when not to use", glossary (hunk, context, fuzz, offset), aliasing and concurrency of results.
+- Git index hashes stay; let callers supply hashes (SHA-256 repos).
+
+**Open questions (decided by reviewer, foreman agreed).** Keep `Slices`; no SlicesFunc; GNU tie-breaking; no context parameter; Apply per file, ApplyFS later; Refine left out of v0.1 unless it matches git merge-file exactly; Fields unit later.

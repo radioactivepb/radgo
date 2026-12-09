@@ -204,8 +204,8 @@ type Text struct {
 	// Height is the cap height in drawing units. Zero means the height
 	// of the text style, as in DXF: the cad/dxf reader replaces it with
 	// the style's fixed height when the file gives one and otherwise
-	// keeps 0 (which the cad/dxf writer leaves out), so code that scales
-	// or divides by Height must allow for zero.
+	// keeps 0 (which the cad/dxf writer writes at its Options.TextHeight),
+	// so code that scales or divides by Height must allow for zero.
 	Height float64
 	// Rotation is in degrees counter-clockwise.
 	Rotation float64

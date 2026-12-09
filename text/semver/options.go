@@ -24,8 +24,7 @@ const (
 //
 // Every dialect parses to the same Version; only what is accepted
 // differs. Version.String and Version.MarshalText always write the
-// strict form, so a
-// lenient input does not round-trip byte for byte.
+// strict form, so a lenient input does not round-trip byte for byte.
 //
 // "Blanks" below means the ASCII whitespace bytes space, tab, line feed,
 // vertical tab, form feed and carriage return. node-semver trims and

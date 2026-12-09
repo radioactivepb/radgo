@@ -25,7 +25,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 |---|---|---|---|---|---|
 | B1 | Bug hunt: full `go test -race ./...`, `go vet`, fuzz smoke on both mains; file each failure as a B-task | both | in progress | QA | |
 | B2 | Windows `file://` URI leading-slash fix | radui | done: merged 87af446; not run on real Windows | senior, reviewer | |
-| B3 | PDF right-to-left text extracts wrong (root cause: radlib doc/pdf gave each glyph one ToUnicode text doc-wide) | radlib `fix/pdf-per-use-glyph-text` (af07585) changes requested (code table overflow); then radui `fix/pdfcanvas-rtl-mark` bumps radlib | in progress | senior, reviewer | radlib merge |
+| B3 | PDF right-to-left text extracts wrong (root cause: radlib doc/pdf gave each glyph one ToUnicode text doc-wide) | radlib `fix/pdf-per-use-glyph-text` merged 5c9f0d5; then radui `fix/pdfcanvas-rtl-mark` bumps radlib | in progress | senior, reviewer | radlib merge |
 | B4 | DXF writer dropped height-0 TEXT; now written at new `Options.TextHeight` (default 2.5 mm) | radlib | done: merged 002a818; not checked in AutoCAD or ezdxf | senior, reviewer | |
 | B5 | AppImage runtime checksum pin | radlib | done: already on main (44b0390, `AppImageOptions.RuntimeSHA256`); no build.go sets real hashes yet | junior | |
 | B6 | Security pass findings become fixes here | radlib | in progress | security auditor | |

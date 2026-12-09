@@ -2,10 +2,13 @@ package widget
 
 import (
 	"fmt"
+	"image"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radui-go/a11y"
 	"git.radon.win/radon/radui-go/gfx"
@@ -448,5 +451,256 @@ func benchAccessTree(b *testing.B, full bool) {
 		}
 		b.StartTimer()
 		r.AccessTree("x")
+	}
+}
+
+// Requests for a widget inside a disabled or hidden container do
+// nothing, as clicks would, whether or not the widget checks itself.
+func TestAccessDisabledIgnoresRequests(t *testing.T) {
+	tabs := NewTabs().AddTab("One", NewLabel("1")).AddTab("Two", NewLabel("2"))
+	x := NewExpander("More", NewLabel("inside"))
+	tbar := NewTabBar()
+	tbar.Add("a")
+	tbar.Add("b")
+	picked := -1
+	tbar.OnSelect = func(i int) { picked = i }
+	box := Column(tabs, x, tbar)
+	r, _ := newTestRoot(t, 400, 300, box)
+	tr := r.AccessTree("w")
+	tab2 := tr.Nodes[find(tr, a11y.RoleTabList, "").Children[1]]
+	head := find(tr, a11y.RoleButton, "More")
+	bar := find(tr, a11y.RoleTab, "b")
+	if head == nil || bar == nil {
+		t.Fatalf("tree\n%s", dump(tr))
+	}
+	box.SetDisabled(true)
+	r.HandleAccess(a11y.Request{Node: tab2.ID, Kind: a11y.DoAction, Action: a11y.Click})
+	r.HandleAccess(a11y.Request{Node: head.ID, Kind: a11y.DoAction, Action: a11y.Expand})
+	r.HandleAccess(a11y.Request{Node: bar.ID, Kind: a11y.DoAction, Action: a11y.Click})
+	if tabs.Selected() != 0 || x.Expanded() || picked != -1 {
+		t.Errorf("disabled: tab %d, expanded %v, tab bar picked %d", tabs.Selected(), x.Expanded(), picked)
+	}
+	box.SetDisabled(false)
+	box.SetHidden(true)
+	r.HandleAccess(a11y.Request{Node: tab2.ID, Kind: a11y.DoAction, Action: a11y.Click})
+	if tabs.Selected() != 0 {
+		t.Error("hidden tabs took a request")
+	}
+	box.SetHidden(false)
+	r.HandleAccess(a11y.Request{Node: tab2.ID, Kind: a11y.DoAction, Action: a11y.Click})
+	r.HandleAccess(a11y.Request{Node: head.ID, Kind: a11y.DoAction, Action: a11y.Expand})
+	if tabs.Selected() != 1 || !x.Expanded() {
+		t.Error("enabled widgets ignored requests")
+	}
+}
+
+// Buttons that open a popup are expandable and say when the popup
+// shows, in the incremental tree too (which only sees invalidated
+// widgets).
+func TestAccessPopupsExpanded(t *testing.T) {
+	dd := NewDropdown([]string{"Small", "Large"}, 0, nil)
+	cb := NewColorButton(gfx.RGB(1, 2, 3), nil)
+	dp := NewDatePicker(time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC), nil)
+	r, _ := newTestRoot(t, 400, 400, Column(dd, cb, dp))
+	tr := r.AccessTree("w")
+	for _, n := range []*a11y.Node{find(tr, a11y.RoleComboBox, "Small"), find(tr, a11y.RoleButton, "#010203"), find(tr, a11y.RoleComboBox, "Jan 5, 2026")} {
+		if n == nil || n.States&(a11y.Expandable|a11y.HasPopup) != a11y.Expandable|a11y.HasPopup || n.States&a11y.Expanded != 0 {
+			t.Fatalf("closed popup button %+v\n%s", n, dump(tr))
+		}
+	}
+	expanded := func(role a11y.Role, name string) bool {
+		r.Frame()
+		n := find(r.AccessTree("w"), role, name)
+		return n != nil && n.States&a11y.Expanded != 0
+	}
+	dd.open()
+	if !expanded(a11y.RoleComboBox, "Small") {
+		t.Error("open dropdown not expanded")
+	}
+	press(r, window.KeyEscape, 0) // closes the menu
+	if len(r.layers) != 0 || expanded(a11y.RoleComboBox, "Small") {
+		t.Error("closed dropdown still expanded")
+	}
+	cb.Open()
+	if !expanded(a11y.RoleButton, "#010203") {
+		t.Error("open colour button not expanded")
+	}
+	cb.close()
+	if expanded(a11y.RoleButton, "#010203") {
+		t.Error("closed colour button still expanded")
+	}
+}
+
+// Form labels name the fields beside them; a field's placeholder
+// becomes its description. A spin box's field, which takes the focus,
+// is the spin button.
+func TestAccessFormLabels(t *testing.T) {
+	spin := NewSpinBox(1, 99, 3, 1, nil)
+	name := NewTextField("e.g. Ann")
+	sw := NewSwitch("", nil)
+	check := NewCheckbox("Wrap lines", nil)
+	labelled := NewTextField("hint")
+	labelled.SetLabel("Own label")
+	r, _ := newTestRoot(t, 400, 300, Form("Copies", spin, "Name", name, "Working", sw, "Text", check, "Other", labelled))
+	tr := r.AccessTree("w")
+	if n := find(tr, a11y.RoleTextField, "Name"); n == nil || n.Description != "e.g. Ann" {
+		t.Errorf("text field %+v\n%s", n, dump(tr))
+	}
+	if find(tr, a11y.RoleToggleButton, "Working") == nil {
+		t.Errorf("switch not named\n%s", dump(tr))
+	}
+	if find(tr, a11y.RoleCheckBox, "Wrap lines") == nil {
+		t.Errorf("checkbox lost its text\n%s", dump(tr))
+	}
+	if find(tr, a11y.RoleTextField, "Own label") == nil {
+		t.Errorf("Label does not win over the form label\n%s", dump(tr))
+	}
+	sn := find(tr, a11y.RoleSpinButton, "Copies")
+	if sn == nil || sn.Value == nil || sn.Value.Now != 3 || sn.Text == nil || sn.Text.Value != "3" || len(sn.Actions) != 2 {
+		t.Fatalf("spin button %+v\n%s", sn, dump(tr))
+	}
+	n := 0
+	for _, x := range tr.Nodes {
+		if x.Role == a11y.RoleSpinButton || x.Role == a11y.RoleTextField && x.Name == "" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d spin button and unnamed field nodes, want 1\n%s", n, dump(tr))
+	}
+	spin.Field().Focus()
+	tr = r.AccessTree("w")
+	if tr.Focus != sn.ID {
+		t.Errorf("focus %x, want the spin button %x\n%s", tr.Focus, sn.ID, dump(tr))
+	}
+	r.HandleAccess(a11y.Request{Node: sn.ID, Kind: a11y.DoAction, Action: a11y.Increment})
+	r.HandleAccess(a11y.Request{Node: sn.ID, Kind: a11y.DoAction, Action: a11y.Increment})
+	if spin.Value() != 5 {
+		t.Errorf("spin box at %v after two increments", spin.Value())
+	}
+	spin.SetValue(7)
+	if n := find(r.AccessTree("w"), a11y.RoleSpinButton, "Copies"); n.Value.Now != 7 || n.Text.Value != "7" {
+		t.Errorf("value not updated: %+v %+v", n.Value, n.Text)
+	}
+}
+
+// Every action of every widget leaves the incremental tree equal to a
+// full build: a widget whose described state changes without
+// invalidating would leave assistive technologies with stale state and
+// no change event.
+func TestAccessActionsKeepTreeCurrent(t *testing.T) {
+	group := NewRadioGroup(nil)
+	group.Select(0)
+	tbar := NewTabBar()
+	tbar.Add("a.go")
+	tbar.Add("b.go")
+	tbar.OnSelect = func(i int) { tbar.Select(i) }
+	type nd struct {
+		name string
+		kids []*nd
+	}
+	tree := NewTree([]*nd{{"src", []*nd{{"a", nil}}}, {"go.mod", nil}}, func(n *nd) []*nd { return n.kids }, func(n *nd) string { return n.name })
+	table := NewTable([]TableColumn{{Title: "Name"}, {Title: "Size"}}, 5, func(r, c int) string { return fmt.Sprint(r, c) })
+	table.OnSort = func(int, bool) {}
+	day := time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)
+	content := Column(
+		NewMenuBar().AddMenu("File", &MenuItem{Label: "New"}),
+		NewToolbar(NewIconButton(nil, "Save", nil)),
+		Row(NewButton("B", nil), NewCheckbox("C", nil), NewSwitch("S", nil), group.NewRadio("R1"), group.NewRadio("R2")),
+		NewSlider(0, 10, 3, nil), NewProgressBar(0.4), NewSpinBox(0, 10, 1, 1, nil),
+		NewTextField("tf"), NewSearchField("search", nil),
+		NewDropdown([]string{"x", "y"}, 0, nil), NewDatePicker(day, nil), NewColorButton(gfx.RGB(1, 2, 3), nil),
+		Row(Grow(tree, 1), Grow(table, 1)),
+		NewTabs().AddTab("T1", NewLabel("p1")).AddTab("T2", NewLabel("p2")),
+		tbar, NewExpander("More", NewLabel("inside")), NewRichText(Plain("see "), Link("link", "x")),
+		NewImage(image.NewNRGBA(image.Rect(0, 0, 4, 4))), NewCalendar(day, nil), NewStatusBar(),
+	)
+	r, _ := newTestRoot(t, 900, 2000, content)
+	r.winFocus = true
+	tr := r.AccessTree("w")
+	type act struct {
+		id uint64
+		a  a11y.Action
+	}
+	var acts []act
+	for id, n := range tr.Nodes {
+		for _, a := range n.Actions {
+			acts = append(acts, act{id, a})
+		}
+	}
+	if len(acts) < 60 {
+		t.Fatalf("only %d actions\n%s", len(acts), dump(tr))
+	}
+	for _, x := range acts {
+		n := tr.Nodes[x.id]
+		if n == nil {
+			continue // gone after an earlier action (a month change)
+		}
+		what := fmt.Sprintf("%v on %d %q", x.a, n.Role, n.Name)
+		r.HandleAccess(a11y.Request{Node: x.id, Kind: a11y.DoAction, Action: x.a})
+		r.Frame()
+		inc := r.AccessTree("w")
+		r.accTree = nil
+		full := r.AccessTree("w")
+		if len(full.Nodes) != len(inc.Nodes) {
+			t.Errorf("%s: %d nodes, full build %d", what, len(inc.Nodes), len(full.Nodes))
+		}
+		for id, fn := range full.Nodes {
+			if !sameNode(fn, inc.Nodes[id]) {
+				t.Errorf("%s: node %x is stale\nincremental %+v\nfull        %+v", what, id, inc.Nodes[id], fn)
+			}
+		}
+		for len(r.layers) > 0 {
+			l := r.layers[len(r.layers)-1]
+			if l.Dismiss != nil {
+				l.Dismiss()
+			} else {
+				r.Pop(l)
+			}
+		}
+		r.Frame()
+		tr = r.AccessTree("w")
+	}
+}
+
+// Setting a SpinBox's Label after the tree was built renames its spin
+// button in the incremental tree too, and reports the node as changed
+// (which is what sends the name-change event).
+func TestAccessSpinLabelChange(t *testing.T) {
+	spin := NewSpinBox(1, 99, 3, 1, nil)
+	r, _ := newTestRoot(t, 400, 300, Form("Copies", spin))
+	tr := r.AccessTree("w")
+	sn := find(tr, a11y.RoleSpinButton, "Copies")
+	if sn == nil {
+		t.Fatalf("no spin button named by the form label\n%s", dump(tr))
+	}
+	spin.SetLabel("Pages")
+	r.Frame()
+	tr = r.AccessTree("w")
+	if n := tr.Nodes[sn.ID]; n == nil || n.Name != "Pages" {
+		t.Fatalf("spin button after SetLabel: %+v\n%s", n, dump(tr))
+	}
+	if !slices.Contains(tr.Changed, sn.ID) {
+		t.Errorf("spin button %x not in Changed %x", sn.ID, tr.Changed)
+	}
+}
+
+// A SpinBox's Label names its spin button only: no group node named the
+// same wraps it, so the name is read once. Its Tooltip moves to the spin
+// button too.
+func TestAccessSpinLabelNoGroup(t *testing.T) {
+	spin := NewSpinBox(0, 10, 1, 1, nil)
+	spin.SetLabel("Scale")
+	spin.Tooltip = "Percent of the page"
+	r, _ := newTestRoot(t, 400, 300, Column(spin))
+	tr := r.AccessTree("w")
+	sn := find(tr, a11y.RoleSpinButton, "Scale")
+	if sn == nil || sn.Description != "Percent of the page" {
+		t.Fatalf("spin button %+v\n%s", sn, dump(tr))
+	}
+	for _, n := range tr.Nodes {
+		if n.Name == "Scale" && n.ID != sn.ID {
+			t.Errorf("node %x (role %d) also named %q\n%s", n.ID, n.Role, n.Name, dump(tr))
+		}
 	}
 }

@@ -40,6 +40,7 @@ const spinButtons = 22 // width of the arrow column
 func NewSpinBox(lo, hi, v, step float64, onChange func(float64)) *SpinBox {
 	s := &SpinBox{Min: lo, Max: hi, Step: step, OnChange: onChange}
 	s.field = NewTextField("")
+	s.field.spin = s
 	s.field.rightPad = spinButtons
 	s.field.keyHook = s.key
 	s.field.OnSubmit = func(string) { s.commit() }
@@ -92,6 +93,7 @@ func (s *SpinBox) show() {
 		s.field.ed.setText(t)
 	}
 	s.Invalidate()
+	s.field.accessChanged() // the field's node holds the value
 }
 
 func (s *SpinBox) change(v float64) {

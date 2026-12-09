@@ -1051,3 +1051,81 @@ stencil-and-cover or compute raster in v1. No code here: the renderer
 needs a radlib release with image/gfx/displaylist first. Open questions
 for Josh are at the end of the DESIGN.md.
 
+## Builder notes: accessibility audit (2026-12-08, 9:34 PM CST)
+
+Builder notes on branch ui/a11y-audit (not a review). Checked every
+widget's Access/AccessRequest (role, name and its source, description,
+states, actions, values, text, change events), the AT-SPI tables
+(roles, states, interface signatures against at-spi2-core) and the
+NSAccessibility mapping (roles, subroles, attributes, actions,
+notifications, frame flip, main thread, struct arguments on arm64 and
+amd64). The AT-SPI role, state and method tables were all right.
+
+Fixed:
+- Requests reached widgets inside a disabled or hidden container
+  (Tabs, TabBar, MenuBar, Tree, Expander, links do not check
+  themselves). HandleAccess ignores them now
+  (TestAccessDisabledIgnoresRequests).
+- ColorButton did not invalidate on open and close, so its Expanded
+  state went stale with no event; Dropdown never reported its menu as
+  open; Dropdown, DatePicker and ColorButton were not Expandable. AT-SPI
+  reported "expanded" only with Expandable while the StateChanged event
+  went out anyway (TestAccessPopupsExpanded, TestStatesExpanded,
+  TestAccessActionsKeepTreeCurrent drives every action of every widget
+  and compares the incremental tree with a full build).
+- A SpinBox's focused field was a nameless text field and the spin
+  button node never had focus: the field is now the spin button (text,
+  value, step actions) and SpinBox adds no node (TestAccessFormLabels).
+- Form labels now name the widget beside them (unexported
+  Base.formLabel); a field's placeholder becomes its description. The
+  gallery's "Working" switch and spin boxes were nameless
+  (TestAccessFormLabels).
+- An icon button's tooltip repeated its name as the description, read
+  twice (TestToolbarAndStatusBar updated).
+- Toasts were never announced. AT-SPI: RoleAlert maps to notification
+  (101, as GTK 4 does) and a new one sends state-changed:showing,
+  which Orca should announce (unverified: only a fake-registry test, TestNotificationShowing; Orca was never run). macOS: an alert
+  posts AXAnnouncementRequested when it appears or changes
+  (TestAXAnnouncement, darwin only).
+- macOS: elements now set accessibilityElement YES explicitly
+  (TestNSAccessibility checks, RADUI_E2E); an expandable button
+  (Expander header) is AXDisclosureTriangle with value 0/1
+  (TestAXDisclosureTriangle, darwin only).
+
+Open (proposals need API sketches):
+- No labelled-by relation or combo box value: Base.Label on a Dropdown
+  or DatePicker replaces the choice in the name. Proposal: a
+  `Node.Labels []uint64` relation, or a string value field for combo
+  boxes.
+- No group position for radio buttons, tabs, list items ("2 of 3"):
+  proposal `Node.PosInSet, SetSize int`.
+- TabBar close buttons, the SearchField clear button and table cells
+  are not exposed; tables have rows only. Image without Label is an
+  unnamed image (IconView hides itself instead).
+- macOS: AT cannot set values, focus or AXDisclosing (VO-\ on tree
+  rows); no AXSelectedChildrenChanged / AXRowExpanded; hit testing
+  top level only; AXMenu inside the window may confuse VoiceOver.
+- a11y/VOICEOVER_CHECKLIST.md: 85 numbered steps for the first
+  VoiceOver run on a Mac.
+
+Follow-up on branch mrg/a11y-audit (2026-12-09, 3:38 PM CST), rebased
+on main, for the reviewer's points:
+- A SpinBox's SetLabel after the first AccessTree left the spin button
+  with the old name and sent no name-change event: SetLabel marks only
+  the box and its ancestors, and the name lives on the field's node.
+  SpinBox.Access now marks the field for rebuild
+  (TestAccessSpinLabelChange).
+- A SpinBox with a Label made a group named the same around its spin
+  button, so the name was read twice. The box adds no node now; its
+  Label (or Form label) names the spin button and its Tooltip describes
+  it (TestAccessSpinLabelNoGroup).
+- macOS: a spin button's text replaced its numeric AXValue, so
+  VoiceOver read an AXIncrementor as text. A node with a Value keeps
+  the number as AXValue; the text attributes still describe the field
+  (TestAXSpinButtonValue, darwin only; vetted for darwin arm64 and
+  amd64, not run on a Mac).
+- Known issue: RoleAlert is documented and mapped as a passing message
+  (a toast). On AT-SPI it is now the notification role (101), not
+  alert (2), so an app that used RoleAlert for a modal alert has it
+  read as a notification. There is no separate alert role; adding one
+  needs an API sketch.

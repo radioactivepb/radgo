@@ -32,17 +32,28 @@ func NewGrid(cols int, children ...Widget) *Grid {
 }
 
 // Form returns a two-column grid of labels and fields: pass a label and
-// its widget, then the next pair. Strings become labels. The field
-// column takes the spare width.
+// its widget, then the next pair. Strings become labels, which also
+// name the widget after them for screen readers unless its Label does
+// (a field's placeholder then becomes its description; a widget with
+// text of its own, such as a checkbox, keeps it). An empty string names
+// nothing. Arguments of other types are ignored. The field column takes
+// the spare width.
 func Form(pairs ...any) *Grid {
 	g := NewGrid(2)
 	g.Grow = []float64{0, 1}
+	label := ""
 	for _, p := range pairs {
 		switch v := p.(type) {
 		case string:
 			g.Add(NewLabel(v))
+			label = v
 		case Widget:
+			// The label names the field for screen readers.
+			if b := v.WidgetBase(); label != "" && b.formLabel == "" {
+				b.formLabel = label
+			}
 			g.Add(v)
+			label = ""
 		}
 	}
 	return g

@@ -36,6 +36,7 @@ type TextField struct {
 	changeHook func(string)         // told of every edit after OnChange (search field)
 	keyHook    func(*KeyEvent) bool // sees keys after OnKey, before the field (spin box, search field)
 	focusHook  func(focused bool)   // told of focus changes (spin box)
+	spin       *SpinBox             // the spin box the field belongs to, if any
 }
 
 // NewTextField returns an empty field.

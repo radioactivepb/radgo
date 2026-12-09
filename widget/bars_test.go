@@ -59,8 +59,10 @@ func TestToolbarAndStatusBar(t *testing.T) {
 	if find(tr, a11y.RoleToolBar, "") == nil {
 		t.Errorf("no toolbar node:\n%s", dump(tr))
 	}
-	if n := find(tr, a11y.RoleButton, "Bold"); n == nil || n.Description != "Bold" {
-		t.Errorf("icon button not named by its label:\n%s", dump(tr))
+	// The tooltip repeats the label, so it is not the description too:
+	// screen readers would say it twice.
+	if n := find(tr, a11y.RoleButton, "Bold"); n == nil || n.Description != "" {
+		t.Errorf("icon button not named by its label once:\n%s", dump(tr))
 	}
 	if find(tr, a11y.RoleStatusBar, "Saved") == nil {
 		t.Errorf("no status bar node:\n%s", dump(tr))

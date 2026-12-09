@@ -2748,6 +2748,13 @@ Scope: the radlib-go packages RadTrace uses (cad/cleanup, cad/drawing, cad/dxf, 
 Also checked: new tests pass on GOARCH=386; vet on the five targets.
 Open: text/textenc does not state concurrency safety for Encoding (safe) or Decoder (one goroutine) (documentation gate). font/outlinetext Options.Debug godoc says nothing about concurrency. The Debug race test is not on this branch (it fails -race until fixed); it is in the bug report.
 
+## Reviewer notes: web/eventloop sketch (2026-12-09, 5:40 AM CST, branch be/sketch-eventloop)
+
+- API sketch for the HTML event loop without JS: web/eventloop, one goroutine per Loop, task sources and per-document sub-queues, oldest-first policy among normal sources with input reserve, microtask checkpoint over the JS engine's queue (ScriptHost: RunJobs, EnqueueMicrotask, Poll, ClearKeptObjects, Interrupt, ClearInterrupt), timers with nesting clamp, step-major update the rendering with one Painter.Paint per frame, rAF and idle callbacks, Lifecycle (readiness, load delay, unload), VirtualClock.
+- Aligned with sketch/web-dom (one dom.Agent per Loop joined by glue, no imports either way; StyleUpdater calls Document.UpdateStyle) and sketch/js-engine (the engine owns the single microtask queue; the host drives it).
+- Independent review: approve with changes; all 14 findings handled. Documentation gate: package doc with glossary and quick start, every exported identifier documented, two runnable Examples.
+- Open: rendering step order to recheck against the HTML spec text (spec site unreachable here); EnqueueMicrotask needs a realm but DOM microtasks have none; host-microtask panics; interrupting a self-requeuing Go microtask.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

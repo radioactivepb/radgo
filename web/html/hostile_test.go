@@ -127,3 +127,13 @@ func TestDuplicateAttributes(t *testing.T) {
 		}
 	}
 }
+
+func TestHostileTextMerge(t *testing.T) {
+	mustBeFast(t, "fostered text", func() {
+		doc := ParseString("<table>" + strings.Repeat("a<!--c-->", 150000))
+		body := findFirst(doc, "body")
+		if got := body.FirstChild.Data; len(got) != 150000 {
+			t.Errorf("text length %d", len(got))
+		}
+	})
+}

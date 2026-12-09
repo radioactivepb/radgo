@@ -64,6 +64,9 @@ type treeBuilder struct {
 	// scope checks for elements that are not open cost nothing. Without
 	// it, deeply nested markup makes each check walk the whole stack.
 	open map[string]int
+	// textNode is the text node whose content textBuf holds.
+	textNode *Node
+	textBuf  strings.Builder
 	// mergeNode and mergeSeen index the attribute names of the element
 	// that mergeAttrs last added to.
 	mergeNode *Node
@@ -685,7 +688,15 @@ func (p *treeBuilder) insertText(s string) {
 		prev = ref.PrevSibling
 	}
 	if prev != nil && prev.Type == TextNode {
-		prev.Data += s
+		// Text that keeps growing (fostered characters around a
+		// table, say) appends to a builder, not by concatenation.
+		if p.textNode != prev || p.textBuf.Len() != len(prev.Data) {
+			p.textNode = prev
+			p.textBuf.Reset()
+			p.textBuf.WriteString(prev.Data)
+		}
+		p.textBuf.WriteString(s)
+		prev.Data = p.textBuf.String()
 		return
 	}
 	parent.InsertBefore(&Node{Type: TextNode, Data: s}, ref)

@@ -18,6 +18,8 @@ import (
 //
 // The colour is kept as HSV, so the hue survives dragging to grey or
 // black and back.
+//
+// Make one with NewColorPicker; the zero ColorPicker is not usable.
 type ColorPicker struct {
 	Base
 	// OnChange is called as the colour changes, also while dragging.
@@ -654,6 +656,8 @@ func (g *swatchGrid) AccessRequest(key int, r a11y.Request) bool {
 // ColorButton shows a colour and opens a ColorPicker below it when
 // clicked. Configure the picker through Picker; its OnChange belongs to
 // the button.
+//
+// Make one with NewColorButton; the zero ColorButton is not usable.
 type ColorButton struct {
 	Button
 	// OnChange is called as the colour changes in the open picker.
@@ -693,7 +697,11 @@ func (b *ColorButton) Open() {
 	if b.close != nil || b.Root() == nil {
 		return
 	}
-	b.close = b.ShowPopover(b.picker, window.PopupBelow, func() { b.close = nil })
+	b.close = b.ShowPopover(b.picker, window.PopupBelow, func() {
+		b.close = nil
+		b.Invalidate() // no longer expanded
+	})
+	b.Invalidate()
 }
 
 // IsOpen reports whether the picker is showing.
@@ -734,12 +742,13 @@ func (b *ColorButton) Event(e Event) bool {
 }
 
 // Access describes the button as one that opens a colour picker, named
-// by its colour.
+// by its colour in hex (such as #1a73e8), expandable, and expanded while the picker
+// shows.
 func (b *ColorButton) Access(c *AccessContext) {
 	col := b.Color()
 	c.Node.Role = a11y.RoleButton
 	c.Node.Name = toRGB(col).Hex()
-	c.Node.States |= a11y.HasPopup
+	c.Node.States |= a11y.HasPopup | a11y.Expandable
 	if b.close != nil {
 		c.Node.States |= a11y.Expanded
 	}

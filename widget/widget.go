@@ -82,6 +82,9 @@ type Base struct {
 	focused          bool
 
 	aid uint32 // accessibility id, from the root
+	// formLabel is the text Form put beside the widget, which names it
+	// when Label does not.
+	formLabel string
 	// acc is what the last accessibility build made for the widget;
 	// accDirty says the widget or a descendant changed since.
 	acc      *accCache
@@ -203,7 +206,7 @@ func (b *Base) Children() []Widget { return b.children }
 // Rect returns the widget's rectangle in its parent's coordinates.
 func (b *Base) Rect() gfx.Rect { return b.rect }
 
-// Size returns the widget's size.
+// Size returns the widget's size in logical pixels.
 func (b *Base) Size() Size { return Size{b.rect.W, b.rect.H} }
 
 // Bounds returns the widget's rectangle in its own coordinates.
@@ -218,7 +221,11 @@ func (b *Base) SetRect(r gfx.Rect) {
 	}
 }
 
-// SetChildren replaces the children.
+// SetChildren replaces the children with ws, in that order. Children
+// that are in ws already stay attached and keep their state; the others
+// are detached from the tree. A widget in ws that has another parent is
+// removed from it first, so a widget never has two parents. It
+// relayouts.
 func (b *Base) SetChildren(ws ...Widget) {
 	var keep map[Widget]bool
 	if len(ws) > 16 && len(b.children) > 16 {
@@ -248,7 +255,8 @@ func containsWidget(ws []Widget, w Widget) bool {
 	return false
 }
 
-// Add appends children.
+// Add appends ws as the last children and relayouts. A widget that has
+// another parent is removed from it first.
 func (b *Base) Add(ws ...Widget) {
 	for _, c := range ws {
 		b.children = append(b.children, c)
@@ -257,7 +265,9 @@ func (b *Base) Add(ws ...Widget) {
 	b.Relayout()
 }
 
-// Insert puts a child at index i.
+// Insert puts w among the children at index i; an i outside
+// [0, len(Children())] is moved to the nearest end. A widget that has
+// another parent is removed from it first.
 func (b *Base) Insert(i int, w Widget) {
 	i = max(0, min(i, len(b.children)))
 	b.children = append(b.children, nil)
@@ -267,7 +277,8 @@ func (b *Base) Insert(i int, w Widget) {
 	b.Relayout()
 }
 
-// Remove removes a child.
+// Remove detaches w if it is a child, then relayouts. It does nothing
+// otherwise.
 func (b *Base) Remove(w Widget) {
 	for i, c := range b.children {
 		if c == w {

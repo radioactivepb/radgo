@@ -5,24 +5,40 @@ The team that builds radlib-go and radui-go. It runs on the Rad Engineering Team
 ## Above the team
 
 - **Josh**: owner. Approves every tag, in the lead's session.
-- **Lead PM** (session_0128EypZHUZTuPDtxcuxbtZt): coordinates the three teams (Rad Libraries, RadTrace, MentorSoft). Its confirmations count as Josh's yes. Only the lead contacts it, and only for tags, blockers or things that need Josh.
+- **Lead PM** (session_0128EypYhQhMebtVi2q5Zima, since 4:15 PM CT 2026-12-09; was session_0128EypZHUZTuPDtxcuxbtZt). From the 4:20 PM handoff the other team runs with a single RadLib/RadUI project lead that reports to Josh directly. The PM coordinates the three teams (Rad Libraries, RadTrace, MentorSoft). Its confirmations count as Josh's yes. Only the lead contacts it, and only for tags, blockers or things that need Josh.
 - **App teams**: RadTrace PM (session_0128Eypc6aoWcfnc9pxh8wSa) and MentorSoft PM (session_0128EypbEospCgxrnfd4V47g, paused). They report library bugs to the lead; the library team fixes them. The library team does not plan or ship app releases.
+
+## Current roster (project lead, from 4:21 PM CT 2026-12-09)
+
+All workers are short-lived in-session agents of the project lead thread; each loads its role skill and ends when its task is done. Many run in parallel (Josh's standing rule, HANDOFF.md).
+
+| Role | Model | Task |
+|---|---|---|
+| lead | Opus | plan, merges, branch deletes, .md files |
+| senior | Opus | merge-batch-4, exp/scan-2, fix/exp-stubs; then batch-4 fetch fix-ups, DWG fixes (clean-room), hidpi-keys |
+| junior | Sonnet / Haiku | regex 386 test fix; delete lists from `git cherry` |
+| reviewer | Opus; Fable for exp/scan-2 and feat/dwg (clean-room) | each branch before merge |
+| QA | Opus; Sonnet for reruns | regex, a11y-audit (signed off), full mains (green, L28 flakes) |
+| security auditor | Opus | matroska zlib fix and regex default limit, exp/scan-2 limits |
+| release | Sonnet | v0.5.0 notes and checklist kept current with merges (no tag) |
 
 ## Roster
 
-| Role | Who | Session | Model | Reports to | Hands off to | Status (2026-12-09 10:40 AM CT) |
-|---|---|---|---|---|---|---|
-| lead | Library Manager | session_0128EypZtoaAzXnzsSL2NX6U | Opus | lead PM, Josh | release (merged work), reviewer (briefs) | active: v0.5.0 integration |
-| senior, radlib | Toolkit worker | session_0128EypahN2CMmLG41tETSrW | Opus | lead | reviewer | active: fail-open security fixes, tk/apicompat fixes |
-| senior, radui | UI/GPU worker | session_0128EypZjh9CBmyAh3n1Nm6Q | Opus | lead | reviewer | active: v0.5.0 fixes and docs only; A11Y parity and GPU idle |
-| senior, clean-room DWG | DWG clean-room | session_0128EypbJT9kjh9QQMQib9oQ | Opus | lead | reviewer (one that has never seen LibreDWG) | idle (feature paused) |
-| junior | RadLib Junior | session_0128EypZpwekBsBMMg1LKvk5 | Sonnet (Haiku for mechanical work) | lead | reviewer | active: API-review doc fixes for v0.5.0 |
-| reviewer | Browser Engine worker (browser work paused) | session_0128EypYwjRFdjr1veqG3Qpq | Fable medium (Opus for small diffs) | lead | QA | active: v0.5.0 range review |
-| QA | Audits worker | session_0128EypYXmWnvU9SSvzWQuuP | Opus | lead | lead (sign-off to merge) | active: v0.5.0 QA, -race sweep |
-| release | RadLib Release | session_0128EypZjsoFa5NY7yXzouvV | Sonnet | lead | security-auditor, lead | active: v0.5.0 checklist and notes |
-| security-auditor | RadLib Security Auditor | session_0128EypaemzbDx2SsYF8DbDC | Fable (Opus for small diffs) | lead | lead (tag verdict), release | active: v0.5.0 range audit |
+This is the halted team's roster (3:45 PM CT). Those sessions are idle; don't wake them (HANDOFF.md). An incoming lead builds its own roster from the skills; HANDOFF.md "Start here" has a suggested one.
 
-Only work on today's plan runs (v0.5.0 review and fixes, the handoff tiers in order, the API stability review); everything else is idle. A role with nothing on that plan is marked idle here and its session stops at a clean point (WIP pushed to its branch). The lead updates this column when work starts or stops; the lead adds a session or a thread in its own session for a role whenever that helps (Josh: "I dont care if lib lead makes new sessions.").
+| Role | Who | Session | Model | Reports to | Hands off to | Status (2026-12-09 3:45 PM CT) |
+|---|---|---|---|---|---|---|
+| lead | Library Manager | session_0128EypZXGX76s7xYQbtmkmz | Opus | lead PM, Josh | release (merged work), reviewer (briefs) | active: branch sweep to main-only, Josh's first steps |
+| senior, radlib | Toolkit worker | session_0128EypahN2CMmLG41tETSrW | Opus | lead | reviewer | active: fix/regex-default-limit, fix/mkv-strip-prefix |
+| senior, radui | UI/GPU worker | session_0128EypZjh9CBmyAh3n1Nm6Q | Opus | lead | reviewer | idle until the branch triage assigns radui work |
+| senior, clean-room DWG | DWG clean-room | session_0128EypbJT9kjh9QQMQib9oQ | Opus | lead | reviewer (one that has never seen LibreDWG) | idle (feat/dwg waits for its own review) |
+| junior | RadLib Junior | session_0128EypZpwekBsBMMg1LKvk5 | Sonnet (Haiku for mechanical work) | lead | reviewer | active: .md staleness sweep, EXPERIMENTAL labels |
+| reviewer | Browser Engine worker (browser work paused) | session_0128EypYwjRFdjr1veqG3Qpq | Fable medium (Opus for small diffs) | lead | QA | active: branch reviews for the sweep |
+| QA | Audits worker | session_0128EypYXmWnvU9SSvzWQuuP | Opus | lead | lead (sign-off to merge) | active: full test and -race run on both mains |
+| release | RadLib Release | session_0128EypZjsoFa5NY7yXzouvV | Sonnet | lead | security-auditor, lead | idle (no release work until only main is left) |
+| security-auditor | RadLib Security Auditor | session_0128EypaemzbDx2SsYF8DbDC | Fable (Opus for small diffs) | lead | lead (tag verdict), release | active: re-check of F2-F4 and today's audit-branch merges |
+
+Only the branch sweep to main-only and Josh's first steps run (Josh, 3:20 PM CT); RadTrace and MentorSoft are paused; everything else is idle. A role with nothing on that plan is marked idle here and its session stops at a clean point (WIP pushed to its branch). The lead updates this column when work starts or stops; the lead adds a session or a thread in its own session for a role whenever that helps (Josh: "I dont care if lib lead makes new sessions.").
 
 The lead may also run short-lived threads inside its own session for one task each (an Opus senior or reviewer). They follow the same skills and flow, and are named in the handoff that uses them. A worker session may run its own builder and reviewer threads; the reviewer of a change is never its author and never a weaker model than the author.
 
@@ -43,15 +59,27 @@ Bugs found anywhere (QA, reviewer, security-auditor, app teams) come to the lead
 
 Roles message each other with the claude-code-remote `send_message` tool, by session id. Only handoffs and blockers: no progress chatter (Josh asked to save tokens). Only the lead contacts the lead PM, the app PMs or Josh.
 
-## Chat shorthand (Josh, 2026-12-09; required)
+## Halt and prepare for handoff (Josh, standing rule)
 
-All chat between sessions and in reasoning uses shorthand. Commit messages, docs and release notes stay in plain English. A prose report is sent back with "shorthand".
+"if I say to halt and prepare for handoff, that will always mean to stop ASAP when a stopping point can be reached, and write to all the .md files necessary to brief the other team. You will also use this time to clean up stale .md files. Make sure this is known by the other team as well." Every role stops at the nearest clean point and pushes its work in progress; the lead updates HANDOFF.md ("Start here"), TASKS.md, DECISIONS.md and TEAM.md, sweeps stale .md files, runs `git push` and checks each file is on origin/main, and reports to the lead PM. See [HANDOFF.md](HANDOFF.md).
 
-- End-of-turn text (every session, lead included): at most 3 lines of summary, no detail. Josh asks if he wants more (PM, 2026-12-09).
-- Format: `item: state (sha7)`, one line per item, no preamble or recap. Briefs are bullets with only the needed facts.
-- Codes (canonical; add a new code here before using it):
-  - State: ✓ done, ✗ fail, WIP, blk blocked, wf waiting for, rv review, mrg merged, ki known issue.
-  - Things: br branch, tg tag, rel release, rc release candidate, ck checklist, nt notes, -r `go test -race`, ac apicompat, sec security audit, nxt next, req request, eta, nb, fyi.
-  - Who: J Josh (only), PM lead PM, LM lead (Library Manager), S senior, Jr junior, Q QA, R reviewer, Rel release, Sec security auditor.
-  - Projects: RL radlib-go, RU radui-go, RT RadTrace, MS MentorSoft.
-  - Versions: vXYZ = vX.Y.Z (v050 = v0.5.0); R04 = DXF R2004.
+**Coordination files stay in the repo (Josh, standing rule):** HANDOFF.md, TASKS.md (with Josh's list under "Needs Josh"), TEAM.md, DECISIONS.md and PLAN.md are committed and pushed to main, never kept only in a workspace.
+
+## What goes where (lead PM, 2026-12-09)
+
+Every coordination file lives in the repo, committed and pushed to main; nothing lives only in /mnt/project-files, a scratchpad or a workspace.
+
+- **HANDOFF.md**: the incoming team's "Start here" (state, work in flight, first steps) and one short section per role. Long role reports go in release/handoff/<date>-<role>.md, linked from it.
+- **TASKS.md**: every open task with owner, state and what it waits on, plus "Needs Josh" (decisions and tests for Josh, in plain English). Finished items are removed; their history is in git log and DECISIONS.md.
+- **DECISIONS.md**: settled decisions and Josh's standing rules, dated, quoted verbatim where Josh said them.
+- **PLAN.md**: goals, tier order and roadmap.
+- **TEAM.md**: roster, flow and this file map.
+- **release/**: release notes, checklists, test plans, security and audit reports, branch inventories.
+
+## Token rules (Josh, 2026-12-09; every team and project)
+
+1. Fresh context: no session runs past about 150K tokens of context. At a clean point, update HANDOFF.md and TASKS.md, push, end the session, and start a fresh one from HANDOFF.md. Leads too.
+2. Short-lived workers: one worker per batch or task. End it when done; don't keep idle workers.
+3. Model fit: Sonnet or Haiku for docs, stale branches and mechanical work. Opus or Fable only for conflicts, review and security.
+4. Small output: tests show failures only (`-run`, `| tail`, filtered `-json`). Don't dump full logs or diffs into context; read only the hunks you need.
+5. No polling or sleep loops; wait for notifications.

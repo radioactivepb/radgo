@@ -15,7 +15,11 @@ var ErrUnsupported = errors.New("window: platform not supported")
 
 // Options configure a new window. Sizes are in logical units, which the
 // window's Scale converts to device pixels.
+//
+// The zero Options make a 640 by 480 window with no title and no size
+// limits.
 type Options struct {
+	// Title is the window's title; it can be changed with SetTitle.
 	Title  string
 	Width  int // default 640
 	Height int // default 480
@@ -83,7 +87,15 @@ func (a *App) Running() bool {
 	return false
 }
 
-// NewWindow opens a window.
+// NewWindow opens a window of o's size (Width and Height in logical
+// units, 640 by 480 where not positive) and returns it. Call it on the
+// goroutine that called NewApp.
+//
+// It fails with the app's error when the app already has one (App.Err),
+// such as no connection to the compositor, with ErrUnsupported on a
+// platform without a backend, or with the backend's error when the
+// desktop refuses the window. On failure no window is made. The App
+// owns the window until Close.
 func (a *App) NewWindow(o Options) (*Window, error) {
 	if a.err != nil {
 		return nil, a.err
@@ -286,7 +298,12 @@ func (w *Window) Framebuffer() *gfx.Surface {
 }
 
 // Present shows the framebuffer. The window becomes ready for another
-// frame when the compositor asks for one, which wakes Poll.
+// frame when the compositor asks for one, which wakes Poll. The surface
+// from Framebuffer is not valid after this call; ask for it again.
+//
+// It returns the backend's error if the frame could not be handed to the
+// desktop; the same error is then reported by App.Err (which keeps the
+// first error) and the app stops running. On a closed window it does nothing and returns nil.
 func (w *Window) Present() error {
 	if w.closed {
 		return nil
@@ -303,6 +320,8 @@ func (w *Window) Present() error {
 // The compositor then copies only those parts. The framebuffer must
 // still be complete: see FramebufferAge for what an older buffer needs
 // redrawn.
+//
+// Errors and the closed window are as for Present.
 func (w *Window) PresentDamage(rs ...gfx.Rect) error {
 	if w.closed {
 		return nil

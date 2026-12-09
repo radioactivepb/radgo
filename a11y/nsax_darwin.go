@@ -82,6 +82,11 @@ var axActions = []struct {
 
 // Open returns an adapter. It does not touch AppKit, so it may run on
 // any goroutine; see the package documentation for the rest.
+//
+// It fails with an error wrapping ErrUnsupported when o.Native is nil
+// (the adapter needs each window's NSView), and with the runtime
+// loader's error when the Objective-C runtime cannot be loaded. The
+// callbacks in o run on the main thread, while the window package polls.
 func Open(o Options) (*Adapter, error) {
 	if o.Native == nil {
 		return nil, fmt.Errorf("a11y: Options.Native is needed on macOS: %w", ErrUnsupported)
@@ -331,6 +336,9 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	created := e == nil
 	if created {
 		e = &axElem{obj: a.class(mask).Send("alloc").Send("init"), mask: mask}
+		// Said outright: an element that is not one is skipped by
+		// VoiceOver, its children taking its place.
+		e.obj.Send("setAccessibilityElement:", true)
 		w.elems[n.ID] = e
 		a.elems[e.obj] = axRef{win, n.ID}
 	}
@@ -344,6 +352,9 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		old = &e.props
 	}
 	applyProps(e.obj, old, &p)
+	if msg := announcement(n, old, &p); msg != "" {
+		announce(msg)
+	}
 	e.props = p
 	kids := a.children(win, w, n, e.obj, n.Bounds, seen)
 	if !slices.Equal(kids, e.kids) {
@@ -446,6 +457,13 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 		if n.States&Selected != 0 {
 			p.num = 1
 		}
+	case RoleButton:
+		if p.role == "AXDisclosureTriangle" {
+			p.valueKind = valNumber
+			if n.States&Expanded != 0 {
+				p.num = 1
+			}
+		}
 	case RoleHeading:
 		if n.Level > 0 {
 			p.valueKind, p.num = valNumber, float64(n.Level)
@@ -465,7 +483,13 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 	}
 	if t := n.Text; t != nil && n.Role != RolePassword {
 		p.text = true
-		p.valueKind, p.str = valString, t.Value
+		// A node with a numeric Value (a spin button, AXIncrementor)
+		// keeps it as AXValue, with the text as its description, so
+		// VoiceOver reads and steps a number; the text attributes still
+		// describe the field.
+		if n.Value == nil {
+			p.valueKind, p.str = valString, t.Value
+		}
 		lo, hi := min(t.SelStart, t.SelEnd), max(t.SelStart, t.SelEnd)
 		if lo == hi {
 			lo, hi = t.Caret, t.Caret
@@ -492,6 +516,11 @@ func axRole(n *Node) (role, subrole string, static bool) {
 	case RoleButton:
 		if n.States&HasPopup != 0 {
 			return "AXMenuButton", "", false
+		}
+		if n.States&Expandable != 0 {
+			// An expander's header: VoiceOver says "collapsed" or
+			// "expanded" from its value.
+			return "AXDisclosureTriangle", "", false
 		}
 		return "AXButton", "", false
 	case RoleToggleButton:
@@ -649,6 +678,31 @@ func applyProps(obj darwin.ID, old, p *axProps) {
 			}
 		}
 	}
+}
+
+// announcement is what VoiceOver should say for an element given props
+// p, its last props being old (nil when it is new): an alert's text when
+// it appears or changes, or "". VoiceOver does not read new elements by
+// itself, so a toast must be announced.
+func announcement(n *Node, old, p *axProps) string {
+	if n.Role != RoleAlert || p.label == "" || old != nil && old.label == p.label {
+		return ""
+	}
+	return p.label
+}
+
+// announce asks VoiceOver to say msg now, interrupting what it says.
+func announce(msg string) {
+	fn := darwin.Func("NSAccessibilityPostNotificationWithUserInfo")
+	app := darwin.Class("NSApplication").Send("sharedApplication")
+	if fn == 0 || app == 0 {
+		return
+	}
+	info := darwin.Class("NSMutableDictionary").Send("dictionary")
+	info.Send("setObject:forKey:", darwin.String(msg), darwin.String("AXAnnouncementKey"))
+	// NSAccessibilityPriorityHigh.
+	info.Send("setObject:forKey:", darwin.Class("NSNumber").Send("numberWithInteger:", 90), darwin.String("AXPriorityKey"))
+	ffi.Call(fn, uintptr(app), uintptr(darwin.String("AXAnnouncementRequested")), uintptr(info))
 }
 
 func nsString(s string) darwin.ID {

@@ -11,12 +11,15 @@ import (
 )
 
 // TextField is a one-line text input with selection, clipboard, undo
-// and redo, word movement (Ctrl or Option), and IME composition.
+// and redo, word movement (Ctrl or Option), and IME composition. Make
+// one with NewTextField or NewPasswordField; the zero TextField is not
+// usable.
 type TextField struct {
 	Base
 	ed          editor
-	Placeholder string
-	// OnChange is called after every edit; OnSubmit when Enter is
+	Placeholder string // shown, muted, while the field is empty
+	// OnChange, if set, is called after every change to the text,
+	// SetText and Replace included; OnSubmit, if set, when Enter is
 	// pressed.
 	OnChange func(string)
 	OnSubmit func(string)
@@ -33,6 +36,7 @@ type TextField struct {
 	changeHook func(string)         // told of every edit after OnChange (search field)
 	keyHook    func(*KeyEvent) bool // sees keys after OnKey, before the field (spin box, search field)
 	focusHook  func(focused bool)   // told of focus changes (spin box)
+	spin       *SpinBox             // the spin box the field belongs to, if any
 }
 
 // NewTextField returns an empty field.
@@ -67,13 +71,13 @@ func NewPasswordField(placeholder string) *TextField {
 // Text returns the text.
 func (f *TextField) Text() string { return f.ed.text }
 
-// SetText replaces the text and clears undo history. Newlines become
-// spaces. OnChange is called.
+// SetText replaces the text, puts the caret at its end and clears the
+// undo history. Newlines become spaces. OnChange is called.
 func (f *TextField) SetText(s string) { f.ed.setText(s); f.reveal() }
 
 // Replace replaces bytes [start, end) of the text with s as one undo
-// step, keeping the caret and selection where they were. OnChange is
-// called.
+// step, keeping the caret and selection where they were. Newlines in s
+// become spaces. OnChange is called.
 func (f *TextField) Replace(start, end int, s string) {
 	f.ed.replaceKeep(start, end, strings.ReplaceAll(s, "\n", " "))
 	f.reveal()
@@ -236,13 +240,13 @@ func (f *TextField) Event(e Event) bool {
 }
 
 // TextArea is a multi-line, wrapping text editor with a vertical scroll
-// bar.
+// bar. Make one with NewTextArea; the zero TextArea is not usable.
 type TextArea struct {
 	Base
 	ed          editor
 	s           scrollState
-	Placeholder string
-	OnChange    func(string)
+	Placeholder string       // shown, muted, while the area is empty
+	OnChange    func(string) // after every change to the text, if set
 	// OnScroll, if set, is called with the new offset whenever the text
 	// scrolls, for keeping another view (a preview) in step.
 	OnScroll func(offset gfx.Point)
@@ -332,7 +336,8 @@ func NewTextArea() *TextArea {
 // Text returns the text.
 func (a *TextArea) Text() string { return a.ed.text }
 
-// SetText replaces the text and clears undo history.
+// SetText replaces the text, puts the caret at the start and clears
+// the undo history. OnChange is called.
 func (a *TextArea) SetText(s string) {
 	a.ed.setText(s)
 	a.ed.caret, a.ed.anchor = 0, 0

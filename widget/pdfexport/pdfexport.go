@@ -19,6 +19,10 @@
 //
 // The widget must not be shown in a window at the same time: Write
 // attaches it to a Root of its own. Make a fresh one to export.
+//
+// Use it to print what an app already shows as widgets. For PDF drawing
+// that is not widgets, use gfx/pdfcanvas; for full control of the file,
+// radlib-go's doc/pdf.
 package pdfexport
 
 import (
@@ -64,7 +68,14 @@ type Options struct {
 	Resolution float64
 }
 
-// Write lays content out on pages and writes the PDF to w.
+// Write lays content out on pages and writes the PDF to w. A nil opt
+// means the zero Options. Write runs on the calling goroutine; it must
+// not share content, or opt.Theme, with a goroutine that uses them at
+// the same time.
+//
+// It returns an error when no theme is given and the built-in one
+// cannot load the system fonts, when the margins leave no room on the
+// page, or when writing to w fails; the PDF is then incomplete.
 func Write(w io.Writer, content widget.Widget, opt *Options) error {
 	var o Options
 	if opt != nil {

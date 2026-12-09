@@ -29,6 +29,7 @@ type Style struct {
 
 // Span is a piece of rich text and its style.
 type Span struct {
+	// Text is the span's text and Style how it looks.
 	Text  string
 	Style Style
 }
@@ -39,6 +40,7 @@ type Span struct {
 // says which span it came from.
 type RichLayout struct {
 	*Layout
+	// Spans are the spans given to LayoutRich.
 	Spans  []Span
 	starts []int // byte offset of each span in Text
 }

@@ -7,8 +7,11 @@ import "git.radon.win/radon/radui-go/gfx"
 // tallest; Grow shares spare width between the columns. Children fill
 // their cell's width and sit in its height by AlignSelf (centered by
 // default). Hidden children take no cell.
+//
+// The zero Grid is usable: one column, with the theme's spacing.
 type Grid struct {
 	Base
+	// Cols is the number of columns; less than 1 means 1.
 	Cols           int
 	ColGap, RowGap float64 // 0 means the theme's spacing
 	// Grow weights each column's share of spare width; missing entries
@@ -29,17 +32,28 @@ func NewGrid(cols int, children ...Widget) *Grid {
 }
 
 // Form returns a two-column grid of labels and fields: pass a label and
-// its widget, then the next pair. Strings become labels. The field
-// column takes the spare width.
+// its widget, then the next pair. Strings become labels, which also
+// name the widget after them for screen readers unless its Label does
+// (a field's placeholder then becomes its description; a widget with
+// text of its own, such as a checkbox, keeps it). An empty string names
+// nothing. Arguments of other types are ignored. The field column takes
+// the spare width.
 func Form(pairs ...any) *Grid {
 	g := NewGrid(2)
 	g.Grow = []float64{0, 1}
+	label := ""
 	for _, p := range pairs {
 		switch v := p.(type) {
 		case string:
 			g.Add(NewLabel(v))
+			label = v
 		case Widget:
+			// The label names the field for screen readers.
+			if b := v.WidgetBase(); label != "" && b.formLabel == "" {
+				b.formLabel = label
+			}
 			g.Add(v)
+			label = ""
 		}
 	}
 	return g

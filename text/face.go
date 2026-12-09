@@ -15,7 +15,11 @@ import (
 // and characters it lacks are taken from the others in order. Sizes and
 // every measurement derived from a face are in logical pixels (the units
 // drawing code uses before the window's HiDPI scale is applied).
+//
+// A Face holds no cache, so changing its fields takes effect at the next
+// call; layouts made earlier keep their glyphs.
 type Face struct {
+	// Fonts are the primary font, then the fallbacks.
 	Fonts []*Font
 	Size  float64 // em size in logical pixels
 	// TabWidth is how wide a tab is, in spaces; 0 means 4. A tab
@@ -33,6 +37,8 @@ func NewFace(size float64, fonts ...*Font) *Face {
 // Metrics are vertical font metrics in logical pixels. Ascent and Descent
 // are both positive distances from the baseline.
 type Metrics struct {
+	// Ascent and Descent are the distances above and below the
+	// baseline, LineGap the extra space the font asks for between lines.
 	Ascent, Descent, LineGap float64
 	CapHeight, XHeight       float64 // 0 when the font does not say
 }
@@ -62,6 +68,8 @@ func (f *Face) fontMetrics(fo *Font) Metrics {
 
 // Glyph is one positioned glyph of shaped text.
 type Glyph struct {
+	// Font is the font the glyph comes from (a fallback, possibly) and
+	// ID the glyph in it. Advance is how far the pen moves after it.
 	Font    *Font
 	ID      sfnt.GlyphID
 	X, Y    float64 // where to draw it, relative to the start of the run, y down
@@ -74,6 +82,8 @@ type Glyph struct {
 // Run is a shaped stretch of text in one direction. Glyphs are in visual
 // (left to right) order.
 type Run struct {
+	// Glyphs are the run's glyphs; Advance is the run's width, Start and
+	// End its source bytes, RTL whether it reads right to left.
 	Glyphs     []Glyph
 	Size       float64 // em size the glyphs were shaped at
 	X          float64 // offset of the run from the start of its line

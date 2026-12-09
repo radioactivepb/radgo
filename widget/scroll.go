@@ -368,6 +368,8 @@ func (s *scrollState) keyScroll(e *KeyEvent, arrows bool) bool {
 }
 
 // ScrollView shows part of a larger child and scrolls it.
+//
+// Make one with NewScrollView; the zero ScrollView is not usable.
 type ScrollView struct {
 	Base
 	// OnScroll, if set, is called with the new offset whenever the view
@@ -398,16 +400,18 @@ func (sv *ScrollView) SetAxes(horizontal, vertical bool) {
 	sv.Relayout()
 }
 
-// Offset returns the scroll position in logical pixels, from 0 up to
-// the content's size less the view's, rounded down to a whole device
-// pixel. It is always a whole number of device pixels, so at a
-// fractional scale it may be fractional (at 1.5, a multiple of 2/3); at
-// the end, less than one device pixel of the content's far edge can be
-// left unshown.
+// Offset returns the scroll position: how far the content is moved up
+// and left, in logical pixels, never negative. An axis that does not
+// scroll (see SetAxes) is 0. It runs from 0 up to the content's size
+// less the view's, rounded down to a whole device pixel, and is always a
+// whole number of device pixels, so at a fractional scale it may be
+// fractional (at 1.5, a multiple of 2/3); at the end, less than one
+// device pixel of the content's far edge can be left unshown.
 func (sv *ScrollView) Offset() gfx.Point { return sv.s.off }
 
-// ScrollTo scrolls to p, in logical pixels, immediately. p is clamped to
-// the scrollable range and rounded to the nearest device pixel; Offset
+// ScrollTo scrolls to p, in logical pixels, immediately, without
+// animation. p is rounded to the nearest device pixel and clamped to the
+// scrollable range (an axis that does not scroll stays 0); Offset
 // returns the result.
 func (sv *ScrollView) ScrollTo(p gfx.Point) {
 	sv.s.target = p

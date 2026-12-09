@@ -13,14 +13,17 @@ import (
 // SpinBox is a number field with step buttons. Type a number and press
 // Enter (or leave the field), click the arrows (hold to repeat), or use
 // Up/Down and Page Up/Down; the scroll wheel steps it while focused.
+// Text that is not a number goes back to the value. Make one with
+// NewSpinBox; the zero SpinBox has no field.
 type SpinBox struct {
 	Base
+	// Min and Max bound the value; Step is the arrows' step.
 	Min, Max float64
 	Step     float64 // 0 means 1
 	// Decimals is how many digits after the point it shows; values are
 	// rounded to it.
 	Decimals int
-	// OnChange is called when the user changes the value.
+	// OnChange, if set, is called when the user changes the value.
 	OnChange func(v float64)
 
 	field   *TextField
@@ -37,6 +40,7 @@ const spinButtons = 22 // width of the arrow column
 func NewSpinBox(lo, hi, v, step float64, onChange func(float64)) *SpinBox {
 	s := &SpinBox{Min: lo, Max: hi, Step: step, OnChange: onChange}
 	s.field = NewTextField("")
+	s.field.spin = s
 	s.field.rightPad = spinButtons
 	s.field.keyHook = s.key
 	s.field.OnSubmit = func(string) { s.commit() }
@@ -89,6 +93,7 @@ func (s *SpinBox) show() {
 		s.field.ed.setText(t)
 	}
 	s.Invalidate()
+	s.field.accessChanged() // the field's node holds the value
 }
 
 func (s *SpinBox) change(v float64) {
@@ -264,12 +269,14 @@ func (s *SpinBox) Event(e Event) bool {
 	return false
 }
 
-// Spinner is a small spinning arc that says work is in progress.
+// Spinner is a small spinning arc that says work is in progress. The
+// zero Spinner is usable but stopped, and draws nothing until
+// SetRunning(true); NewSpinner returns a running one.
 type Spinner struct {
 	Base
 	Size float64 // diameter in logical pixels; 0 means 20
-	// Running starts and stops the animation; a stopped spinner draws
-	// nothing.
+	// running says whether it spins (SetRunning); a stopped spinner
+	// draws nothing.
 	running bool
 	phase   float64
 	stop    func()

@@ -17,24 +17,28 @@ const (
 )
 
 // Image shows a picture. Its natural size is the picture's size in
-// logical pixels (device pixels divided by Scale).
+// logical pixels (device pixels divided by Scale), shrunk to fit the
+// space it is given. The zero Image is usable and shows nothing until
+// SetImage.
 type Image struct {
 	Base
 	src *gfx.Surface
-	Fit Fit
+	Fit Fit // how the picture fills the widget; FitContain by default
 	// Scale is how many image pixels make one logical pixel (2 for a
 	// @2x asset); 0 means 1.
 	Scale float64
 }
 
-// NewImage returns an Image showing img (converted once to a surface).
+// NewImage returns an Image showing img (converted once to a surface);
+// nil shows nothing.
 func NewImage(img image.Image) *Image {
 	im := &Image{}
 	im.SetImage(img)
 	return im
 }
 
-// SetImage replaces the picture.
+// SetImage replaces the picture; nil shows nothing. A *gfx.Surface is
+// used as it is, without a copy; other images are converted.
 func (im *Image) SetImage(img image.Image) {
 	switch v := img.(type) {
 	case nil:

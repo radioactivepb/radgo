@@ -35,6 +35,10 @@ type AccessContext struct {
 	wid      uint64
 	virtual  []*a11y.Node
 	focusKey int // virtual node that has the focus when the widget does, or -1
+	// labelsChild says a child's node carries the widget's Label, Form
+	// label and Tooltip (a SpinBox's field), so the widget gets no node
+	// of its own for them and the name is not read twice.
+	labelsChild bool
 }
 
 // Virtual adds a child node for a part of the widget that is not a
@@ -199,14 +203,21 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 	if a, ok := w.(Accessible); ok {
 		a.Access(c)
 	}
-	if b.Label != "" {
-		n.Name = b.Label
-		if n.Role == a11y.RoleNone {
-			n.Role = a11y.RoleGroup
+	if !c.labelsChild {
+		if b.Label == "" && b.formLabel != "" && n.Role != a11y.RoleNone {
+			formName(n, b.formLabel)
 		}
-	}
-	if n.Description == "" && b.Tooltip != "" {
-		n.Description = b.Tooltip
+		if b.Label != "" {
+			n.Name = b.Label
+			if n.Role == a11y.RoleNone {
+				n.Role = a11y.RoleGroup
+			}
+		}
+		// A tooltip that only repeats the name (an icon button's) would
+		// be read twice.
+		if n.Description == "" && b.Tooltip != "" && b.Tooltip != n.Name {
+			n.Description = b.Tooltip
+		}
 	}
 	vis := wr.Intersect(clip)
 	off := vis.Empty()
@@ -292,10 +303,33 @@ func (r *Root) accessPut(t *a11y.Tree, n *a11y.Node, nc *accCache) {
 	r.accChanged = append(r.accChanged, n.ID)
 }
 
-// HandleAccess carries out an assistive technology's request.
+// formName names node n by the label Form put beside its widget. A
+// field's own name is only its placeholder, a hint, so the label takes
+// its place and the hint becomes the description. Other widgets keep a
+// name of their own (a checkbox's text, a combo box's choice).
+func formName(n *a11y.Node, label string) {
+	switch n.Role {
+	case a11y.RoleTextField, a11y.RoleTextArea, a11y.RolePassword, a11y.RoleSpinButton:
+		if n.Description == "" {
+			n.Description = n.Name
+		}
+		n.Name = label
+	default:
+		if n.Name == "" {
+			n.Name = label
+		}
+	}
+}
+
+// HandleAccess carries out an assistive technology's request, as
+// returned by an a11y.Adapter's OnRequest, for a node of the tree
+// AccessTree last returned. Requests for a node that is gone, or for a
+// widget that is disabled or hidden, or inside one, are ignored, as
+// clicks and keys would be; nothing reports that. Call it on the UI
+// goroutine (widget.Run posts requests there).
 func (r *Root) HandleAccess(req a11y.Request) {
 	w := r.accessWidgets[uint32(req.Node>>32)]
-	if w == nil || w.WidgetBase().root != r {
+	if w == nil || w.WidgetBase().root != r || !accessLive(w) {
 		return
 	}
 	key := int(uint32(req.Node)) - 1
@@ -305,6 +339,20 @@ func (r *Root) HandleAccess(req a11y.Request) {
 	if req.Kind == a11y.DoAction && req.Action == a11y.Focus && w.WidgetBase().Focusable() {
 		w.WidgetBase().Focus()
 	}
+}
+
+// accessLive reports whether w and its ancestors are shown and enabled.
+func accessLive(w Widget) bool {
+	for b := w.WidgetBase(); b != nil; {
+		if b.hidden || b.disabled {
+			return false
+		}
+		if b.parent == nil {
+			break
+		}
+		b = b.parent.WidgetBase()
+	}
+	return true
 }
 
 // --- the widgets ---
@@ -333,7 +381,7 @@ func (b *Button) Access(c *AccessContext) {
 	}
 }
 
-// AccessRequest carries out an assistive technology request on part key of the Button (AccessRequester).
+// AccessRequest carries out an assistive technology request on part key of the Button (AccessActor).
 func (b *Button) AccessRequest(key int, r a11y.Request) bool {
 	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !b.Disabled() {
 		if b.OnClick != nil {
@@ -344,15 +392,20 @@ func (b *Button) AccessRequest(key int, r a11y.Request) bool {
 	return false
 }
 
-// Access describes the Dropdown to assistive technology (Accessible).
+// Access describes the Dropdown to assistive technology (Accessible):
+// a combo box named by its chosen option, expandable, and expanded while
+// its menu shows.
 func (d *Dropdown) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleComboBox
 	c.Node.Name = d.label()
-	c.Node.States |= a11y.HasPopup
+	c.Node.States |= a11y.HasPopup | a11y.Expandable
+	if d.menuOpen {
+		c.Node.States |= a11y.Expanded
+	}
 	c.Node.Actions = []a11y.Action{a11y.Click}
 }
 
-// AccessRequest carries out an assistive technology request on part key of the Dropdown (AccessRequester).
+// AccessRequest carries out an assistive technology request on part key of the Dropdown (AccessActor).
 func (d *Dropdown) AccessRequest(key int, r a11y.Request) bool {
 	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !d.Disabled() {
 		d.open()
@@ -383,7 +436,7 @@ func (t *toggle) Access(c *AccessContext) {
 	c.Node.Actions = []a11y.Action{a11y.Click}
 }
 
-// AccessRequest carries out a click request on the toggle (AccessRequester).
+// AccessRequest carries out a click request on the toggle (AccessActor).
 func (t *toggle) AccessRequest(key int, r a11y.Request) bool {
 	if key == -1 && r.Kind == a11y.DoAction && r.Action == a11y.Click && !t.Disabled() {
 		if t.onClick != nil {
@@ -402,7 +455,7 @@ func (s *Slider) Access(c *AccessContext) {
 	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
 }
 
-// AccessRequest carries out an assistive technology request on part key of the Slider (AccessRequester).
+// AccessRequest carries out an assistive technology request on part key of the Slider (AccessActor).
 func (s *Slider) AccessRequest(key int, r a11y.Request) bool {
 	if key != -1 || s.Disabled() {
 		return false
@@ -544,6 +597,13 @@ func (ed *editor) accessRequest(r a11y.Request) (changed, ok bool) {
 }
 
 // Access describes the TextField to assistive technology (Accessible).
+// Its name is Placeholder unless Base.Label (or a Form label) gives
+// one. The root calls it while building AccessTree, on the UI
+// goroutine.
+//
+// The field of a SpinBox is the spin button itself: it is what takes
+// the focus, so it carries the value and the step actions too, and the
+// SpinBox's Label (or Form label) names it.
 func (f *TextField) Access(c *AccessContext) {
 	name := f.Placeholder
 	ok := f.Theme() != nil && !f.rect.Empty()
@@ -552,12 +612,29 @@ func (f *TextField) Access(c *AccessContext) {
 		x, y = f.textOrigin()
 	}
 	f.ed.access(c, a11y.RoleTextField, name, gfx.Point{X: x, Y: y}, ok)
+	if s := f.spin; s != nil {
+		s.accessValue(c)
+		// The spin box's own label or form label names it, and its
+		// tooltip describes it: the box adds no node of its own.
+		sb := &s.Base
+		if sb.Label != "" {
+			c.Node.Name = sb.Label
+		} else if sb.formLabel != "" {
+			c.Node.Name = sb.formLabel
+		}
+		if c.Node.Description == "" && sb.Tooltip != "" && sb.Tooltip != c.Node.Name {
+			c.Node.Description = sb.Tooltip
+		}
+	}
 }
 
-// AccessRequest carries out an assistive technology request on part key of the TextField (AccessRequester).
+// AccessRequest carries out an assistive technology request on part key of the TextField (AccessActor).
 func (f *TextField) AccessRequest(key int, r a11y.Request) bool {
 	if key != -1 || f.Disabled() {
 		return false
+	}
+	if f.spin != nil && (r.Kind == a11y.SetValue || r.Kind == a11y.DoAction && (r.Action == a11y.Increment || r.Action == a11y.Decrement)) {
+		return f.spin.AccessRequest(-1, r)
 	}
 	changed, ok := f.ed.accessRequest(r)
 	if changed {
@@ -580,7 +657,7 @@ func (a *TextArea) Access(c *AccessContext) {
 	a.ed.access(c, a11y.RoleTextArea, a.Placeholder, gfx.Point{X: x, Y: y}, ok)
 }
 
-// AccessRequest carries out an assistive technology request on part key of the TextArea (AccessRequester).
+// AccessRequest carries out an assistive technology request on part key of the TextArea (AccessActor).
 func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
 	if key != -1 || a.Disabled() {
 		return false
@@ -644,7 +721,7 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 	}
 }
 
-// AccessRequest carries out an assistive technology request on part key of the List (AccessRequester).
+// AccessRequest carries out an assistive technology request on part key of the List (AccessActor).
 func (l *List) AccessRequest(key int, r a11y.Request) bool {
 	if key < 0 || key >= l.count || l.Disabled() {
 		return false
@@ -682,7 +759,7 @@ func (t *Tree[N]) Access(c *AccessContext) {
 	})
 }
 
-// AccessRequest carries out an assistive technology request on part key of the Tree (AccessRequester).
+// AccessRequest carries out an assistive technology request on part key of the Tree (AccessActor).
 func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool {
 	if key >= 0 && key < len(t.flat) && r.Kind == a11y.DoAction && (r.Action == a11y.Expand || r.Action == a11y.Collapse) {
 		t.SetExpanded(t.flat[key].node, r.Action == a11y.Expand)
@@ -712,7 +789,7 @@ func (t *Tabs) Access(c *AccessContext) {
 	c.FocusVirtual(t.sel)
 }
 
-// AccessRequest carries out an assistive technology request on part key of the Tabs (AccessRequester).
+// AccessRequest carries out an assistive technology request on part key of the Tabs (AccessActor).
 func (t *Tabs) AccessRequest(key int, r a11y.Request) bool {
 	if key >= 0 && key < len(t.titles) && r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
 		t.change(key)
@@ -766,7 +843,7 @@ func (m *menu) Access(c *AccessContext) {
 }
 
 // AccessRequest activates the menu item with index key on a click request
-// (AccessRequester).
+// (AccessActor).
 func (m *menu) AccessRequest(key int, r a11y.Request) bool {
 	if key >= 0 && key < len(m.items) && r.Kind == a11y.DoAction && r.Action == a11y.Click {
 		m.activate(key)
@@ -796,7 +873,7 @@ func (b *MenuBar) Access(c *AccessContext) {
 	}
 }
 
-// AccessRequest carries out an assistive technology request on part key of the MenuBar (AccessRequester).
+// AccessRequest carries out an assistive technology request on part key of the MenuBar (AccessActor).
 func (b *MenuBar) AccessRequest(key int, r a11y.Request) bool {
 	if key >= 0 && key < len(b.titles) && r.Kind == a11y.DoAction && r.Action == a11y.Click {
 		b.openMenu(key)
@@ -831,7 +908,7 @@ func (t *Table) Access(c *AccessContext) {
 	}
 }
 
-// AccessRequest carries out an assistive technology request on part key of the Table (AccessRequester).
+// AccessRequest carries out an assistive technology request on part key of the Table (AccessActor).
 func (t *Table) AccessRequest(key int, r a11y.Request) bool {
 	if key < 0 || key >= len(t.Columns) || t.OnSort == nil || t.Disabled() {
 		return false
@@ -861,7 +938,7 @@ func (h *splitHandle) Access(c *AccessContext) {
 }
 
 // AccessRequest moves the divider on a value or increment/decrement request
-// (AccessRequester).
+// (AccessActor).
 func (h *splitHandle) AccessRequest(key int, r a11y.Request) bool {
 	s := h.s
 	if key != -1 || h.Disabled() {
@@ -882,13 +959,28 @@ func (h *splitHandle) AccessRequest(key int, r a11y.Request) bool {
 }
 
 // Access describes the SpinBox to assistive technology (Accessible).
+// Its field, which takes the focus, is the spin button node, holding
+// the text, the value (Min, Max, the step and the shown text) and the
+// increment and decrement actions. The box itself adds no node: its
+// Base.Label (or Form label) names the spin button and its Base.Tooltip
+// describes it, so the name is read once. The root calls it while
+// building AccessTree, on the UI goroutine.
 func (s *SpinBox) Access(c *AccessContext) {
+	c.labelsChild = true
+	// The field's node shows the box's Label and Tooltip, so a change
+	// to them (SetLabel marks only the box and its ancestors) must
+	// rebuild the field's node too, or it keeps the old name.
+	s.field.accDirty = true
+}
+
+// accessValue makes the node a spin button over the box's value.
+func (s *SpinBox) accessValue(c *AccessContext) {
 	c.Node.Role = a11y.RoleSpinButton
 	c.Node.Value = &a11y.Value{Min: min(s.Min, s.Max), Max: max(s.Min, s.Max), Step: s.step(), Now: s.value, Text: s.format(s.value)}
 	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
 }
 
-// AccessRequest carries out an assistive technology request on part key of the SpinBox (AccessRequester).
+// AccessRequest carries out an assistive technology request on part key of the SpinBox (AccessActor).
 func (s *SpinBox) AccessRequest(key int, r a11y.Request) bool {
 	if key != -1 || s.Disabled() {
 		return false

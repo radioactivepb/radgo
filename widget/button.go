@@ -23,12 +23,14 @@ const (
 )
 
 // Button runs OnClick when clicked, or activated with Space or Enter
-// while focused.
+// while focused (on the key's release). A disabled button does nothing.
+// Make one with NewButton, NewPrimaryButton or NewIconButton: a Button
+// literal is not focusable.
 type Button struct {
 	Base
 	text    string
-	Kind    ButtonKind
-	OnClick func()
+	Kind    ButtonKind // the look
+	OnClick func()     // runs on activation, if set
 	// Icon, if set, is drawn before the text in a square of the text
 	// height, in the text color. With no text the button is square:
 	// see NewIconButton.
@@ -212,7 +214,8 @@ func (b *Button) click() {
 	}
 }
 
-// Click runs the button's action as if clicked.
+// Click runs OnClick as if the button were clicked. It does nothing
+// when OnClick is nil or the button is disabled.
 func (b *Button) Click() { b.click() }
 
 // PaintsHover reports that the widget paints its hover state.

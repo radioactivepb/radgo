@@ -12,8 +12,13 @@ framebuffer, text on top of both, or the widgets.
 Linux on Wayland works today, on KDE, GNOME (with drawn decorations) and
 wlroots desktops. macOS support is **experimental**: it ran on macOS 27
 (Apple silicon) with input methods and drag and drop, but later changes
-have not been run on a Mac yet, and accessibility is Linux-only for now.
-[PLAN.md](PLAN.md) has the design, the roadmap and the place to pick up; [DECISIONS.md](DECISIONS.md) records the decisions made and why.
+have not been run on a Mac yet, and its accessibility adapter
+(NSAccessibility) is tested in-process only, never with VoiceOver.
+Windows support is **experimental** too: it builds and vets for amd64,
+arm64 and 386 and has had little time on real Windows; popups, drag and
+drop and accessibility are missing there (see Known gaps).
+[PLAN.md](PLAN.md) has the design, the roadmap and the place to pick up;
+[DECISIONS.md](DECISIONS.md) records the decisions made and why.
 
 ```
 go get git.radon.win/radon/radui-go
@@ -27,6 +32,23 @@ go env -w GOPRIVATE=git.radon.win
 ```
 
 API conventions for this repository and radlib-go are in [API.md](API.md).
+
+## Where to start
+
+The packages form layers; take the highest one that fits and ignore
+the rest.
+
+| Area | Packages | Start here when |
+|---|---|---|
+| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/pdfexport` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. |
+| Windows and input | `window` | you draw everything yourself (a canvas, a game, a terminal) and want a native window, input events and a framebuffer. |
+| Drawing | `gfx`, `gfx/pdfcanvas` | you need 2D graphics without a screen: images, PDFs, tests. |
+| Text | `text` | you measure and draw text yourself, on a `gfx` surface or in a custom widget. |
+| Accessibility | `a11y` | you draw your own interface with `window` and must describe it to screen readers; `widget` users get it for free. |
+| Platform | `platform/wayland`, `platform/wayland/xkb`, `platform/wayland/xkb/compose`, `platform/darwin` | you are working on a `window` backend. Apps never import these. |
+
+Every package's doc says what it is for, when not to use it, and has a
+short quick start; `go doc` on it is the reference.
 
 ## Rules
 
@@ -54,14 +76,14 @@ API conventions for this repository and radlib-go are in [API.md](API.md).
 |---|---|---|
 | `gfx` | Working | Aliases of radlib-go's `image/gfx` (radui's rasterizer, moved there so other radlib packages can draw), so the two packages share one set of types. CPU rasterizer into a premultiplied BGRA surface. Paths with lines, quadratic and cubic Béziers, arcs, ellipses and rounded rectangles; analytic anti-aliasing; non-zero and even-odd fills; strokes with miter, round and bevel joins and butt, round and square caps; a rectangular clip stack; affine transforms; image drawing with bilinear filtering; coverage masks for cached glyphs. Headless: it imports no window or platform code. |
 | `text` | Working | Fonts (TrueType and CFF) with per-grapheme fallback, OpenType shaping through `radlib-go/font/shape` (ligatures, Arabic joining, mark positioning, kerning), line wrapping (UAX #14), bidi reordering (UAX #9), alignment, ellipsis truncation, caret positions and hit testing, and a renderer with a glyph cache at quarter-pixel positions. Headless like `gfx`. |
-| `window` | Working on Wayland and macOS | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
+| `window` | Working on Wayland and macOS; Windows experimental | One window and event API for every platform: explicit poll loop, CPU framebuffer in shared memory, keyboard with layouts, compose sequences and repeat, pointer, scroll, cursors, HiDPI including fractional scale, clipboard and primary selection, drag and drop, IME, native file dialogs, the desktop's dark mode and accent colour, and `App.Post` for other goroutines. Server-side decorations where the desktop offers them, drawn decorations elsewhere. |
 | `widget` | Working | Retained widget toolkit: flex rows and columns, grids and forms, split views, light and dark themes made from design tokens that follow the desktop, buttons, labels, checkboxes, switches, radios, sliders, spin boxes, progress bars and spinners, text fields and areas (selection, undo, IME, clipboard, dropped text and files), virtual lists, tables with sortable and resizable columns, trees, tabs, menus and menu bars, context menus, dialogs, dropdowns, tooltips, scroll views, images, timers and animations. Also date and colour pickers, rich text, a Markdown and document view, reorderable lists, toolbars, status bars, search fields, toasts and expanders. |
 | `gfx/pdfcanvas` | Working | A `gfx.Canvas` over a page of `radlib-go/doc/pdf`: vector paths, fills, strokes and clips, text as real text in embedded font subsets, images; gradients, shadows and colour emoji placed as sharp images. |
 | `widget/pdfexport` | Working | Prints any widget tree to PDF across pages: breaks between lines and blocks (no widows or orphans, headings kept with what follows), DocView headings as bookmarks, clickable links, page numbers and custom page decorations. |
 | `widget/spellcheck` | Working | Spell checking for `TextArea` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib-go/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib-go/text/highlight` (16 bundled languages). |
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
-| `a11y` | Working on Linux; macOS experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. `widget` builds the tree; `widget.Run` connects it. |
+| `a11y` | Working on Linux; macOS experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process, not yet with VoiceOver); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3 and xdg-foreign-v2. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
 | `platform/wayland/xkb/compose` | Working | X11 Compose tables: dead keys and the Compose key, locale lookup, `~/.XCompose` with includes. |
@@ -227,7 +249,8 @@ the framebuffer's age), routes input (focus, hover, pointer capture, Tab
 order), and shows layers above the content (menus, dialogs, tooltips).
 Menus, submenus, dropdown lists and tooltips open in popup windows, so
 they can extend past the window's edges and flip where the screen ends;
-`Root.NativePopups = false` draws them inside the window instead. A
+`Root.NativePopups = false` draws them inside the window instead, as
+happens anyway where the platform has no popups (Windows, for now). A
 press that opens a menu can drag to an item and release to pick it.
 `Root.FollowSystem` (on by default) switches the theme between light and
 dark and takes the accent colour as the desktop's settings change.
@@ -236,6 +259,10 @@ dialogs; the blurred backdrop is cached while the dialog is open, so
 typing in the dialog does not blur again.
 `Root.ShowFileDialog` shows the desktop's file dialog and calls back with
 the answer. `go run ./examples/widgets` is a gallery of every widget.
+Widgets are not safe for concurrent use: change them on the goroutine
+that runs the loop (every callback runs there), and hand results from
+other goroutines back with `Root.Post`. Make widgets with their `New`
+functions; the package doc lists the few whose zero value works.
 
 `Calendar` and `DatePicker` pick a day. Month and weekday names, digits,
 the first day of the week, the weekend and week numbers follow
@@ -330,6 +357,14 @@ any block (`Custom`). `SourceBlock`, `SourceRect`, `BlockAt` and
 and `ScrollView` they keep an editor and its preview scrolled in step
 (`apps/notes` does this):
 
+```go
+preview := widget.NewMarkdownView(note)
+preview.OnLink = func(target any) { openURL(target.(string)) }
+preview.OnEdit = func(src string) { editor.SetText(src); save(src) }
+preview.LoadImage = func(src any) image.Image { return loadImage(src.(string)) }
+editor.OnChange = func(src string) { preview.SetMarkdown(src) }
+```
+
 `TextArea` lays text out a paragraph at a time, so typing stays quick in
 long documents, and takes a `TextStyler` (`SetStyler`) that colours and
 marks its text line by line: syntax highlighting (`widget/syntax`),
@@ -348,14 +383,6 @@ editor.SetStyler(widget.CombineStylers(hl, sc))
 editor.ContextMenu = func() []*widget.MenuItem { return append(sc.Menu(editor, saveWord), editor.EditMenu()...) }
 preview.Highlight = syntax.CodeBlocks(nil, themes.ForMode(dark))
 root.OnThemeChange = func(t *widget.Theme) { /* switch the syntax theme */ }
-```
-
-```go
-preview := widget.NewMarkdownView(note)
-preview.OnLink = func(target any) { openURL(target.(string)) }
-preview.OnEdit = func(src string) { editor.SetText(src); save(src) }
-preview.LoadImage = func(src any) image.Image { return loadImage(src.(string)) }
-editor.OnChange = func(src string) { preview.SetMarkdown(src) }
 ```
 
 An `Icon` is any `func(p *Painter, r gfx.Rect, c gfx.Color)`, so the
@@ -633,8 +660,20 @@ useful under a headless compositor.
   `sys/ffi` can't call into Go, so the content view's AppKit callbacks
   (NSTextInputClient, NSDraggingDestination/Source) are answered by
   `ffi.Stub` from replies set beforehand and recorded for the backend to
-  turn into events after the AppKit call returns. Accessibility is not
-  done yet. Content is not redrawn during a live resize or window move.
+  turn into events after the AppKit call returns. Accessibility
+  (NSAccessibility) is experimental: tested in-process, never run with
+  VoiceOver (see Accessibility below). Content is not redrawn during a
+  live resize or window move.
+- **Windows.** Experimental, with little time on real Windows. Windows,
+  keyboard and text, mouse and wheel, per-monitor DPI, cursors, the
+  clipboard, window states, dark mode and accent colour, and file
+  dialogs work. Popups are not native yet (`NewPopup` returns
+  `ErrNoPopups`, so menus, dropdown lists and tooltips draw inside the
+  window), there is no drag and drop, the input method shows its own
+  composition window instead of inline preedit, there is no primary
+  selection outside the app and no accessibility, and content is not
+  redrawn during a live resize or move. PLAN.md "Windows backend" has
+  the plan.
 - **Shaping.** Text is shaped with `radlib-go/font/shape`, a HarfBuzz
   port that covers the complex scripts too (Arabic, Indic, Khmer,
   Myanmar, the Universal Shaping Engine scripts). Wrapping costs about

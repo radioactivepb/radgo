@@ -8,15 +8,19 @@ import (
 // SplitView shows two widgets side by side (Horizontal) or one above the
 // other (Vertical) with a divider between them that can be dragged, or
 // moved with the arrow keys once focused.
+//
+// Make one with NewSplitView; the zero SplitView has no panes.
 type SplitView struct {
 	Base
+	// Axis is Horizontal for panes side by side, Vertical for one
+	// above the other.
 	Axis Axis
 	// Ratio is the first pane's share of the room, from 0 to 1.
 	Ratio float64
 	// MinFirst and MinSecond are the smallest sizes the panes may be
 	// given, in logical pixels.
 	MinFirst, MinSecond float64
-	// OnChange is called when the user moves the divider.
+	// OnChange, if set, is called when the user moves the divider.
 	OnChange func(ratio float64)
 
 	first, second Widget
@@ -46,7 +50,8 @@ func NewSplitView(axis Axis, a, b Widget) *SplitView {
 	return s
 }
 
-// SetRatio moves the divider without calling OnChange.
+// SetRatio moves the divider, clamped to 0 to 1, without calling
+// OnChange.
 func (s *SplitView) SetRatio(r float64) {
 	r = clamp(r, 0, 1)
 	if r != s.Ratio {

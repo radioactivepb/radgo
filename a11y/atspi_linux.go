@@ -37,7 +37,10 @@ const (
 	evWindow   = "org.a11y.atspi.Event.Window"
 )
 
-// Adapter serves trees to AT-SPI.
+// Adapter serves trees to AT-SPI. Make one with Open and call Close when
+// done. On Linux the adapter locks its window table, so Update, Remove
+// and Active may be called from any goroutine; trees passed to Update
+// belong to the adapter afterwards.
 type Adapter struct {
 	o       Options
 	session *conn // for org.a11y.Status
@@ -136,7 +139,16 @@ func (k *conn) close() {
 }
 
 // Open connects to the accessibility bus and registers the application.
-// It fails when the desktop has no AT-SPI service.
+//
+// It fails with an error wrapping ErrUnsupported (test with errors.Is)
+// when there is no D-Bus session bus, no AT-SPI bus address, or the
+// registry refuses the application; the text after it says which. Carry
+// on without accessibility then. Open may take a while while the desktop
+// starts the accessibility service, and may run on any goroutine. The
+// adapter runs its own goroutines until Close; callbacks in o (OnRequest,
+// OnActive) run on them. o is copied; zero fields mean the defaults
+// listed in Options. The environment variable RADUI_A11Y forces
+// Active on (see the package doc).
 func Open(o Options) (*Adapter, error) {
 	if o.Toolkit == "" {
 		o.Toolkit = "radui"
@@ -223,7 +235,8 @@ func (a *Adapter) sessionMessage(m *dbus.Message) {
 // Close unregisters the application and closes its bus connections.
 // Only the first call does anything; later and concurrent calls return
 // once it is done. Do not call it from OnRequest or OnActive, which run
-// on the bus goroutine that Close waits for.
+// on the bus goroutine that Close waits for. Do not use the adapter
+// afterwards.
 func (a *Adapter) Close() {
 	a.closeOnce.Do(func() {
 		if a.bus != nil {
@@ -292,7 +305,8 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 	a.diff(win, old, w, ids)
 }
 
-// Remove forgets window win.
+// Remove forgets window win and, while assistive technologies listen,
+// tells them the window is gone. A win that is not known is ignored.
 func (a *Adapter) Remove(win uint32) {
 	a.mu.Lock()
 	w := a.windows[win]
@@ -355,8 +369,12 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 			a.emit(nodePath(win, n.ID), evObject, "StateChanged", "focused", 0, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 		}
 	}
+	var shown []uint64
 	for _, id := range ids {
 		n, o := w.tree.Nodes[id], old.tree.Nodes[id]
+		if o == nil && n != nil && n.Role == RoleAlert && n.States&Offscreen == 0 {
+			shown = append(shown, id)
+		}
 		if o == nil || n == nil || n == o {
 			continue
 		}
@@ -420,6 +438,12 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 		if n.Text != nil && o.Text != nil {
 			a.textEvents(path, o.Text, n.Text)
 		}
+	}
+	// A new notification (a toast) says it is showing, which is what
+	// screen readers announce notifications on; its parent's
+	// ChildrenChanged came above.
+	for _, id := range shown {
+		a.emit(nodePath(win, id), evObject, "StateChanged", "showing", 1, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 	}
 	// Gaining focus comes last, after the changes that led to it.
 	if f := w.tree.Focus; f != old.tree.Focus && w.tree.Nodes[f] != nil {
@@ -837,7 +861,7 @@ var roleMap = [...]uint32{
 	RoleToggleButton: 62, RoleCheckBox: 7, RoleRadioButton: 44, RoleTextField: 79, RoleTextArea: 61,
 	RolePassword: 40, RoleSlider: 51, RoleProgressBar: 42, RoleList: 98, RoleListItem: 32, RoleTree: 65,
 	RoleTreeItem: 91, RoleTabList: 38, RoleTab: 37, RoleTabPanel: 39, RoleMenuBar: 34, RoleMenu: 33,
-	RoleMenuItem: 35, RoleCheckMenuItem: 8, RoleSeparator: 50, RoleDialog: 16, RoleAlert: 2,
+	RoleMenuItem: 35, RoleCheckMenuItem: 8, RoleSeparator: 50, RoleDialog: 16, RoleAlert: 101,
 	RoleComboBox: 11, RoleScrollView: 49, RoleImage: 27, RoleTooltip: 64, RoleStatusBar: 54, RoleLink: 88,
 	RoleTable: 55, RoleTableRow: 90, RoleTableCell: 56, RoleColumnHeader: 57, RoleSpinButton: 52,
 	RoleSplitPane: 53, RoleToolBar: 63,
@@ -848,7 +872,7 @@ var roleNames = map[uint32]string{
 	62: "toggle button", 7: "check box", 44: "radio button", 79: "entry", 61: "text", 40: "password text",
 	51: "slider", 42: "progress bar", 98: "list box", 32: "list item", 65: "tree", 91: "tree item",
 	38: "page tab list", 37: "page tab", 34: "menu bar", 33: "menu", 35: "menu item", 8: "check menu item",
-	50: "separator", 16: "dialog", 2: "alert", 11: "combo box", 49: "scroll pane", 27: "image",
+	50: "separator", 16: "dialog", 101: "notification", 11: "combo box", 49: "scroll pane", 27: "image",
 	64: "tool tip", 54: "status bar", 88: "link", 67: "unknown", 55: "table", 90: "table row",
 	56: "table cell", 57: "table column header", 52: "spin button", 53: "split pane", 63: "tool bar",
 }
@@ -924,7 +948,9 @@ func atspiStates(t target) (lo, hi uint32) {
 	if s&Busy != 0 {
 		set(sIndeterminate)
 	}
-	if s&Expandable != 0 && s&Expanded != 0 {
+	// Expanded holds without Expandable too (a popup that is open), as
+	// the "expanded" StateChanged events report it.
+	if s&Expanded != 0 {
 		set(sExpanded)
 	} else if s&Expandable != 0 {
 		set(sCollapsed)

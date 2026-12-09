@@ -218,6 +218,8 @@ func step(entering bool) int {
 // box edits the source and reports it through OnEdit, so a notes app
 // can save it (DocView.OnTask, if set, is called as well); links go to
 // DocView.OnLink with their destination.
+//
+// Make one with NewMarkdownView; the zero MarkdownView is not usable.
 type MarkdownView struct {
 	DocView
 	// Options selects the Markdown dialect; nil means GFM. A change

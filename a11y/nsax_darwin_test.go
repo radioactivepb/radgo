@@ -110,6 +110,9 @@ func TestNSAccessibility(t *testing.T) {
 		}
 		check("button role", button.Send("accessibilityRole").GoString(), "AXButton")
 		check("button label", button.Send("accessibilityLabel").GoString(), "OK")
+		if !button.SendBool("isAccessibilityElement") || !group.SendBool("isAccessibilityElement") {
+			t.Error("elements are not accessibility elements: VoiceOver would skip them")
+		}
 		check("group role", group.Send("accessibilityRole").GoString(), "AXGroup")
 		check("field role", field.Send("accessibilityRole").GoString(), "AXTextField")
 		check("field value", field.Send("accessibilityValue").GoString(), "héllo 😀")

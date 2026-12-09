@@ -15,6 +15,8 @@ import (
 //
 // Configure the calendar (Min, Max, DayDisabled, WeekNumbers, PaintDay)
 // through Calendar; its OnChange belongs to the picker.
+//
+// Make one with NewDatePicker; the zero DatePicker is not usable.
 type DatePicker struct {
 	Button
 	// OnChange is called with the day the user picks.
@@ -179,11 +181,12 @@ func (d *DatePicker) Event(e Event) bool {
 	return d.Button.Event(e)
 }
 
-// Access describes the picker as a combo box named by its date.
+// Access describes the picker as a combo box named by its date,
+// expandable, and expanded while the calendar shows.
 func (d *DatePicker) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleComboBox
 	c.Node.Name = d.Text()
-	c.Node.States |= a11y.HasPopup
+	c.Node.States |= a11y.HasPopup | a11y.Expandable
 	if d.close != nil {
 		c.Node.States |= a11y.Expanded
 	}

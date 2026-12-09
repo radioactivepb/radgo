@@ -90,7 +90,7 @@ What this means:
 
 > "We also would like to 1.0 and version match libraries and ui today but I understand that probably won't happen. At the very least we should shoot for version matching the libraries before we 1.0 print2cad and before our next release of mentorsoft"
 
-- **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. Print2CAD 1.0 and MentorSoft's next release pin v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
+- **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
 - **Stretch:** a matched v1.0.0, likely within days. The API review lists what blocks 1.0.
 
 ### Versioning policy (lead PM, 2026-12-09)
@@ -101,7 +101,7 @@ What this means:
 - **First aligned release:** v0.5.0 for both repos, with radui skipping v0.4.0. This is pending Josh's word. 1.0 comes later, for both together.
 - **Release checklist additions:**
   - diff main against the last tag and confirm every commit in the range was reviewed;
-  - run the API compatibility check (tk/apicompat, in progress) against the last tag, which fails on any break not listed;
+  - run the API compatibility check (internal/apicompat in radlib-go, from tk/apicompat ce78704) against the last tag, which fails on any break not listed;
   - a minor or major tag in one repo without the matching tag in the other fails the check.
 
 ### API stability review
@@ -125,7 +125,7 @@ Josh wants the structure of everything in use settled now, so that later fixes a
 **Who does what:**
 - radlib inventory: au/api-review (`api-review/radlib.md`), written by the Browser Engine worker, now redirected.
 - radui inventory: written once the radui fix list is merged. It includes the widget commits pushed straight to main (95fe441, 7dc7c3e, 0233465, 04f8123 and 7865c19), and the planned breaks a11y.Open(*Options), Run options/Step and the Primary+ token.
-- Compatibility checker: tk/apicompat, stdlib go/types only.
+- Compatibility checker: internal/apicompat in radlib-go (from tk/apicompat ce78704), stdlib go/types only.
 
 The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
 
@@ -1013,3 +1013,122 @@ Open items:
 - Callers in window/cocoa_darwin.go (wait loop, setTitle) pop without defer; a panic there skips the pop and the unlock. On the main thread that changes nothing (it is locked by init), and nothing recovers such a panic today.
 - Mac run: `CGO_ENABLED=0 go test -count=1 -run 'Live|Locked|UTF8' ./platform/darwin`, then the window and a11y tests, on arm64 and amd64.
 - Behaviour an app may notice: text with invalid UTF-8 now shows U+FFFD instead of crashing; goroutines are locked to their thread while a pool is open.
+
+## Reviewer notes: documentation gate backfill (2026-12-09, 10:25 AM CST, branch ui/widget-godoc)
+
+Pass over every radui-go package against gate items 1-3 and 7, list in the audit file doc-gate-radui.md (kept by the foreman). Comment-only changes plus one new example file; no code lines changed. Every added claim was read against the code (error paths, clamping, ownership).
+
+Checked and fixed:
+- `widget`: Frame (what its error is), NewTheme (error only without a regular UI font), Root.Push/Pop/SetContent/Host/Theme/Content, Base.SetChildren/Add/Insert/Remove (reparenting, index clamping), Tabs/TabBar Title/Insert/SetTitle (panics and clamping), List.ScrollToRow/ChildOffset, ScrollView.Offset/ScrollTo (whole pixels, clamped), Dropdown.Selected, Constraints.Clamp/Loosen, Mix.
+- `window`: NewWindow, Present, PresentDamage, NewPopup (errors, ErrNoPopups, closed windows, the framebuffer lifetime).
+- `text`: Parse, ParseCollection, Open, SystemFonts, Catalog and its UI/UIItalic/Monospace (errors, what is shared, goroutines).
+- `a11y`: Open on Linux, macOS and other systems (errors wrap ErrUnsupported), Adapter concurrency, Remove, Close, the stub methods.
+- `platform/wayland`: package doc now says when not to use it, has a quick start, the object model, errors and concurrency; Dial, NewConn, Dispatch, DispatchTimeout, Roundtrip, Close, ProtocolError.
+- `platform/wayland/xkb` and `.../compose`: package docs (when to use, quick start), Parse, Lookup, Load, SystemFile, Feed; `xkb.Example` is new (xkb had no Example).
+- `platform/darwin`: quick start, when to use, a stale line saying accessibility was missing, DefineClass, AddMethods, SetReply, Load, NewSurface, Lock, Release.
+- `gfx/pdfcanvas`: units on Translate, Scale, ClipRect, Clear, FillRect, Stroke, DrawShadow.
+- README "Where to start" map (item 7) was already on this branch; kept.
+
+Merge: README conflict with main resolved by keeping the branch's macOS accessibility and Windows wording (both backends exist) plus main's DECISIONS.md link.
+
+Open (still failing the gate):
+- `widget`: about 100 one-line docs on setters and accessors (Text, SetText, Count, Paint "(Widget)") rely on the package doc for threading and zero values; not rewritten one by one.
+- `gfx`: alias.go is generated from radlib-go's docs, so ParseColor's error text has to be fixed in radlib-go (and `go generate`), not here.
+- `platform/wayland`: about 350 protocol bindings have one-line docs; the package doc carries the rules (errors, threading) for them.
+- Item 4: no single canonical "UI goroutine" page; widget's Threading section is the nearest, window and a11y restate it.
+- `internal/wltest`, `apps/notes`: partial godoc on exports (internal helper and an application).
+- darwin-only comments were checked with `GOOS=darwin go vet` and `go doc`, not run on a Mac.
+- The a11y package doc's `RADUI_A11Y` text now follows strconv.ParseBool parsing (fix/a11y-env-parse, merged).
+
+## Reviewer notes: GPU renderer API sketch (2026-12-08 9:13 PM CST, branch sketch/gpu-renderer)
+
+Sketch only (`gfx/gpu/DESIGN.md`), for independent review before code.
+Recommends one thin HAL over Vulkan and Metal; Vulkan loaded through a
+Linux backend of radlib sys/ffi ("fake cgo", prototyped on radlib branch
+sketch/displaylist and working against lavapipe here); presentation on
+Wayland through linux-dmabuf on our pure-Go client rather than
+VK_KHR_wayland_surface (which needs libwayland-client), with a wl_shm
+fallback; Metal into the IOSurfaces window already uses; an A8 glyph
+coverage atlas; analytic primitives plus a CPU path-mask atlas instead of
+stencil-and-cover or compute raster in v1. No code here: the renderer
+needs a radlib release with image/gfx/displaylist first. Open questions
+for Josh are at the end of the DESIGN.md.
+
+## Builder notes: accessibility audit (2026-12-08, 9:34 PM CST)
+
+Builder notes on branch ui/a11y-audit (not a review). Checked every
+widget's Access/AccessRequest (role, name and its source, description,
+states, actions, values, text, change events), the AT-SPI tables
+(roles, states, interface signatures against at-spi2-core) and the
+NSAccessibility mapping (roles, subroles, attributes, actions,
+notifications, frame flip, main thread, struct arguments on arm64 and
+amd64). The AT-SPI role, state and method tables were all right.
+
+Fixed:
+- Requests reached widgets inside a disabled or hidden container
+  (Tabs, TabBar, MenuBar, Tree, Expander, links do not check
+  themselves). HandleAccess ignores them now
+  (TestAccessDisabledIgnoresRequests).
+- ColorButton did not invalidate on open and close, so its Expanded
+  state went stale with no event; Dropdown never reported its menu as
+  open; Dropdown, DatePicker and ColorButton were not Expandable. AT-SPI
+  reported "expanded" only with Expandable while the StateChanged event
+  went out anyway (TestAccessPopupsExpanded, TestStatesExpanded,
+  TestAccessActionsKeepTreeCurrent drives every action of every widget
+  and compares the incremental tree with a full build).
+- A SpinBox's focused field was a nameless text field and the spin
+  button node never had focus: the field is now the spin button (text,
+  value, step actions) and SpinBox adds no node (TestAccessFormLabels).
+- Form labels now name the widget beside them (unexported
+  Base.formLabel); a field's placeholder becomes its description. The
+  gallery's "Working" switch and spin boxes were nameless
+  (TestAccessFormLabels).
+- An icon button's tooltip repeated its name as the description, read
+  twice (TestToolbarAndStatusBar updated).
+- Toasts were never announced. AT-SPI: RoleAlert maps to notification
+  (101, as GTK 4 does) and a new one sends state-changed:showing,
+  which Orca should announce (unverified: only a fake-registry test, TestNotificationShowing; Orca was never run). macOS: an alert
+  posts AXAnnouncementRequested when it appears or changes
+  (TestAXAnnouncement, darwin only).
+- macOS: elements now set accessibilityElement YES explicitly
+  (TestNSAccessibility checks, RADUI_E2E); an expandable button
+  (Expander header) is AXDisclosureTriangle with value 0/1
+  (TestAXDisclosureTriangle, darwin only).
+
+Open (proposals need API sketches):
+- No labelled-by relation or combo box value: Base.Label on a Dropdown
+  or DatePicker replaces the choice in the name. Proposal: a
+  `Node.Labels []uint64` relation, or a string value field for combo
+  boxes.
+- No group position for radio buttons, tabs, list items ("2 of 3"):
+  proposal `Node.PosInSet, SetSize int`.
+- TabBar close buttons, the SearchField clear button and table cells
+  are not exposed; tables have rows only. Image without Label is an
+  unnamed image (IconView hides itself instead).
+- macOS: AT cannot set values, focus or AXDisclosing (VO-\ on tree
+  rows); no AXSelectedChildrenChanged / AXRowExpanded; hit testing
+  top level only; AXMenu inside the window may confuse VoiceOver.
+- a11y/VOICEOVER_CHECKLIST.md: 85 numbered steps for the first
+  VoiceOver run on a Mac.
+
+Follow-up on branch mrg/a11y-audit (2026-12-09, 3:38 PM CST), rebased
+on main, for the reviewer's points:
+- A SpinBox's SetLabel after the first AccessTree left the spin button
+  with the old name and sent no name-change event: SetLabel marks only
+  the box and its ancestors, and the name lives on the field's node.
+  SpinBox.Access now marks the field for rebuild
+  (TestAccessSpinLabelChange).
+- A SpinBox with a Label made a group named the same around its spin
+  button, so the name was read twice. The box adds no node now; its
+  Label (or Form label) names the spin button and its Tooltip describes
+  it (TestAccessSpinLabelNoGroup).
+- macOS: a spin button's text replaced its numeric AXValue, so
+  VoiceOver read an AXIncrementor as text. A node with a Value keeps
+  the number as AXValue; the text attributes still describe the field
+  (TestAXSpinButtonValue, darwin only; vetted for darwin arm64 and
+  amd64, not run on a Mac).
+- Known issue: RoleAlert is documented and mapped as a passing message
+  (a toast). On AT-SPI it is now the notification role (101), not
+  alert (2), so an app that used RoleAlert for a modal alert has it
+  read as a notification. There is no separate alert role; adding one
+  needs an API sketch.

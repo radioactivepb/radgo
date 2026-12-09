@@ -6,8 +6,11 @@ import (
 	"git.radon.win/radon/radui-go/window"
 )
 
-// MenuItem is an entry of a menu.
+// MenuItem is an entry of a menu. Make items as literals (Sep makes a
+// separator).
 type MenuItem struct {
+	// Label is the item's text. Action, if set, runs when the item is
+	// chosen; Disabled items are drawn muted and cannot be chosen.
 	Label string
 	// Shortcut is shown at the right, e.g. "Ctrl+S". In a MenuBar it
 	// also binds the key: a press no widget or Root.OnKey used runs
@@ -362,6 +365,8 @@ func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side 
 }
 
 // MenuBar is a row of menu titles, each opening a menu.
+//
+// Make one with NewMenuBar; the zero MenuBar is not usable.
 type MenuBar struct {
 	Base
 	titles []string

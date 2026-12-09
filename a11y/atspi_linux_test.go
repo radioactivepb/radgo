@@ -678,3 +678,76 @@ func TestOpenRADUIA11YEnv(t *testing.T) {
 		})
 	}
 }
+
+// An open popup (Expanded without Expandable, as a combo box whose list
+// shows) reports the expanded state, as its StateChanged event says.
+func TestStatesExpanded(t *testing.T) {
+	has := func(s State, b int) bool {
+		lo, hi := atspiStates(target{n: &Node{States: s}})
+		if b < 32 {
+			return lo&(1<<b) != 0
+		}
+		return hi&(1<<(b-32)) != 0
+	}
+	if !has(Expanded|HasPopup, sExpanded) || has(Expanded|HasPopup, sCollapsed) {
+		t.Error("expanded popup")
+	}
+	if !has(Expandable, sCollapsed) || has(Expandable, sExpanded) {
+		t.Error("collapsed")
+	}
+	if !has(Expandable|Expanded, sExpanded) {
+		t.Error("expanded")
+	}
+}
+
+// A toast is a notification (the role Orca announces), and appearing
+// sends showing, which is when Orca reads it.
+func TestNotificationShowing(t *testing.T) {
+	privateBus(t)
+	t.Setenv("RADUI_A11Y", "1")
+	reg := newClient(t, func(c *dbus.Conn, m *dbus.Message) {
+		if m.Member == "Embed" {
+			c.ReplyValues(m, "(so)", []any{c.Name, rootPath})
+		} else {
+			c.ReplyValues(m, "")
+		}
+	})
+	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
+	a, err := Open(Options{AppName: "toast"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	app := a.bus.c.Name
+	cl := newClient(t, nil)
+	cl.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", "type='signal',sender='"+app+"'")
+	tr := sampleTree("OK", "", 2)
+	a.Update(1, tr)
+	<-cl.sig // the window is added
+
+	next := sampleTree("OK", "", 2)
+	next.Nodes[5] = &Node{ID: 5, Role: RoleAlert, Name: "Saved", Bounds: gfx.Rect{X: 100, Y: 200, W: 100, H: 40}}
+	next.Nodes[1].Children = append(next.Nodes[1].Children, 5)
+	a.Update(1, next)
+	var got []string
+	deadline := time.After(5 * time.Second)
+	for len(got) < 2 {
+		select {
+		case m := <-cl.sig:
+			vs, _ := m.Values()
+			got = append(got, strings.TrimPrefix(m.Path, pathPrefix)+" "+m.Member+":"+vs[0].(string)+":"+fmtArgs(vs[1:3]))
+		case <-deadline:
+			t.Fatalf("events so far: %q", got)
+		}
+	}
+	want := []string{"1_1 ChildrenChanged:add:3 0", "1_5 StateChanged:showing:1 0"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("events\n got %q\nwant %q", got, want)
+	}
+	if v := cl.call(app, nodePath(1, 5), ifAcc, "GetRole", "")[0]; v != uint32(101) {
+		t.Errorf("toast role %v, want 101 (notification)", v)
+	}
+	if v := cl.call(app, nodePath(1, 5), ifAcc, "GetRoleName", "")[0]; v != "notification" {
+		t.Errorf("toast role name %v", v)
+	}
+}

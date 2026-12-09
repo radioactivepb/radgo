@@ -13,8 +13,16 @@ import (
 )
 
 // Host is what a Root draws into and reads its size from.
-// *window.Window implements it; tests use an offscreen one.
+// *window.Window implements it; tests and package widget/pdfexport use
+// offscreen ones. The Root also looks for the optional interfaces below
+// (Clipboarder, TextInputHost, AgedHost, ...) with type assertions.
 type Host interface {
+	// Size is the content size in logical pixels and Scale the device
+	// pixels per logical pixel. Framebuffer returns the surface to draw
+	// the next frame into, Size times Scale in device pixels, and
+	// Present shows it. FramePending reports that a presented frame is
+	// not yet on screen, so the Root waits before drawing another.
+	// SetCursor sets the pointer shape.
 	Size() (w, h int)
 	Scale() float64
 	Framebuffer() *gfx.Surface
@@ -25,6 +33,8 @@ type Host interface {
 
 // Clipboarder is implemented by hosts with a system clipboard.
 type Clipboarder interface {
+	// SetClipboard puts text on the clipboard; Clipboard returns its
+	// text and whether it holds any.
 	SetClipboard(s string)
 	Clipboard() (string, bool)
 }
@@ -32,12 +42,16 @@ type Clipboarder interface {
 // PrimarySelector is implemented by hosts with a primary selection (the
 // middle-click paste of Linux desktops).
 type PrimarySelector interface {
+	// SetPrimarySelection sets the primary selection; PrimarySelection
+	// returns it and whether there is one.
 	SetPrimarySelection(s string)
 	PrimarySelection() (string, bool)
 }
 
 // TextInputHost is implemented by hosts that talk to input methods.
 type TextInputHost interface {
+	// EnableTextInput turns the input method on for a field, or updates
+	// where it is; DisableTextInput turns it off.
 	EnableTextInput(window.TextInputSpec)
 	DisableTextInput()
 }
@@ -54,6 +68,10 @@ type TextInputClient interface {
 
 // Dragger is implemented by hosts that take part in drag and drop.
 type Dragger interface {
+	// AcceptDrop tells the desktop which type a drop over the window
+	// would take ("" for none). StartDrag starts dragging data (MIME
+	// type to contents) out of the window and reports whether the drag
+	// began.
 	AcceptDrop(mime string)
 	StartDrag(data map[string][]byte) bool
 }
@@ -71,7 +89,13 @@ type DropTarget interface {
 // dialog. Layers that are neither modal nor centered get a popup window
 // of their own when the host is a window.Window (see Root.NativePopups),
 // so they may extend past the window's edges.
+//
+// Push shows a layer and Pop removes it. Layers are usually made by
+// Root.ShowDialog, PopupMenu, ShowPopover and ShowToast; a Layer made by
+// hand needs only Widget, and its other zero fields mean a layer at the
+// window's top left that nothing dismisses.
 type Layer struct {
+	// Widget is what the layer shows, at its measured size.
 	Widget Widget
 	// Anchor is the rectangle the layer attaches to, in window
 	// coordinates, such as the button that opened it; Side says which
@@ -88,7 +112,8 @@ type Layer struct {
 	Modal bool
 	// Dismiss, if set, is called when a pointer press lands outside the
 	// layer (and outside any layer above it) or Escape is pressed while
-	// it is on top. It usually pops the layer.
+	// it is the topmost layer with a Dismiss. A press outside a Modal
+	// layer dismisses nothing. Dismiss usually pops the layer.
 	Dismiss func()
 	// Owner, if set, is the widget the layer belongs to, such as the
 	// button that opened it: the layer inherits its theme (Base.Theme).
@@ -253,7 +278,8 @@ type Root struct {
 	locale *locale.Tag // nil until asked: the environment's
 }
 
-// NewRoot returns a Root drawing into h with theme t.
+// NewRoot returns a Root drawing into h with theme t; neither may be
+// nil. FollowSystem and NativePopups start on.
 func NewRoot(h Host, t *Theme) *Root {
 	r := &Root{host: h, theme: t, text: text.NewRenderer(), needLayout: true, dirty: true, winFocus: true, mainFocus: true,
 		FollowSystem: true, NativePopups: true}
@@ -263,10 +289,12 @@ func NewRoot(h Host, t *Theme) *Root {
 	return r
 }
 
-// Host returns the Root's host.
+// Host returns the Host the Root was made with: the window, or an
+// offscreen host for tests and printing.
 func (r *Root) Host() Host { return r.host }
 
-// Theme returns the theme.
+// Theme returns the Root's current theme. It changes with SetTheme, and
+// with the desktop when FollowSystem is on.
 func (r *Root) Theme() *Theme { return r.theme }
 
 // SetTheme switches themes and repaints everything.
@@ -311,10 +339,12 @@ func (r *Root) SetLocale(t locale.Tag) {
 	r.relayoutAll()
 }
 
-// Content returns the content widget.
+// Content returns the widget tree set by SetContent, or nil.
 func (r *Root) Content() Widget { return r.content }
 
-// SetContent replaces the widget tree.
+// SetContent makes w the root of the widget tree, detaching the old one
+// (which the caller may reuse), and relayouts. A nil w leaves the window
+// empty.
 func (r *Root) SetContent(w Widget) {
 	if r.content != nil {
 		detach(r.content, r)
@@ -371,12 +401,16 @@ func (r *Root) Invalidate() { r.damage(r.windowRect()) }
 
 // --- layers ---
 
-// Push shows a layer on top. A layer that takes the keyboard (not an
-// Overlay, not a tooltip) remembers the focused widget for Pop. A Modal
-// layer also clears the focus when it is on a widget below the layer,
-// so keys cannot reach what the layer covers; Tab then moves into the
-// layer. Push does not focus anything in the layer itself: call Focus
-// on one of its widgets, or let the user press Tab.
+// Push shows l above the content and every layer already shown. The Root
+// takes l.Widget into its tree, and on a platform with popups opens it as
+// one when Root.NativePopups allows (see Layer). Pop removes it.
+//
+// A layer that takes the keyboard (not an Overlay, not a tooltip)
+// remembers the focused widget for Pop. A Modal layer also clears the
+// focus when it is on a widget below the layer, so keys cannot reach
+// what the layer covers; Tab then moves into the layer. Push does not
+// focus anything in the layer itself: call Focus on one of its widgets,
+// or let the user press Tab.
 func (r *Root) Push(l *Layer) {
 	if !l.passive && !l.Overlay {
 		l.prevFocus = r.focus
@@ -405,11 +439,11 @@ func (r *Root) Push(l *Layer) {
 	}
 }
 
-// Pop removes a layer. If the focus was in the layer (or nowhere), it
-// goes back to the widget that had it when the layer was pushed,
-// provided that widget is still in the tree, visible, enabled and not
-// below another modal layer; otherwise it stays cleared. Popping a
-// layer that is not shown does nothing.
+// Pop removes l and detaches its widget. If the focus was in the layer
+// (or nowhere), it goes back to the widget that had it when the layer
+// was pushed, provided that widget is still in the tree, visible,
+// enabled and not below another modal layer; otherwise it stays
+// cleared. Popping a layer that is not shown does nothing.
 func (r *Root) Pop(l *Layer) {
 	for i, x := range r.layers {
 		if x == l {
@@ -664,7 +698,8 @@ func (r *Root) hiddenChanged(w Widget) {
 
 // --- clipboard ---
 
-// SetClipboard puts text on the clipboard.
+// SetClipboard puts text on the clipboard (the Root's own clipboard
+// when the host has none).
 func (r *Root) SetClipboard(s string) {
 	if c, ok := r.host.(Clipboarder); ok {
 		c.SetClipboard(s)
@@ -673,7 +708,8 @@ func (r *Root) SetClipboard(s string) {
 	r.clipboard = s
 }
 
-// Clipboard returns the clipboard's text.
+// Clipboard returns the clipboard's text, or "" when it holds none.
+// Without a Clipboarder host the Root keeps a clipboard of its own.
 func (r *Root) Clipboard() string {
 	if c, ok := r.host.(Clipboarder); ok {
 		s, _ := c.Clipboard()
@@ -701,8 +737,10 @@ func (r *Root) PrimarySelection() string {
 	return r.primary
 }
 
-// StartDrag starts dragging data out of the window; call it from a
-// PointerMove while a button is held. It reports whether the drag began.
+// StartDrag starts dragging data, MIME type to contents, out of the
+// window; call it from a PointerMove while a button is held. It reports
+// whether the drag began: false when the host takes no part in drag and
+// drop (not a Dragger, or a platform without it, such as Windows).
 func (r *Root) StartDrag(data map[string][]byte) bool {
 	d, ok := r.host.(Dragger)
 	if !ok || !d.StartDrag(data) {
@@ -996,6 +1034,11 @@ func arrangeTree(w Widget) {
 
 // Frame runs due timers and animations, lays out, and paints and
 // presents a frame if anything changed and the window is ready for one.
+// Call it on the UI goroutine once per loop iteration.
+//
+// The error is the host's: a failed Present or PresentDamage of the
+// window, or of a popup window. The frame has been painted by then, and
+// the Root is still usable; Run stops at the first such error.
 func (r *Root) Frame() error {
 	now := r.now()
 	r.runPosted()
@@ -1091,7 +1134,10 @@ type AgedHost interface {
 	FramebufferAge() int
 }
 
-// DamagePresenter hosts present a frame with the parts that changed.
+// DamagePresenter hosts present a frame with the parts that changed
+// (window.Window.PresentDamage): rs are in logical pixels, window
+// coordinates. The Root calls it instead of Present when less than the
+// whole window changed.
 type DamagePresenter interface {
 	PresentDamage(rs ...gfx.Rect) error
 }
@@ -1383,14 +1429,19 @@ func (r *Root) followAppearance(e window.AppearanceEvent) {
 	}
 }
 
-// FileDialoger is implemented by hosts that show native file dialogs.
+// FileDialoger is implemented by hosts that show native file dialogs:
+// ShowFileDialog shows one and returns an id, and the answer comes
+// later as a window.FileDialogEvent with that id, through Root.Handle.
 type FileDialoger interface {
 	ShowFileDialog(window.FileDialog) int
 }
 
 // ShowFileDialog shows the desktop's file dialog and calls done with the
-// answer (its Err is window.ErrDialogCancelled if the user dismissed
-// it). Without a host that can, done gets window.ErrNoFileDialogs.
+// answer, on the UI goroutine once Handle receives it (its Err is
+// window.ErrDialogCancelled if the user dismissed it, and
+// window.ErrNoFileDialogs where the desktop has no file dialog service).
+// When the host is not a FileDialoger, done is called at once with
+// window.ErrNoFileDialogs.
 func (r *Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEvent)) {
 	h, ok := r.host.(FileDialoger)
 	if !ok {

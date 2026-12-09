@@ -222,6 +222,10 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `encoding/sqlite` | Read-only SQLite file reader, no SQLite: database header, table and index B-trees, overflow pages, records, the schema (columns, rowid aliases, WITHOUT ROWID, STRICT, generated columns, ADD COLUMN defaults), UTF-8 and UTF-16 text, and write-ahead logs. `Table.Scan`, `Table.Rows`, `Table.Get(rowid)` and `Index.Scan`; about 2 million rows a second. Not a SQL engine. |
 | `encoding/plist` | Apple property lists, XML and binary (bplist00): `Marshal`/`Unmarshal` with `plist` struct tags, every value type including dates, data and NSKeyedArchiver UIDs. Bounded against reference cycles, deep nesting and object-count blow-ups. |
 | `encoding/desktopentry` | freedesktop.org desktop entry files (.desktop, mimeapps.list): lossless editing that keeps comments and order, localised keys with the specification's locale matching, list values, the typed `Entry` view with actions, and the Exec key's quoting (`SplitExec`, `QuoteExec`, `QuoteArgs` for literal arguments) and field codes (`Expand`). |
+| `encoding/jsonc` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: JSON with comments and trailing commas (VS Code settings, tsconfig.json). |
+| `encoding/jsonpatch` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: JSON Patch (RFC 6902) and JSON Merge Patch (RFC 7396), applying and creating patches. |
+| `encoding/jsonpointer` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: JSON Pointers (RFC 6901): parse, format and evaluate. |
+| `encoding/msgpack` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: MessagePack reading and writing. |
 
 ### text
 
@@ -236,6 +240,10 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `text/highlight/grammars`, `text/highlight/themes` | Bundled TextMate grammars (Markdown with fenced code, Go, JSON, JavaScript, JSX, TypeScript, TSX, Python, Rust, shell, YAML, TOML, HTML, CSS, C, diff; from VS Code and TextMate bundles, licenses included) with lookup by name, alias, file name, `#!` line and Markdown fence info string; bundled Dark+, Light+, GitHub and Solarized themes. |
 | `text/spell` | Spell checking with Hunspell dictionaries (`.aff`/`.dic`, as installed under `/usr/share/hunspell`), a port of Hunspell 1.7: affixes with continuation classes, compounding rules, BREAK, ICONV/OCONV, sharp s, Turkic i, complex prefixes, UTF-8 and 8-bit encodings. `Check`, `Suggest` (REP/MAP tables, keyboard and edit generators, word splits, n-gram and PHONE scoring, in Hunspell's order), `Misspellings` and `Words` for running text with byte offsets, `Add`/`AddWithAffix`/`Remove` for personal words, `Find`/`OpenLang`/`Languages` over the standard dictionary folders. UTF-8 in and out. No morphological analysis. |
 | `text/hyphen` | Hyphenation with Liang patterns, a port of libhyphen 2.8 (the hyphenator of LibreOffice and Firefox): LibreOffice `hyph_*.dic` dictionaries with 8-bit encodings, compound levels and non-standard breaks ("Schiff-fahrt"), and TeX patterns plus exceptions (`ParseTeX`, `ParsePatterns`). `Hyphenate` gives byte offsets and replacements, `Hyphenated` inserts a hyphen or soft hyphens, `WithMin` sets letter minimums; `Find`/`OpenLang`/`Languages` over `/usr/share/hyphen` and LibreOffice installs (also on macOS). `text/hyphen/patterns` bundles 77 languages of TeX Live's hyph-utf8 patterns (permissive licences only, about 1.3 MB) with BCP 47 lookup. |
+| `text/diff` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: Myers diffs of texts and sequences, unified diff writing, parsing and applying, three-way merge. |
+| `text/fuzzy` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: Fuzzy matching and ranking for pickers and command palettes. |
+| `text/glob` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: Glob patterns, directory walks and .gitignore matching. |
+| `text/semver` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: Semantic Versioning 2.0.0 versions and npm-style ranges. |
 
 ### unicode
 
@@ -367,10 +375,23 @@ Building blocks for desktop applications.
 - `script/js` (**experimental**): the ECMAScript 2026 engine API sketch (values, realms, agent, jobs, embedding hooks). Unimplemented: function bodies panic.
 - `script/js/parser` (**experimental**): the ECMAScript parser API sketch. Unimplemented: function bodies panic.
 
+### container
+
+| Package | What it does |
+|---|---|
+| `container/btree` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: generic ordered map and set in a B-tree, with ordered iteration and rank access. |
+
+### math
+
+| Package | What it does |
+|---|---|
+| `math/geom` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: 2D computational geometry: transforms, segments, polygons, Béziers, arcs, hulls. |
+
 ### storage
 
 | Package | What it does |
 |---|---|
+| `storage/lru` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: bounded in-memory caches (LRU and others). |
 | `storage/kv` | Embedded single-file key-value store. Named buckets of ordered keys in copy-on-write B+trees, snapshot read transactions alongside one write transaction, atomic and durable commits through two checksummed meta pages, overflow pages for large values, cursors and range scans, flock locking, `Check` for the whole file. |
 
 ### internal

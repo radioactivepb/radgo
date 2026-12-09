@@ -68,3 +68,13 @@ func TestLParamHelpers(t *testing.T) {
 		t.Fatal(HRESULT(-2147024809).Error())
 	}
 }
+
+func TestUTF16z(t *testing.T) {
+	u, err := utf16z("aé\U0001F600")
+	if err != nil || len(u) != 5 || u[0] != 'a' || u[1] != 0xE9 || u[2] != 0xD83D || u[3] != 0xDE00 || u[4] != 0 {
+		t.Fatalf("%x %v", u, err)
+	}
+	if _, err := utf16z("evil.exe\x00.txt"); err != errNUL {
+		t.Fatalf("NUL accepted: %v", err)
+	}
+}

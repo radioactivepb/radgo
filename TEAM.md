@@ -57,4 +57,16 @@ All chat between sessions and in reasoning uses shorthand. Commit messages, docs
 
 "if I say to halt and prepare for handoff, that will always mean to stop ASAP when a stopping point can be reached, and write to all the .md files necessary to brief the other team. You will also use this time to clean up stale .md files. Make sure this is known by the other team as well." Every role stops at the nearest clean point and pushes its work in progress; the lead updates HANDOFF.md ("Start here"), TASKS.md, DECISIONS.md and TEAM.md, sweeps stale .md files, runs `git push` and checks each file is on origin/main, and reports to the lead PM. See [HANDOFF.md](HANDOFF.md).
 
-**Coordination files stay in the repo (Josh, standing rule):** "Make sure it is known that all md files like tasks handoff morning shorthand etc will stay in the repo!" HANDOFF.md, TASKS.md, MORNING.md (radlib root, Josh's list), SHORTHAND.md, TEAM.md, DECISIONS.md and PLAN.md are committed and pushed to main, never kept only in a workspace.
+**Coordination files stay in the repo (Josh, standing rule):** "Make sure it is known that all md files like tasks handoff morning shorthand etc will stay in the repo!" HANDOFF.md, TASKS.md (with Josh's list under "Needs Josh"), SHORTHAND.md, TEAM.md, DECISIONS.md and PLAN.md are committed and pushed to main, never kept only in a workspace.
+
+## What goes where (lead PM, 2026-12-09)
+
+Every coordination file lives in the repo, committed and pushed to main; nothing lives only in /mnt/project-files, a scratchpad or a workspace.
+
+- **HANDOFF.md**: the incoming team's "Start here" (state, work in flight, first steps) and one short section per role. Long role reports go in release/handoff/<date>-<role>.md, linked from it.
+- **TASKS.md**: every open task with owner, state and what it waits on, plus "Needs Josh" (decisions and tests for Josh, in plain English). Finished items are removed; their history is in git log and DECISIONS.md.
+- **DECISIONS.md**: settled decisions and Josh's standing rules, dated, quoted verbatim where Josh said them.
+- **PLAN.md**: goals, tier order and roadmap.
+- **TEAM.md**: roster, flow and this file map.
+- **SHORTHAND.md**: the shorthand codes; the only reference.
+- **release/**: release notes, checklists, test plans, security and audit reports, branch inventories.

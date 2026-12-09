@@ -23,11 +23,40 @@ Josh (via the lead PM): the lead team picks up from the other team's 3 PM hand-o
 | L5 | EXPERIMENTAL, WORK IN PROGRESS labels and package docs | both | in progress: radlib web/origin labelled on docs/md-sweep (in review); the other team's list of 7 packages is in its HANDOFF.md, not pushed yet | junior | the other team's HANDOFF.md |
 | L6 | Our open fix branches | RL fix/regex-default-limit (082cf5d) | in progress: fix/pkcs12-no-mac merged (92a319d); regex sent back by the reviewer (rebase, default-budget test, drop Unbounded) | senior | senior |
 | L7 | Cap the matroska header-stripping prefix (security K1, medium) | RL fix/mkv-strip-prefix | in progress | senior, reviewer | |
+| L8 | radui smooth scroll never ends: a gap under 2 px rounds back and Deadline() stays 0 (widget/scroll.go:118, on main); likely the TestDamageRepaint flake | RU | open | senior (radui) | the hidpi-keys merge |
+| L9 | radui partial repaint differs from full at 1.25/1.5/1.75 scale (hidden by a Focus() step in damage_test.go:122; main fails at 1.5) | RU | open | senior (radui) | the hidpi-keys merge |
+| L10 | feat/dwg: merge labelled EXPERIMENTAL after a clean-room review | RL feat/dwg | in progress | DWG clean-room senior, then a fresh clean-room reviewer | |
+| L11 | Security F4a (low): web/html MaxDepth package doc should say that raising it makes selectors like div:has(div div) costly (58 s on 1 MB at 100000) | RL | open | junior | |
+| L12 | Security F2/F5: webp, apng and gifanim accept 2^28 pixels by default (16 frames, 780 B → 1 GiB live, 5 s); decide lower defaults (was B14) | RL | open | lead decision, then senior | |
+| L13 | radui macOS: two Adapters in one process share the global accessibilityFocusedUIElement stub reply (nsax_darwin.go:251), so the last poll wins; class_darwin.go:52 leaks the class pair if addMethods fails. fix/a11y-darwin-class (66a8c54) was dropped: its fix changed nothing (DefineClass already returns the existing class) | RU | open | senior (radui) | |
+| L14 | radlib app/build (dc7a46c, reviewed): version `dev` plus a tag containing "dev" (`devel`) is refused by mistake (fails closed, app.go:247); add a git-describe version case to secure_test.go:88 | RL | open | junior | |
+| L15 | radui apps/notes/brand is exported now (was internal); run the documentation gate on it | RU | open | junior | |
+| L16 | At release time: radui go.mod pins a radlib pseudo-version (dc7a46c); pin the radlib v0.5.0 tag before tagging radui | RU | waits | release | release |
+| L17 | radui fix list in PLAN.md (a11y crash guards and others), planned by the other team, not built (release/handoff-2026-12-09.md section 6) | RU | open | senior (radui) | the branch sweep |
 
 ## Needs Josh
-| # | Task | Waits on |
+Plain English; the lead PM relays these to Josh. (This replaces MORNING.md, Josh's list.)
+
+Open decisions, whenever it suits:
+| # | Decision | Notes |
 |---|---|---|
-| J5 | Real-Mac checks: stuck menus, submenu crash, Cmd+W, VoiceOver | Josh's Mac back online |
+| D1 | RadTrace licence and the copyright holder's legal name | The draft says "Radon". |
+| D2 | Which packages to bring in from RadTerm, gurl, radlux and radlink, if any | Candidates are in the other team's release/handoff-2026-12-09.md. |
+| D3 | Which real GPUs and Macs are available for graphics testing | |
+| D4 | When to start a niton (browser) session | |
+| D5 | Threads of this project and sessions of other projects push straight to main in both repos; require a branch and a review for everything? | From the other team's hand-off (release/handoff-2026-12-09.md, "What is next" item 4). |
+
+Tests on Josh's machines, whenever it suits:
+| # | Test | Waits on |
+|---|---|---|
+| J5 | RadPad real-Mac checks: menus, submenu click, Cmd+W on the last tab, VoiceOver | Josh's Mac |
+| J6 | RadTrace 1.0.0-rc1, once RadTrace resumes: re-test the O/0 fix on Josh's own file, and open the DXFs in AutoCAD 2004 (until then, `"version": "R2004"` in print2cad.json gives 2004-format files from test3) | RadTrace resuming |
+| J7 | Windows serial checklist (the step 6 error text matters most) | Windows machine |
+| J8 | DWG calibration with dwg-calibration-49b4c25.zip | |
+| J9 | radui HiDPI keys on real KDE at 125% and 150% scale, and on real Windows and macOS | Josh's machines |
+| J10 | radui accessibility on a real Mac: VoiceOver announcements (posting target) and the spin button's value | Josh's Mac |
+
+Optional: the app/update Windows test, the Defender submission, code signing, a tag-push allow rule, and removing the old token from Josh's Claude preferences.
 
 ## Bug-fix and testing round (now)
 | # | Task | Repo / branch | State | Owner | Waits on |

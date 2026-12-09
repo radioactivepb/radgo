@@ -51,18 +51,19 @@
 //		return err
 //	}
 //	var s Settings
-//	if err := jsonc.Unmarshal(data, &s); err != nil {
+//	if err := jsonc.Unmarshal(data, &s, nil); err != nil { // nil: defaults
 //		return err // e.g. "jsonc: line 7, column 3: invalid character '}' ..."
 //	}
 //
-// To configure it, call the same method on an Options value:
+// To configure it, pass Options instead of nil; every zero field is the
+// default:
 //
-//	err := jsonc.Options{DisallowUnknownFields: true}.Unmarshal(data, &s)
+//	err := jsonc.Unmarshal(data, &s, &jsonc.Options{DisallowUnknownFields: true})
 //
 // To use another JSON library, or encoding/json features this package does
 // not wrap, convert first and decode the result yourself:
 //
-//	plain, err := jsonc.Standardize(data) // plain JSON, same length as data
+//	plain, err := jsonc.Standardize(data, nil) // plain JSON, same length as data
 //
 // To read several values from a stream (separated by whitespace and
 // comments), use NewDecoder and loop while More reports true.
@@ -91,16 +92,18 @@
 // Problems in the text are a [*SyntaxError] with byte offset, line and
 // column (1-based; columns count bytes). Values that do not fit the Go
 // destination are a [*DecodeError] wrapping encoding/json's error, with the
-// position of the offending value. Use errors.Is with [ErrTooLarge],
-// [ErrTooDeep] and [ErrDuplicateKey] for the conditions worth branching on.
+// position of the offending value. Use errors.Is with [ErrTooLarge] and
+// [ErrDuplicateKey] for the conditions worth branching on, and errors.As
+// with [*LimitError] to learn which limit was hit.
 //
 // # Limits
 //
 // Input size and nesting depth are bounded by [Options.MaxSize] and
 // [Options.MaxDepth], whose zero values mean [DefaultMaxSize] (32 MiB) and
-// [DefaultMaxDepth] (512); there is no unlimited setting. Exceeding a limit
-// returns a *SyntaxError at the position where the limit was crossed,
-// matching [ErrTooLarge]. Time and memory are linear in the input size.
+// [DefaultMaxDepth] (1000 levels); a zero or negative field means the
+// default, and there is no unlimited setting. Exceeding a limit returns a
+// *SyntaxError at the position where the limit was crossed, whose Err is a
+// *LimitError naming the field; it matches [ErrTooLarge]. Time and memory are linear in the input size.
 //
 // # Concurrency
 //

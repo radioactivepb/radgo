@@ -53,7 +53,8 @@ func NewDecoder(r io.Reader, opt *Options) *Decoder {
 // Other errors are those of Options.Unmarshal, with offsets, lines and
 // columns counted from the start of the stream; a value (with the
 // whitespace and comments before it) longer than MaxSize is a *SyntaxError
-// whose Err is ErrTooLarge and whose Offset is the first byte over the
+// whose Err is a *LimitError for "MaxSize" (matching ErrTooLarge) and
+// whose Offset is the first byte over the
 // limit. A read error from the underlying reader is returned as is.
 //
 // After a *SyntaxError, io.ErrUnexpectedEOF or a read error the Decoder is

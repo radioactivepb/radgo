@@ -1,6 +1,7 @@
-# encoding/jsonc design (API sketch, revision 2, 2026-12-09)
+# encoding/jsonc design (API sketch, revision 3, 2026-12-09)
 
-Status: sketch, revised after review of e1bf0a8. `doc.go`, `jsonc.go` and
+Status: sketch, revision 3: revision 2 (review of e1bf0a8) plus the JSON
+convention shared with `encoding/jsonpatch` (section 4.1). `doc.go`, `jsonc.go` and
 `decoder.go` hold the documented API; every body returns a "not
 implemented" error. `example_test.go` compiles and shows intended use (no
 `// Output:` yet).
@@ -69,9 +70,11 @@ Non-goals:
 
 ```go
 const DefaultMaxSize = 32 << 20 // bytes
-const DefaultMaxDepth = 512
+const DefaultMaxDepth = 1000 // levels
 
-var ErrTooLarge, ErrTooDeep /* wraps ErrTooLarge */, ErrDuplicateKey error
+var ErrTooLarge, ErrDuplicateKey error
+
+type LimitError struct { Limit string; Max int64 } // wraps ErrTooLarge
 
 type Options struct {
     Strict                 bool  // RFC 8259 only: no comments, trailing commas, BOM
@@ -84,14 +87,11 @@ type Options struct {
     MaxDepth               int   // zero/negative: DefaultMaxDepth
 }
 
-func Standardize(src []byte) ([]byte, error)
-func StandardizeInPlace(b []byte) error
-func Valid(src []byte) bool
-func Unmarshal(data []byte, v any) error
-func (o Options) Standardize(src []byte) ([]byte, error)
-func (o Options) StandardizeInPlace(b []byte) error
-func (o Options) Valid(src []byte) bool
-func (o Options) Unmarshal(data []byte, v any) error
+// opt nil means all defaults everywhere.
+func Standardize(src []byte, opt *Options) ([]byte, error)
+func StandardizeInPlace(b []byte, opt *Options) error
+func Valid(src []byte, opt *Options) bool
+func Unmarshal(data []byte, v any, opt *Options) error
 
 type Decoder struct{ /* unexported */ }
 func NewDecoder(r io.Reader, opt *Options) *Decoder
@@ -117,11 +117,14 @@ Rationale:
 - **`StandardizeInPlace`** (Q5, accepted): hujson's default form, free
   given offset preservation. Validation finishes before the first write,
   so on error the buffer is untouched.
-- **Value-receiver methods on `Options` plus package functions** follow
-  `encoding/cbor` (`DecOptions{}.Unmarshal`): the common call has the
-  standard `Unmarshal(data, v)` shape, and the configured call needs no
-  constructor. `NewDecoder(r, opt *Options)` follows API.md's
-  `New(required, opt)` with nil meaning defaults, and copies the options.
+- **Every function takes `opt *Options` last, nil meaning defaults**
+  (API.md's `New(required, opt)` rule and the shared convention of 4.1).
+  Revision 2 had value-receiver methods on `Options` in the style of
+  `encoding/cbor`; they were dropped so jsonc and jsonpatch read the same
+  way. The cost is that `Unmarshal` takes a third argument
+  (`jsonc.Unmarshal(data, &v, nil)`) instead of mirroring
+  `json.Unmarshal` exactly. Functions read `*opt` during the call and do
+  not retain it; `NewDecoder` copies it.
 - **`DisallowUnknownFields` and `UseNumber` are option fields**, not
   methods as on `json.Decoder`, per API.md's one-options-struct rule
   (`encoding/cbor.DecOptions.DisallowUnknownFields` is the precedent).
@@ -173,19 +176,44 @@ Rationale:
   next value. A zero Decoder's More returns true and Decode returns its
   error.
 
+### 4.1 Convention shared with encoding/jsonpatch
+
+Agreed after the jsonpatch review, so both JSON packages start in the same
+stable shape:
+
+- Options are passed as `opt *Options`; nil, a zero field and a negative
+  limit all mean the default.
+- `MaxSize int64` is bytes per input (32 MiB here). `DefaultMaxDepth =
+  1000` levels (as encoding/yaml and encoding/toml; below encoding/json's
+  own 10000, so our error fires first).
+- Limits are reported as `*LimitError{Limit string, Max int64}`, where
+  `Limit` is the Options field name and `Max` the value that applied; it
+  wraps the sentinel `ErrTooLarge`. Units are documented per limit
+  ("MaxSize": bytes; "MaxDepth": levels). Revision 2's `ErrTooDeep` is
+  gone (no alias: the package is unreleased).
+- Text errors are `*SyntaxError{Offset int64, Line, Column int, Msg
+  string, Err error}`; `Err` may be `ErrDuplicateKey` or a `*LimitError`.
+- Duplicate names are compared after unescaping as encoding/json does
+  (`"a"` equals `"\u0061"`; lone surrogates become U+FFFD), through
+  `jsonscan.Unquote` (section 7.1).
+- Phase-2 edit paths take `jsonpointer.Pointer`.
+
 ## 5. Error model
 
 - **`*SyntaxError{Offset, Line, Column, Msg, Err}`** is every error found
   by our scanner: grammar violations, invalid UTF-8, unterminated comment
   or string, a comment or trailing comma the options forbid, trailing
   data, an empty document without `AllowEmpty`, and the limits. `Err` is
-  - `ErrTooLarge`: input (or, for the Decoder, one value with its leading
-    whitespace and comments) longer than `MaxSize`. `Offset` is the first
-    byte over the limit (`MaxSize` for `[]byte` input, which is checked
-    before scanning; Line/Column are counted over the first `MaxSize`
-    bytes). Message: `input exceeds 33554432 bytes`.
-  - `ErrTooDeep` (wraps `ErrTooLarge`): positioned at the `[` or `{` that
-    crossed `MaxDepth`.
+  - `*LimitError{Limit: "MaxSize"}` (matches `ErrTooLarge`): input (or,
+    for the Decoder, one value with its leading whitespace and comments)
+    longer than `MaxSize`. `Offset` is the first byte over the limit
+    (`MaxSize` for `[]byte` input, which is checked before scanning;
+    Line/Column are counted over the first `MaxSize` bytes; for the
+    Decoder, stream-absolute). Message: `input longer than MaxSize
+    (33554432 bytes)`.
+  - `*LimitError{Limit: "MaxDepth"}` (matches `ErrTooLarge`): positioned
+    at the `[` or `{` that crossed `MaxDepth`. Message: `nesting deeper
+    than MaxDepth (1000)`.
   - `ErrDuplicateKey`: positioned at the second key (message above).
   - nil otherwise.
 
@@ -206,8 +234,8 @@ Rationale:
   is: it is a programmer error with no position.
 - Decoder: `io.EOF` at a clean end; `io.ErrUnexpectedEOF` inside a value,
   an unterminated comment or after a lone `/`; reader errors unwrapped
-  (as `json.Decoder`). `*SyntaxError` (including `ErrTooLarge` and
-  `ErrTooDeep`), `io.ErrUnexpectedEOF` and read errors are **sticky**:
+  (as `json.Decoder`). `*SyntaxError` (including both limits),
+  `io.ErrUnexpectedEOF` and read errors are **sticky**:
   every later Decode returns the same error and More returns true.
   `*DecodeError` is not sticky: the value was well-formed, the Decoder is
   positioned after it.
@@ -256,7 +284,7 @@ so a Go release that changes the counting is caught.
 | Limit | Default | Field | Notes |
 |---|---|---|---|
 | Input size | 32 MiB | `MaxSize` | whole document; per value (with leading comments and More's look-ahead) for Decoder |
-| Nesting depth | 512 | `MaxDepth` | arrays + objects; capped at encoding/json's 10000 so our error fires first |
+| Nesting depth | 1000 levels | `MaxDepth` | arrays + objects; capped at encoding/json's 10000 so our error fires first |
 
 - Zero or negative means the default; there is no "unlimited" value
   (fail closed). `math.MaxInt64` is the way to say "very large". Q9: the
@@ -294,9 +322,77 @@ JSON5 is **not** an option of this package. It becomes a separate
 json5-tests (MIT) is that package's conformance suite: `.json` and `.json5`
 must parse, `.js` and `.txt` must fail.
 
-Implementation note for this package: phase 1 already puts the scanner in
-`encoding/internal/jsonscan` (unexported API, JSONC flags only), so
-json5 adds flags rather than forking.
+### 7.1 `encoding/internal/jsonscan` (owned by this branch)
+
+The scanner lives in `encoding/internal/jsonscan` from phase 1 (O1
+resolved by the coordinator: this branch owns it). Being internal, it is
+importable only under `encoding/` and is not public API, so it can change
+freely; no stub is committed in the sketch, the shape is:
+
+```go
+package jsonscan
+
+type Dialect uint16 // bit set
+const (
+    Comments       Dialect = 1 << iota // // and /* */
+    TrailingCommas                      // one per array/object
+    BOM                                 // leading U+FEFF ignored
+    // later, for encoding/json5: IdentKeys, SingleQuotes, HexNumbers,
+    // NonFinite, LooseDecimals, LineContinuations, UnicodeSpace
+)
+
+type Config struct {
+    Dialect             Dialect
+    MaxSize             int64 // already defaulted by the caller
+    MaxDepth            int
+    AllowDuplicateNames bool
+    AllowEmpty          bool
+}
+
+type Kind uint8 // ObjectStart, ObjectEnd, ArrayStart, ArrayEnd, Name,
+                 // String, Number, True, False, Null, Comment, TrailingComma, BOM
+
+type Token struct {
+    Kind       Kind
+    Start, End int64 // byte range in src
+}
+
+// Scan validates one document and calls visit for every token in order
+// (visit may be nil). Errors are *Error; callers convert them to their own
+// SyntaxError with LineCol.
+func Scan(src []byte, cfg *Config, visit func(Token)) error
+
+// Next finds the end of the first value in buf for streaming decoders:
+// n is the byte count through the value, needMore reports that buf ends
+// before the value (or a comment) does.
+func Next(buf []byte, cfg *Config, atEOF bool) (n int, needMore bool, err error)
+
+type Error struct {
+    Offset int64
+    Msg    string
+    Err    error // Limit (name, max) or ErrDuplicateName
+    Limit  string; Max int64 // set for limit errors
+}
+
+func LineCol(src []byte, off int64) (line, col int) // 1-based, byte columns
+func Unquote(raw []byte) (string, bool)              // encoding/json-identical unescape
+```
+
+- jsonc uses `Scan` with `visit` blanking Comment, TrailingComma and BOM
+  tokens for Standardize, `Next` in the Decoder, `LineCol` for errors,
+  and the scalar token spans to map `UnmarshalTypeError` offsets
+  (section 5.1).
+- `encoding/json5` (later) adds dialect bits and its own value decoder
+  over the tokens.
+- `encoding/jsonpatch` may use `Scan` with `Dialect(0)` for its
+  depth/size/duplicate checks on raw JSON instead of its own pass (its
+  decision; no dependency is required).
+- `Unquote` is tested against encoding/json directly: for every string
+  token in the JSONTestSuite files and the fuzz corpus, it equals what
+  `json.Unmarshal` into a `string` gives.
+- Its tests and fuzzers are the ones in sections 11 and 12, run through
+  jsonc; `Scan` gets its own `FuzzScan` checking that tokens tile the
+  input (no gaps except whitespace, no overlaps, nesting balanced).
 
 ## 8. Phase 2: syntax tree and format-preserving edits (later)
 
@@ -320,7 +416,7 @@ type Node struct {
     Children  []*Node // array elements or object member values, in order
 }
 
-func (o Options) Parse(src []byte) (*Node, error)
+func Parse(src []byte, opt *Options) (*Node, error)
 func (n *Node) Find(p jsonpointer.Pointer) (*Node, error) // error names the missing token
 
 type Edit struct {
@@ -329,13 +425,15 @@ type Edit struct {
 }
 
 type EditOptions struct {
+    Options                                 // reading options; zero = defaults
     Indent      string                 // zero: detected from the document, else a tab
     EOL         string                 // zero: detected, else "\n"
     InsertIndex func(keys []string) int // nil: append; for object inserts
 }
 
-func (o Options) Set(src []byte, p jsonpointer.Pointer, value any, eo *EditOptions) ([]Edit, error)
-func (o Options) Remove(src []byte, p jsonpointer.Pointer, eo *EditOptions) ([]Edit, error)
+// opt nil means all defaults.
+func Set(src []byte, p jsonpointer.Pointer, value any, opt *EditOptions) ([]Edit, error)
+func Remove(src []byte, p jsonpointer.Pointer, opt *EditOptions) ([]Edit, error)
 func ApplyEdits(src []byte, edits []Edit) ([]byte, error)
 ```
 
@@ -412,7 +510,7 @@ texts go in `encoding/jsonc/NOTICE`. `go test` stays hermetic.
    - `i_` files: our decision per file in a table in the test (BOM
      cases: accepted in JSONC, rejected in Strict; lone surrogates
      accepted; invalid UTF-8 rejected; huge exponents per encoding/json;
-     deep nesting per `MaxDepth`).
+     deep nesting per `MaxDepth`, reported as `*LimitError`).
 2. **node-jsonc-parser** (github.com/microsoft/node-jsonc-parser, MIT,
    Copyright (c) Microsoft; checked 2026-12-09). Cases from
    `src/test/parser.test.ts` (and the comment and trailing-comma parts of
@@ -442,11 +540,13 @@ texts go in `encoding/jsonc/NOTICE`. `go test` stays hermetic.
      true, Decode `*SyntaxError`), `{"n":1} // c` at EOF (More false),
      a failing reader (More true, Decode returns the read error), a long
      comment after the last value exceeding `MaxSize` (More true, Decode
-     `ErrTooLarge`), sticky errors repeated.
-   - `TestLimits`: `ErrTooLarge` as `*SyntaxError` with `Offset ==
-     MaxSize` for `[]byte` input and stream-absolute for the Decoder;
+     `*LimitError` "MaxSize"), sticky errors repeated.
+   - `TestLimits`: `*LimitError{"MaxSize", n}` inside a `*SyntaxError`
+     with `Offset == MaxSize`, matching `ErrTooLarge`, for `[]byte` input and stream-absolute for the Decoder;
      `Valid` false over `MaxSize`; depth `MaxDepth` accepted,
-     `MaxDepth+1` rejected at the right bracket.
+     `MaxDepth+1` rejected at the right bracket with
+     `*LimitError{"MaxDepth", n}`; zero and negative limits behave as the
+     defaults; `MaxDepth` 20000 is lowered to 10000.
 4. **json5-tests** (github.com/json5/json5-tests, MIT) belongs to the
    later `encoding/json5`, not this package.
 
@@ -461,18 +561,18 @@ encoding/json".
   `json.Valid(out)` (unless empty under `AllowEmpty`); every changed byte
   is a space; every LF and CR is at the same offset; bytes outside
   comments, trailing commas and the BOM are identical;
-  `Standardize(out) == out`; `Options{Strict: true}.Valid(out)` (after
+  `Standardize(out) == out`; `Valid(out, &Options{Strict: true})` (after
   the BOM is gone); `StandardizeInPlace` on a copy gives the same bytes.
   On failure, the error is a `*SyntaxError` whose Line/Column agree with
   Offset, and `StandardizeInPlace` left its buffer unchanged.
 - `FuzzStrictVsJSON(src)`: when `utf8.Valid(src)` and depth < 10000,
-  `Options{Strict: true, AllowDuplicateKeys: true}.Valid(src) ==
+  `Valid(src, &Options{Strict: true, AllowDuplicateKeys: true}) ==
   json.Valid(src)` (encoding/json accepts invalid UTF-8, hence the
   guard), and on comment-free input default-mode acceptance equals strict
   acceptance unless a trailing comma or BOM is present.
 - `FuzzUnmarshalVsJSON(src)`: when `utf8.Valid(src)` and json.Valid
-  accepts it (comment-free), `Options{AllowDuplicateKeys: true}.Unmarshal`
-  into `any` and into a fixed struct gives the same value and the same
+  accepts it (comment-free), `Unmarshal` with
+  `&Options{AllowDuplicateKeys: true}` into `any` and into a fixed struct gives the same value and the same
   error class as `json.Unmarshal`; for type errors, the mapped
   `DecodeError.Offset` is the start of a scalar or container in `src`.
 - `FuzzCommentInjection(seed)`: take a valid JSON seed, insert random
@@ -516,26 +616,37 @@ encoding/json".
 - Q6 case-only duplicate keys documented, not rejected.
 - Q7 unknown-field positions deferred to phase 2.
 - Q8 byte columns now.
-- Q9 32 MiB / depth 512 kept.
+- Q9 32 MiB kept; depth changed to 1000 by the shared convention (4.1).
+
+Revision 3 (shared convention, section 4.1): `opt *Options` on every
+function, `DefaultMaxDepth = 1000`, `*LimitError` replaces `ErrTooDeep`,
+`encoding/internal/jsonscan` owned here (O1 resolved), phase-2 functions
+take `opt *EditOptions` embedding `Options`.
 
 ## 15. Open questions
 
-- O1. Should the phase-1 scanner land directly in
-  `encoding/internal/jsonscan` (section 7) or start inside
-  `encoding/jsonc` and move when json5 starts? This sketch assumes the
-  former.
 - O2. If a future Go release changes `UnmarshalTypeError.Offset`
   counting so that step 4 of section 5.1 triggers, is a fallback to the
   raw offset acceptable, or should the release be blocked by the test?
+- O3. `Unmarshal(data, v, opt)` breaks the `json.Unmarshal(data, v)`
+  shape for the sake of the shared convention. Acceptable, or add a
+  two-argument `Unmarshal` and an `UnmarshalOptions(data, v, opt)`?
 
-## Pick-up notes (paused 2026-12-09 5:30 AM CST)
+## Pick-up notes (updated 2026-12-09)
 
-Josh paused large feature work, sketch/* toolkit packages included (Library Manager, 2026-12-09). Stage: API sketch only; nothing implemented. Not yet sent to the Library Manager for approval.
+Stage: API sketch only; nothing implemented. Not yet sent to the Library
+Manager.
 
-**Done.** Sketch revision 2 (b7709dc): all findings from the independent review handled (type-error offset mapping, duplicate keys compared after encoding/json-style unescaping, Decoder.More never hides errors, JSONTestSuite allow-list of six n_ files, whitespace claim fixed, documentation gate).
+**Done.** Revision 2 (b7709dc): all independent-review findings and the
+documentation gate. Revision 3: the shared JSON convention with
+encoding/jsonpatch (section 4.1) applied to the stubs, examples, package
+doc and this document; `encoding/internal/jsonscan` described (7.1).
 
 **Next.**
-1. Adopt the shared JSON convention agreed with encoding/jsonpatch (sent to the builder, not yet applied): `opt *Options` with nil/zero/negative = default; `MaxSize int64`; `DefaultMaxDepth = 1000` (sketch still says 512); sentinel `ErrTooLarge` plus `*LimitError{Limit string, Max int64}` wrapping it (replace ErrTooDeep); `*SyntaxError{Offset int64, Line, Column int, Msg string, Err error}`. This branch owns the shared scanner `encoding/internal/jsonscan`.
-2. Re-review by a fresh reviewer, then send to the Library Manager.
-
-**Open questions.** O1: start the scanner in encoding/internal/jsonscan now (assumed) or when json5 starts. O2: if a future Go changes UnmarshalTypeError offsets, fall back to the raw offset or fail the test.
+1. Re-review by a fresh reviewer (focus: section 4.1 against
+   jsonpatch's sketch, section 7.1, O2, O3), then send to the Library
+   Manager.
+2. After approval, implementation order: jsonscan `Scan`/`Unquote`/
+   `LineCol` with `FuzzScan`; Standardize, StandardizeInPlace, Valid;
+   JSONTestSuite and node-jsonc-parser runs; Unmarshal with the 5.1
+   offset mapping; Decoder with `Next`; examples get `// Output:`.

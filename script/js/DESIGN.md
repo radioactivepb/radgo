@@ -11,7 +11,8 @@ language, the full built-ins and an embedding API for DOM objects.
 ## Packages
 
 - `script/js/ast`: syntax tree, tokens, scopes/bindings, WTF-8 helpers.
-  Done.
+  Done; reviewed 2026-12-08, see `ast/DESIGN-REVIEW.md` for what must
+  change before the parser and compiler build on it.
 - `script/js/parser`: lexer, recursive-descent parser, early errors, and a
   resolver pass that builds scopes and resolves identifiers. Not started.
 - `script/js`: runtime. Values, objects, realms, the bytecode compiler,
@@ -98,9 +99,10 @@ language, the full built-ins and an embedding API for DOM objects.
 
 ## Build order (staged for parallel workers in PLAN.md)
 
-1. Lexer and parser for the full ES2025 grammar (including classes with
+1. Lexer and parser for the full ES2026 grammar (including classes with
    private names, async generators, destructuring, optional chaining,
-   modules, import attributes), early errors, resolver. Check against the
+   modules, import attributes, using and await using), early errors,
+   resolver. Check against the
    test262 parse-phase negative tests and the positive tests' parse step.
 2. Compiler and interpreter for the language core.
 3. Object model and core built-ins: Object, Function, Array, String,

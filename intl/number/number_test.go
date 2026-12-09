@@ -334,3 +334,18 @@ func TestHexBeyondFloat(t *testing.T) {
 		t.Errorf("FormatString(MaxFloat64 in hex) = %.40q, %v", got, err)
 	}
 }
+
+// TestLiteralSeparators checks that "_" is rejected in 0x/0o/0b strings
+// as in decimal ones: JavaScript's StringToNumber("0x1_0") is NaN, and
+// big.Int.SetString accepted it as 16.
+func TestLiteralSeparators(t *testing.T) {
+	f, _ := New("en", Options{})
+	for _, s := range []string{"0x1_0", "0x_10", "0b1_1", "0o7_7", "1_0"} {
+		if got, err := f.FormatString(s); err == nil {
+			t.Errorf("FormatString(%q) = %q, want an error", s, got)
+		}
+	}
+	if got, err := f.FormatString("0X1F"); err != nil || got != "31" {
+		t.Errorf("FormatString(0X1F) = %q, %v", got, err)
+	}
+}

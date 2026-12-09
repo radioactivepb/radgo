@@ -377,8 +377,10 @@ func (f *Formatter) mathValue(s string) (decimal, error) {
 		return decimal{}, nil
 	}
 	if len(t) > 2 && t[0] == '0' && strings.ContainsRune("xXoObB", rune(t[1])) {
+		// big.Int takes "_" separators after a base prefix; string
+		// numeric literals (StringToNumber) do not.
 		b, ok := new(big.Int).SetString(t, 0)
-		if !ok {
+		if !ok || strings.Contains(t, "_") {
 			return decimal{}, fmt.Errorf("%w: %q", errDecimal, s)
 		}
 		// As for decimals, values beyond the float64 range are

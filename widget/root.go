@@ -194,6 +194,10 @@ type Root struct {
 	timers  []*timer
 	timerID int
 	anims   []*anim
+	// clock gives the time for timers, animations and Deadline; nil
+	// means time.Now. Tests set it to step frames at a fixed rate, so
+	// what they count does not depend on how fast the machine runs.
+	clock func() time.Time
 
 	tipTimer func()
 	tipLayer *Layer
@@ -699,7 +703,7 @@ type anim struct {
 // After runs fn on the Root's goroutine once d has passed (from Frame,
 // or Run's loop). It returns a function that cancels it.
 func (r *Root) After(d time.Duration, fn func()) (cancel func()) {
-	t := &timer{at: time.Now().Add(d), fn: fn}
+	t := &timer{at: r.now().Add(d), fn: fn}
 	r.timers = append(r.timers, t)
 	return func() { t.dead = true }
 }
@@ -721,7 +725,7 @@ func (r *Root) Deadline() time.Duration {
 		return 0
 	}
 	d := time.Duration(-1)
-	now := time.Now()
+	now := r.now()
 	for _, t := range r.timers {
 		if t.dead {
 			continue
@@ -731,6 +735,15 @@ func (r *Root) Deadline() time.Duration {
 		}
 	}
 	return d
+}
+
+// now is the time for timers and animations: the clock tests set, or
+// time.Now.
+func (r *Root) now() time.Time {
+	if r.clock != nil {
+		return r.clock()
+	}
+	return time.Now()
 }
 
 func (r *Root) runTimers(now time.Time) {
@@ -847,7 +860,7 @@ func arrangeTree(w Widget) {
 // Frame runs due timers and animations, lays out, and paints and
 // presents a frame if anything changed and the window is ready for one.
 func (r *Root) Frame() error {
-	now := time.Now()
+	now := r.now()
 	r.runPosted()
 	r.runTimers(now)
 	pending := r.host.FramePending()

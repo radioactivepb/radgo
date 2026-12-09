@@ -100,7 +100,7 @@ func (s *scrollState) scrollBy(d gfx.Point, smooth bool) bool {
 		return s.setOffset(t)
 	}
 	if s.stopAnim == nil {
-		last := time.Now()
+		last := r.now()
 		s.stopAnim = r.Animate(func(now time.Time) bool {
 			dt := now.Sub(last).Seconds()
 			last = now

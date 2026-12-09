@@ -3,10 +3,16 @@ package extract
 import (
 	"archive/tar"
 	"bytes"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"io"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/archive/sevenzip"
 )
 
 // manyEntries streams a tar of n empty files without holding it in memory.
@@ -91,5 +97,38 @@ func TestZeroLimitsUseDefaults(t *testing.T) {
 		if err := Reader(t.TempDir(), bytes.NewReader(data), "x.tar", opt); !errors.Is(err, ErrTooMany) {
 			t.Errorf("default MaxFiles, opt %+v: got %v, want ErrTooMany", opt, err)
 		}
+	}
+}
+
+// sevenZipFilesBomb is a 7z archive whose plain header declares n files
+// it does not hold (the security audit's F1 shape, unpacked).
+func sevenZipFilesBomb(n uint32) []byte {
+	hdr := []byte{0x01, 0x05, 0xF0, byte(n), byte(n >> 8), byte(n >> 16), byte(n >> 24)} // Header, FilesInfo, count
+	hdr = append(hdr, make([]byte, int(n)+8)...)
+	sh := make([]byte, 32)
+	copy(sh, []byte{'7', 'z', 0xBC, 0xAF, 0x27, 0x1C, 0, 4})
+	binary.LittleEndian.PutUint64(sh[20:], uint64(len(hdr)))
+	binary.LittleEndian.PutUint32(sh[28:], crc32.ChecksumIEEE(hdr))
+	binary.LittleEndian.PutUint32(sh[8:], crc32.ChecksumIEEE(sh[12:32]))
+	return append(sh, hdr...)
+}
+
+// TestSevenZipHeaderFileLimit checks that File hands MaxFiles to the 7z
+// reader: a header declaring more entries fails with ErrTooMany before
+// the reader allocates for them.
+func TestSevenZipHeaderFileLimit(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "bomb.7z")
+	if err := os.WriteFile(src, sevenZipFilesBomb(1000), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := File(t.TempDir(), src, &Options{MaxFiles: 999})
+	if !errors.Is(err, ErrTooMany) || !errors.Is(err, sevenzip.ErrTooLarge) {
+		t.Errorf("MaxFiles 999: err %v, want ErrTooMany wrapping sevenzip.ErrTooLarge", err)
+	}
+	// Within the limit the header is read; this one has no names or
+	// streams for its files, so it is malformed rather than too large.
+	err = File(t.TempDir(), src, &Options{MaxFiles: 1000})
+	if errors.Is(err, ErrTooMany) {
+		t.Errorf("MaxFiles 1000: err %v", err)
 	}
 }

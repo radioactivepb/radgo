@@ -19,6 +19,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 ## Bug-fix and testing round (now)
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
+| 32 | Merge all open branches (both teams) except those handed to the other team; skip recently active ones, send back unsound ones | RL + RU | In progress | Reviewer / lead | Nothing |
 | B7 | Test gaps: table tests for low-coverage packages | radlib | 5 on main (92e8527): dnsmsg 44→97%, ssh 39→56%, media 47→100%, utf8g 49→100%, spell 60→70%. Next: net/turn, image/svg, sys/autostart, intl/message, font/shape. Skipped for overlap: sys/portal, radui window/gfx/wayland, net/http3, net/quic, cad/drawing | junior, reviewer | |
 
 ## Tier 1: familiarize

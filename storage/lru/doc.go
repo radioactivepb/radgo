@@ -140,8 +140,11 @@
 //
 // # Status
 //
-// Experimental: API sketch only. Every method panics with
-// "unimplemented". See DESIGN.md for the planned semantics, the
+// Experimental: API sketch only. No stub silently does nothing: New,
+// NewUnlocked and every Cache and Unlocked method panic with
+// "lru: unimplemented", except Cache.GetOrLoad, which returns an error
+// matching errors.ErrUnsupported. Only Policy.String and Reason.String
+// are implemented. See DESIGN.md for the planned semantics, the
 // conformance plan (ARC against the paper's pseudocode and against
 // recorded traces of hashicorp/golang-lru's ARC; S3-FIFO against the
 // paper's Algorithm 1 and libCacheSim) and open questions.

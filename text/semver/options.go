@@ -80,8 +80,10 @@ const (
 
 // String returns the dialect's name: "strict", "npm", "npm-loose" or
 // "go-module", or "Dialect(n)" for an unknown value.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (d Dialect) String() string {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // Options controls parsing. A nil *Options, and the zero Options, mean

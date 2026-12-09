@@ -3,13 +3,18 @@ package lru
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
 
+// unimplemented is the panic value of the stubs in this sketch that have
+// no error result.
 const unimplemented = "lru: unimplemented"
 
-var errUnimplemented = errors.New(unimplemented)
+// errUnimplemented is returned by the stubs that have an error result. It
+// wraps errors.ErrUnsupported.
+var errUnimplemented = fmt.Errorf("lru: not implemented: %w", errors.ErrUnsupported)
 
 // Cache is a bounded in-memory cache from K to V, safe for concurrent use.
 //
@@ -46,6 +51,8 @@ type flight[V any] struct {
 // New panics if capacity is negative, if opt.MaxCost or opt.TTL is
 // negative, if opt.MaxCost is set with a policy other than PolicyLRU, or
 // if opt.Policy is not one of the Policy constants.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func New[K comparable, V any](capacity int, opt *Options[K, V]) *Cache[K, V] {
 	panic(unimplemented)
 }
@@ -56,18 +63,24 @@ func New[K comparable, V any](capacity int, opt *Options[K, V]) *Cache[K, V] {
 // its counter). A miss changes nothing, not even ARC's ghost lists. The
 // value returned is the one stored, not a copy; see "Ownership" in the
 // package doc.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func (c *Cache[K, V]) Get(key K) (value V, ok bool) {
 	panic(unimplemented)
 }
 
 // Peek is like Get but does not count as a use: the entry's position and
 // counters are unchanged.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func (c *Cache[K, V]) Peek(key K) (value V, ok bool) {
 	panic(unimplemented)
 }
 
 // Contains reports whether key is present and not expired, without
 // counting as a use.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func (c *Cache[K, V]) Contains(key K) bool {
 	panic(unimplemented)
 }
@@ -89,12 +102,16 @@ func (c *Cache[K, V]) Contains(key K) bool {
 //
 // The cache keeps key and value as given (not copies) until the entry
 // leaves; do not modify what value points to while it is cached.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func (c *Cache[K, V]) Add(key K, value V) bool {
 	panic(unimplemented)
 }
 
 // AddTTL is like Add but the entry expires ttl after now instead of after
 // Options.TTL. A ttl of zero or less means the entry does not expire.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func (c *Cache[K, V]) AddTTL(key K, value V, ttl time.Duration) bool {
 	panic(unimplemented)
 }
@@ -104,23 +121,31 @@ func (c *Cache[K, V]) AddTTL(key K, value V, ttl time.Duration) bool {
 // and S3-FIFO a removed key is also dropped from the ghost lists and no
 // ghost is recorded: a deliberate removal is not evidence about the
 // workload.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func (c *Cache[K, V]) Remove(key K) bool {
 	panic(unimplemented)
 }
 
 // Len returns the number of entries in the cache, not counting expired
 // ones or ARC and S3-FIFO ghost keys.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func (c *Cache[K, V]) Len() int {
 	panic(unimplemented)
 }
 
 // Cap returns the cache's capacity in entries.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func (c *Cache[K, V]) Cap() int {
 	panic(unimplemented)
 }
 
 // Cost returns the total cost of the entries in the cache. With no cost
 // bound (MaxCost zero) it equals Len.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func (c *Cache[K, V]) Cost() int64 {
 	panic(unimplemented)
 }
@@ -139,6 +164,8 @@ func (c *Cache[K, V]) Cost() int64 {
 //     the eviction order.
 //
 // Ghost keys are never included.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func (c *Cache[K, V]) Keys() []K {
 	panic(unimplemented)
 }
@@ -146,6 +173,8 @@ func (c *Cache[K, V]) Keys() []K {
 // Purge removes every entry, reporting each with ReasonRemoved in Keys
 // order, and clears ARC's and S3-FIFO's ghost lists and ARC's target p.
 // Loads in progress in GetOrLoad finish but their results are not stored.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func (c *Cache[K, V]) Purge() {
 	panic(unimplemented)
 }
@@ -155,6 +184,8 @@ func (c *Cache[K, V]) Purge() {
 // cache also trims its ghost lists and clamps p to the new capacity;
 // resizing an S3-FIFO cache resizes its queues in proportion. Resize to 0
 // evicts everything. Resize panics if capacity is negative.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func (c *Cache[K, V]) Resize(capacity int) (evicted int) {
 	panic(unimplemented)
 }
@@ -163,6 +194,8 @@ func (c *Cache[K, V]) Resize(capacity int) (evicted int) {
 // many entries it evicted (ReasonEvicted) to fit. It panics if maxCost is
 // negative, or positive for a policy other than PolicyLRU. Entries already
 // in the cache keep the cost computed when they were added.
+//
+// Not implemented yet: it panics with "lru: unimplemented".
 func (c *Cache[K, V]) ResizeCost(maxCost int64) (evicted int) {
 	panic(unimplemented)
 }
@@ -191,6 +224,8 @@ func (c *Cache[K, V]) ResizeCost(maxCost int64) (evicted int) {
 // Load runs without the cache locked and may call the cache, except
 // GetOrLoad for the same key, which would wait for itself until ctx is
 // done.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (c *Cache[K, V]) GetOrLoad(ctx context.Context, key K, load func(ctx context.Context, key K) (V, error)) (V, error) {
 	var zero V
 	return zero, errUnimplemented

@@ -18,7 +18,9 @@ type Span struct {
 // Positions outside s, not at the start of a rune, or not greater than
 // the previous position are skipped. Neither s nor pos is retained or
 // modified. It is safe for concurrent use.
+//
+// Not implemented yet: it panics with "fuzzy: unimplemented".
 func AppendSpans(dst []Span, s string, pos []int) []Span {
 	_, _ = s, pos
-	panic("unimplemented")
+	panic(unimplemented)
 }

@@ -86,10 +86,14 @@ type DecOptions struct {
 //
 // data is not retained: nothing decoded aliases it. v must not be used by
 // another goroutine during the call.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Unmarshal(data []byte, v any) error { return DecOptions{}.Unmarshal(data, v) }
 
 // Unmarshal decodes exactly one MessagePack item from data into v; see
 // the package-level [Unmarshal].
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (o DecOptions) Unmarshal(data []byte, v any) error {
 	return errUnimplemented
 }
@@ -97,6 +101,8 @@ func (o DecOptions) Unmarshal(data []byte, v any) error {
 // UnmarshalFirst decodes the first item of data into v and returns the
 // bytes after it (aliasing data). It returns the same errors as
 // Unmarshal, except that trailing data is not an error.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (o DecOptions) UnmarshalFirst(data []byte, v any) (rest []byte, err error) {
 	return nil, errUnimplemented
 }
@@ -105,7 +111,9 @@ func (o DecOptions) UnmarshalFirst(data []byte, v any) (rest []byte, err error) 
 // within the default limits: no 0xc1, valid UTF-8 in every str, valid
 // timestamps, no truncation and no trailing bytes. Duplicate map keys are
 // not checked.
-func Valid(data []byte) bool { return false }
+//
+// Not implemented yet: it panics with "msgpack: unimplemented".
+func Valid(data []byte) bool { panic(unimplemented) }
 
 // Decoder reads a stream of MessagePack items written back to back. It
 // reads from the underlying reader in chunks of up to 4 KiB and may read
@@ -136,6 +144,8 @@ func (dec *Decoder) SetOptions(o DecOptions) { dec.opts = o }
 // syntax or limit error the stream position is unknown and later calls
 // return the same error. As with Unmarshal, nothing stored in v aliases
 // the Decoder's buffer.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (dec *Decoder) Decode(v any) error {
 	return errUnimplemented
 }

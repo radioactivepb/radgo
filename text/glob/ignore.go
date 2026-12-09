@@ -236,6 +236,8 @@ func NewIgnore(opt *IgnoreOptions) *Ignore {
 // LoadIgnore is NewIgnore(opt) followed by AddFS(fsys): it returns the
 // rules of every ignore file in fsys. On error it returns nil and the
 // error from AddFS.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func LoadIgnore(fsys fs.FS, opt *IgnoreOptions) (*Ignore, error) {
 	return nil, errUnimplemented
 }
@@ -260,6 +262,8 @@ func LoadIgnore(fsys fs.FS, opt *IgnoreOptions) (*Ignore, error) {
 // error from fsys (wrapped with the path) other than a missing ignore
 // file. On error, ig keeps the rules added before the call and none of
 // this call's.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (ig *Ignore) AddFS(fsys fs.FS) error {
 	return errUnimplemented
 }
@@ -275,6 +279,8 @@ func (ig *Ignore) AddFS(fsys fs.FS) error {
 // would exceed MaxRules or MaxTotalRuleBytes; an error wrapping
 // fs.ErrInvalid when dir is not a valid fs.FS path (fs.ValidPath) and
 // not "". Rule syntax is never an error. On error no rules are added.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (ig *Ignore) AddFile(dir, source string, data []byte) error {
 	return errUnimplemented
 }
@@ -283,6 +289,8 @@ func (ig *Ignore) AddFile(dir, source string, data []byte) error {
 // of the given lines joined with "\n"; a string containing "\n" thus
 // gives several lines. Rule.Source is "" and Rule.Line counts the
 // resulting lines from 1. It returns AddFile's errors.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (ig *Ignore) AddLines(dir string, lines ...string) error {
 	return errUnimplemented
 }
@@ -298,22 +306,28 @@ func (ig *Ignore) AddLines(dir string, lines ...string) error {
 // Every parent directory of path is checked too, so a path inside an
 // ignored directory is ignored. "." and paths that are not valid fs.FS
 // paths are never ignored. See Ignore for cost.
+//
+// Not implemented yet: it panics with "glob: unimplemented".
 func (ig *Ignore) Match(path string, isDir bool) bool {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // Check is Match with an explanation: which rule decided, and whether a
 // parent directory was the reason. Check(p, d).Ignored equals
 // Match(p, d).
+//
+// Not implemented yet: it panics with "glob: unimplemented".
 func (ig *Ignore) Check(path string, isDir bool) Result {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // Rules returns a new slice with all rules in precedence order, lowest
 // first (shallower directories first; within a directory, in the order
 // added). A nil or empty Ignore returns nil.
+//
+// Not implemented yet: it panics with "glob: unimplemented".
 func (ig *Ignore) Rules() []Rule {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // WalkDir walks the tree of fsys rooted at root as fs.WalkDir does
@@ -338,6 +352,8 @@ func (ig *Ignore) Rules() []Rule {
 // fs.SkipAll stops the walk and WalkDir returns nil; any other error
 // stops the walk and is returned. There is no context argument; return
 // fs.SkipAll or an error from fn to cancel.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (ig *Ignore) WalkDir(fsys fs.FS, root string, fn fs.WalkDirFunc) error {
 	return errUnimplemented
 }
@@ -349,6 +365,8 @@ func (ig *Ignore) WalkDir(fsys fs.FS, root string, fn fs.WalkDirFunc) error {
 // escaped, and ends in '/' when isDir is true. A leading '#' or '!'
 // needs no escape after the anchoring '/'. Note that a line matching a
 // directory ignores everything inside it too.
+//
+// Not implemented yet: it panics with "glob: unimplemented".
 func QuoteIgnore(p string, isDir bool) string {
-	panic("unimplemented")
+	panic(unimplemented)
 }

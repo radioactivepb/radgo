@@ -2,6 +2,7 @@ package geom
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 )
 
@@ -28,8 +29,10 @@ var (
 	ErrInvalid = errors.New("geom: invalid input")
 
 	// ErrUnsupported reports an option value this version does not
-	// implement, such as an unknown [Op] or [FillRule].
-	ErrUnsupported = errors.New("geom: unsupported")
+	// implement, such as an unknown [Op] or [FillRule]. It wraps
+	// errors.ErrUnsupported, so errors.Is(err, errors.ErrUnsupported)
+	// also holds for it.
+	ErrUnsupported = fmt.Errorf("geom: %w", errors.ErrUnsupported)
 )
 
 // InputError names where in the input a problem was found.
@@ -104,5 +107,11 @@ type Limits struct {
 	MaxWork int64
 }
 
-// errUnimplemented is the panic value of every stub in this sketch.
-const errUnimplemented = "unimplemented"
+// unimplemented is the panic value of the stubs in this sketch that have
+// no error result.
+const unimplemented = "geom: unimplemented"
+
+// errUnimplemented is returned by the stubs that have an error result. It
+// wraps errors.ErrUnsupported (from the standard library, not this
+// package's ErrUnsupported).
+var errUnimplemented = fmt.Errorf("geom: not implemented: %w", errors.ErrUnsupported)

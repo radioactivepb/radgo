@@ -81,6 +81,8 @@ type ApplyOptions struct {
 //
 // Apply does not keep or modify text or f; res.Text is a new slice. It is
 // safe to call from several goroutines at once.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Apply(text []byte, f *FilePatch, opt *ApplyOptions) (res *ApplyResult, err error) {
 	return nil, errUnimplemented
 }
@@ -104,8 +106,10 @@ type ApplyResult struct {
 //
 // f must be the FilePatch passed to Apply; Rejects panics if f has a
 // different number of hunks than r.Hunks.
+//
+// Not implemented yet: it panics with "diff: unimplemented".
 func (r *ApplyResult) Rejects(f *FilePatch) *FilePatch {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // A HunkResult says how one hunk applied. The zero HunkResult is a

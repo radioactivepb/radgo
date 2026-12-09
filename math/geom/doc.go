@@ -139,8 +139,15 @@
 //
 // # Status
 //
-// Experimental: API sketch only; every function panics with
-// "unimplemented". Stage 1 (primitives, predicates, Béziers, arcs, hull,
+// Experimental: API sketch only. No stub silently does nothing:
+//
+//   - Return an error matching errors.ErrUnsupported (the standard
+//     library's, not this package's ErrUnsupported): SimplifyDP,
+//     SimplifyVW and Polygon.Validate.
+//   - Implemented: the InputError methods.
+//   - Panic with "geom: unimplemented": every other function and method.
+//
+// Stage 1 (primitives, predicates, Béziers, arcs, hull,
 // simplification, point-in-polygon) is planned against math/big reference
 // results and recorded predicate vectors, stage 2 (boolean operations,
 // offsetting, Minkowski sums) against recorded Clipper2 outputs, stage 3

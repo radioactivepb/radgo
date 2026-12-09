@@ -8,8 +8,12 @@ import (
 	"path/filepath"
 )
 
-// errUnimplemented is returned by the stubs of this sketch.
-var errUnimplemented = errors.New("glob: not implemented yet")
+// errUnimplemented is returned by the stubs of this sketch that have an
+// error result. It wraps errors.ErrUnsupported.
+var errUnimplemented = fmt.Errorf("glob: not implemented: %w", errors.ErrUnsupported)
+
+// unimplemented is the panic value of the stubs that have no error result.
+const unimplemented = "glob: unimplemented"
 
 // Default limits for patterns, which may come from untrusted input (a
 // configuration file, a request). Each can be changed with the Options
@@ -155,6 +159,8 @@ type Pattern struct {
 // MaxBraceExpansions alternatives, or they nest deeper than
 // MaxBraceDepth. Compile is safe for concurrent use and does not retain
 // opt.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Compile(pattern string, opt *Options) (*Pattern, error) {
 	return nil, errUnimplemented
 }
@@ -183,8 +189,10 @@ func MustCompile(pattern string, opt *Options) *Pattern {
 // four per pattern byte, plus two; see Matching cost in the package
 // documentation) and a name of n bytes, uses O(m) memory, and never
 // backtracks. It is safe for concurrent use.
+//
+// Not implemented yet: it panics with "glob: unimplemented".
 func (p *Pattern) Match(name string) bool {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // CouldMatchUnder reports whether some name below directory dir (dir,
@@ -194,8 +202,10 @@ func (p *Pattern) Match(name string) bool {
 // which nothing matches (for example when only a name with a character
 // class could match and no such name exists). Dir "" or "." asks about
 // every name. Cost is that of Match(dir + "/").
+//
+// Not implemented yet: it panics with "glob: unimplemented".
 func (p *Pattern) CouldMatchUnder(dir string) bool {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // LiteralPrefix returns the literal text that every matching name
@@ -204,8 +214,10 @@ func (p *Pattern) CouldMatchUnder(dir string) bool {
 // wildcard or a brace. With IgnoreCase the prefix stops before the
 // first letter that has another case. The result is unescaped: for
 // "a\*b*" the prefix is "a*b".
+//
+// Not implemented yet: it panics with "glob: unimplemented".
 func (p *Pattern) LiteralPrefix() (prefix string, complete bool) {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // String returns the pattern exactly as given to Compile.
@@ -228,6 +240,8 @@ func (p *Pattern) String() string { return p.src }
 // that cannot be read contributes no matches); the only errors it
 // returns are Compile's, which all match ErrBadPattern. Use WalkDir to
 // see file system errors.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (p *Pattern) Glob(fsys fs.FS) ([]string, error) {
 	return nil, errUnimplemented
 }
@@ -245,6 +259,8 @@ func (p *Pattern) Glob(fsys fs.FS) ([]string, error) {
 // returned. There is no context argument: to cancel, return fs.SkipAll
 // or an error from fn. If root cannot be read, fn is called once with
 // that error, as in fs.WalkDir.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (p *Pattern) WalkDir(fsys fs.FS, root string, fn fs.WalkDirFunc) error {
 	return errUnimplemented
 }
@@ -294,6 +310,8 @@ func Glob(fsys fs.FS, pattern string) ([]string, error) {
 //
 // opt.NoBraces, opt.IgnoreCase and opt.ExplicitDot are ignored; the
 // limits in opt apply (nil means defaults), with Compile's errors.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Expand(pattern string, opt *Options) ([]string, error) {
 	return nil, errUnimplemented
 }
@@ -304,6 +322,8 @@ func Expand(pattern string, opt *Options) ([]string, error) {
 // with IgnoreCase, its case variants). Use it to build a pattern from a
 // literal file name. It is not suitable for gitignore lines; use
 // QuoteIgnore.
+//
+// Not implemented yet: it panics with "glob: unimplemented".
 func QuoteMeta(s string) string {
-	panic("unimplemented")
+	panic(unimplemented)
 }

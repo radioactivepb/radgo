@@ -2112,6 +2112,26 @@ Open items:
   thread while the main thread drains (documented single-thread use).
 - dlerror after a failed dlopen may run on another thread (message only).
 
+Review follow-up (2026-12-09, branch au/sys-ffi-objc-2, rebased on main):
+- The stubs also clobbered x27 (arm64) and R15 (amd64) when built with
+  -dynlink (-buildmode=plugin): the assembler reaches globals through the
+  GOT with those registers. The stubs now save and restore them; the asm
+  test assembles both ways and checks every callee-saved register
+  (x18-x28, d8-d15; rbx, rbp, r12-r15).
+- The stack-growth tests grow the stack inside Frame.Call through a
+  test hook, and fail if the stack did not move. The pool test captures
+  the pool's thread so an unlocked goroutine must wake elsewhere; it can
+  still miss without the fix if the capture fails in time (commented).
+- RespondsTo returns false for a selector name with NUL instead of
+  panicking.
+- **Upgrade note:** on Windows the runtime fallback (dirs.TempRuntimeDir,
+  app/instance's default Dir) moved from \tmp\runtime-<uid> to %TMP%.
+  Builds from before and after use different directories, so during an
+  upgrade they would not find each other's instance (moot until
+  app/instance supports Windows; documented in both packages).
+- radui's own String/PoolPush/PoolPop copies are being fixed on radui
+  fix/objc-copies.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

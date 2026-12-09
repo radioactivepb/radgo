@@ -146,11 +146,18 @@ func Lineweights() []int {
 
 // NearestLineweight returns the standard lineweight in 1/100 mm nearest to
 // a width in millimetres. It never returns 0, which [Style] reads as the
-// default weight; widths under 0.025 mm give 5.
+// default weight; widths under 0.025 mm, and NaN, give 5, and widths of
+// 2.11 mm or more give 211.
 func NearestLineweight(mm float64) int {
 	h := mm * 100
+	ws := Lineweights()
+	if top := ws[len(ws)-1]; h >= float64(top) {
+		// Far above the table every distance rounds to the same float,
+		// so the search below would keep its first candidate, 5.
+		return top
+	}
 	best, bd := 5, math.MaxFloat64
-	for _, w := range Lineweights()[1:] {
+	for _, w := range ws[1:] {
 		if d := math.Abs(float64(w) - h); d < bd {
 			bd, best = d, w
 		}

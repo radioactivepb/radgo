@@ -1,6 +1,9 @@
 package drawing
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func TestACIPalette(t *testing.T) {
 	// Spot values from the AutoCAD palette.
@@ -30,7 +33,7 @@ func TestNearestLineweight(t *testing.T) {
 	for _, tc := range []struct {
 		mm   float64
 		want int
-	}{{0, 5}, {0.25, 25}, {0.52, 53}, {5, 211}} {
+	}{{0, 5}, {0.25, 25}, {0.52, 53}, {5, 211}, {1e17, 211}, {1e300, 211}, {math.Inf(1), 211}} {
 		if got := NearestLineweight(tc.mm); got != tc.want {
 			t.Errorf("NearestLineweight(%g) = %d, want %d", tc.mm, got, tc.want)
 		}

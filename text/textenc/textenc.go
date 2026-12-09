@@ -248,7 +248,11 @@ type ErrorMode int
 const (
 	// Fatal stops encoding and returns an *UnencodableError.
 	Fatal ErrorMode = iota
-	// HTML writes the code point as a decimal character reference "&#N;".
+	// HTML writes the code point as a decimal character reference "&#N;",
+	// as the standard does for HTML form submission. It is meant for
+	// HTML (or XML) output only: anywhere else the reference is literal
+	// text, so code that writes other files (see [Encoding.EncodeFile])
+	// should use Fatal and handle the error.
 	HTML
 )
 
@@ -282,6 +286,13 @@ var ErrNoEncoder = errors.New("textenc: encoding has no encoder")
 // produce UTF-16 (without a byte order mark; prepend one if wanted)
 // where Encode, following the standard, produces UTF-8. The replacement
 // encoding returns ErrNoEncoder.
+//
+// Use the Fatal mode and handle the *UnencodableError, for example by
+// choosing another encoding or telling the user which character does
+// not fit: the HTML mode writes "&#N;" references into the file, which
+// only HTML and XML read as characters, so use it only when the file is
+// HTML or XML. On an error the returned slice holds dst followed by the
+// output up to the code point that failed; do not write it as the file.
 func (e *Encoding) EncodeFile(dst []byte, s string, mode ErrorMode) ([]byte, error) {
 	if e.newEnc == nil {
 		return dst, ErrNoEncoder

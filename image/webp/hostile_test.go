@@ -3,6 +3,7 @@ package webp
 import (
 	"bytes"
 	"encoding/binary"
+	"runtime"
 	"testing"
 )
 
@@ -130,5 +131,36 @@ func TestFrameAreaTotal(t *testing.T) {
 	}
 	if a, _, err := (&Decoder{MaxPixels: 3 * side * side}).DecodeAll(data); err != nil || len(a.Frames) != 3 {
 		t.Fatalf("DecodeAll within the limit: %v", err)
+	}
+}
+
+// vp8Tiny is a VP8 key frame header for w x h with a first partition of
+// part bytes and a token partition of 16 bytes, all zero.
+func vp8Tiny(w, h, part int) []byte {
+	b := make([]byte, 10+part+16)
+	tag := uint32(part)<<5 | 1<<4 // key frame, version 0, shown
+	b[0], b[1], b[2] = byte(tag), byte(tag>>8), byte(tag>>16)
+	b[3], b[4], b[5] = 0x9d, 0x01, 0x2a
+	binary.LittleEndian.PutUint16(b[6:], uint16(w))
+	binary.LittleEndian.PutUint16(b[8:], uint16(h))
+	return b
+}
+
+// Every macroblock costs more than a bit of the first partition (the
+// i16/i4 and chroma mode flags are always coded), so a 16383 x 16383
+// frame header with a 16-byte partition cannot decode and must be refused
+// before the 400 MB of planes are allocated.
+func TestVP8TinyPartition(t *testing.T) {
+	data := riffFile(chunkBytes("VP8 ", vp8Tiny(16383, 16383, 16)))
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	_, _, err := (&Decoder{}).DecodeImage(data)
+	runtime.ReadMemStats(&after)
+	if err == nil {
+		t.Fatal("decoded")
+	}
+	if n := after.TotalAlloc - before.TotalAlloc; n > 16<<20 {
+		t.Fatalf("allocated %d MB for a %d-byte file", n>>20, len(data))
 	}
 }

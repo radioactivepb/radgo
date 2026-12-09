@@ -71,3 +71,45 @@ func TestBinaryRepeatedBlob(t *testing.T) {
 		t.Fatalf("three references decoded as %T", v)
 	}
 }
+
+type selfNode struct {
+	Name string
+	Next *selfNode
+}
+
+// A value that contains itself used to overflow the stack, which is a
+// fatal error no recover can catch.
+func TestMarshalCycle(t *testing.T) {
+	m := map[string]any{}
+	m["a"] = m
+	m["b"] = m // two ways round: depth alone would cost 2^512 steps
+	n := &selfNode{Name: "x"}
+	n.Next = n
+	s := []any{nil}
+	s[0] = s
+	for name, v := range map[string]any{"map": m, "pointer": n, "slice": s} {
+		for _, f := range []Format{XML, Binary} {
+			if _, err := Marshal(v, f); err == nil {
+				t.Errorf("%s as %v: no error", name, f)
+			}
+		}
+	}
+	// Shared, not cyclic: fine.
+	shared := []any{"x"}
+	if _, err := Marshal(map[string]any{"a": shared, "b": shared, "c": shared[:1]}, Binary); err != nil {
+		t.Errorf("shared values: %v", err)
+	}
+	// Everything the decoders accept must encode again.
+	var deep any = "leaf"
+	for i := 0; i < maxDepth-1; i++ {
+		deep = []any{deep}
+	}
+	b, err := Marshal(deep, XML)
+	if err != nil {
+		t.Fatalf("deepest decodable nesting: %v", err)
+	}
+	var back any
+	if _, err := Unmarshal(b, &back); err != nil {
+		t.Fatalf("round trip: %v", err)
+	}
+}

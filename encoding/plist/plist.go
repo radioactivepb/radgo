@@ -24,7 +24,9 @@
 // In XML, an <integer> is decimal, or hexadecimal with a 0x prefix, with
 // an optional sign that may be followed by white space; leading zeros do
 // not mean octal ("010" is 10), and underscores and 0b or 0o prefixes are
-// errors. Values above MaxInt64 up to MaxUint64 decode as uint64.
+// errors. Values above MaxInt64 up to MaxUint64 decode as uint64. White
+// space around the number is accepted, including trailing white space,
+// which Apple's parser rejects.
 package plist
 
 import (
@@ -183,7 +185,7 @@ func toValue(rv reflect.Value, st *toState) (any, error) {
 		if rv.Kind() == reflect.Pointer && rv.IsNil() {
 			return nil, nil
 		}
-		if st.marshals++; st.marshals > maxDepth {
+		if st.marshals++; st.marshals > maxDepth+1 { // +1: the deepest value may itself be a Marshaler
 			return nil, errors.New("plist: MarshalPlist results nest too deeply")
 		}
 		defer func() { st.marshals-- }()

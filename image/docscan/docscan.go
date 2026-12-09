@@ -2,7 +2,6 @@ package docscan
 
 import (
 	"errors"
-	"fmt"
 	"image"
 	"math"
 )
@@ -11,7 +10,7 @@ import (
 // 2²⁷ pixels (a 134-megapixel photo).
 const DefaultMaxPixels = 1 << 27
 
-// Errors returned by Process.
+// Errors returned by Process and ToGray.
 var (
 	// ErrTooLarge is returned for images over Options.MaxPixels.
 	ErrTooLarge = errors.New("docscan: image too large")
@@ -97,7 +96,8 @@ func (r *Result) ToInput(p Point) Point { return applyH(r.Homography, p) }
 
 // Process cleans up a photo or scan of a document. It returns
 // ErrTooLarge or ErrEmpty for unusable images and an error for a nil
-// image. Positions in Options.Corners and Result are in img's own
+// image (including a nil pointer such as (*image.Gray)(nil)) or a
+// malformed *image.Gray. Positions in Options.Corners and Result are in img's own
 // coordinates (relative to the parent image for a SubImage).
 func Process(img image.Image, opt *Options) (*Result, error) {
 	var o Options
@@ -111,20 +111,11 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 		o.MaxSkew = 5
 	}
 	o.MaxSkew = math.Min(o.MaxSkew, 45)
-	if img == nil {
-		return nil, errors.New("docscan: nil image")
+	b, err := checkImage(img, o.MaxPixels)
+	if err != nil {
+		return nil, err
 	}
-	b := img.Bounds()
-	if b.Dx() <= 0 || b.Dy() <= 0 {
-		return nil, ErrEmpty
-	}
-	if tooLarge(b, o.MaxPixels) {
-		return nil, fmt.Errorf("%w: %dx%d", ErrTooLarge, b.Dx(), b.Dy())
-	}
-	if g, ok := img.(*image.Gray); ok && !grayValid(g) {
-		return nil, errors.New("docscan: malformed *image.Gray (Pix shorter than Rect and Stride need)")
-	}
-	src := ToGray(img)
+	src := toGray(img)
 	w, h := src.Rect.Dx(), src.Rect.Dy()
 	// Work in src coordinates (origin at the image's Bounds().Min) and
 	// translate back at the end.

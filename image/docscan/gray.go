@@ -1,18 +1,67 @@
 package docscan
 
 import (
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
+	"reflect"
 	"runtime"
 	"sync"
 )
+
+var errNilImage = errors.New("docscan: nil image")
+
+// checkImage validates img as Process and ToGray need it: not nil (nor
+// a nil pointer in the interface), not empty (ErrEmpty), at most limit
+// pixels (ErrTooLarge, each side checked before multiplying), and a
+// *image.Gray must hold every pixel its Rect and Stride promise. It
+// returns img's bounds.
+func checkImage(img image.Image, limit int) (image.Rectangle, error) {
+	if img == nil {
+		return image.Rectangle{}, errNilImage
+	}
+	if v := reflect.ValueOf(img); v.Kind() == reflect.Pointer && v.IsNil() {
+		return image.Rectangle{}, errNilImage
+	}
+	b := img.Bounds()
+	if b.Dx() <= 0 || b.Dy() <= 0 {
+		return b, ErrEmpty
+	}
+	if tooLarge(b, limit) {
+		return b, fmt.Errorf("%w: %dx%d", ErrTooLarge, b.Dx(), b.Dy())
+	}
+	switch m := img.(type) {
+	case *image.Gray:
+		if !grayValid(m) {
+			return b, errors.New("docscan: malformed *image.Gray (Pix shorter than Rect and Stride need)")
+		}
+	case *image.YCbCr:
+		if !planeValid(len(m.Y), m.YStride, b.Dx(), b.Dy()) {
+			return b, errors.New("docscan: malformed *image.YCbCr (Y shorter than Rect and YStride need)")
+		}
+	}
+	return b, nil
+}
 
 // ToGray converts any image to 8-bit luma with origin (0, 0) and
 // Stride equal to its width. A *image.Gray that already has that layout
 // is returned as is (sharing its pixels); any other *image.Gray,
 // including a SubImage, is copied row by row. A JPEG's *image.YCbCr
 // gives its Y plane directly.
-func ToGray(img image.Image) *image.Gray {
+//
+// Like Process, it returns an error for a nil image (or nil pointer)
+// and a malformed *image.Gray, ErrEmpty for an image with no pixels,
+// and ErrTooLarge for one over DefaultMaxPixels.
+func ToGray(img image.Image) (*image.Gray, error) {
+	if _, err := checkImage(img, DefaultMaxPixels); err != nil {
+		return nil, err
+	}
+	return toGray(img), nil
+}
+
+// toGray is ToGray for an image checkImage accepted.
+func toGray(img image.Image) *image.Gray {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	if w <= 0 || h <= 0 {
@@ -67,11 +116,16 @@ func grayValid(g *image.Gray) bool {
 	if w <= 0 || h <= 0 {
 		return true
 	}
-	if g.Stride < w {
-		return false
+	return planeValid(len(g.Pix), g.Stride, w, h)
+}
+
+// planeValid reports whether a plane of n bytes with the given stride
+// holds w x h pixels: (h-1)*stride + w <= n, without overflow.
+func planeValid(n, stride, w, h int) bool {
+	if w <= 0 || h <= 0 {
+		return true
 	}
-	// (h-1)*Stride + w <= len(Pix), without overflow
-	return len(g.Pix) >= w && h-1 <= (len(g.Pix)-w)/g.Stride
+	return stride >= w && n >= w && h-1 <= (n-w)/stride
 }
 
 // tooLarge reports whether b has more than limit pixels, checking

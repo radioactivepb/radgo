@@ -16,7 +16,7 @@ func FindPage(g *image.Gray) ([4]Point, bool) {
 	if g == nil || !grayValid(g) || g.Rect.Empty() || tooLarge(g.Rect, DefaultMaxPixels) {
 		return [4]Point{}, false
 	}
-	q, ok := findPage(ToGray(g))
+	q, ok := findPage(toGray(g))
 	if !ok {
 		return q, false
 	}

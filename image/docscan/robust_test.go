@@ -98,7 +98,10 @@ func TestToGraySubImage(t *testing.T) {
 	}
 	for _, r := range []image.Rectangle{image.Rect(0, 0, 3, 2), image.Rect(1, 1, 4, 4), image.Rect(0, 1, 5, 3)} {
 		sub := src.SubImage(r).(*image.Gray)
-		g := ToGray(sub)
+		g, err := ToGray(sub)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if g.Rect != image.Rect(0, 0, r.Dx(), r.Dy()) || g.Stride != r.Dx() || len(g.Pix) != r.Dx()*r.Dy() {
 			t.Fatalf("%v: got Rect %v Stride %d len %d", r, g.Rect, g.Stride, len(g.Pix))
 		}
@@ -233,5 +236,41 @@ func TestThresholdAsDocumented(t *testing.T) {
 	res, _ = Process(img, &Options{NoPage: true, NoDeskew: true, Threshold: 0.9})
 	if !inkAt(res) || !paperAt(res) {
 		t.Error("Threshold 0.9: faint line not ink")
+	}
+}
+
+func TestTypedNilImage(t *testing.T) {
+	for _, img := range []image.Image{(*image.Gray)(nil), (*image.RGBA)(nil), (*image.YCbCr)(nil)} {
+		if _, err := Process(img, nil); !errors.Is(err, errNilImage) {
+			t.Errorf("Process(%T(nil)) = %v, want the nil-image error", img, err)
+		}
+		if g, err := ToGray(img); g != nil || !errors.Is(err, errNilImage) {
+			t.Errorf("ToGray(%T(nil)) = %v, %v, want the nil-image error", img, g, err)
+		}
+	}
+}
+
+func TestToGrayChecks(t *testing.T) {
+	if _, err := ToGray(nil); !errors.Is(err, errNilImage) {
+		t.Errorf("ToGray(nil) = %v", err)
+	}
+	if _, err := ToGray(image.NewGray(image.Rect(0, 0, 0, 5))); !errors.Is(err, ErrEmpty) {
+		t.Errorf("ToGray(empty) = %v, want ErrEmpty", err)
+	}
+	for _, r := range hugeRects() {
+		if _, err := ToGray(hugeImage{r}); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("ToGray %v: err = %v, want ErrTooLarge", r, err)
+		}
+	}
+	short := &image.Gray{Rect: image.Rect(0, 0, 10, 10), Stride: 10, Pix: make([]uint8, 50)}
+	ycc := image.NewYCbCr(image.Rect(0, 0, 10, 10), image.YCbCrSubsampleRatio420)
+	ycc.Y = ycc.Y[:50]
+	for _, m := range []image.Image{short, ycc} {
+		if _, err := ToGray(m); err == nil || err.Error()[:9] != "docscan: " {
+			t.Errorf("ToGray(malformed %T) = %v, want a docscan: error", m, err)
+		}
+		if _, err := Process(m, nil); err == nil || err.Error()[:9] != "docscan: " {
+			t.Errorf("Process(malformed %T) = %v, want a docscan: error", m, err)
+		}
 	}
 }

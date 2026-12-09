@@ -154,3 +154,15 @@ func TestLoadNetHugeCharsetLength(t *testing.T) {
 		t.Errorf("stand-in model: %v", err)
 	}
 }
+
+func TestRecognizeTypedNil(t *testing.T) {
+	e := standInEngine(t, Options{})
+	for _, img := range []image.Image{(*image.Gray)(nil), (*image.RGBA)(nil)} {
+		if _, err := checkImage(img, DefaultMaxPixels); !errors.Is(err, errNilImage) {
+			t.Errorf("checkImage(%T(nil)) = %v, want the nil-image error", img, err)
+		}
+		if _, err := e.Recognize(context.Background(), img); !errors.Is(err, errNilImage) {
+			t.Errorf("Recognize(%T(nil)) = %v, want the nil-image error", img, err)
+		}
+	}
+}

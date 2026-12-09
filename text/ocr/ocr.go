@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"reflect"
 	"strings"
 )
 
@@ -51,14 +52,19 @@ type Line struct {
 	CapHeight, Baseline float64
 }
 
+var errNilImage = errors.New("ocr: nil image")
+
 // checkImage validates img before an engine reads it: it must be
-// non-nil, at most limit pixels (each side is checked before the sides
+// non-nil (nor a nil pointer such as (*image.Gray)(nil)), at most limit pixels (each side is checked before the sides
 // are multiplied, so giant bounds cannot wrap), and a *image.Gray must
 // hold every pixel its Rect and Stride promise. It returns img's
 // bounds.
 func checkImage(img image.Image, limit int) (image.Rectangle, error) {
 	if img == nil {
-		return image.Rectangle{}, errors.New("ocr: nil image")
+		return image.Rectangle{}, errNilImage
+	}
+	if v := reflect.ValueOf(img); v.Kind() == reflect.Pointer && v.IsNil() {
+		return image.Rectangle{}, errNilImage
 	}
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()

@@ -47,6 +47,7 @@ Roles message each other with the claude-code-remote `send_message` tool, by ses
 
 All chat between sessions and in reasoning uses shorthand. Commit messages, docs and release notes stay in plain English. A prose report is sent back with "shorthand".
 
+- End-of-turn text (every session, lead included): at most 3 lines of summary, no detail. Josh asks if he wants more (PM, 2026-12-09).
 - Format: `item: state (sha7)`, one line per item, no preamble or recap. Briefs are bullets with only the needed facts.
 - State: ✓ done, ✗ fail, WIP, blk blocked, rv review, mrg merged, wf waiting for, ki known issue.
 - Things: br branch, PR, tg tag, rel release, ck checklist, nt notes, -r `go test -race`, ac apicompat, sec security audit, req request, nxt next, eta, fyi, nb, v050 = v0.5.0.

@@ -797,3 +797,18 @@ with GOWORK=off. Still to review:
   the gfx filter/blur code have only had build, vet and test runs; no
   close read yet.
 - platform/darwin: run on a Mac 2026-12-08, all e2e tests pass.
+
+## Reviewer notes: GPU renderer API sketch (2026-12-08 9:13 PM CST, branch sketch/gpu-renderer)
+
+Sketch only (`gfx/gpu/DESIGN.md`), for independent review before code.
+Recommends one thin HAL over Vulkan and Metal; Vulkan loaded through a
+Linux backend of radlib sys/ffi ("fake cgo", prototyped on radlib branch
+sketch/displaylist and working against lavapipe here); presentation on
+Wayland through linux-dmabuf on our pure-Go client rather than
+VK_KHR_wayland_surface (which needs libwayland-client), with a wl_shm
+fallback; Metal into the IOSurfaces window already uses; an A8 glyph
+coverage atlas; analytic primitives plus a CPU path-mask atlas instead of
+stencil-and-cover or compute raster in v1. No code here: the renderer
+needs a radlib release with image/gfx/displaylist first. Open questions
+for Josh are at the end of the DESIGN.md.
+

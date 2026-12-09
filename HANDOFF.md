@@ -28,7 +28,7 @@ When Josh says "halt and prepare for handoff":
 
 **HALTED for handoff (Josh, about 3:55 PM CT, 2026-12-09):** "let's stop", then "get ready for handoff". The sweep stopped mid-way; every role was told to stop at a clean point, push work in progress to its branch (never main) and go idle. Do not resume until Josh or the lead PM says so. When work resumes, start a fresh lead from this file; don't wake old sessions.
 
-Halt handled by the lead session session_0128EypZXGX76s7xYQbtmkmz (took over from session_0128EypZtoaAzXnzsSL2NX6U at 3:50 PM CT). At the halt it merged the PM's docs/ot-handoff (829c2e8; the other team's files were already on main under release/handoff/2026-12-09-ot-*.md, so the duplicate release/handoff-ot/ copies were dropped) and deleted that branch. Branch count at the halt: RL 29, RU 4 (`git fetch --prune` and recount before acting).
+Halt handled by the lead session session_0128EypZXGX76s7xYQbtmkmz (took over from session_0128EypZtoaAzXnzsSL2NX6U at 3:50 PM CT). At the halt it merged the PM's docs/ot-handoff (829c2e8; the other team's files were already on main under release/handoff/2026-12-09-ot-*.md, so the duplicate release/handoff-ot/ copies were dropped) and deleted that branch. Branch count at the halt: RL 29 (including lm/merge-batch-3), RU 4 (`git fetch --prune` and recount before acting).
 
 Written by the Library Manager (lead) session session_0128EypZtoaAzXnzsSL2NX6U, Wednesday 2026-12-09, about 3:50 PM CT, for a fresh lead session. Picked up from the other team's 3 PM hand-off.
 
@@ -55,6 +55,18 @@ Written by the Library Manager (lead) session session_0128EypZtoaAzXnzsSL2NX6U, 
 | RL fix/exp-stubs (not pushed yet) | Toolkit senior: exp stubs that silently return input unchanged (msgpack Append*, Valid, IsNil; jsonc Valid, Decoder.More) panic or return an error, and their docs match | Review → merge |
 | RU mrg/a11y-audit (5cdbdaf) | radui senior fixed review items; with the reviewer for re-review, then QA | Merge → delete it and ui/a11y-audit (its only commit is inside) |
 | RU mrg/hidpi-keys | radui senior fixing review items; rebases after a11y-audit merges | Review → QA → merge → delete it and ui/hidpi-keys |
+
+**Final state at the halt (worker replies, 3:52-3:53 PM CT; these override the table above):**
+- RL lm/merge-batch-3 (8f26b52, old lead): exp/sketches-2, docs/p2c (PLAN conflict kept both sides) and docs/api-review merged with all gates green, but based on 275eed7, not on main. Re-merge or rebase onto main, fix the api-review nit (line 226 should cite e328c6d), merge, then delete the batch, its sources (table rows 1-3) and lm/merge-batch-3.
+- RL fix/au-markdown-gfx-rb (8e57086) and fix/sys-desktop-rb (dd00738): complete, merge cleanly into 01b5481 and pass all gates (old lead's agent), not reviewed yet. After merge delete au/markdown-gfx, mrg/au-markdown-gfx, au/sys-desktop.
+- RL fix/regex-default-limit (cc2118b): reviewer lgtm with nits; QA stopped partway (no verdict).
+- RL exp/scan (789069a): reviewer sent back, review partial. Blockers: docscan/page.go:30 and gray.go:71 panic on a *image.Gray SubImage with Stride > width or non-zero origin; int64(Dx)*int64(Dy) can wrap for huge dims and bypass the pixel limit (docscan.go:113, vectorize.go:112, ocr builtin.go:96, windows.go:239). Also: docscan output size not capped by MaxPixels, docs describe hysteresis/Otsu but the code differs, no Examples or fuzzers, Process(nil)/Trace(nil) nil-deref. Next: back to the author (a senior).
+- RU mrg/a11y-audit (5cdbdaf): reviewer lgtm; QA stopped partway (no verdict).
+- RU mrg/hidpi-keys (b5aeb85): radui senior's WIP; most review items fixed, one PLAN note and a known-issue line pending, then rebase after a11y-audit merges; -race and 386 not run.
+- Junior held jr/bidi-zero-result (4c8331e) and jr/segment-crlf (4941bc9) (not in the table; check their diff before acting).
+- QA's full `go test` / `-race` run on both mains (TASKS L1) did not finish (stalled on a permission prompt): no results, no failures recorded.
+- Security auditor: clean, nothing open except confirming the matroska zlib fix and the regex default limit once they land.
+- No reply yet from the toolkit senior (fix/exp-stubs) or the DWG clean-room senior (feat/dwg 615dd33); check the remote for their branches.
 
 **Also in flight:** QA is running the full `go test` and `go test -race ./...` on both mains (TASKS L1). Josh's first steps are otherwise done: the security re-check of F2-F4 passed with heap and time measured (release/sec-v050-audit.md, Addendum 13).
 

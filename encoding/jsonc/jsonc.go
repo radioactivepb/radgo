@@ -37,8 +37,13 @@ var (
 	ErrDuplicateKey = errors.New("json: duplicate object member")
 )
 
-// errUnimplemented is returned by every function of the sketch.
-var errUnimplemented = errors.New("jsonc: not implemented")
+// errUnimplemented is returned by every unimplemented function that has an
+// error result. It wraps errors.ErrUnsupported.
+var errUnimplemented = fmt.Errorf("jsonc: not implemented: %w", errors.ErrUnsupported)
+
+// unimplemented is the panic value of every unimplemented function that
+// has no error result, so that none of them can give a silent wrong answer.
+const unimplemented = "jsonc: unimplemented"
 
 // LimitError reports input over one of the limits in Options. It wraps
 // ErrTooLarge, and is returned as the Err of a *SyntaxError that gives the
@@ -298,7 +303,7 @@ func (o *Options) StandardizeInPlace(b []byte) error {
 // options (a nil o means the defaults), without allocating the output. It
 // returns false for input longer than MaxSize. src and *o are not modified
 // or retained. Safe for concurrent use.
-func (o *Options) Valid(src []byte) bool { return false }
+func (o *Options) Valid(src []byte) bool { panic(unimplemented) }
 
 // Unmarshal validates and standardizes data as Standardize does, then
 // decodes it into v, which must be a non-nil pointer, with encoding/json:

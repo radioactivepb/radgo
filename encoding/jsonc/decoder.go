@@ -77,7 +77,12 @@ func (d *Decoder) Decode(v any) error {
 // read error or an earlier sticky error, makes it return true, so the next
 // Decode reports the problem instead of the loop ending silently. On a zero
 // Decoder it returns true (Decode then returns its error).
-func (d *Decoder) More() bool { return d.r == nil }
+func (d *Decoder) More() bool {
+	if d.r == nil {
+		return true
+	}
+	panic(unimplemented)
+}
 
 // InputOffset returns the byte offset, from the start of the stream, just
 // after the last value Decode returned successfully or with a

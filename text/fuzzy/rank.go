@@ -74,9 +74,11 @@ type Hit struct {
 // The result is a new slice; candidates are not retained. The only
 // errors wrap ErrInvalidOption (a bad RankOptions.Tiebreak); on error
 // the hits are nil.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (m *Matcher) Rank(candidates []string, opt *RankOptions) ([]Hit, error) {
 	_, _ = candidates, opt
-	panic("unimplemented")
+	return nil, errUnimplemented
 }
 
 // RankFunc is Rank over n candidates supplied by a function, for
@@ -84,7 +86,9 @@ func (m *Matcher) Rank(candidates []string, opt *RankOptions) ([]Hit, error) {
 // candidate is called once for each index from 0 to n-1, in order, on
 // the calling goroutine; its result is not retained. It panics if
 // candidate is nil and n > 0; n ≤ 0 returns no hits.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (m *Matcher) RankFunc(n int, candidate func(i int) string, opt *RankOptions) ([]Hit, error) {
 	_, _, _ = n, candidate, opt
-	panic("unimplemented")
+	return nil, errUnimplemented
 }

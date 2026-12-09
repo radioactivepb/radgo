@@ -215,3 +215,77 @@ func ExampleHSV() {
 	fmt.Println(c.Hex())
 	// Output: #66cc66
 }
+
+// TestHueRange checks that hues are in [0, 360): a tiny negative angle
+// used to come out as exactly 360, and -360 as negative zero.
+func TestHueRange(t *testing.T) {
+	for _, h := range []float64{-1e-20, -1e-15, -360, -720, 360, 1e300, -1e300, math.NaN(), math.Inf(-1)} {
+		if got := normHue(h); !(got >= 0 && got < 360) || math.Signbit(got) {
+			t.Errorf("normHue(%g) = %g", h, got)
+		}
+	}
+	c := RGB{1, 0, 1e-17, 1} // hue a hair below 360
+	for name, h := range map[string]float64{"HSV": c.HSV().H, "HSL": c.HSL().H, "HWB": c.HWB().H, "OKLCH": RGB{0.5, 0.5, 0.5, 1}.OKLCH().H} {
+		if !(h >= 0 && h < 360) {
+			t.Errorf("%s hue = %g", name, h)
+		}
+	}
+}
+
+// TestOKLabWhite checks the neutral axis against the CSS Color 4 values:
+// white is exactly L=1, a=b=0, greys have no chroma, and oklab(1 0 0)
+// is #ffffff rather than a hair out of gamut.
+func TestOKLabWhite(t *testing.T) {
+	w := RGB{1, 1, 1, 1}.OKLab()
+	if math.Abs(w.L-1) > 1e-12 || math.Abs(w.A) > 1e-12 || math.Abs(w.B) > 1e-12 {
+		t.Errorf("white = %+v", w)
+	}
+	for _, s := range []string{"oklab(1 0 0)", "oklch(100% 0 0)"} {
+		c := MustParse(s)
+		if !c.InGamut() || c.String() != "#ffffff" {
+			t.Errorf("%s = %v, InGamut %v", s, c, c.InGamut())
+		}
+	}
+	// Reference values from CSS Color 4 / Color.js.
+	for _, ref := range []struct {
+		c       RGB
+		l, a, b float64
+	}{
+		{RGB{1, 0, 0, 1}, 0.6279553606, 0.2248630684, 0.1258462985},
+		{RGB{0, 1, 0, 1}, 0.8664396115, -0.2338875742, 0.1794984908},
+		{RGB{0, 0, 1, 1}, 0.4520137184, -0.0324569842, -0.3115281477},
+	} {
+		o := ref.c.OKLab()
+		if math.Abs(o.L-ref.l) > 1e-6 || math.Abs(o.A-ref.a) > 1e-6 || math.Abs(o.B-ref.b) > 1e-6 {
+			t.Errorf("%v: got %+v, want %v %v %v", ref.c, o, ref.l, ref.a, ref.b)
+		}
+	}
+}
+
+// TestStringNaN checks that String always gives text Parse accepts, and
+// that Parse never returns infinite or NaN channels.
+func TestStringNaN(t *testing.T) {
+	nan := math.NaN()
+	for _, c := range []RGB{{nan, 0, 0, 1}, {0, 0, 0, nan}, {math.Inf(1), 0, 0, 1}, {1e300, 0, 0, 1}} {
+		s := c.String()
+		if _, err := Parse(s); err != nil {
+			t.Errorf("%v: String() = %q does not parse: %v", c, s, err)
+		}
+	}
+	for _, s := range []string{"oklch(0.5 1e300 20)", "lab(50 1e300 -1e300)", "lch(50 1e300 20)", "oklab(0.5 -1e300 1e300)", "lab(1e300 0 0)"} {
+		c, err := Parse(s)
+		if err != nil {
+			t.Errorf("%s: %v", s, err)
+			continue
+		}
+		for _, v := range []float64{c.R, c.G, c.B, c.Alpha} {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				t.Errorf("%s parsed to %v", s, c)
+				break
+			}
+		}
+		if _, err := Parse(c.String()); err != nil {
+			t.Errorf("%s: String() = %q does not parse: %v", s, c.String(), err)
+		}
+	}
+}

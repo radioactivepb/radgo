@@ -118,7 +118,18 @@
 //
 // # Status
 //
-// Experimental: API sketch only. Every function returns a "not
-// implemented" error (Valid reports false); nothing has been checked
-// against JSONTestSuite or the node-jsonc-parser cases yet.
+// Experimental: API sketch only. No unimplemented function gives a
+// silent answer:
+//
+//   - Panic with "jsonc: unimplemented" (no error result): Valid,
+//     Options.Valid, and Decoder.More on a Decoder made by NewDecoder (on
+//     a zero Decoder More returns true, as documented).
+//   - Return an error matching errors.ErrUnsupported: Standardize,
+//     StandardizeInPlace, Unmarshal, the matching Options methods, and
+//     Decoder.Decode on a Decoder made by NewDecoder.
+//   - Implemented: NewDecoder, Decoder.InputOffset, and the error types'
+//     methods.
+//
+// Nothing has been checked against JSONTestSuite or the
+// node-jsonc-parser cases yet.
 package jsonc

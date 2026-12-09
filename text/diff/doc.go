@@ -132,7 +132,23 @@
 //
 // # Status
 //
-// Experimental: API sketch only; nothing is implemented yet. Stage 1
+// Experimental: API sketch only; nothing is implemented yet, and no stub
+// silently does nothing:
+//
+//   - Panic with "diff: unimplemented" (no error result): Script.Group,
+//     SplitLines, SplitWords, SplitGraphemes, FilePatch.Path,
+//     FilePatch.Reverse, FilePatch.String, Patch.String and
+//     ApplyResult.Rejects.
+//   - Return an error matching errors.ErrUnsupported: Slices, Text,
+//     Unified, Parse, ParseTimestamp, Apply, Patch.WriteTo and
+//     FilePatch.WriteTo.
+//   - Return ErrUnsupported (this package's sentinel, which also matches
+//     errors.ErrUnsupported): Merge3 and Merge.
+//   - Implemented: FormatTimestamp, FuncLine, Script.Dist,
+//     Script.Unchanged, the String methods of Op, Algorithm, Unit and
+//     RegionKind, and the error types' methods.
+//
+// Stage 1
 // (v0.1) is Myers, Slices, Text, Group, Unified, Parse and Apply; stage 2
 // adds the Patience and Histogram algorithms; stage 3 three-way merge
 // (Merge3, Merge). Not supported: context, normal and ed diff formats,

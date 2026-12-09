@@ -55,8 +55,12 @@ func (e *LimitError) Error() string {
 // Unwrap returns ErrTooLarge.
 func (e *LimitError) Unwrap() error { return ErrTooLarge }
 
-// errUnimplemented is returned by the sketch's stubs.
-var errUnimplemented = errors.New("fuzzy: not implemented")
+// errUnimplemented is returned by the sketch's stubs that have an error
+// result. It wraps errors.ErrUnsupported.
+var errUnimplemented = fmt.Errorf("fuzzy: not implemented: %w", errors.ErrUnsupported)
+
+// unimplemented is the panic value of the stubs that have no error result.
+const unimplemented = "fuzzy: unimplemented"
 
 // Case says how letter case is compared.
 type Case int
@@ -237,6 +241,8 @@ type Pattern struct {
 // wrapping ErrInvalidOption for an unknown Case, Diacritics or Scheme
 // value or a Tiebreak list that breaks its rules. The pattern text itself never causes an error: every string is
 // a valid pattern, and invalid UTF-8 bytes match only the same bytes.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Compile(pattern string, opt *Options) (*Pattern, error) {
 	_ = pattern
 	_ = opt
@@ -250,7 +256,9 @@ func (p *Pattern) String() string { return p.src }
 // Extended) only spaces and dropped operators. An empty pattern matches
 // every candidate with score 0 and no positions, and Rank returns
 // candidates in input order.
-func (p *Pattern) Empty() bool { panic("unimplemented") }
+//
+// Not implemented yet: it panics with "fuzzy: unimplemented".
+func (p *Pattern) Empty() bool { panic(unimplemented) }
 
 // Refines reports whether every candidate that p matches is certain to
 // be matched by prev, so a picker can filter prev's hits instead of the
@@ -268,13 +276,17 @@ func (p *Pattern) Empty() bool { panic("unimplemented") }
 // Suffix, equal, boundary and negated terms, and OR groups, never
 // extend; they must be identical. It returns false for a nil prev and
 // may return false where refining would in fact be safe.
-func (p *Pattern) Refines(prev *Pattern) bool { panic("unimplemented") }
+//
+// Not implemented yet: it panics with "fuzzy: unimplemented".
+func (p *Pattern) Refines(prev *Pattern) bool { panic(unimplemented) }
 
 // Match reports whether candidate matches p and with what score. It
 // uses an internal pool of Matchers, so it is safe for concurrent use,
 // but in a loop over many candidates a Matcher (or Rank) is faster.
 // candidate is not retained.
-func (p *Pattern) Match(candidate string) (Result, bool) { panic("unimplemented") }
+//
+// Not implemented yet: it panics with "fuzzy: unimplemented".
+func (p *Pattern) Match(candidate string) (Result, bool) { panic(unimplemented) }
 
 // Result describes one match.
 type Result struct {

@@ -32,6 +32,8 @@ package jsonpatch
 //
 // MergePatch does not modify doc or patch, and the result shares no maps
 // or slices with either. Safe for concurrent use.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func MergePatch(doc, patch any, opt *Options) (any, error) {
 	return nil, errUnimplemented
 }
@@ -47,6 +49,8 @@ func MergePatch(doc, patch any, opt *Options) (any, error) {
 // ErrDuplicateKey) or is over MaxSize, MaxDepth or MaxNodes (Err a
 // *LimitError). opt may be nil; its UseNumber is ignored. The result does
 // not alias the inputs. Safe for concurrent use.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func MergePatchJSON(doc, patch []byte, opt *Options) ([]byte, error) {
 	return nil, errUnimplemented
 }
@@ -77,6 +81,8 @@ func MergePatchJSON(doc, patch []byte, opt *Options) ([]byte, error) {
 // *LimitError errors as MergePatch does. CreateMergePatch does not modify
 // src or dst and the result shares no maps or slices with them. Safe for
 // concurrent use.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func CreateMergePatch(src, dst any, opt *Options) (any, error) {
 	return nil, errUnimplemented
 }
@@ -89,6 +95,8 @@ func CreateMergePatch(src, dst any, opt *Options) (any, error) {
 // *SyntaxError for input that is not valid JSON, has a duplicate member
 // name or is over MaxSize, MaxDepth or MaxNodes. opt may be nil; its
 // UseNumber is ignored. Safe for concurrent use.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func CreateMergePatchJSON(src, dst []byte, opt *Options) ([]byte, error) {
 	return nil, errUnimplemented
 }

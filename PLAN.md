@@ -2844,6 +2844,175 @@ Scope: the radlib-go packages RadTrace uses (cad/cleanup, cad/drawing, cad/dxf, 
 Also checked: new tests pass on GOARCH=386; vet on the five targets.
 Open: text/textenc does not state concurrency safety for Encoding (safe) or Decoder (one goroutine) (documentation gate). font/outlinetext Options.Debug godoc says nothing about concurrency. The Debug race test is not on this branch (it fails -race until fixed); it is in the bug report.
 
+## Reviewer notes: markdown, gfx, colorspace (2026-12-08 5:55 PM CST, branch au/markdown-gfx)
+
+Audit of the three packages MentorSoft uses (it calls only gfx.Color, Rect,
+Point, Surface, StrokeStyle, Path, RGB, NewSurface and FromImage). radui-go
+(which uses image/gfx as its rasterizer) passes `go test ./...` with
+CGO_ENABLED=0 against this branch through a scratch `replace` in a throwaway
+clone; that go.mod change is not committed anywhere.
+
+**doc/markdown.**
+- Conformance: CommonMark 0.31.2 655/655 (0 skipped); GFM spec 661 passed,
+  0 failed, 11 skipped (the documented task-list and old-emphasis examples);
+  extensions 29/29; regression 26/26.
+- Fixed: `*[a](b)` repeated n times was quadratic (18 s at 80k repeats):
+  closing a link with no delimiters inside walked the whole delimiter stack.
+  Fixed: findNextNonspace rescanned each line's indentation once per open
+  container, so a depth-d indented nested list was cubic (3500 deep: 15 s,
+  now under 1 s). Regression cases: TestPathologicalEmphasisBeforeLinks and
+  TestPathologicalIndentedLists (see the merge note below).
+- Merged to main as fix/au-markdown-gfx-rb: main already had the nested-list
+  fix (6955185, TestPathologicalIndentedLists) and its own race-aware
+  TestPathological budget (1 s, 10 s under -race), so both are kept as on
+  main and the 10 s bound above is not applied. The emphasis case is
+  TestPathologicalEmphasisBeforeLinks (2 s times raceTimeScale; 66.7 s
+  before the fix, 0.44 s after).
+- Scaling measured at 20k/40k/80k for about 40 shapes (brackets, emphasis,
+  block quotes, lists, backticks, 80k reference definitions and uses, images,
+  tables, autolinks, footnotes, HTML): all linear after the two fixes.
+- HTML renderer: no finding. Attribute values, titles, language class and
+  footnote ids are escaped or percent-encoded; destinations are normalized
+  (so `java&#10;script:` and control characters cannot form a scheme).
+  Default output passes raw HTML and `javascript:` links through, as
+  CommonMark requires, with GFM's tag filter; this is documented in the
+  package comment. With Options.SafeHTML raw HTML is dropped and
+  javascript:, vbscript:, file: and non-image data: URLs become an empty
+  href/src (checked with case, entity, whitespace, reference-definition and
+  autolink variants). Apps showing untrusted text must set SafeHTML.
+
+**image/gfx.**
+- Fixed (medium): the rasterizer clamped each coordinate to +-2^30
+  independently, which changes the slope of any edge with an endpoint beyond
+  that; a wedge with its far vertex at (1e10, 5e9) lost an edge. Edges are
+  now clipped by interpolation (halved differences, finite up to MaxFloat64).
+- Fixed: NewSurface/NewSurfaceFrom accepted sizes whose byte count wraps int
+  (32768x32768 on 386 made a zero-length buffer); they now panic "surface
+  too large". Allocation for large non-wrapping sizes is still the caller's
+  to bound.
+- Fixed: DrawMask panicked for offsets near the int limits (x+m.X wrapped on
+  386, and at MaxInt on 64-bit); the box is now computed in 64 bits.
+- Fixed: strokes with very many round joins or caps (the 2^18 dash limit
+  with a 1000 px round cap took 770 MB) coarsen the circles once they total
+  over 2^23 points (165 MB). circlePoly's int(+Inf) for half-widths over 1e16
+  tolerances gave 8 points on amd64 and 512 on arm64; clamped in float.
+- Checked, no finding: NaN/Inf and huge coordinates (the existing fuzz test
+  plus 40 s FuzzDraw, clean); degenerate curves; negative or zero width (zero
+  means 1, negative draws nothing); zero-total, negative, NaN and tiny dash
+  patterns (solid, no loop); dash counts past 2^18 (solid); coverage
+  accumulation is float32, so there is no integer overflow on 386 (386 test
+  run clean); clip and layer boxes are intersected with the surface before
+  allocation; gradients with no stops, equal offsets, NaN offsets, Inf
+  radii, zero-length axes and unknown spreads.
+
+**image/colorspace.**
+- Checked against CSS Color 4: sRGB transfer thresholds (0.04045 and
+  0.0031308), XYZ and Bradford matrices, D50 white, Lab epsilon and kappa,
+  OKLab reference values for red, green, blue; 8-bit round trips for every
+  grey and a 52^3 grid of colours through all spaces and String/Parse;
+  rounding at 0 and 255 (half rounds up); NaN channels give 0 in NRGBA.
+- Fixed: normHue returned exactly 360 for tiny negative angles (HSV, HSL,
+  HWB hue of RGB{1, 0, 1e-17}) and -0 for -360.
+- Fixed: OKLab used Ottosson's rounded matrix, putting white 1e-7 out of
+  gamut, so oklab(1 0 0) printed as oklch(1 0 344.0546). Now the CSS Color 4
+  matrices; InGamut allows 1e-9. OKLab/OKLCH values move by about 1e-8.
+- Fixed: Parse("oklch(0.5 1e300 20)") and similar returned NaN channels, and
+  String printed unparseable `oklch(NaN NaN 0)`. a, b and chroma are bounded
+  at 1e6 and String falls back to Hex for non-finite colours.
+
+**Open items.**
+- Memory for legitimately huge surfaces (NewSurface(100000, 100000)) is not
+  capped; Go cannot recover from the out-of-memory.
+- The dash limit counts dashes, not their cost; a wide round-cap stroke at
+  the limit still takes about 165 MB and 0.4 s.
+- gfx Stroke culls nothing outside the clip: long dashed paths mostly off
+  surface are still tessellated.
+- Colorspace hues of achromatic colours (OKLCH of grey) are numerical noise
+  rather than "powerless"; unchanged.
+
+## Reviewer notes: sys-desktop (2026-12-09, 5:40 AM CST)
+
+Branch au/sys-desktop. Scope: sys/dbus (open items from "Reviewer notes:
+v0.3.4 security merge"), sys/portal, sys/notify, sys/tray, sys/fswatch,
+weighted by radui-go's use (window/desktop_linux.go: portal settings,
+Watch, file dialogs; Notes: fswatch.AddRecursive, notify.Send, tray.New,
+portal.OpenURI; a11y uses dbus.Conn only). Stopped early for the
+Print2CAD release; the open list below is what was not finished.
+
+Fixed, each with a test that fails before:
+- sys/dbus Client.Call held c.mu across the socket write, so a bus that
+  stopped reading stalled the reader (replies and signals for everyone).
+  The pending reply is registered from a hook once the serial is known;
+  unfollow no longer sends under c.mu (lock order). TestCallWriteDoesNotStallReader.
+- sys/dbus Call's final select dropped a reply that arrived as ctx ended
+  (random pick); Client.await takes it once the reader has. TestAwaitKeepsTakenReply.
+- sys/dbus replies to well-known names were taken from any sender. When
+  a subscription follows the name, the reply must come from its owner at
+  send time, its owner now, or the bus (portal and notify are covered).
+  Call's doc updated. TestReplySpoof/test.Followed.
+- sys/dbus descriptors sent with a good reply or a handled call but not
+  referenced by any h value stayed open until GC (40 fds per 20 messages);
+  closed after decoding. Method's doc updated. TestUnreferencedFilesClosed.
+- sys/dbus TestDecodeBudget's 2 s wall-clock limit (missed under -race
+  at load 4: 2.1 s) now counts values decoded against the budget; a
+  loosened budget still fails it.
+- sys/portal request, Version/PowerSaver, Inhibit, NetworkStatus and
+  CanReach panicked (index out of range) on a reply with no values;
+  now an error. TestEmptyReplies.
+- sys/notify Notify and GetCapabilities replies with no value panicked
+  New, Send and Capabilities. TestEmptyReplies.
+- sys/notify a Timeout under 1 ms was sent as 0 ("never expire"); now
+  rounded up (doc gives the unit). TestShortTimeout.
+- sys/notify absolute icon paths were pasted raw into "file://" URIs
+  ("%", "#", "?" changed the file); built with net/url. TestIconPathEscaped.
+- sys/tray dbusmenu GetGroupProperties with one ID repeated 130,000 times
+  (1 MB call from any session peer) took 106 s and 105 GB of allocation
+  on the handler goroutine; IDs deduplicated, item PNGs encoded once.
+  TestGroupPropertiesBounded.
+
+Behaviour an app may notice: replies to followed well-known names from
+other connections are ignored (the call waits for the real one or its
+ctx); unreferenced descriptors are closed; portal/notify return an error
+instead of panicking on empty replies (on main this is main's call1 in
+portal.go and inhibit.go, which replaced this branch's version at the
+merge); sub-millisecond notification
+timeouts expire after 1 ms.
+
+Checked, no bug found: the v0.3.4 "test-only data races" (sys/portal
+portal_test.go clean in three -race runs, sys/dbus client_test.go in
+every -race run here); portal Response/SettingChanged handlers check signatures and
+lengths; Portal.Close, Notifier.Close, Tray.Close and Watcher.Close are
+idempotent; inotify Close (the fd stays non-blocking, Fd() does not
+switch it); vet on linux/amd64, 386, arm64, darwin/arm64, windows/amd64,
+freebsd/amd64 for the five packages. radui-go window, apps/notes and a11y vet
+against the branch through a scratch go.work (CGO_ENABLED=0).
+
+Not run: fuzzing (no new decoder; FuzzRead and FuzzValue unchanged and
+the stop came first).
+
+Open, not fixed (found or suspected, no fix or test yet):
+- fswatch AddRecursive on a symlink to a directory (filepath.WalkDir does
+  not follow the root) or on a file watches nothing and returns nil;
+  Remove of a recursive root has the same blind spot. Notes' folder may
+  be a symlink.
+- fswatch inotify: after a watched directory is renamed and re-added,
+  in.path keeps the old name mapped to the same wd, so Remove(old name)
+  removes the new name's watch. Recursive Remove walks the disk, so
+  watches of subdirectories moved out of the tree stay after Remove.
+- fswatch AddRecursive that fails part way (watch limit, a subdirectory
+  removed between listing and adding) returns the error but leaves the
+  watches it added; under a recursive root, a new directory's existing
+  entries are emitted before the directory's own Create.
+- fswatch underRecursive never matches under the root "/" (or "C:\").
+- fswatch kqueue (Mac-untested): a removed watched directory's own
+  descriptor stays open until Close (sync returns early when the root is
+  gone without unwatching what it owned).
+- sys/notify freedesktop: a NotificationClosed or ActionInvoked that the
+  server sends before Send records the ID is lost and the ID mapping
+  stays (servers that close at once under do-not-disturb).
+- sys/portal Open subscribes with context.Background(): a bus that never
+  answers AddMatch hangs Open (Dial has a 2 s deadline only for Hello).
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

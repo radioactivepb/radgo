@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 var roundTrips = []struct {
@@ -289,7 +288,6 @@ func TestDecodeBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 		msg := &Message{Sig: "a" + sig, Body: m.b}
-		start := time.Now()
 		vs, err := msg.Values()
 		if c.ok != (err == nil) {
 			t.Errorf("a%s, %d bytes: err %v", sig, len(m.b), err)
@@ -297,8 +295,15 @@ func TestDecodeBudget(t *testing.T) {
 		if c.ok && len(vs[0].([]any)) != n {
 			t.Errorf("a%s: %d elements", sig, len(vs[0].([]any)))
 		}
-		if !c.ok && time.Since(start) > 2*time.Second {
-			t.Errorf("a%s: refused after %v", sig, time.Since(start))
+		// The refusal must come within the budget. Counted in values
+		// decoded, not wall-clock time, which -race on a busy host
+		// stretched past any fixed limit.
+		if !c.ok {
+			d := msg.Decoder()
+			_, err = d.value("a"+sig, 0)
+			if limit := 2*len(m.b) + 256 + 1; err == nil || d.nodes > limit {
+				t.Errorf("a%s: refused after %d values (budget %d): %v", sig, d.nodes, limit, err)
+			}
 		}
 	}
 	// A short message may nest as deep as types allow.

@@ -67,13 +67,24 @@ var ErrNumber = errors.New("plural: invalid number")
 
 // ParseOperands reads a decimal string such as "1", "-1.50", "1.2c3" or
 // "1e6" (c and e give the compact exponent and shift the digits, as in
-// CLDR samples). The sign is ignored.
+// CLDR samples). One leading sign is allowed and ignored. The integer
+// part must have a digit and the exponent must be 0 to 30 in plain
+// digits; anything else gives ErrNumber.
 func ParseOperands(s string) (Operands, error) {
 	var o Operands
-	s = strings.TrimPrefix(strings.TrimPrefix(s, "-"), "+")
+	if s != "" && (s[0] == '-' || s[0] == '+') {
+		s = s[1:]
+	}
 	if k := strings.IndexAny(s, "ce"); k >= 0 {
-		e, err := strconv.Atoi(s[k+1:])
-		if err != nil || e < 0 || e > 30 {
+		// The mantissa is checked before the shift, which would turn
+		// "e5" into "00000" and ".5e1" into "5".
+		ip, fp, _ := strings.Cut(s[:k], ".")
+		exp := s[k+1:]
+		if ip == "" || !digits(ip) || !digits(fp) || exp == "" || !digits(exp) {
+			return o, ErrNumber
+		}
+		e, err := strconv.Atoi(exp)
+		if err != nil || e > 30 {
 			return o, ErrNumber
 		}
 		o.E = e

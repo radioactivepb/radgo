@@ -170,3 +170,21 @@ func TestLocaleForms(t *testing.T) {
 		t.Errorf("Ordinal(EN) 2 = %s", got)
 	}
 }
+
+// TestParseOperandsMalformed checks that malformed numbers are
+// rejected. A missing mantissa ("e5") became 0 after the exponent shift,
+// ".5e1" was accepted while ".5" was not, and "-+1", "1e+3" passed.
+func TestParseOperandsMalformed(t *testing.T) {
+	for _, s := range []string{"e5", "c3", ".5e1", ".e1", "-+1", "+-1", "1e+3", "1e-0", "1e", "1c", "1e31", "1.e", "", "-", "1e3e3"} {
+		if o, err := ParseOperands(s); err == nil {
+			t.Errorf("ParseOperands(%q) = %+v, want ErrNumber", s, o)
+		}
+	}
+	for s, want := range map[string]Operands{
+		"1e3": {I: 1000, E: 3}, "-1.5c2": {I: 150, E: 2}, "+2": {I: 2}, "1.": {I: 1}, "1.20e1": {I: 12, V: 1, W: 0, F: 0, T: 0, E: 1},
+	} {
+		if o, err := ParseOperands(s); err != nil || o != want {
+			t.Errorf("ParseOperands(%q) = %+v, %v; want %+v", s, o, err, want)
+		}
+	}
+}

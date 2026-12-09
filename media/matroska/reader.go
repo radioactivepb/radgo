@@ -314,6 +314,9 @@ func (rd *Reader) parseTracks(p []byte) error {
 				err = fmt.Errorf("decoded CodecPrivate of all tracks larger than %d bytes: %w", maxPrivateTotal, ErrTooLarge)
 			}
 			if err != nil {
+				// Charge the inflating done before the failure too, so
+				// failing tracks cannot each redo up to the whole budget.
+				rd.cpBudget -= min(max(rd.inf.n, int64(len(t.CodecPrivate))), rd.cpBudget)
 				ti.err = fmt.Errorf("CodecPrivate: %w", err)
 			} else {
 				rd.cpBudget -= int64(len(cp))
@@ -605,8 +608,10 @@ func (rd *Reader) Tracks() []media.Track { return rd.tracks }
 // track's ContentEncodings are supported (or it has none) or there is no
 // such track. It wraps media.ErrUnsupported for bzlib or lzo1x
 // compression, encryption, scope-4 encodings, unknown compression
-// algorithms and ContentEncodingType values other than 0 and 1. It wraps
-// ErrFormat for a malformed ContentEncodings element, a repeated one,
+// algorithms, ContentEncodingType values other than 0 and 1, and more
+// than one zlib compression in one scope (nested zlib). It wraps
+// ErrTooLarge when the track's decoded CodecPrivate would take the total
+// over the 64 MiB shared by all tracks. It wraps ErrFormat for a malformed ContentEncodings element, a repeated one,
 // more than 8 ContentEncoding elements, duplicate ContentEncodingOrder
 // values, an invalid ContentEncodingScope, or a damaged CodecPrivate.
 // Damage found later in single frames is only reported by ReadPacket.

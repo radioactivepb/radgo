@@ -5,6 +5,7 @@ import (
 	"compress/zlib"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -575,5 +576,68 @@ func TestContentEncodingInterleaved(t *testing.T) {
 	frames, errs := readTrack(t, r, 1)
 	if len(errs) != 0 || len(frames) != 2 || string(frames[0]) != "C:body" || string(frames[1]) != "C:body" {
 		t.Errorf("frames %q errs %v", frames, errs)
+	}
+}
+
+// TestContentEncodingPrivateWork: a CodecPrivate that fails to decode is
+// charged for the inflating it did, so failing tracks cannot each redo
+// the whole budget (200 tracks x (64 MiB+1) took 47 s).
+func TestContentEncodingPrivateWork(t *testing.T) {
+	defer func(v int64) { maxPrivateTotal = v }(maxPrivateTotal)
+	maxPrivateTotal = 1000
+	over := deflate(t, make([]byte, 1001))
+	var tracks []testTrack
+	for i := uint64(1); i <= 5; i++ {
+		tracks = append(tracks, testTrack{num: i, codec: "S_TEXT/UTF8", private: over, encodings: compression(0, 2, 0, nil)})
+	}
+	r := openMKV(t, buildMKV(tracks, nil))
+	if r.cpBudget != 0 {
+		t.Errorf("budget %d after an over-budget track, want 0", r.cpBudget)
+	}
+	if r.inf.n > 1 {
+		t.Errorf("last track inflated %d bytes with no budget left", r.inf.n)
+	}
+	for _, tr := range r.Tracks() {
+		if err := r.TrackErr(tr.ID); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("track %d: %v", tr.ID, err)
+		}
+	}
+	// A damaged stream is charged what it inflated before failing.
+	bad := deflate(t, make([]byte, 600))
+	bad[len(bad)-1] ^= 0xff
+	r = openMKV(t, buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", private: bad, encodings: compression(0, 2, 0, nil)}}, nil))
+	if !errors.Is(r.TrackErr(1), ErrFormat) || r.cpBudget > 400 {
+		t.Errorf("damaged: %v, budget %d", r.TrackErr(1), r.cpBudget)
+	}
+}
+
+// TestContentEncodingZlibReuse: the reused zlib reader recovers after
+// each kind of failure, and errors carry one "zlib:" prefix.
+func TestContentEncodingZlibReuse(t *testing.T) {
+	good := deflate(t, []byte("ok"))
+	bad := append([]byte(nil), good...)
+	bad[len(bad)-1] ^= 0xff
+	b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: compression(0, 1, 0, nil)}},
+		[]testBlock{{1, 0, good}, {1, 1, good[:len(good)-3]}, {1, 2, good}, {1, 3, nil}, {1, 4, good}, {1, 5, bad}, {1, 6, good}})
+	frames, errs := readTrack(t, openMKV(t, b), 1)
+	if len(frames) != 4 {
+		t.Errorf("%d good frames, want 4", len(frames))
+	}
+	for _, f := range frames {
+		if string(f) != "ok" {
+			t.Errorf("frame %q", f)
+		}
+	}
+	if len(errs) != 3 {
+		t.Fatalf("errors %v", errs)
+	}
+	for i, err := range errs {
+		msg := err.Error()
+		if !errors.Is(err, ErrFormat) || strings.Count(msg, "zlib:") != 1 {
+			t.Errorf("error %q", msg)
+		}
+		if i < 2 && !strings.Contains(msg, "truncated stream") {
+			t.Errorf("error %d %q, want truncated stream", i, msg)
+		}
 	}
 }

@@ -15,9 +15,11 @@ import (
 // one block of a track that cannot be decoded, and by Reader.TrackErr.
 // Err wraps media.ErrUnsupported when the track uses a ContentEncoding
 // this package does not implement (bzlib or lzo1x compression,
-// encryption, an encoding of another encoding), ErrFormat when the
-// encoded data is damaged, and ErrTooLarge when it inflates past the
-// reader's block limit. errors.Is sees through a *TrackError to Err.
+// encryption, an encoding of another encoding, more than one zlib
+// compression for frames or for CodecPrivate), ErrFormat when the
+// encodings or the encoded data are malformed, and ErrTooLarge when a
+// block's frames inflate past 64 MiB or the decoded CodecPrivate of all
+// tracks would pass 64 MiB. errors.Is sees through a *TrackError to Err.
 //
 // A TrackError does not end the stream: the block is dropped, and the
 // next ReadPacket continues with the next block, so callers that only
@@ -216,10 +218,14 @@ func decodeContent(z *inflater, p []byte, steps []decodeStep, limit int64) ([]by
 type inflater struct {
 	br bytes.Reader
 	zr io.ReadCloser
+	n  int64 // bytes inflated by the last call
 }
 
-// inflate decompresses a zlib stream of at most limit bytes.
+// inflate decompresses a zlib stream of at most limit bytes. z.n is
+// set to the bytes inflated, also on failure, so callers can charge the
+// work done.
 func (z *inflater) inflate(p []byte, limit int64) ([]byte, error) {
+	z.n = 0
 	z.br.Reset(p)
 	var err error
 	if z.zr == nil {
@@ -228,17 +234,35 @@ func (z *inflater) inflate(p []byte, limit int64) ([]byte, error) {
 		err = z.zr.(zlib.Resetter).Reset(&z.br, nil)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("zlib: %v: %w", err, ErrFormat)
+		return nil, zlibError(err)
 	}
-	out, err := io.ReadAll(io.LimitReader(z.zr, limit+1))
-	if err != nil {
-		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			err = errors.New("truncated stream")
+	// Grow by doubling, never past limit+1, so a 64 MiB result does not
+	// allocate several times that on the way.
+	out := make([]byte, 0, min(limit+1, int64(4*len(p)+512)))
+	for {
+		if len(out) == cap(out) {
+			if int64(len(out)) > limit {
+				return nil, fmt.Errorf("zlib data inflates past %d bytes: %w", limit, ErrTooLarge)
+			}
+			out = append(make([]byte, 0, min(2*int64(cap(out)), limit+1)), out...)
 		}
-		return nil, fmt.Errorf("zlib: %v: %w", err, ErrFormat)
+		n, err := z.zr.Read(out[len(out):cap(out)])
+		out = out[:len(out)+n]
+		z.n = int64(len(out))
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return nil, zlibError(err)
+		}
 	}
-	if int64(len(out)) > limit {
-		return nil, fmt.Errorf("zlib data inflates past %d bytes: %w", limit, ErrTooLarge)
+}
+
+// zlibError wraps a zlib or flate error (which carry their own prefix)
+// with ErrFormat.
+func zlibError(err error) error {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		err = errors.New("zlib: truncated stream")
 	}
-	return out, nil
+	return fmt.Errorf("%v: %w", err, ErrFormat)
 }

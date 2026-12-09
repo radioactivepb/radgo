@@ -1871,6 +1871,12 @@ The browser is niton. Lead PM relayed Josh's direction on 2026-12-08: "We plan o
 5. **JS first-release scope:** ES2026, including explicit resource management (`using`). Stage 3 features (decorators, import defer, source phase imports) are out. Temporal and Intl (intl402) are out of the first release too, following "start simpler". Keep a clean hook so intl402 can later sit on radlib's unicode/intl packages.
 6. **DOM wrapper slot:** yes. The DOM node types in radlib `web/dom` carry a JS wrapper slot (one wrapper per node, expandos kept, no realm-side map), as the js-ast strict review recommends.
 
+7. **Vulkan loading on Linux (lead PM, 2026-12-08 9:21 PM CST; on Josh's morning list as an override option):** accept the purego-style "fake cgo" shim, on four conditions:
+   1. It lives only inside sys/ffi, behind the same interface the darwin side uses. Nothing above sys/ffi knows how symbols are loaded.
+   2. A `cgo` build variant: with CGO_ENABLED=1, real cgo replaces the shim. This is the escape hatch if a Go release breaks the runtime internals.
+   3. Pin and test against the Go versions in go.mod, with a test that fails loudly on an unsupported Go version instead of crashing at run time.
+   4. Dynamic glibc linkage is acceptable for GPU binaries, since libvulkan is dynamic anyway. Non-GPU radlib packages stay static and CGO-free, and this is documented.
+
 ### Where things live (lead PM decision, 2026-12-08 6:10 PM CST)
 
 niton has no session or PM yet. Under Josh's "wealth of tools" policy every reusable engine piece goes in the libraries; niton keeps only the browser app.

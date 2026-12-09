@@ -2,6 +2,48 @@
 
 Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it before starting; add a line when a decision is made.
 
+## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
+
+**Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.
+
+| Role | Default model |
+|---|---|
+| lead | Opus |
+| senior | Opus (Fable only for the hardest work) |
+| junior | Sonnet (Haiku for mechanical work) |
+| reviewer | Fable 5.2 medium, a standing thread (Opus for small diffs) |
+| QA | Opus |
+| security auditor | Fable |
+| release | Sonnet |
+
+The reviewer is never weaker than the author. Decisions are logged in [DECISIONS.md](DECISIONS.md).
+
+**Order of work** (Josh, handoff-2026-12-09.md section 0). A later tier does not start while an earlier tier has items that can be acted on.
+1. Get familiar: read the handoff, both PLAN.md files, API.md, DECISIONS.md and the open branches and PRs.
+2. Bugs and fixes: crashes, wrong behaviour and security first.
+3. Minor modifications: doc-gate gaps, API consistency, merging or closing finished branches.
+4. Major modifications: API breaks and restructures, then releases (radlib v0.5.0, radui v0.5.0 matched).
+5. Features.
+
+**Ready briefs, radui-go** (role, model; the lead may change a model per task).
+- Tier 1: familiarize. Each worker reads the files above first.
+- Tier 2, bugs, one `fix/` branch each, one commit per fix:
+  - a11y crash guards: AT-SPI `Properties.Set` bounds and type assertion (and the Id branch), `indexInParent` with a missing parent, darwin ObjC class lookup before the fallback, idempotent Linux `Adapter.Close`: senior, Opus.
+  - pdfcanvas `ActualText` `sub.End` (smallest larger cluster, else `run.End`): senior, Opus.
+  - Review and merge `fix/objc-copies` and `fix/v0.2.3-review`: reviewer, Fable medium.
+  - Real-Mac checks of the stuck-menu, submenu and Cmd+W fixes, and VoiceOver: Josh's Mac, QA, Opus, when he brings it back.
+- Tier 3, minor:
+  - `RADUI_A11Y` parsing parity, genalias sorted `vars`, package doc sample, document the macOS Expand/Collapse gap: junior, Sonnet.
+  - Windows `file://` URI with the leading slash before the drive letter: senior, Opus.
+  - AppImage runtime checksum pin in `build.go`: junior, Sonnet.
+  - Review and merge `ui/widget-godoc`; docs-gate audit of radui packages: junior, Sonnet, with the reviewer checking.
+- Tier 4, major:
+  - `a11y.Open(*Options)` and `widget.Run` options plus `Root.Step(ev)`, one reviewed API sketch first: senior, Opus.
+  - `Primary+` shortcut token resolved in `window`: senior, Opus.
+  - Surface (`*gfx.Surface`) image cache redesign: senior, Opus (Fable for review if hard).
+  - v0.5.0 matched with radlib: QA, Opus; release, Sonnet; after the reviewer confirms every commit since v0.3.0 was reviewed and Josh says yes.
+- Tier 5, features: GPU renderer from `sketch/gpu-renderer` (paused with the huge browser features), Windows backend verification on a real Windows machine (Josh), later widgets: senior, Opus.
+
 > **Josh's guiding line (2026-12-08, via the lead PM):** "Basically the radlib and radui should be moving towards a beautiful library set right now at light speed but also following our rules and correctness ideals."
 > In practice: maximum speed through more parallel builder-and-reviewer pairs, never by skipping steps. An API sketch is reviewed before code; then branch, independent review, merge. Correctness and a clean, consistent API come first; naming, error handling, docs and package layout stay consistent across both libraries. If reviews queue up, add reviewers or slow the builders; never thin out a review.
 

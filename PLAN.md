@@ -2039,7 +2039,7 @@ Open items:
 
 Scope: fuzz targets for parsers of untrusted input that had none:
 auth/jwt, auth/oidc, crypto/cose, doc/internal/opc, archive/extract,
-archive/zipx. Branch au/fuzz-formats (rebased on 35395dc). Cut short by
+archive/zipx. Branch au/fuzz-formats (rebased on f57c1b2). Cut short by
 the Print2CAD release: text/atom and media/internal/pktdur were not
 started. Earlier notes (jwt ba875af, oidc 39715ea claim names) were
 already fixed; not redone.

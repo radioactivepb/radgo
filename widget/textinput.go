@@ -244,7 +244,27 @@ type TextArea struct {
 	OnScroll func(offset gfx.Point)
 	// Lines is the preferred height in lines (default 6).
 	Lines int
+
+	noWrap bool
 }
+
+// SetWrap turns soft wrapping on (the default) or off. Without
+// wrapping, long lines run on to the right and a horizontal scroll bar
+// appears, as in a code or plain-text editor.
+func (a *TextArea) SetWrap(wrap bool) {
+	if a.noWrap == !wrap {
+		return
+	}
+	a.noWrap = !wrap
+	a.s.h = a.noWrap
+	if !a.noWrap {
+		a.s.off.X, a.s.target.X = 0, 0
+	}
+	a.sync(true)
+}
+
+// Wrap reports whether long lines wrap (see SetWrap).
+func (a *TextArea) Wrap() bool { return !a.noWrap }
 
 // SetMono switches to the theme's monospace font, for code.
 func (a *TextArea) SetMono(m bool) {
@@ -389,13 +409,17 @@ func (a *TextArea) Cursor() window.Cursor {
 // Overflows reports that the TextArea draws outside its rectangle (Overflower).
 func (a *TextArea) Overflows() bool { return true }
 
-// textWidth is the wrapping width: the inside less room for the bar.
+// textWidth is the wrapping width: the inside less room for the bar,
+// or Inf when wrapping is off.
 func (a *TextArea) textWidth() float64 {
+	if a.noWrap {
+		return Inf
+	}
 	return max(10, a.rect.W-2*a.pad()-barWide)
 }
 
 func (a *TextArea) textOrigin() (float64, float64) {
-	return a.pad(), a.pad() - a.s.off.Y
+	return a.pad() - a.s.off.X, a.pad() - a.s.off.Y
 }
 
 // sync lays the text out at the current width, updates the scroll range
@@ -407,10 +431,17 @@ func (a *TextArea) sync(reveal bool) {
 	l := a.ed.layout(a.textWidth())
 	a.s.view = Size{a.rect.W, a.rect.H}
 	a.s.content = Size{a.rect.W, l.Height + 2*a.pad()}
+	if a.noWrap {
+		a.s.content = Size{max(a.rect.W, l.Width+2*a.pad()+barWide), l.Height + 2*a.pad() + barWide}
+	}
 	a.s.clampNow()
 	if reveal {
 		cr := a.ed.caretRect()
-		a.s.reveal(gfx.Rect{X: 0, Y: cr.Y, W: 1, H: cr.H + 2*a.pad()})
+		x, w := 0.0, 1.0
+		if a.noWrap {
+			x, w = cr.X, cr.W+2*a.pad()+barWide
+		}
+		a.s.reveal(gfx.Rect{X: x, Y: cr.Y, W: w, H: cr.H + 2*a.pad()})
 	}
 	a.Invalidate()
 }

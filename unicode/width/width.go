@@ -190,8 +190,8 @@ func String[T Text](s T) int {
 
 // Runes returns the width of s in terminal cells measured one code point at
 // a time: the sum of [Rune] over its runes, as wcswidth counts (but
-// controls count 0, where wcswidth returns -1 for the whole string). Invalid UTF-8 bytes count 1
-// each, like U+FFFD.
+// controls count 0, where wcswidth returns -1 for the whole string).
+// Invalid UTF-8 bytes count 1 each, like U+FFFD.
 func Runes[T Text](s T) int {
 	w := 0
 	for i := 0; i < len(s); {

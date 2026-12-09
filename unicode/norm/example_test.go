@@ -7,7 +7,8 @@ import (
 )
 
 // Normalize before comparing or storing user text, so that an accented e
-// typed as one code point and as "e" plus a combining acute accent compare equal.
+// typed as one code point and as "e" plus a combining acute accent compare
+// equal.
 func Example() {
 	composed := "caf\u00e9"    // U+00E9 as one code point
 	decomposed := "cafe\u0301" // e + COMBINING ACUTE ACCENT

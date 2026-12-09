@@ -38,7 +38,9 @@
 // successive segments as subslices of the input, which alias a []byte
 // input rather than copy it. Segments are never empty and concatenated they
 // give the input exactly. Invalid UTF-8 is not an error: each invalid byte
-// is one code point of class Other, so it forms its own grapheme cluster.
+// counts as one code point of class Other. It starts its own grapheme
+// cluster, but combining marks after it still attach to it (rule GB9), so
+// "a\xff\u0301b" is the clusters "a", "\xff\u0301" and "b".
 //
 // To step backwards (for backspace), segment from a known boundary, such as
 // the start of the line, and keep the last cluster before the cursor.

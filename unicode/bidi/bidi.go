@@ -110,10 +110,12 @@ func (c Class) String() string {
 	return "Class(?)"
 }
 
-// LookupClass returns the Bidi_Class of r. Unassigned code points get the
-// default class the Unicode Character Database gives their range (for
-// example R for unassigned Hebrew-block code points, L elsewhere). It is
-// safe for concurrent use.
+// LookupClass returns the Bidi_Class of r. Unassigned code points take the
+// DerivedBidiClass.txt default for their range: R, AL, ET or BN in some
+// ranges (for example R in the Hebrew block, AL in the Arabic and Thaana
+// blocks, ET in the currency symbols block, BN for noncharacters and
+// unassigned default ignorables), L otherwise. It is safe for concurrent
+// use.
 func LookupClass(r rune) Class { return Class(classTable.Lookup(r) & 0x1F) }
 
 func search(data string, r rune) (rune, bool) {

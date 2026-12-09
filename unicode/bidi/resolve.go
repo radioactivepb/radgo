@@ -3,8 +3,9 @@ package bidi
 import "git.radon.win/radon/radlib-go/internal/utf8g"
 
 // Result holds the resolved levels of a text, one per code point, and the
-// byte offset of each code point. Create one with [Resolve]; the zero
-// value is a valid empty result (no paragraphs, Len 0). A Result is
+// byte offset of each code point. Create one with [Resolve] (Resolve("")
+// gives an empty Result); do not use a zero Result: its Len is 0 and it has
+// no paragraphs, but [Result.Offset] panics on it even for 0. A Result is
 // read-only and safe for concurrent use.
 type Result struct {
 	offsets []int // byte offset of each code point, plus len(text) at the end
@@ -106,13 +107,15 @@ func (r *Result) Paragraphs() []Paragraph { return r.paras }
 func (r *Result) Len() int { return len(r.initial) }
 
 // Offset returns the byte offset of code point i, for 0 <= i <= Len();
-// Offset(Len()) is the length of the text. It panics for other i.
+// Offset(Len()) is the length of the text. It panics for other i, and on a
+// zero Result (one not made by [Resolve]).
 func (r *Result) Offset(i int) int { return r.offsets[i] }
 
 // Level returns the resolved embedding level of code point i, for
 // 0 <= i < Len(), before the line-based adjustments of rule L1. It panics
 // for other i. Characters removed by rule X9 (embedding controls and [BN])
-// report the level of the character before them. For display use
+// report the level of the character before them, or the paragraph level
+// when they start the paragraph. For display use
 // [Result.VisualRuns] or [Result.LineLevels] instead, which apply L1.
 func (r *Result) Level(i int) uint8 { return r.levels[i] }
 

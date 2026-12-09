@@ -17,31 +17,53 @@ func TestTaskSourceString(t *testing.T) {
 	if got := SourceDOMManipulation.String(); got != "DOM manipulation" {
 		t.Errorf("String = %q", got)
 	}
-	if len(DefaultOrder) != int(numSources)-1 {
-		t.Errorf("DefaultOrder has %d sources, want %d", len(DefaultOrder), numSources-1)
+	if got := TaskSource(0).String(); got != "microtask" {
+		t.Errorf("zero String = %q", got)
 	}
 }
 
+func TestDefaultsAreCopies(t *testing.T) {
+	h := DefaultHigh()
+	h[0] = SourceIdle
+	if DefaultHigh()[0] != SourceUserInteraction {
+		t.Error("DefaultHigh returned shared state")
+	}
+}
+
+func pick(p *PriorityPolicy, qs ...QueueState) TaskSource { return qs[p.Pick(qs)].Source }
+
 func TestPriorityPolicy(t *testing.T) {
 	var p PriorityPolicy
-	qs := []QueueState{
-		{Source: SourceNetworking, Runnable: 1},
-		{Source: SourceTimer, Runnable: 1},
-		{Source: SourceIdle, Runnable: 1, Wait: time.Second},
+	ms := time.Millisecond
+	// setTimeout(0) is not stuck behind a burst of network tasks.
+	if got := pick(&p, QueueState{Source: SourceNetworking, Runnable: 100, Wait: 1 * ms},
+		QueueState{Source: SourceTimer, Runnable: 1, Wait: 2 * ms}); got != SourceTimer {
+		t.Errorf("oldest-first: picked %v, want timer", got)
 	}
-	if got := qs[p.Pick(qs)].Source; got != SourceNetworking {
-		t.Errorf("picked %v, want networking", got)
+	// High beats normal unless the normal queue is starved.
+	in := QueueState{Source: SourceUserInteraction, Runnable: 1}
+	net := QueueState{Source: SourceNetworking, Runnable: 1, Wait: 50 * ms}
+	if got := pick(&p, in, net); got != SourceUserInteraction {
+		t.Errorf("picked %v, want user interaction", got)
 	}
-	qs[1].Wait = 200 * time.Millisecond
-	if got := qs[p.Pick(qs)].Source; got != SourceTimer {
-		t.Errorf("starved queue: picked %v, want timer", got)
+	net.Wait = 200 * ms
+	if got := pick(&p, in, net); got != SourceNetworking {
+		t.Errorf("starved: picked %v, want networking", got)
 	}
-	p.MaxWait = -1
-	if got := qs[p.Pick(qs)].Source; got != SourceNetworking {
-		t.Errorf("guard off: picked %v, want networking", got)
+	p.NoStarvationGuard = true
+	if got := pick(&p, in, net); got != SourceUserInteraction {
+		t.Errorf("guard off: picked %v, want user interaction", got)
 	}
-	qs = append(qs, QueueState{Source: SourceUserInteraction, Runnable: 1})
-	if got := qs[p.Pick(qs)].Source; got != SourceUserInteraction {
+	// Idle only when nothing else; never via the guard.
+	idle := QueueState{Source: SourceIdle, Runnable: 1, Wait: time.Hour}
+	if got := pick(&PriorityPolicy{}, idle, QueueState{Source: SourceTimer, Runnable: 1}); got != SourceTimer {
+		t.Errorf("picked %v, want timer over idle", got)
+	}
+	if got := pick(&PriorityPolicy{}, idle); got != SourceIdle {
+		t.Errorf("picked %v, want idle", got)
+	}
+	// Rendering ranks after input.
+	if got := pick(&PriorityPolicy{}, QueueState{Source: SourceRendering, Runnable: 1}, in); got != SourceUserInteraction {
 		t.Errorf("picked %v, want user interaction", got)
 	}
 }
@@ -58,6 +80,9 @@ func TestVirtualClockOrder(t *testing.T) {
 	if !stop() || stop() {
 		t.Error("stop should succeed once")
 	}
+	if c.Pending() != 2 {
+		t.Errorf("Pending = %d after stop, want 2", c.Pending())
+	}
 	c.Advance(20 * time.Millisecond)
 	if len(got) != 3 || got[0] != 1 || got[1] != 2 || got[2] != 3 {
 		t.Errorf("order = %v, want [1 2 3]", got)
@@ -68,6 +93,21 @@ func TestVirtualClockOrder(t *testing.T) {
 	if _, ok := c.Next(); ok {
 		t.Error("Next reports a pending callback")
 	}
+}
+
+func TestVirtualClockConcurrent(t *testing.T) {
+	c := NewVirtualClock(time.Unix(0, 0))
+	done := make(chan struct{})
+	go func() {
+		for i := 0; i < 100; i++ {
+			c.AfterFunc(time.Duration(i)*time.Microsecond, func() {})()
+		}
+		close(done)
+	}()
+	for i := 0; i < 100; i++ {
+		c.Advance(time.Microsecond)
+	}
+	<-done
 }
 
 func TestOwnerCheck(t *testing.T) {
@@ -81,4 +121,29 @@ func TestOwnerCheck(t *testing.T) {
 	if v := <-done; v == nil {
 		t.Error("no panic from another goroutine")
 	}
+}
+
+func TestParseGoroutineID(t *testing.T) {
+	for _, bad := range []string{"", "goroutine", "goroutine x [running]", "goroutine 0 [running]", "thread 5 [running]", "goroutine  [running]"} {
+		if _, ok := parseGoroutineID([]byte(bad)); ok {
+			t.Errorf("parsed %q", bad)
+		}
+	}
+	if id, ok := parseGoroutineID([]byte("goroutine 42 [running]:\n")); !ok || id != 42 {
+		t.Errorf("got %d, %v", id, ok)
+	}
+}
+
+func TestTurnFlag(t *testing.T) {
+	var f turnFlag
+	f.enter("Step")
+	defer func() {
+		if recover() == nil {
+			t.Error("re-entry did not panic")
+		}
+		f.leave()
+		f.enter("Run") // usable again after leave
+		f.leave()
+	}()
+	f.enter("Step")
 }

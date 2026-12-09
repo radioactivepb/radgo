@@ -1,356 +1,389 @@
-# web/eventloop design (API sketch, 2026-12-08 9:30 PM CST)
+# web/eventloop design (API sketch, revision 2, 2026-12-09 1:30 AM CST)
 
-Status: sketch for review. The `.go` files hold the documented types and
-signatures. `TaskSource`, `PriorityPolicy`, `VirtualClock` and the owner
-check are implemented and tested; every other body panics with "sketch".
-Nothing may import the package until the sketch is approved.
+Status: sketch, revised after independent review of d2c431c and aligned
+with sketch/web-dom (13b76de) and sketch/js-engine (2328c6c). The `.go`
+files hold the documented API. `TaskSource`, `PriorityPolicy`,
+`VirtualClock` and the owner checks are implemented and tested; every
+other body panics with "sketch". Nothing may import the package until
+the sketch is approved.
 
 Sources: WHATWG HTML (living standard, December 2026): 8.1.7 Event loops
 (8.1.7.1 Definitions, 8.1.7.2 Queuing tasks, 8.1.7.3 Processing model,
-8.1.7.4 Generic task sources), the JavaScript host hooks section, 8.6
-Timers, 8.7 Microtask queuing, Animation frames, the document lifecycle
-sections ("unload a document", "update the visibility state"), and
-13.2.7 The end. Also requestIdleCallback, Long Tasks, Resize Observer,
-Intersection Observer. Section numbers drift; names are authoritative.
+8.1.7.4 Generic task sources), the JavaScript host hooks, 8.6 Timers,
+8.7 Microtask queuing, Animation frames, "unload a document", "update
+the visibility state", 13.2.7 The end. Also requestIdleCallback, Long
+Tasks, Resize Observer, Intersection Observer, Paint Timing. Section
+numbers drift; names are authoritative. The spec site was not reachable
+from the sandbox for this revision, so the rendering step order (section
+8) follows the review and must be rechecked against the spec text when
+implementing.
 
 ## 1. Purpose
 
-The event loop is the single scheduler of a niton renderer: it decides
-when parser input, network callbacks, input events, timers, microtasks
-and rendering run. Stage 1 has no JavaScript, but the loop must already
-have the shape the engine needs, so DOM, layout and fetch code is written
-against it from the start and JS slots in without changing callers.
+The event loop is the single scheduler of a niton renderer. It decides
+when parser input, network callbacks, input, timers, microtasks and
+rendering run, and runs them on one goroutine so the DOM needs no locks.
+Stage 1 has no JavaScript, but the loop already has the shape the engine
+needs, so DOM, layout and fetch code is written against it now.
+
+Not a general Go scheduler or worker pool (one task at a time by
+design). Not here: fetching, parsing, DOM event dispatch, session
+history, bindings. Those call into it.
 
 ## 2. Placement
 
-- Package `web/eventloop` in radlib-go, as "Where things live" decides
-  (the event loop belongs to the library). Name: the spec's term; no
-  stutter (`eventloop.Loop`, `eventloop.Global`).
-- Imports: the standard library only. No radui-go, no `web/dom`, no
-  `script/js`, no `image/gfx/displaylist` (all unapproved or unwritten).
-  Each is reached through a small interface at the seam (section 10).
-- Not here: session history and navigation, the HTML parser, fetch,
-  event dispatch (web/dom), bindings. They call into this package.
+- `web/eventloop` in radlib-go, as "Where things live" decides. Package
+  name is the spec's term; no stutter (`eventloop.Loop`, `Global`).
+- Imports the standard library only. It does not import radui-go,
+  web/dom, script/js or image/gfx/displaylist. web/dom and script/js do
+  not import it either. niton's binding glue joins them (section 10).
 
-## 3. Ownership model
+## 3. Ownership, posting and back-pressure
 
-- One goroutine owns each `Loop`. It is the goroutine that calls `Run`,
-  or, in tests, the one calling `Step`, `RunUntilIdle` and `Advance`.
-  Ownership binds on the first such call.
-- Every task, microtask, timer callback, animation frame callback and
-  rendering hook runs on the owner. Documents, the DOM, style and layout
-  data are touched only there, so none of them need locks.
-- Safe from any goroutine: `Loop.Post`, `Global.Post`, `Loop.Frame`,
-  `Loop.Close`, the `done` func from `Loading.DelayLoad`, and the
-  accessors `Kind`, `Clock`, `Global.Document`, `Global.Loop`,
-  `Global.TimeOrigin`, `Global.Context`. Everything else is owner-only,
-  and its doc comment says so.
-- Misuse check: owner-only methods compare the caller's goroutine ID
-  (parsed from `runtime.Stack`) with the owner. The check is on in
-  `-race` builds (the `race` build tag) and with `Options.CheckOwner`.
-  A mismatch panics with an error wrapping `ErrWrongGoroutine`; it is a
-  programmer error, as API.md allows. The cost (one stack read) keeps it
-  out of release builds.
-- Post never runs the function itself and never blocks. The queue is
-  bounded (`MaxPending`); over it, Post returns `ErrQueueFull`.
-  Back-pressure for streams is "one task in flight": the body reader
-  posts the next chunk from the task that parsed the previous one.
-- One window loop per similar-origin window agent, so same-origin
-  iframes share a loop. Cross-origin frames get their own loop once there
-  is a process model (open question 3).
+- One goroutine owns a `Loop` at a time: the one in `Run`, or the test
+  driving `Step`, `RunUntilIdle`, `Advance`. Ownership moves only between
+  turns; `Run` may be called again from another goroutine after the
+  previous `Run` returned (the caller supplies the happens-before edge).
+- All tasks, microtasks, callbacks and rendering hooks run on the owner.
+- Safe from any goroutine: `Loop.Post`, `Loop.Frame`, `Loop.Wake`,
+  `Loop.Close`, `Global.Post`, `Global.PostWait`, the `DelayLoad` done
+  func, `Lifecycle.LoadContext`, and the getters `Kind`, `Clock`,
+  `Global.Document`, `Parent`, `Loop`, `TimeOrigin`, `Context`.
+- Checks: an always-on atomic turn flag panics if a driver method is
+  called during a turn (re-entry or a second driver). The goroutine-ID
+  check (stack header parse) runs on every owner-only call in `-race`
+  builds and with `Options.CheckOwner`; a header that does not parse
+  panics, so the check cannot silently turn off. Both panic with an
+  error wrapping `ErrWrongGoroutine`, and task recovery re-panics them.
+- `Loop.Post(src, fn)` is for tasks with no document. Document tasks go
+  through `Global.Post`. Post never blocks.
+- Budgets count only external posts: `MaxPending` (65,536) across the
+  loop, `MaxPendingPerGlobal` (4,096) per document, and a separate
+  `InputReserve` (1,024) for user interaction so input still gets in
+  under a flood. Over a budget, Post returns `ErrQueueFull` (wraps
+  `ErrTooLarge`).
+- Loop-internal queueing is never counted or refused: due timers,
+  `PostAfter` tasks, lifecycle tasks (DOMContentLoaded, load), the
+  rendering task, `DelayLoad` done (an atomic decrement plus `Wake`).
+- Producers wait with `Global.PostWait(ctx, src, fn)`, which blocks
+  until there is room or ctx ends (it panics on the owner, where it would
+  deadlock). The alternative reader pattern: keep one chunk task in
+  flight and fetch the next chunk when that task runs.
 
 ## 4. API overview
 
 | Group | API |
 |---|---|
-| Loop | `New(*Options)`, `Run(ctx)`, `Close`, `Kind`, `Clock`, `CurrentSource` |
-| Tasks | `Post(src, doc, fn)`, `PostAfter(d, src, doc, fn)`, `Global.Post` |
-| Policy | `Policy`, `QueueState`, `PriorityPolicy`, `DefaultOrder`, `DefaultMaxWait` |
+| Loop | `New(kind, *Options)`, `Run(ctx)`, `Close`, `Wake`, `Kind`, `Clock`, `CurrentSource` |
+| Tasks | `Loop.Post`, `Loop.PostAfter`, `Global.Post`, `Global.PostWait`, `Global.PostAfter` |
+| Policy | `Policy`, `QueueState`, `PriorityPolicy`, `DefaultHigh`, `DefaultLow`, `DefaultMaxWait` |
 | Microtasks | `QueueMicrotask`, `MicrotaskCheckpoint`, `ScriptHost` |
-| Globals | `NewGlobal(doc)`, `Global.Close`, `Context`, `TimeOrigin` |
-| Timers | `SetTimeout`, `SetInterval`, `ClearTimer`, `TimerID` |
+| Globals | `NewGlobal(doc, parent)`, `SetFullyActive`, `FullyActive`, `Close`, `Context`, `TimeOrigin` |
+| Timers | `SetTimeout(delay, fn)`, `SetInterval`, `ClearTimer`, `SetTimerAlignment`, `TimerID` |
 | Frames | `RequestAnimationFrame`, `CancelAnimationFrame`, `FrameCallbackID` |
-| Idle | `RequestIdleCallback`, `CancelIdleCallback`, `IdleDeadline` |
+| Idle | `RequestIdleCallback(timeout, fn)`, `CancelIdleCallback`, `IdleDeadline` |
 | Rendering | `Frame`, `FrameSource`, `Loop.Frame`, `SetNeedsRendering`, `RenderStep`, `RenderSteps`, `StyleUpdater`, `LayoutUpdater`, `Painter`, `Rendering`, `UpdateStyleAndLayout` |
-| Documents | `Document`, `Readiness`, `LifecycleEvent`, `Loading` (`DelayLoad`, `ParserFinished`, `Abort`, `SetHidden`, `Unload`) |
+| Lifecycle | `Document`, `ReadyState`, `LifecycleEvent`, `Lifecycle` (`LoadContext`, `DelayLoad`, `ParserFinished`, `Abort`, `SetHidden`, `Unload`) |
 | Testing | `Step`, `RunUntilIdle`, `Advance`, `Clock`, `SystemClock`, `VirtualClock` |
-| Errors | `ErrClosed`, `ErrBadSource`, `ErrQueueFull`, `ErrTooManyCallbacks`, `ErrMicrotaskBudget`, `ErrNotVirtual`, `ErrGlobalClosed`, `ErrUnsupported`, `ErrWrongGoroutine`, `*PanicError`, `LongTask` |
+| Errors | `ErrClosed`, `ErrBadSource`, `ErrBadFrame`, `ErrTooLarge` (wrapped by `ErrQueueFull`, `ErrTooManyCallbacks`, `ErrMicrotaskBudget`, `ErrStepLimit`), `ErrScriptTimeout`, `ErrNotVirtual`, `ErrGlobalClosed`, `ErrUnsupported`, `ErrWrongGoroutine`, `*PanicError`, `LongTask` |
 
-Zero values fail closed. A zero `Loop`, and a loop made with a zero
-`Kind`, is closed: `Run`, `Step` and `Post` return `ErrClosed`, nothing
-runs. A zero `Global` returns `ErrGlobalClosed`. A zero `TaskSource`,
-`LifecycleEvent` or `Frame` is rejected. Zero `Options` fields mean the
-documented defaults; a zero `PriorityPolicy` is the default policy; a
-zero `VirtualClock` works from the zero time. The zero `Readiness` is
-"loading", which is a new document's readiness, not a failure.
+Zero values fail closed: a zero `Loop`, or one made with a zero `Kind`,
+is closed and runs nothing; a zero `Global` returns `ErrGlobalClosed`; a
+zero `TaskSource`, `LifecycleEvent` or `Frame` is rejected. A nil
+`*Options`, zero fields and a zero `PriorityPolicy` mean the defaults.
+The zero `ReadyState` is "loading", a new document's real state.
 
-## 5. Task sources and the selection policy
+`Global.Context` stores a context, against API.md's rule; it is the
+document's lifetime, which callers cannot know, so the exception is
+documented on the method.
 
-- One FIFO queue per `TaskSource`: user interaction, rendering,
-  navigation and traversal (the old history traversal source merged into
-  it), networking, DOM manipulation, posted message, media element,
-  WebSocket, remote event, file reading, JavaScript engine, timer, idle.
-  Tasks from one source run in queue order, as 8.1.7.1 requires.
-- A task carries its document (`Post`'s `doc`). A task is runnable when
-  it has no document or its document is fully active. Non-runnable tasks
-  stay in place; later runnable tasks of the same queue may run first, as
-  the spec's "first runnable task" allows. `Global.Close` discards a
-  document's tasks ("remove all tasks").
-- Each iteration (8.1.7.3): move due timers into the timer queue, build
-  a `QueueState` per queue with runnable tasks, ask the `Policy`, run the
-  first runnable task of the chosen queue, then perform a microtask
-  checkpoint, then report a long task if any.
-- Default `PriorityPolicy`: strict priority in `DefaultOrder` (user
-  interaction, rendering, navigation, networking, DOM manipulation,
-  posted message, media, WebSocket, remote event, file reading, JS
-  engine, timer, idle). Starvation guard: a non-idle queue whose oldest
-  runnable task waited over `MaxWait` (100 ms) runs first, longest wait
-  first. Idle runs only when nothing else is runnable.
-- The policy is the `Policy` interface (`Pick([]QueueState) int`), so
-  niton can try Chrome-like schedulers (input bursts, frame-deadline
-  aware) without changing the loop.
+## 5. Task queues, held tasks and the policy
 
-## 6. Microtasks and JavaScript hooks
+- One logical FIFO per `TaskSource` (16 sources: user interaction,
+  rendering, navigation and traversal, networking, DOM manipulation,
+  posted message, media element, WebSocket, remote event, file reading,
+  JavaScript engine, timer, performance timeline, font loading, canvas
+  blob serialization, idle). Tasks of one source run in queue order.
+- Storage: each source queue is a set of sub-queues, one per Global plus
+  one for document-less tasks. Every task gets a loop-wide sequence
+  number. A per-source min-heap holds the head sequence of each
+  sub-queue whose Global is fully active. Picking the next task is
+  O(log n); held tasks are never scanned. Sub-queues are keyed by the
+  concrete `*Global`, never by an interface value.
+- `Global.SetFullyActive(false)` (pushed by navigation; the loop never
+  polls the document) removes the Global's sub-queues from the heaps;
+  `true` puts them back, so held tasks run in their original order.
+- `Global.Close` drops the sub-queues; a task already picked is checked
+  again at dequeue and skipped if its Global closed.
+- Each turn (8.1.7.3): poll the ScriptHost if woken; queue due timers;
+  build a `QueueState` per source with runnable tasks; ask the `Policy`;
+  run that source's first runnable task; microtask checkpoint; long-task
+  report.
+- `PriorityPolicy` (zero value = default): High (user interaction, then
+  rendering), Low (idle), everything else normal. Normal queues run
+  oldest task first across sources, so `setTimeout(0)` is not stuck
+  behind a network burst. A normal queue waiting over `MaxWait` (100 ms)
+  beats High (starvation guard; `NoStarvationGuard` turns it off). Low
+  runs only when nothing else can.
+- Background throttling is per Global: `SetTimerAlignment(d)` rounds
+  timer deadlines of a hidden document up to multiples of d.
 
-- One microtask queue per loop. `QueueMicrotask(fn)` appends. Without
-  JS, microtasks are Go funcs: MutationObserver delivery, `queueMicrotask`
-  glue, slot-change and custom-element reactions later.
-- `MicrotaskCheckpoint` follows "perform a microtask checkpoint": a
-  re-entrancy flag; drain FIFO (microtasks queued meanwhile run in the
-  same checkpoint); notify about rejected promises; ClearKeptObjects;
-  clear the flag. IndexedDB transaction cleanup is out of scope.
-- It runs after every task, after each rendering step that runs
-  callbacks, and when the JS stack empties ("clean up after running
-  script"; the bindings call it).
-- Engine to host (no interface needed; glue in the bindings package):
-  HostEnqueuePromiseJob is `QueueMicrotask(func(){ run job })`,
-  HostEnqueueFinalizationRegistryCleanupJob is
-  `Post(SourceJSEngine, ...)`, HostEnqueueTimeoutJob is `PostAfter`.
-  This matches script/js/DESIGN.md: the embedder drains the agent's jobs
-  from its own loop. With jobs funnelled into our queue, `agent.RunJobs`
-  is not needed; if the engine keeps its own job queue, the glue runs
-  `agent.RunJobs` as one microtask (open question 1).
-- Host to engine: `ScriptHost` with `NotifyRejectedPromises`,
-  `ClearKeptObjects` (both at checkpoint end) and `Interrupt` (from
-  cancellation and `Close`, any goroutine; maps to `agent.Interrupt`).
-- Budget: `MaxMicrotasks` per checkpoint (default 1<<20). Over it the
-  loop reports `ErrMicrotaskBudget` and returns to tasks; the rest run
-  at the next checkpoint. This bounds a Go microtask that re-queues
-  itself. JS loops are bounded by the engine's step budget.
-- Incumbent and entry realms: HostMakeJobCallback and
-  HostCallJobCallback carry them inside the glue's closure; the loop
-  stores nothing per realm.
+## 6. Microtasks and the JavaScript engine
+
+Decision (resolving review finding 6 against the js-engine sketch): there
+is exactly one microtask FIFO per loop. Without an engine the loop keeps
+it. With an engine it is the script/js `Agent`'s job queue, as the
+engine's DESIGN section 5 defines, and the loop drives it. The engine
+has no HostEnqueuePromiseJob hook for the host to implement; promise
+jobs go straight onto its queue. `ScriptHost` uses the engine's names:
+
+| ScriptHost | script/js | Used for |
+|---|---|---|
+| `EnqueueMicrotask(fn)` | `Agent.EnqueueMicrotask(realm, fn)` | every `Loop.QueueMicrotask` while an engine is set |
+| `RunJobs()` | `Agent.RunJobs()` (calls `Poll` first) | step 1 of the checkpoint |
+| `Poll()` | `Agent.Poll()` | after `Loop.Wake` (wired to `AgentOptions.Wake`) |
+| `ClearKeptObjects()` | `Agent.ClearKeptObjects()` | last checkpoint step |
+| `Interrupt()` | `Agent.Interrupt()` (sticky, any goroutine) | watchdog, cancellation, Close |
+| `ClearInterrupt()` | `Agent.ClearInterrupt()` | before the next task after an interrupt |
+| `NotifyRejectedPromises()` | glue over `HostHooks.PromiseRejectionTracker` | HTML step after RunJobs |
+
+Ordering with Go microtasks: web/dom's `Agent.QueueMicrotask` hook is
+set to `Loop.QueueMicrotask`, which forwards to `EnqueueMicrotask`. So a
+MutationObserver notification and promise reactions sit in one FIFO in
+the order they were queued, as HTML requires (queueMicrotask and promise
+jobs keep their relative order too).
+
+The checkpoint ("perform a microtask checkpoint"):
+
+1. If the performing flag is set, return; set it.
+2. Without an engine: run Go microtasks FIFO, up to `MaxMicrotasks`
+   (over it: `ErrMicrotaskBudget`, rest left queued). With an engine:
+   arm a watchdog (`ScriptTimeout`, 10 s, on the loop's clock) that calls
+   `Interrupt`, then `RunJobs`. A termination error goes to `OnError`
+   (never stops the loop); remaining jobs stay queued and run in the next
+   checkpoint after `ClearInterrupt`.
+3. `NotifyRejectedPromises`. (IndexedDB cleanup: out of scope.)
+4. `ClearKeptObjects`.
+5. Clear the flag.
+
+The same watchdog covers each task that runs script. "Can run script" is
+checked by promise jobs themselves, in the glue's `HostHooks.RunJob`
+(skip when the Global is not fully active or scripting is off; prepare
+and clean up to run script around the job). `HostHooks.EnqueueCleanupJob`
+glue uses `Global.PostAfter(0, SourceJSEngine, run)`, which is internal
+and never refused. "Clean up after running script" calls
+`MicrotaskCheckpoint` when the JS stack empties; inside `RunJobs` the
+performing flag makes that a no-op.
 
 ## 7. Timers
 
-Go form of 8.6 Timers, per `Global` ("map of active timers"):
+Per Global, the "map of active timers" (8.6):
 
-- `SetTimeout(fn, delay)` and `SetInterval(fn, delay)` return a
-  positive `TimerID`. IDs increase from 1 per global and skip IDs still
-  in use when they wrap. `ClearTimer` serves both clear functions.
-- Negative delay is 0. Nesting: every timer task carries a nesting
-  level. Let L be the current task's level if it is a timer task, else
-  0. If L is above 5 and the delay is under 4 ms, the delay becomes
-  4 ms. The new timer's level is L+1. Intervals re-run the initialization steps with the same ID, so
-  the clamp applies to them too.
-- Ordering: "run steps after a timeout" orders by (deadline, start
-  sequence), so equal deadlines run in call order, and a shorter timer
-  set later but due earlier runs first. A min-heap on that pair feeds the
-  timer queue when the clock passes the deadline.
-- When the queued timer task runs, it checks the ID is still in the
-  map; a timer cleared after it fired but before its task ran does not
-  call `fn`. A callback that clears its own interval stops it.
-- Timer tasks for documents that are not fully active are held like any
-  task. Throttling hidden documents (Chrome's 1 s budget) is allowed by
-  the spec and left to a later `Policy` or option.
-- Clock: `Clock` (`Now`, `AfterFunc`). `SystemClock` is real time.
-  `VirtualClock` moves only on `Advance`; its callbacks fire in deadline
-  then registration order on the calling goroutine.
-- `PostAfter` is the general "run steps after a timeout" for other
-  specs (HostEnqueueTimeoutJob, `<meta refresh>` later).
-- Millisecond conversion and WebIDL `long` wrapping are the bindings'
-  job; this API takes `time.Duration`.
+- `SetTimeout(delay, fn)`, `SetInterval(delay, fn)` (duration first,
+  like `time.AfterFunc` and `PostAfter`) return a positive `TimerID`.
+  IDs count from 1 and skip IDs in use on wrap; `ClearTimer` serves both
+  clear functions.
+- Negative delay is 0. Nesting: let L be the current task's timer
+  nesting level (0 if it is not a timer task; microtasks reset the
+  current task, so they count as 0). If L > 5 and delay < 4 ms, delay =
+  4 ms. The new timer's level is L+1. Intervals reapply the rule.
+- "Run steps after a timeout" orders by (deadline, start sequence), so
+  equal deadlines run in call order. A min-heap feeds due timers to the
+  timer queue as internal tasks.
+- The queued timer task checks the map: a timer cleared after it fired
+  but before its task ran does not call fn.
+- Idle callbacks whose timeout passes are queued on `SourceTimer`.
+- WebIDL `long` conversion of milliseconds is the bindings' job.
 
 ## 8. Update the rendering
 
-Current HTML queues "update the rendering" as a task on the rendering
-task source when a navigable has a rendering opportunity. Here:
+Rendering is a task on the rendering task source, queued by
+`Loop.Frame` when the loop wants a frame (frames coalesce; newest wins).
+The loop calls `FrameSource.SetNeedsFrames(true)` only while animation
+frame callbacks are pending, a Global was marked with
+`SetNeedsRendering`, or a document `NeedsStyleUpdate`.
 
-1. The `FrameSource` (radui's window vsync in the browser; a test or
-   headless timer elsewhere) delivers `Frame{Seq, Time, Interval}` with
-   `Loop.Frame`, from any goroutine. The loop calls
-   `SetNeedsFrames(true)` only while it has pending animation frame
-   callbacks or a document marked by `SetNeedsRendering`, so an idle page
-   costs no wakeups.
-2. `Frame` queues one rendering task; newer frames replace a queued one
-   (coalescing). The policy ranks it right after user input.
-3. The rendering task: take the loop's fully active documents in tree
-   order (container before content); drop hidden ones and ones with no
-   pending work ("unnecessary rendering"; also render-blocked ones
-   later). For each remaining document, in order:
-   - `RenderSteps.RunStep`: reveal, autofocus, resize, scroll, media
-     queries, animations, fullscreen (each followed by a microtask
-     checkpoint);
-   - run the animation frame callbacks: snapshot the IDs, call each one
-     still in the map with `Frame.Time - TimeOrigin`, checkpoint after
-     each, so callbacks added meanwhile wait one frame and cancelled ones
-     are skipped;
-   - `StyleUpdater.UpdateStyle` (web/css/cascade over web/dom), then
-     `LayoutUpdater.UpdateLayout` (web/layout); then
-     `StepResizeObservers`, repeating style, layout and the step while it
-     reports more (depth rule is the DOM side's job);
-   - `StepPaintTiming`, `StepIntersectionObservers`;
-   - `Painter.Paint(doc, frame)`: record changed pictures and layers as
-     an `image/gfx/displaylist` Transaction and commit it. The
-     compositor applies it to its Scene and presents on the next vsync.
-     The transaction's epoch is the display list's; `Frame.Seq` travels
-     with it so the renderer can match frames.
-4. Errors from hooks go to `OnError`; a style error skips layout and
-   paint of that document for that frame only.
+Docs: the loop's fully active, visible Globals with a document, in tree
+order (`NewGlobal`'s parent, parents first), minus those with no work.
+Every step runs for all docs before the next step starts (step-major),
+with a microtask checkpoint after each step that runs callbacks.
+`CurrentSource` reports `SourceRendering` throughout.
 
-`UpdateStyleAndLayout(doc)` is the forced, synchronous path for
-`getComputedStyle`, layout reads and hit testing.
+1. `StepReveal`, `StepAutofocus`, `StepResize`, `StepScroll`,
+   `StepMediaQueries`, `StepAnimations`, `StepFullscreen`,
+   `StepContextLost` via `RenderSteps.RunStep`.
+2. Animation frame callbacks, per doc: snapshot the IDs, call each
+   still in the map with `Frame.Time - TimeOrigin`.
+3. Style (`StyleUpdater.UpdateStyle`; glue calls web/dom's
+   `Document.UpdateStyle(cascade, UpdateStyleOptions{Hints, Changed})`),
+   then layout (`LayoutUpdater.UpdateLayout`, web/layout; `Changed` tells
+   it what to relayout).
+4. `StepResizeObservers`; while any doc reports more, repeat 3 and 4.
+5. `StepFocusFixup`, `StepViewTransitionOps`,
+   `StepIntersectionObservers`, `StepPaintTiming`.
+6. One `Painter.Paint(docs, frame)` for all docs: one display-list
+   Transaction per frame, so no frame is half-updated. `Frame.Seq`
+   travels with it beside the display list's own epoch.
+7. `StepTopLayerRemovals`.
 
-The idle period (requestIdleCallback): when no queue is runnable and the
-next frame (from `Frame.Interval`) and next timer are at least a few
-milliseconds away, the loop starts an idle period of up to 50 ms and
-queues due idle callbacks on `SourceIdle`. Timeouts queue them anyway.
-Optional; may ship after Stage 1.
+Style and layout stay two interfaces (review suggested merging): web/dom
+owns style and web/layout owns layout, and step 4 repeats both. Hook
+errors go to `OnError` and never stop the loop; a doc whose style or
+layout failed is left out of this frame's paint.
+`UpdateStyleAndLayout(g)` is the forced path for layout reads.
+
+Idle periods: when nothing is runnable and the next frame and timer are
+far enough away, the loop starts an idle period (at most 50 ms) and
+queues idle callbacks on `SourceIdle`. Optional for Stage 1.
 
 ## 9. Document lifecycle and loading
 
-- `Document` (implemented by web/dom): `FullyActive`, `Hidden`,
-  `SetReadiness` (also fires readystatechange), `Fire(ev, persisted)`.
-- Readiness: loading, interactive, complete (`Readiness`).
-- Loading entry points, per document (`Global.Loading()`):
-  - Fetch: navigation and subresource fetches run on fetch goroutines.
-    `fetch.Callbacks` run there (fetch sketch, section 12); the glue
-    wraps each step as `g.Post(SourceNetworking, ...)`, which is "queue
-    a fetch task". Pass `g.Context()` to `Fetcher.Fetch` so unloading the
-    document aborts its fetches.
-  - Parser: each body chunk is a networking task that feeds web/html's
-    incremental parser (not yet written). At EOF the parser calls
-    `ParserFinished`.
-  - Subresources that delay the load event call `DelayLoad` and the
-    returned `done` when finished (any goroutine).
-- `ParserFinished` runs the loop's part of 13.2.7 The end: interactive;
-  (Stage 2: deferred scripts); queue DOMContentLoaded (DOM manipulation);
-  when the delay count reaches zero, queue a task that sets complete,
-  fires load, then pageshow.
-- No spinning. The spec's "spin the event loop" (in the end, in
-  parser-blocking scripts, in `alert()` later) is never a nested loop.
-  Each algorithm stops and resumes in a later task (a continuation),
-  because a nested loop would re-enter DOM code mid-mutation and break
-  the owner model. Parser-blocking scripts will pause the parser and
-  resume it from the script's load task.
-- Visibility: `SetHidden` runs "update the visibility state" and fires
-  visibilitychange; hidden documents skip rendering.
-- Unload: `Unload` fires pagehide (persisted false), sets hidden, fires
-  unload, then closes the Global (tasks dropped, fetches aborted).
-  bfcache is out of scope, so persisted is always false.
-- `Abort` stops the load: no load event, delays dropped.
-- Navigation and session history stay in niton or a later
-  `web/navigation`; they create Documents and Globals and call these
-  entry points.
+- The loop owns lifecycle state and pushes it to `Document`
+  (`SetReadyState`, `SetHidden`, `Fire`) and reads only
+  `NeedsStyleUpdate`. Fully active comes from navigation through
+  `Global.SetFullyActive`. `ReadyState` values equal web/dom's
+  `dom.ReadyState` (Loading, Interactive, Complete); glue converts.
+- `Global.Lifecycle()` is the entry point for loaders and the parser.
+  `LoadContext()` is cancelled by `Abort`, `Unload` and Global close;
+  the navigation body fetch and parser-inserted subresources use it.
+- Fetch: `fetch.Callbacks` run on fetch goroutines (fetch sketch,
+  section 12). Glue wraps each step in `g.Post` or `g.PostWait` on
+  `SourceNetworking`: that is "queue a fetch task".
+- Parser: web/dom's `HTMLParser` (`Write`, `Run(maxTokens)`, `Close`).
+  A networking task writes a chunk and runs a bounded number of tokens;
+  if tokens remain it re-queues itself with
+  `Global.PostAfter(0, SourceNetworking, ...)`, so input and rendering
+  interleave. At EOF the glue calls `Lifecycle.ParserFinished`.
+- `DelayLoad` returns done for images, stylesheets, iframes; done is
+  callable from any goroutine.
+- `ParserFinished` (13.2.7 The end, loop part): interactive; (Stage 2:
+  deferred scripts); queue DOMContentLoaded; when the delay count is zero,
+  queue complete, load, page showing, pageshow. All internal tasks.
+- No nested loops. "Spin the event loop" is always a continuation in a
+  later task. Parser-blocking scripts (Stage 2) pause the parser and
+  resume it from the script's task.
+- `SetHidden`: the loop is the only owner of visibility; it updates the
+  Document, fires visibilitychange, and changes rendering and timer
+  alignment.
+- `Unload` (no bfcache): if page showing, clear it, fire pagehide and,
+  if visible, hide and fire visibilitychange; then unload; cancel
+  LoadContext; close the Global.
+- Navigation and session history stay in niton or a later package.
 
-## 10. Seams for packages that do not exist yet
+## 10. Seams
 
-No `sketch/web-dom`, `sketch/js-engine` or `sketch/web-layout` branch
-existed on 2026-12-08 at 9:25 PM CST, so the seams are interfaces:
-
-| Seam | Interface | Implemented by |
+| Seam | Here | Implemented by (glue) |
 |---|---|---|
-| DOM document | `Document` | web/dom |
-| Rendering steps | `RenderSteps` | web/dom (resize, scroll, observers) |
-| Style | `StyleUpdater` | web/css/cascade glue |
-| Layout | `LayoutUpdater` | web/layout |
-| Paint | `Painter` | paint phase, emitting displaylist Transactions |
-| Frames | `FrameSource` + `Loop.Frame` | radui window vsync adapter (in radui or niton) |
-| JS engine | `ScriptHost` + `QueueMicrotask`/`Post`/`PostAfter` | bindings glue over script/js |
+| Agent | one `dom.Agent` per `Loop` | niton glue sets `agent.QueueMicrotask = func(fn func()) { _ = loop.QueueMicrotask(fn) }` |
+| Document | `Document` | glue over `*dom.Document` (`SetReadyState`, `NeedsStyleUpdate`, `dom.Dispatch`) |
+| Rendering steps | `RenderSteps` | glue over web/dom (resize, scroll, observers) |
+| Style | `StyleUpdater` | `dom.Document.UpdateStyle` |
+| Layout | `LayoutUpdater` | web/layout (no sketch yet) |
+| Paint | `Painter` | paint phase emitting one displaylist `Transaction` |
+| Frames | `FrameSource`, `Loop.Frame` | radui vsync adapter |
+| JS | `ScriptHost`, `Wake` | glue over `*js.Agent` (section 6) |
+
+web/dom's own DESIGN (open question 13) recommends exactly this split:
+neither package imports the other, and this loop's `-race` owner check
+is what enforces web/dom's single-goroutine rule.
 
 ## 11. Errors, panics, budgets, shutdown
 
-- Errors follow API.md: sentinels for branchable conditions, one typed
-  error (`*PanicError{Source, Value, Stack}`).
-- A panic in a task, microtask or callback is recovered, wrapped in
-  `*PanicError` and passed to `OnError`; the loop keeps running, since
-  one bad callback must not kill a tab. With `OnError` nil, the loop
-  stops and `Run`/`Step` return the error (fail closed: state may be
-  inconsistent and nobody is told otherwise).
-- Long tasks: a task plus its checkpoint over `LongTask` (50 ms) goes to
-  `OnLongTask` with source, document, start and duration, for devtools
-  and the Long Tasks API.
-- Bounds: `MaxPending` tasks (1<<16), `MaxCallbacks` per global for
-  each of timers, animation frames and idle callbacks (1<<16),
-  `MaxMicrotasks` per checkpoint (1<<20). All configurable; zero means
-  default.
-- Run(ctx): on cancellation, `ScriptHost.Interrupt`, the current task
-  finishes (Go cannot pre-empt it), and Run returns an error wrapping
-  `ctx.Err()`. The loop is not closed; Run may be called again.
-- Close: from any goroutine, idempotent. Run returns nil after the
-  current task; all globals close (contexts cancelled); queued work is
-  dropped unrun.
+- A panic in a task, microtask or callback becomes `*PanicError` and
+  goes to `OnError`; the loop keeps running. With `OnError` nil, only a
+  `*PanicError` stops `Run`/`Step` (a Go bug, state may be broken);
+  page-caused errors (hook errors, script termination, budgets) are
+  dropped and the loop goes on. `ErrWrongGoroutine` panics are re-raised,
+  never recovered.
+- Long tasks over `LongTask` (50 ms) go to `OnLongTask`.
+- Bounds (zero = default): `MaxPending`, `MaxPendingPerGlobal`,
+  `InputReserve`, `MaxCallbacks` (65,536 per Global per kind),
+  `MaxMicrotasks` (1,048,576 per checkpoint), `MaxMicrotaskQueue`
+  (1,048,576), `MaxIdleSteps` (1,048,576 per `RunUntilIdle`, then
+  `ErrStepLimit`), `ScriptTimeout` (10 s).
+- `Run(ctx)`: on cancellation, `Interrupt`, finish the current task,
+  return an error wrapping `ctx.Err()`; the loop stays usable.
+- `Close` from any goroutine only marks closed, cancels every Global's
+  contexts, calls `Interrupt` and wakes the owner. Teardown (dropping
+  tasks, microtasks, timers) happens on the owner, in `Run` or the next
+  `Step`.
 
 ## 12. Workers
 
-Worker loops (`KindWorker`) share the core: queues, policy, microtasks,
-timers, `PostAfter`, owner model. They have one Global with no Document,
-no rendering and no Loading. rAF on dedicated workers (OffscreenCanvas)
-returns `ErrUnsupported` for now. Worker creation, MessagePort, the
-"run a worker" algorithm and shared or service workers are later work.
-Worklet loops (`KindWorklet`) are reserved only.
+`KindWorker` shares the core (queues, policy, microtasks, timers,
+owner model): one Global with no Document, no rendering, no Lifecycle.
+rAF there returns `ErrUnsupported`. Worker creation, MessagePort and
+shared or service workers come later. `KindWorklet` is reserved.
 
 ## 13. Testing plan
 
-- Deterministic mode: `VirtualClock` plus `Step`, `RunUntilIdle` and
-  `Advance`; frames delivered by calling `Loop.Frame` directly. No test
-  sleeps.
-- Event-loop ordering tests transcribed to Go (there is no JS): each
-  test logs from tasks, microtasks and callbacks and compares the log.
-  Cases: task then microtask then next task; microtask queued from a
+- Deterministic: `VirtualClock` (container/heap; stop removes at once)
+  with `Step`, `RunUntilIdle`, `Advance`; frames by calling `Loop.Frame`.
+  No test sleeps.
+- Ordering tests transcribed to Go (no JS yet), logging from tasks,
+  microtasks and callbacks: task, microtask, next task; microtask from a
   microtask runs in the same checkpoint; nested checkpoint is a no-op;
-  timers ordering by deadline then call order; nested timers clamp to
-  4 ms once the setting task's level is above 5; clearTimeout after fire but before the task runs;
-  interval clearing itself; rAF callbacks added during rAF wait a frame;
-  cancelAnimationFrame of a later callback in the same frame; held tasks
-  for an inactive document; starvation guard; DOMContentLoaded before
-  load and after interactive; load waits for `DelayLoad`.
-- WPT sources to transcribe: `html/webappapis/timers` (nesting,
-  ordering, negative and huge delays, clear semantics),
-  `html/webappapis/update-rendering` (step order, unnecessary rendering,
-  rAF timestamps), `html/webappapis/microtask-queuing`,
-  `html/syntax/parsing` readiness tests and
-  `html/browsers/browsing-the-web/unloading-documents` (event order).
-  Once the engine exists, run the JS originals through `testharness.js`.
-- Race tests: many goroutines `Post` while the loop runs; `Close` during
-  `Run`, `Frame` and `Post`; `DelayLoad` done from other goroutines.
-  `go test -race` also turns the owner check on, so wrong-goroutine
-  calls in other packages' tests fail loudly.
-- Fuzz the scheduler with random Post/SetTimeout/Clear/Frame sequences
-  against invariants: per-source FIFO, timer order, no task for a closed
-  global runs, no task runs off the owner.
-- Before push: gofmt, go vet on linux/amd64, 386, arm64, darwin/arm64,
-  windows/amd64, `go test -race`.
+  timer order by deadline then call; 4 ms clamp once the setting task's
+  level is above 5; microtasks reset nesting; clear after fire but before
+  run; interval clearing itself; rAF added during rAF waits a frame;
+  cancelling a later rAF in the same frame; step-major order across two
+  documents; one Paint per frame; held tasks keep order across
+  SetFullyActive; starvation guard; setTimeout(0) under a network flood;
+  DOMContentLoaded then load; load waits for DelayLoad; Unload event
+  order; budgets never refuse internal tasks.
+- WPT to transcribe: `html/webappapis/timers`,
+  `html/webappapis/update-rendering`, `html/webappapis/microtask-queuing`,
+  readiness tests under `html/dom/documents`, and
+  `html/browsers/browsing-the-web/unloading-documents`. With the engine,
+  run the JS originals through testharness.js.
+- Race tests: many goroutines `Post`/`PostWait` while running; `Close`
+  during `Run`, `Frame`, `Post`; done funcs from other goroutines;
+  concurrent `VirtualClock` use. `-race` also enables the owner check.
+- Fuzz: random Post, SetTimeout, Clear, Frame, SetFullyActive and Close
+  sequences against invariants (per-source FIFO, timer order, nothing of
+  a closed Global runs, nothing runs off the owner).
+- Before push: gofmt; go vet on linux/amd64, 386, arm64, darwin/arm64,
+  windows/amd64; `go test -race -count=1`.
 
-## 14. Open questions
+## 14. For the Library Manager (script/js)
 
-1. JS job queue: should script/js put promise jobs straight into
-   `QueueMicrotask` (one queue, spec-shaped), or keep `agent.RunJobs`
-   and run it as a microtask? This sketch prefers the first.
-2. The rendering task as a task on the rendering source vs. a fixed step
-   after every task: the former matches the current spec; confirm
-   frame-deadline handling with the radui vsync adapter.
-3. Agents and processes: one window loop per similar-origin window
-   agent means cross-origin iframes need their own loop and goroutine
-   before site isolation exists. Is a loop per tab enough for Stage 1?
-4. The initial about:blank Window reuse (one Window, two Documents) does
-   not fit one Global per Document. Allow `Global.SetDocument`?
-5. Event dispatch for input: does web/dom post `SourceUserInteraction`
-   tasks, or does the loop own an input queue with coalescing of
-   pointermove and wheel (Chrome does this per frame)?
-6. Hidden-document timer throttling and background tab budgets: a
-   `Policy` concern or a loop option?
-7. Should `Post` return a cancel handle for tasks (needed by
-   "remove all tasks" for one source, e.g. aborting a media load)?
-8. Owner check cost in race builds: parsing `runtime.Stack` on every
-   owner-only call may slow large race tests; sample it instead?
+The review asked for a HostEnqueuePromiseJob hook that feeds this loop's
+FIFO, with `agent.RunJobs` only for test262. The js-engine sketch instead
+owns the FIFO and lets the host drive it, and this revision follows the
+engine. Changes to record in `script/js/ast/DESIGN-REVIEW.md` (embedding
+section): `agent.RunJobs()` is step 1 of web/eventloop's checkpoint,
+followed by NotifyRejectedPromises and `agent.ClearKeptObjects()`;
+"can run script" lives in `HostHooks.RunJob`; `AgentOptions.Wake` is
+wired to `Loop.Wake`; Interrupt is sticky and cleared by the loop before
+the next task. Mismatches to decide (no engine API is invented here):
+
+1. `Agent.EnqueueMicrotask` needs a `*Realm`, but web/dom's
+   `Agent.QueueMicrotask(fn func())` and other Go microtasks have none.
+   Allow a nil realm for host microtasks, or which realm should glue use?
+2. A Go panic in a host microtask becomes `*InternalError` and kills the
+   agent. Should host microtask panics be reported (as `*HostError`)
+   instead, so a DOM bug does not kill all script on the page?
+3. Interrupt is polled at step charges. A Go microtask that re-queues
+   itself charges no steps, so `RunJobs` never returns. Should RunJobs
+   check `Interrupted` between jobs?
+4. Confirm the reviewer's finding 6 is superseded by the engine's
+   section 5 model.
+
+## 15. Open questions
+
+1. Agents and processes: cross-origin iframes need their own loop and
+   goroutine before site isolation. Is one loop per tab enough for
+   Stage 1?
+2. The initial about:blank Window reuse (one Window, two Documents) does
+   not fit one Global per Document. Add `Global.SetDocument`?
+3. Input: does web/dom post `SourceUserInteraction` tasks, or does the
+   loop own an input queue that coalesces pointermove and wheel per
+   frame?
+4. Should Post return a cancel handle ("remove all tasks" for one source
+   of one document, such as an aborted media load)?
+5. Rendering step order (section 8) must be rechecked against the spec
+   text; the sandbox could not reach it.
+6. web/layout has no sketch yet: `LayoutUpdater` and `Painter`'s
+   iframe nesting are guesses at its shape.
+7. Owner-check cost in race builds: one stack read per owner-only call.
+   Sample if large race tests slow down.

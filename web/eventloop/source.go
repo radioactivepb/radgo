@@ -5,14 +5,16 @@ import (
 	"time"
 )
 
-// TaskSource names a task source (8.1.7.4 Generic task sources, and the
-// sources other sections define). The loop keeps one FIFO task queue per
+// TaskSource names a task source: the HTML Standard's label for where a
+// task came from (8.1.7.4 Generic task sources, and the sources other
+// sections and specifications define). The loop keeps one task queue per
 // source, so tasks from one source always run in the order they were
-// queued. The zero TaskSource is invalid.
+// queued; tasks from different sources may run in any order the Policy
+// picks. The zero TaskSource is invalid.
 type TaskSource uint8
 
-// Task sources. The order of the constants is the tie-break order of the
-// default policy; it carries no other meaning.
+// Task sources. The order of the constants carries no meaning beyond a
+// stable tie-break.
 const (
 	// SourceUserInteraction: input events (8.1.7.4).
 	SourceUserInteraction TaskSource = iota + 1
@@ -41,29 +43,41 @@ const (
 	// SourceJSEngine: the JavaScript engine task source, used for
 	// FinalizationRegistry cleanup jobs.
 	SourceJSEngine
-	// SourceTimer: setTimeout and setInterval callbacks (8.6 Timers).
+	// SourceTimer: setTimeout and setInterval callbacks (8.6 Timers),
+	// and idle callbacks whose timeout passed.
 	SourceTimer
-	// SourceIdle: requestIdleCallback callbacks. The default policy runs
-	// it only when no other queue has a runnable task.
+	// SourcePerformanceTimeline: PerformanceObserver callbacks.
+	SourcePerformanceTimeline
+	// SourceFontLoading: CSS Font Loading (FontFaceSet events, promise
+	// settlement).
+	SourceFontLoading
+	// SourceCanvasBlob: canvas blob serialization (canvas.toBlob).
+	SourceCanvasBlob
+	// SourceIdle: requestIdleCallback callbacks run in an idle period.
+	// The default policy runs it only when no other queue has a runnable
+	// task.
 	SourceIdle
 
 	numSources // one past the last source
 )
 
 var sourceNames = [...]string{
-	SourceUserInteraction: "user interaction",
-	SourceRendering:       "rendering",
-	SourceNavigation:      "navigation and traversal",
-	SourceNetworking:      "networking",
-	SourceDOMManipulation: "DOM manipulation",
-	SourcePostedMessage:   "posted message",
-	SourceMediaElement:    "media element",
-	SourceWebSocket:       "WebSocket",
-	SourceRemoteEvent:     "remote event",
-	SourceFileReading:     "file reading",
-	SourceJSEngine:        "JavaScript engine",
-	SourceTimer:           "timer",
-	SourceIdle:            "idle",
+	SourceUserInteraction:     "user interaction",
+	SourceRendering:           "rendering",
+	SourceNavigation:          "navigation and traversal",
+	SourceNetworking:          "networking",
+	SourceDOMManipulation:     "DOM manipulation",
+	SourcePostedMessage:       "posted message",
+	SourceMediaElement:        "media element",
+	SourceWebSocket:           "WebSocket",
+	SourceRemoteEvent:         "remote event",
+	SourceFileReading:         "file reading",
+	SourceJSEngine:            "JavaScript engine",
+	SourceTimer:               "timer",
+	SourcePerformanceTimeline: "performance timeline",
+	SourceFontLoading:         "font loading",
+	SourceCanvasBlob:          "canvas blob serialization",
+	SourceIdle:                "idle",
 }
 
 // Valid reports whether s is one of the sources defined above.
@@ -83,11 +97,12 @@ func (s TaskSource) String() string {
 }
 
 // QueueState describes one task queue that has at least one runnable
-// task, as handed to a Policy.
+// task, as handed to a Policy. It is a value; the Policy may keep it.
 type QueueState struct {
+	// Source is the queue's task source.
 	Source TaskSource
-	// Runnable is the number of runnable tasks (tasks held for documents
-	// that are not fully active are not counted).
+	// Runnable is the number of runnable tasks. Tasks held for documents
+	// that are not fully active are not counted.
 	Runnable int
 	// Wait is how long the oldest runnable task has been queued, by the
 	// loop's clock.
@@ -97,11 +112,11 @@ type QueueState struct {
 // Policy chooses which task queue the loop services next, the choice
 // 8.1.7.3 leaves to the user agent ("in an implementation-defined
 // manner"). The loop then runs the first runnable task of that queue.
-// Pick runs on the loop goroutine.
+// Pick runs on the loop goroutine and must not call into the loop.
 type Policy interface {
-	// Pick returns an index into queues, which is never empty and is
-	// ordered by Source. An index out of range makes the loop fall back
-	// to the first entry.
+	// Pick returns an index into queues, which is never empty, holds
+	// each source at most once and is ordered by Source. An index out of
+	// range makes the loop use the entry with the longest Wait.
 	Pick(queues []QueueState) int
 }
 
@@ -109,74 +124,103 @@ type Policy interface {
 // is zero.
 const DefaultMaxWait = 100 * time.Millisecond
 
-// DefaultOrder is the priority order of a PriorityPolicy whose Order is
-// nil: user input first, then rendering, then navigation, networking and
-// so on, timers late and idle callbacks last. Do not modify it; copy it.
-var DefaultOrder = []TaskSource{
-	SourceUserInteraction,
-	SourceRendering,
-	SourceNavigation,
-	SourceNetworking,
-	SourceDOMManipulation,
-	SourcePostedMessage,
-	SourceMediaElement,
-	SourceWebSocket,
-	SourceRemoteEvent,
-	SourceFileReading,
-	SourceJSEngine,
-	SourceTimer,
-	SourceIdle,
+// DefaultHigh returns a new slice with the default high-priority sources,
+// highest first: user interaction, then rendering.
+func DefaultHigh() []TaskSource {
+	return []TaskSource{SourceUserInteraction, SourceRendering}
 }
 
-// PriorityPolicy is the default Policy: strict priority with a starvation
-// guard. Any queue other than SourceIdle whose oldest runnable task has
-// waited longer than MaxWait is picked first (the longest wait wins);
-// otherwise the queue earliest in Order is picked. The zero value is
-// ready to use. A PriorityPolicy must not be changed while a loop uses it.
-type PriorityPolicy struct {
-	// Order lists sources from highest to lowest priority. Sources not
-	// listed rank below all listed ones, in TaskSource order. Nil means
-	// DefaultOrder.
-	Order []TaskSource
-	// MaxWait is the starvation limit. Zero means DefaultMaxWait; a
-	// negative value turns the guard off.
-	MaxWait time.Duration
+// DefaultLow returns a new slice with the default low-priority sources:
+// idle.
+func DefaultLow() []TaskSource {
+	return []TaskSource{SourceIdle}
 }
+
+// PriorityPolicy is the default Policy. It sorts sources into three
+// classes: High, Low, and normal (every other source).
+//
+//  1. Starvation guard: if a normal queue's oldest task has waited longer
+//     than MaxWait, the normal queue with the longest wait runs, ahead of
+//     High.
+//  2. Otherwise the first High source (in slice order) with a runnable
+//     task runs.
+//  3. Otherwise the normal queue with the longest wait runs (oldest task
+//     first across sources, so setTimeout(0) is not stuck behind a burst
+//     of network tasks), ties broken by TaskSource order.
+//  4. Otherwise the first Low source with a runnable task runs.
+//
+// The zero value is ready to use and gives the defaults. A PriorityPolicy
+// must not be changed while a loop uses it. Pick allocates nothing.
+type PriorityPolicy struct {
+	// High lists high-priority sources, highest first. Nil means
+	// DefaultHigh(); a non-nil empty slice means none.
+	High []TaskSource
+	// Low lists low-priority sources, highest first. Nil means
+	// DefaultLow(); a non-nil empty slice means none.
+	Low []TaskSource
+	// MaxWait is the starvation limit. Zero (or negative) means
+	// DefaultMaxWait.
+	MaxWait time.Duration
+	// NoStarvationGuard turns rule 1 off.
+	NoStarvationGuard bool
+}
+
+var (
+	defaultHigh = DefaultHigh()
+	defaultLow  = DefaultLow()
+)
 
 // Pick implements Policy.
 func (p *PriorityPolicy) Pick(queues []QueueState) int {
-	maxWait := p.MaxWait
-	if maxWait == 0 {
-		maxWait = DefaultMaxWait
+	high, low := p.High, p.Low
+	if high == nil {
+		high = defaultHigh
 	}
-	if maxWait > 0 {
-		best := -1
-		for i, q := range queues {
-			if q.Source != SourceIdle && q.Wait > maxWait && (best < 0 || q.Wait > queues[best].Wait) {
-				best = i
-			}
-		}
-		if best >= 0 {
-			return best
-		}
+	if low == nil {
+		low = defaultLow
 	}
-	order := p.Order
-	if order == nil {
-		order = DefaultOrder
-	}
-	rank := func(s TaskSource) int {
-		for i, o := range order {
+	in := func(list []TaskSource, s TaskSource) int {
+		for i, o := range list {
 			if o == s {
 				return i
 			}
 		}
-		return len(order) + int(s)
+		return -1
 	}
-	best := 0
-	for i := 1; i < len(queues); i++ {
-		if rank(queues[i].Source) < rank(queues[best].Source) {
-			best = i
+	normal := func(s TaskSource) bool { return in(high, s) < 0 && in(low, s) < 0 }
+	oldest := -1
+	for i, q := range queues {
+		if normal(q.Source) && (oldest < 0 || q.Wait > queues[oldest].Wait) {
+			oldest = i
 		}
 	}
-	return best
+	maxWait := p.MaxWait
+	if maxWait <= 0 {
+		maxWait = DefaultMaxWait
+	}
+	if !p.NoStarvationGuard && oldest >= 0 && queues[oldest].Wait > maxWait {
+		return oldest
+	}
+	best, rank := -1, len(high)
+	for i, q := range queues {
+		if r := in(high, q.Source); r >= 0 && r < rank {
+			best, rank = i, r
+		}
+	}
+	if best >= 0 {
+		return best
+	}
+	if oldest >= 0 {
+		return oldest
+	}
+	rank = len(low)
+	for i, q := range queues {
+		if r := in(low, q.Source); r >= 0 && r < rank {
+			best, rank = i, r
+		}
+	}
+	if best >= 0 {
+		return best
+	}
+	return 0
 }

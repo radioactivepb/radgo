@@ -3,10 +3,9 @@ package bidi
 import "git.radon.win/radon/radlib-go/internal/utf8g"
 
 // Result holds the resolved levels of a text, one per code point, and the
-// byte offset of each code point. Create one with [Resolve] (Resolve("")
-// gives an empty Result); do not use a zero Result: its Len is 0 and it has
-// no paragraphs, but [Result.Offset] panics on it even for 0. A Result is
-// read-only and safe for concurrent use.
+// byte offset of each code point. Create one with [Resolve]. The zero
+// Result is equivalent to Resolve(""): its Len is 0, it has no paragraphs,
+// and Offset(0) is 0. A Result is read-only and safe for concurrent use.
 type Result struct {
 	offsets []int // byte offset of each code point, plus len(text) at the end
 	initial []Class
@@ -107,9 +106,15 @@ func (r *Result) Paragraphs() []Paragraph { return r.paras }
 func (r *Result) Len() int { return len(r.initial) }
 
 // Offset returns the byte offset of code point i, for 0 <= i <= Len();
-// Offset(Len()) is the length of the text. It panics for other i, and on a
-// zero Result (one not made by [Resolve]).
-func (r *Result) Offset(i int) int { return r.offsets[i] }
+// Offset(Len()) is the length of the text. It panics for i outside
+// [0, Len()]. The zero Result is equivalent to Resolve(""), so its
+// Offset(0) is 0.
+func (r *Result) Offset(i int) int {
+	if len(r.offsets) == 0 && i == 0 {
+		return 0
+	}
+	return r.offsets[i]
+}
 
 // Level returns the resolved embedding level of code point i, for
 // 0 <= i < Len(), before the line-based adjustments of rule L1. It panics

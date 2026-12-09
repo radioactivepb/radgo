@@ -37,7 +37,7 @@ func (d data) u8(off int) uint8 {
 }
 
 func (d data) u16(off int) uint16 {
-	if off < 0 || off+2 > len(d) {
+	if off < 0 || off > len(d)-2 {
 		return 0
 	}
 	return uint16(d[off])<<8 | uint16(d[off+1])
@@ -46,14 +46,14 @@ func (d data) u16(off int) uint16 {
 func (d data) i16(off int) int16 { return int16(d.u16(off)) }
 
 func (d data) u24(off int) uint32 {
-	if off < 0 || off+3 > len(d) {
+	if off < 0 || off > len(d)-3 {
 		return 0
 	}
 	return uint32(d[off])<<16 | uint32(d[off+1])<<8 | uint32(d[off+2])
 }
 
 func (d data) u32(off int) uint32 {
-	if off < 0 || off+4 > len(d) {
+	if off < 0 || off > len(d)-4 {
 		return 0
 	}
 	return uint32(d[off])<<24 | uint32(d[off+1])<<16 | uint32(d[off+2])<<8 | uint32(d[off+3])
@@ -190,30 +190,48 @@ func tagString(t uint32) string {
 	return string([]byte{byte(t >> 24), byte(t >> 16), byte(t >> 8), byte(t)})
 }
 
-func (f *Font) parseTables() error {
+// usable checks that the tables Parse requires are there: head, maxp,
+// hhea, and glyph outlines or bitmaps.
+func (f *Font) usable() error {
 	head := f.tables[tag("head")]
 	if len(head) < 54 {
 		return fmt.Errorf("%w: head", ErrMissing)
 	}
-	f.unitsPerEm = int(head.u16(18))
-	if f.unitsPerEm < 16 || f.unitsPerEm > 16384 {
-		return fmt.Errorf("%w: unitsPerEm %d", ErrMalformed, f.unitsPerEm)
+	if upem := int(head.u16(18)); upem < 16 || upem > 16384 {
+		return fmt.Errorf("%w: unitsPerEm %d", ErrMalformed, upem)
 	}
+	if len(f.tables[tag("maxp")]) < 6 {
+		return fmt.Errorf("%w: maxp", ErrMissing)
+	}
+	if len(f.tables[tag("hhea")]) < 36 {
+		return fmt.Errorf("%w: hhea", ErrMissing)
+	}
+	switch {
+	case f.tables[tag("CFF ")] != nil:
+	case f.tables[tag("CFF2")] != nil:
+		return fmt.Errorf("%w: CFF2 outlines", ErrUnsupported)
+	case f.tables[tag("glyf")] != nil && f.tables[tag("loca")] != nil:
+	case !f.hasBitmaps():
+		return fmt.Errorf("%w: glyf/loca or CFF", ErrMissing)
+	}
+	return nil
+}
+
+func (f *Font) parseTables() error {
+	if err := f.usable(); err != nil {
+		return err
+	}
+	head := f.tables[tag("head")]
+	f.unitsPerEm = int(head.u16(18))
 	f.bounds = [4]int16{head.i16(36), head.i16(38), head.i16(40), head.i16(42)}
 	f.macStyle = head.u16(44)
 	f.locaLong = head.i16(50) == 1
 
 	maxp := f.tables[tag("maxp")]
-	if len(maxp) < 6 {
-		return fmt.Errorf("%w: maxp", ErrMissing)
-	}
 	f.numGlyphs = int(maxp.u16(4))
 
 	f.hhea = f.tables[tag("hhea")]
 	f.hmtx = f.tables[tag("hmtx")]
-	if len(f.hhea) < 36 {
-		return fmt.Errorf("%w: hhea", ErrMissing)
-	}
 	f.numHMetrics = int(f.hhea.u16(34))
 	if f.numHMetrics > f.numGlyphs || 4*f.numHMetrics > len(f.hmtx) {
 		f.numHMetrics = min(f.numGlyphs, len(f.hmtx)/4)
@@ -231,19 +249,11 @@ func (f *Font) parseTables() error {
 			return err
 		}
 		f.cff = c
-	} else if f.tables[tag("CFF2")] != nil {
-		return fmt.Errorf("%w: CFF2 outlines", ErrUnsupported)
-	} else {
+	} else if f.tables[tag("glyf")] != nil && f.tables[tag("loca")] != nil {
 		f.glyf, f.loca = f.tables[tag("glyf")], f.tables[tag("loca")]
-		if f.glyf == nil || f.loca == nil {
-			// Bitmap-only fonts, such as Noto Color Emoji, have no
-			// outlines; their glyphs load as empty outlines.
-			if !f.hasBitmaps() {
-				return fmt.Errorf("%w: glyf/loca or CFF", ErrMissing)
-			}
-			f.glyf, f.loca = nil, nil
-		}
 	}
+	// Otherwise the font is bitmap-only, such as Noto Color Emoji: its
+	// glyphs load as empty outlines.
 	f.kern = f.tables[tag("kern")]
 	if g := f.tables[tag("GPOS")]; g != nil {
 		f.gpos = parseGPOSKern(g)
@@ -362,10 +372,21 @@ func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int) {
 }
 
 // GlyphIndex returns the glyph for a character, or 0 if the font lacks it.
-func (f *Font) GlyphIndex(r rune) GlyphID { return f.cmap.lookup(r) }
+// A cmap entry naming a glyph past NumGlyphs counts as lacking it, as in
+// FreeType: such a glyph has no outline or advance, and 0 lets callers
+// fall back to another font instead of drawing nothing.
+func (f *Font) GlyphIndex(r rune) GlyphID {
+	g := f.cmap.lookup(r)
+	if int(g) >= f.numGlyphs {
+		return 0
+	}
+	return g
+}
 
 // Kern returns the horizontal kerning adjustment between two glyphs in
 // font units, from GPOS pair positioning or, failing that, the kern table.
+// A GPOS 'kern' lookup whose pair tables run past their subtable counts as
+// no GPOS kerning, as HarfBuzz drops such a GPOS table.
 func (f *Font) Kern(a, b GlyphID) int {
 	if f.gpos != nil && f.gpos.ok {
 		return f.gpos.kern(a, b)

@@ -111,7 +111,11 @@ func paintAll(t *testing.T, f *Font, n int) *checkPainter {
 		c.done()
 		f.Extents(sfnt.GlyphID(g), nil)
 	}
-	if d := time.Since(start); d > 2*time.Second {
+	// Only a hang guard: the work bounds are asserted on the painter's
+	// call counts, which do not depend on machine speed (-race on a busy
+	// machine took TestLayerBomb past the 2 s this used to allow; it takes
+	// 0.1 s without -race).
+	if d := time.Since(start); d > 60*time.Second {
 		t.Errorf("took %v", d)
 	}
 	return c

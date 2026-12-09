@@ -24,6 +24,7 @@ type Segment struct {
 // allocation.
 type Outline struct {
 	Segments []Segment
+	pts      []Point // scratch for point-matched composite glyphs
 }
 
 func (o *Outline) moveTo(p Point) {
@@ -123,25 +124,35 @@ func (f *Font) LoadGlyph(g GlyphID, o *Outline) error {
 	if f.cff != nil {
 		return f.cff.load(int(g), o)
 	}
-	loads := 0
-	if err := f.loadGlyf(int(g), o, 0, identityXform, &loads); err != nil {
+	if f.glyf == nil {
+		return nil
+	}
+	l := glyfLoader{f: f, o: o}
+	if d := f.glyfData(int(g)); len(d) >= 10 && d.i16(0) < 0 {
+		// Only composites can match points; collect them only then.
+		l.pts = o.pts[:0]
+		if l.pts == nil {
+			l.pts = make([]Point, 0, 64)
+		}
+	}
+	phantom, err := l.load(int(g), 0, identityXform)
+	o.pts = l.pts[:0]
+	if err != nil {
+		o.Segments = o.Segments[:0]
 		return err
 	}
 	// The glyph's origin is where its left side bearing says it is: a
 	// TrueType outline is placed so that its xMin lands on the hmtx left
-	// side bearing. The two normally agree, but where they do not, every
-	// rasterizer (FreeType, HarfBuzz, DirectWrite) moves the outline, and
-	// so must this, or the glyph sits off from its advance.
-	if d := f.glyfData(int(g)); len(d) >= 10 && len(o.Segments) > 0 {
-		if lsb, ok := f.leftSideBearing(int(g)); ok {
-			if dx := float32(lsb - int(d.i16(2))); dx != 0 {
-				for i := range o.Segments {
-					a := &o.Segments[i].Args
-					a[0].X += dx
-					a[1].X += dx
-					a[2].X += dx
-				}
-			}
+	// side bearing (or on that of its USE_MY_METRICS component). The two
+	// normally agree, but where they do not, every rasterizer (FreeType,
+	// HarfBuzz, DirectWrite) moves the outline, and so must this, or the
+	// glyph sits off from its advance.
+	if dx := float32(-phantom); dx != 0 && len(o.Segments) > 0 {
+		for i := range o.Segments {
+			a := &o.Segments[i].Args
+			a[0].X += dx
+			a[1].X += dx
+			a[2].X += dx
 		}
 	}
 	return nil

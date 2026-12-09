@@ -10,8 +10,9 @@ import (
 // Subset returns a font file holding only what is needed to draw the given
 // glyphs, for embedding in documents such as PDF. Glyph IDs do not
 // change: the other glyphs are kept as empty outlines, so text encoded
-// with the original glyph IDs still works. Glyph 0 (.notdef) and the
-// components of composite glyphs are always kept.
+// with the original glyph IDs still works. Glyph 0 (.notdef), the
+// components of composite glyphs and the base and accent glyphs of CFF
+// seac glyphs are always kept.
 //
 // The result keeps the tables that rendering needs (outlines, metrics and
 // hinting programs, plus OS/2, post and name) and drops character maps,
@@ -36,9 +37,10 @@ func (f *Font) Subset(glyphs []GlyphID) ([]byte, error) {
 // in order must be below NumGlyphs, and .notdef should normally come
 // first. A glyph may appear more than once (each copy becomes its own
 // glyph), which lets a document give each missing character its own
-// .notdef. The components of composite glyphs are appended after the
-// glyphs of order when order lacks them, so the returned slice, the
-// complete new order, can be longer than order.
+// .notdef. The components of composite glyphs, and the base and accent
+// glyphs of CFF seac glyphs, are appended after the glyphs of order when
+// order lacks them, so the returned slice, the complete new order, can be
+// longer than order.
 //
 // In a CID-keyed CFF font the charset is rewritten so that every glyph's
 // CID equals its new glyph ID, and the Encoding of a name-keyed CFF font
@@ -61,6 +63,17 @@ func (f *Font) SubsetRenumbered(order []GlyphID) ([]byte, []GlyphID, error) {
 		for i := 0; i < len(ord) && len(ord) < 0xFFFF; i++ {
 			for _, c := range compositeComponents(f.glyfData(ord[i])) {
 				if c < f.numGlyphs && !seen[c] {
+					seen[c] = true
+					ord = append(ord, c)
+				}
+			}
+		}
+	}
+	if f.cff != nil {
+		// Close over seac accents the same way.
+		for i := 0; i < len(ord) && len(ord) < 0xFFFF; i++ {
+			for _, c := range f.cff.seacComponents(ord[i]) {
+				if !seen[c] {
 					seen[c] = true
 					ord = append(ord, c)
 				}
@@ -124,6 +137,15 @@ func (f *Font) subset(keep []bool, order []int) ([]byte, error) {
 		tables["glyf"], tables["loca"] = glyf, loca
 		binary.BigEndian.PutUint16(tables["head"][50:], 1) // long loca
 	case f.cff != nil:
+		if order == nil {
+			for g, k := range keep {
+				if k {
+					for _, c := range f.cff.seacComponents(g) {
+						keep[c] = true
+					}
+				}
+			}
+		}
 		cff, err := subsetCFF([]byte(f.tables[tag("CFF ")]), f.cff, keep, order)
 		if err != nil {
 			return nil, err

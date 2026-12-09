@@ -35,7 +35,8 @@ func (f *Font) glyfData(g int) data {
 }
 
 const (
-	maxComponentDepth = 8
+	// maxComponentDepth is HarfBuzz's nesting limit for composite glyphs.
+	maxComponentDepth = 64
 	// Nesting alone does not bound the work: a few hundred bytes of
 	// composites that each repeat the one below a hundred times expand
 	// to 100^8 component loads. Real glyphs use a handful of components
@@ -44,30 +45,49 @@ const (
 	maxGlyfSegments = 1 << 18
 )
 
-// loadGlyf appends glyph g, transformed by t, to o. loads counts the
-// glyphs visited so far for the top-level glyph being loaded.
-func (f *Font) loadGlyf(g int, o *Outline, depth int, t xform, loads *int) error {
+// glyfLoader loads one TrueType glyph and its components.
+type glyfLoader struct {
+	f     *Font
+	o     *Outline
+	loads int // glyphs visited so far
+	// pts holds every point loaded so far, transformed, in glyf order:
+	// point-matched components index into it.
+	pts []Point
+	// stack holds the glyphs being loaded, outermost first, so that a
+	// component referring back to one of them is skipped as HarfBuzz
+	// does.
+	stack [maxComponentDepth + 1]int
+}
+
+// load appends glyph g, transformed by t, and returns its left phantom
+// point: xMin minus the hmtx left side bearing, or, for a composite with a
+// USE_MY_METRICS component, that component's, as HarfBuzz and FreeType
+// take it. A glyph outside the font loads as empty, as in HarfBuzz.
+func (l *glyfLoader) load(g, depth int, t xform) (int, error) {
 	if depth > maxComponentDepth {
-		return fmt.Errorf("%w: composite glyphs nested too deeply", ErrMalformed)
+		return 0, fmt.Errorf("%w: composite glyphs nested too deeply", ErrMalformed)
 	}
-	if *loads++; *loads > maxComponents || len(o.Segments) > maxGlyfSegments {
-		return fmt.Errorf("%w: composite glyph too large", ErrMalformed)
+	if l.loads++; l.loads > maxComponents || len(l.o.Segments) > maxGlyfSegments {
+		return 0, fmt.Errorf("%w: composite glyph too large", ErrMalformed)
 	}
-	if g >= f.numGlyphs {
-		return ErrNoGlyph
+	l.stack[depth] = g
+	lsb, _ := l.f.leftSideBearing(g)
+	var d data
+	if g < l.f.numGlyphs {
+		d = l.f.glyfData(g)
 	}
-	d := f.glyfData(g)
 	if d == nil {
-		return nil
+		return -lsb, nil // empty glyph, such as space
 	}
 	if len(d) < 10 {
-		return fmt.Errorf("%w: glyph %d header", ErrMalformed, g)
+		return 0, fmt.Errorf("%w: glyph %d header", ErrMalformed, g)
 	}
+	phantom := int(d.i16(2)) - lsb
 	n := int(d.i16(0))
 	if n >= 0 {
-		return simpleGlyph(d, n, o, t)
+		return phantom, simpleGlyph(d, n, l, t)
 	}
-	return f.compositeGlyph(d, o, depth, t, loads)
+	return l.compositeGlyph(d, phantom, depth, t)
 }
 
 const (
@@ -84,7 +104,8 @@ type glyfPoint struct {
 	on   bool
 }
 
-func simpleGlyph(d data, nContours int, o *Outline, t xform) error {
+func simpleGlyph(d data, nContours int, l *glyfLoader, t xform) error {
+	o := l.o
 	if 10+2*nContours+2 > len(d) {
 		return fmt.Errorf("%w: glyph contours", ErrMalformed)
 	}
@@ -164,6 +185,11 @@ func simpleGlyph(d data, nContours int, o *Outline, t xform) error {
 	if off > len(d) {
 		return fmt.Errorf("%w: glyph coordinates", ErrMalformed)
 	}
+	if l.pts != nil {
+		for _, p := range pts {
+			l.pts = append(l.pts, t.apply(p.x, p.y))
+		}
+	}
 	start := 0
 	for _, end := range ends {
 		contour(pts[start:end+1], o, t)
@@ -239,43 +265,64 @@ const (
 	compMore        = 0x0020
 	compXYScale     = 0x0040
 	compTwoByTwo    = 0x0080
+	compUseMetrics  = 0x0200
 	compScaledOff   = 0x0800
 	compUnscaledOff = 0x1000
 )
 
-func (f *Font) compositeGlyph(d data, o *Outline, depth int, t xform, loads *int) error {
-	off := 10
-	for {
+// compositeGlyph loads the components of a composite glyph whose own left
+// phantom point is phantom, and returns the glyph's phantom point.
+func (l *glyfLoader) compositeGlyph(d data, phantom, depth int, t xform) (int, error) {
+	start := len(l.pts) // this glyph's points begin here
+	for off := 10; ; {
+		// A record that does not fit ends the glyph, as in HarfBuzz.
 		if off+4 > len(d) {
-			return fmt.Errorf("%w: composite glyph", ErrMalformed)
+			return phantom, nil
 		}
 		flags := d.u16(off)
 		gid := int(d.u16(off + 2))
-		off += 4
-		var a1, a2 int
+		size := 4 + 2
 		if flags&compArgWords != 0 {
-			a1, a2 = int(d.i16(off)), int(d.i16(off+2))
-			off += 4
-		} else if flags&compArgsXY != 0 {
-			a1, a2 = int(int8(d.u8(off))), int(int8(d.u8(off+1)))
-			off += 2
-		} else {
-			a1, a2 = int(d.u8(off)), int(d.u8(off+1))
-			off += 2
+			size = 4 + 4
 		}
-		ct := identityXform
-		f2d14 := func(o int) float32 { return float32(d.i16(o)) / 16384 }
 		switch {
 		case flags&compScale != 0:
-			s := f2d14(off)
-			ct.a, ct.d = s, s
-			off += 2
+			size += 2
 		case flags&compXYScale != 0:
-			ct.a, ct.d = f2d14(off), f2d14(off+2)
-			off += 4
+			size += 4
 		case flags&compTwoByTwo != 0:
-			ct.a, ct.b, ct.c, ct.d = f2d14(off), f2d14(off+2), f2d14(off+4), f2d14(off+6)
-			off += 8
+			size += 8
+		}
+		if off+size > len(d) {
+			return phantom, nil
+		}
+		rec := d[off : off+size]
+		off += size
+		var a1, a2 int
+		switch {
+		case flags&compArgWords != 0 && flags&compArgsXY != 0:
+			a1, a2 = int(rec.i16(4)), int(rec.i16(6))
+		case flags&compArgWords != 0:
+			a1, a2 = int(rec.u16(4)), int(rec.u16(6))
+		case flags&compArgsXY != 0:
+			a1, a2 = int(int8(rec[4])), int(int8(rec[5]))
+		default:
+			a1, a2 = int(rec[4]), int(rec[5])
+		}
+		ct := identityXform
+		f2d14 := func(o int) float32 { return float32(rec.i16(o)) / 16384 }
+		m := 6
+		if flags&compArgWords != 0 {
+			m = 8
+		}
+		switch {
+		case flags&compScale != 0:
+			s := f2d14(m)
+			ct.a, ct.d = s, s
+		case flags&compXYScale != 0:
+			ct.a, ct.d = f2d14(m), f2d14(m+2)
+		case flags&compTwoByTwo != 0:
+			ct.a, ct.b, ct.c, ct.d = f2d14(m), f2d14(m+2), f2d14(m+4), f2d14(m+6)
 		}
 		if flags&compArgsXY != 0 {
 			dx, dy := float32(a1), float32(a2)
@@ -285,13 +332,56 @@ func (f *Font) compositeGlyph(d data, o *Outline, depth int, t xform, loads *int
 			}
 			ct.e, ct.f = dx, dy
 		}
-		// Point-matched placement (args are point indices) is rare and
-		// left unaligned.
-		if err := f.loadGlyf(gid, o, depth+1, ct.then(t), loads); err != nil {
-			return err
+		if !l.onStack(gid, depth) {
+			segs, pts := len(l.o.Segments), len(l.pts)
+			p, err := l.load(gid, depth+1, ct.then(t))
+			if err != nil {
+				return 0, err
+			}
+			if flags&compUseMetrics != 0 {
+				phantom = p
+			}
+			// Point matching: move the component so that its point a2
+			// lands on point a1 of the glyph so far. The points are
+			// already transformed, and so is the difference.
+			if flags&compArgsXY == 0 && a1 < len(l.pts)-start && a2 < len(l.pts)-pts {
+				p1, p2 := l.pts[start+a1], l.pts[pts+a2]
+				l.translate(segs, pts, p1.X-p2.X, p1.Y-p2.Y)
+			}
 		}
 		if flags&compMore == 0 {
-			return nil
+			return phantom, nil
 		}
+	}
+}
+
+// onStack reports whether glyph g is a component being loaded at a depth
+// up to depth. Like HarfBuzz's decycler, it leaves out the glyph asked
+// for, so a glyph that contains itself is drawn once more, inside itself,
+// before the reference is skipped.
+func (l *glyfLoader) onStack(g, depth int) bool {
+	for _, s := range l.stack[1 : depth+1] {
+		if s == g {
+			return true
+		}
+	}
+	return false
+}
+
+// translate moves the segments and points loaded since segs and pts.
+func (l *glyfLoader) translate(segs, pts int, dx, dy float32) {
+	if dx == 0 && dy == 0 {
+		return
+	}
+	for i := range l.o.Segments[segs:] {
+		a := &l.o.Segments[segs+i].Args
+		for j := range a {
+			a[j].X += dx
+			a[j].Y += dy
+		}
+	}
+	for i := range l.pts[pts:] {
+		l.pts[pts+i].X += dx
+		l.pts[pts+i].Y += dy
 	}
 }

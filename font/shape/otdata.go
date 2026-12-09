@@ -12,7 +12,7 @@ func (d data) u8(off int) uint8 {
 }
 
 func (d data) u16(off int) uint16 {
-	if off < 0 || off+2 > len(d) {
+	if off < 0 || off > len(d)-2 {
 		return 0
 	}
 	return uint16(d[off])<<8 | uint16(d[off+1])
@@ -21,14 +21,14 @@ func (d data) u16(off int) uint16 {
 func (d data) i16(off int) int16 { return int16(d.u16(off)) }
 
 func (d data) u24(off int) uint32 {
-	if off < 0 || off+3 > len(d) {
+	if off < 0 || off > len(d)-3 {
 		return 0
 	}
 	return uint32(d[off])<<16 | uint32(d[off+1])<<8 | uint32(d[off+2])
 }
 
 func (d data) u32(off int) uint32 {
-	if off < 0 || off+4 > len(d) {
+	if off < 0 || off > len(d)-4 {
 		return 0
 	}
 	return uint32(d[off])<<24 | uint32(d[off+1])<<16 | uint32(d[off+2])<<8 | uint32(d[off+3])

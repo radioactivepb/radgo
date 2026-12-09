@@ -718,6 +718,114 @@ dbus.Dial/DialSystem/DialAddr, which connect to local sockets.
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
 
+## Reviewer notes: fonts (2026-12-08 5:35 PM CST, branch rv/fonts)
+
+Reviewed font/sfnt, font/shape and font/sysfont for correctness and
+hostile input (radui text rendering and Print2CAD text recognition use
+them; sysfont reads whatever is installed). font/outlinetext untouched.
+The branch is rebased on main 4b94002. Before every push: gofmt; go vet
+on linux/amd64, linux/386, linux/arm64, darwin/arm64 and windows/amd64;
+go test -race and GOARCH=386 on the three packages. Every commit passes
+on its own (amd64 and 386). doc/pdf, font/color, font/outlinetext and
+radui-go/text (through a go.work) still pass.
+
+References: fontTools 4.69.1 and uharfbuzz 0.57.0 (HarfBuzz 15.0.0) over
+the 111 faces fc-list reports here (109 files, Type 1 excluded), fc-query
+for names, and HarfBuzz main 4556337's test/shape/data/in-house. The
+scripts lived in the reviewer's scratch space; rebuild them from this
+description when needed.
+- Outlines (HarfBuzz draw funcs): all 810,846 glyphs equal (bounds within
+  1e-3, area within 1e-6 relative). cmap: all 771,468 entries equal
+  fontTools getBestCmap. Advances, side bearings, names, weights equal.
+- Shaping 8,991 words against uharfbuzz on the installed fonts: equal
+  except Noto Color Emoji (see open items).
+- In-house shaping tests: 5,043 of 5,187 run cases pass (options the
+  harness cannot pass, such as --unsafe-to-concat, --variations and
+  --font-size, are skipped). The 144 misses: AAT kerx 56, cross-stream
+  kern 36, morx 22, trak 2; Arabic PUA fallback 17; fonts sfnt refuses
+  (dfont, no hhea, no glyf, CFF2-only) 6; macOS fonts not present 3;
+  kern format 1, glyph ID over 16 bits, HarfBust 1 each.
+- Fuzzing: new targets per table (sfnt: FuzzCmap, FuzzGlyf, FuzzLoca,
+  FuzzCFF, FuzzHmtx, FuzzHhea, FuzzHead, FuzzKern, FuzzGPOSKern, FuzzName,
+  FuzzOS2, FuzzPost, FuzzComposite; shape: FuzzGSUB, FuzzGPOS, FuzzGDEF,
+  FuzzKernTable, FuzzCmap14, FuzzVertical), one minute each, plus the
+  existing FuzzParse (5 min), FuzzShape and FuzzFont. FuzzGSUB found the
+  Script panic below; the rest found nothing.
+- Hostile GSUB stays bounded: a self-recursive context lookup over 60,000
+  lookups and 10,000 glyphs shapes in 1 s; 2,000 MultipleSubst lookups
+  stop at the buffer limit (512,000 glyphs) in 0.3 s. Limits equal
+  hb-limits.hh (nesting and context 64, length and ops factors) except the
+  ops ceiling, 0x1FFFFFFF here against 0x3FFFFFFF.
+
+Fixed (severity, commit):
+- High, 495a6f9: font/shape panicked on a GSUB or GPOS whose Script
+  offset points at the table's last byte (layout.go selectLanguage).
+- High, 431ee69: under GOARCH=386 font/shape panicked on a long loca entry
+  of 0x80000000 and on an Apple kern subtable whose length wraps the end
+  offset; cmap 12 and Apple kern counts of 2^31 or more read nothing on
+  386 where 64-bit builds read the table.
+- High, bc5ff21: sysfont.Scan opened a FIFO named *.ttf and hung forever,
+  and did not follow directory links (a linked font directory, NixOS,
+  linked ~/.fonts gave nothing). Now follows links, reads each real
+  directory once to depth 64, opens regular files only.
+- Medium, 311392a: Inter's FontMatrix (1/2048 written short) scaled every
+  CFF coordinate by 0.9999974; treated as identity like FreeType.
+- Medium, fe4969b: composite glyphs: USE_MY_METRICS, point-matched
+  components (drawn at the origin before), unsigned point numbers,
+  component cycles and truncation, nesting 64, as HarfBuzz.
+- Medium, 8c29b64 and 422b661: CFF seac accented glyphs drew empty and
+  dotsection failed the glyph; subsets now keep seac components.
+- Medium, 5499849: ReadInfo accepted fonts Parse refuses (CFF2-only,
+  missing hhea or maxp), so sysfont listed faces that could not open.
+- Low, 90250ac: CFF arithmetic could put Inf or NaN points in an outline.
+- Low, c0ea8d7: names in (3,0) symbol-encoded records read as empty, so
+  Scan skipped Wingdings-style fonts.
+- Low, 306a639 and 18b2776: cmap or cmap 14 entries past NumGlyphs are
+  now missing glyphs (no font fallback before).
+- Low, 21edc35: GPOS kern pair tables that overrun their subtable (and a
+  class-matrix offset that wrapped on 386) now drop GPOS kerning, as
+  HarfBuzz drops the table, and Kern falls back to 'kern'. No installed
+  face changes.
+
+Open:
+- HarfBuzz 15 no longer neuters: any sanitizer failure drops the whole
+  table (HarfBust.ttf). font/shape and sfnt read leniently instead, so
+  malformed fonts can shape differently from HarfBuzz. Only the GPOS
+  kern subtables in sfnt are checked as HarfBuzz checks them.
+- font/shape glyph extents ignore CBDT, sbix and COLR (HarfBuzz uses them
+  first), so fallback mark positions differ on Noto Color Emoji.
+- sfnt cmap 12 clamps a too-large group count where HarfBuzz and FreeType
+  reject the subtable. Kern sums every script's 'kern' lookups, counts the
+  second glyph's XPlacement, and ignores the MS kern override bit. CFF
+  arithmetic operators are run (HarfBuzz rejects them). A composite's
+  point-matching index ignores phantom points. charsetLookup is linear.
+- sysfont: no cache (radui's Catalog scans once). Fonts only in the Windows registry
+  (per-user installs outside %LOCALAPPDATA%\Microsoft\Windows\Fonts) are
+  not found, nor macOS fonts downloaded on demand (under
+  /System/Library/AssetsV2). Not run on macOS or Windows here (vet only);
+  TestScanLinks builds for linux and darwin.
+
+Independent review of the branch (2026-12-08 5:45 PM CST), fixed:
+- Medium, c718dbe: the u16/u24/u32 accessors of sfnt, shape and color
+  checked off+n > len, which wraps for off near the int maximum; on 386 a
+  cmap 14 count of 390451570 made u24 panic (on main too). Now
+  off > len-n; shape also bounds the cmap 14 counts by the table length.
+- Low, bb36280: Go 1.23+ reports Windows junctions, OneDrive placeholders
+  and other reparse points as ModeIrregular, which Scan skipped. It now
+  follows them and refuses only FIFOs, devices and sockets.
+- Low, 2de4c6e and 298c564: fonts and directories open with O_NONBLOCK on
+  Unix (a FIFO swapped in after the mode check no longer blocks), and
+  Scan reads at most 100,000 directory entries per root (a font directory
+  linked to / ends).
+- 91c8eea: font/color's hostile tests failed on wall clock under -race
+  (TestLayerBomb 2.5 s against 2 s); the bound is the call count, the
+  clock is now a 60 s hang guard.
+Not changed: the review asked that a glyph without an hmtx left side
+bearing not be shifted to xMin 0. HarfBuzz (hmtx accelerator gives 0,
+Glyph::get_points shifts by lsb - xMin) and FreeType (system libfreetype,
+FT_LOAD_NO_SCALE) both place it at xMin 0, as sfnt does; c448ab4 adds a
+test with those reference values.
+
 ## Reviewer notes: v0.3.4 security merge (2026-12-08 4:49 PM CST)
 
 Independent review of sec/round4-web (a2a41dc, ba875af) and

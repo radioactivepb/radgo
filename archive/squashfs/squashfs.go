@@ -60,6 +60,8 @@ type Options struct {
 const (
 	magic        = 0x73717368
 	metaBlock    = 8192
+	maxName      = 256  // SQUASHFS_NAME_LEN
+	maxLink      = 4096 // the kernel rejects longer symlinks (PAGE_SIZE)
 	noTable      = ^uint64(0)
 	flagNoFrags  = 0x0010
 	flagNoXattrs = 0x0200
@@ -108,7 +110,9 @@ func (d dirFS) Lstat(name string) (fs.FileInfo, error) {
 	return os.Lstat(path.Join(d.dir, name))
 }
 
-// WriteDir writes an image of the directory dir, symlinks included, to w.
+// WriteDir writes an image of the directory dir, symlinks included, to w,
+// as Write does. Symlinks inside dir are stored as links; dir itself may
+// be a symlink to a directory and is followed.
 func WriteDir(w io.WriteSeeker, dir string, opt *Options) error {
 	return Write(w, dirFS{os.DirFS(dir), dir}, opt)
 }
@@ -123,7 +127,14 @@ type writer struct {
 }
 
 // Write writes an image of fsys to w, starting at w's current offset (so
-// it can follow other data, as in an AppImage).
+// it can follow other data, as in an AppImage), and leaves w positioned
+// at the end of the image. The root "." must be a directory (a symlink
+// root is followed). Write returns an error, with the image incomplete,
+// for a name longer than 256 bytes, a symlink target longer than 4096
+// bytes, a file type other than directory, regular file or symlink, an
+// invalid Options value, or any error from fsys or w. Write does not
+// keep fsys or w after it returns; it is safe to call concurrently with
+// different writers.
 func Write(w io.WriteSeeker, fsys fs.FS, opt *Options) error {
 	o := Options{}
 	if opt != nil {
@@ -208,10 +219,14 @@ func (wr *writer) walk(fsys fs.FS, name, base string, parent *node) (*node, erro
 	var info fs.FileInfo
 	var err error
 	rl, canLink := fsys.(ReadLinkFS)
-	if canLink {
+	// The root is followed even if it is a symlink: it must be a directory.
+	if canLink && parent != nil {
 		info, err = rl.Lstat(name)
 	} else {
 		info, err = fs.Stat(fsys, name)
+	}
+	if err == nil && parent == nil && !info.IsDir() {
+		return nil, fmt.Errorf("squashfs: %s is not a directory", name)
 	}
 	if err != nil {
 		return nil, err
@@ -226,12 +241,18 @@ func (wr *writer) walk(fsys fs.FS, name, base string, parent *node) (*node, erro
 		if n.target, err = rl.ReadLink(name); err != nil {
 			return nil, err
 		}
+		if len(n.target) > maxLink {
+			return nil, fmt.Errorf("squashfs: %s: symlink target longer than %d bytes", name, maxLink)
+		}
 	case info.IsDir():
 		ents, err := fs.ReadDir(fsys, name) // sorted by name, as SquashFS needs
 		if err != nil {
 			return nil, err
 		}
 		for _, e := range ents {
+			if len(e.Name()) > maxName {
+				return nil, fmt.Errorf("squashfs: %s: name longer than %d bytes", path.Join(name, e.Name()), maxName)
+			}
 			c, err := wr.walk(fsys, path.Join(name, e.Name()), e.Name(), n)
 			if err != nil {
 				return nil, err

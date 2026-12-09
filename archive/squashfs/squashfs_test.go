@@ -170,3 +170,84 @@ func TestFS(t *testing.T) {
 		t.Fatal("mode")
 	}
 }
+
+// WriteDir follows a symlink given as the directory itself: the root of
+// an image must be a directory.
+func TestWriteDirRootSymlink(t *testing.T) {
+	d := t.TempDir()
+	real := filepath.Join(d, "real")
+	os.Mkdir(real, 0o755)
+	os.WriteFile(filepath.Join(real, "f"), []byte("x"), 0o644)
+	if err := os.Symlink("real", filepath.Join(d, "link")); err != nil {
+		t.Skip(err)
+	}
+	img := filepath.Join(d, "img")
+	f, _ := os.Create(img)
+	if err := WriteDir(f, filepath.Join(d, "link"), nil); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	out := unsquash(t, img, 0)
+	if b, err := os.ReadFile(filepath.Join(out, "f")); err != nil || string(b) != "x" {
+		t.Fatalf("f: %q %v", b, err)
+	}
+}
+
+// Names longer than SquashFS's 256 bytes cannot be stored; writing one
+// used to produce an image that readers reject as corrupt.
+func TestLongName(t *testing.T) {
+	for _, n := range []int{256, 257} {
+		m := fstest.MapFS{strings.Repeat("a", n): {Data: []byte("x"), Mode: 0o644}}
+		img := filepath.Join(t.TempDir(), "img")
+		f, _ := os.Create(img)
+		err := Write(f, m, nil)
+		f.Close()
+		if n > 256 {
+			if err == nil {
+				t.Errorf("%d-byte name accepted", n)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Listed, not extracted: the host's own limit is 255 bytes.
+		us, err := exec.LookPath("unsquashfs")
+		if err != nil {
+			t.Skip("unsquashfs not installed")
+		}
+		b, err := exec.Command(us, "-l", img).CombinedOutput()
+		if err != nil || !strings.Contains(string(b), strings.Repeat("a", n)) {
+			t.Fatalf("unsquashfs -l: %v\n%s", err, b)
+		}
+	}
+}
+
+// linkFS is a MapFS whose entry "l" is a symlink to target.
+type linkFS struct {
+	fstest.MapFS
+	target string
+}
+
+func (l linkFS) ReadLink(name string) (string, error) { return l.target, nil }
+
+func (l linkFS) Lstat(name string) (fs.FileInfo, error) {
+	if name == "l" {
+		return fs.Stat(fstest.MapFS{"l": {Mode: fs.ModeSymlink | 0o777}}, "l")
+	}
+	return fs.Stat(l.MapFS, name)
+}
+
+// Symlink targets longer than a page cannot be read back by the kernel
+// (and over 64 KiB not by unsquashfs); writing one is an error.
+func TestLongSymlink(t *testing.T) {
+	for _, n := range []int{4096, 4097, 70000} {
+		m := linkFS{fstest.MapFS{"l": {Mode: fs.ModeSymlink | 0o777}}, strings.Repeat("a", n)}
+		f, _ := os.Create(filepath.Join(t.TempDir(), "img"))
+		err := Write(f, m, nil)
+		f.Close()
+		if (err == nil) != (n <= 4096) {
+			t.Errorf("%d-byte target: %v", n, err)
+		}
+	}
+}

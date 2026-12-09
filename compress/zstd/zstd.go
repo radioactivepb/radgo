@@ -1381,6 +1381,11 @@ func (d *decoder) compressedBlock(src []byte, blockMax int) error {
 			off = ofv - 3
 			rep[2], rep[1], rep[0] = rep[1], rep[0], off
 		} else {
+			if ofv < 1 {
+				// offset code 31 overflows a 32-bit int: an offset of
+				// 2 GiB or more, which no window or dictionary reaches
+				return ErrCorrupt
+			}
 			idx := ofv - 1
 			if llen == 0 {
 				idx++

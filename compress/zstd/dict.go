@@ -94,7 +94,7 @@ func parseFormatted(b []byte) (*Dict, error) {
 	}
 	d.content = append([]byte(nil), src[12:]...)
 	for _, r := range d.rep {
-		if r == 0 || r > len(d.content) {
+		if r <= 0 || r > len(d.content) {
 			return nil, errDict
 		}
 	}

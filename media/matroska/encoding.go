@@ -74,18 +74,40 @@ func (c *contentEncoding) unsupported() error {
 	return fmt.Errorf("ContentCompAlgo %d: %w", c.algo, media.ErrUnsupported)
 }
 
-// parseEncodings reads a ContentEncodings element. It returns the
-// encodings in decoding order (highest ContentEncodingOrder first, as
-// RFC 9559 §5.1.4.1.31.2 requires) and the first reason the track's
-// encodings cannot be undone, or nil.
-func parseEncodings(d []byte) ([]contentEncoding, error) {
+// maxContentEncodings is the most ContentEncoding elements a track may
+// have; a track with more is reported as ErrFormat. Real files use one
+// or two.
+const maxContentEncodings = 8
+
+// decodeStep is one step of undoing a track's encodings for one scope:
+// prepend prefix (header stripping, consecutive ones merged) or inflate.
+type decodeStep struct {
+	prefix []byte
+	zlib   bool
+}
+
+// trackEncodings is a track's ContentEncodings, compiled once at parse
+// time into the steps for frames and for CodecPrivate.
+type trackEncodings struct {
+	frame, private []decodeStep
+}
+
+// parseEncodings reads a ContentEncodings element. It returns the steps
+// that undo the encodings, highest ContentEncodingOrder first as RFC 9559
+// §5.1.4.1.31.2 requires, and the first reason the track's encodings
+// cannot be undone, or nil. When the error is non-nil the steps are
+// empty. Each scope gets at most maxContentEncodings steps, so the work
+// per frame is bounded however many encodings the file lists.
+func parseEncodings(d []byte) (trackEncodings, error) {
 	var encs []contentEncoding
 	err := children(d, func(id uint32, d []byte) error {
 		if id != idContentEncoding {
 			return nil
 		}
+		if len(encs) == maxContentEncodings {
+			return fmt.Errorf("more than %d ContentEncoding elements: %w", maxContentEncodings, ErrFormat)
+		}
 		c := contentEncoding{scope: scopeFrame}
-		hasComp := false
 		err := children(d, func(id uint32, d []byte) error {
 			switch id {
 			case idContentEncodingOrder:
@@ -95,7 +117,8 @@ func parseEncodings(d []byte) ([]contentEncoding, error) {
 			case idContentEncodingType:
 				c.typ = readUint(d)
 			case idContentCompression:
-				hasComp = true
+				// Without ContentCompAlgo the default, 0 (zlib), applies;
+				// so does it when ContentCompression itself is absent.
 				return children(d, func(id uint32, d []byte) error {
 					switch id {
 					case idContentCompAlgo:
@@ -113,51 +136,63 @@ func parseEncodings(d []byte) ([]contentEncoding, error) {
 		if err != nil {
 			return err
 		}
-		if c.typ == 0 && !hasComp && !c.encrypted {
-			// ContentCompression absent: ContentCompAlgo's default, zlib.
-			c.algo = 0
-		}
 		encs = append(encs, c)
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("ContentEncodings: %w", err)
+		return trackEncodings{}, fmt.Errorf("ContentEncodings: %w", err)
 	}
 	sort.SliceStable(encs, func(i, j int) bool { return encs[i].order > encs[j].order })
 	for i := range encs {
 		if i > 0 && encs[i].order == encs[i-1].order {
-			return encs, fmt.Errorf("duplicate ContentEncodingOrder %d: %w", encs[i].order, ErrFormat)
+			return trackEncodings{}, fmt.Errorf("duplicate ContentEncodingOrder %d: %w", encs[i].order, ErrFormat)
 		}
 		if err := encs[i].unsupported(); err != nil {
-			return encs, err
+			return trackEncodings{}, err
 		}
 	}
-	return encs, nil
+	return trackEncodings{frame: compile(encs, scopeFrame), private: compile(encs, scopePrivate)}, nil
 }
 
-// decodeContent undoes the encodings whose scope includes the given bit,
-// in order. The result holds at most limit bytes (header stripping may
-// add its settings on top); a zlib stream that inflates past limit gives
-// ErrTooLarge. p is not modified; the result may alias it when no
-// encoding applies.
-func decodeContent(p []byte, encs []contentEncoding, scope uint64, limit int64) ([]byte, error) {
-	for i := range encs {
-		c := &encs[i]
+// compile turns supported encodings, in decoding order, into the steps
+// for one scope. Undoing strip A and then strip B gives B+A+data, so
+// consecutive strips merge into one prefix; empty prefixes are dropped.
+func compile(encs []contentEncoding, scope uint64) []decodeStep {
+	var steps []decodeStep
+	for _, c := range encs {
 		if c.scope&scope == 0 {
 			continue
 		}
-		if err := c.unsupported(); err != nil {
-			return nil, err
+		if c.algo == 0 {
+			steps = append(steps, decodeStep{zlib: true})
+			continue
 		}
-		switch c.algo {
-		case 0:
+		if len(c.settings) == 0 {
+			continue
+		}
+		if n := len(steps); n > 0 && !steps[n-1].zlib {
+			steps[n-1].prefix = append(append([]byte(nil), c.settings...), steps[n-1].prefix...)
+			continue
+		}
+		steps = append(steps, decodeStep{prefix: c.settings})
+	}
+	return steps
+}
+
+// decodeContent applies steps to p. The result holds at most limit bytes
+// (a prefix may add its length on top); a zlib stream that inflates past
+// limit gives ErrTooLarge. p is not modified; the result may alias it
+// when there are no steps.
+func decodeContent(p []byte, steps []decodeStep, limit int64) ([]byte, error) {
+	for _, st := range steps {
+		if st.zlib {
 			var err error
 			if p, err = inflate(p, limit); err != nil {
 				return nil, err
 			}
-		case 3:
-			p = append(append(make([]byte, 0, len(c.settings)+len(p)), c.settings...), p...)
+			continue
 		}
+		p = append(append(make([]byte, 0, len(st.prefix)+len(p)), st.prefix...), p...)
 	}
 	return p, nil
 }

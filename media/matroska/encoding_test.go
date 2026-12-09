@@ -27,6 +27,7 @@ type testTrack struct {
 	codec     string
 	private   []byte
 	encodings func(w *ElementWriter) // body of ContentEncodings, nil for none
+	extra     func(w *ElementWriter) // more TrackEntry children, nil for none
 }
 
 // testBlock is one SimpleBlock in the single cluster.
@@ -63,6 +64,9 @@ func buildMKVFlags(tracks []testTrack, blocks []testBlock, flags byte) []byte {
 					}
 					if tr.encodings != nil {
 						w.Master(idContentEncodings, tr.encodings)
+					}
+					if tr.extra != nil {
+						tr.extra(w)
 					}
 				})
 			}
@@ -124,7 +128,7 @@ func deflate(t *testing.T, p []byte) []byte {
 // a reader that keeps going after a per-track error can be checked.
 func readTrack(t *testing.T, r *Reader, track int) (frames [][]byte, errs []error) {
 	t.Helper()
-	for i := 0; i < 1000; i++ {
+	for i := 0; i < 1<<20; i++ {
 		p, err := r.ReadPacket()
 		if err == io.EOF {
 			return
@@ -358,5 +362,147 @@ func TestContentEncodingBomb(t *testing.T) {
 		[]testBlock{{1, 0, laced}}, 0x82)
 	if _, err := openMKV(t, b).ReadPacket(); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("laced: %v", err)
+	}
+}
+
+// encrypted is a WebM-style encrypted ContentEncoding (AES-CTR).
+func encryptedEncoding(w *ElementWriter) {
+	w.Master(idContentEncoding, func(w *ElementWriter) {
+		w.Uint(idContentEncodingType, 1)
+		w.Master(idContentEncryption, func(w *ElementWriter) {
+			w.Uint(tidEncAlgo, 5)
+		})
+	})
+}
+
+// TestContentEncodingWork: the encodings are compiled once, so the work
+// per frame does not grow with the number listed. A track with more than
+// maxContentEncodings is ErrFormat (it used to cost encodings x frames:
+// 40k encodings and 40k blocks took about 30 s), and eight header strips
+// compile to one prefix step.
+func TestContentEncodingWork(t *testing.T) {
+	const n = 40000
+	many := func(w *ElementWriter) {
+		for i := 0; i < n; i++ {
+			compression(uint64(i), 1, 3, nil)(w)
+		}
+	}
+	blocks := make([]testBlock, n)
+	for i := range blocks {
+		blocks[i] = testBlock{1, 0, []byte{'x'}}
+	}
+	r := openMKV(t, buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: many}}, blocks))
+	if err := r.TrackErr(1); !errors.Is(err, ErrFormat) {
+		t.Fatalf("TrackErr = %v, want ErrFormat", err)
+	}
+	if ti := r.tinfo[1]; len(ti.enc.frame) != 0 || len(ti.enc.private) != 0 {
+		t.Errorf("steps kept for a failed track: %d %d", len(ti.enc.frame), len(ti.enc.private))
+	}
+	frames, errs := readTrack(t, r, 1)
+	if len(frames) != 0 || len(errs) != n {
+		t.Errorf("%d frames, %d errors", len(frames), len(errs))
+	}
+
+	var fs []func(w *ElementWriter)
+	for i := 0; i < maxContentEncodings; i++ {
+		var set []byte
+		if i%2 == 0 {
+			set = []byte{byte('a' + i)} // orders 0, 2, 4, 6: a c e g
+		}
+		fs = append(fs, compression(uint64(i), 1, 3, set))
+	}
+	r = openMKV(t, buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: encodings(fs...)}},
+		[]testBlock{{1, 0, []byte("!")}}))
+	if steps := r.tinfo[1].enc.frame; len(steps) != 1 {
+		t.Errorf("%d steps for %d header strips, want 1", len(steps), maxContentEncodings)
+	}
+	// Undone highest order first: g, then e, c, a in front of it.
+	frames, errs = readTrack(t, r, 1)
+	if len(errs) != 0 || len(frames) != 1 || string(frames[0]) != "aceg!" {
+		t.Errorf("frames %q errs %v", frames, errs)
+	}
+}
+
+// TestContentEncodingRepeated: a second ContentEncodings element fails
+// the track instead of replacing the first (which hid an encryption).
+func TestContentEncodingRepeated(t *testing.T) {
+	for name, second := range map[string]func(w *ElementWriter){
+		"empty":  func(w *ElementWriter) {},
+		"strip":  compression(0, 1, 3, []byte("h")),
+		"crypto": encryptedEncoding,
+	} {
+		b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", private: []byte("cp"), encodings: encryptedEncoding,
+			extra: func(w *ElementWriter) { w.Master(idContentEncodings, second) }}},
+			[]testBlock{{1, 0, []byte("ct")}})
+		r := openMKV(t, b)
+		if r.TrackErr(1) == nil || r.Tracks()[0].CodecPrivate != nil {
+			t.Errorf("%s: TrackErr %v CodecPrivate %q", name, r.TrackErr(1), r.Tracks()[0].CodecPrivate)
+		}
+		if frames, errs := readTrack(t, r, 1); len(frames) != 0 || len(errs) != 1 {
+			t.Errorf("%s: frames %q errs %v", name, frames, errs)
+		}
+	}
+	// Two supported ContentEncodings elements: ErrFormat, not the second.
+	b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: compression(0, 1, 3, []byte("a")),
+		extra: func(w *ElementWriter) { w.Master(idContentEncodings, compression(0, 1, 3, []byte("b"))) }}},
+		[]testBlock{{1, 0, []byte("x")}})
+	if err := openMKV(t, b).TrackErr(1); !errors.Is(err, ErrFormat) {
+		t.Errorf("two strips: %v", err)
+	}
+}
+
+// TestContentEncodingMalformed: a ContentEncodings element that does not
+// parse fails the track and drops CodecPrivate instead of returning it
+// raw.
+func TestContentEncodingMalformed(t *testing.T) {
+	bad := func(w *ElementWriter) {
+		// A two-byte element ID cut after its first byte.
+		w.Bytes(idContentEncoding, []byte{0x50})
+	}
+	b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", private: []byte("raw"), encodings: bad}},
+		[]testBlock{{1, 0, []byte("raw frame")}})
+	r := openMKV(t, b)
+	if err := r.TrackErr(1); !errors.Is(err, ErrFormat) || r.Tracks()[0].CodecPrivate != nil {
+		t.Errorf("TrackErr %v CodecPrivate %q", err, r.Tracks()[0].CodecPrivate)
+	}
+	if frames, errs := readTrack(t, r, 1); len(frames) != 0 || len(errs) != 1 || !errors.Is(errs[0], ErrFormat) {
+		t.Errorf("frames %q errs %v", frames, errs)
+	}
+}
+
+// TestContentEncodingMore covers header stripping on laced frames, a
+// ContentEncoding without ContentCompression (zlib by default), an
+// unknown ContentCompAlgo and a ContentEncodingType of 2.
+func TestContentEncodingMore(t *testing.T) {
+	// Xiph lacing (flags 0x82), three frames: "a", "bc", "".
+	laced := []byte{2, 1, 2, 'a', 'b', 'c'}
+	b := buildMKVFlags([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: compression(0, 0, 3, []byte("H"))}},
+		[]testBlock{{1, 0, laced}}, 0x82)
+	frames, errs := readTrack(t, openMKV(t, b), 1)
+	if len(errs) != 0 || len(frames) != 3 || string(frames[0]) != "Ha" || string(frames[1]) != "Hbc" || string(frames[2]) != "H" {
+		t.Errorf("laced: frames %q errs %v", frames, errs)
+	}
+
+	noComp := func(w *ElementWriter) {
+		w.Master(idContentEncoding, func(w *ElementWriter) { w.Uint(idContentEncodingType, 0) })
+	}
+	b = buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: noComp}}, []testBlock{{1, 0, deflate(t, []byte("zz"))}})
+	frames, errs = readTrack(t, openMKV(t, b), 1)
+	if len(errs) != 0 || len(frames) != 1 || string(frames[0]) != "zz" {
+		t.Errorf("no ContentCompression: frames %q errs %v", frames, errs)
+	}
+
+	type2 := func(w *ElementWriter) {
+		w.Master(idContentEncoding, func(w *ElementWriter) { w.Uint(idContentEncodingType, 2) })
+	}
+	for name, enc := range map[string]func(w *ElementWriter){"algo 7": compression(0, 1, 7, nil), "type 2": type2} {
+		b = buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: enc}}, []testBlock{{1, 0, []byte("raw")}})
+		r := openMKV(t, b)
+		if err := r.TrackErr(1); !errors.Is(err, media.ErrUnsupported) {
+			t.Errorf("%s: TrackErr %v", name, err)
+		}
+		if frames, errs := readTrack(t, r, 1); len(frames) != 0 || len(errs) != 1 || !errors.Is(errs[0], media.ErrUnsupported) {
+			t.Errorf("%s: frames %q errs %v", name, frames, errs)
+		}
 	}
 }

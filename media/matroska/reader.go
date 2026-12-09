@@ -55,7 +55,7 @@ type Reader struct {
 type trackInfo struct {
 	idx        int   // index in tracks
 	defaultDur int64 // ns
-	encs       []contentEncoding
+	enc        trackEncodings
 	err        error // why the track's frames cannot be decoded, or nil
 	lacing     bool
 	samples    func([]byte) int64 // samples in an audio frame, -1 if unknown
@@ -233,6 +233,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 		var num uint64
 		var codecID string
 		var bcp47 string
+		seenEnc := false
 		err := children(d, func(id uint32, d []byte) error {
 			switch id {
 			case idTrackNumber:
@@ -273,7 +274,16 @@ func (rd *Reader) parseTracks(p []byte) error {
 			case idAudio:
 				parseAudio(&t, d)
 			case idContentEncodings:
-				ti.encs, ti.err = parseEncodings(d)
+				if seenEnc {
+					// Which one applies is undefined: fail the track.
+					ti.enc = trackEncodings{}
+					if ti.err == nil {
+						ti.err = fmt.Errorf("repeated ContentEncodings: %w", ErrFormat)
+					}
+					return nil
+				}
+				seenEnc = true
+				ti.enc, ti.err = parseEncodings(d)
 			}
 			return nil
 		})
@@ -289,16 +299,16 @@ func (rd *Reader) parseTracks(p []byte) error {
 		t.ID = int(num)
 		t.Codec = codecName(codecID)
 		if len(t.CodecPrivate) > 0 && ti.err == nil {
-			cp, err := decodeContent(t.CodecPrivate, ti.encs, scopePrivate, maxHeaderElement)
+			cp, err := decodeContent(t.CodecPrivate, ti.enc.private, maxHeaderElement)
 			if err != nil {
 				ti.err = fmt.Errorf("CodecPrivate: %w", err)
-				cp = nil
 			}
 			t.CodecPrivate = cp
-		} else if ti.err != nil && hasScope(ti.encs, scopePrivate) {
-			t.CodecPrivate = nil // still encoded: never hand it out as is
 		}
 		if ti.err != nil {
+			// The encodings are unknown or not undone: never hand out
+			// CodecPrivate as it is stored.
+			t.CodecPrivate = nil
 			ti.err = &TrackError{Track: t.ID, Err: ti.err}
 		}
 		if t.Codec == media.CodecPCM {
@@ -396,16 +406,6 @@ func parseAudio(t *media.Track, d []byte) {
 	if out > 0 && out < 1e7 {
 		t.SampleRate = int(out + 0.5) // SBR output rate
 	}
-}
-
-// hasScope reports whether any encoding applies to the given scope.
-func hasScope(encs []contentEncoding, scope uint64) bool {
-	for _, c := range encs {
-		if c.scope&scope != 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // frameSamples returns a function giving the samples in one frame of
@@ -581,17 +581,20 @@ func (rd *Reader) parseCues(p []byte) {
 // Track.Timescale (1000 per second for the usual TimestampScale).
 // CodecDelay is converted to samples at the track's sample rate and
 // SeekPreroll is in nanoseconds. CodecPrivate is returned decoded
-// (ContentEncodings with scope 2 undone); it is nil when it is still
-// encoded in a way the package cannot undo (see TrackErr).
+// (ContentEncodings with scope 2 undone); it is nil for every track
+// whose TrackErr is non-nil, whatever the encodings' scope.
 func (rd *Reader) Tracks() []media.Track { return rd.tracks }
 
 // TrackErr returns the *TrackError that ReadPacket returns in place of
 // every block of the track with the given Track.ID, or nil when the
 // track's ContentEncodings are supported (or it has none) or there is no
 // such track. It wraps media.ErrUnsupported for bzlib or lzo1x
-// compression, encryption and scope-4 encodings, and ErrFormat for a
-// malformed ContentEncodings element or a damaged CodecPrivate. Damage
-// found later in single frames is only reported by ReadPacket.
+// compression, encryption, scope-4 encodings, unknown compression
+// algorithms and ContentEncodingType values other than 0 and 1. It wraps
+// ErrFormat for a malformed ContentEncodings element, a repeated one,
+// more than 8 ContentEncoding elements, duplicate ContentEncodingOrder
+// values, an invalid ContentEncodingScope, or a damaged CodecPrivate.
+// Damage found later in single frames is only reported by ReadPacket.
 func (rd *Reader) TrackErr(id int) error {
 	for _, ti := range rd.tinfo {
 		if rd.tracks[ti.idx].ID == id {
@@ -754,10 +757,10 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 	if err != nil {
 		return nil
 	}
-	if len(ti.encs) > 0 {
+	if len(ti.enc.frame) > 0 {
 		budget := maxDecoded
 		for i, f := range frames {
-			d, err := decodeContent(f, ti.encs, scopeFrame, budget)
+			d, err := decodeContent(f, ti.enc.frame, budget)
 			if err != nil {
 				return &TrackError{Track: t.ID, Err: err}
 			}

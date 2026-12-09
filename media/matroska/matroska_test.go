@@ -2,6 +2,7 @@ package matroska
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"testing"
@@ -255,6 +256,10 @@ func FuzzReader(f *testing.F) {
 		}
 		for i := 0; i < 10000; i++ {
 			if _, err := r.ReadPacket(); err != nil {
+				var te *TrackError
+				if errors.As(err, &te) {
+					continue // the reader stays usable after a TrackError
+				}
 				break
 			}
 		}

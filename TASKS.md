@@ -33,7 +33,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | B8 | Cross-platform test runs: `GOOS=darwin` and `windows` builds and vet; real-machine runs wait on Josh's Mac and a Windows box | both | in progress | QA | |
 | B9 | widget fileURLPath: `file:` URLs with no path lost the dropped text | radui | done: merged c341ee7 | junior, reviewer | |
 | B10 | doc/markdown: deeply nested lists were O(depth³) slow; now cached like cmark | radlib | done: merged 28a1410 | senior, reviewer | |
-| B11 | web/css TestLinearBlocks times out under -race only (3 s limit); scale limit under -race like doc/pdf | radlib `fix/css-linear-race` | in progress | junior | |
+| B11 | web/css TestLinearBlocks times out under -race only | radlib | closed: the other team's `fix/v050-race-timing` already fixes it; our branch deleted | junior | |
 
 ## Tier 1: familiarize
 | # | Task | State | Owner | Waits on |
@@ -88,7 +88,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | 31 | Later widgets | radui | open | senior | tier 4 |
 
 ## The other team
-**Heads-up for the other team:** radlib doc/markdown changed at 28a1410 (block parser nonspace cache). Your `au/markdown-gfx` and `fix/markdown-footnote-cycle` will need a rebase over it. radui-go now pins radlib-go 5c9f0d5.
+**Heads-up for the other team:** radlib doc/markdown changed at 28a1410 (block parser nonspace cache). Your `au/markdown-gfx` and `fix/markdown-footnote-cycle` will need a rebase over it. radui-go now pins radlib-go 5c9f0d5. Our 28a1410 duplicates your 6955185 on `fix/v050-race-timing` (same nonspace cache), so that branch now conflicts in doc/markdown; sorry for the overlap. From now on we check your branches for a package before working in it.
 
 Josh (11:28 AM CT): this first coordinated round focuses on bug fixes, and overlap with the other team is fine for now. The no-overlap rule applies from the next handover. We still never delete, rebase or push to their branches.
 

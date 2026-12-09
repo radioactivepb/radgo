@@ -22,6 +22,8 @@ app/build: Builder.Default: replaces the defaults of earlier calls instead of ap
 app/build: Builder.String: "version" is a built-in option; declaring it with String, Bool or Int panics — v0.5.0 — Builder.Version reads -Dversion for every step
 app/build: Builder.Run: step output is hidden unless the step fails or -v is given — v0.5.0 — quiet output with live progress
 app/build: ArchiveOptions.Version: empty means Builder.Version (git describe) instead of no version in the names — v0.5.0 — archives are named by version without extra code
-app/build: ArchiveOptions.ModTime: zero means SOURCE_DATE_EPOCH, else the last commit's time, instead of each file's own time — v0.5.0 — reproducible archives by default
+app/build: ArchiveOptions.ModTime: zero means the last commit's time when SOURCE_DATE_EPOCH is unset, instead of each file's own time (SOURCE_DATE_EPOCH was already honoured in v0.4.0) — v0.5.0 — reproducible archives by default
+app/build: AppImage: the image's inner file times are Builder.SourceDate instead of each file's own time — v0.5.0 — reproducible images
+app/build: ArchiveOptions.Version and pack.App.Version: a version the caller sets with characters outside [0-9A-Za-z.+-] (for example "1.0 beta") makes Run fail instead of being used in file names — v0.5.0 — versions go into file and release names
 app/build: SOURCE_DATE_EPOCH: a malformed value makes Run fail with ErrUsage before any step runs instead of failing the archive step — v0.5.0 — the date is used by more steps than Archive
 app/build: pack.App.Version and pack.App.ReleaseDate: empty values given to AppImage, Flatpak, MacApp and App are filled from Builder.Version and Builder.SourceDate (git) — v0.5.0 — packages carry the real version and a reproducible date

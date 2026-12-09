@@ -169,6 +169,8 @@ hostile file cannot take unbounded memory, time or stack.
 
 ## Documentation
 
+This section is a merge gate: reviewers reject a branch whose public API is undocumented or whose use needs knowledge from outside its own docs. See "Documentation gate" at the top of PLAN.md for the full rule and the audit order.
+
 - Every package has a package comment: what it is for, what it
   implements (with spec or reference versions), its main types, and a
   short code sample.

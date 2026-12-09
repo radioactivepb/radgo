@@ -11,6 +11,13 @@
 > 5. **Sketches and reviews.** API sketches include the planned package doc. Reviewers reject any branch where a public API isn't documented, or where using it needs knowledge from outside its own docs.
 > 6. **Backfill.** The audit worker runs a docs pass that lists the packages failing items 1-3 and fixes them in this order: used packages, then browser packages, then the rest.
 > 7. **Top-level guide.** Each repo gets a guide (README or doc.go) with a map of the package areas and where to start.
+>
+> **Documentation gate, additions (Josh, 2026-12-08 10:50 PM CST, restated):** the gate above is a required merge gate and reviewers enforce it. Specifics:
+> - Package docs give purpose, when to use it, and a standalone quick start. Every export documents errors, concurrency safety and units.
+> - Runnable Examples for every package of real size. A concept shared by many packages gets one explanation page that the others link to.
+> - Reviewers reject undocumented or context-dependent interfaces.
+> - The doc audit goes: packages the apps use, then browser packages, then the rest. It checks that docs are accurate (match behaviour, units, errors), not only present.
+> - Each library has a top-level guide (README or doc.go) with a map of the areas and where to start.
 
 radui-go is a generic native UI toolkit for Go. Nothing in it is specific to
 browsers or any one application. It is organized in layers so an app can use
@@ -93,6 +100,37 @@ radlib-go PLAN.md, "Outstanding work". Tags need Josh's yes.
   editor widget on radlib text/buffer (huge files, multiple cursors),
   superscript in text layout (footnote refs), other platforms if wanted.
 - **v0.1-era snags:** see "Notes app: known snags".
+
+## Josh's review list (2026-12-08 10:51 PM CST; checked against main)
+
+Josh invited input ("I am not the end all be all"); the notes marked **Assessment** are mine, from reading the code. Checked against current main; none of the items below is fixed yet unless marked.
+
+### 1. Bugs and crash risks
+- [ ] **Properties.Set bounds and type guard** (`a11y/atspi_linux.go:593-598`). Confirmed: `vs[2].(float64)` with the `ok` dropped, and no length check. Check `len(vs) >= 3` and `ok`, return false (InvalidArgs) when malformed. **Assessment:** agree; also check the Text/other Set branches for the same pattern.
+- [ ] **Darwin class lookup before fallback** (`a11y/nsax_darwin.go:362-378`). Confirmed: `DefineClass` error falls straight back to bare `NSAccessibilityElement`, losing the `accessibilityPerform*` methods when a second Adapter opens. Call `darwin.Class(name)` first and use it if non-zero. **Assessment:** better to look up first, define only if absent, and keep the fallback only for a real define error. Needs a Mac test (test Mac is offline).
+- [ ] **indexInParent nil guard** (`a11y/atspi_linux.go:731-742`). Confirmed: `t.w.tree.Nodes[p].Children` with no check. Guard it and return -1. **Assessment:** `Nodes` may be a map or a slice; match the type (`pn, ok :=` for a map). Also guard `parent[...]` consumers like `a.ref(t.win, p)`.
+- [ ] **Idempotent Linux Close** (`a11y/atspi_linux.go:222`). Confirmed: no `closed` guard (the darwin one has it). **Assessment:** use `sync.Once` or an atomic, since `Close` may race with the bus goroutine.
+
+### 2. Correctness, parity, API consistency
+- [ ] **pdfcanvas ActualText span** (`gfx/pdfcanvas/pdfcanvas.go:497-498`). Confirmed: `sub := run; sub.Glyphs = run.Glyphs[i:j]` leaves `sub.End` at the parent's end. Set `sub.End = run.Glyphs[j].Cluster` when `j < len(run.Glyphs)`. **Assessment:** agree; add a mixed-font test that extracts text and checks nothing is duplicated. Watch right-to-left runs, where clusters decrease: the end bound may be the previous glyph's cluster there.
+- [ ] **Stale `*gfx.Surface` cache** (`pdfcanvas.go:55,418-424`). Confirmed: `images map[*gfx.Surface]*pdf.Image`. **Assessment:** prefer correctness over a doc note: key the cache by pointer plus a cheap content hash, or let callers opt in (`Canvas.DrawImageCached`). Document the retention either way.
+- [ ] **RADUI_A11Y parsing parity.** Confirmed: linux `== "1"` (atspi_linux.go:181), darwin `!= ""` (nsax_darwin.go:95). Use one helper with `strconv.ParseBool` semantics ("1", "true"; "0" and "" mean off). The package doc already says `RADUI_A11Y=1`.
+- [ ] **`a11y.Open(*Options)`** (`a11y/a11y.go`, `open_other.go`, both backends). **Assessment:** agree for API.md consistency, but it is breaking for the one caller (`widget/run.go`) and for experimental macOS code; do it now, before the next tag, with nil meaning defaults (AppName from `os.Args[0]`).
+- [ ] **Package doc sample in a11y** (a11y.go). Add a short code sample to the package comment next to the existing example_test.go.
+- [ ] **Deterministic genalias** (`gfx/internal/genalias/main.go:173-175`). Confirmed: types and funcs are sorted, `vars` is not. Sort `vars` by name too, and `consts` groups by their first name.
+- [ ] **Document macOS Expand/Collapse gap** in the a11y package doc's known-gaps list (the actionMask in `nsax_darwin.go` has no Expand/Collapse; Linux has them through DoAction). **Assessment:** better to implement them on macOS (`accessibilityPerformPress` on a disclosure element, or AXExpanded set) when a Mac is back; document until then.
+
+### 3. Ergonomics and loop plumbing
+- [ ] **Widget runner with Step and Run** (Josh's sketch: `Poller`, `Target`, `A11yBridge`, `RunOptions{AppName, A11y, OnTick}`, `Root.Step(win, ax)`, `Root.Run(app, win, opt)`). **Assessment:** `widget.Run(app, roots...)` already exists (`widget/run.go`) and does most of this: event dispatch, window close, and a11y connect in the background (the adapter opens in a goroutine because the bus can be slow to start). Keep Josh's sketch as the plan for the lower tier, with these adjustments:
+  - `window.App.Poll` is a range-over-func iterator (`for ev := range app.Poll()`), not `Poll() bool`, so `Poller` must match that or wrap it.
+  - Opening a11y synchronously in `Run` could stall startup on the bus; keep it asynchronous as now, and keep the first frame independent of it.
+  - Multi-window apps are why `Run` takes several roots; `Root.Step` as one frame of one root fits underneath it. Make `Run` a loop over `Step`, so the two tiers share code.
+  - Keep `widget` free of a `window` import where it is today; `run.go` already imports both, so either split it into a `widget/run` subpackage or keep the consumer-side interfaces and accept the import in this one file. Decide in the sketch review.
+  - Zero-value `RunOptions` and `nil` allowed, as Josh says. Add `OnTick` and an explicit `A11y` override.
+- [ ] **`Primary+` / `Mod+` shortcut tokens** (`window.ParseKey`, `widget.MenuItem.Shortcut`). `window.ParseKey` is in `window/keys.go`; `apps/notes/helpers.go` `platformKeys` currently rewrites "Ctrl+" to "⌘" by string. Resolve the token once in a window helper (`window.PlatformShortcut`) so menus, key binding and display all agree. **Assessment:** agree; use `Primary+` as the only name (one token is easier than two), accept `Mod+` as a synonym only if Josh wants it. Keep the Mac-specific exceptions (Control+Tab) explicit.
+- [ ] **Windows `file://` URI in apps/notes/export.go:44.** Confirmed `"file://" + p`. Use `(&url.URL{Scheme: "file", Path: filepath.ToSlash(p)}).String()`. **Assessment:** on Windows a drive path needs a leading slash (`/C:/...`), so add it when `p[1] == ':'`.
+
+Order: the four crash-risk items and the two cheap parity items first (small, one commit each), then pdfcanvas, then `a11y.Open(*Options)` together with the Run/Step work and the shortcut tokens as one reviewed API sketch.
 
 ## Ground rules
 

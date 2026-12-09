@@ -38,13 +38,18 @@ func ImmAssociateContextEx(h HWND, c HIMC, flags uint32) error {
 // GCS_RESULTSTR).
 func ImmCompositionString(c HIMC, index uint32) string {
 	n, _, _ := procImmGetCompositionStringW.Call(uintptr(c), uintptr(index), 0, 0)
-	if int32(n) <= 0 {
+	if int32(n) < 2 {
+		return "" // empty, an error (negative), or less than one unit
+	}
+	n = min(n, 1<<20) &^ 1
+	buf := make([]uint16, n/2)
+	// The second call returns the bytes it copied, which can be fewer if
+	// the composition changed in between.
+	got, _, _ := procImmGetCompositionStringW.Call(uintptr(c), uintptr(index), uintptr(unsafe.Pointer(&buf[0])), n)
+	if int32(got) <= 0 {
 		return ""
 	}
-	n = min(n, 1<<20)
-	buf := make([]uint16, n/2)
-	procImmGetCompositionStringW.Call(uintptr(c), uintptr(index), uintptr(unsafe.Pointer(&buf[0])), n)
-	return syscall.UTF16ToString(buf)
+	return syscall.UTF16ToString(buf[:min(got, n)/2])
 }
 
 // ImmCompositionCursor returns the caret position in the composition

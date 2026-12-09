@@ -608,10 +608,13 @@ func (rd *Reader) Tracks() []media.Track { return rd.tracks }
 // track's ContentEncodings are supported (or it has none) or there is no
 // such track. It wraps media.ErrUnsupported for bzlib or lzo1x
 // compression, encryption, scope-4 encodings, unknown compression
-// algorithms, ContentEncodingType values other than 0 and 1, and more
-// than one zlib compression in one scope (nested zlib). It wraps
+// algorithms, ContentEncodingType values other than 0 and 1, more than
+// one zlib compression in one scope (nested zlib), and a header-stripping
+// prefix undone before the zlib step of its scope. It wraps
 // ErrTooLarge when the track's decoded CodecPrivate would take the total
-// over the 64 MiB shared by all tracks. It wraps ErrFormat for a malformed ContentEncodings element, a repeated one,
+// over the 64 MiB shared by all tracks, or when its header-stripping
+// prefix (consecutive ones merged) is longer than 256 bytes. It wraps
+// ErrFormat for a malformed ContentEncodings element, a repeated one,
 // more than 8 ContentEncoding elements, duplicate ContentEncodingOrder
 // values, an invalid ContentEncodingScope, or a damaged CodecPrivate.
 // Damage found later in single frames is only reported by ReadPacket.
@@ -635,12 +638,14 @@ func (rd *Reader) enterCluster(e Element) {
 // Frames of tracks with ContentEncodings are returned decoded: header
 // stripping (ContentCompAlgo 3) and zlib (ContentCompAlgo 0) are undone,
 // highest ContentEncodingOrder first, and a block's inflated frames are
-// limited to 64 MiB. For a block that cannot
-// be decoded ReadPacket returns a *TrackError instead of the block's
-// frames: every block of a track with an unsupported encoding (bzlib,
-// lzo1x, any encryption including WebM's, scope 4; see TrackErr), and
-// single blocks whose zlib data is damaged (ErrFormat) or too large
-// (ErrTooLarge). Compressed or encrypted bytes are never returned as
+// limited to 64 MiB. For a block that cannot be decoded ReadPacket
+// returns a *TrackError instead of the block's frames: every block of a
+// track that failed when its header was parsed (an unsupported encoding
+// such as bzlib, lzo1x or any encryption including WebM's, wrapping
+// media.ErrUnsupported; malformed ContentEncodings, wrapping ErrFormat;
+// a header-stripping prefix over 256 bytes or the CodecPrivate budget,
+// wrapping ErrTooLarge; see TrackErr), and single blocks whose zlib data
+// is damaged (ErrFormat) or inflates past 64 MiB (ErrTooLarge). Compressed or encrypted bytes are never returned as
 // frames. After a *TrackError the Reader stays usable: the next call
 // continues with the next block, so other tracks can still be read.
 // Any other error ends the stream.

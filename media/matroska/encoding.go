@@ -16,10 +16,12 @@ import (
 // Err wraps media.ErrUnsupported when the track uses a ContentEncoding
 // this package does not implement (bzlib or lzo1x compression,
 // encryption, an encoding of another encoding, more than one zlib
-// compression for frames or for CodecPrivate), ErrFormat when the
+// compression for frames or for CodecPrivate, header stripping undone
+// before zlib), ErrFormat when the
 // encodings or the encoded data are malformed, and ErrTooLarge when a
-// block's frames inflate past 64 MiB or the decoded CodecPrivate of all
-// tracks would pass 64 MiB. errors.Is sees through a *TrackError to Err.
+// block's frames inflate past 64 MiB, the decoded CodecPrivate of all
+// tracks would pass 64 MiB, or a header-stripping prefix is longer than
+// 256 bytes. errors.Is sees through a *TrackError to Err.
 //
 // A TrackError does not end the stream: the block is dropped, and the
 // next ReadPacket continues with the next block, so callers that only
@@ -81,6 +83,12 @@ func (c *contentEncoding) unsupported() error {
 // or two.
 const maxContentEncodings = 8
 
+// maxStripPrefix is the longest header-stripping prefix (ContentCompAlgo
+// 3, consecutive ones merged) a track may use for frames or for
+// CodecPrivate; longer is ErrTooLarge. Muxers strip a few bytes of
+// sync or start code.
+const maxStripPrefix = 256
+
 // decodeStep is one step of undoing a track's encodings for one scope:
 // prepend prefix (header stripping, consecutive ones merged) or inflate.
 type decodeStep struct {
@@ -98,7 +106,9 @@ type trackEncodings struct {
 // that undo the encodings, highest ContentEncodingOrder first as RFC 9559
 // §5.1.4.1.31.2 requires, and the first reason the track's encodings
 // cannot be undone, or nil. When the error is non-nil the steps are
-// empty. Each scope gets at most maxContentEncodings steps, so the work
+// empty. Per scope there are at most maxContentEncodings steps, at most
+// one zlib step and no header-stripping prefix before it (in decoding
+// order), and each prefix is at most maxStripPrefix bytes, so the work
 // per frame is bounded however many encodings the file lists.
 func parseEncodings(d []byte) (trackEncodings, error) {
 	var encs []contentEncoding
@@ -156,9 +166,24 @@ func parseEncodings(d []byte) (trackEncodings, error) {
 	te := trackEncodings{frame: compile(encs, scopeFrame), private: compile(encs, scopePrivate)}
 	for _, steps := range [][]decodeStep{te.frame, te.private} {
 		n := 0
+		prefixed := false
 		for _, st := range steps {
 			if st.zlib {
 				n++
+				if prefixed {
+					// A prefix that feeds zlib can itself be a whole zlib
+					// stream, inflated again for every (even empty)
+					// frame. No muxer writes this; ffmpeg refuses
+					// combined encodings altogether.
+					return trackEncodings{}, fmt.Errorf("header stripping undone before zlib: %w", media.ErrUnsupported)
+				}
+			} else {
+				prefixed = true
+			}
+			if len(st.prefix) > maxStripPrefix {
+				// Every frame gets a copy of the prefix, so a large one
+				// turns tiny laced frames into a lot of copying.
+				return trackEncodings{}, fmt.Errorf("header-stripping prefix of %d bytes, more than %d: %w", len(st.prefix), maxStripPrefix, ErrTooLarge)
 			}
 		}
 		if n > 1 {

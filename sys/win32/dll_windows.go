@@ -61,7 +61,10 @@ type DLLError struct {
 	Err  error
 }
 
+// Error returns the DLL's name and the reason it did not load.
 func (e *DLLError) Error() string { return "win32: load " + e.Name + ": " + e.Err.Error() }
+
+// Unwrap returns the loader's error (a syscall.Errno).
 func (e *DLLError) Unwrap() error { return e.Err }
 
 // Proc is a function in a DLL. Safe for concurrent use.

@@ -2,6 +2,7 @@ package gfx
 
 import (
 	"math"
+	"runtime"
 	"testing"
 )
 
@@ -95,5 +96,27 @@ func TestDashClosedAndSubpaths(t *testing.T) {
 	s.Stroke(&q, StrokeStyle{Width: 2, Dash: []float64{10, 10}}, RGB(0, 0, 0))
 	if a, b := onRuns(s, 5), onRuns(s, 15); len(a) != 1 || len(b) != 1 || a[0] != b[0] {
 		t.Errorf("subpaths dashed differently: %v %v", a, b)
+	}
+}
+
+// TestStrokeManyRoundCapsMemory strokes the largest dash count allowed
+// with wide round caps. Every cap is a circle of hundreds of points, which
+// used to take three quarters of a gigabyte for this stroke.
+func TestStrokeManyRoundCapsMemory(t *testing.T) {
+	if testing.Short() {
+		t.Skip("allocates")
+	}
+	s := NewSurface(200, 200)
+	var p Path
+	p.MoveTo(0, 100).LineTo(2.6e5, 100)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	s.Stroke(&p, StrokeStyle{Width: 1000, Cap: RoundCap, Dash: []float64{1, 1}}, RGB(1, 2, 3))
+	runtime.ReadMemStats(&after)
+	if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 400 {
+		t.Errorf("stroke allocated %d MB", mb)
+	}
+	if s.Pixel(100, 100).A == 0 {
+		t.Error("nothing drawn")
 	}
 }

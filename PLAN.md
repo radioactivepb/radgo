@@ -32,13 +32,13 @@ Current task state: [TASKS.md](TASKS.md) (copy of the project's list, kept in st
 **Ready briefs, radlib-go** (role, model; the lead may change a model per task). Refreshed 2026-12-09 against the real branch list. Already merged and gone from the list: PR #9 `fix/outlinetext-holes-topo`, `fix/win32-call-escape`, `fix/dxf-zero-height-text`, `fix/textenc-html-doc`, `be/fix-zstd-window`, `be/web-origin`, `au/sys-ffi-objc-3`, `fix/app-build-v2-review`, `fix/cleanup-merge-wrap`, `fix/ffi-stubcount-dynlink`, `fix/p2c-nearest-lineweight`, `au/doc-pdf`, `au/encoding-app`, `be/docs-http3`, `be/docs-httpcache`. Gone entirely (merged and deleted): `fix/yaml-alias-budget`, `fix/websocket-oidc`, `fix/unicode-bugs`.
 - Tier 1: familiarize. Each worker reads the files above first.
 - Tier 2, bugs and fixes (all review work: reviewer, Fable medium, one branch at a time, regression test shown failing without the fix):
-  - `fix/dxf-followups` (2 commits): both patches are already on main (`git cherry` shows none unmerged), so nothing to review; delete the branch with the other merged ones. `be/fix-http3-path` and `be/fix-httpcache-status` were the same case and the reviewer deleted them on 2026-12-09 (their documentation-gate commits are on main through `be/docs-http3` and `be/docs-httpcache`).
+  - `fix/dxf-followups` (2 commits): both patches were already on main, so there was nothing to review; the branch is gone. `be/fix-http3-path` and `be/fix-httpcache-status` were the same case and the reviewer deleted them on 2026-12-09 (their documentation-gate commits are on main through `be/docs-http3` and `be/docs-httpcache`).
   - Open items on main to check, then a senior (Opus) only if still open: the DXF zero-height text and `EncodeFile` HTML-mode items are merged (`fix/dxf-zero-height-text`, `fix/textenc-html-doc`); the reviewer confirms in the code.
   - Security pass over the new parsers and network code after the fixes: security auditor, Fable.
 - Tier 3, minor:
-  - Review and merge the documentation and audit branches: `au/docs-used` (9 commits), `au/docs-p2c-drawing`, `au/docs-p2c-cleanup`, `au/docs-p2c-pdf`, `au/api-review` (4), `au/fuzz-net` (7), `au/fuzz-formats` (16), `au/image-webp-exif` (7), `au/intl-tables` (8), `au/zstd-squashfs` (7), `au/text` (11), `au/web-html-css` (10), `au/sys-desktop` (11), `au/markdown-gfx` (12): reviewer, Fable medium (Opus for the small ones). Branches that only add PLAN notes are folded into PLAN.md by a junior (Sonnet).
+  - Review and merge the documentation and audit branches: `au/docs-p2c-drawing`, `au/docs-p2c-cleanup`, `au/docs-p2c-pdf` (combined on `jr/docs-p2c`), `au/api-review`, `au/sys-desktop`, `au/markdown-gfx`: reviewer, Fable medium (Opus for the small ones). `au/docs-used`, `au/fuzz-net`, `au/fuzz-formats`, `au/image-webp-exif`, `au/intl-tables`, `au/zstd-squashfs`, `au/text` and `au/web-html-css` are no longer on the remote. Branches that only add PLAN notes are folded into PLAN.md by a junior (Sonnet).
   - `au/sys-ffi-objc` and `au/sys-ffi-objc-2` (23 commits each, differ from each other; `au/sys-ffi-objc-3` is merged): reviewer decides what is left, keeps at most one, deletes the other.
-  - `be/fetch-core` (4 commits, WIP): keep as the web/fetch pick-up point; `be/web-origin` is merged, delete if still present.
+  - `be/fetch-core` (4 commits, WIP): keep as the web/fetch pick-up point; `be/web-origin` is merged and gone.
   - `be/httpencoding` (1 commit, not on main) next to the `be/sketch-httpencoding` sketch (6 commits, signed off): reviewer, Fable medium, checks what it is and reviews or closes it.
   - Documentation-gate audit (used packages, browser packages, rest), checking accuracy: junior, Sonnet, reviewer checking.
   - AppImage runtime checksum pin in `build.go` (`AppSpec.AppImage.RuntimeSHA256`): junior, Sonnet.
@@ -46,7 +46,7 @@ Current task state: [TASKS.md](TASKS.md) (copy of the project's list, kept in st
   - Delete merged branches: junior, Haiku.
 - Tier 4, major:
   - `remove/v0.4.0-legacy` (1 commit; net/ntlm, crypto/md4, net/bloburl): needs Josh's decision first, then senior, Opus, with a release note.
-  - `tk/apicompat` (2 commits, API compatibility check against the last tag): review and merge: reviewer, Fable medium; it gates the matched v0.5.0.
+  - `tk/apicompat` (API compatibility check against the last tag): merged as internal/apicompat (ce78704); branch gone.
   - API review list and `api-breaks.txt` for v0.5.0, from `au/api-review`: senior, Opus, with the reviewer.
   - v0.5.0: QA, Opus, runs the checks (including `go test -race`); release, Sonnet, tags only after the reviewer confirms every commit since v0.4.0 was reviewed and Josh says yes.
 - Tier 5, features (each starts with a reviewed API sketch; huge browser features stay paused until Josh says):
@@ -78,12 +78,12 @@ Current task state: [TASKS.md](TASKS.md) (copy of the project's list, kept in st
 Roster and flow: [TEAM.md](TEAM.md). Only today's plan runs (DECISIONS.md, Josh's standing feature pause).
 
 **Gates before the tag** (owner → next step):
-- tk/apicompat: 8 required fixes from review (Toolkit senior) → reviewer.
-- fix/v050-race-timing (radlib): race-only time scale for web/css and doc/markdown, plus the cubic nested-list fix 8ee3e4d (lead's Opus senior thread) → reviewer → QA.
-- fix/v050-radui-race (radui 22a1ee8): test clock for TestDamageRepaint, linux/386 vet step → in review.
+- tk/apicompat: merged as internal/apicompat (ce78704); branch gone.
+- fix/v050-race-timing (radlib; branch gone): race-only time scale for web/css and doc/markdown, plus the cubic nested-list fix 8ee3e4d (lead's Opus senior thread): merged 2869dbe.
+- fix/v050-radui-race (radui): merged 4067794 (branch gone); test clock for TestDamageRepaint, linux/386 vet step.
 - a11y crash guards properties-set, index-in-parent, close-once (radui): approved → QA. darwin-class is a refactor only; it waits for a Mac run.
 - Fail-open security fixes: webauthn, pkcs12, regex BacktrackLimit 0, matroska (Toolkit senior) → reviewer → QA → security-auditor confirms.
-- jr/v050-sys-experimental (1d87df7): docs only → in review.
+- jr/v050-sys-experimental: merged d8c393e (branch gone).
 - Security audit of v0.4.0..main / v0.3.0..main (security-auditor) → verdict to lead.
 - Release checklist and notes (release, branch rel/v050) → lead.
 - QA full `go test -race ./...` on both mains after the above merge.
@@ -143,7 +143,7 @@ What this means:
 
 > "We also would like to 1.0 and version match libraries and ui today but I understand that probably won't happen. At the very least we should shoot for version matching the libraries before we 1.0 print2cad and before our next release of mentorsoft"
 
-- **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. Print2CAD 1.0 and MentorSoft's next release pin v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
+- **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
 - **Stretch:** a matched v1.0.0, likely within days. The API review lists what blocks 1.0.
 
 ### Pick-up notes, v0.5.0 (paused 2026-12-09 ~5:56 AM CST until 9:01 AM)
@@ -151,13 +151,13 @@ What this means:
 - **radlib main bf83ea3:** every commit since v0.4.0 has been reviewed (app/build v2 plus its fixes, PR #9, PR #10, dxf, textenc, lineweight, doc/pdf, http3, httpcache, zstd, web/origin, ffi/objc, encoding-app, win32). gofmt and vet are clean on 5 targets.
   - **`go test -race ./...` fails on two timing tests only, both under load:** doc/markdown TestPathological (deeply nested lists 11 s) and web/css TestLinearBlocks (3–5 s).
   - **Fix:** merge au/markdown-gfx after its review fixes (gfx left-clip interpolation from the near endpoint, the mirrored huge-coordinate check, a count-based cubic test, a GFM table cell cap). That removes the quadratic list case. Give the timing assertions a race-aware bound.
-  - **Release notes:** release/v0.5.0-notes-draft.md (app/build breaks). The fixes section is drafted in the manager's scratch notes; rebuild it from `git log --first-parent v0.4.0..main` if lost.
+  - **Release notes:** release/v0.5.0-notes.md (draft; the old notes-draft.md is merged into it). The fixes section is drafted in the manager's scratch notes; rebuild it from `git log --first-parent v0.4.0..main` if lost.
 - **radui main ab55cfb:** genalias-sort and objc-copies are merged. Three items block the tag:
   1. widget TestDamageRepaint fails under -race every run (since v0.3.0), so the test needs to become deterministic.
   2. fix/pdfcanvas-actualtext needs its review fixes: out-of-order clusters, a documented base+mark gap, RADUI_REQUIRE_FONTS=1.
   3. build.go `check` must vet linux/386 again.
   Then pin radlib v0.5.0 in go.mod (the release commit) and tag radui v0.5.0. The builder for these was stopped by the pause with nothing pushed; restart it.
-- **Waiting review:** au/text (9b1138d), au/web-html-css (9f3890c), au/markdown-gfx (fixes pending), au/sys-desktop, au/zstd-squashfs, au/intl-tables, au/fuzz-net, au/fuzz-formats, au/docs-used (worker-reviewed, ready to merge), au/docs-p2c-*, be/sketch-httpencoding (signed off).
+- **Waiting review (branches still on the remote):** au/markdown-gfx (fixes pending), au/sys-desktop, au/docs-p2c-* (combined on jr/docs-p2c, held), be/sketch-httpencoding (signed off). au/text, au/web-html-css, au/zstd-squashfs, au/intl-tables, au/fuzz-net, au/fuzz-formats and au/docs-used are no longer on the remote.
 - **Filed:** outlinetext 16k-triangle fan takes 56 s in raster fillEdges and ignores the RecognizeContext deadline (pre-existing). archive/extract MaxBytes/MaxFiles=0 fails open (proof pending). intl/locale SetKeyword aliasing and intl/plural Samples aliasing (MentorSoft) are to be fixed after 8.
 
 ### Versioning policy (lead PM, 2026-12-09)
@@ -168,7 +168,7 @@ What this means:
 - **First aligned release:** v0.5.0 for both repos, with radui skipping v0.4.0. This is pending Josh's word. 1.0 comes later, for both together.
 - **Release checklist additions:**
   - diff main against the last tag and confirm every commit in the range was reviewed;
-  - run the API compatibility check (tk/apicompat, in progress) against the last tag, which fails on any break not listed;
+  - run the API compatibility check (internal/apicompat, from tk/apicompat ce78704) against the last tag, which fails on any break not listed;
   - a minor or major tag in one repo without the matching tag in the other fails the check.
 
 ### API stability review
@@ -192,9 +192,11 @@ Josh wants the structure of everything in use settled now, so that later fixes a
 **Who does what:**
 - radlib inventory: au/api-review (`api-review/radlib.md`), written by the Browser Engine worker, now redirected.
 - radui inventory: written once the radui fix list is merged. It includes the widget commits pushed straight to main (95fe441, 7dc7c3e, 0233465, 04f8123 and 7865c19), and the planned breaks a11y.Open(*Options), Run options/Step and the Primary+ token.
-- Compatibility checker: tk/apicompat, stdlib go/types only.
+- Compatibility checker: internal/apicompat (from tk/apicompat ce78704), stdlib go/types only.
 
 The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
+
+**EXPERIMENTAL, WORK IN PROGRESS (labelled per DECISIONS.md, 2026-12-09 2:46 PM CT):** `web/origin` (new since v0.4.0; the first piece of web/fetch). Also, from the sketch branches merged on exp/sketches-1 (API sketches only: every function is unimplemented and panics or returns an "unimplemented" error): container/btree, encoding/jsonc, encoding/jsonpatch, encoding/jsonpointer, encoding/msgpack, math/geom, storage/lru, text/diff, text/fuzzy, text/glob and text/semver. encoding/jsonpatch vendors json-patch/json-patch-tests (commit 2a928f9, copied unmodified into testdata): Apache-2.0 as stated in its README (the upstream repo has no LICENSE file) plus the jsonpatch-js BSD notice; the licence text is in testdata/json-patch-tests.LICENSE. The label is in its package doc, the README status row and here. The sys packages that have run only against fake services (portal, notify, tray, hotkey, power, netmon, idle, ffi, objc) carry the marker line `Experimental:` in their package docs (merged d8c393e).
 
 **Stable/experimental list:** this starts empty. A package is moved to stable when it passes the review, the documentation gate, tests and fuzzing. Used packages are done first.
 
@@ -304,7 +306,7 @@ sys/serial, sys/win32, cad/*, font/outlinetext.
 **State at 2026-12-08 3:30 PM CST.** v0.3.1 holds everything merged so
 far (image/svg limits, web/sri, sys/serial and feat/cad included); main
 is v0.3.1 plus PLAN edits. Branches: main and feat/scan only. feat/scan
-(Print2CAD: image/docscan, image/vectorize, text/ocr, [wip]) was reviewed
+(RadTrace: image/docscan, image/vectorize, text/ocr, [wip]) was reviewed
 2026-12-08 2:15 PM CST and NOT merged; Josh: leave it, do not merge or
 delete. To pass it needs tests checked against a reference or corpus,
 Examples, a trained `text/ocr/model.bin`, removal of
@@ -335,7 +337,7 @@ Updated 2026-12-08 9:35 PM CST. Tagged: radlib-go v0.3.5 (bab7214, Unicode 18), 
 | Library Manager | after PR #9 | pre-existing on main: a 16,000-triangle ring sharing one vertex overruns the outlinetext deadline (55.7 s); fix after PR #9 lands to avoid conflicts |
 | Library Manager | builders | js-ast doc fixes (review: merge after fixes); web/fetch+origin sketch revision (review: approve with changes, 16 items); fonts fix round |
 | Library Manager | auditors | web/html+css (then web/dom, web/layout sketches); doc/pdf; markdown/gfx/colorspace; sys/ffi/objc/assoc/dirs/memfd; GPU renderer + display list + libvulkan de-risk sketch |
-| Library Manager | Josh | DWG calibration check; Windows run of the v0.3.2 app/update test exe; Print2CAD 0.2.3-test3 (published 8:00 AM); Mac run of radui ⌘W; Windows serial checklist for rv/mentorsoft-sys (step 6 error text) |
+| Library Manager | Josh | DWG calibration check; Windows run of the v0.3.2 app/update test exe; RadTrace 0.2.3-test3 (published 8:00 AM); Mac run of radui ⌘W; Windows serial checklist for rv/mentorsoft-sys (step 6 error text) |
 
 **app/update on Windows (PM decision, 2026-12-08 3:40 PM CST).** Unverified:
 no app adopts app/update on Windows until Josh's run of its test binary
@@ -358,7 +360,7 @@ review; tags only with Josh's yes. Windows code (sys/win32, radui
 Windows backend) stays experimental until more of Josh's real-Windows
 runs.
 
-**v0.3.3 (2026-12-08 4:10 PM CST).** In on main, untagged: Print2CAD PR #7
+**v0.3.3 (2026-12-08 4:10 PM CST).** In on main, untagged: RadTrace PR #7
 (outlinetext junk-shape checks: counters, solidity, pair solidity) and
 PR #6 (pass-1 cluster raster cache, output identical to main), reviewed
 and merged by a reviewer with fixes on top (shape checks bounded to
@@ -984,7 +986,7 @@ Code goes branch, independent review, merge; only PLAN.md goes straight to main 
 ## Reviewer notes: fonts (2026-12-08 5:35 PM CST, branch rv/fonts)
 
 Reviewed font/sfnt, font/shape and font/sysfont for correctness and
-hostile input (radui text rendering and Print2CAD text recognition use
+hostile input (radui text rendering and RadTrace text recognition use
 them; sysfont reads whatever is installed). font/outlinetext untouched.
 The branch is rebased on main 4b94002. Before every push: gofmt; go vet
 on linux/amd64, linux/386, linux/arm64, darwin/arm64 and windows/amd64;
@@ -1089,6 +1091,100 @@ Glyph::get_points shifts by lsb - xMin) and FreeType (system libfreetype,
 FT_LOAD_NO_SCALE) both place it at xMin 0, as sfnt does; c448ab4 adds a
 test with those reference values.
 
+## Reviewer notes: MentorSoft sys packages (2026-12-08 4:56 PM CST, updated 5:15 PM CST)
+
+Branch `rv/mentorsoft-sys` (from main at 995dca6; not merged). An
+independent review returned "merge after fixes"; those fixes are the
+515a6ea, 056ca21, 9ff0c4b and 1b4ad89 rows (5:15 PM CST). Scope:
+sys/serial, sys/win32, sys/portal, which MentorSoft depends on (see
+"Package usage"). sys/dbus and encoding/desktopentry were read only, not
+edited (a separate reviewer is merging dbus fixes). Checks run: gofmt;
+go vet ./sys/... ./app/... for linux/amd64, linux/386, linux/arm64,
+darwin/arm64, darwin/amd64, windows/amd64, windows/386; `go test -race` on serial,
+win32, portal and their in-repo users (assoc, hotkey, notify, power,
+netmon, autostart); GOARCH=386 tests of the three. Windows-only code was
+checked by cross-compiled vet and the compiler's escape analysis
+(`GOOS=windows go build -gcflags=-m`), not run.
+
+**Fixed (each Linux-testable fix has a test that fails before it):**
+
+| Sev | Commit | What |
+|---|---|---|
+| High | f5aa6ae | sys/win32: Proc.Call and hresultCall lacked `//go:uintptrescapes`, so every `uintptr(unsafe.Pointer(&x))` argument was a plain integer to the compiler: stack locals (RECT, MONITORINFO, WINDOWPLACEMENT, registry outputs) stayed on the stack across Find and the variadic call, and heap objects referenced only by the uintptr (CreateWindowEx's class and title, which Windows reads during the WM_NCCREATE callback into Go) could be collected. **Needs a real Windows run.** |
+| High | 21b911f | sys/serial (Windows): Read/Write gave the caller's buffer to overlapped ReadFile/WriteFile; escape analysis kept it on the caller's stack, which can move while the driver still uses it. Buffers are now heap-forced; `call()` marked uintptrescapes (DCB, COMMTIMEOUTS on the stack before); an abort from ResetOutputBuffer no longer reads as os.ErrClosed (see 9ff0c4b); COMMTIMEOUTS set at Open (Writes before the first Read used the previous program's timeouts); XonChar/XoffChar set to 0x11/0x13 (SetCommState fails when they are equal); a 0-byte Write no longer loops forever. **Needs a real Windows run.** |
+| Medium | 5e6a3b6 | sys/serial (Windows): Drain used FlushFileBuffers, a synchronous call with no OVERLAPPED, on the overlapped handle; with a Read pending its completion is not safe, and Close waited behind it. Now polls ClearCommError's cbOutQue (as pyserial does) and returns os.ErrClosed once Close starts. **Needs a real Windows run.** |
+| Medium | 0a00705 | sys/serial: Read returned io.EOF wrapped with the port name at a hang-up (USB adapter unplugged on Linux), so `err == io.EOF` failed and io.Copy, io.ReadFull and bufio.Scanner saw an error. |
+| Medium | 1d338c4 | sys/portal: a context that ended during the method call (before the Request handle came back) left the dialog open; Close is now sent to the handle predicted from the token (Inhibit too). A Response not shaped (ua{sv}) read as success; replies without values panicked (vs[0]); file://host/path URIs became local paths. |
+| Low | 001037a | sys/win32: ShellExecute, RegDWORD and RegString cut strings at a NUL (`a.txt\x00.exe`); they now refuse them. sys/assoc.Open already refused NUL. Windows part **needs a real Windows run** (TestShellExecuteRefusesNUL). |
+| Low | 3962e56 | sys/serial (Linux): CIBAUD (separate input speed) left by an earlier program survived Open/SetOptions. |
+| Low | b179f11 | sys/serial (Unix): SetDTR, ModemStatus, Drain, SetOptions, Break etc. after Close returned "use of closed file", not os.ErrClosed. |
+| Low | 20c0247 | sys/serial (Unix): a device the poller refuses would give Reads that fail at once with EAGAIN and no timeouts; Open now returns ErrUnsupported. Matters for macOS (kqueue on ttys unverified). |
+| Low | 27ae673 | sys/win32: ImmCompositionString indexed an empty buffer on a 1-byte size and ignored the second call's count; BrowseForFolder initialised COM on whatever thread it was on and never balanced it. **Needs a real Windows run.** |
+| Low-Med | 515a6ea | sys/serial (Windows): Drain had no limit; it now returns an error matching the new `ErrDrainStalled` once the output queue has not shrunk for 1 s (poll every 5 ms; Close ends it within one poll). An abort with the port still open, and ERROR_DEVICE_NOT_CONNECTED / ERROR_GEN_FAILURE / ERROR_BAD_COMMAND (what USB serial drivers report after removal), now match the new `ErrPortLost` (Errno wrapped too); a Close-caused abort is still os.ErrClosed. Read and Drain docs say what each platform returns when the adapter goes away. Stall rule tested on Linux (TestDrainWatch). **Needs a real Windows run.** |
+| Low | 056ca21 | sys/serial (Windows): rbuf/wbuf, which exist only to force the overlapped buffers onto the heap, carry a DO NOT REMOVE comment naming the bug; runtime.KeepAlive after each wait; TestEscapeAnchors (portable, source-anchored) fails if the stores, the KeepAlive calls or call()'s uintptrescapes go. KeepAlive alone would not move a buffer off the stack. |
+| Low | 9ff0c4b | sys/serial (Windows): a Write ended by ResetOutputBuffer (PURGE_TXABORT) would have matched ErrPortLost after 515a6ea; purges are counted and that Write gets an error that is neither ErrPortLost nor os.ErrClosed. **Needs a real Windows run.** |
+| Low | 280be9b | sys/serial (Windows): the purge count is a seqlock (bumped before and after PurgeComm, purges serialised), closing the window in 9ff0c4b where a Write that began just before PurgeComm reported ErrPortLost; rule tested on Linux (TestPurgedDuring). **Needs a real Windows run.** |
+| Low | 1b4ad89 | sys/portal: TestInhibitClose covers release() and the ctx-ends-mid-call Close in Inhibit. |
+| Doc | 06ba308 | Doc comments on DLLError.Error/Unwrap, DialogError.Error, portal.ErrClosed. |
+
+**Windows Close change 8ee33c1, reviewed statically.** Correct as far as
+static reading goes: Close marks the port closed under the mutex, so no
+operation can begin after it; it re-issues CancelIoEx every 20 ms until
+the WaitGroup of begun operations drains, which covers an operation that
+passed begin but had not reached the driver; handles (port, two events)
+are closed only after every operation has ended, so no handle is used
+after close or reused. A blocked Read's GetOverlappedResult returns
+ERROR_OPERATION_ABORTED and Read reports os.ErrClosed. Limits: a driver
+that does not cancel reads holds Close until the read timeout (500 ms
+with no timeout set, else the timeout); a Drain could not be cancelled
+before 5e6a3b6.
+
+**Josh: Windows run for rv/mentorsoft-sys** (MentorSoft built against
+this branch, drive connected; test binaries:
+`GOOS=windows GOARCH=amd64 go test -c ./sys/win32` and `./sys/serial`,
+386 too; the serial tests are Linux-only except TestEscapeAnchors and
+TestDrainWatch):
+
+1. Connect and leave live monitoring running 10 minutes: no garbled values, errors or crash.
+2. Write a parameter, read it back, then save and load a parameter set.
+3. With RTS set to "toggle" (RS-485 converter), repeat 1–2: replies arrive and nothing hangs.
+4. Run auto-find over two ports with the drive on the second: it is found and the first port is dropped.
+5. Disconnect while a read is waiting: the app responds within a second, no freeze.
+6. Unplug the USB adapter mid-monitoring: an error within a few seconds, no hang or CPU spin; note the exact error text shown. Replug and reconnect.
+7. Start another serial program, change its port settings, close it, then connect with MentorSoft: works first time.
+8. Exercise the UI: open/resize windows, file open/save dialogs, folder picker, copy/paste, typing in fields, IME if available.
+9. Run win32.test.exe -test.v (GOOS=windows go test -c ./sys/win32): all pass.
+10. Leave MentorSoft idle and connected 1 hour, then use it: no crash.
+
+ERROR_ACCESS_DENIED (5) is not mapped to ErrPortLost; add it if Josh's unplug test shows it.
+
+**Open (not fixed):**
+- sys/serial: Linux and macOS Close waits for a Drain in progress, and
+  Drain has no limit there (tcdrain is not interruptible; documented in
+  the Drain doc). On Windows, which error a given USB driver returns on
+  removal is not verified: ErrPortLost covers the codes known from
+  usbser/FTDI/Prolific reports; others (such as ERROR_ACCESS_DENIED)
+  come through as the driver's error (checklist item 6). Parity
+  errors read as NUL on Linux (INPCK without PARMRK) but pass the
+  received byte on Windows (fErrorChar off); not documented as a
+  difference yet. Ports sorts "COM10" before "COM3" (string order).
+  macOS backend still never run.
+- sys/win32: `ptrFrom`/`FromLParam` reinterpret a uintptr as a pointer
+  (hiding it from vet's unsafeptr check); acceptable for memory Windows
+  owns, as documented, but callers must not use them on Go memory that
+  is not otherwise kept alive. UTF16Ptr still truncates at NUL by design
+  (titles, class names). Window procedures that panic crash the process
+  (syscall.NewCallback); documented nowhere.
+- sys/portal: for portals older than handle_token support, a Response
+  that arrives before the handle is known is still missed (comment in
+  request); GlobalShortcuts drops events when its 32-entry buffer is
+  full (documented).
+- Notes for the sys/dbus reviewer (not edited here): Client.Call holds
+  c.mu across the socket send (client.go Call), so a send blocked on a
+  full socket blocks every other caller and anything in the dispatch
+  path that takes c.mu; Call's final select picks at random when the
+  reply and ctx.Done are both ready.
+
 ## Reviewer notes: v0.3.4 security merge (2026-12-08 4:49 PM CST)
 
 Independent review of sec/round4-web (a2a41dc, ba875af) and
@@ -1143,7 +1239,7 @@ Open (not blocking):
   9715c35 before this merge) are two copies of one rule; move them into
   one internal package later (not done here).
 
-## Reviewer notes: Print2CAD parsers (2026-12-08 5:05 PM CST)
+## Reviewer notes: RadTrace parsers (2026-12-08 5:05 PM CST)
 
 Scope: `image/exif`, `image/jpegmeta`, `text/textenc` as used on data from
 untrusted PDFs. Branch `rv/p2c-parsers`, not merged. Each fix has a test
@@ -1261,8 +1357,8 @@ labels read identically, sizes included. DejaVu Sans (Bold) and Carlito
 lines change size (DejaVu up to 0.5%, Carlito 3.5%) and some readings change (Carlito loses a
 bracket; FreeSans "[X1]" improves). Junk from random polygons is about
 the same (runs 229/251/931 -> 233/249/927); filled squares beside labels
-no longer read as "M". This matches Print2CAD's hostile-page DXF diffs.
-Print2CAD decides whether that is acceptable for v0.3.2; if DXF must stay
+no longer read as "M". This matches RadTrace's hostile-page DXF diffs.
+RadTrace decides whether that is acceptable for v0.3.2; if DXF must stay
 byte-identical, revert 4069c98 or make it an option before tagging.
 Not checked: the WO-40564 reference drawing, the installed-Arial path.
 
@@ -1964,9 +2060,9 @@ Design notes for the workers, not fixed:
   (the main go.mod is clean). Build it to a temp dir and run with RADLIB_PION;
   do not commit its go.mod changes.
 
-## cad packages from Print2CAD (2026-12-08, branch feat/cad)
+## cad packages from RadTrace (2026-12-08, branch feat/cad)
 
-Print2CAD's coordinator moved its general code here: `cad/drawing`,
+RadTrace's coordinator moved its general code here: `cad/drawing`,
 `cad/dxf`, `cad/cleanup` and `font/outlinetext`, all
 experimental. Decisions and gaps:
 
@@ -1983,7 +2079,7 @@ experimental. Decisions and gaps:
   (the files remain in history before this commit; do not restore or
   consult them). To do: cad/dwg — clean-room rewrite from the public ODA
   spec by a session that has never seen LibreDWG; do not consult
-  LibreDWG. Print2CAD keeps its own writer meanwhile.
+  LibreDWG. RadTrace keeps its own writer meanwhile.
 - `cleanup`: work bounded by `ArcOptions.MaxArcSegments` (default 128),
   `DefaultMaxUnionEdges` (4000) and 64 ends per point in `Join`.
 - `outlinetext` imports `cad/drawing` for its point type. It bundles
@@ -2015,7 +2111,7 @@ was quadratic on NaN or infinite coordinates or tolerance
 
 **Source rule.** The only source is the ODA "Open Design Specification for
 .dwg files" PDF that Josh supplies. The writer session must never have seen
-LibreDWG (code, docs or notes), Print2CAD's DWG notes or code, or any
+LibreDWG (code, docs or notes), RadTrace's DWG notes or code, or any
 earlier radlib-go history. It is cloned at depth 1 and must not fetch older
 history or clone print2cad. The PDF stays out of git: keep it under the
 session's scratchpad, never commit it or quote long passages from it, and
@@ -2069,7 +2165,7 @@ until the reviewer passes it.
 4. Limits: huge drawings (300k entities), NaN or Inf coordinates rejected
    with an error, long strings.
 5. Acceptance (Josh, Windows): the same golden drawings open with no
-   recovery prompt in AutoCAD or the free ODA viewer/converter. Print2CAD
+   recovery prompt in AutoCAD or the free ODA viewer/converter. RadTrace
    runs `-format dwg` on its test PDFs.
 6. Usual checks: gofmt, vet on 5 targets, Examples, package doc, README
    Testing row, PROVENANCE complete.
@@ -2077,10 +2173,10 @@ until the reviewer passes it.
 **Reviewer.** A second fresh session under the same source rule (never saw
 LibreDWG or the old code). It checks each PROVENANCE citation against the
 PDF, re-derives a sample of the bit-level structures, reviews the tests and
-API, and runs the checks. Then the Library Manager merges it, Print2CAD
+API, and runs the checks. Then the Library Manager merges it, RadTrace
 tests it, and Josh checks it on Windows before any tag.
 
-**Getting the PDF to the session.** A file uploaded to the Print2CAD session
+**Getting the PDF to the session.** A file uploaded to the RadTrace session
 does not reach a new session. Josh uploads the PDF into the DWG writer
 session (and again into the reviewer session) once it is started.
 
@@ -2114,7 +2210,7 @@ fuller round 4 notes are on sec/round4-web, not merged).
 ## Reviewer notes: cad/dxf, cad/drawing, cad/cleanup (2026-12-08 5:50 PM CST, branch au/cad-dxf)
 
 Scope: DXF only (writer, reader), geometry in cad/cleanup and cad/drawing.
-Print2CAD uses `dxf.ParseVersion`, `dxf.WriteFile`, `dxf.Options`,
+RadTrace uses `dxf.ParseVersion`, `dxf.WriteFile`, `dxf.Options`,
 `cleanup.{ArcsFromSegments,BezierToArc,MergeCollinear,MergeArcs,Join,
 PurgeCollinear,UnionRings}` and the `drawing` model. Checked with ezdxf 1.4.5
 (`DXF_EZDXF=<python>` runs the audit tests) and a structural validator in
@@ -2139,7 +2235,7 @@ Findings fixed (cleanup): MergeArcs with tol 0/NaN merged unrelated arcs; UnionR
 Complexity at 100k segments (4-core shared box): MergeCollinear 0.3 s, MergeArcs 0.1 s, ArcsFromSegments 0.07 s, Join 0.4 s, PurgeCollinear 0.4 s, FitCircle 1 ms, UnionRings (1000 cells) 30 ms. No quadratic pass found under realistic input; MergeCollinear can degrade only when many lines share one bucket and offset window but have distinct directions more than tol/length apart (needs coordinates around 1e7 and tol 1e-4).
 
 Open items:
-- `Style.LineWidth` ("constant width for polylines") is not written: group 43 is always 0. Writing it would change the look of Print2CAD output (it sets raw stroke widths), so it is left for a decision.
+- `Style.LineWidth` ("constant width for polylines") is not written: group 43 is always 0. Writing it would change the look of RadTrace output (it sets raw stroke widths), so it is left for a decision.
 - MergeArcs quantises centre and radius to tol, so arcs straddling a cell edge are not merged (same class as the MergeCollinear bucket edge, not fixed).
 - BulgeArc has no guard for equal points (documented precondition).
 - Not opened in AutoCAD; only ezdxf and the Go reader.
@@ -2375,12 +2471,12 @@ Open:
 - Bug: `drawing.NearestLineweight` returned 5 (0.05 mm, the thinnest weight) for huge widths (from about 2e16 mm the float distances tie or lose precision, and +Inf) instead of 211. Fixed in 55d065a; widths of 2.11 mm or more now give 211, NaN, -Inf and negative widths give 5.
 - Tie rule (review follow-up): a width exactly halfway between two standard weights rounds up, to the thicker weight. Before, the strict `<` kept the thinner weight, but float error in `mm*100` made some ties round up (0.07 gave 9, 0.14 gave 15) and others down (0.11 gave 9, 1.13 gave 106). The width is now rounded to 1e-6 hundredths and compared with the midpoints. AutoCAD's own rounding could not be verified here (no AutoCAD); half up is the chosen rule and is documented in the godoc. The cad/dxf writer now writes `Style.Lineweight` 11 as 13 (was 9); 7 stays 9.
 - Test: TestNearestLineweight covers the listed midpoint cases, every standard weight and every standard-pair midpoint, 2e16/1e300/+Inf, NaN/-Inf/negative; the cases fail without the fix.
-- Print2CAD impact: internal/convert/convert.go:586 passes a width in mm taken from the PDF, so a huge line width became the thinnest weight, and widths at a midpoint rounded inconsistently. Print2CAD pins radlib-go v0.3.1 and needs the version bump to get this.
-- Open (follow-up, new API, not added): a `LineweightDefault` (-3) constant; Print2CAD writes the literal -3.
+- RadTrace impact: internal/convert/convert.go:586 passes a width in mm taken from the PDF, so a huge line width became the thinnest weight, and widths at a midpoint rounded inconsistently. RadTrace pins radlib-go v0.3.1 and needs the version bump to get this.
+- Open (follow-up, new API, not added): a `LineweightDefault` (-3) constant; RadTrace writes the literal -3.
 
 ## Reviewer notes: doc/pdf audit (2026-12-08 9:10 PM CST, branch au/doc-pdf)
 
-Weighted toward what Print2CAD calls: `OpenFile` (with a password), `Page`, `Contents`, `Resolve`, `ReadStream`, `TextString`, annotations. It does not use the writer, the interpreter or fonts; those were audited for the library's sake.
+Weighted toward what RadTrace calls: `OpenFile` (with a password), `Page`, `Contents`, `Resolve`, `ReadStream`, `TextString`, annotations. It does not use the writer, the interpreter or fonts; those were audited for the library's sake.
 
 Findings and fixes (one commit each, each with a test in `doc/pdf/audit_test.go`):
 
@@ -2445,6 +2541,22 @@ From the API review (au/api-review, auth/webauthn "fix before stable").
 - Release note: "webauthn: a Session with no Expires is now rejected (ErrSessionExpired), and VerifyAssertion checks the session's allow list and user like FinishLogin (ErrUnknownCredential)."
 - Not done here (separate add-only items from the review): `CredentialLookupContext`/`FinishLoginContext`, `ErrChallenge`, `ErrOrigin`.
 
+## Reviewer notes: matroska strip-then-zlib refusal (2026-12-09)
+- Branch fix/mkv-strip-zlib (ff51f45); reviewer and security known issue: strip-then-zlib prefix inflate amplification. When the decoding order undid a header strip before the zlib step of the same scope, the prefix (up to 256 bytes) could itself be a whole zlib stream and was inflated again for every frame: a 910-byte file with 512 empty laced frames gave 116 MiB of frames.
+- No muxer writes that order (mkvmerge uses header removal or zlib alone; ffmpeg refuses combined encodings), so such a track now fails closed with a *TrackError wrapping media.ErrUnsupported, for frames and CodecPrivate; zlib undone before a strip still works.
+- Docs: the package doc lists all ContentEncodings limits; ReadPacket, TrackErr, TrackError and ErrTooLarge docs updated (the ErrTooLarge message is unchanged).
+- Behaviour an app would notice: tracks whose encodings undo header stripping before zlib (none known in real files) now return *TrackError.
+- matroska limits now: 8 ContentEncodings per track; one zlib per scope with no strip before it; 256-byte strip prefix; 64 MiB decoded frames per block (256 MiB maximum once ReaderOptions exist); 64 MiB decoded CodecPrivate across all tracks.
+- Known issue: fixed lacing with no encodings turns a 7-byte block into 256 packets (about 4.1 s per MB, also on main before this branch).
+- Release note: "matroska: tracks that undo header stripping before zlib are refused (*TrackError wrapping media.ErrUnsupported)."
+
+## Reviewer notes: matroska header-strip prefix cap (2026-12-09)
+- Branch fix/mkv-strip-prefix (aa7362e), security auditor finding K1 (medium): ContentCompSettings for header stripping (ContentCompAlgo 3) had no length cap and every frame gets its own copy, so 256 empty laced frames behind a large prefix turned a tiny block into a lot of copying.
+- The merged prefix (frames or CodecPrivate) is now capped at 256 bytes; over it the track fails closed with a *TrackError wrapping ErrTooLarge and a nil CodecPrivate. The cap stays unexported until ReaderOptions exist.
+- Behaviour an app would notice: a file whose header-stripping prefix is over 256 bytes (none known) now returns *TrackError for that track.
+- matroska limits now: 8 ContentEncodings per track, one zlib per scope, 256-byte strip prefix, 64 MiB decoded frames per block (256 MiB maximum once ReaderOptions exist), 64 MiB decoded CodecPrivate across all tracks.
+- Release note: "matroska: header-stripping prefixes over 256 bytes are refused (*TrackError wrapping ErrTooLarge)."
+
 ## Reviewer notes: pkcs12 files without a MAC (2026-12-09, 10:21 AM CST, branch fix/pkcs12-no-mac)
 - Bug (API review c): with no MacData, Decode skipped the MAC check and decoded the file with no integrity check. It now rejects such files with ErrNoMAC. TestDecodeNoMAC (testdata/nomac.p12, made with `openssl pkcs12 -export -nomac`) failed on main.
 - Add-only API: DecodeChainWith(pfxData, password, *DecodeOptions), nil meaning defaults; DecodeOptions{AllowNoMAC, MaxIterations, MaxTotalIterations, MaxBags}, zero meaning default; DefaultMaxIterations 10M (per derivation), DefaultMaxTotalIterations 2M, DefaultMaxBags 1024; sentinels ErrNoMAC, ErrTooLarge, ErrUnsupported. Decode keeps its 4-value signature.
@@ -2471,7 +2583,7 @@ From the API review (au/api-review, auth/webauthn "fix before stable").
 - Open, not fixed: compress/zstd/zstd.test (a compiled test binary) is committed; Decode has no output limit (callers decoding untrusted data should use NewReader with io.LimitReader); seek-table entries with uncompressed size 0 are skipped without decoding their frame. Not overlapping: origin/be/fix-zstd-window (991e4f8, ReaderOptions window limit) touches frame-header code in zstd.go; this branch changes only the sequence loop and dict.go, and `git merge-tree` merges the two cleanly.
 ## Reviewer notes: intl tables (2026-12-09, 5:30 AM CST, branch au/intl-tables)
 
-Scope: intl/{datetime,locale,number,plural}, intl/internal/cldrdata, internal/rtable, internal/utf8g, weighted by radui-go use (widget/calendar.go, widget/datepicker.go, widget/root.go, apps/notes/spell.go: locale.Parse/FromEnv/Canonical/WeekInfo/IsRightToLeft, datetime.New with styles and fields in UTC, number.New/FormatInt). The au/unicode-intl audit (Node 22 conformance, plural canonicalization) is merged and was not repeated; CLDR stays at 48.2. Stopped early for the Print2CAD release.
+Scope: intl/{datetime,locale,number,plural}, intl/internal/cldrdata, internal/rtable, internal/utf8g, weighted by radui-go use (widget/calendar.go, widget/datepicker.go, widget/root.go, apps/notes/spell.go: locale.Parse/FromEnv/Canonical/WeekInfo/IsRightToLeft, datetime.New with styles and fields in UTC, number.New/FormatInt). The au/unicode-intl audit (Node 22 conformance, plural canonicalization) is merged and was not repeated; CLDR stays at 48.2. Stopped early for the RadTrace release.
 
 **Fixed (one commit each, test fails without the fix).**
 1. intl/locale/locale.go `applyLanguageRule` and `langID`: tags with many variants (BCP 47 sets no limit) were quadratic: Canonical of 16,000 variants (128 KB) took 42 s; datetime.New on 256 KB took 90 s. Two-variant alias rules are now tried only for variants that start one (`pairFirst`), and the base name is built once. Commit aaaa5f7, TestManyVariantsLinear.
@@ -2492,11 +2604,11 @@ Scope: intl/{datetime,locale,number,plural}, intl/internal/cldrdata, internal/rt
 ## Reviewer notes: image/webp, image/anim, image/exif (2026-12-09, 5:30 AM CST)
 
 Scope: `image/webp` (RIFF/VP8X/ANIM/ANMF/ALPH container, VP8, VP8L),
-`image/anim` (compositor), `image/exif` (Print2CAD reads it from untrusted
+`image/anim` (compositor), `image/exif` (RadTrace reads it from untrusted
 PDFs). Branch `au/image-webp-exif`. Reference: Pillow 13.0.0 with libwebp
 1.6.0 (no dwebp/webpinfo in the sandbox, libwebp-test-data unreachable).
 Each fix has a test that failed before it. Wrapped up early for the
-Print2CAD release.
+RadTrace release.
 
 **Fixed**
 
@@ -2528,7 +2640,7 @@ Print2CAD release.
   (Chrome, Pillow) uses the bitstream size and only checks the canvas
   bounds. `TestFrameSizeFromBitstream`. 72968f5.
 - Docs, exif: `Tag` now says Raw aliases the Parse input (the open item
-  from the Print2CAD notes; docs were silent, behaviour kept) and that BYTE
+  from the RadTrace notes; docs were silent, behaviour kept) and that BYTE
   values are in both Ints and Raw; README said 16 MB of decoded values, the
   limit is 64 MiB held. cbb995d.
 
@@ -2572,7 +2684,7 @@ Print2CAD release.
   reach a few hundred MB within the bit-count check (as libwebp).
 - No encoder exists; anim has no fuzz target of its own (exercised by
   webp FuzzDecode). Compositor panics on a Frame with nil Image.
-## Reviewer notes: web/html + web/css Stage 1 audit (2026-12-09, branch au/web-html-css; paused, Print2CAD first)
+## Reviewer notes: web/html + web/css Stage 1 audit (2026-12-09, branch au/web-html-css; paused, RadTrace first)
 
 Conformance (suites fetched fresh, never committed): web/html testdata is byte-identical to html5lib-tests (tokenizer, encoding) and WPT html/syntax/parsing/resources (tree). Tree construction: 1,967 cases, all pass with scripting on and off (3,898 runs; the test now runs unmarked cases in both modes, it ran them with scripting on only). Tokenizer 7,042 pass (4 lone-surrogate cases skipped), encoding 82 pass; scripted_*.dat (6 cases) need a JS engine. web/css: css-parsing-tests identical to upstream and passing (old-algorithm cases skipped, listed in the test); css-tokenizer-tests (romainmenke) 287/287 via new `CSS_TOKENIZER_TESTS=<tests dir>` test (2 url( whitespace cases follow the current spec, not the corpus). README rows are accurate except web/html's deep nesting claim, now corrected.
 
@@ -2584,7 +2696,7 @@ Open items: (1) `:nth-child/-of-type/-last-child` (and `of S`) recount siblings 
 ## Reviewer notes: fuzz-net (2026-12-09, 5:40 AM CST)
 
 Scope: Fuzz tests for the network parsers that had none. Stopped early
-because the Print2CAD release took priority. Done: net/quic,
+because the RadTrace release took priority. Done: net/quic,
 net/http3 and net/doh. Not started: net/ssh, net/sftp, net/turn,
 net/httpcache, net/idna, net/psl (open below). No earlier PLAN
 findings were open for these three packages.
@@ -2651,7 +2763,7 @@ Open, not fixed:
 Scope: fuzz targets for parsers of untrusted input that had none:
 auth/jwt, auth/oidc, crypto/cose, doc/internal/opc, archive/extract,
 archive/zipx. Branch au/fuzz-formats (rebased on f57c1b2). Cut short by
-the Print2CAD release: text/atom and media/internal/pktdur were not
+the RadTrace release: text/atom and media/internal/pktdur were not
 started. Earlier notes (jwt ba875af, oidc 39715ea claim names) were
 already fixed; not redone.
 
@@ -2730,6 +2842,175 @@ Scope: the radlib-go packages RadTrace uses (cad/cleanup, cad/drawing, cad/dxf, 
 Also checked: new tests pass on GOARCH=386; vet on the five targets.
 Open: text/textenc does not state concurrency safety for Encoding (safe) or Decoder (one goroutine) (documentation gate). font/outlinetext Options.Debug godoc says nothing about concurrency. The Debug race test is not on this branch (it fails -race until fixed); it is in the bug report.
 
+## Reviewer notes: markdown, gfx, colorspace (2026-12-08 5:55 PM CST, branch au/markdown-gfx)
+
+Audit of the three packages MentorSoft uses (it calls only gfx.Color, Rect,
+Point, Surface, StrokeStyle, Path, RGB, NewSurface and FromImage). radui-go
+(which uses image/gfx as its rasterizer) passes `go test ./...` with
+CGO_ENABLED=0 against this branch through a scratch `replace` in a throwaway
+clone; that go.mod change is not committed anywhere.
+
+**doc/markdown.**
+- Conformance: CommonMark 0.31.2 655/655 (0 skipped); GFM spec 661 passed,
+  0 failed, 11 skipped (the documented task-list and old-emphasis examples);
+  extensions 29/29; regression 26/26.
+- Fixed: `*[a](b)` repeated n times was quadratic (18 s at 80k repeats):
+  closing a link with no delimiters inside walked the whole delimiter stack.
+  Fixed: findNextNonspace rescanned each line's indentation once per open
+  container, so a depth-d indented nested list was cubic (3500 deep: 15 s,
+  now under 1 s). Regression cases: TestPathologicalEmphasisBeforeLinks and
+  TestPathologicalIndentedLists (see the merge note below).
+- Merged to main as fix/au-markdown-gfx-rb: main already had the nested-list
+  fix (6955185, TestPathologicalIndentedLists) and its own race-aware
+  TestPathological budget (1 s, 10 s under -race), so both are kept as on
+  main and the 10 s bound above is not applied. The emphasis case is
+  TestPathologicalEmphasisBeforeLinks (2 s times raceTimeScale; 66.7 s
+  before the fix, 0.44 s after).
+- Scaling measured at 20k/40k/80k for about 40 shapes (brackets, emphasis,
+  block quotes, lists, backticks, 80k reference definitions and uses, images,
+  tables, autolinks, footnotes, HTML): all linear after the two fixes.
+- HTML renderer: no finding. Attribute values, titles, language class and
+  footnote ids are escaped or percent-encoded; destinations are normalized
+  (so `java&#10;script:` and control characters cannot form a scheme).
+  Default output passes raw HTML and `javascript:` links through, as
+  CommonMark requires, with GFM's tag filter; this is documented in the
+  package comment. With Options.SafeHTML raw HTML is dropped and
+  javascript:, vbscript:, file: and non-image data: URLs become an empty
+  href/src (checked with case, entity, whitespace, reference-definition and
+  autolink variants). Apps showing untrusted text must set SafeHTML.
+
+**image/gfx.**
+- Fixed (medium): the rasterizer clamped each coordinate to +-2^30
+  independently, which changes the slope of any edge with an endpoint beyond
+  that; a wedge with its far vertex at (1e10, 5e9) lost an edge. Edges are
+  now clipped by interpolation (halved differences, finite up to MaxFloat64).
+- Fixed: NewSurface/NewSurfaceFrom accepted sizes whose byte count wraps int
+  (32768x32768 on 386 made a zero-length buffer); they now panic "surface
+  too large". Allocation for large non-wrapping sizes is still the caller's
+  to bound.
+- Fixed: DrawMask panicked for offsets near the int limits (x+m.X wrapped on
+  386, and at MaxInt on 64-bit); the box is now computed in 64 bits.
+- Fixed: strokes with very many round joins or caps (the 2^18 dash limit
+  with a 1000 px round cap took 770 MB) coarsen the circles once they total
+  over 2^23 points (165 MB). circlePoly's int(+Inf) for half-widths over 1e16
+  tolerances gave 8 points on amd64 and 512 on arm64; clamped in float.
+- Checked, no finding: NaN/Inf and huge coordinates (the existing fuzz test
+  plus 40 s FuzzDraw, clean); degenerate curves; negative or zero width (zero
+  means 1, negative draws nothing); zero-total, negative, NaN and tiny dash
+  patterns (solid, no loop); dash counts past 2^18 (solid); coverage
+  accumulation is float32, so there is no integer overflow on 386 (386 test
+  run clean); clip and layer boxes are intersected with the surface before
+  allocation; gradients with no stops, equal offsets, NaN offsets, Inf
+  radii, zero-length axes and unknown spreads.
+
+**image/colorspace.**
+- Checked against CSS Color 4: sRGB transfer thresholds (0.04045 and
+  0.0031308), XYZ and Bradford matrices, D50 white, Lab epsilon and kappa,
+  OKLab reference values for red, green, blue; 8-bit round trips for every
+  grey and a 52^3 grid of colours through all spaces and String/Parse;
+  rounding at 0 and 255 (half rounds up); NaN channels give 0 in NRGBA.
+- Fixed: normHue returned exactly 360 for tiny negative angles (HSV, HSL,
+  HWB hue of RGB{1, 0, 1e-17}) and -0 for -360.
+- Fixed: OKLab used Ottosson's rounded matrix, putting white 1e-7 out of
+  gamut, so oklab(1 0 0) printed as oklch(1 0 344.0546). Now the CSS Color 4
+  matrices; InGamut allows 1e-9. OKLab/OKLCH values move by about 1e-8.
+- Fixed: Parse("oklch(0.5 1e300 20)") and similar returned NaN channels, and
+  String printed unparseable `oklch(NaN NaN 0)`. a, b and chroma are bounded
+  at 1e6 and String falls back to Hex for non-finite colours.
+
+**Open items.**
+- Memory for legitimately huge surfaces (NewSurface(100000, 100000)) is not
+  capped; Go cannot recover from the out-of-memory.
+- The dash limit counts dashes, not their cost; a wide round-cap stroke at
+  the limit still takes about 165 MB and 0.4 s.
+- gfx Stroke culls nothing outside the clip: long dashed paths mostly off
+  surface are still tessellated.
+- Colorspace hues of achromatic colours (OKLCH of grey) are numerical noise
+  rather than "powerless"; unchanged.
+
+## Reviewer notes: sys-desktop (2026-12-09, 5:40 AM CST)
+
+Branch au/sys-desktop. Scope: sys/dbus (open items from "Reviewer notes:
+v0.3.4 security merge"), sys/portal, sys/notify, sys/tray, sys/fswatch,
+weighted by radui-go's use (window/desktop_linux.go: portal settings,
+Watch, file dialogs; Notes: fswatch.AddRecursive, notify.Send, tray.New,
+portal.OpenURI; a11y uses dbus.Conn only). Stopped early for the
+Print2CAD release; the open list below is what was not finished.
+
+Fixed, each with a test that fails before:
+- sys/dbus Client.Call held c.mu across the socket write, so a bus that
+  stopped reading stalled the reader (replies and signals for everyone).
+  The pending reply is registered from a hook once the serial is known;
+  unfollow no longer sends under c.mu (lock order). TestCallWriteDoesNotStallReader.
+- sys/dbus Call's final select dropped a reply that arrived as ctx ended
+  (random pick); Client.await takes it once the reader has. TestAwaitKeepsTakenReply.
+- sys/dbus replies to well-known names were taken from any sender. When
+  a subscription follows the name, the reply must come from its owner at
+  send time, its owner now, or the bus (portal and notify are covered).
+  Call's doc updated. TestReplySpoof/test.Followed.
+- sys/dbus descriptors sent with a good reply or a handled call but not
+  referenced by any h value stayed open until GC (40 fds per 20 messages);
+  closed after decoding. Method's doc updated. TestUnreferencedFilesClosed.
+- sys/dbus TestDecodeBudget's 2 s wall-clock limit (missed under -race
+  at load 4: 2.1 s) now counts values decoded against the budget; a
+  loosened budget still fails it.
+- sys/portal request, Version/PowerSaver, Inhibit, NetworkStatus and
+  CanReach panicked (index out of range) on a reply with no values;
+  now an error. TestEmptyReplies.
+- sys/notify Notify and GetCapabilities replies with no value panicked
+  New, Send and Capabilities. TestEmptyReplies.
+- sys/notify a Timeout under 1 ms was sent as 0 ("never expire"); now
+  rounded up (doc gives the unit). TestShortTimeout.
+- sys/notify absolute icon paths were pasted raw into "file://" URIs
+  ("%", "#", "?" changed the file); built with net/url. TestIconPathEscaped.
+- sys/tray dbusmenu GetGroupProperties with one ID repeated 130,000 times
+  (1 MB call from any session peer) took 106 s and 105 GB of allocation
+  on the handler goroutine; IDs deduplicated, item PNGs encoded once.
+  TestGroupPropertiesBounded.
+
+Behaviour an app may notice: replies to followed well-known names from
+other connections are ignored (the call waits for the real one or its
+ctx); unreferenced descriptors are closed; portal/notify return an error
+instead of panicking on empty replies (on main this is main's call1 in
+portal.go and inhibit.go, which replaced this branch's version at the
+merge); sub-millisecond notification
+timeouts expire after 1 ms.
+
+Checked, no bug found: the v0.3.4 "test-only data races" (sys/portal
+portal_test.go clean in three -race runs, sys/dbus client_test.go in
+every -race run here); portal Response/SettingChanged handlers check signatures and
+lengths; Portal.Close, Notifier.Close, Tray.Close and Watcher.Close are
+idempotent; inotify Close (the fd stays non-blocking, Fd() does not
+switch it); vet on linux/amd64, 386, arm64, darwin/arm64, windows/amd64,
+freebsd/amd64 for the five packages. radui-go window, apps/notes and a11y vet
+against the branch through a scratch go.work (CGO_ENABLED=0).
+
+Not run: fuzzing (no new decoder; FuzzRead and FuzzValue unchanged and
+the stop came first).
+
+Open, not fixed (found or suspected, no fix or test yet):
+- fswatch AddRecursive on a symlink to a directory (filepath.WalkDir does
+  not follow the root) or on a file watches nothing and returns nil;
+  Remove of a recursive root has the same blind spot. Notes' folder may
+  be a symlink.
+- fswatch inotify: after a watched directory is renamed and re-added,
+  in.path keeps the old name mapped to the same wd, so Remove(old name)
+  removes the new name's watch. Recursive Remove walks the disk, so
+  watches of subdirectories moved out of the tree stay after Remove.
+- fswatch AddRecursive that fails part way (watch limit, a subdirectory
+  removed between listing and adding) returns the error but leaves the
+  watches it added; under a recursive root, a new directory's existing
+  entries are emitted before the directory's own Create.
+- fswatch underRecursive never matches under the root "/" (or "C:\").
+- fswatch kqueue (Mac-untested): a removed watched directory's own
+  descriptor stays open until Close (sync returns early when the root is
+  gone without unwatching what it owned).
+- sys/notify freedesktop: a NotificationClosed or ActionInvoked that the
+  server sends before Send records the ID is lost and the ID mapping
+  stays (servers that close at once under do-not-disturb).
+- sys/portal Open subscribes with context.Background(): a bus that never
+  answers AddMatch hangs Open (Dial has a 2 s deadline only for Hello).
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)
@@ -2795,7 +3076,7 @@ hook; a JS wrapper slot on web/dom nodes). ES2025 wording is now ES2026.
 - **No removals.** Josh, 2026-12-08: "Don't get rid of unused things, this
   is supposed to be a library." Every package is kept and maintained. The
   former keep and freeze lists are one list now; nothing is frozen. Used
-  packages (MentorSoft, Print2CAD, radui) get attention first, then the rest
+  packages (MentorSoft, RadTrace, radui) get attention first, then the rest
   at normal priority: audits, fuzzing and coverage include the formerly
   frozen packages. PR #8 (ntlm, md4, bloburl removal) was closed without
   merging; branch remove/v0.4.0-legacy is kept for the record. The tiered
@@ -2811,7 +3092,7 @@ hook; a JS wrapper slot on web/dom nodes). ES2025 wording is now ES2026.
 - **What goes into the library (Josh, 2026-12-08 5:55 PM CST):** "For
   projects they should only add to the library what is useful. For the
   libraries themselves? They should be a wealth of tools."
-  - App projects (MentorSoft, Print2CAD, the browser, others) send PRs only
+  - App projects (MentorSoft, RadTrace, the browser, others) send PRs only
     for what they actually use; the Library Manager reviews them for that.
   - The library team may add new packages and features on its own
     initiative, to make radlib-go and radui-go a broad toolkit. Same rules
@@ -3075,7 +3356,7 @@ Effort goes to used packages first (lead PM, 2026-12-08). Recompute with
   image/{colorspace,gfx}, intl/{datetime,locale,number,plural}, sys/{assoc,dbus,dirs,ffi,memfd,objc,portal,serial,win32},
   unicode/{bidi,linebreak,norm,segment,width}; radui-go a11y, gfx, platform/{darwin,wayland,wayland/xkb,wayland/xkb/compose},
   text, widget, window.
-- **Print2CAD (16):** cad/{cleanup,drawing,dxf}, doc/pdf, font/{outlinetext,sfnt,shape,sysfont},
+- **RadTrace (16):** cad/{cleanup,drawing,dxf}, doc/pdf, font/{outlinetext,sfnt,shape,sysfont},
   image/{exif,jpegmeta}, text/textenc, unicode/{bidi,norm,segment}.
 - **radui-go notes app / toolkit only:** app/{instance,pack}, archive/squashfs, compress/zstd, encoding/{plist,toml},
   hash/xxhash, image/{anim,webp}, sys/{fswatch,notify,tray}, text/{buffer,fts,highlight(+grammars,themes),regex,spell};

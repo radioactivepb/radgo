@@ -328,7 +328,9 @@ func decodeAlpha(b []byte, w, h, max int) ([]uint8, error) {
 	}
 	method := b[0] & 3
 	filter := (b[0] >> 2) & 3
-	if b[0]>>6 != 0 || method > 1 {
+	// Bits 4-5 are the pre-processing (level reduction) hint; libwebp
+	// refuses values over 1, and reserved bits 6-7, as invalid.
+	if b[0]>>6 != 0 || (b[0]>>4)&3 > 1 || method > 1 {
 		return nil, errAlpha
 	}
 	var a []uint8

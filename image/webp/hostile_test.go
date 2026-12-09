@@ -3,6 +3,7 @@ package webp
 import (
 	"bytes"
 	"encoding/binary"
+	"os"
 	"runtime"
 	"testing"
 )
@@ -162,5 +163,27 @@ func TestVP8TinyPartition(t *testing.T) {
 	}
 	if n := after.TotalAlloc - before.TotalAlloc; n > 16<<20 {
 		t.Fatalf("allocated %d MB for a %d-byte file", n>>20, len(data))
+	}
+}
+
+// libwebp refuses an ALPH chunk whose pre-processing field (bits 4-5) is
+// over 1, as it does reserved bits; Pillow 13 (libwebp 1.6.0) fails to
+// decode such a file.
+func TestAlphaPreprocessing(t *testing.T) {
+	data, err := os.ReadFile("testdata/alpha_filter_1.webp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := bytes.Index(data, []byte("ALPH")) + 8
+	if at < 8 {
+		t.Fatal("no ALPH chunk")
+	}
+	for pp := byte(0); pp < 4; pp++ {
+		b := append([]byte(nil), data...)
+		b[at] = b[at]&^0x30 | pp<<4
+		_, _, err := (&Decoder{}).DecodeImage(b)
+		if (err == nil) != (pp <= 1) {
+			t.Errorf("pre-processing %d: err %v", pp, err)
+		}
 	}
 }

@@ -27,7 +27,9 @@ type Options struct {
 	// ordinary KeyEvent instead of closing the window through the Window
 	// menu, so an app with tabs or documents can close one of those first.
 	// The window then closes on Command-W only if the app calls Close; the
-	// Close menu item still works with the mouse. Command-Q still sends a
+	// Close menu item still works with the mouse. So when Command-W finds
+	// nothing left to close (the last tab or document), the app should
+	// close the window itself, or the key does nothing. Command-Q still sends a
 	// CloseEvent to every window. The key is matched by position (the
 	// key where W sits on a US layout), so on layouts such as AZERTY or
 	// Dvorak the layout's own W key still closes the window through the

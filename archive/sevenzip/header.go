@@ -29,9 +29,11 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"strings"
 	"time"
 	"unicode/utf16"
-	"unsafe"
+	"unicode/utf8"
+	"unsafe" // Sizeof only, to charge header structures to the budget
 )
 
 // maxCoders is the most coders a folder may have. 7-Zip writes at most
@@ -203,7 +205,9 @@ func (p *buf) uint64() uint64 {
 }
 
 func (p *buf) bits(n int) []bool {
-	p.charge(n, 1) // n is a checked count: the slice is made either way
+	if !p.charge(n, 1) {
+		return nil // p.err is set; callers check it before indexing
+	}
 	v := make([]bool, n)
 	var cur byte
 	for i := 0; i < n; i++ {
@@ -218,7 +222,9 @@ func (p *buf) bits(n int) []bool {
 // definedBits reads the "all defined" byte and, if zero, a bit vector.
 func (p *buf) definedBits(n int) []bool {
 	if p.byte() != 0 {
-		p.charge(n, 1)
+		if !p.charge(n, 1) {
+			return nil
+		}
 		v := make([]bool, n)
 		for i := range v {
 			v[i] = true
@@ -234,8 +240,13 @@ type digests struct {
 }
 
 func (p *buf) digests(n int) digests {
-	p.charge(n, 4)
+	if !p.charge(n, 4) {
+		return digests{} // p.err is set; callers check it before indexing
+	}
 	d := digests{defined: p.definedBits(n), crc: make([]uint32, n)}
+	if p.err != nil {
+		return digests{}
+	}
 	for i := 0; i < n && p.err == nil; i++ {
 		if d.defined[i] {
 			d.crc[i] = p.uint32()
@@ -460,6 +471,9 @@ func (p *buf) unpackInfo(s *streams) {
 		}
 		if id == idCRC {
 			d := p.digests(n)
+			if p.err != nil {
+				return
+			}
 			for i := range s.folders {
 				s.folders[i].hasCRC, s.folders[i].crc = d.defined[i], d.crc[i]
 			}
@@ -543,6 +557,9 @@ func (p *buf) subStreamsInfo(s *streams) {
 	for p.err == nil && id != idEnd {
 		if id == idCRC {
 			d := p.digests(unknown)
+			if p.err != nil {
+				return
+			}
 			k, u := 0, 0
 			for i, f := range s.folders {
 				n := s.numSub[i]
@@ -637,6 +654,7 @@ func (p *buf) filesInfo() []fileInfo {
 		files[i].hasStream = true
 	}
 	var emptyStream, emptyFile []bool
+	var seen [idWinAttributes + 1]bool
 	numEmpty := 0
 	for {
 		id := p.byte()
@@ -647,6 +665,13 @@ func (p *buf) filesInfo() []fileInfo {
 		data := &buf{b: p.bytes(size), lim: p.lim}
 		if p.err != nil {
 			break
+		}
+		if id >= idEmptyStream && id <= idWinAttributes {
+			if seen[id] { // each property may be given once
+				p.fail()
+				break
+			}
+			seen[id] = true
 		}
 		switch id {
 		case idEmptyStream:
@@ -660,6 +685,9 @@ func (p *buf) filesInfo() []fileInfo {
 			}
 		case idEmptyFile, idAnti:
 			v := data.bits(numEmpty)
+			if data.err != nil {
+				break
+			}
 			if id == idEmptyFile {
 				emptyFile = v
 			} else {
@@ -678,25 +706,29 @@ func (p *buf) filesInfo() []fileInfo {
 			}
 			b := data.b
 			for i := range files {
-				var u []uint16
-				for {
-					if len(b) < 2 {
-						p.fail()
+				end := -1
+				for j := 0; j+1 < len(b); j += 2 {
+					if b[j] == 0 && b[j+1] == 0 {
+						end = j
 						break
 					}
-					c := binary.LittleEndian.Uint16(b)
-					b = b[2:]
-					if c == 0 {
-						break
-					}
-					u = append(u, c)
 				}
-				files[i].name = string(utf16.Decode(u))
+				if end < 0 {
+					p.fail()
+					break
+				}
+				// Names are charged to the header budget at their
+				// UTF-8 size before they are built.
+				if !p.charge(utf8Len(b[:end]), 1) {
+					break
+				}
+				files[i].name = decodeName(b[:end])
+				b = b[end+2:]
 			}
 		case idCTime, idATime, idMTime:
 			def := data.definedBits(n)
-			if data.byte() != 0 {
-				p.fail()
+			if data.byte() != 0 || data.err != nil {
+				data.fail()
 				break
 			}
 			for i := range files {
@@ -715,8 +747,8 @@ func (p *buf) filesInfo() []fileInfo {
 			}
 		case idWinAttributes:
 			def := data.definedBits(n)
-			if data.byte() != 0 {
-				p.fail()
+			if data.byte() != 0 || data.err != nil {
+				data.fail()
 				break
 			}
 			for i := range files {
@@ -725,9 +757,12 @@ func (p *buf) filesInfo() []fileInfo {
 				}
 			}
 		}
-		if data.err != nil {
-			p.fail()
+		if data.err != nil && p.err == nil {
+			p.err = data.err // ErrFormat, or the budget's ErrTooManyEntries
 		}
+	}
+	if p.err != nil {
+		return nil
 	}
 	k := 0
 	for i := range files {
@@ -754,4 +789,44 @@ func methodName(id []byte) string {
 		return "AES"
 	}
 	return fmt.Sprintf("%x", id)
+}
+
+// utf8Len returns the length in UTF-8 of the UTF-16LE text u, decoded as
+// decodeName decodes it.
+func utf8Len(u []byte) int {
+	n := 0
+	for i := 0; i+1 < len(u); {
+		r, w := utf16At(u, i)
+		n += utf8.RuneLen(r)
+		i += w
+	}
+	return n
+}
+
+// decodeName decodes the UTF-16LE text u (no terminator); unpaired
+// surrogates become U+FFFD.
+func decodeName(u []byte) string {
+	var sb strings.Builder
+	sb.Grow(utf8Len(u))
+	for i := 0; i+1 < len(u); {
+		r, w := utf16At(u, i)
+		sb.WriteRune(r)
+		i += w
+	}
+	return sb.String()
+}
+
+// utf16At decodes the rune at byte offset i of the UTF-16LE text u and
+// returns it with the bytes it used.
+func utf16At(u []byte, i int) (rune, int) {
+	c := rune(binary.LittleEndian.Uint16(u[i:]))
+	if utf16.IsSurrogate(c) && c < 0xDC00 && i+3 < len(u) {
+		if r := utf16.DecodeRune(c, rune(binary.LittleEndian.Uint16(u[i+2:]))); r != utf8.RuneError {
+			return r, 4
+		}
+	}
+	if utf16.IsSurrogate(c) {
+		return utf8.RuneError, 2
+	}
+	return c, 2
 }

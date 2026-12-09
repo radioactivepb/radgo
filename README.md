@@ -944,7 +944,8 @@ package stops and returns an error instead.
 - **`archive/sevenzip`** bounds every header count by the header's size,
   refuses headers declaring more than `DefaultMaxFiles` (262,144)
   entries, spending more than 1 KiB of header structures per allowed
-  entry across files, folders, coders and streams, or unpacking to more
+  entry across files, names, folders, coders and streams (worst case
+  measured: 350 MiB peak at the defaults), or unpacking to more
   than `DefaultMaxHeaderSize` (64 MiB) with `ErrTooLarge` (set both with
   `ReaderOptions`; `archive/extract` passes its `MaxFiles` down), caps
   folders at 32 coders, and refuses AES key derivations above 2^24 rounds

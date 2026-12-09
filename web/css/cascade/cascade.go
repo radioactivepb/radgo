@@ -259,6 +259,8 @@ type index struct {
 	atRules map[string][]*AtRule
 	props   map[string]*Registration
 	order   int
+
+	memo substMemo
 }
 
 // bucket groups rules by the most selective part of their subject

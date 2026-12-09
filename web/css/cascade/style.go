@@ -171,6 +171,7 @@ func (a *cand) beats(b *cand) bool {
 // pseudo-element. Values are computed on demand and remembered, so a
 // Style is not safe for concurrent use.
 type Style struct {
+	copied int // component values copied by var() so far, see maxCopied
 	c      *Cascade
 	idx    *index
 	el     selector.Element

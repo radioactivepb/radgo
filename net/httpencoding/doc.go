@@ -3,7 +3,10 @@
 // RFC 9110 8.4). It works as an http.RoundTripper, so any http.Client can
 // use it, and as a plain io.Reader for bodies that are already stored.
 //
-// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch, so do not use it
+// in applications. NewReader, Transport.RoundTrip and every Reader and Stats
+// method panic with "unimplemented"; only ParseCodings, WithStats, the errors
+// and the Limits defaults work.
 //
 // # What it decodes
 //

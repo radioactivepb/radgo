@@ -3054,6 +3054,14 @@ Open, not fixed (found or suspected, no fix or test yet):
 - sys/portal Open subscribes with context.Background(): a bus that never
   answers AddMatch hangs Open (Dial has a 2 s deadline only for Hello).
 
+## Reviewer notes: net/httpencoding sketch (2026-12-08, 9:55 PM CST, branch be/sketch-httpencoding)
+
+- API sketch for a Content-Encoding decoding RoundTripper (gzip, deflate, br, zstd), public package net/httpencoding that web/fetch's planned internal/decode becomes. Layering: httpencoding wraps httpcache wraps network, so the cache stores the encoded body.
+- Independent review: approve with changes; all 14 findings handled (Close/Read race design, context-carried Stats, lenient trailing bytes with a 64 KiB drain cap, empty input, wire-vs-codec errors, chain window cap, FDICT check, Raw replaced by a devtools tee, TransferSize from Cache-Status, overflow-safe ratio, HEAD and AcceptEncoding docs).
+- Verified against WPT fetch/content-encoding (commit 23075b0), Chromium net/filter, Firefox nsHTTPCompressConv/HttpBaseChannel and the Fetch Standard (evidence in net/httpencoding/DESIGN.md section 10). Library Manager signed off three changes: unknown codings pass through raw by default (`RejectUnknown` replaces `PassUnknown` as the opt-in to fail); gzip decodes only the first member and ignores the rest; the expansion-ratio check starts after 64 MiB (`ExpansionGrace`), so WPT's 27 MB br/zstd bodies pass. Trailing bytes: ignored after gzip, deflate and br, strict after zstd.
+- web/fetch DESIGN follow-ups: unknown codings return the body undecoded (not a network error); first gzip member only; ratio after 64 MiB; chains over 24 MiB of windows fail.
+- Depended on be/fix-zstd-window (add-only zstd reader window option); that is on main now as 4c912e3 (compress/zstd ReaderOptions.MaxWindow, zstd.HTTPMaxWindow 8 MiB), so nothing is waiting on it. Implementation continues on be/httpencoding (add6564), which merges through lm/merge-batch-4 as an unimplemented sketch; be/sketch-httpencoding closes (identical .go files). Updated 2026-12-09.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

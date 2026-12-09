@@ -89,3 +89,27 @@ func ExampleRelateChain() {
 	// none
 	// ""
 }
+
+// The package doc's quick start: resolve two URLs, then compare and key them.
+func Example() {
+	var r origin.Resolver // file: URLs opaque, no blob store
+	page, _ := url.Parse("https://shop.example.com/cart")
+	img, _ := url.Parse("https://cdn.example.com/a.png")
+	a, b := r.FromURL(page), r.FromURL(img)
+
+	fmt.Println(a.SameOrigin(b))      // hosts differ
+	fmt.Println(a.SameSite(b))        // both https://example.com
+	fmt.Println(a.Site().Serialize()) // a partition key
+	fmt.Println(origin.Relate(a, b))  // Sec-Fetch-Site
+	fmt.Println(a.Serialize())        // for headers only, never for decisions
+
+	sandboxed := origin.ForSandbox(a, origin.SandboxOrigin)
+	fmt.Println(sandboxed, sandboxed.SameOrigin(a), sandboxed.Precursor())
+	// Output:
+	// false
+	// true
+	// https://example.com
+	// same-site
+	// https://shop.example.com
+	// null false https://shop.example.com
+}

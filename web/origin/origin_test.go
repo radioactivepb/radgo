@@ -89,7 +89,7 @@ func TestSerialize(t *testing.T) {
 		{"https://example.com:0/", "https://example.com:0", false, 0},
 		{"data:text/html,hi", "null", true, ReasonData},
 		{"about:blank", "null", true, ReasonAboutBlank},
-		{"about:srcdoc", "null", true, ReasonOpaqueURL},
+		{"about:srcdoc", "null", true, ReasonAboutBlank},
 		{"javascript:alert(1)", "null", true, ReasonOpaqueURL},
 		{"mailto:a@b.example", "null", true, ReasonOpaqueURL},
 		{"foo://example.com/", "null", true, ReasonOpaqueURL},
@@ -368,6 +368,38 @@ func TestSameSite(t *testing.T) {
 	var z Origin
 	if z.SameSiteSchemeless(z) || z.SameSiteSchemeless(tup) || tup.SameSiteSchemeless(z) {
 		t.Error("zero origin schemelessly same-site")
+	}
+
+	// Empty hosts: only an empty-host tuple of the same scheme.
+	file := Resolver{File: FileSameHost}.FromURL(mustURL(t, "file:///x"))
+	foo := mustTuple(t, "foo", "", -1)
+	bar := mustTuple(t, "bar", "", -1)
+	emptyHost := []struct {
+		a, b Origin
+		want bool
+	}{
+		{file, file, true},
+		{file, Resolver{File: FileSameHost}.FromURL(mustURL(t, "file:///y")), true},
+		{foo, foo, true},
+		{file, foo, false},
+		{foo, bar, false},
+		{file, mustTuple(t, "file", "server", -1), false},
+		{foo, mustTuple(t, "foo", "x", -1), false},
+	}
+	for _, tt := range emptyHost {
+		if got := tt.a.SameSiteSchemeless(tt.b); got != tt.want || tt.b.SameSiteSchemeless(tt.a) != got {
+			t.Errorf("%q vs %q: SameSiteSchemeless %v, want %v", tt.a, tt.b, got, tt.want)
+		}
+		if got := tt.a.SameSite(tt.b); got != tt.want {
+			t.Errorf("%q vs %q: SameSite %v, want %v", tt.a, tt.b, got, tt.want)
+		}
+	}
+
+	// Hosts net/psl cannot judge (empty labels) are their own site.
+	x := mustTuple(t, "https", "x..example.com", -1)
+	if x.SameSite(org(t, "https://example.com")) || x.SameSite(mustTuple(t, "https", "y..example.com", -1)) ||
+		!x.SameSite(mustTuple(t, "https", "x..example.com", 8443)) || x.Site().Serialize() != "https://x..example.com" {
+		t.Errorf("empty-label host: site %q", x.Site())
 	}
 }
 
@@ -970,8 +1002,22 @@ func TestIPC(t *testing.T) {
 	if _, err := huge.MarshalBinary(); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("oversized host: err = %v, want ErrTooLarge", err)
 	}
-	if _, err := NewOpaque(huge, ReasonSandbox).MarshalBinary(); !errors.Is(err, ErrTooLarge) {
-		t.Errorf("oversized precursor: err = %v, want ErrTooLarge", err)
+	// An opaque origin drops an oversized precursor (it is informational)
+	// and so always marshals.
+	op := NewOpaque(huge, ReasonSandbox)
+	if op.Precursor().IsValid() {
+		t.Errorf("oversized precursor kept: %v", op.Precursor())
+	}
+	if op2 := NewOpaque(NewOpaque(huge, ReasonData), ReasonSandbox); op2.Precursor().IsValid() {
+		t.Error("oversized precursor kept through an opaque precursor")
+	}
+	roundTrip(t, op)
+	// The largest precursor that fits is kept.
+	fits := org(t, "https://"+strings.Repeat("a", maxHost)+"/")
+	if op := NewOpaque(fits, ReasonSandbox); !op.Precursor().SameOrigin(fits) {
+		t.Error("precursor at the host limit dropped")
+	} else {
+		roundTrip(t, op)
 	}
 }
 
@@ -1117,13 +1163,25 @@ func FuzzRoundTrip(f *testing.F) {
 	f.Add("http", "[::1]", 8080, []byte{1, 2, 3}, uint8(ReasonSandbox))
 	f.Add("file", "", -1, []byte{9}, uint8(ReasonFile))
 	f.Add("foo", "x%20y", -1, []byte{}, uint8(0))
+	f.Add("https", strings.Repeat("a", maxHost+1), -1, []byte{7}, uint8(ReasonSandbox))
+	f.Add("https", strings.Repeat("a", maxHost), 65535, []byte{7}, uint8(ReasonData))
+	f.Add("http", "a.例え.jp", 81, []byte{8}, uint8(ReasonSandbox))
 	f.Fuzz(func(t *testing.T, scheme, host string, port int, nonce []byte, reason uint8) {
+		var n [16]byte
+		copy(n[:], nonce)
 		tup, ok := NewTuple(scheme, host, port)
 		if ok {
 			roundTrip(t, tup)
 		}
-		var n [16]byte
-		copy(n[:], nonce)
+		// A precursor from FromURL is not bounded by NewTuple's limits; the
+		// opaque origin built on it must still round-trip.
+		if u, err := url.Parse(scheme + "://" + host + "/"); err == nil && n != ([16]byte{}) {
+			from := Resolver{}.FromURL(u)
+			if _, err := from.MarshalBinary(); err != nil && !errors.Is(err, ErrTooLarge) {
+				t.Fatalf("FromURL(%q): %v", u, err)
+			}
+			roundTrip(t, NewOpaqueFromNonce(n, from, Reason(reason)))
+		}
 		op := NewOpaqueFromNonce(n, tup, Reason(reason))
 		if op.IsValid() != (n != [16]byte{}) {
 			t.Fatalf("nonce %x: valid %v", n, op.IsValid())

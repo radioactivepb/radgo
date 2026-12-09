@@ -55,17 +55,28 @@ func findCacheStatus(h http.Header, name string) (string, []span, int) {
 }
 
 // CacheStatusMember returns the last member of h's Cache-Status field
-// (RFC 9211) whose cache identifier is name, trimmed, and true; or "",
-// false if there is none. It does not change h. On a response a Transport
-// returned, CacheStatusMember(h, CacheStatusName) is the Transport's own
-// member, such as "radlib; hit" or "radlib; fwd=stale; fwd-status=304".
+// (RFC 9211) whose cache identifier is name, as text trimmed of
+// surrounding whitespace, and true. If there is none (including when h is
+// nil or has no Cache-Status field), it returns "", false; there are no
+// other errors, and a malformed field is searched as far as it can be
+// split. On a response a Transport returned,
+// CacheStatusMember(resp.Header, CacheStatusName) is the Transport's own
+// member, such as "radlib; hit" or "radlib; fwd=stale; fwd-status=304";
+// the parameters after the name follow RFC 9211 2 (hit, fwd, fwd-status,
+// stored, detail and so on; ttl would be in seconds).
 //
-// The field lines are combined into one list (RFC 9110 5.3). The cache
+// The field lines (under the canonical key "Cache-Status", as net/http
+// stores them) are combined into one list (RFC 9110 5.3). The cache
 // identifier is the member's leading sf-token or sf-string (radlib or
-// "radlib"), followed directly by the end of the member or by ";" and its
-// parameters, as RFC 9651 requires (no whitespace before ";"). Commas
+// "radlib", compared with name exactly, case-sensitively, after
+// unescaping), followed directly by the end of the member or by ";" and
+// its parameters, as RFC 9651 requires (no whitespace before ";"). Commas
 // inside sf-strings do not split members; an unterminated string runs to
 // the end of the field.
+//
+// CacheStatusMember only reads h and keeps no reference to it; the result
+// is a new string. Like any use of an http.Header, it must not run
+// concurrently with a change to h.
 func CacheStatusMember(h http.Header, name string) (string, bool) {
 	v, members, i := findCacheStatus(h, name)
 	if i < 0 {
@@ -78,12 +89,18 @@ func CacheStatusMember(h http.Header, name string) (string, bool) {
 // CacheStatusMember(h, name) returns, and returns it and true. Applied with
 // CacheStatusName to a response a Transport returned, it takes out the
 // Transport's own member, which is always last, and leaves any member the
-// origin server or an upstream cache sent under the same name. The field
-// lines are replaced by one line holding the combined field without that
-// member and the comma before it (after it, in the first list segment); the
-// other members' text is kept byte for byte. The field is deleted when
-// nothing but whitespace is left. If no member is named name, h is
-// unchanged and CutCacheStatus returns "", false.
+// origin server or an upstream cache sent under the same name; a caller
+// that shows responses to untrusted code, such as a browser's Fetch API
+// handing a response to a script, can use it to hide the cache's internals.
+//
+// CutCacheStatus changes h in place: the field lines are replaced by one
+// line holding the combined field without that member and the comma
+// before it (after it, in the first list segment); the other members' text
+// is kept byte for byte. The field is deleted when nothing but whitespace
+// is left. If no member is named name (including when h is nil), h is
+// unchanged and CutCacheStatus returns "", false; there are no other
+// errors. It keeps no reference to h, and the returned member is a new
+// string. h must not be used by other goroutines during the call.
 func CutCacheStatus(h http.Header, name string) (member string, ok bool) {
 	v, members, i := findCacheStatus(h, name)
 	if i < 0 {

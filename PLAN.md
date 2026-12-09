@@ -2065,6 +2065,13 @@ Open items:
 - Independent review: approve with changes; cross-checked against libzstd 1.6.0 (python zstandard, max_window_size 8 MiB): accept/refuse identical on every frame, limit inclusive. All 9 findings fixed (package doc and godoc for the gate, error values, internal newReader instead of type assertions, second-frame test, faster fuzzer).
 - Needed by net/httpencoding (sketch approved) and web/fetch.
 
+## Reviewer notes: net/httpcache docs gate and DiskStore fixes (2026-12-09, 6:05 AM CST, branch be/docs-httpcache)
+
+- Docs-gate pass for the whole package (package doc with when to use and quick start; RoundTrip, Store, DiskStore, MemoryStore, Meta, Transport fields), cherry-picked e06e7ee plus follow-ups.
+- Code fixes: an empty DiskStore.Dir (the current directory) now enforces MaxBytes; the scan and eviction see only the store's own files (two-hex directories in either case, 64-hex entry names, .tmp-* leftovers), so other files in Dir are never counted or deleted.
+- Independent docs and code review: passes after the fixes; the tests fail against the old walk.
+- Open: the zero DiskStore writes into the current directory (pre-existing, now documented); symlinked entry subdirectories are written through but not counted (documented).
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

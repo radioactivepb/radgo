@@ -44,6 +44,7 @@ One dated line per decision: who decided and why. Add a line when a decision is 
 - 2026-12-09, lead: when this team's merge conflicts with or repeats work on the other team's branch, this team writes a heads-up line for them in DECISIONS.md and TASKS.md the same day.
 - 2026-12-09 11:28 AM CT, Josh via main chat: this round focuses on bug fixes and testing.
 - 2026-12-09 12:08 PM CT, Josh via main chat: every new working rule or process change goes into DECISIONS.md in both repos the same day, so the other team's lead learns it.
+- 2026-12-09, QA: fuzz runs use -fuzzminimizetime=1x (or a short value). With the default, 20 large-seed targets sit in the minimizer and report a false PASS. Smoke on all 186 radlib-go targets passed this way.
 
 ## radui-go specific
 

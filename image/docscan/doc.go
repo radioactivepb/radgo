@@ -17,9 +17,15 @@
 //     estimate of the paper's brightness;
 //   - the remaining small rotation (skew) is measured on the ink and
 //     removed in the same resampling step;
-//   - ink is separated from paper with a hysteresis threshold, which
-//     keeps faint parts of lines that touch dark parts, and specks are
-//     removed.
+//   - ink is separated from paper by a local test: the paper level is
+//     the image's median brightness, and a pixel is ink when the
+//     darkest pixel near it is clearly darker than the paper (by at
+//     least 30 levels, more on noisy images) and the pixel itself is
+//     at or below halfway between the paper and that darkest pixel.
+//     Cutting each stroke halfway down its own profile keeps faint thin
+//     text and heavy dark lines at their true widths. Options.Threshold
+//     replaces this with one global threshold. Ink specks of a few
+//     pixels are then removed.
 //
 // A scan or a tightly cropped photo, where no paper edge is visible, is
 // only flattened, deskewed and thresholded.
@@ -36,8 +42,9 @@
 //
 // Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on synthetic photos
 // of line drawings; not yet checked against a corpus of real phone
-// photos. Page detection needs the paper to be brighter than what
-// surrounds it. Its tests are smoke tests on drawn images only.
+// photos. Page detection (an Otsu threshold on a downscaled copy, then
+// the largest bright region) needs the paper to be brighter than what
+// surrounds it. Its tests use drawn images only.
 // tools/synth_photo.py (a Python helper, not used by the Go code) renders the synthetic photos
 // and scans it was tuned on.
 package docscan

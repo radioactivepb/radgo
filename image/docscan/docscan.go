@@ -24,7 +24,9 @@ type Point struct{ X, Y float64 }
 
 // Options adjusts Process. The zero value (or nil) gives the defaults.
 type Options struct {
-	// MaxPixels limits the input size. Zero means DefaultMaxPixels.
+	// MaxPixels limits the input size and the output size (Result.Gray
+	// and Result.Ink never have more pixels than this; a larger sheet is
+	// scaled down). Zero means DefaultMaxPixels.
 	MaxPixels int
 
 	// Corners, when set, gives the sheet's corners in the input image
@@ -44,12 +46,14 @@ type Options struct {
 	NoDeskew bool
 
 	// MaxSkew is the largest rotation, in degrees, that deskewing
-	// corrects. Zero means 5.
+	// corrects. Zero means 5; values above 45 are treated as 45.
 	MaxSkew float64
 
-	// Threshold is the brightness, as a fraction of the paper's
-	// (0 to 1), below which a pixel is surely ink. Zero means choose it
-	// with Otsu's method, kept within 0.45 to 0.85.
+	// Threshold, when above zero, is one global threshold for the
+	// whole flattened image, as a fraction of white (0 to 1): pixels
+	// darker than Threshold*255 are ink. Zero (or below) means the
+	// default local test described in the package documentation, which
+	// compares each pixel with the darkest pixel near it.
 	Threshold float64
 
 	// Despeckle removes ink specks of at most this many pixels. Zero
@@ -92,7 +96,9 @@ type Result struct {
 func (r *Result) ToInput(p Point) Point { return applyH(r.Homography, p) }
 
 // Process cleans up a photo or scan of a document. It returns
-// ErrTooLarge or ErrEmpty for unusable images.
+// ErrTooLarge or ErrEmpty for unusable images and an error for a nil
+// image. Positions in Options.Corners and Result are in img's own
+// coordinates (relative to the parent image for a SubImage).
 func Process(img image.Image, opt *Options) (*Result, error) {
 	var o Options
 	if opt != nil {
@@ -101,31 +107,49 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 	if o.MaxPixels <= 0 {
 		o.MaxPixels = DefaultMaxPixels
 	}
-	if o.MaxSkew <= 0 {
+	if !(o.MaxSkew > 0) {
 		o.MaxSkew = 5
+	}
+	o.MaxSkew = math.Min(o.MaxSkew, 45)
+	if img == nil {
+		return nil, errors.New("docscan: nil image")
 	}
 	b := img.Bounds()
 	if b.Dx() <= 0 || b.Dy() <= 0 {
 		return nil, ErrEmpty
 	}
-	if int64(b.Dx())*int64(b.Dy()) > int64(o.MaxPixels) {
+	if tooLarge(b, o.MaxPixels) {
 		return nil, fmt.Errorf("%w: %dx%d", ErrTooLarge, b.Dx(), b.Dy())
+	}
+	if g, ok := img.(*image.Gray); ok && !grayValid(g) {
+		return nil, errors.New("docscan: malformed *image.Gray (Pix shorter than Rect and Stride need)")
 	}
 	src := ToGray(img)
 	w, h := src.Rect.Dx(), src.Rect.Dy()
+	// Work in src coordinates (origin at the image's Bounds().Min) and
+	// translate back at the end.
+	org := Point{float64(b.Min.X), float64(b.Min.Y)}
 
 	res := &Result{}
 	var quad [4]Point
 	switch {
 	case o.Corners != nil:
 		quad, res.PageFound = *o.Corners, true
+		for i := range quad {
+			if !finite(quad[i].X) || !finite(quad[i].Y) {
+				return nil, errors.New("docscan: Corners must be finite")
+			}
+			quad[i] = Point{quad[i].X - org.X, quad[i].Y - org.Y}
+		}
 	case !o.NoPage:
-		quad, res.PageFound = FindPage(src)
+		quad, res.PageFound = findPage(src)
 	}
 	if !res.PageFound {
 		quad = [4]Point{{0, 0}, {float64(w), 0}, {float64(w), float64(h)}, {0, float64(h)}}
 	}
-	res.Corners = quad
+	for i := range quad {
+		res.Corners[i] = Point{quad[i].X + org.X, quad[i].Y + org.Y}
+	}
 
 	// Output size: keep about the source's pixel density.
 	top, bottom := dist(quad[0], quad[1]), dist(quad[3], quad[2])
@@ -139,14 +163,15 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 	} else {
 		res.MeasuredAspect = aspect
 	}
-	if o.Aspect > 0 {
+	if o.Aspect > 0 && finite(o.Aspect) {
 		aspect = o.Aspect
+	}
+	if !(aspect > 0) || !finite(aspect) {
+		return nil, errors.New("docscan: degenerate page corners")
 	}
 	res.Aspect = aspect
 	area := math.Max(top, bottom) * math.Max(left, right)
-	outH := math.Sqrt(area / aspect)
-	outW := outH * aspect
-	ow, oh := max(1, int(math.Round(outW))), max(1, int(math.Round(outH)))
+	ow, oh := outputSize(area, aspect, o.MaxPixels)
 
 	H := homographyRectToQuad(float64(ow), float64(oh), quad)
 
@@ -167,7 +192,8 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 			H = mulH(H, R)
 		}
 	}
-	res.Homography = H
+	// Output pixel -> src pixel -> input pixel.
+	res.Homography = mulH([9]float64{1, 0, org.X, 0, 1, org.Y, 0, 0, 1}, H)
 	g := warp(src, ow, oh, H)
 	res.Gray = flatten(g)
 	res.Ink = binarize(res.Gray, o.Threshold, &res.StrokeWidth)
@@ -180,5 +206,29 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 	}
 	return res, nil
 }
+
+// outputSize returns the output width and height for a sheet of the
+// given area (in source pixels) and aspect ratio, keeping about the
+// source's pixel density but never more than maxPixels pixels in all.
+func outputSize(area, aspect float64, maxPixels int) (int, int) {
+	if !(area > 0) || !finite(area) {
+		area = 1
+	}
+	area = math.Min(area, float64(maxPixels))
+	aspect = math.Min(math.Max(aspect, 1/float64(maxPixels)), float64(maxPixels))
+	outH := math.Sqrt(area / aspect)
+	outW := outH * aspect
+	// A very wide or tall aspect can make one side round below 1; keep
+	// each side within [1, maxPixels] and the product within maxPixels.
+	outW = math.Min(math.Max(outW, 1), float64(maxPixels))
+	outH = math.Min(math.Max(outH, 1), float64(maxPixels)/outW)
+	ow, oh := max(1, int(outW)), max(1, int(outH))
+	if int64(ow)*int64(oh) > int64(maxPixels) {
+		oh = max(1, maxPixels/ow)
+	}
+	return ow, oh
+}
+
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
 func dist(a, b Point) float64 { return math.Hypot(a.X-b.X, a.Y-b.Y) }

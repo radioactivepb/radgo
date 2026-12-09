@@ -8,9 +8,28 @@ import (
 
 // FindPage looks for a sheet of paper in g: the largest region brighter
 // than its surroundings, fitted with a quadrilateral. It returns the
-// corners clockwise from top-left, and false when no sheet edge is
-// visible (a scan, or a photo cropped to the paper).
+// corners clockwise from top-left, in g's coordinates (so a SubImage
+// gives positions in its parent), and false when no sheet edge is
+// visible (a scan, or a photo cropped to the paper), when g is nil or
+// malformed, or when g has more than DefaultMaxPixels pixels.
 func FindPage(g *image.Gray) ([4]Point, bool) {
+	if g == nil || !grayValid(g) || g.Rect.Empty() || tooLarge(g.Rect, DefaultMaxPixels) {
+		return [4]Point{}, false
+	}
+	q, ok := findPage(ToGray(g))
+	if !ok {
+		return q, false
+	}
+	for i := range q {
+		q[i].X += float64(g.Rect.Min.X)
+		q[i].Y += float64(g.Rect.Min.Y)
+	}
+	return q, true
+}
+
+// findPage is FindPage for a packed image with origin (0, 0), as ToGray
+// returns.
+func findPage(g *image.Gray) ([4]Point, bool) {
 	var none [4]Point
 	w, h := g.Rect.Dx(), g.Rect.Dy()
 	f := max(1, (max(w, h)+799)/800)

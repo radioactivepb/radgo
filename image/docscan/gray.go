@@ -7,17 +7,32 @@ import (
 	"sync"
 )
 
-// ToGray converts any image to 8-bit luma, origin at (0, 0). A
-// *image.Gray with origin (0, 0) is returned as is; a JPEG's
-// *image.YCbCr gives its Y plane directly.
+// ToGray converts any image to 8-bit luma with origin (0, 0) and
+// Stride equal to its width. A *image.Gray that already has that layout
+// is returned as is (sharing its pixels); any other *image.Gray,
+// including a SubImage, is copied row by row. A JPEG's *image.YCbCr
+// gives its Y plane directly.
 func ToGray(img image.Image) *image.Gray {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return image.NewGray(image.Rectangle{})
+	}
 	switch m := img.(type) {
 	case *image.Gray:
-		if b.Min == (image.Point{}) {
-			return m
+		if b.Min == (image.Point{}) && m.Stride == w && len(m.Pix) >= w*h {
+			if len(m.Pix) == w*h {
+				return m
+			}
+			// A SubImage keeps the parent's pixels past its end.
+			return &image.Gray{Pix: m.Pix[: w*h : w*h], Stride: w, Rect: m.Rect}
 		}
+		g := image.NewGray(image.Rect(0, 0, w, h))
+		for y := 0; y < h; y++ {
+			o := m.PixOffset(b.Min.X, b.Min.Y+y)
+			copy(g.Pix[y*w:(y+1)*w], m.Pix[o:o+w])
+		}
+		return g
 	case *image.YCbCr:
 		g := image.NewGray(image.Rect(0, 0, w, h))
 		for y := 0; y < h; y++ {
@@ -44,6 +59,31 @@ func ToGray(img image.Image) *image.Gray {
 }
 
 var _ color.Color = color.Gray{}
+
+// grayValid reports whether g's Pix holds every pixel of g.Rect, so
+// indexing it cannot go out of range.
+func grayValid(g *image.Gray) bool {
+	w, h := g.Rect.Dx(), g.Rect.Dy()
+	if w <= 0 || h <= 0 {
+		return true
+	}
+	if g.Stride < w {
+		return false
+	}
+	// (h-1)*Stride + w <= len(Pix), without overflow
+	return len(g.Pix) >= w && h-1 <= (len(g.Pix)-w)/g.Stride
+}
+
+// tooLarge reports whether b has more than limit pixels, checking
+// each side before multiplying so huge bounds cannot wrap around.
+// limit must be positive; empty rectangles are never too large.
+func tooLarge(b image.Rectangle, limit int) bool {
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return false
+	}
+	return w > limit || h > limit || h > limit/w
+}
 
 // parallelRows splits [0, n) into bands and runs f on each concurrently.
 func parallelRows(n int, f func(y0, y1 int)) {

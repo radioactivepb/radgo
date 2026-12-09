@@ -234,7 +234,7 @@ func decodeBinary(data []byte) (any, error) {
 		tableOff < 8 || tableOff > uint64(len(data)-32) || numObjs > (uint64(len(data)-32)-tableOff)/uint64(offSize) {
 		return nil, errBinary
 	}
-	d := &binDecoder{data: data[:len(data)-32], refSize: refSize, visiting: make([]bool, numObjs), budget: min(64*len(data)+1024, 1<<22), bytes: 16*len(data) + 1<<20}
+	d := &binDecoder{data: data[:len(data)-32], refSize: refSize, visiting: make([]bool, numObjs), budget: objectBudget(len(data)), bytes: byteBudget(len(data))}
 	d.offsets = make([]uint64, numObjs)
 	for i := range d.offsets {
 		p := tableOff + uint64(i*offSize)
@@ -248,6 +248,24 @@ func decodeBinary(data []byte) (any, error) {
 		d.offsets[i] = o
 	}
 	return d.object(top, 0)
+}
+
+// objectBudget and byteBudget scale the decoder's limits with the input
+// size without overflowing a 32-bit int (64*n wrapped for n over 32 MB).
+func objectBudget(n int) int {
+	const max = 1 << 22
+	if n >= (max-1024)/64 {
+		return max
+	}
+	return 64*n + 1024
+}
+
+func byteBudget(n int) int {
+	const max = math.MaxInt32
+	if n >= (max-1<<20)/16 {
+		return max
+	}
+	return 16*n + 1<<20
 }
 
 func (d *binDecoder) readUint(p uint64, size int) (uint64, bool) {

@@ -166,3 +166,21 @@ func TestXMLDateOutOfRange(t *testing.T) {
 		}
 	}
 }
+
+// The decoder's object and byte budgets are multiples of the input
+// size; on 32-bit systems 64*len wrapped around for inputs over 32 MB
+// and a valid 40 MB list was refused as having "too many objects".
+func TestBinaryLargeInput(t *testing.T) {
+	if testing.Short() {
+		t.Skip("40 MB")
+	}
+	blob := make([]byte, 40<<20)
+	b, err := Marshal(map[string]any{"k": blob}, Binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back map[string][]byte
+	if _, err := Unmarshal(b, &back); err != nil || len(back["k"]) != len(blob) {
+		t.Fatalf("40 MB data: %d bytes, %v", len(back["k"]), err)
+	}
+}

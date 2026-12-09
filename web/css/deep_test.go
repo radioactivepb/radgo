@@ -19,7 +19,7 @@ func TestDeepNesting(t *testing.T) {
 		_ = rules
 		vs := ParseComponentValues(s)
 		_ = Serialize(vs)
-		if d := time.Since(start); d > 5*time.Second {
+		if d := time.Since(start); d > 5*time.Second*raceTimeScale {
 			t.Errorf("%q...: %v", s[:4], d)
 		}
 	}

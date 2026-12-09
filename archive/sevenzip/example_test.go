@@ -1,6 +1,7 @@
 package sevenzip_test
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -52,4 +53,33 @@ func Example() {
 	// Output:
 	// readme.txt 1000
 	// src/main.go 13
+}
+
+// Read an untrusted archive with tighter limits than the defaults: a
+// header declaring more entries fails with ErrTooLarge before the reader
+// allocates for them.
+func ExampleOpenReaderOptions() {
+	dir, _ := os.MkdirTemp("", "7z")
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "upload.7z")
+	f, _ := os.Create(path)
+	w, _ := sevenzip.NewWriter(f, nil)
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		fw, _ := w.Create(&sevenzip.FileHeader{Name: name})
+		io.WriteString(fw, name)
+	}
+	w.Close()
+	f.Close()
+
+	_, err := sevenzip.OpenReaderOptions(path, &sevenzip.ReaderOptions{MaxFiles: 2})
+	fmt.Println(errors.Is(err, sevenzip.ErrTooLarge))
+	r, err := sevenzip.OpenReaderOptions(path, &sevenzip.ReaderOptions{MaxFiles: 100, MaxHeaderSize: 1 << 20})
+	if err != nil {
+		panic(err)
+	}
+	defer r.Close()
+	fmt.Println(len(r.File))
+	// Output:
+	// true
+	// 3
 }

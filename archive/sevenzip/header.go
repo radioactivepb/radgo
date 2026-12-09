@@ -9,6 +9,17 @@
 // LZMA, PPMd, BZip2, Deflate or Copy, an optional branch-converter or
 // Delta filter, optional AES-256 encryption of contents and header, and an
 // LZMA-compressed header, laid out the way 7-Zip lays them out.
+//
+// # Limits
+//
+// A 7z header can declare millions of entries, or be packed so that a
+// few kilobytes unpack to a gigabyte, and the reader must hold it all
+// before the first entry can be read. NewReader and OpenReader therefore
+// refuse headers that declare more than DefaultMaxFiles entries or
+// unpack to more than DefaultMaxHeaderSize bytes, with an error wrapping
+// ErrTooLarge. For untrusted archives, use NewReaderOptions or
+// OpenReaderOptions with the limits the application needs; for very large
+// trusted archives, raise them.
 package sevenzip
 
 import (
@@ -26,6 +37,10 @@ var (
 	ErrChecksum = errors.New("sevenzip: checksum mismatch")
 	ErrPassword = errors.New("sevenzip: wrong password or corrupt data")
 	ErrNeedPass = errors.New("sevenzip: archive is encrypted; a password is needed")
+	// ErrTooLarge is wrapped by the error NewReader returns when the
+	// header declares more entries than ReaderOptions.MaxFiles or is
+	// larger than ReaderOptions.MaxHeaderSize.
+	ErrTooLarge = errors.New("sevenzip: archive header exceeds a limit")
 )
 
 var signature = []byte{'7', 'z', 0xBC, 0xAF, 0x27, 0x1C}
@@ -61,6 +76,7 @@ const (
 type buf struct {
 	b   []byte
 	err error
+	max int // most elements any count may give (ReaderOptions.MaxFiles)
 }
 
 func (p *buf) fail() {
@@ -118,7 +134,18 @@ func (p *buf) count(min int) int {
 		p.fail()
 		return 0
 	}
+	if int(n) > p.max {
+		p.tooMany(int(n))
+		return 0
+	}
 	return int(n)
+}
+
+// tooMany fails the parse with ErrTooLarge for a count of n elements.
+func (p *buf) tooMany(n int) {
+	if p.err == nil {
+		p.err = fmt.Errorf("%w: %d entries, more than MaxFiles (%d)", ErrTooLarge, n, p.max)
+	}
 }
 
 func (p *buf) uint32() uint32 {
@@ -394,7 +421,11 @@ func (p *buf) subStreamsInfo(s *streams) {
 	}
 	total := 0
 	for _, n := range s.numSub {
-		total += n
+		total += n // each n <= p.max, so checking every step cannot overflow
+		if total > p.max {
+			p.tooMany(total)
+			return
+		}
 	}
 	hasSizes := id == idSize
 	// Every substream but the last of each folder needs a size byte.
@@ -530,7 +561,7 @@ func (p *buf) filesInfo() []fileInfo {
 			break
 		}
 		size := p.number()
-		data := &buf{b: p.bytes(size)}
+		data := &buf{b: p.bytes(size), max: p.max}
 		if p.err != nil {
 			break
 		}

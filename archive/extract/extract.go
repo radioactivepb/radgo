@@ -59,7 +59,9 @@ type Options struct {
 	// entries OnEntry skips; 7z anti-items, a single compressed file and
 	// directories created implicitly for an entry's deep path do not
 	// (one entry can create many). Zero means DefaultMaxFiles; a
-	// negative value means no limit.
+	// negative value means no limit. For 7z it also bounds the entries
+	// the archive's header may declare (anti-items included), checked
+	// before any entry is read.
 	MaxFiles  int
 	Overwrite bool // replace existing files instead of failing
 	Symlinks  bool // create symlinks that stay inside the destination
@@ -170,7 +172,10 @@ func File(dst, src string, opt *Options) error {
 		}
 		return extractZip(dst, z, opt)
 	case SevenZip:
-		z, err := sevenzip.NewReader(f, st.Size(), passwordOf(opt))
+		z, err := sevenzip.NewReaderOptions(f, st.Size(), sevenZipOptions(opt))
+		if errors.Is(err, sevenzip.ErrTooLarge) {
+			return fmt.Errorf("%w: %w", ErrTooMany, err)
+		}
 		if err != nil {
 			return err
 		}
@@ -188,6 +193,17 @@ func File(dst, src string, opt *Options) error {
 // removed. ZIP and 7z need random access; use File for them.
 func Reader(dst string, r io.Reader, name string, opt *Options) error {
 	return stream(dst, r, name, opt)
+}
+
+// sevenZipOptions passes the password and the file limit to the 7z
+// reader, so that a header declaring more entries than MaxFiles fails
+// before the reader allocates for them.
+func sevenZipOptions(o *Options) *sevenzip.ReaderOptions {
+	so := &sevenzip.ReaderOptions{Password: passwordOf(o), MaxFiles: defaultMaxFiles}
+	if o != nil && o.MaxFiles != 0 {
+		so.MaxFiles = o.MaxFiles
+	}
+	return so
 }
 
 func passwordOf(o *Options) string {

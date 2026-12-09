@@ -941,8 +941,12 @@ package stops and returns an error instead.
   a header claiming a 4 GiB dictionary allocates nothing up front.
   **`compress/snappy`** rejects blocks whose header claims more than 22
   times their input (the format's maximum expansion) before allocating.
-- **`archive/sevenzip`** bounds every header count by the header's size
-  and refuses AES key derivations above 2^24 rounds (7-Zip uses 2^19).
+- **`archive/sevenzip`** bounds every header count by the header's size,
+  refuses headers declaring more than `DefaultMaxFiles` (1,048,576)
+  entries or unpacking to more than `DefaultMaxHeaderSize` (64 MiB) with
+  `ErrTooLarge` (set both with `ReaderOptions`; `archive/extract` passes
+  its `MaxFiles` down), and refuses AES key derivations above 2^24 rounds
+  (7-Zip uses 2^19).
 - **`archive/extract`** never writes outside the destination: it checks
   names with `filepath.IsLocal`, creates files through `os.Root`, creates
   symlinks only when asked and only if they stay inside (and are not

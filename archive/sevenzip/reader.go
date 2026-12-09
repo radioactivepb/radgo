@@ -85,8 +85,73 @@ type Reader struct {
 	closer      io.Closer
 }
 
-// OpenReader opens the archive at path. password may be empty.
+// Default limits, used when a ReaderOptions field is zero.
+const (
+	// DefaultMaxFiles is the default ReaderOptions.MaxFiles: 1,048,576.
+	DefaultMaxFiles = 1 << 20
+	// DefaultMaxHeaderSize is the default ReaderOptions.MaxHeaderSize:
+	// 64 MiB. 7-Zip's header for a million files is tens of MiB.
+	DefaultMaxHeaderSize = 64 << 20
+	// maxHeaderSize is the format's own limit on a header, in bytes.
+	maxHeaderSize = 1 << 30
+)
+
+// ReaderOptions configures NewReaderOptions and OpenReaderOptions. A nil
+// *ReaderOptions and the zero value mean no password and the default
+// limits.
+//
+// The limits bound the memory NewReader spends on the header before any
+// entry is read: an archive of a few kilobytes can otherwise declare
+// millions of entries or a header that unpacks to a gigabyte. Each entry
+// costs a few hundred bytes of memory.
+type ReaderOptions struct {
+	// Password decrypts an encrypted header and encrypted files. Empty
+	// means none.
+	Password string
+	// MaxFiles is the most entries the header may declare, counted
+	// separately for files (directories and anti-items included),
+	// folders, pack streams and substreams. An archive over it fails
+	// with an error wrapping ErrTooLarge. Zero means DefaultMaxFiles; a
+	// negative value means no limit beyond what the header's size allows.
+	MaxFiles int
+	// MaxHeaderSize is the largest header, in bytes after unpacking and
+	// decryption, the reader accepts; a larger one fails with an error
+	// wrapping ErrTooLarge before it is read. Zero means
+	// DefaultMaxHeaderSize; a negative value means the format's limit,
+	// 1 GiB.
+	MaxHeaderSize int64
+}
+
+// limits returns the resolved MaxFiles and MaxHeaderSize.
+func (o *ReaderOptions) limits() (files int, header uint64) {
+	files, header = DefaultMaxFiles, DefaultMaxHeaderSize
+	if o == nil {
+		return files, header
+	}
+	switch {
+	case o.MaxFiles < 0:
+		files = 1 << 28 // count's own cap
+	case o.MaxFiles > 0:
+		files = o.MaxFiles
+	}
+	switch {
+	case o.MaxHeaderSize < 0 || o.MaxHeaderSize > maxHeaderSize:
+		header = maxHeaderSize
+	case o.MaxHeaderSize > 0:
+		header = uint64(o.MaxHeaderSize)
+	}
+	return files, header
+}
+
+// OpenReader opens the archive at path. password may be empty. It uses
+// the default limits; see OpenReaderOptions.
 func OpenReader(path, password string) (*Reader, error) {
+	return OpenReaderOptions(path, &ReaderOptions{Password: password})
+}
+
+// OpenReaderOptions opens the archive at path, as NewReaderOptions reads
+// it. Close closes the file.
+func OpenReaderOptions(path string, opt *ReaderOptions) (*Reader, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -96,7 +161,7 @@ func OpenReader(path, password string) (*Reader, error) {
 		f.Close()
 		return nil, err
 	}
-	r, err := NewReader(f, st.Size(), password)
+	r, err := NewReaderOptions(f, st.Size(), opt)
 	if err != nil {
 		f.Close()
 		return nil, err
@@ -114,8 +179,23 @@ func (r *Reader) Close() error {
 }
 
 // NewReader reads the archive's header from ra, which holds size bytes.
-// The password is needed when the header or any file is encrypted.
+// The password is needed when the header or any file is encrypted. It
+// uses the default limits; see NewReaderOptions.
 func NewReader(ra io.ReaderAt, size int64, password string) (*Reader, error) {
+	return NewReaderOptions(ra, size, &ReaderOptions{Password: password})
+}
+
+// NewReaderOptions reads the archive's header from ra, which holds size
+// bytes, within the limits of opt (nil means the defaults). It returns
+// an error wrapping ErrTooLarge for a header over a limit, ErrFormat for
+// a malformed archive, ErrNeedPass or ErrPassword for an encrypted header
+// without the right password, or ErrChecksum.
+func NewReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*Reader, error) {
+	maxFiles, maxHeader := opt.limits()
+	password := ""
+	if opt != nil {
+		password = opt.Password
+	}
 	var sh [32]byte
 	if _, err := ra.ReadAt(sh[:], 0); err != nil {
 		return nil, ErrFormat
@@ -133,8 +213,11 @@ func NewReader(ra io.ReaderAt, size int64, password string) (*Reader, error) {
 	if nextSize == 0 {
 		return r, nil // empty archive
 	}
-	if nextOff > uint64(size) || nextSize > uint64(size)-32-nextOff || nextSize > 1<<30 {
+	if nextOff > uint64(size) || nextSize > uint64(size)-32-nextOff || nextSize > maxHeaderSize {
 		return nil, ErrFormat
+	}
+	if nextSize > maxHeader {
+		return nil, fmt.Errorf("%w: header of %d bytes, more than MaxHeaderSize (%d)", ErrTooLarge, nextSize, maxHeader)
 	}
 	hdr := make([]byte, nextSize)
 	if _, err := ra.ReadAt(hdr, int64(32+nextOff)); err != nil {
@@ -144,7 +227,7 @@ func NewReader(ra io.ReaderAt, size int64, password string) (*Reader, error) {
 		return nil, err
 	}
 	for depth := 0; ; depth++ {
-		p := &buf{b: hdr}
+		p := &buf{b: hdr, max: maxFiles}
 		id := p.byte()
 		if id == idHeader {
 			if err := r.parseHeader(p, size); err != nil {
@@ -157,26 +240,32 @@ func NewReader(ra io.ReaderAt, size int64, password string) (*Reader, error) {
 		}
 		// The header is itself packed (and maybe encrypted).
 		s := p.streamsInfo()
-		if p.err != nil || len(s.folders) == 0 {
+		if p.err != nil {
+			return nil, p.err
+		}
+		if len(s.folders) == 0 {
 			return nil, ErrFormat
 		}
 		if err := r.setStreams(s, size); err != nil {
 			return nil, err
 		}
 		f := &s.folders[0]
-		if f.unpackSize() > 1<<30 {
+		if f.unpackSize() > maxHeaderSize {
 			return nil, ErrFormat
+		}
+		if f.unpackSize() > maxHeader {
+			return nil, fmt.Errorf("%w: packed header unpacks to %d bytes, more than MaxHeaderSize (%d)", ErrTooLarge, f.unpackSize(), maxHeader)
 		}
 		rd, err := r.folderReader(0)
 		if err != nil {
 			return nil, err
 		}
-		hdr, err = io.ReadAll(io.LimitReader(rd, int64(f.unpackSize())))
-		if err != nil {
+		hdr = make([]byte, f.unpackSize())
+		if _, err := io.ReadFull(rd, hdr); err != nil {
+			if err == io.ErrUnexpectedEOF || err == io.EOF {
+				return nil, ErrFormat
+			}
 			return nil, r.decodeErr(err)
-		}
-		if uint64(len(hdr)) != f.unpackSize() {
-			return nil, ErrFormat
 		}
 		if f.hasCRC && crc32.ChecksumIEEE(hdr) != f.crc {
 			if r.encrypted(0) {
@@ -217,7 +306,7 @@ func (r *Reader) parseHeader(p *buf, size int64) error {
 	for {
 		id := p.byte()
 		if p.err != nil {
-			return ErrFormat
+			return p.err
 		}
 		switch id {
 		case idEnd:
@@ -240,7 +329,7 @@ func (r *Reader) parseHeader(p *buf, size int64) error {
 			return ErrFormat
 		}
 		if p.err != nil {
-			return ErrFormat
+			return p.err
 		}
 	}
 }

@@ -15,9 +15,11 @@
 // A 7z header can declare millions of entries, or be packed so that a
 // few kilobytes unpack to a gigabyte, and the reader must hold it all
 // before the first entry can be read. NewReader and OpenReader therefore
-// refuse headers that declare more than DefaultMaxFiles entries or
+// refuse headers that declare more than DefaultMaxFiles entries (or
+// more entries of all kinds together than its memory budget allows) or
 // unpack to more than DefaultMaxHeaderSize bytes, with an error wrapping
-// ErrTooLarge. For untrusted archives, use NewReaderOptions or
+// ErrTooLarge. Folders have at most 32 coders, and each header section
+// may appear once. For untrusted archives, use NewReaderOptions or
 // OpenReaderOptions with the limits the application needs; for very large
 // trusted archives, raise them.
 package sevenzip
@@ -29,7 +31,12 @@ import (
 	"hash/crc32"
 	"time"
 	"unicode/utf16"
+	"unsafe"
 )
+
+// maxCoders is the most coders a folder may have. 7-Zip writes at most
+// four (BCJ2 with LZMA streams) and allows 64; 32 leaves room.
+const maxCoders = 32
 
 // Errors.
 var (
@@ -38,9 +45,16 @@ var (
 	ErrPassword = errors.New("sevenzip: wrong password or corrupt data")
 	ErrNeedPass = errors.New("sevenzip: archive is encrypted; a password is needed")
 	// ErrTooLarge is wrapped by the error NewReader returns when the
-	// header declares more entries than ReaderOptions.MaxFiles or is
-	// larger than ReaderOptions.MaxHeaderSize.
+	// header is larger than ReaderOptions.MaxHeaderSize or declares more
+	// than ReaderOptions.MaxFiles allows (then the error also wraps
+	// ErrTooManyEntries).
 	ErrTooLarge = errors.New("sevenzip: archive header exceeds a limit")
+	// ErrTooManyEntries is wrapped by the error NewReader returns when the
+	// header declares more entries than ReaderOptions.MaxFiles, or more
+	// entries of all kinds together (folders, coders, streams) than the
+	// memory budget MaxFiles sets (see ReaderOptions). It wraps
+	// ErrTooLarge.
+	ErrTooManyEntries = fmt.Errorf("%w: too many entries", ErrTooLarge)
 )
 
 var signature = []byte{'7', 'z', 0xBC, 0xAF, 0x27, 0x1C}
@@ -76,7 +90,31 @@ const (
 type buf struct {
 	b   []byte
 	err error
-	max int // most elements any count may give (ReaderOptions.MaxFiles)
+	lim *limits
+}
+
+// limits are the header limits of one NewReader call, shared by every
+// buf it parses with.
+type limits struct {
+	max    int    // most elements any one count may give (MaxFiles)
+	budget int64  // bytes of header structures still allowed
+	header uint64 // largest header in bytes (MaxHeaderSize)
+	total  int64  // the whole budget, for the error message
+}
+
+// charge accounts for n elements of size bytes each against the shared
+// budget, failing the parse once the budget is spent.
+func (p *buf) charge(n int, size uintptr) bool {
+	if p.err != nil {
+		return false
+	}
+	c := int64(n) * int64(size) // n <= 1<<28 and size is small: no overflow
+	if n < 0 || c > p.lim.budget {
+		p.err = fmt.Errorf("%w: the header's entries need more than the %d bytes MaxFiles allows", ErrTooManyEntries, p.lim.total)
+		return false
+	}
+	p.lim.budget -= c
+	return true
 }
 
 func (p *buf) fail() {
@@ -134,17 +172,17 @@ func (p *buf) count(min int) int {
 		p.fail()
 		return 0
 	}
-	if int(n) > p.max {
+	if int(n) > p.lim.max {
 		p.tooMany(int(n))
 		return 0
 	}
 	return int(n)
 }
 
-// tooMany fails the parse with ErrTooLarge for a count of n elements.
+// tooMany fails the parse with ErrTooManyEntries for a count of n.
 func (p *buf) tooMany(n int) {
 	if p.err == nil {
-		p.err = fmt.Errorf("%w: %d entries, more than MaxFiles (%d)", ErrTooLarge, n, p.max)
+		p.err = fmt.Errorf("%w: %d entries, more than MaxFiles (%d)", ErrTooManyEntries, n, p.lim.max)
 	}
 }
 
@@ -165,6 +203,7 @@ func (p *buf) uint64() uint64 {
 }
 
 func (p *buf) bits(n int) []bool {
+	p.charge(n, 1) // n is a checked count: the slice is made either way
 	v := make([]bool, n)
 	var cur byte
 	for i := 0; i < n; i++ {
@@ -179,6 +218,7 @@ func (p *buf) bits(n int) []bool {
 // definedBits reads the "all defined" byte and, if zero, a bit vector.
 func (p *buf) definedBits(n int) []bool {
 	if p.byte() != 0 {
+		p.charge(n, 1)
 		v := make([]bool, n)
 		for i := range v {
 			v[i] = true
@@ -194,6 +234,7 @@ type digests struct {
 }
 
 func (p *buf) digests(n int) digests {
+	p.charge(n, 4)
 	d := digests{defined: p.definedBits(n), crc: make([]uint32, n)}
 	for i := 0; i < n && p.err == nil; i++ {
 		if d.defined[i] {
@@ -264,6 +305,9 @@ type streams struct {
 func (p *buf) packInfo(s *streams) {
 	s.packPos = p.number()
 	n := p.count(1)
+	if !p.charge(n, 16) { // packSizes and Reader.packOff
+		return
+	}
 	s.packSizes = make([]uint64, n)
 	for {
 		id := p.byte()
@@ -290,8 +334,11 @@ func (p *buf) skipProperty() {
 func (p *buf) folder() folder {
 	var f folder
 	nc := p.count(1)
-	if nc == 0 || nc > 64 {
+	if nc == 0 || nc > maxCoders {
 		p.fail()
+		return f
+	}
+	if !p.charge(nc, unsafe.Sizeof(coder{})) {
 		return f
 	}
 	f.coders = make([]coder, nc)
@@ -320,6 +367,9 @@ func (p *buf) folder() folder {
 		p.fail()
 		return f
 	}
+	if !p.charge(f.numOut-1, unsafe.Sizeof(bindPair{})) {
+		return f
+	}
 	f.binds = make([]bindPair, f.numOut-1)
 	for i := range f.binds {
 		f.binds[i] = bindPair{int(p.number()), int(p.number())}
@@ -333,6 +383,9 @@ func (p *buf) folder() folder {
 		return f
 	}
 	if np == 1 {
+		if !p.charge(1, 8) {
+			return f
+		}
 		for i := 0; i < f.numIn; i++ {
 			bound := false
 			for _, b := range f.binds {
@@ -349,6 +402,9 @@ func (p *buf) folder() folder {
 			p.fail()
 		}
 	} else {
+		if !p.charge(np, 8) {
+			return f
+		}
 		f.packed = make([]int, np)
 		for i := range f.packed {
 			f.packed[i] = int(p.number())
@@ -370,6 +426,9 @@ func (p *buf) unpackInfo(s *streams) {
 		p.fail()
 		return
 	}
+	if !p.charge(n, unsafe.Sizeof(folder{})) {
+		return
+	}
 	s.folders = make([]folder, n)
 	pack := 0
 	for i := range s.folders {
@@ -386,6 +445,9 @@ func (p *buf) unpackInfo(s *streams) {
 	}
 	for i := range s.folders {
 		f := &s.folders[i]
+		if !p.charge(f.numOut, 8) {
+			return
+		}
 		f.unpackSizes = make([]uint64, f.numOut)
 		for j := range f.unpackSizes {
 			f.unpackSizes[j] = p.number()
@@ -408,6 +470,9 @@ func (p *buf) unpackInfo(s *streams) {
 }
 
 func (p *buf) subStreamsInfo(s *streams) {
+	if !p.charge(len(s.folders), 8) {
+		return
+	}
 	s.numSub = make([]int, len(s.folders))
 	for i := range s.numSub {
 		s.numSub[i] = 1
@@ -421,11 +486,14 @@ func (p *buf) subStreamsInfo(s *streams) {
 	}
 	total := 0
 	for _, n := range s.numSub {
-		total += n // each n <= p.max, so checking every step cannot overflow
-		if total > p.max {
+		total += n // each n <= p.lim.max, so checking every step cannot overflow
+		if total > p.lim.max {
 			p.tooMany(total)
 			return
 		}
+	}
+	if !p.charge(total, 13) { // subSizes, subCRC, subHasCRC
+		return
 	}
 	hasSizes := id == idSize
 	// Every substream but the last of each folder needs a size byte.
@@ -497,15 +565,26 @@ func (p *buf) subStreamsInfo(s *streams) {
 
 func (p *buf) streamsInfo() *streams {
 	s := &streams{}
+	var seen [idSubStreamsInfo + 1]bool // each part may appear once
 	for {
 		id := p.byte()
 		if p.err != nil {
 			return s
 		}
+		if int(id) < len(seen) && id != idEnd {
+			if seen[id] {
+				p.fail()
+				return s
+			}
+			seen[id] = true
+		}
 		switch id {
 		case idEnd:
 			if s.numSub == nil {
 				// No substreams info: one stream per folder.
+				if !p.charge(len(s.folders), 8+13) {
+					return s
+				}
 				s.numSub = make([]int, len(s.folders))
 				for i, f := range s.folders {
 					s.numSub[i] = 1
@@ -549,6 +628,10 @@ func filetime(v uint64) time.Time {
 
 func (p *buf) filesInfo() []fileInfo {
 	n := p.count(1) // real archives spend at least a name per file
+	// Each file becomes a fileInfo here and a *File in Reader.File.
+	if !p.charge(n, unsafe.Sizeof(fileInfo{})+unsafe.Sizeof(File{})+8) {
+		return nil
+	}
 	files := make([]fileInfo, n)
 	for i := range files {
 		files[i].hasStream = true
@@ -561,7 +644,7 @@ func (p *buf) filesInfo() []fileInfo {
 			break
 		}
 		size := p.number()
-		data := &buf{b: p.bytes(size), max: p.max}
+		data := &buf{b: p.bytes(size), lim: p.lim}
 		if p.err != nil {
 			break
 		}

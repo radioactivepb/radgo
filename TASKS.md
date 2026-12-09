@@ -33,6 +33,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | B8 | Cross-platform test runs: `GOOS=darwin` and `windows` builds and vet; real-machine runs wait on Josh's Mac and a Windows box | both | in progress | QA | |
 | B9 | widget fileURLPath: `file:` URLs with no path lost the dropped text | radui | done: merged c341ee7 | junior, reviewer | |
 | B10 | doc/markdown: deeply nested lists were O(depth³) slow (found via a -race test timeout); now cached like cmark | radlib `fix/markdown-pathological-race` (26d1777) | in review | senior, reviewer | |
+| B11 | web/css TestLinearBlocks times out under -race only (3 s limit); scale limit under -race like doc/pdf | radlib `fix/css-linear-race` | in progress | junior | |
 
 ## Tier 1: familiarize
 | # | Task | State | Owner | Waits on |

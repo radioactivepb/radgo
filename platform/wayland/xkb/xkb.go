@@ -2,6 +2,32 @@
 // presses to keysyms and characters. It covers what a typical client needs:
 // keycodes, key types, multiple groups (layouts) and virtual modifiers. It
 // does not do compose sequences or dead keys; package compose does.
+//
+// # When to use it
+//
+// Apps should not import this package: package window turns keyboard events
+// into KeyEvent and TextEvent on every platform. Use it when working on the
+// Wayland backend of window, or in a tool that reads wl_keyboard keymaps.
+// It is a reader for the keymap text compositors send, not an xkbcommon
+// replacement: it keeps no modifier state (the compositor sends the
+// current modifiers, and the caller passes them to Lookup) and has no
+// compose or dead-key logic.
+//
+// # Quick start
+//
+// Parse the keymap text the compositor sent, then look keys up as events
+// arrive (Example has a complete program):
+//
+//	km, err := xkb.Parse(keymapText) // from wl_keyboard.keymap
+//	if err != nil {
+//		return err
+//	}
+//	sym, consumed := km.Lookup(evdevCode, group, mods)
+//	r := xkb.Rune(sym) // the character, or 0
+//
+// A Keymap is read-only after Parse and may be used from several
+// goroutines. The functions in this package are pure and are safe for
+// concurrent use.
 package xkb
 
 import (
@@ -61,13 +87,17 @@ type key struct {
 	types     []*keyType
 }
 
-// Keymap is a compiled keymap.
+// Keymap is a compiled keymap, made by Parse. A nil *Keymap is valid: Lookup
+// returns 0 for every key. It is not modified after Parse.
 type Keymap struct {
 	keys map[uint32]*key // by xkb keycode (evdev + 8)
 }
 
-// Lookup returns the keysym for an evdev keycode in the given group with the
-// given real modifiers, or 0, plus the modifiers that were used up choosing
+// Lookup returns the keysym for an evdev keycode (the code from
+// wl_keyboard.key, which Lookup offsets to the keymap's own numbering) in
+// the given group (layout index; a group the key lacks wraps round to the
+// groups it has) with the given real modifiers (the Mod bits), or 0 for a
+// key the keymap does not map, plus the modifiers that were used up choosing
 // the level. Consumed modifiers should not also be treated as shortcuts:
 // with AltGr mapped to Mod1+Mod5, AltGr+Q gives "@" and Alt is consumed.
 func (k *Keymap) Lookup(evdev uint32, group uint32, mods uint32) (sym, consumed uint32) {
@@ -110,7 +140,10 @@ func Rune(sym uint32) rune {
 	return keysymRune[sym]
 }
 
-// Parse compiles a keymap in xkb text v1 format.
+// Parse compiles a keymap in xkb text v1 format, the form compositors send
+// (see wl_keyboard.keymap and ReadKeymap in package wayland). It accepts what
+// compositors produce and skips statements it does not understand. It returns
+// an error only when the text defines no keycodes or no symbols.
 func Parse(text string) (*Keymap, error) {
 	p := &parser{toks: tokenize(text)}
 	keycodes := map[string]uint32{}

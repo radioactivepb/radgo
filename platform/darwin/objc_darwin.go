@@ -61,7 +61,9 @@ const (
 )
 
 // Load opens the system libraries and frameworks. Every other function
-// needs it to have succeeded; it is cheap to call again.
+// needs it to have succeeded; it is cheap to call again, from any
+// goroutine, and returns the same result each time. The error is the
+// loader's: a library that cannot be opened.
 func Load() error {
 	loadOnce.Do(func() {
 		l := &libs{}

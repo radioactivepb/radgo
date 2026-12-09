@@ -33,7 +33,9 @@ type Surface struct {
 	Stride int // bytes per row, possibly padded
 }
 
-// NewSurface creates a w×h BGRA surface.
+// NewSurface creates a w×h BGRA surface (w and h in pixels). The caller
+// owns it and frees it with Release. It returns an error for a size that
+// is not positive or when the system cannot create the surface.
 func NewSurface(w, h int) (*Surface, error) {
 	if w <= 0 || h <= 0 {
 		return nil, errors.New("darwin: empty surface")
@@ -64,7 +66,9 @@ func NewSurface(w, h int) (*Surface, error) {
 }
 
 // Lock maps the surface for CPU access and returns its pixels, valid
-// until Unlock.
+// until Unlock. The slice is Stride*H bytes and must not be used after
+// Unlock or Release. It returns an error if the system cannot map the
+// surface.
 func (s *Surface) Lock() ([]byte, error) {
 	if r := int32(ffi.Call(Func("IOSurfaceLock"), s.Ref, 0, 0)); r != 0 {
 		return nil, errors.New("darwin: IOSurfaceLock failed")
@@ -83,7 +87,8 @@ func (s *Surface) Unlock() { ffi.Call(Func("IOSurfaceUnlock"), s.Ref, 0, 0) }
 // shown, or about to be).
 func (s *Surface) InUse() bool { return ffi.Call(Func("IOSurfaceIsInUse"), s.Ref)&0xff != 0 }
 
-// Release frees the surface.
+// Release drops the caller's reference to the surface and zeroes Ref. Do
+// not use the surface afterwards.
 func (s *Surface) Release() {
 	CFRelease(s.Ref)
 	s.Ref = 0

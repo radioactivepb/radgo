@@ -24,7 +24,12 @@ var defineMu sync.Mutex
 
 // DefineClass creates and registers a subclass of super whose methods are
 // all answered by the stub, and which adopts the named protocols. If the
-// class already exists it is returned as is.
+// class already exists it is returned as is, without checking its
+// superclass or methods. It is safe to call from any goroutine (calls
+// are serialized). It returns an error if super is not a class, the
+// runtime cannot allocate the class, or the stub cannot be installed
+// for a method (see AddMethods). A class cannot be removed; define each
+// name once.
 func DefineClass(name, super string, protocols []string, methods []Method) (ID, error) {
 	defineMu.Lock()
 	defer defineMu.Unlock()
@@ -59,7 +64,8 @@ func DefineClass(name, super string, protocols []string, methods []Method) (ID, 
 
 // AddMethods adds stub-implemented methods to an existing class, such as
 // one made with DefineClass. Methods the class already has are left as
-// they are.
+// they are. It returns an error if cls is nil or the method stub cannot
+// be loaded or installed. Safe to call from any goroutine.
 func AddMethods(cls ID, methods []Method) error {
 	defineMu.Lock()
 	defer defineMu.Unlock()
@@ -99,7 +105,10 @@ func ClassName(cls ID) string { return ffi.GoString(ffi.Call(Func("class_getName
 type Reply = ffi.StubReply
 
 // SetReply sets the reply of every stub-implemented method with this
-// selector, in every class.
+// selector, in every class, replacing an earlier reply for it. Set
+// replies from the thread that runs the AppKit code that calls back. It
+// returns an error for a nil selector or when the stub's fixed table of
+// replies is full (see ffi.SetStubReply).
 func SetReply(sel string, r Reply) error { return ffi.SetStubReply(uintptr(Sel(sel)), r) }
 
 // Call is a recorded call to a stub-implemented method.

@@ -67,7 +67,8 @@ func NewDocument(w *pdf.Writer) *Document {
 		images: map[*gfx.Surface]*pdf.Image{}}
 }
 
-// Writer returns the PDF writer.
+// Writer returns the PDF writer the Document draws with. Close it, not the
+// Document, to finish the file.
 func (d *Document) Writer() *pdf.Writer { return d.w }
 
 func (d *Document) font(f *text.Font) *pdf.Font {
@@ -233,16 +234,19 @@ func (c *Canvas) SetTransform(m gfx.Affine) { c.st.xf = m }
 // Concat applies m before the current transform.
 func (c *Canvas) Concat(m gfx.Affine) { c.st.xf = m.Then(c.st.xf) }
 
-// Translate moves the origin.
+// Translate moves the origin by (x, y), in the canvas's current coordinates
+// (so after a Scale, the units are scaled), for what is drawn next.
 func (c *Canvas) Translate(x, y float64) { c.Concat(gfx.Translate(x, y)) }
 
-// Scale scales what is drawn next.
+// Scale multiplies the scale of what is drawn next by sx horizontally and sy
+// vertically, about the current origin.
 func (c *Canvas) Scale(sx, sy float64) { c.Concat(gfx.Scale(sx, sy)) }
 
 // Rotate turns what is drawn next by rad radians.
 func (c *Canvas) Rotate(rad float64) { c.Concat(gfx.Rotate(rad)) }
 
-// ClipRect narrows the clip to r.
+// ClipRect narrows the clip to r, a rectangle in the current coordinates
+// (the transform applies). It is ClipPath of a rectangle.
 func (c *Canvas) ClipRect(r gfx.Rect) { c.ClipPath(new(gfx.Path).Rect(r)) }
 
 // BackdropFilter does nothing: a PDF page cannot be read back to blur
@@ -263,13 +267,14 @@ func (c *Canvas) ClipPath(p *gfx.Path) {
 	}
 }
 
-// ResetClip removes the clip.
+// ResetClip removes every clip set so far.
 func (c *Canvas) ResetClip() {
 	c.st.clips = nil
 	c.applyClips()
 }
 
-// Clear fills the drawable area.
+// Clear fills the canvas's whole area (Options.Width by Options.Height
+// points from Options.Origin) with col. The transform does not apply.
 func (c *Canvas) Clear(col gfx.Color) {
 	c.page.Rect(c.origin.X, c.origin.Y, c.size.X, c.size.Y)
 	c.page.SetFillColor(c.color(col))
@@ -307,7 +312,8 @@ func (c *Canvas) path(p *gfx.Path) {
 	})
 }
 
-// FillRect fills r with paint.
+// FillRect fills r, in the current coordinates, with paint: vector for a
+// colour, rasterized for other paints, as Fill does.
 func (c *Canvas) FillRect(r gfx.Rect, paint gfx.Paint) {
 	c.Fill(new(gfx.Path).Rect(r), paint)
 }
@@ -332,7 +338,9 @@ func (c *Canvas) Fill(p *gfx.Path, paint gfx.Paint) {
 	}
 }
 
-// Stroke strokes a path.
+// Stroke strokes p with the style st and paint: in PDF vector form for a
+// colour, rasterized for other paints, as Fill does. A zero width is
+// treated as 1 when rasterizing.
 func (c *Canvas) Stroke(p *gfx.Path, st gfx.StrokeStyle, paint gfx.Paint) {
 	col, ok := solid(paint)
 	if !ok {
@@ -460,7 +468,10 @@ func (c *Canvas) DrawMask(m *gfx.Mask, x, y int, paint gfx.Paint) {
 	c.drawImage(pi, p.X, p.Y, float64(m.W)/c.res, float64(m.H)/c.res)
 }
 
-// DrawShadow rasterizes a path's shadow.
+// DrawShadow draws p's shadow with the arguments of gfx.Surface.DrawShadow
+// (offset and blur in the current coordinates, colour col). A PDF has no
+// blur, so the shadow is rasterized at the canvas's Resolution and placed
+// as an image.
 func (c *Canvas) DrawShadow(p *gfx.Path, offset gfx.Point, blur float64, col gfx.Color) {
 	b := p.Clone().Transform(c.st.xf).Bounds()
 	k := 3*blur + 2

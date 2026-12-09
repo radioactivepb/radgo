@@ -1,5 +1,38 @@
 // Package compose reads X11 Compose tables (the files behind dead keys and
 // the Compose key) and runs the key sequences through them.
+//
+// # When to use it
+//
+// Apps should not import this package: package window already applies
+// compose sequences to the text it delivers (TextEvent) on Wayland. Use it
+// when working on that backend, or when a tool turns raw keysyms into text
+// itself. Wayland sends no composed text, so this is done in the client. It
+// handles plain sequences (<Multi_key> <o> <c> : "©"); lines with modifiers
+// or other qualifiers are skipped. It does not choose keyboard layouts or
+// input methods (package xkb gives the keysyms).
+//
+// # Quick start
+//
+// Load the user's table once, make a State per keyboard, and feed it
+// the keysym of every key press that is not a modifier (Example has a
+// runnable version):
+//
+//	t, err := compose.Load()
+//	if err != nil {
+//		return err // no table: use keys as they are
+//	}
+//	s := t.NewState()
+//	switch r, text := s.Feed(sym); r {
+//	case compose.Composed:
+//		insert(text)
+//	case compose.Composing, compose.Cancelled:
+//		// swallow the key
+//	case compose.Ignored:
+//		// handle the key as usual
+//	}
+//
+// A Table is not changed by Feed and may be shared once loaded; a State is
+// for one goroutine at a time.
 package compose
 
 import (
@@ -44,7 +77,12 @@ type State struct {
 // NewState starts with no sequence under way.
 func (t *Table) NewState() *State { return &State{t: t} }
 
-// Feed takes the keysym of a key press (not a modifier).
+// Feed takes the keysym of a key press (not a modifier) and says what it
+// did: Ignored (no sequence under way and the key starts none), Composing
+// (inside a sequence: swallow the key), Composed (the sequence ended: the
+// returned string is its text) or Cancelled (the key does not continue the
+// sequence, which is dropped: swallow the key). The text is empty unless
+// Composed. A nil State ignores every key.
 func (s *State) Feed(sym uint32) (Result, string) {
 	if s == nil || s.t == nil {
 		return Ignored, ""
@@ -72,7 +110,8 @@ func (s *State) Feed(sym uint32) (Result, string) {
 // Active reports whether a sequence is under way.
 func (s *State) Active() bool { return s != nil && s.cur != nil }
 
-// Reset abandons any sequence under way.
+// Reset abandons any sequence under way, for example when the keyboard
+// loses focus.
 func (s *State) Reset() {
 	if s != nil {
 		s.cur = nil
@@ -83,7 +122,11 @@ const systemDir = "/usr/share/X11/locale"
 
 // Load reads the user's Compose file the way X11 and xkbcommon look for
 // it: $XCOMPOSEFILE, ~/.XCompose, $XDG_CONFIG_HOME/XCompose, else the
-// system table for the locale.
+// system table for the locale. The first existing file is used, with its
+// include lines (a missing include is skipped). It returns an error when
+// there is no system table for the locale, or when the file cannot be read;
+// in the second case the Table holds what was read before the error. Run it
+// once at start: it reads files.
 func Load() (*Table, error) {
 	t := &Table{}
 	home, _ := os.UserHomeDir()
@@ -121,7 +164,10 @@ func locale() string {
 }
 
 // SystemFile finds the system Compose file for a locale through
-// compose.dir, falling back to the UTF-8 English table.
+// compose.dir, falling back to the UTF-8 English table. It looks in
+// /usr/share/X11/locale and uses the locale's UTF-8 table whatever the
+// encoding in loc says ("de_DE.ISO-8859-1" finds de_DE.UTF-8). It returns
+// "" when no table exists.
 func SystemFile(loc string) string {
 	tryLocale := func(name string) string {
 		f, err := os.Open(filepath.Join(systemDir, "compose.dir"))
@@ -156,8 +202,12 @@ func SystemFile(loc string) string {
 	return ""
 }
 
-// Parse adds the sequences in r to the table. include lines are resolved
-// relative to nothing: use Load or loadFile for those.
+// Parse adds the sequences in r to the table, in the syntax of X11
+// Compose files (<key> <key> : "text"). Later lines replace earlier ones
+// for the same sequence. Lines it does not understand are skipped, not
+// errors. include lines are followed, with %H, %L and %S expanded (a
+// relative path is opened relative to the working directory) and a missing
+// include ignored. The error is the read error of r, or a line over 1 MiB.
 func (t *Table) Parse(r io.Reader) error { return t.parse(r, 0) }
 
 func (t *Table) loadFile(path string, depth int) error {

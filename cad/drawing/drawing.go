@@ -201,7 +201,10 @@ type Text struct {
 	// Align is the second alignment point, used when HAlign or VAlign is
 	// not left/baseline.
 	Align Point
-	// Height is the cap height in drawing units.
+	// Height is the cap height in drawing units. Zero means the height
+	// of the text style, as in DXF: the cad/dxf reader replaces it with
+	// the style's fixed height when the file gives one, so code that
+	// scales or divides by Height must allow for zero.
 	Height float64
 	// Rotation is in degrees counter-clockwise.
 	Rotation float64

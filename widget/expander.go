@@ -170,12 +170,14 @@ func (h *expanderHeader) Event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
-		if !e.Pressed {
+		if !e.Pressed || commandMods(e) {
 			return false
 		}
 		switch e.Key {
 		case window.KeySpace, window.KeyEnter, window.KeyKPEnter:
-			h.x.Toggle()
+			if !e.Repeat { // holding the key toggles once
+				h.x.Toggle()
+			}
 			return true
 		case window.KeyRight:
 			if !h.open {

@@ -281,7 +281,7 @@ func (r *Radio) Checked() bool { return r.checked }
 
 // Event adds arrow keys, which move the selection within the group.
 func (r *Radio) Event(e Event) bool {
-	if k, ok := e.(*KeyEvent); ok && k.Pressed {
+	if k, ok := e.(*KeyEvent); ok && k.Pressed && !commandMods(k) {
 		d := 0
 		switch k.Key {
 		case window.KeyDown, window.KeyRight:
@@ -293,7 +293,7 @@ func (r *Radio) Event(e Event) bool {
 			g := r.group
 			n := len(g.radios)
 			for i, k := (r.index+d+n)%n, 0; k < n; i, k = (i+d+n)%n, k+1 {
-				if o := g.radios[i]; o.Focusable() {
+				if o := g.radios[i]; canFocus(o, r.Root()) && !o.rect.Empty() {
 					o.Focus()
 					o.onClick()
 					break

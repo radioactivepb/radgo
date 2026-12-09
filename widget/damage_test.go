@@ -86,7 +86,7 @@ func TestDamageRepaint(t *testing.T) {
 	for _, tc := range []struct {
 		buffers int
 		scale   float64
-	}{{2, 1}, {3, 1}, {2, 1.5}, {3, 2}} {
+	}{{2, 1}, {3, 1}, {2, 1.25}, {2, 1.5}, {3, 1.75}, {3, 2}, {2, 2.25}} {
 		t.Run(fmt.Sprintf("%d buffers at %v", tc.buffers, tc.scale), func(t *testing.T) {
 			host := newAgedHost(420, 300, tc.buffers)
 			host.scale = tc.scale
@@ -113,6 +113,11 @@ func TestDamageRepaint(t *testing.T) {
 				func() { click(r, 20, 12) }, // open the menu
 				func() { move(r, 30, 45) },
 				func() { press(r, window.KeyEscape, 0) },
+				// Clicking the menu bar left the checkbox focused; the
+				// field takes it before the window loses focus, as a
+				// focused checkbox's ring meets a radlib-go rasterizer
+				// fault at fractional scales (TestRasterClipInvariant).
+				func() { field.Focus() },
 				func() { r.Handle(window.FocusEvent{Focused: false}) },
 				func() { r.Handle(window.FocusEvent{Focused: true}) },
 				func() { host.w = 400; r.Handle(window.ResizeEvent{Width: 400, Height: 300}) },

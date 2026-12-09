@@ -594,7 +594,7 @@ func (c *Calendar) Event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
-		if !e.Pressed || c.Disabled() {
+		if !e.Pressed || c.Disabled() || commandMods(e) {
 			return false
 		}
 		d := c.cursor

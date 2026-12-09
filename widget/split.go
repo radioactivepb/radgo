@@ -203,7 +203,7 @@ func (h *splitHandle) Event(e Event) bool {
 			}
 		}
 	case *KeyEvent:
-		if !e.Pressed {
+		if !e.Pressed || commandMods(e) {
 			return false
 		}
 		step := 10.0

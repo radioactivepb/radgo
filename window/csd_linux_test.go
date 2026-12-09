@@ -234,3 +234,29 @@ func TestTrackKey(t *testing.T) {
 		t.Error("release not tracked")
 	}
 }
+
+// At fractional scales the buffer is the whole surface times the scale,
+// rounded once, so it matches the viewport's destination and the
+// compositor need not resample it; the content still fits inside.
+func TestCSDBufferFractional(t *testing.T) {
+	for _, s := range []float64{1, 1.25, 1.5, 1.75, 2, 2.25} {
+		for _, size := range [][2]int{{300, 200}, {801, 601}, {803, 599}, {1001, 777}} {
+			for _, maxed := range []bool{false, true} {
+				ww := testCSDWindow()
+				ww.w.scale, ww.w.width, ww.w.height, ww.maximized = s, size[0], size[1], maxed
+				fw, fh, m, tp, bw, bh := ww.bufferLayout()
+				lm, lt := ww.marginW(), ww.titleH()
+				ww0, wh0 := scaled(size[0]+2*lm, s), scaled(size[1]+lt+2*lm, s)
+				if bw != ww0 || bh != wh0 {
+					t.Errorf("scale %v size %v maximized %v: buffer %dx%d, want %dx%d", s, size, maxed, bw, bh, ww0, wh0)
+				}
+				if m < 0 || tp < 0 || m+fw > bw || m+tp+fh > bh {
+					t.Errorf("scale %v size %v maximized %v: content %dx%d at (%d,%d) outside %dx%d", s, size, maxed, fw, fh, m, m+tp, bw, bh)
+				}
+				if fw2, fh2 := ww.w.FramebufferSize(); fw != fw2 || fh != fh2 {
+					t.Errorf("content %dx%d, framebuffer %dx%d", fw, fh, fw2, fh2)
+				}
+			}
+		}
+	}
+}

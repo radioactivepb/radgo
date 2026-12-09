@@ -50,28 +50,23 @@ func (p *popover) Event(e Event) bool {
 }
 
 // Attached moves the keyboard focus to the first focusable widget in the
-// content.
+// content, at once, so keys that arrive before the next frame go there.
 func (p *popover) Attached() {
 	r := p.Root()
-	r.After(0, func() {
-		if p.Root() != r || p.closed {
-			return
+	var first Widget
+	Walk(p.content, func(w Widget) bool {
+		b := w.WidgetBase()
+		if b.Hidden() || b.Disabled() {
+			return false
 		}
-		var first Widget
-		Walk(p.content, func(w Widget) bool {
-			b := w.WidgetBase()
-			if b.Hidden() || b.Disabled() {
-				return false
-			}
-			if first == nil && b.Focusable() {
-				first = w
-			}
-			return first == nil
-		})
-		if first != nil {
-			r.SetFocus(first)
+		if first == nil && b.Focusable() {
+			first = w
 		}
+		return first == nil
 	})
+	if first != nil {
+		r.SetFocus(first)
+	}
 }
 
 func (p *popover) close() {

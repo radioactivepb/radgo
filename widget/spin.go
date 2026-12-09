@@ -120,7 +120,7 @@ func (s *SpinBox) stepBy(n float64) {
 }
 
 func (s *SpinBox) key(e *KeyEvent) bool {
-	if !e.Pressed {
+	if !e.Pressed || commandMods(e) {
 		return false
 	}
 	switch e.Key {

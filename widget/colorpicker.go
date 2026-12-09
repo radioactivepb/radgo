@@ -282,7 +282,7 @@ func (c *colorPlane) Event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
-		if !e.Pressed {
+		if !e.Pressed || commandMods(e) {
 			return false
 		}
 		step := 0.01
@@ -438,7 +438,7 @@ func (s *colorSlider) Event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
-		if !e.Pressed {
+		if !e.Pressed || commandMods(e) {
 			return false
 		}
 		st := s.step()
@@ -594,9 +594,10 @@ func (g *swatchGrid) Event(e Event) bool {
 			return true
 		}
 	case *KeyEvent:
-		if !e.Pressed || len(g.colors) == 0 {
+		if !e.Pressed || len(g.colors) == 0 || commandMods(e) {
 			return false
 		}
+		g.cursor = max(0, min(g.cursor, len(g.colors)-1)) // the swatches may have changed
 		n := g.perRow(g.rect.W)
 		switch e.Key {
 		case window.KeyLeft:

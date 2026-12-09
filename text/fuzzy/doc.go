@@ -176,6 +176,14 @@
 // # Status
 //
 // Experimental: sketch approved by review; waiting for Library Manager
-// approval. Not implemented yet (functions panic or return an error
-// saying so), and not yet compared with fzf.
+// approval. Not implemented yet, and not yet compared with fzf. No stub
+// silently does nothing:
+//
+//   - Panic with "fuzzy: unimplemented" (no error result): Pattern.Empty,
+//     Pattern.Refines, Pattern.Match, Matcher.Match,
+//     Matcher.MatchPositions and AppendSpans.
+//   - Return an error matching errors.ErrUnsupported: Compile,
+//     WithinDistance, Matcher.Rank and Matcher.RankFunc.
+//   - Implemented: Pattern.String, NewMatcher, Matcher.Pattern,
+//     Matcher.Reset and the LimitError methods.
 package fuzzy

@@ -19,7 +19,9 @@ type PathSeg struct {
 }
 
 // End returns the end point of s: P1, P2 or P3 by Kind.
-func (s PathSeg) End() Point { panic(errUnimplemented) }
+//
+// Not implemented yet: it panics with "geom: unimplemented".
+func (s PathSeg) End() Point { panic(unimplemented) }
 
 // Subpath is a connected sequence of segments starting at Start. When
 // Closed is true a straight segment from the last end point back to Start
@@ -42,34 +44,52 @@ type Subpath struct {
 type Path []Subpath
 
 // MoveTo returns p with a new open subpath starting at pt.
-func (p Path) MoveTo(pt Point) Path { panic(errUnimplemented) }
+//
+// Not implemented yet: it panics with "geom: unimplemented".
+func (p Path) MoveTo(pt Point) Path { panic(unimplemented) }
 
 // LineTo returns p with a straight segment to pt appended to the last
 // subpath (starting one at the origin if p is empty).
-func (p Path) LineTo(pt Point) Path { panic(errUnimplemented) }
+//
+// Not implemented yet: it panics with "geom: unimplemented".
+func (p Path) LineTo(pt Point) Path { panic(unimplemented) }
 
 // QuadTo returns p with a quadratic Bézier appended to the last subpath.
-func (p Path) QuadTo(ctrl, end Point) Path { panic(errUnimplemented) }
+//
+// Not implemented yet: it panics with "geom: unimplemented".
+func (p Path) QuadTo(ctrl, end Point) Path { panic(unimplemented) }
 
 // CubicTo returns p with a cubic Bézier appended to the last subpath.
-func (p Path) CubicTo(c1, c2, end Point) Path { panic(errUnimplemented) }
+//
+// Not implemented yet: it panics with "geom: unimplemented".
+func (p Path) CubicTo(c1, c2, end Point) Path { panic(unimplemented) }
 
 // ArcTo returns p with the arc a appended to the last subpath as cubics
 // within tol (see [Arc.Cubics]), preceded by a straight segment from the
 // current point to the arc's start if they differ.
-func (p Path) ArcTo(a Arc, tol float64) Path { panic(errUnimplemented) }
+//
+// Not implemented yet: it panics with "geom: unimplemented".
+func (p Path) ArcTo(a Arc, tol float64) Path { panic(unimplemented) }
 
 // Close returns p with the last subpath marked closed.
-func (p Path) Close() Path { panic(errUnimplemented) }
+//
+// Not implemented yet: it panics with "geom: unimplemented".
+func (p Path) Close() Path { panic(unimplemented) }
 
 // Bounds returns the tight bounding box of every segment, or EmptyRect.
-func (p Path) Bounds() Rect { panic(errUnimplemented) }
+//
+// Not implemented yet: it panics with "geom: unimplemented".
+func (p Path) Bounds() Rect { panic(unimplemented) }
 
 // Transform returns a new path with every point transformed by m.
-func (p Path) Transform(m Affine) Path { panic(errUnimplemented) }
+//
+// Not implemented yet: it panics with "geom: unimplemented".
+func (p Path) Transform(m Affine) Path { panic(unimplemented) }
 
 // Flatten returns p as straight segments within tol: closed subpaths as
 // rings, open subpaths as polylines. Bad tolerances are handled as in
 // [QuadBez.Flatten]. Subpaths with no segments are dropped. The rings are
 // suitable for [LocateRings] and [Resolve] with the path's fill rule.
-func (p Path) Flatten(tol float64) (rings []Ring, open []Polyline) { panic(errUnimplemented) }
+//
+// Not implemented yet: it panics with "geom: unimplemented".
+func (p Path) Flatten(tol float64) (rings []Ring, open []Polyline) { panic(unimplemented) }

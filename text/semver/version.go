@@ -34,6 +34,8 @@ func New(major, minor, patch uint64) Version {
 // Errors are a *SyntaxError wrapping ErrInvalid, ErrTooLarge (s longer
 // than DefaultMaxLength bytes) or ErrOverflow (a major, minor or patch
 // number above math.MaxUint64).
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Parse(s string) (Version, error) {
 	return ParseWith(s, nil)
 }
@@ -42,8 +44,10 @@ func Parse(s string) (Version, error) {
 // Strict with the default limits. Errors are as for Parse; an unknown
 // Dialect gives a *SyntaxError wrapping ErrUnsupported. Options fields
 // that only apply to ranges are ignored.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func ParseWith(s string, opt *Options) (Version, error) {
-	panic(errUnimplemented)
+	return Version{}, errUnimplemented
 }
 
 // MustParse is like Parse but panics with the error if s is not a strict
@@ -57,8 +61,14 @@ func MustParse(s string) Version {
 }
 
 // IsValid reports whether Parse accepts s.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func IsValid(s string) bool {
 	_, err := Parse(s)
+	if err == errUnimplemented {
+		// Reporting false would be a silent wrong answer.
+		panic(unimplemented)
+	}
 	return err == nil
 }
 
@@ -81,14 +91,18 @@ func (v Version) Build() string { return v.build }
 
 // PrereleaseIdentifiers returns the pre-release identifiers, or nil if v
 // has none. The slice is newly allocated.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (v Version) PrereleaseIdentifiers() []string {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // BuildIdentifiers returns the build metadata identifiers, or nil if v
 // has none. The slice is newly allocated.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (v Version) BuildIdentifiers() []string {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // IsPrerelease reports whether v has pre-release identifiers.
@@ -105,23 +119,29 @@ func (v Version) Core() Version { return New(v.major, v.minor, v.patch) }
 // "-", and have no leading zero if it is all digits (section 9). No
 // length limit applies: the limits are for parsing untrusted strings.
 // Errors wrap ErrInvalid; on error v is returned unchanged.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (v Version) WithPrerelease(ids ...string) (Version, error) {
-	panic(errUnimplemented)
+	return v, errUnimplemented
 }
 
 // WithBuild returns v with its build metadata replaced by ids. No ids
 // removes the build metadata. Each identifier must be non-empty and use
 // only ASCII letters, digits and "-"; leading zeros are allowed (section
 // 10). Errors are as for WithPrerelease.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (v Version) WithBuild(ids ...string) (Version, error) {
-	panic(errUnimplemented)
+	return v, errUnimplemented
 }
 
 // String returns v in the strict form of section 2, 9 and 10:
 // "MAJOR.MINOR.PATCH", then "-" and the pre-release if any, then "+" and
 // the build metadata if any. It never adds a "v".
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (v Version) String() string {
-	panic(errUnimplemented)
+	panic(unimplemented)
 }
 
 // Tag returns "v" followed by String: the form of git release tags and
@@ -129,14 +149,19 @@ func (v Version) String() string {
 // dialect from a shorthand such as "v1.2", Tag returns the canonical
 // "v1.2.0", as x/mod/semver.Canonical does, but keeps build metadata,
 // which Canonical drops.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (v Version) Tag() string {
 	return "v" + v.String()
 }
 
-// MarshalText implements encoding.TextMarshaler. It returns String and
-// never fails.
+// MarshalText implements encoding.TextMarshaler. It will return String
+// and never fail.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported
+// (String is not implemented).
 func (v Version) MarshalText() ([]byte, error) {
-	return []byte(v.String()), nil
+	return nil, errUnimplemented
 }
 
 // UnmarshalText implements encoding.TextUnmarshaler with Parse: the text

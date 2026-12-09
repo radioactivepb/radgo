@@ -148,6 +148,17 @@
 // # Status
 //
 // Experimental: this is an API sketch and nothing is implemented yet.
+// No stub silently does nothing:
+//
+//   - Panic with "glob: unimplemented" (no error result): QuoteMeta,
+//     QuoteIgnore, Pattern.Match, Pattern.CouldMatchUnder,
+//     Pattern.LiteralPrefix, Ignore.Match, Ignore.Check and Ignore.Rules.
+//     MustCompile panics with the error from Compile.
+//   - Return an error matching errors.ErrUnsupported: Compile, Match,
+//     Glob, Expand, LoadIgnore, Pattern.Glob, Pattern.WalkDir,
+//     Ignore.AddFS, Ignore.AddFile, Ignore.AddLines and Ignore.WalkDir.
+//   - Implemented: NewIgnore, Pattern.String and the SyntaxError methods.
+//
 // Behaviour is to be checked against git's own matcher and
 // git check-ignore, and brace expansion against bash.
 package glob

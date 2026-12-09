@@ -174,8 +174,12 @@
 //
 // # Status
 //
-// Experimental: API sketch only; nothing is implemented. Every method
-// that does real work panics with "btree: unimplemented". Tests against
+// Experimental: API sketch only; nothing is implemented, and no stub
+// silently does nothing. Every Map and Set method that reads or changes
+// the tree panics with "btree: unimplemented" (Set's methods call Map's);
+// no function returns an error. Implemented: New, NewOrdered, NewSet,
+// NewOrderedSet, Map.Len and Set.Len (always 0, since nothing can be
+// added), Inclusive, Exclusive, Unbounded and the Bound methods. Tests against
 // a sorted-slice model, race-tested concurrency tests and a fuzz target
 // are planned; the default degree is to be confirmed by benchmarks.
 package btree

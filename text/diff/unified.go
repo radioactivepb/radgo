@@ -77,6 +77,8 @@ type UnifiedOptions struct {
 // ErrUnsupported for an algorithm not implemented yet. The FilePatch
 // copies the lines it holds and does not refer to a or b. Unified is safe
 // to call from several goroutines at once.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Unified(oldName, newName string, a, b []byte, opt *UnifiedOptions) (*FilePatch, error) {
 	return nil, errUnimplemented
 }

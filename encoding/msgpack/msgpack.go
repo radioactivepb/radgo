@@ -6,7 +6,13 @@ import (
 	"reflect"
 )
 
-var errUnimplemented = errors.New("msgpack: unimplemented")
+// errUnimplemented is returned by every unimplemented function that has an
+// error result. It wraps errors.ErrUnsupported.
+var errUnimplemented = fmt.Errorf("msgpack: not implemented: %w", errors.ErrUnsupported)
+
+// unimplemented is the panic value of every unimplemented function that
+// has no error result, so that none of them can silently do nothing.
+const unimplemented = "msgpack: unimplemented"
 
 // Default limits for decoding untrusted input. Zero in the matching
 // [DecOptions] field (or Decoder/Reader field) means these values.

@@ -399,3 +399,13 @@ on lru while lru is experimental (API.md).
    implementation.
 8. Third policy: S3-FIFO (proposed) versus 2Q (hashicorp has it, older,
    needs two ratios) versus deferring both.
+
+## Pick-up notes (paused 2026-12-09 5:30 AM CST)
+
+Josh paused large feature work, sketch/* toolkit packages included (Library Manager, 2026-12-09). Stage: API sketch only; nothing implemented. Not yet sent to the Library Manager for approval.
+
+**Done.** First sketch (fafb590), meets the documentation gate. Independent review was started and cut off by a usage limit before a verdict.
+
+**Next.** Restart the review (questions to press: one type with a Policy field vs separate types, per-policy semantics of Keys/Peek/Resize, ARC per the FAST'03 paper, S3-FIFO per the SOSP'23 paper, GetOrLoad races, OnEvict ordering, package name lru vs cache). Then revise and send to the Library Manager.
+
+**Open questions.** Patent US6996676 expiry from the USPTO record (only search results seen); ARC step floor vs real division; MaxCost with S3-FIFO; stats now or later; panic in load: crash or error; keep Unlocked; S3-FIFO vs 2Q.

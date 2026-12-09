@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/storage/btree"
+	"git.radon.win/radon/radlib-go/container/btree"
 )
 
 // The examples have no Output lines while the package is unimplemented;

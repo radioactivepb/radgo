@@ -380,3 +380,7 @@ Josh paused large feature work, sketch/* toolkit packages included (Library Mana
 **Next.** Restart the review (press on: snapshot semantics during iteration and its atomics cost, Clone as a mutation of the source, panics vs errors per API.md, always-on rank, naming). Then revise and send to the Library Manager.
 
 **Open questions.** Package name btree vs ordered/sorted; Options.NoRank if rank costs >10%; snapshot vs undefined mutation during iteration; DefaultDegree 32; later Update/DeleteRange/bulk Load/set ops/View; Cursor type; Select panic vs (K, V, bool).
+
+## Pick-up notes (paused 2026-12-09 5:50 AM CST)
+
+Josh paused new toolkit packages and asked to save tokens. The builder was stopped mid-revision; its uncommitted work is committed as is (builds, vets). The full list of review findings to finish is in the foreman session; the revision applies the latest review (see the findings section above if present).

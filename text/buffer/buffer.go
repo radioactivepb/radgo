@@ -2,6 +2,7 @@ package buffer
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"io"
 	"slices"
@@ -164,12 +165,12 @@ func (b *Buffer) Apply(edits []Edit) error {
 	for i := range idx {
 		idx[i] = i
 	}
-	slices.SortStableFunc(idx, func(x, y int) int { return edits[x].Off - edits[y].Off })
+	slices.SortStableFunc(idx, func(x, y int) int { return cmp.Compare(edits[x].Off, edits[y].Off) })
 	n := b.Len()
 	prevEnd := 0
 	for _, i := range idx {
 		e := edits[i]
-		if e.Off < 0 || e.Len < 0 || e.Off+e.Len > n {
+		if e.Off < 0 || e.Len < 0 || e.Off > n || e.Len > n-e.Off {
 			panic("buffer: edit out of range")
 		}
 		if e.Off < prevEnd {

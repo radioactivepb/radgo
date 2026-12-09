@@ -617,3 +617,21 @@ func FuzzEdits(f *testing.F) {
 		compare(t, b.Snapshot(), model, rand.New(rand.NewPCG(uint64(len(init)), 0)))
 	})
 }
+
+// Apply validates every edit before it changes anything: an Off+Len that
+// wraps around must not slip through and panic half way, leaving a group
+// open.
+func TestApplyOverflowIsAtomic(t *testing.T) {
+	b := NewString("hello")
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("no panic")
+			}
+		}()
+		b.Apply([]Edit{{Off: 0, Len: 1, Text: []byte("J")}, {Off: int(^uint(0) >> 1), Len: 2}})
+	}()
+	if b.String() != "hello" || b.depth != 0 {
+		t.Errorf("text %q, depth %d after a rejected Apply", b.String(), b.depth)
+	}
+}

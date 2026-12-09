@@ -35,6 +35,14 @@ One dated line per decision: who decided and why. Add a line when a decision is 
 - 2026-12-09 11:26 AM CT, Josh via main chat ("Yes, send both"): claim before starting. A task gets its TASKS.md entry (owner, branch, in progress) on main in both repos before work on it begins, so the other team sees it is taken. Why: "Keeping tasks and decisions up to date is paramount to not step on each others work" (Josh, 11:26 AM CT).
 - 2026-12-09 11:26 AM CT, Josh via main chat (same message) for the rule, lead for the form: docs fast. A commit that touches only TASKS.md and/or DECISIONS.md goes straight to main, with no branch and no review wait, so the other team sees it at once; every other change stays branch, review, merge. docs/decisions-v050 was the last docs branch of this kind.
 - 2026-12-09 11:52 AM CT, lead: before a task is briefed or claimed, check every branch this team did not create for work on the same package (`git diff main...origin/<branch> -- <package>`), and do not start if one already covers it. Why: this team's B10 (doc/markdown cubic list parse, merged as radlib-go 28a1410) and B11 (web/css race limits, fix/css-linear-race f9d126d, closed unmerged) both repeated work already on the other team's radlib-go fix/v050-race-timing.
+- 2026-12-09, lead: this team runs on rad-engineering-team v2.2.0. Messages between Claude sessions use its shorthand (codes table in TEAM.md, one line per item as `item: state (sha)`); anything written for Josh, and all docs, commit messages and DECISIONS.md prose, is plain English.
+- 2026-12-09, lead: who owns a branch is read from the session id in its commit trailer (`Claude-Session:`) before any review, merge, rebase or delete, never guessed from its name. This is the reviewer's practice.
+- 2026-12-09, lead: a branch is deleted only when its commit trailer shows it is ours and `git cherry main <branch>` shows nothing unmerged. A branch closed or deleted by mistake is restored at the same commit; three were restored today.
+- 2026-12-09, lead: a security finding that is already fixed on the other team's branch is reported only and never fixed a second time (F2 to F4 in sec-pre-v040-pass.md).
+- 2026-12-09, lead: TASKS.md has one source, the copy in the project folder. The lead edits it, the junior copies it to the repo roots on main in the same sitting, and nobody edits the repo copies directly.
+- 2026-12-09, lead: when this team's merge conflicts with or repeats work on the other team's branch, this team writes a heads-up line for them in DECISIONS.md and TASKS.md the same day.
+- 2026-12-09 11:28 AM CT, Josh via main chat: this round focuses on bug fixes and testing.
+- 2026-12-09 12:08 PM CT, Josh via main chat: every new working rule or process change goes into DECISIONS.md in both repos the same day, so the other team's lead learns it.
 
 ## radlib-go specific
 

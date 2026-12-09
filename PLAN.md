@@ -196,7 +196,7 @@ Josh wants the structure of everything in use settled now, so that later fixes a
 
 The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
 
-**EXPERIMENTAL, WORK IN PROGRESS (labelled per DECISIONS.md, 2026-12-09 2:46 PM CT):** `web/origin` (new since v0.4.0; the first piece of web/fetch). Also, from the sketch branches merged on exp/sketches-1 (API sketches only: every function is unimplemented and panics or returns an "unimplemented" error): container/btree, encoding/jsonc, encoding/jsonpatch, encoding/jsonpointer, encoding/msgpack, math/geom, storage/lru, text/diff, text/fuzzy, text/glob and text/semver. encoding/jsonpatch vendors json-patch/json-patch-tests (commit 2a928f9, copied unmodified into testdata): Apache-2.0 as stated in its README (the upstream repo has no LICENSE file) plus the jsonpatch-js BSD notice; the licence text is in testdata/json-patch-tests.LICENSE. The label is in its package doc, the README status row and here. The sys packages that have run only against fake services (portal, notify, tray, hotkey, power, netmon, idle, ffi, objc) carry the marker line `Experimental:` in their package docs (merged d8c393e).
+**EXPERIMENTAL, WORK IN PROGRESS (labelled per DECISIONS.md, 2026-12-09 2:46 PM CT):** `web/origin` (new since v0.4.0; the first piece of web/fetch). Also, from the sketch branches merged on exp/sketches-1 (API sketches only: every function is unimplemented and panics or returns an "unimplemented" error): container/btree, encoding/jsonc, encoding/jsonpatch, encoding/jsonpointer, encoding/msgpack, math/geom, storage/lru, text/diff, text/fuzzy, text/glob and text/semver. encoding/jsonpatch vendors json-patch/json-patch-tests (commit 2a928f9, copied unmodified into testdata): Apache-2.0 as stated in its README (the upstream repo has no LICENSE file) plus the jsonpatch-js BSD notice; the licence text is in testdata/json-patch-tests.LICENSE. The sketches merged on exp/sketches-2 are also labelled: `font/fontconfig`, `font/fontset`, `image/bmp`, `image/ico`, `image/incremental`, `image/gfx/displaylist`, `net/httpencoding`, `script/js`, `script/js/parser`, `sys/ffi/dynlink`, `web/csp`, `web/dom`, `web/eventloop`, `web/fetch` (implemented, API may change), `web/layout`, `web/wpt` and `web/wpt/server` (the rest are unimplemented API sketches). The label is in each package doc, the README status row and here. The sys packages that have run only against fake services (portal, notify, tray, hotkey, power, netmon, idle, ffi, objc) carry the marker line `Experimental:` in their package docs (merged d8c393e).
 
 **Stable/experimental list:** this starts empty. A package is moved to stable when it passes the review, the documentation gate, tests and fuzzing. Used packages are done first.
 
@@ -731,8 +731,11 @@ medium per stage, high for stage 2 and 3.
 2. **Compiler and interpreter core** (`script/js`: compile*.go, vm*.go).
    Bytecode stack machine with inline cache slots, registers for uncaptured
    locals, heap environments for captured ones, by-name lookup for dynamic
-   scopes, closures, try/catch/finally via handler tables and panic/recover,
-   generators and async functions as suspendable frames, classes (fields,
+   scopes, closures, an explicit frame stack (JS-to-JS calls stay in one
+   run loop; only native re-entry recurses in Go, on the same depth
+   counter), try/catch/finally via handler tables with throws as error
+   values (no panic/recover; natives return `(Value, error)`),
+   generators and async functions as saved frames, classes (fields,
    private names, static blocks, super), destructuring, spread,
    for-in/of, labels, direct and indirect eval, `arguments` (mapped and
    unmapped), tail of strict/sloppy differences.
@@ -786,6 +789,12 @@ medium per stage, high for stage 2 and 3.
 
 Pick-up point: start stage 1 (parser) and stage 3 (object model) in
 parallel workers, plus the test262 runner skeleton.
+
+API sketch (2026-12-08 9:30 PM CST, branch `sketch/js-engine`):
+`script/js/DESIGN.md` now holds the embedding API, package layout, limits,
+stage plan and the first three branches with their review gates. It
+supersedes this section where they differ (ES2026 scope, frame stack,
+error-return throws).
 
 Documentation rule (Josh, 2026-12-08): APIs must be easy to use and never broken; every package keeps a package comment, a doc comment on every exported identifier, runnable Example functions for the main uses, and a current README section. intl/duration, intl/displaynames and intl/datetime formatRange now have examples; still to add examples: the other intl packages, net/*, encoding/*, storage/kv, sys/*.
 
@@ -2842,6 +2851,20 @@ Scope: the radlib-go packages RadTrace uses (cad/cleanup, cad/drawing, cad/dxf, 
 Also checked: new tests pass on GOARCH=386; vet on the five targets.
 Open: text/textenc does not state concurrency safety for Encoding (safe) or Decoder (one goroutine) (documentation gate). font/outlinetext Options.Debug godoc says nothing about concurrency. The Debug race test is not on this branch (it fails -race until fixed); it is in the bug report.
 
+## Reviewer notes: web/eventloop sketch (2026-12-09, 5:40 AM CST, branch be/sketch-eventloop)
+
+- API sketch for the HTML event loop without JS: web/eventloop, one goroutine per Loop, task sources and per-document sub-queues, oldest-first policy among normal sources with input reserve, microtask checkpoint over the JS engine's queue (ScriptHost: RunJobs, EnqueueMicrotask, Poll, ClearKeptObjects, Interrupt, ClearInterrupt), timers with nesting clamp, step-major update the rendering with one Painter.Paint per frame, rAF and idle callbacks, Lifecycle (readiness, load delay, unload), VirtualClock.
+- Aligned with sketch/web-dom (one dom.Agent per Loop joined by glue, no imports either way; StyleUpdater calls Document.UpdateStyle) and sketch/js-engine (the engine owns the single microtask queue; the host drives it).
+- Independent review: approve with changes; all 14 findings handled. Documentation gate: package doc with glossary and quick start, every exported identifier documented, two runnable Examples.
+- Open: rendering step order to recheck against the HTML spec text (spec site unreachable here); EnqueueMicrotask needs a realm but DOM microtasks have none; host-microtask panics; interrupting a self-requeuing Go microtask.
+
+## Reviewer notes: web/wpt harness sketch (2026-12-09, 5:35 AM CST, branch be/sketch-wpt)
+
+- API sketch for a shared WPT harness: public web/wpt (radui-go needs it for GPU reftests; test-only, Experimental), web/wpt/server (Target, Connect only for now), web/wpt/cmd/wptimport, web/wpt/internal/wptfile (writers).
+- Independent review: approve with changes; all 20 findings handled. Reftest and fuzzy semantics checked against WPT master 864e30c49c13 (wptrunner check_pass, get_fuzzy, reference handling).
+- Documentation gate: package docs with quick starts, every exported identifier documented (AST check), runnable Examples.
+- Open: sharing the vendored subset with radui-go, module size budget (32 MiB subset cap), per-platform expectations, migrating existing WPT tests, test262 format for the JS engine, the `server` name.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)
@@ -2901,6 +2924,27 @@ WebIDL embedding needs, realm-independent bytecode (Binding.Index to be
 deleted), test262 runner details, and records the lead PM decisions of
 cc3f9ec (ES2026 with using; no Temporal or intl402 yet, with an Intl
 hook; a JS wrapper slot on web/dom nodes). ES2025 wording is now ES2026.
+
+## Reviewer notes: GPU and display-list API sketch (2026-12-08 9:13 PM CST, branch sketch/displaylist)
+
+Sketch only, for independent review before code (Browser readiness, build
+order step 1). Nothing is wired in; nothing imports the new code.
+- `image/gfx/displaylist/DESIGN.md` and `displaylist.go`: display-list
+  types (Store resources with generations, immutable Pictures with
+  invalidation chunks, a compositing Layer tree with animatable
+  properties, Transactions with a validated binary encoding, hit regions
+  in the paint stream), the CPU oracle replay contract and the golden
+  tolerance. Every function panics ("API sketch").
+- `sys/ffi/dynlink` and `sys/ffi/internal/dl` (the Linux backend, in sys/ffi): prototype of a Linux backend for sys/ffi
+  ("fake cgo": dynamic imports plus runtime/cgo's thread and TLS hooks in
+  Go assembly, calls through runtime.cgocall), linux/amd64, `!cgo`. Its
+  tests dlopen libvulkan.so.1 and call
+  vkEnumerateInstanceExtensionProperties, then create an instance and a
+  lavapipe device. Findings are in radui-go gfx/gpu/DESIGN.md.
+- Machine note: I installed `mesa-vulkan-drivers` (lavapipe) here for the
+  test; without it the Vulkan test stops after the loader calls (skip).
+- Open items: Josh's answers to the open questions in both DESIGN.md
+  files; arm64 fake cgo is not prototyped.
 
 ## Package policy (lead PM decisions, updated 2026-12-08 5:50 PM CST)
 
@@ -3305,7 +3349,7 @@ Naming: options A-E; milestones M0-M5.
 - D: hybrids; D3 is the GPU process.
 - E: the guest loader. "E in-process" is the test configuration; D3 is E in a separate process.
 
-Studied: radlib-go `sketch/displaylist` (ffdbf1a) `sys/ffi/internal/linuxffi`, and radui-go `gfx/gpu/DESIGN.md`. Nothing was pushed. Document only, while GPU work is paused.
+Studied: radlib-go `sketch/displaylist` (ffdbf1a) `sys/ffi/dynlink` and `sys/ffi/internal/dl` (the Linux backend, in sys/ffi), and radui-go `gfx/gpu/DESIGN.md`. Nothing was pushed. Document only, while GPU work is paused.
 
 ### What the shim depends on (checked in the Go 1.24.7 and 1.27.5 sources)
 - **Kept for purego,** marked "Do not remove or change the type signature. See go.dev/issue/67401": `runtime.iscgo`, `set_crosscall2`, `cgocall`, `_cgo_setenv`, `_cgo_unsetenv`. Go 1.27 adds `cgocallback` and `load_g`.

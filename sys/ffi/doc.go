@@ -1,5 +1,5 @@
 // Package ffi calls C functions in system libraries from pure Go, without
-// cgo. It is darwin-only: Go binaries there already link libSystem
+// cgo. On macOS, Go binaries already link libSystem
 // dynamically, so dlopen and dlsym can be imported with
 // //go:cgo_import_dynamic, and calls run on the system stack through the
 // runtime's libc call path (syscall.syscall6).
@@ -41,10 +41,24 @@
 // caller, so code that uses Stub must not assume it is isolated from
 // other code in the same process doing the same.
 //
+// # Linux
+//
+// On Linux (amd64) the package has the darwin API plus Frame.Errno, but it
+// needs a dynamic loader, which a static Go binary does not have: a
+// program that calls C must also link package sys/ffi/dynlink, with
+//
+//	import _ "git.radon.win/radon/radlib-go/sys/ffi/dynlink"
+//
+// Until then Open and Call fail with ErrNoLoader, and the program stays a
+// static, cgo-free binary. Only GPU programs are meant to link dynlink;
+// see its documentation for what it does to the binary. Calls run through
+// runtime.cgocall, so a C call that blocks hands its P to another thread.
+//
 // # Status
 //
 // Experimental: a low-level binding for the packages built on it. Live
 // tests (live_darwin_test.go) pass on macOS 27 on darwin/arm64 and on
-// darwin/amd64 under Rosetta. The package is empty on other
-// systems, so nothing runs there.
+// darwin/amd64 under Rosetta. The Linux backend (linux/amd64) is
+// experimental and has no live tests of its own beyond sys/ffi/dynlink's.
+// On other systems the package is empty, so nothing runs there.
 package ffi

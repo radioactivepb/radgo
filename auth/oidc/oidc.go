@@ -317,9 +317,15 @@ type idClaims struct {
 	CHash    string          `json:"c_hash"`
 }
 
-func unix(f float64) time.Time {
+// unix converts a NumericDate. Values outside years 1 to 9999 are
+// refused: converting them to int64 seconds and adding the leeway
+// overflows, which turned an iat far in the future into one in the past.
+func unix(name string, f float64) (time.Time, error) {
+	if !(f >= -62135596800 && f <= 253402300799) {
+		return time.Time{}, fmt.Errorf("oidc: ID token %s out of range", name)
+	}
 	sec := int64(f)
-	return time.Unix(sec, int64((f-float64(sec))*1e9))
+	return time.Unix(sec, int64((f-float64(sec))*1e9)), nil
 }
 
 // Verify checks an ID token's signature and claims.
@@ -396,7 +402,12 @@ func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, err
 	if c.Exp == nil || c.Iat == nil {
 		return nil, errors.New("oidc: ID token without exp or iat")
 	}
-	t.Expiry, t.IssuedAt = unix(*c.Exp), unix(*c.Iat)
+	if t.Expiry, err = unix("exp", *c.Exp); err != nil {
+		return nil, err
+	}
+	if t.IssuedAt, err = unix("iat", *c.Iat); err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	if v.Now != nil {
 		now = v.Now()
@@ -412,7 +423,9 @@ func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, err
 		return nil, errors.New("oidc: ID token issued in the future")
 	}
 	if c.AuthTime != nil {
-		t.AuthTime = unix(*c.AuthTime)
+		if t.AuthTime, err = unix("auth_time", *c.AuthTime); err != nil {
+			return nil, err
+		}
 	}
 	if v.MaxAge > 0 {
 		if c.AuthTime == nil {

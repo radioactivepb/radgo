@@ -557,6 +557,20 @@ func (m *vm) step() bool {
 	return true
 }
 
+// scanned charges the work of a scan that consumed n characters without
+// leaving a backtrack entry for each (a possessive or failed repeat, a
+// back reference): one unit for every 8 characters. Without it
+// BacktrackLimit and SearchLimit would not bound x*y over a long run of x,
+// which is quadratic.
+func (m *vm) scanned(n int) bool {
+	m.steps += n >> 3
+	if m.limit > 0 && m.steps > m.limit {
+		m.err = errBacktrackLimit
+		return false
+	}
+	return true
+}
+
 func readDir(in []uint16, i int, back, unicode bool) (c rune, next int, ok bool) {
 	if !back {
 		if i >= len(in) {
@@ -875,9 +889,13 @@ func (m *vm) star(ins *inst, pc int, pos *int) bool {
 		for n := 0; n < min; n++ {
 			c, next, ok := readDir(m.in, i, ins.back, uni)
 			if !ok || !p.test(ti, c) {
+				m.scanned(n)
 				return false
 			}
 			i = next
+		}
+		if !m.scanned(min) {
+			return false
 		}
 		*pos = i
 		if max < 0 || min < max {
@@ -900,6 +918,9 @@ func (m *vm) star(ins *inst, pc int, pos *int) bool {
 		if uni {
 			m.pos = append(m.pos, int32(i))
 		}
+	}
+	if !m.scanned(n) {
+		return false
 	}
 	if n < min {
 		if uni {
@@ -1001,6 +1022,9 @@ func (m *vm) backref(ins *inst, pos *int) bool {
 			return false
 		}
 		from = i - ln
+	}
+	if !m.scanned(ln) {
+		return false
 	}
 	cx := &br.cx
 	for x := 0; x < ln; x++ {

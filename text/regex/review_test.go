@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -112,5 +113,28 @@ func TestStackLimits(t *testing.T) {
 	// Wide is fine: alternatives are tried in turn, not nested.
 	if re, err := Compile(strings.Repeat("b|", 1<<20)+"a", ""); err != nil || !re.MatchString("a") {
 		t.Errorf("wide alternation: %v", err)
+	}
+}
+
+// A possessive or failing scan consumes input without pushing a
+// backtrack entry, so it used to cost nothing against BacktrackLimit and
+// SearchLimit: x*y over 30,000 x took seconds with a limit of 1000.
+func TestLimitsCountScans(t *testing.T) {
+	in := utf16.Encode([]rune(strings.Repeat("x", 30000) + "z"))
+	re := MustCompile(`x*y`, "")
+	re.SearchLimit = 100000
+	start := time.Now()
+	_, err := re.ExecUTF16(in, 0)
+	if err != ErrBacktrackLimit {
+		t.Errorf("SearchLimit: err = %v, want ErrBacktrackLimit", err)
+	}
+	re = MustCompile(`x*y`, "")
+	re.BacktrackLimit = 1000
+	_, err = re.ExecUTF16(in, 0) // the first attempt scans 30,000 units
+	if err != ErrBacktrackLimit {
+		t.Errorf("BacktrackLimit: err = %v, want ErrBacktrackLimit", err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("took %v", d)
 	}
 }

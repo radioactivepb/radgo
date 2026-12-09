@@ -36,7 +36,9 @@ type Regexp struct {
 	names  []string   // names[k] is the name of group k+1, or ""
 
 	// BacktrackLimit, if positive, bounds the work of one match attempt;
-	// Exec returns ErrBacktrackLimit when it is exceeded.
+	// Exec returns ErrBacktrackLimit when it is exceeded. The unit is a
+	// backtrack, a loop iteration, or 8 characters consumed by a repeat
+	// or back reference.
 	BacktrackLimit int
 
 	// SearchLimit, if positive, bounds the total work of one ExecUTF16

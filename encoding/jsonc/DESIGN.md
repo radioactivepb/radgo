@@ -1,7 +1,7 @@
-# encoding/jsonc design (API sketch, revision 3, 2026-12-09)
+# encoding/jsonc design (API sketch, revision 4, 2026-12-09)
 
-Status: sketch, revision 3: revision 2 (review of e1bf0a8) plus the JSON
-convention shared with `encoding/jsonpatch` (section 4.1). `doc.go`, `jsonc.go` and
+Status: sketch, revision 4: approved by re-review with changes, which
+this revision applies (section 14). `doc.go`, `jsonc.go` and
 `decoder.go` hold the documented API; every body returns a "not
 implemented" error. `example_test.go` compiles and shows intended use (no
 `// Output:` yet).
@@ -87,11 +87,17 @@ type Options struct {
     MaxDepth               int   // zero/negative: DefaultMaxDepth
 }
 
-// opt nil means all defaults everywhere.
-func Standardize(src []byte, opt *Options) ([]byte, error)
-func StandardizeInPlace(b []byte, opt *Options) error
-func Valid(src []byte, opt *Options) bool
-func Unmarshal(data []byte, v any, opt *Options) error
+// Package-level functions use the defaults.
+func Standardize(src []byte) ([]byte, error)
+func StandardizeInPlace(b []byte) error
+func Valid(src []byte) bool
+func Unmarshal(data []byte, v any) error
+
+// The same, configured. Pointer receivers; a nil *Options means defaults.
+func (o *Options) Standardize(src []byte) ([]byte, error)
+func (o *Options) StandardizeInPlace(b []byte) error
+func (o *Options) Valid(src []byte) bool
+func (o *Options) Unmarshal(data []byte, v any) error
 
 type Decoder struct{ /* unexported */ }
 func NewDecoder(r io.Reader, opt *Options) *Decoder
@@ -117,14 +123,19 @@ Rationale:
 - **`StandardizeInPlace`** (Q5, accepted): hujson's default form, free
   given offset preservation. Validation finishes before the first write,
   so on error the buffer is untouched.
-- **Every function takes `opt *Options` last, nil meaning defaults**
-  (API.md's `New(required, opt)` rule and the shared convention of 4.1).
-  Revision 2 had value-receiver methods on `Options` in the style of
-  `encoding/cbor`; they were dropped so jsonc and jsonpatch read the same
-  way. The cost is that `Unmarshal` takes a third argument
-  (`jsonc.Unmarshal(data, &v, nil)`) instead of mirroring
-  `json.Unmarshal` exactly. Functions read `*opt` during the call and do
-  not retain it; `NewDecoder` copies it.
+- **Two-argument package functions plus `*Options` methods** (O3,
+  decided). Repository consistency: encoding/yaml, toml, cbor and ini all
+  have a two-argument `Unmarshal(data, v)`, so the package-level
+  functions use the defaults and keep that shape. Configured calls are
+  the same names as methods on `*Options`, as in cbor and ini, but with
+  **pointer receivers where a nil `*Options` means the defaults**, which
+  keeps the Library Manager's "pointer Options, nil means defaults" rule:
+  `var o *jsonc.Options; o.Unmarshal(data, &v)` works, and
+  `jsonc.Unmarshal(data, &v)` is literally `(*Options)(nil).Unmarshal`.
+  No `UnmarshalOptions`. `NewDecoder(r, opt *Options)` follows API.md's
+  `New(required, opt)`. Methods read `*o` during the call and do not
+  retain it; `NewDecoder` copies it. (Revision 3 briefly had `opt
+  *Options` as a last argument on every function; dropped.)
 - **`DisallowUnknownFields` and `UseNumber` are option fields**, not
   methods as on `json.Decoder`, per API.md's one-options-struct rule
   (`encoding/cbor.DecOptions.DisallowUnknownFields` is the precedent).
@@ -178,11 +189,15 @@ Rationale:
 
 ### 4.1 Convention shared with encoding/jsonpatch
 
-Agreed after the jsonpatch review, so both JSON packages start in the same
-stable shape:
+Agreed after the jsonpatch review, so both JSON packages give their
+options and errors the same meaning (encoding/jsonpatch is being aligned;
+nothing here depends on it). The **meaning** is shared; the **argument
+order** need not match: jsonc uses two-argument package functions plus
+`*Options` methods (section 4, O3), jsonpatch uses a trailing `opt
+*Options`.
 
-- Options are passed as `opt *Options`; nil, a zero field and a negative
-  limit all mean the default.
+- Options are a pointer, and a nil `*Options`, a zero field and a
+  negative limit all mean the default.
 - `MaxSize int64` is bytes per input (32 MiB here). `DefaultMaxDepth =
   1000` levels (as encoding/yaml and encoding/toml; below encoding/json's
   own 10000, so our error fires first).
@@ -193,6 +208,10 @@ stable shape:
   gone (no alias: the package is unreleased).
 - Text errors are `*SyntaxError{Offset int64, Line, Column int, Msg
   string, Err error}`; `Err` may be `ErrDuplicateKey` or a `*LimitError`.
+- **One duplicate-name sentinel across packages:** once jsonscan exists,
+  both packages declare `var ErrDuplicateKey = jsonscan.ErrDuplicateName`
+  (same value, so `errors.Is` matches across them). The sketch's
+  `errors.New` is a placeholder for that.
 - Duplicate names are compared after unescaping as encoding/json does
   (`"a"` equals `"\u0061"`; lone surrogates become U+FFFD), through
   `jsonscan.Unquote` (section 7.1).
@@ -259,11 +278,15 @@ not the value start. Observed with Go 1.24 (all into the noted target):
 | `[1, 1e400 , 2]` | any | 10 | the space after the number | 4 |
 | `[1e400]` | any | 7 | the `]` after the number | 1 |
 | `["a", 1e400]` | any | 12 | the `]` | 6 |
+| `1e400` | any | 6 (input is 5 bytes) | past the end | 0 |
+| `[[1e400]]` | any | 8 | the first `]` | 2 |
 
 Mapping, on the standardized buffer `b` of the value (comments are spaces
 there, so "whitespace" includes them) with `k` = json Offset:
 
-1. `i = k-1`. If `b[i]` is `{` or `[`, the value starts at `i`.
+1. Clamp `k` to `len(b)` (a top-level scalar reports one byte past the
+   end: `1e400` gives 6 for 5 bytes). `i = k-1`. If `b[i]` is `{` or
+   `[`, the value starts at `i`.
 2. Otherwise skip whitespace backwards; if `b[i]` is one of `,` `]` `}`,
    step over that one byte and skip whitespace backwards again. `i` is
    now the last byte of a scalar token.
@@ -272,7 +295,10 @@ there, so "whitespace" includes them) with `k` = json Offset:
    linear and simple; scanning a string backwards is ambiguous with
    escapes).
 4. If no scalar token ends there (encoding/json changed its counting),
-   fall back to `k` itself and record a test failure, not a crash.
+   the runtime falls back to the clamped `k` (O2, decided: never fail a
+   decode over a position). `TestTypeErrorOffset` asserts the exact
+   start for every row and fails hard, so a Go release that changes the
+   counting is caught in CI.
 
 The table above becomes `TestTypeErrorOffset`, run for `Unmarshal`, for
 the Decoder at a non-zero stream offset (behind a comment and an earlier
@@ -367,11 +393,17 @@ func Scan(src []byte, cfg *Config, visit func(Token)) error
 // before the value (or a comment) does.
 func Next(buf []byte, cfg *Config, atEOF bool) (n int, needMore bool, err error)
 
+var ErrDuplicateName = errors.New("json: duplicate object name")
+
+// LimitError is the scanner's limit report; callers convert it to their
+// own *LimitError (same Limit and Max).
+type LimitError struct { Limit string; Max int64 }
+
 type Error struct {
     Offset int64
     Msg    string
-    Err    error // Limit (name, max) or ErrDuplicateName
-    Limit  string; Max int64 // set for limit errors
+    Err    error // *LimitError (the limit is stored once, here),
+                 // ErrDuplicateName, or nil
 }
 
 func LineCol(src []byte, off int64) (line, col int) // 1-based, byte columns
@@ -416,7 +448,8 @@ type Node struct {
     Children  []*Node // array elements or object member values, in order
 }
 
-func Parse(src []byte, opt *Options) (*Node, error)
+func Parse(src []byte) (*Node, error)
+func (o *Options) Parse(src []byte) (*Node, error) // nil o: defaults
 func (n *Node) Find(p jsonpointer.Pointer) (*Node, error) // error names the missing token
 
 type Edit struct {
@@ -431,9 +464,11 @@ type EditOptions struct {
     InsertIndex func(keys []string) int // nil: append; for object inserts
 }
 
-// opt nil means all defaults.
-func Set(src []byte, p jsonpointer.Pointer, value any, opt *EditOptions) ([]Edit, error)
-func Remove(src []byte, p jsonpointer.Pointer, opt *EditOptions) ([]Edit, error)
+// Defaults, and the same as methods with a nil-means-defaults receiver.
+func Set(src []byte, p jsonpointer.Pointer, value any) ([]Edit, error)
+func Remove(src []byte, p jsonpointer.Pointer) ([]Edit, error)
+func (o *EditOptions) Set(src []byte, p jsonpointer.Pointer, value any) ([]Edit, error)
+func (o *EditOptions) Remove(src []byte, p jsonpointer.Pointer) ([]Edit, error)
 func ApplyEdits(src []byte, edits []Edit) ([]byte, error)
 ```
 
@@ -452,7 +487,7 @@ func ApplyEdits(src []byte, edits []Edit) ([]byte, error)
 - Unknown-field positions (Q7) come from the tree: `DecodeError` can then
   look up the key offset.
 - Later still: a format-preserving
-  `ApplyPatch(src []byte, p jsonpatch.Patch, opt *EditOptions) ([]byte, error)`
+  `(*EditOptions).ApplyPatch(src []byte, p jsonpatch.Patch) ([]byte, error)`
   that applies an RFC 6902 patch (from `encoding/jsonpatch`) by turning
   each operation into Set/Remove edits, with RFC 6902's own semantics
   (no auto-created parents).
@@ -528,7 +563,9 @@ texts go in `encoding/jsonc/NOTICE`. `go test` stays hermetic.
    comment position (before/after values, between key and colon, inside
    empty containers, end of file without newline, `//` ending at CR,
    `/*/` not closed, `/**/` adjacent to numbers); and:
-   - `TestTypeErrorOffset`: the section 5.1 table.
+   - `TestTypeErrorOffset`: the section 5.1 table, including the
+     top-level `1e400` (clamped offset) and `[[1e400]]` rows; fails hard
+     on any mismatch.
    - `TestDuplicateKeys`: `{"a":1,"a":2}`;
      `{"\ud800":1,"\udc00":2,"�":3}` and the same with a raw U+FFFD
      (rejected at the second key, message names the first);
@@ -561,19 +598,23 @@ encoding/json".
   `json.Valid(out)` (unless empty under `AllowEmpty`); every changed byte
   is a space; every LF and CR is at the same offset; bytes outside
   comments, trailing commas and the BOM are identical;
-  `Standardize(out) == out`; `Valid(out, &Options{Strict: true})` (after
+  `Standardize(out) == out`; `(&Options{Strict: true}).Valid(out)` (after
   the BOM is gone); `StandardizeInPlace` on a copy gives the same bytes.
   On failure, the error is a `*SyntaxError` whose Line/Column agree with
   Offset, and `StandardizeInPlace` left its buffer unchanged.
-- `FuzzStrictVsJSON(src)`: when `utf8.Valid(src)` and depth < 10000,
-  `Valid(src, &Options{Strict: true, AllowDuplicateKeys: true}) ==
-  json.Valid(src)` (encoding/json accepts invalid UTF-8, hence the
+All fuzzers run with `MaxDepth: 10000` (encoding/json's own bound), so
+nesting between our default 1000 and 10000 does not count as a
+disagreement; a separate seed checks the default 1000 boundary.
+
+- `FuzzStrictVsJSON(src)`: when `utf8.Valid(src)`,
+  `(&Options{Strict: true, AllowDuplicateKeys: true, MaxDepth:
+  10000}).Valid(src) == json.Valid(src)` (encoding/json accepts invalid UTF-8, hence the
   guard), and on comment-free input default-mode acceptance equals strict
   acceptance unless a trailing comma or BOM is present.
 - `FuzzUnmarshalVsJSON(src)`: when `utf8.Valid(src)` and json.Valid
-  accepts it (comment-free), `Unmarshal` with
-  `&Options{AllowDuplicateKeys: true}` into `any` and into a fixed struct gives the same value and the same
-  error class as `json.Unmarshal`; for type errors, the mapped
+  accepts it (comment-free), `(&Options{AllowDuplicateKeys: true,
+  MaxDepth: 10000}).Unmarshal` into `any` and into a fixed struct gives
+  the same value and the same error class as `json.Unmarshal`; for type errors, the mapped
   `DecodeError.Offset` is the start of a scalar or container in `src`.
 - `FuzzCommentInjection(seed)`: take a valid JSON seed, insert random
   comments and trailing commas at token boundaries, Standardize, and
@@ -621,32 +662,22 @@ encoding/json".
 Revision 3 (shared convention, section 4.1): `opt *Options` on every
 function, `DefaultMaxDepth = 1000`, `*LimitError` replaces `ErrTooDeep`,
 `encoding/internal/jsonscan` owned here (O1 resolved), phase-2 functions
-take `opt *EditOptions` embedding `Options`.
+take `EditOptions` embedding `Options`.
+
+Revision 4 (re-review, approved with changes): O3 decided (two-argument
+package functions plus nil-safe `*Options` methods, section 4); O2
+decided (5.1 step 4); offset clamp and two new 5.1 rows; fuzzers at
+`MaxDepth` 10000; jsonpatch described as "being aligned"; one
+duplicate-name sentinel via `jsonscan.ErrDuplicateName`, limit stored
+once in `jsonscan.Error`; Decoder docs point at `Options.Unmarshal`
+again; DecodeError documents position-less errors (unknown fields,
+Unmarshaler errors, malformed `,string` values); long lines wrapped.
 
 ## 15. Open questions
 
-- O2. If a future Go release changes `UnmarshalTypeError.Offset`
-  counting so that step 4 of section 5.1 triggers, is a fallback to the
-  raw offset acceptable, or should the release be blocked by the test?
-- O3. `Unmarshal(data, v, opt)` breaks the `json.Unmarshal(data, v)`
-  shape for the sake of the shared convention. Acceptable, or add a
-  two-argument `Unmarshal` and an `UnmarshalOptions(data, v, opt)`?
+None outstanding from review. O1, O2 and O3 are decided (sections 7.1,
+5.1 and 4).
 
-## Pick-up notes (updated 2026-12-09)
+## Status
 
-Stage: API sketch only; nothing implemented. Not yet sent to the Library
-Manager.
-
-**Done.** Revision 2 (b7709dc): all independent-review findings and the
-documentation gate. Revision 3: the shared JSON convention with
-encoding/jsonpatch (section 4.1) applied to the stubs, examples, package
-doc and this document; `encoding/internal/jsonscan` described (7.1).
-
-**Next.**
-1. Re-review by a fresh reviewer (focus: section 4.1 against
-   jsonpatch's sketch, section 7.1, O2, O3), then send to the Library
-   Manager.
-2. After approval, implementation order: jsonscan `Scan`/`Unquote`/
-   `LineCol` with `FuzzScan`; Standardize, StandardizeInPlace, Valid;
-   JSONTestSuite and node-jsonc-parser runs; Unmarshal with the 5.1
-   offset mapping; Decoder with `Next`; examples get `// Output:`.
+Sketch approved by review; waiting for Library Manager approval.

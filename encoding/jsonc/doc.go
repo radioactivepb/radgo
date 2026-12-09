@@ -51,19 +51,20 @@
 //		return err
 //	}
 //	var s Settings
-//	if err := jsonc.Unmarshal(data, &s, nil); err != nil { // nil: defaults
-//		return err // e.g. "jsonc: line 7, column 3: invalid character '}' ..."
+//	if err := jsonc.Unmarshal(data, &s); err != nil {
+//		return err // "jsonc: line 7, column 3: invalid character ..."
 //	}
 //
-// To configure it, pass Options instead of nil; every zero field is the
-// default:
+// To configure it, call the same function as a method on an *Options;
+// every zero field is the default, and a nil *Options means all defaults:
 //
-//	err := jsonc.Unmarshal(data, &s, &jsonc.Options{DisallowUnknownFields: true})
+//	opt := &jsonc.Options{DisallowUnknownFields: true}
+//	err := opt.Unmarshal(data, &s)
 //
 // To use another JSON library, or encoding/json features this package does
 // not wrap, convert first and decode the result yourself:
 //
-//	plain, err := jsonc.Standardize(data, nil) // plain JSON, same length as data
+//	plain, err := jsonc.Standardize(data) // plain JSON, same length
 //
 // To read several values from a stream (separated by whitespace and
 // comments), use NewDecoder and loop while More reports true.
@@ -103,7 +104,8 @@
 // [DefaultMaxDepth] (1000 levels); a zero or negative field means the
 // default, and there is no unlimited setting. Exceeding a limit returns a
 // *SyntaxError at the position where the limit was crossed, whose Err is a
-// *LimitError naming the field; it matches [ErrTooLarge]. Time and memory are linear in the input size.
+// *LimitError naming the field; it matches [ErrTooLarge]. Time and memory
+// are linear in the input size.
 //
 // # Concurrency
 //

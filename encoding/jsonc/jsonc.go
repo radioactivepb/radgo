@@ -14,8 +14,8 @@ const (
 
 	// DefaultMaxDepth is the default bound on the nesting of arrays and
 	// objects, in levels: a scalar at the top level has depth 0 and "[[]]"
-	// has depth 2. It matches encoding/yaml, encoding/toml and
-	// encoding/jsonpatch.
+	// has depth 2. It matches encoding/yaml and encoding/toml (and
+	// encoding/jsonpatch, being aligned).
 	DefaultMaxDepth = 1000
 )
 
@@ -30,6 +30,8 @@ var (
 
 	// ErrDuplicateKey reports an object with two members whose keys are
 	// equal after unescaping, when Options.AllowDuplicateKeys is false.
+	// It will be the same value as encoding/jsonpatch's ErrDuplicateKey,
+	// so errors.Is matches across the two packages.
 	ErrDuplicateKey = errors.New("jsonc: duplicate object key")
 )
 
@@ -44,9 +46,10 @@ var errUnimplemented = errors.New("jsonc: not implemented")
 //     together with the whitespace and comments before it);
 //   - "MaxDepth": levels of array and object nesting.
 //
-// encoding/jsonpatch uses the same type shape and field names. A
-// LimitError holds no reference to the input and is safe to read from
-// several goroutines. The zero LimitError is never returned.
+// The type shape and field names are shared with encoding/jsonpatch
+// (being aligned). A LimitError holds no reference to the input and is
+// safe to read from several goroutines. The zero LimitError is never
+// returned.
 type LimitError struct {
 	// Limit is the name of the Options field: "MaxSize" or "MaxDepth".
 	Limit string
@@ -58,7 +61,8 @@ type LimitError struct {
 // Error returns the error message, such as
 // "jsonc: too large: over MaxDepth (1000)".
 func (e *LimitError) Error() string {
-	return "jsonc: too large: over " + e.Limit + " (" + strconv.FormatInt(e.Max, 10) + ")"
+	n := strconv.FormatInt(e.Max, 10)
+	return "jsonc: too large: over " + e.Limit + " (" + n + ")"
 }
 
 // Unwrap returns ErrTooLarge.
@@ -66,19 +70,22 @@ func (e *LimitError) Unwrap() error { return ErrTooLarge }
 
 // Options configure reading: which extensions are accepted, how keys and
 // unknown fields are treated, how numbers are stored, and the limits.
-// Every function takes it as a final opt *Options argument, for example
-// jsonc.Unmarshal(data, &v, &jsonc.Options{UseNumber: true}). A nil
-// *Options and the zero Options both mean the defaults: JSONC with comments
+// The package-level functions use the defaults; for other settings call
+// the same function as a method on an *Options, for example
+// (&jsonc.Options{UseNumber: true}).Unmarshal(data, &v), or pass it to
+// NewDecoder. The methods have pointer receivers and a nil *Options means
+// the defaults, so var o *jsonc.Options; o.Unmarshal(data, &v) works. A
+// nil *Options and the zero Options both mean the defaults: JSONC with comments
 // and trailing commas, unique keys, valid UTF-8, a non-empty document,
 // [DefaultMaxSize] and [DefaultMaxDepth]. Every zero field means the
 // stricter or bounded choice, and a zero or negative limit means its
 // default; there is no setting that removes a limit.
 //
-// Functions read the options during the call and do not retain the
+// Methods read the options during the call and do not retain the
 // pointer; NewDecoder copies them. An Options value is never modified, so
-// one may be shared by concurrent calls. The same conventions (opt
-// *Options, zero or negative limit means the default, *LimitError naming
-// the field) are used by encoding/jsonpatch.
+// one may be shared by concurrent calls. The meaning of the fields (nil,
+// zero or negative limit means the default; *LimitError naming the field)
+// is shared with encoding/jsonpatch (being aligned).
 type Options struct {
 	// Strict accepts exactly RFC 8259 JSON: no comments, no trailing
 	// commas and no byte order mark. False means JSONC.
@@ -96,7 +103,9 @@ type Options struct {
 	// whose Err is ErrDuplicateKey, positioned at the second key, whose
 	// message names the key and the first occurrence:
 	//
-	//	jsonc: line 4, column 3: duplicate key "a" (first at line 2, column 3)
+	//	duplicate key "a" (first at line 2, column 3)
+	//
+	// prefixed, as for every SyntaxError, with "jsonc: line L, column C: ".
 	//
 	// Keys are compared after unescaping exactly as encoding/json unescapes
 	// them: "a" equals "a", and a lone surrogate escape equals U+FFFD,
@@ -177,6 +186,11 @@ func (e *SyntaxError) Unwrap() error { return e.Err }
 // "[" of a container, or after the following delimiter for a number that
 // overflows); the start is recovered from that position.
 //
+// encoding/json gives no position for unknown fields, errors from
+// json.Unmarshaler and encoding.TextUnmarshaler, or a malformed value in a
+// field tagged ",string" (such as a json.Number or int read from a
+// string); Offset is then -1 and Line and Column are 0.
+//
 // Err is the encoding/json error. A *json.UnmarshalTypeError is replaced by
 // a copy whose Offset equals e.Offset, so both agree; the error encoding/json
 // returned is not modified. errors.As(err, new(*json.UnmarshalTypeError))
@@ -204,6 +218,34 @@ func (e *DecodeError) Error() string {
 // Unwrap returns e.Err.
 func (e *DecodeError) Unwrap() error { return e.Err }
 
+// Standardize returns plain JSON for the JSONC document src using the
+// default options. It is (*Options)(nil).Standardize(src): see that method
+// for the output, errors and ownership. Safe for concurrent use.
+func Standardize(src []byte) ([]byte, error) {
+	return (*Options)(nil).Standardize(src)
+}
+
+// StandardizeInPlace is Standardize writing into b itself, using the
+// default options. It is (*Options)(nil).StandardizeInPlace(b): see that
+// method.
+func StandardizeInPlace(b []byte) error {
+	return (*Options)(nil).StandardizeInPlace(b)
+}
+
+// Valid reports whether src is one JSONC document under the default
+// options, with nothing but whitespace and comments after it. It is
+// (*Options)(nil).Valid(src). src is not modified or retained. Safe for
+// concurrent use.
+func Valid(src []byte) bool { return (*Options)(nil).Valid(src) }
+
+// Unmarshal decodes the JSONC document data into v using the default
+// options, like json.Unmarshal. It is (*Options)(nil).Unmarshal(data, v):
+// see that method for the rules, errors and ownership. Safe for concurrent
+// use as long as concurrent calls do not share v.
+func Unmarshal(data []byte, v any) error {
+	return (*Options)(nil).Unmarshal(data, v)
+}
+
 // Standardize validates src as one JSONC document and returns a new slice
 // of the same length holding plain RFC 8259 JSON:
 //
@@ -215,44 +257,44 @@ func (e *DecodeError) Unwrap() error { return e.Err }
 //   - every other byte is copied unchanged (strings and numbers are not
 //     re-encoded, and whitespace is not removed).
 //
-// A nil opt means the defaults. The output is accepted by json.Valid
-// (except for an empty document under AllowEmpty) and, standardized again,
-// is unchanged. src and opt are not modified or retained, and the result
-// does not alias src; the caller owns it. Safe for concurrent use,
-// including on the same src.
+// A nil o means the defaults. The output is accepted by json.Valid (except
+// for an empty document under AllowEmpty) and, standardized again, is
+// unchanged. src and *o are not modified or retained, and the result does
+// not alias src; the caller owns it. Safe for concurrent use, including on
+// the same src.
 //
 // Every error is a *SyntaxError, and the returned slice is then nil. Its
 // Err is a *LimitError for MaxSize (checked before scanning; Offset is then
 // MaxSize, the first byte over the limit) or MaxDepth (Offset is the
 // bracket that crossed it), ErrDuplicateKey for a repeated key, and nil for
 // other invalid input.
-func Standardize(src []byte, opt *Options) ([]byte, error) {
+func (o *Options) Standardize(src []byte) ([]byte, error) {
 	return nil, errUnimplemented
 }
 
 // StandardizeInPlace validates b as Standardize does and, on success,
 // overwrites its comments, trailing commas and byte order mark with spaces
-// in place, allocating nothing beyond the duplicate-key sets. A nil opt
+// in place, allocating nothing beyond the duplicate-key sets. A nil o
 // means the defaults. On error b is not modified (validation completes
 // before the first write). Errors are those of Standardize. Neither b nor
-// opt is retained after the call returns. The caller must not read or
-// write b from another goroutine during the call; calls on different
-// buffers may run concurrently.
-func StandardizeInPlace(b []byte, opt *Options) error {
+// o is retained after the call returns. The caller must not read or write
+// b from another goroutine during the call; calls on different buffers may
+// run concurrently.
+func (o *Options) StandardizeInPlace(b []byte) error {
 	return errUnimplemented
 }
 
-// Valid reports whether Standardize would succeed on src with opt (nil
-// means the defaults), without allocating the output. It returns false for
-// input longer than MaxSize. src and opt are not modified or retained.
-// Safe for concurrent use.
-func Valid(src []byte, opt *Options) bool { return false }
+// Valid reports whether Standardize would succeed on src with these
+// options (a nil o means the defaults), without allocating the output. It
+// returns false for input longer than MaxSize. src and *o are not modified
+// or retained. Safe for concurrent use.
+func (o *Options) Valid(src []byte) bool { return false }
 
 // Unmarshal validates and standardizes data as Standardize does, then
 // decodes it into v, which must be a non-nil pointer, with encoding/json:
 // json.Unmarshal, or json.NewDecoder over the standardized bytes when
 // UseNumber or DisallowUnknownFields is set (they exist only on
-// json.Decoder). A nil opt means the defaults. All of encoding/json's rules
+// json.Decoder). A nil o means the defaults. All of encoding/json's rules
 // apply (struct tags, case-insensitive field matching, json.Unmarshaler,
 // json.RawMessage); RawMessage values and the bytes passed to UnmarshalJSON
 // are the standardized bytes, with comments already replaced by spaces.
@@ -262,9 +304,9 @@ func Valid(src []byte, opt *Options) bool { return false }
 // v (v may then be partly filled, as with json.Unmarshal); and
 // *json.InvalidUnmarshalError, unwrapped, when v is not a non-nil pointer.
 //
-// data and opt are not modified or retained, and nothing stored in v
+// data and *o are not modified or retained, and nothing stored in v
 // aliases data (strings and RawMessage values are copies). Safe for
 // concurrent use as long as concurrent calls do not share v.
-func Unmarshal(data []byte, v any, opt *Options) error {
+func (o *Options) Unmarshal(data []byte, v any) error {
 	return errUnimplemented
 }

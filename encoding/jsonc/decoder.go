@@ -45,17 +45,18 @@ func NewDecoder(r io.Reader, opt *Options) *Decoder {
 }
 
 // Decode reads the next JSONC value and stores it in v, which must be a
-// non-nil pointer, following the rules of [Options.Unmarshal].
+// non-nil pointer, following the rules of [Options.Unmarshal] with the
+// options given to NewDecoder.
 //
 // It returns io.EOF when only whitespace and complete comments remain
 // before the end of the input, and io.ErrUnexpectedEOF when the input ends
 // inside a value or an unterminated block comment, or after a lone "/".
-// Other errors are those of Options.Unmarshal, with offsets, lines and
+// Other errors are those of [Options.Unmarshal], with offsets, lines and
 // columns counted from the start of the stream; a value (with the
-// whitespace and comments before it) longer than MaxSize is a *SyntaxError
-// whose Err is a *LimitError for "MaxSize" (matching ErrTooLarge) and
-// whose Offset is the first byte over the
-// limit. A read error from the underlying reader is returned as is.
+// whitespace and comments before it) longer than MaxSize is a
+// *SyntaxError whose Err is a *LimitError for "MaxSize" (matching
+// ErrTooLarge) and whose Offset is the first byte over the limit. A read
+// error from the underlying reader is returned as is.
 //
 // After a *SyntaxError, io.ErrUnexpectedEOF or a read error the Decoder is
 // unusable and every later call returns the same error. A *DecodeError is

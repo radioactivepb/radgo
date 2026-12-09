@@ -130,6 +130,24 @@ Josh invited input ("I am not the end all be all"); the notes marked **Assessmen
 - [ ] **`Primary+` / `Mod+` shortcut tokens** (`window.ParseKey`, `widget.MenuItem.Shortcut`). `window.ParseKey` is in `window/keys.go`; `apps/notes/helpers.go` `platformKeys` currently rewrites "Ctrl+" to "⌘" by string. Resolve the token once in a window helper (`window.PlatformShortcut`) so menus, key binding and display all agree. **Assessment:** agree; use `Primary+` as the only name (one token is easier than two), accept `Mod+` as a synonym only if Josh wants it. Keep the Mac-specific exceptions (Control+Tab) explicit.
 - [ ] **Windows `file://` URI in apps/notes/export.go:44.** Confirmed `"file://" + p`. Use `(&url.URL{Scheme: "file", Path: filepath.ToSlash(p)}).String()`. **Assessment:** on Windows a drive path needs a leading slash (`/C:/...`), so add it when `p[1] == ':'`.
 
+### Verdicts on Josh's logic (checked against main, 2026-12-08 10:55 PM CST)
+
+Real, as he describes: Properties.Set (`vs[2]` unchecked, and `vs[2].(int32)` in the Id branch drops `ok` too), the darwin class fallback, `indexInParent` (`Tree.Nodes` is `map[uint64]*Node`, so a missing parent gives a nil pointer and a panic), Linux Close not idempotent, the pdfcanvas `sub.End` bug (`clusterTexts` extends the last cluster of each sub-run to `run.End`, the parent's end, so the text of the other fonts repeats), the stale surface cache, RADUI_A11Y mismatch, the unsorted `vars`, `a11y.Open(Options)` by value, and the `file://` URI. None is already fixed.
+
+Real but the proposed fix needs a tweak:
+- pdfcanvas: `sub.End = run.Glyphs[j].Cluster` is right for left-to-right runs only. With right-to-left clusters descending, or a font run in the middle, the end should be the smallest cluster in the whole run greater than the sub-run's largest cluster, else `run.End`. Compute that instead.
+- Windows `file://`: also needs the leading slash for drive paths (`/C:/x`).
+
+Wrong or needs rethinking: the Run/Step sketch. Problems found:
+1. It calls names that do not exist: `Root.Step`, `NeedsRender`, `Render`, `HandleA11y`, `A11yTree`, `a11y.Window`, `Adapter.Poll`. Today's API is `Root.Frame() error`, `Root.Handle`, `Root.HandleAccess(a11y.Request)`, `Root.Deadline()`, `Adapter.Update(win uint32, *Tree)`, `Adapter.Active()` and `Adapter.Remove`. Adapter requests arrive through the `OnRequest` callback (posted to the app queue), not by polling the adapter.
+2. `Poller.Poll() bool` is not what `window.App.Poll` is: it returns an iterator of events (`for ev := range app.Poll()`), and `PollTimeout(d)` wakes for animation and timer deadlines. A bool loop would also lose frame pacing: the loop must sleep until `Root.Deadline()` and must not spin.
+3. "widget must stay decoupled from window and a11y" is already not true: `widget/root.go` imports `window` and `a11y`, and `widget/run.go` does the loop. Decoupling would mean moving the loop out, not adding interfaces beside it.
+4. Errors: `Step` drops the error from `Frame()` (rendering can fail), and `Run` ignores the app's own error. Opening a11y synchronously can stall startup; `Run` opens it in the background and the first frame does not wait.
+5. Single window only: it cannot serve popups, which belong to the toplevel's root, or several windows.
+6. Open answered: the first frame does not stall today, since the compositor's first configure event arrives at once; an explicit initial `Frame` is still harmless.
+
+Better shape (for the sketch review): keep `widget.Run(app, roots...)` as the one-call runner and extend it with options: `widget.RunWith(app, &RunOptions{AppName, A11y *a11y.Adapter, OnTick func(), Roots})`, nil for defaults; and expose one-root `Root.Step(ev window.Event) error` (handle one event, run `Frame`, sync a11y) for apps that own their loop. Use the real concrete types, not new interfaces: the interfaces earn their keep only for tests, and a fake `Host` already exists. Put the Mod/Primary resolution in `window` so `widget` stays a thin client.
+
 Order: the four crash-risk items and the two cheap parity items first (small, one commit each), then pdfcanvas, then `a11y.Open(*Options)` together with the Run/Step work and the shortcut tokens as one reviewed API sketch.
 
 ## Ground rules

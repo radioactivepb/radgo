@@ -1878,6 +1878,13 @@ The browser is niton. Lead PM relayed Josh's direction on 2026-12-08: "We plan o
    3. Pin and test against the Go versions in go.mod, with a test that fails loudly on an unsupported Go version instead of crashing at run time.
    4. Dynamic glibc linkage is acceptable for GPU binaries, since libvulkan is dynamic anyway. Non-GPU radlib packages stay static and CGO-free, and this is documented.
 
+8. **GPU working defaults (lead PM, 2026-12-08 9:26 PM CST; override options on Josh's morning list):**
+   - The opt-in cgo variant of the shim is an accepted exception.
+   - GPU binaries have no -race and are glibc only in v1; both are documented in the sys/ffi and renderer docs.
+   - Minimums are Vulkan 1.3 (Mesa 22+) and macOS 13.
+   - Testing is lavapipe in CI, plus Josh's scripted checks on real hardware at each milestone. Josh to say which hardware he has.
+   - v1 text uses a grayscale coverage atlas with no hinting.
+
 ### Where things live (lead PM decision, 2026-12-08 6:10 PM CST)
 
 niton has no session or PM yet. Under Josh's "wealth of tools" policy every reusable engine piece goes in the libraries; niton keeps only the browser app.

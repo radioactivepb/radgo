@@ -47,4 +47,12 @@
 // surrounds it. Its tests use drawn images only.
 // tools/synth_photo.py (a Python helper, not used by the Go code) renders the synthetic photos
 // and scans it was tuned on.
+//
+// # Known issues
+//
+//   - Process takes no context and cannot be cancelled.
+//   - Peak memory is several times the input's pixel count (about 7
+//     bytes per pixel measured on a 16-megapixel image, so roughly 1 GB
+//     at the default DefaultMaxPixels limit); lower Options.MaxPixels
+//     for untrusted input on small machines.
 package docscan

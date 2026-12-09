@@ -43,6 +43,18 @@
 // stand-in network (so they check that it runs safely, not what it
 // reads).
 //
+// # Known issues
+//
+//   - Builtin is unreachable today: NewBuiltin returns ErrModel until a
+//     trained model is added.
+//   - Builtin.Recognize checks ctx only between text lines, not inside
+//     line finding or within a line.
+//   - findLines can be quadratic in the number of components; a budget
+//     must be added before a model lands.
+//   - The Windows engine has never been run on Windows.
+//   - The licences of the fonts used for training are an open question
+//     to settle before any model is merged.
+//
 // The Python scripts in tools/train generate training samples and
 // train the model (they need numpy, scipy, Pillow and PyTorch, and font
 // files given on the command line). They are training aids only; the Go

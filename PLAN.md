@@ -2271,6 +2271,7 @@ Open:
 - Test: TestNearestLineweight covers the listed midpoint cases, every standard weight and every standard-pair midpoint, 2e16/1e300/+Inf, NaN/-Inf/negative; the cases fail without the fix.
 - Print2CAD impact: internal/convert/convert.go:586 passes a width in mm taken from the PDF, so a huge line width became the thinnest weight, and widths at a midpoint rounded inconsistently. Print2CAD pins radlib-go v0.3.1 and needs the version bump to get this.
 - Open (follow-up, new API, not added): a `LineweightDefault` (-3) constant; Print2CAD writes the literal -3.
+
 ## Reviewer notes: doc/pdf audit (2026-12-08 9:10 PM CST, branch au/doc-pdf)
 
 Weighted toward what Print2CAD calls: `OpenFile` (with a password), `Page`, `Contents`, `Resolve`, `ReadStream`, `TextString`, annotations. It does not use the writer, the interpreter or fonts; those were audited for the library's sake.
@@ -2296,6 +2297,13 @@ Open items:
 - CCITTFaxDecode and font programs are stubs (`ccitt.go`, `fontprog.go`); scanned CCITT pages cannot be decoded here. The `filter.go` comment mentions Page.Images and Reader.Image, which do not exist.
 - Direct-dictionary fonts are reloaded on every `Tf`.
 - Behaviour an app would notice: only a predictor with a row longer than all its data (output is now data-sized, not padded), CMaps and width tables beyond the new limits, and `Open` on files with a bogus key length now works instead of panicking.
+
+Independent review (merge after fixes), five findings fixed 2026-12-09 on the rebased branch, regression tests in `doc/pdf/audit_test.go` (the reviewer's proofs of concept among them):
+- High: past 256 MB of held object streams all were dropped with their parsed members, and the re-decode was not charged (same pass key). Two 140 MB streams resolved alternately: 80 lookups 15.6 s, now 2.4 s (two decodes). Eviction now drops the oldest stream's data only, keeping header, index and parsed members; a reload is charged in full every time (TestObjStmThrash, TestObjStmEvictionCharged).
+- Medium: the end-marker hint kept one range, so reverse-order resolution re-read the file per stream (12,000 streams in 622 KB: 3.7 s, 5.2 GB read). Now the first marker at or after each 4 KB block is remembered once read, so any order costs one pass plus a block per search (0.18 s, 212 MB of which ~196 MB is the lexer's 16 KB read per object) (TestEndstreamReverse, TestEndMarkerMemo).
+- Medium: array-form bfranges counted against the 2048-range cap and lost text; they are now expanded into the map (bounded by their own bytes and the 1M entry cap). Only long base-form ranges are capped (TestCMapArrayRanges).
+- Medium: /W and /W2 iteration was unbounded (`0 65535 500` x 2000: 2.0 s). Each table now stops after 8 x 65536 CID writes (15 ms). Tables that set a CID more than eight times over lose the later entries (TestCIDWidthWork).
+- Low: past MaxDecodeTotal, members of already-decoded object streams resolved to nil and that nil was cached. Budget refusals are no longer cached (object cache or object-stream table), and members of held streams still parse, up to the stream's size again (TestObjStmBudgetSpent).
 
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 

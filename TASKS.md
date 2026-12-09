@@ -1,0 +1,76 @@
+# radlib-go and radui-go task list
+
+The running task list for both libraries, kept by the library lead. Josh's main chat and the library project both read it to know where to pick up. The repos' PLAN.md files ("Team and order of work") hold the detail; this file holds the state.
+
+Last updated: Wednesday 2026-12-09, 11:27 AM CT (lead).
+
+**Overall state:** WORKING. Josh said go at 11:21 AM CT. Tier 2 fixes are merged; the security pass and tier 3 are under way. Target: radlib-go and radui-go version matched at v0.5.0. Josh: do NOT release 0.5 yet; only do work that goes into it. No tag, release build or publish.
+Mains: radlib-go 037b450, radui-go 144d45f. Last tags: radlib-go v0.4.0, radui-go v0.3.0.
+
+Work order: tier 1 familiarize, tier 2 bugs, tier 3 minor, tier 4 major and releases, tier 5 features. A later tier doesn't start while an earlier one has workable items.
+
+Columns: state (open, in progress, blocked, done), owner role, repo and branch, and what it waits on.
+
+## Needs Josh
+| # | Task | Waits on |
+|---|---|---|
+| J1 | Go to start work | done, 11:21 AM CT |
+| J2 | Keep or delete `feat/scan`, `release/v0.4`, `rv/mentorsoft-sys` | Josh |
+| J3 | `remove/v0.4.0-legacy` (removes ntlm, md4, bloburl; breaks APIs): approve or drop | Josh |
+| J4 | Repo-survey fold-ins (RadTerm vt, gurl net clients, small wins): pick which | Josh |
+| J5 | Real-Mac checks: stuck menus, submenu crash, Cmd+W, VoiceOver | Josh's Mac back online |
+
+## Tier 1: familiarize
+| # | Task | State | Owner | Waits on |
+|---|---|---|---|---|
+| 1 | All roles read handoff, PLAN.md, DECISIONS.md, TEAM.md | done | all | |
+
+## Tier 2: bugs and fixes
+| # | Task | Repo / branch | State | Owner | Waits on |
+|---|---|---|---|---|---|
+| 2 | Review and merge a11y fix branches | radui | done: 3 merged (3143ba7, 264c4a7, 0337646); `fix/a11y-darwin-class` closed, it changed no behaviour | reviewer | |
+| 3 | Review and merge PDF ActualText fix | radui | done: merged c1d7bf6; RTL doc note follow-up in `docs/tier2-followups` | reviewer, junior | |
+| 4 | Confirm DXF zero-height text and EncodeFile fixes | radlib | done: both on main (a8830f4, 5ae60a9); `fix/dxf-followups` already gone | reviewer | |
+| 5 | Security pass over new parsers and network code | radlib | in progress | security auditor | |
+| 6 | Real-Mac QA checklist (see J5) | radui | blocked | QA + Josh | J5 |
+
+## Tier 3: minor
+| # | Task | Repo / branch | State | Owner | Waits on |
+|---|---|---|---|---|---|
+| 7 | Review and merge docs and audit branches (`au/docs-*`, `au/api-review`, `au/fuzz-*`, `au/image-webp-exif`, `au/intl-tables`, `au/zstd-squashfs`, `au/text`, `au/web-html-css`, `au/sys-desktop`, `au/markdown-gfx`) | radlib | open | reviewer | tier 2 |
+| 8 | Pick one of `au/sys-ffi-objc` / `-2`, delete the other | radlib | open | reviewer | tier 2 |
+| 9 | Check `be/httpencoding` vs its sketch; review or close | radlib | open | reviewer | tier 2 |
+| 10 | Documentation-gate audit (used, browser, rest) | both | open | junior | tier 2 |
+| 11 | AppImage runtime checksum pin in build.go | radlib, radui | open | junior | tier 2 |
+| 12 | Record paused `sketch/*` branches as planned items in PLAN.md | radlib | open | junior | tier 2 |
+| 13 | Delete merged branches | both | done: none fully merged, nothing deleted | junior | |
+| 13a | Record v0.5.0 version match in DECISIONS.md | both, `docs/decisions-v050` | in progress | junior, then reviewer | |
+| 14 | `RADUI_A11Y` parsing parity, package doc sample, macOS Expand/Collapse note | radui | open | junior | tier 2 |
+| 15 | Windows `file://` URI leading-slash fix | radui | in progress (`fix/win-file-uri`) | senior | |
+| 16 | Finish `ui/widget-godoc`, `ui/a11y-audit`, `ui/hidpi-keys` | radui | open, after task 15 | senior | |
+| 17 | Keep `be/fetch-core` as web/fetch pick-up point | radlib | open | lead | |
+
+## Tier 4: major and releases
+| # | Task | Repo / branch | State | Owner | Waits on |
+|---|---|---|---|---|---|
+| 18 | Review and merge API compatibility check | radlib `tk/apicompat` | open | reviewer | tier 3 |
+| 19 | v0.5.0 API review list and api-breaks.txt | radlib | open | senior + reviewer | task 18 |
+| 20 | Legacy removal (see J3) | radlib `remove/v0.4.0-legacy` | blocked | senior | J3 |
+| 21 | API sketch: `a11y.Open(*Options)`, `widget.Run` options, `Root.Step(ev)` | radui | open | senior | tier 3 |
+| 22 | `Primary+` shortcut token in window | radui | open | senior | tier 3 |
+| 23 | `*gfx.Surface` image cache redesign | radui | open | senior | tier 3 |
+| 24 | Matched release v0.5.0 for both (includes build tool v2 API change). Prepare only, do not release | both | open | QA, release | all commits reviewed + Josh's yes |
+
+## Tier 5: features
+| # | Task | Repo / branch | State | Owner | Waits on |
+|---|---|---|---|---|---|
+| 25 | Repo-survey fold-ins | radlib | blocked | senior | J4 |
+| 26 | Clean-room DWG (`feat/dwg` not merged until provenance confirmed) | radlib `feat/dwg` | blocked | senior | provenance |
+| 27 | JS engine (staged across workers) | radlib `sketch/js-engine` | open | senior | tier 4; Josh's go for browser work |
+| 28 | Web platform: fetch, DOM, layout, CSP | radlib `be/fetch-core`, `sketch/web-*` | open | senior | same |
+| 29 | GPU renderer | radui `sketch/gpu-renderer` | open | senior | same |
+| 30 | Windows backend check on a real Windows machine | radui | blocked | QA + Josh | Windows machine |
+| 31 | Later widgets | radui | open | senior | tier 4 |
+
+## The other team
+Josh (11:24 AM CT): two teams work toward v0.5.0 in these repos. This team never reviews, merges, rebases, deletes or pushes to the other team's branches, and checks for overlap before picking up any task, unless the other team asks us to resume their work for them (Josh, 11:25 AM CT). Both files are kept current for the other team's sake. Theirs so far: `rel/v050`, `sec/v050-audit`, `jr/*`, `fix/markdown-footnote-cycle`, and the merge of `fix/a11y-properties-set` (3143ba7).

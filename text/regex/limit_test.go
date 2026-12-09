@@ -168,9 +168,15 @@ func TestExplicitLimits(t *testing.T) {
 }
 
 // Scans that leave no backtrack entry count against the default budget
-// too (a71bed3): a*?a*b over 8,000 'a's is cubic and must stop quickly.
+// too (a71bed3): a*?a*b over 8,000 'a's is cubic and must stop with
+// ErrBacktrackLimit. The error is the real assertion (the step count is not
+// observable); the wall-clock bound is only a generous sanity check, scaled
+// for slow targets (32-bit builds take 2 to 3.5 s) and the race detector.
 func TestDefaultLimitCountsScans(t *testing.T) {
 	limit := 1700 * time.Millisecond
+	if strconv.IntSize == 32 {
+		limit *= 4
+	}
 	if raceEnabled {
 		limit *= 20
 	}

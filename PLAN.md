@@ -2541,6 +2541,12 @@ From the API review (au/api-review, auth/webauthn "fix before stable").
 - Release note: "webauthn: a Session with no Expires is now rejected (ErrSessionExpired), and VerifyAssertion checks the session's allow list and user like FinishLogin (ErrUnknownCredential)."
 - Not done here (separate add-only items from the review): `CredentialLookupContext`/`FinishLoginContext`, `ErrChallenge`, `ErrOrigin`.
 
+## Reviewer notes: text/regex bounded by default (2026-12-09, branch fix/regex-default-limit)
+- Zero-value meaning change, a deliberate v0.5.0 break listed in api-breaks.txt. Regexp.BacktrackLimit and SearchLimit: zero now means a default budget, DefaultBacktrackLimit (1<<22) and DefaultSearchLimit (1<<24), plus k steps per input code unit, where k is the compiled instruction count clamped to 64..1024 (unexported). Negative still means no limit (set both negative for the old behaviour, as the JS engine does). A positive value is used as given. FindAllStringSubmatchIndex shares one search budget across matches.
+- App-visible: a match over budget returns ErrBacktrackLimit from ExecUTF16 and silently no match from the *String helpers, so don't use those as allow/deny filters on untrusted input. Worst case is about 1 s plus 4-60 s per MB of hostile input. text/highlight is unaffected.
+- Measured: the tm-grammars corpus uses at most 1/640 of the budget; the largest legitimate test uses 1/2.
+- Release note: "regex: a zero BacktrackLimit or SearchLimit now means a default budget that grows with input and pattern size instead of no limit; a negative value still means no limit."
+
 ## Reviewer notes: matroska strip-then-zlib refusal (2026-12-09)
 - Branch fix/mkv-strip-zlib (ff51f45); reviewer and security known issue: strip-then-zlib prefix inflate amplification. When the decoding order undid a header strip before the zlib step of the same scope, the prefix (up to 256 bytes) could itself be a whole zlib stream and was inflated again for every frame: a 910-byte file with 512 empty laced frames gave 116 MiB of frames.
 - No muxer writes that order (mkvmerge uses header removal or zlib alone; ffmpeg refuses combined encodings), so such a track now fails closed with a *TrackError wrapping media.ErrUnsupported, for frames and CodecPrivate; zlib undone before a strip still works.

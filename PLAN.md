@@ -2926,7 +2926,7 @@ order step 1). Nothing is wired in; nothing imports the new code.
   properties, Transactions with a validated binary encoding, hit regions
   in the paint stream), the CPU oracle replay contract and the golden
   tolerance. Every function panics ("API sketch").
-- `sys/ffi/internal/linuxffi`: prototype of a Linux backend for sys/ffi
+- `sys/ffi/dynlink` and `sys/ffi/internal/dl` (the Linux backend, in sys/ffi): prototype of a Linux backend for sys/ffi
   ("fake cgo": dynamic imports plus runtime/cgo's thread and TLS hooks in
   Go assembly, calls through runtime.cgocall), linux/amd64, `!cgo`. Its
   tests dlopen libvulkan.so.1 and call
@@ -3340,7 +3340,7 @@ Naming: options A-E; milestones M0-M5.
 - D: hybrids; D3 is the GPU process.
 - E: the guest loader. "E in-process" is the test configuration; D3 is E in a separate process.
 
-Studied: radlib-go `sketch/displaylist` (ffdbf1a) `sys/ffi/internal/linuxffi`, and radui-go `gfx/gpu/DESIGN.md`. Nothing was pushed. Document only, while GPU work is paused.
+Studied: radlib-go `sketch/displaylist` (ffdbf1a) `sys/ffi/dynlink` and `sys/ffi/internal/dl` (the Linux backend, in sys/ffi), and radui-go `gfx/gpu/DESIGN.md`. Nothing was pushed. Document only, while GPU work is paused.
 
 ### What the shim depends on (checked in the Go 1.24.7 and 1.27.5 sources)
 - **Kept for purego,** marked "Do not remove or change the type signature. See go.dev/issue/67401": `runtime.iscgo`, `set_crosscall2`, `cgocall`, `_cgo_setenv`, `_cgo_unsetenv`. Go 1.27 adds `cgocallback` and `load_g`.

@@ -6,7 +6,7 @@
 //
 // # Status
 //
-// Experimental. This is an API sketch: every exported identifier is
+// Experimental: this is an API sketch: every exported identifier is
 // documented, and the bodies panic with "unimplemented". DESIGN.md in this
 // directory holds the design under review. Nothing here runs JavaScript
 // yet.

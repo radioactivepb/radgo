@@ -58,9 +58,9 @@ RoundTrip itself and may hold the `*Reader`.
    - br: `compress/brotli`; RFC 7932 caps the window at 16 MiB and large
      windows are rejected. WBITS is peeked to charge `MaxChainWindow`.
      Runs in a goroutine behind `io.Pipe`. Trailing bytes ignored.
-   - zstd: window at most 8 MiB, no dictionaries. Needs the add-only
-     reader option of `be/fix-zstd-window` (today the reader allows
-     128 MiB). Single-segment frames count their content size as the
+   - zstd: window at most 8 MiB, no dictionaries. Uses the reader
+     option `compress/zstd.ReaderOptions.MaxWindow` (`zstd.HTTPMaxWindow`,
+     8 MiB; merged to main in 4c912e3). Single-segment frames count their content size as the
      window (WPT's `big.window.zst` is one). Trailing non-frame bytes are
      `ErrCorrupt`, as in both browsers.
 5. Counters apply `Limits` to every stage's output and count wire bytes.
@@ -314,4 +314,4 @@ No evidence either way on these:
   changes (unknown codings raw with `RejectUnknown`, first gzip member
   only, `ExpansionGrace` 64 MiB). Section 9 settles the remaining
   evidence-backed questions.
-- Implementation on `be/httpencoding`, on top of `be/fix-zstd-window`.
+- Implementation on `be/httpencoding`, on top of main (which has the zstd window option, 4c912e3).

@@ -98,8 +98,8 @@
 //
 // Experimental: an API sketch. ParseCodings, the errors and the limit
 // defaults work; every decoding function panics with "unimplemented"
-// (see DESIGN.md). The zstd window limit waits on an add-only reader
-// option in compress/zstd (branch be/fix-zstd-window). Compression
+// (see DESIGN.md). The zstd window limit will use compress/zstd's
+// ReaderOptions.MaxWindow (zstd.HTTPMaxWindow, 8 MiB). Compression
 // Dictionary Transport (RFC 9842, the dcb and dcz codings) is not
 // supported.
 package httpencoding

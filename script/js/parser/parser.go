@@ -8,7 +8,7 @@
 //
 // # Status
 //
-// Experimental. API sketch only: bodies panic with "unimplemented". See
+// Experimental: API sketch only: bodies panic with "unimplemented". See
 // script/js/DESIGN.md.
 //
 // # When to use it

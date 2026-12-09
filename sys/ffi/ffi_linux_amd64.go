@@ -1,6 +1,6 @@
 //go:build linux && amd64
 
-// Package ffi calls C functions in shared libraries from Go. On Linux
+// Linux backend notes (the package documentation is in doc.go). On Linux
 // (amd64, experimental) it has the darwin API plus Frame.Errno, but it
 // needs a dynamic loader, which a static Go binary does not have: a
 // program that calls C must also link package sys/ffi/dynlink, with
@@ -17,6 +17,7 @@
 // that blocks hands its P to another thread.
 //
 // C must not call back into Go.
+
 package ffi
 
 import (

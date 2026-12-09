@@ -41,7 +41,7 @@ func (a *App) chooseExport() {
 			Text: "Exported “" + Title(a.cur) + "” as PDF", Icon: icon.Check, Action: "Open",
 			OnAction: func() {
 				if a.openURL != nil {
-					a.openURL("file://" + p)
+					a.openURL(localFileURL(p))
 				}
 			},
 		})

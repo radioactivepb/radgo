@@ -21,6 +21,30 @@ type Parser struct {
 	// IframeSrcdoc marks the document as an iframe srcdoc document,
 	// which is never in quirks mode.
 	IframeSrcdoc bool
+	// MaxDepth limits the depth of the stack of open elements, as
+	// browsers do (Chrome and WebKit stop at 512). Once the stack is
+	// that deep, further start tags that would open an element are
+	// ignored until it shrinks, and the list of active formatting
+	// elements and the work spent re-opening them are bounded too.
+	// Without such limits misnested formatting elements take quadratic
+	// time and memory. Zero means DefaultMaxDepth; a negative value
+	// removes the limits (only for trusted input).
+	MaxDepth int
+}
+
+// DefaultMaxDepth is the MaxDepth used when Parser.MaxDepth is zero.
+const DefaultMaxDepth = 512
+
+func (o *Parser) newBuilder(s string) *treeBuilder {
+	p := newTreeBuilder(s, !o.ScriptingDisabled)
+	p.srcdoc = o.IframeSrcdoc
+	switch {
+	case o.MaxDepth == 0:
+		p.maxDepth = DefaultMaxDepth
+	case o.MaxDepth > 0:
+		p.maxDepth = o.MaxDepth
+	}
+	return p
 }
 
 // Parse parses a complete HTML document from r with the zero Parser.
@@ -52,8 +76,7 @@ func (o *Parser) Parse(r io.Reader) (*Node, error) {
 // do by reloading).
 func (o *Parser) parseBytes(b []byte) (*Node, *textenc.Encoding) {
 	text, enc, tentative := sniffDecode(b, o.Encoding)
-	p := newTreeBuilder(text, !o.ScriptingDisabled)
-	p.srcdoc = o.IframeSrcdoc
+	p := o.newBuilder(text)
 	p.run()
 	if tentative && p.metaCharset != "" {
 		if e := textenc.Lookup(p.metaCharset); e != nil {
@@ -74,8 +97,7 @@ func (o *Parser) DecodeAndParse(b []byte) (*Node, *textenc.Encoding) {
 
 // ParseString parses decoded text into a document node.
 func (o *Parser) ParseString(s string) *Node {
-	p := newTreeBuilder(s, !o.ScriptingDisabled)
-	p.srcdoc = o.IframeSrcdoc
+	p := o.newBuilder(s)
 	p.run()
 	return p.doc
 }
@@ -95,7 +117,7 @@ func (o *Parser) ParseFragment(s string, context *Node) []*Node {
 	if context == nil {
 		context = &Node{Type: ElementNode, Data: "body", Namespace: HTMLNS}
 	}
-	p := newTreeBuilder(s, !o.ScriptingDisabled)
+	p := o.newBuilder(s)
 	p.context = context
 	for a := context; a != nil; a = a.Parent {
 		if a.Type == DocumentNode {

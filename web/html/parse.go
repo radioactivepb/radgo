@@ -66,6 +66,11 @@ type treeBuilder struct {
 	open            map[string]int
 	selState        map[*Node]*selectState
 	selectedContent bool // a selectedcontent element was created
+	// maxDepth bounds the stack of open elements and the list of active
+	// formatting elements (0: unbounded); credit is the number of
+	// elements that reconstructing the list may still create.
+	maxDepth int
+	credit   int
 	// textNode is the text node whose content textBuf holds.
 	textNode *Node
 	textBuf  strings.Builder
@@ -126,6 +131,12 @@ func (p *treeBuilder) run() {
 				}
 			}
 		}
+		if p.maxDepth > 0 {
+			p.credit += reconstructCredit
+			if p.tok.Type == StartTagToken && len(p.oe) >= p.maxDepth && !p.opensNothing() {
+				continue // too deep: ignore the tag
+			}
+		}
 		p.process()
 		if p.tok.Type == EOFToken {
 			p.done = true
@@ -134,6 +145,26 @@ func (p *treeBuilder) run() {
 	for len(p.oe) > 0 {
 		p.pop()
 	}
+}
+
+// reconstructCredit is how many elements each token pays for when
+// elements in the list of active formatting elements are re-opened.
+const reconstructCredit = 8
+
+// opensNothing reports whether the start tag in p.tok leaves the stack of
+// open elements as it was: void elements and self-closing foreign
+// elements, which are popped at once, and <html> and <body>, which only
+// merge attributes.
+func (p *treeBuilder) opensNothing() bool {
+	if p.tok.SelfClosing {
+		return true
+	}
+	switch p.tok.Data {
+	case "html", "body", "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
+		"basefont", "bgsound", "frame", "keygen", "param":
+		return true
+	}
+	return false
 }
 
 // process runs the tree construction dispatcher until the token is
@@ -527,6 +558,15 @@ func (p *treeBuilder) pushAFE(n *Node) {
 		p.afeDel(first)
 	}
 	p.afeIns(len(p.afe), n)
+	if p.maxDepth > 0 && len(p.afe) > p.maxDepth {
+		// Forget the oldest formatting element.
+		for i, e := range p.afe {
+			if e != marker {
+				p.afeDel(i)
+				break
+			}
+		}
+	}
 }
 
 func sameAttrs(a, b []Attribute) bool {
@@ -590,6 +630,13 @@ func (p *treeBuilder) reconstructAFE() {
 			break
 		}
 		i--
+	}
+	if p.maxDepth > 0 {
+		k := len(p.afe) - i
+		if k > p.credit || len(p.oe)+k > p.maxDepth {
+			return // hostile markup: leave the elements closed
+		}
+		p.credit -= k
 	}
 	for ; i < len(p.afe); i++ {
 		e := p.afe[i]

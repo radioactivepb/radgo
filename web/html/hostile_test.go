@@ -202,3 +202,80 @@ func selectedOption(sel *Node) *Node {
 	}
 	return first
 }
+
+func treeDepthAndCount(n *Node) (depth, count int) {
+	// Iterative: the tree may be deep.
+	type item struct {
+		n *Node
+		d int
+	}
+	stack := []item{{n, 0}}
+	for len(stack) > 0 {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		count++
+		if it.d > depth {
+			depth = it.d
+		}
+		for c := it.n.FirstChild; c != nil; c = c.NextSibling {
+			stack = append(stack, item{c, it.d + 1})
+		}
+		if it.n.Content != nil {
+			stack = append(stack, item{it.n.Content, it.d + 1})
+		}
+	}
+	return
+}
+
+func TestHostileTreeBuilding(t *testing.T) {
+	var distinct strings.Builder
+	for i := 0; i < 40000; i++ {
+		fmt.Fprintf(&distinct, "<div><b a=%d></div>", i)
+	}
+	cases := map[string]string{
+		"deep div":       strings.Repeat("<div>", 300000),
+		"deep b":         strings.Repeat("<b>", 300000),
+		"deep svg":       strings.Repeat("<svg><g>", 150000),
+		"misnested a":    "<a>" + strings.Repeat("<b><div>", 100000) + strings.Repeat("</a>", 100000),
+		"misnested b":    strings.Repeat("<b>", 100000) + "<p>" + strings.Repeat("</b>", 100000),
+		"b div":          strings.Repeat("<b><div>", 100000) + strings.Repeat("</b>", 100000),
+		"table nesting":  strings.Repeat("<table><td>", 100000) + strings.Repeat("</table>", 100000),
+		"reopen":         distinct.String() + strings.Repeat("x<br>", 40000),
+		"formatting ark": "<b>" + strings.Repeat("<i><u>", 50000) + strings.Repeat("</b></i>", 50000),
+	}
+	for name, in := range cases {
+		mustBeFast(t, name, func() {
+			doc := ParseString(in)
+			depth, count := treeDepthAndCount(doc)
+			// Bounded work means a bounded tree: no more nodes than
+			// the input could name, and depth near the stack limit.
+			if depth > 3*DefaultMaxDepth {
+				t.Errorf("tree depth %d", depth)
+			}
+			if count > len(in) {
+				t.Errorf("%d nodes from %d bytes", count, len(in))
+			}
+			_ = OuterHTML(doc)
+		})
+	}
+}
+
+func TestMaxDepth(t *testing.T) {
+	in := strings.Repeat("<div>", 20) + "x" + strings.Repeat("</div>", 20)
+	p := Parser{MaxDepth: 10}
+	depth, _ := treeDepthAndCount(p.ParseString(in))
+	// html, body and ten stack entries at most (the text node is one
+	// level below the deepest element).
+	if depth > 13 {
+		t.Errorf("depth %d with MaxDepth 10", depth)
+	}
+	un := Parser{MaxDepth: -1}
+	if d, _ := treeDepthAndCount(un.ParseString(in)); d < 22 {
+		t.Errorf("unlimited depth %d", d)
+	}
+	// Void elements and text still work at the limit.
+	doc := p.ParseString(strings.Repeat("<div>", 30) + "a<br>b")
+	if s := InnerHTML(doc); !strings.Contains(s, "a<br>b") {
+		t.Errorf("lost content: %q", s)
+	}
+}

@@ -89,7 +89,10 @@ type rawKey struct {
 }
 
 // ParseKey parses a CBOR-encoded COSE_Key holding a public key. Private
-// key members are rejected.
+// key members are rejected, as are trailing bytes, unsupported key types
+// and curves, EC points not on the curve, RSA moduli over MaxRSABits and
+// RSA exponents that are even, below 3 or over 2^31-1 (the largest
+// crypto/rsa verifies with).
 func ParseKey(data []byte) (*Key, error) {
 	k, rest, err := ParseKeyPrefix(data)
 	if err != nil {
@@ -102,7 +105,9 @@ func ParseKey(data []byte) (*Key, error) {
 }
 
 // ParseKeyPrefix parses a COSE_Key at the start of data and returns the
-// rest (WebAuthn authenticator data puts extensions after the key).
+// rest (WebAuthn authenticator data puts extensions after the key). It
+// applies the checks of ParseKey except the one for trailing bytes. The
+// rest aliases data.
 func ParseKeyPrefix(data []byte) (*Key, []byte, error) {
 	var m map[int]cbor.RawMessage
 	rest, err := cbor.DecOptions{}.UnmarshalFirst(data, &m)

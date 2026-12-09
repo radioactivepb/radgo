@@ -328,7 +328,19 @@ func unix(name string, f float64) (time.Time, error) {
 	return time.Unix(sec, int64((f-float64(sec))*1e9)), nil
 }
 
-// Verify checks an ID token's signature and claims.
+// Verify checks an ID token's signature and claims (OpenID Connect Core
+// section 3.1.3.7) and returns them. The token must be a compact JWS
+// signed with one of Algorithms (RS256 when empty) by a key from Keys;
+// ctx bounds any JWKS fetch. iss must equal Issuer exactly, sub must be
+// present, aud must contain ClientID (unless SkipClientIDCheck), and with
+// several audiences azp must be ClientID. exp and iat are required;
+// exp, iat and auth_time are NumericDates in seconds since the Unix
+// epoch, and values outside years 1 to 9999 are refused. Expiry,
+// issued-in-the-future and MaxAge checks allow Leeway (one minute when
+// zero). The nonce is not checked here: call IDToken.CheckNonce.
+//
+// Every failure returns a non-nil error and a nil token. Verify is safe
+// for concurrent use as long as the Verifier's fields are not changed.
 func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, error) {
 	if v.Keys == nil {
 		return nil, errors.New("oidc: Verifier has no keys")

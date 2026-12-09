@@ -31,7 +31,7 @@ framebuffer, or eventually the widget toolkit.
 What this means:
 
 1. **Print2CAD stable comes first.** Its packages are cad/dxf, cad/drawing, cad/cleanup, doc/pdf and font/outlinetext; image, exif/jpegmeta, textenc and fonts come next. Print2CAD 0.2.3 can ship on radlib v0.4.0. Fixes found today go into radlib **v0.4.1**: bug fixes only, and every commit in the range is reviewed.
-2. **Large features are paused:** browser engine, JS engine, GPU renderer, toolkit packages and sketch/* branches. Each one stopped at a clean point with pick-up notes (see "Paused feature work" below).
+2. **Huge browser features are paused** (revised 11:22 AM CST: "keep the library work going too ... Just keep huge browser features paused like the js engine and whatnot"): JS engine, GPU renderer, web/dom, web/layout, css engine, event loop and bindings. Each stopped at a clean point with pick-up notes. Normal library work goes on, reviewed as usual: toolkit packages, fixes, audits, fuzzing, docs, and small browser-adjacent pieces that are useful alone (origin, URL, HTTP, image decoders, CSP). New packages start in the stable shape the API review sets.
 3. **Queue order:**
    - (1) read in;
    - (2) bugs;

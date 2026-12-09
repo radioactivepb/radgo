@@ -180,10 +180,9 @@ func MustCompile(pattern string, opt *Options) *Pattern {
 // character.
 //
 // Match takes O(m*n) time for a pattern of m automaton states (at most
-// five per pattern byte, see the package documentation) and a name of n
-// bytes, uses O(m) memory, never backtracks, and does not allocate after
-// the first call on a goroutine-local cache. It is safe for concurrent
-// use.
+// four per pattern byte, plus two; see Matching cost in the package
+// documentation) and a name of n bytes, uses O(m) memory, and never
+// backtracks. It is safe for concurrent use.
 func (p *Pattern) Match(name string) bool {
 	panic("unimplemented")
 }

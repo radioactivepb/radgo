@@ -3,40 +3,57 @@ package glob
 import "io/fs"
 
 // Default limits for ignore files, which are untrusted input (a cloned
-// repository, an archive). Each can be changed with the IgnoreOptions
-// field of the same name, where zero means the default.
+// repository, an unpacked archive). Each can be changed with the
+// IgnoreOptions field of the same name, where zero means the default;
+// there is no way to turn a limit off.
 const (
-	// DefaultMaxIgnoreFileSize is the largest ignore file AddFile,
-	// LoadIgnore and WalkDir accept, in bytes (1 MiB).
+	// DefaultMaxIgnoreFileSize is the largest ignore file accepted, in
+	// bytes (1 MiB).
 	DefaultMaxIgnoreFileSize = 1 << 20
 
 	// DefaultMaxRules is the most rules one Ignore holds, over all its
-	// files and lines.
+	// files and lines (blank and comment lines are not rules).
 	DefaultMaxRules = 65536
 
-	// DefaultMaxIgnoreFiles is the most per-directory ignore files
-	// LoadIgnore reads, and WalkDir reads in one walk.
+	// DefaultMaxTotalRuleBytes bounds the sum of the lengths of all
+	// rules of one Ignore, in bytes (1 MiB). Together with the length of
+	// a path it bounds the work of one Match; see Ignore.
+	DefaultMaxTotalRuleBytes = 1 << 20
+
+	// DefaultMaxIgnoreFiles is the most per-directory ignore files that
+	// one LoadIgnore, AddFS or WalkDir call reads.
 	DefaultMaxIgnoreFiles = 4096
 )
 
 // IgnoreOptions configures an Ignore. The zero value (or a nil
-// *IgnoreOptions) gives git's behaviour with core.ignorecase=false and
-// the default limits.
+// *IgnoreOptions) gives case-sensitive matching, ignore files named
+// ".gitignore", directories named ".git" skipped by the walkers, and
+// the Default limits.
 type IgnoreOptions struct {
-	// IgnoreCase matches rules without regard to case, like git's
-	// core.ignorecase (which git sets on macOS and Windows clones). It
-	// uses Unicode simple case folding; git folds ASCII letters only, so
-	// the two differ for non-ASCII letters. False means exact matching on
-	// every platform.
+	// IgnoreCase matches rules without regard to the case of ASCII
+	// letters (A-Z and a-z); other letters must match exactly, because
+	// rules and paths are compared as bytes (see Ignore). Folding
+	// applies to literal letters, to ranges ("[a-c]" matches "B") and
+	// to single letters in brackets ("[B]x" matches "bx" and "Bx").
+	// The last is a deliberate difference from git, whose
+	// case-insensitive mode (core.ignorecase, on by default for
+	// repositories on macOS and Windows) does not fold single bracket
+	// letters: git 2.43 matches "[B]x" against neither "bx" nor "Bx".
+	// False means exact matching on every platform; nothing is guessed
+	// from the operating system.
 	IgnoreCase bool
 
-	// FileName is the per-directory ignore file that LoadIgnore and
-	// WalkDir read. Empty means ".gitignore".
+	// FileName is the name of the per-directory ignore file that
+	// LoadIgnore, AddFS and WalkDir read, such as ".gitignore". Empty
+	// means ".gitignore". Changing the name does not change the rules:
+	// files such as .dockerignore or .npmignore use different matching
+	// rules and are not supported by giving their name here.
 	FileName string
 
-	// WalkGitDir makes WalkDir and LoadIgnore enter directories named
-	// ".git". False means they skip them, as git does; Match and Check
-	// never treat ".git" specially.
+	// WalkGitDir makes WalkDir, LoadIgnore and AddFS enter directories
+	// named ".git". False means they skip them, as git does (that
+	// directory holds the repository's own data). Match and Check never
+	// treat ".git" specially.
 	WalkGitDir bool
 
 	// MaxFileSize bounds each ignore file, in bytes. Zero means
@@ -47,79 +64,167 @@ type IgnoreOptions struct {
 	// DefaultMaxRules.
 	MaxRules int
 
-	// MaxFiles bounds the number of ignore files read by one LoadIgnore
-	// or WalkDir call. Zero means DefaultMaxIgnoreFiles.
+	// MaxTotalRuleBytes bounds the sum of the rule lengths, in bytes.
+	// Zero means DefaultMaxTotalRuleBytes.
+	MaxTotalRuleBytes int
+
+	// MaxFiles bounds the number of ignore files read by one
+	// LoadIgnore, AddFS or WalkDir call. Zero means
+	// DefaultMaxIgnoreFiles.
 	MaxFiles int
 
-	// MaxPatternLength bounds each rule, in UTF-8 bytes after the line
-	// is trimmed. Zero means DefaultMaxPatternLength.
+	// MaxPatternLength bounds each rule, in bytes, after trailing
+	// spaces are removed. Zero means DefaultMaxPatternLength.
 	MaxPatternLength int
 }
 
-// Rule is one parsed gitignore line.
+// Rule is one rule read from an ignore file: a line that is neither
+// blank nor a comment.
 type Rule struct {
-	Pattern  string // the line with trailing unescaped spaces removed
-	Source   string // the source name given to AddFile; "" from AddLines
-	Line     int    // 1-based line number in Source (or index in AddLines)
-	Dir      string // directory the rule belongs to, "" for the root
-	Negate   bool   // the line began with '!'
-	DirOnly  bool   // the line ended with '/': matches directories only
-	Anchored bool   // the line had a '/' before its end: relative to Dir
+	// Pattern is the line as written, with trailing unescaped spaces,
+	// a trailing "\r" and a leading byte order mark removed. A leading
+	// '!' and a trailing '/' are kept ("!build/"), so Pattern reads as
+	// the line did.
+	Pattern string
+
+	// Source is the name given to AddFile, or the path of the ignore
+	// file read by AddFS, LoadIgnore or WalkDir ("sub/.gitignore").
+	// It is "" for AddLines.
+	Source string
+
+	// Line is the 1-based line number of the rule in Source, counting
+	// blank and comment lines. For AddLines it counts the lines given,
+	// from 1.
+	Line int
+
+	// Dir is the directory whose ignore file the rule belongs to, as a
+	// slash path relative to the root; "" for the root.
+	Dir string
+
+	// Negate is true for a line starting with '!': a path it matches
+	// is not ignored (re-included), unless a parent directory is.
+	Negate bool
+
+	// DirOnly is true for a line ending with '/': it matches only
+	// directories (and so, through them, everything inside).
+	DirOnly bool
+
+	// Anchored is true when the line has a '/' at its start or in its
+	// middle: it then matches paths relative to Dir only. Otherwise it
+	// matches the last element of a path at any depth below Dir.
+	Anchored bool
 }
 
-// Result is the outcome of Check, like the output of
-// git check-ignore --verbose --non-matching.
+// Result explains the outcome of Check.
 type Result struct {
-	// Ignored reports whether the path is excluded.
+	// Ignored reports whether the path is ignored.
 	Ignored bool
 
-	// Matched reports whether a rule decided the result; Rule is that
-	// rule (the last matching one, by precedence). A negated Rule with
-	// Ignored false means the path was re-included.
+	// Matched reports whether some rule matched the path or one of its
+	// parent directories; when false, no rule applied and Rule is the
+	// zero Rule. When true, Rule is the rule that decided: the
+	// matching rule with the highest precedence. If Rule.Negate is
+	// true and Ignored is false, that rule re-included a path that an
+	// earlier rule ignored.
 	Matched bool
 	Rule    Rule
 
-	// ExcludedDir is the nearest ancestor directory of the path that is
-	// itself excluded, or "". When it is set, Ignored is true whatever
-	// rules match the path itself, because git does not re-include a
-	// path whose parent directory is excluded; Rule is then the rule
-	// that excluded ExcludedDir.
+	// ExcludedDir is the nearest parent directory of the path that is
+	// itself ignored, or "" when there is none. When it is set, Ignored
+	// is true whatever rules match the path itself, because a path
+	// inside an ignored directory cannot be re-included; Rule is then
+	// the rule that ignored ExcludedDir.
 	ExcludedDir string
 }
 
-// Ignore is a set of gitignore rules from one or more files, matched with
-// the semantics of gitignore(5) and git's wildmatch:
+// Ignore decides which paths of a directory tree are ignored, following
+// the rules of git's .gitignore files. Each directory may have an
+// ignore file whose rules apply to paths below that directory.
 //
-//   - blank lines and lines starting with '#' are skipped; "\#" and "\!"
-//     start a pattern with a literal '#' or '!'
-//   - trailing spaces are removed unless escaped ("\ "); tabs are kept;
-//     a trailing "\r" (CRLF files) and a leading UTF-8 BOM are removed
-//   - '!' negates: a later match re-includes the path, unless one of its
-//     parent directories is excluded
-//   - a trailing '/' matches directories only (and so everything below)
-//   - a '/' at the start or in the middle anchors the pattern to the
-//     rule's directory; otherwise it matches the name at any depth below
-//     that directory
-//   - "**/x", "x/**" and "x/**/y" match across directories; other "**"
-//     are ordinary '*'; "a/**" does not match "a" itself
-//   - braces are literal; '*', '?', '[...]' and '\' are as in Pattern
-//   - a malformed pattern (unclosed '[', trailing '\', unknown class
-//     name) never matches, as in git, and is not an error
+// # Rule syntax
 //
-// Precedence follows git: rules of a deeper directory beat rules of a
-// shallower one, and within one directory the rule added last wins. To
-// mirror git's sources, add core.excludesFile, then
-// $GIT_DIR/info/exclude, then the root .gitignore, all with dir "".
+// Each line of an ignore file is one rule:
 //
-// Use NewIgnore or LoadIgnore. The Add methods must not run concurrently
-// with each other or with any other method; once building is done,
-// Match, Check, Rules and WalkDir are safe for concurrent use.
+//   - A blank line, and a line starting with '#', is not a rule. Start a
+//     rule with "\#" for a literal '#'.
+//   - Trailing spaces are removed unless escaped with a backslash ("a\ "
+//     keeps one space). In "a\\ " the backslashes are an escaped
+//     backslash, so the space after them is removed. Leading spaces and
+//     tabs anywhere are kept. A "\r" before the line end (Windows line
+//     ends) and a UTF-8 byte order mark at the start of the file are
+//     removed.
+//   - A leading '!' negates: a path the rule matches is not ignored,
+//     even if an earlier rule ignored it, except that nothing inside an
+//     ignored directory can be re-included. Start a rule with "\!" for
+//     a literal '!'.
+//   - A trailing '/' makes the rule match directories only. It still
+//     ignores everything inside them, because they are ignored.
+//   - A '/' at the start or in the middle anchors the rule: it matches
+//     paths relative to the ignore file's directory ("/build" and
+//     "doc/frotz" match only there). A rule with no '/' other than a
+//     trailing one matches the last element of a path at any depth
+//     ("*.o" matches "x.o" and "a/b/x.o").
+//   - '*', '?', '[...]' and '\' work as in Pattern, but on bytes (below),
+//     and braces are ordinary characters.
+//   - A run of two or more '*' that forms a whole path element is
+//     special: a leading "**/" matches in every directory ("**/foo"
+//     matches "foo" and "a/b/foo"); a trailing "/**" matches everything
+//     inside ("abc/**" matches "abc/x" and "abc/x/y", but not "abc"); and
+//     "/**/" matches zero or more directories ("a/**/b" matches "a/b"
+//     and "a/x/y/b"). An escaped slash counts as a slash ("**\/x" is
+//     "**/x"). Any other run of '*' is a single '*'.
+//   - A rule that is malformed as a pattern (a '[' without ']', a
+//     backslash at the end, an unknown class name) never matches. It is
+//     kept, counts toward the limits, and is not an error.
+//
+// Rules and paths are compared as bytes, not characters, as git does:
+// '?' and each bracket member match one byte, so "?a" does not match
+// "éa" ("é" is two bytes in UTF-8). Pattern, by contrast, works on
+// UTF-8 characters.
+//
+// # Precedence
+//
+// For a given path, the rules of the ignore files in its parent
+// directories apply. A rule from a deeper directory beats a rule from a
+// shallower one, and among the rules of one directory the last one
+// added wins. Rules added with dir "" are root rules. Git also reads two
+// more files of root rules with lower precedence than the root
+// .gitignore: a per-user file (by default ~/.config/git/ignore) and the
+// repository's .git/info/exclude. To reproduce that, read those files
+// yourself and give them to AddFile with dir "" (per-user file first),
+// then call AddFS for the tree.
+//
+// # Cost
+//
+// Each rule tried costs O(m*n) time, where m is at most four times the
+// rule's length plus two and n is the length of the path's last element (rules
+// without '/') or of the path below the rule's directory (anchored
+// rules). Match tries rules from the highest precedence down until one
+// matches, for the path and each parent directory, so one Match costs
+// at most (depth+1) * (4*MaxTotalRuleBytes + 2*MaxRules) * n automaton
+// steps, where depth is the number of '/' in the path. Common rules
+// ("*.o", "/build/", "node_modules") use fast paths that cost O(n). The
+// walkers check each entry once, since its parent is known not to be
+// ignored.
+//
+// # Zero value, nil and concurrency
+//
+// The zero Ignore holds no rules, ignores nothing, uses the default
+// options, and is ready for AddFile, AddLines and AddFS. NewIgnore and
+// LoadIgnore give options. Match, Check and Rules may be called on a
+// nil *Ignore, which ignores nothing; WalkDir on a nil *Ignore starts
+// with no rules and default options. The Add methods panic on a nil
+// *Ignore.
+//
+// The Add methods must not run concurrently with each other or with any
+// other method. After the last Add, Match, Check, Rules and WalkDir are
+// safe for concurrent use by any number of goroutines.
 type Ignore struct {
 	opt IgnoreOptions
 }
 
 // NewIgnore returns an empty Ignore (which ignores nothing) with the
-// given options; nil means defaults. It does not retain opt.
+// given options; nil means the defaults. It does not retain opt.
 func NewIgnore(opt *IgnoreOptions) *Ignore {
 	ig := &Ignore{}
 	if opt != nil {
@@ -128,73 +233,122 @@ func NewIgnore(opt *IgnoreOptions) *Ignore {
 	return ig
 }
 
-// LoadIgnore reads the per-directory ignore file (IgnoreOptions.FileName)
-// of every directory of fsys that is not itself ignored, as git does when
-// it lists untracked files, and returns the resulting Ignore. Ignore
-// files are read with fs.ReadFile; a missing file is not an error.
-//
-// It returns an error wrapping ErrTooLarge past MaxFileSize, MaxRules or
-// MaxFiles, and the first error from reading fsys other than
-// fs.ErrNotExist for an ignore file.
+// LoadIgnore is NewIgnore(opt) followed by AddFS(fsys): it returns the
+// rules of every ignore file in fsys. On error it returns nil and the
+// error from AddFS.
 func LoadIgnore(fsys fs.FS, opt *IgnoreOptions) (*Ignore, error) {
 	return nil, errUnimplemented
 }
 
-// AddFile parses data as the contents of the ignore file in directory dir
-// (a slash path relative to the root, "" or "." for the root) and adds
-// its rules after those already present. Source names the file in each
-// Rule (for example "sub/.gitignore"). AddFile does not retain data.
+// AddFS reads the ignore file (IgnoreOptions.FileName) of every
+// directory of fsys that is not itself ignored, starting at the root
+// ".", and adds their rules after any already present. Each rule's Dir
+// is the directory of its file, so a deeper file's rules take
+// precedence as described under Precedence. Directories that are
+// ignored are not entered, as git does not look inside them.
 //
-// It returns an error wrapping ErrTooLarge when data is longer than
-// MaxFileSize, a line is longer than MaxPatternLength or the rules would
-// exceed MaxRules; no rules are added then. It returns an error wrapping
-// fs.ErrInvalid when dir is not a valid fs.FS path.
+// An ignore file is read only if the directory listing shows a regular
+// file: a symbolic link (git does not follow them for ignore files), a
+// directory, a named pipe or a device of that name is skipped, and a
+// file that is not regular when opened is skipped too. If fsys has a
+// method Lstat(name string) (fs.FileInfo, error), it is used to check
+// before opening. At most MaxFileSize+1 bytes are read from a file.
+//
+// Errors: an error wrapping ErrTooLarge when a file is longer than
+// MaxFileSize, a rule is longer than MaxPatternLength, or MaxRules,
+// MaxTotalRuleBytes or MaxFiles would be exceeded; otherwise the first
+// error from fsys (wrapped with the path) other than a missing ignore
+// file. On error, ig keeps the rules added before the call and none of
+// this call's.
+func (ig *Ignore) AddFS(fsys fs.FS) error {
+	return errUnimplemented
+}
+
+// AddFile parses data as the contents of the ignore file in directory dir
+// and adds its rules after those already present. Dir is a slash path
+// relative to the root, "" or "." for the root. Source names the file
+// in each Rule (for example "sub/.gitignore" or "~/.config/git/ignore");
+// it is only recorded. AddFile does not retain data.
+//
+// Errors: an error wrapping ErrTooLarge when data is longer than
+// MaxFileSize, a rule is longer than MaxPatternLength, or the rules
+// would exceed MaxRules or MaxTotalRuleBytes; an error wrapping
+// fs.ErrInvalid when dir is not a valid fs.FS path (fs.ValidPath) and
+// not "". Rule syntax is never an error. On error no rules are added.
 func (ig *Ignore) AddFile(dir, source string, data []byte) error {
 	return errUnimplemented
 }
 
-// AddLines adds each line as a rule of directory dir, as if it were a
-// line of that directory's ignore file. It returns the errors of AddFile.
+// AddLines adds rules to directory dir as AddFile would add a file made
+// of the given lines joined with "\n"; a string containing "\n" thus
+// gives several lines. Rule.Source is "" and Rule.Line counts the
+// resulting lines from 1. It returns AddFile's errors.
 func (ig *Ignore) AddLines(dir string, lines ...string) error {
 	return errUnimplemented
 }
 
-// Match reports whether path is ignored. Path is a slash-separated path
-// relative to the root, as fs.FS names it; isDir says whether it names a
-// directory (rules ending in '/' need it). Every ancestor directory of
-// path is checked too, so a path below an excluded directory is ignored.
-// A path that is not a valid fs.FS path, and ".", is never ignored.
+// Match reports whether path is ignored.
 //
-// Cost: for each ancestor and the path itself, the applicable rules are
-// tried from the highest precedence down until one matches, each in time
-// linear in the rule's size times the name's length.
+// Path is a slash-separated path relative to the root, in the form
+// fs.FS uses ("a/b.txt", not "./a/b.txt" or "/a/b.txt"). IsDir says
+// whether path names a directory; rules ending in '/' need it. Pass
+// false for a symbolic link, even one that points to a directory, as
+// git does (fs.DirEntry.IsDir already reports false for links).
+//
+// Every parent directory of path is checked too, so a path inside an
+// ignored directory is ignored. "." and paths that are not valid fs.FS
+// paths are never ignored. See Ignore for cost.
 func (ig *Ignore) Match(path string, isDir bool) bool {
 	panic("unimplemented")
 }
 
-// Check is Match with the deciding rule, for diagnostics and for
-// comparing with git check-ignore -v.
+// Check is Match with an explanation: which rule decided, and whether a
+// parent directory was the reason. Check(p, d).Ignored equals
+// Match(p, d).
 func (ig *Ignore) Check(path string, isDir bool) Result {
 	panic("unimplemented")
 }
 
-// Rules returns a copy of the rules in precedence order, lowest first.
+// Rules returns a new slice with all rules in precedence order, lowest
+// first (shallower directories first; within a directory, in the order
+// added). A nil or empty Ignore returns nil.
 func (ig *Ignore) Rules() []Rule {
 	panic("unimplemented")
 }
 
-// WalkDir walks fsys from root as fs.WalkDir does, but does not call fn
-// for ignored paths and does not enter ignored directories. Before
-// visiting a directory's entries it reads that directory's ignore file
-// (IgnoreOptions.FileName), and before starting it reads those of root's
-// ancestors, so the rules in effect are git's for every path. The new
-// rules apply to this walk only: ig is not modified, and may be nil for
-// no initial rules and default options. Directories named ".git" are skipped unless
+// WalkDir walks the tree of fsys rooted at root as fs.WalkDir does
+// (lexical order, symbolic links not followed, paths given to fn
+// include root), but does not call fn for ignored paths and does not
+// enter ignored directories. Directories named ".git" are skipped unless
 // WalkGitDir is set.
 //
-// Errors reading ignore files (other than fs.ErrNotExist) and limit
-// errors wrapping ErrTooLarge are passed to fn with the directory's path,
-// as fs.WalkDir passes directory read errors; fn decides whether to stop.
+// Before visiting a directory's entries, WalkDir reads that directory's
+// ignore file, under the same rules as AddFS; before starting, it reads
+// the ignore files of root's parent directories, so the rules in effect
+// are the same as after AddFS on the whole tree. If root is itself
+// ignored (for example because a parent directory is), fn is never
+// called and WalkDir returns nil. The rules read apply to this walk
+// only: ig is not changed.
+//
+// If an ignore file cannot be read, or is over a limit, fn is called
+// with the directory's path and an error (wrapping ErrTooLarge for a
+// limit), and the directory's entries are not visited whatever fn
+// returns: without its rules, WalkDir cannot tell what is ignored
+// inside it. Returning nil from fn continues with the next entry;
+// fs.SkipAll stops the walk and WalkDir returns nil; any other error
+// stops the walk and is returned. There is no context argument; return
+// fs.SkipAll or an error from fn to cancel.
 func (ig *Ignore) WalkDir(fsys fs.FS, root string, fn fs.WalkDirFunc) error {
 	return errUnimplemented
+}
+
+// QuoteIgnore returns an ignore-file line that matches exactly the path
+// p (relative to the ignore file's directory, slash-separated) and, if
+// isDir is true, only when p is a directory. The line is anchored with
+// a leading '/', has '*', '?', '[', '\' escaped and trailing spaces
+// escaped, and ends in '/' when isDir is true. A leading '#' or '!'
+// needs no escape after the anchoring '/'. Note that a line matching a
+// directory ignores everything inside it too.
+func QuoteIgnore(p string, isDir bool) string {
+	panic("unimplemented")
 }

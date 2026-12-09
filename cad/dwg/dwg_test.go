@@ -90,7 +90,7 @@ func normalize(d *drawing.Drawing) {
 			}
 			t.Value = string((&builder{}).str(t.Value))
 		case *drawing.Arc:
-			if sw := t.EndAngle - t.StartAngle; sw != 0 && math.Mod(sw, 360) == 0 {
+			if arcIsCircle(t.StartAngle, t.EndAngle) {
 				d.Entities[i] = &drawing.Circle{Style: t.Style, Center: t.Center, Radius: t.Radius}
 				break
 			}

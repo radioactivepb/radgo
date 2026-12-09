@@ -130,13 +130,13 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // and control characters as spaces. Table names (layers, linetypes,
 // text styles) are matched case-insensitively after this escaping.
 //
-// A polyline's Style.LineWidth is stored as its constant width. An arc
-// whose sweep is a whole turn (EndAngle-StartAngle a non-zero multiple of
-// 360 degrees) is stored as a circle. An arc with equal angles is stored
-// as an arc with equal angles. An arc whose angles differ, but by too
-// little to differ once stored in radians (such as -1e-15 and 0, in
-// either order), is rejected with ErrInvalid, since neither a zero-length
-// arc nor a circle is what it means.
+// A polyline's Style.LineWidth is stored as its constant width. Arcs
+// are stored as cad/dxf stores them: an arc that sweeps 360 degrees or
+// more either way (|EndAngle-StartAngle| >= 360) is stored as a circle.
+// An arc whose angles are equal once stored in radians is stored as an
+// arc with equal angles, unless it runs counterclockwise from StartAngle
+// all the way round to a hair short of it (such as 0 to -1e-15), which
+// is stored as a circle, as cad/dxf does.
 //
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a drawing it

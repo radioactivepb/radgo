@@ -23,6 +23,47 @@ func rad(deg float64) float64 {
 	return r
 }
 
+// normDeg maps degrees to [0, 360]; it is cad/dxf's normalisation, so
+// arcIsCircle can make the same decision cad/dxf's writer makes.
+func normDeg(a float64) float64 {
+	a = math.Mod(a, 360)
+	if a < 0 {
+		a += 360
+	}
+	return a
+}
+
+// arcIsCircle reports whether an arc from start to end degrees is stored
+// as a CIRCLE. It follows cad/dxf's writer, so both formats store the
+// same geometry for the same Arc:
+//
+//   - a sweep of 360 degrees or more either way (|end-start| >= 360) is a
+//     circle, as in cad/dxf. The test is on the difference, not on
+//     math.Mod(sweep, 360), so float rounding (152.2 to 512.2 sweeps
+//     360.00000000000006) cannot turn a full turn into a sliver.
+//   - angles that are equal once stored in radians, where the ARC
+//     cad/dxf writes (from normDeg(start) counterclockwise to
+//     normDeg(end)) is a whole turn bar a sliver, are a circle: 0 to
+//     -1e-15 is written by cad/dxf as 0 to 360, and a zero-length arc
+//     would lose it.
+//
+// Everything else is an ARC. Angles that are equal once stored and that
+// cad/dxf writes as a sliver or leaves out (10 to 10, -1e-15 to 0, 0 to
+// 5e-324) give an ARC with equal angles.
+func arcIsCircle(start, end float64) bool {
+	if math.Abs(end-start) >= 360 {
+		return true
+	}
+	if rad(start) != rad(end) {
+		return false
+	}
+	ccw := normDeg(end) - normDeg(start)
+	if ccw < 0 {
+		ccw += 360
+	}
+	return ccw > 180
+}
+
 // common returns the Common Entity Data for a model space entity.
 func (b *builder) common(st *drawing.Style) *entityCommon {
 	c := &entityCommon{mode: entMspace, color: aci(st), layer: b.layerFor(st.Layer), lweight: lineweightCode(st)}
@@ -86,18 +127,8 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 			return fmt.Errorf("%w: entity %d: arc radius %v", ErrInvalid, i, e.Radius)
 		}
 		typ := typeArc
-		sweep := e.EndAngle - e.StartAngle
-		switch {
-		case sweep != 0 && math.Mod(sweep, 360) == 0:
-			// A sweep of a whole turn (such as 0 to 360) would
-			// become a zero-length arc: write the circle instead.
-			// This is decided from the degrees, not from rad, which
-			// maps a tiny negative angle to 0.
+		if arcIsCircle(e.StartAngle, e.EndAngle) {
 			typ = typeCircle
-		case e.StartAngle != e.EndAngle && rad(e.StartAngle) == rad(e.EndAngle):
-			// The angles differ but are equal once stored: a
-			// zero-length arc and a circle are both wrong.
-			return fmt.Errorf("%w: entity %d: arc angles %v and %v are too close to store", ErrInvalid, i, e.StartAngle, e.EndAngle)
 		}
 		o := newEntity(typ, handle, c)
 		o.main.bd3(e.Center.X, e.Center.Y, 0)

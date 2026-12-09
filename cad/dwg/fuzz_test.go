@@ -127,6 +127,15 @@ func FuzzWrite(f *testing.F) {
 	f.Add([]byte{})
 	f.Add([]byte("\x01\x00\x00\x00\x00\x00\x00\xf0\x3f\x02\x03\x04\x05\x06\x07\x08\x09"))
 	f.Add(bytes.Repeat([]byte{0x40, 0x13, 0x77, 0x01}, 40))
+	// Arcs at the circle boundary: a full turn that float rounding
+	// leaves non-zero mod 360, sweeps past a turn, and angles that
+	// collapse once stored in radians.
+	for _, a := range [][2]float64{
+		{152.2, 512.2}, {0, 400}, {400, 0}, {0, -400},
+		{0, -1e-15}, {-1e-15, 0}, {0, 5e-324},
+	} {
+		f.Add(arcSeed(a[0], a[1]))
+	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		d := fuzzDrawing(b)
 		var buf bytes.Buffer
@@ -175,6 +184,18 @@ func FuzzWrite(f *testing.F) {
 			}
 		}
 	})
+}
+
+// arcSeed is fuzz input that fuzzDrawing turns into one arc of radius 1
+// from start to end degrees.
+func arcSeed(start, end float64) []byte {
+	b := make([]byte, 1+16+16+1+16)   // units, Min, Max, layer A colour, DASH pattern
+	b = append(b, make([]byte, 8)...) // style
+	b = append(b, 2)                  // kind: arc
+	for _, v := range []float64{0, 0, 1, start, end} {
+		b = binary.LittleEndian.AppendUint64(b, math.Float64bits(v))
+	}
+	return b
 }
 
 func equalFold(a, b string) bool {

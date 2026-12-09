@@ -12,8 +12,9 @@ import "git.radon.win/radon/radlib-go/cad/drawing"
 // Until a black-box check in AutoCAD fixes the table (see
 // calibration_test.go), this package uses the position of the weight in
 // drawing.Lineweights (the standard list, ascending) as the code, and
-// the three highest five-bit codes for ByLayer, ByBlock and Default.
-// See PROVENANCE.md.
+// the three highest five-bit codes (29, 30, 31) for ByLayer, ByBlock and
+// Default. Those three are this package's own placeholder, not taken
+// from the spec or any other source. See PROVENANCE.md.
 const (
 	lwCodeByLayer = 29
 	lwCodeByBlock = 30

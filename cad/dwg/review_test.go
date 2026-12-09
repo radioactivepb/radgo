@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/cad/dxf"
 )
 
 // The test reader's primitives applied to bytes the writer did not
@@ -90,28 +91,84 @@ func TestFullTurnArcIsCircle(t *testing.T) {
 	}
 }
 
-// An arc whose angles differ by a sliver must not become a circle: rad
-// maps -1e-15 to 0, so the whole-turn test is made on the degrees, and
-// angles that collapse to one stored value are rejected.
-func TestDegenerateArcNotCircle(t *testing.T) {
-	for _, a := range [][2]float64{{-1e-15, 0}, {0, -1e-15}} {
-		d := &drawing.Drawing{Entities: []drawing.Entity{
-			&drawing.Arc{Radius: 1, StartAngle: a[0], EndAngle: a[1]},
-		}}
-		var buf bytes.Buffer
-		if err := Write(&buf, d, nil); !errors.Is(err, ErrInvalid) || buf.Len() != 0 {
-			t.Fatalf("angles %v: err %v, %d bytes", a, err, buf.Len())
-		}
+// Arcs are stored as cad/dxf's writer stores them: a sweep of 360 or
+// more either way is a circle, even where float rounding makes
+// math.Mod(sweep, 360) non-zero (152.2 to 512.2 sweeps
+// 360.00000000000006), and angles that collapse to one stored value are
+// a circle only where cad/dxf writes a near-full turn (0 to -1e-15 is
+// written as 0 to 360); otherwise they are an ARC with equal angles.
+func TestDegenerateArc(t *testing.T) {
+	circles := [][2]float64{
+		{0, 360}, {-720, 0}, {10, -350}, {-1e-15, 360 - 1e-15},
+		{152.2, 512.2}, {0, 400}, {400, 0}, {0, -400},
+		{0, -1e-15},
 	}
-	for _, a := range [][2]float64{{-720, 0}, {10, -350}, {-1e-15, 360 - 1e-15}} {
+	arcs := [][2]float64{
+		{0, 0}, {10, 10}, {-1e-15, 0}, {0, 5e-324}, {10, 20}, {20, 10},
+		{359.9999999999999, -1e-15},
+	}
+	check := func(a [2]float64, wantCircle bool) {
+		t.Helper()
+		if got := arcIsCircle(a[0], a[1]); got != wantCircle {
+			t.Errorf("arcIsCircle%v = %v, want %v", a, got, wantCircle)
+		}
 		d := &drawing.Drawing{Entities: []drawing.Entity{
 			&drawing.Arc{Radius: 1, StartAngle: a[0], EndAngle: a[1]},
 		}}
 		got, _ := roundTrip(t, d)
-		if _, ok := got.Entities[0].(*drawing.Circle); !ok {
-			t.Fatalf("angles %v: %+v, want a circle", a, got.Entities[0])
+		e := got.Entities[0]
+		if _, ok := e.(*drawing.Circle); ok != wantCircle {
+			t.Errorf("angles %v: %T, want circle %v", a, e, wantCircle)
+		}
+		if arc, ok := e.(*drawing.Arc); ok && rad(a[0]) == rad(a[1]) && arc.StartAngle != arc.EndAngle {
+			t.Errorf("angles %v: stored %v, %v, want equal angles", a, arc.StartAngle, arc.EndAngle)
 		}
 	}
+	for _, a := range circles {
+		check(a, true)
+	}
+	for _, a := range arcs {
+		check(a, false)
+	}
+	for _, a := range append(circles, arcs...) {
+		if dxfCircle(t, a) != arcIsCircle(a[0], a[1]) {
+			t.Errorf("angles %v: cad/dxf stores a circle %v, cad/dwg %v", a, dxfCircle(t, a), arcIsCircle(a[0], a[1]))
+		}
+	}
+}
+
+// dxfCircle reports whether cad/dxf writes the arc as a full turn: a
+// CIRCLE, or an ARC whose angles, as written, are a whole turn apart
+// counterclockwise.
+func dxfCircle(t *testing.T, a [2]float64) bool {
+	t.Helper()
+	var buf bytes.Buffer
+	d := &drawing.Drawing{Entities: []drawing.Entity{&drawing.Arc{Radius: 1, StartAngle: a[0], EndAngle: a[1]}}}
+	if err := dxf.Write(&buf, d, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := dxf.Read(&buf, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Entities) == 0 {
+		return false // left out: an arc that sweeps nothing
+	}
+	switch e := got.Entities[0].(type) {
+	case *drawing.Circle:
+		return true
+	case *drawing.Arc:
+		// A DXF ARC runs counterclockwise from group 50 to group 51.
+		// cad/dxf writes -1e-15 to 0 as 360 to 0, which turns no
+		// distance; 0 to -1e-15 as 0 to 360, a whole turn.
+		ccw := e.EndAngle - e.StartAngle
+		if ccw < 0 {
+			ccw += 360
+		}
+		return ccw >= 360
+	}
+	t.Fatalf("angles %v: cad/dxf wrote %T", a, got.Entities[0])
+	return false
 }
 
 // A typed nil entity is an invalid drawing, not a panic.

@@ -115,8 +115,10 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) error {
 // no valid form are left out: polylines with fewer than two vertices,
 // hatches with no loop of three vertices, circles and arcs without a
 // positive radius or a sweep, ellipses with no axis, ratio or sweep,
-// splines whose degree, point count or knots do not fit, and text with no
-// height or no characters.
+// splines whose degree, point count or knots do not fit, and text with
+// no characters or a height that is not positive. [Read] replaces a TEXT
+// height of 0 with its style's fixed height, so TEXT with height 0 whose
+// style has no fixed height is left out.
 //
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a non-finite

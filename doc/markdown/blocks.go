@@ -276,6 +276,15 @@ func (p *blockParser) advanceNextNonspace() {
 }
 
 func (p *blockParser) findNextNonspace() {
+	// Everything from offset to a nextNonspace found earlier on this line
+	// is space, so while offset has not reached it the answer is the
+	// same (as cmark caches first_nonspace): rescanning for every open
+	// container made deeply nested input cubic.
+	if p.nextNonspace > p.offset {
+		p.indent = p.nextNonspaceColumn - p.column
+		p.indented = p.indent >= codeIndent
+		return
+	}
 	i, cols := p.offset, p.column
 	for i < len(p.line) {
 		c := p.line[i]
@@ -389,6 +398,7 @@ func (p *blockParser) incorporateLine(ln []byte) {
 	container := p.doc
 	p.oldtip = p.tip
 	p.offset, p.column = 0, 0
+	p.nextNonspace = -1 // not yet found on this line
 	p.blank, p.partialTab = false, false
 	p.lineNum++
 	p.line = ln

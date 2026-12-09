@@ -4,8 +4,8 @@
 // manifests and expectations; only the importer and the harness write
 // them.
 //
-// Experimental: part of the web/wpt sketch. Functions panic with
-// "unimplemented".
+// EXPERIMENTAL, WORK IN PROGRESS: part of the web/wpt sketch. Functions
+// panic with "unimplemented".
 package wptfile
 
 import (

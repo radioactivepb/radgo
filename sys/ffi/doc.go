@@ -43,6 +43,9 @@
 //
 // # Linux
 //
+// EXPERIMENTAL, WORK IN PROGRESS: the Linux backend is not ready for use in
+// applications.
+//
 // On Linux (amd64) the package has the darwin API plus Frame.Errno, but it
 // needs a dynamic loader, which a static Go binary does not have: a
 // program that calls C must also link package sys/ffi/dynlink, with

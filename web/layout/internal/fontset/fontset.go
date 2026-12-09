@@ -8,6 +8,8 @@
 // "git.radon.win/radon/radlib-go/font/fontset" instead and this directory
 // is deleted; no layout signature changes. Do not use it for anything
 // else: every type here is empty and every method panics.
+//
+// EXPERIMENTAL, WORK IN PROGRESS: placeholder for the web/layout sketch.
 package fontset
 
 // Library is font/fontset.Library: the installed fonts, shared by every

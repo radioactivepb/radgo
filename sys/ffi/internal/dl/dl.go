@@ -4,6 +4,9 @@
 // once, before main runs, and only read afterwards, so no locking is
 // needed. Zero means no loader is linked into the program, which sys/ffi
 // reports as ErrNoLoader.
+//
+// EXPERIMENTAL, WORK IN PROGRESS: part of the experimental Linux backend of
+// sys/ffi and sys/ffi/dynlink.
 package dl
 
 // Dlopen, Dlsym and Dlerror are the addresses of libc's dlopen, dlsym and

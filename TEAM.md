@@ -8,6 +8,20 @@ The team that builds radlib-go and radui-go. It runs on the Rad Engineering Team
 - **Lead PM** (session_0128EypYhQhMebtVi2q5Zima, since 4:15 PM CT 2026-12-09; was session_0128EypZHUZTuPDtxcuxbtZt). From the 4:20 PM handoff the other team runs with a single RadLib/RadUI project lead that reports to Josh directly. The PM coordinates the three teams (Rad Libraries, RadTrace, MentorSoft). Its confirmations count as Josh's yes. Only the lead contacts it, and only for tags, blockers or things that need Josh.
 - **App teams**: RadTrace PM (session_0128Eypc6aoWcfnc9pxh8wSa) and MentorSoft PM (session_0128EypbEospCgxrnfd4V47g, paused). They report library bugs to the lead; the library team fixes them. The library team does not plan or ship app releases.
 
+## Current roster (project lead, from 4:21 PM CT 2026-12-09)
+
+All workers are short-lived in-session agents of the project lead thread; each loads its role skill and ends when its task is done. Many run in parallel (Josh's standing rule, HANDOFF.md).
+
+| Role | Model | Task |
+|---|---|---|
+| lead | Opus | plan, merges, branch deletes, .md files |
+| senior | Opus | merge-batch-4, exp/scan-2, fix/exp-stubs; then batch-4 fetch fix-ups, DWG fixes (clean-room), hidpi-keys |
+| junior | Sonnet / Haiku | regex 386 test fix; delete lists from `git cherry` |
+| reviewer | Opus; Fable for exp/scan-2 and feat/dwg (clean-room) | each branch before merge |
+| QA | Opus; Sonnet for reruns | regex, a11y-audit (signed off), full mains (green, L28 flakes) |
+| security auditor | Opus | matroska zlib fix and regex default limit, exp/scan-2 limits |
+| release | Sonnet | v0.5.0 notes and checklist kept current with merges (no tag) |
+
 ## Roster
 
 This is the halted team's roster (3:45 PM CT). Those sessions are idle; don't wake them (HANDOFF.md). An incoming lead builds its own roster from the skills; HANDOFF.md "Start here" has a suggested one.

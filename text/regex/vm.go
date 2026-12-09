@@ -477,7 +477,6 @@ const (
 	bkReg                   // reg[a] = b
 	bkReg2                  // reg[a], reg[a+1] = b, c
 	bkLook                  // marker of look a; pos b; caps snapshot index c
-	bkRestore               // copy snapshot a back into the captures
 	bkStar                  // greedy star at pc a: matched count b, positions from c
 	bkLazy                  // lazy star at pc a: pos b, count c
 	bkPosTrunc              // truncate the position stack to a
@@ -769,12 +768,27 @@ func (m *vm) run(start int) bool {
 			if li.negate {
 				if e.c >= 0 {
 					copy(m.caps[li.capLo:li.capHi], m.snaps[e.c:])
+					m.snaps = m.snaps[:e.c]
 				}
 				ok = false
 				break
 			}
 			if e.c >= 0 {
-				ok = m.push(entry{kind: bkRestore, a: ins.arg, b: e.c})
+				// Backtracking past the look must put back the captures
+				// it set. Keep only the ones that differ from the
+				// snapshot: a snapshot per look would cost the width of
+				// the look's capture range for every iteration of a
+				// loop, whether or not the body wrote anything.
+				saved := m.snaps[e.c:]
+				for x := li.capLo; x < li.capHi && ok; x++ {
+					if v := saved[x-li.capLo]; m.caps[x] != v {
+						ok = m.push(entry{kind: bkCap, a: int32(x), b: int32(v)})
+					}
+				}
+				m.snaps = m.snaps[:e.c]
+				if !ok {
+					break
+				}
 			}
 			// Continue after the look.
 			pc = m.lookCont(pc)
@@ -816,15 +830,14 @@ func (m *vm) run(start int) bool {
 			case bkLook:
 				// The body failed.
 				li := &p.looks[e.a]
+				if e.c >= 0 {
+					m.snaps = m.snaps[:e.c]
+				}
 				if !li.negate {
 					continue
 				}
 				pos = int(e.b)
 				pc = m.lookContOf(int(e.a))
-			case bkRestore:
-				li := &p.looks[e.a]
-				copy(m.caps[li.capLo:li.capHi], m.snaps[e.b:])
-				continue
 			case bkStar:
 				if !m.step() {
 					return false

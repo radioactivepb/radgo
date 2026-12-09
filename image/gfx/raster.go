@@ -54,11 +54,6 @@ func (r *rasterizer) line(p0, p1 Point) {
 	}
 	ox, oy := float64(r.box.Min.X), float64(r.box.Min.Y)
 	x0, y0, x1, y1 := p0.X-ox, p0.Y-oy, p1.X-ox, p1.Y-oy
-	// Coordinates far beyond any surface are pulled in to where the
-	// arithmetic below cannot overflow (1e300 - -1e300 is infinite, and
-	// 0 times that is NaN). A pixel is not resolvable out there anyway.
-	const far = 1 << 30
-	x0, y0, x1, y1 = clamp(x0, -far, far), clamp(y0, -far, far), clamp(x1, -far, far), clamp(y1, -far, far)
 	if y0 == y1 || (y0 >= float64(r.h) && y1 >= float64(r.h)) || (y0 <= 0 && y1 <= 0) {
 		return
 	}
@@ -70,6 +65,12 @@ func (r *rasterizer) line(p0, p1 Point) {
 		x0, y0, x1, y1 = x1, y1, x0, y0
 	}
 	e := func(ax, ay, bx, by float64) {
+		// Only ys are pulled in, and only here, once the segment lies
+		// within the box horizontally: edge divides by the height, and a
+		// 1e308 height overflows. Clamping x instead (as this once did)
+		// bent every segment that started beyond 2^30 pixels.
+		const far = 1 << 60
+		ay, by = clamp(ay, -far, far), clamp(by, -far, far)
 		if flip {
 			r.edge(bx, by, ax, ay)
 		} else {
@@ -84,12 +85,14 @@ func (r *rasterizer) line(p0, p1 Point) {
 			e(0, y0, 0, y1)
 			return
 		}
-		ym := y0 + (y1-y0)*(0-x0)/(x1-x0)
+		// Halving keeps x1-x0 and y1-y0 finite for coordinates near
+		// MaxFloat64 (and is exact otherwise).
+		ym := y0 + (y1/2-y0/2)*((-x0/2)/(x1/2-x0/2))*2
 		e(0, y0, 0, ym)
 		x0, y0 = 0, ym
 	}
 	if x1 > w {
-		ym := y0 + (y1-y0)*(w-x0)/(x1-x0)
+		ym := y0 + (y1/2-y0/2)*(((w-x0)/2)/(x1/2-x0/2))*2
 		e(x0, y0, w, ym)
 		return
 	}
@@ -112,6 +115,11 @@ func (r *rasterizer) edge(x0, y0, x1, y1 float64) {
 		return
 	}
 	dxdy := (x1 - x0) / (y1 - y0)
+	// Compare as floats first: y0 may be 2^60, which int() cannot hold on
+	// 32-bit platforms.
+	if y0 >= float64(r.h) || y1 <= 0 {
+		return
+	}
 	ystart := int(math.Max(0, math.Floor(y0)))
 	yend := int(math.Min(float64(r.h), math.Ceil(y1)))
 	stride := r.w + 2

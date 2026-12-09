@@ -301,6 +301,11 @@ func parseFunc(name string, args []arg, legacy bool) (RGB, bool) {
 			return RGB{}, false
 		}
 		l = min(max(l, 0), lScale)
+		// Browsers saturate absurd chroma; unbounded, 1e300 overflows the
+		// cubes in the conversions to Inf and NaN, which Parse must not
+		// return.
+		const maxAB = 1e6
+		a = min(max(a, -maxAB), maxAB)
 		if polar {
 			h, ok := hue(ch[2])
 			if !ok {
@@ -316,6 +321,7 @@ func parseFunc(name string, args []arg, legacy bool) (RGB, bool) {
 		if !ok {
 			return RGB{}, false
 		}
+		b = min(max(b, -maxAB), maxAB)
 		if name == "lab" {
 			return Lab{l, a, b, alpha}.RGB(), true
 		}
@@ -341,10 +347,17 @@ func (c RGB) String() string {
 		return c.Hex()
 	}
 	o := c.OKLCH()
+	if !finite(o.L) || !finite(o.C) || !finite(o.H) {
+		// oklch(NaN ...) is not CSS and Parse rejects it; Hex gives the
+		// colour NRGBA does (NaN channels count as 0).
+		return c.Hex()
+	}
 	if c.Alpha >= 1 {
 		return fmt.Sprintf("oklch(%s %s %s)", fmtNum(o.L), fmtNum(o.C), fmtNum(o.H))
 	}
 	return fmt.Sprintf("oklch(%s %s %s / %s)", fmtNum(o.L), fmtNum(o.C), fmtNum(o.H), fmtNum(c.Alpha))
 }
+
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
 func fmtNum(v float64) string { return strconv.FormatFloat(math.Round(v*1e4)/1e4, 'f', -1, 64) }

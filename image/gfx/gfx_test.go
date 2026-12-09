@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image/png"
 	"math"
+	"math/bits"
 	"math/rand"
 	"testing"
 )
@@ -390,5 +391,118 @@ func TestRectContains(t *testing.T) {
 	a, b := Rect{W: 10, H: 10}, Rect{X: 10, W: 10, H: 10}
 	if a.Contains(Pt(10, 5)) == b.Contains(Pt(10, 5)) {
 		t.Error("shared edge")
+	}
+}
+
+// TestFillHugeCoordinates checks that a vertex far beyond the surface does
+// not bend the edges that run to it: the wedge below must cover the same
+// pixels whether its far vertex is a million pixels away or 1e300.
+func TestFillHugeCoordinates(t *testing.T) {
+	var ref *Surface
+	for _, big := range []float64{1e6, 1e9, 1e10, 1e12, 1e15, 1e30, 1e300, 1.7e308} {
+		for _, mirror := range []bool{false, true} {
+			s := NewSurface(100, 100)
+			var p Path
+			if mirror {
+				s.Translate(100, 0)
+				s.Scale(-1, 1)
+			}
+			// Edges y = x/2 and y = x/2 + 100 (bent only by 100x/big).
+			p.MoveTo(0, 0).LineTo(big, big/2).LineTo(0, 100).Close()
+			s.Fill(&p, RGB(255, 0, 0))
+			if mirror {
+				continue
+			}
+			if ref == nil {
+				ref = s
+				for _, c := range []struct {
+					x, y int
+					in   bool
+				}{{50, 40, true}, {90, 10, false}, {10, 90, true}, {95, 30, false}} {
+					if got := s.Pixel(c.x, c.y).A == 255; got != c.in {
+						t.Fatalf("big=%g: pixel (%d,%d) covered=%v, want %v", big, c.x, c.y, got, c.in)
+					}
+				}
+				continue
+			}
+			diff := 0
+			for y := 0; y < 100; y++ {
+				for x := 0; x < 100; x++ {
+					a, b := int(s.Pixel(x, y).A), int(ref.Pixel(x, y).A)
+					if a-b > 8 || b-a > 8 {
+						diff++
+					}
+				}
+			}
+			if diff > 0 {
+				t.Errorf("big=%g: %d pixels differ from the 1e6 rendering", big, diff)
+			}
+		}
+	}
+	// A diagonal through the surface with both ends near MaxFloat64:
+	// x1-x0 and y1-y0 overflow if computed naively.
+	const M = 1.7e308
+	s := NewSurface(100, 100)
+	var p Path
+	p.MoveTo(-M, -M).LineTo(M, M).LineTo(0, 100).Close()
+	s.Fill(&p, RGB(255, 0, 0))
+	if s.Pixel(50, 70).A != 255 || s.Pixel(50, 40).A != 0 {
+		t.Errorf("diagonal strip wrong: (50,70)=%d (50,40)=%d", s.Pixel(50, 70).A, s.Pixel(50, 40).A)
+	}
+}
+
+func mustPanic(t *testing.T, name string, f func()) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Errorf("%s: no panic", name)
+		}
+	}()
+	f()
+}
+
+// TestSurfaceSizeOverflow checks that dimensions whose byte size wraps
+// around int are refused instead of giving a tiny buffer for a huge surface.
+func TestSurfaceSizeOverflow(t *testing.T) {
+	n := 1 << (bits.UintSize/2 - 1) // n*n*4 == 1<<UintSize == 0 (mod 2^UintSize)
+	mustPanic(t, "NewSurface", func() { NewSurface(n, n) })
+	mustPanic(t, "NewSurfaceFrom", func() { NewSurfaceFrom(nil, n, n, n*4) })
+	mustPanic(t, "NewSurfaceFrom stride", func() { NewSurfaceFrom(make([]byte, 16), 1, 3, math.MaxInt/2) })
+	mustPanic(t, "NewSurfaceFrom width", func() { NewSurfaceFrom(make([]byte, 16), math.MaxInt/2, 1, 4) })
+	s := NewSurfaceFrom(make([]byte, 16), 1, 1, 4) // still fine
+	if s.W != 1 || s.H != 1 {
+		t.Error("small surface changed")
+	}
+}
+
+// TestDrawMaskFarOffsets draws masks at offsets whose sum with the mask
+// origin wraps a 32-bit int; that used to index the mask out of range.
+func TestDrawMaskFarOffsets(t *testing.T) {
+	var p Path
+	p.Rect(Rect{-5, -5, 10, 10})
+	m := RasterizeMask(&p, Identity, 0)
+	vals := []int{math.MinInt, math.MinInt32, -1 << 30, -1, 0, 1, 1 << 30, math.MaxInt32 - 3, math.MaxInt32, math.MaxInt}
+	for _, x := range vals {
+		for _, y := range vals {
+			s := NewSurface(16, 16)
+			s.DrawMask(m, x, y, RGB(1, 2, 3))
+		}
+	}
+	s := NewSurface(16, 16)
+	s.DrawMask(m, 8, 8, RGB(1, 2, 3))
+	if s.Pixel(8, 8).A != 255 {
+		t.Error("mask not drawn at its place")
+	}
+}
+
+func TestCirclePolyHugeRadius(t *testing.T) {
+	// tol/r is far below float64 epsilon, so acos(1-tol/r) is 0.
+	for _, r := range []float64{1e17, 1e30, 1e300} {
+		if n := len(circlePoly(Pt(0, 0), r, 0.1, maxCirclePts)); n != maxCirclePts {
+			t.Errorf("r=%g: %d points, want %d", r, n, maxCirclePts)
+		}
+	}
+	if n := len(circlePoly(Pt(0, 0), 1, 0.1, maxCirclePts)); n < 8 || n >= maxCirclePts {
+		t.Errorf("r=1: %d points", n)
 	}
 }

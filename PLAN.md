@@ -2842,6 +2842,94 @@ Scope: the radlib-go packages RadTrace uses (cad/cleanup, cad/drawing, cad/dxf, 
 Also checked: new tests pass on GOARCH=386; vet on the five targets.
 Open: text/textenc does not state concurrency safety for Encoding (safe) or Decoder (one goroutine) (documentation gate). font/outlinetext Options.Debug godoc says nothing about concurrency. The Debug race test is not on this branch (it fails -race until fixed); it is in the bug report.
 
+## Reviewer notes: markdown, gfx, colorspace (2026-12-08 5:55 PM CST, branch au/markdown-gfx)
+
+Audit of the three packages MentorSoft uses (it calls only gfx.Color, Rect,
+Point, Surface, StrokeStyle, Path, RGB, NewSurface and FromImage). radui-go
+(which uses image/gfx as its rasterizer) passes `go test ./...` with
+CGO_ENABLED=0 against this branch through a scratch `replace` in a throwaway
+clone; that go.mod change is not committed anywhere.
+
+**doc/markdown.**
+- Conformance: CommonMark 0.31.2 655/655 (0 skipped); GFM spec 661 passed,
+  0 failed, 11 skipped (the documented task-list and old-emphasis examples);
+  extensions 29/29; regression 26/26.
+- Fixed: `*[a](b)` repeated n times was quadratic (18 s at 80k repeats):
+  closing a link with no delimiters inside walked the whole delimiter stack.
+  Fixed: findNextNonspace rescanned each line's indentation once per open
+  container, so a depth-d indented nested list was cubic (3500 deep: 15 s,
+  now under 1 s). Both have regression cases (TestPathologicalQuadratic).
+- TestPathological flaked under load because of its 1 s bound; the bound is
+  now 10 s, which still separates linear (tens of ms) from quadratic (tens of
+  seconds at these sizes), and nothing was loosened per input.
+- Merged to main as fix/au-markdown-gfx-rb: main already had the nested-list
+  fix (6955185, TestPathologicalIndentedLists) and its own race-aware
+  TestPathological budget (1 s, 10 s under -race), so both are kept as on
+  main and the 10 s bound above is not applied. The emphasis case is
+  TestPathologicalEmphasisBeforeLinks (2 s times raceTimeScale; 66.7 s
+  before the fix, 0.44 s after).
+- Scaling measured at 20k/40k/80k for about 40 shapes (brackets, emphasis,
+  block quotes, lists, backticks, 80k reference definitions and uses, images,
+  tables, autolinks, footnotes, HTML): all linear after the two fixes.
+- HTML renderer: no finding. Attribute values, titles, language class and
+  footnote ids are escaped or percent-encoded; destinations are normalized
+  (so `java&#10;script:` and control characters cannot form a scheme).
+  Default output passes raw HTML and `javascript:` links through, as
+  CommonMark requires, with GFM's tag filter; this is documented in the
+  package comment. With Options.SafeHTML raw HTML is dropped and
+  javascript:, vbscript:, file: and non-image data: URLs become an empty
+  href/src (checked with case, entity, whitespace, reference-definition and
+  autolink variants). Apps showing untrusted text must set SafeHTML.
+
+**image/gfx.**
+- Fixed (medium): the rasterizer clamped each coordinate to +-2^30
+  independently, which changes the slope of any edge with an endpoint beyond
+  that; a wedge with its far vertex at (1e10, 5e9) lost an edge. Edges are
+  now clipped by interpolation (halved differences, finite up to MaxFloat64).
+- Fixed: NewSurface/NewSurfaceFrom accepted sizes whose byte count wraps int
+  (32768x32768 on 386 made a zero-length buffer); they now panic "surface
+  too large". Allocation for large non-wrapping sizes is still the caller's
+  to bound.
+- Fixed: DrawMask panicked for offsets near the int limits (x+m.X wrapped on
+  386, and at MaxInt on 64-bit); the box is now computed in 64 bits.
+- Fixed: strokes with very many round joins or caps (the 2^18 dash limit
+  with a 1000 px round cap took 770 MB) coarsen the circles once they total
+  over 2^23 points (165 MB). circlePoly's int(+Inf) for half-widths over 1e16
+  tolerances gave 8 points on amd64 and 512 on arm64; clamped in float.
+- Checked, no finding: NaN/Inf and huge coordinates (the existing fuzz test
+  plus 40 s FuzzDraw, clean); degenerate curves; negative or zero width (zero
+  means 1, negative draws nothing); zero-total, negative, NaN and tiny dash
+  patterns (solid, no loop); dash counts past 2^18 (solid); coverage
+  accumulation is float32, so there is no integer overflow on 386 (386 test
+  run clean); clip and layer boxes are intersected with the surface before
+  allocation; gradients with no stops, equal offsets, NaN offsets, Inf
+  radii, zero-length axes and unknown spreads.
+
+**image/colorspace.**
+- Checked against CSS Color 4: sRGB transfer thresholds (0.04045 and
+  0.0031308), XYZ and Bradford matrices, D50 white, Lab epsilon and kappa,
+  OKLab reference values for red, green, blue; 8-bit round trips for every
+  grey and a 52^3 grid of colours through all spaces and String/Parse;
+  rounding at 0 and 255 (half rounds up); NaN channels give 0 in NRGBA.
+- Fixed: normHue returned exactly 360 for tiny negative angles (HSV, HSL,
+  HWB hue of RGB{1, 0, 1e-17}) and -0 for -360.
+- Fixed: OKLab used Ottosson's rounded matrix, putting white 1e-7 out of
+  gamut, so oklab(1 0 0) printed as oklch(1 0 344.0546). Now the CSS Color 4
+  matrices; InGamut allows 1e-9. OKLab/OKLCH values move by about 1e-8.
+- Fixed: Parse("oklch(0.5 1e300 20)") and similar returned NaN channels, and
+  String printed unparseable `oklch(NaN NaN 0)`. a, b and chroma are bounded
+  at 1e6 and String falls back to Hex for non-finite colours.
+
+**Open items.**
+- Memory for legitimately huge surfaces (NewSurface(100000, 100000)) is not
+  capped; Go cannot recover from the out-of-memory.
+- The dash limit counts dashes, not their cost; a wide round-cap stroke at
+  the limit still takes about 165 MB and 0.4 s.
+- gfx Stroke culls nothing outside the clip: long dashed paths mostly off
+  surface are still tessellated.
+- Colorspace hues of achromatic colours (OKLCH of grey) are numerical noise
+  rather than "powerless"; unchanged.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

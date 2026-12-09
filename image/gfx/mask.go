@@ -72,8 +72,25 @@ func (s *Surface) DrawMask(m *Mask, x, y int, paint Paint) {
 	if m == nil || m.W == 0 {
 		return
 	}
-	box := image.Rect(x+m.X, y+m.Y, x+m.X+m.W, y+m.Y+m.H)
+	box, ok := maskBox(m, x, y)
+	if !ok {
+		return
+	}
 	s.compose(box, func() { s.drawMask(m, x, y, paint) })
+}
+
+// maskBox returns the device pixels m covers when drawn at (x, y). The sum
+// is made in 64 bits: x+m.X wraps for offsets near the int limits on
+// 32-bit platforms (and the wrapped box indexed the mask out of range). It
+// reports false when the mask lies too far out to touch any surface.
+func maskBox(m *Mask, x, y int) (image.Rectangle, bool) {
+	const lim = 1 << 30
+	x0, y0 := int64(x)+int64(m.X), int64(y)+int64(m.Y)
+	x1, y1 := min(x0+int64(m.W), lim), min(y0+int64(m.H), lim)
+	if x0 < -lim || y0 < -lim || x0 >= lim || y0 >= lim || x1 <= x0 || y1 <= y0 {
+		return image.Rectangle{}, false
+	}
+	return image.Rect(int(x0), int(y0), int(x1), int(y1)), true
 }
 
 func (s *Surface) drawMask(m *Mask, x, y int, paint Paint) {
@@ -81,11 +98,15 @@ func (s *Surface) drawMask(m *Mask, x, y int, paint Paint) {
 	if pt == nil {
 		return
 	}
-	dst := image.Rect(x+m.X, y+m.Y, x+m.X+m.W, y+m.Y+m.H).Intersect(s.st.clip)
+	box, ok := maskBox(m, x, y)
+	if !ok {
+		return
+	}
+	dst := box.Intersect(s.st.clip)
 	if dst.Empty() {
 		return
 	}
-	ox, oy := x+m.X, y+m.Y
+	ox, oy := box.Min.X, box.Min.Y
 	for py := dst.Min.Y; py < dst.Max.Y; py++ {
 		row := m.Pix[(py-oy)*m.Stride:]
 		cov := row[dst.Min.X-ox : dst.Max.X-ox]

@@ -64,9 +64,12 @@ func (c RGB) NRGBA() color.NRGBA {
 // RGBA implements color.Color.
 func (c RGB) RGBA() (r, g, b, a uint32) { return c.NRGBA().RGBA() }
 
-// InGamut reports whether every channel is in [0, 1].
+// InGamut reports whether every channel is in [0, 1], allowing 1e-9 for
+// rounding error in conversions (white converted from another space can
+// land at 1.0000000000000011).
 func (c RGB) InGamut() bool {
-	in := func(v float64) bool { return v >= 0 && v <= 1 }
+	const eps = 1e-9
+	in := func(v float64) bool { return v >= -eps && v <= 1+eps }
 	return in(c.R) && in(c.G) && in(c.B)
 }
 
@@ -88,6 +91,10 @@ func normHue(h float64) float64 {
 	h = math.Mod(h, 360)
 	if h < 0 {
 		h += 360
+	}
+	if h >= 360 || h == 0 {
+		// -1e-20+360 rounds to 360, and Mod(-360, 360) is -0.
+		return 0
 	}
 	return h
 }
@@ -224,6 +231,16 @@ func (m *mat3) mul(x, y, z float64) (float64, float64, float64) {
 		m[2][0]*x + m[2][1]*y + m[2][2]*z
 }
 
+func (m *mat3) times(n *mat3) mat3 {
+	var r mat3
+	for i := range r {
+		for j := range r[i] {
+			r[i][j] = m[i][0]*n[0][j] + m[i][1]*n[1][j] + m[i][2]*n[2][j]
+		}
+	}
+	return r
+}
+
 func (m *mat3) inverse() mat3 {
 	a := m
 	det := a[0][0]*(a[1][1]*a[2][2]-a[1][2]*a[2][1]) -
@@ -242,19 +259,23 @@ func (m *mat3) inverse() mat3 {
 	return r
 }
 
-// Björn Ottosson's matrices (as in CSS Color 4): linear sRGB to LMS, and
-// cube-rooted LMS to OKLab. The inverses are computed, so conversions
-// round-trip to float64 precision.
+// The OKLab matrices as CSS Color 4 gives them: XYZ (D65) to LMS, and
+// cube-rooted LMS to OKLab. They are the high-precision versions that
+// map the D65 white of sRGB to L = 1, a = b = 0 to within rounding;
+// Ottosson's original sRGB-to-LMS matrix, rounded to ten digits, leaves
+// white about 1e-7 out of gamut and oklab(1 0 0) off #ffffff. The sRGB
+// to LMS matrix and the inverses are computed.
 var (
-	okM1 = mat3{
-		{0.4122214708, 0.5363325363, 0.0514459929},
-		{0.2119034982, 0.6806995451, 0.1073969566},
-		{0.0883024619, 0.2817188376, 0.6299787005},
+	xyzToLMS = mat3{
+		{0.8190224379967030, 0.3619062600528904, -0.1288737815209879},
+		{0.0329836539323885, 0.9292868615863434, 0.0361446663506424},
+		{0.0481771893596242, 0.2642395317527308, 0.6335478284694309},
 	}
+	okM1 = xyzToLMS.times(&srgbToXYZ)
 	okM2 = mat3{
-		{0.2104542553, 0.7936177850, -0.0040720468},
-		{1.9779984951, -2.4285922050, 0.4505937099},
-		{0.0259040371, 0.7827717662, -0.8086757660},
+		{0.2104542683093140, 0.7936177747023054, -0.0040720430116193},
+		{1.9779985324311684, -2.4285922420485799, 0.4505937096174110},
+		{0.0259040424655478, 0.7827717124575296, -0.8086757549230774},
 	}
 	okM1inv = okM1.inverse()
 	okM2inv = okM2.inverse()

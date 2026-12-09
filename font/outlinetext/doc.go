@@ -33,7 +33,9 @@
 // never read as two touching letters. Counters that are not rings of
 // their own (an outline joined to its counters by a zero-width bridge, a
 // glyph split into pieces that share an edge) are also counted, once the
-// edges such input has twice, in opposite directions, cancel. See
+// edges such input has twice, in opposite directions, cancel. A cluster
+// with more than 8,192 edges, or whose edges retrace into more than 64
+// loops, keeps the plain ring count instead, so the count stays cheap. See
 // [Options].ShapeTol, MaxPairSolidity and NoHoleMatch.
 //
 // The character set is ASCII letters, digits and punctuation plus

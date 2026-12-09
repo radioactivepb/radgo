@@ -122,7 +122,9 @@ type seam struct{ a, b drawing.Point }
 // seamHoles counts the counters of rings once edges that coincide exactly
 // and run opposite ways have cancelled, retracing the edges left into
 // rings. Counters it finds below minSeamHole are not counted. It reports
-// false, and counts nothing, when no edges cancel.
+// false, and counts nothing, when no edges cancel, when the rings have
+// more than maxSeamEdges edges, or when the edges left retrace into more
+// than maxShapeRings loops; the caller then keeps the ring count.
 func seamHoles(rings [][]drawing.Point) (int, bool) {
 	n := 0
 	for _, r := range rings {

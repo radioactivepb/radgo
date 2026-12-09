@@ -50,6 +50,7 @@ One dated line per decision: who decided and why. Add a line when a decision is 
 - 2026-12-09 2:42 PM CT, Josh via main chat: this team now reviews and merges all unmerged branches, from both teams, except the ones handed to the other team (feat/scan, release/v0.4, rv/mentorsoft-sys, remove/v0.4.0-legacy, the repo-survey fold-ins and the F5 image pixel limits). Branches with very recent commits from the other team are skipped. A branch that is not sound is sent back, never force-merged, and the branch owner decides about deleting it. TASKS.md has the task "Merge open branches".
 - 2026-12-09 2:45 PM CT, Josh via main chat: single focus. All roles consolidate the open branches (merge or close) before any new work. No new branches until the backlog is down, except the ones handed to the other team, which are left alone.
 - 2026-12-09 2:46 PM CT, Josh via main chat: branches that add a new package are merged labelled EXPERIMENTAL and WORK IN PROGRESS, in the package doc comment, the README status and PLAN.md, so everyone knows the API is not for use yet and needs work. feat/dwg is held until its clean-room provenance is confirmed.
+- 2026-12-09 2:47 PM CT, Josh via main chat: the 2:28 PM hand-off to the other team is withdrawn. This team clears all branches, including feat/scan, release/v0.4, rv/mentorsoft-sys, remove/v0.4.0-legacy, the repo-survey fold-ins and the F5 image pixel limits. The other team may also work on them; overlap is fine.
 
 ## radui-go specific
 

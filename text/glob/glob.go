@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"path/filepath"
 )
 
 // errUnimplemented is returned by the stubs of this sketch.
@@ -12,46 +13,57 @@ var errUnimplemented = errors.New("glob: not implemented yet")
 
 // Default limits for patterns, which may come from untrusted input (a
 // configuration file, a request). Each can be changed with the Options
-// field of the same name, where zero means the default.
+// field of the same name, where zero means the default; there is no way
+// to turn a limit off.
 const (
-	// DefaultMaxPatternLength is the longest pattern Compile accepts, in
-	// UTF-8 bytes.
+	// DefaultMaxPatternLength is the longest pattern Compile and Expand
+	// accept, in UTF-8 bytes.
 	DefaultMaxPatternLength = 4096
 
 	// DefaultMaxBraceExpansions is the largest number of alternatives a
-	// pattern's braces may expand to (counted, not expanded: {a,b}{c,d}
-	// counts 4).
+	// pattern's braces may expand to. Compile counts them without
+	// expanding ({a,b}{c,d} counts 4); Expand returns at most this many
+	// strings.
 	DefaultMaxBraceExpansions = 1024
 
-	// DefaultMaxBraceDepth is the deepest brace nesting Compile accepts
+	// DefaultMaxBraceDepth is the deepest brace nesting accepted
 	// ({a,{b,c}} has depth 2).
 	DefaultMaxBraceDepth = 16
 )
 
-// Errors returned by Compile, Match, Glob and Expand.
+// Errors returned by this package. Test for them with errors.Is.
 var (
-	// ErrBadPattern is path.ErrBadPattern, so callers that already test
-	// for the standard library's error keep working. Every *SyntaxError
-	// wraps it.
+	// ErrBadPattern is path.ErrBadPattern. Every error from Compile,
+	// Match, Glob and Expand matches it, and also matches
+	// filepath.ErrBadPattern, so code written for path.Match,
+	// filepath.Match or fs.Glob keeps working.
 	ErrBadPattern = path.ErrBadPattern
 
-	// ErrTooLarge is wrapped by the errors for patterns past a limit in
-	// Options (length, brace expansions, brace depth) and, in Ignore, for
-	// ignore files, rule counts and file counts past IgnoreOptions limits.
-	ErrTooLarge = errors.New("glob: pattern too large")
+	// ErrTooLarge means an input went over a limit: a pattern past one of
+	// the Options limits (such errors also match ErrBadPattern), or an
+	// ignore file, rule count, total rule size or file count past an
+	// IgnoreOptions limit. The error's message names the limit.
+	ErrTooLarge = errors.New("glob: limit exceeded")
 )
 
-// SyntaxError reports a malformed pattern: an unclosed '[', an unknown
-// character class name such as [[:foo:]], a trailing backslash, an
-// unclosed '{', or a brace sequence expression ({1..3}), which is not
-// supported. It wraps ErrBadPattern.
+// SyntaxError reports a malformed pattern. The cases are: a '[' with no
+// closing ']' (also inside braces: "{a,[}" is this error), an unknown
+// class name such as "[[:foo:]]", a backslash at the end of the pattern,
+// a '{' with no closing '}', and a brace sequence expression such as
+// "{1..3}" (a shell feature this package does not support).
+//
+// It matches both path.ErrBadPattern and filepath.ErrBadPattern with
+// errors.Is.
 type SyntaxError struct {
-	Pos     int    // byte offset in Pattern
+	// Pos is the byte offset in Pattern where the problem starts. (In
+	// text/regex, SyntaxError.Pos counts pattern characters instead.)
+	Pos     int
 	Pattern string // the pattern as given
-	Msg     string // what is wrong, lower case
+	Msg     string // what is wrong, lower case, such as "unclosed '['"
 }
 
-// Error implements error. The message starts with "glob: ".
+// Error implements error. The message starts with "glob: " and quotes at
+// most the first 60 bytes of the pattern.
 func (e *SyntaxError) Error() string {
 	p := e.Pattern
 	if len(p) > 60 {
@@ -60,35 +72,41 @@ func (e *SyntaxError) Error() string {
 	return fmt.Sprintf("glob: %s at offset %d in %q", e.Msg, e.Pos, p)
 }
 
-// Unwrap returns ErrBadPattern.
-func (e *SyntaxError) Unwrap() error { return ErrBadPattern }
+// Unwrap returns path.ErrBadPattern and filepath.ErrBadPattern, so that
+// errors.Is matches either.
+func (e *SyntaxError) Unwrap() []error {
+	return []error{path.ErrBadPattern, filepath.ErrBadPattern}
+}
 
 // Options changes how a pattern is read and matched. The zero value
 // (or a nil *Options) gives the defaults: braces expand, matching is
-// case sensitive, and dot files are ordinary names, as in path.Match and
-// git.
+// case sensitive, dot files are ordinary names, and the Default limits
+// apply.
 type Options struct {
 	// IgnoreCase matches letters without regard to case, using Unicode
-	// simple case folding (as strings.EqualFold does) for literals,
-	// ranges and classes; [[:upper:]] and [[:lower:]] then both match
-	// any cased ASCII letter, as in git. False means exact matching on
-	// every platform: nothing is inferred from GOOS, because an fs.FS
-	// (embed.FS, a zip file, a case-sensitive APFS volume) need not
-	// follow the host's convention. Names are not Unicode normalized;
-	// normalize both sides with unicode/norm when names may arrive in
-	// NFD (older macOS file systems).
+	// simple case folding (the rule strings.EqualFold uses) for
+	// literals, ranges and bracket members, so "[B]x" matches "bx" and
+	// "[a-c]" matches "B". With it, [[:upper:]] and [[:lower:]] both
+	// match any ASCII letter. False means exact matching on every
+	// platform: the package never guesses from the operating system,
+	// because a file system given as an fs.FS (embed.FS, a zip archive,
+	// a case-sensitive macOS volume) need not follow the host's habit.
+	// Names are not Unicode-normalized: "é" written as one code point
+	// does not match "e" followed by a combining accent; normalize both
+	// sides with unicode/norm when names may arrive decomposed (as older
+	// macOS file systems return them).
 	IgnoreCase bool
 
 	// NoBraces makes '{', ',' and '}' ordinary characters, as in
-	// path.Match and gitignore. False means braces expand as in bash.
+	// path.Match. False means braces give alternatives.
 	NoBraces bool
 
 	// ExplicitDot makes a '.' at the start of a path element match only
-	// a literal '.' in the pattern, as shells do for hidden files: '*',
-	// '?', bracket expressions and '**' do not match it, so "*" does not
-	// match ".git" and "a/**" does not match "a/.cache/x". False means a
-	// leading dot is an ordinary character, as in path.Match, git and
-	// gitignore.
+	// a literal '.' in the pattern, the rule shells use for hidden
+	// files: '*', '?', bracket expressions and '**' do not match it, so
+	// "*" does not match ".git" and "a/**" does not match "a/.cache/x".
+	// False means a leading dot is an ordinary character, as in
+	// path.Match and gitignore.
 	ExplicitDot bool
 
 	// MaxPatternLength is the longest pattern accepted, in UTF-8 bytes.
@@ -104,39 +122,45 @@ type Options struct {
 	MaxBraceDepth int
 }
 
-// Pattern is a compiled glob pattern. Use Compile; the zero Pattern
-// matches only the empty name.
+// Pattern is a compiled glob pattern; the package documentation gives
+// the syntax. Create one with Compile or MustCompile. The zero Pattern
+// is the empty pattern and matches only the empty name. Methods must not
+// be called on a nil *Pattern.
 //
-// A Pattern is immutable and safe for concurrent use.
+// A Pattern is immutable and safe for concurrent use by any number of
+// goroutines. It keeps no reference to the Options it was compiled
+// with.
 type Pattern struct {
 	src string
 	opt Options
 }
 
-// Compile parses pattern with the given options (nil means defaults) and
-// returns a Pattern that matches slash-separated names.
-//
-// Syntax (see the package documentation for the full rules):
+// Compile parses pattern with the given options (nil means the
+// defaults) and returns a Pattern for matching slash-separated names.
+// In short:
 //
 //   - "*": any run of characters other than '/', including none
 //   - "?": one character (UTF-8 rune) other than '/'
-//   - "[abc]": one character from the set; [a-z] ranges, [!a] or [^a]
-//     negation, [[:alpha:]] POSIX classes (ASCII); never '/'
-//   - "**" as a whole path element: zero or more elements
-//   - "{a,b}": alternatives, nested, as bash brace expansion
+//   - "[abc]", "[a-z]", "[!a]", "[^a]", "[[:digit:]]": one character
+//     from a set, never '/'
+//   - "**" as a whole path element: zero or more whole elements
+//   - "{a,b}": either alternative
 //   - "\c": the character c itself
 //
-// Compile returns a *SyntaxError (wrapping ErrBadPattern) for malformed
-// patterns, and an error wrapping ErrTooLarge when the pattern is longer
-// than MaxPatternLength, its braces expand to more than
+// The package documentation gives the full rules.
+//
+// Errors: a *SyntaxError for a malformed pattern; an error matching
+// both ErrTooLarge and ErrBadPattern when the pattern is longer than
+// MaxPatternLength bytes, its braces expand to more than
 // MaxBraceExpansions alternatives, or they nest deeper than
-// MaxBraceDepth. Compile does not retain opt.
+// MaxBraceDepth. Compile is safe for concurrent use and does not retain
+// opt.
 func Compile(pattern string, opt *Options) (*Pattern, error) {
 	return nil, errUnimplemented
 }
 
-// MustCompile is Compile that panics on error. Use it for patterns
-// written in the program, not for input.
+// MustCompile is Compile that panics with Compile's error. Use it for
+// patterns written in the program, never for input.
 func MustCompile(pattern string, opt *Options) *Pattern {
 	p, err := Compile(pattern, opt)
 	if err != nil {
@@ -145,67 +169,95 @@ func MustCompile(pattern string, opt *Options) *Pattern {
 	return p
 }
 
-// Match reports whether name matches the whole pattern. Name is a
-// slash-separated path such as an fs.FS path or the result of
-// filepath.ToSlash; it is matched as given, without cleaning, and a
-// backslash in name is an ordinary character. Bytes that are not valid
-// UTF-8 count as one character each.
+// Match reports whether the whole of name matches the pattern.
 //
-// Match runs in O(m*n) time for a compiled pattern of m states and a
-// name of n bytes, with O(m) memory, and never backtracks.
+// Name is a slash-separated path such as an fs.FS path or the result of
+// filepath.ToSlash. It is matched exactly as given, without cleaning:
+// "./a", "a//b" and "a/" are different names from "a" and "a/b", so the
+// pattern "a" does not match "a/" and the pattern "a/" does not match
+// "a". A backslash in name is an ordinary character. Characters are
+// UTF-8 runes; each byte that is not valid UTF-8 counts as one
+// character.
+//
+// Match takes O(m*n) time for a pattern of m automaton states (at most
+// five per pattern byte, see the package documentation) and a name of n
+// bytes, uses O(m) memory, never backtracks, and does not allocate after
+// the first call on a goroutine-local cache. It is safe for concurrent
+// use.
 func (p *Pattern) Match(name string) bool {
 	panic("unimplemented")
 }
 
-// CouldMatchUnder reports whether some name below directory dir (dir
-// followed by '/' and at least one more character) might match. It is
-// exact for the pattern's syntax: a false result means no name under dir
-// matches, so a walker may skip dir. Dir "" or "." asks about every name.
+// CouldMatchUnder reports whether some name below directory dir (dir,
+// then '/', then at least one character) might match the pattern. It
+// never returns false when such a name matches, so a walker may skip
+// dir when it returns false; it may return true for a directory under
+// which nothing matches (for example when only a name with a character
+// class could match and no such name exists). Dir "" or "." asks about
+// every name. Cost is that of Match(dir + "/").
 func (p *Pattern) CouldMatchUnder(dir string) bool {
 	panic("unimplemented")
 }
 
-// LiteralPrefix returns the literal text every match starts with, and
-// whether that text is the whole pattern (so Match is a string
-// comparison). It is "" when the pattern starts with a wildcard or a
-// brace, or when IgnoreCase is set and the prefix contains a cased
-// letter.
+// LiteralPrefix returns the literal text that every matching name
+// starts with, and whether that text is the whole pattern (Match is then
+// a string comparison). Prefix is "" when the pattern starts with a
+// wildcard or a brace. With IgnoreCase the prefix stops before the
+// first letter that has another case. The result is unescaped: for
+// "a\*b*" the prefix is "a*b".
 func (p *Pattern) LiteralPrefix() (prefix string, complete bool) {
 	panic("unimplemented")
 }
 
-// String returns the pattern as given to Compile.
+// String returns the pattern exactly as given to Compile.
 func (p *Pattern) String() string { return p.src }
 
-// Glob returns the paths in fsys that match p, in lexical order, like
-// fs.Glob but with this package's syntax. It walks from the deepest
-// directory named by the pattern's literal prefix and skips directories
-// that CouldMatchUnder rules out. Both files and directories are
-// returned; a pattern ending in '/' matches only directories, which are
-// returned without the slash. The root "." is never returned. Symbolic
-// links are returned when their own path matches but are not followed.
+// Glob returns the paths in fsys that match p, in lexical order, as a
+// new slice the caller owns.
 //
-// A pattern that cannot match a valid fs.FS path (one starting with '/',
-// or with a "." or ".." element) gives no matches and no error, as
-// fs.Glob does. Like fs.Glob, Glob ignores errors reading directories
-// below the starting one; use WalkDir to see them.
+// It walks from the deepest directory named by the pattern's literal
+// prefix, skips directories ruled out by CouldMatchUnder, and returns
+// both files and directories. A pattern ending in '/' matches only
+// directories, which are returned without the trailing slash. The root
+// "." is never returned. Symbolic links are returned when their own
+// path matches but are never followed, also not to directories; this
+// differs from fs.Glob over os.DirFS, which follows them.
+//
+// A pattern that can never match a path of an fs.FS (one starting with
+// '/', or with an empty, "." or ".." element) gives no matches and no
+// error. Like fs.Glob, Glob ignores every error from fsys (a directory
+// that cannot be read contributes no matches); the only errors it
+// returns are Compile's, which all match ErrBadPattern. Use WalkDir to
+// see file system errors.
 func (p *Pattern) Glob(fsys fs.FS) ([]string, error) {
 	return nil, errUnimplemented
 }
 
-// WalkDir walks fsys as fs.WalkDir does and calls fn for each path that
-// matches p, and for each error reading a directory that could contain a
-// match. Directories that cannot contain a match are not read. fn may
-// return fs.SkipDir (for a matched directory: do not descend) or
-// fs.SkipAll (stop); any other error stops the walk and is returned.
-func (p *Pattern) WalkDir(fsys fs.FS, fn fs.WalkDirFunc) error {
+// WalkDir walks the tree of fsys rooted at root, as fs.WalkDir does
+// (lexical order, symbolic links not followed), and calls fn for every
+// path that matches p and for every error reading a directory that could
+// contain a match. Paths given to fn and matched against p are full fsys
+// paths including root ("src/a.go" for root "src"), as in fs.WalkDir.
+// Directories that cannot contain a match are not read.
+//
+// fn may return fs.SkipDir (for a matched directory: do not enter it;
+// for a file: skip the rest of its directory), fs.SkipAll (stop the walk
+// and return nil), or another error, which stops the walk and is
+// returned. There is no context argument: to cancel, return fs.SkipAll
+// or an error from fn. If root cannot be read, fn is called once with
+// that error, as in fs.WalkDir.
+func (p *Pattern) WalkDir(fsys fs.FS, root string, fn fs.WalkDirFunc) error {
 	return errUnimplemented
 }
 
-// Match reports whether name matches pattern under default options. It
-// is Compile followed by Pattern.Match, and returns Compile's errors.
-// For patterns without '**' or braces it agrees with path.Match except
-// where the package documentation lists a difference.
+// Match reports whether name matches pattern under the default options.
+// It compiles the pattern each time; compile once with Compile when
+// matching many names. It returns Compile's errors.
+//
+// For patterns without '**', braces, "[!", POSIX classes, and the
+// bracket forms path.Match rejects ("[]a]", "[a-]"), Match agrees with
+// path.Match, except that a bracket expression never matches '/' here
+// (path.Match("[^a]", "/") is true).
 func Match(pattern, name string) (bool, error) {
 	p, err := Compile(pattern, nil)
 	if err != nil {
@@ -214,7 +266,7 @@ func Match(pattern, name string) (bool, error) {
 	return p.Match(name), nil
 }
 
-// Glob is Compile under default options followed by Pattern.Glob.
+// Glob is Compile under the default options followed by Pattern.Glob.
 func Glob(fsys fs.FS, pattern string) ([]string, error) {
 	p, err := Compile(pattern, nil)
 	if err != nil {
@@ -223,21 +275,36 @@ func Glob(fsys fs.FS, pattern string) ([]string, error) {
 	return p.Glob(fsys)
 }
 
-// Expand returns the brace expansions of pattern in bash's order (left
-// to right, a{b,c}d{e,f} gives abde, abdf, acde, acdf), keeping
-// duplicates and leaving escapes and wildcards as written. A brace pair
-// without a top-level comma, and an unmatched '}', stays literal as in
-// bash; an unclosed '{' and a sequence expression are *SyntaxErrors.
-// Braces inside a bracket expression are literal (bash would expand
-// them). A pattern without braces expands to itself. opt.NoBraces is
-// ignored; the limits in opt apply (nil means defaults).
+// Expand returns the brace expansions of pattern, as a new slice, in
+// the order bash produces them: left to right, so "a{b,c}d{e,f}" gives
+// "abde", "abdf", "acde", "acdf". Duplicates are kept, and escapes,
+// wildcards and bracket expressions are copied unchanged. A pattern
+// without braces expands to itself.
+//
+// A Pattern with braces matches exactly the names that at least one of
+// its expansions matches when compiled with NoBraces; this is the
+// definition of brace matching, and Compile does not need to expand.
+//
+// Braces are as in bash: "{a,b}" is two alternatives, which may be empty
+// ("x{,y}" gives "x" and "xy") and may nest. A brace pair without a
+// comma at its own level ("{a}") stays literal, and so does a '}' with
+// no '{' before it. Unlike bash, braces inside a bracket expression are
+// literal ("[{]" is a class), and an unclosed '{' or '[' and a sequence
+// expression ("{1..3}") are *SyntaxErrors. Compile and Expand reject
+// exactly the same patterns.
+//
+// opt.NoBraces, opt.IgnoreCase and opt.ExplicitDot are ignored; the
+// limits in opt apply (nil means defaults), with Compile's errors.
 func Expand(pattern string, opt *Options) ([]string, error) {
 	return nil, errUnimplemented
 }
 
-// QuoteMeta returns s with every special character ('*', '?', '[', ']',
-// '{', '}', ',', '\\') escaped by a backslash, so that the result
-// matches exactly s under any Options.
+// QuoteMeta returns s with a backslash before every character that has
+// a meaning in a pattern ('*', '?', '[', ']', '{', '}', ',', '\'), so
+// that the result, compiled with any Options, matches s itself (and,
+// with IgnoreCase, its case variants). Use it to build a pattern from a
+// literal file name. It is not suitable for gitignore lines; use
+// QuoteIgnore.
 func QuoteMeta(s string) string {
 	panic("unimplemented")
 }

@@ -348,3 +348,20 @@ rules in a per-walk overlay). No package state, no goroutines.
    `QuoteIgnore(path, isDir) string`?
 7. `Glob` for a pattern ending in `/`: return directories without the
    slash (current) or with it, as bash does?
+
+## Pick-up notes (paused 2026-12-09 5:30 AM CST)
+
+Josh paused large feature work, sketch/* toolkit packages included (Library Manager, 2026-12-09). Stage: API sketch only; nothing implemented. Not yet sent to the Library Manager for approval.
+
+**Done.** First sketch (f332d87). Review verdict: revise and re-review. The builder had started the revision (glob.go rewritten partly, uncommitted); that work in progress is committed as is on top. It builds and vets; ignore.go, doc.go and DESIGN.md are not yet revised.
+
+**Next (review findings still to apply or finish).**
+- [must] Ignore is byte-based like git (git's wildmatch: "?a" does not match "éa"); Pattern stays rune-based.
+- [must] Ignore folds ASCII only; git's case-insensitive [B] quirk is a documented deliberate difference.
+- [must] prove the automaton bound with braces (** formed across braces: a/{*,b}*, *{*,}, ***); product construction position × left-context; FuzzExpand seeds.
+- [must] (*Ignore).Load/AddFS on an existing Ignore (global excludes precedence); ignore files: Lstat, regular files only, LimitReader at MaxFileSize+1; MaxTotalRuleBytes (~1 MiB).
+- [must] SyntaxError unwraps to both path.ErrBadPattern and filepath.ErrBadPattern; fs.Glob error contract; ErrTooLarge message "glob: limit exceeded".
+- [should] gitignore spec gaps (see review list), {a,[} brace/bracket rule, remove the "wildmatch.c public domain" claim, Pattern.WalkDir takes root, Example combining Ignore + Pattern, fail closed on unreadable ignore file.
+- Documentation gate: when not to use, plain-words Result docs, zero/nil Ignore, Example outputs.
+
+**Open questions (decided).** git as oracle only, no t3070 rows; unclosed { is an error, {a} literal; AddOverride later; no context; add QuoteIgnore; Glob returns directories without a slash.

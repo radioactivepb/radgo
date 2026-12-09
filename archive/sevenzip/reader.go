@@ -87,8 +87,8 @@ type Reader struct {
 
 // Default limits, used when a ReaderOptions field is zero.
 const (
-	// DefaultMaxFiles is the default ReaderOptions.MaxFiles: 1,048,576.
-	DefaultMaxFiles = 1 << 20
+	// DefaultMaxFiles is the default ReaderOptions.MaxFiles: 262,144.
+	DefaultMaxFiles = 1 << 18
 	// DefaultMaxHeaderSize is the default ReaderOptions.MaxHeaderSize:
 	// 64 MiB. 7-Zip's header for a million files is tens of MiB.
 	DefaultMaxHeaderSize = 64 << 20
@@ -102,17 +102,26 @@ const (
 //
 // The limits bound the memory NewReader spends on the header before any
 // entry is read: an archive of a few kilobytes can otherwise declare
-// millions of entries or a header that unpacks to a gigabyte. Each entry
-// costs a few hundred bytes of memory.
+// millions of entries or a header that unpacks to a gigabyte. A file
+// entry takes about 270 bytes in a solid archive and up to about 1 KB in
+// a non-solid one (its own folder, coders and streams). The reader
+// allows at most 1 KiB of header structures per MaxFiles, shared by all
+// kinds of entry and names included, so the header's memory stays under
+// MaxFiles x 1 KiB plus the header itself (at most MaxHeaderSize). The
+// worst cases measured on linux/amd64 peak at 350 MiB with the defaults
+// and 190 MiB with MaxFiles 65,536 (the archive/extract default), from
+// archives of a few kilobytes.
 type ReaderOptions struct {
 	// Password decrypts an encrypted header and encrypted files. Empty
 	// means none.
 	Password string
-	// MaxFiles is the most entries the header may declare, counted
-	// separately for files (directories and anti-items included),
-	// folders, pack streams and substreams. An archive over it fails
-	// with an error wrapping ErrTooLarge. Zero means DefaultMaxFiles; a
-	// negative value means no limit beyond what the header's size allows.
+	// MaxFiles is the most entries of each kind the header may declare:
+	// files (directories and anti-items included), folders, pack streams
+	// or substreams. It also sets the shared memory budget for all of
+	// them together (1 KiB per MaxFiles, see above). An archive over
+	// either fails with an error wrapping ErrTooManyEntries and
+	// ErrTooLarge. Zero means DefaultMaxFiles; a negative value means no
+	// limit beyond what the header's size allows.
 	MaxFiles int
 	// MaxHeaderSize is the largest header, in bytes after unpacking and
 	// decryption, the reader accepts; a larger one fails with an error
@@ -120,6 +129,20 @@ type ReaderOptions struct {
 	// DefaultMaxHeaderSize; a negative value means the format's limit,
 	// 1 GiB.
 	MaxHeaderSize int64
+}
+
+// bytesPerEntry is the header memory budget per entry MaxFiles allows:
+// what a real non-solid, encrypted archive's header structures take per
+// file (its own folder, coder, streams and sizes), with room to spare.
+// Solid archives take less.
+const bytesPerEntry = 1024
+
+// headerBudget returns the bytes of header structures a NewReader call
+// may allocate for maxFiles: one budget shared by files, folders,
+// coders, pack streams and substreams, so that a header cannot spend
+// MaxFiles on each kind in turn.
+func headerBudget(maxFiles int) int64 {
+	return max(int64(maxFiles)*bytesPerEntry, 64<<10)
 }
 
 // limits returns the resolved MaxFiles and MaxHeaderSize.
@@ -196,6 +219,12 @@ func NewReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*Reader, 
 	if opt != nil {
 		password = opt.Password
 	}
+	b := headerBudget(maxFiles)
+	return newReader(ra, size, password, &limits{max: maxFiles, budget: b, total: b, header: maxHeader})
+}
+
+func newReader(ra io.ReaderAt, size int64, password string, lim *limits) (*Reader, error) {
+	maxHeader := lim.header
 	var sh [32]byte
 	if _, err := ra.ReadAt(sh[:], 0); err != nil {
 		return nil, ErrFormat
@@ -227,7 +256,7 @@ func NewReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*Reader, 
 		return nil, err
 	}
 	for depth := 0; ; depth++ {
-		p := &buf{b: hdr, max: maxFiles}
+		p := &buf{b: hdr, lim: lim}
 		id := p.byte()
 		if id == idHeader {
 			if err := r.parseHeader(p, size); err != nil {
@@ -303,10 +332,17 @@ func (r *Reader) setStreams(s *streams, size int64) error {
 func (r *Reader) parseHeader(p *buf, size int64) error {
 	s := &streams{}
 	var files []fileInfo
+	var seen [idDummy + 1]bool // sections already read: each may appear once
 	for {
 		id := p.byte()
 		if p.err != nil {
 			return p.err
+		}
+		if int(id) < len(seen) {
+			if seen[id] {
+				return ErrFormat
+			}
+			seen[id] = true
 		}
 		switch id {
 		case idEnd:

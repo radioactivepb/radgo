@@ -132,3 +132,37 @@ func TestSevenZipHeaderFileLimit(t *testing.T) {
 		t.Errorf("MaxFiles 1000: err %v", err)
 	}
 }
+
+// TestSevenZipHeaderBudget is the security audit's extract shape: a 7z
+// header of folders with 32 coders each, within MaxFiles per kind but
+// over the memory MaxFiles allows in total. It fails with ErrTooMany.
+func TestSevenZipHeaderBudget(t *testing.T) {
+	const folders, coders = 1024, 32
+	hdr := []byte{0x01, 0x04, 0x06, 0x00, 0xF0, 0, 4, 0, 0, 0x09} // Header, MainStreamsInfo, PackInfo, 1,024 streams, Size
+	hdr = append(hdr, make([]byte, folders)...)
+	hdr = append(hdr, 0x00, 0x07, 0x0B, 0xF0, 0, 4, 0, 0, 0x00) // End, UnpackInfo, Folder, 1,024 folders, not external
+	one := []byte{coders}
+	one = append(one, make([]byte, coders)...)
+	for b := 0; b < coders-1; b++ {
+		one = append(one, byte(b+1), byte(b))
+	}
+	for range folders {
+		hdr = append(hdr, one...)
+	}
+	hdr = append(hdr, 0x0C)
+	hdr = append(hdr, make([]byte, folders*coders)...)
+	hdr = append(hdr, 0x00, 0x00, 0x00)
+	sh := make([]byte, 32)
+	copy(sh, []byte{'7', 'z', 0xBC, 0xAF, 0x27, 0x1C, 0, 4})
+	binary.LittleEndian.PutUint64(sh[20:], uint64(len(hdr)))
+	binary.LittleEndian.PutUint32(sh[28:], crc32.ChecksumIEEE(hdr))
+	binary.LittleEndian.PutUint32(sh[8:], crc32.ChecksumIEEE(sh[12:32]))
+	src := filepath.Join(t.TempDir(), "coders.7z")
+	if err := os.WriteFile(src, append(sh, hdr...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := File(t.TempDir(), src, &Options{MaxFiles: folders})
+	if !errors.Is(err, ErrTooMany) || !errors.Is(err, sevenzip.ErrTooManyEntries) {
+		t.Errorf("err %v, want ErrTooMany wrapping sevenzip.ErrTooManyEntries", err)
+	}
+}

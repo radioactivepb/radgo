@@ -173,8 +173,11 @@ func File(dst, src string, opt *Options) error {
 		return extractZip(dst, z, opt)
 	case SevenZip:
 		z, err := sevenzip.NewReaderOptions(f, st.Size(), sevenZipOptions(opt))
-		if errors.Is(err, sevenzip.ErrTooLarge) {
+		if errors.Is(err, sevenzip.ErrTooManyEntries) {
 			return fmt.Errorf("%w: %w", ErrTooMany, err)
+		}
+		if errors.Is(err, sevenzip.ErrTooLarge) {
+			return fmt.Errorf("%w: %w", ErrTooLarge, err)
 		}
 		if err != nil {
 			return err

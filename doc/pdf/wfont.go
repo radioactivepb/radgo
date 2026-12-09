@@ -52,7 +52,10 @@ type Font struct {
 	// The subset renumbers glyphs in order of first use, and a glyph's
 	// code is its number in the subset.
 	order  []sfnt.GlyphID
-	codeOf map[sfnt.GlyphID]uint16
+	codeOf map[sfnt.GlyphID]uint16 // a glyph's first code
+	// Further codes of a glyph drawn with other texts than its first
+	// code's (see code).
+	alias map[glyphText]uint16
 	// Characters the font lacks draw .notdef; each gets its own copy of
 	// it, and so its own code, so that copying the text still works.
 	missing map[string]uint16
@@ -237,7 +240,9 @@ type Glyph struct {
 	// the glyph relative to the pen (y up). All in font units.
 	XAdvance, XOffset, YOffset float64
 	// Text is the text this glyph stands for, for copying and searching;
-	// "" for glyphs after the first in a cluster.
+	// "" for glyphs after the first in a cluster. Each use keeps its own
+	// text: a glyph drawn with different texts in different places gets
+	// a code (a copy of the glyph in the embedded subset) for each.
 	Text string
 }
 
@@ -330,23 +335,40 @@ func (f *Font) code(g Glyph) uint16 {
 		}
 		return code
 	}
+	// A ToUnicode map gives each code one text, so a glyph drawn with
+	// different texts (a letter alone and as the first glyph of a
+	// cluster, say) gets a code, a copy of the glyph, for each text.
 	code, ok := f.codeOf[g.ID]
-	if !ok {
-		if len(f.order) > 0xFFFF || int(g.ID) >= f.sf.NumGlyphs() {
-			return 0
-		}
-		code = uint16(len(f.order))
-		f.order = append(f.order, g.ID)
-		f.codeOf[g.ID] = code
-	}
-	if g.Text != "" {
-		if _, ok := f.text[code]; !ok {
+	if ok {
+		if t, set := f.text[code]; !set || t == g.Text {
 			f.text[code] = g.Text
+			return code
 		}
-	} else if _, ok := f.text[code]; !ok {
-		f.text[code] = ""
+		if c, ok := f.alias[glyphText{g.ID, g.Text}]; ok {
+			return c
+		}
+	}
+	if len(f.order) > 0xFFFF || int(g.ID) >= f.sf.NumGlyphs() {
+		return 0
+	}
+	code = uint16(len(f.order))
+	f.order = append(f.order, g.ID)
+	f.text[code] = g.Text
+	if !ok {
+		f.codeOf[g.ID] = code
+	} else {
+		if f.alias == nil {
+			f.alias = map[glyphText]uint16{}
+		}
+		f.alias[glyphText{g.ID, g.Text}] = code
 	}
 	return code
+}
+
+// glyphText is a glyph drawn with a given text.
+type glyphText struct {
+	id   sfnt.GlyphID
+	text string
 }
 
 // Glyphs draws positioned glyphs of an embedded font with the pen

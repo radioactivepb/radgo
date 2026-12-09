@@ -157,6 +157,19 @@ type StrokeStyle = gfx.StrokeStyle
 // It is an alias of [gfx.Surface].
 type Surface = gfx.Surface
 
+// Constants from [gfx].
+const (
+	ButtCap   = gfx.ButtCap
+	RoundCap  = gfx.RoundCap
+	SquareCap = gfx.SquareCap
+)
+
+// DefaultTolerance is the default maximum distance, in device pixels,
+// between a curve and the line segments that approximate it.
+const (
+	DefaultTolerance = gfx.DefaultTolerance
+)
+
 // MaxBlurSigma caps the standard deviation of blurs and shadows, in
 // device pixels, so a hostile radius cannot demand huge buffers.
 const (
@@ -167,6 +180,37 @@ const (
 // beyond its clip for content that blurs or casts a shadow into it.
 const (
 	MaxFilterReach = gfx.MaxFilterReach
+)
+
+// Constants from [gfx].
+const (
+	MiterJoin = gfx.MiterJoin
+	RoundJoin = gfx.RoundJoin
+	BevelJoin = gfx.BevelJoin
+)
+
+// Constants from [gfx].
+const (
+	// NonZero fills points with a non-zero winding number.
+	NonZero = gfx.NonZero
+	// EvenOdd fills points crossed an odd number of times.
+	EvenOdd = gfx.EvenOdd
+)
+
+// Constants from [gfx].
+const (
+	Pad     = gfx.Pad
+	Repeat  = gfx.Repeat
+	Reflect = gfx.Reflect
+)
+
+// Constants from [gfx].
+const (
+	PathMoveTo  = gfx.PathMoveTo
+	PathLineTo  = gfx.PathLineTo
+	PathQuadTo  = gfx.PathQuadTo
+	PathCubicTo = gfx.PathCubicTo
+	PathClose   = gfx.PathClose
 )
 
 // Constants from [gfx].
@@ -199,55 +243,6 @@ const (
 	Luminosity = gfx.Luminosity
 )
 
-// Constants from [gfx].
-const (
-	Pad     = gfx.Pad
-	Repeat  = gfx.Repeat
-	Reflect = gfx.Reflect
-)
-
-// Constants from [gfx].
-const (
-	// NonZero fills points with a non-zero winding number.
-	NonZero = gfx.NonZero
-	// EvenOdd fills points crossed an odd number of times.
-	EvenOdd = gfx.EvenOdd
-)
-
-// Constants from [gfx].
-const (
-	PathMoveTo  = gfx.PathMoveTo
-	PathLineTo  = gfx.PathLineTo
-	PathQuadTo  = gfx.PathQuadTo
-	PathCubicTo = gfx.PathCubicTo
-	PathClose   = gfx.PathClose
-)
-
-// Constants from [gfx].
-const (
-	MiterJoin = gfx.MiterJoin
-	RoundJoin = gfx.RoundJoin
-	BevelJoin = gfx.BevelJoin
-)
-
-// Constants from [gfx].
-const (
-	ButtCap   = gfx.ButtCap
-	RoundCap  = gfx.RoundCap
-	SquareCap = gfx.SquareCap
-)
-
-// DefaultTolerance is the default maximum distance, in device pixels,
-// between a curve and the line segments that approximate it.
-const (
-	DefaultTolerance = gfx.DefaultTolerance
-)
-
-// Transparent is fully transparent black.
-//
-// It is a copy of [gfx.Transparent].
-var Transparent = gfx.Transparent
-
 // ErrColorSyntax is returned, wrapped, by [ParseColor] and
 // [Color.UnmarshalText] for text that is not a hex colour.
 //
@@ -258,6 +253,11 @@ var ErrColorSyntax = gfx.ErrColorSyntax
 //
 // It is a copy of [gfx.Identity].
 var Identity = gfx.Identity
+
+// Transparent is fully transparent black.
+//
+// It is a copy of [gfx.Transparent].
+var Transparent = gfx.Transparent
 
 // Blur is CSS blur(): a Gaussian blur of standard deviation sigma.
 //

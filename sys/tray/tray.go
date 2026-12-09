@@ -27,6 +27,13 @@
 // macOS, AppKit requires New and the setters to run on the main thread,
 // and callbacks run from Poll, which the program's event loop must call
 // (radui does this); Poll does nothing elsewhere.
+//
+// # Status
+//
+// Experimental: the StatusNotifierItem and dbusmenu backend has been tested
+// against a fake StatusNotifierWatcher and host on a private bus, not
+// against a real panel. The macOS backend compiles but has never run on a
+// Mac.
 package tray
 
 import (

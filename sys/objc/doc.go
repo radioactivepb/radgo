@@ -41,4 +41,24 @@
 // convention while enough floating-point registers are left (eight in
 // all); a struct that would straddle the last register and the stack is
 // not supported (C passes it whole on the stack).
+//
+// # Panics
+//
+// AddArgs panics on an argument of an unsupported type (the supported
+// ones are ID, SEL, uintptr, int, int32, uint32, int64, uint64, bool,
+// float64, unsafe.Pointer, Point, Size and Rect); it makes no call and
+// does not need Load. Send and its typed variants panic on an unsupported
+// argument and on a failed call. CallFunc panics on an unsupported
+// argument too, although it returns an error for a missing symbol or a
+// failed call. Class, Func, Global, New, String, PoolPush and PoolPop,
+// and the calls built on them, panic if they run before Load has
+// succeeded; so does Send. Sel panics on a name containing NUL. Call Load
+// first and check its error.
+//
+// # Status
+//
+// Experimental: a binding for the packages built on it. It has not yet
+// been run on a real Mac: objc_darwin_test.go holds live smoke tests, but
+// no record of a run on macOS exists. The package is empty on other
+// systems.
 package objc

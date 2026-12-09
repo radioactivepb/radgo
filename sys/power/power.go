@@ -24,6 +24,15 @@
 // come from IOKit's power sources and power assertions and NSProcessInfo.
 // Resumption is also detected everywhere from the wall clock jumping
 // ahead of the monotonic clock, which stops while the system sleeps.
+//
+// # Status
+//
+// Experimental: the Linux backend has been tested against sysfs fixtures
+// and a fake logind and fake screen saver service on a private bus, not
+// against the real services. The macOS backend compiles but has never run
+// on a Mac; there sleep and wake are noticed by polling. On other systems,
+// including Windows, Read returns an empty Status with a nil error rather
+// than ErrUnsupported.
 package power
 
 import (

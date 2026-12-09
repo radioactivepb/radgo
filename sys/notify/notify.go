@@ -28,6 +28,13 @@
 // Which features show depends on the notification server: some ignore
 // actions, images, sounds or urgency, and Capabilities lists what the
 // server says it supports.
+//
+// # Status
+//
+// Experimental: the freedesktop.org and portal backends have been tested
+// against a fake notification server and a fake portal on a private bus,
+// not against KDE Plasma, GNOME Shell, dunst, mako or xdg-desktop-portal
+// themselves. The macOS backend compiles but has never run on a Mac.
 package notify
 
 import (

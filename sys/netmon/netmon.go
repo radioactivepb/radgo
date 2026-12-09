@@ -15,6 +15,14 @@
 // connections; without them, from the routing table, watched through a
 // netlink socket. On macOS and the BSDs it comes from the interfaces'
 // addresses, watched through a routing socket.
+//
+// # Status
+//
+// Experimental: the Linux backend has been tested against a fake
+// NetworkManager and a fake NetworkMonitor portal on a private bus, not
+// against the real services. The routing-table fallback is tested
+// against /proc fixtures. The macOS and BSD routing-socket backend
+// compiles but has never run on a Mac.
 package netmon
 
 import (

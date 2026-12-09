@@ -21,6 +21,12 @@
 // and Space, Tab, Return, Escape, Backspace, Delete, Insert, Home, End,
 // PageUp, PageDown, Up, Down, Left, Right, and punctuation such as
 // Minus, Equal, Comma, Period, Slash.
+//
+// # Status
+//
+// Experimental: the GlobalShortcuts portal path has been tested against a
+// fake portal on a private bus, not against xdg-desktop-portal or a real
+// compositor. The macOS Carbon path compiles but has never run on a Mac.
 package hotkey
 
 import (

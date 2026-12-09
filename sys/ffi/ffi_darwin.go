@@ -1,35 +1,3 @@
-// Package ffi calls C functions in system libraries from pure Go, without
-// cgo. It is darwin-only: Go binaries there already link libSystem
-// dynamically, so dlopen and dlsym can be imported with
-// //go:cgo_import_dynamic, and calls run on the system stack through the
-// runtime's libc call path (syscall.syscall6).
-//
-// Calls go through a small assembly trampoline that loads the full C
-// argument registers (8 integer and 8 floating-point on arm64; 6 and 8 on
-// amd64) plus stack slots, and captures integer and floating-point results.
-//
-// Limitations: stack arguments occupy 8-byte slots. Apple's arm64 ABI packs
-// stack arguments smaller than 8 bytes, so a function that takes more than
-// eight integer arguments, some of them narrower than 64 bits, needs those
-// packed by hand with Frame.Stack.
-//
-// C must not call back into Go. For the common case of Objective-C asking
-// an object questions and telling it things, Stub is a C function that
-// answers from replies set ahead of time and records calls for Go to read
-// afterwards (see stub_darwin.go).
-//
-// Variadic arguments: on darwin/arm64 every variadic argument goes on the
-// stack (Frame.Stack), unlike the generic AAPCS64; on amd64 they go in
-// registers as usual (the trampoline sets AL to 8).
-//
-// Structs: on arm64 a homogeneous float aggregate of up to four doubles
-// (CGRect, CGPoint, CGSize) is passed in consecutive float registers and
-// returned in F. On amd64 a struct larger than 16 bytes is passed in
-// memory (its words as stack slots) and returned through a hidden pointer
-// passed as the first integer argument.
-//
-// Status: live tests (live_darwin_test.go) pass on macOS 27 on
-// darwin/arm64 and on darwin/amd64 under Rosetta.
 package ffi
 
 import (

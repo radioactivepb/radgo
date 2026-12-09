@@ -178,3 +178,21 @@ func TestRSAExponentRange(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Algorithm converted the alg header with int(v), so the unsigned
+// integer 2^64-7 and, on 32-bit platforms, -7-2^32 read as ES256.
+func TestSign1AlgorithmNoWrap(t *testing.T) {
+	for _, v := range []any{uint64(1<<64 - 7), int64(-7 - 1<<32), int64(-7 + 1<<32)} {
+		pr, _ := cbor.Marshal(map[any]any{1: v})
+		var m map[any]any
+		if err := cbor.Unmarshal(pr, &m); err != nil {
+			t.Fatal(err)
+		}
+		if a := (&Sign1{Protected: m}).Algorithm(); a == ES256 {
+			t.Errorf("alg %v read as ES256", v)
+		}
+	}
+	if a := (&Sign1{Protected: map[any]any{uint64(1): int64(ES256)}}).Algorithm(); a != ES256 {
+		t.Fatal(a)
+	}
+}

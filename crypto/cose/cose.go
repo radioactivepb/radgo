@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 
 	"git.radon.win/radon/radlib-go/encoding/cbor"
@@ -497,17 +498,24 @@ func ParseSign1(data []byte) (*Sign1, error) {
 }
 
 // Algorithm returns the "alg" header (label 1), from the protected
-// header or, failing that, the unprotected one.
+// header or, failing that, the unprotected one. It returns 0 when alg is
+// absent, not an integer or does not fit an int.
 func (s *Sign1) Algorithm() int {
 	v, ok := s.Protected[uint64(1)]
 	if !ok {
 		v = s.Unprotected[uint64(1)]
 	}
+	// int(v) must not wrap: 2^64-7 (a uint64) and, on 32-bit platforms,
+	// -7-2^32 would otherwise read as ES256.
 	switch v := v.(type) {
 	case int64:
-		return int(v)
+		if int64(int(v)) == v {
+			return int(v)
+		}
 	case uint64:
-		return int(v)
+		if v <= math.MaxInt {
+			return int(v)
+		}
 	case int:
 		return v
 	}

@@ -27,3 +27,4 @@ app/build: AppImage: the image's inner file times are Builder.SourceDate instead
 app/build: ArchiveOptions.Version and pack.App.Version: a version the caller sets with characters outside [0-9A-Za-z.+-] (for example "1.0 beta") makes Run fail instead of being used in file names — v0.5.0 — versions go into file and release names
 app/build: SOURCE_DATE_EPOCH: a malformed value makes Run fail with ErrUsage before any step runs instead of failing the archive step — v0.5.0 — the date is used by more steps than Archive
 app/build: pack.App.Version and pack.App.ReleaseDate: empty values given to AppImage, Flatpak, MacApp and App are filled from Builder.Version and Builder.SourceDate (git) — v0.5.0 — packages carry the real version and a reproducible date
+auth/webauthn: Session.Expires: zero means already expired (rejected with ErrSessionExpired) instead of never expiring — v0.5.0 — a stored or hand-made session without an expiry failed open

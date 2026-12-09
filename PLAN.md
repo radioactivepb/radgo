@@ -2358,6 +2358,18 @@ Independent review (merge after fixes), five findings fixed 2026-12-09 on the re
 - Medium: /W and /W2 iteration was unbounded (`0 65535 500` x 2000: 2.0 s). Each table now stops after 8 x 65536 CID writes (15 ms). Tables that set a CID more than eight times over lose the later entries (TestCIDWidthWork).
 - Low: past MaxDecodeTotal, members of already-decoded object streams resolved to nil and that nil was cached. Budget refusals are no longer cached (object cache or object-stream table), and members of held streams still parse, up to the stream's size again (TestObjStmBudgetSpent).
 
+## Reviewer notes: webauthn fail-open fixes (2026-12-09, 10:18 AM CST, branch fix/webauthn-fail-open)
+
+From the API review (au/api-review, auth/webauthn "fix before stable").
+
+- Zero `Session.Expires`: `checkClientData` skipped the timeout when Expires was zero, so a Session built by hand, or stored and decoded without "expires", never timed out. A zero Expires is now rejected as a timed-out ceremony (`Begin…` always sets it). The Session godoc states the new meaning of zero. This changes a zero value's meaning, so it is listed in api-breaks.txt.
+- `VerifyAssertion` did not check `cred.ID` against `s.AllowCredentials` or `cred.UserID` against `s.UserID`; only `FinishLogin` did, so the low-level path failed open. Both checks now run in `VerifyAssertion`, with FinishLogin's semantics: an empty allow list (discoverable/passkey sign-in) accepts any credential; the user check runs only when both `s.UserID` and `cred.UserID` are set (usernameless sessions and credentials stored without a user ID skip it, as before). `FinishLogin` still checks the allow list before calling lookup (so an ID the session does not allow never reaches the database) and leaves the user check to VerifyAssertion; it accepts and rejects the same responses as before. Only the order of checks changed: a session-user mismatch is now reported after the client-data checks, so a response that is both expired and for another user reports the timeout. A nil `cred` passed to VerifyAssertion is now an error instead of a panic.
+- New sentinels (add-only): `ErrSessionExpired` (expired or zero Expires; FinishRegistration, VerifyRegistration, FinishLogin, VerifyAssertion) and `ErrUnknownCredential` (credential not in the allow list, or lookup returned nil). The allow-list error text is now "webauthn: unknown credential: credential is not in the allowed list"; "ceremony timed out" and "unknown credential" texts are unchanged.
+- Behaviour an app would notice: a Session with no Expires is rejected (apps that build or store Sessions themselves must keep Expires); VerifyAssertion now rejects credentials FinishLogin would reject.
+- Tests: TestZeroExpiresRejected, TestVerifyAssertionAllowList, TestVerifyAssertionUserID (all fail on main).
+- Release note: "webauthn: a Session with no Expires is now rejected (ErrSessionExpired), and VerifyAssertion checks the session's allow list and user like FinishLogin (ErrUnknownCredential)."
+- Not done here (separate add-only items from the review): `CredentialLookupContext`/`FinishLoginContext`, `ErrChallenge`, `ErrOrigin`.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

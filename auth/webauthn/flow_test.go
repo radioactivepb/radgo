@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radlib-go/crypto/cose"
 	"git.radon.win/radon/radlib-go/encoding/cbor"
@@ -182,5 +183,117 @@ func TestEmptyChallengeSession(t *testing.T) {
 	s.Challenge = nil
 	if _, err := rp.FinishRegistration(s, k.create(co, "https://example.com")); err == nil {
 		t.Fatal("registration verified against a session with no challenge")
+	}
+}
+
+// register makes a credential for user on rp with a fresh soft key.
+func register(t *testing.T, rp *RelyingParty, userID []byte) (*softKey, *Credential) {
+	t.Helper()
+	co, s, err := rp.BeginRegistration(User{ID: userID, Name: "u"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := newSoftKey()
+	c, err := rp.FinishRegistration(s, k.create(co, "https://example.com"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k, c
+}
+
+// assertion returns the parts of an authentication response by k.
+func (k *softKey) assertion(t *testing.T, ro *RequestOptions) (cd, ad, sig []byte) {
+	t.Helper()
+	var r AuthenticationResponse
+	if err := json.Unmarshal(k.get(ro, "https://example.com", nil), &r); err != nil {
+		t.Fatal(err)
+	}
+	return r.Response.ClientDataJSON, r.Response.AuthenticatorData, r.Response.Signature
+}
+
+// A session with no Expires (stored or decoded without "expires") must be
+// rejected, not treated as never expiring.
+func TestZeroExpiresRejected(t *testing.T) {
+	rp := &RelyingParty{ID: "example.com", Origins: []string{"https://example.com"}}
+	k, c := register(t, rp, []byte("user-1"))
+	ro, s, _ := rp.BeginLogin(&LoginOptions{Allow: []Credential{*c}})
+	s.Expires = time.Time{}
+	lookup := func(id, uh []byte) (*Credential, error) { return c, nil }
+	_, err := rp.FinishLogin(s, k.get(ro, "https://example.com", nil), lookup)
+	if !errors.Is(err, ErrSessionExpired) {
+		t.Fatalf("FinishLogin with zero Expires: err = %v, want ErrSessionExpired", err)
+	}
+	co, rs, _ := rp.BeginRegistration(User{ID: []byte("user-2"), Name: "b"}, nil)
+	rs.Expires = time.Time{}
+	if _, err := rp.FinishRegistration(rs, newSoftKey().create(co, "https://example.com")); !errors.Is(err, ErrSessionExpired) {
+		t.Fatalf("FinishRegistration with zero Expires: err = %v, want ErrSessionExpired", err)
+	}
+	// A session that lost "expires" in JSON is rejected too.
+	ro, s, _ = rp.BeginLogin(&LoginOptions{Allow: []Credential{*c}})
+	var m map[string]any
+	sj, _ := json.Marshal(s)
+	json.Unmarshal(sj, &m)
+	delete(m, "expires")
+	sj, _ = json.Marshal(m)
+	var s2 Session
+	if err := json.Unmarshal(sj, &s2); err != nil || len(s2.AllowCredentials) != 1 {
+		t.Fatal(err, string(sj))
+	}
+	if _, err := rp.FinishLogin(&s2, k.get(ro, "https://example.com", nil), lookup); !errors.Is(err, ErrSessionExpired) {
+		t.Fatalf("decoded session without expires: err = %v, want ErrSessionExpired", err)
+	}
+	// An expired session wraps the same sentinel.
+	ro, s, _ = rp.BeginLogin(&LoginOptions{Allow: []Credential{*c}})
+	s.Expires = rp.now().Add(-time.Second)
+	if _, err := rp.FinishLogin(s, k.get(ro, "https://example.com", nil), lookup); !errors.Is(err, ErrSessionExpired) {
+		t.Fatalf("expired session: err = %v, want ErrSessionExpired", err)
+	}
+}
+
+// VerifyAssertion must reject a credential that is not in the session's
+// allow list, as FinishLogin does, even with a valid signature.
+func TestVerifyAssertionAllowList(t *testing.T) {
+	rp := &RelyingParty{ID: "example.com", Origins: []string{"https://example.com"}}
+	_, allowed := register(t, rp, []byte("user-1"))
+	other, otherCred := register(t, rp, []byte("user-1"))
+	ro, s, _ := rp.BeginLogin(&LoginOptions{Allow: []Credential{*allowed}})
+	cd, ad, sig := other.assertion(t, ro)
+	if _, err := rp.VerifyAssertion(s, otherCred, cd, ad, sig); !errors.Is(err, ErrUnknownCredential) {
+		t.Fatalf("credential outside the allow list: err = %v, want ErrUnknownCredential", err)
+	}
+	// FinishLogin reports the same sentinel, before calling lookup.
+	called := false
+	_, err := rp.FinishLogin(s, other.get(ro, "https://example.com", nil), func(id, uh []byte) (*Credential, error) {
+		called = true
+		return otherCred, nil
+	})
+	if !errors.Is(err, ErrUnknownCredential) || called {
+		t.Fatalf("FinishLogin: err = %v, lookup called = %v", err, called)
+	}
+	// With an empty allow list (discoverable sign-in) any credential is
+	// accepted by VerifyAssertion.
+	ro, s, _ = rp.BeginLogin(nil)
+	cd, ad, sig = other.assertion(t, ro)
+	if _, err := rp.VerifyAssertion(s, otherCred, cd, ad, sig); err != nil {
+		t.Fatalf("discoverable VerifyAssertion: %v", err)
+	}
+}
+
+// VerifyAssertion must reject a credential that belongs to a different
+// user than the session's, as FinishLogin does.
+func TestVerifyAssertionUserID(t *testing.T) {
+	rp := &RelyingParty{ID: "example.com", Origins: []string{"https://example.com"}}
+	k, c := register(t, rp, []byte("user-2"))
+	ro, s, _ := rp.BeginLogin(&LoginOptions{Allow: []Credential{*c}})
+	s.UserID = []byte("user-1")
+	cd, ad, sig := k.assertion(t, ro)
+	if _, err := rp.VerifyAssertion(s, c, cd, ad, sig); err == nil {
+		t.Fatal("credential of another user accepted")
+	}
+	// A session or credential without a user ID skips the check, as in
+	// FinishLogin.
+	s.UserID = nil
+	if _, err := rp.VerifyAssertion(s, c, cd, ad, sig); err != nil {
+		t.Fatalf("session without user ID: %v", err)
 	}
 }

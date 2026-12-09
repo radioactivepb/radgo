@@ -140,7 +140,18 @@ type CredentialDescriptor struct {
 	Transports []string `json:"transports,omitempty"`
 }
 
-// Session is the state kept between Begin and Finish.
+// Session is the state kept between Begin and Finish. Begin… fills every
+// field it needs; a Session built or decoded by hand must keep them.
+//
+// Expires is required: a zero Expires (a Session made by hand, or decoded
+// from JSON without "expires") is treated as already expired, and the
+// Finish and Verify methods reject it with ErrSessionExpired. Before this
+// was documented, a zero Expires meant the session never expired.
+//
+// AllowCredentials, when not empty, lists the only credential IDs
+// FinishLogin and VerifyAssertion accept. UserID, when set, is the user
+// the credential must belong to; both checks are skipped when the
+// credential's UserID is empty.
 type Session struct {
 	Challenge        Bytes     `json:"challenge"`
 	UserID           Bytes     `json:"userId,omitempty"`
@@ -310,8 +321,13 @@ func (rp *RelyingParty) checkClientData(s *Session, raw []byte, typ string) erro
 	if len(s.Challenge) < 16 {
 		return errors.New("webauthn: session has no challenge")
 	}
-	if !s.Expires.IsZero() && rp.now().After(s.Expires) {
-		return errors.New("webauthn: ceremony timed out")
+	// A zero Expires is rejected rather than treated as "never": Begin…
+	// always sets it, so a session without one was built or stored wrongly.
+	if s.Expires.IsZero() {
+		return fmt.Errorf("%w (session has no expiry)", ErrSessionExpired)
+	}
+	if rp.now().After(s.Expires) {
+		return ErrSessionExpired
 	}
 	var cd ClientData
 	if err := json.Unmarshal(raw, &cd); err != nil {
@@ -537,9 +553,28 @@ type CredentialLookup func(credentialID, userHandle []byte) (*Credential, error)
 // since some authenticators never count.
 var ErrPossibleClone = errors.New("webauthn: signature counter did not increase (possible cloned authenticator)")
 
+// ErrSessionExpired is wrapped by the Finish and Verify methods when the
+// Session's Expires has passed or is zero. The ceremony must be started
+// again with Begin…; the response itself may be fine.
+var ErrSessionExpired = errors.New("webauthn: ceremony timed out")
+
+// ErrUnknownCredential is wrapped by FinishLogin and VerifyAssertion when
+// the credential is not one the session allows (it is not in
+// Session.AllowCredentials) or the lookup found no credential.
+var ErrUnknownCredential = errors.New("webauthn: unknown credential")
+
 // FinishLogin verifies an authentication response and returns the
 // credential with its counters and flags updated; store it again. On
 // ErrPossibleClone the credential is returned too.
+//
+// With a non-empty s.AllowCredentials the response's credential ID must be
+// in it (checked before lookup is called; the error wraps
+// ErrUnknownCredential). With an empty list (a discoverable, passkey
+// sign-in) the response must carry a user handle, and the credential's
+// UserID must match it. A nil credential from lookup also wraps
+// ErrUnknownCredential. An expired session, or one with a zero Expires,
+// gives an error wrapping ErrSessionExpired. The rest is checked by
+// VerifyAssertion.
 func (rp *RelyingParty) FinishLogin(s *Session, body []byte, lookup CredentialLookup) (*Credential, error) {
 	var r AuthenticationResponse
 	if err := json.Unmarshal(body, &r); err != nil {
@@ -555,15 +590,11 @@ func (rp *RelyingParty) FinishLogin(s *Session, body []byte, lookup CredentialLo
 			return nil, err
 		}
 	}
+	// The allow list is checked again in VerifyAssertion; checking it here
+	// too keeps an ID the session does not allow away from lookup.
 	if len(s.AllowCredentials) > 0 {
-		found := false
-		for _, a := range s.AllowCredentials {
-			if subtle.ConstantTimeCompare(a, id) == 1 {
-				found = true
-			}
-		}
-		if !found {
-			return nil, errors.New("webauthn: credential is not in the allowed list")
+		if err := checkAllowed(s, id); err != nil {
+			return nil, err
 		}
 	} else if len(r.Response.UserHandle) == 0 {
 		return nil, errors.New("webauthn: discoverable sign-in without a user handle")
@@ -576,7 +607,7 @@ func (rp *RelyingParty) FinishLogin(s *Session, body []byte, lookup CredentialLo
 		return nil, err
 	}
 	if cred == nil {
-		return nil, errors.New("webauthn: unknown credential")
+		return nil, ErrUnknownCredential
 	}
 	if subtle.ConstantTimeCompare(cred.ID, id) != 1 {
 		return nil, errors.New("webauthn: lookup returned a different credential")
@@ -584,17 +615,60 @@ func (rp *RelyingParty) FinishLogin(s *Session, body []byte, lookup CredentialLo
 	if len(r.Response.UserHandle) > 0 && len(cred.UserID) > 0 && subtle.ConstantTimeCompare(cred.UserID, r.Response.UserHandle) != 1 {
 		return nil, errors.New("webauthn: user handle does not own the credential")
 	}
-	if len(s.UserID) > 0 && len(cred.UserID) > 0 && subtle.ConstantTimeCompare(cred.UserID, s.UserID) != 1 {
-		return nil, errors.New("webauthn: credential belongs to another user")
-	}
+	// The session's user (s.UserID) is checked in VerifyAssertion.
 	return rp.VerifyAssertion(s, cred, r.Response.ClientDataJSON, r.Response.AuthenticatorData, r.Response.Signature)
 }
 
+// checkAllowed reports whether id is in s.AllowCredentials; an empty list
+// allows any ID.
+func checkAllowed(s *Session, id []byte) error {
+	if len(s.AllowCredentials) == 0 {
+		return nil
+	}
+	found := false
+	for _, a := range s.AllowCredentials {
+		if subtle.ConstantTimeCompare(a, id) == 1 {
+			found = true
+		}
+	}
+	if !found {
+		return fmt.Errorf("%w: credential is not in the allowed list", ErrUnknownCredential)
+	}
+	return nil
+}
+
 // VerifyAssertion verifies the parts of an authentication response against
-// a stored credential and returns an updated copy of it.
+// a stored credential and returns an updated copy of it. Use it when the
+// response does not arrive as WebAuthn JSON. On ErrPossibleClone the
+// updated credential is returned too.
+//
+// Besides the client data, authenticator data and signature, it checks the
+// credential against the session as FinishLogin does:
+//
+//   - When s.AllowCredentials is not empty, cred.ID must be in it, or the
+//     error wraps ErrUnknownCredential. An empty list (a discoverable,
+//     passkey sign-in) accepts any credential.
+//   - When both s.UserID and cred.UserID are set they must be equal. When
+//     either is empty (a usernameless sign-in, or a credential stored
+//     without a user ID) the check is skipped.
+//
+// It cannot see the user handle the authenticator returned, so for a
+// discoverable sign-in the caller must find cred by that handle and check
+// that the credential belongs to it; FinishLogin does this. A nil cred is
+// an error. An expired session, or one with a zero Expires, gives an error
+// wrapping ErrSessionExpired.
 func (rp *RelyingParty) VerifyAssertion(s *Session, cred *Credential, clientDataJSON, authData, sig []byte) (*Credential, error) {
 	if err := rp.checkClientData(s, clientDataJSON, "get"); err != nil {
 		return nil, err
+	}
+	if cred == nil {
+		return nil, errors.New("webauthn: no credential")
+	}
+	if err := checkAllowed(s, cred.ID); err != nil {
+		return nil, err
+	}
+	if len(s.UserID) > 0 && len(cred.UserID) > 0 && subtle.ConstantTimeCompare(cred.UserID, s.UserID) != 1 {
+		return nil, errors.New("webauthn: credential belongs to another user")
 	}
 	ad, err := ParseAuthenticatorData(authData)
 	if err != nil {

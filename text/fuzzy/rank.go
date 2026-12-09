@@ -76,7 +76,7 @@ type Hit struct {
 // the hits are nil.
 func (m *Matcher) Rank(candidates []string, opt *RankOptions) ([]Hit, error) {
 	_, _ = candidates, opt
-	panic("unimplemented")
+	return nil, errUnimplemented
 }
 
 // RankFunc is Rank over n candidates supplied by a function, for
@@ -86,5 +86,5 @@ func (m *Matcher) Rank(candidates []string, opt *RankOptions) ([]Hit, error) {
 // candidate is nil and n > 0; n ≤ 0 returns no hits.
 func (m *Matcher) RankFunc(n int, candidate func(i int) string, opt *RankOptions) ([]Hit, error) {
 	_, _, _ = n, candidate, opt
-	panic("unimplemented")
+	return nil, errUnimplemented
 }

@@ -43,7 +43,7 @@ func (m *Matcher) Reset(p *Pattern) {
 // fast path for ranking. candidate is not retained.
 func (m *Matcher) Match(candidate string) (Result, bool) {
 	_ = candidate
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // MatchPositions is Match that also reports which characters matched,
@@ -62,5 +62,5 @@ func (m *Matcher) Match(candidate string) (Result, bool) {
 // the same.
 func (m *Matcher) MatchPositions(candidate string, pos []int) (r Result, out []int, ok bool) {
 	_ = candidate
-	panic("unimplemented")
+	panic(unimplemented)
 }

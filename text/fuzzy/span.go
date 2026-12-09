@@ -20,5 +20,5 @@ type Span struct {
 // modified. It is safe for concurrent use.
 func AppendSpans(dst []Span, s string, pos []int) []Span {
 	_, _ = s, pos
-	panic("unimplemented")
+	panic(unimplemented)
 }

@@ -222,3 +222,32 @@ func TestLongName(t *testing.T) {
 		}
 	}
 }
+
+// linkFS is a MapFS whose entry "l" is a symlink to target.
+type linkFS struct {
+	fstest.MapFS
+	target string
+}
+
+func (l linkFS) ReadLink(name string) (string, error) { return l.target, nil }
+
+func (l linkFS) Lstat(name string) (fs.FileInfo, error) {
+	if name == "l" {
+		return fs.Stat(fstest.MapFS{"l": {Mode: fs.ModeSymlink | 0o777}}, "l")
+	}
+	return fs.Stat(l.MapFS, name)
+}
+
+// Symlink targets longer than a page cannot be read back by the kernel
+// (and over 64 KiB not by unsquashfs); writing one is an error.
+func TestLongSymlink(t *testing.T) {
+	for _, n := range []int{4096, 4097, 70000} {
+		m := linkFS{fstest.MapFS{"l": {Mode: fs.ModeSymlink | 0o777}}, strings.Repeat("a", n)}
+		f, _ := os.Create(filepath.Join(t.TempDir(), "img"))
+		err := Write(f, m, nil)
+		f.Close()
+		if (err == nil) != (n <= 4096) {
+			t.Errorf("%d-byte target: %v", n, err)
+		}
+	}
+}

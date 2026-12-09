@@ -60,7 +60,8 @@ type Options struct {
 const (
 	magic        = 0x73717368
 	metaBlock    = 8192
-	maxName      = 256 // SQUASHFS_NAME_LEN
+	maxName      = 256  // SQUASHFS_NAME_LEN
+	maxLink      = 4096 // the kernel rejects longer symlinks (PAGE_SIZE)
 	noTable      = ^uint64(0)
 	flagNoFrags  = 0x0010
 	flagNoXattrs = 0x0200
@@ -230,6 +231,9 @@ func (wr *writer) walk(fsys fs.FS, name, base string, parent *node) (*node, erro
 		}
 		if n.target, err = rl.ReadLink(name); err != nil {
 			return nil, err
+		}
+		if len(n.target) > maxLink {
+			return nil, fmt.Errorf("squashfs: %s: symlink target longer than %d bytes", name, maxLink)
 		}
 	case info.IsDir():
 		ents, err := fs.ReadDir(fsys, name) // sorted by name, as SquashFS needs

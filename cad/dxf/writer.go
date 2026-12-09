@@ -62,6 +62,27 @@ func ParseVersion(name string) (Version, error) {
 type Options struct {
 	// Version is the file version. Empty means DefaultVersion.
 	Version Version
+	// TextHeight is the height, in drawing units, written for TEXT whose
+	// Height is 0 (the text style's height, which [drawing.TextStyle]
+	// does not record). Zero means AutoCAD's default $TEXTSIZE for the
+	// drawing's units: 2.5 mm, 0.2 in, or 2.5 mm in points. Negative or
+	// non-finite values are ErrInvalid.
+	TextHeight float64
+}
+
+// textHeight returns the height Write gives TEXT of height 0 (see
+// Options.TextHeight).
+func textHeight(u drawing.Units, opt float64) float64 {
+	if opt > 0 {
+		return opt
+	}
+	switch u {
+	case drawing.Inches:
+		return 0.2
+	case drawing.Points:
+		return 2.5 * 72 / 25.4
+	}
+	return 2.5
 }
 
 // WriteFile writes d to a new file at path, as [Write] does.
@@ -116,9 +137,10 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) error {
 // hatches with no loop of three vertices, circles and arcs without a
 // positive radius or a sweep, ellipses with no axis, ratio or sweep,
 // splines whose degree, point count or knots do not fit, and text with
-// no characters or a height that is not positive. [Read] replaces a TEXT
-// height of 0 with its style's fixed height, so TEXT with height 0 whose
-// style has no fixed height is left out.
+// no characters or a negative height. TEXT with height 0 (the text
+// style's height; [Read] gives it the style's fixed height where the
+// file has one) is written at [Options.TextHeight], since the styles
+// Write emits have no fixed height.
 //
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a non-finite
@@ -144,10 +166,17 @@ func newWriter(out io.Writer, d *drawing.Drawing, opt *Options) (*writer, error)
 	if d == nil {
 		return nil, fmt.Errorf("%w: nil drawing", ErrInvalid)
 	}
+	th := 0.0
+	if opt != nil {
+		th = opt.TextHeight
+	}
+	if th < 0 || math.IsNaN(th) || math.IsInf(th, 0) {
+		return nil, fmt.Errorf("%w: text height %v", ErrInvalid, th)
+	}
 	if err := check(d); err != nil {
 		return nil, err
 	}
-	w := &writer{w: bufio.NewWriterSize(out, 1<<16), ver: string(ver), d: d, handle: 0x20}
+	w := &writer{w: bufio.NewWriterSize(out, 1<<16), ver: string(ver), d: d, handle: 0x20, textHeight: textHeight(d.Units, th)}
 	w.prepare()
 	// Pre-assign fixed handles for cross references.
 	w.msBlockRecord = w.next()
@@ -248,11 +277,13 @@ func check(d *drawing.Drawing) error {
 }
 
 type writer struct {
-	w      *bufio.Writer
-	ver    string
-	handle uint64
-	err    error
-	d      *drawing.Drawing
+	w   *bufio.Writer
+	ver string
+	// textHeight is written for TEXT of height 0.
+	textHeight float64
+	handle     uint64
+	err        error
+	d          *drawing.Drawing
 
 	layers   []drawing.Layer
 	layerIdx map[string]int // upper-case name to index in layers
@@ -944,7 +975,11 @@ func (w *writer) entities() {
 			w.entityStart("TEXT", &v.Style)
 			w.pair(100, "AcDbText")
 			w.point(10, v.Insert)
-			w.pair(40, v.Height)
+			height := v.Height
+			if height == 0 {
+				height = w.textHeight
+			}
+			w.pair(40, height)
 			w.pair(1, w.text(v.Value))
 			if v.Rotation != 0 {
 				w.pair(50, normDeg(v.Rotation))
@@ -1020,7 +1055,8 @@ func (w *writer) entities() {
 // the ones that cannot: polylines with fewer than two vertices, hatches
 // with no usable loop, circles and arcs with no positive radius, arcs
 // that sweep nothing, ellipses and splines that are not well formed, and
-// text with no characters or no height.
+// text with no characters or a negative height (height 0 is written at
+// Options.TextHeight).
 func writable(e drawing.Entity) bool {
 	switch v := e.(type) {
 	case *drawing.Line:
@@ -1046,7 +1082,7 @@ func writable(e drawing.Entity) bool {
 		}
 		return v.Knots[len(v.Knots)-1] > v.Knots[0]
 	case *drawing.Text:
-		return v.Height > 0 && !math.IsInf(v.Height, 0) && strings.TrimSpace(v.Value) != ""
+		return v.Height >= 0 && !math.IsInf(v.Height, 0) && strings.TrimSpace(v.Value) != ""
 	case *drawing.Hatch:
 		return len(hatchLoops(v.Loops)) > 0
 	}

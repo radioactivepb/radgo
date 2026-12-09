@@ -1,8 +1,10 @@
 package dxf
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -129,12 +131,13 @@ func zeroHeightDXF(tablesFirst bool) string {
 }
 
 func TestZeroHeightTextRoundTrip(t *testing.T) {
-	// Height 0 is valid DXF and means the style's height. Read took 0
-	// from the file and Write left the text out, so a round trip lost
-	// text whose style has a fixed height. Text whose style has none
-	// still reads as 0 and is still left out by Write.
+	// Height 0 is valid DXF and means the style's height. Read takes the
+	// style's fixed height where it has one; text whose style has none
+	// reads as 0, and Write used to leave it out, so a round trip lost
+	// it. Write now gives it Options.TextHeight (2.5 by default for a
+	// drawing in millimetres).
 	read := map[string]float64{"fixed": 2.5, "var": 0, "missing": 0, "standard": 0, "bad": 0, "shape": 0, "foo": 0, "bar": 6, "own": 1.5}
-	kept := map[string]float64{"fixed": 2.5, "bar": 6, "own": 1.5}
+	kept := map[string]float64{"fixed": 2.5, "var": 2.5, "missing": 2.5, "standard": 2.5, "bad": 2.5, "shape": 2.5, "foo": 2.5, "bar": 6, "own": 1.5}
 	check := func(t *testing.T, what string, d *drawing.Drawing, want map[string]float64) {
 		t.Helper()
 		got := map[string]float64{}
@@ -176,5 +179,50 @@ func TestZeroHeightStandardStyle(t *testing.T) {
 	}
 	if len(d.Entities) != 1 || d.Entities[0].(*drawing.Text).Height != 3 {
 		t.Errorf("got %+v", d.Entities)
+	}
+}
+
+func TestZeroHeightTextWrite(t *testing.T) {
+	// TEXT with Height 0 (the style's height, which drawing.TextStyle
+	// does not record) is written at Options.TextHeight, or by default
+	// at AutoCAD's default $TEXTSIZE for the drawing's units.
+	for _, tc := range []struct {
+		units drawing.Units
+		opt   float64
+		want  float64
+	}{
+		{drawing.Millimeters, 0, 2.5},
+		{drawing.Inches, 0, 0.2},
+		{drawing.Points, 0, 2.5 * 72 / 25.4},
+		{drawing.Millimeters, 5, 5},
+		{drawing.Inches, 0.125, 0.125},
+	} {
+		d := &drawing.Drawing{Units: tc.units, Entities: []drawing.Entity{
+			&drawing.Text{Value: "zero"}, &drawing.Text{Height: 1, Value: "own"},
+		}}
+		var buf bytes.Buffer
+		if err := Write(&buf, d, &Options{TextHeight: tc.opt}); err != nil {
+			t.Fatal(err)
+		}
+		d2, err := Read(&buf, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]float64{}
+		for _, e := range d2.Entities {
+			if x, ok := e.(*drawing.Text); ok {
+				got[x.Value] = x.Height
+			}
+		}
+		if want := map[string]float64{"zero": tc.want, "own": 1}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%v, TextHeight %v: got %v, want %v", tc.units, tc.opt, got, want)
+		}
+	}
+	var buf bytes.Buffer
+	d := &drawing.Drawing{Entities: []drawing.Entity{&drawing.Text{Value: "x"}}}
+	for _, bad := range []float64{-1, math.NaN(), math.Inf(1)} {
+		if err := Write(&buf, d, &Options{TextHeight: bad}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("TextHeight %v: err %v, want ErrInvalid", bad, err)
+		}
 	}
 }

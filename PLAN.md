@@ -2711,6 +2711,24 @@ Open (not fixed):
   one has none (cose-wg sign-pass-01 needs it); RFC 9052 says SHOULD be
   protected.
 - jwt members() and oidc checkClaimNames are still two copies.
+## Reviewer notes: race sweep, RadTrace packages (2026-12-09, 10:34 AM CST, branch au/race-sweep)
+
+Scope: the radlib-go packages RadTrace uses (cad/cleanup, cad/drawing, cad/dxf, doc/pdf, font/outlinetext), then font/..., image/... and text/textenc. `CGO_ENABLED=1 go test -race -count=1 -p 2` on linux/amd64 (go1.24.7, shared VM). RadTrace calls these from one goroutine; the only concurrency it reaches is font/outlinetext's per-call worker pool. QA does not write fixes: races and test bugs go to the lead as bug reports.
+
+| Package | Concurrency present | Concurrent tests before | Tests added | -race | Bug report |
+|---|---|---|---|---|---|
+| cad/cleanup, cad/drawing, cad/dxf | no (stateless, or documented one goroutine at a time) | n/a | none needed | pass | - |
+| doc/pdf | yes: Reader mutex-guarded caches (objects, pages, fonts), object streams, glyph/encoding Once | partial (TestObjStmConcurrent) | TestReaderConcurrentCold: cold shared Reader, Text/Contents/Chars/Object/ReadStream at once | pass | - |
+| font/outlinetext | yes: per-call worker pool (WaitGroup, channel); Recognizer documented safe | no | TestConcurrentRecognize, TestConcurrentNewSharedFonts, TestCancelRacesWorkers | pass; Options.Debug races | Debug writer written from several workers in one Recognize (recognize.go:1073), reported to the lead |
+| font/sfnt | yes: CFF seac Standard Encoding table (Once); Font documented safe | no | TestFontConcurrent: seac and glyf fonts, LoadGlyph/Subset/Kern at once (fails with the Once removed) | pass | - |
+| font/shape | yes: atomics, sync.Pool, Once | yes (TestConcurrentShape) | none needed | pass | - |
+| image/icc | yes: Transform lazy 8/16-bit, grid and one-channel LUTs (Once), Image row workers; documented safe | no | TestTransformConcurrent: fresh Transform, Bytes/Words/Float/Image at once, matrix, grid and gray paths | pass | - |
+| text/textenc | yes: lazy index tables (mutex + Once), reverse maps, gb18030 ranges | no | TestConcurrentEncodings: indexes reset, every encoding encoded and decoded at once (fails with the reverse-map lock removed) | pass | - |
+| image/svg | no | n/a | none | FAIL: TestNestedReferenceBombs 10 s wall-clock bound (12 s under -race; 3.4 s without); not a data race | reported to the lead |
+| font/color, font/sysfont, font/woff, image/* others (anim, apng, avif, colorspace, exif, gfx, gifanim, iptc, jpegmeta, meta, qr, sixel, webp, xmp) | no (qr's GF tables are built in init) | n/a | none needed | pass | - |
+
+Also checked: new tests pass on GOARCH=386; vet on the five targets.
+Open: text/textenc does not state concurrency safety for Encoding (safe) or Decoder (one goroutine) (documentation gate). font/outlinetext Options.Debug godoc says nothing about concurrency. The Debug race test is not on this branch (it fails -race until fixed); it is in the bug report.
 
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 

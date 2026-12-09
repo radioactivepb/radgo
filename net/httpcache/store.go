@@ -211,9 +211,9 @@ func (s *MemoryStore) deleteLocked(key string) {
 type DiskStore struct {
 	// Dir is the directory that holds the entries. It and its
 	// subdirectories are created on demand with mode 0700 (before umask);
-	// an existing Dir keeps its mode. An empty Dir writes entries under
-	// the current directory, but the size scan and eviction then find no
-	// files, so MaxBytes is not enforced: always set Dir.
+	// an existing Dir keeps its mode. An empty Dir means the current
+	// directory (as resolved at each call), all of which then counts
+	// toward MaxBytes.
 	Dir string
 	// MaxBytes bounds the directory, in bytes. Zero or less means the
 	// default, 256 MiB, applied at first use. Everything under Dir counts,
@@ -231,6 +231,14 @@ type DiskStore struct {
 
 const diskMagic = "RLHC1\n"
 
+// root is the directory to scan: Dir, or "." when Dir is empty.
+func (s *DiskStore) root() string {
+	if s.Dir == "" {
+		return "."
+	}
+	return s.Dir
+}
+
 func (s *DiskStore) path(key string) string {
 	h := sha256.Sum256([]byte(key))
 	name := hex.EncodeToString(h[:])
@@ -246,7 +254,7 @@ func (s *DiskStore) scanLocked() {
 		s.MaxBytes = 256 << 20
 	}
 	s.size = 0
-	filepath.WalkDir(s.Dir, func(p string, d os.DirEntry, err error) error {
+	filepath.WalkDir(s.root(), func(p string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			if fi, err := d.Info(); err == nil {
 				s.size += fi.Size()
@@ -415,7 +423,7 @@ func (s *DiskStore) evictLocked() {
 		mod  time.Time
 	}
 	var files []file
-	filepath.WalkDir(s.Dir, func(p string, d os.DirEntry, err error) error {
+	filepath.WalkDir(s.root(), func(p string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			if fi, err := d.Info(); err == nil {
 				files = append(files, file{p, fi.Size(), fi.ModTime()})

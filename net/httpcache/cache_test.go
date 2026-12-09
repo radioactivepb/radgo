@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -529,4 +531,34 @@ func TestNotModifiedSelection(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An empty Dir is the current directory, and MaxBytes holds there too.
+func TestDiskStoreEmptyDir(t *testing.T) {
+	t.Chdir(t.TempDir())
+	s := &DiskStore{MaxBytes: 8 << 10}
+	body := strings.Repeat("x", 512)
+	for i := 0; i < 50; i++ {
+		m := &Meta{URL: strconv.Itoa(i), Status: 200, Header: http.Header{}, BodySize: int64(len(body))}
+		if err := s.Put(m.URL, m, []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var total int64
+	filepath.WalkDir(".", func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			if fi, err := d.Info(); err == nil {
+				total += fi.Size()
+			}
+		}
+		return nil
+	})
+	if total > 8<<10 || total == 0 {
+		t.Fatalf("current directory holds %d bytes", total)
+	}
+	_, b, err := s.Get("49")
+	if err != nil {
+		t.Fatalf("newest entry: %v", err)
+	}
+	b.Close()
 }

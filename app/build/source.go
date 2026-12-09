@@ -30,8 +30,8 @@ func (b *Builder) git(args ...string) string {
 // Version returns the project's version: the -Dversion=... value when
 // given, else `git describe --tags --always --dirty` without a leading
 // "v" (such as "1.2.0", "1.2.0-3-g1a2b3c4" three commits after the tag,
-// with "-dirty" for uncommitted changes), else "dev" outside a git
-// repository. The packaging and archive steps use it when no version is
+// with "-dirty" for uncommitted changes), "0.0.0-1a2b3c4" in a
+// repository without tags, and "dev" outside a git repository. The packaging and archive steps use it when no version is
 // set. It runs git at most once and is safe for concurrent use.
 func (b *Builder) Version() string {
 	b.versionOnce.Do(func() {
@@ -39,8 +39,11 @@ func (b *Builder) Version() string {
 			b.version = v
 			return
 		}
-		b.version = strings.TrimPrefix(b.git("describe", "--tags", "--always", "--dirty"), "v")
-		if b.version == "" {
+		if v := b.git("describe", "--tags", "--dirty"); v != "" {
+			b.version = strings.TrimPrefix(v, "v")
+		} else if v := b.git("describe", "--always", "--dirty"); v != "" {
+			b.version = "0.0.0-" + v // no tags yet: still a valid version
+		} else {
 			b.version = "dev"
 		}
 	})

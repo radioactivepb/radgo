@@ -473,6 +473,10 @@ func TestVersionAndDate(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "a"), "a")
 	git("add", "a")
 	git("commit", "-q", "-m", "one")
+	b, _ = newTest(t, dir)
+	if v := b.Version(); !regexp.MustCompile(`^0\.0\.0-[0-9a-f]{7,}$`).MatchString(v) {
+		t.Errorf("untagged version %q", v)
+	}
 	git("tag", "v1.2.0")
 	b, _ = newTest(t, dir)
 	if v := b.Version(); v != "1.2.0" {

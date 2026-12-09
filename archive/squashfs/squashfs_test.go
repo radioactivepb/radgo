@@ -170,3 +170,25 @@ func TestFS(t *testing.T) {
 		t.Fatal("mode")
 	}
 }
+
+// WriteDir follows a symlink given as the directory itself: the root of
+// an image must be a directory.
+func TestWriteDirRootSymlink(t *testing.T) {
+	d := t.TempDir()
+	real := filepath.Join(d, "real")
+	os.Mkdir(real, 0o755)
+	os.WriteFile(filepath.Join(real, "f"), []byte("x"), 0o644)
+	if err := os.Symlink("real", filepath.Join(d, "link")); err != nil {
+		t.Skip(err)
+	}
+	img := filepath.Join(d, "img")
+	f, _ := os.Create(img)
+	if err := WriteDir(f, filepath.Join(d, "link"), nil); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	out := unsquash(t, img, 0)
+	if b, err := os.ReadFile(filepath.Join(out, "f")); err != nil || string(b) != "x" {
+		t.Fatalf("f: %q %v", b, err)
+	}
+}

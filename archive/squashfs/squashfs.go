@@ -208,10 +208,14 @@ func (wr *writer) walk(fsys fs.FS, name, base string, parent *node) (*node, erro
 	var info fs.FileInfo
 	var err error
 	rl, canLink := fsys.(ReadLinkFS)
-	if canLink {
+	// The root is followed even if it is a symlink: it must be a directory.
+	if canLink && parent != nil {
 		info, err = rl.Lstat(name)
 	} else {
 		info, err = fs.Stat(fsys, name)
+	}
+	if err == nil && parent == nil && !info.IsDir() {
+		return nil, fmt.Errorf("squashfs: %s is not a directory", name)
 	}
 	if err != nil {
 		return nil, err

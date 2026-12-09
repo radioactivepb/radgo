@@ -20,7 +20,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
 | 32 | Merge all open branches (both teams) except those handed to the other team; skip recently active ones, send back unsound ones | RL + RU | In progress | Reviewer / lead | Nothing |
-| B7 | Test gaps: table tests for low-coverage packages | radlib | 5 on main (92e8527): dnsmsg 44→97%, ssh 39→56%, media 47→100%, utf8g 49→100%, spell 60→70%. Next: net/turn, image/svg, sys/autostart, intl/message, font/shape. Skipped for overlap: sys/portal, radui window/gfx/wayland, net/http3, net/quic, cad/drawing | junior, reviewer | |
+| B7 | Test gaps: table tests for low-coverage packages | radlib | Paused for branch consolidation (Josh 2:45 PM) | junior, reviewer | |
 
 ## Tier 1: familiarize
 | # | Task | State | Owner | Waits on |
@@ -34,15 +34,15 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 ## Tier 3: minor
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
-| 10 | Documentation-gate audit (used, browser, rest) | both | in progress after B7 (`docs/gate-audit-*`) | junior | |
+| 10 | Documentation-gate audit (used, browser, rest) | both | Paused for branch consolidation (Josh 2:45 PM) | junior | |
 
 ## Tier 4: major and releases
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
 | 19 | v0.5.0 API review list and api-breaks.txt | radlib | open; check the other team has not started it | senior + reviewer | other team's `tk/apicompat` |
-| 21 | API sketch: `a11y.Open(*Options)`, `widget.Run` options, `Root.Step(ev)` (design doc only, no code) | radui `sketch/a11y-run-options` | design approved with 4 changes (senior folding in); build waits on Josh: ctx on a11y.Open | senior, reviewer | no senior tier 3 work left |
-| 22 | `Primary+` shortcut token in window (sketch first) | radui | in progress, overlap check vs their `ui/hidpi-keys` | senior | |
-| 23 | `*gfx.Surface` image cache redesign (sketch first) | radui | in progress after 22 | senior | |
+| 21 | API sketch: `a11y.Open(*Options)`, `widget.Run` options, `Root.Step(ev)` (design doc only, no code) | radui `sketch/a11y-run-options` | Paused for branch consolidation (Josh 2:45 PM) | senior, reviewer | no senior tier 3 work left |
+| 22 | `Primary+` shortcut token in window (sketch first) | radui | Paused for branch consolidation (Josh 2:45 PM) | senior | |
+| 23 | `*gfx.Surface` image cache redesign (sketch first) | radui | Paused for branch consolidation (Josh 2:45 PM) | senior | |
 | 24 | v0.5.0 release prep | both | on hold (Josh 2:41 PM CT: no release work for now). Drafts kept: release/v0.5.0-test-plan.md, release/v0.5.0-notes-draft-lead-team.md | QA, release | Josh |
 
 ## Tier 5: features

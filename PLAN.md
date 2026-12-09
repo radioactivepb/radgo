@@ -4,6 +4,8 @@ Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it
 
 Current task state: [TASKS.md](TASKS.md) (copy of the project's list, kept in step by the lead).
 
+**Status (2026-12-09, 2:42 PM CT, Josh):** no release work for now, so v0.5.0 release prep is on hold; the version match with the other library still stands. Keep TASKS.md, DECISIONS.md and this file current so handoff is easy, and remove done or stale items as they merge. This team reviews and merges the open branches of both teams, except the ones handed to the other team (see DECISIONS.md, 2:42 PM CT). The senior's API sketches for tasks 21, 22 and 23 are at 9bf475f, ce9e316 and cab8bc4 and wait for the reviewer.
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.

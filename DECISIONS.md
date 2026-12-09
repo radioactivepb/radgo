@@ -46,6 +46,8 @@ One dated line per decision: who decided and why. Add a line when a decision is 
 - 2026-12-09 12:08 PM CT, Josh via main chat: every new working rule or process change goes into DECISIONS.md in both repos the same day, so the other team's lead learns it.
 - 2026-12-09, QA: fuzz runs use -fuzzminimizetime=1x (or a short value). With the default, 20 large-seed targets sit in the minimizer and report a false PASS. Smoke on all 186 radlib-go targets passed this way.
 - 2026-12-09 2:28 PM CT, Josh: handed to the other team: keep/delete of feat/scan, release/v0.4, rv/mentorsoft-sys; remove/v0.4.0-legacy (breaks ntlm/md4/bloburl APIs); repo-survey fold-ins (RadTerm, gurl, radlux, radlink); security F5 lower default pixel limits in webp/apng/gifanim. Details in TASKS.md 'The other team'. This team takes no action on them.
+- 2026-12-09 2:41 PM CT, Josh via main chat: no release work for now. Keep TASKS.md, DECISIONS.md and PLAN.md current so handoff is easy, and remove done or stale tasks as they merge. Task 24 (v0.5.0 prep) is on hold.
+- 2026-12-09 2:42 PM CT, Josh via main chat: this team now reviews and merges all unmerged branches, from both teams, except the ones handed to the other team (feat/scan, release/v0.4, rv/mentorsoft-sys, remove/v0.4.0-legacy, the repo-survey fold-ins and the F5 image pixel limits). Branches with very recent commits from the other team are skipped. A branch that is not sound is sent back, never force-merged, and the branch owner decides about deleting it. TASKS.md has the task "Merge open branches".
 
 ## radui-go specific
 

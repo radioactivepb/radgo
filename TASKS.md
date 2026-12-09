@@ -2,10 +2,10 @@
 
 The running task list for both libraries, kept by the library lead. Josh's main chat and the library project both read it to know where to pick up. The repos' PLAN.md files ("Team and order of work") hold the detail; this file holds the state.
 
-Last updated: Wednesday 2026-12-09, 11:30 AM CT (lead). Focus: bug fixes and testing.
+Last updated: Wednesday 2026-12-09, 2:40 PM CT (lead). Focus: finish bug fixes and testing, then tier 3 (Josh, 2:35 PM CT).
 
-**Overall state:** WORKING. Josh said go at 11:21 AM CT. Tier 2 fixes are merged; the security pass and tier 3 are under way. Target: radlib-go and radui-go version matched at v0.5.0. Josh: do NOT release 0.5 yet; only do work that goes into it. No tag, release build or publish.
-Mains before this file was added: radlib-go aa11a62, radui-go 440d72b. Last tags: radlib-go v0.4.0, radui-go v0.3.0.
+**Overall state:** WORKING on bug fixes and testing. 16 bug-round items are done or closed (B1-B16); test coverage (B7) is the one still running. Security pass done: F1 fixed on main; F2-F4 wait on the other team's branches; F5 handed to them. Target: radlib-go and radui-go version matched at v0.5.0. Josh: do NOT release 0.5 yet; no tag, release build or publish.
+Code mains as of this update: radlib-go 92e8527, radui-go c341ee7 or later. Last tags: radlib-go v0.4.0, radui-go v0.3.0.
 
 Work order: tier 1 familiarize, tier 2 bugs, tier 3 minor, tier 4 major and releases, tier 5 features. A later tier doesn't start while an earlier one has workable items.
 
@@ -20,7 +20,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | J4 | Repo-survey fold-ins (RadTerm vt/pty/terminfo, gurl SOCKS/netrc/glob/FTP/LDAP/SMTP/IMAP, radlux calc, fuzzy, radlink vCard) | handed to the other team (Josh, 2:28 PM CT) |
 | J5 | Real-Mac checks: stuck menus, submenu crash, Cmd+W, VoiceOver | Josh's Mac back online |
 
-## Bug-fix round (now)
+## Bug-fix and testing round (now)
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
 | B1 | Bug hunt: race tests, vet on 5 platforms, fuzz smoke on all 186 targets | both | done: no new bugs; only the two -race timing tests (markdown fixed, css waits on the other team's `fix/v050-race-timing`) | QA | |
@@ -49,9 +49,9 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
 | 2 | Review and merge a11y fix branches | radui | done: 3 merged by the other team (3143ba7, 264c4a7, 0337646); `fix/a11y-darwin-class` is theirs and stays open (reviewer finding in radui-go DECISIONS.md: no behaviour change) | reviewer | |
-| 3 | Review and merge PDF ActualText fix | radui | done: merged by the other team (c1d7bf6); RTL doc note follow-up in `docs/tier2-followups` | reviewer, junior | |
+| 3 | Review and merge PDF ActualText fix | radui | done: merged by the other team (c1d7bf6); RTL bug fixed by us as B3 | reviewer, junior | |
 | 4 | Confirm DXF zero-height text and EncodeFile fixes | radlib | done: both on main (a8830f4, 5ae60a9); `fix/dxf-followups` already gone | reviewer | |
-| 5 | Security pass over older (pre-v0.4.0) parsers and network code not covered by the other team's `sec/v050-audit`: websocket, cookiejar, doh, yaml, font, image, docx, xlsx, sevenzip, zipx, compress, web html/css, jose/jwt | radlib | in progress | security auditor | |
+| 5 | Security pass over older code | radlib | done: see B6 | security auditor | |
 | 6 | Real-Mac QA checklist (see J5) | radui | blocked | QA + Josh | J5 |
 
 ## Tier 3: minor
@@ -60,13 +60,12 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | 7 | Review and merge docs and audit branches (`au/docs-*`, `au/api-review`, `au/fuzz-*`, `au/image-webp-exif`, `au/intl-tables`, `au/zstd-squashfs`, `au/text`, `au/web-html-css`, `au/sys-desktop`, `au/markdown-gfx`) | radlib | other team's branch: not ours unless they ask | other team | |
 | 8 | Pick one of `au/sys-ffi-objc` / `-2`, delete the other | radlib | other team's branch: not ours unless they ask | other team | |
 | 9 | Check `be/httpencoding` vs its sketch; review or close | radlib | other team's branch: not ours unless they ask | other team | |
-| 10 | Documentation-gate audit (used, browser, rest) | both | open | junior | tier 2 |
-| 11 | AppImage runtime checksum pin | radlib | done: see B5 | junior | |
+| 10 | Documentation-gate audit (used, browser, rest) | both | in progress after B7 (`docs/gate-audit-*`) | junior | |
 | 12 | Record paused `sketch/*` branches as planned items in PLAN.md | radlib | other team's branch: not ours unless they ask | other team | |
 | 13 | Delete merged branches | both | done: none fully merged, nothing deleted | junior | |
 | 13a | Record v0.5.0 match, two-team rules and TASKS.md copies | both | done: merged (RL 21c804c, 5eadcee; RU 769e692, cc16598) | junior, reviewer | |
-| 14 | `RADUI_A11Y` parsing parity, package doc sample, macOS Expand/Collapse note | radui | open | junior | tier 2 |
-| 15 | Windows `file://` URI leading-slash fix | radui | in progress (`fix/win-file-uri`) | senior | |
+| 14 | `RADUI_A11Y` parsing parity, package doc sample, macOS Expand/Collapse note | radui | in progress (`fix/a11y-env-parity`) | junior, first after B7's current package | |
+| 15 | Windows `file://` URI leading-slash fix | radui | done: see B2 | senior | |
 | 16 | Finish `ui/widget-godoc`, `ui/a11y-audit`, `ui/hidpi-keys` | radui | other team's branch: not ours unless they ask | other team | |
 | 17 | Keep `be/fetch-core` as web/fetch pick-up point | radlib | other team's branch: not ours unless they ask | other team | |
 
@@ -76,15 +75,15 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | 18 | Review and merge API compatibility check | radlib `tk/apicompat` | other team's branch: not ours unless they ask | other team | |
 | 19 | v0.5.0 API review list and api-breaks.txt | radlib | open; check the other team has not started it | senior + reviewer | other team's `tk/apicompat` |
 | 20 | Legacy removal (see J3) | radlib `remove/v0.4.0-legacy` | other team's branch: not ours unless they ask | other team | |
-| 21 | API sketch: `a11y.Open(*Options)`, `widget.Run` options, `Root.Step(ev)` | radui | open | senior | tier 3 |
+| 21 | API sketch: `a11y.Open(*Options)`, `widget.Run` options, `Root.Step(ev)` (design doc only, no code) | radui `sketch/a11y-run-options` | in progress | senior, reviewer | no senior tier 3 work left |
 | 22 | `Primary+` shortcut token in window | radui | open | senior | tier 3 |
 | 23 | `*gfx.Surface` image cache redesign | radui | open | senior | tier 3 |
-| 24 | Matched release v0.5.0 for both (includes build tool v2 API change). Prepare only, do not release | both | open | QA, release | all commits reviewed + Josh's yes |
+| 24 | v0.5.0 prep only, no tag: QA test plan; release engineer drafts notes from DECISIONS.md and merged commits since v0.4.0/v0.3.0 | both | in progress (prep) | QA, release | all commits reviewed + Josh's yes before any tag |
 
 ## Tier 5: features
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
-| 25 | Repo-survey fold-ins | radlib | blocked | senior | J4 |
+| 25 | Repo-survey fold-ins | radlib | handed to the other team (J4) | other team | |
 | 26 | Clean-room DWG (`feat/dwg` not merged until provenance confirmed) | radlib `feat/dwg` | other team's branch: not ours unless they ask | other team | |
 | 27 | JS engine (staged across workers) | radlib `sketch/js-engine` | other team's branch: not ours unless they ask | other team | |
 | 28 | Web platform: fetch, DOM, layout, CSP | radlib `be/fetch-core`, `sketch/web-*` | other team's branch: not ours unless they ask | other team | |
@@ -103,4 +102,4 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 
 Josh (11:28 AM CT): this first coordinated round focuses on bug fixes, and overlap with the other team is fine for now. The no-overlap rule applies from the next handover. We still never delete, rebase or push to their branches.
 
-Josh (11:24 AM CT): two teams work toward v0.5.0 in these repos. This team never reviews, merges, rebases, deletes or pushes to the other team's branches, and checks for overlap before picking up any task, unless the other team asks us to resume their work for them (Josh, 11:25 AM CT). Both files are kept current for the other team's sake. Theirs, by commit trailer (reviewer check, 11:30 AM CT): every branch in both repos except this team's `docs/*` branches, which includes all `au/*`, `be/*`, `fix/*`, `jr/*`, `sketch/*`, `ui/*`, `tk/apicompat`, `feat/dwg`, `rel/v050`, `sec/v050-audit`, `remove/v0.4.0-legacy`, `release/v0.4` and `rv/mentorsoft-sys`, and today's radui-go merges 3143ba7, 264c4a7, 0337646, c1d7bf6, 0d44c89 and 4067794. So tasks 7, 8, 9, 16, 17, 18, 20 and 26 to 29 name their branches: this team does not act on them unless asked, and the lead is re-scoping this list.
+Josh (11:24 AM CT): two teams work toward v0.5.0 in these repos. This team never reviews, merges, rebases, deletes or pushes to the other team's branches, and checks for overlap before picking up any task, unless the other team asks us to resume their work for them (Josh, 11:25 AM CT). Both files are kept current for the other team's sake. Theirs, by commit trailer (reviewer check, 11:30 AM CT): every branch in both repos except this team's `docs/*` branches, which includes all `au/*`, `be/*`, `fix/*`, `jr/*`, `sketch/*`, `ui/*`, `tk/apicompat`, `feat/dwg`, `rel/v050`, `sec/v050-audit`, `remove/v0.4.0-legacy`, `release/v0.4` and `rv/mentorsoft-sys`, and today's radui-go merges 3143ba7, 264c4a7, 0337646, c1d7bf6, 0d44c89 and 4067794. So tasks 7, 8, 9, 12, 16, 17, 18, 20 and 25 to 29 are theirs: this team does not act on them unless asked.

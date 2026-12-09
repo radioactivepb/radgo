@@ -214,7 +214,7 @@ func TestNestedReferenceBombs(t *testing.T) {
 		}
 		doc.Rasterize(200, 200)
 		doc.Rasterize(1000, 1000)
-		if d := time.Since(start); d > 10*time.Second {
+		if d := time.Since(start); d > 10*time.Second*raceTimeScale {
 			t.Errorf("%s took %v", name, d)
 		}
 	}

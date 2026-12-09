@@ -55,13 +55,14 @@ names runs.
 **Waiting board (cross-project; the Library Manager keeps it current and
 sends it to the lead project manager and the MentorSoft and Print2CAD
 project managers on every change).
-Updated 2026-12-08 9:15 PM CST. Tagged: radlib-go v0.3.5 (bab7214, Unicode 18), v0.3.4 (5f7e2e4); radui-go v0.2.3 (11511c2). Untagged on main: cad/dxf (a070fcb, e6d3a42), yaml alias budget, websocket/oidc, p2c parser limits. Apps paused until 2026-12-09 8:00 AM CST (lead PM wakes them). Usage limit stopped all threads 00:35-03:06 UTC; all resumed.**
+Updated 2026-12-08 9:35 PM CST. Tagged: radlib-go v0.3.5 (bab7214, Unicode 18), v0.3.4 (5f7e2e4); radui-go v0.2.3 (11511c2). Untagged on main: cad/dxf (a070fcb, e6d3a42), yaml alias budget, websocket/oidc, p2c parser limits. Apps paused until 2026-12-09 8:00 AM CST (lead PM wakes them). Usage limit stopped all threads 00:35-03:06 UTC; all resumed.**
 
 | Who | Waits on | For |
 |---|---|---|
 | MentorSoft, Print2CAD | themselves | repin to radlib v0.3.4 / radui v0.2.3 (lead PM wakes them) |
 | MentorSoft | Library Manager | v0.3.6 (Windows serial/win32 memory safety, rv/mentorsoft-sys): own release, off main until Josh's Windows drive run; list of Windows errors mapped to ErrPortLost (995 while open, 1167, 31, 22; 5 pending Josh's unplug test) |
-| Print2CAD | reviewer | PR #9 re-review (hole count fixes) |
+| Print2CAD | Print2CAD (after 8:00 AM) | PR #9 re-review: fix first (comment 118). Blocker: `seamHoles` (holes.go:118) is quadratic in retraced loops and ignores the RecognizeContext stop, so a 64k-point touching-diamond chain returns 9.8 s after a 200 ms deadline; add a loop/edge limit or a stop check, plus a test. Nit: doc.go:33-37 and recognize.go:118-121 still describe the removed raster. Everything else passed (no regressions on rounded, tight-tracking or exact coordinates) |
+| Library Manager | after PR #9 | pre-existing on main: a 16,000-triangle ring sharing one vertex overruns the outlinetext deadline (55.7 s); fix after PR #9 lands to avoid conflicts |
 | Library Manager | builders | js-ast doc fixes (review: merge after fixes); web/fetch+origin sketch revision (review: approve with changes, 16 items); fonts fix round |
 | Library Manager | auditors | web/html+css (then web/dom, web/layout sketches); doc/pdf; markdown/gfx/colorspace; sys/ffi/objc/assoc/dirs/memfd; GPU renderer + display list + libvulkan de-risk sketch |
 | Library Manager | Josh | DWG calibration check; Windows run of the v0.3.2 app/update test exe; Print2CAD 0.2.3-test3 (published 8:00 AM); Mac run of radui ⌘W; Windows serial checklist for rv/mentorsoft-sys (step 6 error text) |

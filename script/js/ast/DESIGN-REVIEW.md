@@ -1,6 +1,6 @@
 # script/js/ast: design review (2026-12-08, revised 9:30 PM CST)
 
-Input to the engine API sketch (branch au/js-ast). Question: can a
+Input to the engine API sketch. Question: can a
 conforming, hostile-input-safe engine be built on this tree? Where this
 review and script/js/DESIGN.md disagree (call stack, throws), this review
 is newer and the API sketch should settle it.

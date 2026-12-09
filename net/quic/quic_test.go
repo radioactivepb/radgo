@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"encoding/hex"
+	"errors"
 	"math"
 	"math/rand/v2"
 	"net"
@@ -339,5 +340,19 @@ func TestFramesNoPanic(t *testing.T) {
 			d = append([]byte{first, 0, 0, 0, 1, 8, 1, 2, 3, 4, 5, 6, 7, 8, byte(rng.IntN(3))}, p...)
 			c.handleDatagram(d, time.Now())
 		}
+	}
+}
+
+// TestResetPastStreamLimit: a RESET_STREAM final size counts against the
+// stream's flow control limit (RFC 9000 4.5), not only the connection's.
+func TestResetPastStreamLimit(t *testing.T) {
+	c := testConn()
+	s := newStream(c, 0)
+	c.streams[0], c.nextBidi = s, 1
+	f := AppendVarint([]byte{0x04, 0x00, 0x00}, streamWindow+1)
+	_, err := c.handleFrames(c.spaces[spaceApp], f, time.Now())
+	var te *TransportError
+	if !errors.As(err, &te) || te.Code != FlowControlError {
+		t.Fatalf("got %v, want FLOW_CONTROL_ERROR", err)
 	}
 }

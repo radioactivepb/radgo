@@ -5,6 +5,7 @@ import (
 	"compress/zlib"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -271,5 +272,45 @@ func TestDecodeBudgetInlineImages(t *testing.T) {
 	}
 	if decoded+refused != 50 || decoded > 5 {
 		t.Errorf("%d inline images of 2 MB decoded and %d refused with a 10 MB total", decoded, refused)
+	}
+}
+
+// An object-stream entry whose offset is near 2^63 wrapped when added to
+// /First. Each such entry then charged a negative byte count, so pairs of
+// them refunded MaxDecodeTotal by about twice /First and a crafted file
+// could undo the total. The entries must resolve to null, charge nothing
+// negative, and leave a well-formed entry of the same stream working.
+// Test from the v0.5.0 security audit (finding S1), extended.
+func TestObjStmOffsetOverflow(t *testing.T) {
+	hdr := "100 9223372036854775807 101 9223372036854775806 102 0 " + strings.Repeat(" ", 200<<10)
+	z := flateStream(fmt.Sprintf("/Type /ObjStm /N 3 /First %d", len(hdr)), []byte(hdr+"[1 2 3]"))
+	doc := budgetPDF(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+		z,
+	)
+	r, err := Open(bytes.NewReader(doc), int64(len(doc)), &Options{MaxDecodeTotal: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.xref[100] = xrefEntry{kind: 2, off: 4, idx: 0}
+	r.xref[101] = xrefEntry{kind: 2, off: 4, idx: 1}
+	r.xref[102] = xrefEntry{kind: 2, off: 4, idx: 2}
+	r.mu.Unlock()
+	for _, num := range []uint32{100, 101} {
+		if o := r.Object(Ref{Num: num}); o != nil {
+			t.Errorf("object %d at an out-of-range offset = %#v, want null", num, o)
+		}
+	}
+	r.budgetMu.Lock()
+	d := r.decoded
+	r.budgetMu.Unlock()
+	if d < int64(len(hdr)) {
+		t.Fatalf("decode budget refunded: charged %d for a %d-byte stream", d, len(hdr)+7)
+	}
+	if a, ok := r.Object(Ref{Num: 102}).(Array); !ok || len(a) != 3 {
+		t.Errorf("object 102 = %#v, want [1 2 3]", r.Object(Ref{Num: 102}))
 	}
 }

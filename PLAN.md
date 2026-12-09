@@ -2865,6 +2865,26 @@ Open: text/textenc does not state concurrency safety for Encoding (safe) or Deco
 - Documentation gate: package docs with quick starts, every exported identifier documented (AST check), runnable Examples.
 - Open: sharing the vendored subset with radui-go, module size budget (32 MiB subset cap), per-platform expectations, migrating existing WPT tests, test262 format for the JS engine, the `server` name.
 
+## Reviewer notes: docs, cad/drawing (2026-12-09, 5:40 AM CST, branch au/docs-p2c-drawing)
+
+Scope: documentation gate for cad/drawing (docs, examples, fuzz tests only; no code change). RadTrace (internal/convert) uses the entity types, `Style`, `Units.PerPoint`, `NearestACI`, `BaseACI`, `IsBlackOrWhite` and `NearestLineweight`; those got the closest check against cad/dxf's writer.
+
+- Package doc: purpose, when not to use it (image/gfx, image/svg, cad/cleanup), conventions (units, y up, degrees vs radians, bulge, ACI), a quick start that matches `Example`, validity, concurrency and ownership.
+- Wrong or missing docs fixed: `Style.LineWidth` claimed a polyline width (cad/dxf does not write it); `Style.Lineweight` did not say -3 and values below it mean default, nor that non-standard weights are rounded; zero `Style` colour is ACI 7, not ByLayer; `ACI` values outside the valid set mean nearest; `TrueColor` is ignored for index 7 and pre-R2004; the zero `Ellipse` (equal parameters) is left out by the writer; `BulgeArc` angle range, swap for negative bulge, and NaN/Inf for degenerate input; `Ensure*` compare names case-sensitively while DXF merges case-insensitively; layer "0" and "Standard" always exist; writer drop rules for every entity type.
+- Examples: write and read back through cad/dxf, polyline bulge, Bézier chain as a Spline, Style colours, EnsureLayer, Units.PerPoint, ACIColor, BaseACI, IsBlackOrWhite, ColorOf, NearestLineweight.
+- Fuzz (30 s each, -parallel 2): FuzzBulgeArc (passes through both points, sweep 4·atan|b|), FuzzNearestLineweight, FuzzColor. All clean.
+- Bug found and fixed separately: `NearestLineweight` returned 5 for widths of about 1e17 hundredths of a mm or more and for +Inf (fix/p2c-nearest-lineweight, 55d065a, TestNearestLineweight).
+- Open: `BulgeArc` still has no guard for zero bulge or equal points (documented). cad/dxf `Write` panics on a typed nil entity such as `(*drawing.Line)(nil)` (an untyped nil returns ErrInvalid). Not fixed here because cad/dxf is not this package.
+
+## Reviewer notes: docs, cad/cleanup (2026-12-09, 5:36 AM CST)
+
+Branch au/docs-p2c-cleanup (docs and fuzz tests only, no behaviour change). RadTrace (internal/convert) uses ArcsFromSegments with ArcOptions, BezierToArc, BezierPoint, FitEllipseAxis, MergeCollinear (lines only), MergeArcs (arcs and Béziers: the Béziers pass through, radius 0), Join, PurgeCollinear, UnionRings and Chain; those docs were written against the code and checked with snippets.
+- Package doc: when to use it and when not (clean geometry goes straight into cad/drawing; no polygon booleans or offsetting), units (drawing units, y up, radians, tolerances as distances), ownership (inputs never modified or kept), a quick start matching the new `Example`. The old sketch used undefined variables.
+- MergeCollinear: main already moved its godoc onto the function (16bb270, d208fe1) and merged fix/cleanup-merge-wrap; this branch keeps that text and only adds what it lacked (tol as distances, Kind not checked, overflowing pieces kept and listed first, output order, merged lines rebuilt with only P0/P1/Style and direction may flip, ownership).
+- Every other export now states tolerances and units, zero/negative defaults (ArcOptions: zero or negative means default, not only zero), what comes back unchanged, and output direction and order (MergeArcs output runs counter-clockwise; UnionRings outer loops counter-clockwise, holes clockwise, collinear vertices removed; Join copies, reverses and snaps pieces; a negative or NaN tol joins nothing). Flatten's point counts; Bulge of a full circle is unusable.
+- New: ExampleUnionRings, ExampleBezierToArc, `Example` (quick start); fuzz_test.go with FuzzMergeCollinear, FuzzMergeArcs, FuzzJoin (also PurgeCollinear; every piece in exactly one chain), FuzzArcsFromSegments (also FitCircle, FitEllipseAxis), FuzzBezierAndFlatten (also Length, Bulge, Reverse), FuzzUnionRings: 30 s each, no failure reproduced. One FuzzMergeCollinear run on the loaded box reported a failure whose saved input passes repeatedly: QA found it was the fuzz engine stalling while minimising under load, not a wrong result (run fuzzers with -fuzzminimizetime=1s). MergeCollinear was shown deterministic: 3,023 inputs x 20 runs, at GOMAXPROCS 1 and 2 and from concurrent goroutines, gave bit-identical output. FuzzMergeCollinear now also asserts that two calls give identical output and that input end points are covered. Two further runs of 20 s and 40 s were clean.
+- Open: MergeArcs centre/radius rounding edge (already listed 2026-12-08); MergeCollinear and MergeArcs do not check Kind (documented as a precondition).
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

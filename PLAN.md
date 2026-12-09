@@ -52,17 +52,17 @@ names runs.
 **Waiting board (cross-project; the Library Manager keeps it current and
 sends it to the lead project manager and the MentorSoft and Print2CAD
 project managers on every change).
-Updated 2026-12-08 5:30 PM CST. Tagged: radlib-go v0.3.5 (bab7214, Unicode 18), v0.3.4 (5f7e2e4); radui-go v0.2.3 (11511c2). Apps paused until 2026-12-09 8:00 AM CST (lead PM wakes them).**
+Updated 2026-12-08 9:15 PM CST. Tagged: radlib-go v0.3.5 (bab7214, Unicode 18), v0.3.4 (5f7e2e4); radui-go v0.2.3 (11511c2). Untagged on main: cad/dxf (a070fcb, e6d3a42), yaml alias budget, websocket/oidc, p2c parser limits. Apps paused until 2026-12-09 8:00 AM CST (lead PM wakes them). Usage limit stopped all threads 00:35-03:06 UTC; all resumed.**
 
 | Who | Waits on | For |
 |---|---|---|
 | MentorSoft, Print2CAD | themselves | repin to radlib v0.3.4 / radui v0.2.3 (lead PM wakes them) |
 | MentorSoft | Library Manager | v0.3.6 (Windows serial/win32 memory safety, rv/mentorsoft-sys): own release, off main until Josh's Windows drive run; list of Windows errors mapped to ErrPortLost (995 while open, 1167, 31, 22; 5 pending Josh's unplug test) |
-| MentorSoft | MentorSoft | treat io.EOF from a real port as "port lost" (internal/ansi/client.go:256) before repinning to the serial release |
-| Print2CAD | Print2CAD | PR #9 fixes per review comment (false counters in notched glyphs when rounded; touching neighbours); not in v0.3.4 |
-| Library Manager | builders | rv/mentorsoft-sys purge-counter race fix (reviewed: merge; v0.3.6 after Josh's drive run); fix/yaml-alias-budget (TestAliasBomb flake, alias amplification) |
-| Library Manager | reviewers | rv/fonts |
-| Library Manager | Josh | DWG calibration check; Windows run of the v0.3.2 app/update test exe; Print2CAD 0.2.3-test2; Mac run of radui ⌘W; Windows serial checklist for rv/mentorsoft-sys (when final) |
+| Print2CAD | reviewer | PR #9 re-review (hole count fixes) |
+| Library Manager | builders | js-ast doc fixes (review: merge after fixes); web/fetch+origin sketch revision (review: approve with changes, 16 items); fonts fix round |
+| Library Manager | auditors | web/html+css (then web/dom, web/layout sketches); doc/pdf; markdown/gfx/colorspace; sys/ffi/objc/assoc/dirs/memfd; GPU renderer + display list + libvulkan de-risk sketch |
+| Library Manager | Josh | DWG calibration check; Windows run of the v0.3.2 app/update test exe; Print2CAD 0.2.3-test2; Mac run of radui ⌘W; Windows serial checklist for rv/mentorsoft-sys (step 6 error text) |
+| JS engine | Josh | first-release scope (recommend ES2026 incl. `using`, stage 3 out; Temporal/intl402 in or out?); whether niton DOM types carry a JS wrapper slot |
 
 **app/update on Windows (PM decision, 2026-12-08 3:40 PM CST).** Unverified:
 no app adopts app/update on Windows until Josh's run of its test binary

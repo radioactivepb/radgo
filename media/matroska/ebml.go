@@ -17,10 +17,12 @@
 // as frames. Limits, so that a small file cannot take much memory or
 // time: a track may list at most 8 ContentEncoding elements (more is
 // ErrFormat) and at most one zlib compression per scope (more is
-// media.ErrUnsupported); the frames decoded from one block total at most
-// 64 MiB, and the decoded CodecPrivate of all tracks together at most
-// 64 MiB (over either, a *TrackError wrapping ErrTooLarge; over the
-// CodecPrivate budget the track's CodecPrivate is nil).
+// media.ErrUnsupported); a header-stripping prefix (consecutive ones
+// merged) is at most 256 bytes and the decoded CodecPrivate of all
+// tracks together at most 64 MiB (over either, the track fails with a
+// *TrackError wrapping ErrTooLarge and a nil CodecPrivate); the frames
+// decoded from one block total at most 64 MiB (over it, that block is
+// replaced by a *TrackError wrapping ErrTooLarge).
 //
 // Writer implements media.Muxer. It writes a WebM file when every track
 // uses a WebM codec (VP8, VP9, AV1, Opus, Vorbis, WebVTT) and a Matroska

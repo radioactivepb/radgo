@@ -611,7 +611,9 @@ func (rd *Reader) Tracks() []media.Track { return rd.tracks }
 // algorithms, ContentEncodingType values other than 0 and 1, and more
 // than one zlib compression in one scope (nested zlib). It wraps
 // ErrTooLarge when the track's decoded CodecPrivate would take the total
-// over the 64 MiB shared by all tracks. It wraps ErrFormat for a malformed ContentEncodings element, a repeated one,
+// over the 64 MiB shared by all tracks, or when its header-stripping
+// prefix (consecutive ones merged) is longer than 256 bytes. It wraps
+// ErrFormat for a malformed ContentEncodings element, a repeated one,
 // more than 8 ContentEncoding elements, duplicate ContentEncodingOrder
 // values, an invalid ContentEncodingScope, or a damaged CodecPrivate.
 // Damage found later in single frames is only reported by ReadPacket.

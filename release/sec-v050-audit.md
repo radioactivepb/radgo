@@ -633,13 +633,24 @@ the earlier pass, by the other team's auditor, is
 [sec-pre-v040-pass.md](sec-pre-v040-pass.md) (from branch
 `sec/pre-v040-pass`, commit e602c51, unchanged).
 
-State at radlib-go main bb3884c: fixed and confirmed on main are the
+State at radlib-go main cf8ab36: fixed and confirmed on main are the
 webauthn and pkcs12 fail-open defaults, archive/extract zero limits, S1,
-S5, M1, K1, and F2 to F4 of the earlier pass. Open: S2, S3, S4, W1, W2,
-E1, E2, F4a, the text/regex zero `BacktrackLimit` default, the matroska
-strip-then-zlib case, and F5 and F6 of the earlier pass. F1 of the earlier
-pass (archive/sevenzip) is recorded as fixed in DECISIONS.md; I did not
-re-check it.
+S5, M1, K1, and F2 to F4 of the earlier pass. Also fixed on main, from the
+earlier pass:
+
+- F1 (archive/sevenzip header bomb): merge 5a7e70f of
+  `fix/sevenzip-header-limits` and 8e34a0a, recorded in DECISIONS.md with
+  the other auditor's pass on that commit. Both commits are ancestors of
+  main and `go test ./archive/sevenzip/` passes, `TestHeaderBombs`
+  included. I did not re-run the original 2.5 KB probe: its file is one of
+  the two lost files below.
+- F6 (auth/jwt `Required` accepted a null claim): 1efab84, an ancestor of
+  main. A `null` member now counts as missing; I read the change, and
+  `TestRequiredNull` passes.
+
+Open: S2, S3, S4, W1, W2, E1, E2, F4a, the text/regex zero
+`BacktrackLimit` default, the matroska strip-then-zlib case, and F5 of the
+earlier pass (2^28-pixel image defaults).
 
 Two files the other team's auditor kept outside the repository, the
 archive/sevenzip probe files and a DWG provenance note, are on no branch

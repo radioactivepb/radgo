@@ -28,6 +28,7 @@ Josh (via the lead PM): the lead team picks up from the other team's 3 PM hand-o
 | # | Task | Waits on |
 |---|---|---|
 | J5 | Real-Mac checks: stuck menus, submenu crash, Cmd+W, VoiceOver | Josh's Mac back online |
+|  | radui a11y: reviewer items sf5 and nit6 from the review of mrg/a11y-audit (c20bb99). macOS only, not verified on a Mac | Josh's Mac back online |
 
 ## Bug-fix and testing round (now)
 | # | Task | Repo / branch | State | Owner | Waits on |

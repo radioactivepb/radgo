@@ -1093,3 +1093,25 @@ Open (proposals need API sketches):
   top level only; AXMenu inside the window may confuse VoiceOver.
 - a11y/VOICEOVER_CHECKLIST.md: 85 numbered steps for the first
   VoiceOver run on a Mac.
+
+Follow-up on branch mrg/a11y-audit (2026-12-09, 3:38 PM CST), rebased
+on main, for the reviewer's points:
+- A SpinBox's SetLabel after the first AccessTree left the spin button
+  with the old name and sent no name-change event: SetLabel marks only
+  the box and its ancestors, and the name lives on the field's node.
+  SpinBox.Access now marks the field for rebuild
+  (TestAccessSpinLabelChange).
+- A SpinBox with a Label made a group named the same around its spin
+  button, so the name was read twice. The box adds no node now; its
+  Label (or Form label) names the spin button and its Tooltip describes
+  it (TestAccessSpinLabelNoGroup).
+- macOS: a spin button's text replaced its numeric AXValue, so
+  VoiceOver read an AXIncrementor as text. A node with a Value keeps
+  the number as AXValue; the text attributes still describe the field
+  (TestAXSpinButtonValue, darwin only; vetted for darwin arm64 and
+  amd64, not run on a Mac).
+- Known issue: RoleAlert is documented and mapped as a passing message
+  (a toast). On AT-SPI it is now the notification role (101), not
+  alert (2), so an app that used RoleAlert for a modal alert has it
+  read as a notification. There is no separate alert role; adding one
+  needs an API sketch.

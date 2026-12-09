@@ -797,3 +797,18 @@ with GOWORK=off. Still to review:
   the gfx filter/blur code have only had build, vet and test runs; no
   close read yet.
 - platform/darwin: run on a Mac 2026-12-08, all e2e tests pass.
+
+## Reviewer notes: platform/darwin objc copies (2026-12-08, 9:40 PM CST, branch fix/objc-copies)
+
+Follow-up to the radlib-go au/sys-ffi-objc audit: platform/darwin keeps its own copies of radlib's sys/objc String, PoolPush and PoolPop, with the same two bugs. Both fixes are darwin-only at run time; the logic is in untagged files so it is tested on Linux.
+
+Findings and fixes:
+- High: `darwin.String` (platform/darwin/objc_darwin.go:310) returned nil for invalid UTF-8, because initWithBytes:length:encoding: refuses it, and AppKit then raises NSInvalidArgumentException (setTitle:, accessibility labels, pasteboard), which ends the process. Invalid bytes now become U+FFFD (utf8Bytes in utf8.go). Tests: TestUTF8Bytes (all platforms), TestLiveStringInvalidUTF8 (Mac).
+- High: `PoolPush`/`PoolPop` (objc_darwin.go:294, 300) did not lock the goroutine to its thread, so a pool pushed on one thread could be popped on another. PoolPush now locks and PoolPop unlocks; the lock is undone when the push panics, and PoolPop unlocks in a defer (lockedPush/lockedPop in pool.go). Tests: TestLockedPushPinsThread and TestLockedPushPopUnlock (Linux, using gettid and a blocking nanosleep to make an unlocked goroutine move), TestLivePoolStaysOnItsThread (Mac).
+
+Could radui call radlib instead? Yes: radlib v0.3.1 already has sys/objc String, PoolPush and PoolPop with the same uintptr ID, so these could become thin wrappers (with objc.Load in darwin.Load). The fixes are only on radlib's au/sys-ffi-objc, so that needs a radlib release; the dependency was not changed here.
+
+Open items:
+- Callers in window/cocoa_darwin.go (wait loop, setTitle) pop without defer; a panic there skips the pop and the unlock. On the main thread that changes nothing (it is locked by init), and nothing recovers such a panic today.
+- Mac run: `CGO_ENABLED=0 go test -count=1 -run 'Live|Locked|UTF8' ./platform/darwin`, then the window and a11y tests, on arm64 and amd64.
+- Behaviour an app may notice: text with invalid UTF-8 now shows U+FFFD instead of crashing; goroutines are locked to their thread while a pool is open.

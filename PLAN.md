@@ -2053,6 +2053,15 @@ Open items:
 - Windows run: `go test -count=1 -run TestCallPointerSurvivesStackGrowth ./sys/win32 ./sys/serial` (amd64 and `GOARCH=386`).
 - No behaviour change an app would notice, apart from a few more small heap allocations per call.
 
+## Reviewer notes: docs, cad/cleanup (2026-12-09, 5:36 AM CST)
+
+Branch au/docs-p2c-cleanup (docs and fuzz tests only, no behaviour change). Print2CAD (internal/convert) uses ArcsFromSegments with ArcOptions, BezierToArc, BezierPoint, FitEllipseAxis, MergeCollinear (lines only), MergeArcs (arcs and Béziers: the Béziers pass through, radius 0), Join, PurgeCollinear, UnionRings and Chain; those docs were written against the code and checked with snippets.
+- Package doc: when to use it and when not (clean geometry goes straight into cad/drawing; no polygon booleans or offsetting), units (drawing units, y up, radians, tolerances as distances), ownership (inputs never modified or kept), a quick start matching the new `Example`. The old sketch used undefined variables.
+- MergeCollinear: main already moved its godoc onto the function (16bb270, d208fe1) and merged fix/cleanup-merge-wrap; this branch keeps that text and only adds what it lacked (tol as distances, Kind not checked, overflowing pieces kept and listed first, output order, merged lines rebuilt with only P0/P1/Style and direction may flip, ownership).
+- Every other export now states tolerances and units, zero/negative defaults (ArcOptions: zero or negative means default, not only zero), what comes back unchanged, and output direction and order (MergeArcs output runs counter-clockwise; UnionRings outer loops counter-clockwise, holes clockwise, collinear vertices removed; Join copies, reverses and snaps pieces; a negative or NaN tol joins nothing). Flatten's point counts; Bulge of a full circle is unusable.
+- New: ExampleUnionRings, ExampleBezierToArc, `Example` (quick start); fuzz_test.go with FuzzMergeCollinear, FuzzMergeArcs, FuzzJoin (also PurgeCollinear; every piece in exactly one chain), FuzzArcsFromSegments (also FitCircle, FitEllipseAxis), FuzzBezierAndFlatten (also Length, Bulge, Reverse), FuzzUnionRings: 30 s each, no failure reproduced (one FuzzMergeCollinear run on the loaded box reported a failure whose saved input passes repeatedly; two further runs of 20 s and 40 s were clean).
+- Open: MergeArcs centre/radius rounding edge (already listed 2026-12-08); MergeCollinear and MergeArcs do not check Kind (documented as a precondition).
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

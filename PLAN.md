@@ -18,6 +18,8 @@ Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it
 
 The reviewer is never weaker than the author. Decisions are logged in [DECISIONS.md](DECISIONS.md).
 
+Current task state: [TASKS.md](TASKS.md) (copy of the project's list, kept in step by the lead).
+
 **Order of work** (Josh, handoff-2026-12-09.md section 0). A later tier does not start while an earlier tier has items that can be acted on.
 1. Get familiar: read the handoff, both PLAN.md files, API.md, DECISIONS.md and the open branches and PRs.
 2. Bugs and fixes: crashes, wrong behaviour and security first.

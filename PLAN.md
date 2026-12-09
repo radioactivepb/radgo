@@ -2255,6 +2255,17 @@ Open:
 - desktopentry TestEntryLinear (1 s limit) failed once under -race at load
   30; it passes alone.
 
+## Reviewer notes: docs, cad/drawing (2026-12-09, 5:40 AM CST, branch au/docs-p2c-drawing)
+
+Scope: documentation gate for cad/drawing (docs, examples, fuzz tests only; no code change). Print2CAD (internal/convert) uses the entity types, `Style`, `Units.PerPoint`, `NearestACI`, `BaseACI`, `IsBlackOrWhite` and `NearestLineweight`; those got the closest check against cad/dxf's writer.
+
+- Package doc: purpose, when not to use it (image/gfx, image/svg, cad/cleanup), conventions (units, y up, degrees vs radians, bulge, ACI), a quick start that matches `Example`, validity, concurrency and ownership.
+- Wrong or missing docs fixed: `Style.LineWidth` claimed a polyline width (cad/dxf does not write it); `Style.Lineweight` did not say -3 and values below it mean default, nor that non-standard weights are rounded; zero `Style` colour is ACI 7, not ByLayer; `ACI` values outside the valid set mean nearest; `TrueColor` is ignored for index 7 and pre-R2004; the zero `Ellipse` (equal parameters) is left out by the writer; `BulgeArc` angle range, swap for negative bulge, and NaN/Inf for degenerate input; `Ensure*` compare names case-sensitively while DXF merges case-insensitively; layer "0" and "Standard" always exist; writer drop rules for every entity type.
+- Examples: write and read back through cad/dxf, polyline bulge, Bézier chain as a Spline, Style colours, EnsureLayer, Units.PerPoint, ACIColor, BaseACI, IsBlackOrWhite, ColorOf, NearestLineweight.
+- Fuzz (30 s each, -parallel 2): FuzzBulgeArc (passes through both points, sweep 4·atan|b|), FuzzNearestLineweight, FuzzColor. All clean.
+- Bug found and fixed separately: `NearestLineweight` returned 5 for widths of about 1e17 hundredths of a mm or more and for +Inf (fix/p2c-nearest-lineweight, 55d065a, TestNearestLineweight).
+- Open: `BulgeArc` still has no guard for zero bulge or equal points (documented). cad/dxf `Write` panics on a typed nil entity such as `(*drawing.Line)(nil)` (an untyped nil returns ErrInvalid). Not fixed here because cad/dxf is not this package.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

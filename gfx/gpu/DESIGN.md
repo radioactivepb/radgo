@@ -1,3 +1,5 @@
+> EXPERIMENTAL design, WORK IN PROGRESS: not built; open questions decided at build time.
+
 # gfx/gpu: GPU renderer API sketch
 
 Status: **sketch for independent review** (2026-12-08). No code yet: the

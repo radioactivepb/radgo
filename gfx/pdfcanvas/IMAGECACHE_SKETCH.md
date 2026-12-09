@@ -1,3 +1,5 @@
+> EXPERIMENTAL design, WORK IN PROGRESS: not built; open questions decided at build time.
+
 # Sketch: correct image cache in pdfcanvas (`*gfx.Surface` keys)
 
 Status: design sketch for review (task 23). No code yet.

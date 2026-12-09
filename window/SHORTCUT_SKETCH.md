@@ -1,3 +1,5 @@
+> EXPERIMENTAL design, WORK IN PROGRESS: not built; open questions decided at build time.
+
 # Sketch: one `Primary+` shortcut token, resolved in `window`
 
 Status: design sketch for review (task 22). No code yet.

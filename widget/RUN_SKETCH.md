@@ -1,3 +1,6 @@
+> EXPERIMENTAL design, WORK IN PROGRESS: not built; open questions decided at build time.
+> Chosen: a11y.Open(ctx, *Options) (PM 2026-12-09); build paused.
+
 # API sketch: `a11y.Open(ctx, *Options)`, `widget.RunWith`, `Root.Step`
 
 Status: design approved with changes by the reviewer (2026-12-09, 2:48 PM

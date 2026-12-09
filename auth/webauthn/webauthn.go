@@ -149,8 +149,9 @@ type CredentialDescriptor struct {
 // was documented, a zero Expires meant the session never expired.
 //
 // AllowCredentials, when not empty, lists the only credential IDs
-// FinishLogin and VerifyAssertion accept. UserID, when set, is the user
-// the credential must belong to; both checks are skipped when the
+// FinishLogin and VerifyAssertion accept; it always applies, and a
+// zero-length ID never matches it. UserID, when set, is the user the
+// credential must belong to; that check (only) is skipped when the
 // credential's UserID is empty.
 type Session struct {
 	Challenge        Bytes     `json:"challenge"`
@@ -571,11 +572,17 @@ var ErrUnknownCredential = errors.New("webauthn: unknown credential")
 // in it (checked before lookup is called; the error wraps
 // ErrUnknownCredential). With an empty list (a discoverable, passkey
 // sign-in) the response must carry a user handle, and the credential's
-// UserID must match it. A nil credential from lookup also wraps
+// UserID must match it; that check is skipped when the stored
+// credential's UserID is empty. When both s.UserID and the credential's
+// UserID are set they must be equal (checked by VerifyAssertion). A nil s
+// is an error, as in VerifyAssertion. A nil credential from lookup also wraps
 // ErrUnknownCredential. An expired session, or one with a zero Expires,
 // gives an error wrapping ErrSessionExpired. The rest is checked by
 // VerifyAssertion.
 func (rp *RelyingParty) FinishLogin(s *Session, body []byte, lookup CredentialLookup) (*Credential, error) {
+	if s == nil {
+		return nil, errors.New("webauthn: no session")
+	}
 	var r AuthenticationResponse
 	if err := json.Unmarshal(body, &r); err != nil {
 		return nil, fmt.Errorf("webauthn: authentication response: %v", err)
@@ -620,14 +627,16 @@ func (rp *RelyingParty) FinishLogin(s *Session, body []byte, lookup CredentialLo
 }
 
 // checkAllowed reports whether id is in s.AllowCredentials; an empty list
-// allows any ID.
+// allows any ID. With a non-empty list a zero-length ID is rejected, so an
+// empty entry (a session stored with a lost ID) cannot match a credential
+// stored with an empty ID.
 func checkAllowed(s *Session, id []byte) error {
 	if len(s.AllowCredentials) == 0 {
 		return nil
 	}
 	found := false
 	for _, a := range s.AllowCredentials {
-		if subtle.ConstantTimeCompare(a, id) == 1 {
+		if len(id) > 0 && subtle.ConstantTimeCompare(a, id) == 1 {
 			found = true
 		}
 	}
@@ -646,7 +655,8 @@ func checkAllowed(s *Session, id []byte) error {
 // credential against the session as FinishLogin does:
 //
 //   - When s.AllowCredentials is not empty, cred.ID must be in it, or the
-//     error wraps ErrUnknownCredential. An empty list (a discoverable,
+//     error wraps ErrUnknownCredential. A zero-length cred.ID is never in
+//     it. An empty list (a discoverable,
 //     passkey sign-in) accepts any credential.
 //   - When both s.UserID and cred.UserID are set they must be equal. When
 //     either is empty (a usernameless sign-in, or a credential stored

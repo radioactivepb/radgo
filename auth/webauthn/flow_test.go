@@ -287,13 +287,52 @@ func TestVerifyAssertionUserID(t *testing.T) {
 	ro, s, _ := rp.BeginLogin(&LoginOptions{Allow: []Credential{*c}})
 	s.UserID = []byte("user-1")
 	cd, ad, sig := k.assertion(t, ro)
-	if _, err := rp.VerifyAssertion(s, c, cd, ad, sig); err == nil {
-		t.Fatal("credential of another user accepted")
+	const wrongUser = "webauthn: credential belongs to another user"
+	if _, err := rp.VerifyAssertion(s, c, cd, ad, sig); err == nil || err.Error() != wrongUser {
+		t.Fatalf("credential of another user: err = %v, want %q", err, wrongUser)
+	}
+	// FinishLogin reports the same error, once (from VerifyAssertion).
+	ro2, s2, _ := rp.BeginLogin(&LoginOptions{Allow: []Credential{*c}})
+	s2.UserID = []byte("user-1")
+	_, err := rp.FinishLogin(s2, k.get(ro2, "https://example.com", nil), func(id, uh []byte) (*Credential, error) { return c, nil })
+	if err == nil || err.Error() != wrongUser {
+		t.Fatalf("FinishLogin, credential of another user: err = %v, want %q", err, wrongUser)
 	}
 	// A session or credential without a user ID skips the check, as in
 	// FinishLogin.
 	s.UserID = nil
 	if _, err := rp.VerifyAssertion(s, c, cd, ad, sig); err != nil {
 		t.Fatalf("session without user ID: %v", err)
+	}
+}
+
+// FinishLogin with a nil session must return an error, not panic.
+func TestFinishLoginNilSession(t *testing.T) {
+	rp := &RelyingParty{ID: "example.com", Origins: []string{"https://example.com"}}
+	k, c := register(t, rp, []byte("user-1"))
+	ro, _, _ := rp.BeginLogin(nil)
+	lookup := func(id, uh []byte) (*Credential, error) { return c, nil }
+	_, err := rp.FinishLogin(nil, k.get(ro, "https://example.com", []byte("user-1")), lookup)
+	_, verr := rp.VerifyAssertion(nil, c, nil, nil, nil)
+	if err == nil || verr == nil || err.Error() != verr.Error() {
+		t.Fatalf("FinishLogin(nil) err = %v, VerifyAssertion(nil) err = %v; want the same error", err, verr)
+	}
+}
+
+// An empty entry in AllowCredentials must not match a credential with an
+// empty ID.
+func TestAllowListEmptyID(t *testing.T) {
+	rp := &RelyingParty{ID: "example.com", Origins: []string{"https://example.com"}}
+	k, c := register(t, rp, []byte("user-1"))
+	ro, s, _ := rp.BeginLogin(&LoginOptions{Allow: []Credential{*c}})
+	s.AllowCredentials = []Bytes{{}}
+	cd, ad, sig := k.assertion(t, ro)
+	empty := *c
+	empty.ID = nil
+	if _, err := rp.VerifyAssertion(s, &empty, cd, ad, sig); !errors.Is(err, ErrUnknownCredential) {
+		t.Fatalf("empty ID against empty allow entry: err = %v, want ErrUnknownCredential", err)
+	}
+	if err := checkAllowed(s, []byte{}); !errors.Is(err, ErrUnknownCredential) {
+		t.Fatalf("checkAllowed(empty): err = %v", err)
 	}
 }

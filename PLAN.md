@@ -151,7 +151,7 @@ What this means:
 - **radlib main bf83ea3:** every commit since v0.4.0 has been reviewed (app/build v2 plus its fixes, PR #9, PR #10, dxf, textenc, lineweight, doc/pdf, http3, httpcache, zstd, web/origin, ffi/objc, encoding-app, win32). gofmt and vet are clean on 5 targets.
   - **`go test -race ./...` fails on two timing tests only, both under load:** doc/markdown TestPathological (deeply nested lists 11 s) and web/css TestLinearBlocks (3–5 s).
   - **Fix:** merge au/markdown-gfx after its review fixes (gfx left-clip interpolation from the near endpoint, the mirrored huge-coordinate check, a count-based cubic test, a GFM table cell cap). That removes the quadratic list case. Give the timing assertions a race-aware bound.
-  - **Release notes:** release/v0.5.0-notes.md (draft; the old notes-draft.md is merged into it). The fixes section is drafted in the manager's scratch notes; rebuild it from `git log --first-parent v0.4.0..main` if lost.
+  - **Release notes:** release/v0.5.0-notes.md (draft; the old notes-draft.md is merged into it). Rebuilt against `git log --first-parent v0.4.0..origin/main` on branch rel/v0.5.0-docs; the checklist is release/v0.5.0-checklist.md.
 - **radui main ab55cfb:** genalias-sort and objc-copies are merged. Three items block the tag:
   1. widget TestDamageRepaint fails under -race every run (since v0.3.0), so the test needs to become deterministic.
   2. fix/pdfcanvas-actualtext needs its review fixes: out-of-order clusters, a documented base+mark gap, RADUI_REQUIRE_FONTS=1.

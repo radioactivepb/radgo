@@ -65,10 +65,11 @@ type AppSpec struct {
 	// Release, when not nil, adds the sign and release steps that
 	// publish the AppImages, archives and checksums to a Forgejo or
 	// Gitea release. An empty Tag means "v" + version and an empty
-	// Title means "Name version". With an empty Tag the release step
-	// fails unless the version is a tagged, unmodified commit or was
-	// given with -Dversion, so that a stray run cannot create a tag
-	// such as v1.2.0-3-g1a2b3c4-dirty on the server.
+	// Title means "Name version". When the tag is empty or contains
+	// [Builder.Version], the release step fails unless the version is
+	// a tagged, unmodified commit or was given with -Dversion, so that
+	// a stray run cannot create a tag such as v1.2.0-3-g1a2b3c4-dirty
+	// on the server.
 	Release *ForgejoRelease
 }
 
@@ -236,15 +237,15 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 		var guard *Step
 		if rel.Tag == "" {
 			rel.Tag = "v" + version
-			// The tag comes from the version. One that git describe made
-			// up for an untagged or modified tree would have the server
-			// create a tag such as v1.2.0-3-g1a2b3c4-dirty on its default
-			// branch, so refuse it.
-			if _, given := b.defines["version"]; !given && !taggedVersion(version) {
-				guard = b.Step("release-version", func(context.Context, *Run) error {
-					return fmt.Errorf("version %q is not a tagged, unmodified commit: tag the commit, pass -Dversion=..., or set Release.Tag", version)
-				}).Describe("refuse to release an untagged or modified tree")
-			}
+		}
+		// A version that git describe made up for an untagged or
+		// modified tree would have the server create a tag such as
+		// v1.2.0-3-g1a2b3c4-dirty on its default branch, so refuse a
+		// tag that carries one.
+		if _, given := b.defines["version"]; !given && !taggedVersion(version) && strings.Contains(rel.Tag, version) {
+			guard = b.Step("release-version", func(context.Context, *Run) error {
+				return fmt.Errorf("version %q is not a tagged, unmodified commit: tag the commit, pass -Dversion=..., or set a Release.Tag without the version", version)
+			}).Describe("refuse to release an untagged or modified tree")
 		}
 		if rel.Title == "" {
 			rel.Title = app.Name + " " + version

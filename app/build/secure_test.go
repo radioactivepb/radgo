@@ -82,3 +82,25 @@ func TestTaggedVersion(t *testing.T) {
 		}
 	}
 }
+
+// The release guard covers a tag that embeds the derived version, and
+// leaves a fixed tag alone.
+func TestReleaseGuardCustomTag(t *testing.T) {
+	spec := func(b *Builder, tag string) *AppSpec {
+		return &AppSpec{
+			App:     pack.App{ID: "com.example.Hello", Name: "Hello"},
+			Main:    "./cmd/hello",
+			Release: &ForgejoRelease{Server: "https://git.example", Repo: "me/app", Tag: tag},
+		}
+	}
+	b, _ := newTest(t, "", "release-version") // not a git repository: version "dev"
+	b.App(spec(b, "hello-v"+b.Version()))
+	if err := b.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "not a tagged") {
+		t.Errorf("tag with the derived version: err = %v", err)
+	}
+	b, _ = newTest(t, "", "release-version")
+	b.App(spec(b, "nightly"))
+	if err := b.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "unknown step") {
+		t.Errorf("fixed tag: err = %v, want no guard step", err)
+	}
+}

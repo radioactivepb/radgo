@@ -223,7 +223,7 @@ Audited 2026-12-09 (US Central) against API.md on main, using `go doc -all`, the
 
 ### MentorSoft: system
 
-Audited main at 8873d16, 2026-12-09 5:32 AM CST. I ran `go doc -all` under GOOS=linux, darwin and windows for every sys/* package, and file:line references point into sys/. In-flight branches (fix/win32-call-escape, merged 6bc168f; au/sys-ffi-objc, merged as au/sys-ffi-objc-3, 82477e4; rv/mentorsoft-sys, no longer on the remote) were not looked at.
+Audited main at 8873d16, 2026-12-09 5:32 AM CST. I ran `go doc -all` under GOOS=linux, darwin and windows for every sys/* package, and file:line references point into sys/. In-flight branches (fix/win32-call-escape, merged 6bc168f; au/sys-ffi-objc, merged as au/sys-ffi-objc-3, 82477e4; rv/mentorsoft-sys, merged e328c6d) were not looked at.
 
 **Exported API by GOOS:**
 - These packages expose the same names on every OS, with stubs where a backend is missing: assoc, autostart, dbus, dirs, fswatch, hotkey, idle, keyring, netmon, notify, power, serial and tray.

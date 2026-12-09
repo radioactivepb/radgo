@@ -3,6 +3,7 @@ package webp
 import (
 	"bytes"
 	"encoding/binary"
+	"image"
 	"os"
 	"runtime"
 	"testing"
@@ -185,5 +186,37 @@ func TestAlphaPreprocessing(t *testing.T) {
 		if (err == nil) != (pp <= 1) {
 			t.Errorf("pre-processing %d: err %v", pp, err)
 		}
+	}
+}
+
+// libwebp's demuxer (and so Chrome and Pillow) takes a frame's size from
+// its bitstream, not from the ANMF header, and only checks that the frame
+// fits the canvas. Pillow 13 (libwebp 1.6.0) shows the first three files
+// with a 2x2 frame at the origin and refuses the last.
+func TestFrameSizeFromBitstream(t *testing.T) {
+	mk := func(fw, fh, bw, bh, x int) []byte {
+		return riffFile(vp8xChunk(0x12, 4, 4), chunkBytes("ANIM", make([]byte, 6)),
+			anmfChunk(x, 0, fw, fh, 0, chunkBytes("VP8L", vp8lSolid(bw, bh, 0xff112233))))
+	}
+	for _, c := range []struct {
+		name              string
+		fw, fh, bw, bh, x int
+	}{
+		{"ANMF larger", 4, 4, 2, 2, 0},
+		{"ANMF smaller", 1, 1, 2, 2, 0},
+		{"ANMF past the canvas", 1 << 20, 3, 2, 2, 0},
+	} {
+		a, _, err := (&Decoder{}).DecodeAll(mk(c.fw, c.fh, c.bw, c.bh, c.x))
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if r := a.Frames[0].Image.Rect; r != image.Rect(0, 0, 2, 2) {
+			t.Errorf("%s: frame %v, want (0,0)-(2,2)", c.name, r)
+		}
+	}
+	// A 4x4 bitstream at x=2 leaves the 4x4 canvas, whatever ANMF says.
+	if _, err := (&Decoder{}).Parse(mk(2, 2, 4, 4, 2)); err == nil {
+		t.Error("frame outside the canvas accepted")
 	}
 }

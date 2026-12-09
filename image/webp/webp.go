@@ -218,11 +218,12 @@ func (f *file) parseFrame(b []byte) (frameSrc, error) {
 	if len(b) < 16 {
 		return frameSrc{}, errRIFF
 	}
+	// The ANMF header's width and height (b[6:12]) are not used: like
+	// libwebp's demuxer, which Chrome uses, the frame takes its size from
+	// its bitstream.
 	fr := frameSrc{
 		x:   2 * u24(b[0:]),
 		y:   2 * u24(b[3:]),
-		w:   u24(b[6:]) + 1,
-		h:   u24(b[9:]) + 1,
 		dur: time.Duration(u24(b[12:])) * time.Millisecond,
 	}
 	if b[15]&2 != 0 {
@@ -230,9 +231,6 @@ func (f *file) parseFrame(b []byte) (frameSrc, error) {
 	}
 	if b[15]&1 != 0 {
 		fr.dispose = anim.DisposeBackground
-	}
-	if fr.x+fr.w > f.info.Width || fr.y+fr.h > f.info.Height {
-		return frameSrc{}, errRIFF
 	}
 	cs, err := readChunks(b[16:])
 	if err != nil {
@@ -252,13 +250,14 @@ func (f *file) parseFrame(b []byte) (frameSrc, error) {
 			if err != nil {
 				return frameSrc{}, err
 			}
-			if w != fr.w || h != fr.h {
-				return frameSrc{}, errRIFF
-			}
+			fr.w, fr.h = w, h
 			fr.img = c
 		}
 	}
 	if fr.img.id == "" {
+		return frameSrc{}, errRIFF
+	}
+	if fr.x+fr.w > f.info.Width || fr.y+fr.h > f.info.Height {
 		return frameSrc{}, errRIFF
 	}
 	if fr.img.id == "VP8L" {

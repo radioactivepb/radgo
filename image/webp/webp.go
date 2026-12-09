@@ -18,8 +18,9 @@ import (
 	"git.radon.win/radon/radlib-go/image/anim"
 )
 
-// DefaultMaxPixels bounds the canvas and each frame when a Decoder sets no
-// limit: 2^28 pixels, 1 GiB as NRGBA.
+// DefaultMaxPixels bounds the canvas, and the total area of the frames
+// DecodeAll returns, when a Decoder sets no limit: 2^28 pixels, 1 GiB as
+// NRGBA.
 const DefaultMaxPixels = 1 << 28
 
 var (
@@ -47,8 +48,9 @@ type Info struct {
 
 // Decoder holds decoding options. The zero value is ready to use.
 type Decoder struct {
-	// MaxPixels bounds width*height of the canvas and of every frame.
-	// Zero means DefaultMaxPixels.
+	// MaxPixels bounds width*height of the canvas and of every frame, and
+	// for DecodeAll the sum of all frame areas, since it holds every
+	// frame. Zero means DefaultMaxPixels.
 	MaxPixels int
 }
 
@@ -402,11 +404,24 @@ func (d *Decoder) Parse(data []byte) (*Info, error) {
 }
 
 // DecodeAll decodes every frame. A still image gives one frame covering
-// the canvas.
+// the canvas. It returns an error, before decoding any pixels, when the
+// canvas or the frames' areas added together exceed MaxPixels, and fails
+// as a whole if any frame fails. The returned frames and Info are owned by
+// the caller; Info's ICC, EXIF and XMP alias data. Safe for concurrent
+// use: a Decoder is only read.
 func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error) {
 	f, err := parse(data, d.max())
 	if err != nil {
 		return nil, nil, err
+	}
+	// A canvas-sized frame of one colour takes a few bytes, so bound what
+	// the frames hold together before decoding any of them.
+	total := int64(0)
+	for i := range f.frames {
+		total += int64(f.frames[i].w) * int64(f.frames[i].h)
+		if total > int64(d.max()) {
+			return nil, nil, errTooBig
+		}
 	}
 	a := &anim.Animation{Width: f.info.Width, Height: f.info.Height, LoopCount: f.info.LoopCount, Background: f.info.Background}
 	for i := range f.frames {

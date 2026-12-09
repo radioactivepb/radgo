@@ -108,3 +108,27 @@ func TestCanvasAreaOverflow(t *testing.T) {
 		t.Fatalf("DecodeImage 65536x65537: %v, want errTooBig", err)
 	}
 }
+
+// DecodeAll holds every frame, and a canvas-sized lossless frame of one
+// colour takes a few bytes, so the frames together must stay within
+// MaxPixels (as in image/apng), not only each frame.
+func TestFrameAreaTotal(t *testing.T) {
+	const side = 1024
+	frame := anmfChunk(0, 0, side, side, 0, chunkBytes("VP8L", vp8lSolid(side, side, 0xff102030)))
+	chunks := [][]byte{vp8xChunk(0x02, side, side), chunkBytes("ANIM", make([]byte, 6))}
+	for i := 0; i < 3; i++ {
+		chunks = append(chunks, frame)
+	}
+	data := riffFile(chunks...)
+	d := &Decoder{MaxPixels: 2 * side * side}
+	if _, _, err := d.DecodeAll(data); err != errTooBig {
+		t.Fatalf("DecodeAll of 3 frames over a limit of 2: %v, want errTooBig", err)
+	}
+	// One frame is decoded for DecodeImage, so it still works.
+	if _, _, err := d.DecodeImage(data); err != nil {
+		t.Fatalf("DecodeImage: %v", err)
+	}
+	if a, _, err := (&Decoder{MaxPixels: 3 * side * side}).DecodeAll(data); err != nil || len(a.Frames) != 3 {
+		t.Fatalf("DecodeAll within the limit: %v", err)
+	}
+}

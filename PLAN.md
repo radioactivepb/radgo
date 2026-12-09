@@ -2,6 +2,53 @@
 
 Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it before starting; add a line when a decision is made.
 
+## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
+
+**Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.
+
+| Role | Default model |
+|---|---|
+| lead | Opus |
+| senior | Opus (Fable only for the hardest work) |
+| junior | Sonnet (Haiku for mechanical work) |
+| reviewer | Fable 5.2 medium, a standing thread (Opus for small diffs) |
+| QA | Opus |
+| security auditor | Fable |
+| release | Sonnet |
+
+The reviewer is never weaker than the author. Decisions are logged in [DECISIONS.md](DECISIONS.md).
+
+**Order of work** (Josh, handoff-2026-12-09.md section 0). A later tier does not start while an earlier tier has items that can be acted on.
+1. Get familiar: read the handoff, both PLAN.md files, API.md, DECISIONS.md and the open branches and PRs.
+2. Bugs and fixes: crashes, wrong behaviour and security first.
+3. Minor modifications: doc-gate gaps, API consistency, merging or closing finished branches.
+4. Major modifications: API breaks and restructures, then releases (radlib v0.5.0, radui v0.5.0 matched).
+5. Features.
+
+**Ready briefs, radlib-go** (role, model; the lead may change a model per task).
+- Tier 1: familiarize. Each worker reads the files above first.
+- Tier 2, bugs:
+  - PR #9 `fix/outlinetext-holes-topo`, review then merge: reviewer, Fable medium.
+  - `fix/websocket-oidc`, `fix/dxf-followups`, `fix/win32-call-escape`, `fix/unicode-bugs`, `be/fix-zstd-window`: reviewer, one at a time, Fable medium (Opus for small diffs). Check first whether `fix/yaml-alias-budget`, `be/fix-http3-path` and `be/fix-httpcache-status` already merged (the PLAN shows merge commits); if so, delete the branches.
+  - DXF round trip drops zero-height text: senior, Opus.
+  - `textenc.EncodeFile` HTML error mode writes `&#NNNN;` into files: senior, Opus (fix or document the warning).
+  - Security pass over the new parsers and network code, after the fixes: security auditor, Fable.
+- Tier 3, minor:
+  - Documentation-gate audit (used packages, browser packages, rest), checking accuracy: junior, Sonnet, with the reviewer checking.
+  - AppImage runtime checksum pin in `build.go` (`AppSpec.AppImage.RuntimeSHA256`): junior, Sonnet.
+  - Review or close `au/*` and `rv/*` branches (keep one of `au/sys-ffi-objc` and `au/sys-ffi-objc-2`; keep one of `be/fetch-core` and `be/web-origin`): reviewer, Fable medium. Fold PLAN-only branches into PLAN.md: junior, Sonnet.
+  - Record each `sketch/*` branch in PLAN.md as a planned item: junior, Sonnet.
+  - Delete merged branches: junior, Haiku.
+- Tier 4, major:
+  - `remove/v0.4.0-legacy` (net/ntlm, crypto/md4, net/bloburl): needs Josh's decision first. Senior, Opus, after the yes.
+  - API review list and `api-breaks.txt` for the matched v0.5.0: senior, Opus, with the reviewer.
+  - v0.5.0: QA, Opus, runs the checks; release, Sonnet, tags only after the reviewer confirms every commit since v0.4.0 was reviewed and Josh says yes.
+- Tier 5, features (each starts with a reviewed API sketch; huge browser features stay paused until Josh says):
+  - Repo-survey fold-ins: wait for Josh's pick.
+  - Clean-room DWG: only a session that never saw LibreDWG, ODA spec only; senior, Opus.
+  - `feat/scan`: wait for Print2CAD to finish.
+  - JS engine, `web/*`, `storage/*`, `text/*` sketches: senior, Opus; JS engine staged across workers.
+
 > **Josh's guiding line (2026-12-08, via the lead PM):** "Basically the radlib and radui should be moving towards a beautiful library set right now at light speed but also following our rules and correctness ideals."
 > In practice: maximum speed through more parallel builder-and-reviewer pairs, never by skipping steps. An API sketch is reviewed before code; then branch, independent review, merge. Correctness and a clean, consistent API come first; naming, error handling, docs and package layout stay consistent across both libraries. If reviews queue up, add reviewers or slow the builders; never thin out a review.
 

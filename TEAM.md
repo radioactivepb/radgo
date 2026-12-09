@@ -70,3 +70,13 @@ Every coordination file lives in the repo, committed and pushed to main; nothing
 - **TEAM.md**: roster, flow and this file map.
 - **SHORTHAND.md**: the shorthand codes; the only reference.
 - **release/**: release notes, checklists, test plans, security and audit reports, branch inventories.
+
+## Token rules (Josh, 2026-12-09; every team and project)
+
+1. Fresh context: no session runs past about 150K tokens of context. At a clean point, update HANDOFF.md and TASKS.md, push, end the session, and start a fresh one from HANDOFF.md. Leads too.
+2. Short-lived workers: one worker per batch or task. End it when done; don't keep idle workers.
+3. Model fit: Sonnet or Haiku for docs, stale branches and mechanical work. Opus or Fable only for conflicts, review and security.
+4. Small output: tests show failures only (`-run`, `| tail`, filtered `-json`). Don't dump full logs or diffs into context; read only the hunks you need.
+5. Shorthand is mandatory for messages, reports, briefs and end-of-turn text. Reasoning may use shorthand for routine work; reviewers and security auditors reason in normal language.
+6. No polling or sleep loops; wait for notifications.
+7. Codes: only those in SHORTHAND.md; add a new one there first.

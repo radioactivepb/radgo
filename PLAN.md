@@ -29,6 +29,42 @@ official conformance suite for its standard where one exists.
 
 Status as of 2026-12-07: round 2 in progress (sections below).
 
+## Reviewer notes: post-release review of v0.3.5..v0.4.0 (2026-12-09 12:20 AM CST)
+
+v0.4.0 was tagged before 69 of its commits had been reviewed by the
+project reviewer (write-up: /mnt/project-files/release/v0.4.0-unreviewed-commits.md
+in the project files). **Rule from now on: before any tag, diff main
+against the last tag and confirm every commit in the range was reviewed.**
+
+Reviewed afterwards, nothing found that needs a patch release:
+
+- Mechanical: `go vet` clean on linux amd64/386/arm64, darwin/arm64,
+  windows/amd64, freebsd/amd64; font, yaml and cad tests pass on 386; all
+  25 new fuzz targets ran 10 s each without a failure.
+- net/http3 (`:path`, Response.TLS) and net/httpcache (Cache-Status):
+  read line by line, no findings.
+- encoding/yaml alias budget: read; alias and merge bombs, deep nesting
+  and 300,000-key documents finish or fail in under 1 s and under 500 MB.
+  Note: a document under 100 KB can still allocate about 500 MB (the
+  1.7M-visit floor), as the comment says; callers with many concurrent
+  untrusted documents should know.
+- cad/dxf: oversized and malformed files read in under 0.5 s and written
+  files read back. Open: `Read` then `Write` drops TEXT whose height is
+  0. Write documents that it leaves such text out, but height 0 is valid
+  DXF ("use the text style's height"), so Read should resolve it from
+  the style or Write should keep it.
+- cad/cleanup: every entry point with NaN, Inf, huge, tiny and
+  degenerate input and tolerances, 60,000 points each: no slow case.
+- font/sfnt: advances, outlines (control bounds) and cmap lookups equal
+  fontTools on all 276,188 glyphs of 36 installed fonts, TrueType and CFF.
+- font/sysfont: scan limits and FIFO handling read, no findings.
+- text/textenc `EncodeFile`: UTF-16LE/BE output correct, replacement
+  returns ErrNoEncoder. Open (doc): with the HTML error mode it writes
+  `&#NNNN;` references into the file; the doc should tell file writers to
+  use Fatal and handle the error.
+- Not read closely: script/js/ast (experimental; vet, tests and FuzzWTF8
+  only), font/shape and font/color changes (tests and fuzzing only).
+
 ## Current state and next steps (2026-12-08 10:45 AM CST)
 
 Read this first when picking the project up, for example from a new

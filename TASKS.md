@@ -31,7 +31,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | 2 | Review and merge a11y fix branches | radui | done: 3 merged by the other team (3143ba7, 264c4a7, 0337646); `fix/a11y-darwin-class` is theirs and stays open (reviewer finding in radui-go DECISIONS.md: no behaviour change) | reviewer | |
 | 3 | Review and merge PDF ActualText fix | radui | done: merged by the other team (c1d7bf6); RTL doc note follow-up in `docs/tier2-followups` | reviewer, junior | |
 | 4 | Confirm DXF zero-height text and EncodeFile fixes | radlib | done: both on main (a8830f4, 5ae60a9); `fix/dxf-followups` already gone | reviewer | |
-| 5 | Security pass over new parsers and network code | radlib | in progress | security auditor | |
+| 5 | Security pass over older (pre-v0.4.0) parsers and network code not covered by the other team's `sec/v050-audit`: websocket, cookiejar, doh, yaml, font, image, docx, xlsx, sevenzip, zipx, compress, web html/css, jose/jwt | radlib | in progress | security auditor | |
 | 6 | Real-Mac QA checklist (see J5) | radui | blocked | QA + Josh | J5 |
 
 ## Tier 3: minor

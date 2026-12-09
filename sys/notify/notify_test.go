@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -232,4 +233,53 @@ func TestNoServer(t *testing.T) {
 	if _, err := New(Options{AppName: "x"}); err != ErrUnavailable {
 		t.Errorf("got %v", err)
 	}
+}
+
+// TestEmptyReplies checks that a server answering Notify or
+// GetCapabilities with no value gives an error instead of an index out
+// of range panic.
+func TestEmptyReplies(t *testing.T) {
+	startBus(t)
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bus.Close()
+	var emptyCaps atomic.Bool
+	bus.Export(fdPath, fdIface, &dbus.Interface{Methods: map[string]dbus.Method{
+		"GetCapabilities": {Call: func(*dbus.Message, []any) ([]any, error) {
+			if emptyCaps.Load() {
+				return nil, nil
+			}
+			return nil, &dbus.CallError{Name: "test.Fallback"}
+		}},
+		"Notify": {In: "susssasa{sv}i", Call: func(*dbus.Message, []any) ([]any, error) { return nil, nil }},
+	}})
+	if r, err := bus.RequestName(context.Background(), fdName, dbus.NameFlagDoNotQueue); err != nil || r != dbus.NameReplyPrimaryOwner {
+		t.Fatal("name", r, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	try := func(name string, f func() error) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("%s panicked: %v", name, r)
+			}
+		}()
+		if err := f(); err == nil {
+			t.Errorf("%s: no error for an empty reply", name)
+		}
+	}
+	emptyCaps.Store(true)
+	try("New", func() error {
+		n, err := New(Options{AppName: "x", Backend: Freedesktop})
+		if err == nil {
+			n.Close()
+		}
+		return err
+	})
+	// Send: open with GetCapabilities answered, then Notify answers empty.
+	f := &freedesktop{bus: bus, server: map[string]uint32{}, ours: map[uint32]string{}, tokens: map[uint32]string{}}
+	try("Send", func() error { return f.send(ctx, "n1", &Notification{Title: "t"}) })
+	try("Capabilities", func() error { _, err := f.capabilities(ctx); return err })
 }

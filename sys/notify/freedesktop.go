@@ -4,6 +4,7 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"image"
 	"image/draw"
 	"os"
@@ -193,6 +194,9 @@ func (f *freedesktop) send(ctx context.Context, id string, n *Notification) erro
 	if err != nil {
 		return err
 	}
+	if len(vs) != 1 {
+		return errBadReply
+	}
 	sid, _ := vs[0].(uint32)
 	f.mu.Lock()
 	if replaces != 0 && replaces != sid {
@@ -203,6 +207,10 @@ func (f *freedesktop) send(ctx context.Context, id string, n *Notification) erro
 	f.mu.Unlock()
 	return nil
 }
+
+// errBadReply is returned when the server's reply does not have the
+// method's one value.
+var errBadReply = errors.New("notify: bad reply from the notification server")
 
 func urgencyByte(u Urgency) byte {
 	switch u {
@@ -242,6 +250,9 @@ func (f *freedesktop) capabilities(ctx context.Context) ([]string, error) {
 	vs, err := f.bus.Call(ctx, fdName, fdPath, fdIface, "GetCapabilities", "")
 	if err != nil {
 		return nil, err
+	}
+	if len(vs) != 1 {
+		return nil, errBadReply
 	}
 	caps, _ := vs[0].([]string)
 	return caps, nil

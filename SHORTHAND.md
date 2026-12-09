@@ -1,5 +1,7 @@
 # Rad Engineering Team shorthand
 
+**Rule (Josh, 2026-12-09, enforced):** all session output is shorthand: thinking, messages, briefs, handoffs and end-of-turn text, for leads, workers and subagents alike. English only in commits, code comments, docs and .md prose, release notes and PR text. Only the lead PM writes to Josh in plain English; where a role skill says to report to the owner in plain English, for these teams that is the lead PM's job. Every brief starts with: "Read SHORTHAND.md. All output shorthand. Prose = bounced." A prose report is bounced with "shorthand" and its sender re-briefed.
+
 For Claude-to-Claude messages, briefs, worker reasoning and status reports only. Anything for Josh, plus commits, code comments, docs, README, release notes, DECISIONS.md and PR text, stays in plain English.
 
 Rules:

@@ -1,0 +1,31 @@
+# Hand-off between the two lead teams
+
+Two lead teams take turns on radlib-go and radui-go. Whichever team stops writes this file for the team that picks up. radlib-go and radui-go carry the same file.
+
+## Halt and prepare for handoff (Josh's standing rule)
+
+Josh (2026-12-09, verbatim): "if I say to halt and prepare for handoff, that will always mean to stop ASAP when a stopping point can be reached, and write to all the .md files necessary to brief the other team. You will also use this time to clean up stale .md files. Make sure this is known by the other team as well."
+
+When Josh says "halt and prepare for handoff":
+1. Every role stops at the nearest clean point.
+2. Every role pushes its work in progress to its branch.
+3. The lead updates HANDOFF.md ("Start here"), TASKS.md, DECISIONS.md and TEAM.md.
+4. The lead sweeps stale .md files (deleted branches, closed tasks, gone sessions, old versions).
+5. The lead tells the lead PM it is done.
+
+## Start here
+
+Written by: the Library Manager's team (lead session session_0128EypZtoaAzXnzsSL2NX6U), Wednesday 2026-12-09, 3:40 PM CT. Picked up from the other team's 3 PM hand-off.
+
+**Goal (Josh, 3:20 PM CT):** "We are trying to reach a point where the only branch left is main." Every branch is merged (fixes, tests, docs), merged labelled EXPERIMENTAL, WORK IN PROGRESS (paused features and sketch code), or deleted once nothing unique is lost. No release or tag talk until only main is left. Only radlib-go and radui-go are worked on; RadTrace and MentorSoft are paused.
+
+**Read next:** SHORTHAND.md (the only shorthand reference; all session output is shorthand), TEAM.md, TASKS.md (lead-team pickup L1-L6 and the branch log), PLAN.md, DECISIONS.md (settled; don't reopen).
+
+**Done since the 3 PM hand-off:**
+- 15 radlib branches already on main were deleted (list in DECISIONS.md, 3:30 PM CT).
+- fix/pkcs12-no-mac merged in radlib (92a319d), after review and a QA spot-check of the 2M total-iteration budget and PBMAC1.
+- Role skills refreshed to rad-engineering-team 2.2.0 in radlib team/.
+
+**In flight:** see TASKS.md "Lead team pickup" for owners and state.
+
+**First steps for the team that picks up:** pull both mains, read TASKS.md, and continue the branch sweep from the branch log there.

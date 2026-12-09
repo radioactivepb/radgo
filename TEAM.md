@@ -45,8 +45,14 @@ Roles message each other with the claude-code-remote `send_message` tool, by ses
 
 ## Chat shorthand (Josh, 2026-12-09; required)
 
+**Rule (Josh, 2026-12-09, enforced):** all session output is shorthand: thinking, messages, briefs, handoffs and end-of-turn text, for leads, workers and subagents alike. English only in commits, code comments, docs and .md prose, release notes and PR text. Only the lead PM writes to Josh in plain English; where a role skill says to report to the owner in plain English, for these teams that is the lead PM's job. Every brief starts with: "Read SHORTHAND.md. All output shorthand. Prose = bounced." A prose report is bounced with "shorthand" and its sender re-briefed.
+
 All chat between sessions and in reasoning uses shorthand. Commit messages, docs and release notes stay in plain English. A prose report is sent back with "shorthand".
 
 - End-of-turn text (every session, lead included): at most 3 lines of summary, no detail. Josh asks if he wants more (PM, 2026-12-09).
 - Format: `item: state (sha7)`, one line per item, no preamble or recap. Briefs are bullets with only the needed facts.
 - All shorthand codes are in [SHORTHAND.md](SHORTHAND.md). It is the only reference; don't use a code that isn't in it. New codes go there first.
+
+## Halt and prepare for handoff (Josh, standing rule)
+
+"if I say to halt and prepare for handoff, that will always mean to stop ASAP when a stopping point can be reached, and write to all the .md files necessary to brief the other team. You will also use this time to clean up stale .md files. Make sure this is known by the other team as well." Every role stops at the nearest clean point and pushes its work in progress; the lead updates HANDOFF.md ("Start here"), TASKS.md, DECISIONS.md and TEAM.md, sweeps stale .md files, and reports to the lead PM. See [HANDOFF.md](HANDOFF.md).

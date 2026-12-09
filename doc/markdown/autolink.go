@@ -223,6 +223,12 @@ func validEmailDomain(s string) int {
 func (p *blockParser) collectFootnotes() {
 	var order []*Node
 	counts := map[*Node]int{}
+	// visited is set before a definition is walked, so a definition that
+	// refers to itself, directly or through others, is walked once. It
+	// was set only after the walk, and such a cycle recursed until the
+	// stack overflowed. The reference is numbered before the walk too, so
+	// the first reference in document order stays reference 1.
+	visited := map[*Node]bool{}
 	var visit func(root *Node)
 	visit = func(root *Node) {
 		root.Walk(func(n *Node, entering bool) bool {
@@ -233,14 +239,18 @@ func (p *blockParser) collectFootnotes() {
 			if def == nil {
 				return true
 			}
-			if counts[def] == 0 {
+			first := !visited[def]
+			if first {
+				visited[def] = true
 				order = append(order, def)
 				def.Index = len(order)
-				visit(def)
 			}
 			counts[def]++
 			n.Index = def.Index
 			n.RefIndex = counts[def]
+			if first {
+				visit(def)
+			}
 			return true
 		})
 	}

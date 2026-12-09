@@ -40,6 +40,6 @@ func ExampleBreaker() {
 }
 
 func ExampleClass() {
-	fmt.Println(linebreak.Class('a'), linebreak.Class(' '), linebreak.Class('\n'), linebreak.Class('ぁ'), linebreak.Class('ก'), linebreak.Class('ั'))
+	fmt.Println(linebreak.Class('a'), linebreak.Class(' '), linebreak.Class('\n'), linebreak.Class('\u3041'), linebreak.Class('\u0E01'), linebreak.Class('\u0E31'))
 	// Output: AL SP LF CJ AL CM
 }

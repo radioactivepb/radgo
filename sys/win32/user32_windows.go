@@ -301,11 +301,12 @@ func PostQuitMessage(code int32) { procPostQuitMessage.Call(uintptr(code)) }
 // MsgWaitForMultipleObjectsEx waits for handles or for input in the
 // thread's queue (QS_* in wakeMask), up to ms milliseconds (INFINITE).
 func MsgWaitForMultipleObjectsEx(handles []Handle, ms uint32, wakeMask, flags uint32) (uint32, error) {
-	var p uintptr
+	var p *Handle
 	if len(handles) > 0 {
-		p = uintptr(unsafe.Pointer(&handles[0]))
+		p = &handles[0]
 	}
-	r, _, err := procMsgWaitForMultipleObjectsEx.Call(uintptr(len(handles)), p, uintptr(ms), uintptr(wakeMask), uintptr(flags))
+	// Converted in the call itself, so Call keeps the array alive.
+	r, _, err := procMsgWaitForMultipleObjectsEx.Call(uintptr(len(handles)), uintptr(unsafe.Pointer(p)), uintptr(ms), uintptr(wakeMask), uintptr(flags))
 	if uint32(r) == WAIT_FAILED {
 		return WAIT_FAILED, lastErr(err)
 	}

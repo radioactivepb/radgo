@@ -530,6 +530,11 @@ func (p *inlineParser) processEmphasis(bottom *delimiter) {
 	for i := range openersBottom {
 		openersBottom[i] = bottom
 	}
+	if p.delims == bottom {
+		// Nothing above bottom; without this the search below would walk
+		// the whole stack, which is quadratic for input like "*[a](b)"*n.
+		return
+	}
 	closer := p.delims
 	for closer != nil && closer.prev != bottom {
 		closer = closer.prev

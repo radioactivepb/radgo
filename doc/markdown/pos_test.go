@@ -143,6 +143,24 @@ func TestPathologicalIndentedLists(t *testing.T) {
 	}
 }
 
+// TestPathologicalEmphasisBeforeLinks covers "*[a](b)" repeated 150000
+// times. Closing a link with no delimiters inside it walked the whole
+// delimiter stack, which made the parse quadratic: 66.7 s before the fix,
+// 0.44 s after. The 2 s limit (times raceTimeScale) is far below the old
+// time.
+func TestPathologicalEmphasisBeforeLinks(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large input")
+	}
+	src := strings.Repeat("*[a](b)", 150000)
+	start := time.Now()
+	var b strings.Builder
+	RenderHTML(&b, Parse([]byte(src), nil), nil)
+	if d := time.Since(start); d > 2*time.Second*raceTimeScale {
+		t.Errorf("emphasis before links: took %v", d)
+	}
+}
+
 // TestPathological runs the inputs from cmark's pathological tests, which
 // made naive parsers quadratic or worse. Each must parse and render in
 // under a second; the race detector slows code 2 to 20 times, so under

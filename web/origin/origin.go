@@ -7,6 +7,8 @@
 // It is the canonical explanation of these terms for radlib-go; web/fetch,
 // csp, storage and the document model link here rather than restate them.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: see Status below.
+//
 // # When to use it
 //
 // Use it whenever code decides whether one piece of web content may see or
@@ -119,8 +121,9 @@
 //
 // # Status
 //
-// Experimental: the first piece of the planned web/fetch, so the API may
-// still change while fetch, csp and storage are built on it.
+// Experimental: EXPERIMENTAL, WORK IN PROGRESS. It is the first piece of
+// the planned web/fetch, so the API may still change while fetch, csp and
+// storage are built on it, and it is not ready for use in applications.
 package origin
 
 import (

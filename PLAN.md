@@ -32,13 +32,13 @@ Current task state: [TASKS.md](TASKS.md) (copy of the project's list, kept in st
 **Ready briefs, radlib-go** (role, model; the lead may change a model per task). Refreshed 2026-12-09 against the real branch list. Already merged and gone from the list: PR #9 `fix/outlinetext-holes-topo`, `fix/win32-call-escape`, `fix/dxf-zero-height-text`, `fix/textenc-html-doc`, `be/fix-zstd-window`, `be/web-origin`, `au/sys-ffi-objc-3`, `fix/app-build-v2-review`, `fix/cleanup-merge-wrap`, `fix/ffi-stubcount-dynlink`, `fix/p2c-nearest-lineweight`, `au/doc-pdf`, `au/encoding-app`, `be/docs-http3`, `be/docs-httpcache`. Gone entirely (merged and deleted): `fix/yaml-alias-budget`, `fix/websocket-oidc`, `fix/unicode-bugs`.
 - Tier 1: familiarize. Each worker reads the files above first.
 - Tier 2, bugs and fixes (all review work: reviewer, Fable medium, one branch at a time, regression test shown failing without the fix):
-  - `fix/dxf-followups` (2 commits): both patches are already on main (`git cherry` shows none unmerged), so nothing to review; delete the branch with the other merged ones. `be/fix-http3-path` and `be/fix-httpcache-status` were the same case and the reviewer deleted them on 2026-12-09 (their documentation-gate commits are on main through `be/docs-http3` and `be/docs-httpcache`).
+  - `fix/dxf-followups` (2 commits): both patches were already on main, so there was nothing to review; the branch is gone. `be/fix-http3-path` and `be/fix-httpcache-status` were the same case and the reviewer deleted them on 2026-12-09 (their documentation-gate commits are on main through `be/docs-http3` and `be/docs-httpcache`).
   - Open items on main to check, then a senior (Opus) only if still open: the DXF zero-height text and `EncodeFile` HTML-mode items are merged (`fix/dxf-zero-height-text`, `fix/textenc-html-doc`); the reviewer confirms in the code.
   - Security pass over the new parsers and network code after the fixes: security auditor, Fable.
 - Tier 3, minor:
-  - Review and merge the documentation and audit branches: `au/docs-used` (9 commits), `au/docs-p2c-drawing`, `au/docs-p2c-cleanup`, `au/docs-p2c-pdf`, `au/api-review` (4), `au/fuzz-net` (7), `au/fuzz-formats` (16), `au/image-webp-exif` (7), `au/intl-tables` (8), `au/zstd-squashfs` (7), `au/text` (11), `au/web-html-css` (10), `au/sys-desktop` (11), `au/markdown-gfx` (12): reviewer, Fable medium (Opus for the small ones). Branches that only add PLAN notes are folded into PLAN.md by a junior (Sonnet).
+  - Review and merge the documentation and audit branches: `au/docs-p2c-drawing`, `au/docs-p2c-cleanup`, `au/docs-p2c-pdf` (combined on `jr/docs-p2c`), `au/api-review`, `au/sys-desktop`, `au/markdown-gfx`: reviewer, Fable medium (Opus for the small ones). `au/docs-used`, `au/fuzz-net`, `au/fuzz-formats`, `au/image-webp-exif`, `au/intl-tables`, `au/zstd-squashfs`, `au/text` and `au/web-html-css` are no longer on the remote. Branches that only add PLAN notes are folded into PLAN.md by a junior (Sonnet).
   - `au/sys-ffi-objc` and `au/sys-ffi-objc-2` (23 commits each, differ from each other; `au/sys-ffi-objc-3` is merged): reviewer decides what is left, keeps at most one, deletes the other.
-  - `be/fetch-core` (4 commits, WIP): keep as the web/fetch pick-up point; `be/web-origin` is merged, delete if still present.
+  - `be/fetch-core` (4 commits, WIP): keep as the web/fetch pick-up point; `be/web-origin` is merged and gone.
   - `be/httpencoding` (1 commit, not on main) next to the `be/sketch-httpencoding` sketch (6 commits, signed off): reviewer, Fable medium, checks what it is and reviews or closes it.
   - Documentation-gate audit (used packages, browser packages, rest), checking accuracy: junior, Sonnet, reviewer checking.
   - AppImage runtime checksum pin in `build.go` (`AppSpec.AppImage.RuntimeSHA256`): junior, Sonnet.
@@ -46,7 +46,7 @@ Current task state: [TASKS.md](TASKS.md) (copy of the project's list, kept in st
   - Delete merged branches: junior, Haiku.
 - Tier 4, major:
   - `remove/v0.4.0-legacy` (1 commit; net/ntlm, crypto/md4, net/bloburl): needs Josh's decision first, then senior, Opus, with a release note.
-  - `tk/apicompat` (2 commits, API compatibility check against the last tag): review and merge: reviewer, Fable medium; it gates the matched v0.5.0.
+  - `tk/apicompat` (API compatibility check against the last tag): merged as internal/apicompat (ce78704); branch gone.
   - API review list and `api-breaks.txt` for v0.5.0, from `au/api-review`: senior, Opus, with the reviewer.
   - v0.5.0: QA, Opus, runs the checks (including `go test -race`); release, Sonnet, tags only after the reviewer confirms every commit since v0.4.0 was reviewed and Josh says yes.
 - Tier 5, features (each starts with a reviewed API sketch; huge browser features stay paused until Josh says):
@@ -78,12 +78,12 @@ Current task state: [TASKS.md](TASKS.md) (copy of the project's list, kept in st
 Roster and flow: [TEAM.md](TEAM.md). Only today's plan runs (DECISIONS.md, Josh's standing feature pause).
 
 **Gates before the tag** (owner → next step):
-- tk/apicompat: 8 required fixes from review (Toolkit senior) → reviewer.
-- fix/v050-race-timing (radlib): race-only time scale for web/css and doc/markdown, plus the cubic nested-list fix 8ee3e4d (lead's Opus senior thread) → reviewer → QA.
-- fix/v050-radui-race (radui 22a1ee8): test clock for TestDamageRepaint, linux/386 vet step → in review.
+- tk/apicompat: merged as internal/apicompat (ce78704); branch gone.
+- fix/v050-race-timing (radlib; branch gone): race-only time scale for web/css and doc/markdown, plus the cubic nested-list fix 8ee3e4d (lead's Opus senior thread): merged 2869dbe.
+- fix/v050-radui-race (radui): merged 4067794 (branch gone); test clock for TestDamageRepaint, linux/386 vet step.
 - a11y crash guards properties-set, index-in-parent, close-once (radui): approved → QA. darwin-class is a refactor only; it waits for a Mac run.
 - Fail-open security fixes: webauthn, pkcs12, regex BacktrackLimit 0, matroska (Toolkit senior) → reviewer → QA → security-auditor confirms.
-- jr/v050-sys-experimental (1d87df7): docs only → in review.
+- jr/v050-sys-experimental: merged d8c393e (branch gone).
 - Security audit of v0.4.0..main / v0.3.0..main (security-auditor) → verdict to lead.
 - Release checklist and notes (release, branch rel/v050) → lead.
 - QA full `go test -race ./...` on both mains after the above merge.
@@ -143,7 +143,7 @@ What this means:
 
 > "We also would like to 1.0 and version match libraries and ui today but I understand that probably won't happen. At the very least we should shoot for version matching the libraries before we 1.0 print2cad and before our next release of mentorsoft"
 
-- **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. Print2CAD 1.0 and MentorSoft's next release pin v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
+- **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
 - **Stretch:** a matched v1.0.0, likely within days. The API review lists what blocks 1.0.
 
 ### Pick-up notes, v0.5.0 (paused 2026-12-09 ~5:56 AM CST until 9:01 AM)
@@ -157,7 +157,7 @@ What this means:
   2. fix/pdfcanvas-actualtext needs its review fixes: out-of-order clusters, a documented base+mark gap, RADUI_REQUIRE_FONTS=1.
   3. build.go `check` must vet linux/386 again.
   Then pin radlib v0.5.0 in go.mod (the release commit) and tag radui v0.5.0. The builder for these was stopped by the pause with nothing pushed; restart it.
-- **Waiting review:** au/text (9b1138d), au/web-html-css (9f3890c), au/markdown-gfx (fixes pending), au/sys-desktop, au/zstd-squashfs, au/intl-tables, au/fuzz-net, au/fuzz-formats, au/docs-used (worker-reviewed, ready to merge), au/docs-p2c-*, be/sketch-httpencoding (signed off).
+- **Waiting review (branches still on the remote):** au/markdown-gfx (fixes pending), au/sys-desktop, au/docs-p2c-* (combined on jr/docs-p2c, held), be/sketch-httpencoding (signed off). au/text, au/web-html-css, au/zstd-squashfs, au/intl-tables, au/fuzz-net, au/fuzz-formats and au/docs-used are no longer on the remote.
 - **Filed:** outlinetext 16k-triangle fan takes 56 s in raster fillEdges and ignores the RecognizeContext deadline (pre-existing). archive/extract MaxBytes/MaxFiles=0 fails open (proof pending). intl/locale SetKeyword aliasing and intl/plural Samples aliasing (MentorSoft) are to be fixed after 8.
 
 ### Versioning policy (lead PM, 2026-12-09)
@@ -168,7 +168,7 @@ What this means:
 - **First aligned release:** v0.5.0 for both repos, with radui skipping v0.4.0. This is pending Josh's word. 1.0 comes later, for both together.
 - **Release checklist additions:**
   - diff main against the last tag and confirm every commit in the range was reviewed;
-  - run the API compatibility check (tk/apicompat, in progress) against the last tag, which fails on any break not listed;
+  - run the API compatibility check (internal/apicompat, from tk/apicompat ce78704) against the last tag, which fails on any break not listed;
   - a minor or major tag in one repo without the matching tag in the other fails the check.
 
 ### API stability review
@@ -192,9 +192,11 @@ Josh wants the structure of everything in use settled now, so that later fixes a
 **Who does what:**
 - radlib inventory: au/api-review (`api-review/radlib.md`), written by the Browser Engine worker, now redirected.
 - radui inventory: written once the radui fix list is merged. It includes the widget commits pushed straight to main (95fe441, 7dc7c3e, 0233465, 04f8123 and 7865c19), and the planned breaks a11y.Open(*Options), Run options/Step and the Primary+ token.
-- Compatibility checker: tk/apicompat, stdlib go/types only.
+- Compatibility checker: internal/apicompat (from tk/apicompat ce78704), stdlib go/types only.
 
 The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
+
+**EXPERIMENTAL, WORK IN PROGRESS (labelled per DECISIONS.md, 2026-12-09 2:46 PM CT):** `web/origin` (new since v0.4.0; the first piece of web/fetch). The label is in its package doc, the README status row and here. The sys packages that have run only against fake services (portal, notify, tray, hotkey, power, netmon, idle, ffi, objc) carry the marker line `Experimental:` in their package docs (merged d8c393e).
 
 **Stable/experimental list:** this starts empty. A package is moved to stable when it passes the review, the documentation gate, tests and fuzzing. Used packages are done first.
 
@@ -304,7 +306,7 @@ sys/serial, sys/win32, cad/*, font/outlinetext.
 **State at 2026-12-08 3:30 PM CST.** v0.3.1 holds everything merged so
 far (image/svg limits, web/sri, sys/serial and feat/cad included); main
 is v0.3.1 plus PLAN edits. Branches: main and feat/scan only. feat/scan
-(Print2CAD: image/docscan, image/vectorize, text/ocr, [wip]) was reviewed
+(RadTrace: image/docscan, image/vectorize, text/ocr, [wip]) was reviewed
 2026-12-08 2:15 PM CST and NOT merged; Josh: leave it, do not merge or
 delete. To pass it needs tests checked against a reference or corpus,
 Examples, a trained `text/ocr/model.bin`, removal of
@@ -335,7 +337,7 @@ Updated 2026-12-08 9:35 PM CST. Tagged: radlib-go v0.3.5 (bab7214, Unicode 18), 
 | Library Manager | after PR #9 | pre-existing on main: a 16,000-triangle ring sharing one vertex overruns the outlinetext deadline (55.7 s); fix after PR #9 lands to avoid conflicts |
 | Library Manager | builders | js-ast doc fixes (review: merge after fixes); web/fetch+origin sketch revision (review: approve with changes, 16 items); fonts fix round |
 | Library Manager | auditors | web/html+css (then web/dom, web/layout sketches); doc/pdf; markdown/gfx/colorspace; sys/ffi/objc/assoc/dirs/memfd; GPU renderer + display list + libvulkan de-risk sketch |
-| Library Manager | Josh | DWG calibration check; Windows run of the v0.3.2 app/update test exe; Print2CAD 0.2.3-test3 (published 8:00 AM); Mac run of radui ⌘W; Windows serial checklist for rv/mentorsoft-sys (step 6 error text) |
+| Library Manager | Josh | DWG calibration check; Windows run of the v0.3.2 app/update test exe; RadTrace 0.2.3-test3 (published 8:00 AM); Mac run of radui ⌘W; Windows serial checklist for rv/mentorsoft-sys (step 6 error text) |
 
 **app/update on Windows (PM decision, 2026-12-08 3:40 PM CST).** Unverified:
 no app adopts app/update on Windows until Josh's run of its test binary
@@ -358,7 +360,7 @@ review; tags only with Josh's yes. Windows code (sys/win32, radui
 Windows backend) stays experimental until more of Josh's real-Windows
 runs.
 
-**v0.3.3 (2026-12-08 4:10 PM CST).** In on main, untagged: Print2CAD PR #7
+**v0.3.3 (2026-12-08 4:10 PM CST).** In on main, untagged: RadTrace PR #7
 (outlinetext junk-shape checks: counters, solidity, pair solidity) and
 PR #6 (pass-1 cluster raster cache, output identical to main), reviewed
 and merged by a reviewer with fixes on top (shape checks bounded to
@@ -984,7 +986,7 @@ Code goes branch, independent review, merge; only PLAN.md goes straight to main 
 ## Reviewer notes: fonts (2026-12-08 5:35 PM CST, branch rv/fonts)
 
 Reviewed font/sfnt, font/shape and font/sysfont for correctness and
-hostile input (radui text rendering and Print2CAD text recognition use
+hostile input (radui text rendering and RadTrace text recognition use
 them; sysfont reads whatever is installed). font/outlinetext untouched.
 The branch is rebased on main 4b94002. Before every push: gofmt; go vet
 on linux/amd64, linux/386, linux/arm64, darwin/arm64 and windows/amd64;
@@ -1143,7 +1145,7 @@ Open (not blocking):
   9715c35 before this merge) are two copies of one rule; move them into
   one internal package later (not done here).
 
-## Reviewer notes: Print2CAD parsers (2026-12-08 5:05 PM CST)
+## Reviewer notes: RadTrace parsers (2026-12-08 5:05 PM CST)
 
 Scope: `image/exif`, `image/jpegmeta`, `text/textenc` as used on data from
 untrusted PDFs. Branch `rv/p2c-parsers`, not merged. Each fix has a test
@@ -1261,8 +1263,8 @@ labels read identically, sizes included. DejaVu Sans (Bold) and Carlito
 lines change size (DejaVu up to 0.5%, Carlito 3.5%) and some readings change (Carlito loses a
 bracket; FreeSans "[X1]" improves). Junk from random polygons is about
 the same (runs 229/251/931 -> 233/249/927); filled squares beside labels
-no longer read as "M". This matches Print2CAD's hostile-page DXF diffs.
-Print2CAD decides whether that is acceptable for v0.3.2; if DXF must stay
+no longer read as "M". This matches RadTrace's hostile-page DXF diffs.
+RadTrace decides whether that is acceptable for v0.3.2; if DXF must stay
 byte-identical, revert 4069c98 or make it an option before tagging.
 Not checked: the WO-40564 reference drawing, the installed-Arial path.
 
@@ -1964,9 +1966,9 @@ Design notes for the workers, not fixed:
   (the main go.mod is clean). Build it to a temp dir and run with RADLIB_PION;
   do not commit its go.mod changes.
 
-## cad packages from Print2CAD (2026-12-08, branch feat/cad)
+## cad packages from RadTrace (2026-12-08, branch feat/cad)
 
-Print2CAD's coordinator moved its general code here: `cad/drawing`,
+RadTrace's coordinator moved its general code here: `cad/drawing`,
 `cad/dxf`, `cad/cleanup` and `font/outlinetext`, all
 experimental. Decisions and gaps:
 
@@ -1983,7 +1985,7 @@ experimental. Decisions and gaps:
   (the files remain in history before this commit; do not restore or
   consult them). To do: cad/dwg — clean-room rewrite from the public ODA
   spec by a session that has never seen LibreDWG; do not consult
-  LibreDWG. Print2CAD keeps its own writer meanwhile.
+  LibreDWG. RadTrace keeps its own writer meanwhile.
 - `cleanup`: work bounded by `ArcOptions.MaxArcSegments` (default 128),
   `DefaultMaxUnionEdges` (4000) and 64 ends per point in `Join`.
 - `outlinetext` imports `cad/drawing` for its point type. It bundles
@@ -2015,7 +2017,7 @@ was quadratic on NaN or infinite coordinates or tolerance
 
 **Source rule.** The only source is the ODA "Open Design Specification for
 .dwg files" PDF that Josh supplies. The writer session must never have seen
-LibreDWG (code, docs or notes), Print2CAD's DWG notes or code, or any
+LibreDWG (code, docs or notes), RadTrace's DWG notes or code, or any
 earlier radlib-go history. It is cloned at depth 1 and must not fetch older
 history or clone print2cad. The PDF stays out of git: keep it under the
 session's scratchpad, never commit it or quote long passages from it, and
@@ -2069,7 +2071,7 @@ until the reviewer passes it.
 4. Limits: huge drawings (300k entities), NaN or Inf coordinates rejected
    with an error, long strings.
 5. Acceptance (Josh, Windows): the same golden drawings open with no
-   recovery prompt in AutoCAD or the free ODA viewer/converter. Print2CAD
+   recovery prompt in AutoCAD or the free ODA viewer/converter. RadTrace
    runs `-format dwg` on its test PDFs.
 6. Usual checks: gofmt, vet on 5 targets, Examples, package doc, README
    Testing row, PROVENANCE complete.
@@ -2077,10 +2079,10 @@ until the reviewer passes it.
 **Reviewer.** A second fresh session under the same source rule (never saw
 LibreDWG or the old code). It checks each PROVENANCE citation against the
 PDF, re-derives a sample of the bit-level structures, reviews the tests and
-API, and runs the checks. Then the Library Manager merges it, Print2CAD
+API, and runs the checks. Then the Library Manager merges it, RadTrace
 tests it, and Josh checks it on Windows before any tag.
 
-**Getting the PDF to the session.** A file uploaded to the Print2CAD session
+**Getting the PDF to the session.** A file uploaded to the RadTrace session
 does not reach a new session. Josh uploads the PDF into the DWG writer
 session (and again into the reviewer session) once it is started.
 
@@ -2114,7 +2116,7 @@ fuller round 4 notes are on sec/round4-web, not merged).
 ## Reviewer notes: cad/dxf, cad/drawing, cad/cleanup (2026-12-08 5:50 PM CST, branch au/cad-dxf)
 
 Scope: DXF only (writer, reader), geometry in cad/cleanup and cad/drawing.
-Print2CAD uses `dxf.ParseVersion`, `dxf.WriteFile`, `dxf.Options`,
+RadTrace uses `dxf.ParseVersion`, `dxf.WriteFile`, `dxf.Options`,
 `cleanup.{ArcsFromSegments,BezierToArc,MergeCollinear,MergeArcs,Join,
 PurgeCollinear,UnionRings}` and the `drawing` model. Checked with ezdxf 1.4.5
 (`DXF_EZDXF=<python>` runs the audit tests) and a structural validator in
@@ -2139,7 +2141,7 @@ Findings fixed (cleanup): MergeArcs with tol 0/NaN merged unrelated arcs; UnionR
 Complexity at 100k segments (4-core shared box): MergeCollinear 0.3 s, MergeArcs 0.1 s, ArcsFromSegments 0.07 s, Join 0.4 s, PurgeCollinear 0.4 s, FitCircle 1 ms, UnionRings (1000 cells) 30 ms. No quadratic pass found under realistic input; MergeCollinear can degrade only when many lines share one bucket and offset window but have distinct directions more than tol/length apart (needs coordinates around 1e7 and tol 1e-4).
 
 Open items:
-- `Style.LineWidth` ("constant width for polylines") is not written: group 43 is always 0. Writing it would change the look of Print2CAD output (it sets raw stroke widths), so it is left for a decision.
+- `Style.LineWidth` ("constant width for polylines") is not written: group 43 is always 0. Writing it would change the look of RadTrace output (it sets raw stroke widths), so it is left for a decision.
 - MergeArcs quantises centre and radius to tol, so arcs straddling a cell edge are not merged (same class as the MergeCollinear bucket edge, not fixed).
 - BulgeArc has no guard for equal points (documented precondition).
 - Not opened in AutoCAD; only ezdxf and the Go reader.
@@ -2375,12 +2377,12 @@ Open:
 - Bug: `drawing.NearestLineweight` returned 5 (0.05 mm, the thinnest weight) for huge widths (from about 2e16 mm the float distances tie or lose precision, and +Inf) instead of 211. Fixed in 55d065a; widths of 2.11 mm or more now give 211, NaN, -Inf and negative widths give 5.
 - Tie rule (review follow-up): a width exactly halfway between two standard weights rounds up, to the thicker weight. Before, the strict `<` kept the thinner weight, but float error in `mm*100` made some ties round up (0.07 gave 9, 0.14 gave 15) and others down (0.11 gave 9, 1.13 gave 106). The width is now rounded to 1e-6 hundredths and compared with the midpoints. AutoCAD's own rounding could not be verified here (no AutoCAD); half up is the chosen rule and is documented in the godoc. The cad/dxf writer now writes `Style.Lineweight` 11 as 13 (was 9); 7 stays 9.
 - Test: TestNearestLineweight covers the listed midpoint cases, every standard weight and every standard-pair midpoint, 2e16/1e300/+Inf, NaN/-Inf/negative; the cases fail without the fix.
-- Print2CAD impact: internal/convert/convert.go:586 passes a width in mm taken from the PDF, so a huge line width became the thinnest weight, and widths at a midpoint rounded inconsistently. Print2CAD pins radlib-go v0.3.1 and needs the version bump to get this.
-- Open (follow-up, new API, not added): a `LineweightDefault` (-3) constant; Print2CAD writes the literal -3.
+- RadTrace impact: internal/convert/convert.go:586 passes a width in mm taken from the PDF, so a huge line width became the thinnest weight, and widths at a midpoint rounded inconsistently. RadTrace pins radlib-go v0.3.1 and needs the version bump to get this.
+- Open (follow-up, new API, not added): a `LineweightDefault` (-3) constant; RadTrace writes the literal -3.
 
 ## Reviewer notes: doc/pdf audit (2026-12-08 9:10 PM CST, branch au/doc-pdf)
 
-Weighted toward what Print2CAD calls: `OpenFile` (with a password), `Page`, `Contents`, `Resolve`, `ReadStream`, `TextString`, annotations. It does not use the writer, the interpreter or fonts; those were audited for the library's sake.
+Weighted toward what RadTrace calls: `OpenFile` (with a password), `Page`, `Contents`, `Resolve`, `ReadStream`, `TextString`, annotations. It does not use the writer, the interpreter or fonts; those were audited for the library's sake.
 
 Findings and fixes (one commit each, each with a test in `doc/pdf/audit_test.go`):
 
@@ -2471,7 +2473,7 @@ From the API review (au/api-review, auth/webauthn "fix before stable").
 - Open, not fixed: compress/zstd/zstd.test (a compiled test binary) is committed; Decode has no output limit (callers decoding untrusted data should use NewReader with io.LimitReader); seek-table entries with uncompressed size 0 are skipped without decoding their frame. Not overlapping: origin/be/fix-zstd-window (991e4f8, ReaderOptions window limit) touches frame-header code in zstd.go; this branch changes only the sequence loop and dict.go, and `git merge-tree` merges the two cleanly.
 ## Reviewer notes: intl tables (2026-12-09, 5:30 AM CST, branch au/intl-tables)
 
-Scope: intl/{datetime,locale,number,plural}, intl/internal/cldrdata, internal/rtable, internal/utf8g, weighted by radui-go use (widget/calendar.go, widget/datepicker.go, widget/root.go, apps/notes/spell.go: locale.Parse/FromEnv/Canonical/WeekInfo/IsRightToLeft, datetime.New with styles and fields in UTC, number.New/FormatInt). The au/unicode-intl audit (Node 22 conformance, plural canonicalization) is merged and was not repeated; CLDR stays at 48.2. Stopped early for the Print2CAD release.
+Scope: intl/{datetime,locale,number,plural}, intl/internal/cldrdata, internal/rtable, internal/utf8g, weighted by radui-go use (widget/calendar.go, widget/datepicker.go, widget/root.go, apps/notes/spell.go: locale.Parse/FromEnv/Canonical/WeekInfo/IsRightToLeft, datetime.New with styles and fields in UTC, number.New/FormatInt). The au/unicode-intl audit (Node 22 conformance, plural canonicalization) is merged and was not repeated; CLDR stays at 48.2. Stopped early for the RadTrace release.
 
 **Fixed (one commit each, test fails without the fix).**
 1. intl/locale/locale.go `applyLanguageRule` and `langID`: tags with many variants (BCP 47 sets no limit) were quadratic: Canonical of 16,000 variants (128 KB) took 42 s; datetime.New on 256 KB took 90 s. Two-variant alias rules are now tried only for variants that start one (`pairFirst`), and the base name is built once. Commit aaaa5f7, TestManyVariantsLinear.
@@ -2492,11 +2494,11 @@ Scope: intl/{datetime,locale,number,plural}, intl/internal/cldrdata, internal/rt
 ## Reviewer notes: image/webp, image/anim, image/exif (2026-12-09, 5:30 AM CST)
 
 Scope: `image/webp` (RIFF/VP8X/ANIM/ANMF/ALPH container, VP8, VP8L),
-`image/anim` (compositor), `image/exif` (Print2CAD reads it from untrusted
+`image/anim` (compositor), `image/exif` (RadTrace reads it from untrusted
 PDFs). Branch `au/image-webp-exif`. Reference: Pillow 13.0.0 with libwebp
 1.6.0 (no dwebp/webpinfo in the sandbox, libwebp-test-data unreachable).
 Each fix has a test that failed before it. Wrapped up early for the
-Print2CAD release.
+RadTrace release.
 
 **Fixed**
 
@@ -2528,7 +2530,7 @@ Print2CAD release.
   (Chrome, Pillow) uses the bitstream size and only checks the canvas
   bounds. `TestFrameSizeFromBitstream`. 72968f5.
 - Docs, exif: `Tag` now says Raw aliases the Parse input (the open item
-  from the Print2CAD notes; docs were silent, behaviour kept) and that BYTE
+  from the RadTrace notes; docs were silent, behaviour kept) and that BYTE
   values are in both Ints and Raw; README said 16 MB of decoded values, the
   limit is 64 MiB held. cbb995d.
 
@@ -2572,7 +2574,7 @@ Print2CAD release.
   reach a few hundred MB within the bit-count check (as libwebp).
 - No encoder exists; anim has no fuzz target of its own (exercised by
   webp FuzzDecode). Compositor panics on a Frame with nil Image.
-## Reviewer notes: web/html + web/css Stage 1 audit (2026-12-09, branch au/web-html-css; paused, Print2CAD first)
+## Reviewer notes: web/html + web/css Stage 1 audit (2026-12-09, branch au/web-html-css; paused, RadTrace first)
 
 Conformance (suites fetched fresh, never committed): web/html testdata is byte-identical to html5lib-tests (tokenizer, encoding) and WPT html/syntax/parsing/resources (tree). Tree construction: 1,967 cases, all pass with scripting on and off (3,898 runs; the test now runs unmarked cases in both modes, it ran them with scripting on only). Tokenizer 7,042 pass (4 lone-surrogate cases skipped), encoding 82 pass; scripted_*.dat (6 cases) need a JS engine. web/css: css-parsing-tests identical to upstream and passing (old-algorithm cases skipped, listed in the test); css-tokenizer-tests (romainmenke) 287/287 via new `CSS_TOKENIZER_TESTS=<tests dir>` test (2 url( whitespace cases follow the current spec, not the corpus). README rows are accurate except web/html's deep nesting claim, now corrected.
 
@@ -2584,7 +2586,7 @@ Open items: (1) `:nth-child/-of-type/-last-child` (and `of S`) recount siblings 
 ## Reviewer notes: fuzz-net (2026-12-09, 5:40 AM CST)
 
 Scope: Fuzz tests for the network parsers that had none. Stopped early
-because the Print2CAD release took priority. Done: net/quic,
+because the RadTrace release took priority. Done: net/quic,
 net/http3 and net/doh. Not started: net/ssh, net/sftp, net/turn,
 net/httpcache, net/idna, net/psl (open below). No earlier PLAN
 findings were open for these three packages.
@@ -2651,7 +2653,7 @@ Open, not fixed:
 Scope: fuzz targets for parsers of untrusted input that had none:
 auth/jwt, auth/oidc, crypto/cose, doc/internal/opc, archive/extract,
 archive/zipx. Branch au/fuzz-formats (rebased on f57c1b2). Cut short by
-the Print2CAD release: text/atom and media/internal/pktdur were not
+the RadTrace release: text/atom and media/internal/pktdur were not
 started. Earlier notes (jwt ba875af, oidc 39715ea claim names) were
 already fixed; not redone.
 
@@ -2795,7 +2797,7 @@ hook; a JS wrapper slot on web/dom nodes). ES2025 wording is now ES2026.
 - **No removals.** Josh, 2026-12-08: "Don't get rid of unused things, this
   is supposed to be a library." Every package is kept and maintained. The
   former keep and freeze lists are one list now; nothing is frozen. Used
-  packages (MentorSoft, Print2CAD, radui) get attention first, then the rest
+  packages (MentorSoft, RadTrace, radui) get attention first, then the rest
   at normal priority: audits, fuzzing and coverage include the formerly
   frozen packages. PR #8 (ntlm, md4, bloburl removal) was closed without
   merging; branch remove/v0.4.0-legacy is kept for the record. The tiered
@@ -2811,7 +2813,7 @@ hook; a JS wrapper slot on web/dom nodes). ES2025 wording is now ES2026.
 - **What goes into the library (Josh, 2026-12-08 5:55 PM CST):** "For
   projects they should only add to the library what is useful. For the
   libraries themselves? They should be a wealth of tools."
-  - App projects (MentorSoft, Print2CAD, the browser, others) send PRs only
+  - App projects (MentorSoft, RadTrace, the browser, others) send PRs only
     for what they actually use; the Library Manager reviews them for that.
   - The library team may add new packages and features on its own
     initiative, to make radlib-go and radui-go a broad toolkit. Same rules
@@ -3075,7 +3077,7 @@ Effort goes to used packages first (lead PM, 2026-12-08). Recompute with
   image/{colorspace,gfx}, intl/{datetime,locale,number,plural}, sys/{assoc,dbus,dirs,ffi,memfd,objc,portal,serial,win32},
   unicode/{bidi,linebreak,norm,segment,width}; radui-go a11y, gfx, platform/{darwin,wayland,wayland/xkb,wayland/xkb/compose},
   text, widget, window.
-- **Print2CAD (16):** cad/{cleanup,drawing,dxf}, doc/pdf, font/{outlinetext,sfnt,shape,sysfont},
+- **RadTrace (16):** cad/{cleanup,drawing,dxf}, doc/pdf, font/{outlinetext,sfnt,shape,sysfont},
   image/{exif,jpegmeta}, text/textenc, unicode/{bidi,norm,segment}.
 - **radui-go notes app / toolkit only:** app/{instance,pack}, archive/squashfs, compress/zstd, encoding/{plist,toml},
   hash/xxhash, image/{anim,webp}, sys/{fswatch,notify,tray}, text/{buffer,fts,highlight(+grammars,themes),regex,spell};

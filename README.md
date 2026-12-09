@@ -156,7 +156,7 @@ crawlers, sanitizers and tools that read web pages.
 | `web/css/property` | The CSS property table (about 770 properties: grammar, initial value, inheritance, shorthand longhands) generated from W3C webref, and a matcher for CSS value definition syntax that validates declarations (`Registry.Valid`) and expands shorthands into longhands (`Registry.Expand`). Registries layer, so applications can add properties and value types of their own. |
 | `web/css/cascade` | The CSS cascade: applies style sheets to any `selector.Element` tree. Origins and `!important`, cascade layers, specificity, inline styles and presentational hints, `initial`/`inherit`/`unset`/`revert`/`revert-layer` and `all`, inheritance, custom properties with `var()` (cycles, fallbacks, `@property` and `RegisterProperty`), shorthand expansion, logical properties by writing mode, `@media`/`@supports`/`@import`/`@namespace`, nesting and pseudo-elements. A `ComputeFunc` hook turns specified values into computed ones; `Style.Declarations` says where each value came from. `UserAgentSheets` gives the HTML Standard's default styles (generated from its Rendering section); `DocumentSheets` and `StyleDocument` handle HTML documents. |
 | `web/sri` | Subresource Integrity: parse `integrity` metadata, check bytes (or a stream, with `Verifier`) against the strongest algorithm listed, and compute values with `Sum`. Accepts base64 and base64url digests with or without padding, as Chrome does. |
-| `web/origin` | **Experimental.** The web origin model: tuple and opaque origins (opaque ones keep their identity across IPC through `MarshalBinary`), ASCII serialization, same-origin and schemeful same-site through `net/psl`, `Site` keys for partitions, `StorageKey` checks for blob URLs, about:blank/data:/blob:/file: and sandbox rules, Secure Contexts trustworthiness, the Origin header and the Sec-Fetch-Site relation. Zero values fail closed. |
+| `web/origin` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. The web origin model: tuple and opaque origins (opaque ones keep their identity across IPC through `MarshalBinary`), ASCII serialization, same-origin and schemeful same-site through `net/psl`, `Site` keys for partitions, `StorageKey` checks for blob URLs, about:blank/data:/blob:/file: and sandbox rules, Secure Contexts trustworthiness, the Origin header and the Sec-Fetch-Site relation. Zero values fail closed. |
 
 ### intl
 
@@ -254,7 +254,7 @@ All tables are Unicode 18.0.0. Every function takes a `string` or a `[]byte`.
 
 ### cad (experimental)
 
-From Print2CAD's PDF-to-CAD converter. They are **experimental**: checked
+From RadTrace's PDF-to-CAD converter. They are **experimental**: checked
 against one plotted drawing and its AutoCAD original, generated PDFs and
 ezdxf, but not yet by AutoCAD itself in an automated test.
 

@@ -55,13 +55,20 @@ type AppSpec struct {
 	// Flatpak sets the Flatpak runtime and permissions; its Icons,
 	// Target and Dir fields are ignored.
 	Flatpak FlatpakOptions
+	// AppImage sets AppImage options, above all RuntimeSHA256 to pin
+	// the downloaded runtime. Its Icons field is ignored, and
+	// -Dappimage-runtimes=DIR replaces its RuntimeDir.
+	AppImage AppImageOptions
 	// Files are added to the archives next to the program, relative to
 	// the project root (README, LICENSE).
 	Files []string
 	// Release, when not nil, adds the sign and release steps that
 	// publish the AppImages, archives and checksums to a Forgejo or
 	// Gitea release. An empty Tag means "v" + version and an empty
-	// Title means "Name version".
+	// Title means "Name version". With an empty Tag the release step
+	// fails unless the version is a tagged, unmodified commit or was
+	// given with -Dversion, so that a stray run cannot create a tag
+	// such as v1.2.0-3-g1a2b3c4-dirty on the server.
 	Release *ForgejoRelease
 }
 
@@ -197,7 +204,12 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	}
 	var release []*Step
 	if len(linuxTargets) > 0 {
-		st.AppImage = withIcons(b.AppImage("appimage", st.Binaries, &app, &AppImageOptions{Icons: linuxIcons, RuntimeDir: runtimes})).
+		ao := sp.AppImage
+		ao.Icons = linuxIcons
+		if runtimes != "" {
+			ao.RuntimeDir = runtimes
+		}
+		st.AppImage = withIcons(b.AppImage("appimage", st.Binaries, &app, &ao)).
 			Describe("AppImages for Linux")
 		fo := sp.Flatpak
 		fo.Icons, fo.Target, fo.Dir = linuxIcons, linuxTargets[0], ""
@@ -221,8 +233,18 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 
 	if sp.Release != nil {
 		rel := *sp.Release
+		var guard *Step
 		if rel.Tag == "" {
 			rel.Tag = "v" + version
+			// The tag comes from the version. One that git describe made
+			// up for an untagged or modified tree would have the server
+			// create a tag such as v1.2.0-3-g1a2b3c4-dirty on its default
+			// branch, so refuse it.
+			if _, given := b.defines["version"]; !given && !taggedVersion(version) {
+				guard = b.Step("release-version", func(context.Context, *Run) error {
+					return fmt.Errorf("version %q is not a tagged, unmodified commit: tag the commit, pass -Dversion=..., or set Release.Tag", version)
+				}).Describe("refuse to release an untagged or modified tree")
+			}
 		}
 		if rel.Title == "" {
 			rel.Title = app.Name + " " + version
@@ -231,10 +253,44 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 			st.Sign = b.Sign("sign", &SignOptions{KeyFile: key}, release...).Describe("minisign the release files")
 			release = append(release, st.Sign)
 		}
-		st.Release = b.Publish("release", &rel, release...).DependOn(st.Check).
+		st.Release = b.Publish("release", &rel, release...).DependOn(st.Check)
+		if guard != nil {
+			st.Release.DependOn(guard)
+		}
+		st.Release.
 			Describe("check, then upload the AppImages and archives to " + rel.Repo + " " + rel.Tag)
 	}
 	b.defaults = nil
 	b.Default(st.Check, st.Build)
 	return st
+}
+
+// taggedVersion reports whether v, as Builder.Version derives it from
+// git, names a tagged commit with no local changes: not "dev", not the
+// "0.0.0-HASH" of an untagged repository, no "-dirty" and no
+// "-N-gHASH" distance suffix.
+func taggedVersion(v string) bool {
+	if v == "" || v == "dev" || strings.HasPrefix(v, "0.0.0-") || strings.HasSuffix(v, "-dirty") {
+		return false
+	}
+	i := strings.LastIndex(v, "-g")
+	if i < 0 {
+		return true
+	}
+	hash := v[i+2:]
+	j := strings.LastIndexByte(v[:i], '-')
+	if j < 0 || len(hash) < 4 {
+		return true
+	}
+	for _, c := range v[j+1 : i] {
+		if c < '0' || c > '9' {
+			return true
+		}
+	}
+	for _, c := range hash {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return true
+		}
+	}
+	return j+1 == i
 }

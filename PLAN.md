@@ -1764,6 +1764,15 @@ Open items:
 - Not opened in AutoCAD; only ezdxf and the Go reader.
 - Behaviour an app may notice: invalid entities are now omitted rather than written; `UnionRings` returns ok false for eps <= 0; names are rewritten; ARC 360 becomes CIRCLE.
 
+## Reviewer notes: net/httpcache Cache-Status append (2026-12-08, 9:35 PM CST, branch be/fix-httpcache-status)
+
+- httpcache now appends its `radlib` member to the end of `Cache-Status` (RFC 9211) instead of replacing the origin's or upstream caches' members. Stored entries keep the upstream field; the cache's own member is never stored, so each served response has exactly one, last.
+- A 304's `Cache-Status` replaces the stored one (RFC 9111 §3.2). Upstream values with an unclosed quote are dropped (they would swallow our member).
+- Add-only API: `CutCacheStatus(h, name)` (removes the last member by name; for web/fetch §14) and `CacheStatusMember(h, name)` (read-only).
+- Independent review: approve with changes; all 7 findings fixed (strict name match, single join, stronger fuzz oracle plus two-line fuzzer, exact-value table test for SWR/SIE/bypass/revalidation, accessor, doc moves, "replace" wording).
+- Apps notice: `Cache-Status` now shows upstream members first; exact-match checks on `"radlib; hit"` break.
+- Open: web/fetch should call `CutCacheStatus`.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

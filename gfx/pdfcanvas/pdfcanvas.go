@@ -494,8 +494,7 @@ func (c *Canvas) DrawGlyphs(run text.Run, src string, x, y float64, paint gfx.Pa
 			for j < len(run.Glyphs) && run.Glyphs[j].Font == run.Glyphs[i].Font {
 				j++
 			}
-			sub := run
-			sub.Glyphs = run.Glyphs[i:j]
+			sub := subRun(run, i, j)
 			if !c.DrawGlyphs(sub, src, x, y, paint) {
 				c.text.DrawRun(c, sub, x, y, paint) // offers it here again, then rasterizes
 			}
@@ -527,6 +526,30 @@ func (c *Canvas) DrawGlyphs(run text.Run, src string, x, y float64, paint gfx.Pa
 	c.page.SetFillColor(c.color(col))
 	c.page.Glyphs(pf, run.Size*m.A, o.X, o.Y, gs)
 	return true
+}
+
+// subRun returns the glyphs run.Glyphs[i:j] as a run of their own. Its
+// byte range starts at the smallest cluster of those glyphs and ends at
+// the smallest cluster of the whole run past their largest one, or at
+// run.End when there is none. This holds for right-to-left runs, where
+// clusters descend in glyph order, and for a piece in the middle of the
+// run, so the text of each piece is covered exactly once.
+func subRun(run text.Run, i, j int) text.Run {
+	sub := run
+	sub.Glyphs = run.Glyphs[i:j]
+	lo, hi := sub.Glyphs[0].Cluster, sub.Glyphs[0].Cluster
+	for _, g := range sub.Glyphs {
+		lo = min(lo, g.Cluster)
+		hi = max(hi, g.Cluster)
+	}
+	end, found := run.End, false
+	for _, g := range run.Glyphs {
+		if g.Cluster > hi && (!found || g.Cluster < end) {
+			end, found = g.Cluster, true
+		}
+	}
+	sub.Start, sub.End = lo, end
+	return sub
 }
 
 // clusterTexts maps each cluster of run to the text it stands for.

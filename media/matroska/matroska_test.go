@@ -2,6 +2,7 @@ package matroska
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"testing"
@@ -245,6 +246,9 @@ func TestLacing(t *testing.T) {
 func FuzzReader(f *testing.F) {
 	b, _ := os.ReadFile("testdata/small.webm")
 	f.Add(b[:4000])
+	f.Add(buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", private: []byte{0x78, 0x9c, 3, 0, 0, 0, 0, 1},
+		encodings: encodings(compression(1, 3, 0, nil), compression(0, 1, 3, []byte("hdr")))}},
+		[]testBlock{{1, 0, []byte{0x78, 0x9c, 0x4b, 4, 0, 0, 0x62, 0, 0x62}}}))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		r, err := NewReader(bytes.NewReader(b))
 		if err != nil {
@@ -252,6 +256,10 @@ func FuzzReader(f *testing.F) {
 		}
 		for i := 0; i < 10000; i++ {
 			if _, err := r.ReadPacket(); err != nil {
+				var te *TrackError
+				if errors.As(err, &te) {
+					continue // the reader stays usable after a TrackError
+				}
 				break
 			}
 		}

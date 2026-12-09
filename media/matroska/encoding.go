@@ -1,0 +1,268 @@
+package matroska
+
+import (
+	"bytes"
+	"compress/zlib"
+	"errors"
+	"fmt"
+	"io"
+	"sort"
+
+	"git.radon.win/radon/radlib-go/media"
+)
+
+// TrackError is returned by Reader.ReadPacket in place of the frames of
+// one block of a track that cannot be decoded, and by Reader.TrackErr.
+// Err wraps media.ErrUnsupported when the track uses a ContentEncoding
+// this package does not implement (bzlib or lzo1x compression,
+// encryption, an encoding of another encoding, more than one zlib
+// compression for frames or for CodecPrivate), ErrFormat when the
+// encodings or the encoded data are malformed, and ErrTooLarge when a
+// block's frames inflate past 64 MiB or the decoded CodecPrivate of all
+// tracks would pass 64 MiB. errors.Is sees through a *TrackError to Err.
+//
+// A TrackError does not end the stream: the block is dropped, and the
+// next ReadPacket continues with the next block, so callers that only
+// need other tracks can skip errors whose Track they do not use.
+type TrackError struct {
+	Track int // Track.ID of the affected track
+	Err   error
+}
+
+func (e *TrackError) Error() string { return fmt.Sprintf("matroska: track %d: %v", e.Track, e.Err) }
+
+// Unwrap returns e.Err.
+func (e *TrackError) Unwrap() error { return e.Err }
+
+// Content encoding scopes (ContentEncodingScope bits).
+const (
+	scopeFrame   = 1 // the contents of every frame
+	scopePrivate = 2 // the track's CodecPrivate
+	scopeNext    = 4 // the next ContentEncoding's own data (not supported)
+)
+
+// contentEncoding is one ContentEncoding of a TrackEntry.
+type contentEncoding struct {
+	order     uint64
+	scope     uint64
+	typ       uint64 // 0 compression, 1 encryption
+	algo      uint64 // ContentCompAlgo: 0 zlib, 1 bzlib, 2 lzo1x, 3 header stripping
+	settings  []byte // ContentCompSettings
+	encrypted bool   // a ContentEncryption element is present
+}
+
+// unsupported returns why the encoding cannot be undone, or nil.
+func (c *contentEncoding) unsupported() error {
+	if c.scope == 0 || c.scope&^(scopeFrame|scopePrivate|scopeNext) != 0 {
+		return fmt.Errorf("ContentEncodingScope %d: %w", c.scope, ErrFormat)
+	}
+	if c.scope&scopeNext != 0 {
+		return fmt.Errorf("ContentEncodingScope 4 (encoding of the next encoding): %w", media.ErrUnsupported)
+	}
+	if c.typ == 1 || c.encrypted {
+		return fmt.Errorf("encrypted track: %w", media.ErrUnsupported)
+	}
+	if c.typ != 0 {
+		return fmt.Errorf("ContentEncodingType %d: %w", c.typ, media.ErrUnsupported)
+	}
+	switch c.algo {
+	case 0, 3:
+		return nil
+	case 1:
+		return fmt.Errorf("bzlib compression: %w", media.ErrUnsupported)
+	case 2:
+		return fmt.Errorf("lzo1x compression: %w", media.ErrUnsupported)
+	}
+	return fmt.Errorf("ContentCompAlgo %d: %w", c.algo, media.ErrUnsupported)
+}
+
+// maxContentEncodings is the most ContentEncoding elements a track may
+// have; a track with more is reported as ErrFormat. Real files use one
+// or two.
+const maxContentEncodings = 8
+
+// decodeStep is one step of undoing a track's encodings for one scope:
+// prepend prefix (header stripping, consecutive ones merged) or inflate.
+type decodeStep struct {
+	prefix []byte
+	zlib   bool
+}
+
+// trackEncodings is a track's ContentEncodings, compiled once at parse
+// time into the steps for frames and for CodecPrivate.
+type trackEncodings struct {
+	frame, private []decodeStep
+}
+
+// parseEncodings reads a ContentEncodings element. It returns the steps
+// that undo the encodings, highest ContentEncodingOrder first as RFC 9559
+// §5.1.4.1.31.2 requires, and the first reason the track's encodings
+// cannot be undone, or nil. When the error is non-nil the steps are
+// empty. Each scope gets at most maxContentEncodings steps, so the work
+// per frame is bounded however many encodings the file lists.
+func parseEncodings(d []byte) (trackEncodings, error) {
+	var encs []contentEncoding
+	err := children(d, func(id uint32, d []byte) error {
+		if id != idContentEncoding {
+			return nil
+		}
+		if len(encs) == maxContentEncodings {
+			return fmt.Errorf("more than %d ContentEncoding elements: %w", maxContentEncodings, ErrFormat)
+		}
+		c := contentEncoding{scope: scopeFrame}
+		err := children(d, func(id uint32, d []byte) error {
+			switch id {
+			case idContentEncodingOrder:
+				c.order = readUint(d)
+			case idContentEncodingScope:
+				c.scope = readUint(d)
+			case idContentEncodingType:
+				c.typ = readUint(d)
+			case idContentCompression:
+				// Without ContentCompAlgo the default, 0 (zlib), applies;
+				// so does it when ContentCompression itself is absent.
+				return children(d, func(id uint32, d []byte) error {
+					switch id {
+					case idContentCompAlgo:
+						c.algo = readUint(d)
+					case idContentCompSettings:
+						c.settings = append([]byte(nil), d...)
+					}
+					return nil
+				})
+			case idContentEncryption:
+				c.encrypted = true
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		encs = append(encs, c)
+		return nil
+	})
+	if err != nil {
+		return trackEncodings{}, fmt.Errorf("ContentEncodings: %w", err)
+	}
+	sort.SliceStable(encs, func(i, j int) bool { return encs[i].order > encs[j].order })
+	for i := range encs {
+		if i > 0 && encs[i].order == encs[i-1].order {
+			return trackEncodings{}, fmt.Errorf("duplicate ContentEncodingOrder %d: %w", encs[i].order, ErrFormat)
+		}
+		if err := encs[i].unsupported(); err != nil {
+			return trackEncodings{}, err
+		}
+	}
+	te := trackEncodings{frame: compile(encs, scopeFrame), private: compile(encs, scopePrivate)}
+	for _, steps := range [][]decodeStep{te.frame, te.private} {
+		n := 0
+		for _, st := range steps {
+			if st.zlib {
+				n++
+			}
+		}
+		if n > 1 {
+			// Nested zlib multiplies the inflation ratio: a 1 KB block
+			// could become a block-limit-sized frame at high CPU cost.
+			return trackEncodings{}, fmt.Errorf("more than one zlib compression per scope: %w", media.ErrUnsupported)
+		}
+	}
+	return te, nil
+}
+
+// compile turns supported encodings, in decoding order, into the steps
+// for one scope. Undoing strip A and then strip B gives B+A+data, so
+// consecutive strips merge into one prefix; empty prefixes are dropped.
+func compile(encs []contentEncoding, scope uint64) []decodeStep {
+	var steps []decodeStep
+	for _, c := range encs {
+		if c.scope&scope == 0 {
+			continue
+		}
+		if c.algo == 0 {
+			steps = append(steps, decodeStep{zlib: true})
+			continue
+		}
+		if len(c.settings) == 0 {
+			continue
+		}
+		if n := len(steps); n > 0 && !steps[n-1].zlib {
+			steps[n-1].prefix = append(append([]byte(nil), c.settings...), steps[n-1].prefix...)
+			continue
+		}
+		steps = append(steps, decodeStep{prefix: c.settings})
+	}
+	return steps
+}
+
+// decodeContent applies steps to p. The result holds at most limit bytes
+// (a prefix may add its length on top); a zlib stream that inflates past
+// limit gives ErrTooLarge. p is not modified; the result may alias it
+// when there are no steps.
+func decodeContent(z *inflater, p []byte, steps []decodeStep, limit int64) ([]byte, error) {
+	for _, st := range steps {
+		if st.zlib {
+			var err error
+			if p, err = z.inflate(p, limit); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		p = append(append(make([]byte, 0, len(st.prefix)+len(p)), st.prefix...), p...)
+	}
+	return p, nil
+}
+
+// inflater reuses one zlib reader across frames. It belongs to one
+// Reader and is not safe for concurrent use.
+type inflater struct {
+	br bytes.Reader
+	zr io.ReadCloser
+	n  int64 // bytes inflated by the last call
+}
+
+// inflate decompresses a zlib stream of at most limit bytes. z.n is
+// set to the bytes inflated, also on failure, so callers can charge the
+// work done.
+func (z *inflater) inflate(p []byte, limit int64) ([]byte, error) {
+	z.n = 0
+	z.br.Reset(p)
+	var err error
+	if z.zr == nil {
+		z.zr, err = zlib.NewReader(&z.br)
+	} else {
+		err = z.zr.(zlib.Resetter).Reset(&z.br, nil)
+	}
+	if err != nil {
+		return nil, zlibError(err)
+	}
+	// Grow by doubling, never past limit+1, so a 64 MiB result does not
+	// allocate several times that on the way.
+	out := make([]byte, 0, min(limit+1, int64(4*len(p)+512)))
+	for {
+		if len(out) == cap(out) {
+			if int64(len(out)) > limit {
+				return nil, fmt.Errorf("zlib data inflates past %d bytes: %w", limit, ErrTooLarge)
+			}
+			out = append(make([]byte, 0, min(2*int64(cap(out)), limit+1)), out...)
+		}
+		n, err := z.zr.Read(out[len(out):cap(out)])
+		out = out[:len(out)+n]
+		z.n = int64(len(out))
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			return nil, zlibError(err)
+		}
+	}
+}
+
+// zlibError wraps a zlib or flate error (which carry their own prefix)
+// with ErrFormat.
+func zlibError(err error) error {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		err = errors.New("zlib: truncated stream")
+	}
+	return fmt.Errorf("%v: %w", err, ErrFormat)
+}

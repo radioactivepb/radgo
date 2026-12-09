@@ -2447,6 +2447,13 @@ From the API review (au/api-review, auth/webauthn "fix before stable").
 - Release note: "webauthn: a Session with no Expires is now rejected (ErrSessionExpired), and VerifyAssertion checks the session's allow list and user like FinishLogin (ErrUnknownCredential)."
 - Not done here (separate add-only items from the review): `CredentialLookupContext`/`FinishLoginContext`, `ErrChallenge`, `ErrOrigin`.
 
+## Reviewer notes: matroska header-strip prefix cap (2026-12-09)
+- Branch fix/mkv-strip-prefix (aa7362e), security auditor finding K1 (medium): ContentCompSettings for header stripping (ContentCompAlgo 3) had no length cap and every frame gets its own copy, so 256 empty laced frames behind a large prefix turned a tiny block into a lot of copying.
+- The merged prefix (frames or CodecPrivate) is now capped at 256 bytes; over it the track fails closed with a *TrackError wrapping ErrTooLarge and a nil CodecPrivate. The cap stays unexported until ReaderOptions exist.
+- Behaviour an app would notice: a file whose header-stripping prefix is over 256 bytes (none known) now returns *TrackError for that track.
+- matroska limits now: 8 ContentEncodings per track, one zlib per scope, 256-byte strip prefix, 64 MiB decoded frames per block (256 MiB maximum once ReaderOptions exist), 64 MiB decoded CodecPrivate across all tracks.
+- Release note: "matroska: header-stripping prefixes over 256 bytes are refused (*TrackError wrapping ErrTooLarge)."
+
 ## Reviewer notes: pkcs12 files without a MAC (2026-12-09, 10:21 AM CST, branch fix/pkcs12-no-mac)
 - Bug (API review c): with no MacData, Decode skipped the MAC check and decoded the file with no integrity check. It now rejects such files with ErrNoMAC. TestDecodeNoMAC (testdata/nomac.p12, made with `openssl pkcs12 -export -nomac`) failed on main.
 - Add-only API: DecodeChainWith(pfxData, password, *DecodeOptions), nil meaning defaults; DecodeOptions{AllowNoMAC, MaxIterations, MaxTotalIterations, MaxBags}, zero meaning default; DefaultMaxIterations 10M (per derivation), DefaultMaxTotalIterations 2M, DefaultMaxBags 1024; sentinels ErrNoMAC, ErrTooLarge, ErrUnsupported. Decode keeps its 4-value signature.

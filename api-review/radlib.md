@@ -320,3 +320,421 @@ Audited main at 8873d16, 2026-12-09 5:32 AM CST. I ran `go doc -all` under GOOS=
   - `Watch` returns only `stop`, while `WatchNetwork` and `WatchPowerSaver` (inhibit.go:91) return `(stop, err)`. Document why.
   - `NetworkStatus.Connectivity` is a raw uint32, where netmon has a typed `Connectivity`.
   - Add a `# Status` section: the package has been tested only against a fake portal (README:1114).
+
+## (c) Everything else (partial)
+
+**Next: group c.** Done below: apps, archives, compression and hashing; auth and crypto; documents, encodings, text and script; media, video and web. Still to come: networking (net/*). Paused 2026-12-09 5:45 AM CST to save tokens until after 8 AM CST.
+
+Audited 2026-12-09 5:36 AM US Central against API.md, read-only, on the checkout at /home/user/wt/api-review (au/api-review, which contains origin/main 6bc168f plus the api-review notes only). compress/zstd was audited on main. The unmerged add-only branch be/fix-zstd-window (8f06caf, fd66732, b6365e2) is described under zstd below. Line numbers refer to main.
+
+### Apps, archives and storage
+
+| Package | Verdict | Notes |
+|---|---|---|
+| app/build | stays experimental | Already marked Experimental (doc.go:140-145): new in Dec 2026, Publish tested only against a fake Gitea/Forgejo server, watch mode not built. Pointer options and sentinels (ErrUsage, ErrUnknownStep, ErrCycle, *StepError) already follow API.md, and the package states its concurrency rule. |
+| app/instance | keep | `Lock(id, *Options)` with nil meaning defaults; ErrRunning/ErrNotRunning work with errors.Is; `Call`/`Send` take ctx first. Gaps that don't block: `Start` (instance.go:325) has no ctx and a fixed 30 s timeout, which is fine for a launch-time helper (Lock+Send is the ctx route). `Call`/`Send` put `o *Options` before `m Message` (instance.go:278, 317), but API.md puts options last; not worth a break. The Instance doc doesn't say how it may be used across goroutines or mention the listener goroutine that Close stops. |
+| app/pack | keep | Uses a config-struct value (`App`), and `*AppImageOptions`/`*FlatpakOptions` where nil means defaults. No network, so no ctx needed. Doc gaps: the `App` doc still says "describes a macOS application bundle" (bundle.go:17) although App also covers Linux. `FlatpakPermissions` (linux.go:411) is an exported slice, and API.md wants such values documented as "do not modify; copy". |
+| app/update | keep | `Updater` is a zero-config struct like http.Client. Check, Download and Install take ctx. Sentinels are grouped. Downloads are bounded by the signed Size (install.go:118, 255) and the manifest by MaxManifest. Doc gaps: no concurrency statement for Updater or Release. Patch formats are untyped string constants, which is acceptable. |
+| archive/extract | fix before stable | When Options is zero, nothing limits size or file count (extract.go:42-43), so the default is not bounded for untrusted input, which is what this package is for. API.md "Limits and budgets" requires a bounded default. |
+| archive/sevenzip | fix before stable | No way to bound decoder memory. A PPMd folder's props can ask for about 4 GiB, which ppmd allocates up front (ppmd/model.go:128) inside File.Open (reader.go:458), or inside NewReader for a PPMd-packed header. `NewReader(ra, size, password string)` (reader.go:118) leaves no room for limits. Otherwise sound: ErrFormat/ErrChecksum/ErrPassword/ErrNeedPass, header counts bounded (header.go:117), AES rounds capped (coders.go:85). |
+| archive/squashfs | keep | Writes only. `Write(w, fsys, *Options)` with nil meaning defaults, and the zero Compression means Zstd. Nothing reads untrusted input. No exported errors, which is fine for a writer. Doc gap: no concurrency statement. |
+| archive/zipx | keep | Extends archive/zip through its own registration hooks, as API.md asks. `Open(f, password)` checks the CRC and the AES MAC. PPMd memory is capped by ZIP's MiB field. Minor: method constants are spelled `BZIP2`, `XZ`, `PPMd` (zipx.go:35), while siblings use `sevenzip.BZip2` and `extract.Bzip2`. That is three spellings for one thing; add aliases only if they are wanted. |
+| storage/kv | keep | `Open(path, *Options)` where nil means defaults (db.go:124). Sentinels are documented with "test with errors.Is", and corruption has a `*CorruptError` type. Concurrency is stated for DB and Tx. Not blocking, and fixable add-only: there is no `ErrCorrupt` sentinel for CorruptError to match through `Is`; errors from os.OpenFile/flock in Open are returned without the "kv:" prefix; the zero `DB` doesn't say "use Open". |
+
+**archive/extract (fix before stable)**
+- Make the default bounded, with a flag (not a -1 sentinel) for "no limit":
+  ```go
+  const (
+      DefaultMaxBytes = 16 << 30  // 16 GiB written in total (value to be decided)
+      DefaultMaxFiles = 1_000_000 // entries (value to be decided)
+  )
+  type Options struct {
+      Password  string
+      MaxBytes  int64 // total bytes written; 0 means DefaultMaxBytes
+      MaxFiles  int   // entries; 0 means DefaultMaxFiles
+      NoLimits  bool  // ignore MaxBytes and MaxFiles (trusted archives only)
+      Overwrite bool
+      Symlinks  bool
+      OnEntry   func(name string, mode fs.FileMode) bool
+  }
+  ```
+  Release note: "extract: zero MaxBytes/MaxFiles now mean DefaultMaxBytes/DefaultMaxFiles instead of no limit; set NoLimits for the old behaviour." Route: no signature change; the zero value changes meaning. API.md permits this ("tightening a default limit for safety is not a breaking change"), but it collides with "zero values keep their meaning forever". Recommendation: do it now, in v0.5.0, before strict semver starts. Adding only NoLimits would not fix the unsafe default.
+- Not blocking: the function named `Reader` (extract.go:162) reads like a type name. Leave it.
+
+**archive/sevenzip (fix before stable)**
+- Add reader options with a memory limit. Keep NewReader/OpenReader as the password convenience:
+  ```go
+  // DefaultMaxMemory is the most decoder memory one folder may ask for by default.
+  const DefaultMaxMemory = 1 << 30
+
+  var ErrTooLarge = errors.New("sevenzip: archive exceeds a decoder limit")
+
+  type ReaderOptions struct {
+      Password string
+      // MaxMemory caps the memory a coder allocates up front (PPMd model
+      // memory; LZMA/LZMA2 dictionaries grow with output and are charged
+      // as they grow). 0 means DefaultMaxMemory.
+      MaxMemory int64
+  }
+
+  func NewReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*Reader, error)
+  func OpenReaderOptions(path string, opt *ReaderOptions) (*Reader, error)
+  ```
+  NewReader applies DefaultMaxMemory too, which tightens a limit and is allowed. Release note: "sevenzip: PPMd folders over 1 GiB of model memory are refused with ErrTooLarge by default; NewReaderOptions sets the limit." Route: add-only (recommended).
+- Doc gaps: no concurrency statement for Reader (can File.Open run concurrently?) or Writer.
+
+### Compression and hashing
+
+The compress/* readers and writers don't share one shape. Writers mostly agree: `NewWriter(w, *WriterOptions) (*Writer, error)` in brotli, lz4, lzma, xz and zstd. bzip2 takes `level int`, ppmd takes `WriterOptions` by value, and snappy has no options and returns no error (its format has nothing to set). Readers come in four shapes:
+
+- returns an interface, no error: `brotli.NewReader(r) io.ReadCloser`, `zstd.NewReader(r) io.ReadCloser`;
+- returns a concrete type, no error: `deflate64` (has Close, Reset(r, dict) and WriteTo), `lz4` and `snappy` (Reset, but no Close);
+- reads the header eagerly and returns an error: `lzma`, `xz`;
+- takes positional format parameters: `ppmd`, `bcj`.
+
+Errors: ErrCorrupt is the common name everywhere except bcj (`ErrKind`). xz has `ErrFormat` and `ErrChecksum`, and zstd has `ErrChecksum`, but the checksum errors in lz4 and snappy are unexported (lz4/frame.go:23, snappy/frame.go:21). Several "not this format" or "too large" errors are bare `errors.New` values that callers can't branch on. No decoder except snappy (`DecodeLimit`) bounds output size: `Decode([]byte)` returns everything. README.md:935-940 records this as a known gap, but it is still short of API.md "Limits and budgets". The fix for that is add-only and can be shared: one `ReaderOptions` shape per package, plus `DecodeOptions(src, *ReaderOptions)` with a `MaxSize` field, a `DefaultMaxSize` constant and an `ErrTooLarge` sentinel. The zstd branch already does this for the window, so it is the model to follow; add `MaxSize` to it before it merges. Most packages don't state a concurrency rule (only bzip2 mentions goroutines).
+
+| Package | Verdict | Notes |
+|---|---|---|
+| compress/bcj | keep | A filter primitive: `NewReader(r, kind, start)` and `NewWriter(...)` return io interfaces. Those are required format parameters, not options, so this is fine. ErrKind is a sentinel. Minor: `New(kind, start, encode bool)` uses a bool for direction, and the zero `Converter`/`Delta` doesn't say "use New". |
+| compress/brotli | fix before stable | `NewReader` returns `io.ReadCloser` (brotli.go:30) backed by an io.Pipe and a goroutine (brotli.go:31-36). The goroutine is undocumented and leaks if the caller neither drains nor closes. Returning an interface also means Reset can never be added without a break. Encoder side is fine. |
+| compress/bsdiff | keep | `Diff`, `Patch` and `NewSize` work on []byte as documented. ErrCorrupt wraps its cause (bsdiff.go:152). Patch output grows only as data arrives, and NewSize lets a caller check the size up front. Minor: the parameter name `new` shadows the builtin. |
+| compress/bzip2 | fix before stable | `NewWriter(w, level int)` (bzip2.go:106) and `Encode(src) []byte` (bzip2.go:117) take no options struct and Encode returns no error, unlike every sibling writer. |
+| compress/deflate64 | fix before stable | Errors don't work with errors.Is. Six corruption errors (inflate.go:22-27, such as `errDistanceTooFar` and `errBadBlockType`) are separate `errors.New` values, so `errors.Is(err, ErrCorrupt)` is false for most corrupt streams. `ErrUnexpectedEOF` (inflate.go:21) is a parallel sentinel; siblings return `io.ErrUnexpectedEOF`. |
+| compress/lz4 | keep | Pointer WriterOptions, zero means lz4 defaults, concrete Reader with Reset and WriteTo. Add-only fixes: export `ErrChecksum` (frame.go:23, as xz and zstd do), and wrap the unknown-magic error (frame.go:256) in ErrCorrupt or a new ErrFormat. The zero `Reader`/`Writer` doesn't say "use New". |
+| compress/lzma | keep | Pointer WriterOptions with a documented zero value. The dictionary grows with output, so a hostile header costs nothing up front. The `SetLCLPPB` flag follows API.md's zero-is-a-choice rule. Naming warts not worth breaking: `NewReader2`, `NewWriter2`, `DictSize2` and `DictSize2Byte` use "2" to mean LZMA2, and `NewRawWriter(w, opt, eos bool)` takes a positional bool that could have been an option field. |
+| compress/ppmd | fix before stable | Writers take `WriterOptions`/`WriterIOptions` by value (encode.go:212, 262; codec8.go:507, 550), against API.md and every sibling. `WriterI` exposes mutable `Order`, `MemSize` and `Restore` fields (codec8.go:501-503), where Writer has a `Props()` method. Readers allocate memSize up front, up to about 4 GiB (model.go:128, model8.go:100). That is documented, but callers must bound it (see sevenzip). |
+| compress/snappy | keep | `Decode(dst, src)` and `Encode(dst, src)` mirror golang/snappy (the well-known-API exception). `DecodeLimit` and `ErrTooLarge` exist. Add-only: export `ErrChecksum` (frame.go:21, the same as the lz4 fix). |
+| compress/xz | fix before stable | `SeekableReader` embeds `*seekable.Reader` from an internal package (seek.go:17). Its Read, ReadAt, Seek, Close, Size and Segments methods are promoted but undocumented in godoc, and the embedded exported field `Reader` is permanent API with an internal type. Everything else is good: ErrFormat/ErrCorrupt/ErrChecksum, and the `NoCheck` flag beside `Check` (API.md's zero-as-choice pattern). |
+| compress/zstd | fix before stable | Three problems. NewReader returns an interface, as in brotli (zstd.go:34, 41). SeekableReader embeds an internal type, as in xz (seekable.go:138). Some errors can't be branched on: window too large (zstd.go:330), frame too large (zstd.go:362) and invalid magic (zstd.go:305) are bare errors. The branch be/fix-zstd-window is add-only and fixes the window errors and adds limits. |
+| hash/xxhash | keep | Implements hash.Hash32/Hash64/Hash and has one-shot Sum*. Nothing to bound. Gap to fix without a break: a zero `Digest32/64/3/128` silently hashes wrong (New64 seeds v1-v4 in Reset, xxhash.go:232-236). Either make the zero value lazily equal to seed 0, or document "use New64". No concurrency statement. |
+
+**compress/brotli (fix before stable)**
+- `func NewReader(r io.Reader) io.ReadCloser` becomes:
+  ```go
+  // Reader decompresses a Brotli stream. Use NewReader; use from one goroutine.
+  type Reader struct{ /* unexported */ }
+  func NewReader(r io.Reader) *Reader
+  func (z *Reader) Read(p []byte) (int, error)
+  func (z *Reader) Close() error
+  ```
+  Release note: "brotli.NewReader returns *Reader (still an io.ReadCloser)." Route: change the signature in v0.5.0 (recommended). Every in-repo caller compiles unchanged (font/woff/woff.go:480), because *Reader satisfies io.ReadCloser. An add-only alternative (`NewDecoder` returning *Reader, deprecating NewReader) would leave a permanent second name, which this break doesn't pay for. Also document the goroutine, or better, decode without one.
+
+**compress/bzip2 (fix before stable)**
+- New signatures:
+  ```go
+  type WriterOptions struct {
+      // Level is 1 to 9, the block size in units of 100,000 bytes; 0 means 9.
+      Level int
+  }
+  func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)
+  func Encode(src []byte, opt *WriterOptions) ([]byte, error)
+  ```
+  Release note: "bzip2: NewWriter and Encode take *WriterOptions (nil = level 9); Encode returns an error." Route: break in v0.5.0 (recommended). There is one in-repo caller (archive/sevenzip/writer.go:419), and an add-only `NewWriterOptions`/`EncodeOptions` pair would make bzip2 the only package with those names. If the break is refused, use the add-only pair and deprecate the old functions.
+
+**compress/deflate64 (fix before stable)**
+- No signature change; this is a bug fix in the error contract. Make the six `err*` corruption values wrap ErrCorrupt (for example `fmt.Errorf("%w: distance too far back", ErrCorrupt)`, giving the message "deflate64: corrupt stream: distance too far back"). Make `ErrUnexpectedEOF` match `io.ErrUnexpectedEOF` as well, through a small error type with `Is`, so it lines up with every sibling. Release note: "deflate64: all corrupt-stream errors match ErrCorrupt; ErrUnexpectedEOF also matches io.ErrUnexpectedEOF." Route: non-breaking (recommended).
+
+**compress/ppmd (fix before stable)**
+- New signatures:
+  ```go
+  func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)          // nil = level 5
+  func Encode(src []byte, opt *WriterOptions) (out, props []byte, err error)
+  func NewWriterI(w io.Writer, opt *WriterIOptions) (*WriterI, error)       // nil = level 5
+  func EncodeI(src []byte, opt *WriterIOptions) ([]byte, error)
+
+  // WriterI: the Order, MemSize and Restore fields become a method.
+  func (z *WriterI) Params() (order int, memSize uint32, restore int)
+  ```
+  Release note: "ppmd: writer options are passed by pointer (nil = defaults); WriterI's Order/MemSize/Restore fields are replaced by Params()." Route: break in v0.5.0 (recommended). The changes are mechanical (`&`), and there are two in-repo callers (archive/sevenzip/writer.go:408, archive/zipx/zipx.go:131). The positional reader parameters (order, memSize, restore, size) are format parameters and stay. Readers allocate memSize up front, so the doc should name the bound callers are expected to apply.
+
+**compress/xz (fix before stable)**
+- `type SeekableReader struct{ *seekable.Reader }` (seek.go:17) becomes an unexported field with documented methods:
+  ```go
+  type SeekableReader struct{ r *seekable.Reader }
+  func (z *SeekableReader) Read(p []byte) (int, error)
+  func (z *SeekableReader) ReadAt(p []byte, off int64) (int, error) // calls are serialized
+  func (z *SeekableReader) Seek(offset int64, whence int) (int64, error)
+  func (z *SeekableReader) Close() error
+  func (z *SeekableReader) Size() int64      // uncompressed bytes
+  func (z *SeekableReader) Segments() int    // blocks
+  ```
+  Release note: "xz/zstd: SeekableReader no longer exposes its embedded internal field; its methods are unchanged and now documented." Route: break; an exported field can't be hidden add-only. Only code that names `.Reader` breaks, and that field has an internal type.
+
+**compress/zstd (fix before stable)**
+- Return a concrete reader, as for brotli:
+  ```go
+  type Reader struct{ /* unexported */ }
+  func NewReader(r io.Reader) *Reader
+  func NewReaderDict(r io.Reader, dicts ...*Dict) *Reader
+  func (z *Reader) Read(p []byte) (int, error)
+  func (z *Reader) Close() error
+  ```
+  Release note: "zstd.NewReader/NewReaderDict return *Reader (still an io.ReadCloser)." In-repo callers compile unchanged (app/update/install.go:240, archive/extract/extract.go:196, archive/zipx/zipx.go:67). Route: break in v0.5.0 (recommended). **Branch be/fix-zstd-window:** before it merges, change its new `NewReaderOptions(r, *ReaderOptions) (io.ReadCloser, error)` to return `(*Reader, error)`. It is unmerged, so getting it right now is free and avoids freezing a third interface-returning constructor.
+- SeekableReader: the same change as xz (seekable.go:138). The branch's `NewSeekableReaderOptions` doc already states the ReadAt and concurrency rules that the explicit methods should carry.
+- Errors: the branch adds `ErrWindowTooLarge` and makes "frame too large" match it, which settles the window cases. Also wrap invalid magic (zstd.go:305) and "frame needs dictionary" (zstd.go:347) in ErrCorrupt or a new ErrFormat (as xz has), so callers can tell "not zstd" from I/O errors. This is non-breaking.
+- Not blocking: `EncodeDCZ(src, dict, level int)` (dcz.go:41) takes a positional level, while everything else uses WriterOptions. The variadic `dicts ...*Dict` on NewReaderDict, DecodeDict and NewSeekableReader overlap with the branch's `ReaderOptions.Dicts`. Keep them as conveniences and document them as equivalent rather than deprecating them. The branch's `ReaderOptions` (MaxWindow, zero means DefaultMaxWindow, constructor fails above the default) is the shape the other compress/* decoders should copy, with `MaxSize` added for `DecodeOptions`.
+
+### Auth and crypto
+
+Audited 2026-12-09 against API.md and PLAN.md "Package policy" (add-only). Read-only; checkout /home/user/wt/api-review.
+
+Points that apply to the whole area, so they are not repeated in each row:
+- **Concurrency contracts are missing.** The only package that states one is auth/oauth2, and only on `RefreshingSource` (oauth2.go:447). `jose.Key`, `jose.KeySet`, `jwt.Parser`, `webauthn.RelyingParty`, `oidc.RemoteKeySet`/`Verifier`, `cose.Key` and `minisign.PublicKey` need "safe for concurrent use" (or not) before stable. This is a doc fix only.
+- **Few branchable sentinels outside jose, jwt, cose and minisign.** Most failures are plain `errors.New` strings: in webauthn, ocsp, pkcs8 and pkcs12, a caller cannot tell "unsupported", "too large" and "bad signature" apart. Adding sentinels is add-only.
+
+| Package | Verdict | Notes |
+|---|---|---|
+| auth/jose | fix before stable | `Encrypt` takes options by value, while `Sign`, `Decrypt` and `DecryptCompact` take pointers. `KeyFunc` has no ctx. Decrypt has no work budget across recipients. There is no `ErrTooLarge`. |
+| auth/jwt | fix before stable | `Parser.Parse` can block on a remote `KeyFunc` with no ctx. Add `ParseContext` (add-only). |
+| auth/oauth2 | stays experimental | Marked Experimental (oauth2.go:17-20). Ctx is taken on every network call. Functional `AuthCodeOption` mirrors x/oauth2, which API.md allows. Before promotion, decide whether to keep the ctx-value `HTTPClientKey` or an explicit client, because `FetchMetadata(ctx, client, ...)` (metadata.go:53) takes the client as an argument. |
+| auth/oidc | stays experimental | Marked Experimental (oidc.go:16-20). Ctx is taken on Discover, KeySet, Verify and UserInfo, and reads are capped at 1 MiB (oidc.go:230, 527). Before promotion: zero `Verifier.Leeway` means one minute (oidc.go:269) but zero `jwt.Parser.Leeway` means no skew. Align them, and consider a `Verifier.Nonce` so the nonce check cannot be forgotten. |
+| auth/webauthn | fix before stable | A zero `Session.Expires` never expires (fails open). `VerifyAssertion` skips the allow-list and user checks that `FinishLogin` does. The lookup callback has no ctx. |
+| crypto/blake2b | fix before stable | `New256()`/`New512()` do not match the x/crypto shape `New256(key []byte) (hash.Hash, error)`. `New384`/`Sum384` are missing. |
+| crypto/chacha20poly1305 | keep | `New`, `KeySize`, `NonceSize` and `Overhead` match x/crypto. `NewX`/`NonceSizeX` are missing (add-only). The extra `Poly1305`/`XORKeyStream` serve net/ssh and net/quic. |
+| crypto/cose | keep | Verify fails closed: key type and curve bind the algorithm, and RS1 is gated (cose.go:530). Minor issue: `Sign1.Verify` falls back to an unauthenticated unprotected "alg" (cose.go:499-513) when `Key.Algorithm` is 0. That is not exploitable, because the key type fixes the family, but it should be protected-only (behaviour fix). Some errors do not wrap a sentinel (cose.go:341, 356). |
+| crypto/md4 | keep | `New`, `Size` and `BlockSize` match x/crypto/md4. `Sum` is an extra. The doc says MD4 is broken. |
+| crypto/minisign | keep | Verify fails closed (minisign.go:385-408). Doc gaps: a zero/hand-made `PublicKey` with a short `Key` panics in `ed25519.Verify` (minisign.go:401); it should return `ErrFormat`. `VerifyReader` reads a legacy signature's whole message with no cap (minisign.go:398). |
+| crypto/ocsp | keep | `ParseResponseForCert`, `ResponseError` (value type) and `Good=0` mirror x/crypto/ocsp. The package makes no network calls, so it needs no ctx. Responder delegation is checked (ocsp.go:181-234). Doc gap: ThisUpdate/NextUpdate freshness is not checked and the doc does not say so. Add `(*Response).CheckTime(now time.Time, leeway time.Duration) error` (add-only) or document it. |
+| crypto/pkcs12 | fix before stable | `Decode` returns 4 values, which is the x/crypto `DecodeChain` shape under the `Decode` name. Files with no MAC are accepted without integrity. There is no total work budget across bags. |
+| crypto/pkcs8 | keep | Mirrors `x509.DecryptPEMBlock`/`IsEncryptedPEMBlock` closely enough, and net/ssh uses it. Doc gaps: `DecryptPKCS8` stutters (an add-only `Decrypt` alias is possible); the 10M PBKDF2 cap (pkcs8.go:118) is undocumented and not a `DefaultMax…` constant; there is no `ErrUnsupported`. |
+| crypto/scrypt | keep | `Key(password, salt, N, r, p, keyLen)` matches x/crypto/scrypt exactly. It has no ctx, which is acceptable because it mirrors x/crypto, and the doc names the memory and time cost. |
+
+**auth/jose (fix before stable)**
+- `func Encrypt(plaintext []byte, opts EncryptOptions, recipients ...Recipient) (*JWE, error)` (jwe.go:356) → `func Encrypt(plaintext []byte, opts *EncryptOptions, recipients ...Recipient) (*JWE, error)`. A nil `opts` is an error, because `Encryption` is required (it is currently undocumented as required, jwe.go:331). Release note: "jose.Encrypt takes *EncryptOptions, like Sign and Decrypt." Route: break it now. Nothing outside the package calls `Encrypt`, and the fix at a call site is one `&`. The add-only alternative is an `EncryptWith` alias and deprecating `Encrypt`, which is worse for a package nobody depends on yet.
+- `type KeyFunc func(h *Header) (any, error)` (jws.go:438) cannot honour cancellation when it fetches keys. Add these (add-only):
+  ```go
+  type KeyFuncContext func(ctx context.Context, h *Header) (any, error)
+  func (j *JWS) VerifyContext(ctx context.Context, key any, opts *VerifyOptions) ([]byte, *Signature, error)
+  func (j *JWE) DecryptContext(ctx context.Context, key any, opts *DecryptOptions) ([]byte, *Header, error)
+  ```
+  The `key any` parameter also accepts a `KeyFuncContext`. The existing methods call these with `context.Background()`.
+- Limits: `(*JWE).Decrypt` tries every recipient × every candidate key (jwe.go:973-1034). Each PBES2 recipient may cost up to `DefaultMaxPBES2Count` (1.2M) iterations (jwe.go:1102), so a token with many recipients multiplies that cost. Add `DecryptOptions.MaxRecipients` with a default of `DefaultMaxRecipients = 16`, or a total PBES2 budget. Adding it is not a breaking change (API.md: tightening a limit is not one).
+- Errors: add `var ErrTooLarge = errors.New("jose: too large")` and wrap it at jwe.go:1027 and at the p2c cap. jwe.go:1024 uses `%v` and should use `%w`.
+
+**auth/jwt (fix before stable)**
+- `func (p *Parser) Parse(token string, dst any) (*Token, error)` (jwt.go:244) passes `Parser.Key` to jose. When `Key` is a fetching `jose.KeyFunc`, the only way to give it a ctx is to store one in the closure, which API.md "Context" forbids. Add `func (p *Parser) ParseContext(ctx context.Context, token string, dst any) (*Token, error)` (add-only, built on jose's `VerifyContext`/`DecryptContext`). `Parse` stays as `ParseContext(context.Background(), …)`. Route: add-only; deprecate nothing.
+- Docs to fix: `Parse` does not list `jose.ErrVerification` among the errors it returns. `Leeway`'s zero value (no skew) is not stated (jwt.go:205). `SignAndEncrypt(..., e EncryptOptions)` (jwt.go:174) takes a value, but every field is required, so it is a parameter bundle and not options; keep it and document that.
+
+**auth/webauthn (fix before stable)**
+- Unsafe zero value: `checkClientData` skips the timeout when `Session.Expires` is zero (webauthn.go:313). A stored or deserialized session without "expires" therefore never times out. Change: a zero `Expires` is rejected as "ceremony timed out" (`Begin…` always sets it, webauthn.go:260, 501). Release note: "webauthn: a Session with no Expires is now rejected." This is a behaviour fix with no signature change, and it should go in before stable so the meaning of zero is fixed for good.
+- `VerifyAssertion(s, cred, ...)` (webauthn.go:595) does not check `cred.ID` against `s.AllowCredentials` or `cred.UserID` against `s.UserID`, which `FinishLogin` does (webauthn.go:560-590). The low-level path therefore fails open for callers who use it directly. Move those checks into `VerifyAssertion`. This is a behaviour fix; note it in PLAN.
+- Ctx: `type CredentialLookup func(credentialID, userHandle []byte) (*Credential, error)` (webauthn.go:532) is a database call with no ctx. Add these (add-only):
+  ```go
+  type CredentialLookupContext func(ctx context.Context, credentialID, userHandle []byte) (*Credential, error)
+  func (rp *RelyingParty) FinishLoginContext(ctx context.Context, s *Session, body []byte, lookup CredentialLookupContext) (*Credential, error)
+  ```
+- Errors: only `ErrPossibleClone` can be branched on. Add `ErrSessionExpired`, `ErrChallenge`, `ErrOrigin` and `ErrUnknownCredential` (add-only, wrapped at webauthn.go:314, 325, 328 and 579) so servers can tell "retry" apart from "reject".
+
+**crypto/blake2b (fix before stable)**
+- `func New256() hash.Hash` and `func New512() hash.Hash` (blake2b.go:74, 80) → `func New256(key []byte) (hash.Hash, error)` and `func New512(key []byte) (hash.Hash, error)`, the golang.org/x/crypto/blake2b signatures. Code ported from x/crypto (`blake2b.New256(nil)`) does not compile today. Release note: "blake2b.New256/New512 take a key and return an error, matching x/crypto." Route: break now. The only callers are three lines in crypto/minisign (minisign.go:229, 359, 393). The add-only route cannot reuse these names, so it would leave the mismatch in place permanently.
+- Add `New384(key []byte) (hash.Hash, error)` and `Sum384(data []byte) [Size384]byte` (add-only; `Size384` already exists). Document that `New` rejects a size outside 1..64 or a key over 64 bytes, and with which error.
+
+**crypto/pkcs12 (fix before stable)**
+- `func Decode(data []byte, password string) (key crypto.PrivateKey, leaf *x509.Certificate, chain []*x509.Certificate, err error)` (pkcs12.go:122) does not match x/crypto/pkcs12 and go-pkcs12. Change to:
+  ```go
+  func Decode(pfxData []byte, password string) (privateKey any, certificate *x509.Certificate, err error)
+  func DecodeChain(pfxData []byte, password string) (privateKey any, certificate *x509.Certificate, caCerts []*x509.Certificate, err error)
+  ```
+  Release note: "pkcs12.Decode returns (key, cert, err) like x/crypto; use DecodeChain for the CA certificates." Route: break now. Nothing in the repo imports pkcs12. The add-only alternative (add `DecodeChain`, keep the 4-value `Decode`) would leave a permanent trap for code ported from x/crypto.
+- Fail closed: when there is no MacData the MAC check is skipped (pkcs12.go:144) and the file is decoded with no integrity check. x/crypto returns "no MAC in data" in that case. Change: reject such files by default, and add `func DecodeChainWith(pfxData []byte, password string, opt *DecodeOptions) (...)` with `DecodeOptions{AllowNoMAC bool; MaxIterations int /* zero: DefaultMaxIterations = 10_000_000 */; MaxBags int /* zero: DefaultMaxBags */}`.
+- Limits: iterations are capped per bag (pkcs12.go:337, 410), but nothing caps the number of shrouded or encrypted bags, so a small file can request bags × 10M KDF rounds. Budget the total, as API.md "Limits" requires.
+- Every shrouded-bag failure is reported as `ErrIncorrectPassword` (pkcs12.go:223), including an unsupported algorithm or a bad iteration count. Wrap the real cause instead, and add an `ErrUnsupported` (add-only).
+
+# API stability inventory: documents, encodings, text and script (c3)
+
+Audited main at /home/user/wt/api-review on 2026-12-09 (US Central). This is a read-only audit. au/text and au/encoding-app are in flight elsewhere and were not looked at.
+Yardstick: API.md, plus PLAN.md "Package policy" (add-only) and the "Documentation gate". radlib has no encoding/json package, so the encoding/* packages were compared against the standard library's encoding/json.
+
+Totals: keep 19, fix before stable 2, stays experimental 1.
+
+### Documents
+
+| Package | Verdict | Notes |
+|---|---|---|
+| doc/docx | keep | `Read(r io.ReaderAt, size, *Options)`/`ReadFile` with nil = defaults, `ErrFormat`. Add-only fixes: an oversized part is reported as `ErrFormat` with `%v` (read.go:54, :139, :144), so callers can't detect "too large". Add `ErrTooLarge` and wrap opc's error with `%w`. Also add `DefaultMaxPartSize` and a concurrency sentence. |
+| doc/epub | keep | `Open`/`OpenFile(name, *Options)`, `Book.Close`, and the grouped sentinels `ErrFormat`/`ErrEncrypted`/`ErrTooLarge` (read.go:21-27) are the model the siblings should follow. `NewWriter(w, *Metadata)` takes nil. Gaps: no exported `DefaultMaxItemSize` (256 MiB, read.go:152) and no concurrency doc. |
+| doc/odf | keep | Has `ErrTooLarge` and `MaxCells`, but a part over MaxPartSize returns `ErrFormat: file too large` (pkg.go:67). It should wrap `ErrTooLarge` (add-only). The `ErrTooLarge` message "spreadsheet too large" (ods.go:150) should become general. Missing `DefaultMaxPartSize` and a concurrency doc. |
+| doc/rtf | keep | `Read(io.Reader, *Options)` into the docx model, with `MaxSize` and `ErrTooLarge` (rtf.go:21-27, :64), as API.md asks. Only gaps: no `DefaultMaxSize` constant and no concurrency sentence. |
+| doc/xlsx | keep | Solid: `Open`/`Workbook.Close`, streaming `Rows`, `NewWriter(w, *WriterOptions)`, `ErrClosed`. Add-only fixes: part-size overruns are reported as `ErrFormat` with `%v` (read.go:88-115). Widen `ErrTooLarge` (read.go:652, which today names only ReadAll) to cover them. The default is 512 MiB here and in docx (internal/opc/opc.go:74) but 256 MiB in epub, odf and rtf; pick one and export it. |
+
+Area-wide (all add-only): none of the five doc packages says whether `Document`/`Workbook`/`Book`/`Writer` are safe for concurrent use. Read-vs-Open naming is consistent: Read is eager and returns content, Open is lazy and has Close. Keep it that way.
+
+### Encodings
+
+Compared with the standard library's encoding/json, all six keep `Marshal(v) ([]byte, error)` / `Unmarshal(data, v) error` except plist. cbor, toml and yaml also have `NewDecoder(r)`/`NewEncoder(w)` with `Decode(v)`/`Encode(v)`. Struct tags are `<format>:"name,opts"` with `"-"` everywhere. Differences across the siblings:
+
+- **omitzero.** toml and yaml implement it separately from omitempty. cbor treats `omitzero` as a synonym for `omitempty` (cbor/fields.go:105), which differs from encoding/json: an empty non-nil slice is dropped, and so is a zero struct under plain omitempty (encode.go:353-357). ini (marshal.go:96) and plist (plist.go:232) ignore omitzero. Behaviour fix, note it in PLAN.
+- **Untagged field names.** yaml lower-cases them on Marshal (fields.go:90, like yaml.v3). toml, ini and plist keep the Go name. cbor falls back to `json` tags (fields.go:44-46); none of the others does.
+- **Embedded structs.** Flattened in cbor, plist, toml and yaml; ini does not flatten them (marshal.go:82-97).
+- **DisallowUnknownFields.** It returns `*Decoder` in toml and yaml (toml/decode.go:82, yaml/decode.go:91), unlike json's method, which returns nothing. In cbor it is a `DecOptions` field instead. Not worth a break, because statement calls compile either way.
+- **Error types.** The names differ: `SyntaxError` in cbor and yaml, `ParseError` in toml and ini, `DecodeError`/`EncodeError` in toml, yaml and ini, `UnmarshalTypeError` in cbor, and plist has no error types at all. Renames are not allowed under the add-only policy, so document the set instead. toml, yaml and ini flatten errors returned by a caller's `UnmarshalTOML`/`UnmarshalYAML`/`UnmarshalText` into `Msg` strings (toml/decode.go:278, yaml/decode.go:339, ini/marshal.go:323). As a result `errors.Is`/`As` on the caller's own errors fail, against API.md "Always wrap with %w". Add-only fix: add an `Err error` field and `Unwrap()` to `DecodeError`.
+- **Limits.** None of the six has `ErrTooLarge`. Depth, item-size and object-budget failures are plain strings: cbor decode.go:124, :989; plist binary.go:288, :375; toml parse.go:478; yaml parser.go:349. The fix is add-only: add an `ErrTooLarge` sentinel and wrap these errors with it. toml's and yaml's Decoders `io.ReadAll` the whole input (toml/decode.go:86, yaml/decode.go:98). toml says so; yaml's Decoder doc ("reads ... from a stream") doesn't.
+- **Options.** cbor and ini use value option types with `Marshal`/`Unmarshal` methods (`cbor.DecOptions{}.Unmarshal`, `ini.Options{}.Marshal`), a protojson-style idiom whose zero value is the default. Recommend recording that in API.md as the encoding exception, not breaking these packages.
+
+| Package | Verdict | Notes |
+|---|---|---|
+| encoding/cbor | keep | Closest to json (Marshaler/Unmarshaler use bytes, `RawMessage`, `Valid`, `SyntaxError{Offset}`). Fix the omitzero semantics (fields.go:105). `Decoder.MaxItemSize` overflow should wrap a new `ErrTooLarge` (decode.go:989). The `MaxDepth`/`MaxItemSize` field docs should say "0 means 512" / "0 means 64 MiB". No concurrency doc. |
+| encoding/ini | keep | `Parse(data, o Options)` (ini.go:134) takes a value, not `*Options` as API.md says, but zero = defaults and it matches cbor's option-value idiom. No callers in the repo; leave it and document the exception. Wrapped errors in `marshal.go:636-650` lack the "ini:" prefix until EncodeError adds it. Fix the stale comment at ini.go:128 ("maxLine" above `maxKeys`). |
+| encoding/plist | keep | `Marshal(v, Format)` and `Unmarshal(data, v) (Format, error)` (plist.go:67, :83) depart from json, but they mirror howett.net/plist and two packages here use them (app/pack, sys/autostart). Add-only gaps: no exported errors at all (add `ErrFormat` and `ErrTooLarge`), and no Decoder/Encoder. The binary object and byte budgets exist (binary.go:286-288, :374-375) but can't be named or changed. |
+| encoding/sqlite | fix before stable | `OpenFile(path)` has no options, unlike every sibling `OpenFile(name, opt)`. There is no `ErrFormat` or `ErrNotFound` to branch on; see below. |
+| encoding/toml | keep | json-shaped. `Version`/`SetVersion` are clean. Needs the `DecodeError.Err`/`Unwrap` fix above, an `ErrTooLarge` for depth (parse.go:478), and a concurrency sentence for Decoder/Encoder. radui uses it (4 imports), so no breaks. |
+| encoding/yaml | keep | json-shaped. The alias budget and depth limits are documented. Same add-only fixes as toml (`DecodeError.Unwrap`, `ErrTooLarge`). The Decoder doc should say it reads the whole stream into memory on the first Decode (decode.go:95-103). |
+
+**encoding/sqlite (fix before stable)**
+- `func OpenFile(path string) (*DB, error)` (db.go:189) → `func OpenFile(path string, o *Options) (*DB, error)`. nil means defaults. `o.WAL` set by the caller overrides the automatic `path+"-wal"` lookup. This gives sqlite the same `Open(r, size, *Options)` / `OpenFile(name, *Options)` pair as docx, xlsx, epub and odf, and lets `CachePages` be set for files. Release note: "sqlite.OpenFile takes *Options (nil = defaults), like Open." Route: nothing in radlib or radui imports encoding/sqlite, so I recommend the direct break in v0.5.0. The add-only alternative is a new `OpenFileOptions(path, o *Options)` with `OpenFile` deprecated, which leaves a worse name forever.
+- Add-only, same release: `var ErrFormat = errors.New("sqlite: not a valid database")`, with `(*Error).Unwrap() error { return ErrFormat }` so the existing typed error stays and gains a sentinel (db.go:15-22). Also `var ErrNotFound = errors.New("sqlite: not found")`, wrapped by `Table`/`Index` (schema.go:212, :231), and `var ErrUnsupported`, wrapped by `Get` on WITHOUT ROWID tables and scans of virtual tables (schema.go:247, :299). A comment on `Error`'s doc ("returned for files that are not valid") should list these.
+
+### Text and script
+
+| Package | Verdict | Notes |
+|---|---|---|
+| text/atom | keep | Small and documented: concurrent-safe `Table`, zero `Atom` = none, a zero `Table` works lazily (atom.go:69-72). Could say outright that the zero Table is usable. |
+| text/buffer | keep | A model package: its zero value is documented, the concurrency section covers Buffer and Snapshot, panics are documented as programmer errors, and units (byte offsets, UTF-16 columns) are spelled out. |
+| text/fts | keep | `New(*Options)` with nil = defaults (fts.New is the API.md example), `ErrFormat`, a concurrency contract, and a validated `ReadFrom`. Gaps: the doc doesn't say the zero `Index` is unusable ("use New"; index.go:64-65 builds the maps). `Add` panics past `MaxFields`, which is fine because it is documented. |
+| text/highlight | keep | `Registry`, `Theme` and `State` concurrency documented, `Highlighter` tied to its buffer's goroutine, `DefaultMaxLineLength` and `MaxLineLength` follow API.md, and the regex bounds are set (rule.go:304-305). The `NewRegistry()` zero value is undocumented. |
+| text/highlight/grammars | keep | `Default()` shared registry documented as not to add to. Minor asymmetry with themes: `Grammar(name)` returns nil while `themes.Get` returns `ErrUnknown`, and `Source(Language)` here vs `Source(name)` there. An add-only `Get(name) (*highlight.Grammar, error)` would align them. |
+| text/highlight/themes | keep | Fresh theme per call ("yours to change"), `ErrUnknown`, `List`/`Info`. Concurrency rules come from `highlight.Theme`. |
+| text/hyphen | keep | Mirrors text/spell's discovery API (`Find`/`FindIn`/`Languages`/`SearchPath`/`Open`/`OpenLang`, `ErrNotFound`, `ErrBadDictionary`), with a concurrency-safe `Dict` and bounded compound work. The name `Dict` vs spell's `Dictionary` is inconsistent but can't change. |
+| text/hyphen/patterns | keep | `Open(tag)` returns `hyphen.ErrNotFound`, `Has`, `Languages`. Cost and concurrency are documented. |
+| text/regex | fix before stable | Unbounded by default: a zero `BacktrackLimit` means no time limit, against API.md "bounded by default". `Regexp` has no concurrency doc; see below. |
+| text/spell | keep | Concurrency-safe `Dictionary`, sentinels, bounded work, discovery API shared with hyphen. Optional add-only: `Words` could also come as an `iter.Seq2`. |
+| script/js/ast | stays experimental | Package doc has `# Status` / `Experimental:` (ast.go:10-14): types only, no parser to check against. No Example yet (doc-gate item 3). |
+
+**text/regex (fix before stable)**
+- `Regexp.BacktrackLimit`/`SearchLimit` (regex.go:38-46): zero means unlimited. A hostile pattern or input given to `Compile` + `MatchString` can run exponentially; only memory is capped, by `ErrStackLimit`. Proposed:
+  ```go
+  const DefaultBacktrackLimit = 1_000_000 // steps per match attempt (value to be chosen against test262/TextMate corpora)
+
+  type Regexp struct {
+      // BacktrackLimit bounds the work of one match attempt; zero means
+      // DefaultBacktrackLimit. ExecUTF16 returns ErrBacktrackLimit past it.
+      BacktrackLimit int
+      // Unbounded turns BacktrackLimit off, as a JavaScript engine needs.
+      Unbounded bool
+      SearchLimit int
+      // ...
+  }
+  ```
+  Release note: "regex: a zero BacktrackLimit now means DefaultBacktrackLimit; set Regexp.Unbounded for the old unlimited behaviour." Route: API.md allows tightening a default for safety, but "zero keeps its meaning forever" pulls the other way, so treat it as a deliberate v0.5.0 break listed in api-breaks.txt. The add-only alternative is to only export `DefaultBacktrackLimit` and document "set it for untrusted patterns", which leaves the package unsafe by default. Recommend the break. Its only in-repo user, text/highlight, already sets both limits. The paused JS engine would set `Unbounded`.
+- Add-only, same release: the `Regexp` doc should say "safe for concurrent use by multiple goroutines; do not change BacktrackLimit or SearchLimit while matching". Matching uses a sync.Pool of VMs (vm.go:79). The field doc at regex.go:39 names a nonexistent `Exec`; it should say `ExecUTF16`.
+
+Audited against API.md on main (/home/user/wt/api-review), 2026-12-09 (US Central). Read-only; no repo files changed. web/html and web/css were audited as main stands (the au/web audit is still running elsewhere). None of these packages is marked Experimental.
+
+Findings that apply to every package here:
+- **Concurrency.** Only web/css/cascade states a concurrency rule (cascade.go:33, style.go:172). property.Registry is guarded by an RWMutex (registry.go:60) but its doc does not say so. The other packages need one sentence each, such as "use from one goroutine" for the media readers and writers and for av1.Decoder, and "safe for concurrent use once parsed" for the parsed CSS values.
+- **Limits.** The media containers hard-code their limits as unexported constants (matroska/reader.go:18-19, mp4/reader.go:15-18). No option overrides them and no `DefaultMax…` constant names them.
+- **No ctx needed** in media or video. They are io.Reader or in-memory decoders, and the caller cancels by closing the reader. The one callback in this set that fetches from the network without a context is cascade's `Loader`.
+
+### Media and video
+
+| Package | Verdict | Notes |
+|---|---|---|
+| media | keep | Small shared model (Track, Packet, Demuxer/Muxer/Seeker). Doc gaps: no container ever returns `ErrUnsupported` (media.go:157), even though its doc says it is returned. There is no shared `media.ErrTooLarge` for the containers' sentinels to wrap. `Track.SeekPreroll` is an `int64` in nanoseconds (media.go:97) where API.md wants `time.Duration`. Its unit is documented, so leave it. The doc does not say whether `Packet.Data` aliases reader buffers. |
+| media/matroska | fix before stable | Limits are hidden and cannot be overridden. A bug: compressed or encrypted tracks are passed through silently. Some errors do not wrap the sentinels. `ClusterDuration` is in int64 milliseconds. |
+| media/mp4 | fix before stable | Limits are hidden and cannot be overridden (reader.go:15-18). Some errors do not wrap the sentinels. |
+| media/ogg | fix before stable | There is no `ErrTooLarge`: the packet-size error is a bare string (reader.go:196). `MaxPacket` can only be set after `NewReader` has already read the headers. `PageDuration` is a float64 in seconds. |
+| video/av1 | fix before stable | Field-name typos (`TransferCharacteris`, `ReducedStillPict`). No exported errors: the unsupported, invalid and pixel-limit errors are all unexported (header.go:11-12, 876). `FrameType` is a bare int. |
+
+**Shared across media/matroska, media/mp4 and media/ogg**
+- Add one reader-options shape to all three, so that the limits can be overridden and are applied from the very first byte:
+  ```go
+  // ReaderOptions bounds what a Reader loads into memory. Nil or a zero field means the default.
+  type ReaderOptions struct {
+      MaxHeader int64 // matroska: Tracks/Info/Cues/CodecPrivate; mp4: moov. Zero means DefaultMaxHeader.
+      MaxPacket int64 // one block / sample / packet. Zero means DefaultMaxPacket.
+  }
+  const DefaultMaxHeader, DefaultMaxPacket = ... // the current values: matroska 64 MiB/256 MiB, mp4 256 MiB/256 MiB, ogg -/16 MiB
+  func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+  ```
+  mp4 also needs `MaxFragment` (maxMoof, 64 MiB) and `MaxSamples` (1<<26 per track).
+  - Release note: "matroska, mp4, ogg: NewReaderOptions with ReaderOptions for size limits (nil = defaults); defaults exported as DefaultMax… constants."
+  - Route: add-only (recommended). `NewReader(r)` stays and means `NewReaderOptions(r, nil)`. Breaking `NewReader` to add `opt` would match `dxf.Read(r, opt)`, but these packages are not used by any app yet, so that break does not pay for itself.
+- Add `var ErrTooLarge = errors.New("media: too large")` to media. Change `matroska.ErrTooLarge` and `mp4.ErrTooLarge` to wrap it (`fmt.Errorf("matroska: element too large: %w", media.ErrTooLarge)`), and add `ogg.ErrTooLarge` the same way. Callers can then write a single `errors.Is(err, media.ErrTooLarge)` check that works for any Demuxer. Release note: "media: ErrTooLarge; container limit errors wrap it." Route: add-only.
+
+**media/matroska (fix before stable)**
+- Bug (API.md: "never silently handled wrongly"): `trackInfo.compressed` is set (reader.go:416) but never read. As a result, zlib or bzip2 compressed tracks and encrypted tracks return their compressed or encrypted bytes as if they were frames. Fix: for those tracks, return an error wrapping `media.ErrUnsupported` from ReadPacket, or mark the Track and document it. This is a v0.4.x bug fix and needs no signature change.
+- Errors that do not wrap `ErrFormat` or `media.ErrUnsupported`: "not an EBML file" (reader.go:77), "no Tracks element before the first Cluster" (reader.go:177) and "unsupported DocType" (reader.go:91). Wrap them with `%w`. This is a behaviour fix; note it in PLAN.md.
+- `Writer.ClusterDuration int64 // milliseconds` (writer.go:29) differs from its siblings: mp4 uses `FragmentDuration time.Duration` (writer.go:31) and ogg uses `PageDuration float64` seconds. Do not change the field's type: `w.ClusterDuration = 2000` would still compile, but as 2000 ns. Add `ClusterInterval time.Duration` instead (zero means use ClusterDuration, then the defaults) and mark `ClusterDuration` deprecated. Route: add-only. This is optional, low priority.
+
+**media/mp4 (fix before stable)**
+- Limits: see the shared ReaderOptions above.
+- Plain `errors.New` structural errors such as "no moov box" (reader.go:96, 156), "moof before moov" (reader.go:123) and "no tracks" (reader.go:305) should wrap `ErrFormat`. This is a behaviour fix with no signature change.
+
+**media/ogg (fix before stable)**
+- `MaxPacket` (reader.go:32) is set at reader.go:59, but `NewReader` has already read the BOS and header packets with the default by the time a caller can change the field. Fix: use `ReaderOptions.MaxPacket` via `NewReaderOptions` as above, and keep the field as a setting for later packets. Over the limit, return `fmt.Errorf("ogg: packet larger than %d bytes: %w", n, ErrTooLarge)` instead of the bare error at reader.go:196.
+- `Writer.PageDuration float64 // seconds` (writer.go:33): API.md says to use `time.Duration` for times. Add `PageInterval time.Duration` and deprecate `PageDuration`, for the same untyped-constant reason as matroska. Route: add-only; optional.
+- Doc gap: `Comments(t, header)` says "only available for tracks whose headers were read by this Reader", but it is a package function. Reword it.
+
+**video/av1 (fix before stable)**
+- `SequenceHeader.TransferCharacteris` (header.go:32) and `ReducedStillPict` (header.go:23) are truncated names, while `Frame` already uses `TransferCharacteristics`. Add `TransferCharacteristics int` and `ReducedStillPicture bool`, fill both the old and new fields, and mark the old ones `// Deprecated: use TransferCharacteristics.` Release note: "av1: SequenceHeader.TransferCharacteristics/ReducedStillPicture added; truncated names deprecated." Route: add-only (recommended). Renaming outright is cleaner but breaks callers, and the old names can be dropped at v1.
+- Export the sentinels the decoder already has internally:
+  ```go
+  var (
+      ErrInvalid     = errors.New("av1: invalid bitstream")   // header.go:12
+      ErrUnsupported = errors.New("av1: unsupported feature") // header.go:11; wrap media.ErrUnsupported
+      ErrTooLarge    = errors.New("av1: frame exceeds the pixel limit") // header.go:876 today is a bare Errorf
+  )
+  const DefaultMaxPixels = 1 << 28 // header.go:864
+  ```
+  Release note: "av1: ErrInvalid, ErrUnsupported, ErrTooLarge and DefaultMaxPixels exported." Route: add-only.
+- `Frame.FrameType int // 0 key, 1 inter, 2 intra-only, 3 switch` (decoder.go:42): add a `type FrameType int` with constants `KeyFrame, InterFrame, IntraOnlyFrame, SwitchFrame`. Changing the field's type is source-compatible for comparisons with untyped constants, but not for assignments to an `int`. Recommend only adding the constants, as untyped ints.
+- Doc gaps: no concurrency sentence ("use from one goroutine"). Each Decode returns new Frames that do not alias decoder state (decoder.go:187, 491); say so. The colour fields differ from `media.ColorInfo`; add-only `func (f *Frame) Color() media.ColorInfo` would let packets pass between the two easily.
+
+### Web platform
+
+| Package | Verdict | Notes |
+|---|---|---|
+| web/css | keep | Consistent sentinels and %w wrapping. Depth is bounded by `MaxNesting`, and parsing stays linear. Doc gaps: `Transparent` (color.go:45) is a mutable exported var that is not marked "do not modify". No concurrency sentence for the parsed `ColorValue`/`Math` values (they hold no caches, so they are safe). The unprefixed TokenType constants (`String`, `URL`, `Number`, `Function`) differ from web/html's `TextToken` style, but they are consistent across the css family; leave them. |
+| web/css/cascade | fix before stable | `Loader func(url string)` (sheet.go:72) fetches from the network with no ctx. It runs lazily inside `Style` while the cascade's lock is held (cascade.go:342-356), and there is no limit on the total number of imports. |
+| web/css/media | keep | Parse never fails, and evaluation is three-valued. The `Env` zero-value rules are documented field by field. Note: the package name `media` clashes with radlib `media` in a browser that imports both, so callers will alias it. Renaming the package is not worth a break. |
+| web/css/property | fix before stable | `NewProperty` panics on a bad definition (registry.go:31-36): a Must-style function without the Must name, and no error-returning form exists. The zero `Registry` is unusable (nil maps, registry.go:58-65), but the doc does not say "use NewRegistry". The concurrency rule is undocumented. |
+| web/css/selector | keep | Pointer Options with nil meaning defaults, sentinels, depth limits (maxDepth 64), `MustParse`, and an optional interface for extension (`StateMatcher`). The quadratic cost of `:has()` and `:nth-child(of S)` is documented (doc.go:40). See the DOM notes below. |
+| web/html | fix before stable | `Parse`/`NewTokenizer` read all of r with no size cap (api.go:41, token.go:213). Render, Text and Clone recurse on unbounded tree depth (render.go:75, node.go:173, 194), even though the parser accepts 100,000+ levels. No concurrency sentence. |
+| web/sri | keep | Small and correct: `ErrMismatch`, an io.Writer `Verifier`, and spec-defined acceptance documented. Minor gaps: no concurrency sentence, and whether a zero `Verifier` is usable is not said (it accepts everything); add "use NewVerifier". |
+
+**web/css/cascade (fix before stable)**
+- `type Loader func(url string) (*Sheet, error)` (sheet.go:72) waits on the network. It is called from `index()` under `c.mu` (cascade.go:342-356, sheet.go:244) on the first `Style` call after `Add`, so one slow @import stalls every goroutine that is styling. Add:
+  ```go
+  // A ContextLoader fetches the sheet an @import names; it must return promptly when ctx is done.
+  type ContextLoader func(ctx context.Context, url string) (*Sheet, error)
+
+  // Cascade.ImportLoader, if set, is used instead of Loader.
+  ImportLoader ContextLoader
+
+  // Load fetches the @import sheets of every added sheet and compiles the cascade,
+  // so that Style never waits on the network. It returns ctx.Err() (wrapped) if cancelled.
+  func (c *Cascade) Load(ctx context.Context) error
+
+  func DocumentSheetsContext(ctx context.Context, doc *html.Node, base string, load ContextLoader) ([]*Sheet, error)
+  ```
+  Release note: "cascade: ContextLoader, Cascade.ImportLoader, Cascade.Load(ctx) and DocumentSheetsContext; Loader deprecated." Route: add-only (recommended). `Loader` keeps working and is marked `// Deprecated: use ImportLoader and Load.` image/svg's `Options.Load` has the same flaw (see a3-image.md); fix both the same way.
+- Limits (not a signature change): imports are deduplicated only along the current chain (`k.seen`, sheet.go:236-241), with a depth of 16 (sheet.go:75). A hostile sheet that imports N distinct URLs, each importing N more, makes N^16 Loader calls. Add a total budget (`DefaultMaxImports`, about 1,000 per cascade) and cache each URL once per compile.
+- `Style(e selector.Element, o Options)` (style.go:203) takes Options by value, where API.md says `*Options` with nil meaning defaults. Its fields are the per-call inputs (Parent, Inline, Hints), so the zero value already means "the element at the root, no inline style". Recommend no break: document this as a deliberate exception in the `Options` doc. A break (`opt *Options`) would touch image/svg (style.go:87-99) and gain little.
+- Doc gap: `Registered` returns a `*Registration` that callers could modify. Say that it must be treated as read-only.
+
+**web/css/property (fix before stable)**
+- `func NewProperty(name, def, initial string, inherited bool, longhands ...string) *Property` panics on input that is not a literal. Add the error-returning form:
+  ```go
+  func ParseProperty(name, def, initial string, inherited bool, longhands ...string) (*Property, error) // wraps ErrSyntaxDefinition
+  ```
+  Then document `NewProperty` as "for definitions that are literals; use ParseProperty for others". Release note: "property: ParseProperty returns ErrSyntaxDefinition instead of panicking." Route: add-only (recommended). Do not rename to `MustNewProperty`; the policy is add-only.
+- Doc gaps that matter for stability: say on `Registry` that it is "safe for concurrent use" (it is, through the RWMutex at registry.go:60) and "use NewRegistry; the zero value is not usable". `Capture`'s fields are undocumented. Say that `Match`/`Valid` report false when the step budget (`maxSteps = 100000`, match.go:13) runs out, and export it as `DefaultMaxSteps`.
+
+**web/html (fix before stable)**
+- Limits: `Parse` and `NewTokenizer` call `io.ReadAll(r)` (api.go:41, token.go:213) with no cap, even though their typical input is a network body. Add `Parser.MaxBytes int64 // zero means DefaultMaxBytes (e.g. 256 MiB)` and an exported `ErrTooLarge`, and say in the doc that the whole input is read into memory. Route: add-only. A new default is a safety tightening, which API.md allows; note it in the README and PLAN.
+- Recursion: `renderNode` (render.go:75), `Text` (node.go:173) and `Clone` (node.go:194) recurse once per tree level, and the tests parse 100,000 levels. A multi-megabyte `<div>` nest can exhaust Go's 1 GB stack, which is a fatal error, not a panic. Make them iterative. There is no API change; this is a v0.4.x fix.
+- Doc gaps: no concurrency sentence ("a tree is plain data; do not modify it while another goroutine reads it"). `Parser` should say that it is copied by value and read at call time. The `AppendChild`/`InsertBefore`/`RemoveChild` panics (node.go:70, 91, 108) are documented as preconditions but not as panics; say "panics".
+
+**DOM readiness (web/dom, fetch and layout are paused; these choices matter when they resume)**
+- **html.Node is plain data with exported pointer fields** (`Parent`, `FirstChild`, …, `Attr`), and callers "may read and modify directly" (node.go doc). Under the add-only policy that can never change. As a result, html.Node cannot hold DOM invariants: live NodeLists, mutation observers, an ownerDocument, ID or class indexes, or shadow roots. Recommendation: decide now that web/dom has its own node type and html.Node stays the parser's output. When the DOM resumes, add a tree-builder sink interface to web/html (add-only), for example `type TreeSink interface { CreateElement(ns, name string, attrs []Attribute) any; AppendChild(parent, child any); ... }` and `Parser.Sink`. That lets web/dom build its own tree during parsing instead of copying a finished html tree. Record this decision in PLAN.md before any DOM sketch. Then nobody will try to grow html.Node into the DOM.
+- **selector.Element** (match.go:19) is an interface that callers implement, so adding a method to it later breaks them. Anything the DOM needs has to come as optional interfaces, which API.md allows. Expected ones:
+  - shadow trees (`ShadowHost()`, `AssignedSlot()`, part names) for `:host` and `::slotted`;
+  - a document-element check, because `:root` today means "`Parent()` is nil" and would match the top element of a shadow root or a detached subtree;
+  - `ID()`/`HasClass()` fast paths, because class and ID matching walk `EachAttr` on every test;
+  - `LastChild()` for `:nth-last-*`.
+
+  Its method names (`Parent`, `FirstChild`, `NextSibling`) return `Element`, so a `*dom.Element` with concretely typed methods of the same names cannot implement it directly. web/dom will need an adapter like `selector.HTMLElement`, and since adapters are compared with `==` they must be comparable. Say this in the Element doc now.
+- **The :has() cost.** `Match` returns a bool, so it has no way to report that a work budget ran out. Once page script can call querySelectorAll, add a budget to `Context` (for example `MaxSteps int`, zero meaning a default) and say that an exhausted budget means "no match", or add a `MatchErr` method. Both are add-only.
+- **HTML-only helpers** (`selector.QueryAll(*html.Node)`, `HTMLContext`, `cascade.StyleDocument` returning `map[*html.Node]*Style`, html.go:78, and `DocumentSheets(*html.Node)`) will be second-class once a DOM exists. They are fine to keep; just do not add more `*html.Node`-specific entry points. Write new ones against `selector.Element`.
+

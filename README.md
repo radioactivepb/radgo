@@ -11,7 +11,7 @@ The repository is private. Set `GOPRIVATE=git.radon.win` and give git
 credentials for the host (for example a `~/.netrc` entry) before `go get`.
 It needs Go 1.24 or newer.
 
-API conventions for this repository and radui-go are in [API.md](API.md).
+API conventions for this repository and radui-go are in [API.md](API.md). Decisions made and why are in [DECISIONS.md](DECISIONS.md).
 
 ## Rules
 

@@ -105,7 +105,7 @@ type ApplyResult struct {
 // f must be the FilePatch passed to Apply; Rejects panics if f has a
 // different number of hunks than r.Hunks.
 func (r *ApplyResult) Rejects(f *FilePatch) *FilePatch {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // A HunkResult says how one hunk applied. The zero HunkResult is a

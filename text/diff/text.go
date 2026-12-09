@@ -56,21 +56,21 @@ func (u Unit) String() string {
 // The lines are substrings of s and share its memory. Since strings are
 // comparable, the result can be passed straight to Slices.
 func SplitLines(s string) []string {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // SplitWords cuts s at Unicode word boundaries (UAX #29): each word,
 // each punctuation character and each run of white space is one token.
 // Joining the tokens gives s back. The tokens are substrings of s.
 func SplitWords(s string) []string {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // SplitGraphemes cuts s into user-perceived characters (UAX #29 extended
 // grapheme clusters). Joining the tokens gives s back. The tokens are
 // substrings of s.
 func SplitGraphemes(s string) []string {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // Text compares two texts cut into the given unit and returns the edit

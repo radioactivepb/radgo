@@ -2,6 +2,7 @@ package diff
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 )
 
@@ -37,8 +38,12 @@ var (
 	ErrRejected = errors.New("diff: hunks rejected")
 )
 
-// errUnimplemented is returned by the stubs of this sketch.
-var errUnimplemented = errors.New("diff: unimplemented")
+// errUnimplemented is returned by the stubs of this sketch that have an
+// error result. It wraps errors.ErrUnsupported.
+var errUnimplemented = fmt.Errorf("diff: not implemented: %w", errors.ErrUnsupported)
+
+// unimplemented is the panic value of the stubs that have no error result.
+const unimplemented = "diff: unimplemented"
 
 // A LimitError reports that an input went over a limit. It matches
 // ErrTooLarge with errors.Is.
@@ -206,7 +211,7 @@ func (s Script) Unchanged() bool {
 //
 // The groups are new slices of new Edits; s is not modified.
 func (s Script) Group(context int) [][]Edit {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // An Algorithm chooses how an edit script is found.

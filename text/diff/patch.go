@@ -39,7 +39,7 @@ func (p *Patch) WriteTo(w io.Writer) (int64, error) {
 
 // String returns p as WriteTo writes it, or a message starting with
 // "diff: " if p is invalid. It is meant for tests and debugging.
-func (p *Patch) String() string { return "" }
+func (p *Patch) String() string { panic(unimplemented) }
 
 // A FilePatch is the change to one file: a header that names the file
 // and the hunks that change its lines.
@@ -118,7 +118,7 @@ type FilePatch struct {
 //
 // Path panics if strip is negative.
 func (f *FilePatch) Path(strip int) string {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // Reverse returns a new FilePatch that undoes f: old and new swapped in
@@ -127,7 +127,7 @@ func (f *FilePatch) Path(strip int) string {
 // no memory with it. Applying f and then f.Reverse() gives back the text
 // f was applied to.
 func (f *FilePatch) Reverse() *FilePatch {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // WriteTo writes f in unified format.
@@ -163,7 +163,7 @@ func (f *FilePatch) WriteTo(w io.Writer) (int64, error) {
 
 // String returns f as WriteTo writes it, or a message starting with
 // "diff: " if f is invalid. It is meant for tests and debugging.
-func (f *FilePatch) String() string { return "" }
+func (f *FilePatch) String() string { panic(unimplemented) }
 
 // A Hunk is one block of changes, written
 // "@@ -OldStart,OldLines +NewStart,NewLines @@ Section".

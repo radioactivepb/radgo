@@ -113,3 +113,25 @@ func TestMarshalCycle(t *testing.T) {
 		t.Fatalf("round trip: %v", err)
 	}
 }
+
+// Integers are decimal (or 0x hex), as in CoreFoundation: "010" is ten.
+func TestXMLIntegerSyntax(t *testing.T) {
+	for in, want := range map[string]any{
+		"010": int64(10), "-010": int64(-10), "+5": int64(5), "0": int64(0),
+		"0x10": int64(16), "-0x10": int64(-16), " 42\n": int64(42),
+		"18446744073709551615": uint64(1<<64 - 1),
+		"0x-5":                 nil, "--5": nil, "1_000": nil, "0b11": nil, "0o7": nil, "": nil, "0x": nil, "1e3": nil,
+	} {
+		var v any
+		_, err := Unmarshal([]byte("<plist><integer>"+in+"</integer></plist>"), &v)
+		if want == nil {
+			if err == nil {
+				t.Errorf("%q accepted as %v", in, v)
+			}
+			continue
+		}
+		if err != nil || v != want {
+			t.Errorf("%q = %v, %v; want %v", in, v, err, want)
+		}
+	}
+}

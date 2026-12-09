@@ -184,10 +184,24 @@ func readValue(d *xml.Decoder, se xml.StartElement, depth int) (any, error) {
 			return nil, err
 		}
 		s = strings.TrimSpace(s)
-		if n, err := strconv.ParseInt(s, 0, 64); err == nil {
+		// Decimal, or hexadecimal with 0x like CoreFoundation. Not base
+		// 0: that reads "010" as 8 and accepts "1_000" and "0b11".
+		base := 10
+		sign := ""
+		if s != "" && (s[0] == '+' || s[0] == '-') {
+			sign, s = s[:1], s[1:]
+		}
+		if len(s) > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
+			base, s = 16, s[2:]
+		}
+		if s != "" && (s[0] == '+' || s[0] == '-') {
+			return nil, fmt.Errorf("plist: bad integer %q", s)
+		}
+		s = sign + s
+		if n, err := strconv.ParseInt(s, base, 64); err == nil {
 			return n, nil
 		}
-		if n, err := strconv.ParseUint(s, 0, 64); err == nil {
+		if n, err := strconv.ParseUint(s, base, 64); err == nil {
 			return n, nil
 		}
 		return nil, fmt.Errorf("plist: bad integer %q", s)

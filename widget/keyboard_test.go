@@ -350,3 +350,68 @@ func TestMenuBarArrowsSwitchMenus(t *testing.T) {
 		t.Errorf("focus after the menu %T, want the field", r.Focus())
 	}
 }
+
+// Disabling the focused widget, or a container around it, moves the
+// focus to the nearest ancestor that can take it (here the Tabs), or
+// clears it when there is none; enabling it again does not give the
+// focus back.
+func TestDisableMovesFocus(t *testing.T) {
+	field := NewTextField("")
+	page := Column(field)
+	tabs := NewTabs().AddTab("One", page)
+	tabs.Grow = 1
+	r, _ := newTestRoot(t, 400, 300, Column(tabs))
+
+	field.Focus()
+	field.SetDisabled(true)
+	if r.Focus() != tabs {
+		t.Fatalf("after disabling the field, focus is %T, want the Tabs", r.Focus())
+	}
+	if field.Focused() {
+		t.Error("disabled field still reports Focused")
+	}
+	field.SetDisabled(false)
+	if r.Focus() != tabs {
+		t.Errorf("enabling the field moved the focus to %T", r.Focus())
+	}
+
+	field.Focus()
+	page.SetDisabled(true)
+	if r.Focus() != tabs {
+		t.Errorf("after disabling the page, focus is %T, want the Tabs", r.Focus())
+	}
+	page.SetDisabled(false)
+
+	field.Focus()
+	tabs.SetDisabled(true)
+	if r.Focus() != nil {
+		t.Errorf("after disabling the Tabs, focus is %T, want none", r.Focus())
+	}
+	typeText(r, "x")
+	if field.Text() != "" {
+		t.Errorf("typing reached the disabled field: %q", field.Text())
+	}
+}
+
+// Disabling a widget while a pointer press is held on it cancels the
+// press: it is no longer pressed and the release does not click it.
+func TestDisableCancelsPress(t *testing.T) {
+	clicks := 0
+	b := NewButton("Press", func() { clicks++ })
+	r, _ := newTestRoot(t, 400, 300, Column(b))
+	br := b.WindowRect()
+	x, y := br.X+br.W/2, br.Y+br.H/2
+	down(r, x, y)
+	if !b.Pressed() {
+		t.Fatal("the button is not pressed")
+	}
+	b.SetDisabled(true)
+	if b.Pressed() {
+		t.Error("the disabled button is still pressed")
+	}
+	b.SetDisabled(false)
+	up(r, x, y)
+	if clicks != 0 {
+		t.Errorf("the release after disabling clicked the button %d times", clicks)
+	}
+}

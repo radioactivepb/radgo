@@ -163,9 +163,23 @@ func (p *Portal) call(ctx context.Context, dest, path, iface, member, sig string
 	return vs, err
 }
 
+// errBadReply is returned when the portal answers with fewer values
+// than the method's reply has.
+var errBadReply = errors.New("portal: bad reply")
+
+// call1 is call for a method whose reply has at least one value; a reply
+// without one is errBadReply instead of an index out of range.
+func (p *Portal) call1(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error) {
+	vs, err := p.call(ctx, dest, path, iface, member, sig, args...)
+	if err == nil && len(vs) == 0 {
+		return nil, errBadReply
+	}
+	return vs, err
+}
+
 // property reads a property of a portal interface.
 func (p *Portal) property(ctx context.Context, iface, name string) (any, error) {
-	vs, err := p.call(ctx, busName, objPath, "org.freedesktop.DBus.Properties", "Get", "ss", iface, name)
+	vs, err := p.call1(ctx, busName, objPath, "org.freedesktop.DBus.Properties", "Get", "ss", iface, name)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +222,7 @@ func (p *Portal) request(ctx context.Context, iface, member, sig string, opts ma
 		delete(p.requests, handle)
 		p.mu.Unlock()
 	}
-	vs, err := p.call(ctx, busName, objPath, iface, member, sig, append(args, opts)...)
+	vs, err := p.call1(ctx, busName, objPath, iface, member, sig, append(args, opts)...)
 	if err != nil {
 		forget()
 		return nil, err

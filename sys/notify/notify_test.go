@@ -6,9 +6,11 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"net/url"
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -231,5 +233,98 @@ func TestNoServer(t *testing.T) {
 	startBus(t)
 	if _, err := New(Options{AppName: "x"}); err != ErrUnavailable {
 		t.Errorf("got %v", err)
+	}
+}
+
+// TestEmptyReplies checks that a server answering Notify or
+// GetCapabilities with no value gives an error instead of an index out
+// of range panic.
+func TestEmptyReplies(t *testing.T) {
+	startBus(t)
+	bus, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bus.Close()
+	var emptyCaps atomic.Bool
+	bus.Export(fdPath, fdIface, &dbus.Interface{Methods: map[string]dbus.Method{
+		"GetCapabilities": {Call: func(*dbus.Message, []any) ([]any, error) {
+			if emptyCaps.Load() {
+				return nil, nil
+			}
+			return nil, &dbus.CallError{Name: "test.Fallback"}
+		}},
+		"Notify": {In: "susssasa{sv}i", Call: func(*dbus.Message, []any) ([]any, error) { return nil, nil }},
+	}})
+	if r, err := bus.RequestName(context.Background(), fdName, dbus.NameFlagDoNotQueue); err != nil || r != dbus.NameReplyPrimaryOwner {
+		t.Fatal("name", r, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	try := func(name string, f func() error) {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("%s panicked: %v", name, r)
+			}
+		}()
+		if err := f(); err == nil {
+			t.Errorf("%s: no error for an empty reply", name)
+		}
+	}
+	emptyCaps.Store(true)
+	try("New", func() error {
+		n, err := New(Options{AppName: "x", Backend: Freedesktop})
+		if err == nil {
+			n.Close()
+		}
+		return err
+	})
+	// Send: open with GetCapabilities answered, then Notify answers empty.
+	f := &freedesktop{bus: bus, server: map[string]uint32{}, ours: map[uint32]string{}, tokens: map[uint32]string{}}
+	try("Send", func() error { return f.send(ctx, "n1", &Notification{Title: "t"}) })
+	try("Capabilities", func() error { _, err := f.capabilities(ctx); return err })
+}
+
+// TestShortTimeout checks that a timeout under a millisecond is sent as
+// 1 ms, not as 0, which the protocol reads as "never expire".
+func TestShortTimeout(t *testing.T) {
+	startBus(t)
+	srv := newFakeServer(t)
+	n, err := New(Options{AppName: "Test", Backend: Freedesktop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	for _, c := range []struct {
+		d    time.Duration
+		want int32
+	}{{500 * time.Microsecond, 1}, {time.Millisecond, 1}, {1500 * time.Microsecond, 2}, {2 * time.Second, 2000}, {time.Duration(1<<63 - 1), 1<<31 - 1}} {
+		if _, err := n.Send(context.Background(), Notification{Title: "t", Timeout: c.d}); err != nil {
+			t.Fatal(err)
+		}
+		if got := srv.last().timeout; got != c.want {
+			t.Errorf("Timeout %v sent as %d ms, want %d", c.d, got, c.want)
+		}
+	}
+}
+
+// TestIconPathEscaped checks that an icon path becomes a well-formed
+// file: URI: "%", "#" and spaces used to be pasted in raw, so servers
+// decoding the URI opened another file (or none).
+func TestIconPathEscaped(t *testing.T) {
+	startBus(t)
+	srv := newFakeServer(t)
+	n, err := New(Options{AppName: "Test", Backend: Freedesktop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	if _, err := n.Send(context.Background(), Notification{Title: "t", Icon: "/x/a%20b #1?.png"}); err != nil {
+		t.Fatal(err)
+	}
+	icon := srv.last().icon
+	u, err := url.Parse(icon)
+	if err != nil || u.Scheme != "file" || u.Path != "/x/a%20b #1?.png" {
+		t.Errorf("icon %q parses to %v %v", icon, u, err)
 	}
 }

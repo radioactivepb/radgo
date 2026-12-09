@@ -26,7 +26,7 @@ func (p *Portal) Inhibit(ctx context.Context, parent string, flags uint32, reaso
 	if reason != "" {
 		opts["reason"] = reason
 	}
-	vs, err := p.call(ctx, busName, objPath, "org.freedesktop.portal.Inhibit", "Inhibit", "sua{sv}", parent, flags, opts)
+	vs, err := p.call1(ctx, busName, objPath, "org.freedesktop.portal.Inhibit", "Inhibit", "sua{sv}", parent, flags, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +63,7 @@ type NetworkStatus struct {
 
 // NetworkStatus returns the network's state.
 func (p *Portal) NetworkStatus(ctx context.Context) (NetworkStatus, error) {
-	vs, err := p.call(ctx, busName, objPath, ifNetworkMonitor, "GetStatus", "")
+	vs, err := p.call1(ctx, busName, objPath, ifNetworkMonitor, "GetStatus", "")
 	if err != nil {
 		return NetworkStatus{}, err
 	}
@@ -78,7 +78,7 @@ func (p *Portal) NetworkStatus(ctx context.Context) (NetworkStatus, error) {
 // CanReach reports whether host:port looks reachable without making a
 // connection.
 func (p *Portal) CanReach(ctx context.Context, host string, port uint32) (bool, error) {
-	vs, err := p.call(ctx, busName, objPath, ifNetworkMonitor, "CanReach", "su", host, port)
+	vs, err := p.call1(ctx, busName, objPath, ifNetworkMonitor, "CanReach", "su", host, port)
 	if err != nil {
 		return false, err
 	}

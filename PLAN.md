@@ -2739,6 +2739,87 @@ Scope: the radlib-go packages RadTrace uses (cad/cleanup, cad/drawing, cad/dxf, 
 Also checked: new tests pass on GOARCH=386; vet on the five targets.
 Open: text/textenc does not state concurrency safety for Encoding (safe) or Decoder (one goroutine) (documentation gate). font/outlinetext Options.Debug godoc says nothing about concurrency. The Debug race test is not on this branch (it fails -race until fixed); it is in the bug report.
 
+## Reviewer notes: sys-desktop (2026-12-09, 5:40 AM CST)
+
+Branch au/sys-desktop. Scope: sys/dbus (open items from "Reviewer notes:
+v0.3.4 security merge"), sys/portal, sys/notify, sys/tray, sys/fswatch,
+weighted by radui-go's use (window/desktop_linux.go: portal settings,
+Watch, file dialogs; Notes: fswatch.AddRecursive, notify.Send, tray.New,
+portal.OpenURI; a11y uses dbus.Conn only). Stopped early for the
+Print2CAD release; the open list below is what was not finished.
+
+Fixed, each with a test that fails before:
+- sys/dbus Client.Call held c.mu across the socket write, so a bus that
+  stopped reading stalled the reader (replies and signals for everyone).
+  The pending reply is registered from a hook once the serial is known;
+  unfollow no longer sends under c.mu (lock order). TestCallWriteDoesNotStallReader.
+- sys/dbus Call's final select dropped a reply that arrived as ctx ended
+  (random pick); Client.await takes it once the reader has. TestAwaitKeepsTakenReply.
+- sys/dbus replies to well-known names were taken from any sender. When
+  a subscription follows the name, the reply must come from its owner at
+  send time, its owner now, or the bus (portal and notify are covered).
+  Call's doc updated. TestReplySpoof/test.Followed.
+- sys/dbus descriptors sent with a good reply or a handled call but not
+  referenced by any h value stayed open until GC (40 fds per 20 messages);
+  closed after decoding. Method's doc updated. TestUnreferencedFilesClosed.
+- sys/dbus TestDecodeBudget's 2 s wall-clock limit (missed under -race
+  at load 4: 2.1 s) now counts values decoded against the budget; a
+  loosened budget still fails it.
+- sys/portal request, Version/PowerSaver, Inhibit, NetworkStatus and
+  CanReach panicked (index out of range) on a reply with no values;
+  now an error. TestEmptyReplies.
+- sys/notify Notify and GetCapabilities replies with no value panicked
+  New, Send and Capabilities. TestEmptyReplies.
+- sys/notify a Timeout under 1 ms was sent as 0 ("never expire"); now
+  rounded up (doc gives the unit). TestShortTimeout.
+- sys/notify absolute icon paths were pasted raw into "file://" URIs
+  ("%", "#", "?" changed the file); built with net/url. TestIconPathEscaped.
+- sys/tray dbusmenu GetGroupProperties with one ID repeated 130,000 times
+  (1 MB call from any session peer) took 106 s and 105 GB of allocation
+  on the handler goroutine; IDs deduplicated, item PNGs encoded once.
+  TestGroupPropertiesBounded.
+
+Behaviour an app may notice: replies to followed well-known names from
+other connections are ignored (the call waits for the real one or its
+ctx); unreferenced descriptors are closed; portal/notify return an error
+instead of panicking on empty replies; sub-millisecond notification
+timeouts expire after 1 ms.
+
+Checked, no bug found: the v0.3.4 "test-only data races" (sys/portal
+portal_test.go clean in three -race runs, sys/dbus client_test.go in
+every -race run here); portal Response/SettingChanged handlers check signatures and
+lengths; Portal.Close, Notifier.Close, Tray.Close and Watcher.Close are
+idempotent; inotify Close (the fd stays non-blocking, Fd() does not
+switch it); vet on linux/amd64, 386, arm64, darwin/arm64, windows/amd64,
+freebsd/amd64 for the five packages. radui-go window, apps/notes and a11y vet
+against the branch through a scratch go.work (CGO_ENABLED=0).
+
+Not run: fuzzing (no new decoder; FuzzRead and FuzzValue unchanged and
+the stop came first).
+
+Open, not fixed (found or suspected, no fix or test yet):
+- fswatch AddRecursive on a symlink to a directory (filepath.WalkDir does
+  not follow the root) or on a file watches nothing and returns nil;
+  Remove of a recursive root has the same blind spot. Notes' folder may
+  be a symlink.
+- fswatch inotify: after a watched directory is renamed and re-added,
+  in.path keeps the old name mapped to the same wd, so Remove(old name)
+  removes the new name's watch. Recursive Remove walks the disk, so
+  watches of subdirectories moved out of the tree stay after Remove.
+- fswatch AddRecursive that fails part way (watch limit, a subdirectory
+  removed between listing and adding) returns the error but leaves the
+  watches it added; under a recursive root, a new directory's existing
+  entries are emitted before the directory's own Create.
+- fswatch underRecursive never matches under the root "/" (or "C:\").
+- fswatch kqueue (Mac-untested): a removed watched directory's own
+  descriptor stays open until Close (sync returns early when the root is
+  gone without unwatching what it owned).
+- sys/notify freedesktop: a NotificationClosed or ActionInvoked that the
+  server sends before Send records the ID is lost and the ID mapping
+  stays (servers that close at once under do-not-disturb).
+- sys/portal Open subscribes with context.Background(): a bus that never
+  answers AddMatch hangs Open (Dial has a 2 s deadline only for Hello).
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

@@ -125,7 +125,7 @@ func (c *cmap) lookupUni(code uint32, n int) (string, bool) {
 			}
 			off := code - r.lo
 			if r.list != nil {
-				if int(off) < len(r.list) {
+				if off < uint32(len(r.list)) {
 					return r.list[off], true
 				}
 				return "", false

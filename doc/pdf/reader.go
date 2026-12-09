@@ -711,7 +711,7 @@ func (r *Reader) fromObjStream(snum, num, idx uint32) (Object, error) {
 	if os.err != nil {
 		return nil, os.err
 	}
-	if int(idx) < len(os.nums) && os.nums[idx] == num {
+	if idx < uint32(len(os.nums)) && os.nums[idx] == num {
 		return r.objStreamObject(snum, os, int(idx))
 	}
 	if os.index == nil {
@@ -804,6 +804,7 @@ func (r *Reader) reloadObjStream(snum uint32, os *objStream) error {
 // from was paid for.
 func (r *Reader) objStreamObject(snum uint32, os *objStream, i int) (Object, error) {
 	off := os.offs[i]
+	// off < 0 is a defensive guard: loadObjStream never stores one.
 	if off < 0 || off > os.size {
 		return nil, nil
 	}
@@ -838,7 +839,9 @@ func (r *Reader) objStreamObject(snum uint32, os *objStream, i int) (Object, err
 	}
 	n := l.offset() - off
 	if n < 0 {
-		n = 0 // a negative charge would refund MaxDecodeTotal
+		// Defensive guard, not reachable while off is in [0, size]: a
+		// negative charge would refund MaxDecodeTotal.
+		n = 0
 	}
 	if spent {
 		os.spare += n
@@ -883,8 +886,11 @@ func (r *Reader) loadObjStream(snum uint32, ps *pass) *objStream {
 		}
 		// An entry past the data gets an offset objStreamObject answers
 		// with null. Checked before adding: an offset near 2^63 wrapped
-		// first+b.i negative, and parsing the entry then charged a
-		// negative byte count to MaxDecodeTotal.
+		// first+b.i negative, the lexer clamped the seek to 0, and the
+		// charge n (about 2^63) overflowed the r.decoded total. This is
+		// the check that
+		// matters; the off and n guards in objStreamObject and the one in
+		// spend are defensive.
 		off := os.size + 1
 		if b.i <= os.size-first {
 			off = first + b.i

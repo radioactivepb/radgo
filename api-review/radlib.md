@@ -76,7 +76,7 @@ Audited 2026-12-09 (US Central) against API.md on main, read-only. No non-intern
 
 ### Print2CAD: fonts
 
-Audited main as checked out at /home/user/wt/api-review (rv/fonts and PR #9 not considered). No non-internal package lives at font/ itself; font/shape/gen*.go are `//go:build ignore` generators, not API. All six packages have a package comment and at least one Example.
+Audited main as it stood on 2026-12-09 (before rv/fonts, merged 234515d, and PR #9 were considered). No non-internal package lives at font/ itself; font/shape/gen*.go are `//go:build ignore` generators, not API. All six packages have a package comment and at least one Example.
 
 | Package | Verdict | Notes |
 |---|---|---|
@@ -103,7 +103,7 @@ Audited main as checked out at /home/user/wt/api-review (rv/fonts and PR #9 not 
 
 ### Print2CAD and MentorSoft: images
 
-Audited against API.md on main (/home/user/wt/api-review), 2026-12-09 (US Central). Read-only; no repo files changed.
+Audited against API.md on main, 2026-12-09 (US Central). Read-only; no repo files changed.
 
 The main thing that cuts across the area is limit errors. Of the decoders, only jpegmeta (`ErrTooLarge`) and gifanim (`ErrTooBig`) export the error they return when a limit is hit. apng, webp and avif return an unexported `errTooBig` (apng.go:33, webp.go:28, avif.go:42), so a caller cannot tell "over the limit" from "corrupt file". API.md "Limits and budgets" wants an error wrapping `ErrTooLarge`. Every fix below is add-only, and none needs a breaking change.
 
@@ -223,7 +223,7 @@ Audited 2026-12-09 (US Central) against API.md on main, using `go doc -all`, the
 
 ### MentorSoft: system
 
-Audited main at 8873d16, 2026-12-09 5:32 AM CST. I ran `go doc -all` under GOOS=linux, darwin and windows for every sys/* package, and file:line references point into sys/. In-flight branches (fix/win32-call-escape, au/sys-ffi-objc, rv/mentorsoft-sys) were not looked at.
+Audited main at 8873d16, 2026-12-09 5:32 AM CST. I ran `go doc -all` under GOOS=linux, darwin and windows for every sys/* package, and file:line references point into sys/. In-flight branches (fix/win32-call-escape, merged 6bc168f; au/sys-ffi-objc, merged as au/sys-ffi-objc-3, 82477e4; rv/mentorsoft-sys, no longer on the remote) were not looked at.
 
 **Exported API by GOOS:**
 - These packages expose the same names on every OS, with stubs where a backend is missing: assoc, autostart, dbus, dirs, fswatch, hotkey, idle, keyring, netmon, notify, power, serial and tray.
@@ -325,7 +325,7 @@ Audited main at 8873d16, 2026-12-09 5:32 AM CST. I ran `go doc -all` under GOOS=
 
 Grouped by area. Networking (net/*) is last.
 
-Audited 2026-12-09 5:36 AM US Central against API.md, read-only, on the checkout at /home/user/wt/api-review (au/api-review, which contains origin/main 6bc168f plus the api-review notes only). compress/zstd was audited on main. The unmerged add-only branch be/fix-zstd-window (8f06caf, fd66732, b6365e2) is described under zstd below. Line numbers refer to main.
+Audited 2026-12-09 5:36 AM US Central against API.md, read-only, on a checkout of main at 6bc168f (plus the api-review notes only). compress/zstd was audited on main. The add-only branch be/fix-zstd-window (8f06caf, fd66732, b6365e2), merged since as 4c912e3, is described under zstd below. Line numbers refer to main.
 
 ### Apps, archives and storage
 
@@ -406,7 +406,7 @@ Errors: ErrCorrupt is the common name everywhere except bcj (`ErrKind`). xz has 
 | compress/ppmd | fix before stable | Writers take `WriterOptions`/`WriterIOptions` by value (encode.go:212, 262; codec8.go:507, 550), against API.md and every sibling. `WriterI` exposes mutable `Order`, `MemSize` and `Restore` fields (codec8.go:501-503), where Writer has a `Props()` method. Readers allocate memSize up front, up to about 4 GiB (model.go:128, model8.go:100). That is documented, but callers must bound it (see sevenzip). |
 | compress/snappy | keep | `Decode(dst, src)` and `Encode(dst, src)` mirror golang/snappy (the well-known-API exception). `DecodeLimit` and `ErrTooLarge` exist. Add-only: export `ErrChecksum` (frame.go:21, the same as the lz4 fix). |
 | compress/xz | fix before stable | `SeekableReader` embeds `*seekable.Reader` from an internal package (seek.go:17). Its Read, ReadAt, Seek, Close, Size and Segments methods are promoted but undocumented in godoc, and the embedded exported field `Reader` is permanent API with an internal type. Everything else is good: ErrFormat/ErrCorrupt/ErrChecksum, and the `NoCheck` flag beside `Check` (API.md's zero-as-choice pattern). |
-| compress/zstd | fix before stable | Three problems. NewReader returns an interface, as in brotli (zstd.go:34, 41). SeekableReader embeds an internal type, as in xz (seekable.go:138). Some errors can't be branched on: window too large (zstd.go:330), frame too large (zstd.go:362) and invalid magic (zstd.go:305) are bare errors. The branch be/fix-zstd-window is add-only and fixes the window errors and adds limits. |
+| compress/zstd | fix before stable | Three problems. NewReader returns an interface, as in brotli (zstd.go:34, 41). SeekableReader embeds an internal type, as in xz (seekable.go:138). Some errors can't be branched on: window too large (zstd.go:330), frame too large (zstd.go:362) and invalid magic (zstd.go:305) are bare errors. The branch be/fix-zstd-window (merged, 4c912e3) is add-only and fixes the window errors and adds limits. |
 | hash/xxhash | keep | Implements hash.Hash32/Hash64/Hash and has one-shot Sum*. Nothing to bound. Gap to fix without a break: a zero `Digest32/64/3/128` silently hashes wrong (New64 seeds v1-v4 in Reset, xxhash.go:232-236). Either make the zero value lazily equal to seed 0, or document "use New64". No concurrency statement. |
 
 **compress/brotli (fix before stable)**
@@ -470,14 +470,14 @@ Errors: ErrCorrupt is the common name everywhere except bcj (`ErrKind`). xz has 
   func (z *Reader) Read(p []byte) (int, error)
   func (z *Reader) Close() error
   ```
-  Release note: "zstd.NewReader/NewReaderDict return *Reader (still an io.ReadCloser)." In-repo callers compile unchanged (app/update/install.go:240, archive/extract/extract.go:196, archive/zipx/zipx.go:67). Route: break in v0.5.0 (recommended). **Branch be/fix-zstd-window:** before it merges, change its new `NewReaderOptions(r, *ReaderOptions) (io.ReadCloser, error)` to return `(*Reader, error)`. It is unmerged, so getting it right now is free and avoids freezing a third interface-returning constructor.
+  **Settled otherwise (DECISIONS.md, 2026-12-09 ~10:40 AM CT):** compress/zstd keeps its return types, so the concrete `*Reader` above is not done. `NewReader`, `NewReaderDict` and the new `NewReaderOptions(r, *ReaderOptions) (io.ReadCloser, error)` all return `io.ReadCloser` (zstd.go:170 on main); there is no exported Reader type. The branch be/fix-zstd-window is merged (4c912e3).
 - SeekableReader: the same change as xz (seekable.go:138). The branch's `NewSeekableReaderOptions` doc already states the ReadAt and concurrency rules that the explicit methods should carry.
 - Errors: the branch adds `ErrWindowTooLarge` and makes "frame too large" match it, which settles the window cases. Also wrap invalid magic (zstd.go:305) and "frame needs dictionary" (zstd.go:347) in ErrCorrupt or a new ErrFormat (as xz has), so callers can tell "not zstd" from I/O errors. This is non-breaking.
 - Not blocking: `EncodeDCZ(src, dict, level int)` (dcz.go:41) takes a positional level, while everything else uses WriterOptions. The variadic `dicts ...*Dict` on NewReaderDict, DecodeDict and NewSeekableReader overlap with the branch's `ReaderOptions.Dicts`. Keep them as conveniences and document them as equivalent rather than deprecating them. The branch's `ReaderOptions` (MaxWindow, zero means DefaultMaxWindow, constructor fails above the default) is the shape the other compress/* decoders should copy, with `MaxSize` added for `DecodeOptions`.
 
 ### Auth and crypto
 
-Audited 2026-12-09 against API.md and PLAN.md "Package policy" (add-only). Read-only; checkout /home/user/wt/api-review.
+Audited 2026-12-09 against API.md and PLAN.md "Package policy" (add-only). Read-only.
 
 Points that apply to the whole area, so they are not repeated in each row:
 - **Concurrency contracts are missing.** The only package that states one is auth/oauth2, and only on `RefreshingSource` (oauth2.go:447). `jose.Key`, `jose.KeySet`, `jwt.Parser`, `webauthn.RelyingParty`, `oidc.RemoteKeySet`/`Verifier`, `cose.Key` and `minisign.PublicKey` need "safe for concurrent use" (or not) before stable. This is a doc fix only.
@@ -543,7 +543,7 @@ Points that apply to the whole area, so they are not repeated in each row:
 
 # API stability inventory: documents, encodings, text and script (c3)
 
-Audited main at /home/user/wt/api-review on 2026-12-09 (US Central). This is a read-only audit. au/text and au/encoding-app are in flight elsewhere and were not looked at.
+Audited main on 2026-12-09 (US Central). This is a read-only audit. au/text (merged, bb21fa7) and au/encoding-app (merged, c84aff7) were in flight elsewhere and were not looked at.
 Yardstick: API.md, plus PLAN.md "Package policy" (add-only) and the "Documentation gate". radlib has no encoding/json package, so the encoding/* packages were compared against the standard library's encoding/json.
 
 Totals: keep 19, fix before stable 2, stays experimental 1.
@@ -619,7 +619,7 @@ Compared with the standard library's encoding/json, all six keep `Marshal(v) ([]
   Release note: "regex: a zero BacktrackLimit now means DefaultBacktrackLimit; set Regexp.Unbounded for the old unlimited behaviour." Route: API.md allows tightening a default for safety, but "zero keeps its meaning forever" pulls the other way, so treat it as a deliberate v0.5.0 break listed in api-breaks.txt. The add-only alternative is to only export `DefaultBacktrackLimit` and document "set it for untrusted patterns", which leaves the package unsafe by default. Recommend the break. Its only in-repo user, text/highlight, already sets both limits. The paused JS engine would set `Unbounded`.
 - Add-only, same release: the `Regexp` doc should say "safe for concurrent use by multiple goroutines; do not change BacktrackLimit or SearchLimit while matching". Matching uses a sync.Pool of VMs (vm.go:79). The field doc at regex.go:39 names a nonexistent `Exec`; it should say `ExecUTF16`.
 
-Audited against API.md on main (/home/user/wt/api-review), 2026-12-09 (US Central). Read-only; no repo files changed. web/html and web/css were audited as main stands (the au/web audit is still running elsewhere). None of these packages is marked Experimental.
+Audited against API.md on main, 2026-12-09 (US Central). Read-only; no repo files changed. web/html and web/css were audited as main stands (the au/web audit ran elsewhere; its branch au/web-html-css is merged, 71a26a7). None of these packages is marked Experimental.
 
 Findings that apply to every package here:
 - **Concurrency.** Only web/css/cascade states a concurrency rule (cascade.go:33, style.go:172). property.Registry is guarded by an RWMutex (registry.go:60) but its doc does not say so. The other packages need one sentence each, such as "use from one goroutine" for the media readers and writers and for av1.Decoder, and "safe for concurrent use once parsed" for the parsed CSS values.

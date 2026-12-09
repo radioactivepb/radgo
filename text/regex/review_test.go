@@ -146,6 +146,9 @@ func TestLimitsCountScans(t *testing.T) {
 // 1.8 GB. Only the captures a lookaround changes are kept now.
 func TestLookaroundSnapshotsDoNotAccumulate(t *testing.T) {
 	re := MustCompile(`(?:(?=`+strings.Repeat(`(q)?`, 300)+`)a)*$`, "y")
+	// About 6 million steps (20,000 iterations over 300 groups), more
+	// than the default budget; this test measures memory, not work.
+	re.Unbounded = true
 	in := utf16.Encode([]rune(strings.Repeat("a", 20000)))
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)

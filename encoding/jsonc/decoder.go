@@ -15,9 +15,12 @@ var errNoReader = errors.New("jsonc: Decoder not created by NewDecoder")
 // Each value, with the whitespace and comments before it, is buffered whole
 // (up to Options.MaxSize bytes), validated and standardized, then decoded
 // with encoding/json. The Decoder may read past the end of a value into its
-// own buffer.
+// own buffer. Options.AllowEmpty is ignored: an empty stream is io.EOF.
 //
-// Use NewDecoder; the methods of a zero Decoder return an error and read
+// The Decoder keeps the reader it was given for its whole life and never
+// closes it; values decoded into a destination do not alias its buffer.
+//
+// Use NewDecoder; Decode on a zero Decoder returns an error and reads
 // nothing. A Decoder is used from one goroutine.
 type Decoder struct {
 	r    io.Reader
@@ -27,7 +30,9 @@ type Decoder struct {
 
 // NewDecoder returns a Decoder reading from r with the given options; nil
 // means the defaults. The options are copied: changing *opt afterwards does
-// not affect the Decoder. NewDecoder panics if r is nil.
+// not affect the Decoder, and opt is not retained. r is retained and read
+// only by Decode and More; the caller still owns it and closes it when
+// done. NewDecoder reads nothing itself and panics if r is nil.
 func NewDecoder(r io.Reader, opt *Options) *Decoder {
 	if r == nil {
 		panic("jsonc: NewDecoder with nil reader")
@@ -42,13 +47,19 @@ func NewDecoder(r io.Reader, opt *Options) *Decoder {
 // Decode reads the next JSONC value and stores it in v, which must be a
 // non-nil pointer, following the rules of [Options.Unmarshal].
 //
-// It returns io.EOF when only whitespace and comments remain before the end
-// of the input, and io.ErrUnexpectedEOF when the input ends inside a value
-// or an unterminated block comment. Other errors are those of
-// Options.Unmarshal, with offsets, lines and columns counted from the start
-// of the stream. A read error from the underlying reader is returned as is.
-// After a *SyntaxError or read error the Decoder is unusable and returns
-// the same error again.
+// It returns io.EOF when only whitespace and complete comments remain
+// before the end of the input, and io.ErrUnexpectedEOF when the input ends
+// inside a value or an unterminated block comment, or after a lone "/".
+// Other errors are those of Options.Unmarshal, with offsets, lines and
+// columns counted from the start of the stream; a value (with the
+// whitespace and comments before it) longer than MaxSize is a *SyntaxError
+// whose Err is ErrTooLarge and whose Offset is the first byte over the
+// limit. A read error from the underlying reader is returned as is.
+//
+// After a *SyntaxError, io.ErrUnexpectedEOF or a read error the Decoder is
+// unusable and every later call returns the same error. A *DecodeError is
+// not sticky: the value was well-formed and the next Decode reads the value
+// after it.
 func (d *Decoder) Decode(v any) error {
 	if d.r == nil {
 		return errNoReader
@@ -56,11 +67,18 @@ func (d *Decoder) Decode(v any) error {
 	return errUnimplemented
 }
 
-// More reports whether another value follows, skipping whitespace and
-// comments. It returns false at the end of the input, on a read error, and
-// for a zero Decoder.
-func (d *Decoder) More() bool { return false }
+// More reports whether the next Decode would return something other than
+// io.EOF. It skips whitespace and complete comments, reading ahead as
+// needed (the bytes read count against MaxSize for the next value), and
+// returns false only when the input ends after them. Anything else that
+// remains, including an unterminated comment, a lone "/", invalid bytes, a
+// read error or an earlier sticky error, makes it return true, so the next
+// Decode reports the problem instead of the loop ending silently. On a zero
+// Decoder it returns true (Decode then returns its error).
+func (d *Decoder) More() bool { return d.r == nil }
 
 // InputOffset returns the byte offset, from the start of the stream, just
-// after the last value Decode returned.
+// after the last value Decode returned successfully or with a
+// *DecodeError; it is 0 before the first value and for a zero Decoder. It
+// does not count bytes buffered by look-ahead.
 func (d *Decoder) InputOffset() int64 { return d.off }

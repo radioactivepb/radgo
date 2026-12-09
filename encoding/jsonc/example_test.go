@@ -11,9 +11,9 @@ import (
 
 // Settings mirrors a few VS Code settings.
 type Settings struct {
-	TabSize      int      `json:"editor.tabSize"`
-	FormatOnSave bool     `json:"editor.formatOnSave"`
-	Exclude      []string `json:"files.exclude"`
+	TabSize      int             `json:"editor.tabSize"`
+	FormatOnSave bool            `json:"editor.formatOnSave"`
+	Exclude      map[string]bool `json:"files.exclude"`
 }
 
 const settings = `{
@@ -22,10 +22,10 @@ const settings = `{
 	/* Format on save, but not for
 	   Markdown (set per language). */
 	"editor.formatOnSave": true,
-	"files.exclude": [
-		"**/.git",
-		"**/node_modules", // trailing comma next
-	],
+	"files.exclude": {
+		"**/.git": true,
+		"**/node_modules": true, // trailing comma next
+	},
 }
 `
 
@@ -38,7 +38,7 @@ func Example() {
 	}
 	fmt.Println(s.TabSize, s.FormatOnSave, s.Exclude)
 	// Intended output once implemented:
-	// 2 true [**/.git **/node_modules]
+	// 2 true map[**/.git:true **/node_modules:true]
 }
 
 // Standardize keeps every byte offset, so encoding/json can be used
@@ -71,9 +71,11 @@ func ExampleSyntaxError() {
 	var se *jsonc.SyntaxError
 	if errors.As(err, &se) {
 		fmt.Println(se.Line, se.Column, errors.Is(err, jsonc.ErrDuplicateKey))
+		fmt.Println(err)
 	}
 	// Intended output once implemented:
 	// 3 3 true
+	// jsonc: line 3, column 3: duplicate key "a" (first at line 2, column 3)
 }
 
 // A Decoder reads a sequence of values separated by comments.

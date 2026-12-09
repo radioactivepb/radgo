@@ -214,8 +214,17 @@ func TestReplySpoof(t *testing.T) {
 	}})
 	attacker := dial(t)
 	go attacker.Drain()
-	// Calls to well-known names are not checked (see Call).
-	for _, dest := range []string{srv.Name(), "org.freedesktop.DBus"} {
+	// Calls to a well-known name are checked once a subscription follows
+	// its owner; others are not (see Call).
+	if r, err := srv.RequestName(ctx, "test.Followed", NameFlagDoNotQueue); err != nil || r != NameReplyPrimaryOwner {
+		t.Fatalf("RequestName %v %v", r, err)
+	}
+	stop, err := cli.Subscribe(ctx, Match{Sender: "test.Followed", Member: "Nothing"}, func(*Message) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	for _, dest := range []string{srv.Name(), "org.freedesktop.DBus", "test.Followed"} {
 		t.Run(dest, func(t *testing.T) {
 			done := make(chan []any, 1)
 			go func() {

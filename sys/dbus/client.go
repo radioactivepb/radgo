@@ -178,25 +178,36 @@ type Client struct {
 type pending struct {
 	ch   chan *Message
 	dest string
+	// owner is the unique owner of dest when the call was sent, if dest
+	// is a followed well-known name whose owner was known.
+	owner string
 }
 
-// from reports whether a reply from sender may answer the call. The bus
-// lets any connection send a method return with any reply serial, so a
-// reply to a call to a unique name must come from that name, and one to
-// the bus from the bus. The bus itself may answer any call with an
-// error, such as NoReply or ServiceUnknown. Which connection owns a
-// well-known name is not known when its reply arrives (the name may be
-// activated by the call, or handed over), so for those any sender is
-// taken.
-func (p *pending) from(sender string) bool {
+// from reports whether a reply from sender may answer p; c.mu is held.
+// The bus lets any connection send a method return with any reply
+// serial, so a reply to a call to a unique name must come from that
+// name, and one to the bus from the bus. The bus itself may answer any
+// call with an error, such as NoReply or ServiceUnknown. A well-known
+// name that a subscription follows has a known owner: the reply must
+// come from the owner when the call was sent or the owner now (the name
+// may be handed over meanwhile, and NameOwnerChanged arrives before the
+// new owner can answer). For other well-known names the owner is not
+// known when the reply arrives (the name may be activated by the call),
+// so any sender is taken.
+func (c *Client) from(p *pending, sender string) bool {
 	const bus = "org.freedesktop.DBus"
 	switch {
 	case p.dest == bus:
 		return sender == bus
 	case strings.HasPrefix(p.dest, ":"):
 		return sender == p.dest || sender == bus
+	case sender == bus:
+		return true
 	}
-	return true
+	if owner, followed := c.owners[p.dest]; followed {
+		return sender == owner || (p.owner != "" && sender == p.owner)
+	}
+	return p.owner == "" || sender == p.owner
 }
 
 type subscription struct {
@@ -277,7 +288,7 @@ func (c *Client) read() {
 		case MethodReturn, Error:
 			c.mu.Lock()
 			p := c.replies[m.ReplySerial]
-			if p != nil && p.from(m.Sender) {
+			if p != nil && c.from(p, m.Sender) {
 				delete(c.replies, m.ReplySerial)
 			} else {
 				p = nil
@@ -513,10 +524,12 @@ func (c *Client) addMatch(ctx context.Context, rule string) error {
 // is returned as a *CallError.
 //
 // A reply is taken only from the connection called (or an error from the
-// bus) when dest is a unique name (":1.42") or the bus itself. The bus
-// does not say who owns a well-known name, so a reply to a call to one
-// is taken from any connection; when it matters that the answer comes
-// from the name's owner, call the unique name GetNameOwner returns.
+// bus) when dest is a unique name (":1.42") or the bus itself, or a
+// well-known name a subscription's Match.Sender follows (from its owner).
+// The bus does not say who owns other well-known names, so a reply to a
+// call to one is taken from any connection; when it matters that the
+// answer comes from the name's owner, subscribe with the name as Sender,
+// or call the unique name GetNameOwner returns.
 func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error) {
 	body, err := encodeBody(sig, args)
 	if err != nil {
@@ -533,7 +546,7 @@ func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string
 		if c.err != nil {
 			return c.err
 		}
-		c.replies[serial] = &pending{ch: ch, dest: dest}
+		c.replies[serial] = &pending{ch: ch, dest: dest, owner: c.owners[dest]}
 		return nil
 	})
 	if err != nil {

@@ -1,5 +1,8 @@
 # radui-go plan
 
+> **Josh's guiding line (2026-12-08, via the lead PM):** "Basically the radlib and radui should be moving towards a beautiful library set right now at light speed but also following our rules and correctness ideals."
+> In practice: maximum speed through more parallel builder-and-reviewer pairs, never by skipping steps. An API sketch is reviewed before code; then branch, independent review, merge. Correctness and a clean, consistent API come first; naming, error handling, docs and package layout stay consistent across both libraries. If reviews queue up, add reviewers or slow the builders; never thin out a review.
+
 radui-go is a generic native UI toolkit for Go. Nothing in it is specific to
 browsers or any one application. It is organized in layers so an app can use
 as much or as little as it needs: just the rasterizer, a window with a

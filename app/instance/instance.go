@@ -248,8 +248,12 @@ func readFrame(r io.Reader) ([]byte, error) {
 	if size > maxFrame {
 		return nil, errors.New("instance: message too big")
 	}
-	b := make([]byte, size)
-	_, err := io.ReadFull(r, b)
+	// Not make([]byte, size): a peer that announces 16 MiB and sends
+	// nothing would cost that much memory for every connection.
+	b, err := io.ReadAll(io.LimitReader(r, int64(size)))
+	if err == nil && uint32(len(b)) != size {
+		err = io.ErrUnexpectedEOF
+	}
 	return b, err
 }
 

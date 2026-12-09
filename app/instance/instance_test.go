@@ -3,12 +3,14 @@
 package instance
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -185,5 +187,48 @@ func TestCloseWithIdlePeer(t *testing.T) {
 		t.Errorf("relock: %v", err)
 	} else {
 		inst2.Close()
+	}
+}
+
+// A frame header that announces 16 MiB must not allocate 16 MiB before
+// any of it arrives.
+func TestFrameAllocatesAsItArrives(t *testing.T) {
+	o := &Options{Dir: t.TempDir()}
+	inst, err := Lock("org.example.Alloc", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close()
+	_, sock, _ := paths("org.example.Alloc", o)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for i := 0; i < 20; i++ {
+		c, err := net.Dial("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		c.Write([]byte{0x01, 0x00, 0x00, 0x00}) // 16 MiB
+	}
+	time.Sleep(200 * time.Millisecond)
+	runtime.ReadMemStats(&after)
+	if n := after.TotalAlloc - before.TotalAlloc; n > 64<<20 {
+		t.Errorf("20 idle connections allocated %d MiB", n>>20)
+	}
+	// A real frame still arrives whole, in pieces.
+	go func() {
+		for m := range inst.Messages() {
+			m.Reply(m.Data)
+		}
+	}()
+	data := make([]byte, 3<<20)
+	for i := range data {
+		data[i] = byte(i * 7)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	reply, err := Call(ctx, "org.example.Alloc", o, Message{Data: data})
+	if err != nil || !bytes.Equal(reply, data) {
+		t.Fatalf("3 MiB call: %d bytes back, %v", len(reply), err)
 	}
 }

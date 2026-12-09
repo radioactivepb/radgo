@@ -2572,6 +2572,15 @@ Print2CAD release.
   reach a few hundred MB within the bit-count check (as libwebp).
 - No encoder exists; anim has no fuzz target of its own (exercised by
   webp FuzzDecode). Compositor panics on a Frame with nil Image.
+## Reviewer notes: web/html + web/css Stage 1 audit (2026-12-09, branch au/web-html-css; paused, Print2CAD first)
+
+Conformance (suites fetched fresh, never committed): web/html testdata is byte-identical to html5lib-tests (tokenizer, encoding) and WPT html/syntax/parsing/resources (tree). Tree construction: 1,967 cases, all pass with scripting on and off (3,898 runs; the test now runs unmarked cases in both modes, it ran them with scripting on only). Tokenizer 7,042 pass (4 lone-surrogate cases skipped), encoding 82 pass; scripted_*.dat (6 cases) need a JS engine. web/css: css-parsing-tests identical to upstream and passing (old-algorithm cases skipped, listed in the test); css-tokenizer-tests (romainmenke) 287/287 via new `CSS_TOKENIZER_TESTS=<tests dir>` test (2 url( whitespace cases follow the current spec, not the corpus). README rows are accurate except web/html's deep nesting claim, now corrected.
+
+Fixed (one commit each, tests fail without the fix): tokenizer comment/DOCTYPE/PI text quadratic (8 s for 160 KB); duplicate-attribute, body/html attribute merge and Noah's Ark compare quadratic in attribute count (34 s for 100k attrs); fostered text concatenation (6.8 s); select option selection scan (12 s for 20k options); adoption agency and formatting reconstruction (11 s for 20k misnested pairs, 5 GB for `<div><b a=N></div>` x20k) via new `Parser.MaxDepth` (default 512, ignores start tags at the limit, caps the formatting list, budgets reconstruction; negative = unlimited); cascade var() bombs (119 KB sheet allocated 14.7 GB; 30-level doubling on 3,000 elements OOM): per-element copy budget plus a substitution memo on the cascade index; selector `:has(~ li ~ li)` cubic.
+
+Behaviour an app may notice: documents nested deeper than 512 open elements lose the extra start tags (as Chrome/WebKit flatten); var() values beyond 32,768 copied values per element become invalid.
+
+Open items: (1) `:nth-child/-of-type/-last-child` (and `of S`) recount siblings per element: quadratic on flat lists (10k siblings 0.5-3 s); needs a per-query sibling-index cache (Element may not be comparable, so key by parent via an optional interface). (2) Other :has/nth-of forms uncached, whole-document queries quadratic. (3) Not yet audited: selector specificity/namespace coverage, cascade semantics list (origins, layers, !important, revert), media range syntax, svg regression run (`go test ./image/svg/...`, RESVG_TESTS); vet/386/race runs on the pushed branch should be repeated by the next owner. (4) web/STAGE1-NOTES.md (tree builder output vs mutable DOM, cascade Element interface, computed-value gaps) not written. (5) html.Parse reads unbounded input; Render/Clone/Text recurse (safe with the depth cap, not for hand-built trees). (6) Per-element style memory is large (css.Value is 128 bytes); retained custom values scale with elements.
 
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 

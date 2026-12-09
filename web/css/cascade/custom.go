@@ -1,8 +1,10 @@
 package cascade
 
 import (
+	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"git.radon.win/radon/radlib-go/web/css"
 	"git.radon.win/radon/radlib-go/web/css/property"
@@ -12,6 +14,12 @@ import (
 // in component values, so that custom properties that reference each
 // other repeatedly cannot grow values exponentially.
 const maxSubstituted = 1 << 16
+
+// maxCopied bounds the component values that var() references copy in
+// all of one element's declarations together. maxSubstituted alone
+// limits one value, so a stylesheet of a few thousand declarations that
+// each repeat a long custom property would otherwise make gigabytes.
+const maxCopied = 1 << 15
 
 // Custom returns the computed value of a custom property, and false
 // when it has the guaranteed-invalid value (it is not set, or its
@@ -211,11 +219,94 @@ func (s *Style) substitute(vs []css.Value) ([]css.Value, bool) {
 	})
 }
 
+// substMemo shares var() substitution results between elements. A
+// declaration substituted with the same custom property values (the very
+// same slices, as inherited values are) always gives the same result, so
+// a stylesheet that repeats a rule on every element makes one copy, not
+// one per element.
+type substMemo struct {
+	mu sync.Mutex
+	m  map[substKey]substResult
+	n  int // component values held
+}
+
+type substKey struct {
+	first *css.Value
+	n     int
+	sig   string
+}
+
+type substResult struct {
+	v  []css.Value
+	ok bool
+}
+
+// maxMemoValues bounds what the memo holds before it starts over.
+const maxMemoValues = 1 << 20
+
+// memoRefs appends the names var() reads whatever the lookups return
+// (those outside fallbacks) and reports false for values whose result
+// also depends on anything else: env(), or a fallback that has var().
+func memoRefs(vs []css.Value, names []string) ([]string, bool) {
+	for _, v := range vs {
+		switch {
+		case v.IsFunction("env"):
+			return nil, false
+		case v.IsFunction("var"):
+			name, fallback, _, ok := splitVar(v)
+			if !ok || hasSubstitution(fallback) {
+				return nil, false
+			}
+			names = append(names, name)
+		case len(v.Children) > 0:
+			var ok bool
+			if names, ok = memoRefs(v.Children, names); !ok {
+				return nil, false
+			}
+		}
+	}
+	return names, true
+}
+
 // substituteWith replaces var() and env(), looking custom properties up
 // with lookup.
 func (s *Style) substituteWith(vs []css.Value, lookup func(string) ([]css.Value, bool)) ([]css.Value, bool) {
+	var key substKey
+	memo := s.idx != nil && len(vs) > 0
+	if memo {
+		var names []string
+		if names, memo = memoRefs(vs, nil); memo {
+			var sig []byte
+			for _, name := range names {
+				val, found := lookup(name)
+				var p *css.Value
+				if len(val) > 0 {
+					p = &val[0]
+				}
+				sig = fmt.Appendf(sig, "%p/%d/%t;", p, len(val), found)
+			}
+			key = substKey{&vs[0], len(vs), string(sig)}
+			m := &s.idx.memo
+			m.mu.Lock()
+			r, hit := m.m[key]
+			m.mu.Unlock()
+			if hit {
+				return r.v, r.ok
+			}
+		}
+	}
 	n := 0
 	out, ok := s.subst(vs, lookup, &n)
+	if memo {
+		m := &s.idx.memo
+		m.mu.Lock()
+		if m.m == nil || m.n > maxMemoValues {
+			m.m, m.n = map[substKey]substResult{}, 0
+		}
+		m.m[key] = substResult{out, ok}
+		m.n += len(out) + 1
+		m.mu.Unlock()
+	}
 	return out, ok
 }
 
@@ -245,7 +336,10 @@ func (s *Style) subst(vs []css.Value, lookup func(string) ([]css.Value, bool), n
 				}
 			}
 			*n += len(val)
-			if *n > maxSubstituted {
+			if found {
+				s.copied += len(val)
+			}
+			if *n > maxSubstituted || found && s.copied > maxCopied {
 				return nil, false
 			}
 			out = append(out, val...)

@@ -198,9 +198,16 @@ type Tokenizer struct {
 
 	// Current tag, comment or doctype being built.
 	cur      Token
+	dacc     strings.Builder // comment/DOCTYPE/tag-name text of cur
+	vacc     strings.Builder // processing instruction data of cur
+	pacc     strings.Builder // public identifier of cur
+	sacc     strings.Builder // system identifier of cur
 	attrName strings.Builder
 	attrVal  strings.Builder
 	inAttr   bool
+	// attrSeen indexes the names of cur.Attr once a tag has attrSetMin
+	// attributes, so that duplicate checks stay constant time.
+	attrSeen map[string]struct{}
 	buf      strings.Builder // the spec's temporary buffer
 	charCode int
 	eofSent  bool
@@ -287,14 +294,54 @@ func (z *Tokenizer) emit(t Token) {
 
 func (z *Tokenizer) emitCurrent() {
 	z.finishAttr()
+	z.syncCur()
 	t := z.cur
-	z.cur = Token{}
+	z.setCur(Token{})
 	if t.Type == EndTagToken {
 		t.Attr = nil
 		t.SelfClosing = false
 	}
 	z.emit(t)
 }
+
+// setCur starts a new current token. Text that grows one piece at a time
+// (comment and DOCTYPE text, processing instruction data) accumulates in
+// builders and is copied into z.cur when the token is emitted, so that a
+// long comment costs linear time.
+func (z *Tokenizer) setCur(t Token) {
+	z.cur = t
+	z.attrSeen = nil
+	z.dacc.Reset()
+	z.dacc.WriteString(t.Data)
+	z.vacc.Reset()
+	z.pacc.Reset()
+	z.sacc.Reset()
+}
+
+// syncCur stores the accumulated text in z.cur.
+func (z *Tokenizer) syncCur() {
+	switch z.cur.Type {
+	case CommentToken, DoctypeToken, ProcessingInstructionToken:
+		z.cur.Data = z.dacc.String()
+		if z.vacc.Len() > 0 {
+			z.cur.Value = z.vacc.String()
+		}
+		if z.pacc.Len() > 0 {
+			z.cur.PublicID = z.pacc.String()
+		}
+		if z.sacc.Len() > 0 {
+			z.cur.SystemID = z.sacc.String()
+		}
+	}
+}
+
+func (z *Tokenizer) addData(s string)     { z.dacc.WriteString(s) }
+func (z *Tokenizer) addValue(s string)    { z.vacc.WriteString(s) }
+func (z *Tokenizer) addPublicID(s string) { z.pacc.WriteString(s) }
+func (z *Tokenizer) addSystemID(s string) { z.sacc.WriteString(s) }
+
+// attrSetMin is the attribute count from which names are indexed.
+const attrSetMin = 16
 
 func (z *Tokenizer) startAttr() {
 	z.finishAttr()
@@ -310,9 +357,22 @@ func (z *Tokenizer) finishAttr() {
 	val := z.attrVal.String()
 	z.attrName.Reset()
 	z.attrVal.Reset()
-	for _, a := range z.cur.Attr {
-		if a.Key == name {
+	if n := len(z.cur.Attr); n >= attrSetMin {
+		if z.attrSeen == nil {
+			z.attrSeen = make(map[string]struct{}, 2*n)
+			for _, a := range z.cur.Attr {
+				z.attrSeen[a.Key] = struct{}{}
+			}
+		}
+		if _, dup := z.attrSeen[name]; dup {
 			return // duplicate-attribute: dropped
+		}
+		z.attrSeen[name] = struct{}{}
+	} else {
+		for _, a := range z.cur.Attr {
+			if a.Key == name {
+				return // duplicate-attribute: dropped
+			}
 		}
 	}
 	z.cur.Attr = append(z.cur.Attr, Attribute{Key: name, Val: val})
@@ -457,7 +517,7 @@ func (z *Tokenizer) run1() {
 		case c == '/':
 			z.state = endTagOpenState
 		case isAlpha(c):
-			z.cur = Token{Type: StartTagToken}
+			z.setCur(Token{Type: StartTagToken})
 			z.reconsume(tagNameState)
 		case c == '?':
 			z.buf.Reset()
@@ -473,7 +533,7 @@ func (z *Tokenizer) run1() {
 	case endTagOpenState:
 		switch c := z.consume(); {
 		case isAlpha(c):
-			z.cur = Token{Type: EndTagToken}
+			z.setCur(Token{Type: EndTagToken})
 			z.reconsume(tagNameState)
 		case c == '>':
 			z.state = DataState
@@ -481,7 +541,7 @@ func (z *Tokenizer) run1() {
 			z.emitString("</")
 			z.emitEOF()
 		default:
-			z.cur = Token{Type: CommentToken}
+			z.setCur(Token{Type: CommentToken})
 			z.reconsume(bogusCommentState)
 		}
 
@@ -543,7 +603,7 @@ func (z *Tokenizer) run1() {
 			text, name = scriptEscapedState, scriptEscapedEndTagNameState
 		}
 		if c := z.consume(); isAlpha(c) {
-			z.cur = Token{Type: EndTagToken}
+			z.setCur(Token{Type: EndTagToken})
 			z.reconsume(name)
 		} else {
 			z.emitString("</")
@@ -572,7 +632,10 @@ func (z *Tokenizer) run1() {
 			z.state = DataState
 			z.emitCurrent()
 		case isAlpha(c):
-			z.cur.Data += string(toLower(c))
+			if len(z.cur.Data) <= len(z.lastStart) { // longer names can never match
+				z.addData(string(toLower(c)))
+				z.cur.Data = z.dacc.String()
+			}
 			z.buf.WriteRune(c)
 		default:
 			// Not an appropriate end tag: "</" and the letters as typed
@@ -876,24 +939,20 @@ func (z *Tokenizer) run1() {
 		}
 
 	case bogusCommentState:
-		var b strings.Builder
-		b.WriteString(z.cur.Data)
 		for {
 			switch c := z.consume(); c {
 			case '>':
-				z.cur.Data = b.String()
 				z.state = DataState
 				z.emitCurrent()
 				return
 			case eof:
-				z.cur.Data = b.String()
 				z.emitCurrent()
 				z.emitEOF()
 				return
 			case 0:
-				b.WriteRune('�')
+				z.dacc.WriteRune('�')
 			default:
-				b.WriteRune(c)
+				z.dacc.WriteRune(c)
 			}
 		}
 
@@ -901,7 +960,7 @@ func (z *Tokenizer) run1() {
 		switch {
 		case z.lookingAt("--", false):
 			z.pos += 2
-			z.cur = Token{Type: CommentToken}
+			z.setCur(Token{Type: CommentToken})
 			z.state = commentStartState
 		case z.lookingAt("DOCTYPE", true):
 			z.pos += 7
@@ -911,11 +970,11 @@ func (z *Tokenizer) run1() {
 			if z.allowCDATA != nil && z.allowCDATA() {
 				z.state = CDATASectionState
 			} else {
-				z.cur = Token{Type: CommentToken, Data: "[CDATA["}
+				z.setCur(Token{Type: CommentToken, Data: "[CDATA["})
 				z.state = bogusCommentState
 			}
 		default:
-			z.cur = Token{Type: CommentToken}
+			z.setCur(Token{Type: CommentToken})
 			z.state = bogusCommentState
 		}
 
@@ -941,43 +1000,38 @@ func (z *Tokenizer) run1() {
 			z.emitCurrent()
 			z.emitEOF()
 		default:
-			z.cur.Data += "-"
+			z.addData("-")
 			z.reconsume(commentState)
 		}
 
 	case commentState:
-		var b strings.Builder
-		b.WriteString(z.cur.Data)
-		defer func() { z.cur.Data = b.String() }()
 		for {
 			switch c := z.consume(); c {
 			case '<':
-				b.WriteRune(c)
+				z.dacc.WriteRune(c)
 				z.state = commentLessThanState
 				return
 			case '-':
 				z.state = commentEndDashState
 				return
 			case 0:
-				b.WriteRune('�')
+				z.dacc.WriteRune('�')
 			case eof:
-				z.cur.Data = b.String()
 				z.emitCurrent()
 				z.emitEOF()
-				b.Reset()
 				return
 			default:
-				b.WriteRune(c)
+				z.dacc.WriteRune(c)
 			}
 		}
 
 	case commentLessThanState:
 		switch c := z.consume(); c {
 		case '!':
-			z.cur.Data += "!"
+			z.addData("!")
 			z.state = commentLessThanBangState
 		case '<':
-			z.cur.Data += "<"
+			z.addData("<")
 		default:
 			z.reconsume(commentState)
 		}
@@ -1008,7 +1062,7 @@ func (z *Tokenizer) run1() {
 			z.emitCurrent()
 			z.emitEOF()
 		default:
-			z.cur.Data += "-"
+			z.addData("-")
 			z.reconsume(commentState)
 		}
 
@@ -1020,19 +1074,19 @@ func (z *Tokenizer) run1() {
 		case '!':
 			z.state = commentEndBangState
 		case '-':
-			z.cur.Data += "-"
+			z.addData("-")
 		case eof:
 			z.emitCurrent()
 			z.emitEOF()
 		default:
-			z.cur.Data += "--"
+			z.addData("--")
 			z.reconsume(commentState)
 		}
 
 	case commentEndBangState:
 		switch c := z.consume(); c {
 		case '-':
-			z.cur.Data += "--!"
+			z.addData("--!")
 			z.state = commentEndDashState
 		case '>':
 			z.state = DataState
@@ -1041,7 +1095,7 @@ func (z *Tokenizer) run1() {
 			z.emitCurrent()
 			z.emitEOF()
 		default:
-			z.cur.Data += "--!"
+			z.addData("--!")
 			z.reconsume(commentState)
 		}
 
@@ -1062,7 +1116,7 @@ func (z *Tokenizer) run1() {
 		switch c := z.consume(); {
 		case isSpace(c):
 		case c == 0:
-			z.cur = Token{Type: DoctypeToken, HasName: true, Data: "�"}
+			z.setCur(Token{Type: DoctypeToken, HasName: true, Data: "�"})
 			z.state = doctypeNameState
 		case c == '>':
 			z.emit(Token{Type: DoctypeToken, ForceQuirks: true})
@@ -1071,7 +1125,7 @@ func (z *Tokenizer) run1() {
 			z.emit(Token{Type: DoctypeToken, ForceQuirks: true})
 			z.emitEOF()
 		default:
-			z.cur = Token{Type: DoctypeToken, HasName: true, Data: string(toLower(c))}
+			z.setCur(Token{Type: DoctypeToken, HasName: true, Data: string(toLower(c))})
 			z.state = doctypeNameState
 		}
 
@@ -1083,13 +1137,13 @@ func (z *Tokenizer) run1() {
 			z.state = DataState
 			z.emitCurrent()
 		case c == 0:
-			z.cur.Data += "�"
+			z.addData("�")
 		case c == eof:
 			z.cur.ForceQuirks = true
 			z.emitCurrent()
 			z.emitEOF()
 		default:
-			z.cur.Data += string(toLower(c))
+			z.addData(string(toLower(c)))
 		}
 
 	case afterDoctypeNameState:
@@ -1168,9 +1222,9 @@ func (z *Tokenizer) run1() {
 		}
 		add := func(s string) {
 			if system {
-				z.cur.SystemID += s
+				z.addSystemID(s)
 			} else {
-				z.cur.PublicID += s
+				z.addPublicID(s)
 			}
 		}
 		switch c := z.consume(); c {
@@ -1275,7 +1329,7 @@ func (z *Tokenizer) run1() {
 				z.piToComment()
 				z.reconsume(bogusCommentState)
 			} else {
-				z.cur = Token{Type: ProcessingInstructionToken, Data: target}
+				z.setCur(Token{Type: ProcessingInstructionToken, Data: target})
 				z.reconsume(afterPITargetState)
 			}
 		case isAlnum(c) || c == '-' || c == '_':
@@ -1302,7 +1356,7 @@ func (z *Tokenizer) run1() {
 		case eof:
 			z.emitEOF()
 		default:
-			z.cur.Value += string(c)
+			z.addValue(string(c))
 		}
 
 	case piQuestionableState:
@@ -1313,7 +1367,7 @@ func (z *Tokenizer) run1() {
 		case eof:
 			z.emitEOF()
 		default:
-			z.cur.Value += "?"
+			z.addValue("?")
 			z.reconsume(piDataState)
 		}
 
@@ -1398,7 +1452,7 @@ func (z *Tokenizer) run1() {
 
 // piToComment is "convert the temporary buffer to a comment".
 func (z *Tokenizer) piToComment() {
-	z.cur = Token{Type: CommentToken, Data: "?" + z.buf.String()}
+	z.setCur(Token{Type: CommentToken, Data: "?" + z.buf.String()})
 }
 
 func (z *Tokenizer) addDigit(d rune, hex bool) {

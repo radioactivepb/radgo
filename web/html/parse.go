@@ -63,7 +63,21 @@ type treeBuilder struct {
 	// open counts the HTML elements on the stack by local name, so that
 	// scope checks for elements that are not open cost nothing. Without
 	// it, deeply nested markup makes each check walk the whole stack.
-	open map[string]int
+	open            map[string]int
+	selState        map[*Node]*selectState
+	selectedContent bool // a selectedcontent element was created
+	// maxDepth bounds the stack of open elements and the list of active
+	// formatting elements (0: unbounded); credit is the number of
+	// elements that reconstructing the list may still create.
+	maxDepth int
+	credit   int
+	// textNode is the text node whose content textBuf holds.
+	textNode *Node
+	textBuf  strings.Builder
+	// mergeNode and mergeSeen index the attribute names of the element
+	// that mergeAttrs last added to.
+	mergeNode *Node
+	mergeSeen map[string]struct{}
 	// fmtCount counts formatting elements in afe by local name.
 	fmtCount map[string]int
 }
@@ -117,6 +131,12 @@ func (p *treeBuilder) run() {
 				}
 			}
 		}
+		if p.maxDepth > 0 {
+			p.credit += reconstructCredit
+			if p.tok.Type == StartTagToken && len(p.oe) >= p.maxDepth && !p.opensNothing() {
+				continue // too deep: ignore the tag
+			}
+		}
 		p.process()
 		if p.tok.Type == EOFToken {
 			p.done = true
@@ -125,6 +145,26 @@ func (p *treeBuilder) run() {
 	for len(p.oe) > 0 {
 		p.pop()
 	}
+}
+
+// reconstructCredit is how many elements each token pays for when
+// elements in the list of active formatting elements are re-opened.
+const reconstructCredit = 8
+
+// opensNothing reports whether the start tag in p.tok leaves the stack of
+// open elements as it was: void elements and self-closing foreign
+// elements, which are popped at once, and <html> and <body>, which only
+// merge attributes.
+func (p *treeBuilder) opensNothing() bool {
+	if p.tok.SelfClosing {
+		return true
+	}
+	switch p.tok.Data {
+	case "html", "body", "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
+		"basefont", "bgsound", "frame", "keygen", "param":
+		return true
+	}
+	return false
 }
 
 // process runs the tree construction dispatcher until the token is
@@ -518,11 +558,33 @@ func (p *treeBuilder) pushAFE(n *Node) {
 		p.afeDel(first)
 	}
 	p.afeIns(len(p.afe), n)
+	if p.maxDepth > 0 && len(p.afe) > p.maxDepth {
+		// Forget the oldest formatting element.
+		for i, e := range p.afe {
+			if e != marker {
+				p.afeDel(i)
+				break
+			}
+		}
+	}
 }
 
 func sameAttrs(a, b []Attribute) bool {
 	if len(a) != len(b) {
 		return false
+	}
+	if len(a) >= attrSetMin {
+		type key struct{ ns, k string }
+		m := make(map[key]string, len(a))
+		for _, x := range a {
+			m[key{x.Namespace, x.Key}] = x.Val
+		}
+		for _, y := range b {
+			if v, ok := m[key{y.Namespace, y.Key}]; !ok || v != y.Val {
+				return false
+			}
+		}
+		return true
 	}
 outer:
 	for _, x := range a {
@@ -568,6 +630,13 @@ func (p *treeBuilder) reconstructAFE() {
 			break
 		}
 		i--
+	}
+	if p.maxDepth > 0 {
+		k := len(p.afe) - i
+		if k > p.credit || len(p.oe)+k > p.maxDepth {
+			return // hostile markup: leave the elements closed
+		}
+		p.credit -= k
 	}
 	for ; i < len(p.afe); i++ {
 		e := p.afe[i]
@@ -622,6 +691,9 @@ func (p *treeBuilder) insertionPlace(override *Node) (parent, ref *Node) {
 
 func (p *treeBuilder) createElement(name, ns string, attr []Attribute) *Node {
 	n := &Node{Type: ElementNode, Data: name, Namespace: ns}
+	if name == "selectedcontent" && ns == HTMLNS {
+		p.selectedContent = true
+	}
 	if len(attr) > 0 {
 		n.Attr = append([]Attribute(nil), attr...)
 	}
@@ -668,7 +740,15 @@ func (p *treeBuilder) insertText(s string) {
 		prev = ref.PrevSibling
 	}
 	if prev != nil && prev.Type == TextNode {
-		prev.Data += s
+		// Text that keeps growing (fostered characters around a
+		// table, say) appends to a builder, not by concatenation.
+		if p.textNode != prev || p.textBuf.Len() != len(prev.Data) {
+			p.textNode = prev
+			p.textBuf.Reset()
+			p.textBuf.WriteString(prev.Data)
+		}
+		p.textBuf.WriteString(s)
+		prev.Data = p.textBuf.String()
 		return
 	}
 	parent.InsertBefore(&Node{Type: TextNode, Data: s}, ref)
@@ -1106,7 +1186,7 @@ func (p *treeBuilder) inBodyStart() bool {
 		if p.hasTemplate() {
 			return true
 		}
-		mergeAttrs(p.oe[0], t.Attr)
+		p.mergeAttrs(p.oe[0], t.Attr)
 	case "base", "basefont", "bgsound", "link", "meta", "noframes", "script", "style", "template", "title":
 		return p.using(inHeadIM)
 	case "body":
@@ -1114,7 +1194,7 @@ func (p *treeBuilder) inBodyStart() bool {
 			return true
 		}
 		p.framesetOK = false
-		mergeAttrs(p.oe[1], t.Attr)
+		p.mergeAttrs(p.oe[1], t.Attr)
 	case "frameset":
 		if len(p.oe) < 2 || !p.oe[1].IsHTML("body") || !p.framesetOK {
 			return true
@@ -1333,9 +1413,29 @@ func attrOf(attr []Attribute, name string) (string, bool) {
 	return "", false
 }
 
-func mergeAttrs(n *Node, attr []Attribute) {
+func (p *treeBuilder) mergeAttrs(n *Node, attr []Attribute) {
+	if len(n.Attr)+len(attr) < attrSetMin {
+		for _, a := range attr {
+			if _, ok := n.Attrib(a.Key); !ok {
+				n.Attr = append(n.Attr, a)
+			}
+		}
+		return
+	}
+	// A document can repeat <html> or <body> tags with new attributes
+	// thousands of times: index the names.
+	if p.mergeNode != n {
+		p.mergeNode = n
+		p.mergeSeen = make(map[string]struct{}, 2*len(n.Attr))
+		for _, a := range n.Attr {
+			if a.Namespace == "" {
+				p.mergeSeen[a.Key] = struct{}{}
+			}
+		}
+	}
 	for _, a := range attr {
-		if _, ok := n.Attrib(a.Key); !ok {
+		if _, ok := p.mergeSeen[a.Key]; !ok {
+			p.mergeSeen[a.Key] = struct{}{}
 			n.Attr = append(n.Attr, a)
 		}
 	}
@@ -2354,11 +2454,37 @@ func (p *treeBuilder) childrenParsed(n *Node) {
 		if _, multi := sel.Attrib("multiple"); multi {
 			return
 		}
-		if selectedOption(sel) == n {
+		// Whether n is the select's selected option is tracked
+		// incrementally (see selectedOption for the rule): options
+		// close in tree order.
+		st := p.selState[sel]
+		if st == nil {
+			if p.selState == nil {
+				p.selState = map[*Node]*selectState{}
+			}
+			st = &selectState{}
+			p.selState[sel] = st
+		}
+		_, selected := n.Attrib("selected")
+		_, disabled := n.Attrib("disabled")
+		chosen := false
+		switch {
+		case selected:
+			chosen, st.hasSelected = true, true
+		case !st.hasSelected && !disabled && !st.hasFirst:
+			chosen = true
+		}
+		if !disabled {
+			st.hasFirst = true
+		}
+		if chosen && p.selectedContent {
 			updateSelectedContent(sel, n)
 		}
 	}
 }
+
+// selectState is what the parser knows of a select's options so far.
+type selectState struct{ hasSelected, hasFirst bool }
 
 // nearestSelect is "get the nearest ancestor select": the parent, or an
 // optgroup parent's parent.
@@ -2375,28 +2501,6 @@ func nearestSelect(n *Node) *Node {
 		}
 	}
 	return nil
-}
-
-// selectedOption approximates the select's selectedness rules while
-// parsing: the last option with a selected attribute, else the first
-// option that is not disabled.
-func selectedOption(sel *Node) *Node {
-	var first, chosen *Node
-	sel.Descendants(func(c *Node) bool {
-		if c.IsHTML("option") && nearestSelect(c) == sel {
-			if _, ok := c.Attrib("selected"); ok {
-				chosen = c
-			}
-			if _, dis := c.Attrib("disabled"); first == nil && !dis {
-				first = c
-			}
-		}
-		return !c.IsHTML("select")
-	})
-	if chosen != nil {
-		return chosen
-	}
-	return first
 }
 
 func updateSelectedContent(sel, opt *Node) {

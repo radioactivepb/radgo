@@ -95,7 +95,7 @@ func TestTreeConstruction(t *testing.T) {
 	pass, fail := 0, 0
 	for _, tc := range tests {
 		for _, scripting := range []bool{true, false} {
-			if tc.script == 1 && !scripting || tc.script == -1 && scripting || tc.script == 0 && !scripting {
+			if tc.script == 1 && !scripting || tc.script == -1 && scripting {
 				continue
 			}
 			got := runTreeTest(tc, scripting)

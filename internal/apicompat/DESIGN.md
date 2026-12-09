@@ -1,0 +1,37 @@
+# internal/apicompat: design notes
+
+The package doc (doc.go, `go doc ./internal/apicompat`) is the manual:
+usage, flags, exit codes, allowlist format, experimental rule and known
+gaps. This file records the choices behind it (2026-12-09).
+
+- Stdlib only (go/parser, go/types, go/build; git and go via os/exec), per
+  the spec: no go/packages, no x/exp/apidiff. Packages are type-checked
+  from source with function bodies skipped; the standard library comes
+  from GOROOT/src through the same loader, so no export data is needed.
+- One loader per platform (CGO_ENABLED=0, ToolTags from `go list` for the
+  target), run in parallel; packages are cached by directory so the old
+  and new trees share the standard library and identical dependencies.
+- Types are compared through a canonical string (typeKey) because the two
+  trees have distinct *types.Package objects. Named types are compared by
+  import path and name; each exported named type of a checked package is
+  diffed once at its own entry, so a change is reported once.
+- Constraints are compared by type set (methods, terms, comparable via
+  (*types.Interface).IsComparable). Generic struct comparability assumes
+  comparable type arguments (comparableT).
+- Allowlist: the format of api-breaks.txt on main
+  (`PKG: IDENT: CHANGE — VERSION — REASON`). Matching is by package and
+  identifier, not kind, so the prose CHANGE needs no fixed vocabulary for
+  matching. API lines versus behaviour-only lines are told apart by the
+  CHANGE wording (apiChangeRE in allow.go) because the real file has no
+  marker. Misclassification is not safe both ways: a behaviour-worded
+  line that describes an API change fails closed (it allows nothing and
+  the report names it), but an API-worded line that describes behaviour
+  allows any break of its identifiers. Matching also ignores the break
+  kind, so a "takes ..." line allows a removal. Both are listed under
+  Known gaps in doc.go; matching the kind to the wording is deferred
+  until after v0.5.0 (Library Manager review, 2026-12-09).
+- Experimental status comes from the old tree only (the released promise).
+- Tests: testdata/breaks has a module pair with one package per break kind
+  and compatible addition plus an allowlist; testdata/dep checks a
+  constraint from a required module (the radui-go case); TestRun builds a
+  git repository from the fixture and checks exit codes. No network.

@@ -1,0 +1,170 @@
+// Command apicompat reports the exported API changes of a Go module between
+// two git revisions and fails when one would break code that compiles
+// against the older revision.
+//
+// It exists for the versioning policy of radlib-go and radui-go (API.md,
+// "Compatibility and deprecation"): before a release, every incompatible
+// change since the last tag must either be undone or be listed, with its
+// reason, in the module's api-breaks.txt. It uses only the standard
+// library (go/parser, go/types, go/build, and git and go through os/exec).
+//
+// # When to use it
+//
+// Run it before tagging a release, and on a branch that touches exported
+// API, to see what changed since the last tag. Do not use it as proof that
+// a release is compatible: it sees declarations, not behaviour (a changed
+// zero value or error is invisible to it), and it has the gaps listed
+// below. It is not a general-purpose tool for other people's modules; it
+// is tuned to how radlib-go and radui-go are laid out.
+//
+// # Usage
+//
+// From the radlib-go repository root:
+//
+//	go run ./internal/apicompat                 # latest v* tag vs working tree
+//	go run ./internal/apicompat -old v0.4.0 -new origin/main
+//	go run ./internal/apicompat -dir ../radui-go
+//	go run ./internal/apicompat -dir ../radui-go -old v0.3.0 -new origin/main
+//
+// The old tree is extracted with git archive into a temporary directory;
+// the new tree is the working tree of -dir unless -new names a ref. For
+// radui-go, the radlib-go version each tree's go.mod requires is taken, in
+// order, from a replace directive, the module cache (GOMODCACHE), the git
+// repository containing the current directory or a -modsrc repository (the
+// tag, or a pseudo-version's commit, is extracted with git archive), and
+// last from go mod download, which needs the network. So running it from
+// a radlib-go clone that has the required commits works offline.
+//
+// Every package is type-checked once per platform with CGO_ENABLED=0 for
+// linux/amd64, linux/386, darwin/arm64 and windows/amd64, and a change
+// found on only some of them is reported with "[only ...]". Packages under
+// internal/, testdata/, vendor/, directories starting with "." or "_",
+// nested modules and commands (package main) are not part of the API.
+//
+// # Flags
+//
+//	-dir dir        module root to check (default "."; -C is the same)
+//	-old ref        old git ref (default: the latest v* tag reachable from HEAD)
+//	-new ref        new git ref (default: the working tree)
+//	-platforms l    comma-separated GOOS/GOARCH list (default as above)
+//	-allow file     allowlist (default <dir>/api-breaks.txt; a missing default
+//	                file is an empty allowlist, a missing -allow file an error)
+//	-only-breaks    leave compatible additions out of the report
+//	-json           write the report as JSON
+//	-v              log where trees and required modules come from
+//	-modsrc m=dir   take required module m from the git repository (or plain
+//	                directory) dir; repeatable
+//
+// # Exit codes
+//
+//	0  no failing break (allowed, experimental and compatible changes only)
+//	1  at least one failing break
+//	2  usage error, or a git, module resolution, parse or type-check error
+//
+// # What is a break
+//
+// Failing kinds: a removed package (package-removed); a removed or
+// unexported identifier, method, interface method or field (removed); a
+// func that became a var, a struct that became an interface and the like
+// (kind); a changed func, method or interface method signature
+// (signature); a method that left the value method set (receiver); a
+// changed var type (type) or field type (field-type); a method added to an
+// interface that types outside the package can implement (method-added); a
+// changed underlying type (underlying) or alias target (alias); a struct
+// that is no longer comparable (comparable); a constant's changed type
+// (const-type) or value (const-value); a changed number of type parameters
+// (type-params); a constraint that is tightened, or changed so that neither
+// side contains the other (constraint).
+//
+// Compatible changes are listed for information: added packages,
+// identifiers, methods and fields (package-added, added), a method added
+// to an interface that has an unexported method, so only its own package
+// implements it (sealed-method-added), and a loosened constraint
+// (constraint-loosened).
+//
+// Constraints are compared by type set: methods, type terms (with ~) and
+// comparable. A named constraint used by a type parameter is compared by
+// its definition, except that a change to an exported constraint of a
+// checked package (Num) is reported once, at Num, not again at each
+// function using it. A generic struct is "comparable" when it is for
+// comparable type arguments, so Box[T comparable] becoming Box[T any] is
+// not a break.
+//
+// # Experimental packages
+//
+// A package whose doc comment has a line starting with "Experimental:"
+// (API.md, "Stability and experimental packages": the "# Status" section)
+// in the OLD tree is experimental: its breaks are reported as
+// "experimental (not failing)" and do not fail the check. The old tree
+// decides because it is the release users built against: marking a stable
+// package experimental does not excuse its breaks in the same release.
+//
+// # Allowlist
+//
+// api-breaks.txt at the module root lists deliberate breaks, one per line,
+// in the format its header comment defines:
+//
+//	PACKAGE: IDENTIFIER: CHANGE — VERSION — REASON
+//
+// PACKAGE is the import path below the module root ("." for the root
+// package). IDENTIFIER is the exported name, Type.Method or Type.Field for
+// a member, "-" for a removed package; several may be joined with " and "
+// or ", ". The separators are ": " twice, then " — " (em dash with spaces);
+// VERSION looks like v0.5.0. Blank lines and lines starting with "#" are
+// ignored; a malformed line is an error (exit 2).
+//
+// A line is an API line or a behaviour-only line, told apart by its CHANGE
+// text, worded the way api-breaks.txt words API breaks. It is an API line
+// when CHANGE contains the word "removed", "unexported" or "renamed";
+// starts with "returns " or "takes "; starts with "became ", "is now a" or
+// "is now an"; or starts with at most one word and then parameter(s),
+// result(s), field, type, underlying type, value, constraint, signature,
+// receiver or type parameter(s) followed by is, are, changed, tightened or
+// became ("exe parameter is *Step instead of *Exe"). Anything else ("zero
+// means already expired ...", "a malformed value makes Run fail ...") is
+// behaviour-only.
+//
+// An API line allows every break of its package and identifiers, of any
+// kind, on every platform (CHANGE is not checked against the break); an
+// API line that allows nothing is printed as a warning (it
+// does not change the exit code). A behaviour-only line records a change
+// the checker cannot see: it never allows a break and is never warned
+// about, only counted. If a break is failing and only a behaviour-only
+// line names its identifier, the report points at that line, since it is
+// probably an API line worded as behaviour.
+//
+// # Known gaps
+//
+//   - A named type is compared by name where it is used; its own entry is
+//     compared only when it is an exported type of a checked package. A
+//     change inside an unexported type that appears in the exported API
+//     (a field of an unexported struct type, say) is not reported, except
+//     through promoted fields and methods, which are listed.
+//   - Types of other modules are not diffed: a radlib-go change seen
+//     through radui-go is a radlib-go break, reported when radlib-go is
+//     checked (aliases and signatures in radui-go that name the type
+//     still compare equal by name).
+//   - Not reported: adding a field (breaks unkeyed composite literals),
+//     adding a method or field that makes an embedding selector ambiguous,
+//     and struct tag changes.
+//   - Adding type parameters to a function is always a type-params break,
+//     even where every call still compiles by inference.
+//   - Constraints with several restricting embedded elements, or unions
+//     with interface terms, are not analysed: any change to them is
+//     reported as "constraint changed" (a break).
+//   - Files are selected by GOOS, GOARCH and the tool's build tags only:
+//     custom build tags and cgo files (CGO_ENABLED=0) are not considered.
+//     Package directories reached through a symlink in the git archive are
+//     skipped.
+//   - API lines and behaviour-only lines are told apart by wording only,
+//     so a line can be misclassified either way. A behaviour-worded line
+//     that really describes an API change fails closed: it allows nothing,
+//     the break fails and the report points at the line. An API-worded
+//     line that really describes behaviour fails open: it allows any
+//     break of the identifiers it names.
+//   - Matching ignores the kind of break: an API line allows every break
+//     of its package and identifiers, whatever its CHANGE says (a "takes
+//     ..." line also allows the identifier's removal).
+//
+// DESIGN.md next to this file records why it is built this way.
+package main

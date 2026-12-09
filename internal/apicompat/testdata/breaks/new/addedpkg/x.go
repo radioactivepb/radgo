@@ -1,0 +1,3 @@
+package addedpkg
+
+func F() {}

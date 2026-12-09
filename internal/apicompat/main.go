@@ -1,0 +1,406 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+)
+
+// Exit codes.
+const (
+	exitOK    = 0 // no failing break
+	exitBreak = 1 // at least one failing break
+	exitUsage = 2 // usage, git, load or type-checking error
+)
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// modSrcFlag collects repeated -modsrc path=dir flags.
+type modSrcFlag map[string]string
+
+func (m modSrcFlag) String() string { return "" }
+
+func (m modSrcFlag) Set(s string) error {
+	p, d, ok := strings.Cut(s, "=")
+	if !ok || p == "" || d == "" {
+		return errors.New("want module/path=dir")
+	}
+	abs, err := filepath.Abs(d)
+	if err != nil {
+		return err
+	}
+	m[p] = abs
+	return nil
+}
+
+// run is the command: it parses args, materialises the trees, checks them
+// and writes the report to stdout. It returns the exit code.
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("apicompat", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var (
+		dir        string
+		oldRef     = fs.String("old", "", "old git `ref` (default: latest v* tag reachable from HEAD)")
+		newRef     = fs.String("new", "", "new git `ref` (default: the working tree)")
+		platsFlag  = fs.String("platforms", "", "comma-separated GOOS/GOARCH `list` (default linux/amd64,linux/386,darwin/arm64,windows/amd64)")
+		allowPath  = fs.String("allow", "", "allowlist `file` (default <dir>/api-breaks.txt, optional)")
+		onlyBreaks = fs.Bool("only-breaks", false, "do not list compatible additions")
+		jsonOut    = fs.Bool("json", false, "write the report as JSON")
+		verbose    = fs.Bool("v", false, "log where trees and dependencies come from to stderr")
+		modSrc     = modSrcFlag{}
+	)
+	fs.StringVar(&dir, "dir", ".", "module `directory` to check")
+	fs.StringVar(&dir, "C", ".", "same as -dir")
+	fs.Var(modSrc, "modsrc", "`module=dir`: take a required module from this git repository (repeatable)")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "usage: apicompat [-dir module] [-old ref] [-new ref] [flags]")
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		return exitUsage
+	}
+	if fs.NArg() != 0 {
+		fs.Usage()
+		return exitUsage
+	}
+	fail := func(err error) int {
+		fmt.Fprintln(stderr, "apicompat:", err)
+		return exitUsage
+	}
+	logf := func(format string, args ...any) {
+		if *verbose {
+			fmt.Fprintf(stderr, "apicompat: "+format+"\n", args...)
+		}
+	}
+
+	plats := defaultPlatforms
+	if *platsFlag != "" {
+		var err error
+		if plats, err = parsePlatforms(*platsFlag); err != nil {
+			return fail(err)
+		}
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return fail(err)
+	}
+	if !fileExists(filepath.Join(dir, "go.mod")) {
+		return fail(fmt.Errorf("%s has no go.mod (want a module root)", dir))
+	}
+	top, prefix, err := gitTop(dir)
+	if err != nil {
+		return fail(fmt.Errorf("%s is not in a git work tree: %v", dir, err))
+	}
+	if *oldRef == "" {
+		*oldRef, err = git(dir, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD")
+		if err != nil {
+			return fail(fmt.Errorf("no -old given and no v* tag reachable from HEAD: %v", err))
+		}
+	}
+
+	res := &resolver{modSrc: map[string]string{}, log: logf}
+	defer res.Close()
+	if out, err := exec.Command("go", "env", "GOMODCACHE").Output(); err == nil {
+		res.modCache = strings.TrimSpace(string(out))
+	}
+	// The module containing the current directory is a source for itself,
+	// so `go run ./internal/apicompat -dir ../radui-go` inside radlib-go
+	// resolves radui-go's radlib-go requirement offline.
+	if cwd, err := os.Getwd(); err == nil {
+		if root, ok := findModuleRoot(cwd); ok {
+			if gm, err := parseGoMod(root); err == nil {
+				res.modSrc[gm.Module] = root
+			}
+		}
+	}
+	for p, d := range modSrc {
+		res.modSrc[p] = d
+	}
+
+	oldDir, err := res.archive(top, prefix, *oldRef)
+	if err != nil {
+		return fail(err)
+	}
+	oldLabel := refLabel(top, *oldRef)
+	oldT, err := newTree(oldLabel, oldDir, res)
+	if err != nil {
+		return fail(fmt.Errorf("old tree %s: %v", oldLabel, err))
+	}
+	newDir, newLabel := dir, "working tree"
+	if *newRef != "" {
+		if newDir, err = res.archive(top, prefix, *newRef); err != nil {
+			return fail(err)
+		}
+		newLabel = refLabel(top, *newRef)
+	}
+	newT, err := newTree(newLabel, newDir, res)
+	if err != nil {
+		return fail(fmt.Errorf("new tree %s: %v", newLabel, err))
+	}
+	if oldT.Root.Path != newT.Root.Path {
+		logf("module path changed: %s -> %s; packages are compared by path", oldT.Root.Path, newT.Root.Path)
+	}
+
+	ap, mustExist := *allowPath, true
+	if ap == "" {
+		ap, mustExist = filepath.Join(dir, allowFile), false
+	}
+	allow, err := readAllowlist(ap, mustExist)
+	if err != nil {
+		return fail(err)
+	}
+
+	r, err := check(oldT, newT, plats, allow)
+	if err != nil {
+		return fail(err)
+	}
+	if allow != nil {
+		r.Allowlist = ap
+	}
+	if *onlyBreaks {
+		r.hideCompatible()
+	}
+	if *jsonOut {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(r); err != nil {
+			return fail(err)
+		}
+	} else {
+		r.writeText(stdout)
+	}
+	if r.Failing > 0 {
+		return exitBreak
+	}
+	return exitOK
+}
+
+// refLabel returns "ref (abbreviated commit)".
+func refLabel(top, ref string) string {
+	if h, err := git(top, "rev-parse", "--short=12", ref+"^{commit}"); err == nil {
+		return ref + " (" + h + ")"
+	}
+	return ref
+}
+
+// Report is the outcome of a check.
+type Report struct {
+	Module    string   `json:"module"`
+	Old       string   `json:"old"`
+	New       string   `json:"new"`
+	Platforms []string `json:"platforms"`
+	Allowlist string   `json:"allowlist,omitempty"`
+	Changes   []Change `json:"changes"`
+	// Unused lists API lines of the allowlist that matched no break.
+	Unused []UnusedAllow `json:"unusedAllow,omitempty"`
+	// Behaviour counts the behaviour-only allowlist lines, which the
+	// checker records but cannot verify.
+	Behaviour int `json:"behaviourLines"`
+
+	Failing      int `json:"failing"`
+	Allowed      int `json:"allowed"`
+	Experimental int `json:"experimental"`
+	Compatible   int `json:"compatible"`
+}
+
+// UnusedAllow is an API line of the allowlist that matched no break.
+type UnusedAllow struct {
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+// check loads both trees on every platform (platforms in parallel), diffs
+// them, and classifies each change against the allowlist and the
+// experimental markers.
+func check(oldT, newT *tree, plats []platform, allow []*allowEntry) (*Report, error) {
+	for _, e := range allow {
+		e.used = false
+	}
+	type platResult struct {
+		changes []Change
+		exp     map[string]bool
+		err     error
+	}
+	results := make([]platResult, len(plats))
+	var wg sync.WaitGroup
+	for i, p := range plats {
+		wg.Add(1)
+		go func(i int, p platform) {
+			defer wg.Done()
+			w := newWorld(p)
+			r := &results[i]
+			oldAPI, err := loadAPI(w, oldT)
+			if err != nil {
+				r.err = fmt.Errorf("old tree %s: %w", oldT.Label, err)
+				return
+			}
+			newAPI, err := loadAPI(w, newT)
+			if err != nil {
+				r.err = fmt.Errorf("new tree %s: %w", newT.Label, err)
+				return
+			}
+			// The old tree's marker counts: it is the released promise.
+			// A package made experimental only now still fails on its
+			// breaks; one that left experimental status does not.
+			r.exp = map[string]bool{}
+			for path, a := range oldAPI {
+				if a.Experimental {
+					r.exp[path] = true
+				}
+			}
+			r.changes = diffAPIs(p.String(), oldAPI, newAPI)
+		}(i, p)
+	}
+	wg.Wait()
+
+	rep := &Report{Module: newT.Root.Path, Old: oldT.Label, New: newT.Label}
+	var perPlat [][]Change
+	experimental := map[string]bool{}
+	for i, r := range results {
+		if r.err != nil {
+			return nil, r.err
+		}
+		rep.Platforms = append(rep.Platforms, plats[i].String())
+		perPlat = append(perPlat, r.changes)
+		for p := range r.exp {
+			experimental[p] = true
+		}
+	}
+	rep.Changes = mergeChanges(perPlat, rep.Platforms)
+	for i := range rep.Changes {
+		c := &rep.Changes[i]
+		var e, hint *allowEntry
+		if !c.Compatible {
+			e, hint = matchAllow(allow, newT.Root.Path, c)
+		}
+		if hint != nil {
+			c.BehaviourLine = hint.Line
+		}
+		switch {
+		case c.Compatible:
+			c.Status = StatusCompatible
+		case e != nil:
+			c.Status, c.Reason, c.Release, c.AllowLine = StatusAllowed, e.Reason, e.Version, e.Line
+		case experimental[c.Package]:
+			c.Status = StatusExperimental
+		default:
+			c.Status = StatusBreak
+		}
+	}
+	sortChanges(rep.Changes)
+	for _, e := range allow {
+		switch {
+		case !e.API:
+			rep.Behaviour++
+		case !e.used:
+			rep.Unused = append(rep.Unused, UnusedAllow{e.Line, e.Text})
+		}
+	}
+	rep.count()
+	return rep, nil
+}
+
+var statusOrder = map[string]int{StatusBreak: 0, StatusAllowed: 1, StatusExperimental: 2, StatusCompatible: 3}
+
+// sortChanges orders changes by package, status (failing first),
+// identifier, kind and message: the output is deterministic.
+func sortChanges(cs []Change) {
+	sort.SliceStable(cs, func(i, j int) bool {
+		a, b := cs[i], cs[j]
+		if a.Package != b.Package {
+			return a.Package < b.Package
+		}
+		if statusOrder[a.Status] != statusOrder[b.Status] {
+			return statusOrder[a.Status] < statusOrder[b.Status]
+		}
+		if a.Ident != b.Ident {
+			return a.Ident < b.Ident
+		}
+		if a.Kind != b.Kind {
+			return a.Kind < b.Kind
+		}
+		if a.Message != b.Message {
+			return a.Message < b.Message
+		}
+		return strings.Join(a.Platforms, ",") < strings.Join(b.Platforms, ",")
+	})
+}
+
+func (r *Report) count() {
+	r.Failing, r.Allowed, r.Experimental, r.Compatible = 0, 0, 0, 0
+	for _, c := range r.Changes {
+		switch c.Status {
+		case StatusBreak:
+			r.Failing++
+		case StatusAllowed:
+			r.Allowed++
+		case StatusExperimental:
+			r.Experimental++
+		case StatusCompatible:
+			r.Compatible++
+		}
+	}
+}
+
+func (r *Report) hideCompatible() {
+	kept := r.Changes[:0]
+	for _, c := range r.Changes {
+		if c.Status != StatusCompatible {
+			kept = append(kept, c)
+		}
+	}
+	r.Changes = kept
+}
+
+// writeText writes the human-readable report, grouped by package.
+func (r *Report) writeText(w io.Writer) {
+	fmt.Fprintf(w, "module:    %s\nold:       %s\nnew:       %s\nplatforms: %s\n",
+		r.Module, r.Old, r.New, strings.Join(r.Platforms, " "))
+	if r.Allowlist != "" {
+		fmt.Fprintf(w, "allowlist: %s\n", r.Allowlist)
+	}
+	all := strings.Join(r.Platforms, ",")
+	label := map[string]string{
+		StatusBreak: "BREAK", StatusAllowed: "allowed", StatusExperimental: "experimental (not failing)", StatusCompatible: "compatible",
+	}
+	pkg := ""
+	for _, c := range r.Changes {
+		if c.Package != pkg {
+			pkg = c.Package
+			fmt.Fprintf(w, "\n%s\n", pkg)
+		}
+		fmt.Fprintf(w, "  %-26s %s %s: %s", label[c.Status], c.Ident, c.Kind, c.Message)
+		if strings.Join(c.Platforms, ",") != all {
+			fmt.Fprintf(w, " [only %s]", strings.Join(c.Platforms, " "))
+		}
+		if c.Status == StatusAllowed {
+			fmt.Fprintf(w, " (allowed for %s by line %d: %s)", c.Release, c.AllowLine, c.Reason)
+		}
+		if c.BehaviourLine > 0 {
+			fmt.Fprintf(w, " (allowlist line %d names it but reads as behaviour-only; word its CHANGE as an API change to allow this)", c.BehaviourLine)
+		}
+		fmt.Fprintln(w)
+	}
+	if len(r.Unused) > 0 {
+		fmt.Fprintln(w)
+		for _, u := range r.Unused {
+			fmt.Fprintf(w, "warning: allowlist line %d is an API line but matches no break: %s\n", u.Line, u.Text)
+		}
+	}
+	fmt.Fprintf(w, "\nsummary: %d failing, %d allowed, %d experimental (not failing), %d compatible",
+		r.Failing, r.Allowed, r.Experimental, r.Compatible)
+	if r.Allowlist != "" {
+		fmt.Fprintf(w, "; allowlist: %d behaviour-only lines (not checked), %d unused API lines", r.Behaviour, len(r.Unused))
+	}
+	fmt.Fprintln(w)
+}

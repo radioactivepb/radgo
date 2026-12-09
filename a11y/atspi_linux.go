@@ -51,6 +51,8 @@ type Adapter struct {
 	mu      sync.RWMutex
 	windows map[uint32]*window
 	order   []uint32
+
+	closeOnce sync.Once
 }
 
 type window struct {
@@ -218,14 +220,19 @@ func (a *Adapter) sessionMessage(m *dbus.Message) {
 	}
 }
 
-// Close unregisters the application.
+// Close unregisters the application and closes its bus connections.
+// Only the first call does anything; later and concurrent calls return
+// once it is done. Do not call it from OnRequest or OnActive, which run
+// on the bus goroutine that Close waits for.
 func (a *Adapter) Close() {
-	if a.bus != nil {
-		a.bus.c.CallValues("org.a11y.atspi.Registry", rootPath, "org.a11y.atspi.Socket", "Unembed", "(so)", true,
-			[]any{a.bus.c.Name, rootPath})
-		a.bus.close()
-	}
-	a.session.close()
+	a.closeOnce.Do(func() {
+		if a.bus != nil {
+			a.bus.c.CallValues("org.a11y.atspi.Registry", rootPath, "org.a11y.atspi.Socket", "Unembed", "(so)", true,
+				[]any{a.bus.c.Name, rootPath})
+			a.bus.close()
+		}
+		a.session.close()
+	})
 }
 
 // Update replaces window win's tree. The adapter keeps t, so the caller

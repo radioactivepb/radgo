@@ -61,8 +61,7 @@ Updated 2026-12-08 9:15 PM CST. Tagged: radlib-go v0.3.5 (bab7214, Unicode 18), 
 | Print2CAD | reviewer | PR #9 re-review (hole count fixes) |
 | Library Manager | builders | js-ast doc fixes (review: merge after fixes); web/fetch+origin sketch revision (review: approve with changes, 16 items); fonts fix round |
 | Library Manager | auditors | web/html+css (then web/dom, web/layout sketches); doc/pdf; markdown/gfx/colorspace; sys/ffi/objc/assoc/dirs/memfd; GPU renderer + display list + libvulkan de-risk sketch |
-| Library Manager | Josh | DWG calibration check; Windows run of the v0.3.2 app/update test exe; Print2CAD 0.2.3-test2; Mac run of radui ⌘W; Windows serial checklist for rv/mentorsoft-sys (step 6 error text) |
-| JS engine | Josh | first-release scope (recommend ES2026 incl. `using`, stage 3 out; Temporal/intl402 in or out?); whether niton DOM types carry a JS wrapper slot |
+| Library Manager | Josh | DWG calibration check; Windows run of the v0.3.2 app/update test exe; Print2CAD 0.2.3-test3 (published 8:00 AM); Mac run of radui ⌘W; Windows serial checklist for rv/mentorsoft-sys (step 6 error text) |
 
 **app/update on Windows (PM decision, 2026-12-08 3:40 PM CST).** Unverified:
 no app adopts app/update on Windows until Josh's run of its test binary
@@ -1821,6 +1820,11 @@ The browser is niton. Lead PM relayed Josh's direction on 2026-12-08: "We plan o
 2. **Scope:** "Start simpler." Stage 1 only: HTML5 parser, DOM, CSS syntax, selectors and cascade, block and inline layout, text, forms, images. Flex, grid and video wait for Josh.
 3. **Platforms:** "Cross platform, focus on MacOS/linux first, windows as a second class citizen." macOS and Linux first-class and tested on every change; Windows must build and work, polish later.
 4. **Rendering:** "GPU rendering all the way baby." GPU is the product renderer: Metal on macOS, Vulkan on Linux (or one abstraction if the sketch argues for it); Windows later. The display list is the interface. A CPU path exists only as a headless test oracle. The GPU API sketch goes to an independent reviewer before code.
+
+### Lead PM decisions for Josh (2026-12-08 9:10 PM CST)
+
+5. **JS first-release scope:** ES2026, including explicit resource management (`using`). Stage 3 features (decorators, import defer, source phase imports) are out. Temporal and Intl (intl402) are out of the first release too, following "start simpler". Keep a clean hook so intl402 can later sit on radlib's unicode/intl packages.
+6. **DOM wrapper slot:** yes. The DOM node types in radlib `web/dom` carry a JS wrapper slot (one wrapper per node, expandos kept, no realm-side map), as the js-ast strict review recommends.
 
 ### Where things live (lead PM decision, 2026-12-08 6:10 PM CST)
 

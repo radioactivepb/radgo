@@ -90,7 +90,7 @@ What this means:
 
 > "We also would like to 1.0 and version match libraries and ui today but I understand that probably won't happen. At the very least we should shoot for version matching the libraries before we 1.0 print2cad and before our next release of mentorsoft"
 
-- **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. RadTrace 1.0 and MentorSoft's next release pin v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
+- **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
 - **Stretch:** a matched v1.0.0, likely within days. The API review lists what blocks 1.0.
 
 ### Versioning policy (lead PM, 2026-12-09)
@@ -101,7 +101,7 @@ What this means:
 - **First aligned release:** v0.5.0 for both repos, with radui skipping v0.4.0. This is pending Josh's word. 1.0 comes later, for both together.
 - **Release checklist additions:**
   - diff main against the last tag and confirm every commit in the range was reviewed;
-  - run the API compatibility check (internal/apicompat in radlib-go; its branch tk/apicompat is no longer on the remote) against the last tag, which fails on any break not listed;
+  - run the API compatibility check (internal/apicompat in radlib-go, from tk/apicompat ce78704) against the last tag, which fails on any break not listed;
   - a minor or major tag in one repo without the matching tag in the other fails the check.
 
 ### API stability review
@@ -125,7 +125,7 @@ Josh wants the structure of everything in use settled now, so that later fixes a
 **Who does what:**
 - radlib inventory: au/api-review (`api-review/radlib.md`), written by the Browser Engine worker, now redirected.
 - radui inventory: written once the radui fix list is merged. It includes the widget commits pushed straight to main (95fe441, 7dc7c3e, 0233465, 04f8123 and 7865c19), and the planned breaks a11y.Open(*Options), Run options/Step and the Primary+ token.
-- Compatibility checker: internal/apicompat in radlib-go (its branch tk/apicompat is no longer on the remote), stdlib go/types only.
+- Compatibility checker: internal/apicompat in radlib-go (from tk/apicompat ce78704), stdlib go/types only.
 
 The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
 

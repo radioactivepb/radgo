@@ -3,3 +3,5 @@
 package markdown
 
 const raceEnabled = false
+
+const raceTimeScale = 1

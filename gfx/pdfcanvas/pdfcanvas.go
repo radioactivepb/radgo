@@ -32,19 +32,11 @@
 // nothing, and if the first font is not drawn as PDF text (a colour
 // font, say) the cluster's text is missing.
 // Glyphs not drawn as PDF text (colour emoji, fonts that forbid
-// embedding, rotated or non-solid text) carry no text at all. The
-// ToUnicode map holds one text per glyph code for the whole document,
-// and the first text given wins: a glyph that first appears as a
-// cluster's non-first glyph (text "") keeps no text everywhere.
-//
-// Known bug: right-to-left text with marks, such as Hebrew or Arabic
-// with vowel points, can come out with repeated and missing letters.
-// In such a cluster the mark glyph comes first in glyph order, so it
-// takes the whole cluster's text; because the ToUnicode map keeps the
-// first text per glyph code, later uses of that mark and its base
-// letter elsewhere get the wrong text or none. For example "בר ואז
-// בָּרָא" extracts as "ואז ָר ָרא". The fix (text on the logical base
-// glyph, or per-use text in radlib doc/pdf) is planned after v0.5.0.
+// embedding, rotated or non-solid text) carry no text at all.
+// Each use of a glyph keeps its own text (doc/pdf gives a glyph drawn
+// with different texts a code for each), so a letter or mark that is
+// part of a cluster in one place and alone in another copies correctly
+// in both, right-to-left text with marks included.
 package pdfcanvas
 
 import (

@@ -52,6 +52,7 @@ One dated line per decision: who decided and why. Add a line when a decision is 
 - 2026-12-09 2:46 PM CT, Josh via main chat: branches that add a new package are merged labelled EXPERIMENTAL and WORK IN PROGRESS, in the package doc comment, the README status and PLAN.md, so everyone knows the API is not for use yet and needs work. feat/dwg is held until its clean-room provenance is confirmed.
 - 2026-12-09 2:47 PM CT, Josh via main chat: the 2:28 PM hand-off to the other team is withdrawn. This team clears all branches, including feat/scan, release/v0.4, rv/mentorsoft-sys, remove/v0.4.0-legacy, the repo-survey fold-ins and the F5 image pixel limits. The other team may also work on them; overlap is fine.
 - 2026-12-09 2:54 PM CT, Josh via main chat: feat/dwg provenance is clean-room (the security auditor report is release/dwg-provenance.md; Josh confirmed he supplied the ODA spec PDF). feat/dwg joins the merge queue as EXPERIMENTAL and WORK IN PROGRESS. The lineweight index table (lwIndex) is unverified until it is calibrated against AutoCAD.
+- 2026-12-09 2:57 PM CT, Josh via main chat: SHORTHAND.md is the single shorthand reference for this team and the next. Rel is renamed RE (release engineer) and Sec is renamed SA (security auditor), to remove case-only clashes with rel and sec.
 
 ## radlib-go specific
 

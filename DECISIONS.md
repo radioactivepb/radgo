@@ -30,6 +30,9 @@ One dated line per decision: who decided and why. Add a line when a decision is 
 - 2026-12-09, Josh via the lead PM: Print2CAD is renamed RadTrace everywhere. Update references as files are touched.
 - 2026-12-09, Library Manager, after the 10:10 AM lead PM message: "apps out of scope" (line above) is read as "the library team does not plan or ship the apps". Library bugs the apps find are still library work; RadTrace's O/0 glyph bug goes into v0.5.0 if it traces to radlib. Confirmed by the lead PM at ~10:14 AM CT ("Your reading is right"); Josh's "Let's go!" is the go for library work.
 - 2026-12-09, Library Manager: nobody prints the Gitea token or a remote URL (`git remote -v`, `git remote get-url`, `git config remote.*`). Clones use a plain https remote and a credential helper that reads $RADON_GIT_TOKEN when used. Why: a worker thread printed a credential-bearing URL at ~5:40 AM CT; Josh rotated the token. (radlib PLAN.md "Checks before pushing".)
+- 2026-12-09 11:22 AM CT, Josh via main chat: radlib-go and radui-go are version matched at v0.5.0; work toward it, but no v0.5.0 release until Josh says. (Source: Josh via main chat, 11:22 AM CT.)
+- 2026-12-09, lead: closed fix/a11y-darwin-class unmerged; darwin.DefineClass already returns the registered class since e8280f4, so the branch changed no behaviour. (66a8c54)
+- 2026-12-09 11:24 AM CT, Josh via main chat: two teams work toward v0.5.0 in these repos. This team never reviews, merges, rebases, deletes or pushes to the other team's branches (rel/v050, sec/v050-audit, jr/*, and any we did not create), and skips tasks they already hold. Each team records its work in DECISIONS.md; this team's task state is in the project's TASKS.md. (Source: Josh via main chat, 11:24 AM CT.)
 
 ## radui-go specific
 

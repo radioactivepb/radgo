@@ -28,7 +28,7 @@ The reviewer is never weaker than the author. Decisions are logged in [DECISIONS
 **Ready briefs, radui-go** (role, model; the lead may change a model per task).
 - Tier 1: familiarize. Each worker reads the files above first.
 - Tier 2, bugs, one `fix/` branch each, one commit per fix:
-  - Merged after review: `fix/a11y-properties-set` (3143ba7), `fix/a11y-index-in-parent` (264c4a7), `fix/a11y-close-once` (0337646), `fix/pdfcanvas-actualtext` (c1d7bf6), `fix/objc-copies`, `fix/genalias-sort`. Closed with no change: `fix/a11y-darwin-class` (`darwin.DefineClass` has been idempotent since e8280f4). `fix/v0.2.3-review` is gone.
+  - Merged after review: `fix/a11y-properties-set` (3143ba7), `fix/a11y-index-in-parent` (264c4a7), `fix/a11y-close-once` (0337646), `fix/pdfcanvas-actualtext` (c1d7bf6), `fix/objc-copies`, `fix/genalias-sort`. `fix/a11y-darwin-class` belongs to the other team and stays open. `fix/v0.2.3-review` is gone.
   - Real-Mac checks of the stuck-menu, submenu and Cmd+W fixes, and VoiceOver: Josh's Mac, QA, Opus, when he brings it back.
 - Tier 3, minor:
   - `RADUI_A11Y` parsing parity, package doc sample, document the macOS Expand/Collapse gap: junior, Sonnet.
@@ -137,7 +137,7 @@ The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
 1. Properties.Set guard: merged (3143ba7)
 2. indexInParent nil guard: merged (264c4a7)
 3. idempotent Linux Close: merged (0337646)
-4. darwin class lookup: closed, `fix/a11y-darwin-class` needs no change (no behaviour change; `darwin.DefineClass` has been idempotent since e8280f4)
+4. darwin class lookup: `fix/a11y-darwin-class` is the other team's branch, left open (reviewer note: it appears to change no behaviour, see DECISIONS.md)
 5. pdfcanvas ActualText sub.End: merged (c1d7bf6); the RTL mark bug is a known issue in the package doc (acf1887)
 6. RADUI_A11Y parity
 7. deterministic genalias

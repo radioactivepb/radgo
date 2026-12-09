@@ -506,3 +506,74 @@ func TestContentEncodingMore(t *testing.T) {
 		}
 	}
 }
+
+// TestContentEncodingNestedZlib: two zlib compressions in one scope are
+// refused (they multiply the inflation ratio), for frames and for
+// CodecPrivate; one per scope is fine.
+func TestContentEncodingNestedZlib(t *testing.T) {
+	for name, scopes := range map[string][2]uint64{"frame": {1, 1}, "private": {2, 2}, "both": {3, 3}} {
+		enc := encodings(compression(1, scopes[0], 0, nil), compression(0, scopes[1], 0, nil))
+		b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", private: deflate(t, deflate(t, []byte("p"))), encodings: enc}},
+			[]testBlock{{1, 0, deflate(t, deflate(t, make([]byte, 1<<16)))}})
+		r := openMKV(t, b)
+		if err := r.TrackErr(1); !errors.Is(err, media.ErrUnsupported) || r.Tracks()[0].CodecPrivate != nil {
+			t.Errorf("%s: TrackErr %v CodecPrivate %q", name, err, r.Tracks()[0].CodecPrivate)
+		}
+		if frames, errs := readTrack(t, r, 1); len(frames) != 0 || len(errs) != 1 || !errors.Is(errs[0], media.ErrUnsupported) {
+			t.Errorf("%s: %d frames, errs %v", name, len(frames), errs)
+		}
+	}
+	// One zlib for frames and another for CodecPrivate is allowed.
+	enc := encodings(compression(1, 1, 0, nil), compression(0, 2, 0, nil))
+	b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", private: deflate(t, []byte("p")), encodings: enc}},
+		[]testBlock{{1, 0, deflate(t, []byte("f"))}})
+	r := openMKV(t, b)
+	frames, errs := readTrack(t, r, 1)
+	if r.TrackErr(1) != nil || string(r.Tracks()[0].CodecPrivate) != "p" || len(errs) != 0 || len(frames) != 1 || string(frames[0]) != "f" {
+		t.Errorf("split scopes: %v %q %q %v", r.TrackErr(1), r.Tracks()[0].CodecPrivate, frames, errs)
+	}
+}
+
+// TestContentEncodingPrivateBudget: decoded CodecPrivate of all tracks
+// shares one budget; the track that goes over gets ErrTooLarge and a nil
+// CodecPrivate, and earlier tracks keep theirs.
+func TestContentEncodingPrivateBudget(t *testing.T) {
+	if maxPrivateTotal != 64<<20 || maxDecoded != 64<<20 {
+		t.Fatalf("defaults %d %d, want 64 MiB", maxPrivateTotal, maxDecoded)
+	}
+	defer func(v int64) { maxPrivateTotal = v }(maxPrivateTotal)
+	maxPrivateTotal = 100
+	cp := deflate(t, make([]byte, 40))
+	var tracks []testTrack
+	for i := uint64(1); i <= 3; i++ {
+		tracks = append(tracks, testTrack{num: i, codec: "S_TEXT/UTF8", private: cp, encodings: compression(0, 2, 0, nil)})
+	}
+	r := openMKV(t, buildMKV(tracks, nil))
+	for i, tr := range r.Tracks() {
+		err := r.TrackErr(tr.ID)
+		if i < 2 && (err != nil || len(tr.CodecPrivate) != 40) {
+			t.Errorf("track %d: %v, %d bytes", tr.ID, err, len(tr.CodecPrivate))
+		}
+		if i == 2 && (!errors.Is(err, ErrTooLarge) || tr.CodecPrivate != nil) {
+			t.Errorf("track %d: %v, %d bytes", tr.ID, err, len(tr.CodecPrivate))
+		}
+	}
+}
+
+// TestContentEncodingInterleaved: strip, zlib, strip. Undone highest
+// order first: the order-2 strip restores the zlib header, then the
+// stream is inflated, then the order-0 prefix is added.
+func TestContentEncodingInterleaved(t *testing.T) {
+	z := deflate(t, []byte("body"))
+	enc := encodings(compression(2, 1, 3, z[:2]), compression(1, 1, 0, nil), compression(0, 1, 3, []byte("C:")))
+	b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: enc}},
+		[]testBlock{{1, 0, z[2:]}, {1, 1, z[2:]}})
+	r := openMKV(t, b)
+	if n := len(r.tinfo[1].enc.frame); n != 3 {
+		t.Errorf("%d steps, want 3", n)
+	}
+	frames, errs := readTrack(t, r, 1)
+	if len(errs) != 0 || len(frames) != 2 || string(frames[0]) != "C:body" || string(frames[1]) != "C:body" {
+		t.Errorf("frames %q errs %v", frames, errs)
+	}
+}

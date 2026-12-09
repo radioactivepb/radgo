@@ -16,12 +16,17 @@ import (
 // Limits on what the reader loads into memory.
 const (
 	maxHeaderElement = 64 << 20  // Tracks, Info, Cues, CodecPrivate
-	maxBlock         = 256 << 20 // one block, and the frames decoded from it
+	maxBlock         = 256 << 20 // one block
 )
 
-// maxDecoded bounds the decoded (inflated) frames of one block; a
-// variable so tests can lower it.
-var maxDecoded int64 = maxBlock
+// maxDecoded bounds the decoded (inflated) frames of one block, and
+// maxPrivateTotal the decoded CodecPrivate of all tracks together;
+// variables so tests can lower them. 64 MiB each; once ReaderOptions
+// exist a caller may raise maxDecoded to at most 256 MiB.
+var (
+	maxDecoded      int64 = 64 << 20
+	maxPrivateTotal int64 = 64 << 20
+)
 
 // Reader demultiplexes a Matroska or WebM file.
 type Reader struct {
@@ -50,6 +55,9 @@ type Reader struct {
 	clusterTS  int64
 	queue      []media.Packet
 	eof        bool
+
+	inf      inflater // zlib reader reused across frames
+	cpBudget int64    // decoded CodecPrivate bytes still allowed
 }
 
 type trackInfo struct {
@@ -71,7 +79,7 @@ type cue struct {
 // NewReader parses the file header and track list of r. Seeking needs r
 // to be an io.ReadSeeker; without one, Reader still reads live streams.
 func NewReader(r io.Reader) (*Reader, error) {
-	rd := &Reader{er: NewElementReader(r), tinfo: map[uint64]*trackInfo{}, tsScale: 1000000, cuesPos: -1, segEnd: -1, firstClu: -1}
+	rd := &Reader{er: NewElementReader(r), tinfo: map[uint64]*trackInfo{}, tsScale: 1000000, cuesPos: -1, segEnd: -1, firstClu: -1, cpBudget: maxPrivateTotal}
 	er := rd.er
 	e, err := er.Next()
 	if err != nil {
@@ -298,10 +306,17 @@ func (rd *Reader) parseTracks(p []byte) error {
 		}
 		t.ID = int(num)
 		t.Codec = codecName(codecID)
-		if len(t.CodecPrivate) > 0 && ti.err == nil {
-			cp, err := decodeContent(t.CodecPrivate, ti.enc.private, maxHeaderElement)
+		if len(t.CodecPrivate) > 0 && ti.err == nil && len(ti.enc.private) > 0 {
+			// Decoded CodecPrivate is retained, so all tracks share one
+			// budget.
+			cp, err := decodeContent(&rd.inf, t.CodecPrivate, ti.enc.private, rd.cpBudget)
+			if err == nil && int64(len(cp)) > rd.cpBudget {
+				err = fmt.Errorf("decoded CodecPrivate of all tracks larger than %d bytes: %w", maxPrivateTotal, ErrTooLarge)
+			}
 			if err != nil {
 				ti.err = fmt.Errorf("CodecPrivate: %w", err)
+			} else {
+				rd.cpBudget -= int64(len(cp))
 			}
 			t.CodecPrivate = cp
 		}
@@ -615,7 +630,7 @@ func (rd *Reader) enterCluster(e Element) {
 // Frames of tracks with ContentEncodings are returned decoded: header
 // stripping (ContentCompAlgo 3) and zlib (ContentCompAlgo 0) are undone,
 // highest ContentEncodingOrder first, and a block's inflated frames are
-// limited to the reader's block size (256 MiB). For a block that cannot
+// limited to 64 MiB. For a block that cannot
 // be decoded ReadPacket returns a *TrackError instead of the block's
 // frames: every block of a track with an unsupported encoding (bzlib,
 // lzo1x, any encryption including WebM's, scope 4; see TrackErr), and
@@ -760,7 +775,7 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 	if len(ti.enc.frame) > 0 {
 		budget := maxDecoded
 		for i, f := range frames {
-			d, err := decodeContent(f, ti.enc.frame, budget)
+			d, err := decodeContent(&rd.inf, f, ti.enc.frame, budget)
 			if err != nil {
 				return &TrackError{Track: t.ID, Err: err}
 			}

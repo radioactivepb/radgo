@@ -13,9 +13,14 @@
 // supported: NewReader still succeeds and lists the track, so the other
 // tracks stay readable, but ReadPacket returns a *TrackError wrapping
 // media.ErrUnsupported in place of each of the track's blocks, and
-// Reader.TrackErr reports it up front. A track may list at most 8
-// ContentEncoding elements (more is ErrFormat), so the work per frame is
-// bounded. Encoded bytes are never returned as frames.
+// Reader.TrackErr reports it up front. Encoded bytes are never returned
+// as frames. Limits, so that a small file cannot take much memory or
+// time: a track may list at most 8 ContentEncoding elements (more is
+// ErrFormat) and at most one zlib compression per scope (more is
+// media.ErrUnsupported); the frames decoded from one block total at most
+// 64 MiB, and the decoded CodecPrivate of all tracks together at most
+// 64 MiB (over either, a *TrackError wrapping ErrTooLarge; over the
+// CodecPrivate budget the track's CodecPrivate is nil).
 //
 // Writer implements media.Muxer. It writes a WebM file when every track
 // uses a WebM codec (VP8, VP9, AV1, Opus, Vorbis, WebVTT) and a Matroska

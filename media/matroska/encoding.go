@@ -151,7 +151,21 @@ func parseEncodings(d []byte) (trackEncodings, error) {
 			return trackEncodings{}, err
 		}
 	}
-	return trackEncodings{frame: compile(encs, scopeFrame), private: compile(encs, scopePrivate)}, nil
+	te := trackEncodings{frame: compile(encs, scopeFrame), private: compile(encs, scopePrivate)}
+	for _, steps := range [][]decodeStep{te.frame, te.private} {
+		n := 0
+		for _, st := range steps {
+			if st.zlib {
+				n++
+			}
+		}
+		if n > 1 {
+			// Nested zlib multiplies the inflation ratio: a 1 KB block
+			// could become a block-limit-sized frame at high CPU cost.
+			return trackEncodings{}, fmt.Errorf("more than one zlib compression per scope: %w", media.ErrUnsupported)
+		}
+	}
+	return te, nil
 }
 
 // compile turns supported encodings, in decoding order, into the steps
@@ -183,11 +197,11 @@ func compile(encs []contentEncoding, scope uint64) []decodeStep {
 // (a prefix may add its length on top); a zlib stream that inflates past
 // limit gives ErrTooLarge. p is not modified; the result may alias it
 // when there are no steps.
-func decodeContent(p []byte, steps []decodeStep, limit int64) ([]byte, error) {
+func decodeContent(z *inflater, p []byte, steps []decodeStep, limit int64) ([]byte, error) {
 	for _, st := range steps {
 		if st.zlib {
 			var err error
-			if p, err = inflate(p, limit); err != nil {
+			if p, err = z.inflate(p, limit); err != nil {
 				return nil, err
 			}
 			continue
@@ -197,13 +211,26 @@ func decodeContent(p []byte, steps []decodeStep, limit int64) ([]byte, error) {
 	return p, nil
 }
 
+// inflater reuses one zlib reader across frames. It belongs to one
+// Reader and is not safe for concurrent use.
+type inflater struct {
+	br bytes.Reader
+	zr io.ReadCloser
+}
+
 // inflate decompresses a zlib stream of at most limit bytes.
-func inflate(p []byte, limit int64) ([]byte, error) {
-	zr, err := zlib.NewReader(bytes.NewReader(p))
+func (z *inflater) inflate(p []byte, limit int64) ([]byte, error) {
+	z.br.Reset(p)
+	var err error
+	if z.zr == nil {
+		z.zr, err = zlib.NewReader(&z.br)
+	} else {
+		err = z.zr.(zlib.Resetter).Reset(&z.br, nil)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("zlib: %v: %w", err, ErrFormat)
 	}
-	out, err := io.ReadAll(io.LimitReader(zr, limit+1))
+	out, err := io.ReadAll(io.LimitReader(z.zr, limit+1))
 	if err != nil {
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 			err = errors.New("truncated stream")

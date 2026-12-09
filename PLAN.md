@@ -25,29 +25,30 @@ The reviewer is never weaker than the author. Decisions are logged in [DECISIONS
 4. Major modifications: API breaks and restructures, then releases (radlib v0.5.0, radui v0.5.0 matched).
 5. Features.
 
-**Ready briefs, radlib-go** (role, model; the lead may change a model per task).
+**Ready briefs, radlib-go** (role, model; the lead may change a model per task). Refreshed 2026-12-09 against the real branch list. Already merged and gone from the list: PR #9 `fix/outlinetext-holes-topo`, `fix/win32-call-escape`, `fix/dxf-zero-height-text`, `fix/textenc-html-doc`, `be/fix-zstd-window`, `be/web-origin`, `au/sys-ffi-objc-3`, `fix/app-build-v2-review`, `fix/cleanup-merge-wrap`, `fix/ffi-stubcount-dynlink`, `fix/p2c-nearest-lineweight`, `au/doc-pdf`, `au/encoding-app`, `be/docs-http3`, `be/docs-httpcache`. Gone entirely (merged and deleted): `fix/yaml-alias-budget`, `fix/websocket-oidc`, `fix/unicode-bugs`.
 - Tier 1: familiarize. Each worker reads the files above first.
-- Tier 2, bugs:
-  - PR #9 `fix/outlinetext-holes-topo`, review then merge: reviewer, Fable medium.
-  - `fix/websocket-oidc`, `fix/dxf-followups`, `fix/win32-call-escape`, `fix/unicode-bugs`, `be/fix-zstd-window`: reviewer, one at a time, Fable medium (Opus for small diffs). Check first whether `fix/yaml-alias-budget`, `be/fix-http3-path` and `be/fix-httpcache-status` already merged (the PLAN shows merge commits); if so, delete the branches.
-  - DXF round trip drops zero-height text: senior, Opus.
-  - `textenc.EncodeFile` HTML error mode writes `&#NNNN;` into files: senior, Opus (fix or document the warning).
-  - Security pass over the new parsers and network code, after the fixes: security auditor, Fable.
+- Tier 2, bugs and fixes (all review work: reviewer, Fable medium, one branch at a time, regression test shown failing without the fix):
+  - `fix/dxf-followups` (2 commits: plain decimals for floats, wider record limit, Text cut documented): review and merge.
+  - `be/fix-http3-path` and `be/fix-httpcache-status` (1 commit each: documentation gate; the fixes themselves are merged): review under the doc gate and merge.
+  - Open items on main to check, then a senior (Opus) only if still open: the DXF zero-height text and `EncodeFile` HTML-mode items are merged (`fix/dxf-zero-height-text`, `fix/textenc-html-doc`); the reviewer confirms in the code.
+  - Security pass over the new parsers and network code after the fixes: security auditor, Fable.
 - Tier 3, minor:
-  - Documentation-gate audit (used packages, browser packages, rest), checking accuracy: junior, Sonnet, with the reviewer checking.
+  - Review and merge the documentation and audit branches: `au/docs-used` (9 commits), `au/docs-p2c-drawing`, `au/docs-p2c-cleanup`, `au/docs-p2c-pdf`, `au/api-review` (4), `au/fuzz-net` (7), `au/fuzz-formats` (16), `au/image-webp-exif` (7), `au/intl-tables` (8), `au/zstd-squashfs` (7), `au/text` (11), `au/web-html-css` (10), `au/sys-desktop` (11), `au/markdown-gfx` (12): reviewer, Fable medium (Opus for the small ones). Branches that only add PLAN notes are folded into PLAN.md by a junior (Sonnet).
+  - `au/sys-ffi-objc` and `au/sys-ffi-objc-2` (23 commits each, differ from each other; `au/sys-ffi-objc-3` is merged): reviewer decides what is left, keeps at most one, deletes the other.
+  - `be/fetch-core` (4 commits, WIP): keep as the web/fetch pick-up point; `be/web-origin` is merged, delete if still present.
+  - Documentation-gate audit (used packages, browser packages, rest), checking accuracy: junior, Sonnet, reviewer checking.
   - AppImage runtime checksum pin in `build.go` (`AppSpec.AppImage.RuntimeSHA256`): junior, Sonnet.
-  - Review or close `au/*` and `rv/*` branches (keep one of `au/sys-ffi-objc` and `au/sys-ffi-objc-2`; keep one of `be/fetch-core` and `be/web-origin`): reviewer, Fable medium. Fold PLAN-only branches into PLAN.md: junior, Sonnet.
-  - Record each `sketch/*` branch in PLAN.md as a planned item: junior, Sonnet.
+  - Record each paused `sketch/*` and `be/sketch-*` branch (btree, diff, displaylist, fetch-origin, font-match, fuzzy, geom, glob, image-ico-bmp-incremental, js-engine, jsonc, jsonpatch, lru, msgpack, semver, web-csp, web-dom, web-layout, eventloop, httpencoding, wpt) in PLAN.md as a planned item linking its branch: junior, Sonnet.
   - Delete merged branches: junior, Haiku.
 - Tier 4, major:
-  - `remove/v0.4.0-legacy` (net/ntlm, crypto/md4, net/bloburl): needs Josh's decision first. Senior, Opus, after the yes.
-  - API review list and `api-breaks.txt` for the matched v0.5.0: senior, Opus, with the reviewer.
-  - v0.5.0: QA, Opus, runs the checks; release, Sonnet, tags only after the reviewer confirms every commit since v0.4.0 was reviewed and Josh says yes.
+  - `remove/v0.4.0-legacy` (1 commit; net/ntlm, crypto/md4, net/bloburl): needs Josh's decision first, then senior, Opus, with a release note.
+  - `tk/apicompat` (2 commits, API compatibility check against the last tag): review and merge: reviewer, Fable medium; it gates the matched v0.5.0.
+  - API review list and `api-breaks.txt` for v0.5.0, from `au/api-review`: senior, Opus, with the reviewer.
+  - v0.5.0: QA, Opus, runs the checks (including `go test -race`); release, Sonnet, tags only after the reviewer confirms every commit since v0.4.0 was reviewed and Josh says yes.
 - Tier 5, features (each starts with a reviewed API sketch; huge browser features stay paused until Josh says):
   - Repo-survey fold-ins: wait for Josh's pick.
-  - Clean-room DWG: only a session that never saw LibreDWG, ODA spec only; senior, Opus.
-  - `feat/scan`: wait for Print2CAD to finish.
-  - JS engine, `web/*`, `storage/*`, `text/*` sketches: senior, Opus; JS engine staged across workers.
+  - `feat/dwg` (7 commits, unverified items listed): not merged until provenance is confirmed (ODA spec only, no LibreDWG); the clean-room writer is a senior (Opus) session that never saw LibreDWG.
+  - JS engine (`sketch/js-engine`), web/* (`be/fetch-core`, `sketch/web-*`), storage/*, text/* sketches: senior, Opus; the JS engine is staged across workers.
 
 > **Josh's guiding line (2026-12-08, via the lead PM):** "Basically the radlib and radui should be moving towards a beautiful library set right now at light speed but also following our rules and correctness ideals."
 > In practice: maximum speed through more parallel builder-and-reviewer pairs, never by skipping steps. An API sketch is reviewed before code; then branch, independent review, merge. Correctness and a clean, consistent API come first; naming, error handling, docs and package layout stay consistent across both libraries. If reviews queue up, add reviewers or slow the builders; never thin out a review.
@@ -92,9 +93,8 @@ Status as of 2026-12-07: round 2 in progress (sections below).
 
 What this means:
 
-1. **Print2CAD stable comes first.** Its packages are cad/dxf, cad/drawing, cad/cleanup, doc/pdf and font/outlinetext; image, exif/jpegmeta, textenc and fonts come next. Print2CAD 0.2.3 can ship on radlib v0.4.0. Fixes found today go into radlib **v0.4.1**: bug fixes only, and every commit in the range is reviewed.
-2. **Huge browser features are paused** (revised 11:22 AM CST: "keep the library work going too ... Just keep huge browser features paused like the js engine and whatnot"): JS engine, GPU renderer, web/dom, web/layout, css engine, event loop and bindings. Each stopped at a clean point with pick-up notes. Normal library work goes on, reviewed as usual: toolkit packages, fixes, audits, fuzzing, docs, and small browser-adjacent pieces that are useful alone (origin, URL, HTTP, image decoders, CSP). New packages start in the stable shape the API review sets.
-3. **Queue order:**
+1. **Huge browser features are paused** (revised 11:22 AM CST: "keep the library work going too ... Just keep huge browser features paused like the js engine and whatnot"): JS engine, GPU renderer, web/dom, web/layout, css engine, event loop and bindings. Each stopped at a clean point with pick-up notes. Normal library work goes on, reviewed as usual: toolkit packages, fixes, audits, fuzzing, docs, and small browser-adjacent pieces that are useful alone (origin, URL, HTTP, image decoders, CSP). New packages start in the stable shape the API review sets.
+2. **Queue order:**
    - (1) read in;
    - (2) bugs;
    - (3) minor work: doc-gate gaps, API consistency, the AppImage checksum pin, merging or closing finished branches;
@@ -108,7 +108,6 @@ What this means:
 > "We also would like to 1.0 and version match libraries and ui today but I understand that probably won't happen. At the very least we should shoot for version matching the libraries before we 1.0 print2cad and before our next release of mentorsoft"
 
 - **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. Print2CAD 1.0 and MentorSoft's next release pin v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
-- **release/v0.4** (v0.4.0 plus Print2CAD fixes, at 0ff2106) is not tagged; it is kept only in case v0.5.0 slips.
 - **Stretch:** a matched v1.0.0, likely within days. The API review lists what blocks 1.0.
 
 ### Pick-up notes, v0.5.0 (paused 2026-12-09 ~5:56 AM CST until 9:01 AM)
@@ -122,7 +121,6 @@ What this means:
   2. fix/pdfcanvas-actualtext needs its review fixes: out-of-order clusters, a documented base+mark gap, RADUI_REQUIRE_FONTS=1.
   3. build.go `check` must vet linux/386 again.
   Then pin radlib v0.5.0 in go.mod (the release commit) and tag radui v0.5.0. The builder for these was stopped by the pause with nothing pushed; restart it.
-- **Not in v0.5.0:** release/v0.4 at 0ff2106 is kept untagged; rv/mentorsoft-sys is waiting on Josh's Windows run.
 - **Waiting review:** au/text (9b1138d), au/web-html-css (9f3890c), au/markdown-gfx (fixes pending), au/sys-desktop, au/zstd-squashfs, au/intl-tables, au/fuzz-net, au/fuzz-formats, au/docs-used (worker-reviewed, ready to merge), au/docs-p2c-*, be/sketch-httpencoding (signed off).
 - **Filed:** outlinetext 16k-triangle fan takes 56 s in raster fillEdges and ignores the RecognizeContext deadline (pre-existing). archive/extract MaxBytes/MaxFiles=0 fails open (proof pending). intl/locale SetKeyword aliasing and intl/plural Samples aliasing (MentorSoft) are to be fixed after 8.
 
@@ -154,7 +152,6 @@ Josh wants the structure of everything in use settled now, so that later fixes a
 - **fix before stable**, a deliberate break with a one-line release note, batched into v0.5.0;
 - **stays experimental**, with the marker line `Experimental:` in its package doc.
 
-**Order:** Print2CAD's packages first, then MentorSoft's, then the rest.
 
 **Who does what:**
 - radlib inventory: au/api-review (`api-review/radlib.md`), written by the Browser Engine worker, now redirected.
@@ -169,9 +166,7 @@ The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
 |---|---|---|---|
 | (none yet) | | | |
 
-### Print2CAD today and radlib v0.4.1
-
-Print2CAD pins radlib v0.3.1 and imports cad/drawing, cad/cleanup, doc/pdf, font/outlinetext and cad/dxf. Its PM says 0.2.3 can ship on v0.4.0.
+### radlib v0.4.1 candidates
 
 **main is not a patch base.** main already has app/build v2 (bf24f81, dc7a46c), which another project merged and which is under review now. It is a feature, and may be an API change. So v0.4.1 will be cut from a `release/v0.4` branch made from v0.4.0, with reviewed fixes cherry-picked onto it. If the app/build v2 review shows no break, it waits for v0.5.0 in any case.
 
@@ -180,7 +175,6 @@ Candidates for v0.4.1, each to be reviewed before merge:
 - PR #10 fix/cleanup-merge-wrap (MergeCollinear direction wrap at π): review in progress.
 - fix/dxf-zero-height-text: a builder is working on it. `Read` then `Write` currently drops TEXT whose height is 0.
 - fix/textenc-html-doc: a builder is working on it. It is a doc change only: EncodeFile must not be used with HTML mode for files.
-- PR #9 fix/outlinetext-holes-topo: the Print2CAD team must fix the seamHoles deadline first (comment 118).
 - Anything the au/docs-p2c-* fuzzing finds.
 
 ### Paused feature work (2026-12-09, pick-up notes on each branch)
@@ -280,15 +274,11 @@ writes pick-up notes here; when Josh is low on usage, only the project he
 names runs.
 
 **Waiting board (cross-project; the Library Manager keeps it current and
-sends it to the lead project manager and the MentorSoft and Print2CAD
-project managers on every change).
+sends it to the lead project manager on every change).
 Updated 2026-12-08 9:35 PM CST. Tagged: radlib-go v0.3.5 (bab7214, Unicode 18), v0.3.4 (5f7e2e4); radui-go v0.2.3 (11511c2). Untagged on main: cad/dxf (a070fcb, e6d3a42), yaml alias budget, websocket/oidc, p2c parser limits. Apps paused until 2026-12-09 8:00 AM CST (lead PM wakes them). Usage limit stopped all threads 00:35-03:06 UTC; all resumed.**
 
 | Who | Waits on | For |
 |---|---|---|
-| MentorSoft, Print2CAD | themselves | repin to radlib v0.3.4 / radui v0.2.3 (lead PM wakes them) |
-| MentorSoft | Library Manager | v0.3.6 (Windows serial/win32 memory safety, rv/mentorsoft-sys): own release, off main until Josh's Windows drive run; list of Windows errors mapped to ErrPortLost (995 while open, 1167, 31, 22; 5 pending Josh's unplug test) |
-| Print2CAD | Print2CAD (after 8:00 AM) | PR #9 re-review: fix first (comment 118). Blocker: `seamHoles` (holes.go:118) is quadratic in retraced loops and ignores the RecognizeContext stop, so a 64k-point touching-diamond chain returns 9.8 s after a 200 ms deadline; add a loop/edge limit or a stop check, plus a test. Nit: doc.go:33-37 and recognize.go:118-121 still describe the removed raster. Everything else passed (no regressions on rounded, tight-tracking or exact coordinates) |
 | Library Manager | after PR #9 | pre-existing on main: a 16,000-triangle ring sharing one vertex overruns the outlinetext deadline (55.7 s); fix after PR #9 lands to avoid conflicts |
 | Library Manager | builders | js-ast doc fixes (review: merge after fixes); web/fetch+origin sketch revision (review: approve with changes, 16 items); fonts fix round |
 | Library Manager | auditors | web/html+css (then web/dom, web/layout sketches); doc/pdf; markdown/gfx/colorspace; sys/ffi/objc/assoc/dirs/memfd; GPU renderer + display list + libvulkan de-risk sketch |
@@ -308,8 +298,7 @@ pass, or its fixes must land, before any v0.2.3 tag.
 **Release checklist (every tag in either repo).** After pushing a tag and
 its Gitea release: tell the lead PM in one line the version and whether it
 touches serial/drive I/O (sys/serial etc.) or radui widgets, menus or
-shortcuts (MentorSoft is in maintenance mode and repins on every tag); tell
-the MentorSoft and Print2CAD project managers; update the waiting board.
+shortcuts; update the waiting board.
 
 **Next release.** v0.3.2 (fixes only) when the hardening batch passes
 review; tags only with Josh's yes. Windows code (sys/win32, radui
@@ -357,7 +346,7 @@ not listed. Tags need Josh's yes.
 
 **In progress (not open, do not duplicate):** clean-room cad/dwg writer
 (blocked on the ODA spec PDF from Josh; brief at the end of this file) and
-Print2CAD's feat/scan branch (waits for Print2CAD to finish; not merged).
+the orphaned feat/scan branch (not merged; Josh decides keep or delete).
 
 - **JavaScript engine (script/js).** Only script/js/ast exists. Staged plan
   and test262 targets in "JavaScript engine"; Josh wants it last, split

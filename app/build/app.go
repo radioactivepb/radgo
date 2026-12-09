@@ -64,7 +64,8 @@ type AppSpec struct {
 	Files []string
 	// Release, when not nil, adds the sign and release steps that
 	// publish the AppImages, archives and checksums to a Forgejo or
-	// Gitea release. An empty Tag means "v" + version and an empty
+	// Gitea release. An empty Tag means Options.TagPrefix ("v") +
+	// version and an empty
 	// Title means "Name version". When the tag is empty or contains
 	// [Builder.Version], the release step fails unless the version is
 	// a tagged, unmodified commit or was given with -Dversion, so that
@@ -108,7 +109,8 @@ type AppSteps struct {
 // Then go run build.go runs check and build (the defaults), and
 // go run build.go package builds every package into OutDir. The steps
 // are named as in [AppSteps]; Builder.Default is set to Check and
-// Build, and can be called again to change it. App declares the options
+// Build, and a later Builder.Default call replaces them (for example
+// b.Default(st.Check, st.Package)). App declares the options
 // -Dappimage-runtimes (see AppImageOptions.RuntimeDir) and, with
 // Release, -Dsign-key (a minisign secret key file; empty means no
 // signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS-ARCH/EXE,
@@ -236,7 +238,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 		rel := *sp.Release
 		var guard *Step
 		if rel.Tag == "" {
-			rel.Tag = "v" + version
+			rel.Tag = b.tagPrefix + version
 		}
 		// A version that git describe made up for an untagged or
 		// modified tree would have the server create a tag such as
@@ -261,7 +263,6 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 		st.Release.
 			Describe("check, then upload the AppImages and archives to " + rel.Repo + " " + rel.Tag)
 	}
-	b.defaults = nil
 	b.Default(st.Check, st.Build)
 	return st
 }

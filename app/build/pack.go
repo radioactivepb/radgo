@@ -115,7 +115,9 @@ type AppImageOptions struct {
 // AppImage adds a step that writes an AppImage of exe for each Linux
 // target it is built for, as OutDir/Name-Version-ARCH.AppImage (ARCH is
 // x86_64, aarch64, i686 or armhf), with app/pack. app is copied when the
-// step is made; an empty Version means [Builder.Version] and a zero
+// step is made; an empty Version means [Builder.Version], and a Version
+// with characters other than letters, digits and ". + -" makes Run fail
+// when the step is to run. A zero
 // ReleaseDate means [Builder.SourceDate], which also fixes the file
 // times inside the image. The step depends on exe and is cacheable: it
 // reruns when the binary, the icons or the app description change. It
@@ -152,6 +154,7 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 		})
 	})
 	s.DependOn(exe).Key(appKey(a, o))
+	s.invalid = checkVersion(a.Version)
 	s.Inputs(a.Icons...)
 	if o.RuntimeDir != "" {
 		s.Inputs(o.RuntimeDir)
@@ -400,10 +403,13 @@ func copyFile(dst, src string, perm os.FileMode) error {
 }
 
 // ArchiveOptions configure [Builder.Archive]. The zero value archives
-// the bare binaries without a version in the name.
+// the bare binaries, named with [Builder.Version] and stamped with
+// [Builder.SourceDate].
 type ArchiveOptions struct {
 	// Version goes into the archive names. Empty means
-	// [Builder.Version].
+	// [Builder.Version]. It may only hold letters, digits and ". + -"
+	// (see [Builder.Version]); otherwise Run fails when the step is to
+	// run.
 	Version string
 	// Files are added next to the binary (README, LICENSE), relative to
 	// the project root; they are inputs of the step.
@@ -448,6 +454,7 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 		})
 	})
 	s.DependOn(exe).Key(appKey(o)).Inputs(o.Files...)
+	s.invalid = checkVersion(o.Version)
 	for _, t := range info.targets {
 		s.Outputs(path(t))
 	}

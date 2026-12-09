@@ -61,6 +61,15 @@ type Options struct {
 	// Stdout and Stderr receive step output and messages. Nil means
 	// os.Stdout and os.Stderr.
 	Stdout, Stderr io.Writer
+	// TagPrefix is what release tags start with, before the version
+	// number: [Builder.Version] only considers tags that are TagPrefix
+	// followed by a digit (git describe --match 'TagPrefix[0-9]*') and
+	// strips TagPrefix from the result, and [Builder.App] names its
+	// releases TagPrefix + version. Empty means "v" (tags v1.2.0). Set
+	// it for other schemes, such as "pad-v" for tags pad-v1.2.0 in a
+	// repository with several programs. New panics if it holds a glob
+	// character (*, ?, [ or \).
+	TagPrefix string
 }
 
 // Builder holds the step graph and the parsed command line. Make one
@@ -92,10 +101,11 @@ type Builder struct {
 	ran     bool
 
 	// From git, computed once (see source.go).
+	tagPrefix             string
 	versionOnce, dateOnce sync.Once
 	version               string
 	date                  time.Time
-	dateErr               string
+	dateFromEnv           bool // SOURCE_DATE_EPOCH was set (date holds it if valid)
 }
 
 type option struct {
@@ -135,8 +145,31 @@ func New(opt *Options) *Builder {
 	if args == nil && len(os.Args) > 1 {
 		args = os.Args[1:]
 	}
+	b.tagPrefix = opt.TagPrefix
+	if b.tagPrefix == "" {
+		b.tagPrefix = "v"
+	}
+	if strings.ContainsAny(b.tagPrefix, "*?[\\") {
+		panic(fmt.Sprintf("build: Options.TagPrefix %q holds a glob character", opt.TagPrefix))
+	}
 	b.parseArgs(args)
 	b.declare("version", "string", "from git describe", "the version for packages and archives")
+	if v, ok := b.defines["version"]; ok {
+		if err := checkVersion(b.trimTagPrefix(v)); err != nil {
+			b.usageErr("-Dversion: %v", err)
+		}
+	}
+	// SOURCE_DATE_EPOCH is read here rather than when SourceDate is
+	// first called, so that a malformed value fails Run whichever steps
+	// use the date and whenever they ask for it.
+	if v := os.Getenv("SOURCE_DATE_EPOCH"); v != "" {
+		b.dateFromEnv = true
+		if sec, err := strconv.ParseInt(v, 10, 64); err != nil {
+			b.usageErr("SOURCE_DATE_EPOCH is not a number of seconds: %q", v)
+		} else {
+			b.date = time.Unix(sec, 0).UTC()
+		}
+	}
 	return b
 }
 
@@ -298,12 +331,16 @@ func (b *Builder) Int(name string, def int, usage string) int {
 	return x
 }
 
-// Default sets the steps run when the command line names none. Without
-// it, running with no step names lists the steps.
+// Default sets the steps run when the command line names none,
+// replacing those of an earlier call (including the defaults
+// [Builder.App] sets); Default() with no steps clears them. Without
+// defaults, running with no step names lists the steps.
 func (b *Builder) Default(steps ...*Step) {
+	defaults := make([]*Step, 0, len(steps))
 	for _, t := range steps {
-		b.defaults = append(b.defaults, b.own(t))
+		defaults = append(defaults, b.own(t))
 	}
+	b.defaults = defaults
 }
 
 // Main runs the build from the command line and exits: with status 0
@@ -327,7 +364,9 @@ func (b *Builder) Main() {
 // Run runs the steps named on the command line (or the defaults) and
 // everything they depend on, and returns when all have finished. It
 // returns an error wrapping [ErrUsage], [ErrUnknownStep] or [ErrCycle]
-// before running anything, ctx's error if ctx is cancelled first, and
+// before running anything, the [*StepError] of each step to run that
+// cannot (an archive or AppImage step whose version is not valid in a
+// file name, see [Builder.Version]) also before running anything, ctx's error if ctx is cancelled first, and
 // otherwise the failed steps' [*StepError] values, joined with
 // errors.Join. With -l it prints the listing and runs nothing. Run may
 // be called once.
@@ -338,9 +377,6 @@ func (b *Builder) Run(ctx context.Context) error {
 	b.ran = true
 	if b.argErr != nil {
 		return b.argErr
-	}
-	if b.dateErr != "" {
-		return fmt.Errorf("%w: %s", ErrUsage, b.dateErr)
 	}
 	var unknown []string
 	for k := range b.defines {
@@ -370,6 +406,15 @@ func (b *Builder) Run(ctx context.Context) error {
 	plan, err := topo(roots)
 	if err != nil {
 		return err
+	}
+	var bad []error
+	for _, s := range plan {
+		if s.invalid != nil {
+			bad = append(bad, &StepError{Step: s.name, Err: s.invalid})
+		}
+	}
+	if len(bad) > 0 {
+		return errors.Join(bad...)
 	}
 	return b.execute(ctx, plan)
 }

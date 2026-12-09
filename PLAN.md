@@ -230,6 +230,9 @@ Order: the four crash-risk items and the two cheap parity items first (small, on
 ## Ground rules
 
 - **Pure Go, never cgo.** Every build is `CGO_ENABLED=0`.
+- **cgo and -race (Josh, 2026-12-09):** "when I say no Cgo, I don't mean that you can't use cgo for testing race conditions. Just that you can't require or rely on cgo to build". No package may need cgo to build; builds and releases are `CGO_ENABLED=0`. cgo in tests is fine.
+- **-race is a merge gate (Josh, 2026-12-09):** every branch passes `go test -race` on linux/amd64 (darwin too where a session can run it) before merge, and a tag needs a clean `go test -race ./...` on main. Packages with goroutines, locks, channels or callbacks must have tests that exercise concurrent use. The Audits worker runs a -race sweep of both repos (used packages first); apps run -race in their own suites.
+- **GPU permanent loader plan:** in radlib-go PLAN.md, section "GPU: permanent loader plan" (document only; decisions pending with Josh).
 - **No external dependencies.** Only the Go standard library and packages
   from [radlib-go](https://git.radon.win/radon/radlib-go).
 - **General-purpose code lives in radlib-go.** Anything useful outside UI

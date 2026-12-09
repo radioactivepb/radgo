@@ -14,15 +14,20 @@
 // tracks stay readable, but ReadPacket returns a *TrackError wrapping
 // media.ErrUnsupported in place of each of the track's blocks, and
 // Reader.TrackErr reports it up front. Encoded bytes are never returned
-// as frames. Limits, so that a small file cannot take much memory or
-// time: a track may list at most 8 ContentEncoding elements (more is
-// ErrFormat) and at most one zlib compression per scope (more is
-// media.ErrUnsupported); a header-stripping prefix (consecutive ones
-// merged) is at most 256 bytes and the decoded CodecPrivate of all
-// tracks together at most 64 MiB (over either, the track fails with a
-// *TrackError wrapping ErrTooLarge and a nil CodecPrivate); the frames
-// decoded from one block total at most 64 MiB (over it, that block is
-// replaced by a *TrackError wrapping ErrTooLarge).
+// as frames.
+//
+// Limits on ContentEncodings, so that a small file cannot take much
+// memory or time:
+//   - at most 8 ContentEncoding elements per track (more is ErrFormat);
+//   - at most one zlib compression per scope, and no header stripping
+//     undone before it (either is media.ErrUnsupported: a prefix that
+//     feeds zlib would be inflated again for every frame);
+//   - a header-stripping prefix, consecutive ones merged, of at most 256
+//     bytes, and at most 64 MiB of decoded CodecPrivate across all
+//     tracks (over either, the track fails with a *TrackError wrapping
+//     ErrTooLarge and a nil CodecPrivate);
+//   - at most 64 MiB of decoded frames per block (over it, that block is
+//     replaced by a *TrackError wrapping ErrTooLarge).
 //
 // Writer implements media.Muxer. It writes a WebM file when every track
 // uses a WebM codec (VP8, VP9, AV1, Opus, Vorbis, WebVTT) and a Matroska
@@ -142,8 +147,12 @@ const (
 const UnknownSize = -1
 
 // Errors the reader returns (possibly wrapped): ErrFormat for malformed
-// data, ErrTooLarge for an element over the reader's size limit. Both can
-// also arrive inside a *TrackError for one track's undecodable block.
+// data, ErrTooLarge for anything over one of the reader's limits: an
+// element over its size limit, a header-stripping prefix over 256 bytes,
+// decoded frames over 64 MiB per block or decoded CodecPrivate over
+// 64 MiB in total (the message still says "element too large"). Both can
+// also arrive inside a *TrackError, for one block or for every block of
+// a track that failed when its header was parsed.
 var (
 	ErrFormat   = errors.New("matroska: malformed file")
 	ErrTooLarge = errors.New("matroska: element too large")

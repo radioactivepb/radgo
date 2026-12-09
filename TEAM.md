@@ -43,15 +43,12 @@ Bugs found anywhere (QA, reviewer, security-auditor, app teams) come to the lead
 
 Roles message each other with the claude-code-remote `send_message` tool, by session id. Only handoffs and blockers: no progress chatter (Josh asked to save tokens). Only the lead contacts the lead PM, the app PMs or Josh.
 
-## Chat shorthand (Josh, 2026-12-09; required)
+## Chat shorthand (Josh, 2026-12-09; optional)
 
-**Rule (Josh, 2026-12-09, enforced):** all session output is shorthand: thinking, messages, briefs, handoffs and end-of-turn text, for leads, workers and subagents alike. English only in commits, code comments, docs and .md prose, release notes and PR text. Only the lead PM writes to Josh in plain English; where a role skill says to report to the owner in plain English, for these teams that is the lead PM's job. Every brief starts with: "Read SHORTHAND.md. All output shorthand. Prose = bounced." A prose report is bounced with "shorthand" and its sender re-briefed.
+**Rule (Josh, 2026-12-09, 3:47 PM CT):** "Shorthand will not be enforced anymore. Now just an option, and even then, just an option for messages and reports." Shorthand may be used in messages and reports between sessions; reasoning, briefs and end-of-turn text are in normal language. Prose reports are not sent back. Commits, code comments, docs and .md prose, release notes and PR text are plain English. Only the lead PM writes to Josh.
 
-All chat between sessions and in reasoning uses shorthand. Commit messages, docs and release notes stay in plain English. A prose report is sent back with "shorthand".
-
-- End-of-turn text (every session, lead included): at most 3 lines of summary, no detail. Josh asks if he wants more (PM, 2026-12-09).
-- Format: `item: state (sha7)`, one line per item, no preamble or recap. Briefs are bullets with only the needed facts.
-- All shorthand codes are in [SHORTHAND.md](SHORTHAND.md). It is the only reference; don't use a code that isn't in it. New codes go there first.
+- End-of-turn text (every session, lead included): a short summary; Josh asks if he wants more.
+- When shorthand is used, the codes are in [SHORTHAND.md](SHORTHAND.md), the only reference; new codes go there first.
 
 ## Halt and prepare for handoff (Josh, standing rule)
 
@@ -70,3 +67,13 @@ Every coordination file lives in the repo, committed and pushed to main; nothing
 - **TEAM.md**: roster, flow and this file map.
 - **SHORTHAND.md**: the shorthand codes; the only reference.
 - **release/**: release notes, checklists, test plans, security and audit reports, branch inventories.
+
+## Token rules (Josh, 2026-12-09; every team and project)
+
+1. Fresh context: no session runs past about 150K tokens of context. At a clean point, update HANDOFF.md and TASKS.md, push, end the session, and start a fresh one from HANDOFF.md. Leads too.
+2. Short-lived workers: one worker per batch or task. End it when done; don't keep idle workers.
+3. Model fit: Sonnet or Haiku for docs, stale branches and mechanical work. Opus or Fable only for conflicts, review and security.
+4. Small output: tests show failures only (`-run`, `| tail`, filtered `-json`). Don't dump full logs or diffs into context; read only the hunks you need.
+5. Shorthand is optional, and only for messages and reports (Josh, 3:47 PM CT); reasoning, briefs and end-of-turn text are in normal language.
+6. No polling or sleep loops; wait for notifications.
+7. Codes: only those in SHORTHAND.md; add a new one there first.

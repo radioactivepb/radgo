@@ -4,6 +4,7 @@ package serial
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"syscall"
 	"time"
@@ -22,6 +23,14 @@ func (s *sysPort) open(name string, o Options) error {
 	// A non-blocking descriptor goes into the runtime poller, which gives
 	// Read deadlines and lets Close wake a blocked Read.
 	s.f = os.NewFile(uintptr(fd), name)
+	// If the poller (epoll, kqueue) refused the device, the descriptor
+	// is non-blocking but nothing waits for it: Read would fail at once
+	// with EAGAIN, and timeouts and Close could not work. Refuse the port
+	// rather than misbehave.
+	if err := s.f.SetReadDeadline(time.Time{}); errors.Is(err, os.ErrNoDeadline) {
+		s.f.Close()
+		return fmt.Errorf("%w: the system cannot poll this device", ErrUnsupported)
+	}
 	if err := s.ioctl(ioctlExcl, 0); err != nil && !errors.Is(err, syscall.ENOTTY) {
 		s.f.Close()
 		return err
@@ -56,7 +65,9 @@ func (s *sysPort) control(f func(fd uintptr) syscall.Errno) error {
 	}
 	var e syscall.Errno
 	if err := rc.Control(func(fd uintptr) { e = f(fd) }); err != nil {
-		return err
+		// Control fails only once Close has begun; report that as Read
+		// and Write do, rather than as the poller's "use of closed file".
+		return os.ErrClosed
 	}
 	if e != 0 {
 		return e

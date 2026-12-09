@@ -99,8 +99,12 @@ record:
 	TESTQ	$1, 56(BX)
 	JZ	reply
 	MOVQ	$1, R13
+	// The address goes through a register: with -dynlink the assembler
+	// would load it from the GOT between LOCK and XADDQ, and LOCK would
+	// land on that MOVQ.
+	LEAQ	·stubCount(SB), R11
 	LOCK
-	XADDQ	R13, ·stubCount(SB)
+	XADDQ	R13, 0(R11)
 	CMPQ	R13, $1024
 	JGE	notify
 	SHLQ	$7, R13

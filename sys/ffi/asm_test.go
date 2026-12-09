@@ -146,6 +146,9 @@ func TestAsmKeepsCalleeSaved(t *testing.T) {
 				if len(fields) > 4 {
 					in.rel = fields[4]
 				}
+				if c.arch == "amd64" && !lockOK(in.text) {
+					t.Errorf("%s %s: LOCK prefix on an instruction that cannot take it: %s (line %d)", c.src, mode, in.text, in.line)
+				}
 				insns = append(insns, in)
 			}
 			checkSaveOrder(t, c.src+" "+mode, insns, saveAt, regRE, c.got, mode == "-dynlink")
@@ -223,4 +226,35 @@ func usesReg(regRE *regexp.Regexp, text, reg string) bool {
 		}
 	}
 	return false
+}
+
+// lockOK reports whether an amd64 instruction, as go tool objdump prints
+// it, is either not LOCK-prefixed or one of the read-modify-write
+// instructions LOCK applies to, with a memory destination. With -dynlink
+// the assembler loads a symbol's address from the GOT before the
+// instruction that uses it, so "LOCK; XADDQ R, sym(SB)" becomes
+// "LOCK MOVQ 0(IP), R15; XADDQ R, 0(R15)": an invalid opcode, and an
+// add that is not atomic.
+func lockOK(text string) bool {
+	rest, ok := strings.CutPrefix(text, "LOCK ")
+	if !ok {
+		return true
+	}
+	op, args, _ := strings.Cut(rest, " ")
+	switch op {
+	case "CMPXCHG8B", "CMPXCHG16B":
+	default:
+		if op == "" || !strings.ContainsRune("BWLQ", rune(op[len(op)-1])) {
+			return false
+		}
+		switch base := op[:len(op)-1]; base {
+		case "ADD", "ADC", "AND", "BTC", "BTR", "BTS", "CMPXCHG", "DEC", "INC",
+			"NEG", "NOT", "OR", "SBB", "SUB", "XOR", "XADD", "XCHG":
+		default:
+			return false
+		}
+	}
+	// The destination, Go's last operand, must be in memory.
+	parts := strings.Split(args, ", ")
+	return strings.Contains(parts[len(parts)-1], "(")
 }

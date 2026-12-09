@@ -1,6 +1,7 @@
-// Package http3 is an HTTP/3 client (RFC 9114) over radlib-go/net/quic. It
-// keeps header fields in the order given and returns them in the order
-// received.
+// Package http3 is an HTTP/3 client (RFC 9114) over radlib-go/net/quic.
+// [ClientConn] sends header fields in the order given and returns them in
+// the order received; [Transport], which takes an http.Header (a map),
+// sends them sorted by name.
 //
 // # When to use it
 //
@@ -75,13 +76,23 @@ const (
 	maxFieldSection = 1 << 20
 )
 
-// HeaderField is a name/value pair.
+// HeaderField is one header field: Name (lower case for HTTP/3) and Value.
+// It is the qpack package's type, so the two packages share it.
 type HeaderField = qpack.HeaderField
 
-// ErrGoAway is returned for requests on a connection the server is closing.
+// ErrGoAway is returned by [ClientConn.RoundTrip] when the connection had
+// already received GOAWAY from the server before the request's stream was
+// opened; nothing was sent, so the request may be retried on a new
+// connection. A request the server refuses after sending GOAWAY (a stream
+// reset with H3_REQUEST_REJECTED) fails with that stream error instead.
 var ErrGoAway = errors.New("http3: server sent GOAWAY")
 
-// ClientConn is an HTTP/3 connection.
+// ClientConn is the client side of one HTTP/3 connection over a QUIC
+// connection. Its methods are safe for concurrent use; requests are
+// multiplexed on their own streams. Make one with [NewClientConn]; the
+// zero value is not usable. It lives until [ClientConn.Close], a
+// connection error or the peer closes the QUIC connection, after which
+// [ClientConn.Usable] reports false and requests fail.
 type ClientConn struct {
 	qc *quic.Conn
 
@@ -91,7 +102,15 @@ type ClientConn struct {
 	err        error
 }
 
-// NewClientConn sets up HTTP/3 on an established QUIC connection.
+// NewClientConn sets up HTTP/3 on qc, a QUIC connection whose handshake
+// has completed with ALPN "h3": it opens the control stream, sends
+// SETTINGS and starts reading the server's streams in the background.
+// ctx bounds only this setup.
+//
+// On success the ClientConn owns qc and closes it on [ClientConn.Close]
+// or on a protocol error. On error (qc could not open or write the
+// control stream, or ctx ended) qc is left open and the caller must close
+// it.
 func NewClientConn(ctx context.Context, qc *quic.Conn) (*ClientConn, error) {
 	cc := &ClientConn{qc: qc}
 	ctrl, err := qc.OpenUniStream(ctx)
@@ -249,22 +268,40 @@ func readFrame(br *bufio.Reader, max uint64) (uint64, []byte, error) {
 	return typ, p, nil
 }
 
-// Request is an HTTP/3 request. Fields holds the pseudo-headers followed by
-// the regular fields, with lower-case names, in wire order.
+// Request is an HTTP/3 request for [ClientConn.RoundTrip].
 type Request struct {
+	// Fields holds the pseudo-headers (":method", ":scheme",
+	// ":authority", ":path") followed by the regular fields, with
+	// lower-case names, in wire order. They are sent as given and are not
+	// validated; the caller must supply a well-formed RFC 9114 4.3.1
+	// request ([Transport] builds and checks them for http.Request).
 	Fields []HeaderField
-	Body   io.Reader // may be nil
+	// Body is the request content, or nil for none. It is read by a
+	// goroutine that may still be running after RoundTrip returns, until
+	// Body returns io.EOF or an error, the response Body is closed, or the
+	// context ends. It is never closed; a Body that is also an io.Closer
+	// is the caller's to close once done.
+	Body io.Reader
 }
 
-// Response is an HTTP/3 response.
+// Response is an HTTP/3 response from [ClientConn.RoundTrip].
 type Response struct {
-	Status  int
-	Fields  []HeaderField // regular fields in received order
-	Interim []*Response   // 1xx responses received first
-	Body    *Body
+	// Status is the numeric status code from ":status", 200-999 for a
+	// final response and 100-199 for an interim one.
+	Status int
+	// Fields are the regular fields in received order (pseudo-headers
+	// are removed).
+	Fields []HeaderField
+	// Interim are the 1xx responses received before this one, in order;
+	// their Body is nil.
+	Interim []*Response
+	// Body is the content. The caller must read it to io.EOF or Close
+	// it, or the stream stays open until the request's context ends.
+	Body *Body
 }
 
-// Close closes the underlying QUIC connection.
+// Close closes the QUIC connection with H3_NO_ERROR, aborting any requests
+// in flight. It returns nil, and closing twice is harmless.
 func (cc *ClientConn) Close() error {
 	return cc.qc.CloseWithError(ErrCodeNoError, "")
 }
@@ -284,7 +321,8 @@ func (cc *ClientConn) ConnectionState() tls.ConnectionState {
 	return cc.qc.ConnectionState()
 }
 
-// Usable reports whether new requests may be sent.
+// Usable reports whether new requests may be sent: the connection is open,
+// has had no protocol error and has not received GOAWAY.
 func (cc *ClientConn) Usable() bool {
 	cc.mu.Lock()
 	defer cc.mu.Unlock()
@@ -296,8 +334,17 @@ func (cc *ClientConn) Usable() bool {
 	return !cc.goaway && cc.err == nil
 }
 
-// RoundTrip sends req and reads the response head. The context covers the
-// whole exchange including reading the body.
+// RoundTrip sends req on a new stream and waits for the final response
+// head, collecting 1xx responses into Interim. ctx covers the whole
+// exchange, including sending req.Body and reading the response Body:
+// when it ends, the stream is reset and RoundTrip or Body.Read returns
+// ctx.Err() or the stream error. It is safe for concurrent use.
+//
+// It returns [ErrGoAway] if GOAWAY had already been received; otherwise
+// errors are QUIC stream or connection errors, io.ErrUnexpectedEOF for a
+// truncated response, or a protocol error for a malformed one (no or bad
+// ":status", DATA before HEADERS, a forbidden frame). See [Request] for
+// how req.Body is read.
 func (cc *ClientConn) RoundTrip(ctx context.Context, req *Request) (*Response, error) {
 	cc.mu.Lock()
 	if cc.goaway {
@@ -404,7 +451,8 @@ func (cc *ClientConn) RoundTrip(ctx context.Context, req *Request) (*Response, e
 	}
 }
 
-// Body is a response body. Trailers are available after Read returns io.EOF.
+// Body is a response body, from [Response]. It is not safe for concurrent
+// use. Trailer is set once Read has returned io.EOF.
 type Body struct {
 	s       *quic.Stream
 	br      *bufio.Reader
@@ -414,7 +462,10 @@ type Body struct {
 	Trailer []HeaderField
 }
 
-// Read implements io.Reader.
+// Read implements io.Reader. It returns io.EOF at the clean end of the
+// body, io.ErrUnexpectedEOF if the stream ends mid-frame, and otherwise
+// the stream or connection error (a reset, the context ending) or a
+// protocol error.
 func (b *Body) Read(p []byte) (int, error) {
 	for b.left == 0 {
 		if b.err != nil {
@@ -476,7 +527,10 @@ func (b *Body) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Close abandons the rest of the body.
+// Close releases the body. If it was not read to io.EOF, the rest is
+// abandoned: the stream is reset in both directions, which also stops
+// sending the request body. Close always returns nil and may be called
+// more than once.
 func (b *Body) Close() error {
 	b.stop()
 	if b.err != io.EOF {

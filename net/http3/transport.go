@@ -21,8 +21,10 @@ import (
 )
 
 // Transport is an http.RoundTripper that sends requests over HTTP/3, so
-// net/http.Client can use it. It keeps one connection per endpoint and
-// shares it between concurrent requests. The zero value is usable.
+// net/http.Client can use it. It keeps one connection per server name and
+// endpoint and shares it between concurrent requests. It is safe for
+// concurrent use. The zero value is usable; set the fields before first
+// use and do not change them afterwards.
 type Transport struct {
 	// TLSClientConfig is cloned for each connection; NextProtos is set to
 	// "h3" and ServerName to the origin host when empty.
@@ -35,11 +37,22 @@ type Transport struct {
 
 	mu    sync.Mutex
 	conns map[string]*connEntry
+
+	// dialConn replaces dial in tests.
+	dialConn func(ctx context.Context, serverName, addr string) (h3Conn, error)
+}
+
+// h3Conn is the part of *ClientConn the Transport uses.
+type h3Conn interface {
+	RoundTrip(ctx context.Context, req *Request) (*Response, error)
+	Usable() bool
+	Close() error
+	ConnectionState() tls.ConnectionState
 }
 
 type connEntry struct {
 	ready chan struct{}
-	cc    *ClientConn
+	cc    h3Conn
 	err   error
 }
 
@@ -64,16 +77,21 @@ func (e *DialError) Unwrap() error { return e.Err }
 // the server or an error closes them, or until [Transport.CloseIdleConnections].
 //
 // Ownership: RoundTrip always closes req.Body: on error before
-// returning, on success when resp.Body is closed. The caller must close
-// resp.Body. resp.Request is req. resp.TLS is the QUIC connection's
+// returning, on success when resp.Body is closed. After a GOAWAY retry
+// (below) it closes the original body before sending the copy from
+// req.GetBody, and closes the copy in the same way. The caller must close
+// resp.Body. resp.Request is req, even after a retry. resp.TLS is the QUIC connection's
 // TLS state, with NegotiatedProtocol "h3", and belongs to the caller; its
 // certificate slices are shared and must not be modified.
 //
 // Errors: a non-https URL is an error. A failure to reach the server or
 // complete the handshake is a [*DialError], and nothing was sent. If the
-// server sends GOAWAY before the request is accepted, RoundTrip retries
-// once on a new connection when the body is nil or req.GetBody is set,
-// and otherwise returns [ErrGoAway]. Cancelling req's context aborts the
+// pooled connection had already received GOAWAY when the request's stream
+// was to be opened, RoundTrip retries once on a new connection when the
+// body is nil or req.GetBody is set, and otherwise returns [ErrGoAway]; an
+// error from req.GetBody is returned as is. A request the server refuses
+// after GOAWAY (a stream reset) is not retried; its stream error is
+// returned. Cancelling req's context aborts the
 // exchange, including a later read of resp.Body. A response with a
 // non-2xx status is not an error.
 //
@@ -95,9 +113,12 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // RoundTripAlt sends req to the HTTP/3 endpoint addr ("host:port"), which
 // may differ from the URL's host (an Alt-Svc alternative). TLS still
-// authenticates the URL's host.
+// authenticates the URL's host. It follows [Transport.RoundTrip]'s rules
+// for connections, bodies, errors and :path, except that it does not
+// check req.URL.Scheme: the caller must only pass https requests.
 func (t *Transport) RoundTripAlt(req *http.Request, addr string) (*http.Response, error) {
 	ctx := req.Context()
+	orig := req
 	fields, err := requestFields(req)
 	if err != nil {
 		closeBody(req)
@@ -115,9 +136,12 @@ func (t *Transport) RoundTripAlt(req *http.Request, addr string) (*http.Response
 		}
 		resp, err := cc.RoundTrip(ctx, &Request{Fields: fields, Body: body})
 		if err == ErrGoAway && attempt == 0 && (body == nil || req.GetBody != nil) {
-			t.drop(addr, cc)
+			t.drop(req.URL.Hostname(), addr, cc)
 			if body != nil {
-				nb, gerr := req.GetBody()
+				// ErrGoAway comes before the stream opens, so body is
+				// unread; send a fresh copy and close this one.
+				closeBody(req)
+				nb, gerr := orig.GetBody()
 				if gerr != nil {
 					return nil, gerr
 				}
@@ -129,7 +153,7 @@ func (t *Transport) RoundTripAlt(req *http.Request, addr string) (*http.Response
 		if err != nil {
 			closeBody(req)
 			if !cc.Usable() {
-				t.drop(addr, cc)
+				t.drop(req.URL.Hostname(), addr, cc)
 			}
 			return nil, err
 		}
@@ -143,7 +167,9 @@ func (t *Transport) RoundTripAlt(req *http.Request, addr string) (*http.Response
 			}
 		}
 		cs := cc.ConnectionState()
-		return toHTTPResponse(req, resp, resp.Body, func() []HeaderField { return resp.Body.Trailer }, &cs), nil
+		hr := toHTTPResponse(req, resp, resp.Body, func() []HeaderField { return resp.Body.Trailer }, &cs)
+		hr.Request = orig
+		return hr, nil
 	}
 }
 
@@ -153,8 +179,11 @@ func closeBody(req *http.Request) {
 	}
 }
 
-// CloseIdleConnections closes every connection with no requests in flight.
-// HTTP/3 connections are multiplexed, so this closes all of them.
+// CloseIdleConnections closes every connection the Transport holds,
+// including those with requests in flight, which then fail: unlike
+// net/http's Transport it does not wait for connections to go idle. It
+// first waits for dials in progress to finish, then closes those
+// connections too. Later requests dial new connections.
 func (t *Transport) CloseIdleConnections() {
 	t.mu.Lock()
 	conns := t.conns
@@ -168,17 +197,20 @@ func (t *Transport) CloseIdleConnections() {
 	}
 }
 
-func (t *Transport) drop(addr string, cc *ClientConn) {
+func connKey(serverName, addr string) string { return serverName + "|" + addr }
+
+func (t *Transport) drop(serverName, addr string, cc h3Conn) {
+	key := connKey(serverName, addr)
 	t.mu.Lock()
-	if e, ok := t.conns[addr]; ok && e.cc == cc {
-		delete(t.conns, addr)
+	if e, ok := t.conns[key]; ok && e.cc == cc {
+		delete(t.conns, key)
 	}
 	t.mu.Unlock()
 	cc.Close()
 }
 
-func (t *Transport) conn(ctx context.Context, serverName, addr string) (*ClientConn, error) {
-	key := serverName + "|" + addr
+func (t *Transport) conn(ctx context.Context, serverName, addr string) (h3Conn, error) {
+	key := connKey(serverName, addr)
 	t.mu.Lock()
 	if t.conns == nil {
 		t.conns = map[string]*connEntry{}
@@ -202,8 +234,15 @@ func (t *Transport) conn(ctx context.Context, serverName, addr string) (*ClientC
 	t.conns[key] = e
 	t.mu.Unlock()
 
-	e.cc, e.err = t.dial(ctx, serverName, addr)
+	if t.dialConn != nil {
+		e.cc, e.err = t.dialConn(ctx, serverName, addr)
+	} else if cc, err := t.dial(ctx, serverName, addr); err != nil {
+		e.err = err
+	} else {
+		e.cc = cc
+	}
 	if e.err != nil {
+		e.cc = nil
 		t.mu.Lock()
 		if t.conns[key] == e {
 			delete(t.conns, key)
@@ -452,7 +491,10 @@ func (b *bodyAdapter) Close() error {
 	return b.body.Close()
 }
 
-// AltRoundTripper sends a request to an alternative endpoint. *Transport
+// AltRoundTripper sends a request to an alternative endpoint addr
+// ("host:port") while authenticating the URL's host, with the body and
+// error rules of [Transport.RoundTripAlt]; in particular a failure to
+// connect, before anything is sent, must be a [*DialError]. *Transport
 // implements it.
 type AltRoundTripper interface {
 	RoundTripAlt(req *http.Request, addr string) (*http.Response, error)
@@ -463,11 +505,22 @@ type AltRoundTripper interface {
 // Alt-Svc response fields, and sends later requests to those origins over
 // HTTP/3. If an HTTP/3 endpoint can't be reached, it is marked broken in
 // Cache and the request goes through Base, as browsers do.
+//
+// The zero value is usable. Set the fields before first use and do not
+// change them afterwards; AltSvcTransport is then safe for concurrent use.
 type AltSvcTransport struct {
-	Base  http.RoundTripper // default http.DefaultTransport
-	H3    AltRoundTripper   // default a new *Transport
-	Cache *altsvc.Cache     // default a new cache
-	Now   func() time.Time  // default time.Now
+	// Base carries requests not sent over HTTP/3. Default
+	// http.DefaultTransport.
+	Base http.RoundTripper
+	// H3 carries HTTP/3 requests. Default a new *Transport.
+	H3 AltRoundTripper
+	// Cache holds the alternatives learned from Alt-Svc fields, keyed by
+	// [Origin], and which of them are broken (unreachable, retried after
+	// a backoff). It may be shared between transports. Default a new,
+	// empty cache.
+	Cache *altsvc.Cache
+	// Now is the clock for Alt-Svc lifetimes and backoff. Default time.Now.
+	Now func() time.Time
 
 	once sync.Once
 }
@@ -489,12 +542,22 @@ func (t *AltSvcTransport) init() {
 	})
 }
 
-// Origin returns the Alt-Svc cache key for an https URL host.
+// Origin returns the Alt-Svc cache key for an https URL host
+// ("host" or "host:port"): "https://" plus the lower-cased host and the
+// port, 443 by default.
 func Origin(host string) string {
 	return "https://" + strings.ToLower(hostPort(host))
 }
 
-// RoundTrip implements http.RoundTripper.
+// RoundTrip implements http.RoundTripper. Non-https requests go to Base
+// unchanged. For https, if Cache holds usable h3 alternatives for the
+// origin and the request can be replayed (no body, or req.GetBody set),
+// it tries each through H3 in order; a [*DialError] marks that
+// alternative broken and moves on to the next, then to Base. Any other
+// error from H3 is returned without falling back, since the request may
+// have been sent. A request whose body cannot be replayed always goes to
+// Base. Alt-Svc fields on every response, from H3 or Base, update Cache.
+// Body and response ownership are those of the transport that answered.
 func (t *AltSvcTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	t.init()
 	if req.URL.Scheme != "https" {
@@ -545,7 +608,9 @@ func (t *AltSvcTransport) learn(origin string, resp *http.Response) {
 	}
 }
 
-// CloseIdleConnections forwards to Base and H3 when they support it.
+// CloseIdleConnections calls CloseIdleConnections on Base and H3 when
+// they have it. For the default H3 that closes all its connections; see
+// [Transport.CloseIdleConnections].
 func (t *AltSvcTransport) CloseIdleConnections() {
 	t.init()
 	type closer interface{ CloseIdleConnections() }

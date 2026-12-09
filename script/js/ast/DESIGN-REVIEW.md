@@ -129,9 +129,10 @@ WeakRef uses weak.Pointer and FinalizationRegistry runtime.AddCleanup,
 with cleanups posted as jobs. weak.Pointer cannot express ephemerons, and
 a weak-keyed map leaks when a value refers to its key. So WeakMap and
 WeakSet use an inverted table: each entry lives on the key object (or
-symbol) in a small map keyed by the WeakMap's identity; the WeakMap keeps
+symbol) in a small map keyed by a per-WeakMap token, not by the WeakMap
+itself, which would then be kept alive by its keys. The WeakMap keeps
 weak pointers to its keys and an AddCleanup that drops its entries from
-live keys.
+keys still alive.
 
 Wrapper identity (decided, below): one JS wrapper per Go DOM object
 needs a wrapper slot on the DOM type; a map in the realm either keeps
@@ -143,8 +144,9 @@ slot and there is no realm-side map. The engine sees it as an interface:
 
 realm.Wrap(cls, node) returns the slot's wrapper or creates one and
 stores it. The node holds its wrapper strongly and the wrapper holds the
-node, a cycle Go's GC collects. A node adopted into another document's
-realm gets a new wrapper there (the slot keeps the node's current realm).
+node, a cycle Go's GC collects. The slot holds one wrapper, for the
+realm of the node's document; adoption into another realm's document
+replaces it.
 
 Intl hook: no Intl in the first release (decided, below). Locale-aware
 methods (toLocaleString, localeCompare, toLocaleUpperCase) use the

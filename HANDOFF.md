@@ -8,9 +8,7 @@ Two lead teams take turns on radlib-go and radui-go. Whichever team stops writes
 2. Short-lived workers: one worker per batch or task. End it when done; don't keep idle workers.
 3. Model fit: Sonnet or Haiku for docs, stale branches and mechanical work. Opus or Fable only for conflicts, review and security.
 4. Small output: tests show failures only (`-run`, `| tail`, filtered `-json`). Don't dump full logs or diffs into context; read only the hunks you need.
-5. Shorthand is optional, and only for messages and reports (Josh, 3:47 PM CT); reasoning, briefs and end-of-turn text are in normal language.
-6. No polling or sleep loops; wait for notifications.
-7. Codes: only those in SHORTHAND.md; add a new one there first.
+5. No polling or sleep loops; wait for notifications.
 
 ## Halt and prepare for handoff (Josh's standing rule)
 
@@ -36,7 +34,7 @@ Written by the Library Manager (lead) session session_0128EypZtoaAzXnzsSL2NX6U, 
 
 **What goes where:** see TEAM.md "What goes where". Josh's decisions and tests are in TASKS.md "Needs Josh".
 
-**Coordination files stay in the repo (Josh, standing rule):** "Make sure it is known that all md files like tasks handoff morning shorthand etc will stay in the repo!" HANDOFF.md, TASKS.md (with Josh's list under "Needs Josh"), SHORTHAND.md, TEAM.md, DECISIONS.md and PLAN.md are committed and pushed to main, never kept only in a workspace.
+**Coordination files stay in the repo (Josh, standing rule):** HANDOFF.md, TASKS.md (with Josh's list under "Needs Josh"), TEAM.md, DECISIONS.md and PLAN.md are committed and pushed to main, never kept only in a workspace.
 
 **How the lead works:** the lead merges (`git merge --no-ff`, gates: `CGO_ENABLED=0 go build ./...`, vet on touched packages, `go test -race` on touched packages, `go run ./internal/apicompat -old v0.4.0 -only-breaks` with 0 failing), deletes the branch, and updates the .md files. Workers build; the reviewer (and QA for behaviour changes) gates. Worker sessions are listed in TEAM.md; the lead may run short in-session agents (Sonnet for mechanical work, Opus for conflicts and review). Auth: RADON_GIT_TOKEN through the git credential helper; never print it or remote URLs.
 

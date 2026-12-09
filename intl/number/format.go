@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -539,15 +540,18 @@ func (f *Formatter) numberParts(r result, exp int) []Part {
 	ip := r.ip
 	p := f.groupPat
 	if f.minGroup > 0 && p.primary > 0 && len(ip) >= p.primary+f.minGroup && f.r.Notation != "scientific" && f.r.Notation != "engineering" {
+		// Groups are cut from the right, then reversed (prepending
+		// each one made huge integers quadratic).
 		var groups []string
 		rest := ip
 		size := p.primary
 		for len(rest) > size {
-			groups = append([]string{rest[len(rest)-size:]}, groups...)
+			groups = append(groups, rest[len(rest)-size:])
 			rest = rest[:len(rest)-size]
 			size = p.second
 		}
-		groups = append([]string{rest}, groups...)
+		groups = append(groups, rest)
+		slices.Reverse(groups)
 		for i, g := range groups {
 			if i > 0 {
 				out = append(out, Part{"group", f.sym["group"]})

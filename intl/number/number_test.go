@@ -7,6 +7,7 @@ import (
 	"math"
 	"math/big"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -273,6 +274,32 @@ func TestPluralOperand(t *testing.T) {
 	for v, want := range map[float64]string{1: "1.00", -2.3456: "2.346", 1234567: "1234567.00"} {
 		if got := f.PluralOperand(v); got != want {
 			t.Errorf("PluralOperand(%v) = %q, want %q", v, got, want)
+		}
+	}
+}
+
+// TestGroupingLinear checks that grouping a huge integer costs memory
+// linear in its digits. Prepending each group to a slice copied the
+// slice every time: FormatBig of 160,000 digits took 50 s.
+func TestGroupingLinear(t *testing.T) {
+	f, err := New("en", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{3000, 30000} {
+		b, _ := new(big.Int).SetString(strings.Repeat("9", n), 10)
+		want := strings.Repeat("999,", n/3-1) + "999"
+		if got := f.FormatBig(b); got != want {
+			t.Fatalf("FormatBig(%d nines) is wrong (%d bytes)", n, len(got))
+		}
+		// The input itself takes about 5n bytes to print (digits, parts,
+		// output); quadratic copying would take n*n/9 * 16.
+		var m0, m1 runtime.MemStats
+		runtime.ReadMemStats(&m0)
+		f.FormatBig(b)
+		runtime.ReadMemStats(&m1)
+		if alloc := m1.TotalAlloc - m0.TotalAlloc; alloc > uint64(200*n) {
+			t.Errorf("FormatBig(%d digits) allocated %d bytes", n, alloc)
 		}
 	}
 }

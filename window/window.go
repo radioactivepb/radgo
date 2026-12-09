@@ -14,7 +14,11 @@ var ErrUnsupported = errors.New("window: platform not supported")
 
 // Options configure a new window. Sizes are in logical units, which the
 // window's Scale converts to device pixels.
+//
+// The zero Options make a 640 by 480 window with no title and no size
+// limits.
 type Options struct {
+	// Title is the window's title; it can be changed with SetTitle.
 	Title  string
 	Width  int // default 640
 	Height int // default 480

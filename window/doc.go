@@ -2,6 +2,15 @@
 // through one API on every supported platform (Wayland on Linux, macOS,
 // and experimentally Windows). Apps never import the platform packages.
 //
+// Use it when the app draws its own content into a framebuffer: a
+// canvas, a game, a terminal, a custom renderer. For buttons, text fields,
+// lists and layout, use package widget, which runs on top of a Window
+// (widget.Run replaces the loop below). To draw images without a screen,
+// package gfx alone is enough.
+//
+// Sizes and positions in events and Options are logical pixels; the
+// framebuffer is in device pixels, Scale times larger (FramebufferSize).
+//
 // The loop is explicit: the app polls for events, draws into the window's
 // framebuffer (a *gfx.Surface in device pixels) and presents it.
 //

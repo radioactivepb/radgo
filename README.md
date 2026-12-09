@@ -32,6 +32,23 @@ go env -w GOPRIVATE=git.radon.win
 
 API conventions for this repository and radlib-go are in [API.md](API.md).
 
+## Where to start
+
+The packages form layers; take the highest one that fits and ignore
+the rest.
+
+| Area | Packages | Start here when |
+|---|---|---|
+| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/pdfexport` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. |
+| Windows and input | `window` | you draw everything yourself (a canvas, a game, a terminal) and want a native window, input events and a framebuffer. |
+| Drawing | `gfx`, `gfx/pdfcanvas` | you need 2D graphics without a screen: images, PDFs, tests. |
+| Text | `text` | you measure and draw text yourself, on a `gfx` surface or in a custom widget. |
+| Accessibility | `a11y` | you draw your own interface with `window` and must describe it to screen readers; `widget` users get it for free. |
+| Platform | `platform/wayland`, `platform/wayland/xkb`, `platform/wayland/xkb/compose`, `platform/darwin` | you are working on a `window` backend. Apps never import these. |
+
+Every package's doc says what it is for, when not to use it, and has a
+short quick start; `go doc` on it is the reference.
+
 ## Rules
 
 - **Never cgo.** No C compiler, no linked C libraries. Wayland is spoken

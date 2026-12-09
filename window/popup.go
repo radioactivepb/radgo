@@ -124,6 +124,7 @@ func (w *Window) setPosition(x, y int) {
 // MoveEvent reports where a popup was placed: its top left, margin
 // included, in its top-level window's content coordinates.
 type MoveEvent struct {
+	// Window is the popup; X and Y are in logical pixels.
 	Window *Window
 	X, Y   int
 }

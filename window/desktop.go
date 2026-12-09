@@ -20,6 +20,8 @@ const (
 // after the app starts, if the desktop says, and whenever they change.
 // It concerns every window; Target is nil.
 type AppearanceEvent struct {
+	// Scheme is the light or dark preference (NoPreference when the
+	// desktop states none); HighContrast is the accessibility setting.
 	Scheme       ColorScheme
 	HighContrast bool
 	Accent       gfx.Color // the user's accent colour, if HasAccent
@@ -52,6 +54,8 @@ const (
 // it matches any glob pattern ("*.png") or MIME type ("image/png",
 // "image/*"). macOS uses only the patterns of the form "*.ext".
 type FileFilter struct {
+	// Name is shown in the dialog ("Images"); Patterns and MIMEs are
+	// what it matches.
 	Name     string
 	Patterns []string
 	MIMEs    []string
@@ -59,6 +63,9 @@ type FileFilter struct {
 
 // FileDialog describes a native file dialog. Only Mode is required.
 type FileDialog struct {
+	// Mode says what is chosen. Title and AcceptLabel, if not empty,
+	// replace the dialog's title and its accept button's label;
+	// Filters, if any, are the file types offered.
 	Mode        FileDialogMode
 	Title       string
 	AcceptLabel string
@@ -76,6 +83,7 @@ type FileDialog struct {
 // FileDialogEvent reports the result of a dialog shown with
 // ShowFileDialog.
 type FileDialogEvent struct {
+	// Window is the window the dialog belongs to.
 	Window *Window
 	ID     int // as ShowFileDialog returned
 	// Paths are the chosen files or folder.

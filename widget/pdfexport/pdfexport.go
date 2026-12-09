@@ -19,6 +19,10 @@
 //
 // The widget must not be shown in a window at the same time: Write
 // attaches it to a Root of its own. Make a fresh one to export.
+//
+// Use it to print what an app already shows as widgets. For PDF drawing
+// that is not widgets, use gfx/pdfcanvas; for full control of the file,
+// radlib-go's doc/pdf.
 package pdfexport
 
 import (

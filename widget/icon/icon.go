@@ -12,6 +12,10 @@
 // with its own drawings, bitmaps (widget.ImageIcon) or recoloured
 // versions (widget.TintIcon) on an equal footing. Lookup finds an icon
 // by its name, for toolbars configured from a settings file.
+//
+// Icons are drawn, not bitmaps, so there is nothing to load and nothing
+// to free. They do not cover every need: for a brand logo or a file-type
+// picture use widget.ImageIcon.
 package icon
 
 import (

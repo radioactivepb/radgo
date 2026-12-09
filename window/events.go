@@ -2,7 +2,11 @@ package window
 
 // Event is any event delivered by App.Poll. Each event names the window it
 // concerns.
+//
+// Poll also delivers the app's own Event types, posted with App.Post.
 type Event interface {
+	// Target returns the window the event concerns, or nil for events
+	// about no window (desktop settings, the app's own posted events).
 	Target() *Window
 }
 
@@ -13,6 +17,7 @@ type CloseEvent struct{ Window *Window }
 // ResizeEvent reports a new content size. Width and Height are logical;
 // FramebufferWidth and FramebufferHeight are device pixels.
 type ResizeEvent struct {
+	// Window is the window the event concerns, as Target returns it.
 	Window                              *Window
 	Width, Height                       int
 	FramebufferWidth, FramebufferHeight int
@@ -20,18 +25,27 @@ type ResizeEvent struct {
 
 // ScaleEvent reports a new HiDPI scale.
 type ScaleEvent struct {
+	// Window is the window the event concerns; Scale is its new device
+	// pixels per logical pixel (2 on a typical HiDPI screen, fractional
+	// values such as 1.5 where the desktop supports them).
 	Window *Window
 	Scale  float64
 }
 
 // FocusEvent reports gaining or losing keyboard focus.
 type FocusEvent struct {
+	// Window is the window the event concerns; Focused says whether it
+	// now has the keyboard.
 	Window  *Window
 	Focused bool
 }
 
 // WindowState is how the window manager is showing a window.
+//
+// The zero WindowState is a normal window.
 type WindowState struct {
+	// Maximized and Fullscreen are set while the window is shown that
+	// way.
 	Maximized  bool
 	Fullscreen bool
 	Tiled      bool // docked against screen edges by a tiling layout
@@ -41,6 +55,7 @@ type WindowState struct {
 // StateEvent reports that the window's state changed, by the user or
 // after SetMaximized, SetFullscreen or Minimize.
 type StateEvent struct {
+	// Window is the window the event concerns; State is its new state.
 	Window *Window
 	State  WindowState
 }
@@ -50,6 +65,7 @@ type StateEvent struct {
 // FocusEvent, and a release whose press happened before the window had
 // focus is not reported.
 type KeyEvent struct {
+	// Window is the window the event concerns, as Target returns it.
 	Window *Window
 	// Key is the logical key for the current layout (what is printed on
 	// the key), or KeyUnknown.
@@ -58,14 +74,16 @@ type KeyEvent struct {
 	// virtual key code on macOS, scan code on Windows with 0x100 added
 	// for extended keys), stable across layouts.
 	Code    uint32
-	Pressed bool
-	Repeat  bool
-	Mods    Mods
+	Pressed bool // false for a release
+	Repeat  bool // a press repeated while the key is held
+	Mods    Mods // the modifiers held, Caps Lock and Num Lock included
 }
 
 // TextEvent carries text typed by a key press, after layout, modifiers
 // and dead keys are applied. Control characters are not included.
 type TextEvent struct {
+	// Window is the window the event concerns; Text is UTF-8, often one
+	// character, sometimes more (a dead key that did not combine).
 	Window *Window
 	Text   string
 }
@@ -73,6 +91,8 @@ type TextEvent struct {
 // PointerEvent reports pointer motion, entry and exit. X and Y are logical
 // coordinates relative to the content's top-left corner.
 type PointerEvent struct {
+	// Window is the window the event concerns, Kind what happened, X
+	// and Y where (logical pixels), Mods the modifiers held.
 	Window *Window
 	Kind   PointerKind
 	X, Y   float64
@@ -82,7 +102,8 @@ type PointerEvent struct {
 // PointerKind distinguishes pointer events.
 type PointerKind uint8
 
-// PointerKind values.
+// PointerKind values: the pointer moved within the window, came into
+// it, or left it.
 const (
 	PointerMove PointerKind = iota
 	PointerEnter
@@ -95,6 +116,9 @@ const (
 // switch): the window then reports the release itself, at the last known
 // position, before the PointerLeave.
 type ButtonEvent struct {
+	// Window is the window the event concerns, Button the button and
+	// Pressed whether it went down; X and Y are where, in logical
+	// pixels, and Mods the modifiers held.
 	Window  *Window
 	Button  Button
 	Pressed bool
@@ -119,6 +143,8 @@ const (
 // is 1); positive DY scrolls down, positive DX right. Precise is true for
 // touchpads and other smooth sources, whose deltas can be fractional.
 type ScrollEvent struct {
+	// Window is the window the event concerns. X and Y are the
+	// pointer's position (logical pixels) and Mods the modifiers held.
 	Window  *Window
 	DX, DY  float64
 	Precise bool
@@ -140,6 +166,8 @@ const (
 // the window. To take the drop, call Window.AcceptDrop with one of the
 // offered types while handling DropEnter or DropMove.
 type DropEvent struct {
+	// Window is the window the event concerns, Kind what happened, and
+	// X and Y the pointer's position in logical pixels.
 	Window *Window
 	Kind   DropKind
 	X, Y   float64
@@ -160,6 +188,8 @@ const (
 
 // DragEndEvent reports the end of a drag started with Window.StartDrag.
 type DragEndEvent struct {
+	// Window is the window the drag started from; Action is what the
+	// receiver did with the data.
 	Window *Window
 	Action DragAction
 }
@@ -170,6 +200,9 @@ type DragEndEvent struct {
 // caret. Only windows that called EnableTextInput get them; typed text
 // the input method does not handle still arrives as TextEvent.
 type IMEEvent struct {
+	// Window is the window the event concerns. Preedit is the
+	// uncommitted text to show (empty to end composition), Commit the
+	// text to insert, and DeleteBefore and DeleteAfter are byte counts.
 	Window                    *Window
 	Preedit                   string
 	CursorBegin, CursorEnd    int // the input method's cursor in Preedit, bytes; -1 hides it

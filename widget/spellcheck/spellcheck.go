@@ -14,6 +14,10 @@
 // text, so typing re-checks only the line being edited. URLs and email
 // addresses are skipped; Ignore skips anything else that is not prose,
 // such as code (syntax.Highlighter.HasScope tells where that is).
+//
+// It needs a Hunspell dictionary on disk (spell.OpenLang finds the
+// installed ones); without one there is nothing to check against. It
+// checks words, not grammar.
 package spellcheck
 
 import (

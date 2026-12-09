@@ -19,6 +19,12 @@
 //
 // Package widget/pdfexport uses it to print widget trees, such as a
 // Markdown document, across pages.
+//
+// Use it to draw your own vector graphics into a PDF. To print a widget
+// tree with page breaks, use widget/pdfexport, which builds on it; to
+// write PDF without gfx (forms, raw page content), use radlib-go's
+// doc/pdf directly. A Canvas and its Document are for one goroutine at a
+// time, and the canvas draws only until the writer is closed.
 package pdfcanvas
 
 import (

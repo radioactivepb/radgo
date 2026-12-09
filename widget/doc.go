@@ -2,6 +2,12 @@
 // widgets laid out with flex-style rows and columns, themed (light and
 // dark), and driven by the same explicit poll loop as package window.
 //
+// Use it for desktop application windows: forms, lists, editors,
+// documents, dialogs and menus. It is not a web view and does not lay out
+// HTML. An app that draws everything itself (a game, a canvas) needs only
+// package window and gfx; to render without a window, give a Root an
+// offscreen Host (see Host) or print with package widget/pdfexport.
+//
 // A Root binds a widget tree to a window. Feed it the window's events and
 // call Frame once per loop iteration; it lays out, paints and presents
 // only when something changed:

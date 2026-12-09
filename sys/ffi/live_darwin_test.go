@@ -193,19 +193,28 @@ func TestLiveCallPointerSurvivesStackGrowth(t *testing.T) {
 	// The same for Call: the uintptr(unsafe.Pointer(...)) argument is made
 	// before Call runs, and the stack may grow inside Call. testHookCall
 	// makes it grow there every time.
+	//
+	// The goroutine that makes the call sets the hook just before Call and
+	// clears it just after, before it sends on got, so the hook is gone
+	// before the test returns and the next test cannot see it. The send on
+	// moved does not block: if the hook fires more than once, only the
+	// first answer is kept.
 	memset := libSystem(t).MustSym("memset")
 	got := make(chan string)
 	moved := make(chan bool, 1)
 	go func() {
+		var buf [32]byte
 		testHookCall = func() {
 			var mark byte
 			before := uintptr(unsafe.Pointer(&mark))
 			growStack(1024)
-			moved <- stackMoved(&mark, before)
+			select {
+			case moved <- stackMoved(&mark, before):
+			default:
+			}
 		}
-		defer func() { testHookCall = nil }()
-		var buf [32]byte
 		Call(memset, uintptr(unsafe.Pointer(&buf[0])), 'x', uintptr(len(buf)))
+		testHookCall = nil
 		got <- string(buf[:])
 	}()
 	s := <-got

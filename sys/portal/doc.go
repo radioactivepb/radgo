@@ -1,0 +1,21 @@
+// Package portal is a client for the XDG desktop portal
+// (org.freedesktop.portal.Desktop on the session bus), the desktop's own
+// services for sandboxed and ordinary programs alike: native file open
+// and save dialogs, the appearance settings (dark mode, accent colour,
+// contrast), opening URIs in the user's preferred application, and
+// global shortcuts. Portal.Bus gives the connection for interfaces this
+// package doesn't wrap.
+//
+// A Portal serves calls from any number of goroutines. Calls that show
+// UI block until the user answers, or until their context ends, which
+// closes the dialog.
+//
+// The package exists only on Unix; on other systems it is empty. Guard
+// its use with a build constraint (//go:build unix).
+//
+// # Status
+//
+// Experimental: the portal calls have been tested against fake portals on
+// a private bus, not against xdg-desktop-portal itself or a real desktop
+// backend.
+package portal

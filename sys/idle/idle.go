@@ -16,6 +16,13 @@
 // macOS both come from IOKit and the window server. Wayland programs
 // that have a window can also use the compositor's idle protocol, which
 // radui exposes.
+//
+// # Status
+//
+// Experimental: the Linux backend has been tested against fake Mutter,
+// screen saver and logind services on a private bus, not against the real
+// ones. The macOS backend compiles but has never run on a Mac; there locks
+// are noticed by polling.
 package idle
 
 import (

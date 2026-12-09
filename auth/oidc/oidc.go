@@ -317,12 +317,30 @@ type idClaims struct {
 	CHash    string          `json:"c_hash"`
 }
 
-func unix(f float64) time.Time {
+// unix converts a NumericDate. Values outside years 1 to 9999 are
+// refused: converting them to int64 seconds and adding the leeway
+// overflows, which turned an iat far in the future into one in the past.
+func unix(name string, f float64) (time.Time, error) {
+	if !(f >= -62135596800 && f <= 253402300799) {
+		return time.Time{}, fmt.Errorf("oidc: ID token %s out of range", name)
+	}
 	sec := int64(f)
-	return time.Unix(sec, int64((f-float64(sec))*1e9))
+	return time.Unix(sec, int64((f-float64(sec))*1e9)), nil
 }
 
-// Verify checks an ID token's signature and claims.
+// Verify checks an ID token's signature and claims (OpenID Connect Core
+// section 3.1.3.7) and returns them. The token must be a compact JWS
+// signed with one of Algorithms (RS256 when empty) by a key from Keys;
+// ctx bounds any JWKS fetch. iss must equal Issuer exactly, sub must be
+// present, aud must contain ClientID (unless SkipClientIDCheck), and with
+// several audiences azp must be ClientID. exp and iat are required;
+// exp, iat and auth_time are NumericDates in seconds since the Unix
+// epoch, and values outside years 1 to 9999 are refused. Expiry,
+// issued-in-the-future and MaxAge checks allow Leeway (one minute when
+// zero). The nonce is not checked here: call IDToken.CheckNonce.
+//
+// Every failure returns a non-nil error and a nil token. Verify is safe
+// for concurrent use as long as the Verifier's fields are not changed.
 func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, error) {
 	if v.Keys == nil {
 		return nil, errors.New("oidc: Verifier has no keys")
@@ -396,7 +414,12 @@ func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, err
 	if c.Exp == nil || c.Iat == nil {
 		return nil, errors.New("oidc: ID token without exp or iat")
 	}
-	t.Expiry, t.IssuedAt = unix(*c.Exp), unix(*c.Iat)
+	if t.Expiry, err = unix("exp", *c.Exp); err != nil {
+		return nil, err
+	}
+	if t.IssuedAt, err = unix("iat", *c.Iat); err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	if v.Now != nil {
 		now = v.Now()
@@ -412,7 +435,9 @@ func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, err
 		return nil, errors.New("oidc: ID token issued in the future")
 	}
 	if c.AuthTime != nil {
-		t.AuthTime = unix(*c.AuthTime)
+		if t.AuthTime, err = unix("auth_time", *c.AuthTime); err != nil {
+			return nil, err
+		}
 	}
 	if v.MaxAge > 0 {
 		if c.AuthTime == nil {

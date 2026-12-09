@@ -354,3 +354,30 @@ func TestVerifyRejectsAmbiguousClaimNames(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// An iat (or auth_time) past year 9999 used to overflow on conversion and
+// on adding the leeway, so a token "issued" 292 billion years from now
+// passed the issued-in-the-future check. Dates outside years 1 to 9999
+// are refused, as auth/jwt refuses them.
+func TestVerifyRejectsOutOfRangeDates(t *testing.T) {
+	f := newOP(t)
+	ctx := context.Background()
+	v := &Verifier{Issuer: f.URL, ClientID: "client", Algorithms: []string{jose.ES256},
+		Keys: StaticKeySet(&jose.KeySet{Keys: []*jose.Key{f.key.Public()}})}
+	for name, claims := range map[string]map[string]any{
+		"iat 9.3e18":        {"iat": 9.3e18},
+		"iat max int64":     {"iat": json.Number("9223372036854775807")},
+		"iat year 10000":    {"iat": int64(253402300800)},
+		"exp 1e300":         {"exp": 1e300},
+		"exp -1e300":        {"exp": -1e300},
+		"auth_time 9.3e18":  {"auth_time": 9.3e18},
+		"auth_time -9.3e18": {"auth_time": -9.3e18},
+	} {
+		if _, err := v.Verify(ctx, f.token(t, f.key, claims)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := v.Verify(ctx, f.token(t, f.key, map[string]any{"exp": int64(253402300799)})); err != nil {
+		t.Fatalf("exp in year 9999: %v", err)
+	}
+}

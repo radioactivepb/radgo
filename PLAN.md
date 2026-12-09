@@ -2646,6 +2646,71 @@ Open, not fixed:
   name. Its doc says it follows CNAMEs within the answer. Not proven
   or changed here.
 - Rerun quic FuzzDatagram for 60 s on an idle machine.
+## Reviewer notes: fuzz-formats (2026-12-09, 5:30 AM CST)
+
+Scope: fuzz targets for parsers of untrusted input that had none:
+auth/jwt, auth/oidc, crypto/cose, doc/internal/opc, archive/extract,
+archive/zipx. Branch au/fuzz-formats (rebased on f57c1b2). Cut short by
+the Print2CAD release: text/atom and media/internal/pktdur were not
+started. Earlier notes (jwt ba875af, oidc 39715ea claim names) were
+already fixed; not redone.
+
+Fixed (each with a test that fails without the fix):
+- auth/oidc oidc.go:323 (0476335): exp, iat and auth_time were converted
+  with int64(float) and the leeway added without a range check, so an iat
+  of 9.3e18 (year 292 billion) wrapped and passed the issued-in-the-future
+  check (386 too). Values outside years 1 to 9999 are refused, as in
+  auth/jwt. TestVerifyRejectsOutOfRangeDates, corpus FuzzVerifyClaims.
+- crypto/cose cose.go:229 (4e263be): RSA exponents up to 2^32-1 were
+  accepted; crypto/rsa never verifies with E over 2^31-1, and on 386
+  int(e) wrapped (0xffffffff became -1). TestRSAExponentRange, corpus
+  FuzzParseKey.
+- crypto/cose cose.go:508 (85c68b2): Sign1.Algorithm used int(v), so the
+  unsigned alg 2^64-7, and on 386 -7-2^32 and 2^32-7, read as ES256. A
+  value not fitting an int now reads as 0 (refused).
+  TestSign1AlgorithmNoWrap.
+- encoding/cbor decode.go:621 (72695ea): decoding into map[any]any or
+  map[Tag]T panicked (hash of unhashable []uint8) on a Tag key holding a
+  byte string; found by crypto/cose FuzzParseSign1 through ParseSign1
+  (11-byte input). The check now uses reflect.Value.Comparable.
+  TestUnhashableTagKey, corpus FuzzParseSign1.
+- Docs (25783bc): oidc Verify and cose ParseKey/ParseKeyPrefix now state
+  their checks, ranges, units, errors and concurrency.
+
+Fuzz runs (amd64, shared 4-core host, 2 workers; all clean after fixes):
+| fuzzer | duration | execs |
+|---|---|---|
+| jwt FuzzParseMutated / FuzzParseClaims / FuzzParseToken | 60 s each | 585k / 369k / 611k |
+| oidc FuzzDiscover / FuzzVerifyMutated / FuzzVerifyClaims (after fix) | 60 s each | 373k / 199k / 502k |
+| cose FuzzParseKey / FuzzParseSign1 / FuzzSign1Mutated (after fixes) | 60 s each | 692k / 861k / 652k |
+| cbor FuzzRoundTrip (after fix) | 60 s | 1.24M |
+| opc FuzzWriterRoundTrip / FuzzReader | 60 s each | 538k / see below |
+| extract FuzzTar / FuzzZip / FuzzFile | 60 / 60 / 30 s | 16.5k / 16.1k / see below |
+| zipx FuzzOpenMutated / FuzzOpen | 30 s each | 3.2k / see below |
+The execs counter stays stale for targets with large seeds (opc
+FuzzReader, extract FuzzFile, zipx FuzzOpen): it reported under 50, but a
+100,000-exec run of opc FuzzReader took 13 s, so they run normally.
+Extract fuzzers run in t.TempDir with a sentinel file and directory next
+to the destination: nothing outside changed, no symlink inside leads out
+(lexically and by EvalSymlinks), MaxBytes and MaxFiles held.
+
+Checked, no bug: jwt and oidc never accepted a changed token (strict
+base64url, so no last-character malleability); Discover never enables
+HMAC or none; COSE_Sign1 mutations verify only with payload and
+protected header intact; opc relationship targets are always clean part
+names; zipx size and CRC checks catch one-byte changes, including AES.
+
+Open (not fixed):
+- text/atom, media/internal/pktdur: not fuzzed (release cut).
+- crypto/cose has no COSE_Encrypt; nothing to fuzz there.
+- archive/zipx: a PPMd entry allocates the model size its 2-byte header
+  asks (up to 256 MiB, as 7-Zip; pages are touched lazily). A caller
+  extracting many small hostile entries pays that per entry.
+- archive/extract: extract7z never closes the readers from File.Open.
+- cose: alg is still read from the unprotected header when the protected
+  one has none (cose-wg sign-pass-01 needs it); RFC 9052 says SHOULD be
+  protected.
+- jwt members() and oidc checkClaimNames are still two copies.
 
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 

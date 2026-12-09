@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 
 	"git.radon.win/radon/radlib-go/encoding/cbor"
@@ -88,7 +89,10 @@ type rawKey struct {
 }
 
 // ParseKey parses a CBOR-encoded COSE_Key holding a public key. Private
-// key members are rejected.
+// key members are rejected, as are trailing bytes, unsupported key types
+// and curves, EC points not on the curve, RSA moduli over MaxRSABits and
+// RSA exponents that are even, below 3 or over 2^31-1 (the largest
+// crypto/rsa verifies with).
 func ParseKey(data []byte) (*Key, error) {
 	k, rest, err := ParseKeyPrefix(data)
 	if err != nil {
@@ -101,7 +105,9 @@ func ParseKey(data []byte) (*Key, error) {
 }
 
 // ParseKeyPrefix parses a COSE_Key at the start of data and returns the
-// rest (WebAuthn authenticator data puts extensions after the key).
+// rest (WebAuthn authenticator data puts extensions after the key). It
+// applies the checks of ParseKey except the one for trailing bytes. The
+// rest aliases data.
 func ParseKeyPrefix(data []byte) (*Key, []byte, error) {
 	var m map[int]cbor.RawMessage
 	rest, err := cbor.DecOptions{}.UnmarshalFirst(data, &m)
@@ -218,7 +224,9 @@ func ParseKeyPrefix(data []byte) (*Key, []byte, error) {
 			return nil, nil, errors.New("cose: RSA key n or e missing or invalid")
 		}
 		ev := new(big.Int).SetBytes(e).Int64()
-		if ev < 3 || ev&1 == 0 {
+		// crypto/rsa refuses exponents over 2^31-1, and on 32-bit
+		// platforms int(ev) would wrap.
+		if ev < 3 || ev&1 == 0 || ev > 1<<31-1 {
 			return nil, nil, errors.New("cose: RSA exponent out of range")
 		}
 		// Keys often come from the other side (a WebAuthn client registers
@@ -495,17 +503,24 @@ func ParseSign1(data []byte) (*Sign1, error) {
 }
 
 // Algorithm returns the "alg" header (label 1), from the protected
-// header or, failing that, the unprotected one.
+// header or, failing that, the unprotected one. It returns 0 when alg is
+// absent, not an integer or does not fit an int.
 func (s *Sign1) Algorithm() int {
 	v, ok := s.Protected[uint64(1)]
 	if !ok {
 		v = s.Unprotected[uint64(1)]
 	}
+	// int(v) must not wrap: 2^64-7 (a uint64) and, on 32-bit platforms,
+	// -7-2^32 would otherwise read as ES256.
 	switch v := v.(type) {
 	case int64:
-		return int(v)
+		if int64(int(v)) == v {
+			return int(v)
+		}
 	case uint64:
-		return int(v)
+		if v <= math.MaxInt {
+			return int(v)
+		}
 	case int:
 		return v
 	}

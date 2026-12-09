@@ -615,7 +615,10 @@ func (d *decodeState) mapInto(v reflect.Value) error {
 			d.off = d.itemEnd()
 			continue
 		}
-		if k.Kind() == reflect.Interface && !k.IsNil() && !k.Elem().Type().Comparable() {
+		// Value.Comparable looks at dynamic values: a Tag key whose
+		// content is a byte string has a comparable type but panics
+		// when hashed.
+		if !k.Comparable() {
 			return &SyntaxError{kStart, "map key is not hashable in Go"}
 		}
 		if !d.opts.AllowDuplicateKeys && v.MapIndex(k).IsValid() {

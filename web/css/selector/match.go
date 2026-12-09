@@ -201,6 +201,13 @@ func (c *Complex) match(i int, e Element, ctx *Context, anchor Element) result {
 		return c.match(i-1, s, ctx, anchor)
 	case SubsequentSibling:
 		for s := e.PrevSibling(); s != nil; s = s.PrevSibling() {
+			if anchor != nil && s == anchor {
+				// Relative selector (:has): nothing from the anchor
+				// back can be after it, so the earlier siblings are
+				// no use. Scanning them made "li:has(~ li ~ li)"
+				// cubic in the number of siblings.
+				return failSiblings
+			}
 			if r := c.match(i-1, s, ctx, anchor); r != failLocal {
 				return r
 			}

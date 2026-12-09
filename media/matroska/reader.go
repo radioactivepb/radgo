@@ -16,8 +16,12 @@ import (
 // Limits on what the reader loads into memory.
 const (
 	maxHeaderElement = 64 << 20  // Tracks, Info, Cues, CodecPrivate
-	maxBlock         = 256 << 20 // one block
+	maxBlock         = 256 << 20 // one block, and the frames decoded from it
 )
+
+// maxDecoded bounds the decoded (inflated) frames of one block; a
+// variable so tests can lower it.
+var maxDecoded int64 = maxBlock
 
 // Reader demultiplexes a Matroska or WebM file.
 type Reader struct {
@@ -49,10 +53,10 @@ type Reader struct {
 }
 
 type trackInfo struct {
-	idx        int    // index in tracks
-	defaultDur int64  // ns
-	strip      []byte // header stripping prefix
-	compressed bool   // unsupported compression or encryption
+	idx        int   // index in tracks
+	defaultDur int64 // ns
+	encs       []contentEncoding
+	err        error // why the track's frames cannot be decoded, or nil
 	lacing     bool
 	samples    func([]byte) int64 // samples in an audio frame, -1 if unknown
 	rate       int64
@@ -269,7 +273,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 			case idAudio:
 				parseAudio(&t, d)
 			case idContentEncodings:
-				parseEncodings(ti, d)
+				ti.encs, ti.err = parseEncodings(d)
 			}
 			return nil
 		})
@@ -284,6 +288,19 @@ func (rd *Reader) parseTracks(p []byte) error {
 		}
 		t.ID = int(num)
 		t.Codec = codecName(codecID)
+		if len(t.CodecPrivate) > 0 && ti.err == nil {
+			cp, err := decodeContent(t.CodecPrivate, ti.encs, scopePrivate, maxHeaderElement)
+			if err != nil {
+				ti.err = fmt.Errorf("CodecPrivate: %w", err)
+				cp = nil
+			}
+			t.CodecPrivate = cp
+		} else if ti.err != nil && hasScope(ti.encs, scopePrivate) {
+			t.CodecPrivate = nil // still encoded: never hand it out as is
+		}
+		if ti.err != nil {
+			ti.err = &TrackError{Track: t.ID, Err: ti.err}
+		}
 		if t.Codec == media.CodecPCM {
 			t.PCM.Float = codecID == "A_PCM/FLOAT/IEEE"
 			t.PCM.BigEndian = codecID == "A_PCM/INT/BIG"
@@ -381,42 +398,14 @@ func parseAudio(t *media.Track, d []byte) {
 	}
 }
 
-func parseEncodings(ti *trackInfo, d []byte) {
-	children(d, func(id uint32, d []byte) error {
-		if id != idContentEncoding {
-			return nil
+// hasScope reports whether any encoding applies to the given scope.
+func hasScope(encs []contentEncoding, scope uint64) bool {
+	for _, c := range encs {
+		if c.scope&scope != 0 {
+			return true
 		}
-		typ := uint64(0)
-		algo := uint64(0)
-		var settings []byte
-		hasComp := false
-		children(d, func(id uint32, d []byte) error {
-			switch id {
-			case idContentEncodingType:
-				typ = readUint(d)
-			case idContentCompression:
-				hasComp = true
-				children(d, func(id uint32, d []byte) error {
-					switch id {
-					case idContentCompAlgo:
-						algo = readUint(d)
-					case idContentCompSettings:
-						settings = append([]byte(nil), d...)
-					}
-					return nil
-				})
-			case idContentEncryption:
-				typ = 1
-			}
-			return nil
-		})
-		if typ == 0 && hasComp && algo == 3 {
-			ti.strip = append(ti.strip, settings...)
-		} else {
-			ti.compressed = true
-		}
-		return nil
-	})
+	}
+	return false
 }
 
 // frameSamples returns a function giving the samples in one frame of
@@ -591,8 +580,26 @@ func (rd *Reader) parseCues(p []byte) {
 // Tracks returns the file's tracks. Timestamps are in units of
 // Track.Timescale (1000 per second for the usual TimestampScale).
 // CodecDelay is converted to samples at the track's sample rate and
-// SeekPreroll is in nanoseconds.
+// SeekPreroll is in nanoseconds. CodecPrivate is returned decoded
+// (ContentEncodings with scope 2 undone); it is nil when it is still
+// encoded in a way the package cannot undo (see TrackErr).
 func (rd *Reader) Tracks() []media.Track { return rd.tracks }
+
+// TrackErr returns the *TrackError that ReadPacket returns in place of
+// every block of the track with the given Track.ID, or nil when the
+// track's ContentEncodings are supported (or it has none) or there is no
+// such track. It wraps media.ErrUnsupported for bzlib or lzo1x
+// compression, encryption and scope-4 encodings, and ErrFormat for a
+// malformed ContentEncodings element or a damaged CodecPrivate. Damage
+// found later in single frames is only reported by ReadPacket.
+func (rd *Reader) TrackErr(id int) error {
+	for _, ti := range rd.tinfo {
+		if rd.tracks[ti.idx].ID == id {
+			return ti.err
+		}
+	}
+	return nil
+}
 
 func (rd *Reader) enterCluster(e Element) {
 	rd.inCluster = true
@@ -600,7 +607,20 @@ func (rd *Reader) enterCluster(e Element) {
 	rd.clusterTS = 0
 }
 
-// ReadPacket returns the next frame.
+// ReadPacket returns the next frame, or io.EOF after the last one.
+//
+// Frames of tracks with ContentEncodings are returned decoded: header
+// stripping (ContentCompAlgo 3) and zlib (ContentCompAlgo 0) are undone,
+// highest ContentEncodingOrder first, and a block's inflated frames are
+// limited to the reader's block size (256 MiB). For a block that cannot
+// be decoded ReadPacket returns a *TrackError instead of the block's
+// frames: every block of a track with an unsupported encoding (bzlib,
+// lzo1x, any encryption including WebM's, scope 4; see TrackErr), and
+// single blocks whose zlib data is damaged (ErrFormat) or too large
+// (ErrTooLarge). Compressed or encrypted bytes are never returned as
+// frames. After a *TrackError the Reader stays usable: the next call
+// continues with the next block, so other tracks can still be read.
+// Any other error ends the stream.
 func (rd *Reader) ReadPacket() (media.Packet, error) {
 	for len(rd.queue) == 0 {
 		if rd.eof {
@@ -727,9 +747,26 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 		key = flags&0x80 != 0
 	}
 	invisible := flags&0x08 != 0
+	if ti.err != nil {
+		return ti.err
+	}
 	frames, err := unlace(p, (flags>>1)&3)
 	if err != nil {
 		return nil
+	}
+	if len(ti.encs) > 0 {
+		budget := maxDecoded
+		for i, f := range frames {
+			d, err := decodeContent(f, ti.encs, scopeFrame, budget)
+			if err != nil {
+				return &TrackError{Track: t.ID, Err: err}
+			}
+			budget -= int64(len(d))
+			if budget < 0 {
+				return &TrackError{Track: t.ID, Err: fmt.Errorf("decoded block larger than %d bytes: %w", maxDecoded, ErrTooLarge)}
+			}
+			frames[i] = d
+		}
 	}
 	ts := (rd.clusterTS + rel) * rd.mult
 	defDur := int64(0)
@@ -741,9 +778,6 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 		total = dur * rd.mult
 	}
 	for i, f := range frames {
-		if len(ti.strip) > 0 {
-			f = append(append([]byte(nil), ti.strip...), f...)
-		}
 		pk := media.Packet{Track: t.ID, PTS: ts, DTS: ts, Key: key, Data: f, Discard: invisible, Pos: pos}
 		fs := int64(-1)
 		if ti.samples != nil && ti.rate > 0 {
@@ -908,6 +942,10 @@ func (rd *Reader) alignKey(track int, target int64) error {
 	for len(buf) < 1<<14 {
 		for len(rd.queue) == 0 && !rd.eof {
 			if err := rd.step(); err != nil {
+				var te *TrackError
+				if errors.As(err, &te) {
+					continue // a block of an undecodable track: skip it
+				}
 				if err != io.EOF {
 					return err
 				}

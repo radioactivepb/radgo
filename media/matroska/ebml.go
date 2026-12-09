@@ -2,10 +2,19 @@
 //
 // Reader implements media.Demuxer and media.Seeker: it parses the track
 // list and segment info, then returns the frames of SimpleBlocks and
-// BlockGroups (with Xiph, EBML and fixed-size lacing, header-stripping
-// compression and DiscardPadding) in file order. Seeking uses the Cues
-// when the file has them and scans cluster headers otherwise. Live
-// streams with unknown-size segments and clusters are supported.
+// BlockGroups (with Xiph, EBML and fixed-size lacing and DiscardPadding)
+// in file order. Seeking uses the Cues when the file has them and scans
+// cluster headers otherwise. Live streams with unknown-size segments and
+// clusters are supported.
+//
+// ContentEncodings: header stripping and zlib compression are undone,
+// for frames and for CodecPrivate. bzlib and lzo1x compression and
+// encryption (ContentEncryption, including WebM encryption) are not
+// supported: NewReader still succeeds and lists the track, so the other
+// tracks stay readable, but ReadPacket returns a *TrackError wrapping
+// media.ErrUnsupported in place of each of the track's blocks, and
+// Reader.TrackErr reports it up front. Encoded bytes are never returned
+// as frames.
 //
 // Writer implements media.Muxer. It writes a WebM file when every track
 // uses a WebM codec (VP8, VP9, AV1, Opus, Vorbis, WebVTT) and a Matroska
@@ -97,13 +106,15 @@ const (
 	idChannels          = 0x9F
 	idBitDepth          = 0x6264
 
-	idContentEncodings    = 0x6D80
-	idContentEncoding     = 0x6240
-	idContentEncodingType = 0x5033
-	idContentCompression  = 0x5034
-	idContentCompAlgo     = 0x4254
-	idContentCompSettings = 0x4255
-	idContentEncryption   = 0x5035
+	idContentEncodings     = 0x6D80
+	idContentEncoding      = 0x6240
+	idContentEncodingOrder = 0x5031
+	idContentEncodingScope = 0x5032
+	idContentEncodingType  = 0x5033
+	idContentCompression   = 0x5034
+	idContentCompAlgo      = 0x4254
+	idContentCompSettings  = 0x4255
+	idContentEncryption    = 0x5035
 
 	idCues                = 0x1C53BB6B
 	idCuePoint            = 0xBB
@@ -123,7 +134,8 @@ const (
 const UnknownSize = -1
 
 // Errors the reader returns (possibly wrapped): ErrFormat for malformed
-// data, ErrTooLarge for an element over the reader's size limit.
+// data, ErrTooLarge for an element over the reader's size limit. Both can
+// also arrive inside a *TrackError for one track's undecodable block.
 var (
 	ErrFormat   = errors.New("matroska: malformed file")
 	ErrTooLarge = errors.New("matroska: element too large")

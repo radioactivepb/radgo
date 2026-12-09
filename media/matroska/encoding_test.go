@@ -1,0 +1,362 @@
+package matroska
+
+import (
+	"bytes"
+	"compress/zlib"
+	"errors"
+	"io"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/media"
+)
+
+// Element IDs used only to build test files (RFC 9559 §5.1.4.1.31).
+const (
+	tidEncodingOrder = 0x5031
+	tidEncodingScope = 0x5032
+	tidEncAlgo       = 0x47E1
+	tidEncKeyID      = 0x47E2
+	tidAESSettings   = 0x47E7
+	tidAESCipherMode = 0x47E8
+)
+
+// testTrack describes one track of a hand-built file.
+type testTrack struct {
+	num       uint64
+	codec     string
+	private   []byte
+	encodings func(w *ElementWriter) // body of ContentEncodings, nil for none
+}
+
+// testBlock is one SimpleBlock in the single cluster.
+type testBlock struct {
+	track uint64
+	rel   int16
+	data  []byte
+}
+
+// buildMKV assembles a minimal Matroska file with the given tracks and a
+// single cluster of key-frame SimpleBlocks.
+func buildMKV(tracks []testTrack, blocks []testBlock) []byte {
+	return buildMKVFlags(tracks, blocks, 0x80)
+}
+
+// buildMKVFlags is buildMKV with the given SimpleBlock flags.
+func buildMKVFlags(tracks []testTrack, blocks []testBlock, flags byte) []byte {
+	var w ElementWriter
+	w.Master(idEBML, func(w *ElementWriter) {
+		w.String(idDocType, "matroska")
+	})
+	w.Master(idSegment, func(w *ElementWriter) {
+		w.Master(idInfo, func(w *ElementWriter) {
+			w.Uint(idTimestampScale, 1000000)
+		})
+		w.Master(idTracks, func(w *ElementWriter) {
+			for _, tr := range tracks {
+				w.Master(idTrackEntry, func(w *ElementWriter) {
+					w.Uint(idTrackNumber, tr.num)
+					w.Uint(idTrackType, 0x11)
+					w.String(idCodecID, tr.codec)
+					if tr.private != nil {
+						w.Bytes(idCodecPrivate, tr.private)
+					}
+					if tr.encodings != nil {
+						w.Master(idContentEncodings, tr.encodings)
+					}
+				})
+			}
+		})
+		w.Master(idCluster, func(w *ElementWriter) {
+			w.Uint(idTimestamp, 0)
+			for _, b := range blocks {
+				p := appendSize(nil, int64(b.track), 1)
+				p = append(p, byte(uint16(b.rel)>>8), byte(b.rel), flags)
+				p = append(p, b.data...)
+				w.Bytes(idSimpleBlock, p)
+			}
+		})
+	})
+	return w.Buf
+}
+
+// compression returns a ContentEncoding body for compression algo with
+// the given order and scope (scope 0 leaves the element out: default 1).
+func compression(order, scope, algo uint64, settings []byte) func(w *ElementWriter) {
+	return func(w *ElementWriter) {
+		w.Master(idContentEncoding, func(w *ElementWriter) {
+			w.Uint(tidEncodingOrder, order)
+			if scope != 0 {
+				w.Uint(tidEncodingScope, scope)
+			}
+			w.Uint(idContentEncodingType, 0)
+			w.Master(idContentCompression, func(w *ElementWriter) {
+				w.Uint(idContentCompAlgo, algo)
+				if settings != nil {
+					w.Bytes(idContentCompSettings, settings)
+				}
+			})
+		})
+	}
+}
+
+func encodings(fs ...func(w *ElementWriter)) func(w *ElementWriter) {
+	return func(w *ElementWriter) {
+		for _, f := range fs {
+			f(w)
+		}
+	}
+}
+
+func deflate(t *testing.T, p []byte) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zlib.NewWriter(&b)
+	zw.Write(p)
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// readTrack reads every packet, returning the frames of track and the
+// first error (nil at io.EOF). Errors are collected, not fatal, so that
+// a reader that keeps going after a per-track error can be checked.
+func readTrack(t *testing.T, r *Reader, track int) (frames [][]byte, errs []error) {
+	t.Helper()
+	for i := 0; i < 1000; i++ {
+		p, err := r.ReadPacket()
+		if err == io.EOF {
+			return
+		}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if p.Track == track {
+			frames = append(frames, p.Data)
+		}
+	}
+	t.Fatal("reader did not reach EOF")
+	return
+}
+
+func openMKV(t *testing.T, b []byte) *Reader {
+	t.Helper()
+	r, err := NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatalf("NewReader: %v", err)
+	}
+	return r
+}
+
+// TestContentEncodingHeaderStrip: ContentCompAlgo 3 prepends
+// ContentCompSettings to every frame.
+func TestContentEncodingHeaderStrip(t *testing.T) {
+	b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: compression(0, 0, 3, []byte("HDR:"))}},
+		[]testBlock{{1, 0, []byte("one")}, {1, 10, []byte("two")}})
+	frames, errs := readTrack(t, openMKV(t, b), 1)
+	if len(errs) != 0 || len(frames) != 2 || string(frames[0]) != "HDR:one" || string(frames[1]) != "HDR:two" {
+		t.Fatalf("frames %q errs %v", frames, errs)
+	}
+}
+
+// TestContentEncodingScope: an encoding with scope 2 (CodecPrivate only)
+// applies to CodecPrivate and leaves the frames alone.
+func TestContentEncodingScope(t *testing.T) {
+	b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", private: []byte("vate"), encodings: compression(0, 2, 3, []byte("pri"))}},
+		[]testBlock{{1, 0, []byte("frame")}})
+	r := openMKV(t, b)
+	if got := string(r.Tracks()[0].CodecPrivate); got != "privat"+"e" {
+		t.Errorf("CodecPrivate %q, want %q", got, "private")
+	}
+	frames, errs := readTrack(t, r, 1)
+	if len(errs) != 0 || len(frames) != 1 || string(frames[0]) != "frame" {
+		t.Fatalf("frames %q errs %v", frames, errs)
+	}
+}
+
+// TestContentEncodingZlib: ContentCompAlgo 0 frames are inflated, and a
+// zlib CodecPrivate (scope 3) is too.
+func TestContentEncodingZlib(t *testing.T) {
+	want := bytes.Repeat([]byte("subtitle text "), 20)
+	b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", private: deflate(t, []byte("setup")), encodings: compression(0, 3, 0, nil)}},
+		[]testBlock{{1, 0, deflate(t, want)}, {1, 5, deflate(t, []byte("x"))}})
+	r := openMKV(t, b)
+	if got := string(r.Tracks()[0].CodecPrivate); got != "setup" {
+		t.Errorf("CodecPrivate %q, want %q", got, "setup")
+	}
+	frames, errs := readTrack(t, r, 1)
+	if len(errs) != 0 || len(frames) != 2 || !bytes.Equal(frames[0], want) || string(frames[1]) != "x" {
+		t.Fatalf("frames %q errs %v", frames, errs)
+	}
+}
+
+// TestContentEncodingOrder: with two encodings the reader undoes the
+// highest ContentEncodingOrder first. The muxer stripped "HDR" (order 0)
+// and then deflated (order 1), so the reader inflates, then prepends.
+func TestContentEncodingOrder(t *testing.T) {
+	enc := encodings(compression(1, 1, 0, nil), compression(0, 1, 3, []byte("HDR")))
+	b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: enc}},
+		[]testBlock{{1, 0, deflate(t, []byte("-body"))}})
+	frames, errs := readTrack(t, openMKV(t, b), 1)
+	if len(errs) != 0 || len(frames) != 1 || string(frames[0]) != "HDR-body" {
+		t.Fatalf("frames %q errs %v", frames, errs)
+	}
+}
+
+// TestContentEncodingUnsupported: bzlib, lzo1x and encryption are not
+// implemented. NewReader succeeds, the track is listed, other tracks
+// read normally, and every frame of the affected track is replaced by an
+// error wrapping media.ErrUnsupported instead of its raw bytes.
+func TestContentEncodingUnsupported(t *testing.T) {
+	encrypted := func(w *ElementWriter) {
+		// WebM encryption: AES (5) in CTR mode (1); each frame starts
+		// with a signal byte and an IV.
+		w.Master(idContentEncoding, func(w *ElementWriter) {
+			w.Uint(idContentEncodingType, 1)
+			w.Master(idContentEncryption, func(w *ElementWriter) {
+				w.Uint(tidEncAlgo, 5)
+				w.Bytes(tidEncKeyID, []byte("0123456789abcdef"))
+				w.Master(tidAESSettings, func(w *ElementWriter) {
+					w.Uint(tidAESCipherMode, 1)
+				})
+			})
+		})
+	}
+	ciphertext := append([]byte{0x01, 1, 2, 3, 4, 5, 6, 7, 8}, "secret-ciphertext"...)
+	for name, enc := range map[string]func(w *ElementWriter){
+		"bzlib":     compression(0, 1, 1, nil),
+		"lzo1x":     compression(0, 1, 2, nil),
+		"encrypted": encrypted,
+		"next":      compression(0, 4, 3, []byte("x")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8"}, {num: 2, codec: "S_TEXT/UTF8", encodings: enc}},
+				[]testBlock{{1, 0, []byte("plain")}, {2, 0, ciphertext}, {1, 10, []byte("after")}, {2, 10, ciphertext}})
+			r := openMKV(t, b)
+			if len(r.Tracks()) != 2 {
+				t.Fatalf("tracks %+v", r.Tracks())
+			}
+			var got [][]byte
+			var errs []error
+			for i := 0; i < 100; i++ {
+				p, err := r.ReadPacket()
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					errs = append(errs, err)
+					continue
+				}
+				if p.Track == 2 {
+					t.Fatalf("track 2 returned raw bytes %q", p.Data)
+				}
+				got = append(got, p.Data)
+			}
+			if len(got) != 2 || string(got[0]) != "plain" || string(got[1]) != "after" {
+				t.Errorf("track 1 frames %q", got)
+			}
+			if len(errs) != 2 {
+				t.Fatalf("errors %v, want one per track 2 block", errs)
+			}
+			for _, err := range errs {
+				if !errors.Is(err, media.ErrUnsupported) {
+					t.Errorf("error %v does not wrap media.ErrUnsupported", err)
+				}
+			}
+		})
+	}
+}
+
+// TestContentEncodingZlibCorrupt: a frame that is not valid zlib data is
+// reported as ErrFormat, not returned as is.
+func TestContentEncodingZlibCorrupt(t *testing.T) {
+	good := deflate(t, []byte("ok"))
+	bad := append([]byte(nil), good...)
+	bad[len(bad)-1] ^= 0xff // break the Adler-32
+	b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: compression(0, 1, 0, nil)}},
+		[]testBlock{{1, 0, []byte("not zlib")}, {1, 1, bad}, {1, 2, good}})
+	frames, errs := readTrack(t, openMKV(t, b), 1)
+	if len(frames) != 1 || string(frames[0]) != "ok" {
+		t.Errorf("frames %q", frames)
+	}
+	if len(errs) != 2 {
+		t.Fatalf("errors %v", errs)
+	}
+	for _, err := range errs {
+		if !errors.Is(err, ErrFormat) {
+			t.Errorf("error %v does not wrap ErrFormat", err)
+		}
+	}
+}
+
+// TestContentEncodingSeek: Seek still works on a file with an
+// unsupported track; the next packets skip nothing of the good track.
+func TestContentEncodingSeek(t *testing.T) {
+	b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8"}, {num: 2, codec: "S_TEXT/UTF8", encodings: compression(0, 1, 1, nil)}},
+		[]testBlock{{2, 0, []byte("bz")}, {1, 0, []byte("a")}, {2, 5, []byte("bz")}, {1, 10, []byte("b")}})
+	r := openMKV(t, b)
+	if err := r.Seek(1, 10*time.Millisecond); err != nil {
+		t.Fatalf("Seek: %v", err)
+	}
+	p, err := r.ReadPacket()
+	if err != nil || p.Track != 1 || string(p.Data) != "b" {
+		t.Fatalf("after seek: %+v %v", p, err)
+	}
+}
+
+// TestContentEncodingTrackError: the error names the track, TrackErr
+// reports it before any packet is read, and an unsupported encoding of
+// CodecPrivate drops CodecPrivate instead of returning it encoded.
+func TestContentEncodingTrackError(t *testing.T) {
+	b := buildMKV([]testTrack{
+		{num: 1, codec: "S_TEXT/UTF8", private: []byte("plain")},
+		{num: 7, codec: "S_TEXT/UTF8", private: []byte("bz-private"), encodings: compression(0, 3, 1, nil)},
+	}, []testBlock{{7, 0, []byte("bz")}, {1, 0, []byte("a")}})
+	r := openMKV(t, b)
+	if err := r.TrackErr(1); err != nil {
+		t.Errorf("TrackErr(1) = %v", err)
+	}
+	if err := r.TrackErr(99); err != nil {
+		t.Errorf("TrackErr(99) = %v", err)
+	}
+	var te *TrackError
+	if err := r.TrackErr(7); !errors.As(err, &te) || te.Track != 7 || !errors.Is(err, media.ErrUnsupported) {
+		t.Errorf("TrackErr(7) = %v", err)
+	}
+	if tr := r.Tracks(); string(tr[0].CodecPrivate) != "plain" || tr[1].CodecPrivate != nil {
+		t.Errorf("CodecPrivate %q %q", tr[0].CodecPrivate, tr[1].CodecPrivate)
+	}
+	_, err := r.ReadPacket()
+	te = nil
+	if !errors.As(err, &te) || te.Track != 7 || !errors.Is(err, media.ErrUnsupported) {
+		t.Fatalf("ReadPacket error %v", err)
+	}
+	if p, err := r.ReadPacket(); err != nil || p.Track != 1 || string(p.Data) != "a" {
+		t.Fatalf("next packet %+v %v", p, err)
+	}
+}
+
+// TestContentEncodingBomb: inflated frames count against the block
+// limit, summed over the frames of a laced block.
+func TestContentEncodingBomb(t *testing.T) {
+	defer func(v int64) { maxDecoded = v }(maxDecoded)
+	maxDecoded = 1000
+	big := deflate(t, make([]byte, 1001))
+	half := deflate(t, make([]byte, 600))
+	laced := append([]byte{1, byte(len(half))}, half...) // Xiph lacing, 2 frames
+	laced = append(laced, half...)
+	b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: compression(0, 1, 0, nil)}},
+		[]testBlock{{1, 0, big}, {1, 1, deflate(t, make([]byte, 1000))}})
+	frames, errs := readTrack(t, openMKV(t, b), 1)
+	if len(frames) != 1 || len(frames[0]) != 1000 || len(errs) != 1 || !errors.Is(errs[0], ErrTooLarge) {
+		t.Errorf("single: %d frames, errs %v", len(frames), errs)
+	}
+	// Flags 0x82: key frame, Xiph lacing.
+	b = buildMKVFlags([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: compression(0, 1, 0, nil)}},
+		[]testBlock{{1, 0, laced}}, 0x82)
+	if _, err := openMKV(t, b).ReadPacket(); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("laced: %v", err)
+	}
+}

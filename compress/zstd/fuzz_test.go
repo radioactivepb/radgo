@@ -2,6 +2,7 @@ package zstd
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"math/rand"
 	"os"
@@ -49,6 +50,48 @@ func FuzzDecode(f *testing.F) {
 		got, err2 := io.ReadAll(io.LimitReader(NewReader(bytes.NewReader(b)), 1<<24))
 		if len(out) < 1<<24 && ((err == nil) != (err2 == nil) || err == nil && !bytes.Equal(out, got)) {
 			t.Fatalf("Decode: %d bytes, %v; NewReader: %d bytes, %v", len(out), err, len(got), err2)
+		}
+	})
+}
+
+// FuzzDecodeOptions checks that a window limit only ever refuses a frame
+// with ErrWindowTooLarge: anything else decodes exactly as without it.
+func FuzzDecodeOptions(f *testing.F) {
+	files, _ := filepath.Glob("testdata/*.zst")
+	for _, name := range files {
+		if c, err := os.ReadFile(name); err == nil && len(c) < 1<<16 {
+			f.Add(c, uint8(13))
+			f.Add(c, uint8(5))
+		}
+	}
+	f.Add([]byte{0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x69, 0x09, 0x00, 0x00, 'a'}, uint8(13))
+	f.Add([]byte{0x28, 0xb5, 0x2f, 0xfd, 0xa0, 0x00, 0x00, 0x80, 0x00}, uint8(13))
+	f.Add([]byte{0x53, 0x2a, 0x4d, 0x18, 0x01, 0x00, 0x00, 0x00, 0xff, 0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x00, 0x09, 0x00, 0x00, 'a'}, uint8(0))
+	f.Fuzz(func(t *testing.T, b []byte, wl uint8) {
+		if len(b) > 1<<12 {
+			return
+		}
+		opt := &ReaderOptions{MaxWindow: 1 << (10 + wl%18)}
+		// Skip streams that decode to more than 1 MiB: they only slow the
+		// fuzzer down, and the limit is decided from frame headers.
+		r, rerr := NewReaderOptions(bytes.NewReader(b), opt)
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		got, err2 := io.ReadAll(io.LimitReader(r, 1<<20+1))
+		if len(got) > 1<<20 {
+			return
+		}
+		out, err := DecodeOptions(b, opt)
+		if (err == nil) != (err2 == nil) || err == nil && !bytes.Equal(out, got) {
+			t.Fatalf("DecodeOptions: %d bytes, %v; NewReaderOptions: %d bytes, %v", len(out), err, len(got), err2)
+		}
+		if errors.Is(err, ErrWindowTooLarge) {
+			return
+		}
+		want, werr := Decode(b)
+		if (err == nil) != (werr == nil) || err == nil && !bytes.Equal(out, want) {
+			t.Fatalf("with MaxWindow %d: %d bytes, %v; without: %d bytes, %v", opt.MaxWindow, len(out), err, len(want), werr)
 		}
 	})
 }

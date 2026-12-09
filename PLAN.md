@@ -2059,6 +2059,12 @@ Open items:
 - Tests: all 427 WPT urltestdata cases with an origin field, PSL cases (wildcards, exceptions, private section, IDN, IPs, trailing dots, public-suffix hosts), IPC round trips, three fuzzers.
 - Independent review: rework (doc gate) then approve after fixes; 8 findings fixed (package doc as the canonical origin page, godoc gaps, oversized precursor dropped so every origin marshals, IPC trust direction documented, empty-label hosts, empty-host schemeless site, about:srcdoc reason, fuzz seeds). Remaining nits: rewrap one ForSandbox comment line; MarshalBinary doc says "browser to renderer" only; quick start duplicated in doc and Example.
 
+## Reviewer notes: compress/zstd reader window option (2026-12-09, 5:55 AM CST, branch be/fix-zstd-window)
+
+- Add-only: ReaderOptions{MaxWindow, Dicts}, NewReaderOptions, DecodeOptions, NewSeekableReaderOptions, DefaultMaxWindow, MinMaxWindow, HTTPMaxWindow (8 MiB, RFC 9659), ErrWindowTooLarge (existing error strings unchanged, now match it). Oversized windows refused from the frame header before allocation, Single_Segment frames included.
+- Independent review: approve with changes; cross-checked against libzstd 1.6.0 (python zstandard, max_window_size 8 MiB): accept/refuse identical on every frame, limit inclusive. All 9 findings fixed (package doc and godoc for the gate, error values, internal newReader instead of type assertions, second-frame test, faster fuzzer).
+- Needed by net/httpencoding (sketch approved) and web/fetch.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

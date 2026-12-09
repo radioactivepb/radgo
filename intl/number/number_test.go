@@ -303,3 +303,34 @@ func TestGroupingLinear(t *testing.T) {
 		}
 	}
 }
+
+// TestHexBeyondFloat checks that a non-decimal literal beyond the float64
+// range is infinite, as ECMA-402 ToIntlMathematicalValue makes every
+// string numeric literal, and that a huge one is cheap. It printed every
+// digit (100,000 hex digits took 20 s).
+func TestHexBeyondFloat(t *testing.T) {
+	f, err := New("en", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{
+		"0x" + strings.Repeat("f", 256):                                 "∞",
+		"0x1" + strings.Repeat("0", 256):                                "∞", // 2^1024
+		"0b1" + strings.Repeat("0", 1024):                               "∞",
+		"0x" + strings.Repeat("f", 100000):                              "∞",
+		"0x" + strings.Repeat("f", 13) + "c" + strings.Repeat("0", 242): "∞", // 2^1024 - 2^970 rounds to 2^1024
+		"0x1F":  "31",
+		"0o777": "511",
+	} {
+		got, err := f.FormatString(in)
+		if err != nil || got != want {
+			t.Errorf("FormatString(%.20q...) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	// The largest float64, 2^1024 - 2^971, is finite.
+	max := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 1024), new(big.Int).Lsh(big.NewInt(1), 971))
+	got, err := f.FormatString("0x" + max.Text(16))
+	if err != nil || !strings.HasPrefix(got, "179,769,313,486,231,570,814,527,423,731") {
+		t.Errorf("FormatString(MaxFloat64 in hex) = %.40q, %v", got, err)
+	}
+}

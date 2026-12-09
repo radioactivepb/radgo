@@ -354,6 +354,8 @@ func (f *Formatter) FormatBig(v *big.Int) string { return join(f.parts(fromBig(v
 
 // FormatString formats a decimal string exactly ("123.4500000000000001",
 // "-1e30", "Infinity", "0x1F"), as Intl.NumberFormat does for strings.
+// Values beyond the float64 range, decimal or 0x/0o/0b, format as
+// infinity. A string that is not a number gives an error.
 func (f *Formatter) FormatString(s string) (string, error) {
 	p, err := f.FormatStringToParts(s)
 	return join(p), err
@@ -377,7 +379,16 @@ func (f *Formatter) mathValue(s string) (decimal, error) {
 	if len(t) > 2 && t[0] == '0' && strings.ContainsRune("xXoObB", rune(t[1])) {
 		b, ok := new(big.Int).SetString(t, 0)
 		if !ok {
-			return decimal{}, errDecimal
+			return decimal{}, fmt.Errorf("%w: %q", errDecimal, s)
+		}
+		// As for decimals, values beyond the float64 range are
+		// infinite. Checking the bit length first also spares
+		// converting a huge literal to decimal digits.
+		if b.BitLen() > 1024 {
+			return decimal{inf: true}, nil
+		}
+		if v, _ := new(big.Float).SetInt(b).Float64(); math.IsInf(v, 0) {
+			return decimal{inf: true}, nil
 		}
 		return fromBig(b), nil
 	}

@@ -383,3 +383,31 @@ func TestCallWriteDoesNotStallReader(t *testing.T) {
 		t.Fatal("a blocked write kept the reader from delivering a signal")
 	}
 }
+
+// TestAwaitKeepsTakenReply checks that a reply the reader has already
+// handed over is returned even when the context ends at the same time.
+// The final select used to pick at random, returning ctx.Err for a call
+// that completed and dropping its reply (and its files, until GC).
+func TestAwaitKeepsTakenReply(t *testing.T) {
+	c := &Client{replies: map[uint32]*pending{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var b Msg
+	b.Str("done")
+	for i := 0; i < 64; i++ {
+		ch := make(chan *Message, 1)
+		ch <- &Message{Type: MethodReturn, Sig: "s", Body: b.b}
+		vs, err := c.await(ctx, 7, ch)
+		if err != nil || len(vs) != 1 || vs[0] != "done" {
+			t.Fatalf("try %d: %v %v", i, vs, err)
+		}
+	}
+	// A call still waiting when its context ends reports ctx.Err.
+	c.replies[8] = &pending{ch: make(chan *Message, 1)}
+	if _, err := c.await(ctx, 8, c.replies[8].ch); err != context.Canceled {
+		t.Fatalf("waiting call: %v", err)
+	}
+	if len(c.replies) != 0 {
+		t.Fatal("pending call not forgotten")
+	}
+}

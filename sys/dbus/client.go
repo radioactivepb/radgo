@@ -544,30 +544,49 @@ func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string
 		}
 		return nil, err
 	}
+	return c.await(ctx, serial, ch)
+}
+
+// await waits for the reply to the call serial on ch.
+func (c *Client) await(ctx context.Context, serial uint32, ch chan *Message) ([]any, error) {
 	select {
 	case m, ok := <-ch:
-		if !ok {
-			return nil, ErrClosed
-		}
-		if m.Type == Error {
-			m.closeFiles()
-			e := &CallError{Name: m.ErrorName}
-			if strings.HasPrefix(m.Sig, "s") {
-				e.Message = m.Decoder().Str()
-			}
-			return nil, e
-		}
-		vs, err := m.Values()
-		if err != nil {
-			m.closeFiles()
-		}
-		return vs, err
+		return replyValues(m, ok)
 	case <-ctx.Done():
 		c.mu.Lock()
+		_, waiting := c.replies[serial]
 		delete(c.replies, serial)
 		c.mu.Unlock()
-		return nil, ctx.Err()
+		if waiting {
+			return nil, ctx.Err()
+		}
+		// The reader took the reply (or the connection ended) before the
+		// call was given up: the reply is in ch, or ch is closed. Taking
+		// it keeps a completed call from reporting ctx.Err and dropping
+		// the reply's files.
+		m, ok := <-ch
+		return replyValues(m, ok)
 	}
+}
+
+// replyValues turns a reply into Call's results.
+func replyValues(m *Message, ok bool) ([]any, error) {
+	if !ok {
+		return nil, ErrClosed
+	}
+	if m.Type == Error {
+		m.closeFiles()
+		e := &CallError{Name: m.ErrorName}
+		if strings.HasPrefix(m.Sig, "s") {
+			e.Message = m.Decoder().Str()
+		}
+		return nil, e
+	}
+	vs, err := m.Values()
+	if err != nil {
+		m.closeFiles()
+	}
+	return vs, err
 }
 
 // CallNoReply sends a method call that wants no reply.

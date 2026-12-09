@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -209,30 +210,41 @@ func FuzzExec(f *testing.F) {
 	})
 }
 
-// scalesLinearly runs f(n) for n and 4n and fails if the larger run takes
-// more than 10 times as long (about 4 for linear code, 16 for quadratic).
-// Each is the best of two runs, so load shifts both sides alike.
-func scalesLinearly(t *testing.T, n int, f func(n int)) {
+// scalesLinearly finds an n for which f(n) takes at least 50 ms, then
+// compares it with f(8n): about 8 times as long for linear code, 64 for
+// quadratic. Small and large runs alternate, each after a GC and the best
+// of three, and it fails only if three attempts in a row exceed 24 times,
+// so load that comes and goes does not fail it.
+func scalesLinearly(t *testing.T, f func(n int)) {
 	t.Helper()
-	best := func(n int) time.Duration {
-		d := time.Duration(1 << 62)
-		for i := 0; i < 2; i++ {
-			start := time.Now()
-			f(n)
-			d = min(d, time.Since(start))
+	run := func(n int) time.Duration {
+		runtime.GC()
+		start := time.Now()
+		f(n)
+		return time.Since(start)
+	}
+	n := 1000
+	for run(n) < 50*time.Millisecond && n < 1<<22 {
+		n *= 2
+	}
+	var small, large time.Duration
+	for attempt := 0; attempt < 3; attempt++ {
+		small, large = time.Duration(1<<62), time.Duration(1<<62)
+		for i := 0; i < 3; i++ {
+			small = min(small, run(n))
+			large = min(large, run(8*n))
 		}
-		return d
+		if large <= 24*small {
+			return
+		}
 	}
-	small, large := best(n), best(4*n)
-	if large > 10*small {
-		t.Errorf("%d items took %v, %d took %v: not linear", n, small, 4*n, large)
-	}
+	t.Errorf("%d items took %v, %d took %v: not linear", n, small, 8*n, large)
 }
 
 // Entry.File went through Group.Set (a scan of the group) for each extra
 // key and sorted them with an insertion sort.
 func TestEntryFileManyExtraKeys(t *testing.T) {
-	scalesLinearly(t, 15000, func(n int) {
+	scalesLinearly(t, func(n int) {
 		e := &Entry{Name: "x", Extra: map[string]string{}}
 		for i := 0; i < n; i++ {
 			e.Extra[fmt.Sprintf("X-Key-%06d", n-i)] = "v"
@@ -246,7 +258,7 @@ func TestEntryFileManyExtraKeys(t *testing.T) {
 }
 
 func TestEntryFileManyActions(t *testing.T) {
-	scalesLinearly(t, 20000, func(n int) {
+	scalesLinearly(t, func(n int) {
 		e := &Entry{Name: "x"}
 		for i := 0; i < n; i++ {
 			e.Actions = append(e.Actions, Action{ID: fmt.Sprintf("a%d", i), Name: "n"})

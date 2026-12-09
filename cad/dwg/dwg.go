@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
@@ -130,8 +131,12 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // text styles) are matched case-insensitively after this escaping.
 //
 // A polyline's Style.LineWidth is stored as its constant width. An arc
-// whose sweep is a whole turn (start and end angles equal modulo 360 but
-// not equal) is stored as a circle.
+// whose sweep is a whole turn (EndAngle-StartAngle a non-zero multiple of
+// 360 degrees) is stored as a circle. An arc with equal angles is stored
+// as an arc with equal angles. An arc whose angles differ, but by too
+// little to differ once stored in radians (such as -1e-15 and 0, in
+// either order), is rejected with ErrInvalid, since neither a zero-length
+// arc nor a circle is what it means.
 //
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a drawing it
@@ -216,6 +221,11 @@ func check(d *drawing.Drawing) error {
 	for i, e := range d.Entities {
 		if e == nil {
 			return inv("entity %d is nil", i)
+		}
+		if v := reflect.ValueOf(e); v.Kind() == reflect.Pointer && v.IsNil() {
+			// A typed nil such as (*drawing.Line)(nil): EntityStyle
+			// would dereference it.
+			return inv("entity %d is a nil %T", i, e)
 		}
 		st := e.EntityStyle()
 		if !finite(st.LineWidth) {

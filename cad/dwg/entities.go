@@ -86,10 +86,18 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 			return fmt.Errorf("%w: entity %d: arc radius %v", ErrInvalid, i, e.Radius)
 		}
 		typ := typeArc
-		if rad(e.StartAngle) == rad(e.EndAngle) && e.StartAngle != e.EndAngle {
+		sweep := e.EndAngle - e.StartAngle
+		switch {
+		case sweep != 0 && math.Mod(sweep, 360) == 0:
 			// A sweep of a whole turn (such as 0 to 360) would
 			// become a zero-length arc: write the circle instead.
+			// This is decided from the degrees, not from rad, which
+			// maps a tiny negative angle to 0.
 			typ = typeCircle
+		case e.StartAngle != e.EndAngle && rad(e.StartAngle) == rad(e.EndAngle):
+			// The angles differ but are equal once stored: a
+			// zero-length arc and a circle are both wrong.
+			return fmt.Errorf("%w: entity %d: arc angles %v and %v are too close to store", ErrInvalid, i, e.StartAngle, e.EndAngle)
 		}
 		o := newEntity(typ, handle, c)
 		o.main.bd3(e.Center.X, e.Center.Y, 0)

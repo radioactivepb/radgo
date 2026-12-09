@@ -43,7 +43,7 @@ func sample() *drawing.Drawing {
 
 // normalize maps what Write stores to what the test reader reports.
 func normalize(d *drawing.Drawing) {
-	for _, e := range d.Entities {
+	for i, e := range d.Entities {
 		st := e.EntityStyle()
 		if st.Layer == "0" {
 			st.Layer = ""
@@ -90,6 +90,10 @@ func normalize(d *drawing.Drawing) {
 			}
 			t.Value = string((&builder{}).str(t.Value))
 		case *drawing.Arc:
+			if sw := t.EndAngle - t.StartAngle; sw != 0 && math.Mod(sw, 360) == 0 {
+				d.Entities[i] = &drawing.Circle{Style: t.Style, Center: t.Center, Radius: t.Radius}
+				break
+			}
 			t.StartAngle = deg(rad(t.StartAngle))
 			t.EndAngle = deg(rad(t.EndAngle))
 		}

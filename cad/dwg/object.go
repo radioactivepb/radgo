@@ -193,13 +193,41 @@ func writeEED(w *bitWriter, apps []eedApp) {
 }
 
 // eedString appends a 1000-group string item: code 0, a length byte, a
-// code page short and the bytes (§28 p. 261, R13-R2004 form).
+// code page short and the bytes (§28 p. 261, R13-R2004 form). The
+// length is one byte, so s (already escaped, see escape) is cut to at
+// most 255 bytes, never inside a \U+XXXX escape.
 func eedString(dst []byte, s []byte, codepage uint16) []byte {
-	if len(s) > 255 {
-		s = s[:255]
-	}
+	s = s[:eedCut(s, 255)]
 	dst = append(dst, 0, byte(len(s)), byte(codepage), byte(codepage>>8))
 	return append(dst, s...)
+}
+
+// eedCut returns the length of the longest prefix of s, at most max
+// bytes, that does not end inside an escape. escape writes only ASCII
+// bytes and escapes of the form \U+ and 4 to 6 hex digits, so an escape
+// is taken to be \U+ followed by up to 6 hex digits. Taking a following
+// literal hex digit into the escape only moves the cut earlier, so a real
+// escape is never split.
+func eedCut(s []byte, max int) int {
+	n := 0
+	for n < len(s) {
+		t := 1
+		if len(s)-n >= 4 && s[n] == '\\' && s[n+1] == 'U' && s[n+2] == '+' && isHex(s[n+3]) {
+			t = 4
+			for t < 9 && n+t < len(s) && isHex(s[n+t]) {
+				t++
+			}
+		}
+		if n+t > max {
+			break
+		}
+		n += t
+	}
+	return n
+}
+
+func isHex(c byte) bool {
+	return '0' <= c && c <= '9' || 'A' <= c && c <= 'F' || 'a' <= c && c <= 'f'
 }
 
 // eedLong appends a 1071-group long item: code 71 and 4 bytes,

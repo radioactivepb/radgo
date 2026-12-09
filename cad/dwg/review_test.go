@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
@@ -86,6 +87,67 @@ func TestFullTurnArcIsCircle(t *testing.T) {
 	}
 	if _, ok := got.Entities[1].(*drawing.Arc); !ok {
 		t.Fatalf("entity 1 %+v", got.Entities[1])
+	}
+}
+
+// An arc whose angles differ by a sliver must not become a circle: rad
+// maps -1e-15 to 0, so the whole-turn test is made on the degrees, and
+// angles that collapse to one stored value are rejected.
+func TestDegenerateArcNotCircle(t *testing.T) {
+	for _, a := range [][2]float64{{-1e-15, 0}, {0, -1e-15}} {
+		d := &drawing.Drawing{Entities: []drawing.Entity{
+			&drawing.Arc{Radius: 1, StartAngle: a[0], EndAngle: a[1]},
+		}}
+		var buf bytes.Buffer
+		if err := Write(&buf, d, nil); !errors.Is(err, ErrInvalid) || buf.Len() != 0 {
+			t.Fatalf("angles %v: err %v, %d bytes", a, err, buf.Len())
+		}
+	}
+	for _, a := range [][2]float64{{-720, 0}, {10, -350}, {-1e-15, 360 - 1e-15}} {
+		d := &drawing.Drawing{Entities: []drawing.Entity{
+			&drawing.Arc{Radius: 1, StartAngle: a[0], EndAngle: a[1]},
+		}}
+		got, _ := roundTrip(t, d)
+		if _, ok := got.Entities[0].(*drawing.Circle); !ok {
+			t.Fatalf("angles %v: %+v, want a circle", a, got.Entities[0])
+		}
+	}
+}
+
+// A typed nil entity is an invalid drawing, not a panic.
+func TestTypedNilEntity(t *testing.T) {
+	for _, e := range []drawing.Entity{(*drawing.Line)(nil), (*drawing.Arc)(nil), (*drawing.Text)(nil)} {
+		d := &drawing.Drawing{Entities: []drawing.Entity{e}}
+		var buf bytes.Buffer
+		if err := Write(&buf, d, nil); !errors.Is(err, ErrInvalid) || buf.Len() != 0 {
+			t.Fatalf("%T: err %v, %d bytes", e, err, buf.Len())
+		}
+	}
+}
+
+// The EED string of a text style is cut to 255 bytes on an escape
+// boundary, never inside \U+XXXX.
+func TestEEDStringCutOnEscape(t *testing.T) {
+	for pad := 0; pad < 8; pad++ {
+		s := escape(strings.Repeat("a", 250+pad) + "ΩΩ")
+		item := eedString(nil, s, 30)
+		n := int(item[1])
+		got := string(item[4:])
+		if n != len(got) || n > 255 || !strings.HasPrefix(string(s), got) {
+			t.Fatalf("pad %d: length %d, %q", pad, n, got)
+		}
+		if strings.Count(got, `\`) != strings.Count(got, `\U+03A9`) {
+			t.Fatalf("pad %d: split escape in %q", pad, got[len(got)-10:])
+		}
+		if n < 255-6 { // an escape here is 7 bytes
+			t.Fatalf("pad %d: cut at %d, too early", pad, n)
+		}
+	}
+	if got := eedCut([]byte(`ab\U+1F600`), 9); got != 2 {
+		t.Fatalf("6-digit escape cut at %d", got)
+	}
+	if got := eedCut([]byte(`ab\U+`), 4); got != 4 {
+		t.Fatalf("bare \\U+ cut at %d", got)
 	}
 }
 

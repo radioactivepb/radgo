@@ -2424,6 +2424,17 @@ From the API review (au/api-review, auth/webauthn "fix before stable").
 - Release note: "webauthn: a Session with no Expires is now rejected (ErrSessionExpired), and VerifyAssertion checks the session's allow list and user like FinishLogin (ErrUnknownCredential)."
 - Not done here (separate add-only items from the review): `CredentialLookupContext`/`FinishLoginContext`, `ErrChallenge`, `ErrOrigin`.
 
+## Reviewer notes: pkcs12 files without a MAC (2026-12-09, 10:21 AM CST, branch fix/pkcs12-no-mac)
+- Bug (API review c): with no MacData, Decode skipped the MAC check and decoded the file with no integrity check. It now rejects such files with ErrNoMAC. TestDecodeNoMAC (testdata/nomac.p12, made with `openssl pkcs12 -export -nomac`) failed on main.
+- Add-only API: DecodeChainWith(pfxData, password, *DecodeOptions), nil meaning defaults; DecodeOptions{AllowNoMAC, MaxIterations, MaxTotalIterations, MaxBags}, zero meaning default; DefaultMaxIterations 10M (per derivation), DefaultMaxTotalIterations 2M, DefaultMaxBags 1024; sentinels ErrNoMAC, ErrTooLarge, ErrUnsupported. Decode keeps its 4-value signature.
+- Limits: the MAC and every encrypted content are counted before any derivation runs, shrouded bags as they decrypt, and the bag count is capped. Going over any limit wraps ErrTooLarge. On main a 400-byte file ran 4.9 s before failing.
+- Behaviour an app would notice: no-MAC files are rejected unless AllowNoMAC is set. Files over 2M total iterations (which also caps one derivation at 2M by default) or 1024 bags are rejected. Over-limit counts wrap ErrTooLarge instead of "bad iteration count" or ErrIncorrectPassword. PBMAC1 (OpenSSL 3.4+) fails with ErrUnsupported.
+- Release note: "pkcs12: Decode rejects files with no MAC (ErrNoMAC); use DecodeChainWith with DecodeOptions.AllowNoMAC to accept them. Total key-derivation work (2M iterations) and the bag count (1024) are now bounded (ErrTooLarge); PBMAC1 files fail with ErrUnsupported."
+- After QA, the total budget went from 20M to 2M (about 12 s of CPU per 3 KB file at 20M); the worst case is now about 1-1.5 s.
+- Known issue (QA bug 2): the budget undercounts real work by up to about 4x (a PBKDF2 key longer than the hash, the 3DES derivation, PBKDF2 HMAC counted as one hash).
+- Known issue (QA bug 3): a MacData with the wrong tag is treated as no MAC (rejected by default, accepted with AllowNoMAC).
+- Open: other shrouded-bag failures are still ErrIncorrectPassword; PBES2 is capped at 10M by crypto/pkcs8.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

@@ -33,9 +33,33 @@ When Josh says "halt and prepare for handoff":
 3. The lead updates HANDOFF.md ("Start here"), TASKS.md, DECISIONS.md and TEAM.md.
 4. The lead sweeps stale .md files (deleted branches, closed tasks, gone sessions, old versions).
 5. The lead runs `git push` and checks that each .md file is on origin/main.
-6. The lead tells the lead PM it is done.
+6. The lead tells the PM (or Josh, if it reports to Josh directly) that it is done.
 
 ## Start here
+
+**Handoff to the other team (about 4:20 PM CT, 2026-12-09):** Josh, via the PM: the other team takes over with a single RadLib/RadUI project lead. That lead reports to Josh directly (it cannot reach the PM). Work is still halted: resume when Josh says so. Then start from this section; don't wake the old sessions in TEAM.md.
+
+- **PM changed:** the PM overseeing the projects is now session_0128EypYhQhMebtVi2q5Zima; it replaces session_0128EypZHUZTuPDtxcuxbtZt everywhere below and in TEAM.md. This team's last lead (session_0128EypaaFtNz9r39XEvoVPF) did docs only: no merges, no branch work.
+- **Branch count (4:18 PM CT, after `git fetch --prune`): RL 30, RU 4.** `origin/HEAD` is not a branch; count it out. Nothing changed on any branch since the halt, so "Final state at the halt" below is current. Code mains: RL e209e0c, RU a0e53e6 (this docs commit sits on top).
+- **Decided:** diff.ErrUnsupported wraps errors.ErrUnsupported, so `errors.Is(err, errors.ErrUnsupported)` works (lead call, approved by the PM; DECISIONS.md). This answers fix/exp-stubs' open question.
+- **Suggested roster and first wave** (approved by the PM for this team; use it as-is or adapt it). Each worker is a fresh, short-lived session or in-session agent that loads its `rad-engineering-team:engineer-<role>` skill and ends when its task is done (token rules; Josh: every project uses the Rad Engineering Team skills):
+
+| Role | Model | Task |
+|---|---|---|
+| lead | Opus | merges (`--no-ff`, gates below), deletes branches, keeps the .md files current, decides routine calls |
+| senior A | Opus | rebuild lm/merge-batch-3 on main (exp/sketches-2, docs/p2c, docs/api-review), fix the api-review nit (line 226 cites e328c6d), all gates. Closes 18 RL branches |
+| senior B | Opus | exp/scan fix round 2 of 2 (the blockers listed below). Not clean after it: park as EXPERIMENTAL with a known issue in TASKS.md |
+| senior C | Opus | finish fix/exp-stubs: cross-platform vet, `-race`, 386, apicompat; wrap errors.ErrUnsupported |
+| senior D (radui) | Opus | finish RU mrg/hidpi-keys: PLAN note, known-issue line, rebase after a11y-audit merges, `-race`, 386 |
+| junior | Sonnet (Haiku for the list) | after each merge, `git cherry` every source branch and give the lead the delete list |
+| reviewer 1 | Opus | fix/au-markdown-gfx-rb, fix/sys-desktop-rb, the rebuilt merge batch (not the session that wrote api-review), fix/exp-stubs, mrg/hidpi-keys |
+| reviewer 2 | Fable | exp/scan re-review (untrusted image input, limits) |
+| reviewer 3, clean-room | Fable | feat/dwg: a new agent that has never seen LibreDWG or the removed writer; send it the session policy only |
+| QA | Opus (Sonnet for the full rerun) | verdicts on RL fix/regex-default-limit and RU mrg/a11y-audit, then fix/sys-desktop-rb and hidpi-keys; the full `go test` and `-race` on both mains (TASKS L1) |
+| security auditor | Opus (Fable for exp/scan or feat/dwg) | confirm the matroska zlib fix and the regex default limit once merged |
+| release | Sonnet | not started until only main is left |
+
+First wave, in parallel: seniors A to D, QA's two verdicts, reviewer 1 on the two rebased branches, the clean-room reviewer.
 
 **HALTED for handoff (Josh, about 3:55 PM CT, 2026-12-09):** "let's stop", then "get ready for handoff". The sweep stopped mid-way; every role was told to stop at a clean point, push work in progress to its branch (never main) and go idle. Do not resume until Josh or the lead PM says so. When work resumes, start a fresh lead from this file; don't wake old sessions.
 
@@ -43,7 +67,7 @@ Halt handled by the lead session session_0128EypZXGX76s7xYQbtmkmz (took over fro
 
 Written by the Library Manager (lead) session session_0128EypZtoaAzXnzsSL2NX6U, Wednesday 2026-12-09, about 3:50 PM CT, for a fresh lead session. Picked up from the other team's 3 PM hand-off.
 
-**Goal (Josh):** only `main` left in radlib-go and radui-go. Each branch is merged (fixes, tests, docs), merged labelled EXPERIMENTAL, WORK IN PROGRESS (paused features and sketches), or deleted once nothing unique is lost (logged in DECISIONS.md). At most two fix rounds per branch; after that, park the unique work as EXPERIMENTAL or log a known issue in TASKS.md and close the branch. No new tasks, refactors or polish until only main is left. No release or tag talk until then. Report `RL n, RU n` to the lead PM (session_0128EypZHUZTuPDtxcuxbtZt) about every 45 minutes, plus blockers. Decide routine things yourself.
+**Goal (Josh):** only `main` left in radlib-go and radui-go. Each branch is merged (fixes, tests, docs), merged labelled EXPERIMENTAL, WORK IN PROGRESS (paused features and sketches), or deleted once nothing unique is lost (logged in DECISIONS.md). At most two fix rounds per branch; after that, park the unique work as EXPERIMENTAL or log a known issue in TASKS.md and close the branch. No new tasks, refactors or polish until only main is left. No release or tag talk until then. Report `RL n, RU n` to Josh about every 45 minutes, plus blockers (the PM, session_0128EypYhQhMebtVi2q5Zima, if your session can reach it). Decide routine things yourself.
 
 **What goes where:** see TEAM.md "What goes where". Josh's decisions and tests are in TASKS.md "Needs Josh".
 

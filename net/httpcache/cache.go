@@ -3,9 +3,34 @@
 // fresh, revalidates stale ones with conditional requests, honours Vary,
 // stale-while-revalidate and stale-if-error (RFC 5861), invalidates on
 // unsafe methods, and supports the Fetch Standard's cache modes per
-// request. Every response it returns carries a Cache-Status field
-// (RFC 9211) that ends with the cache's own member (CacheStatusName),
-// after any members the origin server and upstream caches sent.
+// request.
+//
+// # Cache-Status
+//
+// Every response the Transport returns carries a Cache-Status field
+// (RFC 9211), a structured-field List (RFC 9651) with one member per cache
+// that handled the response, the cache closest to the user last. The
+// Transport combines the field lines the origin server and upstream caches
+// sent into one line (RFC 9110 5.3) and appends its own member, named
+// CacheStatusName, such as "Upstream; hit, radlib; fwd=miss; stored".
+// CacheStatusMember reads a member by name and CutCacheStatus removes one.
+//
+// A stored response keeps the Cache-Status it arrived with. The
+// Transport's member is added to each response it returns and never
+// stored, so every returned response has exactly one member from this
+// Transport, at the end, describing that response. A 304 that validates a
+// stored response replaces the stored Cache-Status if it carries one, as
+// it does any other field (RFC 9111 3.2).
+//
+// Upstream members are not re-serialized or validated: a malformed
+// upstream value is kept byte for byte (field lines that are empty or only
+// whitespace are skipped) and the member is still appended, so a strict
+// parser rejects the combined field just as it would the upstream one. The
+// exception is an upstream value that ends inside an unterminated
+// sf-string: any list parser, CutCacheStatus included, would read the
+// Transport's member as part of that string, so a caller could neither see
+// nor remove it. That value is dropped and the Transport's member is the
+// whole field.
 package httpcache
 
 import (
@@ -481,8 +506,8 @@ func conditional(req *http.Request, m *Meta) *http.Request {
 	return r
 }
 
-// revalidate sends a conditional request and merges a 304 into the stored
-// entry (RFC 9111 4.3).
+// revalidate sends a conditional request and updates the stored entry
+// with a 304 (RFC 9111 4.3).
 func (t *Transport) revalidate(req *http.Request, key string, m *Meta, body io.ReadCloser) (*http.Response, error) {
 	hasValidator := m.Header.Get("ETag") != "" || m.Header.Get("Last-Modified") != ""
 	if !hasValidator {
@@ -565,9 +590,9 @@ func validates(h, stored http.Header) bool {
 	return true
 }
 
-// updateHeaders merges a 304's fields into a stored response (RFC 9111
-// 3.2): every field replaces the stored one, except framing fields. A
-// Cache-Status in the 304 replaces the stored one, as it describes how the
+// updateHeaders updates a stored response with a 304's fields (RFC 9111
+// 3.2): each field in the 304 replaces the stored one, except framing
+// fields. That includes Cache-Status, which then describes how the
 // upstream caches handled this validation.
 func updateHeaders(m *Meta, h http.Header) *Meta {
 	nm := cloneMeta(m)

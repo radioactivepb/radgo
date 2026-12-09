@@ -121,8 +121,8 @@
 //
 // # Status
 //
-// EXPERIMENTAL, WORK IN PROGRESS. Experimental: the first piece of the
-// planned web/fetch, so the API may still change while fetch, csp and
+// Experimental: EXPERIMENTAL, WORK IN PROGRESS. It is the first piece of
+// the planned web/fetch, so the API may still change while fetch, csp and
 // storage are built on it, and it is not ready for use in applications.
 package origin
 

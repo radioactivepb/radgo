@@ -46,7 +46,7 @@ Current task state: [TASKS.md](TASKS.md) (copy of the project's list, kept in st
   - Delete merged branches: junior, Haiku.
 - Tier 4, major:
   - `remove/v0.4.0-legacy` (1 commit; net/ntlm, crypto/md4, net/bloburl): needs Josh's decision first, then senior, Opus, with a release note.
-  - `tk/apicompat` (2 commits, API compatibility check against the last tag): review and merge: reviewer, Fable medium; it gates the matched v0.5.0.
+  - `tk/apicompat` (API compatibility check against the last tag): merged as internal/apicompat (ce78704); branch gone.
   - API review list and `api-breaks.txt` for v0.5.0, from `au/api-review`: senior, Opus, with the reviewer.
   - v0.5.0: QA, Opus, runs the checks (including `go test -race`); release, Sonnet, tags only after the reviewer confirms every commit since v0.4.0 was reviewed and Josh says yes.
 - Tier 5, features (each starts with a reviewed API sketch; huge browser features stay paused until Josh says):
@@ -78,9 +78,9 @@ Current task state: [TASKS.md](TASKS.md) (copy of the project's list, kept in st
 Roster and flow: [TEAM.md](TEAM.md). Only today's plan runs (DECISIONS.md, Josh's standing feature pause).
 
 **Gates before the tag** (owner → next step):
-- tk/apicompat: 8 required fixes from review (Toolkit senior) → reviewer.
-- fix/v050-race-timing (radlib; branch gone): race-only time scale for web/css and doc/markdown, plus the cubic nested-list fix 8ee3e4d (lead's Opus senior thread) → reviewer → QA.
-- fix/v050-radui-race (radui 22a1ee8; branch gone from the remote): test clock for TestDamageRepaint, linux/386 vet step.
+- tk/apicompat: merged as internal/apicompat (ce78704); branch gone.
+- fix/v050-race-timing (radlib; branch gone): race-only time scale for web/css and doc/markdown, plus the cubic nested-list fix 8ee3e4d (lead's Opus senior thread): merged 2869dbe.
+- fix/v050-radui-race (radui): merged 4067794 (branch gone); test clock for TestDamageRepaint, linux/386 vet step.
 - a11y crash guards properties-set, index-in-parent, close-once (radui): approved → QA. darwin-class is a refactor only; it waits for a Mac run.
 - Fail-open security fixes: webauthn, pkcs12, regex BacktrackLimit 0, matroska (Toolkit senior) → reviewer → QA → security-auditor confirms.
 - jr/v050-sys-experimental: merged d8c393e (branch gone).
@@ -143,7 +143,7 @@ What this means:
 
 > "We also would like to 1.0 and version match libraries and ui today but I understand that probably won't happen. At the very least we should shoot for version matching the libraries before we 1.0 print2cad and before our next release of mentorsoft"
 
-- **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. RadTrace 1.0 and MentorSoft's next release pin v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
+- **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
 - **Stretch:** a matched v1.0.0, likely within days. The API review lists what blocks 1.0.
 
 ### Pick-up notes, v0.5.0 (paused 2026-12-09 ~5:56 AM CST until 9:01 AM)
@@ -168,7 +168,7 @@ What this means:
 - **First aligned release:** v0.5.0 for both repos, with radui skipping v0.4.0. This is pending Josh's word. 1.0 comes later, for both together.
 - **Release checklist additions:**
   - diff main against the last tag and confirm every commit in the range was reviewed;
-  - run the API compatibility check (tk/apicompat, in progress) against the last tag, which fails on any break not listed;
+  - run the API compatibility check (internal/apicompat, from tk/apicompat ce78704) against the last tag, which fails on any break not listed;
   - a minor or major tag in one repo without the matching tag in the other fails the check.
 
 ### API stability review
@@ -192,7 +192,7 @@ Josh wants the structure of everything in use settled now, so that later fixes a
 **Who does what:**
 - radlib inventory: au/api-review (`api-review/radlib.md`), written by the Browser Engine worker, now redirected.
 - radui inventory: written once the radui fix list is merged. It includes the widget commits pushed straight to main (95fe441, 7dc7c3e, 0233465, 04f8123 and 7865c19), and the planned breaks a11y.Open(*Options), Run options/Step and the Primary+ token.
-- Compatibility checker: tk/apicompat, stdlib go/types only.
+- Compatibility checker: internal/apicompat (from tk/apicompat ce78704), stdlib go/types only.
 
 The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
 

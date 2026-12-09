@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -451,4 +452,136 @@ func TestIncrementalParents(t *testing.T) {
 	if got := a.windows[7].parent; !maps.Equal(got, map[uint64]uint64{9: 1}) {
 		t.Errorf("stale Prev: parents %v", got)
 	}
+}
+
+// TestCloseTwice checks that Close may be called again, and from
+// several goroutines at once, and unregisters the application once.
+func TestCloseTwice(t *testing.T) {
+	privateBus(t)
+	unembeds := make(chan struct{}, 64)
+	reg := newClient(t, func(c *dbus.Conn, m *dbus.Message) {
+		switch m.Member {
+		case "Embed":
+			c.ReplyValues(m, "(so)", []any{c.Name, rootPath})
+		case "Unembed":
+			unembeds <- struct{}{}
+		default:
+			c.ReplyValues(m, "")
+		}
+	})
+	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
+	const n = 32
+	for _, concurrent := range []bool{false, true} {
+		a, err := Open(Options{AppName: "test app"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		done := make(chan struct{}, n)
+		for range n {
+			if concurrent {
+				go func() { <-start; a.Close(); done <- struct{}{} }()
+			} else {
+				a.Close()
+				done <- struct{}{}
+			}
+		}
+		close(start)
+		for range n {
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("Close hangs")
+			}
+		}
+		select {
+		case <-unembeds:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no Unembed")
+		}
+		select {
+		case <-unembeds:
+			t.Errorf("concurrent %v: Unembed sent more than once", concurrent)
+		case <-time.After(100 * time.Millisecond):
+		}
+		for len(unembeds) > 0 {
+			<-unembeds
+		}
+		// The connections are gone: a later Close must not touch them.
+		a.bus, a.session = nil, nil
+		a.Close()
+	}
+}
+
+// TestConcurrentServe races requests on the bus goroutine against
+// Update and Remove on another goroutine, then against Close. Run it
+// with -race.
+func TestConcurrentServe(t *testing.T) {
+	privateBus(t)
+	t.Setenv("RADUI_A11Y", "1")
+	reg := newClient(t, func(c *dbus.Conn, m *dbus.Message) {
+		if m.Member == "Embed" {
+			c.ReplyValues(m, "(so)", []any{c.Name, rootPath})
+		} else if m.Member != "Unembed" {
+			c.ReplyValues(m, "")
+		}
+	})
+	reg.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName", "su", "org.a11y.atspi.Registry", uint32(4))
+	a, err := Open(Options{AppName: "test app", OnRequest: func(Request) {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	app := a.bus.c.Name
+	a.Update(7, sampleTree("OK", "text", 2))
+
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 4 {
+		cl := newClient(t, nil)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				// Errors are expected once the adapter closes.
+				for _, id := range []uint64{1, 2, 3, 4} {
+					p := nodePath(7, id)
+					cl.k.call(app, p, ifAcc, "GetIndexInParent", "")
+					cl.k.call(app, p, ifProps, "Get", "ss", ifAcc, "Parent")
+					cl.k.call(app, p, ifComp, "GetExtents", "u", uint32(2))
+				}
+				cl.k.call(app, rootPath, ifAcc, "GetChildren", "")
+				cl.k.call(app, nodePath(7, 4), ifProps, "Set", "ssv", ifValue, "CurrentValue", dbus.Variant{Sig: "d", Value: 1.0})
+			}
+		}()
+	}
+	// Updates, full and incremental, and removals while requests run.
+	deadline := time.Now().Add(300 * time.Millisecond)
+	for i := 0; time.Now().Before(deadline); i++ {
+		prev := sampleTree("OK", fmt.Sprint(i), 2)
+		a.Update(7, prev)
+		next := sampleTree("OK", fmt.Sprint(i+1), 3)
+		delete(next.Nodes, 4)
+		next.Nodes[1].Children = []uint64{2, 3}
+		next.Prev, next.Changed, next.Removed = prev, []uint64{1, 3}, []uint64{4}
+		a.Update(7, next)
+		if i%5 == 0 {
+			a.Remove(7)
+		}
+	}
+	// Close while requests are still in flight.
+	closed := make(chan struct{})
+	go func() { a.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Close hangs with requests in flight")
+	}
+	close(stop)
+	wg.Wait()
 }

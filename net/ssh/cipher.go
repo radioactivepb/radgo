@@ -61,7 +61,7 @@ func (plainCipher) readPacket(_ uint32, r io.Reader) ([]byte, error) {
 		return nil, err
 	}
 	pad := int(h[4])
-	if pad >= len(p) {
+	if pad > len(p) { // the payload may be empty (RFC 4253 section 6)
 		return nil, errors.New("ssh: invalid padding")
 	}
 	return p[:len(p)-pad], nil

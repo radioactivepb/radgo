@@ -10,19 +10,19 @@ The team that builds radlib-go and radui-go. It runs on the Rad Engineering Team
 
 ## Roster
 
-| Role | Who | Session | Model | Reports to | Hands off to | Status (2026-12-09 10:40 AM CT) |
+| Role | Who | Session | Model | Reports to | Hands off to | Status (2026-12-09 3:30 PM CT) |
 |---|---|---|---|---|---|---|
-| lead | Library Manager | session_0128EypZtoaAzXnzsSL2NX6U | Opus | lead PM, Josh | release (merged work), reviewer (briefs) | active: v0.5.0 integration |
-| senior, radlib | Toolkit worker | session_0128EypahN2CMmLG41tETSrW | Opus | lead | reviewer | active: fail-open security fixes, tk/apicompat fixes |
-| senior, radui | UI/GPU worker | session_0128EypZjh9CBmyAh3n1Nm6Q | Opus | lead | reviewer | active: v0.5.0 fixes and docs only; A11Y parity and GPU idle |
-| senior, clean-room DWG | DWG clean-room | session_0128EypbJT9kjh9QQMQib9oQ | Opus | lead | reviewer (one that has never seen LibreDWG) | idle (feature paused) |
-| junior | RadLib Junior | session_0128EypZpwekBsBMMg1LKvk5 | Sonnet (Haiku for mechanical work) | lead | reviewer | active: API-review doc fixes for v0.5.0 |
-| reviewer | Browser Engine worker (browser work paused) | session_0128EypYwjRFdjr1veqG3Qpq | Fable medium (Opus for small diffs) | lead | QA | active: v0.5.0 range review |
-| QA | Audits worker | session_0128EypYXmWnvU9SSvzWQuuP | Opus | lead | lead (sign-off to merge) | active: v0.5.0 QA, -race sweep |
-| release | RadLib Release | session_0128EypZjsoFa5NY7yXzouvV | Sonnet | lead | security-auditor, lead | active: v0.5.0 checklist and notes |
-| security-auditor | RadLib Security Auditor | session_0128EypaemzbDx2SsYF8DbDC | Fable (Opus for small diffs) | lead | lead (tag verdict), release | active: v0.5.0 range audit |
+| lead | Library Manager | session_0128EypZtoaAzXnzsSL2NX6U | Opus | lead PM, Josh | release (merged work), reviewer (briefs) | active: branch sweep to main-only, Josh's first steps |
+| senior, radlib | Toolkit worker | session_0128EypahN2CMmLG41tETSrW | Opus | lead | reviewer | active: fix/pkcs12-no-mac, fix/regex-default-limit, then branch conflicts |
+| senior, radui | UI/GPU worker | session_0128EypZjh9CBmyAh3n1Nm6Q | Opus | lead | reviewer | idle until the branch triage assigns radui work |
+| senior, clean-room DWG | DWG clean-room | session_0128EypbJT9kjh9QQMQib9oQ | Opus | lead | reviewer (one that has never seen LibreDWG) | idle (feat/dwg waits for its own review) |
+| junior | RadLib Junior | session_0128EypZpwekBsBMMg1LKvk5 | Sonnet (Haiku for mechanical work) | lead | reviewer | active: .md staleness sweep, EXPERIMENTAL labels |
+| reviewer | Browser Engine worker (browser work paused) | session_0128EypYwjRFdjr1veqG3Qpq | Fable medium (Opus for small diffs) | lead | QA | active: branch reviews for the sweep |
+| QA | Audits worker | session_0128EypYXmWnvU9SSvzWQuuP | Opus | lead | lead (sign-off to merge) | active: full test and -race run on both mains |
+| release | RadLib Release | session_0128EypZjsoFa5NY7yXzouvV | Sonnet | lead | security-auditor, lead | idle (no release work until only main is left) |
+| security-auditor | RadLib Security Auditor | session_0128EypaemzbDx2SsYF8DbDC | Fable (Opus for small diffs) | lead | lead (tag verdict), release | active: re-check of F2-F4 and today's audit-branch merges |
 
-Only work on today's plan runs (v0.5.0 review and fixes, the handoff tiers in order, the API stability review); everything else is idle. A role with nothing on that plan is marked idle here and its session stops at a clean point (WIP pushed to its branch). The lead updates this column when work starts or stops; the lead adds a session or a thread in its own session for a role whenever that helps (Josh: "I dont care if lib lead makes new sessions.").
+Only the branch sweep to main-only and Josh's first steps run (Josh, 3:20 PM CT); RadTrace and MentorSoft are paused; everything else is idle. A role with nothing on that plan is marked idle here and its session stops at a clean point (WIP pushed to its branch). The lead updates this column when work starts or stops; the lead adds a session or a thread in its own session for a role whenever that helps (Josh: "I dont care if lib lead makes new sessions.").
 
 The lead may also run short-lived threads inside its own session for one task each (an Opus senior or reviewer). They follow the same skills and flow, and are named in the handoff that uses them. A worker session may run its own builder and reviewer threads; the reviewer of a change is never its author and never a weaker model than the author.
 

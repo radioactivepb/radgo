@@ -7,6 +7,7 @@ import (
 	"io"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -600,4 +601,47 @@ func TestCIDWidthWork(t *testing.T) {
 	if f.cidWidths[50] != 700 || f.cidWidths[51] != 500 {
 		t.Errorf("overlap: %v %v", f.cidWidths[50], f.cidWidths[51])
 	}
+}
+
+// Reviewer's concurrency check: object-stream members resolved from many
+// goroutines, here also with streams evicted and decoded again while
+// others read.
+func TestObjStmConcurrent(t *testing.T) {
+	const n = 500
+	var hdr, body bytes.Buffer
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&hdr, "%d %d ", 100+i, body.Len())
+		fmt.Fprintf(&body, "<< /V %d /Next %d 0 R >> ", i, 100+(i+1)%n)
+	}
+	chain := flateStream(fmt.Sprintf("/Type /ObjStm /N %d /First %d", n, hdr.Len()), append(hdr.Bytes(), body.Bytes()...))
+	streams := []string{chain, spreadObjStm(1000, 50, 256<<10), spreadObjStm(2000, 50, 256<<10)}
+	r := objStmPDF(t, nil, streams, n, func(k int) int { return []int{100, 1000, 2000}[k] })
+	r.objstmKeep = 300 << 10 // the two spread streams evict each other
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < n; i++ {
+				j := (i*7 + g*31) % n
+				d, ok := r.Resolve(Ref{Num: uint32(100 + j)}).(Dict)
+				if !ok || d["V"] != int64(j) {
+					t.Errorf("obj %d: %v", 100+j, d)
+					return
+				}
+				nx, _ := r.Resolve(d["Next"]).(Dict)
+				if nx["V"] != int64((j+1)%n) {
+					t.Errorf("next of %d: %v", j, nx)
+					return
+				}
+				m := (i + g) % 50
+				base := []int{1000, 2000}[(i+g)%2]
+				if e, ok := r.Resolve(Ref{Num: uint32(base + m)}).(Dict); !ok || e["V"] != int64(m) {
+					t.Errorf("obj %d: %v", base+m, e)
+					return
+				}
+			}
+		}(g)
+	}
+	wg.Wait()
 }

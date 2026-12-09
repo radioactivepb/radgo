@@ -1,8 +1,9 @@
 # script/js: engine design and embedding API sketch
 
-Status: API sketch for review, 2026-12-08 9:30 PM CST (branch
+Status: API sketch for review, 2026-12-08 9:30 PM CST, revised 9:36 PM CST
+for the documentation gate and web/eventloop (branch
 `sketch/js-engine`). It supersedes the earlier design in this file
-(2026-12-08). Section 17 lists what changed and why. The Go skeleton is
+(2026-12-08). Section 18 lists what changed and why. The Go skeleton is
 `script/js/*.go` (embedding API) and `script/js/parser` (parser API).
 Every body panics with "unimplemented". The inputs are PLAN.md
 ("JavaScript engine", "Browser readiness"), `script/js/ast`, and the
@@ -252,23 +253,46 @@ as V8.
 
 ## 5. Jobs and the event loop
 
-- The agent owns one FIFO job queue. It holds:
-  - promise reaction and resolve-thenable jobs;
-  - host microtasks (`EnqueueMicrotask`: queueMicrotask,
-    MutationObserver);
-  - FinalizationRegistry cleanups, unless the host takes them.
+Aligned with the event-loop sketch (`be/sketch-eventloop`,
+`web/eventloop`) and with web/dom (`sketch/web-dom` 13b76de), which pairs
+one `dom.Agent` with one `eventloop.Loop`. That loop's goroutine is also
+the js.Agent's goroutine.
 
-  HTML's microtask queue is this queue, so promise jobs and
-  queueMicrotask keep their relative order.
-- The host drives it. niton's event loop, after each task, performs the
-  microtask checkpoint: `agent.RunJobs()`, its own steps (rejection
-  notifications, IndexedDB cleanup), then `agent.ClearKeptObjects()`.
-  Nothing runs jobs behind the host's back. Realm.Eval does not drain the
-  queue.
-- `HostHooks.RunJob(realm, run)` is HostEnqueuePromiseJob's realm
-  handling. HTML checks that scripting is enabled and "prepares to run
-  script" around each job, or skips the job for a document that is not
-  fully active.
+- Jobs are `*js.Job` values with `Realm()` and `Run() error`. The engine
+  never runs a job on its own initiative. Each job goes to a host hook,
+  or to the agent's own FIFO queue when that hook is nil:
+
+  | Spec hook | `HostHooks` field | niton glue (web/eventloop) | nil default |
+  |---|---|---|---|
+  | HostEnqueuePromiseJob | `EnqueuePromiseJob(job)` | `loop.QueueMicrotask(func(){ prepare; job.Run(); clean up })` | own queue, `Agent.RunJobs` |
+  | HostEnqueueFinalizationRegistryCleanupJob | `EnqueueCleanupJob(job)` | `loop.Post(SourceJSEngine, …)` | own queue |
+  | HostEnqueueTimeoutJob (Atomics.waitAsync) | `EnqueueTimeoutJob(job, delay)` | `loop.PostAfter` | held until due; `Agent.NextTimeout`, `Poll` |
+
+- With the hooks set, HTML's microtask queue is the loop's queue, so
+  promise jobs, queueMicrotask and MutationObserver delivery share one
+  FIFO. The engine has no microtask API of its own (the earlier draft's
+  `EnqueueMicrotask` is dropped): queueMicrotask is a binding over
+  `loop.QueueMicrotask`.
+- The checkpoint is the loop's `MicrotaskCheckpoint`. It ends with
+  `ScriptHost.NotifyRejectedPromises` (glue over the
+  `PromiseRejectionTracker` records) and `ScriptHost.ClearKeptObjects`,
+  which is `Agent.ClearKeptObjects`. `ScriptHost.Interrupt` is
+  `Agent.Interrupt`, which is safe from any goroutine as the loop
+  requires.
+- HTML's per-job steps (realm settings, "scripting is enabled", "prepare
+  to run script", "clean up after running script") go in the glue around
+  `job.Run()`. The glue may drop a job for a document that is not fully
+  active.
+- `job.Run` refuses to run with JavaScript on the stack (ErrAgentBusy).
+  The loop's checkpoint runs only on an empty stack, and the bindings
+  call it when the stack empties ("clean up after running script"), so
+  this holds by construction.
+- Simple embedders and the test262 runner leave the hooks nil and call
+  `Agent.RunJobs()` then `ClearKeptObjects()`. Realm.Eval never drains
+  jobs.
+- Budgets: each `job.Run` is an outermost entry with its own step
+  budget. The loop's `MaxMicrotasks` bounds the count, and Go microtasks
+  that re-queue themselves are the loop's concern.
 - `HostHooks.MakeJobCallback` and `CallJobCallback` carry the incumbent
   settings object (binding correction). The engine exposes what HTML's
   incumbent algorithm needs: `Agent.TopmostScriptContext()` with the
@@ -282,9 +306,10 @@ as V8.
   - a push onto a mutex-guarded inbox, then a call to
     `AgentOptions.Wake`.
 
-  The host then calls `Agent.Poll()` on the agent goroutine, which queues
-  the cleanups (through `HostHooks.EnqueueCleanupJob`: HTML queues a
-  global task). No AddCleanup callback ever touches agent state.
+  The host then calls `Agent.Poll()` on the agent goroutine (niton: a task
+  posted by Wake on the JS engine source), which queues the cleanups
+  through `EnqueueCleanupJob`. No AddCleanup callback ever touches agent
+  state.
 - Promises from Go: `Realm.NewPromise` gives a `PromiseResolvers` with
   Resolve and Reject. `PromiseResolve` and `Then` are WebIDL's "a promise
   resolved with" and "react to a promise". `MarkPromiseHandled` and
@@ -325,8 +350,8 @@ as V8.
   long strings, JSON, typed array copies, BigInt (7.3), rope flattening.
   RegExp runs with a budget (7.5). eval and Function charge the source
   length.
-- `Limits.Steps` is a budget per outermost entry. Each job run by RunJobs
-  is its own entry. 0 means DefaultSteps (2^32) and NoLimit (-1)
+- `Limits.Steps` is a budget per outermost entry. Each `Job.Run` (from
+  RunJobs or the host's queue) is its own entry. 0 means DefaultSteps (2^32) and NoLimit (-1)
   disables the budget. Running out terminates the entry (ErrStepLimit).
 - `Agent.Interrupt()` is the wall-clock limit (binding correction). The
   host or `InterruptAfter` arms a timer. It is an atomic flag, polled
@@ -484,12 +509,16 @@ realm, _ := agent.NewRealm(js.RealmOptions{
 	},
 })
 script, err := js.CompileScript(src, js.CompileOptions{Name: url}) // any goroutine, cacheable
+stop := agent.InterruptAfter(10 * time.Second) // slow-script watchdog
 v, err := realm.EvalScript(script, scriptRecord)
-stop := agent.InterruptAfter(10 * time.Second)
-err = agent.RunJobs() // microtask checkpoint
 stop()
-agent.ClearKeptObjects()
+// No RunJobs: hooks.EnqueuePromiseJob queued the jobs on loop.QueueMicrotask,
+// and the loop's checkpoint runs them and calls agent.ClearKeptObjects.
 ```
+
+The package comment of script/js has the non-browser quick start
+(NewAgent, NewRealm, NewFunction, Eval, *Exception), and
+`example_test.go` has it as compile-checked Examples.
 
 ### 10.2 Wrapper slot (agreed with sketch/web-dom; final)
 
@@ -715,6 +744,8 @@ together. Stage 2 needs the resolver and stage 3's object API.
    - Gate: resolver output agrees with eslint-scope (npm, in the
      sandbox) on reference→declaration for all positive tests, with
      listed and explained differences only.
+   - Gate: the documentation gate (section 16); the parser Example runs
+     with `// Output:`.
    - Gate: Fable review at high.
 2. **`feat/js-runtime-base`** (starts with 1): Value, strings, ropes,
    keys, symbols, shapes, ordinary objects, descriptors, Realm, Agent,
@@ -729,6 +760,7 @@ together. Stage 2 needs the resolver and stage 3's object API.
    - Gate: race tests pass.
    - Gate: there is no API drift from this sketch without a recorded
      reason.
+   - Gate: the documentation gate (section 16).
    - Gate: Fable review at high.
 3. **`feat/js-vm`**: `internal/bytecode`, `internal/compiler`, the run
    loop with the frame stack, generators and async frames, try/finally,
@@ -743,9 +775,51 @@ together. Stage 2 needs the resolver and stage 3's object API.
    - Gate: Interrupt latency is under 1 ms on the hazard set.
    - Gate: the bytecode verifier rejects malformed units.
    - Gate: bytecode is shared across two agents under -race.
+   - Gate: the documentation gate; the three script/js Examples run with
+     `// Output:`.
    - Gate: Fable review at high.
 
-## 16. Risks
+## 16. Documentation (PLAN.md "Documentation gate")
+
+- **Package docs are in the sketch.** `script/js/doc.go` has the
+  following, readable without opening any other package:
+  - what the package is for, and when to use it and when not;
+  - a quick start that makes an agent and a realm, exposes a Go
+    function, runs a script and handles an `*Exception`;
+  - sections on agents and realms, concurrency, errors and termination,
+    jobs and the event loop, limits, wrapper identity, WebIDL bindings
+    and conventions (WTF-8, UTF-16 units, nil means null, zero values).
+
+  `script/js/parser` has the same parts.
+- **Canonical pages.** The script/js package comment is the one place
+  that defines these concepts. Other packages link to it instead of
+  restating it:
+  - agent and realm ("Agents and realms"): web/dom's `Agent` and
+    web/eventloop's ScriptHost link there;
+  - wrapper slot ("Wrapper identity" plus the full contract on
+    `js.Wrappable`): web/dom's `ScriptWrapper` doc links there and keeps
+    only its own side, the panic rules;
+  - jobs and the checkpoint ("Jobs and the event loop").
+- **Godoc.** Every exported identifier states its behaviour and errors.
+  Each type states its zero value, ownership and lifetime (no Close;
+  GC-owned; what keeps what alive) and concurrency (the agent rule, with
+  the exceptions named). Units are given where a number has one: steps,
+  bytes, frames, nesting levels, UTF-16 code units, 1-based lines and
+  columns, byte offsets.
+- **Examples.** `script/js/example_test.go` (Example: embed, Go function,
+  exception; `Agent.InterruptAfter`; `Agent.RunJobs`) and
+  `script/js/parser/example_test.go` (`ParseScript` errors) compile now.
+  They carry "Planned output" comments. The branch that makes each one
+  run turns it into `// Output:`, so they become tests. Later branches
+  add Examples for ClassSpec/Wrap, modules with a loader, and promises
+  from Go.
+- **Gate in every branch (section 15).** New exported API arrives with
+  its godoc complete. The package doc's Status and quick start are kept
+  true. At least one Example per package runs with `// Output:` from
+  branch 3 on. A reviewer rejects API that needs DESIGN.md or another
+  package's source to be understood.
+
+## 17. Risks
 
 - Interpreter speed. Without a JIT, heavy sites will be slow. The
   bytecode with inline caches is the mitigation, along with registers for
@@ -768,7 +842,7 @@ together. Stage 2 needs the resolver and stage 3's object API.
   that catches nothing is fine. Host code must not assume promises
   settle after a terminated entry.
 
-## 17. Changes from the previous design
+## 18. Changes from the previous design
 
 - **Stack.** "JS-to-JS calls recurse on the Go stack, with a depth limit
   that throws RangeError" (old line 70) is replaced by the explicit frame
@@ -788,7 +862,7 @@ together. Stage 2 needs the resolver and stage 3's object API.
 - **Scope**: ES2026 instead of ES2025, Intl out of the first release, and
   the DOM wrapper slot is decided.
 
-## 18. Open questions
+## 19. Open questions
 
 1. **CallDepth default and native re-entry weight.** One counter, as
    required. Recommendation: DefaultCallDepth 10,000, where each native
@@ -837,3 +911,21 @@ together. Stage 2 needs the resolver and stage 3's object API.
     `ClassSpec.CrossOrigin` in the API now and implement it in stage 5,
     because even with site isolation a same-process cross-origin
     WindowProxy exists (about:blank, sandboxed frames).
+13. **Event-loop glue (be/sketch-eventloop).** I assume the following:
+    - `Loop.QueueMicrotask(func())` takes promise jobs through
+      `HostHooks.EnqueuePromiseJob`;
+    - `Post(SourceJSEngine, …)` takes cleanup jobs and the task that
+      calls `Agent.Poll` after Wake;
+    - `PostAfter` takes timeout jobs;
+    - `ScriptHost.ClearKeptObjects` and `Interrupt` map to the agent
+      methods of the same names.
+
+    That answers the event-loop sketch's open question 1: the engine
+    does not keep its own queue in a browser. Recommendation: the
+    bindings glue package owns this wiring, and neither web/eventloop
+    nor script/js imports the other.
+14. **Canonical concept pages.** Recommendation: the script/js package
+    comment is canonical for agent, realm, wrapper identity and jobs.
+    web/dom and web/eventloop link to it. The HTML-level "agent"
+    (`dom.Agent`) should say it pairs with exactly one `js.Agent` and
+    link to the same section rather than define the term again.

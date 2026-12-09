@@ -12,7 +12,9 @@ const (
 
 // PromiseResolvers is a promise made from Go with its resolving functions
 // (NewPromiseCapability(%Promise%)), for host APIs that return promises
-// (WebIDL "a new promise").
+// (WebIDL "a new promise"). Holding it keeps the promise alive. Agent
+// goroutine only. The zero value is not usable: make it with
+// Realm.NewPromise.
 type PromiseResolvers struct {
 	Promise *Object
 

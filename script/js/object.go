@@ -6,7 +6,9 @@ package js
 // agent. Only the agent creates objects; the zero Object is not usable.
 //
 // Operations that can run JavaScript are methods of Realm, which supplies
-// the current realm; see Realm.
+// the current realm; see Realm. An object is garbage-collected when
+// unreachable; objects reachable from a live wrapper slot (Wrappable) live
+// as long as that Go object. All methods follow the agent rule.
 type Object struct {
 	_ [0]func()
 }
@@ -29,7 +31,8 @@ func (o *Object) IsArray() bool { panic("unimplemented") }
 // object.
 func (o *Object) Class() *Class { panic("unimplemented") }
 
-// Attr is a set of property attributes.
+// Attr is a set of property attributes. The zero Attr is none of them:
+// non-writable, non-enumerable, non-configurable.
 type Attr uint8
 
 // Property attributes.
@@ -47,7 +50,8 @@ const (
 	AttrsBuiltin = Writable | Configurable
 )
 
-// Field records which fields of a PropertyDescriptor are present.
+// Field records which fields of a PropertyDescriptor are present. The zero
+// Field is none.
 type Field uint8
 
 // Descriptor fields.

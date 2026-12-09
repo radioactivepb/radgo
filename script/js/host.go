@@ -7,8 +7,10 @@ import "time"
 // documented default, chosen to fail closed: with the zero HostHooks no
 // module can be imported and nothing leaves the agent.
 //
-// All hooks are called on the agent goroutine, during an entry, and may
-// call back into the agent. A hook that returns an error may return an
+// The agent keeps the hooks for its whole life; they are read once at
+// NewAgent, so changing the struct afterwards has no effect. All hooks are
+// called on the agent goroutine, during an entry, and may call back into
+// the agent. A hook that returns an error may return an
 // *Exception (thrown into script) or a termination error; any other error
 // terminates the entry as a *HostError, as for natives.
 type HostHooks struct {
@@ -51,18 +53,34 @@ type HostHooks struct {
 	// call directly.
 	CallJobCallback func(jc JobCallback, call func() (Value, error)) (Value, error)
 
-	// RunJob wraps each promise job taken from the queue, with the realm
-	// that HostEnqueuePromiseJob was given (nil for none). HTML checks
-	// that scripting is enabled and does "prepare to run script" and
-	// "clean up after running script" around run; it may skip run (a
-	// document that is not fully active) by returning nil without calling
-	// it. nil: run directly.
-	RunJob func(realm *Realm, run func() error) error
+	// EnqueuePromiseJob is HostEnqueuePromiseJob. When set, the host
+	// owns the microtask queue: every promise job is handed to it, the
+	// agent's own queue stays empty, and the host later calls job.Run on
+	// the agent goroutine. With web/eventloop the glue is
+	//
+	//	EnqueuePromiseJob: func(j *js.Job) {
+	//		loop.QueueMicrotask(func() { runJob(j) }) // prepare to run script, j.Run(), clean up
+	//	}
+	//
+	// so promise jobs, queueMicrotask and MutationObserver share one FIFO,
+	// and the loop's checkpoint calls Agent.ClearKeptObjects. HTML's
+	// checks (scripting enabled, document fully active) go in runJob,
+	// which may drop a job by never running it. nil: jobs go on the
+	// agent's own FIFO queue, drained by Agent.RunJobs (simple embedders,
+	// the test262 runner).
+	EnqueuePromiseJob func(job *Job)
 
-	// EnqueueCleanupJob is HostEnqueueFinalizationRegistryCleanupJob:
-	// HTML queues a global task that calls run. nil: the cleanup becomes
-	// an ordinary job on the agent's queue.
-	EnqueueCleanupJob func(realm *Realm, run func() error)
+	// EnqueueCleanupJob is HostEnqueueFinalizationRegistryCleanupJob,
+	// called from Agent.Poll. HTML (web/eventloop) posts a task on the JS
+	// engine task source that calls job.Run. nil: the job goes on the
+	// agent's own queue.
+	EnqueueCleanupJob func(job *Job)
+
+	// EnqueueTimeoutJob is HostEnqueueTimeoutJob (Atomics.waitAsync
+	// timeouts): run job no earlier than delay from now. web/eventloop:
+	// Loop.PostAfter. nil: the agent keeps the job and Poll queues it
+	// once it is due; Agent.NextTimeout tells the host when to Poll.
+	EnqueueTimeoutJob func(job *Job, delay time.Duration)
 
 	// HasSourceTextAvailable is HostHasSourceTextAvailable for
 	// Function.prototype.toString. nil: source is available.
@@ -81,7 +99,7 @@ type HostHooks struct {
 }
 
 // RejectionOperation is the operation argument of
-// HostPromiseRejectionTracker.
+// HostPromiseRejectionTracker. The zero value is never passed.
 type RejectionOperation uint8
 
 // Rejection operations.
@@ -97,7 +115,8 @@ type ImportMetaProperty struct {
 }
 
 // CompileStringsRequest describes a dynamic compile for
-// HostEnsureCanCompileStrings.
+// HostEnsureCanCompileStrings. It is valid only during the hook call; Args
+// alias the caller's frame.
 type CompileStringsRequest struct {
 	CalleeRealm *Realm
 	// Kind is "eval", "Function", "GeneratorFunction",
@@ -115,7 +134,9 @@ type CompileStringsRequest struct {
 	Args []Value
 }
 
-// JobCallback is the spec's JobCallback Record.
+// JobCallback is the spec's JobCallback Record, made by the engine with
+// HostHooks.MakeJobCallback and passed back to CallJobCallback. Callback
+// is never nil there. It belongs to its agent.
 type JobCallback struct {
 	Callback    *Object
 	HostDefined any

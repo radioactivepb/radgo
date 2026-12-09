@@ -7,7 +7,9 @@ package js
 // Node.prototype passes).
 //
 // Interfaces are made once, usually as package variables of the
-// (generated) bindings, and are immutable and safe for concurrent use.
+// (generated) bindings, and are immutable and safe for concurrent use. The
+// zero Interface is not usable: DefineClass rejects it and Inherits
+// reports false for it.
 type Interface struct {
 	name   string
 	parent *Interface
@@ -38,10 +40,12 @@ func (i *Interface) Inherits(other *Interface) bool {
 		return false
 	}
 	d := len(other.chain) - 1
-	return d < len(i.chain) && i.chain[d] == other
+	return d >= 0 && d < len(i.chain) && i.chain[d] == other
 }
 
-// MethodSpec is a regular or static operation.
+// MethodSpec is a regular or static operation. Exactly one of Name and
+// Symbol must be set and Fn must be non-nil, or DefineClass fails; so the
+// zero MethodSpec is rejected.
 type MethodSpec struct {
 	Name   string
 	Symbol WellKnown // instead of Name, e.g. SymIterator for iterable<>
@@ -49,7 +53,8 @@ type MethodSpec struct {
 	Fn     NativeFunc
 }
 
-// AttributeSpec is an attribute: an accessor property. [PutForwards],
+// AttributeSpec is an attribute: an accessor property. Exactly one of
+// Name and Symbol and a non-nil Get are required, as for MethodSpec. [PutForwards],
 // [Replaceable] and [LegacyLenientThis] are written into Get and Set by
 // the bindings.
 type AttributeSpec struct {
@@ -60,7 +65,7 @@ type AttributeSpec struct {
 }
 
 // ConstantSpec is a constant: a read-only, non-configurable data property
-// on both the interface object and the prototype.
+// on both the interface object and the prototype. Name is required.
 type ConstantSpec struct {
 	Name  string
 	Value Value // a primitive; objects are rejected by DefineClass
@@ -127,7 +132,8 @@ type ClassSpec struct {
 // [[DefineOwnProperty]], [[Delete]], [[PreventExtensions]] and
 // [[OwnPropertyKeys]] from them, so the bindings never reimplement those
 // algorithms. Hooks run on the agent goroutine with r as the current realm
-// and may return an *Exception.
+// and may return an *Exception. The zero ExoticHooks has no indexed or
+// named properties, the same as a nil *ExoticHooks.
 type ExoticHooks struct {
 	// Length gives the supported property indices 0..Length-1, and
 	// Item returns the indexed getter's value for one of them. Both nil:
@@ -154,6 +160,7 @@ type ExoticHooks struct {
 }
 
 // CrossOriginSpec is the cross-origin behaviour of Window and Location.
+// SameOrigin is required; DefineClass rejects a spec without it.
 type CrossOriginSpec struct {
 	// Properties is CrossOriginProperties: the members visible across
 	// origins.
@@ -172,7 +179,8 @@ type CrossOriginProperty struct {
 }
 
 // Class is an interface defined in one realm: its interface object and
-// prototype object.
+// prototype object. It lives as long as its realm and follows the agent
+// rule. The zero Class is not usable.
 type Class struct {
 	_ [0]func()
 }

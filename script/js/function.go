@@ -16,6 +16,8 @@ package js
 type NativeFunc func(c *Call) (Value, error)
 
 // FunctionSpec describes a built-in function object (CreateBuiltinFunction).
+// NewFunction copies it and keeps only the funcs. The zero FunctionSpec is
+// rejected (Call is required).
 type FunctionSpec struct {
 	// Name is the "name" property (SetFunctionName). For symbol-named
 	// methods, set Symbol instead; the name becomes "[description]".

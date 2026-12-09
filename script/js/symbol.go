@@ -4,6 +4,12 @@ package js
 // well-known symbols are per agent too, because a symbol can be a WeakMap
 // key and so carries per-agent weak-collection entries (see DESIGN.md
 // "Weak collections").
+//
+// Symbols are made only by Agent.NewSymbol, Agent.WellKnownSymbol and
+// script; the zero Symbol is not usable. A symbol is garbage-collected when
+// unreachable, except registered ones (Symbol.for), which live as long as
+// their agent. Description may be called from any goroutine (it reads
+// immutable fields); everything else follows the agent rule.
 type Symbol struct {
 	desc    string
 	hasDesc bool

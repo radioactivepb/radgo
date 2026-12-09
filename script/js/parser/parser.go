@@ -9,6 +9,32 @@
 // Experimental. API sketch only: bodies panic with "unimplemented". See
 // script/js/DESIGN.md.
 //
+// # When to use it
+//
+// Use parser for tools that read JavaScript without running it: linters,
+// minifiers, syntax checks, source maps, dependency scanners. To run code,
+// use script/js, which parses internally (CompileScript, Realm.Eval). The
+// tree is ECMAScript 2026 only: no TypeScript, JSX or stage 3 syntax
+// (decorators, import defer, source phase imports).
+//
+// # Quick start
+//
+//	prog, err := parser.ParseScript(src, parser.Options{Name: "app.js"})
+//	var se *parser.SyntaxError
+//	if errors.As(err, &se) {
+//		fmt.Printf("%s:%d:%d: %s\n", se.Name, se.Line, se.Column, se.Msg)
+//		return
+//	}
+//	if err != nil { // *parser.LimitError: too large or too deeply nested
+//		return
+//	}
+//	for _, st := range prog.Body { // ast.Stmt nodes; see script/js/ast
+//		fmt.Printf("%T at byte %d\n", st, st.Start())
+//	}
+//
+// Positions in the tree are byte offsets into src (ast.Pos); SyntaxError
+// also gives a 1-based line and a column in UTF-16 code units.
+//
 // # Hostile input
 //
 // Parsing is linear in the source length. Recursion is bounded by
@@ -63,7 +89,8 @@ type Options struct {
 }
 
 // EvalContext is what a direct eval inherits from its caller for early
-// errors (PerformEval steps 7-12).
+// errors (PerformEval steps 7-12). The zero value is the context of
+// top-level code: new.target, super and super() are all errors.
 type EvalContext struct {
 	InFunction              bool // new.target allowed
 	InMethod                bool // super.x allowed
@@ -76,7 +103,8 @@ type EvalContext struct {
 
 // Parse parses src (WTF-8) for opts.Goal. On success the tree is fully
 // resolved. The error is a *SyntaxError or a *LimitError; only the first
-// error is reported.
+// error is reported. Parse is safe for concurrent use; the returned
+// tree is owned by the caller and refers to no shared state.
 func Parse(src string, opts Options) (*ast.Program, error) { panic("unimplemented") }
 
 // ParseScript is Parse with GoalScript.
@@ -110,7 +138,8 @@ func ParseFunction(kind FunctionKind, params, body string, opts Options) (*ast.P
 	panic("unimplemented")
 }
 
-// SyntaxError is a syntax or early error.
+// SyntaxError is a syntax or early error. It is plain data, safe to keep
+// and to use from any goroutine.
 type SyntaxError struct {
 	Pos    ast.Pos // byte offset
 	Line   int     // 1-based
@@ -123,6 +152,7 @@ type SyntaxError struct {
 func (e *SyntaxError) Error() string { panic("unimplemented") }
 
 // LimitError reports that the source passed MaxSourceBytes or MaxDepth.
+// Plain data, like SyntaxError.
 // It is not a SyntaxError: the engine turns it into a RangeError, as V8
 // does for over-deep code.
 type LimitError struct {

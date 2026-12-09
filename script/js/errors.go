@@ -7,6 +7,12 @@ import "errors"
 //
 // A native function throws by returning an *Exception; [Throw] and
 // [Realm.ThrowError] make one. Script can catch it.
+//
+// When an exception reaches Go at an outermost entry, its message and
+// stack are captured as Go strings. From then on Error and Stack are safe
+// from any goroutine and never change, so an *Exception can be logged
+// anywhere and kept after the agent is gone. Value is agent-owned like
+// any Value. The zero Exception (&Exception{}) throws undefined.
 type Exception struct {
 	// Value is the thrown value. It may be any value, not only an Error
 	// object.
@@ -20,9 +26,10 @@ type Exception struct {
 // Use it for host values such as a DOMException wrapper.
 func Throw(v Value) *Exception { return &Exception{Value: v} }
 
-// Error describes the exception without running JavaScript: for an Error
-// object it uses its [[ErrorData]] kind and its own "message" data
-// property if that is a string, and otherwise [Value.String].
+// Error describes the exception without running JavaScript, as
+// "TypeError: message": for an Error object it uses its [[ErrorData]]
+// kind and its own "message" data property if that is a string, and
+// otherwise [Value.String]. See Exception for when it is captured.
 func (e *Exception) Error() string { panic("unimplemented") }
 
 // Unwrap returns the parse error (a *parser.SyntaxError or
@@ -88,6 +95,8 @@ var (
 	// ErrNotReady: a module operation in the wrong state (Link before
 	// loading finished, Evaluate before Link).
 	ErrNotReady = errors.New("js: module not in the required state")
+	// ErrJobDone: Job.Run called a second time.
+	ErrJobDone = errors.New("js: job already run")
 )
 
 // IsTermination reports whether err is or wraps ErrInterrupted,

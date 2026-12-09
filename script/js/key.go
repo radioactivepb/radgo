@@ -12,6 +12,10 @@ package js
 //
 // The zero PropertyKey is invalid: every method that takes one returns
 // [ErrInvalidKey] for it. The empty string is Key("").
+//
+// String and index keys are plain values, safe to copy and to share
+// between goroutines. A symbol key refers to an agent's [Symbol] and is
+// used only with that agent.
 type PropertyKey struct {
 	name  string  // WTF-8; "" for index and symbol keys
 	sym   *Symbol // non-nil for symbol keys

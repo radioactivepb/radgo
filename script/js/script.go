@@ -7,9 +7,11 @@ type CompileOptions struct {
 	// browser).
 	Name string
 	// Line and Column are the 1-based position of the first source
-	// character in its document (an inline <script>); 0 means 1.
+	// character in its document (an inline <script>); 0 means 1. Column
+	// counts UTF-16 code units, as browsers report it.
 	Line, Column int
-	// MaxSourceBytes and MaxDepth are passed to the parser; 0 means the
+	// MaxSourceBytes (bytes of src) and MaxDepth (nesting levels) are
+	// passed to the parser; 0 means the
 	// parser's defaults (parser.DefaultMaxSourceBytes,
 	// parser.DefaultMaxDepth).
 	MaxSourceBytes int
@@ -76,7 +78,12 @@ const (
 )
 
 // Module is a Module Record in a realm: a Source Text Module Record, a
-// synthetic module, or a JSON module. It belongs to the realm's agent.
+// synthetic module, or a JSON module. It belongs to the realm's agent and
+// follows the agent rule. A module lives while its realm's module graph or
+// the host's module map references it; the engine keeps every module it
+// loaded for a referrer ([[LoadedModules]]), so a host map is needed only
+// to share one module between referrers (HTML's module map). The zero
+// Module is not usable.
 type Module struct {
 	_ [0]func()
 }
@@ -130,7 +137,11 @@ func (m *Module) Namespace() (*Object, error) { panic("unimplemented") }
 // module did not declare and for modules that are not synthetic.
 func (m *Module) SetSyntheticExport(name string, v Value) error { panic("unimplemented") }
 
-// ModuleRequest is one call of HostLoadImportedModule.
+// ModuleRequest is one call of HostLoadImportedModule. The host may keep
+// it until it calls Finish (across tasks); after Finish it is inert. A
+// request dropped without Finish leaves its load pending forever: the
+// promise of LoadRequestedModules or import() never settles, which is
+// safe but leaks the waiting graph. Agent goroutine only.
 type ModuleRequest struct {
 	_ [0]func()
 }

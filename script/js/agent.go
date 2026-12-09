@@ -60,9 +60,16 @@ type AgentOptions struct {
 	Debug bool
 }
 
-// Agent is one ECMAScript agent. See the package comment for the
-// concurrency rules. Create agents with NewAgent; the zero Agent is not
-// usable.
+// Agent is one ECMAScript agent: one thread of JavaScript execution with
+// its realms, job queue, limits and symbol registry. The package comment's
+// "Agents and realms" section is the canonical description.
+//
+// Create agents with NewAgent; the zero Agent is not usable. An agent is
+// used on one goroutine at a time; only Interrupt and Interrupted may be
+// called from others. There is no Close: an agent and everything it owns
+// is garbage-collected once unreachable. To stop one that is running, call
+// Interrupt; a dead agent (Err non-nil) still answers every call with its
+// error.
 type Agent struct {
 	_ [0]func() // not comparable, not copyable by value in practice
 }
@@ -105,41 +112,43 @@ func (a *Agent) InterruptAfter(d time.Duration) (stop func() bool) { panic("unim
 // *InternalError), or nil while it is usable.
 func (a *Agent) Err() error { panic("unimplemented") }
 
-// RunJobs performs jobs from the agent's FIFO job queue until it is
-// empty, including jobs enqueued while it runs: promise reactions,
-// promise-resolve-thenable jobs, microtasks from EnqueueMicrotask and, when
-// HostHooks.EnqueueCleanupJob is nil, FinalizationRegistry cleanups. It is
-// the engine half of HTML's microtask checkpoint: the host calls it, then
-// does its own checkpoint steps, then calls ClearKeptObjects.
+// RunJobs drains the agent's own FIFO job queue, including jobs queued
+// while it runs. The queue is used only for the hooks left nil:
+// HostHooks.EnqueuePromiseJob, EnqueueCleanupJob, EnqueueTimeoutJob. An
+// embedder that sets all three never needs RunJobs. It calls Poll first.
 //
 // Each job is an outermost entry with its own step budget. RunJobs returns
 // the first termination error and leaves the remaining jobs queued; it
-// returns nil when the queue is empty. Exceptions do not stop it: promise
-// jobs turn them into rejections, and a host microtask reports its own.
+// returns nil when the queue is empty. Script exceptions do not stop it:
+// promise jobs turn them into rejections. It returns ErrAgentBusy if
+// JavaScript is running (jobs run only on an empty stack). Agent goroutine
+// only.
 func (a *Agent) RunJobs() error { panic("unimplemented") }
 
-// PendingJobs returns the number of queued jobs.
+// PendingJobs returns the number of jobs on the agent's own queue (0 when
+// the host owns the queue). Agent goroutine only.
 func (a *Agent) PendingJobs() int { panic("unimplemented") }
 
-// EnqueueMicrotask appends fn to the job queue, to run in realm r with r
-// as the current realm (queueMicrotask, MutationObserver). fn runs on the
-// agent goroutine during RunJobs; an error it returns that is not a
-// termination is dropped, so fn must report its own exceptions. It returns
-// ErrWrongAgent if r belongs to another agent and an error for a nil r or
-// fn.
-func (a *Agent) EnqueueMicrotask(r *Realm, fn func() error) error { panic("unimplemented") }
-
 // ClearKeptObjects empties the WeakRef kept-alive list
-// (ClearKeptObjects). The host calls it at the end of each microtask
-// checkpoint.
+// (ClearKeptObjects), letting WeakRef targets that were only kept for the
+// current synchronous run be collected. The host calls it at the end of
+// each microtask checkpoint; web/eventloop does so through its
+// ScriptHost.ClearKeptObjects. Agent goroutine only.
 func (a *Agent) ClearKeptObjects() { panic("unimplemented") }
 
-// Poll moves work that arrived from other goroutines into the agent: it
+// Poll moves work that arrived from other goroutines into the agent. It
 // queues FinalizationRegistry cleanup jobs (through
-// HostHooks.EnqueueCleanupJob, or the job queue) and drops entries of
-// collected WeakMaps from live keys. Agent goroutine only. RunJobs calls
-// it first.
+// HostHooks.EnqueueCleanupJob, or the own queue), queues timeout jobs that
+// are due when EnqueueTimeoutJob is nil, and drops entries of collected
+// WeakMaps from keys that are still alive. Call it after
+// AgentOptions.Wake fires and at Agent.NextTimeout. It runs no
+// JavaScript. Agent goroutine only.
 func (a *Agent) Poll() { panic("unimplemented") }
+
+// NextTimeout returns when the earliest timeout job the agent holds
+// becomes due, and false if it holds none (always false when
+// HostHooks.EnqueueTimeoutJob is set). Agent goroutine only.
+func (a *Agent) NextTimeout() (time.Time, bool) { panic("unimplemented") }
 
 // NewSymbol returns a new symbol with the given description.
 func (a *Agent) NewSymbol(description string) *Symbol { panic("unimplemented") }

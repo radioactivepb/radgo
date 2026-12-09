@@ -1,7 +1,9 @@
 package js
 
 // RealmOptions configure Agent.NewRealm. The zero value makes a realm with
-// an ordinary global object and no Intl.
+// an ordinary global object and no Intl. NewRealm calls CreateGlobal and
+// InstallIntl once, synchronously, on the calling goroutine, and keeps
+// neither function.
 type RealmOptions struct {
 	// CreateGlobal, if set, makes the global object and the global this
 	// value once the realm's intrinsics exist (InitializeHostDefinedRealm
@@ -40,6 +42,12 @@ type IntlProvider interface {
 // Methods that operate on objects take the realm as the current realm when
 // they are called from Go with no JavaScript running: errors they throw are
 // made from its intrinsics. Inside a native, use Call.Realm.
+//
+// A realm lives as long as anything references it: its global object,
+// its functions and objects whose prototypes are its intrinsics. There is
+// no Close. Methods follow the agent rule (package comment, "Concurrency").
+// The package comment's "Agents and realms" section is the canonical
+// description.
 type Realm struct {
 	_ [0]func()
 }

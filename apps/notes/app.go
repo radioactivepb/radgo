@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"runtime"
 	"strings"
 	"time"
 	"unicode"
@@ -18,6 +19,13 @@ import (
 // App is the notes window: a sidebar with search and the notes tree,
 // an editor and a live preview, a toolbar and a status bar.
 type App struct {
+	// closeWindow closes the window when Command-W finds no tab to close
+	// (macOS, where HandleCloseKey hands the key to the app). Tests stub it.
+	closeWindow func()
+	// noTabCloses makes Command-W with no tab open close the window, as
+	// Mac apps do; set on macOS.
+	noTabCloses bool
+
 	root    *widget.Root
 	store   *Store
 	index   *Index
@@ -72,7 +80,8 @@ type App struct {
 // empty, is where settings are saved.
 func newApp(root *widget.Root, store *Store, set Settings, setPath string) *App {
 	a := &App{root: root, store: store, index: NewIndex(), set: set, setPath: setPath,
-		mods: map[string]time.Time{}, carets: map[string][2]int{}}
+		mods: map[string]time.Time{}, carets: map[string][2]int{}, noTabCloses: runtime.GOOS == "darwin"}
+	a.closeWindow = a.quit
 	if h, err := loadHighlighting(); err == nil {
 		a.syntax = h
 	}
@@ -374,7 +383,13 @@ func (a *App) key(e *widget.KeyEvent) bool {
 	case cmd && e.Key == window.KeyQ:
 		a.quit()
 	case cmd && e.Key == window.KeyW:
-		a.closeTab(a.tabs.Selected())
+		if i := a.tabs.Selected(); i >= 0 || !a.noTabCloses {
+			a.closeTab(i)
+		} else {
+			// HandleCloseKey took Command-W from the window's Close
+			// item, so with no tab left the key closes the window here.
+			a.closeWindow()
+		}
 	case m == window.ModCtrl && (e.Key == window.KeyTab || e.Key == window.KeyPageDown):
 		a.cycleTab(1)
 	case m == window.ModCtrl|window.ModShift && e.Key == window.KeyTab, m == window.ModCtrl && e.Key == window.KeyPageUp:

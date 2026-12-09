@@ -485,6 +485,15 @@ func TestAppTabs(t *testing.T) {
 	if a.cur != "" || !a.tabs.Hidden() {
 		t.Errorf("last tab: cur %q hidden %v", a.cur, a.tabs.Hidden())
 	}
+	// With no tab left, Command-W closes the window on macOS (the window
+	// handed the key to the app, so its own Close item never sees it).
+	closed := 0
+	a.closeWindow = func() { closed++ }
+	a.noTabCloses = true
+	pressMods(a.root, window.KeyW, widget.ModCommand)
+	if closed != 1 {
+		t.Errorf("Command-W with no tabs: closed %d, want 1", closed)
+	}
 }
 
 func TestAppScrollSync(t *testing.T) {

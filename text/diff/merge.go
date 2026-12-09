@@ -2,6 +2,10 @@ package diff
 
 import "strconv"
 
+// Three-way merge is stage 3 of this package: the API below is planned
+// and documented, but Merge3 and Merge return ErrUnsupported until it is
+// implemented.
+
 // A RegionKind classifies a Region of a three-way comparison.
 type RegionKind uint8
 
@@ -33,8 +37,10 @@ func (k RegionKind) String() string {
 }
 
 // A Region is one part of a three-way comparison: base[BaseStart:BaseEnd],
-// ours[OursStart:OursEnd] and theirs[TheirsStart:TheirsEnd]. Regions
-// cover all three sequences in order without gaps.
+// ours[OursStart:OursEnd] and theirs[TheirsStart:TheirsEnd], as element
+// indices. Regions cover all three sequences in order without gaps, and
+// no Region is empty in all three. The zero Region is an empty Unchanged
+// region at the start.
 type Region struct {
 	Kind                   RegionKind
 	BaseStart, BaseEnd     int
@@ -42,15 +48,22 @@ type Region struct {
 	TheirsStart, TheirsEnd int
 }
 
-// Merge3 compares ours and theirs with their common ancestor base, as
-// diff3 does, and returns the regions in order. Indices are element
-// indices. Adjacent or overlapping changes from both sides form one
-// Conflict region unless they are identical (ChangedBoth).
+// Merge3 (stage 3, not implemented yet) compares two versions, ours and
+// theirs, with base, the version both started from, and returns the
+// regions in order. Each version is compared with base; where only one
+// side changed something, the region is ChangedOurs or ChangedTheirs;
+// where both changed the same base elements (or inserted at the same
+// place) the region is ChangedBoth if the changes are identical and
+// Conflict otherwise. Changes from the two sides that touch or overlap
+// form one region.
 //
-// Merge3 does not retain its arguments. It returns an error wrapping
-// ErrTooLarge if any input is longer than opt.MaxElements.
+// Merge3 returns a *LimitError (ErrTooLarge) if an input has more than
+// MaxElements elements, and ErrInvalid or ErrUnsupported for the
+// Algorithm as Slices does. Elements compare as in Slices, including the
+// panic for incomparable dynamic types. Merge3 does not keep or modify
+// its arguments and is safe to call from several goroutines at once.
 func Merge3[T comparable](base, ours, theirs []T, opt *Options) ([]Region, error) {
-	return nil, errUnimplemented
+	return nil, ErrUnsupported
 }
 
 // A ConflictStyle chooses how Merge writes conflicts.
@@ -84,36 +97,35 @@ const (
 	FavorUnion               // take ours followed by theirs
 )
 
-// MergeOptions control Merge. Nil or the zero MergeOptions mean the
-// defaults: Myers, StyleMerge, markers of DefaultMarkerSize with no
-// labels.
+// MergeOptions control Merge. A nil *MergeOptions or the zero
+// MergeOptions means the defaults: Myers, StyleMerge, markers of
+// DefaultMarkerSize with no labels. Merge copies what it needs.
 type MergeOptions struct {
 	// Options choose the algorithm, limits and line comparison of the
 	// two underlying diffs against base.
 	Options
 
-	// Style chooses the conflict layout. Zero means StyleMerge.
+	// Style chooses how conflicts are written. Zero means StyleMerge;
+	// other values than the ConflictStyle constants give ErrInvalid.
 	Style ConflictStyle
 
 	// Favor resolves conflicts instead of marking them. Zero means
-	// FavorNone.
+	// FavorNone; other values than the Favor constants give ErrInvalid.
 	Favor Favor
 
-	// OursLabel, BaseLabel and TheirsLabel follow the markers after a
-	// space ("<<<<<<< HEAD"); empty writes the bare marker.
+	// OursLabel, BaseLabel and TheirsLabel are written after the markers,
+	// separated by a space ("<<<<<<< HEAD"), usually a branch or file
+	// name; empty writes the bare marker. A label containing a newline
+	// gives ErrInvalid.
 	OursLabel, BaseLabel, TheirsLabel string
 
-	// MarkerSize is the length of the markers. Zero means
+	// MarkerSize is the number of characters in each marker. Zero means
 	// DefaultMarkerSize.
 	MarkerSize int
-
-	// Refine shrinks each conflict by moving lines that ours and theirs
-	// have in common at its start and end out of the markers, as git
-	// merge-file does; without it conflicts are as diff3 -m reports them.
-	Refine bool
 }
 
-// A MergeResult is the outcome of Merge.
+// A MergeResult is the outcome of Merge. It is plain data owned by the
+// caller and shares no memory with Merge's arguments.
 type MergeResult struct {
 	// Text is the merged text, with conflict markers unless Favor
 	// resolved them.
@@ -128,14 +140,17 @@ type MergeResult struct {
 	Regions []Region
 }
 
-// Merge merges the lines of ours and theirs, two versions of base, as
-// diff3 -m and git merge-file do: changes from either side are taken,
-// identical changes once, and different changes to the same lines are
-// written between conflict markers (or resolved by opt.Favor). A
-// conflict is not an error: check res.Conflicts.
+// Merge (stage 3, not implemented yet) merges the lines of ours and
+// theirs, two versions of base, as diff3 -m and git merge-file do:
+// changes made by one side are taken, identical changes by both sides are
+// taken once, and different changes to the same lines are written between
+// conflict markers (or resolved by Favor). A conflict is not an error:
+// check res.Conflicts.
 //
-// Merge does not retain its arguments. It returns an error wrapping
-// ErrTooLarge if any input has more than opt.MaxElements lines.
+// Merge returns a *LimitError (ErrTooLarge) if an input has more than
+// MaxElements lines and ErrInvalid for an invalid option. It does not
+// keep or modify its arguments; res.Text is a new slice. It is safe to
+// call from several goroutines at once.
 func Merge(base, ours, theirs []byte, opt *MergeOptions) (*MergeResult, error) {
-	return nil, errUnimplemented
+	return nil, ErrUnsupported
 }

@@ -2,67 +2,91 @@ package diff
 
 import "strconv"
 
-// ApplyOptions control Apply. Nil or the zero ApplyOptions mean GNU
-// patch's defaults: hunks may move (offset) and may ignore up to
-// DefaultFuzz context lines at each end (fuzz).
+// ApplyOptions control Apply. A nil *ApplyOptions or the zero
+// ApplyOptions means patch's defaults: a hunk may apply some lines away
+// from where its header says (offset) and may ignore up to DefaultFuzz
+// unchanged lines at each end (fuzz). Apply copies what it needs.
 type ApplyOptions struct {
 	// Fuzz is the most context lines a hunk may ignore at each end when
-	// it does not match exactly (patch -F). Zero means DefaultFuzz; set
-	// NoFuzz for exact matching.
+	// it fits nowhere with all of them (patch -F). Zero means
+	// DefaultFuzz; set NoFuzz to require every context line.
 	Fuzz int
 
-	// NoFuzz requires every context line to match, as git apply does.
+	// NoFuzz requires every context line of a hunk to match, as git
+	// apply does.
 	NoFuzz bool
 
-	// NoOffset requires each hunk to match at the line its header names
-	// (after the shift of earlier hunks), never elsewhere.
+	// NoOffset requires each hunk to fit at the line its header names,
+	// moved only by how far earlier hunks moved, never searched for.
 	NoOffset bool
 
-	// Reverse applies the patch backwards (patch -R).
+	// Reverse applies the patch backwards, undoing it (patch -R).
 	Reverse bool
 
-	// Space chooses which white space differences context matching
-	// ignores; SpaceChange is patch -l. Deleted lines that match only up
-	// to white space are still removed. Zero means SpaceExact.
-	Space Space
+	// IgnoreBlanks makes runs of spaces and tabs in the patch match any
+	// non-empty run of spaces and tabs in the text, and ignores spaces
+	// and tabs at line ends (patch -l). It applies to context lines and
+	// to deleted lines; inserted lines are written as the patch has
+	// them. Only spaces and tabs count, unlike Options.Space.
+	IgnoreBlanks bool
 
-	// MaxLines caps the lines of the original text. Zero means
-	// DefaultMaxElements.
-	MaxLines int
+	// MaxElements is the most lines the text may have; more gives a
+	// *LimitError (ErrTooLarge). Zero means DefaultMaxElements.
+	MaxElements int
 
-	// MaxWork caps the line comparisons spent searching for the places
-	// hunks fit; running out fails with an error wrapping ErrTooLarge.
-	// Zero means DefaultMaxApplyWork.
+	// MaxWork is the most line comparisons Apply may spend finding where
+	// hunks fit, including the check for an already applied patch.
+	// Running out gives a *LimitError (ErrTooLarge). Zero means
+	// DefaultMaxApplyWork.
 	MaxWork int64
 }
 
-// Apply applies the hunks of f to text, as GNU patch does, and reports
-// where each hunk went.
+// Apply applies the hunks of f to text and reports where each one went,
+// following GNU patch 2.7's rules so that the same patch lands on the
+// same lines:
 //
-// Each hunk is tried first where its header says, shifted by the offset
-// of the hunk before it, then at increasing distance from there; if it
-// fits nowhere, the search repeats ignoring one context line at each end,
-// then two, up to Fuzz. The search order, the handling of hunks at the
-// start or end of the file and the choice between equally near places
-// follow GNU patch 2.7, so the same patch lands on the same lines. Hunks apply in
-// order and may not overlap the text an earlier hunk changed. A hunk that
-// fits nowhere is rejected and the others still apply.
+//   - Each hunk is tried where its header says, moved by the offset of
+//     the hunk before it; then at increasing distance from there; then
+//     the whole search repeats ignoring one more context line at each end,
+//     up to Fuzz.
+//   - A hunk with fewer context lines before its change than after it
+//     must start at the first line of the text, and one with fewer after
+//     than before must end at its last line, since diff only cuts context
+//     short at the ends of a file. Elsewhere it needs fuzz equal to the
+//     difference.
+//   - Hunks apply in order and never overlap text an earlier hunk
+//     changed. A hunk that fits nowhere is rejected; the others still
+//     apply.
+//   - If the first hunk fits nowhere but would fit reversed, the patch
+//     looks already applied: every hunk is rejected, nothing changes,
+//     and HunkResult.Reversed and RejectError.Reason say so (patch
+//     --forward behaves the same way).
+//   - A file creation (f.Created) applies only to empty text. On other
+//     text every hunk is rejected, with Reversed set when the text
+//     already equals the file to be created.
 //
 // When every hunk applies, Apply returns the result and a nil error. When
 // some are rejected it returns the result with the others applied and a
-// *RejectError (matching ErrRejected); res.Rejects gives a FilePatch of
-// the rejected hunks for a .rej file. It returns ErrUnsupported for a
-// Binary FilePatch, an error wrapping ErrTooLarge when text has more than
-// opt.MaxLines lines or the search runs out of opt.MaxWork, and nil res
-// with those errors.
+// *RejectError (ErrRejected); res.Rejects gives the rejected hunks as a
+// FilePatch for a .rej file. Other errors come with a nil result: a
+// *LimitError (ErrTooLarge) when text has more than MaxElements lines or
+// the search runs out of MaxWork, ErrUnsupported for a Binary FilePatch,
+// and ErrInvalid for a FilePatch that is invalid as described at
+// FilePatch.WriteTo.
 //
-// A file creation applies to empty text; a deletion gives empty text
-// when it removes every line. Apply does not retain text or f.
+// Lines of text end at "\n". A patch line matches a text line only with
+// the same line end, so a patch made on "\n" lines does not apply to
+// "\r\n" text (patch behaves the same way); Parse removes the carriage
+// returns a mailer added to a patch.
+//
+// Apply does not keep or modify text or f; res.Text is a new slice. It is
+// safe to call from several goroutines at once.
 func Apply(text []byte, f *FilePatch, opt *ApplyOptions) (res *ApplyResult, err error) {
 	return nil, errUnimplemented
 }
 
-// An ApplyResult is the outcome of Apply.
+// An ApplyResult is the outcome of Apply. It is plain data owned by the
+// caller and shares no memory with Apply's arguments.
 type ApplyResult struct {
 	// Text is the patched text.
 	Text []byte
@@ -71,49 +95,56 @@ type ApplyResult struct {
 	Hunks []HunkResult
 }
 
-// Rejects returns a FilePatch with f's header and the hunks of f that
-// were rejected, renumbered as GNU patch writes a .rej file, or nil if
-// none were. f must be the FilePatch passed to Apply; Rejects panics if
-// f has a different number of hunks than r.Hunks.
+// Rejects returns a new FilePatch with f's header and the hunks of f
+// that were rejected, renumbered as patch writes a .rej file: each hunk's
+// new line numbers are moved by the offsets of the applied hunks before
+// it. It returns nil if no hunk was rejected. Rejects does not modify r or
+// f, so it may be called any number of times, also from several goroutines
+// at once.
+//
+// f must be the FilePatch passed to Apply; Rejects panics if f has a
+// different number of hunks than r.Hunks.
 func (r *ApplyResult) Rejects(f *FilePatch) *FilePatch {
 	panic("unimplemented")
 }
 
-// A HunkResult says how one hunk applied.
+// A HunkResult says how one hunk applied. The zero HunkResult is a
+// rejected hunk.
 type HunkResult struct {
 	// Applied is false when the hunk was rejected.
 	Applied bool
 
-	// Line is the 1-based line of the original text where the hunk's
-	// first line matched; zero when rejected.
+	// Line is the 1-based line of the patched text where the hunk's
+	// first line ended up, the number patch prints in "Hunk #2 succeeded
+	// at 31"; zero when rejected.
 	Line int
 
-	// Offset is how many lines from its header position the hunk
-	// applied, after earlier hunks' offsets (negative is earlier), as
-	// patch's "(offset N lines)".
+	// Offset is how many lines away from its header's position the hunk
+	// applied, after counting the lines earlier hunks added or removed;
+	// negative means earlier in the file. Patch prints it as "(offset N
+	// lines)".
 	Offset int
 
-	// Fuzz is the number of context lines ignored at each end, as
-	// patch's "with fuzz N".
+	// Fuzz is the number of context lines ignored at each end, as patch
+	// prints "with fuzz N".
 	Fuzz int
 
-	// Reversed is set on a rejected hunk that would apply reversed, the
-	// sign of a patch that is already applied (patch's "Reversed (or
-	// previously applied) patch detected").
+	// Reversed is set on rejected hunks when the patch looks already
+	// applied (see Apply).
 	Reversed bool
 }
 
-// A RejectError reports hunks Apply could not place. errors.Is(err,
-// ErrRejected) is true for it.
+// A RejectError reports hunks Apply could not place. It matches
+// ErrRejected with errors.Is.
 type RejectError struct {
-	Name   string // the FilePatch's Path(0)
-	Hunks  []int  // 1-based numbers of the rejected hunks
+	Name   string // f.Path(0) of the FilePatch
+	Hunks  []int  // 1-based numbers of the rejected hunks, in order
 	Total  int    // number of hunks in the FilePatch
-	Reason string // empty, or "patch appears to be already applied"
+	Reason string // empty, "patch appears to be already applied", or "file to be created already exists"
 }
 
-// Error returns a message in the style of GNU patch, such as "diff:
-// main.go: 2 out of 5 hunks failed".
+// Error returns a message in the style of patch, such as "diff: main.go:
+// 2 out of 5 hunks failed".
 func (e *RejectError) Error() string {
 	s := "diff: " + e.Name + ": " + strconv.Itoa(len(e.Hunks)) + " out of " + strconv.Itoa(e.Total) + " hunks failed"
 	if e.Reason != "" {

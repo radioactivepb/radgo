@@ -9,7 +9,8 @@ import (
 )
 
 // The examples have no Output comments while the package is a sketch;
-// they compile and show the intended use.
+// they compile and show the intended use, with the expected output in an
+// "Intended output" comment.
 
 func ExampleSlices() {
 	a := []string{"apple", "banana", "cherry"}
@@ -35,13 +36,23 @@ func ExampleSlices() {
 	// distance 3 minimal true
 }
 
-func ExampleSplitLines() {
-	a := diff.SplitLines("one\ntwo\nthree\n")
-	b := diff.SplitLines("one\n2\nthree")
-	s, _ := diff.Slices(a, b, &diff.Options{Algorithm: diff.Histogram})
-	for _, g := range s.Group(1) {
-		fmt.Println(g)
+func ExampleScript_Group() {
+	a := diff.SplitLines("1\n2\n3\n4\n5\n6\n7\n8\n9\n")
+	b := diff.SplitLines("1\nTWO\n3\n4\n5\n6\n7\n8\nNINE\n")
+	s, err := diff.Slices(a, b, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
 	}
+	// Changes more than 2*1 lines apart go to separate groups.
+	for _, g := range s.Group(1) {
+		first, last := g[0], g[len(g)-1]
+		fmt.Printf("old lines %d-%d, new lines %d-%d\n",
+			first.AStart+1, last.AEnd, first.BStart+1, last.BEnd)
+	}
+	// Intended output:
+	// old lines 1-3, new lines 1-3
+	// old lines 8-9, new lines 8-9
 }
 
 func ExampleText() {
@@ -106,6 +117,8 @@ func ExampleParse() {
 	for _, f := range p.Files {
 		fmt.Println(f.Path(0), len(f.Hunks), "hunk(s)")
 	}
+	// Intended output:
+	// new.txt 1 hunk(s)
 }
 
 func ExampleApply() {
@@ -128,7 +141,7 @@ func ExampleApply() {
 	}
 	fmt.Printf("%s", res.Text)
 	fmt.Println("offset", res.Hunks[0].Offset, "fuzz", res.Hunks[0].Fuzz)
-	// Intended output:
+	// Intended output (the hunk was made for line 1 but fits at line 2):
 	// header
 	// a
 	// B
@@ -150,7 +163,7 @@ func ExampleMerge() {
 	}
 	fmt.Printf("%s", res.Text)
 	fmt.Println(res.Conflicts, "conflict(s)")
-	// Intended output:
+	// Intended output (stage 3; Merge returns ErrUnsupported until then):
 	// a
 	// <<<<<<< HEAD
 	// ours

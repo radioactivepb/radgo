@@ -5,60 +5,93 @@ import (
 	"strconv"
 )
 
-// Sentinel errors. Functions document which of them they return; check
-// with errors.Is, since they are usually wrapped with context.
+// Sentinel errors. Functions say which of them they can return; the
+// returned error usually wraps the sentinel with more context, so test
+// with errors.Is.
 var (
-	// ErrTooLarge is returned when an input exceeds a limit: more
-	// elements than Options.MaxElements, a patch larger than
-	// ParseOptions.MaxSize, or a patch apply that runs out of
-	// ApplyOptions.MaxWork. The error wrapping it names the limit.
+	// ErrTooLarge means an input went over a hard limit: too many lines
+	// or tokens (Options.MaxElements, ApplyOptions.MaxElements), a patch
+	// too big to parse (ParseOptions.MaxSize), or a patch whose hunks
+	// could not be placed within ApplyOptions.MaxWork. Every such error
+	// is a *LimitError naming the limit. A diff that runs out of
+	// Options.MaxWork is not an error: it finishes with a non-minimal
+	// result instead (see Options.MaxWork).
 	ErrTooLarge = errors.New("diff: input too large")
 
-	// ErrUnsupported is returned for patch features this package
-	// recognises but does not handle: git binary patches ("GIT binary
-	// patch"), and applying a FilePatch that has Binary set.
-	ErrUnsupported = errors.New("diff: unsupported patch feature")
+	// ErrUnsupported means the input uses a feature this package
+	// recognises but does not handle: Parse finding a context, normal or
+	// ed diff; Apply given a FilePatch with Binary set; an Algorithm that
+	// is planned but not implemented yet (Patience, Histogram).
+	ErrUnsupported = errors.New("diff: unsupported feature")
 
-	// ErrRejected is matched by every *RejectError, so callers that do not
-	// need the hunk numbers can test errors.Is(err, ErrRejected).
+	// ErrInvalid means an argument is malformed: an option set to a
+	// value outside its named constants (an Algorithm, Space, Unit,
+	// ConflictStyle or Favor that is not one of the constants below),
+	// or a FilePatch that cannot be written or applied as it stands
+	// (hunk counts that do not match their lines, hunks out of order or
+	// overlapping, a Line with an unknown Op or a misplaced newline).
+	ErrInvalid = errors.New("diff: invalid argument")
+
+	// ErrRejected is matched by every *RejectError, so callers that do
+	// not need the details can test errors.Is(err, ErrRejected).
 	ErrRejected = errors.New("diff: hunks rejected")
 )
 
 // errUnimplemented is returned by the stubs of this sketch.
 var errUnimplemented = errors.New("diff: unimplemented")
 
-// Default limits. They are safe for untrusted input and generous for
-// real files; each can be changed with the option field named in its
-// comment, where zero means the default.
+// A LimitError reports that an input went over a limit. It matches
+// ErrTooLarge with errors.Is.
+type LimitError struct {
+	// Limit is the name of the option field that was exceeded, such as
+	// "Options.MaxElements" or "ParseOptions.MaxSize".
+	Limit string
+
+	// Max is the limit's value in effect (after defaults were applied),
+	// in the unit of that field.
+	Max int64
+}
+
+// Error returns a message such as "diff: input exceeds
+// Options.MaxElements (2097152)".
+func (e *LimitError) Error() string {
+	return "diff: input exceeds " + e.Limit + " (" + strconv.FormatInt(e.Max, 10) + ")"
+}
+
+// Is reports whether target is ErrTooLarge.
+func (e *LimitError) Is(target error) bool { return target == ErrTooLarge }
+
+// Default limits and settings. The limits are safe for untrusted input
+// and generous for real files. Each is used when the option field named
+// in its comment is zero.
 const (
-	// DefaultMaxElements caps the length of each input sequence (lines,
-	// words, runes or slice elements, per side). Options.MaxElements.
+	// DefaultMaxElements is the most lines or tokens each input may have
+	// (per side). Options.MaxElements, ApplyOptions.MaxElements.
 	DefaultMaxElements = 1 << 21
 
-	// DefaultMaxCost is the smallest per-split edit cost at which the
-	// Myers search stops looking for a minimal middle snake and takes the
-	// best diagonal so far (GNU diff's "too expensive" heuristic).
-	// Options.MaxCost.
-	DefaultMaxCost = 1024
+	// DefaultMaxCost is the number of search rounds after which one
+	// Myers split stops looking for the best split point and takes the
+	// best one found so far. Options.MaxCost.
+	DefaultMaxCost = 4096
 
-	// DefaultMaxWork caps the total work of one diff, counted in
-	// diagonal steps across every split. Options.MaxWork.
-	DefaultMaxWork = 1 << 30
+	// DefaultMaxWork is the total work one diff may do, in work units
+	// (see Options.MaxWork). Options.MaxWork.
+	DefaultMaxWork = 1 << 28
 
-	// DefaultContext is the number of unchanged lines around each hunk,
-	// as in diff -u and git diff. UnifiedOptions.Context.
+	// DefaultContext is the number of unchanged lines shown around each
+	// change in a unified diff. UnifiedOptions.Context.
 	DefaultContext = 3
 
-	// DefaultMaxPatchSize caps the bytes Parse reads. ParseOptions.MaxSize.
+	// DefaultMaxPatchSize is the largest patch Parse reads, in bytes.
+	// ParseOptions.MaxSize.
 	DefaultMaxPatchSize = 64 << 20
 
-	// DefaultFuzz is the number of context lines Apply may ignore at each
-	// end of a hunk that does not match exactly, as GNU patch's default
-	// fuzz factor. ApplyOptions.Fuzz.
+	// DefaultFuzz is the number of context lines Apply may ignore at
+	// each end of a hunk that does not otherwise fit. ApplyOptions.Fuzz.
 	DefaultFuzz = 2
 
-	// DefaultMaxApplyWork caps the line comparisons Apply spends looking
-	// for the places hunks fit. ApplyOptions.MaxWork.
+	// DefaultMaxApplyWork is the total work Apply may spend finding
+	// where hunks fit, in line comparisons. ApplyOptions.MaxWork.
 	DefaultMaxApplyWork = 1 << 28
 
 	// DefaultMarkerSize is the length of conflict markers ("<<<<<<<").
@@ -66,14 +99,14 @@ const (
 	DefaultMarkerSize = 7
 )
 
-// An Op says what an Edit does.
+// An Op says what an Edit or a Line does.
 type Op uint8
 
-// The edit operations. The zero Op is Equal.
+// The operations. The zero Op is Equal.
 const (
-	Equal  Op = iota // elements are in both sequences
-	Delete           // elements of a are not in b
-	Insert           // elements of b are not in a
+	Equal  Op = iota // present in both the old and the new version
+	Delete           // present only in the old version
+	Insert           // present only in the new version
 )
 
 // String returns "equal", "delete" or "insert", or "Op(n)" for other
@@ -90,41 +123,51 @@ func (o Op) String() string {
 	return "Op(" + strconv.Itoa(int(o)) + ")"
 }
 
-// An Edit is one run of a Script: the elements a[AStart:AEnd] and
-// b[BStart:BEnd]. For Equal the two ranges have the same length and equal
-// elements; for Delete the b range is empty (BStart == BEnd, the position
-// in b where the deletion happens); for Insert the a range is empty.
+// An Edit is one step of a Script: the elements a[AStart:AEnd] of the
+// old sequence and b[BStart:BEnd] of the new one.
 //
-// The units are those of the function that made the Script: element
-// indices for Slices, byte offsets for Text.
+// For Equal the two ranges hold elements that compare equal; they have
+// the same length, except in a Script from Text with options that ignore
+// differences (see Text).
+// For Delete the b range is empty (BStart == BEnd is the position in b
+// where the deleted elements were); for Insert the a range is empty.
+//
+// The unit of the four fields depends on the function that made the
+// Script: element indices for Slices, byte offsets for Text. The zero
+// Edit is an empty Equal at the start of both sequences; it never appears
+// in a Script.
 type Edit struct {
 	Op           Op
 	AStart, AEnd int
 	BStart, BEnd int
 }
 
-// A Script is an edit script: the edits that turn a into b, in order.
+// A Script is an edit script: the edits that turn an old sequence a into
+// a new sequence b, in order.
 //
-// Edits covers both sequences without gaps: the first edit starts at 0 in
-// both, each edit starts where the previous one ended, and the last ends
-// at len(a) and len(b). No edit is empty, and two adjacent edits never
-// have the same Op. Where elements are replaced, the Delete comes first
-// and the Insert follows it, as in diff output. Two empty inputs give an
-// empty Edits.
+// Edits covers both sequences without gaps or overlaps: the first edit
+// starts at 0 in both, each edit starts where the previous one ended, and
+// the last one ends at the ends of a and b. No edit is empty, and two
+// neighbouring edits never have the same Op, except that a Delete may be
+// followed by an Insert: that pair is a replacement, and the Delete always
+// comes first. Two empty sequences give an empty Edits.
 //
-// The zero Script is the script of two empty sequences.
+// The zero Script is the script of two empty sequences. A Script is
+// plain data; it does not refer to the sequences it was made from.
 type Script struct {
 	Edits []Edit
 
-	// Minimal reports whether the script is a shortest edit script (its
-	// Dist is len(a)+len(b)-2*LCS). It is false for the Patience and
-	// Histogram algorithms, which do not promise minimality, and for
-	// Myers when Options.MaxCost or Options.MaxWork cut the search
-	// short; the script is still correct.
+	// Minimal reports whether the script is a shortest edit script: one
+	// whose Dist is as small as possible (len(a)+len(b) minus twice the
+	// length of a longest common subsequence). It is false when
+	// Options.MaxCost or Options.MaxWork cut the search short, and for
+	// the Patience and Histogram algorithms, which do not aim for the
+	// shortest script; the script is correct either way.
 	Minimal bool
 }
 
-// Dist returns the number of deleted plus inserted elements.
+// Dist returns the number of deleted plus inserted elements (or bytes,
+// for a Script from Text).
 func (s Script) Dist() int {
 	n := 0
 	for _, e := range s.Edits {
@@ -138,8 +181,8 @@ func (s Script) Dist() int {
 	return n
 }
 
-// Unchanged reports whether the script has no Delete or Insert edits,
-// that is, whether the two sequences were equal.
+// Unchanged reports whether the script has no Delete or Insert edit,
+// that is, whether the two sequences compared equal.
 func (s Script) Unchanged() bool {
 	for _, e := range s.Edits {
 		if e.Op != Equal {
@@ -149,41 +192,46 @@ func (s Script) Unchanged() bool {
 	return true
 }
 
-// Group splits the script into hunks the way diff -u does: each group
-// holds a run of changes with up to context unchanged elements on each
-// side, and changes separated by at most 2*context unchanged elements
-// share a group. Equal edits at the ends of a group are trimmed to
-// context elements. A negative context is treated as zero. An unchanged
-// script gives no groups.
+// Group splits the script into hunks, the blocks of a unified diff: each
+// group holds a run of changes with up to context unchanged elements
+// before and after it, and two runs of changes separated by at most
+// 2*context unchanged elements share a group. Equal edits at the ends of
+// a group are cut down to context elements. A negative context counts as
+// zero. A script without changes gives no groups.
 //
-// The groups are new slices; s is not modified.
+// Group counts in the Script's own unit. It is meant for scripts from
+// Slices, where that unit is elements (such as lines from SplitLines);
+// on a Script from Text it would count bytes. To group a text by lines,
+// split it with SplitLines and call Slices.
+//
+// The groups are new slices of new Edits; s is not modified.
 func (s Script) Group(context int) [][]Edit {
 	panic("unimplemented")
 }
 
-// An Algorithm chooses how Slices, Text, Unified and Merge find an edit
-// script.
+// An Algorithm chooses how an edit script is found.
 type Algorithm uint8
 
 // The algorithms. The zero Algorithm is Myers.
 const (
-	// Myers is the O(ND) algorithm of E. W. Myers (1986) with the
-	// linear-space divide-and-conquer refinement (section 4b), as in GNU
-	// diff and git: minimal unless Options.MaxCost or Options.MaxWork
-	// stop it.
+	// Myers finds a shortest edit script with E. W. Myers' O(ND)
+	// algorithm (1986) in its linear-space form: time proportional to
+	// the input size times the number of differences, memory
+	// proportional to the input size. Options.MaxCost and
+	// Options.MaxWork bound the time.
 	Myers Algorithm = iota
 
-	// Patience matches lines that occur exactly once in both inputs,
-	// keeps the longest increasing run of those matches, and recurses
-	// between them, falling back to Myers where there are no unique
-	// lines (git diff --patience). Not minimal; often more readable on
-	// source code with moved blocks.
+	// Patience (stage 2, not implemented yet: returns ErrUnsupported)
+	// first matches elements that occur exactly once in each input,
+	// keeps the largest set of those matches that are in the same order
+	// in both, and repeats between them; regions without such elements
+	// use Myers. Not minimal, but often easier to read on source code
+	// where blocks moved.
 	Patience
 
-	// Histogram is git's extension of patience: it anchors on the
-	// lowest-occurrence lines rather than only unique ones, and falls back
-	// to Myers when a region's lines repeat too often (git diff
-	// --histogram). Not minimal.
+	// Histogram (stage 2, not implemented yet: returns ErrUnsupported) is
+	// like Patience but matches on the least frequent elements rather
+	// than only unique ones, as git diff --histogram does. Not minimal.
 	Histogram
 )
 
@@ -200,69 +248,102 @@ func (a Algorithm) String() string {
 	return "Algorithm(" + strconv.Itoa(int(a)) + ")"
 }
 
-// Space says which white space differences line comparisons ignore.
+// Space says which white space differences a text comparison ignores.
+// White space here means space, tab, vertical tab, form feed and carriage
+// return; newlines end lines and are never ignored.
 type Space uint8
 
-// The white space modes. The zero Space compares exactly.
+// The white space modes. The zero Space compares white space exactly.
 const (
-	SpaceExact  Space = iota // compare white space exactly
-	SpaceAtEOL               // ignore white space at line end (diff -Z, git --ignore-space-at-eol)
-	SpaceChange              // ignore changes in the amount of white space (diff -b)
-	SpaceAll                 // ignore all white space (diff -w)
+	// SpaceExact treats every white space character as significant.
+	SpaceExact Space = iota
+
+	// SpaceAtEOL ignores white space at the end of a line, so "x  \n"
+	// equals "x\n" (diff -Z, git --ignore-space-at-eol).
+	SpaceAtEOL
+
+	// SpaceChange ignores how much white space there is: any run of
+	// white space equals any other non-empty run, and white space at the
+	// end of a line is ignored. "a  b" equals "a b" but not "ab"
+	// (diff -b).
+	SpaceChange
+
+	// SpaceAll ignores all white space, so "a b" equals "ab" (diff -w).
+	SpaceAll
 )
 
-// Options control Slices, Text, Unified and Merge. Nil or the zero Options
-// mean all defaults: Myers with the default limits, exact comparison.
+// Options control Slices, Text, Unified and Merge. A nil *Options or the
+// zero Options means all defaults: Myers, the default limits, exact
+// comparison. The functions copy what they need; changing the Options
+// afterwards has no effect, and one Options may be shared by goroutines
+// that do not change it.
 type Options struct {
-	// Algorithm chooses the diff algorithm. Zero means Myers.
+	// Algorithm chooses the diff algorithm. Zero means Myers. A value
+	// that is not one of the Algorithm constants gives ErrInvalid.
 	Algorithm Algorithm
 
-	// MaxElements caps the length of each input after splitting (lines
-	// for Unified and Merge, tokens for Text, elements for Slices).
-	// Longer input fails with an error wrapping ErrTooLarge. Zero means
+	// MaxElements is the most elements each input may have after
+	// splitting: lines for Unified and Merge, tokens for Text, elements
+	// for Slices. More gives a *LimitError (ErrTooLarge). Zero means
 	// DefaultMaxElements.
 	MaxElements int
 
-	// MaxCost is the edit cost (the D of Myers' paper) at which one
-	// middle-snake search gives up on minimality and splits at the
-	// diagonal that reached furthest. Zero means the larger of
-	// DefaultMaxCost and the integer square root of len(a)+len(b), as GNU
-	// diff does. Set it to len(a)+len(b) or more for a minimal diff
-	// whatever the cost (MaxWork still applies).
+	// MaxCost bounds the effort of each Myers split. The search for a
+	// split point proceeds in rounds, each allowing one more difference
+	// from both ends, so a region with D differences needs about D/2
+	// rounds. After MaxCost rounds the search stops and splits at the
+	// point that got furthest; the script stays correct but may be
+	// longer than necessary (Script.Minimal is false). Zero means
+	// DefaultMaxCost. A value of len(a)+len(b) or more never stops early.
 	MaxCost int
 
-	// MaxWork caps the total diagonal steps of one diff. When it runs out
-	// the remaining regions are finished in linear time: their common
-	// prefix and suffix are kept and the rest becomes one Delete and one
-	// Insert. The result is correct but not minimal (Script.Minimal is
-	// false). The output is deterministic: it depends only on the inputs
-	// and options, never on the clock. Zero means DefaultMaxWork.
+	// MaxWork bounds the total work of one call, in work units: one unit
+	// per element comparison, hash table operation or search step,
+	// charged by every algorithm and every step of a call (Merge's two
+	// diffs share one budget). When the budget is spent, each region not
+	// yet compared is finished at once: its common prefix and suffix are
+	// kept equal and the rest becomes one Delete and one Insert. That
+	// finishing pass takes time linear in the remaining input and is not
+	// charged, so a call never fails for lack of work; the result is
+	// correct but not minimal (Script.Minimal is false). The result
+	// depends only on the inputs and the options, never on the clock or
+	// machine load. Zero means DefaultMaxWork.
 	MaxWork int64
 
-	// The fields below change how lines and tokens compare in Text,
-	// Unified and Merge. Output always shows the original text. Slices
-	// ignores them; map elements to keys yourself.
+	// The fields below apply to Text, Unified and Merge, which compare
+	// text. Slices ignores them; to compare elements loosely, map them
+	// to keys first.
 
-	// IgnoreCase compares with Unicode simple case folding (diff -i).
+	// IgnoreCase makes letters that differ only in case compare equal,
+	// using Unicode simple case folding (diff -i).
 	IgnoreCase bool
 
 	// Space chooses which white space differences to ignore. Zero means
-	// SpaceExact.
+	// SpaceExact. A value that is not one of the Space constants gives
+	// ErrInvalid.
 	Space Space
 
-	// StripCR ignores a carriage return before a line's newline
-	// (diff --strip-trailing-cr).
+	// StripCR makes a line ending "\r\n" equal to the same line ending
+	// "\n" (diff --strip-trailing-cr).
 	StripCR bool
 }
 
-// Slices returns an edit script that turns a into b. Script edits are
-// element indices into a and b.
+// Slices compares two sequences and returns the edit script that turns a
+// (the old sequence) into b (the new one). The script's edits are element
+// indices into a and b.
 //
-// Slices does not retain a or b. It returns an error wrapping ErrTooLarge
-// if either slice is longer than opt.MaxElements; it never fails
-// otherwise. The text-comparison fields of Options are ignored.
+// Slices returns a *LimitError (ErrTooLarge) if either slice has more
+// than MaxElements elements, ErrInvalid for an invalid Algorithm, and
+// ErrUnsupported for an algorithm that is not implemented yet; it does not
+// fail otherwise. The text fields of Options (IgnoreCase, Space, StripCR)
+// are ignored.
 //
-// Slices is safe to call from several goroutines at once.
+// Elements are compared with ==. When T is an interface type and an
+// element's dynamic type is not comparable (a slice, map or func),
+// Slices panics, as using it as a map key would.
+//
+// Slices does not keep or modify a and b. It is safe to call from
+// several goroutines at once, including on the same slices.
 func Slices[T comparable](a, b []T, opt *Options) (Script, error) {
 	return Script{}, errUnimplemented
 }

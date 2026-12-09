@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 
 	"git.radon.win/radon/radlib-go/net/http3"
 )
@@ -33,4 +34,25 @@ func ExampleAltSvcTransport() {
 		resp.Body.Close()
 		fmt.Println(resp.Proto) // HTTP/2.0, then HTTP/3.0
 	}
+}
+
+// RoundTrip refuses a request target that would corrupt :path before
+// dialing, and turns URL.Opaque "//host/path" into the path alone.
+func ExampleTransport_RoundTrip() {
+	tr := &http3.Transport{}
+	req := &http.Request{Method: "GET", Header: http.Header{},
+		URL: &url.URL{Scheme: "https", Host: "example.com", Opaque: "/a b"}}
+	_, err := tr.RoundTrip(req)
+	fmt.Println(err)
+	// Output:
+	// http3: invalid request :path "/a b" from URL.Opaque = "/a b"
+}
+
+// Origin gives the Alt-Svc cache key for a URL host.
+func ExampleOrigin() {
+	fmt.Println(http3.Origin("Example.com"))
+	fmt.Println(http3.Origin("example.com:8443"))
+	// Output:
+	// https://example.com:443
+	// https://example.com:8443
 }

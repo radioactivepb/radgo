@@ -53,9 +53,29 @@ func (e *DialError) Error() string { return "http3: dial: " + e.Err.Error() }
 // Unwrap returns the underlying error, for errors.Is and errors.As.
 func (e *DialError) Unwrap() error { return e.Err }
 
-// RoundTrip implements http.RoundTripper for https URLs. The response's
-// TLS field holds the QUIC connection's TLS state, with
-// NegotiatedProtocol "h3".
+// RoundTrip implements http.RoundTripper for https URLs, sending req to
+// the URL's host (port 443 when none is given) over HTTP/3. An empty
+// Method means GET. It does not follow redirects, handle cookies or
+// decompress; net/http.Client does the first two.
+//
+// Connections: RoundTrip reuses one QUIC connection per server name and
+// address, dialing one on first use, and shares it between concurrent
+// requests. RoundTrip is safe for concurrent use. Connections live until
+// the server or an error closes them, or until [Transport.CloseIdleConnections].
+//
+// Ownership: RoundTrip always closes req.Body: on error before
+// returning, on success when resp.Body is closed. The caller must close
+// resp.Body. resp.Request is req. resp.TLS is the QUIC connection's
+// TLS state, with NegotiatedProtocol "h3", and belongs to the caller; its
+// certificate slices are shared and must not be modified.
+//
+// Errors: a non-https URL is an error. A failure to reach the server or
+// complete the handshake is a [*DialError], and nothing was sent. If the
+// server sends GOAWAY before the request is accepted, RoundTrip retries
+// once on a new connection when the body is nil or req.GetBody is set,
+// and otherwise returns [ErrGoAway]. Cancelling req's context aborts the
+// exchange, including a later read of resp.Body. A response with a
+// non-2xx status is not an error.
 //
 // The :path pseudo-header is req.URL.RequestURI() with any
 // "scheme://host" prefix removed, as net/http's HTTP/2 transport does, so

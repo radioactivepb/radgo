@@ -1,6 +1,36 @@
 // Package http3 is an HTTP/3 client (RFC 9114) over radlib-go/net/quic. It
 // keeps header fields in the order given and returns them in the order
 // received.
+//
+// # When to use it
+//
+// Use [Transport] as the RoundTripper of a net/http.Client to talk to a
+// server you know speaks HTTP/3. Use [AltSvcTransport] when you don't
+// know: it starts on HTTP/1.1 or HTTP/2 through net/http's own transport,
+// learns HTTP/3 endpoints from Alt-Svc response fields, switches to them,
+// and falls back when UDP is blocked, as browsers do. Use [ClientConn]
+// directly only when you need exact control of header field order or
+// pseudo-headers and are willing to dial the QUIC connection yourself.
+//
+// Do not use this package for plain http URLs (HTTP/3 is https only), for
+// a server (there is none here), or when plain net/http over HTTP/1.1 and
+// HTTP/2 is enough: net/http needs no UDP and works through proxies.
+// Extended CONNECT (RFC 9220) and server push are not supported.
+//
+// # Quick start
+//
+//	client := &http.Client{Transport: &http3.AltSvcTransport{}}
+//	resp, err := client.Get("https://example.com/")
+//	if err != nil {
+//		// handle err
+//	}
+//	defer resp.Body.Close()
+//	// resp.Proto is "HTTP/3.0" once the server has advertised h3, and
+//	// resp.TLS.NegotiatedProtocol is then "h3".
+//
+// Responses from [Transport] are ordinary *http.Response values: Body
+// must be closed, Trailer is filled after Body returns io.EOF, and TLS
+// holds the connection's TLS state.
 package http3
 
 import (
@@ -240,9 +270,16 @@ func (cc *ClientConn) Close() error {
 }
 
 // ConnectionState returns the TLS state of the underlying QUIC
-// connection: the negotiated protocol ("h3"), the cipher suite and the
-// peer's certificates. A ClientConn exists only once the QUIC handshake
-// has completed, so the state is always that of a finished handshake.
+// connection: the negotiated protocol ("h3"), TLS version (always 1.3),
+// cipher suite and the peer's certificates. A ClientConn exists only once
+// the QUIC handshake has completed, so the state is always that of a
+// finished handshake, and it stays readable after the connection closes.
+//
+// It never fails and is safe to call concurrently with requests. The
+// returned value is a copy, but its slices (PeerCertificates,
+// VerifiedChains and the like) are shared with the connection and must not
+// be modified. A ClientConn must come from [NewClientConn]; the zero value
+// is not usable.
 func (cc *ClientConn) ConnectionState() tls.ConnectionState {
 	return cc.qc.ConnectionState()
 }

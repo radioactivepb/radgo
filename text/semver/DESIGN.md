@@ -458,3 +458,13 @@ Remaining:
 | 12 | Generator | Fixed seed and gitHead recorded |
 | 13 | Docs | time.Time cited; distinct map keys documented |
 | gate | Documentation | `doc.go` has purpose, when to use / not (with alternatives), standalone quick start; every exported identifier documented (behaviour, errors, concurrency, aliasing, zero values, units); runnable `Example` with expected output in comments |
+
+## Pick-up notes (paused 2026-12-09 5:30 AM CST)
+
+Josh paused large feature work, sketch/* toolkit packages included (Library Manager, 2026-12-09). Stage: API sketch only; nothing implemented. Not yet sent to the Library Manager for approval.
+
+**Done.** Revision 0675cf2 handles all 13 review findings (range Strict = node default grammar, node range normalisation documented, IncludePrerelease rules, CompareBuild leading zeros, MaxIdentifiers removed, own valid/invalid list, Range MarshalText/UnmarshalText removed, Versions type removed, Max/Min renamed MaxSatisfying/MinSatisfying) and the documentation gate.
+
+**Next.** Re-review was started and cut off by a usage limit before a verdict. Restart it: verify the 13 findings, and rule on the builder's correction to finding 3 (node-semver 7.7.2 does not add -0 to tilde lower bounds with includePrerelease; carets only for partials and 0.x). Then send to the Library Manager.
+
+**Open questions.** (1) Follow node 7.7.2 tilde behaviour as above? (2) Should the NPM dialect in ParseWith accept "=1.2.3"? (node's non-loose valid rejects it; sketch says no.)

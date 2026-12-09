@@ -198,7 +198,8 @@ func (s *MemoryStore) deleteLocked(key string) {
 
 // DiskStore keeps entries as files in a directory, one per key (named by
 // the key's SHA-256, in subdirectories by its first byte), and evicts the
-// least recently used ones past MaxBytes. Files are written to a temporary
+// least recently used ones past MaxBytes; other files in the directory
+// are left alone. Files are written to a temporary
 // name and renamed, so a reader never sees half an entry; a file that is
 // corrupt or cut short is deleted and reads as a miss.
 //
@@ -212,16 +213,16 @@ type DiskStore struct {
 	// Dir is the directory that holds the entries. It and its
 	// subdirectories are created on demand with mode 0700 (before umask);
 	// an existing Dir keeps its mode. An empty Dir means the current
-	// directory (as resolved at each call), all of which then counts
-	// toward MaxBytes.
+	// directory (as resolved at each call).
 	Dir string
 	// MaxBytes bounds the directory, in bytes. Zero or less means the
-	// default, 256 MiB, applied at first use. Everything under Dir counts,
-	// entry files (metadata and body) and any other file, as found by a
-	// scan at first use. Put refuses a body larger than MaxBytes/8 with an
+	// default, 256 MiB, applied at first use. Only the store's own files
+	// count: entry files (metadata and body) and leftover temporary files,
+	// as found by a scan at first use. Other files and directories under
+	// Dir are neither counted nor removed. Put refuses a body larger than MaxBytes/8 with an
 	// error (and drops any old entry for the key). When the total goes
-	// over MaxBytes, the least recently used files (by modification time,
-	// which Get updates) are removed until it is at most 90% of MaxBytes.
+	// over MaxBytes, the store's least recently used files (by
+	// modification time, which Get updates) are removed until it is at most 90% of MaxBytes.
 	MaxBytes int64
 
 	mu   sync.Mutex
@@ -254,14 +255,49 @@ func (s *DiskStore) scanLocked() {
 		s.MaxBytes = 256 << 20
 	}
 	s.size = 0
-	filepath.WalkDir(s.root(), func(p string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if fi, err := d.Info(); err == nil {
-				s.size += fi.Size()
+	s.walkLocked(func(p string, fi os.FileInfo) { s.size += fi.Size() })
+}
+
+// walkLocked calls fn for each of the store's own files: entry files
+// (<hh>/<64 hex digits> whose name starts with hh) and leftover temporary
+// files (<hh>/.tmp-*), where hh is two lower-case hex digits. Nothing else
+// under the directory is visited past its first level.
+func (s *DiskStore) walkLocked(fn func(p string, fi os.FileInfo)) {
+	root := s.root()
+	subs, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, sub := range subs {
+		if !sub.IsDir() || len(sub.Name()) != 2 || !isLowerHex(sub.Name()) {
+			continue
+		}
+		dir := filepath.Join(root, sub.Name())
+		files, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, f := range files {
+			n := f.Name()
+			own := len(n) == 64 && isLowerHex(n) && n[:2] == sub.Name() ||
+				len(n) > len(".tmp-") && n[:len(".tmp-")] == ".tmp-"
+			if !own || !f.Type().IsRegular() {
+				continue
+			}
+			if fi, err := f.Info(); err == nil {
+				fn(filepath.Join(dir, n), fi)
 			}
 		}
-		return nil
-	})
+	}
+}
+
+func isLowerHex(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // Get implements Store.
@@ -414,8 +450,8 @@ func (s *DiskStore) deleteLocked(key string) {
 	}
 }
 
-// evictLocked removes the least recently used files until the store is at
-// 90% of MaxBytes.
+// evictLocked removes the store's least recently used files until it is
+// at 90% of MaxBytes. Other files are left alone.
 func (s *DiskStore) evictLocked() {
 	type file struct {
 		p    string
@@ -423,13 +459,8 @@ func (s *DiskStore) evictLocked() {
 		mod  time.Time
 	}
 	var files []file
-	filepath.WalkDir(s.root(), func(p string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if fi, err := d.Info(); err == nil {
-				files = append(files, file{p, fi.Size(), fi.ModTime()})
-			}
-		}
-		return nil
+	s.walkLocked(func(p string, fi os.FileInfo) {
+		files = append(files, file{p, fi.Size(), fi.ModTime()})
 	})
 	sort.Slice(files, func(i, j int) bool { return files[i].mod.Before(files[j].mod) })
 	var total int64

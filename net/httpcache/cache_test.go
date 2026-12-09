@@ -533,10 +533,29 @@ func TestNotModifiedSelection(t *testing.T) {
 	}
 }
 
-// An empty Dir is the current directory, and MaxBytes holds there too.
-func TestDiskStoreEmptyDir(t *testing.T) {
-	t.Chdir(t.TempDir())
-	s := &DiskStore{MaxBytes: 8 << 10}
+// fillDiskStore puts 50 entries of 512 bytes into s (MaxBytes 8 KiB)
+// next to foreign files under dir, and checks that the foreign files
+// survive, are not counted, and that the store's files stay under the
+// limit.
+func fillDiskStore(t *testing.T, s *DiskStore, dir string) {
+	t.Helper()
+	foreign := map[string]string{
+		"mine.txt":                         strings.Repeat("m", 2048),
+		"cd":                               "a file named like a subdirectory",
+		filepath.Join("notes", "todo.txt"): strings.Repeat("n", 2048),
+		filepath.Join("ab", "readme"):      "not an entry name",
+		filepath.Join("ab", strings.Repeat("c", 64)): "hex name under the wrong prefix",
+		filepath.Join("Ef", strings.Repeat("e", 64)): "upper-case directory",
+	}
+	for name, data := range foreign {
+		p := filepath.Join(dir, name)
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-time.Hour)
+		os.Chtimes(p, old, old) // older than every entry: first in line if counted
+	}
 	body := strings.Repeat("x", 512)
 	for i := 0; i < 50; i++ {
 		m := &Meta{URL: strconv.Itoa(i), Status: 200, Header: http.Header{}, BodySize: int64(len(body))}
@@ -544,21 +563,43 @@ func TestDiskStoreEmptyDir(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var total int64
-	filepath.WalkDir(".", func(p string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			if fi, err := d.Info(); err == nil {
-				total += fi.Size()
-			}
+	for name, data := range foreign {
+		p := filepath.Join(dir, name)
+		if b, err := os.ReadFile(p); err != nil || string(b) != data {
+			t.Errorf("foreign file %s: %v", name, err)
 		}
-		return nil
-	})
-	if total > 8<<10 || total == 0 {
-		t.Fatalf("current directory holds %d bytes", total)
+	}
+	var own int64
+	s.mu.Lock()
+	s.walkLocked(func(_ string, fi os.FileInfo) { own += fi.Size() })
+	size := s.size
+	s.mu.Unlock()
+	if own > 8<<10 || own == 0 || size != own {
+		t.Fatalf("store files %d bytes, counted %d", own, size)
 	}
 	_, b, err := s.Get("49")
 	if err != nil {
 		t.Fatalf("newest entry: %v", err)
 	}
 	b.Close()
+	// A fresh scan does not count the foreign files either.
+	s2 := &DiskStore{Dir: s.Dir, MaxBytes: 8 << 10}
+	s2.mu.Lock()
+	s2.scanLocked()
+	if s2.size != own {
+		t.Errorf("rescan counted %d bytes, want %d", s2.size, own)
+	}
+	s2.mu.Unlock()
+}
+
+func TestDiskStoreForeignFiles(t *testing.T) {
+	dir := t.TempDir()
+	fillDiskStore(t, &DiskStore{Dir: dir, MaxBytes: 8 << 10}, dir)
+}
+
+// An empty Dir is the current directory, and MaxBytes holds there too.
+func TestDiskStoreEmptyDir(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	fillDiskStore(t, &DiskStore{MaxBytes: 8 << 10}, dir)
 }

@@ -41,6 +41,14 @@ What this means:
 
    A later tier does not start while an earlier one has items that can be acted on.
 
+### Release plan for today (lead PM for Josh, 2026-12-09 5:49 AM CST): matched v0.5.0
+
+> "We also would like to 1.0 and version match libraries and ui today but I understand that probably won't happen. At the very least we should shoot for version matching the libraries before we 1.0 print2cad and before our next release of mentorsoft"
+
+- **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. Print2CAD 1.0 and MentorSoft's next release pin v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
+- **release/v0.4** (v0.4.0 plus Print2CAD fixes, at 0ff2106) is not tagged; it is kept only in case v0.5.0 slips.
+- **Stretch:** a matched v1.0.0, likely within days. The API review lists what blocks 1.0.
+
 ### Versioning policy (lead PM, 2026-12-09)
 
 - **major.minor match across radlib-go and radui-go;** patch numbers are independent. radui vX.Y.* requires radlib vX.Y.*.

@@ -119,10 +119,15 @@ func TestDamageRepaint(t *testing.T) {
 				func() { click(r, 20, 12) }, // open the menu
 				func() { move(r, 30, 45) },
 				func() { press(r, window.KeyEscape, 0) },
-				// Clicking the menu bar left the checkbox focused; the
-				// field takes it before the window loses focus, as a
-				// focused checkbox's ring meets a radlib-go rasterizer
-				// fault at fractional scales (TestRasterClipInvariant).
+				// The checkbox is still focused from the click above. The
+				// field takes focus before the window loses it, because
+				// losing it with the checkbox focused repaints the ring's
+				// region, which is grown by overflowMargin and so starts
+				// partway across button B; at fractional scales that
+				// partial repaint can differ from a full one by one colour
+				// level along B's top and bottom edges. That is a known issue with its
+				// own test (TestPartialRepaintEdgeInsideButton), kept apart
+				// so this test still checks everything else.
 				func() { field.Focus() },
 				func() { r.Handle(window.FocusEvent{Focused: false}) },
 				func() { r.Handle(window.FocusEvent{Focused: true}) },

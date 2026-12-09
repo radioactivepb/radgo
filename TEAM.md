@@ -22,7 +22,7 @@ The team that builds radlib-go and radui-go. It runs on the Rad Engineering Team
 | release | RadLib Release | session_0128EypZjsoFa5NY7yXzouvV | Sonnet | lead | security-auditor, lead | active: v0.5.0 checklist and notes |
 | security-auditor | RadLib Security Auditor | session_0128EypaemzbDx2SsYF8DbDC | Fable (Opus for small diffs) | lead | lead (tag verdict), release | active: v0.5.0 range audit |
 
-Only work on today's plan runs (v0.5.0 review and fixes, the handoff tiers in order, the API stability review); everything else is idle. A role with nothing on that plan is marked idle here and its session stops at a clean point (WIP pushed to its branch). The lead updates this column when work starts or stops; new sessions are not added to fill a role, the lead uses a thread in its own session instead.
+Only work on today's plan runs (v0.5.0 review and fixes, the handoff tiers in order, the API stability review); everything else is idle. A role with nothing on that plan is marked idle here and its session stops at a clean point (WIP pushed to its branch). The lead updates this column when work starts or stops; the lead adds a session or a thread in its own session for a role whenever that helps (Josh: "I dont care if lib lead makes new sessions.").
 
 The lead may also run short-lived threads inside its own session for one task each (an Opus senior or reviewer). They follow the same skills and flow, and are named in the handoff that uses them. A worker session may run its own builder and reviewer threads; the reviewer of a change is never its author and never a weaker model than the author.
 

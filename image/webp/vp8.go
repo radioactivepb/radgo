@@ -253,6 +253,14 @@ func decodeVP8(data []byte, maxPixels int) (*vp8Frame, error) {
 	if br.eof {
 		return nil, errVP8EOF
 	}
+	// Every macroblock codes its i16/i4 flag (probability 145) and its
+	// chroma mode flag (142) in the first partition, which narrows the
+	// range by more than 1.6 bits whichever way they go. A partition with
+	// fewer bits than macroblocks reaches its end before the last one, so
+	// refuse it before allocating the planes from the header's size.
+	if d.mbW*d.mbH > 8*partLen+16 {
+		return nil, errVP8EOF
+	}
 	return d.decodeFrame()
 }
 

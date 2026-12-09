@@ -923,7 +923,7 @@ package stops and returns an error instead.
   before allocating them.
 - **`image/apng`** and **`image/gifanim`** refuse canvases plus frames over
   `Decoder.MaxPixels` (default 2^28). **`image/exif`** keeps at most 4096
-  tags and 16 MB of decoded values, and looks at no more than 65,536
+  tags and 64 MiB of decoded values (as held in memory), and looks at no more than 65,536
   directory entries; **`image/jpegmeta`** accepts ICC profiles up to
   64 MB, and `Decode` refuses frames of more than 2^26 pixels
   (`DecodeMax` takes another limit) before `image/jpeg` allocates them.

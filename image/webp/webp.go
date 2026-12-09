@@ -18,8 +18,9 @@ import (
 	"git.radon.win/radon/radlib-go/image/anim"
 )
 
-// DefaultMaxPixels bounds the canvas and each frame when a Decoder sets no
-// limit: 2^28 pixels, 1 GiB as NRGBA.
+// DefaultMaxPixels bounds the canvas, and the total area of the frames
+// DecodeAll returns, when a Decoder sets no limit: 2^28 pixels, 1 GiB as
+// NRGBA.
 const DefaultMaxPixels = 1 << 28
 
 var (
@@ -47,8 +48,9 @@ type Info struct {
 
 // Decoder holds decoding options. The zero value is ready to use.
 type Decoder struct {
-	// MaxPixels bounds width*height of the canvas and of every frame.
-	// Zero means DefaultMaxPixels.
+	// MaxPixels bounds width*height of the canvas and of every frame, and
+	// for DecodeAll the sum of all frame areas, since it holds every
+	// frame. Zero means DefaultMaxPixels.
 	MaxPixels int
 }
 
@@ -132,7 +134,9 @@ func parse(data []byte, max int) (*file, error) {
 	default:
 		return nil, errRIFF
 	}
-	if f.info.Width*f.info.Height > max {
+	// In 64 bits: a VP8X canvas can be 2^24 x 2^24, which wraps to 0 in a
+	// 32-bit int.
+	if int64(f.info.Width)*int64(f.info.Height) > int64(max) {
 		return nil, errTooBig
 	}
 	return f, nil
@@ -214,11 +218,12 @@ func (f *file) parseFrame(b []byte) (frameSrc, error) {
 	if len(b) < 16 {
 		return frameSrc{}, errRIFF
 	}
+	// The ANMF header's width and height (b[6:12]) are not used: like
+	// libwebp's demuxer, which Chrome uses, the frame takes its size from
+	// its bitstream.
 	fr := frameSrc{
 		x:   2 * u24(b[0:]),
 		y:   2 * u24(b[3:]),
-		w:   u24(b[6:]) + 1,
-		h:   u24(b[9:]) + 1,
 		dur: time.Duration(u24(b[12:])) * time.Millisecond,
 	}
 	if b[15]&2 != 0 {
@@ -226,9 +231,6 @@ func (f *file) parseFrame(b []byte) (frameSrc, error) {
 	}
 	if b[15]&1 != 0 {
 		fr.dispose = anim.DisposeBackground
-	}
-	if fr.x+fr.w > f.info.Width || fr.y+fr.h > f.info.Height {
-		return frameSrc{}, errRIFF
 	}
 	cs, err := readChunks(b[16:])
 	if err != nil {
@@ -248,13 +250,14 @@ func (f *file) parseFrame(b []byte) (frameSrc, error) {
 			if err != nil {
 				return frameSrc{}, err
 			}
-			if w != fr.w || h != fr.h {
-				return frameSrc{}, errRIFF
-			}
+			fr.w, fr.h = w, h
 			fr.img = c
 		}
 	}
 	if fr.img.id == "" {
+		return frameSrc{}, errRIFF
+	}
+	if fr.x+fr.w > f.info.Width || fr.y+fr.h > f.info.Height {
 		return frameSrc{}, errRIFF
 	}
 	if fr.img.id == "VP8L" {
@@ -281,7 +284,7 @@ func imageSize(c chunk) (w, h int, alpha bool, err error) {
 
 // decodeFrame decodes one frame's pixels as NRGBA at the origin.
 func decodeFrame(fr *frameSrc, max int) (*image.NRGBA, error) {
-	if fr.w*fr.h > max {
+	if int64(fr.w)*int64(fr.h) > int64(max) {
 		return nil, errTooBig
 	}
 	if fr.img.id == "VP8L" {
@@ -324,7 +327,9 @@ func decodeAlpha(b []byte, w, h, max int) ([]uint8, error) {
 	}
 	method := b[0] & 3
 	filter := (b[0] >> 2) & 3
-	if b[0]>>6 != 0 || method > 1 {
+	// Bits 4-5 are the pre-processing (level reduction) hint; libwebp
+	// refuses values over 1, and reserved bits 6-7, as invalid.
+	if b[0]>>6 != 0 || (b[0]>>4)&3 > 1 || method > 1 {
 		return nil, errAlpha
 	}
 	var a []uint8
@@ -400,11 +405,24 @@ func (d *Decoder) Parse(data []byte) (*Info, error) {
 }
 
 // DecodeAll decodes every frame. A still image gives one frame covering
-// the canvas.
+// the canvas. It returns an error, before decoding any pixels, when the
+// canvas or the frames' areas added together exceed MaxPixels, and fails
+// as a whole if any frame fails. The returned frames and Info are owned by
+// the caller; Info's ICC, EXIF and XMP alias data. Safe for concurrent
+// use: a Decoder is only read.
 func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error) {
 	f, err := parse(data, d.max())
 	if err != nil {
 		return nil, nil, err
+	}
+	// A canvas-sized frame of one colour takes a few bytes, so bound what
+	// the frames hold together before decoding any of them.
+	total := int64(0)
+	for i := range f.frames {
+		total += int64(f.frames[i].w) * int64(f.frames[i].h)
+		if total > int64(d.max()) {
+			return nil, nil, errTooBig
+		}
 	}
 	a := &anim.Animation{Width: f.info.Width, Height: f.info.Height, LoopCount: f.info.LoopCount, Background: f.info.Background}
 	for i := range f.frames {

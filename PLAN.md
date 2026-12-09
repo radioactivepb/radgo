@@ -2489,6 +2489,89 @@ Scope: intl/{datetime,locale,number,plural}, intl/internal/cldrdata, internal/rt
 - datetime `localZone`: TZ set but empty makes Go use UTC, while the name comes from /etc/localtime (CST label on UTC times). Use os.LookupEnv. On Windows, and on Linux with a copied /etc/localtime, the zone resolves to "Local" with GMT-offset names (needs CLDR windowsZones data: feature, not fixed).
 - Zero-value datetime.Formatter and number.Formatter (not from New) panic on use; docs do not say so. plural.Category.String panics for values above Many.
 - Not done: Fuzz targets for locale.Parse and plural.ParseOperands, direct internal/rtable tests, 60 s fuzz runs (cut by the release priority).
+## Reviewer notes: image/webp, image/anim, image/exif (2026-12-09, 5:30 AM CST)
+
+Scope: `image/webp` (RIFF/VP8X/ANIM/ANMF/ALPH container, VP8, VP8L),
+`image/anim` (compositor), `image/exif` (Print2CAD reads it from untrusted
+PDFs). Branch `au/image-webp-exif`. Reference: Pillow 13.0.0 with libwebp
+1.6.0 (no dwebp/webpinfo in the sandbox, libwebp-test-data unreachable).
+Each fix has a test that failed before it. Wrapped up early for the
+Print2CAD release.
+
+**Fixed**
+
+- High (386), webp canvas area (webp.go:139, `parse`): VP8X canvases are
+  up to 2^24 x 2^24; `Width*Height` wrapped in a 32-bit int (2^48 to 0), so
+  Parse/DecodeConfig accepted it and DecodeImage of an animation panicked
+  in `image.NewNRGBA`. Checked in int64 now (also the per-frame check).
+  `TestCanvasAreaOverflow` (fails with GOARCH=386). 931717c.
+- High, webp DecodeAll memory (webp.go:422): MaxPixels bounded each
+  frame, but DecodeAll keeps all frames and a canvas-sized one-colour VP8L
+  frame is ~40 bytes, so a few KB of ANMF chunks asked for 1 GiB per frame
+  without limit. The sum of frame areas must be within MaxPixels, as in
+  apng and gifanim; checked before any frame is decoded. DecodeImage and
+  Parse unchanged. `TestFrameAreaTotal`. a4215b5.
+- Medium, VP8 allocation before data (vp8.go:261, `decodeVP8`): the
+  planes were allocated from the header size before any macroblock was
+  read; a 62-byte file declaring 16383 x 16383 allocated 384 MB, then hit
+  EOF. Every macroblock codes the i16/i4 flag (p=145) and chroma flag
+  (p=142) in partition 0, costing over 1.6 bits (checked over every range
+  value), so a partition with fewer bits than macroblocks (+16) is refused
+  up front. libwebp also refuses the file; libwebp's encoder spends >= 3.4
+  bits/MB on solid images (16 Pillow files up to 16383 wide still decode
+  equal to Pillow). `TestVP8TinyPartition`. 0896a05.
+- Low, ALPH header (webp.go:332, `decodeAlpha`): pre-processing values
+  2 and 3 are refused by libwebp (whole image fails); we decoded them.
+  `TestAlphaPreprocessing`. bcf9758.
+- Low, ANMF frame size (webp.go:253, `parseFrame`): we refused frames
+  whose ANMF width/height differed from the bitstream's; libwebp's demuxer
+  (Chrome, Pillow) uses the bitstream size and only checks the canvas
+  bounds. `TestFrameSizeFromBitstream`. 72968f5.
+- Docs, exif: `Tag` now says Raw aliases the Parse input (the open item
+  from the Print2CAD notes; docs were silent, behaviour kept) and that BYTE
+  values are in both Ints and Raw; README said 16 MB of decoded values, the
+  limit is 64 MiB held. cbb995d.
+
+**Checked, no fault found**
+
+- VP8L: Huffman build (over-subscribed/incomplete codes, single-symbol
+  codes, second-level table sizing), simple codes with symbols over the
+  alphabet, code-length repeat bounds and max_symbol, colour cache bits
+  1..11 and the lazy cache fill, backward-reference distance/length
+  checks, meta-group dense mapping, transform order and sizes, predictor
+  modes 14/15, colour transform sign handling, palette indices past the
+  palette (transparent black), all against libwebp's source.
+- VP8: partition sizes, quantiser and filter-strength tables, coefficient
+  parsing, transforms, loop-filter clip tables (index ranges hold for all
+  inputs), top-right edge handling. Alpha unfiltering (all three filters)
+  matches libwebp's.
+- anim Compositor disposal/blend: blending of five alpha pairs equals
+  Pillow/libwebp.
+- exif re-verified: heldSize/maxEntries limits in place; offsets in
+  uint64; no other fault.
+- Differential run: 5,400 mutated testdata files vs Pillow: 1,327 decoded
+  by both, 4,043 refused by both; pixel diffs only on segment03 mutants
+  whose dequantised coefficients exceed +-2047 (outside the range libwebp's
+  SIMD transforms are exact for; libwebp's C and SSE2 paths disagree
+  there too, so not a target).
+- Fuzz, 60 s each, no failures: webp FuzzDecode, exif FuzzParse,
+  exif FuzzOrient.
+
+**Open (not fixed)**
+
+- From the differential run, not yet analysed: 2 files we decode and
+  libwebp refuses (alpha_filter_2/3 mutants), ~5 where we report
+  truncated VP8L data and libwebp decodes (alpha_filter_1, lossy_alpha4,
+  palette3 mutants), and simple-format files whose metadata chunks after
+  the image have a bad size: we refuse the whole file (`readChunks`),
+  libwebp ignores chunks after the image. Harness was a throwaway
+  (mutate in Go, dump with Pillow, compare); rebuild from these notes.
+- VP8L of a canvas-sized frame peaks at 2x MaxPixels*4 bytes (ARGB slice
+  plus NRGBA); allocation from a tiny legitimate file is inherent to VP8L.
+- A VP8L meta image can declare 65,536 groups; tables for used groups can
+  reach a few hundred MB within the bit-count check (as libwebp).
+- No encoder exists; anim has no fuzz target of its own (exercised by
+  webp FuzzDecode). Compositor panics on a Frame with nil Image.
 
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 

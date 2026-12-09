@@ -3,6 +3,7 @@ package widget_test
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"git.radon.win/radon/radui-go/gfx"
@@ -213,4 +214,22 @@ func ExampleTextArea_SetWrap() {
 		&widget.MenuItem{Label: "Select All", Shortcut: widget.PlatformShortcut("Ctrl+A"), Action: ed.SelectAll},
 	)
 	_ = widget.Column(widget.Grow(ed, 1), widget.NewStatusBar(pos))
+}
+
+// A find bar that highlights every match in the editor, on top of
+// whatever styler (syntax colours) the editor already has.
+func ExampleMatchStyler() {
+	ed := widget.NewTextArea()
+	ed.SetText("the cat sat on the mat")
+	matches := &widget.MatchStyler{}
+	ed.SetStyler(widget.CombineStylers(ed.Styler(), matches))
+	find := widget.NewTextField("Find")
+	find.OnChange = func(q string) {
+		matches.Pattern = nil
+		if q != "" {
+			matches.Pattern = regexp.MustCompile("(?i)" + regexp.QuoteMeta(q))
+		}
+		ed.Restyle()
+	}
+	_ = widget.Column(find, widget.Grow(ed, 1))
 }

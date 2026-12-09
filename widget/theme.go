@@ -32,14 +32,21 @@ type Palette struct {
 	AccentText    gfx.Color // text on Accent
 	Selection     gfx.Color // selected text and list rows
 	SelectionText gfx.Color
-	Hover         gfx.Color // translucent overlay for hovered rows and items
-	Danger        gfx.Color // errors, destructive actions
-	Warning       gfx.Color
-	Success       gfx.Color
-	Shadow        gfx.Color
-	Scrim         gfx.Color // behind modal dialogs
-	TooltipBg     gfx.Color
-	TooltipText   gfx.Color
+	// SelectionInactive is selected text in a widget without focus (say,
+	// a find match selected while the find field has focus). Zero means
+	// Selection faded towards Field.
+	SelectionInactive gfx.Color
+	// Highlight marks text found by a search, behind the normal text
+	// colour (see MatchStyler). Zero means a yellow suited to Scheme.
+	Highlight   gfx.Color
+	Hover       gfx.Color // translucent overlay for hovered rows and items
+	Danger      gfx.Color // errors, destructive actions
+	Warning     gfx.Color
+	Success     gfx.Color
+	Shadow      gfx.Color
+	Scrim       gfx.Color // behind modal dialogs
+	TooltipBg   gfx.Color
+	TooltipText gfx.Color
 }
 
 // LightPalette and DarkPalette are the built-in colors, and the base
@@ -53,7 +60,8 @@ var (
 		Border: gfx.RGB(222, 224, 228), BorderStrong: gfx.RGB(186, 190, 197),
 		Accent: gfx.RGB(38, 112, 222), AccentHover: gfx.RGB(28, 98, 204), AccentText: gfx.RGB(255, 255, 255),
 		Selection: gfx.RGB(193, 216, 250), SelectionText: gfx.RGB(28, 30, 33),
-		Hover: gfx.RGBA(0, 0, 0, 14), Danger: gfx.RGB(204, 46, 46),
+		Highlight: gfx.RGB(255, 224, 120),
+		Hover:     gfx.RGBA(0, 0, 0, 14), Danger: gfx.RGB(204, 46, 46),
 		Warning: gfx.RGB(176, 110, 0), Success: gfx.RGB(30, 135, 70),
 		Shadow: gfx.RGBA(0, 0, 0, 60), Scrim: gfx.RGBA(0, 0, 0, 90),
 		TooltipBg: gfx.RGB(48, 50, 54), TooltipText: gfx.RGB(240, 240, 240),
@@ -65,6 +73,7 @@ var (
 		Border: gfx.RGB(60, 62, 67), BorderStrong: gfx.RGB(88, 91, 97),
 		Accent: gfx.RGB(76, 146, 245), AccentHover: gfx.RGB(98, 160, 248), AccentText: gfx.RGB(255, 255, 255),
 		Selection: gfx.RGB(38, 79, 138), SelectionText: gfx.RGB(240, 242, 245),
+		SelectionInactive: gfx.RGB(70, 76, 88), Highlight: gfx.RGB(130, 96, 24),
 		Hover: gfx.RGBA(255, 255, 255, 16), Danger: gfx.RGB(240, 90, 90),
 		Warning: gfx.RGB(240, 175, 60), Success: gfx.RGB(90, 200, 125),
 		Shadow: gfx.RGBA(0, 0, 0, 110), Scrim: gfx.RGBA(0, 0, 0, 120),

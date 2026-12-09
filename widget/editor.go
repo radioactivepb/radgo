@@ -771,7 +771,10 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 		da, db := ed.toDisplay(a), ed.toDisplay(b)
 		sel := t.Selection
 		if !focused {
-			sel = Mix(t.Selection, t.Field, 0.45)
+			sel = t.SelectionInactive
+			if sel.A == 0 {
+				sel = Mix(t.Selection, t.Field, 0.45)
+			}
 		}
 		l.visible(top, bottom, func(pi int) {
 			for k := range l.paras[pi].lay.Lines {

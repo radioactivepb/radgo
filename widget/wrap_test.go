@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -112,5 +113,25 @@ func TestTextFieldSetTextBeforeLayout(t *testing.T) {
 	r.Frame()
 	if x, _ := f.textOrigin(); x < 0 {
 		t.Errorf("text scrolled out of view: origin %v", x)
+	}
+}
+
+func TestMatchStyler(t *testing.T) {
+	m := &MatchStyler{Pattern: regexp.MustCompile("(?i)at")}
+	got := m.StyleLine(0, "cat AT x")
+	if len(got) != 2 || got[0].Start != 1 || got[1].Start != 4 || got[0].Background != DarkPalette.Highlight {
+		t.Fatalf("styles %+v", got)
+	}
+	th, err := NewTheme(Light)
+	if err != nil {
+		t.Skip(err)
+	}
+	m.Theme = th
+	if bg := m.StyleLine(0, "at")[0].Background; bg != LightPalette.Highlight {
+		t.Errorf("light background %v", bg)
+	}
+	m.Pattern = regexp.MustCompile("x*")
+	if st := m.StyleLine(0, "ab"); len(st) != 0 {
+		t.Errorf("empty matches styled: %+v", st)
 	}
 }

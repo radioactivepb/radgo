@@ -374,7 +374,9 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		if typ == evLeftDragged {
 			b.setLastMouse(ev)
 		}
-		if cw != nil {
+		if t := b.moveTarget(cw, ev); t != nil && t != cw {
+			t.mouseMovedTo(t.screenPos(darwin.Class("NSEvent").SendPoint("mouseLocation")))
+		} else if cw != nil {
 			cw.mouseMoved(ev)
 		}
 	case evMouseExited:
@@ -715,9 +717,51 @@ func (cw *cocoaWindow) mouseButton(ev darwin.ID, typ uint64) {
 	}
 }
 
+// moveTarget picks the window a pointer motion belongs to. AppKit
+// attributes motion to the window that owns the tracking (often the key
+// window, such as an open popup menu), not to the window under the
+// pointer, so motion that leaves a popup for its parent would otherwise
+// never reach the parent and a menu bar could not follow the pointer.
+// Motion with a button held stays with its window (a drag).
+func (b *cocoaBackend) moveTarget(cw *cocoaWindow, ev darwin.ID) *cocoaWindow {
+	if cw != nil {
+		if len(cw.held) > 0 {
+			return cw
+		}
+		if _, _, inside := cw.pos(ev); inside {
+			return cw
+		}
+	}
+	sp := darwin.Class("NSEvent").SendPoint("mouseLocation")
+	for i := len(b.windows) - 1; i >= 0; i-- { // popups come after their parents
+		w := b.windows[i]
+		if w == cw || len(w.held) > 0 {
+			continue
+		}
+		if _, _, inside := w.screenPos(sp); inside {
+			if cw != nil && cw.inContent {
+				cw.leave()
+			}
+			return w
+		}
+	}
+	return cw
+}
+
+// screenPos converts a point in screen coordinates (bottom-left origin)
+// to the window's content coordinates.
+func (cw *cocoaWindow) screenPos(sp darwin.Point) (x, y float64, inside bool) {
+	cr := cw.win.SendRect("contentRectForFrameRect:", cw.win.SendRect("frame"))
+	x, y = sp.X-cr.Origin.X, cr.Origin.Y+cr.Size.H-sp.Y
+	return x, y, x >= 0 && y >= 0 && x < float64(cw.w.width) && y < float64(cw.w.height)
+}
+
 func (cw *cocoaWindow) mouseMoved(ev darwin.ID) {
+	cw.mouseMovedTo(cw.pos(ev))
+}
+
+func (cw *cocoaWindow) mouseMovedTo(x, y float64, inside bool) {
 	b := cw.b
-	x, y, inside := cw.pos(ev)
 	if len(cw.held) > 0 {
 		b.app.push(PointerEvent{cw.w, PointerMove, x, y, b.mods})
 		return

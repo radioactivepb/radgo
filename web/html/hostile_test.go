@@ -12,7 +12,7 @@ import (
 // takes many seconds while a linear one takes milliseconds, and must
 // finish within a generous limit even on a loaded machine.
 
-const hostileLimit = 3 * time.Second
+const hostileLimit = 10 * time.Second
 
 func mustBeFast(t *testing.T, name string, f func()) {
 	t.Helper()

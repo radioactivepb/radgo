@@ -64,6 +64,11 @@ func writeXML(b *bytes.Buffer, v any, depth int) error {
 			fmt.Fprintf(b, "%s<false/>\n", indent)
 		}
 	case time.Time:
+		// ISO 8601 as the format writes it has four year digits; the
+		// binary format holds dates far outside that.
+		if y := x.UTC().Year(); y < 0 || y > 9999 {
+			return fmt.Errorf("plist: date %v is outside the years 0000 to 9999 an XML property list can hold", x)
+		}
 		fmt.Fprintf(b, "%s<date>%s</date>\n", indent, x.UTC().Format("2006-01-02T15:04:05Z"))
 	case []byte:
 		fmt.Fprintf(b, "%s<data>%s</data>\n", indent, base64.StdEncoding.EncodeToString(x))
@@ -184,11 +189,27 @@ func readValue(d *xml.Decoder, se xml.StartElement, depth int) (any, error) {
 			return nil, err
 		}
 		s = strings.TrimSpace(s)
-		if n, err := strconv.ParseInt(s, 0, 64); err == nil {
+		// Decimal, or hexadecimal with 0x like CoreFoundation. Not base
+		// 0: that reads "010" as 8 and accepts "1_000" and "0b11".
+		base := 10
+		sign := ""
+		if s != "" && (s[0] == '+' || s[0] == '-') {
+			// CFPropertyList allows white space after the sign.
+			sign, s = s[:1], strings.TrimLeft(s[1:], " \t\r\n")
+		}
+		if len(s) > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
+			base, s = 16, s[2:]
+		}
+		if s != "" && (s[0] == '+' || s[0] == '-') {
+			return nil, fmt.Errorf("plist: bad integer %q", s)
+		}
+		if n, err := strconv.ParseInt(sign+s, base, 64); err == nil {
 			return n, nil
 		}
-		if n, err := strconv.ParseUint(s, 0, 64); err == nil {
-			return n, nil
+		if sign != "-" { // ParseUint takes no sign, and "+" is allowed here
+			if n, err := strconv.ParseUint(s, base, 64); err == nil {
+				return n, nil
+			}
 		}
 		return nil, fmt.Errorf("plist: bad integer %q", s)
 	case "real":

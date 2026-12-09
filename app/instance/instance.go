@@ -210,6 +210,16 @@ const maxFrame = 16 << 20
 func (in *Instance) serve(c net.Conn) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(30 * time.Second))
+	// Close must not wait for a peer that is silent.
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		select {
+		case <-in.done:
+			c.SetReadDeadline(time.Now())
+		case <-stop:
+		}
+	}()
 	r := bufio.NewReader(c)
 	b, err := readFrame(r)
 	if err != nil {
@@ -230,6 +240,12 @@ func (in *Instance) serve(c net.Conn) {
 	select {
 	case data = <-reply:
 	case <-in.done:
+		// A reply made just before Close is ready too, and select picks
+		// at random: send it rather than an empty one.
+		select {
+		case data = <-reply:
+		default:
+		}
 	case <-time.After(25 * time.Second):
 	}
 	writeFrame(c, data)
@@ -244,8 +260,12 @@ func readFrame(r io.Reader) ([]byte, error) {
 	if size > maxFrame {
 		return nil, errors.New("instance: message too big")
 	}
-	b := make([]byte, size)
-	_, err := io.ReadFull(r, b)
+	// Not make([]byte, size): a peer that announces 16 MiB and sends
+	// nothing would cost that much memory for every connection.
+	b, err := io.ReadAll(io.LimitReader(r, int64(size)))
+	if err == nil && uint32(len(b)) != size {
+		err = io.ErrUnexpectedEOF
+	}
 	return b, err
 }
 
@@ -255,7 +275,11 @@ func writeFrame(w io.Writer, b []byte) error {
 	return err
 }
 
-// Close stops listening and releases the lock.
+// Close stops listening and releases the lock. It interrupts connections
+// that are still waiting to read a message, so a peer whose message Close
+// cuts off is dropped: its Call fails, and the program never sees the
+// message. Messages already delivered keep their reply path, and
+// unanswered ones get an empty reply.
 func (in *Instance) Close() error {
 	in.once.Do(func() {
 		close(in.done)

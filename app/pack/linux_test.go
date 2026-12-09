@@ -90,7 +90,7 @@ func TestAppDir(t *testing.T) {
 // fakeRuntime writes a minimal ELF64 file shaped like the AppImage
 // runtime: the "AI\x02" magic and an .upd_info section, with the section
 // header table at the end.
-func fakeRuntime(t *testing.T, dir string) string {
+func fakeRuntime(t testing.TB, dir string) string {
 	le := binary.LittleEndian
 	upd := make([]byte, 512)
 	shstr := []byte("\x00.upd_info\x00.shstrtab\x00")

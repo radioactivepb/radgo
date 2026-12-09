@@ -19,6 +19,14 @@
 > - The doc audit goes: packages the apps use, then browser packages, then the rest. It checks that docs are accurate (match behaviour, units, errors), not only present.
 > - Each library has a top-level guide (README or doc.go) with a map of the areas and where to start.
 
+## Documentation gate: au/encoding-app (2026-12-08 11:05 PM CST)
+
+Done on the branch (review of 59182cb): plist.Marshal documents the cycle
+error, the 512 nesting cap, the MarshalPlist nesting error and the XML year
+range 0000-9999; the plist package doc states the XML integer syntax;
+Instance.Close documents that it interrupts connections waiting to read and
+that a peer's message cut off by Close is dropped.
+
 General-purpose libraries, including every reusable piece of the niton
 browser engine: HTML, DOM, CSS, layout, fetch, the JS engine, the event
 loop and bindings live here; radui-go has the GPU renderer and the widgets.
@@ -2170,6 +2178,82 @@ Review follow-up (2026-12-08, 9:35 PM CST, branch au/sys-ffi-objc-2, rebased on 
   app/instance supports Windows; documented in both packages).
 - radui's own String/PoolPush/PoolPop copies are being fixed on radui
   fix/objc-copies.
+
+## Reviewer notes: encoding and app packages (2026-12-08 9:35 PM CST, branch au/encoding-app)
+
+Scope: encoding/plist, encoding/toml, encoding/desktopentry, app/instance,
+app/pack, hash/xxhash. Branch au/encoding-app from origin/main at cc3f9ec.
+Earlier notes already covered desktopentry Exec quoting (sec/round4-sys),
+app/pack's close read (modes, ID check, runtime .upd_info), the plist
+binary byte budget and far dates, and app/instance's lock and socket
+(d39f221); those were skipped. Fuzzed one at a time: plist 45 s and 41 s
+(first run found the date bug below), toml 40 s, desktopentry FuzzParse 36 s
+and FuzzExec 26 s, new app/pack FuzzRuntimeBytes 36 s and new xxhash
+FuzzStreaming 26 s; all clean after the fixes.
+
+Fixed, each with a test that fails before:
+- plist: Marshal of a value that contains itself (map, slice or pointer
+  cycle) overflowed the stack, a fatal error no recover catches. Now an
+  error; nesting is capped at maxDepth like the decoders.
+- plist: XML integers were parsed with strconv base 0, so
+  "<integer>010</integer>" was 8 and "1_000", "0b11", "0o7" were accepted.
+  Now decimal, or 0x hex as CoreFoundation reads it.
+- plist: a binary date in the year 15169 decoded, then Marshal(XML) wrote a
+  five-digit year its own reader rejects. XML now refuses years outside
+  0000-9999 with an error (binary keeps its range). FuzzUnmarshal skips that
+  one error.
+- plist: on 386 and arm the decoder's object and byte budgets (64*len,
+  16*len) overflowed for inputs over 32 MB, so a valid 40 MB list failed
+  with "too many objects".
+- desktopentry: Entry.File was quadratic: Group.Set per extra key, AddGroup
+  per action and an insertion sort. 100,000 extra keys took 54 s, 50,000
+  actions 7 s (a parsed file reaches it through Entry then File).
+- app/instance: a local peer that connected and sent nothing held Close,
+  and with it the lock, for 30 s (the connection deadline).
+- app/instance: readFrame allocated the announced size (up to 16 MiB)
+  before any data arrived: 20 idle connections cost 320 MiB. Now read as
+  the data comes.
+
+Checked, no change needed: toml (vendored toml-test 1.0.0 and 1.1.0 suites
+and tomllib differential pass; probes of integer limits, leading zeros,
+underscores, dates, control characters, table redefinition, CRLF, BOM;
+Marshal of a cyclic value stops at the depth limit with an error); xxhash
+(XXH32/XXH64 219 reference vectors, XXH3 and XXH128 832 vectors for sizes
+0 to 1 MB and three seeds, streaming in uneven pieces, 386); plist binary
+offset table, trailer, cycle and refcount-expansion limits; two instances
+starting at once (30 rounds of 8 under -race: exactly one wins, the rest
+reach it); stale sockets and lock files; app/pack path handling (App.ID
+checked, Resources keys local, nothing shelled out, modes fixed).
+
+Review round (same branch): plist XML integers now accept white space
+after the sign and +18446744073709551615 (CFPropertyList); a MarshalPlist
+that returns a fresh pointer each call is stopped by a Marshaler depth
+count (it overflowed the stack past the cycle check); the Entry.File tests
+compare n and 4n timings (best of two) instead of a fixed bound, and fail
+on the old code (ratios 18 and 36 against about 4).
+
+Open:
+- plist: binary null (0x00), fill, URL, UUID and set (0xC0) markers are
+  refused; CoreFoundation writes them rarely. Unmarshal cannot fill Go
+  arrays though Marshal writes them.
+- toml: Parse and Unmarshal default to TOML 1.1, which accepts documents a
+  1.0 parser rejects (SetVersion(V1_0) for strict 1.0). A cyclic Marshal
+  value takes 2.4 s and returns a 4 KB error (the key path is rebuilt at
+  every level).
+- desktopentry: Expand returns ErrExec for %F, %U or %i inside a larger
+  argument ("--url=%U"); glib expands them. Group, key and action names are
+  not checked for newlines or brackets when set from Go.
+- app/instance: the socket is chmod 0600 after Listen, so in a directory
+  that is not private (Options.Dir, documented) there is a short window.
+  The reply write shares the 30 s connection deadline, so a reply made
+  after 30 s (the doc says 25 s) is dropped rather than sent empty. Peers
+  are not checked with SO_PEERCRED; the private directory is the control.
+  A message the sender gave up on is still delivered to the program.
+- app/pack: Universal writes with os.WriteFile(0o755) (umask applies);
+  ICNS sizes are uint32 without an overflow check; on 386 Universal's
+  make([]byte, off) would panic for slices totalling over 2 GiB.
+- desktopentry TestEntryLinear (1 s limit) failed once under -race at load
+  30; it passes alone.
 
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 

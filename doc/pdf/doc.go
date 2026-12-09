@@ -2,17 +2,68 @@
 // metadata and text, and writes new documents with text, vector
 // graphics, images, links and outlines.
 //
-// Open or OpenFile reads the cross-reference data and gives a Reader.
-// Objects are loaded lazily and cached; a Reader is safe for concurrent
-// use, so pages can be processed in parallel.
+// Use it to pull text, metadata, page geometry or raw page content out of
+// existing PDFs (including encrypted and damaged ones), or to generate
+// new PDFs from Go. Do not use it to:
 //
-//	r, err := pdf.OpenFile("paper.pdf", nil)
-//	if err != nil { ... }
-//	defer r.Close()
-//	for _, p := range r.Pages() {
-//		text, err := p.Text()
-//		...
+//   - render pages to pixels: there is no rasterizer yet; run an external
+//     renderer such as pdftoppm.
+//   - get vector geometry (paths, colours) out of pages: there is no
+//     public interpreter. Decode the page with Page.Contents, split it
+//     with ParseContent and interpret the operators yourself.
+//   - decode embedded images: Reader.ReadStream stops at DCT, JPX and
+//     JBIG2 (ErrImageFilter); take Reader.RawStream and decode it with
+//     image/jpeg or another decoder.
+//   - edit or append to an existing file: Writer only writes new
+//     documents.
+//
+// # Quick start
+//
+// OpenFile (or Open, for any io.ReaderAt) reads the cross-reference data
+// and returns a Reader; objects are loaded lazily and cached. A Reader is
+// safe for concurrent use, so pages can be processed in parallel.
+//
+//	r, err := pdf.OpenFile("report.pdf", nil) // or &pdf.Options{Password: "..."}
+//	if err != nil {
+//		log.Fatal(err)
 //	}
+//	defer r.Close()
+//	fmt.Println(r.NumPages(), "page")
+//	p, err := r.Page(0) // pages count from 0
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	w, h := p.Size() // points (1/72 inch), as displayed
+//	fmt.Printf("%.0f x %.0f points\n", w, h)
+//	text, err := p.Text()
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	first, _, _ := strings.Cut(text, "\n")
+//	fmt.Println(first)
+//
+// The package Example runs this code on a test file. ExamplePage_Contents
+// and ExampleReader_ReadStream show the lower level: decoded page
+// content, its operators, and resources found through Reader.Resolve.
+//
+// # Units and coordinates
+//
+// Reading uses two coordinate systems. Page boxes (Page.MediaBox,
+// Page.CropBox, Rect, Reader.RectOf) and content streams are in PDF user
+// space: units of 1/72 inch times Page.UserUnit, with y growing upwards
+// from the bottom-left corner. Char boxes are in display space: points
+// from the top-left corner of the visible page after /Rotate, with y
+// growing downwards. The Writer's Canvas also uses top-left points with y
+// down. Angles (Canvas.Rotate) are in radians.
+//
+// # Ownership
+//
+// Objects returned by a Reader (Resolve, Object, Trailer, Catalog, Info,
+// Page.Dict, Page.Resources, Stream.Dict) are shared with its cache and
+// with other callers: treat them as read-only. Byte slices from
+// ReadStream, RawStream and Page.Contents are the caller's, except for
+// streams held in memory (inline images from ParseContent), whose data
+// may be returned as is.
 //
 // # Objects
 //
@@ -31,10 +82,12 @@
 //     AES-128 and AES-256 (revisions 2 to 6), with the user or owner
 //     password. Public-key security is not supported.
 //   - Filters: Flate, LZW, ASCIIHex, ASCII85, RunLength with PNG and TIFF
-//     predictors. DCT (JPEG) streams are images; ReadStream reports them
-//     with ErrImageFilter.
-//   - Page trees with inherited attributes, page boxes, rotation and
-//     UserUnit; annotation appearances.
+//     predictors. CCITTFaxDecode is not implemented
+//     (UnsupportedFilterError). DCT (JPEG), JPX and JBIG2 streams are
+//     images; ReadStream reports them with ErrImageFilter.
+//   - Page trees with inherited attributes (Resources, MediaBox, CropBox
+//     and Rotate), page boxes, rotation and UserUnit; annotation
+//     appearances (for Page.Chars and Page.Text).
 //   - Fonts for text: simple fonts with standard, built-in or custom
 //     encodings and the Adobe Glyph List, Type 0 fonts with Identity and
 //     embedded CMaps, the predefined CJK CMaps (decoded through their

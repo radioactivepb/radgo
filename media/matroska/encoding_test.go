@@ -641,3 +641,39 @@ func TestContentEncodingZlibReuse(t *testing.T) {
 		}
 	}
 }
+
+// TestContentEncodingStripCap: the merged header-strip prefix is capped
+// at maxStripPrefix bytes. Over it the track fails closed with
+// ErrTooLarge before any frame is built; uncapped, 256 empty laced
+// frames each got a copy of the prefix, so a tiny block cost
+// 256 x prefix bytes.
+func TestContentEncodingStripCap(t *testing.T) {
+	laced := append([]byte{255}, make([]byte, 255)...) // Xiph lacing: 256 empty frames
+	for _, tc := range []struct {
+		name string
+		enc  func(w *ElementWriter)
+		ok   bool
+	}{
+		{"one big", compression(0, 1, 3, make([]byte, 4096)), false},
+		{"merged", encodings(compression(1, 1, 3, make([]byte, 200)), compression(0, 1, 3, make([]byte, 57))), false},
+		{"at cap", encodings(compression(1, 1, 3, make([]byte, 200)), compression(0, 1, 3, make([]byte, 56))), true},
+		{"private", compression(0, 2, 3, make([]byte, 257)), false},
+	} {
+		b := buildMKVFlags([]testTrack{{num: 1, codec: "S_TEXT/UTF8", private: []byte("p"), encodings: tc.enc}},
+			[]testBlock{{1, 0, laced}}, 0x82)
+		r := openMKV(t, b)
+		frames, errs := readTrack(t, r, 1)
+		if tc.ok {
+			if r.TrackErr(1) != nil || len(errs) != 0 || len(frames) != 256 || len(frames[0]) != 256 {
+				t.Errorf("%s: TrackErr %v, %d frames, errs %v", tc.name, r.TrackErr(1), len(frames), errs)
+			}
+			continue
+		}
+		if err := r.TrackErr(1); !errors.Is(err, ErrTooLarge) || r.Tracks()[0].CodecPrivate != nil {
+			t.Errorf("%s: TrackErr %v, CodecPrivate %d bytes", tc.name, err, len(r.Tracks()[0].CodecPrivate))
+		}
+		if len(frames) != 0 || len(errs) != 1 || !errors.Is(errs[0], ErrTooLarge) {
+			t.Errorf("%s: %d frames, errs %v", tc.name, len(frames), errs)
+		}
+	}
+}

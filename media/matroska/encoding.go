@@ -18,8 +18,9 @@ import (
 // encryption, an encoding of another encoding, more than one zlib
 // compression for frames or for CodecPrivate), ErrFormat when the
 // encodings or the encoded data are malformed, and ErrTooLarge when a
-// block's frames inflate past 64 MiB or the decoded CodecPrivate of all
-// tracks would pass 64 MiB. errors.Is sees through a *TrackError to Err.
+// block's frames inflate past 64 MiB, the decoded CodecPrivate of all
+// tracks would pass 64 MiB, or a header-stripping prefix is longer than
+// 256 bytes. errors.Is sees through a *TrackError to Err.
 //
 // A TrackError does not end the stream: the block is dropped, and the
 // next ReadPacket continues with the next block, so callers that only
@@ -80,6 +81,12 @@ func (c *contentEncoding) unsupported() error {
 // have; a track with more is reported as ErrFormat. Real files use one
 // or two.
 const maxContentEncodings = 8
+
+// maxStripPrefix is the longest header-stripping prefix (ContentCompAlgo
+// 3, consecutive ones merged) a track may use for frames or for
+// CodecPrivate; longer is ErrTooLarge. Muxers strip a few bytes of
+// sync or start code.
+const maxStripPrefix = 256
 
 // decodeStep is one step of undoing a track's encodings for one scope:
 // prepend prefix (header stripping, consecutive ones merged) or inflate.
@@ -159,6 +166,11 @@ func parseEncodings(d []byte) (trackEncodings, error) {
 		for _, st := range steps {
 			if st.zlib {
 				n++
+			}
+			if len(st.prefix) > maxStripPrefix {
+				// Every frame gets a copy of the prefix, so a large one
+				// turns tiny laced frames into a lot of copying.
+				return trackEncodings{}, fmt.Errorf("header-stripping prefix of %d bytes, more than %d: %w", len(st.prefix), maxStripPrefix, ErrTooLarge)
 			}
 		}
 		if n > 1 {

@@ -27,7 +27,14 @@ func firstOf(n *node, cx ctx) firstInfo {
 	case nChar:
 		s := &charSet{}
 		s.add(n.c)
-		return firstInfo{set: icaseClose(s, cx)}
+		if cx.icase {
+			// The same set foldClosure builds, without walking the whole
+			// fold table for every character of the pattern.
+			for _, e := range equivalents(n.c, cx.unicode) {
+				s.add(e)
+			}
+		}
+		return firstInfo{set: s}
 	case nAny:
 		if cx.dotAll {
 			return firstInfo{any: true}

@@ -11,6 +11,18 @@ Work order: tier 1 familiarize, tier 2 bugs, tier 3 minor, tier 4 major and rele
 
 Columns: state (open, in progress, blocked, done), owner role, repo and branch, and what it waits on.
 
+## Lead team pickup (Library Manager, Wed 2026-12-09 3:21 PM CT)
+Josh (via the lead PM): the lead team picks up from the other team's 3 PM hand-off; the two teams now hand off to each other. HANDOFF.md, named in that hand-off, is not on main in either repo (RL 54053da, RU 1cee041); the lead has asked for it.
+
+| # | Task | Repo / branch | State | Owner | Waits on |
+|---|---|---|---|---|---|
+| L1 | Full `go test ./...` and `go test -race ./...` on main, both repos (only touched packages were tested after today's merges) | RL 54053da, RU 1cee041 | claimed | QA | role acks |
+| L2 | Security re-check of F2-F4, merged without a security review | RL c79fa02 (au/image-webp-exif) | claimed | security auditor | role acks |
+| L3 | Review and merge radui mrg/hidpi-keys (1b4dc9e), mrg/a11y-audit (c20bb99), mrg/widget-godoc (9b137c8) | RU | claimed | reviewer, then lead | role acks |
+| L4 | Fix the conflict on radlib mrg/au-markdown-gfx (8caaf3c), then review and merge | RL | claimed | senior, reviewer, lead | role acks |
+| L5 | EXPERIMENTAL, WORK IN PROGRESS labels (7 packages) and package docs (2 packages) | both | claimed | junior | the package list (HANDOFF.md) |
+| L6 | Our open fix branches: fix/pkcs12-no-mac (5bd1123), fix/regex-default-limit (082cf5d) | RL | claimed | senior, QA, reviewer | role acks |
+
 ## Needs Josh
 | # | Task | Waits on |
 |---|---|---|

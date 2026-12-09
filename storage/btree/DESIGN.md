@@ -370,3 +370,13 @@ merges at degree 2.
    `iter.Pull` plus Floor/Higher enough?
 7. `Select` panics out of range; `(K, V, bool)` would be friendlier but
    breaks the slice-index convention API.md describes. Confirm.
+
+## Pick-up notes (paused 2026-12-09 5:30 AM CST)
+
+Josh paused large feature work, sketch/* toolkit packages included (Library Manager, 2026-12-09). Stage: API sketch only; nothing implemented. Not yet sent to the Library Manager for approval.
+
+**Done.** First sketch (edfe41a), meets the documentation gate. Independent review was started and cut off by a usage limit before a verdict.
+
+**Next.** Restart the review (press on: snapshot semantics during iteration and its atomics cost, Clone as a mutation of the source, panics vs errors per API.md, always-on rank, naming). Then revise and send to the Library Manager.
+
+**Open questions.** Package name btree vs ordered/sorted; Options.NoRank if rank costs >10%; snapshot vs undefined mutation during iteration; DefaultDegree 32; later Update/DeleteRange/bulk Load/set ops/View; Cursor type; Select panic vs (K, V, bool).

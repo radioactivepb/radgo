@@ -144,9 +144,13 @@ slot and there is no realm-side map. The engine sees it as an interface:
 
 realm.Wrap(cls, node) returns the slot's wrapper or creates one and
 stores it. The node holds its wrapper strongly and the wrapper holds the
-node, a cycle Go's GC collects. The slot holds one wrapper, for the
-realm of the node's document; adoption into another realm's document
-replaces it.
+node, a cycle Go's GC collects. The slot holds one wrapper, created in
+the realm that first wraps the node. Adoption into another realm's
+document never replaces it: the wrapper stays the same object (so
+document.adoptNode(n) === n holds) and keeps its original realm and
+prototype. That follows WebIDL, where a platform object's realm is fixed
+when it is created, matches Blink and WebKit, and needs no wrapper
+transplant.
 
 Intl hook: no Intl in the first release (decided, below). Locale-aware
 methods (toLocaleString, localeCompare, toLocaleUpperCase) use the

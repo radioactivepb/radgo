@@ -6,6 +6,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"net/url"
 	"os/exec"
 	"path/filepath"
 	"sync"
@@ -304,5 +305,26 @@ func TestShortTimeout(t *testing.T) {
 		if got := srv.last().timeout; got != c.want {
 			t.Errorf("Timeout %v sent as %d ms, want %d", c.d, got, c.want)
 		}
+	}
+}
+
+// TestIconPathEscaped checks that an icon path becomes a well-formed
+// file: URI: "%", "#" and spaces used to be pasted in raw, so servers
+// decoding the URI opened another file (or none).
+func TestIconPathEscaped(t *testing.T) {
+	startBus(t)
+	srv := newFakeServer(t)
+	n, err := New(Options{AppName: "Test", Backend: Freedesktop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	if _, err := n.Send(context.Background(), Notification{Title: "t", Icon: "/x/a%20b #1?.png"}); err != nil {
+		t.Fatal(err)
+	}
+	icon := srv.last().icon
+	u, err := url.Parse(icon)
+	if err != nil || u.Scheme != "file" || u.Path != "/x/a%20b #1?.png" {
+		t.Errorf("icon %q parses to %v %v", icon, u, err)
 	}
 }

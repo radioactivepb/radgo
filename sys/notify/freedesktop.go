@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"image/draw"
+	"net/url"
 	"os"
 	"sync"
 	"time"
@@ -177,7 +178,9 @@ func (f *freedesktop) send(ctx context.Context, id string, n *Notification) erro
 		icon = f.o.AppIcon
 	}
 	if len(icon) > 0 && icon[0] == '/' {
-		icon = "file://" + icon
+		// A file: URI, escaped: servers unescape it, so "%", "#" and
+		// "?" in a path must not be passed raw.
+		icon = (&url.URL{Scheme: "file", Path: icon}).String()
 	}
 	timeout := int32(-1)
 	switch {

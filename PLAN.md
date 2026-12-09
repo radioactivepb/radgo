@@ -442,7 +442,7 @@ Opus medium for the more mechanical 4a, 4c, 4d; a Fable reviewer at
 medium per stage, high for stage 2 and 3.
 
 1. **Parser** (`script/js/parser`). Lexer (regex vs divide decided by the
-   parser, template rescanning, ASI, line-terminator flags), full ES2025
+   parser, template rescanning, ASI, line-terminator flags), full ES2026
    grammar with cover grammars (arrow params, destructuring, async arrows),
    early errors, regex literals validated with `text/regex`, and a resolver
    pass that fills `ast.Scope` and `Ident.Ref`, marks `Captured`, `Dynamic`
@@ -1773,6 +1773,16 @@ private-name resolution; nil-safe Scope.Lookup; Directive quoting.
 ID_Start/ID_Continue must come from text/regex's Unicode 18 tables (0 of
 53,941 test262 identifier code points missing), not Go's unicode package
 (9,768 missing).
+
+Revision after the strict review (2026-12-08, 9:30 PM CST; doc only plus
+the Scope.Lookup nil fix, TestLookupNilScope): DESIGN-REVIEW.md now
+specifies an explicit frame stack (natives return errors, no panics),
+iterative left-spine walks, inverted-table WeakMap, cleanup-credited
+memory accounting that terminates the agent, the BigInt size cap, the
+WebIDL embedding needs, realm-independent bytecode (Binding.Index to be
+deleted), test262 runner details, and records the lead PM decisions of
+cc3f9ec (ES2026 with using; no Temporal or intl402 yet, with an Intl
+hook; a JS wrapper slot on web/dom nodes). ES2025 wording is now ES2026.
 
 ## Package policy (lead PM decisions, updated 2026-12-08 5:50 PM CST)
 

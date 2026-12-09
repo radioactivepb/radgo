@@ -13,7 +13,7 @@ import (
 func TestCanvas(t *testing.T) {
 	fonts, err := text.SystemFonts(400)
 	if err != nil || len(fonts) == 0 {
-		t.Skip("no system fonts:", err)
+		needFont(t, "no system fonts (err %v)", err)
 	}
 	face := text.NewFace(14, fonts...)
 	var buf bytes.Buffer

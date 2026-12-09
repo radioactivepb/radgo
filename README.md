@@ -707,6 +707,12 @@ RADUI_E2E=1 WAYLAND_DISPLAY=wayland-1 go test ./window ./widget
 reads the app through libatspi as Orca does (it needs at-spi2-core and
 python3-pyatspi; point `RADUI_PYATSPI` at a Python that has pyatspi).
 
+The `gfx/pdfcanvas` text tests skip when the machine lacks a font they
+need (any system font, or a fallback font for CJK or Hebrew). Set
+`RADUI_REQUIRE_FONTS=1` (any `strconv.ParseBool` true value) where the
+fonts should be present, and those tests fail, naming the missing font,
+instead of skipping.
+
 The end-to-end window tests cover the clipboard and primary selection between two apps, IME
 through a fake input method, and the desktop portal (appearance, file
 dialogs, the xdg-foreign parent handle) against a fake portal on a

@@ -25,29 +25,31 @@ The reviewer is never weaker than the author. Decisions are logged in [DECISIONS
 4. Major modifications: API breaks and restructures, then releases (radlib v0.5.0, radui v0.5.0 matched).
 5. Features.
 
-**Ready briefs, radlib-go** (role, model; the lead may change a model per task).
+**Ready briefs, radlib-go** (role, model; the lead may change a model per task). Refreshed 2026-12-09 against the real branch list. Already merged and gone from the list: PR #9 `fix/outlinetext-holes-topo`, `fix/win32-call-escape`, `fix/dxf-zero-height-text`, `fix/textenc-html-doc`, `be/fix-zstd-window`, `be/web-origin`, `au/sys-ffi-objc-3`, `fix/app-build-v2-review`, `fix/cleanup-merge-wrap`, `fix/ffi-stubcount-dynlink`, `fix/p2c-nearest-lineweight`, `au/doc-pdf`, `au/encoding-app`, `be/docs-http3`, `be/docs-httpcache`. Gone entirely (merged and deleted): `fix/yaml-alias-budget`, `fix/websocket-oidc`, `fix/unicode-bugs`.
 - Tier 1: familiarize. Each worker reads the files above first.
-- Tier 2, bugs:
-  - PR #9 `fix/outlinetext-holes-topo`, review then merge: reviewer, Fable medium.
-  - `fix/websocket-oidc`, `fix/dxf-followups`, `fix/win32-call-escape`, `fix/unicode-bugs`, `be/fix-zstd-window`: reviewer, one at a time, Fable medium (Opus for small diffs). Check first whether `fix/yaml-alias-budget`, `be/fix-http3-path` and `be/fix-httpcache-status` already merged (the PLAN shows merge commits); if so, delete the branches.
-  - DXF round trip drops zero-height text: senior, Opus.
-  - `textenc.EncodeFile` HTML error mode writes `&#NNNN;` into files: senior, Opus (fix or document the warning).
-  - Security pass over the new parsers and network code, after the fixes: security auditor, Fable.
+- Tier 2, bugs and fixes (all review work: reviewer, Fable medium, one branch at a time, regression test shown failing without the fix):
+  - `fix/dxf-followups` (2 commits: plain decimals for floats, wider record limit, Text cut documented): review and merge.
+  - `be/fix-http3-path` and `be/fix-httpcache-status` (1 commit each: documentation gate; the fixes themselves are merged): review under the doc gate and merge.
+  - Open items on main to check, then a senior (Opus) only if still open: the DXF zero-height text and `EncodeFile` HTML-mode items are merged (`fix/dxf-zero-height-text`, `fix/textenc-html-doc`); the reviewer confirms in the code.
+  - Security pass over the new parsers and network code after the fixes: security auditor, Fable.
 - Tier 3, minor:
-  - Documentation-gate audit (used packages, browser packages, rest), checking accuracy: junior, Sonnet, with the reviewer checking.
+  - Review and merge the documentation and audit branches: `au/docs-used` (9 commits), `au/docs-p2c-drawing`, `au/docs-p2c-cleanup`, `au/docs-p2c-pdf`, `au/api-review` (4), `au/fuzz-net` (7), `au/fuzz-formats` (16), `au/image-webp-exif` (7), `au/intl-tables` (8), `au/zstd-squashfs` (7), `au/text` (11), `au/web-html-css` (10), `au/sys-desktop` (11), `au/markdown-gfx` (12): reviewer, Fable medium (Opus for the small ones). Branches that only add PLAN notes are folded into PLAN.md by a junior (Sonnet).
+  - `au/sys-ffi-objc` and `au/sys-ffi-objc-2` (23 commits each, differ from each other; `au/sys-ffi-objc-3` is merged): reviewer decides what is left, keeps at most one, deletes the other.
+  - `be/fetch-core` (4 commits, WIP): keep as the web/fetch pick-up point; `be/web-origin` is merged, delete if still present.
+  - Documentation-gate audit (used packages, browser packages, rest), checking accuracy: junior, Sonnet, reviewer checking.
   - AppImage runtime checksum pin in `build.go` (`AppSpec.AppImage.RuntimeSHA256`): junior, Sonnet.
-  - Review or close `au/*` and `rv/*` branches (keep one of `au/sys-ffi-objc` and `au/sys-ffi-objc-2`; keep one of `be/fetch-core` and `be/web-origin`): reviewer, Fable medium. Fold PLAN-only branches into PLAN.md: junior, Sonnet.
-  - Record each `sketch/*` branch in PLAN.md as a planned item: junior, Sonnet.
+  - Record each paused `sketch/*` and `be/sketch-*` branch (btree, diff, displaylist, fetch-origin, font-match, fuzzy, geom, glob, image-ico-bmp-incremental, js-engine, jsonc, jsonpatch, lru, msgpack, semver, web-csp, web-dom, web-layout, eventloop, httpencoding, wpt) in PLAN.md as a planned item linking its branch: junior, Sonnet.
   - Delete merged branches: junior, Haiku.
 - Tier 4, major:
-  - `remove/v0.4.0-legacy` (net/ntlm, crypto/md4, net/bloburl): needs Josh's decision first. Senior, Opus, after the yes.
-  - API review list and `api-breaks.txt` for the matched v0.5.0: senior, Opus, with the reviewer.
-  - v0.5.0: QA, Opus, runs the checks; release, Sonnet, tags only after the reviewer confirms every commit since v0.4.0 was reviewed and Josh says yes.
+  - `remove/v0.4.0-legacy` (1 commit; net/ntlm, crypto/md4, net/bloburl): needs Josh's decision first, then senior, Opus, with a release note.
+  - `tk/apicompat` (2 commits, API compatibility check against the last tag): review and merge: reviewer, Fable medium; it gates the matched v0.5.0.
+  - API review list and `api-breaks.txt` for v0.5.0, from `au/api-review`: senior, Opus, with the reviewer.
+  - v0.5.0: QA, Opus, runs the checks (including `go test -race`); release, Sonnet, tags only after the reviewer confirms every commit since v0.4.0 was reviewed and Josh says yes.
 - Tier 5, features (each starts with a reviewed API sketch; huge browser features stay paused until Josh says):
   - Repo-survey fold-ins: wait for Josh's pick.
-  - Clean-room DWG: only a session that never saw LibreDWG, ODA spec only; senior, Opus.
-  - `feat/scan`: orphaned (Print2CAD is out of scope, 2026-12-09); stays listed until Josh decides to keep or delete it.
-  - JS engine, `web/*`, `storage/*`, `text/*` sketches: senior, Opus; JS engine staged across workers.
+  - `feat/dwg` (7 commits, unverified items listed): not merged until provenance is confirmed (ODA spec only, no LibreDWG); the clean-room writer is a senior (Opus) session that never saw LibreDWG.
+  - Orphaned, awaiting Josh's keep or delete call: `feat/scan`, `release/v0.4`, `rv/mentorsoft-sys` (Print2CAD and MentorSoft are out of scope, 2026-12-09).
+  - JS engine (`sketch/js-engine`), web/* (`be/fetch-core`, `sketch/web-*`), storage/*, text/* sketches: senior, Opus; the JS engine is staged across workers.
 
 > **Josh's guiding line (2026-12-08, via the lead PM):** "Basically the radlib and radui should be moving towards a beautiful library set right now at light speed but also following our rules and correctness ideals."
 > In practice: maximum speed through more parallel builder-and-reviewer pairs, never by skipping steps. An API sketch is reviewed before code; then branch, independent review, merge. Correctness and a clean, consistent API come first; naming, error handling, docs and package layout stay consistent across both libraries. If reviews queue up, add reviewers or slow the builders; never thin out a review.

@@ -270,8 +270,26 @@ type encodeHandler interface {
 // Encode encodes s (UTF-8; invalid bytes are treated as U+FFFD) with the
 // encoding's output encoding, appending to dst.
 func (e *Encoding) Encode(dst []byte, s string, mode ErrorMode) ([]byte, error) {
-	enc := e.OutputEncoding()
-	h := enc.newEnc()
+	return encodeWith(e.OutputEncoding().newEnc(), dst, s, mode)
+}
+
+// ErrNoEncoder is returned by EncodeFile for the replacement encoding,
+// which has no encoder.
+var ErrNoEncoder = errors.New("textenc: encoding has no encoder")
+
+// EncodeFile is Encode with e itself rather than its output encoding,
+// for writing files rather than web content: UTF-16LE and UTF-16BE
+// produce UTF-16 (without a byte order mark; prepend one if wanted)
+// where Encode, following the standard, produces UTF-8. The replacement
+// encoding returns ErrNoEncoder.
+func (e *Encoding) EncodeFile(dst []byte, s string, mode ErrorMode) ([]byte, error) {
+	if e.newEnc == nil {
+		return dst, ErrNoEncoder
+	}
+	return encodeWith(e.newEnc(), dst, s, mode)
+}
+
+func encodeWith(h encodeHandler, dst []byte, s string, mode ErrorMode) ([]byte, error) {
 	var pending []rune
 	process := func(cp rune) error {
 		for {

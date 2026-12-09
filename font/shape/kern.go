@@ -36,10 +36,10 @@ func kernSubtables(k data) []kernSubtable {
 		}
 	case len(k) >= 8 && k.u32(0) == 0x00010000:
 		off := 8
-		n := int(k.u32(4))
-		for i := 0; i < n && off+8 <= len(k); i++ {
+		n := int64(k.u32(4)) // int64: 2^31 tables is not negative on 32-bit
+		for i := 0; int64(i) < n && off+8 <= len(k); i++ {
 			length := int(k.u32(off))
-			if length < 8 || off+length > len(k) {
+			if length < 8 || length > len(k)-off {
 				break
 			}
 			cov := k.u8(off + 4)

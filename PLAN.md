@@ -1,5 +1,24 @@
 # radlib-go: web-engine foundations plan
 
+> **Josh's guiding line (2026-12-08, via the lead PM):** "Basically the radlib and radui should be moving towards a beautiful library set right now at light speed but also following our rules and correctness ideals."
+> In practice: maximum speed through more parallel builder-and-reviewer pairs, never by skipping steps. An API sketch is reviewed before code; then branch, independent review, merge. Correctness and a clean, consistent API come first; naming, error handling, docs and package layout stay consistent across both libraries. If reviews queue up, add reviewers or slow the builders; never thin out a review.
+
+> **Documentation gate (merge gate, both libraries; Josh via the lead PM, 2026-12-08 9:31 PM CST):** "Also, please make sure everything that's being done in the libraries are documented well. I don't want to end up with an API that can only be reasoned about by learning the whole library lol"
+> 1. **Package doc.** Every package says what it is for, when to use it and when not to, and gives a short quick start a newcomer can follow without reading other packages.
+> 2. **Godoc.** Every exported identifier has godoc covering behaviour, errors, concurrency safety, ownership and lifetime, zero values, and units.
+> 3. **Examples.** Every package of real size has at least one runnable Example test (Example_xxx), so the docs are compile-checked.
+> 4. **Self-contained.** A package is understandable on its own. Cross-package concepts (origin, display list, DOM node and the like) get one canonical doc page that the others link to.
+> 5. **Sketches and reviews.** API sketches include the planned package doc. Reviewers reject any branch where a public API isn't documented, or where using it needs knowledge from outside its own docs.
+> 6. **Backfill.** The audit worker runs a docs pass that lists the packages failing items 1-3 and fixes them in this order: used packages, then browser packages, then the rest.
+> 7. **Top-level guide.** Each repo gets a guide (README or doc.go) with a map of the package areas and where to start.
+>
+> **Documentation gate, additions (Josh, 2026-12-08 10:50 PM CST, restated):** the gate above is a required merge gate and reviewers enforce it. Specifics:
+> - Package docs give purpose, when to use it, and a standalone quick start. Every export documents errors, concurrency safety and units.
+> - Runnable Examples for every package of real size. A concept shared by many packages gets one explanation page that the others link to.
+> - Reviewers reject undocumented or context-dependent interfaces.
+> - The doc audit goes: packages the apps use, then browser packages, then the rest. It checks that docs are accurate (match behaviour, units, errors), not only present.
+> - Each library has a top-level guide (README or doc.go) with a map of the areas and where to start.
+
 General-purpose libraries, including every reusable piece of the niton
 browser engine: HTML, DOM, CSS, layout, fetch, the JS engine, the event
 loop and bindings live here; radui-go has the GPU renderer and the widgets.
@@ -10,13 +29,49 @@ official conformance suite for its standard where one exists.
 
 Status as of 2026-12-07: round 2 in progress (sections below).
 
+## Reviewer notes: post-release review of v0.3.5..v0.4.0 (2026-12-09 12:20 AM CST)
+
+v0.4.0 was tagged before 69 of its commits had been reviewed by the
+project reviewer (write-up: /mnt/project-files/release/v0.4.0-unreviewed-commits.md
+in the project files). **Rule from now on: before any tag, diff main
+against the last tag and confirm every commit in the range was reviewed.**
+
+Reviewed afterwards, nothing found that needs a patch release:
+
+- Mechanical: `go vet` clean on linux amd64/386/arm64, darwin/arm64,
+  windows/amd64, freebsd/amd64; font, yaml and cad tests pass on 386; all
+  25 new fuzz targets ran 10 s each without a failure.
+- net/http3 (`:path`, Response.TLS) and net/httpcache (Cache-Status):
+  read line by line, no findings.
+- encoding/yaml alias budget: read; alias and merge bombs, deep nesting
+  and 300,000-key documents finish or fail in under 1 s and under 500 MB.
+  Note: a document under 100 KB can still allocate about 500 MB (the
+  1.7M-visit floor), as the comment says; callers with many concurrent
+  untrusted documents should know.
+- cad/dxf: oversized and malformed files read in under 0.5 s and written
+  files read back. Open: `Read` then `Write` drops TEXT whose height is
+  0. Write documents that it leaves such text out, but height 0 is valid
+  DXF ("use the text style's height"), so Read should resolve it from
+  the style or Write should keep it.
+- cad/cleanup: every entry point with NaN, Inf, huge, tiny and
+  degenerate input and tolerances, 60,000 points each: no slow case.
+- font/sfnt: advances, outlines (control bounds) and cmap lookups equal
+  fontTools on all 276,188 glyphs of 36 installed fonts, TrueType and CFF.
+- font/sysfont: scan limits and FIFO handling read, no findings.
+- text/textenc `EncodeFile`: UTF-16LE/BE output correct, replacement
+  returns ErrNoEncoder. Open (doc): with the HTML error mode it writes
+  `&#NNNN;` references into the file; the doc should tell file writers to
+  use Fatal and handle the error.
+- Not read closely: script/js/ast (experimental; vet, tests and FuzzWTF8
+  only), font/shape and font/color changes (tests and fuzzing only).
+
 ## Current state and next steps (2026-12-08 10:45 AM CST)
 
 Read this first when picking the project up, for example from a new
 account. Everything needed is in the two repos; nothing lives only in a
 chat.
 
-**Released.** `v0.3.2` on 2026-12-08 at d75e27a (app/update re-verify, doc/pdf budget, outlinetext speed, RecognizeContext and prefilter, spell, fts; app/update on Windows unverified, test exe attached to the release). Before it: `v0.3.1` on 2026-12-08 (gfx.Rect.Contains, sys/assoc.Open on Windows, deterministic MergeCollinear; radui-go `v0.2.1` requires it). Before it: `v0.3.0` at a081b07 (radui-go `v0.2.0` requires it; notes in the Gitea release). Before it: `v0.2.0` at e4d3665. Published tags never move: fixes after this go into v0.3.1 or v0.4.0. Everything listed under "On main since the tag" and "Branches waiting" below as merged is in v0.3.0; cad/dwg is not (removed, clean-room rewrite under way). Release
+**Released.** `v0.4.0` on 2026-12-08 11:55 PM CST at 3c8cce3 (app/build, textenc.EncodeFile, font, dxf, yaml, http3, httpcache fixes; radui-go `v0.3.0` requires it; notes in the Gitea release). Before it: v0.3.3 to v0.3.5 (see their releases). Before those: `v0.3.2` on 2026-12-08 at d75e27a (app/update re-verify, doc/pdf budget, outlinetext speed, RecognizeContext and prefilter, spell, fts; app/update on Windows unverified, test exe attached to the release). Before it: `v0.3.1` on 2026-12-08 (gfx.Rect.Contains, sys/assoc.Open on Windows, deterministic MergeCollinear; radui-go `v0.2.1` requires it). Before it: `v0.3.0` at a081b07 (radui-go `v0.2.0` requires it; notes in the Gitea release). Before it: `v0.2.0` at e4d3665. Published tags never move: fixes after this go into v0.3.1 or v0.4.0. Everything listed under "On main since the tag" and "Branches waiting" below as merged is in v0.3.0; cad/dwg is not (removed, clean-room rewrite under way). Release
 rule: gaps are fine, wrong behaviour is not; a package that was not
 checked against a reference carries a `# Status` / `Experimental:` section
 in its package doc and a mark in the README (API.md, "Stability and
@@ -52,13 +107,14 @@ names runs.
 **Waiting board (cross-project; the Library Manager keeps it current and
 sends it to the lead project manager and the MentorSoft and Print2CAD
 project managers on every change).
-Updated 2026-12-08 9:15 PM CST. Tagged: radlib-go v0.3.5 (bab7214, Unicode 18), v0.3.4 (5f7e2e4); radui-go v0.2.3 (11511c2). Untagged on main: cad/dxf (a070fcb, e6d3a42), yaml alias budget, websocket/oidc, p2c parser limits. Apps paused until 2026-12-09 8:00 AM CST (lead PM wakes them). Usage limit stopped all threads 00:35-03:06 UTC; all resumed.**
+Updated 2026-12-08 9:35 PM CST. Tagged: radlib-go v0.3.5 (bab7214, Unicode 18), v0.3.4 (5f7e2e4); radui-go v0.2.3 (11511c2). Untagged on main: cad/dxf (a070fcb, e6d3a42), yaml alias budget, websocket/oidc, p2c parser limits. Apps paused until 2026-12-09 8:00 AM CST (lead PM wakes them). Usage limit stopped all threads 00:35-03:06 UTC; all resumed.**
 
 | Who | Waits on | For |
 |---|---|---|
 | MentorSoft, Print2CAD | themselves | repin to radlib v0.3.4 / radui v0.2.3 (lead PM wakes them) |
 | MentorSoft | Library Manager | v0.3.6 (Windows serial/win32 memory safety, rv/mentorsoft-sys): own release, off main until Josh's Windows drive run; list of Windows errors mapped to ErrPortLost (995 while open, 1167, 31, 22; 5 pending Josh's unplug test) |
-| Print2CAD | reviewer | PR #9 re-review (hole count fixes) |
+| Print2CAD | Print2CAD (after 8:00 AM) | PR #9 re-review: fix first (comment 118). Blocker: `seamHoles` (holes.go:118) is quadratic in retraced loops and ignores the RecognizeContext stop, so a 64k-point touching-diamond chain returns 9.8 s after a 200 ms deadline; add a loop/edge limit or a stop check, plus a test. Nit: doc.go:33-37 and recognize.go:118-121 still describe the removed raster. Everything else passed (no regressions on rounded, tight-tracking or exact coordinates) |
+| Library Manager | after PR #9 | pre-existing on main: a 16,000-triangle ring sharing one vertex overruns the outlinetext deadline (55.7 s); fix after PR #9 lands to avoid conflicts |
 | Library Manager | builders | js-ast doc fixes (review: merge after fixes); web/fetch+origin sketch revision (review: approve with changes, 16 items); fonts fix round |
 | Library Manager | auditors | web/html+css (then web/dom, web/layout sketches); doc/pdf; markdown/gfx/colorspace; sys/ffi/objc/assoc/dirs/memfd; GPU renderer + display list + libvulkan de-risk sketch |
 | Library Manager | Josh | DWG calibration check; Windows run of the v0.3.2 app/update test exe; Print2CAD 0.2.3-test3 (published 8:00 AM); Mac run of radui ⌘W; Windows serial checklist for rv/mentorsoft-sys (step 6 error text) |
@@ -443,7 +499,7 @@ Opus medium for the more mechanical 4a, 4c, 4d; a Fable reviewer at
 medium per stage, high for stage 2 and 3.
 
 1. **Parser** (`script/js/parser`). Lexer (regex vs divide decided by the
-   parser, template rescanning, ASI, line-terminator flags), full ES2025
+   parser, template rescanning, ASI, line-terminator flags), full ES2026
    grammar with cover grammars (arrow params, destructuring, async arrows),
    early errors, regex literals validated with `text/regex`, and a resolver
    pass that fills `ast.Scope` and `Ident.Ref`, marks `Captured`, `Dynamic`
@@ -704,6 +760,114 @@ dbus.Dial/DialSystem/DialAddr, which connect to local sockets.
 `go vet ./...`, `GOARCH=386 go vet ./...`, `go test ./...`, gofmt.
 Push straight to main; `git pull --rebase` first since several threads
 push concurrently.
+
+## Reviewer notes: fonts (2026-12-08 5:35 PM CST, branch rv/fonts)
+
+Reviewed font/sfnt, font/shape and font/sysfont for correctness and
+hostile input (radui text rendering and Print2CAD text recognition use
+them; sysfont reads whatever is installed). font/outlinetext untouched.
+The branch is rebased on main 4b94002. Before every push: gofmt; go vet
+on linux/amd64, linux/386, linux/arm64, darwin/arm64 and windows/amd64;
+go test -race and GOARCH=386 on the three packages. Every commit passes
+on its own (amd64 and 386). doc/pdf, font/color, font/outlinetext and
+radui-go/text (through a go.work) still pass.
+
+References: fontTools 4.69.1 and uharfbuzz 0.57.0 (HarfBuzz 15.0.0) over
+the 111 faces fc-list reports here (109 files, Type 1 excluded), fc-query
+for names, and HarfBuzz main 4556337's test/shape/data/in-house. The
+scripts lived in the reviewer's scratch space; rebuild them from this
+description when needed.
+- Outlines (HarfBuzz draw funcs): all 810,846 glyphs equal (bounds within
+  1e-3, area within 1e-6 relative). cmap: all 771,468 entries equal
+  fontTools getBestCmap. Advances, side bearings, names, weights equal.
+- Shaping 8,991 words against uharfbuzz on the installed fonts: equal
+  except Noto Color Emoji (see open items).
+- In-house shaping tests: 5,043 of 5,187 run cases pass (options the
+  harness cannot pass, such as --unsafe-to-concat, --variations and
+  --font-size, are skipped). The 144 misses: AAT kerx 56, cross-stream
+  kern 36, morx 22, trak 2; Arabic PUA fallback 17; fonts sfnt refuses
+  (dfont, no hhea, no glyf, CFF2-only) 6; macOS fonts not present 3;
+  kern format 1, glyph ID over 16 bits, HarfBust 1 each.
+- Fuzzing: new targets per table (sfnt: FuzzCmap, FuzzGlyf, FuzzLoca,
+  FuzzCFF, FuzzHmtx, FuzzHhea, FuzzHead, FuzzKern, FuzzGPOSKern, FuzzName,
+  FuzzOS2, FuzzPost, FuzzComposite; shape: FuzzGSUB, FuzzGPOS, FuzzGDEF,
+  FuzzKernTable, FuzzCmap14, FuzzVertical), one minute each, plus the
+  existing FuzzParse (5 min), FuzzShape and FuzzFont. FuzzGSUB found the
+  Script panic below; the rest found nothing.
+- Hostile GSUB stays bounded: a self-recursive context lookup over 60,000
+  lookups and 10,000 glyphs shapes in 1 s; 2,000 MultipleSubst lookups
+  stop at the buffer limit (512,000 glyphs) in 0.3 s. Limits equal
+  hb-limits.hh (nesting and context 64, length and ops factors) except the
+  ops ceiling, 0x1FFFFFFF here against 0x3FFFFFFF.
+
+Fixed (severity, commit):
+- High, 495a6f9: font/shape panicked on a GSUB or GPOS whose Script
+  offset points at the table's last byte (layout.go selectLanguage).
+- High, 431ee69: under GOARCH=386 font/shape panicked on a long loca entry
+  of 0x80000000 and on an Apple kern subtable whose length wraps the end
+  offset; cmap 12 and Apple kern counts of 2^31 or more read nothing on
+  386 where 64-bit builds read the table.
+- High, bc5ff21: sysfont.Scan opened a FIFO named *.ttf and hung forever,
+  and did not follow directory links (a linked font directory, NixOS,
+  linked ~/.fonts gave nothing). Now follows links, reads each real
+  directory once to depth 64, opens regular files only.
+- Medium, 311392a: Inter's FontMatrix (1/2048 written short) scaled every
+  CFF coordinate by 0.9999974; treated as identity like FreeType.
+- Medium, fe4969b: composite glyphs: USE_MY_METRICS, point-matched
+  components (drawn at the origin before), unsigned point numbers,
+  component cycles and truncation, nesting 64, as HarfBuzz.
+- Medium, 8c29b64 and 422b661: CFF seac accented glyphs drew empty and
+  dotsection failed the glyph; subsets now keep seac components.
+- Medium, 5499849: ReadInfo accepted fonts Parse refuses (CFF2-only,
+  missing hhea or maxp), so sysfont listed faces that could not open.
+- Low, 90250ac: CFF arithmetic could put Inf or NaN points in an outline.
+- Low, c0ea8d7: names in (3,0) symbol-encoded records read as empty, so
+  Scan skipped Wingdings-style fonts.
+- Low, 306a639 and 18b2776: cmap or cmap 14 entries past NumGlyphs are
+  now missing glyphs (no font fallback before).
+- Low, 21edc35: GPOS kern pair tables that overrun their subtable (and a
+  class-matrix offset that wrapped on 386) now drop GPOS kerning, as
+  HarfBuzz drops the table, and Kern falls back to 'kern'. No installed
+  face changes.
+
+Open:
+- HarfBuzz 15 no longer neuters: any sanitizer failure drops the whole
+  table (HarfBust.ttf). font/shape and sfnt read leniently instead, so
+  malformed fonts can shape differently from HarfBuzz. Only the GPOS
+  kern subtables in sfnt are checked as HarfBuzz checks them.
+- font/shape glyph extents ignore CBDT, sbix and COLR (HarfBuzz uses them
+  first), so fallback mark positions differ on Noto Color Emoji.
+- sfnt cmap 12 clamps a too-large group count where HarfBuzz and FreeType
+  reject the subtable. Kern sums every script's 'kern' lookups, counts the
+  second glyph's XPlacement, and ignores the MS kern override bit. CFF
+  arithmetic operators are run (HarfBuzz rejects them). A composite's
+  point-matching index ignores phantom points. charsetLookup is linear.
+- sysfont: no cache (radui's Catalog scans once). Fonts only in the Windows registry
+  (per-user installs outside %LOCALAPPDATA%\Microsoft\Windows\Fonts) are
+  not found, nor macOS fonts downloaded on demand (under
+  /System/Library/AssetsV2). Not run on macOS or Windows here (vet only);
+  TestScanLinks builds for linux and darwin.
+
+Independent review of the branch (2026-12-08 5:45 PM CST), fixed:
+- Medium, c718dbe: the u16/u24/u32 accessors of sfnt, shape and color
+  checked off+n > len, which wraps for off near the int maximum; on 386 a
+  cmap 14 count of 390451570 made u24 panic (on main too). Now
+  off > len-n; shape also bounds the cmap 14 counts by the table length.
+- Low, bb36280: Go 1.23+ reports Windows junctions, OneDrive placeholders
+  and other reparse points as ModeIrregular, which Scan skipped. It now
+  follows them and refuses only FIFOs, devices and sockets.
+- Low, 2de4c6e and 298c564: fonts and directories open with O_NONBLOCK on
+  Unix (a FIFO swapped in after the mode check no longer blocks), and
+  Scan reads at most 100,000 directory entries per root (a font directory
+  linked to / ends).
+- 91c8eea: font/color's hostile tests failed on wall clock under -race
+  (TestLayerBomb 2.5 s against 2 s); the bound is the call count, the
+  clock is now a 60 s hang guard.
+Not changed: the review asked that a glyph without an hmtx left side
+bearing not be shifted to xMin 0. HarfBuzz (hmtx accelerator gives 0,
+Glyph::get_points shifts by lsb - xMin) and FreeType (system libfreetype,
+FT_LOAD_NO_SCALE) both place it at xMin 0, as sfnt does; c448ab4 adds a
+test with those reference values.
 
 ## Reviewer notes: v0.3.4 security merge (2026-12-08 4:49 PM CST)
 
@@ -1761,6 +1925,22 @@ Open items:
 - Not opened in AutoCAD; only ezdxf and the Go reader.
 - Behaviour an app may notice: invalid entities are now omitted rather than written; `UnionRings` returns ok false for eps <= 0; names are rewritten; ARC 360 becomes CIRCLE.
 
+## Reviewer notes: net/httpcache Cache-Status append (2026-12-08, 9:35 PM CST, branch be/fix-httpcache-status)
+
+- httpcache now appends its `radlib` member to the end of `Cache-Status` (RFC 9211) instead of replacing the origin's or upstream caches' members. Stored entries keep the upstream field; the cache's own member is never stored, so each served response has exactly one, last.
+- A 304's `Cache-Status` replaces the stored one (RFC 9111 §3.2). Upstream values with an unclosed quote are dropped (they would swallow our member).
+- Add-only API: `CutCacheStatus(h, name)` (removes the last member by name; for web/fetch §14) and `CacheStatusMember(h, name)` (read-only).
+- Independent review: approve with changes; all 7 findings fixed (strict name match, single join, stronger fuzz oracle plus two-line fuzzer, exact-value table test for SWR/SIE/bypass/revalidation, accessor, doc moves, "replace" wording).
+- Apps notice: `Cache-Status` now shows upstream members first; exact-match checks on `"radlib; hit"` break.
+- Open: web/fetch should call `CutCacheStatus`.
+
+## Reviewer notes: net/http3 :path and TLS state (2026-12-08, 9:35 PM CST, branch be/fix-http3-path)
+
+- `:path` is built like Go's HTTP/2 transport: scheme and authority stripped from Opaque and absolute forms, real `//a/b` paths kept. Invalid paths (empty, not starting with `/`, `*` outside OPTIONS, CTL, SP, DEL) are rejected before sending. A raw space in `RawQuery` is now an error (HTTP/2 sends it).
+- `Transport` sets `http.Response.TLS`; new `ClientConn.ConnectionState()`. Extended CONNECT (`:protocol`) returns a clear "not supported" error.
+- Independent review: approve; end to end against aioquic (internal/interop h3srv.py) passed: `//a/b`, Opaque strip, query bytes, `resp.TLS` with h3 and TLS 1.3. Five follow-ups (docs, stronger and differential fuzzers, extended CONNECT error, `x:443` parity test) done.
+- Open: web/fetch DESIGN and fetch.go text saying http3 leaves `resp.TLS` nil is out of date; `RemoteAddr` and reuse are still not exposed for `ConnInfo`.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)
@@ -1778,6 +1958,48 @@ Open items:
   stream (documented; callers limit input size). Cyclic Node trees passed
   to Node.Decode are rejected (countNodes depth limit).
   TestAliasBomb asserts the work bound (decoder.spent); rejection ~0.4 s.
+
+## Reviewer notes: script/js/ast audit (2026-12-08, 5:50 PM CST)
+
+Branch au/js-ast. script/js/ast is types only (no lexer, parser or
+walker), so test262 cannot run yet. Instead every parent/child edge of the
+19,862 test262 language positive tests (parsed with acorn into ESTree) was
+mapped to an ast field. Full write-up and the engine recommendations:
+script/js/ast/DESIGN-REVIEW.md (the input to the API sketch).
+
+Fixed (all add-only API; nothing uses the package yet, so no app sees a
+change):
+- Func.Rest: rest parameters could not be represented (Spread is not a
+  Pattern). TestRestParameter.
+- ParenExpr implements Pattern: (fn) = function () {} must leave the name
+  "" (test262 fn-name-lhs-cover.js), and parsers had to drop the
+  parentheses. TestParenthesisedTarget.
+- ImportSpec.Namespace and ExportDecl.HasStarName: export names "*" and ""
+  are legal (checked in node and bun) and collided with the "*" and ""
+  sentinels. ExportSpec.Local is documented as always a name.
+  TestModuleNameAmbiguity.
+- WithStmt.Scope: ScopeWith had no owning node. TestScopeOwners.
+- Docs: canonical WTF-8 and the concatenation hazard, Program.Source is
+  WTF-8, Pos limits a source to MaxInt32 bytes. FuzzWTF8 (45 s, clean).
+
+Open (for the parser stage, details in DESIGN-REVIEW.md): BigIntLit's
+base-10 digits force math/big SetString, which is quadratic in Go 1.24
+(4M hex digits take 47 s); ast.Walk; line table and binding positions;
+Binding.Index written into a shared tree; import attributes as a map;
+private-name resolution; nil-safe Scope.Lookup; Directive quoting.
+ID_Start/ID_Continue must come from text/regex's Unicode 18 tables (0 of
+53,941 test262 identifier code points missing), not Go's unicode package
+(9,768 missing).
+
+Revision after the strict review (2026-12-08, 9:30 PM CST; doc only plus
+the Scope.Lookup nil fix, TestLookupNilScope): DESIGN-REVIEW.md now
+specifies an explicit frame stack (natives return errors, no panics),
+iterative left-spine walks, inverted-table WeakMap, cleanup-credited
+memory accounting that terminates the agent, the BigInt size cap, the
+WebIDL embedding needs, realm-independent bytecode (Binding.Index to be
+deleted), test262 runner details, and records the lead PM decisions of
+cc3f9ec (ES2026 with using; no Temporal or intl402 yet, with an Intl
+hook; a JS wrapper slot on web/dom nodes). ES2025 wording is now ES2026.
 
 ## Package policy (lead PM decisions, updated 2026-12-08 5:50 PM CST)
 
@@ -1825,6 +2047,19 @@ The browser is niton. Lead PM relayed Josh's direction on 2026-12-08: "We plan o
 
 5. **JS first-release scope:** ES2026, including explicit resource management (`using`). Stage 3 features (decorators, import defer, source phase imports) are out. Temporal and Intl (intl402) are out of the first release too, following "start simpler". Keep a clean hook so intl402 can later sit on radlib's unicode/intl packages.
 6. **DOM wrapper slot:** yes. The DOM node types in radlib `web/dom` carry a JS wrapper slot (one wrapper per node, expandos kept, no realm-side map), as the js-ast strict review recommends.
+
+7. **Vulkan loading on Linux (lead PM, 2026-12-08 9:21 PM CST; on Josh's morning list as an override option):** accept the purego-style "fake cgo" shim, on four conditions:
+   1. It lives only inside sys/ffi, behind the same interface the darwin side uses. Nothing above sys/ffi knows how symbols are loaded.
+   2. A `cgo` build variant: with CGO_ENABLED=1, real cgo replaces the shim. This is the escape hatch if a Go release breaks the runtime internals.
+   3. Pin and test against the Go versions in go.mod, with a test that fails loudly on an unsupported Go version instead of crashing at run time.
+   4. Dynamic glibc linkage is acceptable for GPU binaries, since libvulkan is dynamic anyway. Non-GPU radlib packages stay static and CGO-free, and this is documented.
+
+8. **GPU working defaults (lead PM, 2026-12-08 9:26 PM CST; override options on Josh's morning list):**
+   - The opt-in cgo variant of the shim is an accepted exception.
+   - GPU binaries have no -race and are glibc only in v1; both are documented in the sys/ffi and renderer docs.
+   - Minimums are Vulkan 1.3 (Mesa 22+) and macOS 13.
+   - Testing is lavapipe in CI, plus Josh's scripted checks on real hardware at each milestone. Josh to say which hardware he has.
+   - v1 text uses a grayscale coverage atlas with no hinting.
 
 ### Where things live (lead PM decision, 2026-12-08 6:10 PM CST)
 
@@ -2130,3 +2365,21 @@ Rule LB12a changed too: a break before GL is now suppressed after BA (it was onl
 - font/shape: only newly assigned characters change; 31 new Mn marks and 12,334 Lo characters now shape as assigned instead of Cn.
 - bidi: a new Bidi_Mirroring_Glyph pair, U+221D to U+1DB10 (and U+1DB10 back). It affects `bidi.Mirror` and shaping. The other new mirror pairs (U+2E62/U+2E63, U+1DB03/U+1DB04 and more) are for new characters.
 - Regenerating with the pinned 17.0.0 files reproduced the committed tables exactly for all eight packages: the five unicode packages, and text/regex, net/idna and font/shape.
+
+## JS engine performance goal (Josh, 2026-12-08 10:50 PM CST)
+
+Goal: with the JIT off, script/js runs within 3x of Node.js on four standard benchmarks (candidates: Richards, DeltaBlue, Splay, a RegExp or string-heavy suite such as one from Octane or SunSpider; pick the four when the engine can run them). It is secondary to spec conformance: test262 pass rate comes first, and no speed trick may trade away correctness. Open: Josh can change the 3x figure or the benchmark set. Measure Node with `--jitless` for a fair baseline. Record results in script/js/DESIGN.md.
+
+## app/build: pure-Go build orchestrator (built 2026-12-08 11:15 PM CST, branch be/app-build, awaiting review)
+
+Josh (2026-12-08 10:55 PM CST): "just orchestrate the build, sort of replace a makefile with it". Built as `app/build` (experimental), about 2,400 lines including doc comments, plus 900 of tests:
+- A project's `build.go` (`//go:build ignore`) calls `build.New(nil)`, describes steps, then `b.Main()`; run with `go run build.go [flags] [step...]`. Flags: `-Dname=value` (typed options `b.String/Bool/Int`, returned at once), `-j N`, `-n` dry run, `-f` ignore cache, `-v` print commands, `-l` list.
+- Step graph with `DependOn`, parallel execution with cancellation on failure, cycle detection, line-prefixed output while steps overlap. `Task` interface: `*Step`, `*Exe`, or any user type embedding `*Step`.
+- Cache: steps that declare `Inputs` (globs with `**`) or `Key` are skipped while the hash of their key strings, input files and dependency outputs matches and their `Outputs` exist (`.build-cache/keys`). go steps rely on the go tool's own cache.
+- Steps: `Exe` (target matrix, `CGO_ENABLED=0`, `-trimpath` by default, outputs `dist/bin/OS-ARCH/name`), `Test`, `Vet` (per target), `Generate`, `Fmt` (go/format, check or write), `Cmd`, `Group`; `AppImage` (runtime from RuntimeDir or downloaded once), `Flatpak`, `MacApp` (universal when several darwin targets) via app/pack; `Archive` (tar.gz, zip for Windows, SOURCE_DATE_EPOCH); `Checksums` (SHA256SUMS), `Sign` (minisign `.minisig`), `Publish` (Forgejo/Gitea release create + asset replace).
+- Verified: unit tests for graph/cache/options; real go builds, archives and packaging on a scratch module; signatures verify with crypto/minisign. Publish only against a fake server written from the Gitea/Forgejo API docs (hence experimental).
+- Dogfood: radui-go branch be/build-go adds a root build.go replacing apps/notes/pack (`check`, `package`, `publish`); `package` builds all of Notes' formats in 32 s cold, 1 s when cached. Found and fixed one API trap (`b.Exe(...).Describe(...)` returned *Step). Josh (2026-12-08 11:12 PM CST) wants the main dogfood to be the new git.radon.win/radon/notepad repo; its build.go follows once its app code exists. Merge radlib be/app-build before radui be/build-go (it pins the branch commit).
+- Not built (later, if wanted): `-watch` mode on sys/fswatch, a CI workflow generator (Forgejo/GitHub Actions running `go run build.go check`), GitHub release upload, a zip step for .app bundles (for app/update), per-target `-Dtarget` filtering.
+
+- v2 (2026-12-08 11:58 PM CST, Josh approved the coordinator's list after dogfooding; branch be/app-build-v2; MERGED to main bf24f81 on 2026-12-09 12:05 AM CST after review, branch deleted; reviewer added a release guard (dc7a46c: `release` fails for a git-describe version of an untagged or modified tree unless -Dversion is given or Release.Tag does not contain the version) and `AppSpec.AppImage`; radui-go 83ccec6 and notepad 209c5d1 merged and pin dc7a46c; not tagged, belongs in v0.5.0 because it breaks the v0.4.0 app/build API; open: neither build.go sets RuntimeSHA256, `release` never run against the real server): `Builder.App(&AppSpec{...})` sets up check, build (dist/EXE), binaries, icons (drawn from `Icon func(int) image.Image`), macapp, appimage, flatpak, archives, checksums, package, and with `Release` sign + release; a build.go is ~10 lines plus metadata. `Exe` returns `*Step` (`Step.Binary`, `Step.Targets`); `Exe` type and `Task` interface removed. `Builder.Version` (-Dversion, else git describe, built-in option) and `Builder.SourceDate` (SOURCE_DATE_EPOCH, else last commit) fill package versions, release dates, archive and AppImage file times. Quiet output by default: logs kept and shown only on failure, a line per finished step with time, live lines for running steps on a terminal (not Windows), summary with the slowest steps; `-v` streams; `Run.Printf` for step results. Ported: notepad branch be/build-v2, radui-go branch be/build-v2 (moves apps/notes/internal/brand to apps/notes/brand). Merge radlib first, then re-pin those two to main.
+- Not built: watch mode, plugins, a standalone command (Josh/coordinator: `go run build.go` is the point); zipping the .app for release upload.

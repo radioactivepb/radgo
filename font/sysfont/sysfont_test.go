@@ -1,6 +1,8 @@
 package sysfont
 
 import (
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -76,5 +78,62 @@ func TestSystem(t *testing.T) {
 func BenchmarkScan(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		Scan()
+	}
+}
+
+// Scan reads every file kind but those that can block or never end.
+// Windows reports junctions, OneDrive placeholders and other reparse
+// points as ModeIrregular (Go 1.23 and later); they used to be skipped.
+func TestReadableModes(t *testing.T) {
+	for _, tc := range []struct {
+		mode fs.FileMode
+		want bool
+	}{
+		{0, true},
+		{fs.ModeIrregular, true},
+		{fs.ModeNamedPipe, false},
+		{fs.ModeDevice, false},
+		{fs.ModeDevice | fs.ModeCharDevice, false},
+		{fs.ModeSocket, false},
+	} {
+		if got := readable(tc.mode); got != tc.want {
+			t.Errorf("readable(%v) = %v, want %v", tc.mode, got, tc.want)
+		}
+	}
+}
+
+// Scan reads a bounded number of directory entries per directory given,
+// so a font directory linked to / (or a huge one) ends; each directory
+// given has its own budget.
+func TestScanEntryLimit(t *testing.T) {
+	font, err := os.ReadFile("../sfnt/testdata/dejavu-subset.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	big, small := t.TempDir(), t.TempDir()
+	for i := range 10 {
+		if err := os.WriteFile(filepath.Join(big, fmt.Sprintf("f%02d.ttf", i)), font, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 2 {
+		if err := os.WriteFile(filepath.Join(small, fmt.Sprintf("s%d.ttf", i)), font, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func(n int) { maxEntries = n }(maxEntries)
+	maxEntries = 4
+	fonts := Scan(big, small)
+	var inBig, inSmall int
+	for _, f := range fonts {
+		switch filepath.Dir(f.Path) {
+		case big:
+			inBig++
+		case small:
+			inSmall++
+		}
+	}
+	if inBig != 4 || inSmall != 2 {
+		t.Errorf("found %d in the big directory and %d in the small one, want 4 and 2", inBig, inSmall)
 	}
 }

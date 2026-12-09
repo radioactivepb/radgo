@@ -1,0 +1,297 @@
+package build
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/app/pack"
+)
+
+// DefaultAppTargets returns the platforms [Builder.App] builds for when
+// AppSpec.Targets is empty: Linux and macOS on amd64 and arm64, and
+// Windows on amd64.
+func DefaultAppTargets() []Target {
+	return MustTargets("linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64")
+}
+
+// iconSizes are the sizes an AppSpec.Icon is drawn at; macIconSizes and
+// linuxIconSizes are the subsets .icns files and icon themes use.
+var (
+	iconSizes      = []int{16, 32, 48, 64, 128, 256, 512, 1024}
+	macIconSizes   = []int{16, 32, 64, 128, 256, 512, 1024}
+	linuxIconSizes = []int{16, 32, 48, 64, 128, 256, 512}
+)
+
+// AppSpec describes a desktop program for [Builder.App]. Only App.ID
+// and App.Name are required.
+type AppSpec struct {
+	// App describes the program for every package (see pack.App): ID
+	// and Name are required, the rest is optional. An empty Version
+	// means [Builder.Version] and a zero ReleaseDate means
+	// [Builder.SourceDate]. Executable is filled in. Icons (PNG files)
+	// are used when Icon is nil.
+	App pack.App
+	// Main is the main package to build. Empty means ".".
+	Main string
+	// Exe is the program's file name inside packages and archives.
+	// Empty means App.Name in lower case without spaces.
+	Exe string
+	// Icon draws the program's icon at a size in pixels. It is called
+	// for each size from 16 to 1024 on every run, from the icons step's
+	// goroutine. Nil means App.Icons, or no icon.
+	Icon func(size int) image.Image
+	// Targets are the platforms to build and package for. Empty means
+	// DefaultAppTargets.
+	Targets []Target
+	// Build sets go build options (LDFlags, Tags, Strip and so on) for
+	// every binary; its Targets field is ignored.
+	Build ExeOptions
+	// Flatpak sets the Flatpak runtime and permissions; its Icons,
+	// Target and Dir fields are ignored.
+	Flatpak FlatpakOptions
+	// AppImage sets AppImage options, above all RuntimeSHA256 to pin
+	// the downloaded runtime. Its Icons field is ignored, and
+	// -Dappimage-runtimes=DIR replaces its RuntimeDir.
+	AppImage AppImageOptions
+	// Files are added to the archives next to the program, relative to
+	// the project root (README, LICENSE).
+	Files []string
+	// Release, when not nil, adds the sign and release steps that
+	// publish the AppImages, archives and checksums to a Forgejo or
+	// Gitea release. An empty Tag means "v" + version and an empty
+	// Title means "Name version". When the tag is empty or contains
+	// [Builder.Version], the release step fails unless the version is
+	// a tagged, unmodified commit or was given with -Dversion, so that
+	// a stray run cannot create a tag such as v1.2.0-3-g1a2b3c4-dirty
+	// on the server.
+	Release *ForgejoRelease
+}
+
+// AppSteps are the steps [Builder.App] adds, for customizing them
+// (DependOn, Describe) or building more on top. Steps for platforms
+// that are not targets are nil.
+type AppSteps struct {
+	Fmt, Vet, Test *Step // gofmt check; go vet per target; go test
+	Check          *Step // "check": Fmt, Vet and Test
+	Build          *Step // "build": the program for this machine, as OutDir/EXE
+	Binaries       *Step // "binaries": the program for every target
+	Icons          *Step // "icons": the drawn icons; nil without AppSpec.Icon
+	MacApp         *Step // "macapp": OutDir/Name.app (universal when built for both darwin architectures)
+	AppImage       *Step // "appimage": one AppImage per Linux architecture
+	Flatpak        *Step // "flatpak": manifest for linux/amd64 (else linux/arm64)
+	Archives       *Step // "archives": tar.gz per target, zip for Windows
+	Checksums      *Step // "checksums": SHA256SUMS of the AppImages and archives
+	Package        *Step // "package": every package, archive and the checksums
+	Sign           *Step // "sign": minisign signatures, only with Release and -Dsign-key
+	Release        *Step // "release": the upload, only with Release; depends on Check
+}
+
+// App adds the usual steps for a desktop program in one call: checks,
+// builds for every target, packages for each platform (a .app for
+// macOS, AppImages and a Flatpak manifest for Linux, archives for all,
+// SHA256SUMS) and, with spec.Release, signing and publishing. A whole
+// build.go can be:
+//
+//	b := build.New(nil)
+//	b.App(&build.AppSpec{
+//		App:  pack.App{ID: "org.example.Pad", Name: "Pad", Summary: "Plain-text editor"},
+//		Icon: brand.Icon,
+//	})
+//	b.Main()
+//
+// Then go run build.go runs check and build (the defaults), and
+// go run build.go package builds every package into OutDir. The steps
+// are named as in [AppSteps]; Builder.Default is set to Check and
+// Build, and can be called again to change it. App declares the options
+// -Dappimage-runtimes (see AppImageOptions.RuntimeDir) and, with
+// Release, -Dsign-key (a minisign secret key file; empty means no
+// signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS-ARCH/EXE,
+// OutDir/Name.app, OutDir/Name-VERSION-ARCH.AppImage,
+// OutDir/flatpak/ID.json, OutDir/EXE-VERSION-OS-ARCH.tar.gz (.zip for
+// Windows) and OutDir/SHA256SUMS. App panics if App.ID or App.Name is
+// empty, and if a step name is already used.
+func (b *Builder) App(spec *AppSpec) *AppSteps {
+	if spec == nil || spec.App.ID == "" || spec.App.Name == "" {
+		panic("build: App needs App.ID and App.Name")
+	}
+	sp := *spec
+	if sp.Main == "" {
+		sp.Main = "."
+	}
+	if sp.Exe == "" {
+		sp.Exe = strings.ToLower(strings.ReplaceAll(sp.App.Name, " ", ""))
+	}
+	if len(sp.Targets) == 0 {
+		sp.Targets = DefaultAppTargets()
+	}
+	app := b.appCopy(&sp.App, nil)
+	version := app.Version
+	runtimes := b.String("appimage-runtimes", "", "folder with the AppImage runtimes (runtime-x86_64, runtime-aarch64); empty downloads them once")
+
+	st := &AppSteps{}
+	st.Fmt = b.Fmt("fmt", nil).Describe("check gofmt formatting")
+	st.Vet = b.Vet("vet", &VetOptions{Targets: sp.Targets}).Describe("go vet for every target")
+	st.Test = b.Test("test", nil).Describe("run the tests")
+	st.Check = b.Group("check", st.Fmt, st.Vet, st.Test).Describe("gofmt, vet and test")
+
+	hostOpt := sp.Build
+	hostOpt.Targets = nil
+	st.Build = b.exeStep("build", sp.Exe, sp.Main, &hostOpt, true).
+		Describe("build " + app.Name + " for this machine as " + filepath.Join(filepath.Base(b.outDir), Host().ExeName(sp.Exe)))
+	allOpt := sp.Build
+	allOpt.Targets = sp.Targets
+	st.Binaries = b.exeStep("binaries", sp.Exe, sp.Main, &allOpt, false).Describe("build " + app.Name + " for every target")
+
+	// Icons: drawn ones, or the files given.
+	macIcons, linuxIcons := app.Icons, app.Icons
+	if sp.Icon != nil {
+		dir := filepath.Join(b.cacheDir, "icons")
+		file := func(size int) string { return filepath.Join(dir, fmt.Sprintf("icon-%d.png", size)) }
+		files := func(sizes []int) []string {
+			var out []string
+			for _, s := range sizes {
+				out = append(out, file(s))
+			}
+			return out
+		}
+		macIcons, linuxIcons = files(macIconSizes), files(linuxIconSizes)
+		draw := sp.Icon
+		st.Icons = b.Step("icons", func(ctx context.Context, r *Run) error {
+			for _, size := range iconSizes {
+				var buf bytes.Buffer
+				if err := png.Encode(&buf, draw(size)); err != nil {
+					return err
+				}
+				// Rewritten only when different, so packaging stays
+				// cached while the icon does not change.
+				if old, err := os.ReadFile(file(size)); err == nil && bytes.Equal(old, buf.Bytes()) {
+					continue
+				}
+				if err := writeAtomic(file(size), buf.Bytes(), 0o644); err != nil {
+					return err
+				}
+			}
+			return nil
+		}).Outputs(files(iconSizes)...).Describe("draw the icon at every size")
+	}
+	withIcons := func(s *Step) *Step {
+		if st.Icons != nil {
+			s.DependOn(st.Icons)
+		}
+		return s
+	}
+
+	var pkgs []*Step
+	var hasDarwin bool
+	var linuxTargets []Target
+	for _, t := range sp.Targets {
+		switch {
+		case t.OS == "darwin":
+			hasDarwin = true
+		case t.OS == "linux" && appImageArch[t.Arch] != "":
+			linuxTargets = append(linuxTargets, t)
+		}
+	}
+	if hasDarwin {
+		st.MacApp = withIcons(b.MacApp("macapp", st.Binaries, &app, &MacAppOptions{Icons: macIcons})).
+			Describe(app.Name + ".app for macOS")
+		pkgs = append(pkgs, st.MacApp)
+	}
+	var release []*Step
+	if len(linuxTargets) > 0 {
+		ao := sp.AppImage
+		ao.Icons = linuxIcons
+		if runtimes != "" {
+			ao.RuntimeDir = runtimes
+		}
+		st.AppImage = withIcons(b.AppImage("appimage", st.Binaries, &app, &ao)).
+			Describe("AppImages for Linux")
+		fo := sp.Flatpak
+		fo.Icons, fo.Target, fo.Dir = linuxIcons, linuxTargets[0], ""
+		for _, t := range linuxTargets {
+			if t.Arch == "amd64" {
+				fo.Target = t
+			}
+		}
+		st.Flatpak = withIcons(b.Flatpak("flatpak", st.Binaries, &app, &fo)).
+			Describe("flatpak-builder manifest for " + fo.Target.String())
+		pkgs = append(pkgs, st.AppImage, st.Flatpak)
+		release = append(release, st.AppImage)
+	}
+	st.Archives = b.Archive("archives", st.Binaries, &ArchiveOptions{Version: version, Files: sp.Files}).
+		Describe("the bare program per target: tar.gz, zip for Windows")
+	release = append(release, st.Archives)
+	st.Checksums = b.Checksums("checksums", release...).Describe("SHA256SUMS of the AppImages and archives")
+	release = append(release, st.Checksums)
+	pkgs = append(pkgs, st.Archives, st.Checksums)
+	st.Package = b.Group("package", pkgs...).Describe("every package for every target")
+
+	if sp.Release != nil {
+		rel := *sp.Release
+		var guard *Step
+		if rel.Tag == "" {
+			rel.Tag = "v" + version
+		}
+		// A version that git describe made up for an untagged or
+		// modified tree would have the server create a tag such as
+		// v1.2.0-3-g1a2b3c4-dirty on its default branch, so refuse a
+		// tag that carries one.
+		if _, given := b.defines["version"]; !given && !taggedVersion(version) && strings.Contains(rel.Tag, version) {
+			guard = b.Step("release-version", func(context.Context, *Run) error {
+				return fmt.Errorf("version %q is not a tagged, unmodified commit: tag the commit, pass -Dversion=..., or set a Release.Tag without the version", version)
+			}).Describe("refuse to release an untagged or modified tree")
+		}
+		if rel.Title == "" {
+			rel.Title = app.Name + " " + version
+		}
+		if key := b.String("sign-key", "", "minisign secret key file to sign the release files; empty means unsigned"); key != "" {
+			st.Sign = b.Sign("sign", &SignOptions{KeyFile: key}, release...).Describe("minisign the release files")
+			release = append(release, st.Sign)
+		}
+		st.Release = b.Publish("release", &rel, release...).DependOn(st.Check)
+		if guard != nil {
+			st.Release.DependOn(guard)
+		}
+		st.Release.
+			Describe("check, then upload the AppImages and archives to " + rel.Repo + " " + rel.Tag)
+	}
+	b.defaults = nil
+	b.Default(st.Check, st.Build)
+	return st
+}
+
+// taggedVersion reports whether v, as Builder.Version derives it from
+// git, names a tagged commit with no local changes: not "dev", not the
+// "0.0.0-HASH" of an untagged repository, no "-dirty" and no
+// "-N-gHASH" distance suffix.
+func taggedVersion(v string) bool {
+	if v == "" || v == "dev" || strings.HasPrefix(v, "0.0.0-") || strings.HasSuffix(v, "-dirty") {
+		return false
+	}
+	i := strings.LastIndex(v, "-g")
+	if i < 0 {
+		return true
+	}
+	hash := v[i+2:]
+	j := strings.LastIndexByte(v[:i], '-')
+	if j < 0 || len(hash) < 4 {
+		return true
+	}
+	for _, c := range v[j+1 : i] {
+		if c < '0' || c > '9' {
+			return true
+		}
+	}
+	for _, c := range hash {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return true
+		}
+	}
+	return j+1 == i
+}

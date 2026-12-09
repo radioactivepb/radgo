@@ -77,34 +77,28 @@ func dirsFor(goos string, getenv func(string) string) []string {
 }
 
 // Scan walks dirs (Dirs() when none are given) and returns every font it
-// can read, sorted by family and then by weight. Unreadable files and
-// directories are skipped.
+// can read, sorted by family and then by weight. Like fontconfig, it
+// follows symbolic links to files and directories (a directory reached
+// twice, as through a link loop, is read once, and a file reached through
+// several links is listed once). It reads files with a font extension
+// except FIFOs, devices and sockets, which are skipped, not opened (on
+// Unix files are opened non-blocking and checked again, so a FIFO swapped
+// in during the scan cannot block it); on Windows it follows junctions
+// and reads reparse-point files such as OneDrive placeholders.
+// Unreadable files and directories are skipped. Scan descends at most 64
+// directories and reads at most 100,000 directory entries below each
+// directory given, so a font directory linked to / ends; past that limit,
+// which fonts are found depends on the order the system lists entries in.
 func Scan(dirs ...string) []Font {
 	if len(dirs) == 0 {
 		dirs = Dirs()
 	}
-	var out []Font
-	seen := map[string]bool{}
+	s := scanner{files: map[string]bool{}, dirs: map[string]bool{}}
 	for _, root := range dirs {
-		filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				if d != nil && d.IsDir() {
-					return fs.SkipDir
-				}
-				return nil
-			}
-			if d.IsDir() || !isFontFile(path) {
-				return nil
-			}
-			real, err := filepath.EvalSymlinks(path)
-			if err != nil || seen[real] {
-				return nil
-			}
-			seen[real] = true
-			out = append(out, readFile(path)...)
-			return nil
-		})
+		s.left = maxEntries
+		s.walk(root, 0)
 	}
+	out := s.out
 	slices.SortStableFunc(out, func(a, b Font) int {
 		return cmp.Or(
 			strings.Compare(strings.ToLower(a.Family), strings.ToLower(b.Family)),
@@ -115,6 +109,81 @@ func Scan(dirs ...string) []Font {
 		)
 	})
 	return out
+}
+
+// maxDepth bounds how deep Scan descends below each directory it is given.
+const maxDepth = 64
+
+// maxEntries bounds the directory entries Scan reads below each directory
+// it is given, so that a font directory linked to / does not walk the
+// whole filesystem. A variable for tests.
+var maxEntries = 100_000
+
+type scanner struct {
+	files, dirs map[string]bool // real paths already read
+	left        int             // entries the current root may still read
+	out         []Font
+}
+
+// readDir reads at most s.left entries of dir, sorted by name, and
+// charges them to the root's budget.
+func (s *scanner) readDir(dir string) []fs.DirEntry {
+	d, err := openFont(dir) // non-blocking, should dir be a FIFO
+	if err != nil {
+		return nil
+	}
+	defer d.Close()
+	var entries []fs.DirEntry
+	for s.left > 0 {
+		batch, err := d.ReadDir(min(s.left, 1024))
+		entries = append(entries, batch...)
+		s.left -= len(batch)
+		if err != nil {
+			break // io.EOF, or not a directory
+		}
+	}
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return entries
+}
+
+func (s *scanner) walk(dir string, depth int) {
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || s.dirs[real] || depth > maxDepth {
+		return
+	}
+	s.dirs[real] = true
+	for _, e := range s.readDir(dir) {
+		path := filepath.Join(dir, e.Name())
+		mode := e.Type()
+		if mode&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+			// Links, and on Windows junctions and other reparse points
+			// (reported as irregular since Go 1.23), are followed.
+			fi, err := os.Stat(path)
+			if err != nil {
+				continue // dangling link
+			}
+			mode = fi.Mode().Type()
+		}
+		switch {
+		case mode.IsDir():
+			s.walk(path, depth+1)
+		case readable(mode) && isFontFile(path):
+			real, err := filepath.EvalSymlinks(path)
+			if err != nil || s.files[real] {
+				continue
+			}
+			s.files[real] = true
+			s.out = append(s.out, readFile(path)...)
+		}
+	}
+}
+
+// readable reports whether a file of this mode may be read as a font:
+// anything but a FIFO, device or socket, which can block or never end.
+// Irregular files are read: on Windows, OneDrive placeholders and other
+// reparse points that hold ordinary data report ModeIrregular.
+func readable(m fs.FileMode) bool {
+	return m&(fs.ModeNamedPipe|fs.ModeDevice|fs.ModeCharDevice|fs.ModeSocket) == 0
 }
 
 func cmpBool(a, b bool) int {
@@ -137,11 +206,14 @@ func isFontFile(p string) bool {
 
 // readFile returns every font in the file at path.
 func readFile(path string) []Font {
-	f, err := os.Open(path)
+	f, err := openFont(path)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil || fi.IsDir() || !readable(fi.Mode()) {
+		return nil
+	}
 	var out []Font
 	info, n, err := sfnt.ReadInfo(f, 0)
 	if err == nil && info.Family != "" {

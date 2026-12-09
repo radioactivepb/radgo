@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -100,7 +99,7 @@ func TestFreshAndRevalidate(t *testing.T) {
 		t.Fatal(b)
 	}
 	resp, b := e.get("/a")
-	if b != "body-1" || e.hits.Load() != 1 || !strings.Contains(resp.Header.Get("Cache-Status"), "hit") {
+	if b != "body-1" || e.hits.Load() != 1 || resp.Header.Get("Cache-Status") != "radlib; hit" {
 		t.Fatalf("expected hit: %q hits=%d %q", b, e.hits.Load(), resp.Header.Get("Cache-Status"))
 	}
 	e.clk.advance(30 * time.Second)
@@ -110,7 +109,7 @@ func TestFreshAndRevalidate(t *testing.T) {
 	}
 	e.clk.advance(31 * time.Second)
 	resp, b = e.get("/a")
-	if b != "body-1" || e.hits.Load() != 2 || e.conds.Load() != 1 || resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Cache-Status"), "fwd-status=304") {
+	if b != "body-1" || e.hits.Load() != 2 || e.conds.Load() != 1 || resp.StatusCode != 200 || resp.Header.Get("Cache-Status") != "radlib; fwd=stale; fwd-status=304" {
 		t.Fatalf("revalidation: %q hits=%d conds=%d %q", b, e.hits.Load(), e.conds.Load(), resp.Header.Get("Cache-Status"))
 	}
 	// The 304 refreshed the entry.
@@ -214,7 +213,7 @@ func TestStaleWhileRevalidate(t *testing.T) {
 	e.get("/")
 	e.clk.advance(5 * time.Second)
 	resp, b := e.get("/")
-	if b != "body-1" || !strings.Contains(resp.Header.Get("Cache-Status"), "stale-while-revalidate") {
+	if b != "body-1" || resp.Header.Get("Cache-Status") != "radlib; hit; detail=stale-while-revalidate" {
 		t.Fatalf("%q %q", b, resp.Header.Get("Cache-Status"))
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -516,7 +515,7 @@ func TestNotModifiedSelection(t *testing.T) {
 			e.clk.advance(20 * time.Second)
 			resp, b := e.get("/a")
 			if c.updated {
-				if b != "body-1" || e.hits.Load() != 2 || !strings.Contains(resp.Header.Get("Cache-Status"), "fwd-status=304") {
+				if b != "body-1" || e.hits.Load() != 2 || resp.Header.Get("Cache-Status") != "radlib; fwd=stale; fwd-status=304" {
 					t.Fatalf("not updated: %q hits %d %q", b, e.hits.Load(), resp.Header.Get("Cache-Status"))
 				}
 				return

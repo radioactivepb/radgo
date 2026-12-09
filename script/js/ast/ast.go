@@ -14,7 +14,8 @@
 // reference, and the types may change when they are.
 package ast
 
-// Pos is a byte offset into the source text.
+// Pos is a byte offset into the source text (Program.Source), so a
+// source is at most math.MaxInt32 bytes.
 type Pos int32
 
 // Node is implemented by every syntax tree node.
@@ -37,7 +38,10 @@ type Stmt interface {
 
 // Pattern is a binding or assignment target: *Ident, *ArrayPattern,
 // *ObjectPattern, *AssignPattern (target with default) and, for
-// assignment targets only, *Member.
+// assignment targets only, *Member, *CallExpr (sloppy web compatibility)
+// and *ParenExpr around a simple target. The parentheses are kept because
+// (f) = function () {} does not name the function (IsIdentifierRef is
+// false for a parenthesised target) while f = function () {} does.
 type Pattern interface {
 	Node
 	patternNode()
@@ -59,6 +63,8 @@ type Program struct {
 	Strict bool // script begins with "use strict" (always true for modules)
 	Body   []Stmt
 	Scope  *Scope // filled in by the parser
+	// Source is the source text in WTF-8: eval and new Function take
+	// strings that may hold lone surrogates.
 	Source string
 }
 
@@ -151,7 +157,7 @@ const (
 	PropSet
 	PropMethod
 	PropSpread    // ...expr in object literal (Value holds the expression)
-	PropShorthand // {a} - Key is *Ident, Value is the same *Ident
+	PropShorthand // {a} - Key and Value are the same *Ident, so a walk visits it twice
 )
 
 // Property is a member of an object literal.
@@ -174,9 +180,13 @@ type ObjectLit struct {
 // Func is a function, method, arrow, getter/setter or class constructor.
 type Func struct {
 	Span
-	Name        *Ident // nil for anonymous
-	Params      []Pattern
-	Body        []Stmt // for expression-bodied arrows: one *Return
+	Name   *Ident // nil for anonymous
+	Params []Pattern
+	// Rest is the rest parameter (...x, ...[a, b]), or nil. It is not in
+	// Params. SimpleParam is false when Rest != nil. The length property
+	// is the number of Params before the first *AssignPattern.
+	Rest        Pattern
+	Body        []Stmt // for expression-bodied arrows: one *ReturnStmt
 	ExprBody    bool
 	Arrow       bool
 	Async       bool
@@ -383,7 +393,10 @@ type ImportCall struct {
 }
 
 // ParenExpr records parenthesised expressions (needed for early errors and
-// function name inference); the compiler treats it transparently.
+// function name inference); the compiler treats it transparently. As a
+// Pattern it is a parenthesised simple assignment target such as the (a)
+// in (a) = 1 or [(o.p)] = xs: X is then an *Ident, *Member, *CallExpr or
+// another *ParenExpr, never a binding or a destructuring pattern.
 type ParenExpr struct {
 	Span
 	X Expr
@@ -426,6 +439,8 @@ func (*AssignPattern) patternNode() {}
 // Call expressions are only valid targets in sloppy non-strict code for
 // web compatibility (f() = 1 throws a ReferenceError at runtime).
 func (*CallExpr) patternNode() {}
+
+func (*ParenExpr) patternNode() {}
 
 func (*Ident) exprNode()          {}
 func (*PrivateName) exprNode()    {}
@@ -520,6 +535,10 @@ type BlockStmt struct {
 type EmptyStmt struct{ Span }
 type DebuggerStmt struct{ Span }
 
+// IfStmt is an if statement. For the Annex B form if (x) function f() {}
+// (sloppy only, B.3.4), the parser wraps the function declaration in a
+// synthetic *BlockStmt with the declaration's span, so Cons and Alt are
+// never a bare *FuncDecl.
 type IfStmt struct {
 	Span
 	Test Expr
@@ -578,6 +597,9 @@ type WithStmt struct {
 	Span
 	Object Expr
 	Body   Stmt
+	// Scope is the ScopeWith object environment the body runs in; it is
+	// Dynamic, so references that pass through it are looked up by name.
+	Scope *Scope
 }
 
 type SwitchStmt struct {
@@ -617,8 +639,13 @@ type TryStmt struct {
 
 type ImportSpec struct {
 	Span
-	Imported string // "default", "*" for namespace, or the export name (WTF-8)
-	Local    *Ident
+	// Imported is the export name (WTF-8), "default" for a default import,
+	// or "*" for a namespace import. A module may export a name that is
+	// literally "*" (export { x as "*" }), so test Namespace, not Imported,
+	// to tell import * as ns from import { "*" as ns }.
+	Imported  string
+	Local     *Ident
+	Namespace bool // import * as Local
 }
 
 type ImportDecl struct {
@@ -631,7 +658,10 @@ type ImportDecl struct {
 
 type ExportSpec struct {
 	Span
-	Local    string // local name or, in re-exports, the imported name ("*" for namespace)
+	// Local is the local name or, in re-exports, the imported export name.
+	// It is always a name, even when that name is "*" (export { "*" as x }
+	// from "m"); a namespace re-export is ExportDecl.Star instead.
+	Local    string
 	Exported string
 	LocalRef *Ident // for local exports
 }
@@ -640,14 +670,18 @@ type ExportSpec struct {
 // export { a as b } [from "m"], export * [as ns] from "m".
 type ExportDecl struct {
 	Span
-	Decl     Stmt // declaration form
-	Default  Node // export default expression (Expr) or *FuncDecl/*ClassDecl
-	Specs    []*ExportSpec
-	From     string
-	HasFrom  bool
-	Star     bool // export * from / export * as ns from
-	StarName string
-	Attrs    map[string]string
+	Decl    Stmt // declaration form
+	Default Node // export default expression (Expr) or *FuncDecl/*ClassDecl
+	Specs   []*ExportSpec
+	From    string
+	HasFrom bool
+	Star    bool // export * from / export * as ns from
+	// StarName is the ns of export * as ns from "m". The name may be ""
+	// (export * as "" from "m"), so HasStarName tells that form from
+	// export * from "m".
+	StarName    string
+	HasStarName bool
+	Attrs       map[string]string
 	// DefaultBinding is the synthetic *default* binding for anonymous
 	// default exports.
 	DefaultBinding *Binding

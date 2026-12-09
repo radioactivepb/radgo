@@ -32,10 +32,18 @@ type Scope struct {
 	byName map[string]*Binding
 }
 
-// Lookup returns the binding declared directly in s, or nil.
-func (s *Scope) Lookup(name string) *Binding { return s.byName[name] }
+// Lookup returns the binding declared directly in s, or nil. A nil s has
+// no bindings.
+func (s *Scope) Lookup(name string) *Binding {
+	if s == nil {
+		return nil
+	}
+	return s.byName[name]
+}
 
-// Declare adds b to s. It does not check for redeclaration.
+// Declare adds b to s. It does not check for redeclaration: declaring a
+// name twice appends both bindings to Bindings, and Lookup then returns
+// the later one.
 func (s *Scope) Declare(b *Binding) {
 	if s.byName == nil {
 		s.byName = make(map[string]*Binding)

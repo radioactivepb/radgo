@@ -80,9 +80,11 @@ func (c cmapTable) lookupCode(r uint32) GlyphID {
 			return GlyphID(s.u16(10 + 2*int(r-first)))
 		}
 	case 12, 13:
-		n := int(s.u32(12))
-		if n > (len(s)-16)/12 {
-			n = (len(s) - 16) / 12
+		// Clamp the group count to the table; compared in 64 bits so
+		// that a count of 2^31 or more is not negative on 32-bit.
+		n := (len(s) - 16) / 12
+		if c := int64(s.u32(12)); c < int64(n) {
+			n = int(c)
 		}
 		lo, hi := 0, n
 		for lo < hi {

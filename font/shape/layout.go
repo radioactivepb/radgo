@@ -190,11 +190,11 @@ func (t *layoutTable) selectLanguage(scriptIndex int, tags []uint32) int {
 		return defaultLangSys
 	}
 	for _, tag := range tags {
-		if i, ok := findTagged(s[2:], tag); ok {
+		if i, ok := findTagged(s.from(2), tag); ok {
 			return i
 		}
 	}
-	if i, ok := findTagged(s[2:], tagDflt); ok {
+	if i, ok := findTagged(s.from(2), tagDflt); ok {
 		return i
 	}
 	return defaultLangSys

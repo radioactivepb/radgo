@@ -51,7 +51,7 @@ func (fakeBody) Close() error { return nil }
 func TestResponseConversion(t *testing.T) {
 	req, _ := http.NewRequest("GET", "https://example.com/", nil)
 	r := &Response{Status: 200, Fields: []HeaderField{{Name: "content-length", Value: "5"}, {Name: "trailer", Value: "x-sum"}, {Name: "set-cookie", Value: "a=1"}, {Name: "set-cookie", Value: "b=2"}}}
-	resp := toHTTPResponse(req, r, fakeBody{strings.NewReader("hello")}, func() []HeaderField { return []HeaderField{{Name: "x-sum", Value: "9"}} })
+	resp := toHTTPResponse(req, r, fakeBody{strings.NewReader("hello")}, func() []HeaderField { return []HeaderField{{Name: "x-sum", Value: "9"}} }, nil)
 	if resp.StatusCode != 200 || resp.ContentLength != 5 || resp.ProtoMajor != 3 || len(resp.Header["Set-Cookie"]) != 2 {
 		t.Fatalf("%+v", resp)
 	}
@@ -146,6 +146,9 @@ func TestLiveTransport(t *testing.T) {
 		cancel()
 		if err != nil || resp.ProtoMajor != 3 {
 			t.Fatalf("read %d: %v proto %d", n, err, resp.ProtoMajor)
+		}
+		if resp.TLS == nil || resp.TLS.NegotiatedProtocol != "h3" || len(resp.TLS.PeerCertificates) == 0 {
+			t.Fatalf("TLS state %+v", resp.TLS)
 		}
 		t.Logf("%s: %d, %d bytes", u, resp.StatusCode, n)
 	}

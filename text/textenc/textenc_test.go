@@ -257,3 +257,31 @@ func FuzzLookup(f *testing.F) {
 		}
 	})
 }
+
+func TestEncodeFile(t *testing.T) {
+	for _, c := range []struct {
+		e    *Encoding
+		s    string
+		want string
+	}{
+		{UTF16LE, "a\U0001F600", "a\x00\x3d\xd8\x00\xde"},
+		{UTF16BE, "a", "\x00a"},
+		{UTF8, "é", "\xc3\xa9"},
+		{Windows1252, "é", "\xe9"},
+	} {
+		got, err := c.e.EncodeFile(nil, c.s, Fatal)
+		if err != nil || string(got) != c.want {
+			t.Errorf("%v %q: % x %v", c.e, c.s, got, err)
+		}
+		back := c.e.DecodeString(got)
+		if back != c.s {
+			t.Errorf("%v: decodes back to %q", c.e, back)
+		}
+	}
+	if _, err := Replacement.EncodeFile(nil, "x", Fatal); err != ErrNoEncoder {
+		t.Errorf("replacement: %v", err)
+	}
+	if _, err := Windows1252.EncodeFile(nil, "中", Fatal); err == nil {
+		t.Error("unencodable character accepted")
+	}
+}

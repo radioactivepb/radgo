@@ -22,7 +22,8 @@ const (
 )
 
 // Name returns a string from the name table, preferring English Unicode
-// records, or "" when absent.
+// records (Unicode, Windows Unicode or Windows symbol encodings), then Mac
+// Roman ones, or "" when absent.
 func (f *Font) Name(id NameID) string {
 	n := f.tables[tag("name")]
 	count := int(n.u16(2))
@@ -41,7 +42,9 @@ func (f *Font) Name(id NameID) string {
 		score := 0
 		var s string
 		switch {
-		case pid == 3 && (eid == 1 || eid == 10), pid == 0:
+		case pid == 3 && (eid == 0 || eid == 1 || eid == 10), pid == 0:
+			// Windows symbol fonts (encoding 0) name themselves in
+			// UTF-16 too, as HarfBuzz and fontconfig read them.
 			s = utf16BE(raw)
 			score = 2
 			if pid == 3 && lang == 0x409 || pid == 0 {

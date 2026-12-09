@@ -22,7 +22,7 @@ import (
 	"git.radon.win/radon/radlib-go/sys/fswatch"
 	"git.radon.win/radon/radlib-go/sys/notify"
 	"git.radon.win/radon/radlib-go/sys/tray"
-	"git.radon.win/radon/radui-go/apps/notes/internal/brand"
+	"git.radon.win/radon/radui-go/apps/notes/brand"
 	"git.radon.win/radon/radui-go/widget"
 	"git.radon.win/radon/radui-go/window"
 )

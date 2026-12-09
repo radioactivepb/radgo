@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"math/rand/v2"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -353,4 +354,36 @@ func FuzzTokenize(f *testing.F) {
 			}
 		}
 	})
+}
+
+// An edit within a line used to copy the whole line table (every edit in
+// a 200,000 line buffer allocated 8 MB), so typing was not "a line or
+// two" of work.
+func TestHighlighterEditDoesNotCopyLines(t *testing.T) {
+	reg := testRegistry(t)
+	g, _ := reg.Grammar("source.json")
+	buf := buffer.NewString(strings.Repeat("{\"a\": 1}\n", 20000))
+	h := NewHighlighter(g, buf)
+	h.Line(1000) // tokenize the first 1000 lines before measuring
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for i := 0; i < 50; i++ {
+		buf.InsertString(1000+i, "x") // inside one line
+		h.Line(1000)
+	}
+	runtime.ReadMemStats(&after)
+	if kb := (after.TotalAlloc - before.TotalAlloc) >> 10; kb > 1024 {
+		t.Errorf("50 edits allocated %d KB", kb)
+	}
+	buf.InsertString(5, "\n")
+	buf.Delete(2000, 12) // across a line break
+	want := g.Tokenize(buf.String())
+	if h.Line(buf.LineCount()-1) == nil && len(want[len(want)-1]) > 0 {
+		t.Error("last line")
+	}
+	for _, i := range []int{0, 1, 1000, 1001, 15000, buf.LineCount() - 1} {
+		if got := h.Line(i); !sameTokens(got, want[i]) {
+			t.Errorf("line %d: %v, want %v", i, got, want[i])
+		}
+	}
 }

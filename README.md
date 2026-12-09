@@ -121,7 +121,7 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/httpcache` | Private HTTP cache (RFC 9111) as an `http.RoundTripper`: validation, Vary, stale-while-revalidate and stale-if-error, Fetch cache modes, optional partitioning by top-level site (`WithPartition`, as browsers key their caches), memory and disk stores. |
 | `net/dataurl` | The Fetch Standard's `data:` URL processor and forgiving-base64. |
 | `net/bloburl` | A blob URL store (File API): mint, resolve and revoke `blob:` URLs. |
-| `net/httpencoding` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: decodes HTTP Content-Encoding response bodies (gzip, deflate, br, zstd) as a RoundTripper wrapper or a Reader, with size and ratio limits. Only ParseCodings and the limit defaults work. |
+| `net/httpencoding` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: decodes HTTP Content-Encoding response bodies (gzip, deflate, br, zstd) as a RoundTripper wrapper or a Reader, with size and ratio limits. Only ParseCodings, WithStats, the errors and the limit defaults work; NewReader, Transport.RoundTrip and the Reader and Stats methods panic. |
 | `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
 | `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
@@ -161,7 +161,7 @@ crawlers, sanitizers and tools that read web pages.
 | `web/csp` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: Content Security Policy Level 3: header and meta parsing, source lists, fetch and inline checks, reporting. Function bodies panic. |
 | `web/dom` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: the WHATWG DOM: node tree, mutation, events, MutationObserver, live collections. Function bodies panic. |
 | `web/eventloop` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: the HTML event loop: task sources, microtask checkpoint, timers, rendering steps, idle callbacks, virtual clock. Nothing runs yet. |
-| `web/fetch` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. the Fetch Standard's fetch and main fetch over net/http: modes, credentials, redirects, CORS, CSP and mixed-content checks, with WPT cases. The API may still change. |
+| `web/fetch` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented: the types of a browser request loader (the Fetch Standard's fetch over net/http) and its header rules (forbidden and CORS-safelisted headers, CORS list headers, bad ports). The loader itself is designed but not written, so it cannot load anything yet. |
 | `web/layout` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: CSS box tree and block and inline layout into an immutable fragment tree. Function bodies panic. |
 | `web/wpt` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: web-platform-tests runner for Go tests: pins, manifests, expectations, fuzzy matching. Most functions panic. |
 | `web/wpt/server` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: web-platform-tests server for tests (wptserve or a Go stand-in). Connect panics. |
@@ -372,8 +372,8 @@ Building blocks for desktop applications.
 - `script/js/ast` (**experimental**): ECMAScript syntax tree, tokens, scopes and bindings,
   WTF-8 helpers for strings with lone surrogates. The JavaScript engine
   built on it is an API sketch only (see `script/js/DESIGN.md` and PLAN.md).
-- `script/js` (**experimental**): the ECMAScript 2026 engine API sketch (values, realms, agent, jobs, embedding hooks). Unimplemented: function bodies panic.
-- `script/js/parser` (**experimental**): the ECMAScript parser API sketch. Unimplemented: function bodies panic.
+- `script/js` (**experimental**): EXPERIMENTAL, WORK IN PROGRESS. The ECMAScript 2026 engine API sketch (values, realms, agent, jobs, embedding hooks). Unimplemented: function bodies panic.
+- `script/js/parser` (**experimental**): EXPERIMENTAL, WORK IN PROGRESS. The ECMAScript parser API sketch. Unimplemented: function bodies panic.
 
 ### container
 

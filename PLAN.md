@@ -45,7 +45,7 @@ Fixed (one commit each, each with a test that fails without it):
 Open:
 - regex: no default BacktrackLimit (documented; callers must set it). Compile cost is quadratic in the number of same-named duplicate groups (100,000: 37 s, 800 KB pattern) and memory is about 1 KB per group; callers should cap pattern size. {n,m} with both above 1<<30 is no longer an out-of-order error.
 - buffer: the append-only add area never shrinks (repeated SetText grows it without bound); NextGrapheme, NextWord, Column copy the whole line (a 50 MB single line costs that per cursor move).
-- fts, spell: read, not fuzzed beyond existing targets in this pass; highlight bundled grammars not timed on 20,000-character hostile lines (the probe was cut off).
+- fts, spell: NOT reviewed in this pass (only the earlier reviewers' work stands); highlight bundled grammars not timed on 20,000-character hostile lines (the probe was cut off).
 
 ## Reviewer notes: post-release review of v0.3.5..v0.4.0 (2026-12-09 12:20 AM CST)
 

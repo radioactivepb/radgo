@@ -59,3 +59,26 @@ func TestDropFiles(t *testing.T) {
 		t.Errorf("text area form %q", got)
 	}
 }
+
+func TestFileURLPath(t *testing.T) {
+	for _, c := range []struct {
+		uri     string
+		windows bool
+		want    string
+	}{
+		{"file:///tmp/a.png", false, "/tmp/a.png"},
+		{"file://localhost/tmp/My%20Notes.txt", false, "/tmp/My Notes.txt"},
+		{"file://server/share/a.txt", false, "file://server/share/a.txt"},
+		{"file:///C:/Users/me/a.txt", true, `C:\Users\me\a.txt`},
+		{"file:///c:/My%20Notes/a%231.txt", true, `c:\My Notes\a#1.txt`},
+		{"file://localhost/C:/a.txt", true, `C:\a.txt`},
+		{"file:///C|/a.txt", true, `C:\a.txt`},
+		{"file://server/share/My%20Notes.txt", true, `\\server\share\My Notes.txt`},
+		{"https://example.com/x", true, "https://example.com/x"},
+		{"https://example.com/x", false, "https://example.com/x"},
+	} {
+		if got := fileURLPath(c.uri, c.windows); got != c.want {
+			t.Errorf("fileURLPath(%q, %v) = %q, want %q", c.uri, c.windows, got, c.want)
+		}
+	}
+}

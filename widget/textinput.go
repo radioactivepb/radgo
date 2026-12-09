@@ -3,6 +3,7 @@ package widget
 import (
 	"math"
 	"net/url"
+	"runtime"
 	"strings"
 
 	"git.radon.win/radon/radui-go/gfx"
@@ -627,10 +628,7 @@ func dropText(mime string, data []byte, sep string) string {
 		if line == "" || line[0] == '#' {
 			continue
 		}
-		if u, err := url.Parse(line); err == nil && u.Scheme == "file" && (u.Host == "" || u.Host == "localhost") {
-			line = u.Path
-		}
-		out = append(out, line)
+		out = append(out, fileURLPath(line, runtime.GOOS == "windows"))
 	}
 	return strings.Join(out, sep)
 }
@@ -710,3 +708,33 @@ func (f *TextField) EditMenu() []*MenuItem { return f.ed.editMenu(f.reveal) }
 // function that adds items of its own (spelling suggestions, say) to
 // these.
 func (a *TextArea) EditMenu() []*MenuItem { return a.ed.editMenu(func() { a.sync(true) }) }
+
+// fileURLPath returns the local path a file: URL (RFC 8089) names, or
+// uri unchanged when it is not a file: URL or names no local file. With
+// windows set, file:///C:/x gives C:\x (dropping the slash before the
+// drive letter, and accepting the old C| form) and file://server/share/x
+// gives the UNC path \\server\share\x; elsewhere a file: URL on another
+// host is kept as the URI.
+func fileURLPath(uri string, windows bool) string {
+	u, err := url.Parse(uri)
+	if err != nil || u.Scheme != "file" {
+		return uri
+	}
+	local := u.Host == "" || strings.EqualFold(u.Host, "localhost")
+	if !windows {
+		if !local {
+			return uri
+		}
+		return u.Path
+	}
+	p := u.Path
+	if !local {
+		return `\\` + u.Host + strings.ReplaceAll(p, "/", `\`)
+	}
+	if len(p) >= 3 && p[0] == '/' && isDriveLetter(p[1]) && (p[2] == ':' || p[2] == '|') {
+		p = p[1:2] + ":" + p[3:]
+	}
+	return strings.ReplaceAll(p, "/", `\`)
+}
+
+func isDriveLetter(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }

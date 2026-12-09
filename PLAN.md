@@ -2112,7 +2112,7 @@ Open items:
   thread while the main thread drains (documented single-thread use).
 - dlerror after a failed dlopen may run on another thread (message only).
 
-Review follow-up (2026-12-09, branch au/sys-ffi-objc-2, rebased on main):
+Review follow-up (2026-12-08, 9:35 PM CST, branch au/sys-ffi-objc-2, rebased on main):
 - The stubs also clobbered x27 (arm64) and R15 (amd64) when built with
   -dynlink (-buildmode=plugin): the assembler reaches globals through the
   GOT with those registers. The stubs now save and restore them; the asm

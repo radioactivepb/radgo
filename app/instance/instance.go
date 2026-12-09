@@ -93,7 +93,7 @@ type Options struct {
 	// set here must be private to the user (dirs.EnsurePrivate checks).
 	//
 	// On Windows, where Lock is not supported yet, the fallback moved on
-	// 2026-12-09 from \tmp\runtime-<uid> to the user's %TMP%; builds
+	// 2026-12-08 from \tmp\runtime-<uid> to the user's %TMP%; builds
 	// from before and after that date use different directories, so
 	// they would not find each other's instance.
 	Dir string

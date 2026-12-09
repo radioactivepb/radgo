@@ -253,6 +253,11 @@ func FuzzReader(f *testing.F) {
 	// the cap.
 	f.Add(buildMKVFlags([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: compression(0, 1, 3, make([]byte, 300))}},
 		[]testBlock{{1, 0, append([]byte{255}, make([]byte, 255)...)}}, 0x82))
+	// A header-stripping prefix that is a whole zlib stream, undone
+	// before zlib, behind 256 empty laced frames.
+	f.Add(buildMKVFlags([]testTrack{{num: 1, codec: "S_TEXT/UTF8",
+		encodings: encodings(compression(1, 1, 3, []byte{0x78, 0x9c, 3, 0, 0, 0, 0, 1}), compression(0, 1, 0, nil))}},
+		[]testBlock{{1, 0, append([]byte{255}, make([]byte, 255)...)}}, 0x82))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		r, err := NewReader(bytes.NewReader(b))
 		if err != nil {

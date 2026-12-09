@@ -2,7 +2,7 @@
 
 The running task list for both libraries, kept by the library lead. Josh's main chat and the library project both read it to know where to pick up. The repos' PLAN.md files ("Team and order of work") hold the detail; this file holds the state.
 
-Last updated: Wednesday 2026-12-09, 11:32 AM CT (lead). Re-scoped to this team's work only.
+Last updated: Wednesday 2026-12-09, 11:30 AM CT (lead). Focus: bug fixes.
 
 **Overall state:** WORKING. Josh said go at 11:21 AM CT. Tier 2 fixes are merged; the security pass and tier 3 are under way. Target: radlib-go and radui-go version matched at v0.5.0. Josh: do NOT release 0.5 yet; only do work that goes into it. No tag, release build or publish.
 Mains before this file was added: radlib-go aa11a62, radui-go 440d72b. Last tags: radlib-go v0.4.0, radui-go v0.3.0.
@@ -19,6 +19,16 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | J3 | `remove/v0.4.0-legacy` (removes ntlm, md4, bloburl; breaks APIs): approve or drop | Josh |
 | J4 | Repo-survey fold-ins (RadTerm vt, gurl net clients, small wins): pick which | Josh |
 | J5 | Real-Mac checks: stuck menus, submenu crash, Cmd+W, VoiceOver | Josh's Mac back online |
+
+## Bug-fix round (now)
+| # | Task | Repo / branch | State | Owner | Waits on |
+|---|---|---|---|---|---|
+| B1 | Bug hunt: full `go test -race ./...`, `go vet`, fuzz smoke on both mains; file each failure as a B-task | both | in progress | QA | |
+| B2 | Windows `file://` URI leading-slash fix | radui `fix/win-file-uri` | in progress | senior | |
+| B3 | PDF ActualText: RTL mark known bug (documented in pdfcanvas package doc, acf1887) | radui `fix/pdfcanvas-rtl-mark` | in progress | senior, after B2 | |
+| B4 | DXF writer drops height-0 TEXT whose style has no fixed height (writer.go:119) | radlib `fix/dxf-zero-height-style` | open | senior | B2, B3 |
+| B5 | AppImage runtime checksum pin | radlib | done: already on main (44b0390, `AppImageOptions.RuntimeSHA256`); no build.go sets real hashes yet | junior | |
+| B6 | Security pass findings become fixes here | radlib | in progress | security auditor | |
 
 ## Tier 1: familiarize
 | # | Task | State | Owner | Waits on |
@@ -41,7 +51,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | 8 | Pick one of `au/sys-ffi-objc` / `-2`, delete the other | radlib | other team's branch: not ours unless they ask | other team | |
 | 9 | Check `be/httpencoding` vs its sketch; review or close | radlib | other team's branch: not ours unless they ask | other team | |
 | 10 | Documentation-gate audit (used, browser, rest) | both | open | junior | tier 2 |
-| 11 | AppImage runtime checksum pin in build.go | radlib, radui | open | junior | tier 2 |
+| 11 | AppImage runtime checksum pin | radlib | done: see B5 | junior | |
 | 12 | Record paused `sketch/*` branches as planned items in PLAN.md | radlib | other team's branch: not ours unless they ask | other team | |
 | 13 | Delete merged branches | both | done: none fully merged, nothing deleted | junior | |
 | 13a | Record v0.5.0 match, two-team rules and TASKS.md copies | both | done: merged (RL 21c804c, 5eadcee; RU 769e692, cc16598) | junior, reviewer | |
@@ -73,4 +83,6 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | 31 | Later widgets | radui | open | senior | tier 4 |
 
 ## The other team
-Josh (11:24 AM CT): two teams work toward v0.5.0 in these repos. This team never reviews, merges, rebases, deletes or pushes to the other team's branches, and checks for overlap before picking up any task, unless the other team asks us to resume their work for them (Josh, 11:25 AM CT). Both files are kept current for the other team's sake. Theirs, by commit trailer (reviewer check, 11:30 AM CT): every branch in both repos except this team's `docs/*` branches, which includes all `au/*`, `be/*`, `fix/*`, `jr/*`, `sketch/*`, `ui/*`, `tk/apicompat`, `feat/dwg`, `rel/v050`, `sec/v050-audit`, `remove/v0.4.0-legacy`, `release/v0.4` and `rv/mentorsoft-sys`, and today's radui-go merges 3143ba7, 264c4a7, 0337646, c1d7bf6, 0d44c89 and 4067794. So tasks 7, 8, 9, 16, 17, 18, 20 and 26 to 29 name their branches: this team does not act on them unless asked, and the lead is re-scoping this list.
+Josh (11:28 AM CT): this first coordinated round focuses on bug fixes, and overlap with the other team is fine for now. The no-overlap rule applies from the next handover. We still never delete, rebase or push to their branches.
+
+Josh (11:24 AM CT): two teams work toward v0.5.0 in these repos. This team never reviews, merges, rebases, deletes or pushes to the other team's branches, and checks for overlap before picking up any task, unless the other team asks us to resume their work for them (Josh, 11:25 AM CT). Both files are kept current for the other team's sake. Theirs, by commit trailer (reviewer check, 11:30 AM CT): every branch in both repos except this team's `docs/*` branches, which includes all `au/*`, `be/*`, `fix/*`, `jr/*`, `sketch/*`, `ui/*`, `tk/apicompat`, `feat/dwg`, `rel/v050`, `sec/v050-audit`, `remove/v0.4.0-legacy`, `release/v0.4` and `rv/mentorsoft-sys`, and today's radui-go merges 3143ba7, 264c4a7, 0337646, c1d7bf6, 0d44c89 and 4067794. So tasks 7, 8, 9, 16, 17, 18, 20 and 26 to 29 name 

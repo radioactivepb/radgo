@@ -29,8 +29,10 @@ var (
 	ErrInvalid = errors.New("geom: invalid input")
 
 	// ErrUnsupported reports an option value this version does not
-	// implement, such as an unknown [Op] or [FillRule].
-	ErrUnsupported = errors.New("geom: unsupported")
+	// implement, such as an unknown [Op] or [FillRule]. It wraps
+	// errors.ErrUnsupported, so errors.Is(err, errors.ErrUnsupported)
+	// also holds for it.
+	ErrUnsupported = fmt.Errorf("geom: %w", errors.ErrUnsupported)
 )
 
 // InputError names where in the input a problem was found.

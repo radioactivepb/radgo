@@ -3,13 +3,16 @@ package diff
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
 
 // TestStubsFailLoudly checks that every unimplemented function either
-// panics or returns an error matching errors.ErrUnsupported (or this
-// package's ErrUnsupported), so that no stub can silently do nothing.
+// panics or returns an error matching errors.ErrUnsupported (Merge3 and
+// Merge return this package's ErrUnsupported, which wraps it), so that
+// no stub can silently do nothing.
 // Remove a case when its function is written.
 func TestStubsFailLoudly(t *testing.T) {
 	a, b := []byte("a\n"), []byte("b\n")
@@ -60,9 +63,32 @@ func TestStubsFailLoudly(t *testing.T) {
 	}
 	for name, f := range sentinel {
 		t.Run(name, func(t *testing.T) {
-			if err := f(); !errors.Is(err, ErrUnsupported) {
+			err := f()
+			if !errors.Is(err, ErrUnsupported) {
 				t.Fatalf("err = %v, want one matching ErrUnsupported", err)
 			}
+			if !errors.Is(err, errors.ErrUnsupported) {
+				t.Fatalf("err = %v, want one matching errors.ErrUnsupported", err)
+			}
 		})
+	}
+}
+
+// TestErrUnsupportedWrapsStd checks that this package's ErrUnsupported
+// matches the standard library's errors.ErrUnsupported, so callers can
+// test for either, and that its text starts with the package name.
+func TestErrUnsupportedWrapsStd(t *testing.T) {
+	if !errors.Is(ErrUnsupported, errors.ErrUnsupported) {
+		t.Fatal("errors.Is(ErrUnsupported, errors.ErrUnsupported) = false")
+	}
+	if errors.Is(errors.ErrUnsupported, ErrUnsupported) {
+		t.Fatal("errors.ErrUnsupported matches this package's ErrUnsupported")
+	}
+	wrapped := fmt.Errorf("context: %w", ErrUnsupported)
+	if !errors.Is(wrapped, ErrUnsupported) || !errors.Is(wrapped, errors.ErrUnsupported) {
+		t.Fatalf("wrapped %v does not match both sentinels", wrapped)
+	}
+	if got, want := ErrUnsupported.Error(), "diff: "; !strings.HasPrefix(got, want) {
+		t.Fatalf("ErrUnsupported.Error() = %q, want prefix %q", got, want)
 	}
 }

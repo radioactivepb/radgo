@@ -307,6 +307,8 @@ func (e *OperationError) Unwrap() error { return e.Err }
 // patch can still fail when applied (a missing target, a failed test).
 //
 // The result does not alias data. Safe for concurrent use.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func DecodePatch(data []byte, opt *Options) (Patch, error) {
 	return nil, errUnimplemented
 }
@@ -317,6 +319,8 @@ func DecodePatch(data []byte, opt *Options) (Patch, error) {
 // Patch encodes as []. It fails with an error wrapping ErrInvalidPatch
 // for an unknown Op and jsonpointer.ErrUnsupportedType for a Value of an
 // unsupported type. Numbers are written as described at ApplyJSON.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (p Patch) MarshalJSON() ([]byte, error) {
 	return nil, errUnimplemented
 }
@@ -325,6 +329,8 @@ func (p Patch) MarshalJSON() ([]byte, error) {
 // Options and stores it in *p. Following encoding/json's convention, the
 // JSON literal null leaves *p unchanged and returns nil; use DecodePatch
 // to reject null. On error *p is unchanged. It does not retain data.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (p *Patch) UnmarshalJSON(data []byte) error {
 	return errUnimplemented
 }
@@ -336,6 +342,8 @@ func (p *Patch) UnmarshalJSON(data []byte) error {
 // whole document as its source. It returns the error Apply would return
 // for the first problem (an *OperationError or *LimitError), or nil.
 // opt may be nil. Safe for concurrent use.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (p Patch) Validate(opt *Options) error {
 	return errUnimplemented
 }
@@ -387,6 +395,8 @@ func (p Patch) Validate(opt *Options) error {
 //
 // Safe for concurrent use, including on the same doc and Patch, while
 // nobody modifies them.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (p Patch) Apply(doc any, opt *Options) (any, error) {
 	return nil, errUnimplemented
 }
@@ -410,6 +420,8 @@ func (p Patch) Apply(doc any, opt *Options) (any, error) {
 // over MaxSize, MaxDepth or MaxNodes (Err a *LimitError). On error the
 // result is nil. The result does not alias doc; doc is not modified.
 // Safe for concurrent use.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (p Patch) ApplyJSON(doc []byte, opt *Options) ([]byte, error) {
 	return nil, errUnimplemented
 }
@@ -459,6 +471,8 @@ func ApplyJSON(doc, patch []byte, opt *Options) ([]byte, error) {
 // invalid json.Number or a non-finite float, and a *LimitError past
 // MaxDepth or MaxWork. opt may be nil. Equal does not modify a or b and
 // is safe for concurrent use.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Equal(a, b any, opt *Options) (bool, error) {
 	return false, errUnimplemented
 }

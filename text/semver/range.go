@@ -15,6 +15,8 @@ const (
 
 // String returns the operator as written in a range: "=", "<", "<=", ">"
 // or ">=", or "Op(n)" for an unknown value.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (o Op) String() string {
 	panic(unimplemented)
 }
@@ -35,6 +37,8 @@ type Comparator struct {
 // (Compare, so build metadata is ignored), without the pre-release rule
 // that Range.Contains applies. A Comparator with an unknown Op matches
 // nothing.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (c Comparator) Matches(v Version) bool {
 	panic(unimplemented)
 }
@@ -43,6 +47,8 @@ func (c Comparator) Matches(v Version) bool {
 // (none for OpEQ) followed by the version, with no blank between them.
 // Build metadata of the version, which only a hand-built Comparator can
 // have, is written as well.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (c Comparator) String() string {
 	panic(unimplemented)
 }
@@ -146,6 +152,8 @@ type Range struct {
 // is an error, where node-semver drops it silently.
 //
 // The returned Range shares no memory with s or opt.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func ParseRange(s string, opt *Options) (Range, error) {
 	return Range{}, errUnimplemented
 }
@@ -166,6 +174,8 @@ func MustParseRange(s string) Range {
 // of that alternative has a pre-release and the same major, minor and
 // patch as v. Build metadata, of v and in r, is ignored. The zero Range
 // contains nothing.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (r Range) Contains(v Version) bool {
 	panic(unimplemented)
 }
@@ -174,6 +184,8 @@ func (r Range) Contains(v Version) bool {
 // contains, and false if there is none (the zero Version is then
 // returned). Of versions with equal precedence the first in vs is
 // returned. vs is only read. It is node-semver's maxSatisfying.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (r Range) MaxSatisfying(vs []Version) (Version, bool) {
 	panic(unimplemented)
 }
@@ -182,6 +194,8 @@ func (r Range) MaxSatisfying(vs []Version) (Version, bool) {
 // contains, and false if there is none (the zero Version is then
 // returned). Of versions with equal precedence the first in vs is
 // returned. vs is only read. It is node-semver's minSatisfying.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (r Range) MinSatisfying(vs []Version) (Version, bool) {
 	panic(unimplemented)
 }
@@ -190,6 +204,8 @@ func (r Range) MinSatisfying(vs []Version) (Version, bool) {
 // each holding comparators that must all match. "*" gives one empty
 // alternative; the zero Range gives nil. The slices are newly allocated
 // on each call, so the caller may modify them without affecting r.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (r Range) Sets() [][]Comparator {
 	panic(unimplemented)
 }
@@ -204,6 +220,8 @@ func (r Range) IncludePrerelease() bool { return r.includePrerelease }
 // also matches nothing. For any other Range, ParseRange of the result
 // with the same IncludePrerelease gives a Range with the same Sets. The
 // text does not record IncludePrerelease.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (r Range) String() string {
 	panic(unimplemented)
 }

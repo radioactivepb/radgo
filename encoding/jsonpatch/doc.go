@@ -132,9 +132,9 @@
 // CreateMergePatch, CreateMergePatchJSON, and Patch.Apply,
 // Patch.ApplyJSON, Patch.Validate, Patch.MarshalJSON and
 // Patch.UnmarshalJSON) returns an error matching errors.ErrUnsupported;
-// none panics. Only the error types' methods are implemented. Conformance is planned
-// against json-patch/json-patch-tests (tests.json and spec_tests.json,
-// vendored in testdata), the RFC 6902 appendix A and RFC 7396 appendix A
-// examples. It will build on encoding/internal/jsonscan, shared with
-// encoding/jsonc.
+// none panics. Only the error types' methods are implemented.
+// Conformance is planned against json-patch/json-patch-tests (tests.json
+// and spec_tests.json, vendored in testdata), the RFC 6902 appendix A and
+// RFC 7396 appendix A examples. It will build on
+// encoding/internal/jsonscan, shared with encoding/jsonc.
 package jsonpatch

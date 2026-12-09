@@ -212,6 +212,8 @@ func New(tokens ...string) Pointer {
 // not check array indices, because "01" is a fine object member name;
 // indices are checked when the pointer is evaluated. The result does not
 // alias s. Parse takes time and memory linear in len(s).
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Parse(s string) (Pointer, error) {
 	return Pointer{}, errUnimplemented
 }
@@ -239,12 +241,16 @@ func MustParse(s string) Pointer {
 //
 // To evaluate the fragment of a net/url URL u, pass
 // "#" + u.EscapedFragment().
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func ParseFragment(s string) (Pointer, error) {
 	return Pointer{}, errUnimplemented
 }
 
 // Escape returns token with each "~" written as "~0" and each "/" as
 // "~1", the form a token takes after a "/" in a pointer's string form.
+//
+// Not implemented yet: it panics with "jsonpointer: unimplemented".
 func Escape(token string) string {
 	panic(unimplemented)
 }
@@ -252,6 +258,8 @@ func Escape(token string) string {
 // Unescape decodes "~1" to "/" and "~0" to "~" in one escaped token. It
 // returns a *SyntaxError if a "~" is not followed by "0" or "1". A "/"
 // in token is kept as is (Parse splits on "/" before unescaping).
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Unescape(token string) (string, error) {
 	return "", errUnimplemented
 }
@@ -264,6 +272,8 @@ func Unescape(token string) (string, error) {
 // token. A well-formed index too large for an int returns an error
 // wrapping ErrNotFound, because no array can have that element; Get,
 // GetJSON and encoding/jsonpatch report it the same way.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func ParseIndex(token string) (int, error) {
 	return 0, errUnimplemented
 }
@@ -271,6 +281,8 @@ func ParseIndex(token string) (int, error) {
 // String returns the pointer's JSON string form, such as "/a~1b/0". The
 // whole-document pointer is "". Parse(p.String()) is Equal to p, and for
 // every string s that Parse accepts, the result's String() is s.
+//
+// Not implemented yet: it panics with "jsonpointer: unimplemented".
 func (p Pointer) String() string {
 	panic(unimplemented)
 }
@@ -279,6 +291,8 @@ func (p Pointer) String() string {
 // JSON string form with every byte that RFC 3986 does not allow in a
 // fragment percent-encoded (non-ASCII is always encoded), such as
 // "#/c%25d". The whole-document pointer is "#".
+//
+// Not implemented yet: it panics with "jsonpointer: unimplemented".
 func (p Pointer) Fragment() string {
 	panic(unimplemented)
 }
@@ -301,29 +315,39 @@ func (p Pointer) IsRoot() bool { return len(p.tokens) == 0 }
 
 // Parent returns p without its last token. The parent of the
 // whole-document pointer is itself.
+//
+// Not implemented yet: it panics with "jsonpointer: unimplemented".
 func (p Pointer) Parent() Pointer {
 	panic(unimplemented)
 }
 
 // Last returns the last token of p, or "" for the whole-document pointer;
 // use IsRoot to tell that apart from a last token that is "".
+//
+// Not implemented yet: it panics with "jsonpointer: unimplemented".
 func (p Pointer) Last() string {
 	panic(unimplemented)
 }
 
 // Append returns a new pointer: p followed by the given unescaped tokens.
 // It does not modify p.
+//
+// Not implemented yet: it panics with "jsonpointer: unimplemented".
 func (p Pointer) Append(tokens ...string) Pointer {
 	panic(unimplemented)
 }
 
 // AppendIndex returns a new pointer: p followed by the decimal array
 // index i. It panics if i is negative.
+//
+// Not implemented yet: it panics with "jsonpointer: unimplemented".
 func (p Pointer) AppendIndex(i int) Pointer {
 	panic(unimplemented)
 }
 
 // Equal reports whether p and q have the same tokens.
+//
+// Not implemented yet: it panics with "jsonpointer: unimplemented".
 func (p Pointer) Equal(q Pointer) bool {
 	panic(unimplemented)
 }
@@ -333,18 +357,24 @@ func (p Pointer) Equal(q Pointer) bool {
 // whole-document pointer as a prefix, and every pointer is a prefix of
 // itself. The comparison is by whole tokens: "/ab" does not have "/a" as
 // a prefix.
+//
+// Not implemented yet: it panics with "jsonpointer: unimplemented".
 func (p Pointer) HasPrefix(q Pointer) bool {
 	panic(unimplemented)
 }
 
 // MarshalText returns the JSON string form, so a Pointer field encodes
 // as a JSON string with encoding/json. It never fails.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (p Pointer) MarshalText() ([]byte, error) {
 	return nil, errUnimplemented
 }
 
 // UnmarshalText parses b as Parse does and stores the result in *p. On
 // error *p is unchanged. It does not retain b.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (p *Pointer) UnmarshalText(b []byte) error {
 	return errUnimplemented
 }
@@ -371,6 +401,8 @@ func (p *Pointer) UnmarshalText(b []byte) error {
 // Get does not modify doc. The result aliases doc: changing a returned
 // map or slice changes doc. Concurrent Gets on one document are safe
 // while nobody modifies it. Get takes one lookup per token.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (p Pointer) Get(doc any) (any, error) {
 	return nil, errUnimplemented
 }
@@ -397,6 +429,8 @@ func (p Pointer) Get(doc any) (any, error) {
 // GetJSON does not modify or retain data, takes time linear in
 // len(data) and memory proportional to the nesting depth, and is safe
 // for concurrent use.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (p Pointer) GetJSON(data []byte, opt *Options) ([]byte, error) {
 	return nil, errUnimplemented
 }

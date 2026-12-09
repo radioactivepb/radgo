@@ -41,6 +41,8 @@ func (m *Matcher) Reset(p *Pattern) {
 // Match reports whether candidate matches and its Result. It computes
 // no positions, which keeps only one row of the score table and is the
 // fast path for ranking. candidate is not retained.
+//
+// Not implemented yet: it panics with "fuzzy: unimplemented".
 func (m *Matcher) Match(candidate string) (Result, bool) {
 	_ = candidate
 	panic(unimplemented)
@@ -60,6 +62,8 @@ func (m *Matcher) Match(candidate string) (Result, bool) {
 // fuzzy term, the table is traced back from the earliest best-scoring
 // end, preferring to continue a consecutive run when two choices score
 // the same.
+//
+// Not implemented yet: it panics with "fuzzy: unimplemented".
 func (m *Matcher) MatchPositions(candidate string, pos []int) (r Result, out []int, ok bool) {
 	_ = candidate
 	panic(unimplemented)

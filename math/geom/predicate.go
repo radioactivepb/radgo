@@ -13,6 +13,8 @@ const (
 )
 
 // String returns "clockwise", "collinear" or "counter-clockwise".
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (o Orientation) String() string { panic(unimplemented) }
 
 // Orient2D returns a value whose sign is exactly the sign of the
@@ -31,10 +33,14 @@ func (o Orientation) String() string { panic(unimplemented) }
 // expansions only near degeneracy) and with math/big when an intermediate
 // could overflow or underflow float64. If any coordinate is NaN or ±Inf
 // the result is NaN.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func Orient2D(a, b, c Point) float64 { panic(unimplemented) }
 
 // Orient returns the exact sign of [Orient2D] as an Orientation. It
 // returns Collinear when any coordinate is NaN or ±Inf.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func Orient(a, b, c Point) Orientation { panic(unimplemented) }
 
 // InCircle returns a value whose sign is exactly the sign of the in-circle
@@ -46,4 +52,6 @@ func Orient(a, b, c Point) Orientation { panic(unimplemented) }
 //
 // Exactness and NaN behaviour are as for [Orient2D]; this is Shewchuk's
 // incircle predicate.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func InCircle(a, b, c, d Point) float64 { panic(unimplemented) }

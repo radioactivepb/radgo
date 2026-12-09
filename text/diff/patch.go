@@ -33,12 +33,16 @@ type Patch struct {
 // It returns the number of bytes written and the first error: a write
 // error, or an error wrapping ErrInvalid (before anything is written) if
 // a FilePatch is invalid as described at FilePatch.WriteTo.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (p *Patch) WriteTo(w io.Writer) (int64, error) {
 	return 0, errUnimplemented
 }
 
 // String returns p as WriteTo writes it, or a message starting with
 // "diff: " if p is invalid. It is meant for tests and debugging.
+//
+// Not implemented yet: it panics with "diff: unimplemented".
 func (p *Patch) String() string { panic(unimplemented) }
 
 // A FilePatch is the change to one file: a header that names the file
@@ -117,6 +121,8 @@ type FilePatch struct {
 // count as one. It returns "" if strip removes the whole name.
 //
 // Path panics if strip is negative.
+//
+// Not implemented yet: it panics with "diff: unimplemented".
 func (f *FilePatch) Path(strip int) string {
 	panic(unimplemented)
 }
@@ -126,6 +132,8 @@ func (f *FilePatch) Path(strip int) string {
 // Created and Deleted exchanged. f is not modified and the result shares
 // no memory with it. Applying f and then f.Reverse() gives back the text
 // f was applied to.
+//
+// Not implemented yet: it panics with "diff: unimplemented".
 func (f *FilePatch) Reverse() *FilePatch {
 	panic(unimplemented)
 }
@@ -157,12 +165,16 @@ func (f *FilePatch) Reverse() *FilePatch {
 // old or new side, which may lack it. Otherwise WriteTo writes nothing and
 // returns an error wrapping ErrInvalid. It returns the number of bytes
 // written and the first write error.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (f *FilePatch) WriteTo(w io.Writer) (int64, error) {
 	return 0, errUnimplemented
 }
 
 // String returns f as WriteTo writes it, or a message starting with
 // "diff: " if f is invalid. It is meant for tests and debugging.
+//
+// Not implemented yet: it panics with "diff: unimplemented".
 func (f *FilePatch) String() string { panic(unimplemented) }
 
 // A Hunk is one block of changes, written
@@ -244,6 +256,8 @@ type ParseOptions struct {
 // Parse copies what it keeps, so the result does not refer to data, and
 // takes time linear in len(data). It is safe to call from several
 // goroutines at once.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Parse(data []byte, opt *ParseOptions) (*Patch, error) {
 	return nil, errUnimplemented
 }
@@ -272,6 +286,8 @@ func FormatTimestamp(t time.Time) string {
 // traditional "Mon Jan  2 15:04:05 2006" format of older tools (read as
 // UTC since it has no zone). It returns an error wrapping ErrInvalid for
 // anything else.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func ParseTimestamp(s string) (time.Time, error) {
 	return time.Time{}, errUnimplemented
 }

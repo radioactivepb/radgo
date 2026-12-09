@@ -46,10 +46,14 @@ type EncOptions struct {
 //
 // The result is a new slice owned by the caller. v is not retained, and
 // may be used by several goroutines at once as long as none modifies it.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Marshal(v any) ([]byte, error) { return EncOptions{}.Marshal(v) }
 
 // Marshal returns the MessagePack encoding of v; see the package-level
 // [Marshal].
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (o EncOptions) Marshal(v any) ([]byte, error) {
 	return o.Append(nil, v)
 }
@@ -58,6 +62,8 @@ func (o EncOptions) Marshal(v any) ([]byte, error) {
 // On error it returns b unchanged (its spare capacity may have been
 // written). Reusing one buffer, as in b, err = o.Append(b[:0], v), avoids
 // allocating the output on every call.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (o EncOptions) Append(b []byte, v any) ([]byte, error) {
 	return b, errUnimplemented
 }
@@ -81,6 +87,8 @@ func (enc *Encoder) SetOptions(o EncOptions) { enc.opts = o }
 // Encode writes the encoding of v to the stream in one Write call. It
 // returns the errors of [Marshal] and of the writer; nothing is written
 // when encoding fails. v is not retained.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (enc *Encoder) Encode(v any) error {
 	return errUnimplemented
 }

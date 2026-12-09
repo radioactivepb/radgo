@@ -55,6 +55,8 @@ func (u Unit) String() string {
 //
 // The lines are substrings of s and share its memory. Since strings are
 // comparable, the result can be passed straight to Slices.
+//
+// Not implemented yet: it panics with "diff: unimplemented".
 func SplitLines(s string) []string {
 	panic(unimplemented)
 }
@@ -62,6 +64,8 @@ func SplitLines(s string) []string {
 // SplitWords cuts s at Unicode word boundaries (UAX #29): each word,
 // each punctuation character and each run of white space is one token.
 // Joining the tokens gives s back. The tokens are substrings of s.
+//
+// Not implemented yet: it panics with "diff: unimplemented".
 func SplitWords(s string) []string {
 	panic(unimplemented)
 }
@@ -69,6 +73,8 @@ func SplitWords(s string) []string {
 // SplitGraphemes cuts s into user-perceived characters (UAX #29 extended
 // grapheme clusters). Joining the tokens gives s back. The tokens are
 // substrings of s.
+//
+// Not implemented yet: it panics with "diff: unimplemented".
 func SplitGraphemes(s string) []string {
 	panic(unimplemented)
 }
@@ -89,6 +95,8 @@ func SplitGraphemes(s string) []string {
 // MaxElements tokens, and ErrInvalid for an invalid unit or option. It
 // does not keep or modify a and b, and is safe to call from several
 // goroutines at once.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Text(a, b []byte, unit Unit, opt *Options) (Script, error) {
 	return Script{}, errUnimplemented
 }

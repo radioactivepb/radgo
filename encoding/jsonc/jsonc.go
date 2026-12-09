@@ -236,6 +236,8 @@ func (e *DecodeError) Unwrap() error { return e.Err }
 // Standardize returns plain JSON for the JSONC document src using the
 // default options. It is (*Options)(nil).Standardize(src): see that method
 // for the output, errors and ownership. Safe for concurrent use.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Standardize(src []byte) ([]byte, error) {
 	return (*Options)(nil).Standardize(src)
 }
@@ -243,6 +245,8 @@ func Standardize(src []byte) ([]byte, error) {
 // StandardizeInPlace is Standardize writing into b itself, using the
 // default options. It is (*Options)(nil).StandardizeInPlace(b): see that
 // method.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func StandardizeInPlace(b []byte) error {
 	return (*Options)(nil).StandardizeInPlace(b)
 }
@@ -251,12 +255,16 @@ func StandardizeInPlace(b []byte) error {
 // options, with nothing but whitespace and comments after it. It is
 // (*Options)(nil).Valid(src). src is not modified or retained. Safe for
 // concurrent use.
+//
+// Not implemented yet: it panics with "jsonc: unimplemented".
 func Valid(src []byte) bool { return (*Options)(nil).Valid(src) }
 
 // Unmarshal decodes the JSONC document data into v using the default
 // options, like json.Unmarshal. It is (*Options)(nil).Unmarshal(data, v):
 // see that method for the rules, errors and ownership. Safe for concurrent
 // use as long as concurrent calls do not share v.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Unmarshal(data []byte, v any) error {
 	return (*Options)(nil).Unmarshal(data, v)
 }
@@ -283,6 +291,8 @@ func Unmarshal(data []byte, v any) error {
 // MaxSize, the first byte over the limit) or MaxDepth (Offset is the
 // bracket that crossed it), ErrDuplicateKey for a repeated key, and nil for
 // other invalid input.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (o *Options) Standardize(src []byte) ([]byte, error) {
 	return nil, errUnimplemented
 }
@@ -295,6 +305,8 @@ func (o *Options) Standardize(src []byte) ([]byte, error) {
 // o is retained after the call returns. The caller must not read or write
 // b from another goroutine during the call; calls on different buffers may
 // run concurrently.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (o *Options) StandardizeInPlace(b []byte) error {
 	return errUnimplemented
 }
@@ -303,6 +315,8 @@ func (o *Options) StandardizeInPlace(b []byte) error {
 // options (a nil o means the defaults), without allocating the output. It
 // returns false for input longer than MaxSize. src and *o are not modified
 // or retained. Safe for concurrent use.
+//
+// Not implemented yet: it panics with "jsonc: unimplemented".
 func (o *Options) Valid(src []byte) bool { panic(unimplemented) }
 
 // Unmarshal validates and standardizes data as Standardize does, then
@@ -322,6 +336,8 @@ func (o *Options) Valid(src []byte) bool { panic(unimplemented) }
 // data and *o are not modified or retained, and nothing stored in v
 // aliases data (strings and RawMessage values are copies). Safe for
 // concurrent use as long as concurrent calls do not share v.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (o *Options) Unmarshal(data []byte, v any) error {
 	return errUnimplemented
 }

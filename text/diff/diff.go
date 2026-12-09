@@ -22,8 +22,10 @@ var (
 	// ErrUnsupported means the input uses a feature this package
 	// recognises but does not handle: Parse finding a context, normal or
 	// ed diff; Apply given a FilePatch with Binary set; an Algorithm that
-	// is planned but not implemented yet (Patience, Histogram).
-	ErrUnsupported = errors.New("diff: unsupported feature")
+	// is planned but not implemented yet (Patience, Histogram). It wraps
+	// errors.ErrUnsupported, so errors.Is(err, errors.ErrUnsupported)
+	// also holds for it.
+	ErrUnsupported = fmt.Errorf("diff: %w", errors.ErrUnsupported)
 
 	// ErrInvalid means an argument is malformed: an option set to a
 	// value outside its named constants (an Algorithm, Space, Unit,
@@ -210,6 +212,8 @@ func (s Script) Unchanged() bool {
 // split it with SplitLines and call Slices.
 //
 // The groups are new slices of new Edits; s is not modified.
+//
+// Not implemented yet: it panics with "diff: unimplemented".
 func (s Script) Group(context int) [][]Edit {
 	panic(unimplemented)
 }
@@ -349,6 +353,8 @@ type Options struct {
 //
 // Slices does not keep or modify a and b. It is safe to call from
 // several goroutines at once, including on the same slices.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Slices[T comparable](a, b []T, opt *Options) (Script, error) {
 	return Script{}, errUnimplemented
 }

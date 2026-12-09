@@ -52,6 +52,8 @@ const (
 // String returns the part's node-semver name: "major", "minor", "patch",
 // "premajor", "preminor", "prepatch", "prerelease" or "release", or
 // "Part(n)" for an unknown value.
+//
+// Not implemented yet: it panics with "semver: unimplemented".
 func (p Part) String() string {
 	panic(unimplemented)
 }
@@ -68,15 +70,23 @@ func (p Part) String() string {
 // math.MaxUint64 would wrap) or ErrInvalid (an unknown p, a preid that
 // is not dot-separated valid pre-release identifiers, Release on a
 // release). On error v is returned unchanged.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (v Version) Inc(p Part, preid string) (Version, error) {
 	return v, errUnimplemented
 }
 
 // IncMajor is Inc(Major, "").
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (v Version) IncMajor() (Version, error) { return v.Inc(Major, "") }
 
 // IncMinor is Inc(Minor, "").
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (v Version) IncMinor() (Version, error) { return v.Inc(Minor, "") }
 
 // IncPatch is Inc(Patch, "").
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (v Version) IncPatch() (Version, error) { return v.Inc(Patch, "") }

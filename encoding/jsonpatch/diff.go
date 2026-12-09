@@ -21,6 +21,8 @@ package jsonpatch
 // *LimitError past MaxDepth, MaxNodes, MaxWork or, for the result,
 // MaxOperations. Diff does not modify src or dst, and the values in the
 // patch share no maps or slices with them. Safe for concurrent use.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func Diff(src, dst any, opt *Options) (Patch, error) {
 	return nil, errUnimplemented
 }
@@ -33,6 +35,8 @@ func Diff(src, dst any, opt *Options) (Patch, error) {
 // for input that is not valid JSON, has a duplicate member name or is
 // over MaxSize, MaxDepth or MaxNodes. opt may be nil; its UseNumber is
 // ignored. Safe for concurrent use.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func DiffJSON(src, dst []byte, opt *Options) ([]byte, error) {
 	return nil, errUnimplemented
 }

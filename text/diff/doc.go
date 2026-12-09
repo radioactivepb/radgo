@@ -142,7 +142,8 @@
 //   - Return an error matching errors.ErrUnsupported: Slices, Text,
 //     Unified, Parse, ParseTimestamp, Apply, Patch.WriteTo and
 //     FilePatch.WriteTo.
-//   - Return ErrUnsupported (this package's sentinel): Merge3 and Merge.
+//   - Return ErrUnsupported (this package's sentinel, which also matches
+//     errors.ErrUnsupported): Merge3 and Merge.
 //   - Implemented: FormatTimestamp, FuncLine, Script.Dist,
 //     Script.Unchanged, the String methods of Op, Algorithm, Unit and
 //     RegionKind, and the error types' methods.

@@ -2,7 +2,9 @@ package geom
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -91,5 +93,24 @@ func TestStubsFailLoudly(t *testing.T) {
 				t.Fatal("did not panic")
 			}
 		})
+	}
+}
+
+// TestErrUnsupportedWrapsStd checks that this package's ErrUnsupported
+// matches the standard library's errors.ErrUnsupported, so callers can
+// test for either, and that its text starts with the package name.
+func TestErrUnsupportedWrapsStd(t *testing.T) {
+	if !errors.Is(ErrUnsupported, errors.ErrUnsupported) {
+		t.Fatal("errors.Is(ErrUnsupported, errors.ErrUnsupported) = false")
+	}
+	if errors.Is(errors.ErrUnsupported, ErrUnsupported) {
+		t.Fatal("errors.ErrUnsupported matches this package's ErrUnsupported")
+	}
+	wrapped := fmt.Errorf("context: %w", ErrUnsupported)
+	if !errors.Is(wrapped, ErrUnsupported) || !errors.Is(wrapped, errors.ErrUnsupported) {
+		t.Fatalf("wrapped %v does not match both sentinels", wrapped)
+	}
+	if got, want := ErrUnsupported.Error(), "geom: "; !strings.HasPrefix(got, want) {
+		t.Fatalf("ErrUnsupported.Error() = %q, want prefix %q", got, want)
 	}
 }

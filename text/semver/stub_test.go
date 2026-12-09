@@ -2,6 +2,8 @@ package semver
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -26,7 +28,6 @@ func TestStubsFailLoudly(t *testing.T) {
 		"Version.Less":                  func() { v.Less(w) },
 		"Version.Equal":                 func() { v.Equal(w) },
 		"Version.Tag":                   func() { v.Tag() },
-		"Version.MarshalText":           func() { v.MarshalText() },
 		"Comparator.Matches":            func() { c.Matches(v) },
 		"Comparator.String":             func() { _ = c.String() },
 		"Range.Contains":                func() { r.Contains(v) },
@@ -62,6 +63,7 @@ func TestStubsFailLoudly(t *testing.T) {
 		"Version.WithPrerelease": func() error { _, err := v.WithPrerelease("rc", "1"); return err },
 		"Version.WithBuild":      func() error { _, err := v.WithBuild("abc"); return err },
 		"Version.UnmarshalText":  func() error { var u Version; return u.UnmarshalText([]byte("1.2.3")) },
+		"Version.MarshalText":    func() error { _, err := v.MarshalText(); return err },
 	}
 	for name, f := range errs {
 		t.Run(name, func(t *testing.T) {
@@ -69,5 +71,24 @@ func TestStubsFailLoudly(t *testing.T) {
 				t.Fatalf("err = %v, want one matching errors.ErrUnsupported", err)
 			}
 		})
+	}
+}
+
+// TestErrUnsupportedWrapsStd checks that this package's ErrUnsupported
+// matches the standard library's errors.ErrUnsupported, so callers can
+// test for either, and that its text starts with the package name.
+func TestErrUnsupportedWrapsStd(t *testing.T) {
+	if !errors.Is(ErrUnsupported, errors.ErrUnsupported) {
+		t.Fatal("errors.Is(ErrUnsupported, errors.ErrUnsupported) = false")
+	}
+	if errors.Is(errors.ErrUnsupported, ErrUnsupported) {
+		t.Fatal("errors.ErrUnsupported matches this package's ErrUnsupported")
+	}
+	wrapped := fmt.Errorf("context: %w", ErrUnsupported)
+	if !errors.Is(wrapped, ErrUnsupported) || !errors.Is(wrapped, errors.ErrUnsupported) {
+		t.Fatalf("wrapped %v does not match both sentinels", wrapped)
+	}
+	if got, want := ErrUnsupported.Error(), "semver: "; !strings.HasPrefix(got, want) {
+		t.Fatalf("ErrUnsupported.Error() = %q, want prefix %q", got, want)
 	}
 }

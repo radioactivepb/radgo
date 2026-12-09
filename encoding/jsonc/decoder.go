@@ -62,6 +62,8 @@ func NewDecoder(r io.Reader, opt *Options) *Decoder {
 // unusable and every later call returns the same error. A *DecodeError is
 // not sticky: the value was well-formed and the next Decode reads the value
 // after it.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func (d *Decoder) Decode(v any) error {
 	if d.r == nil {
 		return errNoReader
@@ -77,6 +79,8 @@ func (d *Decoder) Decode(v any) error {
 // read error or an earlier sticky error, makes it return true, so the next
 // Decode reports the problem instead of the loop ending silently. On a zero
 // Decoder it returns true (Decode then returns its error).
+//
+// Not implemented yet: it panics with "jsonc: unimplemented".
 func (d *Decoder) More() bool {
 	if d.r == nil {
 		return true

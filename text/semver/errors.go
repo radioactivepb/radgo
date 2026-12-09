@@ -23,8 +23,10 @@ var (
 	ErrOverflow = errors.New("semver: number overflows uint64")
 
 	// ErrUnsupported reports a request the chosen dialect does not
-	// define, such as ParseRange with the GoModule dialect.
-	ErrUnsupported = errors.New("semver: unsupported")
+	// define, such as ParseRange with the GoModule dialect. It wraps
+	// errors.ErrUnsupported, so errors.Is(err, errors.ErrUnsupported)
+	// also holds for it.
+	ErrUnsupported = fmt.Errorf("semver: %w", errors.ErrUnsupported)
 )
 
 // SyntaxError describes why a version or range string was rejected. It

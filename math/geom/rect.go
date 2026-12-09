@@ -25,59 +25,91 @@ var EmptyRect = Rect{Min: Point{math.Inf(1), math.Inf(1)}, Max: Point{math.Inf(-
 
 // RectXYWH returns the rectangle with corner (x, y), width w and height
 // h. Negative sizes extend left or down from (x, y).
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func RectXYWH(x, y, w, h float64) Rect { panic(unimplemented) }
 
 // BoundsOf returns the smallest Rect containing all of pts, or EmptyRect
 // when pts is empty. Non-finite points are skipped.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func BoundsOf(pts ...Point) Rect { panic(unimplemented) }
 
 // XYWH returns Min.X, Min.Y and the width and height. image/gfx's Rect
 // converts with gfx.Rect{X: x, Y: y, W: w, H: h}. An empty r returns all
 // zeros.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) XYWH() (x, y, w, h float64) { panic(unimplemented) }
 
 // IsEmpty reports whether r contains no point.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) IsEmpty() bool { panic(unimplemented) }
 
 // Dx returns the width, or 0 when r is empty.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) Dx() float64 { panic(unimplemented) }
 
 // Dy returns the height, or 0 when r is empty.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) Dy() float64 { panic(unimplemented) }
 
 // Center returns the midpoint of r. It is meaningless for an empty r.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) Center() Point { panic(unimplemented) }
 
 // Contains reports whether p lies in r, edges included.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) Contains(p Point) bool { panic(unimplemented) }
 
 // ContainsRect reports whether s lies entirely in r. An empty s is
 // contained in every Rect.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) ContainsRect(s Rect) bool { panic(unimplemented) }
 
 // Overlaps reports whether r and s share at least one point (touching
 // edges count).
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) Overlaps(s Rect) bool { panic(unimplemented) }
 
 // Intersect returns the common part of r and s, which may be empty.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) Intersect(s Rect) Rect { panic(unimplemented) }
 
 // Union returns the smallest Rect containing r and s. An empty argument
 // is ignored.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) Union(s Rect) Rect { panic(unimplemented) }
 
 // Extend returns the smallest Rect containing r and p. A non-finite p is
 // ignored.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) Extend(p Point) Rect { panic(unimplemented) }
 
 // Inset returns r shrunk by d on every side (grown when d is negative).
 // The result may be empty.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) Inset(d float64) Rect { panic(unimplemented) }
 
 // Transform returns the bounding box of r's four corners after m. An
 // empty r stays empty.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) Transform(m Affine) Rect { panic(unimplemented) }
 
 // Ring returns r's corners as a counter-clockwise ring starting at Min,
 // or nil when r is empty.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func (r Rect) Ring() Ring { panic(unimplemented) }

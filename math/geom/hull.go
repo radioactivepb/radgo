@@ -7,6 +7,8 @@ package geom
 // skipped. It uses Andrew's monotone chain with the exact [Orient]
 // predicate, so the result is the exact hull of the input; O(n log n)
 // time, O(n) extra memory. It does not keep or modify pts.
+//
+// Not implemented yet: it panics with "geom: unimplemented".
 func ConvexHull(pts []Point) Ring { panic(unimplemented) }
 
 // SimplifyOptions configures [SimplifyDP] and [SimplifyVW]. A nil
@@ -34,6 +36,8 @@ type SimplifyOptions struct {
 //
 // Errors: [ErrNonFinite] (in an [*InputError]) for a non-finite point or
 // tol, [ErrInvalid] for a negative tol, [ErrTooLarge] over the limits.
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func SimplifyDP(pts []Point, tol float64, opt *SimplifyOptions) ([]Point, error) {
 	return nil, errUnimplemented
 }
@@ -45,6 +49,8 @@ func SimplifyDP(pts []Point, tol float64, opt *SimplifyOptions) ([]Point, error)
 // a heap.
 //
 // Errors are as for [SimplifyDP].
+//
+// Not implemented yet: it returns an error matching errors.ErrUnsupported.
 func SimplifyVW(pts []Point, minArea float64, opt *SimplifyOptions) ([]Point, error) {
 	return nil, errUnimplemented
 }

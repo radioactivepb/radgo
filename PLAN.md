@@ -36,7 +36,7 @@ Status as of 2026-12-07: round 2 in progress (sections below).
 What this means:
 
 1. **Print2CAD stable comes first.** Its packages are cad/dxf, cad/drawing, cad/cleanup, doc/pdf and font/outlinetext; image, exif/jpegmeta, textenc and fonts come next. Print2CAD 0.2.3 can ship on radlib v0.4.0. Fixes found today go into radlib **v0.4.1**: bug fixes only, and every commit in the range is reviewed.
-2. **Large features are paused:** browser engine, JS engine, GPU renderer, toolkit packages and sketch/* branches. Each one stopped at a clean point with pick-up notes (see "Paused feature work" below).
+2. **Huge browser features are paused** (revised 11:22 AM CST: "keep the library work going too ... Just keep huge browser features paused like the js engine and whatnot"): JS engine, GPU renderer, web/dom, web/layout, css engine, event loop and bindings. Each stopped at a clean point with pick-up notes. Normal library work goes on, reviewed as usual: toolkit packages, fixes, audits, fuzzing, docs, and small browser-adjacent pieces that are useful alone (origin, URL, HTTP, image decoders, CSP). New packages start in the stable shape the API review sets.
 3. **Queue order:**
    - (1) read in;
    - (2) bugs;
@@ -118,8 +118,9 @@ Every branch below builds. Each has "Pick-up notes" at the top of its DESIGN.md 
 | sketch/web-layout | 11f3b5e | Not reviewed yet. Left to do: godoc on query.go and paint.go, a quick-start example, DESIGN §9 and §20 rewritten for font/fontset. |
 | sketch/font-match | 8180783 | Not reviewed yet. font/fontset and font/fontconfig skeletons. Four open questions block implementation: where it lives, the sfnt additions, the web-font sharing key, and layout's reply on names. |
 | sketch/displaylist | 1c03227 | GPU sketch revision, part done. Required items 1, 2 and 5–8 are done. Item 3 is done except the toolchain line and radui's static window test. Item 4 (signal masking) is not done. The shim passed rc-check on Go 1.24.7, 1.25.0, 1.26.0 and 1.27.0. |
-| be/sketch-wpt, be/sketch-eventloop | (worker) | Browser Engine worker; heads go in its report. |
-| tk sketch/jsonpatch, jsonc, diff, glob, semver, fuzzy | (worker) | Toolkit worker; heads go in its report. |
+| be/sketch-eventloop | 273b20d | Reviewed (approve with changes, all handled). Paused; 3 JS-microtask questions open (nil realm for host microtasks, HostError for Go panics, Interrupted check between jobs). |
+| be/sketch-wpt | 0a0c293 | Reviewed (approve with changes, all handled). Paused; open: public web/wpt placement, sharing the subset with radui, size budget. |
+| tk sketch/semver 5411d3f, jsonc 808c6ca, jsonpatch 4436ca8, glob 4a182fa, diff 4e2d01c, fuzzy 41f61b5, lru 2060324, btree f931508, msgpack ab1a846, geom 9750fc0 | | Not paused (toolkit resumed): revisions pending, after tk/apicompat. |
 
 GPU permanent loader: the plan is written as a document only (recommended option E, a "guest loader" running the system ld.so on a thread the Go runtime doesn't manage). It is under review. It goes here and to Josh once reviewed.
 

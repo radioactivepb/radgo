@@ -124,11 +124,21 @@ func FuzzParse(f *testing.F) {
 }
 
 // TestPathological runs the inputs from cmark's pathological tests, which
-// made naive parsers quadratic or worse.
+// made naive parsers quadratic or worse. Each must parse and render in
+// under a second; the race detector slows code 2 to 20 times, so under
+// it the budget is ten seconds. Every case is linear: a quadratic or
+// cubic one at these sizes takes many times the budget (deeply nested
+// lists, depth 2000 or 4 MB, took 2.7 s before findNextNonspace cached
+// its result; it now takes under 0.1 s).
 func TestPathological(t *testing.T) {
 	n := 30000
+	depth := 2000
 	if testing.Short() {
-		n = 5000
+		n, depth = 5000, 500
+	}
+	budget := time.Second
+	if raceEnabled {
+		budget = 10 * time.Second
 	}
 	r := strings.Repeat
 	cases := map[string]string{
@@ -141,7 +151,7 @@ func TestPathological(t *testing.T) {
 		"cmark issue 172":           r("a**b", n) + r("c* ", n),
 		"nested brackets":           r("[", n) + "a" + r("]", n),
 		"nested block quotes":       r("> ", n) + "a",
-		"deeply nested lists":       buildNestedLists(1000),
+		"deeply nested lists":       buildNestedLists(depth),
 		"backticks":                 buildBackticks(2000),
 		"unclosed links A":          r("[a](<b", n),
 		"unclosed links B":          r("[a](b", n),
@@ -167,8 +177,8 @@ func TestPathological(t *testing.T) {
 		doc := Parse([]byte(src), nil)
 		var b strings.Builder
 		RenderHTML(&b, doc, nil)
-		if d := time.Since(start); d > time.Second || testing.Verbose() {
-			if d > time.Second {
+		if d := time.Since(start); d > budget || testing.Verbose() {
+			if d > budget {
 				t.Errorf("%s: took %v", name, d)
 			} else {
 				t.Logf("%s: %v", name, d)

@@ -25,9 +25,28 @@ Josh (via the lead PM): the lead team picks up from the other team's 3 PM hand-o
 | L7 | Cap the matroska header-stripping prefix (security K1, medium) | RL fix/mkv-strip-prefix | in progress | senior, reviewer | |
 
 ## Needs Josh
-| # | Task | Waits on |
+Plain English; the lead PM relays these to Josh. (This replaces MORNING.md, Josh's list.)
+
+Open decisions, whenever it suits:
+| # | Decision | Notes |
 |---|---|---|
-| J5 | Real-Mac checks: stuck menus, submenu crash, Cmd+W, VoiceOver | Josh's Mac back online |
+| D1 | RadTrace licence and the copyright holder's legal name | The draft says "Radon". |
+| D2 | Which packages to bring in from RadTerm, gurl, radlux and radlink, if any | Candidates are in the other team's release/handoff-2026-12-09.md. |
+| D3 | Which real GPUs and Macs are available for graphics testing | |
+| D4 | When to start a niton (browser) session | |
+| D5 | feat/dwg: the ODA specification PDF question | The lead PM is asking Josh; the branch stays until then. |
+
+Tests on Josh's machines, whenever it suits:
+| # | Test | Waits on |
+|---|---|---|
+| J5 | RadPad real-Mac checks: menus, submenu click, Cmd+W on the last tab, VoiceOver | Josh's Mac |
+| J6 | RadTrace 1.0.0-rc1, once RadTrace resumes: re-test the O/0 fix on Josh's own file, and open the DXFs in AutoCAD 2004 (until then, `"version": "R2004"` in print2cad.json gives 2004-format files from test3) | RadTrace resuming |
+| J7 | Windows serial checklist (the step 6 error text matters most) | Windows machine |
+| J8 | DWG calibration with dwg-calibration-49b4c25.zip | |
+| J9 | radui HiDPI keys on real KDE at 125% and 150% scale, and on real Windows and macOS | Josh's machines |
+| J10 | radui accessibility on a real Mac: VoiceOver announcements (posting target) and the spin button's value | Josh's Mac |
+
+Optional: the app/update Windows test, the Defender submission, code signing, a tag-push allow rule, and removing the old token from Josh's Claude preferences.
 
 ## Bug-fix and testing round (now)
 | # | Task | Repo / branch | State | Owner | Waits on |

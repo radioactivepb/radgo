@@ -2336,7 +2336,7 @@ Goal: with the JIT off, script/js runs within 3x of Node.js on four standard ben
 
 ## app/build: pure-Go build orchestrator (built 2026-12-08 11:15 PM CST, branch be/app-build, awaiting review)
 
-Josh (2026-12-08 10:55 PM CST): "just orchestrate the build, sort of replace a makefile with it". Built as `app/build` (experimental), about 1,900 lines of code plus 900 of tests:
+Josh (2026-12-08 10:55 PM CST): "just orchestrate the build, sort of replace a makefile with it". Built as `app/build` (experimental), about 2,400 lines including doc comments, plus 900 of tests:
 - A project's `build.go` (`//go:build ignore`) calls `build.New(nil)`, describes steps, then `b.Main()`; run with `go run build.go [flags] [step...]`. Flags: `-Dname=value` (typed options `b.String/Bool/Int`, returned at once), `-j N`, `-n` dry run, `-f` ignore cache, `-v` print commands, `-l` list.
 - Step graph with `DependOn`, parallel execution with cancellation on failure, cycle detection, line-prefixed output while steps overlap. `Task` interface: `*Step`, `*Exe`, or any user type embedding `*Step`.
 - Cache: steps that declare `Inputs` (globs with `**`) or `Key` are skipped while the hash of their key strings, input files and dependency outputs matches and their `Outputs` exist (`.build-cache/keys`). go steps rely on the go tool's own cache.

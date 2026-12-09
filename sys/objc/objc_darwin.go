@@ -288,9 +288,13 @@ func (id ID) Release() { id.Send("release") }
 // Retain sends retain.
 func (id ID) Retain() ID { return id.Send("retain") }
 
-// RespondsTo reports whether the object answers sel.
+// RespondsTo reports whether the object answers sel. A name with a NUL
+// byte names no selector, so the answer is false (Sel would panic).
 func (id ID) RespondsTo(sel string) bool {
-	return id != 0 && id.SendBool("respondsToSelector:", Sel(sel))
+	if id == 0 || strings.IndexByte(sel, 0) >= 0 {
+		return false
+	}
+	return id.SendBool("respondsToSelector:", Sel(sel))
 }
 
 // PoolPush starts an autorelease pool; pass its result to PoolPop on the

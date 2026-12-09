@@ -81,6 +81,11 @@ func TestNamesWithNUL(t *testing.T) {
 	if Func("getpid\x00x") != 0 {
 		t.Error("Func with NUL found getpid")
 	}
+	pool := PoolPush()
+	defer PoolPop(pool)
+	if s := String("x"); !s.RespondsTo("length") || s.RespondsTo("length\x00junk") {
+		t.Error("RespondsTo: want true for length, false (no panic) with a NUL")
+	}
 	defer func() {
 		if recover() == nil {
 			t.Error("Sel with NUL did not panic")

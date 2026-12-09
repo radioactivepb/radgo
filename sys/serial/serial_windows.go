@@ -107,6 +107,13 @@ type sysPort struct {
 	wmu      sync.Mutex // serialises Writes (one overlapped structure)
 }
 
+// call calls a Win32 function that returns a BOOL. Like LazyProc.Call it
+// is marked uintptrescapes: arguments converted from pointers keep their
+// objects alive, and on the heap, until the call returns. Without it a
+// structure on the caller's stack could move between the conversion and
+// the system call.
+//
+//go:uintptrescapes
 func call(p *syscall.LazyProc, args ...uintptr) error {
 	if err := p.Find(); err != nil {
 		return err

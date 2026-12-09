@@ -93,7 +93,10 @@ func DwmGetColorizationColor() (argb uint32, err error) {
 // DwmFlush waits until the compositor has shown the next frame.
 func DwmFlush() error { return hresultCall(procDwmFlush) }
 
-// hresultCall calls a function that returns an HRESULT.
+// hresultCall calls a function that returns an HRESULT. Like Proc.Call
+// it keeps pointer arguments alive and on the heap.
+//
+//go:uintptrescapes
 func hresultCall(p *Proc, args ...uintptr) error {
 	if err := p.Find(); err != nil {
 		return err

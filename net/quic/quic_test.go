@@ -356,3 +356,23 @@ func TestResetPastStreamLimit(t *testing.T) {
 		t.Fatalf("got %v, want FLOW_CONTROL_ERROR", err)
 	}
 }
+
+// TestRetireQueueBounded: NEW_CONNECTION_ID frames that each retire the
+// previous ID must not queue more than maxRetireQueue RETIRE_CONNECTION_ID
+// frames (RFC 9000 5.1.2 lets us close with CONNECTION_ID_LIMIT_ERROR).
+func TestRetireQueueBounded(t *testing.T) {
+	c := testConn()
+	var p []byte
+	for seq := uint64(1); seq <= 200; seq++ {
+		p = append(p, 0x18)
+		p = AppendVarint(p, seq)
+		p = AppendVarint(p, seq)
+		p = append(p, 1, byte(seq))
+		p = append(p, make([]byte, 16)...)
+	}
+	_, err := c.handleFrames(c.spaces[spaceApp], p, time.Now())
+	var te *TransportError
+	if !errors.As(err, &te) || te.Code != ConnectionIDLimitError || len(c.retireQueue) > maxRetireQueue+1 {
+		t.Fatalf("got %v with %d queued retirements", err, len(c.retireQueue))
+	}
+}

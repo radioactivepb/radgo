@@ -510,6 +510,9 @@ func (c *Conn) newConnectionID(seq, prior uint64, cid, tok []byte) error {
 	if len(c.peerCIDs) > activeCIDLimit {
 		return &TransportError{Code: ConnectionIDLimitError}
 	}
+	if len(c.retireQueue) > maxRetireQueue {
+		return &TransportError{Code: ConnectionIDLimitError, Reason: "too many retired connection IDs"}
+	}
 	c.resetTokens = c.resetTokens[:0]
 	for _, p := range c.peerCIDs {
 		if len(p.token) == 16 {

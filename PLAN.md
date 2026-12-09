@@ -11,6 +11,13 @@
 > 5. **Sketches and reviews.** API sketches include the planned package doc. Reviewers reject any branch where a public API isn't documented, or where using it needs knowledge from outside its own docs.
 > 6. **Backfill.** The audit worker runs a docs pass that lists the packages failing items 1-3 and fixes them in this order: used packages, then browser packages, then the rest.
 > 7. **Top-level guide.** Each repo gets a guide (README or doc.go) with a map of the package areas and where to start.
+>
+> **Documentation gate, additions (Josh, 2026-12-08 10:50 PM CST, restated):** the gate above is a required merge gate and reviewers enforce it. Specifics:
+> - Package docs give purpose, when to use it, and a standalone quick start. Every export documents errors, concurrency safety and units.
+> - Runnable Examples for every package of real size. A concept shared by many packages gets one explanation page that the others link to.
+> - Reviewers reject undocumented or context-dependent interfaces.
+> - The doc audit goes: packages the apps use, then browser packages, then the rest. It checks that docs are accurate (match behaviour, units, errors), not only present.
+> - Each library has a top-level guide (README or doc.go) with a map of the areas and where to start.
 
 General-purpose libraries, including every reusable piece of the niton
 browser engine: HTML, DOM, CSS, layout, fetch, the JS engine, the event
@@ -2322,3 +2329,18 @@ Rule LB12a changed too: a break before GL is now suppressed after BA (it was onl
 - font/shape: only newly assigned characters change; 31 new Mn marks and 12,334 Lo characters now shape as assigned instead of Cn.
 - bidi: a new Bidi_Mirroring_Glyph pair, U+221D to U+1DB10 (and U+1DB10 back). It affects `bidi.Mirror` and shaping. The other new mirror pairs (U+2E62/U+2E63, U+1DB03/U+1DB04 and more) are for new characters.
 - Regenerating with the pinned 17.0.0 files reproduced the committed tables exactly for all eight packages: the five unicode packages, and text/regex, net/idna and font/shape.
+
+## JS engine performance goal (Josh, 2026-12-08 10:50 PM CST)
+
+Goal: with the JIT off, script/js runs within 3x of Node.js on four standard benchmarks (candidates: Richards, DeltaBlue, Splay, a RegExp or string-heavy suite such as one from Octane or SunSpider; pick the four when the engine can run them). It is secondary to spec conformance: test262 pass rate comes first, and no speed trick may trade away correctness. Open: Josh can change the 3x figure or the benchmark set. Measure Node with `--jitless` for a fair baseline. Record results in script/js/DESIGN.md.
+
+## Idea: pure-Go build tool (not a commitment; Josh spitballing, 2026-12-08 10:50 PM CST)
+
+Josh wants build tooling "kind of like how Zig build works". Sketch:
+- A project has a `build.go` (a normal Go program, `//go:build ignore` or in its own `internal/build` module) that describes steps with a small stdlib-only API: `b := build.New(); exe := b.Executable("notes", "./apps/notes"); b.Step("test", ...); b.Step("package", ...)`. Run it with `go run ./build.go <step> [flags]`, so there is no new language or installed tool, only Go.
+- Steps form a graph with declared inputs and outputs, so unchanged steps are skipped (hash of inputs, stored in a cache dir).
+- Cross-compile targets as values (`build.Target{OS: "linux", Arch: "arm64"}`), `CGO_ENABLED=0` forced, matrix runs in parallel. Standard options: `-target`, `-release` (strip, trimpath, version stamp from git tag).
+- Packaging steps reuse radlib `app/pack`: AppImage, Flatpak manifest, macOS `.app` bundle (plus zip or dmg later), and an optional Windows zip. Icons, desktop entry and Info.plist come from one app description.
+- Release step: checksums, notes from the PLAN, upload to Gitea/GitHub releases, and a workflow file generator for Forgejo/GitHub Actions.
+- Likely package home: `app/build` in radlib-go (library) with a thin `cmd` wrapper only if needed. First slice: targets, executable, test and package steps; leave caching and release upload for later.
+- Open questions: how much of this is better left to `go build` plus a Makefile; whether a library API or a `go run` script is the better face. Decide after seeing what `app/pack` already covers.

@@ -367,7 +367,7 @@ func TestVerifyRejectsOutOfRangeDates(t *testing.T) {
 	for name, claims := range map[string]map[string]any{
 		"iat 9.3e18":        {"iat": 9.3e18},
 		"iat max int64":     {"iat": json.Number("9223372036854775807")},
-		"iat year 10000":    {"iat": 253402300800},
+		"iat year 10000":    {"iat": int64(253402300800)},
 		"exp 1e300":         {"exp": 1e300},
 		"exp -1e300":        {"exp": -1e300},
 		"auth_time 9.3e18":  {"auth_time": 9.3e18},
@@ -377,7 +377,7 @@ func TestVerifyRejectsOutOfRangeDates(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if _, err := v.Verify(ctx, f.token(t, f.key, map[string]any{"exp": 253402300799})); err != nil {
+	if _, err := v.Verify(ctx, f.token(t, f.key, map[string]any{"exp": int64(253402300799)})); err != nil {
 		t.Fatalf("exp in year 9999: %v", err)
 	}
 }

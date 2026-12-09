@@ -165,6 +165,8 @@ func signFile(key *minisign.PrivateKey, path, comment string) ([]byte, error) {
 // [Builder.Publish].
 type ForgejoRelease struct {
 	// Server is the server's base URL, such as "https://codeberg.org".
+	// It must be https, because the token is sent with every request
+	// (http is allowed for localhost only).
 	Server string
 	// Repo is "owner/name".
 	Repo string
@@ -204,6 +206,9 @@ func (b *Builder) Publish(name string, rel *ForgejoRelease, from ...Task) *Step 
 	return b.newStep(name, func(ctx context.Context, run *Run) error {
 		if r.Token == "" {
 			return errors.New("publish: no token")
+		}
+		if err := secureURL(r.Server); err != nil {
+			return fmt.Errorf("publish: server %w", err)
 		}
 		c := &forgejo{rel: &r, client: r.Client}
 		if c.client == nil {

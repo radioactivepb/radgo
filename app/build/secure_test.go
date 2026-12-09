@@ -1,0 +1,72 @@
+package build
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"git.radon.win/radon/radlib-go/app/pack"
+)
+
+func TestSecureURL(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		"https://codeberg.org":          true,
+		"https://git.example.com/sub/":  true,
+		"http://127.0.0.1:3000":         true,
+		"http://localhost:3000/x":       true,
+		"http://[::1]:8080":             true,
+		"http://git.example.com":        false,
+		"http://localhost.example.com":  false,
+		"http://127.0.0.1.example.com/": false,
+		"ftp://example.com/runtime":     false,
+		"codeberg.org":                  false,
+		"https://":                      false,
+		"":                              false,
+	} {
+		if err := secureURL(raw); (err == nil) != ok {
+			t.Errorf("secureURL(%q) = %v, want ok=%v", raw, err, ok)
+		}
+	}
+	// A password in the URL stays out of the error.
+	if err := secureURL("http://user:hunter2@example.com/"); err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("error %v", err)
+	}
+}
+
+// A token is never sent to a plain http server.
+func TestPublishRefusesHTTP(t *testing.T) {
+	b, _ := newTest(t, t.TempDir(), "p")
+	b.Publish("p", &ForgejoRelease{Server: "http://git.example.com", Repo: "me/app", Tag: "v1", Token: "tok"})
+	if err := b.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "not an https URL") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAppImageRuntimePin(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	dir := module(t)
+	rtDir := filepath.Join(dir, "runtimes")
+	os.MkdirAll(rtDir, 0o755)
+	fakeRuntime(t, rtDir, "runtime-x86_64")
+	sum, err := fileHash(filepath.Join(rtDir, "runtime-x86_64"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &pack.App{ID: "com.example.Hello", Name: "Hello", Version: "1.0", Summary: "says hello"}
+	run := func(pin string) error {
+		b, _ := newTest(t, dir, "appimage", "-f")
+		exe := b.Exe("hello", "./cmd/hello", &ExeOptions{Targets: MustTargets("linux/amd64")})
+		b.AppImage("appimage", exe, app, &AppImageOptions{RuntimeDir: "runtimes", RuntimeSHA256: map[string]string{"x86_64": pin}})
+		return b.Run(context.Background())
+	}
+	if err := run(strings.ToUpper(sum)); err != nil {
+		t.Fatalf("matching pin: %v", err)
+	}
+	if err := run(strings.Repeat("0", 64)); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("wrong pin: %v", err)
+	}
+}

@@ -5,14 +5,19 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"git.radon.win/radon/radlib-go/app/pack"
@@ -74,8 +79,19 @@ type AppImageOptions struct {
 	// CacheDir/appimage.
 	RuntimeDir string
 	// RuntimeURL is a fmt pattern for the download; empty means
-	// DefaultAppImageRuntimeURL.
+	// DefaultAppImageRuntimeURL. It must be an https URL (http is
+	// allowed for localhost only).
 	RuntimeURL string
+	// RuntimeSHA256 pins the runtimes: it maps an architecture name
+	// (x86_64, aarch64, i686, armhf) to the lowercase hex SHA-256 of
+	// its runtime file, and a runtime whose hash differs fails the
+	// step, whether it was downloaded, already in the cache or found in
+	// RuntimeDir. Without it a downloaded runtime is trusted on the
+	// strength of TLS alone, and the default URL is a release that is
+	// rebuilt in place; the runtime becomes the start of every AppImage
+	// shipped, so release builds should pin it here or keep vetted
+	// copies in RuntimeDir.
+	RuntimeSHA256 map[string]string
 	// UpdateInfo is embedded for AppImageUpdate (see pack.AppImageOptions).
 	UpdateInfo string
 }
@@ -135,20 +151,39 @@ func (b *Builder) AppImage(name string, exe *Exe, app *pack.App, opt *AppImageOp
 // into the cache when needed.
 func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOptions, arch string) (string, error) {
 	name := "runtime-" + arch
+	want := strings.ToLower(o.RuntimeSHA256[arch])
+	pinned := func(p string) error {
+		if want == "" {
+			return nil
+		}
+		got, err := fileHash(p)
+		if err != nil {
+			return err
+		}
+		if got != want {
+			return fmt.Errorf("AppImage runtime %s has SHA-256 %s, want %s", p, got, want)
+		}
+		return nil
+	}
 	if o.RuntimeDir != "" {
 		p := filepath.Join(r.Path(o.RuntimeDir), name)
-		_, err := os.Stat(p)
-		return p, err
+		if _, err := os.Stat(p); err != nil {
+			return p, err
+		}
+		return p, pinned(p)
 	}
 	p := filepath.Join(b.cacheDir, "appimage", name)
 	if _, err := os.Stat(p); err == nil {
-		return p, nil
+		return p, pinned(p)
 	}
 	pattern := o.RuntimeURL
 	if pattern == "" {
 		pattern = DefaultAppImageRuntimeURL
 	}
 	url := fmt.Sprintf(pattern, arch)
+	if err := secureURL(url); err != nil {
+		return "", err
+	}
 	r.Logf("downloading %s", url)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -172,7 +207,37 @@ func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOption
 	if len(data) < 11 || string(data[8:11]) != "AI\x02" {
 		return "", fmt.Errorf("downloading %s: not an AppImage type 2 runtime", url)
 	}
+	if want != "" {
+		if got := hex.EncodeToString(sha256Sum(data)); got != want {
+			return "", fmt.Errorf("downloading %s: SHA-256 is %s, want %s", url, got, want)
+		}
+	}
 	return p, writeAtomic(p, data, 0o755)
+}
+
+func sha256Sum(data []byte) []byte {
+	h := sha256.Sum256(data)
+	return h[:]
+}
+
+// secureURL reports an error unless raw is an https URL, or an http URL
+// to this machine (for tests and local mirrors). Tokens and downloaded
+// programs must not cross the network in the clear.
+func secureURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return err
+	}
+	switch {
+	case u.Scheme == "https" && u.Host != "":
+		return nil
+	case u.Scheme == "http":
+		h := u.Hostname()
+		if ip := net.ParseIP(h); h == "localhost" || (ip != nil && ip.IsLoopback()) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s: not an https URL", u.Redacted())
 }
 
 // writeAtomic writes data to a temporary file next to p and renames it,

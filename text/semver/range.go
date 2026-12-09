@@ -22,9 +22,13 @@ func (o Op) String() string {
 // Comparator is one primitive comparison, such as ">=1.2.3", that a
 // Range is made of after desugaring. It is a plain value, safe for
 // concurrent use. The zero Comparator (Op 0) matches nothing.
+//
+// A Comparator from Range.Sets never has build metadata: ParseRange drops
+// it, as node-semver does. A Comparator built by hand may have some;
+// Matches ignores it and String writes it.
 type Comparator struct {
-	Op      Op
-	Version Version
+	Op      Op      // the operator; 0 is not valid and matches nothing
+	Version Version // the version compared against, by precedence
 }
 
 // Matches reports whether v satisfies the comparison by precedence alone
@@ -37,7 +41,8 @@ func (c Comparator) Matches(v Version) bool {
 
 // String returns the comparator as Range.String writes it: the operator
 // (none for OpEQ) followed by the version, with no blank between them.
-// Build metadata of the version is written as well.
+// Build metadata of the version, which only a hand-built Comparator can
+// have, is written as well.
 func (c Comparator) String() string {
 	panic(errUnimplemented)
 }
@@ -113,12 +118,17 @@ type Range struct {
 // Then, as node-semver's Range constructor, so that Range.String is
 // byte-identical to node-semver's Range.range:
 //
+//   - build metadata is dropped from every version in the range, as
+//     node-semver writes comparators without it: "1.2.3+b" is "1.2.3",
+//     ">=1.2.3+b <2" is ">=1.2.3 <2.0.0-0", "1.2.3+a - 2.0.0+b" is
+//     ">=1.2.3 <=2.0.0" (build metadata never affects matching anyway);
 //   - blank runs collapse to one space and the ends are trimmed (ASCII
 //     blanks only; node-semver's JavaScript \s also takes Unicode
 //     spaces, which here are an error, a listed difference);
 //   - in each set, ">=0.0.0" (">=0.0.0-0" with IncludePrerelease) is
 //     replaced by "*"; a repeated comparator is kept once, at its first
-//     position; "*" is dropped from a set that has other comparators;
+//     position, judged after build metadata is dropped ("1.2.3+a
+//     1.2.3+b" is "1.2.3"); "*" is dropped from a set that has other comparators;
 //     a set containing "<0.0.0-0" becomes just "<0.0.0-0";
 //   - with several alternatives, sets that are "<0.0.0-0" are dropped
 //     (if all are, the first is kept), and if any remaining set is

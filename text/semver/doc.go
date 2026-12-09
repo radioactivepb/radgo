@@ -42,15 +42,22 @@
 //
 //	// Git tags and Go module versions start with "v": ask for it.
 //	t, err := semver.ParseWith("v1.4", &semver.Options{Dialect: semver.GoModule})
+//	if err != nil {
+//		return err
+//	}
 //	fmt.Println(t, t.Tag()) // 1.4.0 v1.4.0
 //
 //	// Ranges, with npm's meaning.
-//	r, err := semver.ParseRange("^1.2.3 || >=2.5.0 <3", nil)
+//	r := semver.MustParseRange("^1.2.3 || >=2.5.0 <3")
 //	fmt.Println(r.Contains(semver.MustParse("1.9.0"))) // true
 //	fmt.Println(r.Contains(semver.MustParse("2.0.0"))) // false
 //
 //	// Next versions.
-//	next, err := v.Inc(semver.Minor, "") // 1.4.0: the release of 1.4.0-rc.1
+//	next, err := v.Inc(semver.Minor, "")
+//	if err != nil {
+//		return err // ErrOverflow past math.MaxUint64
+//	}
+//	fmt.Println(next) // 1.4.0: the release of 1.4.0-rc.1
 //
 // # Versions
 //

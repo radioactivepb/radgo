@@ -1,17 +1,28 @@
-//go:build linux && amd64 && !cgo
+//go:build linux && amd64
 
 #include "textflag.h"
 
-// trampoline is entered from runtime·cgocall (asmcgocall) on the system
-// stack, with DI = *Frame. The frame layout and this code are the same
-// as sys/ffi's darwin/amd64 trampoline: the System V AMD64 ABI is shared.
+// trampoline is entered from runtime·cgocall (asmcgocall) with the C ABI
+// on the system stack, DI = *Frame. It is the darwin/amd64 trampoline
+// (the System V ABI is the same) plus errno: errno is cleared before the
+// call and read back after it, on the same thread.
 TEXT ·trampoline(SB),NOSPLIT|NOFRAME,$0-0
 	PUSHQ	BP
 	MOVQ	SP, BP
 	PUSHQ	BX
 	PUSHQ	R12
+	PUSHQ	R13
+	PUSHQ	R14		// keeps SP 16-byte aligned
 	MOVQ	DI, BX
 
+	XORQ	R13, R13
+	MOVQ	320(BX), AX	// __errno_location
+	TESTQ	AX, AX
+	JZ	args
+	CALL	AX
+	MOVQ	AX, R13		// &errno, callee-saved across the call
+	MOVL	$0, (R13)
+args:
 	MOVQ	136(BX), R12
 	MOVQ	R12, AX
 	INCQ	AX
@@ -49,8 +60,14 @@ loaded:
 	MOVQ	DX, 280(BX)
 	MOVSD	X0, 288(BX)
 	MOVSD	X1, 296(BX)
-
-	LEAQ	-16(BP), SP
+	TESTQ	R13, R13
+	JZ	done
+	MOVL	(R13), CX
+	MOVL	CX, 328(BX)
+done:
+	LEAQ	-32(BP), SP
+	POPQ	R14
+	POPQ	R13
 	POPQ	R12
 	POPQ	BX
 	POPQ	BP
@@ -59,17 +76,3 @@ loaded:
 
 GLOBL	·trampolineABI0(SB), RODATA, $8
 DATA	·trampolineABI0(SB)/8, $·trampoline(SB)
-
-// Addresses of libc's dl functions, through the PLT.
-TEXT dlopen_tr<>(SB),NOSPLIT|NOFRAME,$0-0
-	JMP	libc_dlopen(SB)
-TEXT dlsym_tr<>(SB),NOSPLIT|NOFRAME,$0-0
-	JMP	libc_dlsym(SB)
-TEXT dlerror_tr<>(SB),NOSPLIT|NOFRAME,$0-0
-	JMP	libc_dlerror(SB)
-GLOBL	·dlopenAddr(SB), RODATA, $8
-DATA	·dlopenAddr(SB)/8, $dlopen_tr<>(SB)
-GLOBL	·dlsymAddr(SB), RODATA, $8
-DATA	·dlsymAddr(SB)/8, $dlsym_tr<>(SB)
-GLOBL	·dlerrorAddr(SB), RODATA, $8
-DATA	·dlerrorAddr(SB)/8, $dlerror_tr<>(SB)

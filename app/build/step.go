@@ -1,7 +1,6 @@
 package build
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,15 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 )
-
-// Task is anything that stands for a step: a [*Step], or a type that
-// embeds one such as [*Exe]. Your own types can embed *Step to be Tasks
-// too.
-type Task interface {
-	step() *Step
-}
 
 // Step is a named node of the build graph. Make steps with the
 // [Builder] methods; the methods here add to a step and return it, so
@@ -45,9 +36,9 @@ type Step struct {
 	// dynOutputs returns outputs known only at run time (Sign's
 	// signatures), or is nil.
 	dynOutputs func() []string
+	// exe is set on steps made by Builder.Exe.
+	exe *exeInfo
 }
-
-func (s *Step) step() *Step { return s }
 
 // Name returns the step's name, the one used on the command line.
 func (s *Step) Name() string { return s.name }
@@ -60,7 +51,7 @@ func (s *Step) Describe(text string) *Step {
 
 // DependOn makes s run after each of deps has finished successfully.
 // It panics if a dependency belongs to another Builder.
-func (s *Step) DependOn(deps ...Task) *Step {
+func (s *Step) DependOn(deps ...*Step) *Step {
 	for _, d := range deps {
 		s.deps = append(s.deps, s.b.own(d))
 	}
@@ -118,9 +109,8 @@ func (s *Step) Key(values ...string) *Step {
 
 func (s *Step) cacheable() bool { return len(s.inputs) > 0 || s.keyed }
 
-// own returns t's step, checking that it belongs to b.
-func (b *Builder) own(t Task) *Step {
-	s := t.step()
+// own returns s, checking that it belongs to b.
+func (b *Builder) own(s *Step) *Step {
 	if s == nil || s.b != b {
 		panic("build: step belongs to another Builder")
 	}
@@ -153,7 +143,7 @@ func (b *Builder) Step(name string, fn func(ctx context.Context, r *Run) error) 
 
 // Group adds a step that does nothing itself and depends on steps, so
 // that one name runs them all. It panics like [Builder.Step].
-func (b *Builder) Group(name string, steps ...Task) *Step {
+func (b *Builder) Group(name string, steps ...*Step) *Step {
 	return b.newStep(name, nil).DependOn(steps...)
 }
 
@@ -178,9 +168,19 @@ func (b *Builder) Cmd(name string, argv ...string) *Step {
 type Run struct {
 	b    *Builder
 	step *Step
-	// Stdout and Stderr receive the step's output. While several steps
-	// run at once, each line is prefixed with the step's name.
+	// Stdout and Stderr receive the step's log: commands' output and
+	// Logf. It is kept and shown only if the step fails, unless -v is
+	// given, in which case it streams by (each line prefixed with the
+	// step's name while several steps run). Use Printf for output that
+	// is the point of the step.
 	Stdout, Stderr io.Writer
+}
+
+// Printf writes to the build's standard output right away, whether or
+// not the step fails or -v is given: for steps whose result is text,
+// such as printing the version. A newline is added if missing.
+func (r *Run) Printf(format string, args ...any) {
+	r.b.ui.printOut(fmt.Sprintf(strings.TrimSuffix(format, "\n")+"\n", args...))
 }
 
 // Name returns the running step's name.
@@ -196,7 +196,7 @@ func (r *Run) OutDir() string { return r.b.outDir }
 // is returned cleaned.
 func (r *Run) Path(p string) string { return r.b.abs(p, ".") }
 
-// Logf writes a line to the step's Stderr.
+// Logf writes a line to the step's log (see Stdout and Stderr).
 func (r *Run) Logf(format string, args ...any) {
 	fmt.Fprintf(r.Stderr, strings.TrimSuffix(format, "\n")+"\n", args...)
 }
@@ -293,6 +293,8 @@ func (b *Builder) execute(ctx context.Context, plan []*Step) error {
 		done[s] = make(chan struct{})
 	}
 	sem := make(chan struct{}, b.jobs)
+	u := b.newUI()
+	b.ui = u
 	var (
 		mu   sync.Mutex
 		errs []error
@@ -326,12 +328,12 @@ func (b *Builder) execute(ctx context.Context, plan []*Step) error {
 				mu.Unlock()
 				return
 			}
-			err := b.runStep(ctx, s)
+			err := b.runStep(ctx, s, u)
 			<-sem
 			if err != nil {
 				mu.Lock()
 				failed[s] = true
-				if ctx.Err() == nil || !errors.Is(err, context.Canceled) {
+				if !errors.Is(err, errCanceled) {
 					errs = append(errs, &StepError{Step: s.name, Err: err})
 				}
 				mu.Unlock()
@@ -340,6 +342,7 @@ func (b *Builder) execute(ctx context.Context, plan []*Step) error {
 		}()
 	}
 	wg.Wait()
+	u.finish(len(errs))
 	if len(errs) == 0 && ctx.Err() != nil {
 		if err := context.Cause(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			return err
@@ -361,98 +364,6 @@ func (b *Builder) planLine(s *Step) string {
 		}
 	}
 	return s.name
-}
-
-// runStep runs one step, consulting and updating the cache.
-func (b *Builder) runStep(ctx context.Context, s *Step) error {
-	if s.action == nil {
-		return nil
-	}
-	cacheable := s.cacheable()
-	if cacheable && !b.force {
-		key, err := b.cacheKey(s)
-		if err != nil {
-			return err
-		}
-		if b.upToDate(s, key) {
-			// Printed always, so a skipped step does not look like one
-			// that never ran.
-			b.printf(b.stderr, "• %s (up to date)\n", s.name)
-			return nil
-		}
-	}
-	b.printf(b.stderr, "• %s\n", s.name)
-	b.active.Add(1)
-	defer b.active.Add(-1)
-	lo := &lineWriter{b: b, w: b.stdout, prefix: s.name + " | "}
-	le := &lineWriter{b: b, w: b.stderr, prefix: s.name + " | "}
-	start := time.Now()
-	err := s.action(ctx, &Run{b: b, step: s, Stdout: lo, Stderr: le})
-	lo.flush()
-	le.flush()
-	if err != nil {
-		return err
-	}
-	if b.verbose {
-		b.printf(b.stderr, "• %s done in %v\n", s.name, time.Since(start).Round(time.Millisecond))
-	}
-	if cacheable {
-		// The key is taken after the run, so a step that rewrites its
-		// own inputs (go generate) is not rerun next time.
-		key, err := b.cacheKey(s)
-		if err != nil {
-			return err
-		}
-		return b.storeKey(s, key)
-	}
-	return nil
-}
-
-// lineWriter writes whole lines, so parallel steps' output does not
-// interleave mid-line, and prefixes them while several steps run.
-type lineWriter struct {
-	b      *Builder
-	w      io.Writer
-	prefix string
-	mu     sync.Mutex
-	buf    []byte
-}
-
-func (l *lineWriter) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.buf = append(l.buf, p...)
-	if i := bytes.LastIndexByte(l.buf, '\n'); i >= 0 {
-		l.emit(l.buf[:i+1])
-		l.buf = append(l.buf[:0], l.buf[i+1:]...)
-	}
-	return len(p), nil
-}
-
-func (l *lineWriter) flush() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if len(l.buf) > 0 {
-		l.emit(append(l.buf, '\n'))
-		l.buf = l.buf[:0]
-	}
-}
-
-func (l *lineWriter) emit(lines []byte) {
-	prefix := ""
-	if l.b.active.Load() > 1 {
-		prefix = l.prefix
-	}
-	var out []byte
-	for len(lines) > 0 {
-		i := bytes.IndexByte(lines, '\n')
-		out = append(out, prefix...)
-		out = append(out, lines[:i+1]...)
-		lines = lines[i+1:]
-	}
-	l.b.outMu.Lock()
-	l.w.Write(out)
-	l.b.outMu.Unlock()
 }
 
 // cacheKey hashes everything a cacheable step declares it depends on.

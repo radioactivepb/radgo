@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Errors returned by [Builder.Run]. A failed step is reported as a
@@ -71,6 +72,7 @@ type Builder struct {
 	stdout, stderr               io.Writer
 	outMu                        sync.Mutex   // serializes writes to stdout and stderr
 	active                       atomic.Int32 // steps running now
+	ui                           *ui          // set while running
 
 	steps    map[string]*Step
 	order    []*Step // in creation order, for listing
@@ -88,6 +90,12 @@ type Builder struct {
 	targets []string
 	argErr  error
 	ran     bool
+
+	// From git, computed once (see source.go).
+	versionOnce, dateOnce sync.Once
+	version               string
+	date                  time.Time
+	dateErr               string
 }
 
 type option struct {
@@ -128,6 +136,7 @@ func New(opt *Options) *Builder {
 		args = os.Args[1:]
 	}
 	b.parseArgs(args)
+	b.declare("version", "string", "from git describe", "the version for packages and archives")
 	return b
 }
 
@@ -233,6 +242,9 @@ func (b *Builder) declare(name, kind, def, usage string) (string, bool) {
 		panic(fmt.Sprintf("build: invalid option name %q", name))
 	}
 	if _, dup := b.optIndex[name]; dup {
+		if name == "version" {
+			panic("build: the version option is built in; use Builder.Version")
+		}
 		panic(fmt.Sprintf("build: option %q declared twice", name))
 	}
 	o := &option{name: name, kind: kind, def: def, usage: usage}
@@ -244,7 +256,8 @@ func (b *Builder) declare(name, kind, def, usage string) (string, bool) {
 
 // String declares a string option and returns its value: the
 // -Dname=value given on the command line, or def. It panics if name is
-// not made of letters, digits and "-_./:", or was declared before.
+// not made of letters, digits and "-_./:", or was declared before
+// ("version" is always declared: see [Builder.Version]).
 func (b *Builder) String(name, def, usage string) string {
 	if v, ok := b.declare(name, "string", def, usage); ok {
 		return v
@@ -287,7 +300,7 @@ func (b *Builder) Int(name string, def int, usage string) int {
 
 // Default sets the steps run when the command line names none. Without
 // it, running with no step names lists the steps.
-func (b *Builder) Default(steps ...Task) {
+func (b *Builder) Default(steps ...*Step) {
 	for _, t := range steps {
 		b.defaults = append(b.defaults, b.own(t))
 	}
@@ -325,6 +338,9 @@ func (b *Builder) Run(ctx context.Context) error {
 	b.ran = true
 	if b.argErr != nil {
 		return b.argErr
+	}
+	if b.dateErr != "" {
+		return fmt.Errorf("%w: %s", ErrUsage, b.dateErr)
 	}
 	var unknown []string
 	for k := range b.defines {

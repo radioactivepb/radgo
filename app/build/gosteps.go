@@ -8,8 +8,10 @@ import (
 	"go/format"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -128,33 +130,40 @@ type ExeOptions struct {
 	Env []string
 }
 
-// Exe is a step that builds one program for one or more targets. It
-// embeds its [*Step], so the Step methods apply to it.
-type Exe struct {
-	*Step
+// exeInfo is what an Exe step builds.
+type exeInfo struct {
 	name    string
 	targets []Target
+	flat    bool // one host binary written straight into OutDir
 }
 
 // Exe adds a step named name that builds the main package pkg (an
 // import path or a "./" path relative to the project root) with go
-// build, once per target, with CGO_ENABLED=0. Each binary is written to
-// OutDir/bin/OS-ARCH/name (name.exe for Windows); see [Exe.Path]. The
-// go command caches compiling, so the step always runs and is quick
-// when nothing changed. It panics like [Builder.Step].
-func (b *Builder) Exe(name, pkg string, opt *ExeOptions) *Exe {
+// build, once per target, all at once, with CGO_ENABLED=0. Each binary
+// is written to OutDir/bin/OS-ARCH/BASE, where BASE is the last element
+// of name (with ".exe" for Windows); [Step.Binary] returns the path.
+// Packaging steps use that base name for the program inside the
+// package. The go command caches compiling, so the step always runs and
+// is quick when nothing changed. It panics like [Builder.Step].
+func (b *Builder) Exe(name, pkg string, opt *ExeOptions) *Step {
+	return b.exeStep(name, path.Base(name), pkg, opt, false)
+}
+
+// exeStep is Exe with the binary's base name given; flat writes a host
+// build to OutDir/base instead of OutDir/bin/OS-ARCH/base.
+func (b *Builder) exeStep(name, base, pkg string, opt *ExeOptions, flat bool) *Step {
 	o := ExeOptions{}
 	if opt != nil {
 		o = *opt
 	}
-	e := &Exe{name: filepath.Base(name), targets: orHost(o.Targets)}
 	ldflags := append([]string(nil), o.LDFlags...)
 	if o.Strip {
 		ldflags = append(ldflags, "-s", "-w")
 	}
-	e.Step = b.newStep(name, func(ctx context.Context, r *Run) error {
-		return forTargets(e.targets, func(t Target) error {
-			args := []string{"build", "-o", e.Path(t)}
+	var s *Step
+	s = b.newStep(name, func(ctx context.Context, r *Run) error {
+		return forTargets(s.exe.targets, func(t Target) error {
+			args := []string{"build", "-o", s.Binary(t)}
 			if !o.KeepPaths {
 				args = append(args, "-trimpath")
 			}
@@ -170,32 +179,45 @@ func (b *Builder) Exe(name, pkg string, opt *ExeOptions) *Exe {
 			return r.run(cmd)
 		})
 	})
-	for _, t := range e.targets {
-		e.Outputs(e.Path(t))
+	s.exe = &exeInfo{name: base, targets: orHost(o.Targets), flat: flat}
+	if flat {
+		s.exe.targets = []Target{Host()}
 	}
-	return e
+	for _, t := range s.exe.targets {
+		s.Outputs(s.Binary(t))
+	}
+	return s
 }
 
-// Describe is [Step.Describe], returning e so calls chain.
-func (e *Exe) Describe(text string) *Exe { e.Step.Describe(text); return e }
+// Targets returns the platforms an [Builder.Exe] step builds for, or
+// nil for other steps. The slice is a copy.
+func (s *Step) Targets() []Target {
+	if s.exe == nil {
+		return nil
+	}
+	return append([]Target(nil), s.exe.targets...)
+}
 
-// DependOn is [Step.DependOn], returning e so calls chain.
-func (e *Exe) DependOn(deps ...Task) *Exe { e.Step.DependOn(deps...); return e }
+// Binary returns the absolute path an [Builder.Exe] step writes its
+// program to for t, or "" if s is not an Exe step or does not build
+// for t.
+func (s *Step) Binary(t Target) string {
+	if s.exe == nil || !slices.Contains(s.exe.targets, t) {
+		return ""
+	}
+	if s.exe.flat {
+		return filepath.Join(s.b.outDir, t.ExeName(s.exe.name))
+	}
+	return filepath.Join(s.b.outDir, "bin", t.OS+"-"+t.Arch, t.ExeName(s.exe.name))
+}
 
-// Inputs is [Step.Inputs], returning e so calls chain. Inputs make e
-// skip go build entirely while they are unchanged.
-func (e *Exe) Inputs(patterns ...string) *Exe { e.Step.Inputs(patterns...); return e }
-
-// Key is [Step.Key], returning e so calls chain.
-func (e *Exe) Key(values ...string) *Exe { e.Step.Key(values...); return e }
-
-// Targets returns the platforms e builds for. The slice is a copy.
-func (e *Exe) Targets() []Target { return append([]Target(nil), e.targets...) }
-
-// Path returns the absolute path e writes its binary to for t, whether
-// or not t is one of e's targets.
-func (e *Exe) Path(t Target) string {
-	return filepath.Join(e.b.outDir, "bin", t.OS+"-"+t.Arch, t.ExeName(e.name))
+// mustExe returns s's build information, panicking if s is not an Exe
+// step: packaging a step that builds nothing is a mistake in build.go.
+func mustExe(s *Step, what string) *exeInfo {
+	if s == nil || s.exe == nil {
+		panic(fmt.Sprintf("build: %s needs a step made by Exe", what))
+	}
+	return s.exe
 }
 
 // TestOptions configure [Builder.Test]. The zero value tests ./... on

@@ -29,6 +29,100 @@ official conformance suite for its standard where one exists.
 
 Status as of 2026-12-07: round 2 in progress (sections below).
 
+## Priorities from 2026-12-09 5:18 AM CST (Josh, via the lead PM)
+
+> "Also let's go ahead and start shoring things up NOW on radui and radon as far as API structure goes. Let make sure the general structure of things that are in play is something we are happy with, that way we can be sure not to break existing user apps when we add features and fix bugs. Only when we make breaking changes should user applications break. For the next while let's make sure to prioritize fixing bugs and removing experimental labels. Pause large feature work. All together: We want to focus on getting out a stable print2cad today over library features"
+
+What this means:
+
+1. **Print2CAD stable comes first.** Its packages are cad/dxf, cad/drawing, cad/cleanup, doc/pdf and font/outlinetext; image, exif/jpegmeta, textenc and fonts come next. Print2CAD 0.2.3 can ship on radlib v0.4.0. Fixes found today go into radlib **v0.4.1**: bug fixes only, and every commit in the range is reviewed.
+2. **Large features are paused:** browser engine, JS engine, GPU renderer, toolkit packages and sketch/* branches. Each one stopped at a clean point with pick-up notes (see "Paused feature work" below).
+3. **Queue order:**
+   - (1) read in;
+   - (2) bugs;
+   - (3) minor work: doc-gate gaps, API consistency, the AppImage checksum pin, merging or closing finished branches;
+   - (4) major work: Run options/Step, the Primary+ token, the surface cache redesign, then v0.5.0;
+   - (5) features.
+
+   A later tier does not start while an earlier one has items that can be acted on.
+
+### Versioning policy (lead PM, 2026-12-09)
+
+- **major.minor match across radlib-go and radui-go;** patch numbers are independent. radui vX.Y.* requires radlib vX.Y.*.
+- **Minor and major bumps happen together.** A repo with no changes gets a tag noted "compatibility release, no changes".
+- **Strict semver from v0.5.0:** a patch release fixes bugs and never changes API. A minor release may add API. A breaking change is deliberate: it is listed in api-breaks.txt and in the release note, and it waits for the next minor (major after 1.0).
+- **First aligned release:** v0.5.0 for both repos, with radui skipping v0.4.0. This is pending Josh's word. 1.0 comes later, for both together.
+- **Release checklist additions:**
+  - diff main against the last tag and confirm every commit in the range was reviewed;
+  - run the API compatibility check (tk/apicompat, in progress) against the last tag, which fails on any break not listed;
+  - a minor or major tag in one repo without the matching tag in the other fails the check.
+
+### API stability review
+
+Josh wants the structure of everything in use settled now, so that later fixes and features do not break apps.
+
+**What is checked in each package:**
+- names and layout;
+- constructors and the Options pattern (API.md says pointer Options, with nil meaning defaults);
+- error types and sentinels;
+- context use;
+- concurrency contracts;
+- zero values.
+
+**Outcome for each package:**
+- **keep**;
+- **fix before stable**, a deliberate break with a one-line release note, batched into v0.5.0;
+- **stays experimental**, with the marker line `Experimental:` in its package doc.
+
+**Order:** Print2CAD's packages first, then MentorSoft's, then the rest.
+
+**Who does what:**
+- radlib inventory: au/api-review (`api-review/radlib.md`), written by the Browser Engine worker, now redirected.
+- radui inventory: written once the radui fix list is merged. It includes the widget commits pushed straight to main (95fe441, 7dc7c3e, 0233465, 04f8123 and 7865c19), and the planned breaks a11y.Open(*Options), Run options/Step and the Primary+ token.
+- Compatibility checker: tk/apicompat, stdlib go/types only.
+
+The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
+
+**Stable/experimental list:** this starts empty. A package is moved to stable when it passes the review, the documentation gate, tests and fuzzing. Used packages are done first.
+
+| Package | Status | Date | Notes |
+|---|---|---|---|
+| (none yet) | | | |
+
+### Print2CAD today and radlib v0.4.1
+
+Print2CAD pins radlib v0.3.1 and imports cad/drawing, cad/cleanup, doc/pdf, font/outlinetext and cad/dxf. Its PM says 0.2.3 can ship on v0.4.0.
+
+**main is not a patch base.** main already has app/build v2 (bf24f81, dc7a46c), which another project merged and which is under review now. It is a feature, and may be an API change. So v0.4.1 will be cut from a `release/v0.4` branch made from v0.4.0, with reviewed fixes cherry-picked onto it. If the app/build v2 review shows no break, it waits for v0.5.0 in any case.
+
+Candidates for v0.4.1, each to be reviewed before merge:
+
+- PR #10 fix/cleanup-merge-wrap (MergeCollinear direction wrap at π): review in progress.
+- fix/dxf-zero-height-text: a builder is working on it. `Read` then `Write` currently drops TEXT whose height is 0.
+- fix/textenc-html-doc: a builder is working on it. It is a doc change only: EncodeFile must not be used with HTML mode for files.
+- PR #9 fix/outlinetext-holes-topo: the Print2CAD team must fix the seamHoles deadline first (comment 118).
+- Anything the au/docs-p2c-* fuzzing finds.
+
+### Paused feature work (2026-12-09, pick-up notes on each branch)
+
+Every branch below builds. Each has "Pick-up notes" at the top of its DESIGN.md (or in PICKUP.md). Pick-up order, once Josh lifts the pause: approved sketches first, then the ones with a review result, then the rest.
+
+| Branch | Head | Review status |
+|---|---|---|
+| sketch/fetch-origin | 95265f8 | Approved. Implementation order: web/origin, then fetch-core. |
+| be/sketch-httpencoding | 71a2670 | Approved, with three fetch changes (drop Raw for a devtools tee; TransferSize; §2/13/20 moves). Verify trailing-byte and unknown-coding behaviour first. |
+| sketch/web-dom | 13b76de | Approve with changes, no full re-review needed. Changes: event targets always `*Node`, insert/remove steps in spec order, AddEventListener returns an error, parser sink fixes, element-aware style oracle, HTML/CSP element slot, error consistency, doc gate. Element is 320 B, not 128. The web/html owner reviews the sink part. |
+| sketch/js-engine | 58e1d75 | Doc gate done. Jobs go through host hooks onto the web/eventloop queue; `Agent.RunJobs` is a fallback only. Open questions 13 and 14. |
+| sketch/web-csp | a206e05 | Needs another round. Required: zero `List` must block; ParserMetadata zero means parser-inserted; AddPolicy race; one policy container, typed and called directly from fetch; non-ASCII handling; malformed-header splitting; 'self' scheme rules; redirect leak in reports; doc gate; two spec deviations. |
+| sketch/image-ico-bmp-incremental | f316f24 | Needs another round. Required: work bound counted in decoded output (measured at 6.46x, not 3x); memory budget and page-wide hook; int64 arithmetic in BMP/ICO; ICO real size; sniff before MIME; CMYK and orientation; doc gate. |
+| sketch/web-layout | 11f3b5e | Not reviewed yet. Left to do: godoc on query.go and paint.go, a quick-start example, DESIGN §9 and §20 rewritten for font/fontset. |
+| sketch/font-match | 8180783 | Not reviewed yet. font/fontset and font/fontconfig skeletons. Four open questions block implementation: where it lives, the sfnt additions, the web-font sharing key, and layout's reply on names. |
+| sketch/displaylist | 1c03227 | GPU sketch revision, part done. Required items 1, 2 and 5–8 are done. Item 3 is done except the toolchain line and radui's static window test. Item 4 (signal masking) is not done. The shim passed rc-check on Go 1.24.7, 1.25.0, 1.26.0 and 1.27.0. |
+| be/sketch-wpt, be/sketch-eventloop | (worker) | Browser Engine worker; heads go in its report. |
+| tk sketch/jsonpatch, jsonc, diff, glob, semver, fuzzy | (worker) | Toolkit worker; heads go in its report. |
+
+GPU permanent loader: the plan is written as a document only (recommended option E, a "guest loader" running the system ld.so on a thread the Go runtime doesn't manage). It is under review. It goes here and to Josh once reviewed.
+
 ## Reviewer notes: post-release review of v0.3.5..v0.4.0 (2026-12-09 12:20 AM CST)
 
 v0.4.0 was tagged before 69 of its commits had been reviewed by the

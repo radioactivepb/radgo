@@ -1,8 +1,52 @@
 // Package norm implements the Unicode normalization forms NFC, NFD, NFKC
 // and NFKD (UAX #15).
 //
-// Invalid UTF-8 bytes are copied through unchanged; each acts as a starter
-// that never composes.
+// The same visible text can be stored as different code point sequences:
+// "é" is either U+00E9 or "e" followed by U+0301 COMBINING ACUTE ACCENT.
+// Normalize text before comparing, hashing, indexing or storing it so that
+// equivalent strings get equal bytes. Pick the form by purpose:
+//   - [NFC] (composed) for storage and interchange; most text already is.
+//   - [NFD] (decomposed) when processing accents separately.
+//   - [NFKC] and [NFKD] also fold compatibility variants (the "ﬁ"
+//     ligature to "fi", full-width "Ａ" to "A", "①" to "1"). They change
+//     meaning and lose formatting: use them for search keys and identifiers,
+//     never to rewrite a user's document.
+//
+// Normalization is not case folding: "A" and "a" stay different (fold case
+// with [strings.ToLower] or a collator first). It is not enough to secure
+// identifiers either: for IDNA host names use
+// [git.radon.win/radon/radlib-go/net/idna], which normalizes as part of its
+// own mapping.
+//
+// # Quick start
+//
+//	a := "caf\u00e9"  // é as one code point
+//	b := "cafe\u0301" // e + combining acute accent
+//	fmt.Println(a == b)                                 // false
+//	fmt.Println(norm.NFC.String(a) == norm.NFC.String(b)) // true
+//
+// # Input, units and ownership
+//
+// Input is UTF-8 (string or []byte). Invalid UTF-8 bytes are copied through
+// unchanged and are never an error; each acts as a starter that never
+// composes. All lengths are in bytes; [Decomposition] works in code points.
+// The forms are values (a [Form] is an int), and every method is safe for
+// concurrent use; the composition table is built once on first use.
+//
+// When the input is already normal, [Form.String] returns s itself and
+// [Form.Bytes] returns b itself (same backing array): copy the result
+// before modifying b if you need both. The Append methods follow the
+// [append] convention: they return the extended dst, which may have been
+// reallocated.
+//
+// # Conformance
+//
+// The tables are built from Unicode [UnicodeVersion] (gen.go). The tests run
+// all 403,420 checks of NormalizationTest.txt of that version with no
+// failures. Time is linear in the input for realistic text; a run of n
+// combining marks is sorted in O(n log n). There is no stream-safe limit on
+// the length of a run of combining marks (UAX #15 section 13), so memory for
+// one run grows with it.
 package norm
 
 import (
@@ -11,14 +55,21 @@ import (
 	"unicode/utf8"
 )
 
-// Form is a Unicode normalization form.
+// Form is a Unicode normalization form. Use one of the four constants;
+// other values are not valid forms and give unspecified (but non-panicking)
+// results. The zero value is [NFC].
 type Form int
 
 // The normalization forms.
 const (
+	// NFC is canonical decomposition followed by canonical composition.
 	NFC Form = iota
+	// NFD is canonical decomposition.
 	NFD
+	// NFKC is compatibility decomposition followed by canonical
+	// composition.
 	NFKC
+	// NFKD is compatibility decomposition.
 	NFKD
 )
 
@@ -44,11 +95,16 @@ const (
 func (f Form) compat() bool  { return f == NFKC || f == NFKD }
 func (f Form) compose() bool { return f == NFC || f == NFKC }
 
-// CombiningClass returns the Canonical_Combining_Class of r.
+// CombiningClass returns the Canonical_Combining_Class of r, 0 for starters
+// (most characters, including invalid code points) and 1 to 254 for
+// combining marks, such as 230 for marks drawn above.
 func CombiningClass(r rune) uint8 { return cccTable.Lookup(r) }
 
 // Decomposition returns the full canonical (or, if compat is true,
-// compatibility) decomposition of r, or nil if r does not decompose.
+// compatibility) decomposition of r as code points, applied recursively,
+// or nil if r does not decompose. Hangul syllables decompose
+// algorithmically into their jamo. The marks in the result are in canonical
+// order. The slice is newly allocated on each call.
 func Decomposition(r rune, compat bool) []rune {
 	var b [4]rune
 	out := appendDecomp(b[:0], r, compat)
@@ -174,7 +230,10 @@ func (f Form) quickCheck(s string) qcResult {
 	return res
 }
 
-// IsNormalString reports whether s is already in form f.
+// IsNormalString reports whether s is already in form f, that is, whether
+// f.String(s) == s. Most inputs are decided by a quick check without
+// allocating; ambiguous ones (NFC_Quick_Check Maybe) are normalized and
+// compared.
 func (f Form) IsNormalString(s string) bool {
 	switch f.quickCheck(s) {
 	case qcYes:
@@ -185,10 +244,12 @@ func (f Form) IsNormalString(s string) bool {
 	return string(f.normalize(nil, s)) == s
 }
 
-// IsNormal reports whether b is already in form f.
+// IsNormal reports whether b is already in form f; see
+// [Form.IsNormalString]. It copies b to a string first.
 func (f Form) IsNormal(b []byte) bool { return f.IsNormalString(string(b)) }
 
-// String returns s in form f. It returns s itself when s is already normal.
+// String returns s in form f. It returns s itself, without allocating,
+// when s passes the quick check for f.
 func (f Form) String(s string) string {
 	if f.quickCheck(s) == qcYes {
 		return s
@@ -196,8 +257,9 @@ func (f Form) String(s string) string {
 	return string(f.normalize(nil, s))
 }
 
-// Bytes returns b in form f. The result may share storage with b when b is
-// already normal.
+// Bytes returns b in form f. When b passes the quick check for f it
+// returns b itself (the same slice, sharing storage), so modifying the
+// result modifies b; otherwise the result is newly allocated.
 func (f Form) Bytes(b []byte) []byte {
 	if f.quickCheck(string(b)) == qcYes {
 		return b
@@ -205,7 +267,11 @@ func (f Form) Bytes(b []byte) []byte {
 	return f.normalize(nil, string(b))
 }
 
-// AppendString appends s in form f to dst.
+// AppendString appends s in form f to dst and returns the extended slice.
+// dst is never inspected for context: the result equals
+// append(dst, f.String(s)...), and a combining mark at the start of s does
+// not compose with the end of dst. To normalize text that arrives in
+// pieces, join the pieces first.
 func (f Form) AppendString(dst []byte, s string) []byte {
 	if f.quickCheck(s) == qcYes {
 		return append(dst, s...)
@@ -213,7 +279,8 @@ func (f Form) AppendString(dst []byte, s string) []byte {
 	return f.normalize(dst, s)
 }
 
-// Append appends b in form f to dst.
+// Append appends b in form f to dst and returns the extended slice; see
+// [Form.AppendString].
 func (f Form) Append(dst, b []byte) []byte { return f.AppendString(dst, string(b)) }
 
 // safeStart reports whether a decomposed segment beginning with r can be

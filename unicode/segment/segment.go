@@ -1,9 +1,59 @@
 // Package segment finds grapheme cluster, word and sentence boundaries in
 // UTF-8 text, following UAX #29 (Unicode Text Segmentation).
 //
-// Every function accepts a string or a byte slice. The First* functions
-// return the byte length of the first segment; the iterator functions yield
-// successive segments as subslices of the input.
+// Use it whenever "a character" should mean what a user sees, not a byte
+// or a rune: moving a cursor, deleting with backspace, truncating with an
+// ellipsis, counting characters for a limit, selecting a word on double
+// click, or splitting text into sentences. A grapheme cluster is one
+// user-perceived character, such as "e" plus a combining accent, a flag
+// made of two regional indicators, or an emoji ZWJ sequence; it may be many
+// code points and many bytes.
+//
+// Do not use it to find where lines may wrap: that is
+// [git.radon.win/radon/radlib-go/unicode/linebreak]. For the display width
+// of a cluster in terminal columns use
+// [git.radon.win/radon/radlib-go/unicode/width]. Word segments here are
+// the Unicode default rules: no dictionary, so Thai, Lao, Khmer, Chinese
+// and Japanese text is not split into words; each ideograph, and each Thai
+// grapheme cluster, is its own segment.
+//
+// # Quick start
+//
+//	s := "e\u0301!" // e + combining acute accent, then "!"
+//	fmt.Println(len(s), segment.GraphemeCount(s)) // 4 bytes, 2 graphemes
+//	for g := range segment.Graphemes(s) {
+//		fmt.Printf("%q\n", g) // "é", then "!"
+//	}
+//	for w := range segment.Words("Don't stop, 3.14!") {
+//		if segment.IsWordLike(w) {
+//			fmt.Println(w) // Don't, stop, 3.14
+//		}
+//	}
+//
+// # Units and ownership
+//
+// Every function accepts a string or a byte slice ([Text]). The First*
+// functions return the byte length of the first segment (0 only for empty
+// input; at least one code point otherwise); the iterator functions yield
+// successive segments as subslices of the input, which alias a []byte
+// input rather than copy it. Segments are never empty and concatenated they
+// give the input exactly. Invalid UTF-8 is not an error: each invalid byte
+// is one code point of class Other, so it forms its own grapheme cluster.
+//
+// To step backwards (for backspace), segment from a known boundary, such as
+// the start of the line, and keep the last cluster before the cursor.
+//
+// # Concurrency
+//
+// All functions are pure and safe for concurrent use. Time is linear in the
+// length of the input.
+//
+// # Conformance
+//
+// The tables are built from Unicode [UnicodeVersion] (gen.go). The tests run
+// GraphemeBreakTest.txt (853 cases), WordBreakTest.txt (1,944) and
+// SentenceBreakTest.txt (512) of that version with no failures. Grapheme
+// clusters are the extended clusters (with rule GB9c for Indic conjuncts).
 package segment
 
 import (
@@ -13,7 +63,8 @@ import (
 	"git.radon.win/radon/radlib-go/internal/utf8g"
 )
 
-// Text is a string or byte slice.
+// Text is the input type of the functions here: a string or a byte slice
+// holding UTF-8 text (any type whose underlying type is string or []byte).
 type Text = utf8g.Text
 
 // Grapheme_Cluster_Break values.
@@ -44,11 +95,12 @@ const (
 )
 
 // IsExtendedPictographic reports whether r has the Extended_Pictographic
-// property (emoji and similar symbols).
+// property (emoji and similar symbols, including unassigned code points
+// reserved for future emoji), as used by grapheme rule GB11.
 func IsExtendedPictographic(r rune) bool { return graphemeTable.Lookup(r)&gExtPict != 0 }
 
 // FirstGrapheme returns the length in bytes of the first extended grapheme
-// cluster in s, or 0 if s is empty.
+// cluster in s, or 0 if s is empty. "\r\n" is one cluster.
 func FirstGrapheme[T Text](s T) int {
 	r, n := utf8g.DecodeRune(s)
 	if n == 0 {
@@ -175,7 +227,8 @@ func nextWordProp[T Text](s T, pos int) uint8 {
 
 // FirstWord returns the length in bytes of the first word segment in s, or
 // 0 if s is empty. Word segments include runs of spaces and punctuation;
-// use IsWordLike on a segment to keep only words.
+// use [IsWordLike] on a segment to keep only words. Rule WB3d keeps a run
+// of spaces (Word_Break WSegSpace, not tabs) together as one segment.
 func FirstWord[T Text](s T) int {
 	r, n := utf8g.DecodeRune(s)
 	if n == 0 {
@@ -254,8 +307,12 @@ func FirstWord[T Text](s T) int {
 }
 
 // IsWordLike reports whether a word segment contains a letter, digit,
-// ideograph or other word character, as opposed to only spaces and
-// punctuation.
+// ideograph or other word character, as opposed to only spaces, symbols
+// and punctuation. It accepts any text, not only a segment from [Words]:
+// it reports whether any code point has Word_Break ALetter, Hebrew_Letter,
+// Numeric, Katakana or ExtendNumLet ("_"), or is a letter or number by
+// Go's [unicode.IsLetter] / [unicode.IsNumber] (which covers ideographs,
+// Hiragana and Thai). Empty input gives false.
 func IsWordLike[T Text](seg T) bool {
 	for i := 0; i < len(seg); {
 		r, n := utf8g.DecodeRune(seg[i:])
@@ -296,7 +353,8 @@ func paraSep(p uint8) bool { return p == sSep || p == sCR || p == sLF }
 func saTerm(p uint8) bool  { return p == sATerm || p == sSTerm }
 
 // FirstSentence returns the length in bytes of the first sentence in s, or
-// 0 if s is empty.
+// 0 if s is empty. A sentence includes the spaces after its terminator and
+// any paragraph separator that ends it.
 func FirstSentence[T Text](s T) int {
 	r, n := utf8g.DecodeRune(s)
 	if n == 0 {
@@ -389,14 +447,17 @@ func lowerFollows[T Text](s T, pos int) (until int, lower bool) {
 	return len(s), false
 }
 
-// Graphemes yields the extended grapheme clusters of s.
+// Graphemes yields the extended grapheme clusters of s in order, as
+// subslices of s. Empty s yields nothing.
 func Graphemes[T Text](s T) iter.Seq[T] { return split(s, FirstGrapheme[T]) }
 
-// Words yields the word segments of s, including segments of spaces and
-// punctuation (see IsWordLike).
+// Words yields the word segments of s in order, as subslices of s,
+// including segments of spaces and punctuation (filter them with
+// [IsWordLike]). Empty s yields nothing.
 func Words[T Text](s T) iter.Seq[T] { return split(s, FirstWord[T]) }
 
-// Sentences yields the sentences of s.
+// Sentences yields the sentences of s in order, as subslices of s; see
+// [FirstSentence]. Empty s yields nothing.
 func Sentences[T Text](s T) iter.Seq[T] { return split(s, FirstSentence[T]) }
 
 func split[T Text](s T, first func(T) int) iter.Seq[T] {
@@ -411,7 +472,8 @@ func split[T Text](s T, first func(T) int) iter.Seq[T] {
 	}
 }
 
-// GraphemeCount returns the number of extended grapheme clusters in s.
+// GraphemeCount returns the number of extended grapheme clusters in s (0
+// for empty s), without allocating.
 func GraphemeCount[T Text](s T) int {
 	c := 0
 	for len(s) > 0 {

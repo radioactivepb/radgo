@@ -561,20 +561,20 @@ func TestContentEncodingPrivateBudget(t *testing.T) {
 	}
 }
 
-// TestContentEncodingInterleaved: strip, zlib, strip. Undone highest
-// order first: the order-2 strip restores the zlib header, then the
-// stream is inflated, then the order-0 prefix is added.
+// TestContentEncodingInterleaved: strip, zlib, strip. The order-2 strip
+// would feed the zlib step, which is refused (see
+// TestContentEncodingStripZlib); zlib then strip is fine
+// (TestContentEncodingOrder).
 func TestContentEncodingInterleaved(t *testing.T) {
 	z := deflate(t, []byte("body"))
 	enc := encodings(compression(2, 1, 3, z[:2]), compression(1, 1, 0, nil), compression(0, 1, 3, []byte("C:")))
 	b := buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", encodings: enc}},
 		[]testBlock{{1, 0, z[2:]}, {1, 1, z[2:]}})
 	r := openMKV(t, b)
-	if n := len(r.tinfo[1].enc.frame); n != 3 {
-		t.Errorf("%d steps, want 3", n)
+	if err := r.TrackErr(1); !errors.Is(err, media.ErrUnsupported) {
+		t.Errorf("TrackErr %v", err)
 	}
-	frames, errs := readTrack(t, r, 1)
-	if len(errs) != 0 || len(frames) != 2 || string(frames[0]) != "C:body" || string(frames[1]) != "C:body" {
+	if frames, errs := readTrack(t, r, 1); len(frames) != 0 || len(errs) != 2 {
 		t.Errorf("frames %q errs %v", frames, errs)
 	}
 }
@@ -675,5 +675,45 @@ func TestContentEncodingStripCap(t *testing.T) {
 		if len(frames) != 0 || len(errs) != 1 || !errors.Is(errs[0], ErrTooLarge) {
 			t.Errorf("%s: %d frames, errs %v", tc.name, len(frames), errs)
 		}
+	}
+}
+
+// TestContentEncodingStripZlib: a header-stripping prefix undone before
+// a zlib step is refused. The prefix (at most 256 bytes) can itself be a
+// whole zlib stream, so every empty laced frame inflated to about
+// 232 KiB: a 1 KiB file gave over 100 MiB of frames.
+func TestContentEncodingStripZlib(t *testing.T) {
+	var zb bytes.Buffer
+	zw, _ := zlib.NewWriterLevel(&zb, zlib.BestCompression)
+	zw.Write(make([]byte, 237377))
+	zw.Close()
+	prefix := zb.Bytes()
+	if len(prefix) > maxStripPrefix {
+		t.Fatalf("prefix %d bytes", len(prefix))
+	}
+	laced := append([]byte{255}, make([]byte, 255)...) // Xiph lacing: 256 empty frames
+	enc := encodings(compression(1, 3, 3, prefix), compression(0, 3, 0, nil))
+	b := buildMKVFlags([]testTrack{{num: 1, codec: "S_TEXT/UTF8", private: []byte{}, encodings: enc}},
+		[]testBlock{{1, 0, laced}, {1, 1, laced}}, 0x82)
+	r := openMKV(t, b)
+	frames, errs := readTrack(t, r, 1)
+	out := 0
+	for _, f := range frames {
+		out += len(f)
+	}
+	if out > 0 {
+		t.Logf("%d-byte file decoded to %d bytes of frames", len(b), out)
+	}
+	if err := r.TrackErr(1); !errors.Is(err, media.ErrUnsupported) {
+		t.Errorf("TrackErr %v", err)
+	}
+	if len(frames) != 0 || len(errs) != 2 {
+		t.Errorf("%d frames, %d errors", len(frames), len(errs))
+	}
+	// The CodecPrivate variant: strip then zlib for scope 2 only.
+	cpEnc := encodings(compression(1, 2, 3, prefix), compression(0, 2, 0, nil))
+	r = openMKV(t, buildMKV([]testTrack{{num: 1, codec: "S_TEXT/UTF8", private: []byte{0}, encodings: cpEnc}}, nil))
+	if err := r.TrackErr(1); !errors.Is(err, media.ErrUnsupported) || r.Tracks()[0].CodecPrivate != nil {
+		t.Errorf("CodecPrivate: TrackErr %v, %d bytes", err, len(r.Tracks()[0].CodecPrivate))
 	}
 }

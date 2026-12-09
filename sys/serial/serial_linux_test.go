@@ -119,6 +119,82 @@ func TestCloseUnblocksRead(t *testing.T) {
 	}
 }
 
+// A hang-up (a USB adapter unplugged; here the pty's master closing) ends
+// the stream: Read must return io.EOF itself, as io.Reader requires, so
+// io.Copy, io.ReadFull and bufio see the end rather than an error.
+func TestReadEOFAtHangup(t *testing.T) {
+	m, name := openPty(t)
+	p, err := Open(name, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	m.Close()
+	if n, err := p.Read(make([]byte, 4)); n != 0 || err != io.EOF {
+		t.Fatalf("read after hang-up: n=%d err=%v, want io.EOF", n, err)
+	}
+}
+
+// After Close every method fails with an error matching os.ErrClosed, as
+// Read and Write do, not the poller's own "use of closed file".
+func TestMethodsAfterClose(t *testing.T) {
+	_, name := openPty(t)
+	p, err := Open(name, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	calls := map[string]func() error{
+		"SetDTR":           func() error { return p.SetDTR(true) },
+		"SetRTS":           func() error { return p.SetRTS(false) },
+		"ModemStatus":      func() error { _, err := p.ModemStatus(); return err },
+		"Drain":            p.Drain,
+		"ResetInputBuffer": p.ResetInputBuffer,
+		"SetOptions":       func() error { return p.SetOptions(nil) },
+		"Break":            func() error { return p.Break(0) },
+		"Write":            func() error { _, err := p.Write([]byte("x")); return err },
+		"Read":             func() error { _, err := p.Read(make([]byte, 1)); return err },
+		"Close":            p.Close,
+	}
+	for name, f := range calls {
+		if err := f(); !errors.Is(err, os.ErrClosed) {
+			t.Errorf("%s after Close: %v, want os.ErrClosed", name, err)
+		}
+	}
+}
+
+// A separate input speed left in CIBAUD by an earlier program must not
+// survive Open: the line would then receive at that rate.
+func TestOpenClearsInputSpeed(t *testing.T) {
+	_, name := openPty(t)
+	fd, err := syscall.Open(name, syscall.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tio syscall.Termios
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), ioctlGetattr, uintptr(unsafe.Pointer(&tio))); e != 0 {
+		t.Fatal(e)
+	}
+	tio.Cflag = tio.Cflag&^cflagInBaud | syscall.B1200<<16
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), ioctlSetattr, uintptr(unsafe.Pointer(&tio))); e != 0 {
+		t.Fatal(e)
+	}
+	syscall.Close(fd)
+	p, err := Open(name, &Options{BaudRate: 4800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if err := p.sys.ioctlPtr(ioctlGetattr, unsafe.Pointer(&tio)); err != nil {
+		t.Fatal(err)
+	}
+	if in, out := tio.Cflag&cflagInBaud, tio.Cflag&cflagBaud; in != 0 || out != syscall.B4800 {
+		t.Fatalf("cflag %#x: input speed bits %#x, output %#x", tio.Cflag, in, out)
+	}
+}
+
 func TestExclusive(t *testing.T) {
 	_, name := openPty(t)
 	p, err := Open(name, nil)
@@ -168,6 +244,14 @@ func TestInvalidOptions(t *testing.T) {
 	_, name := openPty(t)
 	if _, err := Open(name, &Options{BaudRate: 12345}); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("non-standard baud: %v", err)
+	}
+}
+
+// A device the poller refuses (epoll does not take /dev/null) is refused
+// by Open, rather than giving Reads that fail at once with EAGAIN.
+func TestOpenUnpollable(t *testing.T) {
+	if _, err := Open("/dev/null", nil); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("open /dev/null: %v, want ErrUnsupported", err)
 	}
 }
 

@@ -3,6 +3,7 @@ package serial
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sync"
 	"time"
@@ -95,11 +96,26 @@ var (
 	// ErrTimeout is returned by Read when no byte arrived within the read
 	// timeout. It matches os.ErrDeadlineExceeded too.
 	ErrTimeout = fmt.Errorf("serial: read timeout: %w", os.ErrDeadlineExceeded)
-	// ErrUnsupported is returned on systems without a backend and for
-	// settings the system cannot make (such as mark parity on macOS).
+	// ErrUnsupported is returned on systems without a backend, for
+	// settings the system cannot make (such as mark parity on macOS), and
+	// by Open on Unix for a device the runtime's poller cannot wait on.
 	ErrUnsupported = fmt.Errorf("serial: not supported: %w", errors.ErrUnsupported)
 	// ErrInvalidOptions is returned for settings outside the ranges above.
 	ErrInvalidOptions = errors.New("serial: invalid options")
+	// ErrPortLost is returned (wrapped, with the system's own error) by
+	// Read, Write and Drain on Windows when the driver ended an operation
+	// while the port was still open, as USB serial drivers do when the
+	// adapter is unplugged. The port is not usable again: Close it and
+	// Open it anew once the device is back. An operation ended by Close
+	// gives os.ErrClosed instead, and a Write cut short by
+	// ResetOutputBuffer gives neither.
+	ErrPortLost = errors.New("serial: port lost")
+	// ErrDrainStalled is returned by Drain on Windows when the driver's
+	// output queue has not shrunk for about a second, for example with
+	// hardware flow control and CTS held off, or a driver that never
+	// reports the queue empty. The bytes may still go out later; Drain
+	// can be called again.
+	ErrDrainStalled = errors.New("serial: drain stalled")
 )
 
 // Port is an open serial port. Use Open; the zero value is not usable.
@@ -210,6 +226,17 @@ func (p *Port) SetReadTimeout(d time.Duration) error {
 // Read reads up to len(b) bytes. It waits for the first byte for at most
 // the read timeout, returning 0 and ErrTimeout if none came, and returns
 // an error matching os.ErrClosed after Close.
+//
+// When the device goes away (a USB adapter unplugged), the platforms
+// differ. On Linux the tty hangs up and Read returns 0 and a bare io.EOF,
+// not wrapped, as io.Reader asks, so err == io.EOF holds; macOS has the
+// same tty hang-up and should do the same, but has not been run. On
+// Windows there is no end of file: the driver fails the pending read, and
+// Read returns an error matching ErrPortLost when the driver reports the
+// abort, a missing device or a failed device (ERROR_OPERATION_ABORTED,
+// ERROR_DEVICE_NOT_CONNECTED, ERROR_GEN_FAILURE, ERROR_BAD_COMMAND), or
+// the driver's own error otherwise, such as ERROR_ACCESS_DENIED from some
+// drivers. Either way, Close the port and Open it again.
 func (p *Port) Read(b []byte) (int, error) {
 	if len(b) == 0 {
 		return 0, nil
@@ -220,7 +247,7 @@ func (p *Port) Read(b []byte) (int, error) {
 	p.rmu.Lock()
 	defer p.rmu.Unlock()
 	n, err := p.sys.read(b, d)
-	if err != nil && err != ErrTimeout {
+	if err != nil && err != ErrTimeout && err != io.EOF {
 		err = p.wrap(err)
 	}
 	return n, err
@@ -238,12 +265,21 @@ func (p *Port) Write(b []byte) (int, error) {
 
 // Drain waits until everything written has been transmitted. Some USB
 // adapters report this as soon as the bytes reach the adapter.
+//
+// On Windows Drain gives up with an error matching ErrDrainStalled when
+// the output queue has not shrunk for about a second, and Close ends a
+// Drain in progress within a few milliseconds. On Linux and macOS Drain
+// is tcdrain, which has no limit, and Close waits for it: with hardware
+// flow control and CTS held off that can be forever.
 func (p *Port) Drain() error { return p.wrap(p.sys.drain()) }
 
 // ResetInputBuffer discards bytes received but not yet read.
 func (p *Port) ResetInputBuffer() error { return p.wrap(p.sys.flush(true, false)) }
 
-// ResetOutputBuffer discards bytes written but not yet transmitted.
+// ResetOutputBuffer discards bytes written but not yet transmitted. On
+// Windows a Write in progress on another goroutine then returns early with
+// the count it sent and an error that is neither ErrPortLost nor
+// os.ErrClosed: the port stays usable.
 func (p *Port) ResetOutputBuffer() error { return p.wrap(p.sys.flush(false, true)) }
 
 // SetDTR asserts (true) or clears (false) the DTR line.
@@ -268,7 +304,8 @@ func (p *Port) Break(d time.Duration) error {
 }
 
 // Close closes the port. A Read blocked on another goroutine returns an
-// error matching os.ErrClosed. Closing twice returns an error.
+// error matching os.ErrClosed, and so does every method called after
+// Close, a second Close included.
 func (p *Port) Close() error { return p.wrap(p.sys.close()) }
 
 func (p *Port) wrap(err error) error {

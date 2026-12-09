@@ -1,86 +1,131 @@
-// Package jsonpatch applies and creates JSON Patch documents (RFC 6902)
-// and JSON Merge Patch documents (RFC 7396).
+// Package jsonpatch changes JSON documents with JSON Patch (RFC 6902)
+// and JSON Merge Patch (RFC 7396), and creates such patches from two
+// versions of a document.
 //
-// A Patch is a list of Operations (add, remove, replace, move, copy,
-// test) whose paths are jsonpointer.Pointers. DecodePatch reads one from
-// JSON; Patch.Apply applies it to a decoded document (the map[string]any,
-// []any, string, float64 or json.Number, bool and nil tree that
-// encoding/json produces) and ApplyJSON to JSON text. MergePatch applies
-// a merge patch and CreateMergePatch makes one from two documents. Diff
-// makes a JSON Patch from two documents. Equal compares two documents by
-// the rules of RFC 6902 section 4.6, which the test operation uses.
+// # When to use it
 //
-//	out, err := jsonpatch.ApplyJSON(doc, []byte(`[
+// Use it to apply a patch someone sent you (an HTTP PATCH request with
+// media type application/json-patch+json or
+// application/merge-patch+json, a config overlay), to describe the
+// change between two documents as a patch, or to compare two JSON
+// documents by value (Equal).
+//
+// Which kind of patch:
+//
+//   - JSON Patch (Patch, ApplyJSON, Diff) is a list of operations (add,
+//     remove, replace, move, copy, test) on paths. It can do anything,
+//     including insert into or remove from the middle of an array, set a
+//     value to null, and check a value before changing it (test). Choose
+//     it when changes must be exact or conditional.
+//   - JSON Merge Patch (MergePatch, MergePatchJSON, CreateMergePatch) is
+//     a partial document: its members replace the target's, and a null
+//     member deletes one. It is simpler to write but cannot set a value
+//     to null and replaces arrays whole. Choose it for "update these
+//     fields" requests on object-shaped resources.
+//
+// When not to use it:
+//
+//   - To edit a JSON or JSONC file a person maintains, keeping its
+//     comments, member order, white space and number spelling: use
+//     encoding/jsonc. This package rewrites the document compactly.
+//   - To update Go structs: decode the request into the struct with
+//     encoding/json, or apply the patch to the JSON and decode the result.
+//     This package does not use reflection.
+//   - To read one value by path: use encoding/jsonpointer.
+//   - Kubernetes strategic merge patch and non-standard JSON Patch
+//     extensions (negative indices, creating missing parents) are not
+//     supported; RFC 6902 makes them errors, and so does this package.
+//
+// # Quick start
+//
+//	doc := []byte(`{"name": "radlib", "version": 3, "tags": ["go"]}`)
+//	patch := []byte(`[
 //		{"op": "test", "path": "/version", "value": 3},
 //		{"op": "replace", "path": "/version", "value": 4},
-//		{"op": "add", "path": "/tags/-", "value": "new"}
-//	]`), nil)
+//		{"op": "add", "path": "/tags/-", "value": "json"}
+//	]`)
+//	out, err := jsonpatch.ApplyJSON(doc, patch, nil) // nil: safe default limits
+//	if errors.Is(err, jsonpatch.ErrTestFailed) {
+//		return err // version was not 3: nothing was changed
+//	}
+//	if err != nil {
+//		return err
+//	}
+//	fmt.Println(string(out)) // {"name":"radlib","version":4,"tags":["go","json"]}
+//
+// For a merge patch, MergePatchJSON(doc, []byte(`{"version": 4}`), nil).
+//
+// # Documents
+//
+// Functions come in two forms. The JSON text forms (ApplyJSON,
+// Patch.ApplyJSON, MergePatchJSON, CreateMergePatchJSON, DiffJSON) take
+// and return []byte; they keep every number exactly as written and the
+// order of object members, and are the right choice in most programs.
+// The tree forms (Patch.Apply, MergePatch, CreateMergePatch, Diff,
+// Equal) take documents already decoded by encoding/json into an any:
+// map[string]any, []any, string, float64 or json.Number, bool and nil
+// (Go integer kinds and float32 are accepted as numbers). Their precision
+// is whatever the caller's decoder kept: decode with Decoder.UseNumber,
+// and DecodePatch with Options.UseNumber, to keep large numbers exact.
+// Paths are jsonpointer.Pointer values.
 //
 // # Atomicity
 //
-// Applying a patch is all or nothing (RFC 6902 section 5): Apply never
-// modifies the document it is given, and on any error it returns a nil
-// result. The result of a successful Apply shares no maps or slices with
-// the input document or the patch, so either may be changed afterwards.
+// Applying a patch is all or nothing (RFC 6902 section 5): the input is
+// never modified, and on any error no result is returned. A result
+// shares no maps or slices with the inputs, so either may be changed
+// afterwards.
 //
-// # Numbers
+// # Numbers and equality
 //
-// The test operation and Equal compare numbers by value: 1, 1.0, 1e0 and
-// 10E-1 are equal, and so are 0 and -0. json.Number values are compared
-// exactly as decimals, however long, so 9007199254740993 and
-// 9007199254740992 differ even though both round to the same float64; a
-// float64 is compared by its exact binary value. No comparison expands an
-// exponent into digits, so "1e999999999" costs no more than "1". The JSON
-// text forms (ApplyJSON, MergePatchJSON, CreateMergePatchJSON, DiffJSON)
-// decode numbers as json.Number internally, so every number in the output
-// is written exactly as it appeared in the input. For decoded documents,
-// precision is whatever the caller's decoder kept: decode with
-// Decoder.UseNumber, and DecodePatch with Options.UseNumber, to keep big
-// numbers exact.
+// The test operation and Equal compare numbers by value (RFC 6902
+// section 4.6): 1, 1.0 and 1e0 are equal. json.Number values are
+// compared exactly as decimals however long they are, without ever
+// expanding an exponent; when one side is a float64 the other is rounded
+// to float64 first. Strings compare by bytes, objects ignore member
+// order.
 //
 // # Duplicate member names
 //
-// RFC 8259 leaves objects with repeated member names undefined. The JSON
-// text forms and DecodePatch reject them with an error wrapping
-// ErrDuplicateKey, unless Options.AllowDuplicateKeys is set, in which case
-// the last value wins (as in encoding/json) and the member keeps the
-// position of its first occurrence. A decoded document cannot hold
-// duplicates; whatever the caller's decoder did is final.
-//
-// # Member order
-//
-// The JSON text forms keep the order of object members in the input
-// document; members that an operation adds go at the end of their object.
-// Patch.Apply works on Go maps, which have no order.
+// RFC 8259 leaves objects with a repeated member name undefined. All
+// JSON text input rejects them (names compared after unescaping) with a
+// *SyntaxError wrapping ErrDuplicateKey, unless
+// Options.AllowDuplicateKeys is set, in which case the last value wins.
+// An operation with two "op" or two "path" members is always invalid.
+// Decoded documents cannot hold duplicates; whatever the caller's
+// decoder did is final.
 //
 // # Limits
 //
-// Everything that reads a document or patch is bounded by Options, whose
-// zero values mean the DefaultMax constants, which are safe for untrusted
-// input: the number of operations, the nesting depth, the number of nodes
-// in any document (input, value or result; copy can double a document per
-// operation), the size of JSON text input, and the total work of one call
-// (nodes copied, compared or shifted in arrays). Going over a limit
-// returns a *LimitError wrapping ErrTooLarge. A cyclic Go value (a map
-// that contains itself) fails the depth limit.
+// Everything is bounded by Options: a nil *Options gives defaults that
+// are safe for untrusted input (10000 operations, nesting 1000, 4 Mi
+// values per document, 8 MiB per text input, 64 Mi work units per call;
+// see the DefaultMax constants). Zero or negative fields also mean the
+// defaults. Going over a limit returns a *LimitError wrapping
+// ErrTooLarge; the node limit also stops patches that grow a document
+// exponentially by copying it into itself.
 //
-// # Not supported
+// # Errors
 //
-// Negative array indices, creating missing parents on add, and other
-// extensions found in some JSON Patch libraries are not supported: they
-// are errors, as RFC 6902 requires. Kubernetes strategic merge patch is
-// out of scope. The output of the JSON text forms is compact, escapes no
-// HTML characters and does not keep the input's white space or string
-// escapes.
+// A failing operation is an *OperationError giving its index, wrapping
+// ErrInvalidPatch, ErrTestFailed, a *LimitError or a
+// *jsonpointer.EvalError (so errors.Is(err, jsonpointer.ErrNotFound)
+// works). Unreadable JSON text is a *SyntaxError with line and column.
+// CreateMergePatch reports ErrNotRepresentable for a change no merge
+// patch can express.
+//
+// # Concurrency
+//
+// The package keeps no state; every function is safe for concurrent use.
+// Functions only read their inputs, so one Patch or document may be used
+// by many goroutines at once as long as none modifies it.
 //
 // # Status
 //
 // Experimental: API sketch only; every function panics or returns an
 // error wrapping errUnimplemented. See DESIGN.md. Conformance is planned
-// against json-patch/json-patch-tests (tests.json and spec_tests.json),
-// the RFC 6902 appendix A and RFC 7396 appendix A examples.
-//
-// The package functions keep no state and are safe for concurrent use. A
-// Patch may be applied by many goroutines at once as long as none
-// modifies it.
+// against json-patch/json-patch-tests (tests.json and spec_tests.json,
+// vendored in testdata), the RFC 6902 appendix A and RFC 7396 appendix A
+// examples. It will build on encoding/internal/jsonscan, shared with
+// encoding/jsonc.
 package jsonpatch

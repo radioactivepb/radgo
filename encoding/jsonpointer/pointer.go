@@ -8,8 +8,10 @@ import (
 // errUnimplemented is returned by the sketch's stubs.
 var errUnimplemented = errors.New("jsonpointer: unimplemented")
 
-// Errors reported by evaluation, grouped as a set. Every evaluation
-// failure is an *EvalError whose Err is, or wraps, one of these, so test
+// Errors the package returns, grouped as a set. Evaluation failures are
+// *EvalError values whose Err is, or wraps, one of the first four;
+// GetJSON's errors about the JSON text are *SyntaxError values whose Err
+// may be ErrDuplicateKey or a *LimitError (which wraps ErrTooLarge). Test
 // with errors.Is, not ==. They are fixed values: do not reassign them.
 var (
 	// ErrNotFound reports a value that does not exist: a missing object
@@ -36,44 +38,111 @@ var (
 	// such as a map[string]string, a struct or a json.RawMessage.
 	ErrUnsupportedType = errors.New("jsonpointer: unsupported Go type in document")
 
-	// ErrInvalidJSON reports GetJSON input that is not exactly one valid
-	// JSON value (RFC 8259) or that contains invalid UTF-8. The wrapping
-	// error's message gives the byte offset of the problem.
-	ErrInvalidJSON = errors.New("jsonpointer: invalid JSON document")
-
 	// ErrDuplicateKey reports, from GetJSON, an object on the evaluated
 	// path that has the selected member name more than once, names being
-	// compared after unescaping ("a" and "a" are the same name).
-	// RFC 8259 leaves the meaning of such an object undefined, so GetJSON
-	// refuses to pick one. Repeats of other names are not checked.
+	// compared after unescaping ("a" and "\u0061" are the same name),
+	// when Options.AllowDuplicateKeys is false. RFC 8259 leaves the
+	// meaning of such an object undefined, so GetJSON refuses to pick
+	// one. Repeats of other names are not checked. It is returned as the
+	// Err of a *SyntaxError positioned at the second occurrence.
+	// It is the same value as encoding/jsonc's and encoding/jsonpatch's
+	// ErrDuplicateKey (all three come from one shared scanner), so one
+	// errors.Is test matches any of them. (In this sketch it is still a
+	// separate value; see DESIGN.md.)
 	ErrDuplicateKey = errors.New("jsonpointer: duplicate object member")
 
-	// ErrTooLarge reports GetJSON input nested deeper than MaxDepth.
-	ErrTooLarge = errors.New("jsonpointer: document too large")
+	// ErrTooLarge reports GetJSON input over a limit in Options. It is
+	// returned wrapped in a *LimitError naming the limit, itself the Err
+	// of a *SyntaxError.
+	ErrTooLarge = errors.New("jsonpointer: too large")
 )
 
-// MaxDepth is the deepest nesting of arrays and objects GetJSON reads,
-// counting the outermost container as depth 1. It matches
-// encoding/jsonpatch's DefaultMaxDepth.
-const MaxDepth = 1000
+// Default limits for GetJSON, used where the Options field is zero or
+// negative. GetJSON builds no tree, so the size limit is higher than
+// encoding/jsonpatch's.
+const (
+	// DefaultMaxSize is the largest GetJSON input, in bytes: 32 MiB.
+	DefaultMaxSize = 32 << 20
 
-// SyntaxError reports a malformed pointer or token. It is a plain value
-// holding no reference to the input.
+	// DefaultMaxDepth is the deepest nesting of arrays and objects
+	// GetJSON reads, in levels: a scalar at the top has depth 0 and
+	// "[[]]" has depth 2. It matches encoding/jsonpatch, encoding/yaml
+	// and encoding/toml.
+	DefaultMaxDepth = 1000
+)
+
+// Options bounds GetJSON for untrusted input. A nil *Options, the zero
+// Options, and any zero or negative field mean the defaults; there is no
+// value that removes a limit (set a large one). GetJSON copies what it
+// needs, so the Options may be changed or shared after the call.
+type Options struct {
+	// MaxSize bounds the input in bytes. Zero or negative means
+	// DefaultMaxSize.
+	MaxSize int64
+
+	// MaxDepth bounds the nesting of arrays and objects, in levels.
+	// Zero or negative means DefaultMaxDepth.
+	MaxDepth int
+
+	// AllowDuplicateKeys lets GetJSON select from an object that repeats
+	// the selected name; the last occurrence wins, as in encoding/json.
+	// False (the default) fails with ErrDuplicateKey.
+	AllowDuplicateKeys bool
+}
+
+// LimitError reports input over a limit. It wraps ErrTooLarge. It is a
+// plain value.
+type LimitError struct {
+	// Limit is the name of the Options field: "MaxSize" (Max in bytes)
+	// or "MaxDepth" (Max in nesting levels).
+	Limit string
+	// Max is the limit that applied, in the unit named above.
+	Max int64
+}
+
+// Error returns "jsonpointer: over <Limit> (<Max>)", for example
+// "jsonpointer: over MaxDepth (1000)".
+func (e *LimitError) Error() string {
+	return "jsonpointer: over " + e.Limit + " (" + strconv.FormatInt(e.Max, 10) + ")"
+}
+
+// Unwrap returns ErrTooLarge.
+func (e *LimitError) Unwrap() error { return ErrTooLarge }
+
+// SyntaxError reports a malformed pointer or token (from Parse,
+// ParseFragment, Unescape and UnmarshalText), or
+// JSON text that GetJSON cannot read. It has the same shape as the
+// SyntaxError of the repository's other JSON packages. It is a plain
+// value holding no reference to the input.
 type SyntaxError struct {
-	// Offset is the byte offset, from 0, of the problem in the string
-	// given to Parse, ParseFragment, Unescape or UnmarshalText (for
-	// ParseFragment, in the fragment including its "#").
-	Offset int
+	// Offset is the byte offset, from 0, of the offending byte: in the
+	// pointer string (for ParseFragment, in the fragment including its
+	// "#"), or in GetJSON's data. For a MaxSize error it is MaxSize, the
+	// first byte over the limit.
+	Offset int64
+	// Line is the 1-based line of Offset; LF, CR and CRLF each end a
+	// line. A pointer string is always line 1.
+	Line int
+	// Column is the 1-based column of Offset, in bytes from the start of
+	// the line.
+	Column int
 	// Msg describes the problem, such as `"~" not followed by "0" or
-	// "1"` or `pointer does not start with "/"`.
+	// "1"`, `pointer does not start with "/"` or `invalid character '}'
+	// after object key`.
 	Msg string
+	// Err is ErrDuplicateKey, a *LimitError, or nil.
+	Err error
 }
 
-// Error returns "jsonpointer: offset N: msg", for example
-// `jsonpointer: offset 3: "~" not followed by "0" or "1"`.
+// Error returns "jsonpointer: line L, column C: msg", for example
+// `jsonpointer: line 1, column 4: "~" not followed by "0" or "1"`.
 func (e *SyntaxError) Error() string {
-	return "jsonpointer: offset " + strconv.Itoa(e.Offset) + ": " + e.Msg
+	return "jsonpointer: line " + strconv.Itoa(e.Line) + ", column " + strconv.Itoa(e.Column) +
+		": " + e.Msg
 }
+
+// Unwrap returns Err.
+func (e *SyntaxError) Unwrap() error { return e.Err }
 
 // EvalError reports a pointer that could not be evaluated against a
 // document. It is a plain value holding no reference to the document.
@@ -81,18 +150,18 @@ type EvalError struct {
 	// Pointer is the pointer being evaluated, in its JSON string form.
 	Pointer string
 	// TokenIndex is the position, from 0, in the pointer's tokens of the
-	// token that failed. For ErrInvalidJSON and ErrTooLarge from GetJSON
-	// it is -1, since no token is at fault.
+	// token that failed.
 	TokenIndex int
-	// Err is ErrNotFound, ErrInvalidIndex, ErrNotContainer,
-	// ErrUnsupportedType, ErrInvalidJSON, ErrDuplicateKey or ErrTooLarge,
-	// possibly wrapped with detail.
+	// Err is ErrNotFound, ErrInvalidIndex, ErrNotContainer or
+	// ErrUnsupportedType, possibly wrapped with detail.
 	Err error
 }
 
-// Error returns "jsonpointer: <pointer>: <reason>", for example
-// `jsonpointer: /a/b: token 1 "b": jsonpointer: value not found`.
-func (e *EvalError) Error() string { return "jsonpointer: " + e.Pointer + ": " + e.Err.Error() }
+// Error returns "jsonpointer: <pointer>: token <i> <token>: <reason>",
+// for example `jsonpointer: /a/b: token 1 "b": value not found`.
+func (e *EvalError) Error() string {
+	panic("unimplemented")
+}
 
 // Unwrap returns Err.
 func (e *EvalError) Unwrap() error { return e.Err }
@@ -178,7 +247,8 @@ func Unescape(token string) (string, error) {
 // It returns an error wrapping ErrInvalidIndex for any other spelling,
 // including "-", a sign, a leading zero, an exponent and the empty
 // token. A well-formed index too large for an int returns an error
-// wrapping ErrNotFound, because no array can have that element.
+// wrapping ErrNotFound, because no array can have that element; Get,
+// GetJSON and encoding/jsonpatch report it the same way.
 func ParseIndex(token string) (int, error) {
 	return 0, errUnimplemented
 }
@@ -294,21 +364,25 @@ func (p Pointer) Get(doc any) (any, error) {
 // the value it points at, without surrounding white space. The result is
 // a subslice of data (it aliases data; copy it before changing data).
 // The whole-document pointer returns all of data minus surrounding white
-// space.
+// space. Use it to pull one value out of a large document without
+// decoding the rest, or to read a number exactly as written. opt may be
+// nil.
 //
-// GetJSON first checks that data is exactly one valid JSON value in
-// valid UTF-8, nested at most MaxDepth deep, and returns an *EvalError
-// (TokenIndex -1) wrapping ErrInvalidJSON or ErrTooLarge otherwise. It
-// then reads the containers on the path, skipping other values without
+// GetJSON first checks that data is exactly one valid RFC 8259 JSON value
+// in valid UTF-8, within opt's MaxSize and MaxDepth, and returns a
+// *SyntaxError otherwise (its Err is a *LimitError for a limit). It then
+// reads the containers on the path, skipping other values without
 // decoding them. Member names are compared after unescaping; a lone
 // UTF-16 surrogate escape in a name decodes to U+FFFD, as in
-// encoding/json. Besides Get's errors other than ErrUnsupportedType, it
-// returns an *EvalError wrapping ErrDuplicateKey if an object on the path
-// has the selected name more than once.
+// encoding/json. An object on the path that repeats the selected name is
+// a *SyntaxError whose Err is ErrDuplicateKey unless
+// opt.AllowDuplicateKeys is set. Evaluation failures are the *EvalError
+// values Get returns, except that ErrUnsupportedType cannot occur.
 //
-// GetJSON does not modify or retain data and takes time linear in
-// len(data).
-func (p Pointer) GetJSON(data []byte) ([]byte, error) {
+// GetJSON does not modify or retain data, takes time linear in
+// len(data) and memory proportional to the nesting depth, and is safe
+// for concurrent use.
+func (p Pointer) GetJSON(data []byte, opt *Options) ([]byte, error) {
 	return nil, errUnimplemented
 }
 

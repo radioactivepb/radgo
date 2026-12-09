@@ -1,34 +1,38 @@
 package jsonpatch
 
-// Diff returns a JSON Patch that turns src into dst: Apply(src, result)
-// is Equal to dst. It is an optional part of the sketch (see DESIGN.md);
-// the reviewer may defer it.
+// Diff returns a JSON Patch that turns src into dst: applying the result
+// to src gives a document Equal to dst. opt may be nil.
 //
-// The patch uses add, remove and replace only; it does not look for moves
-// or copies and writes no test operations. Objects are compared member by
-// member, in sorted name order so the output is deterministic. Arrays
-// keep their common leading and trailing elements, diff elements at the
-// same index recursively where both arrays still have them, and remove or
-// add the rest; the patch is correct but not always the shortest. A value
+// The patch uses add, remove and replace only; it does not look for
+// moves or copies and writes no test operations. Objects are compared
+// member by member, in sorted name order so the output is deterministic:
+// removed members become remove, added members add, and changed members
+// replace (or recurse, when both old and new values are objects or both
+// are arrays). Arrays keep their common leading and trailing elements,
+// recurse into positions both arrays still have, then remove surplus
+// elements from the back or add new ones at the end; the patch is
+// correct and found in linear time, but not always the shortest. A value
 // whose JSON type changes is replaced whole. Two numbers that are Equal
 // but written differently count as unchanged. If src and dst are Equal
-// the patch is empty, not nil.
+// the result is an empty, non-nil Patch.
 //
-// Diff does not modify src or dst, and the values in the patch share no
-// maps or slices with them. It returns errors wrapping
-// jsonpointer.ErrUnsupportedType for a Go type outside a JSON tree and a
-// *LimitError past MaxDepth, MaxNodes, MaxWork or (for the result)
-// MaxOperations. opt may be nil.
+// src and dst are JSON values as described at Patch.Apply. Errors:
+// jsonpointer.ErrUnsupportedType for an unsupported Go value and a
+// *LimitError past MaxDepth, MaxNodes, MaxWork or, for the result,
+// MaxOperations. Diff does not modify src or dst, and the values in the
+// patch share no maps or slices with them. Safe for concurrent use.
 func Diff(src, dst any, opt *Options) (Patch, error) {
 	return nil, errUnimplemented
 }
 
-// DiffJSON is Diff for JSON text: it decodes src and dst, numbers kept as
-// json.Number, and returns the patch as JSON (see Patch.MarshalJSON).
-// Object members are visited in dst's order, then members removed from
-// src in src's order. Besides Diff's errors it returns errors wrapping
-// ErrInvalidJSON or ErrDuplicateKey for bad input and a *LimitError past
-// MaxInputSize. opt may be nil.
+// DiffJSON is Diff for JSON text: it decodes src and dst, keeping number
+// text, and returns the patch encoded as Patch.MarshalJSON does. In each
+// object, changed and added members are visited in dst's order, then
+// removed members in src's order (the same order as
+// CreateMergePatchJSON). Besides Diff's errors it returns a *SyntaxError
+// for input that is not valid JSON, has a duplicate member name or is
+// over MaxSize, MaxDepth or MaxNodes. opt may be nil; its UseNumber is
+// ignored. Safe for concurrent use.
 func DiffJSON(src, dst []byte, opt *Options) ([]byte, error) {
 	return nil, errUnimplemented
 }

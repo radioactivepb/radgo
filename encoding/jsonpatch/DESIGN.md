@@ -1,46 +1,48 @@
-# encoding/jsonpatch design (API sketch, 2026-12-09)
+# encoding/jsonpatch design (API sketch, revision 2, 2026-12-09)
 
-Status: sketch. `patch.go`, `merge.go` and `diff.go` hold the documented
-API; bodies return `errUnimplemented`. Pointers come from
-`encoding/jsonpointer` (same branch, own DESIGN.md).
+Status: sketch, revised after review of c422be9. `patch.go`, `merge.go`
+and `diff.go` hold the documented API; bodies return `errUnimplemented`.
+`doc.go` is the planned package doc in full. Pointers come from
+`encoding/jsonpointer` (same branch, own DESIGN.md). The JSON scanner
+comes from `encoding/internal/jsonscan`, owned by the `sketch/jsonc`
+branch; this package only depends on it.
 
 ## 1. Purpose and scope
 
 Apply and create JSON Patch (RFC 6902) and JSON Merge Patch (RFC 7396)
-documents, on decoded `any` trees and on JSON text. Users: HTTP `PATCH`
-handlers (`application/json-patch+json`, `application/merge-patch+json`),
-config overlays, sync/diff tooling, the JS engine's devtools protocol.
+documents, on JSON text and on decoded `any` trees, and compare JSON
+values by RFC 6902 §4.6 (`Equal`). Users: HTTP `PATCH` handlers, config
+overlays, sync/diff tooling.
 
-Non-goals: Kubernetes strategic merge patch; JSON Patch extensions
-(negative indices, `EnsurePathExistsOnAdd`, `_get`, `str_ins`); applying
-patches to Go structs by reflection (decode, patch, re-decode instead);
-streaming application; JSON Patch for YAML/CBOR documents (callers
-convert); minimal-edit array diff (see §7).
+When not to use it (stated in doc.go, with Patch-vs-Merge-Patch
+guidance): format-preserving edits of files people maintain
+(`encoding/jsonc`); Go structs (`encoding/json`; no reflection here);
+reading one value (`encoding/jsonpointer`); Kubernetes strategic merge
+patch and non-RFC JSON Patch extensions (negative indices,
+`EnsurePathExistsOnAdd`), which are errors.
 
 ## 2. Standards followed
 
 | Section | Rule | Where |
 |---|---|---|
 | RFC 6902 §3 | Patch is a JSON array of operation objects | `DecodePatch` |
-| §4 | `op`/`path` required; unknown members ignored; unknown `op` is an error | `DecodePatch`, `ErrInvalidPatch` |
-| §4.1 | add: replace existing member; array insert at index, `-` appends; index > len is an error; parent must exist | `Apply` |
+| §4 | exactly one `op` and one `path` (enforced even with `AllowDuplicateKeys`); members not defined for the op MUST be ignored (no type checks on them); unknown `op` is an error | `DecodePatch`, `ErrInvalidPatch` |
+| §4.1 | add: replace existing member; array insert, `-` appends; index > len is an error; parent must exist | `Apply` |
 | §4.2–4.3 | remove/replace: target must exist | `Apply` |
-| §4.4 | move: `from` must exist; `from` must not be a proper prefix of `path` | `Apply`, `Validate` |
-| §4.5 | copy: deep copy of `from` | `Apply` (counts toward `MaxNodes`/`MaxWork`) |
-| §4.6 | test: equality rules for strings, numbers, arrays, objects, literals | `Equal` |
-| §5 | Error handling: stop and leave the document unchanged | atomic `Apply` |
-| App. A | Examples A.1–A.16 | `spec_tests.json` |
-| RFC 7396 §2 | MergePatch algorithm | `MergePatch` |
-| §3 | Example | conformance table |
-| App. A | 15 example test cases | conformance table |
-| RFC 8259 §4, §8.1 | Duplicate names undefined; UTF-8 required | `ErrDuplicateKey`, `ErrInvalidJSON` |
-| RFC 6901 | Pointer syntax and evaluation | `encoding/jsonpointer` |
+| §4.4 | move = remove at `from` then add at `path` (path evaluated after removal); `from` must exist; `from` not a proper prefix of `path` | `Apply`, `Validate` |
+| §4.5 | copy: deep copy of `from` added at `path` | `Apply` |
+| §4.6 | test equality rules | `Equal` |
+| §5 | stop at the first error, document unchanged | atomic `Apply` |
+| App. A | A.1–A.16 | `spec_tests.json` |
+| RFC 7396 §2 | MergePatch pseudocode (quoted in godoc) | `MergePatch` |
+| §3, App. A | example and 15 test cases | conformance table |
+| RFC 8259 §4, §8.1 | duplicate names undefined; UTF-8 | `ErrDuplicateKey`, `*SyntaxError` |
 
 ## 3. API
 
 ```go
 type Op string
-const OpAdd, OpRemove, OpReplace, OpMove, OpCopy, OpTest Op = ...
+const OpAdd, OpRemove, OpReplace, OpMove, OpCopy, OpTest Op = "add", ...
 
 type Operation struct {
     Op    Op
@@ -51,13 +53,21 @@ type Operation struct {
 type Patch []Operation
 
 type Options struct {
-    MaxOperations, MaxDepth, MaxNodes, MaxInputSize int
-    MaxWork            int64
+    MaxOperations      int   // operations
+    MaxDepth           int   // nesting levels
+    MaxNodes           int   // values per document/value/result (running count)
+    MaxSize            int64 // bytes per JSON text input
+    MaxWork            int64 // work units per call
     AllowDuplicateKeys bool
-    UseNumber          bool
+    UseNumber          bool  // DecodePatch only
 }
 const DefaultMaxOperations = 10000, DefaultMaxDepth = 1000,
-      DefaultMaxNodes = 1<<22, DefaultMaxInputSize = 32<<20, DefaultMaxWork = 1<<26
+      DefaultMaxNodes = 1<<22, DefaultMaxSize = 8<<20, DefaultMaxWork = 1<<26
+
+type SyntaxError    struct { Offset int64; Line, Column int; Msg string; Err error }
+type LimitError     struct { Limit string; Max int64 } // wraps ErrTooLarge
+type OperationError struct { Index int; Op Op; Path string; Err error }
+var ErrInvalidPatch, ErrTestFailed, ErrDuplicateKey, ErrTooLarge, ErrNotRepresentable error
 
 func DecodePatch(data []byte, opt *Options) (Patch, error)
 func (Patch) MarshalJSON() ([]byte, error)
@@ -73,249 +83,232 @@ func MergePatchJSON(doc, patch []byte, opt *Options) ([]byte, error)
 func CreateMergePatch(src, dst any, opt *Options) (any, error)
 func CreateMergePatchJSON(src, dst []byte, opt *Options) ([]byte, error)
 
-// optional (§7)
-func Diff(src, dst any, opt *Options) (Patch, error)
+func Diff(src, dst any, opt *Options) (Patch, error)       // linear, ships (decided)
 func DiffJSON(src, dst []byte, opt *Options) ([]byte, error)
 ```
 
 Rationale:
 
-- **`Patch` is a plain slice of a plain struct.** Patches are built in Go
-  as often as decoded (server-side diffs, tests); a slice is easy to build,
-  append and range. `Path`/`From` are typed pointers so a malformed pointer
-  cannot reach `Apply` from Go, and decoding validates once.
-- **Two forms, tree and text.** `Apply(any)` for callers who already hold a
-  decoded tree; `ApplyJSON([]byte)` for the HTTP case, where we control
-  decoding and can keep number text, member order and reject duplicates.
-  `ApplyJSON` (the function) is the one-liner for most callers. The text
-  forms use an internal ordered tree (map for lookup plus a key slice);
-  it never leaks.
-- **One `Options` struct, `*Options` with nil = defaults** (API.md), shared
-  by patch, merge and diff, because the limits are the same concern. Field
-  names follow the repo's `Max…`/`DefaultMax…` pattern (`auth/jose`,
-  `image/webp`) and cbor's `AllowDuplicateKeys`.
-- **`Equal` exported**: it is the §4.6 rule `test` uses, and callers need it
-  to compare documents the same way (encoding/json trees have no correct
-  `reflect.DeepEqual`: `1` vs `1.0` as `json.Number`).
-- **`Validate`** lets an HTTP handler reject a malformed Go-built patch
-  before reading the document.
-- **Go values in `Operation.Value`** that are not tree types (an `int`, a
-  struct) are converted with `encoding/json` at apply time so
-  `Value: 1` works in Go literals. Documents are not converted: a struct
-  document is `ErrUnsupportedType`. (Open question 3.)
-- **Names**: `MergePatch`/`CreateMergePatch` match evanphx/json-patch, the
-  name most Go users know; `DecodePatch` likewise.
+- **`Patch` is a plain slice of a plain struct**, easy to build in Go.
+  Typed `Path`/`From` keep malformed pointers out of `Apply`.
+- **Two forms.** Text forms keep number text and member order and see
+  duplicates; tree forms serve callers that already decoded. The text
+  forms use an internal ordered tree (map plus key slice) that never
+  leaks (decided: stays internal).
+- **Shared JSON convention** (with `encoding/jsonc` and
+  `encoding/jsonpointer`): `opt *Options` last (no stdlib counterpart to
+  mirror; jsonc keeps `json.Unmarshal`'s shape with methods on `*Options`
+  instead), nil/zero/negative field = default with no "unlimited" value,
+  `MaxSize int64`, `DefaultMaxDepth = 1000`, `ErrTooLarge` plus
+  `*LimitError{Limit, Max}` with units documented per limit, and
+  `*SyntaxError{Offset int64, Line, Column, Msg, Err}` whose `Err` is
+  `ErrDuplicateKey`, a `*LimitError`, or nil.
+- **`ErrDuplicateKey` shared.** Planned as
+  `var ErrDuplicateKey = jsonscan.ErrDuplicateName`, the same value as
+  jsonc's and jsonpointer's, so `errors.Is` works across packages. The
+  sketch keeps a local `errors.New` because jsonscan is not on this branch
+  yet; the godoc already states the shared identity.
+- **`Equal` exported**: the §4.6 rule, which `reflect.DeepEqual` gets
+  wrong for `json.Number`.
+- **`Validate`** runs inside `DecodePatch` and `Apply` and is exported for
+  Go-built patches.
+- **Go values in trees**: a type switch accepts the encoding/json types
+  plus Go integer kinds and `float32` as numbers; anything else is
+  `jsonpointer.ErrUnsupportedType`. No encoding/json conversion (decided),
+  which also removed the ErrInvalidPatch-vs-ErrUnsupportedType conflict.
+- **Names** `DecodePatch`, `MergePatch`, `CreateMergePatch` match
+  evanphx/json-patch, the API Go users know.
 
 ## 4. Semantics decided here
 
-- **Atomicity (§5).** `Apply` never mutates `doc`. Implementation:
-  copy-on-write per call: a container is copied the first time an
-  operation writes into it, and the set of containers owned by this call
-  is tracked so each is copied once; at the end, any container still
-  shared with `doc` is copied so the result is fully independent. Cost is
-  O(document) per call, counted in `MaxWork`. On error the partial result
-  is dropped and `nil` returned.
-- **Whole-document operations.** `replace`, `test`, `copy` (as source)
-  and `add` with `path: ""` work (json-patch-tests' disabled "toplevel
-  scalar" and "whole document" cases are enabled for us). `remove` with
-  `path: ""` and `move` with `from: ""` are `ErrInvalidPatch`: the result
-  would be no document (`from: ""` is also a prefix of every path).
-  (Open question 2.)
-- **`move` to itself** is a no-op; `from` a proper prefix of `path` is
-  `ErrInvalidPatch`, detected in `Validate` without a document.
-- **Indices** use `jsonpointer.ParseIndex`: no leading zeros, signs or
-  exponents; `-` only for add (append) and as a `move`/`copy` target.
-  `-` in `from`, `remove`, `replace` or `test` is `jsonpointer.ErrNotFound`.
-- **Number equality (§4.6).** Each number is reduced to (sign, significant
-  digits without leading/trailing zeros, decimal exponent as a big
-  integer only when it overflows int64). Two numbers are equal iff the
-  triples match; zero has one form, so `-0 == 0`. `json.Number` uses its
-  text exactly; `float64` is expanded to its exact decimal value (at most
-  767 significant digits), so `json.Number("0.1") != 0.1` — this is the
-  only exact rule and it is what the test op sees for mixed trees.
-  Exponents are never expanded, so `1e999999999` is cheap. Non-finite
-  floats and invalid `json.Number` text are `ErrUnsupportedType`.
-  (Open question 4.)
-- **Big numbers.** Text forms keep number literals byte for byte
-  (`json.Number` internally); tree forms keep whatever the caller decoded.
-  `DecodePatch` uses `float64` unless `UseNumber`, matching
-  `encoding/json`'s default so values mix with the caller's tree; the
+- **Atomicity.** `Apply` validates the patch, then deep-copies `doc` once
+  (checking depth, which also catches Go cycles, nodes and work), then
+  mutates the copy in place; on error the copy is dropped and `nil`
+  returned. `MaxNodes` is a running count as the result grows (copy
+  doubling stops there). The result shares nothing with inputs. Empty or
+  nil patch: a copy of `doc`. `Options.ShareUnchanged` (O(changes)
+  instead of O(doc)) may come later, add-only (decided).
+- **Whole document.** `add`/`replace` with path `""` replace the document;
+  `test ""` and `copy` from `""` work. `remove ""` and `move` from `""`
+  are `ErrInvalidPatch` (decided: the result would be no document; `""` is
+  also a prefix of every path).
+- **move** is remove then add, path evaluated after the removal:
+  `/a/0 → /a/2` on `[x,y,z]` gives `[y,z,x]`; `/a/0 → /a/3` fails with
+  `ErrNotFound`. Moving to itself requires `from` to exist and changes
+  nothing. `from` a proper prefix of `path` is `ErrInvalidPatch`, caught
+  by `Validate` (so by `DecodePatch`) without a document.
+- **Indices** via `jsonpointer.ParseIndex`: malformed → `ErrInvalidIndex`;
+  index > len for add, ≥ len otherwise, or too big for `int` →
+  `jsonpointer.ErrNotFound`; `-` appends for add (and as move/copy target)
+  and is `ErrNotFound` elsewhere.
+- **§4 member rules.** Only members the op defines are type-checked
+  (`{"op":"add","from":5,"path":"/a","value":1}` is valid); a second
+  `op` or `path` is `ErrInvalidPatch` even with `AllowDuplicateKeys`
+  (§4: "exactly one").
+- **Number equality.** `json.Number`/`json.Number` (and integer kinds):
+  exact decimal compare on (sign, significant digits, exponent), exponents
+  never expanded, `-0 == 0`. If either side is `float64`/`float32`, the
+  other is rounded to nearest `float64` (`strconv.ParseFloat`; overflow
+  gives ±Inf, equal to no finite float) and compared as floats (decided).
+  Non-finite floats and invalid `json.Number` text are
+  `ErrUnsupportedType`.
+- **Big numbers.** Text forms keep literals byte for byte. `DecodePatch`
+  without `UseNumber` uses `float64` (encoding/json's default) and rejects
+  a value that overflows it (`1e400`) with `ErrInvalidPatch`; the
   `ApplyJSON` function forces `UseNumber`.
-- **Duplicate member names.** Rejected by default in every JSON text input
-  (documents, patches, merge patches) with `ErrDuplicateKey` (wraps
-  `ErrInvalidJSON`). This makes json-patch-tests' disabled "duplicate ops"
-  and A.13 cases pass as errors. `AllowDuplicateKeys`: last value wins at
-  the first position (what a JS `JSON.parse` does).
-- **Invalid UTF-8** in text input is `ErrInvalidJSON` (encoding/json would
-  silently substitute U+FFFD).
-- **Member order** of text forms is preserved; added members go last;
-  merge-patch-added members go last in patch order. Output is compact,
-  `SetEscapeHTML(false)`.
-- **Merge patch** follows RFC 7396 §2 literally: non-object patch replaces
-  the target; object patch onto a non-object target starts from `{}`;
-  `null` members delete. `CreateMergePatch` fails with
-  `ErrNotRepresentable` when `dst` has a null member that the patch would
-  need to set (it would delete instead) rather than return a lossy patch.
+- **Output formatting** (text forms): compact; strings re-escaped without
+  HTML escaping; numbers from the input verbatim; patch values:
+  `json.Number` verbatim, integers decimal, floats as encoding/json formats
+  them (shortest round-trip text, exponent below 1e-6 or from 1e21).
+- **Duplicate names** compared after unescaping (`"a"` = `"a"`), lone
+  surrogates decode to U+FFFD as in encoding/json; rejected by default,
+  last wins with `AllowDuplicateKeys`. Duplicates in caller-decoded trees
+  cannot be seen; documented only (decided).
+- **Member order.** Text forms keep input order; added members go last.
+  `CreateMergePatchJSON` and `DiffJSON` both emit changed/added members in
+  dst order, then removed members in src order.
+- **Patch.UnmarshalJSON(null)** is a no-op (encoding/json convention);
+  `DecodePatch("null")` is `ErrInvalidPatch`.
+- **Merge patch** follows the RFC 7396 §2 pseudocode, quoted in the godoc.
+  `CreateMergePatch` returns `ErrNotRepresentable` for any null in `dst`
+  reached through objects only, unless `src` has a null at the same path
+  with every ancestor an object (src `1`, dst `{"a":null}`; src
+  `{"a":1}`, dst `{"a":{"b":null}}` both fail). A null root in `dst` is
+  fine (patch `null`).
 
 ## 5. Error model
 
 | Error | When |
 |---|---|
-| `ErrInvalidPatch` | malformed patch or operation, unknown op, bad pointer syntax, move into own child, remove/move of root |
+| `*SyntaxError` | JSON text not one valid value, invalid UTF-8; `Err` = `ErrDuplicateKey` or `*LimitError` (MaxSize with `Offset` = MaxSize, MaxDepth, MaxNodes) |
+| `*LimitError{Limit, Max}` → `ErrTooLarge` | over a limit; units: operations, levels, values, bytes, work units |
+| `*OperationError{Index, Op, Path, Err}` | decode/validate/apply failure of operation `Index` (array position at decode time) |
+| `ErrInvalidPatch` | malformed patch or operation (list in godoc) |
 | `ErrTestFailed` | test value not `Equal` |
-| `ErrInvalidJSON` | text input not one valid JSON value, invalid UTF-8; wraps `*json.SyntaxError` when present |
-| `ErrDuplicateKey` | repeated member name (wraps `ErrInvalidJSON`) |
-| `ErrTooLarge` / `*LimitError{Limit, Max}` | over an `Options` limit |
 | `ErrNotRepresentable` | `CreateMergePatch` cannot express `dst` |
-| `*OperationError{Index, Op, Path, Err}` | wraps any of the above or a `*jsonpointer.EvalError` for the failing operation |
-| `jsonpointer.ErrNotFound`, `ErrInvalidIndex`, `ErrNotContainer`, `ErrUnsupportedType` | reached through `*jsonpointer.EvalError` |
+| `*jsonpointer.EvalError` | `ErrNotFound`, `ErrInvalidIndex`, `ErrNotContainer`, `ErrUnsupportedType` on a path |
+| `jsonpointer.ErrUnsupportedType` | unsupported Go value not on a path |
 
-Messages start with `jsonpatch:`; everything wraps with `%w`.
-jsonpointer's sentinels are not re-exported (one value, one name).
+Bare (unwrapped by `OperationError`): `*SyntaxError`, a not-an-array
+`ErrInvalidPatch`, and `*LimitError` for the patch length or input
+document.
 
 ## 6. Limits (untrusted input)
 
-`encoding/yaml` and `encoding/toml` use a fixed internal depth of 1000 with
-no options; `auth/jose`, `image/webp` and `doc/pdf` export `DefaultMax…`
-constants with zero-means-default option fields and a whole-call work
-budget. This package does both: the same depth default, exported and
-overridable.
+| Limit | Default | Unit | Covers |
+|---|---|---|---|
+| `MaxSize` | 8 MiB | bytes | each JSON text input |
+| `MaxOperations` | 10000 | operations | decoded, validated, applied, produced by Diff |
+| `MaxDepth` | 1000 | levels | every document, value, result; catches Go cycles |
+| `MaxNodes` | 4 Mi | values | every document, value, result; running count |
+| `MaxWork` | 64 Mi | units | per call: values copied or compared, array elements shifted, values visited by Diff/CreateMergePatch |
 
-| Limit | Default | Covers |
-|---|---|---|
-| `MaxInputSize` | 32 MiB | each JSON text input |
-| `MaxOperations` | 10000 | decoded patch length; `Apply` and `Diff` output |
-| `MaxDepth` | 1000 | every document, value, result (also catches cyclic Go trees) |
-| `MaxNodes` | 4 Mi | every document, value, result; **copy doubling** (`copy "" -> /a` repeated) hits this |
-| `MaxWork` | 64 Mi units | per call: copy-on-write copies, deep copies, test comparisons, array element shifts (insert/remove at the front of a large array is O(n) each), diff visits |
+The defaults agree: 8 MiB of `[0,0,...]` is 4 Mi values. This follows
+`encoding/yaml`/`encoding/toml` (depth 1000) and `auth/jose`, `image/webp`,
+`doc/pdf` (exported `DefaultMax…` with zero meaning default, whole-call
+work budget). Recursion (copy, equality, merge) is depth-bounded; scanning
+is iterative. Tightening a default is not a breaking change.
 
-Zero means the default; there is no "unlimited" value (set a large
-number). Tightening a default is not a breaking change (API.md). Nothing
-recurses without a depth check; equality and copy are recursive with the
-depth bound; decoding uses an iterative tokenizer.
+## 7. Diff (ships, linear form)
 
-## 7. Diff (optional; the reviewer may defer it)
+Add/remove/replace only. Objects member by member (sorted names in tree
+form; dst then removed-src order in text form). Arrays: strip common
+prefix and suffix by `Equal`, recurse into shared positions, then remove
+surplus from the back or add at the end. Linear, correct, not minimal. No
+LCS, no move/copy detection (possible later as Options fields). Fuzz
+oracle: `Equal(Apply(src, Diff(src, dst)), dst)`.
 
-`Diff(src, dst)` emits add/remove/replace only. Objects: per member, sorted
-names (tree form) or dst order then removed src members (text form).
-Arrays: strip common prefix and suffix (by `Equal`), recurse into
-positions both still have, then remove the extra tail from the back or add
-the new tail; correct, linear, not minimal. No LCS (quadratic) and no
-move/copy detection (both possible later behind `Options` fields, add-only;
-wI2L/jsondiff shows the option set). Guarantee, checked by fuzzing:
-`Equal(Apply(src, Diff(src, dst)), dst)`.
+## 8. Concurrency and ownership
 
-## 8. Concurrency
-
-All functions are stateless and safe for concurrent use. `Apply`,
-`MergePatch`, `Equal` and `Diff` only read their inputs; concurrent calls
-on shared documents and patches are safe while nobody writes them.
-Options are read once per call.
+All functions are stateless and safe for concurrent use; they only read
+their inputs. Results share no maps or slices with inputs (tree forms)
+and do not alias input bytes (text forms). Options are read once per call.
 
 ## 9. Conformance plan
 
-- **json-patch-tests** — https://github.com/json-patch/json-patch-tests,
-  commit `2a928f9044aad35c74e2788d498bcf2c6b91adea`; `tests.json` (95
-  records, 31 errors, 3 disabled) and `spec_tests.json` (17 records, the
-  RFC 6902 appendix A examples, 5 errors, 1 disabled). Licence:
-  **Apache-2.0** ("Copyright 2014 The Authors", stated in its README; the
-  repository has no LICENSE file). Vendored as
-  `testdata/json-patch-tests/{tests.json,spec_tests.json,README.md}` plus
-  `testdata/json-patch-tests.LICENSE` (the Apache-2.0 text and the
-  copyright line) and a `SOURCE` line with URL and commit, like
-  `encoding/yaml/testdata/yaml-test-suite.LICENSE`. Apache-2.0 test data in
-  testdata is compatible with the repo; we keep the README for attribution.
-- The runner reads the files raw with our own decoder (Options:
-  `AllowDuplicateKeys` false), so duplicate-member patches are visible.
-  Each record runs through `Apply` (doc decoded with and without
-  `UseNumber`) and `ApplyJSON`; expected results compare with `Equal`;
-  `error` records must fail. The four disabled records are run too, with
-  the outcomes in §4 (two succeed, two fail with `ErrDuplicateKey`). A
-  table in `suite_test.go` maps each error record's comment to the
-  sentinel we expect (`ErrNotFound`, `ErrInvalidIndex`, `ErrInvalidPatch`,
-  `ErrTestFailed`, …) so a wrong error class fails.
-- Atomicity is asserted on every record: the input tree is deep-compared
-  with a snapshot after each call, success or failure.
-- **RFC 7396** §3 example and all 15 Appendix A cases, transcribed as a Go
-  table with citation; each also round-trips through `CreateMergePatch`
-  where representable. All 15 are: case 13 (`{"e":null}` + `{"a":1}`)
-  keeps a null member, but it is unchanged, so the created patch is
-  `{"a":1}`. Extra cases check `ErrNotRepresentable` (a null member added
-  or changed in `dst`).
-- **RFC 6901 §5** lives in jsonpointer's tests.
-- **Gated oracle** (`RADLIB_JSONPATCH_ORACLE=python3`): 50,000 mutated suite
-  records applied by Python `jsonpatch` 1.33 (BSD-3) with the same
-  accept/reject decision and results, except recorded differences in
-  `diff_test.go` (Python treats `true == 1` in test, accepts duplicate
-  keys, and compares `1e400` as `inf`). Not run by default.
+- **json-patch-tests**, https://github.com/json-patch/json-patch-tests at
+  commit `2a928f9044aad35c74e2788d498bcf2c6b91adea`: `tests.json` (95
+  records, 31 errors, 3 disabled) and `spec_tests.json` (17 records =
+  RFC 6902 appendix A, 5 errors, 1 disabled). Licence Apache-2.0,
+  "Copyright 2014 The Authors", stated in the README (no LICENSE file
+  upstream); the seed tests came from bruth/jsonpatch-js (BSD-2-Clause,
+  "Copyright (c) 2011-2014 Byron Ruth").
+- **Vendored in this revision**, unmodified:
+  `testdata/json-patch-tests/{tests.json,spec_tests.json,README.md}`, a
+  `SOURCE` file (URL, commit, date), and
+  `testdata/json-patch-tests.LICENSE` (copyright line, the full Apache-2.0
+  text from apache.org, and the jsonpatch-js BSD notice).
+- **Runner** (`suite_test.go`): reads the files with our own decoder
+  (default Options), so duplicate-member patches are visible. Each record
+  runs through `Apply` (doc decoded with and without `UseNumber`) and
+  `ApplyJSON`. Records with `expected` compare with `Equal`; records with
+  `error` must fail, and a table keyed by comment gives the expected
+  sentinel (`ErrNotFound`, `ErrInvalidIndex`, `ErrInvalidPatch`,
+  `ErrTestFailed`, `ErrDuplicateKey`) so a wrong error class fails;
+  records with neither (such as "Whole document") must succeed. The four
+  disabled records run too: "Toplevel scalar values OK?" and "Whole
+  document" succeed, "duplicate ops" and A.13 fail with `ErrDuplicateKey`.
+  Comment-only records are skipped. After every call the input tree is
+  deep-compared with a snapshot (atomicity).
+- **RFC 7396** §3 example and the 15 appendix A cases as a Go table, each
+  also round-tripped through `CreateMergePatch`: all 15 are representable
+  (case 13 keeps an unchanged null). Extra cases for `ErrNotRepresentable`:
+  src `1` / dst `{"a":null}`, src `{"a":1}` / dst `{"a":null}`, src
+  `{"a":1}` / dst `{"a":{"b":null}}`; and a passing one: src
+  `{"a":{"b":null}}` / dst `{"a":{"b":null},"c":1}`.
+- **Move cases**: `[x,y,z]` `/0→/2` = `[y,z,x]`, `/0→/3` fails, move to
+  itself with a missing `from` fails.
+- **Gated oracle** (`RADLIB_JSONPATCH_ORACLE=python3`): 50,000 mutated
+  suite records through Python `jsonpatch` 1.33 (BSD-3), same
+  accept/reject and results except recorded differences in
+  `diff_test.go` (Python: `true == 1` in test, duplicate keys accepted,
+  `1e400` as inf). Not run by default.
 
 ## 10. Fuzz plan
 
 - `FuzzDecodePatch(data)`: no panic; success implies
-  `DecodePatch(MarshalJSON())` equals the patch (via `Equal` on values) and
-  `Validate` agrees with what `Apply` reports for structure errors.
+  `DecodePatch(MarshalJSON())` equals the patch and `Validate` is nil.
 - `FuzzApply(doc, patch)` with small limits (`MaxNodes` 4096, `MaxWork`
-  1e5): no panic or hang; input unchanged after the call (atomicity);
-  `Apply` (both number modes) and `ApplyJSON` agree on success/failure and
-  on the result; results respect `MaxDepth`/`MaxNodes`; appending a `test`
-  of every changed path with its result value to a successful patch still
-  succeeds.
-- `FuzzMergePatch(doc, patch)`: no panic; idempotence
-  `MergePatch(MergePatch(d, p), p) == MergePatch(d, p)`; tree and text
-  forms agree; `CreateMergePatch(d, r)` either returns
-  `ErrNotRepresentable` or a patch that reproduces `r`.
-- `FuzzEqual(a, b string)` on number literals: agrees with a `big.Rat`
-  oracle when exponents are small; reflexive and symmetric.
+  1e5): no panic or hang; input unchanged (atomicity); `Apply` in both
+  number modes and `ApplyJSON` agree; results within limits; appending a
+  `test` of each changed path with its result value still succeeds.
+- `FuzzMergePatch(doc, patch)`: idempotence `MergePatch(MergePatch(d, p),
+  p) == MergePatch(d, p)`; tree and text forms agree;
+  `CreateMergePatch(d, r)` is `ErrNotRepresentable` exactly when the null
+  rule says so, else reproduces `r`.
+- `FuzzEqual(a, b)` on number literals: agrees with a `big.Rat` oracle
+  for small exponents (and with float64 rounding in mixed mode);
+  reflexive, symmetric.
 - `FuzzDiff(src, dst)`: `Equal(Apply(src, Diff(src, dst)), dst)`.
-- Seeds: every suite doc/patch, the RFC examples, copy-doubling and
+- Seeds: every suite record, the RFC examples, copy-doubling and
   deep-nesting bombs.
 
-## 11. Comparison with other Go packages (API ideas only; no code copied)
+## 11. README Testing row (draft)
 
-- **evanphx/json-patch v5** — `DecodePatch`, `Patch.Apply([]byte)`,
-  `MergePatch`, `CreateMergePatch`, `Equal`. Operates on bytes with its own
-  lazy node type; options for negative indices, `EnsurePathExistsOnAdd`,
-  `AccumulatedCopySizeLimit`. We take its names and the copy-size idea
-  (generalized into `MaxNodes`/`MaxWork`), drop the non-RFC switches, add
-  typed errors, a tree form and strict duplicate handling.
-- **wI2L/jsondiff** — diff with options (factorize to move/copy, invertible
-  `test` ops, rationalize). Model for future `Diff` options.
-- **mattbaird/jsonpatch, gomodules.xyz/jsonpatch/v2** — `CreatePatch(a, b)`
-  returning `[]Operation`; we keep the plain-struct operation.
-- **go-openapi/jsonpointer + k8s strategic merge** — out of scope.
-- **Python jsonpatch** — reference implementation for the gated oracle.
+| `encoding/jsonpatch` | Every record of json-patch/json-patch-tests (`tests.json`, `spec_tests.json` = RFC 6902 appendix A), including the four upstream-disabled ones, through the tree and text forms with the expected error class, input unchanged after each call; RFC 7396 §3 and appendix A, each also re-created with `CreateMergePatch`; Python `jsonpatch` 1.33 agrees on 50,000 mutated records except the differences in `diff_test.go`; decode, apply, merge, equality and diff round trips fuzzed. |
 
-## 12. Open questions for the reviewer / Library Manager
+## 12. Comparison with other Go packages (API ideas only; no code copied)
 
-1. Result independence costs a full copy per `Apply`. Add
-   `Options.ShareUnchanged` (result may share untouched subtrees with
-   `doc`, O(changes) per call)? Proposed: later, add-only.
-2. `remove ""`: error (proposed) or result `null`? RFC 6902 is silent;
-   evanphx errors, some JS libraries return `undefined`.
-3. Convert non-tree Go values in `Operation.Value` via encoding/json
-   (proposed), or reject with `ErrUnsupportedType` and keep the package
-   reflection-free?
-4. Mixed `float64`/`json.Number` equality uses the float's exact value, so
-   `json.Number("0.1") != 0.1`. Alternative: round the `json.Number` to
-   float64 first (what a JS implementation sees). Proposed: exact.
-5. Ship `Diff` in the first implementation or defer? Proposed: ship the
-   simple linear form.
-6. Text forms preserve member order. Is the internal ordered tree worth
-   exporting later (an `Object` type), or should it stay internal?
-   Proposed: internal.
-7. Should `ErrDuplicateKey` also be detected in `Apply` trees decoded by
-   callers? Impossible after the fact; proposed: document only (done).
+- **evanphx/json-patch v5**: `DecodePatch`, `Patch.Apply([]byte)`,
+  `MergePatch`, `CreateMergePatch`, `Equal`; options for negative
+  indices, `EnsurePathExistsOnAdd`, `AccumulatedCopySizeLimit`. We take
+  the names and the copy-size idea (generalised into `MaxNodes`/`MaxWork`),
+  drop the non-RFC switches, add typed errors, a tree form and strict
+  duplicate handling.
+- **wI2L/jsondiff**: diff options (move/copy factorising, invertible
+  tests); model for future `Diff` options.
+- **mattbaird/jsonpatch, gomodules.xyz/jsonpatch/v2**: `CreatePatch(a, b)`
+  returning plain operation structs, as ours.
+- **Python jsonpatch**: reference for the gated oracle.
 
-## Pick-up notes (paused 2026-12-09 5:30 AM CST)
+## 13. Decisions (review of c422be9) and remaining questions
 
-Josh paused large feature work, sketch/* toolkit packages included (Library Manager, 2026-12-09). Stage: API sketch only; nothing implemented. Not yet sent to the Library Manager for approval.
+Decided: `ShareUnchanged` later; `remove ""` is an error; numeric Go kinds
+only, no encoding/json conversion; mixed float64/json.Number rounds to
+float64; linear `Diff` ships with its fuzz oracle; ordered tree internal;
+duplicates in caller trees documented only.
 
-**Done.** First sketch (c422be9). Review verdict: revise and re-review. The builder had started the revision (jsonpointer/pointer.go partly rewritten, uncommitted); that work in progress is committed as is. It builds and vets; jsonpatch files and DESIGN.md are not yet revised.
-
-**Next (review findings still to apply or finish).**
-- Shared JSON convention with encoding/jsonc: `opt *Options` nil/zero/negative = default; `MaxSize int64` (default 8 MiB here, to fit DefaultMaxNodes); `DefaultMaxDepth = 1000`; `ErrTooLarge` + `*LimitError{Limit, Max}`; `*SyntaxError{Offset int64, Line, Column, Msg, Err}`; scanner in encoding/internal/jsonscan (owned by sketch/jsonc).
-- [must] CreateMergePatch must return ErrNotRepresentable for null members it cannot express; MergePatch godoc quotes RFC 7396 §2; move = remove then add; DecodePatch runs Validate; type checks only for members an op defines (§4); mixed float64/json.Number compared after rounding to float64; index too large for int is ErrNotFound everywhere.
-- [should] compare names after unescaping; deep-copy once then mutate, running node count; no encoding/json conversion of Go values (numeric kinds only); vendoring: full Apache-2.0 text plus bruth/jsonpatch-js BSD notice.
-- Documentation gate: when not to use (Patch vs Merge Patch, jsonc for format-preserving edits), missing godoc items, Example outputs, README Testing row text.
-
-**Open questions (decided).** ShareUnchanged later; remove "" is an error; ship linear Diff; ordered tree internal.
+Remaining for the reviewer: none blocking. The `ErrDuplicateKey` value
+becomes `jsonscan.ErrDuplicateName` when `encoding/internal/jsonscan`
+lands from the jsonc branch; if that slips, jsonpatch can implement first
+with a local scanner behind the same internal API.

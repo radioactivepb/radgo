@@ -29,6 +29,24 @@ official conformance suite for its standard where one exists.
 
 Status as of 2026-12-07: round 2 in progress (sections below).
 
+## Reviewer notes: text/regex, buffer, fts, spell, highlight audit (2026-12-09 4:00 AM CST, branch au/text)
+
+Earlier notes (spell.Suggest, fts repeated words, highlight scopes, regex optimiser) were skipped. Checked: ECMAScript edge cases against V8 (node 22) and JavaScriptCore (bun), 377 hand-picked cases (lookbehind, named groups, \p and /iu, /iv, \q{}, set operations, Annex B escapes, lastIndex, surrogates): no differences except known engine gaps (node 22 has no modifiers or duplicate names; V8 /iv \p{ASCII}; JSC rejects huge counts). FuzzCompile and FuzzOniguruma 45 s each: clean.
+
+Fixed (one commit each, each with a test that fails without it):
+- regex: BacktrackLimit and SearchLimit did not count possessive or failed repeats or back references, so x*y over 30,000 x ran seconds under a limit of 1000. One unit per 8 characters now.
+- regex: lookaround kept a snapshot of all its capture slots until the match ended (1.8 GB for 100,000 characters, 300 optional groups). Only changed captures are kept.
+- regex: ExecUTF16 panicked on a negative lastIndex; now clamped to 0.
+- regex: compiling under i walked the whole fold table per literal (60,000 alternatives: 5.6 s, now 0.2 s).
+- regex: a{4294967297} compiled as a{1}; on 386 the digit loop overflowed int. Counts saturate at 1<<30.
+- highlight: Highlighter.changed copied the whole line table per edit (500,000 lines: 23 ms and 20 MB per keystroke); now in place.
+- buffer: Apply with wrapping Off+Len panicked mid-way with a group open.
+
+Open:
+- regex: no default BacktrackLimit (documented; callers must set it). Compile cost is quadratic in the number of same-named duplicate groups (100,000: 37 s, 800 KB pattern) and memory is about 1 KB per group; callers should cap pattern size. {n,m} with both above 1<<30 is no longer an out-of-order error.
+- buffer: the append-only add area never shrinks (repeated SetText grows it without bound); NextGrapheme, NextWord, Column copy the whole line (a 50 MB single line costs that per cursor move).
+- fts, spell: read, not fuzzed beyond existing targets in this pass; highlight bundled grammars not timed on 20,000-character hostile lines (the probe was cut off).
+
 ## Reviewer notes: post-release review of v0.3.5..v0.4.0 (2026-12-09 12:20 AM CST)
 
 v0.4.0 was tagged before 69 of its commits had been reviewed by the

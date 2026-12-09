@@ -947,7 +947,9 @@ package stops and returns an error instead.
   names with `filepath.IsLocal`, creates files through `os.Root`, creates
   symlinks only when asked and only if they stay inside (and are not
   under another symlink), and copies hard-linked files rather than
-  linking them.
+  linking them. Total size and entry count are limited by default
+  (`DefaultMaxBytes` 4 GiB, `DefaultMaxFiles` 65,536); zero options mean
+  the defaults and only a negative value turns a limit off.
 - **`sys/dbus`** reads messages up to 1 MB and nests arrays, structs and
   variants at most 64 deep together; at most 253 descriptors per message.
 - **`encoding/plist`** nests at most 512 deep, rejects reference cycles,

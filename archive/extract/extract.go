@@ -8,7 +8,8 @@
 // components, absolute paths and symlinks that point outside are refused.
 // Symlinks are skipped unless Options.Symlinks is set, and then only ones
 // that stay inside are created. Limits on total size and file count stop
-// decompression bombs.
+// decompression bombs; they are on by default (DefaultMaxBytes,
+// DefaultMaxFiles), and only a negative Options value turns one off.
 package extract
 
 import (
@@ -35,18 +36,44 @@ import (
 	"git.radon.win/radon/radlib-go/compress/zstd"
 )
 
-// Options control extraction. The zero value extracts everything with no
-// limits, never overwrites, and skips symlinks.
+// Default limits, used when Options.MaxBytes or Options.MaxFiles is zero
+// (or when the Options pointer is nil).
+const (
+	DefaultMaxBytes int64 = 4 << 30 // bytes written in total: 4 GiB
+	DefaultMaxFiles int   = 1 << 16 // entries: 65,536
+)
+
+// Options control extraction. A nil *Options and the zero value extract
+// everything within DefaultMaxBytes and DefaultMaxFiles, never
+// overwrite, and skip symlinks.
 type Options struct {
-	Password  string // for encrypted ZIP and 7z archives
-	MaxBytes  int64  // stop after writing this many bytes in total (0: no limit)
-	MaxFiles  int    // stop after this many entries (0: no limit)
-	Overwrite bool   // replace existing files instead of failing
-	Symlinks  bool   // create symlinks that stay inside the destination
+	Password string // for encrypted ZIP and 7z archives
+	// MaxBytes stops extraction with ErrTooLarge once more than this many
+	// bytes of file data would be written in total; exactly MaxBytes is
+	// allowed. It bounds bytes written, not decompression work: entries
+	// OnEntry skips are still decompressed but are not charged. Zero
+	// means DefaultMaxBytes; a negative value means no limit.
+	MaxBytes int64
+	// MaxFiles stops extraction with ErrTooMany at the entry after this
+	// many. Archive entries count, including directories, links and
+	// entries OnEntry skips; 7z anti-items, a single compressed file and
+	// directories created implicitly for an entry's deep path do not
+	// (one entry can create many). Zero means DefaultMaxFiles; a
+	// negative value means no limit.
+	MaxFiles  int
+	Overwrite bool // replace existing files instead of failing
+	Symlinks  bool // create symlinks that stay inside the destination
 	// OnEntry, if set, is called before each entry with its cleaned
 	// path; returning false skips it.
 	OnEntry func(name string, mode fs.FileMode) bool
 }
+
+// The defaults newExtractor applies; tests lower them to stay small.
+// Tests that change them must not call t.Parallel.
+var (
+	defaultMaxBytes = DefaultMaxBytes
+	defaultMaxFiles = DefaultMaxFiles
+)
 
 // Errors.
 var (
@@ -241,6 +268,13 @@ func newExtractor(dst string, opt *Options) (*extractor, error) {
 	x := &extractor{root: root, dir: dst}
 	if opt != nil {
 		x.opt = *opt
+	}
+	// Zero limits fail closed: they mean the defaults, not unbounded.
+	if x.opt.MaxBytes == 0 {
+		x.opt.MaxBytes = defaultMaxBytes
+	}
+	if x.opt.MaxFiles == 0 {
+		x.opt.MaxFiles = defaultMaxFiles
 	}
 	return x, nil
 }

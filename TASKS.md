@@ -23,6 +23,9 @@ Josh (via the lead PM): the lead team picks up from the other team's 3 PM hand-o
 | L5 | EXPERIMENTAL, WORK IN PROGRESS labels and package docs | both | in progress: radlib web/origin labelled on docs/md-sweep (in review); the other team's list of 7 packages is in its HANDOFF.md, not pushed yet | junior | the other team's HANDOFF.md |
 | L6 | Our open fix branches | RL fix/regex-default-limit (082cf5d) | in progress: fix/pkcs12-no-mac merged (92a319d); regex sent back by the reviewer (rebase, default-budget test, drop Unbounded) | senior | senior |
 | L7 | Cap the matroska header-stripping prefix (security K1, medium) | RL fix/mkv-strip-prefix | in progress | senior, reviewer | |
+| L8 | radui smooth scroll never ends: a gap under 2 px rounds back and Deadline() stays 0 (widget/scroll.go:118, on main); likely the TestDamageRepaint flake | RU | open | senior (radui) | the hidpi-keys merge |
+| L9 | radui partial repaint differs from full at 1.25/1.5/1.75 scale (hidden by a Focus() step in damage_test.go:122; main fails at 1.5) | RU | open | senior (radui) | the hidpi-keys merge |
+| L10 | feat/dwg: merge labelled EXPERIMENTAL after a clean-room review | RL feat/dwg | in progress | DWG clean-room senior, then a fresh clean-room reviewer | |
 
 ## Needs Josh
 Plain English; the lead PM relays these to Josh. (This replaces MORNING.md, Josh's list.)
@@ -34,7 +37,6 @@ Open decisions, whenever it suits:
 | D2 | Which packages to bring in from RadTerm, gurl, radlux and radlink, if any | Candidates are in the other team's release/handoff-2026-12-09.md. |
 | D3 | Which real GPUs and Macs are available for graphics testing | |
 | D4 | When to start a niton (browser) session | |
-| D5 | feat/dwg: the ODA specification PDF question | The lead PM is asking Josh; the branch stays until then. |
 
 Tests on Josh's machines, whenever it suits:
 | # | Test | Waits on |

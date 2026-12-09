@@ -1091,6 +1091,100 @@ Glyph::get_points shifts by lsb - xMin) and FreeType (system libfreetype,
 FT_LOAD_NO_SCALE) both place it at xMin 0, as sfnt does; c448ab4 adds a
 test with those reference values.
 
+## Reviewer notes: MentorSoft sys packages (2026-12-08 4:56 PM CST, updated 5:15 PM CST)
+
+Branch `rv/mentorsoft-sys` (from main at 995dca6; not merged). An
+independent review returned "merge after fixes"; those fixes are the
+515a6ea, 056ca21, 9ff0c4b and 1b4ad89 rows (5:15 PM CST). Scope:
+sys/serial, sys/win32, sys/portal, which MentorSoft depends on (see
+"Package usage"). sys/dbus and encoding/desktopentry were read only, not
+edited (a separate reviewer is merging dbus fixes). Checks run: gofmt;
+go vet ./sys/... ./app/... for linux/amd64, linux/386, linux/arm64,
+darwin/arm64, darwin/amd64, windows/amd64, windows/386; `go test -race` on serial,
+win32, portal and their in-repo users (assoc, hotkey, notify, power,
+netmon, autostart); GOARCH=386 tests of the three. Windows-only code was
+checked by cross-compiled vet and the compiler's escape analysis
+(`GOOS=windows go build -gcflags=-m`), not run.
+
+**Fixed (each Linux-testable fix has a test that fails before it):**
+
+| Sev | Commit | What |
+|---|---|---|
+| High | f5aa6ae | sys/win32: Proc.Call and hresultCall lacked `//go:uintptrescapes`, so every `uintptr(unsafe.Pointer(&x))` argument was a plain integer to the compiler: stack locals (RECT, MONITORINFO, WINDOWPLACEMENT, registry outputs) stayed on the stack across Find and the variadic call, and heap objects referenced only by the uintptr (CreateWindowEx's class and title, which Windows reads during the WM_NCCREATE callback into Go) could be collected. **Needs a real Windows run.** |
+| High | 21b911f | sys/serial (Windows): Read/Write gave the caller's buffer to overlapped ReadFile/WriteFile; escape analysis kept it on the caller's stack, which can move while the driver still uses it. Buffers are now heap-forced; `call()` marked uintptrescapes (DCB, COMMTIMEOUTS on the stack before); an abort from ResetOutputBuffer no longer reads as os.ErrClosed (see 9ff0c4b); COMMTIMEOUTS set at Open (Writes before the first Read used the previous program's timeouts); XonChar/XoffChar set to 0x11/0x13 (SetCommState fails when they are equal); a 0-byte Write no longer loops forever. **Needs a real Windows run.** |
+| Medium | 5e6a3b6 | sys/serial (Windows): Drain used FlushFileBuffers, a synchronous call with no OVERLAPPED, on the overlapped handle; with a Read pending its completion is not safe, and Close waited behind it. Now polls ClearCommError's cbOutQue (as pyserial does) and returns os.ErrClosed once Close starts. **Needs a real Windows run.** |
+| Medium | 0a00705 | sys/serial: Read returned io.EOF wrapped with the port name at a hang-up (USB adapter unplugged on Linux), so `err == io.EOF` failed and io.Copy, io.ReadFull and bufio.Scanner saw an error. |
+| Medium | 1d338c4 | sys/portal: a context that ended during the method call (before the Request handle came back) left the dialog open; Close is now sent to the handle predicted from the token (Inhibit too). A Response not shaped (ua{sv}) read as success; replies without values panicked (vs[0]); file://host/path URIs became local paths. |
+| Low | 001037a | sys/win32: ShellExecute, RegDWORD and RegString cut strings at a NUL (`a.txt\x00.exe`); they now refuse them. sys/assoc.Open already refused NUL. Windows part **needs a real Windows run** (TestShellExecuteRefusesNUL). |
+| Low | 3962e56 | sys/serial (Linux): CIBAUD (separate input speed) left by an earlier program survived Open/SetOptions. |
+| Low | b179f11 | sys/serial (Unix): SetDTR, ModemStatus, Drain, SetOptions, Break etc. after Close returned "use of closed file", not os.ErrClosed. |
+| Low | 20c0247 | sys/serial (Unix): a device the poller refuses would give Reads that fail at once with EAGAIN and no timeouts; Open now returns ErrUnsupported. Matters for macOS (kqueue on ttys unverified). |
+| Low | 27ae673 | sys/win32: ImmCompositionString indexed an empty buffer on a 1-byte size and ignored the second call's count; BrowseForFolder initialised COM on whatever thread it was on and never balanced it. **Needs a real Windows run.** |
+| Low-Med | 515a6ea | sys/serial (Windows): Drain had no limit; it now returns an error matching the new `ErrDrainStalled` once the output queue has not shrunk for 1 s (poll every 5 ms; Close ends it within one poll). An abort with the port still open, and ERROR_DEVICE_NOT_CONNECTED / ERROR_GEN_FAILURE / ERROR_BAD_COMMAND (what USB serial drivers report after removal), now match the new `ErrPortLost` (Errno wrapped too); a Close-caused abort is still os.ErrClosed. Read and Drain docs say what each platform returns when the adapter goes away. Stall rule tested on Linux (TestDrainWatch). **Needs a real Windows run.** |
+| Low | 056ca21 | sys/serial (Windows): rbuf/wbuf, which exist only to force the overlapped buffers onto the heap, carry a DO NOT REMOVE comment naming the bug; runtime.KeepAlive after each wait; TestEscapeAnchors (portable, source-anchored) fails if the stores, the KeepAlive calls or call()'s uintptrescapes go. KeepAlive alone would not move a buffer off the stack. |
+| Low | 9ff0c4b | sys/serial (Windows): a Write ended by ResetOutputBuffer (PURGE_TXABORT) would have matched ErrPortLost after 515a6ea; purges are counted and that Write gets an error that is neither ErrPortLost nor os.ErrClosed. **Needs a real Windows run.** |
+| Low | 280be9b | sys/serial (Windows): the purge count is a seqlock (bumped before and after PurgeComm, purges serialised), closing the window in 9ff0c4b where a Write that began just before PurgeComm reported ErrPortLost; rule tested on Linux (TestPurgedDuring). **Needs a real Windows run.** |
+| Low | 1b4ad89 | sys/portal: TestInhibitClose covers release() and the ctx-ends-mid-call Close in Inhibit. |
+| Doc | 06ba308 | Doc comments on DLLError.Error/Unwrap, DialogError.Error, portal.ErrClosed. |
+
+**Windows Close change 8ee33c1, reviewed statically.** Correct as far as
+static reading goes: Close marks the port closed under the mutex, so no
+operation can begin after it; it re-issues CancelIoEx every 20 ms until
+the WaitGroup of begun operations drains, which covers an operation that
+passed begin but had not reached the driver; handles (port, two events)
+are closed only after every operation has ended, so no handle is used
+after close or reused. A blocked Read's GetOverlappedResult returns
+ERROR_OPERATION_ABORTED and Read reports os.ErrClosed. Limits: a driver
+that does not cancel reads holds Close until the read timeout (500 ms
+with no timeout set, else the timeout); a Drain could not be cancelled
+before 5e6a3b6.
+
+**Josh: Windows run for rv/mentorsoft-sys** (MentorSoft built against
+this branch, drive connected; test binaries:
+`GOOS=windows GOARCH=amd64 go test -c ./sys/win32` and `./sys/serial`,
+386 too; the serial tests are Linux-only except TestEscapeAnchors and
+TestDrainWatch):
+
+1. Connect and leave live monitoring running 10 minutes: no garbled values, errors or crash.
+2. Write a parameter, read it back, then save and load a parameter set.
+3. With RTS set to "toggle" (RS-485 converter), repeat 1–2: replies arrive and nothing hangs.
+4. Run auto-find over two ports with the drive on the second: it is found and the first port is dropped.
+5. Disconnect while a read is waiting: the app responds within a second, no freeze.
+6. Unplug the USB adapter mid-monitoring: an error within a few seconds, no hang or CPU spin; note the exact error text shown. Replug and reconnect.
+7. Start another serial program, change its port settings, close it, then connect with MentorSoft: works first time.
+8. Exercise the UI: open/resize windows, file open/save dialogs, folder picker, copy/paste, typing in fields, IME if available.
+9. Run win32.test.exe -test.v (GOOS=windows go test -c ./sys/win32): all pass.
+10. Leave MentorSoft idle and connected 1 hour, then use it: no crash.
+
+ERROR_ACCESS_DENIED (5) is not mapped to ErrPortLost; add it if Josh's unplug test shows it.
+
+**Open (not fixed):**
+- sys/serial: Linux and macOS Close waits for a Drain in progress, and
+  Drain has no limit there (tcdrain is not interruptible; documented in
+  the Drain doc). On Windows, which error a given USB driver returns on
+  removal is not verified: ErrPortLost covers the codes known from
+  usbser/FTDI/Prolific reports; others (such as ERROR_ACCESS_DENIED)
+  come through as the driver's error (checklist item 6). Parity
+  errors read as NUL on Linux (INPCK without PARMRK) but pass the
+  received byte on Windows (fErrorChar off); not documented as a
+  difference yet. Ports sorts "COM10" before "COM3" (string order).
+  macOS backend still never run.
+- sys/win32: `ptrFrom`/`FromLParam` reinterpret a uintptr as a pointer
+  (hiding it from vet's unsafeptr check); acceptable for memory Windows
+  owns, as documented, but callers must not use them on Go memory that
+  is not otherwise kept alive. UTF16Ptr still truncates at NUL by design
+  (titles, class names). Window procedures that panic crash the process
+  (syscall.NewCallback); documented nowhere.
+- sys/portal: for portals older than handle_token support, a Response
+  that arrives before the handle is known is still missed (comment in
+  request); GlobalShortcuts drops events when its 32-entry buffer is
+  full (documented).
+- Notes for the sys/dbus reviewer (not edited here): Client.Call holds
+  c.mu across the socket send (client.go Call), so a send blocked on a
+  full socket blocks every other caller and anything in the dispatch
+  path that takes c.mu; Call's final select picks at random when the
+  reply and ctx.Done are both ready.
+
 ## Reviewer notes: v0.3.4 security merge (2026-12-08 4:49 PM CST)
 
 Independent review of sec/round4-web (a2a41dc, ba875af) and

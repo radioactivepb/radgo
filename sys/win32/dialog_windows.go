@@ -5,6 +5,7 @@ package win32
 import (
 	"errors"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -18,6 +19,7 @@ var (
 	procSHGetPathFromIDListW = shell32.Proc("SHGetPathFromIDListW")
 	procCoTaskMemFree        = ole32.Proc("CoTaskMemFree")
 	procCoInitializeEx       = ole32.Proc("CoInitializeEx")
+	procCoUninitialize       = ole32.Proc("CoUninitialize")
 )
 
 // ErrCancelled is returned when the user closes a dialog without
@@ -95,6 +97,7 @@ func (d *FileDialog) run(p *Proc, o *OpenFileName) error {
 // DialogError is a common dialog failure (CommDlgExtendedError).
 type DialogError struct{ Code uint32 }
 
+// Error returns the CommDlgExtendedError code in hexadecimal.
 func (e *DialogError) Error() string {
 	return "win32: file dialog failed: " + HRESULT(int32(e.Code)).Error()[len("win32: HRESULT "):]
 }
@@ -151,13 +154,21 @@ func (d *FileDialog) Save() (path string, filter int, err error) {
 }
 
 // BrowseForFolder shows the folder picker and returns the chosen folder.
+// Call it from the goroutine that runs the owner's message loop.
 func BrowseForFolder(owner HWND, title string) (string, error) {
 	if err := procSHBrowseForFolderW.Find(); err != nil {
 		return "", err
 	}
-	// The new-style dialog needs COM on this thread (apartment threaded);
-	// S_FALSE when already initialised is fine.
-	procCoInitializeEx.Call(0, 0x2|0x4) // COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE
+	// The new-style dialog needs COM on this thread (apartment threaded).
+	// Stay on one OS thread from CoInitializeEx to the dialog's end, and
+	// balance a successful CoInitializeEx (S_OK, or S_FALSE when already
+	// initialised), so a goroutine that was not locked does not hand a
+	// thread with a COM apartment back to the scheduler.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if hr, _, _ := procCoInitializeEx.Call(0, 0x2|0x4); int32(hr) >= 0 { // COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE
+		defer procCoUninitialize.Call()
+	}
 	name := make([]uint16, MAX_PATH)
 	bi := BrowseInfo{Owner: owner, DisplayName: &name[0], Flags: BIF_RETURNONLYFSDIRS | BIF_USENEWUI}
 	if title != "" {

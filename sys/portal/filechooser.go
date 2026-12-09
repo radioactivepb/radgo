@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"strings"
 
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
@@ -117,8 +118,11 @@ func fileResult(results map[string]any) (*FileResult, error) {
 	r := &FileResult{}
 	r.URIs, _ = results["uris"].([]string)
 	for _, s := range r.URIs {
+		// A local path only: file:///p or file://localhost/p. A file URI
+		// naming another host (file://server/etc/passwd) or an opaque
+		// one (file:p) is not a path on this machine.
 		u, err := url.Parse(s)
-		if err != nil || u.Scheme != "file" {
+		if err != nil || u.Scheme != "file" || u.Opaque != "" || (u.Host != "" && u.Host != "localhost") || !strings.HasPrefix(u.Path, "/") {
 			return nil, errors.New("portal: chooser returned a non-file URI: " + s)
 		}
 		r.Paths = append(r.Paths, u.Path)

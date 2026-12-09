@@ -1546,27 +1546,60 @@ func (r *Root) inLayerOf(w Widget) bool {
 }
 
 // dismissOutside dismisses dismissable layers above the widget that was
-// clicked, and reports whether the click was used up doing so.
+// clicked, and reports whether the click was used up doing so. A click
+// on a menu keeps its open submenus.
 func (r *Root) dismissOutside(target Widget) bool {
 	var targetTop Widget
 	if c := chain(target); len(c) > 0 {
 		targetTop = c[0]
 	}
+	// Dismiss handlers can pop other layers (a submenu's closes its whole
+	// menu), so decide from a copy and skip layers already gone.
+	layers := append([]*Layer(nil), r.layers...)
 	used := false
-	for i := len(r.layers) - 1; i >= 0; i-- {
-		l := r.layers[i]
+	for i := len(layers) - 1; i >= 0; i-- {
+		l := layers[i]
 		if l.Widget == targetTop {
 			break
 		}
 		if l.Modal {
 			break // clicks on a dialog's backdrop do nothing
 		}
-		if l.Dismiss != nil && !l.passive {
+		if targetTop != nil && r.ownedBy(l, targetTop) {
+			continue
+		}
+		if l.Dismiss != nil && !l.passive && r.hasLayer(l) {
 			l.Dismiss()
 			used = true
 		}
 	}
 	return used
+}
+
+// hasLayer reports whether l is still pushed.
+func (r *Root) hasLayer(l *Layer) bool {
+	for _, x := range r.layers {
+		if x == l {
+			return true
+		}
+	}
+	return false
+}
+
+// ownedBy reports whether l is a submenu of the menu top, directly or
+// through submenus between them.
+func (r *Root) ownedBy(l *Layer, top Widget) bool {
+	for depth := 0; l != nil && depth < 64; depth++ {
+		sub, ok := l.Widget.(*menu)
+		if !ok || sub.parent == nil {
+			return false
+		}
+		if Widget(sub.parent) == top {
+			return true
+		}
+		l = sub.parent.layer
+	}
+	return false
 }
 
 func absf(v float64) float64 {

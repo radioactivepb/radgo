@@ -2035,6 +2035,83 @@ Open items:
 - Independent review: approve; end to end against aioquic (internal/interop h3srv.py) passed: `//a/b`, Opaque strip, query bytes, `resp.TLS` with h3 and TLS 1.3. Five follow-ups (docs, stronger and differential fuzzers, extended CONNECT error, `x:443` parity test) done.
 - Open: web/fetch DESIGN and fetch.go text saying http3 leaves `resp.TLS` nil is out of date; `RemoteAddr` and reuse are still not exposed for `ConnInfo`.
 
+## Reviewer notes: sys/ffi, sys/objc, sys/assoc, sys/dirs, sys/memfd (2026-12-08, 9:10 PM CST, branch au/sys-ffi-objc)
+
+No Mac or Windows was available: every darwin and Windows item below
+was checked by cross-compiling, `go vet`, `-gcflags=-m` and
+disassembly only, and **needs a Mac (or Windows) run**.
+
+Findings and fixes (one commit each, each with a test):
+
+- **High, sys/ffi Frame.Ptr** (ffi_darwin.go): the pointee could stay on
+  the goroutine stack (escape analysis saw only a uintptr), and a stack
+  copy between Ptr and the C call left C writing to freed stack. Hit
+  objc/radui SendRect on amd64 and radui's UCKeyTranslate buffers. Ptr
+  now forces the escape and the frame keeps the pointer alive.
+- **High, sys/ffi Call**: same for `ffi.Call(fn, uintptr(unsafe.Pointer(&x)))`
+  (radui cfNumber32, keyring). Now `//go:uintptrescapes`. `-m` confirms
+  radui's `buf`, `n` and objc's `r` move to the heap.
+- **High, sys/ffi arm64 stub**: `MOVD sym(SB), Rn` assembles through R27,
+  so every Retain/Copy reply (radui IME insertText:, drag and drop)
+  returned to AppKit with x27 clobbered. New asm_test.go assembles the
+  arm64 files on any host and fails on R27.
+- **High, sys/objc PoolPush/PoolPop**: pools are per thread but the
+  goroutine could change threads in between (idle, notify, power, tray,
+  assoc all do this off the main thread). PoolPush now locks the OS
+  thread until PoolPop.
+- **Medium, sys/objc String**: invalid UTF-8 gave a nil NSString (AppKit
+  then raises and the process aborts). Now U+FFFD.
+- **Medium, sys/dirs Windows User folders**: Default now uses
+  SHGetKnownFolderPath (OneDrive and policy redirection).
+- **Medium, sys/assoc Register**: unvalidated scheme/MIME/ID let
+  newlines inject mimeapps.list keys and groups (and then break every
+  later Register) and "/" in the ID write outside applications/.
+- **Low-medium, sys/assoc Open**: a target starting with "-" became an
+  xdg-open / open(1) option; now "./"-prefixed.
+- **Low-medium, sys/memfd Create**: MFD_NOEXEC_SEAL where supported
+  (vm.memfd_noexec=2 refuses memfd without it on 6.3-6.5); unlinked
+  O_EXCL 0600 file fallback on ENOSYS/EPERM (kernels before 3.17,
+  seccomp).
+- **Low, sys/dirs**: a relative HOME made every path relative to the
+  working directory; now treated as no home. Windows TempRuntimeDir was
+  \tmp at the drive root; now the per-user temp folder.
+- **Low, sys/ffi/objc names with NUL**: Open/Sym error, Class 0, Sel
+  panics (C saw a truncated name).
+- **Low, sys/assoc portal**: file: URLs were not decoded and relative
+  paths went to OpenURI.
+- Docs: objc main-thread rule, struct arguments straddling registers;
+  ffi narrow results need masking, arm64 x8 struct returns unsupported.
+
+Checked and fine: trampoline stack alignment and callee-saved registers
+(both arches), AL=8 for variadics, stack-argument order, CGRect/NSRange/
+NSPoint returns, amd64 stub stret path, stub tables (static, unmoved),
+NoopBlock (global block kept alive by a package var), CString
+termination, XDG empty/relative variables, user-dirs.dirs parsing,
+.desktop Exec quoting (QuoteArgs/Escape), memfd syscall numbers.
+
+Mac checks to run: `go test ./sys/ffi ./sys/objc ./sys/assoc` on arm64
+and on amd64 (Rosetta), especially TestLivePtrSurvivesStackGrowth,
+TestLiveCallPointerSurvivesStackGrowth, TestStringInvalidUTF8,
+TestNamesWithNUL, TestPoolStaysOnItsThread and TestStubAsMethod; in
+lldb, break on the stub with a Retain reply, set x27 to a marker, and
+check it on return; radui IME typing and a file drag on arm64;
+`assoc.Open("-aCalculator")` must not launch Calculator. Windows:
+`go test ./sys/dirs` (TestKnownFolderLive) with a redirected Documents.
+
+Open items:
+- **sys/win32 Proc.Call lacks `//go:uintptrescapes`** (dll_windows.go:117):
+  same stale-stack-pointer bug as ffi.Call, for every Windows caller
+  passing `uintptr(unsafe.Pointer(&local))`. Outside this audit; needs
+  its owner.
+- radui-go platform/darwin has its own copies of String (invalid UTF-8)
+  and PoolPush/PoolPop (no thread lock); its Ptr/Call uses are fixed by
+  this branch.
+- AddArgs splits a Point/Rect/Range across the last register and the
+  stack where C would pass it whole on the stack (rare; documented).
+- StubCalls can tear a record when AppKit calls a stub method on another
+  thread while the main thread drains (documented single-thread use).
+- dlerror after a failed dlopen may run on another thread (message only).
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

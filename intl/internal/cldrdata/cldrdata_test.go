@@ -1,0 +1,78 @@
+package cldrdata
+
+import (
+	"bytes"
+	"compress/gzip"
+	"fmt"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radlib-go/intl/locale"
+)
+
+func testStore(t *testing.T, lines string) *Store {
+	t.Helper()
+	var b bytes.Buffer
+	zw := gzip.NewWriter(&b)
+	zw.Write([]byte(lines))
+	zw.Close()
+	return New(b.Bytes())
+}
+
+func TestStore(t *testing.T) {
+	s := testStore(t, "und\tk\troot\nen\tk\ten\nen\tn\t"+None+"\nen-US\tesc\ta\\tb\\nc\\\\\nen-US-posix\tk\tposix\n")
+	for _, tc := range []struct{ loc, key, want string }{
+		{"en-US", "k", "en"}, {"en-US-posix", "k", "posix"}, {"fr", "k", "root"},
+		{"en-US", "esc", "a\tb\nc\\"},
+	} {
+		if v, ok := s.Get(tc.loc, tc.key); !ok || v != tc.want {
+			t.Errorf("Get(%q, %q) = %q, %v; want %q", tc.loc, tc.key, v, ok, tc.want)
+		}
+	}
+	if v, ok := s.Get("en-US", "n"); ok {
+		t.Errorf("Get(en-US, n) = %q, want none (∅∅∅ stops inheritance)", v)
+	}
+	if !s.Has("en-US") || s.Has("en-GB") {
+		t.Error("Has wrong")
+	}
+	for tag, want := range map[string]string{
+		"en-US": "en-US", "EN-us-POSIX": "en-US-posix", "en-US-posix-zzzzz": "en-US-posix",
+		"en-GB": "en", "de": "und",
+	} {
+		tg, err := locale.Parse(tag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Resolve(tg); got != want {
+			t.Errorf("Resolve(%q) = %q, want %q", tag, got, want)
+		}
+	}
+}
+
+// TestResolveManyVariants checks that Resolve stays linear in the tag
+// length. Lookup tried and hashed every truncation of a base name with
+// thousands of variants, which no store locale can match.
+func TestResolveManyVariants(t *testing.T) {
+	// Enough locales that the map hashes its keys, as the real stores do.
+	lines := "und\tk\troot\nen\tk\ten\nen-US\tk\tus\n"
+	for i := 0; i < 500; i++ {
+		lines += fmt.Sprintf("x%03d\tk\tv\n", i)
+	}
+	s := testStore(t, lines)
+	b := []byte("en-US")
+	for i := 0; i < 256000; i++ {
+		b = fmt.Appendf(b, "-v%06d", i)
+	}
+	tag, err := locale.Parse(string(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag = tag.Canonical()
+	start := time.Now()
+	if got := s.Resolve(tag); got != "en-US" {
+		t.Errorf("Resolve = %q, want en-US", got)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("Resolve of 256,000 variants took %v", d)
+	}
+}

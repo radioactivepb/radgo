@@ -19,6 +19,8 @@ type Store struct {
 	gz   []byte
 	once sync.Once
 	m    map[string]map[string]string
+	// longest is the byte length of the longest locale in m.
+	longest int
 }
 
 // None is stored for a key a locale explicitly does not have (CLDR's
@@ -71,6 +73,7 @@ func (s *Store) load() {
 			if m == nil {
 				m = map[string]string{}
 				s.m[loc] = m
+				s.longest = max(s.longest, len(loc))
 			}
 			m[key] = unescape(val)
 		}
@@ -158,7 +161,7 @@ func (s *Store) Resolve(tag locale.Tag) string {
 			c.Script = m.Script
 		}
 	}
-	base := c.BaseName()
+	base := s.trim(c.BaseName())
 	if l := locale.Lookup([]string{base}, s.Has); l != "" {
 		return l
 	}
@@ -168,4 +171,18 @@ func (s *Store) Resolve(tag locale.Tag) string {
 		}
 	}
 	return "und"
+}
+
+// trim drops trailing subtags of a base name longer than any locale in
+// the store, which Lookup would otherwise try (and hash) one by one: a
+// tag with thousands of variants made Resolve quadratic.
+func (s *Store) trim(base string) string {
+	for len(base) > s.longest {
+		i := strings.LastIndexByte(base, '-')
+		if i < 0 {
+			break
+		}
+		base = base[:i]
+	}
+	return base
 }

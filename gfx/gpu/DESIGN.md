@@ -10,6 +10,24 @@ Josh: "GPU rendering all the way baby." GPU is the product renderer, the
 display list is the interface, the CPU path is the test oracle only.
 macOS and Linux first-class, Windows must build, Go only, no cgo.
 
+## Pick-up notes (paused 2026-12-09 by Josh; review round 2 not finished)
+
+This file is still revision 1. The radlib side of round 2 is pushed on
+radlib `sketch/displaylist`; its `image/gfx/displaylist/DESIGN.md` has the
+per-item status (uintptrescapes, errno, PM conditions, clip and scroll
+replay, hostile input, Recorder coverage, text) and is the canonical
+display-list page. Open here:
+- drop the "render thread with async signals blocked" plan (signals reach
+  C threads through the extra M; the code masks nothing);
+- the shim is now `sys/ffi/dynlink` (opt-in, cgo variant, pinned Go,
+  rc-check.sh); no -race and glibc only for GPU binaries in v1;
+- shaders in one Go IR emitting MSL and SPIR-V;
+- defaults Vulkan 1.3 (Mesa 22+) and macOS 13; one HAL (decided);
+- next de-risk: shm plus VK_EXT_external_memory_host on lavapipe, arm64
+  TLS under qemu-user, dmabuf LINEAR on Josh's hardware under sway;
+- the hardware check script outline; text per the displaylist PlaceGlyphs
+  rule; a radui test that `window` stays static.
+
 ## Recommendations
 
 1. **One thin internal HAL (`gfx/gpu/internal/hal`) over Vulkan and

@@ -23,8 +23,13 @@ gaps. This file records the choices behind it (2026-12-09).
   identifier, not kind, so the prose CHANGE needs no fixed vocabulary for
   matching. API lines versus behaviour-only lines are told apart by the
   CHANGE wording (apiChangeRE in allow.go) because the real file has no
-  marker; behaviour-only lines never allow a break, so a misclassified API
-  line fails closed and the report names the line.
+  marker. Misclassification is not safe both ways: a behaviour-worded
+  line that describes an API change fails closed (it allows nothing and
+  the report names it), but an API-worded line that describes behaviour
+  allows any break of its identifiers. Matching also ignores the break
+  kind, so a "takes ..." line allows a removal. Both are listed under
+  Known gaps in doc.go; matching the kind to the wording is deferred
+  until after v0.5.0 (Library Manager review, 2026-12-09).
 - Experimental status comes from the old tree only (the released promise).
 - Tests: testdata/breaks has a module pair with one package per break kind
   and compatible addition plus an allowlist; testdata/dep checks a

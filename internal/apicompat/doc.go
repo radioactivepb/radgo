@@ -124,8 +124,9 @@
 // means already expired ...", "a malformed value makes Run fail ...") is
 // behaviour-only.
 //
-// An API line allows every break of its package and identifiers, on every
-// platform; an API line that allows nothing is printed as a warning (it
+// An API line allows every break of its package and identifiers, of any
+// kind, on every platform (CHANGE is not checked against the break); an
+// API line that allows nothing is printed as a warning (it
 // does not change the exit code). A behaviour-only line records a change
 // the checker cannot see: it never allows a break and is never warned
 // about, only counted. If a break is failing and only a behaviour-only
@@ -155,8 +156,15 @@
 //     custom build tags and cgo files (CGO_ENABLED=0) are not considered.
 //     Package directories reached through a symlink in the git archive are
 //     skipped.
-//   - Behaviour-only allowlist lines are recognised by wording; a line
-//     worded unusually may be misclassified (see above for the effect).
+//   - API lines and behaviour-only lines are told apart by wording only,
+//     so a line can be misclassified either way. A behaviour-worded line
+//     that really describes an API change fails closed: it allows nothing,
+//     the break fails and the report points at the line. An API-worded
+//     line that really describes behaviour fails open: it allows any
+//     break of the identifiers it names.
+//   - Matching ignores the kind of break: an API line allows every break
+//     of its package and identifiers, whatever its CHANGE says (a "takes
+//     ..." line also allows the identifier's removal).
 //
 // DESIGN.md next to this file records why it is built this way.
 package main

@@ -24,6 +24,83 @@ browsers or any one application. It is organized in layers so an app can use
 as much or as little as it needs: just the rasterizer, a window with a
 framebuffer, or eventually the widget toolkit.
 
+## Priorities from 2026-12-09 5:18 AM CST (Josh, via the lead PM)
+
+> "Also let's go ahead and start shoring things up NOW on radui and radon as far as API structure goes. Let make sure the general structure of things that are in play is something we are happy with, that way we can be sure not to break existing user apps when we add features and fix bugs. Only when we make breaking changes should user applications break. For the next while let's make sure to prioritize fixing bugs and removing experimental labels. Pause large feature work. All together: We want to focus on getting out a stable print2cad today over library features"
+
+What this means:
+
+1. **Print2CAD stable comes first.** Its packages are cad/dxf, cad/drawing, cad/cleanup, doc/pdf and font/outlinetext; image, exif/jpegmeta, textenc and fonts come next. Print2CAD 0.2.3 can ship on radlib v0.4.0. Fixes found today go into radlib **v0.4.1**: bug fixes only, and every commit in the range is reviewed.
+2. **Large features are paused:** browser engine, JS engine, GPU renderer, toolkit packages and sketch/* branches. Each one stopped at a clean point with pick-up notes (see "Paused feature work" below).
+3. **Queue order:**
+   - (1) read in;
+   - (2) bugs;
+   - (3) minor work: doc-gate gaps, API consistency, the AppImage checksum pin, merging or closing finished branches;
+   - (4) major work: Run options/Step, the Primary+ token, the surface cache redesign, then v0.5.0;
+   - (5) features.
+
+   A later tier does not start while an earlier one has items that can be acted on.
+
+### Versioning policy (lead PM, 2026-12-09)
+
+- **major.minor match across radlib-go and radui-go;** patch numbers are independent. radui vX.Y.* requires radlib vX.Y.*.
+- **Minor and major bumps happen together.** A repo with no changes gets a tag noted "compatibility release, no changes".
+- **Strict semver from v0.5.0:** a patch release fixes bugs and never changes API. A minor release may add API. A breaking change is deliberate: it is listed in api-breaks.txt and in the release note, and it waits for the next minor (major after 1.0).
+- **First aligned release:** v0.5.0 for both repos, with radui skipping v0.4.0. This is pending Josh's word. 1.0 comes later, for both together.
+- **Release checklist additions:**
+  - diff main against the last tag and confirm every commit in the range was reviewed;
+  - run the API compatibility check (tk/apicompat, in progress) against the last tag, which fails on any break not listed;
+  - a minor or major tag in one repo without the matching tag in the other fails the check.
+
+### API stability review
+
+Josh wants the structure of everything in use settled now, so that later fixes and features do not break apps.
+
+**What is checked in each package:**
+- names and layout;
+- constructors and the Options pattern (API.md says pointer Options, with nil meaning defaults);
+- error types and sentinels;
+- context use;
+- concurrency contracts;
+- zero values.
+
+**Outcome for each package:**
+- **keep**;
+- **fix before stable**, a deliberate break with a one-line release note, batched into v0.5.0;
+- **stays experimental**, with the marker line `Experimental:` in its package doc.
+
+**Order:** Print2CAD's packages first, then MentorSoft's, then the rest.
+
+**Who does what:**
+- radlib inventory: au/api-review (`api-review/radlib.md`), written by the Browser Engine worker, now redirected.
+- radui inventory: written once the radui fix list is merged. It includes the widget commits pushed straight to main (95fe441, 7dc7c3e, 0233465, 04f8123 and 7865c19), and the planned breaks a11y.Open(*Options), Run options/Step and the Primary+ token.
+- Compatibility checker: tk/apicompat, stdlib go/types only.
+
+The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
+
+**Stable/experimental list:** this starts empty. A package is moved to stable when it passes the review, the documentation gate, tests and fuzzing. Used packages are done first.
+
+| Package | Status | Date | Notes |
+|---|---|---|---|
+| (none yet) | | | |
+
+### radui work now (2026-12-09)
+
+**Bugs first.** The UI worker does these one fix/ branch at a time, from "Josh's review list" below:
+1. Properties.Set guard
+2. indexInParent nil guard
+3. idempotent Linux Close
+4. darwin class lookup (needs a Mac test)
+5. pdfcanvas ActualText sub.End
+6. RADUI_A11Y parity
+7. deterministic genalias
+
+**Waiting for the API stability review, then v0.5.0 together:** a11y.Open(*Options), Run options/Step, the single Primary+ shortcut token, and the surface image cache redesign.
+
+**Paused:** sketch/gpu-renderer at b5d1092. Its pick-up notes are in DESIGN.md. The revision items are still open, including taking out the masked-render-thread plan.
+
+**radui v0.3.x patch.** If a fix above is needed by an app before v0.5.0, it goes into a v0.3.1 patch cut from v0.3.0 by the same rule as radlib (bug fixes only, every commit reviewed). Otherwise everything goes into v0.5.0.
+
 ## Current state and next steps (2026-12-08 10:45 AM CST)
 
 Read this first when picking the project up, for example from a new

@@ -1,7 +1,11 @@
 # web/wpt: shared web-platform-tests harness (sketch)
 
-Status: API sketch, 2026-12-08 9:30 PM CST. Stubs panic with
-"unimplemented". Nothing imports it yet.
+Status: API sketch, revised 2026-12-09 (US Central) after review. Stubs
+panic with "unimplemented", except Fuzzy, Range, Expect.Matches and the
+String methods, which work and have tests. Upstream behaviour quoted
+below was checked against WPT master at 864e30c49c13 (fetched
+2026-12-08 9:30 PM CST): `tools/wptrunner/wptrunner/executors/base.py`,
+`wptrunner/wpttest.py`, `tools/manifest/item.py`, `sourcefile.py`.
 
 ## Purpose
 
@@ -12,120 +16,119 @@ Several packages already run WPT data, each its own way:
 | net/url | urltestdata, setters, toascii, percent-encoding JSON | none |
 | net/dataurl | data-urls.json, base64.json | none |
 | net/mimesniff | mime-types.json, generated-mime-types.json | none |
-| web/html | tree-construction .dat files | testdata/tree/LICENSE.md (full BSD-3 text) |
-| web/css/property | wpt.py extracts css/*/parsing into a .json.gz; a failure-count budget | LICENSE (short note + link) |
-| web/css/selector | one test document, extracted selectors | LICENSE (short note + link) |
+| web/html | tree-construction .dat files | testdata/tree/LICENSE.md (full BSD-3) |
+| web/css/property | wpt.py extracts css/*/parsing; a failure-count budget | short note + link |
+| web/css/selector | one test document, extracted selectors | short note + link |
 
-None records the WPT commit. Each test loads its own JSON and tracks
-known failures in its own way (a budget constant, a skip list). That
-was fine for data files. The coming work is different: fetch, CSP, DOM,
-layout and the JS engine will run thousands of WPT tests, many
-reftests, some needing a server. They need one way to pin and import a
-subset, one manifest reader, one expectation format, one reftest
-comparison and one test server.
-
-This package gives that:
+None records the WPT commit, and each tracks known failures its own way.
+Fetch, CSP, DOM, layout, image decoding and the JS engine will run
+thousands of WPT tests, many of them reftests, some needing a server.
+They need one way to pin and import, one manifest reader, one
+expectation format, one reftest comparison and one test server:
 
 1. `cmd/wptimport` copies a pinned subset and writes `WPT.pin`.
-2. `Manifest` reads WPT's MANIFEST.json (v8), trimmed to the subset.
-3. `Expectations` is a diffable text file of known failures and skips.
-4. `Run` judges results against it; unexpected passes and stale lines
-   fail the Go test; `RADLIB_WPT_UPDATE=1` rewrites the file.
-5. `Renderer` + `Compare` + `Fuzzy` run reftests with WPT semantics.
-6. `Subtest` + `Assert` transcribe testharness.js tests into Go;
-   `Engine` lets the JS engine run the real ones later.
-7. `server` is a hermetic Go stand-in for wptserve.
+2. `Manifest` reads MANIFEST.json (v8), trimmed to the subset.
+3. `Expectations`: a diffable text file of known failures, with reasons.
+4. `Run` judges results; unexpected passes and stale lines fail.
+5. `Renderer`, `Compare`, `Fuzzy`: reftests with wptrunner semantics.
+6. `Subtest`, `Assert`: testharness.js tests transcribed into Go;
+   `Engine`: the hook for running the real ones.
+7. `server`: real wptserve or a hermetic Go shim behind one `Target`.
+
+Test-only: nothing outside `_test.go` files may import it.
 
 ## Placement decision
 
-Chosen: **`web/wpt`** (public, Experimental), with `web/wpt/server` and
-`web/wpt/cmd/wptimport`.
+**`web/wpt`** (public, Experimental), with `web/wpt/server`,
+`web/wpt/cmd/wptimport` and `web/wpt/internal/wptfile`.
 
-- `internal/wpt` was the default for test-only code. It fails one hard
-  requirement: radui-go is a separate module and will run GPU reftests
-  against the same WPT reftests with the same expectation format.
-  Go forbids importing another module's internal/ packages. Copying
-  the harness into radui-go would fork the format.
-- A public package costs API surface. Mitigation: Experimental status,
-  stated in the package doc; the API is small; consumers are both our
-  own repos.
-- `web/` because WPT is the web platform's suite and the main
-  consumers are web/*. Image decoders and fonts use it too; that is
-  fine, they test web-facing behaviour.
-- Not a top-level `testing/` tree: the repo has none, and one package
-  does not justify it.
-- It imports `testing` from a non-test package, like `testing/fstest`
-  does. It imports `image/gfx` (merged) for `*gfx.Surface`. It does not
-  import the unmerged display list, layout or JS engine; those plug in
-  through `Renderer` and `Engine`.
-- The server is a subpackage so that pixel-only consumers (layout,
-  radui) do not link net/http and crypto/tls.
+- `internal/wpt` fails one hard requirement: radui-go is a separate
+  module and will run GPU reftests against the same WPT reftests and
+  expectation format. Go forbids importing another module's internal/
+  packages; a copy would fork the format.
+- Public costs API surface. Mitigation: Experimental, a small
+  read-mostly API, and the writers (manifest trimming, pin writing,
+  expectation lines) kept in `web/wpt/internal/wptfile`, used only by
+  wptimport and update mode.
+- `web/` because WPT is the web platform's suite and most consumers are
+  web/*. Not a new top-level `testing/` tree for one package.
+- It imports `testing` (like `testing/fstest`) and `image/gfx` (merged).
+  It does not import the unmerged display list, layout, DOM or JS
+  engine; those plug in through `Renderer` and `Engine`.
+- `server` is a subpackage so pixel-only consumers do not link net/http.
 
 ## Consumers and what each needs
 
-| Consumer | Needs | Uses |
+| Consumer | Needs (from its DESIGN) | Harness parts |
 |---|---|---|
-| web/fetch, web/origin | fetch DESIGN section 20: scenario JSON (referrer-policy, mixed-content), fetch/metadata, content-encoding, orb, hand-transcribed fetch/api tables; inspect-headers, redirect, preflight, stash; cross-origin and cross-site hosts; TLS | Suite.ReadJSON, Testharness, server.Connect, Scripts later for `.any.js` |
-| web/csp | policy parsing and matching first (transcribed), then header-driven tests needing a server (`.headers`, `pipe=header`) and report collection | Testharness, server (.headers, pipes, a report handler) |
-| web/dom | dom/nodes tests are testharness.js; transcribe the pure ones now, run the rest via Engine | Testharness, Scripts |
-| web/layout | css/* reftests, Ahem font, 800x600 viewport | Reftests, Renderer (layout, paint, displaylist.Replay) |
-| radui-go (GPU) | the same reftests, its own expectation file, a small justified Slack | Reftests with a GPU Renderer |
-| image decoders | image reftests (css/css-images, html/semantics/embedded-content/the-img-element); incremental decode needs bytes trickled | Reftests, server pipe=trickle/slice |
-| font matching | css/css-fonts matching reftests, fonts/ support files | Reftests, Suite.FS for font loading |
-| JS engine | testharness.js, testharnessreport.js, the same expectation keys | Engine, Scripts |
-| existing (url, dataurl, mimesniff, html, css) | nothing new; optional migration | ReadJSON, Record |
+| web/fetch, web/origin (fetch §20) | referrer-policy and mixed-content scenario data; fetch/metadata, content-encoding, orb; transcribed fetch/api tables; inspect-headers, redirect, preflight, stash; cross-site hosts; TLS; later `.any.js` via the engine | `security-features` extractor, ReadJSON, Testharness, server, Scripts |
+| web/csp (§11) | `gen/` pages: 1,240 scenario rows + 974 upgrade-insecure-requests rows, policy from directory name and delivery; small inline tables hand-copied; single-policy pages with `.headers` / `pipe=header` and `{{host}}`/`{{ports}}` | `security-features` extractor, Testharness (rows as subtests), ReadFile for `.headers`, server substitutions |
+| web/dom (§12) | dom/nodes transcribed to Go tables now, named after the WPT file; `Document-createElementNS.js` loaded as data; the whole `dom/` via JS later | Testharness, `js-literal` extractor, Scripts via Engine |
+| script/js (§13) | its own test262 runner with an expected-failures file pinned to a test262 commit | not WPT; may reuse the expectation format (open question) |
+| web/layout | css/* reftests, Ahem, 800x600 viewport, viewport-size meta | Reftests, Renderer (layout, paint, displaylist.Replay) |
+| radui-go (GPU) | same reftests, own expectation file, small blanket Slack | Reftests with a GPU Renderer |
+| image decoders, image/incremental (§9.5) | reftests whose test and reference contain no `<script>`, in css/css-images/image-orientation and the-img-element; until layout exists, decode the image and compare with an image reference; trickled bytes | Reftests + Filter (reads files via Suite.ReadFile), a decode-only Renderer, server `trickle` |
+| font matching | css/css-fonts matching reftests, fonts/ support files (own licenses) | Reftests, license-extra |
+| existing (url, dataurl, mimesniff, html, css) | optional migration | ReadJSON, Record |
 
-Existing tests are not rewritten by this change. They move when their
-data is next refreshed: the JSON goes into `testdata/wpt/` with a pin,
-and per-case loops become `Testharness` subtests or `Record` calls.
-`web/css/property` keeps `wpt.py` (it derives data, it does not copy
-tests) but should record the commit in its LICENSE note.
+Gaps found while reading the new sketches:
+
+- DOM's Go `Listener` transcriptions need nothing extra, but tests that
+  rely on `common.js` tree fixtures need that fixture rebuilt in Go per
+  consumer; the harness does not model it.
+- CSP's Chrome oracle (headless Chrome with `--host-resolver-rules`)
+  lives outside this harness; the shim's host list matches what it uses.
+- The image decode-only renderer can only answer for "one `<img>` on a
+  blank page" tests; others it must return `ErrReftestWait`-like "not
+  my kind" errors. Rather than a new status, the consumer's Filter
+  excludes them up front so they are neither failures nor stale.
+- No JS engine sketch defines testharness.js wiring yet; `Engine` is
+  implemented where script/js meets web/dom and web/fetch bindings.
+
+Existing tests are not rewritten here. They move when their data is
+next refreshed (open question 4).
 
 ## API overview
 
 Package `wpt`:
 
-- Files: `PinFile`, `ManifestFile`; `Pin` (`ReadPin`, `WriteTo`,
-  `Verify`).
-- Manifest: `ItemType` and `Type*`, `Item`, `Ref`, `Relation`
-  (`Match`, `Mismatch`), `Timeout`, `FuzzyRule`, `Item.FuzzyFor`,
-  `Manifest` (`ReadManifest`, `Items`, `Lookup`, `Trim`, `WriteTo`).
-- Expectations: `Expect` (`ExpectPass` zero, `ExpectFail`,
-  `ExpectSkip`), `Result` (`ResultNone` zero = failure, then wptrunner's
-  statuses), `Expectation`, `Expectations` (`ParseExpectations`,
-  `Lookup`, `Set`, `Delete`, `Entries`, `WriteTo`).
+- Pin: `PinFile`, `Pin`, `ExtraLicense`, `Derived`, `ReadPin`,
+  `Pin.Verify`.
+- Manifest: `ManifestFile`, `ItemType` and `Type*`, `Item` (Refs,
+  Fuzzy, Viewport, DPR, Timeout, Script, Testdriver...), `Ref`,
+  `Relation`, `Timeout`, `FuzzyKey`, `FuzzyRule`, `ResolveFuzzy`,
+  `Manifest` (`ReadManifest`, `Items`, `Lookup`, `Skipped`).
+- Expectations: `Expect` (pass, fail, skip, crash, flaky), `Result`,
+  `Expect.Matches`, `Key`/`KeyKind`, `Expectation`, `Expectations`
+  (`ParseExpectations`, `Lookup`, `Fuzzy`, `Entries`, `WriteTo`).
 - Running: `Suite` (`OpenSuite`, `LoadSuite`, `Verify`, `ReadFile`,
   `ReadJSON`), `Run` (`NewRun`, `Reftests`, `Testharness`, `Scripts`,
-  `Record`), `RunOptions`, `Update`, `UpdateEnv`, `ArtifactsEnv`.
-- Reftests: `Renderer`, `RendererFunc`, `RenderRequest`,
+  `Record`), `RunOptions`, `UpdateEnv`, `ArtifactsEnv`.
+- Reftests: `Renderer`, `RendererFunc`, `RenderRequest`, `Network`,
   `DefaultViewport`, `Range`, `Fuzzy` (`Equal`, `Widen`), `Slack`,
-  `Diff`, `Compare`, `DiffImage`, `ReftestOptions`.
-- Transcription: `Subtest`, `Assert` (`Equal`, `NotEqual`, `True`,
-  `False`, `ApproxEqual`, `ArrayEqual`, `Throws`, `Unreached`,
-  `Precondition`, `T`).
-- JS hook: `Engine`, `ScriptRequest`, `HarnessResult`,
+  `Diff`, `Compare`, `ReftestOptions`.
+- Transcription: `Subtest`, `Assert`.
+- JS hook: `Engine`, `Capabilities`, `ScriptRequest`, `HarnessResult`,
   `SubtestResult`.
 - Errors: `ErrPin`, `ErrManifest`, `ErrExpectations`, `ErrLimit`,
-  `ErrSizeMismatch`, `ErrRefCycle`; `*SyntaxError` (file, line) unwraps
-  to them. `Limits` / `DefaultLimits`.
+  `ErrSizeMismatch`, `ErrNotOpaque`, `ErrReftestWait`; `*SyntaxError`
+  unwraps to them. `Limits`, `DefaultLimits`.
 
-Package `wpt/server`: `Target` (interface), `Server` (`Start`, `Close`,
-the Target methods, `Stash`), `Config`, `Handler`, `DefaultHandlers`,
-`Stash` (`Put`, `Take`), `Connect`, `DefaultHosts`, `Port*`,
-`ExternalEnv`, `ExternalCAEnv`, `ErrUnknownHost`, `ErrClosed`.
+Package `server` (this sketch): `Target`, `Connect`, `DefaultHosts`,
+`NonexistentHosts`, `Port*`, `ExternalEnv`, `ExternalCAEnv`,
+`ErrUnknownHost`. The shim API (`Start`, `Config`, `Handler`, `Stash`)
+is design text below and lands with W4.
 
 ### Zero values fail closed
 
-- `Fuzzy{}` is exact equality, WPT's default. Never "anything".
-- `Slack{}` adds nothing.
+- `Fuzzy{}` is exact equality (wptrunner: no annotation or
+  `((0,0),(0,0))`). `Slack{}` adds nothing.
 - `Expect` zero is pass: an unlisted test must pass.
-- `Result` zero is `ResultNone`, a failure: a path that forgets to
-  record cannot pass.
-- `Relation` zero is invalid; the reader never produces it.
+- `Result` zero is `ResultNone`: always an error, whatever the
+  expectation; update mode never writes it.
+- `Relation` zero is invalid; `KeyKind` zero is the test level.
 - `Limits{}` means `DefaultLimits`; limits cannot be switched off.
-- `Pin{}` is invalid; `server.Config{}` without Root fails `Start`.
-- `server.Target.DialContext` refuses hosts outside its list, so a test
-  never reaches the real network.
+- `Pin{}` is invalid. `Target.DialContext` refuses unknown hosts.
 
 ## File formats
 
@@ -137,215 +140,261 @@ the Target methods, `Stash`), `Config`, `Handler`, `DefaultHandlers`,
   LICENSE.md        WPT's LICENSE.md, verbatim
   MANIFEST.json     trimmed v8 manifest
   fetch/api/...     files at their WPT paths
+  *.scenarios.json  derived by an extractor (listed in the pin)
 <pkg>/testdata/wpt-expect.txt
 ```
 
-Files keep their WPT paths so that test URLs, references and support
-paths need no rewriting. The license is WPT's own file, verbatim, which
-satisfies BSD-3 clause 1 more plainly than today's short notes. A
-subset per consumer package keeps `go test ./web/fetch` hermetic and
-small; shared support files (testharness.js, fonts/Ahem.ttf) are
-duplicated, which is acceptable at their size.
+Files keep their WPT paths, so test URLs and references need no
+rewriting. The root `.gitattributes` gets `**/testdata/wpt/** -text`
+so Git never converts line endings (a CRLF checkout on Windows would
+break the tree hash and the bytes the tests see); wptimport checks it.
+
+Module size: testdata ships in the module zip every user of radlib-go
+downloads. wptimport refuses a subset over 32 MiB (flag to raise), and
+the pin records `files` and `bytes` so a review sees the cost. Total
+WPT data in the module should stay under 64 MiB (open question 2).
 
 ### WPT.pin
 
-Line based, `key value`, `#` comments. Canonical order as below.
+Line based, `key value`, `#` comments, canonical order as below.
 
 ```
 # web-platform-tests subset. Written by web/wpt/cmd/wptimport; do not edit.
 repo https://github.com/web-platform-tests/wpt
-commit 3f1c9b0d6a4e2f8b7c5d1e0a9b8c7d6e5f4a3b2c
-date 2026-12-01
+commit 864e30c49c132e58cc0785d054332240f27f7d9c
+date 2026-12-08
 license BSD-3-Clause LICENSE.md
+license-extra fonts OFL-1.1 fonts/LICENSE
 path fetch/api/basic
-path fetch/api/resources
-path url/resources/urltestdata.json
+path referrer-policy/gen/top.http-rp/no-referrer
 exclude fetch/api/basic/keepalive.any.js
+derived referrer-policy/gen/top.http-rp/no-referrer/fetch.http.html.scenarios.json referrer-policy/gen/top.http-rp/no-referrer/fetch.http.html security-features
+files 214
+bytes 1834221
 tree 9d1e...64 hex digits
 ```
 
-`commit` must be 40 hex digits. `path` and `exclude` are relative,
-slash separated, no `..`. `tree` is SHA-256 over (path, NUL, length,
-NUL, content) of every vendored file except WPT.pin, in byte order of
-path. `Suite.Verify` recomputes it so a hand edit to a vendored file
-fails CI; fixes go upstream or into an expectation.
+`commit` is 40 hex digits; paths are relative, slash separated, no
+`..`, and pass the module zip rules (`module.CheckFilePath`,
+re-implemented) with no case-folding collisions. `tree` is SHA-256
+over (path, NUL, length, NUL, content) of every file but WPT.pin, in
+byte order of path. `Suite.Verify` recomputes files, bytes and tree.
+
+Licences: wptimport refuses a directory with its own licence (LICENSE*,
+COPYING*, and the known ones: `fonts/`, `resources/webidl2/`) unless a
+`license-extra` line covers it. Ahem is under `fonts/`.
 
 ### MANIFEST.json (trimmed)
 
-The upstream v8 shape, keeping only items under the pinned paths plus
-everything they reference:
+Upstream v8 shape, keeping items under the pinned paths plus what they
+reference:
 
 ```
 {"items": {"reftest": {"css": {"x": {"a.html": [
    "<sha1>", ["/css/x/a.html",
               [["/css/x/a-ref.html", "=="]],
-              {"fuzzy": [[null, [[0, 2], [0, 40]]]], "timeout": "long"}]]}}},
+              {"fuzzy": [[["/css/x/a.html", "/css/x/a-ref.html", "=="],
+                          [[0, 2], [0, 40]]],
+                         [null, [[0, 1], [0, 5]]]],
+               "timeout": "long", "viewport_size": "300x200"}]]}}},
   "testharness": {...}, "support": {...}},
  "url_base": "/", "version": 8}
 ```
 
-Reader rules: version must be 8; known item types only; each entry is a
-hash then one or more `[url, ...]` tuples (several for variants); a
-null url means the file path. Reftests need at least one reference with
-`==` or `!=`. Fuzzy entries are `[key, [[minDiff, maxDiff], [minPx,
-maxPx]]]` with a null key (all references) or a key naming one
-reference and relation; ranges must be ordered and non-negative.
-Testharness extras kept: `timeout`, `script_metadata`, `jsshell`,
-`testdriver`. Unknown extras are ignored, unknown item types rejected.
+Rules: version 8; each entry is a hash then one or more `[url, ...]`
+tuples (a null url means the file path). Modelled types: testharness,
+reftest, print-reftest, crashtest, visual, manual, support. Others
+(test262, wdspec, conformancechecker, aamtest, spec, future types) are
+skipped and counted in `Manifest.Skipped`, not rejected. Reftests need
+1 to `MaxRefs` references with `==` or `!=`. A fuzzy key is null or the
+full triple `[test_url, ref_url, relation]` (item.py asserts length 3);
+ranges are ordered non-negative pairs. Extras kept: `timeout`,
+`viewport_size` ("WxH"), `dpi`, `script_metadata`, `jsshell`,
+`testdriver`, `testdriver_features`. Unknown extras are ignored.
+
+wptimport streams the full upstream manifest (well over 64 MiB) with
+its own `ImportLimits`; the trimmed output must fit `DefaultLimits`.
 
 ### Expectation file
 
-One entry per line; `#` starts a comment line; blank lines ignored.
+One entry per line; `#` starts a comment; blank lines ignored.
 
 ```
 # web/fetch expectations (CPU). Regenerate:
 #   RADLIB_WPT_UPDATE=1 go test -run TestWPT ./web/fetch
 
-fail /fetch/api/basic/request-head.any.html -- HEAD body check not implemented
-pass /fetch/api/basic/request-head.any.html "Fetch with HEAD" -- passes despite the test-level fail
+fail /fetch/api/basic/request-head.any.html * -- HEAD body check not implemented
+pass /fetch/api/basic/request-head.any.html "Fetch with HEAD" -- passes despite the * line
+fail /fetch/api/basic/stream-response.any.html -- harness ERROR: ReadableStream missing
 skip /fetch/api/basic/keepalive.any.html -- needs unload events (niton)
-fail /url/url-constructor.any.html "Parsing: <http://ex\tample/> against <about:blank>" -- IDNA gap, see net/idna
+flaky /fetch/api/basic/timeout.any.html "slow body" -- TIMEOUT under -race
+crash /css/x/huge-blur.html -- blur radius overflow, issue to file
+fuzzy /css/x/a.html /css/x/a-ref.html 0-2;0-40 -- CPU AA differs from Chrome on the curve
+fail /url/url-constructor.any.html "Parsing: <http://ex\tample/> against <about:blank>" -- IDNA gap
 ```
 
-Grammar: `status SP test-url [SP quoted-subtest] [SP "--" SP reason]`.
+Status lines: `status SP test-url [SP subtest] SP "--" SP reason`.
 
-- `status` is `pass`, `fail` or `skip`.
+- `status`: `pass`, `fail`, `skip`, `crash`, `flaky`. Reasons are
+  required for all but `pass`.
 - `test-url` starts with `/`, has no spaces (WPT URLs never do).
-- The subtest name is always a Go-quoted string (`strconv.Quote`), so
-  tabs, quotes and newlines in WPT subtest names round-trip. No subtest
-  means the line is test-level.
-- `fail` and `skip` need a reason; `pass` lines exist only to override a
-  test-level entry for one subtest.
-- Lookup: exact subtest entry, else test-level entry, else pass.
-- Canonical order: by test URL, test-level first, then subtest names in
-  byte order; one entry per (test, subtest). Duplicates are errors.
-- `fail` covers every non-pass result (FAIL, ERROR, TIMEOUT, NOTRUN,
-  PRECONDITION_FAILED, CRASH). The actual status is logged, not stored;
-  storing it would churn the file on flaky timeouts.
+- No subtest: the test-level result. For a reftest or crashtest that
+  is the result; for testharness it is the **harness status only**
+  (OK/ERROR/TIMEOUT), as in wptrunner. It does not cover subtests.
+- `*` (unquoted): the default for every subtest of the test without its
+  own line. Otherwise the subtest is a Go-quoted string
+  (`strconv.Quote`), so tabs, quotes and newlines round-trip.
+- Lookup: exact subtest line, else `*`, else pass. Test level: exact
+  line, else pass.
+- Matching: `fail` accepts every non-pass result except CRASH; CRASH
+  needs `crash`; `flaky` accepts anything but CRASH and never reports
+  "unexpected pass". ResultNone matches nothing.
+- `fuzzy test-url [ref-url] maxDiff;totalPixels -- reason`: a per-test
+  override, ranges as `min-max` or `n`. With a ref URL it applies to
+  comparisons against that reference; without, to all comparisons of
+  the test. It is the first source of `ResolveFuzzy`, like wptrunner
+  metadata's `fuzzy`.
+- Canonical order: by test URL; fuzzy lines, test level, `*`, then
+  subtests in byte order. Duplicate keys are errors.
+- The actual status of a `fail` is logged, not stored, so flaky
+  timeouts do not churn the file.
 
-Why not wptrunner's `.ini` metadata: one file per test across a
-directory tree is hard to review in one diff and needs a parser for an
-ini dialect with conditionals. We have one platform matrix per file
-(CPU, GPU) and no conditionals yet. A converter can come later if we
-ever share expectations with wpt.fyi.
+Why not wptrunner's `.ini` metadata: one file per test across a tree is
+hard to review in one diff and needs an ini dialect with conditionals.
+We have one platform per file (CPU, GPU) and no conditionals yet.
 
 ## Flows
 
 ### Import
 
-1. Clone WPT, check out the commit (from the existing pin when
-   re-pinning). Get its MANIFEST.json: `./wpt manifest` (Python) or the
-   release asset for that commit.
+1. Clone WPT; check out the commit (from the pin when re-pinning). Get
+   its MANIFEST.json (`./wpt manifest`, Python, or the release asset).
 2. `go run .../web/wpt/cmd/wptimport -wpt ~/src/wpt -manifest
-   ~/src/wpt/MANIFEST.json -out testdata/wpt path...` (or `-repin`).
-   It refuses a dirty checkout, copies the paths, follows references
-   and META script dependencies through the manifest, copies
-   LICENSE.md, writes the trimmed manifest and WPT.pin, and removes
-   files no longer in the subset.
-3. `RADLIB_WPT_UPDATE=1 go test -run TestWPT ./pkg`, then review the
-   expectation diff and replace the generated reasons.
+   ~/src/wpt/MANIFEST.json -out testdata/wpt [-extract ...] path...`
+   (or `-repin`). It refuses a dirty checkout, bad paths, unlisted
+   licences and oversize subsets; copies paths, references and META
+   script dependencies; runs extractors; writes manifest and pin.
+3. `RADLIB_WPT_UPDATE=1 go test -run TestWPT ./pkg`; replace `new:`
+   reasons; review the diff.
 
-The tool is a Go program (stdlib only, runs git through os/exec), not a
-script per package, so every consumer imports the same way. It is the
-one place Python may be involved (the manifest), at import time only.
+Extractors (fetch §20, CSP §11, DOM §12): the security-features gen/
+pages (referrer-policy, mixed-content, upgrade-insecure-requests,
+content-security-policy) carry their scenarios as a JSON literal in
+`TestCase([...])`; `security-features` writes each page's array as
+`<page>.scenarios.json`. The policy and delivery come from the
+directory names, which the consumer parses. `js-literal` does the same
+for a named array in a `.js` data file. Both accept JSON syntax only;
+a page they cannot parse fails the import.
 
 ### Run
 
-`NewRun` parses the expectation file (missing file: empty, so every
-test must pass). For each test or subtest result, `Run` compares with
-the expectation:
+`NewRun` parses the expectation file (missing: empty). For each result:
 
-| Expectation | Result pass | Result not pass |
-|---|---|---|
-| pass (listed or missing) | ok | **error**: unexpected FAIL, with message |
-| fail | **error**: unexpected pass, remove the entry | ok, logged |
-| skip | not run (t.Skip) | not run |
+| Expectation | Result PASS | Not pass (not CRASH) | CRASH | NONE |
+|---|---|---|---|---|
+| pass (listed or not) | ok | **error** | **error** | **error** |
+| fail | **error**: unexpected pass | ok, logged | **error** | **error** |
+| crash | **error** | **error** | ok | **error** |
+| flaky | ok | ok | **error** | **error** |
+| skip | not run (t.Skip) | | | |
 
-At cleanup it reports stale entries: test not in the manifest (always),
-or a subtest not reported by a test that did run. Tests the run did not
-reach (`-run`, Filter, -short) are not judged. A summary line is
-logged: counts of pass, expected fail, skip.
+At cleanup: stale entries fail the test (test not in the manifest, or a
+subtest not reported by a test that ran); tests the run did not reach
+(`-run`, Filter) are not judged; any reached entry whose reason starts
+`new:` fails. `Record` and `Testharness` fail when their test URL is
+not in the manifest. A summary line gives the counts.
 
-Reftests: each test URL is a Go subtest; images are rendered once per
-URL per Run. For each reference the applicable fuzzy rule (widened by
-the renderer's Slack) decides "equal". Pass = (no match refs, or any
-match ref equal and its own chain passing) and every mismatch ref not
-equal. Chains deeper than MaxRefDepth or looping are ERROR. On failure,
-if `RADLIB_WPT_ARTIFACTS` is set, test.png, ref.png and diff.png go
-there.
+Go subtest names are the test URL without the leading `/`; each `/` is
+a `-run` level, so `-run 'TestWPT/fetch/api/basic/'` selects a
+directory. WPT subtests nest one level below (spaces become `_`).
 
-Comparison: WPT's metric, max per-channel difference and count of
-differing pixels, on the stored premultiplied BGRA values (equal to
-straight RGBA on the opaque white background renderers must use).
-`displaylist.Compare` (MaxDelta/EdgeDelta/MaxFraction) answers another
-question, "does the GPU agree with the oracle", and stays in the
-display list. radui-go may check both: WPT verdict via this package,
-oracle agreement via the display list.
+### Reftests
 
-Testharness transcription: `Run.Testharness(url, subtests...)` maps
-each `Subtest` to `t.Run(name)`. A failed `Assert` stops the subtest
-like testharness.js (private panic, recovered), records FAIL with the
-message, and the Run judges it. Go's own `t.Errorf` is not used for
-assert failures, because an expected failure must not fail the Go test.
-Data-driven tests load JSON with `Suite.ReadJSON` and build subtests
-whose names copy the generator in the .js file (for urltestdata:
-`"Parsing: <input> against <base>"`), so the same names come out when
-the engine later runs the real file. The test URL must exist in the
-manifest, so a transcription notices when upstream deletes its test.
+Ported from wptrunner (`ReftestTest.from_manifest` and the executor's
+`run_test` DFS):
 
-JS engine hook: `Engine.RunTestharness` returns the harness status and
-subtest results. `Run.Scripts` feeds them through the same judging, so
-switching a test from transcription to the engine changes no
-expectation line. Timeouts come from the manifest (10 s or 60 s) times
-`RunOptions.TimeoutMultiplier`, enforced through ctx. `testdriver`
-tests are skipped until an engine supports automation.
+- Graph: each `==` reference is an alternative child of the test. The
+  `!=` references m1..mn form one chain, X != m1, m1 != test,
+  test != m2, m2 != test, ..., test != mn, where X is the `==` child it
+  hangs under (one copy under each), or the test itself when there is
+  no `==`. So: any match, and all mismatches.
+- DFS: pop a (left, right, relation) edge; compare; if it passes and
+  right has children, push them; if it passes at a leaf, the test
+  passes. If the stack empties, FAIL.
+- References' own `rel=match` links are not followed: wptrunner builds
+  reference nodes with no references of their own. (This closes the
+  old "ref chains" question: we match upstream.)
+- Each edge: `ResolveFuzzy(left, right, rel, overrides, left.Fuzzy)`
+  (overrides from the expectation file; keys full, then ref-only, then
+  null; first source with a match wins), widened by the blanket
+  `Slack`, then `Fuzzy.Equal`. Upstream builds every node but the
+  root without manifest fuzzy, so only edges leaving the root test use
+  the item's rules; the rest use the overrides or exact. We match it.
+
+`Fuzzy.Equal` is `check_pass` exactly: zero fuzzy → identical only;
+else equal = (pixels == 0 && minPixels == 0) || (maxDiff == 0 &&
+minDiff == 0) || (both in range). Table test: `fuzzy_test.go`.
+
+`Compare` uses R, G, B only (wptrunner converts to RGB), and requires
+every pixel of both images opaque (else `ErrNotOpaque`, ERROR), so
+premultiplied storage cannot hide differences. Different sizes are
+ERROR (`ErrSizeMismatch`): our renderers have no excuse; upstream only
+logs it. A render that is not exactly viewport x DPR is also ERROR.
+
+Viewport: `Item.Viewport` (viewport-size meta), else the options',
+else 800x600; DPR from device-pixel-ratio. `reftest-wait`: a renderer
+without script returns `ErrReftestWait` → NOTRUN (counts as fail, so
+the file must say `fail`). Each Render gets the test's timeout in ctx.
+
+Cache (wptrunner caches hashes per URL too): SHA-256 of each
+screenshot by (URL, viewport, DPR); equal hashes are identical without
+touching pixels. Pixels are kept only for URLs that more than one
+remaining test needs, LRU within `MaxCacheBytes` (256 MiB); evicted
+images are re-rendered. Failing comparisons write PNGs to
+`RADLIB_WPT_ARTIFACTS` when set.
+
+`displaylist.Compare` (MaxDelta/EdgeDelta/MaxFraction) answers "does
+the GPU agree with the oracle" and stays in the display list; WPT
+verdicts use this package's metric.
+
+### Testharness transcription
+
+`Run.Testharness(url, subtests...)`: each `Subtest` runs as a Go
+subtest; a failed `Assert` records FAIL and stops the subtest
+(recovered private panic), like testharness.js. `t.Errorf` is not used
+for asserts, because an expected failure must not fail the Go test.
+Asserts never panic on their inputs: non-comparable values in `Equal`
+are a FAIL with a message. Data-driven subtests copy the name the .js
+generator would produce, so the keys survive the switch to the engine.
+
+### JS engine hook
+
+`Engine.Capabilities()` lists globals and testdriver support; `Scripts`
+runs only the items those cover (others are neither run nor judged).
+`RunTestharness` gets a `ScriptRequest` with the item, FS, base URL and
+a `Network` (a `server.Target` satisfies it). Results go through the
+same judging, so a transcribed test can be swapped for the real one
+with no expectation change. Timeouts: 10 s or 60 s times
+`TimeoutMultiplier`, through ctx.
 
 ### Update
 
-`RADLIB_WPT_UPDATE=1` (env var, not a flag: a flag registered by this
-package would break `go test ./...` in packages that do not import it).
-In update mode mismatches are logged, not errors. At cleanup the Run
-rewrites its file: unexpected failures become `fail` with reason
-`new: <first line of message>`, unexpected passes are removed, stale
-entries are removed, reasons of unchanged entries are kept, header
-comments are kept. Entries for tests the run did not reach are kept
-untouched, so a filtered run does not delete them. The write is a
-temporary file and rename. A reviewer must replace `new:` reasons;
-open question whether a test should reject them in CI.
+`RADLIB_WPT_UPDATE=1` (env var: a flag would break `go test ./...` in
+packages that do not import this one). Mismatches are collected, not
+reported. At cleanup the file is rewritten atomically: unexpected
+failures become `fail`/`crash` with reason `new: <first line>`,
+unexpected passes and stale entries are removed, kept reasons and the
+header stay, unreached tests' entries stay. If the file changed, the
+Go test fails once with a summary, so an update run is never green.
+The `new:` reasons then fail normal runs until replaced (CI rejects
+them: that was open question 3, now decided).
 
 ## Test server
 
-Decision: the Go shim lives here as `web/wpt/server`, because fetch,
-origin, CSP and image decoding all need it and its URLs and hosts must
-agree with the manifest's. It follows `internal/interop` conventions
-for the real tool: the Python server is not part of the build, and
-tests use it only when an env var names it.
-
-- `server.Connect(t, root)` returns a `Target`: the real wptserve when
-  `RADLIB_WPTSERVE=127.0.0.1` (started with `./wpt serve` in a checkout
-  at the pin; CA from `RADLIB_WPTSERVE_CA=<wpt>/tools/certs/cacert.pem`),
-  otherwise the shim, started on the subset and closed at cleanup.
-- Hosts: WPT's `web-platform.test` and `not-web-platform.test` with
-  their www/www1/www2/IDN subdomains, plus `127.0.0.1` and
-  `localhost`. `Target.DialContext` maps each to loopback and refuses
-  anything else, so no /etc/hosts edit and no network.
-- Ports: two each for http and https (ws/wss on the same listeners),
-  ephemeral for the shim, WPT defaults for the real server; tests read
-  them via `Target.Port` and `{{ports[...]}}` substitution, never
-  hard-code them.
-- TLS: the shim makes an in-memory ECDSA P-256 CA per Start;
-  `Target.RootCAs` hands it to the client under test.
-- Shim features: static files with `.headers` sidecars, `.sub.`
-  substitution, pipes `header`, `status`, `sub`, `trickle`, `slice`
-  (trickle serves incremental image decoding), and Go `Handler`s at
-  the WPT .py paths. First handlers: inspect-headers, redirect,
-  preflight, stash-put/take, /common/redirect.py. Unknown .py paths
-  give 501 so gaps are loud. Request bodies and stash size are bounded.
-- Real wptserve stays the reference: a CI job with Python runs the same
-  tests against it; a test that passes on the shim and fails on the
-  real server means the shim is wrong.
-
-README addition when implemented (internal/interop/README.md style):
+The shim is part of the harness (`web/wpt/server`) because fetch,
+origin, CSP and images all need it and its hosts must match the
+manifest. Real wptserve stays the reference, following
+`internal/interop` conventions (Python not built, env var gates it):
 
 ```
 ./wpt serve &          # in a WPT checkout at the commit in WPT.pin
@@ -353,44 +402,66 @@ RADLIB_WPTSERVE=127.0.0.1 RADLIB_WPTSERVE_CA=$PWD/tools/certs/cacert.pem \
   go test -run TestWPT ./web/fetch
 ```
 
+- `Connect(t, root)`: the real server when `RADLIB_WPTSERVE` is set,
+  else the shim (W4; until then it skips).
+- Hosts: `web-platform.test` and `not-web-platform.test`, each with
+  www, www1, www2, `xn--n8j6ds53lwwkrqhv28a`, `xn--lve-6lad`; plus
+  `127.0.0.1` and `localhost`. `nonexistent.*` fails like NXDOMAIN.
+  `DialContext` maps the rest to loopback and refuses anything else.
+- Ports: two each for http and https; ws and wss on their own ports
+  as in wptserve (8888/8889 on the real server), opened by the shim
+  only once a WebSocket handler exists (`Port` returns 0 until then).
+- TLS: the shim makes an in-memory ECDSA P-256 CA per start.
+
+Shim (W4) design: static files with `.headers` sidecars; pipes
+`header`, `status`, `sub`, `trickle`, `slice`; substitution in `.sub.`
+files and `pipe=sub`: `{{host}}`, `{{domains[name]}}`,
+`{{hosts[alt][name]}}` and `{{hosts[][name]}}`, `{{ports[scheme][i]}}`,
+`{{location[host|port|scheme|path|query|server]}}`, `{{GET[name]}}`,
+`{{headers[name]}}`, `{{uuid()}}`; not `{{file_hash()}}` or
+`{{fs_path()}}` (501). Go handlers at the WPT .py paths, first
+inspect-headers, redirect, preflight, stash-put, stash-take,
+`/common/redirect.py`; unknown .py paths give 501. The stash is
+take-once per (path, key), bounded (10,000 entries) even as a zero
+value; request bodies are bounded (16 MiB).
+
 ## Limits
 
-Inputs come from the repo but are bounded anyway (`DefaultLimits`):
-manifest 64 MiB and 200,000 items; expectation file 8 MiB, lines
-64 KiB; JSON resource 64 MiB; vendored file 16 MiB; reference chain
-depth 8; rendered image 4096x4096. Readers return `ErrLimit` (inside
-`*SyntaxError` where a position is known).
+`DefaultLimits`: manifest 64 MiB / 200,000 items; expectation file
+8 MiB, lines 64 KiB; JSON resource 64 MiB; vendored file 16 MiB;
+64 references per reftest; image 4096x4096; reftest pixel cache
+256 MiB. Readers return `ErrLimit` (inside `*SyntaxError` where a
+position is known). Import side: `wptfile.ImportLimits` (manifest
+1 GiB streamed, subset 32 MiB).
 
 ## Milestones
 
 | # | Work | Size |
 |---|---|---|
-| W1 | Pin, manifest reader, expectations, Run with Record/Testharness, ReadJSON; migrate net/dataurl as the first user | S |
-| W2 | wptimport, tree hash, Verify | S |
-| W3 | Compare, Fuzzy, Reftests with chains; tests with synthetic surfaces | S |
-| W4 | server shim with the fetch handlers; Connect; fetch section 20 tests | M |
-| W5 | Engine wiring when the JS engine lands | S |
+| W1 | Pin, manifest reader, expectations, Run with Record/Testharness, ReadJSON; migrate net/dataurl as the first user; README rows | S |
+| W2 | wptimport: streaming trim, tree hash, path and licence checks, extractors | S-M |
+| W3 | Compare, Reftests graph and DFS, cache; synthetic-surface tests | S |
+| W4 | server shim with the fetch handlers; Connect; fetch §20 and CSP gen/ tests | M |
+| W5 | Engine wiring when script/js and web/dom bindings land | S |
 
 ## Open questions
 
-1. Fuzzy key shape and the "identical always passes" rule: check
-   `tools/manifest/item.py` and wptrunner's reftest code at the pinned
-   commit before W3. Same for match alternation versus chain
-   conjunction when a reference has both kinds.
-2. Sharing a subset with radui-go: re-import with the same WPT.pin in
-   radui-go (identical tree hash, duplicated files), or export an
-   `embed.FS` from a radlib package such as `web/layout/wpttest`? The
-   first keeps binaries clean; the second avoids duplication.
-3. Should CI reject `new:` reasons left by update mode?
-4. Ahem and other fonts under WPT `fonts/` have their own licenses;
-   wptimport should copy any LICENSE next to a copied file and the pin
-   should list extra licenses.
-5. Per-platform expectations (e.g. a CPU result that differs on arm64
-   because of float rounding): one file per platform, or a condition
-   column? Deferred until a real case appears.
-6. Migrating net/url, net/dataurl, net/mimesniff and web/html into
-   `testdata/wpt/` subsets: worth it for the recorded commit alone, but
-   each is a churn diff. Do it on next refresh, or all at once?
-7. Package name `server` versus something WPT-specific (`wptserve`
-   would suggest the real thing). Kept generic because the import path
+1. Sharing a subset with radui-go: re-import with the same WPT.pin
+   (identical tree hash, duplicated files), or export an `embed.FS`
+   from a radlib package such as `web/layout/wpttest`?
+2. Module size budget: 64 MiB of WPT data across the module, or less?
+   Reftest-heavy layout subsets will grow fastest.
+3. Per-platform expectations (a CPU result differing on arm64 from
+   float rounding): one file per platform, or a condition column?
+   Deferred until a real case appears.
+4. Migrate net/url, net/dataurl, net/mimesniff and web/html into
+   `testdata/wpt/` subsets on next refresh, or all at once?
+5. script/js's test262 expected-failures file: reuse this format
+   (different keys, same statuses and update mode) or keep its own?
+6. `server` versus a WPT-specific name; kept because the import path
    already says wpt.
+
+Verification items: none outstanding for wptrunner semantics; the
+fuzzy key shape, `check_pass`, the reftest graph and DFS, item types
+and statuses were checked at 864e30c49c13. Re-check when the pin moves
+far.

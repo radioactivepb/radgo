@@ -1,21 +1,41 @@
-// Package server is a hermetic Go stand-in for wptserve, the
-// web-platform-tests HTTP server, plus a way to use the real wptserve
-// when one is running. Tests reach either through a Target: a
-// DialContext that sends every WPT host name to the loopback listeners,
-// URLs built from the host and port names WPT uses, and the CA that
-// signed the TLS certificate.
+// Package server gives tests a web-platform-tests server: the real
+// wptserve when one is running, or (milestone W4) a hermetic Go stand-in
+// for it. It is for tests only: do not import it from production code.
 //
-// The shim serves files from a vendored subset (see package wpt) with
-// the parts of wptserve that tests without Python rely on: ".headers"
-// sidecar files, ".sub." substitution of {{host}}, {{domains[...]}} and
-// {{ports[...][...]}}, the pipes header, status, sub, trickle and slice,
-// and Go handlers registered at the paths of WPT's Python handlers
-// ("/fetch/api/resources/inspect-headers.py"). It is not a general
-// wptserve: unknown .py paths return 501 so a missing handler is loud.
+// WPT tests that make network requests (fetch, CSP, mixed content,
+// incremental image loading) expect wptserve: fixed host names such as
+// web-platform.test and www1.not-web-platform.test, two ports per
+// scheme, a test CA, static files with per-file headers, and Python
+// handlers. A Target hides which server is behind it. It maps every WPT
+// host to the server through a DialContext (no DNS or /etc/hosts edits,
+// and nothing reaches the real network), builds URLs, and hands out the
+// CA. A Target satisfies wpt.Network, so it can be passed straight to a
+// wpt.Renderer or wpt.Engine.
+//
+// Use it when a WPT test needs HTTP. Do not use it for tests that read
+// WPT data files only (use wpt.Suite) or for your own HTTP unit tests
+// (use net/http/httptest).
+//
+// # Quick start
+//
+//  1. Vendor the tests and their handlers' resources with
+//     web/wpt/cmd/wptimport (see package wpt).
+//  2. In the test: tgt := server.Connect(t, suite.FS). The server is
+//     closed when the test ends.
+//  3. Give the client under test tgt.DialContext as its dialer and
+//     tgt.RootCAs() as its CA pool; request
+//     tgt.URL("https", "www1.web-platform.test", 0, "/fetch/...").
+//  4. To check against the real server: run "./wpt serve" in a WPT
+//     checkout at the pinned commit and set RADLIB_WPTSERVE=127.0.0.1
+//     and RADLIB_WPTSERVE_CA=<wpt>/tools/certs/cacert.pem.
+//
+// Only Target and Connect are part of this sketch. The shim's own API
+// (Start, Config, Go handlers at the WPT .py paths, the stash, pipes and
+// substitutions) is described in ../DESIGN.md and comes with W4.
 //
 // # Status
 //
-// Experimental: an API sketch. Functions panic with "unimplemented".
+// Experimental: an API sketch. Connect panics with "unimplemented".
 package server
 
 import (
@@ -24,7 +44,6 @@ import (
 	"errors"
 	"io/fs"
 	"net"
-	"net/http"
 	"testing"
 )
 
@@ -32,26 +51,24 @@ const unimplemented = "unimplemented"
 
 // ExternalEnv names a running real wptserve: RADLIB_WPTSERVE=127.0.0.1
 // means one started with "./wpt serve" in a WPT checkout at the pinned
-// commit, listening on its default ports on that address. Tests that use
-// Connect run against it instead of the shim when it is set.
+// commit, listening on its default ports on that address. Connect uses it
+// instead of the shim when it is set.
 const ExternalEnv = "RADLIB_WPTSERVE"
 
 // ExternalCAEnv is the PEM file of the CA the real wptserve uses,
-// normally <wpt>/tools/certs/cacert.pem. Required with ExternalEnv for
-// https; without it Connect fails the test rather than skip verification.
+// normally <wpt>/tools/certs/cacert.pem. Required with ExternalEnv;
+// without it Connect fails the test rather than skip verification.
 const ExternalCAEnv = "RADLIB_WPTSERVE_CA"
 
-var (
-	// ErrUnknownHost is returned by DialContext for a host that is not
-	// one of the Target's hosts. Nothing ever reaches the real network.
-	ErrUnknownHost = errors.New("server: host is not a WPT test host")
+// ErrUnknownHost is returned by DialContext for a host that is not one of
+// the Target's hosts. Nothing ever reaches the real network.
+var ErrUnknownHost = errors.New("server: host is not a WPT test host")
 
-	// ErrClosed is returned by DialContext after Close.
-	ErrClosed = errors.New("server: closed")
-)
-
-// Port names, as in wptserve's config ("http", "https", ...). Each has
-// two ports: index 0 and 1, as {{ports[http][1]}} expects.
+// Port names, as in wptserve's config. Each has two ports, index 0 and 1,
+// as {{ports[http][1]}} expects. ws and wss have their own ports, as in
+// wptserve (8888 and 8889 by default on the real server); the shim opens
+// them only once it has a WebSocket handler, and until then Port returns
+// 0 for them.
 const (
 	PortHTTP  = "http"
 	PortHTTPS = "https"
@@ -59,11 +76,12 @@ const (
 	PortWSS   = "wss"
 )
 
-// DefaultHosts are the host names a Target answers for: WPT's default
-// domain, its subdomains, the alternate (cross-site) domain, and the
-// plain loopback names. "127.0.0.1" and "localhost" are distinct origins
-// to the fetch code under test, so same-site, cross-origin and cross-site
-// cases need no DNS.
+// DefaultHosts are the host names a Target answers for: WPT's two
+// domains (web-platform.test and the cross-site alternate
+// not-web-platform.test), each with the subdomains www, www1, www2,
+// xn--n8j6ds53lwwkrqhv28a (天気の良い日) and xn--lve-6lad (élève), plus
+// the plain loopback names, which are distinct origins to the code under
+// test. Treat it as a constant.
 var DefaultHosts = []string{
 	"web-platform.test",
 	"www.web-platform.test",
@@ -75,22 +93,35 @@ var DefaultHosts = []string{
 	"www.not-web-platform.test",
 	"www1.not-web-platform.test",
 	"www2.not-web-platform.test",
+	"xn--n8j6ds53lwwkrqhv28a.not-web-platform.test",
+	"xn--lve-6lad.not-web-platform.test",
 	"127.0.0.1",
 	"localhost",
 }
 
+// NonexistentHosts are WPT's "not_subdomains": names tests expect not to
+// resolve. DialContext fails for them with a *net.DNSError whose
+// IsNotFound is true, rather than ErrUnknownHost. Treat it as a constant.
+var NonexistentHosts = []string{
+	"nonexistent.web-platform.test",
+	"nonexistent.not-web-platform.test",
+}
+
 // Target is a WPT server as seen by a test: the shim or a real wptserve.
+// Its methods are safe for concurrent use. A Target from Connect is valid
+// until the test that created it ends; after that DialContext fails.
 type Target interface {
-	// DialContext connects to host:port as if DNS mapped every test host
-	// to the server. Use it as the dialer of the client under test.
+	// DialContext connects to host:port as if DNS mapped every host in
+	// Hosts to the server. Use it as the dialer of the client under test.
 	// It returns ErrUnknownHost for other hosts, so a test cannot leak
 	// requests to the network.
 	DialContext(ctx context.Context, network, addr string) (net.Conn, error)
-	// URL builds an absolute URL: scheme "http" or "https" (also "ws",
-	// "wss"), a host from Hosts, port index 0 or 1, and a path starting
-	// with "/". It panics on a scheme, host or index the Target lacks.
+	// URL builds an absolute URL: scheme "http", "https", "ws" or "wss",
+	// a host from Hosts, port index 0 or 1, and a path starting with "/".
+	// It panics on a scheme, host or index the Target lacks.
 	URL(scheme, host string, port int, path string) string
-	// Port returns the port number for a port name and index.
+	// Port returns the port number for a port name and index, or 0 when
+	// the Target does not serve it.
 	Port(name string, index int) int
 	// Hosts returns the host names DialContext accepts.
 	Hosts() []string
@@ -99,98 +130,11 @@ type Target interface {
 	RootCAs() *x509.CertPool
 }
 
-// Handler is a Go replacement for one of WPT's Python handlers. It
-// receives the request as wptserve would and may use the Stash.
-type Handler func(w http.ResponseWriter, r *http.Request, st *Stash)
-
-// Config configures Start. The zero Config is not valid: Root is
-// required.
-type Config struct {
-	// Root is the vendored subset root that files are served from.
-	Root fs.FS
-	// Hosts defaults to DefaultHosts when nil.
-	Hosts []string
-	// Handlers adds or replaces handlers by WPT path, on top of
-	// DefaultHandlers.
-	Handlers map[string]Handler
-	// MaxBodyBytes bounds request bodies the handlers read; default 16 MiB.
-	MaxBodyBytes int64
-	// MaxStashEntries bounds the stash; default 10,000. Put fails over it.
-	MaxStashEntries int
-}
-
-// Server is the running shim. It implements Target.
-type Server struct {
-	cfg Config
-}
-
-// Start starts the shim: two HTTP and two HTTPS listeners on 127.0.0.1
-// with ephemeral ports (and WS/WSS on the same listeners), and a fresh
-// in-memory ECDSA P-256 CA whose leaf certificate covers every host. It
-// returns an error if Root is nil or a listener cannot be opened.
-func Start(cfg Config) (*Server, error) {
-	panic(unimplemented)
-}
-
-// Close stops the listeners and waits for handlers to return. Later
-// DialContext calls return ErrClosed.
-func (s *Server) Close() error { panic(unimplemented) }
-
-// DialContext implements Target.
-func (s *Server) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	panic(unimplemented)
-}
-
-// URL implements Target.
-func (s *Server) URL(scheme, host string, port int, path string) string {
-	panic(unimplemented)
-}
-
-// Port implements Target.
-func (s *Server) Port(name string, index int) int { panic(unimplemented) }
-
-// Hosts implements Target.
-func (s *Server) Hosts() []string { panic(unimplemented) }
-
-// RootCAs implements Target.
-func (s *Server) RootCAs() *x509.CertPool { panic(unimplemented) }
-
-// Stash returns the server's stash, so a test can inspect what a handler
-// stored.
-func (s *Server) Stash() *Stash { panic(unimplemented) }
-
 // Connect returns the Target for a test: the real wptserve named by
-// ExternalEnv when set, else a shim started on root and closed by
-// t.Cleanup. It calls t.Fatal if the shim cannot start, or if ExternalEnv
-// is set without a readable ExternalCAEnv.
+// ExternalEnv when set, else the shim started on root and closed by
+// t.Cleanup. Until the shim lands (W4) it calls t.Skip when ExternalEnv
+// is unset. It calls t.Fatal if ExternalEnv is set without a readable
+// ExternalCAEnv, or if the shim cannot start.
 func Connect(t testing.TB, root fs.FS) Target {
 	panic(unimplemented)
 }
-
-// DefaultHandlers returns the built-in Go handlers keyed by WPT path. The
-// first set is what web/fetch's conformance plan needs:
-//
-//	/fetch/api/resources/inspect-headers.py  echoes chosen request headers as x-request-* response headers
-//	/fetch/api/resources/redirect.py         redirect_status, location, count and CORS options
-//	/fetch/api/resources/preflight.py        CORS preflight checks with stash-recorded results
-//	/fetch/api/resources/stash-put.py        stores a value under a key
-//	/fetch/api/resources/stash-take.py       takes it once
-//	/common/redirect.py                      the shared redirect handler
-//
-// More are added as consumers need them (web/csp report collectors,
-// image trickling). The map is a fresh copy on each call.
-func DefaultHandlers() map[string]Handler {
-	panic(unimplemented)
-}
-
-// Stash is wptserve's stash: values shared across hosts and requests,
-// keyed by (path, key), each taken at most once. It is safe for
-// concurrent use. The zero Stash is empty and ready to use.
-type Stash struct{}
-
-// Put stores value under (path, key). It returns an error if the key is
-// already present (wptserve raises) or the stash is full.
-func (s *Stash) Put(path, key string, value []byte) error { panic(unimplemented) }
-
-// Take removes and returns the value under (path, key), or nil and false.
-func (s *Stash) Take(path, key string) ([]byte, bool) { panic(unimplemented) }

@@ -3,6 +3,7 @@ package wpt_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"git.radon.win/radon/radlib-go/image/gfx"
@@ -20,11 +21,12 @@ func parse(s string) (string, error) {
 	return s, nil
 }
 
-// A consumer's test file: transcribed testharness subtests, a data-driven
+// A consumer's TestWPT: transcribed testharness subtests, a data-driven
 // test from a WPT JSON resource, and reftests through a renderer, all
-// judged by testdata/wpt-expect.txt.
+// judged by testdata/wpt-expect.txt. (Compile-only: the harness is a
+// sketch.)
 func Example() {
-	// In a real test this is func TestWPT(t *testing.T).
+	// In a real test this is the body of func TestWPT(t *testing.T).
 	var t *testing.T
 
 	s, err := wpt.OpenSuite("testdata/wpt", wpt.Limits{})
@@ -45,7 +47,8 @@ func Example() {
 		}},
 	)
 
-	// Data-driven: one subtest per JSON case.
+	// Data-driven: one subtest per JSON case, named like the .js
+	// generator names them.
 	var cases []struct{ Input, Output string }
 	if err := s.ReadJSON("/example/resources/cases.json", &cases); err != nil {
 		t.Fatal(err)
@@ -67,4 +70,34 @@ func Example() {
 		return img, nil
 	})
 	run.Reftests(context.Background(), ren, wpt.ReftestOptions{})
+}
+
+// Fuzzy follows wptrunner: the zero value means exact, and a range with
+// a non-zero minimum rejects identical images.
+func ExampleFuzzy_Equal() {
+	exact := wpt.Fuzzy{}
+	loose := wpt.Fuzzy{MaxDifference: wpt.Range{Min: 0, Max: 2}, TotalPixels: wpt.Range{Min: 0, Max: 40}}
+	tight := wpt.Fuzzy{MaxDifference: wpt.Range{Min: 1, Max: 2}, TotalPixels: wpt.Range{Min: 10, Max: 40}}
+
+	same := wpt.Diff{}
+	small := wpt.Diff{MaxDifference: 2, TotalPixels: 12}
+
+	fmt.Println(exact.Equal(same), exact.Equal(small))
+	fmt.Println(loose.Equal(same), loose.Equal(small))
+	fmt.Println(tight.Equal(same), tight.Equal(small))
+	// Output:
+	// true false
+	// true true
+	// false true
+}
+
+// Expect.Matches is the rule a Run applies to every result.
+func ExampleExpect_Matches() {
+	for _, e := range []wpt.Expect{wpt.ExpectPass, wpt.ExpectFail, wpt.ExpectFlaky} {
+		fmt.Println(e, e.Matches(wpt.ResultPass), e.Matches(wpt.ResultTimeout), e.Matches(wpt.ResultCrash))
+	}
+	// Output:
+	// pass true false false
+	// fail false true false
+	// flaky true true false
 }

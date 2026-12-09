@@ -81,10 +81,13 @@ func mixedFonts(run text.Run) bool {
 	return false
 }
 
-// TestSubRunClusterTexts splits synthetic runs the way DrawGlyphs does
-// and checks the pieces' cluster texts cover the source exactly once,
-// for left-to-right, right-to-left and middle pieces.
-func TestSubRunClusterTexts(t *testing.T) {
+// TestGlyphTextsPieces splits synthetic runs into font pieces the way
+// DrawGlyphs does and checks the pieces' texts: each piece gets the
+// text of its own clusters, and together they hold every source byte
+// exactly once, for left-to-right, right-to-left and interleaved runs
+// whose clusters are out of order across fonts.
+func TestGlyphTextsPieces(t *testing.T) {
+	const A, B = 1, 2
 	glyphs := func(cl ...int) []text.Glyph {
 		gs := make([]text.Glyph, len(cl))
 		for i, c := range cl {
@@ -93,37 +96,63 @@ func TestSubRunClusterTexts(t *testing.T) {
 		return gs
 	}
 	for _, tc := range []struct {
-		name   string
-		src    string
-		run    text.Run
-		splits [][2]int
-		want   []string
+		name  string
+		src   string
+		run   text.Run
+		fonts []int // font of each glyph; a piece is a maximal same-font stretch
+		want  []string
 	}{
 		{"ltr", "abcXYdef", text.Run{Glyphs: glyphs(0, 1, 2, 3, 4, 5, 6, 7), End: 8},
-			[][2]int{{0, 3}, {3, 5}, {5, 8}}, []string{"abc", "XY", "def"}},
+			[]int{A, A, A, B, B, A, A, A}, []string{"abc", "XY", "def"}},
 		{"rtl", "abcXYdef", text.Run{Glyphs: glyphs(7, 6, 5, 4, 3, 2, 1, 0), End: 8, RTL: true},
-			[][2]int{{0, 3}, {3, 5}, {5, 8}}, []string{"fed", "YX", "cba"}},
+			[]int{A, A, A, B, B, A, A, A}, []string{"fed", "YX", "cba"}},
 		{"offset", "..abXc", text.Run{Glyphs: glyphs(2, 3, 4, 5), Start: 2, End: 6},
-			[][2]int{{0, 2}, {2, 3}, {3, 4}}, []string{"ab", "X", "c"}},
+			[]int{A, A, B, A}, []string{"ab", "X", "c"}},
 		{"end-unknown", "abXc", text.Run{Glyphs: glyphs(0, 1, 2, 3)},
-			[][2]int{{0, 2}, {2, 3}, {3, 4}}, []string{"ab", "X", "c"}},
+			[]int{A, A, B, A}, []string{"ab", "X", "c"}},
 		{"ligature", "affix", text.Run{Glyphs: glyphs(0, 1, 4), End: 5},
-			[][2]int{{0, 1}, {1, 2}, {2, 3}}, []string{"a", "ffi", "x"}},
+			[]int{A, B, A}, []string{"a", "ffi", "x"}},
+		// The reviewer's case: clusters 0,3,2,4 in fonts A,A,B,A. Split
+		// per piece, the first piece's cluster 0 ran to 3 and took the X
+		// of the B piece, so X appeared twice.
+		{"out-of-order", "abXcd", text.Run{Glyphs: glyphs(0, 3, 2, 4), End: 5},
+			[]int{A, A, B, A}, []string{"abc", "X", "d"}},
+		{"out-of-order-rtl", "abXcd", text.Run{Glyphs: glyphs(4, 2, 3, 0), End: 5, RTL: true},
+			[]int{A, B, A, A}, []string{"d", "X", "cab"}},
+		{"interleaved", "aXbYc", text.Run{Glyphs: glyphs(0, 2, 1, 4, 3), End: 5},
+			[]int{A, A, B, A, B}, []string{"ab", "X", "c", "Y"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for k, sp := range tc.splits {
-				sub := subRun(tc.run, sp[0], sp[1])
-				texts := clusterTexts(sub, tc.src)
-				var got string
-				seen := map[int]bool{}
-				for _, g := range sub.Glyphs {
-					if !seen[g.Cluster] {
-						seen[g.Cluster] = true
-						got += texts[g.Cluster]
-					}
+			fonts := map[int]*text.Font{A: new(text.Font), B: new(text.Font)}
+			run := tc.run
+			run.Glyphs = append([]text.Glyph(nil), run.Glyphs...)
+			for i := range run.Glyphs {
+				run.Glyphs[i].Font = fonts[tc.fonts[i]]
+			}
+			texts := glyphTexts(run, tc.src)
+			if len(texts) != len(tc.run.Glyphs) {
+				t.Fatalf("%d texts for %d glyphs", len(texts), len(tc.run.Glyphs))
+			}
+			var got []string
+			for i := 0; i < len(texts); {
+				j := i + 1
+				for j < len(texts) && tc.fonts[j] == tc.fonts[i] {
+					j++
 				}
-				if got != tc.want[k] {
-					t.Errorf("piece %d: text %q, want %q", k, got, tc.want[k])
+				got = append(got, strings.Join(texts[i:j], ""))
+				i = j
+			}
+			if strings.Join(got, "|") != strings.Join(tc.want, "|") {
+				t.Errorf("pieces %q, want %q", got, tc.want)
+			}
+			all := strings.Join(got, "")
+			src := tc.src[tc.run.Start:]
+			if len(all) != len(src) {
+				t.Errorf("pieces hold %q, want each byte of %q once", all, src)
+			}
+			for _, r := range src {
+				if strings.Count(all, string(r)) != strings.Count(src, string(r)) {
+					t.Errorf("%q appears %d times in %q, want %d", r, strings.Count(all, string(r)), all, strings.Count(src, string(r)))
 				}
 			}
 		})

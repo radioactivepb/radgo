@@ -467,6 +467,12 @@ func (c *Canvas) DrawShadow(p *gfx.Path, offset gfx.Point, blur float64, col gfx
 // (text.GlyphDrawer). Colour fonts, fonts that forbid embedding and
 // rotated text return false and are drawn the usual way.
 func (c *Canvas) DrawGlyphs(run text.Run, src string, x, y float64, paint gfx.Paint) bool {
+	return c.drawGlyphs(run, glyphTexts(run, src), x, y, paint)
+}
+
+// drawGlyphs is DrawGlyphs with the text of each glyph worked out:
+// texts[i] is the ActualText glyph i carries (see glyphTexts).
+func (c *Canvas) drawGlyphs(run text.Run, texts []string, x, y float64, paint gfx.Paint) bool {
 	if len(run.Glyphs) == 0 {
 		return true
 	}
@@ -480,7 +486,10 @@ func (c *Canvas) DrawGlyphs(run text.Run, src string, x, y float64, paint gfx.Pa
 	}
 	// Split the run by font: fallback fonts (emoji, other scripts) give
 	// one run glyphs from several. Fonts PDF cannot embed as text
-	// (colour fonts) are drawn the usual way, as images.
+	// (colour fonts) are drawn the usual way, as images. The texts were
+	// worked out from the whole run, so each piece takes its share and
+	// no source character is lost or repeated, whatever order the
+	// clusters come in across fonts.
 	mixed := false
 	for _, g := range run.Glyphs {
 		if g.Font != run.Glyphs[0].Font {
@@ -494,8 +503,9 @@ func (c *Canvas) DrawGlyphs(run text.Run, src string, x, y float64, paint gfx.Pa
 			for j < len(run.Glyphs) && run.Glyphs[j].Font == run.Glyphs[i].Font {
 				j++
 			}
-			sub := subRun(run, i, j)
-			if !c.DrawGlyphs(sub, src, x, y, paint) {
+			sub := run
+			sub.Glyphs = run.Glyphs[i:j]
+			if !c.drawGlyphs(sub, texts[i:j], x, y, paint) {
 				c.text.DrawRun(c, sub, x, y, paint) // offers it here again, then rasterizes
 			}
 			i = j
@@ -509,17 +519,10 @@ func (c *Canvas) DrawGlyphs(run text.Run, src string, x, y float64, paint gfx.Pa
 	}
 	upem := float64(tf.Sfnt().UnitsPerEm())
 	k := upem / run.Size // pixels to font units
-	texts := clusterTexts(run, src)
 	gs := make([]pdf.Glyph, len(run.Glyphs))
 	pen := 0.0
-	seen := map[int]bool{}
 	for i, g := range run.Glyphs {
-		pg := pdf.Glyph{ID: g.ID, XAdvance: g.Advance * k, XOffset: (g.X - pen) * k, YOffset: -g.Y * k}
-		if !seen[g.Cluster] {
-			seen[g.Cluster] = true
-			pg.Text = texts[g.Cluster]
-		}
-		gs[i] = pg
+		gs[i] = pdf.Glyph{ID: g.ID, XAdvance: g.Advance * k, XOffset: (g.X - pen) * k, YOffset: -g.Y * k, Text: texts[i]}
 		pen += g.Advance
 	}
 	o := m.Apply(gfx.Point{X: x, Y: y})
@@ -528,37 +531,21 @@ func (c *Canvas) DrawGlyphs(run text.Run, src string, x, y float64, paint gfx.Pa
 	return true
 }
 
-// subRun returns the glyphs run.Glyphs[i:j] as a run of their own. Its
-// byte range starts at the smallest cluster of those glyphs and ends at
-// the smallest cluster of the whole run past their largest one, or at
-// run.End when there is none. This holds for right-to-left runs, where
-// clusters descend in glyph order, and for a piece in the middle of the
-// run, so the text of each piece is covered exactly once.
-func subRun(run text.Run, i, j int) text.Run {
-	sub := run
-	sub.Glyphs = run.Glyphs[i:j]
-	lo, hi := sub.Glyphs[0].Cluster, sub.Glyphs[0].Cluster
-	for _, g := range sub.Glyphs {
-		lo = min(lo, g.Cluster)
-		hi = max(hi, g.Cluster)
-	}
-	end, found := run.End, false
-	for _, g := range run.Glyphs {
-		if g.Cluster > hi && (!found || g.Cluster < end) {
-			end, found = g.Cluster, true
-		}
-	}
-	sub.Start, sub.End = lo, end
-	return sub
-}
+// glyphTexts returns the text each glyph of run stands for, indexed
+// like run.Glyphs. A cluster's text is src from the cluster's offset to
+// the next larger distinct cluster of the whole run, or to run.End (the
+// end of src when run.End is 0 or past it). It goes on the first glyph
+// of the cluster in glyph order; the cluster's other glyphs get "".
+// Working from the whole run, not from one font's piece of it, covers
+// every byte of src[min cluster:run.End] exactly once in left-to-right,
+// right-to-left and interleaved runs. With src "" every text is "".
 
-// clusterTexts maps each cluster of run to the text it stands for.
-func clusterTexts(run text.Run, src string) map[int]string {
-	out := map[int]string{}
-	if src == "" {
+func glyphTexts(run text.Run, src string) []string {
+	out := make([]string, len(run.Glyphs))
+	if src == "" || len(run.Glyphs) == 0 {
 		return out
 	}
-	var cl []int
+	cl := make([]int, 0, len(run.Glyphs))
 	for _, g := range run.Glyphs {
 		cl = append(cl, g.Cluster)
 	}
@@ -567,19 +554,24 @@ func clusterTexts(run text.Run, src string) map[int]string {
 	if end <= 0 || end > len(src) {
 		end = len(src)
 	}
+	span := map[int]string{}
 	for i, v := range cl {
 		if i+1 < len(cl) && cl[i+1] == v {
-			continue
+			continue // only the last copy of v; the next element is larger
 		}
 		next := end
-		for j := i + 1; j < len(cl); j++ {
-			if cl[j] > v {
-				next = cl[j]
-				break
-			}
+		if i+1 < len(cl) {
+			next = cl[i+1]
 		}
 		if v >= 0 && v <= next && next <= len(src) {
-			out[v] = src[v:next]
+			span[v] = src[v:next]
+		}
+	}
+	seen := map[int]bool{}
+	for i, g := range run.Glyphs {
+		if !seen[g.Cluster] {
+			seen[g.Cluster] = true
+			out[i] = span[g.Cluster]
 		}
 	}
 	return out

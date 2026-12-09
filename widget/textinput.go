@@ -244,8 +244,25 @@ type TextArea struct {
 	OnScroll func(offset gfx.Point)
 	// Lines is the preferred height in lines (default 6).
 	Lines int
+	// OnSelect, if set, is called when the caret or selection moves,
+	// by the user or the program, with the selection's byte range (start
+	// equals end for a bare caret). Status bars use it for "Ln, Col".
+	OnSelect func(start, end int)
 
-	noWrap bool
+	noWrap  bool
+	lastSel [2]int
+}
+
+// selMoved calls OnSelect if the selection changed since the last call.
+func (a *TextArea) selMoved() {
+	if a.OnSelect == nil {
+		return
+	}
+	s, e := a.ed.selection()
+	if [2]int{s, e} != a.lastSel {
+		a.lastSel = [2]int{s, e}
+		a.OnSelect(s, e)
+	}
 }
 
 // SetWrap turns soft wrapping on (the default) or off. Without
@@ -369,6 +386,7 @@ func (a *TextArea) SelectAll() {
 	a.ed.anchor, a.ed.caret = 0, len(a.ed.text)
 	a.ed.publishPrimary()
 	a.Invalidate()
+	a.selMoved()
 }
 
 // SetReadOnly stops edits but allows selecting and copying.
@@ -378,6 +396,7 @@ func (a *TextArea) SetReadOnly(ro bool) { a.ed.readOnly = ro; a.Invalidate() }
 func (a *TextArea) Select(anchor, caret int) {
 	a.ed.anchor, a.ed.caret = a.ed.snap(anchor), a.ed.snap(caret)
 	a.sync(true)
+	a.selMoved()
 }
 
 // Selection returns the selected byte range.
@@ -500,6 +519,7 @@ func (a *TextArea) sync(reveal bool) {
 		a.s.reveal(gfx.Rect{X: x, Y: cr.Y, W: w, H: cr.H + 2*a.pad()})
 	}
 	a.Invalidate()
+	a.selMoved()
 }
 
 // Paint draws the TextArea (Widget).
@@ -529,6 +549,12 @@ func (a *TextArea) Paint(p *Painter) {
 
 // Event handles an input event for the TextArea and reports whether it used it (Widget).
 func (a *TextArea) Event(e Event) bool {
+	used := a.event(e)
+	a.selMoved()
+	return used
+}
+
+func (a *TextArea) event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:
 		if a.s.event(e) {

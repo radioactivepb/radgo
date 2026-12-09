@@ -77,3 +77,25 @@ func TestTextAreaEditMethods(t *testing.T) {
 		t.Errorf("SelectAll/Copy: %d-%d %q", s, e, a.Root().Clipboard())
 	}
 }
+
+func TestTextAreaOnSelect(t *testing.T) {
+	a := NewTextArea()
+	a.SetText("ab\ncd")
+	var got [][2]int
+	a.OnSelect = func(s, e int) { got = append(got, [2]int{s, e}) }
+	r, _ := newTestRoot(t, 300, 120, a)
+	a.Focus()
+	a.Select(1, 1)
+	press(r, window.KeyDown, 0)
+	press(r, window.KeyRight, window.ModShift)
+	typeText(r, "x")
+	want := [][2]int{{1, 1}, {4, 4}, {4, 5}, {5, 5}}
+	if len(got) != len(want) {
+		t.Fatalf("OnSelect calls %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("OnSelect calls %v, want %v", got, want)
+		}
+	}
+}

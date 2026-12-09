@@ -256,6 +256,9 @@ func (r *Reader) budget(ps *pass) (limit int64, ok bool) {
 
 // spend charges n decoded bytes to ps.
 func (r *Reader) spend(ps *pass, n int64) {
+	if n < 0 {
+		n = 0 // the total only grows: a negative charge would refund it
+	}
 	ps.used += n
 	if r.opt.MaxDecodeTotal < 0 {
 		return

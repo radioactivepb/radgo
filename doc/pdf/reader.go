@@ -804,7 +804,7 @@ func (r *Reader) reloadObjStream(snum uint32, os *objStream) error {
 // from was paid for.
 func (r *Reader) objStreamObject(snum uint32, os *objStream, i int) (Object, error) {
 	off := os.offs[i]
-	if off > os.size {
+	if off < 0 || off > os.size {
 		return nil, nil
 	}
 	if o, ok := os.parsed[off]; ok {
@@ -837,6 +837,9 @@ func (r *Reader) objStreamObject(snum uint32, os *objStream, i int) (Object, err
 		o = nil
 	}
 	n := l.offset() - off
+	if n < 0 {
+		n = 0 // a negative charge would refund MaxDecodeTotal
+	}
 	if spent {
 		os.spare += n
 	} else if r.opt.MaxDecodeTotal >= 0 {
@@ -878,8 +881,16 @@ func (r *Reader) loadObjStream(snum uint32, ps *pass) *objStream {
 		if a.kind != tInt || b.kind != tInt || a.i < 0 || b.i < 0 {
 			break
 		}
+		// An entry past the data gets an offset objStreamObject answers
+		// with null. Checked before adding: an offset near 2^63 wrapped
+		// first+b.i negative, and parsing the entry then charged a
+		// negative byte count to MaxDecodeTotal.
+		off := os.size + 1
+		if b.i <= os.size-first {
+			off = first + b.i
+		}
 		os.nums = append(os.nums, uint32(a.i))
-		os.offs = append(os.offs, first+b.i)
+		os.offs = append(os.offs, off)
 	}
 	return os
 }

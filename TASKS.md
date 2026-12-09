@@ -25,13 +25,14 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 |---|---|---|---|---|---|
 | B1 | Bug hunt: full `go test -race ./...`, `go vet`, fuzz smoke on both mains; file each failure as a B-task | both | in progress | QA | |
 | B2 | Windows `file://` URI leading-slash fix | radui | done: merged 87af446; not run on real Windows | senior, reviewer | |
-| B3 | PDF ActualText: RTL mark known bug (documented in pdfcanvas package doc, acf1887) | radui `fix/pdfcanvas-rtl-mark` | in progress | senior, after B2 | |
+| B3 | PDF right-to-left text extracts wrong (root cause: radlib doc/pdf gave each glyph one ToUnicode text doc-wide) | radlib `fix/pdf-per-use-glyph-text` (af07585) in review; then radui `fix/pdfcanvas-rtl-mark` bumps radlib | in progress | senior, reviewer | radlib merge |
 | B4 | DXF writer drops height-0 TEXT whose style has no fixed height (writer.go:119) | radlib `fix/dxf-zero-height-style` | open | senior | B2, B3 |
 | B5 | AppImage runtime checksum pin | radlib | done: already on main (44b0390, `AppImageOptions.RuntimeSHA256`); no build.go sets real hashes yet | junior | |
 | B6 | Security pass findings become fixes here | radlib | in progress | security auditor | |
 | B7 | Test gaps: list packages under 50% coverage (`go test -cover`), add table tests for the most-used ones first | both `test/coverage-*` | in progress | junior | |
 | B8 | Cross-platform test runs: `GOOS=darwin` and `windows` builds and vet; real-machine runs wait on Josh's Mac and a Windows box | both | in progress | QA | |
 | B9 | widget fileURLPath: `file:` URLs with no path return "" and the dropped text vanishes; return the URI as is, add test rows | radui `fix/fileurl-empty-path` | in progress | junior | |
+| B10 | doc/markdown TestPathological fails under -race only (timing) | radlib | open | QA to confirm | |
 
 ## Tier 1: familiarize
 | # | Task | State | Owner | Waits on |

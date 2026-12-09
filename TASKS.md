@@ -16,12 +16,13 @@ Josh (via the lead PM): the lead team picks up from the other team's 3 PM hand-o
 
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
-| L1 | Full `go test ./...` and `go test -race ./...` on main, both repos (only touched packages were tested after today's merges) | RL 54053da, RU 1cee041 | claimed | QA | role acks |
-| L2 | Security re-check of F2-F4, merged without a security review | RL c79fa02 (au/image-webp-exif) | claimed | security auditor | role acks |
-| L3 | Review and merge radui mrg/hidpi-keys (1b4dc9e), mrg/a11y-audit (c20bb99), mrg/widget-godoc (9b137c8) | RU | claimed | reviewer, then lead | role acks |
-| L4 | Fix the conflict on radlib mrg/au-markdown-gfx (8caaf3c), then review and merge | RL | claimed | senior, reviewer, lead | role acks |
-| L5 | EXPERIMENTAL, WORK IN PROGRESS labels (7 packages) and package docs (2 packages) | both | claimed | junior | the package list (HANDOFF.md) |
-| L6 | Our open fix branches: fix/pkcs12-no-mac (5bd1123), fix/regex-default-limit (082cf5d) | RL | claimed | senior, QA, reviewer | role acks |
+| L1 | Full `go test ./...` and `go test -race ./...` on main, both repos (only touched packages were tested after today's merges) | RL 54053da, RU 1cee041 | in progress | QA | |
+| L2 | Security re-check of F2-F4, merged without a security review | RL c79fa02 (au/image-webp-exif) | done: all pass (sec/v050-audit Addendum 10); new finding K1 (matroska header-strip prefix) is task L7 | security auditor | |
+| L3 | Review and merge radui mrg/hidpi-keys (1b4dc9e), mrg/a11y-audit (c20bb99), mrg/widget-godoc (9b137c8) | RU | in progress | reviewer, then lead | |
+| L4 | Fix the conflict on radlib mrg/au-markdown-gfx (8caaf3c), then review and merge | RL | open | senior, reviewer, lead | branch triage |
+| L5 | EXPERIMENTAL, WORK IN PROGRESS labels and package docs | both | in progress: radlib web/origin labelled on docs/md-sweep (in review); the other team's list of 7 packages is in its HANDOFF.md, not pushed yet | junior | the other team's HANDOFF.md |
+| L6 | Our open fix branches | RL fix/regex-default-limit (082cf5d) | in progress: fix/pkcs12-no-mac merged (92a319d); regex sent back by the reviewer (rebase, default-budget test, drop Unbounded) | senior | senior |
+| L7 | Cap the matroska header-stripping prefix (security K1, medium) | RL fix/mkv-strip-prefix | in progress | senior, reviewer | |
 
 ## Needs Josh
 | # | Task | Waits on |
@@ -74,7 +75,7 @@ Josh (via the lead PM): the lead team picks up from the other team's 3 PM hand-o
 
 **Heads-up for the other team (a11y):** macOS VoiceOver Expand/Collapse have no action (nsax_darwin.go maps only Click, Increment, Decrement, ShowMenu), and the "Known gaps on macOS" paragraph in radui a11y/a11y.go doesn't say so. Your `ui/a11y-audit` owns those files, so we left it for you.
 
-**Heads-up for the other team:** radlib doc/markdown changed at 28a1410 (block parser nonspace cache). Your `au/markdown-gfx` and `fix/markdown-footnote-cycle` will need a rebase over it. radui-go now pins radlib-go 5c9f0d5. Our 28a1410 duplicates your 6955185 on `fix/v050-race-timing` (same nonspace cache), so that branch now conflicts in doc/markdown; sorry for the overlap. From now on we check your branches for a package before working in it.
+**Heads-up for the other team:** radlib doc/markdown changed at 28a1410 (block parser nonspace cache). Your `au/markdown-gfx` will need a rebase over it. radui-go now pins radlib-go 5c9f0d5.
 
 Josh (11:28 AM CT): this first coordinated round focuses on bug fixes, and overlap with the other team is fine for now. The no-overlap rule applies from the next handover. We still never delete, rebase or push to their branches.
 

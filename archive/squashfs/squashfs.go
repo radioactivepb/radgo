@@ -110,7 +110,9 @@ func (d dirFS) Lstat(name string) (fs.FileInfo, error) {
 	return os.Lstat(path.Join(d.dir, name))
 }
 
-// WriteDir writes an image of the directory dir, symlinks included, to w.
+// WriteDir writes an image of the directory dir, symlinks included, to w,
+// as Write does. Symlinks inside dir are stored as links; dir itself may
+// be a symlink to a directory and is followed.
 func WriteDir(w io.WriteSeeker, dir string, opt *Options) error {
 	return Write(w, dirFS{os.DirFS(dir), dir}, opt)
 }
@@ -125,7 +127,14 @@ type writer struct {
 }
 
 // Write writes an image of fsys to w, starting at w's current offset (so
-// it can follow other data, as in an AppImage).
+// it can follow other data, as in an AppImage), and leaves w positioned
+// at the end of the image. The root "." must be a directory (a symlink
+// root is followed). Write returns an error, with the image incomplete,
+// for a name longer than 256 bytes, a symlink target longer than 4096
+// bytes, a file type other than directory, regular file or symlink, an
+// invalid Options value, or any error from fsys or w. Write does not
+// keep fsys or w after it returns; it is safe to call concurrently with
+// different writers.
 func Write(w io.WriteSeeker, fsys fs.FS, opt *Options) error {
 	o := Options{}
 	if opt != nil {

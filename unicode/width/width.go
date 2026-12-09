@@ -8,6 +8,42 @@
 // sequence takes 2 cells however many code points it has. Runes sums Rune
 // over a string, which is what wcswidth and line editors such as readline
 // and zsh count.
+//
+// Use it for monospaced cell grids: terminal emulators, TUIs, aligning
+// columns in command-line output, truncating a prompt to fit. Widths are in
+// terminal cells (columns), not pixels: for proportional fonts measure the
+// shaped glyphs instead (see [git.radon.win/radon/radlib-go/font/shape]).
+// To decide where a long line may wrap use
+// [git.radon.win/radon/radlib-go/unicode/linebreak]; to move a cursor by
+// whole characters use [git.radon.win/radon/radlib-go/unicode/segment].
+//
+// Which function to call depends on what the other side counts. Use
+// [String] when the terminal clusters graphemes (mode 2027) or when you
+// draw the cells yourself; use [Runes] when the text goes to a terminal or
+// line editor that adds up wcwidth per code point, so the cursor lands
+// where it expects.
+//
+// # Quick start
+//
+//	width.String("abc")      // 3
+//	width.String("日本")      // 4: wide characters take 2 cells
+//	width.String("e\u0301")  // 1: the combining accent takes none
+//	width.Rune('\t')         // 0: controls are not drawn
+//
+// # Units, input and concurrency
+//
+// Results are counts of terminal cells, never negative. Input is UTF-8 (a
+// string or []byte); invalid bytes are not an error and count 1 each, like
+// U+FFFD. All functions are pure and safe for concurrent use; nothing is
+// retained.
+//
+// # Conformance
+//
+// The tables are built from Unicode [UnicodeVersion] (gen.go). There is no
+// official width test file; the tests check [Rune] against every code point
+// of that version's EastAsianWidth.txt (Wide and Fullwidth are 2 except
+// seven nonspacing marks, the rest at most 1). Grapheme clusters come from
+// unicode/segment at the same version.
 package width
 
 import (
@@ -15,7 +51,9 @@ import (
 	"git.radon.win/radon/radlib-go/unicode/segment"
 )
 
-// Text is a string or byte slice.
+// Text is the input type of [Cluster], [String] and [Runes]: a string or
+// a byte slice holding UTF-8 text (any type whose underlying type is
+// string or []byte).
 type Text = utf8g.Text
 
 const (
@@ -24,10 +62,11 @@ const (
 	propVar   = 1 << 3
 )
 
-// The variation selectors that choose between text and emoji presentation.
+// The variation selectors that choose between text and emoji presentation
+// (untyped rune constants). See [Cluster] and [EmojiVariation].
 const (
-	TextSelector  = 0xFE0E // VS15
-	EmojiSelector = 0xFE0F // VS16
+	TextSelector  = 0xFE0E // VS15: text (monochrome, usually 1 cell) form
+	EmojiSelector = 0xFE0F // VS16: emoji (colour, 2 cells) form
 )
 
 // Rune returns the number of terminal cells r takes: 0, 1 or 2.
@@ -101,7 +140,8 @@ func EmojiPresentation(r rune) bool { return propTable.Lookup(r)&propPres != 0 }
 // character the two selectors mean nothing.
 func EmojiVariation(r rune) bool { return propTable.Lookup(r)&propVar != 0 }
 
-// EmojiModifier reports whether r is one of the five skin tone modifiers.
+// EmojiModifier reports whether r is one of the five skin tone modifiers
+// (U+1F3FB to U+1F3FF).
 func EmojiModifier(r rune) bool { return r >= 0x1F3FB && r <= 0x1F3FF }
 
 func regionalIndicator(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
@@ -112,7 +152,8 @@ func regionalIndicator(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
 // skin tone, a zero width joiner sequence, or a character with an emoji
 // form followed by VS16, keycaps included) and 1 when VS15 follows a
 // character with a text form. c should be a single cluster; Cluster does
-// not split it.
+// not split it, so passing longer text gives a meaningless result (use
+// [String]). Empty c is 0. The result is 0, 1 or 2 cells.
 func Cluster[T Text](c T) int {
 	first, n := utf8g.DecodeRune(c)
 	if n == 0 {
@@ -135,8 +176,10 @@ func Cluster[T Text](c T) int {
 	return w
 }
 
-// String returns the width of s measured in grapheme clusters: the sum of
-// Cluster over segment.Graphemes(s).
+// String returns the width of s in terminal cells measured in grapheme
+// clusters: the sum of [Cluster] over the clusters of s as
+// [git.radon.win/radon/radlib-go/unicode/segment.Graphemes] splits them. It
+// does not interpret controls: a tab or newline counts 0, not a move.
 func String[T Text](s T) int {
 	w := 0
 	for c := range segment.Graphemes(s) {
@@ -145,8 +188,9 @@ func String[T Text](s T) int {
 	return w
 }
 
-// Runes returns the width of s measured one code point at a time: the sum
-// of Rune over its runes, as wcswidth counts. Invalid UTF-8 bytes count 1
+// Runes returns the width of s in terminal cells measured one code point at
+// a time: the sum of [Rune] over its runes, as wcswidth counts (but
+// controls count 0, where wcswidth returns -1 for the whole string). Invalid UTF-8 bytes count 1
 // each, like U+FFFD.
 func Runes[T Text](s T) int {
 	w := 0

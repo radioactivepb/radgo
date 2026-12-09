@@ -92,10 +92,11 @@ type Options struct {
 	// instance and read what later launches send it, so a directory you
 	// set here must be private to the user (dirs.EnsurePrivate checks).
 	//
-	// On Windows, where Lock is not supported yet, the fallback moved on
-	// 2026-12-08 from \tmp\runtime-<uid> to the user's %TMP%; builds
-	// from before and after that date use different directories, so
-	// they would not find each other's instance.
+	// On Windows, where Lock is not supported yet, the fallback is the
+	// user's %TMP%; in releases before this change (v0.4.0 and earlier)
+	// it was \tmp\runtime-<uid>. Builds from before and after the
+	// change use different directories, so they would not find each
+	// other's instance.
 	Dir string
 }
 

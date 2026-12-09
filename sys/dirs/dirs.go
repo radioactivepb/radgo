@@ -261,8 +261,8 @@ func (d *Dirs) list(env string, def ...string) []string {
 // caller must create it with mode 0700 and check that it is owned by the
 // user: EnsurePrivate does both. On Windows it is in the user's own
 // temporary directory (%TMP%, %TEMP%, or AppData\Local\Temp), or "" if
-// that is unknown. Versions of this package before 2026-12-08 used
-// \tmp\runtime-<uid> there, so a program built with an older version
+// that is unknown. Releases before this change (v0.4.0 and earlier)
+// used \tmp\runtime-<uid> there, so a program built with an older version
 // and one built with a newer one use different directories: during an
 // upgrade the two don't see each other's sockets or locks (app/instance
 // would not find a running instance of the other version, once it

@@ -1,9 +1,11 @@
 package dbus
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -348,5 +350,36 @@ func TestQueueBounded(t *testing.T) {
 	})
 	if ok == 0 || ok > 5 {
 		t.Fatalf("%d calls served, %d refused", ok, limited)
+	}
+}
+
+// pipeClient returns a Client over an in-memory pipe, and the peer's
+// end as a Conn that nothing reads unless the test does.
+func pipeClient(t *testing.T) (*Client, *Conn) {
+	t.Helper()
+	a, b := net.Pipe()
+	cli := NewClient(&Conn{conn: a, r: bufio.NewReader(a), fds: &fdQueue{}, Name: ":1.1"})
+	peer := &Conn{conn: b, r: bufio.NewReader(b), fds: &fdQueue{}, Name: ":1.2"}
+	t.Cleanup(func() { b.Close(); cli.Close() })
+	return cli, peer
+}
+
+// TestCallWriteDoesNotStallReader checks that a call whose write blocks
+// (the bus has stopped reading) does not keep the reader from delivering
+// signals: Call used to hold the lock the reader needs across the write.
+func TestCallWriteDoesNotStallReader(t *testing.T) {
+	cli, peer := pipeClient(t)
+	got := make(chan bool, 1)
+	cli.mu.Lock()
+	cli.subs[cli.nextSub] = &subscription{m: Match{Member: "Tick"}, f: func(*Message) { got <- true }}
+	cli.nextSub++
+	cli.mu.Unlock()
+	go cli.Call(context.Background(), ":1.2", "/", "test.Iface", "Blocked", "")
+	time.Sleep(50 * time.Millisecond) // let the call block in its write
+	go peer.Emit("/", "test.Iface", "Tick", "", nil)
+	select {
+	case <-got:
+	case <-time.After(3 * time.Second):
+		t.Fatal("a blocked write kept the reader from delivering a signal")
 	}
 }

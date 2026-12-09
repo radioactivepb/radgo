@@ -490,11 +490,15 @@ func (c *Client) Subscribe(ctx context.Context, m Match, f func(*Message)) (canc
 
 func (c *Client) unfollow(name string) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.follow[name]--
-	if c.follow[name] <= 0 {
+	last := c.follow[name] <= 0
+	if last {
 		delete(c.follow, name)
 		delete(c.owners, name)
+	}
+	// Sent without c.mu: Call takes c.mu while it holds the write lock.
+	c.mu.Unlock()
+	if last {
 		c.conn.CallValues("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RemoveMatch", "s", true,
 			Match{Sender: "org.freedesktop.DBus", Iface: "org.freedesktop.DBus", Member: "NameOwnerChanged", Arg0: name}.rule())
 	}
@@ -519,20 +523,27 @@ func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string
 		return nil, err
 	}
 	ch := make(chan *Message, 1)
-	c.mu.Lock()
-	if c.err != nil {
-		c.mu.Unlock()
-		return nil, c.err
-	}
-	// Register under the lock across the send, so the reply can't
-	// arrive before its channel exists.
-	serial, err := c.conn.Call(dest, path, iface, member, sig, body, false)
+	// Register once the serial is known and before the message is
+	// written, so the reply can't arrive before its channel exists. c.mu
+	// is not held across the write: a bus that stops reading would stall
+	// the reader, which takes it for every reply and signal.
+	serial, err := c.conn.call(dest, path, iface, member, sig, body, false, func(serial uint32) error {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.err != nil {
+			return c.err
+		}
+		c.replies[serial] = &pending{ch: ch, dest: dest}
+		return nil
+	})
 	if err != nil {
-		c.mu.Unlock()
+		if serial != 0 {
+			c.mu.Lock()
+			delete(c.replies, serial)
+			c.mu.Unlock()
+		}
 		return nil, err
 	}
-	c.replies[serial] = &pending{ch: ch, dest: dest}
-	c.mu.Unlock()
 	select {
 	case m, ok := <-ch:
 		if !ok {

@@ -65,30 +65,6 @@ Your work is done when all of these are true:
 - **Batch docs changes.** Docs edits in one sitting go on one docs branch and are merged once, not in several rounds.
 - **Model you run on.** engineer-lead picks the model for each role and task (see engineer-lead's model roster). Say which model you ran on in your handoff. If the task is clearly beyond your model, hand it back as Blocked and say which model it needs instead of guessing.
 
-## Shorthand for team communication (shared by every engineer- role)
-
-### Scope
-- **Shorthand:** all Claude-to-Claude messages, the reasoning of every session (leads, workers, subagents), briefs to roles and workers, and status reports.
-- **Plain English:**
-  - anything addressed to Josh (the PM always writes to Josh in plain English);
-  - commit messages, code comments, docs, README, release notes, DECISIONS.md and TEAM.md prose, and PR descriptions.
-
-### Style
-- Terse. No preamble, no recaps, no restating instructions, and no acknowledgements unless asked.
-- One line per item, in the form `item: state (sha)`.
-- Briefs use bullets only, with only the facts the recipient needs.
-- End-of-turn text in any session Josh may read is a summary of at most 3 lines. Josh asks for detail when he wants it.
-
-### Codes
-Shorthand codes are kept in the project or repository at SHORTHAND.md
-
-SHAs are 7 characters. Teams may coin new codes; a lead adds each one to the project's SHORTHAND.md before using it.
-
-### Enforcement
-- Leads put this rule and the code list in TEAM.md and in every role brief.
-- A report written in prose goes back to its sender with the note "shorthand".
-- Leads spot-check their workers' messages. The PM spot-checks the leads.
-
 ## Handoff format (shared by every engineer- role)
 Every handoff, report or status update uses this exact shape, so the next role can pick it up without asking questions:
 

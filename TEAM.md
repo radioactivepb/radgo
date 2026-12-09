@@ -5,14 +5,16 @@ The team that builds radlib-go and radui-go. It runs on the Rad Engineering Team
 ## Above the team
 
 - **Josh**: owner. Approves every tag, in the lead's session.
-- **Lead PM** (session_0128EypZHUZTuPDtxcuxbtZt): coordinates the three teams (Rad Libraries, RadTrace, MentorSoft). Its confirmations count as Josh's yes. Only the lead contacts it, and only for tags, blockers or things that need Josh.
+- **Lead PM** (session_0128EypYhQhMebtVi2q5Zima, since 4:15 PM CT 2026-12-09; was session_0128EypZHUZTuPDtxcuxbtZt). From the 4:20 PM handoff the other team runs with a single RadLib/RadUI project lead that reports to Josh directly. The PM coordinates the three teams (Rad Libraries, RadTrace, MentorSoft). Its confirmations count as Josh's yes. Only the lead contacts it, and only for tags, blockers or things that need Josh.
 - **App teams**: RadTrace PM (session_0128Eypc6aoWcfnc9pxh8wSa) and MentorSoft PM (session_0128EypbEospCgxrnfd4V47g, paused). They report library bugs to the lead; the library team fixes them. The library team does not plan or ship app releases.
 
 ## Roster
 
+This is the halted team's roster (3:45 PM CT). Those sessions are idle; don't wake them (HANDOFF.md). An incoming lead builds its own roster from the skills; HANDOFF.md "Start here" has a suggested one.
+
 | Role | Who | Session | Model | Reports to | Hands off to | Status (2026-12-09 3:45 PM CT) |
 |---|---|---|---|---|---|---|
-| lead | Library Manager | session_0128EypZtoaAzXnzsSL2NX6U | Opus | lead PM, Josh | release (merged work), reviewer (briefs) | active: branch sweep to main-only, Josh's first steps |
+| lead | Library Manager | session_0128EypZXGX76s7xYQbtmkmz | Opus | lead PM, Josh | release (merged work), reviewer (briefs) | active: branch sweep to main-only, Josh's first steps |
 | senior, radlib | Toolkit worker | session_0128EypahN2CMmLG41tETSrW | Opus | lead | reviewer | active: fix/regex-default-limit, fix/mkv-strip-prefix |
 | senior, radui | UI/GPU worker | session_0128EypZjh9CBmyAh3n1Nm6Q | Opus | lead | reviewer | idle until the branch triage assigns radui work |
 | senior, clean-room DWG | DWG clean-room | session_0128EypbJT9kjh9QQMQib9oQ | Opus | lead | reviewer (one that has never seen LibreDWG) | idle (feat/dwg waits for its own review) |
@@ -43,21 +45,11 @@ Bugs found anywhere (QA, reviewer, security-auditor, app teams) come to the lead
 
 Roles message each other with the claude-code-remote `send_message` tool, by session id. Only handoffs and blockers: no progress chatter (Josh asked to save tokens). Only the lead contacts the lead PM, the app PMs or Josh.
 
-## Chat shorthand (Josh, 2026-12-09; required)
-
-**Rule (Josh, 2026-12-09, enforced):** all session output is shorthand: thinking, messages, briefs, handoffs and end-of-turn text, for leads, workers and subagents alike. English only in commits, code comments, docs and .md prose, release notes and PR text. Only the lead PM writes to Josh in plain English; where a role skill says to report to the owner in plain English, for these teams that is the lead PM's job. Every brief starts with: "Read SHORTHAND.md. All output shorthand. Prose = bounced." A prose report is bounced with "shorthand" and its sender re-briefed.
-
-All chat between sessions and in reasoning uses shorthand. Commit messages, docs and release notes stay in plain English. A prose report is sent back with "shorthand".
-
-- End-of-turn text (every session, lead included): at most 3 lines of summary, no detail. Josh asks if he wants more (PM, 2026-12-09).
-- Format: `item: state (sha7)`, one line per item, no preamble or recap. Briefs are bullets with only the needed facts.
-- All shorthand codes are in [SHORTHAND.md](SHORTHAND.md). It is the only reference; don't use a code that isn't in it. New codes go there first.
-
 ## Halt and prepare for handoff (Josh, standing rule)
 
 "if I say to halt and prepare for handoff, that will always mean to stop ASAP when a stopping point can be reached, and write to all the .md files necessary to brief the other team. You will also use this time to clean up stale .md files. Make sure this is known by the other team as well." Every role stops at the nearest clean point and pushes its work in progress; the lead updates HANDOFF.md ("Start here"), TASKS.md, DECISIONS.md and TEAM.md, sweeps stale .md files, runs `git push` and checks each file is on origin/main, and reports to the lead PM. See [HANDOFF.md](HANDOFF.md).
 
-**Coordination files stay in the repo (Josh, standing rule):** "Make sure it is known that all md files like tasks handoff morning shorthand etc will stay in the repo!" HANDOFF.md, TASKS.md (with Josh's list under "Needs Josh"), SHORTHAND.md, TEAM.md, DECISIONS.md and PLAN.md are committed and pushed to main, never kept only in a workspace.
+**Coordination files stay in the repo (Josh, standing rule):** HANDOFF.md, TASKS.md (with Josh's list under "Needs Josh"), TEAM.md, DECISIONS.md and PLAN.md are committed and pushed to main, never kept only in a workspace.
 
 ## What goes where (lead PM, 2026-12-09)
 
@@ -68,5 +60,12 @@ Every coordination file lives in the repo, committed and pushed to main; nothing
 - **DECISIONS.md**: settled decisions and Josh's standing rules, dated, quoted verbatim where Josh said them.
 - **PLAN.md**: goals, tier order and roadmap.
 - **TEAM.md**: roster, flow and this file map.
-- **SHORTHAND.md**: the shorthand codes; the only reference.
 - **release/**: release notes, checklists, test plans, security and audit reports, branch inventories.
+
+## Token rules (Josh, 2026-12-09; every team and project)
+
+1. Fresh context: no session runs past about 150K tokens of context. At a clean point, update HANDOFF.md and TASKS.md, push, end the session, and start a fresh one from HANDOFF.md. Leads too.
+2. Short-lived workers: one worker per batch or task. End it when done; don't keep idle workers.
+3. Model fit: Sonnet or Haiku for docs, stale branches and mechanical work. Opus or Fable only for conflicts, review and security.
+4. Small output: tests show failures only (`-run`, `| tail`, filtered `-json`). Don't dump full logs or diffs into context; read only the hunks you need.
+5. No polling or sleep loops; wait for notifications.

@@ -2,30 +2,31 @@
 
 The running task list for both libraries, kept by the library lead. Josh's main chat and the library project both read it to know where to pick up. The repos' PLAN.md files ("Team and order of work") hold the detail; this file holds the state.
 
-Last updated: Wednesday 2026-12-09, 2:42 PM CT (lead). Josh (2:41 PM CT): no release work for now; keep working and keep TASKS, DECISIONS and PLAN current; finished and stale tasks are removed as they merge (history is in DECISIONS.md and git log).
+Last updated: Wednesday 2026-12-09, 4:20 PM CT (lead, handoff to the other team's single project lead; see HANDOFF.md "Start here"). Rows L1-L23 match the branch state at that handoff.
 
 **Overall state:** WORKING on bug fixes and testing. 16 bug-round items are done or closed (B1-B16); test coverage (B7) is the one still running. Security pass done: F1 fixed on main; F2-F4 wait on the other team's branches; F5 handed to them. Target: radlib-go and radui-go version matched at v0.5.0. Josh: do NOT release 0.5 yet; no tag, release build or publish.
 Code mains as of this update: radlib-go 92e8527, radui-go c341ee7 or later. Last tags: radlib-go v0.4.0, radui-go v0.3.0.
+
+**HALTED (Josh, about 3:55 PM CT, 2026-12-09):** "let's stop", then "get ready for handoff". Every role stopped at a clean point and went idle. Branch state at the halt is the table in HANDOFF.md "Start here"; the tasks below are as the sweep left them. Resume only when Josh or the lead PM says so.
 
 Work order: tier 1 familiarize, tier 2 bugs, tier 3 minor, tier 4 major and releases, tier 5 features. A later tier doesn't start while an earlier one has workable items.
 
 Columns: state (open, in progress, blocked, done), owner role, repo and branch, and what it waits on.
 
 ## Lead team pickup (Library Manager, Wed 2026-12-09 3:21 PM CT)
-Josh (via the lead PM): the lead team picks up from the other team's 3 PM hand-off; the two teams now hand off to each other. HANDOFF.md, named in that hand-off, is not on main in either repo (RL 54053da, RU 1cee041); the lead has asked for it.
+Josh (via the lead PM): the lead team picks up from the other team's 3 PM hand-off; the two teams now hand off to each other.
 
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
-| L1 | Full `go test ./...` and `go test -race ./...` on main, both repos (only touched packages were tested after today's merges) | RL 54053da, RU 1cee041 | in progress | QA | |
+| L1 | Full `go test ./...` and `go test -race ./...` on main, both repos (only touched packages were tested after today's merges) | RL, RU main | open: QA's run stalled on a permission prompt at the halt; no results | QA | |
 | L2 | Security re-check of F2-F4, merged without a security review | RL c79fa02 (au/image-webp-exif) | done: all pass (sec/v050-audit Addendum 10); new finding K1 (matroska header-strip prefix) is task L7 | security auditor | |
-| L3 | Review and merge radui mrg/hidpi-keys (1b4dc9e), mrg/a11y-audit (c20bb99), mrg/widget-godoc (9b137c8) | RU | in progress | reviewer, then lead | |
-| L4 | Fix the conflict on radlib mrg/au-markdown-gfx (8caaf3c), then review and merge | RL | open | senior, reviewer, lead | branch triage |
+| L3 | Review and merge radui mrg/hidpi-keys and mrg/a11y-audit (mrg/widget-godoc merged as 1d6e275) | RU | in progress: mrg/a11y-audit (5cdbdaf) reviewer lgtm, QA verdict pending; mrg/hidpi-keys (b5aeb85) senior WIP (PLAN note, known-issue line, rebase after a11y-audit, `-race`, 386) | QA, senior (radui), reviewer, then lead | |
+| L4 | Merge the radlib markdown-gfx work | RL fix/au-markdown-gfx-rb (8e57086) | open: rebased, merges cleanly, gates pass; not reviewed. After merge delete au/markdown-gfx, mrg/au-markdown-gfx | reviewer, then lead | |
 | L5 | EXPERIMENTAL, WORK IN PROGRESS labels and package docs | both | in progress: radlib web/origin labelled on docs/md-sweep (in review); the other team's list of 7 packages is in its HANDOFF.md, not pushed yet | junior | the other team's HANDOFF.md |
-| L6 | Our open fix branches | RL fix/regex-default-limit (082cf5d) | in progress: fix/pkcs12-no-mac merged (92a319d); regex sent back by the reviewer (rebase, default-budget test, drop Unbounded) | senior | senior |
-| L7 | Cap the matroska header-stripping prefix (security K1, medium) | RL fix/mkv-strip-prefix | in progress | senior, reviewer | |
+| L6 | Our open fix branches | RL fix/regex-default-limit (cc2118b) | in progress: reviewer lgtm with nits; QA verdict pending. PLAN note and DECISIONS line to paste are in release/handoff/2026-12-09-lm-merge-notes.md | QA, then lead | |
 | L8 | radui smooth scroll never ends: a gap under 2 px rounds back and Deadline() stays 0 (widget/scroll.go:118, on main); likely the TestDamageRepaint flake | RU | open | senior (radui) | the hidpi-keys merge |
 | L9 | radui partial repaint differs from full at 1.25/1.5/1.75 scale (hidden by a Focus() step in damage_test.go:122; main fails at 1.5) | RU | open | senior (radui) | the hidpi-keys merge |
-| L10 | feat/dwg: merge labelled EXPERIMENTAL after a clean-room review | RL feat/dwg | in progress | DWG clean-room senior, then a fresh clean-room reviewer | |
+| L10 | feat/dwg: merge labelled EXPERIMENTAL after a clean-room review | RL feat/dwg (615dd33) | open: rebased on main, labelled, checks pass; needs a fresh clean-room reviewer | clean-room reviewer, then lead | |
 | L11 | Security F4a (low): web/html MaxDepth package doc should say that raising it makes selectors like div:has(div div) costly (58 s on 1 MB at 100000) | RL | open | junior | |
 | L12 | Security F2/F5: webp, apng and gifanim accept 2^28 pixels by default (16 frames, 780 B → 1 GiB live, 5 s); decide lower defaults (was B14) | RL | open | lead decision, then senior | |
 | L13 | radui macOS: two Adapters in one process share the global accessibilityFocusedUIElement stub reply (nsax_darwin.go:251), so the last poll wins; class_darwin.go:52 leaks the class pair if addMethods fails. fix/a11y-darwin-class (66a8c54) was dropped: its fix changed nothing (DefineClass already returns the existing class) | RU | open | senior (radui) | |
@@ -33,9 +34,15 @@ Josh (via the lead PM): the lead team picks up from the other team's 3 PM hand-o
 | L15 | radui apps/notes/brand is exported now (was internal); run the documentation gate on it | RU | open | junior | |
 | L16 | At release time: radui go.mod pins a radlib pseudo-version (dc7a46c); pin the radlib v0.5.0 tag before tagging radui | RU | waits | release | release |
 | L17 | radui fix list in PLAN.md (a11y crash guards and others), planned by the other team, not built (release/handoff-2026-12-09.md section 6) | RU | open | senior (radui) | the branch sweep |
+| L18 | sys/serial (Linux): Drain returns EINTR when a concurrent Write runs (termios_linux.go:55 ioctl TCSBRK has no EINTR retry; SIGURG triggers it; 10 of 10 runs in 2 s). Fix: retry on EINTR; rename ioctlSBRKP (it is TCSBRK). Also document the Linux Write/Drain error on hang-up | RL | open (medium) | senior | |
+| L19 | sys/serial real Windows and Mac checks: add items 11-15 to PLAN's serial checklist (concurrent Write+Drain 5 min; 300 baud Drain; ResetOutputBuffer during a long Write; Close while Drain is stalled; Mac pty) and confirm the drain-stall false positive (queue cycling 4096 to 3796 reports "drain stalled" at 1.015 s) | RL | open | Josh (with QA's list) | Windows and Mac machines |
+| L20 | Finish the exp stubs that silently return input unchanged (11 packages fixed with tests) | RL fix/exp-stubs (8e2c415) | in progress: cross-platform vet, `-race`, 386 and apicompat not run; diff.ErrUnsupported wraps errors.ErrUnsupported (decided) | senior, reviewer | |
+| L21 | exp/scan (feat/scan as EXPERIMENTAL) fix round 2 of 2: Gray SubImage stride/origin panics (docscan/page.go:30, gray.go:71), int64 pixel-count overflow (docscan.go:113, vectorize.go:112, ocr builtin.go:96, windows.go:239), MaxPixels cap on output, Process(nil)/Trace(nil), docs vs code | RL exp/scan (789069a) | open | senior, reviewer (Fable) | |
+| L22 | Rebuild lm/merge-batch-3 on main (exp/sketches-2, docs/p2c, docs/api-review; api-review line 226 should cite e328c6d), merge, delete the batch and its sources | RL lm/merge-batch-3 (8f26b52) | open | senior, reviewer, lead | |
+| L23 | Review and merge fix/sys-desktop-rb, then delete au/sys-desktop | RL fix/sys-desktop-rb (dd00738) | open: complete, gates pass, not reviewed | reviewer, QA, lead | |
 
 ## Needs Josh
-Plain English; the lead PM relays these to Josh. (This replaces MORNING.md, Josh's list.)
+Plain English; the PM or the project lead relays these to Josh. (This replaces MORNING.md, Josh's list.)
 
 Open decisions, whenever it suits:
 | # | Decision | Notes |
@@ -85,7 +92,7 @@ Optional: the app/update Windows test, the Defender submission, code signing, a 
 | 21 | API sketch: `a11y.Open(*Options)`, `widget.Run` options, `Root.Step(ev)` (design doc only, no code) | radui `sketch/a11y-run-options` | Paused for branch consolidation (Josh 2:45 PM) | senior, reviewer | no senior tier 3 work left |
 | 22 | `Primary+` shortcut token in window (sketch first) | radui | Paused for branch consolidation (Josh 2:45 PM) | senior | |
 | 23 | `*gfx.Surface` image cache redesign (sketch first) | radui | Paused for branch consolidation (Josh 2:45 PM) | senior | |
-| 24 | v0.5.0 release prep | both | on hold (Josh 2:41 PM CT: no release work for now). Drafts kept: release/v0.5.0-test-plan.md, release/v0.5.0-notes-draft-lead-team.md | QA, release | Josh |
+| 24 | v0.5.0 release prep | both | on hold (Josh 2:41 PM CT: no release work for now). Drafts kept: release/v0.5.0-test-plan.md; notes are release/v0.5.0-notes.md and the checklist release/v0.5.0-checklist.md (docs/rel-records, merged in both repos). release/v0.5.0-notes-draft-lead-team.md was never pushed and is lost; fold anything still needed into v0.5.0-notes.md. Deferred reviewer nits for a later docs branch: the checklist's apicompat sha should be 1f844ac; the PLAN.md:154 pointer is obsolete; checklist step 1 should record the reviewer's approval of dc7a46c and the three radui merges | QA, release | Josh |
 
 ## Tier 5: features
 | # | Task | Repo / branch | State | Owner | Waits on |
@@ -100,7 +107,7 @@ Optional: the app/update Windows test, the Defender submission, code signing, a 
 3. J4: repo-survey fold-ins from Josh's other repos. Candidates: RadTerm `vt` terminal core plus Unicode tables and pty/terminfo (radlib `term/vt`), gurl SOCKS/netrc/glob then FTP/LDAP/SMTP/IMAP clients (radlib `net/`), radlux calc and fuzzy matching, radlink vCard. Fuzzy and glob overlap existing sketches. Details in release/handoff-2026-12-09.md.
 4. B14 (security F5, Low): image/webp, image/apng and gifanim default to 2^28 pixels; consider lower defaults. See release/sec-pre-v040-pass.md.
 
-**Heads-up for the other team (release notes):** our v0.5.0 notes draft is release/v0.5.0-notes-draft-lead-team.md. Your rel/v050 Known Issues line on Hebrew/Arabic marks looks fixed by our radlib 5c9f0d5 + radui 99c7817; please confirm. archive/sevenzip `DefaultMaxFiles` dropped 1,048,576 → 262,144 (behaviour change, override with `ReaderOptions.MaxFiles`), not an API break.
+**Heads-up for the other team (release notes):** our v0.5.0 notes are release/v0.5.0-notes.md (the separate lead-team draft was never pushed). Your rel/v050 Known Issues line on Hebrew/Arabic marks looks fixed by our radlib 5c9f0d5 + radui 99c7817; please confirm. archive/sevenzip `DefaultMaxFiles` dropped 1,048,576 → 262,144 (behaviour change, override with `ReaderOptions.MaxFiles`), not an API break.
 
 **Heads-up for the other team (a11y):** macOS VoiceOver Expand/Collapse have no action (nsax_darwin.go maps only Click, Increment, Decrement, ShowMenu), and the "Known gaps on macOS" paragraph in radui a11y/a11y.go doesn't say so. Your `ui/a11y-audit` owns those files, so we left it for you.
 

@@ -19,6 +19,14 @@
 > - The doc audit goes: packages the apps use, then browser packages, then the rest. It checks that docs are accurate (match behaviour, units, errors), not only present.
 > - Each library has a top-level guide (README or doc.go) with a map of the areas and where to start.
 
+## Documentation gate: au/encoding-app (2026-12-08 11:05 PM CST)
+
+Done on the branch (review of 59182cb): plist.Marshal documents the cycle
+error, the 512 nesting cap, the MarshalPlist nesting error and the XML year
+range 0000-9999; the plist package doc states the XML integer syntax;
+Instance.Close documents that it interrupts connections waiting to read and
+that a peer's message cut off by Close is dropped.
+
 General-purpose libraries, including every reusable piece of the niton
 browser engine: HTML, DOM, CSS, layout, fetch, the JS engine, the event
 loop and bindings live here; radui-go has the GPU renderer and the widgets.
@@ -2098,6 +2106,13 @@ offset table, trailer, cycle and refcount-expansion limits; two instances
 starting at once (30 rounds of 8 under -race: exactly one wins, the rest
 reach it); stale sockets and lock files; app/pack path handling (App.ID
 checked, Resources keys local, nothing shelled out, modes fixed).
+
+Review round (same branch): plist XML integers now accept white space
+after the sign and +18446744073709551615 (CFPropertyList); a MarshalPlist
+that returns a fresh pointer each call is stopped by a Marshaler depth
+count (it overflowed the stack past the cycle check); the Entry.File tests
+compare n and 4n timings (best of two) instead of a fixed bound, and fail
+on the old code (ratios 18 and 36 against about 4).
 
 Open:
 - plist: binary null (0x00), fill, URL, UUID and set (0xC0) markers are

@@ -123,8 +123,24 @@ type Options struct {
 	// than 8,192 edges, or whose edges retrace into more than 64 loops,
 	// keeps the plain ring count.
 	NoHoleMatch bool
-	// Debug, if not nil, receives a line per character cluster tried.
+	// Debug, if not nil, receives a line per character cluster tried,
+	// each written whole in one Write call. Writes are serialized per
+	// Recognizer; a writer shared by several Recognizers must itself be
+	// safe for concurrent use. Write errors are ignored.
 	Debug io.Writer
+}
+
+// lockedWriter serializes writes to w, so concurrent debug lines
+// (each one Write) never interleave or race.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // Recognizer reads text drawn as filled outlines. Use [New]; it is safe
@@ -159,6 +175,10 @@ func New(opt *Options) (*Recognizer, error) {
 	}
 	if o.MaxPolys <= 0 {
 		o.MaxPolys = DefaultMaxPolys
+	}
+	if o.Debug != nil {
+		// Recognize writes debug lines from several goroutines.
+		o.Debug = &lockedWriter{w: o.Debug}
 	}
 	reg, bld := o.Regular, o.Bold
 	if reg == nil && !o.NoSystemFonts {

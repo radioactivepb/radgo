@@ -64,6 +64,11 @@ func writeXML(b *bytes.Buffer, v any, depth int) error {
 			fmt.Fprintf(b, "%s<false/>\n", indent)
 		}
 	case time.Time:
+		// ISO 8601 as the format writes it has four year digits; the
+		// binary format holds dates far outside that.
+		if y := x.UTC().Year(); y < 0 || y > 9999 {
+			return fmt.Errorf("plist: date %v is outside the years 0000 to 9999 an XML property list can hold", x)
+		}
 		fmt.Fprintf(b, "%s<date>%s</date>\n", indent, x.UTC().Format("2006-01-02T15:04:05Z"))
 	case []byte:
 		fmt.Fprintf(b, "%s<data>%s</data>\n", indent, base64.StdEncoding.EncodeToString(x))

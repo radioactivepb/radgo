@@ -135,3 +135,34 @@ func TestXMLIntegerSyntax(t *testing.T) {
 		}
 	}
 }
+
+// Binary dates go far beyond four-digit years; the XML writer used to
+// write "15169-04-12T19:02:24Z", which its own reader rejects.
+func TestXMLDateOutOfRange(t *testing.T) {
+	for _, d := range []time.Time{
+		time.Date(15169, 4, 12, 19, 2, 24, 0, time.UTC),
+		time.Date(-5, 1, 1, 0, 0, 0, 0, time.UTC),
+	} {
+		if b, err := Marshal(d, XML); err == nil {
+			var back time.Time
+			if _, err := Unmarshal(b, &back); err != nil {
+				t.Errorf("%v written as %s, which does not read back: %v", d, b, err)
+			}
+		}
+	}
+	for _, d := range []time.Time{
+		time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC),
+		time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
+	} {
+		b, err := Marshal(d, XML)
+		if err != nil {
+			t.Errorf("%v: %v", d, err)
+			continue
+		}
+		var back time.Time
+		if _, err := Unmarshal(b, &back); err != nil || !back.Equal(d) {
+			t.Errorf("%v came back as %v, %v", d, back, err)
+		}
+	}
+}

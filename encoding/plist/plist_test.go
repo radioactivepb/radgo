@@ -184,6 +184,9 @@ func FuzzUnmarshal(f *testing.F) {
 		for _, fm := range []Format{XML, Binary} {
 			out, err := Marshal(v, fm)
 			if err != nil {
+				if fm == XML && strings.Contains(err.Error(), "outside the years") {
+					continue // binary dates reach year 31,000,000
+				}
 				t.Fatalf("decoded value doesn't encode: %v", err)
 			}
 			var back any

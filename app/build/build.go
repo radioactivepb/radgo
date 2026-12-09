@@ -409,7 +409,7 @@ Flags:
   -j N          run at most N steps at once
   -n            dry run: print what would run
   -f            ignore the cache
-  -v            print each command
+  -v            stream every step's output, print each command
   -l            list steps and options
 `)
 	b.printf(b.stdout, "%s", sb.String())

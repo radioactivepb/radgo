@@ -465,3 +465,10 @@ Verification items: none outstanding for wptrunner semantics; the
 fuzzy key shape, `check_pass`, the reftest graph and DFS, item types
 and statuses were checked at 864e30c49c13. Re-check when the pin moves
 far.
+
+## Pick-up notes (work paused by Josh, 2026-12-09 5:45 AM CST)
+
+- **Done:** API sketch (this file, stubs, package docs, Examples), fuzzy table tests; independent review (approve with changes), all 20 findings handled; wptrunner semantics checked against WPT master 864e30c49c13. Sent to the Library Manager for approval 2026-12-09 5:35 AM CST; no answer yet.
+- **Review status:** sketch reviewed once; Library Manager review pending.
+- **Next:** on approval, implement on be/wpt in milestone order: manifest reader and pin, expectation file, Fuzzy/Compare and the reftest runner over a test Renderer, wptimport, then server (Target, Connect) and the Engine hook.
+- **Open questions:** listed in "Open questions" above and in the approval request (vendored subset shared with radui-go, module size budget, per-platform expectations, migrating existing WPT tests, test262 format, `server` name).

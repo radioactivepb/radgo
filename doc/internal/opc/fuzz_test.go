@@ -35,13 +35,14 @@ func cleanName(name string) bool {
 		(name == "" || path.Clean("/"+name) == "/"+name)
 }
 
-// FuzzReader opens arbitrary ZIP files as packages and reads every part,
+// FuzzReader opens arbitrary ZIP files (seeded with a small xlsx; large
+// seeds spend the run minimizing) as packages and reads every part,
 // content type and relationship. Nothing may panic, no part read may
 // exceed the size limit, and every internal target must be a clean part
 // name inside the package (no leading slash, no ".." segment).
 func FuzzReader(f *testing.F) {
 	f.Add(samplePackage(f))
-	for _, name := range []string{"../../docx/testdata/heading123.docx", "../../xlsx/testdata/Booleans.xlsx"} {
+	for _, name := range []string{"../../xlsx/testdata/Booleans.xlsx"} {
 		if b, err := os.ReadFile(name); err == nil {
 			f.Add(b)
 		}

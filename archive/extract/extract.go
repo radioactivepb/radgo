@@ -39,8 +39,8 @@ import (
 // Default limits, used when Options.MaxBytes or Options.MaxFiles is zero
 // (or when the Options pointer is nil).
 const (
-	DefaultMaxBytes = 4 << 30 // bytes written in total: 4 GiB
-	DefaultMaxFiles = 1 << 16 // entries: 65,536
+	DefaultMaxBytes int64 = 4 << 30 // bytes written in total: 4 GiB
+	DefaultMaxFiles int   = 1 << 16 // entries: 65,536
 )
 
 // Options control extraction. A nil *Options and the zero value extract
@@ -48,14 +48,16 @@ const (
 // overwrite, and skip symlinks.
 type Options struct {
 	Password string // for encrypted ZIP and 7z archives
-	// MaxBytes stops extraction with ErrTooLarge once this many bytes of
-	// file data would be written in total. Zero means DefaultMaxBytes; a
-	// negative value means no limit.
+	// MaxBytes stops extraction with ErrTooLarge once more than this many
+	// bytes of file data would be written in total; exactly MaxBytes is
+	// allowed. Zero means DefaultMaxBytes; a negative value means no
+	// limit.
 	MaxBytes int64
 	// MaxFiles stops extraction with ErrTooMany at the entry after this
-	// many; every entry counts, including directories, links and entries
-	// OnEntry skips. Zero means DefaultMaxFiles; a negative value means
-	// no limit.
+	// many. Archive entries count, including directories, links and
+	// entries OnEntry skips; 7z anti-items, a single compressed file and
+	// parent directories created implicitly for an entry do not. Zero
+	// means DefaultMaxFiles; a negative value means no limit.
 	MaxFiles  int
 	Overwrite bool // replace existing files instead of failing
 	Symlinks  bool // create symlinks that stay inside the destination
@@ -65,9 +67,10 @@ type Options struct {
 }
 
 // The defaults newExtractor applies; tests lower them to stay small.
+// Tests that change them must not call t.Parallel.
 var (
-	defaultMaxBytes int64 = DefaultMaxBytes
-	defaultMaxFiles       = DefaultMaxFiles
+	defaultMaxBytes = DefaultMaxBytes
+	defaultMaxFiles = DefaultMaxFiles
 )
 
 // Errors.

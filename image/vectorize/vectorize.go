@@ -96,7 +96,8 @@ type Result struct {
 }
 
 // Trace vectorizes ink (pixels darker than 128 are ink). It returns
-// ErrTooLarge for images over Options.MaxPixels.
+// ErrTooLarge for images over Options.MaxPixels and an error for a nil
+// or malformed image. A SubImage is traced in its parent's coordinates.
 func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 	var o Options
 	if opt != nil {
@@ -105,13 +106,26 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 	if o.MaxPixels <= 0 {
 		o.MaxPixels = DefaultMaxPixels
 	}
+	// NaN and infinite settings mean the default.
+	for _, v := range []*float64{&o.StrokeWidth, &o.Tolerance, &o.SnapAngle, &o.MinLength} {
+		if math.IsNaN(*v) || math.IsInf(*v, 0) {
+			*v = 0
+		}
+	}
+	if ink == nil {
+		return nil, errors.New("vectorize: nil image")
+	}
 	b := ink.Bounds()
 	w, h := b.Dx(), b.Dy()
-	if int64(w)*int64(h) > int64(o.MaxPixels) {
+	if w <= 0 || h <= 0 {
+		return &Result{}, nil
+	}
+	// Check each side before multiplying, so huge bounds cannot wrap.
+	if w > o.MaxPixels || h > o.MaxPixels || h > o.MaxPixels/w {
 		return nil, fmt.Errorf("%w: %dx%d", ErrTooLarge, w, h)
 	}
-	if w == 0 || h == 0 {
-		return &Result{}, nil
+	if ink.Stride < w || len(ink.Pix) < w || h-1 > (len(ink.Pix)-w)/ink.Stride {
+		return nil, errors.New("vectorize: malformed *image.Gray (Pix shorter than Rect and Stride need)")
 	}
 	// Bitmap with a one-pixel white border so neighbours never go out of
 	// range.

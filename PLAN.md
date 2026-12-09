@@ -2421,6 +2421,15 @@ Scope: documentation gate for cad/drawing (docs, examples, fuzz tests only; no c
 - Bug found and fixed separately: `NearestLineweight` returned 5 for widths of about 1e17 hundredths of a mm or more and for +Inf (fix/p2c-nearest-lineweight, 55d065a, TestNearestLineweight).
 - Open: `BulgeArc` still has no guard for zero bulge or equal points (documented). cad/dxf `Write` panics on a typed nil entity such as `(*drawing.Line)(nil)` (an untyped nil returns ErrInvalid). Not fixed here because cad/dxf is not this package.
 
+## Reviewer notes: docs, cad/cleanup (2026-12-09, 5:36 AM CST)
+
+Branch au/docs-p2c-cleanup (docs and fuzz tests only, no behaviour change). Print2CAD (internal/convert) uses ArcsFromSegments with ArcOptions, BezierToArc, BezierPoint, FitEllipseAxis, MergeCollinear (lines only), MergeArcs (arcs and Béziers: the Béziers pass through, radius 0), Join, PurgeCollinear, UnionRings and Chain; those docs were written against the code and checked with snippets.
+- Package doc: when to use it and when not (clean geometry goes straight into cad/drawing; no polygon booleans or offsetting), units (drawing units, y up, radians, tolerances as distances), ownership (inputs never modified or kept), a quick start matching the new `Example`. The old sketch used undefined variables.
+- MergeCollinear: main already moved its godoc onto the function (16bb270, d208fe1) and merged fix/cleanup-merge-wrap; this branch keeps that text and only adds what it lacked (tol as distances, Kind not checked, overflowing pieces kept and listed first, output order, merged lines rebuilt with only P0/P1/Style and direction may flip, ownership).
+- Every other export now states tolerances and units, zero/negative defaults (ArcOptions: zero or negative means default, not only zero), what comes back unchanged, and output direction and order (MergeArcs output runs counter-clockwise; UnionRings outer loops counter-clockwise, holes clockwise, collinear vertices removed; Join copies, reverses and snaps pieces; a negative or NaN tol joins nothing). Flatten's point counts; Bulge of a full circle is unusable.
+- New: ExampleUnionRings, ExampleBezierToArc, `Example` (quick start); fuzz_test.go with FuzzMergeCollinear, FuzzMergeArcs, FuzzJoin (also PurgeCollinear; every piece in exactly one chain), FuzzArcsFromSegments (also FitCircle, FitEllipseAxis), FuzzBezierAndFlatten (also Length, Bulge, Reverse), FuzzUnionRings: 30 s each, no failure reproduced (one FuzzMergeCollinear run on the loaded box reported a failure whose saved input passes repeatedly; two further runs of 20 s and 40 s were clean).
+- Open: MergeArcs centre/radius rounding edge (already listed 2026-12-08); MergeCollinear and MergeArcs do not check Kind (documented as a precondition).
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

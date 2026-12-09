@@ -6,28 +6,36 @@ import (
 	"git.radon.win/radon/radlib-go/cad/drawing"
 )
 
-// Kind is the kind of a [Piece].
+// Kind is the kind of a [Piece]. The zero value is [KindLine].
 type Kind int
 
 // Piece kinds.
 const (
-	KindLine Kind = iota
-	KindArc
-	KindBezier
+	KindLine   Kind = iota // a straight line from P0 to P1
+	KindArc                // a circular arc from P0 to P1 around Center
+	KindBezier             // a cubic Bézier from P0 to P1 with controls C1, C2
 )
 
 // Piece is one elementary curve: a line, a circular arc or a cubic Bézier.
+// Which fields matter depends on Kind; the others are ignored and are zero
+// in pieces this package makes. The zero value is a zero-length line at
+// the origin. Coordinates are in drawing units, y up.
+//
+// For an arc, P0 and P1 lie on the circle (Center, Radius) and Sweep is
+// the signed angle from P0 to P1; a full circle has P0 == P1 and a Sweep
+// of ±2π. Nothing checks that the fields agree.
 type Piece struct {
 	Kind   Kind
-	P0, P1 drawing.Point
+	P0, P1 drawing.Point // start and end point
 	C1, C2 drawing.Point // Bézier control points
-	Center drawing.Point // arcs
-	Radius float64
-	Sweep  float64 // signed sweep in radians, + = counter-clockwise from P0 to P1
-	Style  drawing.Style
+	Center drawing.Point // arcs: centre of the circle
+	Radius float64       // arcs: radius, in drawing units
+	Sweep  float64       // arcs: signed sweep in radians, + = counter-clockwise from P0 to P1
+	Style  drawing.Style // layer, colour and line style, carried to the output
 }
 
-// Reverse returns the piece traversed in the opposite direction.
+// Reverse returns the piece traversed in the opposite direction: P0 and
+// P1 swapped, C1 and C2 swapped and Sweep negated.
 func (p Piece) Reverse() Piece {
 	q := p
 	q.P0, q.P1 = p.P1, p.P0
@@ -36,8 +44,9 @@ func (p Piece) Reverse() Piece {
 	return q
 }
 
-// Length returns the length of the piece; for a Bézier, the length of its
-// control polygon.
+// Length returns the length of the piece in drawing units; for a Bézier,
+// the length of its control polygon, which is at least the length of the
+// curve.
 func (p Piece) Length() float64 {
 	switch p.Kind {
 	case KindArc:
@@ -48,7 +57,10 @@ func (p Piece) Length() float64 {
 	return p.P0.Dist(p.P1)
 }
 
-// Bulge returns the LWPOLYLINE bulge for the piece in its current direction.
+// Bulge returns the DXF LWPOLYLINE bulge (tan(Sweep/4), positive
+// counter-clockwise) for the piece in its current direction, and 0 for a
+// line or Bézier. A full circle has no usable bulge (about ±1.6e16):
+// split it into two arcs first.
 func (p Piece) Bulge() float64 {
 	if p.Kind != KindArc {
 		return 0
@@ -56,10 +68,13 @@ func (p Piece) Bulge() float64 {
 	return math.Tan(p.Sweep / 4)
 }
 
-// StartAngle returns the angle (radians) of P0 around the arc centre.
+// StartAngle returns the angle of P0 around Center, in radians in
+// [-π, π], counter-clockwise from +X. It is meaningful only for an arc.
 func (p Piece) StartAngle() float64 { return math.Atan2(p.P0.Y-p.Center.Y, p.P0.X-p.Center.X) }
 
-// BezierPoint evaluates a cubic Bézier.
+// BezierPoint evaluates the cubic Bézier from p0 to p1 with control
+// points c1 and c2 at parameter t: p0 at t = 0, p1 at t = 1. A t outside
+// [0, 1] extrapolates.
 func BezierPoint(p0, c1, c2, p1 drawing.Point, t float64) drawing.Point {
 	u := 1 - t
 	a, b, c, d := u*u*u, 3*u*u*t, 3*u*t*t, t*t*t
@@ -69,7 +84,13 @@ func BezierPoint(p0, c1, c2, p1 drawing.Point, t float64) drawing.Point {
 	}
 }
 
-// Flatten approximates a piece with points (excluding P0, including P1).
+// Flatten approximates a piece with points, excluding P0 and ending
+// exactly at P1, in a new slice. A line gives one point. An arc gives at
+// most 256 points, enough for its chords to stay within tol (drawing
+// units) of the circle: one when the radius is at most tol, 4 when tol
+// is not positive or the radius is not finite. A Bézier gives 2
+// to 64 points spaced evenly in t, more for a longer control polygon
+// relative to tol; their deviation is not guaranteed.
 func (p Piece) Flatten(tol float64) []drawing.Point {
 	switch p.Kind {
 	case KindLine:
@@ -153,9 +174,17 @@ func arcFromPoints(p0, mid, p1, c drawing.Point, r float64, st drawing.Style) Pi
 	return Piece{Kind: KindArc, P0: p0, P1: p1, Center: c, Radius: r, Sweep: sweep, Style: st}
 }
 
-// BezierToArc tests whether a cubic Bézier is (to within tolerance) a circular
-// arc and returns it as an arc piece. CAD programs export arcs as one Bézier
-// per ≤90° span, which this recovers exactly.
+// BezierToArc tests whether the cubic Bézier p (its P0, C1, C2 and P1;
+// Kind is not checked) is a circular arc and, if so, returns it as a
+// [KindArc] piece with p's Style and true. CAD programs export arcs as one
+// Bézier per span of at most 90°, which this recovers exactly.
+//
+// devPct is the largest deviation allowed from the circle at the sampled
+// points, in percent of the radius. The curve must also leave P0 tangent
+// to the circle. An arc of more than about 182° is accepted only when P0
+// and P1 are within absTol (drawing units) of each other. Curves whose
+// radius would exceed 1e7, collinear or non-finite points, and S-curves
+// return p unchanged and false.
 func BezierToArc(p Piece, devPct, absTol float64) (Piece, bool) {
 	mid := BezierPoint(p.P0, p.C1, p.C2, p.P1, 0.5)
 	c, r, ok := circleThrough(p.P0, mid, p.P1)
@@ -214,7 +243,8 @@ func normalsIntersection(p Piece) (drawing.Point, bool) {
 	return p.P0.Add(n0.Scale(s)), true
 }
 
-// IsFullCircle reports whether an arc sweeps the full circle.
+// IsFullCircle reports whether p is an arc whose sweep is ±2π to within
+// 1e-6 radians.
 func (p Piece) IsFullCircle() bool {
 	return p.Kind == KindArc && math.Abs(math.Abs(p.Sweep)-2*math.Pi) < 1e-6
 }

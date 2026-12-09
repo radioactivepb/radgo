@@ -31,6 +31,20 @@ type lineRec struct {
 // the same output. Reordering the input can change which near-parallel
 // pieces merge, because each piece is compared with the first piece of its
 // group.
+//
+// tol is a distance in drawing units: both ends of one line must be within
+// tol of the other's line, and the gap between them along it at most tol.
+// Kind is not checked: every piece is treated as the line from P0 to P1,
+// so pass only [KindLine] pieces. Pieces whose coordinates overflow when
+// projected are also returned unchanged; the unchanged pieces come first
+// in the output, then the rest grouped by style in order of first
+// appearance and sorted by direction and offset, not in input order.
+//
+// The result is a new slice; lines is not modified. A piece that merges
+// with nothing is returned as it was. A merged line is a new [KindLine]
+// piece with only P0, P1 and the style set, recomputed on the first
+// piece's carrier (so they may differ from the input in the last bits),
+// and its direction may be reversed.
 func MergeCollinear(lines []Piece, tol float64) []Piece {
 	if !(tol >= 0) || math.IsInf(tol, 0) {
 		tol = 0 // NaN, negative or infinite
@@ -175,6 +189,23 @@ func sameCarrier(a, b lineRec, tol float64) bool {
 
 // MergeArcs merges arcs of the same style, centre and radius whose angular
 // ranges touch or overlap; complete 360° coverage becomes a full circle.
+//
+// tol is a distance in drawing units: centre and radius are compared after
+// rounding to a multiple of tol (so two arcs whose centres straddle a
+// rounding edge are not merged), and ranges merge when the gap between
+// them is at most tol along the circle. A negative, NaN or infinite tol
+// means 0: only arcs with exactly the same centre and radius whose ranges
+// touch exactly merge.
+//
+// The result is a new slice; arcs is not modified. Kind is not checked:
+// pieces with no positive radius (lines and Béziers as this package makes
+// them) or a non-finite centre, radius, sweep or P0 are returned
+// unchanged, as is an arc with no other arc on its circle.
+// The arcs of a circle with more than one arc are replaced by new
+// [KindArc] pieces with the first one's centre, radius and style that run
+// counter-clockwise (Sweep > 0), whatever the input direction; a full
+// circle starts and ends at angle 0. Output order is by circle in order of
+// first appearance, not input order.
 func MergeArcs(arcs []Piece, tol float64) []Piece {
 	type key struct {
 		st     drawing.Style
@@ -262,10 +293,10 @@ func MergeArcs(arcs []Piece, tol float64) []Piece {
 }
 
 // ArcOptions are options for [ArcsFromSegments]. The zero value and nil
-// are the defaults.
+// are the defaults; a field that is zero or negative takes its default.
 type ArcOptions struct {
 	// MaxTurn is the most the direction may change at one vertex of an
-	// arc, in radians. Zero means 30°.
+	// arc, in radians. Zero means 30° (π/6).
 	MaxTurn float64
 	// MaxDeviationPct is the most a vertex may lie off the fitted circle,
 	// in percent of the radius. Zero means 1.
@@ -284,11 +315,11 @@ type ArcOptions struct {
 	// cannot drift visibly from the source.
 	AbsDeviation float64
 	// MaxArcSegments is the most segments one arc may span. Zero means
-	// DefaultMaxArcSegments.
+	// [DefaultMaxArcSegments].
 	MaxArcSegments int
 }
 
-// DefaultMaxArcSegments is the default for ArcOptions.MaxArcSegments. Growing
+// DefaultMaxArcSegments is the default for [ArcOptions.MaxArcSegments]. Growing
 // an arc re-checks every vertex it spans, so this bounds the work per
 // vertex.
 const DefaultMaxArcSegments = 128
@@ -296,7 +327,14 @@ const DefaultMaxArcSegments = 128
 // ArcsFromSegments scans a run of straight segments (a flattened polyline,
 // given as consecutive points) and replaces the sub-runs that lie on a
 // circle with arc pieces; the rest become line pieces. Every piece gets
-// style st. It does not keep pts.
+// style st. opt may be nil for the defaults (see [ArcOptions]).
+//
+// The pieces run in order from pts[0] to the last point, each starting
+// where the previous one ends: P0 of an arc is its first vertex and P1
+// its last, and a run that closes within opt.Tolerance becomes one full
+// circle. Zero-length segments are dropped, so fewer than two distinct
+// points give no pieces. The result is a new slice; pts is neither
+// modified nor kept.
 func ArcsFromSegments(pts []drawing.Point, st drawing.Style, opt *ArcOptions) []Piece {
 	var o ArcOptions
 	if opt != nil {
@@ -413,15 +451,30 @@ func ArcsFromSegments(pts []drawing.Point, st drawing.Style, opt *ArcOptions) []
 	return out
 }
 
-// Chain is a sequence of connected pieces.
+// Chain is a sequence of connected pieces, as [Join] makes them: each
+// piece starts exactly where the previous one ends. The zero value is an
+// empty, open chain.
 type Chain struct {
+	// Pieces are the pieces in order of traversal.
 	Pieces []Piece
+	// Closed reports that the last piece ends exactly where the first
+	// starts. A full circle is a closed chain of one piece.
 	Closed bool
 }
 
-// Join links pieces with coincident end points into chains. Pieces are only
-// joined through nodes where exactly two piece ends meet and the styles match,
-// so junctions (T-joints, wire branch points) remain separate entities.
+// Join links pieces with coincident end points (within tol, in drawing
+// units) into chains. Pieces are only joined through nodes where exactly
+// two piece ends meet and the styles match, so junctions (T-joints, wire
+// branch points) remain separate entities. A point where more than 64
+// ends crowd together counts as a junction. A tol of 0 joins only exactly
+// equal ends; a negative or NaN tol joins nothing.
+//
+// Every piece appears in exactly one chain, as a copy: reversed where the
+// chain runs through it backwards, and with its P0 moved onto the
+// previous piece's P1 (and, for a closed chain, the last P1 onto the
+// first P0) so the joints are exact. A full circle is a chain of its own.
+// Chains come in the order of their first input piece. The result and its
+// Pieces slices are new; pieces is not modified.
 func Join(pieces []Piece, tol float64) []Chain {
 	type end struct {
 		piece int
@@ -565,7 +618,15 @@ func Join(pieces []Piece, tol float64) []Chain {
 }
 
 // PurgeCollinear merges consecutive straight pieces in a chain that are
-// collinear within tol.
+// collinear within tol (drawing units): a run of lines that keep going the
+// same way becomes one line from the first P0 to the last P1, as long as
+// every vertex removed stays within tol of it. At most 4096 vertices are
+// removed from one line. Arcs and Béziers are kept, and the joint between
+// the last and the first piece of a closed chain is kept too. Styles are
+// not compared ([Join] only chains pieces of one style).
+//
+// It returns c with a new Pieces slice and the same Closed; c.Pieces is
+// not modified.
 func PurgeCollinear(c Chain, tol float64) Chain {
 	if len(c.Pieces) < 2 {
 		return c
@@ -602,8 +663,9 @@ func PurgeCollinear(c Chain, tol float64) Chain {
 }
 
 // FitCircle returns the least-squares (Kåsa) circle through the points:
-// its centre and radius, and false if there are fewer than three points or
-// they are collinear.
+// its centre and radius in drawing units, and true. It returns false (and
+// zeros) if there are fewer than three points, they are collinear (to
+// within a tolerance relative to their spread) or a value is not finite.
 func FitCircle(pts []drawing.Point) (drawing.Point, float64, bool) {
 	n := float64(len(pts))
 	if n < 3 {
@@ -643,7 +705,11 @@ func FitCircle(pts []drawing.Point) (drawing.Point, float64, bool) {
 
 // FitEllipseAxis fits an axis-aligned ellipse to points (least squares on
 // A·x² + C·y² + D·x + E·y = 1 around the centroid) and returns its centre and
-// semi-axes along x and y, plus the largest deviation of a point from it.
+// semi-axes along x and y, plus the largest deviation of a point from it
+// (an approximate distance, measured along the line through the centre),
+// all in drawing units, and true. It does not fit rotated ellipses. It
+// returns zeros and false if there are fewer than six points, they do not
+// lie on an ellipse (the fit is not one) or a value is not finite.
 func FitEllipseAxis(pts []drawing.Point) (c drawing.Point, ax, ay, maxDev float64, ok bool) {
 	n := len(pts)
 	if n < 6 {

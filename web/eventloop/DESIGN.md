@@ -387,3 +387,10 @@ the next task. Mismatches to decide (no engine API is invented here):
    iframe nesting are guesses at its shape.
 7. Owner-check cost in race builds: one stack read per owner-only call.
    Sample if large race tests slow down.
+
+## Pick-up notes (work paused by Josh, 2026-12-09 5:45 AM CST)
+
+- **Done:** API sketch (this file, stubs, package doc, two runnable Examples); TaskSource, PriorityPolicy, VirtualClock and the owner check implemented and tested; independent review (approve with changes), all 14 findings handled; aligned with sketch/web-dom 13b76de and sketch/js-engine 2328c6c. Sent to the Library Manager for approval 2026-12-09 5:40 AM CST; no answer yet.
+- **Review status:** sketch reviewed once; Library Manager review pending.
+- **Next:** on approval, implement on be/eventloop: queues and policy, Post/PostWait and budgets, timers, microtask checkpoint over ScriptHost, Lifecycle, update the rendering, then Run/Step/RunUntilIdle; tests transcribed from WPT html/webappapis (timers, update-rendering) with VirtualClock.
+- **Open questions:** section 14 (realm for host microtasks, host-microtask panics, interrupting self-requeuing Go microtasks, confirm finding 6 superseded) and section 15; recheck the rendering step order against the HTML spec text.

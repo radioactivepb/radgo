@@ -23,6 +23,10 @@ var data struct {
 	once      sync.Once
 	likely    map[string]string
 	langAlias map[string]string
+	// pairFirst holds "lang-x" for each three-subtag langAlias source
+	// "lang-x-y", so rules on two variants are tried only for variant
+	// pairs that can match.
+	pairFirst map[string]bool
 	script    map[string]string
 	region    map[string][]string
 	variant   map[string]string
@@ -36,6 +40,7 @@ func load() {
 	data.once.Do(func() {
 		data.likely = map[string]string{}
 		data.langAlias = map[string]string{}
+		data.pairFirst = map[string]bool{}
 		data.script = map[string]string{}
 		data.region = map[string][]string{}
 		data.variant = map[string]string{}
@@ -58,6 +63,9 @@ func load() {
 				data.likely[f[1]] = f[2]
 			case "A":
 				data.langAlias[f[1]] = f[2]
+				if p := strings.Split(f[1], "-"); len(p) == 3 {
+					data.pairFirst[p[0]+"-"+p[1]] = true
+				}
 			case "S":
 				data.script[f[1]] = f[2]
 			case "R":
@@ -361,20 +369,23 @@ func (t Tag) String() string {
 func (t Tag) BaseName() string { return t.langID() }
 
 func (t Tag) langID() string {
-	s := t.Language
-	if s == "" {
-		s = "und"
+	var b strings.Builder
+	if t.Language == "" {
+		b.WriteString("und")
+	} else {
+		b.WriteString(t.Language)
 	}
-	if t.Script != "" {
-		s += "-" + t.Script
-	}
-	if t.Region != "" {
-		s += "-" + t.Region
+	for _, s := range [2]string{t.Script, t.Region} {
+		if s != "" {
+			b.WriteByte('-')
+			b.WriteString(s)
+		}
 	}
 	for _, v := range t.Variants {
-		s += "-" + v
+		b.WriteByte('-')
+		b.WriteString(v)
 	}
-	return s
+	return b.String()
 }
 
 // Keyword returns the value of a -u- keyword and whether it is present.
@@ -572,14 +583,17 @@ func applyLanguageRule(t *Tag) bool {
 		if t.Script != "" {
 			try(l+"-"+t.Script, base+1)
 		}
-		for i, v := range t.Variants {
+		for _, v := range t.Variants {
 			try(l+"-"+v, base+1)
-			for _, w := range t.Variants[i+1:] {
-				a, b := v, w
-				if b < a {
-					a, b = b, a
+			// Two-variant sources list the variants sorted. Trying
+			// only pairs whose first variant starts such a source
+			// keeps this linear in the number of variants.
+			if data.pairFirst[l+"-"+v] {
+				for _, w := range t.Variants {
+					if v < w {
+						try(l+"-"+v+"-"+w, base+2)
+					}
 				}
-				try(l+"-"+a+"-"+b, base+2)
 			}
 			if t.Region != "" {
 				try(l+"-"+t.Region+"-"+v, base+2)

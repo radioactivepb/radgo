@@ -158,3 +158,32 @@ func ExampleTag_WeekInfo() {
 	// ar-EG Saturday [Friday Saturday] 1
 	// en-u-fw-mon Monday [Saturday Sunday] 1
 }
+
+// TestManyVariantsLinear checks that a tag with many variants (any
+// length is valid BCP 47) is canonicalized and printed in linear time.
+// Pairing every variant with every other for two-variant alias rules,
+// and building the base name with repeated concatenation, took 42 s for
+// 16,000 variants.
+func TestManyVariantsLinear(t *testing.T) {
+	b := []byte("en")
+	for i := 0; i < 16000; i++ {
+		b = fmt.Appendf(b, "-v%06d", i)
+	}
+	tag, err := Parse(string(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	c := tag.Canonical()
+	if s := c.String(); len(s) != len(b) {
+		t.Fatalf("String has %d bytes, want %d", len(s), len(b))
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("Canonical and String of 16,000 variants took %v", d)
+	}
+	// The two-variant rule still applies among many variants.
+	tag, _ = Parse("und-aaaaa-hepburn-heploc-zzzzz")
+	if got := tag.Canonical().String(); got != "und-aaaaa-alalc97-zzzzz" {
+		t.Errorf("Canonical = %q, want und-aaaaa-alalc97-zzzzz", got)
+	}
+}

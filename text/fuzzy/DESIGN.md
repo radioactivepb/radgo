@@ -394,3 +394,16 @@ test words (test-only, through a copy, not an import).
    scope for this package later, or a separate one?
 8. Should radui's completion widgets get `Result` positions as byte
    offsets (proposed) or rune indexes by default?
+
+## Pick-up notes (paused 2026-12-09 5:30 AM CST)
+
+Josh paused large feature work, sketch/* toolkit packages included (Library Manager, 2026-12-09). Stage: API sketch only; nothing implemented. Not yet sent to the Library Manager for approval.
+
+**Done.** First sketch (27ca7a5). Review verdict: revise and re-review. Findings sent to the builder; revision not started.
+
+**Next (review findings to apply).** Reviewer artefacts (fzf sources, check program) were in the session scratchpad and may be gone; rebuild from fzf v0.65.0.
+- [must] Pin fzf v0.65.0 and rewrite scoring from it: boundary bonus also for delimiters; DP cells floored at 0; consecutive bonus dropped when s1+b < s2; ties go to the earliest column; v1 fallback when whole-candidate runes × M > 102400 or M > 1000; exact terms stop at the first occurrence with first-rune bonus ≥ 8; 'boundary' formula; grammar fixes (lone $ only literal, leading | literal); tie-break definitions per fzf result.go; fold expansion up to 18 runes; stroke letters ł ø đ ħ; WithinDistance limits; check raw pattern length first.
+- [should] Cut from v0.1: MergeHits, AppendRank, MatchBytes, package-level Match, AppendRuneIndexes, Delimiters, Levenshtein/OSA/JaroWinkler, Result.Start/End. Add Matcher.Reset and ByIndex. Conformance generator in testdata/fzfgen (own go.mod), fzf LICENSE beside the data, small corpus.
+- Documentation gate: compiling quick start, score scale, a "Choosing" section, fix the extended and Refines examples.
+
+**Open questions.** radlux: replace with fuzzy (ask the Library Manager; read radlux for frecency hooks later). internal/fold shared with text/fts only in a separate change after a per-rune equivalence test.

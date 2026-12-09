@@ -1,73 +1,177 @@
-// Package fuzzy matches and ranks short strings against a typed pattern,
-// the way pickers, command palettes, file finders and address-bar
-// completion do: "fbr" finds "FooBar.go", the best matches come first,
-// and the matched characters can be highlighted.
+// Package fuzzy finds and ranks the strings that match what a person
+// is typing, the way pickers, command palettes, file finders and
+// address-bar completion do: typing "fbr" finds "FooBar.go" and
+// "src/foo_bar.go", the best matches come first, and the matched
+// characters can be highlighted.
 //
-// Matching follows fzf's version 2 algorithm (MIT licence; no code is
-// copied; the fzf release compared against is pinned in testdata): the
-// pattern must occur in the candidate as a
-// subsequence, and a Smith-Waterman-like dynamic program picks the
-// alignment with the highest score, where characters score more at word
-// starts, camelCase humps, after path separators and in consecutive
-// runs, and gaps cost points. The scores are fzf's, so results sort the
-// way fzf users expect. The exact model is in [Pattern] and the package
-// DESIGN.md.
+// A candidate matches when the pattern's characters appear in it in
+// order, not necessarily next to each other (the pattern is a
+// subsequence of the candidate). Each match gets a score: characters
+// that start a word, start a camelCase hump, follow a path separator or
+// continue a run of matched characters earn more, and skipped
+// characters cost a little. The scoring is that of fzf, the
+// command-line fuzzy finder (its "version 2" algorithm, release
+// v0.65.0), so results sort the way fzf users expect.
 //
-// # Use
+// # Quick start
 //
-//	p, err := fuzzy.Compile("fbr", nil)
-//	if err != nil { ... } // only ErrTooLarge
-//	m := p.NewMatcher()
-//	hits := m.Rank(names, &fuzzy.RankOptions{Limit: 50})
-//	for _, h := range hits {
-//		r, pos, _ := m.MatchPositions(names[h.Index], nil)
-//		spans := fuzzy.AppendSpans(nil, names[h.Index], pos)
-//		...
+//	names := []string{"src/foo_bar.go", "FooBar.go", "readme.md"}
+//	p, err := fuzzy.Compile("fbr", nil) // nil: default options
+//	if err != nil {
+//		return err // only for over-long patterns
 //	}
+//	m := p.NewMatcher()
+//	hits, err := m.Rank(names, &fuzzy.RankOptions{Limit: 20})
+//	if err != nil {
+//		return err // only for bad RankOptions
+//	}
+//	for _, h := range hits {
+//		name := names[h.Index]
+//		_, pos, _ := m.MatchPositions(name, nil)
+//		fmt.Println(h.Score, name, fuzzy.AppendSpans(nil, name, pos))
+//	}
+//	// 68 FooBar.go [{0 1} {3 4} {5 6}]
+//	// 66 src/foo_bar.go [{4 5} {8 9} {10 11}]
 //
-// A [Pattern] is immutable and safe for concurrent use. A [Matcher]
-// holds the scratch buffers for one goroutine, so matching a candidate
-// list allocates nothing per candidate.
+// "readme.md" does not match: it has no f. Score 68 for "FooBar.go" is
+// 36 for the F (16 for any match, plus 2 × 10 because it starts the
+// text and is the first pattern character), minus 4 for skipping "oo",
+// 23 for the B (16 + 7 for a camelCase hump), minus 3 for skipping "a",
+// and 16 for the r. Positions are byte offsets; spans are byte ranges
+// to highlight.
+//
+// # When to use something else
+//
+//   - A literal search (the text contains exactly what was typed) needs
+//     no scoring: use strings.Contains, strings.HasPrefix or
+//     strings.EqualFold.
+//   - Searching documents by words, with relevance ranking over large
+//     texts and typo-tolerant words, is text/fts. This package scores
+//     short strings one by one and keeps no index.
+//   - There is no index here: every Rank call looks at every candidate.
+//     That is fast for thousands to tens of thousands of short strings
+//     per keystroke; for 100,000 or more, narrow the list first (by
+//     prefix, recency or an index of your own), or filter the previous
+//     hits when Pattern.Refines allows.
+//   - Spelling suggestions for misspelled words come from text/spell.
+//   - Patterns with alternatives, character classes or captures are
+//     regular expressions: text/regex or the standard regexp.
+//
+// # Choosing
+//
+// Pattern.Match, Matcher or Rank:
+//
+//   - Pattern.Match for an occasional single check; it is safe from any
+//     goroutine.
+//   - Matcher.Match in a loop of your own; it reuses buffers and
+//     allocates nothing per candidate. One Matcher per goroutine.
+//   - Matcher.Rank or RankFunc to get a sorted, limited list. Compute
+//     positions with MatchPositions only for the hits you display.
+//
+// Options:
+//
+//   - Scheme: SchemeDefault for names, commands and titles; SchemePath
+//     for file paths (it prefers matches in the file name);
+//     SchemeHistory for history lists already in recency order.
+//   - Case: CaseSmart (default) ignores case until the user types an
+//     upper-case letter. CaseIgnore or CaseRespect force one way.
+//   - Diacritics: DiacriticsSmart (default) lets "cafe" match "café"
+//     until the user types an accent. DiacriticsFold always folds,
+//     DiacriticsRespect never does.
+//   - Extended: for a search box that should accept several words and
+//     operators ("^src .go$ !test"); see Options.Extended for the
+//     syntax. Leave it off when spaces are part of what people type.
+//
+// # Scoring
+//
+// The score of a fuzzy term is computed as follows (all values are
+// those of SchemeDefault; Scheme lists the others).
+//
+// Every candidate rune has a class: white space, delimiter (see
+// Scheme), other non-word (punctuation, symbols), lower-case letter,
+// upper-case letter, other letter (such as CJK), or number. Classes
+// come from the original rune, so camelCase is seen even when case is
+// ignored. The rune before the candidate counts as white space (as a
+// delimiter under SchemePath). A rune's bonus depends on its class and
+// the previous rune's class:
+//
+//   - any class but white space after white space: 10; after a
+//     delimiter: 9; after other non-word: 8 (word starts);
+//   - otherwise, upper after lower, or number after non-number: 7
+//     (camelCase and letter-to-digit humps);
+//   - otherwise a non-word or delimiter rune: 8; a white-space rune: 10;
+//   - otherwise 0.
+//
+// A matched rune scores 16 plus its bonus; the first pattern rune's
+// bonus counts twice. In a run of consecutively matched runes, a rune's
+// bonus is raised to at least 4 and at least the bonus of the run's
+// first rune, except that a rune whose own bonus is 8 or more and
+// larger than the first rune's starts a new run. Between matched runes,
+// the first skipped rune costs 3 and each further one 1.
+//
+// The best alignment is found by a table (dynamic programming) over
+// pattern runes × candidate runes: a cell holds the best score with the
+// pattern rune matched at or before that candidate rune, never below 0,
+// and the length of the consecutive run that led there. If continuing a
+// run would score less than skipping, the run's raised bonus is not
+// used. The table keeps one run length per cell, so this is fzf's
+// heuristic and not an exhaustive search. Among equally good ends the
+// earliest wins. Runes before the first and after the last match cost
+// nothing.
+//
+// When the table would be too large (Options.MaxCells) the greedy
+// algorithm is used instead: find the first occurrence of the pattern
+// as a subsequence, then shrink it from the end backwards, and score
+// that window with the rules above. It finds a match exactly when the
+// table does, but may score and place it differently.
+//
+// Other term kinds (Options.Extended) score as follows. An exact term
+// takes the first occurrence whose first rune's bonus is 8 or more, or
+// failing that the earliest occurrence with the highest first-rune bonus
+// (at the very start of the candidate that bonus is 10, or 8 under
+// SchemePath and SchemeHistory), and scores it with the rules above.
+// Prefix and suffix terms score their matched text the same way. An
+// equal term scores 26m+10 for m runes (24m+8 under SchemePath and
+// SchemeHistory). A boundary term of m runes scores 16m + w(m+1) + b,
+// where w is the white-space word-start bonus (10, or 8 under
+// SchemePath and SchemeHistory) and b its first rune's bonus, lowered
+// by b−7 if the rune after the match is "_", or by b−6 if the rune
+// before is "_" (and by 1 more if the rune after is "_" too); so "foo"
+// scores 98 in "x foo y", 95 in "x foo_bar" and 94 in "a_foo bar" (in
+// SchemeDefault). A negated term scores 0. A term set joined by "|" tries
+// its alternatives in order: the first non-negated alternative that
+// matches ends the group with its score; a negated alternative that
+// holds satisfies the group with score 0 but later alternatives are
+// still tried and the first that matches adds its score. The pattern's
+// score is the sum over its groups, clamped to 0..65535.
 //
 // # Text
 //
-// Candidates and patterns are UTF-8; invalid bytes match only
-// themselves. Matching is per rune after normalization; positions are
-// byte offsets into the original candidate, and [AppendSpans] turns them
-// into byte ranges widened to whole grapheme clusters (UAX #29) for
-// highlighting. [Case] selects smart, ignore or respect case;
-// [Diacritics] selects folding of accents and compatibility forms, with
-// the same equivalences as text/fts's DefaultTokenizer ("Café" matches
-// "cafe", "ß" matches "ss", "ｆｕｌｌ" matches "full").
-//
-// # Extended syntax
-//
-// With [Options.Extended], the pattern is read as fzf's extended search
-// syntax: space-separated terms that must all match, with 'exact,
-// ^prefix, suffix$, ^equal$, 'boundary', !negation and | for OR. The
-// syntax never fails to parse; see [Options.Extended] for the grammar.
+// Candidates and patterns are UTF-8 strings. Matching compares runes
+// (Unicode code points) after case and diacritic folding (see Case and
+// Diacritics); one candidate rune may fold to several ("ß" to "ss") or,
+// for a combining accent, to none. Invalid UTF-8 bytes match only the
+// same bytes. Positions are byte offsets of the start of original
+// runes, and AppendSpans widens them to whole user-perceived characters
+// for display.
 //
 // # Limits
 //
-// The dynamic program is O(pattern × candidate). Patterns longer than
-// [Options.MaxPatternRunes] fail to compile with [ErrTooLarge]; a
-// candidate whose table would exceed [Options.MaxCells] is matched with
-// fzf's linear greedy algorithm instead (as fzf itself does), and only
-// the first [Options.MaxCandidateBytes] of a candidate are searched. So
-// every Match call is bounded in time and memory whatever the input.
+// Patterns longer than Options.MaxPatternRunes, or with more than
+// Options.MaxTerms terms, fail to compile with ErrTooLarge. Only the
+// first Options.MaxCandidateBytes of a candidate are searched, and
+// fuzzy terms whose table would exceed Options.MaxCells use the greedy
+// algorithm. So each match takes bounded time and memory whatever the
+// input; the bound is given on Matcher.
 //
-// # Relation to other packages
+// # Concurrency
 //
-// text/fts searches an index of documents by words, with typo-tolerant
-// word matching (edit distance); text/spell suggests dictionary words.
-// This package scores one pattern against many short candidates by
-// subsequence, with no index. [Levenshtein], [OSA], [WithinDistance] and
-// [JaroWinkler] are the general edit-distance helpers; the other two
-// packages keep their own internal ones.
+// Compile, AppendSpans and WithinDistance are safe for concurrent use,
+// as are all methods of Pattern. A Matcher is for one goroutine at a
+// time. The package has no global state.
 //
 // # Status
 //
-// Experimental: API sketch only; nothing is implemented. Every function
-// panics or returns an error saying so. Conformance against fzf --filter
-// is planned (see DESIGN.md).
+// Experimental: not implemented yet (functions panic or return an error
+// saying so), and not yet compared with fzf.
 package fuzzy

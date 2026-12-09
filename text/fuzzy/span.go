@@ -1,27 +1,24 @@
 package fuzzy
 
-// Span is a byte range [Start, End) of a candidate to highlight.
+// Span is a byte range [Start, End) of a candidate, for highlighting.
+// The zero Span is empty.
 type Span struct {
-	Start, End int // byte offsets
+	Start, End int // byte offsets into the candidate
 }
 
 // AppendSpans appends to dst the byte ranges of s covered by the
-// positions pos (as returned by Matcher.MatchPositions for s), each
-// widened to whole grapheme clusters (UAX #29, via unicode/segment) so a
+// positions pos (as returned by Matcher.MatchPositions for s), and
+// returns the extended slice, which may share dst's backing array.
+// Each position is widened to the whole grapheme cluster (user-perceived
+// character, as defined by Unicode UAX #29) containing it, so a
 // highlight never splits an emoji sequence or a letter from its accents,
-// with touching ranges merged. pos must be increasing; offsets outside s
-// or not at a rune start are skipped. The result is increasing and
-// non-overlapping.
+// and touching or overlapping ranges are merged. The appended spans are
+// increasing and non-overlapping.
+//
+// Positions outside s, not at the start of a rune, or not greater than
+// the previous position are skipped. Neither s nor pos is retained or
+// modified. It is safe for concurrent use.
 func AppendSpans(dst []Span, s string, pos []int) []Span {
-	_, _ = s, pos
-	panic("unimplemented")
-}
-
-// AppendRuneIndexes appends to dst the rune indexes in s of the byte
-// offsets pos, for UIs that address text by rune. pos must be
-// increasing; offsets not at a rune start are skipped. It runs in one
-// pass over s.
-func AppendRuneIndexes(dst []int, s string, pos []int) []int {
 	_, _ = s, pos
 	panic("unimplemented")
 }

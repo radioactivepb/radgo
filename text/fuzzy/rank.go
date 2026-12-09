@@ -1,89 +1,90 @@
 package fuzzy
 
-// Tiebreak is a criterion that orders matches of equal score.
+// Tiebreak is a criterion that orders matches of equal score. The
+// criteria are fzf's. Lengths and indexes inside a candidate are counted
+// in runes of the original candidate; each value is capped at 65535.
 type Tiebreak int
 
-// The tie-break criteria. Candidate index is always the last criterion,
-// so a ranking is a total order and stable: equal candidates keep their
-// input order.
+// The tie-break criteria. Any other value makes Rank fail with
+// ErrInvalidOption.
 const (
-	// ByLength prefers the shorter candidate, measured in runes with
-	// leading and trailing white space trimmed (fzf's "length").
+	// ByLength prefers the shorter candidate, counting runes after
+	// trimming leading and trailing white space.
 	ByLength Tiebreak = iota + 1
-	// ByBegin prefers the match that starts earlier, as a rune index
-	// after trimming leading white space (fzf's "begin").
+
+	// ByBegin prefers the smaller value of E − W, where E is the
+	// smallest end (one past the last rune) among the terms' matches
+	// and W the number of leading white-space runes before the match.
+	// In practice this prefers matches near the start; it is fzf's
+	// "begin" exactly, including its use of the end offset.
 	ByBegin
-	// ByEnd prefers the match that ends nearer the end of the candidate
-	// (fzf's "end").
+
+	// ByEnd prefers matches whose largest end is nearer the end of the
+	// trimmed candidate.
 	ByEnd
-	// ByChunk prefers the shorter whitespace-separated chunk containing
-	// the match (fzf's "chunk").
+
+	// ByChunk prefers the shorter run of non-white-space runes that
+	// contains the matches (from the smallest start to the largest
+	// end).
 	ByChunk
-	// ByPathname prefers matches inside the last path component, then
-	// those starting nearer its beginning (fzf's "pathname"); the
-	// component separators are the pattern's delimiters.
+
+	// ByPathname prefers matches that start in the last path component
+	// (after the last / or \), and among those the ones starting nearer
+	// its beginning; matches starting before the last separator come
+	// after all others.
 	ByPathname
+
+	// ByIndex prefers the candidate that came first. It is always the
+	// final criterion whether listed or not; listing it alone,
+	// []Tiebreak{ByIndex}, means "score, then input order".
+	ByIndex
 )
 
-// RankOptions control Matcher.Rank. A nil *RankOptions means no limit
-// and the scheme's default tie-breaks.
+// RankOptions control Matcher.Rank. A nil *RankOptions, like the zero
+// RankOptions, means no limit and the scheme's default tie-breaks.
 type RankOptions struct {
-	// Limit is the most hits returned, the best first; zero means all.
-	// With a limit, ranking n candidates takes O(n log Limit) and keeps
-	// only Limit hits in memory.
+	// Limit is the most hits returned, best first. Zero means all; a
+	// negative Limit returns no hits. With a limit, ranking n candidates
+	// takes O(n log Limit) time and keeps at most Limit hits in memory.
 	Limit int
 
-	// Tiebreak lists the criteria for equal scores, in order. Nil means
-	// [ByLength] (fzf's default), or [ByPathname, ByLength] under
-	// SchemePath, or none under SchemeHistory. An empty non-nil slice
-	// means input order only. Index order always follows. A criterion
-	// listed twice counts once, at its first place.
+	// Tiebreak lists the criteria for equal scores, in order. Nil or
+	// empty means the pattern's scheme default (ByLength;
+	// ByPathname then ByLength; or none). At most three criteria other
+	// than ByIndex may be listed, none twice, and ByIndex may only come
+	// last; otherwise Rank fails with ErrInvalidOption. Input order
+	// (ByIndex) always decides last, so the ranking is a total order.
 	Tiebreak []Tiebreak
 }
 
 // Hit is a ranked match.
 type Hit struct {
-	// Index is the candidate's index in the input.
+	// Index is the candidate's index in the input to Rank or RankFunc.
 	Index int
 	Result
-
-	// keys holds the tie-break values Rank computed, for MergeHits.
-	keys [5]int32
 }
 
 // Rank matches every candidate and returns the matches best first:
-// higher score, then the tie-breaks, then lower index. The returned
-// slice is new; candidates are not retained. An empty pattern returns
-// every candidate (up to Limit) in tie-break order.
-func (m *Matcher) Rank(candidates []string, opt *RankOptions) []Hit {
+// higher Score, then the tie-breaks, then lower index. For tie-breaks,
+// a fuzzy term's match starts at the first occurrence of its first rune
+// (as in fzf, where positions are not computed while ranking) and an
+// exact or anchored term's at its matched text. An empty pattern, or
+// one with only negated terms, ranks matches in input order.
+//
+// The result is a new slice; candidates are not retained. The only
+// errors wrap ErrInvalidOption (a bad RankOptions.Tiebreak); on error
+// the hits are nil.
+func (m *Matcher) Rank(candidates []string, opt *RankOptions) ([]Hit, error) {
 	_, _ = candidates, opt
 	panic("unimplemented")
 }
 
 // RankFunc is Rank over n candidates supplied by a function, for
-// candidates stored in some other structure (history entries, menu
-// items). candidate is called once per index, in increasing order, and
-// its result is not retained.
-func (m *Matcher) RankFunc(n int, candidate func(i int) string, opt *RankOptions) []Hit {
+// candidates kept in another structure (history entries, menu items).
+// candidate is called once for each index from 0 to n-1, in order, on
+// the calling goroutine; its result is not retained. It panics if
+// candidate is nil and n > 0; n ≤ 0 returns no hits.
+func (m *Matcher) RankFunc(n int, candidate func(i int) string, opt *RankOptions) ([]Hit, error) {
 	_, _, _ = n, candidate, opt
-	panic("unimplemented")
-}
-
-// AppendRank is RankFunc that appends to dst instead of allocating,
-// for callers that re-rank on every keystroke. dst's existing elements
-// are kept and not re-sorted.
-func (m *Matcher) AppendRank(dst []Hit, n int, candidate func(i int) string, opt *RankOptions) []Hit {
-	_, _, _ = n, candidate, opt
-	panic("unimplemented")
-}
-
-// MergeHits merges hit lists that were each ranked with the same
-// Pattern and RankOptions (for example shards of a large candidate list
-// ranked on several goroutines, with indices offset to be global) into
-// one ranking, keeping at most limit hits (zero means all). It uses the
-// sort keys Rank stored in each Hit, so it needs no candidate text. Hits
-// not produced by Rank sort by score and index only.
-func MergeHits(limit int, lists ...[]Hit) []Hit {
-	_, _ = limit, lists
 	panic("unimplemented")
 }

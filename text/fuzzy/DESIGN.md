@@ -1,144 +1,144 @@
 # text/fuzzy: design sketch
 
-Status (2026-12-09): stage 1 sketch. Stub API builds; nothing is
-implemented. Branch `sketch/fuzzy`.
+Status (2026-12-09): stage 1 sketch, revision 2 after the independent
+review. Stub API builds; nothing is implemented. Branch `sketch/fuzzy`.
+The package doc (`doc.go`) is the planned user documentation in full,
+including the exact scoring model; this file records the reasoning,
+the reference, the test plans and the decisions.
 
 ## Purpose
 
-Fuzzy matching and ranking of short candidates against a typed pattern,
-for pickers, command palettes, file finders and address-bar completion.
+Find and rank short strings that match what a person types, for
+pickers, command palettes, file finders and address-bar completion.
 First users: the niton browser's address bar (history and bookmarks,
 URLs and titles) and radui's completion widgets (command palette, file
-picker, combo boxes). PLAN lists it as "text/fuzzy: fuzzy matching and
-ranking for pickers (radlux fold-in). S."
+picker, combo boxes). PLAN: "text/fuzzy: fuzzy matching and ranking for
+pickers (radlux fold-in). S."
 
-## Scope
+## Scope (v0.1)
 
-- Subsequence matching with fzf's v2 scoring (optimal alignment) and
-  fzf's v1 greedy algorithm as the bounded fallback.
-- Matched positions for highlighting, as byte offsets, plus helpers to
-  turn them into grapheme-aligned spans or rune indexes.
-- Smart / ignore / respect case; smart / fold / respect diacritics and
-  compatibility forms; Unicode-aware character classes.
-- fzf's extended query syntax as an option.
-- Ranking a candidate list: total, stable order (score, tie-breaks,
-  index), top-K in O(n log K), merge of sharded rankings, and
-  `Pattern.Refines` for incremental narrowing while typing.
-- A reusable `Matcher` that allocates nothing per candidate.
-- Edit-distance helpers (Levenshtein, OSA, banded `WithinDistance`,
-  Jaro-Winkler), since no radlib package exports any (see Boundary).
+- Subsequence matching with fzf's v2 scoring and fzf's v1 greedy
+  algorithm as the bounded fallback, under fzf's three schemes.
+- fzf's extended syntax as an option, and fzf's `--exact` swap.
+- Positions for highlighting as byte offsets; `AppendSpans` widens them
+  to grapheme clusters (unicode/segment).
+- Smart / ignore / respect case; smart / fold / respect diacritics.
+- Ranking: total, stable order (score, up to three fzf tie-breaks,
+  index); top-K in O(n log K); `Pattern.Refines` for narrowing while
+  typing; `Matcher.Reset` to reuse buffers across keystrokes.
+- `WithinDistance` (banded Levenshtein / OSA) for typo tolerance on
+  short words.
 
 ## Non-goals
 
-- No index. Candidates are scanned each time; for tens of thousands of
-  documents with word search use text/fts. (A trigram prefilter could be
-  added later as a separate type; see open questions.)
-- No typo tolerance inside fuzzy matching: a subsequence either occurs
-  or not. Typo tolerance for words is text/fts (`word~`) and spelling
-  suggestions are text/spell.
-- No goroutines inside the package. Callers parallelise with one
-  `Matcher` per goroutine and `MergeHits`.
-- No frecency or history weighting. The address bar combines
-  `Result.Score` with its own visit statistics.
-- No phonetic matching, no transliteration (that is text/translit, on
-  PLAN), no locale-specific collation.
+- No index or prefilter. A trigram prefilter for 100k+ candidates may
+  come later as a separate type (decision, see below).
+- No typo tolerance inside fuzzy matching; word typos are text/fts
+  (`word~`), dictionary suggestions text/spell.
+- No goroutines inside the package; callers shard with one Matcher per
+  goroutine. (Merging shards was cut from v0.1.)
+- No frecency or history weighting; the address bar combines
+  `Result.Score` (documented scale, 26m+20 bound per term) with its own
+  visit statistics.
+- No full Levenshtein / OSA / Jaro-Winkler values in v0.1 (cut on
+  review); no phonetic matching, transliteration or collation.
 
-## Reference ("standard")
+## Reference
 
-There is no standard. The reference is fzf (github.com/junegunn/fzf,
-MIT), `src/algo/algo.go` (`FuzzyMatchV2`, `FuzzyMatchV1`,
-`ExactMatchNaive`, `PrefixMatch`, `SuffixMatch`, `EqualMatch`,
-`bonusFor`, `Init(scheme)`), `src/pattern.go` (extended syntax,
-per-term smart case) and `src/result.go` (tie-breaks). We read it for
-the algorithm and constants; no code is copied. The fzf release used
-is pinned in `testdata/FZF_VERSION` when conformance work starts.
+No standard exists. The reference is fzf v0.65.0
+(github.com/junegunn/fzf, MIT licence), read for the algorithm and
+constants only; no code is copied:
 
-### Scoring model (fzf v2)
+- `src/algo/algo.go`: `bonusFor`, `Init(scheme)`, `FuzzyMatchV2`,
+  `FuzzyMatchV1`, `calculateScore`, `exactMatchNaive` (exact and
+  boundary), `PrefixMatch`, `SuffixMatch`, `EqualMatch`.
+- `src/algo/normalize.go`: fzf's Latin fold table.
+- `src/pattern.go`: `BuildPattern`, `parseTerms`, `extendedMatch`.
+- `src/result.go`: `buildResultFromBounds` (tie-break values).
+- `src/options.go`: `parseScheme` (default tie-breaks),
+  `parseTiebreak` (at most three).
 
-Constants: match 16; gap start -3; gap extension -1; boundary 8;
-non-word 8; camelCase / digit 7 (boundary + gap extension); consecutive
-4 (-(gap start + gap extension)); first-rune multiplier 2. Boundary
-after white space and after a delimiter depend on the scheme:
+Numbers in the docs and examples were checked with a small program that
+links fzf v0.65.0's `algo` package (reviewer's check program): "fbr" in
+"FooBar.go" 68 at [0 3 5]; "/b" in "x /b" 62; "cfg" in
+"Configuración global" 62 at runes [0 3 14] (v1 gives 61 at [0 3 5]);
+exact "foo" in "x.foo foo" 80 at 2; boundary "foo" 98 / 95 / 94 in
+"x foo y" / "x foo_bar" / "a_foo bar"; prefix "git" in "git pull" 88;
+exact "pull" in "git pull" 114; equal "abc" 88.
 
-| Scheme | after white space | after delimiter | delimiters | text starts after |
-|---|---|---|---|---|
-| default | 10 | 9 | `/,:;\|` | white space |
-| path | 8 | 9 | `/` | delimiter |
-| history | 8 | 8 | `/,:;\|` | white space |
+### Scoring model
 
-Character classes, from the original (unfolded) rune: white
-(`unicode.IsSpace`), delimiter (in the delimiter set), non-word (other),
-lower (`IsLower`), upper (`IsUpper` or `IsTitle`), letter (other
-`IsLetter`), number (`IsNumber`). Bonus of a rune given the class of the
-rune before it:
+Stated in full in the package doc under "Scoring". Points that the
+first sketch had wrong, now fixed from the source:
 
-1. a letter/number class after white → boundary-white; after delimiter
-   → boundary-delimiter; after non-word → 8;
-2. else lower→upper, or non-number→number → 7;
-3. else the rune is non-word or delimiter → 8; white → boundary-white;
-4. else 0.
+- The word-start bonus applies to every non-white class after white,
+  delimiter or non-word, delimiters and punctuation included
+  (`class >= charNonWord`), so "/b" in "x /b" is 62.
+- Cells are floored at 0 (`max(s1, s2, 0)`, and row 0 likewise).
+- When `s1 + b < s2`, the consecutive bonus is dropped (the cell takes
+  the gap path and the run length resets).
+- One run length per cell, so v2 is a heuristic: it is not guaranteed
+  to score at least the greedy result, and the property test claiming
+  so was removed.
+- Ends tie to the earliest column (`score > maxScore`), and the
+  one-rune pattern stops at the first occurrence with bonus >= 8.
+- Without positions, a fuzzy term's start is the first occurrence of
+  its first rune; that start feeds the tie-breaks. Rank never computes
+  positions, so ranking does not depend on whether a caller asks for
+  them.
+- Exact terms stop at the first occurrence whose first-rune bonus is
+  >= 8, else keep the earliest with the highest bonus; at index 0 the
+  bonus is the white-space boundary bonus whatever the scheme (fzf's
+  `bonusAt`). Boundary terms have their own formula with `_`
+  deductions; equal terms `(16 + w)m + w`.
+- Prefix, suffix and equal skip leading / trailing white space unless
+  the pattern itself starts / ends with white space.
 
-DP (Smith-Waterman-like, local alignment constrained to the whole
-pattern): H[i][j] = best score with pattern rune i matched at candidate
-rune j. A match scores 16 + bonus, where the first pattern rune's bonus
-is doubled, and within a consecutive run the bonus becomes
-max(bonus, 4, bonus of the run's first rune), unless the rune's own
-bonus is >= 8 and greater than the run's first, which restarts the run.
-Gaps between matches cost -3 then -1 per further rune; leading and
-trailing unmatched runes are free. Score = max over the last row; the
-alignment is recovered by backtracking from the best cell (latest
-column on ties), preferring the consecutive path where it scored. Before
-the DP, fzf narrows the candidate to the window between the first
-occurrence of the first pattern rune and the last occurrence of the
-last pattern rune (an O(n) scan, also the fast reject); we do the same,
-which matters for scores only through MaxCells.
+### Fallback and table size
 
-Greedy fallback (fzf v1): forward scan for the first subsequence, then
-backward scan from its end for the shortest window ending there, then
-score that window with the same per-rune rules. Same match set as v2,
-possibly lower score and different positions.
-
-Exact terms: every occurrence is found in linear time (KMP or two-way
-over the normalized runes, not fzf's naive O(nm) scan), and the
-occurrence with the best bonus at its first rune wins (first occurrence
-on ties), scored with the per-rune rules. Prefix/suffix/equal score
-their window the same way after trimming white space.
-
-The doc comment on `Pattern` restates this model. Worked example,
-default scheme, "fbr" against "FooBar": F after text start (white) is a
-boundary, 16 + 2×10 = 36; skip "oo", -3 -1; B is lower→upper, 16 + 7 =
-23; skip "a", -3; r, 16 + 0 = 16. Total 68, positions 0, 3, 5. Tests pin
-the constants with hand-computed cases like this one and check them
-against fzf.
+fzf runs v1 when `N × M > 102400` (N = whole candidate runes, before
+the window is narrowed) or `M > 1000` (int16 safety). We do the same
+with N = max(source runes, folded runes) of the searched candidate, so
+we agree with fzf whenever folding does not expand the text, and the
+table never exceeds MaxCells. Scores fit int16 for M <= 1000 (at most
+26 × 1000 + 20), so the tables are int16 like fzf's.
 
 ### Normalization
 
-Each candidate rune is classified (from the original), then folded
-according to the term's resolved modes into zero, one or two runes,
-each carrying the byte offset of its source rune:
+Per term, the resolved (case, diacritics) mode decides how the
+candidate is folded; the Matcher folds a candidate once per distinct
+mode, at most four. Each folded rune carries its source byte offset and
+the class of its source rune.
 
-- case: simple case folding (`unicode.ToLower`, with `unicode.SimpleFold`
-  so that e.g. the Kelvin sign matches k); final sigma to sigma. No
-  locale tailoring (Turkic dotless i is not special).
-- diacritics/compat (fold mode): NFKD of the rune (unicode/norm
-  `Decomposition(r, true)`), drop combining marks that follow a Latin,
-  Greek or Cyrillic base, ß/ẞ → ss, ſ → s, drop punctuation produced by
-  compatibility decomposition only when the source rune was not
-  punctuation. These are text/fts `normalizeTerm` rules; fts keeps its
-  own copy (see open questions about an `internal/fold`).
-- respect mode: pattern and candidate are NFC (a decomposed "é" in a
-  candidate composes and does not match "e").
+- Case: Unicode simple case folding (`unicode.SimpleFold` orbit),
+  final sigma to sigma.
+- Fold: compatibility decomposition, drop combining marks after Latin,
+  Greek and Cyrillic bases, ß/ẞ → ss, ſ → s (text/fts's
+  `normalizeTerm` rules), plus fzf's stroke, bar, hook and topbar
+  letters that have no decomposition (ł ø đ ħ ŧ ƀ ɨ ʉ ƶ ǥ ɍ ɏ and their
+  capitals; the table is generated from fzf's `normalize.go` entries
+  that our decomposition rule leaves unchanged, with fzf's licence).
+- Respect: NFC.
+- Expansion: one rune can decompose to 18 (U+FDFA). The folded text is
+  capped at MaxCandidateBytes runes (Truncated set), which bounds
+  memory.
+- Smart diacritics resolve like fzf: fold unless the lower-cased term
+  differs from its folded form.
 
-Positions are the source byte offsets, de-duplicated. `AppendSpans`
-widens to grapheme clusters with unicode/segment so highlights never
-split clusters. Matching itself is per rune, like fzf; matching per
-grapheme cluster was considered and rejected: the patterns people type
-are runes, fold mode already removes the main reason (accents as marks),
-and fzf compatibility would break.
+Known differences from fzf, to be listed in the conformance test:
 
-Invalid UTF-8: each bad byte is one rune (U+FFFD for classification,
-non-word) that matches only the same byte in the pattern; its position
-is its own byte offset.
+1. Greek, Cyrillic and compatibility folding (fzf folds Latin only,
+   plus fullwidth punctuation); ß/ẞ → ss; ſ → s.
+2. Case: fzf lowers only runes of class upper with
+   `unicode.To(LowerCase)` (title-case letters such as ǅ are not
+   lowered; σ and ς stay distinct); we use simple case folding and map
+   ς to σ.
+3. SchemePath delimiters are / and \ on every system (fzf: / on Unix,
+   both on Windows).
+4. Truncation at MaxCandidateBytes (fzf has no cap) and the folded-rune
+   term in the fallback test.
+5. Exact-term search is linear (all occurrences in one pass) instead of
+   fzf's naive restart loop; results are identical.
 
 ## API
 
@@ -148,262 +148,249 @@ const DefaultMaxTerms = 64
 const DefaultMaxCandidateBytes = 64 << 10
 const DefaultMaxCells = 100 * 1024
 const DefaultMaxDistanceCells = 16 << 20
-var ErrTooLarge = errors.New("fuzzy: input too large")
+var ErrTooLarge, ErrInvalidOption error
+type LimitError struct{ Limit string; Max, Got int } // wraps ErrTooLarge
 
 type Case int        // CaseSmart (zero), CaseIgnore, CaseRespect
 type Diacritics int  // DiacriticsSmart (zero), DiacriticsFold, DiacriticsRespect
 type Scheme int      // SchemeDefault (zero), SchemePath, SchemeHistory
-
 type Options struct {
-    Case Case; Diacritics Diacritics; Scheme Scheme; Delimiters string
+    Case Case; Diacritics Diacritics; Scheme Scheme
     Extended, Exact bool
     MaxPatternRunes, MaxTerms, MaxCandidateBytes, MaxCells int
 }
 
-type Pattern struct{ ... }
 func Compile(pattern string, opt *Options) (*Pattern, error)
 func (p *Pattern) String() string
 func (p *Pattern) Empty() bool
 func (p *Pattern) Refines(prev *Pattern) bool
-func (p *Pattern) Match(candidate string) (Result, bool)   // pooled, concurrent-safe
+func (p *Pattern) Match(candidate string) (Result, bool)
 func (p *Pattern) NewMatcher() *Matcher
+type Result struct{ Score int; Truncated, Greedy bool }
 
-type Result struct { Score, Start, End int; Truncated, Greedy bool }
-func Match(pattern, candidate string) (score int, ok bool)
-
-type Matcher struct{ ... }
 func (m *Matcher) Pattern() *Pattern
+func (m *Matcher) Reset(p *Pattern)
 func (m *Matcher) Match(candidate string) (Result, bool)
 func (m *Matcher) MatchPositions(candidate string, pos []int) (Result, []int, bool)
-func (m *Matcher) MatchBytes(b []byte) (Result, bool)
 
-type Tiebreak int    // ByLength, ByBegin, ByEnd, ByChunk, ByPathname
-type RankOptions struct { Limit int; Tiebreak []Tiebreak }
-type Hit struct { Index int; Result; keys [5]int32 }
-func (m *Matcher) Rank(candidates []string, opt *RankOptions) []Hit
-func (m *Matcher) RankFunc(n int, candidate func(int) string, opt *RankOptions) []Hit
-func (m *Matcher) AppendRank(dst []Hit, n int, candidate func(int) string, opt *RankOptions) []Hit
-func MergeHits(limit int, lists ...[]Hit) []Hit
+type Tiebreak int // ByLength, ByBegin, ByEnd, ByChunk, ByPathname, ByIndex
+type RankOptions struct{ Limit int; Tiebreak []Tiebreak }
+type Hit struct{ Index int; Result }
+func (m *Matcher) Rank(candidates []string, opt *RankOptions) ([]Hit, error)
+func (m *Matcher) RankFunc(n int, candidate func(int) string, opt *RankOptions) ([]Hit, error)
 
 type Span struct{ Start, End int }
 func AppendSpans(dst []Span, s string, pos []int) []Span
-func AppendRuneIndexes(dst []int, s string, pos []int) []int
 
-func Levenshtein(a, b string) (int, error)
-func OSA(a, b string) (int, error)
-func WithinDistance(a, b string, k int, transpositions bool) bool
-func JaroWinkler(a, b string) (float64, error)
+func WithinDistance(a, b string, k int, transpositions bool) (bool, error)
 ```
 
 Rationale:
 
-- `Compile` + `*Options` (nil = defaults) follows API.md and
-  `fts.New(nil)`; only error is `ErrTooLarge`, like `fts.ParseQuery`
-  never failing on syntax.
-- `Pattern` (immutable, shareable) vs `Matcher` (scratch, one
-  goroutine) mirrors the compiled-regexp / per-goroutine-state split and
-  is what makes "no allocation per candidate" possible. `Pattern.Match`
-  is the convenience path using a `sync.Pool`.
-- `Match` without positions is the hot path for ranking (score rows
-  only, O(m) memory beyond the candidate); positions are computed only
-  for the visible hits.
-- Byte offsets everywhere (API.md: units in the name or doc), with
-  `AppendRuneIndexes` for rune-addressed UIs and `AppendSpans` for
-  grapheme-safe highlighting.
-- `Hit` embeds `Result` so `h.Score` reads naturally; unexported sort
-  keys let `MergeHits` merge shards without the candidate text. Index
-  is the final key, so ranking is a total, stable order.
-- `Refines` encodes the property fzf exploits (filter the previous
-  result when the query grows) without exposing a cache policy.
-- Enum zero values are the defaults (smart case, smart diacritics,
-  default scheme). `Tiebreak` starts at 1 so a zero `Tiebreak` is not a
-  valid criterion and a nil slice means "scheme default", while an
-  empty non-nil slice means index only.
-- Edit-distance functions return `(value, error)` because they are
-  quadratic and API.md forbids unbounded work on untrusted input;
-  `WithinDistance` is the linear, error-free alternative.
+- `Compile(pattern, *Options)`, nil = defaults, copied (API.md,
+  `fts.New(nil)`). Pattern text never fails; only limits and unknown
+  enum values do. `*LimitError` names the limit for callers who show it;
+  `ErrTooLarge` for those who branch.
+- Pattern (immutable, shared) vs Matcher (scratch, one goroutine,
+  `Reset` per keystroke) is what makes "no allocation per candidate"
+  possible; `Pattern.Match` uses a pool for one-off calls.
+- `Match` without positions is the ranking hot path; positions only
+  for displayed hits.
+- Byte offsets everywhere (decision); grapheme-safe spans for display.
+- Tie-breaks follow fzf exactly, including fzf's odd `begin` (uses the
+  smallest end) and hard-coded / and \ for `pathname`. `ByIndex` makes
+  "input order only" explicit, so nil and empty Tiebreak mean the same
+  (the scheme default). At most three criteria, as fzf.
+- Rank returns an error only for bad tie-break lists (ErrInvalidOption),
+  rather than panicking on a value that may come from configuration.
+- Scores are clamped to 0..65535 (fzf sorts on uint16) and that is what
+  `Result.Score` reports, so the documented scale is exact.
+- `WithinDistance` returns an error because a huge k on long strings is
+  quadratic; it answers at once in the cases that need no table.
 
-## Error model
+Cut on review (may return later, add-only): MergeHits and hidden sort
+keys, AppendRank, MatchBytes, package-level Match, AppendRuneIndexes,
+Options.Delimiters, Levenshtein, OSA, JaroWinkler, Result.Start/End.
 
-- `ErrTooLarge` (sentinel): pattern over `MaxPatternRunes`, terms over
-  `MaxTerms`, edit distance over `DefaultMaxDistanceCells`. Wrapped with
-  `%w` and context, e.g. `fuzzy: pattern of 900 runes: input too large`.
-- No syntax errors: every string is a pattern.
-- Over-long candidates are not errors: they are truncated
-  (`Result.Truncated`) or matched greedily (`Result.Greedy`).
-- Panics only for programmer errors: nil `*Pattern`/`*Matcher`, nil
-  `candidate` func with n > 0.
+## Errors
+
+| Condition | Error |
+|---|---|
+| pattern runes > MaxPatternRunes (counted before folding, stops counting early) | `*LimitError{Limit: "MaxPatternRunes"}`, wraps ErrTooLarge |
+| terms > MaxTerms | `*LimitError{Limit: "MaxTerms"}` |
+| unknown Case / Diacritics / Scheme | wraps ErrInvalidOption |
+| unknown, repeated, misplaced (ByIndex not last) or > 3 tie-breaks | Rank / RankFunc: wraps ErrInvalidOption |
+| WithinDistance band > DefaultMaxDistanceCells | `*LimitError{Limit: "MaxDistanceCells"}` |
+
+Not errors: long candidates (Truncated), large tables (Greedy),
+negative limits in Options (defaults), negative RankOptions.Limit (no
+hits). Panics, all documented: nil *Pattern to NewMatcher or Reset,
+nil candidate func with n > 0, methods on nil receivers.
 
 ## Limits
 
 | Limit | Default | On excess |
 |---|---|---|
-| MaxPatternRunes | 512 | Compile: ErrTooLarge |
-| MaxTerms | 64 | Compile: ErrTooLarge |
-| MaxCandidateBytes | 64 KiB | search only the prefix (rune boundary), Truncated |
-| MaxCells | 102,400 (fzf's slab) | greedy v1 for that term, Greedy |
-| DefaultMaxDistanceCells | 16 Mi | ErrTooLarge |
+| MaxPatternRunes | 512 | Compile: LimitError |
+| MaxTerms | 64 | Compile: LimitError |
+| MaxCandidateBytes | 64 KiB, and as many folded runes | search the prefix, Truncated |
+| MaxCells | 102,400 (fzf's) | greedy v1, Greedy |
+| term runes > 1000 | fixed (int16 safety) | greedy v1, Greedy |
+| DefaultMaxDistanceCells | 16 Mi | LimitError |
 
-Per-candidate work is therefore O(MaxCandidateBytes × terms +
-min(cells, MaxCells) × terms) and memory per Matcher is bounded by the
-same numbers. Zero option values mean the defaults, never "unlimited";
-there is no way to disable a limit except setting it very high.
-
-Why truncate rather than reject a long candidate: address-bar history
-contains `data:` URLs of megabytes; their scheme and start are what a
-user types. Truncation keeps them findable at bounded cost.
+Per candidate: O(folded length × modes + terms × length) plus at most
+min(Σ m·n, terms × MaxCells) cells; memory per Matcher about
+50 × MaxCandidateBytes + 4 × MaxCells bytes (3.6 MB at the defaults),
+stated in the Matcher doc. Truncate rather than reject: `data:` URLs in
+history are megabytes, and their start is what people type.
 
 ## Concurrency
 
-`Pattern`: immutable, safe for concurrent use (including
-`Pattern.Match`). `Matcher`: one goroutine at a time. Package functions:
-no state, safe for concurrent use. No package-level mutable state; the
-`sync.Pool` is per Pattern.
+Pattern, Compile, AppendSpans, WithinDistance: safe for concurrent use.
+Matcher: one goroutine at a time. No package-level mutable state; the
+Matcher pool is per Pattern.
 
 ## Boundary with text/fts and text/spell
 
-- text/fts: document index, word tokenization, BM25, query syntax with
-  `word~` typo tolerance via an unexported OSA check
-  (`withinEdits`/`withinEditsRunes` in search.go) and its own
-  normalization (`normalizeTerm` in tokenize.go). Nothing exported
-  overlaps. fuzzy reuses the same fold rules so equivalences agree, and
-  `OSA` has the same semantics as fts's check.
-- text/spell: Hunspell suggestion port (REP/MAP, edit generators,
-  n-gram, LCS, PHONE), all unexported and tied to Hunspell's exact
-  behaviour. No overlap; spell must not switch to fuzzy's helpers
-  because its scores must stay byte-identical to Hunspell's.
-- Neither package may depend on text/fuzzy while it is experimental
-  (API.md). A later `internal/fold` shared by fts and fuzzy is an open
-  question.
+- text/fts: document index, BM25, query syntax; `word~` uses an
+  unexported OSA check (`withinEditsRunes`, search.go) and its own
+  `normalizeTerm` (tokenize.go). Nothing exported overlaps.
+  `WithinDistance(..., true)` has the same semantics as fts's check.
+- text/spell: Hunspell suggestion port (edit generators, n-gram, LCS,
+  PHONE), unexported and pinned to Hunspell's output. No overlap and no
+  sharing: spell's results must stay identical to Hunspell's.
+- Neither may depend on text/fuzzy while it is experimental. A shared
+  `internal/fold` is planned (decision below), and text/fts is not
+  touched by this package's work.
 
 ## Conformance plan
 
-Reference: fzf, MIT licence, pinned release built with Go (or the
-release binary), invoked only by a generator script; default
-`go test` stays hermetic.
-
-`testdata/gen_fzf.sh` (planned):
-
-1. Corpus `testdata/corpus.txt`: about 20,000 lines mixing a Go module
-   file list, a synthetic URL/title history, camelCase and snake_case
-   identifiers, command lines, and a Unicode slice (accented Latin,
-   Greek, Cyrillic, CJK, emoji, NFD text). Generated by a script in
-   testdata from permissively licensed or synthetic sources; provenance
-   recorded beside it.
-2. Patterns `testdata/patterns.txt`: about 500, hand-written (common
-   picker queries) plus random subsequences sampled from corpus lines
-   and random strings, and extended-syntax queries.
-3. For each pattern and each scheme (`default`, `path`, `history`) run
-   `fzf --filter=PAT --scheme=S --tiebreak=index` and record the
-   matched lines in order with scores (fzf has no score output flag;
-   use a small Go program linking fzf's `algo` package at the pinned
-   version, run outside this module, to emit score and positions per
-   line). Store as `testdata/fzf_<scheme>.txt.gz` with the fzf version.
-4. The Go test compares: match sets must be identical; scores and
-   positions identical when the case and fold modes coincide (ASCII
-   patterns; `DiacriticsFold` vs fzf's Latin-only normalize table differ
-   on Greek/Cyrillic, recorded as expected differences in a list, as
-   text/regex does for V8); order identical with `Tiebreak: []` vs
-   `--tiebreak=index`, and with default tie-breaks vs fzf's defaults.
-
-Known intended differences, to list in the test: Greek/Cyrillic and
-compatibility folding; `DiacriticsSmart` (fzf folds a pattern with
-accents too); `Delimiters` under the path scheme on Windows; truncation
-beyond MaxCandidateBytes; exact-term occurrence search being linear
-(same result as fzf's naive search).
-
-Edit distance: table tests from the literature (Levenshtein
-"kitten"/"sitting" = 3, OSA "ca"/"abc" = 3, Jaro-Winkler
-"MARTHA"/"MARHTA" = 0.9611, "DIXON"/"DICKSONX" = 0.8133) and a
-cross-check of `OSA <= k` against fts's internal check over the fts
-test words (test-only, through a copy, not an import).
+- Reference: fzf v0.65.0, MIT. `testdata/fzf/LICENSE` (fzf's licence)
+  and `testdata/fzf/VERSION` sit beside the generated data.
+- Generator: `testdata/fzfgen/`, its own `go.mod` requiring
+  `github.com/junegunn/fzf v0.65.0`, so radlib-go's module never
+  depends on fzf and `go test ./...` stays hermetic (a nested module is
+  outside `./...`).
+  - Per-term data from fzf's `algo` package: for each scheme, one
+    generator process (algo.Init sets globals) runs every term kind
+    (v2 with positions, v1, exact, boundary, prefix, suffix, equal)
+    over the corpus and writes score, start, end and positions.
+  - Whole-pattern data from the fzf binary: `fzf --filter=PAT
+    --scheme=S` (and `--tiebreak=...` variants) with
+    `FZF_DEFAULT_OPTS`, `FZF_DEFAULT_OPTS_FILE` and
+    `FZF_DEFAULT_COMMAND` cleared, for the extended-syntax patterns,
+    giving match sets and order.
+- Corpus: about 300 lines (file paths, URLs and titles, identifiers,
+  command lines, and a small Unicode slice: accented Latin, stroke
+  letters, Greek, CJK, emoji, NFD text), synthetic, provenance noted.
+  Patterns: about 120 (typical picker queries, random subsequences of
+  corpus lines, extended-syntax cases covering every grammar rule above,
+  limit cases at M = 1000 and N × M around 102400).
+- Test: match sets identical; per-term scores and positions identical,
+  and whole-pattern order identical, except the cases listed under
+  "Known differences" (recorded in the test with the reason).
+- Fold table: generated from fzf's `normalize.go` by the same
+  generator, checked in as Go source with fzf's licence notice.
 
 ## Property tests
 
-- Positions are strictly increasing, each at a rune start in the
-  candidate, and the folded runes at those positions spell the folded
-  pattern as a subsequence (for fuzzy terms) or a contiguous run (exact
-  terms).
-- Monotone: if p matches c, every prefix and every subsequence of a
-  plain fuzzy pattern p matches c; `Refines` true implies the match set
-  is a subset (checked over the corpus).
-- Score of the v2 path >= score of the greedy path on the same input;
-  both agree on match/no-match.
-- `MatchPositions` and `Match` agree on score and ok.
-- Rank: output is sorted by the documented order, is a permutation of
-  the matches, top-K equals the first K of the full ranking, and
-  `MergeHits` of shards equals ranking the whole.
-- Case/diacritic: CaseIgnore result is unchanged by changing the case
-  of the candidate; DiacriticsFold result unchanged by NFC/NFD
-  conversion of the candidate.
-- Edit distance: metric axioms (identity, symmetry, triangle for
-  Levenshtein), `WithinDistance(a,b,k)` == (`Levenshtein(a,b) <= k`).
+- Positions strictly increasing, at rune starts, and the folded runes
+  there spell the folded term as a subsequence (fuzzy) or contiguously
+  (exact, prefix, suffix, equal, boundary).
+- Monotone: if a plain fuzzy pattern matches, every prefix and every
+  subsequence of it matches; `Refines` true implies match-set inclusion
+  over the corpus and random patterns.
+- v2 and v1 agree on match / no match (no claim about scores).
+- `Match` and `MatchPositions` agree on Result.
+- Rank output is sorted by the documented order, a permutation of the
+  matches; top-K equals the first K of the full ranking; Reset then
+  Rank equals a fresh Matcher.
+- CaseIgnore unchanged by changing candidate case; DiacriticsFold
+  unchanged by NFC/NFD conversion of the candidate.
+- WithinDistance equals a plain full-table distance <= k on small
+  inputs; symmetric.
 
 ## Fuzz plan
 
-- `FuzzCompile(pattern, opts bits)`: no panic; either ErrTooLarge or a
-  pattern whose `String` round-trips.
-- `FuzzMatch(pattern, candidate, opts bits)`: no panic; positions valid
-  (increasing, in range, rune starts); `Spans` valid and grapheme
-  aligned; Match/MatchPositions agree; per-call time bounded (the test
-  fails if a single match takes more than a budget derived from the
-  limits, measured as DP cells visited by an internal counter, not wall
-  time, so it is deterministic).
-- `FuzzDistance(a, b, k)`: no panic; ErrTooLarge exactly when over the
-  cell limit; `WithinDistance` agrees with the full computation.
-- Seeds: corpus lines, invalid UTF-8, huge runs of one rune
-  ("aaaa…" vs "aaa…b", the DP's worst case), long patterns at the limit.
+- `FuzzCompile(pattern, option bits)`: no panic; error only
+  LimitError or ErrInvalidOption; String round-trips.
+- `FuzzMatch(pattern, candidate, option bits)`: no panic; positions
+  valid; spans valid and grapheme-aligned; Match and MatchPositions
+  agree; work bounded, checked with an internal cell and step counter
+  against the documented bound (deterministic, no wall clock).
+- `FuzzWithinDistance(a, b, k)`: no panic; agrees with the full table
+  when under the limit.
+- Seeds: corpus lines, invalid UTF-8, U+FDFA runs, "aaaa…" vs
+  "aaa…b", patterns at the limits.
 
 ## Comparison with Go packages (API ideas only, no code)
 
-- github.com/junegunn/fzf `src/algo`: the reference; internal API over
-  `util.Chars` and a slab, not meant as a library.
-- github.com/sahilm/fuzzy: `Find(pattern, []string) Matches` with
-  positions; simple bonuses, not fzf's; allocates per candidate. We take
-  the `Source` idea as `RankFunc`.
-- github.com/lithammer/fuzzysearch: substring-subsequence match plus
-  Levenshtein rank; no positions, no scoring bonuses.
-- github.com/ktr0731/go-fuzzyfinder: a full TUI finder around a
-  matcher; we provide only the matcher.
-- github.com/agnivade/levenshtein, github.com/hbollon/go-edlib: edit
-  distances; we add the bounded `WithinDistance` and the cell limit.
+- fzf `src/algo`: the reference; internal API over a slab, not a library.
+- github.com/sahilm/fuzzy: `Find` with positions and a `Source`
+  interface (our RankFunc); simpler bonuses; allocates per candidate.
+- github.com/lithammer/fuzzysearch: subsequence test plus Levenshtein
+  rank; no positions or bonuses.
+- github.com/ktr0731/go-fuzzyfinder: a TUI around a matcher; we provide
+  the matcher only.
+- github.com/agnivade/levenshtein: full distance; we offer the bounded
+  test only.
 
-## Open questions (reviewer / Library Manager)
+## Review findings and how they were handled (revision 2)
 
-1. radlux fold-in: PLAN's "Repo-survey fold-in candidates" lists radlux
-   (Josh's app: calculator, fuzzy matching). radlux is not in this
-   environment, so its matcher was not read. Should text/fuzzy absorb
-   its behaviour (scoring, query syntax, any ranking extras such as
-   frecency) or replace it? Someone with radlux access should diff its
-   scoring against the model above before stage 2.
-2. Diacritic folding scope: fts rules (Latin/Greek/Cyrillic plus
-   compatibility) vs fzf's Latin-only table. Proposed: fts rules, with
-   the differences listed in conformance. Agree?
-3. Should fold rules move to `internal/fold` shared by text/fts and
-   text/fuzzy (fts unchanged in behaviour)? That touches a stable
-   package, so it needs a reviewer's yes.
-4. Edit-distance helpers returning `(int, error)` vs truncating
-   silently: is the error worth the ergonomics? Alternative: drop
-   Levenshtein/OSA/JaroWinkler from v0.1 and ship only
-   `WithinDistance`.
-5. `ByChunk` and the exact tie-break definitions should be checked
-   against the pinned fzf release's result.go; drop any criterion that
-   fzf version lacks.
-6. Default `MaxCandidateBytes` 64 KiB: enough for the address bar?
-7. Is a trigram prefilter / index type (for 100k+ history entries) in
-   scope for this package later, or a separate one?
-8. Should radui's completion widgets get `Result` positions as byte
-   offsets (proposed) or rune indexes by default?
+1. fzf v0.65.0 pinned; bonus rules rewritten from `bonusFor`
+   (delimiters and punctuation get word-start bonuses); "/b" 62.
+2. DP: floor at 0, consecutive bonus dropped when `s1+b < s2`, one run
+   length per cell; "v2 >= greedy" removed.
+3. Earliest end wins; example fixed to 62 at runes [0 3 14].
+4. v1 when N × M > MaxCells (whole candidate, before narrowing) or
+   M > 1000; N counts source and folded runes; int16 justified.
+5. Exact: first occurrence with bonus >= 8; boundary formula with `_`
+   deductions documented and checked (98 / 95 / 94).
+6. Grammar per `parseTerms`: only lone `$` literal; lone ! ^ ' dropped;
+   leading `|` literal, trailing dropped; `'foo$` is exact "foo".
+   DiacriticsSmart removed from the differences (fzf smart-folds too).
+7. Tie-breaks per result.go: ByBegin uses the smallest end minus
+   leading white space; ByPathname uses / and \ as fzf; starts are the
+   first occurrence of the first rune; at most three; scores clamped to
+   0..65535; empty and negation-only patterns rank in input order.
+8. Folded text capped at MaxCandidateBytes runes (U+FDFA → 18), memory
+   bound restated; stroke letters added; case and sigma differences
+   listed.
+9. WithinDistance: early false / true, band, cell limit with error.
+10. Compile counts raw pattern runes first.
+11. Cut list applied; Reset added; Refines made precise.
+12. ByIndex added; nil and empty Tiebreak mean the same; out-of-range
+    enums give ErrInvalidOption; negative Limit returns no hits.
+13. Conformance rewritten: per-scheme algo generator, fzf binary with
+    the env cleared, nested-module generator, LICENSE beside data,
+    smaller corpus.
+14. Bound in the Matcher godoc; one fold per (case, diacritics) mode.
 
-## Pick-up notes (paused 2026-12-09 5:30 AM CST)
+Documentation gate: package doc rewritten as the planned doc in full
+(purpose, quick start with expected output and a score walk-through,
+when to use something else, Choosing, full scoring model, text, limits,
+concurrency, status); every identifier documents behaviour, errors,
+concurrency, retention, zero values and units; the extended and
+Refines examples fixed; no reference to this file from the docs.
 
-Josh paused large feature work, sketch/* toolkit packages included (Library Manager, 2026-12-09). Stage: API sketch only; nothing implemented. Not yet sent to the Library Manager for approval.
+## Decisions (Library Manager, via coordinator, 2026-12-09)
 
-**Done.** First sketch (27ca7a5). Review verdict: revise and re-review. Findings sent to the builder; revision not started.
+- radlux's fuzzy matching is to be replaced by text/fuzzy; whether it
+  needs frecency hooks is checked later when radlux is read (raised by
+  the coordinator with the Library Manager). radlux is not in this
+  environment.
+- Fold = text/fts's rules plus fzf's stroke letters.
+- `internal/fold` shared with text/fts: planned; fts switches only in a
+  separate change after a per-rune equivalence test. Not touched now.
+- Edit distance: WithinDistance only in v0.1.
+- MaxCandidateBytes 64 KiB is fine.
+- Prefilter / index: later, as a separate type.
+- Positions are byte offsets.
 
-**Next (review findings to apply).** Reviewer artefacts (fzf sources, check program) were in the session scratchpad and may be gone; rebuild from fzf v0.65.0.
-- [must] Pin fzf v0.65.0 and rewrite scoring from it: boundary bonus also for delimiters; DP cells floored at 0; consecutive bonus dropped when s1+b < s2; ties go to the earliest column; v1 fallback when whole-candidate runes × M > 102400 or M > 1000; exact terms stop at the first occurrence with first-rune bonus ≥ 8; 'boundary' formula; grammar fixes (lone $ only literal, leading | literal); tie-break definitions per fzf result.go; fold expansion up to 18 runes; stroke letters ł ø đ ħ; WithinDistance limits; check raw pattern length first.
-- [should] Cut from v0.1: MergeHits, AppendRank, MatchBytes, package-level Match, AppendRuneIndexes, Delimiters, Levenshtein/OSA/JaroWinkler, Result.Start/End. Add Matcher.Reset and ByIndex. Conformance generator in testdata/fzfgen (own go.mod), fzf LICENSE beside the data, small corpus.
-- Documentation gate: compiling quick start, score scale, a "Choosing" section, fix the extended and Refines examples.
+## Open questions
 
-**Open questions.** radlux: replace with fuzzy (ask the Library Manager; read radlux for frecency hooks later). internal/fold shared with text/fts only in a separate change after a per-rune equivalence test.
+1. Rank returning `([]Hit, error)` only for bad tie-break lists: keep,
+   or validate tie-breaks in a constructor (`NewRankOptions`) so Rank
+   cannot fail?
+2. SchemePath treating `\` as a delimiter on Unix (differs from fzf on
+   Unix) — acceptable for radui's cross-platform file picker?

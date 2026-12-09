@@ -1,36 +1,59 @@
 package fuzzy
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
-// Limits used when the corresponding [Options] field is zero. They are
-// safe for untrusted input and generous for real pickers.
+// Limits used when the corresponding [Options] field is zero (or
+// negative). They are safe for untrusted input and generous for real
+// pickers.
 const (
-	// DefaultMaxPatternRunes is the longest pattern, in runes after
-	// normalization, that Compile accepts.
+	// DefaultMaxPatternRunes is the longest pattern Compile accepts, in
+	// runes of the pattern as given (before any folding). Compile
+	// checks it before doing any other work.
 	DefaultMaxPatternRunes = 512
 
-	// DefaultMaxTerms is the most terms (counting each alternative of an
-	// OR group) an extended pattern may have.
+	// DefaultMaxTerms is the most terms an extended pattern may have,
+	// counting each alternative of an OR group.
 	DefaultMaxTerms = 64
 
-	// DefaultMaxCandidateBytes is how much of a candidate is searched,
-	// in UTF-8 bytes: 64 KiB.
+	// DefaultMaxCandidateBytes is how much of a candidate is searched:
+	// 64 KiB of UTF-8, and at most this many runes after folding.
 	DefaultMaxCandidateBytes = 64 << 10
 
-	// DefaultMaxCells is the largest score table, in cells (pattern runes
-	// times candidate runes), that the optimal algorithm fills for one
-	// term. It equals fzf's own threshold (100 × 1024), above which fzf
-	// also falls back to its greedy algorithm, so the two agree.
+	// DefaultMaxCells is the largest score table, in cells, that the
+	// optimal algorithm fills for one fuzzy term: term runes times
+	// candidate runes. It equals fzf's own threshold (100 × 1024).
 	DefaultMaxCells = 100 * 1024
 )
 
-// Errors returned by this package.
-var (
-	// ErrTooLarge means a pattern is longer than Options.MaxPatternRunes
-	// or has more than Options.MaxTerms terms, or that an edit-distance
-	// computation would exceed DefaultMaxDistanceCells.
-	ErrTooLarge = errors.New("fuzzy: input too large")
-)
+// ErrTooLarge means a pattern has more runes than
+// Options.MaxPatternRunes or more terms than Options.MaxTerms, or that
+// WithinDistance would exceed DefaultMaxDistanceCells. Errors that wrap
+// it are *LimitError values.
+var ErrTooLarge = errors.New("fuzzy: input too large")
+
+// ErrInvalidOption means an Options or RankOptions field holds a value
+// that is not one of its documented constants (for example Case(7)), or
+// that a Tiebreak list breaks the rules given on RankOptions.Tiebreak.
+var ErrInvalidOption = errors.New("fuzzy: invalid option")
+
+// LimitError reports which limit an input exceeded. It wraps
+// ErrTooLarge, so errors.Is(err, ErrTooLarge) is true.
+type LimitError struct {
+	Limit string // the limit's name, such as "MaxPatternRunes"
+	Max   int    // the limit in effect
+	Got   int    // the size found; for runes, a lower bound when counting stopped early
+}
+
+// Error returns "fuzzy: <Limit> exceeded (<Got> > <Max>)".
+func (e *LimitError) Error() string {
+	return fmt.Sprintf("fuzzy: %s exceeded (%d > %d)", e.Limit, e.Got, e.Max)
+}
+
+// Unwrap returns ErrTooLarge.
+func (e *LimitError) Unwrap() error { return ErrTooLarge }
 
 // errUnimplemented is returned by the sketch's stubs.
 var errUnimplemented = errors.New("fuzzy: not implemented")
@@ -38,227 +61,229 @@ var errUnimplemented = errors.New("fuzzy: not implemented")
 // Case says how letter case is compared.
 type Case int
 
-// The case modes.
+// The case modes. Any other value makes Compile fail with
+// ErrInvalidOption.
 const (
-	// CaseSmart ignores case unless the pattern (or, with
-	// Options.Extended, the term) contains an upper-case or title-case
-	// letter, as fzf, vim's smartcase and ripgrep do. It is the zero
-	// value.
+	// CaseSmart ignores case unless the pattern contains an upper-case
+	// letter; with Options.Extended the decision is made per term. It
+	// is the zero value.
 	CaseSmart Case = iota
-	// CaseIgnore always ignores case (simple case folding plus the
-	// special cases listed under Diacritics).
+	// CaseIgnore always ignores case, using Unicode simple case folding.
 	CaseIgnore
 	// CaseRespect compares case exactly.
 	CaseRespect
 )
 
-// Diacritics says whether accents and compatibility forms are folded
-// before comparing.
+// Diacritics says whether accents and similar marks are folded away
+// before comparing, so that "e" also matches "é".
 type Diacritics int
 
-// The diacritic modes.
+// The diacritic modes. Any other value makes Compile fail with
+// ErrInvalidOption.
 const (
-	// DiacriticsSmart folds unless the pattern (or term) itself contains
-	// a rune that folding would change, so "cafe" matches "café" but
-	// "café" matches only "café". It is the zero value.
+	// DiacriticsSmart folds unless the pattern (or, with
+	// Options.Extended, the term) itself contains a rune that folding
+	// changes: "cafe" matches "café", but "café" matches only "café".
+	// It is the zero value.
 	DiacriticsSmart Diacritics = iota
-	// DiacriticsFold always folds: compatibility decomposition (NFKD),
-	// then combining marks after Latin, Greek and Cyrillic letters are
-	// dropped, "ß" and "ẞ" become "ss", final sigma becomes sigma and
-	// long s becomes s. These are text/fts DefaultTokenizer's
-	// equivalences.
+	// DiacriticsFold always folds. Folding maps each rune to its
+	// compatibility decomposition, drops combining marks that follow a
+	// Latin, Greek or Cyrillic letter, maps ß and ẞ to "ss", ſ to s and
+	// final ς to σ, and maps Latin letters with a stroke, bar or hook
+	// that have no decomposition to their base letter (ł→l, ø→o, đ→d,
+	// ħ→h, ŧ→t, ƀ→b, ɨ→i, ʉ→u, ƶ→z and the rest of that family).
+	// Fullwidth and other compatibility forms fold too: "ｆｕｌｌ"
+	// matches "full".
 	DiacriticsFold
-	// DiacriticsRespect does not fold; pattern and candidate are compared
-	// in NFC, so a decomposed "é" in a candidate is one rune and does not
-	// match "e".
+	// DiacriticsRespect does not fold. Pattern and candidate are
+	// compared in NFC, so a decomposed "é" in a candidate is one
+	// character and does not match "e".
 	DiacriticsRespect
 )
 
-// Scheme selects fzf's scoring scheme: which characters count as
-// delimiters and how boundary bonuses are weighted.
+// Scheme selects which characters count as delimiters and how word
+// starts are weighted. The schemes are fzf's.
 type Scheme int
 
-// The schemes.
+// The schemes. Any other value makes Compile fail with
+// ErrInvalidOption.
 const (
-	// SchemeDefault is fzf --scheme=default: delimiters are / , : ; |,
-	// a boundary after white space scores 10, after a delimiter 9, after
-	// other punctuation 8. The start of the text counts as following
-	// white space. It is the zero value.
+	// SchemeDefault suits general text such as command names and
+	// titles. Delimiters are / , : ; |. A word start after white space
+	// earns 10, after a delimiter 9, after other punctuation 8; the
+	// start of the candidate counts as following white space. Default
+	// tie-break: ByLength. It is the zero value.
 	SchemeDefault Scheme = iota
-	// SchemePath is fzf --scheme=path, for file paths: the delimiter is
-	// "/" (on every system; set Options.Delimiters for "\"), a boundary
-	// after white space scores 8 and after a delimiter 9, and the start
-	// of the text counts as following a delimiter. Its default
-	// tie-breaks are ByPathname then ByLength.
+	// SchemePath suits file paths. Delimiters are / and \ (on every
+	// system). A word start after white space earns 8, after a
+	// delimiter 9, after other punctuation 8; the start of the
+	// candidate counts as following a delimiter. Default tie-breaks:
+	// ByPathname, then ByLength.
 	SchemePath
-	// SchemeHistory is fzf --scheme=history, for command history: every
-	// boundary scores 8, and score ties keep input order.
+	// SchemeHistory suits command history, where recency (input order)
+	// matters most. Delimiters are those of SchemeDefault; every word
+	// start earns 8. Default tie-break: none (input order).
 	SchemeHistory
 )
 
-// Options configure Compile. The zero value, and a nil *Options, mean
-// smart case, smart diacritic folding, the default scheme, plain
-// (non-extended) fuzzy matching and the default limits.
+// Options configure Compile. A nil *Options, like the zero Options,
+// means: smart case, smart diacritic folding, SchemeDefault, one plain
+// fuzzy term, and the default limits. Compile copies the struct; later
+// changes to it do not affect a compiled Pattern.
 type Options struct {
 	// Case selects case sensitivity. Zero means CaseSmart.
 	Case Case
 
-	// Diacritics selects accent and compatibility folding. Zero means
-	// DiacriticsSmart.
+	// Diacritics selects accent folding. Zero means DiacriticsSmart.
 	Diacritics Diacritics
 
-	// Scheme selects the bonus weights and delimiters. Zero means
-	// SchemeDefault.
+	// Scheme selects delimiters, word-start weights and the default
+	// tie-breaks. Zero means SchemeDefault.
 	Scheme Scheme
 
-	// Delimiters, when not empty, replaces the scheme's delimiter
-	// characters (the runes that earn the delimiter boundary bonus).
-	Delimiters string
-
-	// Extended reads the pattern as fzf's extended search syntax. The
-	// pattern is split into terms at unescaped spaces ("\ " is a literal
-	// space). Each term is, by its form:
+	// Extended reads the pattern as a list of terms instead of one
+	// fuzzy term (this is fzf's "extended search"). Leading spaces and
+	// unescaped trailing spaces are removed, then the pattern is split
+	// at runs of spaces; "\ " is a literal space inside a term. Each
+	// term's form decides how it matches:
 	//
-	//	fbr       fuzzy subsequence
-	//	'fbr      exact substring
-	//	'fbr'     exact substring starting and ending at word boundaries
-	//	^fbr      prefix (leading white space of the candidate ignored)
-	//	fbr$      suffix (trailing white space ignored)
-	//	^fbr$     the whole candidate, white space trimmed
-	//	!fbr      must not contain the exact substring
-	//	!^fbr     must not start with
-	//	!fbr$     must not end with
-	//	!'fbr     must not contain as a fuzzy subsequence
+	//	abc      fuzzy: a, b, c appear in this order (a subsequence)
+	//	'abc     exact: contains "abc"
+	//	'abc'    boundary: contains "abc" as a whole word (see below)
+	//	^abc     prefix: starts with "abc", ignoring leading white space
+	//	abc$     suffix: ends with "abc", ignoring trailing white space
+	//	^abc$    equal: is "abc", ignoring surrounding white space
+	//	!abc     does not contain "abc"
+	//	!^abc    does not start with "abc"
+	//	!abc$    does not end with "abc"
+	//	!'abc    does not contain a, b, c as a subsequence
 	//
-	// All terms must match (AND). A term "|" between two terms makes
-	// them alternatives: "a | b c" means (a OR b) AND c. A term that is
-	// only an operator ("^", "$", "!", "'"), and a "|" with no term on
-	// one side, is matched literally as a fuzzy term. Smart case and
-	// smart diacritics apply per term. Parsing never fails.
+	// The prefixes are read in this order: "!" first, then a trailing
+	// "$", then "'" or "^". So "'abc$" is an exact term for "abc" (the
+	// "$" is dropped, not kept as a suffix), and "'abc'" needs at least
+	// three runes including the quotes. A boundary term matches only
+	// where the text starts at a word start and ends before white space,
+	// punctuation or the end.
 	//
-	// When false the whole pattern, spaces included, is one fuzzy term.
+	// A term that is only "$" matches a literal "$". A term that is only
+	// "!", "^" or "'" is dropped. All remaining terms must match (AND).
+	// A "|" term between two terms makes them alternatives of one group:
+	// "a | b c" means (a OR b) AND c. A "|" at the start of the pattern,
+	// or right after another "|", is a literal fuzzy term "|"; a "|" at
+	// the end is dropped. Parsing never fails.
+	//
+	// When Extended is false the whole pattern, spaces included, is one
+	// fuzzy term (or exact, with Exact).
 	Extended bool
 
-	// Exact makes plain terms exact substrings and 'term fuzzy, as fzf
-	// --exact does. It applies with or without Extended.
+	// Exact swaps the meaning of plain and quoted terms: "abc" is an
+	// exact term and "'abc" a fuzzy one (fzf --exact). Boundary terms
+	// are unchanged.
 	Exact bool
 
-	// MaxPatternRunes bounds the pattern length in runes after
-	// normalization. Zero means DefaultMaxPatternRunes.
+	// MaxPatternRunes bounds the pattern, in runes as given. Longer
+	// patterns make Compile fail with a *LimitError. Zero or negative
+	// means DefaultMaxPatternRunes.
 	MaxPatternRunes int
 
-	// MaxTerms bounds the number of extended-syntax terms. Zero means
-	// DefaultMaxTerms.
+	// MaxTerms bounds the number of extended-syntax terms, counting
+	// each OR alternative. Zero or negative means DefaultMaxTerms.
 	MaxTerms int
 
-	// MaxCandidateBytes bounds how much of each candidate is searched,
-	// in UTF-8 bytes; the rest is ignored and Result.Truncated is set.
-	// The cut is at a rune boundary. Zero means
-	// DefaultMaxCandidateBytes.
+	// MaxCandidateBytes bounds how much of each candidate is searched:
+	// the first MaxCandidateBytes bytes, cut at a rune boundary, and of
+	// those only as many as fold to at most MaxCandidateBytes runes.
+	// The rest is ignored and Result.Truncated is set. Zero or negative
+	// means DefaultMaxCandidateBytes.
 	MaxCandidateBytes int
 
-	// MaxCells bounds the optimal algorithm's table per term, in cells
-	// (term runes times candidate runes). Larger cases use the greedy
-	// algorithm, which finds the same matches in linear time but may
-	// score them lower. Zero means DefaultMaxCells.
+	// MaxCells bounds the optimal algorithm's table for one fuzzy term,
+	// in cells. When term runes × candidate runes exceeds it (counting
+	// the candidate's runes before and after folding, whichever is
+	// more, over the whole searched candidate), or the term has more
+	// than 1000 runes, the term is matched by the greedy algorithm
+	// instead and Result.Greedy is set. Zero or negative means
+	// DefaultMaxCells.
 	MaxCells int
 }
 
-// Pattern is a compiled pattern. Use Compile; the zero Pattern is not
-// usable. A Pattern is immutable and safe for concurrent use.
-//
-// # Scoring
-//
-// A fuzzy term scores the best alignment of its runes, in order, with
-// runes of the candidate. Each matched rune scores 16 plus a bonus that
-// depends on the character class of the candidate rune and of the rune
-// before it (classes: white space, delimiter, other non-word, lower,
-// upper, other letter, number; the rune before the text is white space,
-// or a delimiter under SchemePath):
-//
-//	word start after white space           10 (8 for path, history)
-//	word start after a delimiter            9 (8 for history)
-//	word start after other non-word         8
-//	lower→upper (camelCase), non-digit→digit 7
-//	a non-word or delimiter rune itself     8
-//	a white-space rune itself              10 (8 for path, history)
-//
-// A word start is a letter or digit after a non-letter-or-digit. The
-// first pattern rune's bonus counts twice. Inside a run of consecutive
-// matched runes each rune gets at least 4, and at least the bonus of the
-// run's first rune, unless its own bonus is a boundary of 8 or more and
-// larger, which starts a new run. A gap of skipped candidate runes
-// between matched runes costs 3 for the first and 1 for each further
-// rune; runes before the first and after the last match cost nothing.
-// Classes are taken from the original candidate runes, so camelCase is
-// seen even when case is ignored.
-//
-// Exact, prefix, suffix and equal terms score their matched window with
-// the same rules (an exact term chooses the occurrence with the best
-// first-rune bonus, as fzf does). Negated terms score 0. An extended
-// pattern scores the sum of its terms; an OR group scores its first
-// matching alternative. The empty pattern matches everything with score
-// 0 and no positions.
+// Pattern is a compiled pattern. Create one with Compile; the zero
+// Pattern is not usable, and methods on a nil *Pattern panic. A Pattern
+// never changes after Compile and is safe for concurrent use by any
+// number of goroutines.
 type Pattern struct {
 	src string
 	opt Options
 }
 
-// Compile compiles pattern with the given options; nil means the
-// defaults. It copies opt.
+// Compile parses pattern and prepares it for matching. opt may be nil
+// for the defaults; Compile copies it and keeps nothing that refers to
+// it.
 //
-// It returns an error wrapping ErrTooLarge when the pattern exceeds
-// MaxPatternRunes or MaxTerms; it never fails otherwise.
+// Errors: a *LimitError wrapping ErrTooLarge when pattern has more than
+// MaxPatternRunes runes (checked before any normalization, so a huge
+// pattern costs no folding work) or more than MaxTerms terms; an error
+// wrapping ErrInvalidOption for an unknown Case, Diacritics or Scheme
+// value. The pattern text itself never causes an error: every string is
+// a valid pattern, and invalid UTF-8 bytes match only the same bytes.
 func Compile(pattern string, opt *Options) (*Pattern, error) {
 	_ = pattern
 	_ = opt
 	return nil, errUnimplemented
 }
 
-// String returns the pattern text as given to Compile.
+// String returns the pattern text exactly as given to Compile.
 func (p *Pattern) String() string { return p.src }
 
-// Empty reports whether the pattern has no terms (an empty or all-space
-// pattern), so that it matches every candidate with score 0.
+// Empty reports whether the pattern has no terms: it is empty, or (with
+// Extended) only spaces and dropped operators. An empty pattern matches
+// every candidate with score 0 and no positions, and Rank returns
+// candidates in input order.
 func (p *Pattern) Empty() bool { panic("unimplemented") }
 
-// Refines reports whether every candidate p matches is also matched by
-// prev, so a picker may filter prev's matches instead of the whole list
-// when the user types another character. It is true when both have the
-// same options, case and diacritic modes resolve the same way, and p's
-// terms extend prev's without negation or OR changes; it may return
-// false when refining would in fact be safe. A nil prev returns false.
+// Refines reports whether every candidate that p matches is certain to
+// be matched by prev, so a picker can filter prev's hits instead of the
+// whole list when the user types more. It returns true only when p and
+// prev were compiled with equal Options, each term resolved to the same
+// case and diacritic mode, and either
+//
+//   - neither is extended and prev's text is a prefix of p's text, or
+//   - both are extended, prev has no more groups than p, every group of
+//     prev except the last is identical to p's group at the same place,
+//     and prev's last group is identical to p's or is a single
+//     non-negated fuzzy, exact or prefix term whose text is a prefix of
+//     the text of p's single term of the same kind at that place.
+//
+// Suffix, equal, boundary and negated terms, and OR groups, never
+// extend; they must be identical. It returns false for a nil prev and
+// may return false where refining would in fact be safe.
 func (p *Pattern) Refines(prev *Pattern) bool { panic("unimplemented") }
 
-// Match reports whether candidate matches and its score, using a pooled
-// Matcher. It is safe for concurrent use; in a loop, a Matcher is
-// cheaper.
+// Match reports whether candidate matches p and with what score. It
+// uses an internal pool of Matchers, so it is safe for concurrent use,
+// but in a loop over many candidates a Matcher (or Rank) is faster.
+// candidate is not retained.
 func (p *Pattern) Match(candidate string) (Result, bool) { panic("unimplemented") }
 
 // Result describes one match.
 type Result struct {
-	// Score is the match score; higher is better. Scores of different
-	// candidates against the same Pattern are comparable.
+	// Score says how good the match is; higher is better. It is the sum
+	// of the scores of the pattern's terms, clamped to 0..65535. A term
+	// of m runes scores at most 26m+10 (a boundary term at most 26m+20)
+	// under any scheme, and a negated term scores 0. Each matched
+	// rune contributes 16 plus its bonus, and gaps subtract, so dividing
+	// Score by the bound for the pattern gives a rough quality between
+	// 0 and 1 for mixing with other signals such as visit counts.
+	// Scores are comparable only between candidates matched against
+	// the same Pattern.
 	Score int
 
-	// Start and End are the byte offsets of the first matched rune and
-	// just past the last, in the original candidate. For a negated-only
-	// pattern they are both 0.
-	Start, End int
-
 	// Truncated reports that the candidate was longer than
-	// Options.MaxCandidateBytes and only its start was searched.
+	// Options.MaxCandidateBytes and only its beginning was searched.
 	Truncated bool
 
-	// Greedy reports that the greedy algorithm was used for at least one
-	// term because its table would exceed Options.MaxCells, so the score
-	// may be lower than the optimal one.
+	// Greedy reports that at least one fuzzy term was too large for
+	// Options.MaxCells and was matched by the greedy algorithm, whose
+	// score and positions may differ from the optimal ones.
 	Greedy bool
-}
-
-// Match is a shortcut for compiling pattern with default options and
-// matching candidate. An over-long pattern does not match.
-func Match(pattern, candidate string) (score int, ok bool) {
-	_, _ = pattern, candidate
-	return 0, false
 }

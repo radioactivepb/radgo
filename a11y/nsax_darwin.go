@@ -4,7 +4,6 @@ package a11y
 
 import (
 	"fmt"
-	"os"
 	"slices"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -92,7 +91,7 @@ func Open(o Options) (*Adapter, error) {
 	}
 	return &Adapter{
 		o:       o,
-		force:   os.Getenv("RADUI_A11Y") != "",
+		force:   forcedActive(),
 		windows: map[uint32]*axWindow{},
 		elems:   map[darwin.ID]axRef{},
 		classes: map[uint8]darwin.ID{},
@@ -101,8 +100,8 @@ func Open(o Options) (*Adapter, error) {
 }
 
 // Active reports whether an assistive technology is running: VoiceOver
-// or Switch Control, or RADUI_A11Y is set. OnActive is called when this
-// changes. Call it on the main thread.
+// or Switch Control, or RADUI_A11Y is set to a true value. OnActive is
+// called when this changes. Call it on the main thread.
 func (a *Adapter) Active() bool {
 	if a.closed {
 		return false

@@ -3415,3 +3415,26 @@ Estimates from memory, unverified:
   - NixOS, Guix, Flatpak, Snap, arm64, musl and NVIDIA;
   - every B estimate;
   - the Go 1.29 RC dates.
+
+## Release notes pending (branch consolidation, 2026-12-09)
+
+Behaviour changes that landed on main while the open branches were merged. Fold these into the next release notes. Kept by the reviewer; add a line when a merge changes what a caller sees.
+
+- archive/sevenzip: `DefaultMaxFiles` lowered to 262,144; one shared header memory budget; at most 32 coders per folder; `ErrTooManyEntries`. See DECISIONS.md, 2026-12-09.
+- unicode/bidi: "\r\n" is one paragraph separator (was two); the zero `Result` behaves like `Resolve("")`.
+- doc/markdown: a footnote that refers to itself no longer overflows the stack.
+- media/matroska: zlib and header-stripping ContentEncodings are decoded; tracks with other encodings return a `*TrackError` instead of encoded bytes; `Reader.TrackErr` is new.
+- compress/zstd: offset code 31 and dictionary repeat offsets of 2 GiB or more are refused on 32-bit platforms (was a panic).
+- archive/squashfs: `Write` returns an error for a name over 256 bytes or a symlink target over 4,096 bytes, and follows a symlinked root.
+- text/regex: characters scanned by repeats and back references count against `BacktrackLimit` and `SearchLimit`; a negative lastIndex is treated as 0.
+- intl/number: `PluralOperand` of NaN or an infinity returns "NaN" or "Infinity" (was "0"); `FormatString` refuses "_" in 0x/0o/0b strings and formats values beyond float64 as infinity.
+- intl/plural: `ParseOperands` refuses malformed numbers such as "e5" and ".5e1".
+- image/webp: `MaxPixels` also bounds the total area of the frames `DecodeAll` returns; an animation frame takes its size from its bitstream; ALPH pre-processing values over 1 are refused.
+- web/html: `Parser.MaxDepth` (default 512) bounds the stack of open elements; start tags past it are ignored.
+- web/css/cascade: var() substitution is bounded per element.
+- net/doh: responses longer than 65,535 bytes are refused.
+- net/quic: a RESET_STREAM final size past the stream limit is FLOW_CONTROL_ERROR; queued RETIRE_CONNECTION_ID frames are bounded.
+- auth/oidc: exp, iat and auth_time outside years 1 to 9999 are refused.
+- crypto/cose: RSA exponents over 2^31-1 are refused; `Sign1.Algorithm` returns 0 for an alg that does not fit an int.
+- encoding/cbor: a map key that cannot be hashed in Go is a `*SyntaxError` (was a panic).
+- net/ssh: the null cipher reads back an empty payload.

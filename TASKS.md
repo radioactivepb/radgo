@@ -29,12 +29,12 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | B4 | DXF writer dropped height-0 TEXT; now written at new `Options.TextHeight` (default 2.5 mm) | radlib | done: merged 002a818; not checked in AutoCAD or ezdxf | senior, reviewer | |
 | B5 | AppImage runtime checksum pin | radlib | done: already on main (44b0390, `AppImageOptions.RuntimeSHA256`); no build.go sets real hashes yet | junior | |
 | B6 | Security pass on older code (report: release/sec-pre-v040-pass.md) | radlib | done: risk High. F2-F4 already fixed on the other team's `au/image-webp-exif` and `au/web-html-css` (not merged) | security auditor | |
-| B12 | F1 High: 7z reader huge allocation from tiny files | radlib `fix/sevenzip-header-limits` (4a96f2b) | security auditor and reviewer passed; merge built, push to main waits on Josh (permission check). Shared header budget, names charged, worst case 350 MiB at defaults (documented) | senior, reviewer, security auditor | |
+| B12 | F1 High: 7z reader huge allocation from tiny files | radlib | done: on main 92e8527 (shared header budget, names charged, ≤384 MiB at defaults, documented) | senior, reviewer, security auditor | |
 | B13 | F6 Low: jwt `Required` accepted a null claim | radlib | done: merged c375b4a | senior, reviewer | |
 | B14 | F5 Low: 2^28-pixel (~268M) default limits in image/webp, image/apng, gifanim are too generous (sec-pre-v040-pass.md) | radlib | handed to the other team (Josh, 2:28 PM CT) | other team | |
-| B15 | 7z fuzz target barely runs (0.2 execs/s, header CRC rejects mutations); build a fast header fuzzer | radlib `test/sevenzip-fuzz` (730b8b3) | in review; new FuzzHeader runs ~4,100 execs/s, 5 min with 0 failures | senior, reviewer | |
-| B16 | net/ssh plain cipher rejects an empty payload its own writer produces | radlib `fix/ssh-plain-empty` | in progress | senior | |
-| B7 | Test gaps: table tests for low-coverage packages | radlib `test/coverage-*` | 4 done, waiting on the main push: dnsmsg 44→97%, ssh 39→56%, media 47→100%, utf8g 49→100%. Skipped for overlap: sys/portal, radui window/gfx/wayland, net/http3. Next: 50-65% band | junior, reviewer | |
+| B15 | Fast 7z header fuzzer (~4,100 execs/s) | radlib | done: on main 92e8527 | senior, reviewer | |
+| B16 | net/ssh plain cipher rejected an empty payload | radlib | done: on main 92e8527 | senior, reviewer | |
+| B7 | Test gaps: table tests for low-coverage packages | radlib | 5 on main (92e8527): dnsmsg 44→97%, ssh 39→56%, media 47→100%, utf8g 49→100%, spell 60→70%. Next: net/turn, image/svg, sys/autostart, intl/message, font/shape. Skipped for overlap: sys/portal, radui window/gfx/wayland, net/http3, net/quic, cad/drawing | junior, reviewer | |
 | B8 | Cross-platform: test binaries compile for darwin arm64/amd64, windows, freebsd; radui race tests against radlib main | both | done: all pass (cross-compiled only; real Mac and Windows runs wait on Josh) | QA | |
 | B9 | widget fileURLPath: `file:` URLs with no path lost the dropped text | radui | done: merged c341ee7 | junior, reviewer | |
 | B10 | doc/markdown: deeply nested lists were O(depth³) slow; now cached like cmark | radlib | done: merged 28a1410 | senior, reviewer | |

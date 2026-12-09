@@ -2755,6 +2755,13 @@ Open: text/textenc does not state concurrency safety for Encoding (safe) or Deco
 - Independent review: approve with changes; all 14 findings handled. Documentation gate: package doc with glossary and quick start, every exported identifier documented, two runnable Examples.
 - Open: rendering step order to recheck against the HTML spec text (spec site unreachable here); EnqueueMicrotask needs a realm but DOM microtasks have none; host-microtask panics; interrupting a self-requeuing Go microtask.
 
+## Reviewer notes: web/wpt harness sketch (2026-12-09, 5:35 AM CST, branch be/sketch-wpt)
+
+- API sketch for a shared WPT harness: public web/wpt (radui-go needs it for GPU reftests; test-only, Experimental), web/wpt/server (Target, Connect only for now), web/wpt/cmd/wptimport, web/wpt/internal/wptfile (writers).
+- Independent review: approve with changes; all 20 findings handled. Reftest and fuzzy semantics checked against WPT master 864e30c49c13 (wptrunner check_pass, get_fuzzy, reference handling).
+- Documentation gate: package docs with quick starts, every exported identifier documented (AST check), runnable Examples.
+- Open: sharing the vendored subset with radui-go, module size budget (32 MiB subset cap), per-platform expectations, migrating existing WPT tests, test262 format for the JS engine, the `server` name.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

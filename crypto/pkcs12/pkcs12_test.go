@@ -15,6 +15,7 @@ import (
 	"errors"
 	"math/big"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -145,7 +146,7 @@ type pfxBuilder struct {
 	infos []contentInfo
 }
 
-func explicit(t *testing.T, v any) asn1.RawValue {
+func explicit(t testing.TB, v any) asn1.RawValue {
 	t.Helper()
 	b, err := asn1.Marshal(v)
 	if err != nil {
@@ -154,7 +155,7 @@ func explicit(t *testing.T, v any) asn1.RawValue {
 	return asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, IsCompound: true, Bytes: b}
 }
 
-func pbe3DES(t *testing.T, plain []byte, pass string, iter int) (algID, []byte) {
+func pbe3DES(t testing.TB, plain []byte, pass string, iter int) (algID, []byte) {
 	t.Helper()
 	salt := []byte("saltsalt")
 	params, err := asn1.Marshal(pbeParams{Salt: salt, Iterations: iter})
@@ -175,7 +176,7 @@ func pbe3DES(t *testing.T, plain []byte, pass string, iter int) (algID, []byte) 
 	return alg, data
 }
 
-func (pb *pfxBuilder) addData(t *testing.T, bags []safeBag) {
+func (pb *pfxBuilder) addData(t testing.TB, bags []safeBag) {
 	t.Helper()
 	contents, err := asn1.Marshal(bags)
 	if err != nil {
@@ -186,7 +187,7 @@ func (pb *pfxBuilder) addData(t *testing.T, bags []safeBag) {
 
 // addEncrypted adds an encryptedData content whose payload is never valid;
 // tests use it only where decoding must stop before decrypting.
-func (pb *pfxBuilder) addEncrypted(t *testing.T, iter int) {
+func (pb *pfxBuilder) addEncrypted(t testing.TB, iter int) {
 	t.Helper()
 	params, err := asn1.Marshal(pbeParams{Salt: []byte("saltsalt"), Iterations: iter})
 	if err != nil {
@@ -200,7 +201,7 @@ func (pb *pfxBuilder) addEncrypted(t *testing.T, iter int) {
 	pb.infos = append(pb.infos, contentInfo{ContentType: oidEncryptedData, Content: explicit(t, ed)})
 }
 
-func (pb *pfxBuilder) bytes(t *testing.T, macIter int) []byte {
+func (pb *pfxBuilder) bytes(t testing.TB, macIter int) []byte {
 	t.Helper()
 	authSafe, err := asn1.Marshal(pb.infos)
 	if err != nil {
@@ -224,6 +225,51 @@ func (pb *pfxBuilder) bytes(t *testing.T, macIter int) []byte {
 	return out
 }
 
+// bytesNoMAC is bytes without MacData.
+func (pb *pfxBuilder) bytesNoMAC(t testing.TB) []byte {
+	t.Helper()
+	authSafe, err := asn1.Marshal(pb.infos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := asn1.Marshal(struct {
+		Version  int
+		AuthSafe contentInfo
+	}{3, contentInfo{ContentType: oidData, Content: explicit(t, authSafe)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// smallPFX builds a small Ed25519 key and certificate file: a certificate
+// bag and n shrouded key bags (3DES, iter iterations) in one Data content.
+func smallPFX(t testing.TB, pass string, iter, n int) (*pfxBuilder, ed25519.PrivateKey) {
+	t.Helper()
+	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, 32))
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "bags"}}
+	certDER, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, priv.Public(), priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cb, err := asn1.Marshal(certBag{ID: oidX509Cert, Data: certDER})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bags := []safeBag{{ID: oidCertBag, Value: asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, IsCompound: true, Bytes: cb}}}
+	for i := 0; i < n; i++ {
+		alg, enc := pbe3DES(t, keyDER, pass, iter)
+		bags = append(bags, safeBag{ID: oidShroudedKeyBag, Value: explicit(t, encryptedPrivateKeyInfo{Algorithm: alg, Data: enc})})
+	}
+	pb := &pfxBuilder{pass: pass}
+	pb.addData(t, bags)
+	return pb, priv
+}
+
 // A file may not multiply the per-derivation cap by its number of bags.
 func TestDecodeTotalBudget(t *testing.T) {
 	// Three encrypted contents at 9M iterations each are under the
@@ -242,28 +288,7 @@ func TestDecodeTotalBudget(t *testing.T) {
 	}
 
 	// Shrouded key bags are charged as they are decrypted.
-	priv := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, 32))
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "bags"}}
-	certDER, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, priv.Public(), priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keyDER, err := x509.MarshalPKCS8PrivateKey(priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var bags []safeBag
-	cb, err := asn1.Marshal(certBag{ID: oidX509Cert, Data: certDER})
-	if err != nil {
-		t.Fatal(err)
-	}
-	bags = append(bags, safeBag{ID: oidCertBag, Value: asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, IsCompound: true, Bytes: cb}})
-	for i := 0; i < 5; i++ {
-		alg, enc := pbe3DES(t, keyDER, "pw", 100)
-		bags = append(bags, safeBag{ID: oidShroudedKeyBag, Value: explicit(t, encryptedPrivateKeyInfo{Algorithm: alg, Data: enc})})
-	}
-	pb = &pfxBuilder{pass: "pw"}
-	pb.addData(t, bags)
+	pb, priv := smallPFX(t, "pw", 100, 5)
 	data = pb.bytes(t, 1)
 	key, leaf, _, err := Decode(data, "pw")
 	if err != nil {
@@ -284,5 +309,26 @@ func TestDecodeTotalBudget(t *testing.T) {
 	}
 	if _, _, _, err := DecodeChainWith(data, "pw", &DecodeOptions{MaxBags: 6}); err != nil {
 		t.Fatalf("MaxBags 6: %v", err)
+	}
+}
+
+// PBMAC1 (RFC 9579) is not supported and must not be skipped like a
+// missing MAC.
+func TestDecodePBMAC1Rejected(t *testing.T) {
+	pb, _ := smallPFX(t, "pw", 1, 1)
+	var p pfx
+	if _, err := asn1.Unmarshal(pb.bytes(t, 1), &p); err != nil {
+		t.Fatal(err)
+	}
+	p.MacData.Mac.Algorithm.Algorithm = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 5, 14}
+	data, err := asn1.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []*DecodeOptions{nil, {AllowNoMAC: true}} {
+		_, _, _, err := DecodeChainWith(data, "pw", o)
+		if err == nil || !strings.Contains(err.Error(), "unsupported MAC algorithm") {
+			t.Errorf("%+v: got %v, want unsupported MAC algorithm", o, err)
+		}
 	}
 }

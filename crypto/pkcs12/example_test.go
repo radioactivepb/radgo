@@ -1,6 +1,7 @@
 package pkcs12_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -25,4 +26,24 @@ func Example() {
 	// Output:
 	// *rsa.PrivateKey true 1
 	// true
+}
+
+// DecodeChainWith with AllowNoMAC reads a file that has no MAC, which
+// Decode rejects. Only do this for files from a trusted source.
+func ExampleDecodeChainWith() {
+	data, err := os.ReadFile("testdata/nomac.p12")
+	if err != nil {
+		panic(err)
+	}
+	_, _, _, err = pkcs12.Decode(data, "s3cret")
+	fmt.Println(errors.Is(err, pkcs12.ErrNoMAC))
+
+	key, leaf, _, err := pkcs12.DecodeChainWith(data, "s3cret", &pkcs12.DecodeOptions{AllowNoMAC: true})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("%T %s\n", key, leaf.Subject.CommonName)
+	// Output:
+	// true
+	// *ecdsa.PrivateKey nomac
 }

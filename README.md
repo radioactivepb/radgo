@@ -941,6 +941,10 @@ package stops and returns an error instead.
   a header claiming a 4 GiB dictionary allocates nothing up front.
   **`compress/snappy`** rejects blocks whose header claims more than 22
   times their input (the format's maximum expansion) before allocating.
+- **`crypto/pkcs12`** requires a MAC (`ErrNoMAC`; `DecodeOptions.AllowNoMAC`
+  opts out) and refuses key derivations over 10,000,000 iterations each or
+  20,000,000 for the whole file, and files with over 1024 bags
+  (`ErrTooLarge`; `DecodeOptions` changes the limits).
 - **`archive/sevenzip`** bounds every header count by the header's size
   and refuses AES key derivations above 2^24 rounds (7-Zip uses 2^19).
 - **`archive/extract`** never writes outside the destination: it checks

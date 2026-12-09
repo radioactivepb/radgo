@@ -7,6 +7,10 @@
 // rejected with ErrNoMAC unless DecodeOptions.AllowNoMAC is set. Key
 // derivation work is bounded per derivation and for the whole file, and
 // the number of bags is bounded (see DecodeOptions).
+//
+// PBMAC1 integrity (RFC 9579, written by OpenSSL 3.4 and later with
+// -pbmac1_pbkdf2) is not supported: such files are rejected with an
+// "unsupported MAC algorithm" error.
 package pkcs12
 
 import (
@@ -68,11 +72,27 @@ const (
 // MAC may be checked twice (OpenSSL writes the empty password two ways),
 // and the second check is charged too. PBES2 (AES) bags are also limited
 // to 10,000,000 iterations by crypto/pkcs8, whatever MaxIterations says.
+//
+// The unit is approximate: an iteration costs one hash in the PKCS#12 KDF
+// but one HMAC (two hashes) in PBKDF2, and a key longer than the hash
+// (AES-256 with HMAC-SHA1) repeats the work per block, so the real cost
+// varies by up to about 4x between files that are charged the same. As a
+// guide, 10,000,000 PBKDF2-HMAC-SHA1 iterations for an AES-256 key take
+// about 5-6 s on a current x86-64 core and a 10,000,000-iteration SHA-512
+// MAC about 2-3 s, so with the defaults a hostile file can cost roughly
+// 10-12 s of CPU when the password is known (one derivation runs before a
+// wrong password is detected). Lower the limits for untrusted input that
+// must be decoded quickly.
 type DecodeOptions struct {
 	// AllowNoMAC accepts a file with no MAC. Its contents are then not
 	// integrity-checked: anyone can change unencrypted bags (such as the
-	// certificates) without knowing the password. False rejects such a
-	// file with ErrNoMAC.
+	// certificates) without knowing the password. If the key bag is not
+	// encrypted either, the password is never checked and any password
+	// works. A legacy (3DES/RC2) file with no MAC and an empty password
+	// may read as ErrIncorrectPassword: without a MAC there is no way to
+	// tell which of OpenSSL's two empty-password encodings was used, and
+	// only the one with a terminator is tried. False rejects such a file
+	// with ErrNoMAC.
 	AllowNoMAC bool
 	// MaxIterations is the most iterations one key derivation may ask
 	// for. Zero means DefaultMaxIterations.

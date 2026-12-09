@@ -132,7 +132,9 @@ func parse(data []byte, max int) (*file, error) {
 	default:
 		return nil, errRIFF
 	}
-	if f.info.Width*f.info.Height > max {
+	// In 64 bits: a VP8X canvas can be 2^24 x 2^24, which wraps to 0 in a
+	// 32-bit int.
+	if int64(f.info.Width)*int64(f.info.Height) > int64(max) {
 		return nil, errTooBig
 	}
 	return f, nil
@@ -281,7 +283,7 @@ func imageSize(c chunk) (w, h int, alpha bool, err error) {
 
 // decodeFrame decodes one frame's pixels as NRGBA at the origin.
 func decodeFrame(fr *frameSrc, max int) (*image.NRGBA, error) {
-	if fr.w*fr.h > max {
+	if int64(fr.w)*int64(fr.h) > int64(max) {
 		return nil, errTooBig
 	}
 	if fr.img.id == "VP8L" {

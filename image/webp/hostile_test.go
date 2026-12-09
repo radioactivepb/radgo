@@ -1,0 +1,110 @@
+package webp
+
+import (
+	"bytes"
+	"encoding/binary"
+	"testing"
+)
+
+// chunkBytes is one RIFF chunk with its padding byte.
+func chunkBytes(id string, payload []byte) []byte {
+	var b bytes.Buffer
+	b.WriteString(id)
+	binary.Write(&b, binary.LittleEndian, uint32(len(payload)))
+	b.Write(payload)
+	if len(payload)&1 == 1 {
+		b.WriteByte(0)
+	}
+	return b.Bytes()
+}
+
+// riffFile wraps chunks in a RIFF WEBP header.
+func riffFile(chunks ...[]byte) []byte {
+	body := bytes.Join(chunks, nil)
+	var b bytes.Buffer
+	b.WriteString("RIFF")
+	binary.Write(&b, binary.LittleEndian, uint32(4+len(body)))
+	b.WriteString("WEBP")
+	b.Write(body)
+	return b.Bytes()
+}
+
+func put24(b []byte, v int) { b[0], b[1], b[2] = byte(v), byte(v>>8), byte(v>>16) }
+
+// vp8xChunk is a VP8X chunk for a w x h canvas.
+func vp8xChunk(flags byte, w, h int) []byte {
+	x := make([]byte, 10)
+	x[0] = flags
+	put24(x[4:], w-1)
+	put24(x[7:], h-1)
+	return chunkBytes("VP8X", x)
+}
+
+// anmfChunk is an ANMF chunk at (x, y) holding the given sub-chunks.
+func anmfChunk(x, y, w, h int, flags byte, sub ...[]byte) []byte {
+	hd := make([]byte, 16)
+	put24(hd[0:], x/2)
+	put24(hd[3:], y/2)
+	put24(hd[6:], w-1)
+	put24(hd[9:], h-1)
+	put24(hd[12:], 100)
+	hd[15] = flags
+	return chunkBytes("ANMF", append(hd, bytes.Join(sub, nil)...))
+}
+
+// vp8lSolid is a VP8L payload for a w x h image of one ARGB colour; it
+// costs no bits per pixel, so any size takes a few bytes.
+func vp8lSolid(w, h int, argb uint32) []byte {
+	var bw bitWriter
+	bw.put(0x2f, 8)
+	bw.put(uint32(w-1), 14)
+	bw.put(uint32(h-1), 14)
+	bw.put(1, 1) // alpha used
+	bw.put(0, 3)
+	bw.put(0, 1) // no transform
+	bw.put(0, 1) // no color cache
+	bw.put(0, 1) // no meta prefix codes
+	for _, v := range []uint32{argb >> 8 & 0xff, argb >> 16 & 0xff, argb & 0xff, argb >> 24, 0} {
+		bw.put(1, 1) // simple code
+		bw.put(0, 1) // one symbol
+		bw.put(1, 1) // 8-bit symbol
+		bw.put(v, 8)
+	}
+	return bw.bytes()
+}
+
+func TestVP8LSolidHelper(t *testing.T) {
+	img, _, err := (&Decoder{}).DecodeImage(riffFile(chunkBytes("VP8L", vp8lSolid(3, 2, 0x80102030))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Rect.Dx() != 3 || img.Rect.Dy() != 2 || !bytes.Equal(img.Pix[:4], []byte{0x10, 0x20, 0x30, 0x80}) {
+		t.Fatalf("%v %v", img.Rect, img.Pix[:4])
+	}
+}
+
+// A VP8X canvas of 2^24 x 2^24 is 2^48 pixels, which wraps to 0 in a
+// 32-bit int; it must still be refused.
+func TestCanvasAreaOverflow(t *testing.T) {
+	data := riffFile(
+		vp8xChunk(0x02, 1<<24, 1<<24),
+		chunkBytes("ANIM", make([]byte, 6)),
+		anmfChunk(0, 0, 1, 1, 0, chunkBytes("VP8L", vp8lSolid(1, 1, 0xff000000))),
+	)
+	d := &Decoder{}
+	if _, err := d.Parse(data); err != errTooBig {
+		t.Fatalf("Parse: %v, want errTooBig", err)
+	}
+	if _, _, err := d.DecodeImage(data); err != errTooBig {
+		t.Fatalf("DecodeImage: %v, want errTooBig", err)
+	}
+	// 65536 x 65537 wraps to 65536 pixels in 32 bits.
+	data = riffFile(
+		vp8xChunk(0x02, 1<<16, 1<<16+1),
+		chunkBytes("ANIM", make([]byte, 6)),
+		anmfChunk(0, 0, 1, 1, 0, chunkBytes("VP8L", vp8lSolid(1, 1, 0xff000000))),
+	)
+	if _, _, err := d.DecodeImage(data); err != errTooBig {
+		t.Fatalf("DecodeImage 65536x65537: %v, want errTooBig", err)
+	}
+}

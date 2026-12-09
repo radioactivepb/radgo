@@ -6,6 +6,7 @@ package http3
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -236,6 +237,14 @@ type Response struct {
 // Close closes the underlying QUIC connection.
 func (cc *ClientConn) Close() error {
 	return cc.qc.CloseWithError(ErrCodeNoError, "")
+}
+
+// ConnectionState returns the TLS state of the underlying QUIC
+// connection: the negotiated protocol ("h3"), the cipher suite and the
+// peer's certificates. A ClientConn exists only once the QUIC handshake
+// has completed, so the state is always that of a finished handshake.
+func (cc *ClientConn) ConnectionState() tls.ConnectionState {
+	return cc.qc.ConnectionState()
 }
 
 // Usable reports whether new requests may be sent.

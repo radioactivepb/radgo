@@ -1783,6 +1783,13 @@ Open items:
 - Apps notice: `Cache-Status` now shows upstream members first; exact-match checks on `"radlib; hit"` break.
 - Open: web/fetch should call `CutCacheStatus`.
 
+## Reviewer notes: net/http3 :path and TLS state (2026-12-08, 9:35 PM CST, branch be/fix-http3-path)
+
+- `:path` is built like Go's HTTP/2 transport: scheme and authority stripped from Opaque and absolute forms, real `//a/b` paths kept. Invalid paths (empty, not starting with `/`, `*` outside OPTIONS, CTL, SP, DEL) are rejected before sending. A raw space in `RawQuery` is now an error (HTTP/2 sends it).
+- `Transport` sets `http.Response.TLS`; new `ClientConn.ConnectionState()`. Extended CONNECT (`:protocol`) returns a clear "not supported" error.
+- Independent review: approve; end to end against aioquic (internal/interop h3srv.py) passed: `//a/b`, Opaque strip, query bytes, `resp.TLS` with h3 and TLS 1.3. Five follow-ups (docs, stronger and differential fuzzers, extended CONNECT error, `x:443` parity test) done.
+- Open: web/fetch DESIGN and fetch.go text saying http3 leaves `resp.TLS` nil is out of date; `RemoteAddr` and reuse are still not exposed for `ConnInfo`.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

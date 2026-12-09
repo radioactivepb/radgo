@@ -53,7 +53,18 @@ func (e *DialError) Error() string { return "http3: dial: " + e.Err.Error() }
 // Unwrap returns the underlying error, for errors.Is and errors.As.
 func (e *DialError) Unwrap() error { return e.Err }
 
-// RoundTrip implements http.RoundTripper for https URLs.
+// RoundTrip implements http.RoundTripper for https URLs. The response's
+// TLS field holds the QUIC connection's TLS state, with
+// NegotiatedProtocol "h3".
+//
+// The :path pseudo-header is req.URL.RequestURI() with any
+// "scheme://host" prefix removed, as net/http's HTTP/2 transport does, so
+// URL.Opaque may be "//host/path". A :path that is still not an
+// origin-form target (or "*" for OPTIONS), or that holds a control
+// character, space or DEL, is an error and nothing is sent. That includes
+// a raw space in URL.RawQuery, which net/http's HTTP/2 transport sends
+// as is; browsers send it as %20. Extended CONNECT (a ":protocol" entry in
+// req.Header, RFC 9220) is not supported and is an error.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL == nil || req.URL.Scheme != "https" {
 		closeBody(req)
@@ -111,7 +122,8 @@ func (t *Transport) RoundTripAlt(req *http.Request, addr string) (*http.Response
 				}
 			}
 		}
-		return toHTTPResponse(req, resp, resp.Body, func() []HeaderField { return resp.Body.Trailer }), nil
+		cs := cc.ConnectionState()
+		return toHTTPResponse(req, resp, resp.Body, func() []HeaderField { return resp.Body.Trailer }, &cs), nil
 	}
 }
 
@@ -242,9 +254,15 @@ func requestFields(req *http.Request) ([]HeaderField, error) {
 		authority = req.URL.Host
 	}
 	authority = strings.TrimSuffix(authority, ":443")
+	if _, ok := req.Header[":protocol"]; ok {
+		return nil, errors.New("http3: extended CONNECT not supported")
+	}
 	f := []HeaderField{{Name: ":method", Value: method}}
 	if method != "CONNECT" {
-		path := req.URL.RequestURI()
+		path, err := pseudoPath(req, method)
+		if err != nil {
+			return nil, err
+		}
 		f = append(f, HeaderField{Name: ":scheme", Value: "https"}, HeaderField{Name: ":authority", Value: authority}, HeaderField{Name: ":path", Value: path})
 	} else {
 		f = append(f, HeaderField{Name: ":authority", Value: authority})
@@ -286,6 +304,47 @@ func requestFields(req *http.Request) ([]HeaderField, error) {
 	return f, nil
 }
 
+// pseudoPath returns the :path for req, following net/http's HTTP/2
+// transport: RequestURI, and if that is not a valid path, the same with a
+// leading scheme://host removed (URL.Opaque "//host/p" yields
+// "https://host/p" from RequestURI).
+func pseudoPath(req *http.Request, method string) (string, error) {
+	host := req.Host
+	if host == "" {
+		host = req.URL.Host
+	}
+	path := req.URL.RequestURI()
+	if !validPseudoPath(path, method) {
+		orig := path
+		path = strings.TrimPrefix(path, req.URL.Scheme+"://"+host)
+		if !validPseudoPath(path, method) {
+			if req.URL.Opaque != "" {
+				return "", fmt.Errorf("http3: invalid request :path %q from URL.Opaque = %q", orig, req.URL.Opaque)
+			}
+			return "", fmt.Errorf("http3: invalid request :path %q", orig)
+		}
+	}
+	return path, nil
+}
+
+// validPseudoPath reports whether v is a valid :path for https (RFC 9114
+// 4.3.1): non-empty, origin-form or "*" for OPTIONS, and free of control
+// characters and spaces, which would corrupt the target downstream.
+func validPseudoPath(v, method string) bool {
+	if v == "*" {
+		return method == "OPTIONS"
+	}
+	if v == "" || v[0] != '/' {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		if c := v[i]; c <= ' ' || c == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 func validFieldName(s string) bool {
 	if s == "" {
 		return false
@@ -308,7 +367,7 @@ func toHeader(fields []HeaderField) http.Header {
 	return h
 }
 
-func toHTTPResponse(req *http.Request, r *Response, body io.ReadCloser, trailer func() []HeaderField) *http.Response {
+func toHTTPResponse(req *http.Request, r *Response, body io.ReadCloser, trailer func() []HeaderField, cs *tls.ConnectionState) *http.Response {
 	hdr := toHeader(r.Fields)
 	resp := &http.Response{
 		Status:        strconv.Itoa(r.Status) + " " + http.StatusText(r.Status),
@@ -318,6 +377,7 @@ func toHTTPResponse(req *http.Request, r *Response, body io.ReadCloser, trailer 
 		Header:        hdr,
 		ContentLength: -1,
 		Request:       req,
+		TLS:           cs,
 	}
 	if v := hdr.Get("Content-Length"); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {

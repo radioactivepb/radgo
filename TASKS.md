@@ -7,6 +7,8 @@ Last updated: Wednesday 2026-12-09, 2:42 PM CT (lead). Josh (2:41 PM CT): no rel
 **Overall state:** WORKING on bug fixes and testing. 16 bug-round items are done or closed (B1-B16); test coverage (B7) is the one still running. Security pass done: F1 fixed on main; F2-F4 wait on the other team's branches; F5 handed to them. Target: radlib-go and radui-go version matched at v0.5.0. Josh: do NOT release 0.5 yet; no tag, release build or publish.
 Code mains as of this update: radlib-go 92e8527, radui-go c341ee7 or later. Last tags: radlib-go v0.4.0, radui-go v0.3.0.
 
+**HALTED (Josh, about 3:55 PM CT, 2026-12-09):** "let's stop", then "get ready for handoff". Every role stopped at a clean point and went idle. Branch state at the halt is the table in HANDOFF.md "Start here"; the tasks below are as the sweep left them. Resume only when Josh or the lead PM says so.
+
 Work order: tier 1 familiarize, tier 2 bugs, tier 3 minor, tier 4 major and releases, tier 5 features. A later tier doesn't start while an earlier one has workable items.
 
 Columns: state (open, in progress, blocked, done), owner role, repo and branch, and what it waits on.

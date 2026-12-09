@@ -26,6 +26,10 @@ When Josh says "halt and prepare for handoff":
 
 ## Start here
 
+**HALTED for handoff (Josh, about 3:55 PM CT, 2026-12-09):** "let's stop", then "get ready for handoff". The sweep stopped mid-way; every role was told to stop at a clean point, push work in progress to its branch (never main) and go idle. Do not resume until Josh or the lead PM says so. When work resumes, start a fresh lead from this file; don't wake old sessions.
+
+Halt handled by the lead session session_0128EypZXGX76s7xYQbtmkmz (took over from session_0128EypZtoaAzXnzsSL2NX6U at 3:50 PM CT). At the halt it merged the PM's docs/ot-handoff (829c2e8; the other team's files were already on main under release/handoff/2026-12-09-ot-*.md, so the duplicate release/handoff-ot/ copies were dropped) and deleted that branch. Branch count at the halt: RL 29, RU 4 (`git fetch --prune` and recount before acting).
+
 Written by the Library Manager (lead) session session_0128EypZtoaAzXnzsSL2NX6U, Wednesday 2026-12-09, about 3:50 PM CT, for a fresh lead session. Picked up from the other team's 3 PM hand-off.
 
 **Goal (Josh):** only `main` left in radlib-go and radui-go. Each branch is merged (fixes, tests, docs), merged labelled EXPERIMENTAL, WORK IN PROGRESS (paused features and sketches), or deleted once nothing unique is lost (logged in DECISIONS.md). At most two fix rounds per branch; after that, park the unique work as EXPERIMENTAL or log a known issue in TASKS.md and close the branch. No new tasks, refactors or polish until only main is left. No release or tag talk until then. Report `RL n, RU n` to the lead PM (session_0128EypZHUZTuPDtxcuxbtZt) about every 45 minutes, plus blockers. Decide routine things yourself.
@@ -46,7 +50,7 @@ Written by the Library Manager (lead) session session_0128EypZtoaAzXnzsSL2NX6U, 
 | RL fix/regex-default-limit (cc2118b) | with the reviewer for re-review | Merge after lgtm; paste the PLAN note and DECISIONS line from release/handoff/2026-12-09-lm-merge-notes.md |
 | RL exp/scan (789069a): feat/scan as EXPERIMENTAL (image/docscan, image/vectorize, text/ocr) | in the reviewer's queue | Review → merge → delete exp/scan and feat/scan. Training-font licence is a question for later, before any model is merged |
 | RL fix/au-markdown-gfx-rb; mrg/au-markdown-gfx, au/markdown-gfx | an Opus agent in the old lead session was rebasing mrg/au-markdown-gfx onto main | If fix/au-markdown-gfx-rb is complete (spec-test counts unchanged), review → merge → delete all three. Otherwise re-brief a senior |
-| RL au/sys-desktop | the same agent was to merge it as exp/sys-desktop (new package) or fix/sys-desktop-rb | Check for the new branch; review → merge → delete |
+| RL au/sys-desktop; fix/sys-desktop-rb (dd00738) | fix/sys-desktop-rb was pushed at the halt (au/sys-desktop merged in, then main merged in taking main's portal call) | Review fix/sys-desktop-rb → merge → delete it and au/sys-desktop |
 | RL feat/dwg | the DWG clean-room senior (TEAM.md) is rebasing and labelling it EXPERIMENTAL and adding Josh's answer to PROVENANCE.md; it reports to the lead | Review by a fresh clean-room reviewer: a new agent that has never seen LibreDWG or the removed writer (not the main reviewer, not either security auditor). Merge, delete. Send the DWG session policy only, never DWG technical facts |
 | RL fix/exp-stubs (not pushed yet) | Toolkit senior: exp stubs that silently return input unchanged (msgpack Append*, Valid, IsNil; jsonc Valid, Decoder.More) panic or return an error, and their docs match | Review → merge |
 | RU mrg/a11y-audit (5cdbdaf) | radui senior fixed review items; with the reviewer for re-review, then QA | Merge → delete it and ui/a11y-audit (its only commit is inside) |

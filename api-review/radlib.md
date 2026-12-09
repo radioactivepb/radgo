@@ -321,9 +321,9 @@ Audited main at 8873d16, 2026-12-09 5:32 AM CST. I ran `go doc -all` under GOOS=
   - `NetworkStatus.Connectivity` is a raw uint32, where netmon has a typed `Connectivity`.
   - Add a `# Status` section: the package has been tested only against a fake portal (README:1114).
 
-## (c) Everything else (partial)
+## (c) Everything else
 
-**Next: group c.** Done below: apps, archives, compression and hashing; auth and crypto; documents, encodings, text and script; media, video and web. Still to come: networking (net/*). Paused 2026-12-09 5:45 AM CST to save tokens until after 8 AM CST.
+Grouped by area. Networking (net/*) is last.
 
 Audited 2026-12-09 5:36 AM US Central against API.md, read-only, on the checkout at /home/user/wt/api-review (au/api-review, which contains origin/main 6bc168f plus the api-review notes only). compress/zstd was audited on main. The unmerged add-only branch be/fix-zstd-window (8f06caf, fd66732, b6365e2) is described under zstd below. Line numbers refer to main.
 
@@ -738,3 +738,110 @@ Findings that apply to every package here:
 - **The :has() cost.** `Match` returns a bool, so it has no way to report that a work budget ran out. Once page script can call querySelectorAll, add a budget to `Context` (for example `MaxSteps int`, zero meaning a default) and say that an exhausted budget means "no match", or add a `MatchErr` method. Both are add-only.
 - **HTML-only helpers** (`selector.QueryAll(*html.Node)`, `HTMLContext`, `cascade.StyleDocument` returning `map[*html.Node]*Style`, html.go:78, and `DocumentSheets(*html.Node)`) will be second-class once a DOM exists. They are fine to keep; just do not add more `*html.Node`-specific entry points. Write new ones against `selector.Element`.
 
+
+# API inventory, group c4: net/* (29 non-internal packages)
+
+Audited main at e63611e (2026-12-09, US Central). Read-only. Yardstick: API.md, plus PLAN.md "Package policy" (add-only) and "Documentation gate". Every proposal below is add-only unless it says otherwise. http3 and httpcache were audited as they are on main; the httpcache docs-gate pass is not on main yet.
+
+Cross-cutting (applies to several rows; not repeated per package):
+- **Defaults written back into exported fields.** `doh.Resolver.init` (doh/doh.go:77-112) and `httpcache.Transport.init` (httpcache/cache.go:102-121) write their defaults into the caller's exported fields on first use. Reading those fields at the same time as the first call is a data race, and a struct copied after first use carries the defaults with it. http3 and websocket do not do this. Fix: keep the resolved defaults in unexported fields. This is internal only.
+- **Exported mutable package values** that sibling packages read: `idna.Lookup`/`idna.WHATWG` (idna/idna.go:40,46), which net/url (url/host.go:185) and psl (psl/psl.go:81) dereference on every call; `ssh.DefaultHostKeyAlgorithms` (ssh/transport.go:157); `hpack.StaticTable`; `qpack.StaticTable`. API.md asks for "documented as not to be modified". None of them says so. Siblings should take private copies.
+- **Concurrency rule missing** from the type docs of: doh.Resolver, httpcache.Transport/MemoryStore/DiskStore, bloburl.Store, hpack.Decoder/Encoder, quic.Conn, ssh.Client/Channel/KnownHosts/Agent, sftp.Client, sse.Client. Most of them do lock internally.
+
+### Networking: HTTP and web
+
+| Package | Verdict | Notes |
+|---|---|---|
+| net/altsvc | keep | Zero Cache usable and concurrency documented; `now` is passed in explicitly; input bounded by header size. |
+| net/bloburl | keep | Small and consistent. Store is mutex-guarded (bloburl.go:62), but its doc does not say it is safe for concurrent use. |
+| net/cookiejar | keep | Model API (`New(*Options)`, nil means defaults, limits, http.CookieJar). Load is capped at 64 MiB. Minor: the type `Context` plus a trailing `ctx Context` param (jar.go:53) reads like context.Context. Doc it; don't rename. |
+| net/dataurl | keep | Sentinels and doc are fine; size is bounded by the input string. |
+| net/hpack | fix before stable | `Decoder.MaxListSize` zero means "no limit" (unbounded by default, against API.md Limits). The string-limit error is not a sentinel. |
+| net/http3 | keep | Good RoundTripper conformance (body ownership, GOAWAY retry, `*DialError` with Unwrap, ctx from req). Limits fixed at 1 MiB (http3.go:76). Nit: the `ErrCode*` names are ints, not errors. |
+| net/httpcache | fix before stable | Does not forward CloseIdleConnections. Background revalidation goroutines outlive the request's cancel. A zero `DiskStore.Dir` writes into the cwd. Concurrency docs missing. |
+| net/idna | keep | Typed `*Error` with best-effort result is documented. Doc that `Lookup`/`WHATWG` must not be modified (see cross-cutting). Inherits the punycode quadratic (below). |
+| net/mimesniff | keep | Pure functions. `Sniff(..., opt Options)` takes a value, not `*Options` (sniff.go:346). Harmless (two bools, zero means defaults), so no change. |
+| net/psl | keep | Clean. Inherits the punycode quadratic: `RegistrableDomain` on a 240 KB CJK label takes 3.8 s. |
+| net/punycode | fix before stable | Untrusted-input quadratic: Encode of an 80k-rune label takes 6.3 s. Through idna this reaches `url.Parse` (3.5 s for a 240 KB host) and psl. No length limit and no ErrTooLarge. |
+| net/qpack | keep | Only used by http3, under a 1 MiB frame cap. Doc that `DecodeFieldSection(p, maxString)` treats 0 as unlimited, and that the field count is bounded only by len(p) (1-byte static refs give about 32x amplification). Possible add-only list limit later. |
+| net/sse | fix before stable | Event data has no limit across lines (sse.go:192-196), so the "cannot grow memory without limit" doc (sse.go:93) is wrong. `SetMaxLineLength(0)` rejects every line. |
+| net/url | keep | WHATWG API mirrors the spec. Doc gaps: a zero `URL{}` has Port 0, not null (-1), so say "use Parse". The exported `*EncodeSet` vars are shared. The quadratic host case is fixed in punycode. |
+| net/websocket | fix before stable | "message too large" is the unexported `errTooBig` (websocket.go:737), so callers cannot branch on it. `ErrClosed` does not match `net.ErrClosed`. The package doc says "client" but the package also has Upgrader. |
+
+**net/hpack (fix before stable)**
+- Bound by default: add `const DefaultMaxListSize = 1 << 20 // bytes, RFC 7541 4.1 accounting`. Zero `MaxListSize` then means DefaultMaxListSize (hpack.go:256-261). Callers that want no limit set `math.MaxInt`. Release note: "hpack.Decoder bounds decoded header lists to 1 MiB by default (MaxListSize zero now means DefaultMaxListSize)". Route: this tightens a default limit, which API.md allows without a break. Record it in PLAN.
+- Add `var ErrStringTooLarge = errors.New("hpack: string too large")`, returned (wrapped) by `ReadString` and `Decode` instead of the ad-hoc fmt.Errorf at hpack.go:188. Route: add-only.
+- Doc that `ReadString(..., maxLen)` treats 0 as no limit, and add concurrency rules ("use from one goroutine") for Decoder and Encoder.
+
+**net/httpcache (fix before stable)**
+- Add `func (t *Transport) CloseIdleConnections()`, which calls Base's method when Base has one. Without it, `http.Client.CloseIdleConnections` and `http3.AltSvcTransport.CloseIdleConnections` stop at the cache layer. Route: add-only.
+- Background revalidation (cache.go:609-628) runs on `context.WithoutCancel(req.Context())` for up to 1 minute. It is undocumented and cannot be stopped. Add `func (t *Transport) Close() error`, which cancels in-flight revalidations and waits for them, and document the goroutine on Transport. Route: add-only.
+- `DiskStore{}` with an empty Dir reads and writes `./xx/<sha256>` in the process cwd (store.go:183-187). Fail closed instead: Put returns `errors.New("httpcache: DiskStore.Dir is empty")`. Route: bug fix, noted in PLAN.
+- `Store` methods take no ctx (store.go:36). That is fine for Memory and Disk, but it cannot be added later without breaking implementers. If a network store is ever wanted, add an optional `interface{ GetContext(ctx context.Context, key string) (*Meta, io.ReadCloser, error) }` and check for it with a type assertion. Recommend not blocking on this. Just doc "Store calls are local and fast".
+- Doc concurrency on Transport, MemoryStore and DiskStore. `DiskStore.Get` maps every open or parse error to ErrNotFound and deletes the file (store.go:211-219), so a permission problem silently becomes a miss. Doc it or log it.
+
+**net/punycode (fix before stable)**
+- Add `var ErrTooLarge = errors.New("punycode: input too large")` and `const MaxLength = 4096 // code points (Encode input, Decode output)`. Encode and Decode return ErrTooLarge past MaxLength. Decode's `copy` insertion (punycode.go:177) and Encode's per-code-point scan are both O(n·k). Measured on main: Encode of 80k runes took 6.3 s; `url.Parse("http://"+80k CJK+"/")` took 3.5 s; `psl.RegistrableDomain` took 3.8 s. Check the exact cap against WPT toascii and IdnaTestV2 (no label in them comes near 4096). idna should map ErrTooLarge to its UTS #46 error code A4/P4 so url still fails with ErrInvalid. Release note: "punycode rejects labels over 4096 code points with ErrTooLarge". Route: add-only sentinel plus a tightened limit, both allowed.
+
+**net/sse (fix before stable)**
+- Add `const DefaultMaxLineLength = 1 << 20`, `const DefaultMaxEventSize = 16 << 20`, `var ErrTooLarge = errors.New("sse: event too large")`, `func (d *Decoder) SetMaxEventSize(n int)` (n <= 0 means DefaultMaxEventSize) and `Client.MaxEventSize int // Zero means DefaultMaxEventSize`. Re-declare `ErrLineTooLong` to wrap ErrTooLarge. Release note: "sse bounds one event's data to 16 MiB by default". Route: add-only plus a tightened default.
+- `SetMaxLineLength(n)` with n <= 0 should mean the default. Today 0 fails every non-empty line (sse.go:95, 124). Route: bug fix.
+- Doc on Client that Stream updates `LastEventID`, so one Client must not run concurrent Streams.
+
+**net/websocket (fix before stable)**
+- Export the existing sentinel: `var ErrTooLarge = errTooBig // "websocket: message too large"` (websocket.go:737), returned when MaxMessageSize is exceeded, and doc it on MaxMessageSize. Route: add-only. Behaviour does not change.
+- Make `ErrClosed` match `errors.Is(err, net.ErrClosed)`: `var ErrClosed = fmt.Errorf("websocket: connection closed: %w", net.ErrClosed)` (websocket.go:79). The variable's identity is kept. Route: non-breaking.
+- Fix the package doc (websocket.go:1): it covers both a client (Dialer) and a server (Upgrader).
+- Not proposed: `Close(code, reason)` is not an `io.Closer` (websocket.go:563). This mirrors coder/websocket and `CloseNow` exists, so keep it, and say in the Conn doc to use `CloseNow` where an io.Closer is needed.
+
+### Networking: protocols and SSH
+
+| Package | Verdict | Notes |
+|---|---|---|
+| net/dnsmsg | keep | Bounded (compression-loop and name-length checks). Doc gap: `Parse` aliases b (`RR.Data`, dnsmsg.go:133). API.md cites exactly that, but the godoc does not say it. Uses net.IP while the WebRTC packages use netip. Add-only netip accessors later if wanted. |
+| net/doh | keep | ctx on every network call; 64 KiB response cap. Doc gaps: concurrency, Resolver zero value (empty URL is refused). Optional add-ons: `LookupNetIP(ctx, host) ([]netip.Addr, error)` (mirrors net.Resolver) and `var ErrNotFound` with `(*Error).Is`, matching mdns.ErrNotFound. Also the write-back issue (cross-cutting). |
+| net/ntlm | keep | Pure message builder, bounds-checked. Doc that ParseChallenge aliases msg (TargetName/TargetInfo), and that NTLMv1 is used when the server does not negotiate NTLM2 (as curl does). |
+| net/quic | fix before stable | No `Conn.Close` (io.Closer). `Stream.Write` blocks with no ctx or deadline. The ctx deadline is turned into ErrHandshakeTimeout without wrapping ctx.Err(). `pc` ownership on error is unclear. `MaxIncomingStreams` invites bidirectional streams that are then rejected. |
+| net/sftp | fix before stable | No ctx anywhere: `NewClient` can hang forever on INIT, and Download/Upload are long. StatusError does not match `fs.ErrNotExist`/`fs.ErrPermission`. Concurrency is undocumented. |
+| net/ssh | fix before stable | `NewClient` runs the handshake and auth, and `OpenSession`/`Exec`/`Subsystem` wait on the server, all with no ctx or timeout. A nil cfg panics (client.go:96). Concurrency is undocumented. |
+
+**net/quic (fix before stable)**
+- Add `func (c *Conn) Close() error`, which is `CloseWithError(NoError, "")`. This makes Conn an `io.Closer` as API.md "Context"/"I/O" ask. Route: add-only.
+- Add `func (s *Stream) WriteContext(ctx context.Context, p []byte) (int, error)`, the counterpart of `ReadContext`. `Write` (stream.go:190-221) waits only on wnotify or connection close. Route: add-only. `Write` stays as WriteContext with context.Background.
+- Dial (conn.go:230-236): return `fmt.Errorf("%w: %w", ErrHandshakeTimeout, ctx.Err())` so `errors.Is(err, context.DeadlineExceeded)` holds as API.md requires, and `errors.Is(err, ErrHandshakeTimeout)` keeps working. Route: non-breaking.
+- Ownership: on success Conn closes pc (conn.go:441). On the ctx and closed paths pc is closed through CloseWithError. On a `tls.Start` or `processTLS` error, pc is left open (conn.go:216-219). Make it always close (or never close) pc on error, and doc it on Dial.
+- Any peer-initiated bidirectional stream is a STREAM_STATE_ERROR (conn.go:620-625), yet `Config.MaxIncomingStreams` advertises credit for them. Either doc "must be 0; reserved", or add `func (c *Conn) AcceptStream(ctx context.Context) (*Stream, error)` and accept them. Recommend the doc now and AcceptStream when there is a server side.
+- Doc the concurrency rule on Conn.
+
+**net/sftp (fix before stable)**
+- Add `func NewClientContext(ctx context.Context, rw io.ReadWriteCloser) (*Client, error)`. The INIT/VERSION read (sftp.go:128-150) blocks forever on a silent server. On ctx end it closes rw. Route: add-only. NewClient stays, documented as using context.Background.
+- Add `func (c *Client) DownloadContext(ctx context.Context, h string, off uint64, limit int64, w io.Writer) (int64, error)` and `func (c *Client) UploadContext(ctx context.Context, h string, off uint64, r io.Reader) (int64, error)` (sftp.go:504, 576). For the single-round-trip methods, doc that `Close` fails every pending request (the loop closes all pending channels, sftp.go:186-191) rather than doubling the API. Route: add-only.
+- Add `func (e *StatusError) Is(target error) bool`, mapping StatusNoSuchFile to `fs.ErrNotExist` and StatusPermissionDenied to `fs.ErrPermission` (sftp.go:69). Route: add-only.
+- Doc that Client is safe for concurrent use (requests are pipelined, so it appears to be) and that `Version`/`Ext` are read-only. A `File` type with io.ReaderAt/io.WriterAt, or an `fs.FS` view, is a later add-only (API.md I/O), not a blocker.
+
+**net/ssh (fix before stable)**
+- Add `func NewClientContext(ctx context.Context, conn net.Conn, addr string, cfg *ClientConfig) (*Client, error)` (client.go:91). It covers the version exchange, kex and auth. On ctx end it sets a past deadline on conn and returns an error wrapping `ctx.Err()`. Optionally add `func Dial(ctx context.Context, network, addr string, cfg *ClientConfig) (*Client, error)`. Route: add-only. Keep NewClient as the Background form, as dtls keeps `Handshake` beside `HandshakeContext`.
+- Add `func (c *Client) OpenSessionContext(ctx context.Context) (*Channel, error)`, `func (ch *Channel) ExecContext(ctx context.Context, cmd string) error` and `func (ch *Channel) SubsystemContext(ctx context.Context, name string) error`. Each waits on `<-ch.replies` with no escape (client.go:523-538). Route: add-only.
+- Return `errors.New("ssh: nil ClientConfig")` instead of panicking on a nil cfg, or doc nil as a programmer error. Same for a nil HostKeyCallback ("Required").
+- Doc concurrency on Client, Channel, KnownHosts and Agent. Doc that DefaultHostKeyAlgorithms must not be modified. `Agent.Signers` talks to another process; a ctx form can come later.
+
+### Networking: WebRTC
+
+| Package | Verdict | Notes |
+|---|---|---|
+| net/dtls | stays experimental | Marked Experimental (conn.go:34). It is the best-shaped package in the stack (crypto/tls mirror: net.Conn, deadlines, `HandshakeContext`, `*Config`). Its `ErrHandshakeTimeout` means retransmits ran out; quic's means a ctx deadline. |
+| net/ice | stays experimental | Marked (agent.go:23). `NewAgent(cfg Config)` takes a value, unlike dtls/quic `*Config`. Callbacks are setter methods `OnCandidate(f)` (agent.go:334-349), not API.md On… fields. `ErrClosed` (agent.go:132) does not match net.ErrClosed, although `ice.Conn` is a net.Conn. |
+| net/mdns | stays experimental | Marked, and not checked against Avahi/Bonjour. `NewResponder()` takes no Options and no ctx. `Resolve(ctx, name)` is fine. |
+| net/rtcp | stays experimental | Marked (rtcp.go:25). Pure codec plus estimators. The concurrency of BandwidthEstimator/NACKGenerator/TWCCRecorder needs stating before promotion. |
+| net/rtp | stays experimental | Marked, and only checked against one Chrome packet. JitterBuffer/SampleBuilder concurrency and limits need stating. |
+| net/srtp | stays experimental | Marked. Concurrency is documented. The type name `srtp.Context` (srtp.go:194) collides in meaning with context.Context (as cookiejar.Context does). Doc it; don't rename. |
+| net/stun | stays experimental | Marked. `Serve(conn)` (client.go:211) blocks with no ctx and stops only when conn closes. The Client doc says "a UDP socket it owns" (client.go:114), but NewClient says "does not close conn". `Close` sets a past read deadline on that conn (client.go:171). |
+| net/turn | stays experimental | Marked. `Allocate(ctx, cfg Config)` takes a value Config. `ErrClosed` (turn.go:62) does not match net.ErrClosed, although Relay is a net.PacketConn. `Close` does up to 2 s of network I/O (turn.go:679). Whether Relay closes `Config.PacketConn`/`Conn` is not documented. |
+
+Before any of these is promoted, settle these points as one stack:
+1. Config passing. Use `*Config`, nil meaning defaults, everywhere (dtls and quic already do; ice and turn take values).
+2. Closed errors. Make each package's `ErrClosed` wrap `net.ErrClosed`, as dtls does (dtls/conn.go:858).
+3. Context. Give every blocking entry point a ctx: `stun.Serve`, mdns responder start-up, turn `Close`. A ctx deadline should wrap `ctx.Err()`, as quic should too.
+4. Callbacks. Use one style, either On… fields (API.md) or setters, across ice and websocket.
+5. Ownership. State for every type whether Close closes the socket it was given: stun.Client, turn.Relay, ice.Conn, dtls.Conn, quic.Conn.
+6. Addresses. netip is used throughout the stack, but dnsmsg/doh still return net.IP.

@@ -4,16 +4,20 @@
 // convention: integer arguments in DI, SI, DX, CX, R8, R9, floating-point
 // ones in X0-X7; BX, BP and R12-R15 must be preserved.
 //
-// Frame below the saved BP (144 bytes): 0-47 the six integer argument
-// registers, 48-111 X0-X7, 112 BX, 120 R12, 128 R13, 136 R14.
+// Built with -dynlink (-buildmode=plugin), Go's assembler loads every
+// global through the GOT into R15, so R15 is saved and restored too.
+//
+// Frame below the saved BP (160 bytes): 0-47 the six integer argument
+// registers, 48-111 X0-X7, 112 BX, 120 R12, 128 R13, 136 R14, 144 R15.
 TEXT ·stub(SB),NOSPLIT|NOFRAME,$0-0
 	PUSHQ	BP
 	MOVQ	SP, BP
-	SUBQ	$144, SP
+	SUBQ	$160, SP
 	MOVQ	BX, 112(SP)
 	MOVQ	R12, 120(SP)
 	MOVQ	R13, 128(SP)
 	MOVQ	R14, 136(SP)
+	MOVQ	R15, 144(SP)
 	MOVQ	DI, 0(SP)
 	MOVQ	SI, 8(SP)
 	MOVQ	DX, 16(SP)
@@ -160,6 +164,7 @@ out:
 	MOVQ	120(SP), R12
 	MOVQ	128(SP), R13
 	MOVQ	136(SP), R14
+	MOVQ	144(SP), R15
 	MOVQ	BP, SP
 	POPQ	BP
 	RET

@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
+	"unicode/utf8"
 	"unsafe"
 
 	"git.radon.win/radon/radlib-go/sys/ffi"
@@ -122,6 +125,9 @@ func Class(name string) ID {
 	if v, ok := clsCache.Load(name); ok {
 		return v.(ID)
 	}
+	if strings.IndexByte(name, 0) >= 0 {
+		return 0 // C would see only the part before the NUL
+	}
 	b := ffi.CString(name)
 	c := ID(ffi.Call(must().getClass, uintptr(unsafe.Pointer(&b[0]))))
 	runtime.KeepAlive(b)
@@ -131,10 +137,14 @@ func Class(name string) ID {
 	return c
 }
 
-// Sel returns the selector with the given name.
+// Sel returns the selector with the given name. It panics if name
+// contains a NUL byte, which would otherwise name a different selector.
 func Sel(name string) SEL {
 	if v, ok := selCache.Load(name); ok {
 		return v.(SEL)
+	}
+	if strings.IndexByte(name, 0) >= 0 {
+		panic("objc: selector name contains NUL: " + strconv.Quote(name))
 	}
 	b := ffi.CString(name)
 	s := SEL(ffi.Call(must().registerName, uintptr(unsafe.Pointer(&b[0]))))
@@ -278,19 +288,45 @@ func (id ID) Release() { id.Send("release") }
 // Retain sends retain.
 func (id ID) Retain() ID { return id.Send("retain") }
 
-// RespondsTo reports whether the object answers sel.
+// RespondsTo reports whether the object answers sel. A name with a NUL
+// byte names no selector, so the answer is false (Sel would panic).
 func (id ID) RespondsTo(sel string) bool {
-	return id != 0 && id.SendBool("respondsToSelector:", Sel(sel))
+	if id == 0 || strings.IndexByte(sel, 0) >= 0 {
+		return false
+	}
+	return id.SendBool("respondsToSelector:", Sel(sel))
 }
 
-// PoolPush starts an autorelease pool; pass its result to PoolPop.
-func PoolPush() uintptr { return ffi.Call(must().poolPush) }
+// PoolPush starts an autorelease pool; pass its result to PoolPop on the
+// same goroutine. An autorelease pool belongs to the thread that pushed
+// it, so PoolPush locks the goroutine to its OS thread (see
+// runtime.LockOSThread; locks nest) until the matching PoolPop. Without
+// that, a goroutine moved to another thread in between would pop a pool
+// that is not that thread's, which the Objective-C runtime treats as
+// corruption, and its autoreleased objects could be released by another
+// goroutine's pool on the first thread while still in use.
+func PoolPush() uintptr {
+	l := must()
+	runtime.LockOSThread()
+	return ffi.Call(l.poolPush)
+}
 
-// PoolPop drains the pool started by PoolPush.
-func PoolPop(p uintptr) { ffi.Call(must().poolPop, p) }
+// PoolPop drains the pool started by PoolPush and undoes its thread lock.
+func PoolPop(p uintptr) {
+	l := must()
+	ffi.Call(l.poolPop, p)
+	runtime.UnlockOSThread()
+}
 
-// String returns an autoreleased NSString with the text of s.
+// String returns an autoreleased NSString with the text of s. Each run of
+// bytes in s that are not valid UTF-8 becomes one U+FFFD, as with
+// strings.ToValidUTF8: NSString would otherwise refuse the whole string
+// and return nil, which many AppKit methods reject with an exception that
+// ends the process.
 func String(s string) ID {
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
 	b := []byte(s)
 	if len(b) == 0 {
 		return Class("NSString").Send("string")

@@ -1,6 +1,6 @@
 # Rad Engineering Team shorthand
 
-**Rule (Josh, 2026-12-09, enforced):** all session output is shorthand: thinking, messages, briefs, handoffs and end-of-turn text, for leads, workers and subagents alike. English only in commits, code comments, docs and .md prose, release notes and PR text. Only the lead PM writes to Josh in plain English; where a role skill says to report to the owner in plain English, for these teams that is the lead PM's job. Every brief starts with: "Read SHORTHAND.md. All output shorthand. Prose = bounced." A prose report is bounced with "shorthand" and its sender re-briefed.
+**Rule (Josh, 2026-12-09, 3:47 PM CT):** "Shorthand will not be enforced anymore. Now just an option, and even then, just an option for messages and reports." These codes may be used in messages and reports between sessions; nothing else uses them, and prose is never sent back.
 
 ### Token rules (Josh, 2026-12-09; every team and project)
 
@@ -8,7 +8,7 @@
 2. Short-lived workers: one worker per batch or task. End it when done; don't keep idle workers.
 3. Model fit: Sonnet or Haiku for docs, stale branches and mechanical work. Opus or Fable only for conflicts, review and security.
 4. Small output: tests show failures only (`-run`, `| tail`, filtered `-json`). Don't dump full logs or diffs into context; read only the hunks you need.
-5. Shorthand is mandatory for messages, reports, briefs and end-of-turn text. Reasoning may use shorthand for routine work; reviewers and security auditors reason in normal language.
+5. Shorthand is optional, and only for messages and reports (Josh, 3:47 PM CT); reasoning, briefs and end-of-turn text are in normal language.
 6. No polling or sleep loops; wait for notifications.
 7. Codes: only those in SHORTHAND.md; add a new one there first.
 

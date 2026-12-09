@@ -8,7 +8,7 @@ Two lead teams take turns on radlib-go and radui-go. Whichever team stops writes
 2. Short-lived workers: one worker per batch or task. End it when done; don't keep idle workers.
 3. Model fit: Sonnet or Haiku for docs, stale branches and mechanical work. Opus or Fable only for conflicts, review and security.
 4. Small output: tests show failures only (`-run`, `| tail`, filtered `-json`). Don't dump full logs or diffs into context; read only the hunks you need.
-5. Shorthand is mandatory for messages, reports, briefs and end-of-turn text. Reasoning may use shorthand for routine work; reviewers and security auditors reason in normal language.
+5. Shorthand is optional, and only for messages and reports (Josh, 3:47 PM CT); reasoning, briefs and end-of-turn text are in normal language.
 6. No polling or sleep loops; wait for notifications.
 7. Codes: only those in SHORTHAND.md; add a new one there first.
 
@@ -34,7 +34,7 @@ Written by: the Library Manager's team (lead session session_0128EypZtoaAzXnzsSL
 
 **What goes where:** see TEAM.md "What goes where". Josh's decisions and tests are in TASKS.md "Needs Josh" (MORNING.md was folded in there).
 
-**Read next:** SHORTHAND.md (the only shorthand reference; all session output is shorthand), TEAM.md, TASKS.md (lead-team pickup L1-L6 and the branch log), PLAN.md, DECISIONS.md (settled; don't reopen).
+**Read next:** SHORTHAND.md (the shorthand codes; shorthand is optional, for messages and reports only), TEAM.md, TASKS.md (lead-team pickup L1-L6 and the branch log), PLAN.md, DECISIONS.md (settled; don't reopen).
 
 **Done since the 3 PM hand-off:**
 - 15 radlib branches already on main were deleted (list in DECISIONS.md, 3:30 PM CT).

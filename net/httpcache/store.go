@@ -20,36 +20,66 @@ import (
 // ErrNotFound is returned by Store.Get for a missing entry.
 var ErrNotFound = errors.New("httpcache: not found")
 
-// Meta is everything stored about a response except its body.
+// Meta is everything stored about a response except its body. A DiskStore
+// keeps it as JSON with the field names in the struct tags.
 type Meta struct {
-	URL    string      `json:"url"`
-	Status int         `json:"status"`
-	Proto  string      `json:"proto"`
+	// URL is Key of the request URL: the URL without its fragment and
+	// without any partition (the store key carries the partition).
+	URL string `json:"url"`
+	// Status is the response status code, such as 200.
+	Status int `json:"status"`
+	// Proto is the response protocol, such as "HTTP/1.1".
+	Proto string `json:"proto"`
+	// Header is the response header without hop-by-hop fields
+	// (Connection, Keep-Alive, Proxy-Connection, Transfer-Encoding,
+	// Upgrade) and Set-Cookie, updated by any 304 that validated it.
 	Header http.Header `json:"header"`
-	// VaryHeader holds the request fields named by Vary, normalized.
-	VaryHeader   map[string]string `json:"vary,omitempty"`
-	RequestTime  time.Time         `json:"requestTime"`
-	ResponseTime time.Time         `json:"responseTime"`
-	BodySize     int64             `json:"bodySize"`
+	// VaryHeader holds the request fields named by Vary, normalized, by
+	// lower-case field name; nil when the response has no Vary.
+	VaryHeader map[string]string `json:"vary,omitempty"`
+	// RequestTime is when the request that produced (or last validated)
+	// the response was sent, and ResponseTime when its response header
+	// arrived, both by Transport.Now; they feed the Age calculation of
+	// RFC 9111 4.2.3.
+	RequestTime  time.Time `json:"requestTime"`
+	ResponseTime time.Time `json:"responseTime"`
+	// BodySize is the length of the stored body in bytes.
+	BodySize int64 `json:"bodySize"`
 }
 
-// Store keeps cache entries. Implementations must be safe for concurrent
-// use.
+// Store keeps cache entries for a Transport, by the keys PartitionKey
+// returns. Implementations must be safe for concurrent use.
+//
+// The Transport treats any error from Get as a miss and ignores errors
+// from Put, UpdateMeta and Delete, so a Store may refuse or lose entries
+// at any time (to bound its size, say) without breaking requests.
 type Store interface {
-	// Get returns the entry for key, or ErrNotFound.
+	// Get returns the entry for key, or ErrNotFound. The caller owns the
+	// returned Meta, which must not change with later calls on the Store,
+	// and must close the body; the Transport does not modify the Meta.
 	Get(key string) (*Meta, io.ReadCloser, error)
-	// Put stores an entry, replacing any old one.
+	// Put stores an entry, replacing any old one. It must not keep m (it
+	// copies what it needs); it may keep body, which the caller does not
+	// modify afterwards.
 	Put(key string, m *Meta, body []byte) error
-	// UpdateMeta replaces the metadata of an existing entry (after a 304).
+	// UpdateMeta replaces the metadata of an existing entry (after a 304),
+	// keeping its body, or returns ErrNotFound. It must not keep m.
 	UpdateMeta(key string, m *Meta) error
 	// Delete removes an entry; deleting a missing entry is not an error.
 	Delete(key string) error
 }
 
-// MemoryStore is an in-memory LRU store bounded by total bytes.
+// MemoryStore is an in-memory LRU store bounded by total bytes. The zero
+// value is ready to use; it is safe for concurrent use and must not be
+// copied after first use. Put keeps the body slice it is given and copies
+// the Meta; Get returns a copy of the Meta and a reader over the stored
+// body, whose Close does nothing.
 type MemoryStore struct {
-	// MaxBytes bounds the store (bodies plus an estimate for headers).
-	// Default 64 MiB.
+	// MaxBytes bounds the store, in bytes (bodies plus an estimate for
+	// URL and headers). Zero or less means the default, 64 MiB, applied at
+	// first use. Put refuses an entry larger than MaxBytes/8 with an error
+	// (and drops any old entry for the key), and evicts the least recently
+	// used entries while the total is over MaxBytes.
 	MaxBytes int64
 
 	mu    sync.Mutex
@@ -166,11 +196,32 @@ func (s *MemoryStore) deleteLocked(key string) {
 	}
 }
 
-// DiskStore keeps entries as files in a directory, one per key, and evicts
-// the least recently used ones past MaxBytes.
+// DiskStore keeps entries as files in a directory, one per key (named by
+// the key's SHA-256, in subdirectories by its first byte), and evicts the
+// least recently used ones past MaxBytes. Files are written to a temporary
+// name and renamed, so a reader never sees half an entry; a file that is
+// corrupt or cut short is deleted and reads as a miss.
+//
+// A DiskStore with Dir set is ready to use. It is safe for concurrent use
+// by the goroutines of one process and must not be copied after first
+// use. It takes no lock on the directory, so only one process may use a
+// directory at a time: two would miscount its size and may evict each
+// other's entries. Get returns a freshly decoded Meta and the open file,
+// positioned at the body, which the caller must close.
 type DiskStore struct {
+	// Dir is the directory that holds the entries. It and its
+	// subdirectories are created on demand with mode 0700 (before umask);
+	// an existing Dir keeps its mode. An empty Dir writes entries under
+	// the current directory, but the size scan and eviction then find no
+	// files, so MaxBytes is not enforced: always set Dir.
 	Dir string
-	// MaxBytes bounds the directory. Default 256 MiB.
+	// MaxBytes bounds the directory, in bytes. Zero or less means the
+	// default, 256 MiB, applied at first use. Everything under Dir counts,
+	// entry files (metadata and body) and any other file, as found by a
+	// scan at first use. Put refuses a body larger than MaxBytes/8 with an
+	// error (and drops any old entry for the key). When the total goes
+	// over MaxBytes, the least recently used files (by modification time,
+	// which Get updates) are removed until it is at most 90% of MaxBytes.
 	MaxBytes int64
 
 	mu   sync.Mutex

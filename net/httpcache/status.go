@@ -90,8 +90,8 @@ func CacheStatusMember(h http.Header, name string) (string, bool) {
 // CacheStatusName to a response a Transport returned, it takes out the
 // Transport's own member, which is always last, and leaves any member the
 // origin server or an upstream cache sent under the same name; a caller
-// that shows responses to untrusted code (as web/fetch does for scripts)
-// uses it to hide the cache's internals.
+// that shows responses to untrusted code, such as a browser's Fetch API
+// handing a response to a script, can use it to hide the cache's internals.
 //
 // CutCacheStatus changes h in place: the field lines are replaced by one
 // line holding the combined field without that member and the comma

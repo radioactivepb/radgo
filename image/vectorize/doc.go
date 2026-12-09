@@ -30,6 +30,15 @@
 // Text should be removed from the image first: letters traced as
 // geometry make many small shapes.
 //
+// # Limits
+//
+// Trace refuses images over Options.MaxPixels, and images that trace to
+// more than Options.MaxShapes shapes (DefaultMaxShapes), with
+// ErrTooLarge: cleanup compares shapes pairwise, so noise, halftones and
+// photos would otherwise take minutes. Trace takes no context and
+// cannot be cancelled; near the default shape limit it takes a few
+// seconds.
+//
 // # Status
 //
 // Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on photos and scans

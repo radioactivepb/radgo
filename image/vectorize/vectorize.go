@@ -11,10 +11,17 @@ import (
 // pixels.
 const DefaultMaxPixels = 1 << 27
 
+// DefaultMaxShapes is the most shapes (chains, rings, dots and fitted
+// pieces) Trace cleans up by default. Cleanup compares shapes pairwise,
+// so its time grows with the square of this count; noise and halftone
+// images produce tens of thousands of shapes and would take minutes.
+const DefaultMaxShapes = 10000
+
 // minTolerance is the smallest Options.Tolerance used, in pixels.
 const minTolerance = 0.25
 
-// ErrTooLarge is returned for images over Options.MaxPixels.
+// ErrTooLarge is returned for images over Options.MaxPixels, and for
+// images that trace to more than Options.MaxShapes shapes.
 var ErrTooLarge = errors.New("vectorize: image too large")
 
 // Point is a position in pixels.
@@ -76,6 +83,9 @@ func (s Shape) Length() float64 {
 type Options struct {
 	// MaxPixels limits the image size. Zero means DefaultMaxPixels.
 	MaxPixels int
+	// MaxShapes limits how many shapes Trace cleans up before it gives up
+	// with ErrTooLarge. Zero means DefaultMaxShapes.
+	MaxShapes int
 	// StrokeWidth is the typical ink line width in pixels. Zero means
 	// measure it. Values are clamped to between 1 and the image's larger
 	// side.
@@ -102,7 +112,8 @@ type Result struct {
 }
 
 // Trace vectorizes ink (pixels darker than 128 are ink). It returns
-// ErrTooLarge for images over Options.MaxPixels and an error for a nil
+// ErrTooLarge for images over Options.MaxPixels or that trace to more
+// than Options.MaxShapes shapes, and an error for a nil
 // or malformed image. A SubImage is traced in its parent's coordinates.
 func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 	var o Options
@@ -111,6 +122,9 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 	}
 	if o.MaxPixels <= 0 {
 		o.MaxPixels = DefaultMaxPixels
+	}
+	if o.MaxShapes <= 0 {
+		o.MaxShapes = DefaultMaxShapes
 	}
 	// NaN and infinite settings mean the default.
 	for _, v := range []*float64{&o.StrokeWidth, &o.Tolerance, &o.SnapAngle, &o.MinLength} {
@@ -178,12 +192,20 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 	thin(bm, W, H)
 	t := &tracer{bm: bm, w: W, h: H, sw: sw, o: o}
 	chains := t.chains()
+	// Matching chains to rings and cleanup are pairwise: refuse noise
+	// before they start.
+	if n := len(chains) + len(rings) + len(dots); n > o.MaxShapes {
+		return nil, fmt.Errorf("%w: %d shapes (limit %d)", ErrTooLarge, n, o.MaxShapes)
+	}
 	shapes := rings
 	for _, c := range chains {
 		if onRing(c, rings, sw/2+o.Tolerance) {
 			continue
 		}
 		shapes = append(shapes, t.fit(c)...)
+	}
+	if n := len(shapes) + len(dots); n > o.MaxShapes {
+		return nil, fmt.Errorf("%w: %d shapes (limit %d)", ErrTooLarge, n, o.MaxShapes)
 	}
 	shapes = cleanup(shapes, dots, sw, o)
 	// back to image coordinates (remove the border, pixel centres)

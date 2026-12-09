@@ -33,6 +33,10 @@ const (
 
 const mimeType = "application/dns-message"
 
+// maxMessage is the largest DNS message: its length must fit the 16-bit
+// prefix of DNS over TCP (RFC 1035 4.2.2), which NetResolver uses.
+const maxMessage = 65535
+
 // Resolver sends DNS queries over HTTPS.
 type Resolver struct {
 	// URL is the DoH endpoint, such as Cloudflare. Queries use GET with
@@ -131,6 +135,10 @@ func (e *Error) Error() string {
 
 // Exchange sends a DNS message and returns the response bytes. The
 // message ID is sent as 0 (RFC 8484 4.1) and restored in the response.
+// It fails if the server does not answer 200 with Content-Type
+// application/dns-message, or if the response is shorter than a DNS
+// header or longer than 65535 bytes, the largest DNS message. The
+// returned slice is the caller's. Exchange is safe for concurrent use.
 func (r *Resolver) Exchange(ctx context.Context, msg []byte) ([]byte, error) {
 	r.init()
 	if len(msg) < 12 {
@@ -178,9 +186,12 @@ func (r *Resolver) Exchange(ctx context.Context, msg []byte) ([]byte, error) {
 	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(strings.ToLower(ct), mimeType) {
 		return nil, fmt.Errorf("doh: unexpected content type %q", ct)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 65536))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMessage+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(body) > maxMessage {
+		return nil, errors.New("doh: response longer than a DNS message")
 	}
 	if len(body) < 12 {
 		return nil, errors.New("doh: response too short")

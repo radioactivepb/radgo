@@ -386,6 +386,9 @@ func (s *Stream) onReset(code, final uint64) error {
 	if s.finalSize >= 0 && uint64(s.finalSize) != final || final < s.recvHighest {
 		return &TransportError{Code: FinalSizeError}
 	}
+	if final > s.recvMax {
+		return &TransportError{Code: FlowControlError, Reason: "stream data limit"}
+	}
 	if final > s.recvHighest {
 		c.recvData += final - s.recvHighest
 		s.recvHighest = final

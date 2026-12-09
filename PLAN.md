@@ -2371,7 +2371,12 @@ Wrong docs found and fixed:
 
 Behaviour bugs found: none. Noted, not bugs: an invalid `norm.Form` value (not one of the four constants) gives unspecified results (the quick check and the normalizer disagree), now documented as invalid; norm has no stream-safe limit on combining-mark runs (memory grows with the run), documented.
 
-Open: sys/assoc, sys/dirs, sys/memfd not done yet (next on this branch; sys/memfd has a 3-line package doc and no quick start). Checks: gofmt, go vet on the five targets, `go test -p 2` on the unicode packages and their importers.
+Review follow-up (approve with changes): segment's invalid-byte note now says combining marks still attach (GB9: "a\xff\u0301b" is "a", "\xff\u0301", "b"); bidi.LookupClass says unassigned code points take the DerivedBidiClass default (R, AL, ET or BN in some ranges, L otherwise: U+07BF AL, U+20C1 ET, U+FDD0 and U+E0000 BN, U+1EC71 AL); Result docs no longer call the zero value valid; Level gives the paragraph level for X9-removed characters at a paragraph start; width.Runes doc rewrapped.
+
+Open items (not fixed, docs-only branch):
+- `bidi.Result` zero value: `Offset(0)` panics (index out of range) while `Resolve("")` gives `Offset(0) == 0`. Documented; a fix would make the zero value behave like `Resolve("")`.
+- `bidi.Resolve` treats "\r\n" as two paragraphs (CR and LF are each class B), so "a\r\nb" has three: "a\r", "\n", "b". Documented on `Paragraph`; other implementations may treat CRLF as one separator, so check before an app relies on paragraph counts.
+- sys/assoc, sys/dirs, sys/memfd not done yet (next on this branch; sys/memfd has a 3-line package doc and no quick start). Checks: gofmt, go vet on the five targets, `go test -p 2` on the unicode packages and their importers.
 
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 

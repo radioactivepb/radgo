@@ -191,3 +191,28 @@ func TestClaimNameCase(t *testing.T) {
 		t.Fatalf("%+v %+v", tk.Claims, dst)
 	}
 }
+
+// TestRequiredNull checks that a claim whose value is null counts as
+// missing for Required (security audit F6): {"exp": null} used to
+// satisfy Required: ["exp"] while ExpiresAt stayed nil.
+func TestRequiredNull(t *testing.T) {
+	priv, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tok, err := Sign(map[string]any{"exp": nil, "nonce": nil, "sid": "s1", "zero": 0, "empty": ""}, jose.ES256, priv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		required []string
+		want     error
+	}{
+		{[]string{"exp"}, ErrMissingClaim},
+		{[]string{"nonce"}, ErrMissingClaim},
+		{[]string{"sid", "zero", "empty"}, nil}, // present, whatever the value
+		{nil, nil},
+	} {
+		p := &Parser{Algorithms: []string{jose.ES256}, Key: &priv.PublicKey, Required: tc.required}
+		if _, err := p.Parse(tok, nil); !errors.Is(err, tc.want) || (tc.want == nil && err != nil) {
+			t.Errorf("Required %v: err %v, want %v", tc.required, err, tc.want)
+		}
+	}
+}

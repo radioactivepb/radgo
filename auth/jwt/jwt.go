@@ -212,7 +212,9 @@ type Parser struct {
 	// MaxAge, when non-zero, rejects tokens whose "iat" is older; it also
 	// requires "iat".
 	MaxAge time.Duration
-	// Required lists further claim names that must be present.
+	// Required lists further claim names that must be present with a
+	// value other than null; a claim whose value is null counts as
+	// missing (ErrMissingClaim).
 	Required []string
 
 	// DecryptionKey enables encrypted (JWE) tokens.
@@ -393,7 +395,10 @@ func foldName(s string) string {
 	return b.String()
 }
 
-// members returns the top-level member names of a JSON object. It rejects
+// members returns the top-level member names of a JSON object, each
+// mapped to whether its value is not null: a claim whose value is null
+// counts as absent (RFC 7519 gives null no meaning for any registered
+// claim, and encoding/json leaves the field unset for it). It rejects
 // duplicates (RFC 7519 section 4), and, because encoding/json matches
 // names to struct fields case-insensitively, two names that differ only
 // in case and a name that differs from a registered claim only in case
@@ -408,6 +413,7 @@ func members(b []byte) (map[string]bool, error) {
 		return nil, errors.New("jwt: claims are not a JSON object")
 	}
 	m := map[string]bool{}
+	seen := map[string]bool{}
 	folded := map[string]string{}
 	for dec.More() {
 		t, err := dec.Token()
@@ -415,9 +421,10 @@ func members(b []byte) (map[string]bool, error) {
 			return nil, errors.New("jwt: claims are not valid JSON")
 		}
 		name, _ := t.(string)
-		if m[name] {
+		if seen[name] {
 			return nil, fmt.Errorf("jwt: duplicate claim %q", name)
 		}
+		seen[name] = true
 		f := foldName(name)
 		if r, ok := registered[f]; ok && r != name {
 			return nil, fmt.Errorf("jwt: claim %q differs from the registered claim %q only in case", name, r)
@@ -426,11 +433,11 @@ func members(b []byte) (map[string]bool, error) {
 			return nil, fmt.Errorf("jwt: claims %q and %q differ only in case", other, name)
 		}
 		folded[f] = name
-		m[name] = true
-		var skip json.RawMessage
-		if err := dec.Decode(&skip); err != nil {
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
 			return nil, errors.New("jwt: claims are not valid JSON")
 		}
+		m[name] = !bytes.Equal(v, []byte("null"))
 	}
 	return m, nil
 }

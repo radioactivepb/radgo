@@ -371,3 +371,22 @@ func containsTime(x any) bool {
 	}
 	return false
 }
+
+// A map key whose Go type is comparable but whose value is not (a Tag
+// holding a byte string) used to panic in the duplicate-key lookup when
+// decoding into a typed map.
+func TestUnhashableTagKey(t *testing.T) {
+	data := []byte{0xa1, 0xc5, 0x43, '0', '0', '0', 0x00} // {5(h'303030'): 0}
+	var m map[any]any
+	if err := Unmarshal(data, &m); err == nil {
+		t.Fatalf("decoded %v", m)
+	}
+	var mt map[Tag]int
+	if err := Unmarshal(data, &mt); err == nil {
+		t.Fatalf("decoded %v", mt)
+	}
+	var x any
+	if err := Unmarshal(data, &x); err != nil {
+		t.Fatal(err) // the generic decoder turns the bytes into a ByteString
+	}
+}

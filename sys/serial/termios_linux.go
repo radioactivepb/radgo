@@ -23,6 +23,7 @@ const (
 	cflagRTSCTS    = 0x80000000 // CRTSCTS
 	cflagMarkSpace = 0x40000000 // CMSPAR
 	cflagBaud      = 0x100f     // CBAUD | CBAUDEX
+	cflagInBaud    = 0x100f0000 // CIBAUD: input speed; zero means the output speed
 )
 
 var linuxSpeeds = map[int]uint32{
@@ -44,7 +45,7 @@ func setSpeed(t *syscall.Termios, baud int) (custom bool, err error) {
 	if !ok {
 		return false, fmt.Errorf("%w: baud rate %d is not a standard rate", ErrUnsupported, baud)
 	}
-	t.Cflag = t.Cflag&^cflagBaud | sp
+	t.Cflag = t.Cflag&^(cflagBaud|cflagInBaud) | sp
 	t.Ispeed, t.Ospeed = sp, sp
 	return false, nil
 }

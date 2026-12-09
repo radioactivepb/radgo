@@ -16,18 +16,29 @@ var procShellExecuteW = shell32.Proc("ShellExecuteW")
 // show is an SW_ value. It returns once the shell has handed the job to
 // the handler, not when the handler finishes. Some handlers need COM on
 // the calling thread; call it from a thread that runs a message loop or
-// has called CoInitializeEx.
+// has called CoInitializeEx. A string holding a NUL is refused.
 func ShellExecute(owner HWND, verb, file, params, dir string, show int32) error {
 	if err := procShellExecuteW.Find(); err != nil {
 		return err
 	}
+	// A NUL would cut the string short ("a.exe\x00.txt" opens a.exe), so
+	// it is refused rather than truncated as UTF16Ptr does.
+	var bad error
 	ptr := func(s string) *uint16 {
 		if s == "" {
 			return nil
 		}
-		return UTF16Ptr(s)
+		u, err := utf16z(s)
+		if err != nil {
+			bad = err
+			return nil
+		}
+		return &u[0]
 	}
 	v, f, p, d := ptr(verb), ptr(file), ptr(params), ptr(dir)
+	if bad != nil {
+		return bad
+	}
 	r, _, _ := procShellExecuteW.Call(uintptr(owner), uintptr(unsafe.Pointer(v)), uintptr(unsafe.Pointer(f)),
 		uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(d)), uintptr(show))
 	runtime.KeepAlive(v)

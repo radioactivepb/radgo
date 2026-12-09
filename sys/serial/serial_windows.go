@@ -4,7 +4,10 @@ package serial
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -23,6 +26,7 @@ var (
 	procPurgeComm           = kernel32.NewProc("PurgeComm")
 	procSetCommBreak        = kernel32.NewProc("SetCommBreak")
 	procClearCommBreak      = kernel32.NewProc("ClearCommBreak")
+	procClearCommError      = kernel32.NewProc("ClearCommError")
 	procCreateEventW        = kernel32.NewProc("CreateEventW")
 	procGetOverlappedResult = kernel32.NewProc("GetOverlappedResult")
 )
@@ -66,6 +70,13 @@ const (
 	dcbAbortOnError   = 1 << 14
 )
 
+// comStat is COMSTAT: status bits, then the input and output queue sizes.
+type comStat struct {
+	Flags    uint32
+	CbInQue  uint32
+	CbOutQue uint32
+}
+
 type commTimeouts struct {
 	ReadIntervalTimeout         uint32
 	ReadTotalTimeoutMultiplier  uint32
@@ -91,8 +102,14 @@ const (
 	msRingOn = 0x0040
 	msRLSDOn = 0x0080
 
-	errorIOPending        = syscall.Errno(997)
-	errorOperationAborted = syscall.Errno(995)
+	errorIOPending          = syscall.Errno(997)
+	errorOperationAborted   = syscall.Errno(995)
+	errorBadCommand         = syscall.Errno(22)
+	errorGenFailure         = syscall.Errno(31)
+	errorDeviceNotConnected = syscall.Errno(1167)
+
+	drainPoll  = 5 * time.Millisecond // how often Drain looks at the queue
+	drainStall = time.Second          // queue not shrinking this long: ErrDrainStalled
 )
 
 type sysPort struct {
@@ -100,11 +117,27 @@ type sysPort struct {
 
 	mu       sync.Mutex
 	closed   bool
+	purges   uint64     // seqlock count of output purges (odd: one running), guarded by mu
+	pmu      sync.Mutex // serialises output purges, so the count's odd/even holds
 	ops      sync.WaitGroup
 	tmo      time.Duration
 	tmoSet   bool
 	rov, wov syscall.Overlapped
 	wmu      sync.Mutex // serialises Writes (one overlapped structure)
+
+	// DO NOT REMOVE rbuf and wbuf, though nothing reads them. They exist
+	// only so that the buffer given to Read and Write escapes to the
+	// heap. Overlapped ReadFile and WriteFile return at once and the
+	// driver keeps filling or reading the buffer afterwards. Without these
+	// stores, escape analysis reports "b does not escape" for read and
+	// write, a caller's stack buffer (var buf [64]byte; p.Read(buf[:]))
+	// stays on its goroutine stack, and that stack can be copied (grown,
+	// or shrunk by the GC) before GetOverlappedResult: the driver then
+	// writes into freed stack memory or sends stale bytes. That is the bug
+	// fixed in 21b911f. runtime.KeepAlive after each wait keeps the buffer
+	// alive but does not move it to the heap, so it cannot replace these
+	// fields. TestEscapeAnchors fails if the stores are removed.
+	rbuf, wbuf []byte
 }
 
 // call calls a Win32 function that returns a BOOL. Like LazyProc.Call it
@@ -174,6 +207,11 @@ func (s *sysPort) open(name string, o Options) error {
 	if err := s.configure(o, true); err != nil {
 		return fail(err)
 	}
+	// Set COMMTIMEOUTS now, so that Writes before the first Read do not
+	// run with the timeouts the previous program left on the port.
+	if err := s.setTimeout(o.ReadTimeout); err != nil {
+		return fail(err)
+	}
 	_ = call(procPurgeComm, uintptr(h), purgeRxClear|purgeTxClear|purgeRxAbort|purgeTxAbort)
 	return nil
 }
@@ -212,6 +250,9 @@ func (s *sysPort) configure(o Options, open bool) error {
 		return err
 	}
 	d.BaudRate = uint32(o.BaudRate)
+	// SetCommState fails when XonChar equals XoffChar, which some drivers
+	// report; use the standard characters (software flow control is off).
+	d.XonChar, d.XoffChar = 0x11, 0x13
 	d.ByteSize = uint8(o.DataBits)
 	d.Parity = uint8(o.Parity)     // NOPARITY 0, ODD 1, EVEN 2, MARK 3, SPACE 4
 	d.StopBits = uint8(o.StopBits) // ONESTOPBIT 0, ONE5STOPBITS 1, TWOSTOPBITS 2
@@ -275,17 +316,38 @@ func (s *sysPort) setTimeout(d time.Duration) error {
 // wait completes an overlapped operation started on ov.
 func (s *sysPort) wait(err error, ov *syscall.Overlapped) (uint32, error) {
 	if err != nil && err != errorIOPending {
-		return 0, err
+		return 0, s.aborted(err)
 	}
 	var n uint32
 	r, _, e := procGetOverlappedResult.Call(uintptr(s.h), uintptr(unsafe.Pointer(ov)), uintptr(unsafe.Pointer(&n)), 1)
 	if r == 0 {
-		if e == errorOperationAborted {
-			return n, os.ErrClosed
-		}
-		return n, e
+		return n, s.aborted(e)
 	}
 	return n, nil
+}
+
+// aborted sorts out how an I/O operation failed. An abort that Close
+// caused is os.ErrClosed. An abort with the port still open, and the codes
+// drivers give once the device has gone, match ErrPortLost (with the
+// system's error wrapped too), since the port is still open but will not
+// work again. Other errors are returned as they are.
+func (s *sysPort) aborted(err error) error {
+	switch err {
+	case errorOperationAborted:
+		if s.isClosed() {
+			return os.ErrClosed
+		}
+	case errorDeviceNotConnected, errorGenFailure, errorBadCommand:
+	default:
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrPortLost, err)
+}
+
+func (s *sysPort) isClosed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
 }
 
 func (s *sysPort) read(b []byte, d time.Duration) (int, error) {
@@ -302,20 +364,20 @@ func (s *sysPort) read(b []byte, d time.Duration) (int, error) {
 	if len(b) > 1<<30 {
 		b = b[:1<<30]
 	}
+	s.rbuf = b
+	defer func() { s.rbuf = nil }()
 	for {
 		var done uint32
 		err := syscall.ReadFile(s.h, b, &done, &s.rov)
 		n, err := s.wait(err, &s.rov)
+		runtime.KeepAlive(b) // the driver used b until wait returned
 		if err != nil {
 			return int(n), err
 		}
 		if n > 0 {
 			return int(n), nil
 		}
-		s.mu.Lock()
-		closed := s.closed
-		s.mu.Unlock()
-		if closed {
+		if s.isClosed() {
 			return 0, os.ErrClosed
 		}
 		if d > 0 {
@@ -334,6 +396,8 @@ func (s *sysPort) write(b []byte) (int, error) {
 	}
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
+	s.wbuf = b
+	defer func() { s.wbuf = nil }()
 	total := 0
 	for len(b) > 0 {
 		chunk := b
@@ -341,23 +405,52 @@ func (s *sysPort) write(b []byte) (int, error) {
 			chunk = chunk[:1<<30]
 		}
 		var done uint32
+		purges := s.purgeCount()
 		err := syscall.WriteFile(s.h, chunk, &done, &s.wov)
 		n, err := s.wait(err, &s.wov)
+		runtime.KeepAlive(chunk) // the driver used chunk until wait returned
 		total += int(n)
 		if err != nil {
+			if errors.Is(err, ErrPortLost) && errors.Is(err, errorOperationAborted) && purgedDuring(purges, s.purgeCount()) {
+				err = errWritePurged // ResetOutputBuffer, not a lost port
+			}
 			return total, err
+		}
+		if n == 0 {
+			return total, io.ErrShortWrite
 		}
 		b = b[n:]
 	}
 	return total, nil
 }
 
+// drain waits until the driver's output queue is empty. It polls
+// ClearCommError rather than calling FlushFileBuffers: that is a
+// synchronous call, which on a handle opened for overlapped I/O has no
+// OVERLAPPED of its own to complete into while a Read is pending on the
+// same handle, and it could not be woken by Close. pyserial drains the
+// same way. It gives up with ErrDrainStalled once the queue has not
+// shrunk for drainStall, and sees Close within one drainPoll.
 func (s *sysPort) drain() error {
 	if err := s.begin(); err != nil {
 		return err
 	}
 	defer s.end()
-	return syscall.FlushFileBuffers(s.h)
+	w := drainWatch{stall: drainStall}
+	for {
+		if s.isClosed() {
+			return os.ErrClosed
+		}
+		var errs uint32
+		var st comStat
+		if err := call(procClearCommError, uintptr(s.h), uintptr(unsafe.Pointer(&errs)), uintptr(unsafe.Pointer(&st))); err != nil {
+			return s.aborted(err)
+		}
+		if done, err := w.check(st.CbOutQue, time.Now()); done || err != nil {
+			return err
+		}
+		time.Sleep(drainPoll)
+	}
 }
 
 func (s *sysPort) flush(in, out bool) error {
@@ -371,8 +464,33 @@ func (s *sysPort) flush(in, out bool) error {
 	}
 	if out {
 		f |= purgeTxClear | purgeTxAbort
+		// PURGE_TXABORT ends a Write in progress with
+		// ERROR_OPERATION_ABORTED. The count goes up before and after the
+		// purge (odd while it runs; see purgedDuring), so write can tell
+		// that abort from one by a driver that lost the device, even when
+		// the Write began between the first bump and PurgeComm.
+		s.pmu.Lock()
+		defer s.pmu.Unlock()
+		s.bumpPurges()
+		defer s.bumpPurges()
 	}
 	return call(procPurgeComm, uintptr(s.h), f)
+}
+
+func (s *sysPort) bumpPurges() {
+	s.mu.Lock()
+	s.purges++
+	s.mu.Unlock()
+}
+
+// errWritePurged is what a Write returns when ResetOutputBuffer, on
+// another goroutine, discarded what it was sending. The port is fine.
+var errWritePurged = fmt.Errorf("serial: write cut short by ResetOutputBuffer: %w", errorOperationAborted)
+
+func (s *sysPort) purgeCount() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.purges
 }
 
 func (s *sysPort) setLine(l line, on bool) error {

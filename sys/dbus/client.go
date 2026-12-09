@@ -121,7 +121,9 @@ func (m Match) rule() string {
 // a *CallError is sent with its name; any other error becomes
 // org.freedesktop.DBus.Error.Failed. Files among the results (type h)
 // are closed once the reply is sent; files among the arguments belong
-// to the handler. The Client closes the files of any message it hands to
+// to the handler (descriptors that came with the call but that no
+// argument refers to are closed before it runs, as are those of a reply
+// Call returns). The Client closes the files of any message it hands to
 // no one: a call no handler takes, a reply nobody waits for, a signal no
 // subscription matches.
 type Method struct {
@@ -178,25 +180,36 @@ type Client struct {
 type pending struct {
 	ch   chan *Message
 	dest string
+	// owner is the unique owner of dest when the call was sent, if dest
+	// is a followed well-known name whose owner was known.
+	owner string
 }
 
-// from reports whether a reply from sender may answer the call. The bus
-// lets any connection send a method return with any reply serial, so a
-// reply to a call to a unique name must come from that name, and one to
-// the bus from the bus. The bus itself may answer any call with an
-// error, such as NoReply or ServiceUnknown. Which connection owns a
-// well-known name is not known when its reply arrives (the name may be
-// activated by the call, or handed over), so for those any sender is
-// taken.
-func (p *pending) from(sender string) bool {
+// from reports whether a reply from sender may answer p; c.mu is held.
+// The bus lets any connection send a method return with any reply
+// serial, so a reply to a call to a unique name must come from that
+// name, and one to the bus from the bus. The bus itself may answer any
+// call with an error, such as NoReply or ServiceUnknown. A well-known
+// name that a subscription follows has a known owner: the reply must
+// come from the owner when the call was sent or the owner now (the name
+// may be handed over meanwhile, and NameOwnerChanged arrives before the
+// new owner can answer). For other well-known names the owner is not
+// known when the reply arrives (the name may be activated by the call),
+// so any sender is taken.
+func (c *Client) from(p *pending, sender string) bool {
 	const bus = "org.freedesktop.DBus"
 	switch {
 	case p.dest == bus:
 		return sender == bus
 	case strings.HasPrefix(p.dest, ":"):
 		return sender == p.dest || sender == bus
+	case sender == bus:
+		return true
 	}
-	return true
+	if owner, followed := c.owners[p.dest]; followed {
+		return sender == owner || (p.owner != "" && sender == p.owner)
+	}
+	return p.owner == "" || sender == p.owner
 }
 
 type subscription struct {
@@ -277,7 +290,7 @@ func (c *Client) read() {
 		case MethodReturn, Error:
 			c.mu.Lock()
 			p := c.replies[m.ReplySerial]
-			if p != nil && p.from(m.Sender) {
+			if p != nil && c.from(p, m.Sender) {
 				delete(c.replies, m.ReplySerial)
 			} else {
 				p = nil
@@ -490,11 +503,15 @@ func (c *Client) Subscribe(ctx context.Context, m Match, f func(*Message)) (canc
 
 func (c *Client) unfollow(name string) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	c.follow[name]--
-	if c.follow[name] <= 0 {
+	last := c.follow[name] <= 0
+	if last {
 		delete(c.follow, name)
 		delete(c.owners, name)
+	}
+	// Sent without c.mu: Call takes c.mu while it holds the write lock.
+	c.mu.Unlock()
+	if last {
 		c.conn.CallValues("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RemoveMatch", "s", true,
 			Match{Sender: "org.freedesktop.DBus", Iface: "org.freedesktop.DBus", Member: "NameOwnerChanged", Arg0: name}.rule())
 	}
@@ -509,54 +526,84 @@ func (c *Client) addMatch(ctx context.Context, rule string) error {
 // is returned as a *CallError.
 //
 // A reply is taken only from the connection called (or an error from the
-// bus) when dest is a unique name (":1.42") or the bus itself. The bus
-// does not say who owns a well-known name, so a reply to a call to one
-// is taken from any connection; when it matters that the answer comes
-// from the name's owner, call the unique name GetNameOwner returns.
+// bus) when dest is a unique name (":1.42") or the bus itself, or a
+// well-known name a subscription's Match.Sender follows (from its owner).
+// The bus does not say who owns other well-known names, so a reply to a
+// call to one is taken from any connection; when it matters that the
+// answer comes from the name's owner, subscribe with the name as Sender,
+// or call the unique name GetNameOwner returns.
 func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error) {
 	body, err := encodeBody(sig, args)
 	if err != nil {
 		return nil, err
 	}
 	ch := make(chan *Message, 1)
-	c.mu.Lock()
-	if c.err != nil {
-		c.mu.Unlock()
-		return nil, c.err
-	}
-	// Register under the lock across the send, so the reply can't
-	// arrive before its channel exists.
-	serial, err := c.conn.Call(dest, path, iface, member, sig, body, false)
+	// Register once the serial is known and before the message is
+	// written, so the reply can't arrive before its channel exists. c.mu
+	// is not held across the write: a bus that stops reading would stall
+	// the reader, which takes it for every reply and signal.
+	serial, err := c.conn.call(dest, path, iface, member, sig, body, false, func(serial uint32) error {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.err != nil {
+			return c.err
+		}
+		c.replies[serial] = &pending{ch: ch, dest: dest, owner: c.owners[dest]}
+		return nil
+	})
 	if err != nil {
-		c.mu.Unlock()
+		if serial != 0 {
+			c.mu.Lock()
+			delete(c.replies, serial)
+			c.mu.Unlock()
+		}
 		return nil, err
 	}
-	c.replies[serial] = &pending{ch: ch, dest: dest}
-	c.mu.Unlock()
+	return c.await(ctx, serial, ch)
+}
+
+// await waits for the reply to the call serial on ch.
+func (c *Client) await(ctx context.Context, serial uint32, ch chan *Message) ([]any, error) {
 	select {
 	case m, ok := <-ch:
-		if !ok {
-			return nil, ErrClosed
-		}
-		if m.Type == Error {
-			m.closeFiles()
-			e := &CallError{Name: m.ErrorName}
-			if strings.HasPrefix(m.Sig, "s") {
-				e.Message = m.Decoder().Str()
-			}
-			return nil, e
-		}
-		vs, err := m.Values()
-		if err != nil {
-			m.closeFiles()
-		}
-		return vs, err
+		return replyValues(m, ok)
 	case <-ctx.Done():
 		c.mu.Lock()
+		_, waiting := c.replies[serial]
 		delete(c.replies, serial)
 		c.mu.Unlock()
-		return nil, ctx.Err()
+		if waiting {
+			return nil, ctx.Err()
+		}
+		// The reader took the reply (or the connection ended) before the
+		// call was given up: the reply is in ch, or ch is closed. Taking
+		// it keeps a completed call from reporting ctx.Err and dropping
+		// the reply's files.
+		m, ok := <-ch
+		return replyValues(m, ok)
 	}
+}
+
+// replyValues turns a reply into Call's results.
+func replyValues(m *Message, ok bool) ([]any, error) {
+	if !ok {
+		return nil, ErrClosed
+	}
+	if m.Type == Error {
+		m.closeFiles()
+		e := &CallError{Name: m.ErrorName}
+		if strings.HasPrefix(m.Sig, "s") {
+			e.Message = m.Decoder().Str()
+		}
+		return nil, e
+	}
+	vs, err := m.Values()
+	if err != nil {
+		m.closeFiles()
+		return nil, err
+	}
+	m.closeUnreferenced(vs)
+	return vs, nil
 }
 
 // CallNoReply sends a method call that wants no reply.
@@ -711,6 +758,7 @@ func (c *Client) serve(m *Message) {
 		fail(ErrNameInvalidArgs, err.Error())
 		return
 	}
+	m.closeUnreferenced(args) // the handler gets only the files in args
 	switch m.Iface {
 	case "org.freedesktop.DBus.Peer":
 		switch m.Member {
@@ -968,22 +1016,47 @@ func (m *Message) closeFiles() {
 	}
 }
 
+// closeUnreferenced closes the files that came with m but that none of
+// vs, its decoded values, refers to. Nothing else would ever close them
+// before the garbage collector.
+func (m *Message) closeUnreferenced(vs []any) {
+	if len(m.Files) == 0 {
+		return
+	}
+	used := map[*os.File]bool{}
+	walkFiles(vs, func(f *os.File) { used[f] = true })
+	for _, f := range m.Files {
+		if f != nil && !used[f] {
+			f.Close()
+		}
+	}
+}
+
 // closeFiles closes the *os.File values in vs, at any depth.
 func closeFiles(vs []any) {
+	walkFiles(vs, func(f *os.File) { f.Close() })
+}
+
+// walkFiles calls fn for each non-nil *os.File in vs, at any depth.
+func walkFiles(vs []any, fn func(*os.File)) {
 	for _, v := range vs {
 		switch x := v.(type) {
 		case *os.File:
 			if x != nil {
-				x.Close()
+				fn(x)
 			}
 		case []any:
-			closeFiles(x)
+			walkFiles(x, fn)
 		case map[string]any:
 			for _, e := range x {
-				closeFiles([]any{e})
+				walkFiles([]any{e}, fn)
+			}
+		case map[any]any:
+			for k, e := range x {
+				walkFiles([]any{k, e}, fn)
 			}
 		case Variant:
-			closeFiles([]any{x.Value})
+			walkFiles([]any{x.Value}, fn)
 		}
 	}
 }

@@ -151,7 +151,7 @@ What this means:
 - **radlib main bf83ea3:** every commit since v0.4.0 has been reviewed (app/build v2 plus its fixes, PR #9, PR #10, dxf, textenc, lineweight, doc/pdf, http3, httpcache, zstd, web/origin, ffi/objc, encoding-app, win32). gofmt and vet are clean on 5 targets.
   - **`go test -race ./...` fails on two timing tests only, both under load:** doc/markdown TestPathological (deeply nested lists 11 s) and web/css TestLinearBlocks (3–5 s).
   - **Fix:** merge au/markdown-gfx after its review fixes (gfx left-clip interpolation from the near endpoint, the mirrored huge-coordinate check, a count-based cubic test, a GFM table cell cap). That removes the quadratic list case. Give the timing assertions a race-aware bound.
-  - **Release notes:** release/v0.5.0-notes-draft.md (app/build breaks). The fixes section is drafted in the manager's scratch notes; rebuild it from `git log --first-parent v0.4.0..main` if lost.
+  - **Release notes:** release/v0.5.0-notes.md (draft; the old notes-draft.md is merged into it). The fixes section is drafted in the manager's scratch notes; rebuild it from `git log --first-parent v0.4.0..main` if lost.
 - **radui main ab55cfb:** genalias-sort and objc-copies are merged. Three items block the tag:
   1. widget TestDamageRepaint fails under -race every run (since v0.3.0), so the test needs to become deterministic.
   2. fix/pdfcanvas-actualtext needs its review fixes: out-of-order clusters, a documented base+mark gap, RADUI_REQUIRE_FONTS=1.
@@ -196,7 +196,7 @@ Josh wants the structure of everything in use settled now, so that later fixes a
 
 The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
 
-**EXPERIMENTAL, WORK IN PROGRESS (labelled per DECISIONS.md, 2026-12-09 2:46 PM CT):** `web/origin` (new since v0.4.0; the first piece of web/fetch), and `cad/dwg` (clean-room R2000 DWG writer, merged 2026-12-09 on Josh's confirmation that he supplied the ODA spec PDF; lineweight codes and the other open items in cad/dwg/PROVENANCE.md stay unverified until the AutoCAD calibration). The label is in their package docs, the README status rows and here. The sys packages that have run only against fake services (portal, notify, tray, hotkey, power, netmon, idle, ffi, objc) carry the marker line `Experimental:` in their package docs (merged d8c393e).
+**EXPERIMENTAL, WORK IN PROGRESS (labelled per DECISIONS.md, 2026-12-09 2:46 PM CT):** `web/origin` (new since v0.4.0; the first piece of web/fetch), and `cad/dwg` (clean-room R2000 DWG writer, merged 2026-12-09 on Josh's confirmation that he supplied the ODA spec PDF; lineweight codes and the other open items in cad/dwg/PROVENANCE.md stay unverified until the AutoCAD calibration). Also, from the sketch branches merged on exp/sketches-1 (API sketches only: every function is unimplemented and panics or returns an "unimplemented" error): container/btree, encoding/jsonc, encoding/jsonpatch, encoding/jsonpointer, encoding/msgpack, math/geom, storage/lru, text/diff, text/fuzzy, text/glob and text/semver. encoding/jsonpatch vendors json-patch/json-patch-tests (commit 2a928f9, copied unmodified into testdata): Apache-2.0 as stated in its README (the upstream repo has no LICENSE file) plus the jsonpatch-js BSD notice; the licence text is in testdata/json-patch-tests.LICENSE. The label is in its package doc, the README status row and here. The sys packages that have run only against fake services (portal, notify, tray, hotkey, power, netmon, idle, ffi, objc) carry the marker line `Experimental:` in their package docs (merged d8c393e).
 
 **Stable/experimental list:** this starts empty. A package is moved to stable when it passes the review, the documentation gate, tests and fuzzing. Used packages are done first.
 
@@ -1090,6 +1090,100 @@ bearing not be shifted to xMin 0. HarfBuzz (hmtx accelerator gives 0,
 Glyph::get_points shifts by lsb - xMin) and FreeType (system libfreetype,
 FT_LOAD_NO_SCALE) both place it at xMin 0, as sfnt does; c448ab4 adds a
 test with those reference values.
+
+## Reviewer notes: MentorSoft sys packages (2026-12-08 4:56 PM CST, updated 5:15 PM CST)
+
+Branch `rv/mentorsoft-sys` (from main at 995dca6; not merged). An
+independent review returned "merge after fixes"; those fixes are the
+515a6ea, 056ca21, 9ff0c4b and 1b4ad89 rows (5:15 PM CST). Scope:
+sys/serial, sys/win32, sys/portal, which MentorSoft depends on (see
+"Package usage"). sys/dbus and encoding/desktopentry were read only, not
+edited (a separate reviewer is merging dbus fixes). Checks run: gofmt;
+go vet ./sys/... ./app/... for linux/amd64, linux/386, linux/arm64,
+darwin/arm64, darwin/amd64, windows/amd64, windows/386; `go test -race` on serial,
+win32, portal and their in-repo users (assoc, hotkey, notify, power,
+netmon, autostart); GOARCH=386 tests of the three. Windows-only code was
+checked by cross-compiled vet and the compiler's escape analysis
+(`GOOS=windows go build -gcflags=-m`), not run.
+
+**Fixed (each Linux-testable fix has a test that fails before it):**
+
+| Sev | Commit | What |
+|---|---|---|
+| High | f5aa6ae | sys/win32: Proc.Call and hresultCall lacked `//go:uintptrescapes`, so every `uintptr(unsafe.Pointer(&x))` argument was a plain integer to the compiler: stack locals (RECT, MONITORINFO, WINDOWPLACEMENT, registry outputs) stayed on the stack across Find and the variadic call, and heap objects referenced only by the uintptr (CreateWindowEx's class and title, which Windows reads during the WM_NCCREATE callback into Go) could be collected. **Needs a real Windows run.** |
+| High | 21b911f | sys/serial (Windows): Read/Write gave the caller's buffer to overlapped ReadFile/WriteFile; escape analysis kept it on the caller's stack, which can move while the driver still uses it. Buffers are now heap-forced; `call()` marked uintptrescapes (DCB, COMMTIMEOUTS on the stack before); an abort from ResetOutputBuffer no longer reads as os.ErrClosed (see 9ff0c4b); COMMTIMEOUTS set at Open (Writes before the first Read used the previous program's timeouts); XonChar/XoffChar set to 0x11/0x13 (SetCommState fails when they are equal); a 0-byte Write no longer loops forever. **Needs a real Windows run.** |
+| Medium | 5e6a3b6 | sys/serial (Windows): Drain used FlushFileBuffers, a synchronous call with no OVERLAPPED, on the overlapped handle; with a Read pending its completion is not safe, and Close waited behind it. Now polls ClearCommError's cbOutQue (as pyserial does) and returns os.ErrClosed once Close starts. **Needs a real Windows run.** |
+| Medium | 0a00705 | sys/serial: Read returned io.EOF wrapped with the port name at a hang-up (USB adapter unplugged on Linux), so `err == io.EOF` failed and io.Copy, io.ReadFull and bufio.Scanner saw an error. |
+| Medium | 1d338c4 | sys/portal: a context that ended during the method call (before the Request handle came back) left the dialog open; Close is now sent to the handle predicted from the token (Inhibit too). A Response not shaped (ua{sv}) read as success; replies without values panicked (vs[0]); file://host/path URIs became local paths. |
+| Low | 001037a | sys/win32: ShellExecute, RegDWORD and RegString cut strings at a NUL (`a.txt\x00.exe`); they now refuse them. sys/assoc.Open already refused NUL. Windows part **needs a real Windows run** (TestShellExecuteRefusesNUL). |
+| Low | 3962e56 | sys/serial (Linux): CIBAUD (separate input speed) left by an earlier program survived Open/SetOptions. |
+| Low | b179f11 | sys/serial (Unix): SetDTR, ModemStatus, Drain, SetOptions, Break etc. after Close returned "use of closed file", not os.ErrClosed. |
+| Low | 20c0247 | sys/serial (Unix): a device the poller refuses would give Reads that fail at once with EAGAIN and no timeouts; Open now returns ErrUnsupported. Matters for macOS (kqueue on ttys unverified). |
+| Low | 27ae673 | sys/win32: ImmCompositionString indexed an empty buffer on a 1-byte size and ignored the second call's count; BrowseForFolder initialised COM on whatever thread it was on and never balanced it. **Needs a real Windows run.** |
+| Low-Med | 515a6ea | sys/serial (Windows): Drain had no limit; it now returns an error matching the new `ErrDrainStalled` once the output queue has not shrunk for 1 s (poll every 5 ms; Close ends it within one poll). An abort with the port still open, and ERROR_DEVICE_NOT_CONNECTED / ERROR_GEN_FAILURE / ERROR_BAD_COMMAND (what USB serial drivers report after removal), now match the new `ErrPortLost` (Errno wrapped too); a Close-caused abort is still os.ErrClosed. Read and Drain docs say what each platform returns when the adapter goes away. Stall rule tested on Linux (TestDrainWatch). **Needs a real Windows run.** |
+| Low | 056ca21 | sys/serial (Windows): rbuf/wbuf, which exist only to force the overlapped buffers onto the heap, carry a DO NOT REMOVE comment naming the bug; runtime.KeepAlive after each wait; TestEscapeAnchors (portable, source-anchored) fails if the stores, the KeepAlive calls or call()'s uintptrescapes go. KeepAlive alone would not move a buffer off the stack. |
+| Low | 9ff0c4b | sys/serial (Windows): a Write ended by ResetOutputBuffer (PURGE_TXABORT) would have matched ErrPortLost after 515a6ea; purges are counted and that Write gets an error that is neither ErrPortLost nor os.ErrClosed. **Needs a real Windows run.** |
+| Low | 280be9b | sys/serial (Windows): the purge count is a seqlock (bumped before and after PurgeComm, purges serialised), closing the window in 9ff0c4b where a Write that began just before PurgeComm reported ErrPortLost; rule tested on Linux (TestPurgedDuring). **Needs a real Windows run.** |
+| Low | 1b4ad89 | sys/portal: TestInhibitClose covers release() and the ctx-ends-mid-call Close in Inhibit. |
+| Doc | 06ba308 | Doc comments on DLLError.Error/Unwrap, DialogError.Error, portal.ErrClosed. |
+
+**Windows Close change 8ee33c1, reviewed statically.** Correct as far as
+static reading goes: Close marks the port closed under the mutex, so no
+operation can begin after it; it re-issues CancelIoEx every 20 ms until
+the WaitGroup of begun operations drains, which covers an operation that
+passed begin but had not reached the driver; handles (port, two events)
+are closed only after every operation has ended, so no handle is used
+after close or reused. A blocked Read's GetOverlappedResult returns
+ERROR_OPERATION_ABORTED and Read reports os.ErrClosed. Limits: a driver
+that does not cancel reads holds Close until the read timeout (500 ms
+with no timeout set, else the timeout); a Drain could not be cancelled
+before 5e6a3b6.
+
+**Josh: Windows run for rv/mentorsoft-sys** (MentorSoft built against
+this branch, drive connected; test binaries:
+`GOOS=windows GOARCH=amd64 go test -c ./sys/win32` and `./sys/serial`,
+386 too; the serial tests are Linux-only except TestEscapeAnchors and
+TestDrainWatch):
+
+1. Connect and leave live monitoring running 10 minutes: no garbled values, errors or crash.
+2. Write a parameter, read it back, then save and load a parameter set.
+3. With RTS set to "toggle" (RS-485 converter), repeat 1–2: replies arrive and nothing hangs.
+4. Run auto-find over two ports with the drive on the second: it is found and the first port is dropped.
+5. Disconnect while a read is waiting: the app responds within a second, no freeze.
+6. Unplug the USB adapter mid-monitoring: an error within a few seconds, no hang or CPU spin; note the exact error text shown. Replug and reconnect.
+7. Start another serial program, change its port settings, close it, then connect with MentorSoft: works first time.
+8. Exercise the UI: open/resize windows, file open/save dialogs, folder picker, copy/paste, typing in fields, IME if available.
+9. Run win32.test.exe -test.v (GOOS=windows go test -c ./sys/win32): all pass.
+10. Leave MentorSoft idle and connected 1 hour, then use it: no crash.
+
+ERROR_ACCESS_DENIED (5) is not mapped to ErrPortLost; add it if Josh's unplug test shows it.
+
+**Open (not fixed):**
+- sys/serial: Linux and macOS Close waits for a Drain in progress, and
+  Drain has no limit there (tcdrain is not interruptible; documented in
+  the Drain doc). On Windows, which error a given USB driver returns on
+  removal is not verified: ErrPortLost covers the codes known from
+  usbser/FTDI/Prolific reports; others (such as ERROR_ACCESS_DENIED)
+  come through as the driver's error (checklist item 6). Parity
+  errors read as NUL on Linux (INPCK without PARMRK) but pass the
+  received byte on Windows (fErrorChar off); not documented as a
+  difference yet. Ports sorts "COM10" before "COM3" (string order).
+  macOS backend still never run.
+- sys/win32: `ptrFrom`/`FromLParam` reinterpret a uintptr as a pointer
+  (hiding it from vet's unsafeptr check); acceptable for memory Windows
+  owns, as documented, but callers must not use them on Go memory that
+  is not otherwise kept alive. UTF16Ptr still truncates at NUL by design
+  (titles, class names). Window procedures that panic crash the process
+  (syscall.NewCallback); documented nowhere.
+- sys/portal: for portals older than handle_token support, a Response
+  that arrives before the handle is known is still missed (comment in
+  request); GlobalShortcuts drops events when its 32-entry buffer is
+  full (documented).
+- Notes for the sys/dbus reviewer (not edited here): Client.Call holds
+  c.mu across the socket send (client.go Call), so a send blocked on a
+  full socket blocks every other caller and anything in the dispatch
+  path that takes c.mu; Call's final select picks at random when the
+  reply and ctx.Done are both ready.
 
 ## Reviewer notes: v0.3.4 security merge (2026-12-08 4:49 PM CST)
 
@@ -2461,6 +2555,15 @@ From the API review (au/api-review, auth/webauthn "fix before stable").
 - Release note: "webauthn: a Session with no Expires is now rejected (ErrSessionExpired), and VerifyAssertion checks the session's allow list and user like FinishLogin (ErrUnknownCredential)."
 - Not done here (separate add-only items from the review): `CredentialLookupContext`/`FinishLoginContext`, `ErrChallenge`, `ErrOrigin`.
 
+## Reviewer notes: matroska strip-then-zlib refusal (2026-12-09)
+- Branch fix/mkv-strip-zlib (ff51f45); reviewer and security known issue: strip-then-zlib prefix inflate amplification. When the decoding order undid a header strip before the zlib step of the same scope, the prefix (up to 256 bytes) could itself be a whole zlib stream and was inflated again for every frame: a 910-byte file with 512 empty laced frames gave 116 MiB of frames.
+- No muxer writes that order (mkvmerge uses header removal or zlib alone; ffmpeg refuses combined encodings), so such a track now fails closed with a *TrackError wrapping media.ErrUnsupported, for frames and CodecPrivate; zlib undone before a strip still works.
+- Docs: the package doc lists all ContentEncodings limits; ReadPacket, TrackErr, TrackError and ErrTooLarge docs updated (the ErrTooLarge message is unchanged).
+- Behaviour an app would notice: tracks whose encodings undo header stripping before zlib (none known in real files) now return *TrackError.
+- matroska limits now: 8 ContentEncodings per track; one zlib per scope with no strip before it; 256-byte strip prefix; 64 MiB decoded frames per block (256 MiB maximum once ReaderOptions exist); 64 MiB decoded CodecPrivate across all tracks.
+- Known issue: fixed lacing with no encodings turns a 7-byte block into 256 packets (about 4.1 s per MB, also on main before this branch).
+- Release note: "matroska: tracks that undo header stripping before zlib are refused (*TrackError wrapping media.ErrUnsupported)."
+
 ## Reviewer notes: matroska header-strip prefix cap (2026-12-09)
 - Branch fix/mkv-strip-prefix (aa7362e), security auditor finding K1 (medium): ContentCompSettings for header stripping (ContentCompAlgo 3) had no length cap and every frame gets its own copy, so 256 empty laced frames behind a large prefix turned a tiny block into a lot of copying.
 - The merged prefix (frames or CodecPrivate) is now capped at 256 bytes; over it the track fails closed with a *TrackError wrapping ErrTooLarge and a nil CodecPrivate. The cap stays unexported until ReaderOptions exist.
@@ -2752,6 +2855,175 @@ Scope: the radlib-go packages RadTrace uses (cad/cleanup, cad/drawing, cad/dxf, 
 
 Also checked: new tests pass on GOARCH=386; vet on the five targets.
 Open: text/textenc does not state concurrency safety for Encoding (safe) or Decoder (one goroutine) (documentation gate). font/outlinetext Options.Debug godoc says nothing about concurrency. The Debug race test is not on this branch (it fails -race until fixed); it is in the bug report.
+
+## Reviewer notes: markdown, gfx, colorspace (2026-12-08 5:55 PM CST, branch au/markdown-gfx)
+
+Audit of the three packages MentorSoft uses (it calls only gfx.Color, Rect,
+Point, Surface, StrokeStyle, Path, RGB, NewSurface and FromImage). radui-go
+(which uses image/gfx as its rasterizer) passes `go test ./...` with
+CGO_ENABLED=0 against this branch through a scratch `replace` in a throwaway
+clone; that go.mod change is not committed anywhere.
+
+**doc/markdown.**
+- Conformance: CommonMark 0.31.2 655/655 (0 skipped); GFM spec 661 passed,
+  0 failed, 11 skipped (the documented task-list and old-emphasis examples);
+  extensions 29/29; regression 26/26.
+- Fixed: `*[a](b)` repeated n times was quadratic (18 s at 80k repeats):
+  closing a link with no delimiters inside walked the whole delimiter stack.
+  Fixed: findNextNonspace rescanned each line's indentation once per open
+  container, so a depth-d indented nested list was cubic (3500 deep: 15 s,
+  now under 1 s). Regression cases: TestPathologicalEmphasisBeforeLinks and
+  TestPathologicalIndentedLists (see the merge note below).
+- Merged to main as fix/au-markdown-gfx-rb: main already had the nested-list
+  fix (6955185, TestPathologicalIndentedLists) and its own race-aware
+  TestPathological budget (1 s, 10 s under -race), so both are kept as on
+  main and the 10 s bound above is not applied. The emphasis case is
+  TestPathologicalEmphasisBeforeLinks (2 s times raceTimeScale; 66.7 s
+  before the fix, 0.44 s after).
+- Scaling measured at 20k/40k/80k for about 40 shapes (brackets, emphasis,
+  block quotes, lists, backticks, 80k reference definitions and uses, images,
+  tables, autolinks, footnotes, HTML): all linear after the two fixes.
+- HTML renderer: no finding. Attribute values, titles, language class and
+  footnote ids are escaped or percent-encoded; destinations are normalized
+  (so `java&#10;script:` and control characters cannot form a scheme).
+  Default output passes raw HTML and `javascript:` links through, as
+  CommonMark requires, with GFM's tag filter; this is documented in the
+  package comment. With Options.SafeHTML raw HTML is dropped and
+  javascript:, vbscript:, file: and non-image data: URLs become an empty
+  href/src (checked with case, entity, whitespace, reference-definition and
+  autolink variants). Apps showing untrusted text must set SafeHTML.
+
+**image/gfx.**
+- Fixed (medium): the rasterizer clamped each coordinate to +-2^30
+  independently, which changes the slope of any edge with an endpoint beyond
+  that; a wedge with its far vertex at (1e10, 5e9) lost an edge. Edges are
+  now clipped by interpolation (halved differences, finite up to MaxFloat64).
+- Fixed: NewSurface/NewSurfaceFrom accepted sizes whose byte count wraps int
+  (32768x32768 on 386 made a zero-length buffer); they now panic "surface
+  too large". Allocation for large non-wrapping sizes is still the caller's
+  to bound.
+- Fixed: DrawMask panicked for offsets near the int limits (x+m.X wrapped on
+  386, and at MaxInt on 64-bit); the box is now computed in 64 bits.
+- Fixed: strokes with very many round joins or caps (the 2^18 dash limit
+  with a 1000 px round cap took 770 MB) coarsen the circles once they total
+  over 2^23 points (165 MB). circlePoly's int(+Inf) for half-widths over 1e16
+  tolerances gave 8 points on amd64 and 512 on arm64; clamped in float.
+- Checked, no finding: NaN/Inf and huge coordinates (the existing fuzz test
+  plus 40 s FuzzDraw, clean); degenerate curves; negative or zero width (zero
+  means 1, negative draws nothing); zero-total, negative, NaN and tiny dash
+  patterns (solid, no loop); dash counts past 2^18 (solid); coverage
+  accumulation is float32, so there is no integer overflow on 386 (386 test
+  run clean); clip and layer boxes are intersected with the surface before
+  allocation; gradients with no stops, equal offsets, NaN offsets, Inf
+  radii, zero-length axes and unknown spreads.
+
+**image/colorspace.**
+- Checked against CSS Color 4: sRGB transfer thresholds (0.04045 and
+  0.0031308), XYZ and Bradford matrices, D50 white, Lab epsilon and kappa,
+  OKLab reference values for red, green, blue; 8-bit round trips for every
+  grey and a 52^3 grid of colours through all spaces and String/Parse;
+  rounding at 0 and 255 (half rounds up); NaN channels give 0 in NRGBA.
+- Fixed: normHue returned exactly 360 for tiny negative angles (HSV, HSL,
+  HWB hue of RGB{1, 0, 1e-17}) and -0 for -360.
+- Fixed: OKLab used Ottosson's rounded matrix, putting white 1e-7 out of
+  gamut, so oklab(1 0 0) printed as oklch(1 0 344.0546). Now the CSS Color 4
+  matrices; InGamut allows 1e-9. OKLab/OKLCH values move by about 1e-8.
+- Fixed: Parse("oklch(0.5 1e300 20)") and similar returned NaN channels, and
+  String printed unparseable `oklch(NaN NaN 0)`. a, b and chroma are bounded
+  at 1e6 and String falls back to Hex for non-finite colours.
+
+**Open items.**
+- Memory for legitimately huge surfaces (NewSurface(100000, 100000)) is not
+  capped; Go cannot recover from the out-of-memory.
+- The dash limit counts dashes, not their cost; a wide round-cap stroke at
+  the limit still takes about 165 MB and 0.4 s.
+- gfx Stroke culls nothing outside the clip: long dashed paths mostly off
+  surface are still tessellated.
+- Colorspace hues of achromatic colours (OKLCH of grey) are numerical noise
+  rather than "powerless"; unchanged.
+
+## Reviewer notes: sys-desktop (2026-12-09, 5:40 AM CST)
+
+Branch au/sys-desktop. Scope: sys/dbus (open items from "Reviewer notes:
+v0.3.4 security merge"), sys/portal, sys/notify, sys/tray, sys/fswatch,
+weighted by radui-go's use (window/desktop_linux.go: portal settings,
+Watch, file dialogs; Notes: fswatch.AddRecursive, notify.Send, tray.New,
+portal.OpenURI; a11y uses dbus.Conn only). Stopped early for the
+Print2CAD release; the open list below is what was not finished.
+
+Fixed, each with a test that fails before:
+- sys/dbus Client.Call held c.mu across the socket write, so a bus that
+  stopped reading stalled the reader (replies and signals for everyone).
+  The pending reply is registered from a hook once the serial is known;
+  unfollow no longer sends under c.mu (lock order). TestCallWriteDoesNotStallReader.
+- sys/dbus Call's final select dropped a reply that arrived as ctx ended
+  (random pick); Client.await takes it once the reader has. TestAwaitKeepsTakenReply.
+- sys/dbus replies to well-known names were taken from any sender. When
+  a subscription follows the name, the reply must come from its owner at
+  send time, its owner now, or the bus (portal and notify are covered).
+  Call's doc updated. TestReplySpoof/test.Followed.
+- sys/dbus descriptors sent with a good reply or a handled call but not
+  referenced by any h value stayed open until GC (40 fds per 20 messages);
+  closed after decoding. Method's doc updated. TestUnreferencedFilesClosed.
+- sys/dbus TestDecodeBudget's 2 s wall-clock limit (missed under -race
+  at load 4: 2.1 s) now counts values decoded against the budget; a
+  loosened budget still fails it.
+- sys/portal request, Version/PowerSaver, Inhibit, NetworkStatus and
+  CanReach panicked (index out of range) on a reply with no values;
+  now an error. TestEmptyReplies.
+- sys/notify Notify and GetCapabilities replies with no value panicked
+  New, Send and Capabilities. TestEmptyReplies.
+- sys/notify a Timeout under 1 ms was sent as 0 ("never expire"); now
+  rounded up (doc gives the unit). TestShortTimeout.
+- sys/notify absolute icon paths were pasted raw into "file://" URIs
+  ("%", "#", "?" changed the file); built with net/url. TestIconPathEscaped.
+- sys/tray dbusmenu GetGroupProperties with one ID repeated 130,000 times
+  (1 MB call from any session peer) took 106 s and 105 GB of allocation
+  on the handler goroutine; IDs deduplicated, item PNGs encoded once.
+  TestGroupPropertiesBounded.
+
+Behaviour an app may notice: replies to followed well-known names from
+other connections are ignored (the call waits for the real one or its
+ctx); unreferenced descriptors are closed; portal/notify return an error
+instead of panicking on empty replies (on main this is main's call1 in
+portal.go and inhibit.go, which replaced this branch's version at the
+merge); sub-millisecond notification
+timeouts expire after 1 ms.
+
+Checked, no bug found: the v0.3.4 "test-only data races" (sys/portal
+portal_test.go clean in three -race runs, sys/dbus client_test.go in
+every -race run here); portal Response/SettingChanged handlers check signatures and
+lengths; Portal.Close, Notifier.Close, Tray.Close and Watcher.Close are
+idempotent; inotify Close (the fd stays non-blocking, Fd() does not
+switch it); vet on linux/amd64, 386, arm64, darwin/arm64, windows/amd64,
+freebsd/amd64 for the five packages. radui-go window, apps/notes and a11y vet
+against the branch through a scratch go.work (CGO_ENABLED=0).
+
+Not run: fuzzing (no new decoder; FuzzRead and FuzzValue unchanged and
+the stop came first).
+
+Open, not fixed (found or suspected, no fix or test yet):
+- fswatch AddRecursive on a symlink to a directory (filepath.WalkDir does
+  not follow the root) or on a file watches nothing and returns nil;
+  Remove of a recursive root has the same blind spot. Notes' folder may
+  be a symlink.
+- fswatch inotify: after a watched directory is renamed and re-added,
+  in.path keeps the old name mapped to the same wd, so Remove(old name)
+  removes the new name's watch. Recursive Remove walks the disk, so
+  watches of subdirectories moved out of the tree stay after Remove.
+- fswatch AddRecursive that fails part way (watch limit, a subdirectory
+  removed between listing and adding) returns the error but leaves the
+  watches it added; under a recursive root, a new directory's existing
+  entries are emitted before the directory's own Create.
+- fswatch underRecursive never matches under the root "/" (or "C:\").
+- fswatch kqueue (Mac-untested): a removed watched directory's own
+  descriptor stays open until Close (sync returns early when the root is
+  gone without unwatching what it owned).
+- sys/notify freedesktop: a NotificationClosed or ActionInvoked that the
+  server sends before Send records the ID is lost and the ID mapping
+  stays (servers that close at once under do-not-disturb).
+- sys/portal Open subscribes with context.Background(): a bus that never
+  answers AddMatch hangs Open (Dial has a 2 s deadline only for Hello).
 
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 

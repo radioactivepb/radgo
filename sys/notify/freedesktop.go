@@ -4,8 +4,10 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"image"
 	"image/draw"
+	"net/url"
 	"os"
 	"sync"
 	"time"
@@ -176,14 +178,22 @@ func (f *freedesktop) send(ctx context.Context, id string, n *Notification) erro
 		icon = f.o.AppIcon
 	}
 	if len(icon) > 0 && icon[0] == '/' {
-		icon = "file://" + icon
+		// A file: URI, escaped: servers unescape it, so "%", "#" and
+		// "?" in a path must not be passed raw.
+		icon = (&url.URL{Scheme: "file", Path: icon}).String()
 	}
 	timeout := int32(-1)
 	switch {
 	case n.Timeout < 0:
 		timeout = 0
 	case n.Timeout > 0:
-		timeout = int32(min(n.Timeout.Milliseconds(), 1<<31-1))
+		// Rounded up: under a millisecond would be 0, which means
+		// "until dismissed".
+		ms := n.Timeout.Milliseconds()
+		if n.Timeout%time.Millisecond != 0 {
+			ms++
+		}
+		timeout = int32(min(ms, 1<<31-1))
 	}
 	f.mu.Lock()
 	replaces := f.server[id]
@@ -192,6 +202,9 @@ func (f *freedesktop) send(ctx context.Context, id string, n *Notification) erro
 		f.o.AppName, replaces, icon, n.Title, n.Body, actions, hints, timeout)
 	if err != nil {
 		return err
+	}
+	if len(vs) != 1 {
+		return errBadReply
 	}
 	sid, _ := vs[0].(uint32)
 	f.mu.Lock()
@@ -203,6 +216,10 @@ func (f *freedesktop) send(ctx context.Context, id string, n *Notification) erro
 	f.mu.Unlock()
 	return nil
 }
+
+// errBadReply is returned when the server's reply does not have the
+// method's one value.
+var errBadReply = errors.New("notify: bad reply from the notification server")
 
 func urgencyByte(u Urgency) byte {
 	switch u {
@@ -242,6 +259,9 @@ func (f *freedesktop) capabilities(ctx context.Context) ([]string, error) {
 	vs, err := f.bus.Call(ctx, fdName, fdPath, fdIface, "GetCapabilities", "")
 	if err != nil {
 		return nil, err
+	}
+	if len(vs) != 1 {
+		return nil, errBadReply
 	}
 	caps, _ := vs[0].([]string)
 	return caps, nil

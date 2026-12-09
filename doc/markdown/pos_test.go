@@ -162,13 +162,16 @@ func TestPathological(t *testing.T) {
 		"quoted items on one line":  r("> 1. ", n/2) + "a",
 		"reference definitions":     r("[a]: u\n", 2*n),
 	}
+	// One second without -race; raceTimeScale times that under -race, which
+	// slows the linear cases about 7-14x.
+	limit := time.Second * raceTimeScale
 	for name, src := range cases {
 		start := time.Now()
 		doc := Parse([]byte(src), nil)
 		var b strings.Builder
 		RenderHTML(&b, doc, nil)
-		if d := time.Since(start); d > time.Second || testing.Verbose() {
-			if d > time.Second {
+		if d := time.Since(start); d > limit || testing.Verbose() {
+			if d > limit {
 				t.Errorf("%s: took %v", name, d)
 			} else {
 				t.Logf("%s: %v", name, d)

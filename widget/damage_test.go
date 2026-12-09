@@ -91,6 +91,12 @@ func TestDamageRepaint(t *testing.T) {
 			host := newAgedHost(420, 300, tc.buffers)
 			host.scale = tc.scale
 			r := NewRoot(host, testTheme(t, Light))
+			// Frames come at 60 Hz of test time, not wall time: smooth
+			// scrolling closes its gap by how much time passed, so with
+			// the wall clock a slow run (-race) took fewer, larger
+			// animation steps and the share of partial frames fell.
+			now := time.Unix(1e9, 0)
+			r.clock = func() time.Time { return now }
 			field := NewTextField("Name")
 			check := NewCheckbox("Check", nil)
 			slider := NewSlider(0, 100, 30, nil)
@@ -123,12 +129,12 @@ func TestDamageRepaint(t *testing.T) {
 				step()
 				// Run until idle, animations (smooth scrolling) included.
 				for k := 0; k < 500 && (k == 0 || r.Deadline() == 0); k++ {
+					now = now.Add(time.Second / 60)
 					before := host.presents
 					if err := r.Frame(); err != nil {
 						t.Fatal(err)
 					}
 					if host.presents == before {
-						time.Sleep(time.Millisecond)
 						continue
 					}
 					frames++

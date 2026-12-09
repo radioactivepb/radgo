@@ -429,7 +429,11 @@ func (ps *parser) bracedQuantifier() (int, int, bool) {
 		}
 		v := 0
 		for ps.peek() >= '0' && ps.peek() <= '9' {
-			if v < 1<<30 {
+			// Saturate at 1<<30 (more than any input can match) without
+			// overflowing a 32-bit int (below 1<<27, v*10+9 fits).
+			if v >= 1<<27 {
+				v = 1 << 30
+			} else {
 				v = v*10 + int(ps.peek()-'0')
 			}
 			ps.i++

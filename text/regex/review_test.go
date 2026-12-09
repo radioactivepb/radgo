@@ -195,3 +195,35 @@ func TestNegativeLastIndex(t *testing.T) {
 		}
 	}
 }
+
+// Repeat counts beyond the int32 range of the compiled program saturate
+// instead of wrapping: {4294967297} used to mean {1}, and on 32-bit
+// targets the digits overflowed int while being read.
+func TestHugeRepeatCounts(t *testing.T) {
+	for _, c := range []struct {
+		pat, in string
+		match   bool
+	}{
+		{`a{4294967297}`, "a", false},
+		{`a{2147483648}`, "aaa", false},
+		{`(?:ab){2147483648}`, "abab", false},
+		{`(?:ab){4294967296}`, "", false},
+		{`a{1073741823}9`, "a9", false},
+		{`a{1073741823}9`, "a9", false},
+		{`a{99999999999999999999}`, "a", false},
+		{`a{0,4294967297}`, "aaa", true},
+		{`a{0,2147483648}b`, "aaab", true},
+		{`a{4294967297,}`, "aaa", false},
+		{`a{0}`, "a", true},
+		{`a{3}`, "aaa", true},
+	} {
+		re, err := Compile(c.pat, "")
+		if err != nil {
+			t.Errorf("/%s/: %v", c.pat, err)
+			continue
+		}
+		if got := re.MatchString(c.in); got != c.match {
+			t.Errorf("/%s/ on %q: match = %v, want %v", c.pat, c.in, got, c.match)
+		}
+	}
+}

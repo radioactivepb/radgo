@@ -35,5 +35,6 @@
 // Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on photos and scans
 // of electrical schematics. Dashed lines come out as separate dashes, and
 // freehand curves that are not circular become chains of short lines.
-// Its tests cover only a single line and a single circle.
+// Its tests check shapes only for a single line and a single circle;
+// the rest cover limits, SubImages and hostile input.
 package vectorize

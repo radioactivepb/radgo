@@ -38,8 +38,10 @@
 // finding, character splitting and network code around it have only been
 // checked on synthetic photos of electrical drawings. It does not read
 // handwriting, joined scripts or non-Latin text. Windows has not been
-// run on Windows yet. Its tests cover only the error paths and the
-// no-model state.
+// run on Windows yet. Its tests cover the error paths, the no-model
+// state, and the Builtin pipeline run with an untrained all-zero
+// stand-in network (so they check that it runs safely, not what it
+// reads).
 //
 // The Python scripts in tools/train generate training samples and
 // train the model (they need numpy, scipy, Pillow and PyTorch, and font

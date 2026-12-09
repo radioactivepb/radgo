@@ -15,6 +15,9 @@ var modelData []byte
 
 const netIn = 32 // input is netIn x netIn
 
+// maxClasses bounds the class count a model may declare.
+const maxClasses = 1 << 16
+
 // net is the character classifier: three 3x3 convolutions with ReLU and
 // 2x2 max pooling, then two fully connected layers. Immutable after
 // loading, so safe for concurrent use.
@@ -29,11 +32,14 @@ func loadNet(b []byte) (*net, error) {
 	if len(b) < 16 || string(b[:4]) != "ROCR" || binary.LittleEndian.Uint32(b[4:]) != 1 {
 		return nil, fmt.Errorf("%w: header", ErrModel)
 	}
-	n := &net{classes: int(binary.LittleEndian.Uint32(b[8:]))}
-	cl := int(binary.LittleEndian.Uint32(b[12:]))
-	if 16+cl > len(b) {
+	// Compare as uint32 first: on 32-bit systems int(uint32) can be
+	// negative and 16+cl can wrap.
+	classes, cl32 := binary.LittleEndian.Uint32(b[8:]), binary.LittleEndian.Uint32(b[12:])
+	if uint64(cl32) > uint64(len(b)-16) || classes > maxClasses {
 		return nil, fmt.Errorf("%w: charset", ErrModel)
 	}
+	n := &net{classes: int(classes)}
+	cl := int(cl32)
 	n.chars = []rune(string(b[16 : 16+cl]))
 	if len(n.chars)+1 != n.classes {
 		return nil, fmt.Errorf("%w: class count", ErrModel)

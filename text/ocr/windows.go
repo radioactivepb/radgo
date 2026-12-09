@@ -235,9 +235,9 @@ func newLanguage(tag string) (unsafe.Pointer, error) {
 // Recognize reads the text in img. Images larger than the engine's
 // maximum dimension are read in overlapping tiles.
 func (e *Windows) Recognize(ctx context.Context, img image.Image) ([]Line, error) {
-	b := img.Bounds()
-	if int64(b.Dx())*int64(b.Dy()) > int64(e.o.MaxPixels) {
-		return nil, fmt.Errorf("%w: %dx%d", ErrTooLarge, b.Dx(), b.Dy())
+	b, err := checkImage(img, e.o.MaxPixels)
+	if err != nil {
+		return nil, err
 	}
 	if b.Empty() {
 		return nil, nil

@@ -30,6 +30,9 @@ type Options struct {
 type Builtin struct {
 	o   Options
 	net *net
+	// forward runs the classifier: net.forward, or a cheap stand-in
+	// in fuzz tests so they can cover the image code quickly.
+	forward func(in []float32) []float32
 }
 
 var (
@@ -46,23 +49,29 @@ func NewBuiltin(opt *Options) (*Builtin, error) {
 	if opt != nil {
 		o = *opt
 	}
-	if o.MaxPixels <= 0 {
-		o.MaxPixels = DefaultMaxPixels
-	}
-	if o.MinHeight <= 0 {
-		o.MinHeight = 6
-	}
-	if o.MaxHeight <= 0 {
-		o.MaxHeight = 200
-	}
-	if o.MinConfidence <= 0 {
-		o.MinConfidence = 0.3
-	}
 	netOnce.Do(func() { netVal, netErr = loadNet(modelData) })
 	if netErr != nil {
 		return nil, netErr
 	}
-	return &Builtin{o: o, net: netVal}, nil
+	return newBuiltin(o, netVal), nil
+}
+
+// newBuiltin fills in the option defaults; tests use it to run the
+// engine with a stand-in network.
+func newBuiltin(o Options, n *net) *Builtin {
+	if o.MaxPixels <= 0 {
+		o.MaxPixels = DefaultMaxPixels
+	}
+	if !(o.MinHeight > 0) || math.IsInf(o.MinHeight, 0) {
+		o.MinHeight = 6
+	}
+	if !(o.MaxHeight > 0) || math.IsInf(o.MaxHeight, 0) {
+		o.MaxHeight = 200
+	}
+	if !(o.MinConfidence > 0) || math.IsInf(o.MinConfidence, 0) {
+		o.MinConfidence = 0.3
+	}
+	return &Builtin{o: o, net: n, forward: n.forward}
 }
 
 // comp is a connected ink component.
@@ -84,11 +93,14 @@ type page struct {
 	comps []comp
 }
 
-// Recognize reads the horizontal text lines in img.
+// Recognize reads the horizontal text lines in img. Positions are in
+// img's own coordinates (relative to the parent for a SubImage). It
+// returns ErrTooLarge for images over Options.MaxPixels and an error
+// for a nil or malformed image.
 func (e *Builtin) Recognize(ctx context.Context, img image.Image) ([]Line, error) {
-	b := img.Bounds()
-	if int64(b.Dx())*int64(b.Dy()) > int64(e.o.MaxPixels) {
-		return nil, fmt.Errorf("%w: %dx%d", ErrTooLarge, b.Dx(), b.Dy())
+	b, err := checkImage(img, e.o.MaxPixels)
+	if err != nil {
+		return nil, err
 	}
 	if b.Empty() {
 		return nil, nil
@@ -96,11 +108,11 @@ func (e *Builtin) Recognize(ctx context.Context, img image.Image) ([]Line, error
 	p := newPage(img)
 	lines := e.findLines(p)
 	var out []Line
-	for i, ln := range lines {
-		if i%32 == 0 {
-			if err := ctx.Err(); err != nil {
-				return nil, fmt.Errorf("ocr: %w", err)
-			}
+	for _, ln := range lines {
+		// Each line can run the network hundreds of times, so check
+		// for cancellation before every line.
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("ocr: %w", err)
 		}
 		if l, ok := e.readLine(p, ln); ok {
 			l.Bounds = l.Bounds.Add(b.Min)
@@ -581,7 +593,7 @@ func (e *Builtin) classify(p *page, l lineGroup, g glyph) (rune, float64) {
 	if in == nil {
 		return 0, 0
 	}
-	prob := e.net.forward(in)
+	prob := e.forward(in)
 	bi := 0
 	for i, v := range prob {
 		if v > prob[bi] {

@@ -3,6 +3,7 @@ package ocr
 import (
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"strings"
 )
@@ -48,6 +49,31 @@ type Line struct {
 	// CapHeight is the height of capital letters in pixels, and
 	// Baseline the y coordinate of the baseline; zero when unknown.
 	CapHeight, Baseline float64
+}
+
+// checkImage validates img before an engine reads it: it must be
+// non-nil, at most limit pixels (each side is checked before the sides
+// are multiplied, so giant bounds cannot wrap), and a *image.Gray must
+// hold every pixel its Rect and Stride promise. It returns img's
+// bounds.
+func checkImage(img image.Image, limit int) (image.Rectangle, error) {
+	if img == nil {
+		return image.Rectangle{}, errors.New("ocr: nil image")
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return image.Rectangle{}, nil
+	}
+	if w > limit || h > limit || h > limit/w {
+		return b, fmt.Errorf("%w: %dx%d", ErrTooLarge, w, h)
+	}
+	if g, ok := img.(*image.Gray); ok {
+		if g.Stride < w || len(g.Pix) < w || h-1 > (len(g.Pix)-w)/g.Stride {
+			return b, errors.New("ocr: malformed *image.Gray (Pix shorter than Rect and Stride need)")
+		}
+	}
+	return b, nil
 }
 
 // Text joins the words with single spaces.

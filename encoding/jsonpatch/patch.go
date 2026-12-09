@@ -109,10 +109,9 @@ type Options struct {
 	// them with ErrDuplicateKey.
 	AllowDuplicateKeys bool
 
-	// UseNumber makes DecodePatch (and Patch.UnmarshalJSON does not see
-	// it: that always uses defaults) decode operation values' numbers as
-	// json.Number instead of float64, as encoding/json's
-	// Decoder.UseNumber does. False (the default) matches encoding/json's
+	// UseNumber makes DecodePatch decode the numbers in operation values
+	// as json.Number instead of float64, as encoding/json's
+	// Decoder.UseNumber does (Patch.UnmarshalJSON always uses float64). False (the default) matches encoding/json's
 	// default, so values mix with trees the caller decoded the usual way.
 	// The JSON text forms (ApplyJSON, MergePatchJSON, ...) always use
 	// json.Number internally whatever this says.

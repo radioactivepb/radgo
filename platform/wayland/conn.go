@@ -286,8 +286,8 @@ func (c *Conn) Dispatch() error {
 }
 
 // Wake makes a DispatchTimeout that is waiting, or the next one, return
-// at once. Unlike every other method, it may be called from any
-// goroutine.
+// at once. Like Proxy.Send, and unlike the other Conn methods, it may be
+// called from any goroutine.
 func (c *Conn) Wake() {
 	c.woken.Store(true)
 	c.uc.SetReadDeadline(time.Unix(1, 0))

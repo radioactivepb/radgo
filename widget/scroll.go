@@ -369,7 +369,8 @@ func (sv *ScrollView) SetAxes(horizontal, vertical bool) {
 }
 
 // Offset returns the scroll position: how far the content is moved up and
-// left, in whole logical pixels, never negative. An axis that does not
+// left, in logical pixels (rounded, then clamped to the scrollable range),
+// never negative. An axis that does not
 // scroll (see SetAxes) is 0.
 func (sv *ScrollView) Offset() gfx.Point { return sv.s.off }
 

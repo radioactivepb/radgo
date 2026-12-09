@@ -1035,4 +1035,4 @@ Open (still failing the gate):
 - Item 4: no single canonical "UI goroutine" page; widget's Threading section is the nearest, window and a11y restate it.
 - `internal/wltest`, `apps/notes`: partial godoc on exports (internal helper and an application).
 - darwin-only comments were checked with `GOOS=darwin go vet` and `go doc`, not run on a Mac.
-- The a11y package doc still says `RADUI_A11Y=1`; branch fix/a11y-env-parse changes that text and the parsing together.
+- The a11y package doc's `RADUI_A11Y` text now follows strconv.ParseBool parsing (fix/a11y-env-parse, merged).

@@ -34,9 +34,9 @@ const (
 // it are *LimitError values.
 var ErrTooLarge = errors.New("fuzzy: input too large")
 
-// ErrInvalidOption means an Options or RankOptions field holds a value
-// that is not one of its documented constants (for example Case(7)), or
-// that a Tiebreak list breaks the rules given on RankOptions.Tiebreak.
+// ErrInvalidOption means an Options field holds a value that is not one
+// of its documented constants (for example Case(7)), or that
+// Options.Tiebreak breaks the rules given there. Compile returns it.
 var ErrInvalidOption = errors.New("fuzzy: invalid option")
 
 // LimitError reports which limit an input exceeded. It wraps
@@ -127,8 +127,8 @@ const (
 )
 
 // Options configure Compile. A nil *Options, like the zero Options,
-// means: smart case, smart diacritic folding, SchemeDefault, one plain
-// fuzzy term, and the default limits. Compile copies the struct; later
+// means: smart case, smart diacritic folding, SchemeDefault with its
+// default tie-breaks, one plain fuzzy term, and the default limits. Compile copies the struct; later
 // changes to it do not affect a compiled Pattern.
 type Options struct {
 	// Case selects case sensitivity. Zero means CaseSmart.
@@ -140,6 +140,17 @@ type Options struct {
 	// Scheme selects delimiters, word-start weights and the default
 	// tie-breaks. Zero means SchemeDefault.
 	Scheme Scheme
+
+	// Tiebreak lists the criteria that order matches of equal score in
+	// Matcher.Rank, in order. Nil or empty means the scheme's default
+	// (ByLength for SchemeDefault; ByPathname then ByLength for
+	// SchemePath; none for SchemeHistory). At most three criteria other
+	// than ByIndex may be listed, none twice, and ByIndex only last;
+	// otherwise Compile fails with ErrInvalidOption. Input order
+	// (ByIndex) always decides last, so a ranking is a total order;
+	// []Tiebreak{ByIndex} means "score, then input order". Compile
+	// copies the slice.
+	Tiebreak []Tiebreak
 
 	// Extended reads the pattern as a list of terms instead of one
 	// fuzzy term (this is fzf's "extended search"). Leading spaces and
@@ -224,7 +235,7 @@ type Pattern struct {
 // MaxPatternRunes runes (checked before any normalization, so a huge
 // pattern costs no folding work) or more than MaxTerms terms; an error
 // wrapping ErrInvalidOption for an unknown Case, Diacritics or Scheme
-// value. The pattern text itself never causes an error: every string is
+// value or a Tiebreak list that breaks its rules. The pattern text itself never causes an error: every string is
 // a valid pattern, and invalid UTF-8 bytes match only the same bytes.
 func Compile(pattern string, opt *Options) (*Pattern, error) {
 	_ = pattern

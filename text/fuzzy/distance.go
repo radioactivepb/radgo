@@ -2,7 +2,7 @@ package fuzzy
 
 // DefaultMaxDistanceCells bounds WithinDistance's work: it fails with
 // ErrTooLarge when its band of (2k+1) cells per rune of the shorter
-// argument would exceed this many cells (16 Mi, a few milliseconds).
+// argument would exceed this many cells (16 Mi, about 30 ms).
 const DefaultMaxDistanceCells = 16 << 20
 
 // WithinDistance reports whether a can be turned into b with at most k

@@ -18,13 +18,10 @@
 //	names := []string{"src/foo_bar.go", "FooBar.go", "readme.md"}
 //	p, err := fuzzy.Compile("fbr", nil) // nil: default options
 //	if err != nil {
-//		return err // only for over-long patterns
+//		return err // only for over-long patterns or bad options
 //	}
 //	m := p.NewMatcher()
-//	hits, err := m.Rank(names, &fuzzy.RankOptions{Limit: 20})
-//	if err != nil {
-//		return err // only for bad RankOptions
-//	}
+//	hits := m.Rank(names, &fuzzy.RankOptions{Limit: 20})
 //	for _, h := range hits {
 //		name := names[h.Index]
 //		_, pos, _ := m.MatchPositions(name, nil)
@@ -95,11 +92,13 @@
 // delimiter under SchemePath). A rune's bonus depends on its class and
 // the previous rune's class:
 //
-//   - any class but white space after white space: 10; after a
+//   - a delimiter, letter or number after white space: 10; after a
 //     delimiter: 9; after other non-word: 8 (word starts);
 //   - otherwise, upper after lower, or number after non-number: 7
 //     (camelCase and letter-to-digit humps);
-//   - otherwise a non-word or delimiter rune: 8; a white-space rune: 10;
+//   - otherwise a non-word or delimiter rune: 8 (so "." after a space
+//     earns 8, not 10: "x .b" scores 56 for ".b" where "x /b" scores
+//     62 for "/b"); a white-space rune: 10;
 //   - otherwise 0.
 //
 // A matched rune scores 16 plus its bonus; the first pattern rune's
@@ -172,6 +171,7 @@
 //
 // # Status
 //
-// Experimental: not implemented yet (functions panic or return an error
+// Experimental: sketch approved by review; waiting for Library Manager
+// approval. Not implemented yet (functions panic or return an error
 // saying so), and not yet compared with fzf.
 package fuzzy

@@ -394,3 +394,7 @@ Refines examples fixed; no reference to this file from the docs.
    cannot fail?
 2. SchemePath treating `\` as a delimiter on Unix (differs from fzf on
    Unix) — acceptable for radui's cross-platform file picker?
+
+## Pick-up notes (paused 2026-12-09 5:50 AM CST)
+
+Josh paused new toolkit packages and asked to save tokens. The builder was stopped mid-revision; its uncommitted work is committed as is (builds, vets). The full list of review findings to finish is in the foreman session; the revision applies the latest review (see the findings section above if present).

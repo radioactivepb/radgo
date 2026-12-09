@@ -883,18 +883,23 @@ package stops and returns an error instead.
 
 - **`text/regex`** matches by backtracking, as JavaScript requires, so a
   pattern can take exponential time. It is bounded by default: each match
-  attempt gets `DefaultBacktrackLimit` steps plus 16 per code unit of input,
-  each search `DefaultSearchLimit` plus 1024 per code unit, and past them
-  `ExecUTF16` returns `ErrBacktrackLimit`. `Regexp.BacktrackLimit` and
-  `Regexp.SearchLimit` override the budgets; `Regexp.Unbounded` turns them
-  off, as a JavaScript engine needs. (Before v0.5.0 a zero limit meant no
-  limit.) The matcher is a bytecode machine
+  attempt gets `DefaultBacktrackLimit` steps and each search
+  `DefaultSearchLimit`, plus k per code unit of input, where k is the
+  pattern's size in instructions clamped to 64..1024; past them `ExecUTF16`
+  returns `ErrBacktrackLimit`. A positive `Regexp.BacktrackLimit` or
+  `Regexp.SearchLimit` replaces a budget and a negative one turns it off
+  (both negative, as a JavaScript engine needs, means unbounded). Before
+  v0.5.0 a zero limit meant no limit. The worst case is about 1 s plus
+  4 to 60 s per MB of hostile input, so set tighter limits where latency
+  matters. The matcher is a bytecode machine
   whose backtrack stack lives on the heap, so it never recurses: millions of
   iterations of a repeated group such as `(?:a|b)*` work, as in V8. Past 16
   million backtrack entries (256 MB) `ExecUTF16` returns `ErrStackLimit`.
   Patterns nested more than 2000 deep, or compiling to more than 4 million
-  instructions, are syntax errors. The `*String` helpers report either limit
-  as "no match"; use `ExecUTF16` where the difference matters.
+  instructions, are syntax errors. The `*String` helpers (`MatchString`,
+  `FindString...`) report either limit silently as "no match", so they are
+  unsafe as an allow or deny filter on untrusted patterns or input; use
+  `ExecUTF16` and treat its error as a failure.
   `Regexp.SearchLimit` bounds the total work of one search across all start
   positions; `text/highlight` sets it so a pathological grammar pattern on a
   long line makes a token plain instead of stalling.

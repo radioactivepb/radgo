@@ -12,6 +12,8 @@ import (
 // Escape, and calls OnSearch once typing pauses rather than on every
 // key. All of TextField's methods and fields (OnChange, OnSubmit,
 // SetText, ...) work as usual.
+//
+// Make one with NewSearchField; the zero SearchField is not usable.
 type SearchField struct {
 	TextField
 	// OnSearch is called with the text after typing pauses for Delay,
@@ -92,7 +94,8 @@ func (s *SearchField) fire() {
 	}
 }
 
-// Clear empties the field and runs OnSearch with "".
+// Clear empties the field and runs OnSearch with "" at once, unless
+// that is what it last ran with.
 func (s *SearchField) Clear() { s.SetText("") }
 
 func (s *SearchField) iconSize() float64 { return min(16, s.rect.H-8) }

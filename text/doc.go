@@ -5,5 +5,37 @@
 //
 // A Face is a list of Fonts (primary first, then fallbacks) at one size.
 // Face.Layout shapes and wraps text; a Renderer draws layouts, caching
-// glyph masks per device size. SystemFonts loads the platform UI font.
+// glyph masks per device size. SystemFonts loads the platform UI font, and
+// a Catalog (ScanFonts) finds installed fonts by family and weight.
+//
+// # When to use it
+//
+// Use text to measure and draw text yourself: on a gfx.Surface, in a
+// window's framebuffer, or in a custom widget's Paint (widget.Painter
+// carries a Renderer and the theme's faces). Widgets already use it:
+// a Label or TextArea needs no direct calls. It lays out paragraphs, not
+// documents; for headings, lists and pages use widget.DocView or
+// widget/pdfexport.
+//
+// # Quick start
+//
+//	fonts, err := text.SystemFonts(400) // the UI font at regular weight, then fallbacks
+//	if err != nil {
+//		return err // no fonts installed
+//	}
+//	face := text.NewFace(16, fonts...)
+//	l := face.Layout("Hello, world", text.Options{MaxWidth: 300})
+//	s := gfx.NewSurface(320, 40)
+//	text.NewRenderer().DrawLayout(s, l, 10, 10, gfx.RGB(0, 0, 0))
+//
+// # Units and concurrency
+//
+// Face sizes and every measurement (advances, metrics, layout positions)
+// are in logical pixels; the Renderer turns them into device pixels with
+// the canvas transform, so the same layout draws sharp at any HiDPI scale.
+//
+// A parsed Font is read-only and safe for concurrent use, so one set of
+// fonts can serve every window and goroutine. Faces and Layouts are plain
+// values: share them read-only, or give each goroutine its own. A Renderer
+// (its glyph cache) and a Catalog are for one goroutine at a time.
 package text

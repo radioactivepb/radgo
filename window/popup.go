@@ -59,6 +59,10 @@ var ErrNoPopups = errors.New("window: popups not supported")
 // reports it, and ResizeEvent the size. A CloseEvent means the desktop
 // dismissed it. Popups close with their parent, and must be closed
 // topmost first.
+//
+// Sizes in o are logical units. NewPopup returns ErrNoPopups where the
+// platform has no popups (Windows today), an error if w is closed, the app's error if it has one, or
+// the backend's. Call it on the goroutine that called NewApp.
 func (w *Window) NewPopup(o PopupOptions) (*Window, error) {
 	if w.closed {
 		return nil, errors.New("window: parent is closed")
@@ -124,6 +128,7 @@ func (w *Window) setPosition(x, y int) {
 // MoveEvent reports where a popup was placed: its top left, margin
 // included, in its top-level window's content coordinates.
 type MoveEvent struct {
+	// Window is the popup; X and Y are in logical pixels.
 	Window *Window
 	X, Y   int
 }

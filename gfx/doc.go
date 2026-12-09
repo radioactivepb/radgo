@@ -27,6 +27,30 @@
 // Coordinates are float64 in device pixels before any transform. Pixel
 // (x, y) covers the square from (x, y) to (x+1, y+1), so a rectangle with
 // integer edges fills whole pixels exactly.
+//
+// # When to use it
+//
+// Use gfx to draw 2D graphics into memory: headless rendering, image
+// generation, tests, or the framebuffer of a window.Window. Text is drawn
+// with package text on top of it; widgets use it through widget.Painter.
+// Code that already imports radlib-go's image/gfx can keep doing so: the
+// values are the same. It is a CPU rasterizer; it does not open windows
+// or talk to a GPU.
+//
+// # Quick start
+//
+// Make a surface, draw on it and save it with image/png (a Surface is an
+// image.Image):
+//
+//	s := gfx.NewSurface(200, 100)
+//	s.Clear(gfx.RGB(255, 255, 255))
+//	s.Fill(gfx.NewPath().RoundRect(gfx.Rect{X: 10, Y: 10, W: 180, H: 80}, 12), gfx.RGB(0, 150, 136))
+//	f, _ := os.Create("out.png")
+//	png.Encode(f, s)
+//	f.Close()
+//
+// A Surface, like the other types here, is for one goroutine at a time;
+// separate surfaces may be drawn on concurrently.
 package gfx
 
 //go:generate go run ./internal/genalias -o alias.go

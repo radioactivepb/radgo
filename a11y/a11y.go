@@ -28,6 +28,33 @@
 // text has no per-line or per-character geometry, and assistive
 // technologies cannot set values, text or focus directly; they press,
 // increment and decrement.
+//
+// # When to use it
+//
+// Apps built with package widget need nothing from here: widget.Run
+// opens the adapter and keeps it up to date. Use a11y directly when the
+// app draws its own interface with package window and gfx, and must
+// describe that interface to screen readers itself. It does not draw or
+// read input.
+//
+// # Quick start
+//
+//	ad, err := a11y.Open(a11y.Options{AppName: "Sketch", OnRequest: func(r a11y.Request) {
+//		app.Post(myRequest{r}) // handle it on the UI goroutine
+//	}})
+//	if err != nil {
+//		return // ErrUnsupported or no accessibility bus: carry on without
+//	}
+//	defer ad.Close()
+//	ad.Update(1, &a11y.Tree{Root: 1, Nodes: map[uint64]*a11y.Node{
+//		1: {ID: 1, Role: a11y.RoleWindow, Name: "Sketch", Children: []uint64{2}},
+//		2: {ID: 2, Role: a11y.RoleButton, Name: "Clear", Actions: []a11y.Action{a11y.Click},
+//			Bounds: gfx.Rect{X: 10, Y: 10, W: 80, H: 30}},
+//	}})
+//
+// Bounds and other geometry are logical pixels in the window's content
+// area. Window numbers (win) are the app's own: any uint32 that names
+// one window for the adapter's lifetime.
 package a11y
 
 import (
@@ -155,6 +182,8 @@ func (a Action) String() string {
 
 // Value is the numeric value of a slider or progress bar.
 type Value struct {
+	// Min and Max bound the value, Step is its increment (0 for any),
+	// Now the current value.
 	Min, Max, Step, Now float64
 	Text                string // how the value reads, if not just the number
 }
@@ -162,6 +191,7 @@ type Value struct {
 // Text is the content of a text field or area. Offsets are in bytes of
 // Value; the adapter converts them to what the platform counts.
 type Text struct {
+	// Value is the whole text and Caret the caret's byte offset in it.
 	Value            string
 	Caret            int
 	SelStart, SelEnd int // equal when nothing is selected
@@ -200,7 +230,12 @@ type Node struct {
 
 // Tree is one window's interface. Nodes holds every node by ID; Root is
 // the window's node.
+//
+// The adapter keeps a Tree given to Update and reads it from its own
+// goroutine, so a tree must not change once handed over: build a new
+// one (reusing unchanged *Nodes) for the next update.
 type Tree struct {
+	// Root is the window's node ID, Nodes every node by ID.
 	Root  uint64
 	Nodes map[uint64]*Node
 	Focus uint64 // the focused node, or 0
@@ -230,6 +265,9 @@ const (
 // Request is an assistive technology's request for a node. Text offsets
 // are in bytes, as in Text.
 type Request struct {
+	// Window and Node name the node, Kind what is asked. Action is set
+	// for DoAction, Number for SetValue, Str for SetText and InsertText,
+	// Start and End for InsertText (Start), DeleteText and SetSelection.
 	Window     uint32
 	Node       uint64
 	Kind       RequestKind
@@ -240,7 +278,12 @@ type Request struct {
 }
 
 // Options configures Open.
+//
+// The zero Options work, with an empty application name and requests
+// dropped.
 type Options struct {
+	// AppName is the application's name for screen readers; Toolkit and
+	// Version describe the toolkit.
 	AppName string
 	Toolkit string // default "radui"
 	Version string

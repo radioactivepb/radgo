@@ -37,7 +37,10 @@ const (
 	evWindow   = "org.a11y.atspi.Event.Window"
 )
 
-// Adapter serves trees to AT-SPI.
+// Adapter serves trees to AT-SPI. Make one with Open and call Close when
+// done. On Linux the adapter locks its window table, so Update, Remove
+// and Active may be called from any goroutine; trees passed to Update
+// belong to the adapter afterwards.
 type Adapter struct {
 	o       Options
 	session *conn // for org.a11y.Status
@@ -136,7 +139,16 @@ func (k *conn) close() {
 }
 
 // Open connects to the accessibility bus and registers the application.
-// It fails when the desktop has no AT-SPI service.
+//
+// It fails with an error wrapping ErrUnsupported (test with errors.Is)
+// when there is no D-Bus session bus, no AT-SPI bus address, or the
+// registry refuses the application; the text after it says which. Carry
+// on without accessibility then. Open may take a while while the desktop
+// starts the accessibility service, and may run on any goroutine. The
+// adapter runs its own goroutines until Close; callbacks in o (OnRequest,
+// OnActive) run on them. o is copied; zero fields mean the defaults
+// listed in Options. The environment variable RADUI_A11Y forces
+// Active on (see the package doc).
 func Open(o Options) (*Adapter, error) {
 	if o.Toolkit == "" {
 		o.Toolkit = "radui"
@@ -223,7 +235,8 @@ func (a *Adapter) sessionMessage(m *dbus.Message) {
 // Close unregisters the application and closes its bus connections.
 // Only the first call does anything; later and concurrent calls return
 // once it is done. Do not call it from OnRequest or OnActive, which run
-// on the bus goroutine that Close waits for.
+// on the bus goroutine that Close waits for. Do not use the adapter
+// afterwards.
 func (a *Adapter) Close() {
 	a.closeOnce.Do(func() {
 		if a.bus != nil {
@@ -292,7 +305,8 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 	a.diff(win, old, w, ids)
 }
 
-// Remove forgets window win.
+// Remove forgets window win and, while assistive technologies listen,
+// tells them the window is gone. A win that is not known is ignored.
 func (a *Adapter) Remove(win uint32) {
 	a.mu.Lock()
 	w := a.windows[win]

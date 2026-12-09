@@ -15,6 +15,8 @@ import (
 //
 // Configure the calendar (Min, Max, DayDisabled, WeekNumbers, PaintDay)
 // through Calendar; its OnChange belongs to the picker.
+//
+// Make one with NewDatePicker; the zero DatePicker is not usable.
 type DatePicker struct {
 	Button
 	// OnChange is called with the day the user picks.

@@ -96,6 +96,8 @@ var (
 //
 // Do not modify a theme that is in use; make a copy and set it.
 type Theme struct {
+	// Scheme is light or dark; the Palette holds the colours. The
+	// metrics below are in logical pixels.
 	Scheme Scheme
 	Palette
 	FontSize      float64 // body text, logical pixels
@@ -141,6 +143,10 @@ const (
 // returns a theme with the given colors. Loading scans the font
 // directories, so make one theme and share it between Roots; switch
 // schemes with WithScheme, which keeps the fonts.
+//
+// The error is text.Catalog.UI's: no regular UI font could be found or
+// parsed. A missing bold, italic or monospace font is not an error; the
+// theme uses the regular one instead.
 func NewTheme(s Scheme) (*Theme, error) {
 	cat := text.ScanFonts()
 	reg, err := cat.UI(400)

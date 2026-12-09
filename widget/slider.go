@@ -9,14 +9,18 @@ import (
 )
 
 // Slider picks a number in [Min, Max] by dragging a knob along a track,
-// or with the arrow keys, Page Up/Down, Home and End.
+// or with the arrow keys, Page Up/Down, Home and End. Make one with
+// NewSlider; a Slider literal is not focusable.
 type Slider struct {
 	Base
+	// Min and Max are the ends of the range (Max may be below Min).
+	// SetValue clamps to them; changing them does not move the value
+	// until it is next set.
 	Min, Max float64
 	// Step rounds values to multiples of Step from Min; 0 is continuous.
 	Step     float64
 	value    float64
-	OnChange func(v float64)
+	OnChange func(v float64) // the user changed the value, if set
 	dragOff  float64
 }
 
@@ -174,7 +178,8 @@ func (s *Slider) keyStep() float64 {
 	return (s.Max - s.Min) / 100
 }
 
-// ProgressBar shows how much of a task is done.
+// ProgressBar shows how much of a task is done. The zero ProgressBar
+// is usable and shows 0.
 type ProgressBar struct {
 	Base
 	value float64 // 0..1, or negative for indeterminate
@@ -182,7 +187,7 @@ type ProgressBar struct {
 	stop  func()
 }
 
-// NewProgressBar returns a bar at v (0 to 1).
+// NewProgressBar returns a bar at v, clamped to 0 to 1.
 func NewProgressBar(v float64) *ProgressBar {
 	return &ProgressBar{value: clamp(v, 0, 1)}
 }
@@ -255,7 +260,8 @@ func (b *ProgressBar) Paint(p *Painter) {
 	p.FillRound(seg, 3, t.Accent)
 }
 
-// Separator is a thin line between groups of widgets.
+// Separator is a thin line between groups of widgets. The zero
+// Separator is usable: a horizontal line.
 type Separator struct {
 	Base
 	Axis Axis // Horizontal draws a horizontal line (use in columns)

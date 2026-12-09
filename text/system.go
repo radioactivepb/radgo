@@ -11,39 +11,47 @@ import (
 // SystemFonts loads the platform's default sans-serif UI font closest to
 // weight (400 regular, 700 bold), followed by installed fallback fonts
 // with wide coverage, ready for NewFace. It scans the font directories on
-// every call, so call it once and keep the result.
+// every call, so call it once and keep the result. It returns an error
+// when no fonts are installed or none can be parsed.
 func SystemFonts(weight int) ([]*Font, error) {
 	return ScanFonts().UI(weight)
 }
 
 // Catalog is one scan of the installed fonts. Loading several styles
 // from one Catalog scans the font directories once and parses each font
-// file once.
+// file once. A Catalog is for one goroutine at a time; the Fonts it
+// returns may be shared. It does not notice fonts installed later: scan
+// again.
 type Catalog struct {
 	all    []sysfont.Font
 	opened map[string]*Font
 }
 
-// ScanFonts scans the platform font directories.
+// ScanFonts scans the platform font directories and returns the Catalog.
+// It does not fail where there are no fonts; the load methods then do.
 func ScanFonts() *Catalog {
 	return &Catalog{all: sysfont.Scan(), opened: map[string]*Font{}}
 }
 
 // UI returns the default sans-serif UI font closest to weight, then
-// fallbacks, as SystemFonts does.
+// fallbacks, as SystemFonts does. weight is the CSS weight (400 regular,
+// 700 bold). Repeated calls share the parsed fonts. It returns an error
+// when the scan found no fonts or none could be parsed; a font file that
+// cannot be parsed is skipped.
 func (c *Catalog) UI(weight int) ([]*Font, error) {
 	return c.load(sysfont.SansSerif(), weight)
 }
 
 // UIItalic is UI for the italic style: the default sans-serif font's
 // italic closest to weight, then the same fallbacks (which are upright).
-// Where the family has no italic, its upright style comes first.
+// Where the family has no italic, its upright style comes first. Errors
+// are as for UI.
 func (c *Catalog) UIItalic(weight int) ([]*Font, error) {
 	return c.loadStyle(sysfont.SansSerif(), weight, true)
 }
 
 // Monospace returns the default monospace font closest to weight, then
-// the same fallbacks as UI.
+// the same fallbacks as UI. Errors are as for UI.
 func (c *Catalog) Monospace(weight int) ([]*Font, error) {
 	return c.load(append(sysfont.Monospace(), "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono"), weight)
 }

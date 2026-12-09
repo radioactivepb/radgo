@@ -86,7 +86,8 @@ func (f *Font) buildKern() {
 
 // Parse parses a TrueType or OpenType font. For a collection it returns the
 // first font; use ParseCollection for the others. The font keeps b, which
-// must not be modified afterwards.
+// must not be modified afterwards. It returns an error for data that is
+// not a TrueType or OpenType font.
 func Parse(b []byte) (*Font, error) {
 	sf, err := sfnt.Parse(b)
 	if err != nil {
@@ -96,7 +97,9 @@ func Parse(b []byte) (*Font, error) {
 }
 
 // ParseCollection parses font i of a collection (.ttc/.otc). A plain font
-// file is a collection of one.
+// file is a collection of one. It returns an error for data that is not a
+// font or collection, or an i outside the collection. The font keeps b,
+// which must not be modified afterwards.
 func ParseCollection(b []byte, i int) (*Font, error) {
 	c, err := sfnt.ParseCollection(b)
 	if err != nil {
@@ -109,7 +112,9 @@ func ParseCollection(b []byte, i int) (*Font, error) {
 	return newFont(sf), nil
 }
 
-// Open reads and parses font i of the file at path.
+// Open reads and parses font i of the file at path (0 for a plain font
+// file). It returns the file's read error, or a parse error that names the
+// path. The Font keeps the whole file in memory.
 func Open(path string, i int) (*Font, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {

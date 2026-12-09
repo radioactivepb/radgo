@@ -1941,6 +1941,13 @@ Open items:
 - Independent review: approve; end to end against aioquic (internal/interop h3srv.py) passed: `//a/b`, Opaque strip, query bytes, `resp.TLS` with h3 and TLS 1.3. Five follow-ups (docs, stronger and differential fuzzers, extended CONNECT error, `x:443` parity test) done.
 - Open: web/fetch DESIGN and fetch.go text saying http3 leaves `resp.TLS` nil is out of date; `RemoteAddr` and reuse are still not exposed for `ConnInfo`.
 
+## Reviewer notes: web/wpt harness sketch (2026-12-09, 5:35 AM CST, branch be/sketch-wpt)
+
+- API sketch for a shared WPT harness: public web/wpt (radui-go needs it for GPU reftests; test-only, Experimental), web/wpt/server (Target, Connect only for now), web/wpt/cmd/wptimport, web/wpt/internal/wptfile (writers).
+- Independent review: approve with changes; all 20 findings handled. Reftest and fuzzy semantics checked against WPT master 864e30c49c13 (wptrunner check_pass, get_fuzzy, reference handling).
+- Documentation gate: package docs with quick starts, every exported identifier documented (AST check), runnable Examples.
+- Open: sharing the vendored subset with radui-go, module size budget (32 MiB subset cap), per-platform expectations, migrating existing WPT tests, test262 format for the JS engine, the `server` name.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

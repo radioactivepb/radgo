@@ -76,9 +76,9 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | 18 | Review and merge API compatibility check | radlib `tk/apicompat` | other team's branch: not ours unless they ask | other team | |
 | 19 | v0.5.0 API review list and api-breaks.txt | radlib | open; check the other team has not started it | senior + reviewer | other team's `tk/apicompat` |
 | 20 | Legacy removal (see J3) | radlib `remove/v0.4.0-legacy` | other team's branch: not ours unless they ask | other team | |
-| 21 | API sketch: `a11y.Open(*Options)`, `widget.Run` options, `Root.Step(ev)` (design doc only, no code) | radui `sketch/a11y-run-options` | in progress | senior, reviewer | no senior tier 3 work left |
-| 22 | `Primary+` shortcut token in window | radui | open | senior | tier 3 |
-| 23 | `*gfx.Surface` image cache redesign | radui | open | senior | tier 3 |
+| 21 | API sketch: `a11y.Open(*Options)`, `widget.Run` options, `Root.Step(ev)` (design doc only, no code) | radui `sketch/a11y-run-options` | sketch written (23d7344), in design review | senior, reviewer | no senior tier 3 work left |
+| 22 | `Primary+` shortcut token in window (sketch first) | radui | in progress, overlap check vs their `ui/hidpi-keys` | senior | |
+| 23 | `*gfx.Surface` image cache redesign (sketch first) | radui | in progress after 22 | senior | |
 | 24 | v0.5.0 prep only, no tag: QA test plan; release engineer drafts notes from DECISIONS.md and merged commits since v0.4.0/v0.3.0 | both | in progress (prep) | QA, release | all commits reviewed + Josh's yes before any tag |
 
 ## Tier 5: features

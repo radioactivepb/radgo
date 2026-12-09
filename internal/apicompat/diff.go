@@ -29,7 +29,7 @@ const (
 
 	// Compatible.
 	KindPackageAdded      = "package-added"
-	KindAdded             = "added"              // identifier, method or field added
+	KindAdded             = "added"               // identifier, method or field added
 	KindSealedMethodAdded = "sealed-method-added" // method added to an interface with unexported methods
 	KindLoosened          = "constraint-loosened"
 )
@@ -388,7 +388,7 @@ func describe(o *apiObj, q types.Qualifier) string {
 func mergeChanges(perPlat [][]Change, plats []string) []Change {
 	type mkey struct {
 		pkg, ident, kind, msg string
-		compat            bool
+		compat                bool
 	}
 	order := map[string]int{}
 	for i, p := range plats {

@@ -157,7 +157,7 @@ const (
 	PropSet
 	PropMethod
 	PropSpread    // ...expr in object literal (Value holds the expression)
-	PropShorthand // {a} - Key is *Ident, Value is the same *Ident
+	PropShorthand // {a} - Key and Value are the same *Ident, so a walk visits it twice
 )
 
 // Property is a member of an object literal.
@@ -183,7 +183,8 @@ type Func struct {
 	Name   *Ident // nil for anonymous
 	Params []Pattern
 	// Rest is the rest parameter (...x, ...[a, b]), or nil. It is not in
-	// Params, so len(Params) bounds the function's length property.
+	// Params. SimpleParam is false when Rest != nil. The length property
+	// is the number of Params before the first *AssignPattern.
 	Rest        Pattern
 	Body        []Stmt // for expression-bodied arrows: one *ReturnStmt
 	ExprBody    bool
@@ -394,8 +395,8 @@ type ImportCall struct {
 // ParenExpr records parenthesised expressions (needed for early errors and
 // function name inference); the compiler treats it transparently. As a
 // Pattern it is a parenthesised simple assignment target such as the (a)
-// in (a) = 1 or [(o.p)] = xs; it never wraps a binding or a destructuring
-// pattern.
+// in (a) = 1 or [(o.p)] = xs: X is then an *Ident, *Member, *CallExpr or
+// another *ParenExpr, never a binding or a destructuring pattern.
 type ParenExpr struct {
 	Span
 	X Expr
@@ -534,6 +535,10 @@ type BlockStmt struct {
 type EmptyStmt struct{ Span }
 type DebuggerStmt struct{ Span }
 
+// IfStmt is an if statement. For the Annex B form if (x) function f() {}
+// (sloppy only, B.3.4), the parser wraps the function declaration in a
+// synthetic *BlockStmt with the declaration's span, so Cons and Alt are
+// never a bare *FuncDecl.
 type IfStmt struct {
 	Span
 	Test Expr

@@ -372,7 +372,7 @@ func TestHighlighterEditDoesNotCopyLines(t *testing.T) {
 		h.Line(1000)
 	}
 	runtime.ReadMemStats(&after)
-	if kb := (after.TotalAlloc - before.TotalAlloc) >> 10; kb > 1024 {
+	if kb := (after.TotalAlloc - before.TotalAlloc) >> 10; kb > 4096 { // the race detector adds some
 		t.Errorf("50 edits allocated %d KB", kb)
 	}
 	buf.InsertString(5, "\n")

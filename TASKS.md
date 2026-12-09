@@ -89,7 +89,7 @@ Optional: the app/update Windows test, the Defender submission, code signing, a 
 | 21 | API sketch: `a11y.Open(*Options)`, `widget.Run` options, `Root.Step(ev)` (design doc only, no code) | radui `sketch/a11y-run-options` | Paused for branch consolidation (Josh 2:45 PM) | senior, reviewer | no senior tier 3 work left |
 | 22 | `Primary+` shortcut token in window (sketch first) | radui | Paused for branch consolidation (Josh 2:45 PM) | senior | |
 | 23 | `*gfx.Surface` image cache redesign (sketch first) | radui | Paused for branch consolidation (Josh 2:45 PM) | senior | |
-| 24 | v0.5.0 release prep | both | on hold (Josh 2:41 PM CT: no release work for now). Drafts kept: release/v0.5.0-test-plan.md, release/v0.5.0-notes-draft-lead-team.md | QA, release | Josh |
+| 24 | v0.5.0 release prep | both | on hold (Josh 2:41 PM CT: no release work for now). Drafts kept: release/v0.5.0-test-plan.md; notes are release/v0.5.0-notes.md and the checklist release/v0.5.0-checklist.md (docs/rel-records, merged in both repos). release/v0.5.0-notes-draft-lead-team.md was never pushed and is lost; fold anything still needed into v0.5.0-notes.md. Deferred reviewer nits for a later docs branch: the checklist's apicompat sha should be 1f844ac; the PLAN.md:154 pointer is obsolete; checklist step 1 should record the reviewer's approval of dc7a46c and the three radui merges | QA, release | Josh |
 
 ## Tier 5: features
 | # | Task | Repo / branch | State | Owner | Waits on |
@@ -104,7 +104,7 @@ Optional: the app/update Windows test, the Defender submission, code signing, a 
 3. J4: repo-survey fold-ins from Josh's other repos. Candidates: RadTerm `vt` terminal core plus Unicode tables and pty/terminfo (radlib `term/vt`), gurl SOCKS/netrc/glob then FTP/LDAP/SMTP/IMAP clients (radlib `net/`), radlux calc and fuzzy matching, radlink vCard. Fuzzy and glob overlap existing sketches. Details in release/handoff-2026-12-09.md.
 4. B14 (security F5, Low): image/webp, image/apng and gifanim default to 2^28 pixels; consider lower defaults. See release/sec-pre-v040-pass.md.
 
-**Heads-up for the other team (release notes):** our v0.5.0 notes draft is release/v0.5.0-notes-draft-lead-team.md. Your rel/v050 Known Issues line on Hebrew/Arabic marks looks fixed by our radlib 5c9f0d5 + radui 99c7817; please confirm. archive/sevenzip `DefaultMaxFiles` dropped 1,048,576 → 262,144 (behaviour change, override with `ReaderOptions.MaxFiles`), not an API break.
+**Heads-up for the other team (release notes):** our v0.5.0 notes are release/v0.5.0-notes.md (the separate lead-team draft was never pushed). Your rel/v050 Known Issues line on Hebrew/Arabic marks looks fixed by our radlib 5c9f0d5 + radui 99c7817; please confirm. archive/sevenzip `DefaultMaxFiles` dropped 1,048,576 → 262,144 (behaviour change, override with `ReaderOptions.MaxFiles`), not an API break.
 
 **Heads-up for the other team (a11y):** macOS VoiceOver Expand/Collapse have no action (nsax_darwin.go maps only Click, Increment, Decrement, ShowMenu), and the "Known gaps on macOS" paragraph in radui a11y/a11y.go doesn't say so. Your `ui/a11y-audit` owns those files, so we left it for you.
 

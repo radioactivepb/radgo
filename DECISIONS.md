@@ -30,6 +30,7 @@ One dated line per decision: who decided and why. Add a line when a decision is 
 - 2026-12-09, Josh via the lead PM: Print2CAD is renamed RadTrace everywhere. Update references as files are touched.
 - 2026-12-09, Library Manager, after the 10:10 AM lead PM message: "apps out of scope" (line above) is read as "the library team does not plan or ship the apps". Library bugs the apps find are still library work; RadTrace's O/0 glyph bug goes into v0.5.0 if it traces to radlib. Confirmed by the lead PM at ~10:14 AM CT ("Your reading is right"); Josh's "Let's go!" is the go for library work.
 - 2026-12-09, Library Manager: nobody prints the Gitea token or a remote URL (`git remote -v`, `git remote get-url`, `git config remote.*`). Clones use a plain https remote and a credential helper that reads $RADON_GIT_TOKEN when used. Why: a worker thread printed a credential-bearing URL at ~5:40 AM CT; Josh rotated the token. (radlib PLAN.md "Checks before pushing".)
+- 2026-12-09 11:22 AM CT, Josh via main chat: radlib-go and radui-go are version matched at v0.5.0; work toward it, but no v0.5.0 release until Josh says. (Source: Josh via main chat, 11:22 AM CT.)
 
 ## radui-go specific
 

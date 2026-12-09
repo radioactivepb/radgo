@@ -308,3 +308,31 @@ func TestCacheNotShared(t *testing.T) {
 		t.Fatalf("queries %d, answers %+v", s.queries.Load(), m2.Answers)
 	}
 }
+
+// TestExchangeTooLong: a body longer than 65535 bytes is not a DNS
+// message. It used to be cut at 65536 bytes and returned, and
+// NetResolver then framed it with a length of 0.
+func TestExchangeTooLong(t *testing.T) {
+	for _, n := range []int{65535 - 30, 65536 - 30, 100000} {
+		var calls atomic.Int32
+		resp := append(fuzzAnswers(0), make([]byte, n)...)
+		r := fuzzResolver(resp, &calls)
+		q, _ := dnsmsg.Query(0x1234, "example.test", dnsmsg.TypeA)
+		got, err := r.Exchange(context.Background(), q)
+		// The fake server inserts the 18-byte question: 65535-30 is exactly
+		// the largest message.
+		if total := len(resp) + 18; total > 65535 {
+			if err == nil {
+				t.Fatalf("%d-byte response accepted as %d bytes", total, len(got))
+			}
+		} else if err != nil || len(got) != total {
+			t.Fatalf("%d-byte response: %d bytes, %v", total, len(got), err)
+		}
+		c := &streamConn{r: r, ctx: context.Background()}
+		c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(q))), q...))
+		out, _ := io.ReadAll(c)
+		if len(out) < 14 || int(binary.BigEndian.Uint16(out)) != len(out)-2 {
+			t.Fatalf("%d-byte reply framed as %d", len(out)-2, binary.BigEndian.Uint16(out))
+		}
+	}
+}

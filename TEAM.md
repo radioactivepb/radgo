@@ -49,6 +49,9 @@ All chat between sessions and in reasoning uses shorthand. Commit messages, docs
 
 - End-of-turn text (every session, lead included): at most 3 lines of summary, no detail. Josh asks if he wants more (PM, 2026-12-09).
 - Format: `item: state (sha7)`, one line per item, no preamble or recap. Briefs are bullets with only the needed facts.
-- State: ✓ done, ✗ fail, WIP, blk blocked, rv review, mrg merged, wf waiting for, ki known issue.
-- Things: br branch, PR, tg tag, rel release, ck checklist, nt notes, -r `go test -race`, ac apicompat, sec security audit, req request, nxt next, eta, fyi, nb, v050 = v0.5.0.
-- Who: J Josh, PM lead PM, LM lead (Library Manager), S senior, J junior (in role context), Q QA, R reviewer, Rel release, Sec security-auditor, RL radlib-go, RU radui-go, RT RadTrace, MS MentorSoft.
+- Codes (canonical; add a new code here before using it):
+  - State: ✓ done, ✗ fail, WIP, blk blocked, wf waiting for, rv review, mrg merged, ki known issue.
+  - Things: br branch, tg tag, rel release, rc release candidate, ck checklist, nt notes, -r `go test -race`, ac apicompat, sec security audit, nxt next, req request, eta, nb, fyi.
+  - Who: J Josh (only), PM lead PM, LM lead (Library Manager), S senior, Jr junior, Q QA, R reviewer, Rel release, Sec security auditor.
+  - Projects: RL radlib-go, RU radui-go, RT RadTrace, MS MentorSoft.
+  - Versions: vXYZ = vX.Y.Z (v050 = v0.5.0); R04 = DXF R2004.

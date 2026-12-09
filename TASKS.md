@@ -2,7 +2,7 @@
 
 The running task list for both libraries, kept by the library lead. Josh's main chat and the library project both read it to know where to pick up. The repos' PLAN.md files ("Team and order of work") hold the detail; this file holds the state.
 
-Last updated: Wednesday 2026-12-09, 11:27 AM CT (lead).
+Last updated: Wednesday 2026-12-09, 11:32 AM CT (lead). Re-scoped to this team's work only.
 
 **Overall state:** WORKING. Josh said go at 11:21 AM CT. Tier 2 fixes are merged; the security pass and tier 3 are under way. Target: radlib-go and radui-go version matched at v0.5.0. Josh: do NOT release 0.5 yet; only do work that goes into it. No tag, release build or publish.
 Mains before this file was added: radlib-go aa11a62, radui-go 440d72b. Last tags: radlib-go v0.4.0, radui-go v0.3.0.
@@ -37,25 +37,25 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 ## Tier 3: minor
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
-| 7 | Review and merge docs and audit branches (`au/docs-*`, `au/api-review`, `au/fuzz-*`, `au/image-webp-exif`, `au/intl-tables`, `au/zstd-squashfs`, `au/text`, `au/web-html-css`, `au/sys-desktop`, `au/markdown-gfx`) | radlib | open | reviewer | tier 2 |
-| 8 | Pick one of `au/sys-ffi-objc` / `-2`, delete the other | radlib | open | reviewer | tier 2 |
-| 9 | Check `be/httpencoding` vs its sketch; review or close | radlib | open | reviewer | tier 2 |
+| 7 | Review and merge docs and audit branches (`au/docs-*`, `au/api-review`, `au/fuzz-*`, `au/image-webp-exif`, `au/intl-tables`, `au/zstd-squashfs`, `au/text`, `au/web-html-css`, `au/sys-desktop`, `au/markdown-gfx`) | radlib | other team's branch: not ours unless they ask | other team | |
+| 8 | Pick one of `au/sys-ffi-objc` / `-2`, delete the other | radlib | other team's branch: not ours unless they ask | other team | |
+| 9 | Check `be/httpencoding` vs its sketch; review or close | radlib | other team's branch: not ours unless they ask | other team | |
 | 10 | Documentation-gate audit (used, browser, rest) | both | open | junior | tier 2 |
 | 11 | AppImage runtime checksum pin in build.go | radlib, radui | open | junior | tier 2 |
-| 12 | Record paused `sketch/*` branches as planned items in PLAN.md | radlib | open | junior | tier 2 |
+| 12 | Record paused `sketch/*` branches as planned items in PLAN.md | radlib | other team's branch: not ours unless they ask | other team | |
 | 13 | Delete merged branches | both | done: none fully merged, nothing deleted | junior | |
-| 13a | Record v0.5.0 version match in DECISIONS.md | both, `docs/decisions-v050` | in progress | junior, then reviewer | |
+| 13a | Record v0.5.0 match, two-team rules and TASKS.md copies | both | done: merged (RL 21c804c, 5eadcee; RU 769e692, cc16598) | junior, reviewer | |
 | 14 | `RADUI_A11Y` parsing parity, package doc sample, macOS Expand/Collapse note | radui | open | junior | tier 2 |
 | 15 | Windows `file://` URI leading-slash fix | radui | in progress (`fix/win-file-uri`) | senior | |
-| 16 | Finish `ui/widget-godoc`, `ui/a11y-audit`, `ui/hidpi-keys` | radui | open, after task 15 | senior | |
-| 17 | Keep `be/fetch-core` as web/fetch pick-up point | radlib | open | lead | |
+| 16 | Finish `ui/widget-godoc`, `ui/a11y-audit`, `ui/hidpi-keys` | radui | other team's branch: not ours unless they ask | other team | |
+| 17 | Keep `be/fetch-core` as web/fetch pick-up point | radlib | other team's branch: not ours unless they ask | other team | |
 
 ## Tier 4: major and releases
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
-| 18 | Review and merge API compatibility check | radlib `tk/apicompat` | open | reviewer | tier 3 |
-| 19 | v0.5.0 API review list and api-breaks.txt | radlib | open | senior + reviewer | task 18 |
-| 20 | Legacy removal (see J3) | radlib `remove/v0.4.0-legacy` | blocked | senior | J3 |
+| 18 | Review and merge API compatibility check | radlib `tk/apicompat` | other team's branch: not ours unless they ask | other team | |
+| 19 | v0.5.0 API review list and api-breaks.txt | radlib | open; check the other team has not started it | senior + reviewer | other team's `tk/apicompat` |
+| 20 | Legacy removal (see J3) | radlib `remove/v0.4.0-legacy` | other team's branch: not ours unless they ask | other team | |
 | 21 | API sketch: `a11y.Open(*Options)`, `widget.Run` options, `Root.Step(ev)` | radui | open | senior | tier 3 |
 | 22 | `Primary+` shortcut token in window | radui | open | senior | tier 3 |
 | 23 | `*gfx.Surface` image cache redesign | radui | open | senior | tier 3 |
@@ -65,12 +65,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
 | 25 | Repo-survey fold-ins | radlib | blocked | senior | J4 |
-| 26 | Clean-room DWG (`feat/dwg` not merged until provenance confirmed) | radlib `feat/dwg` | blocked | senior | provenance |
-| 27 | JS engine (staged across workers) | radlib `sketch/js-engine` | open | senior | tier 4; Josh's go for browser work |
-| 28 | Web platform: fetch, DOM, layout, CSP | radlib `be/fetch-core`, `sketch/web-*` | open | senior | same |
-| 29 | GPU renderer | radui `sketch/gpu-renderer` | open | senior | same |
-| 30 | Windows backend check on a real Windows machine | radui | blocked | QA + Josh | Windows machine |
-| 31 | Later widgets | radui | open | senior | tier 4 |
-
-## The other team
-Josh (11:24 AM CT): two teams work toward v0.5.0 in these repos. This team never reviews, merges, rebases, deletes or pushes to the other team's branches, and checks for overlap before picking up any task, unless the other team asks us to resume their work for them (Josh, 11:25 AM CT). Both files are kept current for the other team's sake. Theirs, by commit trailer (reviewer check, 11:30 AM CT): every branch in both repos except this team's `docs/*` branches, which includes all `au/*`, `be/*`, `fix/*`, `jr/*`, `sketch/*`, `ui/*`, `tk/apicompat`, `feat/dwg`, `rel/v050`, `sec/v050-audit`, `remove/v0.4.0-legacy`, `release/v0.4` and `rv/mentorsoft-sys`, and today's radui-go merges 3143ba7, 264c4a7, 0337646, c1d7bf6, 0d44c89 and 4067794. So tasks 7, 8, 9, 16, 17, 18, 20 and 26 to 29 name their branches: this team does not act on them unless asked, and the lead is re-scoping this list.
+| 26 | Clean-room DWG (`feat/dwg` not merged until provenance confirmed) | radlib `feat/dwg` | other team's branch: not ours unless they ask | other team | |
+| 27 | JS engine (staged across workers) | radlib `sketch/js-engine` | other team's branch: not ours unless they ask | other team | |
+| 28 | Web platform: fetch, DOM, layout, CSP | radlib `be/fetch-core`, `sketch/web-*` | other team's branch: not ours unless they ask | other team | |
+| 29 | GPU renderer | radui `sketch/gpu-renderer` | other team's branch: not ours unless they ask | other te

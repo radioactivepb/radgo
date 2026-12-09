@@ -33,27 +33,47 @@ type scrollState struct {
 
 const barThin, barWide, barGap = 4.0, 8.0, 2.0
 
-func (s *scrollState) max() gfx.Point {
-	return gfx.Point{X: max(0, s.content.W-s.view.W), Y: max(0, s.content.H-s.view.H)}
+// scale is the device pixels per logical pixel offsets are aligned to:
+// the root's host scale, or 1 before the owner is in a tree.
+func (s *scrollState) scale() float64 {
+	if r := s.owner.root; r != nil {
+		if v := r.host.Scale(); v > 0 {
+			return v
+		}
+	}
+	return 1
 }
 
-// setOffset moves to p (clamped, and rounded to whole device pixels so
-// that every move can be copied) and reports whether it moved.
-func (s *scrollState) setOffset(p gfx.Point) bool {
-	m := s.max()
+// max is the largest offset: the content's size less the view's,
+// rounded down to a whole device pixel so that an offset at the end is
+// whole device pixels like every other. At a fractional scale this can
+// leave less than one device pixel of the content's far edge unshown.
+func (s *scrollState) max() gfx.Point {
+	sc := s.scale()
+	// The small slack keeps a size that is whole device pixels up to
+	// rounding error from losing a pixel.
+	down := func(v float64) float64 { return max(0, math.Floor(v*sc+1e-6)/sc) }
+	return gfx.Point{X: down(s.content.W - s.view.W), Y: down(s.content.H - s.view.H)}
+}
+
+// snap returns p with the axes that do not scroll zeroed, rounded to
+// whole device pixels and clamped to the scrollable range: the offset
+// setOffset(p) would move to.
+func (s *scrollState) snap(p gfx.Point) gfx.Point {
+	m, sc := s.max(), s.scale()
 	if !s.h {
 		p.X = 0
 	}
 	if !s.v {
 		p.Y = 0
 	}
-	sc := 1.0
-	if r := s.owner.root; r != nil {
-		if v := r.host.Scale(); v > 0 {
-			sc = v
-		}
-	}
-	p.X, p.Y = clamp(math.Round(p.X*sc)/sc, 0, m.X), clamp(math.Round(p.Y*sc)/sc, 0, m.Y)
+	return gfx.Point{X: clamp(math.Round(p.X*sc)/sc, 0, m.X), Y: clamp(math.Round(p.Y*sc)/sc, 0, m.Y)}
+}
+
+// setOffset moves to p (clamped, and rounded to whole device pixels so
+// that every move can be copied) and reports whether it moved.
+func (s *scrollState) setOffset(p gfx.Point) bool {
+	p = s.snap(p)
 	if p == s.off {
 		return false
 	}
@@ -77,23 +97,17 @@ func (s *scrollState) setOffset(p gfx.Point) bool {
 // clampNow re-clamps after the content or view changed.
 func (s *scrollState) clampNow() {
 	s.setOffset(s.off)
-	m := s.max()
-	s.target.X, s.target.Y = clamp(s.target.X, 0, m.X), clamp(s.target.Y, 0, m.Y)
+	s.target = s.snap(s.target)
 }
 
 // scrollBy scrolls by d pixels, gliding when smooth.
 func (s *scrollState) scrollBy(d gfx.Point, smooth bool) bool {
-	m := s.max()
 	if s.stopAnim == nil {
 		s.target = s.off
 	}
-	t := gfx.Point{X: clamp(s.target.X+d.X, 0, m.X), Y: clamp(s.target.Y+d.Y, 0, m.Y)}
-	if !s.h {
-		t.X = 0
-	}
-	if !s.v {
-		t.Y = 0
-	}
+	// The target is where the offset will settle, so a glide toward it
+	// ends (the offset is always whole device pixels).
+	t := s.snap(gfx.Point{X: s.target.X + d.X, Y: s.target.Y + d.Y})
 	if t == s.target && s.stopAnim == nil && t == s.off {
 		return false
 	}
@@ -112,12 +126,23 @@ func (s *scrollState) scrollBy(d gfx.Point, smooth bool) bool {
 			dt := now.Sub(last).Seconds()
 			last = now
 			k := 1 - math.Exp(-dt*18) // close most of the gap in ~0.15 s
-			p := gfx.Point{X: s.off.X + (s.target.X-s.off.X)*k, Y: s.off.Y + (s.target.Y-s.off.Y)*k}
-			if math.Abs(s.target.X-p.X) < 0.5 && math.Abs(s.target.Y-p.Y) < 0.5 {
-				p = s.target
+			sc := s.scale()
+			// Each step moves at least one device pixel, as the offset
+			// rounds to whole ones and a smaller step would round back.
+			step := func(off, t float64) float64 {
+				if math.Abs(t-off)*sc < 1.5 {
+					return t
+				}
+				p := off + (t-off)*k
+				if math.Abs(p-off)*sc < 1 {
+					p = off + math.Copysign(1/sc, t-off)
+				}
+				return p
 			}
-			s.setOffset(p)
-			if s.off == s.target || s.owner.root != r {
+			moved := s.setOffset(gfx.Point{X: step(s.off.X, s.target.X), Y: step(s.off.Y, s.target.Y)})
+			// Not moving means the target cannot be reached (the scale
+			// changed under it); stop rather than spin.
+			if !moved || s.off == s.target || s.owner.root != r {
 				s.stopAnim = nil
 				return false
 			}
@@ -374,9 +399,11 @@ func (sv *ScrollView) SetAxes(horizontal, vertical bool) {
 }
 
 // Offset returns the scroll position in logical pixels, from 0 up to
-// the content's size less the view's. It is always a whole number of
-// device pixels, so at a fractional scale it may be fractional (at 1.5,
-// a multiple of 2/3).
+// the content's size less the view's, rounded down to a whole device
+// pixel. It is always a whole number of device pixels, so at a
+// fractional scale it may be fractional (at 1.5, a multiple of 2/3); at
+// the end, less than one device pixel of the content's far edge can be
+// left unshown.
 func (sv *ScrollView) Offset() gfx.Point { return sv.s.off }
 
 // ScrollTo scrolls to p, in logical pixels, immediately. p is clamped to

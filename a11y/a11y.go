@@ -19,7 +19,10 @@
 // as calls recorded while the window package polls, and OnRequest runs
 // there, on the main thread. Open itself may run on any goroutine.
 // VoiceOver and Switch Control make Active true, as does the
-// environment variable RADUI_A11Y=1 (for Accessibility Inspector).
+// environment variable RADUI_A11Y set to a true value (for Accessibility
+// Inspector). RADUI_A11Y is read when Open runs, on every platform, with
+// strconv.ParseBool rules: 1, t, T, true, TRUE and True turn it on; 0, f,
+// F, false, FALSE, False, an empty value and anything else leave it off.
 // Known gaps on macOS: hit testing reaches only the top level of a
 // window (VoiceOver's cursor and keyboard navigation reach everything),
 // text has no per-line or per-character geometry, and assistive

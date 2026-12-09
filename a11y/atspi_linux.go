@@ -178,7 +178,7 @@ func Open(o Options) (*Adapter, error) {
 	// Assistive technologies set org.a11y.Status; follow it.
 	a.session.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s",
 		"type='signal',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',path='/org/a11y/bus'")
-	on := os.Getenv("RADUI_A11Y") == "1"
+	on := forcedActive()
 	for _, p := range []string{"IsEnabled", "ScreenReaderEnabled"} {
 		if vs, err := a.session.call("org.a11y.Bus", "/org/a11y/bus", ifProps, "Get", "ss", "org.a11y.Status", p); err == nil && len(vs) == 1 && vs[0] == true {
 			on = true

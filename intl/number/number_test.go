@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/intl/plural"
 )
 
 type jsOptions struct {
@@ -274,6 +276,14 @@ func TestPluralOperand(t *testing.T) {
 	for v, want := range map[float64]string{1: "1.00", -2.3456: "2.346", 1234567: "1234567.00"} {
 		if got := f.PluralOperand(v); got != want {
 			t.Errorf("PluralOperand(%v) = %q, want %q", v, got, want)
+		}
+	}
+	// Numbers that are not finite select "other", as in
+	// Intl.PluralRules; they gave "0", which is "one" in French.
+	fr, _ := New("fr", Options{})
+	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		if got := plural.Cardinal("fr").SelectString(fr.PluralOperand(v)); got != plural.Other {
+			t.Errorf("fr plural of PluralOperand(%v) = %v, want other", v, got)
 		}
 	}
 }

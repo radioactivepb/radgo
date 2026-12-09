@@ -315,11 +315,17 @@ func (f *Formatter) curGet(keys ...string) string {
 // PluralOperand returns v rounded as the formatter shows it, as a plain
 // decimal with ASCII digits and shown trailing zeros ("1.50"), which is
 // what plural rules select on (Intl.PluralRules with the same digit
-// options). Compact and scientific notation give the scaled number.
+// options). Compact and scientific notation give the scaled number. The
+// sign is dropped. NaN gives "NaN" and infinities "Infinity", which
+// plural.Rules.SelectString maps to Other, as Intl.PluralRules does for
+// numbers that are not finite.
 func (f *Formatter) PluralOperand(v float64) string {
 	x := fromFloat(v)
-	if x.nan || x.inf {
-		return "0"
+	switch {
+	case x.nan:
+		return "NaN"
+	case x.inf:
+		return "Infinity"
 	}
 	x.neg = false
 	if f.r.Style == "percent" {

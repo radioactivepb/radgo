@@ -483,7 +483,13 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 	}
 	if t := n.Text; t != nil && n.Role != RolePassword {
 		p.text = true
-		p.valueKind, p.str = valString, t.Value
+		// A node with a numeric Value (a spin button, AXIncrementor)
+		// keeps it as AXValue, with the text as its description, so
+		// VoiceOver reads and steps a number; the text attributes still
+		// describe the field.
+		if n.Value == nil {
+			p.valueKind, p.str = valString, t.Value
+		}
 		lo, hi := min(t.SelStart, t.SelEnd), max(t.SelStart, t.SelEnd)
 		if lo == hi {
 			lo, hi = t.Caret, t.Caret

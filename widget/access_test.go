@@ -5,6 +5,7 @@ import (
 	"image"
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -659,5 +660,47 @@ func TestAccessActionsKeepTreeCurrent(t *testing.T) {
 		}
 		r.Frame()
 		tr = r.AccessTree("w")
+	}
+}
+
+// Setting a SpinBox's Label after the tree was built renames its spin
+// button in the incremental tree too, and reports the node as changed
+// (which is what sends the name-change event).
+func TestAccessSpinLabelChange(t *testing.T) {
+	spin := NewSpinBox(1, 99, 3, 1, nil)
+	r, _ := newTestRoot(t, 400, 300, Form("Copies", spin))
+	tr := r.AccessTree("w")
+	sn := find(tr, a11y.RoleSpinButton, "Copies")
+	if sn == nil {
+		t.Fatalf("no spin button named by the form label\n%s", dump(tr))
+	}
+	spin.SetLabel("Pages")
+	r.Frame()
+	tr = r.AccessTree("w")
+	if n := tr.Nodes[sn.ID]; n == nil || n.Name != "Pages" {
+		t.Fatalf("spin button after SetLabel: %+v\n%s", n, dump(tr))
+	}
+	if !slices.Contains(tr.Changed, sn.ID) {
+		t.Errorf("spin button %x not in Changed %x", sn.ID, tr.Changed)
+	}
+}
+
+// A SpinBox's Label names its spin button only: no group node named the
+// same wraps it, so the name is read once. Its Tooltip moves to the spin
+// button too.
+func TestAccessSpinLabelNoGroup(t *testing.T) {
+	spin := NewSpinBox(0, 10, 1, 1, nil)
+	spin.SetLabel("Scale")
+	spin.Tooltip = "Percent of the page"
+	r, _ := newTestRoot(t, 400, 300, Column(spin))
+	tr := r.AccessTree("w")
+	sn := find(tr, a11y.RoleSpinButton, "Scale")
+	if sn == nil || sn.Description != "Percent of the page" {
+		t.Fatalf("spin button %+v\n%s", sn, dump(tr))
+	}
+	for _, n := range tr.Nodes {
+		if n.Name == "Scale" && n.ID != sn.ID {
+			t.Errorf("node %x (role %d) also named %q\n%s", n.ID, n.Role, n.Name, dump(tr))
+		}
 	}
 }

@@ -56,3 +56,26 @@ func TestAXAnnouncement(t *testing.T) {
 		t.Errorf("button announced %q", got)
 	}
 }
+
+// A spin button that is also an editable field (a SpinBox's field)
+// keeps its numeric value as AXValue; the text only sets the text
+// attributes, and the shown text is the value description.
+func TestAXSpinButtonValue(t *testing.T) {
+	n := &Node{Role: RoleSpinButton, Name: "Copies",
+		Value: &Value{Min: 1, Max: 99, Step: 1, Now: 3, Text: "3"},
+		Text:  &Text{Value: "3", Caret: 1}}
+	p := propsOf(n, parentBox)
+	if p.role != "AXIncrementor" {
+		t.Errorf("role %q, want AXIncrementor", p.role)
+	}
+	if p.valueKind != valNumber || p.num != 3 || !p.hasRange || p.min != 1 || p.max != 99 || p.valueDesc != "3" {
+		t.Errorf("value: %+v", p)
+	}
+	if !p.text || p.chars != 1 {
+		t.Errorf("text attributes: %+v", p)
+	}
+	f := propsOf(&Node{Role: RoleTextField, Text: &Text{Value: "abc"}}, parentBox)
+	if f.valueKind != valString || f.str != "abc" {
+		t.Errorf("text field value: %+v", f)
+	}
+}

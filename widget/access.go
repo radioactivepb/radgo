@@ -35,6 +35,10 @@ type AccessContext struct {
 	wid      uint64
 	virtual  []*a11y.Node
 	focusKey int // virtual node that has the focus when the widget does, or -1
+	// labelsChild says a child's node carries the widget's Label, Form
+	// label and Tooltip (a SpinBox's field), so the widget gets no node
+	// of its own for them and the name is not read twice.
+	labelsChild bool
 }
 
 // Virtual adds a child node for a part of the widget that is not a
@@ -199,19 +203,21 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 	if a, ok := w.(Accessible); ok {
 		a.Access(c)
 	}
-	if b.Label == "" && b.formLabel != "" && n.Role != a11y.RoleNone {
-		formName(n, b.formLabel)
-	}
-	if b.Label != "" {
-		n.Name = b.Label
-		if n.Role == a11y.RoleNone {
-			n.Role = a11y.RoleGroup
+	if !c.labelsChild {
+		if b.Label == "" && b.formLabel != "" && n.Role != a11y.RoleNone {
+			formName(n, b.formLabel)
 		}
-	}
-	// A tooltip that only repeats the name (an icon button's) would be
-	// read twice.
-	if n.Description == "" && b.Tooltip != "" && b.Tooltip != n.Name {
-		n.Description = b.Tooltip
+		if b.Label != "" {
+			n.Name = b.Label
+			if n.Role == a11y.RoleNone {
+				n.Role = a11y.RoleGroup
+			}
+		}
+		// A tooltip that only repeats the name (an icon button's) would
+		// be read twice.
+		if n.Description == "" && b.Tooltip != "" && b.Tooltip != n.Name {
+			n.Description = b.Tooltip
+		}
 	}
 	vis := wr.Intersect(clip)
 	off := vis.Empty()
@@ -608,11 +614,16 @@ func (f *TextField) Access(c *AccessContext) {
 	f.ed.access(c, a11y.RoleTextField, name, gfx.Point{X: x, Y: y}, ok)
 	if s := f.spin; s != nil {
 		s.accessValue(c)
-		// The spin box's own label or form label names it.
-		if sb := &s.Base; sb.Label != "" {
+		// The spin box's own label or form label names it, and its
+		// tooltip describes it: the box adds no node of its own.
+		sb := &s.Base
+		if sb.Label != "" {
 			c.Node.Name = sb.Label
 		} else if sb.formLabel != "" {
 			c.Node.Name = sb.formLabel
+		}
+		if c.Node.Description == "" && sb.Tooltip != "" && sb.Tooltip != c.Node.Name {
+			c.Node.Description = sb.Tooltip
 		}
 	}
 }
@@ -950,10 +961,17 @@ func (h *splitHandle) AccessRequest(key int, r a11y.Request) bool {
 // Access describes the SpinBox to assistive technology (Accessible).
 // Its field, which takes the focus, is the spin button node, holding
 // the text, the value (Min, Max, the step and the shown text) and the
-// increment and decrement actions; the box itself adds no node, unless
-// its Base.Label is set, which also names the spin button. The root
-// calls it while building AccessTree, on the UI goroutine.
-func (s *SpinBox) Access(c *AccessContext) {}
+// increment and decrement actions. The box itself adds no node: its
+// Base.Label (or Form label) names the spin button and its Base.Tooltip
+// describes it, so the name is read once. The root calls it while
+// building AccessTree, on the UI goroutine.
+func (s *SpinBox) Access(c *AccessContext) {
+	c.labelsChild = true
+	// The field's node shows the box's Label and Tooltip, so a change
+	// to them (SetLabel marks only the box and its ancestors) must
+	// rebuild the field's node too, or it keeps the old name.
+	s.field.accDirty = true
+}
 
 // accessValue makes the node a spin button over the box's value.
 func (s *SpinBox) accessValue(c *AccessContext) {

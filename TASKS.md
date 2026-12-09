@@ -68,4 +68,9 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | 26 | Clean-room DWG (`feat/dwg` not merged until provenance confirmed) | radlib `feat/dwg` | other team's branch: not ours unless they ask | other team | |
 | 27 | JS engine (staged across workers) | radlib `sketch/js-engine` | other team's branch: not ours unless they ask | other team | |
 | 28 | Web platform: fetch, DOM, layout, CSP | radlib `be/fetch-core`, `sketch/web-*` | other team's branch: not ours unless they ask | other team | |
-| 29 | GPU renderer | radui `sketch/gpu-renderer` | other team's branch: not ours unless they ask | other te
+| 29 | GPU renderer | radui `sketch/gpu-renderer` | other team's branch: not ours unless they ask | other team | |
+| 30 | Windows backend check on a real Windows machine | radui | blocked | QA + Josh | Windows machine |
+| 31 | Later widgets | radui | open | senior | tier 4 |
+
+## The other team
+Josh (11:24 AM CT): two teams work toward v0.5.0 in these repos. This team never reviews, merges, rebases, deletes or pushes to the other team's branches, and checks for overlap before picking up any task, unless the other team asks us to resume their work for them (Josh, 11:25 AM CT). Both files are kept current for the other team's sake. Theirs, by commit trailer (reviewer check, 11:30 AM CT): every branch in both repos except this team's `docs/*` branches, which includes all `au/*`, `be/*`, `fix/*`, `jr/*`, `sketch/*`, `ui/*`, `tk/apicompat`, `feat/dwg`, `rel/v050`, `sec/v050-audit`, `remove/v0.4.0-legacy`, `release/v0.4` and `rv/mentorsoft-sys`, and today's radui-go merges 3143ba7, 264c4a7, 0337646, c1d7bf6, 0d44c89 and 4067794. So tasks 7, 8, 9, 16, 17, 18, 20 and 26 to 29 name their branches: this team does not act on them unless asked, and the lead is re-scoping this list.

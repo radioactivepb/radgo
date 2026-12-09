@@ -143,6 +143,21 @@ type SeekableReader struct {
 // ra. Frames are decoded on demand, with dicts if they need one; per-frame
 // checksums in the table are verified when a frame is read to its end.
 func NewSeekableReader(ra io.ReaderAt, size int64, dicts ...*Dict) (*SeekableReader, error) {
+	return newSeekableReader(ra, size, maxWindowSize, dicts)
+}
+
+// NewSeekableReaderOptions is NewSeekableReader with options; a nil opt
+// is the zero ReaderOptions. A frame whose window exceeds opt.MaxWindow
+// fails, when it is read, with an error matching ErrWindowTooLarge.
+func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*SeekableReader, error) {
+	mw, err := opt.maxWindow()
+	if err != nil {
+		return nil, err
+	}
+	return newSeekableReader(ra, size, mw, opt.dicts())
+}
+
+func newSeekableReader(ra io.ReaderAt, size int64, maxWindow int, dicts []*Dict) (*SeekableReader, error) {
 	if size < 8+seekFooterSize {
 		return nil, ErrSeekTable
 	}
@@ -197,6 +212,7 @@ func NewSeekableReader(ra io.ReaderAt, size int64, dicts ...*Dict) (*SeekableRea
 	r, err := seekable.New(segs, func(i int) (io.Reader, error) {
 		s := segs[i]
 		d := NewReaderDict(io.NewSectionReader(ra, s.Off, s.Len), dicts...)
+		d.(*reader).d.maxWindow = maxWindow
 		if !hasSum {
 			return d, nil
 		}

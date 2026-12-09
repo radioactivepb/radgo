@@ -21,6 +21,89 @@ var ErrCorrupt = errors.New("zstd: corrupt stream")
 // ErrChecksum reports a frame whose content checksum does not match.
 var ErrChecksum = errors.New("zstd: checksum mismatch")
 
+// ErrWindowTooLarge reports a frame whose window is larger than the
+// decoder accepts: [DefaultMaxWindow], or [ReaderOptions.MaxWindow] when
+// set. For a Single_Segment frame the window is its Frame_Content_Size.
+// The frame is refused from its header, before anything is allocated for
+// its window.
+var ErrWindowTooLarge = errors.New("zstd: window size too large")
+
+// frameTooLarge is ErrWindowTooLarge for a Single_Segment frame; it keeps
+// the message the decoder has always given for one.
+type frameTooLarge struct{}
+
+func (frameTooLarge) Error() string        { return "zstd: frame too large" }
+func (frameTooLarge) Is(target error) bool { return target == ErrWindowTooLarge }
+
+const (
+	// DefaultMaxWindow is the largest window the decoder accepts by
+	// default and the most a [ReaderOptions.MaxWindow] may allow: 128 MiB,
+	// libzstd's default limit (window log 27).
+	DefaultMaxWindow = maxWindowSize
+	// MinMaxWindow is the smallest [ReaderOptions.MaxWindow]: 1 KiB, the
+	// smallest window a Window_Descriptor can describe (window log 10).
+	MinMaxWindow = 1 << 10
+	// HTTPMaxWindow is the window limit for the zstd HTTP content coding:
+	// 8 MiB (RFC 8878 section 3.1.1.1.2, RFC 9659 section 3).
+	HTTPMaxWindow = 8 << 20
+)
+
+// ReaderOptions configures a decoder. The zero value decodes as NewReader
+// does.
+type ReaderOptions struct {
+	// MaxWindow is the largest window, in bytes, a frame may ask for; a
+	// frame that asks for more fails with an error matching
+	// ErrWindowTooLarge, from its header. For a Single_Segment frame the
+	// window is its Frame_Content_Size. 0 means DefaultMaxWindow. Values
+	// below MinMaxWindow or above DefaultMaxWindow are rejected: the
+	// limit can be lowered, never removed. Use HTTPMaxWindow for HTTP
+	// Content-Encoding: zstd. Skippable frames are not affected.
+	MaxWindow int
+	// Dicts are the dictionaries frames may use, chosen as in
+	// NewReaderDict.
+	Dicts []*Dict
+}
+
+// maxWindow checks o and returns its window limit.
+func (o *ReaderOptions) maxWindow() (int, error) {
+	if o == nil || o.MaxWindow == 0 {
+		return maxWindowSize, nil
+	}
+	if o.MaxWindow < MinMaxWindow || o.MaxWindow > maxWindowSize {
+		return 0, errors.New("zstd: MaxWindow out of range")
+	}
+	return o.MaxWindow, nil
+}
+
+func (o *ReaderOptions) dicts() []*Dict {
+	if o == nil {
+		return nil
+	}
+	return o.Dicts
+}
+
+// NewReaderOptions is NewReader with options; a nil opt is the zero
+// ReaderOptions. It fails only if the options are invalid.
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (io.ReadCloser, error) {
+	mw, err := opt.maxWindow()
+	if err != nil {
+		return nil, err
+	}
+	z := NewReaderDict(r, opt.dicts()...).(*reader)
+	z.d.maxWindow = mw
+	return z, nil
+}
+
+// DecodeOptions is Decode with options; a nil opt is the zero
+// ReaderOptions.
+func DecodeOptions(src []byte, opt *ReaderOptions) ([]byte, error) {
+	mw, err := opt.maxWindow()
+	if err != nil {
+		return nil, err
+	}
+	return decodeAll(src, mw, opt.dicts())
+}
+
 const (
 	frameMagic     = 0xFD2FB528
 	skippableMask  = 0xFFFFFFF0
@@ -161,15 +244,19 @@ func Decode(src []byte) ([]byte, error) {
 
 // DecodeDict is Decode with dictionaries, chosen as in NewReaderDict.
 func DecodeDict(src []byte, dicts ...*Dict) ([]byte, error) {
+	return decodeAll(src, maxWindowSize, dicts)
+}
+
+func decodeAll(src []byte, maxWindow int, dicts []*Dict) ([]byte, error) {
 	if len(dicts) == 0 {
-		d := &decoder{r: bufio.NewReaderSize(byteReader(src), 64<<10), direct: true, inSize: len(src)}
+		d := &decoder{r: bufio.NewReaderSize(byteReader(src), 64<<10), direct: true, inSize: len(src), maxWindow: maxWindow}
 		if err := d.run(); err != nil {
 			return nil, err
 		}
 		return d.hist, nil
 	}
 	out := &appendWriter{}
-	d := &decoder{r: bufio.NewReaderSize(byteReader(src), 64<<10), w: out, dicts: dicts}
+	d := &decoder{r: bufio.NewReaderSize(byteReader(src), 64<<10), w: out, dicts: dicts, maxWindow: maxWindow}
 	err := d.run()
 	if err != nil {
 		return nil, err
@@ -196,9 +283,10 @@ type decoder struct {
 	r *bufio.Reader
 	w io.Writer
 
-	hist    []byte // decoded data still needed as history (and not yet written past flushedTo)
-	written int    // bytes of hist already written out
-	window  int
+	hist      []byte // decoded data still needed as history (and not yet written past flushedTo)
+	written   int    // bytes of hist already written out
+	window    int
+	maxWindow int // largest window a frame may ask for; 0 means maxWindowSize
 
 	block []byte
 
@@ -317,6 +405,10 @@ func (d *decoder) nextFrame() error {
 	}
 	hasChecksum := fhd&0x04 != 0
 	dictFlag := fhd & 3
+	limit := uint64(maxWindowSize)
+	if d.maxWindow > 0 {
+		limit = uint64(min(d.maxWindow, maxWindowSize))
+	}
 	window := 0
 	if !single {
 		wd, err := d.readByte()
@@ -326,8 +418,8 @@ func (d *decoder) nextFrame() error {
 		exp := uint(wd >> 3)
 		base := uint64(1) << (10 + exp)
 		w := base + (base/8)*uint64(wd&7)
-		if w > maxWindowSize {
-			return errors.New("zstd: window size too large")
+		if w > limit {
+			return ErrWindowTooLarge
 		}
 		window = int(w)
 	}
@@ -358,8 +450,8 @@ func (d *decoder) nextFrame() error {
 		fcs += 256
 	}
 	if single {
-		if fcs > maxWindowSize {
-			return errors.New("zstd: frame too large")
+		if fcs > limit {
+			return frameTooLarge{}
 		}
 		window = int(fcs)
 	}

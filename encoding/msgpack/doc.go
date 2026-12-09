@@ -3,6 +3,10 @@
 // https://github.com/msgpack/msgpack/blob/master/spec.md (all formats,
 // extension types and the timestamp extension).
 //
+// EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
+// functions are unimplemented: they panic or return an "unimplemented"
+// error (see Status below). Do not use it yet.
+//
 // MessagePack holds the same kinds of data as JSON (nil, booleans,
 // numbers, strings, arrays, maps) plus raw byte strings ("bin"),
 // timestamps and application-defined extension types, in fewer bytes and
@@ -175,7 +179,7 @@
 // # Status
 //
 // Experimental: API sketch only. Apart from AppendNil and AppendBool,
-// every function returns an "unimplemented" error or a zero value; nothing has been checked against
-// msgpack-test-suite or msgpack-python yet (see DESIGN.md for the
-// conformance plan).
+// every function returns an "unimplemented" error or a zero value;
+// nothing has been checked against msgpack-test-suite or msgpack-python
+// yet (see DESIGN.md for the conformance plan).
 package msgpack

@@ -6,6 +6,10 @@
 // simplification, polygon boolean operations, offsetting and
 // triangulation).
 //
+// EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
+// functions are unimplemented: they panic or return an "unimplemented"
+// error (see Status below). Do not use it yet.
+//
 // # When to use it
 //
 // Use geom when you need answers about shapes: does this point lie inside

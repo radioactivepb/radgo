@@ -2,6 +2,10 @@
 // Versioning 2.0.0 version numbers (https://semver.org/spec/v2.0.0.html)
 // and matches them against npm-style version ranges such as "^1.2.3".
 //
+// EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
+// functions are unimplemented: they panic or return an "unimplemented"
+// error (see Status below). Do not use it yet.
+//
 // # When to use it
 //
 // Use it when the version strings you handle are, or are meant to be,

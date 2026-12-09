@@ -4,6 +4,10 @@
 // way the patch tool does, even when the text has changed a little since
 // the patch was made.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
+// functions are unimplemented: they panic or return an "unimplemented"
+// error (see Status below). Do not use it yet.
+//
 // # When to use it
 //
 // Use it to show what changed between two versions (a review view, test

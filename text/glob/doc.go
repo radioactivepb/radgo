@@ -3,6 +3,10 @@
 // that match one, and decides which paths of a tree are ignored by
 // .gitignore files, the way git decides.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
+// functions are unimplemented: they panic or return an "unimplemented"
+// error (see Status below). Do not use it yet.
+//
 // # When to use it
 //
 // Use it for include and exclude filters on file paths: build and

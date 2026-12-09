@@ -4,6 +4,10 @@
 // "src/foo_bar.go", the best matches come first, and the matched
 // characters can be highlighted.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
+// functions are unimplemented: they panic or return an "unimplemented"
+// error (see Status below). Do not use it yet.
+//
 // A candidate matches when the pattern's characters appear in it in
 // order, not necessarily next to each other (the pattern is a
 // subsequence of the candidate). Each match gets a score: characters

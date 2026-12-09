@@ -1,5 +1,9 @@
 // Package lru provides generic, bounded, in-memory caches.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
+// functions are unimplemented: they panic or return an "unimplemented"
+// error (see Status below). Do not use it yet.
+//
 // A cache maps keys of any comparable type to values of any type and holds
 // at most a fixed number of entries, optionally also at most a total cost
 // (such as bytes) given by a caller-supplied function. When it is full,

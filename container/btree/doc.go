@@ -3,6 +3,10 @@
 // Go iterators, nearest-key queries, positional (rank) access, and O(1)
 // copy-on-write clones for snapshots.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
+// functions are unimplemented: they panic or return an "unimplemented"
+// error (see Status below). Do not use it yet.
+//
 // # When to use it
 //
 // Use a [Map] or [Set] when keys must stay sorted while they change: you

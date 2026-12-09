@@ -2,6 +2,10 @@
 // (RFC 6901): strings such as "/users/0/name" that name one value inside
 // a JSON document.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
+// functions are unimplemented: they panic or return an "unimplemented"
+// error (see Status below). Do not use it yet.
+//
 // # When to use it
 //
 // Use it to address a value in a JSON document by path: to read one

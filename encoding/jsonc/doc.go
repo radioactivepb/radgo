@@ -2,6 +2,10 @@
 // dialect of VS Code settings, tsconfig.json, devcontainer.json and many
 // other configuration files that people edit by hand.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
+// functions are unimplemented: they panic or return an "unimplemented"
+// error (see Status below). Do not use it yet.
+//
 // # What JSONC is
 //
 // JSONC is ordinary JSON (RFC 8259) plus two extensions:

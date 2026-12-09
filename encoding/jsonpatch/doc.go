@@ -2,6 +2,10 @@
 // and JSON Merge Patch (RFC 7396), and creates such patches from two
 // versions of a document.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
+// functions are unimplemented: they panic or return an "unimplemented"
+// error (see Status below). Do not use it yet.
+//
 // # When to use it
 //
 // Use it to apply a patch someone sent you (an HTTP PATCH request with

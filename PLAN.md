@@ -1761,6 +1761,23 @@ Open items:
 - Not opened in AutoCAD; only ezdxf and the Go reader.
 - Behaviour an app may notice: invalid entities are now omitted rather than written; `UnionRings` returns ok false for eps <= 0; names are rewritten; ARC 360 becomes CIRCLE.
 
+## Reviewer notes: sys/win32 Proc.Call pointer escape (2026-12-08, 9:30 PM CST, branch fix/win32-call-escape)
+
+Follow-up to the au/sys-ffi-objc audit, which marked ffi.Call //go:uintptrescapes. The same bug was in sys/win32 and sys/serial. Windows-only code: checked here by cross-compiled vet (windows amd64, 386, arm64), `go test -c` and `-gcflags=-m`; the new tests need a Windows run.
+
+Findings and fixes:
+- High: `win32.Proc.Call` (dll_windows.go:125) and `hresultCall` (imm_dwm_windows.go:100) were not marked //go:uintptrescapes, so `uintptr(unsafe.Pointer(&x))` in a call left x on the goroutine stack across Find and the variadic call; a stack growth there leaves Windows writing to the old stack. Sixteen locals were affected: GetClientRect, GetWindowRect, GetCursorPos, TrackMouseEventFor, ScreenToClient, ClientToScreen, GetMonitorInfo, GetWindowPlacement (user32), BrowseForFolder, CreateDIBSection, DwmSetWindowAttribute, DwmGetColorizationColor, RegDWORD, RegString. The compiler honours the directive on this method (as on syscall.LazyProc.Call): `-m` now shows all of them moved to the heap. MsgWaitForMultipleObjectsEx converted its handle pointer before the call; it now converts in the argument list. Test: TestCallPointerSurvivesStackGrowth (dll_windows_test.go).
+- High: the sys/serial `call` helper (serial_windows.go:117) wraps LazyProc.Call without the mark, so the DCB (configure), COMMTIMEOUTS (setTimeout) and modem status word (status) stayed on the stack. Marked; `-m` shows them moved. Test: sys/serial TestCallPointerSurvivesStackGrowth (call_windows_test.go).
+- Checked, fine: OVERLAPPED structures are fields of sysPort, inside the heap-allocated *Port, and Close waits for in-flight operations before closing handles. ports_windows.go calls LazyProc.Call directly (marked by the stdlib). sys/assoc uses only ShellExecute. au/sys-ffi-objc's sys/dirs calls syscall.SyscallN directly, which is safe.
+
+Both fixes use exactly the text of f5aa6ae and the call() hunk of 21b911f on rv/mentorsoft-sys, so `git merge-tree` against that branch is clean and the merged tree vets and tests.
+
+Open items:
+- Still open on main, fixed only on rv/mentorsoft-sys (21b911f, 056ca21): the Read and Write buffers given to overlapped ReadFile/WriteFile do not escape, so a caller's stack buffer can move while the driver uses it. Left out here because the fix touches the lines that branch reworks.
+- radui-go's Windows backend calls win32.Proc.Call; it gets the fix with a radlib release that has it.
+- Windows run: `go test -count=1 -run TestCallPointerSurvivesStackGrowth ./sys/win32 ./sys/serial` (amd64 and `GOARCH=386`).
+- No behaviour change an app would notice, apart from a few more small heap allocations per call.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

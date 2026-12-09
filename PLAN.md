@@ -864,6 +864,7 @@ dbus.Dial/DialSystem/DialAddr, which connect to local sockets.
 Code goes branch, independent review, merge; only PLAN.md goes straight to main (`git pull --rebase` first).
 
 - **cgo and -race (Josh, 2026-12-09):** "when I say no Cgo, I don't mean that you can't use cgo for testing race conditions. Just that you can't require or rely on cgo to build". No package may need cgo to build; builds and releases are `CGO_ENABLED=0`. cgo in tests is fine.
+- **Never print remote URLs or the token** (`git remote -v`, `git remote get-url`, `git config remote.*`); use `git ls-remote origin` for refs. Added 2026-12-09 after a worker thread printed one.
 - **-race is a merge gate (Josh, 2026-12-09):** every branch passes `go test -race` on linux/amd64 (darwin too where a session can run it) before merge, and a tag needs a clean `go test -race ./...` on main. Packages with goroutines, locks, channels or callbacks must have tests that exercise concurrent use. The Audits worker runs a -race sweep of both repos (used packages first); apps run -race in their own suites.
 
 ## Reviewer notes: fonts (2026-12-08 5:35 PM CST, branch rv/fonts)
@@ -2899,7 +2900,9 @@ Estimates from memory, unverified:
 - **Keep the shim** under the PM's six conditions until the removal criteria are met.
 - **Run C in parallel.** Give darwin an explicit exception.
 
-**Decisions for Josh:**
+**Decided by Josh, 2026-12-09 ~5:42 AM CST ("Yes to all", via the lead PM):** (1) a guest system ld.so/glibc fits the philosophy; (2) batching accepted; (3) an official Go "cgo without a C toolchain" counts as no cgo; (4) macOS: explicit exception for Apple system frameworks; (5) dma-buf presentation with a CPU fallback, no Vulkan WSI; (6) end state out-of-process D3, in-process E for tests and CI only. No GPU work until the pause lifts.
+
+**Decisions for Josh (as asked):**
 1. Is running the system ld.so and glibc as a guest on our own threads within the philosophy?
 2. Batching: refusing it rules out both E and D3, leaving the shim or cgo for good, or B.
 3. Does a future official "cgo without a C toolchain" count as "no cgo"?

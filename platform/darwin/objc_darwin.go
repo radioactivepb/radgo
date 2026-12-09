@@ -288,9 +288,13 @@ func PoolPush() uintptr { return ffi.Call(must().poolPush) }
 // PoolPop drains the pool started by PoolPush.
 func PoolPop(p uintptr) { ffi.Call(must().poolPop, p) }
 
-// String returns an autoreleased NSString with the text of s.
+// String returns an autoreleased NSString with the text of s. Bytes of s
+// that are not valid UTF-8 become U+FFFD: NSString would otherwise refuse
+// the whole string and return nil, which many AppKit methods (setTitle:,
+// setStringValue:, pasteboard writes) reject with an exception that ends
+// the process.
 func String(s string) ID {
-	b := []byte(s)
+	b := utf8Bytes(s)
 	if len(b) == 0 {
 		return Class("NSString").Send("string")
 	}

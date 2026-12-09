@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -47,17 +48,20 @@ func TestAsmKeepsCalleeSaved(t *testing.T) {
 		// saves lists, for each register the function may use, the
 		// source lines that save and restore it.
 		saves map[string][2]string
+		// got is the register the assembler loads GOT entries into with
+		// -dynlink, if the function takes any symbol address.
+		got string
 	}{
 		{"stub_darwin_arm64.s", "arm64", arm64Saved, map[string][2]string{
 			"R19": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
 			"R20": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
 			"R21": {"MOVD\tR21, 160(RSP)", "MOVD\t160(RSP), R21"},
 			"R27": {"MOVD\tR27, 168(RSP)", "MOVD\t168(RSP), R27"},
-		}},
+		}, "R27"},
 		{"trampoline_darwin_arm64.s", "arm64", arm64Saved, map[string][2]string{
 			"R19": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
 			"R20": {"STP\t(R19, R20), 16(RSP)", "LDP\t16(RSP), (R19, R20)"},
-		}},
+		}, ""},
 		{"stub_darwin_amd64.s", "amd64", amd64Saved, map[string][2]string{
 			"BP":  {"PUSHQ\tBP", "POPQ\tBP"},
 			"BX":  {"MOVQ\tBX, 112(SP)", "MOVQ\t112(SP), BX"},
@@ -65,12 +69,12 @@ func TestAsmKeepsCalleeSaved(t *testing.T) {
 			"R13": {"MOVQ\tR13, 128(SP)", "MOVQ\t128(SP), R13"},
 			"R14": {"MOVQ\tR14, 136(SP)", "MOVQ\t136(SP), R14"},
 			"R15": {"MOVQ\tR15, 144(SP)", "MOVQ\t144(SP), R15"},
-		}},
+		}, "R15"},
 		{"trampoline_darwin_amd64.s", "amd64", amd64Saved, map[string][2]string{
 			"BP":  {"PUSHQ\tBP", "POPQ\tBP"},
 			"BX":  {"PUSHQ\tBX", "POPQ\tBX"},
 			"R12": {"PUSHQ\tR12", "POPQ\tR12"},
-		}},
+		}, ""},
 	} {
 		text, err := os.ReadFile(c.src)
 		if err != nil {
@@ -82,6 +86,25 @@ func TestAsmKeepsCalleeSaved(t *testing.T) {
 					t.Errorf("%s: %s is listed as saved, but %q is missing", c.src, reg, l)
 				}
 			}
+		}
+		// The source line numbers of each save and restore, so that the
+		// assembled instructions can be checked against them in order.
+		srcLines := strings.Split(string(text), "\n")
+		lineOf := func(l string) int {
+			n := 0
+			for i, sl := range srcLines {
+				if strings.TrimSpace(sl) == l {
+					if n != 0 {
+						t.Errorf("%s: %q appears more than once", c.src, l)
+					}
+					n = i + 1
+				}
+			}
+			return n
+		}
+		saveAt := map[string][2]int{}
+		for reg, lines := range c.saves {
+			saveAt[reg] = [2]int{lineOf(lines[0]), lineOf(lines[1])}
 		}
 		regRE := regexp.MustCompile(`\b(` + strings.Join(c.callee, "|") + `)\b`)
 		for _, mode := range []string{"", "-dynlink"} {
@@ -99,6 +122,7 @@ func TestAsmKeepsCalleeSaved(t *testing.T) {
 			if err != nil {
 				t.Fatalf("objdump %s: %v\n%s", c.src, err, out)
 			}
+			var insns []asmInsn // in order, with their source lines
 			for _, line := range strings.Split(string(out), "\n") {
 				// file:line, address, encoding, instruction, relocation
 				var fields []string
@@ -115,7 +139,88 @@ func TestAsmKeepsCalleeSaved(t *testing.T) {
 						t.Errorf("%s %s uses callee-saved %s without saving it: %s", c.src, mode, reg, fields[3])
 					}
 				}
+				in := asmInsn{text: fields[3]}
+				if i := strings.LastIndex(fields[0], ":"); i >= 0 {
+					in.line, _ = strconv.Atoi(fields[0][i+1:])
+				}
+				if len(fields) > 4 {
+					in.rel = fields[4]
+				}
+				insns = append(insns, in)
 			}
+			checkSaveOrder(t, c.src+" "+mode, insns, saveAt, regRE, c.got, mode == "-dynlink")
 		}
 	}
+}
+
+// asmInsn is one instruction from go tool objdump.
+type asmInsn struct {
+	line      int    // source line
+	text, rel string // instruction, relocation
+}
+
+// checkSaveOrder checks, for each register saveAt lists with the source
+// lines of its save and restore, that the save comes before every other
+// use of the register, that the restore comes after every other use, and
+// that the restore comes before the first RET. With dynlink it also checks
+// that the function loads at least one GOT entry into got, so that the
+// order check covers the assembler's own use of that register.
+func checkSaveOrder(t *testing.T, name string, insns []asmInsn, saveAt map[string][2]int, regRE *regexp.Regexp, got string, dynlink bool) {
+	t.Helper()
+	ret := -1
+	for i, in := range insns {
+		if in.text == "RET" {
+			ret = i
+			break
+		}
+	}
+	if ret < 0 {
+		t.Errorf("%s: no RET", name)
+		return
+	}
+	for reg, at := range saveAt {
+		save, restore := -1, -1
+		for i, in := range insns {
+			if in.line == at[0] && save < 0 {
+				save = i
+			}
+			if in.line == at[1] {
+				restore = i
+			}
+		}
+		if save < 0 || restore < 0 {
+			t.Errorf("%s: no instruction for the save or restore of %s (lines %d, %d)", name, reg, at[0], at[1])
+			continue
+		}
+		if restore > ret {
+			t.Errorf("%s: %s is restored after RET: %s", name, reg, insns[restore].text)
+		}
+		gotLoads := 0
+		for i, in := range insns {
+			if i == save || i == restore || !usesReg(regRE, in.text, reg) {
+				continue
+			}
+			if reg == got && strings.Contains(in.rel, "GOT") {
+				gotLoads++
+			}
+			switch {
+			case i < save:
+				t.Errorf("%s: %s is used before it is saved: %s (line %d, save on line %d)", name, reg, in.text, in.line, at[0])
+			case i > restore:
+				t.Errorf("%s: %s is used after it is restored: %s (line %d, restore on line %d)", name, reg, in.text, in.line, at[1])
+			}
+		}
+		if dynlink && reg == got && gotLoads == 0 {
+			t.Errorf("%s: no GOT load into %s: the order check covers nothing", name, reg)
+		}
+	}
+}
+
+func usesReg(regRE *regexp.Regexp, text, reg string) bool {
+	for _, r := range regRE.FindAllString(text, -1) {
+		if r == reg {
+			return true
+		}
+	}
+	return false
 }

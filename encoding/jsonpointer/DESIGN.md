@@ -188,3 +188,7 @@ while nobody writes it.
 3. Add `Has(doc any) bool`? Proposed: not now; `errors.Is` is enough.
 4. Should `Fragment` leave non-ASCII as-is for IRIs? Proposed: no; always
    percent-encode, as RFC 6901 §6 shows.
+
+## Pick-up notes (paused 2026-12-09 5:30 AM CST)
+
+See encoding/jsonpatch/DESIGN.md "Pick-up notes": this package is on the same branch and its revision (pointer.go partly rewritten) is in progress.

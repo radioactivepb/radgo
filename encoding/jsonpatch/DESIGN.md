@@ -305,3 +305,17 @@ Options are read once per call.
    Proposed: internal.
 7. Should `ErrDuplicateKey` also be detected in `Apply` trees decoded by
    callers? Impossible after the fact; proposed: document only (done).
+
+## Pick-up notes (paused 2026-12-09 5:30 AM CST)
+
+Josh paused large feature work, sketch/* toolkit packages included (Library Manager, 2026-12-09). Stage: API sketch only; nothing implemented. Not yet sent to the Library Manager for approval.
+
+**Done.** First sketch (c422be9). Review verdict: revise and re-review. The builder had started the revision (jsonpointer/pointer.go partly rewritten, uncommitted); that work in progress is committed as is. It builds and vets; jsonpatch files and DESIGN.md are not yet revised.
+
+**Next (review findings still to apply or finish).**
+- Shared JSON convention with encoding/jsonc: `opt *Options` nil/zero/negative = default; `MaxSize int64` (default 8 MiB here, to fit DefaultMaxNodes); `DefaultMaxDepth = 1000`; `ErrTooLarge` + `*LimitError{Limit, Max}`; `*SyntaxError{Offset int64, Line, Column, Msg, Err}`; scanner in encoding/internal/jsonscan (owned by sketch/jsonc).
+- [must] CreateMergePatch must return ErrNotRepresentable for null members it cannot express; MergePatch godoc quotes RFC 7396 §2; move = remove then add; DecodePatch runs Validate; type checks only for members an op defines (§4); mixed float64/json.Number compared after rounding to float64; index too large for int is ErrNotFound everywhere.
+- [should] compare names after unescaping; deep-copy once then mutate, running node count; no encoding/json conversion of Go values (numeric kinds only); vendoring: full Apache-2.0 text plus bruth/jsonpatch-js BSD notice.
+- Documentation gate: when not to use (Patch vs Merge Patch, jsonc for format-preserving edits), missing godoc items, Example outputs, README Testing row text.
+
+**Open questions (decided).** ShareUnchanged later; remove "" is an error; ship linear Diff; ordered tree internal.

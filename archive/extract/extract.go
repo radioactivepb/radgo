@@ -58,8 +58,8 @@ type Options struct {
 	// many. Archive entries count, including directories, links and
 	// entries OnEntry skips; 7z anti-items, a single compressed file and
 	// directories created implicitly for an entry's deep path do not
-	// (one entry can create many). Zero
-	// means DefaultMaxFiles; a negative value means no limit.
+	// (one entry can create many). Zero means DefaultMaxFiles; a
+	// negative value means no limit.
 	MaxFiles  int
 	Overwrite bool // replace existing files instead of failing
 	Symlinks  bool // create symlinks that stay inside the destination

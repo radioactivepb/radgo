@@ -116,9 +116,10 @@ type Options struct {
 	// NoHoleMatch tries templates whatever their number of counters
 	// (holes); by default a template, or a touching pair, is tried only
 	// on a cluster with as many holes as it has. Counters are found
-	// both as rings of their own and on a raster of the shape, so
-	// bridged outlines and glyphs split into touching pieces need not
-	// set it.
+	// both as rings of their own and, for outlines joined to their
+	// counters by a zero-width bridge or glyphs split into pieces that
+	// share an edge, once the edges such input has twice, in opposite
+	// directions, cancel; such input need not set it.
 	NoHoleMatch bool
 	// Debug, if not nil, receives a line per character cluster tried.
 	Debug io.Writer

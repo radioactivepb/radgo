@@ -108,6 +108,14 @@ const minSeamHole = 0.008
 // count from the rings alone.
 var seamCount = true
 
+// maxSeamEdges is the most edges a cluster may have for seamHoles, about
+// eight times a pair of the largest glyphs (461 points). Larger clusters,
+// and clusters that retrace into more than maxShapeRings loops, keep the
+// count from their rings: the inside test compares every loop with every
+// other, and a ring that touches itself many times retraces into a loop
+// per touch.
+const maxSeamEdges = 8192
+
 // seam is a directed edge between two vertices.
 type seam struct{ a, b drawing.Point }
 
@@ -119,6 +127,9 @@ func seamHoles(rings [][]drawing.Point) (int, bool) {
 	n := 0
 	for _, r := range rings {
 		n += len(r)
+	}
+	if n > maxSeamEdges {
+		return 0, false
 	}
 	count := make(map[seam]int, n)
 	for _, r := range rings {
@@ -181,6 +192,9 @@ func seamHoles(rings [][]drawing.Point) (int, bool) {
 			e = next
 		}
 		loops = append(loops, loop)
+		if len(loops) > maxShapeRings {
+			return 0, false
+		}
 	}
 	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 	for _, r := range rings {
@@ -227,9 +241,9 @@ func seamHoles(rings [][]drawing.Point) (int, bool) {
 
 // loopInside reports whether loop l lies inside loop q, tested at the
 // midpoint of the first edge of l that does not touch q's boundary; a
-// loop all of whose edges touch q is not inside it.
+// loop whose first 16 edges all touch q is taken as not inside it.
 func loopInside(l, q []drawing.Point) bool {
-	for i := range l {
+	for i := range l[:min(len(l), 16)] {
 		a, b := l[i], l[(i+1)%len(l)]
 		m := drawing.Point{X: (a.X + b.X) / 2, Y: (a.Y + b.Y) / 2}
 		if !onRing(m, q) {

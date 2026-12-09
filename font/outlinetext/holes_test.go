@@ -1,11 +1,13 @@
 package outlinetext
 
 import (
+	"context"
 	"math"
 	"math/rand"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
 )
@@ -401,5 +403,60 @@ func TestLabelsVsRingCount(t *testing.T) {
 	}
 	for k, v := range totals {
 		t.Logf("%s: ring count %d exact, seam count %d exact, %d lost", k, v[0], v[1], v[2])
+	}
+}
+
+// diamondChain is k diamonds touching at their tips, traced as one ring
+// (along the tops left to right, back along the bottoms), plus a small
+// ring with an edge opposite one of the chain's, so that edges cancel.
+func diamondChain(k int, s float64) [][]drawing.Point {
+	var top, bot []drawing.Point
+	for i := 0; i < k; i++ {
+		x := float64(2*i) * s
+		top = append(top, drawing.Point{X: x, Y: 0}, drawing.Point{X: x + s, Y: s})
+		bot = append(bot, drawing.Point{X: x, Y: 0}, drawing.Point{X: x + s, Y: -s})
+	}
+	end := drawing.Point{X: float64(2*k) * s, Y: 0}
+	ring := append(top, end)
+	for i := len(bot) - 1; i > 0; i-- {
+		ring = append(ring, bot[i])
+	}
+	a, b := ring[0], ring[1]
+	small := []drawing.Point{b, a, {X: a.X - s, Y: a.Y + s}}
+	return [][]drawing.Point{ring, small}
+}
+
+// seamHoles is bounded: a ring that touches itself thousands of times
+// would retrace into a loop per touch and the inside test is quadratic
+// in loops (review of #9: 9 s for 16,000 diamonds, and RecognizeContext
+// returned 9.8 s after a 200 ms deadline). It gives up past
+// maxSeamEdges edges or maxShapeRings loops and the ring count stands.
+func TestSeamHolesBounded(t *testing.T) {
+	for _, k := range []int{40, 1000, 4000, 16000} {
+		rings := diamondChain(k, 1)
+		start := time.Now()
+		_, cut := seamHoles(rings)
+		if d := time.Since(start); d > 50*time.Millisecond {
+			t.Errorf("%d diamonds: seamHoles took %v", k, d)
+		}
+		if k >= 1000 && cut {
+			t.Errorf("%d diamonds: seam count not skipped", k)
+		}
+	}
+	// a few diamonds still get the seam count
+	if _, cut := seamHoles(diamondChain(8, 1)); !cut {
+		t.Error("8 diamonds: no edges cancelled")
+	}
+	rz, err := New(&junkOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rings := diamondChain(16000, 5.0/32000)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	rz.RecognizeContext(ctx, []Poly{{Rings: rings, Key: "k"}})
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("RecognizeContext with a 200 ms deadline took %v", d)
 	}
 }

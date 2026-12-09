@@ -5,6 +5,35 @@
 // unsafe methods, and supports the Fetch Standard's cache modes per
 // request.
 //
+// # When to use it
+//
+// Use it to give an http.Client the cache a single user agent keeps: a
+// browser, a crawler, or a command-line tool that fetches the same URLs
+// again. It is a private cache: it stores responses marked private and
+// responses to requests with credentials, so do not put one Transport in
+// front of several users, as a shared proxy or CDN cache would need
+// (RFC 9111 "shared cache" rules are not applied). It caches only GET (HEAD
+// is answered from GET entries); other methods pass through and invalidate.
+// It does not decode bodies: what is stored and returned is the body as
+// the Base transport returned it.
+//
+// # Quick start
+//
+// Wrap a transport and use the client as usual:
+//
+//	client := &http.Client{Transport: &httpcache.Transport{}}
+//	resp, err := client.Get("https://example.com/")
+//
+// The zero Transport sends requests with http.DefaultTransport and keeps
+// up to 64 MiB in memory (MemoryStore); set Store to a DiskStore to keep
+// entries across runs. Set the Transport's fields before its first use and
+// do not change them afterwards; RoundTrip may then be called from many
+// goroutines at once. To choose a Fetch cache mode for one request, pass
+// its context through WithMode; to keep sites apart, through WithPartition.
+// Each response says how it was answered in its Cache-Status field: read
+// it with CacheStatusMember(resp.Header, CacheStatusName), which gives,
+// for example, "radlib; hit" or "radlib; fwd=miss; stored".
+//
 // # Cache-Status
 //
 // Every response the Transport returns carries a Cache-Status field
@@ -76,7 +105,11 @@ func modeOf(req *http.Request) Mode {
 	return ModeDefault
 }
 
-// CacheStatusName is the cache name used in Cache-Status fields.
+// CacheStatusName is the cache identifier, an sf-token, of the member a
+// Transport appends to the Cache-Status field of every response it returns
+// (see the package documentation). Pass it to CacheStatusMember or
+// CutCacheStatus to find that member. An origin server or another cache
+// may send a member with the same name; the Transport's own is the last.
 const CacheStatusName = "radlib"
 
 // Transport is a caching http.RoundTripper.

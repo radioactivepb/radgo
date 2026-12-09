@@ -126,8 +126,13 @@
 //
 // # Status
 //
-// Experimental: API sketch only; every function panics or returns an
-// error wrapping errUnimplemented. See DESIGN.md. Conformance is planned
+// Experimental: API sketch only. See DESIGN.md. No stub silently does
+// nothing: every function and method that does real work (DecodePatch,
+// ApplyJSON, Equal, Diff, DiffJSON, MergePatch, MergePatchJSON,
+// CreateMergePatch, CreateMergePatchJSON, and Patch.Apply,
+// Patch.ApplyJSON, Patch.Validate, Patch.MarshalJSON and
+// Patch.UnmarshalJSON) returns an error matching errors.ErrUnsupported;
+// none panics. Only the error types' methods are implemented. Conformance is planned
 // against json-patch/json-patch-tests (tests.json and spec_tests.json,
 // vendored in testdata), the RFC 6902 appendix A and RFC 7396 appendix A
 // examples. It will build on encoding/internal/jsonscan, shared with

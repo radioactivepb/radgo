@@ -3,13 +3,18 @@ package lru
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
 
+// unimplemented is the panic value of the stubs in this sketch that have
+// no error result.
 const unimplemented = "lru: unimplemented"
 
-var errUnimplemented = errors.New(unimplemented)
+// errUnimplemented is returned by the stubs that have an error result. It
+// wraps errors.ErrUnsupported.
+var errUnimplemented = fmt.Errorf("lru: not implemented: %w", errors.ErrUnsupported)
 
 // Cache is a bounded in-memory cache from K to V, safe for concurrent use.
 //

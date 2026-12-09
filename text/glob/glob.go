@@ -8,8 +8,12 @@ import (
 	"path/filepath"
 )
 
-// errUnimplemented is returned by the stubs of this sketch.
-var errUnimplemented = errors.New("glob: not implemented yet")
+// errUnimplemented is returned by the stubs of this sketch that have an
+// error result. It wraps errors.ErrUnsupported.
+var errUnimplemented = fmt.Errorf("glob: not implemented: %w", errors.ErrUnsupported)
+
+// unimplemented is the panic value of the stubs that have no error result.
+const unimplemented = "glob: unimplemented"
 
 // Default limits for patterns, which may come from untrusted input (a
 // configuration file, a request). Each can be changed with the Options
@@ -184,7 +188,7 @@ func MustCompile(pattern string, opt *Options) *Pattern {
 // documentation) and a name of n bytes, uses O(m) memory, and never
 // backtracks. It is safe for concurrent use.
 func (p *Pattern) Match(name string) bool {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // CouldMatchUnder reports whether some name below directory dir (dir,
@@ -195,7 +199,7 @@ func (p *Pattern) Match(name string) bool {
 // class could match and no such name exists). Dir "" or "." asks about
 // every name. Cost is that of Match(dir + "/").
 func (p *Pattern) CouldMatchUnder(dir string) bool {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // LiteralPrefix returns the literal text that every matching name
@@ -205,7 +209,7 @@ func (p *Pattern) CouldMatchUnder(dir string) bool {
 // first letter that has another case. The result is unescaped: for
 // "a\*b*" the prefix is "a*b".
 func (p *Pattern) LiteralPrefix() (prefix string, complete bool) {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // String returns the pattern exactly as given to Compile.
@@ -305,5 +309,5 @@ func Expand(pattern string, opt *Options) ([]string, error) {
 // literal file name. It is not suitable for gitignore lines; use
 // QuoteIgnore.
 func QuoteMeta(s string) string {
-	panic("unimplemented")
+	panic(unimplemented)
 }

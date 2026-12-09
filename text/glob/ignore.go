@@ -299,21 +299,21 @@ func (ig *Ignore) AddLines(dir string, lines ...string) error {
 // ignored directory is ignored. "." and paths that are not valid fs.FS
 // paths are never ignored. See Ignore for cost.
 func (ig *Ignore) Match(path string, isDir bool) bool {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // Check is Match with an explanation: which rule decided, and whether a
 // parent directory was the reason. Check(p, d).Ignored equals
 // Match(p, d).
 func (ig *Ignore) Check(path string, isDir bool) Result {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // Rules returns a new slice with all rules in precedence order, lowest
 // first (shallower directories first; within a directory, in the order
 // added). A nil or empty Ignore returns nil.
 func (ig *Ignore) Rules() []Rule {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // WalkDir walks the tree of fsys rooted at root as fs.WalkDir does
@@ -350,5 +350,5 @@ func (ig *Ignore) WalkDir(fsys fs.FS, root string, fn fs.WalkDirFunc) error {
 // needs no escape after the anchoring '/'. Note that a line matching a
 // directory ignores everything inside it too.
 func QuoteIgnore(p string, isDir bool) string {
-	panic("unimplemented")
+	panic(unimplemented)
 }

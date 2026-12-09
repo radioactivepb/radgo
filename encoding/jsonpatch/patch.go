@@ -2,13 +2,15 @@ package jsonpatch
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 
 	"git.radon.win/radon/radlib-go/encoding/jsonpointer"
 )
 
-// errUnimplemented is returned by the sketch's stubs.
-var errUnimplemented = errors.New("jsonpatch: unimplemented")
+// errUnimplemented is returned by the sketch's stubs. It wraps
+// errors.ErrUnsupported.
+var errUnimplemented = fmt.Errorf("jsonpatch: not implemented: %w", errors.ErrUnsupported)
 
 // Errors returned by the package, grouped as a set. Test with errors.Is,
 // not ==: they usually arrive wrapped in an *OperationError, a

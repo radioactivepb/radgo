@@ -41,7 +41,9 @@
 //
 //	ad, err := a11y.Open(a11y.Options{AppName: "Sketch", OnRequest: func(r a11y.Request) {
 //		app.Post(myRequest{r}) // handle it on the UI goroutine
-//	}})
+//	},
+//		Native: nativeOf, // macOS only: func(win uint32) uintptr giving the window's NSView
+//	})
 //	if err != nil {
 //		return // ErrUnsupported or no accessibility bus: carry on without
 //	}
@@ -279,8 +281,9 @@ type Request struct {
 
 // Options configures Open.
 //
-// The zero Options work, with an empty application name and requests
-// dropped.
+// On Linux the zero Options work, with an empty application name and
+// requests dropped. On macOS Open fails with an error wrapping
+// ErrUnsupported unless Native is set.
 type Options struct {
 	// AppName is the application's name for screen readers; Toolkit and
 	// Version describe the toolkit.

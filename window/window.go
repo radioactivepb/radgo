@@ -289,8 +289,8 @@ func (w *Window) Framebuffer() *gfx.Surface {
 // from Framebuffer is not valid after this call; ask for it again.
 //
 // It returns the backend's error if the frame could not be handed to the
-// desktop; the same error is then reported by App.Err and the app stops
-// running. On a closed window it does nothing and returns nil.
+// desktop; the same error is then reported by App.Err (which keeps the
+// first error) and the app stops running. On a closed window it does nothing and returns nil.
 func (w *Window) Present() error {
 	if w.closed {
 		return nil

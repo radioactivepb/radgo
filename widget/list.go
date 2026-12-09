@@ -26,7 +26,8 @@ type RowState struct {
 //
 // Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift
 // extends a multiple selection, Ctrl (Command) + Space toggles a row and
-// Ctrl (Command) + A selects every row; Enter activates.
+// Ctrl (Command) + A selects every row; Enter activates. Shift and Ctrl
+// selection need Multi.
 //
 // With Reorderable set, rows can be dragged to another place (all the
 // selected rows when a selected row is dragged), or moved with Alt+Up

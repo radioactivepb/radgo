@@ -580,7 +580,18 @@ func predict(data []byte, d Dict) ([]byte, error) {
 		return nil, fmt.Errorf("pdf: bad predictor BitsPerComponent %d", bpc)
 	}
 	bpp := max(1, colors*bpc/8)
-	rowLen := (colors*bpc*cols + 7) / 8
+	// The row length is computed in 64 bits (colors*bpc*cols reaches 2^33,
+	// which wraps on 32-bit targets) and cut to the data: a row longer
+	// than all the data it has to decode is never complete, and the
+	// buffers below must not be sized by a file's claim.
+	rowLen64 := (int64(colors)*int64(bpc)*int64(cols) + 7) / 8
+	if rowLen64 > int64(len(data)) {
+		if pred == 2 {
+			return data, nil
+		}
+		rowLen64 = int64(len(data))
+	}
+	rowLen := int(rowLen64)
 	if pred == 2 {
 		out := append([]byte(nil), data...)
 		for row := 0; row+rowLen <= len(out); row += rowLen {
@@ -590,6 +601,9 @@ func predict(data []byte, d Dict) ([]byte, error) {
 	}
 	if pred < 10 {
 		return data, nil
+	}
+	if rowLen == 0 {
+		return nil, nil
 	}
 	out := make([]byte, 0, len(data)/(rowLen+1)*rowLen)
 	prior := make([]byte, rowLen)

@@ -18,9 +18,27 @@ func (r *Reader) scanFile() (trailers []Dict) {
 		n, _ := r.r.ReadAt(buf, pos)
 		b := buf[:n]
 		limit := min(n, chunk) // matches starting in the overlap belong to the next chunk
+		// The next "obj" and "trailer" at or after i, as absolute offsets
+		// in b, searched again only once i has passed them: a keyword
+		// that never occurs must cost one pass over the chunk, not one
+		// per object.
+		nextObj, nextTrl := -2, -2
+		find := func(next *int, pat string, i int) int {
+			if *next == -2 || (*next >= 0 && *next < i) {
+				if x := bytes.Index(b[i:], []byte(pat)); x >= 0 {
+					*next = i + x
+				} else {
+					*next = -1
+				}
+			}
+			if *next < 0 {
+				return -1
+			}
+			return *next - i
+		}
 		for i := 0; i < limit; {
-			j := bytes.Index(b[i:], []byte("obj"))
-			k := bytes.Index(b[i:], []byte("trailer"))
+			j := find(&nextObj, "obj", i)
+			k := find(&nextTrl, "trailer", i)
 			if j < 0 && k < 0 {
 				break
 			}
@@ -109,7 +127,7 @@ func (r *Reader) repair() error {
 	trailers := r.scanFile()
 	r.xref = map[uint32]xrefEntry{}
 	clear(r.cache)
-	clear(r.objstms)
+	r.dropObjStreams()
 	for num, off := range r.scanned {
 		r.xref[num] = xrefEntry{kind: 1, off: off}
 	}
@@ -175,8 +193,8 @@ func (r *Reader) repair() error {
 // indexObjStream adds the objects of an object stream found by a scan to
 // the table, unless a direct object with the same number exists.
 func (r *Reader) indexObjStream(num uint32) {
-	os := r.loadObjStream(num)
-	r.objstms[num] = os
+	os := r.loadObjStream(num, nil)
+	r.keepObjStream(num, os)
 	for i, n := range os.nums {
 		if _, ok := r.xref[n]; !ok {
 			r.xref[n] = xrefEntry{kind: 2, off: int64(num), idx: uint32(i)}
@@ -188,7 +206,7 @@ func (r *Reader) indexObjStream(num uint32) {
 // encrypted file once the key is known.
 func (r *Reader) reindexAfterDecrypt() {
 	clear(r.cache)
-	clear(r.objstms)
+	r.dropObjStreams()
 	for num := range r.scanned {
 		if s, ok := r.object(Ref{Num: num}).(*Stream); ok && s.Dict.Type() == "ObjStm" {
 			r.indexObjStream(num)

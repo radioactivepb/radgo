@@ -32,7 +32,9 @@ type Options struct {
 	// only what it decodes beyond its earlier reads, so a viewer that
 	// rereads pages, or calls Reader.Text twice, does not use the
 	// budget up. Streams without an object number (inline images from
-	// ParseContent) are charged on every ReadStream. Once it is spent, further decoding fails with
+	// ParseContent) are charged on every ReadStream, and an object
+	// stream decoded again after its data was dropped from memory is
+	// charged again. Once it is spent, further decoding fails with
 	// ErrDecodeBudget. Zero means 16 GB; a negative value means no limit.
 	MaxDecodeTotal int64
 }
@@ -49,9 +51,14 @@ type xrefEntry struct {
 }
 
 type objStream struct {
-	objs []Object
-	nums []uint32
-	err  error
+	data   []byte // nil once evicted; decoded again for a member not yet parsed
+	size   int64  // len(data) when decoded
+	nums   []uint32
+	offs   []int64 // of each object in data
+	parsed map[int64]Object
+	index  map[uint32]int
+	spare  int64 // bytes parsed after MaxDecodeTotal was spent
+	err    error
 }
 
 // Reader reads a PDF file. Its methods are safe for concurrent use.
@@ -63,14 +70,19 @@ type Reader struct {
 	hdrOff  int64
 	version string
 
-	mu        sync.Mutex
-	xref      map[uint32]xrefEntry
-	trailer   Dict
-	cache     map[uint32]Object
-	objstms   map[uint32]*objStream
-	resolving map[uint32]bool
-	scanned   map[uint32]int64 // offsets found by scanning the file
-	didScan   bool
+	mu          sync.Mutex
+	xref        map[uint32]xrefEntry
+	trailer     Dict
+	cache       map[uint32]Object
+	objstms     map[uint32]*objStream
+	resolving   map[uint32]bool
+	scanned     map[uint32]int64 // offsets found by scanning the file
+	didScan     bool
+	objstmBytes int64           // decoded bytes held by objstms
+	objstmHeld  []uint32        // streams holding data, oldest first
+	objstmKeep  int64           // bound on objstmBytes; zero means maxObjStreamKeep
+	endMarks    map[int64]int64 // block of the file: first end marker at or after its start
+
 	repaired  bool
 	crypt     *security
 	encRef    Ref
@@ -524,34 +536,89 @@ func (r *Reader) endstreamAt(off int64) bool {
 }
 
 // findEndstream searches for "endstream" from start and returns the data
-// length, without the EOL before the keyword.
+// length, without the EOL before the keyword. The caller holds r.mu, or
+// is Open.
 func (r *Reader) findEndstream(start int64) int64 {
-	const chunk = 64 << 10
-	buf := make([]byte, chunk+16)
-	for pos := start; pos < r.size; pos += chunk {
-		n, _ := r.r.ReadAt(buf, pos)
-		b := buf[:n]
-		i := bytes.Index(b, []byte("endstream"))
-		if j := bytes.Index(b, []byte("endobj")); j >= 0 && (i < 0 || j < i) {
-			i = j
+	at := r.endMarker(start)
+	if at >= r.size {
+		return r.size - start
+	}
+	end := at
+	for end > start {
+		var c [1]byte
+		r.r.ReadAt(c[:], end-1)
+		if c[0] != '\n' && c[0] != '\r' {
+			break
 		}
-		if i >= 0 {
-			end := pos + int64(i)
-			for end > start {
-				var c [1]byte
-				r.r.ReadAt(c[:], end-1)
-				if c[0] != '\n' && c[0] != '\r' {
-					break
-				}
-				end--
-			}
-			return end - start
+		end--
+	}
+	return end - start
+}
+
+// endBlock is the unit endMarker remembers its findings in.
+const endBlock = 4096
+
+// endMarker returns the offset of the first "endstream" or "endobj" at or
+// after start, or the file size when there is none.
+//
+// For each block of the file it has read, it remembers the first marker
+// at or after the block's start, so a search reads the rest of its own
+// block and then only blocks no earlier search read. A file of many
+// streams with wrong /Length values and few or no markers costs one pass
+// over the file in whatever order its streams are resolved: remembering
+// only the last search's range let reverse order read the file once per
+// stream.
+func (r *Reader) endMarker(start int64) int64 {
+	if start >= r.size {
+		return r.size
+	}
+	start = max(start, 0)
+	if r.endMarks == nil {
+		r.endMarks = map[int64]int64{}
+	}
+	buf := make([]byte, endBlock+16)
+	b := start / endBlock
+	if at := r.markIn(buf, start, (b+1)*endBlock); at >= 0 {
+		return at
+	}
+	// The first marker at or after block b+1: the first block on that
+	// is remembered or holds one gives it, and every block before that
+	// one has the same answer.
+	at, k := r.size, b+1
+	for ; k*endBlock < r.size; k++ {
+		if v, ok := r.endMarks[k]; ok {
+			at = v
+			break
 		}
-		if n < chunk {
+		if m := r.markIn(buf, k*endBlock, (k+1)*endBlock); m >= 0 {
+			at = m
+			r.endMarks[k] = m
 			break
 		}
 	}
-	return r.size - start
+	for j := b + 1; j < k; j++ {
+		r.endMarks[j] = at
+	}
+	return at
+}
+
+// markIn returns the offset of the first marker starting in [from, to),
+// or -1, reading into buf, which holds a block and a marker.
+func (r *Reader) markIn(buf []byte, from, to int64) int64 {
+	to = min(to, r.size)
+	if from >= to {
+		return -1
+	}
+	n, _ := r.r.ReadAt(buf[:to-from+int64(len("endstream"))-1], from)
+	b := buf[:n]
+	i := bytes.Index(b, []byte("endstream"))
+	if j := bytes.Index(b, []byte("endobj")); j >= 0 && (i < 0 || j < i) {
+		i = j
+	}
+	if i < 0 || from+int64(i) >= to {
+		return -1
+	}
+	return from + int64(i)
 }
 
 // Resolve follows indirect references until it reaches a direct object.
@@ -593,6 +660,9 @@ func (r *Reader) object(ref Ref) Object {
 	r.resolving[ref.Num] = true
 	defer delete(r.resolving, ref.Num)
 	o, err := r.load(ref.Num)
+	if errors.Is(err, ErrDecodeBudget) {
+		return nil // not cached: a refusal is not what the file holds
+	}
 	if err != nil {
 		o = nil
 	}
@@ -635,29 +705,164 @@ func (r *Reader) load(num uint32) (Object, error) {
 func (r *Reader) fromObjStream(snum, num, idx uint32) (Object, error) {
 	os, ok := r.objstms[snum]
 	if !ok {
-		os = r.loadObjStream(snum)
-		r.objstms[snum] = os
+		os = r.loadObjStream(snum, nil)
+		r.keepObjStream(snum, os)
 	}
 	if os.err != nil {
 		return nil, os.err
 	}
 	if int(idx) < len(os.nums) && os.nums[idx] == num {
-		return os.objs[idx], nil
+		return r.objStreamObject(snum, os, int(idx))
 	}
-	for i, n := range os.nums {
-		if n == num {
-			return os.objs[i], nil
+	if os.index == nil {
+		// Built once: a scan per lookup would cost N lookups of N.
+		os.index = make(map[uint32]int, len(os.nums))
+		for i := len(os.nums) - 1; i >= 0; i-- {
+			os.index[os.nums[i]] = i
 		}
+	}
+	if i, ok := os.index[num]; ok {
+		return r.objStreamObject(snum, os, i)
 	}
 	return nil, fmt.Errorf("%w: object %d not in object stream %d", ErrMalformed, num, snum)
 }
 
-func (r *Reader) loadObjStream(snum uint32) *objStream {
+// maxObjStreamKeep bounds the decoded object-stream data a Reader holds
+// for parsing members on demand. Past it the oldest held stream drops its
+// data, keeping its header, index and parsed members; it is decoded
+// again, and charged to MaxDecodeTotal again, only when a member not yet
+// parsed is asked for. Dropping every held stream at once, and charging a
+// second decode nothing, let two large streams resolved alternately
+// decode without bound.
+const maxObjStreamKeep = 256 << 20
+
+// keepObjStream adds a newly loaded object stream to r.objstms. One
+// refused by MaxDecodeTotal is not kept: the refusal is not what the file
+// holds.
+func (r *Reader) keepObjStream(snum uint32, os *objStream) {
+	if errors.Is(os.err, ErrDecodeBudget) {
+		return
+	}
+	r.objstms[snum] = os
+	r.holdObjStream(snum, os)
+}
+
+// holdObjStream records that os holds its decoded data, dropping the data
+// of the oldest held streams until the total fits.
+func (r *Reader) holdObjStream(snum uint32, os *objStream) {
+	if len(os.data) == 0 {
+		return
+	}
+	keep := r.objstmKeep
+	if keep <= 0 {
+		keep = maxObjStreamKeep
+	}
+	for len(r.objstmHeld) > 0 && r.objstmBytes+int64(len(os.data)) > keep {
+		old := r.objstms[r.objstmHeld[0]]
+		r.objstmHeld = r.objstmHeld[1:]
+		if old != nil && old.data != nil {
+			r.objstmBytes -= int64(len(old.data))
+			old.data = nil
+		}
+	}
+	r.objstmBytes += int64(len(os.data))
+	r.objstmHeld = append(r.objstmHeld, snum)
+}
+
+// dropObjStreams forgets every object stream, after the cross-reference
+// data or the decryption key changed.
+func (r *Reader) dropObjStreams() {
+	clear(r.objstms)
+	r.objstmHeld = nil
+	r.objstmBytes = 0
+}
+
+// reloadObjStream decodes the data of an evicted object stream again.
+// The decode is charged in full on every reload.
+func (r *Reader) reloadObjStream(snum uint32, os *objStream) error {
+	again := r.loadObjStream(snum, &pass{every: true})
+	if again.err != nil {
+		return again.err
+	}
+	if int64(len(again.data)) != os.size {
+		return fmt.Errorf("%w: object stream %d changed", ErrMalformed, snum)
+	}
+	os.data = again.data
+	r.holdObjStream(snum, os)
+	return nil
+}
+
+// objStreamObject parses object i of an object stream the first time it
+// is asked for. Entries sharing an offset share the parsed object. Parsing
+// all of a stream up front let a few kilobytes of header, N entries naming
+// one large array, build N copies of it; the bytes parsed are also charged
+// to Options.MaxDecodeTotal, since entries at different offsets can still
+// each cover most of the stream.
+//
+// Once the total is spent, members of a stream whose data is held are
+// still parsed, up to the stream's size in bytes: the decode they come
+// from was paid for.
+func (r *Reader) objStreamObject(snum uint32, os *objStream, i int) (Object, error) {
+	off := os.offs[i]
+	if off > os.size {
+		return nil, nil
+	}
+	if o, ok := os.parsed[off]; ok {
+		return o, nil
+	}
+	spent := false
+	if r.opt.MaxDecodeTotal >= 0 {
+		r.budgetMu.Lock()
+		spent = r.decoded >= r.opt.MaxDecodeTotal
+		r.budgetMu.Unlock()
+	}
+	if os.data == nil && os.size > 0 {
+		if spent {
+			return nil, ErrDecodeBudget
+		}
+		if err := r.reloadObjStream(snum, os); err != nil {
+			return nil, err
+		}
+	}
+	if spent && os.spare >= os.size {
+		return nil, ErrDecodeBudget
+	}
+	l := newMemLexer(os.data)
+	l.seek(off)
+	o, err := l.object(0)
+	if err != nil {
+		o = nil
+	}
+	if _, ok := o.(keyword); ok {
+		o = nil
+	}
+	n := l.offset() - off
+	if spent {
+		os.spare += n
+	} else if r.opt.MaxDecodeTotal >= 0 {
+		r.budgetMu.Lock()
+		r.decoded += n
+		r.budgetMu.Unlock()
+	}
+	if os.parsed == nil {
+		os.parsed = map[int64]Object{}
+	}
+	os.parsed[off] = o
+	return o, nil
+}
+
+// loadObjStream decodes object stream snum, charging the decode to ps
+// (to the stream itself when nil), and reads its header.
+func (r *Reader) loadObjStream(snum uint32, ps *pass) *objStream {
 	s, ok := r.object(Ref{Num: snum}).(*Stream)
 	if !ok {
 		return &objStream{err: fmt.Errorf("%w: object stream %d missing", ErrMalformed, snum)}
 	}
-	data, err := r.decode(s, false)
+	p := r.plan(s)
+	data, last, err := r.runPlan(&p, false, r.passFor(s, ps))
+	if err == nil && last != nil {
+		err = ErrImageFilter
+	}
 	if err != nil {
 		return &objStream{err: err}
 	}
@@ -667,31 +872,14 @@ func (r *Reader) loadObjStream(snum uint32) *objStream {
 		return &objStream{err: fmt.Errorf("%w: object stream %d header", ErrMalformed, snum)}
 	}
 	l := newMemLexer(data[:first])
-	os := &objStream{}
-	offs := make([]int64, 0, n)
+	os := &objStream{data: data, size: int64(len(data))}
 	for i := int64(0); i < n; i++ {
 		a, b := l.token(), l.token()
 		if a.kind != tInt || b.kind != tInt || a.i < 0 || b.i < 0 {
 			break
 		}
 		os.nums = append(os.nums, uint32(a.i))
-		offs = append(offs, b.i)
-	}
-	body := newMemLexer(data)
-	for _, off := range offs {
-		if first+off > int64(len(data)) {
-			os.objs = append(os.objs, nil)
-			continue
-		}
-		body.seek(first + off)
-		o, err := body.object(0)
-		if err != nil {
-			o = nil
-		}
-		if _, ok := o.(keyword); ok {
-			o = nil
-		}
-		os.objs = append(os.objs, o)
+		os.offs = append(os.offs, first+b.i)
 	}
 	return os
 }

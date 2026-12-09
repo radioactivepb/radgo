@@ -180,6 +180,11 @@ func (r *Reader) initSecurity() error {
 	if s.keyLenByte < 5 || s.keyLenByte > 32 {
 		s.keyLenByte = 5
 	}
+	if s.rev < 5 && s.keyLenByte > 16 {
+		// The key is cut from an MD5 sum: at most 16 bytes, whatever
+		// /Length claims.
+		s.keyLenByte = 16
+	}
 	o := []byte(str(r.resolve(d["O"])))
 	u := []byte(str(r.resolve(d["U"])))
 	var id0 []byte
@@ -230,7 +235,7 @@ func (r *Reader) initSecurity() error {
 	s.key = key
 	r.crypt = s
 	clear(r.cache)
-	clear(r.objstms)
+	r.dropObjStreams()
 	if r.repaired {
 		r.reindexAfterDecrypt()
 	}

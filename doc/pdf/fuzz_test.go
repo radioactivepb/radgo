@@ -61,3 +61,47 @@ func FuzzCMap(f *testing.F) {
 		}
 	})
 }
+
+// FuzzFilter decodes arbitrary data with every filter and predictor
+// setting, with a small output cap.
+func FuzzFilter(f *testing.F) {
+	f.Add([]byte("\x78\x9c\x4b\x4c\x4a\x06\x00\x02\x4d\x01\x27"), byte(0), byte(15), byte(3), byte(8), byte(1))
+	f.Add([]byte("87cURD]i,\"Ebo80~>"), byte(1), byte(2), byte(3), byte(16), byte(32))
+	f.Add([]byte("\x80\x0b\x60\x50\x22\x0c\x0c\x85\x01"), byte(2), byte(12), byte(4), byte(4), byte(100))
+	names := []Name{"FlateDecode", "LZWDecode", "ASCIIHexDecode", "ASCII85Decode", "RunLengthDecode", "CCITTFaxDecode"}
+	f.Fuzz(func(t *testing.T, data []byte, which, pred, colors, bpc, cols byte) {
+		d := Dict{
+			"Predictor":        int64(pred),
+			"Colors":           int64(colors),
+			"BitsPerComponent": int64(bpc),
+			"Columns":          int64(cols) * 100003,
+			"EarlyChange":      int64(which & 1),
+		}
+		out, err := applyFilter(names[int(which)%len(names)], d, data, 1<<20)
+		if err == nil && int64(len(out)) > 1<<20+4096 {
+			t.Fatalf("%d bytes past the 1 MB limit", len(out))
+		}
+	})
+}
+
+// FuzzObject parses arbitrary bytes as objects and content streams and
+// formats what comes back.
+func FuzzObject(f *testing.F) {
+	f.Add([]byte("<</A [1 2 0 R (x\\)y) <4142> /N#41me] /B <</C null>>>> 3 0 R true"))
+	f.Add([]byte("BI /W 2 /H 2 /BPC 8 /CS /G ID abcd EI q Q"))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		l := newMemLexer(b)
+		for i := 0; i < 1000; i++ {
+			o, err := l.object(0)
+			if err != nil && o == nil {
+				break
+			}
+			Format(o)
+		}
+		for _, op := range ParseContent(b) {
+			for _, a := range op.Args {
+				Format(a)
+			}
+		}
+	})
+}

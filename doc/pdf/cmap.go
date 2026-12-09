@@ -7,6 +7,16 @@ import (
 	"unicode/utf8"
 )
 
+// Limits on what one CMap may hold. A bfrange of 255 codes expands to 255
+// map entries, so a few megabytes of "<0000><00ff><0000>" asked for
+// gigabytes; real ToUnicode maps hold tens of thousands of entries and a
+// few dozen long ranges.
+const (
+	maxCMapEntries = 1 << 20 // single-code mappings in the maps
+	maxCMapRanges  = 2048    // long base-form bfranges, scanned for each code (code to Unicode)
+	maxCIDRanges   = 1 << 20 // searched by binary search
+)
+
 type codeRange struct {
 	lo, hi []byte
 }
@@ -132,8 +142,8 @@ func (c *cmap) lookupUni(code uint32, n int) (string, bool) {
 	// two-byte codes; look the bare value up too.
 	if n != 0 {
 		for m := c; m != nil; m = m.parent {
-			for k, v := range m.uni {
-				if uint32(k) == code {
+			for kn := 1; kn <= 4; kn++ {
+				if v, ok := m.uni[codeKey(code, kn)]; ok {
 					return v, true
 				}
 			}
@@ -251,7 +261,9 @@ func parseCMap(data []byte, lookup func(string) *cmap) *cmap {
 				case Name:
 					dst = glyphUnicode(string(v))
 				}
-				c.uni[codeKey(bytesCode([]byte(src)), len(src))] = dst
+				if len(c.uni) < maxCMapEntries {
+					c.uni[codeKey(bytesCode([]byte(src)), len(src))] = dst
+				}
 			}
 			stack = stack[:0]
 		case "endbfrange":
@@ -279,8 +291,24 @@ func parseCMap(data []byte, lookup func(string) *cmap) *cmap {
 				default:
 					continue
 				}
-				if r.hi-r.lo < 256 && r.list == nil {
+				if r.list != nil {
+					// Expand array ranges into the map: each code has
+					// its own string in the file, so the cost is bounded
+					// by the file's bytes. Codes past the array map to
+					// nothing.
+					for k, dst := range r.list {
+						if uint32(k) > r.hi-r.lo || len(c.uni) >= maxCMapEntries {
+							break
+						}
+						c.uni[codeKey(r.lo+uint32(k), r.n)] = dst
+					}
+					continue
+				}
+				if r.hi-r.lo < 256 {
 					// Expand small ranges into the map for speed.
+					if len(c.uni)+int(r.hi-r.lo)+1 > maxCMapEntries {
+						continue
+					}
 					for code := r.lo; code <= r.hi; code++ {
 						u := append([]uint16(nil), r.base...)
 						if len(u) > 0 {
@@ -290,14 +318,16 @@ func parseCMap(data []byte, lookup func(string) *cmap) *cmap {
 					}
 					continue
 				}
-				c.uniR = append(c.uniR, r)
+				if len(c.uniR) < maxCMapRanges {
+					c.uniR = append(c.uniR, r)
+				}
 			}
 			stack = stack[:0]
 		case "endcidchar":
 			for i := 0; i+1 < len(stack); i += 2 {
 				src, ok := stack[i].(String)
 				cid, ok2 := stack[i+1].(int64)
-				if ok && ok2 && len(src) > 0 && len(src) <= 4 && cid >= 0 {
+				if ok && ok2 && len(src) > 0 && len(src) <= 4 && cid >= 0 && len(c.cid) < maxCMapEntries {
 					c.cid[codeKey(bytesCode([]byte(src)), len(src))] = uint32(cid)
 				}
 			}
@@ -309,7 +339,7 @@ func parseCMap(data []byte, lookup func(string) *cmap) *cmap {
 				cid, ok3 := stack[i+2].(int64)
 				if ok1 && ok2 && ok3 && len(lo) > 0 && len(lo) <= 4 && len(hi) == len(lo) && cid >= 0 {
 					r := cidRange{bytesCode([]byte(lo)), bytesCode([]byte(hi)), len(lo), uint32(cid)}
-					if r.hi >= r.lo {
+					if r.hi >= r.lo && len(c.cidR) < maxCIDRanges {
 						c.cidR = append(c.cidR, r)
 					}
 				}

@@ -37,6 +37,7 @@ One dated line per decision: who decided and why. Add a line when a decision is 
 
 ## radlib-go specific
 
+- 2026-12-09 11:40 AM CT, senior (design) and reviewer (approved), task B4: `cad/dxf.Write` no longer leaves out TEXT of height 0; it writes it at the new `Options.TextHeight` (zero means AutoCAD's default $TEXTSIZE for the drawing's units: 2.5 mm, 0.2 in). Why: a Read then Write round trip lost text whose style has no fixed height, and writing 40=0 would leave the height undefined because the styles Write emits have none. Visible behaviour change for callers that relied on the drop; additive API, no break. The second Read sees 2.5, not 0. (5a0c691, cad/dxf/writer.go.)
 - 2026-12-08, lead PM: cad/dwg removed from radlib-go because it was derived from LibreDWG (GPL) notes, so not clean-room. Any DWG work is a clean-room rewrite from the ODA specification only, by a session that never saw LibreDWG or Print2CAD's DWG notes; every structure is cited in `cad/dwg/PROVENANCE.md`. (PLAN.md "Clean-room cad/dwg writer: brief", handoff section 7.)
 - 2026-12-08, coordinator for Josh: cookiejar treats an empty last `Domain=` as host-only (RFC 6265bis 5.6.3, Chromium); the HTTP cache gets optional partitioning (`WithPartition`). (PLAN.md, cookiejar and httpcache notes.)
 - 2026-12-08, lead PM: app/update is not adopted on Windows by any app until Josh's run of its test binary passes. (PLAN.md "app/update on Windows".)

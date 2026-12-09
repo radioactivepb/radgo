@@ -19,9 +19,9 @@ type Result struct {
 type Paragraph struct {
 	// Start and End are the paragraph's byte range in the text, End
 	// exclusive. The range includes the paragraph separator (class [B],
-	// such as '\n', "\r" or U+2029) that ends it, if any. "\r\n" is two
-	// separators, so it ends a paragraph and leaves an empty-looking one
-	// holding just '\n'.
+	// such as '\n', "\r" or U+2029) that ends it, if any. "\r\n" is one
+	// separator: it ends the paragraph, and its '\n' belongs to that
+	// paragraph (and takes its level), not to a paragraph of its own.
 	Start, End int
 	// Level is the paragraph embedding level: 0 left-to-right, 1
 	// right-to-left.
@@ -47,8 +47,10 @@ func (r Run) RTL() bool { return r.Level&1 == 1 }
 
 // Resolve computes embedding levels for s, which is UTF-8 text (invalid
 // bytes count as one code point each, class [ON]). Each paragraph (ended
-// by a paragraph separator of class [B], such as '\n', '\r' or U+2029) is
-// resolved separately with base direction dir. It never fails; empty s
+// by a paragraph separator of class [B]: LF, CR, U+001C to U+001E, NEL
+// (U+0085) or U+2029) is resolved separately with base direction dir. The
+// pair "\r\n" is one separator (one newline function, Unicode section
+// 5.8), not two. It never fails; empty s
 // gives a Result with no paragraphs. s is not retained. Time and memory are
 // linear in len(s).
 func Resolve[T Text](s T, dir Direction) *Result {
@@ -79,6 +81,11 @@ func Resolve[T Text](s T, dir Direction) *Result {
 		end := i
 		if i < len(res.initial) {
 			end = i + 1
+			// "\r\n" is one paragraph separator, not two.
+			if s[res.offsets[i]] == '\r' && end < len(res.initial) && s[res.offsets[end]] == '\n' {
+				end++
+				i++
+			}
 		}
 		if end == start {
 			break

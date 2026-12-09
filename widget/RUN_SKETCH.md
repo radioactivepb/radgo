@@ -1,6 +1,8 @@
 # API sketch: `a11y.Open(ctx, *Options)`, `widget.RunWith`, `Root.Step`
 
-Status: sketch for design review (task 21, tier 4). No code yet. Josh's
+Status: design approved with changes by the reviewer (2026-12-09, 2:48 PM
+CT), changes folded in below. Building waits on Josh's nod for `ctx` on
+`a11y.Open` (section 5). No code yet. Josh's
 rules this follows: `a11y.Open` takes `*Options` (DECISIONS.md,
 2026-12-08); Run gets options plus a one-root `Root.Step(ev)` for apps that
 own their loop, with concrete types (DECISIONS.md, 2026-12-08 10:55 PM
@@ -30,9 +32,11 @@ anything that blocks, add rather than change.
 ```go
 // Open connects to the platform's accessibility service and registers
 // the application. It may block while the service starts (on Linux the
-// session bus can take seconds to start AT-SPI); ctx bounds that, and a
-// cancelled ctx makes Open return ctx.Err() wrapped with ErrUnsupported.
-// A nil opt means the defaults. Open copies *opt.
+// session bus can take seconds to start AT-SPI); ctx bounds that
+// opening only, not the Adapter's life. When ctx is done first, Open
+// returns an error wrapping ctx.Err() (errors.Is(err, context.Canceled)
+// or DeadlineExceeded), never ErrUnsupported, which keeps meaning "no
+// service here". A nil opt means the defaults. Open copies *opt.
 func Open(ctx context.Context, opt *Options) (*Adapter, error)
 
 type Options struct {
@@ -72,24 +76,43 @@ so `Run`, `Step` and an app's own loop share it.
 // the app's queue as events that Root.Step and Run handle, and sends each
 // root's tree when it changed and someone listens.
 //
-// Use it from the UI goroutine (the one that polls the app), except Close.
+// Use it from the UI goroutine (the one that polls the app), except
+// Close and Err, which any goroutine may call.
 type Access struct{ /* adapter, roots, stamps */ }
 
-// OpenAccess opens the adapter for app (a11y.Open with opt, nil meaning
-// the defaults; OnRequest, OnActive and Native are set by Access and
-// must be nil in opt). It may block; see a11y.Open.
-func OpenAccess(ctx context.Context, app *window.App, opt *a11y.Options) (*Access, error)
+// AccessOptions configures OpenAccess and StartAccess. A nil
+// *AccessOptions means the defaults. The callbacks of a11y.Options are
+// Access's own, so they are not here.
+type AccessOptions struct {
+	// AppName names the app to assistive technologies. Empty means the
+	// base name of os.Args[0].
+	AppName string
+	// Toolkit and Version as in a11y.Options; empty means the defaults.
+	Toolkit, Version string
+}
+
+// OpenAccess opens the adapter for app and waits until it is ready. ctx
+// bounds the opening only; the Access lives until Close. It returns
+// a11y.Open's error (ErrUnsupported where no service runs, or one
+// wrapping ctx.Err()).
+func OpenAccess(ctx context.Context, app *window.App, opt *AccessOptions) (*Access, error)
 
 // StartAccess is OpenAccess in the background: it returns at once, and
 // the adapter is attached when it is ready (Run uses this, so the first
-// frame never waits for the bus). Errors are dropped: no service means
-// no accessibility, as today.
-func StartAccess(ctx context.Context, app *window.App, opt *a11y.Options) *Access
+// frame never waits for the bus). A failed open leaves the Access
+// detached (no accessibility, as today) and is reported by Err.
+func StartAccess(ctx context.Context, app *window.App, opt *AccessOptions) *Access
 
-// Add makes r accessible. A root may be added once.
+// Err reports why the adapter could not be opened: nil while opening or
+// once open, else the a11y.Open error. Any goroutine may call it.
+func (a *Access) Err() error
+
+// Add makes r accessible. Adding a root that is already added does
+// nothing. A root leaves the Access by itself when its window closes.
 func (a *Access) Add(r *Root)
 
-// Close unregisters the application. It is safe to call more than once.
+// Close unregisters the application. Any goroutine may call it, more
+// than once; after Close, Add does nothing.
 func (a *Access) Close()
 ```
 
@@ -103,15 +126,14 @@ tree from `Step` or `Run`. No exported fields are added to `Root`.
 // are what Run does.
 type RunOptions struct {
 	// Access is the accessibility connection to use. Nil means Run
-	// starts one in the background (StartAccess) and closes it when it
-	// returns; set NoAccess to run without one. Run does not close an
-	// Access it is given.
+	// starts one in the background (StartAccess with nil options) and
+	// closes it when it returns; set NoAccess to run without one. Run
+	// adds its roots to a given Access (adding twice is harmless) and
+	// does not close it. To name the app, StartAccess with
+	// AccessOptions.AppName and pass the result here.
 	Access *Access
 	// NoAccess turns accessibility off when Access is nil.
 	NoAccess bool
-	// AppName names the app to assistive technologies when Run opens the
-	// connection. Empty means the base name of os.Args[0].
-	AppName string
 	// OnTick, if set, is called on the UI goroutine once per loop turn,
 	// after events are handled and before frames are drawn. Use it for
 	// work polled from outside (a channel, a file watcher); for timed
@@ -121,7 +143,11 @@ type RunOptions struct {
 
 // RunWith is Run with options and a context. It returns when the app has
 // no windows left (nil, or the app's error), or when ctx is done
-// (ctx.Err(); the windows stay open for the caller to close).
+// (ctx.Err(); the windows stay open for the caller to close). It
+// watches ctx with context.AfterFunc and calls the returned stop before
+// it returns, so nothing outlives the call. Calling RunWith again on the
+// same roots (after a cancelled run) is allowed: roots and the Access
+// are added idempotently.
 func RunWith(ctx context.Context, app *window.App, opt *RunOptions, roots ...*Root) error
 
 // Run is RunWith(context.Background(), app, nil, roots...). Unchanged.
@@ -131,13 +157,17 @@ func Run(app *window.App, roots ...*Root) error
 ### 2.4 `widget`: one step for apps that own their loop
 
 ```go
-// Step advances r by one event: it handles ev if it belongs to r's
-// window or one of its popups (or to no window: settings and posted
-// events), closes r's window on a close request that r.OnClose allows,
-// handles accessibility requests for r, then runs Frame and, when r was
-// added to an Access and someone listens, sends r's tree if it changed.
-// ev may be nil to run only the frame part (after a poll timeout, for
-// timers and animations). It returns Frame's error.
+// Step advances r. With an event, it only handles ev: if ev belongs to
+// r's window or one of its popups (or to no window: settings and posted
+// events), including closing r's window on a close request that
+// r.OnClose allows (which also removes r from its Access) and
+// accessibility requests for r. Other events are ignored. It draws
+// nothing and returns nil.
+//
+// With a nil event, Step runs the frame: due timers and animations,
+// Frame, and, when r was added to an Access and someone listens, sending
+// r's tree if it changed. It returns Frame's error. Call it once after
+// each poll, so a burst of events costs one frame.
 //
 // Step is for loops that serve one root per window. Sleep until
 // r.Deadline() between polls, or timers and animations stall.
@@ -152,11 +182,9 @@ defer acc.Close()
 acc.Add(root)
 for app.Running() {
 	for ev := range app.PollTimeout(root.Deadline()) {
-		if err := root.Step(ev); err != nil {
-			return err
-		}
+		root.Step(ev) // handle only
 	}
-	if err := root.Step(nil); err != nil { // timers, animations
+	if err := root.Step(nil); err != nil { // the frame
 		return err
 	}
 }
@@ -198,7 +226,9 @@ Each new export gets godoc covering errors, goroutine rules, ownership
 (who closes the `Access`) and zero values, and runnable examples:
 `ExampleRunWith` (headless host, cancelled context), `ExampleRoot_Step`
 (fake host, one event and a nil step), `ExampleOpenAccess` (skips with
-`ErrUnsupported` where no service runs; compile-checked everywhere).
+`ErrUnsupported` where no service runs; compile-checked everywhere),
+`ExampleStartAccess` (naming the app with `AccessOptions` and passing the
+`Access` to `RunWith`).
 
 ## 4. Migration
 
@@ -235,28 +265,49 @@ defaults); most apps use widget.Run and are not affected."
   the lead's nod since it goes one step past his wording.
 - **Exported `Root.Access *Access` field**: a field invites setting it
   mid-run; `Access.Add` keeps the ownership in one place.
+- **`*a11y.Options` into `OpenAccess`** (first draft): its callbacks
+  belong to `Access` and would have to be left nil, a rule the type can't
+  show; `AccessOptions` holds only what the caller may set.
+- **`RunOptions.AppName`** (first draft): a second way to name the app;
+  naming goes through `AccessOptions` only.
 - **Synchronous a11y open in `Run`**: stalls the first frame when the bus
   is slow; `Run` keeps opening in the background (`StartAccess`).
 
 ## 6. Failure cases and tests (for the build step)
 
-- `Open` with a cancelled ctx: returns at once, no goroutine left
-  (Linux: dial with a ctx-aware dialer, then `Close` on cancel).
-- `StartAccess` with no service: `Access` stays detached, `Add`/`Close`
-  are no-ops, `Run` works as today.
-- `Step(nil)` with no work: no paint, no tree send.
+- `Open` with a cancelled ctx: returns at once with an error that
+  `errors.Is(err, context.Canceled)` and is not `ErrUnsupported`; no
+  goroutine left (Linux: dial with a ctx-aware dialer, then `Close` on
+  cancel).
+- `Open` with a ctx cancelled after it returned: the Adapter keeps
+  working.
+- `StartAccess` with no service: `Access` stays detached, `Err` reports
+  `ErrUnsupported`, `Add`/`Close` are no-ops, `Run` works as today.
+- `Step(ev)` never paints; `Step(nil)` with no work: no paint, no tree
+  send.
 - `Step` with an event for another root's window: ignored.
 - Close request on the root's window with `OnClose` returning false:
-  window stays open.
-- `RunWith` with a cancelled ctx: returns `ctx.Err()` promptly (a goroutine
-  posts a wake-up on `ctx.Done`), windows left open.
-- `Access.Close` twice, and `Close` racing an adapter callback: safe.
+  window stays open; returning true: window closes and the root leaves
+  its `Access` (no more tree sends for it).
+- `Add` twice, and `RunWith` twice on the same roots and `Access`: one
+  registration each.
+- `RunWith` with a cancelled ctx: returns `ctx.Err()` promptly
+  (`context.AfterFunc` posts a wake-up), its stop runs before return, no
+  goroutine left; windows left open.
+- `Access.Close` twice, from another goroutine, and racing an adapter
+  callback: safe.
 - `-race` on all of the above with the fake host and a fake adapter.
 
-## 7. Open questions for review
+## 7. Review answers (2026-12-09)
 
-1. `ctx` on `a11y.Open` (section 5): adopt, or keep to `Open(*Options)`.
-2. `NoAccess` flag versus a sentinel `Access` value: the flag is plainer;
-   reviewer's call.
-3. `OnTick` placement (before frames): fine for polled work; say if it
-   should run after frames instead.
+1. `ctx` on `a11y.Open`: written as proposed; building waits on Josh's
+   nod.
+2. `NoAccess` flag: kept.
+3. `OnTick` before frames: kept.
+4. Folded in from review: cancelled ctx wraps `ctx.Err()` and never
+   `ErrUnsupported`; `Step(ev)` handles only and `Step(nil)` frames;
+   `widget.AccessOptions` replaces passing `*a11y.Options` and
+   `RunOptions.AppName` is gone; `Add` and `RunWith` are idempotent and a
+   root leaves its `Access` when its window closes; `Access.Err`; `ctx`
+   bounds opening only; `RunWith` stops its `AfterFunc`; `Close` and `Err`
+   from any goroutine.

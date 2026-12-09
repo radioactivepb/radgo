@@ -125,6 +125,33 @@ func FuzzParse(f *testing.F) {
 	})
 }
 
+const pathologicalLimit = 10 * time.Second
+
+// TestPathologicalQuadratic covers inputs that used to take quadratic or
+// cubic time. The sizes are chosen so that the old code needs well over
+// pathologicalLimit even on a fast machine.
+func TestPathologicalQuadratic(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large inputs")
+	}
+	cases := map[string]string{
+		// An emphasis opener before every link: closing a link with no
+		// delimiters inside it walked the whole delimiter stack.
+		"emphasis before links": strings.Repeat("*[a](b)", 150000),
+		// Every line of an indented nested list rescanned its leading
+		// whitespace once per open container.
+		"indented nested lists": buildNestedLists(3500),
+	}
+	for name, src := range cases {
+		start := time.Now()
+		var b strings.Builder
+		RenderHTML(&b, Parse([]byte(src), nil), nil)
+		if d := time.Since(start); d > pathologicalLimit {
+			t.Errorf("%s: took %v", name, d)
+		}
+	}
+}
+
 // TestPathological runs the inputs from cmark's pathological tests, which
 // made naive parsers quadratic or worse. Each must parse and render in
 // under a second; the race detector slows code 2 to 20 times, so under

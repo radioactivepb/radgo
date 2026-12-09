@@ -25,59 +25,59 @@ var EmptyRect = Rect{Min: Point{math.Inf(1), math.Inf(1)}, Max: Point{math.Inf(-
 
 // RectXYWH returns the rectangle with corner (x, y), width w and height
 // h. Negative sizes extend left or down from (x, y).
-func RectXYWH(x, y, w, h float64) Rect { panic(errUnimplemented) }
+func RectXYWH(x, y, w, h float64) Rect { panic(unimplemented) }
 
 // BoundsOf returns the smallest Rect containing all of pts, or EmptyRect
 // when pts is empty. Non-finite points are skipped.
-func BoundsOf(pts ...Point) Rect { panic(errUnimplemented) }
+func BoundsOf(pts ...Point) Rect { panic(unimplemented) }
 
 // XYWH returns Min.X, Min.Y and the width and height. image/gfx's Rect
 // converts with gfx.Rect{X: x, Y: y, W: w, H: h}. An empty r returns all
 // zeros.
-func (r Rect) XYWH() (x, y, w, h float64) { panic(errUnimplemented) }
+func (r Rect) XYWH() (x, y, w, h float64) { panic(unimplemented) }
 
 // IsEmpty reports whether r contains no point.
-func (r Rect) IsEmpty() bool { panic(errUnimplemented) }
+func (r Rect) IsEmpty() bool { panic(unimplemented) }
 
 // Dx returns the width, or 0 when r is empty.
-func (r Rect) Dx() float64 { panic(errUnimplemented) }
+func (r Rect) Dx() float64 { panic(unimplemented) }
 
 // Dy returns the height, or 0 when r is empty.
-func (r Rect) Dy() float64 { panic(errUnimplemented) }
+func (r Rect) Dy() float64 { panic(unimplemented) }
 
 // Center returns the midpoint of r. It is meaningless for an empty r.
-func (r Rect) Center() Point { panic(errUnimplemented) }
+func (r Rect) Center() Point { panic(unimplemented) }
 
 // Contains reports whether p lies in r, edges included.
-func (r Rect) Contains(p Point) bool { panic(errUnimplemented) }
+func (r Rect) Contains(p Point) bool { panic(unimplemented) }
 
 // ContainsRect reports whether s lies entirely in r. An empty s is
 // contained in every Rect.
-func (r Rect) ContainsRect(s Rect) bool { panic(errUnimplemented) }
+func (r Rect) ContainsRect(s Rect) bool { panic(unimplemented) }
 
 // Overlaps reports whether r and s share at least one point (touching
 // edges count).
-func (r Rect) Overlaps(s Rect) bool { panic(errUnimplemented) }
+func (r Rect) Overlaps(s Rect) bool { panic(unimplemented) }
 
 // Intersect returns the common part of r and s, which may be empty.
-func (r Rect) Intersect(s Rect) Rect { panic(errUnimplemented) }
+func (r Rect) Intersect(s Rect) Rect { panic(unimplemented) }
 
 // Union returns the smallest Rect containing r and s. An empty argument
 // is ignored.
-func (r Rect) Union(s Rect) Rect { panic(errUnimplemented) }
+func (r Rect) Union(s Rect) Rect { panic(unimplemented) }
 
 // Extend returns the smallest Rect containing r and p. A non-finite p is
 // ignored.
-func (r Rect) Extend(p Point) Rect { panic(errUnimplemented) }
+func (r Rect) Extend(p Point) Rect { panic(unimplemented) }
 
 // Inset returns r shrunk by d on every side (grown when d is negative).
 // The result may be empty.
-func (r Rect) Inset(d float64) Rect { panic(errUnimplemented) }
+func (r Rect) Inset(d float64) Rect { panic(unimplemented) }
 
 // Transform returns the bounding box of r's four corners after m. An
 // empty r stays empty.
-func (r Rect) Transform(m Affine) Rect { panic(errUnimplemented) }
+func (r Rect) Transform(m Affine) Rect { panic(unimplemented) }
 
 // Ring returns r's corners as a counter-clockwise ring starting at Min,
 // or nil when r is empty.
-func (r Rect) Ring() Ring { panic(errUnimplemented) }
+func (r Rect) Ring() Ring { panic(unimplemented) }

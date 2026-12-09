@@ -2,6 +2,7 @@ package geom
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 )
 
@@ -104,5 +105,11 @@ type Limits struct {
 	MaxWork int64
 }
 
-// errUnimplemented is the panic value of every stub in this sketch.
-const errUnimplemented = "unimplemented"
+// unimplemented is the panic value of the stubs in this sketch that have
+// no error result.
+const unimplemented = "geom: unimplemented"
+
+// errUnimplemented is returned by the stubs that have an error result. It
+// wraps errors.ErrUnsupported (from the standard library, not this
+// package's ErrUnsupported).
+var errUnimplemented = fmt.Errorf("geom: not implemented: %w", errors.ErrUnsupported)

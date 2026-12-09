@@ -19,59 +19,59 @@ type Affine struct{ A, B, C, D, E, F float64 }
 var Identity = Affine{A: 1, D: 1}
 
 // Translate returns the translation by (x, y).
-func Translate(x, y float64) Affine { panic(errUnimplemented) }
+func Translate(x, y float64) Affine { panic(unimplemented) }
 
 // Scale returns the scale by sx along x and sy along y about the origin.
-func Scale(sx, sy float64) Affine { panic(errUnimplemented) }
+func Scale(sx, sy float64) Affine { panic(unimplemented) }
 
 // Rotate returns the rotation by rad radians about the origin,
 // counter-clockwise with y up (so clockwise on a y-down screen; this is
 // the same matrix as image/gfx's Rotate).
-func Rotate(rad float64) Affine { panic(errUnimplemented) }
+func Rotate(rad float64) Affine { panic(unimplemented) }
 
 // RotateAbout returns the rotation by rad radians about c.
-func RotateAbout(rad float64, c Point) Affine { panic(errUnimplemented) }
+func RotateAbout(rad float64, c Point) Affine { panic(unimplemented) }
 
 // Skew returns the shear that moves x by tan(ax)·y and y by tan(ay)·x,
 // with ax and ay in radians (SVG's skewX and skewY combined).
-func Skew(ax, ay float64) Affine { panic(errUnimplemented) }
+func Skew(ax, ay float64) Affine { panic(unimplemented) }
 
 // AffineFromArray returns the transform with A..F taken from m[0]..m[5],
 // the order PDF and the canvas use. doc/pdf's Matrix converts with
 // geom.AffineFromArray(m).
-func AffineFromArray(m [6]float64) Affine { panic(errUnimplemented) }
+func AffineFromArray(m [6]float64) Affine { panic(unimplemented) }
 
 // Array returns [A, B, C, D, E, F]. pdf.Matrix(m.Array()) converts to
 // doc/pdf's Matrix.
-func (m Affine) Array() [6]float64 { panic(errUnimplemented) }
+func (m Affine) Array() [6]float64 { panic(unimplemented) }
 
 // Apply returns p transformed by m.
-func (m Affine) Apply(p Point) Point { panic(errUnimplemented) }
+func (m Affine) Apply(p Point) Point { panic(unimplemented) }
 
 // ApplyVector returns v transformed by the linear part of m, ignoring the
 // translation (for directions and displacements).
-func (m Affine) ApplyVector(v Point) Point { panic(errUnimplemented) }
+func (m Affine) ApplyVector(v Point) Point { panic(unimplemented) }
 
 // Then returns the transform that applies m first and n second:
 // m.Then(n).Apply(p) == n.Apply(m.Apply(p)) up to rounding. (image/gfx
 // calls this Then too; doc/pdf calls it Mul.)
-func (m Affine) Then(n Affine) Affine { panic(errUnimplemented) }
+func (m Affine) Then(n Affine) Affine { panic(unimplemented) }
 
 // Det returns the determinant A·D − B·C of the linear part: the factor by
 // which m scales areas, negative when m mirrors.
-func (m Affine) Det() float64 { panic(errUnimplemented) }
+func (m Affine) Det() float64 { panic(unimplemented) }
 
 // Invert returns the inverse transform. ok is false, and inv the zero
 // Affine, when m is singular (Det is 0) or not finite.
-func (m Affine) Invert() (inv Affine, ok bool) { panic(errUnimplemented) }
+func (m Affine) Invert() (inv Affine, ok bool) { panic(unimplemented) }
 
 // MaxScale returns the largest factor by which m stretches any vector
 // (the largest singular value of the linear part). Multiply a tolerance
 // meant for the output space by 1/MaxScale to get one for the input space.
-func (m Affine) MaxScale() float64 { panic(errUnimplemented) }
+func (m Affine) MaxScale() float64 { panic(unimplemented) }
 
 // IsIdentity reports whether m is exactly [Identity].
-func (m Affine) IsIdentity() bool { panic(errUnimplemented) }
+func (m Affine) IsIdentity() bool { panic(unimplemented) }
 
 // IsFinite reports whether all six fields are finite.
-func (m Affine) IsFinite() bool { panic(errUnimplemented) }
+func (m Affine) IsFinite() bool { panic(unimplemented) }

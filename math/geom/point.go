@@ -13,53 +13,53 @@ package geom
 type Point struct{ X, Y float64 }
 
 // Pt is shorthand for Point{x, y}.
-func Pt(x, y float64) Point { panic(errUnimplemented) }
+func Pt(x, y float64) Point { panic(unimplemented) }
 
 // Add returns p+q.
-func (p Point) Add(q Point) Point { panic(errUnimplemented) }
+func (p Point) Add(q Point) Point { panic(unimplemented) }
 
 // Sub returns p−q, the vector from q to p.
-func (p Point) Sub(q Point) Point { panic(errUnimplemented) }
+func (p Point) Sub(q Point) Point { panic(unimplemented) }
 
 // Mul returns p scaled by k. (The name matches image/gfx's Point.Mul;
 // cad/drawing calls the same operation Scale.)
-func (p Point) Mul(k float64) Point { panic(errUnimplemented) }
+func (p Point) Mul(k float64) Point { panic(unimplemented) }
 
 // Neg returns −p.
-func (p Point) Neg() Point { panic(errUnimplemented) }
+func (p Point) Neg() Point { panic(unimplemented) }
 
 // Dot returns the dot product p·q.
-func (p Point) Dot(q Point) float64 { panic(errUnimplemented) }
+func (p Point) Dot(q Point) float64 { panic(unimplemented) }
 
 // Cross returns the z component of the cross product p×q, positive when
 // q points counter-clockwise from p. It is rounded float64 arithmetic;
 // use [Orient] when only the sign matters and it must be exact.
-func (p Point) Cross(q Point) float64 { panic(errUnimplemented) }
+func (p Point) Cross(q Point) float64 { panic(unimplemented) }
 
 // Len returns the length of p as a vector, computed with math.Hypot so it
 // does not overflow for large coordinates.
-func (p Point) Len() float64 { panic(errUnimplemented) }
+func (p Point) Len() float64 { panic(unimplemented) }
 
 // Dist returns the distance from p to q.
-func (p Point) Dist(q Point) float64 { panic(errUnimplemented) }
+func (p Point) Dist(q Point) float64 { panic(unimplemented) }
 
 // Lerp returns the point a fraction t of the way from p to q: p at t = 0
 // and exactly q at t = 1. t outside [0, 1] extrapolates.
-func (p Point) Lerp(q Point, t float64) Point { panic(errUnimplemented) }
+func (p Point) Lerp(q Point, t float64) Point { panic(unimplemented) }
 
 // Normalize returns p scaled to length 1, or the zero Point when p has
 // length zero or is not finite.
-func (p Point) Normalize() Point { panic(errUnimplemented) }
+func (p Point) Normalize() Point { panic(unimplemented) }
 
 // Perp returns p turned 90° counter-clockwise: (−Y, X).
-func (p Point) Perp() Point { panic(errUnimplemented) }
+func (p Point) Perp() Point { panic(unimplemented) }
 
 // Angle returns the direction of p in radians in (−π, π], measured
 // counter-clockwise from +X (math.Atan2(p.Y, p.X)).
-func (p Point) Angle() float64 { panic(errUnimplemented) }
+func (p Point) Angle() float64 { panic(unimplemented) }
 
 // IsFinite reports whether both coordinates are neither NaN nor ±Inf.
-func (p Point) IsFinite() bool { panic(errUnimplemented) }
+func (p Point) IsFinite() bool { panic(unimplemented) }
 
 // PointLike is any struct type with exactly the fields X, Y float64, such
 // as image/gfx's Point or cad/drawing's Point. It lets [PointsFrom] and
@@ -70,10 +70,10 @@ type PointLike interface{ ~struct{ X, Y float64 } }
 // It does not keep s.
 //
 //	ring := geom.Ring(geom.PointsFrom(drawingPoints))
-func PointsFrom[E PointLike](s []E) []Point { panic(errUnimplemented) }
+func PointsFrom[E PointLike](s []E) []Point { panic(unimplemented) }
 
 // PointsTo returns a new slice with the points of s converted to E. It
 // does not keep s.
 //
 //	pts := geom.PointsTo[drawing.Point](ring)
-func PointsTo[E PointLike](s []Point) []E { panic(errUnimplemented) }
+func PointsTo[E PointLike](s []Point) []E { panic(unimplemented) }

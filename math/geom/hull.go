@@ -7,7 +7,7 @@ package geom
 // skipped. It uses Andrew's monotone chain with the exact [Orient]
 // predicate, so the result is the exact hull of the input; O(n log n)
 // time, O(n) extra memory. It does not keep or modify pts.
-func ConvexHull(pts []Point) Ring { panic(errUnimplemented) }
+func ConvexHull(pts []Point) Ring { panic(unimplemented) }
 
 // SimplifyOptions configures [SimplifyDP] and [SimplifyVW]. A nil
 // *SimplifyOptions means all defaults.
@@ -35,7 +35,7 @@ type SimplifyOptions struct {
 // Errors: [ErrNonFinite] (in an [*InputError]) for a non-finite point or
 // tol, [ErrInvalid] for a negative tol, [ErrTooLarge] over the limits.
 func SimplifyDP(pts []Point, tol float64, opt *SimplifyOptions) ([]Point, error) {
-	panic(errUnimplemented)
+	return nil, errUnimplemented
 }
 
 // SimplifyVW returns pts simplified by the Visvalingam–Whyatt algorithm:
@@ -46,5 +46,5 @@ func SimplifyDP(pts []Point, tol float64, opt *SimplifyOptions) ([]Point, error)
 //
 // Errors are as for [SimplifyDP].
 func SimplifyVW(pts []Point, minArea float64, opt *SimplifyOptions) ([]Point, error) {
-	panic(errUnimplemented)
+	return nil, errUnimplemented
 }

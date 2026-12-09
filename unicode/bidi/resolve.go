@@ -50,8 +50,8 @@ func (r Run) RTL() bool { return r.Level&1 == 1 }
 // bytes count as one code point each, class [ON]). Each paragraph (ended
 // by a paragraph separator of class [B]: LF, CR, U+001C to U+001E, NEL
 // (U+0085) or U+2029) is resolved separately with base direction dir. The
-// pair "\r\n" is one separator (one newline function, as in Unicode
-// section 5.8 and UAX #9 Table 4), not two. It never fails; empty s
+// pair "\r\n" is one separator (one newline function, Unicode section
+// 5.8), not two. It never fails; empty s
 // gives a Result with no paragraphs. s is not retained. Time and memory are
 // linear in len(s).
 func Resolve[T Text](s T, dir Direction) *Result {

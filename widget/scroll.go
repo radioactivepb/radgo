@@ -37,7 +37,8 @@ func (s *scrollState) max() gfx.Point {
 	return gfx.Point{X: max(0, s.content.W-s.view.W), Y: max(0, s.content.H-s.view.H)}
 }
 
-// setOffset moves to p (clamped) and reports whether it moved.
+// setOffset moves to p (clamped, and rounded to whole device pixels so
+// that every move can be copied) and reports whether it moved.
 func (s *scrollState) setOffset(p gfx.Point) bool {
 	m := s.max()
 	if !s.h {
@@ -46,7 +47,13 @@ func (s *scrollState) setOffset(p gfx.Point) bool {
 	if !s.v {
 		p.Y = 0
 	}
-	p.X, p.Y = clamp(math.Round(p.X), 0, m.X), clamp(math.Round(p.Y), 0, m.Y)
+	sc := 1.0
+	if r := s.owner.root; r != nil {
+		if v := r.host.Scale(); v > 0 {
+			sc = v
+		}
+	}
+	p.X, p.Y = clamp(math.Round(p.X*sc)/sc, 0, m.X), clamp(math.Round(p.Y*sc)/sc, 0, m.Y)
 	if p == s.off {
 		return false
 	}
@@ -366,10 +373,15 @@ func (sv *ScrollView) SetAxes(horizontal, vertical bool) {
 	sv.Relayout()
 }
 
-// Offset returns the scroll position.
+// Offset returns the scroll position in logical pixels, from 0 up to
+// the content's size less the view's. It is always a whole number of
+// device pixels, so at a fractional scale it may be fractional (at 1.5,
+// a multiple of 2/3).
 func (sv *ScrollView) Offset() gfx.Point { return sv.s.off }
 
-// ScrollTo scrolls to p immediately.
+// ScrollTo scrolls to p, in logical pixels, immediately. p is clamped to
+// the scrollable range and rounded to the nearest device pixel; Offset
+// returns the result.
 func (sv *ScrollView) ScrollTo(p gfx.Point) {
 	sv.s.target = p
 	sv.s.setOffset(p)

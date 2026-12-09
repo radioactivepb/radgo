@@ -115,6 +115,10 @@ type Layer struct {
 	pw, ph  int         // its requested content size
 	pdirty  bool        // its content needs painting
 	focused bool        // it has the keyboard
+
+	// prevFocus is the focused widget when the layer was pushed; Pop
+	// gives the keyboard back to it if the layer took it.
+	prevFocus Widget
 }
 
 // Root binds a widget tree to a window. Make one with NewRoot; the zero
@@ -365,6 +369,9 @@ func (r *Root) Invalidate() { r.damage(r.windowRect()) }
 
 // Push shows a layer on top.
 func (r *Root) Push(l *Layer) {
+	if !l.passive && !l.Overlay {
+		l.prevFocus = r.focus
+	}
 	r.layers = append(r.layers, l)
 	lb := l.Widget.WidgetBase()
 	lb.parent, lb.owner = nil, l.Owner
@@ -374,6 +381,10 @@ func (r *Root) Push(l *Layer) {
 	r.needLayout = true
 	if l.Modal {
 		r.damageAll() // the scrim
+		// Keys must not reach a widget below a modal layer.
+		if r.focus != nil && !r.inLayers(r.focus, len(r.layers)-1) {
+			r.SetFocus(nil)
+		}
 	} else {
 		// A layer shown again at its old place keeps its rect, so
 		// SetRect would not damage it.
@@ -400,6 +411,12 @@ func (r *Root) Pop(l *Layer) {
 			r.layers = append(r.layers[:i], r.layers[i+1:]...)
 			detach(l.Widget, r)
 			r.dirty = true
+			// The keyboard goes back to where it was, if the layer had
+			// taken it and that widget can still have it.
+			if p := l.prevFocus; r.focus == nil && p != nil && canFocus(p, r) && r.inScope(p) {
+				r.SetFocus(p)
+			}
+			l.prevFocus = nil
 			r.updateHover()
 			return
 		}
@@ -430,10 +447,71 @@ func (r *Root) SetFocus(w Widget) {
 		w.WidgetBase().focused = true
 		w.Event(&FocusEvent{true})
 		w.WidgetBase().Invalidate()
-		if s, ok := scrollParent(w); ok {
-			s.ScrollIntoView(w)
+		// Every scrolling ancestor, innermost first, so a field in a
+		// view nested in another shows.
+		for p := w.WidgetBase().parent; p != nil; p = p.WidgetBase().parent {
+			if s, ok := p.(scroller); ok {
+				s.ScrollIntoView(w)
+			}
 		}
 	}
+}
+
+// canFocus reports whether w can take the keyboard now: focusable,
+// in r's tree, and neither it nor an ancestor hidden or disabled.
+func canFocus(w Widget, r *Root) bool {
+	b := w.WidgetBase()
+	if !b.focusable || b.root != r || r == nil {
+		return false
+	}
+	for x := w; x != nil; x = x.WidgetBase().parent {
+		if xb := x.WidgetBase(); xb.hidden || xb.disabled {
+			return false
+		}
+	}
+	return true
+}
+
+// inMenuBar reports whether w is a menu bar or inside one.
+func inMenuBar(w Widget) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if _, ok := w.(*MenuBar); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// commandMods reports whether e has Control, Alt or Super held. Widgets
+// whose keys take no such modifier leave those presses to the
+// application and the widgets around them (Ctrl+Page Down for Tabs).
+func commandMods(e *KeyEvent) bool {
+	return e.Mods&(window.ModCtrl|window.ModAlt|window.ModSuper) != 0
+}
+
+// inLayers reports whether w is in layers[from:].
+func (r *Root) inLayers(w Widget, from int) bool {
+	c := chain(w)
+	if len(c) == 0 {
+		return false
+	}
+	for _, l := range r.layers[max(from, 0):] {
+		if l.Widget == c[0] {
+			return true
+		}
+	}
+	return false
+}
+
+// inScope reports whether w is at or above the top modal layer, where
+// keys may reach it.
+func (r *Root) inScope(w Widget) bool {
+	for i := len(r.layers) - 1; i >= 0; i-- {
+		if r.layers[i].Modal {
+			return r.inLayers(w, i)
+		}
+	}
+	return true
 }
 
 // WindowFocused reports whether the window has keyboard focus; a focused
@@ -450,16 +528,21 @@ func (r *Root) focusScope() Widget {
 }
 
 // moveFocus moves focus to the next (or previous) focusable widget in
-// tree order within the top layer.
+// tree order within the top layer. Widgets with no area (a collapsed
+// split pane) are skipped, and a radio group is one stop: its checked
+// radio, or its first when none is checked. Arrow keys move inside it.
 func (r *Root) moveFocus(back bool) bool {
 	scope := r.focusScope()
 	if scope == nil {
 		return false
 	}
+	if r.needLayout {
+		r.Layout() // a layer pushed just now has no size yet
+	}
 	var order []Widget
 	Walk(scope, func(w Widget) bool {
 		b := w.WidgetBase()
-		if b.hidden || b.Disabled() {
+		if b.hidden || b.Disabled() || b.rect.Empty() {
 			return false
 		}
 		if b.focusable {
@@ -467,6 +550,7 @@ func (r *Root) moveFocus(back bool) bool {
 		}
 		return true
 	})
+	order = radioStops(order, r.focus)
 	if len(order) == 0 {
 		return false
 	}
@@ -488,6 +572,37 @@ func (r *Root) moveFocus(back bool) bool {
 	}
 	r.SetFocus(order[i])
 	return true
+}
+
+// radioStops keeps one radio of each group in order: the focused one,
+// else the checked one, else the group's first.
+func radioStops(order []Widget, focus Widget) []Widget {
+	stop := map[*RadioGroup]*Radio{}
+	for _, w := range order {
+		rd, ok := w.(*Radio)
+		if !ok {
+			continue
+		}
+		cur, seen := stop[rd.group]
+		switch {
+		case !seen:
+			stop[rd.group] = rd
+		case Widget(cur) == focus:
+		case Widget(rd) == focus || (rd.checked && !cur.checked):
+			stop[rd.group] = rd
+		}
+	}
+	if len(stop) == 0 {
+		return order
+	}
+	out := order[:0:0]
+	for _, w := range order {
+		if rd, ok := w.(*Radio); ok && stop[rd.group] != rd {
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
 }
 
 // forget drops references to a widget leaving the tree.
@@ -513,7 +628,16 @@ func (r *Root) forget(w Widget) {
 func (r *Root) hiddenChanged(w Widget) {
 	Walk(w, func(x Widget) bool {
 		if r.focus == x {
-			r.SetFocus(nil)
+			// To the nearest ancestor that can take it (the Tabs whose
+			// page was hidden), so the keyboard keeps working.
+			var to Widget
+			for p := w.WidgetBase().parent; p != nil; p = p.WidgetBase().parent {
+				if canFocus(p, r) {
+					to = p
+					break
+				}
+			}
+			r.SetFocus(to)
 		}
 		if r.capture == x {
 			x.Event(&PointerEvent{Kind: PointerCancel})
@@ -1467,12 +1591,13 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 				return
 			}
 		}
-		// Focus follows the click to the nearest focusable widget.
+		// Focus follows the click to the nearest focusable widget,
+		// except on a menu bar: its menus give the focus back.
 		f := target
 		for f != nil && !f.WidgetBase().Focusable() {
 			f = f.WidgetBase().parent
 		}
-		if f != nil || target != nil {
+		if (f != nil || target != nil) && !inMenuBar(target) {
 			r.SetFocus(f)
 		}
 		got := r.bubble(target, PointerEvent{Kind: PointerDown, Pos: p, Button: btn, Clicks: lc.count})
@@ -1654,9 +1779,18 @@ func (r *Root) key(e *KeyEvent) {
 	case e.Key == window.KeyTab && e.Mods&^(window.ModCapsLock|window.ModNumLock|window.ModShift) == 0:
 		r.moveFocus(e.Mods.Has(window.ModShift))
 	case e.Key == window.KeyEscape:
+		// The top layer that takes the keyboard; never one below a
+		// modal layer.
 		for i := len(r.layers) - 1; i >= 0; i-- {
-			if l := r.layers[i]; !l.passive && l.Dismiss != nil {
+			l := r.layers[i]
+			if l.passive || l.Overlay {
+				continue
+			}
+			if l.Dismiss != nil {
 				l.Dismiss()
+				return
+			}
+			if l.Modal {
 				return
 			}
 		}
@@ -1723,14 +1857,6 @@ type scroller interface {
 	ScrollIntoView(w Widget)
 }
 
-func scrollParent(w Widget) (scroller, bool) {
-	for p := w.WidgetBase().parent; p != nil; p = p.WidgetBase().parent {
-		if s, ok := p.(scroller); ok {
-			return s, true
-		}
-	}
-	return nil, false
-}
 
 // accessStamp changes whenever the accessibility tree may have.
 func (r *Root) accessStamp() uint64 {

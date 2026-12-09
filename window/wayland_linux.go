@@ -463,20 +463,36 @@ func (ww *wlWindow) updateScale() {
 }
 
 // layout returns the buffer layout in device pixels: content size, margin
-// and title bar height.
+// and title bar height. The content's top left is (m, m+t).
 func (ww *wlWindow) layout() (fw, fh, m, t int) {
+	fw, fh, m, t, _, _ = ww.bufferLayout()
+	return fw, fh, m, t
+}
+
+// bufferLayout is layout plus the whole buffer's size. The buffer is the
+// logical surface (content, title bar and margins) times the scale,
+// rounded once, as fractional-scale-v1 asks: rounding each part on its
+// own can make it a pixel bigger than the viewport's destination times
+// the scale, and the compositor then resamples the whole window. The
+// content keeps its rounded size; the title bar and the margins after
+// the content absorb the difference.
+func (ww *wlWindow) bufferLayout() (fw, fh, m, t, bw, bh int) {
 	fw, fh = ww.w.FramebufferSize()
 	fw, fh = max(fw, 1), max(fh, 1)
 	s := ww.w.scale
-	return fw, fh, scaled(ww.marginW(), s), scaled(ww.titleH(), s)
+	lm, lt := ww.marginW(), ww.titleH()
+	bw = max(scaled(ww.w.width+2*lm, s), fw)
+	bh = max(scaled(ww.w.height+lt+2*lm, s), fh)
+	m = min(scaled(lm, s), bw-fw)
+	t = max(0, min(scaled(lt, s), bh-fh-m))
+	return fw, fh, m, t, bw, bh
 }
 
 func (ww *wlWindow) framebuffer() (*gfx.Surface, error) {
 	if ww.cur != nil {
 		return ww.cur.view, nil
 	}
-	fw, fh, m, t := ww.layout()
-	bw, bh := fw+2*m, fh+t+2*m
+	fw, fh, m, t, bw, bh := ww.bufferLayout()
 	fits := func(sb *shmBuffer) bool { return sb.w == bw && sb.h == bh }
 	for {
 		// Drop idle buffers of the wrong size.

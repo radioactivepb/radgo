@@ -223,6 +223,14 @@ func (s *Switch) SetOn(v bool) {
 }
 
 // RadioGroup ties Radios together so that one at a time is selected.
+//
+// For the keyboard the group is one Tab stop: Tab lands on the radio
+// that already has the focus, else the checked one, else the group's
+// first. The arrow keys (Down and Right forward, Up and Left back, with
+// wrap-around) move the focus to the next radio that can take it,
+// skipping hidden, disabled and zero-size ones, and select it, calling
+// OnChange. A zero RadioGroup selects the first radio added to it;
+// NewRadioGroup starts with none selected.
 type RadioGroup struct {
 	radios   []*Radio
 	selected int

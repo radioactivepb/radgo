@@ -124,6 +124,10 @@ type Layer struct {
 // Root binds a widget tree to a window. Make one with NewRoot; the zero
 // Root is not usable. It is not safe for concurrent use: call it from
 // the goroutine that polls the window (Post hands work to it).
+//
+// The root owns keyboard focus: Tab order, layers taking and giving
+// back the focus, and Escape. The package doc's "Keyboard focus"
+// paragraph is the whole set of rules.
 type Root struct {
 	// FollowSystem makes the root switch between the built-in light and
 	// dark palettes, and take the desktop's accent colour, as the
@@ -367,7 +371,12 @@ func (r *Root) Invalidate() { r.damage(r.windowRect()) }
 
 // --- layers ---
 
-// Push shows a layer on top.
+// Push shows a layer on top. A layer that takes the keyboard (not an
+// Overlay, not a tooltip) remembers the focused widget for Pop. A Modal
+// layer also clears the focus when it is on a widget below the layer,
+// so keys cannot reach what the layer covers; Tab then moves into the
+// layer. Push does not focus anything in the layer itself: call Focus
+// on one of its widgets, or let the user press Tab.
 func (r *Root) Push(l *Layer) {
 	if !l.passive && !l.Overlay {
 		l.prevFocus = r.focus
@@ -396,7 +405,11 @@ func (r *Root) Push(l *Layer) {
 	}
 }
 
-// Pop removes a layer.
+// Pop removes a layer. If the focus was in the layer (or nowhere), it
+// goes back to the widget that had it when the layer was pushed,
+// provided that widget is still in the tree, visible, enabled and not
+// below another modal layer; otherwise it stays cleared. Popping a
+// layer that is not shown does nothing.
 func (r *Root) Pop(l *Layer) {
 	for i, x := range r.layers {
 		if x == l {

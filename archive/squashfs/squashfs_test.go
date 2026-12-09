@@ -192,3 +192,33 @@ func TestWriteDirRootSymlink(t *testing.T) {
 		t.Fatalf("f: %q %v", b, err)
 	}
 }
+
+// Names longer than SquashFS's 256 bytes cannot be stored; writing one
+// used to produce an image that readers reject as corrupt.
+func TestLongName(t *testing.T) {
+	for _, n := range []int{256, 257} {
+		m := fstest.MapFS{strings.Repeat("a", n): {Data: []byte("x"), Mode: 0o644}}
+		img := filepath.Join(t.TempDir(), "img")
+		f, _ := os.Create(img)
+		err := Write(f, m, nil)
+		f.Close()
+		if n > 256 {
+			if err == nil {
+				t.Errorf("%d-byte name accepted", n)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Listed, not extracted: the host's own limit is 255 bytes.
+		us, err := exec.LookPath("unsquashfs")
+		if err != nil {
+			t.Skip("unsquashfs not installed")
+		}
+		b, err := exec.Command(us, "-l", img).CombinedOutput()
+		if err != nil || !strings.Contains(string(b), strings.Repeat("a", n)) {
+			t.Fatalf("unsquashfs -l: %v\n%s", err, b)
+		}
+	}
+}

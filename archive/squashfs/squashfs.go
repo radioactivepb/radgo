@@ -60,6 +60,7 @@ type Options struct {
 const (
 	magic        = 0x73717368
 	metaBlock    = 8192
+	maxName      = 256 // SQUASHFS_NAME_LEN
 	noTable      = ^uint64(0)
 	flagNoFrags  = 0x0010
 	flagNoXattrs = 0x0200
@@ -236,6 +237,9 @@ func (wr *writer) walk(fsys fs.FS, name, base string, parent *node) (*node, erro
 			return nil, err
 		}
 		for _, e := range ents {
+			if len(e.Name()) > maxName {
+				return nil, fmt.Errorf("squashfs: %s: name longer than %d bytes", path.Join(name, e.Name()), maxName)
+			}
 			c, err := wr.walk(fsys, path.Join(name, e.Name()), e.Name(), n)
 			if err != nil {
 				return nil, err

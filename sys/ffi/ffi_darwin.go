@@ -194,10 +194,18 @@ func (f *Frame) Call(fn uintptr) error {
 		return errors.New("ffi: call of nil function")
 	}
 	f.fn = fn
+	if testHookCall != nil {
+		testHookCall()
+	}
 	syscall_syscall6(trampolineABI0, uintptr(unsafe.Pointer(f)), 0, 0, 0, 0, 0)
 	runtime.KeepAlive(f)
 	return nil
 }
+
+// testHookCall, set only by tests, runs inside Frame.Call once the
+// arguments are in the frame, just before the C call: a test grows the
+// stack there to check that pointer arguments do not go stale.
+var testHookCall func()
 
 // Call is a convenience for functions that take only integer arguments and
 // return an integer or pointer. As with syscall.Syscall, a pointer passed

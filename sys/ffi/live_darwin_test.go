@@ -142,8 +142,9 @@ func TestLiveSymErrors(t *testing.T) {
 
 var runtimeArm64 = runtime.GOARCH == "arm64"
 
-// growStack uses more than a new goroutine's initial stack, so that the
-// stack is copied somewhere else while it runs.
+// growStack uses far more than a new goroutine's initial stack (even
+// with the runtime's adaptive initial size), so that the stack is copied
+// somewhere else while it runs.
 //
 //go:noinline
 func growStack(n int) byte {
@@ -155,54 +156,63 @@ func growStack(n int) byte {
 	return growStack(n-1) + pad[n%len(pad)]
 }
 
+// stackMoved reports whether the stack holding mark was copied since
+// its address was before.
+func stackMoved(mark *byte, before uintptr) bool { return uintptr(unsafe.Pointer(mark)) != before }
+
 func TestLivePtrSurvivesStackGrowth(t *testing.T) {
 	// buf's address reaches C only as a uintptr. If buf stayed on the
 	// goroutine stack, the copy made when the stack grows would leave the
 	// frame pointing at the old stack, and memset would write there.
 	memset := libSystem(t).MustSym("memset")
 	got := make(chan string)
+	moved := make(chan bool, 1)
 	go func() {
+		var mark byte
+		before := uintptr(unsafe.Pointer(&mark))
 		var buf [32]byte
 		var f Frame
 		f.Ptr(unsafe.Pointer(&buf[0])).Int('x').Int(uintptr(len(buf)))
-		growStack(64)
+		growStack(1024)
+		moved <- stackMoved(&mark, before)
 		if err := f.Call(memset); err != nil {
 			t.Error(err)
 		}
 		got <- string(buf[:])
 	}()
-	if s := <-got; s != strings.Repeat("x", 32) {
+	s := <-got
+	if !<-moved {
+		t.Fatal("the stack did not move: the test checks nothing")
+	}
+	if s != strings.Repeat("x", 32) {
 		t.Fatalf("memset through Ptr wrote %q", s)
 	}
 }
 
 func TestLiveCallPointerSurvivesStackGrowth(t *testing.T) {
 	// The same for Call: the uintptr(unsafe.Pointer(...)) argument is made
-	// before Call runs, and the stack can grow inside Call. Calling at
-	// many depths makes the growth land inside Call for some of them.
+	// before Call runs, and the stack may grow inside Call. testHookCall
+	// makes it grow there every time.
 	memset := libSystem(t).MustSym("memset")
-	for depth := 0; depth < 300; depth++ {
-		got := make(chan string)
-		go func() {
-			var buf [32]byte
-			atDepth(depth, func() {
-				Call(memset, uintptr(unsafe.Pointer(&buf[0])), 'x', uintptr(len(buf)))
-			})
-			got <- string(buf[:])
-		}()
-		if s := <-got; s != strings.Repeat("x", 32) {
-			t.Fatalf("depth %d: memset through Call wrote %q", depth, s)
+	got := make(chan string)
+	moved := make(chan bool, 1)
+	go func() {
+		testHookCall = func() {
+			var mark byte
+			before := uintptr(unsafe.Pointer(&mark))
+			growStack(1024)
+			moved <- stackMoved(&mark, before)
 		}
+		defer func() { testHookCall = nil }()
+		var buf [32]byte
+		Call(memset, uintptr(unsafe.Pointer(&buf[0])), 'x', uintptr(len(buf)))
+		got <- string(buf[:])
+	}()
+	s := <-got
+	if !<-moved {
+		t.Fatal("the stack did not move inside Call: the test checks nothing")
 	}
-}
-
-//go:noinline
-func atDepth(n int, f func()) {
-	var pad [48]byte
-	if n == 0 {
-		f()
-		return
+	if s != strings.Repeat("x", 32) {
+		t.Fatalf("memset through Call wrote %q", s)
 	}
-	atDepth(n-1, f)
-	pad[n%len(pad)]++
 }

@@ -2,4 +2,4 @@ module git.radon.win/radon/radui-go
 
 go 1.24
 
-require git.radon.win/radon/radlib-go v0.3.6-0.20261209053212-3c8cce36caaf
+require git.radon.win/radon/radlib-go v0.4.0

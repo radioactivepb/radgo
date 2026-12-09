@@ -24,7 +24,7 @@ import (
 
 func main() {
 	b := build.New(nil)
-	b.App(&build.AppSpec{
+	st := b.App(&build.AppSpec{
 		App: pack.App{
 			ID: "win.radon.Notes", Name: "Notes",
 			Summary: "Write and organize Markdown notes",
@@ -62,5 +62,11 @@ It is built on radui-go and radlib-go, in pure Go.`,
 			Token:      os.Getenv("RADON_GIT_TOKEN"),
 		},
 	})
+	// Notes ships for the default targets only, but radui-go itself is
+	// still vetted for 32-bit Linux, so int size and alignment mistakes
+	// show up in check (and so before release, which depends on it).
+	vet386 := b.Vet("vet-386", &build.VetOptions{Targets: build.MustTargets("linux/386")}).
+		Describe("go vet for linux/386")
+	st.Check.DependOn(vet386)
 	b.Main()
 }

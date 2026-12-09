@@ -1,11 +1,11 @@
 # encoding/jsonpatch design (API sketch, revision 2, 2026-12-09)
 
-Status: sketch, revised after review of c422be9. `patch.go`, `merge.go`
-and `diff.go` hold the documented API; bodies return `errUnimplemented`.
-`doc.go` is the planned package doc in full. Pointers come from
-`encoding/jsonpointer` (same branch, own DESIGN.md). The JSON scanner
-comes from `encoding/internal/jsonscan`, owned by the `sketch/jsonc`
-branch; this package only depends on it.
+Status: Sketch approved by review; waiting for Library Manager approval.
+`patch.go`, `merge.go` and `diff.go` hold the documented API; bodies
+return `errUnimplemented`. `doc.go` is the planned package doc in full.
+Pointers come from `encoding/jsonpointer` (same branch, own DESIGN.md).
+The JSON scanner comes from `encoding/internal/jsonscan`, owned by the
+`sketch/jsonc` branch; this package only depends on it.
 
 ## 1. Purpose and scope
 
@@ -107,7 +107,13 @@ Rationale:
   `var ErrDuplicateKey = jsonscan.ErrDuplicateName`, the same value as
   jsonc's and jsonpointer's, so `errors.Is` works across packages. The
   sketch keeps a local `errors.New` because jsonscan is not on this branch
-  yet; the godoc already states the shared identity.
+  yet; the godoc already states the shared identity. Its message is
+  exactly `"json: duplicate object member"`: a deliberate exception to
+  API.md's package-name prefix rule, because one value is shared by
+  jsonc, jsonpatch and jsonpointer.
+- **`LimitError` text** matches jsonc's form:
+  `jsonpatch: too large: over MaxNodes (4194304 values)`, the unit named
+  per limit.
 - **`Equal` exported**: the §4.6 rule, which `reflect.DeepEqual` gets
   wrong for `json.Number`.
 - **`Validate`** runs inside `DecodePatch` and `Apply` and is exported for
@@ -147,10 +153,17 @@ Rationale:
   (§4: "exactly one").
 - **Number equality.** `json.Number`/`json.Number` (and integer kinds):
   exact decimal compare on (sign, significant digits, exponent), exponents
-  never expanded, `-0 == 0`. If either side is `float64`/`float32`, the
-  other is rounded to nearest `float64` (`strconv.ParseFloat`; overflow
-  gives ±Inf, equal to no finite float) and compared as floats (decided).
-  Non-finite floats and invalid `json.Number` text are
+  never expanded, `-0 == 0`. A `float32` becomes its shortest 32-bit
+  decimal (`strconv.FormatFloat(f, 'g', -1, 32)`) and is compared as a
+  `json.Number`, matching what `ApplyJSON` writes. If either side is
+  `float64`, the other is rounded to nearest `float64`
+  (`strconv.ParseFloat`; overflow gives ±Inf, equal to no finite float)
+  and compared as floats (decided).
+  Mixed rounding makes `Equal` non-transitive across forms
+  (`json.Number` 9007199254740993 = `float64` 9007199254740992 =
+  `json.Number` 9007199254740992, yet the two `json.Number`s differ);
+  documented in the godoc. Non-finite floats and invalid `json.Number`
+  text are
   `ErrUnsupportedType`.
 - **Big numbers.** Text forms keep literals byte for byte. `DecodePatch`
   without `UseNumber` uses `float64` (encoding/json's default) and rejects

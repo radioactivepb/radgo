@@ -47,9 +47,10 @@ var (
 	// Err of a *SyntaxError positioned at the second occurrence.
 	// It is the same value as encoding/jsonc's and encoding/jsonpatch's
 	// ErrDuplicateKey (all three come from one shared scanner), so one
-	// errors.Is test matches any of them. (In this sketch it is still a
-	// separate value; see DESIGN.md.)
-	ErrDuplicateKey = errors.New("jsonpointer: duplicate object member")
+	// errors.Is test matches any of them; its message therefore has the
+	// neutral prefix "json:". (In this sketch it is still a separate
+	// value; see DESIGN.md.)
+	ErrDuplicateKey = errors.New("json: duplicate object member")
 
 	// ErrTooLarge reports GetJSON input over a limit in Options. It is
 	// returned wrapped in a *LimitError naming the limit, itself the Err
@@ -100,10 +101,15 @@ type LimitError struct {
 	Max int64
 }
 
-// Error returns "jsonpointer: over <Limit> (<Max>)", for example
-// "jsonpointer: over MaxDepth (1000)".
+// Error returns "jsonpointer: too large: over <Limit> (<Max> <unit>)",
+// for example "jsonpointer: too large: over MaxDepth (1000 levels)".
 func (e *LimitError) Error() string {
-	return "jsonpointer: over " + e.Limit + " (" + strconv.FormatInt(e.Max, 10) + ")"
+	unit := "bytes"
+	if e.Limit == "MaxDepth" {
+		unit = "levels"
+	}
+	return "jsonpointer: too large: over " + e.Limit + " (" + strconv.FormatInt(e.Max, 10) + " " +
+		unit + ")"
 }
 
 // Unwrap returns ErrTooLarge.

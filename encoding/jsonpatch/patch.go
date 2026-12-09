@@ -47,13 +47,14 @@ var (
 
 	// ErrDuplicateKey reports an object in JSON text input with a member
 	// name more than once, names compared after unescaping ("a" and
-	// "a" are the same), when Options.AllowDuplicateKeys is false.
+	// "\u0061" are the same), when Options.AllowDuplicateKeys is false.
 	// It is returned as the Err of a *SyntaxError positioned at the
 	// second occurrence. It is the same value as encoding/jsonc's and
 	// encoding/jsonpointer's ErrDuplicateKey (all three come from one
-	// shared scanner), so one errors.Is test matches any of them. (In
-	// this sketch it is still a separate value; see DESIGN.md.)
-	ErrDuplicateKey = errors.New("jsonpatch: duplicate object member")
+	// shared scanner), so one errors.Is test matches any of them; its
+	// message therefore has the neutral prefix "json:". (In this sketch
+	// it is still a separate value; see DESIGN.md.)
+	ErrDuplicateKey = errors.New("json: duplicate object member")
 
 	// ErrTooLarge reports input or a result over a limit in Options. It
 	// is returned wrapped in a *LimitError naming the limit.
@@ -156,10 +157,29 @@ type LimitError struct {
 	Max int64
 }
 
-// Error returns "jsonpatch: over <Limit> (<Max>)", for example
-// "jsonpatch: over MaxNodes (4194304)".
+// Error returns "jsonpatch: too large: over <Limit> (<Max> <unit>)", for
+// example "jsonpatch: too large: over MaxNodes (4194304 values)".
 func (e *LimitError) Error() string {
-	return "jsonpatch: over " + e.Limit + " (" + strconv.FormatInt(e.Max, 10) + ")"
+	return "jsonpatch: too large: over " + e.Limit + " (" + strconv.FormatInt(e.Max, 10) + " " +
+		limitUnit(e.Limit) + ")"
+}
+
+// limitUnit returns the unit of the named limit, as documented at
+// LimitError.Limit.
+func limitUnit(limit string) string {
+	switch limit {
+	case "MaxOperations":
+		return "operations"
+	case "MaxDepth":
+		return "levels"
+	case "MaxNodes":
+		return "values"
+	case "MaxSize":
+		return "bytes"
+	case "MaxWork":
+		return "work units"
+	}
+	return "units"
 }
 
 // Unwrap returns ErrTooLarge.
@@ -375,7 +395,8 @@ func (p Patch) Apply(doc any, opt *Options) (any, error) {
 // Numbers in doc are written back exactly as they were. Numbers in the
 // patch's values are written as follows: json.Number as its text,
 // integer kinds in decimal, float64 and float32 as encoding/json formats
-// them (the shortest text that reads back as the same value, with an
+// them (the shortest text that reads back as the same float64, or
+// float32, value, with an
 // exponent only below 1e-6 or from 1e21 up). Object members keep the
 // order they have in doc; members an operation adds go at the end of
 // their object. Strings are re-escaped with encoding/json's rules except
@@ -419,11 +440,17 @@ func ApplyJSON(doc, patch []byte, opt *Options) ([]byte, error) {
 // exactly as decimals, however long: 1, 1.0, 1e0 and 10E-1 are equal,
 // 9007199254740993 and 9007199254740992 are not, and 0 equals -0. No
 // exponent is expanded into digits, so 1e999999999 costs no more than 1.
-// When either number is a float64 or float32, the other is first rounded
-// to the nearest float64 (a json.Number too large becomes infinite and
-// equals no float), and the two float64 values are compared: this is
-// what a test sees when the document was decoded with float64 numbers
-// and the patch with json.Number, or the other way round.
+// A float32 is first turned into its shortest 32-bit decimal text
+// (strconv.FormatFloat(f, 'g', -1, 32), so float32(0.1) is 0.1) and then
+// treated as a json.Number, which is exactly what ApplyJSON writes for
+// it. When either number is a float64, the other is first rounded to the
+// nearest float64 (a json.Number too large becomes infinite and equals
+// no float), and the two float64 values are compared: this is what a
+// test sees when the document was decoded with float64 numbers and the
+// patch with json.Number, or the other way round. Because of that
+// rounding Equal is not transitive across forms: json.Number
+// 9007199254740993 equals float64 9007199254740992, which equals
+// json.Number 9007199254740992, but the two json.Numbers differ.
 //
 // a and b are values as described at Patch.Apply. Equal returns an error
 // wrapping jsonpointer.ErrUnsupportedType for any other Go type, an

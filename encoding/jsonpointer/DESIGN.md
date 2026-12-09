@@ -1,9 +1,10 @@
 # encoding/jsonpointer design (API sketch, revision 2, 2026-12-09)
 
-Status: sketch, revised after review of c422be9. `pointer.go` holds the
-documented API; bodies return `errUnimplemented` or panic, except trivial
-accessors. `doc.go` is the planned package doc in full. The sibling
-package `encoding/jsonpatch` (same branch) builds on it.
+Status: Sketch approved by review; waiting for Library Manager approval.
+`pointer.go` holds the documented API; bodies return `errUnimplemented`
+or panic, except trivial accessors. `doc.go` is the planned package doc
+in full. The sibling package `encoding/jsonpatch` (same branch) builds on
+it.
 
 ## 1. Purpose and scope
 
@@ -111,7 +112,11 @@ Rationale:
   Built on `encoding/internal/jsonscan` (owned by the jsonc branch).
   `ErrDuplicateKey` is planned as `jsonscan.ErrDuplicateName`, the same
   value as jsonc's and jsonpatch's, so `errors.Is` matches across the three
-  packages; the sketch keeps a local value until jsonscan lands.
+  packages; the sketch keeps a local value until jsonscan lands. Its
+  message is exactly `"json: duplicate object member"`, a deliberate
+  exception to API.md's package-name prefix rule because the value is
+  shared by three packages. `LimitError` reads
+  `jsonpointer: too large: over MaxDepth (1000 levels)`, matching jsonc.
 
 ## 4. Error model
 

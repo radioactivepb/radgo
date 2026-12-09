@@ -5,7 +5,7 @@ The running task list for both libraries, kept by the library lead. Josh's main 
 Last updated: Wednesday 2026-12-09, 11:27 AM CT (lead).
 
 **Overall state:** WORKING. Josh said go at 11:21 AM CT. Tier 2 fixes are merged; the security pass and tier 3 are under way. Target: radlib-go and radui-go version matched at v0.5.0. Josh: do NOT release 0.5 yet; only do work that goes into it. No tag, release build or publish.
-Mains: radlib-go 037b450, radui-go 144d45f. Last tags: radlib-go v0.4.0, radui-go v0.3.0.
+Mains before this file was added: radlib-go aa11a62, radui-go 440d72b. Last tags: radlib-go v0.4.0, radui-go v0.3.0.
 
 Work order: tier 1 familiarize, tier 2 bugs, tier 3 minor, tier 4 major and releases, tier 5 features. A later tier doesn't start while an earlier one has workable items.
 
@@ -28,8 +28,8 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 ## Tier 2: bugs and fixes
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
-| 2 | Review and merge a11y fix branches | radui | done: 3 merged (3143ba7, 264c4a7, 0337646); `fix/a11y-darwin-class` closed, it changed no behaviour | reviewer | |
-| 3 | Review and merge PDF ActualText fix | radui | done: merged c1d7bf6; RTL doc note follow-up in `docs/tier2-followups` | reviewer, junior | |
+| 2 | Review and merge a11y fix branches | radui | done: 3 merged by the other team (3143ba7, 264c4a7, 0337646); `fix/a11y-darwin-class` is theirs and stays open (reviewer finding in radui-go DECISIONS.md: no behaviour change) | reviewer | |
+| 3 | Review and merge PDF ActualText fix | radui | done: merged by the other team (c1d7bf6); RTL doc note follow-up in `docs/tier2-followups` | reviewer, junior | |
 | 4 | Confirm DXF zero-height text and EncodeFile fixes | radlib | done: both on main (a8830f4, 5ae60a9); `fix/dxf-followups` already gone | reviewer | |
 | 5 | Security pass over new parsers and network code | radlib | in progress | security auditor | |
 | 6 | Real-Mac QA checklist (see J5) | radui | blocked | QA + Josh | J5 |
@@ -73,4 +73,4 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | 31 | Later widgets | radui | open | senior | tier 4 |
 
 ## The other team
-Josh (11:24 AM CT): two teams work toward v0.5.0 in these repos. This team never reviews, merges, rebases, deletes or pushes to the other team's branches, and checks for overlap before picking up any task, unless the other team asks us to resume their work for them (Josh, 11:25 AM CT). Both files are kept current for the other team's sake. Theirs so far: `rel/v050`, `sec/v050-audit`, `jr/*`, `fix/markdown-footnote-cycle`, and the merge of `fix/a11y-properties-set` (3143ba7).
+Josh (11:24 AM CT): two teams work toward v0.5.0 in these repos. This team never reviews, merges, rebases, deletes or pushes to the other team's branches, and checks for overlap before picking up any task, unless the other team asks us to resume their work for them (Josh, 11:25 AM CT). Both files are kept current for the other team's sake. Theirs, by commit trailer (reviewer check, 11:30 AM CT): every branch in both repos except this team's `docs/*` branches, which includes all `au/*`, `be/*`, `fix/*`, `jr/*`, `sketch/*`, `ui/*`, `tk/apicompat`, `feat/dwg`, `rel/v050`, `sec/v050-audit`, `remove/v0.4.0-legacy`, `release/v0.4` and `rv/mentorsoft-sys`, and today's radui-go merges 3143ba7, 264c4a7, 0337646, c1d7bf6, 0d44c89 and 4067794. So tasks 7, 8, 9, 16, 17, 18, 20 and 26 to 29 name their branches: this team does not act on them unless asked, and the lead is re-scoping this list.

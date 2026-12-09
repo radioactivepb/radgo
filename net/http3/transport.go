@@ -61,7 +61,10 @@ func (e *DialError) Unwrap() error { return e.Err }
 // "scheme://host" prefix removed, as net/http's HTTP/2 transport does, so
 // URL.Opaque may be "//host/path". A :path that is still not an
 // origin-form target (or "*" for OPTIONS), or that holds a control
-// character or space, is an error and nothing is sent.
+// character, space or DEL, is an error and nothing is sent. That includes
+// a raw space in URL.RawQuery, which net/http's HTTP/2 transport sends
+// as is; browsers send it as %20. Extended CONNECT (a ":protocol" entry in
+// req.Header, RFC 9220) is not supported and is an error.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL == nil || req.URL.Scheme != "https" {
 		closeBody(req)
@@ -251,6 +254,9 @@ func requestFields(req *http.Request) ([]HeaderField, error) {
 		authority = req.URL.Host
 	}
 	authority = strings.TrimSuffix(authority, ":443")
+	if _, ok := req.Header[":protocol"]; ok {
+		return nil, errors.New("http3: extended CONNECT not supported")
+	}
 	f := []HeaderField{{Name: ":method", Value: method}}
 	if method != "CONNECT" {
 		path, err := pseudoPath(req, method)

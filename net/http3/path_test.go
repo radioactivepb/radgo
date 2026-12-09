@@ -84,6 +84,9 @@ func TestRequestPathInvalid(t *testing.T) {
 		{"opaque tab after strip", "GET", &url.URL{Scheme: "https", Host: "x", Opaque: "//x/a\tb"}},
 		{"query space", "GET", &url.URL{Scheme: "https", Host: "x", Path: "/a", RawQuery: "a b"}},
 		{"asterisk not OPTIONS", "GET", &url.URL{Scheme: "https", Host: "x", Opaque: "*"}},
+		// HTTP/2 parity: the prefix stripped is scheme://Host exactly, so
+		// a default port in Host must also appear in Opaque.
+		{"opaque host without port", "GET", &url.URL{Scheme: "https", Host: "x:443", Opaque: "//x/p"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,6 +96,14 @@ func TestRequestPathInvalid(t *testing.T) {
 				t.Fatalf("no error, :path %q", p)
 			}
 		})
+	}
+}
+
+func TestExtendedConnect(t *testing.T) {
+	req := &http.Request{Method: "CONNECT", URL: &url.URL{Scheme: "https", Host: "x", Path: "/chat"}, Header: http.Header{":protocol": {"websocket"}}}
+	_, err := requestFields(req)
+	if err == nil || err.Error() != "http3: extended CONNECT not supported" {
+		t.Fatalf("err = %v", err)
 	}
 }
 
@@ -171,6 +182,39 @@ func FuzzRequestPath(f *testing.F) {
 		}
 		if p != "*" && p[0] != '/' {
 			t.Fatalf(":path %q", p)
+		}
+		if p[0] == '/' && !cleanTarget(p) {
+			t.Fatalf(":path %q has a CTL, SP or DEL", p)
+		}
+	})
+}
+
+func cleanTarget(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c <= ' ' || c == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// FuzzRequestPathOriginForm checks that a clean origin-form Opaque is
+// accepted and sent unchanged.
+func FuzzRequestPathOriginForm(f *testing.F) {
+	for _, s := range []string{"/", "/a", "/a%2fb|c?q", "/?", "/a?b=%20", "/a/../b", "/;x"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, opaque string) {
+		if !strings.HasPrefix(opaque, "/") || strings.HasPrefix(opaque, "//") || !cleanTarget(opaque) {
+			return
+		}
+		req := &http.Request{Method: "GET", URL: &url.URL{Scheme: "https", Host: "x", Opaque: opaque}, Header: http.Header{}}
+		fs, err := requestFields(req)
+		if err != nil {
+			t.Fatalf("opaque %q rejected: %v", opaque, err)
+		}
+		if p, _ := fieldValue(fs, ":path"); p != opaque {
+			t.Fatalf("opaque %q sent as %q", opaque, p)
 		}
 	})
 }

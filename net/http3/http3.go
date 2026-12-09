@@ -241,7 +241,8 @@ func (cc *ClientConn) Close() error {
 
 // ConnectionState returns the TLS state of the underlying QUIC
 // connection: the negotiated protocol ("h3"), the cipher suite and the
-// peer's certificates.
+// peer's certificates. A ClientConn exists only once the QUIC handshake
+// has completed, so the state is always that of a finished handshake.
 func (cc *ClientConn) ConnectionState() tls.ConnectionState {
 	return cc.qc.ConnectionState()
 }

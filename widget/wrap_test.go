@@ -44,3 +44,36 @@ func TestTextAreaNoWrap(t *testing.T) {
 		t.Errorf("offset %v after wrapping again", a.Offset())
 	}
 }
+
+func TestTextAreaEditMethods(t *testing.T) {
+	a := NewTextArea()
+	a.SetText("one two")
+	newTestRoot(t, 300, 120, a)
+	if a.CanUndo() {
+		t.Fatal("CanUndo after SetText")
+	}
+	a.Select(4, 7)
+	a.Cut()
+	if a.Text() != "one " || !a.CanUndo() {
+		t.Fatalf("after Cut: %q undo %v", a.Text(), a.CanUndo())
+	}
+	a.Paste()
+	a.Paste()
+	if a.Text() != "one twotwo" {
+		t.Fatalf("after Paste: %q", a.Text())
+	}
+	a.Undo()
+	a.Undo()
+	if a.Text() != "one " || !a.CanRedo() {
+		t.Fatalf("after Undo: %q", a.Text())
+	}
+	a.Redo()
+	if a.Text() != "one two" {
+		t.Fatalf("after Redo: %q", a.Text())
+	}
+	a.SelectAll()
+	a.Copy()
+	if s, e := a.Selection(); s != 0 || e != len(a.Text()) || a.Root().Clipboard() != "one two" {
+		t.Errorf("SelectAll/Copy: %d-%d %q", s, e, a.Root().Clipboard())
+	}
+}

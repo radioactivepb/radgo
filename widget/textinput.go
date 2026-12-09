@@ -315,6 +315,62 @@ func (a *TextArea) Replace(start, end int, s string) {
 	a.sync(false)
 }
 
+// CanUndo reports whether there is an edit to undo.
+func (a *TextArea) CanUndo() bool { return !a.ed.readOnly && len(a.ed.undo) > 0 }
+
+// CanRedo reports whether there is an undone edit to redo.
+func (a *TextArea) CanRedo() bool { return !a.ed.readOnly && len(a.ed.redo) > 0 }
+
+// Undo undoes the last edit, as Ctrl+Z does. OnChange is called.
+func (a *TextArea) Undo() {
+	if a.CanUndo() {
+		a.ed.doUndo(false)
+		a.sync(true)
+	}
+}
+
+// Redo redoes the last undone edit, as Ctrl+Shift+Z does.
+func (a *TextArea) Redo() {
+	if a.CanRedo() {
+		a.ed.doUndo(true)
+		a.sync(true)
+	}
+}
+
+// Cut moves the selection to the clipboard, as Ctrl+X does. It needs the
+// TextArea to be in a Root.
+func (a *TextArea) Cut() {
+	r := a.root
+	if r == nil || a.ed.readOnly || !a.ed.hasSelection() {
+		return
+	}
+	r.SetClipboard(a.ed.selectedText())
+	a.ed.insert("", kindNone)
+	a.sync(true)
+}
+
+// Copy puts the selection on the clipboard, as Ctrl+C does.
+func (a *TextArea) Copy() {
+	if r := a.root; r != nil && a.ed.hasSelection() {
+		r.SetClipboard(a.ed.selectedText())
+	}
+}
+
+// Paste inserts the clipboard's text at the caret, as Ctrl+V does.
+func (a *TextArea) Paste() {
+	if r := a.root; r != nil && !a.ed.readOnly {
+		a.ed.paste(r.Clipboard())
+		a.sync(true)
+	}
+}
+
+// SelectAll selects the whole text.
+func (a *TextArea) SelectAll() {
+	a.ed.anchor, a.ed.caret = 0, len(a.ed.text)
+	a.ed.publishPrimary()
+	a.Invalidate()
+}
+
 // SetReadOnly stops edits but allows selecting and copying.
 func (a *TextArea) SetReadOnly(ro bool) { a.ed.readOnly = ro; a.Invalidate() }
 

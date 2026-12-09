@@ -34,7 +34,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | B14 | F5 Low: 2^28-pixel default limits in webp, apng, gifanim | radlib | deferred (default change) | | Josh or next round |
 | B15 | 7z fuzz target barely runs (0.2 execs/s, header CRC rejects mutations); build a fast header fuzzer | radlib `test/sevenzip-fuzz` (730b8b3) | in review; new FuzzHeader runs ~4,100 execs/s, 5 min with 0 failures | senior, reviewer | |
 | B7 | Test gaps: list packages under 50% coverage (`go test -cover`), add table tests for the most-used ones first | both `test/coverage-*` | in progress | junior | |
-| B8 | Cross-platform test runs: `GOOS=darwin` and `windows` builds and vet; real-machine runs wait on Josh's Mac and a Windows box | both | in progress | QA | |
+| B8 | Cross-platform: test binaries compile for darwin arm64/amd64, windows, freebsd; radui race tests against radlib main | both | done: all pass (cross-compiled only; real Mac and Windows runs wait on Josh) | QA | |
 | B9 | widget fileURLPath: `file:` URLs with no path lost the dropped text | radui | done: merged c341ee7 | junior, reviewer | |
 | B10 | doc/markdown: deeply nested lists were O(depth³) slow; now cached like cmark | radlib | done: merged 28a1410 | senior, reviewer | |
 | B11 | web/css TestLinearBlocks times out under -race only | radlib | closed: the other team's `fix/v050-race-timing` already fixes it; our branch deleted | junior | |

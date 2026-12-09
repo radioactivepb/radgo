@@ -17,12 +17,12 @@ One dated line per decision: who decided and why. Add a line when a decision is 
 - 2026-12-09 5:49 AM CT, lead PM: major.minor match across radlib-go and radui-go (patch numbers are independent). Strict semver from v0.5.0: patches never change API, and a breaking change is listed in api-breaks.txt and the release note and waits for the next minor. Pending Josh's word for v0.5.0 as the first matched pair. (PLAN.md "Versioning policy".)
 - 2026-12-09 5:18 AM CT, Josh via the lead PM: bugs and removing Experimental labels come before large features; huge browser features (JS engine, GPU renderer, web/dom, web/layout, CSS engine) stay paused. Work order: read in, bugs, minor, major, features. (PLAN.md "Priorities", handoff-2026-12-09.md.)
 - 2026-12-08, Josh: zero values and nil options keep their meaning forever; add rather than change; replace an API with a `// Deprecated:` note. (API.md "Compatibility and deprecation".)
-- Print2CAD and MentorSoft are no longer part of this project (Josh, 2026-12-09); the scope is radlib-go and radui-go only.
+- 2026-12-09, Josh as relayed by the lead: Print2CAD and MentorSoft are no longer part of this project; the scope is radlib-go and radui-go only. (Not yet written in PLAN.md or the handoff, and PLAN.md still plans around both apps, for example their v0.5.0 pins and feat/scan: confirm with Josh and update PLAN.md. Reviewer note, 2026-12-09 7:15 AM CT.)
 
 ## radlib-go specific
 
 - 2026-12-08, lead PM: cad/dwg removed from radlib-go because it was derived from LibreDWG (GPL) notes, so not clean-room. Any DWG work is a clean-room rewrite from the ODA specification only, by a session that never saw LibreDWG or Print2CAD's DWG notes; every structure is cited in `cad/dwg/PROVENANCE.md`. (PLAN.md "Clean-room cad/dwg writer: brief", handoff section 7.)
-- 2026-12-08, Josh: cookiejar treats an empty last `Domain=` as host-only (RFC 6265bis 5.6.3, Chromium); the HTTP cache gets optional partitioning (`WithPartition`). (PLAN.md, cookiejar and httpcache notes.)
+- 2026-12-08, coordinator for Josh: cookiejar treats an empty last `Domain=` as host-only (RFC 6265bis 5.6.3, Chromium); the HTTP cache gets optional partitioning (`WithPartition`). (PLAN.md, cookiejar and httpcache notes.)
 - 2026-12-08, lead PM: app/update is not adopted on Windows by any app until Josh's run of its test binary passes. (PLAN.md "app/update on Windows".)
 - 2026-12-08, Josh: no package removals; the library is a wealth of tools, and app PRs add only what the app uses. (PLAN.md, 0347880, 4d56e31.)
 - 2026-12-08 9:21 PM CT, lead PM: Vulkan loading by a fake-cgo shim with conditions; details in PLAN.md "GPU: permanent loader plan" (pending decisions with Josh).

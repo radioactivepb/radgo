@@ -43,18 +43,11 @@ Bugs found anywhere (QA, reviewer, security-auditor, app teams) come to the lead
 
 Roles message each other with the claude-code-remote `send_message` tool, by session id. Only handoffs and blockers: no progress chatter (Josh asked to save tokens). Only the lead contacts the lead PM, the app PMs or Josh.
 
-## Chat shorthand (Josh, 2026-12-09; optional)
-
-**Rule (Josh, 2026-12-09, 3:47 PM CT):** "Shorthand will not be enforced anymore. Now just an option, and even then, just an option for messages and reports." Shorthand may be used in messages and reports between sessions; reasoning, briefs and end-of-turn text are in normal language. Prose reports are not sent back. Commits, code comments, docs and .md prose, release notes and PR text are plain English. Only the lead PM writes to Josh.
-
-- End-of-turn text (every session, lead included): a short summary; Josh asks if he wants more.
-- When shorthand is used, the codes are in [SHORTHAND.md](SHORTHAND.md), the only reference; new codes go there first.
-
 ## Halt and prepare for handoff (Josh, standing rule)
 
 "if I say to halt and prepare for handoff, that will always mean to stop ASAP when a stopping point can be reached, and write to all the .md files necessary to brief the other team. You will also use this time to clean up stale .md files. Make sure this is known by the other team as well." Every role stops at the nearest clean point and pushes its work in progress; the lead updates HANDOFF.md ("Start here"), TASKS.md, DECISIONS.md and TEAM.md, sweeps stale .md files, runs `git push` and checks each file is on origin/main, and reports to the lead PM. See [HANDOFF.md](HANDOFF.md).
 
-**Coordination files stay in the repo (Josh, standing rule):** "Make sure it is known that all md files like tasks handoff morning shorthand etc will stay in the repo!" HANDOFF.md, TASKS.md (with Josh's list under "Needs Josh"), SHORTHAND.md, TEAM.md, DECISIONS.md and PLAN.md are committed and pushed to main, never kept only in a workspace.
+**Coordination files stay in the repo (Josh, standing rule):** HANDOFF.md, TASKS.md (with Josh's list under "Needs Josh"), TEAM.md, DECISIONS.md and PLAN.md are committed and pushed to main, never kept only in a workspace.
 
 ## What goes where (lead PM, 2026-12-09)
 
@@ -65,7 +58,6 @@ Every coordination file lives in the repo, committed and pushed to main; nothing
 - **DECISIONS.md**: settled decisions and Josh's standing rules, dated, quoted verbatim where Josh said them.
 - **PLAN.md**: goals, tier order and roadmap.
 - **TEAM.md**: roster, flow and this file map.
-- **SHORTHAND.md**: the shorthand codes; the only reference.
 - **release/**: release notes, checklists, test plans, security and audit reports, branch inventories.
 
 ## Token rules (Josh, 2026-12-09; every team and project)
@@ -74,6 +66,4 @@ Every coordination file lives in the repo, committed and pushed to main; nothing
 2. Short-lived workers: one worker per batch or task. End it when done; don't keep idle workers.
 3. Model fit: Sonnet or Haiku for docs, stale branches and mechanical work. Opus or Fable only for conflicts, review and security.
 4. Small output: tests show failures only (`-run`, `| tail`, filtered `-json`). Don't dump full logs or diffs into context; read only the hunks you need.
-5. Shorthand is optional, and only for messages and reports (Josh, 3:47 PM CT); reasoning, briefs and end-of-turn text are in normal language.
-6. No polling or sleep loops; wait for notifications.
-7. Codes: only those in SHORTHAND.md; add a new one there first.
+5. No polling or sleep loops; wait for notifications.

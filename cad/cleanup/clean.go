@@ -26,8 +26,11 @@ type lineRec struct {
 // in buckets of about 1e-5 rad; two pieces whose directions differ by more
 // than about half a bucket (5 µrad) may not be merged. A NaN, negative or
 // infinite tol is treated as 0. Pieces with NaN or infinite coordinates are
-// returned unchanged. The output is deterministic: the same input always
-// gives the same output, and reordering the input gives the same set of lines.
+// returned unchanged. Pieces no longer than tol/100, including zero-length
+// ones, are dropped. The output is deterministic: the same input always gives
+// the same output. Reordering the input can change which near-parallel
+// pieces merge, because each piece is compared with the first piece of its
+// group.
 func MergeCollinear(lines []Piece, tol float64) []Piece {
 	if !(tol >= 0) || math.IsInf(tol, 0) {
 		tol = 0 // NaN, negative or infinite

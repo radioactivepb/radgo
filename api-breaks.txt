@@ -30,3 +30,4 @@ app/build: pack.App.Version and pack.App.ReleaseDate: empty values given to AppI
 archive/extract: Options.MaxBytes: zero now means DefaultMaxBytes (4 GiB) instead of no limit; a negative value means no limit — v0.5.0 — zero limits failed open on untrusted archives (DECISIONS 2e358a7)
 archive/extract: Options.MaxFiles: zero now means DefaultMaxFiles (65,536 entries) instead of no limit; a negative value means no limit — v0.5.0 — zero limits failed open on untrusted archives (DECISIONS 2e358a7)
 auth/webauthn: Session.Expires: zero means already expired (rejected with ErrSessionExpired) instead of never expiring — v0.5.0 — a stored or hand-made session without an expiry failed open
+crypto/pkcs12: Decode: a file with no MAC (no MacData) is rejected with an error wrapping ErrNoMAC instead of being decoded without an integrity check (DecodeChainWith with DecodeOptions.AllowNoMAC accepts it) — v0.5.0 — fail closed, like x/crypto "no MAC in data"

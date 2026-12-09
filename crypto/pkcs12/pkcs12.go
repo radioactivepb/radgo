@@ -2,6 +2,11 @@
 // certificate and any CA certificates. It understands the modern OpenSSL 3
 // layout (PBES2 with PBKDF2 and AES, HMAC-SHA256 MAC) and the legacy one
 // (pbeWithSHAAnd3-KeyTripleDES-CBC, pbeWithSHAAnd40BitRC2-CBC, SHA-1 MAC).
+//
+// A file must carry a MAC (password integrity); files without one are
+// rejected with ErrNoMAC unless DecodeOptions.AllowNoMAC is set. Key
+// derivation work is bounded per derivation and for the whole file, and
+// the number of bags is bounded (see DecodeOptions).
 package pkcs12
 
 import (
@@ -29,6 +34,56 @@ import (
 // ErrIncorrectPassword is returned when the MAC does not verify or a bag
 // does not decrypt.
 var ErrIncorrectPassword = errors.New("pkcs12: wrong password")
+
+// ErrNoMAC is returned when a file has no MAC (no MacData), so nothing
+// protects its contents from tampering. DecodeChainWith with
+// DecodeOptions.AllowNoMAC accepts such files.
+var ErrNoMAC = errors.New("pkcs12: no MAC in data")
+
+// ErrTooLarge is wrapped by the error returned when a file goes over one of
+// the limits in DecodeOptions: iterations per key derivation, iterations
+// in total, or the number of bags.
+var ErrTooLarge = errors.New("pkcs12: too large")
+
+// Default limits, used when the matching DecodeOptions field is zero.
+const (
+	// DefaultMaxIterations is the most iterations one key derivation
+	// (the MAC key, or one encrypted bag or content) may ask for.
+	DefaultMaxIterations = 10_000_000
+	// DefaultMaxTotalIterations is the most iterations all the key
+	// derivations of one file may ask for together.
+	DefaultMaxTotalIterations = 2 * DefaultMaxIterations
+	// DefaultMaxBags is the most safe bags (keys, certificates and any
+	// others) one file may hold.
+	DefaultMaxBags = 1024
+)
+
+// DecodeOptions changes how DecodeChainWith reads a file. The zero value
+// (and a nil *DecodeOptions) is what Decode uses: a MAC is required and
+// the Default limits apply. A zero or negative limit means its default.
+//
+// Key-derivation work is counted in iterations: each derivation is charged
+// its iteration count, and the legacy PKCS#12 encryption schemes (3DES,
+// RC2) run two derivations, a key and an IV. With an empty password the
+// MAC may be checked twice (OpenSSL writes the empty password two ways),
+// and the second check is charged too. PBES2 (AES) bags are also limited
+// to 10,000,000 iterations by crypto/pkcs8, whatever MaxIterations says.
+type DecodeOptions struct {
+	// AllowNoMAC accepts a file with no MAC. Its contents are then not
+	// integrity-checked: anyone can change unencrypted bags (such as the
+	// certificates) without knowing the password. False rejects such a
+	// file with ErrNoMAC.
+	AllowNoMAC bool
+	// MaxIterations is the most iterations one key derivation may ask
+	// for. Zero means DefaultMaxIterations.
+	MaxIterations int
+	// MaxTotalIterations is the most iterations all key derivations of
+	// the file may ask for together. Zero means DefaultMaxTotalIterations.
+	MaxTotalIterations int
+	// MaxBags is the most safe bags the file may hold. Zero means
+	// DefaultMaxBags.
+	MaxBags int
+}
 
 var (
 	oidData          = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 1}
@@ -119,7 +174,98 @@ type encryptedPrivateKeyInfo struct {
 
 // Decode reads a PKCS#12 file. It returns the private key, the certificate
 // that belongs to it and the remaining certificates (usually the CA chain).
+//
+// Decode is DecodeChainWith(data, password, nil): a file must carry a MAC
+// (a file without one is rejected with an error wrapping ErrNoMAC) and the
+// default limits apply (DefaultMaxIterations per key derivation,
+// DefaultMaxTotalIterations for the whole file, DefaultMaxBags bags); going
+// over a limit returns an error wrapping ErrTooLarge. A wrong password
+// returns ErrIncorrectPassword. Decode is safe for concurrent use.
 func Decode(data []byte, password string) (key crypto.PrivateKey, leaf *x509.Certificate, chain []*x509.Certificate, err error) {
+	return decode(data, password, nil)
+}
+
+// DecodeChainWith is Decode with options. A nil opt means the defaults,
+// the same as Decode. It is safe for concurrent use.
+func DecodeChainWith(pfxData []byte, password string, opt *DecodeOptions) (privateKey any, certificate *x509.Certificate, caCerts []*x509.Certificate, err error) {
+	k, c, chain, err := decode(pfxData, password, opt)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return k, c, chain, nil
+}
+
+// budget counts PKCS#12 and PBKDF2 key-derivation iterations.
+type budget struct {
+	perKDF int // most iterations one derivation may ask for
+	total  int // most iterations for the whole file
+	left   int // iterations left for the whole file
+}
+
+// charge takes n derivations of iter iterations each from the budget.
+func (b *budget) charge(iter, n int) error {
+	if iter <= 0 {
+		return errors.New("pkcs12: bad iteration count")
+	}
+	if iter > b.perKDF {
+		return fmt.Errorf("%w: iteration count %d over the limit of %d", ErrTooLarge, iter, b.perKDF)
+	}
+	for ; n > 0; n-- {
+		if iter > b.left {
+			return fmt.Errorf("%w: key derivations need more than %d iterations in total", ErrTooLarge, b.total)
+		}
+		b.left -= iter
+	}
+	return nil
+}
+
+// pbeCost returns the iteration count of a bag or content encryption
+// algorithm and how many derivations it runs: the legacy PKCS#12 schemes
+// derive a key and an IV (two), PBES2 derives one key. A PBES2 header that
+// does not parse costs nothing here; pkcs8 rejects it later.
+func pbeCost(alg algID) (iter, n int, err error) {
+	if alg.Algorithm.Equal(oidPBES2) {
+		var p struct {
+			KDF algID
+			Enc algID
+		}
+		if _, err := asn1.Unmarshal(alg.Parameters.FullBytes, &p); err != nil {
+			return 0, 0, nil
+		}
+		var kp struct {
+			Salt []byte
+			Iter int
+			Rest asn1.RawValue `asn1:"optional"`
+			More asn1.RawValue `asn1:"optional"`
+		}
+		if _, err := asn1.Unmarshal(p.KDF.Parameters.FullBytes, &kp); err != nil {
+			return 0, 0, nil
+		}
+		return kp.Iter, 1, nil
+	}
+	var p pbeParams
+	if _, err := asn1.Unmarshal(alg.Parameters.FullBytes, &p); err != nil {
+		return 0, 0, fmt.Errorf("pkcs12: %w", err)
+	}
+	return p.Iterations, 2, nil
+}
+
+func decode(data []byte, password string, opt *DecodeOptions) (key crypto.PrivateKey, leaf *x509.Certificate, chain []*x509.Certificate, err error) {
+	var o DecodeOptions
+	if opt != nil {
+		o = *opt
+	}
+	if o.MaxIterations <= 0 {
+		o.MaxIterations = DefaultMaxIterations
+	}
+	if o.MaxTotalIterations <= 0 {
+		o.MaxTotalIterations = DefaultMaxTotalIterations
+	}
+	if o.MaxBags <= 0 {
+		o.MaxBags = DefaultMaxBags
+	}
+	work := budget{perKDF: o.MaxIterations, total: o.MaxTotalIterations, left: o.MaxTotalIterations}
+
 	var p pfx
 	rest, err := asn1.Unmarshal(data, &p)
 	if err != nil {
@@ -138,15 +284,58 @@ func Decode(data []byte, password string) (key crypto.PrivateKey, leaf *x509.Cer
 	if _, err := asn1.Unmarshal(p.AuthSafe.Content.Bytes, &authSafe); err != nil {
 		return nil, nil, nil, fmt.Errorf("pkcs12: %w", err)
 	}
+	hasMAC := len(p.MacData.Mac.Algorithm.Algorithm) > 0
+	if !hasMAC && !o.AllowNoMAC {
+		return nil, nil, nil, ErrNoMAC
+	}
+
+	var infos []contentInfo
+	if _, err := asn1.Unmarshal(authSafe, &infos); err != nil {
+		return nil, nil, nil, fmt.Errorf("pkcs12: %w", err)
+	}
+	// Charge every derivation known before any is run, so a file whose
+	// MAC and encrypted contents together are over budget fails at once.
+	if hasMAC {
+		if p.MacData.Iterations <= 0 {
+			return nil, nil, nil, errors.New("pkcs12: bad MAC iteration count")
+		}
+		if err := work.charge(p.MacData.Iterations, 1); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	eds := make([]*encryptedData, len(infos))
+	for i, ci := range infos {
+		if !ci.ContentType.Equal(oidEncryptedData) {
+			continue
+		}
+		var ed encryptedData
+		if _, err := asn1.Unmarshal(ci.Content.Bytes, &ed); err != nil {
+			return nil, nil, nil, fmt.Errorf("pkcs12: %w", err)
+		}
+		iter, n, err := pbeCost(ed.Info.Algorithm)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if n > 0 {
+			if err := work.charge(iter, n); err != nil {
+				return nil, nil, nil, err
+			}
+		}
+		eds[i] = &ed
+	}
+
 	// The BMPString password: OpenSSL treats an empty password as either
 	// zero bytes or a lone terminator depending on version, so try both.
 	bmp := bmpPassword(password)
-	if len(p.MacData.Mac.Algorithm.Algorithm) > 0 {
+	if hasMAC {
 		ok, err := verifyMAC(&p.MacData, authSafe, bmp)
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		if !ok && password == "" {
+			if err := work.charge(p.MacData.Iterations, 1); err != nil {
+				return nil, nil, nil, err
+			}
 			bmp = nil
 			ok, _ = verifyMAC(&p.MacData, authSafe, bmp)
 		}
@@ -155,10 +344,6 @@ func Decode(data []byte, password string) (key crypto.PrivateKey, leaf *x509.Cer
 		}
 	}
 
-	var infos []contentInfo
-	if _, err := asn1.Unmarshal(authSafe, &infos); err != nil {
-		return nil, nil, nil, fmt.Errorf("pkcs12: %w", err)
-	}
 	type keyEntry struct {
 		key crypto.PrivateKey
 		id  []byte
@@ -169,7 +354,8 @@ func Decode(data []byte, password string) (key crypto.PrivateKey, leaf *x509.Cer
 	}
 	var keys []keyEntry
 	var certs []certEntry
-	for _, ci := range infos {
+	nbags := 0
+	for i, ci := range infos {
 		var contents []byte
 		switch {
 		case ci.ContentType.Equal(oidData):
@@ -177,10 +363,7 @@ func Decode(data []byte, password string) (key crypto.PrivateKey, leaf *x509.Cer
 				return nil, nil, nil, fmt.Errorf("pkcs12: %w", err)
 			}
 		case ci.ContentType.Equal(oidEncryptedData):
-			var ed encryptedData
-			if _, err := asn1.Unmarshal(ci.Content.Bytes, &ed); err != nil {
-				return nil, nil, nil, fmt.Errorf("pkcs12: %w", err)
-			}
+			ed := eds[i]
 			if contents, err = decrypt(ed.Info.Algorithm, ed.Info.Content, password, bmp); err != nil {
 				return nil, nil, nil, err
 			}
@@ -190,6 +373,9 @@ func Decode(data []byte, password string) (key crypto.PrivateKey, leaf *x509.Cer
 		var bags []safeBag
 		if _, err := asn1.Unmarshal(contents, &bags); err != nil {
 			return nil, nil, nil, fmt.Errorf("pkcs12: %w", err)
+		}
+		if nbags += len(bags); nbags > o.MaxBags {
+			return nil, nil, nil, fmt.Errorf("%w: more than %d bags", ErrTooLarge, o.MaxBags)
 		}
 		for _, b := range bags {
 			id := localKeyID(b.Attributes)
@@ -213,6 +399,19 @@ func Decode(data []byte, password string) (key crypto.PrivateKey, leaf *x509.Cer
 					var epki encryptedPrivateKeyInfo
 					if _, err := asn1.Unmarshal(der, &epki); err != nil {
 						return nil, nil, nil, fmt.Errorf("pkcs12: %w", err)
+					}
+					// Only a budget refusal is reported as itself; every
+					// other failure here reads as a wrong password.
+					iter, n, err := pbeCost(epki.Algorithm)
+					if err != nil {
+						return nil, nil, nil, ErrIncorrectPassword
+					}
+					if n > 0 {
+						if err := work.charge(iter, n); errors.Is(err, ErrTooLarge) {
+							return nil, nil, nil, err
+						} else if err != nil {
+							return nil, nil, nil, ErrIncorrectPassword
+						}
 					}
 					if epki.Algorithm.Algorithm.Equal(oidPBES2) {
 						der, err = pkcs8.DecryptPKCS8(der, []byte(password))
@@ -334,7 +533,7 @@ func verifyMAC(md *macData, content, bmp []byte) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if md.Iterations <= 0 || md.Iterations > 10_000_000 {
+	if md.Iterations <= 0 {
 		return false, errors.New("pkcs12: bad MAC iteration count")
 	}
 	key := kdf(h, v, h().Size(), 3, md.MacSalt, bmp, md.Iterations)
@@ -407,7 +606,7 @@ func decrypt(alg algID, data []byte, password string, bmp []byte) ([]byte, error
 	if _, err := asn1.Unmarshal(alg.Parameters.FullBytes, &p); err != nil {
 		return nil, fmt.Errorf("pkcs12: %w", err)
 	}
-	if p.Iterations <= 0 || p.Iterations > 10_000_000 {
+	if p.Iterations <= 0 {
 		return nil, errors.New("pkcs12: bad iteration count")
 	}
 	var block cipher.Block

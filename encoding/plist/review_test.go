@@ -119,8 +119,9 @@ func TestXMLIntegerSyntax(t *testing.T) {
 	for in, want := range map[string]any{
 		"010": int64(10), "-010": int64(-10), "+5": int64(5), "0": int64(0),
 		"0x10": int64(16), "-0x10": int64(-16), " 42\n": int64(42),
-		"18446744073709551615": uint64(1<<64 - 1),
-		"0x-5":                 nil, "--5": nil, "1_000": nil, "0b11": nil, "0o7": nil, "": nil, "0x": nil, "1e3": nil,
+		"18446744073709551615": uint64(1<<64 - 1), "+18446744073709551615": uint64(1<<64 - 1),
+		"- 5": int64(-5), "+ 5": int64(5), "-\n0x10": int64(-16), "-18446744073709551615": nil,
+		"0x-5": nil, "--5": nil, "1_000": nil, "0b11": nil, "0o7": nil, "": nil, "0x": nil, "1e3": nil,
 	} {
 		var v any
 		_, err := Unmarshal([]byte("<plist><integer>"+in+"</integer></plist>"), &v)
@@ -182,5 +183,25 @@ func TestBinaryLargeInput(t *testing.T) {
 	var back map[string][]byte
 	if _, err := Unmarshal(b, &back); err != nil || len(back["k"]) != len(blob) {
 		t.Fatalf("40 MB data: %d bytes, %v", len(back["k"]), err)
+	}
+}
+
+// A Marshaler that returns a new pointer to itself each time has no
+// repeated address for the cycle check to see (the values are kept
+// alive so that the allocator cannot reuse an address).
+type fresh struct{ n int }
+
+var freshKeep []*fresh
+
+func (*fresh) MarshalPlist() (any, error) {
+	f := &fresh{n: len(freshKeep)}
+	freshKeep = append(freshKeep, f)
+	return f, nil
+}
+
+func TestMarshalFreshMarshaler(t *testing.T) {
+	freshKeep = nil
+	if _, err := Marshal(&fresh{}, XML); err == nil {
+		t.Fatal("no error")
 	}
 }

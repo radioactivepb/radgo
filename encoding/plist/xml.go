@@ -194,7 +194,8 @@ func readValue(d *xml.Decoder, se xml.StartElement, depth int) (any, error) {
 		base := 10
 		sign := ""
 		if s != "" && (s[0] == '+' || s[0] == '-') {
-			sign, s = s[:1], s[1:]
+			// CFPropertyList allows white space after the sign.
+			sign, s = s[:1], strings.TrimLeft(s[1:], " \t\r\n")
 		}
 		if len(s) > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
 			base, s = 16, s[2:]
@@ -202,12 +203,13 @@ func readValue(d *xml.Decoder, se xml.StartElement, depth int) (any, error) {
 		if s != "" && (s[0] == '+' || s[0] == '-') {
 			return nil, fmt.Errorf("plist: bad integer %q", s)
 		}
-		s = sign + s
-		if n, err := strconv.ParseInt(s, base, 64); err == nil {
+		if n, err := strconv.ParseInt(sign+s, base, 64); err == nil {
 			return n, nil
 		}
-		if n, err := strconv.ParseUint(s, base, 64); err == nil {
-			return n, nil
+		if sign != "-" { // ParseUint takes no sign, and "+" is allowed here
+			if n, err := strconv.ParseUint(s, base, 64); err == nil {
+				return n, nil
+			}
 		}
 		return nil, fmt.Errorf("plist: bad integer %q", s)
 	case "real":

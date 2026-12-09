@@ -20,6 +20,11 @@
 // int64 (uint64 for integers above MaxInt64), float64, bool, time.Time,
 // []byte, []any, map[string]any, and UID (binary property lists'
 // NSKeyedArchiver references).
+//
+// In XML, an <integer> is decimal, or hexadecimal with a 0x prefix, with
+// an optional sign that may be followed by white space; leading zeros do
+// not mean octal ("010" is 10), and underscores and 0b or 0o prefixes are
+// errors. Values above MaxInt64 up to MaxUint64 decode as uint64.
 package plist
 
 import (
@@ -64,6 +69,12 @@ type Unmarshaler interface {
 }
 
 // Marshal encodes v in the given format.
+//
+// Nesting is limited to 512 levels, the same as Unmarshal accepts, and a
+// value that contains itself (a map, slice or pointer cycle) is an error,
+// as is a MarshalPlist method whose results keep nesting. An XML property
+// list holds dates only in the years 0000 to 9999: a time.Time outside
+// them is an error for XML (the binary format has no such limit).
 func Marshal(v any, f Format) ([]byte, error) {
 	val, err := toValue(reflect.ValueOf(v), &toState{})
 	if err != nil {
@@ -107,8 +118,9 @@ var timeType = reflect.TypeOf(time.Time{})
 // contains itself is an error rather than a stack overflow (which no
 // recover can catch), and bounds nesting like the decoders do.
 type toState struct {
-	depth int
-	open  map[openKey]bool
+	depth    int
+	marshals int // MarshalPlist calls open: a Marshaler may return a fresh value every time
+	open     map[openKey]bool
 }
 
 type openKey struct {
@@ -171,6 +183,10 @@ func toValue(rv reflect.Value, st *toState) (any, error) {
 		if rv.Kind() == reflect.Pointer && rv.IsNil() {
 			return nil, nil
 		}
+		if st.marshals++; st.marshals > maxDepth {
+			return nil, errors.New("plist: MarshalPlist results nest too deeply")
+		}
+		defer func() { st.marshals-- }()
 		v, err := rv.Interface().(Marshaler).MarshalPlist()
 		if err != nil {
 			return nil, err

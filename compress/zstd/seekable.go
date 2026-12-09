@@ -146,9 +146,24 @@ func NewSeekableReader(ra io.ReaderAt, size int64, dicts ...*Dict) (*SeekableRea
 	return newSeekableReader(ra, size, maxWindowSize, dicts)
 }
 
-// NewSeekableReaderOptions is NewSeekableReader with options; a nil opt
-// is the zero ReaderOptions. A frame whose window exceeds opt.MaxWindow
-// fails, when it is read, with an error matching ErrWindowTooLarge.
+// NewSeekableReaderOptions is NewSeekableReader with the window limit and
+// dictionaries in opt; a nil opt is the zero ReaderOptions. It reads the
+// seek table at once and fails if opt is invalid (MaxWindow out of
+// range), with ErrSeekTable for a missing or malformed table, or with an
+// error from ra.
+//
+// Frames are decoded on demand. Reading from one whose window exceeds
+// opt.MaxWindow (for a Single_Segment frame, as NewSeekableWriter
+// writes, its decompressed size) fails with an error matching
+// ErrWindowTooLarge. Other read errors are those NewReaderOptions lists,
+// plus ErrChecksum for a seek-table checksum mismatch.
+//
+// ra, opt.Dicts and its dictionaries are kept, not copied, for the
+// reader's lifetime; opt itself is not. ReadAt calls are serialized, so
+// ra is never read concurrently; Read and Seek are not safe for
+// concurrent use. Close releases the open frame decoder. The window
+// limit bounds the memory that decoder keeps, not the size of what is
+// read.
 func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*SeekableReader, error) {
 	mw, err := opt.maxWindow()
 	if err != nil {
@@ -211,8 +226,7 @@ func newSeekableReader(ra io.ReaderAt, size int64, maxWindow int, dicts []*Dict)
 	}
 	r, err := seekable.New(segs, func(i int) (io.Reader, error) {
 		s := segs[i]
-		d := NewReaderDict(io.NewSectionReader(ra, s.Off, s.Len), dicts...)
-		d.(*reader).d.maxWindow = maxWindow
+		d := newReader(io.NewSectionReader(ra, s.Off, s.Len), maxWindow, dicts)
 		if !hasSum {
 			return d, nil
 		}

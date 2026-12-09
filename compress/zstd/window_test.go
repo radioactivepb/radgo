@@ -268,3 +268,24 @@ func TestSeekableReaderOptions(t *testing.T) {
 		t.Fatalf("32 KiB limit ReadAt: %v", err)
 	}
 }
+
+// A frame over the limit after a valid one: the first frame's output
+// arrives, then the error.
+func TestMaxWindowSecondFrame(t *testing.T) {
+	in := append(windowFrame(13<<3), windowFrame(13<<3|1)...)
+	http := &ReaderOptions{MaxWindow: HTTPMaxWindow}
+	r, err := NewReaderOptions(bytes.NewReader(in), http)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(r)
+	if string(got) != "a" || !errors.Is(err, ErrWindowTooLarge) {
+		t.Fatalf("NewReaderOptions: %q %v", got, err)
+	}
+	if out, err := DecodeOptions(in, http); out != nil || !errors.Is(err, ErrWindowTooLarge) {
+		t.Fatalf("DecodeOptions: %q %v", out, err)
+	}
+	if out, err := Decode(in); err != nil || string(out) != "aa" {
+		t.Fatalf("Decode: %q %v", out, err)
+	}
+}

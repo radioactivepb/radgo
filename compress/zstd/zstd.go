@@ -1,5 +1,52 @@
 // Package zstd implements a Zstandard encoder and decoder (RFC 8878),
-// including dictionaries, using only the Go standard library.
+// including dictionaries, the seekable format and the dictionary-compressed
+// HTTP coding (dcz), using only the Go standard library.
+//
+// Use it to read and write .zst files and streams, to decode HTTP bodies
+// sent with Content-Encoding: zstd, and to compress many small, similar
+// messages well with a trained dictionary (BuildDict). Do not use it when
+// interoperability with gzip-only peers matters (use compress/gzip), or
+// for random access into data you also need to append to (the seekable
+// format is write-once).
+//
+// # Quick start
+//
+// In memory:
+//
+//	c, err := zstd.Encode(data, nil) // level 3; &zstd.WriterOptions{Level: 19} for smaller
+//	back, err := zstd.Decode(c)
+//
+// Streaming:
+//
+//	w, err := zstd.NewWriter(dst, &zstd.WriterOptions{Level: 3})
+//	_, err = io.Copy(w, src)
+//	err = w.Close() // finishes the frame
+//
+//	r := zstd.NewReader(src)
+//	defer r.Close()
+//	_, err = io.Copy(dst, r)
+//
+// Decoders accept frames with windows up to 128 MiB (DefaultMaxWindow),
+// libzstd's default, and fail with an error matching ErrWindowTooLarge
+// above that; ErrCorrupt and ErrChecksum report bad data. Readers and
+// Writers are not safe for concurrent use; Encode, Decode and the other
+// functions are, and Dicts may be shared.
+//
+// # Decoding HTTP
+//
+// RFC 9659 asks HTTP decoders of Content-Encoding: zstd to limit the
+// window to 8 MiB. Make the reader with that limit:
+//
+//	r, err := zstd.NewReaderOptions(resp.Body, &zstd.ReaderOptions{MaxWindow: zstd.HTTPMaxWindow})
+//	if err != nil {
+//		return err // only for invalid options
+//	}
+//	defer r.Close()
+//	body, err := io.ReadAll(io.LimitReader(r, maxBody))
+//
+// A response compressed with a larger window then fails with an error
+// matching ErrWindowTooLarge before any large buffer is allocated. The
+// limit bounds memory for history only, so still limit the output.
 package zstd
 
 import (
@@ -48,19 +95,38 @@ const (
 	HTTPMaxWindow = 8 << 20
 )
 
-// ReaderOptions configures a decoder. The zero value decodes as NewReader
-// does.
+// ReaderOptions configures a decoder made by NewReaderOptions,
+// DecodeOptions or NewSeekableReaderOptions. The zero value (and a nil
+// *ReaderOptions) decodes as NewReader and Decode do: a 128 MiB window
+// limit and no dictionaries.
+//
+// The decoder reads the options once, when it is made, and does not
+// modify them, so one ReaderOptions may be shared by any number of
+// decoders and goroutines as long as nobody changes it meanwhile.
 type ReaderOptions struct {
-	// MaxWindow is the largest window, in bytes, a frame may ask for; a
-	// frame that asks for more fails with an error matching
-	// ErrWindowTooLarge, from its header. For a Single_Segment frame the
-	// window is its Frame_Content_Size. 0 means DefaultMaxWindow. Values
-	// below MinMaxWindow or above DefaultMaxWindow are rejected: the
-	// limit can be lowered, never removed. Use HTTPMaxWindow for HTTP
-	// Content-Encoding: zstd. Skippable frames are not affected.
+	// MaxWindow is the largest window, in bytes, a frame may ask for. The
+	// limit is inclusive: a window of exactly MaxWindow is accepted. A
+	// frame that asks for more fails, from its header and before any
+	// buffer is sized for it, with an error matching ErrWindowTooLarge.
+	// For a frame with a Window_Descriptor the window is the size it
+	// describes; for a Single_Segment frame it is the Frame_Content_Size.
+	// Skippable frames are not affected.
+	//
+	// 0 means DefaultMaxWindow (128 MiB). Values below MinMaxWindow
+	// (1 KiB) or above DefaultMaxWindow are invalid and make the
+	// constructor fail: the limit can be lowered, never removed. Use
+	// HTTPMaxWindow (8 MiB) for HTTP Content-Encoding: zstd.
+	//
+	// The limit bounds the history the streaming decoder keeps (about
+	// twice the window plus a 128 KiB block), not the total output: a
+	// small stream can still decode to any amount of data, so limit what
+	// you read (for example with io.LimitReader) as well.
 	MaxWindow int
-	// Dicts are the dictionaries frames may use, chosen as in
-	// NewReaderDict.
+	// Dicts are the dictionaries frames may use. A frame that names a
+	// dictionary ID uses the one with that ID, and fails if none matches;
+	// a frame without an ID uses Dicts[0], if any. The slice and the
+	// dictionaries are kept, not copied, for the decoder's lifetime;
+	// dictionaries are read-only and may be shared between decoders.
 	Dicts []*Dict
 }
 
@@ -70,7 +136,7 @@ func (o *ReaderOptions) maxWindow() (int, error) {
 		return maxWindowSize, nil
 	}
 	if o.MaxWindow < MinMaxWindow || o.MaxWindow > maxWindowSize {
-		return 0, errors.New("zstd: MaxWindow out of range")
+		return 0, fmt.Errorf("zstd: MaxWindow %d out of range [%d, %d]", o.MaxWindow, MinMaxWindow, maxWindowSize)
 	}
 	return o.MaxWindow, nil
 }
@@ -82,20 +148,45 @@ func (o *ReaderOptions) dicts() []*Dict {
 	return o.Dicts
 }
 
-// NewReaderOptions is NewReader with options; a nil opt is the zero
-// ReaderOptions. It fails only if the options are invalid.
+// NewReaderOptions returns a reader that decompresses one or more
+// concatenated Zstandard frames from r, as NewReader does, with the
+// window limit and dictionaries in opt. A nil opt is the zero
+// ReaderOptions. It fails only if opt is invalid (MaxWindow out of
+// range); r is not read until the first Read.
+//
+// Reads return io.EOF at the clean end of the last frame, and otherwise
+// fail with: an error matching ErrWindowTooLarge for a frame over the
+// window limit; ErrCorrupt for malformed data; ErrChecksum for a content
+// checksum mismatch; "zstd: frame needs dictionary N" when no dictionary
+// in opt.Dicts has the frame's ID; io.ErrUnexpectedEOF for a truncated
+// stream; or an error from r. Output decoded before the error is
+// returned first. Errors are sticky.
+//
+// The reader also implements io.WriterTo. It is not safe for concurrent
+// use. Close returns its buffers to a pool shared by all readers; reads
+// after Close fail (with io.EOF if the stream had already ended). Closing is optional (an unclosed reader is garbage
+// collected), and a reader that reaches io.EOF or an error has already
+// released its buffers.
 func NewReaderOptions(r io.Reader, opt *ReaderOptions) (io.ReadCloser, error) {
 	mw, err := opt.maxWindow()
 	if err != nil {
 		return nil, err
 	}
-	z := NewReaderDict(r, opt.dicts()...).(*reader)
-	z.d.maxWindow = mw
-	return z, nil
+	return newReader(r, mw, opt.dicts()), nil
 }
 
-// DecodeOptions is Decode with options; a nil opt is the zero
-// ReaderOptions.
+// DecodeOptions decompresses a complete stream held in memory, as Decode
+// does, with the window limit and dictionaries in opt. A nil opt is the
+// zero ReaderOptions. It fails if opt is invalid, and otherwise with the
+// errors NewReaderOptions lists; on error it returns no output. It is
+// safe to call concurrently; it keeps no reference to src or the result.
+//
+// The window limit applies as in the streaming reader, also to
+// Single_Segment frames: a frame whose Frame_Content_Size exceeds
+// MaxWindow is refused even though the whole output is held in memory
+// anyway. This matches libzstd's streaming decoder (and browsers), not
+// libzstd's one-shot ZSTD_decompress, which accepts such frames. The
+// limit does not bound the size of the result.
 func DecodeOptions(src []byte, opt *ReaderOptions) ([]byte, error) {
 	mw, err := opt.maxWindow()
 	if err != nil {
@@ -122,11 +213,15 @@ func NewReader(r io.Reader) io.ReadCloser {
 // dictionary ID uses the dictionary with that ID; a frame without one uses
 // the first dictionary given, if any.
 func NewReaderDict(r io.Reader, dicts ...*Dict) io.ReadCloser {
+	return newReader(r, maxWindowSize, dicts)
+}
+
+func newReader(r io.Reader, maxWindow int, dicts []*Dict) *reader {
 	br, ok := r.(*bufio.Reader)
 	if !ok || br.Size() < 4<<10 {
 		br = bufio.NewReaderSize(r, 64<<10)
 	}
-	return &reader{d: decoder{r: br, dicts: dicts}}
+	return &reader{d: decoder{r: br, dicts: dicts, maxWindow: maxWindow}}
 }
 
 // reader decodes one block at a time as its output is consumed.
@@ -286,7 +381,7 @@ type decoder struct {
 	hist      []byte // decoded data still needed as history (and not yet written past flushedTo)
 	written   int    // bytes of hist already written out
 	window    int
-	maxWindow int // largest window a frame may ask for; 0 means maxWindowSize
+	maxWindow int // largest window a frame may ask for, inclusive
 
 	block []byte
 
@@ -405,10 +500,7 @@ func (d *decoder) nextFrame() error {
 	}
 	hasChecksum := fhd&0x04 != 0
 	dictFlag := fhd & 3
-	limit := uint64(maxWindowSize)
-	if d.maxWindow > 0 {
-		limit = uint64(min(d.maxWindow, maxWindowSize))
-	}
+	limit := uint64(d.maxWindow)
 	window := 0
 	if !single {
 		wd, err := d.readByte()

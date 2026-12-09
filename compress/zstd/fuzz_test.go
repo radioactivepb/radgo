@@ -72,13 +72,18 @@ func FuzzDecodeOptions(f *testing.F) {
 			return
 		}
 		opt := &ReaderOptions{MaxWindow: 1 << (10 + wl%18)}
-		out, err := DecodeOptions(b, opt)
+		// Skip streams that decode to more than 1 MiB: they only slow the
+		// fuzzer down, and the limit is decided from frame headers.
 		r, rerr := NewReaderOptions(bytes.NewReader(b), opt)
 		if rerr != nil {
 			t.Fatal(rerr)
 		}
-		got, err2 := io.ReadAll(io.LimitReader(r, 1<<24))
-		if len(out) < 1<<24 && ((err == nil) != (err2 == nil) || err == nil && !bytes.Equal(out, got)) {
+		got, err2 := io.ReadAll(io.LimitReader(r, 1<<20+1))
+		if len(got) > 1<<20 {
+			return
+		}
+		out, err := DecodeOptions(b, opt)
+		if (err == nil) != (err2 == nil) || err == nil && !bytes.Equal(out, got) {
 			t.Fatalf("DecodeOptions: %d bytes, %v; NewReaderOptions: %d bytes, %v", len(out), err, len(got), err2)
 		}
 		if errors.Is(err, ErrWindowTooLarge) {

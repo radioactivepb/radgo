@@ -152,7 +152,7 @@ func Lineweights() []int {
 // A width exactly halfway between two standard weights rounds up, to the
 // thicker one: 0.07 mm gives 9 and 0.11 mm gives 13. The width is rounded
 // to 1e-6 hundredths of a millimetre first, so float error in the input
-// (0.11*100 is 11.000000000000002) does not decide the tie.
+// (0.07*100 is 7.000000000000001) does not decide the tie.
 func NearestLineweight(mm float64) int {
 	h := mm * 100
 	ws := Lineweights()

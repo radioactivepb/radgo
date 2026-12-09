@@ -204,6 +204,16 @@ const maxFrame = 16 << 20
 func (in *Instance) serve(c net.Conn) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(30 * time.Second))
+	// Close must not wait for a peer that is silent.
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		select {
+		case <-in.done:
+			c.SetReadDeadline(time.Now())
+		case <-stop:
+		}
+	}()
 	r := bufio.NewReader(c)
 	b, err := readFrame(r)
 	if err != nil {

@@ -5,6 +5,7 @@ package instance
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -149,5 +150,40 @@ func TestUnsafeFallbackDirRefused(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(victim); string(b) != "precious" {
 		t.Fatalf("the lock followed a planted link and overwrote a file: %q", b)
+	}
+}
+
+// A local peer that connects and sends nothing held Close (and with it
+// the lock) for the 30 second connection deadline.
+func TestCloseWithIdlePeer(t *testing.T) {
+	o := &Options{Dir: t.TempDir()}
+	inst, err := Lock("org.example.Idle", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sock, _ := paths("org.example.Idle", o)
+	var peers []net.Conn
+	for i := 0; i < 3; i++ {
+		c, err := net.Dial("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		peers = append(peers, c)
+	}
+	// One more that has sent half a frame header.
+	peers[2].Write([]byte{0, 0})
+	time.Sleep(50 * time.Millisecond)
+	done := make(chan struct{})
+	go func() { inst.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close waits for idle peers")
+	}
+	if inst2, err := Lock("org.example.Idle", o); err != nil {
+		t.Errorf("relock: %v", err)
+	} else {
+		inst2.Close()
 	}
 }

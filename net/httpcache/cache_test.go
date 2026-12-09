@@ -545,7 +545,7 @@ func fillDiskStore(t *testing.T, s *DiskStore, dir string) {
 		filepath.Join("notes", "todo.txt"): strings.Repeat("n", 2048),
 		filepath.Join("ab", "readme"):      "not an entry name",
 		filepath.Join("ab", strings.Repeat("c", 64)): "hex name under the wrong prefix",
-		filepath.Join("Ef", strings.Repeat("e", 64)): "upper-case directory",
+		filepath.Join("Ef", strings.Repeat("e", 64)): "wrong prefix under an upper-case directory",
 	}
 	for name, data := range foreign {
 		p := filepath.Join(dir, name)
@@ -556,6 +556,22 @@ func fillDiskStore(t *testing.T, s *DiskStore, dir string) {
 		old := time.Now().Add(-time.Hour)
 		os.Chtimes(p, old, old) // older than every entry: first in line if counted
 	}
+	// An entry in a directory that differs from Put's only in case, as on
+	// a case-insensitive file system that already had "Ef": counted, and
+	// evicted first as the oldest.
+	mixed := filepath.Join(dir, "Ef", "ef"+strings.Repeat("0", 62))
+	if err := os.WriteFile(mixed, []byte(strings.Repeat("z", 1024)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	older := time.Now().Add(-2 * time.Hour)
+	os.Chtimes(mixed, older, older)
+	pre := &DiskStore{Dir: s.Dir, MaxBytes: 8 << 10}
+	pre.mu.Lock()
+	pre.scanLocked()
+	if pre.size != 1024 {
+		t.Errorf("scan before filling counted %d bytes, want 1024", pre.size)
+	}
+	pre.mu.Unlock()
 	body := strings.Repeat("x", 512)
 	for i := 0; i < 50; i++ {
 		m := &Meta{URL: strconv.Itoa(i), Status: 200, Header: http.Header{}, BodySize: int64(len(body))}
@@ -568,6 +584,9 @@ func fillDiskStore(t *testing.T, s *DiskStore, dir string) {
 		if b, err := os.ReadFile(p); err != nil || string(b) != data {
 			t.Errorf("foreign file %s: %v", name, err)
 		}
+	}
+	if _, err := os.Stat(mixed); !os.IsNotExist(err) {
+		t.Errorf("entry under Ef not evicted: %v", err)
 	}
 	var own int64
 	s.mu.Lock()

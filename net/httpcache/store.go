@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -197,13 +198,16 @@ func (s *MemoryStore) deleteLocked(key string) {
 }
 
 // DiskStore keeps entries as files in a directory, one per key (named by
-// the key's SHA-256, in subdirectories by its first byte), and evicts the
-// least recently used ones past MaxBytes; other files in the directory
-// are left alone. Files are written to a temporary
-// name and renamed, so a reader never sees half an entry; a file that is
-// corrupt or cut short is deleted and reads as a miss.
+// the key's SHA-256 in hex, in subdirectories named by its first byte),
+// and evicts the least recently used ones past MaxBytes; other files in
+// the directory are left alone. Files are written to a temporary name and
+// renamed, so a reader never sees half an entry; a file that is corrupt or
+// cut short is deleted and reads as a miss. If an entry subdirectory is a
+// symbolic link, Put writes through it, but the size scan and eviction do
+// not follow it, so those entries are neither counted nor evicted.
 //
-// A DiskStore with Dir set is ready to use. It is safe for concurrent use
+// The zero value is ready to use and stores in the current directory;
+// set Dir to choose another. It is safe for concurrent use
 // by the goroutines of one process and must not be copied after first
 // use. It takes no lock on the directory, so only one process may use a
 // directory at a time: two would miscount its size and may evict each
@@ -215,14 +219,15 @@ type DiskStore struct {
 	// an existing Dir keeps its mode. An empty Dir means the current
 	// directory (as resolved at each call).
 	Dir string
-	// MaxBytes bounds the directory, in bytes. Zero or less means the
+	// MaxBytes bounds the store's files, in bytes. Zero or less means the
 	// default, 256 MiB, applied at first use. Only the store's own files
 	// count: entry files (metadata and body) and leftover temporary files,
 	// as found by a scan at first use. Other files and directories under
-	// Dir are neither counted nor removed. Put refuses a body larger than MaxBytes/8 with an
-	// error (and drops any old entry for the key). When the total goes
-	// over MaxBytes, the store's least recently used files (by
-	// modification time, which Get updates) are removed until it is at most 90% of MaxBytes.
+	// Dir are neither counted nor removed. Put refuses a body larger than
+	// MaxBytes/8 with an error (and drops any old entry for the key). When
+	// the total goes over MaxBytes, the store's least recently used files
+	// (by modification time, which Get updates) are removed until it is at
+	// most 90% of MaxBytes.
 	MaxBytes int64
 
 	mu   sync.Mutex
@@ -259,9 +264,12 @@ func (s *DiskStore) scanLocked() {
 }
 
 // walkLocked calls fn for each of the store's own files: entry files
-// (<hh>/<64 hex digits> whose name starts with hh) and leftover temporary
-// files (<hh>/.tmp-*), where hh is two lower-case hex digits. Nothing else
-// under the directory is visited past its first level.
+// (<hh>/<64 lower-case hex digits> whose name starts with hh) and leftover
+// temporary files (<hh>/.tmp-*), where hh is a directory named by two hex
+// digits. hh may be in either case, because on a case-insensitive file
+// system Put writes into an existing directory that differs only in case.
+// Symbolic links are not followed. Nothing else under the directory is
+// visited past its first level.
 func (s *DiskStore) walkLocked(fn func(p string, fi os.FileInfo)) {
 	root := s.root()
 	subs, err := os.ReadDir(root)
@@ -269,7 +277,7 @@ func (s *DiskStore) walkLocked(fn func(p string, fi os.FileInfo)) {
 		return
 	}
 	for _, sub := range subs {
-		if !sub.IsDir() || len(sub.Name()) != 2 || !isLowerHex(sub.Name()) {
+		if !sub.IsDir() || len(sub.Name()) != 2 || !isHex(sub.Name()) {
 			continue
 		}
 		dir := filepath.Join(root, sub.Name())
@@ -279,7 +287,7 @@ func (s *DiskStore) walkLocked(fn func(p string, fi os.FileInfo)) {
 		}
 		for _, f := range files {
 			n := f.Name()
-			own := len(n) == 64 && isLowerHex(n) && n[:2] == sub.Name() ||
+			own := len(n) == 64 && isLowerHex(n) && strings.EqualFold(n[:2], sub.Name()) ||
 				len(n) > len(".tmp-") && n[:len(".tmp-")] == ".tmp-"
 			if !own || !f.Type().IsRegular() {
 				continue
@@ -289,6 +297,10 @@ func (s *DiskStore) walkLocked(fn func(p string, fi os.FileInfo)) {
 			}
 		}
 	}
+}
+
+func isHex(s string) bool {
+	return isLowerHex(strings.ToLower(s))
 }
 
 func isLowerHex(s string) bool {

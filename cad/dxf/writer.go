@@ -573,9 +573,29 @@ func (w *writer) header() {
 	w.pair(0, "ENDSEC")
 }
 
+// classes declares the object types in OBJECTS that are classes rather
+// than built-in types, as AutoCAD and ezdxf write them: record name, C++
+// class name, application, proxy flags 0, instance count (group 91, R2004
+// and later; 0 as ezdxf writes it), not a former proxy, not an entity.
 func (w *writer) classes() {
 	w.pair(0, "SECTION")
 	w.pair(2, "CLASSES")
+	for _, c := range [][2]string{
+		{"ACDBDICTIONARYWDFLT", "AcDbDictionaryWithDefault"},
+		{"ACDBPLACEHOLDER", "AcDbPlaceHolder"},
+		{"LAYOUT", "AcDbLayout"},
+	} {
+		w.pair(0, "CLASS")
+		w.pair(1, c[0])
+		w.pair(2, c[1])
+		w.pair(3, "ObjectDBX Classes")
+		w.pair(90, 0)
+		if w.ver >= string(R2004) {
+			w.pair(91, 0)
+		}
+		w.pair(280, 0)
+		w.pair(281, 0)
+	}
 	w.pair(0, "ENDSEC")
 }
 
@@ -773,9 +793,12 @@ func (w *writer) tables() {
 		w.pair(100, "AcDbBlockTableRecord")
 		w.pair(2, br.name)
 		w.pair(340, br.layout)
-		w.pair(70, 0)
-		w.pair(280, 1)
-		w.pair(281, 0)
+		if w.ver >= string(R2007) {
+			// insertion units, explodability, scalability: R2007 and later
+			w.pair(70, 0)
+			w.pair(280, 1)
+			w.pair(281, 0)
+		}
 	}
 	w.pair(0, "ENDTAB")
 	w.pair(0, "ENDSEC")

@@ -62,6 +62,21 @@ What this means:
 - **release/v0.4** (v0.4.0 plus Print2CAD fixes, at 0ff2106) is not tagged; it is kept only in case v0.5.0 slips.
 - **Stretch:** a matched v1.0.0, likely within days. The API review lists what blocks 1.0.
 
+### Pick-up notes, v0.5.0 (paused 2026-12-09 ~5:56 AM CST until 9:01 AM)
+
+- **radlib main bf83ea3:** every commit since v0.4.0 has been reviewed (app/build v2 plus its fixes, PR #9, PR #10, dxf, textenc, lineweight, doc/pdf, http3, httpcache, zstd, web/origin, ffi/objc, encoding-app, win32). gofmt and vet are clean on 5 targets.
+  - **`go test -race ./...` fails on two timing tests only, both under load:** doc/markdown TestPathological (deeply nested lists 11 s) and web/css TestLinearBlocks (3–5 s).
+  - **Fix:** merge au/markdown-gfx after its review fixes (gfx left-clip interpolation from the near endpoint, the mirrored huge-coordinate check, a count-based cubic test, a GFM table cell cap). That removes the quadratic list case. Give the timing assertions a race-aware bound.
+  - **Release notes:** release/v0.5.0-notes-draft.md (app/build breaks). The fixes section is drafted in the manager's scratch notes; rebuild it from `git log --first-parent v0.4.0..main` if lost.
+- **radui main ab55cfb:** genalias-sort and objc-copies are merged. Three items block the tag:
+  1. widget TestDamageRepaint fails under -race every run (since v0.3.0), so the test needs to become deterministic.
+  2. fix/pdfcanvas-actualtext needs its review fixes: out-of-order clusters, a documented base+mark gap, RADUI_REQUIRE_FONTS=1.
+  3. build.go `check` must vet linux/386 again.
+  Then pin radlib v0.5.0 in go.mod (the release commit) and tag radui v0.5.0. The builder for these was stopped by the pause with nothing pushed; restart it.
+- **Not in v0.5.0:** release/v0.4 at 0ff2106 is kept untagged; rv/mentorsoft-sys is waiting on Josh's Windows run.
+- **Waiting review:** au/text (9b1138d), au/web-html-css (9f3890c), au/markdown-gfx (fixes pending), au/sys-desktop, au/zstd-squashfs, au/intl-tables, au/fuzz-net, au/fuzz-formats, au/docs-used (worker-reviewed, ready to merge), au/docs-p2c-*, be/sketch-httpencoding (signed off).
+- **Filed:** outlinetext 16k-triangle fan takes 56 s in raster fillEdges and ignores the RecognizeContext deadline (pre-existing). archive/extract MaxBytes/MaxFiles=0 fails open (proof pending). intl/locale SetKeyword aliasing and intl/plural Samples aliasing (MentorSoft) are to be fixed after 8.
+
 ### Versioning policy (lead PM, 2026-12-09)
 
 - **major.minor match across radlib-go and radui-go;** patch numbers are independent. radui vX.Y.* requires radlib vX.Y.*.

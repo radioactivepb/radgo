@@ -55,7 +55,8 @@ type KeyEvent struct {
 	// the key), or KeyUnknown.
 	Key Key
 	// Code is the platform's physical key code (evdev code on Linux,
-	// virtual key code on macOS), stable across layouts.
+	// virtual key code on macOS, scan code on Windows with 0x100 added
+	// for extended keys), stable across layouts.
 	Code    uint32
 	Pressed bool
 	Repeat  bool

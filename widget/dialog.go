@@ -10,7 +10,10 @@ import (
 const DefaultDialogWidth = 560
 
 // Dialog is a modal panel above the window's content: a title, a body
-// and a row of buttons. Show it with Root.ShowDialog.
+// and a row of buttons. Make one with NewDialog (the zero Dialog has no
+// content) and show it with Root.ShowDialog. Its buttons do not close
+// it: their OnClick calls Close. Root.Alert, Confirm and Prompt build
+// and show common dialogs that do.
 type Dialog struct {
 	Base
 	layer *Layer
@@ -18,6 +21,7 @@ type Dialog struct {
 	// Escape do nothing.
 	OnCancel func()
 	// Default is clicked by Enter when focus is not on another button.
+	// NewDialog sets it to the first ButtonPrimary among its buttons.
 	Default *Button
 	// MaxWidth is the widest the dialog's content may be, in
 	// logical pixels. Zero means DefaultDialogWidth. The dialog still
@@ -51,7 +55,9 @@ func toWidgets[W Widget](ws []W) []Widget {
 	return out
 }
 
-// Close removes the dialog.
+// Close removes the dialog and gives the keyboard focus back to the
+// widget that had it before ShowDialog, if that is still shown. It does
+// not call OnCancel, and does nothing if the dialog is not showing.
 func (d *Dialog) Close() {
 	r := d.Root()
 	if d.layer == nil || r == nil {
@@ -125,7 +131,8 @@ func (r *Root) ShowDialog(d *Dialog) {
 // Prompt asks for a line of text, such as a new name: message (may be
 // empty) above a field holding initial, all selected. onResult gets
 // the text and true for the confirm button or Enter, or false when
-// cancelled. confirm labels the confirm button ("" for OK).
+// cancelled. confirm labels the confirm button ("" for OK). The dialog
+// closes itself.
 func (r *Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) *Dialog {
 	if confirm == "" {
 		confirm = "OK"
@@ -154,7 +161,8 @@ func (r *Root) Prompt(title, message, initial, confirm string, onResult func(tex
 	return d
 }
 
-// Alert shows a message with an OK button.
+// Alert shows a message with an OK button. OK and Escape close it and
+// call onOK, if set.
 func (r *Root) Alert(title, message string, onOK func()) *Dialog {
 	var d *Dialog
 	ok := NewPrimaryButton("OK", func() {
@@ -169,8 +177,10 @@ func (r *Root) Alert(title, message string, onOK func()) *Dialog {
 	return d
 }
 
-// Confirm asks a yes/no question; onResult gets true for the confirm
-// button. confirm and cancel label the buttons ("" for OK and Cancel).
+// Confirm asks a yes/no question; onResult, if set, gets true for the
+// confirm button and false for the cancel button or Escape. confirm and
+// cancel label the buttons ("" for OK and Cancel). The dialog closes
+// itself.
 func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(bool)) *Dialog {
 	if confirm == "" {
 		confirm = "OK"
@@ -194,15 +204,17 @@ func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(boo
 }
 
 // Dropdown shows the chosen option and opens a menu of all options when
-// clicked (or with Space, Enter, or Alt+Down).
+// clicked (or with Space, Enter, or Alt+Down). Make one with
+// NewDropdown.
 type Dropdown struct {
 	Button
 	options  []string
 	sel      int
-	OnChange func(index int)
+	OnChange func(index int) // the user picked another option, if set
 }
 
-// NewDropdown returns a dropdown with option sel chosen.
+// NewDropdown returns a dropdown with option sel chosen; a sel outside
+// options shows no text until the user picks one.
 func NewDropdown(options []string, sel int, onChange func(int)) *Dropdown {
 	d := &Dropdown{options: options, sel: sel, OnChange: onChange}
 	d.text = d.label()
@@ -221,7 +233,8 @@ func (d *Dropdown) label() string {
 // Selected returns the chosen index.
 func (d *Dropdown) Selected() int { return d.sel }
 
-// Select chooses option i without calling OnChange.
+// Select chooses option i without calling OnChange; an i outside the
+// options shows no text.
 func (d *Dropdown) Select(i int) {
 	d.sel = i
 	d.SetText(d.label())

@@ -22,6 +22,9 @@ func NewIconButton(ic Icon, label string, onClick func()) *Button {
 // window or panel. It is a Flex, so Add, SetChildren, Gap, Padding,
 // Justify and Background all work, and a NewSpacer pushes later items
 // to the far end. Left and Right move focus between its items.
+//
+// NewToolbar sets the row up (divider, padding, centred items); a zero
+// Toolbar is a plain row.
 type Toolbar struct {
 	Flex
 	// Divider draws a line along the bottom edge (the top edge for a
@@ -124,6 +127,8 @@ func (t *Toolbar) Access(c *AccessContext) { c.Node.Role = a11y.RoleToolBar }
 // bottom of a window, with a divider on top and the theme's text at a
 // smaller size. Like Toolbar it is a Flex; SetText keeps a leading
 // label for the common one-message case.
+//
+// Make one with NewStatusBar; the zero StatusBar is not usable.
 type StatusBar struct {
 	Toolbar
 	msg *Label
@@ -165,8 +170,11 @@ func (s *StatusBar) Access(c *AccessContext) {
 
 // IconView shows an Icon at a fixed size: in empty-state messages,
 // list rows and headers.
+//
+// The zero IconView is usable and shows nothing until Icon is set.
 type IconView struct {
 	Base
+	// Icon is what it shows; nil shows nothing.
 	Icon Icon
 	// Size is the icon's side; 0 means the theme's font size plus 2.
 	Size float64

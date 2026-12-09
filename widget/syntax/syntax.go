@@ -31,7 +31,9 @@ import (
 
 // Highlighter colours a TextArea's text with a grammar and a theme. It
 // implements widget.TextStyler; give it to TextArea.SetStyler. Use one
-// Highlighter per TextArea, from the UI goroutine.
+// Highlighter per TextArea, from the UI goroutine (it is not safe for
+// concurrent use). Make one with New; the zero Highlighter is not
+// usable.
 type Highlighter struct {
 	grammar *highlight.Grammar
 	theme   *highlight.Theme
@@ -45,6 +47,7 @@ type Highlighter struct {
 }
 
 // New returns a highlighter for text in grammar g, coloured by theme.
+// Neither may be nil.
 func New(g *highlight.Grammar, theme *highlight.Theme) *Highlighter {
 	h := &Highlighter{grammar: g, buf: buffer.NewString("")}
 	h.hl = highlight.NewHighlighter(g, h.buf)
@@ -52,7 +55,8 @@ func New(g *highlight.Grammar, theme *highlight.Theme) *Highlighter {
 	return h
 }
 
-// SetTheme changes the colours; call TextArea.Restyle afterwards.
+// SetTheme changes the colours; call TextArea.Restyle afterwards. The
+// theme must not be nil.
 func (h *Highlighter) SetTheme(theme *highlight.Theme) {
 	h.theme = theme
 	h.plain = theme.Default()

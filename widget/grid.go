@@ -7,8 +7,11 @@ import "git.radon.win/radon/radui-go/gfx"
 // tallest; Grow shares spare width between the columns. Children fill
 // their cell's width and sit in its height by AlignSelf (centered by
 // default). Hidden children take no cell.
+//
+// The zero Grid is usable: one column, with the theme's spacing.
 type Grid struct {
 	Base
+	// Cols is the number of columns; less than 1 means 1.
 	Cols           int
 	ColGap, RowGap float64 // 0 means the theme's spacing
 	// Grow weights each column's share of spare width; missing entries

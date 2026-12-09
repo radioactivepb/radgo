@@ -1,6 +1,6 @@
 // Package window opens native windows and delivers their input events
-// through one API on every supported platform (Wayland on Linux, and
-// macOS). Apps never import the platform packages.
+// through one API on every supported platform (Wayland on Linux, macOS,
+// and experimentally Windows). Apps never import the platform packages.
 //
 // The loop is explicit: the app polls for events, draws into the window's
 // framebuffer (a *gfx.Surface in device pixels) and presents it.
@@ -19,10 +19,27 @@
 //		w.Present()
 //	}
 //
-// Backends exist for Wayland and macOS (AppKit); elsewhere NewWindow
-// returns ErrUnsupported. On macOS, call NewApp from main: AppKit only
-// works on the main thread. Input methods, the Character Viewer (Edit >
-// Emoji & Symbols, Ctrl-Cmd-Space) and drag and drop work there as on
-// Wayland. PLAN.md phase 4 lists what the macOS backend does and doesn't
-// do yet.
+// Backends exist for Wayland on Linux, macOS (AppKit) and Windows
+// (Win32); on other systems App.Err and NewWindow return ErrUnsupported.
+// Every method except App.Post must be called on the goroutine that
+// called NewApp.
+//
+// On macOS, call NewApp from main: AppKit only works on the main thread.
+// Input methods, the Character Viewer (Edit > Emoji & Symbols,
+// Ctrl-Cmd-Space) and drag and drop work there as on Wayland. PLAN.md
+// phase 4 lists what the macOS backend does and doesn't do yet.
+//
+// The Windows backend is experimental and has had little time on real
+// Windows. NewApp locks its goroutine to the OS thread, since Windows
+// delivers a window's messages to the thread that created it. Windows,
+// keyboard and text input, the mouse and wheel, per-monitor DPI,
+// cursors, the clipboard, maximize, minimize and fullscreen, the
+// desktop's dark mode and accent colour, and file dialogs work. Not yet:
+// NewPopup returns ErrNoPopups (package widget then draws menus and
+// tooltips inside the window), drag and drop (StartDrag reports false
+// and nothing is dropped), inline input method composition (the input
+// method shows its own composition window and commits arrive as
+// TextEvents), a primary selection (it is kept inside the app), and
+// drawing during a live resize or move. PLAN.md "Windows backend" has
+// the details.
 package window

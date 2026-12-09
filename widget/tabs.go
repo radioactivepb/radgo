@@ -7,13 +7,14 @@ import (
 )
 
 // Tabs shows one of several pages, chosen by a row of tabs. Ctrl+Tab and
-// Ctrl+Page Down/Up switch pages from anywhere inside; the arrow keys do
-// while the tab row has focus.
+// Ctrl+Shift+Tab, or Ctrl+Page Down and Ctrl+Page Up, switch to the next
+// and previous page from anywhere inside (Control on every platform);
+// Left and Right do while the tab row has focus. Make one with NewTabs.
 type Tabs struct {
 	Base
 	titles   []string
 	sel      int
-	OnChange func(index int)
+	OnChange func(index int) // the user switched to page index, if set
 	lays     []*text.Layout
 	tabX     []float64 // left edge of each tab, plus the right edge of the last
 	hoverTab int

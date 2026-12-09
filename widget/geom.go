@@ -36,6 +36,8 @@ var Inf = math.Inf(1)
 
 // Constraints bound the size a widget may take. Max values may be Inf.
 type Constraints struct {
+	// MinW and MinH are the smallest width and height allowed, MaxW
+	// and MaxH the largest, in logical pixels.
 	MinW, MinH, MaxW, MaxH float64
 }
 

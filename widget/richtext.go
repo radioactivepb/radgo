@@ -14,7 +14,10 @@ import (
 
 // Span is a piece of a RichText in one style. Its fonts come from the
 // theme, so the text follows theme changes.
+//
+// The zero Span is empty regular text in the theme's size and colour.
 type Span struct {
+	// Text is the span's text; Style its font style.
 	Text  string
 	Style FontStyle // Regular, Bold, Italic, BoldItalic or Mono
 	// Size is the font size in logical pixels; 0 is the theme's. Scale,

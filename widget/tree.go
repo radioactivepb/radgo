@@ -13,11 +13,15 @@ import (
 //
 // Keyboard: as List, plus Right expands (or moves to the first child)
 // and Left collapses (or moves to the parent).
+//
+// Make one with NewTree; the zero Tree is not usable. Children must be
+// set.
 type Tree[N comparable] struct {
 	List
 	roots []N
-	// Children returns a node's children; HasChildren, if set, answers
-	// without building them (for lazy loading). RowLabel names a node.
+	// Children returns a node's children; it must be set. HasChildren,
+	// if set, answers without building them (for lazy loading).
+	// RowLabel names a node; nil leaves rows blank.
 	Children    func(N) []N
 	HasChildren func(N) bool
 	RowLabel    func(N) string
@@ -26,7 +30,8 @@ type Tree[N comparable] struct {
 	// Deprecated: use RowLabel. This field hides Base.Label, the tree's
 	// own accessible name (reach that with SetLabel or WidgetBase().Label).
 	Label func(N) string
-	// OnExpand is called when a node is expanded or collapsed.
+	// OnExpand, if set, is called when a node is expanded or collapsed,
+	// by the user or by SetExpanded.
 	OnExpand func(n N, expanded bool)
 	// Icon, if set, returns the icon drawn before a node's label (nil
 	// for none), such as a folder or a file.
@@ -143,7 +148,9 @@ func (t *Tree[N]) SelectedNodes() []N {
 // Expanded reports whether n is expanded.
 func (t *Tree[N]) Expanded(n N) bool { return t.expanded[n] }
 
-// SetExpanded expands or collapses n.
+// SetExpanded expands or collapses n, keeping the keyboard cursor on
+// the same node. Unlike most setters it calls OnExpand, when the state
+// changes.
 func (t *Tree[N]) SetExpanded(n N, open bool) {
 	if t.expanded[n] == open {
 		return

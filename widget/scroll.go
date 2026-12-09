@@ -336,6 +336,8 @@ func (s *scrollState) keyScroll(e *KeyEvent, arrows bool) bool {
 }
 
 // ScrollView shows part of a larger child and scrolls it.
+//
+// Make one with NewScrollView; the zero ScrollView is not usable.
 type ScrollView struct {
 	Base
 	// OnScroll, if set, is called with the new offset whenever the view

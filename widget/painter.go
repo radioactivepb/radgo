@@ -11,7 +11,13 @@ import (
 // own space; the canvas transform carries the window scale and the
 // widget's position, so strokes and text land on device pixels as the
 // rasterizer and text renderer decide.
+//
+// The Root makes the Painter and hands it to Paint; widgets do not make
+// their own.
 type Painter struct {
+	// Canvas is what the widget draws on, Text the renderer for text,
+	// Theme the widget's theme (Base.Theme) and Scale the window's
+	// scale, device pixels per logical pixel.
 	Canvas gfx.Canvas
 	Text   *text.Renderer
 	Theme  *Theme

@@ -80,7 +80,8 @@ var byName = func() map[string]widget.Icon {
 }()
 
 // Lookup returns the icon with the given kebab-case name, such as
-// "chevron-left" or "new-file", as Names lists them.
+// "chevron-left" or "new-file", as Names lists them. It reports false,
+// with a nil Icon, for a name it does not know.
 func Lookup(name string) (widget.Icon, bool) {
 	ic, ok := byName[name]
 	return ic, ok

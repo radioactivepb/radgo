@@ -87,6 +87,8 @@ var (
 //
 // Do not modify a theme that is in use; make a copy and set it.
 type Theme struct {
+	// Scheme is light or dark; the Palette holds the colours. The
+	// metrics below are in logical pixels.
 	Scheme Scheme
 	Palette
 	FontSize      float64 // body text, logical pixels

@@ -31,14 +31,23 @@ const (
 // to children with Grow (or is taken from children with Shrink when
 // there is too little), and Justify places what remains. On the cross
 // axis children stretch or align by Align and their AlignSelf.
+//
+// Row and Column make one with the theme's spacing between children.
+// The zero Flex is usable: a horizontal row with no gap or padding.
 type Flex struct {
 	Base
+	// Axis is the main axis. Gap is the space between children, in
+	// logical pixels; a negative Gap means the theme's Spacing (Row and
+	// Column set -1). Padding is kept inside the edges, and Justify
+	// places the children along the main axis when they do not grow to
+	// fill it.
 	Axis    Axis
 	Gap     float64
 	Padding Insets
 	Justify Justify
 	Align   Align // cross axis; AlignAuto means stretch
-	// Background, if not transparent, fills the container.
+	// Background, if not transparent, fills the container, with
+	// corners of radius Radius.
 	Background gfx.Color
 	Radius     float64
 
@@ -316,7 +325,9 @@ func (f *Flex) Paint(p *Painter) {
 	}
 }
 
-// Spacer is an empty widget that grows to fill a Flex container.
+// Spacer is an empty widget that grows to fill a Flex container. Make
+// one with NewSpacer; the zero Spacer has Grow 0 and takes no room
+// unless given a size.
 type Spacer struct{ Base }
 
 // NewSpacer returns a spacer with Grow 1.
@@ -329,9 +340,11 @@ func NewSpacer() *Spacer {
 // Measure is empty.
 func (s *Spacer) Measure(c Constraints) Size { return c.Clamp(Size{}) }
 
-// Padding wraps one child with insets.
+// Padding wraps one child with insets. The zero Padding is usable:
+// add the child with SetChildren.
 type Padding struct {
 	Base
+	// Insets is the space kept around the child.
 	Insets Insets
 }
 
@@ -359,7 +372,7 @@ func (p *Padding) Arrange() {
 }
 
 // Stack shows its children on top of each other, each filling it (or
-// aligned, for children with AlignSelf set).
+// aligned, for children with AlignSelf set). The zero Stack is usable.
 type Stack struct{ Base }
 
 // NewStack returns a stack of the given widgets, first at the bottom.

@@ -12,6 +12,8 @@ import (
 
 // RowState describes a row for painting.
 type RowState struct {
+	// Selected and Hovered say whether the row is selected and under
+	// the pointer.
 	Selected bool
 	Hovered  bool
 	Cursor   bool // the keyboard cursor is on it and the list has focus
@@ -23,21 +25,24 @@ type RowState struct {
 // Row to use widgets (built only for visible rows and recycled).
 //
 // Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift
-// extends a multiple selection and Ctrl (Command) + Space toggles a
-// row; Enter activates.
+// extends a multiple selection, Ctrl (Command) + Space toggles a row and
+// Ctrl (Command) + A selects every row; Enter activates.
 //
 // With Reorderable set, rows can be dragged to another place (all the
 // selected rows when a selected row is dragged), or moved with Alt+Up
 // and Alt+Down. The list does not own the data: it calls OnMove, the
 // application moves its rows (MoveRows does it for a slice), and the
 // list selects the rows at their new place.
+//
+// Make one with NewList; the zero List is not usable.
 type List struct {
 	Base
 	s     scrollState
 	count int
 	// RowHeight is each row's height; 0 uses the theme's control height.
 	RowHeight float64
-	// Text returns row i's label for the default painter.
+	// Text returns row i's label for the default painter; nil leaves
+	// the rows blank.
 	Text func(i int) string
 	// PaintRow, if set, draws row i inside r (list content coordinates).
 	PaintRow func(p *Painter, i int, r gfx.Rect, st RowState)
@@ -93,7 +98,8 @@ func NewList(n int, label func(i int) string) *List {
 func (l *List) Count() int { return l.count }
 
 // SetCount changes the number of rows (the model changed). Selections
-// past the end are dropped and visible rows rebuilt.
+// past the end are dropped, without calling OnSelect, and visible rows
+// rebuilt.
 func (l *List) SetCount(n int) {
 	l.count = max(0, n)
 	for i := range l.selected {
@@ -148,8 +154,9 @@ func (l *List) SelectedIndex() int {
 // IsSelected reports whether row i is selected.
 func (l *List) IsSelected(i int) bool { return l.selected[i] }
 
-// Select selects only row i (-1 clears) and moves the cursor there,
-// without calling OnSelect.
+// Select selects only row i and moves the cursor there, scrolling it
+// into view, without calling OnSelect. An i outside the rows (-1, say)
+// clears the selection.
 func (l *List) Select(i int) {
 	clear(l.selected)
 	if i >= 0 && i < l.count {

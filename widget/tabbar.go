@@ -14,6 +14,8 @@ import (
 // lets many tabs share one editor. Tabs shrink, then scroll, when they
 // do not fit. Clicking the close button or middle-clicking a tab calls
 // OnClose; the application removes the tab (or asks first).
+//
+// Make one with NewTabBar; the zero TabBar is not usable.
 type TabBar struct {
 	Base
 	// OnSelect is called when the user picks a tab.
@@ -414,7 +416,7 @@ func (t *TabBar) Access(c *AccessContext) {
 	}
 }
 
-// AccessRequest carries out an assistive technology request on part key of the TabBar (AccessRequester).
+// AccessRequest carries out an assistive technology request on part key of the TabBar (AccessActor).
 func (t *TabBar) AccessRequest(key int, r a11y.Request) bool {
 	if key >= 0 && key < len(t.tabs) && r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
 		t.pick(key)

@@ -39,6 +39,8 @@ type DayState struct {
 // Days are time.Time values at midnight in the location of the day
 // given to NewCalendar or SetSelected (time.Local if none); only their
 // year, month and day matter.
+//
+// Make one with NewCalendar; the zero Calendar is not usable.
 type Calendar struct {
 	Base
 	// OnChange is called with the day the user picks, also when it is

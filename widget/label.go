@@ -5,7 +5,8 @@ import (
 	"git.radon.win/radon/radui-go/text"
 )
 
-// Label shows text: one line by default, wrapped when Wrap is set.
+// Label shows text: one line by default, wrapped when Wrap is set. The
+// zero Label is usable: empty body text (set it with SetText).
 type Label struct {
 	Base
 	text string
@@ -23,6 +24,7 @@ type Label struct {
 	Muted bool
 	// Wrap breaks lines at the available width; otherwise a label too
 	// wide for its space is truncated with an ellipsis.
+	// Align aligns the lines within the label's width.
 	Wrap  bool
 	Align text.Align
 

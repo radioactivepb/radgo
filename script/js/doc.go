@@ -2,6 +2,8 @@
 // radlib's own engine: a bytecode interpreter in pure Go, with limits for
 // hostile code and an embedding API built for web browsers.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+//
 // # Status
 //
 // Experimental. This is an API sketch: every exported identifier is

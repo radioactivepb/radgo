@@ -8,6 +8,8 @@
 // cookies through net/cookiejar with SameSite and partition context, and
 // the HTTP cache through net/httpcache.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: the API may still change and it is not ready for use in applications.
+//
 // Origins, sites and how they compare come from
 // [git.radon.win/radon/radlib-go/web/origin], whose package documentation
 // is the canonical explanation of those terms; this package only uses

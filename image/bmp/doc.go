@@ -2,6 +2,8 @@
 // device-independent bitmaps (DIBs, as found inside ICO and CUR files and
 // on the Windows clipboard) the way Chromium and Firefox display them.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+//
 // Supported: every info header size browsers accept (OS/2 1.x 12 bytes,
 // OS/2 2.x 16 to 64 bytes, BITMAPINFOHEADER 40, the 52- and 56-byte
 // variants with masks in the header, V4 108 and V5 124), bit depths 1, 2,

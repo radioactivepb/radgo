@@ -3,6 +3,8 @@
 // MANIFEST.json. It is the only supported way to add or refresh WPT
 // files; never edit files under testdata/wpt by hand (Suite.Verify fails).
 //
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+//
 // Usage:
 //
 //	go run git.radon.win/radon/radlib-go/web/wpt/cmd/wptimport \

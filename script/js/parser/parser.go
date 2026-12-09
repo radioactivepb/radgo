@@ -4,6 +4,8 @@
 // text/regex, and a resolver that fills ast.Scope, Ident.Ref, Captured,
 // Dynamic, UsesArgs, UsesThis and the Annex B function bindings.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+//
 // # Status
 //
 // Experimental. API sketch only: bodies panic with "unimplemented". See

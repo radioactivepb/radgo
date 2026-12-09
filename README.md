@@ -121,6 +121,7 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/httpcache` | Private HTTP cache (RFC 9111) as an `http.RoundTripper`: validation, Vary, stale-while-revalidate and stale-if-error, Fetch cache modes, optional partitioning by top-level site (`WithPartition`, as browsers key their caches), memory and disk stores. |
 | `net/dataurl` | The Fetch Standard's `data:` URL processor and forgiving-base64. |
 | `net/bloburl` | A blob URL store (File API): mint, resolve and revoke `blob:` URLs. |
+| `net/httpencoding` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: decodes HTTP Content-Encoding response bodies (gzip, deflate, br, zstd) as a RoundTripper wrapper or a Reader, with size and ratio limits. Only ParseCodings and the limit defaults work. |
 | `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
 | `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
@@ -157,6 +158,13 @@ crawlers, sanitizers and tools that read web pages.
 | `web/css/cascade` | The CSS cascade: applies style sheets to any `selector.Element` tree. Origins and `!important`, cascade layers, specificity, inline styles and presentational hints, `initial`/`inherit`/`unset`/`revert`/`revert-layer` and `all`, inheritance, custom properties with `var()` (cycles, fallbacks, `@property` and `RegisterProperty`), shorthand expansion, logical properties by writing mode, `@media`/`@supports`/`@import`/`@namespace`, nesting and pseudo-elements. A `ComputeFunc` hook turns specified values into computed ones; `Style.Declarations` says where each value came from. `UserAgentSheets` gives the HTML Standard's default styles (generated from its Rendering section); `DocumentSheets` and `StyleDocument` handle HTML documents. |
 | `web/sri` | Subresource Integrity: parse `integrity` metadata, check bytes (or a stream, with `Verifier`) against the strongest algorithm listed, and compute values with `Sum`. Accepts base64 and base64url digests with or without padding, as Chrome does. |
 | `web/origin` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. The web origin model: tuple and opaque origins (opaque ones keep their identity across IPC through `MarshalBinary`), ASCII serialization, same-origin and schemeful same-site through `net/psl`, `Site` keys for partitions, `StorageKey` checks for blob URLs, about:blank/data:/blob:/file: and sandbox rules, Secure Contexts trustworthiness, the Origin header and the Sec-Fetch-Site relation. Zero values fail closed. |
+| `web/csp` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: Content Security Policy Level 3: header and meta parsing, source lists, fetch and inline checks, reporting. Function bodies panic. |
+| `web/dom` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: the WHATWG DOM: node tree, mutation, events, MutationObserver, live collections. Function bodies panic. |
+| `web/eventloop` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: the HTML event loop: task sources, microtask checkpoint, timers, rendering steps, idle callbacks, virtual clock. Nothing runs yet. |
+| `web/fetch` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. the Fetch Standard's fetch and main fetch over net/http: modes, credentials, redirects, CORS, CSP and mixed-content checks, with WPT cases. The API may still change. |
+| `web/layout` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: CSS box tree and block and inline layout into an immutable fragment tree. Function bodies panic. |
+| `web/wpt` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: web-platform-tests runner for Go tests: pins, manifests, expectations, fuzzy matching. Most functions panic. |
+| `web/wpt/server` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: web-platform-tests server for tests (wptserve or a Go stand-in). Connect panics. |
 
 ### intl
 
@@ -251,6 +259,8 @@ All tables are Unicode 18.0.0. Every function takes a `string` or a `[]byte`.
 | `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
 | `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
 | `font/outlinetext` | (**experimental**) Reads text drawn as filled glyph outlines (PDF plots of CAD drawings) back into characters with position, size and angle, matching against the text's font, the installed Arial, or bundled Liberation Sans. `RecognizeContext` takes a deadline for untrusted pages; solid blobs (squares, dots, hatching) are rejected before templates are rasterised, and a template is tried only on shapes with its number of counters and a similar solidity (`Options.ShapeTol`, `MaxPairSolidity`, `NoHoleMatch`). |
+| `font/fontconfig` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: reads fontconfig configuration files on Linux without cgo. Function bodies panic. |
+| `font/fontset` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: browser-style font fallback and matching: cuts text into runs, each with the font to draw it. Function bodies panic. |
 
 ### cad (experimental)
 
@@ -284,6 +294,9 @@ ezdxf, but not yet by AutoCAD itself in an automated test.
 | `image/iptc` | IPTC-IIM metadata (titles, captions, keywords, bylines, copyright, locations): data sets with character-set handling (UTF-8 marker, else UTF-8 or Windows-1252 as MWG recommends), editing, and Photoshop image resource blocks (JPEG APP13) in and out. |
 | `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
 | `image/webp` | WebP decoder: lossy, lossless, alpha, animation, ICC/EXIF/XMP. Output matches libwebp bit for bit. Registers with `image.Decode`. |
+| `image/bmp` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: BMP and DIB decoder as browsers show them. Function bodies panic. |
+| `image/ico` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: ICO and CUR decoder with entry choice by size and pixel ratio. Function bodies panic. |
+| `image/incremental` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: decodes images while bytes are still arriving, for progressive display. Function bodies panic. |
 
 ### video
 
@@ -348,8 +361,9 @@ Building blocks for desktop applications.
 
 - `script/js/ast` (**experimental**): ECMAScript syntax tree, tokens, scopes and bindings,
   WTF-8 helpers for strings with lone surrogates. The JavaScript engine
-  built on it is planned (see `script/js/DESIGN.md` and PLAN.md) and not
-  started yet.
+  built on it is an API sketch only (see `script/js/DESIGN.md` and PLAN.md).
+- `script/js` (**experimental**): the ECMAScript 2026 engine API sketch (values, realms, agent, jobs, embedding hooks). Unimplemented: function bodies panic.
+- `script/js/parser` (**experimental**): the ECMAScript parser API sketch. Unimplemented: function bodies panic.
 
 ### storage
 
@@ -1077,6 +1091,9 @@ How each area was verified beyond its unit tests:
 | `video/av1` | Streams from libaom, rav1e and SVT-AV1 (via ffmpeg) covering every coding tool: lossless and lossy stills, intra block copy, palette, 8/10/12-bit, 4:2:0/4:2:2/4:4:4/monochrome, tiles, superres, loop restoration, compound (average, distance, wedge, difference), inter-intra, OBMC, local warp and rotzoom global motion, dual filter, skip mode, segmentation, resized references, film grain: every frame equal to dav1d's, on amd64 and 386 (`RADLIB_AV1_DIR` with `name.obu` and `name.yuv` pairs). Golden hashes of the committed streams are in the unit tests. Fuzzed. |
 | `image/avif` | libavif's tests/data (57 files) and 122 files built in the tests from the AV1 test streams (every supported matrix, both ranges, premultiplied and limited-range alpha, odd sizes, image sequences with alpha tracks): every frame equal to libavif built without libyuv, through the C harness in `testdata` (`RADLIB_AVIF_REF`, `RADLIB_AVIF_DIR`), and both reject the same invalid files. Transforms checked against `image/exif`'s orientations. Golden hashes in the unit tests. Fuzzed. |
 | `image/webp` | All 128 decodable files of libwebp-test-data (the VP8 conformance vectors, lossless vectors, alpha filters) and 219 files Pillow made across qualities, methods, sizes, palettes and animation: every pixel equal to libwebp 1.6.0's output. |
+| `image/bmp` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: BMP and DIB decoder as browsers show them. Function bodies panic. |
+| `image/ico` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: ICO and CUR decoder with entry choice by size and pixel ratio. Function bodies panic. |
+| `image/incremental` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: decodes images while bytes are still arriving, for progressive display. Function bodies panic. |
 | `compress/brotli`, `compress/zstd` | 702 streams (390 Brotli, 312 Zstandard) produced by the reference encoders across their quality levels and window sizes, plus libzstd streams made with trained and raw dictionaries. The reference decoders (python `brotli` 1.2, `zstandard` 0.26) decode everything the encoders write at every level, with and without dictionaries; pyzstd reads our seekable files and we read its. A decoder window limit (inclusive) refuses Window_Descriptor and Single_Segment frames just over it (8 MiB for HTTP) from the header, before allocating, and accepts those at or under it, also as the second frame of a stream. |
 | `compress/lzma`, `compress/xz`, `compress/bcj` | Streams from xz 5 at presets 0-9e, unusual lc/lp/pb, 4-8 KiB dictionaries, end markers, uncompressed LZMA2 chunks, every check type, multithreaded output, every BCJ filter and Delta+x86 chains; xz decodes everything the encoders write. RISC-V both ways against xz 5.8 on input dense with JAL and AUIPC pairs. |
 | `compress/lz4`, `compress/snappy` | Frames from the lz4 command (levels 1-12, linked blocks, checksums, legacy) and python-snappy blocks and streams; both tools decode our output. |
@@ -1096,6 +1113,13 @@ How each area was verified beyond its unit tests:
 | `web/css/media` | Parsing, `mediaText` serialization and evaluation against `matchMedia()` in Chrome 158 on 250 queries (`testdata/chrome.sh`); the features Chrome lacks and its two departures from MQ4 are listed in the test. Fuzzed for serialize-reparse stability. |
 | `web/sri` | The specification's examples and twelve integrity values checked against Chrome 158 (`testdata/chrome.py`); fuzzed. |
 | `web/origin` | All 427 cases with an `origin` in WPT's `urltestdata.json` (net/url's copy), each also through the IPC encoding and, for tuples, the Origin header; tables from the URL, HTML, Secure Contexts and Fetch Metadata specifications for same-origin, schemeful and schemeless same-site (PSL ICANN, private, wildcard and exception rules, IPs, IDN, trailing dots, public suffixes as hosts), sandboxing, about:blank inheritance, blob storage keys and Sec-Fetch-Site redirect chains; zero values checked to fail closed. `FromHeader`, `UnmarshalBinary` and the round trip fuzzed. |
+| `web/csp` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: Content Security Policy Level 3: header and meta parsing, source lists, fetch and inline checks, reporting. Function bodies panic. |
+| `web/dom` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: the WHATWG DOM: node tree, mutation, events, MutationObserver, live collections. Function bodies panic. |
+| `web/eventloop` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: the HTML event loop: task sources, microtask checkpoint, timers, rendering steps, idle callbacks, virtual clock. Nothing runs yet. |
+| `web/fetch` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. the Fetch Standard's fetch and main fetch over net/http: modes, credentials, redirects, CORS, CSP and mixed-content checks, with WPT cases. The API may still change. |
+| `web/layout` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: CSS box tree and block and inline layout into an immutable fragment tree. Function bodies panic. |
+| `web/wpt` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: web-platform-tests runner for Go tests: pins, manifests, expectations, fuzzy matching. Most functions panic. |
+| `web/wpt/server` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: web-platform-tests server for tests (wptserve or a Go stand-in). Connect panics. |
 | `web/css/property` | WPT css/*/parsing valid/invalid cases (7,697 for known properties, `testdata/wpt.py`): 7,447 agree; the rest are prose-only rules and draft features, and the test fails if the count of disagreements grows. Shorthand expansion checked against Chrome (`testdata/expand.sh`): 953 of 961 cases agree. Unit tests for every grammar construct; matching bounded by a step budget and fuzzed. |
 | `web/css/cascade` | `getComputedStyle()` in Chrome 158 for 30 scenarios covering every feature and HTML's default styles (`testdata/cases.txt`, `testdata/chrome.sh`): 7,403 values agree; 14 known differences are listed in the test (Chrome reverts an important `revert-layer` to the user agent origin where the package follows the spec; values that need layout or Chrome's monospace size rule). Unit tests for sources, origins, hints, animations, imports, registration, logical mapping, the substitution size bound; fuzzed. |
 | `doc/markdown` | CommonMark spec 0.31.2 (all 655 examples), GFM spec 0.29-gfm (661 of 672; the 11 skipped are listed in the test: task list HTML and GitHub's collapsed nested `<strong>`), and cmark-gfm's `extensions.txt` and `regression.txt` (55 cases), all with zero failures. Source offsets and line numbers of blocks checked; cmark's pathological inputs must each finish within a second; fuzzed. |
@@ -1131,6 +1155,8 @@ How each area was verified beyond its unit tests:
 | `sys/portal`, `sys/memfd` | `sys/portal` against a fake portal on a private `dbus-daemon` (settings, file chooser, unavailable; skipped without dbus-daemon), not against xdg-desktop-portal itself. `sys/memfd`: create, share and resize on Linux. |
 | `sys/ffi`, `sys/objc` | Live calls (integers, floats, struct returns, stack arguments, error paths, stub layout and use as a method, Objective-C basics and a no-op block) that run only on macOS; the `sys/ffi` ones were run on macOS 27 on arm64, and the `sys/objc` ones have not yet been run on a Mac. Neither runs in this Linux environment. |
 | `font/outlinetext` | Recognition of text laid out from the bundled font (rotated, symbols, touching pairs), the context deadline, 1,000 squares read as nothing in milliseconds (`BenchmarkSquares1000`), the scorer against the v0.3.1 reference code, fuzzed. 2,000 random filled polygons read as at most 150 runs (`TestJunkShapes`; about 1,100 with the shape checks off), and short wiring labels (L1, CR4, #14...) read at 0° and 90° in Liberation Sans and, when installed, FreeSans (`TestShortLabels`). Text drawn in FreeSans, FreeSans Bold and DejaVu Sans gives at least as many exact lines and right characters with the fill prefilter, and with the hole and solidity checks, as without them (`OUTLINETEXT_CROSSFONT=1`; counts only, not each reading or size). Measured on one plotted wiring diagram against its AutoCAD drawing (see the package doc). Experimental. |
+| `font/fontconfig` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: reads fontconfig configuration files on Linux without cgo. Function bodies panic. |
+| `font/fontset` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: browser-style font fallback and matching: cuts text into runs, each with the font to draw it. Function bodies panic. |
 | `cad/dxf`, `cad/cleanup`, `cad/drawing` | Unit tests (DXF round trip, write errors, read limits, text; MergeCollinear, arc fitting, ring union; the ACI palette and lineweights); fuzzed DXF reading. Written DXF files are audited with `ezdxf` only when `DXF_EZDXF=1`. Experimental packages. |
 | `media` | The package example only; formats are in the `media/matroska`, `media/mp4` and `media/ogg` rows. |
 

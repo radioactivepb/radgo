@@ -7,6 +7,8 @@
 // is under the mouse, where the caret and selection are, what the IME
 // needs, which boxes scroll and by how much.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+//
 // STATUS: API SKETCH. Function bodies panic with "unimplemented" (a few
 // trivial ones, such as [Px], work); DESIGN.md in this directory is the
 // specification of intent and the review target. Nothing outside this

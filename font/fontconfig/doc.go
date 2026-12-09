@@ -5,6 +5,8 @@
 // "sans-serif" stands for (for a language), and which font files the user
 // rejected.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+//
 // # When to use it, and when not
 //
 // Use it to honour a Linux user's font configuration (their preferred

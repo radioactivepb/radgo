@@ -4,6 +4,8 @@
 // and GIF, the scans of progressive JPEG, and the frames of animated GIF,
 // APNG, WebP and AVIF as each one completes.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+//
 // One [Decoder] handles every format. The caller writes bytes as the
 // network delivers them and calls [Decoder.Update] when it wants new
 // pixels; Update decides whether decoding the longer prefix is worth it

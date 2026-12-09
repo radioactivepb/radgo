@@ -6,6 +6,8 @@
 // mutation records and MutationObserver, live collections, and the hooks
 // that style, layout and the JavaScript bindings hang off.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+//
 // # Status
 //
 // Experimental: API sketch. Every function body panics with

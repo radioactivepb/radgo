@@ -196,7 +196,7 @@ Josh wants the structure of everything in use settled now, so that later fixes a
 
 The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
 
-**EXPERIMENTAL, WORK IN PROGRESS (labelled per DECISIONS.md, 2026-12-09 2:46 PM CT):** `web/origin` (new since v0.4.0; the first piece of web/fetch). The label is in its package doc, the README status row and here. The sys packages that have run only against fake services (portal, notify, tray, hotkey, power, netmon, idle, ffi, objc) carry the marker line `Experimental:` in their package docs (merged d8c393e).
+**EXPERIMENTAL, WORK IN PROGRESS (labelled per DECISIONS.md, 2026-12-09 2:46 PM CT):** `web/origin` (new since v0.4.0; the first piece of web/fetch), and the sketches merged on exp/sketches-2: `font/fontconfig`, `font/fontset`, `image/bmp`, `image/ico`, `image/incremental`, `net/httpencoding`, `script/js`, `script/js/parser`, `web/csp`, `web/dom`, `web/eventloop`, `web/fetch`, `web/layout`, `web/wpt`, `web/wpt/server` (all unimplemented API sketches except web/fetch). The label is in each package doc, the README status row and here. The sys packages that have run only against fake services (portal, notify, tray, hotkey, power, netmon, idle, ffi, objc) carry the marker line `Experimental:` in their package docs (merged d8c393e).
 
 **Stable/experimental list:** this starts empty. A package is moved to stable when it passes the review, the documentation gate, tests and fuzzing. Used packages are done first.
 

@@ -3,6 +3,8 @@
 // RFC 9110 8.4). It works as an http.RoundTripper, so any http.Client can
 // use it, and as a plain io.Reader for bodies that are already stored.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+//
 // # What it decodes
 //
 // Supported codings:

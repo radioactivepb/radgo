@@ -2,6 +2,8 @@
 // directory, entries stored as BMP (DIB with AND mask) or PNG, cursor hot
 // spots, and the choice of entry for a size and device pixel ratio.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+//
 // BMP entries are decoded by image/bmp with bmp.DIBIcon rules; PNG entries
 // by the standard library's image/png. Both follow Chromium where the
 // browsers differ (see DESIGN.md).

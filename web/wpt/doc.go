@@ -1,6 +1,8 @@
 // Package wpt runs web-platform-tests (WPT) from Go tests. It is for
 // tests only: import it from _test.go files, never from production code.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+//
 // WPT is the shared conformance suite of the web platform
 // (github.com/web-platform-tests/wpt, BSD-3-Clause). A package that
 // implements part of the platform (URL parsing, fetch, CSP, DOM, layout,

@@ -4,6 +4,8 @@
 // language) and some text; it returns the text cut into runs, each with
 // the font to shape and draw it with.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+//
 // # What it does
 //
 //   - CSS font matching (CSS Fonts Level 4 section 5): walks the

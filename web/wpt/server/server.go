@@ -2,6 +2,8 @@
 // wptserve when one is running, or (milestone W4) a hermetic Go stand-in
 // for it. It is for tests only: do not import it from production code.
 //
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
+//
 // WPT tests that make network requests (fetch, CSP, mixed content,
 // incremental image loading) expect wptserve: fixed host names such as
 // web-platform.test and www1.not-web-platform.test, two ports per

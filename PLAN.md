@@ -196,7 +196,7 @@ Josh wants the structure of everything in use settled now, so that later fixes a
 
 The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
 
-**EXPERIMENTAL, WORK IN PROGRESS (labelled per DECISIONS.md, 2026-12-09 2:46 PM CT):** `web/origin` (new since v0.4.0; the first piece of web/fetch). The label is in its package doc, the README status row and here. The sys packages that have run only against fake services (portal, notify, tray, hotkey, power, netmon, idle, ffi, objc) carry the marker line `Experimental:` in their package docs (merged d8c393e).
+**EXPERIMENTAL, WORK IN PROGRESS (labelled per DECISIONS.md, 2026-12-09 2:46 PM CT):** `web/origin` (new since v0.4.0; the first piece of web/fetch). Also, from the sketch branches merged on exp/sketches-1 (API sketches only: every function is unimplemented and panics or returns an "unimplemented" error): container/btree, encoding/jsonc, encoding/jsonpatch, encoding/jsonpointer, encoding/msgpack, math/geom, storage/lru, text/diff, text/fuzzy, text/glob and text/semver. encoding/jsonpatch vendors json-patch/json-patch-tests (commit 2a928f9, copied unmodified into testdata): Apache-2.0 as stated in its README (the upstream repo has no LICENSE file) plus the jsonpatch-js BSD notice; the licence text is in testdata/json-patch-tests.LICENSE. The label is in its package doc, the README status row and here. The sys packages that have run only against fake services (portal, notify, tray, hotkey, power, netmon, idle, ffi, objc) carry the marker line `Experimental:` in their package docs (merged d8c393e).
 
 **Stable/experimental list:** this starts empty. A package is moved to stable when it passes the review, the documentation gate, tests and fuzzing. Used packages are done first.
 

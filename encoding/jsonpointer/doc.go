@@ -94,8 +94,22 @@
 //
 // # Status
 //
-// Experimental: API sketch only; functions other than trivial accessors
-// panic or return an error wrapping errUnimplemented. See DESIGN.md.
+// Experimental: API sketch only. See DESIGN.md. No stub silently does
+// nothing:
+//
+//   - Panic with "jsonpointer: unimplemented" (no error result): Escape,
+//     Pointer.String, Pointer.Fragment, Pointer.Parent, Pointer.Last,
+//     Pointer.Append, Pointer.AppendIndex, Pointer.Equal and
+//     Pointer.HasPrefix. MustParse panics with the error from Parse.
+//   - Return an error matching errors.ErrUnsupported: Parse,
+//     ParseFragment, Unescape, ParseIndex, Get, Pointer.Get,
+//     Pointer.GetJSON, Pointer.MarshalText and Pointer.UnmarshalText.
+//   - EvalError.Error returns the fixed text "jsonpointer: evaluation
+//     error (message not implemented)" instead of the planned message.
+//   - Implemented: New, Pointer.Tokens, Pointer.Len, Pointer.Token,
+//     Pointer.IsRoot, EvalError.Unwrap and the LimitError and SyntaxError
+//     methods.
+//
 // Conformance is planned against the RFC 6901 section 5 examples and the
 // pointer cases of json-patch/json-patch-tests.
 package jsonpointer

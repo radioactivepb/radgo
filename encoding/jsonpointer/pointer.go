@@ -2,11 +2,20 @@ package jsonpointer
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 )
 
-// errUnimplemented is returned by the sketch's stubs.
-var errUnimplemented = errors.New("jsonpointer: unimplemented")
+// errUnimplemented is returned by the sketch's stubs that have an error
+// result. It wraps errors.ErrUnsupported.
+var errUnimplemented = fmt.Errorf("jsonpointer: not implemented: %w", errors.ErrUnsupported)
+
+// unimplemented is the panic value of the stubs that have no error result.
+const unimplemented = "jsonpointer: unimplemented"
+
+// evalErrorText is what EvalError.Error returns until it formats the
+// pointer, token and reason.
+const evalErrorText = "jsonpointer: evaluation error (message not implemented)"
 
 // Errors the package returns, grouped as a set. Evaluation failures are
 // *EvalError values whose Err is, or wraps, one of the first four;
@@ -166,7 +175,7 @@ type EvalError struct {
 // Error returns "jsonpointer: <pointer>: token <i> <token>: <reason>",
 // for example `jsonpointer: /a/b: token 1 "b": value not found`.
 func (e *EvalError) Error() string {
-	panic("unimplemented")
+	return evalErrorText
 }
 
 // Unwrap returns Err.
@@ -237,7 +246,7 @@ func ParseFragment(s string) (Pointer, error) {
 // Escape returns token with each "~" written as "~0" and each "/" as
 // "~1", the form a token takes after a "/" in a pointer's string form.
 func Escape(token string) string {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // Unescape decodes "~1" to "/" and "~0" to "~" in one escaped token. It
@@ -263,7 +272,7 @@ func ParseIndex(token string) (int, error) {
 // whole-document pointer is "". Parse(p.String()) is Equal to p, and for
 // every string s that Parse accepts, the result's String() is s.
 func (p Pointer) String() string {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // Fragment returns the pointer's URI fragment form: "#" followed by the
@@ -271,7 +280,7 @@ func (p Pointer) String() string {
 // fragment percent-encoded (non-ASCII is always encoded), such as
 // "#/c%25d". The whole-document pointer is "#".
 func (p Pointer) Fragment() string {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // Tokens returns a copy of the pointer's unescaped reference tokens,
@@ -293,30 +302,30 @@ func (p Pointer) IsRoot() bool { return len(p.tokens) == 0 }
 // Parent returns p without its last token. The parent of the
 // whole-document pointer is itself.
 func (p Pointer) Parent() Pointer {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // Last returns the last token of p, or "" for the whole-document pointer;
 // use IsRoot to tell that apart from a last token that is "".
 func (p Pointer) Last() string {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // Append returns a new pointer: p followed by the given unescaped tokens.
 // It does not modify p.
 func (p Pointer) Append(tokens ...string) Pointer {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // AppendIndex returns a new pointer: p followed by the decimal array
 // index i. It panics if i is negative.
 func (p Pointer) AppendIndex(i int) Pointer {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // Equal reports whether p and q have the same tokens.
 func (p Pointer) Equal(q Pointer) bool {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // HasPrefix reports whether q's tokens are a prefix of p's, so that p
@@ -325,7 +334,7 @@ func (p Pointer) Equal(q Pointer) bool {
 // itself. The comparison is by whole tokens: "/ab" does not have "/a" as
 // a prefix.
 func (p Pointer) HasPrefix(q Pointer) bool {
-	panic("unimplemented")
+	panic(unimplemented)
 }
 
 // MarshalText returns the JSON string form, so a Pointer field encodes

@@ -272,11 +272,12 @@ func smallPFX(t testing.TB, pass string, iter, n int) (*pfxBuilder, ed25519.Priv
 
 // A file may not multiply the per-derivation cap by its number of bags.
 func TestDecodeTotalBudget(t *testing.T) {
-	// Three encrypted contents at 9M iterations each are under the
-	// per-derivation cap but need 54M in total (key and IV each).
+	// Three encrypted contents at 900k iterations each are under the
+	// per-derivation cap but need 5.4M in total (key and IV each), over
+	// the 2M default.
 	pb := &pfxBuilder{pass: "pw"}
 	for i := 0; i < 3; i++ {
-		pb.addEncrypted(t, 9_000_000)
+		pb.addEncrypted(t, 900_000)
 	}
 	data := pb.bytes(t, 1)
 	start := time.Now()
@@ -320,15 +321,15 @@ func TestDecodePBMAC1Rejected(t *testing.T) {
 	if _, err := asn1.Unmarshal(pb.bytes(t, 1), &p); err != nil {
 		t.Fatal(err)
 	}
-	p.MacData.Mac.Algorithm.Algorithm = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 5, 14}
+	p.MacData.Mac.Algorithm.Algorithm = oidPBMAC1
 	data, err := asn1.Marshal(p)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, o := range []*DecodeOptions{nil, {AllowNoMAC: true}} {
 		_, _, _, err := DecodeChainWith(data, "pw", o)
-		if err == nil || !strings.Contains(err.Error(), "unsupported MAC algorithm") {
-			t.Errorf("%+v: got %v, want unsupported MAC algorithm", o, err)
+		if !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "PBMAC1") {
+			t.Errorf("%+v: got %v, want ErrUnsupported naming PBMAC1", o, err)
 		}
 	}
 }

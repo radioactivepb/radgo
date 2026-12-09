@@ -9,8 +9,8 @@
 // the number of bags is bounded (see DecodeOptions).
 //
 // PBMAC1 integrity (RFC 9579, written by OpenSSL 3.4 and later with
-// -pbmac1_pbkdf2) is not supported: such files are rejected with an
-// "unsupported MAC algorithm" error.
+// -pbmac1_pbkdf2) is not supported: such files are rejected with an error
+// wrapping ErrUnsupported, as are other unknown MAC algorithms.
 package pkcs12
 
 import (
@@ -49,14 +49,24 @@ var ErrNoMAC = errors.New("pkcs12: no MAC in data")
 // in total, or the number of bags.
 var ErrTooLarge = errors.New("pkcs12: too large")
 
+// ErrUnsupported is wrapped by the error returned when a file's MAC
+// algorithm is not supported, PBMAC1 (RFC 9579) among them. Such a file
+// is rejected even with DecodeOptions.AllowNoMAC: a MAC that cannot be
+// checked is not treated as a missing one.
+var ErrUnsupported = errors.New("pkcs12: unsupported")
+
 // Default limits, used when the matching DecodeOptions field is zero.
 const (
 	// DefaultMaxIterations is the most iterations one key derivation
-	// (the MAC key, or one encrypted bag or content) may ask for.
+	// (the MAC key, or one encrypted bag or content) may ask for. With
+	// the default total below, one derivation can in effect use at most
+	// DefaultMaxTotalIterations; raise MaxTotalIterations to reach this.
 	DefaultMaxIterations = 10_000_000
 	// DefaultMaxTotalIterations is the most iterations all the key
-	// derivations of one file may ask for together.
-	DefaultMaxTotalIterations = 2 * DefaultMaxIterations
+	// derivations of one file may ask for together. Real files use about
+	// 2,000 per derivation (OpenSSL's default is 2048) and a few
+	// derivations, so this leaves a wide margin.
+	DefaultMaxTotalIterations = 2_000_000
 	// DefaultMaxBags is the most safe bags (keys, certificates and any
 	// others) one file may hold.
 	DefaultMaxBags = 1024
@@ -75,14 +85,15 @@ const (
 //
 // The unit is approximate: an iteration costs one hash in the PKCS#12 KDF
 // but one HMAC (two hashes) in PBKDF2, and a key longer than the hash
-// (AES-256 with HMAC-SHA1) repeats the work per block, so the real cost
-// varies by up to about 4x between files that are charged the same. As a
-// guide, 10,000,000 PBKDF2-HMAC-SHA1 iterations for an AES-256 key take
-// about 5-6 s on a current x86-64 core and a 10,000,000-iteration SHA-512
-// MAC about 2-3 s, so with the defaults a hostile file can cost roughly
-// 10-12 s of CPU when the password is known (one derivation runs before a
+// (AES-256 with HMAC-SHA1, or a 3DES key with SHA-1) repeats the work per
+// block without being charged again, so the real cost varies by up to
+// about 4x between files that are charged the same. As a guide, 2,000,000
+// PBKDF2-HMAC-SHA1 iterations for an AES-256 key take about 1.2 s on a
+// current x86-64 core and a 2,000,000-iteration SHA-512 MAC about 0.6 s,
+// so with the defaults a hostile file costs at most roughly 1-1.5 s of
+// CPU when the password is known (only the MAC derivation runs before a
 // wrong password is detected). Lower the limits for untrusted input that
-// must be decoded quickly.
+// must be decoded faster.
 type DecodeOptions struct {
 	// AllowNoMAC accepts a file with no MAC. Its contents are then not
 	// integrity-checked: anyone can change unencrypted bags (such as the
@@ -120,6 +131,8 @@ var (
 	oidPBEWithSHARC2128 = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 12, 1, 5}
 	oidPBEWithSHARC240  = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 12, 1, 6}
 	oidPBES2            = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 5, 13}
+
+	oidPBMAC1 = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 5, 14}
 
 	oidSHA1   = asn1.ObjectIdentifier{1, 3, 14, 3, 2, 26}
 	oidSHA224 = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 4}
@@ -545,7 +558,10 @@ func hashFor(oid asn1.ObjectIdentifier) (func() hash.Hash, int, error) {
 	case oid.Equal(oidSHA512):
 		return sha512.New, 128, nil
 	}
-	return nil, 0, fmt.Errorf("pkcs12: unsupported MAC algorithm %v", oid)
+	if oid.Equal(oidPBMAC1) {
+		return nil, 0, fmt.Errorf("%w: MAC algorithm PBMAC1 (%v)", ErrUnsupported, oid)
+	}
+	return nil, 0, fmt.Errorf("%w: MAC algorithm %v", ErrUnsupported, oid)
 }
 
 func verifyMAC(md *macData, content, bmp []byte) (bool, error) {

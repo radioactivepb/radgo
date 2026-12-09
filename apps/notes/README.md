@@ -8,7 +8,7 @@ libraries the way a real app does. Pure Go, no cgo.
 ```sh
 go run ./apps/notes                 # notes in Documents/Notes
 go run ./apps/notes -dir ~/notes    # another folder
-go run ./apps/notes/pack -out dist  # Notes.app, AppImages, Flatpak manifest
+go run build.go package  # from the repo root: Notes.app, AppImages, Flatpak manifest, archives
 ```
 
 - Notes are plain `.md` files in a folder; subfolders group them. Other
@@ -60,19 +60,21 @@ The screenshots are drawn by the app's own tests:
 
 ## Packages
 
-`go run ./apps/notes/pack -version 0.1.0 -out dist` builds every
-format from any OS, with radlib-go `app/pack`:
+`go run build.go -Dversion=0.1.0 package`, from the repository root,
+builds every format from any OS into dist/, with radlib-go `app/build`
+and `app/pack` (`go run build.go -l` lists the steps):
 
 | File | What |
 |---|---|
 | `Notes.app` | Universal macOS bundle (arm64 + amd64), icon, Markdown document type |
 | `Notes-0.1.0-x86_64.AppImage`, `-aarch64.AppImage` | Single-file Linux apps for any distribution: `chmod +x` and run |
 | `flatpak/win.radon.Notes.json` | flatpak-builder manifest for the prebuilt program (Freedesktop 25.08 runtime; Documents folder, Wayland, tray) |
-| `notes-linux-amd64`, `notes-linux-arm64` | The bare programs |
+| `notes-0.1.0-OS-ARCH.tar.gz`, `notes-0.1.0-windows-amd64.zip` | The bare programs for Linux, macOS and Windows |
+| `SHA256SUMS` | Checksums of the AppImages and archives |
 
 The AppImage runtime is downloaded once from
 [AppImage/type2-runtime](https://github.com/AppImage/type2-runtime)
-into the cache folder; `-runtime-dir` points at local copies instead.
+into .build-cache; `-Dappimage-runtimes=DIR` points at local copies instead.
 Build and install the Flatpak with:
 
 ```sh

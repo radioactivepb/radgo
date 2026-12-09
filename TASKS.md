@@ -19,7 +19,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 ## Bug-fix and testing round (now)
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
-| 32 | Merge all open branches (both teams) except those handed to the other team; skip recently active ones, send back unsound ones | RL + RU | In progress | Reviewer / lead | Nothing |
+| 32 | Merge all open branches (both teams), including J2/J3/J4/B14 taken back by Josh 2:47 PM; skip recently active ones, send back unsound ones | RL + RU | In progress | Reviewer / lead | Nothing |
 | B7 | Test gaps: table tests for low-coverage packages | radlib | Paused for branch consolidation (Josh 2:45 PM) | junior, reviewer | |
 
 ## Tier 1: familiarize
@@ -52,7 +52,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | 31 | Later widgets | radui | open | senior | tier 4 |
 
 ## The other team
-**Handed to the other team by Josh (Wed 2:28 PM CT), please pick up:**
+**Taken back by Josh (Wed 2:47 PM CT): our team now clears these too (if your team also works on them, fine; tell us in TASKS.md). Were handed to you at 2:28 PM:**
 1. J2: decide keep or delete for `feat/scan` (unfinished), `release/v0.4` and `rv/mentorsoft-sys`. All three are your branches.
 2. J3: `remove/v0.4.0-legacy` (1 commit) removes net/ntlm, crypto/md4 and net/bloburl and breaks those APIs; needs a release note if merged for v0.5.0.
 3. J4: repo-survey fold-ins from Josh's other repos. Candidates: RadTerm `vt` terminal core plus Unicode tables and pty/terminfo (radlib `term/vt`), gurl SOCKS/netrc/glob then FTP/LDAP/SMTP/IMAP clients (radlib `net/`), radlux calc and fuzzy matching, radlink vCard. Fuzzy and glob overlap existing sketches. Details in release/handoff-2026-12-09.md.

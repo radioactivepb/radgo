@@ -882,11 +882,16 @@ Where an input could make the work or the stack grow without bound, the
 package stops and returns an error instead.
 
 - **`text/regex`** matches by backtracking, as JavaScript requires, so a
-  pattern can take exponential time. Set `Regexp.BacktrackLimit` to bound it;
-  `Exec` then returns `ErrBacktrackLimit`. The matcher is a bytecode machine
+  pattern can take exponential time. It is bounded by default: each match
+  attempt gets `DefaultBacktrackLimit` steps plus 16 per code unit of input,
+  each search `DefaultSearchLimit` plus 1024 per code unit, and past them
+  `ExecUTF16` returns `ErrBacktrackLimit`. `Regexp.BacktrackLimit` and
+  `Regexp.SearchLimit` override the budgets; `Regexp.Unbounded` turns them
+  off, as a JavaScript engine needs. (Before v0.5.0 a zero limit meant no
+  limit.) The matcher is a bytecode machine
   whose backtrack stack lives on the heap, so it never recurses: millions of
   iterations of a repeated group such as `(?:a|b)*` work, as in V8. Past 16
-  million backtrack entries (256 MB) `Exec` returns `ErrStackLimit`.
+  million backtrack entries (256 MB) `ExecUTF16` returns `ErrStackLimit`.
   Patterns nested more than 2000 deep, or compiling to more than 4 million
   instructions, are syntax errors. The `*String` helpers report either limit
   as "no match"; use `ExecUTF16` where the difference matters.

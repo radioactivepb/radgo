@@ -3,6 +3,7 @@ package window
 import (
 	"errors"
 	"iter"
+	"math"
 	"sync"
 	"time"
 

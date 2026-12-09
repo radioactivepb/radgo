@@ -1857,7 +1857,6 @@ type scroller interface {
 	ScrollIntoView(w Widget)
 }
 
-
 // accessStamp changes whenever the accessibility tree may have.
 func (r *Root) accessStamp() uint64 {
 	s := r.paints << 1

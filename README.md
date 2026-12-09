@@ -941,6 +941,11 @@ package stops and returns an error instead.
   a header claiming a 4 GiB dictionary allocates nothing up front.
   **`compress/snappy`** rejects blocks whose header claims more than 22
   times their input (the format's maximum expansion) before allocating.
+- **`crypto/pkcs12`** requires a MAC (`ErrNoMAC`; `DecodeOptions.AllowNoMAC`
+  opts out) and refuses key derivations over 10,000,000 iterations each or
+  2,000,000 for the whole file, and files with over 1024 bags
+  (`ErrTooLarge`; `DecodeOptions` changes the limits). PBMAC1 files are
+  rejected with `ErrUnsupported`.
 - **`archive/sevenzip`** bounds every header count by the header's size,
   refuses headers declaring more than `DefaultMaxFiles` (262,144)
   entries, spending more than 1 KiB of header structures per allowed

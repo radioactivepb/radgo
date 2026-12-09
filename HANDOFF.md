@@ -11,9 +11,12 @@ When Josh says "halt and prepare for handoff":
 2. Every role pushes its work in progress to its branch.
 3. The lead updates HANDOFF.md ("Start here"), TASKS.md, DECISIONS.md and TEAM.md.
 4. The lead sweeps stale .md files (deleted branches, closed tasks, gone sessions, old versions).
-5. The lead tells the lead PM it is done.
+5. The lead runs `git push` and checks that each .md file is on origin/main.
+6. The lead tells the lead PM it is done.
 
 ## Start here
+
+**Coordination files stay in the repo (Josh, standing rule):** "Make sure it is known that all md files like tasks handoff morning shorthand etc will stay in the repo!" HANDOFF.md, TASKS.md, MORNING.md (radlib root, Josh's list), SHORTHAND.md, TEAM.md, DECISIONS.md and PLAN.md are committed and pushed to main, never kept only in a workspace.
 
 Written by: the Library Manager's team (lead session session_0128EypZtoaAzXnzsSL2NX6U), Wednesday 2026-12-09, 3:40 PM CT. Picked up from the other team's 3 PM hand-off.
 

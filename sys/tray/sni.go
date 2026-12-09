@@ -50,6 +50,7 @@ type node struct {
 	item     MenuItem
 	children []*node
 	parent   *node
+	png      []byte // item.Image encoded once, for icon-data
 }
 
 // New shows an item in the tray.
@@ -294,6 +295,12 @@ func (t *Tray) buildMenu(items []*MenuItem) {
 			next++
 			n := &node{id: next, item: *it, parent: parent}
 			n.item.Submenu = nil
+			if it.Image != nil && !it.Separator {
+				var buf bytes.Buffer
+				if png.Encode(&buf, it.Image) == nil {
+					n.png = buf.Bytes()
+				}
+			}
 			t.nodes[n.id] = n
 			parent.children = append(parent.children, n)
 			build(n, it.Submenu)
@@ -326,11 +333,8 @@ func (n *node) props(names []string) map[string]any {
 		if it.Icon != "" {
 			all["icon-name"] = it.Icon
 		}
-		if it.Image != nil {
-			var buf bytes.Buffer
-			if png.Encode(&buf, it.Image) == nil {
-				all["icon-data"] = buf.Bytes()
-			}
+		if n.png != nil {
+			all["icon-data"] = n.png
 		}
 		switch it.Check {
 		case Checkbox:
@@ -405,8 +409,13 @@ func (t *Tray) menuInterface() *dbus.Interface {
 						add(t.nodes[id])
 					}
 				}
+				// Each item once: a caller repeating an ID would otherwise
+				// get its properties (icon included) once per repeat.
+				seen := map[int32]bool{}
 				for _, v := range ids {
-					if n := t.nodes[v.(int32)]; n != nil {
+					id := v.(int32)
+					if n := t.nodes[id]; n != nil && !seen[id] {
+						seen[id] = true
 						add(n)
 					}
 				}

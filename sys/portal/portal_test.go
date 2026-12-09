@@ -46,6 +46,7 @@ type fakePortal struct {
 	t       *testing.T
 	bus     *dbus.Conn
 	v1      atomic.Bool // Settings version 1: no ReadOne
+	empty   atomic.Bool // answer every call with an empty reply
 	mu      sync.Mutex
 	calls   []fakeCall
 	closed  []string // request paths closed by the client
@@ -91,6 +92,10 @@ func (f *fakePortal) serve(owned chan bool) {
 			continue
 		}
 		if m.Type != dbus.MethodCall {
+			continue
+		}
+		if f.empty.Load() {
+			f.bus.ReplyValues(m, "")
 			continue
 		}
 		vs, err := m.Values()
@@ -422,5 +427,42 @@ func TestUnavailable(t *testing.T) {
 	p.Close()
 	if _, err := p.ColorScheme(context.Background()); err != ErrClosed {
 		t.Errorf("after close: %v", err)
+	}
+}
+
+// TestEmptyReplies checks that a portal answering with no values, which
+// a broken or impostor portal can, gives an error rather than an index
+// out of range panic in the caller.
+func TestEmptyReplies(t *testing.T) {
+	startBus(t)
+	f := newFakePortal(t)
+	f.empty.Store(true)
+	p, err := Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for name, call := range map[string]func() error{
+		"OpenFile": func() error { _, err := p.OpenFile(ctx, FileOptions{}, false); return err },
+		"OpenURI":  func() error { return p.OpenURI(ctx, "", "https://example.com/", false) },
+		"Version":  func() error { _, err := p.Version(ctx, ifFileChooser); return err },
+		"Setting":  func() error { _, err := p.ColorScheme(ctx); return err },
+		"Inhibit":  func() error { _, err := p.Inhibit(ctx, "", InhibitIdle, ""); return err },
+		"Network":  func() error { _, err := p.NetworkStatus(ctx); return err },
+		"CanReach": func() error { _, err := p.CanReach(ctx, "example.com", 443); return err },
+		"Power":    func() error { _, err := p.PowerSaver(ctx); return err },
+	} {
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("%s panicked: %v", name, r)
+				}
+			}()
+			if err := call(); err == nil {
+				t.Errorf("%s: no error for an empty reply", name)
+			}
+		}()
 	}
 }

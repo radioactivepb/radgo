@@ -91,7 +91,10 @@ type Notification struct {
 	Urgency Urgency
 
 	// Timeout is how long the notification stays up: 0 is the server's
-	// default, a negative value means until the user dismisses it.
+	// default, a negative value means until the user dismisses it. The
+	// freedesktop protocol counts whole milliseconds; a positive Timeout
+	// is rounded up to one (servers may ignore it; the portal and macOS
+	// do).
 	Timeout time.Duration
 
 	// Category is a freedesktop category such as "email.arrived" or

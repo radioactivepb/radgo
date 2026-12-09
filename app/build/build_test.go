@@ -385,7 +385,7 @@ func TestPanics(t *testing.T) {
 	mustPanic("empty cmd", func() { b.Cmd("c") })
 	other, _ := newTest(t, "")
 	mustPanic("foreign step", func() { b.Group("g", other.Step("o", nil)) })
-	exe := b.Exe("e", "./x", &ExeOptions{Targets: MustTargets("linux/amd64")})
+	exe := b.Exe("e", "./x", &ExeOptions{Targets: MustTargets("linux/amd64")}).Describe("chains as *Exe")
 	mustPanic("MacApp without darwin", func() { b.MacApp("m", exe, nil, nil) })
 	mustPanic("Sign without key", func() { b.Sign("sig", nil, exe) })
 }

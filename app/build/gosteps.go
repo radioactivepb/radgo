@@ -176,6 +176,19 @@ func (b *Builder) Exe(name, pkg string, opt *ExeOptions) *Exe {
 	return e
 }
 
+// Describe is [Step.Describe], returning e so calls chain.
+func (e *Exe) Describe(text string) *Exe { e.Step.Describe(text); return e }
+
+// DependOn is [Step.DependOn], returning e so calls chain.
+func (e *Exe) DependOn(deps ...Task) *Exe { e.Step.DependOn(deps...); return e }
+
+// Inputs is [Step.Inputs], returning e so calls chain. Inputs make e
+// skip go build entirely while they are unchanged.
+func (e *Exe) Inputs(patterns ...string) *Exe { e.Step.Inputs(patterns...); return e }
+
+// Key is [Step.Key], returning e so calls chain.
+func (e *Exe) Key(values ...string) *Exe { e.Step.Key(values...); return e }
+
 // Targets returns the platforms e builds for. The slice is a copy.
 func (e *Exe) Targets() []Target { return append([]Target(nil), e.targets...) }
 

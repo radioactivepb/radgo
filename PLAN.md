@@ -1036,3 +1036,18 @@ Open (still failing the gate):
 - `internal/wltest`, `apps/notes`: partial godoc on exports (internal helper and an application).
 - darwin-only comments were checked with `GOOS=darwin go vet` and `go doc`, not run on a Mac.
 - The a11y package doc's `RADUI_A11Y` text now follows strconv.ParseBool parsing (fix/a11y-env-parse, merged).
+
+## Reviewer notes: GPU renderer API sketch (2026-12-08 9:13 PM CST, branch sketch/gpu-renderer)
+
+Sketch only (`gfx/gpu/DESIGN.md`), for independent review before code.
+Recommends one thin HAL over Vulkan and Metal; Vulkan loaded through a
+Linux backend of radlib sys/ffi ("fake cgo", prototyped on radlib branch
+sketch/displaylist and working against lavapipe here); presentation on
+Wayland through linux-dmabuf on our pure-Go client rather than
+VK_KHR_wayland_surface (which needs libwayland-client), with a wl_shm
+fallback; Metal into the IOSurfaces window already uses; an A8 glyph
+coverage atlas; analytic primitives plus a CPU path-mask atlas instead of
+stencil-and-cover or compute raster in v1. No code here: the renderer
+needs a radlib release with image/gfx/displaylist first. Open questions
+for Josh are at the end of the DESIGN.md.
+

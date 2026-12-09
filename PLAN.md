@@ -72,9 +72,8 @@ framebuffer, or eventually the widget toolkit.
 
 What this means:
 
-1. **[No longer in scope, 2026-12-09, Josh: "I did remove them. It's just the rad libraries now"]** **Print2CAD stable comes first.** Its packages are cad/dxf, cad/drawing, cad/cleanup, doc/pdf and font/outlinetext; image, exif/jpegmeta, textenc and fonts come next. Print2CAD 0.2.3 can ship on radlib v0.4.0. Fixes found today go into radlib **v0.4.1**: bug fixes only, and every commit in the range is reviewed.
-2. **Huge browser features are paused** (revised 11:22 AM CST: "keep the library work going too ... Just keep huge browser features paused like the js engine and whatnot"): JS engine, GPU renderer, web/dom, web/layout, css engine, event loop and bindings. Each stopped at a clean point with pick-up notes. Normal library work goes on, reviewed as usual: toolkit packages, fixes, audits, fuzzing, docs, and small browser-adjacent pieces that are useful alone (origin, URL, HTTP, image decoders, CSP). New packages start in the stable shape the API review sets.
-3. **Queue order:**
+1. **Huge browser features are paused** (revised 11:22 AM CST: "keep the library work going too ... Just keep huge browser features paused like the js engine and whatnot"): JS engine, GPU renderer, web/dom, web/layout, css engine, event loop and bindings. Each stopped at a clean point with pick-up notes. Normal library work goes on, reviewed as usual: toolkit packages, fixes, audits, fuzzing, docs, and small browser-adjacent pieces that are useful alone (origin, URL, HTTP, image decoders, CSP). New packages start in the stable shape the API review sets.
+2. **Queue order:**
    - (1) read in;
    - (2) bugs;
    - (3) minor work: doc-gate gaps, API consistency, the AppImage checksum pin, merging or closing finished branches;
@@ -88,7 +87,6 @@ What this means:
 > "We also would like to 1.0 and version match libraries and ui today but I understand that probably won't happen. At the very least we should shoot for version matching the libraries before we 1.0 print2cad and before our next release of mentorsoft"
 
 - **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. Print2CAD 1.0 and MentorSoft's next release pin v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
-**[No longer in scope, 2026-12-09, Josh: "I did remove them. It's just the rad libraries now"]** - **release/v0.4** (v0.4.0 plus Print2CAD fixes, at 0ff2106) is not tagged; it is kept only in case v0.5.0 slips.
 - **Stretch:** a matched v1.0.0, likely within days. The API review lists what blocks 1.0.
 
 ### Versioning policy (lead PM, 2026-12-09)
@@ -119,7 +117,6 @@ Josh wants the structure of everything in use settled now, so that later fixes a
 - **fix before stable**, a deliberate break with a one-line release note, batched into v0.5.0;
 - **stays experimental**, with the marker line `Experimental:` in its package doc.
 
-**[No longer in scope, 2026-12-09, Josh: "I did remove them. It's just the rad libraries now"]** **Order:** Print2CAD's packages first, then MentorSoft's, then the rest.
 
 **Who does what:**
 - radlib inventory: au/api-review (`api-review/radlib.md`), written by the Browser Engine worker, now redirected.
@@ -183,8 +180,7 @@ same.
 repos and reports to the lead project manager (Josh's liaison; its
 confirmations count as Josh's yes). The cross-project waiting board, the
 reporting line and the release checklist live in radlib-go PLAN.md,
-"Current state". Every radui-go tag follows that checklist: MentorSoft is in
-maintenance mode and repins on every tag, so tell the lead PM whether a tag
+"Current state". Every radui-go tag follows that checklist: tell the lead PM whether a tag
 touches widgets, menus or shortcuts. App projects send changes as PRs; the
 Library Manager reviews and merges them.
 

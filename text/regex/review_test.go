@@ -183,3 +183,15 @@ func TestLookaroundCapturesRestored(t *testing.T) {
 		}
 	}
 }
+
+// ExecUTF16 clamps a negative lastIndex to 0, as ToLength does, instead
+// of reading before the input.
+func TestNegativeLastIndex(t *testing.T) {
+	in := utf16.Encode([]rune("ab"))
+	for _, flags := range []string{"", "g", "y", "u", "gu"} {
+		m, err := MustCompile(`a`, flags).ExecUTF16(in, -1)
+		if err != nil || m == nil || m.Index() != 0 {
+			t.Errorf("flags %q: got %v, %v; want a match at 0", flags, m, err)
+		}
+	}
+}

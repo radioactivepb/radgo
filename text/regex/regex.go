@@ -147,8 +147,8 @@ func (m *Match) Named(name string) (int, int) {
 // otherwise, and with y only a match starting at lastIndex counts. It
 // returns nil when there is no match.
 func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error) {
-	if !re.flags.Global && !re.flags.Sticky {
-		lastIndex = 0
+	if !re.flags.Global && !re.flags.Sticky || lastIndex < 0 {
+		lastIndex = 0 // lastIndex is ToLength of the property: never negative
 	}
 	if len(input) > 1<<31-2 {
 		return nil, ErrStackLimit

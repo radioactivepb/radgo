@@ -123,6 +123,9 @@ func (f *TextField) Measure(c Constraints) Size {
 	return c.Clamp(Size{max(c.MinW, 200), h})
 }
 
+// Arrange keeps the caret in view at the field's new size (Widget).
+func (f *TextField) Arrange() { f.Base.Arrange(); f.reveal() }
+
 // Cursor returns the pointer shape over the TextField (Cursorer).
 func (f *TextField) Cursor() window.Cursor { return window.CursorText }
 
@@ -142,8 +145,8 @@ func (f *TextField) textOrigin() (float64, float64) {
 
 // reveal scrolls the text so the caret is visible.
 func (f *TextField) reveal() {
-	if f.Theme() == nil {
-		return
+	if f.Theme() == nil || f.rect.W <= 0 {
+		return // not laid out yet: Arrange reveals
 	}
 	in := f.inner()
 	l := f.ed.layout(Inf)

@@ -99,3 +99,18 @@ func TestTextAreaOnSelect(t *testing.T) {
 		}
 	}
 }
+
+// Text set before the first layout (a field in a bar that was hidden)
+// must not leave the field scrolled past its text.
+func TestTextFieldSetTextBeforeLayout(t *testing.T) {
+	f := NewTextField("Find")
+	box := Column(f)
+	box.SetHidden(true)
+	r, _ := newTestRoot(t, 300, 60, Column(box))
+	box.SetHidden(false)
+	f.SetText("cat")
+	r.Frame()
+	if x, _ := f.textOrigin(); x < 0 {
+		t.Errorf("text scrolled out of view: origin %v", x)
+	}
+}

@@ -477,7 +477,6 @@ const (
 	bkReg                   // reg[a] = b
 	bkReg2                  // reg[a], reg[a+1] = b, c
 	bkLook                  // marker of look a; pos b; caps snapshot index c
-	bkRestore               // copy snapshot a back into the captures
 	bkStar                  // greedy star at pc a: matched count b, positions from c
 	bkLazy                  // lazy star at pc a: pos b, count c
 	bkPosTrunc              // truncate the position stack to a
@@ -550,6 +549,20 @@ func (m *vm) setReg(i, v int) {
 
 func (m *vm) step() bool {
 	m.steps++
+	if m.limit > 0 && m.steps > m.limit {
+		m.err = errBacktrackLimit
+		return false
+	}
+	return true
+}
+
+// scanned charges the work of a scan that consumed n characters without
+// leaving a backtrack entry for each (a possessive or failed repeat, a
+// back reference): one unit for every 8 characters. Without it
+// BacktrackLimit and SearchLimit would not bound x*y over a long run of x,
+// which is quadratic.
+func (m *vm) scanned(n int) bool {
+	m.steps += n >> 3
 	if m.limit > 0 && m.steps > m.limit {
 		m.err = errBacktrackLimit
 		return false
@@ -755,12 +768,27 @@ func (m *vm) run(start int) bool {
 			if li.negate {
 				if e.c >= 0 {
 					copy(m.caps[li.capLo:li.capHi], m.snaps[e.c:])
+					m.snaps = m.snaps[:e.c]
 				}
 				ok = false
 				break
 			}
 			if e.c >= 0 {
-				ok = m.push(entry{kind: bkRestore, a: ins.arg, b: e.c})
+				// Backtracking past the look must put back the captures
+				// it set. Keep only the ones that differ from the
+				// snapshot: a snapshot per look would cost the width of
+				// the look's capture range for every iteration of a
+				// loop, whether or not the body wrote anything.
+				saved := m.snaps[e.c:]
+				for x := li.capLo; x < li.capHi && ok; x++ {
+					if v := saved[x-li.capLo]; m.caps[x] != v {
+						ok = m.push(entry{kind: bkCap, a: int32(x), b: int32(v)})
+					}
+				}
+				m.snaps = m.snaps[:e.c]
+				if !ok {
+					break
+				}
 			}
 			// Continue after the look.
 			pc = m.lookCont(pc)
@@ -802,15 +830,14 @@ func (m *vm) run(start int) bool {
 			case bkLook:
 				// The body failed.
 				li := &p.looks[e.a]
+				if e.c >= 0 {
+					m.snaps = m.snaps[:e.c]
+				}
 				if !li.negate {
 					continue
 				}
 				pos = int(e.b)
 				pc = m.lookContOf(int(e.a))
-			case bkRestore:
-				li := &p.looks[e.a]
-				copy(m.caps[li.capLo:li.capHi], m.snaps[e.b:])
-				continue
 			case bkStar:
 				if !m.step() {
 					return false
@@ -875,9 +902,13 @@ func (m *vm) star(ins *inst, pc int, pos *int) bool {
 		for n := 0; n < min; n++ {
 			c, next, ok := readDir(m.in, i, ins.back, uni)
 			if !ok || !p.test(ti, c) {
+				m.scanned(n)
 				return false
 			}
 			i = next
+		}
+		if !m.scanned(min) {
+			return false
 		}
 		*pos = i
 		if max < 0 || min < max {
@@ -900,6 +931,9 @@ func (m *vm) star(ins *inst, pc int, pos *int) bool {
 		if uni {
 			m.pos = append(m.pos, int32(i))
 		}
+	}
+	if !m.scanned(n) {
+		return false
 	}
 	if n < min {
 		if uni {
@@ -1001,6 +1035,9 @@ func (m *vm) backref(ins *inst, pos *int) bool {
 			return false
 		}
 		from = i - ln
+	}
+	if !m.scanned(ln) {
+		return false
 	}
 	cx := &br.cx
 	for x := 0; x < ln; x++ {

@@ -3,6 +3,7 @@ package highlight
 import (
 	"html"
 	"io"
+	"slices"
 	"strings"
 
 	"git.radon.win/radon/radlib-go/text/buffer"
@@ -153,9 +154,13 @@ func (h *Highlighter) changed(c buffer.Change) {
 	// Drop the removed lines after l, add the inserted ones, and mark l
 	// and the new lines for re-tokenizing.
 	end := min(l+1+c.RemovedLines, len(h.lines))
-	fresh := make([]hlLine, c.InsertedLines+1)
-	rest := h.lines[end:]
-	h.lines = append(append(h.lines[:l:l], fresh...), rest...)
+	// Edit the table in place: copying all of it for every keystroke
+	// costs megabytes in a large file.
+	if fresh := c.InsertedLines + 1; fresh == end-l {
+		clear(h.lines[l:end])
+	} else {
+		h.lines = slices.Replace(h.lines, l, end, make([]hlLine, fresh)...)
+	}
 	h.validTo = min(h.validTo, l)
 }
 

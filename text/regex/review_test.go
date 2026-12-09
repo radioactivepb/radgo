@@ -2,9 +2,11 @@ package regex
 
 import (
 	"errors"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -112,5 +114,116 @@ func TestStackLimits(t *testing.T) {
 	// Wide is fine: alternatives are tried in turn, not nested.
 	if re, err := Compile(strings.Repeat("b|", 1<<20)+"a", ""); err != nil || !re.MatchString("a") {
 		t.Errorf("wide alternation: %v", err)
+	}
+}
+
+// A possessive or failing scan consumes input without pushing a
+// backtrack entry, so it used to cost nothing against BacktrackLimit and
+// SearchLimit: x*y over 30,000 x took seconds with a limit of 1000.
+func TestLimitsCountScans(t *testing.T) {
+	in := utf16.Encode([]rune(strings.Repeat("x", 30000) + "z"))
+	re := MustCompile(`x*y`, "")
+	re.SearchLimit = 100000
+	start := time.Now()
+	_, err := re.ExecUTF16(in, 0)
+	if err != ErrBacktrackLimit {
+		t.Errorf("SearchLimit: err = %v, want ErrBacktrackLimit", err)
+	}
+	re = MustCompile(`x*y`, "")
+	re.BacktrackLimit = 1000
+	_, err = re.ExecUTF16(in, 0) // the first attempt scans 30,000 units
+	if err != ErrBacktrackLimit {
+		t.Errorf("BacktrackLimit: err = %v, want ErrBacktrackLimit", err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("took %v", d)
+	}
+}
+
+// Every pass through a lookaround kept a snapshot of the capture slots
+// its body can write until the match ended, whether or not the body wrote
+// any: 100,000 iterations of a lookahead over 300 optional groups held
+// 1.8 GB. Only the captures a lookaround changes are kept now.
+func TestLookaroundSnapshotsDoNotAccumulate(t *testing.T) {
+	re := MustCompile(`(?:(?=`+strings.Repeat(`(q)?`, 300)+`)a)*$`, "y")
+	in := utf16.Encode([]rune(strings.Repeat("a", 20000)))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	m, err := re.ExecUTF16(in, 0)
+	runtime.ReadMemStats(&after)
+	if err != nil || m == nil {
+		t.Fatalf("match = %v, err = %v", m, err)
+	}
+	if mb := (after.TotalAlloc - before.TotalAlloc) >> 20; mb > 20 {
+		t.Errorf("allocated %d MB, want under 20", mb)
+	}
+}
+
+// Lookarounds still undo their captures when the match backtracks past
+// them.
+func TestLookaroundCapturesRestored(t *testing.T) {
+	for _, c := range []struct {
+		pat, in string
+		want    []int
+	}{
+		{`(?:(?=(a))a|b)c`, "bc", []int{0, 2, -1, -1}},
+		{`(?:(?=(a))ab|ac)`, "ac", []int{0, 2, -1, -1}},
+		{`(?:(?!(a))b|(a))c`, "ac", []int{0, 2, -1, -1, 0, 1}},
+		{`(?=(a)(b)?)ab`, "ab", []int{0, 2, 0, 1, 1, 2}},
+		{`(?:(?=(a))a)*b`, "aab", []int{0, 3, 1, 2}},
+		{`(?:(?=(a))a|ab)\1`, "aab", []int{0, 2, 0, 1}},
+	} {
+		m, err := MustCompile(c.pat, "").ExecUTF16(utf16.Encode([]rune(c.in)), 0)
+		var got []int
+		if m != nil {
+			got = m.Groups
+		}
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("/%s/ on %q: got %v (%v), want %v", c.pat, c.in, got, err, c.want)
+		}
+	}
+}
+
+// ExecUTF16 clamps a negative lastIndex to 0, as ToLength does, instead
+// of reading before the input.
+func TestNegativeLastIndex(t *testing.T) {
+	in := utf16.Encode([]rune("ab"))
+	for _, flags := range []string{"", "g", "y", "u", "gu"} {
+		m, err := MustCompile(`a`, flags).ExecUTF16(in, -1)
+		if err != nil || m == nil || m.Index() != 0 {
+			t.Errorf("flags %q: got %v, %v; want a match at 0", flags, m, err)
+		}
+	}
+}
+
+// Repeat counts beyond the int32 range of the compiled program saturate
+// instead of wrapping: {4294967297} used to mean {1}, and on 32-bit
+// targets the digits overflowed int while being read.
+func TestHugeRepeatCounts(t *testing.T) {
+	for _, c := range []struct {
+		pat, in string
+		match   bool
+	}{
+		{`a{4294967297}`, "a", false},
+		{`a{2147483648}`, "aaa", false},
+		{`(?:ab){2147483648}`, "abab", false},
+		{`(?:ab){4294967296}`, "", false},
+		{`a{1073741823}9`, "a9", false},
+		{`a{1073741823}9`, "a9", false},
+		{`a{99999999999999999999}`, "a", false},
+		{`a{0,4294967297}`, "aaa", true},
+		{`a{0,2147483648}b`, "aaab", true},
+		{`a{4294967297,}`, "aaa", false},
+		{`a{0}`, "a", true},
+		{`a{3}`, "aaa", true},
+	} {
+		re, err := Compile(c.pat, "")
+		if err != nil {
+			t.Errorf("/%s/: %v", c.pat, err)
+			continue
+		}
+		if got := re.MatchString(c.in); got != c.match {
+			t.Errorf("/%s/ on %q: match = %v, want %v", c.pat, c.in, got, c.match)
+		}
 	}
 }

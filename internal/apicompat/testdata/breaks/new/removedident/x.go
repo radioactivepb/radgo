@@ -1,0 +1,3 @@
+package removedident
+
+func Keep() {}

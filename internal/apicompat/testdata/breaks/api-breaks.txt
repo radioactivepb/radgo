@@ -1,0 +1,9 @@
+# Allowlist for the breaks fixture, in api-breaks.txt's format:
+#   PACKAGE: IDENTIFIER: CHANGE — VERSION — REASON
+allowed: F: function removed — v1.1.0 — fixture: an API line
+allowed: G and Keep: removed — v1.1.0 — fixture: two identifiers, one used
+.: RootF: function removed — v1.1.0 — fixture: the root package
+allowed: Gone: type removed — v1.1.0 — fixture: a stale API line, warned
+allowed: Keep: zero means something else now — v1.1.0 — fixture: behaviour-only, not warned
+allowed: H: returning nil now means not found instead of empty — v1.1.0 — fixture: behaviour-only wording on a real break
+removedident: Keep: a malformed value makes Keep fail — with an — inside — v1.1.0 — reason — also with a dash

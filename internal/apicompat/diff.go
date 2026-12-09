@@ -54,11 +54,17 @@ type Change struct {
 	Reason     string   `json:"reason,omitempty"`  // allowlist reason
 	Release    string   `json:"release,omitempty"` // allowlist release
 	AllowLine  int      `json:"allowLine,omitempty"`
+	// BehaviourLine is a behaviour-only allowlist line naming the
+	// identifier of a break no API line allows.
+	BehaviourLine int `json:"behaviourLine,omitempty"`
 }
 
 // differ collects the changes found on one platform.
 type differ struct {
-	plat    string
+	plat string
+	// named reports whether a named type's own API entry is diffed: an
+	// exported type of a package in either tree's API.
+	named   func(*types.Named) bool
 	changes []Change
 }
 
@@ -72,6 +78,13 @@ func (d *differ) emit(pkg, ident, kind string, compatible bool, format string, a
 // diffAPIs compares the old and new APIs of one platform.
 func diffAPIs(plat string, old, new map[string]*pkgAPI) []Change {
 	d := &differ{plat: plat}
+	d.named = func(n *types.Named) bool {
+		obj := n.Obj()
+		if obj.Pkg() == nil || !obj.Exported() {
+			return false
+		}
+		return old[obj.Pkg().Path()] != nil || new[obj.Pkg().Path()] != nil
+	}
 	paths := map[string]bool{}
 	for p := range old {
 		paths[p] = true
@@ -239,7 +252,11 @@ func (d *differ) typeParams(path, k string, o, n *types.TypeParamList, q types.Q
 	for i := 0; i < o.Len(); i++ {
 		oc, nc := o.At(i).Constraint(), n.At(i).Constraint()
 		ocs, ncs := types.TypeString(oc, q), types.TypeString(nc, q)
-		switch compareConstraint(oc, nc) {
+		if ocs == ncs { // a named constraint whose definition changed
+			ocs += " (" + types.TypeString(oc.Underlying(), q) + ")"
+			ncs += " (" + types.TypeString(nc.Underlying(), q) + ")"
+		}
+		switch compareConstraint(oc, nc, d.named) {
 		case cTighter:
 			d.emit(path, k, KindConstraint, false, "type parameter %s: constraint tightened: %s -> %s", n.At(i).Obj().Name(), ocs, ncs)
 		case cChanged:
@@ -311,14 +328,14 @@ func (d *differ) typeDecl(path, k string, oo, no *apiObj, q types.Qualifier, qui
 	}
 	switch okind {
 	case "struct":
-		if types.Comparable(on) && !types.Comparable(nn) {
+		if comparableT(on) && !comparableT(nn) {
 			d.emit(path, k, KindComparable, false, "struct is no longer comparable (== and map keys break)")
 		}
 	case "interface":
 		// Compared method by method.
 	case "constraint interface":
 		quiet[k] = true
-		switch compareConstraint(on, nn) {
+		switch compareConstraint(ou, nu, nil) {
 		case cTighter:
 			d.emit(path, k, KindConstraint, false, "constraint tightened: %s -> %s", types.TypeString(ou, q), types.TypeString(nu, q))
 		case cChanged:

@@ -201,8 +201,11 @@ type Report struct {
 	Platforms []string `json:"platforms"`
 	Allowlist string   `json:"allowlist,omitempty"`
 	Changes   []Change `json:"changes"`
-	// Unused lists allowlist lines that matched no break.
+	// Unused lists API lines of the allowlist that matched no break.
 	Unused []UnusedAllow `json:"unusedAllow,omitempty"`
+	// Behaviour counts the behaviour-only allowlist lines, which the
+	// checker records but cannot verify.
+	Behaviour int `json:"behaviourLines"`
 
 	Failing      int `json:"failing"`
 	Allowed      int `json:"allowed"`
@@ -210,7 +213,7 @@ type Report struct {
 	Compatible   int `json:"compatible"`
 }
 
-// UnusedAllow is an allowlist line that matched no break.
+// UnusedAllow is an API line of the allowlist that matched no break.
 type UnusedAllow struct {
 	Line int    `json:"line"`
 	Text string `json:"text"`
@@ -220,6 +223,9 @@ type UnusedAllow struct {
 // them, and classifies each change against the allowlist and the
 // experimental markers.
 func check(oldT, newT *tree, plats []platform, allow []*allowEntry) (*Report, error) {
+	for _, e := range allow {
+		e.used = false
+	}
 	type platResult struct {
 		changes []Change
 		exp     map[string]bool
@@ -243,12 +249,13 @@ func check(oldT, newT *tree, plats []platform, allow []*allowEntry) (*Report, er
 				r.err = fmt.Errorf("new tree %s: %w", newT.Label, err)
 				return
 			}
+			// The old tree's marker counts: it is the released promise.
+			// A package made experimental only now still fails on its
+			// breaks; one that left experimental status does not.
 			r.exp = map[string]bool{}
-			for _, apis := range []map[string]*pkgAPI{oldAPI, newAPI} {
-				for path, a := range apis {
-					if a.Experimental {
-						r.exp[path] = true
-					}
+			for path, a := range oldAPI {
+				if a.Experimental {
+					r.exp[path] = true
 				}
 			}
 			r.changes = diffAPIs(p.String(), oldAPI, newAPI)
@@ -272,15 +279,18 @@ func check(oldT, newT *tree, plats []platform, allow []*allowEntry) (*Report, er
 	rep.Changes = mergeChanges(perPlat, rep.Platforms)
 	for i := range rep.Changes {
 		c := &rep.Changes[i]
-		var e *allowEntry
+		var e, hint *allowEntry
 		if !c.Compatible {
-			e = matchAllow(allow, c)
+			e, hint = matchAllow(allow, newT.Root.Path, c)
+		}
+		if hint != nil {
+			c.BehaviourLine = hint.Line
 		}
 		switch {
 		case c.Compatible:
 			c.Status = StatusCompatible
 		case e != nil:
-			c.Status, c.Reason, c.Release, c.AllowLine = StatusAllowed, e.Reason, e.Release, e.Line
+			c.Status, c.Reason, c.Release, c.AllowLine = StatusAllowed, e.Reason, e.Version, e.Line
 		case experimental[c.Package]:
 			c.Status = StatusExperimental
 		default:
@@ -289,8 +299,11 @@ func check(oldT, newT *tree, plats []platform, allow []*allowEntry) (*Report, er
 	}
 	sortChanges(rep.Changes)
 	for _, e := range allow {
-		if !e.used {
-			rep.Unused = append(rep.Unused, UnusedAllow{e.Line, fmt.Sprintf("%s %s %s | %s | %s", e.Package, e.Ident, e.Kind, e.Reason, e.Release)})
+		switch {
+		case !e.API:
+			rep.Behaviour++
+		case !e.used:
+			rep.Unused = append(rep.Unused, UnusedAllow{e.Line, e.Text})
 		}
 	}
 	rep.count()
@@ -371,16 +384,23 @@ func (r *Report) writeText(w io.Writer) {
 			fmt.Fprintf(w, " [only %s]", strings.Join(c.Platforms, " "))
 		}
 		if c.Status == StatusAllowed {
-			fmt.Fprintf(w, " (allowed for %s: %s)", c.Release, c.Reason)
+			fmt.Fprintf(w, " (allowed for %s by line %d: %s)", c.Release, c.AllowLine, c.Reason)
+		}
+		if c.BehaviourLine > 0 {
+			fmt.Fprintf(w, " (allowlist line %d names it but reads as behaviour-only; word its CHANGE as an API change to allow this)", c.BehaviourLine)
 		}
 		fmt.Fprintln(w)
 	}
 	if len(r.Unused) > 0 {
 		fmt.Fprintln(w)
 		for _, u := range r.Unused {
-			fmt.Fprintf(w, "warning: allowlist line %d matches no break: %s\n", u.Line, u.Text)
+			fmt.Fprintf(w, "warning: allowlist line %d is an API line but matches no break: %s\n", u.Line, u.Text)
 		}
 	}
-	fmt.Fprintf(w, "\nsummary: %d failing, %d allowed, %d experimental (not failing), %d compatible\n",
+	fmt.Fprintf(w, "\nsummary: %d failing, %d allowed, %d experimental (not failing), %d compatible",
 		r.Failing, r.Allowed, r.Experimental, r.Compatible)
+	if r.Allowlist != "" {
+		fmt.Fprintf(w, "; allowlist: %d behaviour-only lines (not checked), %d unused API lines", r.Behaviour, len(r.Unused))
+	}
+	fmt.Fprintln(w)
 }

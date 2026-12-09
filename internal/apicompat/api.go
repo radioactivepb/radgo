@@ -377,8 +377,7 @@ func typeSetOf(iface *types.Interface) typeSet {
 		for i := 0; i < it.NumEmbeddeds(); i++ {
 			e := it.EmbeddedType(i)
 			if n, ok := types.Unalias(e).(*types.Named); ok && n.Obj().Pkg() == nil && n.Obj().Name() == "comparable" {
-				ts.comparable = true
-				continue
+				continue // counted by IsComparable below
 			}
 			switch u := types.Unalias(e).Underlying().(type) {
 			case *types.Union:
@@ -400,6 +399,11 @@ func typeSetOf(iface *types.Interface) typeSet {
 		}
 	}
 	walk(iface)
+	// IsComparable covers the predeclared comparable however it is reached
+	// (as the constraint itself, embedded, or through a named interface,
+	// whose underlying interface has no embedded element to see) and a
+	// term list whose types are all strictly comparable.
+	ts.comparable = iface.IsComparable()
 	sort.Slice(ts.terms, func(i, j int) bool { return ts.terms[i].key() < ts.terms[j].key() })
 	return ts
 }
@@ -461,14 +465,25 @@ const (
 // looser when it requires a subset of the old methods, allows a superset of
 // the old terms and does not newly require comparable; tighter in the
 // opposite case.
-func compareConstraint(o, n types.Type) constraintChange {
+//
+// A named constraint (type parameter "T Num") is compared by its type set,
+// not its name, unless named(n) reports that the named type's own entry is
+// diffed (an exported type of a checked package): then a change to Num is
+// reported once, at Num, instead of again at every function using it.
+func compareConstraint(o, n types.Type, named func(*types.Named) bool) constraintChange {
 	if typeKey(o) == typeKey(n) {
-		return cSame
+		nn, isNamed := types.Unalias(n).(*types.Named)
+		if !isNamed || named == nil || named(nn) {
+			return cSame
+		}
 	}
 	oi, ok1 := o.Underlying().(*types.Interface)
 	ni, ok2 := n.Underlying().(*types.Interface)
 	if !ok1 || !ok2 {
 		return cChanged
+	}
+	if typeKey(oi) == typeKey(ni) {
+		return cSame
 	}
 	ot, nt := typeSetOf(oi), typeSetOf(ni)
 	if ot.complex || nt.complex {
@@ -485,4 +500,30 @@ func compareConstraint(o, n types.Type) constraintChange {
 		return cTighter
 	}
 	return cChanged
+}
+
+// comparableT reports whether values of t support == with every type
+// parameter in t assumed comparable. For a generic type's declaration this
+// asks "is some instantiation comparable": Box[T any]{v T} is comparable
+// when T is, so loosening Box[T comparable] to Box[T any] is not a break,
+// while adding a func or slice field is. For a non-generic type it is
+// types.Comparable.
+func comparableT(t types.Type) bool {
+	if _, ok := types.Unalias(t).(*types.TypeParam); ok {
+		return true
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if !comparableT(u.Field(i).Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Array:
+		return comparableT(u.Elem())
+	case *types.Slice, *types.Map, *types.Signature:
+		return false
+	}
+	return types.Comparable(t)
 }

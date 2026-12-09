@@ -1,0 +1,3 @@
+package removedpkg
+
+func F() {}

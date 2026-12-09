@@ -446,6 +446,9 @@ func (l *List) Event(e Event) bool {
 			l.moveSelection(e.Key == window.KeyDown)
 			return true
 		}
+		if m.Has(window.ModCtrl) && (e.Key == window.KeyPageUp || e.Key == window.KeyPageDown) {
+			return false // next or previous tab (Tabs)
+		}
 		page := max(1, int(l.rect.H/l.rowH())-1)
 		next := -1
 		switch e.Key {

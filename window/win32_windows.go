@@ -298,8 +298,8 @@ func (ww *winWindow) sync() {
 		return
 	}
 	w := ww.w
-	nw := max(1, int(math.Round(float64(rc.Width())/w.scale)))
-	nh := max(1, int(math.Round(float64(rc.Height())/w.scale)))
+	nw := logicalSize(int(rc.Width()), w.scale)
+	nh := logicalSize(int(rc.Height()), w.scale)
 	if nw != w.width || nh != w.height {
 		w.width, w.height = nw, nh
 		fw, fh := w.FramebufferSize()

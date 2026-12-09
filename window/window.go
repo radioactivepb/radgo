@@ -3,6 +3,7 @@ package window
 import (
 	"errors"
 	"iter"
+	"math"
 	"sync"
 	"time"
 
@@ -246,6 +247,18 @@ func (w *Window) FramebufferSize() (width, height int) {
 }
 
 func scaled(v int, s float64) int { return int(float64(v)*s + 0.5) }
+
+// logicalSize returns the logical size for px device pixels at scale s:
+// the nearest, made one bigger where its framebuffer (scaled) would fall
+// short of px, so the framebuffer always covers the whole area and no
+// strip along the right or bottom edge goes unpainted.
+func logicalSize(px int, s float64) int {
+	n := max(1, int(math.Round(float64(px)/s)))
+	if scaled(n, s) < px {
+		n++
+	}
+	return n
+}
 
 // Focused reports whether the window has keyboard focus.
 func (w *Window) Focused() bool { return w.focused }

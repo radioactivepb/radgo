@@ -227,7 +227,7 @@ func (t *Tree[N]) Event(e Event) bool {
 			}
 		}
 	case *KeyEvent:
-		if e.Pressed && t.cursor < len(t.flat) {
+		if e.Pressed && t.cursor < len(t.flat) && !commandMods(e) {
 			row := t.flat[t.cursor]
 			switch e.Key {
 			case window.KeyRight:

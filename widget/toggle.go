@@ -225,8 +225,16 @@ func (s *Switch) SetOn(v bool) {
 }
 
 // RadioGroup ties Radios together so that one at a time is selected.
-// Make one with NewRadioGroup and its radios with NewRadio: the zero
-// RadioGroup starts with index 0 selected, not -1.
+//
+// For the keyboard the group is one Tab stop: Tab lands on the radio
+// that already has the focus, else the checked one, else the group's
+// first. The arrow keys (Down and Right forward, Up and Left back, with
+// wrap-around) move the focus to the next radio that can take it,
+// skipping hidden, disabled and zero-size ones, and select it, calling
+// OnChange. A zero RadioGroup selects the first radio added to it;
+// NewRadioGroup starts with none selected.
+//
+// Make one with NewRadioGroup and its radios with NewRadio.
 type RadioGroup struct {
 	radios   []*Radio
 	selected int
@@ -287,7 +295,7 @@ func (r *Radio) Checked() bool { return r.checked }
 
 // Event adds arrow keys, which move the selection within the group.
 func (r *Radio) Event(e Event) bool {
-	if k, ok := e.(*KeyEvent); ok && k.Pressed {
+	if k, ok := e.(*KeyEvent); ok && k.Pressed && !commandMods(k) {
 		d := 0
 		switch k.Key {
 		case window.KeyDown, window.KeyRight:
@@ -299,7 +307,7 @@ func (r *Radio) Event(e Event) bool {
 			g := r.group
 			n := len(g.radios)
 			for i, k := (r.index+d+n)%n, 0; k < n; i, k = (i+d+n)%n, k+1 {
-				if o := g.radios[i]; o.Focusable() {
+				if o := g.radios[i]; canFocus(o, r.Root()) && !o.rect.Empty() {
 					o.Focus()
 					o.onClick()
 					break

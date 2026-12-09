@@ -357,7 +357,9 @@ func detach(w Widget, r *Root) {
 func (b *Base) Hidden() bool { return b.hidden }
 
 // SetHidden hides or shows the widget. Hidden widgets take no space in
-// containers and get no input.
+// containers and get no input. Hiding the focused widget, or one around
+// it, moves the focus to the nearest ancestor that can take it, or
+// clears it; a pointer press held on it is cancelled (PointerCancel).
 func (b *Base) SetHidden(h bool) {
 	if b.hidden != h {
 		b.hidden = h
@@ -384,7 +386,11 @@ func (b *Base) Disabled() bool {
 }
 
 // SetDisabled enables or disables the widget and its subtree. Disabled
-// widgets draw muted and take no input.
+// widgets draw muted and take no input. Disabling the focused widget,
+// or one around it, moves the focus to the nearest enabled, visible,
+// focusable ancestor, or clears it; a pointer press held on it is
+// cancelled (PointerCancel), as with SetHidden. Enabling a widget again
+// does not give it the focus back.
 func (b *Base) SetDisabled(d bool) {
 	if b.disabled != d {
 		b.disabled = d

@@ -16,16 +16,19 @@ func (h copyHost) PreviousFrame() *gfx.Surface { return h.shown }
 // Scrolling copies pixels: every frame matches a full repaint, and while
 // a list scrolls only a small part of it is painted, at any buffer
 // count, with and without the last frame kept, at whole and fractional
-// scales.
+// scales. Offsets are whole device pixels, so at a fractional scale a
+// move of any logical size copies too (3 logical pixels at 1.5 is 4.5
+// device pixels, and the offset goes to the nearest whole one).
 func TestScrollBlit(t *testing.T) {
 	for _, tc := range []struct {
 		buffers int
 		keep    bool
 		scale   float64
-		copies  int // 1: scrolling copies; 0: it can't; -1: only whole-pixel moves (at 1.5, even ones)
+		copies  int // 1: scrolling copies; 0: it can't
 	}{
 		{1, false, 1, 1}, {2, false, 1, 0}, {2, true, 1, 1}, {3, true, 1, 1},
-		{2, true, 2, 1}, {3, true, 1.5, -1},
+		{2, true, 2, 1}, {3, true, 1.5, 1}, {2, true, 1.25, 1}, {3, true, 1.75, 1}, {2, true, 2.25, 1},
+		{1, false, 1.5, 1}, {2, false, 1.25, 0},
 	} {
 		t.Run(fmt.Sprintf("%d buffers keep %v scale %v", tc.buffers, tc.keep, tc.scale), func(t *testing.T) {
 			ah := newAgedHost(720, 350, tc.buffers)
@@ -108,3 +111,56 @@ func TestScrollBlit(t *testing.T) {
 		})
 	}
 }
+
+// A scroll view whose edge falls inside a device pixel: the pixel it
+// shares with its neighbour is repainted after a scroll, whether the
+// move could be copied or not.
+func TestScrollBlitFractionalEdge(t *testing.T) {
+	for _, tc := range []struct{ scale, left float64 }{
+		{1.25, 7.7}, {1.5, 7.3}, {1.5, 7.7}, {1.75, 7.3}, {2.25, 7.3},
+	} {
+		scale := tc.scale
+		t.Run(fmt.Sprint(tc.scale, " at ", tc.left), func(t *testing.T) {
+			ah := newAgedHost(300, 240, 2)
+			ah.scale = scale
+			r := NewRoot(copyHost{ah}, testTheme(t, Light))
+			var rows []Widget
+			for i := 0; i < 60; i++ {
+				// Full-width stripes, so every column of the view changes
+				// as it scrolls.
+				c := gfx.RGB(uint8(40*(i%5)), 90, 200)
+				rows = append(rows, WithSize(&swatch{c: c}, 0, 7))
+			}
+			sv := NewScrollView(Column(rows...))
+			sv.Grow = 1
+			gap := func(w float64) Widget { g := WithSize(NewSpacer(), w, 0); g.Grow = 0; return g }
+			r.SetContent(Row(gap(tc.left), sv, gap(9.1)))
+			frame := func(what string) {
+				t.Helper()
+				if err := r.Frame(); err != nil {
+					t.Fatal(err)
+				}
+				want := gfx.NewSurface(ah.shown.W, ah.shown.H)
+				r.Paint(want)
+				if n, at := diffPixels(ah.shown, want); n > 0 {
+					t.Fatalf("%s: %d pixels differ from a full repaint, first at %s (painted %v)", what, n, at, r.lastRects)
+				}
+			}
+			frame("start")
+			frame("start")
+			for i, dy := range []float64{4, 3, 8, -5, 12, 1, -4, 20} {
+				sv.s.scrollBy(gfx.Point{Y: dy}, false)
+				frame(fmt.Sprint("scroll ", i, " by ", dy))
+			}
+		})
+	}
+}
+
+// swatch fills its rectangle with one colour.
+type swatch struct {
+	Base
+	c gfx.Color
+}
+
+func (s *swatch) Measure(c Constraints) Size { return c.Clamp(Size{c.MaxW, 0}) }
+func (s *swatch) Paint(p *Painter)           { p.Fill(s.Bounds(), s.c) }

@@ -177,6 +177,12 @@ func (m *menu) openSub(i int, focusFirst bool) {
 		return
 	}
 	if m.child == nil {
+		if len(m.rowY) <= i+1 && m.Root() != nil {
+			m.Root().Layout() // opened by a key before the menu's first frame
+		}
+		if len(m.rowY) <= i+1 {
+			return
+		}
 		wr := m.WindowRect()
 		c := &menu{items: it.Submenu, hover: -1, parent: m, onDone: m.onDone}
 		// Beside the item, overlapping the menu by its padding so the
@@ -259,14 +265,18 @@ func (m *menu) Event(e Event) bool {
 		case window.KeyUp:
 			m.move(-1)
 		case window.KeyRight:
-			if m.hover >= 0 {
+			if m.hover >= 0 && m.items[m.hover].Submenu != nil && !m.items[m.hover].Disabled {
 				m.openSub(m.hover, true)
+			} else {
+				m.barStep(1)
 			}
 		case window.KeyLeft:
 			if m.parent != nil {
 				p := m.parent
 				p.closeChild()
 				p.Focus()
+			} else {
+				m.barStep(-1)
 			}
 		case window.KeyEnter, window.KeyKPEnter, window.KeySpace:
 			m.activate(m.hover)
@@ -284,16 +294,34 @@ func (m *menu) Event(e Event) bool {
 	return false
 }
 
-// Attached takes focus so the keyboard drives the menu.
+// barStep opens the menu d titles along in the menu bar the menu came
+// from, if it came from one, with its first item highlighted.
+func (m *menu) barStep(d int) {
+	top := m
+	for top.parent != nil {
+		top = top.parent
+	}
+	if top.layer == nil {
+		return
+	}
+	b, ok := top.layer.Owner.(*MenuBar)
+	if !ok || b.open < 0 || len(b.menus) < 2 {
+		return
+	}
+	n := len(b.menus)
+	b.openMenu((b.open + d + n) % n)
+	if r := b.Root(); r != nil {
+		if nm, ok := r.Focus().(*menu); ok {
+			nm.move(1)
+		}
+	}
+}
+
+// Attached takes focus so the keyboard drives the menu. It does so at
+// once: keys that arrive before the next frame belong to the menu too.
 func (m *menu) Attached() {
 	m.SetFocusable(true)
-	if r := m.Root(); r != nil {
-		r.After(0, func() {
-			if m.Root() == r {
-				m.Focus()
-			}
-		})
-	}
+	m.Focus()
 }
 
 // PopupMenu shows items as a menu with its top left at pos (window

@@ -438,10 +438,14 @@ func (a *TextArea) CaretRect() gfx.Rect {
 	return gfx.Rect{X: w.X + x + r.X, Y: w.Y + y + r.Y, W: r.W, H: r.H}
 }
 
-// Offset returns how far the text is scrolled.
+// Offset returns how far the text is scrolled, in logical pixels. Like
+// ScrollView.Offset it is always a whole number of device pixels; the
+// largest offset is the text's size less the view's, rounded down to a
+// whole device pixel.
 func (a *TextArea) Offset() gfx.Point { return a.s.off }
 
-// ScrollTo scrolls the text to p immediately (clamped to the text).
+// ScrollTo scrolls the text to p, in logical pixels, immediately
+// (clamped to the text and rounded to the nearest device pixel).
 func (a *TextArea) ScrollTo(p gfx.Point) {
 	a.sync(false)
 	a.s.target = p

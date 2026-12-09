@@ -86,7 +86,7 @@ func TestDamageRepaint(t *testing.T) {
 	for _, tc := range []struct {
 		buffers int
 		scale   float64
-	}{{2, 1}, {3, 1}, {2, 1.5}, {3, 2}} {
+	}{{2, 1}, {3, 1}, {2, 1.25}, {2, 1.5}, {3, 1.75}, {3, 2}, {2, 2.25}} {
 		t.Run(fmt.Sprintf("%d buffers at %v", tc.buffers, tc.scale), func(t *testing.T) {
 			host := newAgedHost(420, 300, tc.buffers)
 			host.scale = tc.scale
@@ -119,6 +119,16 @@ func TestDamageRepaint(t *testing.T) {
 				func() { click(r, 20, 12) }, // open the menu
 				func() { move(r, 30, 45) },
 				func() { press(r, window.KeyEscape, 0) },
+				// The checkbox is still focused from the click above. The
+				// field takes focus before the window loses it, because
+				// losing it with the checkbox focused repaints the ring's
+				// region, which is grown by overflowMargin and so starts
+				// partway across button B; at fractional scales that
+				// partial repaint can differ from a full one by one colour
+				// level along B's top and bottom edges. That is a known issue with its
+				// own test (TestPartialRepaintEdgeInsideButton), kept apart
+				// so this test still checks everything else.
+				func() { field.Focus() },
 				func() { r.Handle(window.FocusEvent{Focused: false}) },
 				func() { r.Handle(window.FocusEvent{Focused: true}) },
 				func() { host.w = 400; r.Handle(window.ResizeEvent{Width: 400, Height: 300}) },

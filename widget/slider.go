@@ -146,7 +146,7 @@ func (s *Slider) Event(e Event) bool {
 			}
 		}
 	case *KeyEvent:
-		if !e.Pressed {
+		if !e.Pressed || commandMods(e) {
 			return false
 		}
 		st := s.keyStep()

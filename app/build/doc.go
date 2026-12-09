@@ -46,8 +46,10 @@
 //	go run build.go -n package    # print the plan without running it
 //
 // [Builder.App] adds the usual steps for a program (see [AppSteps]),
-// builds for Linux, macOS and Windows, takes the version from git
-// describe ([Builder.Version], -Dversion=... overrides it) and stamps
+// builds for Linux, macOS and Windows, takes the version from the
+// nearest v1.2.3 tag ([Builder.Version]: other tag schemes through
+// Options.TagPrefix, -Dversion=... overrides it; shallow CI clones need
+// their tags fetched) and stamps
 // packages with the last commit's time ([Builder.SourceDate]), so the
 // same commit gives the same files. With AppSpec.Release it also signs
 // and publishes a Forgejo or Gitea release.

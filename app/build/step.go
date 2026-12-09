@@ -38,6 +38,9 @@ type Step struct {
 	dynOutputs func() []string
 	// exe is set on steps made by Builder.Exe.
 	exe *exeInfo
+	// invalid, when not nil, makes Run fail before running anything if
+	// the step is to run (a version that cannot go into a file name).
+	invalid error
 }
 
 // Name returns the step's name, the one used on the command line.

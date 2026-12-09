@@ -126,6 +126,9 @@ func (f *TextField) Measure(c Constraints) Size {
 	return c.Clamp(Size{max(c.MinW, 200), h})
 }
 
+// Arrange keeps the caret in view at the field's new size (Widget).
+func (f *TextField) Arrange() { f.Base.Arrange(); f.reveal() }
+
 // Cursor returns the pointer shape over the TextField (Cursorer).
 func (f *TextField) Cursor() window.Cursor { return window.CursorText }
 
@@ -145,8 +148,8 @@ func (f *TextField) textOrigin() (float64, float64) {
 
 // reveal scrolls the text so the caret is visible.
 func (f *TextField) reveal() {
-	if f.Theme() == nil {
-		return
+	if f.Theme() == nil || f.rect.W <= 0 {
+		return // not laid out yet: Arrange reveals
 	}
 	in := f.inner()
 	l := f.ed.layout(Inf)
@@ -247,7 +250,55 @@ type TextArea struct {
 	OnScroll func(offset gfx.Point)
 	// Lines is the preferred height in lines (default 6).
 	Lines int
+	// OnSelect, if set, is called when the caret or selection moves,
+	// by the user or the program, with the selection's byte range (start
+	// equals end for a bare caret). Status bars use it for "Ln, Col".
+	OnSelect func(start, end int)
+
+	noWrap  bool
+	lastSel [2]int
 }
+
+// selMoved calls OnSelect if the selection changed since the last call.
+func (a *TextArea) selMoved() {
+	if a.OnSelect == nil {
+		return
+	}
+	s, e := a.ed.selection()
+	if [2]int{s, e} != a.lastSel {
+		a.lastSel = [2]int{s, e}
+		a.OnSelect(s, e)
+	}
+}
+
+// SetWrap turns soft wrapping on (the default) or off. Without
+// wrapping, long lines run on to the right and a horizontal scroll bar
+// appears, as in a code or plain-text editor.
+func (a *TextArea) SetWrap(wrap bool) {
+	if a.noWrap == !wrap {
+		return
+	}
+	a.noWrap = !wrap
+	a.s.h = a.noWrap
+	if !a.noWrap {
+		a.s.off.X, a.s.target.X = 0, 0
+	}
+	a.sync(true)
+}
+
+// SetIndent sets the text the Tab key inserts, "\t" by default, for
+// example "    " for four spaces. Tab on a selection of several lines
+// indents each line, and Shift+Tab removes one indent from the lines.
+// An empty indent gives Tab back to focus traversal. Either way, Escape
+// followed by Tab moves the focus on, so keyboard users are never
+// trapped in the editor.
+func (a *TextArea) SetIndent(s string) { a.ed.indent = s }
+
+// Indent returns the text the Tab key inserts (see SetIndent).
+func (a *TextArea) Indent() string { return a.ed.indent }
+
+// Wrap reports whether long lines wrap (see SetWrap).
+func (a *TextArea) Wrap() bool { return !a.noWrap }
 
 // SetMono switches to the theme's monospace font, for code.
 func (a *TextArea) SetMono(m bool) {
@@ -261,6 +312,7 @@ func NewTextArea() *TextArea {
 	a := &TextArea{Lines: 6}
 	a.ed.owner = &a.Base
 	a.ed.multiline = true
+	a.ed.indent = "\t"
 	a.ContextMenu = a.EditMenu
 	a.ed.onChange = func(s string) {
 		if a.OnChange != nil {
@@ -299,6 +351,63 @@ func (a *TextArea) Replace(start, end int, s string) {
 	a.sync(false)
 }
 
+// CanUndo reports whether there is an edit to undo.
+func (a *TextArea) CanUndo() bool { return !a.ed.readOnly && len(a.ed.undo) > 0 }
+
+// CanRedo reports whether there is an undone edit to redo.
+func (a *TextArea) CanRedo() bool { return !a.ed.readOnly && len(a.ed.redo) > 0 }
+
+// Undo undoes the last edit, as Ctrl+Z does. OnChange is called.
+func (a *TextArea) Undo() {
+	if a.CanUndo() {
+		a.ed.doUndo(false)
+		a.sync(true)
+	}
+}
+
+// Redo redoes the last undone edit, as Ctrl+Shift+Z does.
+func (a *TextArea) Redo() {
+	if a.CanRedo() {
+		a.ed.doUndo(true)
+		a.sync(true)
+	}
+}
+
+// Cut moves the selection to the clipboard, as Ctrl+X does. It needs the
+// TextArea to be in a Root.
+func (a *TextArea) Cut() {
+	r := a.root
+	if r == nil || a.ed.readOnly || !a.ed.hasSelection() {
+		return
+	}
+	r.SetClipboard(a.ed.selectedText())
+	a.ed.insert("", kindNone)
+	a.sync(true)
+}
+
+// Copy puts the selection on the clipboard, as Ctrl+C does.
+func (a *TextArea) Copy() {
+	if r := a.root; r != nil && a.ed.hasSelection() {
+		r.SetClipboard(a.ed.selectedText())
+	}
+}
+
+// Paste inserts the clipboard's text at the caret, as Ctrl+V does.
+func (a *TextArea) Paste() {
+	if r := a.root; r != nil && !a.ed.readOnly {
+		a.ed.paste(r.Clipboard())
+		a.sync(true)
+	}
+}
+
+// SelectAll selects the whole text.
+func (a *TextArea) SelectAll() {
+	a.ed.anchor, a.ed.caret = 0, len(a.ed.text)
+	a.ed.publishPrimary()
+	a.Invalidate()
+	a.selMoved()
+}
+
 // SetReadOnly stops edits but allows selecting and copying.
 func (a *TextArea) SetReadOnly(ro bool) { a.ed.readOnly = ro; a.Invalidate() }
 
@@ -306,6 +415,7 @@ func (a *TextArea) SetReadOnly(ro bool) { a.ed.readOnly = ro; a.Invalidate() }
 func (a *TextArea) Select(anchor, caret int) {
 	a.ed.anchor, a.ed.caret = a.ed.snap(anchor), a.ed.snap(caret)
 	a.sync(true)
+	a.selMoved()
 }
 
 // Selection returns the selected byte range.
@@ -393,13 +503,17 @@ func (a *TextArea) Cursor() window.Cursor {
 // Overflows reports that the TextArea draws outside its rectangle (Overflower).
 func (a *TextArea) Overflows() bool { return true }
 
-// textWidth is the wrapping width: the inside less room for the bar.
+// textWidth is the wrapping width: the inside less room for the bar,
+// or Inf when wrapping is off.
 func (a *TextArea) textWidth() float64 {
+	if a.noWrap {
+		return Inf
+	}
 	return max(10, a.rect.W-2*a.pad()-barWide)
 }
 
 func (a *TextArea) textOrigin() (float64, float64) {
-	return a.pad(), a.pad() - a.s.off.Y
+	return a.pad() - a.s.off.X, a.pad() - a.s.off.Y
 }
 
 // sync lays the text out at the current width, updates the scroll range
@@ -411,12 +525,20 @@ func (a *TextArea) sync(reveal bool) {
 	l := a.ed.layout(a.textWidth())
 	a.s.view = Size{a.rect.W, a.rect.H}
 	a.s.content = Size{a.rect.W, l.Height + 2*a.pad()}
+	if a.noWrap {
+		a.s.content = Size{max(a.rect.W, l.Width+2*a.pad()+barWide), l.Height + 2*a.pad() + barWide}
+	}
 	a.s.clampNow()
 	if reveal {
 		cr := a.ed.caretRect()
-		a.s.reveal(gfx.Rect{X: 0, Y: cr.Y, W: 1, H: cr.H + 2*a.pad()})
+		x, w := 0.0, 1.0
+		if a.noWrap {
+			x, w = cr.X, cr.W+2*a.pad()+barWide
+		}
+		a.s.reveal(gfx.Rect{X: x, Y: cr.Y, W: w, H: cr.H + 2*a.pad()})
 	}
 	a.Invalidate()
+	a.selMoved()
 }
 
 // Paint draws the TextArea (Widget).
@@ -446,6 +568,12 @@ func (a *TextArea) Paint(p *Painter) {
 
 // Event handles an input event for the TextArea and reports whether it used it (Widget).
 func (a *TextArea) Event(e Event) bool {
+	used := a.event(e)
+	a.selMoved()
+	return used
+}
+
+func (a *TextArea) event(e Event) bool {
 	switch e := e.(type) {
 	case *PointerEvent:
 		if a.s.event(e) {

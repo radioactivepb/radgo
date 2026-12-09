@@ -50,6 +50,9 @@ type editor struct {
 
 	onChange func(string)
 	styler   TextStyler
+
+	indent string // inserted by Tab in a multiline editor; "" leaves Tab to focus traversal
+	tabEsc bool   // Escape was just pressed: the next Tab moves focus
 }
 
 type edit struct {
@@ -534,7 +537,14 @@ func (ed *editor) key(e *KeyEvent, pageH float64) bool {
 	m &^= window.ModShift
 	word := m == ModWord
 	r := ed.owner.root
+	esc := ed.tabEsc
+	ed.tabEsc = e.Key == window.KeyEscape
 	switch {
+	case e.Key == window.KeyTab && m == 0 && ed.multiline && ed.indent != "" && !esc:
+		if ed.readOnly {
+			return false
+		}
+		ed.tabKey(shift)
 	case e.Key == window.KeyLeft && (m == 0 || word || (macKeys && m == window.ModSuper)):
 		switch {
 		case macKeys && m == window.ModSuper:
@@ -771,7 +781,10 @@ func (ed *editor) paint(p *Painter, x, y float64, placeholder string, top, botto
 		da, db := ed.toDisplay(a), ed.toDisplay(b)
 		sel := t.Selection
 		if !focused {
-			sel = Mix(t.Selection, t.Field, 0.45)
+			sel = t.SelectionInactive
+			if sel.A == 0 {
+				sel = Mix(t.Selection, t.Field, 0.45)
+			}
 		}
 		l.visible(top, bottom, func(pi int) {
 			for k := range l.paras[pi].lay.Lines {
@@ -922,4 +935,55 @@ func shortcutLabel(key string) string {
 		return "⌘" + key
 	}
 	return "Ctrl+" + key
+}
+
+// tabKey handles Tab (outdent false) or Shift+Tab (outdent true): a bare
+// caret gets the indent string, or loses one on outdent; a selection
+// spanning lines has every line indented or outdented.
+func (ed *editor) tabKey(outdent bool) {
+	a, b := ed.selection()
+	multi := strings.Contains(ed.text[a:b], "\n")
+	if !outdent && !multi {
+		ed.insert(ed.indent, kindNone)
+		return
+	}
+	start := strings.LastIndexByte(ed.text[:a], '\n') + 1
+	end := b
+	if b > a && ed.text[b-1] == '\n' {
+		end = b - 1 // a selection ending at a line start excludes that line
+	}
+	if i := strings.IndexByte(ed.text[end:], '\n'); i >= 0 {
+		end += i
+	} else {
+		end = len(ed.text)
+	}
+	var sb strings.Builder
+	for i, ln := range strings.Split(ed.text[start:end], "\n") {
+		if i > 0 {
+			sb.WriteByte('\n')
+		}
+		switch {
+		case !outdent:
+			if ln != "" {
+				sb.WriteString(ed.indent)
+			}
+			sb.WriteString(ln)
+		case strings.HasPrefix(ln, ed.indent):
+			sb.WriteString(ln[len(ed.indent):])
+		case strings.HasPrefix(ln, "\t"):
+			sb.WriteString(ln[1:])
+		default:
+			n := min(len(ed.indent), len(ln)-len(strings.TrimLeft(ln, " ")))
+			sb.WriteString(ln[n:])
+		}
+	}
+	out := sb.String()
+	if out == ed.text[start:end] {
+		return
+	}
+	ed.replace(start, end, out, kindNone)
+	ed.anchor, ed.caret = start, start+len(out)
+	if n := len(ed.undo); n > 0 {
+		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}
+	}
 }

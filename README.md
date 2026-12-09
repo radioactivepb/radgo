@@ -17,7 +17,8 @@ have not been run on a Mac yet, and its accessibility adapter
 Windows support is **experimental** too: it builds and vets for amd64,
 arm64 and 386 and has had little time on real Windows; popups, drag and
 drop and accessibility are missing there (see Known gaps).
-[PLAN.md](PLAN.md) has the design, the roadmap and the place to pick up.
+[PLAN.md](PLAN.md) has the design, the roadmap and the place to pick up;
+[DECISIONS.md](DECISIONS.md) records the decisions made and why.
 
 ```
 go get git.radon.win/radon/radui-go

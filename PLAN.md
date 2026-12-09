@@ -1,5 +1,47 @@
 # radui-go plan
 
+Decisions with dates, who decided and why: [DECISIONS.md](DECISIONS.md). Read it before starting; add a line when a decision is made.
+
+## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
+
+**Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.
+
+| Role | Default model |
+|---|---|
+| lead | Opus |
+| senior | Opus (Fable only for the hardest work) |
+| junior | Sonnet (Haiku for mechanical work) |
+| reviewer | Fable 5.2 medium, a standing thread (Opus for small diffs) |
+| QA | Opus |
+| security auditor | Fable |
+| release | Sonnet |
+
+The reviewer is never weaker than the author. Decisions are logged in [DECISIONS.md](DECISIONS.md).
+
+**Order of work** (Josh, handoff-2026-12-09.md section 0). A later tier does not start while an earlier tier has items that can be acted on.
+1. Get familiar: read the handoff, both PLAN.md files, API.md, DECISIONS.md and the open branches and PRs.
+2. Bugs and fixes: crashes, wrong behaviour and security first.
+3. Minor modifications: doc-gate gaps, API consistency, merging or closing finished branches.
+4. Major modifications: API breaks and restructures, then releases (radlib v0.5.0, radui v0.5.0 matched).
+5. Features.
+
+**Ready briefs, radui-go** (role, model; the lead may change a model per task).
+- Tier 1: familiarize. Each worker reads the files above first.
+- Tier 2, bugs, one `fix/` branch each, one commit per fix:
+  - Branches already written, waiting for review and merge (reviewer, Fable medium, one at a time, each with its regression test shown failing without the fix): `fix/a11y-properties-set`, `fix/a11y-index-in-parent`, `fix/a11y-darwin-class`, `fix/a11y-close-once` (idempotent Linux `Adapter.Close`), `fix/pdfcanvas-actualtext` (check RTL and mixed-font runs against the smallest-larger-cluster rule). Already merged: `fix/objc-copies`, `fix/genalias-sort`. `fix/v0.2.3-review` is gone. No senior is needed unless the reviewer sends one back.
+  - Real-Mac checks of the stuck-menu, submenu and Cmd+W fixes, and VoiceOver: Josh's Mac, QA, Opus, when he brings it back.
+- Tier 3, minor:
+  - `RADUI_A11Y` parsing parity, package doc sample, document the macOS Expand/Collapse gap: junior, Sonnet.
+  - Windows `file://` URI with the leading slash before the drive letter: senior, Opus.
+  - AppImage runtime checksum pin in `build.go`: junior, Sonnet.
+  - `ui/widget-godoc`, `ui/a11y-audit` and `ui/hidpi-keys` are `[wip]` branches paused at a usage limit, not for merge: a senior (Opus) picks each up from its branch, finishes it, and the reviewer then reviews it. Docs-gate audit of radui packages: junior, Sonnet, with the reviewer checking.
+- Tier 4, major:
+  - `a11y.Open(*Options)` and `widget.Run` options plus `Root.Step(ev)`, one reviewed API sketch first: senior, Opus.
+  - `Primary+` shortcut token resolved in `window`: senior, Opus.
+  - Surface (`*gfx.Surface`) image cache redesign: senior, Opus (Fable for review if hard).
+  - v0.5.0 matched with radlib: QA, Opus; release, Sonnet; after the reviewer confirms every commit since v0.3.0 was reviewed and Josh says yes.
+- Tier 5, features: GPU renderer from `sketch/gpu-renderer` (paused with the huge browser features), Windows backend verification on a real Windows machine (Josh), later widgets: senior, Opus.
+
 > **Josh's guiding line (2026-12-08, via the lead PM):** "Basically the radlib and radui should be moving towards a beautiful library set right now at light speed but also following our rules and correctness ideals."
 > In practice: maximum speed through more parallel builder-and-reviewer pairs, never by skipping steps. An API sketch is reviewed before code; then branch, independent review, merge. Correctness and a clean, consistent API come first; naming, error handling, docs and package layout stay consistent across both libraries. If reviews queue up, add reviewers or slow the builders; never thin out a review.
 
@@ -11,11 +53,100 @@
 > 5. **Sketches and reviews.** API sketches include the planned package doc. Reviewers reject any branch where a public API isn't documented, or where using it needs knowledge from outside its own docs.
 > 6. **Backfill.** The audit worker runs a docs pass that lists the packages failing items 1-3 and fixes them in this order: used packages, then browser packages, then the rest.
 > 7. **Top-level guide.** Each repo gets a guide (README or doc.go) with a map of the package areas and where to start.
+>
+> **Documentation gate, additions (Josh, 2026-12-08 10:50 PM CST, restated):** the gate above is a required merge gate and reviewers enforce it. Specifics:
+> - Package docs give purpose, when to use it, and a standalone quick start. Every export documents errors, concurrency safety and units.
+> - Runnable Examples for every package of real size. A concept shared by many packages gets one explanation page that the others link to.
+> - Reviewers reject undocumented or context-dependent interfaces.
+> - The doc audit goes: packages the apps use, then browser packages, then the rest. It checks that docs are accurate (match behaviour, units, errors), not only present.
+> - Each library has a top-level guide (README or doc.go) with a map of the areas and where to start.
 
 radui-go is a generic native UI toolkit for Go. Nothing in it is specific to
 browsers or any one application. It is organized in layers so an app can use
 as much or as little as it needs: just the rasterizer, a window with a
 framebuffer, or eventually the widget toolkit.
+
+## Priorities from 2026-12-09 5:18 AM CST (Josh, via the lead PM)
+
+> "Also let's go ahead and start shoring things up NOW on radui and radon as far as API structure goes. Let make sure the general structure of things that are in play is something we are happy with, that way we can be sure not to break existing user apps when we add features and fix bugs. Only when we make breaking changes should user applications break. For the next while let's make sure to prioritize fixing bugs and removing experimental labels. Pause large feature work. All together: We want to focus on getting out a stable print2cad today over library features"
+
+What this means:
+
+1. **Huge browser features are paused** (revised 11:22 AM CST: "keep the library work going too ... Just keep huge browser features paused like the js engine and whatnot"): JS engine, GPU renderer, web/dom, web/layout, css engine, event loop and bindings. Each stopped at a clean point with pick-up notes. Normal library work goes on, reviewed as usual: toolkit packages, fixes, audits, fuzzing, docs, and small browser-adjacent pieces that are useful alone (origin, URL, HTTP, image decoders, CSP). New packages start in the stable shape the API review sets.
+2. **Queue order:**
+   - (1) read in;
+   - (2) bugs;
+   - (3) minor work: doc-gate gaps, API consistency, the AppImage checksum pin, merging or closing finished branches;
+   - (4) major work: Run options/Step, the Primary+ token, the surface cache redesign, then v0.5.0;
+   - (5) features.
+
+   A later tier does not start while an earlier one has items that can be acted on.
+
+### Release plan for today (lead PM for Josh, 2026-12-09 5:49 AM CST): matched v0.5.0
+
+> "We also would like to 1.0 and version match libraries and ui today but I understand that probably won't happen. At the very least we should shoot for version matching the libraries before we 1.0 print2cad and before our next release of mentorsoft"
+
+- **Required today:** radlib v0.5.0 and radui v0.5.0, cut from main after every commit since radlib v0.4.0 and radui v0.3.0 has been reviewed. radui v0.5.0 requires radlib v0.5.0. Print2CAD 1.0 and MentorSoft's next release pin v0.5.0. The API-review breaks wait for the next matched pair. app/build v2 (a break against v0.4.0) is in, with its review fixes and api-breaks.txt.
+- **Stretch:** a matched v1.0.0, likely within days. The API review lists what blocks 1.0.
+
+### Versioning policy (lead PM, 2026-12-09)
+
+- **major.minor match across radlib-go and radui-go;** patch numbers are independent. radui vX.Y.* requires radlib vX.Y.*.
+- **Minor and major bumps happen together.** A repo with no changes gets a tag noted "compatibility release, no changes".
+- **Strict semver from v0.5.0:** a patch release fixes bugs and never changes API. A minor release may add API. A breaking change is deliberate: it is listed in api-breaks.txt and in the release note, and it waits for the next minor (major after 1.0).
+- **First aligned release:** v0.5.0 for both repos, with radui skipping v0.4.0. This is pending Josh's word. 1.0 comes later, for both together.
+- **Release checklist additions:**
+  - diff main against the last tag and confirm every commit in the range was reviewed;
+  - run the API compatibility check (tk/apicompat, in progress) against the last tag, which fails on any break not listed;
+  - a minor or major tag in one repo without the matching tag in the other fails the check.
+
+### API stability review
+
+Josh wants the structure of everything in use settled now, so that later fixes and features do not break apps.
+
+**What is checked in each package:**
+- names and layout;
+- constructors and the Options pattern (API.md says pointer Options, with nil meaning defaults);
+- error types and sentinels;
+- context use;
+- concurrency contracts;
+- zero values.
+
+**Outcome for each package:**
+- **keep**;
+- **fix before stable**, a deliberate break with a one-line release note, batched into v0.5.0;
+- **stays experimental**, with the marker line `Experimental:` in its package doc.
+
+
+**Who does what:**
+- radlib inventory: au/api-review (`api-review/radlib.md`), written by the Browser Engine worker, now redirected.
+- radui inventory: written once the radui fix list is merged. It includes the widget commits pushed straight to main (95fe441, 7dc7c3e, 0233465, 04f8123 and 7865c19), and the planned breaks a11y.Open(*Options), Run options/Step and the Primary+ token.
+- Compatibility checker: tk/apicompat, stdlib go/types only.
+
+The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
+
+**Stable/experimental list:** this starts empty. A package is moved to stable when it passes the review, the documentation gate, tests and fuzzing. Used packages are done first.
+
+| Package | Status | Date | Notes |
+|---|---|---|---|
+| (none yet) | | | |
+
+### radui work now (2026-12-09)
+
+**Bugs first.** The UI worker does these one fix/ branch at a time, from "Josh's review list" below:
+1. Properties.Set guard
+2. indexInParent nil guard
+3. idempotent Linux Close
+4. darwin class lookup (needs a Mac test)
+5. pdfcanvas ActualText sub.End
+6. RADUI_A11Y parity
+7. deterministic genalias
+
+**Waiting for the API stability review, then v0.5.0 together:** a11y.Open(*Options), Run options/Step, the single Primary+ shortcut token, and the surface image cache redesign.
+
+**Paused:** sketch/gpu-renderer at b5d1092. Its pick-up notes are in DESIGN.md. The revision items are still open, including taking out the masked-render-thread plan.
+
+**radui v0.3.x patch.** If a fix above is needed by an app before v0.5.0, it goes into a v0.3.1 patch cut from v0.3.0 by the same rule as radlib (bug fixes only, every commit reviewed). Otherwise everything goes into v0.5.0.
 
 ## Current state and next steps (2026-12-08 10:45 AM CST)
 
@@ -23,7 +154,7 @@ Read this first when picking the project up, for example from a new
 account. Everything needed is in the two repos; nothing lives only in a
 chat.
 
-**Released.** `v0.2.2` on 2026-12-08 at 020de7d, requiring radlib-go `v0.3.1` (MenuBar binds shortcuts, window.ParseKey, SearchField OnKey order, Tokens.Clamped; notes in the Gitea release). Before it: `v0.2.1` on 2026-12-08, requiring radlib-go `v0.3.1` (ButtonWarning, Dialog.MaxWidth, TextField.OnKey, Windows App.Post fix). Before it: `v0.2.0` at 274638c, requiring radlib-go `v0.3.0` (adds the experimental Windows backend; notes in the Gitea release). Before it: `v0.1.0` at 240cd8e. Published tags never move: fixes after this go into v0.2.1 or v0.3.0. Linux
+**Released.** `v0.3.0` on 2026-12-08 11:55 PM CST, requiring radlib-go `v0.4.0` (TextArea Tab inserts an indent by default, TextArea editor API, build.go; notes in the Gitea release). Before it: v0.2.2 and v0.2.3 (see their releases). Before those: `v0.2.2` on 2026-12-08 at 020de7d, requiring radlib-go `v0.3.1` (MenuBar binds shortcuts, window.ParseKey, SearchField OnKey order, Tokens.Clamped; notes in the Gitea release). Before it: `v0.2.1` on 2026-12-08, requiring radlib-go `v0.3.1` (ButtonWarning, Dialog.MaxWidth, TextField.OnKey, Windows App.Post fix). Before it: `v0.2.0` at 274638c, requiring radlib-go `v0.3.0` (adds the experimental Windows backend; notes in the Gitea release). Before it: `v0.1.0` at 240cd8e. Published tags never move: fixes after this go into v0.2.1 or v0.3.0. Linux
 (Wayland) is the verified platform. Experimental: the macOS backend
 (`platform/darwin`, Cocoa window code, NSAccessibility adapter), which
 has had little time on a real Mac.
@@ -49,8 +180,7 @@ same.
 repos and reports to the lead project manager (Josh's liaison; its
 confirmations count as Josh's yes). The cross-project waiting board, the
 reporting line and the release checklist live in radlib-go PLAN.md,
-"Current state". Every radui-go tag follows that checklist: MentorSoft is in
-maintenance mode and repins on every tag, so tell the lead PM whether a tag
+"Current state". Every radui-go tag follows that checklist: tell the lead PM whether a tag
 touches widgets, menus or shortcuts. App projects send changes as PRs; the
 Library Manager reviews and merges them.
 
@@ -94,9 +224,61 @@ radlib-go PLAN.md, "Outstanding work". Tags need Josh's yes.
   superscript in text layout (footnote refs), other platforms if wanted.
 - **v0.1-era snags:** see "Notes app: known snags".
 
+## Josh's review list (2026-12-08 10:51 PM CST; checked against main)
+
+Josh invited input ("I am not the end all be all"); the notes marked **Assessment** are mine, from reading the code. Checked against current main; none of the items below is fixed yet unless marked.
+
+### 1. Bugs and crash risks
+- [ ] **Properties.Set bounds and type guard** (`a11y/atspi_linux.go:593-598`). Confirmed: `vs[2].(float64)` with the `ok` dropped, and no length check. Check `len(vs) >= 3` and `ok`, return false (InvalidArgs) when malformed. **Assessment:** agree; also check the Text/other Set branches for the same pattern.
+- [ ] **Darwin class lookup before fallback** (`a11y/nsax_darwin.go:362-378`). Confirmed: `DefineClass` error falls straight back to bare `NSAccessibilityElement`, losing the `accessibilityPerform*` methods when a second Adapter opens. Call `darwin.Class(name)` first and use it if non-zero. **Assessment:** better to look up first, define only if absent, and keep the fallback only for a real define error. Needs a Mac test (test Mac is offline).
+- [ ] **indexInParent nil guard** (`a11y/atspi_linux.go:731-742`). Confirmed: `t.w.tree.Nodes[p].Children` with no check. Guard it and return -1. **Assessment:** `Nodes` may be a map or a slice; match the type (`pn, ok :=` for a map). Also guard `parent[...]` consumers like `a.ref(t.win, p)`.
+- [ ] **Idempotent Linux Close** (`a11y/atspi_linux.go:222`). Confirmed: no `closed` guard (the darwin one has it). **Assessment:** use `sync.Once` or an atomic, since `Close` may race with the bus goroutine.
+
+### 2. Correctness, parity, API consistency
+- [ ] **pdfcanvas ActualText span** (`gfx/pdfcanvas/pdfcanvas.go:497-498`). Confirmed: `sub := run; sub.Glyphs = run.Glyphs[i:j]` leaves `sub.End` at the parent's end. Set `sub.End = run.Glyphs[j].Cluster` when `j < len(run.Glyphs)`. **Assessment:** agree; add a mixed-font test that extracts text and checks nothing is duplicated. Watch right-to-left runs, where clusters decrease: the end bound may be the previous glyph's cluster there.
+- [ ] **Stale `*gfx.Surface` cache** (`pdfcanvas.go:55,418-424`). Confirmed: `images map[*gfx.Surface]*pdf.Image`. **Assessment:** prefer correctness over a doc note: key the cache by pointer plus a cheap content hash, or let callers opt in (`Canvas.DrawImageCached`). Document the retention either way.
+- [ ] **RADUI_A11Y parsing parity.** Confirmed: linux `== "1"` (atspi_linux.go:181), darwin `!= ""` (nsax_darwin.go:95). Use one helper with `strconv.ParseBool` semantics ("1", "true"; "0" and "" mean off). The package doc already says `RADUI_A11Y=1`.
+- [ ] **`a11y.Open(*Options)`** (`a11y/a11y.go`, `open_other.go`, both backends). **Assessment:** agree for API.md consistency, but it is breaking for the one caller (`widget/run.go`) and for experimental macOS code; do it now, before the next tag, with nil meaning defaults (AppName from `os.Args[0]`).
+- [ ] **Package doc sample in a11y** (a11y.go). Add a short code sample to the package comment next to the existing example_test.go.
+- [ ] **Deterministic genalias** (`gfx/internal/genalias/main.go:173-175`). Confirmed: types and funcs are sorted, `vars` is not. Sort `vars` by name too, and `consts` groups by their first name.
+- [ ] **Document macOS Expand/Collapse gap** in the a11y package doc's known-gaps list (the actionMask in `nsax_darwin.go` has no Expand/Collapse; Linux has them through DoAction). **Assessment:** better to implement them on macOS (`accessibilityPerformPress` on a disclosure element, or AXExpanded set) when a Mac is back; document until then.
+
+### 3. Ergonomics and loop plumbing
+- [ ] **Widget runner with Step and Run** (Josh's sketch: `Poller`, `Target`, `A11yBridge`, `RunOptions{AppName, A11y, OnTick}`, `Root.Step(win, ax)`, `Root.Run(app, win, opt)`). **Assessment:** `widget.Run(app, roots...)` already exists (`widget/run.go`) and does most of this: event dispatch, window close, and a11y connect in the background (the adapter opens in a goroutine because the bus can be slow to start). Keep Josh's sketch as the plan for the lower tier, with these adjustments:
+  - `window.App.Poll` is a range-over-func iterator (`for ev := range app.Poll()`), not `Poll() bool`, so `Poller` must match that or wrap it.
+  - Opening a11y synchronously in `Run` could stall startup on the bus; keep it asynchronous as now, and keep the first frame independent of it.
+  - Multi-window apps are why `Run` takes several roots; `Root.Step` as one frame of one root fits underneath it. Make `Run` a loop over `Step`, so the two tiers share code.
+  - Keep `widget` free of a `window` import where it is today; `run.go` already imports both, so either split it into a `widget/run` subpackage or keep the consumer-side interfaces and accept the import in this one file. Decide in the sketch review.
+  - Zero-value `RunOptions` and `nil` allowed, as Josh says. Add `OnTick` and an explicit `A11y` override.
+- [ ] **`Primary+` / `Mod+` shortcut tokens** (`window.ParseKey`, `widget.MenuItem.Shortcut`). `window.ParseKey` is in `window/keys.go`; `apps/notes/helpers.go` `platformKeys` currently rewrites "Ctrl+" to "⌘" by string. Resolve the token once in a window helper (`window.PlatformShortcut`) so menus, key binding and display all agree. **Assessment:** agree; use `Primary+` as the only name (one token is easier than two), accept `Mod+` as a synonym only if Josh wants it. Keep the Mac-specific exceptions (Control+Tab) explicit.
+- [ ] **Windows `file://` URI in apps/notes/export.go:44.** Confirmed `"file://" + p`. Use `(&url.URL{Scheme: "file", Path: filepath.ToSlash(p)}).String()`. **Assessment:** on Windows a drive path needs a leading slash (`/C:/...`), so add it when `p[1] == ':'`.
+
+### Verdicts on Josh's logic (checked against main, 2026-12-08 10:55 PM CST)
+
+Real, as he describes: Properties.Set (`vs[2]` unchecked, and `vs[2].(int32)` in the Id branch drops `ok` too), the darwin class fallback, `indexInParent` (`Tree.Nodes` is `map[uint64]*Node`, so a missing parent gives a nil pointer and a panic), Linux Close not idempotent, the pdfcanvas `sub.End` bug (`clusterTexts` extends the last cluster of each sub-run to `run.End`, the parent's end, so the text of the other fonts repeats), the stale surface cache, RADUI_A11Y mismatch, the unsorted `vars`, `a11y.Open(Options)` by value, and the `file://` URI. None is already fixed.
+
+Real but the proposed fix needs a tweak:
+- pdfcanvas: `sub.End = run.Glyphs[j].Cluster` is right for left-to-right runs only. With right-to-left clusters descending, or a font run in the middle, the end should be the smallest cluster in the whole run greater than the sub-run's largest cluster, else `run.End`. Compute that instead.
+- Windows `file://`: also needs the leading slash for drive paths (`/C:/x`).
+
+Wrong or needs rethinking: the Run/Step sketch. Problems found:
+1. It calls names that do not exist: `Root.Step`, `NeedsRender`, `Render`, `HandleA11y`, `A11yTree`, `a11y.Window`, `Adapter.Poll`. Today's API is `Root.Frame() error`, `Root.Handle`, `Root.HandleAccess(a11y.Request)`, `Root.Deadline()`, `Adapter.Update(win uint32, *Tree)`, `Adapter.Active()` and `Adapter.Remove`. Adapter requests arrive through the `OnRequest` callback (posted to the app queue), not by polling the adapter.
+2. `Poller.Poll() bool` is not what `window.App.Poll` is: it returns an iterator of events (`for ev := range app.Poll()`), and `PollTimeout(d)` wakes for animation and timer deadlines. A bool loop would also lose frame pacing: the loop must sleep until `Root.Deadline()` and must not spin.
+3. "widget must stay decoupled from window and a11y" is already not true: `widget/root.go` imports `window` and `a11y`, and `widget/run.go` does the loop. Decoupling would mean moving the loop out, not adding interfaces beside it.
+4. Errors: `Step` drops the error from `Frame()` (rendering can fail), and `Run` ignores the app's own error. Opening a11y synchronously can stall startup; `Run` opens it in the background and the first frame does not wait.
+5. Single window only: it cannot serve popups, which belong to the toplevel's root, or several windows.
+6. Open answered: the first frame does not stall today, since the compositor's first configure event arrives at once; an explicit initial `Frame` is still harmless.
+
+Better shape (for the sketch review): keep `widget.Run(app, roots...)` as the one-call runner and extend it with options: `widget.RunWith(app, &RunOptions{AppName, A11y *a11y.Adapter, OnTick func(), Roots})`, nil for defaults; and expose one-root `Root.Step(ev window.Event) error` (handle one event, run `Frame`, sync a11y) for apps that own their loop. Use the real concrete types, not new interfaces: the interfaces earn their keep only for tests, and a fake `Host` already exists. Put the Mod/Primary resolution in `window` so `widget` stays a thin client.
+
+Order: the four crash-risk items and the two cheap parity items first (small, one commit each), then pdfcanvas, then `a11y.Open(*Options)` together with the Run/Step work and the shortcut tokens as one reviewed API sketch.
+
 ## Ground rules
 
 - **Pure Go, never cgo.** Every build is `CGO_ENABLED=0`.
+- **cgo and -race (Josh, 2026-12-09):** "when I say no Cgo, I don't mean that you can't use cgo for testing race conditions. Just that you can't require or rely on cgo to build". No package may need cgo to build; builds and releases are `CGO_ENABLED=0`. cgo in tests is fine.
+- **-race is a merge gate (Josh, 2026-12-09):** every branch passes `go test -race` on linux/amd64 (darwin too where a session can run it) before merge, and a tag needs a clean `go test -race ./...` on main. Packages with goroutines, locks, channels or callbacks must have tests that exercise concurrent use. The Audits worker runs a -race sweep of both repos (used packages first); apps run -race in their own suites.
+- **GPU permanent loader plan:** in radlib-go PLAN.md, section "GPU: permanent loader plan" (document only; decisions pending with Josh).
 - **No external dependencies.** Only the Go standard library and packages
   from [radlib-go](https://git.radon.win/radon/radlib-go).
 - **General-purpose code lives in radlib-go.** Anything useful outside UI
@@ -809,3 +991,18 @@ with GOWORK=off. Still to review:
   the gfx filter/blur code have only had build, vet and test runs; no
   close read yet.
 - platform/darwin: run on a Mac 2026-12-08, all e2e tests pass.
+
+## Reviewer notes: platform/darwin objc copies (2026-12-08, 9:40 PM CST, branch fix/objc-copies)
+
+Follow-up to the radlib-go au/sys-ffi-objc audit: platform/darwin keeps its own copies of radlib's sys/objc String, PoolPush and PoolPop, with the same two bugs. Both fixes are darwin-only at run time; the logic is in untagged files so it is tested on Linux.
+
+Findings and fixes:
+- High: `darwin.String` (platform/darwin/objc_darwin.go:310) returned nil for invalid UTF-8, because initWithBytes:length:encoding: refuses it, and AppKit then raises NSInvalidArgumentException (setTitle:, accessibility labels, pasteboard), which ends the process. Invalid bytes now become U+FFFD (utf8Bytes in utf8.go). Tests: TestUTF8Bytes (all platforms), TestLiveStringInvalidUTF8 (Mac).
+- High: `PoolPush`/`PoolPop` (objc_darwin.go:294, 300) did not lock the goroutine to its thread, so a pool pushed on one thread could be popped on another. PoolPush now locks and PoolPop unlocks; the lock is undone when the push panics, and PoolPop unlocks in a defer (lockedPush/lockedPop in pool.go). Tests: TestLockedPushPinsThread and TestLockedPushPopUnlock (Linux, using gettid and a blocking nanosleep to make an unlocked goroutine move), TestLivePoolStaysOnItsThread (Mac).
+
+Could radui call radlib instead? Yes: radlib v0.3.1 already has sys/objc String, PoolPush and PoolPop with the same uintptr ID, so these could become thin wrappers (with objc.Load in darwin.Load). The fixes are only on radlib's au/sys-ffi-objc, so that needs a radlib release; the dependency was not changed here.
+
+Open items:
+- Callers in window/cocoa_darwin.go (wait loop, setTitle) pop without defer; a panic there skips the pop and the unlock. On the main thread that changes nothing (it is locked by init), and nothing recovers such a panic today.
+- Mac run: `CGO_ENABLED=0 go test -count=1 -run 'Live|Locked|UTF8' ./platform/darwin`, then the window and a11y tests, on arm64 and amd64.
+- Behaviour an app may notice: text with invalid UTF-8 now shows U+FFFD instead of crashing; goroutines are locked to their thread while a pool is open.

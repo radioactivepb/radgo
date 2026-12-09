@@ -159,7 +159,7 @@ func (tk Tokens) Palette(s Scheme) Palette {
 		for _, c := range []*gfx.Color{
 			&p.Window, &p.Surface, &p.Field, &p.Control, &p.ControlHover, &p.ControlPress,
 			&p.Text, &p.TextMuted, &p.TextDisabled, &p.Border, &p.BorderStrong,
-			&p.SelectionText, &p.TooltipBg, &p.TooltipText,
+			&p.SelectionText, &p.TooltipBg, &p.TooltipText, &p.SelectionInactive,
 		} {
 			*c = tint(*c, n)
 		}

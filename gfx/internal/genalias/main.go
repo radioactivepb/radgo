@@ -66,12 +66,32 @@ func main() {
 		}
 		dir = strings.TrimSpace(string(out))
 	}
+	src, err := generate(dir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "genalias:", err)
+		os.Exit(1)
+	}
+	if *outFile == "" {
+		os.Stdout.Write(src)
+		return
+	}
+	if err := os.WriteFile(*outFile, src, 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, "genalias:", err)
+		os.Exit(1)
+	}
+}
+
+// generate returns the formatted alias.go for the package in dir. The
+// output depends only on the declarations, not on their order or on
+// which file holds them: types, const groups (by their first name),
+// vars and funcs are each sorted by name.
+func generate(dir string) ([]byte, error) {
 	pkgs, err := parser.ParseDir(fs, dir, func(fi os.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, parser.ParseComments)
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
 	var types, funcs []item
-	var consts []string // already-formatted const groups
+	var consts []item // already-formatted const groups, named by their first constant
 	var vars []item
 	for _, p := range pkgs {
 		files := make([]string, 0, len(p.Files))
@@ -128,6 +148,7 @@ func main() {
 					case token.CONST:
 						var b strings.Builder
 						n := 0
+						first := ""
 						for _, s := range d.Specs {
 							s := s.(*ast.ValueSpec)
 							for _, nm := range s.Names {
@@ -135,6 +156,9 @@ func main() {
 									continue
 								}
 								n++
+								if first == "" {
+									first = nm.Name
+								}
 								if p := firstPara(s.Doc); p != "" {
 									b.WriteString(comment(p))
 								}
@@ -148,7 +172,7 @@ func main() {
 						if doc == "" {
 							doc = "Constants from [gfx]."
 						}
-						consts = append(consts, comment(doc)+"const (\n"+b.String()+")\n")
+						consts = append(consts, item{first, comment(doc) + "const (\n" + b.String() + ")\n"})
 					case token.VAR:
 						for _, s := range d.Specs {
 							s := s.(*ast.ValueSpec)
@@ -172,12 +196,14 @@ func main() {
 	}
 	sort.Slice(types, func(i, j int) bool { return types[i].name < types[j].name })
 	sort.Slice(funcs, func(i, j int) bool { return funcs[i].name < funcs[j].name })
+	sort.Slice(vars, func(i, j int) bool { return vars[i].name < vars[j].name })
+	sort.Slice(consts, func(i, j int) bool { return consts[i].name < consts[j].name })
 	var out, body strings.Builder
 	for _, t := range types {
 		body.WriteString(t.text + "\n")
 	}
 	for _, c := range consts {
-		body.WriteString(c + "\n")
+		body.WriteString(c.text + "\n")
 	}
 	for _, v := range vars {
 		body.WriteString(v.text + "\n")
@@ -193,15 +219,7 @@ func main() {
 	out.WriteString(body.String())
 	src, err := format.Source([]byte(out.String()))
 	if err != nil {
-		os.Stdout.WriteString(out.String())
-		panic(err)
+		return nil, fmt.Errorf("formatting output: %v", err)
 	}
-	if *outFile == "" {
-		os.Stdout.Write(src)
-		return
-	}
-	if err := os.WriteFile(*outFile, src, 0o644); err != nil {
-		fmt.Fprintln(os.Stderr, "genalias:", err)
-		os.Exit(1)
-	}
+	return src, nil
 }

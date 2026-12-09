@@ -3,6 +3,8 @@ package widget_test
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"strings"
 
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/widget"
@@ -187,4 +189,47 @@ func ExampleMenuBar_Shortcut() {
 	// Output:
 	// save as
 	// false
+}
+
+// A menu item labelled for every platform: "Ctrl+S" on Linux and
+// Windows, "⌘S" on macOS. The label also binds the key in a MenuBar.
+func ExamplePlatformShortcut() {
+	save := &widget.MenuItem{Label: "Save", Shortcut: widget.PlatformShortcut("Ctrl+S"), Action: func() {}}
+	_ = widget.NewMenuBar().AddMenu("File", save)
+}
+
+// A plain-text editor: no soft wrap, a status line that follows the
+// caret, and an Edit menu driven by the TextArea's methods.
+func ExampleTextArea_SetWrap() {
+	ed := widget.NewTextArea()
+	ed.SetWrap(false)
+	pos := widget.NewLabel("Ln 1, Col 1")
+	ed.OnSelect = func(start, _ int) {
+		line := strings.Count(ed.Text()[:start], "\n") + 1
+		col := start - strings.LastIndexByte(ed.Text()[:start], '\n')
+		pos.SetText(fmt.Sprintf("Ln %d, Col %d", line, col))
+	}
+	_ = widget.NewMenuBar().AddMenu("Edit",
+		&widget.MenuItem{Label: "Undo", Shortcut: widget.PlatformShortcut("Ctrl+Z"), Action: ed.Undo},
+		&widget.MenuItem{Label: "Select All", Shortcut: widget.PlatformShortcut("Ctrl+A"), Action: ed.SelectAll},
+	)
+	_ = widget.Column(widget.Grow(ed, 1), widget.NewStatusBar(pos))
+}
+
+// A find bar that highlights every match in the editor, on top of
+// whatever styler (syntax colours) the editor already has.
+func ExampleMatchStyler() {
+	ed := widget.NewTextArea()
+	ed.SetText("the cat sat on the mat")
+	matches := &widget.MatchStyler{}
+	ed.SetStyler(widget.CombineStylers(ed.Styler(), matches))
+	find := widget.NewTextField("Find")
+	find.OnChange = func(q string) {
+		matches.Pattern = nil
+		if q != "" {
+			matches.Pattern = regexp.MustCompile("(?i)" + regexp.QuoteMeta(q))
+		}
+		ed.Restyle()
+	}
+	_ = widget.Column(find, widget.Grow(ed, 1))
 }

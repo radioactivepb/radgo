@@ -1,6 +1,7 @@
 package btree
 
-// Degree limits for [Options.Degree].
+// Degree limits for [Options.Degree]. The degree is a count of keys per
+// node, not bytes.
 const (
 	// DefaultDegree is the degree used when Options.Degree is zero: every
 	// node but the root holds 31 to 63 keys and has up to 64 children.
@@ -15,9 +16,10 @@ const (
 
 // Options configures a Map or Set. A nil *Options means all defaults. The
 // constructors copy the options; changing the struct later has no effect.
+// The zero Options is all defaults.
 type Options struct {
-	// Degree is the B-tree's minimum degree t, as in Cormen et al. and
-	// google/btree: every node but the root holds t-1 to 2t-1 keys, and an
+	// Degree is the B-tree's minimum degree t (the textbook definition):
+	// every node but the root holds t-1 to 2t-1 keys, and an
 	// inner node has one more child than keys. Larger degrees mean
 	// shallower trees and fewer allocations; smaller degrees make the
 	// copies after Clone, and shifts inside a node, cheaper. Zero means
@@ -49,7 +51,9 @@ const (
 
 // Bound is one end of a key range for [Map.Range], [Map.Count] and their
 // Set counterparts. Make one with [Inclusive], [Exclusive] or
-// [Unbounded]. The zero Bound is unbounded.
+// [Unbounded]. The zero Bound is unbounded. A Bound is a plain value:
+// copy it freely and use it from any goroutine. It holds its key by
+// assignment.
 type Bound[K any] struct {
 	key  K
 	kind boundKind

@@ -69,11 +69,12 @@ func NewOrdered[K cmp.Ordered, V any](opt *Options) *Map[K, V] {
 	return New[K, V](cmp.Compare[K], opt)
 }
 
-// Len returns the number of keys in m.
+// Len returns the number of keys in m; 0 for a zero Map.
 func (m *Map[K, V]) Len() int { return m.length }
 
 // Get returns the value for key and true, or the zero V and false if key
-// is not in m.
+// is not in m. The value is returned by assignment (a pointer or slice
+// value is shared with the map). Get is a read.
 func (m *Map[K, V]) Get(key K) (V, bool) { panic(unimplemented) }
 
 // Has reports whether key is in m.
@@ -82,15 +83,19 @@ func (m *Map[K, V]) Has(key K) bool { panic(unimplemented) }
 // Set sets the value for key. If key was already in m it returns the
 // value it replaced and true, and keeps the key already stored (which
 // matters only when equivalent keys are distinguishable); otherwise it
-// returns the zero V and false. Set panics on a zero Map.
+// returns the zero V and false. key and value are stored by assignment;
+// see the package documentation on keys that must not change. Set is a
+// mutation. It panics on a zero Map (one not made with New or
+// NewOrdered).
 func (m *Map[K, V]) Set(key K, value V) (old V, replaced bool) { panic(unimplemented) }
 
 // Delete removes key from m. It returns the removed value and true, or
-// the zero V and false if key was not in m.
+// the zero V and false if key was not in m. Delete is a mutation; on a
+// zero Map it returns false.
 func (m *Map[K, V]) Delete(key K) (old V, deleted bool) { panic(unimplemented) }
 
 // Clear removes every key from m in O(1). Nodes shared with clones are
-// left to them.
+// left to them, so Clear never affects a clone. Clear is a mutation.
 func (m *Map[K, V]) Clear() { panic(unimplemented) }
 
 // Min returns the smallest key in m and its value, or false if m is
@@ -102,11 +107,11 @@ func (m *Map[K, V]) Min() (K, V, bool) { panic(unimplemented) }
 func (m *Map[K, V]) Max() (K, V, bool) { panic(unimplemented) }
 
 // DeleteMin removes the smallest key from m and returns it with its
-// value, or returns false if m is empty.
+// value, or returns false if m is empty. DeleteMin is a mutation.
 func (m *Map[K, V]) DeleteMin() (K, V, bool) { panic(unimplemented) }
 
 // DeleteMax removes the largest key from m and returns it with its
-// value, or returns false if m is empty.
+// value, or returns false if m is empty. DeleteMax is a mutation.
 func (m *Map[K, V]) DeleteMax() (K, V, bool) { panic(unimplemented) }
 
 // Floor returns the largest key less than or equal to key, with its
@@ -127,7 +132,7 @@ func (m *Map[K, V]) Higher(key K) (K, V, bool) { panic(unimplemented) }
 
 // Select returns the key at index i in ascending order (0 is the
 // smallest) and its value. It panics if i is negative or not less than
-// m.Len().
+// m.Len(). It costs O(log n) whatever i is.
 func (m *Map[K, V]) Select(i int) (K, V) { panic(unimplemented) }
 
 // Rank returns the number of keys in m that are less than key, whether
@@ -140,7 +145,10 @@ func (m *Map[K, V]) Count(lo, hi Bound[K]) int { panic(unimplemented) }
 
 // All returns an iterator over the keys and values of m in ascending key
 // order. The iteration sees m as it was when it started; see the package
-// documentation.
+// documentation. Keys and values are yielded by assignment. The
+// iterator may be ranged over more than once, each time from the current
+// state of m, and from several goroutines at once while none mutates m.
+// Breaking out of the loop early is fine and releases the iteration.
 func (m *Map[K, V]) All() iter.Seq2[K, V] { panic(unimplemented) }
 
 // Backward returns an iterator over the keys and values of m in

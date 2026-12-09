@@ -44,19 +44,22 @@ func (s *Set[K]) Has(key K) bool { return s.m.Has(key) }
 
 // Add adds key to s and reports whether it was added; it returns false,
 // and keeps the key already stored, if an equivalent key was in s. Add
-// panics on a zero Set.
+// stores key by assignment and is a mutation. It panics on a zero Set
+// (one not made with NewSet or NewOrderedSet).
 func (s *Set[K]) Add(key K) bool {
 	_, replaced := s.m.Set(key, struct{}{})
 	return !replaced
 }
 
-// Delete removes key from s and reports whether it was there.
+// Delete removes key from s and reports whether it was there. It is a
+// mutation.
 func (s *Set[K]) Delete(key K) bool {
 	_, ok := s.m.Delete(key)
 	return ok
 }
 
-// Clear removes every key from s in O(1).
+// Clear removes every key from s in O(1) without affecting clones. It
+// is a mutation.
 func (s *Set[K]) Clear() { s.m.Clear() }
 
 // Min returns the smallest key in s, or false if s is empty.
@@ -72,14 +75,14 @@ func (s *Set[K]) Max() (K, bool) {
 }
 
 // DeleteMin removes and returns the smallest key in s, or returns false
-// if s is empty.
+// if s is empty. It is a mutation.
 func (s *Set[K]) DeleteMin() (K, bool) {
 	k, _, ok := s.m.DeleteMin()
 	return k, ok
 }
 
 // DeleteMax removes and returns the largest key in s, or returns false if
-// s is empty.
+// s is empty. It is a mutation.
 func (s *Set[K]) DeleteMax() (K, bool) {
 	k, _, ok := s.m.DeleteMax()
 	return k, ok
@@ -130,7 +133,8 @@ func (s *Set[K]) Count(lo, hi Bound[K]) int { return s.m.Count(lo, hi) }
 
 // All returns an iterator over the keys of s in ascending order. The
 // iteration sees s as it was when it started; see the package
-// documentation.
+// documentation. It may run from several goroutines at once while none
+// mutates s, and may be ranged over more than once.
 func (s *Set[K]) All() iter.Seq[K] { return s.m.Keys() }
 
 // Backward returns an iterator over the keys of s in descending order,
@@ -155,7 +159,11 @@ func (s *Set[K]) Ascend(pivot K) iter.Seq[K] { return keysOf(s.m.Ascend(pivot)) 
 // in descending order.
 func (s *Set[K]) Descend(pivot K) iter.Seq[K] { return keysOf(s.m.Descend(pivot)) }
 
-// Clone returns a copy of s in O(1), with the same rules as [Map.Clone].
+// Clone returns a copy of s in O(1). The copy and s share storage until
+// either changes, and neither ever sees the other's changes. Clone counts
+// as a mutation of s: do not call it while another goroutine reads s.
+// Afterwards s and the clone may be used from different goroutines
+// independently.
 func (s *Set[K]) Clone() *Set[K] { panic(unimplemented) }
 
 // keysOf drops the values from a key-value iterator.

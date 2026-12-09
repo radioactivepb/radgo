@@ -49,6 +49,15 @@ Algorithms*, 3rd ed., ch. 18 (minimum degree t, proactive split on the
 way down, merge/borrow on delete), with order-statistic augmentation as
 in ch. 14.1 applied to B-tree nodes.
 
+## Package documentation
+
+`doc.go` is the planned package documentation in full (purpose, when
+to use it and when not, quick start, keys and values, errors and
+panics, cost, iteration and mutation, zero values, concurrency). It and
+the godoc on each identifier are written to be read alone, with no
+other package or this file needed; `example_test.go` gives each main
+use with its expected output in a comment.
+
 ## Exported API
 
 ```go

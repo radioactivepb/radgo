@@ -2,53 +2,107 @@
 // it resolves embedding levels for mixed left-to-right and right-to-left
 // text and reorders lines for display.
 //
-// Resolve takes UTF-8 text, splits it into paragraphs at paragraph
-// separators, and computes a level for every code point. Lines are then
-// reordered with Result.VisualRuns. Levels are reported per code point
-// along with the byte offset of each code point.
+// Use it when you draw text that may contain Hebrew, Arabic or other
+// right-to-left scripts and need to know which way each piece runs and
+// in what order the pieces appear on a line. It does not shape glyphs,
+// choose fonts or break lines: break lines with
+// [git.radon.win/radon/radlib-go/unicode/linebreak], shape each visual run
+// with [git.radon.win/radon/radlib-go/font/shape], and pass each line's byte
+// range to [Result.VisualRuns]. For left-to-right-only text there is
+// nothing to do; [Result.IsMixed] tells you cheaply.
+//
+// # Quick start
+//
+//	text := "car is אבג."
+//	res := bidi.Resolve(text, bidi.Auto)
+//	for _, p := range res.Paragraphs() {
+//		// One line per paragraph here; real layout breaks p first.
+//		for _, run := range res.VisualRuns(p.Start, p.End) {
+//			piece := text[run.Start:run.End]
+//			if run.RTL() {
+//				// Draw piece's code points in reverse order,
+//				// replacing each r by bidi.Mirror(r) when ok.
+//			}
+//			_ = piece // draw left to right
+//		}
+//	}
+//
+// # Units
+//
+// [Resolve] accepts a string or []byte of UTF-8. Two kinds of index are
+// used, and each method says which it takes:
+//   - byte offsets into the text: [Paragraph.Start], [Paragraph.End],
+//     [Run.Start], [Run.End], [Result.Offset] results and the arguments of
+//     [Result.VisualRuns];
+//   - code point indices (0 to [Result.Len]): the arguments of
+//     [Result.Level], [Result.Offset] and [Result.LineLevels].
+//
+// Invalid UTF-8 is not an error: each invalid byte counts as one code point
+// of class [ON] (other neutral), as U+FFFD would.
+//
+// # Concurrency and ownership
+//
+// [Resolve] does not keep s; a [Result] holds only levels and offsets and
+// is never modified after Resolve returns, so its methods may be called
+// from several goroutines at once. Slices returned by [Result.VisualRuns]
+// and [Result.LineLevels] are freshly allocated and belong to the caller;
+// the slice from [Result.Paragraphs] is shared with the Result and must not
+// be modified.
+//
+// # Conformance
+//
+// The tables are built from Unicode [UnicodeVersion] (gen.go). The tests run
+// the full BidiTest.txt (770,241 cases) and BidiCharacterTest.txt
+// (91,707 cases) of that version with no failures. Rules L3 (combining
+// marks) and L4 (mirroring) are left to the caller: [Mirror] gives the
+// glyph to use for L4.
 package bidi
 
 import (
 	"git.radon.win/radon/radlib-go/internal/utf8g"
 )
 
-// Text is a string or byte slice.
+// Text is the input type of [Resolve]: a string or a byte slice holding
+// UTF-8 text (any type whose underlying type is string or []byte).
 type Text = utf8g.Text
 
-// Class is a Bidi_Class value.
+// Class is a Bidi_Class property value (UAX #9, Table 4). The zero value
+// is [L].
 type Class uint8
 
-// Bidi_Class values, in table order (see gen.go).
+// Bidi_Class values, in table order (see gen.go). The names are the short
+// property value aliases of the Unicode Character Database.
 const (
-	L Class = iota
-	R
-	AL
-	EN
-	ES
-	ET
-	AN
-	CS
-	NSM
-	BN
-	B
-	S
-	WS
-	ON
-	LRE
-	LRO
-	RLE
-	RLO
-	PDF
-	LRI
-	RLI
-	FSI
-	PDI
+	L   Class = iota // Left-to-right: most letters
+	R                // Right-to-left: Hebrew and similar
+	AL               // Arabic letter: Arabic, Syriac, Thaana
+	EN               // European number: ASCII and other decimal digits
+	ES               // European separator: plus and minus signs
+	ET               // European terminator: currency, degree, percent
+	AN               // Arabic number: Arabic-Indic digits
+	CS               // Common number separator: comma, colon, period, slash
+	NSM              // Nonspacing mark: takes the class of what precedes it
+	BN               // Boundary neutral: controls and format characters
+	B                // Paragraph separator: newline, U+2029
+	S                // Segment separator: tab
+	WS               // Whitespace
+	ON               // Other neutral: punctuation, symbols; invalid UTF-8
+	LRE              // Left-to-right embedding, U+202A
+	LRO              // Left-to-right override, U+202D
+	RLE              // Right-to-left embedding, U+202B
+	RLO              // Right-to-left override, U+202E
+	PDF              // Pop directional format, U+202C
+	LRI              // Left-to-right isolate, U+2066
+	RLI              // Right-to-left isolate, U+2067
+	FSI              // First strong isolate, U+2068
+	PDI              // Pop directional isolate, U+2069
 )
 
 var classNames = [...]string{"L", "R", "AL", "EN", "ES", "ET", "AN", "CS", "NSM", "BN", "B", "S", "WS", "ON",
 	"LRE", "LRO", "RLE", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"}
 
-// String returns the Class as readable text.
+// String returns the short alias of c, such as "L" or "NSM", or
+// "Class(?)" for a value outside the constants above.
 func (c Class) String() string {
 	if int(c) < len(classNames) {
 		return classNames[c]
@@ -56,7 +110,10 @@ func (c Class) String() string {
 	return "Class(?)"
 }
 
-// LookupClass returns the Bidi_Class of r.
+// LookupClass returns the Bidi_Class of r. Unassigned code points get the
+// default class the Unicode Character Database gives their range (for
+// example R for unassigned Hebrew-block code points, L elsewhere). It is
+// safe for concurrent use.
 func LookupClass(r rune) Class { return Class(classTable.Lookup(r) & 0x1F) }
 
 func search(data string, r rune) (rune, bool) {
@@ -81,7 +138,9 @@ func search(data string, r rune) (rune, bool) {
 }
 
 // Mirror returns the Bidi_Mirroring_Glyph of r: the character to display
-// in place of r at an odd (right-to-left) level, such as ')' for '('.
+// in place of r at an odd (right-to-left) level, such as ')' for '('
+// (rule L4). It returns 0, false when r has no mirroring glyph or is not a
+// valid code point. It is safe for concurrent use.
 func Mirror(r rune) (rune, bool) {
 	if r < 0 || r > 0x10FFFF || mirrorBlocks[r>>14]&(1<<((r>>8)&63)) == 0 {
 		return 0, false
@@ -99,14 +158,18 @@ var mirrorBlocks = func() (b [0x110000 >> 14]uint64) {
 	return
 }()
 
-// Direction selects how a paragraph's base level is chosen.
+// Direction selects how a paragraph's base level is chosen. The zero value
+// is [Auto]; values other than the constants below behave as Auto.
 type Direction int
 
 const (
-	// Auto uses the first strong character (rules P2 and P3), falling back
-	// to left-to-right.
+	// Auto uses the first strong character (rules P2 and P3), skipping
+	// isolates, and falls back to left-to-right (level 0) when there is
+	// none. Each paragraph decides on its own.
 	Auto Direction = iota
+	// LeftToRight forces paragraph level 0.
 	LeftToRight
+	// RightToLeft forces paragraph level 1.
 	RightToLeft
 )
 

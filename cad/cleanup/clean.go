@@ -7,10 +7,8 @@ import (
 	"git.radon.win/radon/radlib-go/cad/drawing"
 )
 
-// MergeCollinear merges line pieces of the same style that lie on the same
-// infinite line and overlap or touch (within tol) into single lines. This
-// removes duplicated strokes and re-unites lines that the PDF producer split
-// into many short segments.
+// lineRec is one line piece with its direction bucket, angle, offset and
+// parameter range along the line, as MergeCollinear sorts and groups them.
 type lineRec struct {
 	bucket   int64
 	ang, off float64
@@ -18,6 +16,18 @@ type lineRec struct {
 	p        Piece
 }
 
+// MergeCollinear merges line pieces of the same style that lie on the same
+// infinite line and overlap or touch (within tol) into single lines. This
+// removes duplicated strokes and re-unites lines that the PDF producer split
+// into many short segments.
+//
+// The direction a piece was drawn in does not matter, and lines near the x
+// axis merge across the 0/π direction seam. Pieces are grouped by direction
+// in buckets of about 1e-5 rad; two pieces whose directions differ by more
+// than about half a bucket (5 µrad) may not be merged. A NaN, negative or
+// infinite tol is treated as 0. Pieces with NaN or infinite coordinates are
+// returned unchanged. The output is deterministic: the same input always
+// gives the same output, and reordering the input gives the same set of lines.
 func MergeCollinear(lines []Piece, tol float64) []Piece {
 	if !(tol >= 0) || math.IsInf(tol, 0) {
 		tol = 0 // NaN, negative or infinite

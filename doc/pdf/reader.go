@@ -711,7 +711,7 @@ func (r *Reader) fromObjStream(snum, num, idx uint32) (Object, error) {
 	if os.err != nil {
 		return nil, os.err
 	}
-	if int(idx) < len(os.nums) && os.nums[idx] == num {
+	if idx < uint32(len(os.nums)) && os.nums[idx] == num {
 		return r.objStreamObject(snum, os, int(idx))
 	}
 	if os.index == nil {

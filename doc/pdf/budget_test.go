@@ -314,3 +314,15 @@ func TestObjStmOffsetOverflow(t *testing.T) {
 		t.Errorf("object 102 = %#v, want [1 2 3]", r.Object(Ref{Num: 102}))
 	}
 }
+
+// An object-stream index of 2^31 or more became negative when converted
+// to int on 32-bit platforms, passed the bounds check and panicked.
+func TestObjStmIndexHigh(t *testing.T) {
+	r := &Reader{objstms: map[uint32]*objStream{1: {nums: []uint32{5}}}}
+	for _, idx := range []uint32{1 << 31, 1<<32 - 1} {
+		_, err := r.fromObjStream(1, 7, idx)
+		if !errors.Is(err, ErrMalformed) {
+			t.Errorf("index %d: err = %v, want ErrMalformed", idx, err)
+		}
+	}
+}

@@ -2541,6 +2541,15 @@ From the API review (au/api-review, auth/webauthn "fix before stable").
 - Release note: "webauthn: a Session with no Expires is now rejected (ErrSessionExpired), and VerifyAssertion checks the session's allow list and user like FinishLogin (ErrUnknownCredential)."
 - Not done here (separate add-only items from the review): `CredentialLookupContext`/`FinishLoginContext`, `ErrChallenge`, `ErrOrigin`.
 
+## Reviewer notes: matroska strip-then-zlib refusal (2026-12-09)
+- Branch fix/mkv-strip-zlib (ff51f45); reviewer and security known issue: strip-then-zlib prefix inflate amplification. When the decoding order undid a header strip before the zlib step of the same scope, the prefix (up to 256 bytes) could itself be a whole zlib stream and was inflated again for every frame: a 910-byte file with 512 empty laced frames gave 116 MiB of frames.
+- No muxer writes that order (mkvmerge uses header removal or zlib alone; ffmpeg refuses combined encodings), so such a track now fails closed with a *TrackError wrapping media.ErrUnsupported, for frames and CodecPrivate; zlib undone before a strip still works.
+- Docs: the package doc lists all ContentEncodings limits; ReadPacket, TrackErr, TrackError and ErrTooLarge docs updated (the ErrTooLarge message is unchanged).
+- Behaviour an app would notice: tracks whose encodings undo header stripping before zlib (none known in real files) now return *TrackError.
+- matroska limits now: 8 ContentEncodings per track; one zlib per scope with no strip before it; 256-byte strip prefix; 64 MiB decoded frames per block (256 MiB maximum once ReaderOptions exist); 64 MiB decoded CodecPrivate across all tracks.
+- Known issue: fixed lacing with no encodings turns a 7-byte block into 256 packets (about 4.1 s per MB, also on main before this branch).
+- Release note: "matroska: tracks that undo header stripping before zlib are refused (*TrackError wrapping media.ErrUnsupported)."
+
 ## Reviewer notes: matroska header-strip prefix cap (2026-12-09)
 - Branch fix/mkv-strip-prefix (aa7362e), security auditor finding K1 (medium): ContentCompSettings for header stripping (ContentCompAlgo 3) had no length cap and every frame gets its own copy, so 256 empty laced frames behind a large prefix turned a tiny block into a lot of copying.
 - The merged prefix (frames or CodecPrivate) is now capped at 256 bytes; over it the track fails closed with a *TrackError wrapping ErrTooLarge and a nil CodecPrivate. The cap stays unexported until ReaderOptions exist.

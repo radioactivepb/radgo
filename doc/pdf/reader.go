@@ -886,8 +886,9 @@ func (r *Reader) loadObjStream(snum uint32, ps *pass) *objStream {
 		}
 		// An entry past the data gets an offset objStreamObject answers
 		// with null. Checked before adding: an offset near 2^63 wrapped
-		// first+b.i negative, and parsing the entry then charged a
-		// negative byte count to MaxDecodeTotal. This is the check that
+		// first+b.i negative, the lexer clamped the seek to 0, and the
+		// charge n (about 2^63) overflowed the r.decoded total. This is
+		// the check that
 		// matters; the off and n guards in objStreamObject and the one in
 		// spend are defensive.
 		off := os.size + 1

@@ -276,10 +276,11 @@ func TestDecodeBudgetInlineImages(t *testing.T) {
 }
 
 // An object-stream entry whose offset is near 2^63 wrapped when added to
-// /First. Each such entry then charged a negative byte count, so pairs of
-// them refunded MaxDecodeTotal by about twice /First and a crafted file
-// could undo the total. The entries must resolve to null, charge nothing
-// negative, and leave a well-formed entry of the same stream working.
+// /First. The lexer clamped the seek to 0 and each such entry was charged
+// about 2^63, which overflowed the total: pairs of them left it lower by
+// about twice /First, so a crafted file could undo MaxDecodeTotal. The
+// entries must resolve to null, with no overflow of the total, and leave a
+// well-formed entry of the same stream working.
 // Test from the v0.5.0 security audit (finding S1), extended.
 func TestObjStmOffsetOverflow(t *testing.T) {
 	hdr := "100 9223372036854775807 101 9223372036854775806 102 0 " + strings.Repeat(" ", 200<<10)

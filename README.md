@@ -13,7 +13,7 @@ Linux on Wayland works today, on KDE, GNOME (with drawn decorations) and
 wlroots desktops. macOS support is **experimental**: it ran on macOS 27
 (Apple silicon) with input methods and drag and drop, but later changes
 have not been run on a Mac yet, and accessibility is Linux-only for now.
-[PLAN.md](PLAN.md) has the design, the roadmap and the place to pick up.
+[PLAN.md](PLAN.md) has the design, the roadmap and the place to pick up; [DECISIONS.md](DECISIONS.md) records the decisions made and why.
 
 ```
 go get git.radon.win/radon/radui-go

@@ -1,0 +1,496 @@
+package docscan
+
+import (
+	"image"
+	"math"
+	"sort"
+)
+
+// FindPage looks for a sheet of paper in g: the largest region brighter
+// than its surroundings, fitted with a quadrilateral. It returns the
+// corners clockwise from top-left, and false when no sheet edge is
+// visible (a scan, or a photo cropped to the paper).
+func FindPage(g *image.Gray) ([4]Point, bool) {
+	var none [4]Point
+	w, h := g.Rect.Dx(), g.Rect.Dy()
+	f := max(1, (max(w, h)+799)/800)
+	s := downscale(g, f)
+	sw, sh := s.Rect.Dx(), s.Rect.Dy()
+	if sw < 16 || sh < 16 {
+		return none, false
+	}
+	// Bright mask by Otsu over the whole small image.
+	var hist [256]int
+	for _, v := range s.Pix {
+		hist[v]++
+	}
+	t := otsu(hist[:], 0, 255)
+	mask := make([]bool, sw*sh)
+	for i, v := range s.Pix {
+		mask[i] = int(v) > t
+	}
+	// Close the ink inside the paper (dark lines would split it), then
+	// open to cut thin bright bridges to the background.
+	r := max(1, min(sw, sh)/150)
+	mask = dilate(mask, sw, sh, r)
+	mask = erode(mask, sw, sh, r)
+	mask = erode(mask, sw, sh, 2*r)
+	mask = dilate(mask, sw, sh, 2*r)
+
+	lab, sizes := label(mask, sw, sh)
+	var best int32
+	bestN := 0
+	for id, n := range sizes {
+		if n > bestN {
+			best, bestN = int32(id), n
+		}
+	}
+	if best == 0 || float64(bestN) < 0.15*float64(sw*sh) {
+		return none, false
+	}
+	// Boundary points of the region.
+	var pts []Point
+	touch := 0
+	for y := 0; y < sh; y++ {
+		for x := 0; x < sw; x++ {
+			if lab[y*sw+x] != best {
+				continue
+			}
+			edge := x == 0 || y == 0 || x == sw-1 || y == sh-1
+			if edge {
+				touch++
+			}
+			if edge || lab[y*sw+x-1] != best || lab[y*sw+x+1] != best || lab[(y-1)*sw+x] != best || lab[(y+1)*sw+x] != best {
+				pts = append(pts, Point{float64(x) + 0.5, float64(y) + 0.5})
+			}
+		}
+	}
+	// A region hugging the frame on most of its perimeter is the whole
+	// image, not a sheet lying on something.
+	if float64(touch) > 0.5*float64(2*(sw+sh)) {
+		return none, false
+	}
+	hull := convexHull(pts)
+	if len(hull) < 4 {
+		return none, false
+	}
+	q, ok := maxQuad(hull)
+	if !ok {
+		return none, false
+	}
+	// The quad should cover most of the hull; otherwise it is not a sheet.
+	if polyArea(q[:]) < 0.85*polyArea(hull) {
+		return none, false
+	}
+	q = refineQuad(q, pts)
+	q = orderQuad(q)
+	for i := range q {
+		q[i].X *= float64(f)
+		q[i].Y *= float64(f)
+	}
+	if f > 1 {
+		q = refineEdges(g, q, float64(2*f))
+	}
+	return q, true
+}
+
+func otsu(hist []int, lo, hi int) int {
+	total, sum := 0, 0.0
+	for i := lo; i <= hi; i++ {
+		total += hist[i]
+		sum += float64(i * hist[i])
+	}
+	if total == 0 {
+		return (lo + hi) / 2
+	}
+	wB, sumB, best, bestT := 0, 0.0, -1.0, (lo+hi)/2
+	for t := lo; t < hi; t++ {
+		wB += hist[t]
+		if wB == 0 {
+			continue
+		}
+		wF := total - wB
+		if wF == 0 {
+			break
+		}
+		sumB += float64(t * hist[t])
+		mB, mF := sumB/float64(wB), (sum-sumB)/float64(wF)
+		v := float64(wB) * float64(wF) * (mB - mF) * (mB - mF)
+		if v > best {
+			best, bestT = v, t
+		}
+	}
+	return bestT
+}
+
+// erode and dilate use a square of radius r (separable).
+func erode(m []bool, w, h, r int) []bool  { return morph(m, w, h, r, false) }
+func dilate(m []bool, w, h, r int) []bool { return morph(m, w, h, r, true) }
+
+func morph(m []bool, w, h, r int, grow bool) []bool {
+	tmp := make([]bool, len(m))
+	out := make([]bool, len(m))
+	// horizontal pass with running count
+	for y := 0; y < h; y++ {
+		row := m[y*w : (y+1)*w]
+		cnt := 0
+		for x := 0; x < min(r, w); x++ {
+			if row[x] {
+				cnt++
+			}
+		}
+		for x := 0; x < w; x++ {
+			if x+r < w && row[x+r] {
+				cnt++
+			}
+			if x-r-1 >= 0 && row[x-r-1] {
+				cnt--
+			}
+			n := min(w-1, x+r) - max(0, x-r) + 1
+			if grow {
+				tmp[y*w+x] = cnt > 0
+			} else {
+				tmp[y*w+x] = cnt == n
+			}
+		}
+	}
+	for x := 0; x < w; x++ {
+		cnt := 0
+		for y := 0; y < min(r, h); y++ {
+			if tmp[y*w+x] {
+				cnt++
+			}
+		}
+		for y := 0; y < h; y++ {
+			if y+r < h && tmp[(y+r)*w+x] {
+				cnt++
+			}
+			if y-r-1 >= 0 && tmp[(y-r-1)*w+x] {
+				cnt--
+			}
+			n := min(h-1, y+r) - max(0, y-r) + 1
+			if grow {
+				out[y*w+x] = cnt > 0
+			} else {
+				out[y*w+x] = cnt == n
+			}
+		}
+	}
+	return out
+}
+
+// label gives 4-connected components ids from 1; sizes[id] is the count.
+func label(m []bool, w, h int) ([]int32, []int) {
+	lab := make([]int32, len(m))
+	sizes := []int{0}
+	var stack []int
+	for i, v := range m {
+		if !v || lab[i] != 0 {
+			continue
+		}
+		id := int32(len(sizes))
+		n := 0
+		stack = append(stack[:0], i)
+		lab[i] = id
+		for len(stack) > 0 {
+			p := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			n++
+			x, y := p%w, p/w
+			if x > 0 && m[p-1] && lab[p-1] == 0 {
+				lab[p-1] = id
+				stack = append(stack, p-1)
+			}
+			if x < w-1 && m[p+1] && lab[p+1] == 0 {
+				lab[p+1] = id
+				stack = append(stack, p+1)
+			}
+			if y > 0 && m[p-w] && lab[p-w] == 0 {
+				lab[p-w] = id
+				stack = append(stack, p-w)
+			}
+			if y < h-1 && m[p+w] && lab[p+w] == 0 {
+				lab[p+w] = id
+				stack = append(stack, p+w)
+			}
+		}
+		sizes = append(sizes, n)
+	}
+	return lab, sizes
+}
+
+func cross(o, a, b Point) float64 { return (a.X-o.X)*(b.Y-o.Y) - (a.Y-o.Y)*(b.X-o.X) }
+
+func convexHull(p []Point) []Point {
+	if len(p) < 3 {
+		return p
+	}
+	sort.Slice(p, func(i, j int) bool {
+		if p[i].X != p[j].X {
+			return p[i].X < p[j].X
+		}
+		return p[i].Y < p[j].Y
+	})
+	var lo, up []Point
+	for _, q := range p {
+		for len(lo) >= 2 && cross(lo[len(lo)-2], lo[len(lo)-1], q) <= 0 {
+			lo = lo[:len(lo)-1]
+		}
+		lo = append(lo, q)
+	}
+	for i := len(p) - 1; i >= 0; i-- {
+		q := p[i]
+		for len(up) >= 2 && cross(up[len(up)-2], up[len(up)-1], q) <= 0 {
+			up = up[:len(up)-1]
+		}
+		up = append(up, q)
+	}
+	return append(lo[:len(lo)-1], up[:len(up)-1]...)
+}
+
+func polyArea(p []Point) float64 {
+	a := 0.0
+	for i := range p {
+		j := (i + 1) % len(p)
+		a += p[i].X*p[j].Y - p[j].X*p[i].Y
+	}
+	return math.Abs(a) / 2
+}
+
+// maxQuad picks the four hull vertices enclosing the largest area. The
+// hull is first thinned to at most 40 vertices by dropping the ones
+// that change the area least.
+func maxQuad(hull []Point) ([4]Point, bool) {
+	h := append([]Point(nil), hull...)
+	for len(h) > 40 {
+		bi, ba := 0, math.Inf(1)
+		for i := range h {
+			a := math.Abs(cross(h[(i+len(h)-1)%len(h)], h[i], h[(i+1)%len(h)]))
+			if a < ba {
+				bi, ba = i, a
+			}
+		}
+		h = append(h[:bi], h[bi+1:]...)
+	}
+	n := len(h)
+	var best [4]Point
+	bestA := 0.0
+	for a := 0; a < n; a++ {
+		for b := a + 1; b < n; b++ {
+			for c := b + 1; c < n; c++ {
+				for d := c + 1; d < n; d++ {
+					q := []Point{h[a], h[b], h[c], h[d]}
+					if ar := polyArea(q); ar > bestA {
+						bestA = ar
+						best = [4]Point{h[a], h[b], h[c], h[d]}
+					}
+				}
+			}
+		}
+	}
+	return best, bestA > 0
+}
+
+// refineQuad fits a line to the boundary points near each side and
+// intersects neighbouring lines, which places corners more precisely
+// than hull vertices (rounded corners and dog-ears pull those inward).
+func refineQuad(q [4]Point, pts []Point) [4]Point {
+	type line struct{ px, py, dx, dy float64 }
+	var lines [4]line
+	for i := 0; i < 4; i++ {
+		a, b := q[i], q[(i+1)%4]
+		L := dist(a, b)
+		if L == 0 {
+			return q
+		}
+		ux, uy := (b.X-a.X)/L, (b.Y-a.Y)/L
+		tol := math.Max(2, 0.02*L)
+		var sx, sy, sxx, syy, sxy, n float64
+		for _, p := range pts {
+			t := (p.X-a.X)*ux + (p.Y-a.Y)*uy
+			if t < 0.15*L || t > 0.85*L {
+				continue
+			}
+			d := math.Abs(-(p.X-a.X)*uy + (p.Y-a.Y)*ux)
+			if d > tol {
+				continue
+			}
+			sx += p.X
+			sy += p.Y
+			sxx += p.X * p.X
+			syy += p.Y * p.Y
+			sxy += p.X * p.Y
+			n++
+		}
+		if n < 5 {
+			lines[i] = line{a.X, a.Y, ux, uy}
+			continue
+		}
+		mx, my := sx/n, sy/n
+		cxx, cyy, cxy := sxx/n-mx*mx, syy/n-my*my, sxy/n-mx*my
+		th := 0.5 * math.Atan2(2*cxy, cxx-cyy)
+		lines[i] = line{mx, my, math.Cos(th), math.Sin(th)}
+	}
+	var out [4]Point
+	for i := 0; i < 4; i++ {
+		l1, l2 := lines[(i+3)%4], lines[i]
+		den := l1.dx*l2.dy - l1.dy*l2.dx
+		if math.Abs(den) < 1e-6 {
+			return q
+		}
+		t := ((l2.px-l1.px)*l2.dy - (l2.py-l1.py)*l2.dx) / den
+		out[i] = Point{l1.px + t*l1.dx, l1.py + t*l1.dy}
+		if dist(out[i], q[i]) > 0.1*(dist(q[0], q[2])) {
+			return q
+		}
+	}
+	return out
+}
+
+// orderQuad orders corners clockwise (y down) starting at top-left.
+func orderQuad(q [4]Point) [4]Point {
+	cx, cy := 0.0, 0.0
+	for _, p := range q {
+		cx += p.X / 4
+		cy += p.Y / 4
+	}
+	s := q[:]
+	sort.Slice(s, func(i, j int) bool {
+		return math.Atan2(s[i].Y-cy, s[i].X-cx) < math.Atan2(s[j].Y-cy, s[j].X-cx)
+	})
+	// Angles from -π: the order is now clockwise on screen. Start at
+	// the corner with the smallest x+y.
+	k := 0
+	for i := range s {
+		if s[i].X+s[i].Y < s[k].X+s[k].Y {
+			k = i
+		}
+	}
+	var out [4]Point
+	for i := 0; i < 4; i++ {
+		out[i] = s[(k+i)%4]
+	}
+	return out
+}
+
+// estimateAspect recovers the rectangle's true width/height from its
+// perspective image (Zhang and He, "Whiteboard scanning and image
+// enhancement", 2007), assuming square pixels and the principal point at
+// the image centre. Returns 0 when the view is too close to frontal to
+// solve for the focal length; the caller then uses the side lengths.
+func estimateAspect(q [4]Point, w, h float64) float64 {
+	u0, v0 := w/2, h/2
+	// m1 top-left, m2 top-right, m3 bottom-left, m4 bottom-right
+	m := func(p Point) [3]float64 { return [3]float64{p.X - u0, p.Y - v0, 1} }
+	m1, m2, m3, m4 := m(q[0]), m(q[1]), m(q[3]), m(q[2])
+	cr := func(a, b [3]float64) [3]float64 {
+		return [3]float64{a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]}
+	}
+	dot := func(a, b [3]float64) float64 { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] }
+	k2 := dot(cr(m1, m4), m3) / dot(cr(m2, m4), m3)
+	k3 := dot(cr(m1, m4), m2) / dot(cr(m3, m4), m2)
+	n2 := [3]float64{k2*m2[0] - m1[0], k2*m2[1] - m1[1], k2*m2[2] - m1[2]}
+	n3 := [3]float64{k3*m3[0] - m1[0], k3*m3[1] - m1[1], k3*m3[2] - m1[2]}
+	if math.Abs(n2[2]*n3[2]) < 1e-9 || math.Abs(n2[2]) < 1e-3 && math.Abs(n3[2]) < 1e-3 {
+		return 0
+	}
+	f2 := -(n2[0]*n3[0] + n2[1]*n3[1]) / (n2[2] * n3[2])
+	diag := math.Max(w, h)
+	if !(f2 > 0.09*diag*diag && f2 < 100*diag*diag) {
+		return 0
+	}
+	a := (n2[0]*n2[0] + n2[1]*n2[1] + f2*n2[2]*n2[2])
+	b := (n3[0]*n3[0] + n3[1]*n3[1] + f2*n3[2]*n3[2])
+	if a <= 0 || b <= 0 {
+		return 0
+	}
+	r := math.Sqrt(a / b)
+	if r < 0.1 || r > 10 {
+		return 0
+	}
+	return r
+}
+
+// refineEdges moves each side of q onto the strongest dark-to-bright
+// step (outside to inside) within reach pixels in the full-size image,
+// then recomputes the corners.
+func refineEdges(g *image.Gray, q [4]Point, reach float64) [4]Point {
+	w, h := g.Rect.Dx(), g.Rect.Dy()
+	at := func(x, y float64) float64 {
+		return float64(bilinear(g, w, h, x-0.5, y-0.5))
+	}
+	cx, cy := 0.0, 0.0
+	for _, p := range q {
+		cx += p.X / 4
+		cy += p.Y / 4
+	}
+	var pts []Point
+	var sides [4][]Point
+	for i := 0; i < 4; i++ {
+		a, b := q[i], q[(i+1)%4]
+		L := dist(a, b)
+		ux, uy := (b.X-a.X)/L, (b.Y-a.Y)/L
+		nx, ny := -uy, ux // normal; make it point inward
+		mx, my := (a.X+b.X)/2, (a.Y+b.Y)/2
+		if (cx-mx)*nx+(cy-my)*ny < 0 {
+			nx, ny = -nx, -ny
+		}
+		pts = pts[:0]
+		for k := 0; k < 60; k++ {
+			t := L * (0.15 + 0.7*float64(k)/59)
+			px, py := a.X+ux*t, a.Y+uy*t
+			best, bestD := -1.0, 0.0
+			for d := -reach; d <= reach; d += 0.5 {
+				// smoothed step: mean of 3 samples in, minus 3 out
+				in, out := 0.0, 0.0
+				for e := 1.0; e <= 3; e++ {
+					in += at(px+nx*(d+e), py+ny*(d+e))
+					out += at(px+nx*(d-e), py+ny*(d-e))
+				}
+				in, out = in/3, out/3
+				s := in - out
+				if s > best {
+					best, bestD = s, d
+				}
+			}
+			if best > 30 {
+				pts = append(pts, Point{px + nx*bestD, py + ny*bestD})
+			}
+		}
+		sides[i] = append([]Point(nil), pts...)
+	}
+	type line struct{ px, py, dx, dy float64 }
+	var lines [4]line
+	for i, sp := range sides {
+		if len(sp) < 10 {
+			return q
+		}
+		var sx, sy, sxx, syy, sxy float64
+		n := float64(len(sp))
+		for _, p := range sp {
+			sx += p.X
+			sy += p.Y
+			sxx += p.X * p.X
+			syy += p.Y * p.Y
+			sxy += p.X * p.Y
+		}
+		mx, my := sx/n, sy/n
+		cxx, cyy, cxy := sxx/n-mx*mx, syy/n-my*my, sxy/n-mx*my
+		th := 0.5 * math.Atan2(2*cxy, cxx-cyy)
+		lines[i] = line{mx, my, math.Cos(th), math.Sin(th)}
+	}
+	var out [4]Point
+	for i := 0; i < 4; i++ {
+		l1, l2 := lines[(i+3)%4], lines[i]
+		den := l1.dx*l2.dy - l1.dy*l2.dx
+		if math.Abs(den) < 1e-6 {
+			return q
+		}
+		t := ((l2.px-l1.px)*l2.dy - (l2.py-l1.py)*l2.dx) / den
+		out[i] = Point{l1.px + t*l1.dx, l1.py + t*l1.dy}
+		if dist(out[i], q[i]) > 4*reach {
+			return q
+		}
+	}
+	return out
+}

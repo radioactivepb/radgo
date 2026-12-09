@@ -198,6 +198,8 @@ The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
 
 **EXPERIMENTAL, WORK IN PROGRESS (labelled per DECISIONS.md, 2026-12-09 2:46 PM CT):** `web/origin` (new since v0.4.0; the first piece of web/fetch). The label is in its package doc, the README status row and here. The sys packages that have run only against fake services (portal, notify, tray, hotkey, power, netmon, idle, ffi, objc) carry the marker line `Experimental:` in their package docs (merged d8c393e).
 
+**EXPERIMENTAL, WORK IN PROGRESS (merged from feat/scan on exp/scan, 2026-12-09):** `image/docscan` (document photo cleanup), `image/vectorize` (line drawings to lines, arcs, circles and dots) and `text/ocr` (printed text recognition) are paused feature work, merged so feat/scan can be deleted. Each carries the label and the `Experimental:` marker line in its package doc and a README status row. Not done: `text/ocr` has no trained character model, so `NewBuiltin` returns `ErrModel` until one is trained with `text/ocr/tools/train` (fonts used for training must have licences that allow it); the Windows engine has not been run on Windows; docscan and vectorize were tuned on synthetic images only and have smoke tests only. Python helpers (not runtime dependencies) are in `text/ocr/tools/train` and `image/docscan/tools`.
+
 **Stable/experimental list:** this starts empty. A package is moved to stable when it passes the review, the documentation gate, tests and fuzzing. Used packages are done first.
 
 | Package | Status | Date | Notes |

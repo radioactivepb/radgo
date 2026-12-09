@@ -11,6 +11,9 @@ import (
 // pixels.
 const DefaultMaxPixels = 1 << 27
 
+// minTolerance is the smallest Options.Tolerance used, in pixels.
+const minTolerance = 0.25
+
 // ErrTooLarge is returned for images over Options.MaxPixels.
 var ErrTooLarge = errors.New("vectorize: image too large")
 
@@ -74,17 +77,20 @@ type Options struct {
 	// MaxPixels limits the image size. Zero means DefaultMaxPixels.
 	MaxPixels int
 	// StrokeWidth is the typical ink line width in pixels. Zero means
-	// measure it.
+	// measure it. Values are clamped to between 1 and the image's larger
+	// side.
 	StrokeWidth float64
 	// Tolerance is how far, in pixels, a fitted shape may stray from the
 	// centre line. Zero means a third of the stroke width, at least 1.
+	// Values are clamped to between 0.25 and the image's larger side.
 	Tolerance float64
 	// SnapAngle straightens lines within this many degrees of horizontal
 	// or vertical. Zero means 2; set NoSnap to keep every angle.
 	SnapAngle float64
 	NoSnap    bool
 	// MinLength drops free-standing shapes shorter than this many
-	// pixels. Zero means twice the stroke width.
+	// pixels. Zero means twice the stroke width. Values over the image's
+	// larger side are clamped to it.
 	MinLength float64
 }
 
@@ -126,6 +132,19 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 	}
 	if ink.Stride < w || len(ink.Pix) < w || h-1 > (len(ink.Pix)-w)/ink.Stride {
 		return nil, errors.New("vectorize: malformed *image.Gray (Pix shorter than Rect and Stride need)")
+	}
+	// Clamp lengths to the image: nothing is wider or longer than the
+	// image's larger side, and a huge finite setting would overflow the
+	// integer distance limits used below.
+	side := float64(max(w, h))
+	if o.StrokeWidth > 0 {
+		o.StrokeWidth = min(max(o.StrokeWidth, 1), side)
+	}
+	if o.Tolerance > 0 {
+		o.Tolerance = min(max(o.Tolerance, minTolerance), side)
+	}
+	if o.MinLength > 0 {
+		o.MinLength = min(o.MinLength, side)
 	}
 	// Bitmap with a one-pixel white border so neighbours never go out of
 	// range.

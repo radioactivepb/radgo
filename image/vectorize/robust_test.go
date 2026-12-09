@@ -79,3 +79,23 @@ func TestTraceNaNOptions(t *testing.T) {
 		t.Errorf("NaN options: %+v, %v", res, err)
 	}
 }
+
+func TestTraceHugeFiniteOptions(t *testing.T) {
+	// A huge finite StrokeWidth once overflowed findDots' int32 limit and
+	// panicked; lengths are now clamped to the image's larger side.
+	g := blank(100, 60)
+	for y := 20; y < 40; y++ {
+		for x := 10; x < 90; x++ {
+			g.Pix[y*g.Stride+x] = 0
+		}
+	}
+	for _, v := range []float64{6e8, 1e300, math.MaxFloat64, 1e-300} {
+		res, err := Trace(g, &Options{StrokeWidth: v, Tolerance: v, MinLength: v})
+		if err != nil {
+			t.Fatalf("%g: %v", v, err)
+		}
+		if res.StrokeWidth < 1 || res.StrokeWidth > 100 {
+			t.Errorf("%g: StrokeWidth = %g, want clamped to [1, 100]", v, res.StrokeWidth)
+		}
+	}
+}

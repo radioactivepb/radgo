@@ -159,7 +159,8 @@ const (
 // Polyline, Arc, Circle, Ellipse, Spline, Text and Hatch) is a pointer
 // type that implements it. Writers switch on the concrete type and reject
 // others: cad/dxf returns an error for a nil entity or a type it does not
-// know.
+// know. A typed nil pointer (for example (*Line)(nil)) is not a nil
+// entity to it: cad/dxf panics on it, so do not put one in a Drawing.
 type Entity interface {
 	// EntityStyle returns a pointer to the entity's own style, which the
 	// caller may change in place.
@@ -397,8 +398,10 @@ type TextStyle struct {
 	// FontFile is the font file name, such as "arial.ttf" or "txt.shx".
 	FontFile string
 	// Family is the TrueType family name, such as "Arial". It is used
-	// only when FontFile ends in ".ttf"; empty means FontFile without
-	// ".ttf".
+	// only when FontFile ends in ".ttf" (in any case, so "ARIAL.TTF" counts);
+	// empty means FontFile without ".ttf", but the cad/dxf writer strips
+	// that suffix case-sensitively, so with an empty Family "ARIAL.TTF"
+	// gives the family "ARIAL.TTF", not "ARIAL". Set Family for such names.
 	Family string
 	// Bold and Italic choose the TrueType face. They are used only when
 	// FontFile ends in ".ttf".

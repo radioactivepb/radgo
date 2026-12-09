@@ -51,15 +51,21 @@
 //
 // # Inputs, outputs and limits
 //
-// No function modifies its input slices or keeps them: results are new
-// slices that the caller owns. Pieces that are passed through unchanged
-// are copies of the input pieces. NaN, infinite and huge values do not
-// panic or hang: they make a fit fail or leave the piece unchanged, as
-// each function says.
+// No function modifies its input slices, and results are new slices that
+// the caller owns, with one exception: [PurgeCollinear] returns a chain
+// of fewer than two pieces as it is, sharing the input's Pieces slice.
+// Pieces that are passed through unchanged are copies of the input
+// pieces. NaN, infinite and huge values do not panic or hang: they leave
+// a piece unchanged or end a merge, as each function says (a NaN in
+// [ArcOptions] is not rejected: see there).
+//
+// The same input gives the same output within one build of the program;
+// amd64 and arm64 builds may differ in the last bits of a float result
+// (fused multiply-add).
 //
 // Work is linear in the input apart from documented bounds:
 // [ArcOptions.MaxArcSegments] for arc growth, [DefaultMaxUnionEdges] for
-// [UnionRings], and at most 64 ends looked at per point in [Join].
+// [UnionRings], and at most 64 ends looked at per point (within about 4·tol) in [Join].
 //
 // # Status
 //

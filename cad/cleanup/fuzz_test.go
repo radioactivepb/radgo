@@ -91,6 +91,49 @@ func FuzzMergeCollinear(f *testing.F) {
 				t.Fatalf("kind %d", p.Kind)
 			}
 		}
+		// Deterministic: a second call gives identical output, bit for bit.
+		again := MergeCollinear(in, tol)
+		if len(again) != len(out) {
+			t.Fatalf("second call gave %d lines, first %d", len(again), len(out))
+		}
+		for i := range out {
+			if !samePiece(out[i], again[i]) {
+				t.Fatalf("second call differs at %d: %+v vs %+v", i, out[i], again[i])
+			}
+		}
+		// Coverage: every end point of an input line with finite, moderate
+		// coordinates lies on some output line, within the tolerance plus
+		// slack for the direction buckets and rounding.
+		if !(tol >= 0) || math.IsInf(tol, 0) {
+			tol = 0
+		}
+		scale := 1.0
+		for _, p := range in {
+			for _, v := range []float64{p.P0.X, p.P0.Y, p.P1.X, p.P1.Y} {
+				if math.IsNaN(v) || math.Abs(v) > 1e6 {
+					return
+				}
+				scale = max(scale, math.Abs(v))
+			}
+		}
+		slack := tol + 1e-4*scale
+		for _, p := range in {
+			if p.P0.Dist(p.P1) <= tol/100 {
+				continue // dropped by design
+			}
+			for _, e := range []drawing.Point{p.P0, p.P1} {
+				covered := false
+				for _, q := range out {
+					if segDist(e, q.P0, q.P1) <= slack {
+						covered = true
+						break
+					}
+				}
+				if !covered {
+					t.Fatalf("end point %v of %+v is not on any output line (tol %v)", e, p, tol)
+				}
+			}
+		}
 	})
 }
 
@@ -170,4 +213,23 @@ func FuzzUnionRings(f *testing.F) {
 			}
 		}
 	})
+}
+
+// samePiece compares pieces bit for bit (NaN equals NaN).
+func samePiece(a, b Piece) bool {
+	f := func(x, y float64) bool { return math.Float64bits(x) == math.Float64bits(y) }
+	pt := func(x, y drawing.Point) bool { return f(x.X, y.X) && f(x.Y, y.Y) }
+	return a.Kind == b.Kind && a.Style == b.Style && pt(a.P0, b.P0) && pt(a.P1, b.P1) &&
+		pt(a.C1, b.C1) && pt(a.C2, b.C2) && pt(a.Center, b.Center) && f(a.Radius, b.Radius) && f(a.Sweep, b.Sweep)
+}
+
+// segDist is the distance from point e to the segment ab.
+func segDist(e, a, b drawing.Point) float64 {
+	dx, dy := b.X-a.X, b.Y-a.Y
+	l2 := dx*dx + dy*dy
+	if l2 == 0 {
+		return e.Dist(a)
+	}
+	t := max(0, min(1, ((e.X-a.X)*dx+(e.Y-a.Y)*dy)/l2))
+	return e.Dist(drawing.Point{X: a.X + t*dx, Y: a.Y + t*dy})
 }

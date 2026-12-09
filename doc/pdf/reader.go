@@ -661,8 +661,10 @@ func (r *Reader) markIn(buf []byte, from, to int64) int64 {
 // Resolve follows indirect references until it reaches a direct object
 // and returns it; an o that is not a Ref is returned as is. A missing,
 // free or broken object, a reference cycle, or a chain longer than 32
-// resolves to nil. Only o itself is resolved: Arrays and Dicts may still
-// hold Refs. The result is cached and shared: do not modify it.
+// resolves to nil, as does an object that cannot be loaded because
+// Options.MaxDecodeTotal is spent ([ErrDecodeBudget]); that nil is not
+// cached. Only o itself is resolved: Arrays and Dicts may still hold
+// Refs. The result is cached and shared: do not modify it.
 func (r *Reader) Resolve(o Object) Object {
 	if _, ok := o.(Ref); !ok {
 		return o
@@ -684,7 +686,9 @@ func (r *Reader) resolve(o Object) Object {
 }
 
 // Object returns the object with the given object number, or nil when it
-// is missing, free or cannot be parsed. The generation number in ref is
+// is missing, free or cannot be parsed, or when it cannot be loaded because
+// Options.MaxDecodeTotal is spent ([ErrDecodeBudget]); that nil is not
+// cached, so the object may load later. The generation number in ref is
 // ignored. Unlike Resolve, a stored object that is itself a Ref is
 // returned without following it. The result is cached and shared: do not
 // modify it.

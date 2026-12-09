@@ -87,10 +87,12 @@ func BezierPoint(p0, c1, c2, p1 drawing.Point, t float64) drawing.Point {
 // Flatten approximates a piece with points, excluding P0 and ending
 // exactly at P1, in a new slice. A line gives one point. An arc gives at
 // most 256 points, enough for its chords to stay within tol (drawing
-// units) of the circle: one when the radius is at most tol, 4 when tol
-// is not positive or the radius is not finite. A Bézier gives 2
+// units) of the circle: one when the radius is at most tol (also when
+// both are 0), 4 when tol is not positive and the radius is more than tol
+// or is not finite. A Bézier gives 2
 // to 64 points spaced evenly in t, more for a longer control polygon
-// relative to tol; their deviation is not guaranteed.
+// relative to tol; their deviation is not guaranteed. If a Bézier
+// coordinate is infinite, the last point can be NaN instead of P1.
 func (p Piece) Flatten(tol float64) []drawing.Point {
 	switch p.Kind {
 	case KindLine:

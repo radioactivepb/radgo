@@ -204,8 +204,12 @@ func sameCarrier(a, b lineRec, tol float64) bool {
 // The arcs of a circle with more than one arc are replaced by new
 // [KindArc] pieces with the first one's centre, radius and style that run
 // counter-clockwise (Sweep > 0), whatever the input direction; a full
-// circle starts and ends at angle 0. Output order is by circle in order of
-// first appearance, not input order.
+// circle starts and ends at angle 0. Output order: the pieces passed
+// through unchanged (no positive radius, or non-finite) come first, in
+// input order, then the merged and single arcs ordered by circle in order
+// of first appearance. Merged arcs with zero sweep in the input can have
+// Sweep 0. With tol 0, centres +0 and -0 are different circles (they are
+// compared by their bits), so such arcs do not merge.
 func MergeArcs(arcs []Piece, tol float64) []Piece {
 	type key struct {
 		st     drawing.Style
@@ -294,6 +298,9 @@ func MergeArcs(arcs []Piece, tol float64) []Piece {
 
 // ArcOptions are options for [ArcsFromSegments]. The zero value and nil
 // are the defaults; a field that is zero or negative takes its default.
+// NaN is neither, so it is not replaced: a NaN Tolerance or
+// MaxDeviationPct turns the deviation check off (every vertex passes, and
+// a spiral growing 30% per step can become one arc), so do not pass NaN.
 type ArcOptions struct {
 	// MaxTurn is the most the direction may change at one vertex of an
 	// arc, in radians. Zero means 30° (π/6).
@@ -466,7 +473,9 @@ type Chain struct {
 // units) into chains. Pieces are only joined through nodes where exactly
 // two piece ends meet and the styles match, so junctions (T-joints, wire
 // branch points) remain separate entities. A point where more than 64
-// ends crowd together counts as a junction. A tol of 0 joins only exactly
+// ends crowd together counts as a junction. The 64 counts the ends in the
+// neighbouring grid cells around the point, that is, within about 4·tol
+// of it, not only the ends at the point itself. A tol of 0 joins only exactly
 // equal ends; a negative or NaN tol joins nothing.
 //
 // Every piece appears in exactly one chain, as a copy: reversed where the
@@ -626,7 +635,9 @@ func Join(pieces []Piece, tol float64) []Chain {
 // not compared ([Join] only chains pieces of one style).
 //
 // It returns c with a new Pieces slice and the same Closed; c.Pieces is
-// not modified.
+// not modified. The exception is a chain of fewer than two pieces, which
+// is returned as it is, sharing c's Pieces slice: changing a piece of the
+// result then changes the input.
 func PurgeCollinear(c Chain, tol float64) Chain {
 	if len(c.Pieces) < 2 {
 		return c

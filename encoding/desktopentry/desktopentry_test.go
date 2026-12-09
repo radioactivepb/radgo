@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -206,4 +207,41 @@ func FuzzExec(f *testing.F) {
 		}
 		Expand(s, []string{"/a", "-b"}, "i", "n", "/k")
 	})
+}
+
+// Entry.File sorted the extra keys with an insertion sort: 60,000 keys
+// in reverse order took tens of seconds.
+func TestEntryFileManyExtraKeys(t *testing.T) {
+	e := &Entry{Name: "x", Extra: map[string]string{}}
+	for i := 0; i < 60000; i++ {
+		e.Extra[fmt.Sprintf("X-Key-%06d", 59999-i)] = "v"
+	}
+	start := time.Now()
+	f := e.File()
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("File took %v for 60,000 extra keys", d)
+	}
+	keys := f.Group("Desktop Entry").Keys()
+	if !sort.StringsAreSorted(keys[3:]) { // Type, Version, Name come first
+		t.Error("extra keys not in order")
+	}
+}
+
+func TestEntryFileManyActions(t *testing.T) {
+	e := &Entry{Name: "x"}
+	for i := 0; i < 50000; i++ {
+		e.Actions = append(e.Actions, Action{ID: fmt.Sprintf("a%d", i), Name: "n"})
+	}
+	e.Actions = append(e.Actions, Action{ID: "a0", Name: "again"})
+	start := time.Now()
+	f := e.File()
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("File took %v for 50,000 actions", d)
+	}
+	if len(f.Groups) != 50001 {
+		t.Errorf("%d groups", len(f.Groups))
+	}
+	if v, _ := f.Group("Desktop Action a0").Get("Name"); v != "again" {
+		t.Errorf("repeated ID: Name = %q", v)
+	}
 }

@@ -1,5 +1,7 @@
 package desktopentry
 
+import "sort"
+
 // Entry is the common content of an application's [Desktop Entry]
 // group. Fields left empty are not written.
 type Entry struct {
@@ -80,11 +82,27 @@ func (e *Entry) File() *File {
 		ids = append(ids, a.ID)
 	}
 	g.SetStrings("Actions", ids)
-	for _, k := range sortedKeys(e.Extra) {
-		g.Set(k, e.Extra[k])
+	// Set scans the group, so many extra keys would cost quadratic time.
+	at := map[string]int{}
+	for i, l := range g.lines {
+		at[l.key] = i
 	}
+	for _, k := range sortedKeys(e.Extra) {
+		if i, ok := at[k]; ok {
+			g.lines[i].value = e.Extra[k]
+			continue
+		}
+		at[k] = len(g.lines)
+		g.lines = append(g.lines, line{key: k, value: e.Extra[k]})
+	}
+	made := map[string]*Group{}
 	for _, a := range e.Actions {
-		ag := f.AddGroup("Desktop Action " + a.ID)
+		ag := made[a.ID]
+		if ag == nil {
+			ag = &Group{Name: "Desktop Action " + a.ID} // f is new: no scan for an existing one
+			f.Groups = append(f.Groups, ag)
+			made[a.ID] = ag
+		}
 		ag.Set("Name", a.Name)
 		if a.Icon != "" {
 			ag.Set("Icon", a.Icon)
@@ -165,10 +183,6 @@ func sortedKeys(m map[string]string) []string {
 	for k := range m {
 		keys = append(keys, k)
 	}
-	for i := 1; i < len(keys); i++ {
-		for j := i; j > 0 && keys[j] < keys[j-1]; j-- {
-			keys[j], keys[j-1] = keys[j-1], keys[j]
-		}
-	}
+	sort.Strings(keys)
 	return keys
 }

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -314,11 +315,17 @@ func (f *Formatter) curGet(keys ...string) string {
 // PluralOperand returns v rounded as the formatter shows it, as a plain
 // decimal with ASCII digits and shown trailing zeros ("1.50"), which is
 // what plural rules select on (Intl.PluralRules with the same digit
-// options). Compact and scientific notation give the scaled number.
+// options). Compact and scientific notation give the scaled number. The
+// sign is dropped. NaN gives "NaN" and infinities "Infinity", which
+// plural.Rules.SelectString maps to Other, as Intl.PluralRules does for
+// numbers that are not finite.
 func (f *Formatter) PluralOperand(v float64) string {
 	x := fromFloat(v)
-	if x.nan || x.inf {
-		return "0"
+	switch {
+	case x.nan:
+		return "NaN"
+	case x.inf:
+		return "Infinity"
 	}
 	x.neg = false
 	if f.r.Style == "percent" {
@@ -353,6 +360,8 @@ func (f *Formatter) FormatBig(v *big.Int) string { return join(f.parts(fromBig(v
 
 // FormatString formats a decimal string exactly ("123.4500000000000001",
 // "-1e30", "Infinity", "0x1F"), as Intl.NumberFormat does for strings.
+// Values beyond the float64 range, decimal or 0x/0o/0b, format as
+// infinity. A string that is not a number gives an error.
 func (f *Formatter) FormatString(s string) (string, error) {
 	p, err := f.FormatStringToParts(s)
 	return join(p), err
@@ -374,9 +383,20 @@ func (f *Formatter) mathValue(s string) (decimal, error) {
 		return decimal{}, nil
 	}
 	if len(t) > 2 && t[0] == '0' && strings.ContainsRune("xXoObB", rune(t[1])) {
+		// big.Int takes "_" separators after a base prefix; string
+		// numeric literals (StringToNumber) do not.
 		b, ok := new(big.Int).SetString(t, 0)
-		if !ok {
-			return decimal{}, errDecimal
+		if !ok || strings.Contains(t, "_") {
+			return decimal{}, fmt.Errorf("%w: %q", errDecimal, s)
+		}
+		// As for decimals, values beyond the float64 range are
+		// infinite. Checking the bit length first also spares
+		// converting a huge literal to decimal digits.
+		if b.BitLen() > 1024 {
+			return decimal{inf: true}, nil
+		}
+		if v, _ := new(big.Float).SetInt(b).Float64(); math.IsInf(v, 0) {
+			return decimal{inf: true}, nil
 		}
 		return fromBig(b), nil
 	}
@@ -539,15 +559,18 @@ func (f *Formatter) numberParts(r result, exp int) []Part {
 	ip := r.ip
 	p := f.groupPat
 	if f.minGroup > 0 && p.primary > 0 && len(ip) >= p.primary+f.minGroup && f.r.Notation != "scientific" && f.r.Notation != "engineering" {
+		// Groups are cut from the right, then reversed (prepending
+		// each one made huge integers quadratic).
 		var groups []string
 		rest := ip
 		size := p.primary
 		for len(rest) > size {
-			groups = append([]string{rest[len(rest)-size:]}, groups...)
+			groups = append(groups, rest[len(rest)-size:])
 			rest = rest[:len(rest)-size]
 			size = p.second
 		}
-		groups = append([]string{rest}, groups...)
+		groups = append(groups, rest)
+		slices.Reverse(groups)
 		for i, g := range groups {
 			if i > 0 {
 				out = append(out, Part{"group", f.sym["group"]})

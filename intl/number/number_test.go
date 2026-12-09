@@ -7,9 +7,12 @@ import (
 	"math"
 	"math/big"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/intl/plural"
 )
 
 type jsOptions struct {
@@ -274,5 +277,85 @@ func TestPluralOperand(t *testing.T) {
 		if got := f.PluralOperand(v); got != want {
 			t.Errorf("PluralOperand(%v) = %q, want %q", v, got, want)
 		}
+	}
+	// Numbers that are not finite select "other", as in
+	// Intl.PluralRules; they gave "0", which is "one" in French.
+	fr, _ := New("fr", Options{})
+	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		if got := plural.Cardinal("fr").SelectString(fr.PluralOperand(v)); got != plural.Other {
+			t.Errorf("fr plural of PluralOperand(%v) = %v, want other", v, got)
+		}
+	}
+}
+
+// TestGroupingLinear checks that grouping a huge integer costs memory
+// linear in its digits. Prepending each group to a slice copied the
+// slice every time: FormatBig of 160,000 digits took 50 s.
+func TestGroupingLinear(t *testing.T) {
+	f, err := New("en", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{3000, 30000} {
+		b, _ := new(big.Int).SetString(strings.Repeat("9", n), 10)
+		want := strings.Repeat("999,", n/3-1) + "999"
+		if got := f.FormatBig(b); got != want {
+			t.Fatalf("FormatBig(%d nines) is wrong (%d bytes)", n, len(got))
+		}
+		// The input itself takes about 5n bytes to print (digits, parts,
+		// output); quadratic copying would take n*n/9 * 16.
+		var m0, m1 runtime.MemStats
+		runtime.ReadMemStats(&m0)
+		f.FormatBig(b)
+		runtime.ReadMemStats(&m1)
+		if alloc := m1.TotalAlloc - m0.TotalAlloc; alloc > uint64(200*n) {
+			t.Errorf("FormatBig(%d digits) allocated %d bytes", n, alloc)
+		}
+	}
+}
+
+// TestHexBeyondFloat checks that a non-decimal literal beyond the float64
+// range is infinite, as ECMA-402 ToIntlMathematicalValue makes every
+// string numeric literal, and that a huge one is cheap. It printed every
+// digit (100,000 hex digits took 20 s).
+func TestHexBeyondFloat(t *testing.T) {
+	f, err := New("en", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{
+		"0x" + strings.Repeat("f", 256):                                 "∞",
+		"0x1" + strings.Repeat("0", 256):                                "∞", // 2^1024
+		"0b1" + strings.Repeat("0", 1024):                               "∞",
+		"0x" + strings.Repeat("f", 100000):                              "∞",
+		"0x" + strings.Repeat("f", 13) + "c" + strings.Repeat("0", 242): "∞", // 2^1024 - 2^970 rounds to 2^1024
+		"0x1F":  "31",
+		"0o777": "511",
+	} {
+		got, err := f.FormatString(in)
+		if err != nil || got != want {
+			t.Errorf("FormatString(%.20q...) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	// The largest float64, 2^1024 - 2^971, is finite.
+	max := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 1024), new(big.Int).Lsh(big.NewInt(1), 971))
+	got, err := f.FormatString("0x" + max.Text(16))
+	if err != nil || !strings.HasPrefix(got, "179,769,313,486,231,570,814,527,423,731") {
+		t.Errorf("FormatString(MaxFloat64 in hex) = %.40q, %v", got, err)
+	}
+}
+
+// TestLiteralSeparators checks that "_" is rejected in 0x/0o/0b strings
+// as in decimal ones: JavaScript's StringToNumber("0x1_0") is NaN, and
+// big.Int.SetString accepted it as 16.
+func TestLiteralSeparators(t *testing.T) {
+	f, _ := New("en", Options{})
+	for _, s := range []string{"0x1_0", "0x_10", "0b1_1", "0o7_7", "1_0"} {
+		if got, err := f.FormatString(s); err == nil {
+			t.Errorf("FormatString(%q) = %q, want an error", s, got)
+		}
+	}
+	if got, err := f.FormatString("0X1F"); err != nil || got != "31" {
+		t.Errorf("FormatString(0X1F) = %q, %v", got, err)
 	}
 }

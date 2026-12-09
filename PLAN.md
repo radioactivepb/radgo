@@ -2469,6 +2469,26 @@ From the API review (au/api-review, auth/webauthn "fix before stable").
 - Interop (reference zstd 1.5.5, unsquashfs 4.6): our Encode and NewWriter output at levels 1-22 on six inputs (empty to 5 MiB) decoded by `zstd -d`; `zstd -1..-22` output (with and without checksum, -T4 --long=24, no content size) decoded by Decode and NewReader: 0 mismatches.
 - Fuzz (60 s each, amd64): FuzzDecode, FuzzRoundTrip, FuzzParseDict, FuzzSeekable: clean. FuzzDecode runs only ~800 execs/s because inputs expanding to the 16 MiB limit dominate. No SquashFS reader exists, so there is no SquashFS parser to fuzz.
 - Open, not fixed: compress/zstd/zstd.test (a compiled test binary) is committed; Decode has no output limit (callers decoding untrusted data should use NewReader with io.LimitReader); seek-table entries with uncompressed size 0 are skipped without decoding their frame. Not overlapping: origin/be/fix-zstd-window (991e4f8, ReaderOptions window limit) touches frame-header code in zstd.go; this branch changes only the sequence loop and dict.go, and `git merge-tree` merges the two cleanly.
+## Reviewer notes: intl tables (2026-12-09, 5:30 AM CST, branch au/intl-tables)
+
+Scope: intl/{datetime,locale,number,plural}, intl/internal/cldrdata, internal/rtable, internal/utf8g, weighted by radui-go use (widget/calendar.go, widget/datepicker.go, widget/root.go, apps/notes/spell.go: locale.Parse/FromEnv/Canonical/WeekInfo/IsRightToLeft, datetime.New with styles and fields in UTC, number.New/FormatInt). The au/unicode-intl audit (Node 22 conformance, plural canonicalization) is merged and was not repeated; CLDR stays at 48.2. Stopped early for the Print2CAD release.
+
+**Fixed (one commit each, test fails without the fix).**
+1. intl/locale/locale.go `applyLanguageRule` and `langID`: tags with many variants (BCP 47 sets no limit) were quadratic: Canonical of 16,000 variants (128 KB) took 42 s; datetime.New on 256 KB took 90 s. Two-variant alias rules are now tried only for variants that start one (`pairFirst`), and the base name is built once. Commit aaaa5f7, TestManyVariantsLinear.
+2. intl/internal/cldrdata `Store.Resolve`: locale.Lookup tried and hashed every truncation of the base name: 10.6 s for a 2 MB tag in every intl constructor. Names are first cut to the longest locale in the store. Commit 5454714, TestResolveManyVariants, TestStore (package had no tests).
+3. intl/number `numberParts` grouping prepended each group: FormatBig of 160,000 digits took 50 s (840 MB allocated for 30,000). Commit f4e5c77, TestGroupingLinear.
+4. intl/number `mathValue`: 0x/0o/0b strings beyond the float64 range printed every digit instead of infinity (ECMA-402 ToIntlMathematicalValue); 100,000 hex digits took 20 s. Commit da0e2b8, TestHexBeyondFloat.
+5. intl/number `mathValue`: "_" separators were accepted in 0x/0o/0b strings ("0x1_0" gave 16; JavaScript gives NaN). Commit 3c316ef, TestLiteralSeparators.
+6. intl/number `PluralOperand`: NaN and infinities returned "0", so French selected "one"; now "NaN"/"Infinity", which select Other as Intl.PluralRules does. Commit 515fe91, TestPluralOperand.
+7. intl/plural `ParseOperands`: "e5"/"c3" parsed as 0, ".5e1" was accepted while ".5" was not, "-+1" and "1e+3" passed. Commit c903adf, TestParseOperandsMalformed.
+
+**Checked, no bug found.** go test -race with 16 goroutines sharing Formatters and creating new ones across 10 locales (datetime Format/FormatRange, number Format/FormatRange/FormatBig/FormatString): no race. America/Chicago rendering of CST/CDT, generic, offset and style names across both 2026 transitions, pre-1970 (GMT offsets, as ICU) and LMT. NaN, ±Inf, MaxFloat64, MinInt64, 100 fraction digits, 1e-99999 strings (bounded by the existing 1e-100000 limit). internal/utf8g close-read against unicode/utf8 (identical logic, existing FuzzDecode); its callers in unicode/* always advance (n >= 1 on non-empty input). internal/rtable: index widths fit (at most 17,408 leaves and 272 mid blocks in uint16), out-of-range runes give 0.
+
+**Open items (not fixed).**
+- datetime metazone (zone.go `metazone`): compares UTC date strings, so years 10000-19699 get no metazone but 19700 and later do ("CST" at year 20000, "GMT-6" at 10000); and it tests the local year, so 1969-12-31 19:00 CST (1970 UTC) gets GMT-6 where ICU has CST. Fix: check the UTC year is 1970..9999.
+- datetime `localZone`: TZ set but empty makes Go use UTC, while the name comes from /etc/localtime (CST label on UTC times). Use os.LookupEnv. On Windows, and on Linux with a copied /etc/localtime, the zone resolves to "Local" with GMT-offset names (needs CLDR windowsZones data: feature, not fixed).
+- Zero-value datetime.Formatter and number.Formatter (not from New) panic on use; docs do not say so. plural.Category.String panics for values above Many.
+- Not done: Fuzz targets for locale.Parse and plural.ParseOperands, direct internal/rtable tests, 60 s fuzz runs (cut by the release priority).
 
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 

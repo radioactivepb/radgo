@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -418,5 +419,80 @@ func TestAwaitKeepsTakenReply(t *testing.T) {
 	}
 	if len(c.replies) != 0 {
 		t.Fatal("pending call not forgotten")
+	}
+}
+
+// TestUnreferencedFilesClosed checks that descriptors sent with a good
+// reply or a handled call, but that no h value refers to, are closed at
+// once instead of staying open until the garbage collector runs.
+func TestUnreferencedFilesClosed(t *testing.T) {
+	if _, err := os.Stat("/proc/self/fd"); err != nil {
+		t.Skip("no /proc/self/fd")
+	}
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	startBus(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cli := client(t)
+	if !cli.Conn().CanPassFiles() {
+		t.Skip("bus refuses file descriptors")
+	}
+	cli.Export("/obj", "test.Obj", &Interface{Methods: map[string]Method{"Take": {In: "h", Call: func(_ *Message, a []any) ([]any, error) {
+		a[0].(*os.File).Close()
+		return nil, nil
+	}}}})
+	peer := dial(t)
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fd, err := fileFD(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two descriptors, but the body's one h value refers only to the
+	// first.
+	twoFiles := func(b *Msg) {
+		b.U32(0)
+		b.fds, b.files = []int{fd, fd}, []*os.File{f, f}
+	}
+	open := func() int {
+		des, _ := os.ReadDir("/proc/self/fd")
+		return len(des)
+	}
+	ping := func() {
+		s, err := peer.CallValues(cli.Name(), "/", "org.freedesktop.DBus.Peer", "Ping", "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		readUntil(t, peer, "Ping reply", func(m *Message) bool { return m.ReplySerial == s })
+	}
+	ping()
+	before := open()
+	for i := 0; i < 20; i++ {
+		// A handled call.
+		peer.call(cli.Name(), "/obj", "test.Obj", "Take", "h", twoFiles, true, nil)
+		// A good reply.
+		done := make(chan error, 1)
+		go func() {
+			vs, err := cli.Call(ctx, peer.Name, "/", "test.Peer", "Give", "")
+			if err == nil {
+				vs[0].(*os.File).Close()
+			}
+			done <- err
+		}()
+		call := readUntil(t, peer, "Give", func(m *Message) bool { return m.Member == "Give" })
+		peer.send(MethodReturn, 1, func(field func(byte, string, any)) {
+			field(5, "u", call.Serial)
+			field(6, "s", call.Sender)
+		}, "h", twoFiles)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+	ping()
+	if after := open(); after > before+2 {
+		t.Fatalf("%d descriptors open before, %d after", before, after)
 	}
 }

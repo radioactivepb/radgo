@@ -121,7 +121,9 @@ func (m Match) rule() string {
 // a *CallError is sent with its name; any other error becomes
 // org.freedesktop.DBus.Error.Failed. Files among the results (type h)
 // are closed once the reply is sent; files among the arguments belong
-// to the handler. The Client closes the files of any message it hands to
+// to the handler (descriptors that came with the call but that no
+// argument refers to are closed before it runs, as are those of a reply
+// Call returns). The Client closes the files of any message it hands to
 // no one: a call no handler takes, a reply nobody waits for, a signal no
 // subscription matches.
 type Method struct {
@@ -598,8 +600,10 @@ func replyValues(m *Message, ok bool) ([]any, error) {
 	vs, err := m.Values()
 	if err != nil {
 		m.closeFiles()
+		return nil, err
 	}
-	return vs, err
+	m.closeUnreferenced(vs)
+	return vs, nil
 }
 
 // CallNoReply sends a method call that wants no reply.
@@ -754,6 +758,7 @@ func (c *Client) serve(m *Message) {
 		fail(ErrNameInvalidArgs, err.Error())
 		return
 	}
+	m.closeUnreferenced(args) // the handler gets only the files in args
 	switch m.Iface {
 	case "org.freedesktop.DBus.Peer":
 		switch m.Member {
@@ -1011,22 +1016,47 @@ func (m *Message) closeFiles() {
 	}
 }
 
+// closeUnreferenced closes the files that came with m but that none of
+// vs, its decoded values, refers to. Nothing else would ever close them
+// before the garbage collector.
+func (m *Message) closeUnreferenced(vs []any) {
+	if len(m.Files) == 0 {
+		return
+	}
+	used := map[*os.File]bool{}
+	walkFiles(vs, func(f *os.File) { used[f] = true })
+	for _, f := range m.Files {
+		if f != nil && !used[f] {
+			f.Close()
+		}
+	}
+}
+
 // closeFiles closes the *os.File values in vs, at any depth.
 func closeFiles(vs []any) {
+	walkFiles(vs, func(f *os.File) { f.Close() })
+}
+
+// walkFiles calls fn for each non-nil *os.File in vs, at any depth.
+func walkFiles(vs []any, fn func(*os.File)) {
 	for _, v := range vs {
 		switch x := v.(type) {
 		case *os.File:
 			if x != nil {
-				x.Close()
+				fn(x)
 			}
 		case []any:
-			closeFiles(x)
+			walkFiles(x, fn)
 		case map[string]any:
 			for _, e := range x {
-				closeFiles([]any{e})
+				walkFiles([]any{e}, fn)
+			}
+		case map[any]any:
+			for k, e := range x {
+				walkFiles([]any{k, e}, fn)
 			}
 		case Variant:
-			closeFiles([]any{x.Value})
+			walkFiles([]any{x.Value}, fn)
 		}
 	}
 }

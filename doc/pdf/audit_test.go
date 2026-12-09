@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"runtime"
@@ -259,5 +260,344 @@ func TestCIDWidthTableBounded(t *testing.T) {
 	}
 	if f.cidWidths[0xFFFF] == 0 || f.cidWidths[100] != 500 {
 		t.Errorf("widths lost: %v %v", f.cidWidths[0xFFFF], f.cidWidths[100])
+	}
+}
+
+// objStmPDF builds a file whose objects 4, 5, ... are the given object
+// streams, and points object numbers base(k)+i at member i of stream k.
+func objStmPDF(t *testing.T, opt *Options, streams []string, members int, base func(k int) int) *Reader {
+	t.Helper()
+	objs := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+	}
+	doc := budgetPDF(append(objs, streams...)...)
+	r, err := Open(bytes.NewReader(doc), int64(len(doc)), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	for k := range streams {
+		for i := 0; i < members; i++ {
+			r.xref[uint32(base(k)+i)] = xrefEntry{kind: 2, off: int64(4 + k), idx: uint32(i)}
+		}
+	}
+	r.mu.Unlock()
+	return r
+}
+
+// spreadObjStm is an object stream of n members, each "<< /V i >>", with
+// the members spread over size bytes so that each sits at its own offset.
+func spreadObjStm(base, n, size int) string {
+	var hdr, body bytes.Buffer
+	gap := size / n
+	for i := 0; i < n; i++ {
+		fmt.Fprintf(&hdr, "%d %d ", base+i, body.Len())
+		fmt.Fprintf(&body, "<< /V %d >>", i)
+		body.Write(bytes.Repeat([]byte(" "), gap-body.Len()%gap))
+	}
+	return flateStream(fmt.Sprintf("/Type /ObjStm /N %d /First %d", n, hdr.Len()), append(hdr.Bytes(), body.Bytes()...))
+}
+
+// Reviewer's proof of concept: two object streams of 140 MB decoded each.
+// Past 256 MB held, every held stream was dropped with its parsed
+// members, so alternate lookups decoded 140 MB each time, and the second
+// decode of a stream was not charged to MaxDecodeTotal: 80 lookups took
+// 19 s. Parsed members now outlive the data.
+func TestObjStmThrash(t *testing.T) {
+	if testing.Short() || raceEnabled {
+		t.Skip("decodes 280 MB; TestObjStmEvictionCharged covers the same paths at a smaller size")
+	}
+	const k = 40
+	mk := func(base int) string {
+		var hdr bytes.Buffer
+		for i := 0; i < k; i++ {
+			fmt.Fprintf(&hdr, "%d 0 ", base+i)
+		}
+		body := append([]byte(hdr.String()+"<<>>"), bytes.Repeat([]byte(" "), 140<<20)...)
+		return flateStream(fmt.Sprintf("/Type /ObjStm /N %d /First %d", k, hdr.Len()), body)
+	}
+	r := objStmPDF(t, nil, []string{mk(100), mk(1000)}, k, func(s int) int { return []int{100, 1000}[s] })
+	var first time.Duration
+	start := time.Now()
+	for i := 0; i < k; i++ {
+		if _, ok := r.Object(Ref{Num: uint32(100 + i)}).(Dict); !ok {
+			t.Fatalf("obj %d", 100+i)
+		}
+		if _, ok := r.Object(Ref{Num: uint32(1000 + i)}).(Dict); !ok {
+			t.Fatalf("obj %d", 1000+i)
+		}
+		if i == 0 {
+			first = time.Since(start) // the two decodes every run needs
+		}
+	}
+	took := time.Since(start)
+	t.Logf("%d lookups took %v (first two %v), charged %d MB", 2*k, took, first, r.decoded>>20)
+	if r.decoded > 2*(140<<20)+(1<<20) {
+		t.Errorf("charged %d MB, want two decodes of 140 MB", r.decoded>>20)
+	}
+	// Before the fix every lookup decoded 140 MB again: 40 times the
+	// first two lookups' work.
+	if took > 3*first+2*time.Second {
+		t.Errorf("took %v, the first two lookups %v", took, first)
+	}
+}
+
+// An evicted object stream is decoded again only for members not yet
+// parsed, every such decode is charged to MaxDecodeTotal, and eviction
+// drops the oldest held stream only.
+func TestObjStmEvictionCharged(t *testing.T) {
+	const n, size = 40, 2 << 20
+	streams := []string{spreadObjStm(100, n, size), spreadObjStm(1000, n, size), spreadObjStm(2000, n, size)}
+	base := func(k int) int { return []int{100, 1000, 2000}[k] }
+	r := objStmPDF(t, &Options{MaxDecodeTotal: 40 * size}, streams, n, base)
+	r.objstmKeep = 5 << 20 // two streams fit, three do not
+
+	get := func(num int) (Dict, bool) {
+		d, ok := r.Object(Ref{Num: uint32(num)}).(Dict)
+		return d, ok
+	}
+	held := func() (h [3]bool) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for k := range h {
+			if os := r.objstms[uint32(4+k)]; os != nil {
+				h[k] = os.data != nil
+			}
+		}
+		return h
+	}
+	for k := 0; k < 3; k++ {
+		if d, ok := get(base(k)); !ok || d["V"] != int64(0) {
+			t.Fatalf("stream %d member 0: %v", k, d)
+		}
+	}
+	if h := held(); h != [3]bool{false, true, true} {
+		t.Errorf("held after loading three: %v, want only the oldest dropped", h)
+	}
+	before := r.decoded
+	// Member 0 of stream 0 was parsed: no decode.
+	if d, ok := get(100); !ok || d["V"] != int64(0) {
+		t.Fatalf("parsed member lost: %v", d)
+	}
+	if r.decoded != before {
+		t.Errorf("parsed member charged %d bytes", r.decoded-before)
+	}
+	// Members at new offsets of evicted streams: each reload is charged.
+	reloads := 0
+	for i := 1; i < n; i++ {
+		k := i % 2 // streams 0 and 1 alternately, with 2 held in between
+		h := held()
+		was := r.decoded
+		d, ok := get(base(k) + i)
+		if !ok {
+			break // budget spent
+		}
+		if d["V"] != int64(i) {
+			t.Fatalf("stream %d member %d: %v", k, i, d)
+		}
+		if !h[k] {
+			reloads++
+			if r.decoded-was < size {
+				t.Errorf("reload of stream %d charged %d bytes", k, r.decoded-was)
+			}
+		}
+		get(base(2) + i) // keep stream 2 in use, so 0 and 1 keep being evicted
+	}
+	if reloads == 0 {
+		t.Fatal("no reloads")
+	}
+	if r.decoded > r.opt.MaxDecodeTotal+size+(1<<20) {
+		t.Errorf("charged %d MB with a budget of %d MB", r.decoded>>20, r.opt.MaxDecodeTotal>>20)
+	}
+	t.Logf("%d reloads, charged %d MB", reloads, r.decoded>>20)
+}
+
+// Once MaxDecodeTotal was spent, members of object streams already decoded
+// resolved to nil, and object cached that nil for good.
+func TestObjStmBudgetSpent(t *testing.T) {
+	const n, size = 20, 64 << 10
+	big := flateStream("", bytes.Repeat([]byte("x"), 4<<20))
+	streams := []string{spreadObjStm(100, n, size), spreadObjStm(1000, n, size), big}
+	r := objStmPDF(t, &Options{MaxDecodeTotal: 1 << 20}, streams, n, func(k int) int { return []int{100, 1000, 5000}[k] })
+	if d, ok := r.Object(Ref{Num: 100}).(Dict); !ok || d["V"] != int64(0) {
+		t.Fatalf("member 0: %v", d)
+	}
+	s, _ := r.Object(Ref{Num: 6}).(*Stream)
+	if _, err := r.ReadStream(s); !errors.Is(err, ErrDecodeBudget) {
+		t.Fatalf("big stream: %v, want the budget spent", err)
+	}
+	// Stream 4 is decoded: its other members still resolve.
+	for i := 1; i < n; i++ {
+		if d, ok := r.Object(Ref{Num: uint32(100 + i)}).(Dict); !ok || d["V"] != int64(i) {
+			t.Errorf("member %d of a decoded stream: %v", i, d)
+		}
+	}
+	// Stream 5 is refused, and the refusal is not cached.
+	if o := r.Object(Ref{Num: 1000}); o != nil {
+		t.Errorf("member of an undecoded stream past the budget: %v", o)
+	}
+	r.mu.Lock()
+	_, cached := r.cache[1000]
+	_, kept := r.objstms[5]
+	r.mu.Unlock()
+	if cached || kept {
+		t.Errorf("budget refusal cached (object %v, stream %v)", cached, kept)
+	}
+	r.opt.MaxDecodeTotal = -1
+	if d, ok := r.Object(Ref{Num: 1000}).(Dict); !ok || d["V"] != int64(0) {
+		t.Errorf("after lifting the budget: %v", d)
+	}
+}
+
+// Reviewer's proof of concept: streams with a wrong /Length and no end
+// marker, resolved in reverse file order. Only the last search's range was
+// remembered, so each search read to the end of the file again: 12,000
+// streams in 622 KB read 5.2 GB.
+func TestEndstreamReverse(t *testing.T) {
+	const n = 12000
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.4\n")
+	offs := []int{}
+	add := func(s string) { offs = append(offs, b.Len()); fmt.Fprintf(&b, "%d 0 obj%s", len(offs), s) }
+	add("<</Type/Catalog/Pages 2 0 R>>\n")
+	add("<</Type/Pages/Kids[3 0 R]/Count 1>>\n")
+	add("<</Type/Page/Parent 2 0 R>>\n")
+	for i := 0; i < n; i++ {
+		add("<</Length 99>>stream\nx\n")
+	}
+	x := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(offs)+1)
+	for _, o := range offs {
+		fmt.Fprintf(&b, "%010d 00000 n \n", o)
+	}
+	fmt.Fprintf(&b, "trailer\n<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n", len(offs)+1, x)
+	c := &countingReaderAt{b: b.Bytes()}
+	r, err := Open(c, int64(len(c.b)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.n = 0
+	start := time.Now()
+	for i := n + 3; i > 3; i-- {
+		s, ok := r.Resolve(Ref{Num: uint32(i)}).(*Stream)
+		if !ok {
+			t.Fatalf("obj %d", i)
+		}
+		if want := int64(len(c.b)) - s.off; s.length != want {
+			t.Fatalf("obj %d: length %d, want %d", i, s.length, want)
+		}
+	}
+	t.Logf("reverse resolve: %v, read %d MB", time.Since(start), c.n>>20)
+	// Parsing each object reads a lexer chunk; the end search adds at
+	// most a block per stream and one pass over the file.
+	if max := int64(n)*(lexChunk+2*endBlock) + 4*int64(len(c.b)); c.n > max {
+		t.Errorf("read %d MB, want at most %d MB", c.n>>20, max>>20)
+	}
+}
+
+// endMarker gives the first marker at or after any offset, whatever the
+// order of the searches, including markers across block boundaries.
+func TestEndMarkerMemo(t *testing.T) {
+	data := bytes.Repeat([]byte("ab\n"), 5*endBlock/3+1)
+	for _, at := range []int{10, endBlock - 4, 2*endBlock - 9, 2*endBlock + 1, 4*endBlock - 1} {
+		copy(data[at:], "endstream")
+	}
+	copy(data[3*endBlock-3:], "endobj")
+	naive := func(start int64) int64 {
+		i := bytes.Index(data[start:], []byte("endstream"))
+		if j := bytes.Index(data[start:], []byte("endobj")); j >= 0 && (i < 0 || j < i) {
+			i = j
+		}
+		if i < 0 {
+			return int64(len(data))
+		}
+		return start + int64(i)
+	}
+	for _, order := range []string{"forward", "reverse", "scattered"} {
+		r := &Reader{r: bytes.NewReader(data), size: int64(len(data))}
+		for k := 0; k < len(data); k++ {
+			start := int64(k)
+			switch order {
+			case "reverse":
+				start = int64(len(data) - 1 - k)
+			case "scattered":
+				start = int64(k*7919) % int64(len(data))
+			}
+			if got, want := r.endMarker(start), naive(start); got != want {
+				t.Fatalf("%s: endMarker(%d) = %d, want %d", order, start, got, want)
+			}
+		}
+	}
+}
+
+// Array-form bfranges counted against the cap on ranges, so a valid
+// ToUnicode map of many short array ranges lost text past 2048 of them.
+func TestCMapArrayRanges(t *testing.T) {
+	var b bytes.Buffer
+	b.WriteString("1 begincodespacerange <0000> <ffff> endcodespacerange\n")
+	for i := 0; i < 3000; i++ {
+		fmt.Fprintf(&b, "1 beginbfrange <%04x> <%04x> [<%04x> <%04x>] endbfrange\n", i*2, i*2+1, 0x4e00+i*2, 0x4e00+i*2+1)
+	}
+	// An array shorter than its range maps only the codes it lists.
+	b.WriteString("1 beginbfrange <f000> <ffff> [<0041> <0042>] endbfrange\n")
+	c := parseCMap(b.Bytes(), nil)
+	for code := uint32(0); code < 6000; code++ {
+		if s, ok := c.lookupUni(code, 2); !ok || s != string(rune(0x4e00+code)) {
+			t.Fatalf("code %d -> %q %v, want %q", code, s, ok, string(rune(0x4e00+code)))
+		}
+	}
+	if s, _ := c.lookupUni(0xf001, 2); s != "B" {
+		t.Errorf("code f001 -> %q, want B", s)
+	}
+	if s, ok := c.lookupUni(0xf002, 2); ok {
+		t.Errorf("code f002 past the array -> %q", s)
+	}
+}
+
+// Each /W range wrote up to 65536 entries however often it repeated:
+// "0 65535 500" 2000 times took 2.5 s.
+func TestCIDWidthWork(t *testing.T) {
+	var w Array
+	for i := 0; i < 2000; i++ {
+		w = append(w, int64(0), int64(65535), int64(500))
+	}
+	big := make(Array, 65536)
+	for i := range big {
+		big[i] = int64(600)
+	}
+	for i := 0; i < 2000; i++ {
+		w = append(w, int64(0), big)
+	}
+	var w2 Array
+	for i := 0; i < 2000; i++ {
+		w2 = append(w2, int64(0), int64(65535), int64(-1000), int64(500), int64(880))
+	}
+	big2 := make(Array, 3*65536)
+	for i := range big2 {
+		big2[i] = int64(-900)
+	}
+	for i := 0; i < 2000; i++ {
+		w2 = append(w2, int64(0), big2)
+	}
+	desc := Dict{"Type": Name("Font"), "Subtype": Name("CIDFontType2"), "W": w, "W2": w2}
+	d := Dict{"Subtype": Name("Type0"), "Encoding": Name("Identity-V"), "DescendantFonts": Array{desc}}
+	r := &Reader{opt: Options{MaxStreamSize: 1 << 20}}
+	start := time.Now()
+	f := r.loadFont(d, nil)
+	took := time.Since(start)
+	t.Logf("4000 ranges and arrays of 65536 CIDs: %v", took)
+	if took > time.Second {
+		t.Errorf("took %v", took)
+	}
+	if f.cidWidths[0] != 500 || f.cidWidths[65535] != 500 || f.cidW2[7] != [3]float64{-1000, 500, 880} {
+		t.Errorf("widths: %v %v %v", f.cidWidths[0], f.cidWidths[65535], f.cidW2[7])
+	}
+	// Overlapping entries within the bound: the later one wins.
+	desc["W"] = Array{int64(0), int64(100), int64(500), int64(50), Array{int64(700)}}
+	f = r.loadFont(d, nil)
+	if f.cidWidths[50] != 700 || f.cidWidths[51] != 500 {
+		t.Errorf("overlap: %v %v", f.cidWidths[50], f.cidWidths[51])
 	}
 }

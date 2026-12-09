@@ -13,7 +13,7 @@ import (
 // few dozen long ranges.
 const (
 	maxCMapEntries = 1 << 20 // single-code mappings in the maps
-	maxCMapRanges  = 2048    // ranges scanned for each code (code to Unicode)
+	maxCMapRanges  = 2048    // long base-form bfranges, scanned for each code (code to Unicode)
 	maxCIDRanges   = 1 << 20 // searched by binary search
 )
 
@@ -291,7 +291,20 @@ func parseCMap(data []byte, lookup func(string) *cmap) *cmap {
 				default:
 					continue
 				}
-				if r.hi-r.lo < 256 && r.list == nil {
+				if r.list != nil {
+					// Expand array ranges into the map: each code has
+					// its own string in the file, so the cost is bounded
+					// by the file's bytes. Codes past the array map to
+					// nothing.
+					for k, dst := range r.list {
+						if uint32(k) > r.hi-r.lo || len(c.uni) >= maxCMapEntries {
+							break
+						}
+						c.uni[codeKey(r.lo+uint32(k), r.n)] = dst
+					}
+					continue
+				}
+				if r.hi-r.lo < 256 {
 					// Expand small ranges into the map for speed.
 					if len(c.uni)+int(r.hi-r.lo)+1 > maxCMapEntries {
 						continue

@@ -127,8 +127,7 @@ func (r *Reader) repair() error {
 	trailers := r.scanFile()
 	r.xref = map[uint32]xrefEntry{}
 	clear(r.cache)
-	clear(r.objstms)
-	r.objstmBytes = 0
+	r.dropObjStreams()
 	for num, off := range r.scanned {
 		r.xref[num] = xrefEntry{kind: 1, off: off}
 	}
@@ -194,7 +193,7 @@ func (r *Reader) repair() error {
 // indexObjStream adds the objects of an object stream found by a scan to
 // the table, unless a direct object with the same number exists.
 func (r *Reader) indexObjStream(num uint32) {
-	os := r.loadObjStream(num)
+	os := r.loadObjStream(num, nil)
 	r.keepObjStream(num, os)
 	for i, n := range os.nums {
 		if _, ok := r.xref[n]; !ok {
@@ -207,8 +206,7 @@ func (r *Reader) indexObjStream(num uint32) {
 // encrypted file once the key is known.
 func (r *Reader) reindexAfterDecrypt() {
 	clear(r.cache)
-	clear(r.objstms)
-	r.objstmBytes = 0
+	r.dropObjStreams()
 	for num := range r.scanned {
 		if s, ok := r.object(Ref{Num: num}).(*Stream); ok && s.Dict.Type() == "ObjStm" {
 			r.indexObjStream(num)

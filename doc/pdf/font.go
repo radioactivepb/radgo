@@ -316,6 +316,12 @@ func type1Encoding(data []byte) *[256]string {
 // tables keep no more than 65536 entries, whatever ranges /W and /W2 list.
 const maxCID = 0xFFFF
 
+// maxWidthWork bounds the entries /W, and separately /W2, may write,
+// counting a CID each time a range or array sets it: "0 65535 500"
+// repeated thousands of times kept the table small but cost 65536 writes
+// a triple. Real tables set each CID once or a few times.
+const maxWidthWork = 8 * (maxCID + 1)
+
 func (r *Reader) loadComposite(f *font, ps *pass) {
 	desc := f.descendant(r)
 	switch e := r.Resolve(f.dict["Encoding"]).(type) {
@@ -363,14 +369,19 @@ func (r *Reader) loadComposite(f *font, ps *pass) {
 	}
 	f.cidWidths = map[uint32]float64{}
 	if w, ok := r.Resolve(desc["W"]).(Array); ok {
-		for i := 0; i < len(w); {
+		work := 0
+		for i := 0; i < len(w) && work < maxWidthWork; {
 			c1, ok := Int(r.Resolve(w[i]))
 			if !ok || i+1 >= len(w) {
 				break
 			}
 			if a, ok := r.Resolve(w[i+1]).(Array); ok {
 				for k, o := range a {
-					if v, ok := Num(r.Resolve(o)); ok && c1 >= 0 && c1+int64(k) <= maxCID {
+					if c1 < 0 || c1+int64(k) > maxCID || work >= maxWidthWork {
+						break
+					}
+					work++
+					if v, ok := Num(r.Resolve(o)); ok {
 						f.cidWidths[uint32(c1)+uint32(k)] = v
 					}
 				}
@@ -383,7 +394,8 @@ func (r *Reader) loadComposite(f *font, ps *pass) {
 			c2, _ := Int(r.Resolve(w[i+1]))
 			v, _ := Num(r.Resolve(w[i+2]))
 			if c1 >= 0 && c2 >= c1 && c2-c1 < 1<<16 {
-				for c := c1; c <= min(c2, maxCID); c++ {
+				for c := c1; c <= min(c2, maxCID) && work < maxWidthWork; c++ {
+					work++
 					f.cidWidths[uint32(c)] = v
 				}
 			}
@@ -398,20 +410,23 @@ func (r *Reader) loadComposite(f *font, ps *pass) {
 	if f.vertical {
 		f.cidW2 = map[uint32][3]float64{}
 		if w, ok := r.Resolve(desc["W2"]).(Array); ok {
-			for i := 0; i < len(w); {
+			work := 0
+			for i := 0; i < len(w) && work < maxWidthWork; {
 				c1, ok := Int(r.Resolve(w[i]))
 				if !ok || i+1 >= len(w) {
 					break
 				}
 				if a, ok := r.Resolve(w[i+1]).(Array); ok {
 					for k := 0; k+2 < len(a); k += 3 {
+						if c1 < 0 || c1+int64(k/3) > maxCID || work >= maxWidthWork {
+							break
+						}
+						work++
 						var t [3]float64
 						for j := range t {
 							t[j], _ = Num(r.Resolve(a[k+j]))
 						}
-						if c1 >= 0 && c1+int64(k/3) <= maxCID {
-							f.cidW2[uint32(c1)+uint32(k/3)] = t
-						}
+						f.cidW2[uint32(c1)+uint32(k/3)] = t
 					}
 					i += 2
 					continue
@@ -425,7 +440,8 @@ func (r *Reader) loadComposite(f *font, ps *pass) {
 					t[j], _ = Num(r.Resolve(w[i+2+j]))
 				}
 				if c1 >= 0 && c2 >= c1 && c2-c1 < 1<<16 {
-					for c := c1; c <= min(c2, maxCID); c++ {
+					for c := c1; c <= min(c2, maxCID) && work < maxWidthWork; c++ {
+						work++
 						f.cidW2[uint32(c)] = t
 					}
 				}

@@ -2410,6 +2410,20 @@ Open items (not fixed, docs-only branch):
 - `bidi.Resolve` treats "\r\n" as two paragraphs (CR and LF are each class B), so "a\r\nb" has three: "a\r", "\n", "b". Documented on `Paragraph`; other implementations may treat CRLF as one separator, so check before an app relies on paragraph counts.
 - sys/assoc, sys/dirs and sys/memfd are not done here and no longer need to be: main already covers them through other branches (the au/sys-ffi-objc review notes above, and the sys section of api-review/radlib.md on au/api-review; its memfd row recommends a tag-free doc.go). Checks used on this branch: gofmt, go vet on the five targets, `go test -p 2` on the unicode packages and their importers.
 
+## Reviewer notes: webauthn fail-open fixes (2026-12-09, 10:18 AM CST, branch fix/webauthn-fail-open)
+
+From the API review (au/api-review, auth/webauthn "fix before stable").
+
+- Zero `Session.Expires`: `checkClientData` skipped the timeout when Expires was zero, so a Session built by hand, or stored and decoded without "expires", never timed out. A zero Expires is now rejected as a timed-out ceremony (`Begin…` always sets it). The Session godoc states the new meaning of zero. This changes a zero value's meaning, so it is listed in api-breaks.txt.
+- `VerifyAssertion` did not check `cred.ID` against `s.AllowCredentials` or `cred.UserID` against `s.UserID`; only `FinishLogin` did, so the low-level path failed open. Both checks now run in `VerifyAssertion`, with FinishLogin's semantics: an empty allow list (discoverable/passkey sign-in) accepts any credential; the user check runs only when both `s.UserID` and `cred.UserID` are set (usernameless sessions and credentials stored without a user ID skip it, as before). `FinishLogin` still checks the allow list before calling lookup (so an ID the session does not allow never reaches the database) and leaves the user check to VerifyAssertion; it accepts and rejects the same responses as before. Only the order of checks changed: a session-user mismatch is now reported after the client-data checks, so a response that is both expired and for another user reports the timeout. A nil `cred` passed to VerifyAssertion is now an error instead of a panic.
+- New sentinels (add-only): `ErrSessionExpired` (expired or zero Expires; FinishRegistration, VerifyRegistration, FinishLogin, VerifyAssertion) and `ErrUnknownCredential` (credential not in the allow list, or lookup returned nil). The allow-list error text is now "webauthn: unknown credential: credential is not in the allowed list"; "ceremony timed out" and "unknown credential" texts are unchanged.
+- Behaviour an app would notice: a Session with no Expires is rejected (apps that build or store Sessions themselves must keep Expires); VerifyAssertion now rejects credentials FinishLogin would reject.
+- Tests: TestZeroExpiresRejected, TestVerifyAssertionAllowList, TestVerifyAssertionUserID (all fail on main).
+- Review follow-up (same branch): `FinishLogin(nil, …)` panicked (attacker-reachable when the app passes a missing session); it now returns "webauthn: no session", as VerifyAssertion does. With a non-empty allow list a zero-length credential ID is rejected, so an empty list entry cannot match a credential stored with an empty ID. Godoc corrected: the allow list always applies; only the user check is skipped when the credential's UserID is empty. Tests: TestFinishLoginNilSession, TestAllowListEmptyID, plus a FinishLogin case in TestVerifyAssertionUserID.
+- Open (security auditor): with an empty allow list, a stored credential whose UserID is empty skips FinishLogin's user-handle check (any handle is accepted). Unchanged here.
+- Release note: "webauthn: a Session with no Expires is now rejected (ErrSessionExpired), and VerifyAssertion checks the session's allow list and user like FinishLogin (ErrUnknownCredential)."
+- Not done here (separate add-only items from the review): `CredentialLookupContext`/`FinishLoginContext`, `ErrChallenge`, `ErrOrigin`.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

@@ -29,3 +29,4 @@ app/build: SOURCE_DATE_EPOCH: a malformed value makes Run fail with ErrUsage bef
 app/build: pack.App.Version and pack.App.ReleaseDate: empty values given to AppImage, Flatpak, MacApp and App are filled from Builder.Version and Builder.SourceDate (git) — v0.5.0 — packages carry the real version and a reproducible date
 archive/extract: Options.MaxBytes: zero now means DefaultMaxBytes (4 GiB) instead of no limit; a negative value means no limit — v0.5.0 — zero limits failed open on untrusted archives (DECISIONS 2e358a7)
 archive/extract: Options.MaxFiles: zero now means DefaultMaxFiles (65,536 entries) instead of no limit; a negative value means no limit — v0.5.0 — zero limits failed open on untrusted archives (DECISIONS 2e358a7)
+auth/webauthn: Session.Expires: zero means already expired (rejected with ErrSessionExpired) instead of never expiring — v0.5.0 — a stored or hand-made session without an expiry failed open

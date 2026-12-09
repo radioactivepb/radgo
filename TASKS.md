@@ -34,6 +34,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | B14 | F5 Low: 2^28-pixel (~268M) default limits in image/webp, image/apng, gifanim are too generous (sec-pre-v040-pass.md) | radlib | handed to the other team (Josh, 2:28 PM CT) | other team | |
 | B15 | Fast 7z header fuzzer (~4,100 execs/s) | radlib | done: on main 92e8527 | senior, reviewer | |
 | B16 | net/ssh plain cipher rejected an empty payload | radlib | done: on main 92e8527 | senior, reviewer | |
+| B17 | Three compiled test binaries (~23 MB) committed to radlib main: compress/zstd/zstd.test, image/svg/svg.test, web/css/cascade/cascade.test; remove and add a .gitignore for `*.test` (keeping web/html/testdata JSON .test files) | radlib `fix/remove-test-binaries` | in progress | junior | |
 | B7 | Test gaps: table tests for low-coverage packages | radlib | 5 on main (92e8527): dnsmsg 44→97%, ssh 39→56%, media 47→100%, utf8g 49→100%, spell 60→70%. Next: net/turn, image/svg, sys/autostart, intl/message, font/shape. Skipped for overlap: sys/portal, radui window/gfx/wayland, net/http3, net/quic, cad/drawing | junior, reviewer | |
 | B8 | Cross-platform: test binaries compile for darwin arm64/amd64, windows, freebsd; radui race tests against radlib main | both | done: all pass (cross-compiled only; real Mac and Windows runs wait on Josh) | QA | |
 | B9 | widget fileURLPath: `file:` URLs with no path lost the dropped text | radui | done: merged c341ee7 | junior, reviewer | |
@@ -97,6 +98,8 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 2. J3: `remove/v0.4.0-legacy` (1 commit) removes net/ntlm, crypto/md4 and net/bloburl and breaks those APIs; needs a release note if merged for v0.5.0.
 3. J4: repo-survey fold-ins from Josh's other repos. Candidates: RadTerm `vt` terminal core plus Unicode tables and pty/terminfo (radlib `term/vt`), gurl SOCKS/netrc/glob then FTP/LDAP/SMTP/IMAP clients (radlib `net/`), radlux calc and fuzzy matching, radlink vCard. Fuzzy and glob overlap existing sketches. Details in release/handoff-2026-12-09.md.
 4. B14 (security F5, Low): image/webp, image/apng and gifanim default to 2^28 pixels; consider lower defaults. See release/sec-pre-v040-pass.md.
+
+**Heads-up for the other team (release notes):** our v0.5.0 notes draft is release/v0.5.0-notes-draft-lead-team.md. Your rel/v050 Known Issues line on Hebrew/Arabic marks looks fixed by our radlib 5c9f0d5 + radui 99c7817; please confirm. archive/sevenzip `DefaultMaxFiles` dropped 1,048,576 → 262,144 (behaviour change, override with `ReaderOptions.MaxFiles`), not an API break.
 
 **Heads-up for the other team:** radlib doc/markdown changed at 28a1410 (block parser nonspace cache). Your `au/markdown-gfx` and `fix/markdown-footnote-cycle` will need a rebase over it. radui-go now pins radlib-go 5c9f0d5. Our 28a1410 duplicates your 6955185 on `fix/v050-race-timing` (same nonspace cache), so that branch now conflicts in doc/markdown; sorry for the overlap. From now on we check your branches for a package before working in it.
 

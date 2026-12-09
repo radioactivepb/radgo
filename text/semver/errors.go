@@ -26,7 +26,10 @@ var (
 	ErrUnsupported = errors.New("semver: unsupported")
 )
 
-// SyntaxError describes why a version or range string was rejected.
+// SyntaxError describes why a version or range string was rejected. It
+// is returned as a pointer, newly allocated for each error, holds a copy
+// of (a prefix of) the input rather than a reference to it, and is not
+// changed afterwards, so it may be shared between goroutines.
 type SyntaxError struct {
 	// Input is the rejected string, cut to its first 64 bytes followed
 	// by "..." when longer, so that a hostile input cannot make the

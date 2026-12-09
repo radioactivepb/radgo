@@ -27,13 +27,20 @@ const (
 	// PrePatch: 1.2.3 -> 1.2.4-pre.0.
 	PrePatch
 
-	// Prerelease: on a release, as PrePatch (1.2.3 -> 1.2.4-pre.0). On
-	// a pre-release, the last numeric identifier is incremented
-	// (1.2.4-pre.0 -> 1.2.4-pre.1, 1.2.4-alpha.9.beta ->
-	// 1.2.4-alpha.10.beta), or ".0" is appended if there is none; if
-	// preid is given and the pre-release does not start with it, the
-	// pre-release becomes preid + ".0" (1.2.4-alpha.3 with "beta" ->
-	// 1.2.4-beta.0).
+	// Prerelease, as node-semver 7.7.2. On a release, first as Patch.
+	// Then the last numeric pre-release identifier is incremented, or
+	// ".0" appended if there is none (1.2.4-pre.0 -> 1.2.4-pre.1,
+	// 1.2.4-alpha.9.beta -> 1.2.4-alpha.10.beta, 1.2.3 -> 1.2.4-0).
+	// Then, if preid is not empty, the pre-release is replaced by
+	// preid + ".0" unless its first identifier equals preid and its
+	// second is numeric (1.2.4-beta.3 with "beta" -> 1.2.4-beta.4).
+	//
+	// With a preid the result can be lower than or equal to v:
+	// 1.2.4-beta.0 with "alpha" gives 1.2.4-alpha.0, and 1.2.4-alpha.x
+	// with "alpha" gives 1.2.4-alpha.0. A dotted preid never equals one
+	// identifier, so it always resets: 1.2.4-alpha.1.0 with "alpha.1"
+	// gives 1.2.4-alpha.1.0 again. Dotted preids are accepted because
+	// node-semver accepts them and its fixtures use them.
 	Prerelease
 
 	// Release removes the pre-release: 1.2.4-rc.1 -> 1.2.4. On a
@@ -54,11 +61,13 @@ func (p Part) String() string {
 // Prerelease; it may hold several identifiers ("alpha.1") and is ignored
 // for the other parts. The result never has build metadata.
 //
-// Numeric pre-release identifiers are incremented as decimal strings, so
-// they cannot overflow. Errors wrap ErrOverflow (a major, minor or patch
-// number at math.MaxUint64 would wrap), ErrInvalid (an unknown p, an
-// invalid preid, Release on a release) or ErrTooLarge (the result is over
-// the default limits). On error v is returned unchanged.
+// The result is greater than v except for Prerelease with a preid (see
+// Prerelease). Numeric pre-release identifiers are incremented as
+// decimal strings, so they cannot overflow, and no length limit applies.
+// Errors wrap ErrOverflow (a major, minor or patch number at
+// math.MaxUint64 would wrap) or ErrInvalid (an unknown p, a preid that
+// is not dot-separated valid pre-release identifiers, Release on a
+// release). On error v is returned unchanged.
 func (v Version) Inc(p Part, preid string) (Version, error) {
 	panic(errUnimplemented)
 }

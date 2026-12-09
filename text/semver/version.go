@@ -8,8 +8,10 @@ package semver
 //
 // Version is comparable, and == reports whether two versions are
 // identical, build metadata included: 1.0.0+a != 1.0.0+b although they
-// have the same precedence. Use Compare or Equal for precedence. Version
-// can be a map key.
+// have the same precedence. Use Compare or Equal for precedence, as with
+// time.Time, whose == also sees more than its Equal. Version can be a map
+// key, and 1.0.0+a and 1.0.0+b are then distinct keys; use v.WithBuild()
+// as the key to merge versions of equal precedence.
 //
 // Version is an immutable value and safe for concurrent use.
 type Version struct {
@@ -30,9 +32,8 @@ func New(major, minor, patch uint64) Version {
 // For every s that Parse accepts, the result's String is s exactly.
 //
 // Errors are a *SyntaxError wrapping ErrInvalid, ErrTooLarge (s longer
-// than DefaultMaxLength bytes, more than DefaultMaxIdentifiers
-// identifiers) or ErrOverflow (a major, minor or patch number above
-// math.MaxUint64).
+// than DefaultMaxLength bytes) or ErrOverflow (a major, minor or patch
+// number above math.MaxUint64).
 func Parse(s string) (Version, error) {
 	return ParseWith(s, nil)
 }
@@ -101,9 +102,9 @@ func (v Version) Core() Version { return New(v.major, v.minor, v.patch) }
 // ids, keeping the build metadata. No ids removes the pre-release.
 //
 // Each identifier must be non-empty, use only ASCII letters, digits and
-// "-", and have no leading zero if it is all digits (section 9). The
-// result is held to DefaultMaxLength and DefaultMaxIdentifiers. Errors
-// wrap ErrInvalid or ErrTooLarge; on error v is returned unchanged.
+// "-", and have no leading zero if it is all digits (section 9). No
+// length limit applies: the limits are for parsing untrusted strings.
+// Errors wrap ErrInvalid; on error v is returned unchanged.
 func (v Version) WithPrerelease(ids ...string) (Version, error) {
 	panic(errUnimplemented)
 }
@@ -111,7 +112,7 @@ func (v Version) WithPrerelease(ids ...string) (Version, error) {
 // WithBuild returns v with its build metadata replaced by ids. No ids
 // removes the build metadata. Each identifier must be non-empty and use
 // only ASCII letters, digits and "-"; leading zeros are allowed (section
-// 10). Limits and errors are as for WithPrerelease.
+// 10). Errors are as for WithPrerelease.
 func (v Version) WithBuild(ids ...string) (Version, error) {
 	panic(errUnimplemented)
 }

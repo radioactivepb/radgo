@@ -1,8 +1,10 @@
-# web/fetch design (API sketch, revision 2, 2026-12-09)
+# web/fetch design (revision 3, 2026-12-09)
 
-Status: sketch, revised after review of cab680e. `web/origin` and
-`web/fetch/fetch.go` hold the documented types; every body panics with
-"sketch". Sources: WHATWG Fetch, HTML (origin, sandboxing), Referrer Policy,
+Status: approved sketch (revision 2, 95265f8), amended in revision 3 with
+the Library Manager's decisions of 2026-12-09: decoding is the public
+`net/httpencoding`, `InternalResponse.Raw` is dropped in favour of a
+devtools tee, `Timing.TransferSize` follows Resource Timing, and the
+net/httpcache and net/http3 fixes are on main. Sources: WHATWG Fetch, HTML (origin, sandboxing), Referrer Policy,
 Fetch Metadata, Mixed Content, ORB (Chromium v0.1), CORP/COEP, RFC 6265bis,
 RFC 9111, RFC 6797, RFC 7617, RFC 9218, CHIPS.
 
@@ -25,7 +27,7 @@ certificate-error UI.
 | CORS tables and parsers, `PreflightCache` | files in `web/fetch` (or `web/fetch/internal/cors`); not a public subpackage | Reviewer decision; they are unit-testable either way |
 | `web/csp` (later) | CSP3 | Plugs in through `Hooks` and `Request.CSP`; fetch never imports it |
 | `net/hsts` | HSTS store, preload list, persistence | Reusable by non-browser clients; fetch sees `HSTSStore` |
-| `web/fetch/internal/decode` | Content-Encoding chain | Promote to `net/httpencoding` if a second user appears |
+| `net/httpencoding` | Content-Encoding chain (`Transport` with `KeepHeaders`) | Public package (sketch on be/sketch-httpencoding); fetch is its first user |
 | mixed content | a file in `web/fetch` | Needs destination, client policy and the redirect loop |
 
 ## 3. Request, Response and net/http
@@ -50,10 +52,9 @@ writes the bytes unchanged. Further cases:
   (`GET http://x/p HTTP/1.1`); https uses CONNECT then origin-form.
 - A target with SP or a CTL byte (0x00-0x20, 0x7F) is rejected by
   `HTTPRequest`; it would split the request line.
-- net/http3 builds `:path` from `RequestURI()` without the prefix stripping
-  Go's h2 does, so the `//` case and absolute-form leak into `:path`. This
-  needs an add-only net/http3 fix (strip a scheme+authority prefix from
-  `RequestURI()` for `:path`), tracked in section 22.
+- net/http3 builds `:path` like Go's h2 transport (fixed on main): the
+  scheme and authority prefix of the `//` case is stripped, so `:path` is
+  the real `//evil.example/p`.
 
 **Raw-socket seam test plan.** One table of targets (`%2f`, `|`, `%7C`, `;`,
 `..%2f`, bare `?`, `?a=b%20c`, `//evil.example/p`, empty path, SP and
@@ -72,9 +73,14 @@ certificates).
 Per hop the transport must not follow redirects (fetch does: each hop
 reruns CORS, mixed content, cookies, referrer), must not use a jar, and has
 `DisableCompression`. HTTP/1.1 and HTTP/2 come from `http.Transport`
-(ALPN); HTTP/3 from `net/http3.AltSvcTransport`. net/http3 leaves
-`resp.TLS` nil, so `ConnInfo` for HTTP/3 comes from an optional
-`ConnStateSource` the Network implements.
+(ALPN); HTTP/3 from `net/http3.AltSvcTransport`. net/http3 sets
+`resp.TLS` (fixed on main); it does not expose the remote address or
+connection reuse, so those parts of `ConnInfo` for HTTP/3 come from an
+optional `ConnStateSource` the Network implements.
+
+With devtools enabled, a tee RoundTripper sits between `net/httpencoding`
+and `net/httpcache` and copies each encoded body to the devtools sink, up
+to its own cap. It never changes the response.
 
 **Ownership and concurrency.** `Fetch` never mutates the caller's `Request`:
 it works on a copy (redirect, tainting and referrer updates happen there;
@@ -90,7 +96,7 @@ or has a `Source`; `Callbacks.ProcessRedirect` and `ProcessResponse` run on
 the calling goroutine, `ProcessEndOfBody` on the goroutine that reads the
 body to EOF. Fetch ignores a caller-set `ResponseTainting` or
 `OriginTainted`: both start at their zero values on its copy.
-`InternalResponse.Body` is the decoded stream, `Raw` the wire stream.
+`InternalResponse.Body` is the decoded stream; there is no raw body field.
 `Response.Close` always releases the connection and every layer (decoder,
 cache tee), and is idempotent.
 
@@ -272,18 +278,23 @@ backslash-escapes `"` in names, HTML percent-encodes `"`, CR and LF
 ## 13. Content-Encoding and bomb limits
 
 Request `Accept-Encoding: gzip, deflate, br, zstd` (br and zstd over https
-only). Decode in fetch with stdlib gzip/flate, `compress/brotli` and
-`compress/zstd`. Chains decode last-listed first, at most 4; unknown coding
+only). Decoding is `net/httpencoding.Transport` with `KeepHeaders`, over
+the cache (stdlib gzip/flate, `compress/brotli`, `compress/zstd`). Chains decode last-listed first, at most 4; unknown coding
 is a network error; `x-gzip` is gzip; `deflate` accepts zlib-wrapped and raw;
 gzip allows concatenated members. zstd: window at most 8 MiB, no
-dictionaries; brotli window at most 16 MiB.
+dictionaries; brotli window at most 16 MiB; a chain declaring more than
+24 MiB of windows in total fails (`MaxChainWindow`).
 
 Limits: `MaxDecodedBytes` (default 1 GiB; documents lower) and
 `MaxExpansion` (decoded/encoded above 1000 after the first 64 KiB). A
-violation is `ReasonDecode`, a read error mid-stream. **Headers are kept as
-received**, `Content-Length` and `Content-Encoding` included (what WPT
-checks); `InternalResponse.Body` is already decoded, and `Timing`
-records encoded and decoded sizes. A range response with a content coding
+violation is `ReasonDecode` wrapping a `*httpencoding.DecodeError`, a read
+error mid-stream. **Headers are kept as received**, `Content-Length` and
+`Content-Encoding` included (what WPT checks). `InternalResponse.Body` is
+decoded; there is no raw body field (see the devtools tee in section 3).
+`Timing.EncodedSize` and `DecodedSize` come from the decoder.
+`Timing.TransferSize` is Resource Timing's: 0 when the response came from
+the cache (per Cache-Status), otherwise the header bytes plus the encoded
+body bytes received from the network. A range response with a content coding
 fails.
 
 **Content-Disposition** is parsed to `InternalResponse.Disposition`
@@ -300,14 +311,13 @@ The stored body is the encoded wire body, decoded after the cache.
 `Vary: Origin` is honored. The disk store has no cross-process lock: a
 multi-process browser needs one network-process owner.
 
-**Cache-Status.** `httpcache` sets its own `Cache-Status: radlib; ...`
-with `Header.Set`, which replaces the origin server's field, and the
-filtered view would show script the cache's internals. Once net/httpcache
-appends its own member (RFC 9211, add-only fix, section 22), Fetch strips only
-the **last** member named `httpcache.CacheStatusName` from `Header` and
-`Internal.Header`, because an origin server may send a `radlib` member of its
-own, and moves it into `Response.Cache` (`Status`, `Detail`). Until the fix
-lands, the single replaced field is stripped.
+**Cache-Status.** `httpcache` appends its own `radlib` member to
+`Cache-Status` (RFC 9211), always last. The filtered view must not show
+script the cache's internals, so when `Options.Cache` is set Fetch removes
+that member with `httpcache.CutCacheStatus(h, httpcache.CacheStatusName)`
+from `Internal.Header` (and so from the filtered `Header`), leaving any
+`radlib` member the origin server sent, and moves it into `Response.Cache`
+(`Status`, `Detail`). Without a cache nothing is stripped.
 
 ## 15. Cookies (cookiejar.Context)
 
@@ -404,7 +414,7 @@ Runnable **without a JS engine** (scenario data, not scripts):
 | `referrer-policy` | Walk the generated scenario JSON; build the request, assert `Referer` |
 | `mixed-content` | Scenario JSON; assert block or upgraded URL |
 | `fetch/metadata` | Server echoes `Sec-Fetch-*`; assert |
-| `fetch/content-encoding` | br/zstd/gzip/deflate, bad frames, bombs |
+| `fetch/content-encoding` | Moved to `net/httpencoding`; fetch keeps one integration test |
 | `fetch/orb` | JSON/HTML/images; assert block or pass |
 | `fetch/api` (part) | Hand-transcribed tables for cors, redirect, basic, credentials |
 | CORP, COEP | Fetch part only |
@@ -417,7 +427,7 @@ Waiting:
 - **First JS milestone:** the `.any.js` fetch tests (the `fetch/api`
   directories run through the engine's `fetch` binding, on the same server).
 
-Fuzz: `DetermineReferrer`, CORS header parsers, decode chains, `FromHeader`,
+Fuzz: `DetermineReferrer`, CORS header parsers, `FromHeader`,
 `Origin.UnmarshalBinary`. A Chrome oracle settles ambiguous wire cases.
 
 ## 21. Open questions (remaining)
@@ -438,9 +448,9 @@ Fuzz: `DetermineReferrer`, CORS header parsers, decode chains, `FromHeader`,
 3. **Later branches:** mixed content, ORB, decoding, auth and certificates,
    the partitioned pool.
 
-In parallel, add-only fixes in existing packages:
+In parallel, add-only fixes in existing packages (both merged to main):
 
 - `net/httpcache`: append its `Cache-Status` member per RFC 9211 instead of
-  replacing the origin's field.
+  replacing the origin's field (`CutCacheStatus`).
 - `net/http3`: strip the scheme and authority from `RequestURI()` when
-  building `:path`, and expose TLS state for `ConnStateSource`.
+  building `:path`, and set `resp.TLS`.

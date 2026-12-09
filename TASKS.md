@@ -23,7 +23,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 ## Bug-fix round (now)
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
-| B1 | Bug hunt: full `go test -race ./...`, `go vet`, fuzz smoke on both mains; file each failure as a B-task | both | in progress | QA | |
+| B1 | Bug hunt: race tests, vet on 5 platforms, fuzz smoke on all 186 targets | both | done: no new bugs; only the two -race timing tests (markdown fixed, css waits on the other team's `fix/v050-race-timing`) | QA | |
 | B2 | Windows `file://` URI leading-slash fix | radui | done: merged 87af446; not run on real Windows | senior, reviewer | |
 | B3 | PDF right-to-left text extracted wrong (root cause in radlib doc/pdf ToUnicode) | radlib merged 5c9f0d5; radui merged 99c7817 (pins radlib 5c9f0d5) | done | senior, reviewer | |
 | B4 | DXF writer dropped height-0 TEXT; now written at new `Options.TextHeight` (default 2.5 mm) | radlib | done: merged 002a818; not checked in AutoCAD or ezdxf | senior, reviewer | |

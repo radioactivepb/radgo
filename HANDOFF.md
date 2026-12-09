@@ -26,23 +26,35 @@ When Josh says "halt and prepare for handoff":
 
 ## Start here
 
+Written by the Library Manager (lead) session session_0128EypZtoaAzXnzsSL2NX6U, Wednesday 2026-12-09, about 3:50 PM CT, for a fresh lead session. Picked up from the other team's 3 PM hand-off.
+
+**Goal (Josh):** only `main` left in radlib-go and radui-go. Each branch is merged (fixes, tests, docs), merged labelled EXPERIMENTAL, WORK IN PROGRESS (paused features and sketches), or deleted once nothing unique is lost (logged in DECISIONS.md). At most two fix rounds per branch; after that, park the unique work as EXPERIMENTAL or log a known issue in TASKS.md and close the branch. No new tasks, refactors or polish until only main is left. No release or tag talk until then. Report `RL n, RU n` to the lead PM (session_0128EypZHUZTuPDtxcuxbtZt) about every 45 minutes, plus blockers. Decide routine things yourself.
+
+**What goes where:** see TEAM.md "What goes where". Josh's decisions and tests are in TASKS.md "Needs Josh".
+
 **Coordination files stay in the repo (Josh, standing rule):** "Make sure it is known that all md files like tasks handoff morning shorthand etc will stay in the repo!" HANDOFF.md, TASKS.md (with Josh's list under "Needs Josh"), SHORTHAND.md, TEAM.md, DECISIONS.md and PLAN.md are committed and pushed to main, never kept only in a workspace.
 
-Written by: the Library Manager's team (lead session session_0128EypZtoaAzXnzsSL2NX6U), Wednesday 2026-12-09, 3:40 PM CT. Picked up from the other team's 3 PM hand-off.
+**How the lead works:** the lead merges (`git merge --no-ff`, gates: `CGO_ENABLED=0 go build ./...`, vet on touched packages, `go test -race` on touched packages, `go run ./internal/apicompat -old v0.4.0 -only-breaks` with 0 failing), deletes the branch, and updates the .md files. Workers build; the reviewer (and QA for behaviour changes) gates. Worker sessions are listed in TEAM.md; the lead may run short in-session agents (Sonnet for mechanical work, Opus for conflicts and review). Auth: RADON_GIT_TOKEN through the git credential helper; never print it or remote URLs.
 
-**Goal (Josh, 3:20 PM CT):** "We are trying to reach a point where the only branch left is main." Every branch is merged (fixes, tests, docs), merged labelled EXPERIMENTAL, WORK IN PROGRESS (paused features and sketch code), or deleted once nothing unique is lost. No release or tag talk until only main is left. Only radlib-go and radui-go are worked on; RadTrace and MentorSoft are paused.
+**Branches left at hand-off (RL 28, RU 4) and where each stands:**
 
-**What goes where:** see TEAM.md "What goes where". Josh's decisions and tests are in TASKS.md "Needs Josh" (MORNING.md was folded in there).
+| Branch(es) | State | Next |
+|---|---|---|
+| RL exp/sketches-2 (9ed9734): batch of sketch/displaylist, font-match, image-ico-bmp-incremental, web-csp, web-dom, web-layout, js-engine, be/sketch-eventloop, be/sketch-wpt, be/httpencoding, be/fetch-core | review fixes done; re-review was running in the old lead's in-session reviewer | Re-review (any reviewer; gate below) → merge → delete the batch and its 11 source branches plus be/sketch-httpencoding (same tree as be/httpencoding), after `git cherry` shows each empty |
+| RL docs/p2c (67f908d): jr/docs-p2c plus doc comments; covers au/docs-p2c-cleanup, -drawing, -pdf | review fixes done; re-review pending | Re-review → merge → delete docs/p2c, jr/docs-p2c, au/docs-p2c-* (check `git cherry`) |
+| RL docs/api-review (a8b68d7): api-review/radlib.md from au/api-review | fixes done; one nit: rv/mentorsoft-sys is merged as e328c6d | Re-review (not the main reviewer session, which wrote the file) → merge → delete it and au/api-review |
+| RL fix/regex-default-limit (cc2118b) | with the reviewer for re-review | Merge after lgtm; paste the PLAN note and DECISIONS line from release/handoff/2026-12-09-lm-merge-notes.md |
+| RL exp/scan (789069a): feat/scan as EXPERIMENTAL (image/docscan, image/vectorize, text/ocr) | in the reviewer's queue | Review → merge → delete exp/scan and feat/scan. Training-font licence is a question for later, before any model is merged |
+| RL fix/au-markdown-gfx-rb; mrg/au-markdown-gfx, au/markdown-gfx | an Opus agent in the old lead session was rebasing mrg/au-markdown-gfx onto main | If fix/au-markdown-gfx-rb is complete (spec-test counts unchanged), review → merge → delete all three. Otherwise re-brief a senior |
+| RL au/sys-desktop | the same agent was to merge it as exp/sys-desktop (new package) or fix/sys-desktop-rb | Check for the new branch; review → merge → delete |
+| RL feat/dwg | the DWG clean-room senior (TEAM.md) is rebasing and labelling it EXPERIMENTAL and adding Josh's answer to PROVENANCE.md; it reports to the lead | Review by a fresh clean-room reviewer: a new agent that has never seen LibreDWG or the removed writer (not the main reviewer, not either security auditor). Merge, delete. Send the DWG session policy only, never DWG technical facts |
+| RL fix/exp-stubs (not pushed yet) | Toolkit senior: exp stubs that silently return input unchanged (msgpack Append*, Valid, IsNil; jsonc Valid, Decoder.More) panic or return an error, and their docs match | Review → merge |
+| RU mrg/a11y-audit (5cdbdaf) | radui senior fixed review items; with the reviewer for re-review, then QA | Merge → delete it and ui/a11y-audit (its only commit is inside) |
+| RU mrg/hidpi-keys | radui senior fixing review items; rebases after a11y-audit merges | Review → QA → merge → delete it and ui/hidpi-keys |
 
-**Read next:** SHORTHAND.md (the shorthand codes; shorthand is optional, for messages and reports only), TEAM.md, TASKS.md (lead-team pickup L1-L6 and the branch log), PLAN.md, DECISIONS.md (settled; don't reopen).
+**Also in flight:** QA is running the full `go test` and `go test -race ./...` on both mains (TASKS L1). Josh's first steps are otherwise done: the security re-check of F2-F4 passed with heap and time measured (release/sec-v050-audit.md, Addendum 13).
 
-**Done since the 3 PM hand-off:**
-- 15 radlib branches already on main were deleted (list in DECISIONS.md, 3:30 PM CT).
-- fix/pkcs12-no-mac merged in radlib (92a319d), after review and a QA spot-check of the 2M total-iteration budget and PBMAC1.
-- Role skills refreshed to rad-engineering-team 2.2.0 in radlib team/.
+**Done today (details in DECISIONS.md and git log):** about 40 branches merged or deleted; fix/pkcs12-no-mac, the matroska fixes, rv/mentorsoft-sys, exp/sketches-1, the security and release records, the other team's and the PM's hand-off notes (release/handoff/), the radui docs and sketch designs.
 
-**The other team's hand-off notes:** release/handoff-2026-12-09.md and release/handoff/2026-12-09-ot-*.md in radlib (recovered from outside the repo; their open items are in TASKS.md).
+**Old lead's in-session agents:** results that arrive after the restart are forwarded to the new lead by the old session, if it is still running. Don't wait for them; check the branches directly.
 
-**In flight:** see TASKS.md "Lead team pickup" for owners and state.
-
-**First steps for the team that picks up:** pull both mains, read TASKS.md, and continue the branch sweep from the branch log there.

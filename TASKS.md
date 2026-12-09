@@ -33,6 +33,8 @@ Josh (via the lead PM): the lead team picks up from the other team's 3 PM hand-o
 | L15 | radui apps/notes/brand is exported now (was internal); run the documentation gate on it | RU | open | junior | |
 | L16 | At release time: radui go.mod pins a radlib pseudo-version (dc7a46c); pin the radlib v0.5.0 tag before tagging radui | RU | waits | release | release |
 | L17 | radui fix list in PLAN.md (a11y crash guards and others), planned by the other team, not built (release/handoff-2026-12-09.md section 6) | RU | open | senior (radui) | the branch sweep |
+| L18 | sys/serial (Linux): Drain returns EINTR when a concurrent Write runs (termios_linux.go:55 ioctl TCSBRK has no EINTR retry; SIGURG triggers it; 10 of 10 runs in 2 s). Fix: retry on EINTR; rename ioctlSBRKP (it is TCSBRK). Also document the Linux Write/Drain error on hang-up | RL | open (medium) | senior | |
+| L19 | sys/serial real Windows and Mac checks: add items 11-15 to PLAN's serial checklist (concurrent Write+Drain 5 min; 300 baud Drain; ResetOutputBuffer during a long Write; Close while Drain is stalled; Mac pty) and confirm the drain-stall false positive (queue cycling 4096 to 3796 reports "drain stalled" at 1.015 s) | RL | open | Josh (with QA's list) | Windows and Mac machines |
 
 ## Needs Josh
 Plain English; the lead PM relays these to Josh. (This replaces MORNING.md, Josh's list.)

@@ -209,39 +209,55 @@ func FuzzExec(f *testing.F) {
 	})
 }
 
-// Entry.File sorted the extra keys with an insertion sort: 60,000 keys
-// in reverse order took tens of seconds.
-func TestEntryFileManyExtraKeys(t *testing.T) {
-	e := &Entry{Name: "x", Extra: map[string]string{}}
-	for i := 0; i < 60000; i++ {
-		e.Extra[fmt.Sprintf("X-Key-%06d", 59999-i)] = "v"
+// scalesLinearly runs f(n) for n and 4n and fails if the larger run takes
+// more than 10 times as long (about 4 for linear code, 16 for quadratic).
+// Each is the best of two runs, so load shifts both sides alike.
+func scalesLinearly(t *testing.T, n int, f func(n int)) {
+	t.Helper()
+	best := func(n int) time.Duration {
+		d := time.Duration(1 << 62)
+		for i := 0; i < 2; i++ {
+			start := time.Now()
+			f(n)
+			d = min(d, time.Since(start))
+		}
+		return d
 	}
-	start := time.Now()
-	f := e.File()
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("File took %v for 60,000 extra keys", d)
-	}
-	keys := f.Group("Desktop Entry").Keys()
-	if !sort.StringsAreSorted(keys[3:]) { // Type, Version, Name come first
-		t.Error("extra keys not in order")
+	small, large := best(n), best(4*n)
+	if large > 10*small {
+		t.Errorf("%d items took %v, %d took %v: not linear", n, small, 4*n, large)
 	}
 }
 
+// Entry.File went through Group.Set (a scan of the group) for each extra
+// key and sorted them with an insertion sort.
+func TestEntryFileManyExtraKeys(t *testing.T) {
+	scalesLinearly(t, 15000, func(n int) {
+		e := &Entry{Name: "x", Extra: map[string]string{}}
+		for i := 0; i < n; i++ {
+			e.Extra[fmt.Sprintf("X-Key-%06d", n-i)] = "v"
+		}
+		f := e.File()
+		keys := f.Group("Desktop Entry").Keys()
+		if len(keys) != n+3 || !sort.StringsAreSorted(keys[3:]) { // Type, Version, Name first
+			t.Fatalf("%d keys, sorted=%v", len(keys), sort.StringsAreSorted(keys[3:]))
+		}
+	})
+}
+
 func TestEntryFileManyActions(t *testing.T) {
-	e := &Entry{Name: "x"}
-	for i := 0; i < 50000; i++ {
-		e.Actions = append(e.Actions, Action{ID: fmt.Sprintf("a%d", i), Name: "n"})
-	}
-	e.Actions = append(e.Actions, Action{ID: "a0", Name: "again"})
-	start := time.Now()
-	f := e.File()
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("File took %v for 50,000 actions", d)
-	}
-	if len(f.Groups) != 50001 {
-		t.Errorf("%d groups", len(f.Groups))
-	}
-	if v, _ := f.Group("Desktop Action a0").Get("Name"); v != "again" {
-		t.Errorf("repeated ID: Name = %q", v)
-	}
+	scalesLinearly(t, 20000, func(n int) {
+		e := &Entry{Name: "x"}
+		for i := 0; i < n; i++ {
+			e.Actions = append(e.Actions, Action{ID: fmt.Sprintf("a%d", i), Name: "n"})
+		}
+		e.Actions = append(e.Actions, Action{ID: "a0", Name: "again"})
+		f := e.File()
+		if len(f.Groups) != n+1 {
+			t.Fatalf("%d groups", len(f.Groups))
+		}
+		if v, _ := f.Group("Desktop Action a0").Get("Name"); v != "again" {
+			t.Fatalf("repeated ID: Name = %q", v)
+		}
+	})
 }

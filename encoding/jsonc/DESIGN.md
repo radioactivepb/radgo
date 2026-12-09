@@ -527,3 +527,15 @@ encoding/json".
 - O2. If a future Go release changes `UnmarshalTypeError.Offset`
   counting so that step 4 of section 5.1 triggers, is a fallback to the
   raw offset acceptable, or should the release be blocked by the test?
+
+## Pick-up notes (paused 2026-12-09 5:30 AM CST)
+
+Josh paused large feature work, sketch/* toolkit packages included (Library Manager, 2026-12-09). Stage: API sketch only; nothing implemented. Not yet sent to the Library Manager for approval.
+
+**Done.** Sketch revision 2 (b7709dc): all findings from the independent review handled (type-error offset mapping, duplicate keys compared after encoding/json-style unescaping, Decoder.More never hides errors, JSONTestSuite allow-list of six n_ files, whitespace claim fixed, documentation gate).
+
+**Next.**
+1. Adopt the shared JSON convention agreed with encoding/jsonpatch (sent to the builder, not yet applied): `opt *Options` with nil/zero/negative = default; `MaxSize int64`; `DefaultMaxDepth = 1000` (sketch still says 512); sentinel `ErrTooLarge` plus `*LimitError{Limit string, Max int64}` wrapping it (replace ErrTooDeep); `*SyntaxError{Offset int64, Line, Column int, Msg string, Err error}`. This branch owns the shared scanner `encoding/internal/jsonscan`.
+2. Re-review by a fresh reviewer, then send to the Library Manager.
+
+**Open questions.** O1: start the scanner in encoding/internal/jsonscan now (assumed) or when json5 starts. O2: if a future Go changes UnmarshalTypeError offsets, fall back to the raw offset or fail the test.

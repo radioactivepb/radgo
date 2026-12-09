@@ -22,8 +22,9 @@
 //
 // # Known limits
 //
-// The page text (what search, copy and screen readers get) is attached
-// per shaping cluster. When one cluster's glyphs come from different
+// The page text (what search, copy and screen readers get) comes from
+// each font's ToUnicode map, filled per shaping cluster; no ActualText
+// marked content is written. When one cluster's glyphs come from different
 // fonts, such as a base letter from the primary font and its combining
 // mark from a fallback font, the cluster's whole text is attached to
 // its first glyph in glyph order, and the glyphs from the other font
@@ -31,7 +32,10 @@
 // second font's glyphs copies nothing, and if the first font is not
 // drawn as PDF text (a colour font, say) the cluster's text is missing.
 // Glyphs not drawn as PDF text (colour emoji, fonts that forbid
-// embedding, rotated or non-solid text) carry no text at all.
+// embedding, rotated or non-solid text) carry no text at all. The
+// ToUnicode map holds one text per glyph code for the whole document,
+// and the first text given wins: a glyph that first appears as a
+// cluster's non-first glyph (text "") keeps no text everywhere.
 package pdfcanvas
 
 import (
@@ -484,7 +488,7 @@ func (c *Canvas) DrawGlyphs(run text.Run, src string, x, y float64, paint gfx.Pa
 }
 
 // drawGlyphs is DrawGlyphs with the text of each glyph worked out:
-// texts[i] is the ActualText glyph i carries (see glyphTexts).
+// texts[i] is the ToUnicode text glyph i carries (see glyphTexts).
 func (c *Canvas) drawGlyphs(run text.Run, texts []string, x, y float64, paint gfx.Paint) bool {
 	if len(run.Glyphs) == 0 {
 		return true
@@ -552,7 +556,6 @@ func (c *Canvas) drawGlyphs(run text.Run, texts []string, x, y float64, paint gf
 // Working from the whole run, not from one font's piece of it, covers
 // every byte of src[min cluster:run.End] exactly once in left-to-right,
 // right-to-left and interleaved runs. With src "" every text is "".
-
 func glyphTexts(run text.Run, src string) []string {
 	out := make([]string, len(run.Glyphs))
 	if src == "" || len(run.Glyphs) == 0 {

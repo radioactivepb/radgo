@@ -1006,3 +1006,29 @@ Open items:
 - Callers in window/cocoa_darwin.go (wait loop, setTitle) pop without defer; a panic there skips the pop and the unlock. On the main thread that changes nothing (it is locked by init), and nothing recovers such a panic today.
 - Mac run: `CGO_ENABLED=0 go test -count=1 -run 'Live|Locked|UTF8' ./platform/darwin`, then the window and a11y tests, on arm64 and amd64.
 - Behaviour an app may notice: text with invalid UTF-8 now shows U+FFFD instead of crashing; goroutines are locked to their thread while a pool is open.
+
+## Reviewer notes: documentation gate backfill (2026-12-09, 10:25 AM CST, branch ui/widget-godoc)
+
+Pass over every radui-go package against gate items 1-3 and 7, list in the audit file doc-gate-radui.md (kept by the foreman). Comment-only changes plus one new example file; no code lines changed. Every added claim was read against the code (error paths, clamping, ownership).
+
+Checked and fixed:
+- `widget`: Frame (what its error is), NewTheme (error only without a regular UI font), Root.Push/Pop/SetContent/Host/Theme/Content, Base.SetChildren/Add/Insert/Remove (reparenting, index clamping), Tabs/TabBar Title/Insert/SetTitle (panics and clamping), List.ScrollToRow/ChildOffset, ScrollView.Offset/ScrollTo (whole pixels, clamped), Dropdown.Selected, Constraints.Clamp/Loosen, Mix.
+- `window`: NewWindow, Present, PresentDamage, NewPopup (errors, ErrNoPopups, closed windows, the framebuffer lifetime).
+- `text`: Parse, ParseCollection, Open, SystemFonts, Catalog and its UI/UIItalic/Monospace (errors, what is shared, goroutines).
+- `a11y`: Open on Linux, macOS and other systems (errors wrap ErrUnsupported), Adapter concurrency, Remove, Close, the stub methods.
+- `platform/wayland`: package doc now says when not to use it, has a quick start, the object model, errors and concurrency; Dial, NewConn, Dispatch, DispatchTimeout, Roundtrip, Close, ProtocolError.
+- `platform/wayland/xkb` and `.../compose`: package docs (when to use, quick start), Parse, Lookup, Load, SystemFile, Feed; `xkb.Example` is new (xkb had no Example).
+- `platform/darwin`: quick start, when to use, a stale line saying accessibility was missing, DefineClass, AddMethods, SetReply, Load, NewSurface, Lock, Release.
+- `gfx/pdfcanvas`: units on Translate, Scale, ClipRect, Clear, FillRect, Stroke, DrawShadow.
+- README "Where to start" map (item 7) was already on this branch; kept.
+
+Merge: README conflict with main resolved by keeping the branch's macOS accessibility and Windows wording (both backends exist) plus main's DECISIONS.md link.
+
+Open (still failing the gate):
+- `widget`: about 100 one-line docs on setters and accessors (Text, SetText, Count, Paint "(Widget)") rely on the package doc for threading and zero values; not rewritten one by one.
+- `gfx`: alias.go is generated from radlib-go's docs, so ParseColor's error text has to be fixed in radlib-go (and `go generate`), not here.
+- `platform/wayland`: about 350 protocol bindings have one-line docs; the package doc carries the rules (errors, threading) for them.
+- Item 4: no single canonical "UI goroutine" page; widget's Threading section is the nearest, window and a11y restate it.
+- `internal/wltest`, `apps/notes`: partial godoc on exports (internal helper and an application).
+- darwin-only comments were checked with `GOOS=darwin go vet` and `go doc`, not run on a Mac.
+- The a11y package doc still says `RADUI_A11Y=1`; branch fix/a11y-env-parse changes that text and the parsing together.

@@ -339,8 +339,8 @@ func (c *Canvas) Fill(p *gfx.Path, paint gfx.Paint) {
 }
 
 // Stroke strokes p with the style st and paint: in PDF vector form for a
-// colour, rasterized for other paints, as Fill does. A zero width is
-// treated as 1 when rasterizing.
+// colour, rasterized for other paints, as Fill does. A zero st.Width
+// strokes with width 1.
 func (c *Canvas) Stroke(p *gfx.Path, st gfx.StrokeStyle, paint gfx.Paint) {
 	col, ok := solid(paint)
 	if !ok {

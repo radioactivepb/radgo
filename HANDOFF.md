@@ -37,6 +37,12 @@ When Josh says "halt and prepare for handoff":
 
 ## Start here
 
+**Project lead resumed (Josh, 4:21 PM CT, 2026-12-09):** "Handoff complete. You may read HANDOFF and begin work." One project lead (a claude.ai project thread, Opus) runs both repos and reports to Josh directly. It staffs every rad-engineering-team role as short-lived in-session workers (table in TEAM.md "Current roster").
+
+**Run many workers at once (Josh, 4:35 PM CT, 2026-12-09, standing rule for every lead):** a lead may start multiple threads and multiple workers in parallel, one per independent task, each loading its `rad-engineering-team:engineer-<role>` skill. Use it to move faster; serialize only work that truly depends on other work. Every lead (this team or the other) staffs all the roles (senior, junior, reviewer, QA, security auditor, release), not only seniors.
+
+**State at 2026-12-09 about 4:55 PM CT: RL 28, RU 2.** Merged and deleted since the resume: RU mrg/a11y-audit (c4b1c30) and ui/a11y-audit; RL fix/au-markdown-gfx-rb (85c9600) with au/markdown-gfx and mrg/au-markdown-gfx; RL fix/sys-desktop-rb (c651183) with au/sys-desktop. In flight is TASKS.md "Lead team pickup" (L20-L27). New pushed branches: lm/merge-batch-4 (replaces lm/merge-batch-3), exp/scan-2 (replaces exp/scan), fix/exp-stubs bd7d4cb.
+
 **Handoff to the other team (about 4:20 PM CT, 2026-12-09):** Josh, via the PM: the other team takes over with a single RadLib/RadUI project lead. That lead reports to Josh directly (it cannot reach the PM). Work is still halted: resume when Josh says so. Then start from this section; don't wake the old sessions in TEAM.md.
 
 - **PM changed:** the PM overseeing the projects is now session_0128EypYhQhMebtVi2q5Zima; it replaces session_0128EypZHUZTuPDtxcuxbtZt everywhere below and in TEAM.md. This team's last lead (session_0128EypaaFtNz9r39XEvoVPF) did docs only: no merges, no branch work.

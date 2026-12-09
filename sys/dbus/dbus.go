@@ -190,16 +190,23 @@ func (c *Conn) Drain() { io.Copy(io.Discard, c.r) }
 // if it started at offset 0, which it does since the header ends on an
 // 8-byte boundary). It returns the call's serial, to match its reply.
 func (c *Conn) Call(dest, path, iface, member, sig string, body func(*Msg), noReply bool) (uint32, error) {
+	return c.call(dest, path, iface, member, sig, body, noReply, nil)
+}
+
+// call is Call with a hook that gets the serial before the message is
+// written, so the reply's waiter can be registered without holding a
+// lock across the write. An error from it cancels the send.
+func (c *Conn) call(dest, path, iface, member, sig string, body func(*Msg), noReply bool, serial func(uint32) error) (uint32, error) {
 	flags := byte(0)
 	if noReply {
 		flags |= 1
 	}
-	return c.send(MethodCall, flags, func(field func(byte, string, any)) {
+	return c.sendThen(MethodCall, flags, func(field func(byte, string, any)) {
 		field(1, "o", path)
 		field(2, "s", iface)
 		field(3, "s", member)
 		field(6, "s", dest)
-	}, sig, body)
+	}, sig, body, serial)
 }
 
 // Reply answers the method call m.
@@ -243,6 +250,10 @@ func (c *Conn) ReplyError(m *Message, name string) error {
 }
 
 func (c *Conn) send(typ, flags byte, fields func(field func(code byte, typ string, val any)), sig string, body func(*Msg)) (uint32, error) {
+	return c.sendThen(typ, flags, fields, sig, body, nil)
+}
+
+func (c *Conn) sendThen(typ, flags byte, fields func(field func(code byte, typ string, val any)), sig string, body func(*Msg), serial func(uint32) error) (uint32, error) {
 	var bm Msg
 	if body != nil {
 		body(&bm)
@@ -285,6 +296,11 @@ func (c *Conn) send(typ, flags byte, fields func(field func(code byte, typ strin
 		}
 	})
 	h.Align(8)
+	if serial != nil {
+		if err := serial(c.serial); err != nil {
+			return 0, err
+		}
+	}
 	if len(bm.fds) > 0 {
 		err := writeWithFDs(c.conn, append(h.b, bm.b...), bm.fds)
 		// The descriptor numbers are only good while the files are open.

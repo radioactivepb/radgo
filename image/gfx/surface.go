@@ -52,6 +52,11 @@ func NewSurface(w, h int) *Surface {
 	if w < 0 || h < 0 {
 		panic("gfx: negative surface size")
 	}
+	if w > 0 && h > math.MaxInt/4/w {
+		// w*h*4 would wrap (on 32-bit platforms from 2^15 square), making
+		// a tiny buffer for a huge surface.
+		panic("gfx: surface too large")
+	}
 	return NewSurfaceFrom(make([]byte, w*h*4), w, h, w*4)
 }
 
@@ -59,7 +64,14 @@ func NewSurface(w, h int) *Surface {
 // buffer, without copying it. pix must hold at least stride*(h-1)+w*4
 // bytes in premultiplied B, G, R, A order.
 func NewSurfaceFrom(pix []byte, w, h, stride int) *Surface {
-	if w < 0 || h < 0 || stride < w*4 || (h > 0 && len(pix) < stride*(h-1)+w*4) {
+	if w < 0 || h < 0 || stride < 0 || w > math.MaxInt/4 || stride < w*4 {
+		panic("gfx: pixel buffer too small for surface")
+	}
+	// stride*(h-1)+w*4 must not wrap, or a tiny buffer would pass.
+	if h > 1 && stride > (math.MaxInt-w*4)/(h-1) {
+		panic("gfx: surface too large")
+	}
+	if h > 0 && len(pix) < stride*(h-1)+w*4 {
 		panic("gfx: pixel buffer too small for surface")
 	}
 	s := &Surface{Pix: pix, Stride: stride, W: w, H: h, Tolerance: DefaultTolerance}

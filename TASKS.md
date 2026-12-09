@@ -29,8 +29,8 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | B4 | DXF writer dropped height-0 TEXT; now written at new `Options.TextHeight` (default 2.5 mm) | radlib | done: merged 002a818; not checked in AutoCAD or ezdxf | senior, reviewer | |
 | B5 | AppImage runtime checksum pin | radlib | done: already on main (44b0390, `AppImageOptions.RuntimeSHA256`); no build.go sets real hashes yet | junior | |
 | B6 | Security pass on older code (report: release/sec-pre-v040-pass.md) | radlib | done: risk High. F2-F4 already fixed on the other team's `au/image-webp-exif` and `au/web-html-css` (not merged) | security auditor | |
-| B12 | F1 High: 7z reader allocates 1.7 GiB from a 2.5 KB file (header counts unbounded) | radlib `fix/sevenzip-header-limits` | in progress | senior | |
-| B13 | F6 Low: jwt `Required` accepts a null claim | radlib `fix/jwt-required-null` | in progress, after B12 | senior | |
+| B12 | F1 High: 7z reader allocates 1.7 GiB from a 2.5 KB file (header counts unbounded) | radlib `fix/sevenzip-header-limits` (d9cbf99) | in review; adds `ReaderOptions` limits (additive API, tighter defaults) | senior, reviewer, security auditor | |
+| B13 | F6 Low: jwt `Required` accepts a null claim | radlib `fix/jwt-required-null` (1efab84) | in review | senior, reviewer | |
 | B14 | F5 Low: 2^28-pixel default limits in webp, apng, gifanim | radlib | deferred (default change) | | Josh or next round |
 | B7 | Test gaps: list packages under 50% coverage (`go test -cover`), add table tests for the most-used ones first | both `test/coverage-*` | in progress | junior | |
 | B8 | Cross-platform test runs: `GOOS=darwin` and `windows` builds and vet; real-machine runs wait on Josh's Mac and a Windows box | both | in progress | QA | |

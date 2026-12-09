@@ -218,3 +218,35 @@ func TestNoWatcher(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// TestGroupPropertiesBounded checks that GetGroupProperties answers each
+// item once however often a caller repeats its ID. A 1 MB call naming
+// one item with a 64x64 image 130,000 times took 106 s and allocated
+// 105 GB (a PNG encoding per repeat) on the tray's handler goroutine.
+func TestGroupPropertiesBounded(t *testing.T) {
+	tr := &Tray{}
+	img := image.NewNRGBA(image.Rect(0, 0, 64, 64))
+	for i := range img.Pix {
+		img.Pix[i] = byte(i * 7)
+	}
+	tr.buildMenu([]*MenuItem{{Label: "x", Image: img}, {Label: "y"}})
+	ids := make([]any, 130000)
+	for i := range ids {
+		ids[i] = int32(1 + i%2)
+	}
+	ids[0] = int32(99) // unknown IDs are skipped
+	out, err := tr.menuInterface().Methods["GetGroupProperties"].Call(nil, []any{ids, []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := out[0].([]any)
+	if len(got) != 2 {
+		t.Fatalf("%d entries for 2 items", len(got))
+	}
+	for _, e := range got {
+		f := e.([]any)
+		if _, ok := f[1].(map[string]any)["icon-data"].([]byte); ok != (f[0] == int32(1)) {
+			t.Errorf("item %v: icon-data %v", f[0], ok)
+		}
+	}
+}

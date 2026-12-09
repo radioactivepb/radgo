@@ -1,0 +1,4 @@
+# Compiled test binaries (go test -c, -cpuprofile and similar leave them behind).
+*.test
+# Tokenizer test data is JSON, not a binary: keep it tracked.
+!web/html/testdata/**/*.test

@@ -2053,6 +2053,12 @@ Open items:
 - Windows run: `go test -count=1 -run TestCallPointerSurvivesStackGrowth ./sys/win32 ./sys/serial` (amd64 and `GOARCH=386`).
 - No behaviour change an app would notice, apart from a few more small heap allocations per call.
 
+## Reviewer notes: web/origin (2026-12-09, 5:55 AM CST, branch be/web-origin)
+
+- Implements the approved web/origin sketch (95265f8): tuple and opaque origins, sites, storage keys, Relate/RelateChain, Resolver with BlobStore, FromHeader, MarshalBinary/UnmarshalBinary for IPC. Depends on net/url and net/psl only.
+- Tests: all 427 WPT urltestdata cases with an origin field, PSL cases (wildcards, exceptions, private section, IDN, IPs, trailing dots, public-suffix hosts), IPC round trips, three fuzzers.
+- Independent review: rework (doc gate) then approve after fixes; 8 findings fixed (package doc as the canonical origin page, godoc gaps, oversized precursor dropped so every origin marshals, IPC trust direction documented, empty-label hosts, empty-host schemeless site, about:srcdoc reason, fuzz seeds). Remaining nits: rewrap one ForSandbox comment line; MarshalBinary doc says "browser to renderer" only; quick start duplicated in doc and Example.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

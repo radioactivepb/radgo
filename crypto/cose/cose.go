@@ -218,7 +218,9 @@ func ParseKeyPrefix(data []byte) (*Key, []byte, error) {
 			return nil, nil, errors.New("cose: RSA key n or e missing or invalid")
 		}
 		ev := new(big.Int).SetBytes(e).Int64()
-		if ev < 3 || ev&1 == 0 {
+		// crypto/rsa refuses exponents over 2^31-1, and on 32-bit
+		// platforms int(ev) would wrap.
+		if ev < 3 || ev&1 == 0 || ev > 1<<31-1 {
 			return nil, nil, errors.New("cose: RSA exponent out of range")
 		}
 		// Keys often come from the other side (a WebAuthn client registers

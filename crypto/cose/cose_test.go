@@ -160,3 +160,21 @@ func TestSign1RefusesRS1(t *testing.T) {
 		t.Fatal("COSE_Sign1 with RS1 verified with an unmarked key")
 	}
 }
+
+// An RSA exponent over 2^31-1 was accepted: crypto/rsa can never verify
+// with it, and on 386 int(e) wrapped (0xffffffff became -1), so the key
+// did not survive Marshal and ParseKey.
+func TestRSAExponentRange(t *testing.T) {
+	n := make([]byte, 256)
+	n[0], n[255] = 0xc0, 1
+	for _, e := range [][]byte{{0x80, 0, 0, 1}, {0xff, 0xff, 0xff, 0xff}} {
+		b, _ := cbor.Marshal(map[int]any{1: KtyRSA, -1: n, -2: e})
+		if k, err := ParseKey(b); err == nil {
+			t.Errorf("exponent %x accepted (E = %d)", e, k.Public.(*rsa.PublicKey).E)
+		}
+	}
+	b, _ := cbor.Marshal(map[int]any{1: KtyRSA, -1: n, -2: []byte{0x7f, 0xff, 0xff, 0xff}})
+	if _, err := ParseKey(b); err != nil {
+		t.Fatal(err)
+	}
+}

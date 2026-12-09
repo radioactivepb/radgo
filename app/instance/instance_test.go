@@ -232,3 +232,26 @@ func TestFrameAllocatesAsItArrives(t *testing.T) {
 		t.Fatalf("3 MiB call: %d bytes back, %v", len(reply), err)
 	}
 }
+
+// A reply made just before Close must reach the sender: serve's select
+// saw both the reply and done ready and could pick the empty reply.
+func TestReplyBeforeClose(t *testing.T) {
+	for i := 0; i < 300; i++ {
+		o := &Options{Dir: t.TempDir()}
+		inst, err := Lock("org.example.Late", o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			m := <-inst.Messages()
+			m.Reply([]byte("answer"))
+			inst.Close()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		reply, err := Call(ctx, "org.example.Late", o, Message{})
+		cancel()
+		if err != nil || string(reply) != "answer" {
+			t.Fatalf("round %d: reply %q, %v", i, reply, err)
+		}
+	}
+}

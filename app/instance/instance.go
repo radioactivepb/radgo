@@ -234,6 +234,12 @@ func (in *Instance) serve(c net.Conn) {
 	select {
 	case data = <-reply:
 	case <-in.done:
+		// A reply made just before Close is ready too, and select picks
+		// at random: send it rather than an empty one.
+		select {
+		case data = <-reply:
+		default:
+		}
 	case <-time.After(25 * time.Second):
 	}
 	writeFrame(c, data)

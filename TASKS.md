@@ -15,9 +15,9 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | # | Task | Waits on |
 |---|---|---|
 | J1 | Go to start work | done, 11:21 AM CT |
-| J2 | Keep or delete `feat/scan`, `release/v0.4`, `rv/mentorsoft-sys` | Josh |
-| J3 | `remove/v0.4.0-legacy` (removes ntlm, md4, bloburl; breaks APIs): approve or drop | Josh |
-| J4 | Repo-survey fold-ins (RadTerm vt, gurl net clients, small wins): pick which | Josh |
+| J2 | Keep or delete `feat/scan`, `release/v0.4`, `rv/mentorsoft-sys` | handed to the other team (Josh, 2:28 PM CT) |
+| J3 | `remove/v0.4.0-legacy` (removes net/ntlm, crypto/md4, net/bloburl; breaks APIs) | handed to the other team (Josh, 2:28 PM CT) |
+| J4 | Repo-survey fold-ins (RadTerm vt/pty/terminfo, gurl SOCKS/netrc/glob/FTP/LDAP/SMTP/IMAP, radlux calc, fuzzy, radlink vCard) | handed to the other team (Josh, 2:28 PM CT) |
 | J5 | Real-Mac checks: stuck menus, submenu crash, Cmd+W, VoiceOver | Josh's Mac back online |
 
 ## Bug-fix round (now)
@@ -31,9 +31,10 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | B6 | Security pass on older code (report: release/sec-pre-v040-pass.md) | radlib | done: risk High. F2-F4 already fixed on the other team's `au/image-webp-exif` and `au/web-html-css` (not merged) | security auditor | |
 | B12 | F1 High: 7z reader huge allocation from tiny files | radlib `fix/sevenzip-header-limits` (4a96f2b) | security auditor and reviewer passed; merge built, push to main waits on Josh (permission check). Shared header budget, names charged, worst case 350 MiB at defaults (documented) | senior, reviewer, security auditor | |
 | B13 | F6 Low: jwt `Required` accepted a null claim | radlib | done: merged c375b4a | senior, reviewer | |
-| B14 | F5 Low: 2^28-pixel default limits in webp, apng, gifanim | radlib | deferred (default change) | | Josh or next round |
+| B14 | F5 Low: 2^28-pixel (~268M) default limits in image/webp, image/apng, gifanim are too generous (sec-pre-v040-pass.md) | radlib | handed to the other team (Josh, 2:28 PM CT) | other team | |
 | B15 | 7z fuzz target barely runs (0.2 execs/s, header CRC rejects mutations); build a fast header fuzzer | radlib `test/sevenzip-fuzz` (730b8b3) | in review; new FuzzHeader runs ~4,100 execs/s, 5 min with 0 failures | senior, reviewer | |
-| B7 | Test gaps: list packages under 50% coverage (`go test -cover`), add table tests for the most-used ones first | both `test/coverage-*` | in progress | junior | |
+| B16 | net/ssh plain cipher rejects an empty payload its own writer produces | radlib `fix/ssh-plain-empty` | in progress | senior | |
+| B7 | Test gaps: table tests for low-coverage packages | radlib `test/coverage-*` | 4 done, waiting on the main push: dnsmsg 44→97%, ssh 39→56%, media 47→100%, utf8g 49→100%. Skipped for overlap: sys/portal, radui window/gfx/wayland, net/http3. Next: 50-65% band | junior, reviewer | |
 | B8 | Cross-platform: test binaries compile for darwin arm64/amd64, windows, freebsd; radui race tests against radlib main | both | done: all pass (cross-compiled only; real Mac and Windows runs wait on Josh) | QA | |
 | B9 | widget fileURLPath: `file:` URLs with no path lost the dropped text | radui | done: merged c341ee7 | junior, reviewer | |
 | B10 | doc/markdown: deeply nested lists were O(depth³) slow; now cached like cmark | radlib | done: merged 28a1410 | senior, reviewer | |
@@ -92,6 +93,12 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | 31 | Later widgets | radui | open | senior | tier 4 |
 
 ## The other team
+**Handed to the other team by Josh (Wed 2:28 PM CT), please pick up:**
+1. J2: decide keep or delete for `feat/scan` (unfinished), `release/v0.4` and `rv/mentorsoft-sys`. All three are your branches.
+2. J3: `remove/v0.4.0-legacy` (1 commit) removes net/ntlm, crypto/md4 and net/bloburl and breaks those APIs; needs a release note if merged for v0.5.0.
+3. J4: repo-survey fold-ins from Josh's other repos. Candidates: RadTerm `vt` terminal core plus Unicode tables and pty/terminfo (radlib `term/vt`), gurl SOCKS/netrc/glob then FTP/LDAP/SMTP/IMAP clients (radlib `net/`), radlux calc and fuzzy matching, radlink vCard. Fuzzy and glob overlap existing sketches. Details in release/handoff-2026-12-09.md.
+4. B14 (security F5, Low): image/webp, image/apng and gifanim default to 2^28 pixels; consider lower defaults. See release/sec-pre-v040-pass.md.
+
 **Heads-up for the other team:** radlib doc/markdown changed at 28a1410 (block parser nonspace cache). Your `au/markdown-gfx` and `fix/markdown-footnote-cycle` will need a rebase over it. radui-go now pins radlib-go 5c9f0d5. Our 28a1410 duplicates your 6955185 on `fix/v050-race-timing` (same nonspace cache), so that branch now conflicts in doc/markdown; sorry for the overlap. From now on we check your branches for a package before working in it.
 
 Josh (11:28 AM CT): this first coordinated round focuses on bug fixes, and overlap with the other team is fine for now. The no-overlap rule applies from the next handover. We still never delete, rebase or push to their branches.

@@ -263,7 +263,11 @@ func writeFrame(w io.Writer, b []byte) error {
 	return err
 }
 
-// Close stops listening and releases the lock.
+// Close stops listening and releases the lock. It interrupts connections
+// that are still waiting to read a message, so a peer whose message Close
+// cuts off is dropped: its Call fails, and the program never sees the
+// message. Messages already delivered keep their reply path, and
+// unanswered ones get an empty reply.
 func (in *Instance) Close() error {
 	in.once.Do(func() {
 		close(in.done)

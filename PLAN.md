@@ -1941,6 +1941,12 @@ Open items:
 - Independent review: approve; end to end against aioquic (internal/interop h3srv.py) passed: `//a/b`, Opaque strip, query bytes, `resp.TLS` with h3 and TLS 1.3. Five follow-ups (docs, stronger and differential fuzzers, extended CONNECT error, `x:443` parity test) done.
 - Open: web/fetch DESIGN and fetch.go text saying http3 leaves `resp.TLS` nil is out of date; `RemoteAddr` and reuse are still not exposed for `ConnInfo`.
 
+## Reviewer notes: compress/zstd reader window option (2026-12-09, 5:55 AM CST, branch be/fix-zstd-window)
+
+- Add-only: ReaderOptions{MaxWindow, Dicts}, NewReaderOptions, DecodeOptions, NewSeekableReaderOptions, DefaultMaxWindow, MinMaxWindow, HTTPMaxWindow (8 MiB, RFC 9659), ErrWindowTooLarge (existing error strings unchanged, now match it). Oversized windows refused from the frame header before allocation, Single_Segment frames included.
+- Independent review: approve with changes; cross-checked against libzstd 1.6.0 (python zstandard, max_window_size 8 MiB): accept/refuse identical on every frame, limit inclusive. All 9 findings fixed (package doc and godoc for the gate, error values, internal newReader instead of type assertions, second-frame test, faster fuzzer).
+- Needed by net/httpencoding (sketch approved) and web/fetch.
+
 ## Package policy (lead PM decisions, 2026-12-08 4:05 PM CST)
 
 ## yaml alias budget (2026-12-08, branch fix/yaml-alias-budget)

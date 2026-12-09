@@ -1742,6 +1742,27 @@ fuller round 4 notes are on sec/round4-web, not merged).
   to Node.Decode are rejected (countNodes depth limit).
   TestAliasBomb asserts the work bound (decoder.spent); rejection ~0.4 s.
 
+## Reviewer notes: GPU and display-list API sketch (2026-12-08 9:13 PM CST, branch sketch/displaylist)
+
+Sketch only, for independent review before code (Browser readiness, build
+order step 1). Nothing is wired in; nothing imports the new code.
+- `image/gfx/displaylist/DESIGN.md` and `displaylist.go`: display-list
+  types (Store resources with generations, immutable Pictures with
+  invalidation chunks, a compositing Layer tree with animatable
+  properties, Transactions with a validated binary encoding, hit regions
+  in the paint stream), the CPU oracle replay contract and the golden
+  tolerance. Every function panics ("API sketch").
+- `sys/ffi/internal/linuxffi`: prototype of a Linux backend for sys/ffi
+  ("fake cgo": dynamic imports plus runtime/cgo's thread and TLS hooks in
+  Go assembly, calls through runtime.cgocall), linux/amd64, `!cgo`. Its
+  tests dlopen libvulkan.so.1 and call
+  vkEnumerateInstanceExtensionProperties, then create an instance and a
+  lavapipe device. Findings are in radui-go gfx/gpu/DESIGN.md.
+- Machine note: I installed `mesa-vulkan-drivers` (lavapipe) here for the
+  test; without it the Vulkan test stops after the loader calls (skip).
+- Open items: Josh's answers to the open questions in both DESIGN.md
+  files; arm64 fake cgo is not prototyped.
+
 ## Package policy (lead PM decisions, updated 2026-12-08 5:50 PM CST)
 
 - **No removals.** Josh, 2026-12-08: "Don't get rid of unused things, this

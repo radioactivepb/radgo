@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -85,5 +86,46 @@ func testGlyphsPerUseText(t *testing.T, path string) {
 				t.Errorf("page %d: pdftotext %q, want %q", i+1, got, p.want)
 			}
 		}
+	}
+}
+
+// TestGlyphsPerUseTextFull draws one glyph with more distinct texts than
+// a font has codes. Close must still succeed, and once the code table is
+// full every further use draws the same glyph with its first code.
+func TestGlyphsPerUseTextFull(t *testing.T) {
+	sf, err := sfnt.Parse(mustReadFile(t, "../../font/sfnt/testdata/dejavu-subset.ttf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := sf.GlyphIndex('d')
+	var buf bytes.Buffer
+	w := NewWriter(&buf, nil)
+	f, err := w.AddFont(sf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const n = 70000
+	gs := make([]Glyph, n)
+	for i := range gs {
+		gs[i] = Glyph{ID: d, XAdvance: 1, Text: strconv.Itoa(i)}
+	}
+	codes := make([]uint16, n)
+	for i, g := range gs {
+		codes[i] = f.code(g)
+	}
+	if len(f.order) > 0xFFFF {
+		t.Fatalf("%d codes, more than 65,535", len(f.order))
+	}
+	for i, c := range codes {
+		if int(c) >= len(f.order) || f.order[c] != d {
+			t.Fatalf("use %d: code %d does not draw glyph %v", i, c, d)
+		}
+		if i >= len(f.order)-1 && c != codes[0] {
+			t.Fatalf("use %d after the table filled: code %d, want the first code %d", i, c, codes[0])
+		}
+	}
+	w.NewPage(A4).Glyphs(f, 1, 10, 10, gs[:100])
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

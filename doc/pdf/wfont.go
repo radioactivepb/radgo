@@ -348,7 +348,16 @@ func (f *Font) code(g Glyph) uint16 {
 			return c
 		}
 	}
-	if len(f.order) > 0xFFFF || int(g.ID) >= f.sf.NumGlyphs() {
+	if int(g.ID) >= f.sf.NumGlyphs() {
+		return 0
+	}
+	if len(f.order) >= 0xFFFF {
+		// The code table is full (codes are 16 bits and the subset
+		// holds at most 65,535 glyphs): draw the glyph with its first
+		// code and that code's text rather than lose the glyph.
+		if ok {
+			return code
+		}
 		return 0
 	}
 	code = uint16(len(f.order))

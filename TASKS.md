@@ -20,6 +20,7 @@ Columns: state (open, in progress, blocked, done), owner role, repo and branch, 
 | # | Task | Repo / branch | State | Owner | Waits on |
 |---|---|---|---|---|---|
 | 32 | Merge all open branches (both teams), including J2/J3/J4/B14 taken back by Josh 2:47 PM; skip recently active ones, send back unsound ones | RL + RU | In progress | Reviewer / lead | Nothing |
+| 33 | Provenance check of `feat/dwg`: clean-room or derived from LibreDWG (GPL)? Nothing merges until Josh decides on the result | radlib `feat/dwg` | In progress | security auditor | Nothing |
 | B7 | Test gaps: table tests for low-coverage packages | radlib | Paused for branch consolidation (Josh 2:45 PM) | junior, reviewer | |
 
 ## Tier 1: familiarize

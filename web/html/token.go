@@ -205,6 +205,9 @@ type Tokenizer struct {
 	attrName strings.Builder
 	attrVal  strings.Builder
 	inAttr   bool
+	// attrSeen indexes the names of cur.Attr once a tag has attrSetMin
+	// attributes, so that duplicate checks stay constant time.
+	attrSeen map[string]struct{}
 	buf      strings.Builder // the spec's temporary buffer
 	charCode int
 	eofSent  bool
@@ -307,6 +310,7 @@ func (z *Tokenizer) emitCurrent() {
 // long comment costs linear time.
 func (z *Tokenizer) setCur(t Token) {
 	z.cur = t
+	z.attrSeen = nil
 	z.dacc.Reset()
 	z.dacc.WriteString(t.Data)
 	z.vacc.Reset()
@@ -336,6 +340,9 @@ func (z *Tokenizer) addValue(s string)    { z.vacc.WriteString(s) }
 func (z *Tokenizer) addPublicID(s string) { z.pacc.WriteString(s) }
 func (z *Tokenizer) addSystemID(s string) { z.sacc.WriteString(s) }
 
+// attrSetMin is the attribute count from which names are indexed.
+const attrSetMin = 16
+
 func (z *Tokenizer) startAttr() {
 	z.finishAttr()
 	z.inAttr = true
@@ -350,9 +357,22 @@ func (z *Tokenizer) finishAttr() {
 	val := z.attrVal.String()
 	z.attrName.Reset()
 	z.attrVal.Reset()
-	for _, a := range z.cur.Attr {
-		if a.Key == name {
+	if n := len(z.cur.Attr); n >= attrSetMin {
+		if z.attrSeen == nil {
+			z.attrSeen = make(map[string]struct{}, 2*n)
+			for _, a := range z.cur.Attr {
+				z.attrSeen[a.Key] = struct{}{}
+			}
+		}
+		if _, dup := z.attrSeen[name]; dup {
 			return // duplicate-attribute: dropped
+		}
+		z.attrSeen[name] = struct{}{}
+	} else {
+		for _, a := range z.cur.Attr {
+			if a.Key == name {
+				return // duplicate-attribute: dropped
+			}
 		}
 	}
 	z.cur.Attr = append(z.cur.Attr, Attribute{Key: name, Val: val})

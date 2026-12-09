@@ -62,3 +62,68 @@ func TestTokenizerAccumulatedText(t *testing.T) {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
+
+func TestHostileAttributes(t *testing.T) {
+	var many, merge, same strings.Builder
+	many.WriteString("<div")
+	for i := 0; i < 100000; i++ {
+		fmt.Fprintf(&many, " a%d=1", i)
+	}
+	many.WriteString(">")
+	for i := 0; i < 60000; i++ {
+		fmt.Fprintf(&merge, "<body a%d=1>", i)
+	}
+	// Formatting elements with many attributes, compared for Noah's Ark.
+	one := "<b"
+	for i := 0; i < 1500; i++ {
+		one += fmt.Sprintf(" a%d=1", i)
+	}
+	one += ">"
+	for i := 0; i < 300; i++ {
+		same.WriteString(one)
+	}
+	mustBeFast(t, "many attributes", func() {
+		doc := ParseString(many.String())
+		div := findFirst(doc, "div")
+		if len(div.Attr) != 100000 {
+			t.Errorf("%d attributes", len(div.Attr))
+		}
+	})
+	mustBeFast(t, "merged body attributes", func() {
+		doc := ParseString(merge.String())
+		if n := len(findFirst(doc, "body").Attr); n != 60000 {
+			t.Errorf("%d attributes", n)
+		}
+	})
+	mustBeFast(t, "noah's ark with many attributes", func() { ParseString(same.String()) })
+}
+
+func findFirst(n *Node, name string) *Node {
+	var out *Node
+	n.Descendants(func(c *Node) bool {
+		if out == nil && c.IsHTML(name) {
+			out = c
+		}
+		return out == nil
+	})
+	return out
+}
+
+func TestDuplicateAttributes(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("<p")
+	for i := 0; i < 40; i++ {
+		fmt.Fprintf(&b, " a%d=%d a%d=dup", i%25, i, i%25)
+	}
+	b.WriteString(">")
+	doc := ParseString(b.String())
+	p := findFirst(doc, "p")
+	if len(p.Attr) != 25 {
+		t.Fatalf("%d attributes", len(p.Attr))
+	}
+	for i, a := range p.Attr {
+		if a.Key != fmt.Sprintf("a%d", i) || a.Val != fmt.Sprint(i) {
+			t.Errorf("attr %d = %v", i, a)
+		}
+	}
+}

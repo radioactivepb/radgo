@@ -64,6 +64,10 @@ type treeBuilder struct {
 	// scope checks for elements that are not open cost nothing. Without
 	// it, deeply nested markup makes each check walk the whole stack.
 	open map[string]int
+	// mergeNode and mergeSeen index the attribute names of the element
+	// that mergeAttrs last added to.
+	mergeNode *Node
+	mergeSeen map[string]struct{}
 	// fmtCount counts formatting elements in afe by local name.
 	fmtCount map[string]int
 }
@@ -523,6 +527,19 @@ func (p *treeBuilder) pushAFE(n *Node) {
 func sameAttrs(a, b []Attribute) bool {
 	if len(a) != len(b) {
 		return false
+	}
+	if len(a) >= attrSetMin {
+		type key struct{ ns, k string }
+		m := make(map[key]string, len(a))
+		for _, x := range a {
+			m[key{x.Namespace, x.Key}] = x.Val
+		}
+		for _, y := range b {
+			if v, ok := m[key{y.Namespace, y.Key}]; !ok || v != y.Val {
+				return false
+			}
+		}
+		return true
 	}
 outer:
 	for _, x := range a {
@@ -1106,7 +1123,7 @@ func (p *treeBuilder) inBodyStart() bool {
 		if p.hasTemplate() {
 			return true
 		}
-		mergeAttrs(p.oe[0], t.Attr)
+		p.mergeAttrs(p.oe[0], t.Attr)
 	case "base", "basefont", "bgsound", "link", "meta", "noframes", "script", "style", "template", "title":
 		return p.using(inHeadIM)
 	case "body":
@@ -1114,7 +1131,7 @@ func (p *treeBuilder) inBodyStart() bool {
 			return true
 		}
 		p.framesetOK = false
-		mergeAttrs(p.oe[1], t.Attr)
+		p.mergeAttrs(p.oe[1], t.Attr)
 	case "frameset":
 		if len(p.oe) < 2 || !p.oe[1].IsHTML("body") || !p.framesetOK {
 			return true
@@ -1333,9 +1350,29 @@ func attrOf(attr []Attribute, name string) (string, bool) {
 	return "", false
 }
 
-func mergeAttrs(n *Node, attr []Attribute) {
+func (p *treeBuilder) mergeAttrs(n *Node, attr []Attribute) {
+	if len(n.Attr)+len(attr) < attrSetMin {
+		for _, a := range attr {
+			if _, ok := n.Attrib(a.Key); !ok {
+				n.Attr = append(n.Attr, a)
+			}
+		}
+		return
+	}
+	// A document can repeat <html> or <body> tags with new attributes
+	// thousands of times: index the names.
+	if p.mergeNode != n {
+		p.mergeNode = n
+		p.mergeSeen = make(map[string]struct{}, 2*len(n.Attr))
+		for _, a := range n.Attr {
+			if a.Namespace == "" {
+				p.mergeSeen[a.Key] = struct{}{}
+			}
+		}
+	}
 	for _, a := range attr {
-		if _, ok := n.Attrib(a.Key); !ok {
+		if _, ok := p.mergeSeen[a.Key]; !ok {
+			p.mergeSeen[a.Key] = struct{}{}
 			n.Attr = append(n.Attr, a)
 		}
 	}

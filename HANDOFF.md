@@ -16,11 +16,13 @@ When Josh says "halt and prepare for handoff":
 
 ## Start here
 
-**Coordination files stay in the repo (Josh, standing rule):** "Make sure it is known that all md files like tasks handoff morning shorthand etc will stay in the repo!" HANDOFF.md, TASKS.md, MORNING.md (radlib root, Josh's list), SHORTHAND.md, TEAM.md, DECISIONS.md and PLAN.md are committed and pushed to main, never kept only in a workspace.
+**Coordination files stay in the repo (Josh, standing rule):** "Make sure it is known that all md files like tasks handoff morning shorthand etc will stay in the repo!" HANDOFF.md, TASKS.md (with Josh's list under "Needs Josh"), SHORTHAND.md, TEAM.md, DECISIONS.md and PLAN.md are committed and pushed to main, never kept only in a workspace.
 
 Written by: the Library Manager's team (lead session session_0128EypZtoaAzXnzsSL2NX6U), Wednesday 2026-12-09, 3:40 PM CT. Picked up from the other team's 3 PM hand-off.
 
 **Goal (Josh, 3:20 PM CT):** "We are trying to reach a point where the only branch left is main." Every branch is merged (fixes, tests, docs), merged labelled EXPERIMENTAL, WORK IN PROGRESS (paused features and sketch code), or deleted once nothing unique is lost. No release or tag talk until only main is left. Only radlib-go and radui-go are worked on; RadTrace and MentorSoft are paused.
+
+**What goes where:** see TEAM.md "What goes where". Josh's decisions and tests are in TASKS.md "Needs Josh" (MORNING.md was folded in there).
 
 **Read next:** SHORTHAND.md (the only shorthand reference; all session output is shorthand), TEAM.md, TASKS.md (lead-team pickup L1-L6 and the branch log), PLAN.md, DECISIONS.md (settled; don't reopen).
 

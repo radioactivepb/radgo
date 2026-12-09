@@ -184,7 +184,13 @@ func (f *freedesktop) send(ctx context.Context, id string, n *Notification) erro
 	case n.Timeout < 0:
 		timeout = 0
 	case n.Timeout > 0:
-		timeout = int32(min(n.Timeout.Milliseconds(), 1<<31-1))
+		// Rounded up: under a millisecond would be 0, which means
+		// "until dismissed".
+		ms := n.Timeout.Milliseconds()
+		if n.Timeout%time.Millisecond != 0 {
+			ms++
+		}
+		timeout = int32(min(ms, 1<<31-1))
 	}
 	f.mu.Lock()
 	replaces := f.server[id]

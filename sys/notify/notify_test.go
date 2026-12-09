@@ -283,3 +283,26 @@ func TestEmptyReplies(t *testing.T) {
 	try("Send", func() error { return f.send(ctx, "n1", &Notification{Title: "t"}) })
 	try("Capabilities", func() error { _, err := f.capabilities(ctx); return err })
 }
+
+// TestShortTimeout checks that a timeout under a millisecond is sent as
+// 1 ms, not as 0, which the protocol reads as "never expire".
+func TestShortTimeout(t *testing.T) {
+	startBus(t)
+	srv := newFakeServer(t)
+	n, err := New(Options{AppName: "Test", Backend: Freedesktop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	for _, c := range []struct {
+		d    time.Duration
+		want int32
+	}{{500 * time.Microsecond, 1}, {time.Millisecond, 1}, {1500 * time.Microsecond, 2}, {2 * time.Second, 2000}, {time.Duration(1<<63 - 1), 1<<31 - 1}} {
+		if _, err := n.Send(context.Background(), Notification{Title: "t", Timeout: c.d}); err != nil {
+			t.Fatal(err)
+		}
+		if got := srv.last().timeout; got != c.want {
+			t.Errorf("Timeout %v sent as %d ms, want %d", c.d, got, c.want)
+		}
+	}
+}

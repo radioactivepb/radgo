@@ -5,6 +5,43 @@
 // unsafe methods, and supports the Fetch Standard's cache modes per
 // request.
 //
+// # When to use it
+//
+// Use it to give an http.Client the cache a single user agent keeps: a
+// browser, a crawler, or a command-line tool that fetches the same URLs
+// again. It is a private cache: it stores responses marked private and
+// responses to requests with credentials, so do not put one Transport in
+// front of several users, as a shared proxy or CDN cache would need
+// (RFC 9111 "shared cache" rules are not applied). It caches only GET (HEAD
+// is answered from GET entries); other methods pass through and invalidate.
+// It does not decode bodies: what is stored and returned is the body as
+// the Base transport returned it.
+//
+// # Quick start
+//
+// Wrap a transport and use the client as usual:
+//
+//	client := &http.Client{Transport: &httpcache.Transport{}}
+//	resp, err := client.Get("https://example.com/")
+//
+// The zero Transport sends requests with http.DefaultTransport and keeps
+// up to 64 MiB in memory (MemoryStore); set Store to a DiskStore to keep
+// entries across runs. Set the Transport's fields before its first use and
+// do not change them afterwards; RoundTrip may then be called from many
+// goroutines at once. To choose a Fetch cache mode for one request, pass
+// its context through WithMode; to keep sites apart, through WithPartition.
+// Each response says how it was answered in its Cache-Status field: read
+// it with CacheStatusMember(resp.Header, CacheStatusName), which gives,
+// for example, "radlib; hit" or "radlib; fwd=miss; stored".
+//
+// A response is stored only once the caller has read its body to the end
+// (io.EOF) and only if the Store accepts it. "stored" in Cache-Status
+// therefore means "will be stored if the body is read fully": a body that
+// is closed early, grows past MaxEntryBytes, or that the Store refuses
+// (MemoryStore and DiskStore refuse entries over an eighth of their
+// MaxBytes) leaves nothing stored, and the response still says "stored".
+// Store errors are never reported to the caller; a failed Get is a miss.
+//
 // # Cache-Status
 //
 // Every response the Transport returns carries a Cache-Status field
@@ -76,23 +113,37 @@ func modeOf(req *http.Request) Mode {
 	return ModeDefault
 }
 
-// CacheStatusName is the cache name used in Cache-Status fields.
+// CacheStatusName is the cache identifier, an sf-token, of the member a
+// Transport appends to the Cache-Status field of every response it returns
+// (see the package documentation). Pass it to CacheStatusMember or
+// CutCacheStatus to find that member. An origin server or another cache
+// may send a member with the same name; the Transport's own is the last.
 const CacheStatusName = "radlib"
 
-// Transport is a caching http.RoundTripper.
+// Transport is a caching http.RoundTripper. The zero value is ready to use
+// with the defaults below. Set its fields before the first RoundTrip and
+// do not change them afterwards; RoundTrip is then safe for concurrent use
+// by multiple goroutines, as long as Base and Store are. A Transport must
+// not be copied after first use.
 type Transport struct {
 	// Base sends requests to the network. Default http.DefaultTransport.
 	Base http.RoundTripper
 	// Store holds entries. Default a 64 MiB MemoryStore.
 	Store Store
-	// MaxEntryBytes is the largest body stored. Default 8 MiB.
+	// MaxEntryBytes is the largest body stored, in bytes. Zero or less
+	// means the default, 8 MiB. A larger response is passed through
+	// without being stored.
 	MaxEntryBytes int64
 	// HeuristicFraction is the share of (Date - Last-Modified) used as
-	// freshness when a response has no explicit lifetime. Default 0.1;
-	// the result is capped at HeuristicMax (default 7 days).
+	// freshness when a response has no explicit lifetime (RFC 9111
+	// 4.2.2). Zero or less means the default, 0.1, so heuristic freshness
+	// cannot be turned off this way.
 	HeuristicFraction float64
-	HeuristicMax      time.Duration
-	// Now returns the current time. Default time.Now.
+	// HeuristicMax caps heuristic freshness. Zero or less means the
+	// default, 7 days.
+	HeuristicMax time.Duration
+	// Now returns the current time; it is used for Age and freshness and
+	// the stored request and response times. Default time.Now.
 	Now func() time.Time
 
 	once     sync.Once
@@ -166,7 +217,41 @@ func PartitionKey(p string, u *url.URL) string {
 // HTTP cache would answer 504).
 var ErrOnlyIfCached = errors.New("httpcache: only-if-cached and nothing stored")
 
-// RoundTrip implements http.RoundTripper.
+// RoundTrip implements http.RoundTripper. It answers req from the Store
+// when it may, and otherwise sends it, or a conditional request built from
+// it, with Base.
+//
+// Only GET responses are stored. A HEAD request is answered from a stored
+// GET response; a HEAD miss goes to the network and is not stored, and a
+// HEAD whose revalidation gets a full response removes the stored entry.
+// Other methods are sent as they are; an unsafe one (not GET, HEAD,
+// OPTIONS or TRACE) answered below 400 invalidates the stored entries for
+// its URL and for a same-origin Location or Content-Location. A request
+// with a Range field, in ModeNoStore, or with Cache-Control: no-store
+// bypasses the cache: it is sent as is, nothing is read or stored, and
+// Cache-Status says fwd=bypass.
+//
+// The mode comes from WithMode (ModeDefault without it). In ModeDefault
+// the request's own fields can change it: Cache-Control: no-cache (or
+// Pragma: no-cache with no Cache-Control) acts as ModeNoCache, and
+// Cache-Control: only-if-cached as ModeOnlyIfCached. The request's
+// max-age, min-fresh and max-stale directives are honoured.
+//
+// A stale response within its stale-while-revalidate window is returned
+// at once and revalidated in the background: that request is detached
+// from req's context (it is not cancelled with it, but keeps its values),
+// times out after one minute, and runs at most once per key at a time.
+//
+// Errors: ErrOnlyIfCached in ModeOnlyIfCached (or for an only-if-cached
+// request) when nothing usable is stored; otherwise Base's error, returned
+// unchanged, unless a stored response may be served under
+// stale-if-error. A 5xx response is not an error: it is returned (or,
+// during revalidation within stale-if-error, replaced by the stored
+// response). Store errors are not returned; see the package documentation.
+//
+// As with any RoundTripper, the caller owns the returned response and must
+// read and close its Body. A response marked "stored" is stored only when
+// its Body is read to the end.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	t.init()
 	mode := modeOf(req)

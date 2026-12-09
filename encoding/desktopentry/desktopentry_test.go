@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -205,5 +207,69 @@ func FuzzExec(f *testing.F) {
 			t.Fatalf("QuoteArgs(%q) expands to %q, %v", args, lit, err)
 		}
 		Expand(s, []string{"/a", "-b"}, "i", "n", "/k")
+	})
+}
+
+// scalesLinearly finds an n for which f(n) takes at least 50 ms, then
+// compares it with f(8n): about 8 times as long for linear code, 64 for
+// quadratic. Small and large runs alternate, each after a GC and the best
+// of three, and it fails only if three attempts in a row exceed 24 times,
+// so load that comes and goes does not fail it.
+func scalesLinearly(t *testing.T, f func(n int)) {
+	t.Helper()
+	run := func(n int) time.Duration {
+		runtime.GC()
+		start := time.Now()
+		f(n)
+		return time.Since(start)
+	}
+	n := 1000
+	for run(n) < 50*time.Millisecond && n < 1<<22 {
+		n *= 2
+	}
+	var small, large time.Duration
+	for attempt := 0; attempt < 3; attempt++ {
+		small, large = time.Duration(1<<62), time.Duration(1<<62)
+		for i := 0; i < 3; i++ {
+			small = min(small, run(n))
+			large = min(large, run(8*n))
+		}
+		if large <= 24*small {
+			return
+		}
+	}
+	t.Errorf("%d items took %v, %d took %v: not linear", n, small, 8*n, large)
+}
+
+// Entry.File went through Group.Set (a scan of the group) for each extra
+// key and sorted them with an insertion sort.
+func TestEntryFileManyExtraKeys(t *testing.T) {
+	scalesLinearly(t, func(n int) {
+		e := &Entry{Name: "x", Extra: map[string]string{}}
+		for i := 0; i < n; i++ {
+			e.Extra[fmt.Sprintf("X-Key-%06d", n-i)] = "v"
+		}
+		f := e.File()
+		keys := f.Group("Desktop Entry").Keys()
+		if len(keys) != n+3 || !sort.StringsAreSorted(keys[3:]) { // Type, Version, Name first
+			t.Fatalf("%d keys, sorted=%v", len(keys), sort.StringsAreSorted(keys[3:]))
+		}
+	})
+}
+
+func TestEntryFileManyActions(t *testing.T) {
+	scalesLinearly(t, func(n int) {
+		e := &Entry{Name: "x"}
+		for i := 0; i < n; i++ {
+			e.Actions = append(e.Actions, Action{ID: fmt.Sprintf("a%d", i), Name: "n"})
+		}
+		e.Actions = append(e.Actions, Action{ID: "a0", Name: "again"})
+		f := e.File()
+		if len(f.Groups) != n+1 {
+			t.Fatalf("%d groups", len(f.Groups))
+		}
+		if v, _ := f.Group("Desktop Action a0").Get("Name"); v != "again" {
+			t.Fatalf("repeated ID: Name = %q", v)
+		}
 	})
 }

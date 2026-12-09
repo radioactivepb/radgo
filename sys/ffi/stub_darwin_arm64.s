@@ -1,17 +1,27 @@
 #include "textflag.h"
 
 // stub is a C function (see stub_darwin.go). With the C calling
-// convention it may clobber x0-x18 and d0-d7 and d16-d31, and must keep
-// x19-x28, d8-d15, the frame pointer and the link register.
+// convention it may clobber x0-x17 and d0-d7 and d16-d31, and must keep
+// x19-x28, d8-d15, the frame pointer and the link register. x18 is
+// Apple's platform register: never touch it.
+//
+// Go's assembler uses R27 (REGTMP) for a load from or store to a symbol
+// (MOVD sym(SB), Rn), for some large constants, and, when building with
+// -dynlink (-buildmode=plugin), for every symbol address it takes from
+// the GOT. Symbol values are loaded through their address in the
+// destination register, which needs no R27 in a normal build, and x27 is
+// saved and restored as well for -dynlink builds. asm_test.go assembles
+// both ways and checks the callee-saved registers.
 //
 // Frame (176 bytes): 0 fp, 8 lr, 16 x19, 24 x20, 32-95 x0-x7,
-// 96-159 d0-d7, 160 x21.
+// 96-159 d0-d7, 160 x21, 168 x27.
 TEXT ·stub(SB),NOSPLIT|NOFRAME,$0-0
 	SUB	$176, RSP
 	STP	(R29, R30), 0(RSP)
 	MOVD	RSP, R29
 	STP	(R19, R20), 16(RSP)
 	MOVD	R21, 160(RSP)
+	MOVD	R27, 168(RSP)
 	STP	(R0, R1), 32(RSP)
 	STP	(R2, R3), 48(RSP)
 	STP	(R4, R5), 64(RSP)
@@ -61,14 +71,17 @@ retain:
 	LSR	R21, R11, R11
 	TBZ	$0, R11, retainit
 	// Copy: x0 = [arg copy], recorded in the argument's place.
-	MOVD	·stubCopySel(SB), R1
-	MOVD	·stubMsgSend(SB), R16
+	MOVD	$·stubCopySel(SB), R1
+	MOVD	(R1), R1
+	MOVD	$·stubMsgSend(SB), R16
+	MOVD	(R16), R16
 	BL	(R16)
 	ADD	$32, RSP, R12
 	MOVD	R0, (R12)(R21<<3)
 	B	next
 retainit:
-	MOVD	·stubRetain(SB), R16
+	MOVD	$·stubRetain(SB), R16
+	MOVD	(R16), R16
 	BL	(R16)
 next:
 	ADD	$1, R21
@@ -126,6 +139,7 @@ reply:
 	FMOVD	48(R19), F3
 
 out:
+	MOVD	168(RSP), R27
 	MOVD	160(RSP), R21
 	LDP	16(RSP), (R19, R20)
 	LDP	0(RSP), (R29, R30)

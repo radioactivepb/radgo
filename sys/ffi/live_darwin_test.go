@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"math"
 	"runtime"
+	"strings"
 	"testing"
 	"unsafe"
 )
@@ -125,6 +126,14 @@ func TestLiveSymErrors(t *testing.T) {
 	if _, err := libSystem(t).Sym("no_such_symbol_xyz"); err == nil {
 		t.Fatal("Sym of missing symbol succeeded")
 	}
+	// A NUL would cut the name short in C: "malloc\x00x" must not find
+	// malloc, nor a path with a NUL load the library before it.
+	if _, err := Library(RTLD_DEFAULT).Sym("malloc\x00x"); err == nil {
+		t.Fatal("Sym of a name with NUL succeeded")
+	}
+	if _, err := Open("/usr/lib/libSystem.B.dylib\x00/nonexistent", RTLD_NOW); err == nil {
+		t.Fatal("Open of a path with NUL succeeded")
+	}
 	// RTLD_DEFAULT finds symbols in already-loaded images.
 	if _, err := Library(RTLD_DEFAULT).Sym("malloc"); err != nil {
 		t.Fatal(err)
@@ -132,3 +141,87 @@ func TestLiveSymErrors(t *testing.T) {
 }
 
 var runtimeArm64 = runtime.GOARCH == "arm64"
+
+// growStack uses far more than a new goroutine's initial stack (even
+// with the runtime's adaptive initial size), so that the stack is copied
+// somewhere else while it runs.
+//
+//go:noinline
+func growStack(n int) byte {
+	var pad [256]byte
+	pad[n%len(pad)] = byte(n)
+	if n == 0 {
+		return pad[0]
+	}
+	return growStack(n-1) + pad[n%len(pad)]
+}
+
+// stackMoved reports whether the stack holding mark was copied since
+// its address was before.
+func stackMoved(mark *byte, before uintptr) bool { return uintptr(unsafe.Pointer(mark)) != before }
+
+func TestLivePtrSurvivesStackGrowth(t *testing.T) {
+	// buf's address reaches C only as a uintptr. If buf stayed on the
+	// goroutine stack, the copy made when the stack grows would leave the
+	// frame pointing at the old stack, and memset would write there.
+	memset := libSystem(t).MustSym("memset")
+	got := make(chan string)
+	moved := make(chan bool, 1)
+	go func() {
+		var mark byte
+		before := uintptr(unsafe.Pointer(&mark))
+		var buf [32]byte
+		var f Frame
+		f.Ptr(unsafe.Pointer(&buf[0])).Int('x').Int(uintptr(len(buf)))
+		growStack(1024)
+		moved <- stackMoved(&mark, before)
+		if err := f.Call(memset); err != nil {
+			t.Error(err)
+		}
+		got <- string(buf[:])
+	}()
+	s := <-got
+	if !<-moved {
+		t.Fatal("the stack did not move: the test checks nothing")
+	}
+	if s != strings.Repeat("x", 32) {
+		t.Fatalf("memset through Ptr wrote %q", s)
+	}
+}
+
+func TestLiveCallPointerSurvivesStackGrowth(t *testing.T) {
+	// The same for Call: the uintptr(unsafe.Pointer(...)) argument is made
+	// before Call runs, and the stack may grow inside Call. testHookCall
+	// makes it grow there every time.
+	//
+	// The goroutine that makes the call sets the hook just before Call and
+	// clears it just after, before it sends on got, so the hook is gone
+	// before the test returns and the next test cannot see it. The send on
+	// moved does not block: if the hook fires more than once, only the
+	// first answer is kept.
+	memset := libSystem(t).MustSym("memset")
+	got := make(chan string)
+	moved := make(chan bool, 1)
+	go func() {
+		var buf [32]byte
+		testHookCall = func() {
+			var mark byte
+			before := uintptr(unsafe.Pointer(&mark))
+			growStack(1024)
+			select {
+			case moved <- stackMoved(&mark, before):
+			default:
+			}
+		}
+		Call(memset, uintptr(unsafe.Pointer(&buf[0])), 'x', uintptr(len(buf)))
+		testHookCall = nil
+		got <- string(buf[:])
+	}()
+	s := <-got
+	if !<-moved {
+		t.Fatal("the stack did not move inside Call: the test checks nothing")
+	}
+	if s != strings.Repeat("x", 32) {
+		t.Fatalf("memset through Call wrote %q", s)
+	}
+}

@@ -27,19 +27,29 @@ var env = dirs.Default
 // ~/.local/share/applications, a shared-mime-info package for file types
 // with Patterns, and the defaults in ~/.config/mimeapps.list, then
 // refreshes the desktop's caches when the tools are installed.
+//
+// The ID must be usable as a file name, schemes must follow RFC 3986 and
+// MIME types be type/subtype: anything else is refused before a file is
+// written.
 func Register(app App, t Types) error {
-	if app.ID == "" {
-		return errors.New("assoc: App.ID is empty")
+	if err := checkID(app.ID); err != nil {
+		return err
 	}
 	d := env()
 	var mimes []string
 	for _, s := range t.Schemes {
+		if err := checkScheme(s); err != nil {
+			return err
+		}
 		mimes = append(mimes, "x-scheme-handler/"+strings.ToLower(s))
 	}
 	var defined []FileType
 	for _, f := range t.Files {
 		if f.MIME == "" {
 			return errors.New("assoc: FileType without MIME")
+		}
+		if err := checkMIME(f.MIME); err != nil {
+			return err
 		}
 		mimes = append(mimes, f.MIME)
 		if len(f.Patterns) > 0 {
@@ -64,6 +74,9 @@ func Register(app App, t Types) error {
 // Unregister removes what Register wrote: the defaults pointing at the
 // program, its MIME package, and the desktop file if Register created it.
 func Unregister(app App) error {
+	if err := checkID(app.ID); err != nil {
+		return err
+	}
 	d := env()
 	desktop := app.ID + ".desktop"
 	if err := setDefaults(d, desktop, nil, false); err != nil {
@@ -308,7 +321,7 @@ func IsDefault(app App, t Types) (bool, error) {
 func Open(ctx context.Context, target string) error {
 	if p, err := exec.LookPath("xdg-open"); err == nil {
 		var stderr bytes.Buffer
-		cmd := exec.CommandContext(ctx, p, target)
+		cmd := exec.CommandContext(ctx, p, optionSafe(target))
 		cmd.Stderr = &stderr
 		if err := cmd.Run(); err != nil {
 			return fmt.Errorf("assoc: xdg-open: %v: %s", err, strings.TrimSpace(stderr.String()))

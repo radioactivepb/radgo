@@ -2,6 +2,7 @@ package zstd_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -52,4 +53,22 @@ func ExampleBuildDict() {
 	// Output:
 	// true
 	// true <nil>
+}
+
+// An HTTP client decoding Content-Encoding: zstd limits the window to
+// 8 MiB, as RFC 9659 asks.
+func ExampleNewReaderOptions() {
+	var buf bytes.Buffer
+	w, _ := zstd.NewWriter(&buf, &zstd.WriterOptions{WindowLog: 24}) // 16 MiB
+	io.WriteString(w, "a frame that asks for a large window")
+	w.Close()
+
+	r, err := zstd.NewReaderOptions(&buf, &zstd.ReaderOptions{MaxWindow: zstd.HTTPMaxWindow})
+	if err != nil {
+		panic(err)
+	}
+	defer r.Close()
+	_, err = io.ReadAll(r)
+	fmt.Println(errors.Is(err, zstd.ErrWindowTooLarge))
+	// Output: true
 }

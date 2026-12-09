@@ -27,9 +27,12 @@ var Folders = []Folder{Desktop, Documents, Downloads, Music, Pictures, Videos, T
 // user-dirs.dirs from ConfigHome, as xdg-user-dir does; a folder the file
 // does not name, or names as the home directory itself (how a disabled
 // folder is written), is the home directory, except that the Desktop
-// defaults to ~/Desktop. On macOS and Windows the folders have fixed names
-// under the home directory (Movies for Videos on macOS); folders the system
-// has no equivalent of (Templates, and Public on Windows) return "".
+// defaults to ~/Desktop. On macOS the folders have fixed names under the
+// home directory (Movies for Videos). On Windows, Default's Dirs asks the
+// shell, which knows where a folder was moved (by OneDrive's folder
+// backup, Group Policy or the user); without that answer the folder is
+// taken to be under the home directory. Folders the system has no
+// equivalent of (Templates, and Public on Windows) return "".
 func (d *Dirs) User(f Folder) string {
 	if d.home == "" {
 		return ""
@@ -38,7 +41,13 @@ func (d *Dirs) User(f Folder) string {
 	case "darwin":
 		return d.fixed(f, "Desktop", "Documents", "Downloads", "Music", "Pictures", "Movies", "", "Public")
 	case "windows":
-		return d.fixed(f, "Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "", "")
+		p := d.fixed(f, "Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "", "")
+		if p != "" && d.known != nil {
+			if k := d.known(f); k != "" {
+				return k
+			}
+		}
+		return p
 	}
 	if p, ok := d.userDirsFile()[f]; ok && p != d.home {
 		return p

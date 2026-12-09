@@ -35,6 +35,7 @@ package ffi
 import (
 	"errors"
 	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -75,6 +76,16 @@ const (
 
 // Frame holds the arguments and results of one C call. Its layout is shared
 // with the assembly trampolines; do not reorder fields.
+//
+// R0 and R1 are whole registers. For a result narrower than 64 bits (int,
+// OSStatus, BOOL, bool) only the low bits are defined: convert with
+// int32(f.R0), or test f.R0&0xff for a BOOL. On arm64 a struct result of
+// more than 16 bytes that is not four or fewer doubles (CGAffineTransform)
+// is returned through a pointer in x8, which Frame cannot pass.
+//
+// Calls run on the calling goroutine's thread, in a system call as far
+// as the scheduler is concerned, so a long C call (an event loop) ties up
+// that thread but not the program.
 type Frame struct {
 	fn     uintptr           // 0
 	ints   [maxInt]uintptr   // 8
@@ -86,6 +97,11 @@ type Frame struct {
 
 	ni, nf int
 	err    error
+
+	// keep holds the pointers given to Ptr, so that what they point to
+	// stays alive until Call returns.
+	keep  [maxInt + maxStack]unsafe.Pointer
+	nkeep int
 }
 
 // intRegs is the number of integer argument registers on this platform.
@@ -110,9 +126,33 @@ func (f *Frame) Int(v uintptr) *Frame {
 	return f.Stack(v)
 }
 
-// Ptr adds a pointer argument. The caller must keep the pointee alive and
-// unmoved for the duration of the call (heap memory, or runtime.KeepAlive).
-func (f *Frame) Ptr(p unsafe.Pointer) *Frame { return f.Int(uintptr(p)) }
+// Ptr adds a pointer argument. What p points to is moved to the heap, so
+// that a growing goroutine stack cannot move it before the call, and the
+// frame keeps it alive until Call returns. A pointer added any other way
+// (Int or Stack with a uintptr) gets neither guarantee.
+func (f *Frame) Ptr(p unsafe.Pointer) *Frame {
+	escapes(p)
+	if f.nkeep < len(f.keep) {
+		f.keep[f.nkeep] = p
+		f.nkeep++
+	}
+	return f.Int(uintptr(p))
+}
+
+// escapes makes p escape to the heap in the compiler's escape analysis.
+// Without it, a variable whose address only reaches C as a uintptr may
+// be put on the goroutine stack, which is copied elsewhere when it grows:
+// C would then read or write the old copy. The store never happens.
+func escapes(p unsafe.Pointer) {
+	if escapeSink.never {
+		escapeSink.p = p
+	}
+}
+
+var escapeSink struct {
+	never bool
+	p     unsafe.Pointer
+}
 
 // Bool adds a C bool / Objective-C BOOL argument.
 func (f *Frame) Bool(v bool) *Frame {
@@ -154,13 +194,26 @@ func (f *Frame) Call(fn uintptr) error {
 		return errors.New("ffi: call of nil function")
 	}
 	f.fn = fn
+	if testHookCall != nil {
+		testHookCall()
+	}
 	syscall_syscall6(trampolineABI0, uintptr(unsafe.Pointer(f)), 0, 0, 0, 0, 0)
 	runtime.KeepAlive(f)
 	return nil
 }
 
+// testHookCall, set only by tests, runs inside Frame.Call once the
+// arguments are in the frame, just before the C call: a test grows the
+// stack there to check that pointer arguments do not go stale.
+var testHookCall func()
+
 // Call is a convenience for functions that take only integer arguments and
-// return an integer or pointer.
+// return an integer or pointer. As with syscall.Syscall, a pointer passed
+// as uintptr(unsafe.Pointer(p)) written in the call itself is moved to
+// the heap and kept alive until Call returns; a uintptr computed earlier
+// is not.
+//
+//go:uintptrescapes
 func Call(fn uintptr, args ...uintptr) uintptr {
 	f := new(Frame)
 	for _, a := range args {
@@ -173,7 +226,8 @@ func Call(fn uintptr, args ...uintptr) uintptr {
 }
 
 // CString returns a NUL-terminated copy of s on the Go heap. Keep the
-// returned slice alive while C uses it.
+// returned slice alive while C uses it. C sees s only up to its first
+// NUL byte, if it has one.
 func CString(s string) []byte {
 	b := make([]byte, len(s)+1)
 	copy(b, s)
@@ -197,6 +251,9 @@ type Library uintptr
 
 // Open loads a dynamic library or framework binary.
 func Open(path string, mode int) (Library, error) {
+	if strings.IndexByte(path, 0) >= 0 {
+		return 0, errors.New("ffi: dlopen: path contains NUL")
+	}
 	p := CString(path)
 	h, _, _ := syscall_syscall6(libc_dlopen_trampoline_addr, uintptr(unsafe.Pointer(&p[0])), uintptr(mode), 0, 0, 0, 0)
 	runtime.KeepAlive(p)
@@ -208,6 +265,9 @@ func Open(path string, mode int) (Library, error) {
 
 // Sym looks up a symbol in the library.
 func (l Library) Sym(name string) (uintptr, error) {
+	if strings.IndexByte(name, 0) >= 0 {
+		return 0, errors.New("ffi: dlsym: name contains NUL")
+	}
 	p := CString(name)
 	h, _, _ := syscall_syscall6(libc_dlsym_trampoline_addr, uintptr(l), uintptr(unsafe.Pointer(&p[0])), 0, 0, 0, 0)
 	runtime.KeepAlive(p)

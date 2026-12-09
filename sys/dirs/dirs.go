@@ -25,9 +25,9 @@
 // On macOS the XDG variables are ignored, as os.UserConfigDir does, and the
 // folders under ~/Library are used: Application Support for configuration,
 // data and state, Caches for caches, Logs for logs. On Windows, %AppData%
-// holds configuration and data, %LocalAppData% state and caches; the user
-// folders are taken to be under the home directory because finding them
-// exactly needs the shell API.
+// holds configuration and data, %LocalAppData% state and caches, and
+// Default asks the shell for the user folders (SHGetKnownFolderPath); a
+// Dirs made with New takes them to be under the home directory.
 //
 // Nothing here touches the disk except reading user-dirs.dirs; directories
 // are not created. Use Ensure (permissions 0700, as the specification asks)
@@ -49,13 +49,17 @@ type Dirs struct {
 	home   string
 	read   func(path string) ([]byte, error)
 	uid    int
+	known  func(Folder) string // Windows shell known folders, or nil
 }
 
 // Default describes the running process: its operating system, environment
-// and home directory.
+// and home directory. On Windows it also asks the shell where the user's
+// folders are (see User).
 func Default() *Dirs {
 	home, _ := os.UserHomeDir()
-	return New(runtime.GOOS, os.Getenv, home, os.ReadFile, os.Getuid())
+	d := New(runtime.GOOS, os.Getenv, home, os.ReadFile, os.Getuid())
+	d.known = knownFolder
+	return d
 }
 
 // New describes a chosen environment, for tests and for programs that act on
@@ -69,10 +73,17 @@ func New(goos string, getenv func(string) string, home string, read func(string)
 	if read == nil {
 		read = func(string) ([]byte, error) { return nil, os.ErrNotExist }
 	}
-	return &Dirs{goos: goos, getenv: getenv, home: home, read: read, uid: uid}
+	d := &Dirs{goos: goos, getenv: getenv, home: home, read: read, uid: uid}
+	if !d.isAbs(home) {
+		// A relative $HOME (HOME=. in a service unit, say) would put every
+		// default under the working directory; treat it as no home.
+		d.home = ""
+	}
+	return d
 }
 
-// Home returns the home directory.
+// Home returns the home directory, or "" if it is unknown or not an
+// absolute path.
 func (d *Dirs) Home() string { return d.home }
 
 // abs returns the variable's value if it is an absolute path, else "".
@@ -248,10 +259,32 @@ func (d *Dirs) list(env string, def ...string) []string {
 // TempRuntimeDir returns the fallback for a missing runtime directory: a
 // directory named for the user in the system's temporary directory. The
 // caller must create it with mode 0700 and check that it is owned by the
-// user: EnsurePrivate does both.
+// user: EnsurePrivate does both. On Windows it is in the user's own
+// temporary directory (%TMP%, %TEMP%, or AppData\Local\Temp), or "" if
+// that is unknown. Releases before this change (v0.4.0 and earlier)
+// used \tmp\runtime-<uid> there, so a program built with an older version
+// and one built with a newer one use different directories: during an
+// upgrade the two don't see each other's sockets or locks (app/instance
+// would not find a running instance of the other version, once it
+// supports Windows).
 func (d *Dirs) TempRuntimeDir(app string) string {
-	tmp := d.getenv("TMPDIR")
-	if tmp == "" || !d.isAbs(tmp) {
+	var tmp string
+	if d.goos == "windows" {
+		// Not \tmp: that is a folder at the root of the current drive,
+		// which other users can create first and EnsurePrivate does not
+		// check on Windows.
+		if tmp = d.abs("TMP"); tmp == "" {
+			tmp = d.abs("TEMP")
+		}
+		if tmp == "" {
+			if local := d.winDir("LocalAppData", "AppData", "Local"); local != "" {
+				tmp = d.join(local, "Temp")
+			}
+		}
+		if tmp == "" {
+			return ""
+		}
+	} else if tmp = d.getenv("TMPDIR"); tmp == "" || !d.isAbs(tmp) {
 		tmp = "/tmp"
 	}
 	return d.join(tmp, "runtime-"+itoa(d.uid), app)

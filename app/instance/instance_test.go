@@ -3,11 +3,14 @@
 package instance
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -149,5 +152,106 @@ func TestUnsafeFallbackDirRefused(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(victim); string(b) != "precious" {
 		t.Fatalf("the lock followed a planted link and overwrote a file: %q", b)
+	}
+}
+
+// A local peer that connects and sends nothing held Close (and with it
+// the lock) for the 30 second connection deadline.
+func TestCloseWithIdlePeer(t *testing.T) {
+	o := &Options{Dir: t.TempDir()}
+	inst, err := Lock("org.example.Idle", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sock, _ := paths("org.example.Idle", o)
+	var peers []net.Conn
+	for i := 0; i < 3; i++ {
+		c, err := net.Dial("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		peers = append(peers, c)
+	}
+	// One more that has sent half a frame header.
+	peers[2].Write([]byte{0, 0})
+	time.Sleep(50 * time.Millisecond)
+	done := make(chan struct{})
+	go func() { inst.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close waits for idle peers")
+	}
+	if inst2, err := Lock("org.example.Idle", o); err != nil {
+		t.Errorf("relock: %v", err)
+	} else {
+		inst2.Close()
+	}
+}
+
+// A frame header that announces 16 MiB must not allocate 16 MiB before
+// any of it arrives.
+func TestFrameAllocatesAsItArrives(t *testing.T) {
+	o := &Options{Dir: t.TempDir()}
+	inst, err := Lock("org.example.Alloc", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close()
+	_, sock, _ := paths("org.example.Alloc", o)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for i := 0; i < 20; i++ {
+		c, err := net.Dial("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		c.Write([]byte{0x01, 0x00, 0x00, 0x00}) // 16 MiB
+	}
+	time.Sleep(200 * time.Millisecond)
+	runtime.ReadMemStats(&after)
+	if n := after.TotalAlloc - before.TotalAlloc; n > 64<<20 {
+		t.Errorf("20 idle connections allocated %d MiB", n>>20)
+	}
+	// A real frame still arrives whole, in pieces.
+	go func() {
+		for m := range inst.Messages() {
+			m.Reply(m.Data)
+		}
+	}()
+	data := make([]byte, 3<<20)
+	for i := range data {
+		data[i] = byte(i * 7)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	reply, err := Call(ctx, "org.example.Alloc", o, Message{Data: data})
+	if err != nil || !bytes.Equal(reply, data) {
+		t.Fatalf("3 MiB call: %d bytes back, %v", len(reply), err)
+	}
+}
+
+// A reply made just before Close must reach the sender: serve's select
+// saw both the reply and done ready and could pick the empty reply.
+func TestReplyBeforeClose(t *testing.T) {
+	for i := 0; i < 300; i++ {
+		o := &Options{Dir: t.TempDir()}
+		inst, err := Lock("org.example.Late", o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			m := <-inst.Messages()
+			m.Reply([]byte("answer"))
+			inst.Close()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		reply, err := Call(ctx, "org.example.Late", o, Message{})
+		cancel()
+		if err != nil || string(reply) != "answer" {
+			t.Fatalf("round %d: reply %q, %v", i, reply, err)
+		}
 	}
 }

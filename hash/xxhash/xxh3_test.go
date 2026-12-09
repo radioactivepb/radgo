@@ -109,3 +109,26 @@ func BenchmarkSum64(b *testing.B) {
 		Sum64(in, 0)
 	}
 }
+
+// FuzzStreaming checks that writing in arbitrary pieces gives the same
+// hash as hashing at once, for every digest.
+func FuzzStreaming(f *testing.F) {
+	f.Add(lcgBytes(3000), uint64(0), uint16(7))
+	f.Add(lcgBytes(241), uint64(9), uint16(1))
+	f.Add(lcgBytes(2049), uint64(1<<63), uint16(1024))
+	f.Fuzz(func(t *testing.T, b []byte, seed uint64, step uint16) {
+		s := int(step)%2048 + 1
+		d3, d128, d64, d32 := New3(seed), New128(seed), New64(seed), New32(uint32(seed))
+		for i := 0; i < len(b); i += s {
+			j := min(i+s, len(b))
+			d3.Write(b[i:j])
+			d128.Write(b[i:j])
+			d64.Write(b[i:j])
+			d32.Write(b[i:j])
+		}
+		if d3.Sum64() != Sum3(b, seed) || d128.Sum128() != Sum128(b, seed) ||
+			d64.Sum64() != Sum64(b, seed) || d32.Sum32() != Sum32(b, uint32(seed)) {
+			t.Fatalf("%d bytes in steps of %d, seed %d: streaming differs", len(b), s, seed)
+		}
+	})
+}

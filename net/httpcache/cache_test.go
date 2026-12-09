@@ -8,7 +8,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -529,4 +531,94 @@ func TestNotModifiedSelection(t *testing.T) {
 			}
 		})
 	}
+}
+
+// fillDiskStore puts 50 entries of 512 bytes into s (MaxBytes 8 KiB)
+// next to foreign files under dir, and checks that the foreign files
+// survive, are not counted, and that the store's files stay under the
+// limit.
+func fillDiskStore(t *testing.T, s *DiskStore, dir string) {
+	t.Helper()
+	foreign := map[string]string{
+		"mine.txt":                         strings.Repeat("m", 2048),
+		"cd":                               "a file named like a subdirectory",
+		filepath.Join("notes", "todo.txt"): strings.Repeat("n", 2048),
+		filepath.Join("ab", "readme"):      "not an entry name",
+		filepath.Join("ab", strings.Repeat("c", 64)): "hex name under the wrong prefix",
+		filepath.Join("Ef", strings.Repeat("e", 64)): "wrong prefix under an upper-case directory",
+	}
+	for name, data := range foreign {
+		p := filepath.Join(dir, name)
+		os.MkdirAll(filepath.Dir(p), 0o700)
+		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-time.Hour)
+		os.Chtimes(p, old, old) // older than every entry: first in line if counted
+	}
+	// An entry in a directory that differs from Put's only in case, as on
+	// a case-insensitive file system that already had "Ef": counted, and
+	// evicted first as the oldest.
+	mixed := filepath.Join(dir, "Ef", "ef"+strings.Repeat("0", 62))
+	if err := os.WriteFile(mixed, []byte(strings.Repeat("z", 1024)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	older := time.Now().Add(-2 * time.Hour)
+	os.Chtimes(mixed, older, older)
+	pre := &DiskStore{Dir: s.Dir, MaxBytes: 8 << 10}
+	pre.mu.Lock()
+	pre.scanLocked()
+	if pre.size != 1024 {
+		t.Errorf("scan before filling counted %d bytes, want 1024", pre.size)
+	}
+	pre.mu.Unlock()
+	body := strings.Repeat("x", 512)
+	for i := 0; i < 50; i++ {
+		m := &Meta{URL: strconv.Itoa(i), Status: 200, Header: http.Header{}, BodySize: int64(len(body))}
+		if err := s.Put(m.URL, m, []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, data := range foreign {
+		p := filepath.Join(dir, name)
+		if b, err := os.ReadFile(p); err != nil || string(b) != data {
+			t.Errorf("foreign file %s: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(mixed); !os.IsNotExist(err) {
+		t.Errorf("entry under Ef not evicted: %v", err)
+	}
+	var own int64
+	s.mu.Lock()
+	s.walkLocked(func(_ string, fi os.FileInfo) { own += fi.Size() })
+	size := s.size
+	s.mu.Unlock()
+	if own > 8<<10 || own == 0 || size != own {
+		t.Fatalf("store files %d bytes, counted %d", own, size)
+	}
+	_, b, err := s.Get("49")
+	if err != nil {
+		t.Fatalf("newest entry: %v", err)
+	}
+	b.Close()
+	// A fresh scan does not count the foreign files either.
+	s2 := &DiskStore{Dir: s.Dir, MaxBytes: 8 << 10}
+	s2.mu.Lock()
+	s2.scanLocked()
+	if s2.size != own {
+		t.Errorf("rescan counted %d bytes, want %d", s2.size, own)
+	}
+	s2.mu.Unlock()
+}
+
+func TestDiskStoreForeignFiles(t *testing.T) {
+	dir := t.TempDir()
+	fillDiskStore(t, &DiskStore{Dir: dir, MaxBytes: 8 << 10}, dir)
+}
+
+// An empty Dir is the current directory, and MaxBytes holds there too.
+func TestDiskStoreEmptyDir(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	fillDiskStore(t, &DiskStore{MaxBytes: 8 << 10}, dir)
 }

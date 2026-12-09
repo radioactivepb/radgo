@@ -19,6 +19,14 @@
 > - The doc audit goes: packages the apps use, then browser packages, then the rest. It checks that docs are accurate (match behaviour, units, errors), not only present.
 > - Each library has a top-level guide (README or doc.go) with a map of the areas and where to start.
 
+## Documentation gate: au/encoding-app (2026-12-08 11:05 PM CST)
+
+Done on the branch (review of 59182cb): plist.Marshal documents the cycle
+error, the 512 nesting cap, the MarshalPlist nesting error and the XML year
+range 0000-9999; the plist package doc states the XML integer syntax;
+Instance.Close documents that it interrupts connections waiting to read and
+that a peer's message cut off by Close is dropped.
+
 General-purpose libraries, including every reusable piece of the niton
 browser engine: HTML, DOM, CSS, layout, fetch, the JS engine, the event
 loop and bindings live here; radui-go has the GPU renderer and the widgets.
@@ -852,9 +860,11 @@ dbus.Dial/DialSystem/DialAddr, which connect to local sockets.
 
 ## Checks before pushing
 
-`go vet ./...`, `GOARCH=386 go vet ./...`, `go test ./...`, gofmt.
-Push straight to main; `git pull --rebase` first since several threads
-push concurrently.
+`go vet ./...`, `GOARCH=386 go vet ./...`, `go test ./...`, `go test -race` on the touched packages, gofmt.
+Code goes branch, independent review, merge; only PLAN.md goes straight to main (`git pull --rebase` first).
+
+- **cgo and -race (Josh, 2026-12-09):** "when I say no Cgo, I don't mean that you can't use cgo for testing race conditions. Just that you can't require or rely on cgo to build". No package may need cgo to build; builds and releases are `CGO_ENABLED=0`. cgo in tests is fine.
+- **-race is a merge gate (Josh, 2026-12-09):** every branch passes `go test -race` on linux/amd64 (darwin too where a session can run it) before merge, and a tag needs a clean `go test -race ./...` on main. Packages with goroutines, locks, channels or callbacks must have tests that exercise concurrent use. The Audits worker runs a -race sweep of both repos (used packages first); apps run -race in their own suites.
 
 ## Reviewer notes: fonts (2026-12-08 5:35 PM CST, branch rv/fonts)
 
@@ -2053,6 +2063,198 @@ Open items:
 - Windows run: `go test -count=1 -run TestCallPointerSurvivesStackGrowth ./sys/win32 ./sys/serial` (amd64 and `GOARCH=386`).
 - No behaviour change an app would notice, apart from a few more small heap allocations per call.
 
+## Reviewer notes: web/origin (2026-12-09, 5:55 AM CST, branch be/web-origin)
+
+- Implements the approved web/origin sketch (95265f8): tuple and opaque origins, sites, storage keys, Relate/RelateChain, Resolver with BlobStore, FromHeader, MarshalBinary/UnmarshalBinary for IPC. Depends on net/url and net/psl only.
+- Tests: all 427 WPT urltestdata cases with an origin field, PSL cases (wildcards, exceptions, private section, IDN, IPs, trailing dots, public-suffix hosts), IPC round trips, three fuzzers.
+- Independent review: rework (doc gate) then approve after fixes; 8 findings fixed (package doc as the canonical origin page, godoc gaps, oversized precursor dropped so every origin marshals, IPC trust direction documented, empty-label hosts, empty-host schemeless site, about:srcdoc reason, fuzz seeds). Remaining nits: rewrap one ForSandbox comment line; MarshalBinary doc says "browser to renderer" only; quick start duplicated in doc and Example.
+
+## Reviewer notes: compress/zstd reader window option (2026-12-09, 5:55 AM CST, branch be/fix-zstd-window)
+
+- Add-only: ReaderOptions{MaxWindow, Dicts}, NewReaderOptions, DecodeOptions, NewSeekableReaderOptions, DefaultMaxWindow, MinMaxWindow, HTTPMaxWindow (8 MiB, RFC 9659), ErrWindowTooLarge (existing error strings unchanged, now match it). Oversized windows refused from the frame header before allocation, Single_Segment frames included.
+- Independent review: approve with changes; cross-checked against libzstd 1.6.0 (python zstandard, max_window_size 8 MiB): accept/refuse identical on every frame, limit inclusive. All 9 findings fixed (package doc and godoc for the gate, error values, internal newReader instead of type assertions, second-frame test, faster fuzzer).
+- Needed by net/httpencoding (sketch approved) and web/fetch.
+
+## Reviewer notes: net/httpcache docs gate and DiskStore fixes (2026-12-09, 6:05 AM CST, branch be/docs-httpcache)
+
+- Docs-gate pass for the whole package (package doc with when to use and quick start; RoundTrip, Store, DiskStore, MemoryStore, Meta, Transport fields), cherry-picked e06e7ee plus follow-ups.
+- Code fixes: an empty DiskStore.Dir (the current directory) now enforces MaxBytes; the scan and eviction see only the store's own files (two-hex directories in either case, 64-hex entry names, .tmp-* leftovers), so other files in Dir are never counted or deleted.
+- Independent docs and code review: passes after the fixes; the tests fail against the old walk.
+- Open: the zero DiskStore writes into the current directory (pre-existing, now documented); symlinked entry subdirectories are written through but not counted (documented).
+
+## Reviewer notes: sys/ffi, sys/objc, sys/assoc, sys/dirs, sys/memfd (2026-12-08, 9:10 PM CST, branch au/sys-ffi-objc)
+
+No Mac or Windows was available: every darwin and Windows item below
+was checked by cross-compiling, `go vet`, `-gcflags=-m` and
+disassembly only, and **needs a Mac (or Windows) run**.
+
+Findings and fixes (one commit each, each with a test):
+
+- **High, sys/ffi Frame.Ptr** (ffi_darwin.go): the pointee could stay on
+  the goroutine stack (escape analysis saw only a uintptr), and a stack
+  copy between Ptr and the C call left C writing to freed stack. Hit
+  objc/radui SendRect on amd64 and radui's UCKeyTranslate buffers. Ptr
+  now forces the escape and the frame keeps the pointer alive.
+- **High, sys/ffi Call**: same for `ffi.Call(fn, uintptr(unsafe.Pointer(&x)))`
+  (radui cfNumber32, keyring). Now `//go:uintptrescapes`. `-m` confirms
+  radui's `buf`, `n` and objc's `r` move to the heap.
+- **High, sys/ffi arm64 stub**: `MOVD sym(SB), Rn` assembles through R27,
+  so every Retain/Copy reply (radui IME insertText:, drag and drop)
+  returned to AppKit with x27 clobbered. New asm_test.go assembles the
+  arm64 files on any host and fails on R27.
+- **High, sys/objc PoolPush/PoolPop**: pools are per thread but the
+  goroutine could change threads in between (idle, notify, power, tray,
+  assoc all do this off the main thread). PoolPush now locks the OS
+  thread until PoolPop.
+- **Medium, sys/objc String**: invalid UTF-8 gave a nil NSString (AppKit
+  then raises and the process aborts). Now U+FFFD.
+- **Medium, sys/dirs Windows User folders**: Default now uses
+  SHGetKnownFolderPath (OneDrive and policy redirection).
+- **Medium, sys/assoc Register**: unvalidated scheme/MIME/ID let
+  newlines inject mimeapps.list keys and groups (and then break every
+  later Register) and "/" in the ID write outside applications/.
+- **Low-medium, sys/assoc Open**: a target starting with "-" became an
+  xdg-open / open(1) option; now "./"-prefixed.
+- **Low-medium, sys/memfd Create**: MFD_NOEXEC_SEAL where supported
+  (vm.memfd_noexec=2 refuses memfd without it on 6.3-6.5); unlinked
+  O_EXCL 0600 file fallback on ENOSYS/EPERM (kernels before 3.17,
+  seccomp).
+- **Low, sys/dirs**: a relative HOME made every path relative to the
+  working directory; now treated as no home. Windows TempRuntimeDir was
+  \tmp at the drive root; now the per-user temp folder.
+- **Low, sys/ffi/objc names with NUL**: Open/Sym error, Class 0, Sel
+  panics (C saw a truncated name).
+- **Low, sys/assoc portal**: file: URLs were not decoded and relative
+  paths went to OpenURI.
+- Docs: objc main-thread rule, struct arguments straddling registers;
+  ffi narrow results need masking, arm64 x8 struct returns unsupported.
+
+Checked and fine: trampoline stack alignment and callee-saved registers
+(both arches), AL=8 for variadics, stack-argument order, CGRect/NSRange/
+NSPoint returns, amd64 stub stret path, stub tables (static, unmoved),
+NoopBlock (global block kept alive by a package var), CString
+termination, XDG empty/relative variables, user-dirs.dirs parsing,
+.desktop Exec quoting (QuoteArgs/Escape), memfd syscall numbers.
+
+Mac checks to run: `go test ./sys/ffi ./sys/objc ./sys/assoc` on arm64
+and on amd64 (Rosetta), especially TestLivePtrSurvivesStackGrowth,
+TestLiveCallPointerSurvivesStackGrowth, TestStringInvalidUTF8,
+TestNamesWithNUL, TestPoolStaysOnItsThread and TestStubAsMethod; in
+lldb, break on the stub with a Retain reply, set x27 to a marker, and
+check it on return; radui IME typing and a file drag on arm64;
+`assoc.Open("-aCalculator")` must not launch Calculator. Windows:
+`go test ./sys/dirs` (TestKnownFolderLive) with a redirected Documents.
+
+Open items:
+- **sys/win32 Proc.Call lacks `//go:uintptrescapes`** (dll_windows.go:117):
+  same stale-stack-pointer bug as ffi.Call, for every Windows caller
+  passing `uintptr(unsafe.Pointer(&local))`. Outside this audit; needs
+  its owner.
+- radui-go platform/darwin has its own copies of String (invalid UTF-8)
+  and PoolPush/PoolPop (no thread lock); its Ptr/Call uses are fixed by
+  this branch.
+- AddArgs splits a Point/Rect/Range across the last register and the
+  stack where C would pass it whole on the stack (rare; documented).
+- StubCalls can tear a record when AppKit calls a stub method on another
+  thread while the main thread drains (documented single-thread use).
+- dlerror after a failed dlopen may run on another thread (message only).
+
+Review follow-up (2026-12-08, 9:35 PM CST, branch au/sys-ffi-objc-2, rebased on main):
+- The stubs also clobbered x27 (arm64) and R15 (amd64) when built with
+  -dynlink (-buildmode=plugin): the assembler reaches globals through the
+  GOT with those registers. The stubs now save and restore them; the asm
+  test assembles both ways and checks every callee-saved register
+  (x18-x28, d8-d15; rbx, rbp, r12-r15).
+- The stack-growth tests grow the stack inside Frame.Call through a
+  test hook, and fail if the stack did not move. The pool test captures
+  the pool's thread so an unlocked goroutine must wake elsewhere; it can
+  still miss without the fix if the capture fails in time (commented).
+- RespondsTo returns false for a selector name with NUL instead of
+  panicking.
+- **Upgrade note:** on Windows the runtime fallback (dirs.TempRuntimeDir,
+  app/instance's default Dir) moved from \tmp\runtime-<uid> to %TMP%.
+  Builds from before and after use different directories, so during an
+  upgrade they would not find each other's instance (moot until
+  app/instance supports Windows; documented in both packages).
+- radui's own String/PoolPush/PoolPop copies are being fixed on radui
+  fix/objc-copies.
+
+## Reviewer notes: encoding and app packages (2026-12-08 9:35 PM CST, branch au/encoding-app)
+
+Scope: encoding/plist, encoding/toml, encoding/desktopentry, app/instance,
+app/pack, hash/xxhash. Branch au/encoding-app from origin/main at cc3f9ec.
+Earlier notes already covered desktopentry Exec quoting (sec/round4-sys),
+app/pack's close read (modes, ID check, runtime .upd_info), the plist
+binary byte budget and far dates, and app/instance's lock and socket
+(d39f221); those were skipped. Fuzzed one at a time: plist 45 s and 41 s
+(first run found the date bug below), toml 40 s, desktopentry FuzzParse 36 s
+and FuzzExec 26 s, new app/pack FuzzRuntimeBytes 36 s and new xxhash
+FuzzStreaming 26 s; all clean after the fixes.
+
+Fixed, each with a test that fails before:
+- plist: Marshal of a value that contains itself (map, slice or pointer
+  cycle) overflowed the stack, a fatal error no recover catches. Now an
+  error; nesting is capped at maxDepth like the decoders.
+- plist: XML integers were parsed with strconv base 0, so
+  "<integer>010</integer>" was 8 and "1_000", "0b11", "0o7" were accepted.
+  Now decimal, or 0x hex as CoreFoundation reads it.
+- plist: a binary date in the year 15169 decoded, then Marshal(XML) wrote a
+  five-digit year its own reader rejects. XML now refuses years outside
+  0000-9999 with an error (binary keeps its range). FuzzUnmarshal skips that
+  one error.
+- plist: on 386 and arm the decoder's object and byte budgets (64*len,
+  16*len) overflowed for inputs over 32 MB, so a valid 40 MB list failed
+  with "too many objects".
+- desktopentry: Entry.File was quadratic: Group.Set per extra key, AddGroup
+  per action and an insertion sort. 100,000 extra keys took 54 s, 50,000
+  actions 7 s (a parsed file reaches it through Entry then File).
+- app/instance: a local peer that connected and sent nothing held Close,
+  and with it the lock, for 30 s (the connection deadline).
+- app/instance: readFrame allocated the announced size (up to 16 MiB)
+  before any data arrived: 20 idle connections cost 320 MiB. Now read as
+  the data comes.
+
+Checked, no change needed: toml (vendored toml-test 1.0.0 and 1.1.0 suites
+and tomllib differential pass; probes of integer limits, leading zeros,
+underscores, dates, control characters, table redefinition, CRLF, BOM;
+Marshal of a cyclic value stops at the depth limit with an error); xxhash
+(XXH32/XXH64 219 reference vectors, XXH3 and XXH128 832 vectors for sizes
+0 to 1 MB and three seeds, streaming in uneven pieces, 386); plist binary
+offset table, trailer, cycle and refcount-expansion limits; two instances
+starting at once (30 rounds of 8 under -race: exactly one wins, the rest
+reach it); stale sockets and lock files; app/pack path handling (App.ID
+checked, Resources keys local, nothing shelled out, modes fixed).
+
+Review round (same branch): plist XML integers now accept white space
+after the sign and +18446744073709551615 (CFPropertyList); a MarshalPlist
+that returns a fresh pointer each call is stopped by a Marshaler depth
+count (it overflowed the stack past the cycle check); the Entry.File tests
+compare n and 4n timings (best of two) instead of a fixed bound, and fail
+on the old code (ratios 18 and 36 against about 4).
+
+Open:
+- plist: binary null (0x00), fill, URL, UUID and set (0xC0) markers are
+  refused; CoreFoundation writes them rarely. Unmarshal cannot fill Go
+  arrays though Marshal writes them.
+- toml: Parse and Unmarshal default to TOML 1.1, which accepts documents a
+  1.0 parser rejects (SetVersion(V1_0) for strict 1.0). A cyclic Marshal
+  value takes 2.4 s and returns a 4 KB error (the key path is rebuilt at
+  every level).
+- desktopentry: Expand returns ErrExec for %F, %U or %i inside a larger
+  argument ("--url=%U"); glib expands them. Group, key and action names are
+  not checked for newlines or brackets when set from Go.
+- app/instance: the socket is chmod 0600 after Listen, so in a directory
+  that is not private (Options.Dir, documented) there is a short window.
+  The reply write shares the 30 s connection deadline, so a reply made
+  after 30 s (the doc says 25 s) is dropped rather than sent empty. Peers
+  are not checked with SO_PEERCRED; the private directory is the control.
+  A message the sender gave up on is still delivered to the program.
+- app/pack: Universal writes with os.WriteFile(0o755) (umask applies);
+  ICNS sizes are uint32 without an overflow check; on 386 Universal's
+  make([]byte, off) would panic for slices totalling over 2 GiB.
+- desktopentry TestEntryLinear (1 s limit) failed once under -race at load
+  30; it passes alone.
+
 ## Reviewer notes: fix NearestLineweight (2026-12-09, 5:42 AM CST, branch fix/p2c-nearest-lineweight)
 
 - Bug: `drawing.NearestLineweight` returned 5 (0.05 mm, the thinnest weight) for huge widths (from about 2e16 mm the float distances tie or lose precision, and +Inf) instead of 211. Fixed in 55d065a; widths of 2.11 mm or more now give 211, NaN, -Inf and negative widths give 5.
@@ -2503,3 +2705,262 @@ Josh (2026-12-08 10:55 PM CST): "just orchestrate the build, sort of replace a m
 
 - v2 (2026-12-08 11:58 PM CST, Josh approved the coordinator's list after dogfooding; branch be/app-build-v2; MERGED to main bf24f81 on 2026-12-09 12:05 AM CST after review, branch deleted; reviewer added a release guard (dc7a46c: `release` fails for a git-describe version of an untagged or modified tree unless -Dversion is given or Release.Tag does not contain the version) and `AppSpec.AppImage`; radui-go 83ccec6 and notepad 209c5d1 merged and pin dc7a46c; not tagged, belongs in v0.5.0 because it breaks the v0.4.0 app/build API; open: neither build.go sets RuntimeSHA256, `release` never run against the real server): `Builder.App(&AppSpec{...})` sets up check, build (dist/EXE), binaries, icons (drawn from `Icon func(int) image.Image`), macapp, appimage, flatpak, archives, checksums, package, and with `Release` sign + release; a build.go is ~10 lines plus metadata. `Exe` returns `*Step` (`Step.Binary`, `Step.Targets`); `Exe` type and `Task` interface removed. `Builder.Version` (-Dversion, else git describe, built-in option) and `Builder.SourceDate` (SOURCE_DATE_EPOCH, else last commit) fill package versions, release dates, archive and AppImage file times. Quiet output by default: logs kept and shown only on failure, a line per finished step with time, live lines for running steps on a terminal (not Windows), summary with the slowest steps; `-v` streams; `Run.Printf` for step results. Ported: notepad branch be/build-v2, radui-go branch be/build-v2 (moves apps/notes/internal/brand to apps/notes/brand). Merge radlib first, then re-pin those two to main.
 - Not built: watch mode, plugins, a standalone command (Josh/coordinator: `go run build.go` is the point); zipping the .app for release upload.
+
+## GPU: permanent loader plan (2026-12-09, revised 6:10 AM CST after review)
+
+**For Josh, in ten lines.**
+1. The Linux shim works but rests on runtime internals Go does not promise. These are the overridden `_cgo_*` hooks and the `g.stack.hi` offset. The shim also cannot share a binary with purego.
+2. Permanent fix: **E, a guest loader.** Our static, CGO-free Go binary runs the system's own ld.so on threads we create. Only glibc's own threads ever run C.
+3. E uses no cgo and no runtime linknames. A throwaway spike ran lavapipe this way on Go 1.24 and 1.27 (no Vulkan WSI).
+4. Price: each call crosses threads (2-20 µs), so the renderer must batch calls. Refusing batching rules out both E and D3.
+5. **End state: D3.** E runs inside a separate GPU process; the app process holds no driver code.
+6. D3 keeps the signal, setuid, stack and two-glibc hazards out of the app and gives crash isolation. A shared-memfd futex costs about the same across processes.
+7. In-process E stays as a configuration for tests and CI only. The call ABI is the same, so switching is configuration.
+8. Effort is 4-6 person-months, with medium-high risk. NixOS, Guix, musl, arm64, Flatpak, Snap and NVIDIA must each be tested.
+9. Upstream Go (#81450, "cgo without a C toolchain") is active. We take part but do not wait. Talking to the GPU kernel drivers directly (B) costs several person-years and leaves NVIDIA out.
+10. Shim removal: about Aug 2027 at the earliest and Dec 2027 at the latest, if GPU work resumes 2027-01-11. You decide six things (end of this section).
+
+Naming: options A-E; milestones M0-M5.
+- A: our own ELF loader (A1 is a full ld.so, A2 is our own libc).
+- B: the kernel directly. C: upstream Go.
+- D: hybrids; D3 is the GPU process.
+- E: the guest loader. "E in-process" is the test configuration; D3 is E in a separate process.
+
+Studied: radlib-go `sketch/displaylist` (ffdbf1a) `sys/ffi/internal/linuxffi`, and radui-go `gfx/gpu/DESIGN.md`. Nothing was pushed. Document only, while GPU work is paused.
+
+### What the shim depends on (checked in the Go 1.24.7 and 1.27.5 sources)
+- **Kept for purego,** marked "Do not remove or change the type signature. See go.dev/issue/67401": `runtime.iscgo`, `set_crosscall2`, `cgocall`, `_cgo_setenv`, `_cgo_unsetenv`. Go 1.27 adds `cgocallback` and `load_g`.
+- **Promised by nothing:** overriding `_cgo_init`, `_cgo_thread_start`, `_cgo_notify_runtime_init_done` and `_cgo_pthread_key_created` with assembly DATA; the hard-coded `g->stack.hi` offset and the `ThreadStart` layout.
+- **Conflicts with purego:** two fake-cgo shims in one binary fail to link ("duplicated definition of symbol _cgo_init", github.com/dvoyni/cog/issues/1073).
+- **-race needs cgo on Linux** in every version ("-race requires cgo" on 1.24.7 and 1.27.5). GPU race runs therefore use the cgo variant under every option, unless pure-Go race (golang/go#76786, reopened in 2026) lands.
+- **`//go:cgo_import_dynamic`:** the compiler accepts it outside cgo, but the Go team calls user use unsupported (#61220) and "only used by cgo" (#39257).
+
+### A. Our own ELF loader: rejected
+- **A1, load glibc ourselves:** this is writing ld.so. Measured here on glibc 2.39 and Mesa 25.2:
+  - `libc.so.6` imports 17 `GLIBC_PRIVATE` symbols from ld.so (`_rtld_global`, `_dl_allocate_tls`, ...), and their layout changes between glibc releases.
+  - libc has 46 IRELATIVE (IFUNC) relocations and initial-exec TLS (`TPOFF64`).
+  - radv uses TLSDESC; libLLVM and libstdc++ use general-dynamic TLS.
+  - Lavapipe needs 31 libraries and binds 264 versioned GLIBC symbols.
+  - Estimate: 15-30k lines, 12-24 person-months, very high risk, and a chase on every glibc release.
+  - github.com/pfalcon/foreign-dlopen came to the same conclusion: libc "will call into ld.so, which will crash".
+- **A2, our own libc for the drivers:** more than 24 person-months, and never covers NVIDIA.
+- The middle path, "use the system ld.so as the interpreter", is E below, applied at run time instead of at process start.
+
+### B. The kernel directly (DRM render nodes, no libvulkan): rejected as the loader
+Estimates from memory, unverified:
+- **What each vendor needs:**
+  - BO/GEM allocation, VA mapping, the command-submission ioctl and syncobj;
+  - PM4 (AMD) or 3D state (Intel), both per hardware generation;
+  - our own SPIR-V-to-ISA compiler for each generation (GFX9 to GFX12; Gen9 to Xe2). For scale, Mesa's ACO compiler is about 50-80k lines of C++.
+  - Display through dma-buf.
+- **NVIDIA:** no usable proprietary ioctl interface. The open kernel modules with GSP are the only door, and NVK/NAK took a funded team about two years.
+- **Size:** AMD first at 12-24 person-months, Intel another 12-18, NVIDIA not credible. Lavapipe cannot serve as CI. Very high risk.
+- **Keep from B:** the display-side pieces (dma-buf, syncobj, modifiers) are pure Go and needed by E anyway.
+
+### C. Upstream Go
+| Issue | Status (github.com, Dec 2026) | Meaning |
+|---|---|---|
+| #18296 dlopen/dlsym without cgo | Open, Unplanned, since 2016 | Ian Lance Taylor: a loader in std is "not feasible" |
+| #81450 proposal: cgo without a C toolchain (matloob, 2026-09-10) | Active. CLs 818821, 818824. Pure-Go runtime/cgo TSAN/MSAN hooks landed 11-23 and 12-07 | runtime/cgo in Go and assembly. dlopen wrappers come "in a separate document". Linux static and musl behaviour is not stated |
+| #67401 linkname lockdown | Closed (Go 1.23) | The source of the "hall of shame" exceptions |
+| #61220, #39257 | Closed | `cgo_import_dynamic` is unsupported in user code |
+| #76786 pure-Go race detector | Reopened in 2026 | Would give -race without cgo |
+
+- **Timeline (my estimate):** a GOEXPERIMENT in Go 1.29 (Aug 2027) at the earliest, on by default in 1.30 (Feb 2028). Using it means raising our go.mod minimum from 1.24, and it is still "cgo, without a C compiler".
+- **Our part (about 0.25 person-months):**
+  - a comment on #81450 with our case;
+  - a monthly gotip test against our Vulkan path;
+  - a reply to the dlopen design document when it appears.
+
+### E. The guest loader (the mechanism)
+**How it starts.**
+- **Map ld.so from its file.** Go opens the system ld.so (see interpreter discovery below) and maps every PT_LOAD *from the fd* with its final protections (`MAP_PRIVATE|MAP_FIXED` at file offsets, as the kernel does). It zero-fills only the bss tail as anonymous memory. No page is ever writable and then made executable.
+- **The helper ELF has no code.** Go writes it into a sealed memfd (radlib sys/memfd) and maps it read-only. It holds only `PT_INTERP`, `PT_DYNAMIC` with `DT_NEEDED libc`, and GOT slots for `__libc_start_main`, `dlopen` and `dlsym`.
+- **The entry point is in our binary.** `AT_ENTRY` points into our own text, at a Go-assembly C-ABI loop that never touches g. So the only new executable mappings are file-backed ones that ld.so itself makes.
+- **The stack.** Go copies `/proc/self/auxv`, overrides PHDR, PHENT, PHNUM, ENTRY and BASE, and builds argc/argv/envp on an **8 MiB stack**. That stack is mmap'd with a PROT_NONE guard page below it.
+- **The raw thread.** A Go-assembly `clone(CLONE_VM|FS|FILES|SIGHAND|THREAD|SYSVSEM)` runs with every signal blocked, and the child jumps to ld.so's entry. ld.so sets FS for that thread only and initialises glibc.
+
+**Threads.**
+- **The dispatcher.** The guest main thread is only a dispatcher. It calls glibc `pthread_create` to start the worker *lanes* (8 MiB glibc stacks with guards), then just routes requests.
+- **The lanes** run all calls, so a blocking wait (`vkWaitForFences`, `vkWaitSemaphores`) on one lane never stalls another.
+- **Driver threads** are created by glibc from lane threads. The Go runtime never sees any of these threads.
+
+**The queue (the call ABI).**
+- **Memory.** All memory that C sees lives in memfd arenas. **No Go-heap pointer ever crosses the ABI:** arguments carry arena offsets, and the guest adds its own mapping base.
+  - Strings and structs are copied in and results copied out.
+  - The same arena and queue therefore work in-process or with a GPU process (D3) that maps the memfd. Switching is configuration.
+- **Lanes:**
+  - Fixed lanes: lane 0 for record and submit, lane 1 for transfer and upload, lane 2 for waits, plus spares.
+  - Each lane has a single-producer request ring and a completion ring, and a futex word for each. These are non-private futexes on the shared memfd, so they work across processes.
+  - One goroutine owns a lane at a time. Requests in a lane run FIFO; across lanes, order exists only through explicit fence and wait entries.
+- **Batch record.**
+  - A batch is a header (id, count, flags) followed by entries. Each entry carries a function index from a resolved symbol table that the guest checks, then int, float and stack arguments, a result slot and a check mode.
+  - Argument kinds:
+    - `IMM`, an immediate value;
+    - `PTR(off)`, the address of an arena offset;
+    - `LOAD(off)`, the 8 bytes read at that offset when the entry runs;
+    - `RES(j)`, the result of an earlier entry j in the same batch.
+  - **Forward references to handles:** `vkCreate*` writes the handle to an arena slot, and later entries in the same batch name it with `LOAD(slot)`. A handle can be created and used in one round trip.
+- **Error mid-batch:**
+  - An entry whose check mode is VkResult stops the batch on any negative result. The completion records the batch id, the number executed, the failing index and its code; later entries never run, so a handle that was never created is never used.
+  - Positive codes (`VK_TIMEOUT`, `VK_NOT_READY`, `VK_SUBOPTIMAL_KHR`) are recorded, not treated as errors.
+  - `VK_ERROR_DEVICE_LOST` puts the lane into a failed state: later batches fail fast until reset.
+  - Every wait has a timeout. A lane stuck in the driver is marked hung and reported; it is never joined.
+- **Callbacks:**
+  - In v1 only the debug messenger may call back, from any thread, driver threads included. The assembly stub copies the message into a callback ring and returns `VK_FALSE` at once: asynchronous, with no re-entry.
+  - Synchronous callbacks are a later extension, under one rule: the lane that made the callback serves nested batches on its own ring while it waits, at depth 1 only. Calling into the waiting lane from anywhere else is an error.
+  - **Allocator callbacks are forbidden.** `pAllocator` is always NULL, and a test of the binding layer enforces it.
+- **Cost:**
+  - The spike measured 2-20 µs per round trip (futex ping-pong on a loaded 4-vCPU VM, varying with load), or 1.8-4 µs with spinning; the shim takes 0.3 µs.
+  - A batched frame is 1-3 round trips.
+
+**Signals.**
+- **Invariant:** every non-Go thread keeps every signal blocked. The dispatcher is cloned with all signals blocked, lanes inherit that mask through glibc `pthread_create`, and driver threads inherit it from lanes. Process-directed signals therefore always land on Go threads.
+- **Checks after each driver load** (instance, device, swap of ICD):
+  - Every task in `/proc/self/task/*/status` that is not a Go M must show `SigBlk` with every blockable signal set. Lanes and the dispatcher are named `rad-*` with `PR_SET_NAME`; a task whose name is not the program's is treated as foreign.
+  - `SigCgt`, and `rt_sigaction` queries for SIGSEGV, SIGBUS, SIGURG and SIGPROF, must be unchanged.
+  - Any failure is loud.
+- **Required tests:**
+  - **abort()** from a lane and from a driver thread. glibc unblocks SIGABRT, so Go's handler runs on a foreign thread. The process must die with SIGABRT or a clear fatal message, never hang or corrupt memory. A candidate mitigation is a zeroed helper TLS word, so that Go reads g == nil.
+  - **os/exec** while lanes are busy. Go forks through `CLONE_VFORK`, so check that children inherit no render-node fd.
+  - **pprof CPU profiling** while rendering: no SIGPROF reaches a foreign thread.
+  - **Ctrl-C,** both with `signal.Notify` (a clean device teardown through the lanes) and without it (plain exit).
+- **Correction to the spike report:** 200 SIGUSR1s were sent but only 1-9 were received, because standard signals coalesce while pending. The spike shows that signals reach Go threads without a crash. It does not show a count. Counting tests use real-time signals or a pipe.
+- **Synchronous faults in guest code** take the kernel's default action, because the signal is blocked: the process dies with SIGSEGV and no Go traceback (spike: exit 139).
+
+**Hardening tests.** E must run under systemd `MemoryDenyWriteExecute=yes`, under `PR_SET_MDWE` (Linux 6.3+), with SELinux enforcing and `execmem` denied, and with `vm.memfd_noexec=2`. The helper memfd is never mapped executable. Lavapipe's LLVM JIT may fail under MDWE in any process; that is the driver's limitation, so lavapipe is an expected failure there and radv and anv must pass.
+
+**Interpreter discovery.** The right ld.so is the one built with the glibc that libvulkan and the ICDs resolve to:
+- **Search order:**
+  1. an override variable;
+  2. NixOS `/run/opengl-driver/lib`;
+  3. Guix `~/.guix-profile/lib` and `/run/current-system/profile/lib`;
+  4. `/etc/ld.so.cache`, parsed in pure Go;
+  5. the standard multiarch directories.
+- **Pairing:** resolve libvulkan's `DT_NEEDED` and `DT_RUNPATH` to its `libc.so.6`, then take `ld-linux-*.so.*` from the same directory. On NixOS `/lib64/ld-linux-x86-64.so.2` is a stub, and the real one lives beside libc in /nix/store.
+- **Check before use:** the `GLIBC_PRIVATE` interface between that ld.so and that libc must match.
+- **musl:** `/lib/ld-musl-$ARCH.so.1`, which is libc itself.
+- **arm64:** `ld-linux-aarch64.so.1`; the clone and loop are separate assembly.
+- **Environment tests:**
+  - Flatpak: the runtime's own glibc, and ICDs from `org.freedesktop.Platform.GL.default`.
+  - Snap: the base snap's glibc, and Mesa from the graphics interface under `$SNAP`.
+  - **NVIDIA fork tests:** loading with `/dev/nvidia*` missing (the driver forks nvidia-modprobe), os/exec with a live device, and the driver's own fork.
+
+**Assessment of E.**
+- **Size:** 5-7k lines, 4-6 person-months.
+- **Risk: medium-high.** abort and signals; interpreter discovery; NVIDIA; arm64 and musl unproven; no traceback on a driver crash; `syscall.Setuid` does not reach guest threads.
+- **Two glibcs never meet:** under CGO_ENABLED=1 we use the host's `dlopen` through the cgo variant, never a guest, because two `brk` heaps would collide.
+- **Static binaries:** yes (verified).
+- **musl:** likely.
+- **-race:** cgo variant.
+- **Go releases:** E survives them alone, since it uses no runtime symbols. It relies on behaviour tested on every RC: the runtime ignores threads it did not create and never uses `brk`.
+- **Philosophy:** good. Pure Go and Go assembly, our own code. The system ld.so, glibc and drivers are outside programs under every option.
+
+### Presentation (no Vulkan WSI under any option)
+- **Wayland:**
+  - Render into exportable images with a modifier from the compositor's `linux-dmabuf` feedback (`VK_EXT_image_drm_format_modifier`), else LINEAR. Export them as dma-bufs and attach them through `zwp_linux_dmabuf_v1`.
+  - Sync goes through `wp_linux_drm_syncobj_v1` (explicit sync) where offered. Otherwise export a sync_file and import it into the dma-buf (`DMA_BUF_IOCTL_IMPORT_SYNC_FILE`, Linux 6.0+).
+  - Our Wayland client is pure Go, so no `wl_display*` is ever handed to C.
+- **X11:** DRI3 `PixmapFromBuffers` plus Present, in pure Go.
+- **CPU fallback:** read back into a `wl_shm` or MIT-SHM memfd buffer. It is used when dma-buf or modifiers are missing, and in CI.
+- **Lavapipe in CI:**
+  - The prototype found that lavapipe has `external_memory_fd` and `external_memory_dma_buf`, but not `image_drm_format_modifier` or `external_semaphore_fd`. DESIGN.md already says lavapipe "cannot test" the dma-buf path.
+  - Whether lavapipe can export a LINEAR dma-buf image is **unverified**: M1 must check it with `vkGetPhysicalDeviceImageFormatProperties2`.
+  - Until then, CI tests the shm fallback against a headless compositor. The dma-buf and syncobj path is tested on Josh's hardware.
+
+### D. Hybrids
+- **D1, C plus the shim until then:** keeps every shim cost for two or more years. Rejected.
+- **D2, B for AMD plus a Vulkan fallback:** the fallback still needs a loader. Rejected.
+- **D3, a GPU process running E (re-rated: recommended end state).**
+  - The app is static, CGO-free and race-capable, and holds no driver code. The helper is the same binary started in GPU mode.
+  - The queue is the same: a non-private futex on a shared memfd costs about the same between processes as between threads.
+  - The display list's validated binary encoding goes into the arena. The helper's dma-bufs and sync fds go back over SCM_RIGHTS, and the app attaches them to its own Wayland surface.
+  - D3 removes the signal, setuid, stack and two-glibc hazards from the app process; inside the helper they remain, but confined. It gives crash isolation: a driver crash restarts the helper, not the app. It is also the browser's sandbox step (build order item 7).
+  - Extra cost on top of E: 2-3k lines and 1.5 person-months (process supervision, restart, protocol versioning).
+  - Risk: medium. Static: app yes. -race: app yes.
+- **Rejected as well:** real cgo everywhere, CPU-only rendering for good ("GPU rendering all the way"), and WebGPU, Dawn or Zink (still C libraries to load).
+
+### macOS (Metal through objc)
+- **Today:** sys/ffi darwin uses `//go:cgo_import_dynamic` of libSystem (which the Go team calls unsupported in user code) and a linkname to `syscall.syscall6`. That linkname is a hall-of-shame entry kept for wazero ("See go.dev/issue/67401"), without the "do not remove" wording the purego entries carry.
+  - The surface is two items, with no TLS or thread hooks.
+  - No supported way exists to call a C function pointer on darwin without cgo.
+  - Darwin binaries are always dynamic, so E has nothing to fix there.
+- **Recommendation: an explicit, documented exception** for those two items, tested on every Go RC. The migration target is #81450's dlopen wrappers once they ship. If syscall6 disappears, the fallback is the cgo variant.
+- **Callbacks on foreign threads:**
+  - Metal invokes `addCompletedHandler` blocks, `MTLSharedEvent` listeners and display links on its own dispatch threads.
+  - v1 uses none of them: frame pacing comes from `nextDrawable` blocking on the render thread, and completion from `MTLCommandBuffer` status or `MTLSharedEvent.signaledValue` polling with a timeout.
+  - When a callback is unavoidable, use a global block whose invoke function is an assembly stub. The stub does an atomic store and a libSystem `write(2)` to a pipe that a goroutine reads. No Go code ever runs on a Metal thread.
+  - This is the same ring idea as on Linux, and it extends sys/ffi's existing Stub.
+
+### Comparison
+| | Size | Risk | Static | musl | -race | Survives Go releases alone | Philosophy |
+|---|---|---|---|---|---|---|---|
+| Shim (today) | 0.8k lines | high | no | no | cgo variant | no | poor |
+| A1 own ld.so | 15-30k, 12-24 PM | very high | yes | n/a | cgo variant | chases glibc | good in principle |
+| B kernel direct | 25k+, 24-40+ PM, no NVIDIA | very high | yes | yes | yes | yes | best, infeasible |
+| C upstream | ~0.25 PM ours | may never land | unclear | unclear | likely | yes | "cgo without C": Josh rules |
+| E in-process | 5-7k, 4-6 PM | medium-high | yes | likely | cgo variant | yes (tested behaviour) | good |
+| **D3 = E in a GPU process** | **+2-3k, +1.5 PM** | **medium** | **app yes** | **likely** | **app yes** | **yes** | **good** |
+
+### Recommendation
+- **Build E,** with the process-agnostic arena and queue ABI. The end state is **D3**; in-process E is kept for tests and CI only.
+- **Keep the shim** under the PM's six conditions until the removal criteria are met.
+- **Run C in parallel.** Give darwin an explicit exception.
+
+**Decisions for Josh:**
+1. Is running the system ld.so and glibc as a guest on our own threads within the philosophy?
+2. Batching: refusing it rules out both E and D3, leaving the shim or cgo for good, or B.
+3. Does a future official "cgo without a C toolchain" count as "no cgo"?
+4. macOS: the explicit exception, or wait for C?
+5. Presentation: no WSI, dma-buf with a CPU fallback.
+6. End state: out-of-process D3 (recommended) or in-process E.
+
+### Milestones (dates assume GPU work resumes 2027-01-11; one person, plus Josh's hardware runs)
+- **M0 (2027-01-11 to 01-15):**
+  - Work: shim hygiene (version gate, cgo variant, RC tests); the #81450 comment; HAL batching note.
+  - Exit: shim suite green on Go 1.24-1.28rc.
+- **M1 (to 2027-02-26), E core on amd64:**
+  - Work: fd-mapped ld.so; memfd helper; 8 MiB guarded dispatcher stack; lanes; NixOS, Guix and ld.so.cache discovery; the lavapipe dma-buf check.
+  - Exit:
+    - The binary is static, with zero `go:linkname`, both enforced by tests.
+    - An offscreen triangle on lavapipe matches the CPU oracle.
+    - The SigBlk and SigCgt checks pass.
+    - The abort, os/exec, pprof and Ctrl-C tests pass.
+    - Everything passes on Go 1.24-1.28.
+- **M2 (to 2027-04-09), queue and presentation:**
+  - Work: batches with `LOAD`/`RES`, stop-on-error, lane failure states, async debug callbacks; dma-buf, syncobj, DRI3 and shm presentation.
+  - Exit: a display-list frame in 3 or fewer round trips and under 0.3 ms of loader overhead on lavapipe. The shm path is tested in CI against a headless compositor.
+- **M3 (to 2027-05-21), platforms and hardening:**
+  - Work: arm64, musl, NixOS, Guix, Flatpak, Snap; MDWE, PR_SET_MDWE, SELinux execmem and memfd_noexec.
+  - Exit: the full suite passes on each of these (lavapipe is an expected failure under MDWE).
+- **M4 (to 2027-06-25), hardware and D3:**
+  - Work: Josh's runs on radv, anv and NVIDIA, including the fork tests, plus the D3 helper with restart.
+  - Exit: every vendor he has passes. A killed helper is restarted with the app still alive.
+- **M5 (2027-07), switch:**
+  - Work: D3 becomes the default in a radlib release; the shim moves behind `-tags ffi_fakecgo`.
+  - Exit: the criteria below.
+
+### Shim removal criteria (earliest 2027-08-31, latest 2027-12-31, 8-12 months)
+1. By 2027-07-31, D3 is the default in a tagged radlib release, and by 2027-08-31 a month has passed with no regression from radui, niton or the apps. If that slips, the latest is 2027-11-30.
+2. By 2027-06-25: the M1-M3 suites pass on glibc amd64 and arm64, musl, NixOS, Guix, Flatpak and Snap, and M4 passes on every vendor Josh has.
+3. Go 1.29rc1 and rc2 (expected June-July 2027) pass, with zero `go:linkname` in E.
+4. M2's frame budget is met, and no HAL path is left unbatched.
+5. The cgo variant (for -race) and E pass the same HAL tests, so no feature exists only in the shim.
+6. The docs are updated: static, musl, no traceback, setuid, hardening.
+7. Then delete `fakecgo_*` and every `_cgo_*` symbol, and strike the "accepted exception" text in Browser readiness items 7 and 8: on 2027-08-31, or by 2027-12-31 at the latest.
+
+### Verified and not verified
+- **Verified here:**
+  - the E spike on Go 1.24.7 and 1.27.5 with lavapipe. Built before the scope changed to document-only; it is in the scratchpad only. It mapped segments anonymously, which the revised design forbids;
+  - "-race requires cgo";
+  - the runtime linkname comments and the compiler's rule for `cgo_import_dynamic`;
+  - the ELF counts above.
+- **Verified on the web:** github.com issues #18296, #81450, #39257 and #76786; cog#1073; foreign-dlopen.
+- **Unreachable:** go.googlesource.com, tip.golang.org, openwall.com.
+- **Unverified:**
+  - CL 839325;
+  - lavapipe's LINEAR dma-buf export;
+  - the abort behaviour on foreign threads;
+  - NixOS, Guix, Flatpak, Snap, arm64, musl and NVIDIA;
+  - every B estimate;
+  - the Go 1.29 RC dates.

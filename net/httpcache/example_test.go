@@ -36,3 +36,34 @@ func Example() {
 	// fresh data radlib; hit
 	// server hits: 1
 }
+
+// Reading and removing the Transport's own Cache-Status member. The origin
+// server's (or an upstream cache's) members come first and are kept.
+func ExampleCutCacheStatus() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "max-age=60")
+		w.Header().Set("Cache-Status", "OriginCache; hit")
+		io.WriteString(w, "data")
+	}))
+	defer srv.Close()
+
+	client := &http.Client{Transport: &httpcache.Transport{}}
+	resp, err := client.Get(srv.URL)
+	if err != nil {
+		panic(err)
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+
+	fmt.Println(resp.Header.Get("Cache-Status"))
+	m, _ := httpcache.CacheStatusMember(resp.Header, httpcache.CacheStatusName)
+	fmt.Println(m)
+	m, ok := httpcache.CutCacheStatus(resp.Header, httpcache.CacheStatusName)
+	fmt.Println(m, ok)
+	fmt.Println(resp.Header.Get("Cache-Status"))
+	// Output:
+	// OriginCache; hit, radlib; fwd=miss; stored
+	// radlib; fwd=miss; stored
+	// radlib; fwd=miss; stored true
+	// OriginCache; hit
+}

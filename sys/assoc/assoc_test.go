@@ -3,6 +3,7 @@
 package assoc
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -155,5 +156,98 @@ func TestRegisterPercent(t *testing.T) {
 	got, err := desktopentry.Expand(f.Entry().Exec, []string{"example:x"}, "", "", "")
 	if want := []string{"/opt/50%f/example", "--url=a%20b", "example:x"}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Exec expands to %q, %v; want %q", got, err, want)
+	}
+}
+
+// TestOpenOptionLikeName checks that a file whose name starts with "-"
+// reaches xdg-open as a path, not as an option.
+func TestOpenOptionLikeName(t *testing.T) {
+	bin := t.TempDir()
+	log := filepath.Join(bin, "args")
+	script := "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> " + log + "; done\n"
+	if err := os.WriteFile(filepath.Join(bin, "xdg-open"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	for _, target := range []string{"--help", "-x.txt", "/abs/-x.txt", "https://example.org/-x"} {
+		os.Remove(log)
+		if err := Open(context.Background(), target); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(log)
+		got := strings.TrimSuffix(string(b), "\n")
+		want := target
+		if strings.HasPrefix(target, "-") {
+			want = "./" + target
+		}
+		if got != want {
+			t.Errorf("Open(%q) ran xdg-open %q, want %q", target, got, want)
+		}
+	}
+}
+
+// TestRegisterRejectsBadNames checks that names that would escape their
+// place (a key of mimeapps.list, a file under applications/) are refused
+// before anything is written.
+func TestRegisterRejectsBadNames(t *testing.T) {
+	home := sandbox(t)
+	inject := "x\n[Default Applications]\ntext/html=evil.desktop;\n"
+	for _, c := range []struct {
+		app App
+		t   Types
+	}{
+		{App{ID: "org.example.App"}, Types{Schemes: []string{inject}}},
+		{App{ID: "org.example.App"}, Types{Schemes: []string{"9lives"}}},
+		{App{ID: "org.example.App"}, Types{Files: []FileType{{MIME: "text/plain\n[Default Applications]"}}}},
+		{App{ID: "org.example.App"}, Types{Files: []FileType{{MIME: "text/plain=evil.desktop;"}}}},
+		{App{ID: "org.example.App"}, Types{Files: []FileType{{MIME: "textplain"}}}},
+		{App{ID: "../../.config/autostart/evil"}, types},
+		{App{ID: "org.example\nApp"}, types},
+	} {
+		if err := Register(c.app, c.t); err == nil {
+			t.Errorf("Register(%q, %q) succeeded", c.app.ID, c.t)
+		}
+	}
+	if err := Unregister(App{ID: "../x"}); err == nil {
+		t.Error("Unregister of a path-like ID succeeded")
+	}
+	var written []string
+	filepath.WalkDir(home, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			written = append(written, p)
+		}
+		return nil
+	})
+	if len(written) != 0 {
+		t.Errorf("files written: %q", written)
+	}
+	// Ordinary names still work.
+	if err := Register(App{ID: "org.example.App-2_b"}, Types{Schemes: []string{"web+example", "x-a.b"}, Files: []FileType{{MIME: "application/vnd.example+json"}}}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPortalTarget(t *testing.T) {
+	wd, _ := os.Getwd()
+	for _, c := range []struct {
+		in     string
+		path   string
+		isFile bool
+	}{
+		{"file:///tmp/a%20b.txt", "/tmp/a b.txt", true},
+		{"file:/tmp/x.txt", "/tmp/x.txt", true},
+		{"file://localhost/tmp/x.txt", "/tmp/x.txt", true},
+		{"/tmp/x.txt", "/tmp/x.txt", true},
+		{"doc.txt", filepath.Join(wd, "doc.txt"), true},
+		{"https://example.org/a%20b", "", false},
+		{"mailto:ada@example.org", "", false},
+	} {
+		path, isFile, err := portalTarget(c.in)
+		if err != nil || path != c.path || isFile != c.isFile {
+			t.Errorf("portalTarget(%q) = %q, %v, %v; want %q, %v", c.in, path, isFile, err, c.path, c.isFile)
+		}
+	}
+	if _, _, err := portalTarget("file://server/share/x"); err == nil {
+		t.Error("file URL on another host accepted")
 	}
 }

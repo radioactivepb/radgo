@@ -20,6 +20,13 @@
 // int64 (uint64 for integers above MaxInt64), float64, bool, time.Time,
 // []byte, []any, map[string]any, and UID (binary property lists'
 // NSKeyedArchiver references).
+//
+// In XML, an <integer> is decimal, or hexadecimal with a 0x prefix, with
+// an optional sign that may be followed by white space; leading zeros do
+// not mean octal ("010" is 10), and underscores and 0b or 0o prefixes are
+// errors. Values above MaxInt64 up to MaxUint64 decode as uint64. White
+// space around the number is accepted, including trailing white space,
+// which Apple's parser rejects.
 package plist
 
 import (
@@ -64,8 +71,14 @@ type Unmarshaler interface {
 }
 
 // Marshal encodes v in the given format.
+//
+// Nesting is limited to 512 levels, the same as Unmarshal accepts, and a
+// value that contains itself (a map, slice or pointer cycle) is an error,
+// as is a MarshalPlist method whose results keep nesting. An XML property
+// list holds dates only in the years 0000 to 9999: a time.Time outside
+// them is an error for XML (the binary format has no such limit).
 func Marshal(v any, f Format) ([]byte, error) {
-	val, err := toValue(reflect.ValueOf(v))
+	val, err := toValue(reflect.ValueOf(v), &toState{})
 	if err != nil {
 		return nil, err
 	}
@@ -103,27 +116,91 @@ func Unmarshal(data []byte, v any) (Format, error) {
 
 var timeType = reflect.TypeOf(time.Time{})
 
+// toState tracks the containers being converted, so a value that
+// contains itself is an error rather than a stack overflow (which no
+// recover can catch), and bounds nesting like the decoders do.
+type toState struct {
+	depth    int
+	marshals int // MarshalPlist calls open: a Marshaler may return a fresh value every time
+	open     map[openKey]bool
+}
+
+type openKey struct {
+	p uintptr
+	n int // slice length: x[:1] inside x is not a cycle
+}
+
+// enter marks rv's backing store as open; the returned func leaves it.
+func (st *toState) enter(rv reflect.Value) (func(), error) {
+	var k openKey
+	container := false
+	switch rv.Kind() {
+	case reflect.Pointer:
+		k.p = rv.Pointer()
+	case reflect.Map:
+		k.p, container = rv.Pointer(), true
+	case reflect.Slice:
+		container = true
+		if rv.Len() > 0 {
+			k = openKey{rv.Pointer(), rv.Len()}
+		}
+	case reflect.Array, reflect.Struct:
+		container = true
+	}
+	if container {
+		if st.depth++; st.depth > maxDepth {
+			return nil, errors.New("plist: value nested too deep")
+		}
+	}
+	if k.p != 0 {
+		if st.open[k] {
+			return nil, errors.New("plist: cannot encode a value that contains itself")
+		}
+		if st.open == nil {
+			st.open = map[openKey]bool{}
+		}
+		st.open[k] = true
+	}
+	return func() {
+		if container {
+			st.depth--
+		}
+		if k.p != 0 {
+			delete(st.open, k)
+		}
+	}, nil
+}
+
 // toValue converts a Go value to the generic model.
-func toValue(rv reflect.Value) (any, error) {
+func toValue(rv reflect.Value, st *toState) (any, error) {
 	if !rv.IsValid() {
 		return nil, nil
 	}
+	leave, err := st.enter(rv)
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
 	if rv.Type().Implements(reflect.TypeOf((*Marshaler)(nil)).Elem()) {
 		if rv.Kind() == reflect.Pointer && rv.IsNil() {
 			return nil, nil
 		}
+		if st.marshals++; st.marshals > maxDepth+1 { // +1: the deepest value may itself be a Marshaler
+			return nil, errors.New("plist: MarshalPlist results nest too deeply")
+		}
+		defer func() { st.marshals-- }()
 		v, err := rv.Interface().(Marshaler).MarshalPlist()
 		if err != nil {
 			return nil, err
 		}
-		return toValue(reflect.ValueOf(v))
+		return toValue(reflect.ValueOf(v), st)
 	}
 	switch rv.Kind() {
 	case reflect.Pointer, reflect.Interface:
 		if rv.IsNil() {
 			return nil, nil
 		}
-		return toValue(rv.Elem())
+		return toValue(rv.Elem(), st)
 	case reflect.String:
 		return rv.String(), nil
 	case reflect.Bool:
@@ -152,7 +229,7 @@ func toValue(rv reflect.Value) (any, error) {
 		}
 		out := make([]any, 0, rv.Len())
 		for i := 0; i < rv.Len(); i++ {
-			e, err := toValue(rv.Index(i))
+			e, err := toValue(rv.Index(i), st)
 			if err != nil {
 				return nil, err
 			}
@@ -169,7 +246,7 @@ func toValue(rv reflect.Value) (any, error) {
 		out := map[string]any{}
 		it := rv.MapRange()
 		for it.Next() {
-			e, err := toValue(it.Value())
+			e, err := toValue(it.Value(), st)
 			if err != nil {
 				return nil, err
 			}
@@ -188,7 +265,7 @@ func toValue(rv reflect.Value) (any, error) {
 			if f.omitEmpty && fv.IsZero() {
 				continue
 			}
-			e, err := toValue(fv)
+			e, err := toValue(fv, st)
 			if err != nil {
 				return nil, err
 			}

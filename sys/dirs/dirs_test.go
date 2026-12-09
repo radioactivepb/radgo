@@ -106,6 +106,18 @@ func TestWindows(t *testing.T) {
 	if d.ConfigHome() != `C:\Users\Ada\AppData\Roaming` {
 		t.Errorf("%q", d.ConfigHome())
 	}
+	// The runtime fallback is in the user's own temporary directory, not
+	// in \tmp at the root of whatever drive is current.
+	if got := d.App("Tool").RuntimeDir(); got != `C:\Users\Ada\AppData\Local\Temp\runtime-0\Tool` {
+		t.Errorf("runtime dir %q", got)
+	}
+	d = New("windows", env(map[string]string{"TEMP": `D:\Temp`, "TMPDIR": `C:\tmp`}), `C:\Users\Ada`, nil, 0)
+	if got := d.TempRuntimeDir("Tool"); got != `D:\Temp\runtime-0\Tool` {
+		t.Errorf("TempRuntimeDir %q", got)
+	}
+	if got := New("windows", env(nil), "", nil, 0).TempRuntimeDir("Tool"); got != "" {
+		t.Errorf("TempRuntimeDir without home or variables %q", got)
+	}
 }
 
 func TestNoHome(t *testing.T) {
@@ -119,6 +131,14 @@ func TestNoHome(t *testing.T) {
 	d = New("linux", env(map[string]string{"XDG_CONFIG_HOME": "/c"}), "", nil, 0)
 	if d.ConfigHome() != "/c" {
 		t.Error("XDG variable ignored without a home")
+	}
+	// A relative home is no home: the defaults would land under the
+	// working directory.
+	for _, c := range []struct{ goos, home string }{{"linux", "."}, {"linux", "home/ada"}, {"darwin", "Users/ada"}, {"windows", `Users\Ada`}, {"windows", `C:Ada`}} {
+		d = New(c.goos, env(nil), c.home, nil, 0)
+		if d.Home() != "" || d.ConfigHome() != "" || d.CacheHome() != "" || d.BinHome() != "" || d.User(Documents) != "" || d.App("x").DataFile("y") != "" {
+			t.Errorf("%s home %q: config %q cache %q bin %q documents %q", c.goos, c.home, d.ConfigHome(), d.CacheHome(), d.BinHome(), d.User(Documents))
+		}
 	}
 }
 
@@ -268,5 +288,29 @@ func TestEnsurePrivate(t *testing.T) {
 	os.Chmod(shared, 0o777|os.ModeSticky)
 	if _, err := EnsurePrivate(filepath.Join(shared, "x")); err != nil {
 		t.Fatalf("under a sticky parent: %v", err)
+	}
+}
+
+func TestWindowsKnownFolders(t *testing.T) {
+	// Documents moved by OneDrive's folder backup: the shell's answer wins
+	// over the name under the home directory.
+	d := New("windows", env(nil), `C:\Users\Ada`, nil, 0)
+	d.known = func(f Folder) string {
+		switch f {
+		case Documents:
+			return `C:\Users\Ada\OneDrive\Documents`
+		case Templates:
+			return `C:\Users\Ada\AppData\Roaming\Microsoft\Windows\Templates`
+		}
+		return ""
+	}
+	for f, want := range map[Folder]string{
+		Documents: `C:\Users\Ada\OneDrive\Documents`,
+		Music:     `C:\Users\Ada\Music`, // no answer: the default
+		Templates: "",                   // still not one of Windows' folders here
+	} {
+		if got := d.User(f); got != want {
+			t.Errorf("User(%s) = %q, want %q", f, got, want)
+		}
 	}
 }

@@ -452,3 +452,46 @@ func TestIncrementalParents(t *testing.T) {
 		t.Errorf("stale Prev: parents %v", got)
 	}
 }
+
+// TestPropertiesSetMalformed checks that Properties.Set refuses calls
+// with too few arguments or a value of the wrong type instead of
+// panicking or storing zero.
+func TestPropertiesSetMalformed(t *testing.T) {
+	a := &Adapter{windows: map[uint32]*window{}}
+	a.appID.Store(7)
+	tree := sampleTree("OK", "", 0)
+	slider := target{win: 1, w: &window{tree: tree}, n: tree.Nodes[4]}
+	root := target{root: true}
+	for _, c := range []struct {
+		name string
+		t    target
+		vs   []any
+	}{
+		{"no args", root, nil},
+		{"iface only", root, []any{ifApp}},
+		{"Id no value", root, []any{ifApp, "Id"}},
+		{"Id string", root, []any{ifApp, "Id", "x"}},
+		{"Id uint32", root, []any{ifApp, "Id", uint32(3)}},
+		{"Id bad iface type", root, []any{int32(1), "Id", int32(3)}},
+		{"CurrentValue no value", slider, []any{ifValue, "CurrentValue"}},
+		{"CurrentValue int32", slider, []any{ifValue, "CurrentValue", int32(6)}},
+		{"CurrentValue string", slider, []any{ifValue, "CurrentValue", "6"}},
+		{"CurrentValue nil", slider, []any{ifValue, "CurrentValue", nil}},
+	} {
+		_, _, req, ok := a.answer(c.t, ifProps, "Set", c.vs)
+		if ok || req != nil {
+			t.Errorf("%s: ok %v, request %v; want refused", c.name, ok, req)
+		}
+	}
+	if id := a.appID.Load(); id != 7 {
+		t.Errorf("app id %d after malformed sets, want 7", id)
+	}
+	// Well-formed calls still work.
+	if _, _, _, ok := a.answer(root, ifProps, "Set", []any{ifApp, "Id", int32(9)}); !ok || a.appID.Load() != 9 {
+		t.Errorf("Set Id: ok %v, id %d", ok, a.appID.Load())
+	}
+	_, _, req, ok := a.answer(slider, ifProps, "Set", []any{ifValue, "CurrentValue", 6.5})
+	if !ok || req == nil || req.Kind != SetValue || req.Number != 6.5 || req.Node != 4 || req.Window != 1 {
+		t.Errorf("Set CurrentValue: ok %v, request %+v", ok, req)
+	}
+}

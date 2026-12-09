@@ -585,16 +585,29 @@ func (a *Adapter) answer(t target, iface, member string, vs []any) (sig string, 
 			}
 			return "a{sv}", []any{all}, nil, true
 		case "Set":
-			switch arg[string](vs, 0) + "." + arg[string](vs, 1) {
+			// Set is "ssv": a malformed call (too few arguments, or a
+			// value of the wrong type) is refused, not read as zero.
+			if len(vs) < 3 {
+				return "", nil, nil, false
+			}
+			iface, _ := vs[0].(string)
+			name, _ := vs[1].(string)
+			switch iface + "." + name {
 			case ifApp + ".Id":
-				id, _ := vs[2].(int32)
+				id, ok := vs[2].(int32)
+				if !ok {
+					return "", nil, nil, false
+				}
 				a.appID.Store(id)
 				return "", nil, nil, true
 			case ifValue + ".CurrentValue":
 				if t.n == nil || t.n.Value == nil {
 					return "", nil, nil, false
 				}
-				f, _ := vs[2].(float64)
+				f, ok := vs[2].(float64)
+				if !ok {
+					return "", nil, nil, false
+				}
 				return "", nil, &Request{Window: t.win, Node: t.n.ID, Kind: SetValue, Number: f}, true
 			}
 			return "", nil, nil, false

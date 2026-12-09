@@ -1,5 +1,8 @@
 # radlib-go: web-engine foundations plan
 
+> **Josh's guiding line (2026-12-08, via the lead PM):** "Basically the radlib and radui should be moving towards a beautiful library set right now at light speed but also following our rules and correctness ideals."
+> In practice: maximum speed through more parallel builder-and-reviewer pairs, never by skipping steps. An API sketch is reviewed before code; then branch, independent review, merge. Correctness and a clean, consistent API come first; naming, error handling, docs and package layout stay consistent across both libraries. If reviews queue up, add reviewers or slow the builders; never thin out a review.
+
 General-purpose libraries, including every reusable piece of the niton
 browser engine: HTML, DOM, CSS, layout, fetch, the JS engine, the event
 loop and bindings live here; radui-go has the GPU renderer and the widgets.

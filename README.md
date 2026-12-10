@@ -9,9 +9,19 @@ go get git.radon.win/radon/radlib-go
 
 The repository is private. Set `GOPRIVATE=git.radon.win` and give git
 credentials for the host (for example a `~/.netrc` entry) before `go get`.
-It needs Go 1.24 or newer.
 
 API conventions for this repository and radui-go are in [API.md](API.md). Decisions made and why are in [DECISIONS.md](DECISIONS.md).
+
+## Requirements
+
+The module's minimum is Go 1.24 (the `go` line in go.mod), but build and
+release with Go 1.26.12 or newer: older standard libraries have known
+vulnerabilities that govulncheck reports in code this module calls (crypto/x509,
+net/http, encoding/xml and others).
+go.mod sets `toolchain go1.26.12`, so with the default `GOTOOLCHAIN=auto` an
+older Go downloads and uses 1.26.12 for builds in this repository; CI runs
+the same version. That line has no effect on modules that import this one,
+so apps should set `toolchain go1.26.12` (or newer) in their own go.mod.
 
 ## Rules
 

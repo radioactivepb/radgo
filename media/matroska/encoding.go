@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 
 	"git.radon.win/radon/radlib-go/media"
 )
@@ -19,8 +20,8 @@ import (
 // compression for frames or for CodecPrivate, header stripping undone
 // before zlib), ErrFormat when the
 // encodings or the encoded data are malformed, and ErrTooLarge when a
-// block's frames inflate past 64 MiB, the decoded CodecPrivate of all
-// tracks would pass 64 MiB, or a header-stripping prefix is longer than
+// block's frames inflate past 64 MiB, the CodecPrivate of all tracks
+// (decoded, or as stored when not encoded) would pass 64 MiB, or a header-stripping prefix is longer than
 // 256 bytes. errors.Is sees through a *TrackError to Err.
 //
 // A TrackError does not end the stream: the block is dropped, and the
@@ -31,7 +32,44 @@ type TrackError struct {
 	Err   error
 }
 
-func (e *TrackError) Error() string { return fmt.Sprintf("matroska: track %d: %v", e.Track, e.Err) }
+func (e *TrackError) Error() string {
+	return fmt.Sprintf("matroska: track %d: %s", e.Track, strings.TrimPrefix(e.Err.Error(), pkgPrefix))
+}
+
+const pkgPrefix = "matroska: "
+
+// wrapError adds context to an error without repeating the package
+// prefix mid-string: "more than 1024 tracks: element too large".
+type wrapError struct {
+	msg string
+	err error
+}
+
+func (e *wrapError) Error() string {
+	return e.msg + ": " + strings.TrimPrefix(e.err.Error(), pkgPrefix)
+}
+
+func (e *wrapError) Unwrap() error { return e.err }
+
+// wrapf wraps err with a message; errors.Is(result, err) holds.
+func wrapf(err error, format string, args ...any) error {
+	return &wrapError{msg: fmt.Sprintf(format, args...), err: err}
+}
+
+// pkgError gives err the package prefix if it lacks one, for errors
+// returned from exported functions.
+func pkgError(err error) error {
+	if err == nil || strings.HasPrefix(err.Error(), pkgPrefix) {
+		return err
+	}
+	return fmt.Errorf("%s%w", pkgPrefix, err)
+}
+
+// privateTooLarge is the error for a track whose CodecPrivate would
+// take all tracks' CodecPrivate past maxPrivateTotal.
+func privateTooLarge() error {
+	return wrapf(ErrTooLarge, "all tracks together over %d bytes", maxPrivateTotal)
+}
 
 // Unwrap returns e.Err.
 func (e *TrackError) Unwrap() error { return e.Err }
@@ -56,7 +94,7 @@ type contentEncoding struct {
 // unsupported returns why the encoding cannot be undone, or nil.
 func (c *contentEncoding) unsupported() error {
 	if c.scope == 0 || c.scope&^(scopeFrame|scopePrivate|scopeNext) != 0 {
-		return fmt.Errorf("ContentEncodingScope %d: %w", c.scope, ErrFormat)
+		return wrapf(ErrFormat, "ContentEncodingScope %d", c.scope)
 	}
 	if c.scope&scopeNext != 0 {
 		return fmt.Errorf("ContentEncodingScope 4 (encoding of the next encoding): %w", media.ErrUnsupported)
@@ -117,7 +155,7 @@ func parseEncodings(d []byte) (trackEncodings, error) {
 			return nil
 		}
 		if len(encs) == maxContentEncodings {
-			return fmt.Errorf("more than %d ContentEncoding elements: %w", maxContentEncodings, ErrFormat)
+			return wrapf(ErrFormat, "more than %d ContentEncoding elements", maxContentEncodings)
 		}
 		c := contentEncoding{scope: scopeFrame}
 		err := children(d, func(id uint32, d []byte) error {
@@ -152,12 +190,12 @@ func parseEncodings(d []byte) (trackEncodings, error) {
 		return nil
 	})
 	if err != nil {
-		return trackEncodings{}, fmt.Errorf("ContentEncodings: %w", err)
+		return trackEncodings{}, wrapf(err, "ContentEncodings")
 	}
 	sort.SliceStable(encs, func(i, j int) bool { return encs[i].order > encs[j].order })
 	for i := range encs {
 		if i > 0 && encs[i].order == encs[i-1].order {
-			return trackEncodings{}, fmt.Errorf("duplicate ContentEncodingOrder %d: %w", encs[i].order, ErrFormat)
+			return trackEncodings{}, wrapf(ErrFormat, "duplicate ContentEncodingOrder %d", encs[i].order)
 		}
 		if err := encs[i].unsupported(); err != nil {
 			return trackEncodings{}, err
@@ -183,7 +221,7 @@ func parseEncodings(d []byte) (trackEncodings, error) {
 			if len(st.prefix) > maxStripPrefix {
 				// Every frame gets a copy of the prefix, so a large one
 				// turns tiny laced frames into a lot of copying.
-				return trackEncodings{}, fmt.Errorf("header-stripping prefix of %d bytes, more than %d: %w", len(st.prefix), maxStripPrefix, ErrTooLarge)
+				return trackEncodings{}, wrapf(ErrTooLarge, "header-stripping prefix of %d bytes, more than %d", len(st.prefix), maxStripPrefix)
 			}
 		}
 		if n > 1 {
@@ -267,7 +305,7 @@ func (z *inflater) inflate(p []byte, limit int64) ([]byte, error) {
 	for {
 		if len(out) == cap(out) {
 			if int64(len(out)) > limit {
-				return nil, fmt.Errorf("zlib data inflates past %d bytes: %w", limit, ErrTooLarge)
+				return nil, wrapf(ErrTooLarge, "zlib data inflates past %d bytes", limit)
 			}
 			out = append(make([]byte, 0, min(2*int64(cap(out)), limit+1)), out...)
 		}
@@ -289,5 +327,5 @@ func zlibError(err error) error {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		err = errors.New("zlib: truncated stream")
 	}
-	return fmt.Errorf("%v: %w", err, ErrFormat)
+	return wrapf(ErrFormat, "%v", err)
 }

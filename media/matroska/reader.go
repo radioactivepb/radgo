@@ -27,13 +27,23 @@ const (
 // ReaderOptions exist.
 const DefaultMaxTracks = 1024
 
-// maxDecoded bounds the decoded (inflated) frames of one block, and
-// maxPrivateTotal the decoded CodecPrivate of all tracks together;
+// DefaultMaxCues is the most cue entries (CueTrackPositions with a
+// cluster position) the reader keeps, counted across every Cues element
+// of the file. More is ErrTooLarge, from NewReader, ReadPacket or Seek,
+// whichever reads the Cues. 2M entries take 48 MiB; a cue on every frame
+// of a 60 fps video is 9.7 hours. It is the only value until
+// ReaderOptions exist.
+const DefaultMaxCues = 1 << 21
+
+// maxDecoded bounds the decoded (inflated) frames of one block,
+// maxPrivateTotal the CodecPrivate (decoded, or as stored when it is not
+// encoded) of all tracks together, and maxCues the cue entries;
 // variables so tests can lower them. 64 MiB each; once ReaderOptions
 // exist a caller may raise maxDecoded to at most 256 MiB.
 var (
 	maxDecoded      int64 = 64 << 20
 	maxPrivateTotal int64 = 64 << 20
+	maxCues               = DefaultMaxCues
 )
 
 // Reader demultiplexes a Matroska or WebM file.
@@ -66,7 +76,8 @@ type Reader struct {
 
 	entries  int      // TrackEntry elements seen, across all Tracks
 	inf      inflater // zlib reader reused across frames
-	cpBudget int64    // decoded CodecPrivate bytes still allowed
+	cpBudget int64    // CodecPrivate bytes still allowed
+	cueSorts int      // times the cues were sorted (tests)
 }
 
 type trackInfo struct {
@@ -92,7 +103,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 	er := rd.er
 	e, err := er.Next()
 	if err != nil {
-		return nil, fmt.Errorf("matroska: %w", unexpected(err))
+		return nil, pkgError(unexpected(err))
 	}
 	if e.ID != idEBML {
 		return nil, errors.New("matroska: not an EBML file")
@@ -115,7 +126,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 	for {
 		e, err = er.Next()
 		if err != nil {
-			return nil, fmt.Errorf("matroska: no Segment: %w", unexpected(err))
+			return nil, pkgError(wrapf(unexpected(err), "no Segment"))
 		}
 		if e.ID == idSegment {
 			break
@@ -139,7 +150,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 				rd.eof = true
 				break
 			}
-			return nil, fmt.Errorf("matroska: reading segment: %w", unexpected(err))
+			return nil, pkgError(wrapf(unexpected(err), "reading segment"))
 		}
 		if e.ID == idCluster {
 			rd.firstClu = e.Offset
@@ -183,10 +194,10 @@ func NewReader(r io.Reader) (*Reader, error) {
 					return nil
 				})
 			case idCues:
-				rd.parseCues(p)
+				err = rd.parseCues(p)
 			}
 			if err != nil {
-				return nil, err
+				return nil, pkgError(err)
 			}
 		default:
 			if err := er.Skip(e.Size); err != nil {
@@ -197,6 +208,8 @@ func NewReader(r io.Reader) (*Reader, error) {
 	if !haveTracks {
 		return nil, errors.New("matroska: no Tracks element before the first Cluster")
 	}
+	// Sorted once here, not per Cues element: a file may hold many.
+	rd.sortCues()
 	if !rd.cuesRead && seekCues >= 0 {
 		rd.cuesPos = seekCues
 	}
@@ -246,7 +259,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 			return nil
 		}
 		if rd.entries >= DefaultMaxTracks {
-			return fmt.Errorf("more than %d tracks: %w", DefaultMaxTracks, ErrTooLarge)
+			return wrapf(ErrTooLarge, "more than %d tracks", DefaultMaxTracks)
 		}
 		rd.entries++
 		t := media.Track{Default: true, Language: "eng"}
@@ -285,7 +298,9 @@ func (rd *Reader) parseTracks(p []byte) error {
 			case idCodecID:
 				codecID = strings.TrimRight(string(d), "\x00")
 			case idCodecPrivate:
-				t.CodecPrivate = append([]byte(nil), d...)
+				// A slice of p for now; copied below once charged to
+				// the budget.
+				t.CodecPrivate = d
 			case idCodecDelay:
 				t.CodecDelay = int64(readUint(d)) // ns for now
 			case idSeekPreRoll:
@@ -299,7 +314,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 					// Which one applies is undefined: fail the track.
 					ti.enc = trackEncodings{}
 					if ti.err == nil {
-						ti.err = fmt.Errorf("repeated ContentEncodings: %w", ErrFormat)
+						ti.err = wrapf(ErrFormat, "repeated ContentEncodings")
 					}
 					return nil
 				}
@@ -324,17 +339,25 @@ func (rd *Reader) parseTracks(p []byte) error {
 			// budget.
 			cp, err := decodeContent(&rd.inf, t.CodecPrivate, ti.enc.private, rd.cpBudget)
 			if err == nil && int64(len(cp)) > rd.cpBudget {
-				err = fmt.Errorf("decoded CodecPrivate of all tracks larger than %d bytes: %w", maxPrivateTotal, ErrTooLarge)
+				err = privateTooLarge()
 			}
 			if err != nil {
 				// Charge the inflating done before the failure too, so
 				// failing tracks cannot each redo up to the whole budget.
 				rd.cpBudget -= min(max(rd.inf.n, int64(len(t.CodecPrivate))), rd.cpBudget)
-				ti.err = fmt.Errorf("CodecPrivate: %w", err)
+				ti.err = wrapf(err, "CodecPrivate")
 			} else {
 				rd.cpBudget -= int64(len(cp))
 			}
 			t.CodecPrivate = cp
+		} else if len(t.CodecPrivate) > 0 && ti.err == nil {
+			// Stored CodecPrivate is retained too: same budget.
+			if n := int64(len(t.CodecPrivate)); n > rd.cpBudget {
+				ti.err = wrapf(privateTooLarge(), "CodecPrivate")
+			} else {
+				rd.cpBudget -= n
+				t.CodecPrivate = append([]byte(nil), t.CodecPrivate...)
+			}
 		}
 		if ti.err != nil {
 			// The encodings are unknown or not undone: never hand out
@@ -570,15 +593,19 @@ func aacConfig(rate, ch int) []byte {
 	return []byte{byte(v >> 8), byte(v)}
 }
 
-func (rd *Reader) parseCues(p []byte) {
+// parseCues adds the cue entries of the Cues payload p to rd.cues,
+// unsorted (see sortCues). Past maxCues entries in all it drops every
+// cue and returns ErrTooLarge; damaged cues are otherwise ignored, as
+// they are only a seek index.
+func (rd *Reader) parseCues(p []byte) error {
 	rd.cuesRead = true
-	children(p, func(id uint32, d []byte) error {
+	err := children(p, func(id uint32, d []byte) error {
 		if id != idCuePoint {
 			return nil
 		}
 		var t int64
-		var pos []cue
-		children(d, func(id uint32, d []byte) error {
+		first := len(rd.cues)
+		err := children(d, func(id uint32, d []byte) error {
 			switch id {
 			case idCueTime:
 				t = int64(readUint(d))
@@ -594,17 +621,33 @@ func (rd *Reader) parseCues(p []byte) {
 					return nil
 				})
 				if c.pos >= 0 {
-					pos = append(pos, c)
+					if len(rd.cues) >= maxCues {
+						return wrapf(ErrTooLarge, "more than %d cues", maxCues)
+					}
+					rd.cues = append(rd.cues, c)
 				}
 			}
 			return nil
 		})
-		for _, c := range pos {
-			c.time = t
-			rd.cues = append(rd.cues, c)
+		if err != nil {
+			return err
+		}
+		// CueTime may follow the positions.
+		for i := first; i < len(rd.cues); i++ {
+			rd.cues[i].time = t
 		}
 		return nil
 	})
+	if !errors.Is(err, ErrTooLarge) {
+		return nil
+	}
+	rd.cues = nil
+	return err
+}
+
+// sortCues orders the cues by time, keeping file order for equal times.
+func (rd *Reader) sortCues() {
+	rd.cueSorts++
 	sort.SliceStable(rd.cues, func(i, j int) bool { return rd.cues[i].time < rd.cues[j].time })
 }
 
@@ -757,7 +800,10 @@ func (rd *Reader) step() error {
 		if err != nil {
 			return eofOK(err)
 		}
+		// Too many cues found here drops the index (Seek then scans
+		// the clusters) but does not end the stream.
 		rd.parseCues(p)
+		rd.sortCues()
 		return nil
 	}
 	return eofOK(er.Skip(e.Size))
@@ -804,7 +850,7 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 			}
 			budget -= int64(len(d))
 			if budget < 0 {
-				return &TrackError{Track: t.ID, Err: fmt.Errorf("decoded block larger than %d bytes: %w", maxDecoded, ErrTooLarge)}
+				return &TrackError{Track: t.ID, Err: wrapf(ErrTooLarge, "decoded block larger than %d bytes", maxDecoded)}
 			}
 			frames[i] = d
 		}
@@ -950,11 +996,12 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	}
 	pos := rd.firstClu
 	if len(rd.cues) > 0 {
+		own := rd.hasCues(uint64(tr.ID)) // once: the loop is O(cues)
 		for _, c := range rd.cues {
 			if c.time > target {
 				break
 			}
-			if c.track == uint64(tr.ID) || !rd.hasCues(uint64(tr.ID)) {
+			if c.track == uint64(tr.ID) || !own {
 				pos = c.pos
 			}
 		}
@@ -1034,6 +1081,9 @@ func (rd *Reader) hasCues(track uint64) bool {
 	return false
 }
 
+// loadCues reads the Cues at cuesPos. A missing or unreadable Cues
+// element, or one with too many cues, leaves no cues: Seek then scans
+// the clusters.
 func (rd *Reader) loadCues() {
 	er := rd.er
 	save := er.Pos()
@@ -1051,6 +1101,7 @@ func (rd *Reader) loadCues() {
 		return
 	}
 	rd.parseCues(p)
+	rd.sortCues()
 }
 
 // scanClusters walks the cluster headers from the first cluster and

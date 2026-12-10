@@ -270,28 +270,57 @@ const dstCheckRange = 184 * 24 * time.Hour
 // main IANA format, which Go's embedded time/tzdata and some system tzdata
 // packages (Debian's) use, gives a few zones negative DST: Europe/Dublin
 // marks winter GMT as DST (save -1h) and summer IST as standard, so
-// time.Time.IsDST is inverted there. Comparing with the neighbouring period
-// of opposite DST flag undoes that: daylight is the period with the larger
-// offset.
+// time.Time.IsDST is inverted there.
+//
+// isDaylight inverts IsDST only when a neighbouring period on both sides
+// confirms it: both have the opposite DST flag and a different offset, and
+// in both the period with the larger offset is not the one flagged DST. A
+// change of standard offset next to a DST period has a neighbour on at most
+// one side that looks inverted, so it keeps its flag, and on rearguard data
+// the result always equals IsDST. Two historical main-format periods are
+// known to come out as IsDST says rather than as rearguard data has them:
+// Africa/Casablanca and Africa/El_Aaiun 2018-10-28 to 2019-05-05 (only one
+// neighbour tells the formats apart) and Africa/Windhoek 2017-09-03 to
+// 2017-10-24 (main data cannot tell them apart at all).
 func isDaylight(t time.Time) bool {
 	dst := t.IsDST()
 	_, off := t.Zone()
-	start, end := t.ZoneBounds()
-	inverted := false
-	for _, n := range [2]time.Time{start.Add(-time.Second), end} {
-		if n.Year() <= 1 || n.IsDST() == dst {
-			continue // no such neighbour, or same flag
+	for _, dir := range [2]int{-1, 1} {
+		n, ok := neighbour(t, dst, off, dir)
+		if !ok {
+			return dst
 		}
 		_, noff := n.Zone()
-		if noff == off {
-			continue
+		if n.IsDST() == dst || noff == off || dst == (off > noff) {
+			return dst
 		}
-		if dst == (off > noff) {
-			return dst // consistent with this neighbour
-		}
-		inverted = true
 	}
-	return dst != inverted
+	return !dst
+}
+
+// neighbour returns a time in the nearest period before (dir -1) or after
+// (dir 1) t whose DST flag or offset differs, skipping the 1 January splits
+// Go makes in periods derived from the TZ footer. It looks at most 3
+// periods away.
+func neighbour(t time.Time, dst bool, off, dir int) (time.Time, bool) {
+	for range 3 {
+		start, end := t.ZoneBounds()
+		if dir < 0 {
+			if start.IsZero() {
+				return time.Time{}, false
+			}
+			t = start.Add(-time.Second)
+		} else {
+			if end.IsZero() {
+				return time.Time{}, false
+			}
+			t = end
+		}
+		if _, o := t.Zone(); t.IsDST() != dst || o != off {
+			return t, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // genericName is ICU's TZGNCore::getDisplayName for UTZGNM_LONG/SHORT.

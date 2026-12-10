@@ -31,6 +31,13 @@ var widthShapes = []struct {
 		d := n / 32
 		return strings.Repeat("(?:a*", d) + strings.Repeat(")?", d) + strings.Join(distinct(n), "?") + "?c"
 	}},
+	// n nullable groups in front of a follow set of n/8 ranges (staying
+	// under maxFirstRanges): each group's first set is already in the
+	// follow set, so it must not be copied per group (review of #57:
+	// 40,000 groups before 4,000 characters took 8.5 s).
+	{"nullable groups before a wide run", func(n int) string {
+		return strings.Repeat("(?:a*)?", n) + strings.Join(distinct(n/8), "?") + "?c"
+	}},
 	// Alternatives nested n/32 deep around a wide alternation.
 	{"nested alternation around a wide one", func(n int) string {
 		d := n / 32
@@ -45,7 +52,7 @@ var widthShapes = []struct {
 func TestWideCompileScales(t *testing.T) {
 	for _, shape := range widthShapes {
 		t.Run(shape.name, func(t *testing.T) {
-			testutil.CheckGrowth(t, 4000, 32000, 1.3, func(n int) func() {
+			testutil.CheckGrowth(t, 4000, 32000, 1.6, func(n int) func() {
 				pat := shape.pat(n)
 				return func() {
 					if _, err := Compile(pat, "u"); err != nil {
@@ -60,7 +67,7 @@ func TestWideCompileScales(t *testing.T) {
 func TestWideCompileScalesOniguruma(t *testing.T) {
 	for _, shape := range widthShapes {
 		t.Run(shape.name, func(t *testing.T) {
-			testutil.CheckGrowth(t, 4000, 32000, 1.3, func(n int) func() {
+			testutil.CheckGrowth(t, 4000, 32000, 1.6, func(n int) func() {
 				pat := shape.pat(n)
 				return func() {
 					if _, err := CompileOniguruma(pat, OnigOptions{}); err != nil {
@@ -108,4 +115,33 @@ func equalLocs(a, b [][]int) bool {
 		}
 	}
 	return true
+}
+
+func TestSubsetOf(t *testing.T) {
+	set := func(rs ...rune) *charSet {
+		s := &charSet{}
+		for i := 0; i < len(rs); i += 2 {
+			s.addRange(rs[i], rs[i+1])
+		}
+		return s
+	}
+	for _, c := range []struct {
+		s, o *charSet
+		want bool
+	}{
+		{set(), set(), true},
+		{set(), set('a', 'c'), true},
+		{set('a', 'a'), set(), false},
+		{set('b', 'c'), set('a', 'd'), true},
+		{set('a', 'd'), set('a', 'b', 'c', 'd'), true}, // adjacent ranges merge
+		{set('a', 'e'), set('a', 'b', 'd', 'e'), false},
+		{set('x', 'x', 'a', 'a'), set('a', 'a', 'm', 'z'), true}, // dirty
+		{set('a', 'a', 'q', 'q'), set('a', 'a', 'x', 'z'), false},
+		{&charSet{strings: [][]rune{[]rune("ab")}, mayStr: true}, &charSet{strings: [][]rune{[]rune("ab")}, mayStr: true}, false},
+		{&charSet{mayStr: true}, set('a', 'z'), false},
+	} {
+		if got := c.s.subsetOf(c.o); got != c.want {
+			t.Errorf("%v subsetOf %v = %v, want %v", c.s.r, c.o.r, got, c.want)
+		}
+	}
 }

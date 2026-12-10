@@ -584,6 +584,16 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
   100 KB (184 s in the audit) to 5.1 s. TestStepCostNonASCII keeps eleven
   such shapes within 5 times (?:a|b)*?c on ASCII (1.2 to 3.2 measured).
   Not charged: the prefilter's scan (prefilter.go), linear in the input.
+- Compile width (2026-12-10, security R8, issue #57, branch
+  fix/regex-compile-width): first sets over maxFirstRanges become any,
+  and a nullable item whose first set is already in the follow set
+  shares it instead of copying it ((?:a*)? x 40,000 before 4,000
+  distinct optional characters, 296 KB: 0.3 s, main 3.2 s). Remaining
+  compile cost is linear but large for nullable groups before a wide
+  follow set when each group adds something new: about 4 s per MB for
+  runs of 4,000 (?:X*)? groups of distinct X (720 KB: 2.8 s), the same
+  as main; the reviewer estimated up to 10 s per MB for such shapes.
+  Callers with untrusted patterns should cap pattern size.
 - Possible follow-ups: test262 property-escape data as extra testdata.
 
 ## Round 2: images and fonts (started 2026-12-07)

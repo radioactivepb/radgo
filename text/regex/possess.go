@@ -1,5 +1,7 @@
 package regex
 
+import "sort"
+
 // Automatic possessification, as Oniguruma does: a greedy loop over one
 // character class that is followed by something that cannot begin with
 // a character of that class never needs to give characters back, since
@@ -47,6 +49,12 @@ func then(fi, follow firstInfo) firstInfo {
 	if follow.any || tooWide(fi.set) || tooWide(follow.set) {
 		return firstInfo{any: true, nullable: follow.nullable}
 	}
+	if fi.set.subsetOf(follow.set) {
+		// The union is follow itself: share it instead of copying up to
+		// maxFirstRanges ranges per nullable item, as (?:a*)?(?:a*)?...
+		// in front of a wide follow set did (review of #57).
+		return firstInfo{set: follow.set, nullable: follow.nullable}
+	}
 	s := fi.set.clone()
 	s.addSet(follow.set)
 	if tooWide(s) {
@@ -72,15 +80,23 @@ func possessify(n *node, cx ctx, follow firstInfo, depth int) {
 			possessify(n.subs[i], cx, follow, depth+1)
 			fi := firstOf(n.subs[i], cx)
 			if owned && !fi.any && fi.nullable && !follow.any {
+				if fi.set.subsetOf(follow.set) {
+					continue
+				}
 				follow.set.addSet(fi.set)
+				// Keep it normalized: then reads it for every nullable
+				// child below, and a dirty set full of duplicates made
+				// that 2.6 times slower (review of #57).
+				follow.set.norm()
 				if tooWide(follow.set) {
 					follow, owned = firstInfo{any: true, nullable: follow.nullable}, false
 				}
 				continue
 			}
 			next := then(fi, follow)
-			// then copies exactly when it unions two sets.
-			owned = !next.any && fi.nullable && !follow.any
+			// then copies exactly when it returns a union that is neither
+			// of its arguments' sets.
+			owned = !next.any && fi.nullable && !follow.any && next.set != follow.set
 			follow = next
 		}
 	case nAlt:
@@ -111,6 +127,24 @@ func possessify(n *node, cx ctx, follow firstInfo, depth int) {
 		inner := then(firstOf(body, cx), follow)
 		possessify(body, cx, inner, depth+1)
 	}
+}
+
+// subsetOf reports whether every member of s is in o. Strings are not
+// compared: a set with strings is reported as not a subset.
+func (s *charSet) subsetOf(o *charSet) bool {
+	if len(s.strings) > 0 || s.mayStr && !o.mayStr {
+		return false
+	}
+	s.norm()
+	o.norm()
+	j := 0
+	for _, a := range s.r {
+		j += sort.Search(len(o.r)-j, func(i int) bool { return o.r[j+i][1] >= a[0] })
+		if j == len(o.r) || o.r[j][0] > a[0] || o.r[j][1] < a[1] {
+			return false
+		}
+	}
+	return true
 }
 
 // intersects reports whether two sets share a code point.

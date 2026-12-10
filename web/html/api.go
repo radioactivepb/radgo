@@ -28,7 +28,9 @@ type Parser struct {
 	// elements and the work spent re-opening them are bounded too.
 	// Without such limits misnested formatting elements take quadratic
 	// time and memory. Zero means DefaultMaxDepth; a negative value
-	// removes the limits (only for trusted input).
+	// removes the limits (only for trusted input). Raising MaxDepth
+	// makes selectors such as div:has(div div) costly on deep
+	// documents: 58 s on a 1 MB document at MaxDepth 100000.
 	MaxDepth int
 }
 

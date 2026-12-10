@@ -37,8 +37,8 @@
 // ErrTooLarge: cleanup compares shapes pairwise, so noise, halftones and
 // photos would otherwise take minutes. Joining arcs and lines repeats
 // until nothing changes, so it also stops after 4·MaxShapes² pairwise
-// comparisons (enough for about eight full passes); shapes not joined by then
-// are left as they are, which is a quality gap, not an error. Trace
+// comparisons (enough for about eight full passes); shapes not joined by
+// then are left as they are, which is a quality gap, not an error. Trace
 // takes no context and cannot be cancelled; near the default shape
 // limit (a 5160×5280 sheet of 9,996 arcs, 2,499 pairs of them joining
 // into circles) it took about 1.5 s when measured (December 2026).

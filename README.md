@@ -826,3 +826,7 @@ libxkbcommon. Neither is needed to build or test.
   version in `go.mod`.
 - Update [PLAN.md](PLAN.md) when a phase ends. Its "Round 2 status" and "Next"
   sections are the current state.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

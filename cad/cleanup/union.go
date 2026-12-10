@@ -24,8 +24,16 @@ const DefaultMaxUnionEdges = 4000
 // Rings are open (the last point is not repeated; a repeated one is
 // ignored) and may run either way; rings of fewer than three points are
 // skipped. Each loop is a new slice of points with collinear vertices
-// removed and the first point not repeated. Outer boundaries run
-// counter-clockwise and holes clockwise (y up). More than
+// removed and the first point not repeated: a vertex is removed only
+// while every point dropped between two kept vertices stays within eps of
+// the segment joining them, so a finely drawn curve keeps its shape, and
+// a loop that lies within eps of a single segment (flat or smaller than
+// eps) is left out. Loops are oriented by nesting: a loop inside an even
+// number of other loops is an outer boundary and runs counter-clockwise,
+// one inside an odd number is a hole and runs clockwise (y up). For tiles
+// this is the side the region lies on; rings that do not share edges but
+// nest, such as an outline and its hole given as two rings, come out as
+// an even-odd fill would draw them. More than
 // [DefaultMaxUnionEdges] edges in all return ok false. rings is not
 // modified.
 func UnionRings(rings [][]drawing.Point, eps float64) (loops [][]drawing.Point, ok bool) {
@@ -49,12 +57,23 @@ func UnionRings(rings [][]drawing.Point, eps float64) (loops [][]drawing.Point, 
 				return nil, false
 			}
 		}
-		rr := r
-		if ringArea(r) < 0 { // make every ring counter-clockwise
-			rr = make([]drawing.Point, len(r))
-			for i := range r {
-				rr[i] = r[len(r)-1-i]
+		// Points within eps are the same: merge runs of them, so a
+		// finely drawn ring keeps edges longer than eps (shorter ones
+		// are skipped below).
+		rr := make([]drawing.Point, 0, len(r))
+		for _, p := range r {
+			if len(rr) == 0 || p.Dist(rr[len(rr)-1]) > eps {
+				rr = append(rr, p)
 			}
+		}
+		for len(rr) > 1 && rr[len(rr)-1].Dist(rr[0]) <= eps {
+			rr = rr[:len(rr)-1]
+		}
+		if len(rr) < 3 {
+			continue
+		}
+		if ringArea(rr) < 0 { // make every ring counter-clockwise
+			reversePoints(rr)
 		}
 		for i := range rr {
 			edges = append(edges, edge{rr[i], rr[(i+1)%len(rr)]})
@@ -167,18 +186,11 @@ func UnionRings(rings [][]drawing.Point, eps float64) (loops [][]drawing.Point, 
 			}
 			cur = next
 		}
-		// drop collinear vertices
-		var clean []drawing.Point
-		for i := range loop {
-			p0, p1, p2 := loop[(i+len(loop)-1)%len(loop)], loop[i], loop[(i+1)%len(loop)]
-			if math.Abs(p1.Sub(p0).Cross(p2.Sub(p1))) > eps*p2.Dist(p0) {
-				clean = append(clean, p1)
-			}
-		}
-		if len(clean) >= 3 {
+		if clean := simplifyLoop(loop, eps); clean != nil {
 			loops = append(loops, clean)
 		}
 	}
+	orientByNesting(loops, eps)
 	return loops, true
 }
 
@@ -190,4 +202,141 @@ func ringArea(r []drawing.Point) float64 {
 		a += p.X*q.Y - q.X*p.Y
 	}
 	return a / 2
+}
+
+// simplifyLoop removes vertices from a closed loop while every removed
+// point lies within eps of the segment joining the kept vertices on each
+// side. It returns nil if fewer than three vertices would remain.
+func simplifyLoop(loop []drawing.Point, eps float64) []drawing.Point {
+	n := len(loop)
+	if n < 3 {
+		return nil
+	}
+	// Start at the vertex farthest from loop[0]: a vertex of the convex
+	// hull, so a real corner whenever the loop has any.
+	s := 0
+	for i, p := range loop {
+		if p.Dist(loop[0]) > loop[s].Dist(loop[0]) {
+			s = i
+		}
+	}
+	at := func(i int) drawing.Point { return loop[(s+i)%n] }
+	// fits reports whether the points strictly between a and b (indices
+	// from s, b > a) are within eps of the segment from a to b.
+	fits := func(a, b int) bool {
+		for k := a + 1; k < b; k++ {
+			if segPointDist(at(k), at(a), at(b)) > eps {
+				return false
+			}
+		}
+		return true
+	}
+	kept := []int{0}
+	a := 0
+	for j := 2; j <= n; j++ {
+		if !fits(a, j) {
+			a = j - 1
+			kept = append(kept, a)
+		}
+	}
+	// The start vertex may itself be collinear with its kept neighbours.
+	if m := len(kept); m > 3 && fits(kept[m-1], n+kept[1]) {
+		kept = kept[1:]
+	}
+	if len(kept) < 3 {
+		return nil
+	}
+	// Start the result at the kept vertex that comes first in loop, as
+	// the chain was walked.
+	first := 0
+	for i, k := range kept {
+		if (s+k)%n < (s+kept[first])%n {
+			first = i
+		}
+	}
+	out := make([]drawing.Point, 0, len(kept))
+	for i := range kept {
+		out = append(out, at(kept[(first+i)%len(kept)]))
+	}
+	return out
+}
+
+// segPointDist is the distance from p to the segment from a to b.
+func segPointDist(p, a, b drawing.Point) float64 {
+	d := b.Sub(a)
+	l2 := d.Dot(d)
+	if l2 == 0 {
+		return p.Dist(a)
+	}
+	t := max(0, min(1, p.Sub(a).Dot(d)/l2))
+	return p.Dist(a.Add(d.Scale(t)))
+}
+
+// orientByNesting makes each loop run counter-clockwise if it lies inside
+// an even number of the other loops and clockwise if odd. A loop none of
+// whose vertices is clear of the other loops by more than eps keeps its
+// direction.
+func orientByNesting(loops [][]drawing.Point, eps float64) {
+	if len(loops) < 2 {
+		for _, l := range loops {
+			if ringArea(l) < 0 {
+				reversePoints(l)
+			}
+		}
+		return
+	}
+	for i, l := range loops {
+		depth := -1
+		for _, p := range l {
+			clear, d := true, 0
+			for j, o := range loops {
+				if j == i {
+					continue
+				}
+				if ringDistance(p, o) <= eps {
+					clear = false
+					break
+				}
+				if pointInRing(p, o) {
+					d++
+				}
+			}
+			if clear {
+				depth = d
+				break
+			}
+		}
+		if depth < 0 {
+			continue
+		}
+		if (ringArea(l) < 0) == (depth%2 == 0) {
+			reversePoints(l)
+		}
+	}
+}
+
+func ringDistance(p drawing.Point, r []drawing.Point) float64 {
+	d := math.Inf(1)
+	for i := range r {
+		d = min(d, segPointDist(p, r[i], r[(i+1)%len(r)]))
+	}
+	return d
+}
+
+// pointInRing reports whether p is inside the ring by the even-odd rule.
+func pointInRing(p drawing.Point, r []drawing.Point) bool {
+	in := false
+	for i := range r {
+		a, b := r[i], r[(i+1)%len(r)]
+		if (a.Y > p.Y) != (b.Y > p.Y) && p.X < a.X+(p.Y-a.Y)*(b.X-a.X)/(b.Y-a.Y) {
+			in = !in
+		}
+	}
+	return in
+}
+
+func reversePoints(p []drawing.Point) {
+	for i, j := 0, len(p)-1; i < j; i, j = i+1, j-1 {
+		p[i], p[j] = p[j], p[i]
+	}
 }

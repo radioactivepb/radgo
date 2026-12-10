@@ -5,6 +5,15 @@
 // slow) and compressed on several goroutines at once. The output is
 // byte-for-byte a valid bzip2 stream that bzip2(1) and the standard
 // library decode.
+//
+//	w, err := bzip2.NewWriter(f, nil) // nil: level 9
+//	if err != nil { ... }
+//	if _, err := w.Write(data); err != nil { ... }
+//	err = w.Close()
+//
+// A Writer is for use by one goroutine at a time. It compresses blocks on
+// goroutines of its own, up to GOMAXPROCS at once; each ends when its
+// block is done.
 package bzip2
 
 import (
@@ -100,10 +109,21 @@ type Writer struct {
 
 var errClosed = errors.New("bzip2: writer is closed")
 
-// NewWriter returns a Writer with the given level, 1 to 9: the block size
-// in units of 100,000 bytes. Level 9 compresses best and is bzip2's
-// default.
-func NewWriter(w io.Writer, level int) (*Writer, error) {
+// WriterOptions configures a Writer. A nil *WriterOptions, or the zero
+// value, means level 9.
+type WriterOptions struct {
+	// Level is 1 to 9: the block size in units of 100,000 bytes. Level 9
+	// compresses best and is bzip2's default; 0 means 9.
+	Level int
+}
+
+// NewWriter returns a Writer that compresses to w. opt may be nil. It
+// fails if opt.Level is outside 0 to 9.
+func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error) {
+	level := 9
+	if opt != nil && opt.Level != 0 {
+		level = opt.Level
+	}
 	if level < 1 || level > 9 {
 		return nil, errors.New("bzip2: level must be 1 to 9")
 	}
@@ -113,13 +133,20 @@ func NewWriter(w io.Writer, level int) (*Writer, error) {
 	return z, nil
 }
 
-// Encode compresses src at level 9.
-func Encode(src []byte) []byte {
+// Encode compresses src in one call. opt may be nil (level 9).
+func Encode(src []byte, opt *WriterOptions) ([]byte, error) {
 	var buf sliceWriter
-	w, _ := NewWriter(&buf, 9)
-	w.Write(src)
-	w.Close()
-	return buf.b
+	w, err := NewWriter(&buf, opt)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := w.Write(src); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	return buf.b, nil
 }
 
 type sliceWriter struct{ b []byte }

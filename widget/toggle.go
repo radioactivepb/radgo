@@ -265,8 +265,8 @@ func (g *RadioGroup) Select(i int) {
 }
 
 // Radio is one option of a RadioGroup, made by RadioGroup.NewRadio.
-// Up, Down, Left and Right move the selection to the next radio of the
-// group, wrapping at the ends.
+// Down and Right move to the next radio, Up and Left to the previous,
+// wrapping at the ends.
 type Radio struct {
 	toggle
 	group *RadioGroup

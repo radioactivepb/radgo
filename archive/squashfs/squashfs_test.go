@@ -223,19 +223,66 @@ func TestLongName(t *testing.T) {
 	}
 }
 
-// linkFS is a MapFS whose entry "l" is a symlink to target.
+// linkFS is a MapFS whose entry "l" is a symlink to target. It answers
+// Lstat and ReadLink for "l" itself rather than through MapFS, which
+// follows symlinks (its Data is the target) from Go 1.25 on and has no
+// Lstat before then (issue #65).
 type linkFS struct {
 	fstest.MapFS
 	target string
 }
 
-func (l linkFS) ReadLink(name string) (string, error) { return l.target, nil }
+func (l linkFS) ReadLink(name string) (string, error) {
+	if name == "l" {
+		return l.target, nil
+	}
+	return "", &fs.PathError{Op: "readlink", Path: name, Err: fs.ErrInvalid}
+}
 
 func (l linkFS) Lstat(name string) (fs.FileInfo, error) {
 	if name == "l" {
-		return fs.Stat(fstest.MapFS{"l": {Mode: fs.ModeSymlink | 0o777}}, "l")
+		return linkInfo{}, nil
 	}
 	return fs.Stat(l.MapFS, name)
+}
+
+// linkInfo describes linkFS's symlink "l".
+type linkInfo struct{}
+
+func (linkInfo) Name() string       { return "l" }
+func (linkInfo) Size() int64        { return 0 }
+func (linkInfo) Mode() fs.FileMode  { return fs.ModeSymlink | 0o777 }
+func (linkInfo) ModTime() time.Time { return time.Time{} }
+func (linkInfo) IsDir() bool        { return false }
+func (linkInfo) Sys() any           { return nil }
+
+// From Go 1.25 fstest.MapFS implements ReadLink and Lstat itself, with a
+// symlink's target in Data; Write stores its symlinks as links, not
+// followed (issue #65).
+func TestMapFSSymlink(t *testing.T) {
+	m := fstest.MapFS{
+		"d/f":  {Data: []byte("x"), Mode: 0o644},
+		"link": {Data: []byte("d/f"), Mode: fs.ModeSymlink | 0o777},
+		"dl":   {Data: []byte("d"), Mode: fs.ModeSymlink | 0o777},
+	}
+	if _, ok := fs.FS(m).(ReadLinkFS); !ok {
+		t.Skip("fstest.MapFS has no ReadLink before Go 1.25")
+	}
+	img := filepath.Join(t.TempDir(), "img")
+	f, _ := os.Create(img)
+	if err := Write(f, m, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	out := unsquash(t, img, 0)
+	for name, want := range map[string]string{"link": "d/f", "dl": "d"} {
+		if got, err := os.Readlink(filepath.Join(out, name)); err != nil || got != want {
+			t.Errorf("%s: %q %v, want link to %q", name, got, err, want)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(out, "d/f")); err != nil || string(b) != "x" {
+		t.Errorf("d/f: %q %v", b, err)
+	}
 }
 
 // Symlink targets longer than a page cannot be read back by the kernel

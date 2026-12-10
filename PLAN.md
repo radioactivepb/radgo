@@ -3949,6 +3949,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - archive/sevenzip (#69): `File.Open` (and `NewReader`, for a PPMd-packed header) refuses a PPMd coder whose model memory is over the new `ReaderOptions.MaxPPMdMemory` (default `DefaultMaxPPMdMemory`, 256 MiB; negative means the format limit) with an error wrapping `ErrTooLarge`, before the model is allocated (a few-KB archive could allocate almost 4 GiB). Archives made with `-m0=PPMd:mem=` over 256m need the option. archive/extract gets the default. archive/zipx needs no limit: its PPMd header cannot ask for more than 256 MiB.
 - text/ocr (#74, Windows): WinRT out-parameters are kept on the heap for the call, so a goroutine stack move can no longer make Windows write results into freed stack memory (sporadic "no OCR language installed", nil-pointer panics or memory corruption). Not yet run on a real Windows machine.
 - doc/pdf (#34, API break): UnsupportedFilterError is returned as *UnsupportedFilterError; use errors.As with a *UnsupportedFilterError target.
+- compress/brotli (#35, API break): `NewReader` returns `*Reader` (still an `io.ReadCloser`) instead of `io.ReadCloser`. Code that stores the result in an `io.Reader` or `io.ReadCloser` compiles unchanged. The decoder goroutine is now documented: read the stream to the end or call `Close`.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

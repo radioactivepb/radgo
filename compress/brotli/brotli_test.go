@@ -2,9 +2,12 @@ package brotli
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 )
 
 func TestVectors(t *testing.T) {
@@ -44,5 +47,37 @@ func TestRejects(t *testing.T) {
 		if _, err := Decode(in); err == nil {
 			t.Errorf("% x: accepted", in)
 		}
+	}
+}
+
+var _ io.ReadCloser = (*Reader)(nil)
+
+// TestReaderCloseStopsDecoder checks that Close on a Reader that was not
+// read to the end makes later reads fail and lets the decoder goroutine
+// exit (it would otherwise block forever handing over output).
+func TestReaderCloseStopsDecoder(t *testing.T) {
+	src := bytes.Repeat([]byte("close me early, please. "), 1<<14)
+	packed, err := Encode(src, &WriterOptions{Quality: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := runtime.NumGoroutine()
+	z := NewReader(bytes.NewReader(packed))
+	var buf [16]byte
+	if _, err := io.ReadFull(z, buf[:]); err != nil {
+		t.Fatal(err)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := z.Read(buf[:]); err != io.ErrClosedPipe {
+		t.Fatalf("Read after Close: %v, want io.ErrClosedPipe", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for runtime.NumGoroutine() > before {
+		if time.Now().After(deadline) {
+			t.Fatalf("decoder goroutine still running after Close")
+		}
+		time.Sleep(time.Millisecond)
 	}
 }

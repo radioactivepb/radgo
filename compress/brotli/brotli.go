@@ -1,5 +1,11 @@
 // Package brotli implements a Brotli encoder and decoder (RFC 7932) using
 // only the Go standard library.
+//
+//	zr := brotli.NewReader(resp.Body)
+//	defer zr.Close()
+//	data, err := io.ReadAll(zr)
+//
+// A Reader decodes in a goroutine of its own; read it to the end or Close it.
 package brotli
 
 import (
@@ -25,9 +31,23 @@ var dictOffsets = func() [26]int {
 // ErrCorrupt reports malformed Brotli data.
 var ErrCorrupt = errors.New("brotli: corrupt stream")
 
-// NewReader returns a reader that decompresses the Brotli stream in r.
+// Reader decompresses a Brotli stream. Make one with NewReader; a Reader
+// is for use by one goroutine at a time.
+//
+// The decoder runs in a goroutine of its own, started by NewReader, that
+// reads from the source and hands decoded bytes to Read. It ends when the
+// stream ends, when the stream is found corrupt, or when Close is called.
+// Read the stream to the end or call Close, or the goroutine stays blocked
+// and keeps its memory (the stream's window, up to 16 MiB).
+type Reader struct {
+	pr *io.PipeReader
+}
+
+// NewReader returns a Reader that decompresses the Brotli stream in r.
 // Close it to release the decoder if the stream is not read to the end.
-func NewReader(r io.Reader) io.ReadCloser {
+// If r is not an io.ByteReader it is buffered, so the decoder may read
+// past the end of the stream.
+func NewReader(r io.Reader) *Reader {
 	pr, pw := io.Pipe()
 	br, ok := r.(io.ByteReader)
 	if !ok {
@@ -43,7 +63,22 @@ func NewReader(r io.Reader) io.ReadCloser {
 		}
 		pw.CloseWithError(err)
 	}()
-	return pr
+	return &Reader{pr: pr}
+}
+
+// Read reads decompressed bytes into p. It returns io.EOF at the end of
+// the stream, and ErrCorrupt for malformed data (or the source's error)
+// after the bytes decoded before it.
+func (z *Reader) Read(p []byte) (int, error) {
+	return z.pr.Read(p)
+}
+
+// Close stops the decoder. The goroutine exits once it next hands over
+// output; if it is blocked reading the source, it exits when that read
+// returns. Close does not close the source. Read after Close returns
+// io.ErrClosedPipe. Close always returns nil.
+func (z *Reader) Close() error {
+	return z.pr.Close()
 }
 
 // Decode decompresses a complete Brotli stream held in memory.

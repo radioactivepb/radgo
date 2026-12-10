@@ -17,3 +17,13 @@ func ExampleNew() {
 	fmt.Printf("%d-byte tag\n", len(mac.Sum(nil)))
 	// Output: 32-byte tag
 }
+
+func ExampleNew256() {
+	h, err := blake2b.New256(nil) // nil key: the plain hash, as Sum256
+	if err != nil {
+		panic(err)
+	}
+	h.Write([]byte("hello"))
+	fmt.Printf("%x\n", h.Sum(nil))
+	// Output: 324dcf027dd4a30a932c441f365a25e86b173defa4b8e58948253471b81b72cf
+}

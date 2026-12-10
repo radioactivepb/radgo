@@ -1305,7 +1305,11 @@ func paintTree(p *Painter, w Widget, clip gfx.Rect) {
 	if b.hidden || b.rect.Empty() {
 		return
 	}
-	if b.rect.Intersect(clip).Empty() && !overflows(w) {
+	// A widget, or one inside it, may draw up to overflowMargin outside
+	// its rectangle (a focus ring), so cull only beyond that: a region
+	// that holds a child's ring but not its parent's rectangle must still
+	// reach the child.
+	if b.rect.Inset(-overflowMargin).Intersect(clip).Empty() && !overflows(w) {
 		return
 	}
 	p.Save()

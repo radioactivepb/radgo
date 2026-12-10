@@ -708,13 +708,15 @@ useful under a headless compositor.
   that paint their hover state implement `widget.HoverPainter`; the root
   repaints only those when the pointer moves. macOS presents whole
   frames.
-- **Fractional scales.** At 1.25, 1.5 and 1.75 a partial repaint whose
-  edge cuts a button can differ from a full repaint by one colour level
-  along the button's top and bottom edges, until the next full repaint
-  (known issue, cause not found; `TestPartialRepaintEdgeInsideButton`
-  is skipped). Fractional-scale buffers and keyboard focus are tested
-  in-process only: not yet on real KDE at 125% or 150%, Windows or
-  macOS.
+- **Partial repaints.** A partial repaint matches a full one pixel for
+  pixel at every scale. This needs radlib with the image/gfx
+  clip-invariant rasterizer (after v0.5.0; radlib v0.5.0 gave a pixel
+  one colour level more or less depending on where the clip cut the
+  shape, so at fractional scales a repaint's edge could leave faint
+  seams across a button).
+- **Fractional scales.** Fractional-scale buffers and keyboard focus
+  are tested in-process only: not yet on real KDE at 125% or 150%,
+  Windows or macOS.
 - **Accessibility.** AT-SPI on Linux; NSAccessibility on macOS is
   Experimental (tested in-process, not yet with VoiceOver). Text exposes characters, words, sentences and visual lines
   (soft wraps included), with character extents and offset-at-point
@@ -783,7 +785,7 @@ repaint.
 | `xkb/compose` | The system Compose tables when present; fuzzed. |
 | `text` | Glyph ids, clusters, advances and mark offsets match HarfBuzz for Latin ligatures, Arabic joining and lam-alef, pointed Hebrew and stacked marks (`testdata/shape.py`); carets step evenly through ligatures. In review, 4,000 random layouts and 32,000 hit tests were compared between the fast paths and the straightforward ones. |
 | `window` | The poll loop and `Post` through a fake backend, keysym-to-key mapping, decoration hit testing and drawing, pointer capture and drag-leave releases. Run end to end under headless Weston at scale 1 and scale 2, and under sway for clipboard, IME and portal. On macOS 27 (`RADUI_E2E=1`), frames through IOSurface layer contents, synthesized keys and text, Command-W, mouse, the close button, title, resize, the clipboard (saved and restored), appearance, nested popups, an aborted open panel, input method calls (marked text, commits, the caret rectangle) and a drop through a stand-in NSDraggingInfo; `RADUI_E2E_DIALOG=1` adds a save panel a person accepts. Typing with dead keys and the Character Viewer, and real drags, were checked by hand. |
-| `widget` | Every widget driven by synthetic input offscreen: editing, undo, selection, IME, drag and drop, menus, dialogs, focus order, layout, and the accessibility tree and requests. Partial repaints match a full repaint pixel for pixel with two and three rotating buffers at scale 1, 1.5 and 2, and on screen under sway. |
+| `widget` | Every widget driven by synthetic input offscreen: editing, undo, selection, IME, drag and drop, menus, dialogs, focus order, layout, and the accessibility tree and requests. Partial repaints match a full repaint pixel for pixel with one, two and three rotating buffers at scales 1, 1.25, 1.5, 1.75 and 2, for scripted steps and for random changes and random regions, and on screen under sway. |
 | `a11y` | A fake AT-SPI registry on a private bus (every interface, events for each kind of change), and the real at-spi2 registry read through pyatspi. The widget gallery was walked and driven with pyatspi too. |
 
 For an end-to-end run without a desktop, start a headless compositor and

@@ -1175,14 +1175,64 @@ Relation to TASKS L8 and L9 (main's TASKS.md, not changed here):
   changes the same glide so each step moves at least one device pixel
   and a step that cannot move stops it; TestScrollSmoothSettles covers
   it. The reviewer should confirm before the lead closes L8 at merge.
-- L9 (partial repaint differs from a full one at 1.25/1.5/1.75): not
-  fixed. Known issue: a partial repaint whose edge cuts a button differs
-  by one colour level along the button's top and bottom edges at
-  fractional scales (and a single pixel at some positions at 2).
-  TestPartialRepaintEdgeInsideButton reproduces it and is skipped;
-  TestDamageRepaint steps around it with a Focus() step. The cause is
-  not found (the same stroke drawn with gfx alone does not show it).
+- L9 (partial repaint differs from a full one at 1.25/1.5/1.75): fixed
+  later on fix/partial-repaint-scale (2026-12-10), see "Partial
+  repaints in columns" below.
 
 Not tested on a real machine: KDE at 125% and 150%, Windows, macOS
 (TASKS J9, Josh's machines). Tested only with the in-process test host
 and the Wayland buffer-layout unit tests on Linux, plus cross-builds.
+
+## Partial repaints in columns (fix/partial-repaint-scale, 2026-12-10)
+
+Cause of TASKS L9, found by drawing the button's round rectangle with
+gfx alone under a clip that starts partway across it (the same 73, 87
+and 102 pixels as the widget test; the earlier gfx-only attempt cut it
+somewhere harmless): radlib image/gfx v0.5.0 rasterizes a shape over
+its bounds within the clip (surface.go fillPolys, clip.go ClipPath,
+blur.go DrawShadow). Edges left of that box are pinned to its first
+column, edges past its right side are split there, and coverage is
+summed along each row in float32, so the same pixel can come out one
+level apart depending on where the clip cuts the shape (coverage
+exactly on a rounding boundary such as 127.5 of 255 is common at
+fractional device positions). Rows are independent, so only
+horizontal cuts matter. Random regions and random widget changes found
+it at scale 1 and 2 as well, and found a second bug: paintTree culled a
+container whose rectangle missed the region even when a child's focus
+ring (drawn outside the child) was inside it.
+
+Update 2026-12-10 (issue #3): radlib fixed the cause on its main
+(image/gfx clip-invariant raster and blur, 281995d; shadows and masks
+in unbounded blend modes, eb53714), so stripCanvas, stripAlign and the
+column-aligned Frame are gone and radui pins radlib main as a
+pseudo-version until v0.5.1 is tagged (issue #4: switch the require
+to v0.5.1 before merging). The paintTree culling fix and the
+partial-vs-full tests stay; the tests fail against radlib v0.5.0
+without stripCanvas and pass against radlib main at scales 1, 1.25,
+1.5, 1.75 and 2. The rest of this section is the history of the
+workaround.
+
+Workaround first used (now removed): every paint on a Surface went
+through stripCanvas (widget/strips.go), which draws each Fill, Stroke,
+FillRect (off whole pixels), DrawImage and DrawShadow once per column
+of 32 logical pixels it touches, clipped to the column; Frame grows
+partial repaints to whole columns. A shape is then rasterized over the
+same boxes in full and partial repaints. Glyph masks and whole-pixel
+fills are per pixel and pass straight through. paintTree now culls only
+beyond overflowMargin. Cost: BenchmarkRootPaint (1440x900, busy window)
+went from about 11 to 13.4 ms at scale 1 and 43 to 50 ms at scale 2;
+partial repaints grow by under a column on each side.
+
+Not covered: ClipPath is state, not a draw, and cannot be split, so a
+repaint edge that cuts a path clip (Checkerboard, colour emoji) can
+still differ by a level; DrawShadow's blur also sums down columns over
+rows that follow the clip (Painter.Shadow uses cached masks and calls
+it only when rotated).
+
+The real fix belongs in radlib: rasterize over the shape's bounds
+within the surface (or layer) horizontally, clip rows only, and hand
+the painter only the columns inside the clip. A prototype of that
+(raster.go render limited to a visible column range; fillPolys and
+ClipPath rasterizing the full width) passes radlib's image/gfx tests
+and makes every radui repaint test pass with no radui change. Once a
+radlib release has it, stripCanvas and stripAlign can go.

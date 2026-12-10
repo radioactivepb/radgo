@@ -832,7 +832,7 @@ libxkbcommon. Neither is needed to build or test.
 - An exported API change that breaks code built against the last tag is
   listed in [api-breaks.txt](api-breaks.txt). Check with radlib-go's
   checker from a radlib-go clone next to this one (CI runs the same):
-  `go run ./internal/apicompat -dir ../radui-go -old v0.5.1 -only-breaks`.
+  `go run ./internal/apicompat -dir ../radui-go -only-breaks`.
 - Update [PLAN.md](PLAN.md) when a phase ends. Its "Round 2 status" and "Next"
   sections are the current state.
 

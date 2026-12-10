@@ -8,9 +8,9 @@
 # are ignored. The CHANGE wording decides whether a line allows an API
 # break; see "Allowlist" in radlib-go internal/apicompat/doc.go.
 #
-# Breaks listed here are against v0.5.1. Check from a radlib-go clone next
+# Breaks listed here are against the latest tag. Check from a radlib-go clone next
 # to this one (CI does the same):
-#   go run ./internal/apicompat -dir ../radui-go -old v0.5.1 -only-breaks
+#   go run ./internal/apicompat -dir ../radui-go -only-breaks
 # It must report 0 failing before a release is tagged.
 #
 # Planned for v1.0.0 and not made yet, so not listed: a11y.Open(ctx,

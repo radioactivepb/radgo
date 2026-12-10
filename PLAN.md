@@ -1045,12 +1045,6 @@ Known deviations, kept (changing them would break callers):
   ocsp.ResponseError. errors.As callers use the value type, so
   switching would break them. (pdf.UnsupportedFilterError became a
   pointer before v1.0.0, issue #34.)
-- Package-level mutable configuration: intl/collate.DefaultLocale (a
-  var that changes behaviour; racy if a program sets it while
-  collators are built). Better as an option later. The other exported
-  vars are fixed values (paper sizes, tables, signatures, encode sets)
-  ocsp.ResponseError, pdf.UnsupportedFilterError. errors.As callers use
-  the value type, so switching would break them.
 - Package-level mutable configuration: none left; intl/collate.DefaultLocale
   became a constant before v1.0.0 (issue #45). The exported vars are
   fixed values (paper sizes, tables, signatures, encode sets)
@@ -1059,7 +1053,7 @@ Known deviations, kept (changing them would break callers):
   Decode/DecodeAll/Parse with no MaxPixels option, while apng, webp and
   avif use a Decoder struct with MaxPixels. Add gifanim.Decoder later
   (non-breaking).
-- bzip2.NewWriter takes a level int, not options; snappy.Decode(dst, src)
+- bzip2.NewWriter takes *WriterOptions since v1.0.0 (#36); snappy.Decode(dst, src)
   follows golang/snappy.
 - ssh.FingerprintSHA256 returns the base64 body without "SHA256:"
   (x/crypto/ssh includes it); documented.

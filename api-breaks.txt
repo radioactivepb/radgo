@@ -1,0 +1,18 @@
+# Deliberate API breaks, read by the apicompat checker (radlib-go's
+# internal/apicompat; radui-go has no copy of it).
+# One break per line, against the previous release:
+#   PACKAGE: IDENTIFIER: CHANGE — VERSION — REASON
+# PACKAGE is the import path below the module root ("." for the root
+# package), IDENTIFIER the exported name (Type.Method for methods), VERSION
+# the first release with the break. Lines starting with # and blank lines
+# are ignored. The CHANGE wording decides whether a line allows an API
+# break; see "Allowlist" in radlib-go internal/apicompat/doc.go.
+#
+# Breaks listed here are against v0.5.1. Check from a radlib-go clone next
+# to this one (CI does the same):
+#   go run ./internal/apicompat -dir ../radui-go -old v0.5.1 -only-breaks
+# It must report 0 failing before a release is tagged.
+#
+# Planned for v1.0.0 and not made yet, so not listed: a11y.Open(ctx,
+# *Options) (issue #5). The branch that makes it adds its line here, e.g.
+#   a11y: Open: takes (ctx, *Options) instead of (Options) — v1.0.0 — ctx first and pointer Options per API.md (issue #5)

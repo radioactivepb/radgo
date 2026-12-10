@@ -680,3 +680,12 @@ Verdict: TAG WITH KNOWN ISSUES (R1, R2). N1 (Low: image/bmp and image/ico stubs 
 - feat/dwg: writer only; WriteFile uses an O_EXCL temp file and rename; inputs capped. exp/scan-2: MaxPixels 2^27 and MaxShapes 10,000 by default, no model weights shipped.
 - Third-party data: WPT (BSD-3) and json-patch-tests (Apache-2.0 plus BSD) licences present. Neither repo has a root LICENSE file (predates the range; Josh to decide).
 - Secrets: none found in added lines or commit messages.
+
+## Addendum 16 (2026-12-10): re-check of R1 and R2; new R3, R4
+
+Security auditor (Opus), linux/amd64, on fix/mkv-max-tracks 765d9bd and fix/regex-charset-compile 89d0e4d (both merged by radlib main 77641ed).
+
+- R1 FIXED. 8M tracks in 64 MB fail with ErrTooLarge in 0.17 s (was 19 s, 3.0 GiB); split Tracks elements, duplicate or missing track numbers all fail fast; 1024 accepted, 1025 rejected. Residual (Low, TASKS L35): raw CodecPrivate is not charged to the 64 MiB header budget (1024 x 1 MiB retains 1 GiB, about 1:1 with input).
+- R2 FIXED. Class building is linear: 371 KB u-class 32 ms; 273 KB \q class 125 ms; \p{L} x20k iu 0.55 s. Worst found about 60-70 ms per KB (many distinct large folded classes); a pattern-size cap is still advisable for untrusted patterns.
+- R3 (Medium, new, TASKS L33): media/matroska parseCues re-sorts all collected cues on each Cues element, no cue-count cap; quadratic (1 MB 9.2 s, 2 MB 36.9 s) inside NewReader. Fix: sort once, cap total cues.
+- R4 (Medium, untrusted patterns only, new, TASKS L34): text/regex named groups: each named backreference stores every same-named group index (10k + 10k: 2.4 s, 939 MiB retained, quadratic); distinct names looked up linearly (100k groups: 33 s). Fix: name→indices map, shared ref list, count caps.

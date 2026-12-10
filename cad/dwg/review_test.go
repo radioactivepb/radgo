@@ -137,6 +137,58 @@ func TestDegenerateArc(t *testing.T) {
 	}
 }
 
+// Near-full-turn and sliver arcs keep their sweep (issue #32), as in
+// cad/dxf. An ARC with equal angles is the stored form of an arc that
+// sweeps nothing.
+func TestNearFullTurnArcs(t *testing.T) {
+	for _, c := range []struct{ start, end, want float64 }{
+		{0, 359.999, 359.999},
+		{0, 360 - 1e-9, 360 - 1e-9},
+		{0, 360 - 1e-13, 360},
+		{10, 10 - 1e-13, 360},
+		{-10, -10 - 1e-14, 360},
+		{-1e-15, -2e-15, 360},
+		{0, -1e-15, 360},
+		{0, -0.001, 359.999}, // negative direction wraps through 0
+		{0, -359.999, 0.001}, // likewise, the short way
+		{-90, -180, 270},
+		{0, 1e-9, 1e-9},
+		{0, 1e-13, 1e-13},
+		{-1e-15, 0, 0},
+		{350, 10, 20},
+		{10, 350, 340},
+		{0, 360, 360}, {360, 0, 360}, {0, -360, 360}, {-360, 0, 360}, {0, 720, 360},
+		{10, 10, 0},
+	} {
+		d := &drawing.Drawing{Entities: []drawing.Entity{&drawing.Arc{Radius: 1, StartAngle: c.start, EndAngle: c.end}}}
+		got, _ := roundTrip(t, d)
+		sweep := 0.0
+		switch e := got.Entities[0].(type) {
+		case *drawing.Circle:
+			sweep = 360
+		case *drawing.Arc:
+			sweep = e.EndAngle - e.StartAngle
+			if sweep < 0 {
+				sweep += 360
+			}
+		default:
+			t.Fatalf("%v to %v: %T", c.start, c.end, e)
+		}
+		if math.Abs(sweep-c.want) > 1e-9 {
+			t.Errorf("%v to %v: sweep %v, want %v", c.start, c.end, sweep, c.want)
+		}
+		if a := [2]float64{c.start, c.end}; dxfCircle(t, a) != (sweep == 360) {
+			t.Errorf("%v to %v: cad/dxf stores a circle %v, cad/dwg %v", c.start, c.end, dxfCircle(t, a), sweep == 360)
+		}
+	}
+}
+
+// arcIsCircle reports whether Write stores the arc as a CIRCLE.
+func arcIsCircle(start, end float64) bool {
+	typ, _, _ := arcStore(start, end)
+	return typ == typeCircle
+}
+
 // dxfCircle reports whether cad/dxf writes the arc as a full turn: a
 // CIRCLE, or an ARC whose angles, as written, are a whole turn apart
 // counterclockwise.

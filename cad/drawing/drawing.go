@@ -197,9 +197,11 @@ type Polyline struct {
 
 // Arc is a circular arc drawn counter-clockwise from StartAngle to
 // EndAngle. EndAngle may be less than StartAngle: the arc then passes
-// through 0 degrees. cad/dxf writes an arc whose angles differ by 360 or
-// more as a CIRCLE, and leaves out arcs with no positive Radius or with
-// equal angles (after reducing them to [0, 360)).
+// through 0 degrees. The sweep is EndAngle-StartAngle, plus 360 when
+// negative. cad/dxf writes an arc whose angles differ by 360 or more
+// either way, or whose sweep is a full turn to within rounding, as a
+// CIRCLE, and leaves out arcs with no positive Radius or that sweep
+// nothing (equal angles, or a sliver lost to rounding).
 type Arc struct {
 	Style
 	Center Point

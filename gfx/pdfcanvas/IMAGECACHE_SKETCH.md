@@ -1,8 +1,8 @@
-> EXPERIMENTAL design, WORK IN PROGRESS: not built; open questions decided at build time.
+> Built on fix/pdfcanvas-image-cache (issue #16): content keys with SHA-256 as proposed; raster fallbacks (`placeDevice`) stay uncached. Kept as the design record.
 
 # Sketch: correct image cache in pdfcanvas (`*gfx.Surface` keys)
 
-Status: design sketch for review (task 23). No code yet.
+Status: built (issue #16). Tests: imagecache_test.go; BenchmarkImageKey measured about 1.3 GB/s (3 ms for 1000x1000) on the linux/amd64 build machine.
 Decision behind it: DECISIONS.md, 2026-12-08: "the stale `*gfx.Surface`
 image cache is fixed (content hash or opt-in cache), not only
 documented." PLAN.md item at the "Stale `*gfx.Surface` cache" line.

@@ -46,6 +46,7 @@
 package pdfcanvas
 
 import (
+	"crypto/sha256"
 	"image"
 	"image/color"
 	"math"
@@ -71,18 +72,47 @@ type Options struct {
 }
 
 // Document holds what the canvases of one PDF share: the writer, the
-// embedded fonts and images. Make one per pdf.Writer.
+// embedded fonts and images. Make one per pdf.Writer. It holds a small
+// record per embedded image, not the images.
 type Document struct {
 	w      *pdf.Writer
 	fonts  map[*text.Font]*pdf.Font
 	bad    map[*text.Font]bool // not embeddable: drawn as outlines
-	images map[*gfx.Surface]*pdf.Image
+	images map[imageKey]*pdf.Image
+}
+
+// imageKey names an image by its content, so that a surface changed
+// since it was drawn is embedded anew and equal pixels from any surface
+// are embedded once (issue #16). SHA-256 rather than a cheaper hash: a
+// collision would silently print the wrong picture.
+type imageKey struct {
+	w, h int
+	sum  [sha256.Size]byte // over the visible pixels, W*4 bytes per row
+}
+
+// keyOf returns s's content key. It hashes only the W*4 bytes of each
+// row, so a surface whose Stride is wider (a sub-surface, or padding)
+// keys the same as a tight copy of its pixels. ok is false when Pix is
+// too short for W, H and Stride.
+func keyOf(s *gfx.Surface) (k imageKey, ok bool) {
+	k.w, k.h = s.W, s.H
+	row := s.W * 4
+	if s.W <= 0 || s.H <= 0 || s.Stride < row || len(s.Pix) < (s.H-1)*s.Stride+row {
+		return k, false
+	}
+	h := sha256.New()
+	for y := 0; y < s.H; y++ {
+		off := y * s.Stride
+		h.Write(s.Pix[off : off+row])
+	}
+	h.Sum(k.sum[:0])
+	return k, true
 }
 
 // NewDocument returns a Document drawing with w.
 func NewDocument(w *pdf.Writer) *Document {
 	return &Document{w: w, fonts: map[*text.Font]*pdf.Font{}, bad: map[*text.Font]bool{},
-		images: map[*gfx.Surface]*pdf.Image{}}
+		images: map[imageKey]*pdf.Image{}}
 }
 
 // Writer returns the PDF writer the Document draws with. Close it, not the
@@ -446,14 +476,25 @@ func (c *Canvas) drawImage(img *pdf.Image, x, y, w, h float64) {
 
 // DrawImage draws src into dst, given in user coordinates. Under a
 // rotation it fills dst's bounding box.
+//
+// Images are embedded once per distinct content: drawing the same
+// pixels again, from any surface, reuses the embedded image, and a
+// surface changed since it was last drawn is embedded anew. The
+// Document keeps no reference to src.
 func (c *Canvas) DrawImage(src *gfx.Surface, dst gfx.Rect) {
-	img := c.doc.images[src]
-	if img == nil {
+	if src == nil {
+		return
+	}
+	key, ok := keyOf(src)
+	img := c.doc.images[key]
+	if !ok || img == nil {
 		var err error
 		if img, err = c.w.Image(src); err != nil {
 			return
 		}
-		c.doc.images[src] = img
+		if ok {
+			c.doc.images[key] = img
+		}
 	}
 	b := new(gfx.Path).Rect(dst).Transform(c.emit()).Bounds()
 	c.drawImage(img, b.X, b.Y, b.W, b.H)

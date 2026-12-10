@@ -566,6 +566,24 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
   still quadratic in memory for right-nested alternations of distinct
   characters (each level's set holds every character below it), capped
   by maxNesting: 43 MiB and 75 ms at depth 1800.
+- Character test cost (2026-12-10, security R6 residual, Addendum 18,
+  issue #21, branch fix/regex-class-cost): matching never looks up case
+  equivalents. charTest folds every class under i into its set at
+  compile time (inverted and non-Unicode too, not only u classes; exact
+  because Canonicalize is idempotent, TestCanonIdempotent), simpleFold
+  and legacyCanon are two-level tables (caseMap, about 50 KB, built on
+  first use) instead of a binary search over the packed pairs, sets are
+  tested by rangeTest (scan up to 8 ranges, else a binary search), v-mode
+  class strings are stored canonical, and Oniguruma \w is an 8 KB bitmap
+  for the BMP. A test of a character outside ASCII is charged 1 + cost
+  units of vm.scanned (cost = bits.Len(ranges)/4 for a binary search;
+  vm.charge carries units below a step), and a v-class string character
+  compared 3 units. (?=[^x]*)[^x]q with i on 100 KB / 400 KB of é went
+  from 15.7 s / 27.9 s to 1.0 s / 2.0 s; with 400 unreached alternatives
+  25 KB went from 24.9 s, no error, to 2.2 s, ErrBacktrackLimit, and
+  100 KB (184 s in the audit) to 5.1 s. TestStepCostNonASCII keeps eleven
+  such shapes within 5 times (?:a|b)*?c on ASCII (1.2 to 3.2 measured).
+  Not charged: the prefilter's scan (prefilter.go), linear in the input.
 - Possible follow-ups: test262 property-escape data as extra testdata.
 
 ## Round 2: images and fonts (started 2026-12-07)

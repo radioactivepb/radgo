@@ -197,6 +197,18 @@ func TestPopFocus(t *testing.T) {
 			e.r.SetFocus(nil)
 			d.Close()
 		}, ""},
+		{"click on dialog body then close restores", func(e *env) {
+			body := NewLabel("body")
+			d := NewDialog("T", body)
+			e.r.ShowDialog(d)
+			e.r.Frame()
+			br := body.WindowRect()
+			click(e.r, br.X+2, br.Y+2)
+			if e.r.Focus() != nil {
+				e.r.SetFocus(e.other) // the click should clear it; fail below
+			}
+			d.Close()
+		}, "Main"},
 		{"popping a layer not shown does nothing", func(e *env) {
 			e.r.Pop(&Layer{Widget: NewLabel("x")})
 		}, "Main"},

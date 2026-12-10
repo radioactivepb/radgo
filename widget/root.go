@@ -1707,8 +1707,15 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		for f != nil && !f.WidgetBase().Focusable() {
 			f = f.WidgetBase().parent
 		}
+		// A click on a part of a layer that cannot take focus clears the
+		// focus, but through setFocus: it is not the app clearing it on
+		// purpose, so Pop of the layer still restores the saved focus.
 		if (f != nil || target != nil) && !inMenuBar(target) {
-			r.SetFocus(f)
+			if f != nil {
+				r.SetFocus(f)
+			} else {
+				r.setFocus(nil)
+			}
 		}
 		got := r.bubble(target, PointerEvent{Kind: PointerDown, Pos: p, Button: btn, Clicks: lc.count})
 		if got == nil && btn == window.ButtonRight {

@@ -28,7 +28,6 @@ type Dialog struct {
 	// shrinks to fit a smaller window.
 	MaxWidth float64
 	title    string
-	prev     Widget // focus before the dialog opened
 }
 
 // NewDialog builds a dialog. Buttons are placed right-aligned in the
@@ -63,11 +62,8 @@ func (d *Dialog) Close() {
 	if d.layer == nil || r == nil {
 		return
 	}
+	// Pop gives the keyboard back to where it was (Root.Pop).
 	r.Pop(d.layer)
-	// Give the keyboard back to where it was, if that is still shown.
-	if p := d.prev; p != nil && p.WidgetBase().Root() == r && r.Focus() == nil {
-		r.SetFocus(p)
-	}
 }
 
 // Measure returns the size the Dialog wants within c (Widget).
@@ -112,16 +108,14 @@ func (d *Dialog) Event(e Event) bool {
 // ShowDialog shows d centered over the content and focuses its first
 // focusable widget (the default button if none comes first).
 func (r *Root) ShowDialog(d *Dialog) {
-	prev := r.focus
 	d.layer = &Layer{Widget: d, Center: true, Modal: true}
 	d.layer.Dismiss = func() {
 		if d.OnCancel != nil {
 			d.OnCancel()
 		}
 	}
-	d.prev = prev
 	r.Push(d.layer)
-	r.SetFocus(nil)
+	r.setFocus(nil)
 	r.moveFocus(false)
 	if r.focus == nil && d.Default != nil {
 		r.SetFocus(d.Default)

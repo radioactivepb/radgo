@@ -21,7 +21,54 @@ Milestones: [radlib-go](https://git.radon.win/radon/radlib-go/milestones) (v0.5.
 
 ## Halted work
 
-None. (When work stops mid-way, list each item here: branch, last commit, state, next step, and its issue number.)
+Josh halted the sprint at 7:49 AM CT on 2026-12-10 for a lead handoff. No workers running.
+
+### State of main
+
+- radlib main d65899f: every v0.5.1 fix, notes (`release/v0.5.1-notes.md`), CI follow-ups, the 1.0 plan.
+- radui main d9640d9: v0.5.1 fixes except #3/#4, notes, CI follow-ups, the 1.0 plan.
+- Security gate for v0.5.1: TAG WITH KNOWN ISSUES, risk Low (release/sec-v050-audit.md Addendum 19).
+
+### Halted work (pushed branches, none merged)
+
+1. **radlib fix/ci-test-dublin-negdst @ 4a10646**, issue #70. Fixes the only CI test failure on main
+   (intl/datetime TestExtra, Europe/Dublin negative DST on Debian's main-format tzdata). Reviewed twice,
+   APPROVED (comment 1256). Fast-forward merge into main, then close #70 and check CI goes green.
+2. **radlib api/34 ... api/45 (12 branches)**, issues #34-#45, the pre-1.0 API breaks. All APPROVED by a Fable
+   reviewer after one fix round (pkcs12 errors on extra certs with ErrExtraCertificates; xz/zstd SeekableReader
+   pointer receivers; sqlite errors on WAL without WALSize). Combined merge builds on 5 targets, apicompat 0 failing,
+   radui builds against it. **Do not merge until Josh approves the breaks** (plan, decision table). Every merge after
+   the first conflicts in PLAN.md and api-breaks.txt: keep all new lines and drop the old duplicated pdf/collate
+   sentence; the reviewer's resolved copies are at /home/user/w/rev2-combined/ in the old container (may be gone).
+   Fix at merge: PLAN.md line ~1056 still says "bzip2.NewWriter takes a level int".
+3. **radui fix/partial-repaint-scale @ 4636bcd** (#3, approved): needs go.mod pinned to radlib v0.5.1 (#4) first.
+
+### v0.5.1 tags
+
+**Approved by Josh** (card tap 7:50 AM CT, confirmed in words 7:51 AM CT: "Consider the question about 0.5.1 to be
+a yes"). Not started, so the next lead does it first: tag radlib v0.5.1 on main (merge #70 first if Josh wants CI green on
+the tag; then update the notes header commit, currently fc6287d), release page via POST /api/v1/repos/radon/radlib-go/releases,
+pin it in radui (#4) on fix/partial-repaint-scale, merge, tag radui v0.5.1, release page.
+
+### Needs Josh
+
+- Approve the 12 API breaks (#34-#45), #33 Experimental policy, #63 licence, radui #5 scope, #48 branch protection
+  (recommendations in release/v1.0.0-plan.md).
+- Set the RADON_GIT_TOKEN Actions secret (read-only, radlib-go) on radui-go; radui CI fails until then (#15).
+- Consider resetting the Forgejo runner registration tokens: an earlier worker saw live ones in its output.
+
+### New issues this session
+
+- radlib #69: archive/sevenzip does not bound PPMd memSize from the archive (bug, security, v1.0.0).
+- radlib #70: CI Dublin DST failure (fix above).
+
+### Notes for the next lead
+
+- Forgejo job logs: GET /api/v1/repos/radon/<repo>/actions/jobs/<job id>/logs (job ids from /actions/runs/<run id>/jobs;
+  run ids from /actions/runs). Returns 404 until the log is stored.
+- CI cancels a running job when main gets a new push; the radlib test job takes about 11 minutes.
+- apicompat counts an api-breaks.txt line only if its text matches apiChangeRE in internal/apicompat/allow.go.
+- Keep worker scratch scripts in task-unique paths, not a shared /home/user/w/scripts.
 
 ## Git access (read first)
 

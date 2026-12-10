@@ -291,7 +291,7 @@ func DiffTo(w io.Writer, old, new []byte) error {
 
 func bz(b []byte) ([]byte, error) {
 	var buf bytes.Buffer
-	w, err := bzip2.NewWriter(&buf, 9)
+	w, err := bzip2.NewWriter(&buf, nil)
 	if err != nil {
 		return nil, err
 	}

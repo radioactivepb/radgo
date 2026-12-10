@@ -274,7 +274,7 @@ func CreateEncrypted(w *zip.Writer, fh *zip.FileHeader, password string) (io.Wri
 		newComp = func(out io.Writer) (io.WriteCloser, error) {
 			switch method {
 			case BZIP2:
-				return bzenc.NewWriter(out, 9)
+				return bzenc.NewWriter(out, nil)
 			case XZ:
 				return xz.NewWriter(out, nil)
 			}

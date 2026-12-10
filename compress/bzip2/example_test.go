@@ -13,7 +13,7 @@ import (
 // The standard library reads bzip2; this package writes it.
 func Example() {
 	var buf bytes.Buffer
-	w, err := bzip2.NewWriter(&buf, 9)
+	w, err := bzip2.NewWriter(&buf, nil) // nil: level 9
 	if err != nil {
 		panic(err)
 	}

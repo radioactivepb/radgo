@@ -39,7 +39,7 @@ func TestStdlibDecodes(t *testing.T) {
 	for name, data := range inputs() {
 		for _, level := range []int{1, 9} {
 			var buf bytes.Buffer
-			w, _ := NewWriter(&buf, level)
+			w, _ := NewWriter(&buf, &WriterOptions{Level: level})
 			for p := data; len(p) > 0; {
 				k := min(len(p), 1+len(p)%65537)
 				w.Write(p[:k])
@@ -63,7 +63,11 @@ func TestBzip2CommandDecodes(t *testing.T) {
 	for _, name := range []string{"text", "runs", "random"} {
 		data := inputs()[name]
 		cmd := exec.Command("bzip2", "-d", "-c")
-		cmd.Stdin = bytes.NewReader(Encode(data))
+		packed, err := Encode(data, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd.Stdin = bytes.NewReader(packed)
 		out, err := cmd.Output()
 		if err != nil || !bytes.Equal(out, data) {
 			t.Fatalf("%s: bzip2 -d: %v", name, err)
@@ -108,7 +112,11 @@ func BenchmarkEncode(b *testing.B) {
 	b.SetBytes(int64(len(data)))
 	var n int
 	for i := 0; i < b.N; i++ {
-		n = len(Encode(data))
+		out, err := Encode(data, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		n = len(out)
 	}
 	b.ReportMetric(float64(n)/float64(len(data)), "ratio")
 }
@@ -117,9 +125,42 @@ func FuzzRoundTrip(f *testing.F) {
 	f.Add([]byte("banana"))
 	f.Add(bytes.Repeat([]byte{7}, 1000))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		got, err := io.ReadAll(stdbzip2.NewReader(bytes.NewReader(Encode(b))))
+		packed, err := Encode(b, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(stdbzip2.NewReader(bytes.NewReader(packed)))
 		if err != nil || !bytes.Equal(got, b) {
 			t.Fatalf("round trip: %v", err)
 		}
 	})
+}
+
+func TestWriterOptions(t *testing.T) {
+	data := inputs()["text"]
+	nine, err := Encode(data, &WriterOptions{Level: 9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, opt := range []*WriterOptions{nil, {}} {
+		got, err := Encode(data, opt)
+		if err != nil || !bytes.Equal(got, nine) {
+			t.Fatalf("Encode(%v): %v; want the level 9 output", opt, err)
+		}
+	}
+	one, err := Encode(data, &WriterOptions{Level: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one[3] != '1' || nine[3] != '9' {
+		t.Fatalf("header levels %q and %q, want '1' and '9'", one[3], nine[3])
+	}
+	for _, lvl := range []int{-1, 10} {
+		if _, err := NewWriter(io.Discard, &WriterOptions{Level: lvl}); err == nil {
+			t.Errorf("NewWriter level %d: no error", lvl)
+		}
+		if _, err := Encode(data, &WriterOptions{Level: lvl}); err == nil {
+			t.Errorf("Encode level %d: no error", lvl)
+		}
+	}
 }

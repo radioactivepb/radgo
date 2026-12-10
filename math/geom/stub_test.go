@@ -74,8 +74,9 @@ func TestStubsFailLoudly(t *testing.T) {
 				args[i] = reflect.Zero(fv.Type().In(i))
 			}
 			var out []reflect.Value
+			var pv any
 			panicked := func() (p bool) {
-				defer func() { p = recover() != nil }()
+				defer func() { pv = recover(); p = pv != nil }()
 				out = fv.Call(args)
 				return false
 			}()
@@ -91,6 +92,9 @@ func TestStubsFailLoudly(t *testing.T) {
 			}
 			if !panicked {
 				t.Fatal("did not panic")
+			}
+			if pv != unimplemented {
+				t.Fatalf("panic = %v, want %q", pv, unimplemented)
 			}
 		})
 	}

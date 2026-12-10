@@ -296,8 +296,8 @@ type Request struct {
 	// upper case before setting it. Empty means GET.
 	Method string
 	// URL is the current URL; URLList[0] is the original and URL is the
-	// last entry. Fetch uses URLList when its last entry is URL, and
-	// otherwise starts a new list with URL.
+	// last entry. the loader will use URLList when its last entry is URL, and
+	// otherwise start a new list with URL.
 	URL     *url.URL
 	URLList []*url.URL
 
@@ -484,7 +484,7 @@ type Body struct {
 	// Source returns a fresh stream of the same bytes, or is nil if the
 	// body cannot be replayed (a ReadableStream).
 	Source func() (io.ReadCloser, error)
-	// ContentType is the type implied by the body source; Fetch sends it
+	// ContentType is the type implied by the body source; the loader will send it
 	// as Content-Type when the request has none.
 	ContentType string
 }
@@ -619,8 +619,8 @@ type ConnInfo struct {
 
 // ConnStateSource is implemented by a Network that can report connection
 // details http.Response cannot carry (HTTP/3's remote address and reuse).
-// Fetch calls ConnState once per response, on the fetch goroutine; a
-// false result keeps what Fetch learned itself.
+// The loader will call ConnState once per response, on the fetch goroutine; a
+// false result keeps what the loader learned itself.
 type ConnStateSource interface {
 	ConnState(resp *http.Response) (ConnInfo, bool)
 }
@@ -889,9 +889,9 @@ var _ CookieStore = (*cookiejar.Jar)(nil)
 
 // CacheStore is the HTTP cache: Wrap returns a Network that consults the
 // cache and uses next for the network, typically a net/httpcache.Transport
-// with Base set to next. The loader will call Wrap once, when it is created. The returned
-// Network must add the cache's member to Cache-Status as net/httpcache
-// does (httpcache.CacheStatusName), which Fetch removes and reports in
+// with Base set to next. The loader will call Wrap once, when it is
+// created. The returned Network must add the cache's member to Cache-Status as net/httpcache
+// does (httpcache.CacheStatusName), which the loader will remove and report in
 // Response.Cache.
 type CacheStore interface {
 	Wrap(next Network) Network

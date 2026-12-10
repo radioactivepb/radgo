@@ -46,8 +46,8 @@ func TestStubsFailLoudly(t *testing.T) {
 	for name, f := range panics {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
-				if recover() == nil {
-					t.Fatal("did not panic")
+				if r := recover(); r != unimplemented {
+					t.Fatalf("panic = %v, want %q", r, unimplemented)
 				}
 			}()
 			f()

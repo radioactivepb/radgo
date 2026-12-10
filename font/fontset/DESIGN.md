@@ -304,8 +304,8 @@ Each period change and each load result adds the family to `Changes` and
 calls `Notify` (no locks held). `Ready()` closes when no load is pending.
 
 **Fetch hook.** `Fetcher.FetchFont(ctx, FetchRequest{URL, Referrer,
-MaxBytes})`. fontset does not import web/fetch (not on main yet; the
-sketch is `sketch/fetch-origin`). niton's adapter builds a
+MaxBytes})`. fontset does not import web/fetch (which is on main; fontset
+stays independent of it). niton's adapter builds a
 `fetch.Request` with `Destination = DestFont`, `Mode = cors`,
 `Credentials = same-origin`, `Referrer = FetchRequest.Referrer`, the
 document's `Client`, and returns the decoded body capped at `MaxBytes`.

@@ -357,6 +357,6 @@ var badPorts = map[int]bool{
 }
 
 // IsBadPort reports whether port is on the Fetch Standard's bad port list
-// (port 0, SMTP, SSH, IRC and so on), which Fetch refuses for http and
-// https URLs with ReasonPort.
+// (port 0, SMTP, SSH, IRC and so on), which the loader will refuse for http
+// and https URLs with ReasonPort.
 func IsBadPort(port int) bool { return badPorts[port] }

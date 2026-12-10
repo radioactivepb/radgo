@@ -8,6 +8,17 @@
 // layout in one byte arena, because the model's behaviour when the arena
 // fills up depends on that layout, and the encoder and decoder must agree
 // with 7-Zip's to the byte.
+//
+//	packed, props, err := ppmd.Encode(data, &ppmd.WriterOptions{Level: 9})
+//	...
+//	data, err = ppmd.Decode(packed, int(props[0]), binary.LittleEndian.Uint32(props[1:]), size)
+//
+// Writer options are passed by pointer; nil means level 5. The decoder's
+// parameters (order, memory size, restore method and size) are format
+// parameters that must match the encoder's. Readers allocate the model's
+// whole memory size up front, up to MaxMemSize (about 4 GiB) for variant H,
+// so callers decoding untrusted streams must check memSize against a limit
+// of their own before calling NewReader, NewReaderProps or NewReaderI.
 package ppmd
 
 import "encoding/binary"

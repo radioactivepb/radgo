@@ -1260,3 +1260,7 @@ Each `intl` package with a `gen.go` takes the same flag. The Node scripts in
 - Before pushing: `gofmt`, `go vet ./...`, `GOARCH=386 go vet ./...`,
   `GOOS=darwin go vet ./...` and `go test ./...`. Work goes straight to
   `main`; `git pull --rebase` first.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Third-party notices are in [NOTICE](NOTICE).

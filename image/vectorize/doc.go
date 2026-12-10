@@ -13,7 +13,10 @@
 // meet (so corners and T-junctions close exactly), and drops the
 // stubs thinning leaves at corners and blobs. Last, it refits each arc
 // to the ink of its stroke, and carries each free end of a line or arc
-// out to the edge of its ink, where thinning stops short.
+// out to the edge of its ink, where thinning stops short. For a stroke
+// drawn with butt ends that is the drawn end; for round caps the traced
+// end lands half a stroke (Result.StrokeWidth/2) past the drawn end
+// point, so subtract that along the shape to recover it.
 //
 //	res, err := vectorize.Trace(ink, nil) // ink: 0 = ink, 255 = paper
 //	if err != nil { ... }
@@ -40,7 +43,11 @@
 // photos would otherwise take minutes. Joining arcs and lines repeats
 // until nothing changes, so it also stops after 4·MaxShapes² pairwise
 // comparisons (enough for about eight full passes); shapes not joined by
-// then are left as they are, which is a quality gap, not an error. Trace
+// then are left as they are, which is a quality gap, not an error.
+// Checking which shape ends touch other shapes goes through a grid, so
+// it is linear for ordinary drawings; a shape whose bounding box covers
+// more than 4096 cells (cells at least 16 px wide: long diagonals, large
+// circles) is checked against every end. Trace
 // takes no context and cannot be cancelled; near the default shape
 // limit (a 5160×5280 sheet of 9,996 arcs, 2,499 pairs of them joining
 // into circles) it took about 1.5 s when measured (December 2026).

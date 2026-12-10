@@ -98,10 +98,11 @@ func cleanup(shapes []Shape, dots []Shape, sw float64, o Options) []Shape {
 	lines = mergeCollinear(lines, sw, tol, &budget)
 	// Drop small free-standing pieces.
 	all := append(lines, other...)
+	ix := newTouchIndex(all, reach)
 	var out []Shape
 	for i, s := range all {
 		if s.Kind == Line && s.Length() < o.MinLength {
-			if !touches(s.P0, all, i, reach) && !touches(s.P1, all, i, reach) {
+			if !ix.touches(s.P0, all, i, reach) && !ix.touches(s.P1, all, i, reach) {
 				continue
 			}
 		}
@@ -112,17 +113,106 @@ func cleanup(shapes []Shape, dots []Shape, sw float64, o Options) []Shape {
 
 // touches reports whether p lies on or near any shape other than skip.
 func touches(p Point, all []Shape, skip int, reach float64) bool {
-	for j, s := range all {
-		if j == skip {
-			continue
+	for j := range all {
+		if j != skip && touchesShape(p, &all[j], reach) {
+			return true
 		}
+	}
+	return false
+}
+
+// touchesShape reports whether p lies within reach of s. Arcs count as
+// their whole circle.
+func touchesShape(p Point, s *Shape, reach float64) bool {
+	switch s.Kind {
+	case Line:
+		return segDist(p, s.P0, s.P1) <= reach
+	case Arc, Circle, Dot:
+		return math.Abs(dist(p, s.Center)-s.Radius) <= reach || s.Kind == Dot && dist(p, s.Center) <= s.Radius+reach
+	}
+	return false
+}
+
+// touchIndex answers touches through a grid, so checking every end of
+// every shape is not quadratic in the number of shapes. Each shape is
+// entered in the cells that come within pad of it; a shape that would
+// cover more than touchIndexMaxCells cells (a long diagonal, a large
+// circle), or has non-finite or huge coordinates, is checked for every
+// point instead.
+type touchIndex struct {
+	cell   float64
+	cells  map[[2]int32][]int32
+	global []int32
+}
+
+const touchIndexMaxCells = 4096
+
+// newTouchIndex indexes all for queries with a reach of at most pad,
+// minus however far the shapes move (along themselves) after indexing.
+func newTouchIndex(all []Shape, pad float64) *touchIndex {
+	ix := &touchIndex{cell: max(16, 4*pad), cells: map[[2]int32][]int32{}}
+	half := ix.cell * math.Sqrt2 / 2 // centre to corner of a cell
+	for j := range all {
+		s := &all[j]
+		var x0, y0, x1, y1 float64
 		switch s.Kind {
 		case Line:
-			if segDist(p, s.P0, s.P1) <= reach {
-				return true
-			}
+			x0, x1 = math.Min(s.P0.X, s.P1.X)-pad, math.Max(s.P0.X, s.P1.X)+pad
+			y0, y1 = math.Min(s.P0.Y, s.P1.Y)-pad, math.Max(s.P0.Y, s.P1.Y)+pad
 		case Arc, Circle, Dot:
-			if math.Abs(dist(p, s.Center)-s.Radius) <= reach || s.Kind == Dot && dist(p, s.Center) <= s.Radius+reach {
+			r := s.Radius + pad
+			x0, x1, y0, y1 = s.Center.X-r, s.Center.X+r, s.Center.Y-r, s.Center.Y+r
+		default:
+			continue
+		}
+		cx0, cy0, ok0 := ix.key(Point{x0, y0})
+		cx1, cy1, ok1 := ix.key(Point{x1, y1})
+		if !ok0 || !ok1 || (int64(cx1)-int64(cx0)+1)*(int64(cy1)-int64(cy0)+1) > touchIndexMaxCells {
+			ix.global = append(ix.global, int32(j))
+			continue
+		}
+		for cy := cy0; cy <= cy1; cy++ {
+			for cx := cx0; cx <= cx1; cx++ {
+				c := Point{(float64(cx) + 0.5) * ix.cell, (float64(cy) + 0.5) * ix.cell}
+				switch s.Kind {
+				case Line:
+					if segDist(c, s.P0, s.P1) > pad+half {
+						continue
+					}
+				default:
+					d := dist(c, s.Center)
+					if d-half > s.Radius+pad || s.Kind != Dot && d+half < s.Radius-pad {
+						continue
+					}
+				}
+				k := [2]int32{cx, cy}
+				ix.cells[k] = append(ix.cells[k], int32(j))
+			}
+		}
+	}
+	return ix
+}
+
+// key returns the cell holding p, or false for non-finite or huge p.
+func (ix *touchIndex) key(p Point) (int32, int32, bool) {
+	x, y := math.Floor(p.X/ix.cell), math.Floor(p.Y/ix.cell)
+	if !(math.Abs(x) < 1<<30 && math.Abs(y) < 1<<30) {
+		return 0, 0, false
+	}
+	return int32(x), int32(y), true
+}
+
+// touches is the package's touches over the indexed shapes; all must be
+// the slice indexed, possibly with its shapes since moved along
+// themselves by less than the pad left over beyond reach.
+func (ix *touchIndex) touches(p Point, all []Shape, skip int, reach float64) bool {
+	cx, cy, ok := ix.key(p)
+	if !ok {
+		return touches(p, all, skip, reach)
+	}
+	for _, list := range [2][]int32{ix.global, ix.cells[[2]int32{cx, cy}]} {
+		for _, j := range list {
+			if int(j) != skip && touchesShape(p, &all[j], reach) {
 				return true
 			}
 		}
@@ -136,11 +226,12 @@ func touches(p Point, all []Shape, skip int, reach float64) bool {
 func removeSpurs(lines, other []Shape, sw float64) []Shape {
 	for pass := 0; pass < 2; pass++ {
 		all := append(append([]Shape(nil), lines...), other...)
+		ix := newTouchIndex(all, 0.75*sw)
 		keep := lines[:0]
 		for i, l := range lines {
 			if l.Length() < 2.5*sw {
-				a := touches(l.P0, all, i, 0.75*sw)
-				b := touches(l.P1, all, i, 0.75*sw)
+				a := ix.touches(l.P0, all, i, 0.75*sw)
+				b := ix.touches(l.P1, all, i, 0.75*sw)
 				if a != b {
 					continue
 				}

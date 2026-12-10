@@ -108,7 +108,9 @@ type Options struct {
 // Result is a traced drawing.
 type Result struct {
 	Shapes []Shape
-	// StrokeWidth is the stroke width used, in pixels.
+	// StrokeWidth is the stroke width used, in pixels. When measured it
+	// is fractional: a mean width across the strokes, not a whole pixel
+	// count.
 	StrokeWidth float64
 }
 
@@ -270,7 +272,10 @@ func refineArc(s Shape, ink []uint8, w, h int, sw float64) Shape {
 		}
 		cx, cy, nr, _ := fitCircle(pts, math.Inf(1))
 		c := Point{cx, cy}
-		if !(nr > 0) || dist(c, orig.Center)+math.Abs(nr-orig.Radius) > 2*sw+0.25*orig.Radius {
+		// A NaN centre would pass the distance test (comparisons with
+		// NaN are false), so check finiteness first.
+		if !(nr > 0) || math.IsNaN(cx) || math.IsNaN(cy) || math.IsInf(cx, 0) || math.IsInf(cy, 0) || math.IsInf(nr, 0) ||
+			dist(c, orig.Center)+math.Abs(nr-orig.Radius) > 2*sw+0.25*orig.Radius {
 			return orig
 		}
 		moved := dist(c, s.Center) + math.Abs(nr-s.Radius)
@@ -298,6 +303,9 @@ func extendEnds(shapes []Shape, ink []uint8, w, h int, sw, tol float64) {
 	reach := sw + tol
 	maxExt := 2*sw + 2
 	const step = 0.25
+	// Ends move by at most maxExt plus half a step, so the index stays
+	// good for the shapes already extended.
+	ix := newTouchIndex(shapes, reach+maxExt+step)
 	// extend returns how far, up to maxExt, the ink goes on from the end
 	// e, at(d) being the point d further on.
 	extend := func(e Point, at func(d float64) Point) float64 {
@@ -319,12 +327,12 @@ func extendEnds(shapes []Shape, ink []uint8, w, h int, sw, tol float64) {
 				continue
 			}
 			ux, uy := (s.P1.X-s.P0.X)/l, (s.P1.Y-s.P0.Y)/l
-			if !touches(s.P0, shapes, i, reach) {
+			if !ix.touches(s.P0, shapes, i, reach) {
 				e := s.P0
 				d := extend(e, func(d float64) Point { return Point{e.X - d*ux, e.Y - d*uy} })
 				s.P0 = Point{e.X - d*ux, e.Y - d*uy}
 			}
-			if !touches(s.P1, shapes, i, reach) {
+			if !ix.touches(s.P1, shapes, i, reach) {
 				e := s.P1
 				d := extend(e, func(d float64) Point { return Point{e.X + d*ux, e.Y + d*uy} })
 				s.P1 = Point{e.X + d*ux, e.Y + d*uy}
@@ -334,12 +342,12 @@ func extendEnds(shapes []Shape, ink []uint8, w, h int, sw, tol float64) {
 			at := func(a float64) Point { return Point{c.X + r*math.Cos(a), c.Y + r*math.Sin(a)} }
 			p0IsStart := dist(s.P0, at(s.Start)) <= dist(s.P0, at(s.End))
 			start, end := at(s.Start), at(s.End)
-			if !touches(start, shapes, i, reach) {
+			if !ix.touches(start, shapes, i, reach) {
 				a := s.Start
 				d := extend(start, func(d float64) Point { return at(a - d/r) })
 				s.Start -= d / r
 			}
-			if !touches(end, shapes, i, reach) {
+			if !ix.touches(end, shapes, i, reach) {
 				a := s.End
 				d := extend(end, func(d float64) Point { return at(a + d/r) })
 				s.End += d / r
@@ -600,20 +608,40 @@ func thin(bm []uint8, w, h int) {
 	// end. Thinning with the 3 ≤ B rule leaves diagonals as 4-connected
 	// staircases full of such pixels; left in, they make every step a
 	// junction and cut diagonal lines and arcs into short pieces.
-	for changed := true; changed; {
-		changed = false
-		for _, i := range pts {
-			if bm[i] == 0 {
-				continue
-			}
-			n, e, s, wv := bm[i-w], bm[i+1], bm[i+w], bm[i-1]
-			ne, se, sw2, nw := bm[i-w+1], bm[i+w+1], bm[i+w-1], bm[i-w-1]
-			if (n == 1 && e == 1 && s+wv+sw2 == 0) ||
-				(e == 1 && s == 1 && n+wv+nw == 0) ||
-				(s == 1 && wv == 1 && n+e+ne == 0) ||
-				(wv == 1 && n == 1 && s+e+se == 0) {
-				bm[i] = 0
-				changed = true
+	unstair(bm, w, pts)
+}
+
+// unstair removes the staircase corners described in thin. Whether a
+// pixel is a corner depends only on its eight neighbours, so after one
+// pass over pts only the neighbours of removed pixels are checked again
+// (a worklist): repeating whole passes until nothing changed took a
+// number of passes that grew with the image on dense noise (issue #89).
+// Each pixel is removed at most once and queues at most eight checks,
+// so the work is linear. Where either pixel of a pair could go, it may
+// remove the other one than the repeated passes did (seen on noise, not
+// on drawings); either way no corner is left and the ink stays connected.
+func unstair(bm []uint8, w int, pts []int) {
+	corner := func(i int) bool {
+		n, e, s, wv := bm[i-w], bm[i+1], bm[i+w], bm[i-1]
+		ne, se, sw2, nw := bm[i-w+1], bm[i+w+1], bm[i+w-1], bm[i-w-1]
+		return (n == 1 && e == 1 && s+wv+sw2 == 0) ||
+			(e == 1 && s == 1 && n+wv+nw == 0) ||
+			(s == 1 && wv == 1 && n+e+ne == 0) ||
+			(wv == 1 && n == 1 && s+e+se == 0)
+	}
+	var queue []int
+	for _, i := range pts {
+		if bm[i] != 0 && corner(i) {
+			bm[i] = 0
+			queue = append(queue, i)
+		}
+	}
+	for q := 0; q < len(queue); q++ {
+		i := queue[q]
+		for _, j := range [8]int{i - w - 1, i - w, i - w + 1, i - 1, i + 1, i + w - 1, i + w, i + w + 1} {
+			if bm[j] != 0 && corner(j) {
+				bm[j] = 0
+				queue = append(queue, j)
 			}
 		}
 	}

@@ -27,7 +27,10 @@
 // window (VoiceOver's cursor and keyboard navigation reach everything),
 // text has no per-line or per-character geometry, and assistive
 // technologies cannot set values, text or focus directly; they press,
-// increment and decrement.
+// increment and decrement. The Expand and Collapse actions are not
+// offered either (Linux has them): a tree item reports whether it is
+// expanded, but VoiceOver cannot expand or collapse it; an expander's
+// header is a disclosure triangle, which VoiceOver presses (issue #9).
 //
 // # When to use it
 //

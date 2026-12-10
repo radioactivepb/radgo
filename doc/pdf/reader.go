@@ -665,7 +665,8 @@ func (r *Reader) markIn(buf []byte, from, to int64) int64 {
 // free or broken object, a reference cycle, or a chain longer than 32
 // resolves to nil, as does an object that cannot be loaded because
 // Options.MaxDecodeTotal is spent ([ErrDecodeBudget]); that nil is not
-// cached. Use ResolveErr to tell the two apart. Only o itself is
+// cached, nor is anything loaded while another object it needed was
+// refused. Use ResolveErr to tell the two apart. Only o itself is
 // resolved: Arrays and Dicts may still hold Refs. The result is cached
 // and shared: do not modify it.
 func (r *Reader) Resolve(o Object) Object {
@@ -715,7 +716,8 @@ func (r *Reader) resolve(o Object) Object {
 // Object returns the object with the given object number, or nil when it
 // is missing, free or cannot be parsed, or when it cannot be loaded because
 // Options.MaxDecodeTotal is spent ([ErrDecodeBudget]); that nil is not
-// cached, so the object may load later; use ObjectErr to tell the two
+// cached, nor is anything loaded while another object it needed was
+// refused, so the object may load later; use ObjectErr to tell the two
 // apart. The generation number in ref is ignored. Unlike Resolve, a
 // stored object that is itself a Ref is returned without following it.
 // The result is cached and shared: do not modify it.
@@ -746,6 +748,7 @@ func (r *Reader) object(ref Ref) Object {
 	}
 	r.resolving[ref.Num] = true
 	defer delete(r.resolving, ref.Num)
+	before := r.refused
 	o, err := r.load(ref.Num)
 	if errors.Is(err, ErrDecodeBudget) {
 		r.refused++
@@ -753,6 +756,15 @@ func (r *Reader) object(ref Ref) Object {
 	}
 	if err != nil {
 		o = nil
+	}
+	if r.refused != before {
+		// Another object was refused while this one loaded (an
+		// indirect /Filter, or the object stream holding its object
+		// stream), so the result may be shaped by the refusal rather
+		// than the file, and it surfaced as some other error or none.
+		// Not cached, so every later call meets the refusal again and
+		// ObjectErr and ResolveErr keep reporting it (issue #88).
+		return o
 	}
 	if len(r.cache) > 1<<20 {
 		clear(r.cache)
@@ -799,8 +811,11 @@ func (r *Reader) load(num uint32) (Object, error) {
 func (r *Reader) fromObjStream(snum, num, idx uint32) (Object, error) {
 	os, ok := r.objstms[snum]
 	if !ok {
+		before := r.refused
 		os = r.loadObjStream(snum, nil)
-		r.keepObjStream(snum, os)
+		if r.refused == before {
+			r.keepObjStream(snum, os)
+		}
 	}
 	if os.err != nil {
 		return nil, os.err
@@ -832,7 +847,8 @@ const maxObjStreamKeep = 256 << 20
 
 // keepObjStream adds a newly loaded object stream to r.objstms. One
 // refused by MaxDecodeTotal is not kept: the refusal is not what the file
-// holds.
+// holds. Callers also skip it when another object was refused while it
+// loaded (issue #88).
 func (r *Reader) keepObjStream(snum uint32, os *objStream) {
 	if errors.Is(os.err, ErrDecodeBudget) {
 		return

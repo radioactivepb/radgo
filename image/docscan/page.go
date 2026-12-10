@@ -7,7 +7,9 @@ import (
 )
 
 // FindPage looks for a sheet of paper in g: the largest region brighter
-// than its surroundings, fitted with a quadrilateral. It returns the
+// than its surroundings, fitted with a quadrilateral whose sides each
+// run along a sharp dark-to-bright edge for most of their length (an
+// outline that fails this is not returned). It returns the
 // corners clockwise from top-left, in g's coordinates (so a SubImage
 // gives positions in its parent), and false when no sheet edge is
 // visible (a scan, or a photo cropped to the paper), when g is nil or
@@ -29,6 +31,17 @@ func FindPage(g *image.Gray) ([4]Point, bool) {
 
 // findPage is FindPage for a packed image with origin (0, 0), as ToGray
 // returns.
+//
+// The bright region comes from an Otsu threshold on a downscaled copy.
+// That threshold can be wrong for the photo: a near-white object
+// touching the sheet merges with it, and a shadow across the sheet can
+// leave the shadowed part below it (issue #77). So every outline is
+// checked against the full-size image (checkSides), and other
+// thresholds are tried when it fails or when the photo just outside a
+// side is nearly as bright as the paper: lower ones take in shadowed
+// paper, higher ones leave out objects nearly as bright as the paper.
+// The largest outline that passes wins; when none passes, there is no
+// page rather than a wrong one.
 func findPage(g *image.Gray) ([4]Point, bool) {
 	var none [4]Point
 	w, h := g.Rect.Dx(), g.Rect.Dy()
@@ -38,12 +51,67 @@ func findPage(g *image.Gray) ([4]Point, bool) {
 	if sw < 16 || sh < 16 {
 		return none, false
 	}
-	// Bright mask by Otsu over the whole small image.
 	var hist [256]int
 	for _, v := range s.Pix {
 		hist[v]++
 	}
 	t := otsu(hist[:], 0, 255)
+
+	var best, last [4]Point
+	bestA := 0.0
+	// try refines and checks the outline at threshold u, keeps it if it
+	// is the largest that passes so far, and reports whether the photo
+	// outside it is bright enough to hide shadowed paper.
+	try := func(u int) (brightOut bool) {
+		q, ok := pageAt(s, f, u)
+		// Outlines no larger than the best, or the same as the last one
+		// tried, are skipped before the full-size refinement.
+		if !ok || polyArea(q[:]) <= bestA || maxCornerDist(q, last) < float64(f) {
+			return false
+		}
+		last = q
+		if f > 1 {
+			q = refineEdges(g, q, float64(2*f))
+		}
+		ok, out := checkSides(g, q)
+		if a := polyArea(q[:]); ok && a > bestA {
+			best, bestA = q, a
+		}
+		return out > brightOutside
+	}
+	if !try(t) && bestA > 0 {
+		return best, true
+	}
+	// Thresholds below t, nearest first, down to Otsu's threshold within
+	// the darker class; then, only if nothing passed (a higher threshold
+	// gives a smaller region), thresholds above t up to Otsu's threshold
+	// within the brighter class.
+	for u, lo := t-thresholdStep, otsu(hist[:], 0, t); u >= lo; u -= thresholdStep {
+		try(u)
+	}
+	if bestA == 0 && t < 255 {
+		for u, hi := t+thresholdStep, otsu(hist[:], t+1, 255); u <= hi; u += thresholdStep {
+			try(u)
+		}
+	}
+	return best, bestA > 0
+}
+
+// maxCornerDist is the largest distance between matching corners.
+func maxCornerDist(a, b [4]Point) float64 {
+	e := 0.0
+	for i := range a {
+		e = math.Max(e, dist(a[i], b[i]))
+	}
+	return e
+}
+
+// pageAt fits a quadrilateral to the largest region of the downscaled
+// image s (a copy reduced by the factor f) brighter than t, and returns
+// it in full-size pixels, ordered clockwise from top-left.
+func pageAt(s *image.Gray, f, t int) ([4]Point, bool) {
+	var none [4]Point
+	sw, sh := s.Rect.Dx(), s.Rect.Dy()
 	mask := make([]bool, sw*sh)
 	for i, v := range s.Pix {
 		mask[i] = int(v) > t
@@ -107,11 +175,103 @@ func findPage(g *image.Gray) ([4]Point, bool) {
 		q[i].X *= float64(f)
 		q[i].Y *= float64(f)
 	}
-	if f > 1 {
-		q = refineEdges(g, q, float64(2*f))
-	}
 	return q, true
 }
+
+// checkSides reports whether each side of q, a sheet outline in g, runs
+// along a sharp dark-to-bright step (outside to inside) for most of its
+// length, as the edge of a sheet does. A side that cuts across paper or
+// an object merged with the sheet, or that follows the soft edge of a
+// shadow, fails. Samples whose probes leave the image are skipped, so a
+// side lying on the image's edge passes as before. It also returns the
+// largest, over the sides, of the median ratio of the level just outside
+// the side to the level just inside.
+func checkSides(g *image.Gray, q [4]Point) (bool, float64) {
+	w, h := g.Rect.Dx(), g.Rect.Dy()
+	at := func(x, y float64) float64 {
+		return float64(bilinear(g, w, h, x-0.5, y-0.5))
+	}
+	inImage := func(x, y float64) bool {
+		return x >= 0 && y >= 0 && x <= float64(w) && y <= float64(h)
+	}
+	cx, cy := 0.0, 0.0
+	for _, p := range q {
+		cx += p.X / 4
+		cy += p.Y / 4
+	}
+	// Probe up to reach pixels off the fitted side (corners may be off
+	// by a little), and measure the step between the means of 2 to 6
+	// pixels either side, so a gradual shadow edge gives a small step.
+	reach := math.Max(3, float64(max(w, h))/800)
+	const samples = 40
+	pass, maxRatio := true, 0.0
+	ratios := make([]float64, 0, samples)
+	for i := 0; i < 4; i++ {
+		a, b := q[i], q[(i+1)%4]
+		L := dist(a, b)
+		if !(L > 0) {
+			return false, 0
+		}
+		ux, uy := (b.X-a.X)/L, (b.Y-a.Y)/L
+		nx, ny := -uy, ux // normal, pointing inward
+		mx, my := (a.X+b.X)/2, (a.Y+b.Y)/2
+		if (cx-mx)*nx+(cy-my)*ny < 0 {
+			nx, ny = -nx, -ny
+		}
+		good, n := 0, 0
+		ratios = ratios[:0]
+		for k := 0; k < samples; k++ {
+			t := L * (0.1 + 0.8*float64(k)/(samples-1))
+			px, py := a.X+ux*t, a.Y+uy*t
+			far := reach + 6
+			if !inImage(px-nx*far, py-ny*far) || !inImage(px+nx*far, py+ny*far) {
+				continue
+			}
+			n++
+			bestStep, bestIn, bestOut := math.Inf(-1), 0.0, 0.0
+			for d := -reach; d <= reach; d++ {
+				in, out := 0.0, 0.0
+				for e := 2.0; e <= 6; e++ {
+					in += at(px+nx*(d+e), py+ny*(d+e))
+					out += at(px+nx*(d-e), py+ny*(d-e))
+				}
+				in, out = in/5, out/5
+				if in-out > bestStep {
+					bestStep, bestIn, bestOut = in-out, in, out
+				}
+			}
+			if bestStep >= math.Max(sideMinStep, sideMinRatio*bestIn) {
+				good++
+			}
+			if bestIn > 0 {
+				ratios = append(ratios, bestOut/bestIn)
+			}
+		}
+		if n > 0 && float64(good) < sideMinGood*float64(n) {
+			pass = false
+		}
+		if len(ratios) > 0 {
+			sort.Float64s(ratios)
+			maxRatio = math.Max(maxRatio, ratios[len(ratios)/2])
+		}
+	}
+	return pass, maxRatio
+}
+
+const (
+	// thresholdStep is the spacing of the thresholds findPage tries.
+	thresholdStep = 8
+	// brightOutside is the outside-to-inside level ratio above which a
+	// side might be a shadow's edge with more paper beyond it.
+	brightOutside = 0.5
+
+	// checkSides: the step across a sheet edge must be at least
+	// sideMinStep levels and sideMinRatio of the paper's level, on at
+	// least sideMinGood of a side's samples.
+	sideMinStep  = 15
+	sideMinRatio = 0.08
+	sideMinGood  = 0.75
+)
 
 func otsu(hist []int, lo, hi int) int {
 	total, sum := 0, 0.0

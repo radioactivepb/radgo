@@ -2,92 +2,21 @@ package widget
 
 import (
 	"strings"
-	"unicode/utf8"
 
 	"git.radon.win/radon/radui-go/window"
 )
 
-// parseShortcut reads a MenuItem.Shortcut label such as "Ctrl+S",
-// "Ctrl+Shift+S", "Alt+F4", "F5", "⌘S" or "⇧⌘S". Modifier names are
-// Ctrl (Control, ⌃), Shift (⇧), Alt (Option, ⌥) and Cmd (Command,
-// Super, Win, Meta, ⌘), any case. Ctrl means the Ctrl key on every
-// platform; write "⌘" or "Cmd" for the macOS Command key. It reports
+// parseShortcut reads a MenuItem.Shortcut label with window.ParseShortcut
+// ("Primary+S", "Ctrl+Shift+S", "Alt+F4", "F5", "⌘S", "⇧⌘S"). It reports
 // false for labels it can't read, which then bind nothing.
-//
-// Plus ("Ctrl++", "Ctrl+Plus") reads as the Equal key, the one "+" is
-// typed on; see matchShortcut for how it matches. Key names are those of
-// window.ParseKey, so "Page Down", "Num Lock", "KP+" and "Num+" work.
 func parseShortcut(s string) (window.Mods, window.Key, bool) {
-	m, k, _, ok := parseShortcutPlus(s)
-	return m, k, ok
+	sc, err := window.ParseShortcut(s)
+	return sc.Mods, sc.Key, err == nil
 }
 
-// parseShortcutPlus is parseShortcut that also reports whether the key
-// was written as a plus ("+" or "Plus", not "KP+").
-func parseShortcutPlus(s string) (mods window.Mods, key window.Key, plus, ok bool) {
-	s = strings.TrimSpace(s)
-	for {
-		switch {
-		case strings.HasPrefix(s, "⌘"):
-			mods |= window.ModSuper
-		case strings.HasPrefix(s, "⇧"):
-			mods |= window.ModShift
-		case strings.HasPrefix(s, "⌥"):
-			mods |= window.ModAlt
-		case strings.HasPrefix(s, "⌃"):
-			mods |= window.ModCtrl
-		default:
-			goto names
-		}
-		_, n := utf8.DecodeRuneInString(s)
-		s = s[n:]
-	}
-names:
-	if strings.HasSuffix(s, "+") && !strings.HasSuffix(s, "++") {
-		// "KP+", "Ctrl+Num+": the keypad plus, which would otherwise
-		// split into a keypad prefix and an empty key.
-		i := strings.LastIndex(s[:len(s)-1], "+")
-		switch strings.ToLower(strings.TrimSpace(s[i+1 : len(s)-1])) {
-		case "kp", "num", "numpad", "keypad":
-			s = s[:len(s)-1] + " Plus"
-		}
-	}
-	parts := strings.Split(s, "+")
-	if strings.HasSuffix(s, "++") || s == "+" { // "Ctrl++": the key is +
-		parts = append(parts[:len(parts)-2], "+")
-	}
-	for i, p := range parts {
-		p = strings.TrimSpace(p)
-		if i == len(parts)-1 {
-			if p == "+" {
-				p = "Plus"
-			}
-			plus = strings.EqualFold(p, "plus")
-			k, ok := window.ParseKey(p)
-			if !ok {
-				return 0, 0, false, false
-			}
-			return mods, k, plus, true
-		}
-		switch strings.ToLower(p) {
-		case "ctrl", "control":
-			mods |= window.ModCtrl
-		case "shift":
-			mods |= window.ModShift
-		case "alt", "option", "opt":
-			mods |= window.ModAlt
-		case "cmd", "command", "super", "win", "meta":
-			mods |= window.ModSuper
-		default:
-			return 0, 0, false, false
-		}
-	}
-	return 0, 0, false, false
-}
-
-// matchShortcut reports whether e triggers the shortcut label s. A
-// label is matched with exactly its modifiers, ignoring Caps Lock and
-// Num Lock, with one extension: a plus ("Ctrl++" or "Ctrl+Plus") also
+// matchShortcut reports whether e triggers the shortcut label s, by
+// window.Shortcut.Match: exactly the label's modifiers, ignoring Caps Lock
+// and Num Lock, with one extension: a plus ("Ctrl++" or "Ctrl+Plus") also
 // matches the Equal key with Shift added (how "+" is typed on US layouts,
 // Ctrl+Shift+=) and the keypad plus key (KeyKPAdd) with the label's own
 // modifiers. Because "Plus" and "+" name the Equal key, a plus label also
@@ -96,14 +25,22 @@ names:
 // When two items match one press (say "Ctrl+=" and "Ctrl++"), runShortcut
 // runs the first in menu order.
 func matchShortcut(s string, e *KeyEvent) bool {
-	m, k, plus, ok := parseShortcutPlus(s)
-	if !ok {
+	sc, err := window.ParseShortcut(s)
+	if err != nil {
 		return false
 	}
-	if e.Shortcut(m, k) {
-		return true
+	return sc.Match(window.KeyEvent{Key: e.Key, Code: e.Code, Pressed: e.Pressed, Repeat: e.Repeat, Mods: e.Mods})
+}
+
+// shortcutText is how a MenuItem.Shortcut label is shown and read out:
+// the platform's form (window.Shortcut.String, so "Primary+S" shows as
+// "⌘S" on macOS and "Ctrl+S" elsewhere) when it parses, else the label
+// as written.
+func shortcutText(s string) string {
+	if sc, err := window.ParseShortcut(s); err == nil {
+		return sc.String()
 	}
-	return plus && (e.Shortcut(m|window.ModShift, window.KeyEqual) || e.Shortcut(m, window.KeyKPAdd))
+	return s
 }
 
 // runShortcut runs the action of the first enabled item in items (and
@@ -169,8 +106,10 @@ func menuShortcut(w Widget, e *KeyEvent) bool {
 // such as "Ctrl+S" or "Ctrl+Shift+Z", into the platform's own: on macOS
 // Ctrl becomes Command ("⌘S", "⌘Shift+Z"), except before Tab, Page Up
 // and Page Down, which keep Control as Mac apps do. Elsewhere it returns
-// s unchanged. Use it for MenuItem.Shortcut so one label serves every
-// platform.
+// s unchanged.
+//
+// Deprecated: write "Primary+" in MenuItem.Shortcut instead ("Primary+S"),
+// which the menu binds and shows the platform's way.
 func PlatformShortcut(s string) string {
 	if !macKeys {
 		return s

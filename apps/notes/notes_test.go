@@ -748,36 +748,45 @@ func TestLookSettings(t *testing.T) {
 	}
 }
 
-// The menu bar binds its shortcut labels, so on macOS they must name
-// Command, which App.key uses there, not Control: Control-E in the
-// editor must not switch the view.
-func TestMenuShortcutsMac(t *testing.T) {
+// The menu bar binds its shortcut labels with "Primary" (Command on
+// macOS, which App.key uses there, Control elsewhere), so Control-E on
+// a Mac must not switch the view; tab cycling stays on Control
+// everywhere. window's tests cover how Primary resolves on each
+// platform; this checks the app's labels on the platform it runs on.
+func TestMenuShortcutsPrimary(t *testing.T) {
 	a, _ := newTestApp(t, map[string]string{"A.md": "# A\n"})
 	press := func(b *widget.MenuBar, k window.Key, m window.Mods) bool {
 		return b.Shortcut(&widget.KeyEvent{Key: k, Mods: m, Pressed: true})
 	}
-	defer func(m bool) { macKeys = m }(macKeys)
-
-	macKeys = true
+	other := window.ModSuper
+	if window.ModPrimary == window.ModSuper {
+		other = window.ModCtrl
+	}
 	b := a.menuBar()
 	a.setView("editor")
-	if press(b, window.KeyE, window.ModCtrl) || press(b, window.KeyQ, window.ModCtrl) || a.set.View != "editor" {
-		t.Errorf("Control shortcuts bound on macOS (view %q)", a.set.View)
+	if press(b, window.KeyE, other) || press(b, window.KeyQ, other) || a.set.View != "editor" {
+		t.Errorf("non-primary shortcuts bound (view %q)", a.set.View)
 	}
-	if !press(b, window.KeyE, window.ModSuper) || a.set.View != "split" {
-		t.Errorf("⌘E did not run Editor and Preview (view %q)", a.set.View)
+	if !press(b, window.KeyE, window.ModPrimary) || a.set.View != "split" {
+		t.Errorf("Primary+E did not run Editor and Preview (view %q)", a.set.View)
 	}
-	if !press(b, window.KeyTab, window.ModCtrl) {
-		t.Error("Ctrl+Tab not bound on macOS: tab cycling stays on Control")
+	if !press(b, window.KeyTab, window.ModCtrl) || press(b, window.KeyTab, window.ModSuper) {
+		t.Error("tab cycling must stay on Control")
 	}
-	if got := platformKeys("Ctrl+Shift+N, Ctrl+Shift+Tab, Ctrl+Page Up"); got != "⌘Shift+N, Ctrl+Shift+Tab, Ctrl+Page Up" {
-		t.Errorf("mac labels %q", got)
+	md := shortcutsMarkdown()
+	for _, want := range []string{
+		window.MustParseShortcut("Primary+Shift+N").String() + " | New folder",
+		"Ctrl+Shift+Tab, Ctrl+Page Up",
+		window.MustParseShortcut("Primary+\\").String() + " | Show or hide",
+	} {
+		if window.ModPrimary == window.ModSuper {
+			want = strings.ReplaceAll(want, "Ctrl+Shift+Tab, Ctrl+Page Up", "⌃⇧Tab, ⌃Page Up")
+		}
+		if !strings.Contains(md, want) {
+			t.Errorf("shortcuts list lacks %q:\n%s", want, md)
+		}
 	}
-
-	macKeys = false
-	b = a.menuBar()
-	a.setView("editor")
-	if !press(b, window.KeyE, window.ModCtrl) || a.set.View != "split" || press(b, window.KeyE, window.ModSuper) {
-		t.Errorf("Ctrl+E elsewhere (view %q)", a.set.View)
+	if window.ModPrimary == window.ModCtrl && !strings.Contains(md, "| Ctrl+Shift+N | New folder |") {
+		t.Errorf("shortcuts list:\n%s", md)
 	}
 }

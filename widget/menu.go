@@ -12,9 +12,16 @@ type MenuItem struct {
 	// Label is the item's text. Action, if set, runs when the item is
 	// chosen; Disabled items are drawn muted and cannot be chosen.
 	Label string
-	// Shortcut is shown at the right, e.g. "Ctrl+S". In a MenuBar it
+	// Shortcut is shown at the right, e.g. "Primary+S". In a MenuBar it
 	// also binds the key: a press no widget or Root.OnKey used runs
 	// Action (see MenuBar.Shortcut). Context menus only show it.
+	//
+	// It is read with window.ParseShortcut: write "Primary+S" for the
+	// platform's usual shortcut (Command-S on macOS, Control-S elsewhere);
+	// "Ctrl+" means the Control key on every platform. A label that parses
+	// is shown, and read out to screen readers, in the platform's form
+	// (window.Shortcut.String: "⌘S" or "Ctrl+S"); any other text is shown
+	// as written and binds nothing.
 	Shortcut string
 	Action   func()
 	Disabled bool
@@ -68,7 +75,7 @@ func (m *menu) Measure(c Constraints) Size {
 			l = f.Layout(it.Label, text.Options{})
 			lw := l.Width + 28 + 2*th.Padding
 			if it.Shortcut != "" {
-				k = f.Layout(it.Shortcut, text.Options{})
+				k = f.Layout(shortcutText(it.Shortcut), text.Options{})
 				lw += k.Width + 24
 			}
 			if it.Submenu != nil {

@@ -244,3 +244,51 @@ func TestMenuBarShortcutDisabled(t *testing.T) {
 		t.Errorf("re-enabled menu bar: saved %d, want 1", saved)
 	}
 }
+
+// "Primary+" binds window.ModPrimary (Command on macOS, Control
+// elsewhere); "Ctrl+" binds Control on every platform.
+func TestMenuBarPrimaryShortcut(t *testing.T) {
+	var saved, tabbed int
+	b := NewMenuBar().AddMenu("File",
+		&MenuItem{Label: "Save", Shortcut: "Primary+S", Action: func() { saved++ }},
+		&MenuItem{Label: "Next Tab", Shortcut: "Ctrl+Tab", Action: func() { tabbed++ }},
+	)
+	press := func(m window.Mods, k window.Key) bool {
+		return b.Shortcut(&KeyEvent{Key: k, Mods: m, Pressed: true})
+	}
+	if !press(window.ModPrimary, window.KeyS) || saved != 1 {
+		t.Errorf("Primary+S not bound to ModPrimary (saved %d)", saved)
+	}
+	other := window.ModSuper
+	if window.ModPrimary == window.ModSuper {
+		other = window.ModCtrl
+	}
+	if press(other, window.KeyS) || saved != 1 {
+		t.Errorf("Primary+S bound to %v too", other)
+	}
+	if !press(window.ModCtrl, window.KeyTab) || tabbed != 1 || press(window.ModSuper, window.KeyTab) {
+		t.Errorf("Ctrl+Tab must bind Control only (tabbed %d)", tabbed)
+	}
+}
+
+// Menus show (and read out) a label that parses in the platform's form,
+// and other text as written.
+func TestShortcutText(t *testing.T) {
+	for in, want := range map[string]string{
+		"Primary+S":       window.Shortcut{Mods: window.ModPrimary, Key: window.KeyS}.String(),
+		"primary+shift+z": window.Shortcut{Mods: window.ModPrimary | window.ModShift, Key: window.KeyZ}.String(),
+		"Ctrl+Tab":        window.Shortcut{Mods: window.ModCtrl, Key: window.KeyTab}.String(),
+		"F2":              "F2",
+		"Space bar":       "Space bar",
+		"":                "",
+	} {
+		if got := shortcutText(in); got != want {
+			t.Errorf("shortcutText(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if !macKeys {
+		if got := shortcutText("Primary+Shift+Z"); got != "Ctrl+Shift+Z" {
+			t.Errorf("got %q", got)
+		}
+	}
+}

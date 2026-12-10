@@ -100,6 +100,7 @@ type Reader struct {
 	pages     []*Page
 	pagesErr  error
 	pagesDone bool
+	refused   int     // objects refused by MaxDecodeTotal so far; guarded by mu
 	sections  []int64 // offsets of the xref sections, newest first
 	fonts     map[Ref]*font
 
@@ -663,8 +664,9 @@ func (r *Reader) markIn(buf []byte, from, to int64) int64 {
 // free or broken object, a reference cycle, or a chain longer than 32
 // resolves to nil, as does an object that cannot be loaded because
 // Options.MaxDecodeTotal is spent ([ErrDecodeBudget]); that nil is not
-// cached. Only o itself is resolved: Arrays and Dicts may still hold
-// Refs. The result is cached and shared: do not modify it.
+// cached. Use ResolveErr to tell the two apart. Only o itself is
+// resolved: Arrays and Dicts may still hold Refs. The result is cached
+// and shared: do not modify it.
 func (r *Reader) Resolve(o Object) Object {
 	if _, ok := o.(Ref); !ok {
 		return o
@@ -672,6 +674,30 @@ func (r *Reader) Resolve(o Object) Object {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.resolve(o)
+}
+
+// ResolveErr is Resolve with an error. The error is nil unless the object
+// could not be loaded for a reason other than the file's content; today
+// that is only Options.MaxDecodeTotal being spent (an error wrapping
+// [ErrDecodeBudget]). A missing or free object gives nil and no error.
+func (r *Reader) ResolveErr(o Object) (Object, error) {
+	if _, ok := o.(Ref); !ok {
+		return o, nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := r.refused
+	o = r.resolve(o)
+	return o, r.refusedSince(o, n)
+}
+
+// refusedSince returns the error for a nil result o when an object was
+// refused by MaxDecodeTotal since the refusal count was n.
+func (r *Reader) refusedSince(o Object, n int) error {
+	if o == nil && r.refused != n {
+		return fmt.Errorf("%w: object not loaded", ErrDecodeBudget)
+	}
+	return nil
 }
 
 func (r *Reader) resolve(o Object) Object {
@@ -688,14 +714,26 @@ func (r *Reader) resolve(o Object) Object {
 // Object returns the object with the given object number, or nil when it
 // is missing, free or cannot be parsed, or when it cannot be loaded because
 // Options.MaxDecodeTotal is spent ([ErrDecodeBudget]); that nil is not
-// cached, so the object may load later. The generation number in ref is
-// ignored. Unlike Resolve, a stored object that is itself a Ref is
-// returned without following it. The result is cached and shared: do not
-// modify it.
+// cached, so the object may load later; use ObjectErr to tell the two
+// apart. The generation number in ref is ignored. Unlike Resolve, a
+// stored object that is itself a Ref is returned without following it.
+// The result is cached and shared: do not modify it.
 func (r *Reader) Object(ref Ref) Object {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.object(ref)
+}
+
+// ObjectErr is Object with an error. The error is nil unless the object
+// could not be loaded for a reason other than the file's content; today
+// that is only Options.MaxDecodeTotal being spent (an error wrapping
+// [ErrDecodeBudget]). A missing or free object gives nil and no error.
+func (r *Reader) ObjectErr(ref Ref) (Object, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := r.refused
+	o := r.object(ref)
+	return o, r.refusedSince(o, n)
 }
 
 func (r *Reader) object(ref Ref) Object {
@@ -709,6 +747,7 @@ func (r *Reader) object(ref Ref) Object {
 	defer delete(r.resolving, ref.Num)
 	o, err := r.load(ref.Num)
 	if errors.Is(err, ErrDecodeBudget) {
+		r.refused++
 		return nil // not cached: a refusal is not what the file holds
 	}
 	if err != nil {
@@ -894,9 +933,15 @@ func (r *Reader) objStreamObject(snum uint32, os *objStream, i int) (Object, err
 	if spent {
 		os.spare += n
 	} else if r.opt.MaxDecodeTotal >= 0 {
+		// Charge up to the limit; the rest counts as parsed from the
+		// paid-for data, as once the total is spent, so the total never
+		// passes the limit.
 		r.budgetMu.Lock()
-		r.decoded += n
+		left := max(0, r.opt.MaxDecodeTotal-r.decoded)
+		c := min(n, left)
+		r.decoded += c
 		r.budgetMu.Unlock()
+		os.spare += n - c
 	}
 	if os.parsed == nil {
 		os.parsed = map[int64]Object{}

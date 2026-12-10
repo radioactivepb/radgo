@@ -3957,6 +3957,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - crypto/blake2b (#40, API break): `New256` and `New512` take a key and return an error, matching x/crypto: `New256(key []byte) (hash.Hash, error)`. Pass a nil key for the plain hash; the error is non-nil only for a key over 64 bytes.
 - crypto/pkcs12 (#41, API break): `Decode` returns `(key, cert, err)` like x/crypto and fails with an error wrapping the new `ErrExtraCertificates` when the file holds other certificates (the CA chain) instead of dropping them; use the new `DecodeChain` for such files (it returns what `Decode` returned before).
 - encoding/sqlite (#42, API break): OpenFile takes *Options (nil = defaults), like Open; a WAL given in the options replaces the -wal lookup. A WAL given without a positive WALSize is an error in Open and OpenFile (it was ignored).
+- sys/dbus (#43, API break): Conn.Close returns an error, so *Conn implements io.Closer.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

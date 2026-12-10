@@ -1049,6 +1049,11 @@ Known deviations, kept (changing them would break callers):
   var that changes behaviour; racy if a program sets it while
   collators are built). Better as an option later. The other exported
   vars are fixed values (paper sizes, tables, signatures, encode sets)
+  ocsp.ResponseError, pdf.UnsupportedFilterError. errors.As callers use
+  the value type, so switching would break them.
+- Package-level mutable configuration: none left; intl/collate.DefaultLocale
+  became a constant before v1.0.0 (issue #45). The exported vars are
+  fixed values (paper sizes, tables, signatures, encode sets)
   documented as read-only.
 - Decoder shapes differ: image/gifanim has package-level
   Decode/DecodeAll/Parse with no MaxPixels option, while apng, webp and
@@ -3959,6 +3964,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - encoding/sqlite (#42, API break): OpenFile takes *Options (nil = defaults), like Open; a WAL given in the options replaces the -wal lookup. A WAL given without a positive WALSize is an error in Open and OpenFile (it was ignored).
 - sys/dbus (#43, API break): Conn.Close returns an error, so *Conn implements io.Closer.
 - sys/portal (#44, API break): Inhibit flags have type InhibitFlags.
+- intl/collate (#45, API break): DefaultLocale is a constant; the fallback locale can no longer be changed globally.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

@@ -90,6 +90,53 @@ type pixBox struct{ i0, j0, i1, j1 int }
 
 func (p pixBox) empty() bool { return p.j1 < p.j0 }
 
+// crossX returns the x at which e crosses the line at height y, which
+// lies in [e.y0, e.y1). It is never NaN, so the crossings of a row sort
+// and convert to columns the same way everywhere: where the usual
+// interpolation overflows (an endpoint far out or infinite) it
+// interpolates without the difference, and a crossing that is still
+// undefined (a NaN endpoint) counts as lying left of every pixel.
+func (e edge) crossX(y float64) float64 {
+	t := (y - e.y0) / (e.y1 - e.y0)
+	var x float64
+	switch d := e.x1 - e.x0; {
+	case !math.IsInf(d, 0) && !math.IsNaN(d):
+		x = e.x0 + t*d
+	case e.x0 == e.x1:
+		x = e.x0
+	default:
+		x = e.x0*(1-t) + e.x1*t
+		if math.IsNaN(x) {
+			// an infinite endpoint times a zero weight: the crossing is
+			// at the nearer endpoint
+			x = e.x0
+			if t >= 0.5 {
+				x = e.x1
+			}
+		}
+	}
+	if math.IsNaN(x) {
+		return math.Inf(-1)
+	}
+	return x
+}
+
+// col returns the first column whose pixel centre lies at or right of x,
+// clamped to 0..b.w (b.w: none). The index is computed and clamped in
+// float before it is converted to int: converting a NaN, infinite or
+// out-of-range float to int is implementation-defined in Go, and gave
+// columns that were wrong or out of range (#86). b must be ok.
+func (b *bitmap) col(x float64) int {
+	f := math.Ceil((x-b.x0)/b.px - 0.5)
+	if !(f > 0) {
+		return 0
+	}
+	if f >= float64(b.w) {
+		return b.w
+	}
+	return int(f)
+}
+
 // rowY is the y of the centres of pixel row j.
 func (b *bitmap) rowY(j int) float64 { return b.y0 + (float64(j)+0.5)*b.px }
 
@@ -126,12 +173,20 @@ type fillScratch struct {
 	span  [][2]int
 }
 
+// ok reports whether b's geometry is usable: a finite origin and a
+// finite, positive pixel size. Nothing is drawn into a window that is
+// not ok (NaN geometry from overflowed sizes, #86).
+func (b *bitmap) ok() bool {
+	return b.px > 0 && !math.IsInf(b.px, 0) && !math.IsInf(b.x0, 0) && !math.IsNaN(b.x0) &&
+		!math.IsInf(b.y0, 0) && !math.IsNaN(b.y0)
+}
+
 // fillEdges rasterises edges like fill and returns the box of pixels set.
 // Each edge's crossings are put straight into the rows it spans, so the
 // cost follows the number of crossings, not rows × edges. sc may be nil.
 func (b *bitmap) fillEdges(edges []edge, sc *fillScratch, evenOdd bool) pixBox {
 	box := pixBox{b.w, b.h, -1, -1}
-	if len(edges) == 0 {
+	if len(edges) == 0 || !b.ok() {
 		return box
 	}
 	if sc == nil {
@@ -165,9 +220,7 @@ func (b *bitmap) fillEdges(edges []edge, sc *fillScratch, evenOdd bool) pixBox {
 	// start[j] is used as row j's write cursor, then restored
 	for k, e := range edges {
 		for j := sc.span[k][0]; j <= sc.span[k][1]; j++ {
-			y := b.rowY(j)
-			t := (y - e.y0) / (e.y1 - e.y0)
-			xs[start[j]] = cross{e.x0 + t*(e.x1-e.x0), e.dir}
+			xs[start[j]] = cross{e.crossX(b.rowY(j)), e.dir}
 			start[j]++
 		}
 	}
@@ -199,14 +252,7 @@ func (b *bitmap) fillEdges(edges []edge, sc *fillScratch, evenOdd bool) pixBox {
 				continue
 			}
 			// pixels whose centres lie in [row[k].x, row[k+1].x)
-			i0 := int(math.Ceil((row[k].x-b.x0)/b.px - 0.5))
-			i1 := int(math.Ceil((row[k+1].x-b.x0)/b.px - 0.5))
-			if i0 < 0 {
-				i0 = 0
-			}
-			if i1 > b.w {
-				i1 = b.w
-			}
+			i0, i1 := b.col(row[k].x), b.col(row[k+1].x)
 			if i0 >= i1 {
 				continue
 			}
@@ -234,18 +280,15 @@ type windRaster struct {
 // index fillEdges starts a span at.
 func (b *bitmap) windEdges(edges []edge) *windRaster {
 	out := &windRaster{box: pixBox{b.w, b.h, -1, -1}}
+	if !b.ok() {
+		return out
+	}
 	type hit struct{ j, i, dir int }
 	var hits []hit
 	for _, e := range edges {
 		j0, j1 := b.rows(e)
 		for j := j0; j <= j1; j++ {
-			y := b.rowY(j)
-			t := (y - e.y0) / (e.y1 - e.y0)
-			x := e.x0 + t*(e.x1-e.x0)
-			i := int(math.Ceil((x-b.x0)/b.px - 0.5))
-			if i < 0 {
-				i = 0
-			}
+			i := b.col(e.crossX(b.rowY(j)))
 			if i >= b.w {
 				// affects no pixel, but the winding left of it runs to the
 				// window's edge

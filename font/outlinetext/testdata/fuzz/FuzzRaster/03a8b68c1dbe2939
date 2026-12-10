@@ -1,0 +1,10 @@
+go test fuzz v1
+float64(7)
+float64(98)
+float64(-19)
+float64(-3)
+float64(2)
+float64(30)
+float64(-92)
+float64(3)
+float64(8)

@@ -5,6 +5,21 @@ import (
 	"sort"
 )
 
+// mergeBudget is how many pairwise comparisons mergeArcs and
+// mergeCollinear may make in one Trace, together: four times
+// maxShapes squared, enough for a few full passes over the most shapes
+// Trace accepts. Merging repeats until nothing changes, so without a
+// bound some drawings (thousands of arcs that join one by one) took
+// minutes. Shapes left unjoined when it runs out are a quality gap,
+// not an error.
+func mergeBudget(maxShapes int) int64 {
+	n := float64(maxShapes)
+	if b := 4 * n * n; b < math.MaxInt64/2 {
+		return int64(b)
+	}
+	return math.MaxInt64 / 2
+}
+
 // cleanup straightens, joins and closes the fitted shapes.
 func cleanup(shapes []Shape, dots []Shape, sw float64, o Options) []Shape {
 	tol := o.Tolerance
@@ -73,13 +88,14 @@ func cleanup(shapes []Shape, dots []Shape, sw float64, o Options) []Shape {
 			}
 		}
 	}
-	other = mergeArcs(other, tol)
+	budget := mergeBudget(o.MaxShapes)
+	other = mergeArcs(other, tol, &budget)
 	snap()
 	lines = removeSpurs(lines, other, sw)
-	lines = mergeCollinear(lines, sw, tol)
+	lines = mergeCollinear(lines, sw, tol, &budget)
 	snap()
 	lines = closeJoints(lines, reach)
-	lines = mergeCollinear(lines, sw, tol)
+	lines = mergeCollinear(lines, sw, tol, &budget)
 	// Drop small free-standing pieces.
 	all := append(lines, other...)
 	var out []Shape
@@ -137,8 +153,10 @@ func removeSpurs(lines, other []Shape, sw float64) []Shape {
 }
 
 // mergeCollinear joins lines that lie on one line and touch, overlap or
-// leave a gap of at most twice the stroke width.
-func mergeCollinear(lines []Shape, sw, tol float64) []Shape {
+// leave a gap of at most twice the stroke width. Each comparison of two
+// lines spends one unit of budget; when it runs out the lines not yet
+// joined are left as they are.
+func mergeCollinear(lines []Shape, sw, tol float64, budget *int64) []Shape {
 	type item struct {
 		dir    float64 // angle in [0, π)
 		off    float64 // signed distance of the line from the origin
@@ -171,14 +189,19 @@ func mergeCollinear(lines []Shape, sw, tol float64) []Shape {
 	sort.Slice(order, func(a, b int) bool { return items[order[a]].t0 < items[order[b]].t0 })
 	gap := 2 * sw
 	angTol := 1.5 * math.Pi / 180
-	for changed := true; changed; {
+	for changed := true; changed && *budget > 0; {
 		changed = false
 		for ai, i := range order {
 			a := &items[i]
 			if a.dead {
 				continue
 			}
+			ux, uy := math.Cos(a.dir), math.Sin(a.dir)
 			for _, j := range order[ai+1:] {
+				if *budget <= 0 {
+					break
+				}
+				*budget--
 				b := &items[j]
 				if b.dead {
 					continue
@@ -189,7 +212,6 @@ func mergeCollinear(lines []Shape, sw, tol float64) []Shape {
 					continue
 				}
 				// express b in a's frame
-				ux, uy := math.Cos(a.dir), math.Sin(a.dir)
 				lb := lines[j]
 				ob0 := -lb.P0.X*uy + lb.P0.Y*ux
 				ob1 := -lb.P1.X*uy + lb.P1.Y*ux
@@ -285,17 +307,26 @@ func project(p, a, b Point) Point {
 }
 
 // mergeArcs joins arcs of one circle that meet end to end, and turns
-// arcs that close into full circles.
-func mergeArcs(sh []Shape, tol float64) []Shape {
+// arcs that close into full circles. Each comparison of two arcs spends
+// one unit of budget; when it runs out the arcs not yet joined are left
+// as they are.
+func mergeArcs(sh []Shape, tol float64, budget *int64) []Shape {
+	dead := make([]bool, len(sh))
 	for changed := true; changed; {
 		changed = false
-		for i := 0; i < len(sh) && !changed; i++ {
-			a := sh[i]
-			if a.Kind != Arc {
+		for i := 0; i < len(sh); i++ {
+			if dead[i] || sh[i].Kind != Arc {
 				continue
 			}
 			for j := i + 1; j < len(sh); j++ {
-				b := sh[j]
+				if *budget <= 0 {
+					return compact(sh, dead)
+				}
+				*budget--
+				if dead[j] {
+					continue
+				}
+				a, b := &sh[i], &sh[j]
 				if b.Kind != Arc || dist(a.Center, b.Center) > 2*tol || math.Abs(a.Radius-b.Radius) > 1.5*tol {
 					continue
 				}
@@ -334,11 +365,27 @@ func mergeArcs(sh []Shape, tol float64) []Shape {
 						P1: Point{c.X + r*math.Cos(hi), c.Y + r*math.Sin(hi)}}
 				}
 				sh[i] = m
-				sh = append(sh[:j], sh[j+1:]...)
+				dead[j] = true
 				changed = true
-				break
+				if m.Kind != Arc {
+					break
+				}
+				// The grown arc may now meet arcs already passed over:
+				// scan again from the start for this i.
+				j = i
 			}
 		}
 	}
-	return sh
+	return compact(sh, dead)
+}
+
+// compact drops the shapes marked dead.
+func compact(sh []Shape, dead []bool) []Shape {
+	out := sh[:0]
+	for i, s := range sh {
+		if !dead[i] {
+			out = append(out, s)
+		}
+	}
+	return out
 }

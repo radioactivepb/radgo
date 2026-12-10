@@ -87,8 +87,17 @@ func (p *Page) contents(ps *pass) ([]byte, error) {
 	var out []byte
 	var firstErr error
 	full := false // the total reached MaxStreamSize: skip the rest
+	fail := func(err error) {
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
 	add := func(o Object) {
-		s, ok := r.Resolve(o).(*Stream)
+		o, err := r.ResolveErr(o)
+		if err != nil {
+			fail(err)
+		}
+		s, ok := o.(*Stream)
 		if !ok {
 			return
 		}
@@ -102,15 +111,17 @@ func (p *Page) contents(ps *pass) ([]byte, error) {
 			err, full = ErrTooLarge, true
 		}
 		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
+			fail(err)
 			return
 		}
 		out = append(out, b...)
 		out = append(out, '\n')
 	}
-	switch c := r.Resolve(p.Dict["Contents"]).(type) {
+	c, err := r.ResolveErr(p.Dict["Contents"])
+	if err != nil {
+		fail(err)
+	}
+	switch c := c.(type) {
 	case Array:
 		for _, o := range c {
 			add(o)
@@ -138,7 +149,10 @@ func (e *pageContentError) Error() string {
 
 func (e *pageContentError) Unwrap() error { return e.Err }
 
-// NumPages returns the number of pages.
+// NumPages returns the number of pages. When Options.MaxDecodeTotal is
+// spent while the page tree is read, pages that could not be loaded are
+// left out; Page then reports an error wrapping [ErrDecodeBudget] for an
+// index past the end, and Reader.Text returns it.
 func (r *Reader) NumPages() int {
 	r.loadPages()
 	return len(r.pages)
@@ -183,6 +197,7 @@ func (r *Reader) loadPages() {
 		return
 	}
 	r.pagesDone = true
+	refused := r.refused
 	root, _ := r.resolve(r.trailer["Root"]).(Dict)
 	type item struct {
 		node   Object
@@ -244,6 +259,10 @@ func (r *Reader) loadPages() {
 		if len(r.pages) == 0 {
 			r.pagesErr = fmt.Errorf("%w: no pages", ErrMalformed)
 		}
+	}
+	if r.refused != refused {
+		// Pages, or what they inherit, may be missing.
+		r.pagesErr = fmt.Errorf("%w: page tree incomplete", ErrDecodeBudget)
 	}
 	for i, p := range r.pages {
 		p.Index = i

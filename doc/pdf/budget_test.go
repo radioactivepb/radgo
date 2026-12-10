@@ -578,3 +578,140 @@ func TestJoinPageErr(t *testing.T) {
 		t.Errorf("ErrTooLarge twice: %v", err)
 	}
 }
+
+// budgetObjStmPDF builds a two-page file whose second page (object 4)
+// lives in object stream 5, and whose object 6 is a stream that decodes
+// to big bytes, for spending the budget.
+func budgetObjStmPDF(t *testing.T, big int, opt *Options) *Reader {
+	t.Helper()
+	member := "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>"
+	hdr := "4 0 "
+	doc := budgetPDF(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+		"null",
+		flateStream(fmt.Sprintf("/Type /ObjStm /N 1 /First %d", len(hdr)), []byte(hdr+member)),
+		flateStream("", bytes.Repeat([]byte(" "), big)),
+	)
+	r, err := Open(bytes.NewReader(doc), int64(len(doc)), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.xref[4] = xrefEntry{kind: 2, off: 5, idx: 0}
+	r.mu.Unlock()
+	return r
+}
+
+// Once MaxDecodeTotal is spent, an object that needs a decode is refused.
+// Resolve and Object still give nil, but ResolveErr and ObjectErr say why,
+// and the page tree reports the page it could not load (issue #76).
+func TestResolveReportsDecodeBudget(t *testing.T) {
+	r := budgetObjStmPDF(t, 4096, &Options{MaxDecodeTotal: 1000})
+	s, _ := r.Object(Ref{Num: 6}).(*Stream)
+	if _, err := r.ReadStream(s); !errors.Is(err, ErrDecodeBudget) {
+		t.Fatalf("ReadStream: err = %v, want ErrDecodeBudget", err)
+	}
+	if o := r.Object(Ref{Num: 4}); o != nil {
+		t.Fatalf("Object = %#v, want nil once the budget is spent", o)
+	}
+	if o, err := r.ObjectErr(Ref{Num: 4}); o != nil || !errors.Is(err, ErrDecodeBudget) {
+		t.Errorf("ObjectErr = %#v, %v; want nil, ErrDecodeBudget", o, err)
+	}
+	if o, err := r.ResolveErr(Ref{Num: 4}); o != nil || !errors.Is(err, ErrDecodeBudget) {
+		t.Errorf("ResolveErr = %#v, %v; want nil, ErrDecodeBudget", o, err)
+	}
+	if o, err := r.ResolveErr(Ref{Num: 3}); o == nil || err != nil {
+		t.Errorf("ResolveErr(3) = %#v, %v; want the page, nil", o, err)
+	}
+	if o, err := r.ObjectErr(Ref{Num: 99}); o != nil || err != nil {
+		t.Errorf("ObjectErr(missing) = %#v, %v; want nil, nil", o, err)
+	}
+	if n := r.NumPages(); n != 1 {
+		t.Errorf("NumPages = %d, want 1 (page 2 refused)", n)
+	}
+	if _, err := r.Page(1); !errors.Is(err, ErrDecodeBudget) {
+		t.Errorf("Page(1): err = %v, want ErrDecodeBudget", err)
+	}
+	if _, err := r.Text(); !errors.Is(err, ErrDecodeBudget) {
+		t.Errorf("Text: err = %v, want ErrDecodeBudget", err)
+	}
+}
+
+// With budget left the same file gives both pages and no error.
+func TestResolveObjStmWithinBudget(t *testing.T) {
+	r := budgetObjStmPDF(t, 10, nil)
+	if o, err := r.ObjectErr(Ref{Num: 4}); err != nil || o == nil {
+		t.Fatalf("ObjectErr = %#v, %v", o, err)
+	}
+	if n := r.NumPages(); n != 2 {
+		t.Errorf("NumPages = %d, want 2", n)
+	}
+	if _, err := r.Text(); err != nil {
+		t.Errorf("Text: %v", err)
+	}
+}
+
+// Parsing a member of an object stream is charged to MaxDecodeTotal; the
+// charge must not carry the total past the limit unreported (issue #76).
+func TestObjStmParseChargeCapped(t *testing.T) {
+	member := "[" + strings.Repeat("0 ", 3000) + "]"
+	hdr := "7 0 "
+	doc := budgetPDF(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
+		flateStream(fmt.Sprintf("/Type /ObjStm /N 1 /First %d", len(hdr)), []byte(hdr+member)),
+	)
+	limit := int64(len(hdr)+len(member)) + 100 // the decode fits, decode plus parse does not
+	r, err := Open(bytes.NewReader(doc), int64(len(doc)), &Options{MaxDecodeTotal: limit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.xref[7] = xrefEntry{kind: 2, off: 4, idx: 0}
+	r.mu.Unlock()
+	o, err := r.ObjectErr(Ref{Num: 7})
+	r.budgetMu.Lock()
+	d := r.decoded
+	r.budgetMu.Unlock()
+	if d > limit {
+		t.Errorf("decoded %d, past the limit %d", d, limit)
+	}
+	if a, ok := o.(Array); !ok || len(a) != 3000 || err != nil {
+		t.Errorf("ObjectErr = %T len %d, %v; want the array: its stream was paid for", o, len(a), err)
+	}
+}
+
+// A Contents array refused by MaxDecodeTotal makes Contents report the
+// budget, not an empty page (issue #76).
+func TestContentsReportsRefusedArray(t *testing.T) {
+	hdr := "4 0 "
+	doc := budgetPDF(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
+		"null",
+		flateStream(fmt.Sprintf("/Type /ObjStm /N 1 /First %d", len(hdr)), []byte(hdr+"[6 0 R]")),
+		flateStream("", bytes.Repeat([]byte(" "), 4096)),
+	)
+	r, err := Open(bytes.NewReader(doc), int64(len(doc)), &Options{MaxDecodeTotal: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.xref[4] = xrefEntry{kind: 2, off: 5, idx: 0}
+	r.mu.Unlock()
+	p, err := r.Page(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := r.Object(Ref{Num: 6}).(*Stream)
+	if _, err := r.ReadStream(s); !errors.Is(err, ErrDecodeBudget) {
+		t.Fatalf("ReadStream: err = %v, want ErrDecodeBudget", err)
+	}
+	if _, err := p.Contents(); !errors.Is(err, ErrDecodeBudget) {
+		t.Errorf("Contents: err = %v, want ErrDecodeBudget", err)
+	}
+}

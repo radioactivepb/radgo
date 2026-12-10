@@ -1042,8 +1042,9 @@ Known deviations, kept (changing them would break callers):
   url.Params.GetAll (URLSearchParams.getAll), rtp.GetExtension,
   desktopentry.GetLocale.
 - Error types with value receivers (API.md asks for pointers):
-  ocsp.ResponseError, pdf.UnsupportedFilterError. errors.As callers use
-  the value type, so switching would break them.
+  ocsp.ResponseError. errors.As callers use the value type, so
+  switching would break them. (pdf.UnsupportedFilterError became a
+  pointer before v1.0.0, issue #34.)
 - Package-level mutable configuration: intl/collate.DefaultLocale (a
   var that changes behaviour; racy if a program sets it while
   collators are built). Better as an option later. The other exported
@@ -3947,6 +3948,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - compress/zstd (#61): `DecodeDCZ` refuses a dictionary over `DCZMaxDict` (128 MiB) with `ErrDictTooLarge`, as `EncodeDCZ` does, before hashing it.
 - archive/sevenzip (#69): `File.Open` (and `NewReader`, for a PPMd-packed header) refuses a PPMd coder whose model memory is over the new `ReaderOptions.MaxPPMdMemory` (default `DefaultMaxPPMdMemory`, 256 MiB; negative means the format limit) with an error wrapping `ErrTooLarge`, before the model is allocated (a few-KB archive could allocate almost 4 GiB). Archives made with `-m0=PPMd:mem=` over 256m need the option. archive/extract gets the default. archive/zipx needs no limit: its PPMd header cannot ask for more than 256 MiB.
 - text/ocr (#74, Windows): WinRT out-parameters are kept on the heap for the call, so a goroutine stack move can no longer make Windows write results into freed stack memory (sporadic "no OCR language installed", nil-pointer panics or memory corruption). Not yet run on a real Windows machine.
+- doc/pdf (#34, API break): UnsupportedFilterError is returned as *UnsupportedFilterError; use errors.As with a *UnsupportedFilterError target.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

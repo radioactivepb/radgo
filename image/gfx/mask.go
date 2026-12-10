@@ -74,6 +74,7 @@ func (s *Surface) DrawMask(m *Mask, x, y int, paint Paint) {
 	}
 	box, ok := maskBox(m, x, y)
 	if !ok {
+		s.composeNothing() // too far out to touch the surface
 		return
 	}
 	s.compose(box, func() { s.drawMask(m, x, y, paint) })

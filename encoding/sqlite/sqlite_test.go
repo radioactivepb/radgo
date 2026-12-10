@@ -510,6 +510,30 @@ func TestOpenFileOptions(t *testing.T) {
 	}
 }
 
+// A WAL given without its size is an error, not silently ignored.
+func TestWALWithoutSize(t *testing.T) {
+	wal := bytes.NewReader([]byte("not read"))
+	for _, n := range []int64{0, -1} {
+		o := &Options{WAL: wal, WALSize: n}
+		if db, err := Open(bytes.NewReader(nil), 0, o); err == nil {
+			db.Close()
+			t.Errorf("Open with WALSize %d: no error", n)
+		} else if !strings.Contains(err.Error(), "WALSize") {
+			t.Errorf("Open with WALSize %d: %v", n, err)
+		}
+		path := filepath.Join(t.TempDir(), "x.db")
+		if err := os.WriteFile(path, make([]byte, 512), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if db, err := OpenFile(path, o); err == nil {
+			db.Close()
+			t.Errorf("OpenFile with WALSize %d: no error", n)
+		} else if !strings.Contains(err.Error(), "WALSize") {
+			t.Errorf("OpenFile with WALSize %d: %v", n, err)
+		}
+	}
+}
+
 func equalCounts(a, b map[string]int) bool {
 	if len(a) != len(b) {
 		return false

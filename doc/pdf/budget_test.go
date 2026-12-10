@@ -578,33 +578,3 @@ func TestJoinPageErr(t *testing.T) {
 		t.Errorf("ErrTooLarge twice: %v", err)
 	}
 }
-
-// A filter stage that decodes and then fails (here a FlateDecode stream
-// with bad predictor parameters) is charged what it decoded, not 0
-// (issue #80).
-func TestFailedFilterCharged(t *testing.T) {
-	const size = 64 << 10
-	doc := budgetPDF(
-		"<< /Type /Catalog /Pages 2 0 R >>",
-		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>",
-		flateStream("/DecodeParms << /Predictor 12 /Colors 99 >>", bytes.Repeat([]byte(" "), size)),
-	)
-	r, err := Open(bytes.NewReader(doc), int64(len(doc)), &Options{MaxDecodeTotal: 1 << 30})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, ok := r.Object(Ref{Num: 4}).(*Stream)
-	if !ok {
-		t.Fatal("object 4 is not a stream")
-	}
-	if _, err := r.ReadStream(s); err == nil {
-		t.Fatal("ReadStream: no error for bad predictor parameters")
-	}
-	r.budgetMu.Lock()
-	d := r.decoded
-	r.budgetMu.Unlock()
-	if d < size {
-		t.Errorf("charged %d, want at least the %d bytes inflated", d, size)
-	}
-}

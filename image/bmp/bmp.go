@@ -236,7 +236,3 @@ func DecodeConfig(r io.Reader) (image.Config, error) { panic(sketch) }
 // means DefaultMaxPixels. Over the limit it returns ErrTooLarge and the
 // Info, having read only the headers.
 func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error) { panic(sketch) }
-
-func init() {
-	image.RegisterFormat("bmp", "BM", Decode, DecodeConfig)
-}

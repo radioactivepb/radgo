@@ -143,8 +143,3 @@ func DecodeConfig(r io.Reader) (image.Config, error) { panic(sketch) }
 // DefaultMaxPixels, and with the Info. maxPixels of zero or less means
 // DefaultMaxPixels.
 func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error) { panic(sketch) }
-
-func init() {
-	image.RegisterFormat("ico", "\x00\x00\x01\x00", Decode, DecodeConfig)
-	image.RegisterFormat("ico", "\x00\x00\x02\x00", Decode, DecodeConfig)
-}

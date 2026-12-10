@@ -2,7 +2,6 @@ package window
 
 import (
 	"errors"
-	"fmt"
 	"iter"
 	"math"
 	"sync"
@@ -12,7 +11,16 @@ import (
 )
 
 // ErrUnsupported is returned on platforms without a backend.
-var ErrUnsupported = fmt.Errorf("window: platform not supported: %w", errors.ErrUnsupported)
+var ErrUnsupported error = unsupportedError("window: platform not supported")
+
+// unsupportedError is an error with fixed text (the v0.5.0 text of
+// ErrUnsupported) that also matches errors.ErrUnsupported under errors.Is.
+type unsupportedError string
+
+func (e unsupportedError) Error() string { return string(e) }
+
+// Is reports whether target is errors.ErrUnsupported.
+func (e unsupportedError) Is(target error) bool { return target == errors.ErrUnsupported }
 
 // Options configure a new window. Sizes are in logical units, which the
 // window's Scale converts to device pixels.

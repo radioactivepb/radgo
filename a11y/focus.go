@@ -31,3 +31,11 @@ func (f *focusReplies) update(view, focus, win uintptr) {
 
 // forget drops view, which may be gone, without touching it.
 func (f *focusReplies) forget(view uintptr) { delete(f.last, view) }
+
+// release makes view, which must still be alive, answer win, its window,
+// as when nothing has focus, and forgets it. The view then retains no
+// element (issue #24).
+func (f *focusReplies) release(view, win uintptr) {
+	f.forget(view)
+	f.set(view, win, false)
+}

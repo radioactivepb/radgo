@@ -272,3 +272,71 @@ func TestPorts(t *testing.T) {
 		}
 	}
 }
+
+// Drain is tcdrain (ioctl TCSBRK), which Linux ends with EINTR, not
+// restarted, when a signal arrives; the Go runtime sends SIGURG to preempt
+// goroutines, so a Drain beside a busy Write used to fail within
+// milliseconds. Drain must retry and never report EINTR.
+func TestDrainConcurrentWrite(t *testing.T) {
+	m, name := openPty(t)
+	p, err := Open(name, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	// Read the master side so the slave's output never fills up.
+	go io.Copy(io.Discard, m)
+
+	d := 3 * time.Second
+	if testing.Short() {
+		d = 500 * time.Millisecond
+	}
+	stop := make(chan struct{})
+	werr := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			select {
+			case <-stop:
+				werr <- nil
+				return
+			default:
+			}
+			if _, err := p.Write(buf); err != nil {
+				werr <- err
+				return
+			}
+		}
+	}()
+	drains := 0
+	for end := time.Now().Add(d); time.Now().Before(end); drains++ {
+		if err := p.Drain(); err != nil {
+			close(stop)
+			<-werr
+			t.Fatalf("Drain %d: %v", drains, err)
+		}
+	}
+	close(stop)
+	if err := <-werr; err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	t.Logf("%d drains", drains)
+}
+
+// After a hang-up Linux fails Write and Drain with EIO (wrapped); the
+// doc comments of Write and Drain say so.
+func TestWriteDrainAtHangup(t *testing.T) {
+	m, name := openPty(t)
+	p, err := Open(name, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	m.Close()
+	if _, err := p.Write([]byte("x")); !errors.Is(err, syscall.EIO) {
+		t.Fatalf("Write after hang-up: %v, want EIO", err)
+	}
+	if err := p.Drain(); !errors.Is(err, syscall.EIO) {
+		t.Fatalf("Drain after hang-up: %v, want EIO", err)
+	}
+}

@@ -11,7 +11,7 @@ import (
 const (
 	ioctlGetattr = 0x5401 // TCGETS
 	ioctlSetattr = 0x5402 // TCSETS
-	ioctlSBRKP   = 0x5409 // TCSBRK
+	ioctlTCSBRK  = 0x5409 // TCSBRK; a nonzero argument makes it tcdrain
 	ioctlFlush   = 0x540b // TCFLSH
 	ioctlExcl    = 0x540c // TIOCEXCL
 	ioctlMGET    = 0x5415 // TIOCMGET
@@ -52,7 +52,7 @@ func setSpeed(t *syscall.Termios, baud int) (custom bool, err error) {
 
 func (s *sysPort) setCustomSpeed(int) error { return ErrUnsupported }
 
-func (s *sysPort) drain() error { return s.ioctl(ioctlSBRKP, 1) } // tcdrain
+func (s *sysPort) drain() error { return s.ioctl(ioctlTCSBRK, 1) } // tcdrain
 
 func (s *sysPort) flush(in, out bool) error {
 	q := syscall.TCIFLUSH

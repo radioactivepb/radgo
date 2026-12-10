@@ -16,7 +16,15 @@ type sysPort struct {
 }
 
 func (s *sysPort) open(name string, o Options) error {
-	fd, err := syscall.Open(name, syscall.O_RDWR|syscall.O_NOCTTY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	var fd int
+	var err error
+	for {
+		// A signal can interrupt open of a tty (os.Open retries the same way).
+		fd, err = syscall.Open(name, syscall.O_RDWR|syscall.O_NOCTTY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+		if err != syscall.EINTR {
+			break
+		}
+	}
 	if err != nil {
 		return &os.PathError{Op: "open", Path: name, Err: err}
 	}
@@ -58,13 +66,25 @@ func (s *sysPort) ioctlPtr(req uintptr, p unsafe.Pointer) error {
 	})
 }
 
+// control runs f on the descriptor, again while it fails with EINTR.
+// The ioctls here are safe to repeat, and some are not restarted by the
+// kernel: Linux ends TCSBRK (tcdrain) with a bare EINTR whenever a signal
+// arrives, and the Go runtime signals threads often (SIGURG preemption),
+// so a Drain beside a busy Write failed within milliseconds without this.
+// Read and Write need no such loop: os.File retries EINTR itself.
 func (s *sysPort) control(f func(fd uintptr) syscall.Errno) error {
 	rc, err := s.f.SyscallConn()
 	if err != nil {
 		return err
 	}
 	var e syscall.Errno
-	if err := rc.Control(func(fd uintptr) { e = f(fd) }); err != nil {
+	if err := rc.Control(func(fd uintptr) {
+		for {
+			if e = f(fd); e != syscall.EINTR {
+				return
+			}
+		}
+	}); err != nil {
 		// Control fails only once Close has begun; report that as Read
 		// and Write do, rather than as the poller's "use of closed file".
 		return os.ErrClosed

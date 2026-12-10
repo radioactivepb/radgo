@@ -44,10 +44,13 @@ type Info struct {
 	SQLiteVersion uint32
 }
 
-// Options configure Open.
+// Options configure Open and OpenFile. A nil *Options or the zero value
+// means the defaults.
 type Options struct {
 	// WAL is the contents of the database's -wal file, if any. Committed
 	// frames in it take precedence over the pages of the main file.
+	// OpenFile reads path+"-wal" when WAL is nil; a WAL set by the
+	// caller is used instead and is not closed by DB.Close.
 	WAL     io.ReaderAt
 	WALSize int64
 	// CachePages is the number of pages kept in memory. The default is
@@ -184,9 +187,10 @@ func Open(r io.ReaderAt, size int64, o *Options) (*DB, error) {
 	return db, nil
 }
 
-// OpenFile opens the database at path, together with path+"-wal" if that file
-// exists.
-func OpenFile(path string) (*DB, error) {
+// OpenFile opens the database at path. Unless o.WAL is set, it also reads
+// path+"-wal" if that file exists and is not empty. A nil o means the
+// defaults, as for Open. Close the DB to release the files.
+func OpenFile(path string, o *Options) (*DB, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -196,16 +200,21 @@ func OpenFile(path string) (*DB, error) {
 		f.Close()
 		return nil, err
 	}
-	o := &Options{}
+	var oo Options
+	if o != nil {
+		oo = *o
+	}
 	var wf *os.File
-	if w, err := os.Open(path + "-wal"); err == nil {
-		if wst, err := w.Stat(); err == nil && wst.Size() > 0 {
-			o.WAL, o.WALSize, wf = w, wst.Size(), w
-		} else {
-			w.Close()
+	if oo.WAL == nil {
+		if w, err := os.Open(path + "-wal"); err == nil {
+			if wst, err := w.Stat(); err == nil && wst.Size() > 0 {
+				oo.WAL, oo.WALSize, wf = w, wst.Size(), w
+			} else {
+				w.Close()
+			}
 		}
 	}
-	db, err := Open(f, st.Size(), o)
+	db, err := Open(f, st.Size(), &oo)
 	if err != nil {
 		f.Close()
 		if wf != nil {

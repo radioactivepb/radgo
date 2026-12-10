@@ -23,12 +23,13 @@ var ErrDecodeBudget = fmt.Errorf("%w: document decode total exceeded", ErrTooLar
 // than samples. Page.Images and Reader.Image decode those.
 var ErrImageFilter = errors.New("pdf: stream holds an encoded image")
 
-// UnsupportedFilterError is returned for a filter this package cannot
-// decode.
+// UnsupportedFilterError is returned, as a *UnsupportedFilterError, for
+// a filter this package cannot decode. Match it with errors.As and a
+// *UnsupportedFilterError target.
 type UnsupportedFilterError struct{ Filter Name }
 
 // Error returns the error message.
-func (e UnsupportedFilterError) Error() string { return "pdf: unsupported filter " + string(e.Filter) }
+func (e *UnsupportedFilterError) Error() string { return "pdf: unsupported filter " + string(e.Filter) }
 
 var filterAbbrev = map[Name]Name{
 	"AHx": "ASCIIHexDecode", "A85": "ASCII85Decode", "LZW": "LZWDecode",
@@ -294,7 +295,7 @@ func (r *Reader) runPlan(p *streamPlan, stopAtImage bool, ps *pass) ([]byte, *fi
 			if i == len(p.steps)-1 {
 				return data, &p.steps[i], nil
 			}
-			return nil, nil, UnsupportedFilterError{st.name}
+			return nil, nil, &UnsupportedFilterError{st.name}
 		}
 		limit, ok := r.budget(ps)
 		if !ok {
@@ -355,7 +356,7 @@ func applyFilter(name Name, parms Dict, data []byte, max int64) ([]byte, error) 
 	case "CCITTFaxDecode":
 		return ccittDecode(data, parms, max)
 	default:
-		return nil, UnsupportedFilterError{name}
+		return nil, &UnsupportedFilterError{name}
 	}
 	if err != nil {
 		return nil, err

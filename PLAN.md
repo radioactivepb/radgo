@@ -1042,8 +1042,9 @@ Known deviations, kept (changing them would break callers):
   url.Params.GetAll (URLSearchParams.getAll), rtp.GetExtension,
   desktopentry.GetLocale.
 - Error types with value receivers (API.md asks for pointers):
-  ocsp.ResponseError, pdf.UnsupportedFilterError. errors.As callers use
-  the value type, so switching would break them.
+  ocsp.ResponseError. errors.As callers use the value type, so
+  switching would break them. (pdf.UnsupportedFilterError became a
+  pointer before v1.0.0, issue #34.)
 - Package-level mutable configuration: intl/collate.DefaultLocale (a
   var that changes behaviour; racy if a program sets it while
   collators are built). Better as an option later. The other exported

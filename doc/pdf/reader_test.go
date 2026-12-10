@@ -109,6 +109,32 @@ func TestFilters(t *testing.T) {
 	}
 }
 
+// Filters this package cannot decode give a *UnsupportedFilterError
+// naming the filter.
+func TestUnsupportedFilterError(t *testing.T) {
+	for _, filter := range []string{"/CCITTFaxDecode", "/BogusDecode", "[/DCTDecode /FlateDecode]"} {
+		data := budgetPDF(
+			"<< /Type /Catalog /Pages 2 0 R >>",
+			"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+			"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
+			"<< /Length 4 /Filter "+filter+" >>\nstream\nabcd\nendstream",
+		)
+		r, err := Open(bytes.NewReader(data), int64(len(data)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := r.Object(Ref{Num: 4}).(*Stream)
+		if s == nil {
+			t.Fatalf("%s: no stream", filter)
+		}
+		_, err = r.ReadStream(s)
+		var fe *UnsupportedFilterError
+		if !errors.As(err, &fe) || fe.Filter == "" {
+			t.Errorf("%s: ReadStream error = %v (%T), want *UnsupportedFilterError", filter, err, err)
+		}
+	}
+}
+
 func TestPNGPredictor(t *testing.T) {
 	// Two rows of 3 bytes: Sub then Up.
 	in := []byte{1, 1, 1, 1, 2, 1, 1, 1}

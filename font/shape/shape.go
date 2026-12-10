@@ -31,6 +31,9 @@
 //	FITNESS FOR A PARTICULAR PURPOSE.  THE SOFTWARE PROVIDED HEREUNDER IS
 //	ON AN "AS IS" BASIS, AND THE COPYRIGHT HOLDER HAS NO OBLIGATION TO
 //	PROVIDE MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR MODIFICATIONS.
+//
+// The full copyright notices are in the NOTICE file at the repository
+// root; keep it with binaries that include this package.
 package shape
 
 import (

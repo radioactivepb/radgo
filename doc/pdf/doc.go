@@ -151,7 +151,8 @@
 // # Third-party data
 //
 // The encoding, glyph list and standard-font width tables derive from
-// pdf.js (Apache-2.0) and the Adobe Glyph List (BSD-3-Clause). Their
+// pdf.js (Apache-2.0), the Adobe Core 14 AFM files (MustRead notice) and
+// the Adobe Glyph List (BSD-3-Clause). Their
 // notices are in the NOTICE file at the repository root; keep it with
 // binaries that include this package.
 package pdf

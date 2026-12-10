@@ -86,8 +86,8 @@ Both source files carry the header:
     See the License for the specific language governing permissions and
     limitations under the License.
 
-The full Apache License 2.0 text is at http://www.apache.org/licenses/LICENSE-2.0
-(it is the same text as pdf.js's LICENSE file). The tables were generated
+The full Apache License 2.0 text is in LICENSES/Apache-2.0.txt (copied from
+pdf.js's LICENSE file). The tables were generated
 into Go source; this is a modification of the original files.
 
 
@@ -95,11 +95,8 @@ into Go source; this is a modification of the original files.
 -----------------------------
 doc/pdf/tables.go embeds glyphlist.txt and zapfdingbats.txt from
 https://github.com/adobe-type-tools/agl-aglfn, licensed BSD-3-Clause. The
-upstream LICENSE.md reads. The data files themselves begin with the notice
-
-    Copyright 2002-2019 Adobe (http://www.adobe.com/).
-
-which must be reproduced with the licence text:
+data files begin with the notice below, which must be reproduced with the
+licence text (from the upstream LICENSE.md):
 
     Copyright 2002-2019 Adobe (http://www.adobe.com/).
 

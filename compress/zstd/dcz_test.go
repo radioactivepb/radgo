@@ -103,8 +103,8 @@ func TestDCZLargeDict(t *testing.T) {
 	}
 }
 
-// TestDCZDictCap checks that EncodeDCZ refuses a dictionary over
-// DCZMaxDict up front (issue #31), and that the cap is the largest dcz
+// TestDCZDictCap checks that EncodeDCZ (issue #31) and DecodeDCZ
+// (issue #61) refuse a dictionary over DCZMaxDict up front, and that the cap is the largest dcz
 // window, so no byte under it is out of a decoder's reach.
 func TestDCZDictCap(t *testing.T) {
 	if got := 1 << DCZWindowLog(DCZMaxDict); got != DCZMaxDict || DCZMaxDict != DefaultMaxWindow {
@@ -116,5 +116,20 @@ func TestDCZDictCap(t *testing.T) {
 	c, err := EncodeDCZ([]byte("hello"), dict, 3)
 	if !errors.Is(err, ErrDictTooLarge) || c != nil {
 		t.Fatalf("EncodeDCZ with a %d-byte dictionary: %d bytes, err %v; want ErrDictTooLarge", len(dict), len(c), err)
+	}
+	// A stream whose header names the oversized dictionary: the cap must
+	// win over the hash check, which would otherwise hash 128 MiB.
+	src, err := EncodeDCZ([]byte("hello"), []byte("small dictionary"), 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy(src[8:40], DCZHeader(nil)[8:40]) // any hash; the cap comes first
+	d, err := DecodeDCZ(src, dict)
+	if !errors.Is(err, ErrDictTooLarge) || d != nil {
+		t.Fatalf("DecodeDCZ with a %d-byte dictionary: %d bytes, err %v; want ErrDictTooLarge", len(dict), len(d), err)
+	}
+	// Exactly DCZMaxDict is still accepted (it only fails the hash check).
+	if _, err := DecodeDCZ(src, dict[:DCZMaxDict]); err == nil || errors.Is(err, ErrDictTooLarge) {
+		t.Fatalf("DecodeDCZ with a DCZMaxDict dictionary: err %v; want the hash mismatch", err)
 	}
 }

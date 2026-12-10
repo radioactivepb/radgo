@@ -34,7 +34,7 @@ func ParseDCZHeader(b []byte) (hash [32]byte, ok bool) {
 const DCZMaxDict = 128 << 20
 
 // ErrDictTooLarge reports a dictionary larger than [DCZMaxDict] passed to
-// [EncodeDCZ].
+// [EncodeDCZ] or [DecodeDCZ].
 var ErrDictTooLarge = errors.New("zstd: dcz dictionary too large")
 
 // DCZWindowLog is the largest window log a dcz client must accept for a
@@ -74,10 +74,18 @@ func EncodeDCZ(src, dict []byte, level int) ([]byte, error) {
 
 // DecodeDCZ decompresses a dcz response body, checking that dict is the
 // dictionary it names.
+//
+// A dictionary over [DCZMaxDict] (128 MiB) fails with [ErrDictTooLarge]
+// before it is hashed: no dcz encoder may use a window that reaches past
+// it, so a larger dictionary can only be a mistake or an attempt to make
+// the decoder hash and index a huge buffer.
 func DecodeDCZ(src, dict []byte) ([]byte, error) {
 	h, ok := ParseDCZHeader(src)
 	if !ok {
 		return nil, errors.New("zstd: not a dcz stream")
+	}
+	if len(dict) > DCZMaxDict {
+		return nil, ErrDictTooLarge
 	}
 	if h != sha256.Sum256(dict) {
 		return nil, errors.New("zstd: dcz stream needs a different dictionary")

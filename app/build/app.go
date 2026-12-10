@@ -244,7 +244,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 		// modified tree would have the server create a tag such as
 		// v1.2.0-3-g1a2b3c4-dirty on its default branch, so refuse a
 		// tag that carries one.
-		if _, given := b.defines["version"]; !given && !taggedVersion(version) && strings.Contains(rel.Tag, version) {
+		if _, given := b.defines["version"]; !given && !taggedVersion(version) && tagEmbeds(rel.Tag, version) {
 			guard = b.Step("release-version", func(context.Context, *Run) error {
 				return fmt.Errorf("version %q is not a tagged, unmodified commit: tag the commit, pass -Dversion=..., or set a Release.Tag without the version", version)
 			}).Describe("refuse to release an untagged or modified tree")
@@ -265,6 +265,30 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 	}
 	b.Default(st.Check, st.Build)
 	return st
+}
+
+// tagEmbeds reports whether tag contains version as a whole word: an
+// occurrence not followed by a letter or digit, so the version "dev" is
+// found in "hello-vdev" and "hello-dev-1" but not in "devel" or "device".
+func tagEmbeds(tag, version string) bool {
+	if version == "" {
+		return false
+	}
+	for off := 0; ; {
+		i := strings.Index(tag[off:], version)
+		if i < 0 {
+			return false
+		}
+		end := off + i + len(version)
+		if end == len(tag) {
+			return true
+		}
+		c := tag[end]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
+			return true
+		}
+		off += i + 1
+	}
 }
 
 // taggedVersion reports whether v, as Builder.Version derives it from

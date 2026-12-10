@@ -411,3 +411,107 @@ func TestReaderTextContinuesPastIncompletePage(t *testing.T) {
 		t.Errorf("message = %q, want the page named and \"pdf:\" once", msg)
 	}
 }
+
+func TestTextOfPagesStopsAtDecodeBudget(t *testing.T) {
+	pages := make([]*Page, 10)
+	for i := range pages {
+		pages[i] = &Page{Index: i}
+	}
+	visited := 0
+	text := func(p *Page) (string, error) {
+		visited++
+		if p.Index >= 3 {
+			return "", &pageContentError{Index: p.Index, Err: ErrDecodeBudget}
+		}
+		return "ok", nil
+	}
+	out, err := textOfPages(pages, text)
+	if visited != 4 {
+		t.Errorf("visited %d pages, want 4", visited)
+	}
+	if !errors.Is(err, ErrDecodeBudget) {
+		t.Errorf("err = %v, want ErrDecodeBudget", err)
+	}
+	if out != "ok\fok\fok\f\f" {
+		t.Errorf("out = %q", out)
+	}
+	if n := strings.Count(err.Error(), "\n") + 1; n != 1 {
+		t.Errorf("%d errors, want 1: %v", n, err)
+	}
+}
+
+func TestReaderTextStopsWhenBudgetSpent(t *testing.T) {
+	const n = 40
+	kids := make([]string, n)
+	objs := []string{"<< /Type /Catalog /Pages 2 0 R >>", ""}
+	var pageObjs, streams []string
+	for i := 0; i < n; i++ {
+		kids[i] = fmt.Sprintf("%d 0 R", 3+i)
+		pageObjs = append(pageObjs, fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R >>", 3+n+i))
+		streams = append(streams, flateStream("", bytes.Repeat([]byte(" "), 4096)))
+	}
+	objs[1] = fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), n)
+	objs = append(objs, pageObjs...)
+	objs = append(objs, streams...)
+	data := budgetPDF(objs...)
+	r, err := Open(bytes.NewReader(data), int64(len(data)), &Options{MaxDecodeTotal: 10000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := r.Text()
+	if !errors.Is(err, ErrDecodeBudget) {
+		t.Fatalf("err = %v, want ErrDecodeBudget", err)
+	}
+	if got := strings.Count(text, "\f"); got >= n || got < 3 {
+		t.Errorf("%d pages read, want early stop before %d", got, n)
+	}
+	if got := len(strings.Split(err.Error(), "\n")); got != 1 {
+		t.Errorf("%d errors, want 1", got)
+	}
+}
+
+func TestTextOfPagesTooLargeContinuesAndFormats(t *testing.T) {
+	pages := []*Page{{Index: 0}, {Index: 1}, {Index: 2}}
+	text := func(p *Page) (string, error) {
+		if p.Index == 2 {
+			return "fine", nil
+		}
+		return "part", &pageContentError{Index: p.Index, Err: ErrTooLarge}
+	}
+	out, err := textOfPages(pages, text)
+	if out != "part\fpart\ffine\f" {
+		t.Errorf("out = %q", out)
+	}
+	want := "pdf: page 0 content incomplete: " + strings.TrimPrefix(ErrTooLarge.Error(), "pdf: ") +
+		"\npdf: page 1 content incomplete: " + strings.TrimPrefix(ErrTooLarge.Error(), "pdf: ")
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+	if !errors.Is(err, ErrTooLarge) || errors.Is(err, ErrDecodeBudget) {
+		t.Errorf("wrong error kinds: %v", err)
+	}
+}
+
+func TestTextOfPagesCapsErrors(t *testing.T) {
+	pages := make([]*Page, 30)
+	for i := range pages {
+		pages[i] = &Page{Index: i}
+	}
+	text := func(p *Page) (string, error) {
+		return "", &pageContentError{Index: p.Index, Err: ErrTooLarge}
+	}
+	_, err := textOfPages(pages, text)
+	lines := strings.Split(err.Error(), "\n")
+	if len(lines) != 17 {
+		t.Fatalf("%d lines, want 17", len(lines))
+	}
+	if lines[15] == "" || !strings.Contains(lines[15], "page 15 ") {
+		t.Errorf("line 16 = %q", lines[15])
+	}
+	if lines[16] != "pdf: 14 more pages incomplete" {
+		t.Errorf("last line = %q", lines[16])
+	}
+	if !errors.Is(err, ErrTooLarge) {
+		t.Error("lost ErrTooLarge")
+	}
+}

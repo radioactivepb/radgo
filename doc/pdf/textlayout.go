@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -155,25 +156,80 @@ func (p *Page) Text() (string, error) {
 	return LayoutText(chars), err
 }
 
+// maxTextErrors is how many page errors Reader.Text reports in full.
+const maxTextErrors = 16
+
 // Text returns the text of every page, each page ending with a form feed
-// (as pdftotext writes it). It does not stop at a page that fails: a page
-// cut short contributes its partial text, and Text goes on through every
-// page. The returned error joins (errors.Join) the error of each page that
-// was incomplete, so errors.Is(err, ErrTooLarge) reports any page cut
-// short by a limit; it is nil when every page was read in full.
+// (as pdftotext writes it). A page cut short contributes its partial text
+// and Text goes on to the next page. The returned error joins (errors.Join)
+// the error of each incomplete page, so errors.Is(err, ErrTooLarge) reports
+// any page cut short by a limit; it is nil when every page was read in
+// full. Page numbers in the errors are Page.Index, counted from 0.
+//
+// Text stops early when a page fails with ErrDecodeBudget: the decode
+// budget (Options.MaxDecodeTotal) covers the whole document and is spent,
+// so no later page can succeed. It returns the text read so far, and the
+// pages after that one are not read. A page that fails with another
+// ErrTooLarge (its own streams were too large) does not stop Text.
+//
+// The error stays bounded: it holds the first 16 page errors, then one
+// final error "pdf: N more pages incomplete" counting the rest.
 func (r *Reader) Text() (string, error) {
+	return textOfPages(r.Pages(), (*Page).Text)
+}
+
+func textOfPages(pages []*Page, text func(*Page) (string, error)) (string, error) {
 	var b strings.Builder
 	var errs []error
-	for _, p := range r.Pages() {
-		t, err := p.Text()
+	var more moreIncompleteError
+	for _, p := range pages {
+		t, err := text(p)
 		b.WriteString(t) // a page cut short gives its partial text
-		if err != nil {
-			errs = append(errs, err)
-		}
 		b.WriteByte('\f')
+		if err != nil {
+			if len(errs) < maxTextErrors {
+				errs = append(errs, err)
+			} else {
+				more.add(err)
+			}
+		}
+		if errors.Is(err, ErrDecodeBudget) {
+			break
+		}
+	}
+	if more.n > 0 {
+		errs = append(errs, &more)
 	}
 	return b.String(), errors.Join(errs...)
 }
+
+// moreIncompleteError counts page errors past the cap of Reader.Text. It
+// unwraps to ErrTooLarge or ErrDecodeBudget when a counted error was one.
+type moreIncompleteError struct {
+	n      int
+	causes []error
+}
+
+func (e *moreIncompleteError) add(err error) {
+	e.n++
+	for _, c := range []error{ErrDecodeBudget, ErrTooLarge} {
+		if errors.Is(err, c) {
+			for _, have := range e.causes {
+				if have == c {
+					return
+				}
+			}
+			e.causes = append(e.causes, c)
+			return
+		}
+	}
+}
+
+func (e *moreIncompleteError) Error() string {
+	return fmt.Sprintf("pdf: %d more pages incomplete", e.n)
+}
+
+func (e *moreIncompleteError) Unwrap() []error { return e.causes }
 
 type dupKey struct {
 	text string

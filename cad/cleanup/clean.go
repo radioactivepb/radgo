@@ -24,7 +24,9 @@ type lineRec struct {
 // The direction a piece was drawn in does not matter, and lines near the x
 // axis merge across the 0/π direction seam. Pieces are grouped by direction
 // in buckets of about 1e-5 rad; two pieces whose directions differ by more
-// than about half a bucket (5 µrad) may not be merged. A NaN, negative or
+// than about half a bucket (5 µrad) may not be merged; for pieces traced
+// from a scan, whose directions differ by far more, use
+// [MergeNearCollinear]. A NaN, negative or
 // infinite tol is treated as 0. Pieces with NaN or infinite coordinates are
 // returned unchanged. Pieces no longer than tol/100, including zero-length
 // ones, are dropped. The output is deterministic: the same input always gives

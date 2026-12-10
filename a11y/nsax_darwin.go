@@ -188,8 +188,10 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 	}
 }
 
-// Remove forgets window win. It doesn't touch the window's view, which
-// may be gone. Call it on the main thread.
+// Remove forgets window win and releases its elements. If the window is
+// still open (Options.Native still gives its view), its view stops
+// answering with them; a view that is gone is not touched. Call it on
+// the main thread.
 func (a *Adapter) Remove(win uint32) {
 	w := a.windows[win]
 	if w == nil {
@@ -198,13 +200,11 @@ func (a *Adapter) Remove(win uint32) {
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
 	delete(a.windows, win)
-	a.replies.forget(uintptr(w.view))
-	for id, e := range w.elems {
-		a.destroy(w, id, e)
-	}
+	a.release(win, w)
 }
 
-// Close releases every element. Call it on the main thread.
+// Close releases every element and, for each window still open, takes
+// them off its view, as Remove does. Call it on the main thread.
 func (a *Adapter) Close() {
 	if a.closed {
 		return
@@ -215,14 +215,34 @@ func (a *Adapter) Close() {
 	if a.unhook != nil {
 		a.unhook()
 	}
-	for _, w := range a.windows {
-		for id, e := range w.elems {
-			a.destroy(w, id, e)
-		}
+	for win, w := range a.windows {
+		a.release(win, w)
 	}
-	// The views, which may be gone, are not touched: a view still
-	// answers the element that last had focus, which it keeps alive.
 	a.windows = nil
+}
+
+// release undoes what the adapter did for window win: it releases the
+// elements and, if the view is still alive, takes them off it, so the
+// view no longer answers with them nor keeps the focused one alive
+// (issue #24). Whether the view is alive comes from the adapter's own
+// record of it and Options.Native, which gives 0 (or another view) once
+// the window is closed: a view that may be gone is never sent a message.
+func (a *Adapter) release(win uint32, w *axWindow) {
+	view := w.view
+	a.replies.forget(uintptr(view))
+	if view != 0 && darwin.ID(a.o.Native(win)) == view {
+		if len(w.kids) > 0 {
+			view.Send("setAccessibilityChildren:", darwin.ID(0))
+			post(view, "AXLayoutChanged")
+		}
+		// The window, not nil: nil would say nothing in the app has
+		// focus. The window owns the view, so it is not retained.
+		a.replies.release(uintptr(view), uintptr(view.Send("window")))
+	}
+	w.kids, w.focus = nil, 0
+	for id, e := range w.elems {
+		a.destroy(w, id, e)
+	}
 }
 
 // install sets up what every window needs: the call handler, and an

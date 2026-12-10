@@ -59,3 +59,24 @@ func TestFocusRepliesPerAdapter(t *testing.T) {
 		t.Errorf("%d sets after forget, want 4", views.sets)
 	}
 }
+
+// Releasing a view that is still alive makes it answer its window,
+// unretained, so it keeps no element alive, and forgets it (issue #24).
+func TestFocusRepliesRelease(t *testing.T) {
+	views := &fakeViews{}
+	f := &focusReplies{set: views.set}
+	const view, win, elem = 0x100, 0x110, 0x120
+	f.update(view, elem, win)
+	f.release(view, win)
+	if views.answer[view] != win || views.retain[view] {
+		t.Fatalf("after release: answer %#x retain %v, want the window %#x unretained", views.answer[view], views.retain[view], win)
+	}
+	if _, ok := f.last[view]; ok {
+		t.Error("released view still remembered")
+	}
+	// A view adopted again (a new Adapter) is set again.
+	f.update(view, elem, win)
+	if views.answer[view] != elem || !views.retain[view] {
+		t.Errorf("after update: answer %#x retain %v", views.answer[view], views.retain[view])
+	}
+}

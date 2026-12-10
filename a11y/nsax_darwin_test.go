@@ -247,3 +247,71 @@ func TestTwoAdaptersFocus(t *testing.T) {
 		}
 	})
 }
+
+// TestCloseReleasesViews checks that once an Adapter is closed, or a
+// window removed, a view that is still alive no longer answers with the
+// adapter's elements nor keeps the focused one (issue #24), and that
+// Remove after the window closed does not touch the gone view.
+func TestCloseReleasesViews(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		var wins [3]*window.Window
+		for i := range wins {
+			w, err := app.NewWindow(window.Options{Title: "a11y", Width: 200, Height: 100})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			wins[i] = w
+		}
+		pump(app, 200*time.Millisecond)
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+		ad, err := a11y.Open(a11y.Options{Native: func(win uint32) uintptr { return wins[win].Native() }})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		tree := &a11y.Tree{Root: 1, Focus: 2, Nodes: map[uint64]*a11y.Node{
+			1: {ID: 1, Role: a11y.RoleWindow, Children: []uint64{2}},
+			2: {ID: 2, Role: a11y.RoleButton, Name: "OK", States: a11y.Focusable | a11y.Focused,
+				Bounds: gfx.Rect{X: 10, Y: 10, W: 80, H: 30}},
+		}}
+		var views [3]darwin.ID
+		for i, w := range wins {
+			views[i] = darwin.ID(w.Native())
+			ad.Update(uint32(i), tree)
+			if f := views[i].Send("accessibilityFocusedUIElement"); f.Send("accessibilityLabel").GoString() != "OK" {
+				t.Errorf("window %d: focused element %v before close", i, f)
+				return
+			}
+		}
+		released := func(what string, v darwin.ID) {
+			if n := v.Send("accessibilityChildren").SendUint("count"); n != 0 {
+				t.Errorf("%s: view still has %d children", what, n)
+			}
+			if f, win := v.Send("accessibilityFocusedUIElement"), v.Send("window"); f != win {
+				t.Errorf("%s: view answers %v, want its window %v", what, f, win)
+			}
+		}
+		// Window 2 closes first: Remove must not touch its view.
+		wins[2].Close()
+		pump(app, 50*time.Millisecond)
+		ad.Remove(2)
+		ad.Remove(0)
+		released("Remove", views[0])
+		if f := views[1].Send("accessibilityFocusedUIElement"); f.Send("accessibilityLabel").GoString() != "OK" {
+			t.Errorf("Remove of window 0 changed window 1's answer to %v", f)
+		}
+		ad.Close()
+		released("Close", views[1])
+	})
+}

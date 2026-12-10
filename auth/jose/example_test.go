@@ -51,6 +51,37 @@ func Example_encrypt() {
 	// Output: meet at noon
 }
 
+func ExampleEncrypt() {
+	kek := make([]byte, 16) // a shared AES key-wrapping key
+	rand.Read(kek)
+	recipient, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+
+	// Two recipients, so the JWE uses the general JSON serialization.
+	j, err := jose.Encrypt([]byte("meet at noon"), &jose.EncryptOptions{Encryption: jose.A256GCM},
+		jose.Recipient{Algorithm: jose.A128KW, Key: kek, Header: &jose.Header{KeyID: "kek"}},
+		jose.Recipient{Algorithm: jose.ECDH_ES_A256KW, Key: &recipient.PublicKey, Header: &jose.Header{KeyID: "ec"}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	data, err := json.Marshal(j)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	parsed, err := jose.ParseJWE(data)
+	if err != nil {
+		log.Fatal(err)
+	}
+	plaintext, _, err := parsed.Decrypt(recipient, &jose.DecryptOptions{
+		KeyAlgorithms: []string{jose.ECDH_ES_A256KW},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(string(plaintext))
+	// Output: meet at noon
+}
+
 func ExampleParseKeySet() {
 	data := []byte(`{"keys":[
 		{"kty":"EC","crv":"P-256","kid":"a","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"},

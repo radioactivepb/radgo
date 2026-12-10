@@ -36,3 +36,17 @@ func TestQuickLocales(t *testing.T) {
 		}
 	}
 }
+
+// A collator with no available requested locale uses DefaultLocale.
+func TestDefaultLocale(t *testing.T) {
+	const _ string = DefaultLocale // a constant
+	for _, tags := range [][]string{nil, {"zz"}, {"qaa-Latn"}} {
+		c, err := New(tags, Options{})
+		if err != nil {
+			t.Fatalf("New(%q): %v", tags, err)
+		}
+		if got := c.Resolved().Locale; got != DefaultLocale {
+			t.Errorf("New(%q) resolved %q, want DefaultLocale %q", tags, got, DefaultLocale)
+		}
+	}
+}

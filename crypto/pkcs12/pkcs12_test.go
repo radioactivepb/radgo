@@ -65,7 +65,7 @@ func TestDecodeOpenSSL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		key, leaf, chain, err := Decode(data, c.pass)
+		key, leaf, chain, err := DecodeChain(data, c.pass)
 		if err != nil {
 			t.Errorf("%s: %v", c.file, err)
 			continue
@@ -73,11 +73,50 @@ func TestDecodeOpenSSL(t *testing.T) {
 		if key == nil || leaf == nil || len(chain) != c.chain {
 			t.Errorf("%s: key %T leaf %v chain %d", c.file, key, leaf != nil, len(chain))
 		}
+		if c.chain == 0 {
+			if k2, l2, err := Decode(data, c.pass); err != nil || k2 == nil || l2 == nil || !l2.Equal(leaf) {
+				t.Errorf("%s: Decode: key %T leaf %v err %v", c.file, k2, l2 != nil, err)
+			}
+		} else if _, _, err := Decode(data, c.pass); !errors.Is(err, ErrExtraCertificates) {
+			t.Errorf("%s: Decode of a file with a chain: got %v, want ErrExtraCertificates", c.file, err)
+		}
 		if c.pass != "" {
-			if _, _, _, err := Decode(data, "wrong"); err != ErrIncorrectPassword {
+			if _, _, err := Decode(data, "wrong"); err != ErrIncorrectPassword {
+				t.Errorf("%s: wrong password gave %v", c.file, err)
+			}
+			if _, _, _, err := DecodeChain(data, "wrong"); err != ErrIncorrectPassword {
 				t.Errorf("%s: wrong password gave %v", c.file, err)
 			}
 		}
+	}
+}
+
+// Decode refuses a file with CA certificates instead of dropping them;
+// DecodeChain returns them. testdata/modern.p12 holds one CA certificate.
+func TestDecodeExtraCertificates(t *testing.T) {
+	data, err := os.ReadFile("testdata/modern.p12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, cert, err := Decode(data, "s3cret")
+	if !errors.Is(err, ErrExtraCertificates) {
+		t.Fatalf("Decode: got %v, want ErrExtraCertificates", err)
+	}
+	if key != nil || cert != nil {
+		t.Fatalf("Decode returned key %T cert %v with an error", key, cert != nil)
+	}
+	if want := "pkcs12: file holds 1 more certificate; use DecodeChain"; err.Error() != want {
+		t.Errorf("Decode error %q, want %q", err, want)
+	}
+	key, cert, caCerts, err := DecodeChain(data, "s3cret")
+	if err != nil {
+		t.Fatalf("DecodeChain: %v", err)
+	}
+	if key == nil || cert == nil || len(caCerts) != 1 {
+		t.Fatalf("DecodeChain: key %T cert %v caCerts %d", key, cert != nil, len(caCerts))
+	}
+	if got := (&extraCertsError{3}).Error(); got != "pkcs12: file holds 3 more certificates; use DecodeChain" {
+		t.Errorf("plural message %q", got)
 	}
 }
 
@@ -92,7 +131,7 @@ func TestDecodeNoMAC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := Decode(data, "s3cret"); err == nil {
+	if _, _, err := Decode(data, "s3cret"); err == nil {
 		t.Fatal("Decode accepted a file with no MAC")
 	} else if !errors.Is(err, ErrNoMAC) {
 		t.Fatalf("Decode: got %v, want ErrNoMAC", err)
@@ -281,7 +320,7 @@ func TestDecodeTotalBudget(t *testing.T) {
 	}
 	data := pb.bytes(t, 1)
 	start := time.Now()
-	if _, _, _, err := Decode(data, "pw"); !errors.Is(err, ErrTooLarge) {
+	if _, _, err := Decode(data, "pw"); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("Decode: got %v, want ErrTooLarge", err)
 	}
 	if d := time.Since(start); d > time.Second {
@@ -291,7 +330,7 @@ func TestDecodeTotalBudget(t *testing.T) {
 	// Shrouded key bags are charged as they are decrypted.
 	pb, priv := smallPFX(t, "pw", 100, 5)
 	data = pb.bytes(t, 1)
-	key, leaf, _, err := Decode(data, "pw")
+	key, leaf, err := Decode(data, "pw")
 	if err != nil {
 		t.Fatalf("Decode of five shrouded bags: %v", err)
 	}

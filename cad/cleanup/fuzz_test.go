@@ -144,7 +144,7 @@ func FuzzMergeNearCollinear(f *testing.F) {
 		for i := range in {
 			in[i].Kind = KindLine
 		}
-		o := NearOptions{Offset: tol, Gap: 2 * tol, Angle: tol / 10}
+		o := NearCollinearOptions{Offset: tol, Gap: 2 * tol, Angle: tol / 10}
 		out := MergeNearCollinear(in, o)
 		if len(out) > len(in) {
 			t.Fatalf("%d lines from %d", len(out), len(in))

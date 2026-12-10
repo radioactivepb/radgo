@@ -2,6 +2,8 @@ package ppmd
 
 import (
 	"bytes"
+	"encoding/binary"
+	"io"
 	"os"
 	"testing"
 )
@@ -11,16 +13,17 @@ func TestRoundTripI(t *testing.T) {
 	inputs := [][]byte{nil, []byte("a"), []byte("hello hello hello"), text, bytes.Repeat([]byte{0}, 100000)}
 	for _, in := range inputs {
 		for _, o := range []WriterIOptions{{}, {Order: 2, MemSize: 1 << 12}, {Order: 16, MemSize: 1 << 16, Restore: RestoreCutOff}, {Order: 16, MemSize: 1 << 16}, {Level: 9}} {
-			c, err := EncodeI(in, o)
+			c, err := EncodeI(in, &o)
 			if err != nil {
 				t.Fatal(err)
 			}
-			z, _ := NewWriterI(&bytes.Buffer{}, o)
-			out, err := DecodeI(c, z.Order, z.MemSize, z.Restore, -1)
+			z, _ := NewWriterI(&bytes.Buffer{}, &o)
+			order, mem, restore := z.Params()
+			out, err := DecodeI(c, order, mem, restore, -1)
 			if err != nil || !bytes.Equal(out, in) {
 				t.Fatalf("%+v len %d: %v (got %d bytes)", o, len(in), err, len(out))
 			}
-			out, err = DecodeI(c, z.Order, z.MemSize, z.Restore, int64(len(in)))
+			out, err = DecodeI(c, order, mem, restore, int64(len(in)))
 			if err != nil || !bytes.Equal(out, in) {
 				t.Fatalf("sized %+v len %d: %v", o, len(in), err)
 			}
@@ -49,7 +52,7 @@ func TestDecodeZip7Zip(t *testing.T) {
 			t.Fatalf("size %d: %v", size, err)
 		}
 	}
-	enc, err := EncodeI(want, WriterIOptions{Order: 16, MemSize: 1 << 20, Restore: RestoreCutOff})
+	enc, err := EncodeI(want, &WriterIOptions{Order: 16, MemSize: 1 << 20, Restore: RestoreCutOff})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +72,7 @@ func TestSmallMemoryI(t *testing.T) {
 		for _, restore := range []int{RestoreRestart, RestoreCutOff} {
 			for _, order := range []int{2, 6, 16} {
 				o := WriterIOptions{Order: order, MemSize: MinMemSizeI, Restore: restore}
-				c, err := EncodeI(in, o)
+				c, err := EncodeI(in, &o)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -111,7 +114,7 @@ func FuzzRoundTripI(f *testing.F) {
 	f.Add([]byte("abababababab"), uint8(0), uint8(2), uint8(0))
 	f.Fuzz(func(t *testing.T, b []byte, order, mem, restore uint8) {
 		o := WriterIOptions{Order: int(order%15) + 2, MemSize: uint32(MinMemSizeI) << (mem % 4), Restore: int(restore % 2)}
-		c, err := EncodeI(b, o)
+		c, err := EncodeI(b, &o)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,4 +123,40 @@ func FuzzRoundTripI(f *testing.F) {
 			t.Fatalf("%+v: %v", o, err)
 		}
 	})
+}
+
+// TestNilOptions checks that nil options mean level 5, the same as the
+// zero value, and that WriterI.Params reports the resolved defaults.
+func TestNilOptions(t *testing.T) {
+	src := []byte("nil options mean level five, nil options mean level five")
+	a, pa, err := Encode(src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, pb, err := Encode(src, &WriterOptions{})
+	if err != nil || !bytes.Equal(a, b) || !bytes.Equal(pa, pb) {
+		t.Fatalf("Encode(nil) differs from Encode(&WriterOptions{}): %v", err)
+	}
+	ai, err := EncodeI(src, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bi, err := EncodeI(src, &WriterIOptions{})
+	if err != nil || !bytes.Equal(ai, bi) {
+		t.Fatalf("EncodeI(nil) differs from EncodeI(&WriterIOptions{}): %v", err)
+	}
+	z, err := NewWriterI(io.Discard, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if order, mem, restore := z.Params(); order != 8 || mem != 16<<20 || restore != RestoreRestart {
+		t.Fatalf("Params() = %d, %d, %d; want 8, 16 MiB, RestoreRestart", order, mem, restore)
+	}
+	w, err := NewWriter(io.Discard, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := w.Props(); p[0] != 6 || binary.LittleEndian.Uint32(p[1:]) != 16<<20 {
+		t.Fatalf("Props() = %v; want order 6, 16 MiB", p)
+	}
 }

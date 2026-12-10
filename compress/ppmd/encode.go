@@ -163,7 +163,8 @@ func (p *model) encodeSymbol(rc *rangeEncoder, sym int) {
 	}
 }
 
-// WriterOptions configures a Writer.
+// WriterOptions configures a Writer. A nil *WriterOptions, or the zero
+// value, means level 5.
 type WriterOptions struct {
 	// Order is the model order, MinOrder to MaxOrder. 0 picks it from Level.
 	Order int
@@ -180,7 +181,10 @@ type WriterOptions struct {
 
 var levelOrders = [10]int{3, 4, 4, 5, 5, 6, 8, 16, 24, 32}
 
-func (o WriterOptions) resolve() (int, uint32, error) {
+func (o *WriterOptions) resolve() (int, uint32, error) {
+	if o == nil {
+		o = &WriterOptions{}
+	}
 	lvl := o.Level
 	if lvl == 0 {
 		lvl = 5
@@ -208,13 +212,14 @@ type Writer struct {
 	closed bool
 }
 
-// NewWriter returns a Writer. Call Close to flush the range coder.
-func NewWriter(w io.Writer, opt WriterOptions) (*Writer, error) {
+// NewWriter returns a Writer. opt may be nil (level 5). Call Close to
+// flush the range coder.
+func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error) {
 	order, mem, err := opt.resolve()
 	if err != nil {
 		return nil, err
 	}
-	z := &Writer{m: newModel(mem, order), end: opt.EndMarker, order: order, mem: mem}
+	z := &Writer{m: newModel(mem, order), end: opt != nil && opt.EndMarker, order: order, mem: mem}
 	z.rc.w = bufio.NewWriterSize(w, 64<<10)
 	z.rc.init()
 	return z, nil
@@ -259,7 +264,8 @@ func (z *Writer) Close() error {
 }
 
 // Encode compresses src and returns the stream and its 5-byte properties.
-func Encode(src []byte, opt WriterOptions) (out, props []byte, err error) {
+// opt may be nil (level 5).
+func Encode(src []byte, opt *WriterOptions) (out, props []byte, err error) {
 	var buf sliceWriter
 	z, err := NewWriter(&buf, opt)
 	if err != nil {

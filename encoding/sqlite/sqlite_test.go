@@ -440,3 +440,108 @@ func FuzzWAL(f *testing.F) {
 		}
 	})
 }
+
+// rowCounts returns the number of rows in every table of db.
+func rowCounts(t *testing.T, db *DB) map[string]int {
+	t.Helper()
+	out := map[string]int{}
+	for _, name := range db.Tables() {
+		tb, err := db.Table(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		if err := tb.Scan(func(Row) bool { n++; return true }); err != nil {
+			t.Fatal(err)
+		}
+		out[name] = n
+	}
+	return out
+}
+
+// OpenFile reads path+"-wal" unless Options.WAL is set, and honours the
+// other options.
+func TestOpenFileOptions(t *testing.T) {
+	const base = "testdata/fixtures/00069.db"
+	wal, err := os.ReadFile(base + "-wal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	withWAL, err := OpenFile(base, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer withWAL.Close()
+	want := rowCounts(t, withWAL)
+
+	// A copy without its -wal file reads only the main file, which here
+	// holds less (or is not yet readable alone).
+	data, err := os.ReadFile(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := filepath.Join(t.TempDir(), "copy.db")
+	if err := os.WriteFile(cp, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if noWAL, err := OpenFile(cp, &Options{}); err == nil {
+		got := rowCounts(t, noWAL)
+		noWAL.Close()
+		if equalCounts(got, want) {
+			t.Fatalf("fixture's WAL changes nothing (%v); pick another fixture", got)
+		}
+	}
+
+	// A WAL given in Options is used, and CachePages is honoured.
+	o := &Options{WAL: bytes.NewReader(wal), WALSize: int64(len(wal)), CachePages: 3}
+	given, err := OpenFile(cp, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer given.Close()
+	if got := rowCounts(t, given); !equalCounts(got, want) {
+		t.Errorf("OpenFile with Options.WAL: rows %v, want %v", got, want)
+	}
+	if given.cap != 3 {
+		t.Errorf("cache size %d, want CachePages 3", given.cap)
+	}
+	if o.WALSize != int64(len(wal)) || o.CachePages != 3 {
+		t.Errorf("OpenFile changed the caller's Options: %+v", o)
+	}
+}
+
+// A WAL given without its size is an error, not silently ignored.
+func TestWALWithoutSize(t *testing.T) {
+	wal := bytes.NewReader([]byte("not read"))
+	for _, n := range []int64{0, -1} {
+		o := &Options{WAL: wal, WALSize: n}
+		if db, err := Open(bytes.NewReader(nil), 0, o); err == nil {
+			db.Close()
+			t.Errorf("Open with WALSize %d: no error", n)
+		} else if !strings.Contains(err.Error(), "WALSize") {
+			t.Errorf("Open with WALSize %d: %v", n, err)
+		}
+		path := filepath.Join(t.TempDir(), "x.db")
+		if err := os.WriteFile(path, make([]byte, 512), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if db, err := OpenFile(path, o); err == nil {
+			db.Close()
+			t.Errorf("OpenFile with WALSize %d: no error", n)
+		} else if !strings.Contains(err.Error(), "WALSize") {
+			t.Errorf("OpenFile with WALSize %d: %v", n, err)
+		}
+	}
+}
+
+func equalCounts(a, b map[string]int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}

@@ -3,6 +3,7 @@ package blake2b
 import (
 	"bytes"
 	"encoding/hex"
+	"hash"
 	"os/exec"
 	"strings"
 	"testing"
@@ -84,7 +85,10 @@ func atoi(s string) int {
 func TestSumMatchesHash(t *testing.T) {
 	m := bytes.Repeat([]byte("radlib"), 100)
 	s := Sum256(m)
-	h := New256()
+	h, err := New256(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	h.Write(m)
 	if !bytes.Equal(h.Sum(nil), s[:]) {
 		t.Fatal("Sum256 differs from New256")
@@ -99,5 +103,36 @@ func TestSumMatchesHash(t *testing.T) {
 	}
 	if _, err := New(32, make([]byte, 65)); err == nil {
 		t.Fatal("long key accepted")
+	}
+}
+
+func TestNew256New512Keyed(t *testing.T) {
+	m := []byte("message")
+	key := []byte("secret key")
+	for _, c := range []struct {
+		name string
+		new  func([]byte) (hash.Hash, error)
+		size int
+	}{{"New256", New256, Size256}, {"New512", New512, Size}} {
+		for _, k := range [][]byte{nil, {}, key, make([]byte, MaxKey)} {
+			h, err := c.new(k)
+			if err != nil {
+				t.Fatalf("%s(%d-byte key): %v", c.name, len(k), err)
+			}
+			ref, _ := New(c.size, k)
+			h.Write(m)
+			ref.Write(m)
+			if h.Size() != c.size || !bytes.Equal(h.Sum(nil), ref.Sum(nil)) {
+				t.Fatalf("%s(%d-byte key) differs from New(%d, key)", c.name, len(k), c.size)
+			}
+		}
+		if h, err := c.new(make([]byte, MaxKey+1)); err == nil || h != nil {
+			t.Fatalf("%s accepted a %d-byte key", c.name, MaxKey+1)
+		}
+	}
+	h, _ := New512(nil)
+	h.Write(m)
+	if s := Sum512(m); !bytes.Equal(h.Sum(nil), s[:]) {
+		t.Fatal("New512(nil) differs from Sum512")
 	}
 }

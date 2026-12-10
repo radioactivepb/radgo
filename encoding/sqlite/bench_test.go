@@ -11,7 +11,7 @@ func BenchmarkScan(b *testing.B) {
 	if path == "" {
 		b.Skip("set SQLITE_BENCH to a database with a table t")
 	}
-	db, err := OpenFile(path)
+	db, err := OpenFile(path, nil)
 	if err != nil {
 		b.Fatal(err)
 	}

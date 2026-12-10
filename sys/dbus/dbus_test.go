@@ -1,7 +1,11 @@
 package dbus
 
 import (
+	"bufio"
 	"encoding/binary"
+	"errors"
+	"io"
+	"net"
 	"testing"
 )
 
@@ -45,5 +49,33 @@ func TestDecodeVariant(t *testing.T) {
 	d = &Decoder{b: []byte{2, 'a', 's', 0}, bo: binary.LittleEndian}
 	if _, err := d.Variant(); err == nil {
 		t.Error("array variant without its length accepted")
+	}
+}
+
+var _ io.Closer = (*Conn)(nil)
+
+// closeErrConn is a net.Conn whose Close fails.
+type closeErrConn struct{ net.Conn }
+
+var errCloseTest = errors.New("close failed")
+
+func (c closeErrConn) Close() error {
+	c.Conn.Close()
+	return errCloseTest
+}
+
+// Close returns the error from closing the socket.
+func TestConnCloseError(t *testing.T) {
+	a, b := net.Pipe()
+	defer b.Close()
+	c := &Conn{conn: a, r: bufio.NewReader(a), fds: &fdQueue{}}
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	a, b = net.Pipe()
+	defer b.Close()
+	c = &Conn{conn: closeErrConn{a}, r: bufio.NewReader(a), fds: &fdQueue{}}
+	if err := c.Close(); !errors.Is(err, errCloseTest) {
+		t.Fatalf("Close = %v, want %v", err, errCloseTest)
 	}
 }

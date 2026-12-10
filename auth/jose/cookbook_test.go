@@ -325,7 +325,7 @@ func reproduceJWE(t *testing.T, name string, c cookbook, key any) {
 		}
 	}
 	r := Recipient{Algorithm: alg, Key: rk, PBES2Count: ek.Count}
-	j, err := Encrypt([]byte(c.Input.Plaintext), EncryptOptions{Encryption: c.Input.Enc, Compress: c.Input.Zip == "DEF", hooks: h}, r)
+	j, err := Encrypt([]byte(c.Input.Plaintext), &EncryptOptions{Encryption: c.Input.Enc, Compress: c.Input.Zip == "DEF", hooks: h}, r)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}

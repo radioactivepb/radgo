@@ -83,7 +83,7 @@ func TestCross7zFormat(t *testing.T) {
 			if err != nil || !bytes.Equal(got, src) {
 				t.Errorf("%s: decoding 7-Zip's stream: %v", arc, err)
 			}
-			enc, _, err := Encode(src, WriterOptions{Order: order, MemSize: mem})
+			enc, _, err := Encode(src, &WriterOptions{Order: order, MemSize: mem})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -133,7 +133,7 @@ func TestCrossZipFormat(t *testing.T) {
 			if err != nil || !bytes.Equal(got, src) {
 				t.Errorf("%s: decoding 7-Zip's stream: %v", arc, err)
 			}
-			enc, err := EncodeI(src, WriterIOptions{Order: order, MemSize: mem, Restore: restore})
+			enc, err := EncodeI(src, &WriterIOptions{Order: order, MemSize: mem, Restore: restore})
 			if err != nil {
 				t.Fatal(err)
 			}

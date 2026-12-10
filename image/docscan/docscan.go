@@ -102,6 +102,8 @@ type Result struct {
 	// coordinates (row-major 3x3, divide by the third component).
 	Homography [9]float64
 	// StrokeWidth is the typical width of ink lines, in output pixels.
+	// It is measured along rows and columns, so lines running at 45
+	// degrees read about √2 times their perpendicular width.
 	StrokeWidth float64
 }
 

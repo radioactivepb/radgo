@@ -173,10 +173,13 @@ func DialAddr(network, addr string) (*Conn, error) {
 	return c, nil
 }
 
-// Close closes the connection.
-func (c *Conn) Close() {
-	c.conn.Close()
+// Close closes the connection and any received file descriptors not yet
+// given to a message. It returns the error from closing the socket.
+// *Conn is an io.Closer.
+func (c *Conn) Close() error {
+	err := c.conn.Close()
 	c.fds.closeAll()
+	return err
 }
 
 // CanPassFiles reports whether the bus agreed to pass file descriptors.

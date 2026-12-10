@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -151,6 +152,16 @@ func FuzzParse(f *testing.F) {
 	})
 }
 
+// rasterSurface returns a size by size surface scaled as Rasterize
+// scales it for doc.
+func rasterSurface(doc *Document, size int) *gfx.Surface {
+	s := gfx.NewSurface(size, size)
+	if doc.Width > 0 && doc.Height > 0 {
+		s.Scale(float64(size)/doc.Width, float64(size)/doc.Height)
+	}
+	return s
+}
+
 func FuzzPathData(f *testing.F) {
 	f.Add("M0 0L10 10A5 5 0 1 1 3 3zq1 2 3 4t5 6s1 2 3 4")
 	f.Fuzz(func(t *testing.T, d string) {
@@ -160,14 +171,14 @@ func FuzzPathData(f *testing.F) {
 	})
 }
 
-// Nested references must not multiply work: thirty masks (or patterns)
-// that each use the previous one twice, and a <use> doubling chain. Each
-// input is built at a quarter of its depth and at full depth, and the
-// time to parse and rasterize it must grow at most as depth^2
-// (testutil.CheckGrowth): the shared, cached and budgeted references grow
-// about linearly or less, and doubling per level grows millions of times.
-// Growth, not time, is checked, so a slow or busy machine does not fail it.
-func TestNestedReferenceBombs(t *testing.T) {
+// A bombCase builds a document of nested references at a given depth.
+type bombCase struct {
+	name  string
+	depth int // the smaller depth tested; the larger is 8 times it
+	build func(depth int) string
+}
+
+func bombCases() []bombCase {
 	const head = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">`
 	masks := func(d int) string {
 		var b strings.Builder
@@ -224,34 +235,62 @@ func TestNestedReferenceBombs(t *testing.T) {
 			return head + strings.Repeat(group, d) + `<rect width="200" height="200" fill="green"/>` + strings.Repeat(`</g>`, d) + `</svg>`
 		}
 	}
-	for _, c := range []struct {
-		name  string
-		depth int
-		build func(d int) string
-	}{
-		{"masks", 30, masks},
-		{"masks2", 30, masks2},
-		{"patterns", 30, patterns},
-		{"uses", 40, uses},
-		{"masks+patterns", 24, mp},
-		{"opacity", 3000, opacity(`<g opacity="0.999">`)},
-		{"opacity+siblings", 3000, opacity(`<g opacity="0.999"><rect width="1" height="1"/>`)},
-	} {
+	return []bombCase{
+		{"masks", 60, masks},
+		{"masks2", 60, masks2},
+		{"patterns", 60, patterns},
+		{"uses", 30, uses},
+		{"masks+patterns", 60, mp},
+		{"opacity", 375, opacity(`<g opacity="0.999">`)},
+		{"opacity+siblings", 375, opacity(`<g opacity="0.999"><rect width="1" height="1"/>`)},
+	}
+}
+
+// Nested references must not multiply work: masks (or patterns) that
+// each use the previous one twice, a <use> doubling chain and deep
+// opacity groups. Each input is built at a depth and at 8 times it. The
+// nodes rendered, counted, may grow at most as depth^1.6: the shared,
+// cached and budgeted references grow about linearly or less, and
+// doubling per level grows millions of times. Parsing, which resolves
+// the references, may take at most depth^1.6 more time
+// (testutil.CheckGrowth): growth, not time, so a slow or busy machine
+// does not fail it.
+func TestNestedReferenceBombs(t *testing.T) {
+	for _, c := range bombCases() {
 		t.Run(c.name, func(t *testing.T) {
-			testutil.CheckGrowth(t, c.depth/4, c.depth, 2, func(d int) func() {
-				src := c.build(d)
-				if _, err := ParseString(src, &Options{MaxNodes: 20000}); err != nil {
+			// Work: every group, path and image rendered, counting each
+			// time a reference is rendered again. Deterministic, so it
+			// does not depend on the machine.
+			nodes := func(d, size int) int {
+				doc, err := ParseString(c.build(d), &Options{MaxNodes: 20000})
+				if err != nil {
 					t.Fatal(err)
 				}
+				return doc.render(rasterSurface(doc, size)).nodes
+			}
+			for _, size := range []int{200, 1000} {
+				ns, nl := nodes(c.depth, size), nodes(8*c.depth, size)
+				exp := math.Log(float64(nl)/float64(ns)) / math.Log(8)
+				t.Logf("%d px: depth %d -> %d: %d -> %d nodes rendered, exponent %.2f", size, c.depth, 8*c.depth, ns, nl, exp)
+				if exp > 1.6 {
+					t.Errorf("%d px: depth %d -> %d: %d -> %d nodes rendered, exponent %.2f, want at most 1.6", size, c.depth, 8*c.depth, ns, nl, exp)
+				}
+			}
+			// Time: parsing, which resolves the references, is the part
+			// whose cost grows with the depth; rasterizing a deep bomb
+			// is dominated by the fixed offscreen pixel budget, which
+			// would hide a quadratic term (TASKS L28).
+			testutil.CheckGrowth(t, c.depth, 8*c.depth, 1.6, func(d int) func() {
+				src := c.build(d)
 				return func() {
-					doc, _ := ParseString(src, &Options{MaxNodes: 20000})
-					doc.Rasterize(200, 200)
-					doc.Rasterize(1000, 1000)
+					if _, err := ParseString(src, &Options{MaxNodes: 20000}); err != nil {
+						panic(err)
+					}
 				}
 			})
 		})
 	}
-	masks30 := masks(30)
+	masks30 := bombCases()[0].build(30)
 	// The doubled masks are all white, so the green shows through.
 	doc, _ := ParseString(masks30, nil)
 	if r, g, b, a := doc.Rasterize(200, 200).At(50, 50).RGBA(); r>>8 != 0 || g>>8 != 128 || b>>8 != 0 || a>>8 != 255 {

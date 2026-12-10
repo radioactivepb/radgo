@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // refSet is a plain model of charSet over a small universe.
@@ -216,33 +218,39 @@ func shuffledCJK(n int) []rune {
 	return rs
 }
 
-// Large classes compile in about the time of a literal of the same
-// length. Each built its ranges in O(n^2 log n) before (security R2:
-// a 300 KB class took 10.8 s, a 200 KB \q class 27.6 s).
+// Large classes compile in O(n log n): from n/8 to n code points the
+// compile time may grow at most as n^1.6 (testutil.CheckGrowth; growth,
+// not time, so a slow or busy machine does not fail it). Each built its
+// ranges in O(n^2 log n) before (security R2: a 300 KB class took
+// 10.8 s, a 200 KB \q class 27.6 s), exponent 2 or more.
 func TestLargeClassCompileScales(t *testing.T) {
-	rs := shuffledCJK(30000) // about 90 KB of UTF-8
-	lit := string(rs)
-	var q strings.Builder
-	for i := 0; i+1 < len(rs); i += 2 {
-		if i > 0 {
-			q.WriteByte('|')
+	const n = 30000 // about 90 KB of UTF-8
+	type pats struct{ lit, q, half string }
+	build := func(n int) pats {
+		rs := shuffledCJK(n)
+		var q strings.Builder
+		for i := 0; i+1 < len(rs); i += 2 {
+			if i > 0 {
+				q.WriteByte('|')
+			}
+			q.WriteRune(rs[i])
+			q.WriteRune(rs[i+1])
 		}
-		q.WriteRune(rs[i])
-		q.WriteRune(rs[i+1])
+		return pats{string(rs), q.String(), string(rs[:len(rs)/2])}
 	}
-	half := string(rs[:len(rs)/2])
 	cases := []struct {
-		name, pat, flags string
-		onig             bool
+		name, flags string
+		pat         func(p pats, n int) string
+		onig        bool
 	}{
-		{"class u", "[" + lit + "]", "u", false},
-		{"class", "[" + lit + "]", "", false},
-		{"class iu", "[" + lit + "]", "iu", false},
-		{"class iv", "[" + lit + "]", "iv", false},
-		{"q v", `[\q{` + q.String() + `}]`, "v", false},
-		{"q iv", `[\q{` + q.String() + `}]`, "iv", false},
-		{"subtract v", "[[" + half + "]" + strings.Repeat("--a", len(rs)/2) + "]", "v", false},
-		{"onig", "[" + lit + "]", "", true},
+		{"class u", "u", func(p pats, n int) string { return "[" + p.lit + "]" }, false},
+		{"class", "", func(p pats, n int) string { return "[" + p.lit + "]" }, false},
+		{"class iu", "iu", func(p pats, n int) string { return "[" + p.lit + "]" }, false},
+		{"class iv", "iv", func(p pats, n int) string { return "[" + p.lit + "]" }, false},
+		{"q v", "v", func(p pats, n int) string { return `[\q{` + p.q + `}]` }, false},
+		{"q iv", "iv", func(p pats, n int) string { return `[\q{` + p.q + `}]` }, false},
+		{"subtract v", "v", func(p pats, n int) string { return "[[" + p.half + "]" + strings.Repeat("--a", n/2) + "]" }, false},
+		{"onig", "", func(p pats, n int) string { return "[" + p.lit + "]" }, true},
 	}
 	compile := func(pat, flags string, onig bool) (*Regexp, error) {
 		if onig {
@@ -250,25 +258,27 @@ func TestLargeClassCompileScales(t *testing.T) {
 		}
 		return Compile(pat, flags)
 	}
-	start := time.Now()
-	if _, err := Compile(lit, "u"); err != nil {
-		t.Fatal(err)
-	}
-	base := time.Since(start)
+	full := build(n)
 	for _, c := range cases {
-		start := time.Now()
-		re, err := compile(c.pat, c.flags, c.onig)
-		if err != nil {
-			t.Fatalf("%s: %v", c.name, err)
-		}
-		if d := time.Since(start); d > 10*base+500*time.Millisecond {
-			t.Errorf("%s: %v, literal of the same length %v", c.name, d, base)
-		}
-		if strings.HasPrefix(c.name, "class") || c.name == "onig" {
-			if !re.MatchString(string(rs[len(rs)/2])) || re.MatchString(string(rune(0x4E01))) {
-				t.Errorf("%s: wrong members", c.name)
+		t.Run(c.name, func(t *testing.T) {
+			testutil.CheckGrowth(t, n/8, n, 1.6, func(m int) func() {
+				pat := c.pat(build(m), m)
+				if _, err := compile(pat, c.flags, c.onig); err != nil {
+					t.Fatal(err)
+				}
+				return func() { compile(pat, c.flags, c.onig) }
+			})
+			if strings.HasPrefix(c.name, "class") || c.onig {
+				re, err := compile(c.pat(full, n), c.flags, c.onig)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rs := []rune(full.lit)
+				if !re.MatchString(string(rs[len(rs)/2])) || re.MatchString(string(rune(0x4E01))) {
+					t.Errorf("wrong members")
+				}
 			}
-		}
+		})
 	}
 }
 
@@ -293,7 +303,7 @@ func TestRepeatedPropertyFoldInterned(t *testing.T) {
 		if kept > 32<<20 {
 			t.Errorf("%s: compiled program keeps %d MiB", flags, kept>>20)
 		}
-		if d > 10*time.Second {
+		if d > testutil.Scale(10*time.Second) {
 			t.Errorf("%s: compile took %v", flags, d)
 		}
 		if !re.MatchString(strings.Repeat("é", n)) || re.MatchString(strings.Repeat("é", n-1)+"1") {

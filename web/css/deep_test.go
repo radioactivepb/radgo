@@ -3,27 +3,33 @@ package css
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
+// TestDeepNesting checks that deeply nested input parses in linear time:
+// from n/8 to n levels the time may grow at most as n^1.6 (see
+// testutil.CheckGrowth), so a slow or busy machine does not fail it.
 func TestDeepNesting(t *testing.T) {
-	for _, s := range []string{
-		strings.Repeat("(", 200000),
-		strings.Repeat("a{", 200000),
-		strings.Repeat("f(", 200000),
-		"a{" + strings.Repeat("b{c:d;", 100000),
-		strings.Repeat("@m{", 100000),
+	for _, c := range []struct {
+		name, unit, prefix string
+		n                  int
+	}{
+		{"parens", "(", "", 100000},
+		{"blocks", "a{", "", 100000},
+		{"functions", "f(", "", 100000},
+		{"declarations", "b{c:d;", "a{", 50000},
+		{"at-rules", "@m{", "", 50000},
 	} {
-		start := time.Now()
-		rules := ParseStylesheet(s)
-		_ = rules
-		vs := ParseComponentValues(s)
-		_ = Serialize(vs)
-		if d := time.Since(start); d > testutil.Scale(5*time.Second) {
-			t.Errorf("%q...: %v", s[:4], d)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			testutil.CheckGrowth(t, c.n/8, c.n, 1.6, func(n int) func() {
+				s := c.prefix + strings.Repeat(c.unit, n)
+				return func() {
+					ParseStylesheet(s)
+					_ = Serialize(ParseComponentValues(s))
+				}
+			})
+		})
 	}
 }
 

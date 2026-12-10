@@ -135,13 +135,16 @@ func FuzzParse(f *testing.F) {
 // level), so linear parsing grows as depth^2. Every line used to rescan
 // its leading whitespace once per open container, which made the parse
 // cubic in depth (13.9 s at depth 3500 before the fix, 0.3 s after). From
-// depth 350 to 2800 the bound of depth^2.5 allows 181x; the fixed code
-// takes about 64x and the cubic code 512x.
+// depth 175 to 1400 the bound of depth^2.4 allows 147x; the fixed code
+// measured 1.7-1.9 (2 is linear in the input), and the cubic code 2.8
+// (330x). Larger depths flaked under load: from 350 to 2800 the input
+// outgrows the caches, and the fixed code reached 2.59 with other
+// processes running (TASKS L28).
 func TestPathologicalIndentedLists(t *testing.T) {
 	if testing.Short() {
 		t.Skip("large input")
 	}
-	testutil.CheckGrowth(t, 350, 2800, 2.5, func(depth int) func() {
+	testutil.CheckGrowth(t, 175, 1400, 2.4, func(depth int) func() {
 		src := []byte(buildNestedLists(depth))
 		return func() { parseAndRender(src) }
 	})

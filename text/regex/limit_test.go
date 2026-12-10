@@ -18,9 +18,10 @@ const catastrophic = `(a+)+$`
 
 func catastrophicInput(n int) string { return strings.Repeat("a", n) + "!" }
 
-// deadline is far more than a bounded match takes, even under the race
-// detector, and far less than an unbounded one (2^64 steps).
-const deadline = 20 * time.Second
+// deadline is far more than a bounded match takes, and far less than an
+// unbounded one (2^64 steps). testutil.Scale stretches it for the race
+// detector, 32-bit targets and RADLIB_TEST_TIME_SCALE.
+var deadline = testutil.Scale(20 * time.Second)
 
 // runWithin runs f and fails the test if it does not return within d.
 // The goroutine is left running when it times out.

@@ -60,10 +60,18 @@ func Scale(d time.Duration) time.Duration {
 	return time.Duration(float64(d) * TimeScale())
 }
 
-// maxRetryTime stops measure from repeating a rejected measurement once
-// it has run this long, so that a real regression fails after a minute or
-// so rather than after nine runs of slow code.
+// maxRetryTime stops measure from adding runs to a rejected measurement
+// once it has run this long, so that a real regression fails after a
+// minute or so rather than after many runs of slow code.
 const maxRetryTime = time.Minute
+
+// minRounds and maxRounds bound how many times measure times each
+// function: always minRounds, and up to maxRounds while ok rejects the
+// fastest times so far.
+const (
+	minRounds = 5
+	maxRounds = 15
+)
 
 // minSample is the least time one measurement runs for; short runs are
 // repeated until they reach it, so that timer resolution and scheduler
@@ -77,7 +85,7 @@ const minSample = 20 * time.Millisecond
 //
 // The exponent is log(t(large)/t(small)) / log(large/small), measured in
 // the same process, so it does not depend on how fast the machine is.
-// See measure for how the runs are taken.
+// Each time is the fastest of at least five runs; see measure.
 //
 // Pick large 8 times small and maxExp a little above halfway between the
 // expected exponent and the one a regression would have: 1.6 for linear
@@ -117,28 +125,31 @@ func CheckRatio(tb testing.TB, maxRatio float64, ref, f func()) {
 	}
 }
 
-// measure times a and b and returns the fastest time of each and whether
-// ok accepted them. It returns as soon as ok accepts one measurement of
-// each, so passing code costs about one run of each. Otherwise each is
-// timed up to three times, interleaved, keeping the fastest run, which
-// filters out bursts of load from other processes; if ok still rejects
-// them the whole measurement is repeated up to twice more (nine runs of
-// each in all, fewer once maxRetryTime has passed). Each sample starts
+// measure times a and b, interleaved, and returns the fastest time of
+// each over all runs and whether ok accepted them. Load from other
+// processes only ever makes a run slower, so the fastest run is the
+// closest to the true cost, and ok judges only the fastest of at least
+// minRounds runs of each: a single run of a slowed down by load cannot
+// make it accept (an early version returned on the first accepted pair,
+// and quadratic code passed CheckGrowth 5 times in 40 under load). If ok
+// rejects them, more rounds are run, still keeping the fastest of all,
+// up to maxRounds or until maxRetryTime has passed. Each sample starts
 // with a garbage collection, so that neither pays for the other's
 // garbage.
 func measure(a, b func(), ok func(da, db time.Duration) bool) (da, db time.Duration, passed bool) {
 	begin := time.Now()
-	for attempt := 0; attempt < 3; attempt++ {
-		da, db = time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
-		for rep := 0; rep < 3; rep++ {
-			da = min(da, sample(a))
-			db = min(db, sample(b))
-			if ok(da, db) {
-				return da, db, true
-			}
-			if time.Since(begin) > maxRetryTime {
-				return da, db, false
-			}
+	da, db = time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+	for round := 1; round <= maxRounds; round++ {
+		da = min(da, sample(a))
+		db = min(db, sample(b))
+		if round < minRounds {
+			continue
+		}
+		if ok(da, db) {
+			return da, db, true
+		}
+		if time.Since(begin) > maxRetryTime {
+			break
 		}
 	}
 	return da, db, false

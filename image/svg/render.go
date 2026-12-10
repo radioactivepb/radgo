@@ -24,8 +24,16 @@ func (d *Document) Rasterize(w, h int) *gfx.Surface {
 // is not a *gfx.Surface they are rendered into a surface of the
 // canvas's size and drawn as an image.
 func (d *Document) Render(cv gfx.Canvas) {
+	d.render(cv)
+}
+
+// render is Render, returning the renderer so that tests can read its
+// work count.
+func (d *Document) render(cv gfx.Canvas) *renderer {
 	w, h := cv.Size()
-	newRenderer(w, h).renderGroup(cv, d.Root)
+	r := newRenderer(w, h)
+	r.renderGroup(cv, d.Root)
+	return r
 }
 
 // RenderNode draws one node of a tree, in the canvas's current
@@ -60,6 +68,10 @@ type renderer struct {
 	// clipping holds the simple clip paths in force, by device
 	// transform.
 	clipping map[effectKey]bool
+	// nodes counts the groups, paths and images rendered, including
+	// each time a reference is rendered again. Tests bound it so that
+	// nested references cannot multiply work unnoticed.
+	nodes int
 }
 
 // effectKey identifies an offscreen rendering of a mask, clip path or
@@ -125,6 +137,7 @@ func (r *renderer) renderNode(cv gfx.Canvas, n Node) {
 }
 
 func (r *renderer) renderGroup(cv gfx.Canvas, g *Group) {
+	r.nodes++
 	g = collapse(g)
 	cv.Save()
 	defer cv.Restore()
@@ -360,6 +373,7 @@ func multiplyAlpha(dst, mask *gfx.Surface) {
 
 // renderPath fills and strokes a path.
 func (r *renderer) renderPath(cv gfx.Canvas, p *Path) {
+	r.nodes++
 	if p.Aliased {
 		if a, ok := cv.(interface{ SetAntialias(bool) }); ok {
 			cv.Save()
@@ -551,6 +565,7 @@ func (r *renderer) renderTile(cv gfx.Canvas, pt *Pattern) (*gfx.Surface, gfx.Aff
 
 // renderImage draws an image node.
 func (r *renderer) renderImage(cv gfx.Canvas, im *Image) {
+	r.nodes++
 	cv.Save()
 	defer cv.Restore()
 	if !im.Clip.Empty() {

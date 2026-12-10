@@ -69,3 +69,23 @@ func TestScale(t *testing.T) {
 		}
 	}
 }
+
+// A burst of load that slows only the first runs of the small size must
+// not let quadratic work pass: measure judges the fastest of all runs,
+// not the first pair that happens to pass.
+func TestCheckGrowthLoadBurst(t *testing.T) {
+	r := &recorder{T: t}
+	CheckGrowth(r, 1<<8, 1<<11, 1.6, func(n int) func() {
+		calls := 0
+		return func() {
+			calls++
+			if n == 1<<8 && calls == 1 {
+				time.Sleep(50 * time.Millisecond) // the burst
+			}
+			spin(n * n)
+		}
+	})
+	if !r.failed {
+		t.Error("quadratic work accepted after a burst of load on the small size")
+	}
+}

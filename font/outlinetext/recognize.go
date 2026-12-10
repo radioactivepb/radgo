@@ -21,7 +21,8 @@ import (
 // coordinates.
 type Poly struct {
 	// Rings are the closed outlines. A polygon with a NaN or infinite
-	// coordinate is ignored.
+	// coordinate is ignored, and so are touching polygons whose combined
+	// width or height overflows float64.
 	Rings [][]drawing.Point
 	Key   string // polygons are only combined with others of the same key (colour/layer)
 	// Strip marks a thin filled strip that may also be a plotted line. Text
@@ -447,6 +448,12 @@ func (r *rec) makeBlobs() {
 			b.bb[2], b.bb[3] = math.Max(b.bb[2], bbs[i][2]), math.Max(b.bb[3], bbs[i][3])
 		}
 		w, h := b.bb[2]-b.bb[0], b.bb[3]-b.bb[1]
+		// A blob whose width or height overflows is never text, and its
+		// infinite size would join every blob beside it into its line
+		// and turn the line's sizes into infinities and NaNs (#86).
+		if math.IsInf(w, 0) || math.IsInf(h, 0) {
+			continue
+		}
 		if r.opt.MaxCapH > 0 && (w > 2*r.opt.MaxCapH || h > 2*r.opt.MaxCapH) {
 			continue
 		}

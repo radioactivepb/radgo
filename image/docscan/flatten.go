@@ -206,9 +206,10 @@ func minFilter(g *image.Gray, r int) *image.Gray {
 func strokeWidth(ink *image.Gray) float64 {
 	const maxRun = 64
 	w, h := ink.Rect.Dx(), ink.Rect.Dy()
-	// hr holds each ink pixel's horizontal run length, or 0 when that
-	// run touches the left or right edge.
-	hr := make([]int32, w*h)
+	// hr holds each ink pixel's horizontal run length, saturated at 255
+	// (only runs under maxRun are used), or 0 when that run touches the
+	// left or right edge: one byte per pixel (issue #91).
+	hr := make([]uint8, w*h)
 	for y := 0; y < h; y++ {
 		row := ink.Pix[y*ink.Stride : y*ink.Stride+w]
 		for x := 0; x < w; {
@@ -220,7 +221,7 @@ func strokeWidth(ink *image.Gray) float64 {
 			for x < w && row[x] == 0 {
 				x++
 			}
-			n := int32(x - s)
+			n := uint8(min(x-s, 255))
 			if s == 0 || x == w {
 				n = 0
 			}

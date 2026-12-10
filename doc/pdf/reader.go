@@ -261,7 +261,7 @@ func (r *Reader) Objects() []uint32 {
 	defer r.mu.Unlock()
 	var out []uint32
 	for n, e := range r.xref {
-		if e.kind != 0 {
+		if e.kind != 0 && n != 0 {
 			out = append(out, n)
 		}
 	}
@@ -494,7 +494,8 @@ func (r *Reader) xrefStream(off int64) (Dict, error) {
 }
 
 // parseAt parses the indirect object at off. When want > 0 the object
-// number must match. decrypt applies string decryption.
+// number must match; want 0 takes any header, so load never passes 0.
+// decrypt applies string decryption.
 func (r *Reader) parseAt(off int64, want uint32, decrypt bool) (Object, Ref, error) {
 	if off < 0 || off >= r.size {
 		return nil, Ref{}, fmt.Errorf("%w: object offset %d out of range", ErrMalformed, off)
@@ -761,6 +762,12 @@ func (r *Reader) object(ref Ref) Object {
 }
 
 func (r *Reader) load(num uint32) (Object, error) {
+	if num == 0 {
+		// Object 0 is the head of the free list, never an object, even
+		// when the xref marks it in use. parseAt would take any header
+		// at its offset, and the result would carry another object's Ref.
+		return nil, nil
+	}
 	e, ok := r.xref[num]
 	if !ok {
 		if !r.repaired {

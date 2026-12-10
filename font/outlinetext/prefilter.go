@@ -34,8 +34,13 @@ func fillOf(rings [][]drawing.Point, x0, y0, x1, y1 float64, evenOdd bool) float
 		return 1
 	}
 	px := math.Max(w, h) / fillGrid
-	// Pixels are sampled at their centres, all inside the box.
-	bw, bh := max(1, int(math.Round(w/px))), max(1, int(math.Round(h/px)))
+	if !(px > 0) { // a subnormal box: px underflowed
+		return 1
+	}
+	// Pixels are sampled at their centres, all inside the box. Each side
+	// is clamped in float before the int conversion (see bitmap.col).
+	side := func(v float64) int { return int(min(max(math.Round(v/px), 1), fillGrid)) }
+	bw, bh := side(w), side(h)
 	b := &bitmap{w: bw, h: bh, x0: x0, y0: y0, px: px, bits: make([]bool, bw*bh)}
 	b.fill(rings, evenOdd)
 	return float64(b.count()) / float64(len(b.bits))

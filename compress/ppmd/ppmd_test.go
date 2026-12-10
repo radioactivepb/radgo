@@ -28,7 +28,7 @@ func TestDecode7Zip(t *testing.T) {
 		t.Fatal("output differs")
 	}
 	// The encoder reproduces 7-Zip's stream exactly.
-	enc, props, err := Encode(want, WriterOptions{Order: 8, MemSize: 64 << 10})
+	enc, props, err := Encode(want, &WriterOptions{Order: 8, MemSize: 64 << 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestRoundTrip(t *testing.T) {
 			{Level: 1},
 			{Order: 6, MemSize: 1 << 16, EndMarker: true},
 		} {
-			enc, props, err := Encode(src, o)
+			enc, props, err := Encode(src, &o)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -100,7 +100,7 @@ func TestRoundTrip(t *testing.T) {
 
 func TestProps(t *testing.T) {
 	for _, o := range []WriterOptions{{Order: 1}, {Order: 65}, {MemSize: 100}, {Level: 10}} {
-		if _, err := NewWriter(io.Discard, o); err == nil {
+		if _, err := NewWriter(io.Discard, &o); err == nil {
 			t.Errorf("%+v accepted", o)
 		}
 	}
@@ -115,7 +115,7 @@ func TestProps(t *testing.T) {
 func FuzzDecode(f *testing.F) {
 	src, _ := os.ReadFile("testdata/o8m64k.ppmd")
 	f.Add(src[:2000], uint8(8), uint16(64))
-	enc, _, _ := Encode([]byte("hello hello hello world"), WriterOptions{Order: 3, MemSize: 4096, EndMarker: true})
+	enc, _, _ := Encode([]byte("hello hello hello world"), &WriterOptions{Order: 3, MemSize: 4096, EndMarker: true})
 	f.Add(enc, uint8(3), uint16(4))
 	f.Fuzz(func(t *testing.T, src []byte, order uint8, memK uint16) {
 		mem := uint32(memK%256+2) << 10
@@ -132,7 +132,7 @@ func FuzzRoundTrip(f *testing.F) {
 	f.Fuzz(func(t *testing.T, src []byte, order uint8, memK uint16) {
 		mem := uint32(memK%64+2) << 10
 		o := WriterOptions{Order: int(order%63) + 2, MemSize: mem}
-		enc, _, err := Encode(src, o)
+		enc, _, err := Encode(src, &o)
 		if err != nil {
 			t.Fatal(err)
 		}

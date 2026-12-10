@@ -68,8 +68,15 @@ func (p *Page) Size() (w, h float64) {
 	return w, h
 }
 
-// Contents returns the page's content streams, decoded and joined. Streams
-// past a total of Options.MaxStreamSize are left out.
+// Contents returns the page's content streams, decoded and joined.
+//
+// When a stream cannot be read, or the joined streams would pass a total
+// of Options.MaxStreamSize, that stream (and, past the total, every later
+// one) is left out and Contents returns the streams it did read together
+// with a non-nil error. The error wraps the first failure, so
+// errors.Is(err, ErrTooLarge) reports a page cut short by the limit. A
+// non-nil error with non-empty content means the content is incomplete;
+// callers that want best-effort output may use it, others should fail.
 func (p *Page) Contents() ([]byte, error) {
 	return p.contents(p.r.pagePass(p))
 }
@@ -110,8 +117,11 @@ func (p *Page) contents(ps *pass) ([]byte, error) {
 	case *Stream:
 		add(c)
 	}
-	if out == nil && firstErr != nil {
-		return nil, firstErr
+	if firstErr != nil {
+		if out == nil {
+			return nil, firstErr
+		}
+		return out, fmt.Errorf("pdf: page %d content incomplete: %w", p.Index, firstErr)
 	}
 	return out, nil
 }

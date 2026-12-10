@@ -9,9 +9,19 @@ go get git.radon.win/radon/radlib-go
 
 The repository is private. Set `GOPRIVATE=git.radon.win` and give git
 credentials for the host (for example a `~/.netrc` entry) before `go get`.
-It needs Go 1.24 or newer.
 
 API conventions for this repository and radui-go are in [API.md](API.md). Decisions made and why are in [DECISIONS.md](DECISIONS.md).
+
+## Requirements
+
+The module's minimum is Go 1.24 (the `go` line in go.mod), but build and
+release with Go 1.26.12 or newer: older standard libraries have known
+vulnerabilities that govulncheck reports in code this module calls (crypto/x509,
+net/http, encoding/xml and others).
+go.mod sets `toolchain go1.26.12`, so with the default `GOTOOLCHAIN=auto` an
+older Go downloads and uses 1.26.12 for builds in this repository; CI runs
+the same version. That line has no effect on modules that import this one,
+so apps should set `toolchain go1.26.12` (or newer) in their own go.mod.
 
 ## Rules
 
@@ -984,8 +994,11 @@ package stops and returns an error instead.
   refuses canvases or frames over `Decoder.MaxPixels` (default 2^28) and
   checks that a lossless stream can hold the prefix-code groups it declares
   before allocating them.
-- **`image/apng`** and **`image/gifanim`** refuse canvases plus frames over
-  `Decoder.MaxPixels` (default 2^28). **`image/exif`** keeps at most 4096
+- **`image/apng`** and **`image/gifanim`** refuse canvases and frames over
+  `Decoder.MaxPixels` (default 2^26), and `DecodeAll` refuses frames whose
+  decoded bytes together exceed `Decoder.MaxTotalBytes` (default 512 MiB)
+  with `ErrTooLarge`. A malformed APNG animation still gives the default
+  image. **`image/exif`** keeps at most 4096
   tags and 64 MiB of decoded values (as held in memory), and looks at no more than 65,536
   directory entries; **`image/jpegmeta`** accepts ICC profiles up to
   64 MB, and `Decode` refuses frames of more than 2^26 pixels

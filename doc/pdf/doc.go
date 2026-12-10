@@ -146,7 +146,11 @@
 // bounded, and so is decoding: each stream and each page's total by
 // Options.MaxStreamSize, and what one pass over the whole document
 // decodes by Options.MaxDecodeTotal (pages and streams read again are
-// not charged again, so long-lived Readers do not run out).
+// not charged again, so long-lived Readers do not run out). Content
+// left out for these limits, whether a page's content streams or the
+// form XObjects and Type 3 glyph procedures it draws, is reported:
+// Page.Contents, Chars and Text return what they read with an error
+// wrapping ErrTooLarge (or ErrDecodeBudget, which wraps it).
 //
 // # Third-party data
 //

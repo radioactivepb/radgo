@@ -118,8 +118,6 @@ func TestPNGPredictor(t *testing.T) {
 	}
 }
 
-// TestRepair breaks the cross-reference offsets of a small file and
-// checks the scan finds the objects anyway.
 // A filter stage that decodes and then fails (here a FlateDecode stream
 // with bad predictor parameters) is charged what it decoded, not 0
 // (issue #80).
@@ -150,6 +148,8 @@ func TestFailedFilterCharged(t *testing.T) {
 	}
 }
 
+// TestRepair breaks the cross-reference offsets of a small file and
+// checks the scan finds the objects anyway.
 func TestRepair(t *testing.T) {
 	doc := minimalPDF("BT (Hi) Tj ET")
 	broken := bytes.Replace(doc, []byte("startxref\n"), []byte("startxref\n9"), 1)

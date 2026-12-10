@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math/bits"
 
 	"git.radon.win/radon/radlib-go/hash/xxhash"
 )
@@ -25,7 +26,12 @@ type WriterOptions struct {
 	// written. Encode always records the size.
 	ContentSize int64
 	// Dict compresses against a dictionary. Its ID is recorded in the
-	// frame unless NoDictID is set (or it is a raw dictionary).
+	// frame unless NoDictID is set (or it is a raw dictionary). Matches
+	// reach only the last window's worth of a dictionary longer than the
+	// window. A large dictionary grows the match tables so they index all
+	// of it, at up to 4 bytes per dictionary byte per table (16 to 32 MiB
+	// per table at most); past about 3 MiB, levels 5 and up may no longer
+	// reach its oldest part.
 	Dict     *Dict
 	NoDictID bool
 }
@@ -49,6 +55,13 @@ const (
 )
 
 // Parameters follow libzstd's table for large inputs.
+// dictTableLogMax caps how far a dictionary grows the match tables: 1<<22
+// entries (16 MiB per table of int32 positions, 32 MiB for a binary
+// tree). Levels 5 and up (hash chains and binary trees) then reach all
+// of a dictionary up to about 3 MiB; levels 1 to 4 (hash tables only)
+// index all of any dictionary, more sparsely past 4 MiB.
+const dictTableLogMax = 22
+
 var levelTable = [23]levelParams{
 	{},
 	{19, 13, 14, 1, 6, 0, stratFast},
@@ -158,6 +171,22 @@ func (z *Writer) setup() error {
 	}
 	p.clog = min(p.clog, lim)
 	p.hlog = min(p.hlog, dwlog+1)
+	if d := z.opt.Dict; d != nil {
+		// grow the tables so they can index the whole dictionary (the
+		// part the window reaches), up to dictTableLogMax: a level's own
+		// tables may hold far fewer positions than a large dictionary,
+		// and then matches into its older part are lost. Hash chains and
+		// trees reach back only 1<<clog positions, and a match from the
+		// content into the dictionary is about as far as the dictionary
+		// is long, plus whatever the content inserted, so cover 1.25
+		// times the dictionary.
+		n := min(len(d.content), 1<<p.wlog)
+		if n > 0 {
+			dlog := min(uint(bits.Len(uint(n+n/4))), dictTableLogMax)
+			p.clog = max(p.clog, dlog)
+			p.hlog = max(p.hlog, dlog)
+		}
+	}
 	p.clog = max(p.clog, 6)
 	p.hlog = max(p.hlog, 6)
 	z.p = p

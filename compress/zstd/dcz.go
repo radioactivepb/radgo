@@ -38,6 +38,16 @@ func DCZWindowLog(n int) int {
 
 // EncodeDCZ compresses src as a dcz response body for the raw dictionary
 // dict (typically the previous version of the resource).
+//
+// The window is 1<<DCZWindowLog(len(dict)), the largest power of two a
+// dcz client must accept: 8 MiB, or more for a dictionary over 6.4 MiB.
+// Matches can reach all of a dictionary up to the window, but for a
+// dictionary between 8 MiB and the next power of two below 1.25 times
+// its size, only its last window's worth. Within that, every level
+// reaches all of a dictionary up to about 3 MiB. Past that, levels 1 to
+// 4 still index all of it (more sparsely) while higher levels may reach
+// only its last few MiB, depending on their own table sizes (see
+// [WriterOptions.Dict]).
 func EncodeDCZ(src, dict []byte, level int) ([]byte, error) {
 	c, err := Encode(src, &WriterOptions{Level: level, Dict: RawDict(dict), WindowLog: DCZWindowLog(len(dict))})
 	if err != nil {

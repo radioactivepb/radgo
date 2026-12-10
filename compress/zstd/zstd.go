@@ -47,6 +47,17 @@
 // A response compressed with a larger window then fails with an error
 // matching ErrWindowTooLarge before any large buffer is allocated. The
 // limit bounds memory for history only, so still limit the output.
+//
+// # Dictionary-compressed HTTP (dcz)
+//
+// EncodeDCZ and DecodeDCZ implement the "dcz" coding of RFC 9842: a
+// 40-byte header naming the dictionary by SHA-256, then a frame
+// compressed against the raw dictionary, usually the previous version of
+// the same resource. The encoder indexes the whole dictionary, so an
+// edited copy of a dictionary of a few MiB compresses to a few hundred
+// bytes; see EncodeDCZ for the limits on larger ones. DecodeDCZ applies
+// the default 128 MiB window limit, which covers every window RFC 9842
+// lets a dcz encoder use.
 package zstd
 
 import (

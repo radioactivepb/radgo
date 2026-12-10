@@ -1,0 +1,113 @@
+# Release gates on every push to main and every pull request (issue #15):
+# gofmt, CGO_ENABLED=0 build, cross-platform vet, go test -race, the API
+# compatibility check (radlib-go's internal/apicompat run with -dir) against
+# the last v* tag, and govulncheck. govulncheck also runs weekly, alone, so
+# new advisories show up between pushes.
+#
+# Needs a repository secret RADON_GIT_TOKEN (a git.radon.win token with read
+# access to radon/radlib-go): radlib-go is a private module, and the
+# workflow's own token only reaches this repository.
+#
+# Self-contained like radterm's test.yml: a pinned Go image and shell steps,
+# no JavaScript actions. Needs Actions enabled on the repository and a runner
+# with the ubuntu-latest label; change `runs-on` if it uses another label.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "37 6 * * 1" # Mondays 06:37 UTC: govulncheck only
+  workflow_dispatch:
+
+env:
+  # Keep in step with the toolchain line in go.mod (issue #14).
+  GOTOOLCHAIN: local
+  GOFLAGS: -buildvcs=false
+  # git.radon.win modules bypass the proxy and checksum database; everything
+  # else (golang.org/x/vuln for govulncheck) still uses proxy.golang.org.
+  GOPRIVATE: git.radon.win
+  RADON_GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+
+jobs:
+  checks:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: git credentials for git.radon.win (private radlib-go module)
+        run: |
+          if [ -z "$RADON_GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
+          git config --global --add safe.directory '*'
+          git config --global credential.https://git.radon.win.helper '!f() { if [ "$1" = get ]; then echo username=token; echo "password=$RADON_GIT_TOKEN"; fi; }; f'
+      - name: checkout (full history and tags, for apicompat)
+        run: |
+          git init -q radui-go
+          cd radui-go
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --tags origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: checkout radlib-go (for internal/apicompat)
+        run: git clone -q --branch main https://git.radon.win/radon/radlib-go.git radlib-go
+      - name: environment
+        working-directory: radui-go
+        run: go version && go env GOOS GOARCH GOTOOLCHAIN GOPRIVATE
+      - name: gofmt
+        working-directory: radui-go
+        run: |
+          out=$(gofmt -l $(git ls-files '*.go' | grep -v '/testdata/'))
+          if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
+      - name: build (CGO_ENABLED=0)
+        working-directory: radui-go
+        run: CGO_ENABLED=0 go build ./...
+      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64)
+        working-directory: radui-go
+        run: |
+          set -e
+          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 windows/amd64; do
+            echo "== go vet $p"
+            GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./...
+          done
+      - name: apicompat (against the last v* tag)
+        working-directory: radlib-go
+        run: go run ./internal/apicompat -dir ../radui-go -only-breaks
+
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    container:
+      image: golang:1.26.12-bookworm # has gcc, which -race needs
+    steps:
+      - name: git credentials for git.radon.win (private radlib-go module)
+        run: |
+          if [ -z "$RADON_GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
+          git config --global --add safe.directory '*'
+          git config --global credential.https://git.radon.win.helper '!f() { if [ "$1" = get ]; then echo username=token; echo "password=$RADON_GIT_TOKEN"; fi; }; f'
+      - name: checkout
+        run: |
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: go test -race
+        run: CGO_ENABLED=1 go test -race -timeout 45m ./...
+
+  govulncheck:
+    runs-on: ubuntu-latest
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: git credentials for git.radon.win (private radlib-go module)
+        run: |
+          if [ -z "$RADON_GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
+          git config --global --add safe.directory '*'
+          git config --global credential.https://git.radon.win.helper '!f() { if [ "$1" = get ]; then echo username=token; echo "password=$RADON_GIT_TOKEN"; fi; }; f'
+      - name: checkout
+        run: |
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

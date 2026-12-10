@@ -33,6 +33,16 @@ go env -w GOPRIVATE=git.radon.win
 
 API conventions for this repository and radlib-go are in [API.md](API.md).
 
+## Requirements
+
+The module's minimum is Go 1.24 (the `go` line in go.mod), but build and
+release with Go 1.26.12 or newer: older standard libraries have known
+vulnerabilities that govulncheck reports in code this module calls.
+go.mod sets `toolchain go1.26.12`, so with the default `GOTOOLCHAIN=auto` an
+older Go downloads and uses 1.26.12 for builds in this repository; CI runs
+the same version. That line has no effect on modules that import this one,
+so apps should set `toolchain go1.26.12` (or newer) in their own go.mod.
+
 ## Where to start
 
 The packages form layers; take the highest one that fits and ignore

@@ -132,7 +132,7 @@ func PixelSize(cssPx int, scale float64) int {
 
 // Decode reads an ICO or CUR file from r and returns its Largest entry.
 // It reads the directory, then only up to the end of that entry.
-// It is the function registered with image.Decode.
+// It is not yet registered with image.Decode.
 func Decode(r io.Reader) (image.Image, error) { panic(sketch) }
 
 // DecodeConfig returns the Largest entry's directory size and
@@ -143,8 +143,3 @@ func DecodeConfig(r io.Reader) (image.Config, error) { panic(sketch) }
 // DefaultMaxPixels, and with the Info. maxPixels of zero or less means
 // DefaultMaxPixels.
 func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error) { panic(sketch) }
-
-func init() {
-	image.RegisterFormat("ico", "\x00\x00\x01\x00", Decode, DecodeConfig)
-	image.RegisterFormat("ico", "\x00\x00\x02\x00", Decode, DecodeConfig)
-}

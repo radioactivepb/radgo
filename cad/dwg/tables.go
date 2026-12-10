@@ -1,0 +1,435 @@
+package dwg
+
+import (
+	"math"
+	"strings"
+
+	"git.radon.win/radon/radlib-go/cad/drawing"
+)
+
+// fixedHandles are the handles of the objects every file has.
+type fixedHandles struct {
+	blockCtl, layerCtl, styleCtl, ltypeCtl, viewCtl, ucsCtl        uint64
+	vportCtl, appidCtl, dimstyleCtl, vpentCtl                      uint64
+	dictNamed, dictGroup, dictMline, dictLayouts, dictPlotSettings uint64
+	dictPlotStyles, placeholder, mlineStd                          uint64
+	ltByBlock, ltByLayer, ltContinuous, appidACAD, dimstyle, vport uint64
+	msRecord, msBlock, msEndblk, psRecord, psBlock, psEndblk       uint64
+	layoutModel, layoutPaper                                       uint64
+	layer0                                                         uint64
+}
+
+// tableEntry writes the fields every table entry starts with (e.g.
+// LAYER, §20.4.54 p. 161): name, the 64-flag, xrefindex+1 (0: not from
+// an xref) and the xref-dependent bit. The 64-flag is set as in every
+// R14 table entry example of §20.4.
+func tableEntry(w *bitWriter, name []byte) {
+	w.text(name)
+	w.bit(true)
+	w.bs(0)
+	w.bit(false)
+}
+
+// control writes a table control object (§20.4.51, .53, .55, .57, .59,
+// .61, .63, .65, .67, .69): BL number of entries, then the handles: a
+// null owner (soft pointer), a null xdictionary and the entries (soft
+// owner), then any extra hard-owned entries.
+func (b *builder) control(typ int, handle uint64, entries []uint64, hardOwned ...uint64) {
+	o := newPlainObject(typ, handle, nil)
+	o.main.bl(int32(len(entries)))
+	o.ownerAndXdict(0)
+	for _, e := range entries {
+		o.hs.handle(softOwner, e)
+	}
+	for _, e := range hardOwned {
+		o.hs.handle(hardOwner, e)
+	}
+	b.add(o)
+}
+
+// layerRec is a layer to write.
+type layerRec struct {
+	handle uint64
+	name   []byte
+	aci    int16
+}
+
+// writeLayer writes a LAYER (§20.4.54 pp. 161-162).
+func (b *builder) writeLayer(l *layerRec) {
+	o := newPlainObject(typeLayer, l.handle, nil)
+	tableEntry(&o.main, l.name)
+	// Values (R2000+): frozen 1, on 2, frozen in new viewports 4,
+	// locked 8, plotting 16, lineweight 0x03E0. The layer is thawed,
+	// unlocked and plotted; see PROVENANCE for the on bit and the
+	// lineweight code.
+	lw := lwCodeDefault
+	if b.lay.layerLw != nil {
+		if code, ok := b.lay.layerLw(string(l.name)); ok {
+			lw = code
+		}
+	}
+	o.main.bs(int16(b.lay.layerOnBits | 16 | (lw<<5)&0x3E0))
+	o.main.cmc(l.aci)
+	o.ownerAndXdict(b.h.layerCtl)
+	o.hs.handle(hardPointer, 0)               // external reference block
+	o.hs.handle(hardPointer, b.h.placeholder) // plot style
+	o.hs.handle(hardPointer, b.h.ltContinuous)
+	if b.lay.layerUnknownHandle {
+		o.hs.handle(hardPointer, 0)
+	}
+	b.add(o)
+}
+
+// styleRec is a text style to write.
+type styleRec struct {
+	handle uint64
+	ts     drawing.TextStyle
+}
+
+// writeStyle writes a text style (SHAPEFILE, §20.4.56 pp. 163-164),
+// with the TrueType descriptor in its extended data as §20.4.56
+// describes it, for .ttf fonts.
+func (b *builder) writeStyle(s *styleRec) {
+	var eed []eedApp
+	if strings.HasSuffix(strings.ToLower(s.ts.FontFile), ".ttf") {
+		fam := s.ts.Family
+		if fam == "" {
+			fam = s.ts.FontFile[:len(s.ts.FontFile)-4]
+		}
+		// Flags: pitch 2 and family 0x20 (as cad/dxf writes them),
+		// bold 0x02000000, italic 0x01000000 (§20.4.56 p. 163).
+		flags := int32(34)
+		if s.ts.Bold {
+			flags |= 0x2000000
+		}
+		if s.ts.Italic {
+			flags |= 0x1000000
+		}
+		items := eedString(nil, b.str(fam), codePage)
+		items = eedLong(items, flags)
+		eed = []eedApp{{app: b.h.appidACAD, items: items}}
+	}
+	o := newObject(typeStyle, s.handle, eed)
+	o.main.bl(0) // numreactors
+	m := &o.main
+	tableEntry(m, b.str(s.ts.Name))
+	m.bit(false) // vertical
+	m.bit(false) // shape file
+	m.bd(0)      // fixed height
+	m.bd(1)      // width factor
+	m.bd(0)      // oblique
+	m.rc(0)      // generation
+	m.bd(2.5)    // last height, as cad/dxf writes
+	m.text(b.str(s.ts.FontFile))
+	m.text(nil) // big font
+	o.ownerAndXdict(b.h.styleCtl)
+	o.hs.handle(hardPointer, 0) // external reference block
+	b.add(o)
+}
+
+// writeLtype writes an LTYPE (§20.4.58 pp. 165-166).
+func (b *builder) writeLtype(handle uint64, name, desc []byte, pattern []float64) {
+	o := newPlainObject(typeLtype, handle, nil)
+	m := &o.main
+	tableEntry(m, name)
+	m.text(desc)
+	total := 0.0
+	for _, v := range pattern {
+		total += math.Abs(v)
+	}
+	m.bd(total)
+	m.rc('A') // alignment, always 'A'
+	m.rc(byte(len(pattern)))
+	for _, v := range pattern {
+		m.bd(v) // dash length
+		m.bs(0) // complex shape code
+		m.rd(0) // x offset
+		m.rd(0) // y offset
+		m.bd(1) // scale
+		m.bd(0) // rotation
+		m.bs(0) // shape flag
+	}
+	m.rawBytes(make([]byte, 256)) // strings area, 256 bytes up to R2004
+	o.ownerAndXdict(b.h.ltypeCtl)
+	o.hs.handle(hardPointer, 0) // external reference block
+	for range pattern {
+		o.hs.handle(hardPointer, 0) // shape file per dash
+	}
+	b.add(o)
+}
+
+// writeVport writes the *Active VPORT (§20.4.64 pp. 172-175) showing
+// the drawing extents.
+func (b *builder) writeVport() {
+	d := b.d
+	o := newPlainObject(typeVport, b.h.vport, nil)
+	m := &o.main
+	tableEntry(m, []byte("*Active"))
+	wd, ht := d.Max.X-d.Min.X, d.Max.Y-d.Min.Y
+	const aspect = 1.5
+	viewH := math.Max(ht, wd/aspect) * 1.05
+	if !(viewH > 0) || math.IsInf(viewH, 0) {
+		viewH = 100
+	}
+	ctr := d.Min.Lerp(d.Max, 0.5)
+	if !finitePts(ctr) {
+		ctr = drawing.Point{}
+	}
+	m.bd(viewH)
+	m.bd(aspect * viewH) // stored as aspect ratio times view height (p. 173)
+	m.rd2(ctr.X, ctr.Y)
+	m.bd3(0, 0, 0) // target
+	m.bd3(0, 0, 1) // direction
+	m.bd(0)        // twist
+	m.bd(50)       // lens length
+	m.bd(0)        // front clip
+	m.bd(0)        // back clip
+	// View mode: bits 0, 1, 2 of group 71, then the opposite of its
+	// bit 4 (p. 173); group 71 is 0.
+	m.bit(false)
+	m.bit(false)
+	m.bit(false)
+	m.bit(true)
+	m.rc(0)        // render mode
+	m.rd2(0, 0)    // lower left
+	m.rd2(1, 1)    // upper right
+	m.bit(false)   // UCSFOLLOW
+	m.bs(1000)     // circle zoom
+	m.bit(true)    // fast zoom
+	m.bit(true)    // UCSICON bit 0
+	m.bit(true)    // UCSICON bit 1
+	m.bit(false)   // grid
+	m.rd2(10, 10)  // grid spacing
+	m.bit(false)   // snap
+	m.bit(false)   // snap style
+	m.bs(0)        // snap isopair
+	m.bd(0)        // snap rotation
+	m.rd2(0, 0)    // snap base
+	m.rd2(10, 10)  // snap spacing
+	m.bit(false)   // unknown
+	m.bit(false)   // UCS per viewport
+	m.bd3(0, 0, 0) // UCS origin
+	m.bd3(1, 0, 0)
+	m.bd3(0, 1, 0)
+	m.bd(0) // UCS elevation
+	m.bs(0) // UCS orthographic type
+	o.ownerAndXdict(b.h.vportCtl)
+	o.hs.handle(hardPointer, 0) // external reference block
+	o.hs.handle(hardPointer, 0) // named UCS
+	o.hs.handle(hardPointer, 0) // base UCS
+	b.add(o)
+}
+
+// writeAppid writes the ACAD APPID (§20.4.66 pp. 176-177).
+func (b *builder) writeAppid() {
+	o := newPlainObject(typeAppid, b.h.appidACAD, nil)
+	tableEntry(&o.main, []byte("ACAD"))
+	o.main.rc(0)
+	o.ownerAndXdict(b.h.appidCtl)
+	o.hs.handle(hardPointer, 0)
+	b.add(o)
+}
+
+// writeDimstyle writes the Standard DIMSTYLE (§20.4.68 pp. 178-182)
+// with the values of the header's dimension variables.
+func (b *builder) writeDimstyle() {
+	o := newPlainObject(typeDimstyle, b.h.dimstyle, nil)
+	m := &o.main
+	tableEntry(m, []byte("Standard"))
+	m.text(nil) // DIMPOST
+	m.text(nil) // DIMAPOST
+	for _, d := range []float64{1, 0.18, 0.0625, 0.38, 0.18, 0, 0, 0, 0} {
+		m.bd(d) // DIMSCALE .. DIMTM
+	}
+	for _, v := range []bool{false, false, true, true, false, false} {
+		m.bit(v) // DIMTOL DIMLIM DIMTIH DIMTOH DIMSE1 DIMSE2
+	}
+	m.bs(0) // DIMTAD
+	m.bs(0) // DIMZIN
+	m.bs(0) // DIMAZIN
+	for _, d := range []float64{0.18, 0.09, 0, 25.4, 1, 0, 1, 0.09, 0} {
+		m.bd(d) // DIMTXT DIMCEN DIMTSZ DIMALTF DIMLFAC DIMTVP DIMTFAC DIMGAP DIMALTRND
+	}
+	m.bit(false) // DIMALT
+	m.bs(2)      // DIMALTD
+	m.bit(false) // DIMTOFL
+	m.bit(false) // DIMSAH
+	m.bit(false) // DIMTIX
+	m.bit(false) // DIMSOXD
+	m.bs(0)      // DIMCLRD
+	m.bs(0)      // DIMCLRE
+	m.bs(0)      // DIMCLRT
+	m.bs(0)      // DIMADEC
+	m.bs(4)      // DIMDEC
+	m.bs(4)      // DIMTDEC
+	m.bs(2)      // DIMALTU
+	m.bs(2)      // DIMALTTD
+	m.bs(0)      // DIMAUNIT
+	m.bs(0)      // DIMFRAC
+	m.bs(2)      // DIMLUNIT
+	m.bs(46)     // DIMDSEP
+	m.bs(0)      // DIMTMOVE
+	m.bs(0)      // DIMJUST
+	m.bit(false) // DIMSD1
+	m.bit(false) // DIMSD2
+	m.bs(1)      // DIMTOLJ
+	m.bs(0)      // DIMTZIN
+	m.bs(0)      // DIMALTZ
+	m.bs(0)      // DIMALTTZ
+	m.bit(false) // DIMUPT
+	m.bs(3)      // DIMFIT
+	m.bs(-2)     // DIMLWD
+	m.bs(-2)     // DIMLWE
+	m.bit(false) // unknown
+	o.ownerAndXdict(b.h.dimstyleCtl)
+	o.hs.handle(hardPointer, 0)         // external reference block
+	o.hs.handle(hardPointer, b.stdText) // DIMTXSTY
+	for i := 0; i < 4; i++ {
+		o.hs.handle(hardPointer, 0) // DIMLDRBLK DIMBLK DIMBLK1 DIMBLK2
+	}
+	b.add(o)
+}
+
+// writeBlockRecord writes a BLOCK HEADER (§20.4.52 pp. 158-160) for
+// *Model_Space or *Paper_Space, with its BLOCK and ENDBLK entities
+// (§20.4.6-7 p. 111).
+func (b *builder) writeBlockRecord(rec, blk, endblk, layout uint64, name string, mode int, first, last uint64) {
+	o := newPlainObject(typeBlockHeader, rec, nil)
+	m := &o.main
+	tableEntry(m, []byte(name))
+	m.bit(false)   // anonymous
+	m.bit(false)   // has attdefs
+	m.bit(false)   // is xref
+	m.bit(false)   // xref overlaid
+	m.bit(false)   // loaded bit
+	m.bd3(0, 0, 0) // base point
+	m.text(nil)    // xref path
+	m.rc(0)        // insert count: none, terminating 0
+	m.text(nil)    // description
+	m.bl(0)        // preview data size
+	o.ownerAndXdict(b.h.blockCtl)
+	o.hs.handle(hardPointer, 0) // NULL (p. 159)
+	o.hs.handle(hardOwner, blk)
+	o.hs.handle(softPointer, first)
+	o.hs.handle(softPointer, last)
+	o.hs.handle(hardOwner, endblk)
+	o.hs.handle(hardPointer, layout)
+	b.add(o)
+
+	// BLOCK and ENDBLK of model and paper space carry no owner handle:
+	// entity mode 2 (model space) or 1 (paper space) as for the ENDBLK
+	// example of §20.4.7.1 p. 111; see PROVENANCE.
+	c := &entityCommon{mode: mode, color: 256, layer: b.h.layer0, lweight: lwCodeByLayer}
+	bo := newEntity(typeBlock, blk, c)
+	bo.main.text([]byte(name))
+	b.add(bo)
+	b.add(newEntity(typeEndblk, endblk, c))
+}
+
+// dictEntry is one dictionary entry.
+type dictEntry struct {
+	name   string
+	handle uint64
+}
+
+// writeDict writes a DICTIONARY (§20.4.44 pp. 147-148): BL count, BS
+// cloning flag (1, keep existing, as cad/dxf writes group 281), RC
+// hard owner flag 0, the names, then the parent, xdictionary and the
+// entries (soft owner).
+func (b *builder) writeDict(typ int, handle, parent uint64, entries []dictEntry, def uint64) {
+	o := newPlainObject(typ, handle, nil)
+	m := &o.main
+	m.bl(int32(len(entries)))
+	m.bs(1)
+	m.rc(0)
+	for _, e := range entries {
+		m.text([]byte(e.name))
+	}
+	o.ownerAndXdict(parent)
+	for _, e := range entries {
+		o.hs.handle(softOwner, e.handle)
+	}
+	if typ != typeDictionary {
+		// DICTIONARYWDFLT adds the default entry (§20.4.45 p. 148).
+		o.hs.handle(hardPointer, def)
+	}
+	b.add(o)
+}
+
+// writePlaceholder writes the plot style placeholder: an object with
+// only the common fields.
+func (b *builder) writePlaceholder() {
+	o := newPlainObject(b.classType(classPlaceholder), b.h.placeholder, nil)
+	o.ownerAndXdict(b.h.dictPlotStyles)
+	b.add(o)
+}
+
+// writeMlinestyle writes the Standard MLINESTYLE (§20.4.73 pp. 185-186)
+// with two BYLAYER elements at offsets 0.5 and -0.5, as cad/dxf writes
+// it. Angles are in radians (π/2 in the R14 example, p. 186).
+func (b *builder) writeMlinestyle() {
+	o := newPlainObject(typeMlinestyle, b.h.mlineStd, nil)
+	m := &o.main
+	m.text([]byte("Standard"))
+	m.text(nil) // description
+	m.bs(0)     // flags
+	m.cmc(256)  // fill colour
+	m.bd(math.Pi / 2)
+	m.bd(math.Pi / 2)
+	m.rc(2)
+	for _, off := range []float64{0.5, -0.5} {
+		m.bd(off)
+		m.cmc(256)
+		m.bs(int16(b.lay.mlineLtIndex)) // linetype index (see PROVENANCE)
+	}
+	o.ownerAndXdict(b.h.dictMline)
+	b.add(o)
+}
+
+// writeLayout writes a LAYOUT (§20.4.84) with the plot settings and
+// layout values cad/dxf writes (plot layout flags 1024 for the model
+// layout and 0 for paper space, layout flags 1).
+func (b *builder) writeLayout(handle, record uint64, name string, plotFlags int16, tab int32) {
+	d := b.d
+	o := newPlainObject(b.classType(classLayout), handle, nil)
+	m := &o.main
+	m.text(nil) // page setup name
+	m.text(nil) // printer / config
+	m.bs(plotFlags)
+	for i := 0; i < 6; i++ {
+		m.bd(0) // margins, paper width and height
+	}
+	m.text(nil) // paper size
+	m.bd2(0, 0) // plot origin
+	m.bs(1)     // paper units: millimetres
+	m.bs(0)     // plot rotation
+	m.bs(5)     // plot type: layout
+	m.bd2(0, 0) // window min
+	m.bd2(0, 0) // window max
+	m.text(nil) // plot view name (R13-R2000: T)
+	m.bd(1)     // real world units
+	m.bd(1)     // drawing units
+	m.text(nil) // current style sheet
+	m.bs(16)    // scale type
+	m.bd(1)     // scale factor
+	m.bd2(0, 0) // paper image origin
+	m.text([]byte(name))
+	m.bl(tab)
+	m.bs(1)        // layout flags
+	m.bd3(0, 0, 0) // UCS origin
+	m.rd2(0, 0)    // limits min
+	m.rd2(420, 297)
+	m.bd3(0, 0, 0) // insertion base
+	m.bd3(1, 0, 0) // UCS x axis
+	m.bd3(0, 1, 0) // UCS y axis
+	m.bd(0)        // elevation
+	m.bs(0)        // orthographic view type
+	m.bd3(d.Min.X, d.Min.Y, 0)
+	m.bd3(d.Max.X, d.Max.Y, 0)
+	o.ownerAndXdict(b.h.dictLayouts)
+	o.hs.handle(softPointer, record)
+	o.hs.handle(softPointer, 0) // last active viewport
+	o.hs.handle(hardPointer, 0) // base UCS
+	o.hs.handle(hardPointer, 0) // named UCS
+	b.add(o)
+}

@@ -1,0 +1,273 @@
+package dwg
+
+import (
+	"fmt"
+	"sort"
+)
+
+// verifyAll decodes every object in the file by its type, following the
+// ODA spec prescriptions (§20.4), checks that each object's fields end
+// exactly at its RL end bit and its handles at its last byte, and that
+// every handle reference points at an object in the file. It must run
+// after toDrawing, which decodes the entities and tables it skips.
+func (f *rdFile) verifyAll() error {
+	hs := make([]uint64, 0, len(f.objs))
+	for h := range f.objs {
+		hs = append(hs, h)
+	}
+	sort.Slice(hs, func(i, j int) bool { return hs[i] < hs[j] })
+	for _, h := range hs {
+		o, err := f.obj(h, -1)
+		if err != nil {
+			return err
+		}
+		if err := f.verifyObject(o); err != nil {
+			return fmt.Errorf("object %X type %#x: %w", h, o.typ, err)
+		}
+	}
+	for _, r := range f.refs {
+		if r.h != 0 {
+			if _, ok := f.objs[r.h]; !ok {
+				return fmt.Errorf("dangling handle reference %X (code %d)", r.h, r.code)
+			}
+		}
+	}
+	return nil
+}
+
+func (f *rdFile) verifyObject(o *rdObj) error {
+	m := o.main
+	ctrl := func(extra int) {
+		n := int(m.bl())
+		if n < 0 || n > m.left()+o.hs.left() {
+			m.fail(fmt.Errorf("control count %d", n))
+			return
+		}
+		for i := 0; i < n; i++ {
+			e := f.ref(o.hs, 2)
+			if eo, ok := f.objs[e.h]; ok {
+				if eo.owner != o.handle {
+					m.fail(fmt.Errorf("entry %X owned by %X", e.h, eo.owner))
+				}
+			}
+		}
+		for i := 0; i < extra; i++ {
+			f.ref(o.hs, 3)
+		}
+	}
+	entry := func() {
+		m.text()
+		m.bit()
+		m.bs()
+		m.bit()
+	}
+	switch o.typ {
+	case typeBlockControl, typeLtypeControl:
+		ctrl(2)
+	case typeLayerControl, typeStyleControl, typeViewControl, typeUCSControl,
+		typeVportControl, typeAppidControl, typeDimstyleCtl, typeVpEntCtl:
+		ctrl(0)
+	case typeLayer, typeStyle, typeLtype:
+		return nil // decoded by toDrawing
+	case typeBlockHeader:
+		entry()
+		for i := 0; i < 5; i++ {
+			m.bit()
+		}
+		m.bd3r()
+		m.text()
+		for m.rc() != 0 && m.err == nil {
+		}
+		m.text()
+		m.bl()
+		f.ref(o.hs, 5)
+		blk := f.ref(o.hs, 3).h
+		f.ref(o.hs, 4)
+		f.ref(o.hs, 4)
+		end := f.ref(o.hs, 3).h
+		f.ref(o.hs, 5)
+		for _, h := range []uint64{blk, end} {
+			if b, ok := f.objs[h]; !ok || (b.typ != typeBlock && b.typ != typeEndblk) {
+				return fmt.Errorf("BLOCK/ENDBLK %X", h)
+			}
+		}
+	case typeBlock:
+		m.text()
+	case typeEndblk, typeSeqend, typeVertex2D:
+		if o.typ == typeVertex2D {
+			return nil // decoded with its polyline
+		}
+	case typeVport:
+		entry()
+		for i := 0; i < 2; i++ {
+			m.bd()
+		}
+		m.rd()
+		m.rd()
+		m.bd3r()
+		m.bd3r()
+		for i := 0; i < 4; i++ {
+			m.bd() // twist, lens, front and back clip
+		}
+		m.bits(4)
+		m.rc()
+		for i := 0; i < 4; i++ {
+			m.rd()
+		}
+		m.bit()
+		m.bs()
+		m.bit()
+		m.bits(2)
+		m.bit()
+		m.rd()
+		m.rd()
+		m.bit()
+		m.bit()
+		m.bs()
+		m.bd()
+		for i := 0; i < 4; i++ {
+			m.rd()
+		}
+		m.bit()
+		m.bit()
+		m.bd3r()
+		m.bd3r()
+		m.bd3r()
+		m.bd()
+		m.bs()
+		for i := 0; i < 3; i++ {
+			f.ref(o.hs, 5)
+		}
+	case typeAppid:
+		entry()
+		m.rc()
+		f.ref(o.hs, 5)
+	case typeDimstyle:
+		entry()
+		m.text()
+		m.text()
+		for i := 0; i < 9; i++ {
+			m.bd()
+		}
+		for i := 0; i < 6; i++ {
+			m.bit()
+		}
+		for i := 0; i < 3; i++ {
+			m.bs()
+		}
+		for i := 0; i < 9; i++ {
+			m.bd()
+		}
+		m.bit()
+		m.bs()
+		for i := 0; i < 4; i++ {
+			m.bit()
+		}
+		for i := 0; i < 14; i++ {
+			m.bs() // DIMCLRD .. DIMJUST
+		}
+		m.bit()
+		m.bit()
+		for i := 0; i < 4; i++ {
+			m.bs()
+		}
+		m.bit()
+		m.bs()
+		m.bs()
+		m.bs()
+		m.bit()
+		for i := 0; i < 6; i++ {
+			f.ref(o.hs, 5)
+		}
+	case typeDictionary, 500 + classDictWdflt:
+		if o.typ != typeDictionary && f.classes[o.typ] != "ACDBDICTIONARYWDFLT" {
+			return fmt.Errorf("class %q", f.classes[o.typ])
+		}
+		n := int(m.bl())
+		if n < 0 || n > m.left() {
+			return fmt.Errorf("dictionary count %d", n)
+		}
+		m.bs()
+		m.rc()
+		for i := 0; i < n; i++ {
+			m.text()
+		}
+		for i := 0; i < n; i++ {
+			f.ref(o.hs, 2)
+		}
+		if o.typ != typeDictionary {
+			f.ref(o.hs, 5)
+		}
+	case 500 + classPlaceholder:
+		if f.classes[o.typ] != "ACDBPLACEHOLDER" {
+			return fmt.Errorf("class %q", f.classes[o.typ])
+		}
+	case typeMlinestyle:
+		m.text()
+		m.text()
+		m.bs()
+		m.bs()
+		m.bd()
+		m.bd()
+		n := int(m.rc())
+		for i := 0; i < n; i++ {
+			m.bd()
+			m.bs()
+			m.bs()
+		}
+	case 500 + classLayout:
+		if f.classes[o.typ] != "LAYOUT" {
+			return fmt.Errorf("class %q", f.classes[o.typ])
+		}
+		m.text()
+		m.text()
+		m.bs()
+		for i := 0; i < 6; i++ {
+			m.bd()
+		}
+		m.text()
+		m.bd()
+		m.bd()
+		m.bs()
+		m.bs()
+		m.bs()
+		for i := 0; i < 4; i++ {
+			m.bd()
+		}
+		m.text()
+		m.bd()
+		m.bd()
+		m.text()
+		m.bs()
+		m.bd()
+		m.bd()
+		m.bd()
+		m.text()
+		m.bl()
+		m.bs()
+		m.bd3r()
+		for i := 0; i < 4; i++ {
+			m.rd()
+		}
+		m.bd3r()
+		m.bd3r()
+		m.bd3r()
+		m.bd()
+		m.bs()
+		m.bd3r()
+		m.bd3r()
+		br := f.ref(o.hs, 4)
+		if b, ok := f.objs[br.h]; !ok || b.typ != typeBlockHeader {
+			return fmt.Errorf("layout block record %X", br.h)
+		}
+		f.ref(o.hs, 4)
+		f.ref(o.hs, 5)
+		f.ref(o.hs, 5)
+	default:
+		if o.entity {
+			return nil // model space entities are decoded by toDrawing
+		}
+		return fmt.Errorf("unexpected object type")
+	}
+	return o.done()
+}

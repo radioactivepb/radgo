@@ -96,8 +96,11 @@ func newFast(log uint, mls int) *fastMatcher {
 func (m *fastMatcher) reset()           { clear(m.table) }
 func (m *fastMatcher) rebase(delta int) { rebaseTable(m.table, delta) }
 
+// insert indexes all of h[:upto] (the dictionary, already cut to the
+// window): a hash table keeps the newest position per slot, so an older
+// position is lost only when a newer one collides with it.
 func (m *fastMatcher) insert(h []byte, upto int) {
-	for p := max(0, upto-(1<<m.log)); p+8 <= len(h) && p < upto; p += 2 {
+	for p := 0; p+8 <= len(h) && p < upto; p += 2 {
 		m.table[hashAt(h, p, m.mls, m.log)] = int32(p + 1)
 	}
 }
@@ -169,8 +172,9 @@ func (m *dfastMatcher) put(h []byte, p int) {
 	m.short[hashAt(h, p, m.mls, m.slog)] = int32(p + 1)
 }
 
+// insert indexes all of h[:upto], as fastMatcher.insert does.
 func (m *dfastMatcher) insert(h []byte, upto int) {
-	for p := max(0, upto-(1<<m.llog)); p+8 <= len(h) && p < upto; p++ {
+	for p := 0; p+8 <= len(h) && p < upto; p++ {
 		m.put(h, p)
 	}
 }

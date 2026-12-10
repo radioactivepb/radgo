@@ -10,7 +10,8 @@ Package map
   font/shape   HarfBuzz                  Old MIT
   doc/pdf      pdf.js (src/core)         Apache-2.0
   doc/pdf      Adobe Glyph List          BSD-3-Clause
-  doc/pdf      Adobe core-14 AFM widths  see section 4 (licence text not confirmed)
+  doc/pdf      Adobe core-14 AFM widths  MustRead notice, section 4
+  font/shape, unicode/*, intl/*  Unicode UCD and CLDR  Unicode License V3
 
 
 1. HarfBuzz (font/shape)
@@ -60,10 +61,7 @@ ON AN "AS IS" BASIS, AND THE COPYRIGHT HOLDER HAS NO OBLIGATION TO
 PROVIDE MAINTENANCE, SUPPORT, UPDATES, ENHANCEMENTS, OR MODIFICATIONS.
 
 
-(HarfBuzz's COPYING notes that its Unicode data is covered by a separate
-notice, COPYING.unicode, the Unicode License V3. font/shape's Unicode
-property tables follow HarfBuzz's categories; whether any Unicode data files
-are embedded verbatim has not been audited here. See issue #14.)
+(HarfBuzz's Unicode data is covered by a separate notice; see section 5.)
 
 
 2. pdf.js (doc/pdf)
@@ -97,7 +95,13 @@ into Go source; this is a modification of the original files.
 -----------------------------
 doc/pdf/tables.go embeds glyphlist.txt and zapfdingbats.txt from
 https://github.com/adobe-type-tools/agl-aglfn, licensed BSD-3-Clause. The
-upstream LICENSE.md reads (it names no copyright year or holder):
+upstream LICENSE.md reads. The data files themselves begin with the notice
+
+    Copyright 2002-2019 Adobe (http://www.adobe.com/).
+
+which must be reproduced with the licence text:
+
+    Copyright 2002-2019 Adobe (http://www.adobe.com/).
 
     Redistribution and use in source and binary forms, with or without
     modification, are permitted provided that the following conditions are
@@ -130,10 +134,86 @@ upstream LICENSE.md reads (it names no copyright year or holder):
 4. Adobe core-14 AFM widths (doc/pdf)
 -------------------------------------
 The width tables for the standard 14 fonts originate in Adobe's Core 14 AFM
-files and reach radlib-go through pdf.js's metrics.js (section 2). Adobe
-distributes those AFM files under its own permissive terms, which require
-that copyright notices be retained and that modifications be noted. The
-exact licence text could not be confirmed from the files in this repository
-or from pdf.js's repository, so it is deliberately not quoted here.
-TODO (issue #14): add Adobe's AFM licence text once checked against the
-original AFM distribution.
+files and reach radlib-go through pdf.js's metrics.js (section 2). Width data
+extracted from these AFM files (via pdf.js metrics.js) and re-encoded as Go
+tables in doc/pdf/tables.go. This is a modification of the AFM data.
+
+Adobe's Core 14 AFM files are accompanied by a MustRead.html notice. This
+notice must accompany the AFM-derived data. The text below is from Apache
+PDFBox's redistributed copy (pdfbox/src/main/resources/org/apache/pdfbox/
+resources/afm/MustRead.html); the paragraph is quoted unmodified:
+
+    This file and the 14 PostScript(R) AFM files it accompanies may be used,
+    copied, and distributed for any purpose and without charge, with or
+    without modification, provided that all copyright notices are retained;
+    that the AFM files are not distributed without this file; that all
+    modifications to this file or any of the AFM files are prominently noted
+    in the modified file(s); and that this paragraph is not modified. Adobe
+    Systems has no responsibility or obligation to support the use of the AFM
+    files.
+
+Copyright notices from the AFM Notice fields:
+
+    Helvetica (4 faces):
+    Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated.  All Rights Reserved.
+    Times (4 faces):
+    Copyright (c) 1985, 1987, 1989, 1990, 1993, 1997 Adobe Systems Incorporated. All Rights Reserved.
+    Symbol:
+    Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All rights reserved.
+    ZapfDingbats:
+    Copyright (c) 1985, 1987, 1988, 1989, 1997 Adobe Systems Incorporated. All Rights Reserved.
+    Courier, Courier-Oblique:
+    Copyright (c) 1989, 1990, 1991, 1992, 1993, 1997 Adobe Systems Incorporated.  All Rights Reserved.
+    Courier-Bold, Courier-BoldOblique:
+    Copyright (c) 1989, 1990, 1991, 1993, 1997 Adobe Systems Incorporated.  All Rights Reserved.
+
+
+5. Unicode Character Database and CLDR (font/shape, unicode/*, intl/*)
+----------------------------------------------------------------------
+font/shape/tables.go, unicode/{bidi,linebreak,norm,segment,width}/tables.go
+and intl/* are generated from the Unicode Character Database (UCD 18.0.0,
+via internal/ucd/fetch.sh) and from CLDR. The tables are derived data
+(property values re-encoded into Go tables). Both are covered by the Unicode
+License V3, which requires this notice with all copies. The text below is
+quoted verbatim from HarfBuzz's COPYING.unicode
+(https://github.com/harfbuzz/harfbuzz/blob/main/COPYING.unicode).
+
+    UNICODE LICENSE V3
+
+    COPYRIGHT AND PERMISSION NOTICE
+
+    Copyright © 1991-2026 Unicode, Inc.
+
+    NOTICE TO USER: Carefully read the following legal agreement. BY
+    DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+    SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+    TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+    DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of data files and any associated documentation (the "Data Files") or
+    software and any associated documentation (the "Software") to deal in the
+    Data Files or Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, and/or sell
+    copies of the Data Files or Software, and to permit persons to whom the
+    Data Files or Software are furnished to do so, provided that either (a)
+    this copyright and permission notice appear with all copies of the Data
+    Files or Software, or (b) this copyright and permission notice appear in
+    associated Documentation.
+
+    THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+    KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+    THIRD PARTY RIGHTS.
+
+    IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+    BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+    OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+    WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+    ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+    FILES OR SOFTWARE.
+
+    Except as contained in this notice, the name of a copyright holder shall
+    not be used in advertising or otherwise to promote the sale, use or other
+    dealings in these Data Files or Software without prior written
+    authorization of the copyright holder.

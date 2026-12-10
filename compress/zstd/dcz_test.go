@@ -2,14 +2,43 @@ package zstd
 
 import (
 	"bytes"
+	"fmt"
+	"math/rand"
 	"os"
 	"testing"
 )
 
+// dczText returns n bytes of deterministic pseudo-text: words from a
+// seeded vocabulary of 4096, so it compresses on its own only about 2:1
+// but a copy of it compresses to almost nothing against the original.
+func dczText(seed int64, n int) []byte {
+	rng := rand.New(rand.NewSource(seed))
+	vocab := make([]string, 4096)
+	for i := range vocab {
+		w := make([]byte, 2+rng.Intn(9))
+		for j := range w {
+			w[j] = byte('a' + rng.Intn(26))
+		}
+		vocab[i] = string(w)
+	}
+	b := make([]byte, 0, n+16)
+	for len(b) < n {
+		b = append(b, vocab[rng.Intn(len(vocab))]...)
+		b = append(b, " \n,."[rng.Intn(4)])
+	}
+	return b[:n]
+}
+
+// dczEdit returns old with a paragraph inserted in the middle: the next
+// version of a resource whose previous version is the dictionary.
+func dczEdit(old []byte) []byte {
+	cur := append(append([]byte(nil), old[:len(old)/2]...), "a new paragraph in the middle\n"...)
+	return append(cur, old[len(old)/2:]...)
+}
+
 func TestDCZ(t *testing.T) {
-	old, _ := os.ReadFile("../../README.md")
-	cur := append(append([]byte(nil), old[:len(old)/2]...), []byte("a new paragraph in the middle\n")...)
-	cur = append(cur, old[len(old)/2:]...)
+	old := dczText(1, 100<<10)
+	cur := dczEdit(old)
 	c, err := EncodeDCZ(cur, old, 3)
 	if err != nil {
 		t.Fatal(err)
@@ -30,12 +59,45 @@ func TestDCZ(t *testing.T) {
 	if got, err := DecodeDict(c, RawDict(old)); err != nil || !bytes.Equal(got, cur) {
 		t.Fatal("skippable header", err)
 	}
-	if dir := os.Getenv("ZSTD_DUMP"); dir != "" {
-		os.WriteFile(dir+"/dcz.old", old, 0o644)
-		os.WriteFile(dir+"/dcz.new", cur, 0o644)
-		os.WriteFile(dir+"/dcz.dcz", c, 0o644)
-	}
 	if DCZWindowLog(100<<20) != 26 || DCZWindowLog(0) != 23 || DCZWindowLog(1<<30) != 27 {
 		t.Fatal("window log")
+	}
+}
+
+// TestDCZLargeDict checks that the encoder reaches all of a dictionary
+// larger than a level's own match tables (once 128 KiB at level 3, and
+// 16 KiB at level 1): an edited copy of the dictionary must compress to a
+// few hundred bytes, which needs matches into its first part.
+// ZSTD_DUMP=dir writes each case (n.dict, n.dcz with the 40-byte header,
+// n.zst without it, n.raw) for a check with "zstd -D n.dict -d n.zst".
+func TestDCZLargeDict(t *testing.T) {
+	dump := os.Getenv("ZSTD_DUMP")
+	levels := []int{1, 3, 5, 9, 13, 19}
+	for _, n := range []int{64 << 10, 200 << 10, 1 << 20} {
+		old := dczText(int64(n), n)
+		cur := dczEdit(old)
+		for _, lv := range levels {
+			if testing.Short() && n > 200<<10 && lv > 3 {
+				continue
+			}
+			name := fmt.Sprintf("%dK-level%d", n>>10, lv)
+			c, err := EncodeDCZ(cur, old, lv)
+			if err != nil {
+				t.Fatal(name, err)
+			}
+			if len(c) > 400 {
+				t.Errorf("%s: dcz %d bytes, want at most 400", name, len(c))
+			}
+			got, err := DecodeDCZ(c, old)
+			if err != nil || !bytes.Equal(got, cur) {
+				t.Fatalf("%s: round trip: %v", name, err)
+			}
+			if dump != "" {
+				os.WriteFile(dump+"/"+name+".dict", old, 0o644)
+				os.WriteFile(dump+"/"+name+".dcz", c, 0o644)
+				os.WriteFile(dump+"/"+name+".zst", c[40:], 0o644)
+				os.WriteFile(dump+"/"+name+".raw", cur, 0o644)
+			}
+		}
 	}
 }

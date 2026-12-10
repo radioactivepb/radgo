@@ -3,8 +3,9 @@ package regex
 // ctx carries the flags that apply at a point of the pattern.
 type ctx struct {
 	icase, multiline, dotAll, unicode bool
-	onig                              bool // Oniguruma: '\n' is the only line terminator, \w and \b are Unicode
-	dir                               int  // 1 forward, -1 backward (lookbehind)
+	onig                              bool     // Oniguruma: '\n' is the only line terminator, \w and \b are Unicode
+	dir                               int      // 1 forward, -1 backward (lookbehind)
+	memo                              *setMemo // interns case-fold closures while compiling; nil after
 }
 
 func isLineTerminator(c rune) bool { return c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029 }
@@ -84,9 +85,10 @@ func (cm *compiler) charTest(n *node, cx ctx) charTest {
 		return func(c rune) bool { return !isLineTerminator(c) }
 	}
 	set, invert := n.set, n.invert
+	set.norm() // matching must only read it
 	if cx.icase && cx.unicode && len(set.r) > 0 && !invert {
 		// Fold the set once so a single lookup suffices for most input.
-		set = set.foldClosure(true)
+		set = set.foldClosure(true, cx.memo)
 		return func(c rune) bool { return set.contains(c) }
 	}
 	if !cx.icase {

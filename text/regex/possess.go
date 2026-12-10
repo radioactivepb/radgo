@@ -96,6 +96,8 @@ func possessify(n *node, cx ctx, follow firstInfo, depth int) {
 
 // intersects reports whether two sets share a code point.
 func (s *charSet) intersects(o *charSet) bool {
+	s.norm()
+	o.norm()
 	i, j := 0, 0
 	for i < len(s.r) && j < len(o.r) {
 		a, b := s.r[i], o.r[j]

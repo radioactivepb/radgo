@@ -508,6 +508,16 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
   Programs over 2^22 instructions and nesting over 2000 are SyntaxErrors.
   Capture-heavy patterns run ~9 MB/s (closure matcher: ~5), literals and
   single-character loops 100+ MB/s.
+- Compile cost (2026-12-10, TASKS L30, security R2): classes append
+  ranges and sort once when read (charSet.dirty/norm), strings dedup
+  through a map, A--B--C subtracts B|C once, propSet ranges are decoded
+  once and shared (clipped), and case-fold closures of sets over 256 code
+  points are interned per compile (setMemo; smaller ones fold by member).
+  A 377 KB shuffled class compiles in 0.04 s (31 s before), a 274 KB
+  \q{} class 0.05 s (33 s), \p{L} x 20,000 with iu 0.15 s and 3 MiB kept
+  (22 s, 784 MiB). Compile is now O(n log n) in the pattern, times at most
+  the largest property's ranges (about 700) for unions of properties, so
+  no pattern-size limit was added.
 - Possible follow-ups: test262 property-escape data as extra testdata.
 
 ## Round 2: images and fonts (started 2026-12-07)

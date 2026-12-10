@@ -89,7 +89,8 @@ func CompileOniguruma(pattern string, opts OnigOptions) (*Regexp, error) {
 			addFlags: Flags{IgnoreCase: opts.IgnoreCase, DotAll: opts.DotAll}}
 	}
 	f := Flags{Global: true, Unicode: true, Multiline: true}
-	cx := ctx{multiline: true, unicode: true, onig: true, dir: 1}
+	cx := ctx{multiline: true, unicode: true, onig: true, dir: 1, memo: &setMemo{}}
+	defer cx.memo.release()
 	p, err := compileProg(n, cx, op.ncap)
 	if err != nil {
 		return nil, err

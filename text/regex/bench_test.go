@@ -1,6 +1,9 @@
 package regex
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func BenchmarkCompileRGI(b *testing.B) {
 	for i := 0; i < b.N; i++ {
@@ -31,5 +34,39 @@ func BenchmarkMatch(b *testing.B) {
 				re.FindAllStringSubmatchIndex(in, -1)
 			}
 		})
+	}
+}
+
+// Compile benchmarks for large classes and repeated properties (security
+// R2, TASKS L30).
+func BenchmarkCompileLargeClass(b *testing.B) {
+	pat := "[" + string(shuffledCJK(100000)) + "]" // about 300 KB
+	for i := 0; i < b.N; i++ {
+		MustCompile(pat, "u")
+	}
+}
+
+func BenchmarkCompileLargeQ(b *testing.B) {
+	rs := shuffledCJK(66000)
+	var q strings.Builder
+	q.WriteString(`[\q{`)
+	for i := 0; i+1 < len(rs); i += 2 {
+		if i > 0 {
+			q.WriteByte('|')
+		}
+		q.WriteRune(rs[i])
+		q.WriteRune(rs[i+1])
+	}
+	q.WriteString("}]")
+	pat := q.String() // about 200 KB
+	for i := 0; i < b.N; i++ {
+		MustCompile(pat, "v")
+	}
+}
+
+func BenchmarkCompileRepeatedPropertyIU(b *testing.B) {
+	pat := strings.Repeat(`\p{L}`, 20000)
+	for i := 0; i < b.N; i++ {
+		MustCompile(pat, "iu")
 	}
 }

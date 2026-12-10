@@ -342,7 +342,6 @@ func (r *Root) PopupMenuAt(items []*MenuItem, anchor gfx.Rect, side window.Popup
 // popupMenu is PopupMenuAt for a menu that belongs to owner and takes its
 // theme.
 func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func()) {
-	prevFocus := r.focus
 	m := &menu{items: items, hover: -1}
 	closed := false
 	m.onDone = func() {
@@ -350,11 +349,11 @@ func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side 
 			return
 		}
 		closed = true
+		// Pop puts the focus back where it was when the menu opened,
+		// if that widget can still take it and the user has not moved
+		// it (issue #23).
 		m.closeChild()
 		r.Pop(m.layer)
-		if prevFocus != nil && prevFocus.WidgetBase().root == r {
-			r.SetFocus(prevFocus)
-		}
 		if onClose != nil {
 			onClose()
 		}

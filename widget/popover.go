@@ -11,11 +11,10 @@ const popoverPad = 8
 // popover is the floating panel ShowPopover puts content in.
 type popover struct {
 	Base
-	content   Widget
-	prevFocus Widget
-	layer     *Layer
-	closed    bool
-	onClose   func()
+	content Widget
+	layer   *Layer
+	closed  bool
+	onClose func()
 }
 
 // Measure sizes the popover as its content plus padding on every side.
@@ -78,10 +77,9 @@ func (p *popover) close() {
 	if r == nil {
 		return
 	}
+	// Pop puts the focus back where it was when the popover opened,
+	// if that widget can still take it and the user has not moved it.
 	r.Pop(p.layer)
-	if f := p.prevFocus; f != nil && f.WidgetBase().root == r {
-		r.SetFocus(f)
-	}
 	if p.onClose != nil {
 		p.onClose()
 	}
@@ -91,9 +89,10 @@ func (p *popover) close() {
 // such as the calendar of a date picker below its field. The panel takes
 // the widget's theme and the keyboard focus (Tab cycles inside it), and
 // closes on Escape, on a click outside it, or when close is called; the
-// focus then goes back to where it was. onClose, if set, runs when it
-// closes. It does nothing and returns a no-op while the widget is not in
-// a Root.
+// focus then goes back to where it was, as Root.Pop does: only to a
+// widget that can still take it, and not when the user moved the focus
+// out of the panel. onClose, if set, runs when it closes. It does
+// nothing and returns a no-op while the widget is not in a Root.
 func (b *Base) ShowPopover(content Widget, side window.PopupSide, onClose func()) (close func()) {
 	if b.root == nil || b.self == nil {
 		return func() {}
@@ -108,7 +107,7 @@ func (r *Root) ShowPopoverAt(content Widget, anchor gfx.Rect, side window.PopupS
 }
 
 func (r *Root) showPopover(owner, content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) func() {
-	p := &popover{content: content, prevFocus: r.focus, onClose: onClose}
+	p := &popover{content: content, onClose: onClose}
 	p.Add(content)
 	p.layer = &Layer{Widget: p, Anchor: anchor, Side: side, Dismiss: p.close, Owner: owner}
 	r.Push(p.layer)

@@ -8,23 +8,48 @@ import (
 	"git.radon.win/radon/radlib-go/crypto/pkcs12"
 )
 
-// Decode reads a .p12/.pfx bundle: the private key, its certificate and
-// the rest of the chain.
+// DecodeChain reads a .p12/.pfx bundle: the private key, its certificate
+// and the rest of the chain. Decode reads only files with no CA
+// certificates.
 func Example() {
 	data, err := os.ReadFile("testdata/modern.p12")
 	if err != nil {
 		panic(err)
 	}
-	key, leaf, chain, err := pkcs12.Decode(data, "s3cret")
+	key, leaf, caCerts, err := pkcs12.DecodeChain(data, "s3cret")
 	if err != nil {
 		panic(err)
 	}
-	fmt.Printf("%T %v %d\n", key, leaf != nil, len(chain))
+	fmt.Printf("%T %v %d\n", key, leaf != nil, len(caCerts))
 
-	_, _, _, err = pkcs12.Decode(data, "wrong")
+	_, _, err = pkcs12.Decode(data, "wrong")
 	fmt.Println(err == pkcs12.ErrIncorrectPassword)
 	// Output:
 	// *rsa.PrivateKey true 1
+	// true
+}
+
+// Decode reads a file that holds only a key and its certificate. A file
+// that also holds CA certificates needs DecodeChain.
+func ExampleDecode() {
+	data, err := os.ReadFile("testdata/legacy.p12")
+	if err != nil {
+		panic(err)
+	}
+	key, cert, err := pkcs12.Decode(data, "s3cret")
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("%T %v\n", key, cert != nil)
+
+	data, err = os.ReadFile("testdata/modern.p12") // has a CA certificate
+	if err != nil {
+		panic(err)
+	}
+	_, _, err = pkcs12.Decode(data, "s3cret")
+	fmt.Println(errors.Is(err, pkcs12.ErrExtraCertificates))
+	// Output:
+	// *rsa.PrivateKey true
 	// true
 }
 
@@ -35,7 +60,7 @@ func ExampleDecodeChainWith() {
 	if err != nil {
 		panic(err)
 	}
-	_, _, _, err = pkcs12.Decode(data, "s3cret")
+	_, _, err = pkcs12.Decode(data, "s3cret")
 	fmt.Println(errors.Is(err, pkcs12.ErrNoMAC))
 
 	key, leaf, _, err := pkcs12.DecodeChainWith(data, "s3cret", &pkcs12.DecodeOptions{AllowNoMAC: true})

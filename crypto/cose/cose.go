@@ -64,7 +64,7 @@ const MaxRSABits = 16384
 
 // ErrUnsupported is returned (wrapped) for keys and algorithms this
 // package cannot use.
-var ErrUnsupported = errors.New("cose: unsupported")
+var ErrUnsupported = fmt.Errorf("cose: unsupported: %w", errors.ErrUnsupported)
 
 // ErrVerification is returned when a signature does not verify.
 var ErrVerification = errors.New("cose: signature verification failed")

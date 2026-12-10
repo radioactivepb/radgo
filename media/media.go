@@ -9,6 +9,7 @@ package media
 
 import (
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -154,7 +155,7 @@ type Muxer interface {
 
 // ErrUnsupported is returned for valid files that use a feature the
 // package does not implement.
-var ErrUnsupported = errors.New("media: unsupported feature")
+var ErrUnsupported = fmt.Errorf("media: unsupported feature: %w", errors.ErrUnsupported)
 
 // ToDuration converts ticks in the given time base to a time.Duration,
 // without overflow for any timestamp that fits a Duration.

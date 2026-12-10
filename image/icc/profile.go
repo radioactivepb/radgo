@@ -127,7 +127,7 @@ func (i Intent) String() string {
 // Errors returned by Parse and NewTransform.
 var (
 	ErrNotICC      = errors.New("icc: not an ICC profile")
-	ErrUnsupported = errors.New("icc: unsupported profile")
+	ErrUnsupported = fmt.Errorf("icc: unsupported profile: %w", errors.ErrUnsupported)
 )
 
 // Profile is a parsed ICC profile. It is immutable and safe for concurrent

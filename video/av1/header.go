@@ -8,7 +8,7 @@ import (
 const obuSequenceHeader = 1
 
 var (
-	errUnsupported = errors.New("av1: unsupported feature")
+	errUnsupported = fmt.Errorf("av1: unsupported feature: %w", errors.ErrUnsupported)
 	errInvalid     = errors.New("av1: invalid bitstream")
 )
 

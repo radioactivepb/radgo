@@ -53,7 +53,7 @@ var ErrTooLarge = errors.New("pkcs12: too large")
 // algorithm is not supported, PBMAC1 (RFC 9579) among them. Such a file
 // is rejected even with DecodeOptions.AllowNoMAC: a MAC that cannot be
 // checked is not treated as a missing one.
-var ErrUnsupported = errors.New("pkcs12: unsupported")
+var ErrUnsupported = fmt.Errorf("pkcs12: unsupported: %w", errors.ErrUnsupported)
 
 // Default limits, used when the matching DecodeOptions field is zero.
 const (

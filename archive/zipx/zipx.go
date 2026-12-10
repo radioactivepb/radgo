@@ -47,7 +47,7 @@ var (
 	ErrPassword    = errors.New("zipx: wrong password")
 	ErrNeedPass    = errors.New("zipx: entry is encrypted; a password is needed")
 	ErrAuth        = errors.New("zipx: encrypted data failed authentication")
-	ErrUnsupported = errors.New("zipx: unsupported compression method")
+	ErrUnsupported = fmt.Errorf("zipx: unsupported compression method: %w", errors.ErrUnsupported)
 	ErrChecksum    = errors.New("zipx: checksum mismatch")
 )
 

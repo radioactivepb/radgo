@@ -77,7 +77,7 @@ type Types struct {
 
 // Errors.
 var (
-	ErrUnsupported = errors.New("assoc: not supported on this system")
+	ErrUnsupported = fmt.Errorf("assoc: not supported on this system: %w", errors.ErrUnsupported)
 	ErrNotBundled  = errors.New("assoc: the program is not running from an app bundle")
 )
 

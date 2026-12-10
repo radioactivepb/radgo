@@ -21,7 +21,7 @@ var (
 	ErrNotSfnt     = errors.New("sfnt: not a TrueType or OpenType font")
 	ErrMissing     = errors.New("sfnt: required table missing")
 	ErrMalformed   = errors.New("sfnt: malformed font")
-	ErrUnsupported = errors.New("sfnt: unsupported font format")
+	ErrUnsupported = fmt.Errorf("sfnt: unsupported font format: %w", errors.ErrUnsupported)
 	ErrNoGlyph     = errors.New("sfnt: glyph index out of range")
 )
 

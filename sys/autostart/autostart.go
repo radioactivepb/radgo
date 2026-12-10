@@ -16,6 +16,7 @@ package autostart
 
 import (
 	"errors"
+	"fmt"
 	"os"
 )
 
@@ -37,7 +38,7 @@ type App struct {
 }
 
 // ErrUnsupported is returned on systems without autostart support.
-var ErrUnsupported = errors.New("autostart: not supported on this system")
+var ErrUnsupported = fmt.Errorf("autostart: not supported on this system: %w", errors.ErrUnsupported)
 
 func (a App) command() ([]string, error) {
 	cmd := a.Exec

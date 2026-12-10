@@ -366,20 +366,20 @@ func (l *Loop) Clock() Clock { panic("sketch") }
 // returns ErrClosed if the loop was already closed, and a *PanicError when
 // Options.OnError is nil. Calling Run during a turn panics (see the
 // package doc).
-func (l *Loop) Run(ctx context.Context) error { panic("sketch") }
+func (l *Loop) Run(ctx context.Context) error { return errUnimplemented }
 
 // Step runs one turn on the calling goroutine, which becomes the owner:
 // it reads the clock and queues the timers due at that time, picks one
 // runnable task with the Policy, runs it, and performs a microtask
 // checkpoint. It never blocks and never moves a VirtualClock. It reports
 // whether a task ran. Errors are as for Run.
-func (l *Loop) Step() (bool, error) { panic("sketch") }
+func (l *Loop) Step() (bool, error) { return false, errUnimplemented }
 
 // RunUntilIdle calls Step until no task is runnable and no timer is due
 // at the clock's current time. It returns the number of tasks run. It
 // stops with ErrStepLimit after Options.MaxIdleSteps steps, and early
 // with an error as Run does.
-func (l *Loop) RunUntilIdle() (int, error) { panic("sketch") }
+func (l *Loop) RunUntilIdle() (int, error) { return 0, errUnimplemented }
 
 // Advance moves the loop's *VirtualClock forward by d. It stops at each
 // timer deadline in deadline order, sets the clock to it and calls
@@ -387,7 +387,7 @@ func (l *Loop) RunUntilIdle() (int, error) { panic("sketch") }
 // once more. It returns the total tasks run, ErrNotVirtual if the clock is
 // not virtual, or an error as for RunUntilIdle. A negative d is treated
 // as zero. Advance drives the loop, so it obeys the same rule as Step.
-func (l *Loop) Advance(d time.Duration) (int, error) { panic("sketch") }
+func (l *Loop) Advance(d time.Duration) (int, error) { return 0, errUnimplemented }
 
 // Close closes the loop. From any goroutine it only marks the loop
 // closed, cancels every Global's contexts, calls ScriptHost.Interrupt and
@@ -396,13 +396,13 @@ func (l *Loop) Advance(d time.Duration) (int, error) { panic("sketch") }
 // without running, timers and callbacks are dropped, and Run returns nil.
 // If no Run is active, the next Run or Step does the teardown and returns
 // ErrClosed. Close is idempotent and always returns nil.
-func (l *Loop) Close() error { panic("sketch") }
+func (l *Loop) Close() error { return errUnimplemented }
 
 // Post queues fn as a task, not associated with any document, on the
 // queue for src (8.1.7.2 Queuing tasks). Tasks for a document go through
 // Global.Post. Post never blocks and never runs fn itself. It returns
 // ErrBadSource, ErrQueueFull or ErrClosed. Safe for concurrent use.
-func (l *Loop) Post(src TaskSource, fn func()) error { panic("sketch") }
+func (l *Loop) Post(src TaskSource, fn func()) error { return errUnimplemented }
 
 // PostAfter runs "run steps after a timeout" (8.6 Timers) for a task not
 // associated with a document: after delay on the loop's clock, fn is
@@ -412,7 +412,7 @@ func (l *Loop) Post(src TaskSource, fn func()) error { panic("sketch") }
 // queueing is internal, so the due task is never refused by MaxPending.
 // It returns ErrBadSource or ErrClosed. Owner-only, and so is cancel.
 func (l *Loop) PostAfter(delay time.Duration, src TaskSource, fn func()) (cancel func() bool, err error) {
-	panic("sketch")
+	return nil, errUnimplemented
 }
 
 // CurrentSource returns the task source of the task now running:
@@ -420,3 +420,7 @@ func (l *Loop) PostAfter(delay time.Duration, src TaskSource, fn func()) (cancel
 // inside microtasks (a microtask is not part of its task for timer
 // nesting). Owner-only.
 func (l *Loop) CurrentSource() TaskSource { panic("sketch") }
+
+// errUnimplemented is returned by sketch stubs that have an error
+// result. It wraps errors.ErrUnsupported.
+var errUnimplemented = fmt.Errorf("eventloop: not implemented: %w", errors.ErrUnsupported)

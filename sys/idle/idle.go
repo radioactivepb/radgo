@@ -29,12 +29,13 @@ package idle
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
 // ErrUnsupported is returned when no source of idle time or lock state
 // is available.
-var ErrUnsupported = errors.New("idle: not available on this system")
+var ErrUnsupported = fmt.Errorf("idle: not available on this system: %w", errors.ErrUnsupported)
 
 // Event reports a change: the user went idle (past the Watch threshold)
 // or came back, or the screen locked or unlocked.

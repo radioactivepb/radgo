@@ -13,7 +13,7 @@ import (
 var (
 	// ErrUnsupported is returned by NewWindows on systems without
 	// Windows.Media.Ocr, and when no OCR language is installed.
-	ErrUnsupported = errors.New("ocr: engine not available on this system")
+	ErrUnsupported = fmt.Errorf("ocr: engine not available on this system: %w", errors.ErrUnsupported)
 	// ErrTooLarge is returned for images over Options.MaxPixels.
 	ErrTooLarge = errors.New("ocr: image too large")
 	// ErrModel is returned when the embedded model cannot be loaded.

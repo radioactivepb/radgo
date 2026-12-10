@@ -29,7 +29,7 @@ type Global struct {
 //
 // Stage 1 has one Global per Document. The initial about:blank document,
 // whose Window is reused by the next document, is an open question.
-func (l *Loop) NewGlobal(doc Document, parent *Global) (*Global, error) { panic("sketch") }
+func (l *Loop) NewGlobal(doc Document, parent *Global) (*Global, error) { return nil, errUnimplemented }
 
 // Document returns the global's document, or nil for a worker global or
 // a zero Global. Safe for concurrent use.
@@ -75,7 +75,7 @@ func (g *Global) FullyActive() bool { panic("sketch") }
 // SourceUserInteraction) and MaxPendingPerGlobal, and returns
 // ErrQueueFull, ErrBadSource, ErrGlobalClosed or ErrClosed. It never
 // blocks. Safe for concurrent use.
-func (g *Global) Post(src TaskSource, fn func()) error { panic("sketch") }
+func (g *Global) Post(src TaskSource, fn func()) error { return errUnimplemented }
 
 // PostWait is Post that waits for room instead of returning ErrQueueFull.
 // It returns when the task is queued (nil), when ctx is done (an error
@@ -84,14 +84,14 @@ func (g *Global) Post(src TaskSource, fn func()) error { panic("sketch") }
 // wait for itself; there it panics with ErrWrongGoroutine. Safe for
 // concurrent use from other goroutines.
 func (g *Global) PostWait(ctx context.Context, src TaskSource, fn func()) error {
-	panic("sketch")
+	return errUnimplemented
 }
 
 // PostAfter is Loop.PostAfter for a task associated with g's document.
 // The due task is queued internally and never refused by MaxPending. It
 // returns ErrBadSource or ErrGlobalClosed. Owner-only, and so is cancel.
 func (g *Global) PostAfter(delay time.Duration, src TaskSource, fn func()) (cancel func() bool, err error) {
-	panic("sketch")
+	return nil, errUnimplemented
 }
 
 // Close removes g from its loop: its contexts are cancelled, its queued
@@ -120,12 +120,16 @@ type TimerID int32
 //
 // The JavaScript glue converts the millisecond argument with WebIDL long
 // first, so out-of-range values wrap as they do in browsers.
-func (g *Global) SetTimeout(delay time.Duration, fn func()) (TimerID, error) { panic("sketch") }
+func (g *Global) SetTimeout(delay time.Duration, fn func()) (TimerID, error) {
+	return 0, errUnimplemented
+}
 
 // SetInterval is SetTimeout with repeat true: after fn runs, the timer is
 // set again with the same ID and delay, and the nesting rule applies
 // again, unless fn cleared it. Owner-only.
-func (g *Global) SetInterval(delay time.Duration, fn func()) (TimerID, error) { panic("sketch") }
+func (g *Global) SetInterval(delay time.Duration, fn func()) (TimerID, error) {
+	return 0, errUnimplemented
+}
 
 // ClearTimer removes id from the map of active timers; it serves both
 // clearTimeout and clearInterval. Unknown, zero and negative IDs are
@@ -150,7 +154,7 @@ type FrameCallbackID uint32
 // ErrTooManyCallbacks, ErrGlobalClosed, or ErrUnsupported on a worker
 // global. fn is retained until it runs or is cancelled. Owner-only.
 func (g *Global) RequestAnimationFrame(fn func(ts time.Duration)) (FrameCallbackID, error) {
-	panic("sketch")
+	return 0, errUnimplemented
 }
 
 // CancelAnimationFrame removes id from the map. A callback cancelled by
@@ -185,7 +189,7 @@ func (d IdleDeadline) TimeRemaining() time.Duration { panic("sketch") }
 // no timeout. It returns ErrTooManyCallbacks or ErrGlobalClosed. fn is
 // retained until it runs or is cancelled. Owner-only.
 func (g *Global) RequestIdleCallback(timeout time.Duration, fn func(IdleDeadline)) (IdleCallbackID, error) {
-	panic("sketch")
+	return 0, errUnimplemented
 }
 
 // CancelIdleCallback removes id. Unknown IDs are ignored. Owner-only.

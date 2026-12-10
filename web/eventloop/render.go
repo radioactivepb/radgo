@@ -37,7 +37,7 @@ type FrameSource interface {
 // MaxPending. Frame returns ErrBadFrame for an invalid Frame or a Seq not
 // above the last one, and ErrClosed on a closed loop. Safe for
 // concurrent use.
-func (l *Loop) Frame(f Frame) error { panic("sketch") }
+func (l *Loop) Frame(f Frame) error { return errUnimplemented }
 
 // SetNeedsRendering marks g's document as needing a rendering update (its
 // DOM, style or layout changed), so the loop asks the FrameSource for
@@ -164,4 +164,4 @@ type Rendering struct {
 // offsetWidth, hit testing). It returns the hook's error, and nil
 // without doing anything when the document is not fully active.
 // Owner-only.
-func (l *Loop) UpdateStyleAndLayout(g *Global) error { panic("sketch") }
+func (l *Loop) UpdateStyleAndLayout(g *Global) error { return errUnimplemented }

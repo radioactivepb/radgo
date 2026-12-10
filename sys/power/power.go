@@ -38,6 +38,7 @@ package power
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -114,7 +115,7 @@ type Event struct {
 
 // ErrUnsupported is returned where the system offers no way to do
 // something.
-var ErrUnsupported = errors.New("power: not supported on this system")
+var ErrUnsupported = fmt.Errorf("power: not supported on this system: %w", errors.ErrUnsupported)
 
 // Watch reports power events until ctx ends, which closes the channel.
 // The status is read every interval (at most once a second; 0 means a

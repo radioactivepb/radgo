@@ -58,7 +58,7 @@ func (e *Edit) touches(b Blocks) bool {
 
 // Errors from Rewrite.
 var (
-	ErrUnsupported = errors.New("meta: cannot rewrite metadata in this format")
+	ErrUnsupported = fmt.Errorf("meta: cannot rewrite metadata in this format: %w", errors.ErrUnsupported)
 	ErrTooLarge    = errors.New("meta: block too large for the format")
 )
 

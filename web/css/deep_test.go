@@ -22,6 +22,9 @@ func TestDeepNesting(t *testing.T) {
 		{"at-rules", "@m{", "", 50000},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			if testutil.RaceEnabled || testing.Short() {
+				t.Skip("growth timing is skipped under -race and -short")
+			}
 			testutil.CheckGrowth(t, c.n/8, c.n, 1.6, func(n int) func() {
 				s := c.prefix + strings.Repeat(c.unit, n)
 				return func() {
@@ -47,6 +50,9 @@ func TestLinearBlocks(t *testing.T) {
 		{"", "a:b{} "},
 	} {
 		t.Run(unit.prefix+unit.rep, func(t *testing.T) {
+			if testutil.RaceEnabled || testing.Short() {
+				t.Skip("growth timing is skipped under -race and -short")
+			}
 			testutil.CheckGrowth(t, 10000, 80000, 1.6, func(n int) func() {
 				s := unit.prefix + strings.Repeat(unit.rep, n)
 				return func() {

@@ -144,6 +144,9 @@ func TestPathologicalIndentedLists(t *testing.T) {
 	if testing.Short() {
 		t.Skip("large input")
 	}
+	if testutil.RaceEnabled {
+		t.Skip("growth timing is skipped under -race")
+	}
 	testutil.CheckGrowth(t, 175, 1400, 2.4, func(depth int) func() {
 		src := []byte(buildNestedLists(depth))
 		return func() { parseAndRender(src) }
@@ -157,6 +160,9 @@ func TestPathologicalIndentedLists(t *testing.T) {
 func TestPathologicalEmphasisBeforeLinks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("large input")
+	}
+	if testutil.RaceEnabled {
+		t.Skip("growth timing is skipped under -race")
 	}
 	testutil.CheckGrowth(t, 5000, 40000, 1.6, func(n int) func() {
 		src := []byte(strings.Repeat("*[a](b)", n))
@@ -224,6 +230,9 @@ func TestPathological(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
+			if testutil.RaceEnabled {
+				t.Skip("growth timing is skipped under -race")
+			}
 			testutil.CheckGrowth(t, c.size/8, c.size, c.maxExp, func(n int) func() {
 				src := []byte(c.build(n))
 				return func() { parseAndRender(src) }

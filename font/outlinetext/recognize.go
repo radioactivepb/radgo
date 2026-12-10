@@ -101,8 +101,10 @@ type Options struct {
 	// means touching only.
 	TouchEps float64
 	// MaxGapEm: a larger gap between characters, in em, splits a run.
-	// Zero means 1; +Inf means gaps never split a run. A gap adds one
-	// space per space width it spans, at most 32.
+	// Zero means 1. A gap adds one space per space width it spans, at
+	// most 32. Blobs whose ink gap is more than 0.9 times the taller
+	// one's height (about 0.65 em for capitals) are always split into
+	// separate lines, so values above about 0.7 em have no further effect.
 	MaxGapEm float64
 	// SpaceRatio is the gap, in space widths, that counts as a space.
 	// Zero means 0.5.

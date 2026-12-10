@@ -26,8 +26,10 @@ func TestGapSpaces(t *testing.T) {
 	}
 }
 
-// TestHugeMaxGapEm checks that a huge or infinite MaxGapEm leaves a line
-// readable with bounded spaces (issue #60).
+// TestHugeMaxGapEm only checks that a huge or infinite MaxGapEm leaves a
+// line readable with bounded spaces (issue #60). It never reaches the
+// 32-space cap, because line grouping splits first; TestGapSpaces tests
+// the cap.
 func TestHugeMaxGapEm(t *testing.T) {
 	for _, gapEm := range []float64{1e300, math.Inf(1)} {
 		rz, err := New(&Options{NoSystemFonts: true, MaxCapH: 40, MinCapH: 1, TouchEps: 0.03, MaxGapEm: gapEm})

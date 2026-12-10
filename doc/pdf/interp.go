@@ -127,6 +127,7 @@ type interp struct {
 	ops         int
 	maxOps      int
 	decoded     int64 // bytes of form and glyph streams decoded so far
+	err         error // first form or glyph stream skipped for a limit
 	ps          *pass // the page read decodes are charged to; nil for none
 	actual      []actualText
 	codes       []charCode
@@ -154,9 +155,17 @@ func newInterp(r *Reader, dev device, ctm Matrix) *interp {
 // invocation decodes it again, so without a total a small file could have
 // gigabytes decoded: once the page has decoded Options.MaxStreamSize bytes
 // in all, further streams are skipped.
+//
+// A stream skipped for a limit (this page total, the stream's own
+// MaxStreamSize, or the document's MaxDecodeTotal) is recorded in in.err,
+// so the caller can report the page's content as incomplete, as
+// Page.Contents does. A stream that fails for another reason (a corrupt
+// filter, say) is skipped without an error, as a best-effort reader of a
+// damaged file should.
 func (in *interp) stream(s *Stream) ([]byte, bool) {
 	limit := in.r.opt.MaxStreamSize
 	if in.decoded > limit {
+		in.fail(ErrTooLarge)
 		return nil, false
 	}
 	data, err := in.r.readStream(s, in.ps)
@@ -165,10 +174,20 @@ func (in *interp) stream(s *Stream) ([]byte, bool) {
 		in.decoded += int64(len(data)) + 1024
 	case errors.Is(err, ErrTooLarge):
 		in.decoded += limit // the whole limit was decoded to find that out
+		in.fail(err)
 	default:
 		in.decoded += 64 << 10
 	}
 	return data, err == nil
+}
+
+// fail records err as the reason content was skipped. ErrDecodeBudget
+// replaces an earlier ErrTooLarge, so a caller that stops on a spent
+// document budget (Reader.Text) sees it.
+func (in *interp) fail(err error) {
+	if in.err == nil || errors.Is(err, ErrDecodeBudget) && !errors.Is(in.err, ErrDecodeBudget) {
+		in.err = err
+	}
 }
 
 func (in *interp) res(res Dict, cat, name Name) Object {

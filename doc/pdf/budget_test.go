@@ -68,8 +68,16 @@ func TestFormDecodeBudget(t *testing.T) {
 	if in.decoded <= limit || in.decoded > limit+int64(len(form))+4096 {
 		t.Errorf("decoded %d bytes of forms with a limit of %d", in.decoded, limit)
 	}
-	if _, err := p.Text(); err != nil {
-		t.Errorf("Text: %v", err)
+	if !errors.Is(in.err, ErrTooLarge) {
+		t.Errorf("interp err = %v, want ErrTooLarge for the forms left out", in.err)
+	}
+	// Issue #59: Chars and Text report the skipped forms, as Contents
+	// reports skipped content streams, and keep what they read.
+	if _, err := p.Chars(); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("Chars: err = %v, want ErrTooLarge", err)
+	}
+	if _, err := p.Text(); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("Text: err = %v, want ErrTooLarge", err)
 	}
 }
 
@@ -513,5 +521,60 @@ func TestTextOfPagesCapsErrors(t *testing.T) {
 	}
 	if !errors.Is(err, ErrTooLarge) {
 		t.Error("lost ErrTooLarge")
+	}
+}
+
+// Issue #59: a form left out because the document's decode budget is
+// spent makes Chars and Text return what they read with an error wrapping
+// ErrDecodeBudget, and Reader.Text stops there as it does for content.
+func TestFormDocumentBudgetReported(t *testing.T) {
+	content := "BT /F1 12 Tf 72 700 Td (Hello) Tj ET /F Do"
+	data := budgetPDF(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << /F 5 0 R >> >> >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content),
+		flateStream("/Type /XObject /Subtype /Form /BBox [0 0 10 10]", bytes.Repeat([]byte(" "), 300<<10)),
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>",
+	)
+	open := func() *Reader {
+		r, err := Open(bytes.NewReader(data), int64(len(data)), &Options{MaxDecodeTotal: 64 << 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	p, err := open().Page(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := p.Text()
+	if !errors.Is(err, ErrDecodeBudget) || !strings.Contains(text, "Hello") {
+		t.Errorf("Text = %q, %v; want the text read and ErrDecodeBudget", text, err)
+	}
+	all, err := open().Text()
+	if !errors.Is(err, ErrDecodeBudget) || all != text+"\f" {
+		t.Errorf("Reader.Text = %q, %v; want page 0's text, then a stop with ErrDecodeBudget", all, err)
+	}
+}
+
+// joinPageErr keeps the content error and adds the skipped stream's.
+func TestJoinPageErr(t *testing.T) {
+	if err := joinPageErr(3, nil, nil); err != nil {
+		t.Errorf("nil, nil: %v", err)
+	}
+	err := joinPageErr(3, nil, ErrTooLarge)
+	var pe *pageContentError
+	if !errors.As(err, &pe) || pe.Index != 3 || !errors.Is(err, ErrTooLarge) {
+		t.Errorf("nil, ErrTooLarge: %v", err)
+	}
+	bad := errors.New("pdf: bad filter")
+	err = joinPageErr(3, &pageContentError{Index: 3, Err: bad}, ErrDecodeBudget)
+	if !errors.Is(err, bad) || !errors.Is(err, ErrDecodeBudget) || strings.Count(err.Error(), "page 3") != 1 {
+		t.Errorf("bad, ErrDecodeBudget: %v", err)
+	}
+	err = joinPageErr(3, &pageContentError{Index: 3, Err: ErrTooLarge}, ErrTooLarge)
+	if err.Error() != "pdf: page 3 content incomplete: decoded stream too large" {
+		t.Errorf("ErrTooLarge twice: %v", err)
 	}
 }

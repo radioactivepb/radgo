@@ -328,7 +328,8 @@ type Recipient struct {
 
 // EncryptOptions control Encrypt.
 type EncryptOptions struct {
-	// Encryption is the content encryption "enc", such as A256GCM.
+	// Encryption is the content encryption "enc", such as A256GCM. It is
+	// required.
 	Encryption string
 	// Compress deflates the plaintext first ("zip": "DEF").
 	Compress bool
@@ -352,8 +353,13 @@ type encHooks struct {
 	protectedJS []byte
 }
 
-// Encrypt encrypts plaintext to the recipients.
-func Encrypt(plaintext []byte, opts EncryptOptions, recipients ...Recipient) (*JWE, error) {
+// Encrypt encrypts plaintext to the recipients. opts is required, because
+// opts.Encryption names the content encryption; a nil opts is an error.
+// Encrypt does not modify opts.
+func Encrypt(plaintext []byte, opts *EncryptOptions, recipients ...Recipient) (*JWE, error) {
+	if opts == nil {
+		return nil, errors.New("jose: nil EncryptOptions")
+	}
 	if len(recipients) == 0 {
 		return nil, errors.New("jose: no recipients")
 	}
@@ -647,7 +653,7 @@ func (j *JWE) fullAAD() []byte {
 // EncryptCompact encrypts plaintext to one recipient and returns the
 // compact serialization. protected may be nil.
 func EncryptCompact(plaintext []byte, alg, enc string, key any, protected *Header) (string, error) {
-	j, err := Encrypt(plaintext, EncryptOptions{Encryption: enc, Protected: protected}, Recipient{Algorithm: alg, Key: key})
+	j, err := Encrypt(plaintext, &EncryptOptions{Encryption: enc, Protected: protected}, Recipient{Algorithm: alg, Key: key})
 	if err != nil {
 		return "", err
 	}

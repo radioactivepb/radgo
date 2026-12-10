@@ -45,8 +45,8 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 	darkMode := false
 	bar := widget.NewMenuBar().
 		AddMenu("File",
-			&widget.MenuItem{Label: "New", Shortcut: "Ctrl+N", Action: func() { say("New") }},
-			&widget.MenuItem{Label: "Open…", Shortcut: "Ctrl+O", Action: func() {
+			&widget.MenuItem{Label: "New", Shortcut: "Primary+N", Action: func() { say("New") }},
+			&widget.MenuItem{Label: "Open…", Shortcut: "Primary+O", Action: func() {
 				root.ShowFileDialog(window.FileDialog{
 					Mode: window.OpenFiles, Title: "Open",
 					Filters: []window.FileFilter{
@@ -61,7 +61,7 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 					say(fmt.Sprint("Open: ", e.Paths))
 				})
 			}},
-			&widget.MenuItem{Label: "Save As…", Shortcut: "Ctrl+Shift+S", Action: func() {
+			&widget.MenuItem{Label: "Save As…", Shortcut: "Primary+Shift+S", Action: func() {
 				root.ShowFileDialog(window.FileDialog{Mode: window.SaveFile, Name: "untitled.txt"}, func(e window.FileDialogEvent) {
 					if e.Err != nil {
 						say(e.Err.Error())
@@ -75,7 +75,7 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 				{Label: "plan.md", Action: func() { say("plan.md") }},
 			}},
 			widget.Sep(),
-			&widget.MenuItem{Label: "Quit", Shortcut: "Ctrl+Q", Action: func() {
+			&widget.MenuItem{Label: "Quit", Shortcut: "Primary+Q", Action: func() {
 				if w, ok := root.Host().(*window.Window); ok {
 					w.Close()
 				}

@@ -7,13 +7,13 @@ import (
 	_ "image/png"
 	"os"
 	"path"
-	"runtime"
 	"strings"
 	"time"
 
 	_ "git.radon.win/radon/radlib-go/image/webp"
 	"git.radon.win/radon/radui-go/text"
 	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/window"
 )
 
 func textOpts(w float64) text.Options { return text.Options{MaxWidth: w, Truncate: true} }
@@ -150,49 +150,47 @@ func (a *App) openGuide() {
 	a.open(rel)
 }
 
-// shortcuts is the Help → Keyboard Shortcuts table, in Markdown.
-const shortcuts = `| Keys | Action |
-|:-----|:-------|
-| Ctrl+N | New note |
-| Ctrl+Shift+N | New folder |
-| Ctrl+S | Save now (notes also save by themselves) |
-| Ctrl+Shift+E | Export the note as PDF |
-| Ctrl+W | Close the tab |
-| Ctrl+Tab, Ctrl+Page Down | Next tab |
-| Ctrl+Shift+Tab, Ctrl+Page Up | Previous tab |
-| Ctrl+F | Search notes |
-| F2 | Rename |
-| Ctrl+B, Ctrl+I | Bold, italic |
-| Ctrl+K | Link |
-| Ctrl+E | Editor, preview, or both |
-| Ctrl+\ | Show or hide the sidebar |
-| Ctrl+/ | This list |
-| Ctrl+Q | Quit |
-`
+// shortcuts is the Help → Keyboard Shortcuts list: each row's keys, in
+// window.ParseShortcut form, and what they do. "Primary" is Command on
+// macOS and Control elsewhere; tab cycling stays on Control everywhere,
+// as Mac apps do.
+var shortcuts = []struct{ keys, action string }{
+	{"Primary+N", "New note"},
+	{"Primary+Shift+N", "New folder"},
+	{"Primary+S", "Save now (notes also save by themselves)"},
+	{"Primary+Shift+E", "Export the note as PDF"},
+	{"Primary+W", "Close the tab"},
+	{"Ctrl+Tab, Ctrl+Page Down", "Next tab"},
+	{"Ctrl+Shift+Tab, Ctrl+Page Up", "Previous tab"},
+	{"Primary+F", "Search notes"},
+	{"F2", "Rename"},
+	{"Primary+B, Primary+I", "Bold, italic"},
+	{"Primary+K", "Link"},
+	{"Primary+E", "Editor, preview, or both"},
+	{"Primary+\\", "Show or hide the sidebar"},
+	{"Primary+/", "This list"},
+	{"Primary+Q", "Quit"},
+}
 
-// macKeys says whether shortcut labels are written for macOS, where
-// App.key uses Command (widget.ModCommand) in place of Control.
-var macKeys = runtime.GOOS == "darwin"
-
-// platformKeys writes the shortcuts in s, given with Ctrl, for this
-// platform: on macOS Ctrl becomes ⌘, except for tab cycling, which
-// stays on Control. Menu bar labels go through it too, because a
-// MenuItem's Shortcut binds the key it names: "Ctrl+E" there would bind
-// Control-E on a Mac.
-func platformKeys(s string) string {
-	if !macKeys {
-		return s
+// shortcutsMarkdown is the shortcuts list as a Markdown table, each key
+// written the platform's way (window.Shortcut.String: "⌘N" on macOS,
+// "Ctrl+N" elsewhere).
+func shortcutsMarkdown() string {
+	var b strings.Builder
+	b.WriteString("| Keys | Action |\n|:-----|:-------|\n")
+	for _, s := range shortcuts {
+		keys := strings.Split(s.keys, ", ")
+		for i, k := range keys {
+			keys[i] = window.MustParseShortcut(k).String()
+		}
+		b.WriteString("| " + strings.Join(keys, ", ") + " | " + s.action + " |\n")
 	}
-	s = strings.ReplaceAll(s, "Ctrl+", "⌘")
-	s = strings.ReplaceAll(s, "⌘Tab", "Ctrl+Tab")
-	s = strings.ReplaceAll(s, "⌘Shift+Tab", "Ctrl+Shift+Tab")
-	s = strings.ReplaceAll(s, "⌘Page", "Ctrl+Page")
-	return s
+	return b.String()
 }
 
 // showShortcuts lists the keyboard shortcuts in a dialog.
 func (a *App) showShortcuts() {
-	view := widget.NewMarkdownView(platformKeys(shortcuts))
+	view := widget.NewMarkdownView(shortcutsMarkdown())
 	var d *widget.Dialog
 	ok := widget.NewButton("Close", func() { d.Close() })
 	ok.Kind = widget.ButtonPrimary

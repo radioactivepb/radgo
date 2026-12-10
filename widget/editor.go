@@ -911,30 +911,22 @@ func (ed *editor) editMenu(after func()) []*MenuItem {
 		}
 	}
 	return []*MenuItem{
-		{Label: "Undo", Shortcut: shortcutLabel("Z"), Disabled: ro || len(ed.undo) == 0, Action: run(func() { ed.doUndo(false) })},
-		{Label: "Redo", Shortcut: shortcutLabel("Shift+Z"), Disabled: ro || len(ed.redo) == 0, Action: run(func() { ed.doUndo(true) })},
+		{Label: "Undo", Shortcut: "Primary+Z", Disabled: ro || len(ed.undo) == 0, Action: run(func() { ed.doUndo(false) })},
+		{Label: "Redo", Shortcut: "Primary+Shift+Z", Disabled: ro || len(ed.redo) == 0, Action: run(func() { ed.doUndo(true) })},
 		Sep(),
-		{Label: "Cut", Shortcut: shortcutLabel("X"), Disabled: ro || !sel || r == nil, Action: run(func() {
+		{Label: "Cut", Shortcut: "Primary+X", Disabled: ro || !sel || r == nil, Action: run(func() {
 			r.SetClipboard(ed.selectedText())
 			ed.insert("", kindNone)
 		})},
-		{Label: "Copy", Shortcut: shortcutLabel("C"), Disabled: !sel || r == nil, Action: run(func() { r.SetClipboard(ed.selectedText()) })},
-		{Label: "Paste", Shortcut: shortcutLabel("V"), Disabled: ro || r == nil, Action: run(func() { ed.paste(r.Clipboard()) })},
+		{Label: "Copy", Shortcut: "Primary+C", Disabled: !sel || r == nil, Action: run(func() { r.SetClipboard(ed.selectedText()) })},
+		{Label: "Paste", Shortcut: "Primary+V", Disabled: ro || r == nil, Action: run(func() { ed.paste(r.Clipboard()) })},
 		Sep(),
-		{Label: "Select All", Shortcut: shortcutLabel("A"), Action: func() {
+		{Label: "Select All", Shortcut: "Primary+A", Action: func() {
 			ed.anchor, ed.caret = 0, len(ed.text)
 			ed.owner.Invalidate()
 			ed.publishPrimary()
 		}},
 	}
-}
-
-// shortcutLabel names the command-key shortcut for key.
-func shortcutLabel(key string) string {
-	if macKeys {
-		return "⌘" + key
-	}
-	return "Ctrl+" + key
 }
 
 // tabKey handles Tab (outdent false) or Shift+Tab (outdent true): a bare

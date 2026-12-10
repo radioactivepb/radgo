@@ -1,4 +1,13 @@
-> EXPERIMENTAL design, WORK IN PROGRESS: not built; open questions decided at build time.
+> Built on feat/17-primary-shortcut (issue #17). This file is the design record; where the code
+> differs, the code and its godoc win. Decisions made at build time:
+> - Open question 1: Super reads "Super" on Linux, "Win" on Windows.
+> - Open question 2: a label that doesn't parse is shown as written, with no log.
+> - Open question 3: order Ctrl+Alt+Shift+Super on Linux and Windows.
+> - A bare "+" (the Plus key, no modifiers) stays valid, as before, so that every Shortcut String
+>   writes parses back; "Ctrl+Ctrl+S" and other repeated modifier names are errors.
+> - No per-menu parse cache: MenuBar.Shortcut parses each label per key press, as it did before;
+>   add a cache if profiles show it.
+> - KeyPageUp/PageDown and the Lock and Print Screen keys are written with a space ("Page Down").
 
 # Sketch: one `Primary+` shortcut token, resolved in `window`
 

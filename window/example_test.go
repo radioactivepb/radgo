@@ -54,3 +54,32 @@ func ExampleParseKey() {
 	// / true
 	// Unknown false
 }
+
+// "Primary" is Command on macOS and Control elsewhere, so one string
+// serves every platform. String formats the shortcut the platform's way
+// ("⇧⌘Z" on macOS, "Ctrl+Shift+Z" on Linux and Windows).
+func ExampleParseShortcut() {
+	sc, err := window.ParseShortcut("Primary+Shift+Z")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(sc.Mods == window.ModPrimary|window.ModShift, sc.Key)
+	_, err = window.ParseShortcut("Primary+")
+	fmt.Println(err)
+	// Output:
+	// true Z
+	// window: bad shortcut: "Primary+"
+}
+
+// Match a shortcut against key events in a poll loop; the menu or help
+// text shows sc.String().
+func ExampleShortcut_Match() {
+	save := window.MustParseShortcut("Primary+S")
+	ev := window.KeyEvent{Key: window.KeyS, Mods: window.ModPrimary | window.ModCapsLock, Pressed: true}
+	fmt.Println(save.Match(ev))
+	ev.Mods |= window.ModShift
+	fmt.Println(save.Match(ev))
+	// Output:
+	// true
+	// false
+}

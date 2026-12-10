@@ -115,3 +115,60 @@ func FuzzSeekable(f *testing.F) {
 		r.ReadAt(buf, r.Size()/2)
 	})
 }
+
+var (
+	_ io.ReaderAt   = (*SeekableReader)(nil)
+	_ io.ReadSeeker = (*SeekableReader)(nil)
+	_ io.Closer     = (*SeekableReader)(nil)
+)
+
+// TestSeekableReaderMethods covers the documented methods: Seek and Read
+// share a position that ReadAt leaves alone, seeking past the end gives
+// io.EOF, and the reader works again after Close.
+func TestSeekableReaderMethods(t *testing.T) {
+	want := seekInput()[:300000]
+	comp := seekableMethodsInput(t, want)
+	r, err := NewSeekableReader(bytes.NewReader(comp), int64(len(comp)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Segments() != 3 {
+		t.Fatalf("Segments() = %d, want 3", r.Segments())
+	}
+	if pos, err := r.Seek(150000, io.SeekStart); pos != 150000 || err != nil {
+		t.Fatalf("Seek = %d, %v", pos, err)
+	}
+	at := make([]byte, 10)
+	if _, err := r.ReadAt(at, 10); err != nil || !bytes.Equal(at, want[10:20]) {
+		t.Fatalf("ReadAt: %v", err)
+	}
+	p := make([]byte, 100)
+	if _, err := io.ReadFull(r, p); err != nil || !bytes.Equal(p, want[150000:150100]) {
+		t.Fatalf("Read after Seek: %v", err)
+	}
+	if pos, _ := r.Seek(-100, io.SeekEnd); pos != int64(len(want))-100 {
+		t.Fatalf("Seek from end = %d", pos)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rest, err := io.ReadAll(r)
+	if err != nil || !bytes.Equal(rest, want[len(want)-100:]) {
+		t.Fatalf("Read after Close: %d bytes, %v", len(rest), err)
+	}
+	r.Seek(int64(len(want))+5, io.SeekStart)
+	if n, err := r.Read(p); n != 0 || err != io.EOF {
+		t.Fatalf("Read past end = %d, %v", n, err)
+	}
+	if _, err := r.Seek(-1, io.SeekStart); err == nil {
+		t.Fatal("Seek to a negative position: no error")
+	}
+}
+
+func seekableMethodsInput(t *testing.T, want []byte) []byte {
+	comp, err := Encode(want, &WriterOptions{Level: 1, BlockSize: 100000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return comp
+}

@@ -14,9 +14,43 @@ import (
 // that ends every xz stream. Access is fast when the file has many blocks,
 // as made by xz -T, xz --block-size or a Writer with BlockSize set; a
 // single-block file is decoded from its start for every backward seek.
+//
+// A SeekableReader implements io.ReaderAt, io.ReadSeeker and io.Closer.
+// Its methods may be called from several goroutines; they run one at a
+// time. Read and Seek share one position.
 type SeekableReader struct {
-	*seekable.Reader
+	r *seekable.Reader
 }
+
+// Read reads uncompressed bytes from the current position, decoding
+// blocks as needed, and returns io.EOF at the end of the data.
+func (z SeekableReader) Read(p []byte) (int, error) { return z.r.Read(p) }
+
+// ReadAt reads len(p) uncompressed bytes from offset off, independent of
+// the position Read and Seek use. It returns io.EOF if fewer bytes
+// remain. ReadAt calls are serialized, so the source is never read
+// concurrently, and the decoder of the block read last is kept, so
+// reading forward decodes each block once; reading backward within a
+// block decodes it again from its start.
+func (z SeekableReader) ReadAt(p []byte, off int64) (int, error) { return z.r.ReadAt(p, off) }
+
+// Seek sets the position for the next Read, in uncompressed bytes, as
+// io.Seeker does. Seeking past the end is allowed; Read there returns
+// io.EOF. Nothing is decoded until the next Read.
+func (z SeekableReader) Seek(offset int64, whence int) (int64, error) {
+	return z.r.Seek(offset, whence)
+}
+
+// Close releases the open block decoder. It does not close the source.
+// The reader stays usable: a later read opens a decoder again.
+func (z SeekableReader) Close() error { return z.r.Close() }
+
+// Size returns the uncompressed size in bytes.
+func (z SeekableReader) Size() int64 { return z.r.Size() }
+
+// Segments returns the number of non-empty blocks, the units that are
+// decoded independently.
+func (z SeekableReader) Segments() int { return z.r.Segments() }
 
 type blockLoc struct {
 	off, size int64 // block start and padded size in the file
@@ -113,7 +147,7 @@ func NewSeekableReader(ra io.ReaderAt, size int64) (*SeekableReader, error) {
 	if err != nil {
 		return nil, ErrCorrupt
 	}
-	return &SeekableReader{r}, nil
+	return &SeekableReader{r: r}, nil
 }
 
 // parseIndex parses a complete index, including its CRC32.

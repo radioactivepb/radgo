@@ -42,9 +42,13 @@
 //
 // Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on synthetic photos
 // of line drawings; not yet checked against a corpus of real phone
-// photos. Page detection (an Otsu threshold on a downscaled copy, then
-// the largest bright region) needs the paper to be brighter than what
-// surrounds it. Its tests use drawn images only.
+// photos. Page detection (thresholds on a downscaled copy, then the
+// largest bright region) needs the paper to be brighter than what
+// surrounds it. Each outline is checked: every side must run along a
+// sharp dark-to-bright edge for most of its length, so an object nearly
+// as bright as the paper touching the sheet, or a shadow across it, gives
+// no page (PageFound false) rather than a wrong outline. A sheet cut off
+// by the photo's edge still gives an outline along that edge. Its tests use drawn images only.
 // tools/synth_photo.py (a Python helper, not used by the Go code) renders the synthetic photos
 // and scans it was tuned on.
 //

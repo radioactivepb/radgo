@@ -3870,7 +3870,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - crypto/cose: RSA exponents over 2^31-1 are refused; `Sign1.Algorithm` returns 0 for an alg that does not fit an int.
 - encoding/cbor: a map key that cannot be hashed in Go is a `*SyntaxError` (was a panic).
 - net/ssh: the null cipher reads back an empty payload.
-- image/gfx: drawing under a clip gives, inside the clip, exactly the pixels of the unclipped drawing (fills, strokes, images, path clips, shadows). Box-blurred shadows and masks (`DrawShadow`, `BlurMask`) can differ from v0.5.0 by one level where the old float32 running sums rounded the other way. See "image/gfx: clip-invariant rasterization".
+- image/gfx: drawing under a clip gives, inside the clip, exactly the pixels of the unclipped drawing (fills, strokes, images, path clips, shadows, masks, in every blend mode). Under an unbounded mode (Src, SrcIn, SrcOut, DstIn, DstAtop) `DrawShadow`, and `DrawMask` placed too far out to touch the surface, now clear the clip as `Fill` does instead of drawing nothing. Box-blurred shadows and masks (`DrawShadow`, `BlurMask`) can differ from v0.5.0 by one level where the old float32 running sums rounded the other way. See "image/gfx: clip-invariant rasterization".
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 
@@ -3908,6 +3908,15 @@ shape on 1200×800): 13 µs → 36 µs; BenchmarkClipShadowSmall 0.51 →
 0.77 ms; full repaints unchanged within noise. radui's stripCanvas
 column workaround (about +20% on full repaints) can be removed once
 radui pins a radlib with this fix.
+
+Follow-up (fix/gfx-shadow-unbounded): DrawShadow returned before
+compositing when the clip was out of the shadow's reach, so under an
+unbounded blend mode the clip was not cleared, though unclipped (or with
+the shadow in reach) it was. It and DrawMask's too-far-out return now
+compose an empty shape (Surface.composeNothing). TestClipInvariance runs
+each seed again with extras (unbounded modes, SaveLayer, DrawMask) and
+adds fractional, empty and off-surface clips; TestUnboundedClipOutOfReach
+pins the case.
 
 Not covered: Blur, SaveFilterLayer and BackdropFilter filter the pixels
 within the clip or layer, so their results near the clip edge depend on

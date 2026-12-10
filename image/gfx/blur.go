@@ -67,7 +67,8 @@ func boxPlan(d int) blurPlan {
 }
 
 // line blurs n samples in a (in place, using b and, for box blurs, t of
-// at least 2n as scratch), treating samples outside as zero.
+// at least 2n as scratch), treating samples outside as zero. Kernel
+// plans do not use t; callers pass nil.
 //
 // Box blurs keep unnormalised sums, which are whole numbers and exact in
 // float64, and divide once at the end: running sums of rounded averages
@@ -86,6 +87,9 @@ func (p *blurPlan) line(a, b []float32, t []float64) {
 		}
 		copy(a, b)
 		return
+	}
+	if len(t) < 2*n {
+		panic("gfx: blur scratch shorter than 2n")
 	}
 	x, y := t[:n], t[n:2*n]
 	for i, v := range a {
@@ -232,6 +236,9 @@ func (s *Surface) DrawShadow(p *Path, offset Point, blur float64, c Color) {
 	shift := image.Pt(ox, oy)
 	vis := box.Intersect(s.st.clip.Sub(shift).Inset(-plan.pad))
 	if vis.Empty() {
+		// Unbounded modes still clear the clip, as they do when the
+		// shadow is in reach.
+		s.composeNothing()
 		return
 	}
 	frame := box.Intersect(s.Bounds().Sub(shift).Inset(-plan.pad))

@@ -3,7 +3,14 @@
 //
 // The digests match libsodium's crypto_generichash and Python's
 // hashlib.blake2b. Signature formats such as minisign and Argon2 build on
-// it.
+// it. New256 and New512 have the golang.org/x/crypto/blake2b signatures:
+//
+//	h, err := blake2b.New256(nil) // nil key: the plain hash
+//	if err != nil {
+//		return err
+//	}
+//	h.Write(data)
+//	digest := h.Sum(nil)
 package blake2b
 
 import (
@@ -56,7 +63,8 @@ var errSize = errors.New("blake2b: digest size must be 1 to 64 bytes")
 var errKey = errors.New("blake2b: key longer than 64 bytes")
 
 // New returns a BLAKE2b hash with a digest of size bytes (1 to 64), keyed
-// with key if it is not empty (up to 64 bytes).
+// with key if it is not empty (up to MaxKey bytes). It returns an error
+// if size is outside 1 to 64 or key is longer than MaxKey.
 func New(size int, key []byte) (hash.Hash, error) {
 	if size < 1 || size > Size {
 		return nil, errSize
@@ -70,16 +78,20 @@ func New(size int, key []byte) (hash.Hash, error) {
 	return d, nil
 }
 
-// New512 returns an unkeyed BLAKE2b-512 hash.
-func New512() hash.Hash {
-	d, _ := New(Size, nil)
-	return d
+// New512 returns a BLAKE2b-512 hash, keyed with key if it is not empty
+// (a MAC). A nil key gives the plain hash. It returns an error only if
+// key is longer than MaxKey bytes. The signature matches
+// golang.org/x/crypto/blake2b.
+func New512(key []byte) (hash.Hash, error) {
+	return New(Size, key)
 }
 
-// New256 returns an unkeyed BLAKE2b-256 hash.
-func New256() hash.Hash {
-	d, _ := New(Size256, nil)
-	return d
+// New256 returns a BLAKE2b-256 hash, keyed with key if it is not empty
+// (a MAC). A nil key gives the plain hash. It returns an error only if
+// key is longer than MaxKey bytes. The signature matches
+// golang.org/x/crypto/blake2b.
+func New256(key []byte) (hash.Hash, error) {
+	return New(Size256, key)
 }
 
 // Sum512 returns the BLAKE2b-512 digest of data.

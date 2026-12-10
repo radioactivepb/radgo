@@ -376,3 +376,38 @@ func TestObjStmIndexHigh(t *testing.T) {
 		}
 	}
 }
+
+// Reader.Text goes on past a page whose content is incomplete: the other
+// pages' text is returned with a joined error that still matches
+// ErrTooLarge, and the message names the page without repeating "pdf:".
+func TestReaderTextContinuesPastIncompletePage(t *testing.T) {
+	big := flateStream("", bytes.Repeat([]byte(" "), 2<<20))
+	page := func(n int) string {
+		return fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>", n)
+	}
+	data := budgetPDF(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>",
+		page(6), page(7), page(8),
+		big,
+		flateStream("", []byte("BT /F1 12 Tf 72 700 Td (second) Tj ET")),
+		flateStream("", []byte("BT /F1 12 Tf 72 700 Td (third) Tj ET")),
+	)
+	r, err := Open(bytes.NewReader(data), int64(len(data)), &Options{MaxStreamSize: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := r.Text()
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v, want ErrTooLarge", err)
+	}
+	if !strings.Contains(text, "second") || !strings.Contains(text, "third") {
+		t.Errorf("text = %q, want pages 2 and 3", text)
+	}
+	if n := strings.Count(text, "\f"); n != 3 {
+		t.Errorf("%d form feeds, want 3", n)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "page 0 content incomplete") || strings.Count(msg, "pdf:") != 1 {
+		t.Errorf("message = %q, want the page named and \"pdf:\" once", msg)
+	}
+}

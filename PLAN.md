@@ -537,6 +537,35 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
   The matcher charges the scan over a name's groups (one step per 8)
   against the work budgets. Contexts a program keeps drop the compile
   memo (ctx.kept).
+- Cost bounds (2026-12-10, security R5, R6, R7, branch fix/regex-r5-r7):
+  the step counted by the work budgets now also covers 4 instructions
+  run (instsPerStep), 8 literal or v-class string characters compared,
+  and 16 capture slots cleared by a loop iteration, saved or compared by
+  a lookaround, or reset between attempts (slotWork). Before, a path
+  could run any number of instructions between two backtracks, so the
+  R6 pattern (65,536-group alternation, which also gets the largest
+  per-unit allowance, then a loop of 60 a?) cost 270 ns a step: 100 KB
+  ran 31.7 s, now 4.4 s, and 400 KB 112 s, now 15.2 s (37 to 41 ns a
+  step, inside the documented 60 s per MB; other worst shapes 7 to 30 ns).
+  Ordinary matching speed is unchanged within noise. FindAll* has a
+  result budget (Regexp.ResultLimit, default DefaultResultLimit = 1<<22
+  ints plus min(2*(NumGroups()+1), DefaultMaxResultPerUnit = 256) per
+  code unit; truncates like SearchLimit, undetectably): patterns with up
+  to 127 groups are never cut (a 40-group lexer over 1 MB returns all its
+  matches), and a|(b)x65,536 on 500 bytes, which kept 508 MiB (1,016 MiB
+  allocated), now keeps 32 MiB. A literal or back reference is charged
+  for the units compared up to and including the first mismatch, not its
+  whole length (round 2: charging the length made a+1000 b over 1 MB of
+  a stop with ErrBacktrackLimit); helpers
+  copy only what they return (exec hands the capture slots to a
+  callback), so MatchString on that pattern allocates 5 KiB, not 2 MiB.
+  ExecUTF16 still allocates 2*(NumGroups()+1) ints per match, which its
+  Match.Groups needs. Compile memoizes first sets (setMemo.firsts) and
+  capture ranges (compiler.caps): a right-nested alternation 1900 deep
+  went from 3.0 s and 732 MiB to 16 ms and 4 MiB. The first-set memo is
+  still quadratic in memory for right-nested alternations of distinct
+  characters (each level's set holds every character below it), capped
+  by maxNesting: 43 MiB and 75 ms at depth 1800.
 - Possible follow-ups: test262 property-escape data as extra testdata.
 
 ## Round 2: images and fonts (started 2026-12-07)
@@ -3880,6 +3909,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - crypto/cose: RSA exponents over 2^31-1 are refused; `Sign1.Algorithm` returns 0 for an alg that does not fit an int.
 - encoding/cbor: a map key that cannot be hashed in Go is a `*SyntaxError` (was a panic).
 - net/ssh: the null cipher reads back an empty payload.
+- text/regex: every instruction the matcher runs, literal characters compared and capture slots cleared or saved count against `BacktrackLimit` and `SearchLimit` (a step is now a backtrack, a loop iteration, 4 instructions, 8 characters or 16 slots), so a match may stop with `ErrBacktrackLimit` sooner than before, and callers that set tight custom `BacktrackLimit` or `SearchLimit` values will see `ErrBacktrackLimit` more often; new `Regexp.ResultLimit`, `DefaultResultLimit` and `DefaultMaxResultPerUnit`: `FindAllStringSubmatchIndex` stops, silently, before its result passes 4 Mi ints plus, per input code unit, the ints of one match up to 256 by default (patterns with up to 127 groups are never cut short; loop `ExecUTF16` for a result that is known complete); compiling deeply nested alternations and lookarounds takes linear time, but the first-set memo is still quadratic in memory for right-nested alternations of distinct characters, capped by the nesting limit at about 43 MiB and 75 ms (security R5, R6, R7).
 - image/gfx: drawing under a clip gives, inside the clip, exactly the pixels of the unclipped drawing (fills, strokes, images, path clips, shadows, masks, in every blend mode). Under an unbounded mode (Src, SrcIn, SrcOut, DstIn, DstAtop) `DrawShadow`, and `DrawMask` placed too far out to touch the surface, now clear the clip as `Fill` does instead of drawing nothing. Box-blurred shadows and masks (`DrawShadow`, `BlurMask`) can differ from v0.5.0 by one level where the old float32 running sums rounded the other way. See "image/gfx: clip-invariant rasterization".
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)

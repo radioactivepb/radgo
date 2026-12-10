@@ -433,7 +433,8 @@ func foldAll(r [][2]rune, unicode bool) [][2]rune {
 // iu) computes and keeps one closure, not one per use. Not safe for
 // concurrent use; release drops the map once compiling is done.
 type setMemo struct {
-	folds map[string][][2]rune
+	folds  map[string][][2]rune
+	firsts map[firstKey]firstInfo // see firstOf
 }
 
 func (m *setMemo) fold(r [][2]rune, unicode bool) [][2]rune {
@@ -461,6 +462,7 @@ func (m *setMemo) fold(r [][2]rune, unicode bool) [][2]rune {
 func (m *setMemo) release() {
 	if m != nil {
 		m.folds = nil
+		m.firsts = nil
 	}
 }
 

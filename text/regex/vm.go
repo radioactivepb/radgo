@@ -87,11 +87,19 @@ func (p *prog) getVM(ncaps int) *vm {
 	return &vm{p: p, caps: make([]int, ncaps), regs: make([]int, p.nreg)}
 }
 
-// putVM keeps a machine for reuse, unless a search grew its stacks
-// unusually large.
+// putVM keeps a machine for reuse. Stacks a search grew unusually large
+// are dropped, but the machine and its capture and register slices,
+// which are as large as the pattern has groups, are kept, so that a
+// pattern with thousands of groups does not allocate them on every call.
 func (p *prog) putVM(m *vm) {
-	if cap(m.stack) > 1<<16 || cap(m.pos) > 1<<16 || cap(m.snaps) > 1<<16 {
-		return
+	if cap(m.stack) > 1<<16 {
+		m.stack = nil
+	}
+	if cap(m.pos) > 1<<16 {
+		m.pos = nil
+	}
+	if cap(m.snaps) > 1<<16 {
+		m.snaps = nil
 	}
 	m.in = nil
 	p.vms.Put(m)
@@ -99,6 +107,14 @@ func (p *prog) putVM(m *vm) {
 
 // maxInsts bounds the program size; larger patterns are syntax errors.
 const maxInsts = 1 << 22
+
+// instsPerStep is how many instructions the matcher runs for one step of
+// the work budgets, on top of the steps for backtracking and loop
+// iterations. Without it the time of a step was not bounded: between two
+// backtracks a path can run through any number of instructions, so a
+// large pattern (which also gets the largest per-character allowance)
+// could make each step cost 270 ns instead of 30 to 60 (security R6).
+const instsPerStep = 4
 
 // maxStack bounds the backtrack stack (16 bytes an entry, so 256 MB);
 // past it ExecUTF16 returns ErrStackLimit. (?:a|b)* gets millions of
@@ -322,7 +338,7 @@ func (cm *compiler) gen(n *node, cx ctx) {
 	case nSearchStart:
 		cm.emit(inst{op: opGPos})
 	case nAtomic:
-		lo, hi := capRange(n.subs[0])
+		lo, hi := cm.capRange(n.subs[0])
 		li := lookInfo{atomic: true, reg: cm.reg(1), capLo: 2 * lo, capHi: 2 * (hi + 1)}
 		if hi < lo {
 			li.capLo, li.capHi = 0, 0
@@ -342,7 +358,7 @@ func (cm *compiler) gen(n *node, cx ctx) {
 		if !n.ahead {
 			c2.dir = -1
 		}
-		lo, hi := capRange(n.subs[0])
+		lo, hi := cm.capRange(n.subs[0])
 		li := lookInfo{negate: n.negate, reg: cm.reg(1), capLo: 2 * lo, capHi: 2 * (hi + 1)}
 		if hi < lo {
 			li.capLo, li.capHi = 0, 0
@@ -363,19 +379,27 @@ func (cm *compiler) gen(n *node, cx ctx) {
 }
 
 // capRange returns the lowest and highest capture group inside n
-// (hi < lo when there are none).
-func capRange(n *node) (lo, hi int) {
-	lo, hi = 1<<30, -1
-	var walk func(n *node)
-	walk = func(n *node) {
-		if n.kind == nGroup && n.group > 0 {
-			lo, hi = min(lo, n.group), max(hi, n.group)
-		}
-		for _, s := range n.subs {
-			walk(s)
-		}
+// (hi < lo when there are none). Results are kept per node, so that
+// lookarounds nested d deep cost d walks, not d*d (security R7).
+func (cm *compiler) capRange(n *node) (lo, hi int) {
+	if r, ok := cm.caps[n]; ok {
+		return r[0], r[1]
 	}
-	walk(n)
+	lo, hi = 1<<30, -1
+	if n.kind == nGroup && n.group > 0 {
+		lo, hi = n.group, n.group
+	}
+	if len(n.subs) == 0 {
+		return lo, hi
+	}
+	for _, s := range n.subs {
+		l, h := cm.capRange(s)
+		lo, hi = min(lo, l), max(hi, h)
+	}
+	if cm.caps == nil {
+		cm.caps = map[*node][2]int{}
+	}
+	cm.caps[n] = [2]int{lo, hi}
 	return lo, hi
 }
 
@@ -559,7 +583,9 @@ func (m *vm) step() bool {
 
 // scanned charges the work of a scan that consumed n characters without
 // leaving a backtrack entry for each (a possessive or failed repeat, a
-// back reference): one unit for every 8 characters. Without it
+// back reference): one unit for every 8 characters. Literal strings
+// compared, and work over capture slots (see slotWork), are charged the
+// same way. Without it
 // BacktrackLimit and SearchLimit would not bound x*y over a long run of x,
 // which is quadratic.
 func (m *vm) scanned(n int) bool {
@@ -570,6 +596,11 @@ func (m *vm) scanned(n int) bool {
 	}
 	return true
 }
+
+// slotWork converts work over n capture slots (clearing a loop's groups,
+// copying or comparing a lookaround's snapshot) into the units scanned
+// charges: a slot costs about half as much as a scanned character.
+func slotWork(n int) int { return n >> 1 }
 
 func readDir(in []uint16, i int, back, unicode bool) (c rune, next int, ok bool) {
 	if !back {
@@ -605,7 +636,14 @@ func (m *vm) run(start int) bool {
 	// Registers need no reset: every path writes a register (group
 	// start, loop counter, lookaround mark) before it reads it.
 	pc, pos := 0, start
+	ticks := 0
 	for {
+		if ticks++; ticks == instsPerStep {
+			ticks = 0
+			if !m.step() {
+				return false
+			}
+		}
 		ins := &insts[pc]
 		ok := true
 		switch ins.op {
@@ -624,7 +662,18 @@ func (m *vm) run(start int) bool {
 			if ins.back {
 				start = pos - len(u)
 			}
-			if ok = start >= 0 && start+len(u) <= len(in) && eqUnits(in[start:start+len(u)], u); ok {
+			if ok = start >= 0 && start+len(u) <= len(in); ok {
+				// A literal can be as long as the pattern: charge the
+				// units compared, up to and including a mismatch, so a
+				// long literal that fails on its second unit costs as
+				// little as it takes.
+				k := mismatch(in[start:start+len(u)], u)
+				ok = k == len(u)
+				if !m.scanned(min(k+1, len(u))) {
+					return false
+				}
+			}
+			if ok {
 				if ins.back {
 					pos = start
 				} else {
@@ -701,7 +750,7 @@ func (m *vm) run(start int) bool {
 				pc = int(ins.z)
 			}
 		case opRepBody:
-			if ok = m.step(); ok {
+			if ok = m.step() && m.scanned(slotWork(2*int(ins.y))); ok {
 				m.setReg(int(ins.arg)+1, pos)
 				for x := 2 * (int(ins.x) + 1); x < 2*(int(ins.x)+int(ins.y)+1); x++ {
 					m.setCap(x, -1)
@@ -748,6 +797,9 @@ func (m *vm) run(start int) bool {
 			pc++
 		case opLook:
 			li := &p.looks[ins.arg]
+			if !m.scanned(slotWork(li.capHi - li.capLo)) {
+				return false
+			}
 			snap := int32(-1)
 			if li.capHi > li.capLo {
 				snap = int32(len(m.snaps))
@@ -759,6 +811,9 @@ func (m *vm) run(start int) bool {
 			pc++
 		case opLookEnd:
 			li := &p.looks[ins.arg]
+			if !m.scanned(slotWork(li.capHi - li.capLo)) {
+				return false
+			}
 			mark := m.regs[li.reg]
 			e := m.stack[mark]
 			m.pos = m.pos[:m.stack[mark+1].a]
@@ -972,10 +1027,15 @@ func (m *vm) strClass(ins *inst, pc, pos *int) bool {
 	cs := cands[:0]
 	c, next, ok := cx.read(in, i)
 	if ok {
+		// A class can hold thousands of strings with the same first
+		// character; charge the characters compared to the work budgets,
+		// twice, as each costs a case fold or two.
+		work := 0
 		for _, seq := range sc.byFirst[cx.canon(c)] {
 			j := next
 			matched := true
 			for _, want := range seq[1:] {
+				work += 2
 				c2, n2, more := cx.read(in, j)
 				if !more || cx.canon(c2) != cx.canon(want) {
 					matched = false
@@ -986,6 +1046,12 @@ func (m *vm) strClass(ins *inst, pc, pos *int) bool {
 			if matched {
 				cs = append(cs, int32(j))
 			}
+		}
+		// The work is charged after the loop, matched or not. A false
+		// return here is not a mismatch: scanned set m.err, and run
+		// stops on it after this instruction instead of backtracking.
+		if !m.scanned(work) {
+			return false
 		}
 		if sc.single(c) {
 			cs = append(cs, int32(next))
@@ -1043,15 +1109,18 @@ func (m *vm) backref(ins *inst, pos *int) bool {
 		}
 		from = i - ln
 	}
-	if !m.scanned(ln) {
-		return false
-	}
+	// Charge the units compared, up to and including a mismatch, as
+	// opString does.
 	cx := &br.cx
 	for x := 0; x < ln; x++ {
 		a, b := rune(m.in[s+x]), rune(m.in[from+x])
 		if a != b && (!cx.icase || cx.canon(a) != cx.canon(b)) {
+			m.scanned(x + 1) // fails either way; m.err records a limit
 			return false
 		}
+	}
+	if !m.scanned(ln) {
+		return false
 	}
 	if !ins.back {
 		*pos = i + ln
@@ -1069,11 +1138,13 @@ func appendUnits(u []uint16, c rune) []uint16 {
 	return append(u, uint16(c))
 }
 
-func eqUnits(a, b []uint16) bool {
+// mismatch returns the index of the first unit where a and b differ, or
+// len(b) if a starts with b. a must be at least as long as b.
+func mismatch(a, b []uint16) int {
 	for i := range b {
 		if a[i] != b[i] {
-			return false
+			return i
 		}
 	}
-	return true
+	return len(b)
 }

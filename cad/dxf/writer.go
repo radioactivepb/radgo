@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/cad/internal/arcsweep"
 )
 
 // Version is a DXF file version, named by its $ACADVER value.
@@ -131,7 +132,9 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) error {
 // not list is added. An entity that names a linetype or text style the
 // drawing does not list is written with the ByLayer linetype or the
 // Standard style. Lineweights become the nearest standard weight. An
-// arc that sweeps 360 degrees or more is written as a circle, and an
+// arc whose angles differ by 360 degrees or more either way, or that is
+// a full turn to within a rounding step of the written angles, is
+// written as a circle, and an
 // ellipse with a ratio over 1 with its axes swapped. Entities that have
 // no valid form are left out: polylines with fewer than two vertices,
 // hatches with no loop of three vertices, circles and arcs without a
@@ -906,7 +909,8 @@ func (w *writer) entities() {
 			w.point(10, v.Center)
 			w.pair(40, v.Radius)
 		case *drawing.Arc:
-			if math.Abs(v.EndAngle-v.StartAngle) >= 360 {
+			kind, a, b := arcAngles(v)
+			if kind == arcsweep.Circle {
 				// A full turn: an ARC with equal angles is nothing, a
 				// CIRCLE is what was meant.
 				w.entityStart("CIRCLE", &v.Style)
@@ -920,8 +924,8 @@ func (w *writer) entities() {
 			w.point(10, v.Center)
 			w.pair(40, v.Radius)
 			w.pair(100, "AcDbArc")
-			w.pair(50, normDeg(v.StartAngle))
-			w.pair(51, normDeg(v.EndAngle))
+			w.pair(50, a)
+			w.pair(51, b)
 		case *drawing.Polyline:
 			w.entityStart("LWPOLYLINE", &v.Style)
 			w.pair(100, "AcDbPolyline")
@@ -1064,7 +1068,8 @@ func writable(e drawing.Entity) bool {
 	case *drawing.Circle:
 		return v.Radius > 0
 	case *drawing.Arc:
-		return v.Radius > 0 && (math.Abs(v.EndAngle-v.StartAngle) >= 360 || normDeg(v.StartAngle) != normDeg(v.EndAngle))
+		kind, _, _ := arcAngles(v)
+		return v.Radius > 0 && kind != arcsweep.Empty
 	case *drawing.Polyline:
 		return len(v.Vertices) >= 2
 	case *drawing.Ellipse:
@@ -1149,12 +1154,16 @@ func lineweight(st *drawing.Style) int {
 	return st.Lineweight
 }
 
-func normDeg(a float64) float64 {
-	a = math.Mod(a, 360)
-	if a < 0 {
-		a += 360
-	}
-	return a
+// normDeg maps degrees to [0, 360).
+func normDeg(a float64) float64 { return arcsweep.Reduce(a, 360) }
+
+// arcAngles returns how v is written and its group 50 and 51 angles in
+// [0, 360). The sweep comes from the angle difference before either
+// angle is reduced (see cad/internal/arcsweep), so a near-full turn is
+// not collapsed to nothing, nor a sliver turned into a full turn.
+func arcAngles(v *drawing.Arc) (arcsweep.Kind, float64, float64) {
+	a, b := normDeg(v.StartAngle), normDeg(v.EndAngle)
+	return arcsweep.Classify(arcsweep.Sweep(v.StartAngle, v.EndAngle), a, b, 360), a, b
 }
 
 // ---------- OBJECTS ----------

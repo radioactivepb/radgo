@@ -5,6 +5,7 @@ import (
 	"math"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/cad/internal/arcsweep"
 )
 
 // rad converts degrees to radians in [0, 2π). DWG stores arc and text
@@ -23,45 +24,31 @@ func rad(deg float64) float64 {
 	return r
 }
 
-// normDeg maps degrees to [0, 360]; it is cad/dxf's normalisation, so
-// arcIsCircle can make the same decision cad/dxf's writer makes.
-func normDeg(a float64) float64 {
-	a = math.Mod(a, 360)
-	if a < 0 {
-		a += 360
-	}
-	return a
-}
-
-// arcIsCircle reports whether an arc from start to end degrees is stored
-// as a CIRCLE. It follows cad/dxf's writer, so both formats store the
-// same geometry for the same Arc:
+// arcStore returns how an arc from start to end degrees is stored and
+// its stored angles in radians in [0, 2π). It makes cad/dxf's writer's
+// decision (cad/internal/arcsweep), on the angles as stored here, so
+// both formats store the same geometry for the same Arc:
 //
-//   - a sweep of 360 degrees or more either way (|end-start| >= 360) is a
-//     circle, as in cad/dxf. The test is on the difference, not on
-//     math.Mod(sweep, 360), so float rounding (152.2 to 512.2 sweeps
-//     360.00000000000006) cannot turn a full turn into a sliver.
-//   - angles that are equal once stored in radians, where the ARC
-//     cad/dxf writes (from normDeg(start) counterclockwise to
-//     normDeg(end)) is a whole turn bar a sliver, are a circle: 0 to
-//     -1e-15 is written by cad/dxf as 0 to 360, and a zero-length arc
-//     would lose it.
-//
-// Everything else is an ARC. Angles that are equal once stored and that
-// cad/dxf writes as a sliver or leaves out (10 to 10, -1e-15 to 0, 0 to
-// 5e-324) give an ARC with equal angles.
-func arcIsCircle(start, end float64) bool {
-	if math.Abs(end-start) >= 360 {
-		return true
+//   - angles that differ by 360 degrees or more either way are a
+//     CIRCLE. The test is on the difference, not on math.Mod(sweep, 360),
+//     so float rounding (152.2 to 512.2 sweeps 360.00000000000006) cannot
+//     turn a full turn into a sliver.
+//   - otherwise the counterclockwise sweep comes from the difference
+//     before either angle is reduced, so a near-full turn whose stored
+//     angles round to equal (0 to -1e-15, -10 to -10-1e-14) is a CIRCLE,
+//     not a zero-length arc.
+//   - an arc that sweeps nothing, or a sliver whose stored angles round
+//     to equal or wrap the wrong way (10 to 10, -1e-15 to 0, 0 to
+//     5e-324), is an ARC with equal angles (cad/dxf leaves these out).
+func arcStore(start, end float64) (typ int, a, b float64) {
+	a, b = rad(start), rad(end)
+	switch arcsweep.Classify(arcsweep.Sweep(start, end), a, b, 2*math.Pi) {
+	case arcsweep.Circle:
+		return typeCircle, 0, 0
+	case arcsweep.Empty:
+		return typeArc, a, a
 	}
-	if rad(start) != rad(end) {
-		return false
-	}
-	ccw := normDeg(end) - normDeg(start)
-	if ccw < 0 {
-		ccw += 360
-	}
-	return ccw > 180
+	return typeArc, a, b
 }
 
 // common returns the Common Entity Data for a model space entity.
@@ -126,18 +113,15 @@ func (b *builder) entity(i int, e drawing.Entity, prev, handle, next uint64) err
 		if !(e.Radius > 0) {
 			return fmt.Errorf("%w: entity %d: arc radius %v", ErrInvalid, i, e.Radius)
 		}
-		typ := typeArc
-		if arcIsCircle(e.StartAngle, e.EndAngle) {
-			typ = typeCircle
-		}
+		typ, a0, a1 := arcStore(e.StartAngle, e.EndAngle)
 		o := newEntity(typ, handle, c)
 		o.main.bd3(e.Center.X, e.Center.Y, 0)
 		o.main.bd(e.Radius)
 		o.main.bt(0)
 		o.main.beDefault()
 		if typ == typeArc {
-			o.main.bd(rad(e.StartAngle))
-			o.main.bd(rad(e.EndAngle))
+			o.main.bd(a0)
+			o.main.bd(a1)
 		}
 		b.add(o)
 	case *drawing.Ellipse:

@@ -3953,6 +3953,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - compress/bzip2 (#36, API break): `NewWriter(w, opt *WriterOptions)` and `Encode(src, opt *WriterOptions) ([]byte, error)` take the new `WriterOptions{Level}` (nil or a zero Level means level 9) instead of a level int, and `Encode` returns an error. Replace `NewWriter(w, 9)` with `NewWriter(w, nil)` and `NewWriter(w, n)` with `NewWriter(w, &bzip2.WriterOptions{Level: n})`.
 - compress/ppmd (#37, API break): `NewWriter`, `Encode`, `NewWriterI` and `EncodeI` take `*WriterOptions` / `*WriterIOptions` (nil means level 5) instead of values; add `&` or pass nil. `WriterI`'s exported `Order`, `MemSize` and `Restore` fields are replaced by `WriterI.Params() (order, memSize, restore)`. The package doc now says readers allocate the model memory up front and that callers must bound memSize for untrusted streams.
 - compress/xz, compress/zstd (#38, API break): `SeekableReader` no longer exposes its embedded internal field `Reader`; its methods (`Read`, `ReadAt`, `Seek`, `Close`, `Size`, `Segments`) keep their signatures, are now documented and have pointer receivers. Only code that names `.Reader` or holds a `SeekableReader` by value (not the `*SeekableReader` that `NewSeekableReader` returns) breaks.
+- auth/jose (#39, API break): `jose.Encrypt` takes `*EncryptOptions`, like `Sign` and `Decrypt`; a nil opts is an error. At a call site add `&`.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

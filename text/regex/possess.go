@@ -44,11 +44,14 @@ func then(fi, follow firstInfo) firstInfo {
 	if !fi.nullable {
 		return fi
 	}
-	if follow.any {
+	if follow.any || tooWide(fi.set) || tooWide(follow.set) {
 		return firstInfo{any: true, nullable: follow.nullable}
 	}
 	s := fi.set.clone()
 	s.addSet(follow.set)
+	if tooWide(s) {
+		return firstInfo{any: true, nullable: follow.nullable}
+	}
 	return firstInfo{set: s, nullable: follow.nullable}
 }
 
@@ -60,9 +63,25 @@ func possessify(n *node, cx ctx, follow firstInfo, depth int) {
 	}
 	switch n.kind {
 	case nSeq:
+		// follow grows from the right as nullable items are passed. Once
+		// it is a copy of its own (owned) it grows in place: a copy per
+		// item made X?Y?Z?... quadratic (security R8). Nothing keeps a
+		// follow set after the call it was passed to returns.
+		owned := false
 		for i := len(n.subs) - 1; i >= 0; i-- {
 			possessify(n.subs[i], cx, follow, depth+1)
-			follow = then(firstOf(n.subs[i], cx), follow)
+			fi := firstOf(n.subs[i], cx)
+			if owned && !fi.any && fi.nullable && !follow.any {
+				follow.set.addSet(fi.set)
+				if tooWide(follow.set) {
+					follow, owned = firstInfo{any: true, nullable: follow.nullable}, false
+				}
+				continue
+			}
+			next := then(fi, follow)
+			// then copies exactly when it unions two sets.
+			owned = !next.any && fi.nullable && !follow.any
+			follow = next
 		}
 	case nAlt:
 		for _, s := range n.subs {
@@ -205,10 +224,13 @@ func hasBackref(n *node, depth int) bool {
 
 // unionFirst is the first set of "a or b".
 func unionFirst(a, b firstInfo) firstInfo {
-	if a.any || b.any {
+	if a.any || b.any || tooWide(a.set) || tooWide(b.set) {
 		return firstInfo{any: true}
 	}
 	s := a.set.clone()
 	s.addSet(b.set)
+	if tooWide(s) {
+		return firstInfo{any: true}
+	}
 	return firstInfo{set: s, nullable: a.nullable || b.nullable}
 }

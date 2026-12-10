@@ -463,7 +463,7 @@ func TestAppTabs(t *testing.T) {
 	}
 	// Ctrl+W saves and closes, showing the neighbour.
 	a.editor.Replace(0, 0, "x")
-	pressMods(a.root, window.KeyW, widget.ModCommand)
+	pressMods(a.root, window.KeyW, window.ModPrimary)
 	if b, _ := os.ReadFile(filepath.Join(dir, "jobs/C.md")); !strings.HasPrefix(string(b), "x# C") {
 		t.Errorf("closing a tab did not save it: %q", b)
 	}
@@ -490,7 +490,7 @@ func TestAppTabs(t *testing.T) {
 	closed := 0
 	a.closeWindow = func() { closed++ }
 	a.noTabCloses = true
-	pressMods(a.root, window.KeyW, widget.ModCommand)
+	pressMods(a.root, window.KeyW, window.ModPrimary)
 	if closed != 1 {
 		t.Errorf("Command-W with no tabs: closed %d, want 1", closed)
 	}

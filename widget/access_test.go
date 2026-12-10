@@ -204,7 +204,7 @@ func TestAccessMenusAndScrolling(t *testing.T) {
 	ran := ""
 	checked := true
 	bar := NewMenuBar().AddMenu("File",
-		&MenuItem{Label: "Open", Shortcut: "Ctrl+O", Action: func() { ran = "open" }},
+		&MenuItem{Label: "Open", Shortcut: "Primary+O", Action: func() { ran = "open" }},
 		Sep(),
 		&MenuItem{Label: "Wrap", Checked: &checked},
 	)
@@ -232,7 +232,7 @@ func TestAccessMenusAndScrolling(t *testing.T) {
 		t.Fatalf("menu\n%s", dump(tr))
 	}
 	open, sep, wrap := tr.Nodes[m.Children[0]], tr.Nodes[m.Children[1]], tr.Nodes[m.Children[2]]
-	if open.Role != a11y.RoleMenuItem || open.Description != "Ctrl+O" || sep.Role != a11y.RoleSeparator ||
+	if open.Role != a11y.RoleMenuItem || open.Description != window.MustParseShortcut("Primary+O").String() || sep.Role != a11y.RoleSeparator ||
 		wrap.Role != a11y.RoleCheckMenuItem || wrap.States&a11y.Checked == 0 {
 		t.Errorf("items\n%s", dump(tr))
 	}

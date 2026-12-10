@@ -213,24 +213,24 @@ func (a *App) build() {
 func (a *App) menuBar() *widget.MenuBar {
 	return widget.NewMenuBar().
 		AddMenu("File",
-			&widget.MenuItem{Label: "New Note", Shortcut: platformKeys("Ctrl+N"), Icon: icon.NewFile, Action: func() { a.newNote() }},
-			&widget.MenuItem{Label: "New Folder", Shortcut: platformKeys("Ctrl+Shift+N"), Icon: icon.Folder, Action: a.newFolder},
+			&widget.MenuItem{Label: "New Note", Shortcut: "Primary+N", Icon: icon.NewFile, Action: func() { a.newNote() }},
+			&widget.MenuItem{Label: "New Folder", Shortcut: "Primary+Shift+N", Icon: icon.Folder, Action: a.newFolder},
 			widget.Sep(),
 			&widget.MenuItem{Label: "Rename…", Shortcut: "F2", Action: a.renameSelected},
 			&widget.MenuItem{Label: "Move to Bin", Icon: icon.Delete, Action: a.deleteCurrent},
 			widget.Sep(),
 			&widget.MenuItem{Label: "Choose Notes Folder…", Action: a.chooseFolder},
-			&widget.MenuItem{Label: "Save", Shortcut: platformKeys("Ctrl+S"), Icon: icon.Download, Action: a.flush},
-			&widget.MenuItem{Label: "Export as PDF…", Shortcut: platformKeys("Ctrl+Shift+E"), Icon: icon.Upload, Action: a.chooseExport},
-			&widget.MenuItem{Label: "Close Tab", Shortcut: platformKeys("Ctrl+W"), Icon: icon.Close, Action: func() { a.closeTab(a.tabs.Selected()) }},
+			&widget.MenuItem{Label: "Save", Shortcut: "Primary+S", Icon: icon.Download, Action: a.flush},
+			&widget.MenuItem{Label: "Export as PDF…", Shortcut: "Primary+Shift+E", Icon: icon.Upload, Action: a.chooseExport},
+			&widget.MenuItem{Label: "Close Tab", Shortcut: "Primary+W", Icon: icon.Close, Action: func() { a.closeTab(a.tabs.Selected()) }},
 			widget.Sep(),
-			&widget.MenuItem{Label: "Quit", Shortcut: platformKeys("Ctrl+Q"), Action: a.quit},
+			&widget.MenuItem{Label: "Quit", Shortcut: "Primary+Q", Action: a.quit},
 		).
 		AddMenu("Format",
-			&widget.MenuItem{Label: "Bold", Shortcut: platformKeys("Ctrl+B"), Icon: icon.Bold, Action: func() { a.wrap("**", "**", "bold") }},
-			&widget.MenuItem{Label: "Italic", Shortcut: platformKeys("Ctrl+I"), Icon: icon.Italic, Action: func() { a.wrap("*", "*", "italic") }},
+			&widget.MenuItem{Label: "Bold", Shortcut: "Primary+B", Icon: icon.Bold, Action: func() { a.wrap("**", "**", "bold") }},
+			&widget.MenuItem{Label: "Italic", Shortcut: "Primary+I", Icon: icon.Italic, Action: func() { a.wrap("*", "*", "italic") }},
 			&widget.MenuItem{Label: "Code", Icon: icon.Code, Action: func() { a.wrap("`", "`", "code") }},
-			&widget.MenuItem{Label: "Link", Shortcut: platformKeys("Ctrl+K"), Icon: icon.Link, Action: a.link},
+			&widget.MenuItem{Label: "Link", Shortcut: "Primary+K", Icon: icon.Link, Action: a.link},
 			widget.Sep(),
 			&widget.MenuItem{Label: "Heading", Icon: icon.Heading, Action: func() { a.linePrefix("# ") }},
 			&widget.MenuItem{Label: "Bulleted List", Icon: icon.List, Action: func() { a.linePrefix("- ") }},
@@ -238,13 +238,13 @@ func (a *App) menuBar() *widget.MenuBar {
 			&widget.MenuItem{Label: "Quote", Action: func() { a.linePrefix("> ") }},
 		).
 		AddMenu("View",
-			&widget.MenuItem{Label: "Sidebar", Shortcut: platformKeys("Ctrl+\\"), Checked: &a.sidebarMenu, Action: a.toggleSidebar},
+			&widget.MenuItem{Label: "Sidebar", Shortcut: "Primary+\\", Checked: &a.sidebarMenu, Action: a.toggleSidebar},
 			&widget.MenuItem{Label: "Editor Only", Action: func() { a.setView("editor") }},
-			&widget.MenuItem{Label: "Editor and Preview", Shortcut: platformKeys("Ctrl+E"), Action: func() { a.setView("split") }},
+			&widget.MenuItem{Label: "Editor and Preview", Shortcut: "Primary+E", Action: func() { a.setView("split") }},
 			&widget.MenuItem{Label: "Preview Only", Action: func() { a.setView("preview") }},
 			widget.Sep(),
-			&widget.MenuItem{Label: "Next Tab", Shortcut: platformKeys("Ctrl+Tab"), Action: func() { a.cycleTab(1) }},
-			&widget.MenuItem{Label: "Previous Tab", Shortcut: platformKeys("Ctrl+Shift+Tab"), Action: func() { a.cycleTab(-1) }},
+			&widget.MenuItem{Label: "Next Tab", Shortcut: "Ctrl+Tab", Action: func() { a.cycleTab(1) }},
+			&widget.MenuItem{Label: "Previous Tab", Shortcut: "Ctrl+Shift+Tab", Action: func() { a.cycleTab(-1) }},
 			widget.Sep(),
 			&widget.MenuItem{Label: "Syntax Highlighting", Checked: &a.hlMenu, Action: func() {
 				a.set.Highlight = !a.set.Highlight
@@ -282,7 +282,7 @@ func (a *App) menuBar() *widget.MenuBar {
 		).
 		AddMenu("Help",
 			&widget.MenuItem{Label: "Markdown Guide", Action: a.openGuide},
-			&widget.MenuItem{Label: "Keyboard Shortcuts", Shortcut: platformKeys("Ctrl+/"), Action: a.showShortcuts},
+			&widget.MenuItem{Label: "Keyboard Shortcuts", Shortcut: "Primary+/", Action: a.showShortcuts},
 			&widget.MenuItem{Label: "About Notes", Action: func() {
 				a.root.Alert("Notes", "A Markdown notes app built on radui-go and radlib-go: pure Go, no cgo. Notes are plain .md files in "+a.store.Root+".", nil)
 			}},
@@ -355,8 +355,8 @@ func (a *App) toggleSidebar() {
 // key handles the app's shortcuts.
 func (a *App) key(e *widget.KeyEvent) bool {
 	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
-	cmd := m == widget.ModCommand
-	shiftCmd := m == widget.ModCommand|window.ModShift
+	cmd := m == window.ModPrimary
+	shiftCmd := m == window.ModPrimary|window.ModShift
 	switch {
 	case cmd && e.Key == window.KeyN:
 		a.newNote()

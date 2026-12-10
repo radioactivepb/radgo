@@ -823,7 +823,7 @@ func (m *menu) Access(c *AccessContext) {
 		}
 		n.Name = it.Label
 		if it.Shortcut != "" {
-			n.Description = it.Shortcut
+			n.Description = shortcutText(it.Shortcut)
 		}
 		if it.Disabled {
 			n.States |= a11y.Disabled

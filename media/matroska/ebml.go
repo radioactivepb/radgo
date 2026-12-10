@@ -16,6 +16,10 @@
 // Reader.TrackErr reports it up front. Encoded bytes are never returned
 // as frames.
 //
+// NewReader accepts at most DefaultMaxTracks (1024) TrackEntry elements,
+// counted across all Tracks elements; more fails NewReader with
+// ErrTooLarge.
+//
 // Limits on ContentEncodings, so that a small file cannot take much
 // memory or time:
 //   - at most 8 ContentEncoding elements per track (more is ErrFormat);
@@ -148,7 +152,8 @@ const UnknownSize = -1
 
 // Errors the reader returns (possibly wrapped): ErrFormat for malformed
 // data, ErrTooLarge for anything over one of the reader's limits: an
-// element over its size limit, a header-stripping prefix over 256 bytes,
+// element over its size limit, more than DefaultMaxTracks tracks, a
+// header-stripping prefix over 256 bytes,
 // decoded frames over 64 MiB per block or decoded CodecPrivate over
 // 64 MiB in total (the message still says "element too large"). Both can
 // also arrive inside a *TrackError, for one block or for every block of

@@ -6,8 +6,11 @@ import (
 	"strings"
 )
 
-/* A block comment
-   over two lines. */
+/*
+A block comment
+
+	over two lines.
+*/
 type Point struct {
 	X, Y float64 `json:"x"`
 }

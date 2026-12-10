@@ -23,7 +23,8 @@
 //     unless [Decoder].AllowEmbedded is set.
 //
 // Decode is meant to register with the standard image package under the
-// name "bmp". Not registered with image.RegisterFormat until the decoder is implemented.
+// name "bmp". Not registered with image.RegisterFormat until the decoder is
+// implemented.
 //
 // Decoded images are as stored: no colour conversion is applied. Pass
 // [Info.Profile] to image/icc to convert to sRGB, as browsers do.

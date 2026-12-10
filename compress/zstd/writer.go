@@ -29,8 +29,8 @@ type WriterOptions struct {
 	// frame unless NoDictID is set (or it is a raw dictionary). Matches
 	// reach only the last window's worth of a dictionary longer than the
 	// window. A large dictionary grows the match tables so they index all
-	// of it, at up to 4 bytes per dictionary byte per table (16 to 32 MiB
-	// per table at most); past about 3 MiB, levels 5 and up may no longer
+	// of it, at up to 16 MiB per table (32 MiB for the binary-tree
+	// chain); past about 3 MiB, levels 5 and up may no longer
 	// reach its oldest part.
 	Dict     *Dict
 	NoDictID bool

@@ -172,8 +172,9 @@ type EvalError struct {
 	Err error
 }
 
-// Error returns "jsonpointer: <pointer>: token <i> <token>: <reason>",
+// Error will return "jsonpointer: <pointer>: token <i> <token>: <reason>",
 // for example `jsonpointer: /a/b: token 1 "b": value not found`.
+// Not implemented yet: it returns the fixed text evalErrorText.
 func (e *EvalError) Error() string {
 	return evalErrorText
 }

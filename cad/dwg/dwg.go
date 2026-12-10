@@ -136,7 +136,9 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // An arc whose angles are equal once stored in radians is stored as an
 // arc with equal angles, unless it runs counterclockwise from StartAngle
 // all the way round to a hair short of it (such as 0 to -1e-15), which
-// is stored as a circle, as cad/dxf does.
+// is stored as a circle, as cad/dxf does. Known issue: a sub-ulp near-full
+// turn with both angles negative may instead be stored as a zero-length
+// arc, so the counterclockwise rule above is not exact there.
 //
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a drawing it

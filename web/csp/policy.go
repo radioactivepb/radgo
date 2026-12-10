@@ -42,8 +42,8 @@ const (
 // sketch/fetch-origin), so an origin.Origin value is passed as is: Scheme
 // and Host are "" for opaque and invalid origins, Host is the serialized
 // host ("[::1]" for IPv6), and Port is -1 for the scheme's default port.
-// The interface exists only because web/origin is not on main yet; once it
-// is, the implementation switches to origin.Origin (DESIGN.md, open
+// The interface exists so csp does not yet depend on web/origin; the
+// implementation will switch to origin.Origin (DESIGN.md, open
 // question 1).
 //
 // A nil Origin, an opaque one and one with an empty scheme match nothing:

@@ -16,7 +16,8 @@
 //     pixel size.
 //
 // Decode is meant to register with the standard image package under the
-// name "ico" for both ICO and CUR magic numbers. Not registered with image.RegisterFormat until the decoder is implemented.
+// name "ico" for both ICO and CUR magic numbers. Not registered with image.RegisterFormat until the
+// decoder is implemented.
 //
 // Experimental: API sketch for review. Function bodies panic; DESIGN.md is
 // the specification of intent. Nothing imports this package yet.

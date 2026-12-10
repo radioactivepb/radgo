@@ -1,10 +1,10 @@
 // Package fontset is a build placeholder for radlib's font/fontset, which
-// is being sketched at the same time on branch sketch/font-match and is
-// not on main yet. It declares only the names web/layout's signatures
+// is now on main. This package is a placeholder until web/layout switches
+// to font/fontset. It declares only the names web/layout's signatures
 // mention, with the same spelling and meaning, so that the layout sketch
-// builds and reads as it will once font/fontset merges.
+// builds and reads as it will once web/layout switches to font/fontset.
 //
-// When font/fontset merges, web/layout imports
+// When web/layout switches, it imports
 // "git.radon.win/radon/radlib-go/font/fontset" instead and this directory
 // is deleted; no layout signature changes. Do not use it for anything
 // else: every type here is empty and every method panics.

@@ -441,7 +441,7 @@ web/dom; the scenario tables above keep passing as a regression gate.
 ## 13. Open questions
 
 1. **Origin type.** csp uses a 4-method `Origin` interface that
-   `origin.Origin` satisfies, because web/origin is not on main.
+   `origin.Origin` satisfies, so that csp does not yet depend on web/origin (now on main).
    Recommendation: switch to the concrete `origin.Origin` when the
    implementation starts on a main that has web/origin (the interface
    allows a lying implementation and nil); keep the method set identical

@@ -19,6 +19,15 @@ const DefaultMaxUnionEdges = 4000
 // the boundary cannot be chained cleanly, which includes an eps that is not
 // positive and finite, a coordinate that is not finite, and coordinates
 // too large for eps to resolve.
+//
+// eps is a distance in drawing units: points within it are the same.
+// Rings are open (the last point is not repeated; a repeated one is
+// ignored) and may run either way; rings of fewer than three points are
+// skipped. Each loop is a new slice of points with collinear vertices
+// removed and the first point not repeated. Outer boundaries run
+// counter-clockwise and holes clockwise (y up). More than
+// [DefaultMaxUnionEdges] edges in all return ok false. rings is not
+// modified.
 func UnionRings(rings [][]drawing.Point, eps float64) (loops [][]drawing.Point, ok bool) {
 	if !(eps > 0) || math.IsInf(eps, 0) {
 		return nil, false

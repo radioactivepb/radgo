@@ -10,11 +10,26 @@
 // library's regexp. Input and pattern are UTF-16, as in a JavaScript
 // engine; the *String helpers accept UTF-8 and convert offsets.
 //
-// Patterns and inputs may be hostile. Set BacktrackLimit to bound the time
-// of a match. Matching runs on a bytecode machine with an explicit
-// backtrack stack on the heap, so it never recurses; a match that needs
-// more backtracking state than ErrStackLimit describes fails with it, and
-// a pattern that is nested too deeply or is too large is a SyntaxError.
+// Patterns and inputs may be hostile. Matching is bounded by default: a
+// Regexp's BacktrackLimit and SearchLimit default to work budgets that
+// grow with the input (see DefaultBacktrackLimit and DefaultSearchLimit),
+// so a catastrophic pattern such as (a+)+$ stops with ErrBacktrackLimit
+// instead of running for exponential time; set both limits to a negative
+// value to turn the budgets off, as a JavaScript engine must.
+//
+// Only ExecUTF16 reports a stopped match, as ErrBacktrackLimit or
+// ErrStackLimit. The *String helpers (MatchString, FindString...,
+// FindAllStringSubmatchIndex) report it as no match, so a hostile
+// pattern or input can turn a match into a silent non-match: do not use
+// them as an allow or deny filter on untrusted data (a deny list that
+// matches nothing lets everything through); use ExecUTF16 and treat an
+// error as a failure.
+//
+// Matching runs on a
+// bytecode machine with an explicit backtrack stack on the heap, so it
+// never recurses; a match that needs more backtracking state than
+// ErrStackLimit describes fails with it, and a pattern that is nested too
+// deeply or is too large is a SyntaxError.
 //
 // CompileOniguruma accepts Oniguruma's syntax instead, as TextMate grammars
 // and Ruby write it, and compiles it to the same matcher.
@@ -27,6 +42,9 @@ import (
 )
 
 // Regexp is a compiled ECMAScript regular expression.
+//
+// A Regexp is safe for concurrent use by multiple goroutines; do not
+// change BacktrackLimit or SearchLimit while it is matching.
 type Regexp struct {
 	source []uint16
 	flags  Flags
@@ -35,21 +53,103 @@ type Regexp struct {
 	ncap   int        // capturing groups, excluding group 0
 	names  []string   // names[k] is the name of group k+1, or ""
 
-	// BacktrackLimit, if positive, bounds the work of one match attempt;
-	// Exec returns ErrBacktrackLimit when it is exceeded. The unit is a
-	// backtrack, a loop iteration, or 8 characters consumed by a repeat
-	// or back reference.
+	// BacktrackLimit bounds the work of one match attempt (one start
+	// position), counted in steps (a backtrack, a loop iteration, or 8
+	// characters consumed by a repeat or back reference); ExecUTF16
+	// returns ErrBacktrackLimit when it is exceeded.
+	//
+	// Zero means the default budget: DefaultBacktrackLimit plus k steps
+	// per UTF-16 code unit of the input, where k is the size of the
+	// compiled pattern in instructions, at least 64 and at most 1024. A
+	// negative value means no limit on one attempt. The search as a
+	// whole is still bounded by SearchLimit.
+	//
+	// Before v0.5.0 zero meant no limit; a negative value now does.
 	BacktrackLimit int
 
-	// SearchLimit, if positive, bounds the total work of one ExecUTF16
-	// call over every start position it tries, in the same units as
-	// BacktrackLimit; ExecUTF16 returns ErrBacktrackLimit past it. Use it
-	// to bound the time of a search over a long input, where each attempt
-	// alone stays under BacktrackLimit.
+	// SearchLimit bounds the total work of one ExecUTF16 call over every
+	// start position it tries, in the same units as BacktrackLimit;
+	// ExecUTF16 returns ErrBacktrackLimit past it. It bounds the time of
+	// a search over a long input, where each attempt alone stays under
+	// BacktrackLimit. FindAllStringSubmatchIndex shares one such budget
+	// across all the matches it finds.
+	//
+	// Zero means the default budget: DefaultSearchLimit plus the same k
+	// steps per code unit as BacktrackLimit. A negative value means no
+	// limit on the search. To turn every bound off, as a JavaScript
+	// engine must, set both limits to a negative value; only memory is
+	// then bounded, by ErrStackLimit.
+	//
+	// Before v0.5.0 zero meant no limit; a negative value now does.
 	SearchLimit int
 }
 
-// ErrBacktrackLimit is returned when a match exceeds BacktrackLimit.
+// The default work budgets, in steps (see Regexp.BacktrackLimit). A zero
+// limit means the constant here plus k steps per code unit of input,
+// where k is the compiled pattern's size in instructions clamped to
+// [64, 1024], so the time of a match grows at most linearly with the
+// input instead of exponentially, and a larger pattern, which does more
+// work per character, gets a larger allowance.
+//
+// In the worst case the matcher runs 17 to 35 million steps a second
+// (measured on one x86-64 server core in 2026), so a hostile pattern and
+// input can take up to about 1 s plus 60 s per MB of input for one search
+// with a pattern of 1024 instructions or more, and about 1 s plus 4 s
+// per MB with a pattern under 64 instructions. A caller that needs a
+// tighter bound sets the limits.
+//
+// The budgets were chosen against this package's tests and 114,579
+// searches of the 15,105 patterns in the npm tm-grammars TextMate
+// grammars (checked against vscode-oniguruma): the most work any of
+// those took was 3,753 steps for one attempt and 26,332 for one search,
+// under 1/1000 of their budgets. The largest legitimate work in the
+// tests, 12 million steps for 20,000 iterations of a lookahead with 300
+// groups, uses half of its budget; a lazy loop over 4 million
+// characters, a repeated group over a million and a million-way
+// alternation use at most a quarter.
+const (
+	DefaultBacktrackLimit = 1 << 22 // about 4.2 million steps, 0.1 to 0.25 s
+	DefaultSearchLimit    = 1 << 24 // about 16.8 million steps, 0.5 to 1 s
+)
+
+// The bounds of k, the steps allowed per code unit of input on top of the
+// default budgets.
+const (
+	minPerUnit = 64
+	maxPerUnit = 1024
+)
+
+// budget returns base plus perUnit steps for each of n code units,
+// capped at the largest int (on 32-bit platforms the product overflows).
+func budget(base, perUnit, n int) int {
+	const maxInt = int(^uint(0) >> 1)
+	if n > (maxInt-base)/perUnit {
+		return maxInt
+	}
+	return base + perUnit*n
+}
+
+// limits returns the work budgets for one attempt and for one search over
+// n code units; zero means unlimited.
+func (re *Regexp) limits(n int) (attempt, search int) {
+	k := min(max(len(re.prog.insts), minPerUnit), maxPerUnit)
+	switch attempt = re.BacktrackLimit; {
+	case attempt < 0:
+		attempt = 0
+	case attempt == 0:
+		attempt = budget(DefaultBacktrackLimit, k, n)
+	}
+	switch search = re.SearchLimit; {
+	case search < 0:
+		search = 0
+	case search == 0:
+		search = budget(DefaultSearchLimit, k, n)
+	}
+	return attempt, search
+}
+
+// ErrBacktrackLimit is returned when a match exceeds BacktrackLimit or a
+// search exceeds SearchLimit, including their defaults.
 var ErrBacktrackLimit = errors.New("regex: backtracking limit exceeded")
 
 var errBacktrackLimit = ErrBacktrackLimit
@@ -146,12 +246,28 @@ func (m *Match) Named(name string) (int, int) {
 // matching starts at lastIndex when the g or y flag is set and at 0
 // otherwise, and with y only a match starting at lastIndex counts. It
 // returns nil when there is no match.
+//
+// The work is bounded by BacktrackLimit and SearchLimit (or their
+// defaults); past them ExecUTF16 returns ErrBacktrackLimit and no match.
+// Every other matching method runs through ExecUTF16 and has the same
+// bounds, but only ExecUTF16 reports the error.
 func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error) {
 	if !re.flags.Global && !re.flags.Sticky || lastIndex < 0 {
 		lastIndex = 0 // lastIndex is ToLength of the property: never negative
 	}
 	if len(input) > 1<<31-2 {
 		return nil, ErrStackLimit
+	}
+	attempt, search := re.limits(len(input))
+	m, _, err = re.exec(input, lastIndex, attempt, search)
+	return m, err
+}
+
+// exec is ExecUTF16 with the budgets given (zero means unlimited); it also
+// returns the steps it used.
+func (re *Regexp) exec(input []uint16, lastIndex, attempt, search int) (m *Match, total int, err error) {
+	if !re.flags.Global && !re.flags.Sticky {
+		lastIndex = 0
 	}
 	full := re.flags.Unicode || re.flags.UnicodeSets
 	// With u or v the input is a sequence of code points, and matching
@@ -164,9 +280,8 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error)
 	}
 	st := re.prog.getVM(2 * (re.ncap + 1))
 	defer re.prog.putVM(st)
-	st.in, st.limit, st.gpos, st.err = input, re.BacktrackLimit, lastIndex, nil
+	st.in, st.limit, st.gpos, st.err = input, attempt, lastIndex, nil
 	st.capLo, st.capHi = 0, len(st.caps)
-	total := 0
 	for lastIndex <= len(input) {
 		if re.pf != nil && !re.flags.Sticky {
 			if lastIndex = re.pf.next(input, lastIndex); lastIndex > len(input) {
@@ -174,28 +289,27 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error)
 			}
 		}
 		st.steps = 0
-		if re.SearchLimit > 0 {
-			st.limit = re.BacktrackLimit
-			if rem := re.SearchLimit - total; st.limit <= 0 || rem < st.limit {
+		if search > 0 {
+			st.limit = attempt
+			if rem := search - total; st.limit <= 0 || rem < st.limit {
 				st.limit = max(rem, 1)
 			}
 		}
 		st.resetCaps()
 		st.leadEnd = -1
-		if st.run(lastIndex) {
-			return &Match{Groups: append([]int(nil), st.caps...), re: re}, nil
+		ok := st.run(lastIndex)
+		total += st.steps
+		if ok {
+			return &Match{Groups: append([]int(nil), st.caps...), re: re}, total, nil
 		}
 		if st.err != nil {
-			return nil, st.err
+			return nil, total, st.err
 		}
-		if re.SearchLimit > 0 {
-			total += st.steps
-			if total > re.SearchLimit {
-				return nil, ErrBacktrackLimit
-			}
+		if search > 0 && total > search {
+			return nil, total, ErrBacktrackLimit
 		}
 		if re.flags.Sticky {
-			return nil, nil
+			return nil, total, nil
 		}
 		if st.leadEnd > lastIndex {
 			lastIndex = st.leadEnd
@@ -203,7 +317,7 @@ func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error)
 		}
 		lastIndex = advance(input, lastIndex, full)
 	}
-	return nil, nil
+	return nil, total, nil
 }
 
 // advance implements AdvanceStringIndex.
@@ -247,8 +361,10 @@ func encodeWithIndex(s string) ([]uint16, []int) {
 // y flags are ignored except that y anchors the match at the start.
 //
 // Like the other *String helpers it reports a match that ran into
-// BacktrackLimit or the stack limit as no match; use ExecUTF16 where the
-// difference matters.
+// BacktrackLimit, SearchLimit (including their defaults) or the stack
+// limit as no match, silently. That makes it unsafe as an allow or deny
+// filter on untrusted patterns or input; use ExecUTF16, which returns the
+// error, where the difference matters.
 func (re *Regexp) FindStringSubmatchIndex(s string) []int {
 	u, idx := encodeWithIndex(s)
 	m, err := re.ExecUTF16(u, 0)
@@ -267,7 +383,8 @@ func (re *Regexp) FindStringSubmatchIndex(s string) []int {
 }
 
 // FindStringSubmatch returns the text of the first match and its groups
-// ("" for groups that did not participate), or nil.
+// ("" for groups that did not participate), or nil. A match stopped by a
+// limit is reported as nil; see FindStringSubmatchIndex.
 func (re *Regexp) FindStringSubmatch(s string) []string {
 	loc := re.FindStringSubmatchIndex(s)
 	if loc == nil {
@@ -282,7 +399,9 @@ func (re *Regexp) FindStringSubmatch(s string) []string {
 	return out
 }
 
-// FindStringIndex returns the byte span of the first match, or nil.
+// FindStringIndex returns the byte span of the first match, or nil. A
+// match stopped by a limit is reported as nil; see
+// FindStringSubmatchIndex.
 func (re *Regexp) FindStringIndex(s string) []int {
 	loc := re.FindStringSubmatchIndex(s)
 	if loc == nil {
@@ -291,22 +410,37 @@ func (re *Regexp) FindStringIndex(s string) []int {
 	return loc[:2]
 }
 
-// MatchString reports whether s contains a match.
+// MatchString reports whether s contains a match. A match stopped by a
+// limit is reported as false, silently, so MatchString is unsafe as an
+// allow or deny filter on untrusted patterns or input; use ExecUTF16 and
+// treat its error as a failure.
 func (re *Regexp) MatchString(s string) bool { return re.FindStringIndex(s) != nil }
 
 // FindAllStringSubmatchIndex returns every match, as String.prototype.matchAll
 // would find them (empty matches advance by one character).
+//
+// All the searches together share one SearchLimit budget, so the whole
+// call is bounded as one ExecUTF16 call is. When a limit stops it, it
+// returns the matches found before that, without an error.
 func (re *Regexp) FindAllStringSubmatchIndex(s string, n int) [][]int {
 	u, idx := encodeWithIndex(s)
+	if len(u) > 1<<31-2 {
+		return nil
+	}
 	full := re.flags.Unicode || re.flags.UnicodeSets
 	g := *re
 	g.flags.Global = true
+	attempt, search := re.limits(len(u))
 	var out [][]int
 	last := 0
 	for n < 0 || len(out) < n {
-		m, err := g.ExecUTF16(u, last)
+		m, used, err := g.exec(u, last, attempt, search)
 		if err != nil || m == nil {
 			break
+		}
+		if search > 0 {
+			// Keep at least one step so that the budget stays on.
+			search = max(search-used, 1)
 		}
 		loc := make([]int, len(m.Groups))
 		for k, v := range m.Groups {

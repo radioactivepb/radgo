@@ -101,7 +101,7 @@ func (p *prog) putVM(m *vm) {
 const maxInsts = 1 << 22
 
 // maxStack bounds the backtrack stack (16 bytes an entry, so 256 MB);
-// past it Exec returns ErrStackLimit. (?:a|b)* gets millions of
+// past it ExecUTF16 returns ErrStackLimit. (?:a|b)* gets millions of
 // iterations before that.
 const maxStack = 1 << 24
 

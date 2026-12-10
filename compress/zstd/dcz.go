@@ -27,6 +27,16 @@ func ParseDCZHeader(b []byte) (hash [32]byte, ok bool) {
 	return hash, true
 }
 
+// DCZMaxDict is the largest dictionary, in bytes, [EncodeDCZ] accepts:
+// 128 MiB, the largest window a dcz client must accept (RFC 9842) and
+// the most [DefaultMaxWindow] allows. No dcz decoder can reach bytes of
+// a larger dictionary, so indexing them would only cost memory.
+const DCZMaxDict = 128 << 20
+
+// ErrDictTooLarge reports a dictionary larger than [DCZMaxDict] passed to
+// [EncodeDCZ].
+var ErrDictTooLarge = errors.New("zstd: dcz dictionary too large")
+
 // DCZWindowLog is the largest window log a dcz client must accept for a
 // dictionary of n bytes: 8 MiB or 1.25 times the dictionary, whichever is
 // greater, up to 128 MiB.
@@ -48,7 +58,13 @@ func DCZWindowLog(n int) int {
 // 4 still index all of it (more sparsely) while higher levels may reach
 // only its last few MiB, depending on their own table sizes (see
 // [WriterOptions.Dict]).
+//
+// A dictionary over [DCZMaxDict] (128 MiB) fails with [ErrDictTooLarge]
+// before any work is done.
 func EncodeDCZ(src, dict []byte, level int) ([]byte, error) {
+	if len(dict) > DCZMaxDict {
+		return nil, ErrDictTooLarge
+	}
 	c, err := Encode(src, &WriterOptions{Level: level, Dict: RawDict(dict), WindowLog: DCZWindowLog(len(dict))})
 	if err != nil {
 		return nil, err

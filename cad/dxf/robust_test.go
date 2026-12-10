@@ -209,6 +209,59 @@ func TestFullTurnArcIsCircle(t *testing.T) {
 	}
 }
 
+// Near-full-turn and sliver arcs keep their sweep (issue #32): the sweep
+// comes from the angle difference, not from the two angles reduced to
+// [0, 360) on their own, which rounded -10 to -10-1e-14 to equal angles
+// (left out) and -1e-15 to 0 to 360 to 0.
+func TestNearFullTurnArcs(t *testing.T) {
+	for _, c := range []struct{ start, end, want float64 }{
+		{0, 359.999, 359.999},
+		{0, 360 - 1e-9, 360 - 1e-9},
+		{0, 360 - 1e-13, 360},
+		{10, 10 - 1e-13, 360},
+		{-10, -10 - 1e-14, 360},
+		{-1e-15, -2e-15, 360},
+		{0, -1e-15, 360},
+		{0, -0.001, 359.999}, // negative direction wraps through 0
+		{0, -359.999, 0.001}, // likewise, the short way
+		{-90, -180, 270},
+		{0, 1e-9, 1e-9},
+		{0, 1e-13, 1e-13},
+		{-1e-15, 0, 0},
+		{350, 10, 20},
+		{10, 350, 340},
+		{0, 360, 360}, {360, 0, 360}, {0, -360, 360}, {-360, 0, 360}, {0, 720, 360},
+		{10, 10, 0},
+	} {
+		d := &drawing.Drawing{Entities: []drawing.Entity{&drawing.Arc{Radius: 1, StartAngle: c.start, EndAngle: c.end}}}
+		got, err := Read(strings.NewReader(writeStr(t, d, R2018)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sweep := 0.0
+		if len(got.Entities) > 0 {
+			switch e := got.Entities[0].(type) {
+			case *drawing.Circle:
+				sweep = 360
+			case *drawing.Arc:
+				if !(e.StartAngle >= 0 && e.StartAngle < 360 && e.EndAngle >= 0 && e.EndAngle < 360) || e.StartAngle == e.EndAngle {
+					t.Errorf("%v to %v: written as ARC %v to %v", c.start, c.end, e.StartAngle, e.EndAngle)
+					continue
+				}
+				sweep = e.EndAngle - e.StartAngle
+				if sweep < 0 {
+					sweep += 360
+				}
+			default:
+				t.Fatalf("%v to %v: %T", c.start, c.end, e)
+			}
+		}
+		if math.Abs(sweep-c.want) > 1e-9 {
+			t.Errorf("%v to %v: sweep %v, want %v", c.start, c.end, sweep, c.want)
+		}
+	}
+}
+
 func TestTextVAlignWritesAlignPoint(t *testing.T) {
 	d := &drawing.Drawing{Entities: []drawing.Entity{&drawing.Text{Height: 1, Value: "x", Insert: drawing.Point{X: 1}, Align: drawing.Point{X: 5, Y: 6}, VAlign: drawing.VAlignMiddle}}}
 	got, err := Read(strings.NewReader(writeStr(t, d, R2018)), nil)

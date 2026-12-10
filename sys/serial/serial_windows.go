@@ -359,7 +359,7 @@ func (s *sysPort) read(b []byte, d time.Duration) (int, error) {
 		return 0, err
 	}
 	if err := s.setTimeout(d); err != nil {
-		return 0, err
+		return 0, s.aborted(err)
 	}
 	if len(b) > 1<<30 {
 		b = b[:1<<30]

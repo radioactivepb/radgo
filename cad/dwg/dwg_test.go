@@ -90,12 +90,13 @@ func normalize(d *drawing.Drawing) {
 			}
 			t.Value = string((&builder{}).str(t.Value))
 		case *drawing.Arc:
-			if arcIsCircle(t.StartAngle, t.EndAngle) {
+			typ, a0, a1 := arcStore(t.StartAngle, t.EndAngle)
+			if typ == typeCircle {
 				d.Entities[i] = &drawing.Circle{Style: t.Style, Center: t.Center, Radius: t.Radius}
 				break
 			}
-			t.StartAngle = deg(rad(t.StartAngle))
-			t.EndAngle = deg(rad(t.EndAngle))
+			t.StartAngle = deg(a0)
+			t.EndAngle = deg(a1)
 		}
 	}
 	for i := range d.Layers {

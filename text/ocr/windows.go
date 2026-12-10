@@ -75,6 +75,17 @@ const (
 	asyncStarted, asyncDone = 0, 1
 )
 
+// call calls method slot of the COM or WinRT object obj. Out-parameters
+// are passed as uintptr(unsafe.Pointer(&x)) in the argument list itself.
+// Like syscall.LazyProc.Call, call is marked uintptrescapes, so every
+// such x is put on the heap (which the garbage collector does not move)
+// and kept alive until call returns. Without it x stays on the
+// goroutine stack, which can move between the conversion and the
+// system call, and Windows would write the result into the old stack
+// (#74). Converting a pointer earlier and passing the uintptr variable
+// is not safe. TestWinRTOutParamsOnHeap checks this for every call.
+//
+//go:uintptrescapes
 func call(obj unsafe.Pointer, slot int, args ...uintptr) error {
 	vt := *(*unsafe.Pointer)(obj)
 	fn := *(*uintptr)(unsafe.Add(vt, slot*int(unsafe.Sizeof(uintptr(0)))))
@@ -85,6 +96,8 @@ func call(obj unsafe.Pointer, slot int, args ...uintptr) error {
 	return nil
 }
 
+// release calls IUnknown::Release on obj. It takes no Go pointers, so
+// it needs no uintptrescapes.
 func release(obj unsafe.Pointer) {
 	if obj != nil {
 		vt := *(*unsafe.Pointer)(obj)

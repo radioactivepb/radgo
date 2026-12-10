@@ -7,6 +7,8 @@ import (
 	"math/rand"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // Noise and halftone-like checkerboards trace to tens of thousands of
@@ -38,7 +40,7 @@ func TestTraceTooManyShapes(t *testing.T) {
 		}
 		// About 0.15 s here; the bound is loose for -race and slow CI,
 		// but far below the minute the quadratic cleanup took.
-		if d > 5*time.Second {
+		if d > testutil.Scale(5*time.Second) {
 			t.Errorf("%s: took %v, want well under a second", tc.name, d)
 		}
 		t.Logf("%s: %v in %v", tc.name, err, d)

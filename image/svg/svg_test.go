@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"git.radon.win/radon/radlib-go/image/gfx"
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func TestParsePathData(t *testing.T) {
@@ -161,65 +161,99 @@ func FuzzPathData(f *testing.F) {
 }
 
 // Nested references must not multiply work: thirty masks (or patterns)
-// that each use the previous one twice, and a <use> doubling chain.
+// that each use the previous one twice, and a <use> doubling chain. Each
+// input is built at a quarter of its depth and at full depth, and the
+// time to parse and rasterize it must grow at most as depth^2
+// (testutil.CheckGrowth): the shared, cached and budgeted references grow
+// about linearly or less, and doubling per level grows millions of times.
+// Growth, not time, is checked, so a slow or busy machine does not fail it.
 func TestNestedReferenceBombs(t *testing.T) {
-	var masks, masks2, patterns, uses strings.Builder
-	masks.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><mask id="m0"><rect width="200" height="200" fill="white"/></mask>`)
-	masks2.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><mask id="m0" maskUnits="userSpaceOnUse"><rect width="200" height="200" fill="white"/></mask>`)
-	patterns.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><pattern id="p0" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="5" height="5"/></pattern>`)
-	uses.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><rect id="u0" width="1" height="1"/>`)
-	for i := 1; i <= 30; i++ {
-		fmt.Fprintf(&masks, `<mask id="m%d"><rect width="100" height="200" fill="white" mask="url(#m%d)"/><rect x="100" width="100" height="200" fill="white" mask="url(#m%[2]d)"/></mask>`, i, i-1)
-		// Different transforms defeat the pixel cache; the budget stops it.
-		fmt.Fprintf(&masks2, `<mask id="m%d" maskUnits="userSpaceOnUse"><rect width="200" height="200" fill="white" mask="url(#m%d)" transform="translate(0.%[1]d)"/><rect width="200" height="200" fill="white" mask="url(#m%[2]d)" transform="translate(0,0.%[1]d)"/></mask>`, i, i-1)
-		fmt.Fprintf(&patterns, `<pattern id="p%d" width="200" height="200" patternUnits="userSpaceOnUse"><rect width="200" height="100" fill="url(#p%d)" transform="rotate(%[1]d)"/><rect y="100" width="200" height="100" fill="url(#p%[2]d)" transform="rotate(-%[1]d)"/></pattern>`, i, i-1)
+	const head = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">`
+	masks := func(d int) string {
+		var b strings.Builder
+		b.WriteString(head + `<mask id="m0"><rect width="200" height="200" fill="white"/></mask>`)
+		for i := 1; i <= d; i++ {
+			fmt.Fprintf(&b, `<mask id="m%d"><rect width="100" height="200" fill="white" mask="url(#m%d)"/><rect x="100" width="100" height="200" fill="white" mask="url(#m%[2]d)"/></mask>`, i, i-1)
+		}
+		fmt.Fprintf(&b, `<rect width="200" height="200" fill="green" mask="url(#m%d)"/></svg>`, d)
+		return b.String()
 	}
-	for i := 1; i <= 40; i++ {
-		fmt.Fprintf(&uses, `<g id="u%d"><use xlink:href="#u%d"/><use xlink:href="#u%[2]d" x="1"/></g>`, i, i-1)
+	// Different transforms defeat the pixel cache; the budget stops it.
+	masks2 := func(d int) string {
+		var b strings.Builder
+		b.WriteString(head + `<mask id="m0" maskUnits="userSpaceOnUse"><rect width="200" height="200" fill="white"/></mask>`)
+		for i := 1; i <= d; i++ {
+			fmt.Fprintf(&b, `<mask id="m%d" maskUnits="userSpaceOnUse"><rect width="200" height="200" fill="white" mask="url(#m%d)" transform="translate(0.%[1]d)"/><rect width="200" height="200" fill="white" mask="url(#m%[2]d)" transform="translate(0,0.%[1]d)"/></mask>`, i, i-1)
+		}
+		fmt.Fprintf(&b, `<rect width="200" height="200" fill="green" mask="url(#m%d)"/></svg>`, d)
+		return b.String()
 	}
-	masks.WriteString(`<rect width="200" height="200" fill="green" mask="url(#m30)"/></svg>`)
-	masks2.WriteString(`<rect width="200" height="200" fill="green" mask="url(#m30)"/></svg>`)
-	patterns.WriteString(`<rect width="200" height="200" fill="url(#p30)"/></svg>`)
-	uses.WriteString(`<use xlink:href="#u40"/></svg>`)
+	patterns := func(d int) string {
+		var b strings.Builder
+		b.WriteString(head + `<pattern id="p0" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="5" height="5"/></pattern>`)
+		for i := 1; i <= d; i++ {
+			fmt.Fprintf(&b, `<pattern id="p%d" width="200" height="200" patternUnits="userSpaceOnUse"><rect width="200" height="100" fill="url(#p%d)" transform="rotate(%[1]d)"/><rect y="100" width="200" height="100" fill="url(#p%[2]d)" transform="rotate(-%[1]d)"/></pattern>`, i, i-1)
+		}
+		fmt.Fprintf(&b, `<rect width="200" height="200" fill="url(#p%d)"/></svg>`, d)
+		return b.String()
+	}
+	uses := func(d int) string {
+		var b strings.Builder
+		b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><rect id="u0" width="1" height="1"/>`)
+		for i := 1; i <= d; i++ {
+			fmt.Fprintf(&b, `<g id="u%d"><use xlink:href="#u%d"/><use xlink:href="#u%[2]d" x="1"/></g>`, i, i-1)
+		}
+		fmt.Fprintf(&b, `<use xlink:href="#u%d"/></svg>`, d)
+		return b.String()
+	}
 	// Patterns and masks that use each other; nested opacity groups,
 	// alone (collapsed into one layer) and with siblings (live layers
 	// are bounded).
-	var mp, opacity, opacity2 strings.Builder
-	mp.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><pattern id="p0" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="white"/></pattern><mask id="m0"><rect width="200" height="200" fill="white"/></mask>`)
-	for i := 1; i <= 24; i++ {
-		fmt.Fprintf(&mp, `<pattern id="p%d" width="200" height="200" patternUnits="userSpaceOnUse"><rect width="200" height="100" fill="url(#p%d)" mask="url(#m%[2]d)"/><rect y="100" width="200" height="100" fill="url(#p%[2]d)" mask="url(#m%[2]d)"/></pattern>`, i, i-1)
-		fmt.Fprintf(&mp, `<mask id="m%d"><rect width="200" height="100" fill="url(#p%d)" mask="url(#m%[2]d)"/><rect y="100" width="200" height="100" fill="url(#p%[2]d)" mask="url(#m%[2]d)"/></mask>`, i, i-1)
-	}
-	mp.WriteString(`<rect width="200" height="200" fill="url(#p24)" mask="url(#m24)"/></svg>`)
-	opacity.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">`)
-	opacity2.WriteString(opacity.String())
-	for i := 0; i < 3000; i++ {
-		opacity.WriteString(`<g opacity="0.999">`)
-		opacity2.WriteString(`<g opacity="0.999"><rect width="1" height="1"/>`)
-	}
-	opacity.WriteString(`<rect width="200" height="200" fill="green"/>`)
-	opacity2.WriteString(`<rect width="200" height="200" fill="green"/>`)
-	for i := 0; i < 3000; i++ {
-		opacity.WriteString(`</g>`)
-		opacity2.WriteString(`</g>`)
-	}
-	opacity.WriteString(`</svg>`)
-	opacity2.WriteString(`</svg>`)
-	for name, src := range map[string]string{"masks": masks.String(), "masks2": masks2.String(), "patterns": patterns.String(), "uses": uses.String(),
-		"masks+patterns": mp.String(), "opacity": opacity.String(), "opacity+siblings": opacity2.String()} {
-		start := time.Now()
-		doc, err := ParseString(src, &Options{MaxNodes: 20000})
-		if err != nil {
-			t.Fatal(name, err)
+	mp := func(d int) string {
+		var b strings.Builder
+		b.WriteString(head + `<pattern id="p0" width="10" height="10" patternUnits="userSpaceOnUse"><rect width="5" height="5" fill="white"/></pattern><mask id="m0"><rect width="200" height="200" fill="white"/></mask>`)
+		for i := 1; i <= d; i++ {
+			fmt.Fprintf(&b, `<pattern id="p%d" width="200" height="200" patternUnits="userSpaceOnUse"><rect width="200" height="100" fill="url(#p%d)" mask="url(#m%[2]d)"/><rect y="100" width="200" height="100" fill="url(#p%[2]d)" mask="url(#m%[2]d)"/></pattern>`, i, i-1)
+			fmt.Fprintf(&b, `<mask id="m%d"><rect width="200" height="100" fill="url(#p%d)" mask="url(#m%[2]d)"/><rect y="100" width="200" height="100" fill="url(#p%[2]d)" mask="url(#m%[2]d)"/></mask>`, i, i-1)
 		}
-		doc.Rasterize(200, 200)
-		doc.Rasterize(1000, 1000)
-		if d := time.Since(start); d > 10*time.Second*raceTimeScale {
-			t.Errorf("%s took %v", name, d)
+		fmt.Fprintf(&b, `<rect width="200" height="200" fill="url(#p%d)" mask="url(#m%[1]d)"/></svg>`, d)
+		return b.String()
+	}
+	opacity := func(group string) func(d int) string {
+		return func(d int) string {
+			return head + strings.Repeat(group, d) + `<rect width="200" height="200" fill="green"/>` + strings.Repeat(`</g>`, d) + `</svg>`
 		}
 	}
+	for _, c := range []struct {
+		name  string
+		depth int
+		build func(d int) string
+	}{
+		{"masks", 30, masks},
+		{"masks2", 30, masks2},
+		{"patterns", 30, patterns},
+		{"uses", 40, uses},
+		{"masks+patterns", 24, mp},
+		{"opacity", 3000, opacity(`<g opacity="0.999">`)},
+		{"opacity+siblings", 3000, opacity(`<g opacity="0.999"><rect width="1" height="1"/>`)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			testutil.CheckGrowth(t, c.depth/4, c.depth, 2, func(d int) func() {
+				src := c.build(d)
+				if _, err := ParseString(src, &Options{MaxNodes: 20000}); err != nil {
+					t.Fatal(err)
+				}
+				return func() {
+					doc, _ := ParseString(src, &Options{MaxNodes: 20000})
+					doc.Rasterize(200, 200)
+					doc.Rasterize(1000, 1000)
+				}
+			})
+		})
+	}
+	masks30 := masks(30)
 	// The doubled masks are all white, so the green shows through.
-	doc, _ := ParseString(masks.String(), nil)
+	doc, _ := ParseString(masks30, nil)
 	if r, g, b, a := doc.Rasterize(200, 200).At(50, 50).RGBA(); r>>8 != 0 || g>>8 != 128 || b>>8 != 0 || a>>8 != 255 {
 		t.Errorf("masked pixel: %d %d %d %d", r>>8, g>>8, b>>8, a>>8)
 	}

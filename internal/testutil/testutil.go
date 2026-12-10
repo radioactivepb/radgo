@@ -1,0 +1,160 @@
+// Package testutil holds helpers for radlib's own tests. It is internal
+// and not part of the public API.
+//
+// The tests that guard against quadratic or exponential regressions
+// should not depend on how fast or how busy the machine is. Prefer, in
+// this order:
+//
+//  1. Count the work (steps, visits, allocations) and bound the count.
+//  2. Measure how the time grows with the input in the same process with
+//     CheckGrowth, which compares two sizes and so cancels out the speed
+//     of the machine, or compare with a reference workload with
+//     CheckRatio.
+//  3. Only as a loose sanity check, bound the absolute time with
+//     Scale(d), which stretches d for the race detector, 32-bit targets
+//     and the RADLIB_TEST_TIME_SCALE environment variable.
+//
+// Example:
+//
+//	testutil.CheckGrowth(t, 25000, 200000, 1.6, func(n int) func() {
+//		src := strings.Repeat("a:b{} ", n)
+//		return func() { css.ParseStylesheet(src) }
+//	})
+package testutil
+
+import (
+	"math"
+	"os"
+	"runtime"
+	"strconv"
+	"testing"
+	"time"
+)
+
+// EnvTimeScale names the environment variable that multiplies every
+// Scale bound, for slow or heavily loaded machines (for example
+// RADLIB_TEST_TIME_SCALE=4). Values that are not positive numbers are
+// ignored.
+const EnvTimeScale = "RADLIB_TEST_TIME_SCALE"
+
+// TimeScale returns the factor Scale applies: 10 under the race detector
+// (Go documents a 2-20x slowdown), 4 on 32-bit targets (386 and arm took
+// 2-3.5x as long as amd64 in text/regex), times the value of
+// RADLIB_TEST_TIME_SCALE if set.
+func TimeScale() float64 {
+	s := 1.0
+	if RaceEnabled {
+		s *= 10
+	}
+	if strconv.IntSize == 32 {
+		s *= 4
+	}
+	if v, err := strconv.ParseFloat(os.Getenv(EnvTimeScale), 64); err == nil && v > 0 && !math.IsInf(v, 0) {
+		s *= v
+	}
+	return s
+}
+
+// Scale returns d times TimeScale, for absolute wall-clock bounds.
+func Scale(d time.Duration) time.Duration {
+	return time.Duration(float64(d) * TimeScale())
+}
+
+// maxRetryTime stops measure from repeating a rejected measurement once
+// it has run this long, so that a real regression fails after a minute or
+// so rather than after nine runs of slow code.
+const maxRetryTime = time.Minute
+
+// minSample is the least time one measurement runs for; short runs are
+// repeated until they reach it, so that timer resolution and scheduler
+// noise do not dominate.
+const minSample = 20 * time.Millisecond
+
+// CheckGrowth fails tb if the running time grows faster than size^maxExp
+// from size small to size large. prepare builds the input for a size
+// (outside the timing) and returns the work to time; that work must give
+// the same result every time it runs, because it may run several times.
+//
+// The exponent is log(t(large)/t(small)) / log(large/small), measured in
+// the same process, so it does not depend on how fast the machine is.
+// See measure for how the runs are taken.
+//
+// Pick large 8 times small and maxExp a little above halfway between the
+// expected exponent and the one a regression would have: 1.6 for linear
+// code that was quadratic. Linear code then has about 1.9x headroom for
+// cache and GC effects (a larger heap and input that no longer fits in
+// cache measured up to 1.4 in doc/markdown), and a quadratic regression
+// exceeds the bound by 2.3x. A smaller factor leaves less room on both
+// sides.
+func CheckGrowth(tb testing.TB, small, large int, maxExp float64, prepare func(n int) func()) {
+	tb.Helper()
+	if small <= 0 || large <= small {
+		tb.Fatalf("testutil.CheckGrowth: need 0 < small < large, got %d, %d", small, large)
+	}
+	exponent := func(ts, tl time.Duration) float64 {
+		return math.Log(float64(tl)/float64(ts)) / math.Log(float64(large)/float64(small))
+	}
+	ts, tl, ok := measure(prepare(small), prepare(large), func(ts, tl time.Duration) bool { return exponent(ts, tl) <= maxExp })
+	if ok {
+		tb.Logf("growth %d -> %d: %v -> %v, exponent %.2f (max %.2f)", small, large, ts, tl, exponent(ts, tl), maxExp)
+	} else {
+		tb.Errorf("growth %d -> %d: %v -> %v, exponent %.2f, want at most %.2f", small, large, ts, tl, exponent(ts, tl), maxExp)
+	}
+}
+
+// CheckRatio fails tb if f takes more than maxRatio times as long as ref,
+// both timed in the same process. Use it to bound the cost of work that
+// cannot be counted against a reference that does a known amount of
+// similar work. f and ref must give the same result every time they run.
+func CheckRatio(tb testing.TB, maxRatio float64, ref, f func()) {
+	tb.Helper()
+	tr, tf, ok := measure(ref, f, func(tr, tf time.Duration) bool { return float64(tf) <= maxRatio*float64(tr) })
+	ratio := float64(tf) / float64(tr)
+	if ok {
+		tb.Logf("ratio %v / %v = %.2f (max %.2f)", tf, tr, ratio, maxRatio)
+	} else {
+		tb.Errorf("ratio %v / %v = %.2f, want at most %.2f", tf, tr, ratio, maxRatio)
+	}
+}
+
+// measure times a and b and returns the fastest time of each and whether
+// ok accepted them. It returns as soon as ok accepts one measurement of
+// each, so passing code costs about one run of each. Otherwise each is
+// timed up to three times, interleaved, keeping the fastest run, which
+// filters out bursts of load from other processes; if ok still rejects
+// them the whole measurement is repeated up to twice more (nine runs of
+// each in all, fewer once maxRetryTime has passed). Each sample starts
+// with a garbage collection, so that neither pays for the other's
+// garbage.
+func measure(a, b func(), ok func(da, db time.Duration) bool) (da, db time.Duration, passed bool) {
+	begin := time.Now()
+	for attempt := 0; attempt < 3; attempt++ {
+		da, db = time.Duration(math.MaxInt64), time.Duration(math.MaxInt64)
+		for rep := 0; rep < 3; rep++ {
+			da = min(da, sample(a))
+			db = min(db, sample(b))
+			if ok(da, db) {
+				return da, db, true
+			}
+			if time.Since(begin) > maxRetryTime {
+				return da, db, false
+			}
+		}
+	}
+	return da, db, false
+}
+
+// sample returns the time of one run of f, averaged over enough runs to
+// last minSample.
+func sample(f func()) time.Duration {
+	runtime.GC()
+	start := time.Now()
+	n := 0
+	for {
+		f()
+		n++
+		if d := time.Since(start); d >= minSample {
+			return d / time.Duration(n)
+		}
+	}
+}

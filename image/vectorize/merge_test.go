@@ -6,6 +6,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // arcSheet draws a sheet of 60 px cells, 86 to a row: singles arcs
@@ -56,12 +58,14 @@ func kinds(sh []Shape) map[Kind]int {
 // Arcs that join one by one after many that join nothing: mergeArcs
 // used to restart from the first arc after every join, which is cubic.
 // The full-size sheet (4,998 singles, 2,499 pairs, 9,996 arcs) took
-// 7m53s before the fix and 1.5 s after it; this one (4,000 arcs) took
-// about 30 s before and takes about 0.5 s now (2.5 s with -race at
-// half the size).
+// 7m53s before the fix and 1.5 s after it; 4,000 arcs took about 30 s
+// before and take about 0.5 s now (2.5 s with -race at half the size).
+// The test checks the result at full size and that the time grows at
+// most as n^1.6 from an eighth of the size (testutil.CheckGrowth), not
+// the time itself, so a slow or busy machine does not fail it.
 func TestTraceManyArcJoins(t *testing.T) {
 	singles, pairs := 2000, 1000
-	if raceEnabled {
+	if testutil.RaceEnabled {
 		singles, pairs = 1000, 500
 	}
 	if os.Getenv("VECTORIZE_FULL_SHEET") != "" {
@@ -79,11 +83,14 @@ func TestTraceManyArcJoins(t *testing.T) {
 	if c[Circle] != pairs || c[Arc] != singles {
 		t.Errorf("got %v, want %d circles and %d arcs", c, pairs, singles)
 	}
-	// The bound is loose for -race and slow machines, but well below
-	// the 30 s the cubic merge took.
-	if d > 10*time.Second {
-		t.Errorf("took %v, want well under 10 s", d)
-	}
+	testutil.CheckGrowth(t, pairs/8, pairs, 1.6, func(n int) func() {
+		g := arcSheet(2*n, n)
+		return func() {
+			if _, err := Trace(g, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 }
 
 // When the merge budget runs out, merging stops and leaves the rest

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf16"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // catastrophic is a pattern whose match over n 'a's and a '!' takes about
@@ -169,26 +171,25 @@ func TestExplicitLimits(t *testing.T) {
 
 // Scans that leave no backtrack entry count against the default budget
 // too (a71bed3): a*?a*b over 8,000 'a's is cubic and must stop with
-// ErrBacktrackLimit. The error is the real assertion (the step count is not
-// observable); the wall-clock bound is only a generous sanity check, scaled
-// for slow targets (32-bit builds take 2 to 3.5 s) and the race detector.
+// ErrBacktrackLimit. The step count is not observable, so the cost of a
+// step is checked instead: (?:a|b)*?c on the same input spends the same
+// default budget on ordinary backtracking steps, and a*?a*b may take at
+// most 8 times as long (measured 1.1x under -race, 1.8x on amd64, 2.5x on
+// 386). Scans charged too little per character would take longer per
+// step (charging an eighth as much failed at 15x); not charged at all,
+// the match did not finish in a minute. Both are timed in the same
+// process, so a slow or busy machine does not fail the test.
 func TestDefaultLimitCountsScans(t *testing.T) {
-	limit := 1700 * time.Millisecond
-	if strconv.IntSize == 32 {
-		limit *= 4
-	}
-	if raceEnabled {
-		limit *= 20
-	}
 	in := utf16.Encode([]rune(strings.Repeat("a", 8000)))
-	start := time.Now()
-	_, err := MustCompile(`a*?a*b`, "").ExecUTF16(in, 0)
-	if d := time.Since(start); d > limit {
-		t.Errorf("a*?a*b on 8,000 a: took %v, want at most %v", d, limit)
+	run := func(pattern string) func() {
+		re := MustCompile(pattern, "")
+		return func() {
+			if _, err := re.ExecUTF16(in, 0); !errors.Is(err, ErrBacktrackLimit) {
+				t.Fatalf("%s on 8,000 a: err = %v, want ErrBacktrackLimit", pattern, err)
+			}
+		}
 	}
-	if !errors.Is(err, ErrBacktrackLimit) {
-		t.Errorf("a*?a*b on 8,000 a: err = %v, want ErrBacktrackLimit", err)
-	}
+	testutil.CheckRatio(t, 8, run(`(?:a|b)*?c`), run(`a*?a*b`))
 }
 
 // The scan inside a lookahead counts: (?=a*b)c rescans the rest of the

@@ -1,5 +1,16 @@
 // Package brand draws the Notes app icon, so the program (tray, window)
 // and the packaging tool share one picture without a binary asset.
+//
+// The icon is drawn at run time with package gfx, at any size, so there
+// is no PNG to keep in step with the code. Quick start:
+//
+//	img := brand.Icon(256) // a 256 by 256 image.Image
+//	f, err := os.Create("notes.png")
+//	if err != nil {
+//		return err
+//	}
+//	defer f.Close()
+//	return png.Encode(f, img)
 package brand
 
 import (
@@ -11,7 +22,9 @@ import (
 )
 
 // Icon returns the app icon at size by size pixels: a white page with
-// lines on a blue rounded square.
+// lines on a blue rounded square. The result is a new image on every
+// call and is safe to modify. Icon is safe for concurrent use. size is in
+// device pixels and should be positive; very small sizes lose the lines.
 func Icon(size int) image.Image {
 	s := gfx.NewSurface(size, size)
 	f := float64(size)

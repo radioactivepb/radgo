@@ -30,16 +30,16 @@ func (s *Surface) ClipPath(p *Path) {
 		return
 	}
 	polys := p.flatten(s.st.xf, s.tol())
-	box, ok := polyBounds(polys)
-	if ok {
-		box = box.Intersect(s.st.clip)
-	}
+	all, ok := polyBounds(polys)
+	box := all.Intersect(s.st.clip)
 	if !ok || box.Empty() {
 		s.st.clip, s.st.cm = image.Rectangle{}, nil
 		return
 	}
 	m := &clipMask{box: box, pix: make([]uint8, box.Dx()*box.Dy())}
-	s.ras.reset(box)
+	// As in fillPolys: the whole width on the surface, so the mask does
+	// not depend on the clip it is made under.
+	s.ras.reset(all.Intersect(s.Bounds()), box)
 	for _, pl := range polys {
 		s.ras.addPoly(pl.pts)
 	}

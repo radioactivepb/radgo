@@ -5,7 +5,13 @@ type ctx struct {
 	icase, multiline, dotAll, unicode bool
 	onig                              bool     // Oniguruma: '\n' is the only line terminator, \w and \b are Unicode
 	dir                               int      // 1 forward, -1 backward (lookbehind)
-	memo                              *setMemo // interns case-fold closures while compiling; nil after
+	memo                              *setMemo // interns case-fold closures while compiling; nil in the contexts a program keeps
+}
+
+// kept returns cx without the compile-time memo, for a program to keep.
+func (cx ctx) kept() ctx {
+	cx.memo = nil
+	return cx
 }
 
 func isLineTerminator(c rune) bool { return c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029 }
@@ -73,7 +79,7 @@ func (cm *compiler) charTest(n *node, cx ctx) charTest {
 			return func(c rune) bool { return c == want }
 		}
 		cw := cx.canon(want)
-		cxv := cx
+		cxv := cx.kept()
 		return func(c rune) bool { return c == want || cxv.canon(c) == cw }
 	case nAny:
 		if cx.dotAll {

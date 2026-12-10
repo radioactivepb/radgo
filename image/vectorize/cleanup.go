@@ -7,8 +7,9 @@ import (
 
 // mergeBudget is how many pairwise comparisons mergeArcs and
 // mergeCollinear may make in one Trace, together: four times
-// maxShapes squared, enough for a few full passes over the most shapes
-// Trace accepts. Merging repeats until nothing changes, so without a
+// maxShapes squared, enough for about eight full passes (each pass
+// compares every pair once, about maxShapes squared over two) over the
+// most shapes Trace accepts. Merging repeats until nothing changes, so without a
 // bound some drawings (thousands of arcs that join one by one) took
 // minutes. Shapes left unjoined when it runs out are a quality gap,
 // not an error.

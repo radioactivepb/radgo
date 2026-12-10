@@ -518,6 +518,25 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
   (22 s, 784 MiB). Compile is now O(n log n) in the pattern, times at most
   the largest property's ranges (about 700) for unions of properties, so
   no pattern-size limit was added.
+- Named groups (2026-12-10, TASKS L34, security R4): the parser keeps a
+  name -> group numbers map; every backreference to a name shares that
+  one slice (read only after parse), so 10,000 same-named groups and
+  10,000 \k<g> keep 10,000 ints (was 939 MiB, 2.8 s; now 40 ms). The
+  duplicate-name check compares a new group only with the last group of
+  that name: earlier ones are pairwise exclusive, so if the new one can
+  take part with any of them it can with the last. Alternatives are
+  altFrame nodes with a parent pointer (no per-group path copy); two
+  groups are exclusive when, below their nearest open common frame, the
+  closed frame on the old side and the open one on the current side
+  belong to the same disjunction. Same answers as the pairwise check on
+  300,000 random patterns (ECMAScript and Oniguruma, compile result and
+  match indices identical to main). 100,000 distinct names: was 24 s,
+  now fails fast on DefaultMaxCaptureGroups (1<<16, V8's limit);
+  64,000 compile in about 0.2 s. DefaultMaxBackreferences is 1<<16 too.
+  Both are fixed (no option; Compile takes none) and wrap ErrTooLarge.
+  The matcher charges the scan over a name's groups (one step per 8)
+  against the work budgets. Contexts a program keeps drop the compile
+  memo (ctx.kept).
 - Possible follow-ups: test262 property-escape data as extra testdata.
 
 ## Round 2: images and fonts (started 2026-12-07)
@@ -3861,4 +3880,46 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - crypto/cose: RSA exponents over 2^31-1 are refused; `Sign1.Algorithm` returns 0 for an alg that does not fit an int.
 - encoding/cbor: a map key that cannot be hashed in Go is a `*SyntaxError` (was a panic).
 - net/ssh: the null cipher reads back an empty payload.
+- image/gfx: drawing under a clip gives, inside the clip, exactly the pixels of the unclipped drawing (fills, strokes, images, path clips, shadows). Box-blurred shadows and masks (`DrawShadow`, `BlurMask`) can differ from v0.5.0 by one level where the old float32 running sums rounded the other way. See "image/gfx: clip-invariant rasterization".
 
+## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
+
+Goal: drawing a shape with clip C gives, inside C, exactly the pixels the
+unclipped drawing gives, so radui partial repaints match full ones at
+any scale. Branch fix/gfx-clip-raster.
+
+Causes found (each pinned by a seed in TestClipInvariance):
+- fillPolys, ClipPath and DrawShadow rasterized over shape ∩ clip, so
+  edges left of the clip were pinned to the clip's first column, edges
+  crossing its right side were split there, edges were measured from
+  its corner, and each row's float32 coverage sum started at its left
+  edge. All exact in real arithmetic; a pixel on a rounding boundary
+  moved one level.
+- Box blurs (DrawShadow, BlurMask) normalised after every pass, so the
+  float32 running sums of the 2nd and 3rd passes depended on where the
+  mask started, which DrawShadow trimmed to the clip plus the blur's
+  reach. This was the "rotated shadows still one level off".
+- Inside a blend-mode layer the radui prototype's s.bounds() is the
+  layer box, which follows the clip.
+
+Fix: rasterizer.reset(frame, vis). The frame (origin, left pin, right
+cut, row sums) is the shape's bounds within the surface (DrawShadow:
+the surface shifted by the offset and grown by the blur's reach), never
+the clip or a layer; only vis's rows are stored and only vis's columns
+are coverage-resolved and painted. Box blurs keep whole-number sums in
+float64 (exact below 2^53; the largest is 255*483^3, about 2.9e10) and
+divide once. Gaussian-kernel blurs (σ < 2) were already invariant.
+
+Cost: a partial repaint rasterizes a shape across its width on the
+surface instead of its width in the clip (bounded by the surface width,
+and by surface width + 2 × blur reach for shadows), with only the
+clip's rows. BenchmarkClipFillSmall (40×40 clip of a 1150 px wide
+shape on 1200×800): 13 µs → 36 µs; BenchmarkClipShadowSmall 0.51 →
+0.77 ms; full repaints unchanged within noise. radui's stripCanvas
+column workaround (about +20% on full repaints) can be removed once
+radui pins a radlib with this fix.
+
+Not covered: Blur, SaveFilterLayer and BackdropFilter filter the pixels
+within the clip or layer, so their results near the clip edge depend on
+the clip by design; 4-channel box blurs (filters) still use float32
+running sums.

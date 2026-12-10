@@ -399,6 +399,7 @@ func (s *Surface) BackdropFilter(p *Path, f Filter) {
 	if !ok {
 		return
 	}
+	frame := box.Intersect(s.Bounds()) // see fillPolys
 	box = box.Intersect(s.bounds())
 	vis := box.Intersect(s.st.clip)
 	if vis.Empty() {
@@ -408,7 +409,7 @@ func (s *Surface) BackdropFilter(p *Path, f Filter) {
 	m := &Mask{W: vis.Dx(), H: vis.Dy(), Stride: vis.Dx(), X: vis.Min.X, Y: vis.Min.Y}
 	m.Pix = make([]uint8, m.W*m.H)
 	var r rasterizer
-	r.reset(vis)
+	r.reset(frame, vis)
 	for _, pl := range polys {
 		r.addPoly(pl.pts)
 	}

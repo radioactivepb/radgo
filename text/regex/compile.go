@@ -1,5 +1,10 @@
 package regex
 
+import (
+	"math/bits"
+	"sync"
+)
+
 // ctx carries the flags that apply at a point of the pattern.
 type ctx struct {
 	icase, multiline, dotAll, unicode bool
@@ -60,7 +65,7 @@ type compiler struct {
 
 func (cx *ctx) isWordChar(c rune) bool {
 	if cx.onig {
-		return onigWordSet().contains(c)
+		return onigWordTest(c)
 	}
 	basic := func(c rune) bool {
 		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
@@ -72,46 +77,114 @@ func (cx *ctx) isWordChar(c rune) bool {
 	return cx.unicode && cx.icase && (c == 0x017F || c == 0x212A)
 }
 
-func (cm *compiler) charTest(n *node, cx ctx) charTest {
+var (
+	onigWordOnce sync.Once
+	onigWordBMP  *[0x10000 / 64]uint64 // \w in the Basic Multilingual Plane
+	onigWordFn   charTest              // \w above it
+)
+
+// onigWordTest reports whether c is in Oniguruma's \w. opWordB tests
+// two characters per instruction, so the plane almost all text is in
+// is a bitmap (8 KB, built once).
+func onigWordTest(c rune) bool {
+	if c < 0x80 {
+		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
+	}
+	onigWordOnce.Do(func() {
+		s := onigWordSet()
+		s.norm()
+		bmp := new([0x10000 / 64]uint64)
+		for _, x := range s.r {
+			for c := x[0]; c <= min(x[1], 0xFFFF); c++ {
+				bmp[c>>6] |= 1 << (c & 63)
+			}
+		}
+		onigWordBMP = bmp
+		onigWordFn, _ = rangeTest(s.r, false)
+	})
+	if c <= 0xFFFF {
+		return onigWordBMP[c>>6]&(1<<(c&63)) != 0
+	}
+	return onigWordFn(c)
+}
+
+// charTest returns the test of a node that matches one character, and
+// its cost beyond a call for a character outside ASCII in the units of
+// vm.scanned (see compiler.test). Matching only reads tables built here: case
+// equivalents are folded into the set at compile time, so a test is a
+// comparison, a case-map lookup or a binary search (security R6: a class
+// under the i flag looked up the equivalents of every character tested
+// outside ASCII, 100 to 190 ns each).
+func (cm *compiler) charTest(n *node, cx ctx) (charTest, int) {
 	switch n.kind {
 	case nChar:
 		want := n.c
 		if !cx.icase {
-			return func(c rune) bool { return c == want }
+			return func(c rune) bool { return c == want }, 0
 		}
 		cw := cx.canon(want)
 		cxv := cx.kept()
-		return func(c rune) bool { return c == want || cxv.canon(c) == cw }
+		return func(c rune) bool { return c == want || cxv.canon(c) == cw }, 0
 	case nAny:
 		if cx.dotAll {
-			return func(c rune) bool { return true }
+			return func(c rune) bool { return true }, 0
 		}
 		if cx.onig {
-			return func(c rune) bool { return c != '\n' }
+			return func(c rune) bool { return c != '\n' }, 0
 		}
-		return func(c rune) bool { return !isLineTerminator(c) }
+		return func(c rune) bool { return !isLineTerminator(c) }, 0
 	}
 	set, invert := n.set, n.invert
 	set.norm() // matching must only read it
-	if cx.icase && cx.unicode && len(set.r) > 0 && !invert {
-		// Fold the set once so a single lookup suffices for most input.
-		set = set.foldClosure(true, cx.memo)
-		return func(c rune) bool { return set.contains(c) }
+	if cx.icase && len(set.r) > 0 {
+		// c matches when some member has the canonical value of c,
+		// which is when c is in the set closed under case equivalence
+		// (canonicalization is idempotent; TestCanonIdempotent). The
+		// closure of a large set is interned for the compile.
+		set = set.foldClosure(cx.unicode, cx.memo)
 	}
-	if !cx.icase {
-		return func(c rune) bool { return set.contains(c) != invert }
-	}
-	u := cx.unicode
-	return func(c rune) bool {
-		found := set.contains(c)
-		if !found {
-			for _, e := range equivalents(c, u) {
-				if set.contains(e) {
-					found = true
-					break
+	return rangeTest(set.r, invert)
+}
+
+// linearRanges is the number of ranges up to which rangeTest scans
+// instead of searching.
+const linearRanges = 8
+
+// rangeTest returns a test for membership in the normalized ranges r
+// (for not being in them if invert), which it shares and never writes,
+// and its cost beyond a call (see charTest): none for a short scan, then
+// a unit for every four halvings of a binary search.
+func rangeTest(r [][2]rune, invert bool) (charTest, int) {
+	switch {
+	case len(r) == 0:
+		return func(rune) bool { return invert }, 0
+	case len(r) == 1:
+		lo, hi := r[0][0], r[0][1]
+		return func(c rune) bool { return (c >= lo && c <= hi) != invert }, 0
+	case len(r) <= linearRanges:
+		return func(c rune) bool {
+			for _, x := range r {
+				if c <= x[1] {
+					return (c >= x[0]) != invert
 				}
 			}
-		}
-		return found != invert
+			return invert
+		}, 0
 	}
+	return func(c rune) bool {
+		lo, hi := 0, len(r)
+		for lo < hi {
+			m := int(uint(lo+hi) >> 1)
+			if r[m][1] < c {
+				lo = m + 1
+			} else {
+				hi = m
+			}
+		}
+		return (lo < len(r) && r[lo][0] <= c) != invert
+	}, rangeCost(len(r))
 }
+
+// rangeCost is the extra cost rangeTest charges for a binary search over
+// n ranges.
+func rangeCost(n int) int { return bits.Len(uint(n)) / 4 }

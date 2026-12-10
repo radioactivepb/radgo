@@ -191,3 +191,59 @@ func TestNSAccessibility(t *testing.T) {
 		pump(app, 100*time.Millisecond)
 	})
 }
+
+// TestTwoAdaptersFocus checks that two Adapters, each with its own
+// window, answer each its own focused element through its view, in
+// whatever order they update (issue #7).
+func TestTwoAdaptersFocus(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		var views [2]darwin.ID
+		var ads [2]*a11y.Adapter
+		for i := range ads {
+			w, err := app.NewWindow(window.Options{Title: "a11y", Width: 200, Height: 100})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			views[i] = darwin.ID(w.Native())
+			ads[i], err = a11y.Open(a11y.Options{Native: func(uint32) uintptr { return w.Native() }})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer ads[i].Close()
+		}
+		pump(app, 200*time.Millisecond)
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+		tree := func(name string) *a11y.Tree {
+			return &a11y.Tree{Root: 1, Focus: 2, Nodes: map[uint64]*a11y.Node{
+				1: {ID: 1, Role: a11y.RoleWindow, Children: []uint64{2}},
+				2: {ID: 2, Role: a11y.RoleButton, Name: name, States: a11y.Focusable | a11y.Focused,
+					Bounds: gfx.Rect{X: 10, Y: 10, W: 80, H: 30}},
+			}}
+		}
+		ads[0].Update(1, tree("first"))
+		ads[1].Update(1, tree("second"))
+		ads[0].Update(1, tree("first")) // the last to poll must not win
+		for i, want := range []string{"first", "second"} {
+			f := views[i].Send("accessibilityFocusedUIElement")
+			if got := f.Send("accessibilityLabel").GoString(); f == 0 || got != want {
+				t.Errorf("window %d: focused element %v labelled %q, want %q", i, f, got, want)
+			}
+		}
+		ads[1].Update(1, &a11y.Tree{Root: 1, Nodes: map[uint64]*a11y.Node{1: {ID: 1, Role: a11y.RoleWindow}}})
+		if f, win := views[1].Send("accessibilityFocusedUIElement"), views[1].Send("window"); f != win {
+			t.Errorf("window 1 with no focus answers %v, want its window %v", f, win)
+		}
+	})
+}

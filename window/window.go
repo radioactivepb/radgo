@@ -2,6 +2,7 @@ package window
 
 import (
 	"errors"
+	"fmt"
 	"iter"
 	"math"
 	"sync"
@@ -11,7 +12,7 @@ import (
 )
 
 // ErrUnsupported is returned on platforms without a backend.
-var ErrUnsupported = errors.New("window: platform not supported")
+var ErrUnsupported = fmt.Errorf("window: platform not supported: %w", errors.ErrUnsupported)
 
 // Options configure a new window. Sizes are in logical units, which the
 // window's Scale converts to device pixels.

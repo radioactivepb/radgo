@@ -64,7 +64,7 @@ func compareDir(t *testing.T, dir string, limit int) (dbs, tables, rows int) {
 			t.Fatalf("%s: %v", jf, err)
 		}
 		dbs++
-		db, err := OpenFile(base + ".db")
+		db, err := OpenFile(base+".db", nil)
 		if err != nil {
 			t.Errorf("%s: %v", base, err)
 			continue

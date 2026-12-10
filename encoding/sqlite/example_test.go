@@ -10,7 +10,7 @@ import (
 //
 //	CREATE TABLE notes(id INTEGER PRIMARY KEY, title TEXT, stars REAL)
 func Example() {
-	db, err := sqlite.OpenFile("testdata/example.db")
+	db, err := sqlite.OpenFile("testdata/example.db", nil)
 	if err != nil {
 		panic(err)
 	}

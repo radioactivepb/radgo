@@ -23,8 +23,11 @@ func TestClipInvariance(t *testing.T) {
 	// changes): fills pinned and summed from the clip's left edge (261,
 	// 587), path clip masks likewise (5115, 6016, 16888), shadow masks
 	// likewise (537, 885, 12122), and box blurs whose float running sums
-	// depended on where the mask started (5, 10, 41, 89).
-	seeds := []uint64{261, 587, 5115, 6016, 16888, 537, 885, 12122}
+	// depended on where the mask started (5, 10, 41, 89; 89 is listed
+	// since -short stops before it). With extras, seed 13 catches
+	// DrawShadow returning early, without clearing the clip under an
+	// unbounded mode, when the shadow cannot reach the clip.
+	seeds := []uint64{261, 587, 5115, 6016, 16888, 537, 885, 12122, 89}
 	for i := range n {
 		seeds = append(seeds, uint64(i))
 	}
@@ -38,24 +41,48 @@ func TestClipInvariance(t *testing.T) {
 	var bg Color
 	fails := 0
 	for _, seed := range seeds {
-		if fails >= 10 {
-			break
-		}
-		scene := func(s *Surface) { drawScene(s, rand.New(rand.NewPCG(seed, 7)), img) }
-		full := NewSurface(w, h)
-		scene(full)
-
-		r := rand.New(rand.NewPCG(seed, 99))
-		for k := 0; k < 6; k++ {
-			x0, y0 := r.IntN(w), r.IntN(h)
-			c := image.Rect(x0, y0, x0+1+r.IntN(w-x0), y0+1+r.IntN(h-y0))
-			part := NewSurface(w, h)
-			part.ClipRect(RectFrom(c))
-			scene(part)
-			if msg := diffClipped(full, part, c, bg); msg != "" {
-				t.Errorf("seed %d clip %v: %s", seed, c, msg)
-				fails++
+		// Each seed runs twice: the plain scene the pinned seeds were found
+		// with, and one with extras (unbounded blend modes, layers, masks)
+		// drawn from a second stream so the first keeps its sequence.
+		for _, extra := range []bool{false, true} {
+			if fails >= 10 {
 				break
+			}
+			scene := func(s *Surface) {
+				var x *rand.Rand
+				if extra {
+					x = rand.New(rand.NewPCG(seed, 13))
+				}
+				drawScene(s, rand.New(rand.NewPCG(seed, 7)), x, img)
+			}
+			full := NewSurface(w, h)
+			scene(full)
+
+			r := rand.New(rand.NewPCG(seed, 99))
+			var clips []Rect
+			for k := 0; k < 6; k++ {
+				x0, y0 := r.IntN(w), r.IntN(h)
+				clips = append(clips, RectFrom(image.Rect(x0, y0, x0+1+r.IntN(w-x0), y0+1+r.IntN(h-y0))))
+			}
+			// Fractional (rounded to pixels by ClipRect), empty, and partly
+			// or wholly outside the surface.
+			q := rand.New(rand.NewPCG(seed, 101))
+			fw, fh := float64(w), float64(h)
+			clips = append(clips,
+				Rect{q.Float64() * fw, q.Float64() * fh, q.Float64() * fw / 2, q.Float64() * fh / 2},
+				Rect{q.Float64() * fw, q.Float64() * fh, 0, 0},
+				Rect{-20, fh - 10.5, 40.25, 30},
+				Rect{fw + 5, -30, 20, 20})
+			for _, cr := range clips {
+				part := NewSurface(w, h)
+				part.ClipRect(cr)
+				c := part.Clip()
+				scene(part)
+				if msg := diffClipped(full, part, c, bg); msg != "" {
+					t.Errorf("seed %d extra %v clip %v (%v): %s", seed, extra, cr, c, msg)
+					fails++
+					break
+				}
 			}
 		}
 	}
@@ -81,9 +108,10 @@ func diffClipped(full, part *Surface, c image.Rectangle, bg Color) string {
 	return ""
 }
 
-// drawScene draws a few random shapes driven by r.
+// drawScene draws a few random shapes driven by r, and, when x is not
+// nil, extras driven by x: unbounded blend modes, layers and masks.
 // The coordinates suit a 72×56 surface; s is scaled to fit.
-func drawScene(s *Surface, r *rand.Rand, img *Surface) {
+func drawScene(s *Surface, r *rand.Rand, x *rand.Rand, img *Surface) {
 	s.Scale(float64(s.W)/72, float64(s.H)/56)
 	f := func(lo, hi float64) float64 { return lo + r.Float64()*(hi-lo) }
 	col := func() Color {
@@ -161,6 +189,9 @@ func drawScene(s *Surface, r *rand.Rand, img *Surface) {
 		if r.IntN(8) == 0 {
 			s.SetBlendMode(Multiply)
 		}
+		if x != nil && x.IntN(4) == 0 {
+			s.SetBlendMode(unboundedModes[x.IntN(len(unboundedModes))])
+		}
 		switch r.IntN(6) {
 		case 0, 1:
 			s.Fill(path(), paint())
@@ -181,6 +212,38 @@ func drawScene(s *Surface, r *rand.Rand, img *Surface) {
 			}
 			s.DrawShadow(path(), Pt(f(-8, 8), f(-8, 8)), blur, col())
 		}
+		if x != nil {
+			drawExtra(s, x)
+		}
+		s.Restore()
+	}
+}
+
+var unboundedModes = []BlendMode{Src, SrcIn, SrcOut, DstIn, DstAtop}
+
+// drawExtra draws a mask or a layer of shapes, driven by x.
+func drawExtra(s *Surface, x *rand.Rand) {
+	f := func(lo, hi float64) float64 { return lo + x.Float64()*(hi-lo) }
+	col := RGBA(uint8(x.IntN(256)), uint8(x.IntN(256)), uint8(x.IntN(256)), uint8(40+x.IntN(216)))
+	switch x.IntN(3) {
+	case 0:
+		// A mask at device resolution, partly off the surface at times.
+		m := &Mask{W: 1 + x.IntN(60), H: 1 + x.IntN(50), X: x.IntN(20) - 10, Y: x.IntN(20) - 10}
+		m.Stride = m.W
+		m.Pix = make([]uint8, m.W*m.H)
+		for i := range m.Pix {
+			m.Pix[i] = uint8(x.IntN(256))
+		}
+		s.DrawMask(m, x.IntN(200)-30, x.IntN(160)-30, col)
+	case 1:
+		modes := append([]BlendMode{SrcOver, Multiply, Screen}, unboundedModes...)
+		s.SaveLayer(f(0.2, 1), modes[x.IntN(len(modes))])
+		s.Fill(NewPath().Ellipse(f(-10, 70), f(-10, 60), f(2, 40), f(2, 30)), col)
+		if x.IntN(2) == 0 {
+			s.SetBlendMode(unboundedModes[x.IntN(len(unboundedModes))])
+		}
+		s.DrawShadow(NewPath().RoundRect(Rect{f(-10, 60), f(-10, 50), f(1, 40), f(1, 30)}, f(0, 8)),
+			Pt(f(-8, 8), f(-8, 8)), f(0, 16), col)
 		s.Restore()
 	}
 }
@@ -234,7 +297,37 @@ func BenchmarkClipScenes(b *testing.B) {
 		for seed := range uint64(20) {
 			s := NewSurface(144, 112)
 			s.ClipRect(Rect{30, 20, 60, 50})
-			drawScene(s, rand.New(rand.NewPCG(seed, 7)), img)
+			drawScene(s, rand.New(rand.NewPCG(seed, 7)), nil, img)
+		}
+	}
+}
+
+// TestUnboundedClipOutOfReach checks that unbounded blend modes clear the
+// whole clip even when the shape cannot reach it, as they do unclipped.
+func TestUnboundedClipOutOfReach(t *testing.T) {
+	far := &Mask{W: 2, H: 2, Stride: 2, Pix: []uint8{255, 255, 255, 255}}
+	draws := map[string]func(s *Surface){
+		"shadow": func(s *Surface) {
+			s.DrawShadow(NewPath().Rect(Rect{70, 70, 20, 20}), Pt(0, 0), 4, RGB(0, 0, 0))
+		},
+		"fill":     func(s *Surface) { s.FillRect(Rect{70.5, 70, 20, 20}, RGB(0, 0, 0)) },
+		"mask":     func(s *Surface) { s.DrawMask(far, 70, 70, RGB(0, 0, 0)) },
+		"mask far": func(s *Surface) { s.DrawMask(far, 1<<30, 0, RGB(0, 0, 0)) },
+	}
+	for name, draw := range draws {
+		for _, mode := range []BlendMode{Src, SrcIn, SrcOut, DstIn, DstAtop} {
+			for _, clip := range []Rect{{}, {0, 0, 20, 20}, {0.5, 0.5, 19.25, 19.75}} {
+				s := NewSurface(100, 100)
+				s.Clear(RGB(200, 10, 10))
+				if !clip.Empty() {
+					s.ClipRect(clip)
+				}
+				s.SetBlendMode(mode)
+				draw(s)
+				if got := s.Pixel(5, 5); got != (Color{}) {
+					t.Errorf("%s mode %d clip %v: pixel (5,5) = %v, want transparent", name, mode, clip, got)
+				}
+			}
 		}
 	}
 }

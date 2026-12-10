@@ -201,6 +201,16 @@ func (s *Surface) compose(box image.Rectangle, draw func()) {
 	s.st.clip = clip
 }
 
+// composeNothing composes a shape that covers no pixels: under an
+// unbounded mode that still clears the clip, as for any shape outside
+// it, so early returns for out-of-reach shapes call it to stay
+// clip-invariant.
+func (s *Surface) composeNothing() {
+	if s.st.mode.unbounded() {
+		s.compose(image.Rectangle{}, func() {})
+	}
+}
+
 // compositeRow combines layer pixels src onto dst with mode, scaling the
 // source by alpha and the result's strength by mask coverage (nil means
 // full).

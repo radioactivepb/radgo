@@ -2639,6 +2639,16 @@ From the API review (au/api-review, auth/webauthn "fix before stable").
 - matroska limits now: 8 ContentEncodings per track, one zlib per scope, 256-byte strip prefix, 64 MiB decoded frames per block (256 MiB maximum once ReaderOptions exist), 64 MiB decoded CodecPrivate across all tracks.
 - Release note: "matroska: header-stripping prefixes over 256 bytes are refused (*TrackError wrapping ErrTooLarge)."
 
+## Reviewer notes: matroska cue cap, cue sort, CodecPrivate budget, error text (2026-12-10)
+- Branch fix/matroska-cues-budget, TASKS L33 (security R3), L35 (R1 residual), the matroska item of L36 (release/sec-v050-audit.md Addendum 16).
+- L33: parseCues re-sorted every cue on each Cues element. Cues are now collected unsorted and sorted once (after NewReader's header loop; after the single Cues element read by ReadPacket or Seek). New exported `DefaultMaxCues` = 2,097,152 (1<<21, 48 MiB of entries; a cue on every frame of 60 fps video for 9.7 h) counted across all Cues elements. Past it NewReader fails with `matroska: more than 2097152 cues: element too large` (ErrTooLarge); Cues met later by ReadPacket or Seek are dropped instead (Seek then scans clusters), because a ReadPacket error ends the stream. No ReaderOptions yet, so the constant is the only value (same as DefaultMaxTracks).
+- Measured (linux/amd64, one-cue Cues elements): 0.45 MB 4.2 s, 0.9 MB 17.3 s, 1.8 MB 70.5 s before; 1.8 MB 92 ms after. TestManyCuesElements asserts one sort, not a wall-clock bound.
+- Also in Seek: the "does this track have cues" check ran once per cue (quadratic for a track with no cues: 200,000 cues 43 s); now once per Seek (0.2 s).
+- L35: CodecPrivate stored without encodings is charged to the same 64 MiB budget as decoded CodecPrivate; the track that goes over fails with a *TrackError wrapping ErrTooLarge and a nil CodecPrivate (same as the decoded case). 1024 x 1 MiB no longer retains 1 GiB.
+- L36 (matroska only): wrapped errors no longer repeat "matroska:" mid-string: `matroska: more than 1024 tracks: element too large`, `matroska: track 3: CodecPrivate: all tracks together over 67108864 bytes: element too large`. errors.Is is unchanged. Message text of some errors changed.
+- Behaviour an app would notice: files with more than 64 MiB of plain CodecPrivate in total lose CodecPrivate on the tracks past it (TrackErr reports ErrTooLarge); files with more than 2M cues before the first Cluster fail NewReader.
+- Release note: "matroska: cues are capped at DefaultMaxCues (2,097,152) and sorted once (a crafted file with many Cues elements took minutes in NewReader); unencoded CodecPrivate counts toward the 64 MiB CodecPrivate budget; error messages carry the matroska: prefix once. Only NewReader returns the cue ErrTooLarge; Cues read later that pass the cap are dropped and Seek scans the clusters, which may be slow."
+
 ## Reviewer notes: matroska track-count cap (2026-12-10)
 - Branch fix/mkv-max-tracks, TASKS L29, security R1 (medium, release/sec-v050-audit.md Addendum 14): parseTracks had no track-count cap and repeated Tracks elements added up; 8,000,000 tracks in a 64 MB file took 3.0 GiB of live heap and 19 s.
 - New exported `DefaultMaxTracks` = 1024. NewReader counts every TrackEntry (including skipped ones: no number, repeated number) across all Tracks elements and fails with `more than 1024 tracks: ErrTooLarge` at entry 1025, before parsing it. No ReaderOptions yet, so the constant is the only value (same shape as the 256-byte strip-prefix cap).
@@ -3891,7 +3901,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - encoding/cbor: a map key that cannot be hashed in Go is a `*SyntaxError` (was a panic).
 - net/ssh: the null cipher reads back an empty payload.
 - text/regex: every instruction the matcher runs, literal characters compared and capture slots cleared or saved count against `BacktrackLimit` and `SearchLimit` (a step is now a backtrack, a loop iteration, 4 instructions, 8 characters or 16 slots), so a match may stop with `ErrBacktrackLimit` sooner than before; new `Regexp.ResultLimit` and `DefaultResultLimit`: `FindAllStringSubmatchIndex` stops before its result passes 4 Mi ints plus 16 per input code unit by default (patterns with up to 7 groups are never cut short); compiling deeply nested alternations and lookarounds is linear (security R5, R6, R7).
-- image/gfx: drawing under a clip gives, inside the clip, exactly the pixels of the unclipped drawing (fills, strokes, images, path clips, shadows). Box-blurred shadows and masks (`DrawShadow`, `BlurMask`) can differ from v0.5.0 by one level where the old float32 running sums rounded the other way. See "image/gfx: clip-invariant rasterization".
+- image/gfx: drawing under a clip gives, inside the clip, exactly the pixels of the unclipped drawing (fills, strokes, images, path clips, shadows, masks, in every blend mode). Under an unbounded mode (Src, SrcIn, SrcOut, DstIn, DstAtop) `DrawShadow`, and `DrawMask` placed too far out to touch the surface, now clear the clip as `Fill` does instead of drawing nothing. Box-blurred shadows and masks (`DrawShadow`, `BlurMask`) can differ from v0.5.0 by one level where the old float32 running sums rounded the other way. See "image/gfx: clip-invariant rasterization".
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 
@@ -3929,6 +3939,15 @@ shape on 1200×800): 13 µs → 36 µs; BenchmarkClipShadowSmall 0.51 →
 0.77 ms; full repaints unchanged within noise. radui's stripCanvas
 column workaround (about +20% on full repaints) can be removed once
 radui pins a radlib with this fix.
+
+Follow-up (fix/gfx-shadow-unbounded): DrawShadow returned before
+compositing when the clip was out of the shadow's reach, so under an
+unbounded blend mode the clip was not cleared, though unclipped (or with
+the shadow in reach) it was. It and DrawMask's too-far-out return now
+compose an empty shape (Surface.composeNothing). TestClipInvariance runs
+each seed again with extras (unbounded modes, SaveLayer, DrawMask) and
+adds fractional, empty and off-surface clips; TestUnboundedClipOutOfReach
+pins the case.
 
 Not covered: Blur, SaveFilterLayer and BackdropFilter filter the pixels
 within the clip or layer, so their results near the clip edge depend on

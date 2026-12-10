@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radlib-go/image/gfx"
 	"git.radon.win/radon/radlib-go/internal/testutil"
@@ -268,6 +269,7 @@ func TestNestedReferenceBombs(t *testing.T) {
 				}
 				return doc.render(rasterSurface(doc, size)).nodes
 			}
+			start := time.Now()
 			for _, size := range []int{200, 1000} {
 				ns, nl := nodes(c.depth, size), nodes(8*c.depth, size)
 				exp := math.Log(float64(nl)/float64(ns)) / math.Log(8)
@@ -276,10 +278,19 @@ func TestNestedReferenceBombs(t *testing.T) {
 					t.Errorf("%d px: depth %d -> %d: %d -> %d nodes rendered, exponent %.2f, want at most 1.6", size, c.depth, 8*c.depth, ns, nl, exp)
 				}
 			}
+			// Loose wall-clock guard (the third tier of testutil), for
+			// a hang the budgets should have prevented.
+			if d, limit := time.Since(start), testutil.Scale(10*time.Second); d > limit {
+				t.Errorf("rendering took %v, want at most %v", d, limit)
+			}
 			// Time: parsing, which resolves the references, is the part
 			// whose cost grows with the depth; rasterizing a deep bomb
 			// is dominated by the fixed offscreen pixel budget, which
 			// would hide a quadratic term (TASKS L28).
+			if testutil.RaceEnabled || testing.Short() {
+				t.Log("growth timing skipped under -race and -short; counting checks ran")
+				return
+			}
 			testutil.CheckGrowth(t, c.depth, 8*c.depth, 1.6, func(d int) func() {
 				src := c.build(d)
 				return func() {

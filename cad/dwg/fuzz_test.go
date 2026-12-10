@@ -161,7 +161,8 @@ func FuzzWrite(f *testing.F) {
 		}
 		want := fuzzDrawing(b)
 		normalize(want)
-		normalize(got)
+		// got is in stored form already: normalizing it again would take a
+		// near-full-turn ARC (end just below start) for a circle.
 		if len(got.Entities) != len(want.Entities) {
 			t.Fatalf("%d entities, want %d", len(got.Entities), len(want.Entities))
 		}

@@ -1,4 +1,5 @@
-// Package dwg writes AutoCAD DWG files from the model in cad/drawing.
+// Package dwg writes AutoCAD DWG files from the model in cad/drawing,
+// and reads them back.
 //
 // [Write] produces R2000 files (version AC1015) holding LINE, CIRCLE,
 // ARC, polylines with bulges and constant width, ELLIPSE, SPLINE, TEXT
@@ -9,6 +10,20 @@
 //	var d drawing.Drawing
 //	d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
 //	err := dwg.Write(w, &d, nil)
+//
+// [Read] reads R2000 files back into a drawing: everything Write
+// stores, in the form cad/dxf's Read gives for the same drawing written
+// as DXF, so a DWG file can be checked against the DXF of the same
+// drawing:
+//
+//	fromDWG, err := dwg.ReadFile("a.dwg", nil)
+//	fromDXF, err := dxf.ReadFile("a.dxf", nil)
+//
+// Read is for the files Write produces. Files from other programs read
+// where they hold only what Write stores; anything else in model space
+// (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an
+// error wrapping ErrUnsupported. Its limits ([ReadOptions]) are safe for
+// untrusted input.
 //
 // Polylines are stored as 2D POLYLINE entities with VERTEX and SEQEND
 // entities, which DWG gives fixed type codes, rather than as
@@ -23,14 +38,14 @@
 // Open Design Alliance's "Open Design Specification for .dwg files"
 // (version 5.4.1). Every structure, constant and checksum it uses is
 // cited in PROVENANCE.md next to this file, with the spec section and
-// page. Its tests use the spec's worked examples and a test-only reader,
-// written from the same spec by the same author (so it checks the
+// page. Its tests use the spec's worked examples and a strict form of
+// Read, written from the same spec by the same author (so it checks the
 // writer's consistency more than its reading of the spec), that checks
 // every section, CRC, handle reference and object of the output and
 // reads the drawing back.
 //
 // Write and WriteFile are safe for concurrent use with different
-// arguments.
+// arguments; Read and ReadFile are safe for concurrent use.
 //
 // # Status
 //
@@ -48,6 +63,6 @@
 // layer "on" bit, the layer's trailing handle, the string item of a
 // TrueType text style's extended data, and the multiline style's
 // linetype index. The second file header of R13-R15 files is not
-// written. Only R2000 is written; R2004 and later, and reading, are not
-// implemented.
+// written. Only R2000 is written and read; R2004 and later are not
+// implemented. Read has only been run on files Write produced.
 package dwg

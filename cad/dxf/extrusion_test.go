@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/cad/internal/arcsweep"
 )
 
 // readEntities reads one ENTITIES section made of the given entity
@@ -101,7 +102,9 @@ func TestExtrusionMirroredTextAndHatch(t *testing.T) {
 		"  0\nTEXT\n 10\n1\n 20\n2\n 30\n0\n 40\n1\n  1\nA\n 50\n30\n 72\n1\n 11\n5\n 21\n2\n 31\n0\n"+negZ,
 		"  0\nHATCH\n 10\n0\n 20\n0\n 30\n0\n"+negZ+"  2\nSOLID\n 70\n1\n 71\n0\n 91\n1\n 92\n2\n 72\n1\n 73\n1\n 93\n3\n 10\n0\n 20\n0\n 42\n0.5\n 10\n1\n 20\n0\n 10\n1\n 20\n1\n 97\n0\n 75\n0\n 76\n1\n 98\n0\n")
 	tx := es[0].(*drawing.Text)
-	if tx.Insert != (drawing.Point{X: -1, Y: 2}) || tx.Align != (drawing.Point{X: -5, Y: 2}) || tx.Rotation != 150 {
+	// MIRRTEXT=0 form: readable glyphs at -a, centred text keeps its
+	// point.
+	if tx.Insert != (drawing.Point{X: -1, Y: 2}) || tx.Align != (drawing.Point{X: -5, Y: 2}) || tx.Rotation != -30 || tx.HAlign != drawing.AlignCenter {
 		t.Errorf("text: got %+v", *tx)
 	}
 	h := es[1].(*drawing.Hatch)
@@ -346,6 +349,100 @@ func TestOCSMatchesEzdxf(t *testing.T) {
 		es := readEntities(t, fmt.Sprintf("  0\nLWPOLYLINE\n 38\n%v\n 10\n%v\n 20\n%v\n 10\n9\n 20\n9\n", c.p[2], c.p[0], c.p[1])+ext)
 		if got := es[0].(*drawing.Polyline).Vertices[0].P; !nearPt(got, c.want) {
 			t.Errorf("reader: %v, %v = %v, want %v", c.n, c.p, got, c.want)
+		}
+	}
+}
+
+// roundTrip writes es and reads the result back.
+func roundTrip(t *testing.T, es []drawing.Entity) []drawing.Entity {
+	t.Helper()
+	var b strings.Builder
+	if err := Write(&b, &drawing.Drawing{Entities: es}, nil); err != nil {
+		t.Fatal(err)
+	}
+	d, err := Read(strings.NewReader(b.String()), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d.Entities
+}
+
+// Review of #75: a mirrored near-full ARC must keep its sweep. Working
+// out 180-end and 180-start one at a time rounded both to 179 (an
+// empty Arc{179, 179}, which Write leaves out), so a full circle went
+// missing; the sweep is taken once from the difference (#32).
+func TestExtrusionMirroredNearFullArc(t *testing.T) {
+	for _, z := range []string{"1", "-1"} {
+		es := readEntities(t, "  0\nARC\n 10\n0\n 20\n0\n 30\n0\n 40\n1\n 50\n1\n 51\n0.99999999999999\n210\n0\n220\n0\n230\n"+z+"\n")
+		a, ok := es[0].(*drawing.Arc)
+		if !ok {
+			t.Fatalf("230=%s: got %T", z, es[0])
+		}
+		if sw := arcsweep.Sweep(a.StartAngle, a.EndAngle); sw < 360-1e-9 {
+			t.Errorf("230=%s: got %+v, sweep %g, want a near-full turn", z, *a, sw)
+		}
+		out := roundTrip(t, es)
+		if len(out) != 1 {
+			t.Fatalf("230=%s: round trip gave %d entities", z, len(out))
+		}
+		if _, ok := out[0].(*drawing.Circle); !ok {
+			t.Errorf("230=%s: round trip gave %T, want *drawing.Circle", z, out[0])
+		}
+	}
+}
+
+// The ELLIPSE form of TestExtrusionMirroredNearFullArc: 2π-end and
+// 2π-start round to the same value when end is the float just below
+// start, which read as an empty ellipse arc instead of a full turn.
+func TestExtrusionMirroredNearFullEllipse(t *testing.T) {
+	end := math.Nextafter(0.5, 0)
+	es := readEntities(t, fmt.Sprintf("  0\nELLIPSE\n 10\n0\n 20\n0\n 30\n0\n 11\n4\n 21\n0\n 31\n0\n"+negZ+" 40\n0.5\n 41\n0.5\n 42\n%.17g\n", end))
+	e, ok := es[0].(*drawing.Ellipse)
+	if !ok {
+		t.Fatalf("got %T", es[0])
+	}
+	if sw := e.EndParam - e.StartParam; sw < 2*math.Pi-1e-9 {
+		t.Errorf("got %+v, sweep %g, want a full turn", *e, sw)
+	}
+	out := roundTrip(t, es)
+	if len(out) != 1 {
+		t.Fatalf("round trip gave %d entities", len(out))
+	}
+	if r, ok := out[0].(*drawing.Ellipse); !ok || r.EndParam-r.StartParam < 2*math.Pi-1e-9 {
+		t.Errorf("round trip gave %+v, want a full ellipse", out[0])
+	}
+}
+
+// Mirrored TEXT reads in AutoCAD's MIRRTEXT=0 form (lead decision on the
+// #75 review): Rotation -a, left and right alignment swapped and
+// anchored at the other end of the box, the two points of aligned and
+// fit text swapped, so the glyphs stay readable and cover the box the
+// mirrored text covers.
+func TestExtrusionMirroredTextReadable(t *testing.T) {
+	es := readEntities(t,
+		// The reviewer's example: left TEXT "AB" at OCS (2,0).
+		"  0\nTEXT\n 10\n2\n 20\n0\n 30\n0\n 40\n1\n  1\nAB\n"+negZ,
+		// Right/baseline at OCS (3,1), rotated 20 degrees.
+		"  0\nTEXT\n 10\n0\n 20\n0\n 30\n0\n 40\n1\n  1\nAB\n 50\n20\n 72\n2\n 11\n3\n 21\n1\n 31\n0\n"+negZ,
+		// Left/top: anchored at the alignment point.
+		"  0\nTEXT\n 10\n0\n 20\n0\n 30\n0\n 40\n1\n  1\nAB\n 72\n0\n 11\n4\n 21\n5\n 31\n0\n 73\n3\n"+negZ,
+		// Fit from OCS (1,0) to (6,0).
+		"  0\nTEXT\n 10\n1\n 20\n0\n 30\n0\n 40\n1\n  1\nAB\n 72\n5\n 11\n6\n 21\n0\n 31\n0\n"+negZ,
+	)
+	want := []drawing.Text{
+		{Insert: drawing.Point{X: -2}, Align: drawing.Point{X: -2}, HAlign: drawing.AlignRight},
+		{Insert: drawing.Point{X: -3, Y: 1}, Align: drawing.Point{X: -3, Y: 1}, Rotation: -20, HAlign: drawing.AlignLeft},
+		{Insert: drawing.Point{}, Align: drawing.Point{X: -4, Y: 5}, HAlign: drawing.AlignRight, VAlign: 3},
+		{Insert: drawing.Point{X: -6}, Align: drawing.Point{X: -1}, HAlign: drawing.AlignFit},
+	}
+	if len(es) != len(want) {
+		t.Fatalf("got %d entities", len(es))
+	}
+	for i, w := range want {
+		g := es[i].(*drawing.Text)
+		if !nearPt(g.Insert, w.Insert) || !nearPt(g.Align, w.Align) || g.Rotation != w.Rotation || g.HAlign != w.HAlign || g.VAlign != w.VAlign {
+			t.Errorf("text %d: got Insert %v Align %v Rotation %g HAlign %d VAlign %d, want %v %v %g %d %d",
+				i, g.Insert, g.Align, g.Rotation, g.HAlign, g.VAlign, w.Insert, w.Align, w.Rotation, w.HAlign, w.VAlign)
 		}
 	}
 }

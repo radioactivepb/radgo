@@ -498,3 +498,40 @@ func refFindLines(e *Builtin, p *page) []lineGroup {
 	}
 	return lines
 }
+
+// TestFindTextStackedLines checks that blocks with more lines than
+// characters a line keep their direction: in a stack of horizontal
+// lines the characters also link into columns (and the lines of a
+// vertical block into rows), which must not turn the block.
+func TestFindTextStackedLines(t *testing.T) {
+	sizes := [][2]int{{2, 1}, {3, 2}, {4, 2}, {5, 3}, {8, 6}, {10, 3}, {12, 8}, {6, 3}, {8, 5}, {3, 7}}
+	for _, nm := range sizes {
+		n, m := nm[0], nm[1]
+		for _, pitch := range []int{26, 30, 33, 36} { // 1.3-1.8 x the 20 px cap height
+			for _, d := range []Direction{Horizontal, Vertical} {
+				if d == Vertical && m == 1 {
+					continue // one character is always Horizontal
+				}
+				g := paper(60+36*n+16*m, 60+36*n+16*m)
+				want := Block{Dir: d}
+				for k := 0; k < n; k++ {
+					var r image.Rectangle
+					if d == Horizontal {
+						r = hLine(g, 30, 30+pitch*k, m)
+					} else {
+						r = vLine(g, 30+pitch*k, 30, m)
+					}
+					want.Bounds = want.Bounds.Union(r)
+					want.Lines = append(want.Lines, LineBox{r, 20})
+				}
+				got, err := FindText(context.Background(), g, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(got, []Block{want}) {
+					t.Errorf("%d %v lines x %d chars, pitch %d:\n got %+v\nwant %+v", n, d, m, pitch, got, want)
+				}
+			}
+		}
+	}
+}

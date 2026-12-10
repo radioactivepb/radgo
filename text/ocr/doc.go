@@ -38,8 +38,11 @@
 // Engine (the Windows one included):
 //
 //	blocks, err := ocr.FindText(ctx, img, nil)
+//	sub := img.(interface { // *image.Gray, *image.RGBA and most others
+//		SubImage(image.Rectangle) image.Image
+//	})
 //	for _, b := range blocks {
-//		crop := img.SubImage(b.Bounds) // turn Vertical crops upright first
+//		crop := sub.SubImage(b.Bounds) // turn Vertical crops upright first
 //		lines, err := eng.Recognize(ctx, crop)
 //		...
 //	}
@@ -68,8 +71,9 @@
 //     text lines, not within a line.
 //   - FindText cannot tell which way vertical text reads (up or down).
 //     A shape that fits a horizontal and a vertical line goes with the
-//     longer line, so a column of single characters stacked at line
-//     spacing can come out as one Vertical line.
+//     line whose shapes are taller across it (median), so text set in
+//     characters as wide as they are tall or wider (a column of W, M or
+//     wide symbols) can come out in the wrong direction.
 //   - The Windows engine has never been run on Windows.
 //   - The licences of the fonts used for training are an open question
 //     to settle before any model is merged.

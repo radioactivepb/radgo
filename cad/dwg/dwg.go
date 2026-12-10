@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Version is a DWG file version, named by the six-byte version ID at the
@@ -33,7 +34,7 @@ const DefaultVersion = R2000
 var (
 	// ErrUnsupported is returned, wrapped with details, for a version or
 	// entity type this package cannot write.
-	ErrUnsupported = errors.New("dwg: unsupported")
+	ErrUnsupported = errs.Unsupported("dwg: unsupported")
 	// ErrInvalid is returned, wrapped with details, for a drawing that
 	// cannot be stored, such as one with a NaN or infinite number, a
 	// string too long for the format or too many objects.

@@ -21,17 +21,30 @@ func newBitmap(x0, y0, x1, y1, px float64) *bitmap {
 	return &b
 }
 
-// windowBitmap is newBitmap's geometry without the pixels.
+// maxWindow is the largest width or height, in pixels, of a window.
+const maxWindow = 512
+
+// windowBitmap is newBitmap's geometry without the pixels. The size is
+// clamped to 1..maxWindow pixels a side before it is converted to int, so
+// extreme or non-finite input (an overflowed span, a zero or NaN px) gives
+// a small window instead of a negative size: converting an out-of-range
+// float to int is implementation-defined in Go.
 func windowBitmap(x0, y0, x1, y1, px float64) bitmap {
-	w := int(math.Ceil((x1-x0)/px)) + 1
-	h := int(math.Ceil((y1-y0)/px)) + 1
-	if w > 512 {
-		w = 512
-	}
-	if h > 512 {
-		h = 512
-	}
+	w := windowSide((x1 - x0) / px)
+	h := windowSide((y1 - y0) / px)
 	return bitmap{w: w, h: h, x0: x0, y0: y0, px: px}
+}
+
+// windowSide returns ceil(n)+1 clamped to 1..maxWindow; NaN gives 1.
+func windowSide(n float64) int {
+	f := math.Ceil(n) + 1
+	if !(f >= 1) {
+		return 1
+	}
+	if f > maxWindow {
+		return maxWindow
+	}
+	return int(f)
 }
 
 // fill rasterises closed polygons (each a ring of points). With evenOdd false

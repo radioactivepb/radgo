@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Sentinel errors. Functions say which of them they can return; the
@@ -25,7 +27,7 @@ var (
 	// is planned but not implemented yet (Patience, Histogram). It wraps
 	// errors.ErrUnsupported, so errors.Is(err, errors.ErrUnsupported)
 	// also holds for it.
-	ErrUnsupported = fmt.Errorf("diff: %w", errors.ErrUnsupported)
+	ErrUnsupported = errs.Unsupported("diff: unsupported operation")
 
 	// ErrInvalid means an argument is malformed: an option set to a
 	// value outside its named constants (an Algorithm, Space, Unit,

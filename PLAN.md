@@ -566,6 +566,24 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
   still quadratic in memory for right-nested alternations of distinct
   characters (each level's set holds every character below it), capped
   by maxNesting: 43 MiB and 75 ms at depth 1800.
+- Character test cost (2026-12-10, security R6 residual, Addendum 18,
+  issue #21, branch fix/regex-class-cost): matching never looks up case
+  equivalents. charTest folds every class under i into its set at
+  compile time (inverted and non-Unicode too, not only u classes; exact
+  because Canonicalize is idempotent, TestCanonIdempotent), simpleFold
+  and legacyCanon are two-level tables (caseMap, about 50 KB, built on
+  first use) instead of a binary search over the packed pairs, sets are
+  tested by rangeTest (scan up to 8 ranges, else a binary search), v-mode
+  class strings are stored canonical, and Oniguruma \w is an 8 KB bitmap
+  for the BMP. A test of a character outside ASCII is charged 1 + cost
+  units of vm.scanned (cost = bits.Len(ranges)/4 for a binary search;
+  vm.charge carries units below a step), and a v-class string character
+  compared 3 units. (?=[^x]*)[^x]q with i on 100 KB / 400 KB of é went
+  from 15.7 s / 27.9 s to 1.0 s / 2.0 s; with 400 unreached alternatives
+  25 KB went from 24.9 s, no error, to 2.2 s, ErrBacktrackLimit, and
+  100 KB (184 s in the audit) to 5.1 s. TestStepCostNonASCII keeps eleven
+  such shapes within 5 times (?:a|b)*?c on ASCII (1.2 to 3.2 measured).
+  Not charged: the prefilter's scan (prefilter.go), linear in the input.
 - Possible follow-ups: test262 property-escape data as extra testdata.
 
 ## Round 2: images and fonts (started 2026-12-07)
@@ -3911,6 +3929,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - net/ssh: the null cipher reads back an empty payload.
 - text/regex: every instruction the matcher runs, literal characters compared and capture slots cleared or saved count against `BacktrackLimit` and `SearchLimit` (a step is now a backtrack, a loop iteration, 4 instructions, 8 characters or 16 slots), so a match may stop with `ErrBacktrackLimit` sooner than before, and callers that set tight custom `BacktrackLimit` or `SearchLimit` values will see `ErrBacktrackLimit` more often; new `Regexp.ResultLimit`, `DefaultResultLimit` and `DefaultMaxResultPerUnit`: `FindAllStringSubmatchIndex` stops, silently, before its result passes 4 Mi ints plus, per input code unit, the ints of one match up to 256 by default (patterns with up to 127 groups are never cut short; loop `ExecUTF16` for a result that is known complete); compiling deeply nested alternations and lookarounds takes linear time, but the first-set memo is still quadratic in memory for right-nested alternations of distinct characters, capped by the nesting limit at about 43 MiB and 75 ms (security R5, R6, R7).
 - image/gfx: drawing under a clip gives, inside the clip, exactly the pixels of the unclipped drawing (fills, strokes, images, path clips, shadows, masks, in every blend mode). Under an unbounded mode (Src, SrcIn, SrcOut, DstIn, DstAtop) `DrawShadow`, and `DrawMask` placed too far out to touch the surface, now clear the clip as `Fill` does instead of drawing nothing. Box-blurred shadows and masks (`DrawShadow`, `BlurMask`) can differ from v0.5.0 by one level where the old float32 running sums rounded the other way. See "image/gfx: clip-invariant rasterization".
+- image/webp, image/apng, image/gifanim (#30, security F2/F5): `DefaultMaxPixels` lowered from 2^28 to 2^26 (8192 x 8192 still fits) and now bounds the canvas and each frame; new `Decoder.MaxTotalBytes` and `DefaultMaxTotalBytes` (512 MiB at 4 bytes per pixel) bound all frames `DecodeAll` holds together, checked before any pixel is decoded (a 780-byte WebP no longer holds 1 GiB). A caller that sets only `MaxPixels` keeps the old total (frame areas within `MaxPixels`). Over the budget webp and gifanim return `ErrTooLarge` (new in webp, apng, gifanim; gifanim's is the same value as `ErrTooBig`); apng falls back to the default image as for a malformed animation. Files over 8192 x 8192 now need `MaxPixels` set.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

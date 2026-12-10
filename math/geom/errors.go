@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Sentinel errors. Every error this package returns matches one of them
@@ -32,7 +34,7 @@ var (
 	// implement, such as an unknown [Op] or [FillRule]. It wraps
 	// errors.ErrUnsupported, so errors.Is(err, errors.ErrUnsupported)
 	// also holds for it.
-	ErrUnsupported = fmt.Errorf("geom: %w", errors.ErrUnsupported)
+	ErrUnsupported = errs.Unsupported("geom: unsupported operation")
 )
 
 // InputError names where in the input a problem was found.

@@ -13,6 +13,7 @@ import (
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
 	"git.radon.win/radon/radlib-go/cad/internal/arcsweep"
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Version is a DXF file version, named by its $ACADVER value.
@@ -36,7 +37,7 @@ const DefaultVersion = R2013
 var (
 	// ErrUnsupported is returned for a version, entity type or file
 	// form this package cannot handle.
-	ErrUnsupported = errors.New("dxf: unsupported")
+	ErrUnsupported = errs.Unsupported("dxf: unsupported")
 	// ErrInvalid is returned for a drawing that cannot be written, such
 	// as one with a NaN or infinite coordinate.
 	ErrInvalid = errors.New("dxf: invalid drawing")

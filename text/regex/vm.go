@@ -48,6 +48,7 @@ type strClass struct {
 	cx       ctx
 	byFirst  map[rune][][]rune
 	single   charTest
+	cost     int // units charged for single outside ASCII (see compiler.test)
 	hasEmpty bool
 }
 
@@ -69,6 +70,7 @@ type prog struct {
 	insts    []inst
 	tests    []charTest
 	ascii    [][2]uint64 // ascii[i]: tests[i] for code points below 128
+	cost     []uint8     // cost[i]: units charged for tests[i] outside ASCII (see compiler.test)
 	strs     []strClass
 	looks    []lookInfo
 	backrefs []backrefInfo
@@ -140,8 +142,16 @@ func (cm *compiler) reg(n int) int {
 	return r
 }
 
-func (cm *compiler) test(t charTest) int32 {
+// test adds a character test and its cost (see charTest), and returns
+// its index. A test of a character outside ASCII is charged one unit of
+// the work scanned charges, one eighth of a step, besides the unit for
+// the character its caller may charge, plus cost (security R6: a step
+// that tested 8 characters through a binary search or a case fold could
+// take 100 to 1,500 ns; with the extra units it takes 20 to 50, as a step
+// over ASCII does). ASCII is answered from a table.
+func (cm *compiler) test(t charTest, cost int) int32 {
 	cm.prog.tests = append(cm.prog.tests, t)
+	cm.prog.cost = append(cm.prog.cost, uint8(min(1+cost, 255)))
 	var tab [2]uint64
 	for c := rune(0); c < 128; c++ {
 		if t(c) {
@@ -164,7 +174,7 @@ func (cm *compiler) guard(fi firstInfo) int32 {
 	}
 	set := fi.set
 	set.norm() // matching must only read it
-	return cm.test(func(c rune) bool { return set.contains(c) }) + 1
+	return cm.test(rangeTest(set.r, false)) + 1
 }
 
 // test runs character test i, from a table for ASCII.
@@ -212,7 +222,8 @@ func (cm *compiler) gen(n *node, cx ctx) {
 	case nEmpty:
 	case nChar, nAny, nClass:
 		if n.kind == nClass && len(n.set.strings) > 0 {
-			cm.prog.strs = append(cm.prog.strs, newStrClass(n, cx, cm.charTest(n, cx)))
+			t, cost := cm.charTest(n, cx)
+			cm.prog.strs = append(cm.prog.strs, newStrClass(n, cx, t, cost))
 			cm.emit(inst{op: opStrClass, arg: int32(len(cm.prog.strs) - 1), back: back})
 			return
 		}
@@ -406,8 +417,7 @@ func (cm *compiler) capRange(n *node) (lo, hi int) {
 func (cm *compiler) genRepeat(n *node, cx ctx) {
 	body := n.subs[0]
 	if n.parenCount == 0 && isSingle(body) {
-		t := cm.singleTest(body, cx)
-		pc := cm.emit(inst{op: opStar, arg: cm.test(t), x: int32(n.min), y: int32(n.max), z: b2i(n.possessive), flag: n.greedy, back: cx.dir < 0})
+		pc := cm.emit(inst{op: opStar, arg: cm.test(cm.singleTest(body, cx)), x: int32(n.min), y: int32(n.max), z: b2i(n.possessive), flag: n.greedy, back: cx.dir < 0})
 		if n.lead {
 			cm.prog.leadPC = pc
 		}
@@ -423,7 +433,7 @@ func (cm *compiler) genRepeat(n *node, cx ctx) {
 }
 
 // singleTest returns the one-character test of a node isSingle accepts.
-func (cm *compiler) singleTest(n *node, cx ctx) charTest {
+func (cm *compiler) singleTest(n *node, cx ctx) (charTest, int) {
 	switch n.kind {
 	case nGroup:
 		return cm.singleTest(n.subs[0], cx)
@@ -470,22 +480,26 @@ func isSingle(n *node) bool {
 // newStrClass prepares a v-mode class that contains strings: the longest
 // strings are tried first, then single characters, then the empty string.
 // Strings are indexed by their first character in match direction.
-func newStrClass(n *node, cx ctx, single charTest) strClass {
-	sc := strClass{cx: cx.kept(), byFirst: map[rune][][]rune{}, single: single}
+func newStrClass(n *node, cx ctx, single charTest, cost int) strClass {
+	sc := strClass{cx: cx.kept(), byFirst: map[rune][][]rune{}, single: single, cost: 1 + cost}
 	for _, s := range n.set.strings {
 		if len(s) == 0 {
 			sc.hasEmpty = true
 			continue
 		}
+		// Strings are kept canonical, in match direction.
 		seq := s
-		if cx.dir < 0 {
+		if cx.icase || cx.dir < 0 {
 			seq = make([]rune, len(s))
 			for x := range s {
-				seq[x] = s[len(s)-1-x]
+				if cx.dir < 0 {
+					seq[x] = cx.canon(s[len(s)-1-x])
+				} else {
+					seq[x] = cx.canon(s[x])
+				}
 			}
 		}
-		f := cx.canon(seq[0])
-		sc.byFirst[f] = append(sc.byFirst[f], seq)
+		sc.byFirst[seq[0]] = append(sc.byFirst[seq[0]], seq)
 	}
 	for _, l := range sc.byFirst {
 		sort.SliceStable(l, func(a, b int) bool { return len(l[a]) > len(l[b]) })
@@ -522,6 +536,7 @@ type vm struct {
 	pos   []int32 // positions of greedy single-character repeats (Unicode mode)
 	snaps []int   // capture snapshots for lookaround, back to back
 	steps int
+	units int // work below one step not yet in steps (see charge)
 	limit int
 	err   error
 	gpos  int // where the search started, for \G
@@ -595,6 +610,31 @@ func (m *vm) scanned(n int) bool {
 		return false
 	}
 	return true
+}
+
+// charge adds u units of the work scanned charges, carrying what is
+// left below a step to the next call, so that single character tests of a
+// few units each add up.
+func (m *vm) charge(u int) bool {
+	if m.units += u; m.units < 8 {
+		return true
+	}
+	n := m.units
+	m.units = n & 7
+	return m.scanned(n &^ 7)
+}
+
+// test runs character test i and charges its cost (see compiler.test)
+// for c outside ASCII. A false return may be a limit: m.err says.
+func (m *vm) test(i int32, c rune) bool {
+	p := m.p
+	if c < 128 {
+		return p.ascii[i][c>>6]&(1<<(c&63)) != 0
+	}
+	if k := p.cost[i]; k != 0 && !m.charge(int(k)) {
+		return false
+	}
+	return p.tests[i](c)
 }
 
 // slotWork converts work over n capture slots (clearing a loop's groups,
@@ -683,7 +723,7 @@ func (m *vm) run(start int) bool {
 			}
 		case opChar:
 			c, next, more := readDir(in, pos, ins.back, uni)
-			if ok = more && p.test(ins.arg, c); ok {
+			if ok = more && m.test(ins.arg, c); ok {
 				pos = next
 				pc++
 			}
@@ -694,8 +734,8 @@ func (m *vm) run(start int) bool {
 				// Guards: skip a branch whose first character cannot
 				// be the next one.
 				c, _, more := readDir(in, pos, false, uni)
-				xOK := ins.arg == 0 || more && p.test(ins.arg-1, c)
-				yOK := ins.z == 0 || more && p.test(ins.z-1, c)
+				xOK := ins.arg == 0 || more && m.test(ins.arg-1, c)
+				yOK := ins.z == 0 || more && m.test(ins.z-1, c)
 				switch {
 				case !xOK && !yOK:
 					ok = false
@@ -793,6 +833,14 @@ func (m *vm) run(start int) bool {
 			cx := &p.ctxs[ins.arg]
 			a := pos > 0 && cx.isWordChar(rune(in[pos-1]))
 			b := pos < len(in) && cx.isWordChar(rune(in[pos]))
+			if cx.onig {
+				// Oniguruma's \w outside ASCII is a table lookup
+				// (onigWordTest), charged as a test.
+				wide := b2i(pos > 0 && in[pos-1] >= 0x80) + b2i(pos < len(in) && in[pos] >= 0x80)
+				if wide != 0 && !m.charge(int(wide)) {
+					return false
+				}
+			}
 			ok = (a != b) != ins.flag
 			pc++
 		case opLook:
@@ -913,7 +961,10 @@ func (m *vm) run(start int) bool {
 				}
 				ins := &insts[e.a]
 				c, next, more := readDir(in, int(e.b), ins.back, uni)
-				if !more || !p.test(ins.arg, c) {
+				if !more || !m.test(ins.arg, c) {
+					if m.err != nil {
+						return false
+					}
 					continue
 				}
 				count := int(e.c) + 1
@@ -954,16 +1005,22 @@ func (m *vm) star(ins *inst, pc int, pos *int) bool {
 	min, max := int(ins.x), int(ins.y)
 	i := *pos
 	uni := p.unicode
+	// Tests outside ASCII cost extra (see compiler.test); wide counts them.
+	extra, wide := int(p.cost[ti]), 0
 	if !ins.flag { // lazy: take the minimum, then one more on each backtrack
 		for n := 0; n < min; n++ {
 			c, next, ok := readDir(m.in, i, ins.back, uni)
+			if ok && c >= 128 {
+				wide++
+			}
 			if !ok || !p.test(ti, c) {
 				m.scanned(n)
+				m.charge(wide * extra)
 				return false
 			}
 			i = next
 		}
-		if !m.scanned(min) {
+		if !m.scanned(min) || !m.charge(wide*extra) {
 			return false
 		}
 		*pos = i
@@ -979,6 +1036,9 @@ func (m *vm) star(ins *inst, pc int, pos *int) bool {
 	n := 0
 	for max < 0 || n < max {
 		c, next, ok := readDir(m.in, i, ins.back, uni)
+		if ok && c >= 128 {
+			wide++
+		}
 		if !ok || !p.test(ti, c) {
 			break
 		}
@@ -988,7 +1048,7 @@ func (m *vm) star(ins *inst, pc int, pos *int) bool {
 			m.pos = append(m.pos, int32(i))
 		}
 	}
-	if !m.scanned(n) {
+	if !m.scanned(n) || !m.charge(wide*extra) {
 		return false
 	}
 	if n < min {
@@ -1029,15 +1089,15 @@ func (m *vm) strClass(ins *inst, pc, pos *int) bool {
 	if ok {
 		// A class can hold thousands of strings with the same first
 		// character; charge the characters compared to the work budgets,
-		// twice, as each costs a case fold or two.
+		// three units each, as each costs a read and a case fold.
 		work := 0
 		for _, seq := range sc.byFirst[cx.canon(c)] {
 			j := next
 			matched := true
 			for _, want := range seq[1:] {
-				work += 2
+				work += 3
 				c2, n2, more := cx.read(in, j)
-				if !more || cx.canon(c2) != cx.canon(want) {
+				if !more || cx.canon(c2) != want {
 					matched = false
 					break
 				}
@@ -1051,6 +1111,9 @@ func (m *vm) strClass(ins *inst, pc, pos *int) bool {
 		// return here is not a mismatch: scanned set m.err, and run
 		// stops on it after this instruction instead of backtracking.
 		if !m.scanned(work) {
+			return false
+		}
+		if c >= 128 && sc.cost != 0 && !m.charge(sc.cost) {
 			return false
 		}
 		if sc.single(c) {

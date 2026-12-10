@@ -18,6 +18,8 @@ import (
 	"errors"
 	"fmt"
 	"unicode/utf16"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Signature is a four-byte ICC signature such as 'RGB ' or 'mntr'.
@@ -127,7 +129,7 @@ func (i Intent) String() string {
 // Errors returned by Parse and NewTransform.
 var (
 	ErrNotICC      = errors.New("icc: not an ICC profile")
-	ErrUnsupported = errors.New("icc: unsupported profile")
+	ErrUnsupported = errs.Unsupported("icc: unsupported profile")
 )
 
 // Profile is a parsed ICC profile. It is immutable and safe for concurrent

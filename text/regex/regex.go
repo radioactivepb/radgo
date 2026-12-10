@@ -120,7 +120,9 @@ type Regexp struct {
 //
 // In the worst case the matcher runs 17 to 35 million steps a second
 // (measured on one x86-64 server core in 2026, patterns with 65,536
-// groups included now that every instruction and capture slot counts),
+// groups included now that every instruction and capture slot counts,
+// and input outside ASCII now that a character test there is charged
+// for its cost: a call, plus a binary search over a large class),
 // so a hostile pattern and input can take up to about 1 s plus 60 s per
 // MB of input for one search with a pattern of 1024 instructions or
 // more, and about 1 s plus 4 s per MB with a pattern under 64
@@ -369,6 +371,7 @@ func (re *Regexp) exec(input []uint16, lastIndex, attempt, search int, keep func
 	st := re.prog.getVM(2 * (re.ncap + 1))
 	defer re.prog.putVM(st)
 	st.in, st.limit, st.gpos, st.err = input, attempt, lastIndex, nil
+	st.units = 0
 	st.capLo, st.capHi = 0, len(st.caps)
 	for lastIndex <= len(input) {
 		if re.pf != nil && !re.flags.Sticky {

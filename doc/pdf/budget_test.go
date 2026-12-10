@@ -95,8 +95,8 @@ func TestContentsTotalBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	content, err := p.Contents()
-	if err != nil {
-		t.Fatalf("Contents: %v", err)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("Contents: err = %v, want ErrTooLarge for the streams left out", err)
 	}
 	if len(content) > limit || len(content) < 300<<10 {
 		t.Errorf("Contents joined %d bytes with a limit of %d", len(content), limit)
@@ -109,6 +109,55 @@ func TestContentsTotalBudget(t *testing.T) {
 	p2, _ := r2.Page(0)
 	if _, err := p2.Contents(); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("oversized stream: err = %v, want ErrTooLarge", err)
+	}
+}
+
+// Issue #16: content streams that each fit but together pass the limit
+// give the streams read and an error, not a silently truncated page.
+func TestContentsOverflowReported(t *testing.T) {
+	const limit = 1 << 20
+	first := bytes.Repeat([]byte("BT (a) Tj ET\n"), (600<<10)/13)
+	second := bytes.Repeat([]byte("BT (b) Tj ET\n"), (600<<10)/13)
+	data := budgetPDF(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents [4 0 R 5 0 R] >>",
+		flateStream("", first),
+		flateStream("", second),
+	)
+	open := func(max int64) *Page {
+		r, err := Open(bytes.NewReader(data), int64(len(data)), &Options{MaxStreamSize: max})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := r.Page(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	content, err := open(limit).Contents()
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("Contents: err = %v, want ErrTooLarge", err)
+	}
+	if !bytes.HasPrefix(content, first) || len(content) != len(first)+1 {
+		t.Errorf("Contents: got %d bytes, want the first stream (%d bytes)", len(content), len(first)+1)
+	}
+	if _, err := open(limit).Chars(); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("Chars: err = %v, want ErrTooLarge", err)
+	}
+	if _, err := open(limit).Text(); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("Text: err = %v, want ErrTooLarge", err)
+	}
+	if _, err := open(limit).Reader().Text(); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("Reader.Text: err = %v, want ErrTooLarge", err)
+	}
+
+	// With room for both, the page is complete and there is no error.
+	content, err = open(4 << 20).Contents()
+	if err != nil || len(content) != len(first)+len(second)+2 {
+		t.Errorf("Contents with room: %d bytes, err = %v", len(content), err)
 	}
 }
 

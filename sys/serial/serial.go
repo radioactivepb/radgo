@@ -7,6 +7,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Parity is the parity bit sent after each character's data bits.
@@ -99,7 +101,7 @@ var (
 	// ErrUnsupported is returned on systems without a backend, for
 	// settings the system cannot make (such as mark parity on macOS), and
 	// by Open on Unix for a device the runtime's poller cannot wait on.
-	ErrUnsupported = fmt.Errorf("serial: not supported: %w", errors.ErrUnsupported)
+	ErrUnsupported = errs.Unsupported("serial: not supported: unsupported operation")
 	// ErrInvalidOptions is returned for settings outside the ranges above.
 	ErrInvalidOptions = errors.New("serial: invalid options")
 	// ErrPortLost is returned (wrapped, with the system's own error) by

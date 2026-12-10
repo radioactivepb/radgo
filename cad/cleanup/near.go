@@ -2,6 +2,7 @@ package cleanup
 
 import (
 	"math"
+	"slices"
 	"sort"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
@@ -9,14 +10,14 @@ import (
 
 // DefaultNearAngle is the largest difference in direction, in radians
 // (2°), between two pieces that [MergeNearCollinear] merges when
-// [NearOptions.Angle] is zero.
+// [NearCollinearOptions.Angle] is zero.
 const DefaultNearAngle = 2 * math.Pi / 180
 
-// NearOptions says how far from collinear two line pieces may be for
+// NearCollinearOptions says how far from collinear two line pieces may be for
 // [MergeNearCollinear] to merge them. Offset and Gap are distances in
 // drawing units. For lines traced from a scan (image/vectorize), half the
 // stroke width for Offset and two stroke widths for Gap are a good start.
-type NearOptions struct {
+type NearCollinearOptions struct {
 	// Offset is how far every end of every piece may lie from the line
 	// that replaces them. Zero merges only exactly collinear pieces.
 	Offset float64
@@ -31,12 +32,14 @@ type NearOptions struct {
 }
 
 // nearSampleCap is the most grid samples one piece is entered at in
-// MergeNearCollinear, nearCellCap the most entries looked at in one grid
-// cell and nearRunCap the most pieces merged into one line; together they
-// keep the work linear in the input.
+// MergeNearCollinear, nearCellCap the most entries one piece looks at in
+// one grid cell, nearAdjCap the most neighbours kept for one piece and
+// nearRunCap the most pieces merged into one line; together they keep
+// the work linear in the input.
 const (
 	nearSampleCap = 256
 	nearCellCap   = 64
+	nearAdjCap    = 16
 	nearRunCap    = 256
 )
 
@@ -46,13 +49,18 @@ const (
 // equal to within about 5 µrad; here two pieces merge when their
 // directions differ by at most o.Angle, both ends of the shorter lie
 // within o.Offset of the longer one's line, and the gap between them
-// along it is at most o.Gap (or they overlap). Merging stops where the
-// line would stray: each merged line is the best fit (weighted by length)
-// through the ends of the pieces it replaces, and every one of those ends
-// lies within o.Offset of it, so a gently curving run of pieces (an arc
-// traced as lines) is merged only in stretches that stay that straight.
-// A merged line runs from the first to the last of those ends as
-// projected onto it, in the direction of the first piece it replaces.
+// along it is at most o.Gap (or they overlap). Each merged line replaces
+// a run of such pieces, each joined to the run through one of these
+// pairs, and is fitted through their ends: the least-squares line
+// (weighted by length), moved across to midway between the farthest ends
+// on either side when an end is more than o.Offset from it. A run takes
+// a piece only while every one of its ends stays within o.Offset of that
+// line, so a gently curving run of pieces (an arc traced as lines) is
+// merged in stretches that stay that straight, close to the fewest that
+// fit. Runs are grown greedily, each from the pieces next to the last,
+// so the count may be one or two above the fewest. A merged line runs
+// from the first to the last of the ends as projected onto it, in the
+// direction of the first piece it replaces.
 //
 // A NaN, negative or infinite Offset or Gap is treated as 0, and a NaN,
 // negative or infinite Angle as zero (the default). Kind is not checked:
@@ -64,10 +72,11 @@ const (
 // is a new slice; lines is not modified.
 //
 // Work is linear in the input: pieces are found through a grid, each
-// piece is entered in it at most 256 times, at most 64 entries are looked
-// at in one grid cell (so in very crowded places some pieces that could
-// merge may not), and at most 256 pieces are merged into one line.
-func MergeNearCollinear(lines []Piece, o NearOptions) []Piece {
+// piece is entered in it at most 256 times, each piece looks at most at
+// the 64 entries that follow it in one grid cell and keeps at most 16
+// neighbours (so in very crowded places some pieces that could merge may
+// not), and at most 256 pieces are merged into one line.
+func MergeNearCollinear(lines []Piece, o NearCollinearOptions) []Piece {
 	off, gap, ang := o.Offset, o.Gap, o.Angle
 	if !(off >= 0) || math.IsInf(off, 0) {
 		off = 0
@@ -104,19 +113,6 @@ func MergeNearCollinear(lines []Piece, o NearOptions) []Piece {
 		maxLen = math.Max(maxLen, l)
 	}
 
-	// Union-find over the pieces that pass the pair test.
-	parent := make([]int, len(lines))
-	for i := range parent {
-		parent[i] = i
-	}
-	var find func(int) int
-	find = func(i int) int {
-		for parent[i] != i {
-			parent[i] = parent[parent[i]]
-			i = parent[i]
-		}
-		return i
-	}
 	pair := func(i, j int) bool {
 		a, b := recs[i], recs[j]
 		if lines[i].Style != lines[j].Style {
@@ -178,6 +174,31 @@ func MergeNearCollinear(lines []Piece, o NearOptions) []Piece {
 			grid[c] = append(grid[c], int32(i))
 		}
 	}
+
+	// Neighbours: the pairs that pass the test, at most nearAdjCap kept
+	// for each piece. A cell's entries are in index order, so each piece
+	// looks at the nearCellCap entries after its own place: crowded
+	// cells still chain together, at the same cost as looking at the
+	// first nearCellCap.
+	// Half of each piece's slots hold later pieces and half earlier
+	// ones, so in a crowd the earliest pieces cannot fill every list.
+	adj := make([]int32, len(lines)*nearAdjCap)
+	nfwd := make([]uint8, len(lines))
+	nback := make([]uint8, len(lines))
+	link := func(i, j int) {
+		if int(nfwd[i]) < nearAdjCap/2 {
+			adj[i*nearAdjCap+int(nfwd[i])] = int32(j)
+			nfwd[i]++
+		}
+		if int(nback[j]) < nearAdjCap/2 {
+			adj[j*nearAdjCap+nearAdjCap/2+int(nback[j])] = int32(i)
+			nback[j]++
+		}
+	}
+	neighbours := func(i int) [][]int32 {
+		b := i * nearAdjCap
+		return [][]int32{adj[b : b+int(nfwd[i])], adj[b+nearAdjCap/2 : b+nearAdjCap/2+int(nback[i])]}
+	}
 	seen := make([]int, len(lines)) // last i that looked at each piece, plus 1
 	for i := range recs {
 		if !ok[i] {
@@ -187,19 +208,16 @@ func MergeNearCollinear(lines []Piece, o NearOptions) []Piece {
 			for dx := int64(-1); dx <= 1; dx++ {
 				for dy := int64(-1); dy <= 1; dy++ {
 					es := grid[ck{c.x + dx, c.y + dy}]
-					if len(es) > nearCellCap {
-						es = es[:nearCellCap]
-					}
+					at := sort.Search(len(es), func(k int) bool { return int(es[k]) > i })
+					es = es[at:min(len(es), at+nearCellCap)]
 					for _, e := range es {
 						j := int(e)
-						if j <= i || !ok[j] || seen[j] == i+1 {
+						if !ok[j] || seen[j] == i+1 {
 							continue
 						}
 						seen[j] = i + 1
 						if pair(i, j) {
-							if ri, rj := find(i), find(j); ri != rj {
-								parent[max(ri, rj)] = min(ri, rj)
-							}
+							link(i, j)
 						}
 					}
 				}
@@ -207,82 +225,104 @@ func MergeNearCollinear(lines []Piece, o NearOptions) []Piece {
 		}
 	}
 
-	// Gather clusters, each in input order.
-	members := map[int][]int{}
-	for i := range lines {
-		if ok[i] {
-			r := find(i)
-			members[r] = append(members[r], i)
+	// Runs: grow each from a seed through neighbouring pieces (each
+	// within ang of the one it joins through), taking a piece while the
+	// run's refitted line stays within off of every end. Seeds are first
+	// the pieces next to the run just made, so a chain (a traced arc) is
+	// walked from one end of a run to the next, then the rest in input
+	// order.
+	place := make([][]Piece, len(lines)) // output pieces placed at an input index
+	used := make([]bool, len(lines))
+	tried := make([]int, len(lines)) // last run that tried each piece, plus 1
+	var run, queue, seeds []int
+	runs := 0
+	grow := func(seed int) {
+		runs++
+		run = append(run[:0], seed)
+		used[seed] = true
+		fit := lines[seed]
+		u := recs[seed].dir
+		queue = append(queue[:0], seed)
+		for q := 0; q < len(queue) && len(run) < nearRunCap; q++ {
+			for _, es := range neighbours(queue[q]) {
+				for _, e := range es {
+					k := int(e)
+					if used[k] || tried[k] == runs || len(run) >= nearRunCap {
+						continue
+					}
+					tried[k] = runs
+					// Cheap test first: both ends within twice off of
+					// the current fit line (the refit may move the
+					// line toward them).
+					n := drawing.Point{X: -u.Y, Y: u.X}
+					if math.Abs(n.Dot(lines[k].P0.Sub(fit.P0))) > 2*off ||
+						math.Abs(n.Dot(lines[k].P1.Sub(fit.P0))) > 2*off {
+						continue
+					}
+					p, good := fitRun(lines, append(run, k), off, recs[seed].dir)
+					if !good {
+						continue
+					}
+					run = append(run, k)
+					used[k] = true
+					queue = append(queue, k)
+					fit = p
+					if d := p.P1.Sub(p.P0); d.Len() > 0 {
+						u = d.Scale(1 / d.Len())
+					}
+				}
+			}
+		}
+		first := slices.Min(run)
+		switch p, good := fitRun(lines, run, off, recs[first].dir); {
+		case len(run) == 1:
+			place[first] = append(place[first], lines[first])
+		case good:
+			p.Style = lines[first].Style
+			place[first] = append(place[first], p)
+		default: // not reached: the run was fitted with the same ends
+			for _, k := range run {
+				place[first] = append(place[first], lines[k])
+			}
+		}
+		for _, m := range run {
+			for _, es := range neighbours(m) {
+				for _, e := range es {
+					if !used[e] {
+						seeds = append(seeds, int(e))
+					}
+				}
+			}
 		}
 	}
-	out := make([]Piece, 0, len(lines))
-	place := make([][]Piece, len(lines)) // output pieces placed at an input index
 	for i := range lines {
 		if !ok[i] {
 			place[i] = []Piece{lines[i]}
 			continue
 		}
-		ms, root := members[i], i
-		if len(ms) == 0 || ms[0] != i {
-			continue // not the first piece of its cluster
-		}
-		if len(ms) == 1 {
-			place[i] = []Piece{lines[i]}
+		if used[i] {
 			continue
 		}
-		// Order the cluster along its overall direction (the first
-		// piece's, which every member is within Angle of) and merge runs
-		// that stay within off of their fitted line.
-		u := recs[root].dir
-		mid := func(k int) float64 { return u.Dot(recs[k].p.P0.Add(recs[k].p.P1)) / 2 }
-		sort.SliceStable(ms, func(a, b int) bool { return mid(ms[a]) < mid(ms[b]) })
-		var run []int
-		hi := 0.0
-		flush := func() {
-			if len(run) == 0 {
-				return
+		grow(i)
+		for len(seeds) > 0 {
+			k := seeds[len(seeds)-1]
+			seeds = seeds[:len(seeds)-1]
+			if !used[k] {
+				grow(k)
 			}
-			first := run[0]
-			for _, k := range run {
-				first = min(first, k)
-			}
-			if len(run) == 1 {
-				place[first] = append(place[first], lines[first])
-			} else if p, good := fitRun(lines, run, off, recs[first].dir); good {
-				p.Style = lines[first].Style
-				place[first] = append(place[first], p)
-			} else { // not reached: runs grow only while they fit
-				for _, k := range run {
-					place[first] = append(place[first], lines[k])
-				}
-			}
-			run = run[:0]
 		}
-		for _, k := range ms {
-			s0, s1 := u.Dot(recs[k].p.P0), u.Dot(recs[k].p.P1)
-			lo := math.Min(s0, s1)
-			if len(run) > 0 && len(run) < nearRunCap && lo <= hi+gap {
-				if _, good := fitRun(lines, append(run, k), off, u); good {
-					run = append(run, k)
-					hi = math.Max(hi, math.Max(s0, s1))
-					continue
-				}
-			}
-			flush()
-			run = append(run, k)
-			hi = math.Max(s0, s1)
-		}
-		flush()
 	}
+	out := make([]Piece, 0, len(lines))
 	for i := range place {
 		out = append(out, place[i]...)
 	}
 	return out
 }
 
-// fitRun fits a line through the ends of lines[run...], each end
-// weighted by half its piece's length, and reports whether every end is
-// within off of it. The line runs from the smallest to the largest
+// fitRun fits a line through the ends of lines[run...]: the least-squares
+// fit, each end weighted by half its piece's length, moved across to
+// midway between the farthest ends on either side when an end is more
+// than off from it. It reports whether every end is within off of it. The line runs from the smallest to the largest
 // projection of an end, pointing the way of along.
 func fitRun(lines []Piece, run []int, off float64, along drawing.Point) (Piece, bool) {
 	var sw, mx, my float64
@@ -310,18 +350,23 @@ func fitRun(lines []Piece, run []int, off float64, along drawing.Point) (Piece, 
 	}
 	n := drawing.Point{X: -u.Y, Y: u.X}
 	lo, hi := math.Inf(1), math.Inf(-1)
-	good := finite(m.X, m.Y, th)
+	nlo, nhi := math.Inf(1), math.Inf(-1)
 	for _, k := range run {
 		for _, p := range []drawing.Point{lines[k].P0, lines[k].P1} {
 			d := p.Sub(m)
-			if math.Abs(n.Dot(d)) > off {
-				good = false
-			}
-			t := u.Dot(d)
+			t, s := u.Dot(d), n.Dot(d)
 			lo, hi = math.Min(lo, t), math.Max(hi, t)
+			nlo, nhi = math.Min(nlo, s), math.Max(nhi, s)
 		}
 	}
-	if !good {
+	// When an end is farther than off from the least-squares line, move
+	// the line across to midway between the farthest ends on either
+	// side: for a curving run that allows a longer stretch (the
+	// least-squares line leaves two thirds of the bulge on one side).
+	if math.Max(-nlo, nhi) > off {
+		m = m.Add(n.Scale((nlo + nhi) / 2))
+	}
+	if !finite(m.X, m.Y, th) || (nhi-nlo)/2 > off {
 		return Piece{}, false
 	}
 	return Piece{Kind: KindLine, P0: m.Add(u.Scale(lo)), P1: m.Add(u.Scale(hi))}, true

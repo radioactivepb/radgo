@@ -55,6 +55,7 @@ type charTest func(c rune) bool
 type compiler struct {
 	ncap int
 	prog *prog
+	caps map[*node][2]int // see capRange
 }
 
 func (cx *ctx) isWordChar(c rune) bool {

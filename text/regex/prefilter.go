@@ -9,7 +9,37 @@ type firstInfo struct {
 	nullable bool
 }
 
+// firstOf returns the first set of n. While compiling (cx.memo set) the
+// result is kept per node and context, because the passes over the tree
+// (possessify, the alternation guards, leadLoop, the prefilter) ask for
+// the first set of every node, and each answer walks the whole subtree:
+// without the memo a right-nested alternation 1900 deep took 1.5 s and
+// 733 MB (security R7). The set returned may be shared: callers clone it
+// before adding to it.
 func firstOf(n *node, cx ctx) firstInfo {
+	if cx.memo == nil {
+		return firstOfNode(n, cx)
+	}
+	k := firstKey{n: n, icase: cx.icase, dotAll: cx.dotAll}
+	if fi, ok := cx.memo.firsts[k]; ok {
+		return fi
+	}
+	fi := firstOfNode(n, cx)
+	if cx.memo.firsts == nil {
+		cx.memo.firsts = map[firstKey]firstInfo{}
+	}
+	cx.memo.firsts[k] = fi
+	return fi
+}
+
+// firstKey names a node and the parts of the context its first set
+// depends on (unicode and onig are the same for a whole pattern).
+type firstKey struct {
+	n             *node
+	icase, dotAll bool
+}
+
+func firstOfNode(n *node, cx ctx) firstInfo {
 	switch n.kind {
 	case nLook:
 		// A lookahead that must see a character constrains the

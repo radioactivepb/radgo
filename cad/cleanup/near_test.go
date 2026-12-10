@@ -25,7 +25,7 @@ func TestMergeNearCollinearTraced(t *testing.T) {
 		line(10, 150, 99.2, 150.4),
 		line(100.7, 150.5, 190, 151.4),
 	}
-	o := NearOptions{Offset: 1, Gap: 2, Angle: 2 * math.Pi / 180}
+	o := NearCollinearOptions{Offset: 1, Gap: 2, Angle: 2 * math.Pi / 180}
 	if n := len(MergeCollinear(pieces, o.Offset)); n != len(pieces) {
 		t.Logf("MergeCollinear merged to %d pieces", n)
 	}
@@ -63,7 +63,7 @@ func TestMergeNearCollinearBounds(t *testing.T) {
 		p1 := drawing.Point{X: r * math.Cos((a+2)*math.Pi/180), Y: r * math.Sin((a+2)*math.Pi/180)}
 		arc = append(arc, Piece{Kind: KindLine, P0: p0, P1: p1})
 	}
-	o := NearOptions{Offset: 0.5, Gap: 2, Angle: 3 * math.Pi / 180}
+	o := NearCollinearOptions{Offset: 0.5, Gap: 2, Angle: 3 * math.Pi / 180}
 	got := MergeNearCollinear(arc, o)
 	t.Logf("arc of %d pieces became %d", len(arc), len(got))
 	if len(got) < 4 || len(got) >= len(arc) {
@@ -87,7 +87,7 @@ func TestMergeNearCollinearBounds(t *testing.T) {
 		{P0: drawing.Point{X: 100, Y: 0}, P1: drawing.Point{X: 100, Y: 50}},
 		{P0: drawing.Point{X: 105, Y: 0}, P1: drawing.Point{X: 150, Y: 0}}, // gap 5 > Gap
 	}
-	if got := MergeNearCollinear(side, NearOptions{Offset: 1, Gap: 2}); len(got) != 4 {
+	if got := MergeNearCollinear(side, NearCollinearOptions{Offset: 1, Gap: 2}); len(got) != 4 {
 		t.Errorf("side by side: %v", got)
 	}
 	// styles do not mix; non-finite pieces pass through
@@ -96,7 +96,7 @@ func TestMergeNearCollinearBounds(t *testing.T) {
 		{P0: drawing.Point{X: 10, Y: 0}, P1: drawing.Point{X: 20, Y: 0}, Style: drawing.Style{Layer: "B"}},
 		{P0: drawing.Point{X: math.NaN(), Y: 0}, P1: drawing.Point{X: 20, Y: 0}},
 	}
-	if got := MergeNearCollinear(st, NearOptions{Offset: 1, Gap: 2}); len(got) != 3 {
+	if got := MergeNearCollinear(st, NearCollinearOptions{Offset: 1, Gap: 2}); len(got) != 3 {
 		t.Errorf("styles: %v", got)
 	}
 }
@@ -110,7 +110,7 @@ func TestMergeNearCollinearHatching(t *testing.T) {
 		ps = append(ps, Piece{P0: drawing.Point{X: 0, Y: y}, P1: drawing.Point{X: 50, Y: y}},
 			Piece{P0: drawing.Point{X: 50.5, Y: y}, P1: drawing.Point{X: 100, Y: y + 0.01}})
 	}
-	got := MergeNearCollinear(ps, NearOptions{Offset: 0.2, Gap: 1})
+	got := MergeNearCollinear(ps, NearCollinearOptions{Offset: 0.2, Gap: 1})
 	if len(got) != 20000 {
 		t.Errorf("%d lines, want 20000", len(got))
 	}

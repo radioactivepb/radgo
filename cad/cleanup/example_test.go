@@ -79,7 +79,7 @@ func ExampleMergeNearCollinear() {
 	}
 	stroke := 3.0
 	fmt.Println(len(cleanup.MergeCollinear(pieces, stroke/2)), "pieces")
-	out := cleanup.MergeNearCollinear(pieces, cleanup.NearOptions{Offset: stroke / 2, Gap: 2 * stroke})
+	out := cleanup.MergeNearCollinear(pieces, cleanup.NearCollinearOptions{Offset: stroke / 2, Gap: 2 * stroke})
 	for _, p := range out {
 		fmt.Printf("(%.1f, %.1f) -> (%.1f, %.1f)\n", p.P0.X, p.P0.Y, p.P1.X, p.P1.Y)
 	}

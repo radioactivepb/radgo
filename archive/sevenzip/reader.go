@@ -95,9 +95,12 @@ const (
 	// 64 MiB. 7-Zip's header for a million files is tens of MiB.
 	DefaultMaxHeaderSize = 64 << 20
 	// DefaultMaxPPMdMemory is the default ReaderOptions.MaxPPMdMemory:
-	// 256 MiB. 7-Zip's PPMd levels use at most 192 MiB (level 9) and
-	// ZIP's PPMd framing cannot ask for more than 256 MiB; the 7z format
-	// allows almost 4 GiB (mem=4g minus 36 bytes).
+	// 256 MiB. 7-Zip's PPMd levels use at most 256 MiB (level 9,
+	// 1 << (level+19) in PpmdEncoder.cpp CEncProps::Normalize; older
+	// versions 192 MiB), and the limit is inclusive, so every level
+	// default opens; it must never go below that. ZIP's PPMd framing
+	// cannot ask for more than 256 MiB; the 7z format allows almost
+	// 4 GiB (mem=4g minus 36 bytes).
 	DefaultMaxPPMdMemory = 256 << 20
 	// maxHeaderSize is the format's own limit on a header, in bytes.
 	maxHeaderSize = 1 << 30

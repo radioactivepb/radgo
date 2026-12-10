@@ -66,9 +66,14 @@ func boxPlan(d int) blurPlan {
 	return p
 }
 
-// line blurs n samples in a (in place, using b as scratch), treating
-// samples outside as zero.
-func (p *blurPlan) line(a, b []float32) {
+// line blurs n samples in a (in place, using b and, for box blurs, t of
+// at least 2n as scratch), treating samples outside as zero.
+//
+// Box blurs keep unnormalised sums, which are whole numbers and exact in
+// float64, and divide once at the end: running sums of rounded averages
+// would make a sample's result depend on where the line starts, so a
+// shadow cut by a clip would come out a level off its unclipped self.
+func (p *blurPlan) line(a, b []float32, t []float64) {
 	n := len(a)
 	if p.kernel != nil {
 		r := len(p.kernel) / 2
@@ -82,27 +87,33 @@ func (p *blurPlan) line(a, b []float32) {
 		copy(a, b)
 		return
 	}
+	x, y := t[:n], t[n:2*n]
+	for i, v := range a {
+		x[i] = float64(v)
+	}
+	div := 1.0
 	for _, bx := range p.boxes {
 		l, r := bx[0], bx[1]
-		inv := 1 / float32(l+r+1)
+		div *= float64(l + r + 1)
 		// Window [i-l, i+r]; start with [−l, r].
-		var s float32
+		var s float64
 		for k := 0; k <= min(n-1, r); k++ {
-			s += a[k]
+			s += x[k]
 		}
 		for i := 0; i < n; i++ {
-			b[i] = s * inv
+			y[i] = s
 			if k := i + r + 1; k < n {
-				s += a[k]
+				s += x[k]
 			}
 			if k := i - l; k >= 0 {
-				s -= a[k]
+				s -= x[k]
 			}
 		}
-		a, b = b, a
+		x, y = y, x
 	}
-	// Three passes leave the result in the scratch buffer.
-	copy(b, a)
+	for i, v := range x {
+		b[i] = float32(v / div)
+	}
 }
 
 // blurPlane blurs a w×h plane of nch interleaved 8-bit channels, rows
@@ -114,6 +125,10 @@ func (p *blurPlan) plane(pix []byte, w, h, stride, nch int) {
 	}
 	n := max(w, h)
 	a, b := make([]float32, n), make([]float32, n)
+	var t []float64
+	if p.kernel == nil {
+		t = make([]float64, 2*n)
+	}
 	for c := 0; c < nch; c++ {
 		for y := 0; y < h; y++ {
 			row := pix[y*stride:]
@@ -125,7 +140,7 @@ func (p *blurPlan) plane(pix []byte, w, h, stride, nch int) {
 			if !nonzero {
 				continue
 			}
-			p.line(a[:w], b[:w])
+			p.line(a[:w], b[:w], t)
 			for x := 0; x < w; x++ {
 				row[x*nch+c] = uint8(min(255, b[x]+0.5))
 			}
@@ -139,7 +154,7 @@ func (p *blurPlan) plane(pix []byte, w, h, stride, nch int) {
 			if !nonzero {
 				continue
 			}
-			p.line(a[:h], b[:h])
+			p.line(a[:h], b[:h], t)
 			for y := 0; y < h; y++ {
 				pix[y*stride+x*nch+c] = uint8(min(255, b[y]+0.5))
 			}
@@ -211,16 +226,19 @@ func (s *Surface) DrawShadow(p *Path, offset Point, blur float64, c Color) {
 	if !ok {
 		return
 	}
-	// Only shape within reach of the visible part matters.
-	visible := s.st.clip.Sub(image.Pt(ox, oy))
-	box = box.Intersect(visible.Inset(-plan.pad))
-	if box.Empty() {
+	// Only shape within reach of the visible part matters, but it is
+	// rasterized across its whole width within reach of the surface so
+	// that the clip does not change its coverage (see rasterizer).
+	shift := image.Pt(ox, oy)
+	vis := box.Intersect(s.st.clip.Sub(shift).Inset(-plan.pad))
+	if vis.Empty() {
 		return
 	}
-	m := &Mask{W: box.Dx(), H: box.Dy(), Stride: box.Dx(), X: box.Min.X, Y: box.Min.Y}
+	frame := box.Intersect(s.Bounds().Sub(shift).Inset(-plan.pad))
+	m := &Mask{W: vis.Dx(), H: vis.Dy(), Stride: vis.Dx(), X: vis.Min.X, Y: vis.Min.Y}
 	m.Pix = make([]uint8, m.W*m.H)
 	var r rasterizer
-	r.reset(box)
+	r.reset(frame, vis)
 	for _, pl := range polys {
 		r.addPoly(pl.pts)
 	}

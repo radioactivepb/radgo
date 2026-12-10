@@ -257,13 +257,42 @@ func (f *Formatter) specificName(t time.Time, short bool) string {
 		return ""
 	}
 	typ := "standard"
-	if t.IsDST() {
+	if isDaylight(t) {
 		typ = "daylight"
 	}
 	return f.displayName(f.zone.id, short, typ, t)
 }
 
 const dstCheckRange = 184 * 24 * time.Hour
+
+// isDaylight reports whether t is in daylight time as CLDR and ICU see it.
+// ICU uses IANA's rearguard data, where DST always adds to the offset. The
+// main IANA format, which Go's embedded time/tzdata and some system tzdata
+// packages (Debian's) use, gives a few zones negative DST: Europe/Dublin
+// marks winter GMT as DST (save -1h) and summer IST as standard, so
+// time.Time.IsDST is inverted there. Comparing with the neighbouring period
+// of opposite DST flag undoes that: daylight is the period with the larger
+// offset.
+func isDaylight(t time.Time) bool {
+	dst := t.IsDST()
+	_, off := t.Zone()
+	start, end := t.ZoneBounds()
+	inverted := false
+	for _, n := range [2]time.Time{start.Add(-time.Second), end} {
+		if n.Year() <= 1 || n.IsDST() == dst {
+			continue // no such neighbour, or same flag
+		}
+		_, noff := n.Zone()
+		if noff == off {
+			continue
+		}
+		if dst == (off > noff) {
+			return dst // consistent with this neighbour
+		}
+		inverted = true
+	}
+	return dst != inverted
+}
 
 // genericName is ICU's TZGNCore::getDisplayName for UTZGNM_LONG/SHORT.
 func (f *Formatter) genericName(t time.Time, short bool) string {
@@ -286,12 +315,12 @@ func (f *Formatter) genericNonLocation(id string, t time.Time, short bool) strin
 		return ""
 	}
 	name := ""
-	if !t.IsDST() {
+	if !isDaylight(t) {
 		useStandard := true
 		start, end := t.ZoneBounds()
-		if !start.IsZero() && t.Sub(start) < dstCheckRange && start.Add(-time.Second).IsDST() {
+		if !start.IsZero() && t.Sub(start) < dstCheckRange && isDaylight(start.Add(-time.Second)) {
 			useStandard = false
-		} else if !end.IsZero() && end.Sub(t) < dstCheckRange && end.IsDST() {
+		} else if !end.IsZero() && end.Sub(t) < dstCheckRange && isDaylight(end) {
 			useStandard = false
 		}
 		if useStandard {
@@ -322,7 +351,7 @@ func (f *Formatter) genericNonLocation(id string, t time.Time, short bool) strin
 	_, off := t.Zone()
 	gt := t.In(gloc)
 	_, goff := gt.Zone()
-	if off != goff || t.IsDST() != gt.IsDST() {
+	if off != goff || isDaylight(t) != isDaylight(gt) {
 		return f.partialLocation(id, mz, mzName)
 	}
 	return mzName

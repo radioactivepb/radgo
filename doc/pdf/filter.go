@@ -301,7 +301,7 @@ func (r *Reader) runPlan(p *streamPlan, stopAtImage bool, ps *pass) ([]byte, *fi
 			return nil, nil, ErrDecodeBudget
 		}
 		data, err = applyFilter(st.name, st.parms, data, limit)
-		n := int64(len(data))
+		n := int64(len(data)) // on error, what was decoded before it
 		if errors.Is(err, ErrTooLarge) {
 			n = limit + 1 // that much was decoded to find out
 		}
@@ -338,6 +338,9 @@ func intParm(d Dict, k Name, def int) int {
 	return def
 }
 
+// applyFilter decodes data with one filter, producing at most max bytes.
+// When the filter fails after decoding, the decoded bytes may come back
+// with the error so the caller can charge them; they are not output.
 func applyFilter(name Name, parms Dict, data []byte, max int64) ([]byte, error) {
 	var out []byte
 	var err error
@@ -361,7 +364,13 @@ func applyFilter(name Name, parms Dict, data []byte, max int64) ([]byte, error) 
 		return nil, err
 	}
 	if name == "FlateDecode" || name == "LZWDecode" {
-		return predict(out, parms)
+		p, err := predict(out, parms)
+		if err != nil {
+			// Return what was decoded with the error, so runPlan charges
+			// it to MaxDecodeTotal; the data is not used.
+			return out, err
+		}
+		return p, nil
 	}
 	return out, nil
 }

@@ -18,7 +18,12 @@
 //
 // NewReader accepts at most DefaultMaxTracks (1024) TrackEntry elements,
 // counted across all Tracks elements; more fails NewReader with
-// ErrTooLarge.
+// ErrTooLarge. The reader keeps at most DefaultMaxCues (2,097,152) cue
+// entries, counted across all Cues elements: more fails NewReader with
+// ErrTooLarge when the Cues come before the first Cluster; Cues met
+// later (by ReadPacket or Seek) are dropped instead, and Seek scans the
+// clusters. CodecPrivate, decoded or as stored, is limited to 64 MiB
+// across all tracks (see below).
 //
 // Limits on ContentEncodings, so that a small file cannot take much
 // memory or time:
@@ -27,9 +32,10 @@
 //     undone before it (either is media.ErrUnsupported: a prefix that
 //     feeds zlib would be inflated again for every frame);
 //   - a header-stripping prefix, consecutive ones merged, of at most 256
-//     bytes, and at most 64 MiB of decoded CodecPrivate across all
-//     tracks (over either, the track fails with a *TrackError wrapping
-//     ErrTooLarge and a nil CodecPrivate);
+//     bytes, and at most 64 MiB of CodecPrivate across all tracks,
+//     counted decoded, or as stored for tracks without encodings (over
+//     either, the track fails with a *TrackError wrapping ErrTooLarge
+//     and a nil CodecPrivate);
 //   - at most 64 MiB of decoded frames per block (over it, that block is
 //     replaced by a *TrackError wrapping ErrTooLarge).
 //
@@ -152,10 +158,10 @@ const UnknownSize = -1
 
 // Errors the reader returns (possibly wrapped): ErrFormat for malformed
 // data, ErrTooLarge for anything over one of the reader's limits: an
-// element over its size limit, more than DefaultMaxTracks tracks, a
-// header-stripping prefix over 256 bytes,
-// decoded frames over 64 MiB per block or decoded CodecPrivate over
-// 64 MiB in total (the message still says "element too large"). Both can
+// element over its size limit, more than DefaultMaxTracks tracks or
+// DefaultMaxCues cues, a header-stripping prefix over 256 bytes,
+// decoded frames over 64 MiB per block or CodecPrivate over 64 MiB in
+// total (the message ends in "element too large"). Both can
 // also arrive inside a *TrackError, for one block or for every block of
 // a track that failed when its header was parsed.
 var (

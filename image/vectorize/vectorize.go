@@ -87,8 +87,9 @@ type Options struct {
 	// with ErrTooLarge. Zero means DefaultMaxShapes.
 	MaxShapes int
 	// StrokeWidth is the typical ink line width in pixels. Zero means
-	// measure it. Values are clamped to between 1 and the image's larger
-	// side.
+	// measure it (from the horizontal and vertical ink runs through each
+	// pixel, which gives the width across a stroke at any angle). Values
+	// are clamped to between 1 and the image's larger side.
 	StrokeWidth float64
 	// Tolerance is how far, in pixels, a fitted shape may stray from the
 	// centre line. Zero means a third of the stroke width, at least 1.
@@ -185,6 +186,7 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 	if o.MinLength <= 0 {
 		o.MinLength = 2 * sw
 	}
+	ink0 := append([]uint8(nil), bm...)
 	smooth(bm, W, H)
 	dt := distance(bm, W, H)
 	dots := findDots(bm, dt, W, H, sw)
@@ -208,10 +210,21 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 		return nil, fmt.Errorf("%w: %d shapes (limit %d)", ErrTooLarge, n, o.MaxShapes)
 	}
 	shapes = cleanup(shapes, dots, sw, o)
+	for i := range shapes {
+		if shapes[i].Kind == Arc {
+			shapes[i] = refineArc(shapes[i], ink0, W, H, sw)
+		}
+	}
+	extendEnds(shapes, ink0, W, H, sw, o.Tolerance)
 	// back to image coordinates (remove the border, pixel centres)
 	off := Point{float64(b.Min.X) - 1 + 0.5, float64(b.Min.Y) - 1 + 0.5}
 	for i := range shapes {
 		s := &shapes[i]
+		if s.Kind == Arc && (s.Start < -math.Pi || s.Start >= math.Pi) {
+			k := 2 * math.Pi * math.Floor((s.Start+math.Pi)/(2*math.Pi))
+			s.Start -= k
+			s.End -= k
+		}
 		s.P0 = add(s.P0, off)
 		s.P1 = add(s.P1, off)
 		s.Center = add(s.Center, off)
@@ -220,43 +233,213 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 	return &Result{Shapes: shapes, StrokeWidth: sw}, nil
 }
 
+// refineArc refits an arc's circle to the ink pixels of its stroke
+// rather than to its centre line. Thinning bends the centre line of a
+// short thick arc, and a circle fitted to it can be off by a tenth of
+// its radius; the stroke's pixels lie evenly on both sides of the drawn
+// circle, so a fit to them lands on it. The fit is repeated with the
+// pixels near the new circle until it settles, and kept only if it moves
+// the circle (centre plus radius) by less than two stroke widths plus a
+// quarter of the radius.
+func refineArc(s Shape, ink []uint8, w, h int, sw float64) Shape {
+	orig := s
+	band := sw/2 + 1.5
+	for it := 0; it < 6; it++ {
+		r := s.Radius
+		seen := map[int]bool{}
+		var pts []Point
+		da := 0.5 / (r + band)
+		for a := s.Start; a <= s.End; a += da {
+			ca, sa := math.Cos(a), math.Sin(a)
+			for d := -band; d <= band; d += 0.5 {
+				x := int(math.Round(s.Center.X + (r+d)*ca))
+				y := int(math.Round(s.Center.Y + (r+d)*sa))
+				if x < 0 || y < 0 || x >= w || y >= h {
+					continue
+				}
+				i := y*w + x
+				if ink[i] == 0 || seen[i] {
+					continue
+				}
+				seen[i] = true
+				pts = append(pts, Point{float64(x), float64(y)})
+			}
+		}
+		if len(pts) < 16 {
+			break
+		}
+		cx, cy, nr, _ := fitCircle(pts, math.Inf(1))
+		c := Point{cx, cy}
+		if !(nr > 0) || dist(c, orig.Center)+math.Abs(nr-orig.Radius) > 2*sw+0.25*orig.Radius {
+			return orig
+		}
+		moved := dist(c, s.Center) + math.Abs(nr-s.Radius)
+		n := Shape{Kind: Arc, Center: c, Radius: nr, Start: s.Start, End: s.End}
+		n.P0 = Point{cx + nr*math.Cos(s.Start), cy + nr*math.Sin(s.Start)}
+		n.P1 = Point{cx + nr*math.Cos(s.End), cy + nr*math.Sin(s.End)}
+		s = arcThrough(n, orig.P0, orig.P1)
+		if moved < 0.05 {
+			break
+		}
+	}
+	return s
+}
+
+// extendEnds moves each free line or arc end (one that touches no other
+// shape) out along the line or circle to the edge of the ink. Thinning
+// and fitting stop a centre line about half a stroke short of the end of
+// the ink, more on diagonals; a stroke drawn with butt ends ends at the
+// edge of its ink, and one with round ends half a stroke inside it.
+func extendEnds(shapes []Shape, ink []uint8, w, h int, sw, tol float64) {
+	inkAt := func(p Point) bool {
+		x, y := int(math.Round(p.X)), int(math.Round(p.Y))
+		return x >= 0 && y >= 0 && x < w && y < h && ink[y*w+x] != 0
+	}
+	reach := sw + tol
+	maxExt := 2*sw + 2
+	const step = 0.25
+	// extend returns how far, up to maxExt, the ink goes on from the end
+	// e, at(d) being the point d further on.
+	extend := func(e Point, at func(d float64) Point) float64 {
+		if !inkAt(e) {
+			return 0
+		}
+		d := 0.0
+		for d+step <= maxExt && inkAt(at(d+step)) {
+			d += step
+		}
+		return d + step/2 // to the edge of the last ink pixel
+	}
+	for i := range shapes {
+		s := &shapes[i]
+		switch s.Kind {
+		case Line:
+			l := dist(s.P0, s.P1)
+			if l == 0 {
+				continue
+			}
+			ux, uy := (s.P1.X-s.P0.X)/l, (s.P1.Y-s.P0.Y)/l
+			if !touches(s.P0, shapes, i, reach) {
+				e := s.P0
+				d := extend(e, func(d float64) Point { return Point{e.X - d*ux, e.Y - d*uy} })
+				s.P0 = Point{e.X - d*ux, e.Y - d*uy}
+			}
+			if !touches(s.P1, shapes, i, reach) {
+				e := s.P1
+				d := extend(e, func(d float64) Point { return Point{e.X + d*ux, e.Y + d*uy} })
+				s.P1 = Point{e.X + d*ux, e.Y + d*uy}
+			}
+		case Arc:
+			c, r := s.Center, s.Radius
+			at := func(a float64) Point { return Point{c.X + r*math.Cos(a), c.Y + r*math.Sin(a)} }
+			p0IsStart := dist(s.P0, at(s.Start)) <= dist(s.P0, at(s.End))
+			start, end := at(s.Start), at(s.End)
+			if !touches(start, shapes, i, reach) {
+				a := s.Start
+				d := extend(start, func(d float64) Point { return at(a - d/r) })
+				s.Start -= d / r
+			}
+			if !touches(end, shapes, i, reach) {
+				a := s.End
+				d := extend(end, func(d float64) Point { return at(a + d/r) })
+				s.End += d / r
+			}
+			if s.End-s.Start >= 2*math.Pi {
+				s.End = s.Start + 2*math.Pi - 1e-9
+			}
+			if p0IsStart {
+				s.P0, s.P1 = at(s.Start), at(s.End)
+			} else {
+				s.P0, s.P1 = at(s.End), at(s.Start)
+			}
+		}
+	}
+}
+
 func add(a, b Point) Point { return Point{a.X + b.X, a.Y + b.Y} }
 
+// strokeWidth measures the typical stroke width. For each ink pixel it
+// takes the horizontal run h and vertical run v through it: a straight
+// stroke of width w at any angle crosses rows in runs of w/|sin θ| and
+// columns in runs of w/|cos θ|, so w = h·v/√(h²+v²). The result is the
+// mean of these estimates near their median, each pixel weighted by
+// 1/estimate so that a stroke counts by its length rather than its area. Runs of 255 pixels
+// or more count as endless.
 func strokeWidth(bm []uint8, w, h int) float64 {
-	var runs [64]int
+	const endless = 255
+	hr := make([]uint8, len(bm))
 	for y := 0; y < h; y++ {
-		n := 0
-		for x := 0; x < w; x++ {
-			if bm[y*w+x] != 0 {
-				n++
+		for x := 0; x < w; {
+			if bm[y*w+x] == 0 {
+				x++
 				continue
 			}
-			if n > 0 && n < 64 {
-				runs[n]++
+			x0 := x
+			for x < w && bm[y*w+x] != 0 {
+				x++
 			}
-			n = 0
+			n := uint8(min(x-x0, endless))
+			for i := x0; i < x; i++ {
+				hr[y*w+i] = n
+			}
 		}
 	}
+	const binsPerPx = 8
+	var hist [endless * binsPerPx]float64
+	total := 0.0
 	for x := 0; x < w; x++ {
-		n := 0
-		for y := 0; y < h; y++ {
-			if bm[y*w+x] != 0 {
-				n++
+		for y := 0; y < h; {
+			if bm[y*w+x] == 0 {
+				y++
 				continue
 			}
-			if n > 0 && n < 64 {
-				runs[n]++
+			y0 := y
+			for y < h && bm[y*w+x] != 0 {
+				y++
 			}
-			n = 0
+			v := float64(min(y-y0, endless))
+			for i := y0; i < y; i++ {
+				hh := float64(hr[i*w+x])
+				var e float64
+				switch {
+				case hh == endless && v == endless:
+					continue // inside a solid area
+				case hh == endless:
+					e = v
+				case v == endless:
+					e = hh
+				default:
+					e = hh * v / math.Hypot(hh, v)
+				}
+				k := min(int(e*binsPerPx), len(hist)-1)
+				hist[k] += 1 / e
+				total += 1 / e
+			}
 		}
 	}
-	best := 1
-	for i := 1; i < 64; i++ {
-		if runs[i] > runs[best] {
-			best = i
+	if total == 0 {
+		return 1
+	}
+	// The estimates of one stroke spread over a few values (runs are
+	// whole pixels), so average those near the median: within a quarter
+	// of it either way.
+	med, acc := 0.0, 0.0
+	for k, c := range hist {
+		acc += c
+		if acc >= total/2 {
+			med = (float64(k) + 0.5) / binsPerPx
+			break
 		}
 	}
-	return float64(best)
+	var sum, n float64
+	for k := int(0.75 * med * binsPerPx); k < len(hist) && float64(k) <= 1.25*med*binsPerPx; k++ {
+		sum += hist[k] * (float64(k) + 0.5) / binsPerPx
+		n += hist[k]
+	}
+	if n > 0 {
+		med = sum / n
+	}
+	return max(1, med)
 }
 
 // smooth applies one pass of a 3x3 majority filter, which removes the
@@ -350,7 +533,9 @@ func findDots(bm []uint8, dt []int32, w, h int, sw float64) []Shape {
 }
 
 // thin reduces ink to one-pixel-wide 8-connected centre lines
-// (Zhang and Suen, 1984).
+// (Zhang and Suen, 1984, with the 3 ≤ B condition of Lü and Wang, 1986:
+// the original 2 ≤ B erases two-pixel diagonal strokes entirely, so a
+// 45° line 3 px wide traced to nothing).
 func thin(bm []uint8, w, h int) {
 	var pts []int
 	for i, v := range bm {
@@ -373,7 +558,7 @@ func thin(bm []uint8, w, h int) {
 				p5, p6, p7 := bm[i+w+1], bm[i+w], bm[i+w-1]
 				p8, p9 := bm[i-1], bm[i-w-1]
 				b := p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9
-				if b < 2 || b > 6 {
+				if b < 3 || b > 6 {
 					continue
 				}
 				a := 0
@@ -407,19 +592,29 @@ func thin(bm []uint8, w, h int) {
 		}
 	}
 	// Remove staircase corners so every interior pixel has exactly two
-	// neighbours: a pixel whose two 4-neighbours at a right angle are
-	// both set is redundant if removing it keeps them connected.
-	for _, i := range pts {
-		if bm[i] == 0 {
-			continue
-		}
-		n, e, s, wv := bm[i-w], bm[i+1], bm[i+w], bm[i-1]
-		ne, se, sw2, nw := bm[i-w+1], bm[i+w+1], bm[i+w-1], bm[i-w-1]
-		if (n == 1 && e == 1 && sw2 == 0 && s == 0 && wv == 0 && nw+se == 0) ||
-			(e == 1 && s == 1 && nw == 0 && n == 0 && wv == 0 && ne+sw2 == 0) ||
-			(s == 1 && wv == 1 && ne == 0 && n == 0 && e == 0 && nw+se == 0) ||
-			(wv == 1 && n == 1 && se == 0 && s == 0 && e == 0 && ne+sw2 == 0) {
-			bm[i] = 0
+	// neighbours. A pixel with two 4-neighbours at a right angle (say
+	// north and east) and nothing on the opposite side (south, west and
+	// south-west) is redundant: its other neighbours (north-west,
+	// north-east, south-east) all touch north or east, which touch each
+	// other, so removing it keeps them connected and does not shorten an
+	// end. Thinning with the 3 ≤ B rule leaves diagonals as 4-connected
+	// staircases full of such pixels; left in, they make every step a
+	// junction and cut diagonal lines and arcs into short pieces.
+	for changed := true; changed; {
+		changed = false
+		for _, i := range pts {
+			if bm[i] == 0 {
+				continue
+			}
+			n, e, s, wv := bm[i-w], bm[i+1], bm[i+w], bm[i-1]
+			ne, se, sw2, nw := bm[i-w+1], bm[i+w+1], bm[i+w-1], bm[i-w-1]
+			if (n == 1 && e == 1 && s+wv+sw2 == 0) ||
+				(e == 1 && s == 1 && n+wv+nw == 0) ||
+				(s == 1 && wv == 1 && n+e+ne == 0) ||
+				(wv == 1 && n == 1 && s+e+se == 0) {
+				bm[i] = 0
+				changed = true
+			}
 		}
 	}
 }

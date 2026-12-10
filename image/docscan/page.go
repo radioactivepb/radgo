@@ -555,9 +555,75 @@ func orderQuad(q [4]Point) [4]Point {
 // estimateAspect recovers the rectangle's true width/height from its
 // perspective image (Zhang and He, "Whiteboard scanning and image
 // enhancement", 2007), assuming square pixels and the principal point at
-// the image centre. Returns 0 when the view is too close to frontal to
-// solve for the focal length; the caller then uses the side lengths.
-func estimateAspect(q [4]Point, w, h float64) float64 {
+// the image centre. w and h are the image size and focal the camera's
+// focal length in pixels, used when the corners cannot fix it: a sheet
+// tilted about one axis only (the usual photo from the edge of a desk)
+// has one pair of sides parallel in the image, and near that case the
+// focal length solved from the corners swings wildly with a fraction of
+// a pixel of corner error. Returns 0 for degenerate corners.
+func estimateAspect(q [4]Point, w, h, focal float64) float64 {
+	n2, n3, ok := vanishing(q, w, h)
+	if !ok {
+		return 0
+	}
+	f2, ok := solveFocal2(n2, n3, w, h)
+	if ok {
+		// Use the solved focal length only when it is stable: its
+		// first-order change for corner moves of about a pixel (one
+		// pixel per 2000 of the image's longer side) must stay small.
+		d := math.Max(w, h) / 2000
+		f, v := math.Sqrt(f2), 0.0
+		for i := 0; i < 8 && ok; i++ {
+			p := q
+			if i%2 == 0 {
+				p[i/2].X += d
+			} else {
+				p[i/2].Y += d
+			}
+			a, b, good := vanishing(p, w, h)
+			var g2 float64
+			if good {
+				g2, good = solveFocal2(a, b, w, h)
+			}
+			if !good {
+				ok = false
+				break
+			}
+			e := (math.Sqrt(g2) - f) / f
+			v += e * e
+		}
+		if ok && math.Sqrt(v) > maxFocalSpread {
+			ok = false
+		}
+	}
+	if !ok {
+		if !(focal > 0) || !finite(focal) {
+			return 0
+		}
+		f2 = focal * focal
+	}
+	a := n2[0]*n2[0] + n2[1]*n2[1] + f2*n2[2]*n2[2]
+	b := n3[0]*n3[0] + n3[1]*n3[1] + f2*n3[2]*n3[2]
+	if !(a > 0) || !(b > 0) {
+		return 0
+	}
+	r := math.Sqrt(a / b)
+	if !(r >= 0.1 && r <= 10) {
+		return 0
+	}
+	return r
+}
+
+// maxFocalSpread is the largest relative change of the solved focal
+// length, for about a pixel of corner error, at which estimateAspect
+// still trusts it over the assumed focal length.
+const maxFocalSpread = 0.1
+
+// vanishing returns Zhang and He's n2 and n3 for the quadrilateral q
+// (clockwise from top-left) in an image of size w x h: the directions
+// of the top and left sides in camera coordinates, up to the unknown
+// focal length.
+func vanishing(q [4]Point, w, h float64) (n2, n3 [3]float64, ok bool) {
 	u0, v0 := w/2, h/2
 	// m1 top-left, m2 top-right, m3 bottom-left, m4 bottom-right
 	m := func(p Point) [3]float64 { return [3]float64{p.X - u0, p.Y - v0, 1} }
@@ -566,28 +632,43 @@ func estimateAspect(q [4]Point, w, h float64) float64 {
 		return [3]float64{a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]}
 	}
 	dot := func(a, b [3]float64) float64 { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2] }
-	k2 := dot(cr(m1, m4), m3) / dot(cr(m2, m4), m3)
-	k3 := dot(cr(m1, m4), m2) / dot(cr(m3, m4), m2)
-	n2 := [3]float64{k2*m2[0] - m1[0], k2*m2[1] - m1[1], k2*m2[2] - m1[2]}
-	n3 := [3]float64{k3*m3[0] - m1[0], k3*m3[1] - m1[1], k3*m3[2] - m1[2]}
+	d2, d3 := dot(cr(m2, m4), m3), dot(cr(m3, m4), m2)
+	if d2 == 0 || d3 == 0 {
+		return n2, n3, false
+	}
+	k2 := dot(cr(m1, m4), m3) / d2
+	k3 := dot(cr(m1, m4), m2) / d3
+	n2 = [3]float64{k2*m2[0] - m1[0], k2*m2[1] - m1[1], k2*m2[2] - m1[2]}
+	n3 = [3]float64{k3*m3[0] - m1[0], k3*m3[1] - m1[1], k3*m3[2] - m1[2]}
+	for _, v := range [6]float64{n2[0], n2[1], n2[2], n3[0], n3[1], n3[2]} {
+		if !finite(v) {
+			return n2, n3, false
+		}
+	}
+	return n2, n3, true
+}
+
+// solveFocal2 returns the squared focal length that makes the sides
+// with directions n2 and n3 perpendicular, and false when the view is
+// too close to frontal (or to one-axis tilt) to solve it, or the result
+// is implausible for an image of size w x h.
+func solveFocal2(n2, n3 [3]float64, w, h float64) (float64, bool) {
 	if math.Abs(n2[2]*n3[2]) < 1e-9 || math.Abs(n2[2]) < 1e-3 && math.Abs(n3[2]) < 1e-3 {
-		return 0
+		return 0, false
 	}
 	f2 := -(n2[0]*n3[0] + n2[1]*n3[1]) / (n2[2] * n3[2])
 	diag := math.Max(w, h)
 	if !(f2 > 0.09*diag*diag && f2 < 100*diag*diag) {
-		return 0
+		return 0, false
 	}
-	a := (n2[0]*n2[0] + n2[1]*n2[1] + f2*n2[2]*n2[2])
-	b := (n3[0]*n3[0] + n3[1]*n3[1] + f2*n3[2]*n3[2])
-	if a <= 0 || b <= 0 {
-		return 0
-	}
-	r := math.Sqrt(a / b)
-	if r < 0.1 || r > 10 {
-		return 0
-	}
-	return r
+	return f2, true
+}
+
+// focalPixels converts a 35 mm-equivalent focal length (in mm, measured
+// on the 43.27 mm diagonal of a 36 x 24 mm frame) to pixels for an
+// uncropped w x h image.
+func focalPixels(f35, w, h float64) float64 {
+	return f35 * math.Hypot(w, h) / math.Hypot(36, 24)
 }
 
 // refineEdges moves each side of q onto the strongest dark-to-bright

@@ -205,11 +205,12 @@ func GoString(p uintptr) string {
 	if p == 0 {
 		return ""
 	}
+	b := addr(p)
 	n := 0
-	for *(*byte)(unsafe.Add(unsafe.Pointer(nil), p+uintptr(n))) != 0 {
+	for *(*byte)(unsafe.Add(b, n)) != 0 {
 		n++
 	}
-	return string(unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(nil), p)), n))
+	return string(unsafe.Slice((*byte)(b), n))
 }
 
 // Library is a handle returned by dlopen.
@@ -273,5 +274,5 @@ func dlerror() string {
 // Deref reads a pointer-sized value at address p, such as a C global
 // variable found with Sym.
 func Deref(p uintptr) uintptr {
-	return *(*uintptr)(unsafe.Add(unsafe.Pointer(nil), p))
+	return *(*uintptr)(addr(p))
 }

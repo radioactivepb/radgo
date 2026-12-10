@@ -78,7 +78,7 @@ Every coordination file lives in the repo, committed and pushed to main; nothing
 
 ## Token rules (Josh, 2026-12-09; every team and project)
 
-1. Fresh context: no session runs past about 150K tokens of context. At a clean point, update HANDOFF.md and TASKS.md, push, end the session, and start a fresh one from HANDOFF.md. Leads too.
+1. Fresh context: hand off at about 350K tokens of context (Josh, 2026-12-10). At a clean point, update HANDOFF.md and the issues, push, and start a fresh lead from HANDOFF.md.
 2. Short-lived workers: one worker per batch or task. End it when done; don't keep idle workers.
 3. Model fit: Sonnet or Haiku for docs, stale branches and mechanical work. Opus or Fable only for conflicts, review and security.
 4. Small output: tests show failures only (`-run`, `| tail`, filtered `-json`). Don't dump full logs or diffs into context; read only the hunks you need.

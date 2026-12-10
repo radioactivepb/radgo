@@ -136,3 +136,25 @@ func FuzzDecode(f *testing.F) {
 		(&Decoder{MaxPixels: 1 << 20}).DecodeAll(b)
 	})
 }
+
+// Decode, which decodes only the first frame (#58), gives the same image
+// as compositing the first frame DecodeAll returns, for every test file.
+func TestDecodeMatchesFirstFrame(t *testing.T) {
+	files, _ := filepath.Glob("testdata/*.png")
+	for _, fn := range files {
+		data, _ := os.ReadFile(fn)
+		a, _, err := (&Decoder{}).DecodeAll(data)
+		if err != nil {
+			t.Fatalf("%s: %v", fn, err)
+		}
+		want, _, _ := anim.NewCompositor(a).Next()
+		got, err := Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatalf("%s: Decode: %v", fn, err)
+		}
+		g, ok := got.(*image.NRGBA)
+		if !ok || g.Rect != want.Rect || !bytes.Equal(g.Pix, want.Pix) {
+			t.Errorf("%s: Decode differs from the first composited frame", fn)
+		}
+	}
+}

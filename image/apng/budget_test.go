@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"compress/zlib"
 	"encoding/binary"
+	"errors"
+	"hash/crc32"
 	"math"
 	"runtime"
 	"testing"
@@ -69,45 +71,86 @@ func bombFile(t *testing.T, frames, side int) []byte {
 // Issue #30 (security F2/F5): frames that compress to a few hundred bytes
 // each could hold up to 2^28 pixels (1 GiB) under the old default. Now the
 // frames together are held to DefaultMaxTotalBytes: 160 frames of
-// 2048 x 2048 (2.5 GiB as NRGBA) give only the default image.
+// 2048 x 2048 (2.5 GiB as NRGBA) are refused before any pixel is decoded.
+// Issue #58: over the budget is ErrTooLarge, not a silent fallback to the
+// default image, so a caller can tell it from a still PNG.
 func TestDefaultBudgetBoundsBomb(t *testing.T) {
 	const side, frames = 2048, 160
 	data := bombFile(t, frames, side)
 	if len(data) > 256<<10 {
 		t.Fatalf("bomb is %d bytes", len(data))
 	}
-	var nf int
 	n := allocated(func() {
 		a, info, err := (&Decoder{}).DecodeAll(data)
-		if err != nil {
-			t.Errorf("DecodeAll: %v", err)
-			return
+		if !errors.Is(err, ErrTooLarge) || a != nil || info != nil {
+			t.Errorf("DecodeAll over the budget: %v, want ErrTooLarge", err)
 		}
-		if info.Animated {
-			t.Errorf("animation over the budget was decoded")
-		}
-		nf = len(a.Frames)
 	})
-	if nf != 1 {
-		t.Fatalf("%d frames, want the default image only", nf)
-	}
-	// The default image costs about 2 x 16 MiB (decode and NRGBA copy);
-	// all frames would be 160 x 16 MiB.
-	if n > 64<<20 {
-		t.Fatalf("DecodeAll allocated %d MiB", n>>20)
+	// Refused from the frame headers: not even the default image (16 MiB)
+	// is decoded.
+	if n > 1<<20 {
+		t.Fatalf("DecodeAll allocated %d KiB", n>>10)
 	}
 
 	// The budget is decoded bytes: 3 frames of 64 x 64 are 48 KiB.
 	small := bombFile(t, 3, 64)
-	if _, info, err := (&Decoder{MaxTotalBytes: 3*4*64*64 - 1}).DecodeAll(small); err != nil || info.Animated {
-		t.Fatalf("over MaxTotalBytes: animated %v, %v", info != nil && info.Animated, err)
+	if _, _, err := (&Decoder{MaxTotalBytes: 3*4*64*64 - 1}).DecodeAll(small); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("over MaxTotalBytes: %v, want ErrTooLarge", err)
 	}
 	if a, info, err := (&Decoder{MaxTotalBytes: 3 * 4 * 64 * 64}).DecodeAll(small); err != nil || !info.Animated || len(a.Frames) != 3 {
 		t.Fatalf("within MaxTotalBytes: %v", err)
 	}
 	// MaxPixels alone keeps its old meaning for the total.
-	if _, info, _ := (&Decoder{MaxPixels: 3*64*64 - 1}).DecodeAll(small); info.Animated {
-		t.Fatal("MaxPixels no longer bounds the frames' total area")
+	if _, _, err := (&Decoder{MaxPixels: 3*64*64 - 1}).DecodeAll(small); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("MaxPixels no longer bounds the frames' total area: %v", err)
+	}
+	if a, _, err := (&Decoder{MaxPixels: 3 * 64 * 64}).DecodeAll(small); err != nil || len(a.Frames) != 3 {
+		t.Fatalf("MaxPixels at the frames' total area: %v", err)
+	}
+}
+
+// Malformed animation chunks still fall back to the default image (the
+// APNG specification asks for it), even when the frames would be over
+// the budget: the distinction from ErrTooLarge is deliberate.
+func TestMalformedStillFallsBack(t *testing.T) {
+	data := bombFile(t, 3, 64)
+	// Make acTL claim 4 frames: the animation is malformed.
+	i := bytes.Index(data, []byte("acTL"))
+	binary.BigEndian.PutUint32(data[i+4:], 4)
+	fixCRC(data, i)
+	for _, d := range []*Decoder{{}, {MaxTotalBytes: 1}} {
+		a, info, err := d.DecodeAll(data)
+		if err != nil || info.Animated || len(a.Frames) != 1 {
+			t.Fatalf("MaxTotalBytes %d: %v, want the default image", d.MaxTotalBytes, err)
+		}
+	}
+}
+
+// fixCRC recomputes the CRC of the chunk whose type starts at data[i].
+func fixCRC(data []byte, i int) {
+	n := int(binary.BigEndian.Uint32(data[i-4:]))
+	binary.BigEndian.PutUint32(data[i+4+n:], crc32.ChecksumIEEE(data[i:i+4+n]))
+}
+
+// Issue #58: Decode returns the first frame and decodes only that frame,
+// so its cost does not grow with the number of frames.
+func TestDecodeFirstFrameOnly(t *testing.T) {
+	const side = 512 // 1 MiB per frame as NRGBA
+	one, many := bombFile(t, 1, side), bombFile(t, 100, side)
+	var err1, err2 error
+	n1 := allocated(func() { _, err1 = Decode(bytes.NewReader(one)) })
+	n100 := allocated(func() { _, err2 = Decode(bytes.NewReader(many)) })
+	if err1 != nil || err2 != nil {
+		t.Fatalf("Decode: %v, %v", err1, err2)
+	}
+	// Decoding all 100 frames would allocate over 100 MiB more; allow the
+	// larger input buffer and chunk list.
+	if n100 > n1+4<<20 {
+		t.Fatalf("Decode of 100 frames allocated %d KiB, of 1 frame %d KiB", n100>>10, n1>>10)
+	}
+	// Over the DecodeAll budget, Decode still returns the first frame.
+	if _, err := Decode(bytes.NewReader(bombFile(t, 160, 2048))); err != nil {
+		t.Fatalf("Decode of an animation over MaxTotalBytes: %v", err)
 	}
 }
 

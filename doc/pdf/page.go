@@ -3,6 +3,7 @@ package pdf
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // Rect is a rectangle in PDF user space, normalized so that X0 <= X1 and
@@ -118,13 +119,24 @@ func (p *Page) contents(ps *pass) ([]byte, error) {
 		add(c)
 	}
 	if firstErr != nil {
-		if out == nil {
-			return nil, firstErr
-		}
-		return out, fmt.Errorf("pdf: page %d content incomplete: %w", p.Index, firstErr)
+		return out, &pageContentError{Index: p.Index, Err: firstErr}
 	}
 	return out, nil
 }
+
+// pageContentError reports a page whose content streams could not all be
+// read. It unwraps to the first failure, so errors.Is(err, ErrTooLarge)
+// works, and its message names the page once.
+type pageContentError struct {
+	Index int
+	Err   error
+}
+
+func (e *pageContentError) Error() string {
+	return fmt.Sprintf("pdf: page %d content incomplete: %s", e.Index, strings.TrimPrefix(e.Err.Error(), "pdf: "))
+}
+
+func (e *pageContentError) Unwrap() error { return e.Err }
 
 // NumPages returns the number of pages.
 func (r *Reader) NumPages() int {

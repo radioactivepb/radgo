@@ -3896,6 +3896,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - doc/markdown: a footnote that refers to itself no longer overflows the stack.
 - media/matroska: zlib and header-stripping ContentEncodings are decoded; tracks with other encodings return a `*TrackError` instead of encoded bytes; `Reader.TrackErr` is new.
 - compress/zstd: offset code 31 and dictionary repeat offsets of 2 GiB or more are refused on 32-bit platforms (was a panic).
+- doc/pdf: `Page.Contents`, `Chars`, `Text` and `Reader.Text` now return partial content with an error (wrapping `ErrTooLarge`) instead of silently dropping over-budget streams; `Reader.Text` continues past incomplete pages and joins their errors. See #16.
 - archive/squashfs: `Write` returns an error for a name over 256 bytes or a symlink target over 4,096 bytes, and follows a symlinked root.
 - text/regex: characters scanned by repeats and back references count against `BacktrackLimit` and `SearchLimit`; a negative lastIndex is treated as 0.
 - intl/number: `PluralOperand` of NaN or an infinity returns "NaN" or "Infinity" (was "0"); `FormatString` refuses "_" in 0x/0o/0b strings and formats values beyond float64 as infinity.

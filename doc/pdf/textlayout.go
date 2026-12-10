@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"errors"
 	"math"
 	"sort"
 	"strings"
@@ -155,20 +156,23 @@ func (p *Page) Text() (string, error) {
 }
 
 // Text returns the text of every page, each page ending with a form feed
-// (as pdftotext writes it). It stops at the first page that fails and
-// returns the text so far, that page's partial text included, with the
-// error.
+// (as pdftotext writes it). It does not stop at a page that fails: a page
+// cut short contributes its partial text, and Text goes on through every
+// page. The returned error joins (errors.Join) the error of each page that
+// was incomplete, so errors.Is(err, ErrTooLarge) reports any page cut
+// short by a limit; it is nil when every page was read in full.
 func (r *Reader) Text() (string, error) {
 	var b strings.Builder
+	var errs []error
 	for _, p := range r.Pages() {
 		t, err := p.Text()
 		b.WriteString(t) // a page cut short gives its partial text
 		if err != nil {
-			return b.String(), err
+			errs = append(errs, err)
 		}
 		b.WriteByte('\f')
 	}
-	return b.String(), nil
+	return b.String(), errors.Join(errs...)
 }
 
 type dupKey struct {

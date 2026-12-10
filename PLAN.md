@@ -3945,6 +3945,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - image/apng (#58): `DecodeAll` returns `ErrTooLarge` (was: the default image with `Info.Animated` false) when a well-formed animation's frames together exceed `MaxTotalBytes`, as webp and gifanim do; malformed animation chunks still give the default image. `Decode` decodes only the first frame (it decoded every frame), so it no longer fails or falls back on later frames and an animation over `MaxTotalBytes` still decodes.
 - doc/pdf (#59): `Chars`, `Text` and `Reader.Text` also return an error (wrapping `ErrTooLarge` or `ErrDecodeBudget`) with the partial result when a form XObject or Type 3 glyph procedure is left out for a size or decode-budget limit; before, the content was dropped silently.
 - compress/zstd (#61): `DecodeDCZ` refuses a dictionary over `DCZMaxDict` (128 MiB) with `ErrDictTooLarge`, as `EncodeDCZ` does, before hashing it.
+- compress/brotli (#35, API break): `NewReader` returns `*Reader` (still an `io.ReadCloser`) instead of `io.ReadCloser`. Code that stores the result in an `io.Reader` or `io.ReadCloser` compiles unchanged. The decoder goroutine is now documented: read the stream to the end or call `Close`.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

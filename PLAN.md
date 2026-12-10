@@ -3946,6 +3946,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - doc/pdf (#59): `Chars`, `Text` and `Reader.Text` also return an error (wrapping `ErrTooLarge` or `ErrDecodeBudget`) with the partial result when a form XObject or Type 3 glyph procedure is left out for a size or decode-budget limit; before, the content was dropped silently.
 - compress/zstd (#61): `DecodeDCZ` refuses a dictionary over `DCZMaxDict` (128 MiB) with `ErrDictTooLarge`, as `EncodeDCZ` does, before hashing it.
 - archive/sevenzip (#69): `File.Open` (and `NewReader`, for a PPMd-packed header) refuses a PPMd coder whose model memory is over the new `ReaderOptions.MaxPPMdMemory` (default `DefaultMaxPPMdMemory`, 256 MiB; negative means the format limit) with an error wrapping `ErrTooLarge`, before the model is allocated (a few-KB archive could allocate almost 4 GiB). Archives made with `-m0=PPMd:mem=` over 256m need the option. archive/extract gets the default. archive/zipx needs no limit: its PPMd header cannot ask for more than 256 MiB.
+- text/ocr (#74, Windows): WinRT out-parameters are kept on the heap for the call, so a goroutine stack move can no longer make Windows write results into freed stack memory (sporadic "no OCR language installed", nil-pointer panics or memory corruption). Not yet run on a real Windows machine.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

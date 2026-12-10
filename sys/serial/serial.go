@@ -255,6 +255,11 @@ func (p *Port) Read(b []byte) (int, error) {
 
 // Write writes b to the port. It returns once the driver has accepted all
 // of b; use Drain to wait until the bytes have been sent.
+//
+// After the device goes away, Write on Linux fails with an error matching
+// syscall.EIO (the tty has hung up; macOS should do the same but has not
+// been run), and on Windows with one matching ErrPortLost or the driver's
+// own error, as Read describes. Close the port and Open it again.
 func (p *Port) Write(b []byte) (int, error) {
 	n, err := p.sys.write(b)
 	if err != nil {
@@ -270,7 +275,10 @@ func (p *Port) Write(b []byte) (int, error) {
 // the output queue has not shrunk for about a second, and Close ends a
 // Drain in progress within a few milliseconds. On Linux and macOS Drain
 // is tcdrain, which has no limit, and Close waits for it: with hardware
-// flow control and CTS held off that can be forever.
+// flow control and CTS held off that can be forever. A signal does not
+// end it early: Drain retries the call when it is interrupted (EINTR).
+// After the device goes away, Drain on Linux fails with an error matching
+// syscall.EIO, as Write does.
 func (p *Port) Drain() error { return p.wrap(p.sys.drain()) }
 
 // ResetInputBuffer discards bytes received but not yet read.

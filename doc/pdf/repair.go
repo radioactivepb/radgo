@@ -193,8 +193,11 @@ func (r *Reader) repair() error {
 // indexObjStream adds the objects of an object stream found by a scan to
 // the table, unless a direct object with the same number exists.
 func (r *Reader) indexObjStream(num uint32) {
+	before := r.refused
 	os := r.loadObjStream(num, nil)
-	r.keepObjStream(num, os)
+	if r.refused == before {
+		r.keepObjStream(num, os)
+	}
 	for i, n := range os.nums {
 		if _, ok := r.xref[n]; !ok {
 			r.xref[n] = xrefEntry{kind: 2, off: int64(num), idx: uint32(i)}

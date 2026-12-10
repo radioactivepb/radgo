@@ -3945,6 +3945,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - image/apng (#58): `DecodeAll` returns `ErrTooLarge` (was: the default image with `Info.Animated` false) when a well-formed animation's frames together exceed `MaxTotalBytes`, as webp and gifanim do; malformed animation chunks still give the default image. `Decode` decodes only the first frame (it decoded every frame), so it no longer fails or falls back on later frames and an animation over `MaxTotalBytes` still decodes.
 - doc/pdf (#59): `Chars`, `Text` and `Reader.Text` also return an error (wrapping `ErrTooLarge` or `ErrDecodeBudget`) with the partial result when a form XObject or Type 3 glyph procedure is left out for a size or decode-budget limit; before, the content was dropped silently.
 - compress/zstd (#61): `DecodeDCZ` refuses a dictionary over `DCZMaxDict` (128 MiB) with `ErrDictTooLarge`, as `EncodeDCZ` does, before hashing it.
+- auth/jose (#39, API break): `jose.Encrypt` takes `*EncryptOptions`, like `Sign` and `Decrypt`; a nil opts is an error. At a call site add `&`.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

@@ -322,7 +322,7 @@ func TestEncryptDecryptAll(t *testing.T) {
 	for _, enc := range []string{A128CBC_HS256, A192CBC_HS384, A256CBC_HS512, A128GCM, A192GCM, A256GCM} {
 		for name, r := range algs {
 			alg, _, _ := strings.Cut(name, "/")
-			j, err := Encrypt([]byte("secret message"), EncryptOptions{Encryption: enc, Compress: true}, Recipient{Algorithm: alg, Key: r.enc, PBES2Count: 1000})
+			j, err := Encrypt([]byte("secret message"), &EncryptOptions{Encryption: enc, Compress: true}, Recipient{Algorithm: alg, Key: r.enc, PBES2Count: 1000})
 			if err != nil {
 				t.Fatalf("%s %s: %v", name, enc, err)
 			}
@@ -346,7 +346,7 @@ func TestEncryptDecryptAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Multiple recipients with AAD in the JSON serialization.
-	j, err := Encrypt([]byte("to all"), EncryptOptions{Encryption: A128GCM, AAD: []byte("extra")},
+	j, err := Encrypt([]byte("to all"), &EncryptOptions{Encryption: A128GCM, AAD: []byte("extra")},
 		Recipient{Algorithm: RSA_OAEP_256, Key: &rk.PublicKey, Header: &Header{KeyID: "r"}},
 		Recipient{Algorithm: A128KW, Key: k16, Header: &Header{KeyID: "s"}},
 		Recipient{Algorithm: ECDH_ES_A128KW, Key: &keys["p256"].(*ecdsa.PrivateKey).PublicKey, Header: &Header{KeyID: "e"}})
@@ -363,7 +363,7 @@ func TestEncryptDecryptAll(t *testing.T) {
 			t.Fatalf("%T: %v", k, err)
 		}
 	}
-	if _, err := Encrypt([]byte("x"), EncryptOptions{Encryption: A128GCM}, Recipient{Algorithm: Direct, Key: k16, Header: &Header{}}, Recipient{Algorithm: A128KW, Key: k16, Header: &Header{}}); err == nil {
+	if _, err := Encrypt([]byte("x"), &EncryptOptions{Encryption: A128GCM}, Recipient{Algorithm: Direct, Key: k16, Header: &Header{}}, Recipient{Algorithm: A128KW, Key: k16, Header: &Header{}}); err == nil {
 		t.Fatal("dir with two recipients")
 	}
 }
@@ -380,7 +380,7 @@ func TestDecryptLimits(t *testing.T) {
 	// Decompression bomb.
 	k := make([]byte, 16)
 	big := bytes.Repeat([]byte{'a'}, 2<<20)
-	j, _ := Encrypt(big, EncryptOptions{Encryption: A128GCM, Compress: true}, Recipient{Algorithm: A128KW, Key: k})
+	j, _ := Encrypt(big, &EncryptOptions{Encryption: A128GCM, Compress: true}, Recipient{Algorithm: A128KW, Key: k})
 	c, _ = j.Compact()
 	if len(c) > 20000 {
 		t.Fatalf("compressed token is %d bytes", len(c))
@@ -406,7 +406,7 @@ var readFile = os.ReadFile
 // nil Header.
 func TestEncryptManyRecipientsNoHeaders(t *testing.T) {
 	k1, k2 := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
-	j, err := Encrypt([]byte("hi"), EncryptOptions{Encryption: A256GCM},
+	j, err := Encrypt([]byte("hi"), &EncryptOptions{Encryption: A256GCM},
 		Recipient{Algorithm: A256KW, Key: k1}, Recipient{Algorithm: A256KW, Key: k2})
 	if err != nil {
 		t.Fatal(err)
@@ -433,5 +433,19 @@ func TestHeaderJWKSymmetric(t *testing.T) {
 	k, _ := NewKey(bytes.Repeat([]byte{7}, 32))
 	if _, err := SignCompact([]byte("x"), HS256, k, &Header{JWK: k}); err == nil {
 		t.Fatal("symmetric key accepted as header jwk")
+	}
+}
+
+func TestEncryptNilOptions(t *testing.T) {
+	k := make([]byte, 16)
+	if _, err := Encrypt([]byte("x"), nil, Recipient{Algorithm: A128KW, Key: k}); err == nil {
+		t.Fatal("nil EncryptOptions accepted")
+	}
+	opts := &EncryptOptions{Encryption: A128GCM}
+	if _, err := Encrypt([]byte("x"), opts, Recipient{Algorithm: A128KW, Key: k}); err != nil {
+		t.Fatal(err)
+	}
+	if opts.Encryption != A128GCM || opts.Compress || opts.Protected != nil || opts.Unprotected != nil || opts.AAD != nil || opts.Rand != nil || opts.hooks != nil {
+		t.Fatalf("Encrypt modified opts: %+v", *opts)
 	}
 }

@@ -88,7 +88,7 @@ func TestJWCryptoReverse(t *testing.T) {
 		if keys[v.Key].Type() == "oct" {
 			k = keys[v.Key].Key
 		}
-		j, err := Encrypt([]byte(v.Plaintext), EncryptOptions{Encryption: v.Enc, Compress: v.Enc == A128GCM}, Recipient{Algorithm: v.Alg, Key: k, PBES2Count: 2000})
+		j, err := Encrypt([]byte(v.Plaintext), &EncryptOptions{Encryption: v.Enc, Compress: v.Enc == A128GCM}, Recipient{Algorithm: v.Alg, Key: k, PBES2Count: 2000})
 		if err != nil {
 			t.Fatalf("%s %s: %v", v.Alg, v.Enc, err)
 		}

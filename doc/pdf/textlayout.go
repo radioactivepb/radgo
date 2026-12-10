@@ -196,9 +196,18 @@ const maxTextErrors = 16
 // ErrTooLarge (its own streams were too large) does not stop Text.
 //
 // The error stays bounded: it holds the first 16 page errors, then one
-// final error "pdf: N more pages incomplete" counting the rest.
+// final error "pdf: N more pages incomplete" counting the rest. When
+// pages were left out of the page tree because the budget was spent (see
+// NumPages), that error is joined to it too.
 func (r *Reader) Text() (string, error) {
-	return textOfPages(r.Pages(), (*Page).Text)
+	text, err := textOfPages(r.Pages(), (*Page).Text)
+	r.mu.Lock()
+	perr := r.pagesErr
+	r.mu.Unlock()
+	if errors.Is(perr, ErrDecodeBudget) {
+		err = errors.Join(err, perr)
+	}
+	return text, err
 }
 
 func textOfPages(pages []*Page, text func(*Page) (string, error)) (string, error) {

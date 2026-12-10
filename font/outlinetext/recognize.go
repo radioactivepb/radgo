@@ -20,6 +20,8 @@ import (
 // Poly is one filled path (even-odd rule, one or more rings) in drawing
 // coordinates.
 type Poly struct {
+	// Rings are the closed outlines. A polygon with a NaN or infinite
+	// coordinate is ignored.
 	Rings [][]drawing.Point
 	Key   string // polygons are only combined with others of the same key (colour/layer)
 	// Strip marks a thin filled strip that may also be a plotted line. Text
@@ -365,9 +367,21 @@ func (r *rec) makeBlobs() {
 		}
 		return a
 	}
-	idx := make([]int, n)
-	for i := range idx {
-		idx[i] = i
+	// A polygon with a non-finite coordinate is never text; leaving it
+	// out also keeps NaN out of the sort below, which would scramble it.
+	finite := func(b [4]float64) bool {
+		for _, v := range b {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return false
+			}
+		}
+		return true
+	}
+	idx := make([]int, 0, n)
+	for i := range n {
+		if finite(bbs[i]) {
+			idx = append(idx, i)
+		}
 	}
 	sort.Slice(idx, func(a, b int) bool { return bbs[idx[a]][0] < bbs[idx[b]][0] })
 	e := r.opt.TouchEps
@@ -390,6 +404,9 @@ func (r *rec) makeBlobs() {
 	groups := map[int][]int{}
 	var order []int
 	for i := 0; i < n; i++ {
+		if !finite(bbs[i]) {
+			continue
+		}
 		root := find(i)
 		if _, ok := groups[root]; !ok {
 			order = append(order, root)

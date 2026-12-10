@@ -109,19 +109,68 @@ func TestLongStripAndGlyphs(t *testing.T) {
 	}
 }
 
+// scaled returns polys with every coordinate multiplied by s.
+func scaled(polys []Poly, s float64) []Poly {
+	out := make([]Poly, len(polys))
+	for i, p := range polys {
+		out[i] = p
+		out[i].Rings = make([][]drawing.Point, len(p.Rings))
+		for k, rg := range p.Rings {
+			q := make([]drawing.Point, len(rg))
+			for m, pt := range rg {
+				q[m] = drawing.Point{X: pt.X * s, Y: pt.Y * s}
+			}
+			out[i].Rings[k] = q
+		}
+	}
+	return out
+}
+
+// Issue #13: text at an extreme or non-finite scale made windowBitmap
+// convert an infinite or NaN size to int, giving a negative bitmap size
+// and a slice-bounds panic in fillEdges.
+func TestRecognizeExtremeScale(t *testing.T) {
+	rz, err := New(&Options{NoSystemFonts: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := outline(t, "K1", 5, 0, drawing.Point{})
+	for _, s := range []float64{1e308, -1e308, 1e300, 1e200, 1e-300, 5e-324, 0,
+		math.MaxFloat64, math.Inf(1), math.Inf(-1), math.NaN()} {
+		if _, err := rz.Recognize(scaled(base, s)); err != nil {
+			t.Errorf("scale %g: %v", s, err)
+		}
+	}
+	// A non-finite polygon is ignored and does not disturb the text
+	// next to it.
+	polys := append(scaled(base, 1), scaled(base[:1], math.NaN())...)
+	polys = append(polys, scaled(base[:1], math.Inf(1))...)
+	runs, err := rz.Recognize(polys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 || runs[0].Text() != "K1" {
+		t.Errorf("with non-finite polygons: got %d runs", len(runs))
+	}
+}
+
 func FuzzRecognize(f *testing.F) {
-	f.Add(int64(1), uint8(10))
+	f.Add(int64(1), uint8(10), 1.0)
+	f.Add(int64(2), uint8(10), 1e308)
+	f.Add(int64(3), uint8(10), math.Inf(1))
+	f.Add(int64(4), uint8(10), math.NaN())
+	f.Add(int64(5), uint8(10), 1e-300)
 	rz, err := New(&Options{NoSystemFonts: true, MaxCapH: 40, MinCapH: 0.5})
 	if err != nil {
 		f.Fatal(err)
 	}
-	f.Fuzz(func(t *testing.T, seed int64, n uint8) {
+	f.Fuzz(func(t *testing.T, seed int64, n uint8, scale float64) {
 		rnd := rand.New(rand.NewSource(seed))
 		var polys []Poly
 		for i := 0; i < int(n%40); i++ {
 			var ring []drawing.Point
 			for k := 0; k < 3+rnd.Intn(8); k++ {
-				ring = append(ring, drawing.Point{X: rnd.Float64() * 50, Y: rnd.Float64() * 20})
+				ring = append(ring, drawing.Point{X: rnd.Float64() * 50 * scale, Y: rnd.Float64() * 20 * scale})
 			}
 			polys = append(polys, Poly{Rings: [][]drawing.Point{ring}, Key: "k", Tag: i, Strip: rnd.Intn(4) == 0})
 		}

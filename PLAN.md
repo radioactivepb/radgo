@@ -2590,6 +2590,14 @@ From the API review (au/api-review, auth/webauthn "fix before stable").
 - matroska limits now: 8 ContentEncodings per track, one zlib per scope, 256-byte strip prefix, 64 MiB decoded frames per block (256 MiB maximum once ReaderOptions exist), 64 MiB decoded CodecPrivate across all tracks.
 - Release note: "matroska: header-stripping prefixes over 256 bytes are refused (*TrackError wrapping ErrTooLarge)."
 
+## Reviewer notes: matroska track-count cap (2026-12-10)
+- Branch fix/mkv-max-tracks, TASKS L29, security R1 (medium, release/sec-v050-audit.md Addendum 14): parseTracks had no track-count cap and repeated Tracks elements added up; 8,000,000 tracks in a 64 MB file took 3.0 GiB of live heap and 19 s.
+- New exported `DefaultMaxTracks` = 1024. NewReader counts every TrackEntry (including skipped ones: no number, repeated number) across all Tracks elements and fails with `more than 1024 tracks: ErrTooLarge` at entry 1025, before parsing it. No ReaderOptions yet, so the constant is the only value (same shape as the 256-byte strip-prefix cap).
+- Measured (linux/amd64, minimal 7-byte TrackEntry elements): 1M tracks in 6.9 MB went from 2.0 s, 401 MiB live, 1.49 GiB allocated to 13-29 ms and 25 MiB allocated (the Tracks payload itself); 8M tracks in 56 MB fail in 0.2 s (the 64 MiB Tracks payload read dominates).
+- Behaviour an app would notice: files with more than 1024 TrackEntry elements (none known) fail NewReader with ErrTooLarge.
+- matroska limits now: 1024 tracks; 8 ContentEncodings per track, one zlib per scope, 256-byte strip prefix, 64 MiB decoded frames per block, 64 MiB decoded CodecPrivate across all tracks.
+- Release note: "matroska: NewReader refuses files with more than DefaultMaxTracks (1024) track entries (ErrTooLarge)."
+
 ## Reviewer notes: pkcs12 files without a MAC (2026-12-09, 10:21 AM CST, branch fix/pkcs12-no-mac)
 - Bug (API review c): with no MacData, Decode skipped the MAC check and decoded the file with no integrity check. It now rejects such files with ErrNoMAC. TestDecodeNoMAC (testdata/nomac.p12, made with `openssl pkcs12 -export -nomac`) failed on main.
 - Add-only API: DecodeChainWith(pfxData, password, *DecodeOptions), nil meaning defaults; DecodeOptions{AllowNoMAC, MaxIterations, MaxTotalIterations, MaxBags}, zero meaning default; DefaultMaxIterations 10M (per derivation), DefaultMaxTotalIterations 2M, DefaultMaxBags 1024; sentinels ErrNoMAC, ErrTooLarge, ErrUnsupported. Decode keeps its 4-value signature.

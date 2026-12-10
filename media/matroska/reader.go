@@ -19,6 +19,14 @@ const (
 	maxBlock         = 256 << 20 // one block
 )
 
+// DefaultMaxTracks is the most TrackEntry elements NewReader accepts,
+// counted across every Tracks element of the file, including entries it
+// skips (no track number, or a repeated one). More is ErrTooLarge. Real
+// files have a few dozen tracks at most; the cap keeps a small file from
+// making the reader build millions of tracks. It is the only value until
+// ReaderOptions exist.
+const DefaultMaxTracks = 1024
+
 // maxDecoded bounds the decoded (inflated) frames of one block, and
 // maxPrivateTotal the decoded CodecPrivate of all tracks together;
 // variables so tests can lower them. 64 MiB each; once ReaderOptions
@@ -56,6 +64,7 @@ type Reader struct {
 	queue      []media.Packet
 	eof        bool
 
+	entries  int      // TrackEntry elements seen, across all Tracks
 	inf      inflater // zlib reader reused across frames
 	cpBudget int64    // decoded CodecPrivate bytes still allowed
 }
@@ -236,6 +245,10 @@ func (rd *Reader) parseTracks(p []byte) error {
 		if id != idTrackEntry {
 			return nil
 		}
+		if rd.entries >= DefaultMaxTracks {
+			return fmt.Errorf("more than %d tracks: %w", DefaultMaxTracks, ErrTooLarge)
+		}
+		rd.entries++
 		t := media.Track{Default: true, Language: "eng"}
 		ti := &trackInfo{lacing: true}
 		var num uint64

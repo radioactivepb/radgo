@@ -143,7 +143,7 @@ type SeekableReader struct {
 
 // Read reads uncompressed bytes from the current position, decoding
 // frames as needed, and returns io.EOF at the end of the data.
-func (z SeekableReader) Read(p []byte) (int, error) { return z.r.Read(p) }
+func (z *SeekableReader) Read(p []byte) (int, error) { return z.r.Read(p) }
 
 // ReadAt reads len(p) uncompressed bytes from offset off, independent of
 // the position Read and Seek use. It returns io.EOF if fewer bytes
@@ -151,25 +151,25 @@ func (z SeekableReader) Read(p []byte) (int, error) { return z.r.Read(p) }
 // concurrently, and the decoder of the frame read last is kept, so
 // reading forward decodes each frame once; reading backward within a
 // frame decodes it again from its start.
-func (z SeekableReader) ReadAt(p []byte, off int64) (int, error) { return z.r.ReadAt(p, off) }
+func (z *SeekableReader) ReadAt(p []byte, off int64) (int, error) { return z.r.ReadAt(p, off) }
 
 // Seek sets the position for the next Read, in uncompressed bytes, as
 // io.Seeker does. Seeking past the end is allowed; Read there returns
 // io.EOF. Nothing is decoded until the next Read.
-func (z SeekableReader) Seek(offset int64, whence int) (int64, error) {
+func (z *SeekableReader) Seek(offset int64, whence int) (int64, error) {
 	return z.r.Seek(offset, whence)
 }
 
 // Close releases the open frame decoder. It does not close the source.
 // The reader stays usable: a later read opens a decoder again.
-func (z SeekableReader) Close() error { return z.r.Close() }
+func (z *SeekableReader) Close() error { return z.r.Close() }
 
 // Size returns the uncompressed size in bytes.
-func (z SeekableReader) Size() int64 { return z.r.Size() }
+func (z *SeekableReader) Size() int64 { return z.r.Size() }
 
 // Segments returns the number of non-empty frames, the units that are
 // decoded independently.
-func (z SeekableReader) Segments() int { return z.r.Segments() }
+func (z *SeekableReader) Segments() int { return z.r.Segments() }
 
 // NewSeekableReader reads the seek table at the end of the size bytes of
 // ra. Frames are decoded on demand, with dicts if they need one; per-frame

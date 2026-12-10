@@ -173,7 +173,7 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 		sw, sh := max(1, int(float64(ow)*scale)), max(1, int(float64(oh)*scale))
 		Hs := mulH(H, scaleH(1/scale))
 		small := warp(src, sw, sh, Hs)
-		ink := binarize(flatten(small), o.Threshold, nil)
+		ink := binarize(flatten(small), o.Threshold)
 		res.Skew = measureSkew(ink, o.MaxSkew*math.Pi/180)
 		if res.Skew != 0 {
 			// Rotate about the centre of the output.
@@ -187,7 +187,7 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 	res.Homography = mulH([9]float64{1, 0, org.X, 0, 1, org.Y, 0, 0, 1}, H)
 	g := warp(src, ow, oh, H)
 	res.Gray = flatten(g)
-	res.Ink = binarize(res.Gray, o.Threshold, &res.StrokeWidth)
+	res.Ink = binarize(res.Gray, o.Threshold)
 	if !o.NoDespeckle {
 		n := o.Despeckle
 		if n <= 0 {
@@ -195,6 +195,7 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 		}
 		despeckle(res.Ink, n)
 	}
+	res.StrokeWidth = strokeWidth(res.Ink)
 	return res, nil
 }
 

@@ -59,7 +59,8 @@ type LineBox struct {
 type Block struct {
 	// Bounds is the union of the lines' boxes, in image pixels.
 	Bounds image.Rectangle
-	Dir    Direction
+	// Dir is the direction all of the block's lines run in.
+	Dir Direction
 	// Lines are top to bottom for Horizontal blocks and left to right
 	// for Vertical ones (the reading order of text turned 90°
 	// counterclockwise).
@@ -81,8 +82,12 @@ type Block struct {
 // reads top to bottom. Rotate a Vertical crop 90° clockwise before
 // recognizing it, and the other way if that reads nothing useful.
 // An ink shape that fits both a horizontal and a vertical line goes
-// with the line of more shapes, and with the horizontal one on a tie,
-// so a single character is always Horizontal.
+// with the one whose shapes measure the larger median cap height
+// across it (characters are taller than they are wide), so the
+// direction does not depend on how many lines are stacked; a Vertical
+// line needs at least two shapes, so a single character is always
+// Horizontal. Text of characters as wide as they are tall (or wider,
+// such as a column of W) can come out in the wrong direction.
 //
 // Blocks are sorted by the top, then the left of their Bounds, in
 // img's own coordinates (relative to the parent for a SubImage). It
@@ -110,8 +115,8 @@ func FindText(ctx context.Context, img image.Image, opt *Options) ([]Block, erro
 	p := newPage(img)
 	pt := transpose(p)
 
-	// Link in both directions, then give each shape to the direction
-	// whose group of it is larger, and link again with only those.
+	// Link in both directions, then give each shape to one direction
+	// (see vertical) and link again with only those.
 	hg, err := f.link(p, f.tall(p, nil))
 	if err != nil {
 		return nil, err
@@ -120,17 +125,9 @@ func FindText(ctx context.Context, img image.Image, opt *Options) ([]Block, erro
 	if err != nil {
 		return nil, err
 	}
-	hsize := make([]int32, len(p.comps))
-	vert := make([]bool, len(p.comps))
-	for _, g := range hg {
-		for _, i := range g {
-			hsize[i] = int32(len(g))
-		}
-	}
-	for _, g := range vg {
-		for _, i := range g {
-			vert[i] = int32(len(g)) > hsize[i]
-		}
+	vert, err := f.vertical(p, pt, hg, vg)
+	if err != nil {
+		return nil, err
 	}
 	if hg, err = f.link(p, f.tall(p, func(i int) bool { return !vert[i] })); err != nil {
 		return nil, err
@@ -172,6 +169,54 @@ func FindText(ctx context.Context, img image.Image, opt *Options) ([]Block, erro
 		return bi.X < bj.X
 	})
 	return out, nil
+}
+
+// vertical decides, for each shape, whether it belongs to a vertical
+// line: when its vertical group (in pt) has at least two shapes and a
+// larger median cap height (the shapes' widths in p) than its
+// horizontal group (in p). Glyphs are taller than they are wide, so
+// the true direction measures the larger cap height, and unlike group
+// size this does not change with the number of lines stacked across
+// the text (characters in a block of horizontal lines also link into
+// columns). Group size decides only an exact tie, and a tie of both
+// goes Horizontal, so a single character is always Horizontal.
+func (f *finder) vertical(p, pt *page, hg, vg [][]int) ([]bool, error) {
+	type stat struct{ med, size int32 }
+	measure := func(q *page, groups [][]int) ([]stat, error) {
+		st := make([]stat, len(q.comps))
+		var hs []int32
+		for _, g := range groups {
+			if err := f.spend(len(g)); err != nil {
+				return nil, err
+			}
+			hs = hs[:0]
+			for _, i := range g {
+				hs = append(hs, int32(q.comps[i].h()))
+			}
+			sort.Slice(hs, func(a, b int) bool { return hs[a] < hs[b] })
+			s := stat{med: hs[len(hs)/2], size: int32(len(g))}
+			for _, i := range g {
+				st[i] = s
+			}
+		}
+		return st, nil
+	}
+	h, err := measure(p, hg)
+	if err != nil {
+		return nil, err
+	}
+	v, err := measure(pt, vg)
+	if err != nil {
+		return nil, err
+	}
+	vert := make([]bool, len(p.comps))
+	for i := range vert {
+		if v[i].size < 2 {
+			continue
+		}
+		vert[i] = v[i].med > h[i].med || v[i].med == h[i].med && v[i].size > h[i].size
+	}
+	return vert, nil
 }
 
 // withDefaults fills in the zero (or invalid) options.

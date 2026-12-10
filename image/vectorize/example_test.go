@@ -29,5 +29,5 @@ func ExampleTrace() {
 		}
 	}
 	// Output:
-	// line at y=50.5, 155 px long
+	// line at y=50.5, 160 px long
 }

@@ -11,7 +11,9 @@
 // nearly horizontal and vertical lines, joins collinear pieces that a
 // junction or a small gap split, extends line ends onto the lines they
 // meet (so corners and T-junctions close exactly), and drops the
-// stubs thinning leaves at corners and blobs.
+// stubs thinning leaves at corners and blobs. Last, it refits each arc
+// to the ink of its stroke, and carries each free end of a line or arc
+// out to the edge of its ink, where thinning stops short.
 //
 //	res, err := vectorize.Trace(ink, nil) // ink: 0 = ink, 255 = paper
 //	if err != nil { ... }
@@ -49,10 +51,17 @@
 // of electrical schematics. Dashed lines come out as separate dashes, and
 // freehand curves that are not circular become chains of short lines.
 // Known issues: arcs drawn 1 px wide trace to no shapes at all; small
-// thick arcs (radius 11 px or less, 3 px wide) come out as short lines,
-// sometimes with spur fragments; and Line shapes carry Center
-// {-0.5, -0.5} instead of a zero Center (only P0 and P1 mean anything
-// for a Line).
-// Its tests check shapes only for a single line and a single circle;
-// the rest cover limits, SubImages and hostile input.
+// thick arcs (a quarter turn of radius 9 px or less, 3 px wide) come out
+// as one line, or nothing at radius 5; corners of a rectangle drawn as
+// one closed loop come out cut by a short diagonal; and Line shapes
+// carry Center {-0.5, -0.5} instead of a zero Center (only P0 and P1
+// mean anything for a Line).
+//
+// Accuracy on clean binary ink (accuracy_test.go): the measured stroke
+// width is within 0.5 px of the drawn width for lines at any angle;
+// free line ends are within half a stroke of the drawn ends; an isolated
+// arc of radius 25 to 100 px, 3 or 4 px wide, comes out as one arc with
+// the radius within half a stroke and the centre within a stroke. The
+// other tests cover a single circle, limits, SubImages and hostile
+// input.
 package vectorize

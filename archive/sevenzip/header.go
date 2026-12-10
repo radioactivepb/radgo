@@ -49,7 +49,9 @@ var (
 	// ErrTooLarge is wrapped by the error NewReader returns when the
 	// header is larger than ReaderOptions.MaxHeaderSize or declares more
 	// than ReaderOptions.MaxFiles allows (then the error also wraps
-	// ErrTooManyEntries).
+	// ErrTooManyEntries), and by the error File.Open (or NewReader, for
+	// a packed header) returns when a PPMd coder asks for more model
+	// memory than ReaderOptions.MaxPPMdMemory.
 	ErrTooLarge = errors.New("sevenzip: archive header exceeds a limit")
 	// ErrTooManyEntries is wrapped by the error NewReader returns when the
 	// header declares more entries than ReaderOptions.MaxFiles, or more
@@ -98,10 +100,11 @@ type buf struct {
 // limits are the header limits of one NewReader call, shared by every
 // buf it parses with.
 type limits struct {
-	max    int    // most elements any one count may give (MaxFiles)
-	budget int64  // bytes of header structures still allowed
-	header uint64 // largest header in bytes (MaxHeaderSize)
-	total  int64  // the whole budget, for the error message
+	max     int    // most elements any one count may give (MaxFiles)
+	budget  int64  // bytes of header structures still allowed
+	header  uint64 // largest header in bytes (MaxHeaderSize)
+	ppmdMem uint64 // largest PPMd model in bytes (MaxPPMdMemory)
+	total   int64  // the whole budget, for the error message
 }
 
 // charge accounts for n elements of size bytes each against the shared

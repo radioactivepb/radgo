@@ -11,6 +11,7 @@ import (
 	"hash/crc32"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"time"
 
@@ -76,6 +77,7 @@ type Reader struct {
 	s        *streams
 	dataPos  int64 // absolute offset of the first pack stream
 	packOff  []int64
+	maxPPMd  uint64 // ReaderOptions.MaxPPMdMemory, resolved
 
 	// Cached decoder for the folder read most recently, so that reading
 	// the files of a solid folder in order decodes it once.
@@ -92,6 +94,14 @@ const (
 	// DefaultMaxHeaderSize is the default ReaderOptions.MaxHeaderSize:
 	// 64 MiB. 7-Zip's header for a million files is tens of MiB.
 	DefaultMaxHeaderSize = 64 << 20
+	// DefaultMaxPPMdMemory is the default ReaderOptions.MaxPPMdMemory:
+	// 256 MiB. 7-Zip's PPMd levels use at most 256 MiB (level 9,
+	// 1 << (level+19) in PpmdEncoder.cpp CEncProps::Normalize; older
+	// versions 192 MiB), and the limit is inclusive, so every level
+	// default opens; it must never go below that. ZIP's PPMd framing
+	// cannot ask for more than 256 MiB; the 7z format allows almost
+	// 4 GiB (mem=4g minus 36 bytes).
+	DefaultMaxPPMdMemory = 256 << 20
 	// maxHeaderSize is the format's own limit on a header, in bytes.
 	maxHeaderSize = 1 << 30
 )
@@ -130,6 +140,15 @@ type ReaderOptions struct {
 	// DefaultMaxHeaderSize; a negative value means the format's limit,
 	// 1 GiB.
 	MaxHeaderSize int64
+	// MaxPPMdMemory is the largest PPMd model, in bytes, File.Open
+	// accepts. PPMd allocates the model memory the archive asks for in
+	// full before decoding anything, so an archive of a few kilobytes
+	// can otherwise ask for almost 4 GiB. A file whose folder asks for
+	// more fails to open with an error wrapping ErrTooLarge. Zero means
+	// DefaultMaxPPMdMemory; a negative value means the format's limit,
+	// 4 GiB minus 36 bytes. On 32-bit platforms compress/ppmd refuses
+	// models over 1 GiB, and such a file fails with ErrFormat.
+	MaxPPMdMemory int64
 }
 
 // bytesPerEntry is the header memory budget per entry MaxFiles allows:
@@ -146,11 +165,11 @@ func headerBudget(maxFiles int) int64 {
 	return max(int64(maxFiles)*bytesPerEntry, 64<<10)
 }
 
-// limits returns the resolved MaxFiles and MaxHeaderSize.
-func (o *ReaderOptions) limits() (files int, header uint64) {
-	files, header = DefaultMaxFiles, DefaultMaxHeaderSize
+// limits returns the resolved MaxFiles, MaxHeaderSize and MaxPPMdMemory.
+func (o *ReaderOptions) limits() (files int, header, ppmdMem uint64) {
+	files, header, ppmdMem = DefaultMaxFiles, DefaultMaxHeaderSize, DefaultMaxPPMdMemory
 	if o == nil {
-		return files, header
+		return files, header, ppmdMem
 	}
 	switch {
 	case o.MaxFiles < 0:
@@ -164,7 +183,13 @@ func (o *ReaderOptions) limits() (files int, header uint64) {
 	case o.MaxHeaderSize > 0:
 		header = uint64(o.MaxHeaderSize)
 	}
-	return files, header
+	switch {
+	case o.MaxPPMdMemory < 0:
+		ppmdMem = math.MaxUint32
+	case o.MaxPPMdMemory > 0:
+		ppmdMem = uint64(o.MaxPPMdMemory)
+	}
+	return files, header, ppmdMem
 }
 
 // OpenReader opens the archive at path. password may be empty. It uses
@@ -215,13 +240,13 @@ func NewReader(ra io.ReaderAt, size int64, password string) (*Reader, error) {
 // a malformed archive, ErrNeedPass or ErrPassword for an encrypted header
 // without the right password, or ErrChecksum.
 func NewReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*Reader, error) {
-	maxFiles, maxHeader := opt.limits()
+	maxFiles, maxHeader, maxPPMd := opt.limits()
 	password := ""
 	if opt != nil {
 		password = opt.Password
 	}
 	b := headerBudget(maxFiles)
-	return newReader(ra, size, password, &limits{max: maxFiles, budget: b, total: b, header: maxHeader})
+	return newReader(ra, size, password, &limits{max: maxFiles, budget: b, total: b, header: maxHeader, ppmdMem: maxPPMd})
 }
 
 func newReader(ra io.ReaderAt, size int64, password string, lim *limits) (*Reader, error) {
@@ -239,7 +264,7 @@ func newReader(ra io.ReaderAt, size int64, password string, lim *limits) (*Reade
 	nextOff := binary.LittleEndian.Uint64(sh[12:])
 	nextSize := binary.LittleEndian.Uint64(sh[20:])
 	nextCRC := binary.LittleEndian.Uint32(sh[28:])
-	r := &Reader{ra: ra, password: password, dataPos: 32, cacheFolder: -1}
+	r := &Reader{ra: ra, password: password, dataPos: 32, cacheFolder: -1, maxPPMd: lim.ppmdMem}
 	if nextSize == 0 {
 		return r, nil // empty archive
 	}
@@ -580,6 +605,13 @@ func (r *Reader) newCoder(c *coder, in []io.Reader, size uint64) (io.Reader, err
 		src, err := one()
 		if err != nil {
 			return nil, err
+		}
+		if len(c.props) != 5 {
+			return nil, ErrFormat
+		}
+		// The model is allocated in full up front: check its size first.
+		if mem := binary.LittleEndian.Uint32(c.props[1:]); uint64(mem) > r.maxPPMd {
+			return nil, fmt.Errorf("%w: PPMd model of %d bytes, more than MaxPPMdMemory (%d)", ErrTooLarge, mem, r.maxPPMd)
 		}
 		z, err := ppmd.NewReaderProps(bufio.NewReaderSize(src, 64<<10), c.props, int64(size))
 		if err != nil {

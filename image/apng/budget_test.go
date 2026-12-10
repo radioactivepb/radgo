@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/zlib"
 	"encoding/binary"
+	"math"
 	"runtime"
 	"testing"
 )
@@ -118,5 +119,13 @@ func TestDefaultMaxPixels(t *testing.T) {
 	binary.BigEndian.PutUint32(b[len(signature)+8+4:], 8193) // IHDR height; CRC is not checked here
 	if _, err := (&Decoder{}).Parse(b); err != ErrTooLarge {
 		t.Fatalf("8192 x 8193: %v, want ErrTooLarge", err)
+	}
+}
+
+// MaxPixels: math.MaxInt (no limit) must not overflow the derived total.
+func TestMaxPixelsNoLimit(t *testing.T) {
+	a, info, err := (&Decoder{MaxPixels: math.MaxInt}).DecodeAll(bombFile(t, 3, 64))
+	if err != nil || !info.Animated || len(a.Frames) != 3 {
+		t.Fatalf("MaxPixels math.MaxInt: animated %v, %v", info != nil && info.Animated, err)
 	}
 }

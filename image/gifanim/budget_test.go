@@ -2,9 +2,11 @@ package gifanim
 
 import (
 	"bytes"
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/gif"
+	"math"
 	"runtime"
 	"testing"
 )
@@ -78,5 +80,42 @@ func TestDefaultMaxPixels(t *testing.T) {
 	big := []byte("GIF89a\x00\x20\x01\x20\x00\x00\x00;")
 	if _, _, err := DecodeAll(big); err != ErrTooLarge {
 		t.Fatalf("8192 x 8193: %v, want ErrTooLarge", err)
+	}
+}
+
+// A GIF frame may be larger than its screen. Each frame's area is checked
+// against MaxPixels, before anything is decoded: a 64 x 64 screen with a
+// second frame of 9000 x 9000 (81 M pixels) is refused under the defaults.
+func TestFrameOverMaxPixels(t *testing.T) {
+	data := bombFile(t, 2, 64)
+	head := 13 + 3*2
+	block := data[head : len(data)-1]
+	block = block[:len(block)/2]
+	big := append([]byte(nil), block...)
+	binary.LittleEndian.PutUint16(big[5:], 9000)
+	binary.LittleEndian.PutUint16(big[7:], 9000)
+	file := append(append(append([]byte(nil), data[:head]...), block...), big...)
+	file = append(file, 0x3B)
+	var err error
+	n := allocated(func() { _, _, err = (&Decoder{MaxTotalBytes: 1 << 40}).DecodeAll(file) })
+	if err != ErrTooLarge {
+		t.Fatalf("9000 x 9000 frame: %v, want ErrTooLarge", err)
+	}
+	if n > 1<<20 {
+		t.Fatalf("DecodeAll allocated %d bytes before refusing", n)
+	}
+	if _, _, err := DecodeAll(file); err != ErrTooLarge {
+		t.Fatalf("defaults: %v, want ErrTooLarge", err)
+	}
+	if _, _, err := (&Decoder{MaxPixels: 9000*9000 - 1, MaxTotalBytes: 1 << 40}).DecodeAll(file); err != ErrTooLarge {
+		t.Fatalf("one pixel under: %v, want ErrTooLarge", err)
+	}
+}
+
+// MaxPixels: math.MaxInt (no limit) must not overflow the derived total.
+func TestMaxPixelsNoLimit(t *testing.T) {
+	a, _, err := (&Decoder{MaxPixels: math.MaxInt64}).DecodeAll(bombFile(t, 3, 64))
+	if err != nil || len(a.Frames) != 3 {
+		t.Fatalf("MaxPixels math.MaxInt64: %v", err)
 	}
 }

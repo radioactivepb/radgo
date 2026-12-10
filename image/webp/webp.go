@@ -62,7 +62,7 @@ type Decoder struct {
 	// MaxTotalBytes bounds the decoded bytes of all frames DecodeAll
 	// returns together, at 4 bytes per pixel. Zero means 4*MaxPixels when
 	// MaxPixels is set (the frames' areas added together stay within
-	// MaxPixels, as before v0.6.0), else DefaultMaxTotalBytes.
+	// MaxPixels, as before v1.0.0), else DefaultMaxTotalBytes.
 	MaxTotalBytes int64
 }
 
@@ -77,8 +77,10 @@ func (d *Decoder) maxTotal() int64 {
 	switch {
 	case d != nil && d.MaxTotalBytes > 0:
 		return d.MaxTotalBytes
-	case d != nil && d.MaxPixels > 0:
+	case d != nil && d.MaxPixels > 0 && int64(d.MaxPixels) <= 1<<61:
 		return 4 * int64(d.MaxPixels)
+	case d != nil && d.MaxPixels > 0:
+		return 1<<63 - 1 // 4*MaxPixels would overflow: no total limit
 	}
 	return DefaultMaxTotalBytes
 }

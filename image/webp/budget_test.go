@@ -1,6 +1,7 @@
 package webp
 
 import (
+	"math"
 	"runtime"
 	"testing"
 )
@@ -71,5 +72,24 @@ func TestDefaultMaxPixels(t *testing.T) {
 		anmfChunk(0, 0, 1, 1, 0, chunkBytes("VP8L", vp8lSolid(1, 1, 0xff000000))))
 	if _, err := (&Decoder{}).Parse(big); err != ErrTooLarge {
 		t.Fatalf("8192 x 8193: %v, want ErrTooLarge", err)
+	}
+}
+
+// MaxPixels alone keeps the old total: the frames' areas added together.
+func TestMaxPixelsAsTotal(t *testing.T) {
+	data := bombFile(3, 64)
+	if _, _, err := (&Decoder{MaxPixels: 3*64*64 - 1}).DecodeAll(data); err != ErrTooLarge {
+		t.Fatalf("MaxPixels 3*64*64-1: %v, want ErrTooLarge", err)
+	}
+	if a, _, err := (&Decoder{MaxPixels: 3 * 64 * 64}).DecodeAll(data); err != nil || len(a.Frames) != 3 {
+		t.Fatalf("MaxPixels 3*64*64: %v", err)
+	}
+}
+
+// MaxPixels: math.MaxInt (no limit) must not overflow the derived total.
+func TestMaxPixelsNoLimit(t *testing.T) {
+	a, _, err := (&Decoder{MaxPixels: math.MaxInt}).DecodeAll(bombFile(3, 64))
+	if err != nil || len(a.Frames) != 3 {
+		t.Fatalf("MaxPixels math.MaxInt: %v", err)
 	}
 }

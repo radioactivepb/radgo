@@ -36,15 +36,15 @@ import (
 // ErrFormat reports data that is not a GIF or has no decodable frame.
 var ErrFormat = errors.New("gifanim: invalid GIF")
 
-// ErrTooBig reports a canvas over Decoder.MaxPixels, or frames over the
-// total budget of DecodeAll.
+// ErrTooBig reports a canvas or frame over Decoder.MaxPixels, or frames
+// over the total budget of DecodeAll.
 var ErrTooBig = errors.New("gifanim: image too large")
 
 // ErrTooLarge is ErrTooBig under the name the other image packages use.
 var ErrTooLarge = ErrTooBig
 
-// DefaultMaxPixels bounds the canvas, and so every frame, when a Decoder
-// sets no limit: 2^26 pixels (8192 x 8192 fits), 256 MiB as NRGBA.
+// DefaultMaxPixels bounds the canvas and every frame when a Decoder sets
+// no limit: 2^26 pixels (8192 x 8192 fits), 256 MiB as NRGBA.
 const DefaultMaxPixels = 1 << 26
 
 // DefaultMaxTotalBytes bounds the decoded bytes of the canvas plus all
@@ -66,13 +66,13 @@ type Info struct {
 // Decoder holds limits. The zero value uses DefaultMaxPixels and
 // DefaultMaxTotalBytes.
 type Decoder struct {
-	// MaxPixels bounds the canvas, and so every frame. Zero means
-	// DefaultMaxPixels.
+	// MaxPixels bounds the area of the canvas and of every frame (a GIF
+	// frame may be larger than the canvas). Zero means DefaultMaxPixels.
 	MaxPixels int64
 	// MaxTotalBytes bounds the decoded bytes of the canvas plus all
 	// frames, at 4 bytes per pixel. Zero means 4*MaxPixels when MaxPixels
 	// is set (canvas plus frame areas stay within MaxPixels, as before
-	// v0.6.0), else DefaultMaxTotalBytes.
+	// v1.0.0), else DefaultMaxTotalBytes.
 	MaxTotalBytes int64
 }
 
@@ -270,8 +270,8 @@ func Parse(b []byte) (*Info, error) {
 }
 
 // DecodeAll decodes every frame. It returns ErrTooBig, before decoding
-// any pixels, when the canvas exceeds MaxPixels or the canvas and frames
-// together exceed MaxTotalBytes.
+// any pixels, when the canvas or a frame exceeds MaxPixels or the canvas
+// and frames together exceed MaxTotalBytes.
 func (d *Decoder) DecodeAll(b []byte) (*anim.Animation, *Info, error) {
 	p, err := parse(b, true)
 	if err != nil {
@@ -289,7 +289,11 @@ func (d *Decoder) DecodeAll(b []byte) (*anim.Animation, *Info, error) {
 	// bound what the frames hold together before decoding any of them.
 	total, limit := 4*area, d.maxTotal()
 	for i := range p.frames {
-		total += 4 * int64(p.frames[i].w) * int64(p.frames[i].h)
+		fa := int64(p.frames[i].w) * int64(p.frames[i].h)
+		if fa > maxPix {
+			return nil, &p.info, ErrTooBig
+		}
+		total += 4 * fa
 		if total > limit {
 			return nil, &p.info, ErrTooBig
 		}

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Sentinel errors. Every error from this package matches exactly one of
@@ -26,7 +28,7 @@ var (
 	// define, such as ParseRange with the GoModule dialect. It wraps
 	// errors.ErrUnsupported, so errors.Is(err, errors.ErrUnsupported)
 	// also holds for it.
-	ErrUnsupported = fmt.Errorf("semver: %w", errors.ErrUnsupported)
+	ErrUnsupported = errs.Unsupported("semver: unsupported operation")
 )
 
 // SyntaxError describes why a version or range string was rejected. It

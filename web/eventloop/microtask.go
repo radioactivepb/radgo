@@ -18,7 +18,7 @@ package eventloop
 // Options.MaxMicrotaskQueue microtasks are queued, ErrClosed on a closed
 // loop, or the ScriptHost's error. fn is retained until it runs or the
 // loop closes. Owner-only.
-func (l *Loop) QueueMicrotask(fn func()) error { panic("sketch") }
+func (l *Loop) QueueMicrotask(fn func()) error { return errUnimplemented }
 
 // MicrotaskCheckpoint performs a microtask checkpoint (8.1.7.3, "perform a
 // microtask checkpoint"). If a checkpoint is already running on this loop

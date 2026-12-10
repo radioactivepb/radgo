@@ -262,20 +262,65 @@ func propSet(key string) *charSet {
 	return &charSet{r: r[:len(r):len(r)]}
 }
 
-func pairSearch(data string, c rune) (rune, bool) {
-	n := len(data) / 6
+// caseMap is a pair table (foldData, upperData) as a two-level lookup,
+// so that a case fold at match time is two loads instead of a binary
+// search over the packed pairs (security R6: a fold per character tested
+// made a step of a case-insensitive class cost 100 to 190 ns). Pages of
+// 256 code points that hold no pair share no storage; foldData and
+// upperData touch 27 and 20 pages, about 50 KB together.
+type caseMap struct {
+	page [(maxRune >> 8) + 1]uint8 // 1 + index into to, or 0
+	to   [][256]rune               // the mapped value, or 0 for c itself
+}
+
+func newCaseMap(data string) *caseMap {
+	m := &caseMap{}
 	g := func(o int) rune { return rune(data[o])<<16 | rune(data[o+1])<<8 | rune(data[o+2]) }
-	i := sort.Search(n, func(i int) bool { return g(6*i) >= c })
-	if i < n && g(6*i) == c {
-		return g(6*i + 3), true
+	for i := 0; i < len(data); i += 6 {
+		from, to := g(i), g(i+3)
+		p := &m.page[from>>8]
+		if *p == 0 {
+			m.to = append(m.to, [256]rune{})
+			*p = uint8(len(m.to))
+		}
+		m.to[*p-1][from&0xff] = to
 	}
-	return c, false
+	return m
+}
+
+func (m *caseMap) get(c rune) rune {
+	if uint32(c) > maxRune {
+		return c
+	}
+	if p := m.page[c>>8]; p != 0 {
+		if t := m.to[p-1][c&0xff]; t != 0 {
+			return t
+		}
+	}
+	return c
+}
+
+var (
+	caseOnce          sync.Once
+	foldMap, upperMap *caseMap
+)
+
+func caseMaps() {
+	caseOnce.Do(func() {
+		foldMap, upperMap = newCaseMap(foldData), newCaseMap(upperData)
+	})
 }
 
 // simpleFold is scf(c), used for Unicode-mode case-insensitive matching.
 func simpleFold(c rune) rune {
-	f, _ := pairSearch(foldData, c)
-	return f
+	if c < 0x80 {
+		if c >= 'A' && c <= 'Z' {
+			return c + 32
+		}
+		return c
+	}
+	caseMaps()
+	return foldMap.get(c)
 }
 
 // legacyCanon is the non-Unicode-mode Canonicalize (toUppercase rules).
@@ -286,8 +331,8 @@ func legacyCanon(c rune) rune {
 		}
 		return c
 	}
-	u, _ := pairSearch(upperData, c)
-	return u
+	caseMaps()
+	return upperMap.get(c)
 }
 
 // Equivalence classes for case-insensitive class matching: all code

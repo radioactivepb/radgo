@@ -30,12 +30,21 @@ var (
 	// ErrFormat reports data that is not a PNG file.
 	ErrFormat = errors.New("apng: not a PNG file")
 	errAnim   = errors.New("apng: malformed animation chunks")
-	errTooBig = errors.New("apng: image too large")
+	// ErrTooLarge reports a canvas over MaxPixels. Frames over
+	// MaxTotalBytes are not an error: DecodeAll gives the default image.
+	ErrTooLarge = errors.New("apng: image too large")
+	errTooBig   = ErrTooLarge
 )
 
-// DefaultMaxPixels bounds the canvas and the sum of all frame areas when
-// a Decoder sets no limit.
-const DefaultMaxPixels = 1 << 28
+// DefaultMaxPixels bounds the canvas, and so every frame, when a Decoder
+// sets no limit: 2^26 pixels (8192 x 8192 fits), 256 MiB as NRGBA.
+const DefaultMaxPixels = 1 << 26
+
+// DefaultMaxTotalBytes bounds the decoded bytes of all animation frames
+// DecodeAll returns together (4 bytes per pixel, NRGBA) when a Decoder
+// sets neither MaxTotalBytes nor MaxPixels: 512 MiB. A canvas-sized frame
+// that repeats one row compresses to a few dozen bytes.
+const DefaultMaxTotalBytes = 1 << 29
 
 var signature = []byte("\x89PNG\r\n\x1a\n")
 
@@ -67,9 +76,26 @@ type Info struct {
 
 // Decoder holds decoding options. The zero value is ready to use.
 type Decoder struct {
-	// MaxPixels bounds the canvas and the total area of all frames.
-	// Zero means DefaultMaxPixels.
+	// MaxPixels bounds the canvas, and so every frame. Zero means
+	// DefaultMaxPixels.
 	MaxPixels int
+	// MaxTotalBytes bounds the decoded bytes of all animation frames
+	// together, at 4 bytes per pixel. Zero means 4*MaxPixels when
+	// MaxPixels is set (the frames' areas added together stay within
+	// MaxPixels, as before v1.0.0), else DefaultMaxTotalBytes.
+	MaxTotalBytes int64
+}
+
+func (d *Decoder) maxTotal() int64 {
+	switch {
+	case d != nil && d.MaxTotalBytes > 0:
+		return d.MaxTotalBytes
+	case d != nil && d.MaxPixels > 0 && int64(d.MaxPixels) <= 1<<61:
+		return 4 * int64(d.MaxPixels)
+	case d != nil && d.MaxPixels > 0:
+		return 1<<63 - 1 // 4*MaxPixels would overflow: no total limit
+	}
+	return DefaultMaxTotalBytes
 }
 
 func (d *Decoder) max() int {
@@ -313,7 +339,8 @@ func (d *Decoder) Parse(data []byte) (*Info, error) {
 }
 
 // DecodeAll decodes every frame. A still PNG, or an APNG whose animation
-// is malformed, gives one frame: the default image.
+// is malformed or whose frames together exceed MaxTotalBytes, gives one
+// frame: the default image. A canvas over MaxPixels is ErrTooLarge.
 func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error) {
 	cs, err := readChunks(data)
 	if err != nil {
@@ -326,10 +353,10 @@ func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error) {
 	}
 	a := &anim.Animation{Width: info.Width, Height: info.Height}
 	if ok {
-		total := int64(0)
+		total, limit := int64(0), d.maxTotal()
 		for _, f := range frames {
-			total += int64(f.ctl.w) * int64(f.ctl.h)
-			if total > int64(d.max()) {
+			total += 4 * int64(f.ctl.w) * int64(f.ctl.h)
+			if total > limit {
 				ok = false
 				break
 			}

@@ -12,6 +12,7 @@ import (
 
 	"git.radon.win/radon/radlib-go/image/exif"
 	"git.radon.win/radon/radlib-go/image/iptc"
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Blocks is a set of metadata blocks.
@@ -58,7 +59,7 @@ func (e *Edit) touches(b Blocks) bool {
 
 // Errors from Rewrite.
 var (
-	ErrUnsupported = errors.New("meta: cannot rewrite metadata in this format")
+	ErrUnsupported = errs.Unsupported("meta: cannot rewrite metadata in this format")
 	ErrTooLarge    = errors.New("meta: block too large for the format")
 )
 

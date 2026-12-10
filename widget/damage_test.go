@@ -119,16 +119,10 @@ func TestDamageRepaint(t *testing.T) {
 				func() { click(r, 20, 12) }, // open the menu
 				func() { move(r, 30, 45) },
 				func() { press(r, window.KeyEscape, 0) },
-				// The checkbox is still focused from the click above. The
-				// field takes focus before the window loses it, because
-				// losing it with the checkbox focused repaints the ring's
-				// region, which is grown by overflowMargin and so starts
-				// partway across button B; at fractional scales that
-				// partial repaint can differ from a full one by one colour
-				// level along B's top and bottom edges. That is a known issue with its
-				// own test (TestPartialRepaintEdgeInsideButton), kept apart
-				// so this test still checks everything else.
-				func() { field.Focus() },
+				// The checkbox is still focused from the click above, so
+				// losing focus repaints its ring's region, which is grown
+				// by overflowMargin and starts partway across button B
+				// (once a seam at fractional scales; see stripCanvas).
 				func() { r.Handle(window.FocusEvent{Focused: false}) },
 				func() { r.Handle(window.FocusEvent{Focused: true}) },
 				func() { host.w = 400; r.Handle(window.ResizeEvent{Width: 400, Height: 300}) },

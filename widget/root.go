@@ -1110,9 +1110,15 @@ func (r *Root) Frame() error {
 	for _, b := range blits {
 		fb.CopyFrom(prev, b.sx, b.sy, b.w, b.h, b.dx, b.dy)
 	}
+	// Whole columns (stripAlign), merged so none is painted twice.
+	var cols region
 	for _, rect := range paint {
-		r.paintRegion(fb, rect)
+		cols = cols.add(stripAlign(rect, full, scale))
 	}
+	for i, rect := range cols {
+		cols[i] = r.paintRegion(fb, rect)
+	}
+	paint = cols
 	changed := append(region(nil), dmg...).addAll(moved)
 	copy(r.hist[1:], r.hist[:])
 	r.hist[0] = changed
@@ -1179,12 +1185,19 @@ func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect) {
 }
 
 // paintRegion repaints the part of the window inside region (logical
-// units, aligned to device pixels).
-func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
+// units, aligned to device pixels) and returns what it repainted. On a
+// Surface, that is region grown to whole columns, each shape drawn
+// column by column (stripCanvas), so a partial repaint gives the pixels
+// of a full one.
+func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) gfx.Rect {
+	if s, ok := c.(*gfx.Surface); ok {
+		region = stripAlign(region, r.windowRect(), r.host.Scale())
+		c = stripCanvas{s, stripWidth(r.host.Scale())}
+	}
 	m := r.blurModal()
 	if m < 0 {
 		r.paintLayers(c, region, 0, len(r.layers), true)
-		return
+		return region
 	}
 	// Below a blurred scrim: the cached blurred backdrop, then the modal
 	// layer and those above it.
@@ -1207,6 +1220,7 @@ func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 	c.DrawImage(r.backdrop, gfx.Rect{W: float64(w), H: float64(h)})
 	c.Restore()
 	r.paintLayers(c, region, m, len(r.layers), false)
+	return region
 }
 
 // paintLayers paints the part of the window inside region (logical
@@ -1259,7 +1273,11 @@ func paintTree(p *Painter, w Widget, clip gfx.Rect) {
 	if b.hidden || b.rect.Empty() {
 		return
 	}
-	if b.rect.Intersect(clip).Empty() && !overflows(w) {
+	// A widget, or one inside it, may draw up to overflowMargin outside
+	// its rectangle (a focus ring), so cull only beyond that: a region
+	// that holds a child's ring but not its parent's rectangle must still
+	// reach the child.
+	if b.rect.Inset(-overflowMargin).Intersect(clip).Empty() && !overflows(w) {
 		return
 	}
 	p.Save()

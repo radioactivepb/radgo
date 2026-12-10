@@ -3851,4 +3851,46 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - crypto/cose: RSA exponents over 2^31-1 are refused; `Sign1.Algorithm` returns 0 for an alg that does not fit an int.
 - encoding/cbor: a map key that cannot be hashed in Go is a `*SyntaxError` (was a panic).
 - net/ssh: the null cipher reads back an empty payload.
+- image/gfx: drawing under a clip gives, inside the clip, exactly the pixels of the unclipped drawing (fills, strokes, images, path clips, shadows). Box-blurred shadows and masks (`DrawShadow`, `BlurMask`) can differ from v0.5.0 by one level where the old float32 running sums rounded the other way. See "image/gfx: clip-invariant rasterization".
 
+## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
+
+Goal: drawing a shape with clip C gives, inside C, exactly the pixels the
+unclipped drawing gives, so radui partial repaints match full ones at
+any scale. Branch fix/gfx-clip-raster.
+
+Causes found (each pinned by a seed in TestClipInvariance):
+- fillPolys, ClipPath and DrawShadow rasterized over shape ∩ clip, so
+  edges left of the clip were pinned to the clip's first column, edges
+  crossing its right side were split there, edges were measured from
+  its corner, and each row's float32 coverage sum started at its left
+  edge. All exact in real arithmetic; a pixel on a rounding boundary
+  moved one level.
+- Box blurs (DrawShadow, BlurMask) normalised after every pass, so the
+  float32 running sums of the 2nd and 3rd passes depended on where the
+  mask started, which DrawShadow trimmed to the clip plus the blur's
+  reach. This was the "rotated shadows still one level off".
+- Inside a blend-mode layer the radui prototype's s.bounds() is the
+  layer box, which follows the clip.
+
+Fix: rasterizer.reset(frame, vis). The frame (origin, left pin, right
+cut, row sums) is the shape's bounds within the surface (DrawShadow:
+the surface shifted by the offset and grown by the blur's reach), never
+the clip or a layer; only vis's rows are stored and only vis's columns
+are coverage-resolved and painted. Box blurs keep whole-number sums in
+float64 (exact below 2^53; the largest is 255*483^3, about 2.9e10) and
+divide once. Gaussian-kernel blurs (σ < 2) were already invariant.
+
+Cost: a partial repaint rasterizes a shape across its width on the
+surface instead of its width in the clip (bounded by the surface width,
+and by surface width + 2 × blur reach for shadows), with only the
+clip's rows. BenchmarkClipFillSmall (40×40 clip of a 1150 px wide
+shape on 1200×800): 13 µs → 36 µs; BenchmarkClipShadowSmall 0.51 →
+0.77 ms; full repaints unchanged within noise. radui's stripCanvas
+column workaround (about +20% on full repaints) can be removed once
+radui pins a radlib with this fix.
+
+Not covered: Blur, SaveFilterLayer and BackdropFilter filter the pixels
+within the clip or layer, so their results near the clip edge depend on
+the clip by design; 4-channel box blurs (filters) still use float32
+running sums.

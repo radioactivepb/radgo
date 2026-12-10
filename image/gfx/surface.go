@@ -276,14 +276,15 @@ func (s *Surface) fillPolys(polys []polyline, rule FillRule, pt painter) {
 	if !ok {
 		return
 	}
-	// Edges left of the clip still matter (they set the winding of pixels
-	// to their right), which line() handles by pinning them to the left
-	// edge, so the box only needs to cover the visible part.
-	box = box.Intersect(s.st.clip)
-	if box.Empty() {
+	vis := box.Intersect(s.st.clip)
+	if vis.Empty() {
 		return
 	}
-	s.ras.reset(box)
+	// Rasterize the shape's whole width on the surface (not the layer,
+	// whose box follows the clip) so that where the clip cuts it does not
+	// change a pixel; only the clipped part's rows are stored and painted.
+	// Capping at the surface bounds the cost of huge shapes.
+	s.ras.reset(box.Intersect(s.Bounds()), vis)
 	for _, pl := range polys {
 		s.ras.addPoly(pl.pts)
 	}

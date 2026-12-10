@@ -49,7 +49,7 @@ func RasterizeMask(p *Path, m Affine, tol float64) *Mask {
 	mk := &Mask{W: box.Dx(), H: box.Dy(), Stride: box.Dx(), X: box.Min.X, Y: box.Min.Y}
 	mk.Pix = make([]uint8, mk.Stride*mk.H)
 	var r rasterizer
-	r.reset(box)
+	r.reset(box, box)
 	for _, pl := range polys {
 		r.addPoly(pl.pts)
 	}

@@ -11,17 +11,35 @@ import (
 // each row gives the winding coverage of every pixel, exact up to float
 // precision. This is the signed-area accumulation approach used by modern
 // font rasterizers; it anti-aliases analytically without supersampling.
+//
+// Coverage is only clip-invariant if the arithmetic is: edges are
+// measured from box's corner, pinned to its left edge and cut at its
+// right edge, and each row is summed from its left edge, all in floats
+// whose rounding depends on those positions. So callers pass as box the
+// shape's whole extent on the target (never the clip) and as vis the
+// part they want painted; only vis's rows are stored and only its
+// columns reach the painter, and the pixels there come out the same
+// whatever vis is.
 type rasterizer struct {
-	box  image.Rectangle // device pixels covered by acc
-	w, h int
-	acc  []float32 // h rows of w+2 cells
-	cov  []uint8   // one row of coverage, reused
+	box    image.Rectangle // device frame: origin, left pin and right cut
+	w      int             // box width
+	y0, y1 int             // rows of box (relative) that acc holds
+	x0, x1 int             // columns of box (relative) handed to the painter
+	acc    []float32       // y1-y0 rows of w+2 cells
+	cov    []uint8         // one row of coverage, reused
 }
 
-func (r *rasterizer) reset(box image.Rectangle) {
+// reset prepares to rasterize within box, keeping the part in vis.
+func (r *rasterizer) reset(box, vis image.Rectangle) {
+	vis = vis.Intersect(box)
 	r.box = box
-	r.w, r.h = box.Dx(), box.Dy()
-	n := (r.w + 2) * r.h
+	r.w = box.Dx()
+	r.y0, r.y1 = vis.Min.Y-box.Min.Y, vis.Max.Y-box.Min.Y
+	r.x0, r.x1 = vis.Min.X-box.Min.X, vis.Max.X-box.Min.X
+	if vis.Empty() {
+		r.y0, r.y1, r.x0, r.x1 = 0, 0, 0, 0
+	}
+	n := (r.w + 2) * (r.y1 - r.y0)
 	if cap(r.acc) < n {
 		r.acc = make([]float32, n)
 	} else {
@@ -54,7 +72,8 @@ func (r *rasterizer) line(p0, p1 Point) {
 	}
 	ox, oy := float64(r.box.Min.X), float64(r.box.Min.Y)
 	x0, y0, x1, y1 := p0.X-ox, p0.Y-oy, p1.X-ox, p1.Y-oy
-	if y0 == y1 || (y0 >= float64(r.h) && y1 >= float64(r.h)) || (y0 <= 0 && y1 <= 0) {
+	top, bot := float64(r.y0), float64(r.y1)
+	if y0 == y1 || (y0 >= bot && y1 >= bot) || (y0 <= top && y1 <= top) {
 		return
 	}
 	w := float64(r.w)
@@ -117,11 +136,11 @@ func (r *rasterizer) edge(x0, y0, x1, y1 float64) {
 	dxdy := (x1 - x0) / (y1 - y0)
 	// Compare as floats first: y0 may be 2^60, which int() cannot hold on
 	// 32-bit platforms.
-	if y0 >= float64(r.h) || y1 <= 0 {
+	if y0 >= float64(r.y1) || y1 <= float64(r.y0) {
 		return
 	}
-	ystart := int(math.Max(0, math.Floor(y0)))
-	yend := int(math.Min(float64(r.h), math.Ceil(y1)))
+	ystart := int(math.Max(float64(r.y0), math.Floor(y0)))
+	yend := int(math.Min(float64(r.y1), math.Ceil(y1)))
 	stride := r.w + 2
 	maxX := float64(r.w)
 	for y := ystart; y < yend; y++ {
@@ -134,7 +153,7 @@ func (r *rasterizer) edge(x0, y0, x1, y1 float64) {
 		if lo > hi {
 			lo, hi = hi, lo
 		}
-		row := r.acc[y*stride : (y+1)*stride]
+		row := r.acc[(y-r.y0)*stride : (y-r.y0+1)*stride]
 		lof := math.Floor(lo)
 		loi := int(lof)
 		hic := math.Ceil(hi)
@@ -182,13 +201,17 @@ func clamp(v, lo, hi float64) float64 {
 // and leaves the accumulator zeroed for the next fill.
 func (r *rasterizer) render(s *Surface, rule FillRule, pt painter) {
 	stride := r.w + 2
-	for y := 0; y < r.h; y++ {
-		row := r.acc[y*stride : (y+1)*stride]
+	for y := r.y0; y < r.y1; y++ {
+		row := r.acc[(y-r.y0)*stride : (y-r.y0+1)*stride]
+		// Columns left of the visible ones only feed the running sum;
+		// those right of them are just cleared.
 		var a float32
-		first, last := -1, -1
-		for x := 0; x < r.w; x++ {
+		for x := 0; x < r.x0; x++ {
 			a += row[x]
-			row[x] = 0
+		}
+		first, last := -1, -1
+		for x := r.x0; x < r.x1; x++ {
+			a += row[x]
 			c := a
 			if c < 0 {
 				c = -c
@@ -216,7 +239,7 @@ func (r *rasterizer) render(s *Surface, rule FillRule, pt painter) {
 				last = x
 			}
 		}
-		row[r.w], row[r.w+1] = 0, 0
+		clear(row)
 		if first >= 0 {
 			pt.span(s, r.box.Min.X+first, r.box.Min.Y+y, r.cov[first:last+1])
 		}

@@ -132,7 +132,7 @@ func PixelSize(cssPx int, scale float64) int {
 
 // Decode reads an ICO or CUR file from r and returns its Largest entry.
 // It reads the directory, then only up to the end of that entry.
-// It is the function registered with image.Decode.
+// It is not yet registered with image.Decode.
 func Decode(r io.Reader) (image.Image, error) { panic(sketch) }
 
 // DecodeConfig returns the Largest entry's directory size and

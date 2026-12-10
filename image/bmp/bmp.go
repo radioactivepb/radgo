@@ -224,7 +224,7 @@ func (d *Decoder) DecodeDIB(data []byte, kind DIBKind) (*image.NRGBA, *Info, err
 
 // Decode reads a BMP file from r with the default limits. It reads only
 // the bytes the headers say the image needs (see DESIGN.md "Limits"),
-// never the rest of r. It is the function registered with image.Decode.
+// never the rest of r. It is not yet registered with image.Decode.
 func Decode(r io.Reader) (image.Image, error) { panic(sketch) }
 
 // DecodeConfig returns the size and image/color.NRGBAModel of a BMP file,

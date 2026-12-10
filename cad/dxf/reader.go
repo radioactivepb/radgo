@@ -92,8 +92,9 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // straight segments keep their projected vertices. Read leaves out what
 // a projection cannot keep: tilted polylines and hatches with bulges,
 // tilted TEXT, circles, arcs and ellipses whose plane is seen edge on,
-// and entities with a zero extrusion. Mirrored TEXT keeps its position
-// and baseline direction, but its glyphs read unmirrored.
+// and entities with a zero extrusion. Mirrored TEXT reads in the form
+// AutoCAD draws with MIRRTEXT=0: readable, over the same box (see
+// mirrorText).
 //
 // Read streams r; it returns a *SyntaxError for malformed input, an
 // error wrapping ErrTooLarge past a limit, one wrapping ErrUnsupported
@@ -854,9 +855,7 @@ func (p *parser) entity(kind string, rec []pair) error {
 		t := &drawing.Text{Style: st, Insert: o.pt(f[10], f[20], f[30]), Align: o.pt(f[11], f[21], f[31]),
 			Height: f[40], WidthScale: f[41], Rotation: f[50], Oblique: f[51], HAlign: drawing.HAlign(f[72]), VAlign: drawing.VAlign(f[73])}
 		if o.kind == ocsMirror {
-			// The baseline runs the mirrored way; the glyphs themselves
-			// are not mirrored (drawing.Text cannot say so).
-			t.Rotation = 180 - t.Rotation
+			mirrorText(t)
 		}
 		for _, g := range rec {
 			switch g.code {

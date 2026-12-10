@@ -154,8 +154,12 @@ func (o *ocs) circle(st drawing.Style, cx, cy, cz, r float64, full bool, start, 
 		return &drawing.Arc{Style: st, Center: c, Radius: r, StartAngle: start, EndAngle: end}
 	case o.kind == ocsMirror:
 		// The OCS angle a is the world angle 180-a, and the direction
-		// of travel turns: the arc runs from 180-end to 180-start.
-		return &drawing.Arc{Style: st, Center: c, Radius: r, StartAngle: 180 - end, EndAngle: 180 - start}
+		// of travel turns: the arc runs from 180-end to 180-start. The
+		// sweep is taken once from the difference (cad/internal/arcsweep,
+		// #32): 180-start on its own can round a near-full turn to an
+		// empty arc.
+		s := 180 - end
+		return &drawing.Arc{Style: st, Center: c, Radius: r, StartAngle: s, EndAngle: s + arcsweep.Sweep(start, end)}
 	}
 	// A point of the circle is c + r·cos a·X + r·sin a·Y: an ellipse
 	// with conjugate semi-axes r·X and r·Y and parameter a.
@@ -176,9 +180,12 @@ func (o *ocs) ellipse(st drawing.Style, c drawing.Point, m [3]float64, ratio, st
 	case ocsMirror:
 		// The minor axis is N x major = -(Wz x major): the point at t
 		// is the model's point at -t, so the parameters run from -end
-		// to -start, here shifted by a whole turn.
+		// to -start, here shifted by a whole turn. The sweep is taken
+		// once from the difference, as for arcs.
+		s := 2*math.Pi - end
+		sw, _ := paramSweep(start, end)
 		return &drawing.Ellipse{Style: st, Center: c, MajorAxis: drawing.Point{X: m[0], Y: m[1]}, Ratio: ratio,
-			StartParam: 2*math.Pi - end, EndParam: 2*math.Pi - start}
+			StartParam: s, EndParam: s + sw}
 	}
 	minor := cross3(o.n, m)
 	u := drawing.Point{X: m[0], Y: m[1]}
@@ -234,4 +241,34 @@ func projectEllipse(st drawing.Style, c, u, v drawing.Point, start, sweep float6
 		e.StartParam = e.EndParam - sweep
 	}
 	return e
+}
+
+// mirrorText turns TEXT read from a mirrored OCS (extrusion -Z, points
+// already mapped to the world) into the form AutoCAD draws with
+// MIRRTEXT=0: the glyphs stay readable and cover the same box. In the
+// world the mirrored baseline runs at 180-a degrees with the glyphs' up
+// direction at 90-a, a left-handed frame that drawing.Text cannot hold.
+// Reading the baseline the other way, at -a, keeps the up direction, so
+// the text sits on the same side of the baseline; the anchor moves to
+// the other end of the box: left and right alignment swap (left text
+// becomes right text ending at the same point), and the two points of
+// aligned and fit text swap. Centred and middle text keep their point,
+// and the vertical alignment is unchanged.
+func mirrorText(t *drawing.Text) {
+	t.Rotation = -t.Rotation
+	switch t.HAlign {
+	case drawing.AlignLeft:
+		// Left/baseline text is anchored at Insert, any other at Align.
+		if t.VAlign == 0 {
+			t.Align = t.Insert
+		}
+		t.HAlign = drawing.AlignRight
+	case drawing.AlignRight:
+		if t.VAlign == 0 {
+			t.Insert = t.Align
+		}
+		t.HAlign = drawing.AlignLeft
+	case 3, drawing.AlignFit: // aligned, fit: from Insert to Align
+		t.Insert, t.Align = t.Align, t.Insert
+	}
 }

@@ -2,6 +2,7 @@ package zstd
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"math/rand"
 	"os"
@@ -99,5 +100,21 @@ func TestDCZLargeDict(t *testing.T) {
 				os.WriteFile(dump+"/"+name+".raw", cur, 0o644)
 			}
 		}
+	}
+}
+
+// TestDCZDictCap checks that EncodeDCZ refuses a dictionary over
+// DCZMaxDict up front (issue #31), and that the cap is the largest dcz
+// window, so no byte under it is out of a decoder's reach.
+func TestDCZDictCap(t *testing.T) {
+	if got := 1 << DCZWindowLog(DCZMaxDict); got != DCZMaxDict || DCZMaxDict != DefaultMaxWindow {
+		t.Fatalf("window for a DCZMaxDict dictionary is %d, cap %d, DefaultMaxWindow %d", got, DCZMaxDict, DefaultMaxWindow)
+	}
+	// The zeroed slice is never touched: the check comes before hashing
+	// or indexing, so this costs no work.
+	dict := make([]byte, DCZMaxDict+1)
+	c, err := EncodeDCZ([]byte("hello"), dict, 3)
+	if !errors.Is(err, ErrDictTooLarge) || c != nil {
+		t.Fatalf("EncodeDCZ with a %d-byte dictionary: %d bytes, err %v; want ErrDictTooLarge", len(dict), len(c), err)
 	}
 }

@@ -106,9 +106,8 @@ func grid0(g []float64, gw, x, y int) float64 { return g[y*gw+x] }
 // between the paper and that local minimum, and the minimum is clearly
 // darker than paper. Halfway down each stroke's own profile keeps faint
 // thin text and dark heavy lines at their true widths, which a single
-// threshold cannot do on a blurred photo. If sw is not nil it receives
-// the typical stroke width in pixels.
-func binarize(g *image.Gray, frac float64, sw *float64) *image.Gray {
+// threshold cannot do on a blurred photo.
+func binarize(g *image.Gray, frac float64) *image.Gray {
 	w, h := g.Rect.Dx(), g.Rect.Dy()
 	out := image.NewGray(image.Rect(0, 0, w, h))
 	if frac > 0 {
@@ -159,9 +158,6 @@ func binarize(g *image.Gray, frac float64, sw *float64) *image.Gray {
 			}
 		})
 	}
-	if sw != nil {
-		*sw = strokeWidth(out)
-	}
 	return out
 }
 
@@ -196,49 +192,82 @@ func minFilter(g *image.Gray, r int) *image.Gray {
 	return out
 }
 
-// strokeWidth is the most common length of horizontal and vertical ink
-// runs, a good estimate of line thickness in drawings.
+// strokeWidth estimates the typical width of ink lines. Each ink pixel
+// gets the shorter of the horizontal and vertical ink runs through it
+// (across a horizontal or vertical line, that is the line's width) and
+// a weight of one over that length, so each cross-section of a line
+// counts once; the result is the weighted median. Pixels whose runs
+// touch the image's edge are skipped: a stroke cut by the edge has no
+// measurable width, and the sheet's own edge, blurred in the photo,
+// often leaves a thin ragged band of ink along the output's edge whose
+// one- and two-pixel runs used to outvote the lines (issue #79). Runs
+// of 64 pixels or more in both directions (solid fills) are skipped
+// too. It returns 1 when there is no ink to measure.
 func strokeWidth(ink *image.Gray) float64 {
+	const maxRun = 64
 	w, h := ink.Rect.Dx(), ink.Rect.Dy()
-	var runs [64]int
+	// hr holds each ink pixel's horizontal run length, or 0 when that
+	// run touches the left or right edge.
+	hr := make([]int32, w*h)
 	for y := 0; y < h; y++ {
-		n := 0
-		for x := 0; x <= w; x++ {
-			if x < w && ink.Pix[y*w+x] == 0 {
-				n++
+		row := ink.Pix[y*ink.Stride : y*ink.Stride+w]
+		for x := 0; x < w; {
+			if row[x] != 0 {
+				x++
 				continue
 			}
-			if n > 0 && n < 64 {
-				runs[n]++
+			s := x
+			for x < w && row[x] == 0 {
+				x++
 			}
-			n = 0
+			n := int32(x - s)
+			if s == 0 || x == w {
+				n = 0
+			}
+			for k := s; k < x; k++ {
+				hr[y*w+k] = n
+			}
 		}
 	}
+	var hist [maxRun]float64
+	total := 0.0
 	for x := 0; x < w; x++ {
-		n := 0
-		for y := 0; y <= h; y++ {
-			if y < h && ink.Pix[y*w+x] == 0 {
-				n++
+		for y := 0; y < h; {
+			if ink.Pix[y*ink.Stride+x] != 0 {
+				y++
 				continue
 			}
-			if n > 0 && n < 64 {
-				runs[n]++
+			s := y
+			for y < h && ink.Pix[y*ink.Stride+x] == 0 {
+				y++
 			}
-			n = 0
+			if s == 0 || y == h {
+				continue
+			}
+			for k := s; k < y; k++ {
+				r := int(hr[k*w+x])
+				if r == 0 {
+					continue
+				}
+				if m := min(r, y-s); m < maxRun {
+					hist[m] += 1 / float64(m)
+					total += 1 / float64(m)
+				}
+			}
 		}
 	}
-	best := 1
-	for i := 1; i < 64; i++ {
-		if runs[i] > runs[best] {
-			best = i
+	if total == 0 {
+		return 1
+	}
+	// Median, interpolated within its bin (bin m covers m-0.5 to m+0.5).
+	acc := 0.0
+	for m := 1; m < maxRun; m++ {
+		if 2*(acc+hist[m]) >= total {
+			return float64(m) - 0.5 + (total/2-acc)/hist[m]
 		}
+		acc += hist[m]
 	}
-	// refine with neighbours
-	a, b, c := float64(runs[max(best-1, 0)]), float64(runs[best]), float64(runs[min(best+1, 63)])
-	if best > 1 && a+b+c > 0 {
-		return (float64(best-1)*a + float64(best)*b + float64(best+1)*c) / (a + b + c)
-	}
-	return float64(best)
+	return maxRun - 1
 }
 
 // despeckle whitens 8-connected ink components of at most n pixels.

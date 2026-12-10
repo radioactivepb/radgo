@@ -226,7 +226,7 @@ func ParsePrivateKey(data, password []byte) (*PrivateKey, error) {
 }
 
 func checksum(id KeyID, sk []byte) [32]byte {
-	h := blake2b.New256()
+	h, _ := blake2b.New256(nil) // unkeyed: cannot fail
 	h.Write(algEd[:])
 	h.Write(id[:])
 	h.Write(sk)
@@ -356,7 +356,7 @@ func SignReader(k *PrivateKey, r io.Reader, trustedComment string) ([]byte, erro
 	if trustedComment == "" {
 		trustedComment = fmt.Sprintf("timestamp:%d", time.Now().Unix())
 	}
-	h := blake2b.New512()
+	h, _ := blake2b.New512(nil) // unkeyed: cannot fail
 	if _, err := io.Copy(h, r); err != nil {
 		return nil, err
 	}
@@ -390,7 +390,7 @@ func (k *PublicKey) VerifyReader(r io.Reader, sig []byte) (trustedComment string
 	}
 	var msg []byte
 	if s.Prehashed {
-		h := blake2b.New512()
+		h, _ := blake2b.New512(nil) // unkeyed: cannot fail
 		if _, err := io.Copy(h, r); err != nil {
 			return "", err
 		}

@@ -3954,6 +3954,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - compress/ppmd (#37, API break): `NewWriter`, `Encode`, `NewWriterI` and `EncodeI` take `*WriterOptions` / `*WriterIOptions` (nil means level 5) instead of values; add `&` or pass nil. `WriterI`'s exported `Order`, `MemSize` and `Restore` fields are replaced by `WriterI.Params() (order, memSize, restore)`. The package doc now says readers allocate the model memory up front and that callers must bound memSize for untrusted streams.
 - compress/xz, compress/zstd (#38, API break): `SeekableReader` no longer exposes its embedded internal field `Reader`; its methods (`Read`, `ReadAt`, `Seek`, `Close`, `Size`, `Segments`) keep their signatures, are now documented and have pointer receivers. Only code that names `.Reader` or holds a `SeekableReader` by value (not the `*SeekableReader` that `NewSeekableReader` returns) breaks.
 - auth/jose (#39, API break): `jose.Encrypt` takes `*EncryptOptions`, like `Sign` and `Decrypt`; a nil opts is an error. At a call site add `&`.
+- crypto/blake2b (#40, API break): `New256` and `New512` take a key and return an error, matching x/crypto: `New256(key []byte) (hash.Hash, error)`. Pass a nil key for the plain hash; the error is non-nil only for a key over 64 bytes.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

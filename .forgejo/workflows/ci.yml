@@ -1,0 +1,86 @@
+# Release gates on every push to main and every pull request (issue #28):
+# gofmt, CGO_ENABLED=0 build, cross-platform vet, go test -race, the API
+# compatibility check against the last v* tag, and govulncheck. govulncheck
+# also runs weekly, alone, so new advisories show up between pushes.
+#
+# Self-contained like radterm's test.yml: a pinned Go image and shell steps,
+# no JavaScript actions, so it works whatever images the runner has. Needs
+# Actions enabled on the repository and a runner with the ubuntu-latest
+# label; change `runs-on` if the runner uses another label.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC: govulncheck only
+  workflow_dispatch:
+
+env:
+  # Keep in step with the toolchain line in go.mod (issue #27).
+  GOTOOLCHAIN: local
+  GOFLAGS: -buildvcs=false
+
+jobs:
+  checks:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: checkout (full history and tags, for apicompat)
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --tags origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: environment
+        run: go version && go env GOOS GOARCH GOTOOLCHAIN
+      - name: gofmt
+        run: |
+          out=$(gofmt -l $(git ls-files '*.go' | grep -v '/testdata/'))
+          if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
+      - name: build (CGO_ENABLED=0)
+        run: CGO_ENABLED=0 go build ./...
+      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64)
+        run: |
+          set -e
+          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 windows/amd64; do
+            echo "== go vet $p"
+            GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./...
+          done
+      - name: apicompat (against the last v* tag)
+        run: go run ./internal/apicompat -only-breaks
+
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    container:
+      image: golang:1.26.12-bookworm # has gcc, which -race needs
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: go test -race
+        # compress/lzma alone takes about 12 minutes under -race.
+        run: CGO_ENABLED=1 go test -race -timeout 45m ./...
+
+  govulncheck:
+    runs-on: ubuntu-latest
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

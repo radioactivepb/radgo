@@ -656,3 +656,27 @@ Two files the other team's auditor kept outside the repository, the
 archive/sevenzip probe files and a DWG provenance note, are on no branch
 of radlib-go or radui-go that I searched (every branch except `feat/dwg`,
 which this role does not open) and are not in this record.
+
+## Addendum 14 (2026-12-10): media/matroska and text/regex
+
+Security auditor (Opus), radlib main 07b63bd, linux/amd64, live heap and time measured.
+
+- fix/mkv-strip-zlib (319972f) and the 256-byte strip prefix cap (50529c3): confirmed. Strip-before-zlib fails with media.ErrUnsupported (ErrTooLarge past 256 bytes). A 1 GiB zlib bomb block fails at 160 MiB and 0.16 s; sixteen 64 MiB blocks (1 MB file) take 2.1 s at a 351 MiB peak; CodecPrivate bombs on 100 tracks stay under the shared 64 MiB budget.
+- fix/regex-default-limit (merged 07b63bd): confirmed. Zero limits mean a linear work budget, negative means unbounded, budget arithmetic saturates on 32-bit, FindAll shares one budget, the *String helpers' fail-open is documented. 27 hostile patterns at 1 M units all stop with ErrBacktrackLimit (at most 5.4 s per MB under 64 instructions, 33 s per MB at 1024). Only caller text/highlight sets its own limits; failing open there is cosmetic.
+- R1 (Medium, open): media/matroska parseTracks does not cap the track count, across all Tracks elements. 8,000,000 tracks in a 64 MB file: 3.0 GiB live heap, 19 s. Fix: DefaultMaxTracks (about 1024) and ErrTooLarge.
+- R2 (Medium, open; only when the pattern is untrusted): text/regex charset.go builds classes in O(n^2 log n) (addRange sorts every time, addString dedups linearly); a 300 KB class compiles in 10.8 s, a 200 KB v-flag \q class in 27.6 s. Fix: normalize once per class, dedup strings with a map, optionally cap pattern size.
+
+## Addendum 15 (2026-12-10): v0.5.0 release range
+
+Security auditor (Opus). Range radlib cf8ab36..07b63bd plus pre-merge reads of feat/dwg 9e1c2e1, exp/scan-2 and fix/dcz-large-dict (all merged by dcc5655); radui 4e99158..27f9a74.
+
+Verdict: TAG WITH KNOWN ISSUES (R1, R2). N1 (Low: image/bmp and image/ico stubs registered panicking decoders with image.Decode) was fixed before the tag (fix/stub-image-register, merged in dcc5655's history).
+
+- Batch-4 sketches (web/csp, web/dom, web/eventloop, web/layout, script/js, font/fontconfig, font/fontset, image/incremental, image/gfx/displaylist, web/wpt): no reachable parser of untrusted input; entry points panic or return ErrUnsupported. web/fetch header rules are linear and capped; IsBadPort matches the Fetch Standard. net/httpencoding ParseCodings is linear and capped at 4 codings.
+- sys/ffi/dynlink: builds and tests with CGO_ENABLED=0; the cgo file is behind the cgo tag; nothing else imports it; NOTICE carries Go's BSD licence.
+- sys/dbus, notify, tray, portal (c651183): reply senders checked, unused fds closed, portal replies checked. Remaining: replies to calls to unfollowed well-known names accept any sender (documented).
+- sys/serial, sys/win32 (e328c6d), markdown/gfx/colorspace (85c9600): hardening only.
+- radui a11y over AT-SPI: arguments type-checked, offsets clamped, hidden/disabled/read-only targets ignored, password fields expose dots only.
+- feat/dwg: writer only; WriteFile uses an O_EXCL temp file and rename; inputs capped. exp/scan-2: MaxPixels 2^27 and MaxShapes 10,000 by default, no model weights shipped.
+- Third-party data: WPT (BSD-3) and json-patch-tests (Apache-2.0 plus BSD) licences present. Neither repo has a root LICENSE file (predates the range; Josh to decide).
+- Secrets: none found in added lines or commit messages.

@@ -3950,6 +3950,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - text/ocr (#74, Windows): WinRT out-parameters are kept on the heap for the call, so a goroutine stack move can no longer make Windows write results into freed stack memory (sporadic "no OCR language installed", nil-pointer panics or memory corruption). Not yet run on a real Windows machine.
 - doc/pdf (#34, API break): UnsupportedFilterError is returned as *UnsupportedFilterError; use errors.As with a *UnsupportedFilterError target.
 - compress/brotli (#35, API break): `NewReader` returns `*Reader` (still an `io.ReadCloser`) instead of `io.ReadCloser`. Code that stores the result in an `io.Reader` or `io.ReadCloser` compiles unchanged. The decoder goroutine is now documented: read the stream to the end or call `Close`.
+- compress/bzip2 (#36, API break): `NewWriter(w, opt *WriterOptions)` and `Encode(src, opt *WriterOptions) ([]byte, error)` take the new `WriterOptions{Level}` (nil or a zero Level means level 9) instead of a level int, and `Encode` returns an error. Replace `NewWriter(w, 9)` with `NewWriter(w, nil)` and `NewWriter(w, n)` with `NewWriter(w, &bzip2.WriterOptions{Level: n})`.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

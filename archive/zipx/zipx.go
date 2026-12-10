@@ -185,7 +185,7 @@ func (e errReader) Close() error             { return nil }
 // payload". 7-Zip itself stores empty files, so use zip.Store for them.
 func RegisterCompressors(w *zip.Writer) {
 	w.RegisterCompressor(BZIP2, func(out io.Writer) (io.WriteCloser, error) {
-		return bzenc.NewWriter(out, 9)
+		return bzenc.NewWriter(out, nil)
 	})
 	w.RegisterCompressor(XZ, func(out io.Writer) (io.WriteCloser, error) {
 		return &lazyWriter{newW: func() (io.WriteCloser, error) { return xz.NewWriter(out, nil) }}, nil

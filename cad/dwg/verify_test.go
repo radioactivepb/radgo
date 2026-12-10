@@ -44,7 +44,7 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 			return
 		}
 		for i := 0; i < n; i++ {
-			e := f.ref(o.hs, 2)
+			e := o.ref(2)
 			if eo, ok := f.objs[e.h]; ok {
 				if eo.owner != o.handle {
 					m.fail(fmt.Errorf("entry %X owned by %X", e.h, eo.owner))
@@ -52,7 +52,7 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 			}
 		}
 		for i := 0; i < extra; i++ {
-			f.ref(o.hs, 3)
+			o.ref(3)
 		}
 	}
 	entry := func() {
@@ -80,12 +80,12 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		}
 		m.text()
 		m.bl()
-		f.ref(o.hs, 5)
-		blk := f.ref(o.hs, 3).h
-		f.ref(o.hs, 4)
-		f.ref(o.hs, 4)
-		end := f.ref(o.hs, 3).h
-		f.ref(o.hs, 5)
+		o.ref(5)
+		blk := o.ref(3).h
+		o.ref(4)
+		o.ref(4)
+		end := o.ref(3).h
+		o.ref(5)
 		for _, h := range []uint64{blk, end} {
 			if b, ok := f.objs[h]; !ok || (b.typ != typeBlock && b.typ != typeEndblk) {
 				return fmt.Errorf("BLOCK/ENDBLK %X", h)
@@ -136,12 +136,12 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.bd()
 		m.bs()
 		for i := 0; i < 3; i++ {
-			f.ref(o.hs, 5)
+			o.ref(5)
 		}
 	case typeAppid:
 		entry()
 		m.rc()
-		f.ref(o.hs, 5)
+		o.ref(5)
 	case typeDimstyle:
 		entry()
 		m.text()
@@ -177,11 +177,11 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.bs()
 		m.bit()
 		for i := 0; i < 6; i++ {
-			f.ref(o.hs, 5)
+			o.ref(5)
 		}
 	case typeDictionary, 500 + classDictWdflt:
-		if o.typ != typeDictionary && f.classes[o.typ] != "ACDBDICTIONARYWDFLT" {
-			return fmt.Errorf("class %q", f.classes[o.typ])
+		if o.typ != typeDictionary && f.classes[o.typ].dxf != "ACDBDICTIONARYWDFLT" {
+			return fmt.Errorf("class %q", f.classes[o.typ].dxf)
 		}
 		n := int(m.bl())
 		if n < 0 || n > m.left() {
@@ -193,14 +193,14 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 			m.text()
 		}
 		for i := 0; i < n; i++ {
-			f.ref(o.hs, 2)
+			o.ref(2)
 		}
 		if o.typ != typeDictionary {
-			f.ref(o.hs, 5)
+			o.ref(5)
 		}
 	case 500 + classPlaceholder:
-		if f.classes[o.typ] != "ACDBPLACEHOLDER" {
-			return fmt.Errorf("class %q", f.classes[o.typ])
+		if f.classes[o.typ].dxf != "ACDBPLACEHOLDER" {
+			return fmt.Errorf("class %q", f.classes[o.typ].dxf)
 		}
 	case typeMlinestyle:
 		m.text()
@@ -216,8 +216,8 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 			m.bs()
 		}
 	case 500 + classLayout:
-		if f.classes[o.typ] != "LAYOUT" {
-			return fmt.Errorf("class %q", f.classes[o.typ])
+		if f.classes[o.typ].dxf != "LAYOUT" {
+			return fmt.Errorf("class %q", f.classes[o.typ].dxf)
 		}
 		m.text()
 		m.text()
@@ -256,13 +256,13 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.bs()
 		m.bd3r()
 		m.bd3r()
-		br := f.ref(o.hs, 4)
+		br := o.ref(4)
 		if b, ok := f.objs[br.h]; !ok || b.typ != typeBlockHeader {
 			return fmt.Errorf("layout block record %X", br.h)
 		}
-		f.ref(o.hs, 4)
-		f.ref(o.hs, 5)
-		f.ref(o.hs, 5)
+		o.ref(4)
+		o.ref(5)
+		o.ref(5)
 	default:
 		if o.entity {
 			return nil // model space entities are decoded by toDrawing

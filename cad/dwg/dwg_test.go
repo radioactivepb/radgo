@@ -51,7 +51,12 @@ func normalize(d *drawing.Drawing) {
 		if st.ACI <= 0 && st.ACI != drawing.ACIByBlock || st.ACI > 256 {
 			st.ACI = drawing.NearestACI(st.Color)
 		}
+		// Read gives the palette colour of an index from 1 to 255, as
+		// cad/dxf's Read does.
 		st.Color = drawing.Color{}
+		if st.ACI > 0 && st.ACI < 256 {
+			st.Color = drawing.ACIColor(st.ACI)
+		}
 		st.TrueColor = false
 		if st.Lineweight > 0 {
 			st.Lineweight = drawing.Lineweights()[lwIndex(st.Lineweight)]
@@ -88,7 +93,9 @@ func normalize(d *drawing.Drawing) {
 			if t.TextStyle == "Standard" {
 				t.TextStyle = ""
 			}
-			t.Value = string((&builder{}).str(t.Value))
+			// Stored escaped (see str); Read expands the escapes and
+			// the %% control codes.
+			t.Value = controlCodes(decodeString(string(escape(t.Value))))
 		case *drawing.Arc:
 			typ, a0, a1 := arcStore(t.StartAngle, t.EndAngle)
 			if typ == typeCircle {
@@ -130,7 +137,7 @@ func TestRoundTrip(t *testing.T) {
 	got, _ := roundTrip(t, sample())
 	want := sample()
 	normalize(want)
-	normalize(got)
+	// got is in stored form already (see FuzzWrite).
 	if got.Layers[0].Name != "0" {
 		t.Fatalf("first layer %q", got.Layers[0].Name)
 	}
@@ -141,7 +148,7 @@ func TestRoundTrip(t *testing.T) {
 	if !reflect.DeepEqual(got.Linetypes, want.Linetypes) {
 		t.Errorf("linetypes: got %+v want %+v", got.Linetypes, want.Linetypes)
 	}
-	wantStyles := append([]drawing.TextStyle{{Name: "Standard", FontFile: "arial.ttf", Family: "arial"}}, want.TextStyles...)
+	wantStyles := want.TextStyles // Read leaves Standard out, as cad/dxf does
 	if !reflect.DeepEqual(got.TextStyles, wantStyles) {
 		t.Errorf("styles: got %+v want %+v", got.TextStyles, wantStyles)
 	}
@@ -349,10 +356,11 @@ func TestLongStrings(t *testing.T) {
 	if got.Entities[0].(*drawing.Text).Value != s {
 		t.Fatal("long text changed")
 	}
-	// Control characters become spaces, non-ASCII becomes \U+XXXX.
+	// Control characters become spaces; non-ASCII is stored as
+	// \U+XXXX, which Read expands.
 	d = &drawing.Drawing{Entities: []drawing.Entity{&drawing.Text{Height: 1, Value: "a\tb\nΩ"}}}
 	got, _ = roundTrip(t, d)
-	if v := got.Entities[0].(*drawing.Text).Value; v != `a b \U+03A9` {
+	if v := got.Entities[0].(*drawing.Text).Value; v != "a b Ω" {
 		t.Fatalf("value %q", v)
 	}
 }

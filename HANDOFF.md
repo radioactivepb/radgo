@@ -37,6 +37,8 @@ When Josh says "halt and prepare for handoff":
 
 ## Start here
 
+**Main-only reached and v0.5.0 released (project lead, 2026-12-10, about 12:30 AM CT):** every branch is merged or closed in both repos (RL 0, RU 0); Josh said "Once everything is down to just main on ui and lib. Release both as 0.5.0" (5:51 PM CT 12-09). radlib-go v0.5.0 is tagged first, then radui-go pins it in go.mod and is tagged v0.5.0. Release notes: release/v0.5.0-notes.md in each repo; security verdict TAG WITH KNOWN ISSUES (R1, R2; release/sec-v050-audit.md Addenda 14-15). Next work is TASKS.md L9-L19 and L28-L32, the "Needs Josh" list, and telling RadTrace and MentorSoft to pin v0.5.0. Everything above "Main-only reached" in this section is history.
+
 **Project lead resumed (Josh, 4:21 PM CT, 2026-12-09):** "Handoff complete. You may read HANDOFF and begin work." One project lead (a claude.ai project thread, Opus) runs both repos and reports to Josh directly. It staffs every rad-engineering-team role as short-lived in-session workers (table in TEAM.md "Current roster").
 
 **Run many workers at once (Josh, 4:35 PM CT, 2026-12-09, standing rule for every lead):** a lead may start multiple threads and multiple workers in parallel, one per independent task, each loading its `rad-engineering-team:engineer-<role>` skill. Use it to move faster; serialize only work that truly depends on other work. Every lead (this team or the other) staffs all the roles (senior, junior, reviewer, QA, security auditor, release), not only seniors.

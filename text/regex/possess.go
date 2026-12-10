@@ -1,5 +1,7 @@
 package regex
 
+import "sort"
+
 // Automatic possessification, as Oniguruma does: a greedy loop over one
 // character class that is followed by something that cannot begin with
 // a character of that class never needs to give characters back, since
@@ -44,11 +46,20 @@ func then(fi, follow firstInfo) firstInfo {
 	if !fi.nullable {
 		return fi
 	}
-	if follow.any {
+	if follow.any || tooWide(fi.set) || tooWide(follow.set) {
 		return firstInfo{any: true, nullable: follow.nullable}
+	}
+	if fi.set.subsetOf(follow.set) {
+		// The union is follow itself: share it instead of copying up to
+		// maxFirstRanges ranges per nullable item, as (?:a*)?(?:a*)?...
+		// in front of a wide follow set did (review of #57).
+		return firstInfo{set: follow.set, nullable: follow.nullable}
 	}
 	s := fi.set.clone()
 	s.addSet(follow.set)
+	if tooWide(s) {
+		return firstInfo{any: true, nullable: follow.nullable}
+	}
 	return firstInfo{set: s, nullable: follow.nullable}
 }
 
@@ -60,9 +71,33 @@ func possessify(n *node, cx ctx, follow firstInfo, depth int) {
 	}
 	switch n.kind {
 	case nSeq:
+		// follow grows from the right as nullable items are passed. Once
+		// it is a copy of its own (owned) it grows in place: a copy per
+		// item made X?Y?Z?... quadratic (security R8). Nothing keeps a
+		// follow set after the call it was passed to returns.
+		owned := false
 		for i := len(n.subs) - 1; i >= 0; i-- {
 			possessify(n.subs[i], cx, follow, depth+1)
-			follow = then(firstOf(n.subs[i], cx), follow)
+			fi := firstOf(n.subs[i], cx)
+			if owned && !fi.any && fi.nullable && !follow.any {
+				if fi.set.subsetOf(follow.set) {
+					continue
+				}
+				follow.set.addSet(fi.set)
+				// Keep it normalized: then reads it for every nullable
+				// child below, and a dirty set full of duplicates made
+				// that 2.6 times slower (review of #57).
+				follow.set.norm()
+				if tooWide(follow.set) {
+					follow, owned = firstInfo{any: true, nullable: follow.nullable}, false
+				}
+				continue
+			}
+			next := then(fi, follow)
+			// then copies exactly when it returns a union that is neither
+			// of its arguments' sets.
+			owned = !next.any && fi.nullable && !follow.any && next.set != follow.set
+			follow = next
 		}
 	case nAlt:
 		for _, s := range n.subs {
@@ -92,6 +127,24 @@ func possessify(n *node, cx ctx, follow firstInfo, depth int) {
 		inner := then(firstOf(body, cx), follow)
 		possessify(body, cx, inner, depth+1)
 	}
+}
+
+// subsetOf reports whether every member of s is in o. Strings are not
+// compared: a set with strings is reported as not a subset.
+func (s *charSet) subsetOf(o *charSet) bool {
+	if len(s.strings) > 0 || s.mayStr && !o.mayStr {
+		return false
+	}
+	s.norm()
+	o.norm()
+	j := 0
+	for _, a := range s.r {
+		j += sort.Search(len(o.r)-j, func(i int) bool { return o.r[j+i][1] >= a[0] })
+		if j == len(o.r) || o.r[j][0] > a[0] || o.r[j][1] < a[1] {
+			return false
+		}
+	}
+	return true
 }
 
 // intersects reports whether two sets share a code point.
@@ -205,10 +258,13 @@ func hasBackref(n *node, depth int) bool {
 
 // unionFirst is the first set of "a or b".
 func unionFirst(a, b firstInfo) firstInfo {
-	if a.any || b.any {
+	if a.any || b.any || tooWide(a.set) || tooWide(b.set) {
 		return firstInfo{any: true}
 	}
 	s := a.set.clone()
 	s.addSet(b.set)
+	if tooWide(s) {
+		return firstInfo{any: true}
+	}
 	return firstInfo{set: s, nullable: a.nullable || b.nullable}
 }

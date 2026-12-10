@@ -15,7 +15,7 @@ type firstInfo struct {
 // the first set of every node, and each answer walks the whole subtree:
 // without the memo a right-nested alternation 1900 deep took 1.5 s and
 // 733 MB (security R7). The set returned may be shared: callers clone it
-// before adding to it.
+// before adding to it (firstAcc does).
 func firstOf(n *node, cx ctx) firstInfo {
 	if cx.memo == nil {
 		return firstOfNode(n, cx)
@@ -122,34 +122,86 @@ func firstOfNode(n *node, cx ctx) firstInfo {
 		}
 		return fi
 	case nSeq:
-		acc := firstInfo{set: &charSet{}, nullable: true}
+		var acc firstAcc
 		for _, s := range n.subs {
 			fi := firstOf(s, cx)
-			if fi.any {
+			if fi.any || !acc.add(fi.set) {
 				return firstInfo{any: true}
 			}
-			acc.set = acc.set.clone()
-			acc.set.addSet(fi.set)
 			if !fi.nullable {
-				acc.nullable = false
-				break
+				return firstInfo{set: acc.result()}
 			}
 		}
-		return acc
+		return firstInfo{set: acc.result(), nullable: true}
 	case nAlt:
-		acc := firstInfo{set: &charSet{}}
+		var acc firstAcc
+		nullable := false
 		for _, s := range n.subs {
 			fi := firstOf(s, cx)
-			if fi.any {
+			if fi.any || !acc.add(fi.set) {
 				return firstInfo{any: true}
 			}
-			acc.set = acc.set.clone()
-			acc.set.addSet(fi.set)
-			acc.nullable = acc.nullable || fi.nullable
+			nullable = nullable || fi.nullable
 		}
-		return acc
+		return firstInfo{set: acc.result(), nullable: nullable}
 	}
 	return firstInfo{any: true}
+}
+
+// maxFirstRanges bounds the ranges in a first set built from the parts of
+// a sequence or alternation, or from a node and what follows it. A wider
+// set is reported as any, which every user of first sets treats as "no
+// information": no prefilter, no guard, no possessive loop. Those are
+// only optimizations, so matching is the same; the bound keeps compiling
+// linear in the pattern when sets are copied per nesting level (security
+// R8). Ordinary sets are far below it: \p{L} has about 650 ranges.
+const maxFirstRanges = 4096
+
+// tooWide reports whether s holds more than about maxFirstRanges ranges,
+// without normalizing it: appended keeps r within 2*clean+16 entries, so
+// a wide set is caught by the time r holds about twice the bound.
+func tooWide(s *charSet) bool {
+	if s.dirty {
+		return s.clean > maxFirstRanges || len(s.r) > 2*maxFirstRanges+16
+	}
+	return len(s.r) > maxFirstRanges
+}
+
+// firstAcc accumulates the union of first sets. The sets it is given may
+// be shared (firstOf memoizes them), so it keeps the first one as it is
+// and copies only when a second one with members is added; from then on
+// it adds in place. Copying the growing union once per part made
+// compiling quadratic in the width of a sequence or alternation (security
+// R8: 100,000 optional distinct characters took 70 s and 77 GiB).
+type firstAcc struct {
+	set   *charSet
+	owned bool
+}
+
+// add adds o to the union. It reports false when a union it had to build
+// is too wide (see maxFirstRanges); one set alone, such as a large class,
+// is kept as it is, since that costs no copy.
+func (a *firstAcc) add(o *charSet) bool {
+	switch {
+	case a.set == nil || !a.owned && len(a.set.r) == 0 && len(a.set.strings) == 0:
+		a.set = o
+		return true
+	case len(o.r) == 0 && len(o.strings) == 0:
+		return true
+	}
+	if !a.owned {
+		a.set, a.owned = a.set.clone(), true
+	}
+	a.set.addSet(o)
+	return !tooWide(a.set)
+}
+
+// result returns the union; it may be one of the sets added.
+func (a *firstAcc) result() *charSet {
+	if a.set == nil {
+		return &charSet{}
+	}
+	return a.set
 }
 
 func icaseClose(s *charSet, cx ctx) *charSet {

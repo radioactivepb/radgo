@@ -9,7 +9,8 @@ import (
 )
 
 // DecodeChain reads a .p12/.pfx bundle: the private key, its certificate
-// and the rest of the chain. Decode returns only the key and certificate.
+// and the rest of the chain. Decode reads only files with no CA
+// certificates.
 func Example() {
 	data, err := os.ReadFile("testdata/modern.p12")
 	if err != nil {
@@ -28,8 +29,10 @@ func Example() {
 	// true
 }
 
+// Decode reads a file that holds only a key and its certificate. A file
+// that also holds CA certificates needs DecodeChain.
 func ExampleDecode() {
-	data, err := os.ReadFile("testdata/modern.p12")
+	data, err := os.ReadFile("testdata/legacy.p12")
 	if err != nil {
 		panic(err)
 	}
@@ -38,7 +41,16 @@ func ExampleDecode() {
 		panic(err)
 	}
 	fmt.Printf("%T %v\n", key, cert != nil)
-	// Output: *rsa.PrivateKey true
+
+	data, err = os.ReadFile("testdata/modern.p12") // has a CA certificate
+	if err != nil {
+		panic(err)
+	}
+	_, _, err = pkcs12.Decode(data, "s3cret")
+	fmt.Println(errors.Is(err, pkcs12.ErrExtraCertificates))
+	// Output:
+	// *rsa.PrivateKey true
+	// true
 }
 
 // DecodeChainWith with AllowNoMAC reads a file that has no MAC, which

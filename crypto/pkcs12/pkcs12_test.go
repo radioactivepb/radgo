@@ -73,8 +73,12 @@ func TestDecodeOpenSSL(t *testing.T) {
 		if key == nil || leaf == nil || len(chain) != c.chain {
 			t.Errorf("%s: key %T leaf %v chain %d", c.file, key, leaf != nil, len(chain))
 		}
-		if k2, l2, err := Decode(data, c.pass); err != nil || k2 == nil || l2 == nil || !l2.Equal(leaf) {
-			t.Errorf("%s: Decode: key %T leaf %v err %v", c.file, k2, l2 != nil, err)
+		if c.chain == 0 {
+			if k2, l2, err := Decode(data, c.pass); err != nil || k2 == nil || l2 == nil || !l2.Equal(leaf) {
+				t.Errorf("%s: Decode: key %T leaf %v err %v", c.file, k2, l2 != nil, err)
+			}
+		} else if _, _, err := Decode(data, c.pass); !errors.Is(err, ErrExtraCertificates) {
+			t.Errorf("%s: Decode of a file with a chain: got %v, want ErrExtraCertificates", c.file, err)
 		}
 		if c.pass != "" {
 			if _, _, err := Decode(data, "wrong"); err != ErrIncorrectPassword {
@@ -84,6 +88,35 @@ func TestDecodeOpenSSL(t *testing.T) {
 				t.Errorf("%s: wrong password gave %v", c.file, err)
 			}
 		}
+	}
+}
+
+// Decode refuses a file with CA certificates instead of dropping them;
+// DecodeChain returns them. testdata/modern.p12 holds one CA certificate.
+func TestDecodeExtraCertificates(t *testing.T) {
+	data, err := os.ReadFile("testdata/modern.p12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, cert, err := Decode(data, "s3cret")
+	if !errors.Is(err, ErrExtraCertificates) {
+		t.Fatalf("Decode: got %v, want ErrExtraCertificates", err)
+	}
+	if key != nil || cert != nil {
+		t.Fatalf("Decode returned key %T cert %v with an error", key, cert != nil)
+	}
+	if want := "pkcs12: file holds 1 more certificate; use DecodeChain"; err.Error() != want {
+		t.Errorf("Decode error %q, want %q", err, want)
+	}
+	key, cert, caCerts, err := DecodeChain(data, "s3cret")
+	if err != nil {
+		t.Fatalf("DecodeChain: %v", err)
+	}
+	if key == nil || cert == nil || len(caCerts) != 1 {
+		t.Fatalf("DecodeChain: key %T cert %v caCerts %d", key, cert != nil, len(caCerts))
+	}
+	if got := (&extraCertsError{3}).Error(); got != "pkcs12: file holds 3 more certificates; use DecodeChain" {
+		t.Errorf("plural message %q", got)
 	}
 }
 

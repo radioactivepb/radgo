@@ -1,7 +1,8 @@
 // Package pkcs12 reads PKCS#12 (.p12 / .pfx) files: the private key, its
 // certificate and any CA certificates. Decode returns the key and its
-// certificate, as golang.org/x/crypto/pkcs12 does; DecodeChain also
-// returns the CA certificates:
+// certificate, as golang.org/x/crypto/pkcs12 does, and fails with an error
+// wrapping ErrExtraCertificates when the file holds other certificates
+// too; DecodeChain also returns the CA certificates:
 //
 //	key, cert, caCerts, err := pkcs12.DecodeChain(pfxData, password)
 //
@@ -50,6 +51,25 @@ var ErrIncorrectPassword = errors.New("pkcs12: wrong password")
 // protects its contents from tampering. DecodeChainWith with
 // DecodeOptions.AllowNoMAC accepts such files.
 var ErrNoMAC = errors.New("pkcs12: no MAC in data")
+
+// ErrExtraCertificates is wrapped by the error Decode returns when the
+// file holds certificates other than the private key's own (usually the
+// CA chain). Decode never drops them silently; use DecodeChain to get
+// them.
+var ErrExtraCertificates = errors.New("pkcs12: file holds more certificates than the key's own; use DecodeChain")
+
+// extraCertsError is the error Decode returns for a file with n
+// certificates besides the key's own. It wraps ErrExtraCertificates.
+type extraCertsError struct{ n int }
+
+func (e *extraCertsError) Error() string {
+	if e.n == 1 {
+		return "pkcs12: file holds 1 more certificate; use DecodeChain"
+	}
+	return fmt.Sprintf("pkcs12: file holds %d more certificates; use DecodeChain", e.n)
+}
+
+func (e *extraCertsError) Unwrap() error { return ErrExtraCertificates }
 
 // ErrTooLarge is wrapped by the error returned when a file goes over one of
 // the limits in DecodeOptions: iterations per key derivation, iterations
@@ -214,20 +234,25 @@ type encryptedPrivateKeyInfo struct {
 
 // Decode reads a PKCS#12 file and returns its private key and the
 // certificate that belongs to it, like golang.org/x/crypto/pkcs12.Decode.
-// Any other certificates in the file (usually the CA chain) are not
-// returned; use DecodeChain to get them.
+// A file that holds any other certificates (usually the CA chain) is
+// rejected with an error wrapping ErrExtraCertificates, as x/crypto
+// rejects it, so a chain is never dropped silently; use DecodeChain for
+// such files.
 //
-// Decode is DecodeChainWith(pfxData, password, nil) without the CA
-// certificates: a file must carry a MAC (a file without one is rejected
-// with an error wrapping ErrNoMAC) and the default limits apply
+// Decode is DecodeChainWith(pfxData, password, nil) for a file with no
+// CA certificates: a file must carry a MAC (a file without one is
+// rejected with an error wrapping ErrNoMAC) and the default limits apply
 // (DefaultMaxIterations per key derivation, DefaultMaxTotalIterations for
 // the whole file, DefaultMaxBags bags); going over a limit returns an
 // error wrapping ErrTooLarge. A wrong password returns
 // ErrIncorrectPassword. Decode is safe for concurrent use.
 func Decode(pfxData []byte, password string) (privateKey any, certificate *x509.Certificate, err error) {
-	k, c, _, err := DecodeChainWith(pfxData, password, nil)
+	k, c, caCerts, err := DecodeChainWith(pfxData, password, nil)
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(caCerts) > 0 {
+		return nil, nil, &extraCertsError{len(caCerts)}
 	}
 	return k, c, nil
 }
@@ -236,7 +261,9 @@ func Decode(pfxData []byte, password string) (privateKey any, certificate *x509.
 // certificate that belongs to it and the remaining certificates (usually
 // the CA chain), like software.sslmate.com/src/go-pkcs12.DecodeChain.
 // It is DecodeChainWith(pfxData, password, nil), with the same MAC
-// requirement, limits and errors as Decode. It is safe for concurrent use.
+// requirement, limits and errors as Decode, except that other
+// certificates are returned in caCerts instead of being an error. It is
+// safe for concurrent use.
 func DecodeChain(pfxData []byte, password string) (privateKey any, certificate *x509.Certificate, caCerts []*x509.Certificate, err error) {
 	return DecodeChainWith(pfxData, password, nil)
 }

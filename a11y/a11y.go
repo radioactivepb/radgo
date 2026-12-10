@@ -61,13 +61,14 @@ package a11y
 
 import (
 	"errors"
+	"fmt"
 
 	"git.radon.win/radon/radui-go/gfx"
 )
 
 // ErrUnsupported is returned by Open where there is no accessibility
 // service to talk to.
-var ErrUnsupported = errors.New("a11y: no accessibility service")
+var ErrUnsupported = fmt.Errorf("a11y: no accessibility service: %w", errors.ErrUnsupported)
 
 // Role is what kind of thing a node is.
 type Role uint8

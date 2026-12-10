@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Content coding names, in the normalized form ParseCodings returns and
@@ -113,7 +115,7 @@ var (
 	// (including dcb and dcz): from ParseCodings and NewReader, and from
 	// RoundTrip only with Transport.RejectUnknown. RoundTrip also returns
 	// it for an AcceptEncoding entry it cannot send.
-	ErrUnsupported error = unsupportedError("httpencoding: unsupported content coding")
+	ErrUnsupported = errs.Unsupported("httpencoding: unsupported content coding")
 	// ErrTooManyCodings reports a chain longer than MaxCodings.
 	ErrTooManyCodings = errors.New("httpencoding: too many content codings")
 	// ErrPartial reports a 206 (Partial Content) response with a content
@@ -459,11 +461,3 @@ type Transport struct {
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	panic("unimplemented")
 }
-
-// unsupportedError keeps the sentinel text unchanged while matching
-// errors.ErrUnsupported.
-type unsupportedError string
-
-func (e unsupportedError) Error() string { return string(e) }
-
-func (e unsupportedError) Is(target error) bool { return target == errors.ErrUnsupported }

@@ -35,6 +35,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // App identifies the program being registered.
@@ -77,7 +79,7 @@ type Types struct {
 
 // Errors.
 var (
-	ErrUnsupported = fmt.Errorf("assoc: not supported on this system: %w", errors.ErrUnsupported)
+	ErrUnsupported = errs.Unsupported("assoc: not supported on this system")
 	ErrNotBundled  = errors.New("assoc: the program is not running from an app bundle")
 )
 

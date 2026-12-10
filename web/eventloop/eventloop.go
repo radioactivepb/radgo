@@ -125,6 +125,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Errors returned or wrapped by this package. Compare with errors.Is.
@@ -185,7 +187,7 @@ var (
 	// ErrUnsupported is returned for features this loop kind does not
 	// have yet, such as animation frames on a worker global. It wraps
 	// errors.ErrUnsupported.
-	ErrUnsupported = fmt.Errorf("eventloop: %w", errors.ErrUnsupported)
+	ErrUnsupported = errs.Unsupported("eventloop: unsupported operation")
 
 	// ErrWrongGoroutine is wrapped by the panic value raised when an
 	// owner-only method is called off the owner goroutine, or a driver
@@ -423,4 +425,4 @@ func (l *Loop) CurrentSource() TaskSource { panic("sketch") }
 
 // errUnimplemented is returned by sketch stubs that have an error
 // result. It wraps errors.ErrUnsupported.
-var errUnimplemented = fmt.Errorf("eventloop: not implemented: %w", errors.ErrUnsupported)
+var errUnimplemented = errs.Unsupported("eventloop: not implemented")

@@ -29,13 +29,14 @@ package idle
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // ErrUnsupported is returned when no source of idle time or lock state
 // is available.
-var ErrUnsupported = fmt.Errorf("idle: not available on this system: %w", errors.ErrUnsupported)
+var ErrUnsupported = errs.Unsupported("idle: not available on this system")
 
 // Event reports a change: the user went idle (past the Watch threshold)
 // or came back, or the screen locked or unlocked.

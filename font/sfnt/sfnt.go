@@ -11,6 +11,8 @@ package sfnt
 import (
 	"errors"
 	"fmt"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // GlyphID indexes a glyph in a font. Glyph 0 is .notdef.
@@ -21,7 +23,7 @@ var (
 	ErrNotSfnt     = errors.New("sfnt: not a TrueType or OpenType font")
 	ErrMissing     = errors.New("sfnt: required table missing")
 	ErrMalformed   = errors.New("sfnt: malformed font")
-	ErrUnsupported = fmt.Errorf("sfnt: unsupported font format: %w", errors.ErrUnsupported)
+	ErrUnsupported = errs.Unsupported("sfnt: unsupported font format")
 	ErrNoGlyph     = errors.New("sfnt: glyph index out of range")
 )
 

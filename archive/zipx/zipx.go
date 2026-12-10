@@ -29,6 +29,7 @@ import (
 	"git.radon.win/radon/radlib-go/compress/ppmd"
 	"git.radon.win/radon/radlib-go/compress/xz"
 	"git.radon.win/radon/radlib-go/compress/zstd"
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Compression methods beyond zip.Store and zip.Deflate.
@@ -47,7 +48,7 @@ var (
 	ErrPassword    = errors.New("zipx: wrong password")
 	ErrNeedPass    = errors.New("zipx: entry is encrypted; a password is needed")
 	ErrAuth        = errors.New("zipx: encrypted data failed authentication")
-	ErrUnsupported = fmt.Errorf("zipx: unsupported compression method: %w", errors.ErrUnsupported)
+	ErrUnsupported = errs.Unsupported("zipx: unsupported compression method")
 	ErrChecksum    = errors.New("zipx: checksum mismatch")
 )
 

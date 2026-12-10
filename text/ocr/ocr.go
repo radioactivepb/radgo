@@ -7,13 +7,15 @@ import (
 	"image"
 	"reflect"
 	"strings"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Errors returned by the engines.
 var (
 	// ErrUnsupported is returned by NewWindows on systems without
 	// Windows.Media.Ocr, and when no OCR language is installed.
-	ErrUnsupported = fmt.Errorf("ocr: engine not available on this system: %w", errors.ErrUnsupported)
+	ErrUnsupported = errs.Unsupported("ocr: engine not available on this system")
 	// ErrTooLarge is returned for images over Options.MaxPixels.
 	ErrTooLarge = errors.New("ocr: image too large")
 	// ErrModel is returned when the embedded model cannot be loaded.

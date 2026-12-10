@@ -26,6 +26,7 @@ import (
 	"math/big"
 
 	"git.radon.win/radon/radlib-go/encoding/cbor"
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Algorithm identifiers (IANA COSE Algorithms registry).
@@ -64,7 +65,7 @@ const MaxRSABits = 16384
 
 // ErrUnsupported is returned (wrapped) for keys and algorithms this
 // package cannot use.
-var ErrUnsupported = fmt.Errorf("cose: unsupported: %w", errors.ErrUnsupported)
+var ErrUnsupported = errs.Unsupported("cose: unsupported")
 
 // ErrVerification is returned when a signature does not verify.
 var ErrVerification = errors.New("cose: signature verification failed")

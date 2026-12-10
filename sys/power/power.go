@@ -37,9 +37,9 @@ package power
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // State is what a battery is doing.
@@ -115,7 +115,7 @@ type Event struct {
 
 // ErrUnsupported is returned where the system offers no way to do
 // something.
-var ErrUnsupported = fmt.Errorf("power: not supported on this system: %w", errors.ErrUnsupported)
+var ErrUnsupported = errs.Unsupported("power: not supported on this system")
 
 // Watch reports power events until ctx ends, which closes the channel.
 // The status is read every interval (at most once a second; 0 means a

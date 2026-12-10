@@ -15,9 +15,9 @@
 package autostart
 
 import (
-	"errors"
-	"fmt"
 	"os"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // App describes the program to start at login.
@@ -38,7 +38,7 @@ type App struct {
 }
 
 // ErrUnsupported is returned on systems without autostart support.
-var ErrUnsupported = fmt.Errorf("autostart: not supported on this system: %w", errors.ErrUnsupported)
+var ErrUnsupported = errs.Unsupported("autostart: not supported on this system")
 
 func (a App) command() ([]string, error) {
 	cmd := a.Exec

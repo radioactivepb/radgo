@@ -3,12 +3,14 @@ package av1
 import (
 	"errors"
 	"fmt"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 const obuSequenceHeader = 1
 
 var (
-	errUnsupported = fmt.Errorf("av1: unsupported feature: %w", errors.ErrUnsupported)
+	errUnsupported = errs.Unsupported("av1: unsupported feature")
 	errInvalid     = errors.New("av1: invalid bitstream")
 )
 

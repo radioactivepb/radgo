@@ -8,9 +8,9 @@
 package media
 
 import (
-	"errors"
-	"fmt"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 // Kind is the type of a track.
@@ -155,7 +155,7 @@ type Muxer interface {
 
 // ErrUnsupported is returned for valid files that use a feature the
 // package does not implement.
-var ErrUnsupported = fmt.Errorf("media: unsupported feature: %w", errors.ErrUnsupported)
+var ErrUnsupported = errs.Unsupported("media: unsupported feature")
 
 // ToDuration converts ticks in the given time base to a time.Duration,
 // without overflow for any timestamp that fits a Duration.

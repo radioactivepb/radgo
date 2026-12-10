@@ -2,24 +2,15 @@ package av1
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 )
 
 func TestErrUnsupportedWrapsStd(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-	}{
-		{"sentinel", errUnsupported},
+	if !errors.Is(fmt.Errorf("x: %w", errUnsupported), errors.ErrUnsupported) {
+		t.Fatal("wrapped sentinel does not match errors.ErrUnsupported")
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if !errors.Is(tc.err, errors.ErrUnsupported) {
-				t.Fatalf("%v does not match errors.ErrUnsupported", tc.err)
-			}
-			if tc.err != errUnsupported {
-				t.Fatalf("sentinel identity changed")
-			}
-		})
+	if got, want := errUnsupported.Error(), "av1: unsupported feature"; got != want {
+		t.Fatalf("text = %q, want %q (v0.5.0)", got, want)
 	}
 }

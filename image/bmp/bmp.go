@@ -2,11 +2,11 @@ package bmp
 
 import (
 	"errors"
-	"fmt"
 	"image"
 	"io"
 
 	"git.radon.win/radon/radlib-go/image/icc"
+	"git.radon.win/radon/radlib-go/internal/errs"
 )
 
 const sketch = "bmp: API sketch, not implemented"
@@ -41,7 +41,7 @@ var (
 	// ErrUnsupported reports a valid variant that browsers refuse and so
 	// does this package: OS/2 Huffman 1D, BI_JPEG and BI_PNG without
 	// Decoder.AllowEmbedded, and a zero DIBKind.
-	ErrUnsupported = fmt.Errorf("bmp: unsupported BMP variant: %w", errors.ErrUnsupported)
+	ErrUnsupported = errs.Unsupported("bmp: unsupported BMP variant")
 )
 
 // HeaderKind is the info header variant, chosen from its size field. The

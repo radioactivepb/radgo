@@ -129,7 +129,13 @@ func (p *Page) displayMatrix(scale float64) Matrix {
 
 // Chars returns the page's characters in content-stream order. When the
 // page's content is incomplete (see Page.Contents), Chars returns the
-// characters of the content it read together with the error.
+// characters of the content it read together with the error. The same
+// holds when a form XObject or Type 3 glyph procedure the page draws is
+// left out for a limit: past Options.MaxStreamSize decoded for the page's
+// forms and glyph procedures in all, a stream over MaxStreamSize, or a
+// spent Options.MaxDecodeTotal; the error then wraps ErrTooLarge or
+// ErrDecodeBudget. Forms and procedures that fail for other reasons
+// (corrupt data) are skipped without an error.
 func (p *Page) Chars() ([]Char, error) {
 	ps := p.r.pagePass(p)
 	data, err := p.contents(ps)
@@ -141,13 +147,30 @@ func (p *Page) Chars() ([]Char, error) {
 	in.ps = ps
 	in.run(data, p.Resources)
 	in.annotations(p, false)
-	return dev.chars, err
+	return dev.chars, joinPageErr(p.Index, err, in.err)
+}
+
+// joinPageErr adds skipped, the reason a form XObject or Type 3 glyph
+// procedure was left out, to err, the error of Page.contents (nil or a
+// *pageContentError), so the result wraps both.
+func joinPageErr(index int, err, skipped error) error {
+	if skipped == nil {
+		return err
+	}
+	var pe *pageContentError
+	if !errors.As(err, &pe) {
+		return &pageContentError{Index: index, Err: skipped}
+	}
+	if !errors.Is(pe.Err, skipped) {
+		pe.Err = fmt.Errorf("%w; %w", pe.Err, skipped)
+	}
+	return pe
 }
 
 // Text returns the page's text in reading order: words joined by spaces,
 // lines by newlines and blocks (paragraphs, columns) by blank lines. When
-// the page's content is incomplete (see Page.Contents), Text returns the
-// text of the content it read together with the error.
+// the page's content is incomplete (see Page.Contents and Page.Chars), Text
+// returns the text of the content it read together with the error.
 func (p *Page) Text() (string, error) {
 	chars, err := p.Chars()
 	if chars == nil && err != nil {

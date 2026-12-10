@@ -7,8 +7,12 @@
 // library's. Frames come back in the shared image/anim model; use
 // anim.Compositor to render them.
 //
-// As browsers do, a file whose animation chunks are malformed decodes as
-// its still default image rather than failing.
+// As browsers do, and as the APNG specification asks, a file whose
+// animation chunks are malformed decodes as its still default image rather
+// than failing. A well-formed animation that is too large is different: it
+// is a limit hit, not a broken file, so DecodeAll returns ErrTooLarge (as
+// image/webp and image/gifanim do) and a caller can tell it from a still
+// PNG.
 package apng
 
 import (
@@ -30,8 +34,8 @@ var (
 	// ErrFormat reports data that is not a PNG file.
 	ErrFormat = errors.New("apng: not a PNG file")
 	errAnim   = errors.New("apng: malformed animation chunks")
-	// ErrTooLarge reports a canvas over MaxPixels. Frames over
-	// MaxTotalBytes are not an error: DecodeAll gives the default image.
+	// ErrTooLarge reports a canvas over MaxPixels, or (from DecodeAll)
+	// animation frames whose decoded bytes together exceed MaxTotalBytes.
 	ErrTooLarge = errors.New("apng: image too large")
 	errTooBig   = ErrTooLarge
 )
@@ -338,9 +342,51 @@ func (d *Decoder) Parse(data []byte) (*Info, error) {
 	return info, nil
 }
 
-// DecodeAll decodes every frame. A still PNG, or an APNG whose animation
-// is malformed or whose frames together exceed MaxTotalBytes, gives one
-// frame: the default image. A canvas over MaxPixels is ErrTooLarge.
+// decodeFrame decodes frame i of frames into an anim.Frame.
+func decodeFrame(ihdr []byte, shared []chunk, frames []frameSrc, i int) (anim.Frame, error) {
+	f := &frames[i]
+	img, err := frameImage(ihdr, shared, f)
+	if err != nil {
+		return anim.Frame{}, err
+	}
+	c := f.ctl
+	den := int64(c.delayDen)
+	if den == 0 {
+		den = 100
+	}
+	disp := anim.Dispose(c.dispose)
+	if i == 0 && disp == anim.DisposePrevious {
+		disp = anim.DisposeBackground
+	}
+	blend := anim.BlendSource
+	if c.blend == 1 {
+		blend = anim.BlendOver
+	}
+	return anim.Frame{
+		Image:    toNRGBA(img, image.Pt(c.x, c.y)),
+		Duration: time.Duration(int64(c.delayNum) * int64(time.Second) / den),
+		Dispose:  disp,
+		Blend:    blend,
+	}, nil
+}
+
+// stillFrame decodes the default image with image/png.
+func stillFrame(data []byte) (anim.Frame, error) {
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return anim.Frame{}, err
+	}
+	return anim.Frame{Image: toNRGBA(img, image.Point{}), Blend: anim.BlendSource}, nil
+}
+
+// DecodeAll decodes every frame.
+//
+// A still PNG, or an APNG whose animation chunks are malformed or whose
+// frames fail to decode, gives one frame: the default image (Info.Animated
+// is false), as the APNG specification asks. A canvas over MaxPixels, or a
+// well-formed animation whose frames together exceed MaxTotalBytes, is
+// ErrTooLarge; the budget is checked from the frame headers before any
+// pixel is decoded.
 func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error) {
 	cs, err := readChunks(data)
 	if err != nil {
@@ -357,39 +403,17 @@ func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error) {
 		for _, f := range frames {
 			total += 4 * int64(f.ctl.w) * int64(f.ctl.h)
 			if total > limit {
-				ok = false
-				break
+				return nil, nil, errTooBig
 			}
 		}
-	}
-	if ok {
-		var fr []anim.Frame
+		fr := make([]anim.Frame, 0, len(frames))
 		for i := range frames {
-			f := &frames[i]
-			img, err := frameImage(cs[0].data, shared, f)
+			f, err := decodeFrame(cs[0].data, shared, frames, i)
 			if err != nil {
 				ok = false
 				break
 			}
-			c := f.ctl
-			den := int64(c.delayDen)
-			if den == 0 {
-				den = 100
-			}
-			disp := anim.Dispose(c.dispose)
-			if i == 0 && disp == anim.DisposePrevious {
-				disp = anim.DisposeBackground
-			}
-			blend := anim.BlendSource
-			if c.blend == 1 {
-				blend = anim.BlendOver
-			}
-			fr = append(fr, anim.Frame{
-				Image:    toNRGBA(img, image.Pt(c.x, c.y)),
-				Duration: time.Duration(int64(c.delayNum) * int64(time.Second) / den),
-				Dispose:  disp,
-				Blend:    blend,
-			})
+			fr = append(fr, f)
 		}
 		if ok {
 			a.Frames = fr
@@ -400,29 +424,54 @@ func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error) {
 		}
 	}
 	// Still image, or animation we could not use: the default image.
-	img, err := png.Decode(bytes.NewReader(data))
+	f, err := stillFrame(data)
 	if err != nil {
 		return nil, nil, err
 	}
 	info.Animated = false
 	info.Frames = 1
-	a.Frames = []anim.Frame{{Image: toNRGBA(img, image.Point{}), Blend: anim.BlendSource}}
+	a.Frames = []anim.Frame{f}
 	return a, info, nil
 }
 
-// Decode returns the first frame of an animation, or the image of a still
-// PNG. For an APNG whose default image is hidden that is the first
-// animation frame, not the default image (image/png returns the latter).
+// Decode returns the first frame of an animation, composited on a
+// transparent canvas, or the image of a still PNG. For an APNG whose
+// default image is hidden that is the first animation frame, not the
+// default image (image/png returns the latter).
+//
+// Decode decodes only that one frame, under DefaultMaxPixels; the other
+// frames are not decoded, so MaxTotalBytes does not apply and a broken
+// later frame does not matter. Malformed animation chunks, or a first
+// frame that fails to decode, give the default image.
 func Decode(r io.Reader) (image.Image, error) {
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
 	}
-	a, _, err := (&Decoder{}).DecodeAll(data)
+	return (&Decoder{}).decodeFirst(data)
+}
+
+func (d *Decoder) decodeFirst(data []byte) (image.Image, error) {
+	cs, err := readChunks(data)
 	if err != nil {
 		return nil, err
 	}
-	c := anim.NewCompositor(a)
+	info := &Info{}
+	shared, frames, ok := parse(cs, info)
+	if info.Width <= 0 || info.Height <= 0 || int64(info.Width)*int64(info.Height) > int64(d.max()) {
+		return nil, errTooBig
+	}
+	var f anim.Frame
+	if ok {
+		f, err = decodeFrame(cs[0].data, shared, frames, 0)
+		ok = err == nil
+	}
+	if !ok {
+		if f, err = stillFrame(data); err != nil {
+			return nil, err
+		}
+	}
+	c := anim.NewCompositor(&anim.Animation{Width: info.Width, Height: info.Height, Frames: []anim.Frame{f}})
 	canvas, _, _ := c.Next()
 	return canvas, nil
 }

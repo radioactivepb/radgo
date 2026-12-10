@@ -55,6 +55,46 @@ func TestEncryption(t *testing.T) {
 	}
 }
 
+// Object 0 is always the head of the free list. An xref entry marking it
+// in use must not load whatever object sits at its offset: that object
+// would come back under another object's Ref (issue #82).
+func TestObjectZeroRefused(t *testing.T) {
+	doc := budgetPDF(
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 0 0 R >>",
+		"<< /Length 3 >>\nstream\nq Q\nendstream",
+	)
+	off := bytes.Index(doc, []byte("4 0 obj"))
+	doc = bytes.Replace(doc, []byte("0000000000 65535 f \n"), fmt.Appendf(nil, "%010d 00000 n \n", off), 1)
+	r, err := Open(bytes.NewReader(doc), int64(len(doc)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Repaired() {
+		t.Fatal("file was repaired; the test needs its xref table")
+	}
+	if o := r.Object(Ref{}); o != nil {
+		t.Errorf("Object(0) = %#v, want nil", o)
+	}
+	if nums := r.Objects(); len(nums) == 0 || nums[0] == 0 {
+		t.Errorf("Objects = %v, want no object 0", nums)
+	}
+	if o := r.Resolve(Ref{}); o != nil {
+		t.Errorf("Resolve(0 0 R) = %#v, want nil", o)
+	}
+	p, err := r.Page(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := p.Contents(); len(b) != 0 || err != nil {
+		t.Errorf("Contents = %q, %v; want none from 0 0 R", b, err)
+	}
+	if s, ok := r.Object(Ref{Num: 4}).(*Stream); !ok || s.Ref != (Ref{Num: 4}) {
+		t.Errorf("Object(4) = %#v, want the stream as 4 0 R", r.Object(Ref{Num: 4}))
+	}
+}
+
 func TestLexer(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"123", "123"},

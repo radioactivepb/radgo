@@ -676,10 +676,10 @@ func (r *Reader) Resolve(o Object) Object {
 	return r.resolve(o)
 }
 
-// ResolveErr is Resolve, except that a nil result caused by
-// Options.MaxDecodeTotal being spent comes with an error wrapping
-// [ErrDecodeBudget]. A missing, free or broken object still gives nil
-// and no error.
+// ResolveErr is Resolve with an error. The error is nil unless the object
+// could not be loaded for a reason other than the file's content; today
+// that is only Options.MaxDecodeTotal being spent (an error wrapping
+// [ErrDecodeBudget]). A missing or free object gives nil and no error.
 func (r *Reader) ResolveErr(o Object) (Object, error) {
 	if _, ok := o.(Ref); !ok {
 		return o, nil
@@ -724,10 +724,10 @@ func (r *Reader) Object(ref Ref) Object {
 	return r.object(ref)
 }
 
-// ObjectErr is Object, except that a nil result caused by
-// Options.MaxDecodeTotal being spent comes with an error wrapping
-// [ErrDecodeBudget]. A missing, free or broken object still gives nil
-// and no error.
+// ObjectErr is Object with an error. The error is nil unless the object
+// could not be loaded for a reason other than the file's content; today
+// that is only Options.MaxDecodeTotal being spent (an error wrapping
+// [ErrDecodeBudget]). A missing or free object gives nil and no error.
 func (r *Reader) ObjectErr(ref Ref) (Object, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -76,8 +76,18 @@ const (
 // Options.MaxPolys.
 var ErrTooLarge = errors.New("outlinetext: too many polygons")
 
+// ErrBadOption is returned, wrapped with the option's name, by [New] for
+// an option that is NaN.
+var ErrBadOption = errors.New("outlinetext: invalid option")
+
+// maxGapSpaces is the most spaces one gap between characters adds to a
+// run, however wide the gap (see Options.MaxGapEm).
+const maxGapSpaces = 32
+
 // Options tune recognition. Sizes are in drawing units. The zero value and
-// nil are the defaults.
+// nil are the defaults. A NaN in any float64 field is refused by [New]
+// with [ErrBadOption]; an infinity is allowed and means what the field's
+// comparison makes of it (for example, no limit).
 type Options struct {
 	// MinScore is the match score, 0 to 1, a glyph needs. Zero means
 	// DefaultMinScore.
@@ -91,7 +101,8 @@ type Options struct {
 	// means touching only.
 	TouchEps float64
 	// MaxGapEm: a larger gap between characters, in em, splits a run.
-	// Zero means 1.
+	// Zero means 1; +Inf means gaps never split a run. A gap adds one
+	// space per space width it spans, at most 32.
 	MaxGapEm float64
 	// SpaceRatio is the gap, in space widths, that counts as a space.
 	// Zero means 0.5.
@@ -159,6 +170,18 @@ func New(opt *Options) (*Recognizer, error) {
 	var o Options
 	if opt != nil {
 		o = *opt
+	}
+	for _, f := range []struct {
+		name string
+		v    float64
+	}{
+		{"MinScore", o.MinScore}, {"MaxCapH", o.MaxCapH}, {"MinCapH", o.MinCapH},
+		{"TouchEps", o.TouchEps}, {"MaxGapEm", o.MaxGapEm}, {"SpaceRatio", o.SpaceRatio},
+		{"ShapeTol", o.ShapeTol}, {"MaxPairSolidity", o.MaxPairSolidity},
+	} {
+		if math.IsNaN(f.v) {
+			return nil, fmt.Errorf("%w: %s is NaN", ErrBadOption, f.name)
+		}
 	}
 	if o.ShapeTol == 0 {
 		o.ShapeTol = DefaultShapeTol
@@ -1050,6 +1073,18 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 	return runs, total
 }
 
+// gapSpaces returns the spaces a gap of sp space widths adds to a run: sp
+// rounded, at least 1 and at most maxGapSpaces, so a huge MaxGapEm (or a
+// font with a zero-width space, making sp infinite) cannot add an
+// unbounded number. The caller has checked sp > SpaceRatio.
+func gapSpaces(sp float64) int {
+	sp = math.Round(sp)
+	if !(sp > 1) { // also NaN
+		return 1
+	}
+	return int(min(sp, maxGapSpaces))
+}
+
 // pass2 recognises the clusters of a line at a fixed em size and baseline.
 func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, float64) {
 	if r.opt.MinCapH > 0 && em*f.capH < r.opt.MinCapH {
@@ -1132,7 +1167,7 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 				if gap > r.opt.MaxGapEm*em || gap < -0.4*em {
 					flush()
 				} else if sp := gap / (f.spaceAdv * em); sp > r.opt.SpaceRatio {
-					for k := 0; k < int(math.Round(sp)) || k == 0; k++ {
+					for k := range gapSpaces(sp) {
 						o := ox - gap + float64(k)*f.spaceAdv*em
 						cur.Glyphs = append(cur.Glyphs, Glyph{Rune: " ",
 							Origin: unrotPt(drawing.Point{X: o, Y: base}, a),

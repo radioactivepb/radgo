@@ -125,7 +125,9 @@ func (p *Page) displayMatrix(scale float64) Matrix {
 	return m.Mul(Matrix{s, 0, 0, s, 0, 0})
 }
 
-// Chars returns the page's characters in content-stream order.
+// Chars returns the page's characters in content-stream order. When the
+// page's content is incomplete (see Page.Contents), Chars returns the
+// characters of the content it read together with the error.
 func (p *Page) Chars() ([]Char, error) {
 	ps := p.r.pagePass(p)
 	data, err := p.contents(ps)
@@ -137,29 +139,33 @@ func (p *Page) Chars() ([]Char, error) {
 	in.ps = ps
 	in.run(data, p.Resources)
 	in.annotations(p, false)
-	return dev.chars, nil
+	return dev.chars, err
 }
 
 // Text returns the page's text in reading order: words joined by spaces,
-// lines by newlines and blocks (paragraphs, columns) by blank lines.
+// lines by newlines and blocks (paragraphs, columns) by blank lines. When
+// the page's content is incomplete (see Page.Contents), Text returns the
+// text of the content it read together with the error.
 func (p *Page) Text() (string, error) {
 	chars, err := p.Chars()
-	if err != nil {
+	if chars == nil && err != nil {
 		return "", err
 	}
-	return LayoutText(chars), nil
+	return LayoutText(chars), err
 }
 
 // Text returns the text of every page, each page ending with a form feed
-// (as pdftotext writes it).
+// (as pdftotext writes it). It stops at the first page that fails and
+// returns the text so far, that page's partial text included, with the
+// error.
 func (r *Reader) Text() (string, error) {
 	var b strings.Builder
 	for _, p := range r.Pages() {
 		t, err := p.Text()
+		b.WriteString(t) // a page cut short gives its partial text
 		if err != nil {
 			return b.String(), err
 		}
-		b.WriteString(t)
 		b.WriteByte('\f')
 	}
 	return b.String(), nil

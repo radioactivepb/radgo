@@ -44,7 +44,9 @@
 //
 // Before that, [ArcsFromSegments] turns a flattened polyline into lines
 // and arcs, and [BezierToArc] turns a Bézier that is really a circular arc
-// into one; [MergeArcs] then merges arcs that continue each other. Pass
+// into one; [MergeArcs] then merges arcs that continue each other.
+// [MergeNearCollinear] merges lines that continue each other almost
+// straight, as the pieces of a line traced from a scan do. Pass
 // only lines to [MergeCollinear] and only arcs (or pieces with no radius,
 // which it keeps as they are) to [MergeArcs]. [FitCircle] and
 // [FitEllipseAxis] are the least-squares fits underneath.
@@ -65,7 +67,8 @@
 //
 // Work is linear in the input apart from documented bounds:
 // [ArcOptions.MaxArcSegments] for arc growth, [DefaultMaxUnionEdges] for
-// [UnionRings], and at most 64 ends looked at per point (within about 4·tol) in [Join].
+// [UnionRings], at most 64 ends looked at per point (within about 4·tol) in [Join],
+// and the grid and run limits of [MergeNearCollinear].
 //
 // # Status
 //

@@ -69,3 +69,21 @@ func ExampleBezierToArc() {
 	}
 	// Output: centre (0.000, 0.000) radius 10.000 sweep 90.0°
 }
+
+// Two pieces of one slanted line traced from a scan, 3 units wide: their
+// directions differ by about 0.5°, too much for MergeCollinear.
+func ExampleMergeNearCollinear() {
+	pieces := []cleanup.Piece{
+		{Kind: cleanup.KindLine, P0: drawing.Point{X: 10, Y: 4.2}, P1: drawing.Point{X: 50, Y: 20}},
+		{Kind: cleanup.KindLine, P0: drawing.Point{X: 51, Y: 20.6}, P1: drawing.Point{X: 100, Y: 39.8}},
+	}
+	stroke := 3.0
+	fmt.Println(len(cleanup.MergeCollinear(pieces, stroke/2)), "pieces")
+	out := cleanup.MergeNearCollinear(pieces, cleanup.NearOptions{Offset: stroke / 2, Gap: 2 * stroke})
+	for _, p := range out {
+		fmt.Printf("(%.1f, %.1f) -> (%.1f, %.1f)\n", p.P0.X, p.P0.Y, p.P1.X, p.P1.Y)
+	}
+	// Output:
+	// 2 pieces
+	// (10.0, 4.2) -> (100.0, 39.8)
+}

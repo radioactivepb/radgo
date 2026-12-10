@@ -137,6 +137,33 @@ func FuzzMergeCollinear(f *testing.F) {
 	})
 }
 
+func FuzzMergeNearCollinear(f *testing.F) {
+	fuzzSeeds(f)
+	f.Fuzz(func(t *testing.T, b []byte, tol float64) {
+		in := fuzzPieces(b)
+		for i := range in {
+			in[i].Kind = KindLine
+		}
+		o := NearOptions{Offset: tol, Gap: 2 * tol, Angle: tol / 10}
+		out := MergeNearCollinear(in, o)
+		if len(out) > len(in) {
+			t.Fatalf("%d lines from %d", len(out), len(in))
+		}
+		again := MergeNearCollinear(in, o)
+		if len(again) != len(out) {
+			t.Fatalf("second call gave %d lines, first %d", len(again), len(out))
+		}
+		for i := range out {
+			if out[i].Kind != KindLine {
+				t.Fatalf("kind %d", out[i].Kind)
+			}
+			if !samePiece(out[i], again[i]) {
+				t.Fatalf("second call differs at %d: %+v vs %+v", i, out[i], again[i])
+			}
+		}
+	})
+}
+
 func FuzzMergeArcs(f *testing.F) {
 	fuzzSeeds(f)
 	f.Fuzz(func(t *testing.T, b []byte, tol float64) {

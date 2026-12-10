@@ -1,0 +1,225 @@
+package docscan
+
+import (
+	"errors"
+	"image"
+	"math"
+)
+
+// DefaultMaxPixels is the largest input image Process accepts by default:
+// 2²⁷ pixels (a 134-megapixel photo).
+const DefaultMaxPixels = 1 << 27
+
+// Errors returned by Process and ToGray.
+var (
+	// ErrTooLarge is returned for images over Options.MaxPixels.
+	ErrTooLarge = errors.New("docscan: image too large")
+	// ErrEmpty is returned for images with no pixels.
+	ErrEmpty = errors.New("docscan: empty image")
+)
+
+// Point is a position in pixels.
+type Point struct{ X, Y float64 }
+
+// Options adjusts Process. The zero value (or nil) gives the defaults.
+type Options struct {
+	// MaxPixels limits the input size and the output size (Result.Gray
+	// and Result.Ink never have more pixels than this; a larger sheet is
+	// scaled down). Zero means DefaultMaxPixels.
+	MaxPixels int
+
+	// Corners, when set, gives the sheet's corners in the input image
+	// (top-left, top-right, bottom-right, bottom-left) instead of
+	// detecting them.
+	Corners *[4]Point
+
+	// NoPage skips page detection: the whole image is the sheet.
+	NoPage bool
+
+	// Aspect is the sheet's width divided by its height (for example
+	// 17.0/11 for a landscape tabloid print). Zero means estimate it
+	// from the perspective.
+	Aspect float64
+
+	// NoDeskew keeps any small rotation left after perspective removal.
+	NoDeskew bool
+
+	// MaxSkew is the largest rotation, in degrees, that deskewing
+	// corrects. Zero means 5; values above 45 are treated as 45.
+	MaxSkew float64
+
+	// Threshold, when above zero, is one global threshold for the
+	// whole flattened image, as a fraction of white (0 to 1): pixels
+	// darker than Threshold*255 are ink. Zero (or below) means the
+	// default local test described in the package documentation, which
+	// compares each pixel with the darkest pixel near it.
+	Threshold float64
+
+	// Despeckle removes ink specks of at most this many pixels. Zero
+	// means 4; set NoDespeckle to keep every speck.
+	Despeckle   int
+	NoDespeckle bool
+}
+
+// Result is the cleaned-up document.
+type Result struct {
+	// Gray is the rectified, deskewed and flattened image: paper is
+	// near 255.
+	Gray *image.Gray
+	// Ink is the thresholded image: 0 is ink, 255 is paper.
+	Ink *image.Gray
+
+	// PageFound reports whether a sheet edge was detected (or Corners
+	// were given); when false the whole image was used.
+	PageFound bool
+	// Corners are the sheet's corners in the input image, clockwise from
+	// top-left.
+	Corners [4]Point
+	// Aspect is the width-to-height ratio used for the output.
+	Aspect float64
+	// MeasuredAspect is the ratio estimated from the photo, before
+	// Options.Aspect replaced it; zero if it could not be estimated.
+	MeasuredAspect float64
+	// Skew is the rotation removed by deskewing: the angle of the
+	// drawing's horizontal lines before it, in radians, in image
+	// coordinates (y down, so positive is clockwise on screen).
+	Skew float64
+	// Homography maps an output pixel (x, y, 1) to input pixel
+	// coordinates (row-major 3x3, divide by the third component).
+	Homography [9]float64
+	// StrokeWidth is the typical width of ink lines, in output pixels.
+	StrokeWidth float64
+}
+
+// ToInput maps an output position to the input image.
+func (r *Result) ToInput(p Point) Point { return applyH(r.Homography, p) }
+
+// Process cleans up a photo or scan of a document. It returns
+// ErrTooLarge or ErrEmpty for unusable images and an error for a nil
+// image (including a nil pointer such as (*image.Gray)(nil)) or a
+// malformed *image.Gray. Positions in Options.Corners and Result are in img's own
+// coordinates (relative to the parent image for a SubImage).
+func Process(img image.Image, opt *Options) (*Result, error) {
+	var o Options
+	if opt != nil {
+		o = *opt
+	}
+	if o.MaxPixels <= 0 {
+		o.MaxPixels = DefaultMaxPixels
+	}
+	if !(o.MaxSkew > 0) {
+		o.MaxSkew = 5
+	}
+	o.MaxSkew = math.Min(o.MaxSkew, 45)
+	b, err := checkImage(img, o.MaxPixels)
+	if err != nil {
+		return nil, err
+	}
+	src := toGray(img)
+	w, h := src.Rect.Dx(), src.Rect.Dy()
+	// Work in src coordinates (origin at the image's Bounds().Min) and
+	// translate back at the end.
+	org := Point{float64(b.Min.X), float64(b.Min.Y)}
+
+	res := &Result{}
+	var quad [4]Point
+	switch {
+	case o.Corners != nil:
+		quad, res.PageFound = *o.Corners, true
+		for i := range quad {
+			if !finite(quad[i].X) || !finite(quad[i].Y) {
+				return nil, errors.New("docscan: Corners must be finite")
+			}
+			quad[i] = Point{quad[i].X - org.X, quad[i].Y - org.Y}
+		}
+	case !o.NoPage:
+		quad, res.PageFound = findPage(src)
+	}
+	if !res.PageFound {
+		quad = [4]Point{{0, 0}, {float64(w), 0}, {float64(w), float64(h)}, {0, float64(h)}}
+	}
+	for i := range quad {
+		res.Corners[i] = Point{quad[i].X + org.X, quad[i].Y + org.Y}
+	}
+
+	// Output size: keep about the source's pixel density.
+	top, bottom := dist(quad[0], quad[1]), dist(quad[3], quad[2])
+	left, right := dist(quad[0], quad[3]), dist(quad[1], quad[2])
+	aspect := (top + bottom) / (left + right)
+	if res.PageFound {
+		if a := estimateAspect(quad, float64(w), float64(h)); a > 0 {
+			res.MeasuredAspect = a
+			aspect = a
+		}
+	} else {
+		res.MeasuredAspect = aspect
+	}
+	if o.Aspect > 0 && finite(o.Aspect) {
+		aspect = o.Aspect
+	}
+	if !(aspect > 0) || !finite(aspect) {
+		return nil, errors.New("docscan: degenerate page corners")
+	}
+	res.Aspect = aspect
+	area := math.Max(top, bottom) * math.Max(left, right)
+	ow, oh := outputSize(area, aspect, o.MaxPixels)
+
+	H := homographyRectToQuad(float64(ow), float64(oh), quad)
+
+	// Measure skew on a small warp, then warp once at full size with the
+	// rotation folded in.
+	if !o.NoDeskew {
+		scale := math.Min(1, 1600/math.Max(float64(ow), float64(oh)))
+		sw, sh := max(1, int(float64(ow)*scale)), max(1, int(float64(oh)*scale))
+		Hs := mulH(H, scaleH(1/scale))
+		small := warp(src, sw, sh, Hs)
+		ink := binarize(flatten(small), o.Threshold, nil)
+		res.Skew = measureSkew(ink, o.MaxSkew*math.Pi/180)
+		if res.Skew != 0 {
+			// Rotate about the centre of the output.
+			cx, cy := float64(ow)/2, float64(oh)/2
+			c, s := math.Cos(res.Skew), math.Sin(res.Skew)
+			R := [9]float64{c, -s, cx - c*cx + s*cy, s, c, cy - s*cx - c*cy, 0, 0, 1}
+			H = mulH(H, R)
+		}
+	}
+	// Output pixel -> src pixel -> input pixel.
+	res.Homography = mulH([9]float64{1, 0, org.X, 0, 1, org.Y, 0, 0, 1}, H)
+	g := warp(src, ow, oh, H)
+	res.Gray = flatten(g)
+	res.Ink = binarize(res.Gray, o.Threshold, &res.StrokeWidth)
+	if !o.NoDespeckle {
+		n := o.Despeckle
+		if n <= 0 {
+			n = 4
+		}
+		despeckle(res.Ink, n)
+	}
+	return res, nil
+}
+
+// outputSize returns the output width and height for a sheet of the
+// given area (in source pixels) and aspect ratio, keeping about the
+// source's pixel density but never more than maxPixels pixels in all.
+func outputSize(area, aspect float64, maxPixels int) (int, int) {
+	if !(area > 0) || !finite(area) {
+		area = 1
+	}
+	area = math.Min(area, float64(maxPixels))
+	aspect = math.Min(math.Max(aspect, 1/float64(maxPixels)), float64(maxPixels))
+	outH := math.Sqrt(area / aspect)
+	outW := outH * aspect
+	// A very wide or tall aspect can make one side round below 1; keep
+	// each side within [1, maxPixels] and the product within maxPixels.
+	outW = math.Min(math.Max(outW, 1), float64(maxPixels))
+	outH = math.Min(math.Max(outH, 1), float64(maxPixels)/outW)
+	ow, oh := max(1, int(outW)), max(1, int(outH))
+	if int64(ow)*int64(oh) > int64(maxPixels) {
+		oh = max(1, maxPixels/ow)
+	}
+	return ow, oh
+}
+
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+
+func dist(a, b Point) float64 { return math.Hypot(a.X-b.X, a.Y-b.Y) }

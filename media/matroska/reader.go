@@ -29,9 +29,11 @@ const DefaultMaxTracks = 1024
 
 // DefaultMaxCues is the most cue entries (CueTrackPositions with a
 // cluster position) the reader keeps, counted across every Cues element
-// of the file. More is ErrTooLarge, from NewReader, ReadPacket or Seek,
-// whichever reads the Cues. 2M entries take 48 MiB; a cue on every frame
-// of a 60 fps video is 9.7 hours. It is the only value until
+// of the file. More fails NewReader with ErrTooLarge when the Cues come
+// before the first Cluster; Cues read later (by ReadPacket or Seek) that
+// pass the cap are dropped instead, and Seek scans the clusters, which
+// may be slow on a large file. 2M entries take 48 MiB; a cue on every
+// frame of a 60 fps video is 9.7 hours. It is the only value until
 // ReaderOptions exist.
 const DefaultMaxCues = 1 << 21
 
@@ -74,10 +76,11 @@ type Reader struct {
 	queue      []media.Packet
 	eof        bool
 
-	entries  int      // TrackEntry elements seen, across all Tracks
-	inf      inflater // zlib reader reused across frames
-	cpBudget int64    // CodecPrivate bytes still allowed
-	cueSorts int      // times the cues were sorted (tests)
+	entries      int      // TrackEntry elements seen, across all Tracks
+	inf          inflater // zlib reader reused across frames
+	cpBudget     int64    // CodecPrivate bytes still allowed
+	cueSorts     int      // times the cues were sorted (tests)
+	hasCuesCalls int      // times hasCues ran (tests)
 }
 
 type trackInfo struct {
@@ -135,7 +138,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 			return nil, ErrFormat
 		}
 		if err := er.Skip(e.Size); err != nil {
-			return nil, err
+			return nil, pkgError(err)
 		}
 	}
 	rd.segStart = e.Data
@@ -201,7 +204,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 			}
 		default:
 			if err := er.Skip(e.Size); err != nil {
-				return nil, err
+				return nil, pkgError(err)
 			}
 		}
 	}
@@ -605,6 +608,8 @@ func (rd *Reader) parseCues(p []byte) error {
 		}
 		var t int64
 		first := len(rd.cues)
+		// Only ErrTooLarge stops the walk: a malformed child (ErrFormat)
+		// keeps the positions read so far and the later CuePoints.
 		err := children(d, func(id uint32, d []byte) error {
 			switch id {
 			case idCueTime:
@@ -629,7 +634,7 @@ func (rd *Reader) parseCues(p []byte) error {
 			}
 			return nil
 		})
-		if err != nil {
+		if errors.Is(err, ErrTooLarge) {
 			return err
 		}
 		// CueTime may follow the positions.
@@ -1073,6 +1078,7 @@ func (rd *Reader) seekTrack(id int) *media.Track {
 }
 
 func (rd *Reader) hasCues(track uint64) bool {
+	rd.hasCuesCalls++
 	for _, c := range rd.cues {
 		if c.track == track {
 			return true

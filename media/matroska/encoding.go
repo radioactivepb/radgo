@@ -18,11 +18,11 @@ import (
 // this package does not implement (bzlib or lzo1x compression,
 // encryption, an encoding of another encoding, more than one zlib
 // compression for frames or for CodecPrivate, header stripping undone
-// before zlib), ErrFormat when the
-// encodings or the encoded data are malformed, and ErrTooLarge when a
-// block's frames inflate past 64 MiB, the CodecPrivate of all tracks
-// (decoded, or as stored when not encoded) would pass 64 MiB, or a header-stripping prefix is longer than
-// 256 bytes. errors.Is sees through a *TrackError to Err.
+// before zlib), ErrFormat when the encodings or the encoded data are
+// malformed, and ErrTooLarge when a block's frames inflate past 64 MiB,
+// the CodecPrivate of all tracks (decoded, or as stored when not
+// encoded) would pass 64 MiB, or a header-stripping prefix is longer
+// than 256 bytes. errors.Is sees through a *TrackError to Err.
 //
 // A TrackError does not end the stream: the block is dropped, and the
 // next ReadPacket continues with the next block, so callers that only

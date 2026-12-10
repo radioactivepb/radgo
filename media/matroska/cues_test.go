@@ -187,8 +187,8 @@ func TestErrorPrefix(t *testing.T) {
 }
 
 // TestSeekManyCuesOtherTrack: Seek on a track with no cues of its own
-// walks the cues once. It used to look for the track's cues once per
-// cue: 200,000 cues took 43 s; now about 0.2 s, so 20 s is a loose bound.
+// looks for the track's cues once, not once per cue (200,000 cues took
+// 43 s).
 func TestSeekManyCuesOtherTrack(t *testing.T) {
 	var w ElementWriter
 	w.Master(idEBML, func(w *ElementWriter) { w.String(idDocType, "matroska") })
@@ -219,14 +219,46 @@ func TestSeekManyCuesOtherTrack(t *testing.T) {
 		})
 	})
 	r := openMKV(t, w.Buf)
-	done := make(chan error, 1)
-	go func() { done <- r.Seek(2, time.Second) }()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("Seek: %v", err)
+	if err := r.Seek(2, time.Second); err != nil {
+		t.Fatalf("Seek: %v", err)
+	}
+	if r.hasCuesCalls != 1 {
+		t.Errorf("hasCues ran %d times over %d cues, want 1", r.hasCuesCalls, len(r.cues))
+	}
+}
+
+// TestCuePointMalformedChild: a CuePoint with a malformed child keeps
+// its time and position, and later CuePoints are still read (only
+// ErrTooLarge stops the Cues walk). Round 1 of the cue cap dropped the
+// time of the damaged CuePoint and every CuePoint after it.
+func TestCuePointMalformedChild(t *testing.T) {
+	var w ElementWriter
+	for _, c := range []struct {
+		time, pos uint64
+		junk      bool
+	}{{0, 10, false}, {50, 20, true}, {100, 30, false}} {
+		w.Master(idCuePoint, func(w *ElementWriter) {
+			w.Uint(idCueTime, c.time)
+			w.Master(idCueTrackPositions, func(w *ElementWriter) {
+				w.Uint(idCueTrack, 1)
+				w.Uint(idCueClusterPosition, c.pos)
+			})
+			if c.junk {
+				w.Buf = append(w.Buf, 0x00) // not a valid element ID
+			}
+		})
+	}
+	var r Reader
+	if err := r.parseCues(w.Buf); err != nil {
+		t.Fatalf("parseCues: %v", err)
+	}
+	want := []cue{{time: 0, track: 1, pos: 10}, {time: 50, track: 1, pos: 20}, {time: 100, track: 1, pos: 30}}
+	if len(r.cues) != len(want) {
+		t.Fatalf("cues %+v, want %+v", r.cues, want)
+	}
+	for i := range want {
+		if r.cues[i] != want[i] {
+			t.Errorf("cue %d = %+v, want %+v", i, r.cues[i], want[i])
 		}
-	case <-time.After(20 * time.Second):
-		t.Fatal("Seek over 200,000 cues of another track did not finish (quadratic)")
 	}
 }

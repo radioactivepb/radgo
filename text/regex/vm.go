@@ -663,11 +663,15 @@ func (m *vm) run(start int) bool {
 				start = pos - len(u)
 			}
 			if ok = start >= 0 && start+len(u) <= len(in); ok {
-				// A literal can be as long as the pattern.
-				if !m.scanned(len(u)) {
+				// A literal can be as long as the pattern: charge the
+				// units compared, up to and including a mismatch, so a
+				// long literal that fails on its second unit costs as
+				// little as it takes.
+				k := mismatch(in[start:start+len(u)], u)
+				ok = k == len(u)
+				if !m.scanned(min(k+1, len(u))) {
 					return false
 				}
-				ok = eqUnits(in[start:start+len(u)], u)
 			}
 			if ok {
 				if ins.back {
@@ -1043,6 +1047,9 @@ func (m *vm) strClass(ins *inst, pc, pos *int) bool {
 				cs = append(cs, int32(j))
 			}
 		}
+		// The work is charged after the loop, matched or not. A false
+		// return here is not a mismatch: scanned set m.err, and run
+		// stops on it after this instruction instead of backtracking.
 		if !m.scanned(work) {
 			return false
 		}
@@ -1102,15 +1109,18 @@ func (m *vm) backref(ins *inst, pos *int) bool {
 		}
 		from = i - ln
 	}
-	if !m.scanned(ln) {
-		return false
-	}
+	// Charge the units compared, up to and including a mismatch, as
+	// opString does.
 	cx := &br.cx
 	for x := 0; x < ln; x++ {
 		a, b := rune(m.in[s+x]), rune(m.in[from+x])
 		if a != b && (!cx.icase || cx.canon(a) != cx.canon(b)) {
+			m.scanned(x + 1) // fails either way; m.err records a limit
 			return false
 		}
+	}
+	if !m.scanned(ln) {
+		return false
 	}
 	if !ins.back {
 		*pos = i + ln
@@ -1128,11 +1138,13 @@ func appendUnits(u []uint16, c rune) []uint16 {
 	return append(u, uint16(c))
 }
 
-func eqUnits(a, b []uint16) bool {
+// mismatch returns the index of the first unit where a and b differ, or
+// len(b) if a starts with b. a must be at least as long as b.
+func mismatch(a, b []uint16) int {
 	for i := range b {
 		if a[i] != b[i] {
-			return false
+			return i
 		}
 	}
-	return true
+	return len(b)
 }

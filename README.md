@@ -937,9 +937,10 @@ package stops and returns an error instead.
   that bound holds for patterns with tens of thousands of groups too.
   `FindAllStringSubmatchIndex` stops (returning the matches so far) before
   its result passes `Regexp.ResultLimit` ints, by default
-  `DefaultResultLimit` (4 Mi) plus 16 per code unit of input: every match
-  holds two ints per group, so a pattern with 65,536 groups would otherwise
-  hold 1 MB per match; patterns with up to 7 groups are never cut short.
+  `DefaultResultLimit` (4 Mi) plus, per code unit of input, the ints of one
+  match up to `DefaultMaxResultPerUnit` (256): every match holds two ints
+  per group, so a pattern with 65,536 groups would otherwise hold 1 MB per
+  match; patterns with up to 127 groups are never cut short.
   The matcher is a bytecode machine
   whose backtrack stack lives on the heap, so it never recurses: millions of
   iterations of a repeated group such as `(?:a|b)*` work, as in V8. Past 16

@@ -101,10 +101,13 @@ type Regexp struct {
 	// thousands of times larger than the input: 65,536 groups take 1 MB
 	// a match.
 	//
-	// Zero means the default: DefaultResultLimit plus 16 per UTF-16 code
-	// unit of the input, so a pattern with at most 7 groups is never
-	// stopped by it (a search finds at most one match per code unit,
-	// plus one). A negative value means no limit.
+	// Zero means the default: DefaultResultLimit plus, per UTF-16 code
+	// unit of the input, 2*(NumGroups()+1) ints or
+	// DefaultMaxResultPerUnit, whichever is less. A search finds at most
+	// one match per code unit, plus one, so the default never stops a
+	// pattern with up to 127 groups, whatever the input; past that it
+	// keeps the result within DefaultMaxResultPerUnit ints per code unit
+	// of input. A negative value means no limit.
 	ResultLimit int
 }
 
@@ -127,8 +130,12 @@ type Regexp struct {
 // The budgets were chosen against this package's tests and 114,579
 // searches of the 15,105 patterns in the npm tm-grammars TextMate
 // grammars (checked against vscode-oniguruma): the most work any of
-// those took was 3,753 steps for one attempt and 26,332 for one search
-// (before instructions counted), under 1/1000 of their budgets. The
+// those took was 3,753 steps for one attempt and 26,332 for one search,
+// under 1/1000 of their budgets. Those figures were measured before
+// instructions, literal characters and capture slots counted as work;
+// with them, the most work for one attempt in this repository's
+// text/highlight tests is about 5,100 steps, 0.12% of
+// DefaultBacktrackLimit. The
 // largest legitimate work in the tests, 20,000 iterations of a lookahead
 // with 300 groups, takes 21.8 million steps, 88% of its budget; a lazy
 // loop over 4 million characters, a repeated group over a million and a
@@ -138,14 +145,23 @@ const (
 	DefaultSearchLimit    = 1 << 24 // about 16.8 million steps, 0.5 to 1 s
 )
 
-// DefaultResultLimit is the fixed part of the default
-// Regexp.ResultLimit, in ints (32 MB on 64-bit platforms); the default
-// adds 16 per code unit of input.
-const DefaultResultLimit = 1 << 22
-
-// resultPerUnit is the ints per code unit of input the default
-// ResultLimit adds to DefaultResultLimit.
-const resultPerUnit = 16
+// The default Regexp.ResultLimit is DefaultResultLimit ints plus, for
+// each code unit of input, the ints of one match (2*(NumGroups()+1)) up
+// to DefaultMaxResultPerUnit.
+//
+// DefaultResultLimit (32 MiB on 64-bit platforms) is what any pattern
+// may return on a short input. DefaultMaxResultPerUnit (2 KiB per code
+// unit on 64-bit) is the most the result may grow per code unit beyond
+// it: it holds a match at every code unit of a pattern with up to 127
+// groups, more than lexers and TextMate grammars use (a 40-group lexer
+// alternation over 1 MB with a match every 4 bytes returns all 250,000
+// matches, 164 MB), while a|(b)|(b)|... with 65,536 groups over 500 bytes
+// (security R5: 503 MiB before the limit) gets a limit of 33 MiB and
+// keeps 32 matches, 32 MiB.
+const (
+	DefaultResultLimit      = 1 << 22
+	DefaultMaxResultPerUnit = 256
+)
 
 // resultLimit returns the ResultLimit for n code units of input, or -1
 // for no limit.
@@ -156,7 +172,7 @@ func (re *Regexp) resultLimit(n int) int {
 	case re.ResultLimit > 0:
 		return re.ResultLimit
 	}
-	return budget(DefaultResultLimit, resultPerUnit, n)
+	return budget(DefaultResultLimit, min(2*(re.ncap+1), DefaultMaxResultPerUnit), n)
 }
 
 // The most capture groups and backreferences a pattern may have, for
@@ -360,9 +376,10 @@ func (re *Regexp) exec(input []uint16, lastIndex, attempt, search int, keep func
 				break
 			}
 		}
-		// Resetting the captures the last attempt wrote is work too: two
-		// groups far apart in a pattern with many groups can make it
-		// wide while the attempt itself takes one step.
+		// Resetting the captures is work too: the first attempt of every
+		// exec resets them all, and a later one the span the attempt
+		// before it wrote, which two groups far apart in a pattern with
+		// many groups make wide while the attempt itself takes one step.
 		st.steps = slotWork(max(st.capHi-st.capLo, 0)) >> 3 // as scanned charges
 		if search > 0 {
 			st.limit = attempt
@@ -517,7 +534,14 @@ func (re *Regexp) MatchString(s string) bool { return re.FindStringIndex(s) != n
 // All the searches together share one SearchLimit budget, so the whole
 // call is bounded as one ExecUTF16 call is, and the matches together
 // hold at most ResultLimit ints. When a limit stops it, it returns the
-// matches found before that, without an error.
+// matches found before that, without an error: the caller cannot tell a
+// cut result from a complete one. A positive ResultLimit smaller than
+// one match (2*(NumGroups()+1) ints) returns nil. Where the complete
+// result matters, call ExecUTF16 in a loop (the pattern needs the g or y
+// flag), passing each match's end as the next lastIndex and stepping
+// past empty matches: it holds one match at a time, so no ResultLimit
+// applies, and it reports ErrBacktrackLimit when a work limit stops it.
+// Each call then has its own SearchLimit budget.
 func (re *Regexp) FindAllStringSubmatchIndex(s string, n int) [][]int {
 	u, idx := encodeWithIndex(s)
 	if len(u) > 1<<31-2 {

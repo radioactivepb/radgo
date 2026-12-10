@@ -2,6 +2,7 @@ package regex
 
 import (
 	"errors"
+	"fmt"
 	"runtime"
 	"strconv"
 	"strings"
@@ -38,7 +39,7 @@ func TestFindAllResultLimit(t *testing.T) {
 			t.Fatalf("match %d = %v...", k, loc[:3])
 		}
 	}
-	// The limit is 4 Mi ints plus 16 a byte here: 32 MB on 64-bit. The
+	// The limit is 4 Mi ints plus 256 a byte here: 33 MiB on 64-bit. The
 	// matches are not copied twice, so allocation stays close to that.
 	if got, max := after.TotalAlloc-before.TotalAlloc, uint64(limit)*uint64(strconv.IntSize/8)*3/2; got > max {
 		t.Errorf("allocated %d MB, want at most %d", got>>20, max>>20)
@@ -50,6 +51,10 @@ func TestFindAllResultLimit(t *testing.T) {
 	if got := len(re.FindAllStringSubmatchIndex(s, -1)); got != 3 {
 		t.Errorf("ResultLimit for 3.5 matches: %d matches, want 3", got)
 	}
+	re.ResultLimit = per - 1
+	if got := re.FindAllStringSubmatchIndex(s, -1); got != nil {
+		t.Errorf("ResultLimit below one match: %d matches, want nil", len(got))
+	}
 	small := MustCompile(manyGroups(100), "")
 	small.ResultLimit = -1
 	if got := len(small.FindAllStringSubmatchIndex(strings.Repeat("a", 100000), -1)); got != 100000 {
@@ -57,11 +62,11 @@ func TestFindAllResultLimit(t *testing.T) {
 	}
 }
 
-// A pattern with up to 7 groups is never stopped by the default result
-// limit: at most one match per code unit, plus one, of 16 ints each.
-func TestFindAllResultLimitSevenGroups(t *testing.T) {
+// A pattern with up to 127 groups is never stopped by the default result
+// limit: at most one match per code unit, plus one, of up to 256 ints.
+func TestFindAllResultLimitSmallPatterns(t *testing.T) {
 	s := strings.Repeat("a", 300000) // past DefaultResultLimit/16 matches
-	for _, pat := range []string{`(a)(b)?(c)?(d)?(e)?(f)?(g)?`, `()()()()()()()`} {
+	for _, pat := range []string{`(a)(b)?(c)?(d)?(e)?(f)?(g)?`, `()()()()()()()`, `(a)` + strings.Repeat(`(b)?`, 126)} {
 		re := MustCompile(pat, "")
 		want := len(s)
 		if pat[1] == ')' {
@@ -205,5 +210,58 @@ func TestNestedAlternationCompileScales(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// A lexer-shaped alternation of 40 groups that matches every 4 bytes of
+// 1 MB returns every match under the default limits (review of R5: a
+// fixed 16 ints per code unit returned 246,272 of 250,000).
+func TestFindAllLexerAllMatches(t *testing.T) {
+	var alts []string
+	var tok strings.Builder
+	for k := 0; k < 40; k++ {
+		w := fmt.Sprintf("t%02d;", k)
+		alts = append(alts, "("+w+")") // no metacharacters
+		tok.WriteString(w)
+	}
+	re := MustCompile(strings.Join(alts, "|"), "")
+	s := strings.Repeat(tok.String(), 1<<20/tok.Len()+1)[:1<<20]
+	all := re.FindAllStringSubmatchIndex(s, -1)
+	if want := len(s) / 4; len(all) != want {
+		t.Fatalf("found %d matches, want %d", len(all), want)
+	}
+	for k, loc := range all {
+		if g := 1 + k%40; loc[0] != 4*k || loc[2*g] != 4*k || loc[2*g+1] != 4*k+4 {
+			t.Fatalf("match %d = %v, want group %d at %d", k, loc[:2], g, 4*k)
+		}
+	}
+}
+
+// A literal is charged for the characters compared, not its length: a
+// long literal over a long run of its first character fails on the
+// second at every start, which costs little, and must not stop with
+// ErrBacktrackLimit under the default limits (round 2 of R6).
+func TestLongLiteralOverRunOfFirstChar(t *testing.T) {
+	prose := strings.Repeat("The quick brown fox jumps over a lazy dog, again and again. ", 4<<20/60)
+	for _, c := range []struct {
+		name string
+		lit  int
+		in   string
+	}{
+		{"1000 over 1 MB of a", 1000, strings.Repeat("a", 1<<20)},
+		{"5000 over 100 KB of a", 5000, strings.Repeat("a", 100<<10)},
+		{"5000 over 4 MB of prose", 5000, prose},
+	} {
+		re := MustCompile("a"+strings.Repeat("b", c.lit), "")
+		m, err := re.ExecUTF16(utf16.Encode([]rune(c.in)), 0)
+		if err != nil || m != nil {
+			t.Errorf("%s: match %v, error %v; want no match, no error", c.name, m, err)
+		}
+	}
+	// The same holds behind a lookbehind, where the literal is compared
+	// backward.
+	re := MustCompile("(?<=a"+strings.Repeat("b", 1000)+")c", "")
+	if m, err := re.ExecUTF16(utf16.Encode([]rune(strings.Repeat("a", 1<<20)+"c")), 0); err != nil || m != nil {
+		t.Errorf("lookbehind: match %v, error %v; want no match, no error", m, err)
 	}
 }

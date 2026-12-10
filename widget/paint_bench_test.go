@@ -7,8 +7,7 @@ import (
 	"git.radon.win/radon/radui-go/gfx"
 )
 
-// BenchmarkRootPaint times a full repaint of a busy window, to weigh
-// what painting in columns (stripCanvas) costs.
+// BenchmarkRootPaint times a full repaint of a busy window.
 func BenchmarkRootPaint(b *testing.B) {
 	for _, scale := range []float64{1, 2} {
 		b.Run(fmt.Sprint(scale), func(b *testing.B) {

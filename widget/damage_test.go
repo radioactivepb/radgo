@@ -122,7 +122,7 @@ func TestDamageRepaint(t *testing.T) {
 				// The checkbox is still focused from the click above, so
 				// losing focus repaints its ring's region, which is grown
 				// by overflowMargin and starts partway across button B
-				// (once a seam at fractional scales; see stripCanvas).
+				// (once a seam at fractional scales, issue #3).
 				func() { r.Handle(window.FocusEvent{Focused: false}) },
 				func() { r.Handle(window.FocusEvent{Focused: true}) },
 				func() { host.w = 400; r.Handle(window.ResizeEvent{Width: 400, Height: 300}) },

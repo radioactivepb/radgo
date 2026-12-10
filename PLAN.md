@@ -1199,7 +1199,18 @@ it at scale 1 and 2 as well, and found a second bug: paintTree culled a
 container whose rectangle missed the region even when a child's focus
 ring (drawn outside the child) was inside it.
 
-Fix in radui (radlib not changed): every paint on a Surface goes
+Update 2026-12-10 (issue #3): radlib fixed the cause on its main
+(image/gfx clip-invariant raster and blur, 281995d; shadows and masks
+in unbounded blend modes, eb53714), so stripCanvas, stripAlign and the
+column-aligned Frame are gone and radui pins radlib main as a
+pseudo-version until v0.5.1 is tagged (issue #4: switch the require
+to v0.5.1 before merging). The paintTree culling fix and the
+partial-vs-full tests stay; the tests fail against radlib v0.5.0
+without stripCanvas and pass against radlib main at scales 1, 1.25,
+1.5, 1.75 and 2. The rest of this section is the history of the
+workaround.
+
+Workaround first used (now removed): every paint on a Surface went
 through stripCanvas (widget/strips.go), which draws each Fill, Stroke,
 FillRect (off whole pixels), DrawImage and DrawShadow once per column
 of 32 logical pixels it touches, clipped to the column; Frame grows

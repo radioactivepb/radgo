@@ -1110,15 +1110,9 @@ func (r *Root) Frame() error {
 	for _, b := range blits {
 		fb.CopyFrom(prev, b.sx, b.sy, b.w, b.h, b.dx, b.dy)
 	}
-	// Whole columns (stripAlign), merged so none is painted twice.
-	var cols region
 	for _, rect := range paint {
-		cols = cols.add(stripAlign(rect, full, scale))
+		r.paintRegion(fb, rect)
 	}
-	for i, rect := range cols {
-		cols[i] = r.paintRegion(fb, rect)
-	}
-	paint = cols
 	changed := append(region(nil), dmg...).addAll(moved)
 	copy(r.hist[1:], r.hist[:])
 	r.hist[0] = changed
@@ -1185,19 +1179,12 @@ func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect) {
 }
 
 // paintRegion repaints the part of the window inside region (logical
-// units, aligned to device pixels) and returns what it repainted. On a
-// Surface, that is region grown to whole columns, each shape drawn
-// column by column (stripCanvas), so a partial repaint gives the pixels
-// of a full one.
-func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) gfx.Rect {
-	if s, ok := c.(*gfx.Surface); ok {
-		region = stripAlign(region, r.windowRect(), r.host.Scale())
-		c = stripCanvas{s, stripWidth(r.host.Scale())}
-	}
+// units, aligned to device pixels).
+func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) {
 	m := r.blurModal()
 	if m < 0 {
 		r.paintLayers(c, region, 0, len(r.layers), true)
-		return region
+		return
 	}
 	// Below a blurred scrim: the cached blurred backdrop, then the modal
 	// layer and those above it.
@@ -1220,7 +1207,6 @@ func (r *Root) paintRegion(c gfx.Canvas, region gfx.Rect) gfx.Rect {
 	c.DrawImage(r.backdrop, gfx.Rect{W: float64(w), H: float64(h)})
 	c.Restore()
 	r.paintLayers(c, region, m, len(r.layers), false)
-	return region
 }
 
 // paintLayers paints the part of the window inside region (logical

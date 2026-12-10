@@ -698,15 +698,12 @@ useful under a headless compositor.
   that paint their hover state implement `widget.HoverPainter`; the root
   repaints only those when the pointer moves. macOS presents whole
   frames.
-- **Partial repaints in columns.** radlib's rasterizer (v0.5.0) gives
-  a pixel one colour level more or less depending on where the clip
-  cuts the shape, so the root paints every frame in columns of 32
-  logical pixels and repaints whole columns; a partial repaint then
-  matches a full one pixel for pixel at every scale. Full repaints cost
-  about 20% more for it, until radlib is fixed. Not covered: a path clip
-  (colour swatch checkerboards, colour emoji) or a rotated shadow cut
-  by a repaint's edge can still be a level off until the next full
-  repaint.
+- **Partial repaints.** A partial repaint matches a full one pixel for
+  pixel at every scale. This needs radlib with the image/gfx
+  clip-invariant rasterizer (after v0.5.0; radlib v0.5.0 gave a pixel
+  one colour level more or less depending on where the clip cut the
+  shape, so at fractional scales a repaint's edge could leave faint
+  seams across a button).
 - **Fractional scales.** Fractional-scale buffers and keyboard focus
   are tested in-process only: not yet on real KDE at 125% or 150%,
   Windows or macOS.

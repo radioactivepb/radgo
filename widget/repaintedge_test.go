@@ -10,10 +10,10 @@ import (
 // Repainting a region whose left edge falls partway across a button
 // gives the pixels of a full repaint. It once gave pixels one colour
 // level off along the button's top and bottom edges at 1.25, 1.5 and
-// 1.75 (and a few at 2): radlib's rasterizer sums coverage from where
-// the clip cuts a shape (see stripCanvas). Frame repaints such regions
-// whenever damage (grown by overflowMargin around a focus ring or
-// shadow) starts inside a neighbouring button.
+// 1.75 (and a few at 2): radlib image/gfx v0.5.0 summed coverage from
+// where the clip cut a shape (fixed in radlib 281995d, issue #3).
+// Frame repaints such regions whenever damage (grown by overflowMargin
+// around a focus ring or shadow) starts inside a neighbouring button.
 func TestPartialRepaintEdgeInsideButton(t *testing.T) {
 	for _, scale := range []float64{1, 1.25, 1.5, 1.75, 2} {
 		t.Run(fmt.Sprint(scale), func(t *testing.T) {

@@ -4,9 +4,11 @@ package a11y
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"unicode/utf16"
 	"unicode/utf8"
+	"unsafe"
 
 	"git.radon.win/radon/radlib-go/sys/ffi"
 	"git.radon.win/radon/radui-go/gfx"
@@ -37,7 +39,7 @@ type Adapter struct {
 	classes map[uint8]darwin.ID
 	views   map[darwin.ID]bool // content view classes given accessibilityFocusedUIElement
 	unhook  func()
-	focus   darwin.ID // what accessibilityFocusedUIElement answers
+	replies focusReplies // what each window's view answers for its focused element
 }
 
 type axRef struct {
@@ -101,6 +103,7 @@ func Open(o Options) (*Adapter, error) {
 		elems:   map[darwin.ID]axRef{},
 		classes: map[uint8]darwin.ID{},
 		views:   map[darwin.ID]bool{},
+		replies: focusReplies{set: setFocusReply},
 	}, nil
 }
 
@@ -124,9 +127,6 @@ func (a *Adapter) Active() bool {
 		if a.o.OnActive != nil {
 			a.o.OnActive(on)
 		}
-	}
-	if on {
-		a.syncFocus()
 	}
 	return on
 }
@@ -198,10 +198,10 @@ func (a *Adapter) Remove(win uint32) {
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
 	delete(a.windows, win)
+	a.replies.forget(uintptr(w.view))
 	for id, e := range w.elems {
 		a.destroy(w, id, e)
 	}
-	a.syncFocus()
 }
 
 // Close releases every element. Call it on the main thread.
@@ -220,15 +220,23 @@ func (a *Adapter) Close() {
 			a.destroy(w, id, e)
 		}
 	}
+	// The views, which may be gone, are not touched: a view still
+	// answers the element that last had focus, which it keeps alive.
 	a.windows = nil
-	if len(a.views) > 0 {
-		a.setFocusReply(darwin.Class("NSApplication").Send("sharedApplication").Send("keyWindow"))
-	}
 }
 
 // install sets up what every window needs: the call handler, and an
 // accessibilityFocusedUIElement for the content view's class, since the
 // view is what AppKit asks for the focused element.
+//
+// The method must answer per view, so that two windows, or two
+// Adapters, each answer their own focus (issue #7), but C cannot call Go
+// and ffi.Stub answers per selector, for every class. Its
+// implementation is objc_getAssociatedObject instead: called as a
+// method it gets (self, _cmd), so it returns the object associated with
+// the view under the selector as key, which setFocusReply sets. The
+// runtime guards associated objects with a lock, so AppKit may ask from
+// any thread while the main thread changes the answer.
 func (a *Adapter) install(view darwin.ID) {
 	if a.unhook == nil {
 		a.unhook = darwin.HandleRecorded(a.handle)
@@ -236,6 +244,9 @@ func (a *Adapter) install(view darwin.ID) {
 			darwin.SetReply(act.sel, darwin.Reply{R0: 1, Record: true})
 		}
 	}
+	// A nil answer would mean nothing has focus, so the answer is set
+	// before the method can be called.
+	a.replies.update(uintptr(view), 0, uintptr(view.Send("window")))
 	cls := darwin.ClassOf(view)
 	if a.views[cls] {
 		return
@@ -244,37 +255,56 @@ func (a *Adapter) install(view darwin.ID) {
 	if len(name) < 5 || name[:5] != "Radui" {
 		return // never add methods to AppKit's own classes
 	}
-	// A nil answer would mean nothing has focus, so the reply is set
-	// before the method exists.
-	a.setFocusReply(darwin.Class("NSApplication").Send("sharedApplication").Send("keyWindow"))
-	if darwin.AddMethods(cls, []darwin.Method{{Sel: "accessibilityFocusedUIElement", Types: "@@:"}}) == nil {
+	if addFocusMethod(cls) {
 		a.views[cls] = true
 	}
 }
 
-func (a *Adapter) setFocusReply(id darwin.ID) {
-	a.focus = id
-	darwin.SetReply("accessibilityFocusedUIElement", darwin.Reply{R0: uintptr(id)})
+const focusSel = "accessibilityFocusedUIElement"
+
+// addFocusMethod gives cls an accessibilityFocusedUIElement that
+// answers the object associated with the receiver (see install), and
+// reports whether cls has it. Another Adapter may have added it already.
+func addFocusMethod(cls darwin.ID) bool {
+	imp := darwin.Func("objc_getAssociatedObject")
+	if imp == 0 || darwin.Func("objc_setAssociatedObject") == 0 {
+		return false
+	}
+	sel := uintptr(darwin.Sel(focusSel))
+	if ffi.Call(darwin.Func("class_getMethodImplementation"), uintptr(cls), sel) == imp {
+		return true
+	}
+	ty := ffi.CString("@@:")
+	ok := ffi.Call(darwin.Func("class_addMethod"), uintptr(cls), sel, imp, uintptr(unsafe.Pointer(&ty[0])))
+	runtime.KeepAlive(ty)
+	return ok&0xff != 0
 }
 
-// syncFocus points accessibilityFocusedUIElement at the focused element
-// of the key window, or the key window itself.
+// Policies of objc_setAssociatedObject.
+const (
+	assocAssign = 0      // OBJC_ASSOCIATION_ASSIGN
+	assocRetain = 0o1401 // OBJC_ASSOCIATION_RETAIN: atomic, so a reader on another thread gets a retained, autoreleased answer
+)
+
+// setFocusReply makes view answer answer to accessibilityFocusedUIElement.
+// An element is retained by the view, so a reader never gets a released
+// one; the window is not, since it owns the view.
+func setFocusReply(view, answer uintptr, retain bool) {
+	policy := uintptr(assocAssign)
+	if retain {
+		policy = assocRetain
+	}
+	ffi.Call(darwin.Func("objc_setAssociatedObject"), view, uintptr(darwin.Sel(focusSel)), answer, policy)
+}
+
+// syncFocus points each window's accessibilityFocusedUIElement at its
+// focused element, or the window itself.
 func (a *Adapter) syncFocus() {
 	if len(a.views) == 0 {
 		return
 	}
-	key := darwin.Class("NSApplication").Send("sharedApplication").Send("keyWindow")
-	want := key
-	if key != 0 {
-		content := key.Send("contentView")
-		for _, w := range a.windows {
-			if w.view == content && w.focus != 0 {
-				want = w.focus
-			}
-		}
-	}
-	if want != a.focus {
-		a.setFocusReply(want)
+	for _, w := range a.windows {
+		a.replies.update(uintptr(w.view), uintptr(w.focus), uintptr(w.view.Send("window")))
 	}
 }
 

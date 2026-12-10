@@ -741,7 +741,9 @@ Mac thread:
    they change, one stub subclass per action set (press, increment,
    decrement, show menu) whose recorded calls reach the adapter through
    `darwin.HandleRecorded`/`Dispatch`, focus through a stub
-   `accessibilityFocusedUIElement` on RaduiContentView. Active() polls
+   `accessibilityFocusedUIElement` on RaduiContentView (since issue #7
+   implemented by objc_getAssociatedObject, answering per view, so
+   each window and Adapter answers its own focus). Active() polls
    VoiceOver/Switch Control, or RADUI_A11Y=1. `RADUI_E2E=1 go test
    ./a11y` passes (roles, values, frames, focus, actions, updates).
    **Pick up here:** Josh runs VoiceOver (Cmd-F5) over examples/widgets

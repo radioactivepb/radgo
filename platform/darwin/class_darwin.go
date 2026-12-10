@@ -28,8 +28,9 @@ var defineMu sync.Mutex
 // superclass or methods. It is safe to call from any goroutine (calls
 // are serialized). It returns an error if super is not a class, the
 // runtime cannot allocate the class, or the stub cannot be installed
-// for a method (see AddMethods). A class cannot be removed; define each
-// name once.
+// for a method (see AddMethods); on that error the class is not
+// registered and the name may be defined again. A registered class
+// cannot be removed; define each name once.
 func DefineClass(name, super string, protocols []string, methods []Method) (ID, error) {
 	defineMu.Lock()
 	defer defineMu.Unlock()
@@ -41,25 +42,35 @@ func DefineClass(name, super string, protocols []string, methods []Method) (ID, 
 		return 0, errors.New("darwin: no class " + super)
 	}
 	n := ffi.CString(name)
-	cls := ID(ffi.Call(Func("objc_allocateClassPair"), uintptr(sup), uintptr(unsafe.Pointer(&n[0])), 0))
+	cls, err := buildClass(
+		func() (uintptr, error) {
+			if c := ffi.Call(Func("objc_allocateClassPair"), uintptr(sup), uintptr(unsafe.Pointer(&n[0])), 0); c != 0 {
+				return c, nil
+			}
+			return 0, errors.New("darwin: cannot define class " + name)
+		},
+		func(cls uintptr) error {
+			for _, p := range protocols {
+				pn := ffi.CString(p)
+				proto := ffi.Call(Func("objc_getProtocol"), uintptr(unsafe.Pointer(&pn[0])))
+				runtime.KeepAlive(pn)
+				if proto != 0 {
+					ffi.Call(Func("class_addProtocol"), cls, proto)
+				}
+			}
+			return addMethods(ID(cls), name, methods)
+		},
+		func(cls uintptr) { ffi.Call(Func("objc_registerClassPair"), cls) },
+		// The pair was never registered, so disposing of it is allowed
+		// and frees the name for a later attempt (issue #8).
+		func(cls uintptr) { ffi.Call(Func("objc_disposeClassPair"), cls) },
+	)
 	runtime.KeepAlive(n)
-	if cls == 0 {
-		return 0, errors.New("darwin: cannot define class " + name)
-	}
-	for _, p := range protocols {
-		pn := ffi.CString(p)
-		proto := ffi.Call(Func("objc_getProtocol"), uintptr(unsafe.Pointer(&pn[0])))
-		runtime.KeepAlive(pn)
-		if proto != 0 {
-			ffi.Call(Func("class_addProtocol"), uintptr(cls), proto)
-		}
-	}
-	if err := addMethods(cls, name, methods); err != nil {
+	if err != nil {
 		return 0, err
 	}
-	ffi.Call(Func("objc_registerClassPair"), uintptr(cls))
-	clsCache.Store(name, cls)
-	return cls, nil
+	clsCache.Store(name, ID(cls))
+	return ID(cls), nil
 }
 
 // AddMethods adds stub-implemented methods to an existing class, such as

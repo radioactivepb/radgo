@@ -57,7 +57,8 @@
 // edited copy of a dictionary of a few MiB compresses to a few hundred
 // bytes; see EncodeDCZ for the limits on larger ones. DecodeDCZ applies
 // the default 128 MiB window limit, which covers every window RFC 9842
-// lets a dcz encoder use.
+// lets a dcz encoder use. Both refuse a dictionary over DCZMaxDict
+// (128 MiB) with ErrDictTooLarge.
 package zstd
 
 import (

@@ -61,7 +61,7 @@ type Collator struct {
 
 // DefaultLocale is used when no requested locale is available, as
 // Node's default locale "en-US".
-var DefaultLocale = "en-US"
+const DefaultLocale = "en-US"
 
 // available lists the locales of Node 22's Intl.Collator (ICU's
 // collation locales, with V8's additions).

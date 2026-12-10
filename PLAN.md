@@ -1044,10 +1044,9 @@ Known deviations, kept (changing them would break callers):
 - Error types with value receivers (API.md asks for pointers):
   ocsp.ResponseError, pdf.UnsupportedFilterError. errors.As callers use
   the value type, so switching would break them.
-- Package-level mutable configuration: intl/collate.DefaultLocale (a
-  var that changes behaviour; racy if a program sets it while
-  collators are built). Better as an option later. The other exported
-  vars are fixed values (paper sizes, tables, signatures, encode sets)
+- Package-level mutable configuration: none left; intl/collate.DefaultLocale
+  became a constant before v1.0.0 (issue #45). The exported vars are
+  fixed values (paper sizes, tables, signatures, encode sets)
   documented as read-only.
 - Decoder shapes differ: image/gifanim has package-level
   Decode/DecodeAll/Parse with no MaxPixels option, while apng, webp and

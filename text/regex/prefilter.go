@@ -48,15 +48,20 @@ func firstOf(n *node, cx ctx) firstInfo {
 			}
 			return firstInfo{set: n.set.complement()}
 		}
+		n.set.norm()
 		s := &charSet{r: n.set.r}
 		fi := firstInfo{}
+		cloned := false
 		for _, str := range n.set.strings {
 			if len(str) == 0 {
 				fi.nullable = true
-			} else {
-				s = s.clone()
-				s.add(str[0])
+				continue
 			}
+			if !cloned {
+				// One copy for all strings, not one per string (quadratic).
+				s, cloned = s.clone(), true
+			}
+			s.add(str[0])
 		}
 		fi.set = icaseClose(s, cx)
 		return fi
@@ -121,7 +126,7 @@ func icaseClose(s *charSet, cx ctx) *charSet {
 	if !cx.icase {
 		return s
 	}
-	return s.foldClosure(cx.unicode)
+	return s.foldClosure(cx.unicode, cx.memo)
 }
 
 // prefilter skips start positions whose first character cannot begin a
@@ -137,6 +142,7 @@ func newPrefilter(n *node, cx ctx) *prefilter {
 	if fi.any || fi.nullable {
 		return nil
 	}
+	fi.set.norm() // matching must only read it
 	pf := &prefilter{rest: fi.set, unicode: cx.unicode}
 	for c := rune(0); c < 128; c++ {
 		pf.ascii[c] = fi.set.contains(c)

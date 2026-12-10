@@ -147,6 +147,7 @@ func (cm *compiler) guard(fi firstInfo) int32 {
 		return 0
 	}
 	set := fi.set
+	set.norm() // matching must only read it
 	return cm.test(func(c rune) bool { return set.contains(c) }) + 1
 }
 

@@ -3,6 +3,7 @@ package regex
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"unicode/utf16"
 )
 
@@ -130,7 +131,8 @@ type node struct {
 type parser struct {
 	p        []rune // pattern characters (code units, or code points in u/v mode)
 	i        int
-	u        bool // u or v: Unicode mode
+	memo     *setMemo // interns case-fold closures (foldV) within this parse
+	u        bool     // u or v: Unicode mode
 	v        bool
 	wasRange bool // the last class set operand was a range
 	icase    bool // i in effect at this point (v-mode sets are folded at parse time)
@@ -245,7 +247,8 @@ func (ps *parser) prescan() {
 }
 
 func parse(src []uint16, f Flags) (*node, *parser, error) {
-	ps := &parser{u: f.Unicode || f.UnicodeSets, v: f.UnicodeSets, icase: f.IgnoreCase}
+	ps := &parser{u: f.Unicode || f.UnicodeSets, v: f.UnicodeSets, icase: f.IgnoreCase, memo: &setMemo{}}
+	defer ps.memo.release()
 	ps.p = patternChars(src, ps.u)
 	ps.prescan()
 	total := ps.ncap
@@ -792,7 +795,7 @@ func (ps *parser) classEscape() (*charSet, bool, error) {
 			}
 		}
 		if ps.v && ps.icase {
-			s = s.foldV()
+			s = s.foldV(ps.memo)
 		}
 		if c == 'D' || c == 'S' || c == 'W' {
 			return s.complement(), true, nil
@@ -820,7 +823,7 @@ func (ps *parser) classEscape() (*charSet, bool, error) {
 			return nil, false, ps.errorf("%v", err)
 		}
 		if ps.v && ps.icase {
-			s = s.foldV()
+			s = s.foldV(ps.memo)
 		}
 		if c == 'P' {
 			if s.mayStr {
@@ -833,10 +836,13 @@ func (ps *parser) classEscape() (*charSet, bool, error) {
 	return nil, false, nil
 }
 
-var wsSet *charSet
+var (
+	wsOnce sync.Once
+	wsSet  *charSet
+)
 
 func whiteSpaceSet() *charSet {
-	if wsSet == nil {
+	wsOnce.Do(func() {
 		s := &charSet{}
 		for _, r := range []rune{0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF} {
 			s.r = append(s.r, [2]rune{r, r})
@@ -844,7 +850,7 @@ func whiteSpaceSet() *charSet {
 		s.r = append(s.r, [2]rune{0x2000, 0x200A})
 		s.normalize()
 		wsSet = s
-	}
+	})
 	return wsSet.clone()
 }
 
@@ -1146,7 +1152,9 @@ func (ps *parser) classSetExpression() (*charSet, error) {
 		}
 		return acc, nil
 	case ps.lookingAt("--"):
-		acc := first
+		// A--B--C is A--(B|C): one subtraction, not one per operand,
+		// which would copy A each time (quadratic in the pattern).
+		sub := &charSet{}
 		for ps.lookingAt("--") {
 			ps.i += 2
 			o, err := ps.classSetOperand(false)
@@ -1156,12 +1164,12 @@ func (ps *parser) classSetExpression() (*charSet, error) {
 			if o == nil {
 				return nil, ps.errorf("invalid set operation")
 			}
-			acc = acc.subtract(o)
+			sub.addSet(o)
 		}
 		if ps.peek() != ']' {
 			return nil, ps.errorf("invalid set operation")
 		}
-		return acc, nil
+		return first.subtract(sub), nil
 	}
 	// Union, possibly with ranges.
 	acc := &charSet{}
@@ -1192,7 +1200,7 @@ func (ps *parser) classSetOperand(allowRange bool) (*charSet, error) {
 	c := ps.peek()
 	s, err := ps.classSetOperand0(allowRange)
 	if err == nil && s != nil && ps.icase && c != '[' {
-		s = s.foldV()
+		s = s.foldV(ps.memo)
 	}
 	return s, err
 }

@@ -188,7 +188,8 @@ func CompileUTF16(pattern []uint16, flags string) (*Regexp, error) {
 		return nil, err
 	}
 	cx := ctx{icase: f.IgnoreCase, multiline: f.Multiline, dotAll: f.DotAll,
-		unicode: f.Unicode || f.UnicodeSets, dir: 1}
+		unicode: f.Unicode || f.UnicodeSets, dir: 1, memo: &setMemo{}}
+	defer cx.memo.release()
 	p, err := compileProg(n, cx, ps.ncap)
 	if err != nil {
 		return nil, err

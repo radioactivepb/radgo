@@ -24,9 +24,10 @@ func TestFirstOfLiteralFold(t *testing.T) {
 		cx := ctx{icase: true, unicode: unicode}
 		for _, c := range cs {
 			got := firstOf(&node{kind: nChar, c: c}, cx).set
+			got.norm()
 			s := &charSet{}
 			s.add(c)
-			want := s.foldClosure(unicode)
+			want := &charSet{r: foldAll(s.r, unicode)}
 			if len(got.r) != len(want.r) {
 				t.Fatalf("unicode=%v U+%04X: got %v, want %v", unicode, c, got.r, want.r)
 			}

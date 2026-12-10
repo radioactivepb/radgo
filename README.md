@@ -262,6 +262,11 @@ they can extend past the window's edges and flip where the screen ends;
 `Root.NativePopups = false` draws them inside the window instead, as
 happens anyway where the platform has no popups (Windows, for now). A
 press that opens a menu can drag to an item and release to pick it.
+A `MenuItem.Shortcut` such as `"Primary+S"` binds Command-S on macOS and
+Control-S elsewhere, and the menu shows it the platform's way ("⌘S",
+"Ctrl+S"); `"Ctrl+"` means Control everywhere. `window.ParseShortcut`
+and `Shortcut.Match` give apps that bind keys without a menu the same
+rules.
 `Root.FollowSystem` (on by default) switches the theme between light and
 dark and takes the accent colour as the desktop's settings change.
 `Theme.ScrimBlur` (off by default) blurs the window behind modal

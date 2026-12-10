@@ -28,6 +28,22 @@
 //		w.Present()
 //	}
 //
+// # Keyboard shortcuts
+//
+// ParseShortcut reads shortcut strings such as "Primary+S", where
+// Primary is ModPrimary: Command on macOS, Control on Linux and Windows.
+// "Ctrl" always means the Control key. Shortcut.Match tests a KeyEvent
+// and Shortcut.String formats the shortcut for menus ("⌘S" or "Ctrl+S").
+// Package widget's MenuItem.Shortcut uses the same rules.
+//
+//	save := window.MustParseShortcut("Primary+S")
+//	for ev := range app.Poll() {
+//		if k, ok := ev.(window.KeyEvent); ok && save.Match(k) {
+//			saveFile()
+//		}
+//	}
+//	fmt.Println(save) // "⌘S" on macOS, "Ctrl+S" elsewhere
+//
 // Backends exist for Wayland on Linux, macOS (AppKit) and Windows
 // (Win32); on other systems App.Err and NewWindow return ErrUnsupported.
 // Every method except App.Post must be called on the goroutine that

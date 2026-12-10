@@ -178,21 +178,23 @@ func ExampleTokens_Clamped() {
 
 // A menu bar item's Shortcut binds the key: in a Root, a press that no
 // focused widget and no Root.OnKey used runs the item. MenuBar.Shortcut
-// is the same match, for menus shown some other way.
+// is the same match, for menus shown some other way. "Primary" is
+// Command on macOS and Control elsewhere; the menu shows "⇧⌘S" or
+// "Ctrl+Shift+S".
 func ExampleMenuBar_Shortcut() {
 	bar := widget.NewMenuBar().AddMenu("File",
-		&widget.MenuItem{Label: "Save", Shortcut: "Ctrl+S", Action: func() { fmt.Println("save") }},
-		&widget.MenuItem{Label: "Save As…", Shortcut: "Ctrl+Shift+S", Action: func() { fmt.Println("save as") }},
+		&widget.MenuItem{Label: "Save", Shortcut: "Primary+S", Action: func() { fmt.Println("save") }},
+		&widget.MenuItem{Label: "Save As…", Shortcut: "Primary+Shift+S", Action: func() { fmt.Println("save as") }},
 	)
-	bar.Shortcut(&widget.KeyEvent{Key: window.KeyS, Mods: window.ModCtrl | window.ModShift, Pressed: true})
-	fmt.Println(bar.Shortcut(&widget.KeyEvent{Key: window.KeyQ, Mods: window.ModCtrl, Pressed: true}))
+	bar.Shortcut(&widget.KeyEvent{Key: window.KeyS, Mods: window.ModPrimary | window.ModShift, Pressed: true})
+	fmt.Println(bar.Shortcut(&widget.KeyEvent{Key: window.KeyQ, Mods: window.ModPrimary, Pressed: true}))
 	// Output:
 	// save as
 	// false
 }
 
-// A menu item labelled for every platform: "Ctrl+S" on Linux and
-// Windows, "⌘S" on macOS. The label also binds the key in a MenuBar.
+// PlatformShortcut is deprecated: write "Primary+S" instead, as in the
+// MenuBar.Shortcut example.
 func ExamplePlatformShortcut() {
 	save := &widget.MenuItem{Label: "Save", Shortcut: widget.PlatformShortcut("Ctrl+S"), Action: func() {}}
 	_ = widget.NewMenuBar().AddMenu("File", save)
@@ -210,8 +212,8 @@ func ExampleTextArea_SetWrap() {
 		pos.SetText(fmt.Sprintf("Ln %d, Col %d", line, col))
 	}
 	_ = widget.NewMenuBar().AddMenu("Edit",
-		&widget.MenuItem{Label: "Undo", Shortcut: widget.PlatformShortcut("Ctrl+Z"), Action: ed.Undo},
-		&widget.MenuItem{Label: "Select All", Shortcut: widget.PlatformShortcut("Ctrl+A"), Action: ed.SelectAll},
+		&widget.MenuItem{Label: "Undo", Shortcut: "Primary+Z", Action: ed.Undo},
+		&widget.MenuItem{Label: "Select All", Shortcut: "Primary+A", Action: ed.SelectAll},
 	)
 	_ = widget.Column(widget.Grow(ed, 1), widget.NewStatusBar(pos))
 }

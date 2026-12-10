@@ -10,6 +10,11 @@ import (
 // 2²⁷ pixels (a 134-megapixel photo).
 const DefaultMaxPixels = 1 << 27
 
+// DefaultFocalLength35mm is the 35 mm-equivalent focal length, in
+// millimetres, assumed when Options.FocalLength35mm is zero: a typical
+// phone's main camera.
+const DefaultFocalLength35mm = 26
+
 // Errors returned by Process and ToGray.
 var (
 	// ErrTooLarge is returned for images over Options.MaxPixels.
@@ -40,6 +45,15 @@ type Options struct {
 	// 17.0/11 for a landscape tabloid print). Zero means estimate it
 	// from the perspective.
 	Aspect float64
+
+	// FocalLength35mm is the camera's 35 mm-equivalent focal length in
+	// millimetres, as in EXIF FocalLengthIn35mmFilm. Estimating the
+	// aspect needs the focal length; it is solved from the perspective
+	// when the sheet is turned about both axes, but a sheet tilted
+	// about one axis only (the usual photo from the edge of a desk)
+	// cannot fix it, and this value is used instead. It assumes the
+	// photo is not cropped. Zero means DefaultFocalLength35mm.
+	FocalLength35mm float64
 
 	// NoDeskew keeps any small rotation left after perspective removal.
 	NoDeskew bool
@@ -147,7 +161,12 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 	left, right := dist(quad[0], quad[3]), dist(quad[1], quad[2])
 	aspect := (top + bottom) / (left + right)
 	if res.PageFound {
-		if a := estimateAspect(quad, float64(w), float64(h)); a > 0 {
+		f35 := o.FocalLength35mm
+		if !(f35 > 0) || !finite(f35) {
+			f35 = DefaultFocalLength35mm
+		}
+		focal := focalPixels(f35, float64(w), float64(h))
+		if a := estimateAspect(quad, float64(w), float64(h), focal); a > 0 {
 			res.MeasuredAspect = a
 			aspect = a
 		}

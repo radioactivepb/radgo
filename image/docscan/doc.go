@@ -12,7 +12,10 @@
 //     photographed at an angle comes out rectangular;
 //   - the sheet's true width-to-height ratio is estimated from the
 //     perspective (Zhang and He's whiteboard method), and callers may
-//     replace it with a known paper size;
+//     replace it with a known paper size; a sheet tilted about one axis
+//     only cannot fix the camera's focal length, so a typical phone lens
+//     is assumed there (Options.FocalLength35mm overrides it, for
+//     example from EXIF);
 //   - uneven lighting and shadows are flattened by dividing by a smooth
 //     estimate of the paper's brightness;
 //   - the remaining small rotation (skew) is measured on the ink and

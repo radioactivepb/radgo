@@ -72,3 +72,32 @@ func ExampleNewReaderOptions() {
 	fmt.Println(errors.Is(err, zstd.ErrWindowTooLarge))
 	// Output: true
 }
+
+// A seekable file can be read from any offset; only the frame holding it
+// is decoded.
+func ExampleNewSeekableReader() {
+	data := []byte(strings.Repeat("0123456789", 10000))
+	var buf bytes.Buffer
+	w, err := zstd.NewSeekableWriter(&buf, 10000, nil)
+	if err != nil {
+		panic(err)
+	}
+	w.Write(data)
+	if err := w.Close(); err != nil {
+		panic(err)
+	}
+	sr, err := zstd.NewSeekableReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		panic(err)
+	}
+	defer sr.Close()
+	if _, err := sr.Seek(54321, io.SeekStart); err != nil {
+		panic(err)
+	}
+	p := make([]byte, 5)
+	if _, err := io.ReadFull(sr, p); err != nil {
+		panic(err)
+	}
+	fmt.Println(sr.Size(), sr.Segments(), string(p))
+	// Output: 100000 10 12345
+}

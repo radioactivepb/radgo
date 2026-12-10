@@ -31,3 +31,24 @@ func Example() {
 	// "\xfd7zXZ\x00"
 	// 3000
 }
+
+// A file written in blocks can be read from any offset without decoding
+// what comes before it.
+func ExampleNewSeekableReader() {
+	data := []byte(strings.Repeat("0123456789", 10000))
+	packed, err := xz.Encode(data, &xz.WriterOptions{Level: 1, BlockSize: 10000})
+	if err != nil {
+		panic(err)
+	}
+	sr, err := xz.NewSeekableReader(bytes.NewReader(packed), int64(len(packed)))
+	if err != nil {
+		panic(err)
+	}
+	defer sr.Close()
+	buf := make([]byte, 5)
+	if _, err := sr.ReadAt(buf, 54321); err != nil {
+		panic(err)
+	}
+	fmt.Println(sr.Size(), sr.Segments(), string(buf))
+	// Output: 100000 10 12345
+}

@@ -160,7 +160,7 @@ func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(
 		if err != nil {
 			return nil, err
 		}
-		flags := uint32(portal.InhibitIdle)
+		flags := portal.InhibitIdle
 		if what == InhibitSleep {
 			flags = portal.InhibitSuspend
 		}

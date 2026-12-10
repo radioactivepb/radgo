@@ -3,7 +3,8 @@ package markdown
 import (
 	"strings"
 	"testing"
-	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // TestPositions checks the source offsets of common node kinds.
@@ -125,103 +126,109 @@ func FuzzParse(f *testing.F) {
 	})
 }
 
-// TestPathologicalIndentedLists covers a 3500-deep indented nested list
-// (12 MB). Every line rescanned its leading whitespace once per open
-// container, which made the parse cubic in depth: 13.9 s before the fix,
-// 0.3 s after (4.3-5.0 s under -race). The 2 s limit leaves room for a
-// loaded machine and is still 7x below the old time.
+// The pathological tests below check how the parse time grows with the
+// input (testutil.CheckGrowth), not how long it takes, so a slow or busy
+// machine does not fail them; quadratic or cubic code still does.
+
+// TestPathologicalIndentedLists covers a deeply indented nested list. The
+// input is quadratic in the depth (each line is indented two spaces per
+// level), so linear parsing grows as depth^2. Every line used to rescan
+// its leading whitespace once per open container, which made the parse
+// cubic in depth (13.9 s at depth 3500 before the fix, 0.3 s after). From
+// depth 175 to 1400 the bound of depth^2.4 allows 147x; the fixed code
+// measured 1.7-1.9 (2 is linear in the input), and the cubic code 2.8
+// (330x). Larger depths flaked under load: from 350 to 2800 the input
+// outgrows the caches, and the fixed code reached 2.59 with other
+// processes running (TASKS L28).
 func TestPathologicalIndentedLists(t *testing.T) {
 	if testing.Short() {
 		t.Skip("large input")
 	}
-	src := buildNestedLists(3500)
-	start := time.Now()
-	var b strings.Builder
-	RenderHTML(&b, Parse([]byte(src), nil), nil)
-	if d := time.Since(start); d > 2*time.Second*raceTimeScale {
-		t.Errorf("indented nested lists: took %v", d)
-	}
+	testutil.CheckGrowth(t, 175, 1400, 2.4, func(depth int) func() {
+		src := []byte(buildNestedLists(depth))
+		return func() { parseAndRender(src) }
+	})
 }
 
-// TestPathologicalEmphasisBeforeLinks covers "*[a](b)" repeated 150000
+// TestPathologicalEmphasisBeforeLinks covers "*[a](b)" repeated many
 // times. Closing a link with no delimiters inside it walked the whole
-// delimiter stack, which made the parse quadratic: 66.7 s before the fix,
-// 0.44 s after. The 2 s limit (times raceTimeScale) is far below the old
-// time.
+// delimiter stack, which made the parse quadratic (66.7 s for 150000
+// repeats before the fix, 0.44 s after).
 func TestPathologicalEmphasisBeforeLinks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("large input")
 	}
-	src := strings.Repeat("*[a](b)", 150000)
-	start := time.Now()
+	testutil.CheckGrowth(t, 5000, 40000, 1.6, func(n int) func() {
+		src := []byte(strings.Repeat("*[a](b)", n))
+		return func() { parseAndRender(src) }
+	})
+}
+
+func parseAndRender(src []byte) {
 	var b strings.Builder
-	RenderHTML(&b, Parse([]byte(src), nil), nil)
-	if d := time.Since(start); d > 2*time.Second*raceTimeScale {
-		t.Errorf("emphasis before links: took %v", d)
-	}
+	RenderHTML(&b, Parse(src, nil), nil)
 }
 
 // TestPathological runs the inputs from cmark's pathological tests, which
-// made naive parsers quadratic or worse. Each must parse and render in
-// under a second; the race detector slows code 2 to 20 times, so under
-// it the budget is ten seconds. Every case is linear: a quadratic or
-// cubic one at these sizes takes many times the budget (deeply nested
-// lists, depth 2000 or 4 MB, took 2.7 s before findNextNonspace cached
-// its result; it now takes under 0.1 s).
+// made naive parsers quadratic or worse. Each case is built at an eighth
+// of its size and at full size, and the parse and render time must grow
+// at most as size^1.6: linear code grows 8x (measured up to size^1.4,
+// from GC and cache effects), quadratic code 64x (see
+// testutil.CheckGrowth). Two cases have inputs quadratic in their size
+// parameter and allow size^2.6 instead (deeply nested lists took 2.7 s at
+// depth 2000 before findNextNonspace cached its result, cubic in depth;
+// it now takes under 0.1 s).
 func TestPathological(t *testing.T) {
 	n := 30000
 	depth := 2000
 	if testing.Short() {
 		n, depth = 5000, 500
 	}
-	budget := time.Second
-	if raceEnabled {
-		budget = 10 * time.Second
-	}
 	r := strings.Repeat
-	cases := map[string]string{
-		"nested strong emph":        r("*a **a ", n/10) + "b" + r(" a** a*", n/10),
-		"many emph closers":         "a" + r("a*", n),
-		"many emph openers":         "a" + r("*a", n),
-		"many link closers":         "a" + r("]", n),
-		"many link openers":         r("[", n) + "a",
-		"mismatched openers":        r("*a_ ", n),
-		"cmark issue 172":           r("a**b", n) + r("c* ", n),
-		"nested brackets":           r("[", n) + "a" + r("]", n),
-		"nested block quotes":       r("> ", n) + "a",
-		"deeply nested lists":       buildNestedLists(depth),
-		"backticks":                 buildBackticks(2000),
-		"unclosed links A":          r("[a](<b", n),
-		"unclosed links B":          r("[a](b", n),
-		"unclosed <!--":             "</" + r("<!--", n),
-		"unclosed <?":               r("<?", n),
-		"tables":                    "a|b\n-|-\n" + r("x|y\n", n),
-		"table cells":               "a\n-\n" + r("|", n) + "\n" + r("|", n) + "\n",
-		"many references":           buildRefs(n / 3),
-		"link openers and emph":     r("[ a_", n),
-		"pattern [ (](":             r("[ (](", n),
-		"nested inlines":            r("*", n/2) + "a" + r("*", n/2),
-		"many footnote refs":        r("[^a]", n) + "\n\n[^a]: b\n",
-		"autolinks":                 r("www.a.", n) + " " + r("a@b.", n),
-		"hard line breaks":          r("a  \n", n),
-		"lazy continuation":         "> " + r("a\n", n),
-		"emphasis with underscores": r("_a ", n) + r("b_ ", n),
-		"list items on one line":    r("* ", n) + "a",
-		"quoted items on one line":  r("> 1. ", n/2) + "a",
-		"reference definitions":     r("[a]: u\n", 2*n),
+	type tc struct {
+		size   int
+		maxExp float64
+		build  func(n int) string
 	}
-	for name, src := range cases {
-		start := time.Now()
-		doc := Parse([]byte(src), nil)
-		var b strings.Builder
-		RenderHTML(&b, doc, nil)
-		if d := time.Since(start); d > budget || testing.Verbose() {
-			if d > budget {
-				t.Errorf("%s: took %v", name, d)
-			} else {
-				t.Logf("%s: %v", name, d)
-			}
-		}
+	linear := func(build func(n int) string) tc { return tc{n, 1.6, build} }
+	cases := map[string]tc{
+		"nested strong emph":        linear(func(n int) string { return r("*a **a ", n/10) + "b" + r(" a** a*", n/10) }),
+		"many emph closers":         linear(func(n int) string { return "a" + r("a*", n) }),
+		"many emph openers":         linear(func(n int) string { return "a" + r("*a", n) }),
+		"many link closers":         linear(func(n int) string { return "a" + r("]", n) }),
+		"many link openers":         linear(func(n int) string { return r("[", n) + "a" }),
+		"mismatched openers":        linear(func(n int) string { return r("*a_ ", n) }),
+		"cmark issue 172":           linear(func(n int) string { return r("a**b", n) + r("c* ", n) }),
+		"nested brackets":           linear(func(n int) string { return r("[", n) + "a" + r("]", n) }),
+		"nested block quotes":       linear(func(n int) string { return r("> ", n) + "a" }),
+		"deeply nested lists":       {depth, 2.6, buildNestedLists},
+		"backticks":                 {2000, 2.6, buildBackticks},
+		"unclosed links A":          linear(func(n int) string { return r("[a](<b", n) }),
+		"unclosed links B":          linear(func(n int) string { return r("[a](b", n) }),
+		"unclosed <!--":             linear(func(n int) string { return "</" + r("<!--", n) }),
+		"unclosed <?":               linear(func(n int) string { return r("<?", n) }),
+		"tables":                    linear(func(n int) string { return "a|b\n-|-\n" + r("x|y\n", n) }),
+		"table cells":               linear(func(n int) string { return "a\n-\n" + r("|", n) + "\n" + r("|", n) + "\n" }),
+		"many references":           linear(func(n int) string { return buildRefs(n / 3) }),
+		"link openers and emph":     linear(func(n int) string { return r("[ a_", n) }),
+		"pattern [ (](":             linear(func(n int) string { return r("[ (](", n) }),
+		"nested inlines":            linear(func(n int) string { return r("*", n/2) + "a" + r("*", n/2) }),
+		"many footnote refs":        linear(func(n int) string { return r("[^a]", n) + "\n\n[^a]: b\n" }),
+		"autolinks":                 linear(func(n int) string { return r("www.a.", n) + " " + r("a@b.", n) }),
+		"hard line breaks":          linear(func(n int) string { return r("a  \n", n) }),
+		"lazy continuation":         linear(func(n int) string { return "> " + r("a\n", n) }),
+		"emphasis with underscores": linear(func(n int) string { return r("_a ", n) + r("b_ ", n) }),
+		"list items on one line":    linear(func(n int) string { return r("* ", n) + "a" }),
+		"quoted items on one line":  linear(func(n int) string { return r("> 1. ", n/2) + "a" }),
+		"reference definitions":     linear(func(n int) string { return r("[a]: u\n", 2*n) }),
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			testutil.CheckGrowth(t, c.size/8, c.size, c.maxExp, func(n int) func() {
+				src := []byte(c.build(n))
+				return func() { parseAndRender(src) }
+			})
+		})
 	}
 }
 

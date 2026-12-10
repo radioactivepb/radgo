@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf16"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // With u or v, a lastIndex in the middle of a surrogate pair means the
@@ -135,7 +137,7 @@ func TestLimitsCountScans(t *testing.T) {
 	if err != ErrBacktrackLimit {
 		t.Errorf("BacktrackLimit: err = %v, want ErrBacktrackLimit", err)
 	}
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > testutil.Scale(2*time.Second) {
 		t.Errorf("took %v", d)
 	}
 }

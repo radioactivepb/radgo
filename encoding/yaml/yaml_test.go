@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // TestSuiteJSON decodes every valid yaml-test-suite case that has an
@@ -404,7 +406,8 @@ func checkBombRejected(t *testing.T, src string) {
 	if d.spent > aliasFloor+aliasRatio*1000 {
 		t.Errorf("alias visits = %d, want at most a small multiple of the floor", d.spent)
 	}
-	if took > 5*time.Second {
+	// The visit count above is the real bound; this only catches a hang.
+	if took > testutil.Scale(5*time.Second) {
 		t.Errorf("took %v", took)
 	}
 	t.Logf("rejected after %d alias visits in %v", d.spent, took)

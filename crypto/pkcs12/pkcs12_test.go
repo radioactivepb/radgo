@@ -65,7 +65,7 @@ func TestDecodeOpenSSL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		key, leaf, chain, err := Decode(data, c.pass)
+		key, leaf, chain, err := DecodeChain(data, c.pass)
 		if err != nil {
 			t.Errorf("%s: %v", c.file, err)
 			continue
@@ -73,8 +73,14 @@ func TestDecodeOpenSSL(t *testing.T) {
 		if key == nil || leaf == nil || len(chain) != c.chain {
 			t.Errorf("%s: key %T leaf %v chain %d", c.file, key, leaf != nil, len(chain))
 		}
+		if k2, l2, err := Decode(data, c.pass); err != nil || k2 == nil || l2 == nil || !l2.Equal(leaf) {
+			t.Errorf("%s: Decode: key %T leaf %v err %v", c.file, k2, l2 != nil, err)
+		}
 		if c.pass != "" {
-			if _, _, _, err := Decode(data, "wrong"); err != ErrIncorrectPassword {
+			if _, _, err := Decode(data, "wrong"); err != ErrIncorrectPassword {
+				t.Errorf("%s: wrong password gave %v", c.file, err)
+			}
+			if _, _, _, err := DecodeChain(data, "wrong"); err != ErrIncorrectPassword {
 				t.Errorf("%s: wrong password gave %v", c.file, err)
 			}
 		}
@@ -92,7 +98,7 @@ func TestDecodeNoMAC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := Decode(data, "s3cret"); err == nil {
+	if _, _, err := Decode(data, "s3cret"); err == nil {
 		t.Fatal("Decode accepted a file with no MAC")
 	} else if !errors.Is(err, ErrNoMAC) {
 		t.Fatalf("Decode: got %v, want ErrNoMAC", err)
@@ -281,7 +287,7 @@ func TestDecodeTotalBudget(t *testing.T) {
 	}
 	data := pb.bytes(t, 1)
 	start := time.Now()
-	if _, _, _, err := Decode(data, "pw"); !errors.Is(err, ErrTooLarge) {
+	if _, _, err := Decode(data, "pw"); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("Decode: got %v, want ErrTooLarge", err)
 	}
 	if d := time.Since(start); d > time.Second {
@@ -291,7 +297,7 @@ func TestDecodeTotalBudget(t *testing.T) {
 	// Shrouded key bags are charged as they are decrypted.
 	pb, priv := smallPFX(t, "pw", 100, 5)
 	data = pb.bytes(t, 1)
-	key, leaf, _, err := Decode(data, "pw")
+	key, leaf, err := Decode(data, "pw")
 	if err != nil {
 		t.Fatalf("Decode of five shrouded bags: %v", err)
 	}

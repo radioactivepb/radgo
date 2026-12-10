@@ -1,7 +1,13 @@
 // Package pkcs12 reads PKCS#12 (.p12 / .pfx) files: the private key, its
-// certificate and any CA certificates. It understands the modern OpenSSL 3
-// layout (PBES2 with PBKDF2 and AES, HMAC-SHA256 MAC) and the legacy one
-// (pbeWithSHAAnd3-KeyTripleDES-CBC, pbeWithSHAAnd40BitRC2-CBC, SHA-1 MAC).
+// certificate and any CA certificates. Decode returns the key and its
+// certificate, as golang.org/x/crypto/pkcs12 does; DecodeChain also
+// returns the CA certificates:
+//
+//	key, cert, caCerts, err := pkcs12.DecodeChain(pfxData, password)
+//
+// It understands the modern OpenSSL 3 layout (PBES2 with PBKDF2 and AES,
+// HMAC-SHA256 MAC) and the legacy one (pbeWithSHAAnd3-KeyTripleDES-CBC,
+// pbeWithSHAAnd40BitRC2-CBC, SHA-1 MAC).
 //
 // A file must carry a MAC (password integrity); files without one are
 // rejected with ErrNoMAC unless DecodeOptions.AllowNoMAC is set. Key
@@ -74,7 +80,7 @@ const (
 )
 
 // DecodeOptions changes how DecodeChainWith reads a file. The zero value
-// (and a nil *DecodeOptions) is what Decode uses: a MAC is required and
+// (and a nil *DecodeOptions) is what Decode and DecodeChain use: a MAC is required and
 // the Default limits apply. A zero or negative limit means its default.
 //
 // Key-derivation work is counted in iterations: each derivation is charged
@@ -206,21 +212,38 @@ type encryptedPrivateKeyInfo struct {
 	Data      []byte
 }
 
-// Decode reads a PKCS#12 file. It returns the private key, the certificate
-// that belongs to it and the remaining certificates (usually the CA chain).
+// Decode reads a PKCS#12 file and returns its private key and the
+// certificate that belongs to it, like golang.org/x/crypto/pkcs12.Decode.
+// Any other certificates in the file (usually the CA chain) are not
+// returned; use DecodeChain to get them.
 //
-// Decode is DecodeChainWith(data, password, nil): a file must carry a MAC
-// (a file without one is rejected with an error wrapping ErrNoMAC) and the
-// default limits apply (DefaultMaxIterations per key derivation,
-// DefaultMaxTotalIterations for the whole file, DefaultMaxBags bags); going
-// over a limit returns an error wrapping ErrTooLarge. A wrong password
-// returns ErrIncorrectPassword. Decode is safe for concurrent use.
-func Decode(data []byte, password string) (key crypto.PrivateKey, leaf *x509.Certificate, chain []*x509.Certificate, err error) {
-	return decode(data, password, nil)
+// Decode is DecodeChainWith(pfxData, password, nil) without the CA
+// certificates: a file must carry a MAC (a file without one is rejected
+// with an error wrapping ErrNoMAC) and the default limits apply
+// (DefaultMaxIterations per key derivation, DefaultMaxTotalIterations for
+// the whole file, DefaultMaxBags bags); going over a limit returns an
+// error wrapping ErrTooLarge. A wrong password returns
+// ErrIncorrectPassword. Decode is safe for concurrent use.
+func Decode(pfxData []byte, password string) (privateKey any, certificate *x509.Certificate, err error) {
+	k, c, _, err := DecodeChainWith(pfxData, password, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	return k, c, nil
 }
 
-// DecodeChainWith is Decode with options. A nil opt means the defaults,
-// the same as Decode. It is safe for concurrent use.
+// DecodeChain reads a PKCS#12 file. It returns the private key, the
+// certificate that belongs to it and the remaining certificates (usually
+// the CA chain), like software.sslmate.com/src/go-pkcs12.DecodeChain.
+// It is DecodeChainWith(pfxData, password, nil), with the same MAC
+// requirement, limits and errors as Decode. It is safe for concurrent use.
+func DecodeChain(pfxData []byte, password string) (privateKey any, certificate *x509.Certificate, caCerts []*x509.Certificate, err error) {
+	return DecodeChainWith(pfxData, password, nil)
+}
+
+// DecodeChainWith is DecodeChain with options. A nil opt means the
+// defaults, the same as Decode and DecodeChain. It is safe for concurrent
+// use.
 func DecodeChainWith(pfxData []byte, password string, opt *DecodeOptions) (privateKey any, certificate *x509.Certificate, caCerts []*x509.Certificate, err error) {
 	k, c, chain, err := decode(pfxData, password, opt)
 	if err != nil {

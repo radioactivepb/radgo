@@ -3,6 +3,7 @@ package ocr
 import (
 	"context"
 	"image"
+	"reflect"
 	"testing"
 )
 
@@ -69,4 +70,50 @@ func recognizeOne(t *testing.T, e *Builtin, data []byte) {
 			t.Fatalf("line %v outside the image %v", l.Bounds, img.Rect)
 		}
 	}
+}
+
+// FuzzFindText runs layout finding on small images and checks that
+// every box lies in the image, every line in its block, and that the
+// result does not depend on the run.
+func FuzzFindText(f *testing.F) {
+	f.Add([]byte{90, 30, 0, 235, 235, 20, 235, 20, 20})
+	f.Add([]byte{30, 90, 0x1b, 20, 20, 235, 235, 235})
+	f.Add([]byte{60, 30, 0x2d, 20, 235})
+	opt := &Options{MaxPixels: 1 << 15, MinHeight: 2}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) < 3 {
+			return
+		}
+		w, h, flags := 1+int(data[0])%200, 1+int(data[1])%120, data[2]
+		data = data[3:]
+		ox, oy := int(flags&7), int(flags>>3&7)
+		parent := image.NewGray(image.Rect(0, 0, w+ox+5, h+oy+3))
+		for i := range parent.Pix {
+			if len(data) > 0 {
+				parent.Pix[i] = data[i%len(data)]
+			}
+		}
+		img := parent.SubImage(image.Rect(ox, oy, ox+w, oy+h)).(*image.Gray)
+		blocks, err := FindText(context.Background(), img, opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range blocks {
+			if b.Dir != Horizontal && b.Dir != Vertical {
+				t.Fatalf("bad direction %v", b.Dir)
+			}
+			if b.Bounds.Empty() || !b.Bounds.In(img.Rect) || len(b.Lines) == 0 {
+				t.Fatalf("block %+v outside the image %v", b, img.Rect)
+			}
+			for _, l := range b.Lines {
+				if l.Bounds.Empty() || !l.Bounds.In(b.Bounds) || !(l.Height > 0) {
+					t.Fatalf("line %+v not in its block %v", l, b.Bounds)
+				}
+			}
+		}
+		again, err := FindText(context.Background(), img, opt)
+		if err != nil || !reflect.DeepEqual(again, blocks) {
+			t.Fatalf("second run differs: %+v, %v", again, err)
+		}
+	})
 }

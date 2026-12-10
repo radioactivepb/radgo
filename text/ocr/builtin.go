@@ -24,6 +24,11 @@ type Options struct {
 	// Language is the BCP-47 tag of the language to read, such as
 	// "en-US". Empty means the user's profile languages. Windows only.
 	Language string
+	// MaxWork limits the work of finding the text layout, counted in
+	// comparisons between ink shapes and between lines; past it
+	// FindText and Builtin.Recognize return ErrWorkBudget. Zero means
+	// DefaultMaxWork. Windows ignores it.
+	MaxWork int
 }
 
 // Builtin is the pure-Go engine. It is safe for concurrent use.
@@ -59,19 +64,7 @@ func NewBuiltin(opt *Options) (*Builtin, error) {
 // newBuiltin fills in the option defaults; tests use it to run the
 // engine with a stand-in network.
 func newBuiltin(o Options, n *net) *Builtin {
-	if o.MaxPixels <= 0 {
-		o.MaxPixels = DefaultMaxPixels
-	}
-	if !(o.MinHeight > 0) || math.IsInf(o.MinHeight, 0) {
-		o.MinHeight = 6
-	}
-	if !(o.MaxHeight > 0) || math.IsInf(o.MaxHeight, 0) {
-		o.MaxHeight = 200
-	}
-	if !(o.MinConfidence > 0) || math.IsInf(o.MinConfidence, 0) {
-		o.MinConfidence = 0.3
-	}
-	return &Builtin{o: o, net: n, forward: n.forward}
+	return &Builtin{o: o.withDefaults(), net: n, forward: n.forward}
 }
 
 // comp is a connected ink component.
@@ -95,8 +88,10 @@ type page struct {
 
 // Recognize reads the horizontal text lines in img. Positions are in
 // img's own coordinates (relative to the parent for a SubImage). It
-// returns ErrTooLarge for images over Options.MaxPixels and an error
-// for a nil or malformed image.
+// returns ErrTooLarge for images over Options.MaxPixels, ErrWorkBudget
+// when finding the lines needs more than Options.MaxWork comparisons,
+// an error wrapping ctx.Err() when ctx ends, and an error for a nil or
+// malformed image.
 func (e *Builtin) Recognize(ctx context.Context, img image.Image) ([]Line, error) {
 	b, err := checkImage(img, e.o.MaxPixels)
 	if err != nil {
@@ -105,8 +100,15 @@ func (e *Builtin) Recognize(ctx context.Context, img image.Image) ([]Line, error
 	if b.Empty() {
 		return nil, nil
 	}
+	f := &finder{ctx: ctx, minH: e.o.MinHeight, maxH: e.o.MaxHeight, max: e.o.MaxWork}
+	if err := f.spend(0); err != nil {
+		return nil, err
+	}
 	p := newPage(img)
-	lines := e.findLines(p)
+	lines, err := f.findLines(p)
+	if err != nil {
+		return nil, err
+	}
 	var out []Line
 	for _, ln := range lines {
 		// Each line can run the network hundreds of times, so check
@@ -254,153 +256,6 @@ type lineGroup struct {
 	capTop, base   float64
 	capH           float64
 	x0, y0, x1, y1 int
-}
-
-// findLines groups components into horizontal text lines.
-func (e *Builtin) findLines(p *page) []lineGroup {
-	minH, maxH := e.o.MinHeight, e.o.MaxHeight*1.4
-	// "tall" components: letters and digits of plausible size
-	var tall []int
-	for i, c := range p.comps {
-		h := float64(c.h())
-		if c.n < 4 || h < minH || h > maxH || float64(c.w()) > 3*maxH {
-			continue
-		}
-		tall = append(tall, i)
-	}
-	sort.Slice(tall, func(a, b int) bool { return p.comps[tall[a]].x0 < p.comps[tall[b]].x0 })
-	parent := make(map[int]int, len(tall))
-	var find func(int) int
-	find = func(x int) int {
-		if parent[x] != x {
-			parent[x] = find(parent[x])
-		}
-		return parent[x]
-	}
-	for _, i := range tall {
-		parent[i] = i
-	}
-	// link each component to the nearest compatible one on its right
-	for ai, i := range tall {
-		a := p.comps[i]
-		ha := float64(a.h())
-		best, bestGap := -1, math.Inf(1)
-		for _, j := range tall[ai+1:] {
-			b := p.comps[j]
-			if float64(b.x0-a.x1) > 1.6*ha {
-				break
-			}
-			hb := float64(b.h())
-			if hb > 2.2*ha || ha > 2.2*hb {
-				continue
-			}
-			// vertical overlap of at least half the smaller height
-			ov := float64(min(a.y1, b.y1) - max(a.y0, b.y0))
-			if ov < 0.5*math.Min(ha, hb) {
-				continue
-			}
-			gap := float64(b.x0 - a.x1)
-			if gap < -0.3*math.Min(float64(a.w()), float64(b.w())) {
-				// heavily overlapping in x: stacked, not side by side
-				if ov < 0.8*math.Min(ha, hb) {
-					continue
-				}
-			}
-			if gap < bestGap {
-				best, bestGap = j, gap
-			}
-		}
-		if best >= 0 {
-			parent[find(i)] = find(best)
-		}
-	}
-	groups := map[int]*lineGroup{}
-	for _, i := range tall {
-		r := find(i)
-		g := groups[r]
-		if g == nil {
-			g = &lineGroup{}
-			groups[r] = g
-		}
-		g.comps = append(g.comps, i)
-	}
-	var lines []lineGroup
-	used := make([]bool, len(p.comps))
-	for _, g := range groups {
-		// cap height and baseline from the taller half of the components
-		hs := make([]float64, len(g.comps))
-		for k, i := range g.comps {
-			hs[k] = float64(p.comps[i].h())
-		}
-		sort.Float64s(hs)
-		ref := hs[len(hs)*2/3]
-		var tops, bots []float64
-		for _, i := range g.comps {
-			c := p.comps[i]
-			if float64(c.h()) >= 0.75*ref && float64(c.h()) <= 1.3*ref {
-				tops = append(tops, float64(c.y0))
-				bots = append(bots, float64(c.y1))
-			}
-		}
-		if len(tops) == 0 {
-			continue
-		}
-		sort.Float64s(tops)
-		sort.Float64s(bots)
-		g.capTop, g.base = tops[len(tops)/2], bots[len(bots)/2]
-		g.capH = g.base - g.capTop
-		if g.capH < e.o.MinHeight || g.capH > e.o.MaxHeight {
-			continue
-		}
-		for _, i := range g.comps {
-			used[i] = true
-		}
-		lines = append(lines, *g)
-	}
-	// attach small marks (dots, commas, hyphens, accents, the parts of
-	// i j : ; = " %) to the line whose band and span contain them
-	for i, c := range p.comps {
-		if used[i] || c.n < 2 {
-			continue
-		}
-		cy := float64(c.y0+c.y1) / 2
-		best, bestD := -1, math.Inf(1)
-		for li := range lines {
-			l := &lines[li]
-			if float64(c.h()) > 1.2*l.capH || float64(c.w()) > 1.5*l.capH {
-				continue
-			}
-			if cy < l.capTop-0.35*l.capH || cy > l.base+0.45*l.capH {
-				continue
-			}
-			lx0, lx1 := math.Inf(1), math.Inf(-1)
-			for _, k := range l.comps {
-				lx0 = math.Min(lx0, float64(p.comps[k].x0))
-				lx1 = math.Max(lx1, float64(p.comps[k].x1))
-			}
-			d := math.Max(0, math.Max(lx0-float64(c.x1), float64(c.x0)-lx1))
-			if d > 1.0*l.capH {
-				continue
-			}
-			if d < bestD {
-				best, bestD = li, d
-			}
-		}
-		if best >= 0 {
-			lines[best].comps = append(lines[best].comps, i)
-			used[i] = true
-		}
-	}
-	for li := range lines {
-		l := &lines[li]
-		l.x0, l.y0, l.x1, l.y1 = p.w, p.h, 0, 0
-		for _, i := range l.comps {
-			c := p.comps[i]
-			l.x0, l.y0 = min(l.x0, c.x0), min(l.y0, c.y0)
-			l.x1, l.y1 = max(l.x1, c.x1), max(l.y1, c.y1)
-		}
-	}
-	return lines
 }
 
 // glyph is a character candidate: a set of components, or a slice of

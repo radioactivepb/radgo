@@ -196,6 +196,7 @@ func FuzzRead(f *testing.F) {
 	Write(&buf, sample(), &Options{Version: R2000})
 	f.Add(buf.Bytes())
 	f.Add([]byte("  0\nSECTION\n  2\nENTITIES\n  0\nHATCH\n 91\n2\n 92\n2\n 93\n5\n  0\nEOF\n"))
+	f.Add([]byte("  0\nSECTION\n  2\nENTITIES\n  0\nARC\n 10\n1\n 40\n2\n 50\n30\n 51\n10\n210\n0.3\n220\n-0.2\n230\n0.9\n  0\nELLIPSE\n 11\n4\n 40\n0.5\n 42\n1\n230\n-1\n  0\nEOF\n"))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		Read(bytes.NewReader(b), &ReadOptions{MaxEntities: 1000, MaxVertices: 10000})
 	})

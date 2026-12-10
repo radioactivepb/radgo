@@ -81,6 +81,21 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // positive; otherwise, for a style with no fixed height or one the file
 // does not define, the height stays 0.
 //
+// ARC, CIRCLE, LWPOLYLINE, TEXT and HATCH coordinates are taken from the
+// entity's object coordinate system (OCS, set by its extrusion, groups
+// 210/220/230) to the world by the DXF arbitrary axis algorithm, and
+// ELLIPSE parameters follow its extrusion, so mirrored entities
+// (extrusion 0,0,-1) read where CAD programs draw them: angles and the
+// direction of arcs and bulges turn. The drawing is the world XY plane;
+// an entity in a plane tilted from it reads as its projection: a circle
+// or arc becomes an Ellipse, and polylines and hatches with only
+// straight segments keep their projected vertices. Read leaves out what
+// a projection cannot keep: tilted polylines and hatches with bulges,
+// tilted TEXT, circles, arcs and ellipses whose plane is seen edge on,
+// and entities with a zero extrusion. Mirrored TEXT reads in the form
+// AutoCAD draws with MIRRTEXT=0: readable, over the same box (see
+// mirrorText).
+//
 // Read streams r; it returns a *SyntaxError for malformed input, an
 // error wrapping ErrTooLarge past a limit, one wrapping ErrUnsupported
 // for a binary DXF file, or the error from r.
@@ -711,6 +726,15 @@ func (p *parser) entity(kind string, rec []pair) error {
 	if err != nil || !model {
 		return err
 	}
+	// LINE and SPLINE are in world coordinates; the others need their
+	// extrusion (see ocs.go).
+	var o ocs
+	if kind != "LINE" && kind != "SPLINE" {
+		var ok bool
+		if o, ok, err = p.extrusion(rec); err != nil || !ok {
+			return err
+		}
+	}
 	var e drawing.Entity
 	switch kind {
 	case "LINE":
@@ -720,27 +744,26 @@ func (p *parser) entity(kind string, rec []pair) error {
 		}
 		e = &drawing.Line{Style: st, P1: drawing.Point{X: f[10], Y: f[20]}, P2: drawing.Point{X: f[11], Y: f[21]}}
 	case "CIRCLE", "ARC":
-		f, err := p.fields(rec, 10, 20, 40, 50, 51)
+		f, err := p.fields(rec, 10, 20, 30, 40, 50, 51)
 		if err != nil {
 			return err
 		}
-		c := drawing.Point{X: f[10], Y: f[20]}
-		if kind == "CIRCLE" {
-			e = &drawing.Circle{Style: st, Center: c, Radius: f[40]}
-		} else {
-			e = &drawing.Arc{Style: st, Center: c, Radius: f[40], StartAngle: f[50], EndAngle: f[51]}
-		}
+		e = o.circle(st, f[10], f[20], f[30], f[40], kind == "CIRCLE", f[50], f[51])
 	case "ELLIPSE":
-		f, err := p.fields(rec, 10, 20, 11, 21, 40, 41, 42)
+		f, err := p.fields(rec, 10, 20, 11, 21, 31, 40, 41, 42)
 		if err != nil {
 			return err
 		}
-		e = &drawing.Ellipse{Style: st, Center: drawing.Point{X: f[10], Y: f[20]},
-			MajorAxis: drawing.Point{X: f[11], Y: f[21]}, Ratio: f[40], StartParam: f[41], EndParam: f[42]}
+		e = o.ellipse(st, drawing.Point{X: f[10], Y: f[20]}, [3]float64{f[11], f[21], f[31]}, f[40], f[41], f[42])
 	case "LWPOLYLINE":
 		pl := &drawing.Polyline{Style: st}
+		var elev float64
 		for _, g := range rec {
 			switch g.code {
+			case 38:
+				if elev, err = p.float(g); err != nil {
+					return err
+				}
 			case 70:
 				n, err := p.int(g)
 				if err != nil {
@@ -770,6 +793,9 @@ func (p *parser) entity(kind string, rec []pair) error {
 					pl.Vertices[len(pl.Vertices)-1].Bulge = f
 				}
 			}
+		}
+		if !o.vertices(pl.Vertices, elev) {
+			return nil
 		}
 		e = pl
 	case "SPLINE":
@@ -819,12 +845,18 @@ func (p *parser) entity(kind string, rec []pair) error {
 		}
 		e = sp
 	case "TEXT":
-		f, err := p.fields(rec, 10, 20, 11, 21, 40, 41, 50, 51, 72, 73)
+		if o.kind == ocsTilted {
+			return nil // the glyphs would be distorted, not just moved
+		}
+		f, err := p.fields(rec, 10, 20, 30, 11, 21, 31, 40, 41, 50, 51, 72, 73)
 		if err != nil {
 			return err
 		}
-		t := &drawing.Text{Style: st, Insert: drawing.Point{X: f[10], Y: f[20]}, Align: drawing.Point{X: f[11], Y: f[21]},
+		t := &drawing.Text{Style: st, Insert: o.pt(f[10], f[20], f[30]), Align: o.pt(f[11], f[21], f[31]),
 			Height: f[40], WidthScale: f[41], Rotation: f[50], Oblique: f[51], HAlign: drawing.HAlign(f[72]), VAlign: drawing.VAlign(f[73])}
+		if o.kind == ocsMirror {
+			mirrorText(t)
+		}
 		for _, g := range rec {
 			switch g.code {
 			case 1:
@@ -841,7 +873,19 @@ func (p *parser) entity(kind string, rec []pair) error {
 		if err != nil || h == nil {
 			return err
 		}
+		f, err := p.fields(rec, 30) // the elevation point's z comes first
+		if err != nil {
+			return err
+		}
+		for _, l := range h.Loops {
+			if !o.vertices(l, f[30]) {
+				return nil
+			}
+		}
 		e = h
+	}
+	if e == nil {
+		return nil // degenerate after projection (see ocs.circle)
 	}
 	p.d.Entities = append(p.d.Entities, e)
 	return nil

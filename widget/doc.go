@@ -38,7 +38,9 @@
 // widget under the pointer, except on a menu bar, whose menus hand it
 // back. Root.Push remembers where the focus was, and a modal layer
 // takes it away from anything below; Root.Pop gives it back if the
-// layer had it and that widget can still take it. Escape calls Dismiss
+// layer had it (or nobody does and it was not cleared on purpose with
+// SetFocus(nil)) and that widget can still take it; layers closed out
+// of order pass their saved focus up to the layer above. Escape calls Dismiss
 // on the top layer that takes the keyboard, and goes no further down
 // than a modal layer. Hiding or disabling the focused widget, or a
 // container around it, moves the focus to the nearest ancestor that

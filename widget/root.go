@@ -2,6 +2,7 @@ package widget
 
 import (
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -142,8 +143,14 @@ type Layer struct {
 	focused bool        // it has the keyboard
 
 	// prevFocus is the focused widget when the layer was pushed; Pop
-	// gives the keyboard back to it if the layer took it.
+	// gives the keyboard back to it if the layer took it. Popping a
+	// layer below this one hands this one that layer's prevFocus when
+	// this one's points into it (or is nil).
 	prevFocus Widget
+	// cleared is set when SetFocus(nil) was called while this was the
+	// top layer taking the keyboard, and reset by focusing a widget: the
+	// focus was cleared on purpose, so Pop does not restore it.
+	cleared bool
 }
 
 // Root binds a widget tree to a window. Make one with NewRoot; the zero
@@ -426,7 +433,7 @@ func (r *Root) Push(l *Layer) {
 		r.damageAll() // the scrim
 		// Keys must not reach a widget below a modal layer.
 		if r.focus != nil && !r.inLayers(r.focus, len(r.layers)-1) {
-			r.SetFocus(nil)
+			r.setFocus(nil)
 		}
 	} else {
 		// A layer shown again at its old place keeps its rect, so
@@ -439,35 +446,53 @@ func (r *Root) Push(l *Layer) {
 	}
 }
 
-// Pop removes l and detaches its widget. If the focus was in the layer
-// (or nowhere), it goes back to the widget that had it when the layer
-// was pushed, provided that widget is still in the tree, visible,
-// enabled and not below another modal layer; otherwise it stays
-// cleared. Popping a layer that is not shown does nothing.
+// Pop removes l and detaches its widget.
+//
+// The focus goes back to the widget that had it when l was pushed if
+// the focus was inside l, or is nil and was not cleared on purpose
+// (SetFocus(nil)) while l was the top layer taking the keyboard. That
+// widget must still be in the tree, visible, enabled and not below
+// another modal layer; otherwise the focus stays cleared. A focus
+// elsewhere, such as in a layer above l, is left alone.
+//
+// When l is not the top layer, the next keyboard-taking layer above it
+// takes over l's saved focus if its own pointed into l or was nil, so
+// closing layers out of order still ends on a widget that can have the
+// keyboard. Popping a layer that is not shown does nothing.
 func (r *Root) Pop(l *Layer) {
-	for i, x := range r.layers {
-		if x == l {
-			if l.win != nil {
-				r.closePopup(l)
-			} else {
-				r.damage(l.Widget.WidgetBase().WindowRect().Inset(-overflowMargin))
-			}
-			if l.Modal {
-				r.damageAll()
-			}
-			r.layers = append(r.layers[:i], r.layers[i+1:]...)
-			detach(l.Widget, r)
-			r.dirty = true
-			// The keyboard goes back to where it was, if the layer had
-			// taken it and that widget can still have it.
-			if p := l.prevFocus; r.focus == nil && p != nil && canFocus(p, r) && r.inScope(p) {
-				r.SetFocus(p)
-			}
-			l.prevFocus = nil
-			r.updateHover()
-			return
-		}
+	i := slices.Index(r.layers, l)
+	if i < 0 {
+		return
 	}
+	if l.win != nil {
+		r.closePopup(l)
+	} else {
+		r.damage(l.Widget.WidgetBase().WindowRect().Inset(-overflowMargin))
+	}
+	if l.Modal {
+		r.damageAll()
+	}
+	// Ask before l leaves r.layers and its widgets leave the tree.
+	inL := func(w Widget) bool { return w != nil && r.inLayers(w, i) && !r.inLayers(w, i+1) }
+	focusIn := inL(r.focus)
+	for _, up := range r.layers[i+1:] {
+		if up.passive || up.Overlay {
+			continue
+		}
+		if up.prevFocus == nil || inL(up.prevFocus) {
+			up.prevFocus = l.prevFocus
+		}
+		break
+	}
+	r.layers = slices.Delete(r.layers, i, i+1)
+	detach(l.Widget, r)
+	r.dirty = true
+	if p := l.prevFocus; p != nil && (focusIn || (r.focus == nil && !l.cleared)) &&
+		canFocus(p, r) && r.inScope(p) {
+		r.setFocus(p)
+	}
+	l.prevFocus, l.cleared = nil, false
+	r.updateHover()
 }
 
 // Layers returns the layers, bottom first.
@@ -478,8 +503,29 @@ func (r *Root) Layers() []*Layer { return r.layers }
 // Focus returns the focused widget, or nil.
 func (r *Root) Focus() Widget { return r.focus }
 
-// SetFocus moves keyboard focus to w (nil clears it).
+// SetFocus moves keyboard focus to w (nil clears it). Clearing it while
+// a layer has the keyboard is on purpose: Pop of that layer then leaves
+// the focus cleared.
 func (r *Root) SetFocus(w Widget) {
+	if l := r.keyLayer(); l != nil {
+		l.cleared = w == nil
+	}
+	r.setFocus(w)
+}
+
+// keyLayer returns the top layer that takes the keyboard, or nil.
+func (r *Root) keyLayer() *Layer {
+	for i := len(r.layers) - 1; i >= 0; i-- {
+		if l := r.layers[i]; !l.passive && !l.Overlay {
+			return l
+		}
+	}
+	return nil
+}
+
+// setFocus is SetFocus for the Root's own moves, which say nothing about
+// what the user wants.
+func (r *Root) setFocus(w Widget) {
 	if w == r.focus {
 		return
 	}
@@ -684,7 +730,7 @@ func (r *Root) hiddenChanged(w Widget) {
 					break
 				}
 			}
-			r.SetFocus(to)
+			r.setFocus(to)
 		}
 		if r.capture == x {
 			x.Event(&PointerEvent{Kind: PointerCancel})
@@ -1661,8 +1707,15 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		for f != nil && !f.WidgetBase().Focusable() {
 			f = f.WidgetBase().parent
 		}
+		// A click on a part of a layer that cannot take focus clears the
+		// focus, but through setFocus: it is not the app clearing it on
+		// purpose, so Pop of the layer still restores the saved focus.
 		if (f != nil || target != nil) && !inMenuBar(target) {
-			r.SetFocus(f)
+			if f != nil {
+				r.SetFocus(f)
+			} else {
+				r.setFocus(nil)
+			}
 		}
 		got := r.bubble(target, PointerEvent{Kind: PointerDown, Pos: p, Button: btn, Clicks: lc.count})
 		if got == nil && btn == window.ButtonRight {

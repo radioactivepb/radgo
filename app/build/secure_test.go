@@ -75,10 +75,29 @@ func TestTaggedVersion(t *testing.T) {
 	for v, want := range map[string]bool{
 		"1.2.0": true, "1.2.0-rc1": true, "1.2.0-beta-2": true, "2.0.0-go": true,
 		"1.2.0-3-g1a2b3c4": false, "1.2.0-rc1-12-gdeadbeef": false, "1.2.0-dirty": false,
-		"1.2.0-3-g1a2b3c4-dirty": false, "0.0.0-1a2b3c4": false, "dev": false, "": false,
+		"1.2.0-3-g1a2b3c4-dirty": false, "v0.5.0-3-gabc1234": false, "v0.5.0-3-gabc1234-dirty": false, "devel": true, "1.0.0-dev": true, "0.0.0-1a2b3c4": false, "dev": false, "": false,
 	} {
 		if got := taggedVersion(v); got != want {
 			t.Errorf("taggedVersion(%q) = %v, want %v", v, got, want)
+		}
+	}
+}
+
+func TestTagEmbeds(t *testing.T) {
+	for _, c := range []struct {
+		tag, ver string
+		want     bool
+	}{
+		{"hello-vdev", "dev", true}, {"dev", "dev", true}, {"hello-dev-1", "dev", true},
+		{"devel", "dev", false}, {"hello-device", "dev", false}, {"nightly", "dev", false},
+		{"v1.0.0-dev", "1.0.0-dev", true}, {"v1.0.0-devel", "1.0.0-dev", false},
+		{"v0.5.0-3-gabc1234", "0.5.0-3-gabc1234", true},
+		{"v0.5.0-3-gabc1234-dirty", "0.5.0-3-gabc1234-dirty", true},
+		{"v0.5.0-3-gabc1234-dirty", "0.5.0-3-gabc1234", true},
+		{"v0.5.0", "0.5.0-3-gabc1234", false},
+	} {
+		if got := tagEmbeds(c.tag, c.ver); got != c.want {
+			t.Errorf("tagEmbeds(%q, %q) = %v, want %v", c.tag, c.ver, got, c.want)
 		}
 	}
 }
@@ -97,6 +116,11 @@ func TestReleaseGuardCustomTag(t *testing.T) {
 	b.App(spec(b, "hello-v"+b.Version()))
 	if err := b.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "not a tagged") {
 		t.Errorf("tag with the derived version: err = %v", err)
+	}
+	b, _ = newTest(t, "", "release-version")
+	b.App(spec(b, "devel")) // contains "dev" but not the version
+	if err := b.Run(context.Background()); err == nil || !strings.Contains(err.Error(), "unknown step") {
+		t.Errorf("tag devel: err = %v, want no guard step", err)
 	}
 	b, _ = newTest(t, "", "release-version")
 	b.App(spec(b, "nightly"))

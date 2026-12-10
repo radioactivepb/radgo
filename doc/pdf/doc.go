@@ -83,7 +83,7 @@
 //     password. Public-key security is not supported.
 //   - Filters: Flate, LZW, ASCIIHex, ASCII85, RunLength with PNG and TIFF
 //     predictors. CCITTFaxDecode is not implemented
-//     (UnsupportedFilterError). DCT (JPEG), JPX and JBIG2 streams are
+//     (*UnsupportedFilterError). DCT (JPEG), JPX and JBIG2 streams are
 //     images; ReadStream reports them with ErrImageFilter.
 //   - Page trees with inherited attributes (Resources, MediaBox, CropBox
 //     and Rotate), page boxes, rotation and UserUnit; annotation

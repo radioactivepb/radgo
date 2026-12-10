@@ -15,6 +15,7 @@ func FuzzDecode(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte) {
 		Decode(b, "")
 		Decode(b, "password")
+		DecodeChain(b, "password")
 		DecodeChainWith(b, "", &DecodeOptions{AllowNoMAC: true, MaxTotalIterations: 100_000})
 	})
 }

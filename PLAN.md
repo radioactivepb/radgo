@@ -1042,18 +1042,18 @@ Known deviations, kept (changing them would break callers):
   url.Params.GetAll (URLSearchParams.getAll), rtp.GetExtension,
   desktopentry.GetLocale.
 - Error types with value receivers (API.md asks for pointers):
-  ocsp.ResponseError, pdf.UnsupportedFilterError. errors.As callers use
-  the value type, so switching would break them.
-- Package-level mutable configuration: intl/collate.DefaultLocale (a
-  var that changes behaviour; racy if a program sets it while
-  collators are built). Better as an option later. The other exported
-  vars are fixed values (paper sizes, tables, signatures, encode sets)
+  ocsp.ResponseError. errors.As callers use the value type, so
+  switching would break them. (pdf.UnsupportedFilterError became a
+  pointer before v1.0.0, issue #34.)
+- Package-level mutable configuration: none left; intl/collate.DefaultLocale
+  became a constant before v1.0.0 (issue #45). The exported vars are
+  fixed values (paper sizes, tables, signatures, encode sets)
   documented as read-only.
 - Decoder shapes differ: image/gifanim has package-level
   Decode/DecodeAll/Parse with no MaxPixels option, while apng, webp and
   avif use a Decoder struct with MaxPixels. Add gifanim.Decoder later
   (non-breaking).
-- bzip2.NewWriter takes a level int, not options; snappy.Decode(dst, src)
+- bzip2.NewWriter takes *WriterOptions since v1.0.0 (#36); snappy.Decode(dst, src)
   follows golang/snappy.
 - ssh.FingerprintSHA256 returns the base64 body without "SHA256:"
   (x/crypto/ssh includes it); documented.
@@ -3948,6 +3948,18 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - archive/sevenzip (#69): `File.Open` (and `NewReader`, for a PPMd-packed header) refuses a PPMd coder whose model memory is over the new `ReaderOptions.MaxPPMdMemory` (default `DefaultMaxPPMdMemory`, 256 MiB; negative means the format limit) with an error wrapping `ErrTooLarge`, before the model is allocated (a few-KB archive could allocate almost 4 GiB). Archives made with `-m0=PPMd:mem=` over 256m need the option. archive/extract gets the default. archive/zipx needs no limit: its PPMd header cannot ask for more than 256 MiB.
 - text/ocr (#74, Windows): WinRT out-parameters are kept on the heap for the call, so a goroutine stack move can no longer make Windows write results into freed stack memory (sporadic "no OCR language installed", nil-pointer panics or memory corruption). Not yet run on a real Windows machine.
 - text/ocr (#73, RadTrace): new `FindText(ctx, img, *Options) ([]Block, error)` finds text blocks and lines, horizontal and vertical (`Block`, `LineBox`, `Direction`), without reading them, to crop for any `Engine`. New `Options.MaxWork` (default `DefaultMaxWork`, 2^26 comparisons) bounds line finding in `FindText` and `Builtin.Recognize`, which return the new `ErrWorkBudget` past it; line finding no longer scans every shape on a column (a column of 12,500 characters: 452 ms before, 3.5 ms after) and checks ctx. Experimental; synthetic images only.
+- doc/pdf (#34, API break): UnsupportedFilterError is returned as *UnsupportedFilterError; use errors.As with a *UnsupportedFilterError target.
+- compress/brotli (#35, API break): `NewReader` returns `*Reader` (still an `io.ReadCloser`) instead of `io.ReadCloser`. Code that stores the result in an `io.Reader` or `io.ReadCloser` compiles unchanged. The decoder goroutine is now documented: read the stream to the end or call `Close`.
+- compress/bzip2 (#36, API break): `NewWriter(w, opt *WriterOptions)` and `Encode(src, opt *WriterOptions) ([]byte, error)` take the new `WriterOptions{Level}` (nil or a zero Level means level 9) instead of a level int, and `Encode` returns an error. Replace `NewWriter(w, 9)` with `NewWriter(w, nil)` and `NewWriter(w, n)` with `NewWriter(w, &bzip2.WriterOptions{Level: n})`.
+- compress/ppmd (#37, API break): `NewWriter`, `Encode`, `NewWriterI` and `EncodeI` take `*WriterOptions` / `*WriterIOptions` (nil means level 5) instead of values; add `&` or pass nil. `WriterI`'s exported `Order`, `MemSize` and `Restore` fields are replaced by `WriterI.Params() (order, memSize, restore)`. The package doc now says readers allocate the model memory up front and that callers must bound memSize for untrusted streams.
+- compress/xz, compress/zstd (#38, API break): `SeekableReader` no longer exposes its embedded internal field `Reader`; its methods (`Read`, `ReadAt`, `Seek`, `Close`, `Size`, `Segments`) keep their signatures, are now documented and have pointer receivers. Only code that names `.Reader` or holds a `SeekableReader` by value (not the `*SeekableReader` that `NewSeekableReader` returns) breaks.
+- auth/jose (#39, API break): `jose.Encrypt` takes `*EncryptOptions`, like `Sign` and `Decrypt`; a nil opts is an error. At a call site add `&`.
+- crypto/blake2b (#40, API break): `New256` and `New512` take a key and return an error, matching x/crypto: `New256(key []byte) (hash.Hash, error)`. Pass a nil key for the plain hash; the error is non-nil only for a key over 64 bytes.
+- crypto/pkcs12 (#41, API break): `Decode` returns `(key, cert, err)` like x/crypto and fails with an error wrapping the new `ErrExtraCertificates` when the file holds other certificates (the CA chain) instead of dropping them; use the new `DecodeChain` for such files (it returns what `Decode` returned before).
+- encoding/sqlite (#42, API break): OpenFile takes *Options (nil = defaults), like Open; a WAL given in the options replaces the -wal lookup. A WAL given without a positive WALSize is an error in Open and OpenFile (it was ignored).
+- sys/dbus (#43, API break): Conn.Close returns an error, so *Conn implements io.Closer.
+- sys/portal (#44, API break): Inhibit flags have type InhibitFlags.
+- intl/collate (#45, API break): DefaultLocale is a constant; the fallback locale can no longer be changed globally.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

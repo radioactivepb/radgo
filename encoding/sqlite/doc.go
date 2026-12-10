@@ -6,7 +6,7 @@
 // (UTF-8, UTF-16LE, UTF-16BE) and write-ahead logs. It is not a SQL engine;
 // there are no queries, only table and index scans and rowid lookups.
 //
-//	db, err := sqlite.OpenFile("app.db")
+//	db, err := sqlite.OpenFile("app.db", nil)
 //	if err != nil { ... }
 //	defer db.Close()
 //	t, err := db.Table("users")

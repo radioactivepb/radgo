@@ -405,18 +405,14 @@ func (z *Writer) compressor(w io.Writer, check bool) (io.WriteCloser, error) {
 		z.cur.coders = append(z.cur.coders, wcoder{id: []byte{3, 1, 1}, props: props})
 		return lw, nil
 	case PPMd:
-		pw, err := ppmd.NewWriter(w, ppmd.WriterOptions{Level: o.Level, Order: o.Order, MemSize: o.DictSize})
+		pw, err := ppmd.NewWriter(w, &ppmd.WriterOptions{Level: o.Level, Order: o.Order, MemSize: o.DictSize})
 		if err != nil || check {
 			return pw, err
 		}
 		z.cur.coders = append(z.cur.coders, wcoder{id: []byte{3, 4, 1}, props: pw.Props()})
 		return pw, nil
 	case BZip2:
-		lvl := o.Level
-		if lvl == 0 {
-			lvl = 9
-		}
-		bw, err := bzip2.NewWriter(w, lvl)
+		bw, err := bzip2.NewWriter(w, &bzip2.WriterOptions{Level: o.Level})
 		if err != nil || check {
 			return bw, err
 		}

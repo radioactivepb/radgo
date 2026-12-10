@@ -57,6 +57,7 @@ type fakePortal struct {
 type fakeCall struct {
 	member, parent, title string
 	opts                  map[string]any
+	flags                 uint32 // Inhibit
 }
 
 func newFakePortal(t *testing.T) *fakePortal {
@@ -169,6 +170,8 @@ func (f *fakePortal) serve(owned chan bool) {
 			handle := objPath + "/request/" + sender + "/" + opts["handle_token"].(string)
 			f.mu.Lock()
 			f.pending[handle] = true
+			flags, _ := vs[1].(uint32)
+			f.calls = append(f.calls, fakeCall{member: m.Member, parent: vs[0].(string), opts: opts, flags: flags})
 			f.mu.Unlock()
 			if opts["reason"] == "slow" {
 				time.Sleep(300 * time.Millisecond) // inhibited, but the reply is late
@@ -365,10 +368,15 @@ func TestInhibitClose(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
-	release, err := p.Inhibit(context.Background(), "", InhibitIdle, "playing")
+	release, err := p.Inhibit(context.Background(), "", InhibitIdle|InhibitSuspend, "playing")
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.mu.Lock()
+	if n := len(f.calls); n == 0 || f.calls[n-1].member != "Inhibit" || f.calls[n-1].flags != 12 {
+		t.Errorf("portal got calls %+v, want Inhibit with flags 12", f.calls)
+	}
+	f.mu.Unlock()
 	release()
 	first := waitClosed(1)[0]
 

@@ -8,25 +8,29 @@ import (
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
+// InhibitFlags says what Inhibit keeps from happening: a combination of
+// the Inhibit constants, joined with |.
+type InhibitFlags uint32
+
 // Inhibit flags: what to keep from happening.
 const (
-	InhibitLogout     = 1
-	InhibitUserSwitch = 2
-	InhibitSuspend    = 4
-	InhibitIdle       = 8 // the session going idle: screen blanking, locking
+	InhibitLogout     InhibitFlags = 1
+	InhibitUserSwitch InhibitFlags = 2
+	InhibitSuspend    InhibitFlags = 4
+	InhibitIdle       InhibitFlags = 8 // the session going idle: screen blanking, locking
 )
 
 // Inhibit keeps the session from logging out, switching user,
 // suspending or going idle (a combination of the Inhibit flags) until
 // release is called. reason is shown to the user.
-func (p *Portal) Inhibit(ctx context.Context, parent string, flags uint32, reason string) (release func(), err error) {
+func (p *Portal) Inhibit(ctx context.Context, parent string, flags InhibitFlags, reason string) (release func(), err error) {
 	token := p.newToken()
 	handle := p.prefix + token
 	opts := map[string]any{"handle_token": token}
 	if reason != "" {
 		opts["reason"] = reason
 	}
-	v, err := p.call1(ctx, busName, objPath, "org.freedesktop.portal.Inhibit", "Inhibit", "sua{sv}", parent, flags, opts)
+	v, err := p.call1(ctx, busName, objPath, "org.freedesktop.portal.Inhibit", "Inhibit", "sua{sv}", parent, uint32(flags), opts)
 	if err != nil {
 		if ctx.Err() != nil {
 			// The inhibition may exist already; end it.

@@ -44,11 +44,18 @@ type Info struct {
 	SQLiteVersion uint32
 }
 
-// Options configure Open.
+// Options configure Open and OpenFile. A nil *Options or the zero value
+// means the defaults.
 type Options struct {
 	// WAL is the contents of the database's -wal file, if any. Committed
 	// frames in it take precedence over the pages of the main file.
-	WAL     io.ReaderAt
+	// OpenFile reads path+"-wal" when WAL is nil; a WAL set by the
+	// caller is used instead and is not closed by DB.Close.
+	WAL io.ReaderAt
+	// WALSize is the length of WAL in bytes. It must be set, greater
+	// than zero, whenever WAL is: Open and OpenFile return an error for a
+	// non-nil WAL with a WALSize of zero or less. It is ignored when WAL
+	// is nil.
 	WALSize int64
 	// CachePages is the number of pages kept in memory. The default is
 	// enough for 8 MiB, at least 16 pages.
@@ -79,10 +86,14 @@ type cached struct {
 	data []byte
 }
 
-// Open reads the database in r, which is size bytes long.
+// Open reads the database in r, which is size bytes long. A nil o means
+// the defaults; an o.WAL without a positive o.WALSize is an error.
 func Open(r io.ReaderAt, size int64, o *Options) (*DB, error) {
 	if o == nil {
 		o = &Options{}
+	}
+	if o.WAL != nil && o.WALSize <= 0 {
+		return nil, fmt.Errorf("sqlite: Options.WAL is set but Options.WALSize is %d; it must be the WAL's length in bytes", o.WALSize)
 	}
 	db := &DB{r: r, size: size, cache: map[uint32]*list.Element{}, lru: list.New()}
 	var hdr [100]byte
@@ -184,9 +195,11 @@ func Open(r io.ReaderAt, size int64, o *Options) (*DB, error) {
 	return db, nil
 }
 
-// OpenFile opens the database at path, together with path+"-wal" if that file
-// exists.
-func OpenFile(path string) (*DB, error) {
+// OpenFile opens the database at path. Unless o.WAL is set, it also reads
+// path+"-wal" if that file exists and is not empty. A nil o means the
+// defaults, as for Open; a WAL set without a positive WALSize is an
+// error. Close the DB to release the files.
+func OpenFile(path string, o *Options) (*DB, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -196,16 +209,21 @@ func OpenFile(path string) (*DB, error) {
 		f.Close()
 		return nil, err
 	}
-	o := &Options{}
+	var oo Options
+	if o != nil {
+		oo = *o
+	}
 	var wf *os.File
-	if w, err := os.Open(path + "-wal"); err == nil {
-		if wst, err := w.Stat(); err == nil && wst.Size() > 0 {
-			o.WAL, o.WALSize, wf = w, wst.Size(), w
-		} else {
-			w.Close()
+	if oo.WAL == nil {
+		if w, err := os.Open(path + "-wal"); err == nil {
+			if wst, err := w.Stat(); err == nil && wst.Size() > 0 {
+				oo.WAL, oo.WALSize, wf = w, wst.Size(), w
+			} else {
+				w.Close()
+			}
 		}
 	}
-	db, err := Open(f, st.Size(), o)
+	db, err := Open(f, st.Size(), &oo)
 	if err != nil {
 		f.Close()
 		if wf != nil {

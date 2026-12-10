@@ -129,11 +129,12 @@ func newPPMd(r io.Reader, size int64) (io.ReadCloser, error) {
 // (order 8, 16 MiB, restart).
 func newPPMdWriter(out io.Writer) (io.WriteCloser, error) {
 	return &lazyWriter{newW: func() (io.WriteCloser, error) {
-		z, err := ppmd.NewWriterI(out, ppmd.WriterIOptions{})
+		z, err := ppmd.NewWriterI(out, nil)
 		if err != nil {
 			return nil, err
 		}
-		v := uint16(z.Order-1) | uint16(z.MemSize>>20-1)<<4 | uint16(z.Restore)<<12
+		order, mem, restore := z.Params()
+		v := uint16(order-1) | uint16(mem>>20-1)<<4 | uint16(restore)<<12
 		if _, err := out.Write(binary.LittleEndian.AppendUint16(nil, v)); err != nil {
 			return nil, err
 		}

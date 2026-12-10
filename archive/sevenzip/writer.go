@@ -405,7 +405,7 @@ func (z *Writer) compressor(w io.Writer, check bool) (io.WriteCloser, error) {
 		z.cur.coders = append(z.cur.coders, wcoder{id: []byte{3, 1, 1}, props: props})
 		return lw, nil
 	case PPMd:
-		pw, err := ppmd.NewWriter(w, ppmd.WriterOptions{Level: o.Level, Order: o.Order, MemSize: o.DictSize})
+		pw, err := ppmd.NewWriter(w, &ppmd.WriterOptions{Level: o.Level, Order: o.Order, MemSize: o.DictSize})
 		if err != nil || check {
 			return pw, err
 		}

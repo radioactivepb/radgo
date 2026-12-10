@@ -455,7 +455,8 @@ func DecodeI(src []byte, order int, memSize uint32, restore int, size int64) ([]
 	}
 }
 
-// WriterIOptions configures a WriterI.
+// WriterIOptions configures a WriterI. A nil *WriterIOptions, or the zero
+// value, means level 5.
 type WriterIOptions struct {
 	// Order is the model order, 2 to 16. 0 picks it from Level.
 	Order int
@@ -470,7 +471,10 @@ type WriterIOptions struct {
 	Level int
 }
 
-func (o WriterIOptions) resolve() (int, uint32, int, error) {
+func (o *WriterIOptions) resolve() (int, uint32, int, error) {
+	if o == nil {
+		o = &WriterIOptions{}
+	}
 	lvl := o.Level
 	if lvl == 0 {
 		lvl = 5
@@ -498,21 +502,28 @@ type WriterI struct {
 	rc     rangeEncoderI
 	closed bool
 
-	Order   int
-	MemSize uint32
-	Restore int
+	order   int
+	memSize uint32
+	restore int
 }
 
-// NewWriterI returns a WriterI.
-func NewWriterI(w io.Writer, opt WriterIOptions) (*WriterI, error) {
+// NewWriterI returns a WriterI. opt may be nil (level 5).
+func NewWriterI(w io.Writer, opt *WriterIOptions) (*WriterI, error) {
 	order, mem, restore, err := opt.resolve()
 	if err != nil {
 		return nil, err
 	}
-	z := &WriterI{m: newModel8(mem, order, restore), Order: order, MemSize: mem, Restore: restore}
+	z := &WriterI{m: newModel8(mem, order, restore), order: order, memSize: mem, restore: restore}
 	z.rc.w = bufio.NewWriterSize(w, 64<<10)
 	z.rc.init()
 	return z, nil
+}
+
+// Params returns the model order, memory size in bytes and restore method
+// the writer uses, after defaults from Level are applied. A decoder needs
+// all three (NewReaderI); ZIP stores them in the stream's two-byte header.
+func (z *WriterI) Params() (order int, memSize uint32, restore int) {
+	return z.order, z.memSize, z.restore
 }
 
 // Write implements io.Writer.
@@ -546,8 +557,8 @@ func (z *WriterI) Close() error {
 	return z.rc.w.Flush()
 }
 
-// EncodeI compresses src with an end marker.
-func EncodeI(src []byte, opt WriterIOptions) ([]byte, error) {
+// EncodeI compresses src with an end marker. opt may be nil (level 5).
+func EncodeI(src []byte, opt *WriterIOptions) ([]byte, error) {
 	var buf sliceWriter
 	z, err := NewWriterI(&buf, opt)
 	if err != nil {

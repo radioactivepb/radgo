@@ -12,7 +12,7 @@ import (
 // size as 7-Zip's 5-byte props.
 func Example() {
 	text := strings.Repeat("prediction by partial matching. ", 40)
-	packed, props, err := ppmd.Encode([]byte(text), ppmd.WriterOptions{Order: 6, MemSize: 16 << 20})
+	packed, props, err := ppmd.Encode([]byte(text), &ppmd.WriterOptions{Order: 6, MemSize: 16 << 20})
 	if err != nil {
 		panic(err)
 	}

@@ -518,6 +518,25 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
   (22 s, 784 MiB). Compile is now O(n log n) in the pattern, times at most
   the largest property's ranges (about 700) for unions of properties, so
   no pattern-size limit was added.
+- Named groups (2026-12-10, TASKS L34, security R4): the parser keeps a
+  name -> group numbers map; every backreference to a name shares that
+  one slice (read only after parse), so 10,000 same-named groups and
+  10,000 \k<g> keep 10,000 ints (was 939 MiB, 2.8 s; now 40 ms). The
+  duplicate-name check compares a new group only with the last group of
+  that name: earlier ones are pairwise exclusive, so if the new one can
+  take part with any of them it can with the last. Alternatives are
+  altFrame nodes with a parent pointer (no per-group path copy); two
+  groups are exclusive when, below their nearest open common frame, the
+  closed frame on the old side and the open one on the current side
+  belong to the same disjunction. Same answers as the pairwise check on
+  300,000 random patterns (ECMAScript and Oniguruma, compile result and
+  match indices identical to main). 100,000 distinct names: was 24 s,
+  now fails fast on DefaultMaxCaptureGroups (1<<16, V8's limit);
+  64,000 compile in about 0.2 s. DefaultMaxBackreferences is 1<<16 too.
+  Both are fixed (no option; Compile takes none) and wrap ErrTooLarge.
+  The matcher charges the scan over a name's groups (one step per 8)
+  against the work budgets. Contexts a program keeps drop the compile
+  memo (ctx.kept).
 - Possible follow-ups: test262 property-escape data as extra testdata.
 
 ## Round 2: images and fonts (started 2026-12-07)

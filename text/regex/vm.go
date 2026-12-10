@@ -160,7 +160,7 @@ func (p *prog) test(i int32, c rune) bool {
 }
 
 func (cm *compiler) ctxIndex(cx ctx) int32 {
-	cm.prog.ctxs = append(cm.prog.ctxs, cx)
+	cm.prog.ctxs = append(cm.prog.ctxs, cx.kept())
 	return int32(len(cm.prog.ctxs) - 1)
 }
 
@@ -355,7 +355,7 @@ func (cm *compiler) gen(n *node, cx ctx) {
 		cm.prog.insts[look].z = int32(len(cm.prog.insts))
 		cm.prog.looks[k].cont = len(cm.prog.insts)
 	case nBackref:
-		cm.prog.backrefs = append(cm.prog.backrefs, backrefInfo{refs: n.refs, cx: cx, onig: cx.onig})
+		cm.prog.backrefs = append(cm.prog.backrefs, backrefInfo{refs: n.refs, cx: cx.kept(), onig: cx.onig})
 		cm.emit(inst{op: opBackref, arg: int32(len(cm.prog.backrefs) - 1), back: back})
 	default:
 		panic("regex: unknown node")
@@ -447,7 +447,7 @@ func isSingle(n *node) bool {
 // strings are tried first, then single characters, then the empty string.
 // Strings are indexed by their first character in match direction.
 func newStrClass(n *node, cx ctx, single charTest) strClass {
-	sc := strClass{cx: cx, byFirst: map[rune][][]rune{}, single: single}
+	sc := strClass{cx: cx.kept(), byFirst: map[rune][][]rune{}, single: single}
 	for _, s := range n.set.strings {
 		if len(s) == 0 {
 			sc.hasEmpty = true
@@ -1010,7 +1010,8 @@ func (m *vm) strClass(ins *inst, pc, pos *int) bool {
 func (m *vm) backref(ins *inst, pos *int) bool {
 	br := &m.p.backrefs[ins.arg]
 	s, e := -1, -1
-	for j := range br.refs {
+	j := 0
+	for ; j < len(br.refs); j++ {
 		g := br.refs[j]
 		if br.onig {
 			g = br.refs[len(br.refs)-1-j] // the last group of that name first
@@ -1019,6 +1020,11 @@ func (m *vm) backref(ins *inst, pos *int) bool {
 			s, e = m.caps[2*g], m.caps[2*g+1]
 			break
 		}
+	}
+	// A name can stand for thousands of groups; charge the scan like
+	// characters, so it counts against the work budgets.
+	if !m.scanned(j) {
+		return false
 	}
 	if s < 0 {
 		return !br.onig

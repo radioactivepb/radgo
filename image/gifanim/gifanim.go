@@ -36,11 +36,22 @@ import (
 // ErrFormat reports data that is not a GIF or has no decodable frame.
 var ErrFormat = errors.New("gifanim: invalid GIF")
 
-// ErrTooBig reports an image over Decoder.MaxPixels.
+// ErrTooBig reports a canvas or frame over Decoder.MaxPixels, or frames
+// over the total budget of DecodeAll.
 var ErrTooBig = errors.New("gifanim: image too large")
 
-// DefaultMaxPixels bounds the canvas plus all frames together.
-const DefaultMaxPixels = 1 << 28
+// ErrTooLarge is ErrTooBig under the name the other image packages use.
+var ErrTooLarge = ErrTooBig
+
+// DefaultMaxPixels bounds the canvas and every frame when a Decoder sets
+// no limit: 2^26 pixels (8192 x 8192 fits), 256 MiB as NRGBA.
+const DefaultMaxPixels = 1 << 26
+
+// DefaultMaxTotalBytes bounds the decoded bytes of the canvas plus all
+// frames DecodeAll returns (4 bytes per pixel, NRGBA) when a Decoder sets
+// neither MaxTotalBytes nor MaxPixels: 512 MiB. LZW codes a canvas-sized
+// frame of one colour in a few hundred bytes.
+const DefaultMaxTotalBytes = 1 << 29
 
 // Info describes a GIF without decoding its pixels.
 type Info struct {
@@ -52,9 +63,29 @@ type Info struct {
 	Truncated     bool // the stream ended before the trailer
 }
 
-// Decoder holds limits. The zero value uses DefaultMaxPixels.
+// Decoder holds limits. The zero value uses DefaultMaxPixels and
+// DefaultMaxTotalBytes.
 type Decoder struct {
+	// MaxPixels bounds the area of the canvas and of every frame (a GIF
+	// frame may be larger than the canvas). Zero means DefaultMaxPixels.
 	MaxPixels int64
+	// MaxTotalBytes bounds the decoded bytes of the canvas plus all
+	// frames, at 4 bytes per pixel. Zero means 4*MaxPixels when MaxPixels
+	// is set (canvas plus frame areas stay within MaxPixels, as before
+	// v1.0.0), else DefaultMaxTotalBytes.
+	MaxTotalBytes int64
+}
+
+func (d *Decoder) maxTotal() int64 {
+	switch {
+	case d.MaxTotalBytes > 0:
+		return d.MaxTotalBytes
+	case d.MaxPixels > 0 && d.MaxPixels <= 1<<61:
+		return 4 * d.MaxPixels
+	case d.MaxPixels > 0:
+		return 1<<63 - 1
+	}
+	return DefaultMaxTotalBytes
 }
 
 type frameBlock struct {
@@ -238,7 +269,9 @@ func Parse(b []byte) (*Info, error) {
 	return &p.info, nil
 }
 
-// DecodeAll decodes every frame.
+// DecodeAll decodes every frame. It returns ErrTooBig, before decoding
+// any pixels, when the canvas or a frame exceeds MaxPixels or the canvas
+// and frames together exceed MaxTotalBytes.
 func (d *Decoder) DecodeAll(b []byte) (*anim.Animation, *Info, error) {
 	p, err := parse(b, true)
 	if err != nil {
@@ -248,9 +281,22 @@ func (d *Decoder) DecodeAll(b []byte) (*anim.Animation, *Info, error) {
 	if maxPix <= 0 {
 		maxPix = DefaultMaxPixels
 	}
-	total := int64(p.info.Width) * int64(p.info.Height)
-	if total > maxPix {
+	area := int64(p.info.Width) * int64(p.info.Height)
+	if area > maxPix {
 		return nil, &p.info, ErrTooBig
+	}
+	// A canvas-sized frame of one colour takes a few hundred bytes, so
+	// bound what the frames hold together before decoding any of them.
+	total, limit := 4*area, d.maxTotal()
+	for i := range p.frames {
+		fa := int64(p.frames[i].w) * int64(p.frames[i].h)
+		if fa > maxPix {
+			return nil, &p.info, ErrTooBig
+		}
+		total += 4 * fa
+		if total > limit {
+			return nil, &p.info, ErrTooBig
+		}
 	}
 	a := &anim.Animation{Width: p.info.Width, Height: p.info.Height, LoopCount: p.info.LoopCount, Background: p.info.Background}
 	for i := range p.frames {
@@ -258,10 +304,6 @@ func (d *Decoder) DecodeAll(b []byte) (*anim.Animation, *Info, error) {
 		x, y, w, h := f.x, f.y, f.w, f.h
 		if w == 0 || h == 0 {
 			continue
-		}
-		total += int64(w) * int64(h)
-		if total > maxPix {
-			return nil, &p.info, ErrTooBig
 		}
 		img := p.frame(f, w, h)
 		if img == nil {

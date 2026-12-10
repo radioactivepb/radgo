@@ -18,17 +18,25 @@ import (
 	"git.radon.win/radon/radlib-go/image/anim"
 )
 
-// DefaultMaxPixels bounds the canvas, and the total area of the frames
-// DecodeAll returns, when a Decoder sets no limit: 2^28 pixels, 1 GiB as
-// NRGBA.
-const DefaultMaxPixels = 1 << 28
+// DefaultMaxPixels bounds the canvas and every frame when a Decoder sets
+// no limit: 2^26 pixels (8192 x 8192 fits), 256 MiB as NRGBA.
+const DefaultMaxPixels = 1 << 26
+
+// DefaultMaxTotalBytes bounds the decoded bytes of all frames DecodeAll
+// returns together (4 bytes per pixel, NRGBA) when a Decoder sets neither
+// MaxTotalBytes nor MaxPixels: 512 MiB. A canvas-sized frame of one colour
+// takes a few dozen bytes of file, so frame count alone cannot bound it.
+const DefaultMaxTotalBytes = 1 << 29
 
 var (
 	// ErrFormat reports data that is not a WebP file.
 	ErrFormat = errors.New("webp: not a WebP file")
-	errTooBig = errors.New("webp: image too large")
-	errRIFF   = errors.New("webp: invalid RIFF container")
-	errAlpha  = errors.New("webp: invalid ALPH chunk")
+	// ErrTooLarge reports a canvas or frame over MaxPixels, or frames
+	// over the total budget of DecodeAll.
+	ErrTooLarge = errors.New("webp: image too large")
+	errTooBig   = ErrTooLarge
+	errRIFF     = errors.New("webp: invalid RIFF container")
+	errAlpha    = errors.New("webp: invalid ALPH chunk")
 )
 
 // Info describes a WebP file without decoding its pixels.
@@ -48,10 +56,14 @@ type Info struct {
 
 // Decoder holds decoding options. The zero value is ready to use.
 type Decoder struct {
-	// MaxPixels bounds width*height of the canvas and of every frame, and
-	// for DecodeAll the sum of all frame areas, since it holds every
-	// frame. Zero means DefaultMaxPixels.
+	// MaxPixels bounds width*height of the canvas and of every frame.
+	// Zero means DefaultMaxPixels.
 	MaxPixels int
+	// MaxTotalBytes bounds the decoded bytes of all frames DecodeAll
+	// returns together, at 4 bytes per pixel. Zero means 4*MaxPixels when
+	// MaxPixels is set (the frames' areas added together stay within
+	// MaxPixels, as before v1.0.0), else DefaultMaxTotalBytes.
+	MaxTotalBytes int64
 }
 
 func (d *Decoder) max() int {
@@ -59,6 +71,18 @@ func (d *Decoder) max() int {
 		return DefaultMaxPixels
 	}
 	return d.MaxPixels
+}
+
+func (d *Decoder) maxTotal() int64 {
+	switch {
+	case d != nil && d.MaxTotalBytes > 0:
+		return d.MaxTotalBytes
+	case d != nil && d.MaxPixels > 0 && int64(d.MaxPixels) <= 1<<61:
+		return 4 * int64(d.MaxPixels)
+	case d != nil && d.MaxPixels > 0:
+		return 1<<63 - 1 // 4*MaxPixels would overflow: no total limit
+	}
+	return DefaultMaxTotalBytes
 }
 
 type chunk struct {
@@ -406,7 +430,8 @@ func (d *Decoder) Parse(data []byte) (*Info, error) {
 
 // DecodeAll decodes every frame. A still image gives one frame covering
 // the canvas. It returns an error, before decoding any pixels, when the
-// canvas or the frames' areas added together exceed MaxPixels, and fails
+// canvas or a frame exceeds MaxPixels or the frames together exceed
+// MaxTotalBytes (ErrTooLarge), and fails
 // as a whole if any frame fails. The returned frames and Info are owned by
 // the caller; Info's ICC, EXIF and XMP alias data. Safe for concurrent
 // use: a Decoder is only read.
@@ -417,10 +442,10 @@ func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error) {
 	}
 	// A canvas-sized frame of one colour takes a few bytes, so bound what
 	// the frames hold together before decoding any of them.
-	total := int64(0)
+	total, limit := int64(0), d.maxTotal()
 	for i := range f.frames {
-		total += int64(f.frames[i].w) * int64(f.frames[i].h)
-		if total > int64(d.max()) {
+		total += 4 * int64(f.frames[i].w) * int64(f.frames[i].h)
+		if total > limit {
 			return nil, nil, errTooBig
 		}
 	}

@@ -131,14 +131,14 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // text styles) are matched case-insensitively after this escaping.
 //
 // A polyline's Style.LineWidth is stored as its constant width. Arcs
-// are stored as cad/dxf stores them: an arc that sweeps 360 degrees or
-// more either way (|EndAngle-StartAngle| >= 360) is stored as a circle.
-// An arc whose angles are equal once stored in radians is stored as an
-// arc with equal angles, unless it runs counterclockwise from StartAngle
-// all the way round to a hair short of it (such as 0 to -1e-15), which
-// is stored as a circle, as cad/dxf does. Known issue: a sub-ulp near-full
-// turn with both angles negative may instead be stored as a zero-length
-// arc, so the counterclockwise rule above is not exact there.
+// are stored as cad/dxf stores them: an arc whose angles differ by 360
+// degrees or more either way (|EndAngle-StartAngle| >= 360) is stored as
+// a circle. Otherwise the counterclockwise sweep is taken from the angle
+// difference before the angles are reduced to one turn, so a near-full
+// turn whose stored angles round to equal (such as 0 to -1e-15, or -10
+// to -10-1e-14) is stored as a circle, and an arc that sweeps nothing or
+// a sliver whose stored angles round to equal (10 to 10, -1e-15 to 0)
+// is stored as an arc with equal angles.
 //
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a drawing it

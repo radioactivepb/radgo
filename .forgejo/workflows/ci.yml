@@ -25,6 +25,7 @@ jobs:
   checks:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     container:
       image: golang:1.26.12-bookworm
     steps:
@@ -56,6 +57,7 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     container:
       image: golang:1.26.12-bookworm # has gcc, which -race needs
     steps:
@@ -72,6 +74,7 @@ jobs:
 
   govulncheck:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container:
       image: golang:1.26.12-bookworm
     steps:
@@ -83,4 +86,5 @@ jobs:
           git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
           git checkout -q FETCH_HEAD
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+        # Pinned: x/vuln v1.10.0 needs go >= 1.26.0; bump it with the image.
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...

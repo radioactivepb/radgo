@@ -937,7 +937,10 @@ package stops and returns an error instead.
   iterations of a repeated group such as `(?:a|b)*` work, as in V8. Past 16
   million backtrack entries (256 MB) `ExecUTF16` returns `ErrStackLimit`.
   Patterns nested more than 2000 deep, or compiling to more than 4 million
-  instructions, are syntax errors. The `*String` helpers (`MatchString`,
+  instructions, are syntax errors; so are patterns with more than
+  `DefaultMaxCaptureGroups` (65,536) capture groups or
+  `DefaultMaxBackreferences` (65,536) backreferences, and those wrap
+  `ErrTooLarge`. The `*String` helpers (`MatchString`,
   `FindString...`) report either limit silently as "no match", so they are
   unsafe as an allow or deny filter on untrusted patterns or input; use
   `ExecUTF16` and treat its error as a failure.

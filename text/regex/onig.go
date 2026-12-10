@@ -69,19 +69,14 @@ func CompileOniguruma(pattern string, opts OnigOptions) (*Regexp, error) {
 	}
 	for _, b := range op.backrefs {
 		if b.refName != "" {
-			for k, name := range op.names {
-				if name == b.refName {
-					b.refs = append(b.refs, k+1)
-				}
-			}
+			b.refs = op.byName[b.refName] // shared by every reference to the name; read only
 			if len(b.refs) == 0 {
 				return nil, op.errorf("undefined name <%s> reference", b.refName)
 			}
+			continue // the numbers of named groups are valid
 		}
-		for _, r := range b.refs {
-			if r < 1 || r > op.ncap {
-				return nil, op.errorf("invalid backref number/name")
-			}
+		if r := b.refs[0]; r < 1 || r > op.ncap {
+			return nil, op.errorf("invalid backref number/name")
 		}
 	}
 	if opts.IgnoreCase || opts.DotAll {
@@ -116,6 +111,7 @@ type oparser struct {
 	ncap     int
 	total    int // capture groups in the whole pattern
 	names    []string
+	byName   map[string][]int // group numbers of each name, in pattern order
 	backrefs []*node
 	calls    []*node
 	groups   map[int]*node // capture groups, for subexpression calls
@@ -128,6 +124,22 @@ func (op *oparser) errorf(format string, args ...any) error {
 		msg = sprintf(format, args...)
 	}
 	return &SyntaxError{Msg: msg, Pos: op.i}
+}
+
+// countGroup fails once the pattern has DefaultMaxCaptureGroups.
+func (op *oparser) countGroup() error {
+	if op.ncap >= DefaultMaxCaptureGroups {
+		return tooLarge(sprintf("more than %d capture groups", DefaultMaxCaptureGroups), op.i)
+	}
+	return nil
+}
+
+// countBackref fails once the pattern has DefaultMaxBackreferences.
+func (op *oparser) countBackref() error {
+	if len(op.backrefs) >= DefaultMaxBackreferences {
+		return tooLarge(sprintf("more than %d backreferences", DefaultMaxBackreferences), op.i)
+	}
+	return nil
 }
 
 func (op *oparser) unsupported(what string) error {
@@ -494,6 +506,9 @@ func (op *oparser) quantifierAt() (int, int, bool, bool) {
 func (op *oparser) group() (*node, error) {
 	op.i++ // (
 	if !op.eat('?') {
+		if err := op.countGroup(); err != nil {
+			return nil, err
+		}
 		op.ncap++
 		idx := op.ncap
 		op.names = append(op.names, "")
@@ -541,8 +556,15 @@ func (op *oparser) group() (*node, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := op.countGroup(); err != nil {
+			return nil, err
+		}
 		op.ncap++
 		op.names = append(op.names, name)
+		if op.byName == nil {
+			op.byName = map[string][]int{}
+		}
+		op.byName[name] = append(op.byName[name], op.ncap)
 		n = &node{kind: nGroup, group: op.ncap}
 	case c == '~':
 		return nil, op.unsupported("absent operator")
@@ -634,12 +656,7 @@ func (op *oparser) expandCalls(root *node) (*node, error) {
 	}
 	for _, c := range op.calls {
 		if c.refName != "" {
-			var found []int
-			for k, name := range op.names {
-				if name == c.refName {
-					found = append(found, k+1)
-				}
-			}
+			found := op.byName[c.refName]
 			if len(found) != 1 {
 				return nil, op.errorf("undefined name or multiplex definition name <%s> call", c.refName)
 			}
@@ -798,9 +815,15 @@ func (op *oparser) escape() (*node, error) {
 			if v < 0 {
 				v = op.ncap + 1 + v
 			}
+			if err := op.countBackref(); err != nil {
+				return nil, err
+			}
 			b := &node{kind: nBackref, refs: []int{v}}
 			op.backrefs = append(op.backrefs, b)
 			return b, nil
+		}
+		if err := op.countBackref(); err != nil {
+			return nil, err
 		}
 		b := &node{kind: nBackref, refName: name}
 		op.backrefs = append(op.backrefs, b)
@@ -816,6 +839,9 @@ func (op *oparser) escape() (*node, error) {
 			op.i++
 		}
 		if v <= 9 || v <= op.total {
+			if err := op.countBackref(); err != nil {
+				return nil, err
+			}
 			b := &node{kind: nBackref, refs: []int{v}}
 			op.backrefs = append(op.backrefs, b)
 			return b, nil

@@ -74,10 +74,21 @@ func (f Flags) String() string {
 type SyntaxError struct {
 	Msg string
 	Pos int // index into the pattern, in pattern characters
+
+	err error // what Unwrap returns: ErrTooLarge for a pattern over a limit
 }
 
 // Error returns the error message.
 func (e *SyntaxError) Error() string { return "regex: " + e.Msg }
+
+// Unwrap returns ErrTooLarge when the pattern has more capture groups or
+// backreferences than the package allows, and nil otherwise.
+func (e *SyntaxError) Unwrap() error { return e.err }
+
+// tooLarge returns a SyntaxError at pos that wraps ErrTooLarge.
+func tooLarge(msg string, pos int) error {
+	return &SyntaxError{Msg: msg, Pos: pos, err: ErrTooLarge}
+}
 
 type nodeKind int
 
@@ -140,9 +151,9 @@ type parser struct {
 	names    []string // names[k] is the name of group k+1, or ""
 	hasNamed bool
 	backrefs []*node
-	path     [][2]int // (disjunction id, alternative index) from the root
+	stack    []*altFrame // the open alternatives, outermost first
 	ndisj    int
-	named    []namedGroup
+	named    map[string]*namedGroups
 	setDepth int // nesting of v-mode class set expressions
 }
 
@@ -151,23 +162,51 @@ type parser struct {
 // and Go cannot recover from running out of stack.
 const maxNesting = 2000
 
-type namedGroup struct {
-	name string
-	path [][2]int
+// altFrame is one alternative of a disjunction. The frames form a tree
+// (parent is the enclosing alternative, nil at the top), so a group
+// records where it lies with one pointer instead of a copy of its path.
+type altFrame struct {
+	parent *altFrame
+	disj   int  // the disjunction's id, unique within the pattern
+	depth  int  // index in parser.stack while open
+	open   bool // still being parsed: on parser.stack
 }
 
-// canBothParticipate reports whether two groups lie in the same
-// alternative of every disjunction that contains both.
-func canBothParticipate(a, b [][2]int) bool {
-	for k := 0; k < len(a) && k < len(b); k++ {
-		if a[k][0] != b[k][0] {
-			return true
-		}
-		if a[k][1] != b[k][1] {
-			return false
-		}
+// namedGroups are the capture groups that share a name, in pattern order.
+// Every named backreference to the name shares idx.
+type namedGroups struct {
+	idx  []int     // group numbers
+	last *altFrame // the alternative the last of them is in
+}
+
+// exclusive reports whether a group in alternative f, which lies before
+// the current point of the parse, and a group at the current point lie
+// in different alternatives of some disjunction, so that at most one of
+// them can take part in a match.
+//
+// The closest common ancestor of the two is the nearest open frame above
+// f. If f itself is open, the current point lies inside it. Otherwise the
+// two diverge just below that frame, and they are exclusive exactly when
+// the closed frame on f's side and the open frame on the current side
+// are alternatives of the same disjunction.
+func (ps *parser) exclusive(f *altFrame) bool {
+	var child *altFrame
+	for f != nil && !f.open {
+		child, f = f, f.parent
 	}
-	return true
+	if child == nil {
+		return false
+	}
+	d := child.depth
+	return d < len(ps.stack) && ps.stack[d].disj == child.disj
+}
+
+// countBackref fails once the pattern has DefaultMaxBackreferences.
+func (ps *parser) countBackref() error {
+	if len(ps.backrefs) >= DefaultMaxBackreferences {
+		return tooLarge(sprintf("more than %d backreferences", DefaultMaxBackreferences), ps.i)
+	}
+	return nil
 }
 
 func (ps *parser) errorf(format string, args ...any) error {
@@ -272,10 +311,8 @@ func parse(src []uint16, f Flags) (*node, *parser, error) {
 			}
 			continue
 		}
-		for k, name := range ps.names {
-			if name == b.refName {
-				b.refs = append(b.refs, k+1)
-			}
+		if g := ps.named[b.refName]; g != nil {
+			b.refs = g.idx // shared by every reference to the name; read only
 		}
 		if len(b.refs) == 0 {
 			return nil, nil, ps.errorf("reference to undefined group name %q", b.refName)
@@ -287,13 +324,21 @@ func parse(src []uint16, f Flags) (*node, *parser, error) {
 func (ps *parser) disjunction() (*node, error) {
 	var alts []*node
 	ps.ndisj++
-	if len(ps.path) >= maxNesting {
+	if len(ps.stack) >= maxNesting {
 		return nil, ps.errorf("regular expression too deeply nested")
 	}
-	ps.path = append(ps.path, [2]int{ps.ndisj, 0})
-	defer func() { ps.path = ps.path[:len(ps.path)-1] }()
+	var parent *altFrame
+	if len(ps.stack) > 0 {
+		parent = ps.stack[len(ps.stack)-1]
+	}
+	depth, id := len(ps.stack), ps.ndisj
+	ps.stack = append(ps.stack, nil)
+	defer func() { ps.stack = ps.stack[:depth] }()
 	for {
+		f := &altFrame{parent: parent, disj: id, depth: depth, open: true}
+		ps.stack[depth] = f
 		a, err := ps.alternative()
+		f.open = false
 		if err != nil {
 			return nil, err
 		}
@@ -301,7 +346,6 @@ func (ps *parser) disjunction() (*node, error) {
 		if !ps.eat('|') {
 			break
 		}
-		ps.path[len(ps.path)-1][1]++
 	}
 	if len(alts) == 1 {
 		return alts[0], nil
@@ -515,14 +559,28 @@ func (ps *parser) group() (*node, error) {
 			if err != nil {
 				return nil, err
 			}
-			path := append([][2]int(nil), ps.path...)
-			for _, g := range ps.named {
-				if g.name == name && canBothParticipate(g.path, path) {
-					return nil, ps.errorf("duplicate group name %q", name)
-				}
+			if ps.ncap >= DefaultMaxCaptureGroups {
+				return nil, tooLarge(sprintf("more than %d capture groups", DefaultMaxCaptureGroups), ps.i)
 			}
-			ps.named = append(ps.named, namedGroup{name, path})
+			// Groups that share a name must lie in different alternatives.
+			// Checking against the last of them is enough: they are
+			// pairwise exclusive already, and a group the current point can
+			// take part with alongside an earlier one would also be able to
+			// alongside every later one.
+			here := ps.stack[len(ps.stack)-1]
+			g := ps.named[name]
+			if g == nil {
+				if ps.named == nil {
+					ps.named = map[string]*namedGroups{}
+				}
+				g = &namedGroups{}
+				ps.named[name] = g
+			} else if !ps.exclusive(g.last) {
+				return nil, ps.errorf("duplicate group name %q", name)
+			}
+			g.last = here
 			ps.ncap++
+			g.idx = append(g.idx, ps.ncap)
 			idx := ps.ncap
 			ps.names[idx-1] = name
 			d, err := ps.disjunction()
@@ -536,6 +594,9 @@ func (ps *parser) group() (*node, error) {
 		default:
 			return ps.modifiers()
 		}
+	}
+	if ps.ncap >= DefaultMaxCaptureGroups {
+		return nil, tooLarge(sprintf("more than %d capture groups", DefaultMaxCaptureGroups), ps.i)
 	}
 	ps.ncap++
 	idx := ps.ncap
@@ -739,6 +800,9 @@ func (ps *parser) atomEscape() (*node, error) {
 			if n > total {
 				return nil, ps.errorf("backreference to nonexistent group")
 			}
+			if err := ps.countBackref(); err != nil {
+				return nil, err
+			}
 			b := &node{kind: nBackref, refs: []int{n}}
 			ps.backrefs = append(ps.backrefs, b)
 			return b, nil
@@ -753,6 +817,9 @@ func (ps *parser) atomEscape() (*node, error) {
 			}
 			name, err := ps.groupName()
 			if err != nil {
+				return nil, err
+			}
+			if err := ps.countBackref(); err != nil {
 				return nil, err
 			}
 			b := &node{kind: nBackref, refName: name}

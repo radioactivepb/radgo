@@ -29,7 +29,10 @@
 // bytecode machine with an explicit backtrack stack on the heap, so it
 // never recurses; a match that needs more backtracking state than
 // ErrStackLimit describes fails with it, and a pattern that is nested too
-// deeply or is too large is a SyntaxError.
+// deeply or is too large is a SyntaxError. A pattern with more than
+// DefaultMaxCaptureGroups capture groups or DefaultMaxBackreferences
+// backreferences is a SyntaxError that wraps ErrTooLarge. Compiling is
+// linear in the number of groups and backreferences, named or not.
 //
 // CompileOniguruma accepts Oniguruma's syntax instead, as TextMate grammars
 // and Ruby write it, and compiles it to the same matcher.
@@ -111,6 +114,22 @@ const (
 	DefaultBacktrackLimit = 1 << 22 // about 4.2 million steps, 0.1 to 0.25 s
 	DefaultSearchLimit    = 1 << 24 // about 16.8 million steps, 0.5 to 1 s
 )
+
+// The most capture groups and backreferences a pattern may have, for
+// Compile, CompileUTF16 and CompileOniguruma; past either, compiling fails
+// with a *SyntaxError that wraps ErrTooLarge. Every group costs memory in
+// each match, so the group limit is V8's (1<<16), which no real pattern
+// comes near; the backreference limit is the same. They are fixed for
+// now: the compile functions take no option to change them.
+const (
+	DefaultMaxCaptureGroups  = 1 << 16
+	DefaultMaxBackreferences = 1 << 16
+)
+
+// ErrTooLarge is wrapped by the *SyntaxError of a pattern with more than
+// DefaultMaxCaptureGroups capture groups or DefaultMaxBackreferences
+// backreferences.
+var ErrTooLarge = errors.New("regex: pattern too large")
 
 // The bounds of k, the steps allowed per code unit of input on top of the
 // default budgets.

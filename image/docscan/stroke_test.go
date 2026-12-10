@@ -171,3 +171,25 @@ func gaussBlurGray(g *image.Gray, sigma float64) *image.Gray {
 	}
 	return out
 }
+
+// TestStrokeWidthLongRuns checks that horizontal runs longer than 255
+// pixels still count at their full length: bars 258 px wide and 10 px
+// tall measure 10, not 258 mod 256 = 2 (issue #91: the run buffer is one
+// saturating byte per pixel).
+func TestStrokeWidthLongRuns(t *testing.T) {
+	const w, h = 300, 200
+	ink := image.NewGray(image.Rect(0, 0, w, h))
+	for i := range ink.Pix {
+		ink.Pix[i] = 255
+	}
+	for y0 := 20; y0+10 < h-10; y0 += 30 {
+		for y := y0; y < y0+10; y++ {
+			for x := 20; x < 20+258; x++ {
+				ink.Pix[y*ink.Stride+x] = 0
+			}
+		}
+	}
+	if got := strokeWidth(ink); math.Abs(got-10) > 0.5 {
+		t.Errorf("strokeWidth = %.2f, want 10", got)
+	}
+}

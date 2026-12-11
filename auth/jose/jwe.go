@@ -64,6 +64,11 @@ const DefaultPBES2Count = 600000
 // receiver spend unbounded time.
 const DefaultMaxPBES2Count = 1200000
 
+// ErrTooLarge is wrapped by the error Decrypt returns when a token goes
+// over one of the limits in DecryptOptions: a PBES2 count over
+// MaxPBES2Count or a decompressed plaintext over MaxDecompressed.
+var ErrTooLarge = errors.New("jose: too large")
+
 // DefaultMaxDecompressed limits the size of "zip": "DEF" plaintext, in
 // bytes, when DecryptOptions.MaxDecompressed is zero.
 const DefaultMaxDecompressed = 16 << 20
@@ -1044,10 +1049,10 @@ func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error) {
 				r := flate.NewReader(bytes.NewReader(pt))
 				out, err := io.ReadAll(io.LimitReader(r, limit+1))
 				if err != nil {
-					return nil, nil, fmt.Errorf("jose: decompressing: %v", err)
+					return nil, nil, fmt.Errorf("jose: decompressing: %w", err)
 				}
 				if int64(len(out)) > limit {
-					return nil, nil, errors.New("jose: decompressed plaintext too large")
+					return nil, nil, fmt.Errorf("%w: decompressed plaintext over %d bytes", ErrTooLarge, limit)
 				}
 				pt = out
 			}
@@ -1130,6 +1135,9 @@ func (j *JWE) unwrapCEK(h *Header, ca contentAlg, key any, ek []byte, opts *Decr
 			max = math.MaxInt // no cap
 		}
 		if h.P2C < 1 || h.P2C > max {
+			if h.P2C > max {
+				return nil, fmt.Errorf("%w: PBES2 count %d over %d", ErrTooLarge, h.P2C, max)
+			}
 			return nil, fmt.Errorf("jose: PBES2 count %d outside 1..%d", h.P2C, max)
 		}
 		if len(h.P2S) < 8 {

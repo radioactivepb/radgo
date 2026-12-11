@@ -283,6 +283,7 @@ type Root struct {
 	OnEvent func(window.Event)
 
 	locale *locale.Tag // nil until asked: the environment's
+	dir    Direction   // SetDirection; DirInherit means DirLTR
 }
 
 // NewRoot returns a Root drawing into h with theme t; neither may be

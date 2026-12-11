@@ -31,9 +31,9 @@ type Align uint8
 
 const (
 	AlignAuto    Align = iota // the container's default (Stretch for Flex cross axes)
-	AlignStart                // top or left
+	AlignStart                // top, or left (right in a right-to-left subtree)
 	AlignCenter               // centered
-	AlignEnd                  // bottom or right
+	AlignEnd                  // bottom, or right (left in a right-to-left subtree)
 	AlignStretch              // fill the available space
 )
 
@@ -80,6 +80,8 @@ type Base struct {
 	clip             bool
 	hovered, pressed bool
 	focused          bool
+
+	dir Direction // DirInherit: the parent's
 
 	aid uint32 // accessibility id, from the root
 	// formLabel is the text Form put beside the widget, which names it
@@ -532,11 +534,17 @@ func (b *Base) Measure(c Constraints) Size {
 	return c.Clamp(s)
 }
 
-// Arrange makes every child fill the widget, less its margin.
+// Arrange makes every child fill the widget, less its margin (mirrored
+// in a right-to-left subtree, so Margin.Left is kept on the right).
 func (b *Base) Arrange() {
+	rtl := len(b.children) > 0 && b.rtl()
 	for _, ch := range b.children {
 		cb := ch.WidgetBase()
-		cb.SetRect(cb.Margin.Shrink(b.Bounds()))
+		r := cb.Margin.Shrink(b.Bounds())
+		if rtl {
+			r = mirrorX(r, b.rect.W)
+		}
+		cb.SetRect(r)
 	}
 }
 

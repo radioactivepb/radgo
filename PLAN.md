@@ -864,7 +864,10 @@ Wine + Xvfb for screenshots -> IME, popups, desktop -> file dialogs
 also needs a Windows sys/portal stand-in before it builds for Windows.
 
 ### Later
-- Mirror layouts (rows, forms, tabs) for right-to-left locales.
+- Mirror layouts (rows, forms, tabs) for right-to-left locales: core on
+  feat/27-rtl-layout (Direction, Root/Base.SetDirection, Flex, Grid/Form,
+  Stack, Padding, Label alignment, Tabs, Toolbar and radio arrows); the
+  remaining widgets are listed on issue #27.
 - Other platforms if wanted.
 
 ## Reviewer notes: v0.2.2 (2026-12-08, US Central time)

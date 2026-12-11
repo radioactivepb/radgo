@@ -34,6 +34,11 @@ const (
 //
 // Row and Column make one with the theme's spacing between children.
 // The zero Flex is usable: a horizontal row with no gap or padding.
+//
+// In a right-to-left subtree (see Base.SetDirection) the layout is the
+// mirror image of the left-to-right one: a row runs from the right
+// edge, JustifyStart and AlignStart mean the right, and Padding.Left
+// and Margin.Left are kept on the right.
 type Flex struct {
 	Base
 	// Axis is the main axis. Gap is the space between children, in
@@ -270,6 +275,7 @@ func (f *Flex) Arrange() {
 	gap := f.gap()
 	pos := 0.0
 	n := float64(len(vis))
+	rtl := len(vis) > 0 && f.rtl()
 	switch f.Justify {
 	case JustifyCenter:
 		pos = free / 2
@@ -313,6 +319,9 @@ func (f *Flex) Arrange() {
 		} else {
 			r = gfx.Rect{X: inner.X + b.Margin.Left + off, Y: inner.Y + pos + b.Margin.Top, W: cs, H: m}
 			pos += m + b.Margin.V() + gap
+		}
+		if rtl {
+			r = mirrorX(r, f.rect.W)
 		}
 		b.SetRect(r)
 	}
@@ -367,7 +376,11 @@ func (p *Padding) Measure(c Constraints) Size {
 // Arrange insets the child.
 func (p *Padding) Arrange() {
 	if len(p.children) > 0 {
-		p.children[0].WidgetBase().SetRect(p.Insets.Shrink(p.Bounds()))
+		r := p.Insets.Shrink(p.Bounds())
+		if p.rtl() {
+			r = mirrorX(r, p.rect.W)
+		}
+		p.children[0].WidgetBase().SetRect(r)
 	}
 }
 
@@ -386,6 +399,7 @@ func NewStack(children ...Widget) *Stack {
 // which case the child keeps its measured size, aligned on both axes.
 func (s *Stack) Arrange() {
 	full := s.Bounds()
+	rtl := len(s.children) > 0 && s.rtl()
 	for _, c := range s.children {
 		b := c.WidgetBase()
 		r := b.Margin.Shrink(full)
@@ -399,6 +413,9 @@ func (s *Stack) Arrange() {
 				x, y = r.X+r.W-sz.W, r.Y+r.H-sz.H
 			}
 			r = gfx.Rect{X: x, Y: y, W: sz.W, H: sz.H}
+		}
+		if rtl {
+			r = mirrorX(r, s.rect.W)
 		}
 		b.SetRect(r)
 	}

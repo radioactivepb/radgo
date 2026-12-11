@@ -1,13 +1,16 @@
 package html
 
 import (
+	"errors"
 	"io"
 
 	"git.radon.win/radon/radlib-go/text/textenc"
 )
 
 // Parser holds parsing options. The zero value parses like a browser with
-// scripting enabled.
+// scripting enabled. Parse methods read the Parser's fields at each call
+// and do not change them, so one Parser may be used from several
+// goroutines.
 type Parser struct {
 	// ScriptingDisabled parses <noscript> contents as markup, as a
 	// browser with scripting off does. With scripting enabled (the
@@ -32,10 +35,40 @@ type Parser struct {
 	// makes selectors such as div:has(div div) costly on deep
 	// documents: 58 s on a 1 MB document at MaxDepth 100000.
 	MaxDepth int
+	// MaxBytes bounds the input Parse reads from r, in bytes; a longer
+	// input gives ErrTooLarge. Zero means DefaultMaxBytes; a negative
+	// value means no limit (Parse still holds the whole input in
+	// memory). It does not apply to ParseString or DecodeAndParse, whose
+	// input the caller already holds.
+	MaxBytes int64
 }
 
 // DefaultMaxDepth is the MaxDepth used when Parser.MaxDepth is zero.
 const DefaultMaxDepth = 512
+
+// DefaultMaxBytes is the input limit, in bytes, of Parse when
+// Parser.MaxBytes is zero, and of NewTokenizer (256 MiB).
+const DefaultMaxBytes = 256 << 20
+
+// ErrTooLarge is returned by Parse and NewTokenizer for input over their
+// byte limit (Parser.MaxBytes, DefaultMaxBytes).
+var ErrTooLarge = errors.New("html: input too large")
+
+// readAll reads r to the end, failing with ErrTooLarge past max bytes
+// (max < 0: no limit).
+func readAll(r io.Reader, max int64) ([]byte, error) {
+	if max < 0 {
+		return io.ReadAll(r)
+	}
+	b, err := io.ReadAll(io.LimitReader(r, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > max {
+		return nil, ErrTooLarge
+	}
+	return b, nil
+}
 
 func (o *Parser) newBuilder(s string) *treeBuilder {
 	p := newTreeBuilder(s, !o.ScriptingDisabled)
@@ -49,7 +82,8 @@ func (o *Parser) newBuilder(s string) *treeBuilder {
 	return p
 }
 
-// Parse parses a complete HTML document from r with the zero Parser.
+// Parse parses a complete HTML document from r with the zero Parser, so
+// input over DefaultMaxBytes gives ErrTooLarge.
 func Parse(r io.Reader) (*Node, error) {
 	var p Parser
 	return p.Parse(r)
@@ -61,10 +95,14 @@ func ParseString(s string) *Node {
 	return p.ParseString(s)
 }
 
-// Parse reads all of r, decodes it (see Parser.Encoding) and parses it
-// into a document node.
+// Parse reads all of r into memory, decodes it (see Parser.Encoding) and
+// parses it into a document node. Input over MaxBytes gives ErrTooLarge.
 func (o *Parser) Parse(r io.Reader) (*Node, error) {
-	b, err := io.ReadAll(r)
+	max := o.MaxBytes
+	if max == 0 {
+		max = DefaultMaxBytes
+	}
+	b, err := readAll(r, max)
 	if err != nil {
 		return nil, err
 	}

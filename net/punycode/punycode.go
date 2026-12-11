@@ -46,8 +46,10 @@ var ErrTooLarge = errors.New("punycode: input too large")
 // VerifyDNSLength off) while keeping the quadratic work small.
 const DefaultMaxLength = 4096
 
-// Options sets limits for Encode and Decode. A nil *Options means the
-// defaults.
+// Options sets limits for Encode and Decode; the zero Options means the
+// defaults:
+//
+//	s, err := punycode.Options{MaxLength: 63}.Encode(label)
 type Options struct {
 	// MaxLength bounds Encode's input and Decode's output, in code
 	// points. Zero means DefaultMaxLength; a negative value means no
@@ -56,9 +58,9 @@ type Options struct {
 	MaxLength int
 }
 
-func (o *Options) maxLength() int {
+func (o Options) maxLength() int {
 	switch {
-	case o == nil || o.MaxLength == 0:
+	case o.MaxLength == 0:
 		return DefaultMaxLength
 	case o.MaxLength < 0:
 		return maxInt
@@ -93,16 +95,16 @@ const maxInt = 1<<31 - 1
 // Encode returns the Punycode encoding of s (without any "xn--" prefix),
 // with the default limits. Input over DefaultMaxLength code points gives
 // ErrTooLarge.
-func Encode(s string) (string, error) { return (*Options)(nil).Encode(s) }
+func Encode(s string) (string, error) { return Options{}.Encode(s) }
 
 // Decode decodes a Punycode string (without any "xn--" prefix), with the
 // default limits. Output over DefaultMaxLength code points gives
 // ErrTooLarge.
-func Decode(s string) (string, error) { return (*Options)(nil).Decode(s) }
+func Decode(s string) (string, error) { return Options{}.Decode(s) }
 
 // Encode returns the Punycode encoding of s (without any "xn--" prefix).
 // Input over o's MaxLength code points gives ErrTooLarge.
-func (o *Options) Encode(s string) (string, error) {
+func (o Options) Encode(s string) (string, error) {
 	if utf8.RuneCountInString(s) > o.maxLength() {
 		return "", ErrTooLarge
 	}
@@ -168,7 +170,7 @@ func (o *Options) Encode(s string) (string, error) {
 
 // Decode decodes a Punycode string (without any "xn--" prefix). Output
 // over o's MaxLength code points gives ErrTooLarge.
-func (o *Options) Decode(s string) (string, error) {
+func (o Options) Decode(s string) (string, error) {
 	max := o.maxLength()
 	var out []rune
 	b := strings.LastIndexByte(s, '-')

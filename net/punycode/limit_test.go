@@ -9,7 +9,7 @@ import (
 
 func encodeNoLimit(t *testing.T, s string) string {
 	t.Helper()
-	e, err := (&Options{MaxLength: -1}).Encode(s)
+	e, err := Options{MaxLength: -1}.Encode(s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestLengthLimit(t *testing.T) {
 	}
 	ok := strings.Repeat("ü", 4096)
 	over := strings.Repeat("ü", 4097)
-	for _, o := range []*Options{nil, {}, {MaxLength: 4096}} {
+	for _, o := range []Options{{}, {MaxLength: 4096}} {
 		if _, err := o.Encode(ok); err != nil {
 			t.Fatalf("%+v: Encode of 4096 code points: %v", o, err)
 		}
@@ -50,11 +50,11 @@ func TestLengthLimit(t *testing.T) {
 	if _, err := Decode(strings.Repeat("a", 4097) + "-"); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("Decode of 4097 basic code points: %v", err)
 	}
-	small := &Options{MaxLength: 3}
+	small := Options{MaxLength: 3}
 	if _, err := small.Encode("üüüü"); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("MaxLength 3: %v", err)
 	}
-	if d, err := (&Options{MaxLength: -1}).Decode(encodeNoLimit(t, over)); err != nil || d != over {
+	if d, err := (Options{MaxLength: -1}).Decode(encodeNoLimit(t, over)); err != nil || d != over {
 		t.Fatalf("no limit: %v", err)
 	}
 }

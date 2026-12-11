@@ -80,13 +80,14 @@ type Info struct {
 
 // Decoder holds decoding options. The zero value is ready to use.
 type Decoder struct {
-	// MaxPixels bounds the canvas, and so every frame. Zero means
-	// DefaultMaxPixels.
+	// MaxPixels bounds the canvas, and so every frame. Zero or negative
+	// means DefaultMaxPixels.
 	MaxPixels int
 	// MaxTotalBytes bounds the decoded bytes of all animation frames
-	// together, at 4 bytes per pixel. Zero means 4*MaxPixels when
-	// MaxPixels is set (the frames' areas added together stay within
-	// MaxPixels, as before v1.0.0), else DefaultMaxTotalBytes.
+	// together, at 4 bytes per pixel. Zero or negative means 4*MaxPixels
+	// when MaxPixels is set (the frames' areas added together stay within
+	// MaxPixels, as before v0.5.1; no total limit when 4*MaxPixels
+	// overflows an int64), else DefaultMaxTotalBytes.
 	MaxTotalBytes int64
 }
 

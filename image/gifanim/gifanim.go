@@ -67,12 +67,14 @@ type Info struct {
 // DefaultMaxTotalBytes.
 type Decoder struct {
 	// MaxPixels bounds the area of the canvas and of every frame (a GIF
-	// frame may be larger than the canvas). Zero means DefaultMaxPixels.
+	// frame may be larger than the canvas). Zero or negative means
+	// DefaultMaxPixels.
 	MaxPixels int64
 	// MaxTotalBytes bounds the decoded bytes of the canvas plus all
-	// frames, at 4 bytes per pixel. Zero means 4*MaxPixels when MaxPixels
-	// is set (canvas plus frame areas stay within MaxPixels, as before
-	// v1.0.0), else DefaultMaxTotalBytes.
+	// frames, at 4 bytes per pixel. Zero or negative means 4*MaxPixels
+	// when MaxPixels is set (canvas plus frame areas stay within
+	// MaxPixels, as before v0.5.1; no total limit when 4*MaxPixels
+	// overflows an int64), else DefaultMaxTotalBytes.
 	MaxTotalBytes int64
 }
 

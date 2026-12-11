@@ -335,9 +335,11 @@ func (f *Font) Metrics() Metrics {
 	return m
 }
 
-// Style describes the font's weight and slant.
+// Style describes the font's weight and slant. ItalicAngle is the post
+// table's italic angle in degrees counter-clockwise from vertical, so text
+// that leans right has a negative angle.
 type Style struct {
-	Weight      int  // 100 (thin) to 900 (black); 400 is regular
+	Weight      int  // OS/2 usWeightClass, 1 to 1000 (100 thin, 400 regular, 900 black); 400 when absent or out of range
 	Italic      bool // italic or oblique
 	FixedPitch  bool // monospaced
 	ItalicAngle float64

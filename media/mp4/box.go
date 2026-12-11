@@ -24,7 +24,9 @@ import (
 )
 
 // Errors the reader returns (possibly wrapped): ErrFormat for malformed
-// data, ErrTooLarge for a box over the reader's size limit.
+// data, ErrTooLarge for data over the reader's fixed limits: a moov box
+// over 256 MiB, a moof box over 64 MiB, a sample over 256 MiB, or more
+// than 2^26 samples in one track.
 var (
 	ErrFormat   = errors.New("mp4: malformed file")
 	ErrTooLarge = errors.New("mp4: box too large")

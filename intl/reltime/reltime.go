@@ -34,7 +34,8 @@ type Options struct {
 // the singular unit) on number parts.
 type Part struct{ Type, Value, Unit string }
 
-// Formatter formats relative times with fixed options.
+// Formatter formats relative times with fixed options. It is not changed
+// after New, so it is safe for concurrent use.
 type Formatter struct {
 	loc    string
 	suffix string // "", "-short", "-narrow"
@@ -43,7 +44,9 @@ type Formatter struct {
 	rules  *plural.Rules
 }
 
-// New returns a Formatter for a BCP 47 locale tag.
+// New returns a Formatter for a BCP 47 locale tag. A malformed tag gives
+// the error of locale.Parse (matching locale.ErrSyntax); an unknown Style
+// or Numeric is an error too.
 func New(tag string, o Options) (*Formatter, error) {
 	t, err := locale.Parse(tag)
 	if err != nil {
@@ -81,7 +84,8 @@ func init() {
 
 // Format formats value units from now: Format(-1, "day") is "1 day ago",
 // or "yesterday" with Numeric "auto". unit is year, quarter, month, week,
-// day, hour, minute or second, singular or plural.
+// day, hour, minute or second, singular or plural. An unknown unit, or a
+// NaN or infinite value, gives "" and an error.
 func (f *Formatter) Format(value float64, unit string) (string, error) {
 	ps, err := f.FormatToParts(value, unit)
 	var b strings.Builder

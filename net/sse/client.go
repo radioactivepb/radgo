@@ -28,7 +28,8 @@ type Client struct {
 	// OnReconnect, if set, is called with the error that ended the
 	// connection and the delay before the next attempt.
 	OnReconnect func(err error, delay time.Duration)
-	// MaxLineLength bounds one line of the stream. Default 1 MiB.
+	// MaxLineLength bounds one line of the stream, in bytes. Zero or less
+	// means the default, 1 MiB.
 	MaxLineLength int
 }
 

@@ -68,8 +68,14 @@ func (p maskPainter) span(_ *Surface, x, y int, cov []uint8) {
 // DrawMask paints paint through mask m with its origin at device pixel
 // (x, y). The current transform is ignored (callers rasterize masks at
 // device resolution); the clip applies.
+//
+// A nil mask, or one with no width or no height, has no shape and draws
+// nothing in any blend mode, as Fill does for an empty path. Any other
+// mask is composed even where its coverage is zero or it lies outside
+// the clip, so the unbounded modes (Src, SrcIn, SrcOut, DstIn, DstAtop)
+// clear the rest of the clip.
 func (s *Surface) DrawMask(m *Mask, x, y int, paint Paint) {
-	if m == nil || m.W == 0 {
+	if m == nil || m.W <= 0 || m.H <= 0 {
 		return
 	}
 	box, ok := maskBox(m, x, y)

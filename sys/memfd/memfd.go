@@ -2,7 +2,8 @@
 
 // Package memfd creates anonymous, memory-backed files with memfd_create and
 // maps them into the process. The file descriptor can be passed to another
-// process (for example a Wayland compositor) that maps the same pages.
+// process (for example a Wayland compositor) that maps the same pages. It
+// builds on Linux only: on other systems it has no Go files to compile.
 package memfd
 
 import (

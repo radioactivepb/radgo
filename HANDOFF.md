@@ -19,7 +19,7 @@ Milestones: [radlib-go](https://git.radon.win/radon/radlib-go/milestones) (v0.5.
 
 **Long-term direction (Josh, 2026-12-11):** desktop only until 2.0. A far-off stretch goal is a Go application framework built on radlib + radui, in the spirit of Laravel. Don't build toward it now. Where it costs nothing, prefer API choices that keep that option open (DECISIONS.md, 2026-12-11).
 
-**64-bit only (Josh, 2026-12-11):** 32-bit is not supported. 32-bit-only failures block nothing, 1.0 included, and there is no 32-bit step in the gates or CI (DECISIONS.md, 2026-12-11).
+**64-bit only (Josh, 2026-12-11):** 32-bit is not supported. 32-bit-only failures block nothing, 1.0 included, and there is no 32-bit step in the gates or CI (PROJECT.md, DECISIONS.md 2026-12-11).
 
 **How the lead works:** workers build on short-lived branches; a reviewer who is not the author gates (QA for behaviour changes, the security auditor for security fixes); the lead merges with `git merge --no-ff` after the gates (`CGO_ENABLED=0 go build ./...`, vet and `go test -race` on touched packages, `go run ./internal/apicompat -only-breaks` 0 failing and no unused-line warnings; with no -old it compares against the latest v* tag reachable from HEAD, now v0.5.1), deletes the branch and closes the issue. Every role loads its `rad-engineering-team:engineer-<role>` skill.
 

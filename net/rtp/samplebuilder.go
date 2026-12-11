@@ -43,7 +43,8 @@ type SampleBuilder struct {
 }
 
 // NewSampleBuilder returns a builder for a stream with the given clock
-// rate (for example 90000 for video, 48000 for Opus).
+// rate (for example 90000 for video, 48000 for Opus). A zero or negative
+// maxDelay means 200 ms.
 func NewSampleBuilder(d Depacketizer, clockRate uint32, maxDelay time.Duration) *SampleBuilder {
 	if maxDelay <= 0 {
 		maxDelay = 200 * time.Millisecond
@@ -199,14 +200,20 @@ func (s *SampleBuilder) tooOld(seq uint16) bool {
 // released in order once they have waited the target delay, which adapts
 // to the measured interarrival jitter (RFC 3550 section A.8) between
 // MinDelay and MaxDelay. Missing packets are skipped when their playout
-// time passes.
+// time passes. A zero or negative MinDelay or MaxDelay means the default
+// (DefaultJitterMinDelay, DefaultJitterMaxDelay); if MinDelay is above
+// MaxDelay, MaxDelay wins.
 //
 // It suits audio, where a late frame is better skipped than waited for;
 // use SampleBuilder for video.
 type JitterBuffer struct {
 	clockRate float64
-	MinDelay  time.Duration
-	MaxDelay  time.Duration
+	// MinDelay is the lowest target delay. Zero or negative means
+	// DefaultJitterMinDelay.
+	MinDelay time.Duration
+	// MaxDelay is the highest target delay. Zero or negative means
+	// DefaultJitterMaxDelay.
+	MaxDelay time.Duration
 
 	pkts      map[uint16]*jbEntry
 	unwrap    Unwrapper
@@ -241,17 +248,31 @@ func (u *tsUnwrapper) unwrap(ts uint32) int64 {
 	return u.last
 }
 
+// Defaults for JitterBuffer.MinDelay and MaxDelay, used when the field is
+// zero or negative.
+const (
+	DefaultJitterMinDelay = 20 * time.Millisecond
+	DefaultJitterMaxDelay = 400 * time.Millisecond
+)
+
 // NewJitterBuffer returns a jitter buffer for a stream with the given RTP
 // clock rate.
 func NewJitterBuffer(clockRate uint32) *JitterBuffer {
-	return &JitterBuffer{clockRate: float64(clockRate), MinDelay: 20 * time.Millisecond,
-		MaxDelay: 400 * time.Millisecond, pkts: map[uint16]*jbEntry{}}
+	return &JitterBuffer{clockRate: float64(clockRate), MinDelay: DefaultJitterMinDelay,
+		MaxDelay: DefaultJitterMaxDelay, pkts: map[uint16]*jbEntry{}}
 }
 
 // Delay returns the current target delay.
 func (j *JitterBuffer) Delay() time.Duration {
+	lo, hi := j.MinDelay, j.MaxDelay
+	if lo <= 0 {
+		lo = DefaultJitterMinDelay
+	}
+	if hi <= 0 {
+		hi = DefaultJitterMaxDelay
+	}
 	d := time.Duration((0.01 + 3*j.jitter) * float64(time.Second))
-	return min(max(d, j.MinDelay), j.MaxDelay)
+	return min(max(d, lo), hi)
 }
 
 // Jitter returns the interarrival jitter estimate.

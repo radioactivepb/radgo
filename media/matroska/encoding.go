@@ -32,6 +32,8 @@ type TrackError struct {
 	Err   error
 }
 
+// Error returns the message of the wrapped error with the track ID added,
+// prefixed "matroska: track N: ".
 func (e *TrackError) Error() string {
 	return fmt.Sprintf("matroska: track %d: %s", e.Track, strings.TrimPrefix(e.Err.Error(), pkgPrefix))
 }

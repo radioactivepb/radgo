@@ -98,7 +98,7 @@ func HTMLContext(n *html.Node) *Context {
 	return ctx
 }
 
-// Parse a selector string and return the matching descendants of root
+// QueryAll parses a selector string and returns the matching descendants of root
 // (a document, fragment or element) in document order, as
 // querySelectorAll does.
 func QueryAll(root *html.Node, selector string) ([]*html.Node, error) {

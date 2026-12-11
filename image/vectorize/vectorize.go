@@ -38,6 +38,8 @@ const (
 	Dot                // filled disc (a junction dot)
 )
 
+// String returns the lower-case name of k ("line", "arc", "circle", "dot"),
+// or "Kind(n)" for a value that is not one of the kinds.
 func (k Kind) String() string {
 	switch k {
 	case Line:

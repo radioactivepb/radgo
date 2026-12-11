@@ -147,14 +147,24 @@ func (x *decimal) shift(n int) {
 type RoundingMode uint8
 
 const (
-	HalfExpand RoundingMode = iota // default
+	// HalfExpand rounds to nearest and ties away from zero. It is the
+	// default and the zero value.
+	HalfExpand RoundingMode = iota
+	// Ceil rounds toward positive infinity.
 	Ceil
+	// Floor rounds toward negative infinity.
 	Floor
+	// Expand rounds away from zero.
 	Expand
+	// Trunc rounds toward zero.
 	Trunc
+	// HalfCeil rounds to nearest and ties toward positive infinity.
 	HalfCeil
+	// HalfFloor rounds to nearest and ties toward negative infinity.
 	HalfFloor
+	// HalfTrunc rounds to nearest and ties toward zero.
 	HalfTrunc
+	// HalfEven rounds to nearest and ties to the even neighbour.
 	HalfEven
 )
 

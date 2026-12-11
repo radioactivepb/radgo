@@ -3,13 +3,15 @@
 // input, network callbacks, input events, timers, promise callbacks and
 // rendering run, and it runs them all on one goroutine so the DOM needs
 // no locks. It is written for the niton browser engine but has no
-// browser dependencies: it imports only the standard library.
+// browser dependencies: it imports only the standard library (and
+// radlib's internal/errs).
 //
 // EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
 //
-// STATUS: API SKETCH. Most bodies panic with "sketch"; DESIGN.md in this
-// directory is the specification of intent and the review target.
-// TaskSource, PriorityPolicy, VirtualClock and the owner check are
+// STATUS: API SKETCH. Most bodies panic with "sketch" or return an error
+// matching errors.ErrUnsupported; DESIGN.md in this directory is the
+// specification of intent and the review target. TaskSource,
+// PriorityPolicy, VirtualClock, SystemClock and the owner check are
 // implemented.
 //
 // # When to use it
@@ -115,9 +117,11 @@
 //
 // # Status
 //
-// Experimental: an API sketch. Nothing is implemented beyond the types
-// named above; worker and worklet loops, bfcache, session history,
-// parser-blocking scripts and the JavaScript engine glue are later work.
+// Experimental: an API sketch. Nothing is implemented beyond the pieces
+// the STATUS line at the top names, PanicError.Error and Unwrap, and the
+// String methods of ReadyState and LifecycleEvent: a Loop cannot run yet. Worker and
+// worklet loops, bfcache, session history, parser-blocking scripts and
+// the JavaScript engine glue are later work.
 package eventloop
 
 import (
@@ -424,5 +428,5 @@ func (l *Loop) PostAfter(delay time.Duration, src TaskSource, fn func()) (cancel
 func (l *Loop) CurrentSource() TaskSource { panic("sketch") }
 
 // errUnimplemented is returned by sketch stubs that have an error
-// result. It wraps errors.ErrUnsupported.
+// result. It matches errors.ErrUnsupported (errors.Is).
 var errUnimplemented = errs.Unsupported("eventloop: not implemented")

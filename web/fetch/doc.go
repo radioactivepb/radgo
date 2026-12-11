@@ -8,8 +8,9 @@
 // cookies through net/cookiejar with SameSite and partition context, and
 // the HTTP cache through net/httpcache.
 //
-// EXPERIMENTAL, WORK IN PROGRESS: unimplemented. Only the types, the
-// header rules (ParseAllowList, ParseMaxAge, IsBadPort) and Client exist;
+// EXPERIMENTAL, WORK IN PROGRESS: unimplemented. Only the types and
+// their small helpers (NewUrgency, Tainting.Escalate, Referrer.Header),
+// the header rules (ParseAllowList, ParseMaxAge, IsBadPort) and Client exist;
 // the loader that runs a fetch is designed (DESIGN.md) but not written, so
 // this package cannot load anything yet. Do not use it in applications.
 //

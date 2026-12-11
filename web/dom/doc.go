@@ -10,9 +10,12 @@
 //
 // # Status
 //
-// Experimental: API sketch. Every function body panics with
-// "unimplemented"; the exported types and doc comments are the proposal
-// under review. See DESIGN.md in this directory.
+// Experimental: API sketch. Every constructor, tree operation, parser
+// entry point and event dispatch panics with "unimplemented", so no
+// Document can be built yet; only trivial methods work (field getters
+// such as Node.ParentNode and Event.Type, Limits.WithDefaults, Error.Is
+// and ListenerFunc). The exported types and doc comments are the
+// proposal under review. See DESIGN.md in this directory.
 //
 // # Model in brief
 //

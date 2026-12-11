@@ -43,9 +43,12 @@
 // transaction that stays open for long keeps old pages from being reused, so
 // the file grows while it is.
 //
-// The file is locked with flock: one process may open it for writing, or
-// several for reading (ReadOnly). Solaris (but not illumos) and AIX have no
-// flock, so there the file is not locked.
+// The file is locked (flock on Unix, LockFileEx on Windows): one process may
+// open it for writing, or several for reading (ReadOnly); Open fails at once
+// with ErrLocked otherwise, and also when the same process already has it
+// open. On js/wasm, wasip1, plan9, Solaris (but not illumos) and AIX the file
+// is not locked, so the caller must make sure only one process opens it for
+// writing.
 //
 // # Limits
 //

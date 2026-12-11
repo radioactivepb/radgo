@@ -211,7 +211,7 @@ func TestHostile(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := &Decoder{MaxPixels: 64 * 64}
-	if _, _, err := d.DecodeImage(b); err != errTooBig {
+	if _, _, err := d.DecodeImage(b); err != ErrTooLarge {
 		t.Errorf("MaxPixels: got %v", err)
 	}
 	// Every truncation fails cleanly.
@@ -257,13 +257,13 @@ func TestSizeLimits(t *testing.T) {
 		if len(b) > 1000 {
 			t.Fatalf("test file is %d bytes", len(b))
 		}
-		if _, err := (&Decoder{}).Parse(b); err != errTooBig {
-			t.Errorf("default limit: got %v, want errTooBig", err)
+		if _, err := (&Decoder{}).Parse(b); err != ErrTooLarge {
+			t.Errorf("default limit: got %v, want ErrTooLarge", err)
 		}
-		if _, _, err := (&Decoder{}).DecodeImage(b); err != errTooBig {
+		if _, _, err := (&Decoder{}).DecodeImage(b); err != ErrTooLarge {
 			t.Errorf("default limit: DecodeImage got %v", err)
 		}
-		if _, err := (&Decoder{MaxPixels: 1 << 26}).Parse(b); err == errTooBig {
+		if _, err := (&Decoder{MaxPixels: 1 << 26}).Parse(b); err == ErrTooLarge {
 			t.Errorf("MaxPixels 2^26 should admit an 8192x8192 image")
 		}
 	}
@@ -284,8 +284,8 @@ func TestSizeLimits(t *testing.T) {
 	if len(seq) > 64<<10 {
 		t.Fatalf("test file is %d bytes", len(seq))
 	}
-	if _, _, err := (&Decoder{}).DecodeAll(seq); err != errTooBig {
-		t.Errorf("animation total: got %v, want errTooBig", err)
+	if _, _, err := (&Decoder{}).DecodeAll(seq); err != ErrTooLarge {
+		t.Errorf("animation total: got %v, want ErrTooLarge", err)
 	}
 	// The first frames are fine on their own, and a smaller animation of
 	// the same frames decodes.

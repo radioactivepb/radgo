@@ -39,12 +39,15 @@ const DefaultMaxTotalPixels = 1 << 27
 var (
 	// ErrFormat reports data that is not an AVIF file.
 	ErrFormat = errors.New("avif: not an AVIF file")
-	errTooBig = errors.New("avif: image too large")
-	errGrid   = errors.New("avif: invalid image grid")
-	errNoItem = errors.New("avif: no primary image item")
-	errAlpha  = errors.New("avif: alpha plane does not match the colour image")
-	errSize   = errors.New("avif: decoded size does not match the declared size")
-	errNoPic  = errors.New("avif: sample produced no picture")
+	// ErrTooLarge reports an image, tile or frame over Decoder.MaxPixels,
+	// or (from DecodeAll) frames over MaxTotalPixels together.
+	ErrTooLarge = errors.New("avif: image too large")
+	errTooBig   = ErrTooLarge
+	errGrid     = errors.New("avif: invalid image grid")
+	errNoItem   = errors.New("avif: no primary image item")
+	errAlpha    = errors.New("avif: alpha plane does not match the colour image")
+	errSize     = errors.New("avif: decoded size does not match the declared size")
+	errNoPic    = errors.New("avif: sample produced no picture")
 )
 
 type errUnsupported string

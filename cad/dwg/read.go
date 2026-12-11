@@ -46,6 +46,13 @@ var (
 
 // ReadOptions are options for [Read]. The zero value and nil are the
 // defaults, which are safe for untrusted input.
+//
+// The memory Read uses follows these limits, not the file size alone:
+// a decoded entity takes more memory than its bytes in the file. With
+// MaxFileSize set to 1 MiB and the other limits at their defaults, a
+// file can still make Read allocate 20 MiB or more (a 0.6 MB file of
+// 20,000 circles allocates about 13 MB). Lower MaxEntities and
+// MaxVertices too to bound memory more tightly.
 type ReadOptions struct {
 	// MaxFileSize limits the file size, in bytes. Zero means
 	// DefaultMaxFileSize; a value above math.MaxInt-1 means
@@ -296,7 +303,7 @@ func le32(b []byte) uint32 { return binary.LittleEndian.Uint32(b) }
 func parseFile(b []byte, lim ReadOptions, strict bool) (*rdFile, error) {
 	f := &rdFile{
 		b: b, lim: lim, strict: strict,
-		classes: map[int]rdClass{}, omap: map[uint64]int{}, recs: map[int][2]int{},
+		classes: map[int]rdClass{}, recs: map[int][2]int{},
 		// Each object is decoded about twice (looked up from its
 		// table or list, and from its parent); overlapping objects
 		// could make that quadratic, so the work is capped.
@@ -383,56 +390,91 @@ func parseFile(b []byte, lim ReadOptions, strict bool) (*rdFile, error) {
 		return nil, formatErr("classes: %v", cr.err)
 	}
 
-	// §23.1: object map.
+	// §23.1: object map. The first pass checks it and counts its
+	// entries, so the map is allocated once at its final size.
 	r := f.recs[2]
 	om := b[r[0] : r[0]+r[1]]
+	n, err = f.objectMap(om, nil)
+	if err != nil {
+		return nil, err
+	}
+	f.omap = make(map[uint64]int, n)
+	if _, err := f.objectMap(om, f.omap); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// minObjectBytes is the fewest bytes of a file an object of a
+// well-formed file takes: its object map entry (an MC handle offset and
+// an MC location offset, a byte each at least), its MS size (1), its
+// data and its CRC (2). The data holds at least a BS type (2 bits), an
+// RL size (32), a nonzero handle (16: code and length, then a byte) and
+// a BS extended data size (2), so 7 bytes. A map with more entries than
+// len(b)/minObjectBytes cannot be well formed; refusing it keeps the
+// memory a hostile map costs (about 40 bytes an entry) within a small
+// multiple of the file size.
+const minObjectBytes = 2 + 1 + 7 + 2
+
+// objectMap reads the object map sections in om (§23.1) and returns the
+// count of entries. When omap is not nil, the entries are stored in it.
+func (f *rdFile) objectMap(om []byte, omap map[uint64]int) (int, error) {
+	b := f.b
+	maxN := len(b) / minObjectBytes
+	n := 0
 	var lastH uint64
 	lastLoc := int64(0)
 	for {
 		if len(om) < 4 {
-			return nil, formatErr("object map truncated")
+			return 0, formatErr("object map truncated")
 		}
 		size := int(om[0])<<8 | int(om[1])
 		if size < 2 || size > 2032 || size+2 > len(om) {
-			return nil, formatErr("object map section size %d", size)
+			return 0, formatErr("object map section size %d", size)
 		}
-		if strict && crc8(crcSeedSection, om[:size]) != uint16(om[size])<<8|uint16(om[size+1]) {
-			return nil, formatErr("object map CRC")
+		if f.strict && crc8(crcSeedSection, om[:size]) != uint16(om[size])<<8|uint16(om[size+1]) {
+			return 0, formatErr("object map CRC")
 		}
 		data := om[2:size]
 		for len(data) > 0 {
 			dh, k, err := readMC(data)
 			if err != nil || dh <= 0 {
-				return nil, formatErr("object map handle offset %d", dh)
+				return 0, formatErr("object map handle offset %d", dh)
 			}
 			data = data[k:]
 			dl, k, err := readMC(data)
 			if err != nil {
-				return nil, formatErr("object map location: %v", err)
+				return 0, formatErr("object map location: %v", err)
 			}
 			data = data[k:]
 			lastH += uint64(dh)
 			if dl < -int64(len(b)) || dl > int64(len(b)) {
-				return nil, formatErr("object map location offset %d", dl)
+				return 0, formatErr("object map location offset %d", dl)
 			}
 			lastLoc += dl
 			if lastLoc < 0 || lastLoc >= int64(len(b)) {
-				return nil, formatErr("object %X at %d, outside the file", lastH, lastLoc)
+				return 0, formatErr("object %X at %d, outside the file", lastH, lastLoc)
 			}
-			if len(f.omap) >= lim.MaxObjects {
-				return nil, fmt.Errorf("%w: more than %d objects", ErrTooLarge, lim.MaxObjects)
+			if n >= f.lim.MaxObjects {
+				return 0, fmt.Errorf("%w: more than %d objects", ErrTooLarge, f.lim.MaxObjects)
 			}
-			f.omap[lastH] = int(lastLoc)
+			if n >= maxN {
+				return 0, formatErr("object map has more entries than a %d-byte file can hold", len(b))
+			}
+			n++
+			if omap != nil {
+				omap[lastH] = int(lastLoc)
+			}
 		}
 		om = om[size+2:]
 		if size == 2 {
 			break
 		}
 	}
-	if strict && len(om) != 0 {
-		return nil, formatErr("%d bytes after the object map", len(om))
+	if f.strict && len(om) != 0 {
+		return 0, formatErr("%d bytes after the object map", len(om))
 	}
-	return f, nil
+	return n, nil
 }
 
 // sentinelSection checks a section framed by sentinels with an RL size
@@ -1049,9 +1091,9 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 	// Model space entities, linked by their previous and next handles
 	// (§20.4.2 p. 108).
 	var prev uint64
-	steps := 0
+	var loop loopCheck
 	for h := first; h != 0; {
-		if steps++; steps > len(f.omap) {
+		if loop.seen(h) {
 			return nil, formatErr("entity list loops")
 		}
 		o, err := f.obj(h, -1)
@@ -1444,8 +1486,9 @@ func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error)
 		return p, nil
 	}
 	var prev uint64
+	var loop loopCheck
 	for h := firstV; ; {
-		if len(p.Vertices) >= len(f.omap) {
+		if loop.seen(h) {
 			return nil, formatErr("vertex list loops")
 		}
 		if err := f.take(1); err != nil {
@@ -1653,4 +1696,32 @@ func controlCodes(s string) string {
 		b.WriteByte(s[i])
 	}
 	return b.String()
+}
+
+// loopCheck finds a loop in a list of handles without allocating, by
+// Brent's cycle detection (R. P. Brent, "An improved Monte Carlo
+// factorization algorithm", BIT 20, 1980): it keeps one handle and
+// replaces it after 1, 2, 4, ... more steps. A list that loops is
+// found within about three times the count of its distinct handles,
+// so a list linked back to itself costs little more than the objects
+// in it, whatever the size of the object map.
+type loopCheck struct {
+	mark       uint64
+	power, lam int
+}
+
+// seen takes the next handle of the list and reports whether the list
+// has looped.
+func (c *loopCheck) seen(h uint64) bool {
+	if c.power == 0 {
+		c.mark, c.power = h, 1
+		return false
+	}
+	if h == c.mark {
+		return true
+	}
+	if c.lam++; c.lam == c.power {
+		c.mark, c.power, c.lam = h, 2*c.power, 0
+	}
+	return false
 }

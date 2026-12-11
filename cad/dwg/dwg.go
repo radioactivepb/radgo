@@ -230,37 +230,22 @@ func check(d *drawing.Drawing) error {
 			// would dereference it.
 			return inv("entity %d is a nil %T", i, e)
 		}
-		st := e.EntityStyle()
-		if !finite(st.LineWidth) {
+		if !finite(e.EntityStyle().LineWidth) {
 			return inv("entity %d: non-finite line width", i)
 		}
-		bad := false
 		switch e := e.(type) {
-		case *drawing.Line:
-			bad = !finitePts(e.P1, e.P2)
-		case *drawing.Circle:
-			bad = !finitePts(e.Center) || !finite(e.Radius)
-		case *drawing.Arc:
-			bad = !finitePts(e.Center) || !finite(e.Radius, e.StartAngle, e.EndAngle)
-		case *drawing.Ellipse:
-			bad = !finitePts(e.Center, e.MajorAxis) || !finite(e.Ratio, e.StartParam, e.EndParam)
+		case *drawing.Line, *drawing.Circle, *drawing.Arc, *drawing.Ellipse, *drawing.Text:
 		case *drawing.Polyline:
 			if len(e.Vertices) > maxList {
 				return inv("entity %d: too many vertices", i)
-			}
-			for _, v := range e.Vertices {
-				bad = bad || !finitePts(v.P) || !finite(v.Bulge)
 			}
 		case *drawing.Spline:
 			if len(e.ControlPoints) > maxList || len(e.Knots) > maxList {
 				return inv("entity %d: too many spline points", i)
 			}
-			bad = !finitePts(e.ControlPoints...) || !finite(e.Knots...)
-			if !bad && (e.Degree < 1 || len(e.ControlPoints) < e.Degree+1 || len(e.Knots) != len(e.ControlPoints)+e.Degree+1) {
+			if finiteEntity(e) && (e.Degree < 1 || len(e.ControlPoints) < e.Degree+1 || len(e.Knots) != len(e.ControlPoints)+e.Degree+1) {
 				return inv("entity %d: spline needs degree >= 1, degree+1 control points and len(points)+degree+1 knots", i)
 			}
-		case *drawing.Text:
-			bad = !finitePts(e.Insert, e.Align) || !finite(e.Height, e.Rotation, e.WidthScale, e.Oblique)
 		case *drawing.Hatch:
 			if len(e.Loops) > maxList {
 				return inv("entity %d: too many hatch loops", i)
@@ -269,16 +254,51 @@ func check(d *drawing.Drawing) error {
 				if len(l) > maxList {
 					return inv("entity %d: too many hatch vertices", i)
 				}
-				for _, v := range l {
-					bad = bad || !finitePts(v.P) || !finite(v.Bulge)
-				}
 			}
 		default:
 			return fmt.Errorf("%w: entity %d of type %T", ErrUnsupported, i, e)
 		}
-		if bad {
+		if !finiteEntity(e) {
 			return inv("entity %d (%T): non-finite number", i, e)
 		}
 	}
 	return nil
+}
+
+// finiteEntity reports whether every number of e, of a type Write
+// stores, is finite. Write refuses an entity that is not; Read reports
+// such an entity as malformed.
+func finiteEntity(e drawing.Entity) bool {
+	if !finite(e.EntityStyle().LineWidth) {
+		return false
+	}
+	switch e := e.(type) {
+	case *drawing.Line:
+		return finitePts(e.P1, e.P2)
+	case *drawing.Circle:
+		return finitePts(e.Center) && finite(e.Radius)
+	case *drawing.Arc:
+		return finitePts(e.Center) && finite(e.Radius, e.StartAngle, e.EndAngle)
+	case *drawing.Ellipse:
+		return finitePts(e.Center, e.MajorAxis) && finite(e.Ratio, e.StartParam, e.EndParam)
+	case *drawing.Polyline:
+		for _, v := range e.Vertices {
+			if !finitePts(v.P) || !finite(v.Bulge) {
+				return false
+			}
+		}
+	case *drawing.Spline:
+		return finitePts(e.ControlPoints...) && finite(e.Knots...)
+	case *drawing.Text:
+		return finitePts(e.Insert, e.Align) && finite(e.Height, e.Rotation, e.WidthScale, e.Oblique)
+	case *drawing.Hatch:
+		for _, l := range e.Loops {
+			for _, v := range l {
+				if !finitePts(v.P) || !finite(v.Bulge) {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }

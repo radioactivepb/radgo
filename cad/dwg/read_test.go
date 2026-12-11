@@ -410,9 +410,7 @@ func FuzzRead(f *testing.F) {
 			}
 			return
 		}
-		if err := Write(io.Discard, d, nil); err != nil && !errors.Is(err, ErrInvalid) {
-			t.Fatalf("rewrite: %v", err)
-		}
+		checkRewrite(t, d)
 	})
 }
 
@@ -462,8 +460,16 @@ func FuzzReadObject(f *testing.F) {
 			}
 			return
 		}
-		if err := Write(io.Discard, d, nil); err != nil && !errors.Is(err, ErrInvalid) {
-			t.Fatalf("rewrite: %v", err)
-		}
+		checkRewrite(t, d)
 	})
+}
+
+// checkRewrite checks that Write takes back what Read returned, except
+// for degenerate entities Write refuses; Read refuses non-finite
+// numbers, so Write must not find any.
+func checkRewrite(t *testing.T, d *drawing.Drawing) {
+	t.Helper()
+	if err := Write(io.Discard, d, nil); err != nil && (!errors.Is(err, ErrInvalid) || strings.Contains(err.Error(), "non-finite")) {
+		t.Fatalf("rewrite: %v", err)
+	}
 }

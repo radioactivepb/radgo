@@ -95,12 +95,30 @@ func (r *bitReader) raw(n int) []byte {
 	return p
 }
 
+// skip skips n raw chars without allocating, and fails when fewer
+// than n bytes are left.
+func (r *bitReader) skip(n int) {
+	if r.err != nil {
+		return
+	}
+	if n < 0 || n > r.left()/8 {
+		r.fail(errShort)
+		return
+	}
+	r.p += 8 * n
+}
+
+// rd reads a raw double, without allocating.
 func (r *bitReader) rd() float64 {
-	p := r.raw(8)
-	if p == nil {
+	if r.left() < 64 {
+		r.fail(errShort)
 		return 0
 	}
-	return math.Float64frombits(binary.LittleEndian.Uint64(p))
+	var v uint64
+	for i := 0; i < 8; i++ {
+		v |= uint64(r.rc()) << (8 * i)
+	}
+	return math.Float64frombits(v)
 }
 
 // bs reads a BITSHORT (§2.2).
@@ -156,11 +174,21 @@ func (r *bitReader) dd(def float64) float64 {
 	switch r.bb() {
 	case 0:
 	case 1:
-		copy(b[0:4], r.raw(4))
+		if r.left() < 32 {
+			r.fail(errShort)
+			return 0
+		}
+		for i := 0; i < 4; i++ {
+			b[i] = r.rc()
+		}
 	case 2:
-		if p := r.raw(6); p != nil {
-			b[4], b[5] = p[0], p[1]
-			copy(b[0:4], p[2:6])
+		if r.left() < 48 {
+			r.fail(errShort)
+			return 0
+		}
+		b[4], b[5] = r.rc(), r.rc()
+		for i := 0; i < 4; i++ {
+			b[i] = r.rc()
 		}
 	default:
 		return r.rd()

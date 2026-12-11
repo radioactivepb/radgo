@@ -27,8 +27,8 @@ const (
 	// DefaultMaxEntities is the default limit on entities kept.
 	DefaultMaxEntities = 1 << 20
 	// DefaultMaxVertices is the default limit on polyline and hatch
-	// vertices, spline control points and knots and linetype dashes,
-	// summed over the file.
+	// vertices, hatch paths, spline control points and knots and
+	// linetype dashes, summed over the file.
 	DefaultMaxVertices = 1 << 24
 )
 
@@ -48,7 +48,10 @@ var (
 // defaults, which are safe for untrusted input.
 type ReadOptions struct {
 	// MaxFileSize limits the file size, in bytes. Zero means
-	// DefaultMaxFileSize.
+	// DefaultMaxFileSize; a value above math.MaxInt-1 means
+	// math.MaxInt-1. Read holds the file in memory, so a limit beyond
+	// what the platform can allocate (on 386, for example) can fail
+	// as the Go runtime does when out of memory.
 	MaxFileSize int64
 	// MaxObjects limits the object map entries. Zero means
 	// DefaultMaxObjects.
@@ -57,8 +60,8 @@ type ReadOptions struct {
 	// DefaultMaxEntities.
 	MaxEntities int
 	// MaxVertices limits the vertices, control points, knots and
-	// linetype dashes kept, summed over the file. Zero means
-	// DefaultMaxVertices.
+	// linetype dashes kept, summed over the file; each hatch path
+	// counts as one more. Zero means DefaultMaxVertices.
 	MaxVertices int
 }
 
@@ -100,6 +103,12 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // cad/dxf writes them; Write's five- and six-digit escapes for those
 // characters do not read back.
 //
+// Two values read without an error although cad/dxf's Read keeps them:
+// an entity colour index outside 0 to 256 reads as ByLayer, and a
+// lineweight code that is not one of the standard lineweights or
+// ByLayer, ByBlock or Default reads as the default lineweight (the
+// zero Style.Lineweight).
+//
 // Read returns an error wrapping ErrUnsupported for another DWG
 // version, and for any entity or field in model space that Write does
 // not produce and the drawing model cannot hold, such as an INSERT,
@@ -107,8 +116,11 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // rational spline, a curve-fit polyline, an entity with thickness or
 // a non-default extrusion, or relative handle references. Files from
 // other programs commonly hold some of these. It returns an error
-// wrapping ErrFormat for a malformed file, one wrapping ErrTooLarge
-// past a limit, or the error from r. Read never panics on bad input.
+// wrapping ErrFormat for a malformed file (including a NaN or infinite
+// coordinate, size, angle, knot or dash, which cad/dxf's Read refuses
+// too), one wrapping ErrTooLarge past a limit, or the error from r.
+// Read never panics on bad input, and the memory it uses is bounded by
+// a small multiple of the file size and the ReadOptions limits.
 //
 // The header, entity and object CRCs are checked (the spec gives their
 // seeds); the object map and class section CRCs are not, because the
@@ -128,19 +140,38 @@ func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
 	if err := checkVersion(head[:]); err != nil {
 		return nil, err
 	}
-	var buf bytes.Buffer
-	buf.Write(head[:])
-	if _, err := buf.ReadFrom(io.LimitReader(r, lim.MaxFileSize-int64(len(head))+1)); err != nil {
+	b, err := readAll(append(make([]byte, 0, 512), head[:]...), io.LimitReader(r, lim.MaxFileSize-int64(len(head))+1))
+	if err != nil {
 		return nil, err
 	}
-	if int64(buf.Len()) > lim.MaxFileSize {
+	if int64(len(b)) > lim.MaxFileSize {
 		return nil, fmt.Errorf("%w: more than %d bytes", ErrTooLarge, lim.MaxFileSize)
 	}
-	f, err := parseFile(buf.Bytes(), lim, false)
+	f, err := parseFile(b, lim, false)
 	if err != nil {
 		return nil, err
 	}
 	return f.toDrawing()
+}
+
+// readAll appends r to b until EOF, as io.ReadAll does. Unlike
+// bytes.Buffer, which panics past about half of math.MaxInt, it only
+// grows by append, so a MaxFileSize the platform cannot address fails
+// as an allocation, not as a panic in Read.
+func readAll(b []byte, r io.Reader) ([]byte, error) {
+	for {
+		n, err := r.Read(b[len(b):cap(b)])
+		b = b[:len(b)+n]
+		if err != nil {
+			if err == io.EOF {
+				return b, nil
+			}
+			return nil, err
+		}
+		if len(b) == cap(b) {
+			b = append(b, 0)[:len(b)]
+		}
+	}
 }
 
 func readLimits(opt *ReadOptions) ReadOptions {
@@ -150,6 +181,11 @@ func readLimits(opt *ReadOptions) ReadOptions {
 	}
 	if o.MaxFileSize <= 0 {
 		o.MaxFileSize = DefaultMaxFileSize
+	}
+	if o.MaxFileSize > math.MaxInt-1 {
+		// The file must fit in a []byte, with the byte past the
+		// limit that shows a file is too large.
+		o.MaxFileSize = math.MaxInt - 1
 	}
 	if o.MaxObjects <= 0 {
 		o.MaxObjects = DefaultMaxObjects
@@ -201,13 +237,8 @@ type rdObj struct {
 	ltype   uint64
 	layer   uint64
 	lweight int
-	eed     []rdEED
+	eedAt   int // bit position of the extended data in main
 	f       *rdFile
-}
-
-type rdEED struct {
-	app  uint64
-	data []byte
 }
 
 type rdClass struct {
@@ -461,15 +492,16 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 		return nil, formatErr("object handle code %d", h.code)
 	}
 	o.handle = h.h
-	// Extended data (§28 p. 261).
+	// Extended data (§28 p. 261): skipped here without allocating;
+	// styleEED reads it again for a STYLE.
+	o.eedAt = r.p
 	for r.err == nil {
 		n := int(r.bs())
 		if n == 0 {
 			break
 		}
-		app := r.handle()
-		o.eed = append(o.eed, rdEED{app.h, r.raw(n)})
-		f.note(app)
+		f.note(r.handle())
+		r.skip(n)
 	}
 	if r.err != nil {
 		return nil, formatErr("object: %v", r.err)
@@ -792,9 +824,11 @@ func (f *rdFile) control(h uint64, typ, extra int) (entries, hard []uint64, err 
 		return nil, nil, formatErr("control %X owner %X", h, o.owner)
 	}
 	n := int(o.main.bl())
-	if n < 0 || n > o.hs.left()/8 {
+	// A table cannot have more entries than the file has objects.
+	if n < 0 || n > o.hs.left()/8 || n > len(f.omap) {
 		return nil, nil, formatErr("control %X: %d entries", h, n)
 	}
+	entries = make([]uint64, 0, n)
 	for i := 0; i < n; i++ {
 		entries = append(entries, o.ref(2).h)
 	}
@@ -842,6 +876,9 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 	}
 	mn, mx := f.hdr["EXTMIN"].([3]float64), f.hdr["EXTMAX"].([3]float64)
 	d.Min, d.Max = drawing.Point{X: mn[0], Y: mn[1]}, drawing.Point{X: mx[0], Y: mx[1]}
+	if !finitePts(d.Min, d.Max) {
+		return nil, formatErr("non-finite extents")
+	}
 	if f.chk != nil {
 		if err := f.chk.file(f, d); err != nil {
 			return nil, err
@@ -987,6 +1024,9 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		if err := o.done(); err != nil {
 			return nil, fmt.Errorf("ltype %q: %w", lt.Name, err)
 		}
+		if !finite(lt.Pattern...) {
+			return nil, formatErr("ltype %q: non-finite dash", lt.Name)
+		}
 		if f.strict && (align != 'A' || math.Abs(sum-total) > 1e-9*math.Max(1, sum)) {
 			return nil, formatErr("ltype %q pattern length %v, dashes sum %v", lt.Name, total, sum)
 		}
@@ -1032,6 +1072,10 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		if err != nil {
 			return nil, fmt.Errorf("entity %X: %w", h, err)
 		}
+		if !finiteEntity(e) {
+			// cad/dxf's Read refuses these too.
+			return nil, formatErr("entity %X: non-finite number", h)
+		}
 		d.Entities = append(d.Entities, e)
 		if h == last {
 			if f.strict && o.next != 0 {
@@ -1051,10 +1095,26 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 // extended data: a 1000 string (code 0, RC length, RS code page, bytes)
 // holding the family, then a 1071 long (code 71, four bytes) holding
 // the bold and italic flags (§28 p. 261, §20.4.56 p. 163). Other data
-// is ignored; the strict test reader requires this form.
+// is ignored; the strict test reader requires this form. The items are
+// read into one reused buffer, so a STYLE with many items costs no more
+// memory than its largest item.
 func (f *rdFile) styleEED(o *rdObj, ts *drawing.TextStyle) error {
-	for _, e := range o.eed {
-		p := e.data
+	r := &bitReader{b: o.main.b, p: o.eedAt}
+	var p []byte
+	for r.err == nil {
+		n := int(r.bs())
+		if n == 0 {
+			break
+		}
+		r.handle()
+		if n > r.left()/8 {
+			r.fail(errShort)
+			break
+		}
+		p = p[:0]
+		for i := 0; i < n; i++ {
+			p = append(p, r.rc())
+		}
 		if len(p) >= 4 && p[0] == 0 && len(p) >= 4+int(p[1])+5 && p[4+int(p[1])] == 71 {
 			ts.Family = decodeString(string(p[4 : 4+int(p[1])]))
 			fl := le32(p[5+int(p[1]):])
@@ -1063,6 +1123,9 @@ func (f *rdFile) styleEED(o *rdObj, ts *drawing.TextStyle) error {
 		} else if f.strict {
 			return formatErr("style %q EED % x", ts.Name, p)
 		}
+	}
+	if r.err != nil {
+		return formatErr("style %q EED: %v", ts.Name, r.err) // readObject read it once
 	}
 	return nil
 }
@@ -1186,7 +1249,7 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 	switch {
 	case o.typ == typeLine:
 		// §20.4.21 p. 120.
-		if !m.bit() {
+		if zIsZero := m.bit(); !zIsZero && m.err == nil {
 			return nil, unsupported("LINE with Z")
 		}
 		x1 := m.rd()
@@ -1463,7 +1526,9 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style) (*drawing.Hatch, error) {
 	if f.strict && name != "SOLID" {
 		return nil, formatErr("hatch name %q", name)
 	}
-	if np < 0 || np > m.left() || f.strict && np < 1 {
+	// A path takes at least 16 bits: flags, two bits, the segment count
+	// and the boundary object count.
+	if np < 0 || np > m.left()/16 || f.strict && np < 1 {
 		return nil, formatErr("hatch paths %d", np)
 	}
 	for i := 0; i < np && m.err == nil; i++ {
@@ -1480,10 +1545,18 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style) (*drawing.Hatch, error) {
 		if f.strict && !closed {
 			return nil, formatErr("open hatch path")
 		}
-		if ns < 0 || ns > m.left()/8 {
+		// Each vertex is two RDs, 128 bits.
+		if ns < 0 || ns > m.left()/128 {
 			return nil, formatErr("hatch path segments %d", ns)
 		}
-		if err := f.take(ns); err != nil {
+		if ns < 2 {
+			// Write never stores one; refusing it also keeps the
+			// path count from costing memory the data does not.
+			return nil, unsupported("HATCH path with %d vertices", ns)
+		}
+		// The path counts as one more, so the count of paths is
+		// limited too.
+		if err := f.take(ns + 1); err != nil {
 			return nil, err
 		}
 		loop := make([]drawing.Vertex, 0, ns)

@@ -213,13 +213,17 @@ func (s *Store) Resolve(tag locale.Tag) string {
 	return s.resolve(tag, s.available)
 }
 
-// ResolveAny is Resolve without the service's availability: any locale in
-// the store counts, as for a Store made with New. It is ICU's own data
-// lookup for a locale it was given, which falls back to root rather than
-// to DefaultLocale (see intl/internal/icuhook).
+// ResolveAny is Resolve without the service's own availability: any
+// locale in the store that ICU ships counts (AnyService), whether or not
+// its bundle has the service's resource. It is ICU's own data lookup for
+// the locale an Intl service resolved, which falls back to root rather
+// than to DefaultLocale (see intl/internal/icuhook). CLDR locales ICU
+// does not ship never count: V8 hands ICU the resolved locale, ku for
+// ku-Arab, so ICU never sees them.
 func (s *Store) ResolveAny(tag locale.Tag) string {
 	s.load()
-	return s.resolve(tag, s.Has)
+	icu := icuLocales(AnyService)
+	return s.resolve(tag, func(l string) bool { return s.Has(l) && icu[l] })
 }
 
 func (s *Store) resolve(tag locale.Tag, available func(string) bool) string {

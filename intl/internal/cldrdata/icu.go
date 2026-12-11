@@ -44,9 +44,38 @@ func (svc Service) key() byte {
 	return 0
 }
 
+// icuLoc is a line of icu.txt: a locale ICU ships, its subtags and the
+// resource letters of its own bundle.
+type icuLoc struct {
+	name, keys string
+	tag        locale.Tag
+	parsed     bool
+}
+
 var icuSets struct {
-	once [numServices]sync.Once
-	m    [numServices]map[string]bool
+	parseOnce sync.Once
+	locs      []icuLoc
+	keys      map[string]string // name -> resource letters
+	once      [numServices]sync.Once
+	m         [numServices]map[string]bool
+}
+
+// parseICU reads icu.txt once for every service.
+func parseICU() {
+	icuSets.parseOnce.Do(func() {
+		n := strings.Count(icuTxt, "\n")
+		icuSets.locs = make([]icuLoc, 0, n)
+		icuSets.keys = make(map[string]string, n)
+		for line := range strings.SplitSeq(icuTxt, "\n") {
+			if line == "" || line[0] == '#' {
+				continue
+			}
+			l, k, _ := strings.Cut(line, "\t")
+			t, err := locale.Parse(l)
+			icuSets.locs = append(icuSets.locs, icuLoc{name: l, keys: k, tag: t, parsed: err == nil})
+			icuSets.keys[l] = k
+		}
+	})
 }
 
 // icuLocales returns the locales V8 makes available to svc, built as
@@ -57,40 +86,34 @@ var icuSets struct {
 // is shared and must not be changed.
 func icuLocales(svc Service) map[string]bool {
 	icuSets.once[svc].Do(func() {
-		keys := map[string]string{}
-		var locs []string
-		for _, line := range strings.Split(icuTxt, "\n") {
-			if line == "" || line[0] == '#' {
-				continue
-			}
-			l, k, _ := strings.Cut(line, "\t")
-			keys[l] = k
-			locs = append(locs, l)
+		parseICU()
+		key := svc.key()
+		has := func(name string) bool {
+			k, ok := icuSets.keys[name]
+			return ok && strings.IndexByte(k, key) >= 0
 		}
-		var validate func(l string) bool
-		validate = func(l string) bool {
-			if k, ok := keys[l]; ok && strings.IndexByte(k, svc.key()) >= 0 {
+		// validate is ValidateResource: the bundle, then its
+		// language-script, then its language.
+		validate := func(l icuLoc) bool {
+			if has(l.name) {
 				return true
 			}
-			t, err := locale.Parse(l)
-			if err != nil {
+			if !l.parsed {
 				return false
 			}
-			switch {
-			case t.Script != "" && t.Region != "":
-				return validate(t.Language + "-" + t.Script)
-			case t.Script != "" || t.Region != "":
-				return validate(t.Language)
+			t := l.tag
+			if t.Script != "" && t.Region != "" && has(t.Language+"-"+t.Script) {
+				return true
 			}
-			return false
+			return (t.Script != "" || t.Region != "") && has(t.Language)
 		}
-		set := make(map[string]bool, len(locs))
-		for _, l := range locs {
-			if svc.key() != 0 && !validate(l) && (l != "nb" || !validate("no")) {
+		set := make(map[string]bool, len(icuSets.locs))
+		for _, l := range icuSets.locs {
+			if key != 0 && !validate(l) && (l.name != "nb" || !has("no")) {
 				continue
 			}
-			set[l] = true
-			if t, err := locale.Parse(l); err == nil && t.Script != "" {
+			set[l.name] = true
+			if t := l.tag; l.parsed && t.Script != "" {
 				short := t.Language
 				if t.Region != "" {
 					short += "-" + t.Region

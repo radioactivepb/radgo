@@ -69,7 +69,7 @@ func avail(set map[string]bool, l string) bool {
 
 // TestNewServiceIssue107: a store made with NewService resolves only
 // locales available to its service; Resolve on und never maximizes, and
-// ResolveAny takes any locale in the store.
+// ResolveAny takes any locale in the store that ICU ships.
 func TestNewServiceIssue107(t *testing.T) {
 	var b bytes.Buffer
 	zw := gzip.NewWriter(&b)
@@ -88,7 +88,7 @@ func TestNewServiceIssue107(t *testing.T) {
 			t.Errorf("Resolve(%s) = %s, want %s", tag, got, want)
 		}
 	}
-	for tag, want := range map[string]string{"lag": "lag", "jbo": "jbo", "az-Arab": "az-Arab", "und-FR": "und"} {
+	for tag, want := range map[string]string{"lag": "lag", "lag-TZ": "lag", "jbo": "und", "art-lojban": "und", "az-Arab": "az", "agq": "agq", "und-FR": "und"} {
 		tg, _ := locale.Parse(tag)
 		if got := s.ResolveAny(tg); got != want {
 			t.Errorf("ResolveAny(%s) = %s, want %s", tag, got, want)

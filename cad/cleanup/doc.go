@@ -66,7 +66,8 @@
 // (fused multiply-add).
 //
 // Work is linear in the input apart from documented bounds:
-// [ArcOptions.MaxArcSegments] for arc growth, [DefaultMaxUnionEdges] for
+// [ArcOptions.MaxArcSegments] for arc growth (quadratic when it is
+// negative, which means no limit), [DefaultMaxUnionEdges] for
 // [UnionRings], at most 64 ends looked at per point (within about 4·tol) in [Join],
 // and the grid and run limits of [MergeNearCollinear].
 //

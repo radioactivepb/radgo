@@ -252,8 +252,11 @@ func TestEEDStringCutOnEscape(t *testing.T) {
 			t.Fatalf("pad %d: cut at %d, too early", pad, n)
 		}
 	}
-	if got := eedCut([]byte(`ab\U+1F600`), 9); got != 2 {
-		t.Fatalf("6-digit escape cut at %d", got)
+	if got := eedCut([]byte(`ab\U+D83D\U+DE00`), 15); got != 2 {
+		t.Fatalf("surrogate pair cut at %d", got)
+	}
+	if got := eedCut([]byte(`ab\U+D83D\U+DE00`), 16); got != 16 {
+		t.Fatalf("surrogate pair cut at %d, want 16", got)
 	}
 	if got := eedCut([]byte(`ab\U+`), 4); got != 4 {
 		t.Fatalf("bare \\U+ cut at %d", got)

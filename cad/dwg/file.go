@@ -153,8 +153,8 @@ func (b *builder) add(o *object) {
 func (b *builder) classType(c int) int { return 500 + c }
 
 // str encodes s for an R2000 string: printable ASCII as is, other
-// characters as \U+XXXX, control characters as spaces, as cad/dxf does
-// for R2000 DXF.
+// characters as \U+XXXX (a surrogate pair of escapes beyond U+FFFF),
+// control characters as spaces, as cad/dxf does for R2000 DXF.
 func (b *builder) str(s string) []byte {
 	out := escape(s)
 	if len(out) > maxString && b.err == nil {
@@ -173,6 +173,9 @@ func escape(s string) []byte {
 			out = append(out, byte(r))
 		case r == utf8.RuneError:
 			out = append(out, '?')
+		case r >= 0x10000: // a surrogate pair, as in UTF-16 and cad/dxf
+			r -= 0x10000
+			out = fmt.Appendf(out, "\\U+%04X\\U+%04X", 0xD800+(r>>10), 0xDC00+(r&0x3FF))
 		default:
 			out = fmt.Appendf(out, "\\U+%04X", r)
 		}

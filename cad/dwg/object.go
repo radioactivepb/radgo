@@ -195,7 +195,7 @@ func writeEED(w *bitWriter, apps []eedApp) {
 // eedString appends a 1000-group string item: code 0, a length byte, a
 // code page short and the bytes (§28 p. 261, R13-R2004 form). The
 // length is one byte, so s (already escaped, see escape) is cut to at
-// most 255 bytes, never inside a \U+XXXX escape.
+// most 255 bytes, never inside a \U+XXXX escape or a surrogate pair.
 func eedString(dst []byte, s []byte, codepage uint16) []byte {
 	s = s[:eedCut(s, 255)]
 	dst = append(dst, 0, byte(len(s)), byte(codepage), byte(codepage>>8))
@@ -204,18 +204,20 @@ func eedString(dst []byte, s []byte, codepage uint16) []byte {
 
 // eedCut returns the length of the longest prefix of s, at most max
 // bytes, that does not end inside an escape. escape writes only ASCII
-// bytes and escapes of the form \U+ and 4 to 6 hex digits, so an escape
-// is taken to be \U+ followed by up to 6 hex digits. Taking a following
-// literal hex digit into the escape only moves the cut earlier, so a real
-// escape is never split.
+// bytes and \U+XXXX escapes with four hex digits, two of them (a high
+// then a low surrogate) for a character beyond U+FFFF; a pair is kept
+// whole. A literal \U+XXXX in the text reads the same either way, so
+// treating it as an escape does no harm.
 func eedCut(s []byte, max int) int {
 	n := 0
 	for n < len(s) {
 		t := 1
-		if len(s)-n >= 4 && s[n] == '\\' && s[n+1] == 'U' && s[n+2] == '+' && isHex(s[n+3]) {
-			t = 4
-			for t < 9 && n+t < len(s) && isHex(s[n+t]) {
-				t++
+		if u, ok := escapeAt(s[n:]); ok {
+			t = 7
+			if u >= 0xD800 && u < 0xDC00 {
+				if lo, ok := escapeAt(s[n+7:]); ok && lo >= 0xDC00 && lo < 0xE000 {
+					t = 14
+				}
 			}
 		}
 		if n+t > max {
@@ -226,8 +228,25 @@ func eedCut(s []byte, max int) int {
 	return n
 }
 
-func isHex(c byte) bool {
-	return '0' <= c && c <= '9' || 'A' <= c && c <= 'F' || 'a' <= c && c <= 'f'
+// escapeAt returns the code unit of the \U+XXXX escape that starts s.
+func escapeAt(s []byte) (uint16, bool) {
+	if len(s) < 7 || s[0] != '\\' || s[1] != 'U' || s[2] != '+' {
+		return 0, false
+	}
+	var u uint16
+	for _, c := range s[3:7] {
+		switch {
+		case '0' <= c && c <= '9':
+			u = u<<4 | uint16(c-'0')
+		case 'A' <= c && c <= 'F':
+			u = u<<4 | uint16(c-'A'+10)
+		case 'a' <= c && c <= 'f':
+			u = u<<4 | uint16(c-'a'+10)
+		default:
+			return 0, false
+		}
+	}
+	return u, true
 }
 
 // eedLong appends a 1071-group long item: code 71 and 4 bytes,

@@ -9,8 +9,10 @@ import (
 	"io"
 )
 
-// ErrTooLarge is returned when a decoded stream would exceed
-// Options.MaxStreamSize.
+// ErrTooLarge is wrapped by the error returned when a decoded stream
+// would exceed Options.MaxStreamSize, when a page's content, forms and
+// glyph procedures together would, and when a page passes one of the
+// interpreter's own caps (see Page.Chars). ErrDecodeBudget wraps it.
 var ErrTooLarge = errors.New("pdf: decoded stream too large")
 
 // ErrDecodeBudget is returned for any stream once a pass over the
@@ -20,7 +22,8 @@ var ErrDecodeBudget = fmt.Errorf("%w: document decode total exceeded", ErrTooLar
 
 // ErrImageFilter is returned by ReadStream for streams whose last filter
 // produces an encoded image (DCTDecode, JPXDecode, JBIG2Decode) rather
-// than samples. Page.Images and Reader.Image decode those.
+// than samples. Reader.RawStream returns their data as stored, for an
+// image decoder such as image/jpeg.
 var ErrImageFilter = errors.New("pdf: stream holds an encoded image")
 
 // UnsupportedFilterError is returned, as a *UnsupportedFilterError, for

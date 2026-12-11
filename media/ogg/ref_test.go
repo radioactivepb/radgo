@@ -32,6 +32,9 @@ func TestFFprobe(t *testing.T) {
 		"vorbis.ogg":   {"-f", "lavfi", "-i", "sine=frequency=440:duration=5.1", "-c:a", "libvorbis"},
 		"vorbis2.ogg":  {"-f", "lavfi", "-i", "anoisesrc=d=2.5:a=0.3", "-ac", "2", "-c:a", "libvorbis", "-q:a", "8"},
 		"flac.oga":     {"-f", "lavfi", "-i", "sine=frequency=440:duration=4.2", "-c:a", "flac", "-f", "ogg"},
+		// 65535-sample 24-bit noise frames of about 190 KB: every packet
+		// spans pages, so this checks continued pages from libavformat.
+		"flacbig.oga": {"-f", "lavfi", "-i", "anoisesrc=d=3:a=0.9:r=96000", "-ac", "2", "-sample_fmt", "s32", "-c:a", "flac", "-frame_size", "65535", "-f", "ogg"},
 	}
 	for name, args := range gen {
 		args = append([]string{"-v", "error", "-y"}, args...)
@@ -102,5 +105,35 @@ func compareFFprobe(t *testing.T, path string) {
 				break
 			}
 		}
+	}
+}
+
+// TestFFprobeReadsWriter checks that ffprobe reads back the packets of
+// Writer output whose packets span pages, including tails left for a
+// later flush. RADLIB_OGG_REF=1 enables it.
+func TestFFprobeReadsWriter(t *testing.T) {
+	if os.Getenv("RADLIB_OGG_REF") == "" {
+		t.Skip("RADLIB_OGG_REF not set")
+	}
+	sizes := contTrack{255*255 + 100, 50, 70000, 255 * 255, 255*255 + 1, 3, 2<<20 + 17}
+	path := filepath.Join(t.TempDir(), "split.opus")
+	if err := os.WriteFile(path, contFile(t, 0, sizes), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("ffprobe", "-v", "error", "-show_packets", "-of", "csv=p=0",
+		"-show_entries", "packet=size", path).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, n := range sizes {
+		want = append(want, fmt.Sprint(n))
+	}
+	var got []string
+	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		got = append(got, strings.SplitN(l, ",", 2)[0]) // drop side data
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("ffprobe packet sizes %v, wrote %v", got, want)
 	}
 }

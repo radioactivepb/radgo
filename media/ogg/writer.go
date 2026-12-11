@@ -70,6 +70,10 @@ type wstream struct {
 	lastGran int64
 	rate     int64
 	nPkts    int
+	// cont is true when the last page written ended mid-packet, so the
+	// next page carries FlagContinued. It lives here, not in flush,
+	// because the rest of a split packet may wait for a later flush.
+	cont bool
 }
 
 type pktEnd struct {
@@ -219,7 +223,6 @@ func (s *wstream) add(p []byte, gran int64) {
 
 // flush writes full pages of s; with all, it writes everything pending.
 func (w *Writer) flush(s *wstream, all bool, flags uint8) error {
-	cont := false
 	pageSize := w.pageSize()
 	for len(s.segs) > 0 {
 		full := len(s.segs) >= 255 || len(s.data) >= pageSize
@@ -247,7 +250,7 @@ func (w *Writer) flush(s *wstream, all bool, flags uint8) error {
 			}
 		}
 		pg := &Page{Flags: flags, Granule: gran, Serial: s.serial, Sequence: s.seq, Segments: s.segs[:nseg], Data: s.data[:size]}
-		if cont {
+		if s.cont {
 			pg.Flags |= FlagContinued
 		}
 		if !all || len(s.segs) > nseg {
@@ -257,7 +260,7 @@ func (w *Writer) flush(s *wstream, all bool, flags uint8) error {
 			return err
 		}
 		s.seq++
-		cont = s.segs[nseg-1] == 255
+		s.cont = s.segs[nseg-1] == 255
 		s.segs = append(s.segs[:0], s.segs[nseg:]...)
 		s.data = append(s.data[:0], s.data[size:]...)
 		s.ends = s.ends[ne:]

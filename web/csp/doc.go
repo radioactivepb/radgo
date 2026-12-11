@@ -9,8 +9,9 @@
 //
 // EXPERIMENTAL, WORK IN PROGRESS: unimplemented API sketch; function bodies panic or return an error until built, so do not use it in applications.
 //
-// STATUS: API SKETCH. Bodies panic with "unimplemented"; DESIGN.md in this
-// directory is the specification of intent and the review target.
+// STATUS: API SKETCH. Bodies panic with "unimplemented" (field getters,
+// the String methods, WithReporter and ReporterFrom work); DESIGN.md in
+// this directory is the specification of intent and the review target.
 //
 // # Model
 //

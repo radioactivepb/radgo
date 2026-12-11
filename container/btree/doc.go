@@ -4,8 +4,11 @@
 // copy-on-write clones for snapshots.
 //
 // EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
-// functions are unimplemented: they panic or return an "unimplemented"
-// error (see Status below). Do not use it yet.
+// functions are unimplemented: they panic with "btree: unimplemented"
+// (see Status below). Do not use it yet.
+//
+// Map.Update and DeleteRange, mentioned below, are not in the API yet; see
+// Status.
 //
 // # When to use it
 //
@@ -79,7 +82,7 @@
 // No function returns an error; nothing here can fail except by
 // programmer error. These panic, each saying so in its documentation: a
 // nil comparator; an [Options.Degree] out of range; [Map.Set],
-// [Map.Update] (when it would add a key) or [Set.Add] on a zero Map or
+// Map.Update (when it would add a key) or [Set.Add] on a zero Map or
 // Set; [Map.Select] or [Set.Select] with an index out of range; and an
 // Update callback that changes the map.
 //
@@ -182,4 +185,6 @@
 // added), Inclusive, Exclusive, Unbounded and the Bound methods. Tests against
 // a sorted-slice model, race-tested concurrency tests and a fuzz target
 // are planned; the default degree is to be confirmed by benchmarks.
+// Map.Update and DeleteRange, described above, are not in the sketch's
+// API yet.
 package btree

@@ -764,7 +764,7 @@ Cross-cutting (applies to several rows; not repeated per package):
 | net/psl | keep | Clean. Inherits the punycode quadratic: `RegistrableDomain` on a 240 KB CJK label takes 3.8 s. |
 | net/punycode | fix before stable | Untrusted-input quadratic: Encode of an 80k-rune label takes 6.3 s. Through idna this reaches `url.Parse` (3.5 s for a 240 KB host) and psl. No length limit and no ErrTooLarge. |
 | net/qpack | keep | Only used by http3, under a 1 MiB frame cap. Doc that `DecodeFieldSection(p, maxString)` treats 0 as unlimited, and that the field count is bounded only by len(p) (1-byte static refs give about 32x amplification). Possible add-only list limit later. |
-| net/sse | fix before stable | Event data has no limit across lines (sse.go:192-196), so the "cannot grow memory without limit" doc (sse.go:93) is wrong. `SetMaxLineLength(0)` rejects every line. |
+| net/sse | fix before stable | Event data has no limit across lines (sse.go:192-196), so the "cannot grow memory without limit" doc (sse.go:93) is wrong. `SetMaxLineLength(0)` rejects every line (fixed by #103: zero or less now means the default). |
 | net/url | keep | WHATWG API mirrors the spec. Doc gaps: a zero `URL{}` has Port 0, not null (-1), so say "use Parse". The exported `*EncodeSet` vars are shared. The quadratic host case is fixed in punycode. |
 | net/websocket | fix before stable | "message too large" is the unexported `errTooBig` (websocket.go:737), so callers cannot branch on it. `ErrClosed` does not match `net.ErrClosed`. The package doc says "client" but the package also has Upgrader. |
 
@@ -785,7 +785,7 @@ Cross-cutting (applies to several rows; not repeated per package):
 
 **net/sse (fix before stable)**
 - Add `const DefaultMaxLineLength = 1 << 20`, `const DefaultMaxEventSize = 16 << 20`, `var ErrTooLarge = errors.New("sse: event too large")`, `func (d *Decoder) SetMaxEventSize(n int)` (n <= 0 means DefaultMaxEventSize) and `Client.MaxEventSize int // Zero means DefaultMaxEventSize`. Re-declare `ErrLineTooLong` to wrap ErrTooLarge. Release note: "sse bounds one event's data to 16 MiB by default". Route: add-only plus a tightened default.
-- `SetMaxLineLength(n)` with n <= 0 should mean the default. Today 0 fails every non-empty line (sse.go:95, 124). Route: bug fix.
+- `SetMaxLineLength(n)` with n <= 0 should mean the default. Fixed by #103 (it used to fail every non-empty line). Route: bug fix.
 - Doc on Client that Stream updates `LastEventID`, so one Client must not run concurrent Streams.
 
 **net/websocket (fix before stable)**

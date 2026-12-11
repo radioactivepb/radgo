@@ -1,9 +1,10 @@
 package dom
 
-// Limits bound a document built from untrusted input. A zero field
-// means its default; there is no "unlimited". Limits are fixed when the
-// document is created (template contents owner documents share their
-// document's limits and node budget).
+// Limits bound a document built from untrusted input. A zero (or
+// negative) field means its default; there is no
+// "unlimited". Limits are fixed when the document is created (template
+// contents owner documents share their document's limits and node
+// budget).
 //
 // When a bound is hit, script-facing operations fail with
 // [ErrQuotaExceeded] and change nothing; the HTML parser degrades

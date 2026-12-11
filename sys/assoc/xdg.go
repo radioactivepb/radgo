@@ -22,8 +22,8 @@ import (
 // env is where Register writes, so tests can redirect it.
 var env = dirs.Default
 
-// Register makes the program the default handler of the types. On Linux
-// it writes (or updates) the program's desktop file under
+// RegisterContext makes the program the default handler of the types.
+// On Linux it writes (or updates) the program's desktop file under
 // ~/.local/share/applications, a shared-mime-info package for file types
 // with Patterns, and the defaults in ~/.config/mimeapps.list, then
 // refreshes the desktop's caches when the tools are installed.

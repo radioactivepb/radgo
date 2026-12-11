@@ -57,8 +57,9 @@
 // Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on photos and scans
 // of electrical schematics. Dashed lines come out as separate dashes, and
 // freehand curves that are not circular become chains of short lines.
-// Known issues: arcs drawn 1 px wide trace to no shapes at all; small
-// thick arcs (a quarter turn of radius 9 px or less, 3 px wide) come out
+// Known issues: strokes drawn 1 px wide are lost or broken up: a
+// straight 1 px line traces to no shapes at all, with no error, and a
+// 1 px arc to a few lines (issue #100); small thick arcs (a quarter turn of radius 9 px or less, 3 px wide) come out
 // as one line, or nothing at radius 5; corners of a rectangle drawn as
 // one closed loop come out cut by a short diagonal; and Line shapes
 // carry Center {-0.5, -0.5} instead of a zero Center (only P0 and P1

@@ -24,7 +24,8 @@ const (
 	// DefaultMaxObjects is the default limit on the entries of the
 	// file's object map (every object, not only entities).
 	DefaultMaxObjects = 1 << 22
-	// DefaultMaxEntities is the default limit on entities kept.
+	// DefaultMaxEntities is the default limit on entities kept, and
+	// separately on layer, linetype and text style table entries.
 	DefaultMaxEntities = 1 << 20
 	// DefaultMaxVertices is the default limit on polyline and hatch
 	// vertices, hatch paths, spline control points and knots and
@@ -63,7 +64,8 @@ type ReadOptions struct {
 	// MaxObjects limits the object map entries. Zero means
 	// DefaultMaxObjects.
 	MaxObjects int
-	// MaxEntities limits the entities kept. Zero means
+	// MaxEntities limits the entities kept, and separately the layer,
+	// linetype and text style table entries. Zero means
 	// DefaultMaxEntities.
 	MaxEntities int
 	// MaxVertices limits the vertices, control points, knots and

@@ -170,7 +170,8 @@ func offtout(b []byte, n int64) {
 	binary.LittleEndian.PutUint64(b, v)
 }
 
-// Diff returns a BSDIFF40 patch that turns old into new.
+// Diff returns a BSDIFF40 patch that turns old into new. The old file
+// must be smaller than 2^31-1 bytes (at most 2 GiB less 2 bytes).
 func Diff(old, new []byte) ([]byte, error) {
 	var b bytes.Buffer
 	if err := DiffTo(&b, old, new); err != nil {
@@ -179,10 +180,11 @@ func Diff(old, new []byte) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// DiffTo writes a BSDIFF40 patch that turns old into new to w.
+// DiffTo writes a BSDIFF40 patch that turns old into new to w. The old
+// file must be smaller than 2^31-1 bytes, as for Diff.
 func DiffTo(w io.Writer, old, new []byte) error {
-	if int64(len(old)) >= 1<<31-1 {
-		return errors.New("bsdiff: old file larger than 2 GiB")
+	if err := checkOldSize(int64(len(old))); err != nil {
+		return err
 	}
 	var ctrl, diff, extra []byte
 	var sa []int32
@@ -285,6 +287,16 @@ func DiffTo(w io.Writer, old, new []byte) error {
 		if _, err := w.Write(b); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// checkOldSize refuses an old file Diff cannot index: the suffix array
+// holds len(old)+1 int32 offsets, so len(old) is at most 2^31-2. The
+// BSDIFF40 format has 63-bit sizes; this limit is Diff's alone.
+func checkOldSize(n int64) error {
+	if n >= 1<<31-1 {
+		return errors.New("bsdiff: old file is 2^31-1 bytes or more")
 	}
 	return nil
 }

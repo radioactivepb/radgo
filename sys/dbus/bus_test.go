@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"io"
 	"math"
 	"net"
 	"os/exec"
@@ -340,9 +341,16 @@ func TestReadMalformed(t *testing.T) {
 		t.Errorf("huge body: %v", err)
 	}
 	huge = append([]byte(nil), good...)
-	binary.LittleEndian.PutUint32(huge[12:], maxMessage+1) // fields length
+	binary.LittleEndian.PutUint32(huge[12:], maxFields+8) // fields length
 	if _, err := reader(huge).Read(); err == nil || !strings.Contains(err.Error(), "too big") {
 		t.Errorf("huge fields: %v", err)
+	}
+	// Over MaxMessage but within the protocol's limit: Read skips what
+	// the message claims, and here finds the stream ends first.
+	huge = append([]byte(nil), good...)
+	binary.LittleEndian.PutUint32(huge[12:], DefaultMaxMessage+8) // fields length
+	if _, err := reader(huge).Read(); err != io.ErrUnexpectedEOF {
+		t.Errorf("truncated oversized fields: %v", err)
 	}
 	// A field whose variant is of a type Read doesn't know.
 	if _, err := reader(message(binary.LittleEndian, Signal, 1, []byte{9, 1, 'z', 0, 0, 0, 0, 0}, nil)).Read(); err == nil {

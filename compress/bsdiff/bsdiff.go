@@ -5,8 +5,11 @@
 // A patch is small when the new file is a modest edit of the old one,
 // such as a rebuilt executable after a code change: matching regions are
 // stored as byte differences, which are mostly zeros and compress well.
-// Diff needs about 9 times the old file's size in memory (a suffix array
-// of it); Patch needs the old and new files in memory.
+// Besides its two inputs, Diff needs live heap of about 12 times the old
+// file's size when the new file is about as large, and up to about 19
+// times at peak with the default GOGC: 4 bytes per old byte for a suffix
+// array of it, and the rest for the differences and their compression. It refuses an old file of 2^31-1 bytes or more. Patch
+// needs the old and new files in memory.
 //
 // For large inputs a Zstandard patch (compress/zstd with the old file as
 // a raw dictionary, as `zstd --patch-from` makes) is much faster to
@@ -170,7 +173,8 @@ func offtout(b []byte, n int64) {
 	binary.LittleEndian.PutUint64(b, v)
 }
 
-// Diff returns a BSDIFF40 patch that turns old into new.
+// Diff returns a BSDIFF40 patch that turns old into new. It fails if
+// old is 2^31-1 bytes or longer.
 func Diff(old, new []byte) ([]byte, error) {
 	var b bytes.Buffer
 	if err := DiffTo(&b, old, new); err != nil {
@@ -179,10 +183,11 @@ func Diff(old, new []byte) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-// DiffTo writes a BSDIFF40 patch that turns old into new to w.
+// DiffTo writes a BSDIFF40 patch that turns old into new to w. The old
+// file must be smaller than 2^31-1 bytes, as for Diff.
 func DiffTo(w io.Writer, old, new []byte) error {
-	if int64(len(old)) >= 1<<31-1 {
-		return errors.New("bsdiff: old file larger than 2 GiB")
+	if err := checkOldSize(int64(len(old))); err != nil {
+		return err
 	}
 	var ctrl, diff, extra []byte
 	var sa []int32
@@ -285,6 +290,16 @@ func DiffTo(w io.Writer, old, new []byte) error {
 		if _, err := w.Write(b); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// checkOldSize refuses an old file Diff cannot index: the suffix array
+// holds len(old)+1 int32 offsets, so len(old) is at most 2^31-2. The
+// BSDIFF40 format has 63-bit sizes; this limit is Diff's alone.
+func checkOldSize(n int64) error {
+	if n >= 1<<31-1 {
+		return errors.New("bsdiff: old file is 2^31-1 bytes or more")
 	}
 	return nil
 }

@@ -250,7 +250,11 @@ func (db *DB) sync() error {
 	return db.f.Sync()
 }
 
-// Close waits for the open transactions' writer, then closes the file.
+// Close waits for an open write transaction to end, then closes the
+// file. It does not wait for read transactions. After Close, their reads
+// may still succeed from the page cache, or fail with the file's error
+// (not ErrClosed) when they need a page from the file. A second Close
+// returns ErrClosed.
 func (db *DB) Close() error {
 	db.writer.Lock()
 	defer db.writer.Unlock()

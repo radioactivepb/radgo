@@ -12,6 +12,10 @@ func (tx *Tx) Commit() (err error) {
 	if tx.done {
 		return ErrClosed
 	}
+	if tx.db.closed.Load() {
+		tx.finish()
+		return ErrClosed
+	}
 	if !tx.writable {
 		tx.finish()
 		return ErrReadOnly

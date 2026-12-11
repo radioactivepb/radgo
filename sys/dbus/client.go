@@ -153,7 +153,10 @@ type Interface struct {
 // Signal and method handlers run one at a time, in order, on a goroutine
 // of their own, and may make calls. While 64 MB of messages wait for
 // slow handlers, further calls get a LimitsExceeded error and further
-// signals are dropped.
+// signals are dropped. A message over the Conn's MaxMessage (1 MiB by
+// default) is skipped: a call it answers fails with an error wrapping
+// ErrTooLarge, and a method call is answered with a LimitsExceeded
+// error.
 type Client struct {
 	conn *Conn
 
@@ -306,6 +309,11 @@ func (c *Client) read() {
 	defer close(c.done)
 	for {
 		m, err := c.conn.Read()
+		var tooLarge *TooLargeError
+		if errors.As(err, &tooLarge) {
+			c.skipped(tooLarge)
+			continue
+		}
 		if err != nil {
 			c.mu.Lock()
 			c.err = ErrClosed
@@ -318,15 +326,7 @@ func (c *Client) read() {
 		}
 		switch m.Type {
 		case MethodReturn, Error:
-			c.mu.Lock()
-			p := c.replies[m.ReplySerial]
-			if p != nil && c.from(p, m.Sender) {
-				delete(c.replies, m.ReplySerial)
-			} else {
-				p = nil
-			}
-			c.mu.Unlock()
-			if p != nil {
+			if p := c.takeReply(m); p != nil {
 				p.ch <- m
 			} else {
 				m.closeFiles() // a late or unasked-for reply
@@ -342,6 +342,39 @@ func (c *Client) read() {
 			}
 		default:
 			m.closeFiles()
+		}
+	}
+}
+
+// takeReply returns, and forgets, the call that m answers, or nil if m
+// answers none.
+func (c *Client) takeReply(m *Message) *pending {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := c.replies[m.ReplySerial]
+	if p == nil || !c.from(p, m.Sender) {
+		return nil
+	}
+	delete(c.replies, m.ReplySerial)
+	return p
+}
+
+// skipped handles a message Read dropped for its size: the call it
+// answers fails with e, and a method call that wants a reply gets a
+// LimitsExceeded error. A signal is dropped.
+func (c *Client) skipped(e *TooLargeError) {
+	if !e.fields {
+		return // nothing says whom it is from or what it answers
+	}
+	m := e.Header
+	switch m.Type {
+	case MethodReturn, Error:
+		if p := c.takeReply(m); p != nil {
+			p.ch <- &Message{Type: Error, err: e}
+		}
+	case MethodCall:
+		if m.Flags&FlagNoReply == 0 {
+			c.conn.ReplyErrorMessage(m, ErrNameLimitsExceeded, "message too large")
 		}
 	}
 }
@@ -618,6 +651,9 @@ func (c *Client) await(ctx context.Context, serial uint32, ch chan *Message) ([]
 func replyValues(m *Message, ok bool) ([]any, error) {
 	if !ok {
 		return nil, ErrClosed
+	}
+	if m.err != nil {
+		return nil, m.err
 	}
 	if m.Type == Error {
 		m.closeFiles()

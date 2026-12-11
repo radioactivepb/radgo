@@ -17,7 +17,7 @@ import (
 func writeStr(t *testing.T, d *drawing.Drawing, v Version) string {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := Write(&buf, d, &Options{Version: v}); err != nil {
+	if err := Write(&buf, d, &WriteOptions{Version: v}); err != nil {
 		t.Fatal(err)
 	}
 	validate(t, "write", buf.Bytes())
@@ -46,7 +46,7 @@ func TestFmtFloat(t *testing.T) {
 func TestVersionNames(t *testing.T) {
 	// ParseVersion accepts "R2013"; the file must still say AC1027.
 	var buf bytes.Buffer
-	if err := Write(&buf, &drawing.Drawing{}, &Options{Version: "R2013"}); err != nil {
+	if err := Write(&buf, &drawing.Drawing{}, &WriteOptions{Version: "R2013"}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(buf.String(), "$ACADVER\n  1\nAC1027\n") {
@@ -72,7 +72,7 @@ func TestWriteFileKeepsOldFile(t *testing.T) {
 	if b, _ := os.ReadFile(p); string(b) != "old" {
 		t.Errorf("file was replaced by %q", b)
 	}
-	if err := WriteFile(p, &drawing.Drawing{}, &Options{Version: "AC1009"}); !errors.Is(err, ErrUnsupported) {
+	if err := WriteFile(p, &drawing.Drawing{}, &WriteOptions{Version: "AC1009"}); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("got %v", err)
 	}
 	if b, _ := os.ReadFile(p); string(b) != "old" {
@@ -347,7 +347,7 @@ func FuzzWrite(f *testing.F) {
 		}
 		for _, v := range []Version{R2000, R2018} {
 			var buf bytes.Buffer
-			err := Write(&buf, d, &Options{Version: v})
+			err := Write(&buf, d, &WriteOptions{Version: v})
 			if errors.Is(err, ErrInvalid) {
 				return
 			}

@@ -58,3 +58,24 @@ func ExampleIsExtendedPictographic() {
 	fmt.Println(segment.IsExtendedPictographic(0x1F600), segment.IsExtendedPictographic('a'))
 	// Output: true false
 }
+
+// Segment text that arrives one code point at a time, as a terminal
+// receives it: a boundary before a code point starts a new cluster.
+func ExampleGraphemeState() {
+	var st segment.GraphemeState
+	clusters := 0
+	for _, r := range []rune{'e', 0x301, 0x1F1FA, 0x1F1F8, 0x1F469, 0x200D, 0x1F467, '!'} {
+		var boundary bool
+		st, boundary = st.Next(r)
+		if boundary {
+			clusters++
+			fmt.Print("| ")
+		}
+		fmt.Printf("%U ", r)
+	}
+	fmt.Println("|")
+	fmt.Println(clusters, "clusters")
+	// Output:
+	// | U+0065 U+0301 | U+1F1FA U+1F1F8 | U+1F469 U+200D U+1F467 | U+0021 |
+	// 4 clusters
+}

@@ -233,6 +233,12 @@ func (s *Surface) FillRect(r Rect, paint Paint) {
 func isInt(v float64) bool { return v == math.Trunc(v) }
 
 // Fill fills the path with its fill rule.
+//
+// An empty path (nil, no verbs, or only moves) has no shape and draws
+// nothing in any blend mode. Any other path is composed even where it
+// covers no pixels or the paint is transparent, so the unbounded modes
+// (Src, SrcIn, SrcOut, DstIn, DstAtop) clear the rest of the clip.
+// DrawMask and DrawShadow follow the same rule.
 func (s *Surface) Fill(p *Path, paint Paint) {
 	if p == nil || p.Empty() {
 		return

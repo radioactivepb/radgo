@@ -3963,6 +3963,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - sys/dbus (#43, API break): Conn.Close returns an error, so *Conn implements io.Closer.
 - sys/portal (#44, API break): Inhibit flags have type InhibitFlags.
 - intl/collate (#45, API break): DefaultLocale is a constant; the fallback locale can no longer be changed globally.
+- media/ogg, net/sse (#103): a zero or negative `Reader.MaxPacket` or `Decoder.SetMaxLineLength` now means the default (new constants `DefaultMaxPacket`, `DefaultMaxLineLength`). Before, zero refused every non-empty packet or line.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

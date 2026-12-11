@@ -250,7 +250,8 @@ func (c closers) Close() error {
 	return first
 }
 
-// Close releases the file opened by OpenFile; for Open it does nothing.
+// Close releases the files opened by OpenFile (the database and its
+// -wal file); for Open it does nothing.
 func (db *DB) Close() error {
 	if db.closer != nil {
 		return db.closer.Close()

@@ -33,7 +33,8 @@ const DefaultVersion = R2000
 // Errors returned by this package.
 var (
 	// ErrUnsupported is returned, wrapped with details, for a version or
-	// entity type this package cannot write.
+	// entity type this package cannot write, and by Read for a version,
+	// entity or field it cannot read.
 	ErrUnsupported = errs.Unsupported("dwg: unsupported")
 	// ErrInvalid is returned, wrapped with details, for a drawing that
 	// cannot be stored, such as one with a NaN or infinite number, a

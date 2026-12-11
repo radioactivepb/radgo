@@ -560,7 +560,8 @@ or whatwg.org; fetch.sh uses the GitHub mirrors.
   copy only what they return (exec hands the capture slots to a
   callback), so MatchString on that pattern allocates 5 KiB, not 2 MiB.
   ExecUTF16 still allocates 2*(NumGroups()+1) ints per match, which its
-  Match.Groups needs. Compile memoizes first sets (setMemo.firsts) and
+  Match.Groups needs; AppendExecUTF16 (issue #62) appends them to a
+  caller's slice instead and allocates nothing per match. Compile memoizes first sets (setMemo.firsts) and
   capture ranges (compiler.caps): a right-nested alternation 1900 deep
   went from 3.0 s and 732 MiB to 16 ms and 4 MiB. The first-set memo is
   still quadratic in memory for right-nested alternations of distinct

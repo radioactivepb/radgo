@@ -96,7 +96,18 @@ func TestShortcutFormat(t *testing.T) {
 		{Shortcut{ModCtrl | ModAlt | ModShift | ModSuper, KeyF5, false}, "⌃⌥⇧⌘F5", "Ctrl+Alt+Shift+Super+F5", "Ctrl+Alt+Shift+Win+F5"},
 		{Shortcut{ModCtrl, KeyEqual, true}, "⌃+", "Ctrl++", "Ctrl++"},
 		{Shortcut{ModCtrl, KeyEqual, false}, "⌃=", "Ctrl+=", "Ctrl+="},
-		{Shortcut{ModCtrl, KeyPageDown, false}, "⌃Page Down", "Ctrl+Page Down", "Ctrl+Page Down"},
+		{Shortcut{ModCtrl, KeyPageDown, false}, "⌃⇟", "Ctrl+Page Down", "Ctrl+Page Down"},
+		{Shortcut{ModSuper, KeyBackspace, false}, "⌘⌫", "Super+Backspace", "Win+Backspace"},
+		{Shortcut{ModCtrl, KeyEscape, false}, "⌃⎋", "Ctrl+Escape", "Ctrl+Escape"},
+		{Shortcut{ModSuper, KeyEnter, false}, "⌘↩", "Super+Enter", "Win+Enter"},
+		{Shortcut{0, KeyDelete, false}, "⌦", "Delete", "Delete"},
+		{Shortcut{0, KeyKPEnter, false}, "⌤", "KPEnter", "KPEnter"},
+		{Shortcut{ModAlt, KeyTab, false}, "⌥⇥", "Alt+Tab", "Alt+Tab"},
+		{Shortcut{ModCtrl, KeyPageUp, false}, "⌃⇞", "Ctrl+Page Up", "Ctrl+Page Up"},
+		{Shortcut{0, KeyHome, false}, "↖", "Home", "Home"},
+		{Shortcut{0, KeyEnd, false}, "↘", "End", "End"},
+		{Shortcut{ModShift, KeyLeft, false}, "⇧←", "Shift+Left", "Shift+Left"},
+		{Shortcut{0, KeySpace, false}, "Space", "Space", "Space"},
 		{Shortcut{0, KeyKPAdd, false}, "KP+", "KP+", "KP+"},
 		{Shortcut{ModSuper, KeyBackslash, false}, "⌘\\", "Super+\\", "Win+\\"},
 	}
@@ -126,6 +137,20 @@ func TestShortcutRoundTrip(t *testing.T) {
 					if !ok || got != sc {
 						t.Fatalf("%s: %+v formats as %q, parses as %+v %v", goos, sc, s, got, ok)
 					}
+				}
+			}
+		}
+	}
+}
+
+// Glyphs and names both parse, on every platform.
+func TestParseShortcutGlyphKeys(t *testing.T) {
+	for k, g := range keyGlyphs {
+		for _, in := range []string{g, "⌘" + g, "Ctrl+" + g, "Ctrl+" + keyLabel(k)} {
+			for _, mac := range []bool{true, false} {
+				sc, ok := parseShortcutFor(in, mac)
+				if !ok || sc.Key != k {
+					t.Errorf("%q (mac %v): %+v %v, want key %v", in, mac, sc, ok, k)
 				}
 			}
 		}

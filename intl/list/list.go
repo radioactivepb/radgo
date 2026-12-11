@@ -1,6 +1,11 @@
 // Package list formats lists for a locale as ECMA-402 Intl.ListFormat
 // does ("a, b, and c"), from CLDR 48.2 listPatterns, including ICU's
 // Spanish and Hebrew conjunction adjustments.
+//
+// A locale CLDR has no data for ("zz-QQ", "und") formats as "en-US" and
+// drops its -u- keywords, as Intl does when it falls back to its default
+// locale (en-US in Node with no LANG set); a partial match ("fr-QQ")
+// uses its language's data as before.
 package list
 
 import (
@@ -76,6 +81,7 @@ func New(tag string, o Options) (*Formatter, error) {
 	default:
 		return nil, fmt.Errorf("list: invalid style %q", o.Style)
 	}
+	t, _ = data.Fallback(t)
 	f.loc = data.Resolve(t)
 	f.lang = t.Canonical().Language
 	f.resolvedTag = locale.Tag{Language: t.Language, Script: t.Script, Region: t.Region, Variants: t.Variants}.Canonical().String()
@@ -91,8 +97,9 @@ func New(tag string, o Options) (*Formatter, error) {
 }
 
 // Locale returns the requested locale without extensions, canonicalized
-// ("de-CH" for "de-CH-u-ca-buddhist"). It does not say which CLDR data
-// was used: a locale without list data keeps its own tag here.
+// ("de-CH" for "de-CH-u-ca-buddhist"), or "en-US" when CLDR has no data
+// for it ("zz-QQ"), as resolvedOptions().locale does. A partial match
+// keeps its own tag: "fr-QQ" reports "fr-QQ" and formats with fr data.
 func (f *Formatter) Locale() string { return f.resolvedTag }
 
 // Format joins the elements.

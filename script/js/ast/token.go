@@ -67,6 +67,7 @@ const (
 	SubAssign
 	// MulAssign is *=.
 	MulAssign
+	// DivAssign is /=.
 	DivAssign
 	// ModAssign is %=.
 	ModAssign
@@ -90,6 +91,8 @@ const (
 	At            // @
 
 	// Keyword-like operators used in AST nodes.
+
+	// Typeof is the typeof operator.
 	Typeof
 	// Void is the void operator.
 	Void

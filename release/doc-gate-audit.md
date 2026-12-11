@@ -22,7 +22,7 @@ Checker: `.docgate/main.go` in the clone (untracked, uses go/parser and go/doc; 
 | Packages not in README | 0 | 0 |
 | Packages with a flagged doc gap | 16 | 4 (all false positives, listed below) |
 | Flagged identifiers (missing or misnamed) | 196 | 33 (all false positives) |
-| Packages of real size with no Example | 14 | 14 (needs judgement) |
+| Packages of real size with no Example | 11 | 11 (needs judgement) |
 
 ## Mechanical gaps fixed (docs only, no code change)
 
@@ -46,7 +46,7 @@ Checker false positives, left as they are: image/gfx/displaylist ID types, sys/o
 
 | # | Gap | Packages | Why not mechanical |
 |---|---|---|---|
-| A | No runnable Example, package of real size (exported identifiers) | math/geom (207), web/dom (490), web/csp (263), script/js/ast (215), web/fetch (167), image/bmp (47), image/incremental (46), intl/number (34), intl/collate (22), image/ico (23), intl/plural (20), net/idna (8), intl/list (7), intl/reltime (6) | An Example needs a meaningful use and a verified `// Output:`; several packages are sketches (image/incremental, script/js/ast) whose API may change |
+| A | No runnable Example, package of real size (exported identifiers) | math/geom (207), web/dom (490), web/csp (263), script/js/ast (215), web/fetch (167), image/bmp (47), image/incremental (46), intl/number (34), intl/collate (22), image/ico (23), intl/plural (20) | An Example needs a meaningful use and a verified `// Output:`; several packages are sketches (image/incremental, script/js/ast) whose API may change |
 | B | No Status or Experimental wording in the package doc (62 packages have it, 131 do not) | all packages not listed as Experimental; the full list is in the table below | PLAN.md has no stable list yet and API.md does not require a Status line; deciding which packages are stable is a lead decision. Also decide whether API.md should require a Status line |
 | C | Docs accuracy not verified | all | The gate asks that docs match behaviour, units and errors; this audit checks presence only |
 

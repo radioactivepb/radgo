@@ -338,7 +338,7 @@ type UpdateExpr struct {
 	Arg    Expr
 }
 
-// BinaryExpr is a binary or logical expression.
+// BinaryExpr is a binary operator expression; &&, || and ?? are LogicalExpr.
 type BinaryExpr struct {
 	Span
 	Op    Token
@@ -608,7 +608,7 @@ type IfStmt struct {
 	Alt  Stmt
 }
 
-// ForStmt is a for, for-in or for-of statement.
+// ForStmt is a three-part for statement; for-in and for-of are ForInStmt.
 type ForStmt struct {
 	Span
 	Init   Node // *VarDecl, Expr or nil

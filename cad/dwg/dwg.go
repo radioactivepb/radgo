@@ -127,9 +127,10 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // encoding error.
 //
 // Strings are stored as ASCII bytes (R2000 has no Unicode strings):
-// other characters are written as the \U+XXXX escapes DXF readers use,
-// and control characters as spaces. Table names (layers, linetypes,
-// text styles) are matched case-insensitively after this escaping.
+// other characters are written as the \U+XXXX escapes DXF readers use
+// (a surrogate pair of them for a character beyond U+FFFF), and control
+// characters as spaces. Table names (layers, linetypes, text styles) are
+// matched case-insensitively after this escaping.
 //
 // A polyline's Style.LineWidth is stored as its constant width. Arcs
 // are stored as cad/dxf stores them: an arc whose angles differ by 360

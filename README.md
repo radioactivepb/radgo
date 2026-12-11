@@ -244,6 +244,7 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `encoding/sqlite` | Read-only SQLite file reader, no SQLite: database header, table and index B-trees, overflow pages, records, the schema (columns, rowid aliases, WITHOUT ROWID, STRICT, generated columns, ADD COLUMN defaults), UTF-8 and UTF-16 text, and write-ahead logs. `Table.Scan`, `Table.Rows`, `Table.Get(rowid)` and `Index.Scan`; about 2 million rows a second. Not a SQL engine. |
 | `encoding/plist` | Apple property lists, XML and binary (bplist00): `Marshal`/`Unmarshal` with `plist` struct tags, every value type including dates, data and NSKeyedArchiver UIDs. Bounded against reference cycles, deep nesting and object-count blow-ups. |
 | `encoding/desktopentry` | freedesktop.org desktop entry files (.desktop, mimeapps.list): lossless editing that keeps comments and order, localised keys with the specification's locale matching, list values, the typed `Entry` view with actions, and the Exec key's quoting (`SplitExec`, `QuoteExec`, `QuoteArgs` for literal arguments) and field codes (`Expand`). |
+| `encoding/urilist` | **Experimental.** text/uri-list (RFC 2483) for drag and drop and the clipboard, file URIs to and from local paths (RFC 8089, with Windows drive and UNC paths), and the file manager clipboard formats for cut and copy (`x-special/gnome-copied-files`, `application/x-kde-cutselection`) through `Files` and `ParseClipboard`. URI count bounded; fuzzed round trips. |
 
 ### text
 

@@ -30,3 +30,5 @@ func lockFile(f *os.File, exclusive bool) error {
 func unlockFile(f *os.File) {
 	syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 }
+
+const fileLocking = true

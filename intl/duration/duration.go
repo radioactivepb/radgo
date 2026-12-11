@@ -6,6 +6,11 @@
 // The algorithm is the ECMA-402 text (PartitionDurationFormatPattern and
 // friends). Like V8 and JavaScriptCore, digital hours are never padded to
 // two digits, whatever the locale's hours pattern says.
+//
+// A locale CLDR has no data for ("zz-QQ", "und") formats as "en-US" and
+// drops its -u- keywords, as Intl does when it falls back to its default
+// locale (en-US in Node with no LANG set); a partial match ("fr-QQ")
+// uses its language's data as before.
 package duration
 
 import (
@@ -133,6 +138,10 @@ func New(tag string, o Options) (*Formatter, error) {
 	if err != nil {
 		return nil, err
 	}
+	t, ok := sepData.Fallback(t)
+	if !ok {
+		tag = cldrdata.DefaultLocale
+	}
 	base, err := number.New(tag, number.Options{NumberingSystem: o.NumberingSystem})
 	if err != nil {
 		return nil, err
@@ -238,7 +247,8 @@ func (f *Formatter) Resolved() Resolved {
 	return r
 }
 
-// Locale returns the resolved locale.
+// Locale returns the resolved locale: "en-US" for a locale CLDR has no
+// data for.
 func (f *Formatter) Locale() string { return f.loc }
 
 // rec is a validated duration: exact field values.

@@ -129,13 +129,14 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // multiple of the file size and the ReadOptions limits: for a file
 // Write wrote (20,000 circles, or lines, text and circles), Read
 // allocates in total about 12 times the file size at the default
-// limits when r reports its size (a file, or a reader with Len or
-// Size) and about 15 to 17 times when it does not, and the heap
-// peaks at about 5 to 9 times it. Those are measured figures, and an
-// entity mix with more small objects can cost more (up to about 23
-// times in total). A crafted file stays
-// within about 9 times the file size in total, as the object map
-// check keeps (see TestReadHostileObjectMap).
+// limits when r's size is known (a regular *os.File, *bytes.Reader,
+// *strings.Reader, *bytes.Buffer or *io.SectionReader) and about 15
+// to 17 times when it is not, and the heap peaks at about 5 to 9
+// times it. Those are measured figures, and an entity mix with more
+// small objects can cost more (up to about 23 times in total). A
+// crafted object map adds no more than an honest file of the same
+// size costs (about 9 times the file size; see
+// TestReadHostileObjectMap and TestReadObjectMapAtCapAlloc).
 //
 // The header, entity and object CRCs are checked (the spec gives their
 // seeds); the object map and class section CRCs are not, because the
@@ -171,14 +172,15 @@ func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
 }
 
 // initialCap is the capacity to allocate for the file's bytes, given r
-// after its first n bytes were read. When r reports its size, as a
-// file does through Stat, or a reader through Len (the unread bytes) or
-// Size (the whole size), the buffer is allocated once, with a byte over
-// for the read that finds the end of the file, and at most one byte past
-// maxSize, the largest Read accepts. Else, or when the size is not
-// known, it is a small start that readAll grows. The size is only a
-// hint: a wrong one costs memory (up to maxSize+1) or a regrowth, not a
-// wrong result.
+// after its first n bytes were read. The size is taken only from types
+// whose reported size is the data itself: a regular *os.File (Stat,
+// less the bytes before its current offset), *bytes.Reader,
+// *strings.Reader and *bytes.Buffer (Len, the unread bytes, which are
+// already in memory) and *io.SectionReader (Size less its current
+// offset). Any other reader starts small and readAll grows the buffer,
+// so a Len or Size method that lies costs nothing. A known size gets a
+// byte over, for the read that finds the end of the file, and at most
+// one byte past maxSize, the largest Read accepts.
 func initialCap(r io.Reader, n, maxSize int64) int {
 	const small = 512
 	var total int64
@@ -190,10 +192,16 @@ func initialCap(r io.Reader, n, maxSize int64) int {
 				total -= off - n // a file not read from its start
 			}
 		}
-	case interface{ Len() int }:
+	case *bytes.Reader:
 		total = n + int64(v.Len())
-	case interface{ Size() int64 }:
-		total = v.Size()
+	case *strings.Reader:
+		total = n + int64(v.Len())
+	case *bytes.Buffer:
+		total = n + int64(v.Len())
+	case *io.SectionReader:
+		if off, err := v.Seek(0, io.SeekCurrent); err == nil {
+			total = n + v.Size() - off
+		}
 	}
 	if total <= 0 {
 		return small

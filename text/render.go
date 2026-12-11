@@ -102,9 +102,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 		// Rotated, skewed, mirrored or huge text: fill outlines directly.
 		for _, g := range run.Glyphs {
 			if g.Font.isColorGlyph(g.ID) {
-				k := run.Size / g.Font.upem
-				gx := gfx.Affine{A: k, D: -k, E: x + g.X, F: y + g.Y}
-				paintColor(c, g.Font, g.ID, gx.Then(m), run.Size*math.Hypot(m.A, m.B), fg)
+				g.Font.DrawColorGlyph(c, g.ID, run.Size, x+g.X, y+g.Y, fg)
 				continue
 			}
 			r.fillGlyph(c, g, run.Size, x+g.X, y+g.Y, paint)
@@ -134,9 +132,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 			e := r.entry(k, fg)
 			if e.col == nil {
 				// Too big to cache: paint it in place.
-				gk := run.Size / g.Font.upem
-				gx := gfx.Affine{A: gk, D: -gk, E: x + g.X, F: y + g.Y}
-				paintColor(c, g.Font, g.ID, gx.Then(m), run.Size*scale, fg)
+				g.Font.DrawColorGlyph(c, g.ID, run.Size, x+g.X, y+g.Y, fg)
 			} else if img := e.col.img; img != nil {
 				c.Save()
 				c.SetTransform(gfx.Identity)

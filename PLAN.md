@@ -1239,3 +1239,9 @@ the painter only the columns inside the clip. A prototype of that
 ClipPath rasterizing the full width) passes radlib's image/gfx tests
 and makes every radui repaint test pass with no radui change. Once a
 radlib release has it, stripCanvas and stripAlign can go.
+
+## Release notes pending
+
+Additions and behaviour changes on main to fold into the next release notes. Add a line when a merge changes what a caller sees.
+
+- text (#37), additions: `Font.IsColorGlyph`, `Font.ColorGlyphBounds` and `Font.DrawColorGlyph` paint one colour glyph (COLR v0/v1, sbix/CBDT bitmaps) onto any `gfx.Canvas` at a given em size and pen position, with the foreground colour for palette index 0xFFFF, for apps that rasterize their own glyphs (RadTerm). The Renderer now paints uncached colour glyphs through the same function; its output is unchanged.

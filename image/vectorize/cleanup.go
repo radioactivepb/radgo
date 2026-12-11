@@ -135,10 +135,11 @@ func touchesShape(p Point, s *Shape, reach float64) bool {
 
 // touchIndex answers touches through a grid, so checking every end of
 // every shape is not quadratic in the number of shapes. Each shape is
-// entered in the cells that come within pad of it; a shape that would
-// cover more than touchIndexMaxCells cells (a long diagonal, a large
-// circle), or has non-finite or huge coordinates, is checked for every
-// point instead.
+// entered in the cells that come within pad of it, found by walking the
+// grid columns along the shape, so a long diagonal or a large ring enters
+// only the cells near it, not its bounding box. A shape that would enter
+// more than touchIndexMaxCells cells, or has non-finite or huge
+// coordinates, is checked for every point instead.
 type touchIndex struct {
 	cell   float64
 	cells  map[[2]int32][]int32
@@ -151,46 +152,123 @@ const touchIndexMaxCells = 4096
 // minus however far the shapes move (along themselves) after indexing.
 func newTouchIndex(all []Shape, pad float64) *touchIndex {
 	ix := &touchIndex{cell: max(16, 4*pad), cells: map[[2]int32][]int32{}}
-	half := ix.cell * math.Sqrt2 / 2 // centre to corner of a cell
+	var keys [][2]int32
 	for j := range all {
-		s := &all[j]
-		var x0, y0, x1, y1 float64
-		switch s.Kind {
-		case Line:
-			x0, x1 = math.Min(s.P0.X, s.P1.X)-pad, math.Max(s.P0.X, s.P1.X)+pad
-			y0, y1 = math.Min(s.P0.Y, s.P1.Y)-pad, math.Max(s.P0.Y, s.P1.Y)+pad
-		case Arc, Circle, Dot:
-			r := s.Radius + pad
-			x0, x1, y0, y1 = s.Center.X-r, s.Center.X+r, s.Center.Y-r, s.Center.Y+r
-		default:
-			continue
-		}
-		cx0, cy0, ok0 := ix.key(Point{x0, y0})
-		cx1, cy1, ok1 := ix.key(Point{x1, y1})
-		if !ok0 || !ok1 || (int64(cx1)-int64(cx0)+1)*(int64(cy1)-int64(cy0)+1) > touchIndexMaxCells {
+		var ok bool
+		keys, ok = ix.cover(keys[:0], &all[j], pad)
+		if !ok {
 			ix.global = append(ix.global, int32(j))
 			continue
 		}
-		for cy := cy0; cy <= cy1; cy++ {
-			for cx := cx0; cx <= cx1; cx++ {
-				c := Point{(float64(cx) + 0.5) * ix.cell, (float64(cy) + 0.5) * ix.cell}
-				switch s.Kind {
-				case Line:
-					if segDist(c, s.P0, s.P1) > pad+half {
-						continue
-					}
-				default:
-					d := dist(c, s.Center)
-					if d-half > s.Radius+pad || s.Kind != Dot && d+half < s.Radius-pad {
-						continue
-					}
-				}
-				k := [2]int32{cx, cy}
-				ix.cells[k] = append(ix.cells[k], int32(j))
-			}
+		for _, k := range keys {
+			ix.cells[k] = append(ix.cells[k], int32(j))
 		}
 	}
 	return ix
+}
+
+// cover appends to keys every cell whose centre lies within pad plus
+// half a cell diagonal of s (Arcs count as their whole circle), so that
+// every point within pad of s lies in one of them. It reports false
+// when s has non-finite or huge coordinates or would enter more than
+// touchIndexMaxCells cells. Shapes of other kinds enter no cells.
+func (ix *touchIndex) cover(keys [][2]int32, s *Shape, pad float64) ([][2]int32, bool) {
+	r := pad + ix.cell*math.Sqrt2/2 // centre to corner of a cell
+	var x0, y0, x1, y1 float64
+	switch s.Kind {
+	case Line:
+		x0, x1 = math.Min(s.P0.X, s.P1.X)-r, math.Max(s.P0.X, s.P1.X)+r
+		y0, y1 = math.Min(s.P0.Y, s.P1.Y)-r, math.Max(s.P0.Y, s.P1.Y)+r
+	case Arc, Circle, Dot:
+		ro := s.Radius + r
+		x0, x1, y0, y1 = s.Center.X-ro, s.Center.X+ro, s.Center.Y-ro, s.Center.Y+ro
+	default:
+		return keys, true
+	}
+	cx0, cy0, ok0 := ix.key(Point{x0, y0})
+	cx1, cy1, ok1 := ix.key(Point{x1, y1})
+	if !ok0 || !ok1 {
+		return keys, false
+	}
+	// near reports whether the centre c is within r of s.
+	near := func(c Point) bool {
+		if s.Kind == Line {
+			return segDist(c, s.P0, s.P1) <= r
+		}
+		d := dist(c, s.Center)
+		return d <= s.Radius+r && (s.Kind == Dot || d >= s.Radius-r)
+	}
+	// Every candidate costs one test, entered or not; candidates per
+	// column are at most a few more than the cells entered, so this
+	// bound only trips for shapes that enter too many cells anyway.
+	tested := 0
+	// m widens the runs a little so that rounding in them never drops a
+	// cell that near accepts; near decides.
+	m := r*(1+1e-9) + 1e-9
+	// span enters the cells of column cx whose centres have y in [lo, hi].
+	span := func(cx int32, xc, lo, hi float64) bool {
+		a := max(int64(math.Floor(lo/ix.cell-0.5)), int64(cy0))
+		b := min(int64(math.Ceil(hi/ix.cell-0.5)), int64(cy1))
+		for cy := a; cy <= b; cy++ {
+			if tested++; tested > 4*touchIndexMaxCells {
+				return false
+			}
+			if near(Point{xc, (float64(cy) + 0.5) * ix.cell}) {
+				if len(keys) == touchIndexMaxCells {
+					return false
+				}
+				keys = append(keys, [2]int32{cx, int32(cy)})
+			}
+		}
+		return true
+	}
+	for cx := cx0; cx <= cx1; cx++ {
+		if tested++; tested > 4*touchIndexMaxCells {
+			return keys, false
+		}
+		xc := (float64(cx) + 0.5) * ix.cell
+		if s.Kind == Line {
+			// The part of the segment with x in [xc-r, xc+r]; a centre
+			// in this column within r of the segment is within r of it
+			// vertically.
+			t0, t1 := 0.0, 1.0
+			if dx := s.P1.X - s.P0.X; dx != 0 {
+				ta, tb := (xc-m-s.P0.X)/dx, (xc+m-s.P0.X)/dx
+				t0, t1 = max(t0, min(ta, tb)), min(t1, max(ta, tb))
+			} else if math.Abs(xc-s.P0.X) > m {
+				continue
+			}
+			if t0 > t1 {
+				continue
+			}
+			ya := s.P0.Y + t0*(s.P1.Y-s.P0.Y)
+			yb := s.P0.Y + t1*(s.P1.Y-s.P0.Y)
+			if !span(cx, xc, math.Min(ya, yb)-m, math.Max(ya, yb)+m) {
+				return keys, false
+			}
+			continue
+		}
+		// A ring: centres with distance in [Radius-r, Radius+r] from
+		// the circle's centre, one or two runs in this column.
+		dx := math.Abs(xc - s.Center.X)
+		ro := s.Radius + m
+		if dx > ro {
+			continue
+		}
+		ho := math.Sqrt(ro*ro - dx*dx)
+		ri := s.Radius - m
+		if s.Kind == Dot || ri <= dx {
+			if !span(cx, xc, s.Center.Y-ho, s.Center.Y+ho) {
+				return keys, false
+			}
+			continue
+		}
+		hi := math.Sqrt(ri*ri - dx*dx)
+		if !span(cx, xc, s.Center.Y-ho, s.Center.Y-hi) || !span(cx, xc, s.Center.Y+hi, s.Center.Y+ho) {
+			return keys, false
+		}
+	}
+	return keys, true
 }
 
 // key returns the cell holding p, or false for non-finite or huge p.

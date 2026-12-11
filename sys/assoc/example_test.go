@@ -1,9 +1,11 @@
 package assoc_test
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
+	"time"
 
 	"git.radon.win/radon/radlib-go/sys/assoc"
 )
@@ -21,8 +23,10 @@ func Example() {
 			UTI:         "org.example.document",
 		}},
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	if ok, _ := assoc.IsDefault(app, types); !ok {
-		if err := assoc.Register(app, types); err != nil {
+		if err := assoc.RegisterContext(ctx, app, types); err != nil {
 			log.Print(err)
 		}
 	}

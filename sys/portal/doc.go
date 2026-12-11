@@ -6,6 +6,14 @@
 // global shortcuts. Portal.Bus gives the connection for interfaces this
 // package doesn't wrap.
 //
+// Connect once and share the Portal:
+//
+//	p, err := portal.OpenContext(ctx)
+//	if err != nil {
+//		return err // wraps ErrUnavailable and the D-Bus error
+//	}
+//	defer p.Close()
+//
 // A Portal serves calls from any number of goroutines. Calls that show
 // UI block until the user answers, or until their context ends, which
 // closes the dialog.

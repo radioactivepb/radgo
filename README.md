@@ -362,7 +362,7 @@ containers or into the codecs works the same for every format.
 | `sys/notify` | Linux/BSD, macOS | **Experimental.** Desktop notifications: title, body, icon or image, buttons, urgency, timeout, sound, category, replacing and withdrawing by ID, and an `Events` channel of clicks (with Wayland activation tokens) and closes. freedesktop.org Notifications (KDE, GNOME, dunst, mako), the Notification portal in Flatpak/Snap, UserNotifications in a macOS app bundle and AppleScript otherwise. |
 | `sys/tray` | Linux/BSD, macOS | **Experimental.** System tray icon with a menu: StatusNotifierItem with a com.canonical.dbusmenu menu (submenus, checkboxes and radio groups that toggle themselves, icons, disabled and hidden items), theme icons or images, tooltip, attention state, activate/secondary/scroll callbacks, re-registration when the panel restarts; NSStatusItem on macOS (callbacks through `Poll` on the main thread). |
 | `sys/hotkey` | Linux/BSD, macOS | **Experimental.** Global shortcuts that work while another program has focus, written as "Ctrl+Alt+T": the GlobalShortcuts portal (the desktop may ask the user; `Bindings` says what was bound, `Configure` opens the settings), Carbon `RegisterEventHotKey` on macOS (events through `HandleEvent`). Press and release events. |
-| `sys/assoc` | Linux/BSD, macOS | URL schemes ("deep links") and file types: `Register` writes the desktop file, a shared-mime-info package for new extensions and the defaults in mimeapps.list (macOS: Launch Services); `Default`/`IsDefault` follow the mimeapps.list lookup order; `Open` opens a URL or file with its handler; `Targets` sorts launch arguments into URLs and files; `Receiver` collects macOS's get-URL and open-documents Apple events. |
+| `sys/assoc` | Linux/BSD, macOS | URL schemes ("deep links") and file types: `RegisterContext` writes the desktop file, a shared-mime-info package for new extensions and the defaults in mimeapps.list (macOS: Launch Services); `Default`/`IsDefault` follow the mimeapps.list lookup order; `Open` opens a URL or file with its handler; `Targets` sorts launch arguments into URLs and files; `Receiver` collects macOS's get-URL and open-documents Apple events. |
 | `sys/autostart` | Linux/BSD, macOS | Start at login: XDG autostart entries (hiding system-wide ones per user), the Background portal in a sandbox, launchd agents on macOS. `Enable`, `Disable`, `Enabled`. |
 | `sys/power` | Linux, macOS | **Experimental.** Battery state (per battery and combined, charging state, time estimates; peripheral batteries skipped) from sysfs or IOKit, power saver mode, `Inhibit` idle or sleep (portal, org.freedesktop.ScreenSaver, logind with its descriptor; IOKit assertions), and `Watch` for sleeping, resumed (logind, or the wall clock jumping past the monotonic clock) and changed events. |
 | `sys/netmon` | Linux, macOS/BSD | **Experimental.** Network state: online, connectivity (local, limited, captive portal, full) and metered, with a `Changes` channel. NetworkMonitor portal or NetworkManager, else the routing table watched over netlink; on macOS and the BSDs the interfaces, watched over a routing socket. |
@@ -857,7 +857,7 @@ caller decides exactly what is sent and in what order.
 ### D-Bus
 
 ```go
-bus, err := dbus.SessionClient() // or dbus.SystemClient()
+bus, err := dbus.SessionClientContext(ctx) // or dbus.SystemClientContext(ctx)
 defer bus.Close()
 // a{sv} is map[string]any; see dbus.Decoder.Value for the whole table.
 vs, err := bus.Call(ctx, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
@@ -879,7 +879,7 @@ bus.RequestName(ctx, "org.example.App", dbus.NameFlagDoNotQueue)
 ### Desktop portal
 
 ```go
-p, err := portal.Open()
+p, err := portal.OpenContext(ctx) // errors wrap ErrUnavailable and the D-Bus error
 defer p.Close()
 dark, _ := p.ColorScheme(ctx) // portal.Dark, portal.Light or portal.NoPreference
 stop := p.WatchColorScheme(func(c portal.ColorScheme) { /* restyle */ })
@@ -911,7 +911,7 @@ t, _ := tray.New(tray.Options{ID: "org.example.App", Icon: "mail-unread", Toolti
 
 // A global shortcut, deep links, start at login.
 hk, _ := hotkey.Register(ctx, hotkey.Options{}, hotkey.Hotkey{ID: "show", Description: "Show", Keys: "Super+Shift+E"})
-assoc.Register(assoc.App{ID: "org.example.App", Name: "Example"}, assoc.Types{Schemes: []string{"example"}})
+assoc.RegisterContext(ctx, assoc.App{ID: "org.example.App", Name: "Example"}, assoc.Types{Schemes: []string{"example"}})
 autostart.Enable(ctx, autostart.App{ID: "org.example.App", Args: []string{"--minimized"}})
 
 // System state.

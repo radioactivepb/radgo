@@ -82,6 +82,15 @@ import (
 // ErrCorrupt reports malformed Zstandard data.
 var ErrCorrupt = errors.New("zstd: corrupt stream")
 
+// ErrFormat reports data that does not start with a Zstandard or
+// skippable frame magic number: not a Zstandard stream, or garbage after
+// the last frame.
+var ErrFormat = errors.New("zstd: not a Zstandard frame")
+
+// ErrDictMissing reports a frame that names a dictionary ID none of the
+// given dictionaries has.
+var ErrDictMissing = errors.New("zstd: frame needs a dictionary that was not given")
+
 // ErrChecksum reports a frame whose content checksum does not match.
 var ErrChecksum = errors.New("zstd: checksum mismatch")
 
@@ -173,18 +182,19 @@ func (o *ReaderOptions) dicts() []*Dict {
 //
 // Reads return io.EOF at the clean end of the last frame, and otherwise
 // fail with: an error matching ErrWindowTooLarge for a frame over the
-// window limit; ErrCorrupt for malformed data; ErrChecksum for a content
-// checksum mismatch; "zstd: frame needs dictionary N" when no dictionary
-// in opt.Dicts has the frame's ID; io.ErrUnexpectedEOF for a truncated
+// window limit; ErrFormat for data that is not a Zstandard frame;
+// ErrCorrupt for malformed data; ErrChecksum for a content checksum
+// mismatch; an error wrapping ErrDictMissing when no dictionary in
+// opt.Dicts has the frame's ID; io.ErrUnexpectedEOF for a truncated
 // stream; or an error from r. Output decoded before the error is
 // returned first. Errors are sticky.
 //
-// The reader also implements io.WriterTo. It is not safe for concurrent
+// The Reader also implements io.WriterTo. It is not safe for concurrent
 // use. Close returns its buffers to a pool shared by all readers; reads
-// after Close fail (with io.EOF if the stream had already ended). Closing is optional (an unclosed reader is garbage
-// collected), and a reader that reaches io.EOF or an error has already
-// released its buffers.
-func NewReaderOptions(r io.Reader, opt *ReaderOptions) (io.ReadCloser, error) {
+// after Close fail (with io.EOF if the stream had already ended). Closing
+// is optional (an unclosed Reader is garbage collected), and a Reader
+// that reaches io.EOF or an error has already released its buffers.
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 	mw, err := opt.maxWindow()
 	if err != nil {
 		return nil, err
@@ -220,35 +230,43 @@ const (
 	maxWindowSize  = 1 << 27 // decoder limit, same as libzstd's default (ZSTD_WINDOWLOG_LIMIT_DEFAULT)
 )
 
-// NewReader returns a reader that decompresses one or more concatenated
-// Zstandard frames from r. Close it to release the decoder early.
-func NewReader(r io.Reader) io.ReadCloser {
+// NewReader returns a Reader that decompresses one or more concatenated
+// Zstandard frames from r, with the default window limit and no
+// dictionaries (NewReaderOptions lists its errors). Close it to release
+// the decoder early.
+func NewReader(r io.Reader) *Reader {
 	return NewReaderDict(r)
 }
 
 // NewReaderDict is NewReader with dictionaries. A frame that names a
 // dictionary ID uses the dictionary with that ID; a frame without one uses
 // the first dictionary given, if any.
-func NewReaderDict(r io.Reader, dicts ...*Dict) io.ReadCloser {
+func NewReaderDict(r io.Reader, dicts ...*Dict) *Reader {
 	return newReader(r, maxWindowSize, dicts)
 }
 
-func newReader(r io.Reader, maxWindow int, dicts []*Dict) *reader {
+func newReader(r io.Reader, maxWindow int, dicts []*Dict) *Reader {
 	br, ok := r.(*bufio.Reader)
 	if !ok || br.Size() < 4<<10 {
 		br = bufio.NewReaderSize(r, 64<<10)
 	}
-	return &reader{d: decoder{r: br, dicts: dicts, maxWindow: maxWindow}}
+	return &Reader{d: decoder{r: br, dicts: dicts, maxWindow: maxWindow}}
 }
 
-// reader decodes one block at a time as its output is consumed.
-type reader struct {
+// Reader decompresses a stream of Zstandard frames. Make one with
+// NewReader, NewReaderDict or NewReaderOptions. It decodes one block at a
+// time as its output is consumed, in the calling goroutine (it starts
+// none), and is for use by one goroutine at a time.
+type Reader struct {
 	d       decoder
 	inFrame bool
 	err     error
 }
 
-func (z *reader) Read(p []byte) (int, error) {
+// Read reads decompressed bytes into p. It returns io.EOF at the clean
+// end of the last frame; NewReaderOptions lists the other errors, which
+// are sticky.
+func (z *Reader) Read(p []byte) (int, error) {
 	d := &z.d
 	for d.written == len(d.hist) {
 		if z.err != nil {
@@ -264,7 +282,7 @@ func (z *reader) Read(p []byte) (int, error) {
 
 // WriteTo writes the decompressed data to w without an intermediate
 // buffer.
-func (z *reader) WriteTo(w io.Writer) (int64, error) {
+func (z *Reader) WriteTo(w io.Writer) (int64, error) {
 	d := &z.d
 	var total int64
 	for {
@@ -290,7 +308,7 @@ func (z *reader) WriteTo(w io.Writer) (int64, error) {
 
 // advance decodes the next block, starting or ending frames as needed. It
 // is called only when all output so far has been consumed.
-func (z *reader) advance() {
+func (z *Reader) advance() {
 	d := &z.d
 	if !z.inFrame {
 		if z.err = d.nextFrame(); z.err != nil {
@@ -312,8 +330,9 @@ func (z *reader) advance() {
 	}
 }
 
-// Close releases the decoder's buffers.
-func (z *reader) Close() error {
+// Close releases the decoder's buffers. It does not close the source and
+// always returns nil; reads after Close fail.
+func (z *Reader) Close() error {
 	z.release()
 	z.d.block, z.d.literals = nil, nil
 	if z.err == nil {
@@ -324,7 +343,7 @@ func (z *reader) Close() error {
 
 // release returns the history buffer to the pool once all output has
 // been consumed.
-func (z *reader) release() {
+func (z *Reader) release() {
 	if z.d.hist != nil {
 		putHist(z.d.hist)
 		z.d.hist, z.d.written = nil, 0
@@ -502,7 +521,7 @@ func (d *decoder) nextFrame() error {
 			continue
 		}
 		if magic != frameMagic {
-			return fmt.Errorf("zstd: invalid magic number 0x%08x", magic)
+			return fmt.Errorf("%w (magic number 0x%08x)", ErrFormat, magic)
 		}
 		break
 	}
@@ -545,7 +564,7 @@ func (d *decoder) nextFrame() error {
 		}
 	}
 	if dictID != 0 && dict == nil {
-		return fmt.Errorf("zstd: frame needs dictionary %d", dictID)
+		return fmt.Errorf("%w (dictionary ID %d)", ErrDictMissing, dictID)
 	}
 	fcsSize := [4]int{0, 2, 4, 8}[fcsFlag]
 	if fcsFlag == 0 && single {

@@ -1,5 +1,10 @@
 // Package sixel decodes DEC sixel graphics, the bitmap format terminals
 // such as xterm, foot, WezTerm and the VT340 accept inside a DCS string.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package sixel
 
 import (

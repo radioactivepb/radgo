@@ -7,6 +7,11 @@
 //
 // The decoder never reads past the end of a stream when its input is a
 // *bufio.Reader, and it reads only as far as it must to produce output.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package deflate64
 
 import (

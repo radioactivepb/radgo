@@ -19,6 +19,11 @@
 // whole memory size up front, up to MaxMemSize (about 4 GiB) for variant H,
 // so callers decoding untrusted streams must check memSize against a limit
 // of their own before calling NewReader, NewReaderProps or NewReaderI.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package ppmd
 
 import "encoding/binary"

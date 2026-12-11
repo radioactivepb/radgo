@@ -20,6 +20,11 @@
 // Each file keeps its own licence notice, listed in SOURCES.md. Languages
 // under GPL or LGPL terms are not bundled; load them from a file with
 // hyphen.Open if their terms suit you.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package patterns
 
 import (

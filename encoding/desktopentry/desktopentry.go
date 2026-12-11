@@ -18,6 +18,11 @@
 // Values are escaped as the specification asks (\s, \n, \t, \r, \\, and
 // \; in lists). SplitExec and Expand handle the Exec key's quoting and
 // field codes.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package desktopentry
 
 import (

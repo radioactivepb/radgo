@@ -11,6 +11,11 @@
 // (DToBx/BToDx multi-processing element) profiles of any device colour
 // space are supported, with XYZ or Lab connection spaces. Named-colour and
 // ICC v5 profiles are not.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package icc
 
 import (

@@ -47,4 +47,9 @@
 // Index.WriteTo and Index.ReadFrom save and load the index, with a
 // checksum; a corrupt or foreign file gives ErrFormat. Load with the same
 // Tokenizer that built the index.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package fts

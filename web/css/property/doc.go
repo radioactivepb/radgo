@@ -34,4 +34,9 @@
 // [Registry.SetExpander] lets a registry supply the expansion for a
 // shorthand of its own. Checked against Chrome, 953 of 961 sample
 // declarations expand identically.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package property

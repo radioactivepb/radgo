@@ -1,6 +1,11 @@
 // Package altsvc parses the Alt-Svc header field (RFC 7838) and keeps the
 // alternative services a client has learned, such as an HTTP/3 endpoint
 // for an origin first reached over HTTP/1.1 or HTTP/2.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package altsvc
 
 import (

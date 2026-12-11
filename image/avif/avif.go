@@ -12,6 +12,11 @@
 // Not supported: gain maps (tmap; the base image is decoded), sample
 // transforms (sato), image overlays (iovl), the YCgCo-Re/Ro and
 // constant-luminance matrices, and AV2.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package avif
 
 import (

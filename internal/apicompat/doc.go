@@ -99,6 +99,13 @@
 // decides because it is the release users built against: marking a stable
 // package experimental does not excuse its breaks in the same release.
 //
+// # Package status
+//
+// TestPackageStatus (status.go) fails when a public library package of
+// this module has no status line in its package doc: a line starting
+// "Stable:" or "Experimental:" (API.md, "Stability and experimental
+// packages"; radlib #97). It runs with go test, not with this command.
+//
 // # Allowlist
 //
 // api-breaks.txt at the module root lists deliberate breaks, one per line,

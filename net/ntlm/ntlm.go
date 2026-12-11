@@ -2,6 +2,11 @@
 // NEGOTIATE message, and the AUTHENTICATE message in reply to a server
 // CHALLENGE, using NTLMv2 when the server negotiates extended session
 // security (as curl does) and NTLMv1 otherwise.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package ntlm
 
 import (

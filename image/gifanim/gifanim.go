@@ -16,6 +16,11 @@
 //     clears to transparent rather than to the background color;
 //   - the NETSCAPE2.0 loop count n means n+1 plays, and no loop extension
 //     means one play.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package gifanim
 
 import (

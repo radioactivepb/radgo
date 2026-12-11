@@ -7,6 +7,11 @@
 // is not a locale. Which locales have rules goes by cardinal rules: one
 // with cardinal rules and no ordinal ones ("haw") gets root's ordinals,
 // which select Other for every number, as in Intl.PluralRules.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package plural
 
 import (

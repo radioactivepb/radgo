@@ -30,4 +30,9 @@
 // bounds the work instead, so results do not depend on the machine.
 // Morphological analysis and generation (Hunspell's analyze, stem and
 // generate) are not implemented.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package spell

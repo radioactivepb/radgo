@@ -6,6 +6,11 @@
 // PS512, RS256, RS384, RS512 and RS1 (verification only, for TPM
 // attestations). ES256K and Ed448 are not supported: the standard library
 // has neither curve.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package cose
 
 import (

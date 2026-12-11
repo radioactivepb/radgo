@@ -44,4 +44,9 @@
 // in practice: cmark's pathological inputs (deep nesting, unclosed
 // brackets, long backtick runs, many references) each parse in well under
 // a second, and nesting depth is limited only by memory.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package markdown

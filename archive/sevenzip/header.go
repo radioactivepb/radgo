@@ -22,6 +22,11 @@
 // may appear once. For untrusted archives, use NewReaderOptions or
 // OpenReaderOptions with the limits the application needs; for very large
 // trusted archives, raise them.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package sevenzip
 
 import (

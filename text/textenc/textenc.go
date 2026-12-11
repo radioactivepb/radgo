@@ -13,6 +13,11 @@
 //
 // Encoding values are immutable and safe for concurrent use; a Decoder
 // is for one goroutine at a time.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package textenc
 
 import (

@@ -44,4 +44,9 @@
 // A Buffer is for one goroutine. A Snapshot is immutable and can be read
 // from any goroutine while the buffer keeps changing; Snapshot.NewReader
 // gives an io.RuneReader for regexp.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package buffer

@@ -1,5 +1,10 @@
 // Package chacha20poly1305 implements the ChaCha20 stream cipher and the
 // ChaCha20-Poly1305 AEAD (RFC 8439) using only the Go standard library.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package chacha20poly1305
 
 import (

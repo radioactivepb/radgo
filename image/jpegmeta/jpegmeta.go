@@ -4,6 +4,11 @@
 // APP2 chunks), EXIF and XMP (APP1), the EXIF orientation, JFIF density and
 // the Adobe APP14 color transform. Pixel decoding is left to image/jpeg,
 // which handles baseline and progressive Huffman JPEGs.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package jpegmeta
 
 import (

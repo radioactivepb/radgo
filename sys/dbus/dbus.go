@@ -19,6 +19,11 @@
 // bodies by hand with Msg and reading them with Decoder.
 //
 // File descriptors (type h) pass over Unix sockets as *os.File values.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package dbus
 
 import (

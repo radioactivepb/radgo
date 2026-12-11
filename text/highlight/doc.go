@@ -55,4 +55,9 @@
 // unchanged. Each regular expression search is
 // bounded, so a pathological grammar pattern makes a token plain rather
 // than stalling; Registry.Errors lists patterns that failed to compile.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package highlight

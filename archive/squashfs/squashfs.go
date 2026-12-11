@@ -16,6 +16,11 @@
 // is. Fragments (packing small file tails together), extended
 // attributes, hard links, device files and the NFS export table are not
 // written; reading images is not supported yet.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package squashfs
 
 import (

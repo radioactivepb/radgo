@@ -11,6 +11,11 @@
 //
 // Use Open instead of (*zip.File).Open so that encrypted entries and LZMA
 // streams without an end marker work.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package zipx
 
 import (

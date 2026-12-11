@@ -56,6 +56,11 @@
 // server can still withhold new releases; use the trusted comment or
 // Manifest.Date if that matters. The directory swap for .app bundles is
 // two renames, not one atomic exchange.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package update
 
 import (

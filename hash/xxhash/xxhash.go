@@ -4,6 +4,11 @@
 // XXH128 are the faster modern variants. Digests implement hash.Hash32,
 // hash.Hash64 or hash.Hash, and produce big-endian Sum output like the
 // standard library's hashes.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package xxhash
 
 import (

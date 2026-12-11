@@ -5,6 +5,11 @@
 // A demuxer returns Packets in file order; Packet.Track matches Track.ID.
 // Timestamps are in the track's time base (Track.Timescale ticks per
 // second), so seconds are PTS / Timescale.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package media
 
 import (

@@ -27,6 +27,11 @@
 //
 // The lock is an advisory flock on a file next to the socket, so a
 // crashed instance never leaves the program unable to start.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package instance
 
 import (

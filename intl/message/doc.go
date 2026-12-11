@@ -29,4 +29,9 @@
 // from maps, JSON or a file system), and a Printer formats a key for a
 // user's preferred locales, falling back along the locale's parent chain
 // to the catalog's default locale.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package message

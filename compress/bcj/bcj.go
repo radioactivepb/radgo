@@ -4,6 +4,11 @@
 //
 // The converters follow liblzma's simple filters exactly, so data filtered
 // here round-trips through xz and 7-Zip.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package bcj
 
 import (

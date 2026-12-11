@@ -6,6 +6,11 @@
 //	data, err := io.ReadAll(zr)
 //
 // A Reader decodes in a goroutine of its own; read it to the end or Close it.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package brotli
 
 import (

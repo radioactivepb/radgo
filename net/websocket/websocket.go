@@ -5,6 +5,11 @@
 //
 // A Conn supports one concurrent reader and any number of concurrent
 // writers. Pings are answered automatically while reading.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package websocket
 
 import (

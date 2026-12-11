@@ -31,7 +31,15 @@ var env = dirs.Default
 // The ID must be usable as a file name, schemes must follow RFC 3986 and
 // MIME types be type/subtype: anything else is refused before a file is
 // written.
-func Register(app App, t Types) error {
+//
+// ctx bounds the cache refresh, which runs update-desktop-database and
+// update-mime-database (each also capped at 20 seconds). If ctx ends, the
+// tools are stopped and the error wraps ctx.Err(); the files written
+// before that stay in place, and desktops pick them up on their own.
+func RegisterContext(ctx context.Context, app App, t Types) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("assoc: %w", err)
+	}
 	if err := checkID(app.ID); err != nil {
 		return err
 	}
@@ -67,13 +75,17 @@ func Register(app App, t Types) error {
 	if err := setDefaults(d, app.ID+".desktop", mimes, true); err != nil {
 		return err
 	}
-	refresh(d)
-	return nil
+	return refresh(ctx, d)
 }
 
-// Unregister removes what Register wrote: the defaults pointing at the
-// program, its MIME package, and the desktop file if Register created it.
-func Unregister(app App) error {
+// UnregisterContext removes what RegisterContext wrote: the defaults
+// pointing at the program, its MIME package, and the desktop file if
+// RegisterContext created it. ctx bounds the cache refresh, as for
+// RegisterContext.
+func UnregisterContext(ctx context.Context, app App) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("assoc: %w", err)
+	}
 	if err := checkID(app.ID); err != nil {
 		return err
 	}
@@ -91,8 +103,7 @@ func Unregister(app App) error {
 			}
 		}
 	}
-	refresh(d)
-	return nil
+	return refresh(ctx, d)
 }
 
 // findDesktop finds an installed desktop file by name.
@@ -225,11 +236,15 @@ func setDefaults(d *dirs.Dirs, desktop string, mimes []string, add bool) error {
 }
 
 // refresh updates the desktop database and MIME caches, when the tools
-// are installed. Desktops also watch these directories themselves.
-func refresh(d *dirs.Dirs) {
+// are installed. Desktops also watch these directories themselves, so a
+// tool's own failure is not an error; only ctx ending is.
+func refresh(ctx context.Context, d *dirs.Dirs) error {
 	run := func(name string, args ...string) {
+		if ctx.Err() != nil {
+			return
+		}
 		if p, err := exec.LookPath(name); err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 			defer cancel()
 			exec.CommandContext(ctx, p, args...).Run()
 		}
@@ -242,6 +257,10 @@ func refresh(d *dirs.Dirs) {
 	if _, err := os.Stat(filepath.Join(mime, "packages")); err == nil {
 		run("update-mime-database", mime)
 	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("assoc: refreshing desktop caches: %w", err)
+	}
+	return nil
 }
 
 // mimeappsFiles lists the mimeapps.list files in lookup order.

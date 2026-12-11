@@ -55,8 +55,10 @@ type Conn struct {
 	// of a message Read accepts; Read skips a larger message (see
 	// TooLargeError). Zero means DefaultMaxMessage (1 MiB); a negative
 	// value means no limit but the protocol's (ProtocolMaxMessage, 128
-	// MiB for the whole message). Set it before the first Read, or
-	// before NewClient.
+	// MiB for the whole message); a value from 1 to 4095 counts as
+	// 4096, the size of Conn's read buffer, so that skipping a message
+	// never closes file descriptors sent with the next one. Set it
+	// before the first Read, or before NewClient.
 	MaxMessage int
 }
 
@@ -195,7 +197,7 @@ func handshake(conn net.Conn) (*Conn, error) {
 		return nil, err
 	}
 	q := &fdQueue{}
-	r := bufio.NewReader(newFDReader(conn, q))
+	r := bufio.NewReaderSize(newFDReader(conn, q), readBuffer)
 	line, err := r.ReadString('\n')
 	if err != nil {
 		conn.Close()
@@ -492,6 +494,14 @@ const (
 	// ProtocolMaxMessage is the D-Bus specification's limit on a whole
 	// message (header, header fields, padding and body): 128 MiB.
 	ProtocolMaxMessage = 1 << 27
+	// minMaxMessage is the smallest limit Conn.MaxMessage sets. It is
+	// the size of Conn's read buffer, so a message skipped for its
+	// header fields (whose descriptors Read cannot count, and so closes
+	// all that are queued) is longer than one buffered read, and the
+	// next message's descriptors cannot have arrived yet.
+	minMaxMessage = readBuffer
+	// readBuffer is the size of Conn's read buffer.
+	readBuffer = 4096
 	// maxFields is the specification's limit on an array, here the
 	// header fields: 64 MiB.
 	maxFields = 1 << 26
@@ -554,13 +564,17 @@ func (c *Conn) Read() (*Message, error) {
 		limit = DefaultMaxMessage
 	case limit < 0:
 		limit = ProtocolMaxMessage
+	case limit < minMaxMessage:
+		limit = minMaxMessage
 	}
 	m := &Message{Type: fixed[1], Flags: fixed[2], Serial: bo.Uint32(fixed[8:]), bigEndian: fixed[0] == 'B'}
 	if fieldsLen > limit {
 		// Without the fields the number of descriptors sent with the
 		// message is unknown. They came with its first bytes, so all
-		// that are queued are closed. Only when MaxMessage is below
-		// the 4 KiB read buffer can the next message's be among them.
+		// that are queued are closed. Its fields alone are over
+		// minMaxMessage, the read buffer's size, and a buffered read
+		// never takes more, so the next message's bytes, and with them
+		// its descriptors, have not been received yet.
 		if c.fds != nil {
 			c.fds.closeAll()
 		}
@@ -569,7 +583,12 @@ func (c *Conn) Read() (*Message, error) {
 		}
 		return nil, &TooLargeError{Header: m, Size: size}
 	}
-	fields := make([]byte, 16+fieldsLen+pad, 16+fieldsLen+pad+min(bodyLen, limit))
+	// Room for the body only when it will be read, not skipped.
+	spare := int64(0)
+	if bodyLen <= limit {
+		spare = bodyLen
+	}
+	fields := make([]byte, 16+fieldsLen+pad, 16+fieldsLen+pad+spare)
 	copy(fields, fixed[:])
 	if _, err := io.ReadFull(c.r, fields[16:]); err != nil {
 		return nil, err

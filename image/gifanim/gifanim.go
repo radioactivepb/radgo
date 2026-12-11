@@ -44,8 +44,9 @@ var ErrTooBig = errors.New("gifanim: image too large")
 // ErrTooLarge is ErrTooBig under the name the other image packages use.
 var ErrTooLarge = ErrTooBig
 
-// DefaultMaxPixels bounds the canvas and every frame when a Decoder sets
-// no limit: 2^26 pixels (8192 x 8192 fits), 256 MiB as NRGBA.
+// DefaultMaxPixels bounds the canvas and every frame. It applies when
+// Decoder.MaxPixels is zero: 2^26 pixels (8192 x 8192 fits), 256 MiB as
+// NRGBA.
 const DefaultMaxPixels = 1 << 26
 
 // DefaultMaxTotalBytes bounds the decoded bytes of the canvas plus all
@@ -69,18 +70,19 @@ type Info struct {
 type Decoder struct {
 	// MaxPixels bounds the area of the canvas and of every frame (a GIF
 	// frame may be larger than the canvas). Zero means DefaultMaxPixels.
-	// A negative value means no limit
-	// (beyond the pixels whose NRGBA bytes an int can count), for trusted
-	// input only: a file of a few hundred bytes can then declare a screen or frames
-	// large enough to exhaust memory.
+	// A negative value means no limit (beyond the pixels whose NRGBA
+	// bytes an int can count), for trusted input only: a file of a few
+	// hundred bytes can then declare a screen or frames large enough to
+	// exhaust memory.
 	MaxPixels int64
 	// MaxTotalBytes bounds the decoded bytes of the canvas plus all
-	// frames, at 4 bytes per pixel. Zero means 4*MaxPixels when MaxPixels is positive (canvas plus frame areas
-	// stay within MaxPixels, as before v0.5.1; no total limit when
-	// 4*MaxPixels overflows an int64), no total limit when MaxPixels is
-	// negative, else DefaultMaxTotalBytes. A negative value means no
-	// total limit, for trusted input only: frames that compress to a few
-	// bytes each can then add up to more memory than the machine has.
+	// frames, at 4 bytes per pixel. Zero means 4*MaxPixels when MaxPixels
+	// is positive (canvas plus frame areas stay within MaxPixels, as
+	// before v0.5.1; no total limit when 4*MaxPixels overflows an int64),
+	// no total limit when MaxPixels is negative, else
+	// DefaultMaxTotalBytes. A negative value means no total limit, for
+	// trusted input only: frames that compress to a few bytes each can
+	// then add up to more memory than the machine has.
 	MaxTotalBytes int64
 }
 

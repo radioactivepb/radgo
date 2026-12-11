@@ -41,8 +41,9 @@ var (
 	errTooBig   = ErrTooLarge
 )
 
-// DefaultMaxPixels bounds the canvas, and so every frame, when a Decoder
-// sets no limit: 2^26 pixels (8192 x 8192 fits), 256 MiB as NRGBA.
+// DefaultMaxPixels bounds the canvas, and so every frame. It applies
+// when Decoder.MaxPixels is zero: 2^26 pixels (8192 x 8192 fits),
+// 256 MiB as NRGBA.
 const DefaultMaxPixels = 1 << 26
 
 // DefaultMaxTotalBytes bounds the decoded bytes of all animation frames
@@ -82,18 +83,19 @@ type Info struct {
 // Decoder holds decoding options. The zero value is ready to use.
 type Decoder struct {
 	// MaxPixels bounds the canvas, and so every frame. Zero means
-	// DefaultMaxPixels. A negative value means no limit
-	// (beyond the pixels whose NRGBA bytes an int can count), for trusted
-	// input only: a file of a few hundred bytes can then declare a canvas
-	// large enough to exhaust memory.
+	// DefaultMaxPixels. A negative value means no limit (beyond the
+	// pixels whose NRGBA bytes an int can count), for trusted input only:
+	// a file of a few hundred bytes can then declare a canvas large
+	// enough to exhaust memory.
 	MaxPixels int
 	// MaxTotalBytes bounds the decoded bytes of all animation frames
-	// together, at 4 bytes per pixel. Zero means 4*MaxPixels when MaxPixels is positive (the frames' areas added together
-	// stay within MaxPixels, as before v0.5.1; no total limit when
-	// 4*MaxPixels overflows an int64), no total limit when MaxPixels is
-	// negative, else DefaultMaxTotalBytes. A negative value means no
-	// total limit, for trusted input only: frames that compress to a few
-	// bytes each can then add up to more memory than the machine has.
+	// together, at 4 bytes per pixel. Zero means 4*MaxPixels when
+	// MaxPixels is positive (the frames' areas added together stay within
+	// MaxPixels, as before v0.5.1; no total limit when 4*MaxPixels
+	// overflows an int64), no total limit when MaxPixels is negative,
+	// else DefaultMaxTotalBytes. A negative value means no total limit,
+	// for trusted input only: frames that compress to a few bytes each
+	// can then add up to more memory than the machine has.
 	MaxTotalBytes int64
 }
 

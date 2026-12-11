@@ -2,6 +2,7 @@ package message
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -118,8 +119,47 @@ func TestCatalog(t *testing.T) {
 	if got := c.Printer("en").T("items", nil); got != "{n}" {
 		t.Errorf("T lenient: %q", got)
 	}
-	if m := c.Missing("fr"); len(m) != 1 && len(m) != 0 {
-		t.Errorf("missing: %v", m)
+	// Missing counts a locale's own messages and its parents' (fr-CA uses
+	// fr), never the default locale's: issue #99.
+	for _, x := range []struct {
+		tag  string
+		want []string
+	}{
+		{"fr", []string{"items", "only.en"}},
+		{"fr-CA", []string{"items", "only.en"}},
+		{"fr-CH", []string{"items", "only.en"}},
+		{"de", []string{"hi", "items", "only.en"}},
+		{"ja", []string{"hi", "items", "only.en"}},
+		{"en", nil},
+		{"en-GB", nil}, // en is en-GB's parent, not only the default
+		{"not a locale!", nil},
+	} {
+		if got := c.Missing(x.tag); !reflect.DeepEqual(got, x.want) {
+			t.Errorf("Missing(%q) = %q, want %q", x.tag, got, x.want)
+		}
+	}
+}
+
+// TestMissingIssue99 is the reproduction from issue #99.
+func TestMissingIssue99(t *testing.T) {
+	c, err := NewCatalog("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Add("en", map[string]string{"a": "A", "b": "B"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Add("fr", map[string]string{"a": "Un"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := c.Missing("fr"), []string{"b"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Missing(fr) = %q, want %q", got, want)
+	}
+	if got, want := c.Missing("de"), []string{"a", "b"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Missing(de) = %q, want %q", got, want)
+	}
+	if got := c.Missing("en"); got != nil {
+		t.Errorf("Missing(en) = %q, want none", got)
 	}
 }
 

@@ -171,7 +171,9 @@ func AppendString(dst []byte, first, hbit byte, n uint, s string) []byte {
 }
 
 // ReadString reads a string literal with an n-bit length prefix; hbit is the
-// Huffman flag in the first byte.
+// Huffman flag in the first byte. maxLen bounds the literal's encoded
+// length in bytes (a Huffman-coded string decodes to at most 1.6 times
+// that); zero or negative means no limit.
 func ReadString(p []byte, hbit byte, n uint, maxLen int) (string, []byte, error) {
 	if len(p) == 0 {
 		return "", p, ErrTruncated

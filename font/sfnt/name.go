@@ -21,9 +21,11 @@ const (
 	NameTypographicSubfam NameID = 17
 )
 
-// Name returns a string from the name table, preferring English Unicode
-// records (Unicode, Windows Unicode or Windows symbol encodings), then Mac
-// Roman ones, or "" when absent.
+// Name returns a string from the name table, or "" when absent. Records
+// are preferred in this order: Unicode-platform records and English
+// (US) Windows records (Unicode or symbol encodings), then English Mac
+// Roman ones, then Windows records in other languages, then Mac Roman
+// ones in other languages.
 func (f *Font) Name(id NameID) string {
 	n := f.tables[tag("name")]
 	count := int(n.u16(2))

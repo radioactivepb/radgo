@@ -50,7 +50,9 @@
 //
 // Lines longer than DefaultMaxLineLength bytes (Highlighter.MaxLineLength)
 // are not tokenized by the Highlighter and come back as one token with the
-// grammar's root scope, as VS Code does. Each regular expression search is
+// scopes open at the start of the line (the grammar's root scope on the
+// first line), as VS Code does; the state carries over to the next line
+// unchanged. Each regular expression search is
 // bounded, so a pathological grammar pattern makes a token plain rather
 // than stalling; Registry.Errors lists patterns that failed to compile.
 package highlight

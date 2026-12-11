@@ -50,6 +50,9 @@ func AppendFieldSection(dst []byte, fields []HeaderField) []byte {
 var ErrDynamicTable = errors.New("qpack: reference to dynamic table")
 
 // DecodeFieldSection decodes a field section encoded without a dynamic table.
+// maxString bounds each string literal's encoded length in bytes, as in
+// hpack.ReadString; zero or negative means no limit. A section that refers
+// to the dynamic table gives ErrDynamicTable.
 func DecodeFieldSection(p []byte, maxString int) ([]HeaderField, error) {
 	ric, p, err := hpack.ReadInt(p, 8)
 	if err != nil {

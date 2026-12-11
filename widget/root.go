@@ -270,7 +270,9 @@ type Root struct {
 	accRemoved  []uint64
 	accVanished []Widget
 	paints      uint64   // frames painted, so Run knows when to refresh the accessibility tree
-	accessWin   uint32   // this root's window number for the accessibility adapter
+	acc         *Access  // the Access the root was added to, or nil
+	accessWin   uint32   // this root's window number in acc
+	accSent     uint64   // accessStamp of the tree last sent to acc, 0 for none
 	lastRegion  gfx.Rect // box around what the last frame repainted, for tests
 	lastRects   region   // what the last frame repainted
 
@@ -1035,7 +1037,8 @@ func (r *Root) Post(fn func()) {
 	}
 }
 
-// wakeEvent only wakes the event loop; Run then calls Frame.
+// wakeEvent only wakes the event loop; Step(nil), or Run, then runs the
+// frame.
 type wakeEvent struct{}
 
 // Target returns nil: a wake event belongs to no window.

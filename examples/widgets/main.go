@@ -3,6 +3,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"log"
 	"sort"
@@ -29,7 +30,12 @@ func main() {
 	}
 	root := widget.NewRoot(w, th)
 	root.SetContent(build(root, th))
-	if err := widget.Run(app, root); err != nil {
+	// widget.Run(app, root) would do; naming the app for screen readers
+	// takes an Access of our own, passed to RunWith.
+	acc := widget.StartAccess(context.Background(), app, &widget.AccessOptions{AppName: "radui-go widgets"})
+	err = widget.RunWith(context.Background(), app, &widget.RunOptions{Access: acc}, root)
+	acc.Close()
+	if err != nil {
 		log.Fatal(err)
 	}
 }

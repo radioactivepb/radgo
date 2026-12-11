@@ -90,8 +90,10 @@ func (d *Decoder) SetLastEventID(id string) { d.idBuf, d.lastID = id, id }
 // LastEventID returns the last event ID string of the stream so far.
 func (d *Decoder) LastEventID() string { return d.lastID }
 
-// SetMaxLineLength bounds a single line (default 1 MiB). A longer line is
-// an error, so a hostile server cannot grow memory without limit.
+// SetMaxLineLength bounds a single line, in bytes (default 1 MiB). A
+// longer line is ErrLineTooLong, so a hostile server cannot grow memory
+// without limit. n is used as given: zero or less refuses every non-empty
+// line.
 func (d *Decoder) SetMaxLineLength(n int) { d.maxLine = n }
 
 // ErrLineTooLong is returned when a line exceeds the decoder's limit.

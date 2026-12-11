@@ -29,7 +29,8 @@ type Options struct {
 // Part is one piece of output: Type is "element" or "literal".
 type Part struct{ Type, Value string }
 
-// Formatter formats lists with fixed options.
+// Formatter formats lists with fixed options. It is not changed after
+// New, so it is safe for concurrent use.
 type Formatter struct {
 	loc, lang   string
 	typ, style  string
@@ -49,7 +50,9 @@ func parse(p string) pattern {
 	return pattern{p[:i], p[i+3 : j], p[j+3:]}
 }
 
-// New returns a Formatter for a BCP 47 locale tag.
+// New returns a Formatter for a BCP 47 locale tag. A malformed tag gives
+// the error of locale.Parse (matching locale.ErrSyntax); an unknown Type
+// or Style is an error too.
 func New(tag string, o Options) (*Formatter, error) {
 	t, err := locale.Parse(tag)
 	if err != nil {
@@ -87,7 +90,9 @@ func New(tag string, o Options) (*Formatter, error) {
 	return f, nil
 }
 
-// Locale returns the resolved locale.
+// Locale returns the requested locale without extensions, canonicalized
+// ("de-CH" for "de-CH-u-ca-buddhist"). It does not say which CLDR data
+// was used: a locale without list data keeps its own tag here.
 func (f *Formatter) Locale() string { return f.resolvedTag }
 
 // Format joins the elements.

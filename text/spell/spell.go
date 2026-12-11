@@ -199,7 +199,9 @@ func (d *Dictionary) removeForbidden(w string) {
 }
 
 // Remove marks a word as misspelled from now on, including a form that
-// was only accepted through affix rules.
+// was only accepted through affix rules. It reports false, changing
+// nothing, if the word is empty or cannot be written in the dictionary's
+// encoding.
 func (d *Dictionary) Remove(word string) bool {
 	w, ok := d.cs.encode(word)
 	if !ok || w == "" {

@@ -28,7 +28,10 @@ type Reader struct {
 	order  []*stream
 	queue  []media.Packet
 	eof    bool
-	// MaxPacket bounds the size of one packet (default 16 MiB).
+	// MaxPacket bounds the size of one packet, in bytes; a larger one
+	// fails ReadPacket. NewReader sets it to 16 MiB (and reads the
+	// stream headers under that limit). Unlike most limits here, zero
+	// does not mean the default: it refuses every non-empty packet.
 	MaxPacket int
 }
 

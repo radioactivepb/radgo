@@ -6,6 +6,11 @@
 // Values may be float64 (formatted from their shortest round-trip
 // decimal, as JavaScript does), integers, big.Int or exact decimal
 // strings. Output was checked against Node 22 (ICU 78.3, CLDR 48.2).
+//
+// A locale CLDR has no data for ("zz-QQ", "und") formats as "en-US" and
+// drops its -u- keywords, as Intl does when it falls back to its default
+// locale (en-US in Node with no LANG set); a partial match ("fr-QQ")
+// uses its language's data as before.
 package number
 
 import (
@@ -117,6 +122,7 @@ func New(tag string, o Options) (*Formatter, error) {
 	if err != nil {
 		return nil, err
 	}
+	t, _ = numbersData.Fallback(t)
 	f.loc = numbersData.Resolve(t)
 	f.rules = plural.Cardinal(f.loc)
 

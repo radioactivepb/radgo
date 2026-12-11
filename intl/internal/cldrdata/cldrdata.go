@@ -146,11 +146,33 @@ func (s *Store) Local(loc, prefix string) map[string]string {
 	return out
 }
 
+// DefaultLocale is the locale used for a requested locale the data has
+// nothing for, as ECMA-402's DefaultLocale (en-US in Node with no locale
+// set). intl/collate and intl/displaynames use the same default.
+const DefaultLocale = "en-US"
+
+// Fallback returns tag when s has data for it, and DefaultLocale with no
+// extensions when Resolve would find only root ("und") data, as
+// ECMA-402's ResolveLocale does when no available locale matches (the
+// requested -u- keywords are dropped too). ok reports whether tag was
+// kept. Constructors call it before Resolve and use the returned tag
+// throughout, so that what they report is the locale actually used.
+func (s *Store) Fallback(tag locale.Tag) (t locale.Tag, ok bool) {
+	if s.Resolve(tag) != "und" {
+		return tag, true
+	}
+	t, err := locale.Parse(DefaultLocale)
+	if err != nil {
+		panic("cldrdata: " + err.Error())
+	}
+	return t, false
+}
+
 // Resolve picks the best locale the store has for a requested tag:
 // lookup on the canonical base name, then on the maximized tag's
-// language-script-region, then "und". A region whose likely script
-// differs from the language's (zh-HK, sr-ME) gets that script first, as
-// ICU's locale aliases do.
+// language-script-region, then "und" (constructors avoid that through
+// Fallback). A region whose likely script differs from the language's
+// (zh-HK, sr-ME) gets that script first, as ICU's locale aliases do.
 func (s *Store) Resolve(tag locale.Tag) string {
 	s.load()
 	c := tag.Canonical()

@@ -56,3 +56,30 @@ func TestPluralRulesIssue107(t *testing.T) {
 		}
 	}
 }
+
+// TestNumberingKeywordIssue107: the tag's -u-nu- keyword is kept for an
+// ICU locale without number data (lag, lkt, mgo, za), which
+// RelativeTimeFormat takes though NumberFormat does not (Node 22.23.5,
+// review comment 2398).
+func TestNumberingKeywordIssue107(t *testing.T) {
+	for _, c := range []struct{ tag, want string }{
+		{"lag-u-nu-arab", "-٣ d"},
+		{"lkt-u-nu-arab", "Hékta ٣-čháŋ k’uŋ héhaŋ"},
+		{"mgo-u-nu-arab", "-٣ d"},
+		{"za-CN-u-nu-hanidec", "-三 d"},
+		{"agq-u-nu-arab", "-٣ d"},
+		{"bo-u-nu-tibt", "-༣ d"},
+	} {
+		f, err := New(c.tag, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.Format(-3, "day")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want {
+			t.Errorf("%s: Format = %q, want %q", c.tag, got, c.want)
+		}
+	}
+}

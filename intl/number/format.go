@@ -118,6 +118,20 @@ func isNumberingSystem(nu string) bool {
 // keyword selects the numbering system unless Options.NumberingSystem is
 // set.
 func New(tag string, o Options) (*Formatter, error) {
+	return newFormatter(tag, o, false)
+}
+
+func init() {
+	icuhook.NewNumber = func(tag string, opts any) (any, error) {
+		return newFormatter(tag, opts.(Options), true)
+	}
+}
+
+// newFormatter is New; with icu set, it resolves tag as ICU's
+// NumberFormat does for a locale it was given, without Intl.NumberFormat's
+// fallback to en-US: a locale ICU ships without NumberElements (lag, za)
+// formats with root's number data and keeps its -u- keywords.
+func newFormatter(tag string, o Options, icu bool) (*Formatter, error) {
 	t, err := locale.Parse(tag)
 	if err != nil {
 		return nil, err
@@ -127,8 +141,12 @@ func New(tag string, o Options) (*Formatter, error) {
 	if err != nil {
 		return nil, err
 	}
-	t, _ = numbersData.Fallback(t)
-	f.loc = numbersData.Resolve(t)
+	if icu {
+		f.loc = numbersData.ResolveAny(t)
+	} else {
+		t, _ = numbersData.Fallback(t)
+		f.loc = numbersData.Resolve(t)
+	}
 	f.rules = icuRules(f.loc)
 
 	f.nu, _ = numbersData.Get(f.loc, "ns")

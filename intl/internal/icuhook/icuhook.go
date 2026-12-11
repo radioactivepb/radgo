@@ -9,7 +9,9 @@
 // Intl.RelativeTimeFormat and Intl.DurationFormat, ICU uses the locale it
 // was given and falls back through its own data to root instead (issues
 // #104 and #107): yrl's relative times pick root's "other" plural form,
-// and bo's durations join with root's list patterns.
+// bo's durations join with root's list patterns, and lag's dates and
+// relative times keep a -u-nu- keyword though Intl.NumberFormat gives
+// en-US for lag.
 //
 // The packages that own the data set these hooks when they are
 // initialized, which happens before any package importing them runs.
@@ -28,3 +30,12 @@ type Part struct{ Type, Value string }
 // ("unit", "narrow"): unlike list.New it does not fall back to en-US for
 // a locale whose ICU data has no list patterns. Set by intl/list.
 var NewList func(tag, typ, style string) (func(elems []string) []Part, error)
+
+// NewNumber returns a *number.Formatter for tag and opts (a
+// number.Options) as ICU's NumberFormat does for that locale: unlike
+// number.New it does not fall back to en-US for a locale ICU ships
+// without NumberElements (lag, lkt, mgo, za), which then formats with
+// root's number data and keeps the tag's -u- keywords. Intl.DateTimeFormat
+// and Intl.RelativeTimeFormat format their digits this way. Set by
+// intl/number.
+var NewNumber func(tag string, opts any) (any, error)

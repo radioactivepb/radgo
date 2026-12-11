@@ -1239,3 +1239,9 @@ the painter only the columns inside the clip. A prototype of that
 ClipPath rasterizing the full width) passes radlib's image/gfx tests
 and makes every radui repaint test pass with no radui change. Once a
 radlib release has it, stripCanvas and stripAlign can go.
+
+## Release notes pending
+
+Additions and behaviour changes on main since the last release. Fold these into the next release notes; add a line when a merge changes what a caller sees.
+
+- platform/wayland: wl_touch bindings: `Seat.GetTouch` and `Touch` with down, up, motion, frame, cancel and the v6 shape and orientation events; `Touch.Release` drops events still on their way. radui #30.

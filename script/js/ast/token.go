@@ -130,7 +130,8 @@ func (t Token) String() string {
 // IsAssign reports whether t is = or a compound assignment operator.
 func (t Token) IsAssign() bool { return t >= Assign && t <= NullishAssign }
 
-// BinaryOf returns the binary operator of a compound assignment.
+// BinaryOf returns the binary operator of a compound assignment, and
+// Illegal for any other token.
 func (t Token) BinaryOf() Token {
 	switch t {
 	case AddAssign:

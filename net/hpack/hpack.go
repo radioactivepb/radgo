@@ -251,17 +251,26 @@ func (e *Encoder) AppendField(dst []byte, f HeaderField, sensitive bool) []byte 
 
 // Decoder decodes header blocks and keeps the dynamic table between them.
 type Decoder struct {
-	dyn       []HeaderField // newest first
-	size      int
-	maxSize   int // current table size limit
-	allowed   int // limit we advertised (SETTINGS_HEADER_TABLE_SIZE)
-	MaxString int // longest string accepted (0 = 16 MiB)
+	dyn     []HeaderField // newest first
+	size    int
+	maxSize int // current table size limit
+	allowed int // limit we advertised (SETTINGS_HEADER_TABLE_SIZE)
+	// MaxString bounds each string literal's encoded length, in bytes (a
+	// Huffman-coded string decodes to at most 1.6 times that). Zero means
+	// DefaultMaxString; a negative value means no limit beyond the block's
+	// own length. A longer literal makes Decode fail.
+	MaxString int
 	// MaxListSize bounds the decoded list, counted as in RFC 7541 4.1
-	// (name + value + 32 per field). 0 means no limit. Past it, Decode
-	// keeps decoding so the dynamic table stays in sync, drops the rest of
-	// the fields and returns ErrListTooLarge with the fields it kept.
+	// (name + value + 32 per field). Zero or negative means no limit. Past
+	// it, Decode keeps decoding so the dynamic table stays in sync, drops
+	// the rest of the fields and returns ErrListTooLarge with the fields it
+	// kept.
 	MaxListSize int
 }
+
+// DefaultMaxString is the string literal limit, in bytes, used when
+// Decoder.MaxString is zero (16 MiB).
+const DefaultMaxString = 16 << 20
 
 // ErrListTooLarge is returned by Decode when a block decodes to more than
 // MaxListSize. The decoder is still usable.
@@ -304,8 +313,9 @@ func (d *Decoder) at(i uint64) (HeaderField, error) {
 func (d *Decoder) Decode(p []byte) ([]HeaderField, error) {
 	maxStr := d.MaxString
 	if maxStr == 0 {
-		maxStr = 16 << 20
+		maxStr = DefaultMaxString
 	}
+	// A negative maxStr means no limit: ReadString checks only maxLen > 0.
 	var out []HeaderField
 	listSize, over := 0, false
 	emit := func(f HeaderField) {

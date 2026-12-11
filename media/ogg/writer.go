@@ -29,8 +29,8 @@ type Writer struct {
 	Vendor string
 	// PageDuration bounds the time span of one page in granule units of
 	// each track's rate, in seconds. Shorter pages seek more precisely
-	// and stream with less delay. Zero or negative means
-	// DefaultPageDuration.
+	// and stream with less delay. Zero, negative or NaN
+	// means DefaultPageDuration.
 	PageDuration float64
 	// PageSize is the body size, in bytes, at which a page is flushed.
 	// Zero or negative means DefaultPageSize; 1 gives a page per packet.

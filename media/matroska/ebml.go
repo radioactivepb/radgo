@@ -157,15 +157,15 @@ const (
 const UnknownSize = -1
 
 // Errors the reader returns (possibly wrapped): ErrFormat for malformed
-// data, ErrTooLarge for anything over one of the reader's limits: an
-// element over its size limit (64 MiB for an Info, Tracks, SeekHead or
-// Cues element, 256 MiB for a SimpleBlock or BlockGroup), more than
-// DefaultMaxTracks tracks or
-// DefaultMaxCues cues, a header-stripping prefix over 256 bytes,
-// decoded frames over 64 MiB per block or CodecPrivate over 64 MiB in
-// total (the message ends in "element too large"). Both can
-// also arrive inside a *TrackError, for one block or for every block of
-// a track that failed when its header was parsed.
+// data, ErrTooLarge for anything over one of the reader's limits, for
+// example an element over its size limit (4 KiB for the EBML header,
+// 64 MiB for an Info, Tracks, SeekHead or Cues element, 256 MiB for a
+// SimpleBlock or BlockGroup), more than DefaultMaxTracks tracks or
+// DefaultMaxCues cues, a header-stripping prefix over 256 bytes, decoded
+// frames over 64 MiB per block or CodecPrivate over 64 MiB in total (the
+// message ends in "element too large"). Both can also arrive inside a
+// *TrackError, for one block or for every block of a track that failed
+// when its header was parsed.
 var (
 	ErrFormat   = errors.New("matroska: malformed file")
 	ErrTooLarge = errors.New("matroska: element too large")

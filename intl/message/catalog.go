@@ -53,7 +53,7 @@ func (c *Catalog) Add(tag string, messages map[string]string) error {
 	for _, k := range keys {
 		m, err := Parse(messages[k])
 		if err != nil {
-			return fmt.Errorf("message: %s: message %q: %w", tag, k, err)
+			return &addError{prefix: fmt.Sprintf("message: %s: message %q: ", tag, k), err: err}
 		}
 		parsed[k] = m
 	}
@@ -70,6 +70,20 @@ func (c *Catalog) Add(tag string, messages map[string]string) error {
 	}
 	return nil
 }
+
+// addError is a bad pattern given to Add: its text names the package
+// once, then the locale and key, then the parse error without its own
+// "message: " prefix. It unwraps to the *SyntaxError.
+type addError struct {
+	prefix string
+	err    error
+}
+
+func (e *addError) Error() string {
+	return e.prefix + strings.TrimPrefix(e.err.Error(), "message: ")
+}
+
+func (e *addError) Unwrap() error { return e.err }
 
 // AddJSON adds a JSON object for a locale. Values are patterns; nested
 // objects give dotted keys ({"menu": {"open": "Open"}} adds "menu.open").

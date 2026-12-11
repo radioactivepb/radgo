@@ -10,14 +10,14 @@
 // multi-document streams and UTF-16 and UTF-32 input are supported.
 //
 // Hostile input is bounded: nesting deeper than 1000 levels, alias
-// expansion ("billion laughs") and recursive aliases return errors instead of exhausting memory
-// or the stack. The nodes visited through aliases and merge keys may total
-// at most 25 times the document's own node count (at least 1.7 million, at
-// most 5 million); documents with few or no aliases are not limited
-// otherwise. The bound is per document, not per stream: callers decoding
-// untrusted input should limit its size. Duplicate mapping keys are an
-// error. Tags beginning with "!!" in the local namespace (a local tag
-// written "!%21x") are not supported.
+// expansion ("billion laughs") and recursive aliases return errors
+// instead of exhausting memory or the stack. The nodes visited through
+// aliases and merge keys may total at most 25 times the document's own
+// node count (at least 1.7 million, at most 5 million); documents with
+// few or no aliases are not limited otherwise. The bound is per document,
+// not per stream: callers decoding untrusted input should limit its size.
+// Duplicate mapping keys are an error. Tags beginning with "!!" in the
+// local namespace (a local tag written "!%21x") are not supported.
 //
 // The parser is a port of libyaml's scanner and parser state machines with
 // YAML 1.2's rules; it passes all 402 cases of yaml-test-suite

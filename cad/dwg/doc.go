@@ -13,9 +13,10 @@
 // Polylines are stored as 2D POLYLINE entities with VERTEX and SEQEND
 // entities, which DWG gives fixed type codes, rather than as
 // LWPOLYLINE. Colours are colour indexes (R2000 has no true colour), and
-// strings are ASCII, with other characters written as \U+XXXX escapes,
-// as cad/dxf does for R2000. Output is deterministic: the same drawing
-// gives the same bytes, dated 2000-01-01.
+// strings are ASCII, with other characters written as \U+XXXX escapes
+// (a surrogate pair of them beyond U+FFFF), as cad/dxf does for R2000.
+// Output is deterministic: the same drawing gives the same bytes, dated
+// 2000-01-01.
 //
 // EXPERIMENTAL, WORK IN PROGRESS: see Status below.
 //

@@ -28,11 +28,34 @@ type Writer struct {
 	// Vendor is written in Opus and Vorbis comment headers.
 	Vendor string
 	// PageDuration bounds the time span of one page in granule units of
-	// each track's rate, in seconds (default 1). Shorter pages seek more
-	// precisely and stream with less delay.
+	// each track's rate, in seconds. Shorter pages seek more precisely
+	// and stream with less delay. Zero or negative means
+	// DefaultPageDuration.
 	PageDuration float64
-	// PageSize is the body size at which a page is flushed (default 4096).
+	// PageSize is the body size, in bytes, at which a page is flushed.
+	// Zero or negative means DefaultPageSize; 1 gives a page per packet.
 	PageSize int
+}
+
+// Defaults for Writer.PageDuration (in seconds) and Writer.PageSize (in
+// bytes), used when the field is zero or negative.
+const (
+	DefaultPageDuration = 1.0
+	DefaultPageSize     = 4096
+)
+
+func (w *Writer) pageSize() int {
+	if w.PageSize <= 0 {
+		return DefaultPageSize
+	}
+	return w.PageSize
+}
+
+func (w *Writer) pageDuration() float64 {
+	if !(w.PageDuration > 0) { // NaN too
+		return DefaultPageDuration
+	}
+	return w.PageDuration
 }
 
 type wstream struct {
@@ -56,7 +79,7 @@ type pktEnd struct {
 
 // NewWriter returns a Writer that writes to w.
 func NewWriter(w io.Writer) *Writer {
-	return &Writer{pw: NewPageWriter(w), Vendor: "radlib-go", PageDuration: 1, PageSize: 4096}
+	return &Writer{pw: NewPageWriter(w), Vendor: "radlib-go", PageDuration: DefaultPageDuration, PageSize: DefaultPageSize}
 }
 
 // AddTrack adds a track. For Opus, CodecPrivate may hold an OpusHead
@@ -197,8 +220,9 @@ func (s *wstream) add(p []byte, gran int64) {
 // flush writes full pages of s; with all, it writes everything pending.
 func (w *Writer) flush(s *wstream, all bool, flags uint8) error {
 	cont := false
+	pageSize := w.pageSize()
 	for len(s.segs) > 0 {
-		full := len(s.segs) >= 255 || len(s.data) >= w.PageSize
+		full := len(s.segs) >= 255 || len(s.data) >= pageSize
 		if !full && !all {
 			return nil
 		}
@@ -216,7 +240,7 @@ func (w *Writer) flush(s *wstream, all bool, flags uint8) error {
 			if ne < len(s.ends) && s.ends[ne].seg == i {
 				gran = s.ends[ne].gran
 				ne++
-				if size >= w.PageSize {
+				if size >= pageSize {
 					nseg = i + 1
 					break
 				}
@@ -284,7 +308,7 @@ func (w *Writer) WritePacket(p media.Packet) error {
 	}
 	s.lastGran = gran
 	// Keep the leading partial page when its time span grows too long.
-	if len(s.ends) > 0 && float64(gran-s.pageGran) > w.PageDuration*float64(s.rate) {
+	if len(s.ends) > 0 && float64(gran-s.pageGran) > w.pageDuration()*float64(s.rate) {
 		if err := w.flush(s, true, 0); err != nil {
 			return err
 		}

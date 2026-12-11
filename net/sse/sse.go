@@ -80,7 +80,7 @@ type Decoder struct {
 
 // NewDecoder returns a decoder reading from r.
 func NewDecoder(r io.Reader) *Decoder {
-	return &Decoder{r: bufio.NewReaderSize(r, 4096), maxLine: 1 << 20}
+	return &Decoder{r: bufio.NewReaderSize(r, 4096), maxLine: DefaultMaxLineLength}
 }
 
 // SetLastEventID sets the initial last event ID, as a reconnecting client
@@ -90,11 +90,19 @@ func (d *Decoder) SetLastEventID(id string) { d.idBuf, d.lastID = id, id }
 // LastEventID returns the last event ID string of the stream so far.
 func (d *Decoder) LastEventID() string { return d.lastID }
 
-// SetMaxLineLength bounds a single line, in bytes (default 1 MiB). A
-// longer line is ErrLineTooLong, so a hostile server cannot grow memory
-// without limit. n is used as given: zero or less refuses every non-empty
-// line.
-func (d *Decoder) SetMaxLineLength(n int) { d.maxLine = n }
+// DefaultMaxLineLength is the line length limit, in bytes, of a new
+// Decoder and of SetMaxLineLength with zero or less (1 MiB).
+const DefaultMaxLineLength = 1 << 20
+
+// SetMaxLineLength bounds a single line, in bytes. A longer line is
+// ErrLineTooLong, so a hostile server cannot grow one line without limit.
+// Zero or less means DefaultMaxLineLength.
+func (d *Decoder) SetMaxLineLength(n int) {
+	if n <= 0 {
+		n = DefaultMaxLineLength
+	}
+	d.maxLine = n
+}
 
 // ErrLineTooLong is returned when a line exceeds the decoder's limit.
 var ErrLineTooLong = errors.New("sse: line too long")

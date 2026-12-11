@@ -15,7 +15,8 @@
 // with the layer, linetype and text style tables and the drawing units
 // and extents, and skips what it does not model (blocks, inserts,
 // dimensions, paper space, objects). It is bounded by [ReadOptions]
-// limits, so it is safe on untrusted input.
+// limits, so with its default limits it is safe on untrusted input; a
+// negative limit, which means no limit, is not.
 //
 // The reference is Autodesk's DXF Reference for AutoCAD 2018. Writer
 // output is checked with ezdxf's auditor (an interop test, gated by

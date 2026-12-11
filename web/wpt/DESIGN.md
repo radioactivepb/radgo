@@ -127,7 +127,8 @@ is design text below and lands with W4.
 - `Result` zero is `ResultNone`: always an error, whatever the
   expectation; update mode never writes it.
 - `Relation` zero is invalid; `KeyKind` zero is the test level.
-- `Limits{}` means `DefaultLimits`; limits cannot be switched off.
+- `Limits{}` means `DefaultLimits`. A negative field means no limit
+  (DECISIONS.md, 2026-12-09, issue #108); enforcement must treat it so.
 - `Pin{}` is invalid. `Target.DialContext` refuses unknown hosts.
 
 ## File formats

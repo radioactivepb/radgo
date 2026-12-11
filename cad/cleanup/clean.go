@@ -299,7 +299,8 @@ func MergeArcs(arcs []Piece, tol float64) []Piece {
 }
 
 // ArcOptions are options for [ArcsFromSegments]. The zero value and nil
-// are the defaults; a field that is zero or negative takes its default.
+// are the defaults; a field that is zero or negative takes its default,
+// except MaxArcSegments, where a negative value means no limit.
 // NaN is neither, so it is not replaced: a NaN Tolerance or
 // MaxDeviationPct turns the deviation check off (every vertex passes, and
 // a spiral growing 30% per step can become one arc), so do not pass NaN.
@@ -324,7 +325,11 @@ type ArcOptions struct {
 	// cannot drift visibly from the source.
 	AbsDeviation float64
 	// MaxArcSegments is the most segments one arc may span. Zero means
-	// [DefaultMaxArcSegments].
+	// [DefaultMaxArcSegments]. A negative value means no limit, for
+	// trusted input only: growing an arc re-checks every vertex it
+	// spans, so a long smooth run of n points can then take time
+	// quadratic in n (several seconds for 40,000 points and minutes
+	// for 200,000 on a current x86-64 core).
 	MaxArcSegments int
 }
 
@@ -361,8 +366,11 @@ func ArcsFromSegments(pts []drawing.Point, st drawing.Style, opt *ArcOptions) []
 	if o.Tolerance <= 0 {
 		o.Tolerance = 0.01
 	}
-	if o.MaxArcSegments <= 0 {
+	switch {
+	case o.MaxArcSegments == 0:
 		o.MaxArcSegments = DefaultMaxArcSegments
+	case o.MaxArcSegments < 0:
+		o.MaxArcSegments = math.MaxInt // no limit
 	}
 	maxTurn, devPct, minSegs, tol, absDev := o.MaxTurn, o.MaxDeviationPct, o.MinSegments, o.Tolerance, o.AbsDeviation
 	var out []Piece

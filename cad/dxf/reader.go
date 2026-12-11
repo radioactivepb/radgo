@@ -45,15 +45,24 @@ func (e *SyntaxError) Error() string { return fmt.Sprintf("dxf: line %d: %s", e.
 
 // ReadOptions are options for [Read]. The zero value and nil are the
 // defaults, which are safe for untrusted input.
+//
+// A negative limit means no limit, for trusted files only: Read keeps
+// what it reads in memory, so a hostile file can then make it use up
+// memory (with no line limit, one line of the whole file is held at
+// once).
 type ReadOptions struct {
 	// MaxEntities limits the entities kept. Zero means
-	// DefaultMaxEntities.
+	// DefaultMaxEntities; a negative value means no limit.
 	MaxEntities int
 	// MaxVertices limits the vertices, control points and knots kept,
-	// summed over the file. Zero means DefaultMaxVertices.
+	// summed over the file, and the layer, linetype and text style
+	// table entries, which count against it too. It also bounds the
+	// groups of one kept record to eight per allowed vertex plus
+	// 4096. Zero means
+	// DefaultMaxVertices; a negative value means no limit.
 	MaxVertices int
 	// MaxLineLength limits one line of the file, in bytes. Zero means
-	// DefaultMaxLineLength.
+	// DefaultMaxLineLength; a negative value means no limit.
 	MaxLineLength int
 }
 
@@ -65,6 +74,39 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 	}
 	defer f.Close()
 	return Read(f, opt)
+}
+
+// readLimits returns opt with its limits resolved.
+func readLimits(opt *ReadOptions) ReadOptions {
+	var o ReadOptions
+	if opt != nil {
+		o = *opt
+	}
+	o.MaxEntities = limit(o.MaxEntities, DefaultMaxEntities)
+	o.MaxVertices = limit(o.MaxVertices, DefaultMaxVertices)
+	o.MaxLineLength = limit(o.MaxLineLength, DefaultMaxLineLength)
+	return o
+}
+
+// limit resolves a limit: zero is def and a negative value is no limit.
+func limit(v, def int) int {
+	switch {
+	case v == 0:
+		return def
+	case v < 0:
+		return math.MaxInt
+	}
+	return v
+}
+
+// recordLimit is the most groups a kept record may have, given the
+// vertex limit: eight per vertex plus 4096, or math.MaxInt where that
+// would overflow.
+func recordLimit(maxVertices int) int {
+	if maxVertices > (math.MaxInt-4096)/8 {
+		return math.MaxInt
+	}
+	return 8*maxVertices + 4096
 }
 
 // Read reads an ASCII DXF file into a drawing. It keeps the model space
@@ -101,19 +143,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // error wrapping ErrTooLarge past a limit, one wrapping ErrUnsupported
 // for a binary DXF file, or the error from r.
 func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
-	var o ReadOptions
-	if opt != nil {
-		o = *opt
-	}
-	if o.MaxEntities <= 0 {
-		o.MaxEntities = DefaultMaxEntities
-	}
-	if o.MaxVertices <= 0 {
-		o.MaxVertices = DefaultMaxVertices
-	}
-	if o.MaxLineLength <= 0 {
-		o.MaxLineLength = DefaultMaxLineLength
-	}
+	o := readLimits(opt)
 	br := bufio.NewReaderSize(r, 1<<16)
 	if b, _ := br.Peek(18); string(b) == "AutoCAD Binary DXF" {
 		return nil, fmt.Errorf("%w: binary DXF", ErrUnsupported)
@@ -229,7 +259,7 @@ func trim(s string) string {
 // eight groups per allowed vertex is too large.
 func (p *parser) record(keep bool) ([]pair, error) {
 	var gs []pair
-	limit := 8*p.o.MaxVertices + 4096
+	limit := recordLimit(p.o.MaxVertices)
 	for {
 		g, err := p.next()
 		if err == io.EOF {

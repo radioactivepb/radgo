@@ -3965,6 +3965,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - intl/collate (#45, API break): DefaultLocale is a constant; the fallback locale can no longer be changed globally.
 - media/ogg, net/sse (#103): a zero or negative `Reader.MaxPacket`, `Writer.PageSize`, `Writer.PageDuration` or `Decoder.SetMaxLineLength` now means the default (new constants `DefaultMaxPacket`, `DefaultPageSize`, `DefaultPageDuration`, `DefaultMaxLineLength`). Before, zero refused every non-empty packet or line, or wrote a page per packet; for a page per packet set `PageSize` to 1.
 - net/rtp (#105): a zero or negative `JitterBuffer.MinDelay` or `MaxDelay` now means the default (new constants `DefaultJitterMinDelay` 20 ms, `DefaultJitterMaxDelay` 400 ms). Before, a MaxDelay of zero or less made the target delay zero or negative, so late packets were skipped at once; a MinDelay of zero or less left only the built-in 10 ms floor.
+- net/hpack (#106): `Decoder.MaxString` is documented: zero means the new constant `DefaultMaxString` (16 MiB) and a negative value means no limit, per the 2026-12-09 ~10:40 AM CT rule in DECISIONS.md. No behaviour change.
 
 ## image/gfx: clip-invariant rasterization (2026-12-10, TASKS L9)
 

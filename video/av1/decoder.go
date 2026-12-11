@@ -45,7 +45,12 @@ type Frame struct {
 
 // Decoder decodes an AV1 stream. The zero value is ready to use.
 type Decoder struct {
-	// MaxPixels bounds the area of a frame; 0 means 1<<28.
+	// MaxPixels bounds the area of a frame. Zero means 1<<28. A negative
+	// value means no limit (beyond the pixels whose padded planes an int
+	// can count; on 64-bit platforms every frame AV1 can code fits), for
+	// trusted input only: a few bytes of sequence and frame header can
+	// then declare 65536x65536 frames, up to 24 GiB of sample planes per
+	// frame before reference frames and per-block state.
 	MaxPixels int
 	// OperatingPoint selects the operating point (choose_operating_point
 	// in the specification); 0, the default, is the highest quality. Out

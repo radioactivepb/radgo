@@ -61,5 +61,6 @@
 //   - Peak memory is several times the input's pixel count (about 7
 //     bytes per pixel measured on a 16-megapixel image, so roughly 1 GB
 //     at the default DefaultMaxPixels limit); lower Options.MaxPixels
-//     for untrusted input on small machines.
+//     for untrusted input on small machines. A negative MaxPixels
+//     removes the limit, for trusted input only.
 package docscan

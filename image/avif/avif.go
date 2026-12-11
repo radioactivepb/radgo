@@ -19,19 +19,20 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"math"
 	"time"
 
 	"git.radon.win/radon/radlib-go/image/anim"
 	"git.radon.win/radon/radlib-go/video/av1"
 )
 
-// DefaultMaxPixels bounds an image's area when a Decoder sets no limit:
+// DefaultMaxPixels bounds an image's area when Decoder.MaxPixels is zero:
 // 2^25 pixels (8K UHD fits). A 12-bit 4:4:4 image with alpha at this size
 // needs about 800 MB while decoding; an 8-bit 4:2:0 one about 250 MB.
 const DefaultMaxPixels = 1 << 25
 
 // DefaultMaxTotalPixels bounds the pixels of all frames DecodeAll returns
-// together when a Decoder sets no limit: 2^27, 512 MB as NRGBA. AV1 can
+// together when Decoder.MaxTotalPixels is zero: 2^27, 512 MB as NRGBA. AV1 can
 // repeat a frame in a few bytes, so a tiny file can describe any number
 // of full frames.
 const DefaultMaxTotalPixels = 1 << 27
@@ -91,28 +92,47 @@ type Info struct {
 // Decoder holds decoding options. The zero value is ready to use.
 type Decoder struct {
 	// MaxPixels bounds the area of the image and of every tile and frame.
-	// Zero means DefaultMaxPixels.
+	// Zero means DefaultMaxPixels. A negative value means no limit
+	// (beyond the pixels whose 16-bit NRGBA64 bytes an int can count),
+	// for trusted input only: a file of a few hundred bytes can then
+	// declare an image large enough to exhaust memory.
 	MaxPixels int
 	// MaxTotalPixels bounds the sum of the frame areas DecodeAll returns.
-	// Zero means DefaultMaxTotalPixels.
+	// Zero means DefaultMaxTotalPixels, or no total limit when MaxPixels
+	// is negative. A negative value means no total limit, for trusted
+	// input only: AV1 can repeat a frame in a few bytes, so a small file
+	// can then describe more frames than memory holds.
 	MaxTotalPixels int
 	// IgnoreTransforms returns pixels as coded, without applying the
 	// clap, irot and imir properties.
 	IgnoreTransforms bool
 }
 
+// noLimitPixels is the pixel limit for a negative MaxPixels or
+// MaxTotalPixels: the most pixels whose NRGBA64 bytes (8 per pixel) an
+// int can count, so no size computation overflows on 32-bit platforms.
+const noLimitPixels = math.MaxInt / 8
+
 func (d *Decoder) max() int {
-	if d == nil || d.MaxPixels <= 0 {
+	switch {
+	case d == nil || d.MaxPixels == 0:
 		return DefaultMaxPixels
+	case d.MaxPixels < 0:
+		return noLimitPixels
 	}
 	return d.MaxPixels
 }
 
 func (d *Decoder) maxTotal() int {
-	if d == nil || d.MaxTotalPixels <= 0 {
+	switch {
+	case d == nil:
 		return DefaultMaxTotalPixels
+	case d.MaxTotalPixels > 0:
+		return d.MaxTotalPixels
+	case d.MaxTotalPixels < 0 || d.MaxPixels < 0:
+		return noLimitPixels
 	}
-	return d.MaxTotalPixels
+	return DefaultMaxTotalPixels
 }
 
 func (d *Decoder) ignoreTransforms() bool { return d != nil && d.IgnoreTransforms }
@@ -1020,7 +1040,9 @@ func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if uint64(s.frames)*uint64(s.color.w)*uint64(s.color.h) > uint64(d.maxTotal()) {
+	// Divide rather than multiply: with no MaxPixels limit, frames times
+	// a frame's area can overflow a uint64.
+	if area := uint64(s.color.w) * uint64(s.color.h); area > 0 && uint64(s.frames) > uint64(d.maxTotal())/area {
 		return nil, nil, errTooBig
 	}
 	a := &anim.Animation{LoopCount: s.loopCount}

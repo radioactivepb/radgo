@@ -44,9 +44,9 @@
 //
 // # Limits
 //
-// [Options].MaxNodes (default 100,000) bounds the resolved tree so
-// that nested <use> references cannot multiply a small file into a huge
-// tree. Clip paths, masks and patterns referenced again with the same
+// [Options].MaxNodes (default 100,000; negative for no limit, trusted
+// input only) bounds the resolved tree so that nested <use> references
+// cannot multiply a small file into a huge tree. Clip paths, masks and patterns referenced again with the same
 // bounding box are shared rather than copied, and a rendering caches
 // their pixels and stops drawing offscreen content (masks, clips,
 // pattern tiles) past 32 times the canvas's pixels, so nested

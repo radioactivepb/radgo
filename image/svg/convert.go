@@ -32,7 +32,10 @@ type Options struct {
 	// MaxNodes bounds the size of the resolved tree, so that <use>
 	// chains cannot multiply a small document into a huge one; 0 means
 	// 100,000, which takes about two seconds to resolve. Raise it for
-	// very large documents such as detailed maps.
+	// very large documents such as detailed maps. A negative value means
+	// no limit, for trusted input only: a document of a few hundred bytes
+	// can then nest <use> references into billions of nodes and exhaust
+	// memory and time.
 	MaxNodes int
 
 	nest *nesting // set for an SVG <image>'s document
@@ -76,8 +79,11 @@ func Build(root *Element, opts *Options) (*Document, error) {
 		c.budget = opts.nest.budget
 	} else {
 		n := opts.MaxNodes
-		if n <= 0 {
+		switch {
+		case n == 0:
 			n = 100_000
+		case n < 0:
+			n = math.MaxInt // spend counts down from here: no limit
 		}
 		c.budget = &n
 	}

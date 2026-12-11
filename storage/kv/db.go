@@ -143,6 +143,9 @@ func Open(path string, o *Options) (*DB, error) {
 	}
 	st, err := f.Stat()
 	if err != nil {
+		// Unlock before closing: on Windows a closed handle's locks are
+		// released asynchronously, so a quick re-Open could see ErrLocked.
+		unlockFile(f)
 		f.Close()
 		return nil, err
 	}

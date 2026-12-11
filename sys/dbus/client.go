@@ -151,9 +151,10 @@ type Interface struct {
 // replies to calls, delivers signals to subscribers and serves calls on
 // exported objects. It serves calls from any number of goroutines.
 // Signal and method handlers run one at a time, in order, on a goroutine
-// of their own, and may make calls. While 64 MB of messages wait for
+// of their own, and may make calls. While 64 MiB of messages wait for
 // slow handlers, further calls get a LimitsExceeded error and further
-// signals are dropped.
+// signals are dropped. A message over the 1 MiB that [Conn.Read]
+// accepts ends the connection: every call then fails with ErrClosed.
 type Client struct {
 	conn *Conn
 

@@ -43,16 +43,19 @@
 // transaction that stays open for long keeps old pages from being reused, so
 // the file grows while it is.
 //
-// The file is locked with flock: one process may open it for writing, or
-// several for reading (ReadOnly).
+// On Unix the file is locked with flock: one process may open it for
+// writing, or several for reading (ReadOnly); Open fails with ErrLocked
+// otherwise. On other systems, Windows included, the file is not locked,
+// so the caller must make sure only one process opens it for writing.
 //
 // # Limits
 //
 // Keys are 1 to PageSize/8 bytes (512 by default). Values are up to 2 GiB;
-// those over PageSize/4 bytes go to overflow pages. Bucket names are up to
-// 255 bytes and one level deep; there are no nested buckets. Values and keys
-// returned by Get, Cursor and Scan are copies. A Tx and the objects made from
-// it are for one goroutine; the DB is safe for concurrent use.
+// those over PageSize/4 bytes go to overflow pages. Bucket names are 1 to
+// 255 bytes and no longer than a key (64 bytes with 512-byte pages). They
+// are one level deep; there are no nested buckets. Values and keys
+// returned by Get, Cursor and Scan are copies. A Tx and the objects made
+// from it are for one goroutine; the DB is safe for concurrent use.
 //
 // # Cost
 //

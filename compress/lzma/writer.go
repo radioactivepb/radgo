@@ -13,8 +13,11 @@ type WriterOptions struct {
 	// the dictionary size (1 MiB at level 1, 8 MiB at 6, 64 MiB at 9) and
 	// how hard the match finder searches.
 	Level int
-	// DictSize overrides the level's dictionary size if non-zero. The
-	// encoder needs about 5 times this much memory.
+	// DictSize overrides the level's dictionary size if non-zero. Sizes
+	// under 4 KiB are raised to 4 KiB; over 1 GiB is an error. The
+	// encoder needs about 9 times this much memory, plus up to about
+	// 5 MiB of hash tables and buffers (10 to 12 times in all for the 1
+	// to 4 MiB dictionaries of levels 1 to 4).
 	DictSize uint32
 	// LC, LP and PB override the literal context bits (default 3), literal
 	// position bits (0) and position bits (2) when SetLCLPPB is true. For

@@ -13,7 +13,6 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"math"
 	"net"
 	"sync"
@@ -173,7 +172,7 @@ type Conn struct {
 //
 // Dial takes ownership of pc: the returned Conn closes it, and Dial
 // closes it itself when it returns an error. If ctx's deadline passes
-// first, the error matches both ErrHandshakeTimeout and
+// first, the error is ErrHandshakeTimeout, which also matches
 // context.DeadlineExceeded; if ctx is cancelled, it matches
 // context.Canceled.
 func Dial(ctx context.Context, pc net.Conn, tlsConf *tls.Config, cfg *Config) (*Conn, error) {
@@ -246,7 +245,7 @@ func Dial(ctx context.Context, pc net.Conn, tlsConf *tls.Config, cfg *Config) (*
 	case <-ctx.Done():
 		err := ctx.Err()
 		if errors.Is(err, context.DeadlineExceeded) {
-			err = fmt.Errorf("%w: %w", ErrHandshakeTimeout, err)
+			err = ErrHandshakeTimeout // matches context.DeadlineExceeded too
 		}
 		c.CloseWithError(0, "")
 		return nil, err

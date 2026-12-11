@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"testing"
@@ -35,8 +36,20 @@ func TestDialDeadlineWrapsCtxErr(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	_, err := Dial(ctx, pc, &tls.Config{ServerName: "x", NextProtos: []string{"h3"}}, nil)
-	if !errors.Is(err, ErrHandshakeTimeout) || !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("got %v, want ErrHandshakeTimeout and context.DeadlineExceeded", err)
+	if err != ErrHandshakeTimeout || !errors.Is(err, ErrHandshakeTimeout) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got %v, want ErrHandshakeTimeout (==, errors.Is) and context.DeadlineExceeded", err)
+	}
+	if err.Error() != "quic: handshake timeout" {
+		t.Fatalf("text %q changed", err)
+	}
+	// Wrapped, it still matches both; context.DeadlineExceeded does not
+	// match ErrHandshakeTimeout the other way round.
+	w := fmt.Errorf("dial h3: %w", err)
+	if !errors.Is(w, ErrHandshakeTimeout) || !errors.Is(w, context.DeadlineExceeded) {
+		t.Fatalf("wrapped: %v", w)
+	}
+	if errors.Is(context.DeadlineExceeded, ErrHandshakeTimeout) {
+		t.Fatal("context.DeadlineExceeded matches ErrHandshakeTimeout")
 	}
 	if _, err := pc.Write([]byte{0}); !errors.Is(err, net.ErrClosed) {
 		t.Fatalf("pc still open after a failed Dial: %v", err)

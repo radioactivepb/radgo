@@ -1239,3 +1239,9 @@ the painter only the columns inside the clip. A prototype of that
 ClipPath rasterizing the full width) passes radlib's image/gfx tests
 and makes every radui repaint test pass with no radui change. Once a
 radlib release has it, stripCanvas and stripAlign can go.
+
+## Release notes pending
+
+Additions and behaviour changes on main since the last release. Fold these into the next release notes; add a line when a merge changes what a caller sees.
+
+- platform/wayland: raw-layer helpers for bindings defined outside the package: `Proxy.SendDestructor` (drops events that arrive after a destructor request, frees the id on delete_id), `Proxy.NewChild` (registers a child object with its parent's version), `Encoder.NullString` (allow-null string arguments). radui #31, #32, #33.

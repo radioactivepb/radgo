@@ -218,18 +218,40 @@ type subscription struct {
 	rule string
 }
 
-// SessionClient connects to the session bus.
+// SessionClient connects to the session bus. Connecting is bounded by 2
+// seconds; use SessionClientContext to choose the bound or to cancel.
 func SessionClient() (*Client, error) {
-	c, err := Dial()
+	return SessionClientContext(context.Background())
+}
+
+// SessionClientContext connects to the session bus. ctx bounds only the
+// connect and handshake, as for DialContext.
+func SessionClientContext(ctx context.Context) (*Client, error) {
+	network, addr, err := SessionBusAddress()
+	if err != nil {
+		return nil, err
+	}
+	c, err := DialContext(ctx, network, addr)
 	if err != nil {
 		return nil, err
 	}
 	return NewClient(c), nil
 }
 
-// SystemClient connects to the system bus.
+// SystemClient connects to the system bus. Connecting is bounded by 2
+// seconds; use SystemClientContext to choose the bound or to cancel.
 func SystemClient() (*Client, error) {
-	c, err := DialSystem()
+	return SystemClientContext(context.Background())
+}
+
+// SystemClientContext connects to the system bus. ctx bounds only the
+// connect and handshake, as for DialContext.
+func SystemClientContext(ctx context.Context) (*Client, error) {
+	network, addr, err := SystemBusAddress()
+	if err != nil {
+		return nil, err
+	}
+	c, err := DialContext(ctx, network, addr)
 	if err != nil {
 		return nil, err
 	}

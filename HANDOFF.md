@@ -23,7 +23,7 @@ Milestones: [radlib-go](https://git.radon.win/radon/radlib-go/milestones) (v0.5.
 
 **How the lead works:** workers build on short-lived branches; a reviewer who is not the author gates (QA for behaviour changes, the security auditor for security fixes); the lead merges with `git merge --no-ff` after the gates (`CGO_ENABLED=0 go build ./...`, vet and `go test -race` on touched packages, `go run ./internal/apicompat -only-breaks` 0 failing and no unused-line warnings; with no -old it compares against the latest v* tag reachable from HEAD, now v0.5.1), deletes the branch and closes the issue. Every role loads its `rad-engineering-team:engineer-<role>` skill.
 
-**Halt (Josh, 2026-12-11 9:15 AM CT, then "wind down" at 11:34 AM CT):** no work and no workers until Josh says go. Nothing was running when the halt came. When he says go, start with radlib #33 (delete or move to internal/ the panic-only sketch packages, write the Experimental rule in README and API.md), #97, and radui #5 (a11y.Open(ctx, *Options), RunWith, Root.Step; record the break in api-breaks.txt), then the parked branches below.
+**1.0 push (Josh, 2026-12-11 about 4:04 PM CT):** the halt is lifted ("Go"). Josh wants radlib shored up and ready for 1.0 first, then radui. #15 is deferred to v1.1.0, and its API is frozen with the codes marked provisional. No tag without Josh's yes.
 
 ## Halted work
 

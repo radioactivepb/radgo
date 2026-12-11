@@ -112,6 +112,18 @@ func u32(b []byte) uint32 { return binary.BigEndian.Uint32(b) }
 
 func pad4(n int) int { return (n + 3) &^ 3 }
 
+// within reports whether the block of n bytes at off ends inside a buffer
+// of size bytes. When it reports true, off, n and off+n all fit in an int.
+//
+// Header and directory fields are 32-bit. They stay uint32 (or uint64
+// sums) until they are compared with a length or limit held in an int,
+// and are converted to int only after that check: under GOARCH=386,
+// int(uint32) is negative for 2^31 and over, which passed every "greater
+// than" check and then panicked in a slice expression or make.
+func within(off, n uint32, size int) bool {
+	return uint64(off)+uint64(n) <= uint64(size)
+}
+
 func checksum(b []byte) uint32 {
 	var s uint32
 	for len(b) >= 4 {
@@ -163,47 +175,49 @@ func decode1(b []byte, maxSize int) ([]byte, *Metadata, error) {
 		return nil, nil, ErrCorrupt
 	}
 	flavor := u32(b[4:])
-	if int(u32(b[8:])) != len(b) {
+	if uint64(u32(b[8:])) != uint64(len(b)) {
 		return nil, nil, ErrCorrupt
 	}
 	n := int(u16(b[12:]))
 	if n == 0 || u16(b[14:]) != 0 {
 		return nil, nil, ErrCorrupt
 	}
-	total := int(u32(b[16:]))
-	if total > maxSize {
+	total := uint64(u32(b[16:]))
+	if total > uint64(maxSize) {
 		return nil, nil, ErrTooLarge
 	}
-	metaOff, metaLen, metaOrig := int(u32(b[24:])), int(u32(b[28:])), int(u32(b[32:]))
-	privOff, privLen := int(u32(b[36:])), int(u32(b[40:]))
+	metaOff, metaLen, metaOrig := u32(b[24:]), u32(b[28:]), u32(b[32:])
+	privOff, privLen := u32(b[36:]), u32(b[40:])
 	if 44+20*n > len(b) {
 		return nil, nil, ErrCorrupt
 	}
 	type entry struct {
-		tag                   uint32
-		off, comp, orig, csum int
+		tag             uint32
+		off, comp, orig int
+		csum            uint32
 	}
 	es := make([]entry, n)
-	sum := 12 + 16*n
+	sum := uint64(12 + 16*n)
 	for i := range es {
 		d := b[44+20*i:]
-		e := entry{u32(d), int(u32(d[4:])), int(u32(d[8:])), int(u32(d[12:])), int(u32(d[16:]))}
-		if e.off&3 != 0 || e.comp > e.orig || e.off < 44+20*n || e.comp > len(b)-e.off {
+		tag, off, comp, orig := u32(d), u32(d[4:]), u32(d[8:]), u32(d[12:])
+		if off&3 != 0 || comp > orig || uint64(off) < uint64(44+20*n) || !within(off, comp, len(b)) {
 			return nil, nil, ErrCorrupt
 		}
-		if i > 0 && e.tag <= es[i-1].tag {
+		if i > 0 && tag <= es[i-1].tag {
 			return nil, nil, ErrCorrupt // directory must be sorted, no duplicates
 		}
-		sum += pad4(e.orig)
-		if sum > maxSize {
+		sum += (uint64(orig) + 3) &^ 3
+		if sum > uint64(maxSize) {
 			return nil, nil, ErrTooLarge
 		}
-		es[i] = e
+		// off+comp <= len(b) and orig <= sum <= maxSize: all fit an int.
+		es[i] = entry{tag, int(off), int(comp), int(orig), u32(d[16:])}
 	}
 	if total != sum {
 		return nil, nil, ErrCorrupt
 	}
-	out := make([]byte, sum)
+	out := make([]byte, int(sum))
 	offsetTable(out, flavor, n)
 	pos := 12 + 16*n
 	for i, e := range es {
@@ -220,27 +234,29 @@ func decode1(b []byte, maxSize int) ([]byte, *Metadata, error) {
 		}
 		d := out[12+16*i:]
 		binary.BigEndian.PutUint32(d, e.tag)
-		binary.BigEndian.PutUint32(d[4:], uint32(e.csum))
+		binary.BigEndian.PutUint32(d[4:], e.csum)
 		binary.BigEndian.PutUint32(d[8:], uint32(pos))
 		binary.BigEndian.PutUint32(d[12:], uint32(e.orig))
 		pos += pad4(e.orig)
 	}
 	md := &Metadata{}
 	if metaOff != 0 {
-		if metaOff > len(b) || metaLen > len(b)-metaOff || metaOrig > maxSize {
+		if !within(metaOff, metaLen, len(b)) || uint64(metaOrig) > uint64(maxSize) {
 			return nil, nil, ErrCorrupt
 		}
-		x, err := inflate(b[metaOff:metaOff+metaLen], metaOrig)
+		off := int(metaOff)
+		x, err := inflate(b[off:off+int(metaLen)], int(metaOrig))
 		if err != nil {
 			return nil, nil, err
 		}
 		md.XML = x
 	}
 	if privOff != 0 {
-		if privOff > len(b) || privLen > len(b)-privOff {
+		if !within(privOff, privLen, len(b)) {
 			return nil, nil, ErrCorrupt
 		}
-		md.Private = b[privOff : privOff+privLen]
+		off := int(privOff)
+		md.Private = b[off : off+int(privLen)]
 	}
 	return out, md, nil
 }
@@ -334,13 +350,14 @@ func (r *reader) u255() int {
 }
 
 type table2 struct {
-	tag             uint32
-	transformed     bool
-	origLen, srcLen int
-	srcOff          int
-	dstOff, dstLen  int
-	csum            uint32
-	done            bool
+	tag            uint32
+	transformed    bool
+	origLen        int64 // a uint32, so held where it never wraps
+	srcLen         int
+	srcOff         int
+	dstOff, dstLen int
+	csum           uint32
+	done           bool
 }
 
 type font2 struct {
@@ -353,20 +370,20 @@ func decode2(b []byte, maxSize int) ([]byte, *Metadata, error) {
 	r := &reader{b: b}
 	r.take(4)
 	flavor := r.u32()
-	if int(r.u32()) != len(b) {
+	if uint64(r.u32()) != uint64(len(b)) {
 		return nil, nil, ErrCorrupt
 	}
 	n := int(r.u16())
 	r.u16() // reserved
-	total := int(r.u32())
-	compLen := int(r.u32())
+	total := r.u32()
+	compLen := r.u32()
 	r.take(4) // version
-	metaOff, metaLen, metaOrig := int(r.u32()), int(r.u32()), int(r.u32())
-	privOff, privLen := int(r.u32()), int(r.u32())
+	metaOff, metaLen, metaOrig := r.u32(), r.u32(), r.u32()
+	privOff, privLen := r.u32(), r.u32()
 	if r.bad || n == 0 {
 		return nil, nil, ErrCorrupt
 	}
-	if total > maxSize {
+	if uint64(total) > uint64(maxSize) {
 		return nil, nil, ErrTooLarge
 	}
 	tables := make([]table2, n)
@@ -385,25 +402,28 @@ func decode2(b []byte, maxSize int) ([]byte, *Metadata, error) {
 		} else {
 			t.transformed = ver != 0
 		}
-		t.origLen = int(r.base128())
-		t.srcLen = t.origLen
+		orig := r.base128()
+		srcLen := orig
 		if t.transformed {
-			t.srcLen = int(r.base128())
-			if t.tag == tagLoca && t.srcLen != 0 {
+			srcLen = r.base128()
+			if t.tag == tagLoca && srcLen != 0 {
 				return nil, nil, ErrCorrupt
 			}
 			if t.tag != tagGlyf && t.tag != tagLoca && t.tag != tagHmtx {
 				return nil, nil, ErrCorrupt // unknown transform
 			}
 		}
+		t.origLen = int64(orig)
 		t.srcOff = src
-		src += t.srcLen
-		if r.bad || src > maxSize {
-			if r.bad {
-				return nil, nil, ErrCorrupt
-			}
+		if r.bad {
+			return nil, nil, ErrCorrupt
+		}
+		// src <= maxSize here, so maxSize-src cannot overflow.
+		if uint64(srcLen) > uint64(maxSize-src) {
 			return nil, nil, ErrTooLarge
 		}
+		t.srcLen = int(srcLen)
+		src += t.srcLen
 	}
 	uncompressed := src
 	var fonts []font2
@@ -450,29 +470,30 @@ func decode2(b []byte, maxSize int) ([]byte, *Metadata, error) {
 		fonts = append(fonts, f)
 	}
 	compOff := r.off
-	if compLen > len(b)-compOff {
+	if !within(0, compLen, len(b)-compOff) {
 		return nil, nil, ErrCorrupt
 	}
+	compEnd := compOff + int(compLen)
 	// Block order: compressed data, metadata, private data, each 4-aligned.
-	end := pad4(compOff + compLen)
+	end := pad4(compEnd)
 	md := &Metadata{}
 	if metaOff != 0 {
-		if metaOff != end || metaLen > len(b)-metaOff || metaOrig > maxSize {
+		if uint64(metaOff) != uint64(end) || !within(metaOff, metaLen, len(b)) || uint64(metaOrig) > uint64(maxSize) {
 			return nil, nil, ErrCorrupt
 		}
-		x, err := brotliExact(b[metaOff:metaOff+metaLen], metaOrig)
+		x, err := brotliExact(b[end:end+int(metaLen)], int(metaOrig))
 		if err != nil {
 			return nil, nil, err
 		}
 		md.XML = x
-		end = pad4(metaOff + metaLen)
+		end = pad4(end + int(metaLen))
 	}
 	if privOff != 0 {
-		if privOff != end || privLen > len(b)-privOff {
+		if uint64(privOff) != uint64(end) || !within(privOff, privLen, len(b)) {
 			return nil, nil, ErrCorrupt
 		}
-		md.Private = b[privOff : privOff+privLen]
-		end = pad4(privOff + privLen)
+		md.Private = b[end : end+int(privLen)]
+		end = pad4(end + int(privLen))
 	}
 	if end != pad4(len(b)) {
 		return nil, nil, ErrCorrupt
@@ -480,7 +501,7 @@ func decode2(b []byte, maxSize int) ([]byte, *Metadata, error) {
 	if uncompressed < 1 || uncompressed/100 > len(b) {
 		return nil, nil, ErrCorrupt // implausible ratio, as google/woff2
 	}
-	data, err := brotliExact(b[compOff:compOff+compLen], uncompressed)
+	data, err := brotliExact(b[compOff:compEnd], uncompressed)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -12,10 +12,16 @@
 // Time zones come from the Go time package, so the system tzdata (or an
 // embedded time/tzdata) must know the zone.
 //
-// A locale CLDR has no data for ("zz-QQ", "und") formats as "en-US" and
-// drops its -u- keywords, as Intl does when it falls back to its default
-// locale (en-US in Node with no LANG set); a partial match ("fr-QQ")
-// uses its language's data as before.
+// A locale is available when ICU ships it, as V8 decides for
+// Intl.DateTimeFormat. Any other locale formats as "en-US" and drops its
+// -u- keywords, as Intl does when it falls back to its default locale
+// (en-US in Node with no LANG set): one CLDR does not know ("zz-QQ",
+// "und") or one ICU does not ship ("jbo", "la", even "gn", for which CLDR
+// has month names). A partial match ("fr-QQ", or "az-Arab" for "az") uses
+// its language's data and keeps its own tag, and so its region's (or its
+// likely region's) hour cycle: "az-Arab-IQ" gives h12 where Node, which
+// reports "az", gives h23, and "en-Shaw" gives h23 (from GB) where Node,
+// which reports "en", gives h12.
 package datetime
 
 import (
@@ -28,6 +34,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/intl/internal/cldrdata"
+	"git.radon.win/radon/radlib-go/intl/internal/icuhook"
 	"git.radon.win/radon/radlib-go/intl/locale"
 	"git.radon.win/radon/radlib-go/intl/number"
 )
@@ -79,7 +86,8 @@ func Bool(b bool) *bool { return &b }
 type Part struct{ Type, Value string }
 
 // Resolved reports the options in effect, as resolvedOptions() does.
-// Locale is "en-US" for a locale CLDR has no data for.
+// Locale is "en-US" for a locale that is not available (see the package
+// doc).
 type Resolved struct {
 	Locale, Calendar, NumberingSystem, TimeZone string
 	HourCycle                                   string // "" when the format has no hour
@@ -204,7 +212,7 @@ func New(tag string, o Options) (*Formatter, error) {
 		resolvedTag.SetKeyword("ca", ca)
 		icuTag.SetKeyword("ca", ca)
 	}
-	nf, err := number.New(tag, number.Options{UseGrouping: "false", NumberingSystem: o.NumberingSystem})
+	nf, err := icuNumber(tag, number.Options{UseGrouping: "false", NumberingSystem: o.NumberingSystem})
 	if err != nil {
 		return nil, err
 	}
@@ -1019,4 +1027,16 @@ func parseDayPeriods(name, v string) *dayPeriodRules {
 	}
 	dpCache[name] = r
 	return r
+}
+
+// icuNumber is icuhook.NewNumber with number's types: the digits ICU's
+// NumberFormat gives for the locale, not number.New's, which falls back
+// to en-US for a locale without ICU number data (lag) and so would drop
+// its -u-nu- keyword (#107, review comment 2398).
+func icuNumber(tag string, o number.Options) (*number.Formatter, error) {
+	nf, err := icuhook.NewNumber(tag, o)
+	if err != nil {
+		return nil, err
+	}
+	return nf.(*number.Formatter), nil
 }

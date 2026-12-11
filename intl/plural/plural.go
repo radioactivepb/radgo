@@ -1,6 +1,12 @@
 // Package plural selects CLDR plural categories (UTS #35 Part 3 "Language
 // Plural Rules"), cardinal and ordinal, from a number's decimal form, and
 // resolves plural ranges. Data is CLDR 48.2.
+//
+// A locale CLDR has no plural rules for ("zz", "und", "agq") uses en's
+// rules, as Intl.PluralRules resolves it to en-US; so does a string that
+// is not a locale. Which locales have rules goes by cardinal rules: one
+// with cardinal rules and no ordinal ones ("haw") gets root's ordinals,
+// which select Other for every number, as in Intl.PluralRules.
 package plural
 
 import (
@@ -13,8 +19,17 @@ import (
 	"strings"
 	"sync"
 
+	"git.radon.win/radon/radlib-go/intl/internal/icuhook"
 	intllocale "git.radon.win/radon/radlib-go/intl/locale"
 )
+
+func init() {
+	icuhook.HasPluralRules = func(locale string) bool {
+		loadData()
+		_, ok := resolve(locale)
+		return ok
+	}
+}
 
 //go:embed data/plurals.txt.gz
 var dataGz []byte
@@ -299,7 +314,8 @@ func parseRelation(s string) (relation, error) {
 	return r, nil
 }
 
-// Rules are the plural rules of one locale and type.
+// Rules are the plural rules of one locale and type. The zero Rules
+// select Other for every number, as CLDR's root rules do.
 type Rules struct {
 	rules   []rule // evaluated in order; "other" last
 	Samples map[Category]string
@@ -431,6 +447,45 @@ func lookup[T any](m map[string]T, locale string) (T, bool) {
 	return v, ok
 }
 
+// fallbackLocale is the locale whose rules a locale with no cardinal
+// rules of its own uses: Intl.PluralRules makes only locales with CLDR
+// plural rules available and resolves any other to the default locale,
+// en-US (Node 22: zz, und and agq give en's "one" and "other").
+const fallbackLocale = "en"
+
+// resolve returns locale and true when the data has cardinal rules for it
+// (or a prefix or its canonical form), and fallbackLocale and false
+// otherwise. Ordinal and range lookups go by the same test, as V8's
+// availability does: haw has cardinal rules but no ordinal ones and keeps
+// root's ordinals. The data's root entry ("und") does not count: Intl
+// gives en-US for und.
+func resolve(locale string) (string, bool) {
+	l := strings.ReplaceAll(locale, "_", "-")
+	if hasRules(l) {
+		return locale, true
+	}
+	if c, err := intllocale.Canonicalize(l); err == nil && c != l && hasRules(c) {
+		return locale, true
+	}
+	return fallbackLocale, false
+}
+
+// hasRules reports whether l or a prefix of it, other than und, has
+// cardinal rules.
+func hasRules(l string) bool {
+	for l != "" && l != "und" && !strings.HasPrefix(l, "und-") {
+		if _, ok := db.cardinal[l]; ok {
+			return true
+		}
+		i := strings.LastIndexByte(l, '-')
+		if i < 0 {
+			break
+		}
+		l = l[:i]
+	}
+	return false
+}
+
 func lookupChain[T any](m map[string]T, l string) (T, bool) {
 	for l != "" {
 		if v, ok := m[l]; ok {
@@ -449,19 +504,26 @@ func lookupChain[T any](m map[string]T, l string) (T, bool) {
 var otherOnly = &Rules{rules: []rule{{cat: Other}}}
 
 // Cardinal returns the cardinal rules ("1 file, 2 files") for a locale
-// base name such as "en" or "pt-PT".
+// base name such as "en" or "pt-PT". A locale with no CLDR plural rules
+// ("zz", "und", "agq") gets en's, as Intl.PluralRules resolves it to
+// en-US.
 func Cardinal(locale string) *Rules {
 	loadData()
-	if r, ok := lookup(db.cardinal, locale); ok {
+	loc, _ := resolve(locale)
+	if r, ok := lookup(db.cardinal, loc); ok {
 		return r
 	}
 	return otherOnly
 }
 
-// Ordinal returns the ordinal rules ("1st, 2nd") for a locale.
+// Ordinal returns the ordinal rules ("1st, 2nd") for a locale. A locale
+// with no CLDR cardinal rules gets en's ordinals, as in Cardinal; one with
+// cardinal rules but no ordinal ones (haw) gets root's, which are "other"
+// only, as in Intl.PluralRules.
 func Ordinal(locale string) *Rules {
 	loadData()
-	if r, ok := lookup(db.ordinal, locale); ok {
+	loc, _ := resolve(locale)
+	if r, ok := lookup(db.ordinal, loc); ok {
 		return r
 	}
 	return otherOnly
@@ -469,10 +531,12 @@ func Ordinal(locale string) *Rules {
 
 // Range returns the category of a range whose ends have categories start
 // and end (CLDR pluralRanges), as Intl.PluralRules.selectRange does. A
-// pair the data does not list gives Other, as in ICU.
+// pair the data does not list gives Other, as in ICU. A locale with no
+// CLDR cardinal rules uses en's ranges, as in Cardinal.
 func Range(locale string, start, end Category) Category {
 	loadData()
-	if m, ok := lookup(db.ranges, locale); ok {
+	loc, _ := resolve(locale)
+	if m, ok := lookup(db.ranges, loc); ok {
 		if c, ok := m[[2]Category{start, end}]; ok {
 			return c
 		}

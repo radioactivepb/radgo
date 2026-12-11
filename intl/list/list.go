@@ -2,10 +2,14 @@
 // does ("a, b, and c"), from CLDR 48.2 listPatterns, including ICU's
 // Spanish and Hebrew conjunction adjustments.
 //
-// A locale CLDR has no data for ("zz-QQ", "und") formats as "en-US" and
-// drops its -u- keywords, as Intl does when it falls back to its default
-// locale (en-US in Node with no LANG set); a partial match ("fr-QQ")
-// uses its language's data as before.
+// A locale is available only when ICU ships it and has list patterns for
+// it, as V8 decides for Intl.ListFormat. Any other locale formats as
+// "en-US" and drops its -u- keywords, as Intl does when it falls back to
+// its default locale (en-US in Node with no LANG set): one CLDR does not
+// know ("zz-QQ", "und"), one ICU does not ship ("jbo", "la"), and one ICU
+// ships without list patterns ("agq", "bo", "haw"). A partial match
+// ("fr-QQ", or "az-Arab", which ICU does not ship, for "az") uses its
+// language's data and keeps its own tag.
 package list
 
 import (
@@ -15,6 +19,7 @@ import (
 	"unicode"
 
 	"git.radon.win/radon/radlib-go/intl/internal/cldrdata"
+	"git.radon.win/radon/radlib-go/intl/internal/icuhook"
 	"git.radon.win/radon/radlib-go/intl/locale"
 )
 
@@ -23,7 +28,7 @@ import (
 //go:embed data/lists.txt.gz
 var listsGz []byte
 
-var data = cldrdata.New(listsGz)
+var data = cldrdata.NewService(listsGz, cldrdata.ListPatterns)
 
 // Options mirror Intl.ListFormat's.
 type Options struct {
@@ -59,6 +64,29 @@ func parse(p string) pattern {
 // the error of locale.Parse (matching locale.ErrSyntax); an unknown Type
 // or Style is an error too.
 func New(tag string, o Options) (*Formatter, error) {
+	return newFormatter(tag, o, false)
+}
+
+func init() {
+	icuhook.NewList = func(tag, typ, style string) (func([]string) []icuhook.Part, error) {
+		f, err := newFormatter(tag, Options{Type: typ, Style: style}, true)
+		if err != nil {
+			return nil, err
+		}
+		return func(elems []string) []icuhook.Part {
+			ps := f.FormatToParts(elems)
+			out := make([]icuhook.Part, len(ps))
+			for i, p := range ps {
+				out[i] = icuhook.Part(p)
+			}
+			return out
+		}, nil
+	}
+}
+
+// newFormatter is New; with icu set, it resolves tag as ICU's
+// ListFormatter does, without Intl.ListFormat's fallback to en-US.
+func newFormatter(tag string, o Options, icu bool) (*Formatter, error) {
 	t, err := locale.Parse(tag)
 	if err != nil {
 		return nil, err
@@ -81,8 +109,12 @@ func New(tag string, o Options) (*Formatter, error) {
 	default:
 		return nil, fmt.Errorf("list: invalid style %q", o.Style)
 	}
-	t, _ = data.Fallback(t)
-	f.loc = data.Resolve(t)
+	if icu {
+		f.loc = data.ResolveAny(t)
+	} else {
+		t, _ = data.Fallback(t)
+		f.loc = data.Resolve(t)
+	}
 	f.lang = t.Canonical().Language
 	f.resolvedTag = locale.Tag{Language: t.Language, Script: t.Script, Region: t.Region, Variants: t.Variants}.Canonical().String()
 	get := func(part string) pattern {
@@ -97,9 +129,10 @@ func New(tag string, o Options) (*Formatter, error) {
 }
 
 // Locale returns the requested locale without extensions, canonicalized
-// ("de-CH" for "de-CH-u-ca-buddhist"), or "en-US" when CLDR has no data
-// for it ("zz-QQ"), as resolvedOptions().locale does. A partial match
-// keeps its own tag: "fr-QQ" reports "fr-QQ" and formats with fr data.
+// ("de-CH" for "de-CH-u-ca-buddhist"), or "en-US" when it is not
+// available ("zz-QQ", "agq"; see the package doc), as
+// resolvedOptions().locale does. A partial match keeps its own tag:
+// "fr-QQ" reports "fr-QQ" and formats with fr data.
 func (f *Formatter) Locale() string { return f.resolvedTag }
 
 // Format joins the elements.

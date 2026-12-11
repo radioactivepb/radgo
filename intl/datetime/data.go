@@ -22,8 +22,8 @@ var zonesGz []byte
 var supplementalGz []byte
 
 var (
-	calData  = cldrdata.New(gregorianGz)
-	zoneData = cldrdata.New(zonesGz)
+	calData  = cldrdata.NewService(gregorianGz, cldrdata.AnyService)
+	zoneData = cldrdata.NewService(zonesGz, cldrdata.AnyService)
 	suppData = cldrdata.New(supplementalGz)
 )
 

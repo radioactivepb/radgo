@@ -2,10 +2,13 @@
 // Intl.RelativeTimeFormat does ("in 3 days", "yesterday"), from CLDR
 // 48.2 dateFields.
 //
-// A locale CLDR has no data for ("zz-QQ", "und") formats as "en-US" and
-// drops its -u- keywords, as Intl does when it falls back to its default
-// locale (en-US in Node with no LANG set); a partial match ("fr-QQ")
-// uses its language's data as before.
+// A locale is available when ICU ships it, as V8 decides for
+// Intl.RelativeTimeFormat (it takes DateTimeFormat's locales). Any other
+// locale formats as "en-US" and drops its -u- keywords, as Intl does when
+// it falls back to its default locale (en-US in Node with no LANG set):
+// one CLDR does not know ("zz-QQ", "und") or one ICU does not ship
+// ("jbo", "la"). A partial match ("fr-QQ", or "az-Arab" for "az") uses its
+// language's data.
 package reltime
 
 import (
@@ -15,6 +18,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radlib-go/intl/internal/cldrdata"
+	"git.radon.win/radon/radlib-go/intl/internal/icuhook"
 	"git.radon.win/radon/radlib-go/intl/locale"
 	"git.radon.win/radon/radlib-go/intl/number"
 	"git.radon.win/radon/radlib-go/intl/plural"
@@ -25,7 +29,7 @@ import (
 //go:embed data/reltime.txt.gz
 var reltimeGz []byte
 
-var data = cldrdata.New(reltimeGz)
+var data = cldrdata.NewService(reltimeGz, cldrdata.AnyService)
 
 // Options mirror Intl.RelativeTimeFormat's.
 type Options struct {
@@ -76,10 +80,16 @@ func New(tag string, o Options) (*Formatter, error) {
 	default:
 		return nil, fmt.Errorf("reltime: invalid numeric %q", o.Numeric)
 	}
-	if f.nf, err = number.New(tag, number.Options{NumberingSystem: o.NumberingSystem}); err != nil {
+	if f.nf, err = icuNumber(tag, number.Options{NumberingSystem: o.NumberingSystem}); err != nil {
 		return nil, err
 	}
-	f.rules = plural.Cardinal(f.loc)
+	// ICU's RelativeTimeFormat uses root's rules ("other" only) for a
+	// locale without CLDR plural rules (yrl), not en's as
+	// plural.Cardinal gives (#104).
+	f.rules = &plural.Rules{}
+	if icuhook.HasPluralRules(f.loc) {
+		f.rules = plural.Cardinal(f.loc)
+	}
 	return f, nil
 }
 
@@ -165,4 +175,16 @@ func (f *Formatter) get(field, key string) (string, bool) {
 			return "", false
 		}
 	}
+}
+
+// icuNumber is icuhook.NewNumber with number's types: the digits ICU's
+// NumberFormat gives for the locale, not number.New's, which falls back
+// to en-US for a locale without ICU number data (lag) and so would drop
+// its -u-nu- keyword (#107, review comment 2398).
+func icuNumber(tag string, o number.Options) (*number.Formatter, error) {
+	nf, err := icuhook.NewNumber(tag, o)
+	if err != nil {
+		return nil, err
+	}
+	return nf.(*number.Formatter), nil
 }

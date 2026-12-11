@@ -453,19 +453,43 @@ func strokeWidth(bm []uint8, w, h int) float64 {
 }
 
 // smooth applies one pass of a 3x3 majority filter, which removes the
-// single-pixel bumps that would become spurs after thinning.
+// single-pixel bumps that would become spurs after thinning, except that
+// it keeps an ink pixel whose ink neighbours fall into two or more
+// separate runs around it: removing that pixel could cut the ink in
+// two. Every pixel of a stroke 1 px wide is such a pixel (it has only
+// two ink neighbours, so the plain filter erased 1 px strokes entirely,
+// issue #100), while a bump on a wider stroke has its neighbours in one
+// run and still goes. A 1 px stroke's end pixels still go, one per
+// end; extendEnds carries the traced ends back to the ink.
 func smooth(bm []uint8, w, h int) {
 	out := make([]uint8, len(bm))
 	for y := 1; y < h-1; y++ {
 		for x := 1; x < w-1; x++ {
 			i := y*w + x
 			n := bm[i-w-1] + bm[i-w] + bm[i-w+1] + bm[i-1] + bm[i] + bm[i+1] + bm[i+w-1] + bm[i+w] + bm[i+w+1]
-			if n >= 5 {
+			if n >= 5 || bm[i] != 0 && bridges(bm, w, i) {
 				out[i] = 1
 			}
 		}
 	}
 	copy(bm, out)
+}
+
+// bridges reports whether the ink 8-neighbours of pixel i form two or
+// more separate runs going round it (Zhang and Suen's crossing number
+// A(P) ≥ 2). Runs that touch only at a corner count as separate: the
+// two pixels of a 4-connected step in a 1 px line each see their
+// neighbours that way, and both must stay, since this filter removes
+// pixels in parallel and dropping both would cut the line.
+func bridges(bm []uint8, w, i int) bool {
+	nb := [8]uint8{bm[i-w], bm[i-w+1], bm[i+1], bm[i+w+1], bm[i+w], bm[i+w-1], bm[i-1], bm[i-w-1]}
+	runs := 0
+	for k := 0; k < 8; k++ {
+		if nb[k] != 0 && nb[(k+7)%8] == 0 {
+			runs++
+		}
+	}
+	return runs >= 2
 }
 
 // distance is a 3-4 chamfer distance transform (divide by 3 for
@@ -501,9 +525,12 @@ func distance(bm []uint8, w, h int) []int32 {
 
 // findDots finds filled discs clearly thicker than the strokes: the
 // regions where the distance to paper exceeds the stroke width, when
-// they are round.
+// they are round. The core must be more than 7 chamfer units (2⅓ px)
+// from paper whatever the stroke width: where two 1 px strokes cross,
+// smooth fills the corners of the crossing into a 3x3 block whose
+// centre is 7 units from paper, and that is a crossing, not a dot.
 func findDots(bm []uint8, dt []int32, w, h int, sw float64) []Shape {
-	lim := int32(math.Ceil(3 * math.Max(1.6, 1.25*sw)))
+	lim := max(7, int32(math.Ceil(3*1.25*sw)))
 	seen := make([]bool, len(bm))
 	var dots []Shape
 	var stack []int

@@ -57,10 +57,11 @@
 // Experimental: EXPERIMENTAL, WORK IN PROGRESS. Tuned on photos and scans
 // of electrical schematics. Dashed lines come out as separate dashes, and
 // freehand curves that are not circular become chains of short lines.
-// Known issues: arcs drawn 1 px wide trace to no shapes at all; small
-// thick arcs (a quarter turn of radius 9 px or less, 3 px wide) come out
-// as one line, or nothing at radius 5; corners of a rectangle drawn as
-// one closed loop come out cut by a short diagonal; and Line shapes
+// Known issues: small thick arcs (a quarter turn of radius 9 px or
+// less, 3 px wide) come out as one line, or nothing at radius 5; arcs
+// 1 px wide that turn less than a quarter turn may come out as one line,
+// or with the radius several pixels off; corners of a rectangle drawn
+// as one closed loop come out cut by a short diagonal; and Line shapes
 // carry Center {-0.5, -0.5} instead of a zero Center (only P0 and P1
 // mean anything for a Line).
 //
@@ -68,7 +69,10 @@
 // width is within 0.5 px of the drawn width for lines at any angle;
 // free line ends are within half a stroke of the drawn ends; an isolated
 // arc of radius 25 to 100 px, 3 or 4 px wide, comes out as one arc with
-// the radius within half a stroke and the centre within a stroke. The
-// other tests cover a single circle, limits, SubImages and hostile
-// input.
+// the radius within half a stroke and the centre within a stroke.
+// Strokes 1 px wide (onepx_test.go): a line at any angle comes out as
+// one line with its ends within 2.5 px; an arc of radius 25 to 100 px
+// turning a quarter turn or more comes out as one arc with the radius
+// within 1 px; crossings leave no dot. The other tests cover a single
+// circle, limits, SubImages and hostile input.
 package vectorize

@@ -52,7 +52,7 @@ func Int(n int) *int { return &n }
 
 // Resolved holds the options a Formatter uses after defaults and
 // validation, like resolvedOptions() in JavaScript. Digit fields that do
-// not apply are -1.
+// not apply are -1. Locale is "en-US" for a locale CLDR has no data for.
 type Resolved struct {
 	Locale          string
 	NumberingSystem string

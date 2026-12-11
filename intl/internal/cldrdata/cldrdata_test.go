@@ -76,3 +76,25 @@ func TestResolveManyVariants(t *testing.T) {
 		t.Fatalf("Resolve of 256,000 variants took %v", d)
 	}
 }
+
+// TestFallbackIssue102: a tag Resolve maps only to root becomes
+// DefaultLocale with no keywords; any other tag is kept as it is.
+func TestFallbackIssue102(t *testing.T) {
+	s := testStore(t, "und\tk\troot\nen\tk\ten\nen-US\tk\tus\nfr\tk\tfr\n")
+	for _, tc := range []struct {
+		tag, want string
+		ok        bool
+	}{
+		{"zz-QQ", "en-US", false}, {"und", "en-US", false}, {"und-QQ", "en-US", false},
+		{"zz-u-nu-arab", "en-US", false}, {"fr-QQ", "fr-QQ", true}, {"fr-u-nu-arab", "fr-u-nu-arab", true},
+	} {
+		in, err := locale.Parse(tc.tag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := s.Fallback(in)
+		if got.String() != tc.want || ok != tc.ok {
+			t.Errorf("Fallback(%s) = %s, %v; want %s, %v", tc.tag, got, ok, tc.want, tc.ok)
+		}
+	}
+}

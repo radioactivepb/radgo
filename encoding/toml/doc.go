@@ -11,12 +11,14 @@
 // both versions (testdata/toml-test.tar.gz), and encoding each valid test
 // document and parsing it again gives the same values.
 //
-// Nesting is bounded so that hostile input cannot exhaust the stack: the
-// key parts, arrays and inline tables on the path from the document root
-// to any value may together nest at most about 1000 levels (deeper is a
-// *ParseError; under the one-part key in "a = [[...]]" that leaves 999
-// arrays), and Marshal returns an *EncodeError for values nested past its
-// own bound, such as a cycle.
+// Nesting is bounded so that hostile input cannot exhaust the stack:
+// on the path from the document root to any value, each table-header or
+// dotted-key part, array and inline table is one level, except that a key
+// inside an inline table shares its level with the array or inline table
+// it holds. More than 1000 levels is a *ParseError (so "a = [[...]]"
+// allows 999 arrays and "a = {b = {...}}" 998 inline tables), and Marshal
+// returns an *EncodeError for values nested past its own bound, such as a
+// cycle.
 // Input size is not limited; callers reading untrusted input should limit
 // it.
 package toml

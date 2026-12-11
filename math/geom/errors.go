@@ -29,10 +29,12 @@ var (
 	// such as a polygon that [Polygon.Validate] rejects.
 	ErrInvalid = errors.New("geom: invalid input")
 
-	// ErrUnsupported reports an option value this version does not
-	// implement, such as an unknown [FillRule]. It wraps
-	// errors.ErrUnsupported, so errors.Is(err, errors.ErrUnsupported)
-	// also holds for it.
+	// ErrUnsupported is meant to report an option value this version does
+	// not implement, such as an unknown [FillRule] passed to a planned
+	// function. No function in this sketch returns it yet (the stubs that
+	// return an error use the standard library's errors.ErrUnsupported
+	// directly). It wraps errors.ErrUnsupported, so
+	// errors.Is(err, errors.ErrUnsupported) also holds for it.
 	ErrUnsupported = errs.Unsupported("geom: unsupported operation")
 )
 
@@ -41,8 +43,8 @@ var (
 // Ring and Vertex index the input as the function received it: for a
 // []Ring argument Ring is the ring index; for a [MultiPolygon] the rings
 // are counted in the order [MultiPolygon.Rings] lists them. Either is -1
-// when it does not apply. For functions with two inputs (subject and
-// clip), Input is 0 for the first and 1 for the second.
+// when it does not apply. For the planned functions with two inputs
+// (subject and clip), Input is 0 for the first and 1 for the second.
 type InputError struct {
 	// Op is the function that failed, such as "SimplifyDP".
 	Op string

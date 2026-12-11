@@ -76,6 +76,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"sort"
@@ -130,9 +131,13 @@ type Transport struct {
 	Base http.RoundTripper
 	// Store holds entries. Default a 64 MiB MemoryStore.
 	Store Store
-	// MaxEntryBytes is the largest body stored, in bytes. Zero or less
-	// means the default, 8 MiB. A larger response is passed through
-	// without being stored.
+	// MaxEntryBytes is the largest body stored, in bytes. Zero means the
+	// default, 8 MiB. A larger response is passed through without being
+	// stored. A negative value means no limit (the Store's own limit still
+	// applies), for trusted servers only: a response body is then held in
+	// memory while it streams, however large it is, before the Store sees
+	// it. The first request sets the field to the value in effect
+	// (math.MaxInt64 for no limit).
 	MaxEntryBytes int64
 	// HeuristicFraction is the share of (Date - Last-Modified) used as
 	// freshness when a response has no explicit lifetime (RFC 9111
@@ -158,8 +163,11 @@ func (t *Transport) init() {
 		if t.Store == nil {
 			t.Store = &MemoryStore{}
 		}
-		if t.MaxEntryBytes <= 0 {
+		switch {
+		case t.MaxEntryBytes == 0:
 			t.MaxEntryBytes = 8 << 20
+		case t.MaxEntryBytes < 0:
+			t.MaxEntryBytes = math.MaxInt64 // no limit
 		}
 		if t.HeuristicFraction <= 0 {
 			t.HeuristicFraction = 0.1

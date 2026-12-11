@@ -221,9 +221,7 @@ func (f *finder) vertical(p, pt *page, hg, vg [][]int) ([]bool, error) {
 
 // withDefaults fills in the zero (or invalid) options.
 func (o Options) withDefaults() Options {
-	if o.MaxPixels <= 0 {
-		o.MaxPixels = DefaultMaxPixels
-	}
+	o.MaxPixels = maxPixels(o.MaxPixels)
 	if !(o.MinHeight > 0) || math.IsInf(o.MinHeight, 0) {
 		o.MinHeight = 6
 	}
@@ -233,10 +231,29 @@ func (o Options) withDefaults() Options {
 	if !(o.MinConfidence > 0) || math.IsInf(o.MinConfidence, 0) {
 		o.MinConfidence = 0.3
 	}
-	if o.MaxWork <= 0 {
+	switch {
+	case o.MaxWork == 0:
 		o.MaxWork = DefaultMaxWork
+	case o.MaxWork < 0:
+		o.MaxWork = -1 // no limit
 	}
 	return o
+}
+
+// noLimitPixels is the pixel limit for a negative MaxPixels: the most
+// pixels the int32 component labels, and on 32-bit platforms the 4-byte
+// label buffer, can index.
+const noLimitPixels = min(math.MaxInt32, math.MaxInt/4)
+
+// maxPixels returns the pixel limit in effect for a MaxPixels option.
+func maxPixels(n int) int {
+	switch {
+	case n == 0:
+		return DefaultMaxPixels
+	case n < 0:
+		return noLimitPixels
+	}
+	return n
 }
 
 // transpose returns p's components mirrored across the diagonal, so
@@ -254,7 +271,7 @@ func transpose(p *page) *page {
 type finder struct {
 	ctx        context.Context
 	minH, maxH float64
-	work, max  int
+	work, max  int // max < 0: no limit
 }
 
 // stripH is the height in pixels of the row strips that index shapes
@@ -265,7 +282,7 @@ const stripH = 16
 func (f *finder) spend(n int) error {
 	before := f.work
 	f.work += n
-	if f.work > f.max || f.work < before {
+	if f.max >= 0 && (f.work > f.max || f.work < before) {
 		return fmt.Errorf("%w (more than %d comparisons)", ErrWorkBudget, f.max)
 	}
 	if before == 0 || before>>14 != f.work>>14 {

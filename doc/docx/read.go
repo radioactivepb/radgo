@@ -19,7 +19,9 @@ var ErrFormat = errors.New("docx: not a valid document")
 // Options configure reading.
 type Options struct {
 	// MaxPartSize limits the decompressed size of each part (the main
-	// document, images); 0 means 512 MiB.
+	// document, images), in bytes; 0 means 512 MiB. A negative value means
+	// no limit, for trusted files only: a zip entry of a few KiB can then
+	// decompress to more bytes than memory holds.
 	MaxPartSize int64
 	// NoImages skips loading image data (Image.Data stays nil).
 	NoImages bool

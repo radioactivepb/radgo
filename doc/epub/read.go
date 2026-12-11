@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/url"
 	"os"
 	"path"
@@ -28,8 +29,10 @@ var (
 
 // Options configure reading.
 type Options struct {
-	// MaxItemSize limits the decompressed size of each item read; 0
-	// means 256 MiB.
+	// MaxItemSize limits the decompressed size of each item read, in
+	// bytes; 0 means 256 MiB. A negative value means no limit, for
+	// trusted files only: a zip entry of a few KiB can then decompress to
+	// more bytes than memory holds.
 	MaxItemSize int64
 }
 
@@ -148,9 +151,7 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Book, error) {
 	if opt != nil {
 		b.opt = *opt
 	}
-	if b.opt.MaxItemSize <= 0 {
-		b.opt.MaxItemSize = 256 << 20
-	}
+	b.opt.MaxItemSize = maxItemSize(&b.opt)
 	for _, f := range zr.File {
 		b.files[f.Name] = f
 	}
@@ -504,4 +505,16 @@ func (it *Item) Read() ([]byte, error) {
 		return data, nil
 	}
 	return nil, ErrEncrypted
+}
+
+// maxItemSize returns the item limit in effect: math.MaxInt64-1 for no
+// limit, so that readRaw can add one to it.
+func maxItemSize(o *Options) int64 {
+	switch {
+	case o.MaxItemSize == 0:
+		return 256 << 20
+	case o.MaxItemSize < 0:
+		return math.MaxInt64 - 1 // no limit
+	}
+	return o.MaxItemSize
 }

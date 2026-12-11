@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -77,10 +78,13 @@ type Store interface {
 // body, whose Close does nothing.
 type MemoryStore struct {
 	// MaxBytes bounds the store, in bytes (bodies plus an estimate for
-	// URL and headers). Zero or less means the default, 64 MiB, applied at
-	// first use. Put refuses an entry larger than MaxBytes/8 with an error
-	// (and drops any old entry for the key), and evicts the least recently
-	// used entries while the total is over MaxBytes.
+	// URL and headers). Zero means the default, 64 MiB, applied at first
+	// use. Put refuses an entry larger than MaxBytes/8 with an error (and
+	// drops any old entry for the key), and evicts the least recently
+	// used entries while the total is over MaxBytes. A negative value
+	// means no limit (set to math.MaxInt64 at first use), for trusted
+	// servers only: the store then keeps every response in memory until
+	// the process runs out.
 	MaxBytes int64
 
 	mu    sync.Mutex
@@ -101,8 +105,11 @@ func (s *MemoryStore) init() {
 		s.items = map[string]*list.Element{}
 		s.lru = list.New()
 	}
-	if s.MaxBytes <= 0 {
+	switch {
+	case s.MaxBytes == 0:
 		s.MaxBytes = 64 << 20
+	case s.MaxBytes < 0:
+		s.MaxBytes = math.MaxInt64 // no limit
 	}
 }
 
@@ -219,8 +226,10 @@ type DiskStore struct {
 	// an existing Dir keeps its mode. An empty Dir means the current
 	// directory (as resolved at each call).
 	Dir string
-	// MaxBytes bounds the store's files, in bytes. Zero or less means the
-	// default, 256 MiB, applied at first use. Only the store's own files
+	// MaxBytes bounds the store's files, in bytes. Zero means the default,
+	// 256 MiB, applied at first use. A negative value means no limit (set
+	// to math.MaxInt64 at first use), for trusted servers only: the store
+	// then grows until the disk is full. Only the store's own files
 	// count: entry files (metadata and body) and leftover temporary files,
 	// as found by a scan at first use. Other files and directories under
 	// Dir are neither counted nor removed. Put refuses a body larger than
@@ -256,8 +265,11 @@ func (s *DiskStore) scanLocked() {
 		return
 	}
 	s.init = true
-	if s.MaxBytes <= 0 {
+	switch {
+	case s.MaxBytes == 0:
 		s.MaxBytes = 256 << 20
+	case s.MaxBytes < 0:
+		s.MaxBytes = math.MaxInt64 // no limit
 	}
 	s.size = 0
 	s.walkLocked(func(p string, fi os.FileInfo) { s.size += fi.Size() })

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -23,7 +24,10 @@ var ErrTooLarge = errors.New("rtf: document too large")
 
 // Options configure reading.
 type Options struct {
-	// MaxSize limits the input size; 0 means 256 MiB.
+	// MaxSize limits the input size, in bytes; 0 means 256 MiB. A
+	// negative value means no limit, for trusted input only: Read holds
+	// the whole input in memory, so an endless or huge stream can then
+	// use up memory.
 	MaxSize int64
 	// NoImages skips pictures.
 	NoImages bool
@@ -54,9 +58,7 @@ func Read(r io.Reader, opt *Options) (*docx.Document, error) {
 	if opt != nil {
 		o = *opt
 	}
-	if o.MaxSize <= 0 {
-		o.MaxSize = 256 << 20
-	}
+	o.MaxSize = maxSize(&o)
 	data, err := io.ReadAll(io.LimitReader(r, o.MaxSize+1))
 	if err != nil {
 		return nil, err
@@ -704,4 +706,16 @@ func hyperlink(instr string) string {
 		return url + "#" + anchor
 	}
 	return url
+}
+
+// maxSize returns the input limit in effect: math.MaxInt64-1 for no
+// limit, so that Read can add one to it.
+func maxSize(o *Options) int64 {
+	switch {
+	case o.MaxSize == 0:
+		return 256 << 20
+	case o.MaxSize < 0:
+		return math.MaxInt64 - 1 // no limit
+	}
+	return o.MaxSize
 }

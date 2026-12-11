@@ -82,8 +82,9 @@ succeeds, else by the running `Read` before it returns.
 
 ## 4. Limits
 
-Names match `web/fetch.Limits`. Zero or negative means the default;
-nothing means unlimited.
+Names match `web/fetch.Limits`. Zero means the default; a negative
+value means no limit, for trusted servers only (DECISIONS.md 2026-12-09,
+#108). Enforcement must treat a negative field as no limit.
 
 - `MaxDecodedBytes`, 1 GiB, per stage (empty DEFLATE blocks can hide
   work in a middle stage).

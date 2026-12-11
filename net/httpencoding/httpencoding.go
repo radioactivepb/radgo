@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 
@@ -64,36 +65,45 @@ const (
 // Transport and NewReader copy it, so changing it later has no effect on
 // bodies already being decoded.
 //
-// The zero Limits means every default. Each field's zero or negative
-// value means its default; no value means "unlimited". To allow more, set
-// a larger value; math.MaxInt64 removes the size cap, and math.MaxInt
-// removes the ratio cap (on 32-bit platforms it still trips above about
-// 2 billion decoded bytes per wire byte).
+// The zero Limits means every default. Each field's zero value means its
+// default and a negative value means no limit, for trusted servers only:
+// with no limits, a body of a few KiB can decode to more bytes than the
+// machine has memory or disk for.
 // The field names match web/fetch's Limits.
 type Limits struct {
 	// MaxDecodedBytes caps the bytes each stage of a chain outputs,
 	// including the final body, in bytes. Zero means
-	// DefaultMaxDecodedBytes (1 GiB). Going over makes Read return an
+	// DefaultMaxDecodedBytes (1 GiB); a negative value means no limit
+	// (trusted servers only, see Limits). Going over makes Read return an
 	// error matching ErrTooLarge, after the bytes within the cap.
 	MaxDecodedBytes int64
 	// MaxExpansion caps a stage's output bytes per wire byte read so far
 	// (a ratio), checked once the stage has output ExpansionGrace bytes,
 	// as out/MaxExpansion > wire (a division, so a huge value cannot
-	// overflow). Zero means DefaultMaxExpansion (1000). Going over makes
+	// overflow). Zero means DefaultMaxExpansion (1000); a negative value
+	// means no limit (trusted servers only, see Limits). Going over makes
 	// Read return an error matching ErrExpansion and ErrTooLarge.
 	MaxExpansion int
 }
 
+// maxDecoded returns the size cap: math.MaxInt64 for no limit.
 func (l *Limits) maxDecoded() int64 {
-	if l == nil || l.MaxDecodedBytes <= 0 {
+	switch {
+	case l == nil || l.MaxDecodedBytes == 0:
 		return DefaultMaxDecodedBytes
+	case l.MaxDecodedBytes < 0:
+		return math.MaxInt64 // no limit
 	}
 	return l.MaxDecodedBytes
 }
 
+// maxExpansion returns the ratio cap, or -1 for no limit.
 func (l *Limits) maxExpansion() int {
-	if l == nil || l.MaxExpansion <= 0 {
+	switch {
+	case l == nil || l.MaxExpansion == 0:
 		return DefaultMaxExpansion
+	case l.MaxExpansion < 0:
+		return -1 // no limit
 	}
 	return l.MaxExpansion
 }
@@ -102,7 +112,8 @@ func (l *Limits) maxExpansion() int {
 // bytes is over the ratio. It divides rather than multiplies so that a
 // huge MaxExpansion cannot overflow.
 func (l *Limits) expanded(out, wire int64) bool {
-	return out > ExpansionGrace && out/int64(l.maxExpansion()) > wire
+	m := l.maxExpansion()
+	return m > 0 && out > ExpansionGrace && out/int64(m) > wire
 }
 
 // Errors. Test for them with errors.Is: every decoding failure arrives as

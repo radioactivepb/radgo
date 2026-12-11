@@ -20,7 +20,9 @@ var ErrFormat = errors.New("xlsx: not a valid workbook")
 // Options configure reading.
 type Options struct {
 	// MaxPartSize limits the decompressed size of each part of the file
-	// (sheets, shared strings); 0 means 512 MiB.
+	// (sheets, shared strings), in bytes; 0 means 512 MiB. A negative
+	// value means no limit, for trusted files only: a zip entry of a few
+	// KiB can then decompress to more bytes than memory holds.
 	MaxPartSize int64
 }
 

@@ -70,3 +70,40 @@ func trainedDict(t *testing.T) []byte {
 	}
 	return b
 }
+
+// TestZeroReader checks that a zero Reader, not made with NewReader,
+// returns an error from Read and WriteTo instead of panicking (#97
+// comment 4238, nit 2), and that Close still works.
+func TestZeroReader(t *testing.T) {
+	var z zstd.Reader
+	if n, err := z.Read(make([]byte, 8)); n != 0 || err == nil || err == io.EOF {
+		t.Errorf("Read on a zero Reader: %d, %v; want 0 and an error", n, err)
+	}
+	var z2 zstd.Reader
+	if n, err := z2.WriteTo(io.Discard); n != 0 || err == nil {
+		t.Errorf("WriteTo on a zero Reader: %d, %v; want 0 and an error", n, err)
+	}
+	var z3 zstd.Reader
+	if err := z3.Close(); err != nil {
+		t.Errorf("Close on a zero Reader: %v", err)
+	}
+}
+
+// TestDCZErrors checks that DecodeDCZ's header and dictionary errors
+// match ErrFormat and ErrDictMissing (#97 comment 4238, nit 3).
+func TestDCZErrors(t *testing.T) {
+	dict := bytes.Repeat([]byte("dictionary "), 100)
+	c, err := zstd.EncodeDCZ([]byte("hello"), dict, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := zstd.DecodeDCZ([]byte("plain"), dict); !errors.Is(err, zstd.ErrFormat) {
+		t.Errorf("no dcz header: %v, want ErrFormat", err)
+	}
+	if _, err := zstd.DecodeDCZ(c, []byte("other")); !errors.Is(err, zstd.ErrDictMissing) {
+		t.Errorf("wrong dictionary: %v, want ErrDictMissing", err)
+	}
+	if got, err := zstd.DecodeDCZ(c, dict); err != nil || string(got) != "hello" {
+		t.Errorf("right dictionary: %q, %v", got, err)
+	}
+}

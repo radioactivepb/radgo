@@ -84,11 +84,12 @@ var ErrCorrupt = errors.New("zstd: corrupt stream")
 
 // ErrFormat reports data that does not start with a Zstandard or
 // skippable frame magic number: not a Zstandard stream, or garbage after
-// the last frame.
+// the last frame. DecodeDCZ also wraps it for input with no dcz header.
 var ErrFormat = errors.New("zstd: not a Zstandard frame")
 
 // ErrDictMissing reports a frame that names a dictionary ID none of the
-// given dictionaries has.
+// given dictionaries has. DecodeDCZ also wraps it when the dictionary's
+// SHA-256 does not match the one the dcz header names.
 var ErrDictMissing = errors.New("zstd: frame needs a dictionary that was not given")
 
 // ErrChecksum reports a frame whose content checksum does not match.
@@ -254,7 +255,8 @@ func newReader(r io.Reader, maxWindow int, dicts []*Dict) *Reader {
 }
 
 // Reader decompresses a stream of Zstandard frames. Make one with
-// NewReader, NewReaderDict or NewReaderOptions. It decodes one block at a
+// NewReader, NewReaderDict or NewReaderOptions; a zero Reader returns an
+// error from Read and WriteTo. It decodes one block at a
 // time as its output is consumed, in the calling goroutine (it starts
 // none), and is for use by one goroutine at a time.
 type Reader struct {
@@ -310,6 +312,11 @@ func (z *Reader) WriteTo(w io.Writer) (int64, error) {
 // is called only when all output so far has been consumed.
 func (z *Reader) advance() {
 	d := &z.d
+	if d.r == nil {
+		// A zero Reader, not made with NewReader.
+		z.err = errors.New("zstd: Reader has no source (make one with NewReader)")
+		return
+	}
 	if !z.inFrame {
 		if z.err = d.nextFrame(); z.err != nil {
 			return

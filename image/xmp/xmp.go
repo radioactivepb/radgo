@@ -14,6 +14,11 @@
 //
 // A Packet can be changed with Set and Delete and written back with
 // Marshal; locating packets inside image files is the job of image/meta.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package xmp
 
 import (

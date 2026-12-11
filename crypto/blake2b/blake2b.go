@@ -11,6 +11,11 @@
 //	}
 //	h.Write(data)
 //	digest := h.Sum(nil)
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package blake2b
 
 import (

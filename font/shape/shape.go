@@ -34,6 +34,11 @@
 //
 // The full copyright notices are in the NOTICE file at the repository
 // root; keep it with binaries that include this package.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package shape
 
 import (

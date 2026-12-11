@@ -4,6 +4,11 @@
 // maps them into the process. The file descriptor can be passed to another
 // process (for example a Wayland compositor) that maps the same pages. It
 // builds on Linux only: on other systems it has no Go files to compile.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package memfd
 
 import (

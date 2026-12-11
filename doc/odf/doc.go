@@ -17,4 +17,9 @@
 //
 // Not supported: presentations and drawings, writing, encrypted files,
 // and recalculating formulas.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package odf

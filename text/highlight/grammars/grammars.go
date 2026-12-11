@@ -18,6 +18,11 @@
 // add grammars of your own, start from New, which returns a fresh
 // highlight.Registry with every bundled grammar already in it, or call
 // Register on a registry you have.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package grammars
 
 import (

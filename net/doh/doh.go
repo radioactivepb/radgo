@@ -3,6 +3,11 @@
 // Encrypted Client Hello keys), caches answers by TTL, and can stand in for
 // the system resolver through a *net.Resolver so that net/http and every
 // other net user resolve over HTTPS.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package doh
 
 import (

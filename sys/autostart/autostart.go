@@ -12,6 +12,11 @@
 //	})
 //	on, err := autostart.Enabled("org.example.App")
 //	err = autostart.Disable(ctx, "org.example.App")
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package autostart
 
 import (

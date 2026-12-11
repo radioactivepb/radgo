@@ -64,4 +64,9 @@
 // root and the free list, so many small writes are best batched into one
 // transaction. The free list is rewritten whole at every commit, which makes
 // a database with millions of free pages commit slowly; Check lists them.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package kv

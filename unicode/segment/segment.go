@@ -56,6 +56,11 @@
 // GraphemeBreakTest.txt (853 cases), WordBreakTest.txt (1,944) and
 // SentenceBreakTest.txt (512) of that version with no failures. Grapheme
 // clusters are the extended clusters (with rule GB9c for Indic conjuncts).
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package segment
 
 import (

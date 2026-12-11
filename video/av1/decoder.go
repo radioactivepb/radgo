@@ -10,6 +10,11 @@
 // (Section 5 of the specification), as stored in ISOBMFF/MP4, Matroska and
 // AVIF, and returns the frames they show. Annex B streams need their
 // length fields removed first.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package av1
 
 import (

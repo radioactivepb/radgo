@@ -9,6 +9,11 @@
 // one CLDR does not know ("zz-QQ", "und") or one ICU does not ship
 // ("jbo", "la"). A partial match ("fr-QQ", or "az-Arab" for "az") uses its
 // language's data.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package reltime
 
 import (

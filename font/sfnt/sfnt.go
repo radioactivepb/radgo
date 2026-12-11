@@ -6,6 +6,11 @@
 // Coordinates are in font units (see UnitsPerEm) with y pointing up, as in
 // the font file. WOFF and WOFF2 must be unwrapped to plain sfnt bytes first.
 // CFF2 (variable OpenType) outlines and font variations are not supported.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package sfnt
 
 import (

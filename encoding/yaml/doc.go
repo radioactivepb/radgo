@@ -27,4 +27,9 @@
 // Known limits: comments are dropped; Marshal writes block style with no
 // line folding; "k: a: b"-style nested implicit keys after an implicit
 // empty key (": a: b") are accepted, as in libyaml.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package yaml

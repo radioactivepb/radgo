@@ -15,6 +15,11 @@
 // "la"), and one ICU ships without number data ("lag", "za"). A partial
 // match ("fr-QQ", or "az-Arab", which ICU does not ship, for "az") uses
 // its language's data and keeps its own tag.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package number
 
 import (

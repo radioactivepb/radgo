@@ -12,6 +12,11 @@
 //
 // Output was checked against the CLDR CollationTest files and against
 // Node 22's Intl.Collator.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package collate
 
 import (

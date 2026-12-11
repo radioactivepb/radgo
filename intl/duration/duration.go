@@ -14,6 +14,11 @@
 // "lag". A partial match ("fr-QQ") uses its language's data. Unit lists
 // use the resolved locale's ICU list patterns, or root's where ICU has
 // none ("bo"), as ICU's ListFormatter does, not Intl.ListFormat's en-US.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package duration
 
 import (

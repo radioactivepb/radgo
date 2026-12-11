@@ -4,6 +4,11 @@
 //
 // It does not read fontconfig configuration; it looks in the directories
 // fontconfig and macOS use by default.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package sysfont
 
 import (

@@ -1,6 +1,11 @@
 // Package qpack encodes and decodes HTTP/3 field sections (RFC 9204) using
 // only the static table. Peers are told the dynamic table capacity is 0, so
 // conforming encoders never refer to a dynamic table.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package qpack
 
 import (

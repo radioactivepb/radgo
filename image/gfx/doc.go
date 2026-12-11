@@ -21,4 +21,9 @@
 // Coordinates are float64 in device pixels before any transform. Pixel
 // (x, y) covers the square from (x, y) to (x+1, y+1), so a rectangle with
 // integer edges fills whole pixels exactly.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package gfx

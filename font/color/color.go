@@ -20,6 +20,11 @@
 // All tables come from untrusted files. Reads are bounds checked, the
 // paint graph is walked with HarfBuzz's limits on depth, edges, cycles and
 // total work, and nothing in this package panics on malformed data.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package color
 
 import (

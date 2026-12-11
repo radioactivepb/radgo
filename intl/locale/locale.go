@@ -3,6 +3,11 @@
 // Unicode extensions, CLDR alias replacement, likely subtags (Maximize and
 // Minimize), parent locales for data fallback, and lookup matching.
 // Data is CLDR 48.2.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package locale
 
 import (

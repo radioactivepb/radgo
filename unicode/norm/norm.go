@@ -47,6 +47,11 @@
 // combining marks is sorted in O(n log n). There is no stream-safe limit on
 // the length of a run of combining marks (UAX #15 section 13), so memory for
 // one run grows with it.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package norm
 
 import (

@@ -44,4 +44,9 @@
 // for a prebuilt binary; flatpak-builder then builds, installs or exports
 // it. AppImages update themselves with app/update (or AppImageUpdate,
 // through UpdateInfo); Flatpaks update through Flatpak.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package pack

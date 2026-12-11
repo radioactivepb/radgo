@@ -9,6 +9,11 @@
 // Domains may be
 // given in Unicode or ASCII (Punycode) form; results keep the form of the
 // input, lowercased.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package psl
 
 import (

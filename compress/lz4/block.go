@@ -6,6 +6,11 @@
 // at acceleration 1) or, at higher levels, with hash chains and lazy
 // matching (like LZ4HC). Frames are read with linked or independent blocks,
 // block and content checksums, and the legacy format written by `lz4 -l`.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package lz4
 
 import (

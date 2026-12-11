@@ -14,6 +14,11 @@
 // and image/iptc, or use the Parse methods. Rewrite and Strip handle
 // JPEG, PNG and WebP. Pixel dimensions are not part of the metadata:
 // use image.DecodeConfig.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package meta
 
 import (

@@ -23,4 +23,9 @@
 //
 // ES256K, Ed448 and X448 are not supported: the standard library has no
 // secp256k1 or Curve448.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package jose

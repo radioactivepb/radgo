@@ -59,6 +59,11 @@
 // the default 128 MiB window limit, which covers every window RFC 9842
 // lets a dcz encoder use. Both refuse a dictionary over DCZMaxDict
 // (128 MiB) with ErrDictTooLarge.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package zstd
 
 import (

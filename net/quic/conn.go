@@ -1,5 +1,10 @@
 // Package quic is a QUIC version 1 client (RFC 9000, 9001, 9002) built on
 // the standard library's crypto/tls QUIC support.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package quic
 
 import (

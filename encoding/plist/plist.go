@@ -27,6 +27,11 @@
 // errors. Values above MaxInt64 up to MaxUint64 decode as uint64. White
 // space around the number is accepted, including trailing white space,
 // which Apple's parser rejects.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package plist
 
 import (

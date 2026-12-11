@@ -406,7 +406,7 @@ Building blocks for desktop applications.
 | Package | What it does |
 |---|---|
 | `storage/lru` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: bounded in-memory caches (LRU and others). |
-| `storage/kv` | Embedded single-file key-value store. Named buckets of ordered keys in copy-on-write B+trees, snapshot read transactions alongside one write transaction, atomic and durable commits through two checksummed meta pages, overflow pages for large values, cursors and range scans, flock locking, `Check` for the whole file. |
+| `storage/kv` | Embedded single-file key-value store. Named buckets of ordered keys in copy-on-write B+trees, snapshot read transactions alongside one write transaction, atomic and durable commits through two checksummed meta pages, overflow pages for large values, cursors and range scans, file locking (flock on Unix, LockFileEx on Windows), `Check` for the whole file. |
 
 ### internal
 

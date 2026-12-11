@@ -154,6 +154,9 @@ func TestErrors(t *testing.T) {
 }
 
 func TestLocking(t *testing.T) {
+	if !fileLocking {
+		t.Skip("no file locking on this platform")
+	}
 	db, path := tmpDB(t, nil)
 	if _, err := Open(path, nil); err != ErrLocked {
 		t.Errorf("second writer: %v", err)

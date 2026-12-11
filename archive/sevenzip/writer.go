@@ -97,7 +97,8 @@ type FileHeader struct {
 }
 
 // Writer writes a 7z archive. It needs an io.WriteSeeker because the
-// archive starts with a pointer to the header, which comes last.
+// archive starts with a pointer to the header, which comes last. A Writer
+// is for use by one goroutine at a time.
 type Writer struct {
 	ws    io.WriteSeeker
 	bw    *bufio.Writer

@@ -101,6 +101,11 @@ func cleanup(shapes []Shape, dots []Shape, sw float64, o Options) []Shape {
 	ix := newTouchIndex(all, reach)
 	var out []Shape
 	for i, s := range all {
+		// Closing joints can pull both ends of a short piece between
+		// two close junctions (where 1 px strokes cross) onto one point.
+		if s.Kind == Line && s.Length() < 0.5 {
+			continue
+		}
 		if s.Kind == Line && s.Length() < o.MinLength {
 			if !ix.touches(s.P0, all, i, reach) && !ix.touches(s.P1, all, i, reach) {
 				continue

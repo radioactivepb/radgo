@@ -479,7 +479,10 @@ results (below). Browsers don't index classes either.
 
 [limits.go](limits.go). A zero field means the default; a negative
 field means no limit (trusted input only), as DECISIONS.md (2026-12-09)
-rules for size and count limits (#108).
+rules for size and count limits (#108). Nothing enforces `Limits` yet;
+when enforcement is built, every comparison against a `Limits` field
+must treat a negative value as no limit (`l.MaxNodes >= 0 && n >
+l.MaxNodes`).
 
 | Limit | Default | Parser | Script / Go API |
 |---|---|---|---|

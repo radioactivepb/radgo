@@ -585,6 +585,10 @@ func axRole(n *Node) (role, subrole string, static bool) {
 		return "AXTextField", "", false
 	case RoleTextArea:
 		return "AXTextArea", "", false
+	case RoleTerminal:
+		// Terminal.app and iTerm2 expose their screens as text areas;
+		// NSAccessibility has no terminal role.
+		return "AXTextArea", "", false
 	case RolePassword:
 		return "AXTextField", "AXSecureTextField", false
 	case RoleSlider:

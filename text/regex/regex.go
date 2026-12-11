@@ -336,18 +336,48 @@ func (m *Match) Named(name string) (int, int) {
 // the whole match.
 // Every other matching method runs through ExecUTF16 and has the same
 // bounds, but only ExecUTF16 reports the error.
-func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (m *Match, err error) {
+//
+// To match without allocating, use AppendExecUTF16.
+func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (*Match, error) {
+	groups, err := re.AppendExecUTF16(nil, input, lastIndex)
+	if groups == nil {
+		return nil, err
+	}
+	return &Match{Groups: groups, re: re}, err
+}
+
+// AppendExecUTF16 is ExecUTF16 that appends the match to dst instead of
+// allocating a Match: on a match it appends the start and end pairs of
+// group 0 and each capturing group, 2*(NumGroups()+1) ints laid out as
+// Match.Groups, and returns the extended slice. With no match, or with an
+// error, it returns dst unchanged. It neither keeps input nor dst; with
+// a dst of enough capacity, such as the previous result resliced to
+// [:0], it does not allocate:
+//
+//	var groups []int
+//	var err error
+//	for at := 0; ; {
+//		groups, err = re.AppendExecUTF16(groups[:0], input, at)
+//		if err != nil || len(groups) == 0 {
+//			break
+//		}
+//		// use groups[0], groups[1], ...
+//		at = max(groups[1], at+1)
+//	}
+//
+// Matching, flags and bounds are as for ExecUTF16.
+func (re *Regexp) AppendExecUTF16(dst []int, input []uint16, lastIndex int) ([]int, error) {
 	if !re.flags.Global && !re.flags.Sticky || lastIndex < 0 {
 		lastIndex = 0 // lastIndex is ToLength of the property: never negative
 	}
 	if len(input) > 1<<31-2 {
-		return nil, ErrStackLimit
+		return dst, ErrStackLimit
 	}
 	attempt, search := re.limits(len(input))
-	_, _, err = re.exec(input, lastIndex, attempt, search, func(caps []int) {
-		m = &Match{Groups: append([]int(nil), caps...), re: re}
+	_, _, err := re.exec(input, lastIndex, attempt, search, func(caps []int) {
+		dst = append(dst, caps...)
 	})
-	return m, err
+	return dst, err
 }
 
 // exec is ExecUTF16 with the budgets given (zero means unlimited). On a

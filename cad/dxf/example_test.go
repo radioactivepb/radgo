@@ -16,7 +16,7 @@ func Example() {
 		&drawing.Text{Insert: drawing.Point{Y: 5}, Height: 2.5, Value: "M1"},
 	)
 	var buf bytes.Buffer
-	if err := dxf.Write(&buf, d, &dxf.Options{Version: dxf.R2000}); err != nil {
+	if err := dxf.Write(&buf, d, &dxf.WriteOptions{Version: dxf.R2000}); err != nil {
 		panic(err)
 	}
 	back, err := dxf.Read(&buf, nil)

@@ -174,6 +174,8 @@ type Client struct {
 	done   chan struct{}
 	closed chan struct{}
 	once   sync.Once
+	// closeErr is Conn.Close's result, set inside once.
+	closeErr error
 }
 
 // pending is a call waiting for its reply.
@@ -286,12 +288,18 @@ func (c *Client) Conn() *Conn { return c.conn }
 // Done is closed when the connection ends.
 func (c *Client) Done() <-chan struct{} { return c.done }
 
-// Close closes the connection; calls in progress return ErrClosed.
+// Close closes the connection; calls in progress return ErrClosed. It
+// waits for the reader to stop, then returns the error from closing the
+// connection (Conn.Close), nil if it closed cleanly. The connection is
+// closed only once: later calls wait the same way and return the same
+// result.
 func (c *Client) Close() error {
-	c.once.Do(func() { close(c.closed) })
-	c.conn.Close()
+	c.once.Do(func() {
+		close(c.closed)
+		c.closeErr = c.conn.Close()
+	})
 	<-c.done
-	return nil
+	return c.closeErr
 }
 
 func (c *Client) read() {

@@ -4,14 +4,22 @@ package ast
 type ScopeKind uint8
 
 const (
+	// ScopeScript is the top-level scope of a script. It is the zero value.
 	ScopeScript ScopeKind = iota
+	// ScopeModule is the top-level scope of a module.
 	ScopeModule
+	// ScopeEval is the scope of eval code.
 	ScopeEval
+	// ScopeFunction is a function body scope.
 	ScopeFunction
+	// ScopeBlock is a block scope.
 	ScopeBlock
+	// ScopeCatch is the scope of a catch clause.
 	ScopeCatch
+	// ScopeClass is a class scope.
 	ScopeClass
 	ScopeFuncName // holds a named function expression's own name
+	// ScopeWith is the scope of a with statement body.
 	ScopeWith
 )
 
@@ -57,16 +65,22 @@ func (s *Scope) Declare(b *Binding) {
 type BindingKind uint8
 
 const (
+	// BindVar is a var binding. It is the zero value.
 	BindVar BindingKind = iota
+	// BindLet is a let binding.
 	BindLet
+	// BindConst is a const binding.
 	BindConst
+	// BindClass is a class declaration binding.
 	BindClass
 	BindFunc  // function declaration
 	BindParam // formal parameter
 	BindCatch // catch parameter
+	// BindImport is an imported name.
 	BindImport
 	BindFuncName  // named function expression's own name
 	BindArguments // implicit arguments object
+	// BindUsing is a using or await using binding.
 	BindUsing
 )
 

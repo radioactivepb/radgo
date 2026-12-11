@@ -50,8 +50,11 @@ type Pattern interface {
 // Span holds the source range of a node.
 type Span struct{ From, To Pos }
 
+// Start returns the offset of the first byte of the node.
 func (s Span) Start() Pos { return s.From }
-func (s Span) End() Pos   { return s.To }
+
+// End returns the offset just past the last byte of the node.
+func (s Span) End() Pos { return s.To }
 
 // ---------------------------------------------------------------------------
 // Programs
@@ -85,12 +88,16 @@ type PrivateName struct {
 	Name string // without the '#'
 }
 
+// NullLit is the null literal.
 type NullLit struct{ Span }
+
+// BoolLit is a boolean literal.
 type BoolLit struct {
 	Span
 	Value bool
 }
 
+// NumLit is a numeric literal.
 type NumLit struct {
 	Span
 	Value float64
@@ -103,6 +110,7 @@ type BigIntLit struct {
 	Digits string // normalised to base 10
 }
 
+// StrLit is a string literal.
 type StrLit struct {
 	Span
 	Value string // WTF-8
@@ -111,6 +119,7 @@ type StrLit struct {
 	HasOctal bool
 }
 
+// RegExpLit is a regular expression literal.
 type RegExpLit struct {
 	Span
 	Pattern string // as written in the source, between the slashes
@@ -127,22 +136,26 @@ type TemplateLit struct {
 	Exprs   []Expr
 }
 
+// TaggedTemplate is a tagged template expression.
 type TaggedTemplate struct {
 	Span
 	Tag   Expr
 	Quasi *TemplateLit
 }
 
+// ThisExpr is a this expression.
 type ThisExpr struct{ Span }
 
 // SuperExpr appears only as the callee of a call or the object of a member.
 type SuperExpr struct{ Span }
 
+// ArrayLit is an array literal.
 type ArrayLit struct {
 	Span
 	Elems []Expr // nil entries are holes; *Spread for ...x
 }
 
+// Spread is a spread element in an array literal or call.
 type Spread struct {
 	Span
 	Arg Expr
@@ -152,9 +165,13 @@ type Spread struct {
 type PropKind uint8
 
 const (
+	// PropInit is a key: value property. It is the zero value.
 	PropInit PropKind = iota
+	// PropGet is a getter.
 	PropGet
+	// PropSet is a setter.
 	PropSet
+	// PropMethod is a method.
 	PropMethod
 	PropSpread    // ...expr in object literal (Value holds the expression)
 	PropShorthand // {a} - Key and Value are the same *Ident, so a walk visits it twice
@@ -172,6 +189,7 @@ type Property struct {
 	Init Expr
 }
 
+// ObjectLit is an object literal.
 type ObjectLit struct {
 	Span
 	Props []*Property
@@ -218,23 +236,30 @@ type Func struct {
 type FuncKind uint8
 
 const (
+	// FuncNormal is an ordinary function. It is the zero value.
 	FuncNormal FuncKind = iota
+	// FuncGetter is a getter.
 	FuncGetter
+	// FuncSetter is a setter.
 	FuncSetter
+	// FuncClassConstructor is a class constructor.
 	FuncClassConstructor
 	FuncClassField // synthetic initialiser for a field or static block
 )
 
+// FuncExpr is a function expression.
 type FuncExpr struct {
 	Span
 	F *Func
 }
 
+// ArrowFunc is an arrow function expression.
 type ArrowFunc struct {
 	Span
 	F *Func
 }
 
+// ClassExpr is a class expression.
 type ClassExpr struct {
 	Span
 	C *Class
@@ -260,9 +285,13 @@ type Class struct {
 type PrivateKind uint8
 
 const (
+	// PrivField is a private field.
 	PrivField PrivateKind = iota + 1
+	// PrivMethod is a private method.
 	PrivMethod
+	// PrivGetter is a private getter.
 	PrivGetter
+	// PrivSetter is a private setter.
 	PrivSetter
 	PrivAccessor // getter and setter
 )
@@ -271,14 +300,20 @@ const (
 type MemberKind uint8
 
 const (
+	// MemberMethod is a method. It is the zero value.
 	MemberMethod MemberKind = iota
+	// MemberGetter is a getter.
 	MemberGetter
+	// MemberSetter is a setter.
 	MemberSetter
+	// MemberField is a field.
 	MemberField
+	// MemberStaticBlock is a static initialisation block.
 	MemberStaticBlock
 	MemberAccessor // `accessor x` auto-accessor (decorators proposal)
 )
 
+// ClassMember is one member of a class body.
 type ClassMember struct {
 	Span
 	Kind     MemberKind
@@ -288,14 +323,14 @@ type ClassMember struct {
 	Value    *Func // method body, or field initialiser / static block as FuncClassField
 }
 
-// Unary operators.
+// UnaryExpr is a unary expression.
 type UnaryExpr struct {
 	Span
 	Op  Token // Sub, Add, Not, BitNot, Typeof, Void, Delete
 	Arg Expr
 }
 
-// Update is ++/--.
+// UpdateExpr is a prefix or postfix ++ or -- expression.
 type UpdateExpr struct {
 	Span
 	Op     Token // Inc or Dec
@@ -303,6 +338,7 @@ type UpdateExpr struct {
 	Arg    Expr
 }
 
+// BinaryExpr is a binary or logical expression.
 type BinaryExpr struct {
 	Span
 	Op    Token
@@ -318,6 +354,7 @@ type LogicalExpr struct {
 	Right Expr
 }
 
+// AssignExpr is an assignment expression.
 type AssignExpr struct {
 	Span
 	Op     Token // Assign or compound (AddAssign, ..., AndAssign, OrAssign, NullishAssign)
@@ -325,11 +362,13 @@ type AssignExpr struct {
 	Value  Expr
 }
 
+// CondExpr is a conditional (ternary) expression.
 type CondExpr struct {
 	Span
 	Test, Cons, Alt Expr
 }
 
+// CallExpr is a call expression.
 type CallExpr struct {
 	Span
 	Callee   Expr
@@ -339,6 +378,7 @@ type CallExpr struct {
 	InChain bool
 }
 
+// NewExpr is a new expression.
 type NewExpr struct {
 	Span
 	Callee Expr
@@ -362,17 +402,20 @@ type OptionalChain struct {
 	X Expr
 }
 
+// SeqExpr is a comma (sequence) expression.
 type SeqExpr struct {
 	Span
 	List []Expr
 }
 
+// YieldExpr is a yield or yield* expression.
 type YieldExpr struct {
 	Span
 	Arg      Expr // may be nil
 	Delegate bool
 }
 
+// AwaitExpr is an await expression.
 type AwaitExpr struct {
 	Span
 	Arg Expr
@@ -405,12 +448,14 @@ type ParenExpr struct {
 // ---------------------------------------------------------------------------
 // Patterns
 
+// ArrayPattern is an array destructuring pattern.
 type ArrayPattern struct {
 	Span
 	Elems []Pattern // nil entries are holes
 	Rest  Pattern
 }
 
+// PatternProp is one property of an object pattern.
 type PatternProp struct {
 	Span
 	Key      Expr // *Ident, *StrLit, *NumLit, *BigIntLit, or computed expr
@@ -418,12 +463,14 @@ type PatternProp struct {
 	Value    Pattern
 }
 
+// ObjectPattern is an object destructuring pattern.
 type ObjectPattern struct {
 	Span
 	Props []*PatternProp
 	Rest  Pattern
 }
 
+// AssignPattern is a pattern with a default value.
 type AssignPattern struct {
 	Span
 	Target  Pattern
@@ -483,6 +530,7 @@ func (*AssignPattern) exprNode()  {}
 // ---------------------------------------------------------------------------
 // Statements
 
+// ExprStmt is an expression statement.
 type ExprStmt struct {
 	Span
 	X Expr
@@ -491,28 +539,37 @@ type ExprStmt struct {
 	Directive string
 }
 
+// VarKind is the keyword of a [VarDecl].
 type VarKind uint8
 
 const (
+	// Var is a var declaration. It is the zero value.
 	Var VarKind = iota
+	// Let is a let declaration.
 	Let
+	// Const is a const declaration.
 	Const
+	// Using is a using declaration (explicit resource management).
 	Using
+	// AwaitUsing is an "await using" declaration.
 	AwaitUsing
 )
 
+// VarDecl is a var, let, const or using declaration.
 type VarDecl struct {
 	Span
 	Kind  VarKind
 	Decls []*Declarator
 }
 
+// Declarator is one declarator of a variable declaration: a target with an optional initialiser.
 type Declarator struct {
 	Span
 	Target Pattern
 	Init   Expr
 }
 
+// FuncDecl is a function declaration.
 type FuncDecl struct {
 	Span
 	F *Func
@@ -521,18 +578,23 @@ type FuncDecl struct {
 	AnnexB *Binding
 }
 
+// ClassDecl is a class declaration.
 type ClassDecl struct {
 	Span
 	C *Class
 }
 
+// BlockStmt is a block statement.
 type BlockStmt struct {
 	Span
 	Body  []Stmt
 	Scope *Scope // nil when the block declares nothing
 }
 
+// EmptyStmt is an empty statement.
 type EmptyStmt struct{ Span }
+
+// DebuggerStmt is a debugger statement.
 type DebuggerStmt struct{ Span }
 
 // IfStmt is an if statement. For the Annex B form if (x) function f() {}
@@ -546,6 +608,7 @@ type IfStmt struct {
 	Alt  Stmt
 }
 
+// ForStmt is a for, for-in or for-of statement.
 type ForStmt struct {
 	Span
 	Init   Node // *VarDecl, Expr or nil
@@ -566,33 +629,39 @@ type ForInStmt struct {
 	Scope *Scope
 }
 
+// WhileStmt is a while statement.
 type WhileStmt struct {
 	Span
 	Test Expr
 	Body Stmt
 }
 
+// DoWhileStmt is a do-while statement.
 type DoWhileStmt struct {
 	Span
 	Body Stmt
 	Test Expr
 }
 
+// ContinueStmt is a continue statement.
 type ContinueStmt struct {
 	Span
 	Label string
 }
 
+// BreakStmt is a break statement.
 type BreakStmt struct {
 	Span
 	Label string
 }
 
+// ReturnStmt is a return statement.
 type ReturnStmt struct {
 	Span
 	Arg Expr
 }
 
+// WithStmt is a with statement.
 type WithStmt struct {
 	Span
 	Object Expr
@@ -602,6 +671,7 @@ type WithStmt struct {
 	Scope *Scope
 }
 
+// SwitchStmt is a switch statement.
 type SwitchStmt struct {
 	Span
 	Disc  Expr
@@ -609,23 +679,27 @@ type SwitchStmt struct {
 	Scope *Scope
 }
 
+// SwitchCase is one case or default clause of a switch statement.
 type SwitchCase struct {
 	Span
 	Test Expr // nil for default
 	Body []Stmt
 }
 
+// LabeledStmt is a labelled statement.
 type LabeledStmt struct {
 	Span
 	Label string
 	Body  Stmt
 }
 
+// ThrowStmt is a throw statement.
 type ThrowStmt struct {
 	Span
 	Arg Expr
 }
 
+// TryStmt is a try statement.
 type TryStmt struct {
 	Span
 	Block      *BlockStmt
@@ -637,6 +711,7 @@ type TryStmt struct {
 
 // Module items
 
+// ImportSpec is one import specifier.
 type ImportSpec struct {
 	Span
 	// Imported is the export name (WTF-8), "default" for a default import,
@@ -648,6 +723,7 @@ type ImportSpec struct {
 	Namespace bool // import * as Local
 }
 
+// ImportDecl is an import declaration.
 type ImportDecl struct {
 	Span
 	Specs []*ImportSpec
@@ -656,6 +732,7 @@ type ImportDecl struct {
 	Phase string // "", "source", "defer"
 }
 
+// ExportSpec is one export specifier.
 type ExportSpec struct {
 	Span
 	// Local is the local name or, in re-exports, the imported export name.

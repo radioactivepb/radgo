@@ -4,7 +4,9 @@ package ast
 type Token uint8
 
 const (
+	// Illegal is an invalid token. It is the zero value.
 	Illegal Token = iota
+	// EOF is the end of the input.
 	EOF
 	Identifier // includes contextual keywords such as let, async, of
 	PrivateID  // #name
@@ -61,16 +63,26 @@ const (
 	Nullish   // ??
 	Assign    // =
 	AddAssign // +=
+	// SubAssign is -=.
 	SubAssign
+	// MulAssign is *=.
 	MulAssign
 	DivAssign
+	// ModAssign is %=.
 	ModAssign
+	// ExpAssign is **=.
 	ExpAssign
+	// ShlAssign is <<=.
 	ShlAssign
+	// ShrAssign is >>=.
 	ShrAssign
+	// UShrAssign is >>>=.
 	UShrAssign
+	// BitAndAssign is &=.
 	BitAndAssign
+	// BitOrAssign is |=.
 	BitOrAssign
+	// BitXorAssign is ^=.
 	BitXorAssign
 	AndAssign     // &&=
 	OrAssign      // ||=
@@ -79,9 +91,13 @@ const (
 
 	// Keyword-like operators used in AST nodes.
 	Typeof
+	// Void is the void operator.
 	Void
+	// Delete is the delete operator.
 	Delete
+	// In is the in operator.
 	In
+	// InstanceOf is the instanceof operator.
 	InstanceOf
 )
 

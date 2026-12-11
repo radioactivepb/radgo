@@ -43,6 +43,8 @@ var (
 type Format uint8
 
 const (
+	// FormatUnknown is the zero value: the format is not known, and the
+	// Decoder sniffs it from the first bytes.
 	FormatUnknown Format = iota
 	FormatPNG            // PNG and APNG (image/apng; own raster code, see DESIGN.md)
 	FormatJPEG           // image/jpeg with the scan walker (DESIGN.md "JPEG")

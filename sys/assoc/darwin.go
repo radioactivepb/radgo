@@ -45,11 +45,15 @@ func utiFor(f FileType) objc.ID {
 	return objc.ID(r).Send("autorelease")
 }
 
-// Register makes the app bundle the default handler of the types through
-// Launch Services. The bundle's Info.plist must declare them
+// RegisterContext makes the app bundle the default handler of the types
+// through Launch Services. The bundle's Info.plist must declare them
 // (CFBundleURLTypes, CFBundleDocumentTypes; app/pack writes these), or
-// macOS ignores the request.
-func Register(app App, t Types) error {
+// macOS ignores the request. The Launch Services calls do not block, so
+// ctx is only checked before they start.
+func RegisterContext(ctx context.Context, app App, t Types) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("assoc: %w", err)
+	}
 	if err := loadLS(); err != nil {
 		return err
 	}
@@ -79,9 +83,9 @@ func Register(app App, t Types) error {
 	return nil
 }
 
-// Unregister does nothing on macOS: Launch Services forgets an app's
-// claims when the bundle is deleted.
-func Unregister(App) error { return nil }
+// UnregisterContext does nothing on macOS: Launch Services forgets an
+// app's claims when the bundle is deleted.
+func UnregisterContext(context.Context, App) error { return nil }
 
 // Default returns the bundle identifier of the default handler for a
 // MIME type or "x-scheme-handler/<scheme>".

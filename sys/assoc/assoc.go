@@ -6,11 +6,11 @@
 // desktop entry in ~/.local/share/applications lists the types, a
 // shared-mime-info package defines new file types by extension, and
 // mimeapps.list records the user's defaults. On macOS the types are
-// declared in the app bundle's Info.plist (see app/pack), and Register
-// makes the bundle the default through Launch Services.
+// declared in the app bundle's Info.plist (see app/pack), and
+// RegisterContext makes the bundle the default through Launch Services.
 //
 //	app := assoc.App{ID: "org.example.App", Name: "Example"}
-//	err := assoc.Register(app, assoc.Types{
+//	err := assoc.RegisterContext(ctx, app, assoc.Types{
 //		Schemes: []string{"example"},
 //		Files: []assoc.FileType{{
 //			MIME: "application/x-example", Patterns: []string{"*.ex"},
@@ -24,11 +24,12 @@
 // On macOS they arrive as Apple events instead: see Receiver.
 //
 // On Windows only Open works (through the shell, as a double click in
-// Explorer does); Register, Unregister, Default and IsDefault return
-// ErrUnsupported there for now.
+// Explorer does); RegisterContext, UnregisterContext, Default and
+// IsDefault return ErrUnsupported there for now.
 package assoc
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -194,4 +195,19 @@ func (a App) exec() []string {
 		exe = p
 	}
 	return []string{exe}
+}
+
+// Register is RegisterContext with context.Background(): on Linux each
+// cache-refresh tool is bounded only by its own 20 second cap.
+//
+// Deprecated: use RegisterContext.
+func Register(app App, t Types) error {
+	return RegisterContext(context.Background(), app, t)
+}
+
+// Unregister is UnregisterContext with context.Background().
+//
+// Deprecated: use UnregisterContext.
+func Unregister(app App) error {
+	return UnregisterContext(context.Background(), app)
 }

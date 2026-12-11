@@ -65,16 +65,26 @@ type Portal struct {
 	nextW    int
 }
 
-// Open connects to the session bus.
+// Open connects to the session bus. It is OpenContext with
+// context.Background(): connecting is bounded by dbus's 2 second default.
 func Open() (*Portal, error) {
-	bus, err := dbus.SessionClient()
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
-	}
-	return newPortal(bus)
+	return OpenContext(context.Background())
 }
 
-func newPortal(bus *dbus.Client) (*Portal, error) {
+// OpenContext connects to the session bus and subscribes to the portal's
+// signals. ctx bounds only this setup, not the Portal's later use. If the
+// bus cannot be reached the error wraps both ErrUnavailable and the
+// D-Bus error (and ctx.Err() when ctx ended), so errors.Is and errors.As
+// work on either.
+func OpenContext(ctx context.Context) (*Portal, error) {
+	bus, err := dbus.SessionClientContext(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return newPortal(ctx, bus)
+}
+
+func newPortal(ctx context.Context, bus *dbus.Client) (*Portal, error) {
 	sender := strings.ReplaceAll(strings.TrimPrefix(bus.Name(), ":"), ".", "_")
 	p := &Portal{
 		bus:      bus,
@@ -84,7 +94,6 @@ func newPortal(bus *dbus.Client) (*Portal, error) {
 	}
 	// Responses to requests come as signals; ask for them before any
 	// request is made, so none can be missed.
-	ctx := context.Background()
 	stop, err := bus.Subscribe(ctx, dbus.Match{Sender: busName, Iface: ifRequest, Member: "Response"}, p.response)
 	if err != nil {
 		bus.Close()

@@ -11,6 +11,11 @@
 //
 // Time zones come from the Go time package, so the system tzdata (or an
 // embedded time/tzdata) must know the zone.
+//
+// A locale CLDR has no data for ("zz-QQ", "und") formats as "en-US" and
+// drops its -u- keywords, as Intl does when it falls back to its default
+// locale (en-US in Node with no LANG set); a partial match ("fr-QQ")
+// uses its language's data as before.
 package datetime
 
 import (
@@ -22,6 +27,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radlib-go/intl/internal/cldrdata"
 	"git.radon.win/radon/radlib-go/intl/locale"
 	"git.radon.win/radon/radlib-go/intl/number"
 )
@@ -73,6 +79,7 @@ func Bool(b bool) *bool { return &b }
 type Part struct{ Type, Value string }
 
 // Resolved reports the options in effect, as resolvedOptions() does.
+// Locale is "en-US" for a locale CLDR has no data for.
 type Resolved struct {
 	Locale, Calendar, NumberingSystem, TimeZone string
 	HourCycle                                   string // "" when the format has no hour
@@ -177,6 +184,10 @@ func New(tag string, o Options) (*Formatter, error) {
 		return nil, err
 	}
 	f := &Formatter{}
+	t, ok := calData.Fallback(t)
+	if !ok {
+		tag = cldrdata.DefaultLocale
+	}
 	f.loc = calData.Resolve(t)
 	f.zloc = zoneData.Resolve(t)
 	f.region = t.Region

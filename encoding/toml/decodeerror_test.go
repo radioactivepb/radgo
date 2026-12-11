@@ -78,16 +78,23 @@ func TestDecodeErrorPosition(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := Unmarshal([]byte(tt.doc), tt.v)
-			var de *DecodeError
-			if !errors.As(err, &de) {
-				t.Fatalf("err = %v, want *DecodeError", err)
-			}
-			if de.Key != tt.key || de.Line != tt.line || de.Column != tt.col {
-				t.Errorf("got %q at %d:%d, want %q at %d:%d (%v)", de.Key, de.Line, de.Column, tt.key, tt.line, tt.col, err)
-			}
-			if !strings.HasPrefix(err.Error(), fmt.Sprintf("toml: line %d, column %d: ", tt.line, tt.col)) {
-				t.Errorf("Error() = %q", err)
+			for _, meta := range []bool{false, true} {
+				var err error
+				if meta {
+					_, err = NewDecoder(strings.NewReader(tt.doc)).DecodeMetadata(tt.v)
+				} else {
+					err = Unmarshal([]byte(tt.doc), tt.v)
+				}
+				var de *DecodeError
+				if !errors.As(err, &de) {
+					t.Fatalf("meta %v: err = %v, want *DecodeError", meta, err)
+				}
+				if de.Key != tt.key || de.Line != tt.line || de.Column != tt.col {
+					t.Errorf("meta %v: got %q at %d:%d, want %q at %d:%d (%v)", meta, de.Key, de.Line, de.Column, tt.key, tt.line, tt.col, err)
+				}
+				if !strings.HasPrefix(err.Error(), fmt.Sprintf("toml: line %d, column %d: ", tt.line, tt.col)) {
+					t.Errorf("Error() = %q", err)
+				}
 			}
 		})
 	}

@@ -72,7 +72,7 @@ func Parse(data []byte) (map[string]any, error) { return parse(data, true) }
 // Decoding follows encoding/json: struct fields match keys by the "toml"
 // tag name, then by exact field name, then case-insensitively; a tag of
 // "-" skips a field; embedded structs are flattened; unknown keys are
-// ignored. Integers decode into any integer or float type that holds them
+// ignored (Decoder.DecodeMetadata lists them). Integers decode into any integer or float type that holds them
 // exactly; offset date-times into time.Time; local date-times and dates
 // also decode into time.Time in time.Local. Strings decode into types that
 // implement encoding.TextUnmarshaler, and into time.Duration through
@@ -124,6 +124,7 @@ func (d *Decoder) decode(data []byte, v any) error {
 
 type decodeState struct {
 	strict bool
+	rec    *recorder // set when collecting Metadata
 }
 
 var (
@@ -166,6 +167,7 @@ func (d *decodeState) mismatch(path []string, v any, t reflect.Type) error {
 }
 
 func (d *decodeState) value(path []string, v any, rv reflect.Value) error {
+	d.mark(path, markNode)
 	// Allocate pointers and look for decoding interfaces on the way down.
 	for {
 		if rv.Kind() == reflect.Interface && !rv.IsNil() && rv.NumMethod() == 0 {
@@ -178,6 +180,7 @@ func (d *decodeState) value(path []string, v any, rv reflect.Value) error {
 		if rv.CanAddr() {
 			pv := rv.Addr()
 			if pv.Type().Implements(unmarshalType) {
+				d.mark(path, markTree)
 				return wrapErr(path, pv.Interface().(Unmarshaler).UnmarshalTOML(v))
 			}
 			if s, ok := v.(string); ok && pv.Type().Implements(textUnmType) {
@@ -227,6 +230,7 @@ func (d *decodeState) value(path []string, v any, rv reflect.Value) error {
 		if rv.NumMethod() != 0 {
 			return d.mismatch(path, v, t)
 		}
+		d.mark(path, markTree)
 		rv.Set(reflect.ValueOf(v))
 		return nil
 	}

@@ -284,17 +284,29 @@ type Decoder struct {
 // net/http default for header bytes).
 const DefaultMaxListSize = 1 << 20
 
+// ErrTooLarge is matched (errors.Is) by every limit error of the
+// package: ErrStringTooLarge and ErrListTooLarge. Check it to handle any
+// hpack limit; check those to tell them apart.
+var ErrTooLarge = errors.New("hpack: too large")
+
 // ErrStringTooLarge is wrapped by the error ReadString and Decode return
-// for a string literal longer than their limit.
-var ErrStringTooLarge = errors.New("hpack: string too large")
+// for a string literal longer than their limit. It matches ErrTooLarge.
+var ErrStringTooLarge error = tooLarge("hpack: string too large")
 
 // DefaultMaxString is the string literal limit, in bytes, used when
 // Decoder.MaxString is zero (16 MiB).
 const DefaultMaxString = 16 << 20
 
 // ErrListTooLarge is returned by Decode when a block decodes to more than
-// MaxListSize. The decoder is still usable.
-var ErrListTooLarge = errors.New("hpack: header list too large")
+// MaxListSize. The decoder is still usable. It matches ErrTooLarge.
+var ErrListTooLarge error = tooLarge("hpack: header list too large")
+
+// tooLarge is a limit error that matches ErrTooLarge. Its values are
+// comparable, so err == ErrListTooLarge still holds.
+type tooLarge string
+
+func (e tooLarge) Error() string { return string(e) }
+func (tooLarge) Unwrap() error   { return ErrTooLarge }
 
 // NewDecoder returns a Decoder whose table may grow to maxSize bytes.
 func NewDecoder(maxSize int) *Decoder {

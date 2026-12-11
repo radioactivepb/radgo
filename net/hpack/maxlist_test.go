@@ -3,6 +3,7 @@ package hpack
 import (
 	"errors"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -48,5 +49,37 @@ func TestReadStringTooLarge(t *testing.T) {
 	}
 	if s, _, err := ReadString(b, 0x80, 7, 11); err != nil || len(s) != 11 {
 		t.Fatalf("got %q, %v", s, err)
+	}
+}
+
+// TestErrTooLarge: ErrStringTooLarge and ErrListTooLarge both match
+// ErrTooLarge, so one errors.Is check covers every hpack limit (lead
+// decision, #97 comment 4237); Decode still returns ErrListTooLarge
+// itself, so == keeps working, and the texts are unchanged.
+func TestErrTooLarge(t *testing.T) {
+	d := NewDecoder(4096)
+	d.MaxListSize = 100
+	_, err := d.Decode(literalBlock(68))
+	if err != ErrListTooLarge || !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("list: %v, want ErrListTooLarge matching ErrTooLarge", err)
+	}
+	b := literalBlock(11)[3:]
+	_, _, err = ReadString(b, 0x80, 7, 10)
+	if !errors.Is(err, ErrStringTooLarge) || !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("string: %v, want ErrStringTooLarge matching ErrTooLarge", err)
+	}
+	d = NewDecoder(4096)
+	d.MaxString = 10
+	if _, err := d.Decode(literalBlock(11)); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("Decode string: %v, want ErrTooLarge", err)
+	}
+	if ErrListTooLarge.Error() != "hpack: header list too large" || ErrStringTooLarge.Error() != "hpack: string too large" {
+		t.Fatal("error text changed")
+	}
+	if errors.Is(ErrTooLarge, ErrListTooLarge) || errors.Is(ErrStringTooLarge, ErrListTooLarge) || errors.Is(ErrListTooLarge, ErrStringTooLarge) {
+		t.Fatal("sentinels match the wrong way")
+	}
+	if !strings.HasPrefix(ErrTooLarge.Error(), "hpack: ") {
+		t.Fatalf("ErrTooLarge text %q", ErrTooLarge)
 	}
 }

@@ -134,8 +134,13 @@ func (p *Page) displayMatrix(scale float64) Matrix {
 // left out for a limit: past Options.MaxStreamSize decoded for the page's
 // forms and glyph procedures in all, a stream over MaxStreamSize, or a
 // spent Options.MaxDecodeTotal; the error then wraps ErrTooLarge or
-// ErrDecodeBudget. Forms and procedures that fail for other reasons
-// (corrupt data) are skipped without an error.
+// ErrDecodeBudget. The interpreter's own caps are reported the same way,
+// wrapping ErrTooLarge: 50,000,000 operators a page (forms and glyph
+// procedures counted each time they are drawn), forms and glyph
+// procedures nested more than 32 deep, and Type 3 glyphs shown from more
+// than 8 levels deep. Forms and procedures that fail for other reasons
+// (corrupt data, or a form or glyph procedure that draws itself) are
+// skipped without an error.
 func (p *Page) Chars() ([]Char, error) {
 	ps := p.r.pagePass(p)
 	data, err := p.contents(ps)

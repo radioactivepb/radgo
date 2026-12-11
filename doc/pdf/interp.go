@@ -112,6 +112,33 @@ type device interface {
 	type3() bool
 }
 
+// Limits of the interpreter. Content left out for one of them is reported
+// with an error wrapping ErrTooLarge (see interp.fail).
+const (
+	// maxContentOps bounds the operators run for one page, counting
+	// those of its forms and glyph procedures each time they are drawn.
+	maxContentOps = 50_000_000
+	// maxRunDepth bounds nested content streams: the page's own, then
+	// each form XObject or Type 3 glyph procedure drawn from it.
+	maxRunDepth = 32
+	// maxType3Depth bounds the nesting a Type 3 glyph procedure is run
+	// from: a glyph shown deeper than this is not drawn.
+	maxType3Depth = 8
+)
+
+// limitError reports content left out for one of the limits above. It
+// wraps ErrTooLarge, so callers test for every limit with errors.Is.
+type limitError string
+
+func (e limitError) Error() string { return "pdf: " + string(e) }
+func (limitError) Unwrap() error   { return ErrTooLarge }
+
+const (
+	errContentOps limitError = "content operator limit reached (50,000,000 a page)"
+	errRunDepth   limitError = "forms or glyph procedures nested too deep (32 levels)"
+	errType3Depth limitError = "Type 3 glyph shown too deep to draw (8 levels)"
+)
+
 type interp struct {
 	r           *Reader
 	dev         device
@@ -123,7 +150,7 @@ type interp struct {
 	inText      bool
 	fonts       map[Object]*font
 	depth       int
-	forms       map[Ref]bool
+	forms       map[Ref]bool // forms and glyph procedures being drawn
 	ops         int
 	maxOps      int
 	decoded     int64 // bytes of form and glyph streams decoded so far
@@ -146,7 +173,7 @@ func newInterp(r *Reader, dev device, ctm Matrix) *interp {
 		gs:     newGState(ctm),
 		fonts:  map[Object]*font{},
 		forms:  map[Ref]bool{},
-		maxOps: 50_000_000,
+		maxOps: maxContentOps,
 	}
 }
 
@@ -200,7 +227,8 @@ func (in *interp) res(res Dict, cat, name Name) Object {
 
 // run interprets a content stream with the given resources.
 func (in *interp) run(data []byte, res Dict) {
-	if in.depth > 32 {
+	if in.depth >= maxRunDepth {
+		in.fail(errRunDepth)
 		return
 	}
 	in.depth++
@@ -209,6 +237,7 @@ func (in *interp) run(data []byte, res Dict) {
 	parseContent(data, func(op Op) bool {
 		in.ops++
 		if in.ops > in.maxOps {
+			in.fail(errContentOps)
 			return false
 		}
 		in.do(op, res)
@@ -708,8 +737,24 @@ func (in *interp) show(s []byte, res Dict) {
 
 func (in *interp) type3Glyph(f *font, c charCode, trm Matrix, res Dict) {
 	name := f.enc[c.code&0xff]
-	proc, ok := in.r.Resolve(f.charProcs[Name(name)]).(*Stream)
-	if !ok || in.depth > 8 {
+	o := f.charProcs[Name(name)]
+	proc, ok := in.r.Resolve(o).(*Stream)
+	if !ok {
+		return
+	}
+	// A procedure that shows its own glyph is a malformed file, skipped
+	// silently like a form that draws itself; only the depth limit is
+	// reported.
+	ref, _ := o.(Ref)
+	if ref.Num != 0 {
+		if in.forms[ref] {
+			return
+		}
+		in.forms[ref] = true
+		defer delete(in.forms, ref)
+	}
+	if in.depth > maxType3Depth {
+		in.fail(errType3Depth)
 		return
 	}
 	data, ok := in.stream(proc)

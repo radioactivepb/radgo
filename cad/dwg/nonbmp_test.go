@@ -31,7 +31,7 @@ func TestNonBMPEscape(t *testing.T) {
 	}
 	// cad/dxf writes the same bytes for R2000 and reads them back as s.
 	var buf bytes.Buffer
-	if err := dxf.Write(&buf, d, &dxf.Options{Version: dxf.R2000}); err != nil {
+	if err := dxf.Write(&buf, d, &dxf.WriteOptions{Version: dxf.R2000}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(buf.String(), "\n"+want+"\r\n") && !strings.Contains(buf.String(), "\n"+want+"\n") {
@@ -92,7 +92,7 @@ func TestReplacementCharEscape(t *testing.T) {
 	for _, s := range []string{"�", "a�b", "a\xffb", "\xc3", "é�😀"} {
 		d := &drawing.Drawing{Entities: []drawing.Entity{&drawing.Text{Height: 1, Value: s}}}
 		var buf bytes.Buffer
-		if err := dxf.Write(&buf, d, &dxf.Options{Version: dxf.R2000}); err != nil {
+		if err := dxf.Write(&buf, d, &dxf.WriteOptions{Version: dxf.R2000}); err != nil {
 			t.Fatal(err)
 		}
 		want := dxfTextValue(t, buf.String())

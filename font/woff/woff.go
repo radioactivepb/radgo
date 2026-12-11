@@ -24,9 +24,24 @@ var (
 	ErrFormat = errors.New("woff: not a WOFF or WOFF2 file")
 	// ErrCorrupt reports a malformed WOFF or WOFF2 file.
 	ErrCorrupt = errors.New("woff: corrupt file")
-	// ErrTooBig reports a font whose decoded size exceeds the limit.
-	ErrTooBig = errors.New("woff: decoded font too large")
+	// ErrTooLarge reports a font whose decoded size exceeds the limit
+	// (Options.MaxSize).
+	ErrTooLarge = errors.New("woff: decoded font too large")
+	// ErrTooBig is the old name of ErrTooLarge; both hold the same value,
+	// so errors.Is matches either.
+	//
+	// Deprecated: use ErrTooLarge.
+	ErrTooBig = ErrTooLarge
 )
+
+// Options limit decoding. Nil or the zero value means the defaults.
+type Options struct {
+	// MaxSize is the largest decoded font, in bytes. Zero or less means
+	// DefaultMaxSize. The decoded metadata XML is limited to MaxSize on
+	// its own (a larger one is ErrCorrupt), so the total memory returned
+	// can reach about twice MaxSize.
+	MaxSize int
+}
 
 // DefaultMaxSize is the largest decoded font Decode produces when no limit
 // is given: 256 MiB.
@@ -35,7 +50,10 @@ const DefaultMaxSize = 256 << 20
 // Metadata holds the optional extended metadata (decompressed XML) and
 // private data blocks.
 type Metadata struct {
-	XML     []byte
+	// XML is the decompressed extended metadata, a new slice.
+	XML []byte
+	// Private is the private data block. It aliases the input passed to
+	// DecodeOptions: copy it before changing that input.
 	Private []byte
 }
 
@@ -45,14 +63,35 @@ func IsWOFF(b []byte) bool {
 }
 
 // Decode returns the sfnt bytes of a WOFF or WOFF2 font, refusing output
-// larger than maxSize (DefaultMaxSize if maxSize <= 0).
+// larger than maxSize (DefaultMaxSize if maxSize <= 0). It is the short
+// form of DecodeOptions; its errors are the same.
 func Decode(b []byte, maxSize int) ([]byte, error) {
-	out, _, err := DecodeMetadata(b, maxSize)
+	out, _, err := DecodeOptions(b, &Options{MaxSize: maxSize})
 	return out, err
 }
 
 // DecodeMetadata is Decode that also returns the metadata blocks.
+//
+// Deprecated: use DecodeOptions.
 func DecodeMetadata(b []byte, maxSize int) ([]byte, *Metadata, error) {
+	return DecodeOptions(b, &Options{MaxSize: maxSize})
+}
+
+// DecodeOptions returns the sfnt bytes of a WOFF or WOFF2 font and its
+// metadata blocks (nil when it has none). opt may be nil for the
+// defaults.
+//
+// The errors are the package's sentinels, returned as they are: ErrFormat
+// when b is not WOFF or WOFF2, ErrTooLarge when the font would decode to
+// more than Options.MaxSize bytes, and ErrCorrupt for anything else
+// malformed (including metadata declared larger than MaxSize, and a
+// WOFF2 font declaring over 100 times its file size, as google/woff2
+// refuses).
+func DecodeOptions(b []byte, opt *Options) ([]byte, *Metadata, error) {
+	maxSize := 0
+	if opt != nil {
+		maxSize = opt.MaxSize
+	}
 	if maxSize <= 0 {
 		maxSize = DefaultMaxSize
 	}
@@ -133,7 +172,7 @@ func decode1(b []byte, maxSize int) ([]byte, *Metadata, error) {
 	}
 	total := int(u32(b[16:]))
 	if total > maxSize {
-		return nil, nil, ErrTooBig
+		return nil, nil, ErrTooLarge
 	}
 	metaOff, metaLen, metaOrig := int(u32(b[24:])), int(u32(b[28:])), int(u32(b[32:]))
 	privOff, privLen := int(u32(b[36:])), int(u32(b[40:]))
@@ -157,7 +196,7 @@ func decode1(b []byte, maxSize int) ([]byte, *Metadata, error) {
 		}
 		sum += pad4(e.orig)
 		if sum > maxSize {
-			return nil, nil, ErrTooBig
+			return nil, nil, ErrTooLarge
 		}
 		es[i] = e
 	}
@@ -328,7 +367,7 @@ func decode2(b []byte, maxSize int) ([]byte, *Metadata, error) {
 		return nil, nil, ErrCorrupt
 	}
 	if total > maxSize {
-		return nil, nil, ErrTooBig
+		return nil, nil, ErrTooLarge
 	}
 	tables := make([]table2, n)
 	src := 0
@@ -363,7 +402,7 @@ func decode2(b []byte, maxSize int) ([]byte, *Metadata, error) {
 			if r.bad {
 				return nil, nil, ErrCorrupt
 			}
-			return nil, nil, ErrTooBig
+			return nil, nil, ErrTooLarge
 		}
 	}
 	uncompressed := src
@@ -499,7 +538,7 @@ type writer struct {
 func (w *writer) grow(n int) int {
 	p := len(w.b)
 	if p+n > w.max {
-		w.err = ErrTooBig
+		w.err = ErrTooLarge
 		return p
 	}
 	w.b = append(w.b, make([]byte, n)...)

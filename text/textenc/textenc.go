@@ -2,6 +2,17 @@
 // a web browser supports, looked up by label, with streaming decoders and
 // encoders that behave exactly as the standard specifies (including its
 // error handling and index data).
+//
+//	enc := textenc.Lookup("shift_jis") // nil for an unknown label
+//	s, err := enc.DecodeFatal(b)        // or enc.DecodeString(b), which never fails
+//
+//	d := enc.NewDecoder() // streaming
+//	d.Fatal = true
+//	out = d.Decode(out, chunk, false)
+//	if err := d.Err(); err != nil { ... }
+//
+// Encoding values are immutable and safe for concurrent use; a Decoder
+// is for one goroutine at a time.
 package textenc
 
 import (
@@ -179,13 +190,28 @@ type decodeHandler interface {
 
 const eof = -1
 
-// Decoder is a streaming decoder. Create one with Encoding.NewDecoder.
+// Decoder is a streaming decoder. Create one with Encoding.NewDecoder;
+// the zero Decoder is not usable (Decode panics). A Decoder is for one
+// goroutine at a time.
 type Decoder struct {
-	h      decodeHandler
-	queue  []int // bytes prepended to the input by the handler
-	out    []byte
-	Fatal  bool // stop at the first error instead of emitting U+FFFD
+	h     decodeHandler
+	queue []int // bytes prepended to the input by the handler
+	out   []byte
+	// Fatal stops decoding at the first malformed sequence instead of
+	// emitting U+FFFD; Err then reports ErrDecode.
+	Fatal  bool
 	failed bool
+}
+
+// Err returns ErrDecode once a Decoder with Fatal set has met malformed
+// input, and nil otherwise. Check it after each Decode call: the call
+// that meets the error appends the text decoded before it, and every
+// later call returns dst unchanged.
+func (d *Decoder) Err() error {
+	if d.failed {
+		return ErrDecode
+	}
+	return nil
 }
 
 // NewDecoder returns a decoder in replacement error mode.
@@ -205,7 +231,8 @@ func (d *Decoder) fail() {
 func (d *Decoder) prepend(bs ...int) { d.queue = append(append([]int(nil), bs...), d.queue...) }
 
 // Decode decodes src, appending UTF-8 to dst. Set final on the last call
-// so that incomplete sequences at the end are reported.
+// so that incomplete sequences at the end are reported. With Fatal set,
+// decoding stops at the first malformed sequence: see Err.
 func (d *Decoder) Decode(dst, src []byte, final bool) []byte {
 	d.out = dst
 	i := 0
@@ -236,8 +263,8 @@ func (e *Encoding) DecodeFatal(src []byte) (string, error) {
 	d := e.NewDecoder()
 	d.Fatal = true
 	out := d.Decode(nil, src, true)
-	if d.failed {
-		return "", ErrDecode
+	if err := d.Err(); err != nil {
+		return "", err
 	}
 	return string(out), nil
 }

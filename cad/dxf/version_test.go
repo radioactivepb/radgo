@@ -55,7 +55,7 @@ func TestBlockRecordCodesByVersion(t *testing.T) {
 		want bool
 	}{{R2000, false}, {R2004, false}, {R2007, true}, {R2013, true}, {R2018, true}} {
 		var buf bytes.Buffer
-		if err := Write(&buf, sample(), &Options{Version: c.v}); err != nil {
+		if err := Write(&buf, sample(), &WriteOptions{Version: c.v}); err != nil {
 			t.Fatal(err)
 		}
 		n := 0
@@ -85,7 +85,7 @@ func TestClassesDeclared(t *testing.T) {
 	want := []string{"ACDBDICTIONARYWDFLT|AcDbDictionaryWithDefault", "ACDBPLACEHOLDER|AcDbPlaceHolder", "LAYOUT|AcDbLayout"}
 	for _, v := range []Version{R2000, R2004, R2013} {
 		var buf bytes.Buffer
-		if err := Write(&buf, sample(), &Options{Version: v}); err != nil {
+		if err := Write(&buf, sample(), &WriteOptions{Version: v}); err != nil {
 			t.Fatal(err)
 		}
 		recs := records(t, buf.String(), "CLASSES")
@@ -168,7 +168,7 @@ func TestPinnedOutput(t *testing.T) {
 		{R2018, "56a85b8f9eab46d234b2b96b4edc4e85b6e2b3a951b4e4bc5f83ddb35ae28799", "916cfb68cc3a54cd4db85adc5652e9fa9e7ee93f26a813e643ff908d6167a4bd"},
 	} {
 		var buf bytes.Buffer
-		if err := Write(&buf, pinned(), &Options{Version: c.v}); err != nil {
+		if err := Write(&buf, pinned(), &WriteOptions{Version: c.v}); err != nil {
 			t.Fatal(err)
 		}
 		sum := func(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }

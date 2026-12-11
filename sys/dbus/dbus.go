@@ -477,7 +477,7 @@ type Message struct {
 	bigEndian bool
 }
 
-// maxMessage bounds what Read accepts (the protocol's own limit is 128 MB).
+// maxMessage bounds what Read accepts (the protocol's own limit is 128 MiB).
 const maxMessage = 1 << 20
 
 // Read reads the next message. It refuses a message whose header fields

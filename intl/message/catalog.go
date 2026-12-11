@@ -152,14 +152,21 @@ func (c *Catalog) Keys(tag string) []string {
 	return out
 }
 
-// Missing lists the keys of the default locale that locale tag has no
-// message for, directly or by fallback: what still needs translating.
+// Missing lists, sorted, the keys of the default locale that locale tag has
+// no message for, directly or by fallback to its parent locales (fr-CA to
+// fr): what still needs translating. The default locale itself is not
+// counted unless it is tag or one of tag's parents, so Missing of the
+// default locale is empty. It returns nil for a tag that does not parse.
 func (c *Catalog) Missing(tag string) []string {
+	t, err := locale.Parse(tag)
+	if err != nil {
+		return nil
+	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	var out []string
 	for k := range c.messages[c.def] {
-		if m, _ := c.find([]string{tag}, k); m == nil {
+		if m, _ := c.findChain(t.BaseName(), k); m == nil {
 			out = append(out, k)
 		}
 	}
@@ -187,14 +194,24 @@ func (c *Catalog) find(prefs []string, key string) (*Message, string) {
 		}
 		// Walk this preference's own fallback chain first, so that fr-CA
 		// wins over a later preference of de.
-		for l := t.BaseName(); l != "" && l != "und"; l = locale.Parent(l) {
-			if m := c.messages[l][key]; m != nil {
-				return m, l
-			}
+		if m, l := c.findChain(t.BaseName(), key); m != nil {
+			return m, l
 		}
 	}
 	if m := c.messages[c.def][key]; m != nil {
 		return m, c.def
+	}
+	return nil, ""
+}
+
+// findChain returns the message for key from locale base name l or its
+// parents, and the locale it was found in; the default locale is used only
+// when it is on that chain. c.mu must be held.
+func (c *Catalog) findChain(l, key string) (*Message, string) {
+	for ; l != "" && l != "und"; l = locale.Parent(l) {
+		if m := c.messages[l][key]; m != nil {
+			return m, l
+		}
 	}
 	return nil, ""
 }

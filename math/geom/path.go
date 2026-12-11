@@ -89,7 +89,7 @@ func (p Path) Transform(m Affine) Path { panic(unimplemented) }
 // Flatten returns p as straight segments within tol: closed subpaths as
 // rings, open subpaths as polylines. Bad tolerances are handled as in
 // [QuadBez.Flatten]. Subpaths with no segments are dropped. The rings are
-// suitable for [LocateRings] and [Resolve] with the path's fill rule.
+// suitable for [LocateRings] with the path's fill rule.
 //
 // Not implemented yet: it panics with "geom: unimplemented".
 func (p Path) Flatten(tol float64) (rings []Ring, open []Polyline) { panic(unimplemented) }

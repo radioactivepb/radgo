@@ -217,6 +217,18 @@ For v0.1, a gap in an API is acceptable; incorrect behaviour is not.
   change or be removed without the deprecation steps below, and other
   packages here must not depend on one for anything they document as
   working.
+- No experimental package is inside the v1 compatibility promise (Josh,
+  2026-12-11, radlib #33). The rule, as the README states it:
+  "Experimental: may change in any release; packages graduate one at a
+  time in a minor release." A package graduates by dropping its
+  `Experimental:` line in a minor release, after it meets the stable
+  bar above; the release notes name it.
+- A design with no working implementation (its exported functions only
+  panic "unimplemented" or only return an unsupported error) is not a
+  public package. It lives under `internal/sketch/<path>`, where `<path>`
+  is the import path it will take, with its DESIGN.md, and moves to
+  `<path>` when enough of it works to be useful. A package with some
+  working functions stays public and experimental.
 - What a package does not support is listed in its doc. Unsupported
   input returns an error or is documented as skipped; it is never
   silently handled wrongly.

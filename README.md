@@ -43,6 +43,23 @@ These hold for every package and are checked before each push.
 
 Packages are grouped by domain. Nothing lives at the top level.
 
+**Experimental packages.** A package marked **Experimental** below (and
+`Experimental:` in its package doc) is outside the v1 compatibility
+promise. Experimental: may change in any release; packages graduate one at
+a time in a minor release (see [API.md](API.md), "Stability and
+experimental packages").
+
+**API sketches** (designs with no working implementation) are not public
+packages. They live under `internal/sketch/`, at the path they will take
+when built (`internal/sketch/text/glob` becomes `text/glob`), with their
+DESIGN.md files: `container/btree`, `encoding/jsonc`,
+`encoding/jsonpatch`, `encoding/jsonpointer`, `encoding/msgpack`,
+`font/fontconfig`, `font/fontset`, `image/bmp`, `image/gfx/displaylist`,
+`image/ico`, `image/incremental`, `math/geom`, `net/httpencoding`,
+`script/js`, `script/js/parser`, `storage/lru`, `text/diff`, `text/fuzzy`,
+`text/glob`, `text/semver`, `web/csp`, `web/dom`, `web/eventloop`,
+`web/layout`, `web/wpt` (with `web/wpt/server` and `web/wpt/cmd/wptimport`).
+
 ### compress
 
 | Package | What it does |
@@ -131,7 +148,6 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/httpcache` | Private HTTP cache (RFC 9111) as an `http.RoundTripper`: validation, Vary, stale-while-revalidate and stale-if-error, Fetch cache modes, optional partitioning by top-level site (`WithPartition`, as browsers key their caches), memory and disk stores. |
 | `net/dataurl` | The Fetch Standard's `data:` URL processor and forgiving-base64. |
 | `net/bloburl` | A blob URL store (File API): mint, resolve and revoke `blob:` URLs. |
-| `net/httpencoding` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: decodes HTTP Content-Encoding response bodies (gzip, deflate, br, zstd) as a RoundTripper wrapper or a Reader, with size and ratio limits. Only ParseCodings, WithStats, the errors and the limit defaults work; NewReader, Transport.RoundTrip and the Reader and Stats methods panic. |
 | `net/ssh` | SSH-2 client with the algorithms current OpenSSH servers use, `known_hosts`, the agent, and every common private key format. |
 | `net/sftp` | SFTP version 3 client over any byte stream, such as an SSH `sftp` subsystem channel. |
 | `net/ntlm` | NTLM authentication messages (NTLMv2, and NTLMv1 where the server asks for it). |
@@ -168,13 +184,7 @@ crawlers, sanitizers and tools that read web pages.
 | `web/css/cascade` | The CSS cascade: applies style sheets to any `selector.Element` tree. Origins and `!important`, cascade layers, specificity, inline styles and presentational hints, `initial`/`inherit`/`unset`/`revert`/`revert-layer` and `all`, inheritance, custom properties with `var()` (cycles, fallbacks, `@property` and `RegisterProperty`), shorthand expansion, logical properties by writing mode, `@media`/`@supports`/`@import`/`@namespace`, nesting and pseudo-elements. A `ComputeFunc` hook turns specified values into computed ones; `Style.Declarations` says where each value came from. `UserAgentSheets` gives the HTML Standard's default styles (generated from its Rendering section); `DocumentSheets` and `StyleDocument` handle HTML documents. |
 | `web/sri` | Subresource Integrity: parse `integrity` metadata, check bytes (or a stream, with `Verifier`) against the strongest algorithm listed, and compute values with `Sum`. Accepts base64 and base64url digests with or without padding, as Chrome does. |
 | `web/origin` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. The web origin model: tuple and opaque origins (opaque ones keep their identity across IPC through `MarshalBinary`), ASCII serialization, same-origin and schemeful same-site through `net/psl`, `Site` keys for partitions, `StorageKey` checks for blob URLs, about:blank/data:/blob:/file: and sandbox rules, Secure Contexts trustworthiness, the Origin header and the Sec-Fetch-Site relation. Zero values fail closed. |
-| `web/csp` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: Content Security Policy Level 3: header and meta parsing, source lists, fetch and inline checks, reporting. Function bodies panic. |
-| `web/dom` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: the WHATWG DOM: node tree, mutation, events, MutationObserver, live collections. Function bodies panic. |
-| `web/eventloop` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: the HTML event loop: task sources, microtask checkpoint, timers, rendering steps, idle callbacks, virtual clock. Nothing runs yet. |
 | `web/fetch` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented: the types of a browser request loader (the Fetch Standard's fetch over net/http) and its header rules (forbidden and CORS-safelisted headers, CORS list headers, bad ports). The loader itself is designed but not written, so it cannot load anything yet. |
-| `web/layout` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: CSS box tree and block and inline layout into an immutable fragment tree. Function bodies panic. |
-| `web/wpt` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: web-platform-tests runner for Go tests: pins, manifests, expectations, fuzzy matching. Most functions panic. |
-| `web/wpt/server` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: web-platform-tests server for tests (wptserve or a Go stand-in). Connect panics. |
 
 ### intl
 
@@ -232,10 +242,6 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `encoding/sqlite` | Read-only SQLite file reader, no SQLite: database header, table and index B-trees, overflow pages, records, the schema (columns, rowid aliases, WITHOUT ROWID, STRICT, generated columns, ADD COLUMN defaults), UTF-8 and UTF-16 text, and write-ahead logs. `Table.Scan`, `Table.Rows`, `Table.Get(rowid)` and `Index.Scan`; about 2 million rows a second. Not a SQL engine. |
 | `encoding/plist` | Apple property lists, XML and binary (bplist00): `Marshal`/`Unmarshal` with `plist` struct tags, every value type including dates, data and NSKeyedArchiver UIDs. Bounded against reference cycles, deep nesting and object-count blow-ups. |
 | `encoding/desktopentry` | freedesktop.org desktop entry files (.desktop, mimeapps.list): lossless editing that keeps comments and order, localised keys with the specification's locale matching, list values, the typed `Entry` view with actions, and the Exec key's quoting (`SplitExec`, `QuoteExec`, `QuoteArgs` for literal arguments) and field codes (`Expand`). |
-| `encoding/jsonc` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: JSON with comments and trailing commas (VS Code settings, tsconfig.json). |
-| `encoding/jsonpatch` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: JSON Patch (RFC 6902) and JSON Merge Patch (RFC 7396), applying and creating patches. |
-| `encoding/jsonpointer` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: JSON Pointers (RFC 6901): parse, format and evaluate. |
-| `encoding/msgpack` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: MessagePack reading and writing. |
 
 ### text
 
@@ -250,10 +256,6 @@ Data formats the standard library's `encoding/` lacks, with the same
 | `text/highlight/grammars`, `text/highlight/themes` | Bundled TextMate grammars (Markdown with fenced code, Go, JSON, JavaScript, JSX, TypeScript, TSX, Python, Rust, shell, YAML, TOML, HTML, CSS, C, diff; from VS Code and TextMate bundles, licenses included) with lookup by name, alias, file name, `#!` line and Markdown fence info string; bundled Dark+, Light+, GitHub and Solarized themes. |
 | `text/spell` | Spell checking with Hunspell dictionaries (`.aff`/`.dic`, as installed under `/usr/share/hunspell`), a port of Hunspell 1.7: affixes with continuation classes, compounding rules, BREAK, ICONV/OCONV, sharp s, Turkic i, complex prefixes, UTF-8 and 8-bit encodings. `Check`, `Suggest` (REP/MAP tables, keyboard and edit generators, word splits, n-gram and PHONE scoring, in Hunspell's order), `Misspellings` and `Words` for running text with byte offsets, `Add`/`AddWithAffix`/`Remove` for personal words, `Find`/`OpenLang`/`Languages` over the standard dictionary folders. UTF-8 in and out. No morphological analysis. |
 | `text/hyphen` | Hyphenation with Liang patterns, a port of libhyphen 2.8 (the hyphenator of LibreOffice and Firefox): LibreOffice `hyph_*.dic` dictionaries with 8-bit encodings, compound levels and non-standard breaks ("Schiff-fahrt"), and TeX patterns plus exceptions (`ParseTeX`, `ParsePatterns`). `Hyphenate` gives byte offsets and replacements, `Hyphenated` inserts a hyphen or soft hyphens, `WithMin` sets letter minimums; `Find`/`OpenLang`/`Languages` over `/usr/share/hyphen` and LibreOffice installs (also on macOS). `text/hyphen/patterns` bundles 77 languages of TeX Live's hyph-utf8 patterns (permissive licences only, about 1.3 MB) with BCP 47 lookup. |
-| `text/diff` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: Myers diffs of texts and sequences, unified diff writing, parsing and applying, three-way merge. |
-| `text/fuzzy` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: Fuzzy matching and ranking for pickers and command palettes. |
-| `text/glob` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: Glob patterns, directory walks and .gitignore matching. |
-| `text/semver` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: Semantic Versioning 2.0.0 versions and npm-style ranges. |
 | `text/ocr` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Reads printed text from images through an `Engine` interface. `Builtin` is a pure-Go recognizer, but no character model has been trained yet, so `NewBuiltin` returns `ErrModel`. `Windows` uses Windows.Media.Ocr through WinRT without cgo; it has not been run on Windows yet. `FindText` finds horizontal and vertical text blocks and lines for any engine, bounded by `Options.MaxWork` (tested on synthetic drawings only). Known issues: `Builtin` is unreachable until a model exists; ctx is not checked within a text line; `FindText` cannot tell which way vertical text reads; the licences of training fonts must be settled before any model is merged. |
 
 ### unicode
@@ -278,8 +280,6 @@ All tables are Unicode 18.0.0. Every function takes a `string` or a `[]byte`.
 | `font/woff` | Unwraps WOFF 1.0 and WOFF 2.0 (including collections and the glyf/loca/hmtx transforms) into sfnt bytes for `font/sfnt`. |
 | `font/sysfont` | Finds installed fonts and matches them by family, weight and slant. |
 | `font/outlinetext` | (**experimental**) Reads text drawn as filled glyph outlines (PDF plots of CAD drawings) back into characters with position, size and angle, matching against the text's font, the installed Arial, or bundled Liberation Sans. `RecognizeContext` takes a deadline for untrusted pages; solid blobs (squares, dots, hatching) are rejected before templates are rasterised, and a template is tried only on shapes with its number of counters and a similar solidity (`Options.ShapeTol`, `MaxPairSolidity`, `NoHoleMatch`). |
-| `font/fontconfig` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: reads fontconfig configuration files on Linux without cgo. Function bodies panic. |
-| `font/fontset` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: browser-style font fallback and matching: cuts text into runs, each with the font to draw it. Function bodies panic. |
 
 ### cad (experimental)
 
@@ -316,10 +316,6 @@ ezdxf, but not yet by AutoCAD itself in an automated test.
 | `image/iptc` | IPTC-IIM metadata (titles, captions, keywords, bylines, copyright, locations): data sets with character-set handling (UTF-8 marker, else UTF-8 or Windows-1252 as MWG recommends), editing, and Photoshop image resource blocks (JPEG APP13) in and out. |
 | `image/sixel` | Decodes DEC sixel graphics into an `image.RGBA`. |
 | `image/webp` | WebP decoder: lossy, lossless, alpha, animation, ICC/EXIF/XMP. Output matches libwebp bit for bit. Registers with `image.Decode`. |
-| `image/bmp` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: BMP and DIB decoder as browsers show them. Function bodies panic. |
-| `image/ico` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: ICO and CUR decoder with entry choice by size and pixel ratio. Function bodies panic. |
-| `image/incremental` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: decodes images while bytes are still arriving, for progressive display. Function bodies panic. |
-| `image/gfx/displaylist` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. Unimplemented API sketch: a display list of paint commands recorded into immutable pictures for a renderer to draw later, possibly in another process. Function bodies panic. |
 
 ### video
 
@@ -385,34 +381,20 @@ Building blocks for desktop applications.
 
 - `script/js/ast` (**experimental**): ECMAScript syntax tree, tokens, scopes and bindings,
   WTF-8 helpers for strings with lone surrogates. The JavaScript engine
-  built on it is an API sketch only (see `script/js/DESIGN.md` and PLAN.md).
-- `script/js` (**experimental**): EXPERIMENTAL, WORK IN PROGRESS. The ECMAScript 2026 engine API sketch (values, realms, agent, jobs, embedding hooks). Unimplemented: function bodies panic.
-- `script/js/parser` (**experimental**): EXPERIMENTAL, WORK IN PROGRESS. The ECMAScript parser API sketch. Unimplemented: function bodies panic.
-
-### container
-
-| Package | What it does |
-|---|---|
-| `container/btree` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: generic ordered map and set in a B-tree, with ordered iteration and rank access. |
-
-### math
-
-| Package | What it does |
-|---|---|
-| `math/geom` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: 2D computational geometry: transforms, segments, polygons, Béziers, arcs, hulls. |
+  built on it is an API sketch only (see `internal/sketch/script/js/DESIGN.md` and PLAN.md).
 
 ### storage
 
 | Package | What it does |
 |---|---|
-| `storage/lru` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: bounded in-memory caches (LRU and others). |
 | `storage/kv` | Embedded single-file key-value store. Named buckets of ordered keys in copy-on-write B+trees, snapshot read transactions alongside one write transaction, atomic and durable commits through two checksummed meta pages, overflow pages for large values, cursors and range scans, file locking (flock on Unix, LockFileEx on Windows), `Check` for the whole file. |
 
 ### internal
 
 `internal/rtable`, `internal/ucd` and `internal/utf8g` are the range tables,
 Unicode Character Database reader and UTF-8 helpers the `unicode` packages
-share. `internal/interop` holds two Python reference servers used only for
+share. `internal/sketch` holds the API sketches listed under
+[Packages](#packages). `internal/interop` holds two Python reference servers used only for
 interop testing (see [Testing](#testing)).
 
 ## Examples

@@ -207,7 +207,7 @@ data gives the stored 0x275B) and the full R14 header decode.
 
 | Item | Choice | Code |
 |---|---|---|
-| Lineweight codes (entity RC, CELWEIGHT 5 bits, layer 0x03E0) | Index into the standard list; 29 ByLayer, 30 ByBlock, 31 Default. 29/30/31 are this package's own placeholder (the three highest five-bit codes), not derived from the spec or any other source. **Unverified.** | lineweight.go |
+| Lineweight codes (entity RC, CELWEIGHT 5 bits, layer 0x03E0) | Index into the standard list; 29 ByLayer, 30 ByBlock, 31 Default. 29/30/31 are this package's own placeholder (the three highest five-bit codes), not derived from the spec or any other source. **Unverified.** Provisional until calibrated (#15, v1.1.0): the codes are unexported and the API takes and gives only drawing.Style values, so calibration changes lineweight.go only (TestLineweightContract). | lineweight.go |
 | Class records for ACDBDICTIONARYWDFLT, ACDBPLACEHOLDER, LAYOUT, HATCH: app name, C++ name, version/proxy flags | App name "ObjectDBX Classes" (the spec's app name for its ObjectDBX classes, e.g. §20.4.19 p. 119), C++ names from the DXF Reference subclass markers, version 0. **Unverified.** | file.go `classDefs` |
 | Object map section size and CRC | Size = data + 2 (both readings of §23.1 give this); CRC over size and data seeded 0xC0C1 by analogy with objects; variant C uses 0. **Seed unverified.** | file.go `fileLayout.objMapSeed` |
 | Classes section CRC | Seed 0xC0C1 over size and data, as the header section (§9 p. 80); variant D uses 0. **Unverified** (no classes dump in the spec). | file.go `fileLayout.classesSeed` |

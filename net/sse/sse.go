@@ -78,6 +78,7 @@ type Decoder struct {
 	lastID    string
 	retry     time.Duration
 	maxLine   int
+	maxEvent  int
 	lineBuf   []byte
 	err       error
 	retrySeen bool
@@ -85,7 +86,7 @@ type Decoder struct {
 
 // NewDecoder returns a decoder reading from r.
 func NewDecoder(r io.Reader) *Decoder {
-	return &Decoder{r: bufio.NewReaderSize(r, 4096), maxLine: DefaultMaxLineLength}
+	return &Decoder{r: bufio.NewReaderSize(r, 4096), maxLine: DefaultMaxLineLength, maxEvent: DefaultMaxEventSize}
 }
 
 // SetLastEventID sets the initial last event ID, as a reconnecting client
@@ -111,8 +112,34 @@ func (d *Decoder) SetMaxLineLength(n int) {
 	d.maxLine = n
 }
 
-// ErrLineTooLong is returned when a line exceeds the decoder's limit.
-var ErrLineTooLong = errors.New("sse: line too long")
+// DefaultMaxEventSize is the limit, in bytes, on one event's data of a
+// new Decoder and of SetMaxEventSize(0) (16 MiB).
+const DefaultMaxEventSize = 16 << 20
+
+// SetMaxEventSize bounds one event's data, in bytes, counting the
+// newlines that join its data lines. More is ErrTooLarge, so a hostile
+// server cannot grow one event without limit through many short lines.
+// Zero means DefaultMaxEventSize. A negative value means no limit, for
+// trusted servers only.
+func (d *Decoder) SetMaxEventSize(n int) {
+	if n == 0 {
+		n = DefaultMaxEventSize
+	}
+	d.maxEvent = n
+}
+
+// ErrTooLarge is returned when an event's data exceeds the decoder's
+// limit (see SetMaxEventSize). ErrLineTooLong also matches it.
+var ErrTooLarge = errors.New("sse: event too large")
+
+// ErrLineTooLong is returned when a line exceeds the decoder's limit. It
+// matches ErrTooLarge.
+var ErrLineTooLong error = lineTooLong{}
+
+type lineTooLong struct{}
+
+func (lineTooLong) Error() string { return "sse: line too long" }
+func (lineTooLong) Unwrap() error { return ErrTooLarge }
 
 // readLine returns the next line without its terminator. At end of input
 // it returns io.EOF, discarding an unterminated last line as the spec
@@ -207,6 +234,14 @@ func (d *Decoder) Next() (Event, error) {
 		case "event":
 			d.typ = value
 		case "data":
+			n := d.data.Len() + len(value)
+			if d.hasData {
+				n++ // the joining newline
+			}
+			if d.maxEvent >= 0 && n > d.maxEvent {
+				d.err = ErrTooLarge
+				return Event{}, ErrTooLarge
+			}
 			if d.hasData {
 				d.data.WriteByte('\n')
 			}

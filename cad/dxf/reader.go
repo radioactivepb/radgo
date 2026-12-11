@@ -93,8 +93,9 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // a projection cannot keep: tilted polylines and hatches with bulges,
 // tilted TEXT, circles, arcs and ellipses whose plane is seen edge on,
 // and entities with a zero extrusion. Mirrored TEXT reads in the form
-// AutoCAD draws with MIRRTEXT=0: readable, over the same box (see
-// mirrorText).
+// AutoCAD draws with MIRRTEXT=0: readable, over the same box, with the
+// rotation negated, left and right alignment swapped and the text
+// anchored at the other end of its box.
 //
 // Read streams r; it returns a *SyntaxError for malformed input, an
 // error wrapping ErrTooLarge past a limit, one wrapping ErrUnsupported

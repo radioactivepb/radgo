@@ -22,13 +22,13 @@
 // its result by default (ResultLimit), since every match holds two ints
 // for each group.
 //
-// Only ExecUTF16 reports a stopped match, as ErrBacktrackLimit or
-// ErrStackLimit. The *String helpers (MatchString, FindString...,
-// FindAllStringSubmatchIndex) report it as no match, so a hostile
-// pattern or input can turn a match into a silent non-match: do not use
-// them as an allow or deny filter on untrusted data (a deny list that
-// matches nothing lets everything through); use ExecUTF16 and treat an
-// error as a failure.
+// Only ExecUTF16 and AppendExecUTF16 report a stopped match, as
+// ErrBacktrackLimit or ErrStackLimit. The *String helpers (MatchString,
+// FindString..., FindAllStringSubmatchIndex) report it as no match, so
+// a hostile pattern or input can turn a match into a silent non-match:
+// do not use them as an allow or deny filter on untrusted data (a deny
+// list that matches nothing lets everything through); use ExecUTF16 and
+// treat an error as a failure.
 //
 // Matching runs on a
 // bytecode machine with an explicit backtrack stack on the heap, so it
@@ -334,8 +334,8 @@ func (m *Match) Named(name string) (int, int) {
 // The Match holds 2*(NumGroups()+1) ints, 1 MB for a pattern with
 // 65,536 groups; FindStringIndex and MatchString copy only the span of
 // the whole match.
-// Every other matching method runs through ExecUTF16 and has the same
-// bounds, but only ExecUTF16 reports the error.
+// Every other matching method runs through the same matcher and has the
+// same bounds, but only ExecUTF16 and AppendExecUTF16 report the error.
 //
 // To match without allocating, use AppendExecUTF16.
 func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (*Match, error) {

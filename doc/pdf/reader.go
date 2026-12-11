@@ -24,9 +24,10 @@ type Options struct {
 	Password string
 
 	// MaxStreamSize bounds the decoded size of one stream, against
-	// decompression bombs. Zero means 512 MB. The same number bounds the
-	// total a page decodes: its content streams together, and the forms
-	// and glyph procedures it invokes, however often it invokes them.
+	// decompression bombs. Zero or negative means 512 MiB. The same
+	// number bounds the total a page decodes: its content streams
+	// together, and the forms and glyph procedures it invokes, however
+	// often it invokes them.
 	MaxStreamSize int64
 
 	// MaxDecodeTotal bounds the bytes one pass over the whole document
@@ -42,7 +43,7 @@ type Options struct {
 	// ParseContent) are charged on every ReadStream, and an object
 	// stream decoded again after its data was dropped from memory is
 	// charged again. Once it is spent, further decoding fails with
-	// ErrDecodeBudget. Zero means 16 GB; a negative value means no limit.
+	// ErrDecodeBudget. Zero means 16 GiB; a negative value means no limit.
 	MaxDecodeTotal int64
 }
 

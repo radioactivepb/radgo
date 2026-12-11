@@ -177,3 +177,24 @@ func FuzzRecognize(f *testing.F) {
 		rz.Recognize(polys)
 	})
 }
+
+// Issue #108 (DECISIONS.md, 2026-12-09): zero means DefaultMaxPolys and a
+// negative value means no limit, for MaxPolys.
+func TestNegativeMaxPolysUnlimited(t *testing.T) {
+	for _, c := range []struct{ max, want int }{{0, DefaultMaxPolys}, {-1, math.MaxInt}, {5, 5}} {
+		rz, err := New(&Options{NoSystemFonts: true, MaxPolys: c.max})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rz.opt.MaxPolys != c.want {
+			t.Errorf("MaxPolys %d: limit %d, want %d", c.max, rz.opt.MaxPolys, c.want)
+		}
+	}
+	rz, err := New(&Options{NoSystemFonts: true, MaxPolys: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rz.Recognize(make([]Poly, DefaultMaxPolys+1)); err != nil {
+		t.Errorf("MaxPolys -1, %d polygons: %v", DefaultMaxPolys+1, err)
+	}
+}

@@ -128,6 +128,9 @@ type Options struct {
 	// NoSystemFonts skips looking for installed fonts.
 	NoSystemFonts bool
 	// MaxPolys limits the polygons per call. Zero means DefaultMaxPolys.
+	// A negative value means no limit, for trusted input only: a hostile
+	// page can then hold millions of glyph-sized shapes and keep
+	// Recognize busy for hours unless RecognizeContext's deadline stops it.
 	MaxPolys int
 	// ShapeTol: a template is tried only on a cluster whose solidity
 	// (area over convex hull area) lies within ShapeTol of the range
@@ -210,8 +213,11 @@ func New(opt *Options) (*Recognizer, error) {
 	if o.SpaceRatio <= 0 {
 		o.SpaceRatio = 0.5
 	}
-	if o.MaxPolys <= 0 {
+	switch {
+	case o.MaxPolys == 0:
 		o.MaxPolys = DefaultMaxPolys
+	case o.MaxPolys < 0:
+		o.MaxPolys = math.MaxInt
 	}
 	if o.Debug != nil {
 		// Recognize writes debug lines from several goroutines.

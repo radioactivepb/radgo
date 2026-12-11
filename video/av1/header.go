@@ -3,6 +3,7 @@ package av1
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	"git.radon.win/radon/radlib-go/internal/errs"
 )
@@ -861,9 +862,14 @@ func (d *Decoder) superresParams(r *bitReader) {
 	h.frameWidth = (h.upscaledWidth*superresNum + h.superresDenom/2) / h.superresDenom
 }
 
-// maxPixels bounds the frame area, protecting against huge allocations
-// from hostile headers. It can be raised with Decoder.MaxPixels.
+// defaultMaxPixels bounds the frame area when Decoder.MaxPixels is zero,
+// protecting against huge allocations from hostile headers.
 const defaultMaxPixels = 1 << 28
+
+// noLimitPixels bounds the frame area when Decoder.MaxPixels is negative:
+// the most pixels whose padded 16-bit planes an int can count. On 64-bit
+// platforms every frame AV1 can code (65536x65536 at most) fits.
+const noLimitPixels = math.MaxInt / 4
 
 func (d *Decoder) computeImageSize() error {
 	h := &d.fh
@@ -871,8 +877,11 @@ func (d *Decoder) computeImageSize() error {
 		return invalid("frame size %dx%d exceeds the sequence maximum", h.upscaledWidth, h.frameHeight)
 	}
 	maxPix := d.MaxPixels
-	if maxPix <= 0 {
+	switch {
+	case maxPix == 0:
 		maxPix = defaultMaxPixels
+	case maxPix < 0:
+		maxPix = noLimitPixels
 	}
 	if int64(h.upscaledWidth)*int64(h.frameHeight) > int64(maxPix) {
 		return fmt.Errorf("av1: frame %dx%d exceeds the pixel limit", h.upscaledWidth, h.frameHeight)

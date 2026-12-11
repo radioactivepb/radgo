@@ -17,6 +17,11 @@ const DefaultMaxPixels = 1 << 27
 // images produce tens of thousands of shapes and would take minutes.
 const DefaultMaxShapes = 10000
 
+// noLimitPixels is the image size limit for a negative MaxPixels: the
+// junction labels are int32, and the int32 distance map (4 bytes a pixel)
+// must stay countable by an int on 32-bit platforms.
+const noLimitPixels = min(math.MaxInt32, math.MaxInt/4)
+
 // minTolerance is the smallest Options.Tolerance used, in pixels.
 const minTolerance = 0.25
 
@@ -83,10 +88,17 @@ func (s Shape) Length() float64 {
 
 // Options adjusts Trace. The zero value (or nil) gives the defaults.
 type Options struct {
-	// MaxPixels limits the image size. Zero means DefaultMaxPixels.
+	// MaxPixels limits the image size. Zero means DefaultMaxPixels. A
+	// negative value means no limit (beyond 2^31-1 pixels, the range of
+	// the int32 junction labels; 2^29-1 on 32-bit platforms), for trusted
+	// input only: Trace keeps several working copies of the image, some
+	// at 4 bytes a pixel, so a huge image can then exhaust memory.
 	MaxPixels int
 	// MaxShapes limits how many shapes Trace cleans up before it gives up
-	// with ErrTooLarge. Zero means DefaultMaxShapes.
+	// with ErrTooLarge. Zero means DefaultMaxShapes. A negative value
+	// means no limit, and the joining passes then stop only when nothing
+	// changes, for trusted input only: cleanup compares shapes pairwise,
+	// so noise, halftones or photos can then take hours.
 	MaxShapes int
 	// StrokeWidth is the typical ink line width in pixels. Zero means
 	// measure it (from the horizontal and vertical ink runs through each
@@ -125,11 +137,17 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 	if opt != nil {
 		o = *opt
 	}
-	if o.MaxPixels <= 0 {
+	switch {
+	case o.MaxPixels == 0:
 		o.MaxPixels = DefaultMaxPixels
+	case o.MaxPixels < 0:
+		o.MaxPixels = noLimitPixels
 	}
-	if o.MaxShapes <= 0 {
+	switch {
+	case o.MaxShapes == 0:
 		o.MaxShapes = DefaultMaxShapes
+	case o.MaxShapes < 0:
+		o.MaxShapes = math.MaxInt
 	}
 	// NaN and infinite settings mean the default.
 	for _, v := range []*float64{&o.StrokeWidth, &o.Tolerance, &o.SnapAngle, &o.MinLength} {

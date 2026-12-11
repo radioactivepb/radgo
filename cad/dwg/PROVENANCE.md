@@ -157,6 +157,33 @@ used by the code, where the code uses it, and where it comes from.
 | HATCH (R2000): BD z, 3BD extrusion, TV name, B solid, B associative, BL paths, polyline paths (BL flag, B bulges, B closed, BL count, 2RD points, [BD bulge], BL boundary handles), BS style, BS pattern type, BL seed points | entities.go `hatch` | §20.4.75 pp. 188-191 |
 | Hatch values: name SOLID, path flags 2 (+1 external for the first), style 0 odd parity, pattern type 1 | entities.go | Autodesk DXF Reference (HATCH groups 2, 92, 75, 76), as cad/dxf |
 
+## Reader (Read, read.go, bitread.go)
+
+`Read` is the test-only reader of the writer's first version, made
+public and hardened. It was written from the same spec by the same
+author as the writer, independently of the writer's code, and uses only
+the structures cited in the tables above; each decoder carries the
+section and page of the structure it reads. Nothing else was consulted:
+no other DWG reader, its code or its documentation.
+
+| Item | Code | Source |
+|---|---|---|
+| Bit codes B, BB, RC, RS, RL, RD, BS, BL, BD, DD, BT, BE, H, T, MC, MS | bitread.go | §2.2-§2.13 pp. 7-15, as in "Bit-stream primitives" above; the reader tests decode the spec's worked examples (bits_test.go) |
+| A handle counter over 8 bytes is an error | bitread.go `handle` | A handle is at most 8 bytes in a 64-bit value; not stated in §2.13, which gives the 4-bit counter only |
+| Version ID: AC1015 read; other AC10xx versions unsupported | read.go `checkVersion` | §3.2.1 p. 19 |
+| Section locators: 3 to 6 records accepted, records 0-2 required; header CRC checked for 5 records (XOR 0x3CC4) | read.go `parseFile` | §3.2.6 p. 20. The XOR values for other record counts are not used, so the CRC is not checked for them |
+| Header and object CRCs checked; object map and classes CRCs not checked | read.go | Header §9 p. 80 and objects §20.1 p. 101 have spec-checked seeds (see "Checksums"); the object map and classes seeds are open items (below), so `Read` does not depend on them. The strict test reader checks them |
+| Header variables read for INSUNITS, EXTMIN, EXTMAX and the table, dictionary and block record handles | read.go `readHeaderVars` | §9 pp. 70-80 (same order as header.go) |
+| Classes: item class ID 0x1F2 marks an entity class | read.go `parseFile`, `isEntity` | §10.1 p. 84 |
+| Fixed entity type codes (types 1-0x29 except 0, and 0x2C-0x2F, 0x4D, 0x4E) | read.go `isEntity` | §20.3 pp. 104-105 |
+| Object framing, EED, common entity and object data, reactor and xdictionary handles | read.go `readObject`, `common` | §20.1 pp. 100-101, §20.2 pp. 101-103, §20.4.1-2 pp. 106-108, §28 p. 261 |
+| Entities with a graphic image, a plot style handle (flags 11), "nolinks" set, or relative handle codes (above 5): unsupported | read.go | The spec gives these forms but Write never produces them, so the reader does not decode them (§20.4.1 p. 107, §2.13 p. 14) |
+| Tables, block record, entity prescriptions | read.go | The same sections as the writer: LAYER §20.4.54, SHAPEFILE §20.4.56, LTYPE §20.4.58, control objects §20.4.51-67, BLOCK HEADER §20.4.52, LINE §20.4.21, CIRCLE §20.4.20, ARC §20.4.18, ELLIPSE §20.4.39, SPLINE §20.4.40, TEXT §20.4.3, 2D POLYLINE §20.4.16, VERTEX 2D §20.4.11, SEQEND §20.4.8, HATCH §20.4.75 |
+| Lineweight codes | read.go `style` | lineweight.go (unverified placeholders, as for the writer) |
+| Strings: Windows-1252 for bytes over 0x7F, \U+XXXX escapes (4 hex digits, surrogate pairs joined), TEXT %% control codes | read.go `decodeString`, `controlCodes` | As cad/dxf's Read (Autodesk DXF Reference conventions); radlib text/textenc for Windows-1252. The DWG code page (§3.2.5) has no table in the spec, so it is not used |
+| Result in the form cad/dxf's Read gives (layer "0" as "", palette colour for ACI 1-255, Standard left out, units 1 inches / 0 unitless / else mm, zero TEXT height from the style) | read.go `toDrawing`, `style` | cad/dxf reader.go, so DWG and DXF of one drawing compare equal |
+| Limits: file size, object map entries, entities, vertices, decode work 4 x file size + 1 MiB | read.go | This package's choice (radlib hostile-input rule) |
+
 ## Other sources
 
 | Item | Code | Source |

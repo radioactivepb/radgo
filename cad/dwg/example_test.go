@@ -52,3 +52,26 @@ func ExampleWriteFile() {
 	fmt.Println(string(b[:6]))
 	// Output: AC1015
 }
+
+func ExampleRead() {
+	d := &drawing.Drawing{Units: drawing.Inches}
+	d.EnsureLayer("WIRES", drawing.Color{R: 255})
+	d.Entities = append(d.Entities,
+		&drawing.Line{Style: drawing.Style{Layer: "WIRES"}, P2: drawing.Point{X: 2}},
+		&drawing.Arc{Radius: 1, StartAngle: 0, EndAngle: 90},
+	)
+	var buf bytes.Buffer
+	if err := dwg.Write(&buf, d, nil); err != nil {
+		panic(err)
+	}
+	got, err := dwg.Read(&buf, nil)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(got.Units, len(got.Layers), len(got.Entities))
+	l := got.Entities[0].(*drawing.Line)
+	fmt.Println(l.Layer, l.P2)
+	// Output:
+	// in 2 2
+	// WIRES {2 0}
+}

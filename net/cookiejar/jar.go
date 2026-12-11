@@ -15,6 +15,7 @@ package cookiejar
 import (
 	"encoding/json"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -74,10 +75,16 @@ type Context struct {
 
 // Options configures a Jar. The zero value gives browser-like limits.
 type Options struct {
-	// MaxCookies bounds the whole jar. Default 3000. Going over it evicts
-	// down to fifteen sixteenths of the limit.
+	// MaxCookies bounds the whole jar. Zero means 3000. Going over it
+	// evicts down to fifteen sixteenths of the limit. A negative value
+	// means no limit, for trusted servers only: every site a client visits
+	// can then add cookies until the jar holds more than memory allows,
+	// and every lookup scans them all.
 	MaxCookies int
-	// MaxPerSite bounds cookies per registrable domain. Default 180.
+	// MaxPerSite bounds cookies per registrable domain. Zero means 180. A
+	// negative value means no limit, for trusted servers only: one site
+	// can then store any number of cookies, and send them all back with
+	// every request to it.
 	MaxPerSite int
 	// MaxAgeCap caps expiry dates (RFC 6265bis: 400 days). Default 400
 	// days.
@@ -106,11 +113,17 @@ func New(opt *Options) *Jar {
 	if opt != nil {
 		j.opt = *opt
 	}
-	if j.opt.MaxCookies <= 0 {
+	switch {
+	case j.opt.MaxCookies == 0:
 		j.opt.MaxCookies = 3000
+	case j.opt.MaxCookies < 0:
+		j.opt.MaxCookies = math.MaxInt // no limit
 	}
-	if j.opt.MaxPerSite <= 0 {
+	switch {
+	case j.opt.MaxPerSite == 0:
 		j.opt.MaxPerSite = 180
+	case j.opt.MaxPerSite < 0:
+		j.opt.MaxPerSite = math.MaxInt // no limit
 	}
 	if j.opt.MaxAgeCap <= 0 {
 		j.opt.MaxAgeCap = 400 * 24 * time.Hour

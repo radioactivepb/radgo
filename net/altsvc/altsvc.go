@@ -271,8 +271,10 @@ type Cache struct {
 	mu      sync.Mutex
 	entries map[string][]Entry
 	broken  map[string]brokenInfo
-	// MaxOrigins bounds the number of origins kept (default 1000); the
-	// entries expiring soonest are evicted first.
+	// MaxOrigins bounds the number of origins kept; the entries expiring
+	// soonest are evicted first. Zero means 1000. A negative value means
+	// no limit, for trusted servers only: the cache then keeps an entry
+	// for every origin that sends Alt-Svc, for as long as each asks.
 	MaxOrigins int
 }
 
@@ -319,8 +321,11 @@ func (c *Cache) Store(origin, value string, now time.Time) error {
 
 func (c *Cache) evictLocked() {
 	max := c.MaxOrigins
-	if max <= 0 {
+	switch {
+	case max == 0:
 		max = 1000
+	case max < 0:
+		return // no limit
 	}
 	for len(c.entries) > max {
 		var victim string

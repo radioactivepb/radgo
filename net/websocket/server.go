@@ -28,8 +28,11 @@ type Upgrader struct {
 	// CompressionLevel for outgoing messages (compress/flate levels).
 	// Default flate.BestSpeed.
 	CompressionLevel int
-	// MaxMessageSize bounds a received message after decompression.
-	// Default 32 MiB.
+	// MaxMessageSize bounds a received message after decompression, in
+	// bytes. Zero means 32 MiB. A negative value means no limit, for a
+	// trusted peer only: a peer can then send one message, or a
+	// compressed message of a few KiB, that ReadMessage holds in memory
+	// until the process runs out.
 	MaxMessageSize int64
 	// HandshakeTimeout bounds writing the 101 response. Default 10s.
 	HandshakeTimeout time.Duration

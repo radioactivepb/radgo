@@ -46,9 +46,17 @@ func TestLimitsDefaults(t *testing.T) {
 	if l.maxDecoded() != DefaultMaxDecodedBytes || l.maxExpansion() != DefaultMaxExpansion {
 		t.Fatal("zero Limits must mean the defaults")
 	}
-	l = Limits{MaxDecodedBytes: -1, MaxExpansion: -5}
-	if l.maxDecoded() != DefaultMaxDecodedBytes || l.maxExpansion() != DefaultMaxExpansion {
-		t.Fatal("negative Limits must mean the defaults")
+}
+
+// TestLimitsNegativeUnlimited is issue #108 (DECISIONS.md, 2026-12-09):
+// a negative Limits field means no limit.
+func TestLimitsNegativeUnlimited(t *testing.T) {
+	l := Limits{MaxDecodedBytes: -1, MaxExpansion: -5}
+	if l.maxDecoded() != math.MaxInt64 {
+		t.Errorf("negative MaxDecodedBytes: %d, want no limit", l.maxDecoded())
+	}
+	if l.expanded(math.MaxInt64, 1) {
+		t.Error("negative MaxExpansion must not trip")
 	}
 }
 

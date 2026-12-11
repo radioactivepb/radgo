@@ -219,8 +219,13 @@ func (s *Surface) Blur(r image.Rectangle, sigma float64) {
 // transform, offset by offset device pixels, as the HTML canvas does for
 // shadowBlur (σ = blur/2, in device pixels) and shadowOffset. The clip,
 // alpha and blend mode apply.
+//
+// Like Fill, an empty path draws nothing in any blend mode. A shadow of a
+// non-empty path is composed even when c is transparent or the shadow
+// cannot reach the clip, so the unbounded modes (Src, SrcIn, SrcOut,
+// DstIn, DstAtop) clear the clip as Fill with a transparent colour does.
 func (s *Surface) DrawShadow(p *Path, offset Point, blur float64, c Color) {
-	if p == nil || p.Empty() || c.A == 0 || !finite(offset) {
+	if p == nil || p.Empty() || !finite(offset) {
 		return
 	}
 	plan, _ := planBlur(blur / 2)
@@ -228,6 +233,13 @@ func (s *Surface) DrawShadow(p *Path, offset Point, blur float64, c Color) {
 	polys := p.flatten(s.st.xf, s.tol())
 	box, ok := polyBounds(polys)
 	if !ok {
+		return
+	}
+	if c.A == 0 {
+		// A transparent source changes nothing under the bounded modes
+		// and leaves the clip clear under the unbounded ones, wherever
+		// the shape is, so skip rasterizing and blurring it.
+		s.composeNothing()
 		return
 	}
 	// Only shape within reach of the visible part matters, but it is

@@ -21,17 +21,16 @@ var (
 	ErrTooLarge = errors.New("geom: input too large")
 
 	// ErrRange reports a coordinate too far from the origin for the grid
-	// step in use: more than [MaxGridCoord] grid steps. Choose a larger
-	// [BoolOptions.Grid] or leave it zero.
+	// step in use. Only the planned stage-2 boolean and offset functions,
+	// which are not in this sketch's API yet, will return it.
 	ErrRange = errors.New("geom: coordinate out of range for grid")
 
 	// ErrInvalid reports input that breaks a documented precondition,
-	// such as a negative half-width for [OffsetPolylines] or a polygon
-	// that [Polygon.Validate] rejects.
+	// such as a polygon that [Polygon.Validate] rejects.
 	ErrInvalid = errors.New("geom: invalid input")
 
 	// ErrUnsupported reports an option value this version does not
-	// implement, such as an unknown [Op] or [FillRule]. It wraps
+	// implement, such as an unknown [FillRule]. It wraps
 	// errors.ErrUnsupported, so errors.Is(err, errors.ErrUnsupported)
 	// also holds for it.
 	ErrUnsupported = errs.Unsupported("geom: unsupported operation")
@@ -45,7 +44,7 @@ var (
 // when it does not apply. For functions with two inputs (subject and
 // clip), Input is 0 for the first and 1 for the second.
 type InputError struct {
-	// Op is the function that failed, such as "Boolean" or "Offset".
+	// Op is the function that failed, such as "SimplifyDP".
 	Op string
 
 	// Input is 0 for the first geometry argument and 1 for the second.

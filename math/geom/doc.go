@@ -41,14 +41,8 @@
 //	fmt.Println(square.Area())                          // 100
 //	fmt.Println(square.Locate(geom.Point{5, 5}))        // inside
 //
-//	other := geom.Ring{{5, 5}, {15, 5}, {15, 15}, {5, 15}}
-//	u, err := geom.Union(
-//		geom.MultiPolygon{{Outer: square}},
-//		geom.MultiPolygon{{Outer: other}}, nil)
-//	if err != nil {
-//		// input had NaN, infinite or too many vertices
-//	}
-//	fmt.Println(u.Area())                               // 175
+//	hull := geom.ConvexHull([]geom.Point{{0, 0}, {10, 0}, {5, 5}, {10, 10}, {0, 10}})
+//	fmt.Println(len(hull))                              // 4: (5, 5) is inside
 //
 //	c := geom.CubicBez{P0: geom.Point{0, 0}, P1: geom.Point{0, 10},
 //		P2: geom.Point{10, 10}, P3: geom.Point{10, 0}}
@@ -100,13 +94,14 @@
 //     point on a curve, a centroid) is the nearest float64 result of a
 //     documented formula and can be off by a few units in the last place;
 //     each function states its error bound.
-//  3. Boolean operations and offsets snap to a grid. [Boolean], [Resolve],
-//     [Offset] and friends round every input coordinate to a multiple of a
-//     grid step ([BoolOptions.Grid]) and work exactly in integers from
-//     there. Every output vertex is a grid point, so the output can differ
-//     from the true answer by at most half a grid diagonal (Grid·√2/2) per
-//     vertex. By default the grid is chosen from the input's bounding box
-//     ([AutoGrid]) so that it is about 2⁻⁵⁰ of the largest coordinate.
+//  3. Boolean operations and offsets (stage 2 below; not in this sketch's
+//     API yet) will snap to a grid: they will round every input coordinate
+//     to a multiple of a grid step and work exactly in integers from
+//     there. Every output vertex will be a grid point, so the output can
+//     differ from the true answer by at most half a grid diagonal
+//     (grid·√2/2) per vertex. By default the grid will be chosen from the
+//     input's bounding box so that it is about 2⁻⁵⁰ of the largest
+//     coordinate.
 //
 // Functions that approximate curves take an explicit tolerance in
 // coordinate units (the maximum distance between the curve and its
@@ -151,5 +146,6 @@
 // simplification, point-in-polygon) is planned against math/big reference
 // results and recorded predicate vectors, stage 2 (boolean operations,
 // offsetting, Minkowski sums) against recorded Clipper2 outputs, stage 3
-// (triangulation) against earcut's fixtures. See DESIGN.md.
+// (triangulation) against earcut's fixtures. The stage 2 and 3 functions
+// are not in the API yet. See DESIGN.md.
 package geom

@@ -959,9 +959,15 @@ func (p *parser) number() any {
 	}
 	p.endOfValue()
 	if float {
-		// Out-of-range values round to ±Inf as IEEE 754 does (and as
-		// Python's tomllib does).
-		f, _ := strconv.ParseFloat(num, 64)
+		// A finite literal too large for a float64 is an error, as in
+		// TOML 1.0 ("accept and handle ... IEEE 754 binary64 values") and
+		// BurntSushi/toml; only inf spells infinity. A literal too small
+		// to represent rounds to zero (or the nearest subnormal), which
+		// is not an error.
+		f, err := strconv.ParseFloat(num, 64)
+		if err != nil {
+			p.failAt(at, "float out of range")
+		}
 		return f
 	}
 	n, err := strconv.ParseInt(num, 10, 64)

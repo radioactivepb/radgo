@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"io"
 	"math"
 	"runtime"
 	"sort"
@@ -466,7 +467,7 @@ func TestReadHostileSections(t *testing.T) {
 
 // An object map of 2-byte entries, all at one object, is refused
 // before it costs memory per entry: a well-formed file holds each
-// object once, and an object takes at least 8 bytes.
+// object once, and an object takes at least 13 bytes (12 is the cap).
 func TestReadHostileObjectMap(t *testing.T) {
 	b := mustWrite(t, sample())
 	f, _ := parseFile(b, readLimits(nil), false)
@@ -539,5 +540,64 @@ func TestReadHostileObjectMap(t *testing.T) {
 	p = writeMap(append([]byte{}, b...), f.omap, m, f.omap[firstV])
 	if _, err := readAlloc(t, "object map at the bound, self-linked vertex", p); !errors.Is(err, ErrFormat) || !strings.Contains(err.Error(), "loops") {
 		t.Errorf("object map at the bound, self-linked vertex: %v, want ErrFormat for the loop", err)
+	}
+}
+
+// A file that reads OK with its object map at the len(b)/12 cap (the
+// extra entries unused) costs at most about 9 times the file size.
+func TestReadObjectMapAtCapAlloc(t *testing.T) {
+	b := mustWrite(t, sample())
+	f, _ := parseFile(b, readLimits(nil), false)
+	at := f.omap[firstEntity(t, b)]
+	b = append(b, make([]byte, hostileN())...)
+	// Each added entry takes 2 bytes, and the map is written after
+	// the padding, so len(b) grows: find the count that fits the cap.
+	m := len(b) / minObjectBytes * 6 / 5
+	var p []byte
+	for ; m > 0; m -= m/200 + 1 {
+		p = writeMap(append([]byte{}, b...), f.omap, m, at)
+		if len(f.omap)+m <= len(p)/minObjectBytes {
+			break
+		}
+	}
+	runtime.GC()
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	_, err := Read(bytes.NewReader(p), nil)
+	runtime.ReadMemStats(&m1)
+	if err != nil {
+		t.Fatalf("Read with the map at the cap: %v", err)
+	}
+	alloc := m1.TotalAlloc - m0.TotalAlloc
+	t.Logf("file %d bytes, %d map entries, allocated %d bytes (%.1fx)", len(p), len(f.omap)+m, alloc, float64(alloc)/float64(len(p)))
+	if lim := 10*uint64(len(p)) + 1<<20; alloc > lim {
+		t.Errorf("allocated %d bytes, more than 10 x the file size + 1 MiB (%d)", alloc, lim)
+	}
+}
+
+// Read allocates the buffer for a reader that knows its size once, at
+// about the file size, not by growing it.
+func TestReadAllocatesOnceForSizedReader(t *testing.T) {
+	b := make([]byte, 8<<20)
+	copy(b, "AC1015")
+	measure := func(r io.Reader) uint64 {
+		runtime.GC()
+		var m0, m1 runtime.MemStats
+		runtime.ReadMemStats(&m0)
+		_, err := Read(r, nil)
+		runtime.ReadMemStats(&m1)
+		if !errors.Is(err, ErrFormat) {
+			t.Fatalf("err = %v, want ErrFormat", err)
+		}
+		return m1.TotalAlloc - m0.TotalAlloc
+	}
+	sized := measure(bytes.NewReader(b))
+	unsized := measure(io.MultiReader(bytes.NewReader(b)))
+	t.Logf("file %d bytes: sized reader allocated %d, unsized %d", len(b), sized, unsized)
+	if lim := uint64(len(b)) + uint64(len(b))/8 + 1<<16; sized > lim {
+		t.Errorf("sized reader allocated %d bytes, want about 1 x the file size (at most %d)", sized, lim)
+	}
+	if unsized <= sized {
+		t.Errorf("unsized reader allocated %d, not more than the sized %d", unsized, sized)
 	}
 }

@@ -439,7 +439,9 @@ fmt.Println(site) // bbc.co.uk
 
 Patterns and flags are JavaScript's. Offsets from `ExecUTF16` are UTF-16 code
 units, as in a JavaScript engine; the `*String` helpers take UTF-8 and return
-byte offsets.
+byte offsets. `AppendExecUTF16` is `ExecUTF16` that appends the group offsets
+to a slice you pass, so a loop over matches can reuse one slice and not
+allocate.
 
 ```go
 re := regex.MustCompile(`(?<year>\d{4})-(?<month>\d{2})`, "u")

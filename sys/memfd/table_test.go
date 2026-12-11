@@ -12,8 +12,8 @@ import (
 )
 
 // Expected values come from memfd_create(2) and ftruncate(2): an unknown
-// flag or a name with a NUL is EINVAL, a name of 250 bytes is the longest
-// the kernel takes (NAME_MAX-5), and /proc/self/fd/N reads
+// flag or a name with a NUL is EINVAL, a name of 249 bytes is the longest
+// the kernel takes (NAME_MAX-6), and /proc/self/fd/N reads
 // "/memfd:<name> (deleted)" for a memfd.
 
 func fdSize(t *testing.T, fd int) int64 {

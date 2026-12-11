@@ -66,8 +66,10 @@ func (e *SyntaxError) Unwrap() error { return e.Err }
 // Limits bounds the input the readers accept and the memory a Run uses.
 // Pin, manifest and expectation files come from the repository, but a bad
 // merge or a mistaken import must fail fast rather than exhaust memory.
-// A zero or negative field means the default in DefaultLimits. There is
-// no way to disable a limit. cmd/wptimport, which reads the full upstream
+// A zero field means the default in DefaultLimits, and a negative field
+// means no limit. No limit is for trusted input only: a bad merge or a
+// mistaken import can then use up memory instead of failing with
+// ErrLimit. cmd/wptimport, which reads the full upstream
 // manifest, uses its own larger limits. Limits is a plain value, copied
 // where it is used; sizes are in bytes, everything else is a count.
 type Limits struct {

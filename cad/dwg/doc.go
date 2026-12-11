@@ -22,8 +22,9 @@
 // Read is for the files Write produces. Files from other programs read
 // where they hold only what Write stores; anything else in model space
 // (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an
-// error wrapping ErrUnsupported. Its limits ([ReadOptions]) are safe for
-// untrusted input.
+// error wrapping ErrUnsupported. Its default limits ([ReadOptions]) are
+// safe for untrusted input; a negative limit, which means no limit, is
+// not.
 //
 // Polylines are stored as 2D POLYLINE entities with VERTEX and SEQEND
 // entities, which DWG gives fixed type codes, rather than as

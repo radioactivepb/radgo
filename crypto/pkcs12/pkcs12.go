@@ -37,6 +37,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"math"
 	"unicode/utf16"
 
 	"git.radon.win/radon/radlib-go/crypto/pkcs8"
@@ -101,7 +102,19 @@ const (
 
 // DecodeOptions changes how DecodeChainWith reads a file. The zero value
 // (and a nil *DecodeOptions) is what Decode and DecodeChain use: a MAC is required and
-// the Default limits apply. A zero or negative limit means its default.
+// the Default limits apply. A zero limit means its default and a negative
+// one means no limit.
+//
+// No iteration limit (a negative MaxIterations or MaxTotalIterations) is
+// for trusted files only. A file names its own iteration counts, up to
+// math.MaxInt, and DecodeChainWith takes no context and cannot be
+// cancelled, so a hostile file can then make it run key derivations for
+// hours or longer: a denial of service on the CPU. The MAC key is derived
+// before the password is checked, so this needs no password. PBES2 (AES)
+// bags stay capped at 10,000,000 iterations each by crypto/pkcs8; the MAC
+// and the legacy (3DES, RC2) schemes are not. No MaxBags limit is less
+// costly, since the bags are in the file, but a hostile file can then
+// make DecodeChainWith decrypt and parse as many bags as it holds.
 //
 // Key-derivation work is counted in iterations: each derivation is charged
 // its iteration count, and the legacy PKCS#12 encryption schemes (3DES,
@@ -133,13 +146,17 @@ type DecodeOptions struct {
 	// with ErrNoMAC.
 	AllowNoMAC bool
 	// MaxIterations is the most iterations one key derivation may ask
-	// for. Zero means DefaultMaxIterations.
+	// for. Zero means DefaultMaxIterations. A negative value means no
+	// limit: for trusted files only, as a hostile file can then use
+	// the CPU without end (see above).
 	MaxIterations int
 	// MaxTotalIterations is the most iterations all key derivations of
 	// the file may ask for together. Zero means DefaultMaxTotalIterations.
+	// A negative value means no limit: for trusted files only, as a
+	// hostile file can then use the CPU without end (see above).
 	MaxTotalIterations int
 	// MaxBags is the most safe bags the file may hold. Zero means
-	// DefaultMaxBags.
+	// DefaultMaxBags; a negative value means no limit.
 	MaxBags int
 }
 
@@ -279,10 +296,34 @@ func DecodeChainWith(pfxData []byte, password string, opt *DecodeOptions) (priva
 	return k, c, chain, nil
 }
 
+// decodeLimits returns opt with its limits resolved.
+func decodeLimits(opt *DecodeOptions) DecodeOptions {
+	var o DecodeOptions
+	if opt != nil {
+		o = *opt
+	}
+	o.MaxIterations = limit(o.MaxIterations, DefaultMaxIterations)
+	o.MaxTotalIterations = limit(o.MaxTotalIterations, DefaultMaxTotalIterations)
+	o.MaxBags = limit(o.MaxBags, DefaultMaxBags)
+	return o
+}
+
+// limit resolves a limit: zero is def and a negative value is no limit,
+// math.MaxInt.
+func limit(v, def int) int {
+	switch {
+	case v == 0:
+		return def
+	case v < 0:
+		return math.MaxInt
+	}
+	return v
+}
+
 // budget counts PKCS#12 and PBKDF2 key-derivation iterations.
 type budget struct {
 	perKDF int // most iterations one derivation may ask for
-	total  int // most iterations for the whole file
+	total  int // most iterations for the whole file; math.MaxInt is no limit
 	left   int // iterations left for the whole file
 }
 
@@ -293,6 +334,9 @@ func (b *budget) charge(iter, n int) error {
 	}
 	if iter > b.perKDF {
 		return fmt.Errorf("%w: iteration count %d over the limit of %d", ErrTooLarge, iter, b.perKDF)
+	}
+	if b.total == math.MaxInt {
+		return nil // no total limit
 	}
 	for ; n > 0; n-- {
 		if iter > b.left {
@@ -335,19 +379,7 @@ func pbeCost(alg algID) (iter, n int, err error) {
 }
 
 func decode(data []byte, password string, opt *DecodeOptions) (key crypto.PrivateKey, leaf *x509.Certificate, chain []*x509.Certificate, err error) {
-	var o DecodeOptions
-	if opt != nil {
-		o = *opt
-	}
-	if o.MaxIterations <= 0 {
-		o.MaxIterations = DefaultMaxIterations
-	}
-	if o.MaxTotalIterations <= 0 {
-		o.MaxTotalIterations = DefaultMaxTotalIterations
-	}
-	if o.MaxBags <= 0 {
-		o.MaxBags = DefaultMaxBags
-	}
+	o := decodeLimits(opt)
 	work := budget{perKDF: o.MaxIterations, total: o.MaxTotalIterations, left: o.MaxTotalIterations}
 
 	var p pfx

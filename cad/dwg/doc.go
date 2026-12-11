@@ -54,9 +54,8 @@
 // viewer has opened the output yet.
 // The spec leaves some values open; until a check in AutoCAD settles
 // them they are educated choices, listed under "Open items" in
-// PROVENANCE.md. In particular, lineweights are UNVERIFIED (entity and
-// layer lineweight codes come from no source, so lineweights may show
-// wrong), and the class records written for HATCH, LAYOUT and the plot
+// PROVENANCE.md. In particular, lineweights are PROVISIONAL (see
+// Lineweights below), and the class records written for HATCH, LAYOUT and the plot
 // style objects use names from Autodesk's DXF Reference that are
 // unverified for DWG, as is giving those objects class-based type
 // numbers (the spec lists them both ways). Also UNVERIFIED: the object
@@ -66,4 +65,27 @@
 // linetype index. The second file header of R13-R15 files is not
 // written. Only R2000 is written and read; R2004 and later are not
 // implemented. Read has only been run on files Write produced.
+//
+// # Lineweights
+//
+// PROVISIONAL until calibrated (issue #15, planned for v1.1.0). The API
+// is settled: lineweights go in and come out only as [drawing.Style]
+// values (Lineweight in 1/100 mm, [drawing.LineweightByLayer],
+// [drawing.LineweightByBlock], zero for the default weight, Hairline
+// for 0.00 mm), the same values cad/dxf reads and writes, and no
+// exported name holds the codes DWG stores on disk. What is provisional
+// is those codes. The spec gives the size of the lineweight fields but
+// not what their values mean, so Write stores this package's own
+// placeholder codes (unexported; see PROVENANCE.md, "Open items") for
+// entity lineweights, layer lineweights (always the default weight) and
+// the CELWEIGHT header variable (ByLayer). Write and Read agree with
+// each other, so a file Write produced reads back with the lineweights
+// it was given, but AutoCAD may show the weights wrong, or fix them in
+// an AUDIT, and Read may give the wrong lineweights for a file from
+// another program. When a check in AutoCAD settles the codes, only the
+// stored codes change: the same drawing will give different bytes,
+// files written before then keep the placeholder codes (write them
+// again to correct them), and no exported name or documented
+// Style value changes. Until then, do not rely on DWG lineweights;
+// write DXF (cad/dxf) where lineweights matter.
 package dwg

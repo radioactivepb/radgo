@@ -29,11 +29,15 @@ type Reader struct {
 	queue  []media.Packet
 	eof    bool
 	// MaxPacket bounds the size of one packet, in bytes; a larger one
-	// fails ReadPacket. NewReader sets it to 16 MiB (and reads the
-	// stream headers under that limit). Unlike most limits here, zero
-	// does not mean the default: it refuses every non-empty packet.
+	// fails ReadPacket. Zero or negative means DefaultMaxPacket.
+	// NewReader sets it to DefaultMaxPacket and reads the stream headers
+	// under that limit, so a change applies only to later packets.
 	MaxPacket int
 }
+
+// DefaultMaxPacket is the packet size limit, in bytes, used when
+// Reader.MaxPacket is zero or negative (16 MiB).
+const DefaultMaxPacket = 16 << 20
 
 type stream struct {
 	serial   uint32
@@ -56,10 +60,19 @@ type stream struct {
 	resume    bool // after a seek: drop complete packets on the first page
 }
 
+// maxPacket returns MaxPacket, or DefaultMaxPacket when it is zero or
+// negative.
+func (rd *Reader) maxPacket() int {
+	if rd.MaxPacket <= 0 {
+		return DefaultMaxPacket
+	}
+	return rd.MaxPacket
+}
+
 // NewReader reads the stream headers of r and returns a Reader. If r is
 // an io.ReadSeeker, Seek and duration discovery are available.
 func NewReader(r io.Reader) (*Reader, error) {
-	rd := &Reader{st: map[uint32]*stream{}, MaxPacket: 16 << 20}
+	rd := &Reader{st: map[uint32]*stream{}, MaxPacket: DefaultMaxPacket}
 	if rs, ok := r.(io.ReadSeeker); ok {
 		start, err := rs.Seek(0, io.SeekCurrent)
 		if err == nil {
@@ -195,8 +208,8 @@ func (rd *Reader) readPage() error {
 			s.skipCont = false
 			pkt = part
 		}
-		if len(pkt) > rd.MaxPacket {
-			return fmt.Errorf("ogg: packet larger than %d bytes", rd.MaxPacket)
+		if limit := rd.maxPacket(); len(pkt) > limit {
+			return fmt.Errorf("ogg: packet larger than %d bytes", limit)
 		}
 		if i == len(parts)-1 && !lastComplete {
 			s.partial = append([]byte(nil), pkt...)

@@ -80,12 +80,27 @@
 // Text is not mirrored: the order of characters within a string comes
 // from the Unicode bidirectional algorithm.
 //
+// # The event loop
+//
+// widget.Run(app, root) is the whole loop: it handles events, draws
+// frames, sleeps until the next timer or animation, and connects to the
+// platform's accessibility service in the background. RunWith takes a
+// context and options (an existing Access, no accessibility, an OnTick
+// hook); it returns ctx.Err() when the context is done, leaving the
+// windows open. An app that must own its loop (to multiplex its own
+// channels, or embed radui in another loop) calls Root.Step for each
+// event and Root.Step(nil) once after each poll, sleeping until
+// Root.Deadline, and makes its roots accessible with StartAccess (or
+// OpenAccess, which waits) and Access.Add; whoever makes an Access
+// closes it. Everything here runs on the UI goroutine, the one that
+// created the window.App.
+//
 // # Threading
 //
 // Widgets, Roots and Themes are not safe for concurrent use. Create,
 // read and change them only on the UI goroutine: the one that polls the
 // window's App, which is the goroutine running Run (or your own loop of
-// Root.Handle and Root.Frame). On macOS that is the main goroutine, since
+// Root.Step). On macOS that is the main goroutine, since
 // window.NewApp must be called from main; on Windows it is the goroutine
 // that called window.NewApp. NewApp does not lock that goroutine to an OS
 // thread: the windows live on a UI thread of their own.
@@ -99,8 +114,8 @@
 // callback), hand work back with Root.Post, which runs a function on the
 // UI goroutine at the Root's next Frame and wakes the loop, or post an
 // event of your own with window.App.Post, which reaches Root.OnEvent.
-// These two are the only calls that are safe from other goroutines. Run
-// itself forwards assistive technologies' requests to the UI goroutine.
+// These two, and Access.Err, are the only calls that are safe from other
+// goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine.
 // Slow work (loading a file, highlighting a large document) belongs on
 // another goroutine, with the result posted back: while a callback runs,
 // the window does not repaint.
@@ -132,7 +147,8 @@
 // # Errors
 //
 // Few calls return errors. NewTheme fails when no UI font is installed.
-// Root.Frame, and so Run, return the error of presenting a frame; with a
+// Root.Frame, and so Root.Step(nil), Run and RunWith, return the error
+// of presenting a frame; with a
 // window.Window host that error is fatal (the connection to the display
 // is gone) and window.App.Err reports it too. Run otherwise returns the
 // app's error once it stops. File dialogs answer through

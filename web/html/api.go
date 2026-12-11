@@ -3,6 +3,7 @@ package html
 import (
 	"errors"
 	"io"
+	"math"
 
 	"git.radon.win/radon/radlib-go/text/textenc"
 )
@@ -37,7 +38,7 @@ type Parser struct {
 	MaxDepth int
 	// MaxBytes bounds the input Parse reads from r, in bytes; a longer
 	// input gives ErrTooLarge. Zero means DefaultMaxBytes; a negative
-	// value means no limit (Parse still holds the whole input in
+	// value or math.MaxInt64 means no limit (Parse still holds the whole input in
 	// memory). It does not apply to ParseString or DecodeAndParse, whose
 	// input the caller already holds.
 	MaxBytes int64
@@ -55,9 +56,9 @@ const DefaultMaxBytes = 256 << 20
 var ErrTooLarge = errors.New("html: input too large")
 
 // readAll reads r to the end, failing with ErrTooLarge past max bytes
-// (max < 0: no limit).
+// (max < 0 or math.MaxInt64: no limit; max+1 would overflow).
 func readAll(r io.Reader, max int64) ([]byte, error) {
-	if max < 0 {
+	if max < 0 || max == math.MaxInt64 {
 		return io.ReadAll(r)
 	}
 	b, err := io.ReadAll(io.LimitReader(r, max+1))

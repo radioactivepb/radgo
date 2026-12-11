@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"sort"
 	"sync"
@@ -23,11 +24,14 @@ type Options struct {
 	// ignored for unencrypted files.
 	Password string
 
-	// MaxStreamSize bounds the decoded size of one stream, against
-	// decompression bombs. Zero or negative means 512 MiB. The same
-	// number bounds the total a page decodes: its content streams
-	// together, and the forms and glyph procedures it invokes, however
-	// often it invokes them.
+	// MaxStreamSize bounds the decoded size of one stream, in bytes,
+	// against decompression bombs. Zero means 512 MiB. The same number
+	// bounds the total a page decodes: its content streams together, and
+	// the forms and glyph procedures it invokes, however often it invokes
+	// them. A negative value means no limit (MaxDecodeTotal still
+	// applies), for trusted files only: a stream of a few KiB can then
+	// decode to more bytes than memory holds, and a page can invoke one
+	// form until the CPU has decoded gigabytes.
 	MaxStreamSize int64
 
 	// MaxDecodeTotal bounds the bytes one pass over the whole document
@@ -46,6 +50,11 @@ type Options struct {
 	// ErrDecodeBudget. Zero means 16 GiB; a negative value means no limit.
 	MaxDecodeTotal int64
 }
+
+// noLimitStream is MaxStreamSize for a negative option: far above any
+// real file, small enough that limit+1 and a page's running total plus
+// the limit cannot overflow an int64, and no more than an int can count.
+const noLimitStream = min(math.MaxInt64/4, math.MaxInt)
 
 // ErrPassword is returned by Open when the file is encrypted and the
 // password does not open it.
@@ -171,8 +180,11 @@ func Open(ra io.ReaderAt, size int64, opt *Options) (*Reader, error) {
 	if opt != nil {
 		r.opt = *opt
 	}
-	if r.opt.MaxStreamSize <= 0 {
+	switch {
+	case r.opt.MaxStreamSize == 0:
 		r.opt.MaxStreamSize = 512 << 20
+	case r.opt.MaxStreamSize < 0:
+		r.opt.MaxStreamSize = noLimitStream
 	}
 	if r.opt.MaxDecodeTotal == 0 {
 		r.opt.MaxDecodeTotal = 16 << 30

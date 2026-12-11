@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -118,8 +119,11 @@ type Dialer struct {
 	// CompressionLevel for outgoing messages (compress/flate levels).
 	// Default flate.BestSpeed.
 	CompressionLevel int
-	// MaxMessageSize bounds a received message after decompression.
-	// Default 32 MiB.
+	// MaxMessageSize bounds a received message after decompression, in
+	// bytes. Zero means 32 MiB. A negative value means no limit, for a
+	// trusted peer only: a peer can then send one message, or a
+	// compressed message of a few KiB, that ReadMessage holds in memory
+	// until the process runs out.
 	MaxMessageSize int64
 	// HandshakeTimeout bounds the opening handshake. Default 30s.
 	HandshakeTimeout time.Duration
@@ -341,8 +345,11 @@ type Conn struct {
 }
 
 func newConn(rwc io.ReadWriteCloser, client bool, protocol string, ext *deflateParams, level int, maxMsg int64) *Conn {
-	if maxMsg <= 0 {
+	switch {
+	case maxMsg == 0:
 		maxMsg = 32 << 20
+	case maxMsg < 0:
+		maxMsg = math.MaxInt64 // no limit
 	}
 	c := &Conn{rwc: rwc, br: bufio.NewReaderSize(rwc, 16<<10), client: client, protocol: protocol, maxMsg: maxMsg, deflate: ext, closed: make(chan struct{})}
 	if ext != nil {

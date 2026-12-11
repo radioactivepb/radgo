@@ -19,6 +19,8 @@ Milestones: [radlib-go](https://git.radon.win/radon/radlib-go/milestones) (v0.5.
 
 **Long-term direction (Josh, 2026-12-11):** desktop only until 2.0. A far-off stretch goal is a Go application framework built on radlib + radui, in the spirit of Laravel. Don't build toward it now. Where it costs nothing, prefer API choices that keep that option open (DECISIONS.md, 2026-12-11).
 
+**64-bit only (Josh, 2026-12-11):** 32-bit is not supported. 32-bit-only failures block nothing, 1.0 included, and there is no 32-bit step in the gates or CI (DECISIONS.md, 2026-12-11).
+
 **How the lead works:** workers build on short-lived branches; a reviewer who is not the author gates (QA for behaviour changes, the security auditor for security fixes); the lead merges with `git merge --no-ff` after the gates (`CGO_ENABLED=0 go build ./...`, vet and `go test -race` on touched packages, `go run ./internal/apicompat -only-breaks` 0 failing and no unused-line warnings; with no -old it compares against the latest v* tag reachable from HEAD, now v0.5.1), deletes the branch and closes the issue. Every role loads its `rad-engineering-team:engineer-<role>` skill.
 
 ## Halted work
@@ -28,7 +30,7 @@ Parked at the end of 2026-12-10 for Josh's day-end stop. Each branch is pushed; 
 - **fix/108-negative-limits-3 @ c056a2c (#108 slice 3):** review comment 2526 asked for two doc fixes: the woff release-note wording (Options did not exist in v0.5.1; DecodeMetadata also changed) and the cbor MaxDepth wording (10,000 levels is encoding/json's limit, not "as deep as safe"), plus a DECISIONS line recording cbor as an exception to line 78. Next: author fixes, reviewer re-checks that diff, lead merges (release-plan conflict next to the dbus bullet: keep both).
 - **fix/111-kv-closed @ 66eba77 (#111):** ErrClosed after Close everywhere, solaris/aix build tags, ErrLocked text, unlock before close on Stat failure. main is already merged in. Next: first review, then merge.
 - **fix/109-dbus-followups @ 6214561 (#109 review 2495):** MaxMessage floor of 4096, no body reserve for skipped messages, FuzzReadSkip. Next: review (reviewer plus security auditor), then merge.
-- **fix/woff-386-panic @ cf3fe0e (no issue):** fixes 32-bit-only panics on hostile WOFF/WOFF2 (woff.Decode, DecodeOptions, DecodeMetadata) and font/color (color.New CPAL, Font.PNG CBDT). Rated medium DoS by the author. A worker's attempt to open an issue was refused by the session's permission check, so no issue exists; Josh decides whether to file one. Next: security review, then merge.
+- **fix/woff-386-panic @ cf3fe0e (no issue):** fixes 32-bit-only panics on hostile WOFF/WOFF2 (woff.Decode, DecodeOptions, DecodeMetadata) and font/color (color.New CPAL, Font.PNG CBDT). Rated medium DoS by the author, but 32-bit is unsupported since 2026-12-11, so it blocks nothing and merging it is optional. A worker's attempt to open an issue was refused by the session's permission check, so no issue exists; Josh decides whether to file one. Next: security review, then merge.
 
 ## Git access (read first)
 

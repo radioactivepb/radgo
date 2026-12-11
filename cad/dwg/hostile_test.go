@@ -11,6 +11,7 @@ import (
 	"math"
 	"runtime"
 	"sort"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
@@ -31,8 +32,15 @@ func relocate(t testing.TB, b []byte, h uint64, data []byte) []byte {
 	crc := crc8(crcSeedSection, out[at:])
 	out = append(out, byte(crc), byte(crc>>8))
 	f.omap[h] = at
+	return writeMap(out, f.omap, 0, 0)
+}
+
+// writeMap appends an object map of omap, then n more entries with
+// handles one apart after the last, each at file offset at, to out,
+// and points section locator 2 at it. Each extra entry takes 2 bytes.
+func writeMap(out []byte, omap map[uint64]int, n, at int) []byte {
 	var hs []uint64
-	for k := range f.omap {
+	for k := range omap {
 		hs = append(hs, k)
 	}
 	sort.Slice(hs, func(i, j int) bool { return hs[i] < hs[j] })
@@ -47,19 +55,25 @@ func relocate(t testing.TB, b []byte, h uint64, data []byte) []byte {
 		out = append(out, byte(c>>8), byte(c))
 		sec = []byte{0, 0}
 	}
-	for _, k := range hs {
+	add := func(h uint64, loc int64) {
 		if len(sec) > 2000 {
 			flush()
 		}
-		sec = appendMC(sec, int64(k-lastH))
-		sec = appendMC(sec, int64(f.omap[k])-lastLoc)
-		lastH, lastLoc = k, int64(f.omap[k])
+		sec = appendMC(sec, int64(h-lastH))
+		sec = appendMC(sec, loc-lastLoc)
+		lastH, lastLoc = h, loc
+	}
+	for _, k := range hs {
+		add(k, int64(omap[k]))
+	}
+	for i := 0; i < n; i++ {
+		add(lastH+1, int64(at))
 	}
 	if len(sec) > 2 {
 		flush()
 	}
 	flush()
-	n := int(le32(out[0x15:]))
+	n = int(le32(out[0x15:]))
 	p := 0x19
 	for i := 0; i < n; i++ {
 		if out[p] == 2 {
@@ -447,5 +461,83 @@ func TestReadHostileSections(t *testing.T) {
 				t.Errorf("locator %d %v accepted", rec, v)
 			}
 		}
+	}
+}
+
+// An object map of 2-byte entries, all at one object, is refused
+// before it costs memory per entry: a well-formed file holds each
+// object once, and an object takes at least 8 bytes.
+func TestReadHostileObjectMap(t *testing.T) {
+	b := mustWrite(t, sample())
+	f, _ := parseFile(b, readLimits(nil), false)
+	at := f.omap[firstEntity(t, b)]
+	n := hostileN()
+	if _, err := readAlloc(t, "object map flood", writeMap(append([]byte{}, b...), f.omap, n, at)); !errors.Is(err, ErrFormat) {
+		t.Errorf("object map flood: %v, want ErrFormat", err)
+	}
+	// The same with the second entity linked to itself, so the entity
+	// walk runs as long as the map allows.
+	d := &drawing.Drawing{}
+	for i := 0; i < 100; i++ {
+		d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: float64(i + 1)}})
+	}
+	b = mustWrite(t, d)
+	first := firstEntity(t, b)
+	f, _ = parseFile(b, readLimits(nil), false)
+	o, err := f.obj(first, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := o.next
+	b = relocate(t, b, second, rebuild(t, b, second, nil, nil, func(w *bitWriter, o *rdObj) {
+		w.handle(3, 0)
+		w.handle(4, first)
+		w.handle(4, second)
+		w.handle(5, o.layer)
+	}))
+	f, _ = parseFile(b, readLimits(nil), false)
+	p := writeMap(append([]byte{}, b...), f.omap, n, f.omap[first])
+	if _, err := readAlloc(t, "object map flood, self-linked entity", p); !errors.Is(err, ErrFormat) {
+		t.Errorf("object map flood, self-linked entity: %v, want ErrFormat", err)
+	}
+	// Just under the bound, in a file padded to make room for the
+	// map, the map is read and the entity list loop is found.
+	b = append(b, make([]byte, n)...)
+	m := len(b)/minObjectBytes - len(f.omap)
+	p = writeMap(append([]byte{}, b...), f.omap, m, f.omap[first])
+	if _, err := readAlloc(t, "object map at the bound, self-linked entity", p); !errors.Is(err, ErrFormat) || !strings.Contains(err.Error(), "loops") {
+		t.Errorf("object map at the bound, self-linked entity: %v, want ErrFormat for the loop", err)
+	}
+
+	// The same for a polyline vertex linked to itself.
+	pl := &drawing.Polyline{}
+	for i := 0; i < 100; i++ {
+		pl.Vertices = append(pl.Vertices, drawing.Vertex{P: drawing.Point{X: float64(i)}})
+	}
+	b = mustWrite(t, &drawing.Drawing{Entities: []drawing.Entity{pl}})
+	f, _ = parseFile(b, readLimits(nil), false)
+	po, err := f.obj(firstEntity(t, b), typePolyline2D)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstV := po.ref(4).h
+	v1, err := f.obj(firstV, typeVertex2D)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2 := v1.next
+	b = relocate(t, b, v2, rebuild(t, b, v2, nil, nil, func(w *bitWriter, o *rdObj) {
+		w.handle(4, o.owner)
+		w.handle(3, 0)
+		w.handle(4, firstV)
+		w.handle(4, v2)
+		w.handle(5, o.layer)
+	}))
+	f, _ = parseFile(b, readLimits(nil), false)
+	b = append(b, make([]byte, n)...)
+	m = len(b)/minObjectBytes - len(f.omap)
+	p = writeMap(append([]byte{}, b...), f.omap, m, f.omap[firstV])
+	if _, err := readAlloc(t, "object map at the bound, self-linked vertex", p); !errors.Is(err, ErrFormat) || !strings.Contains(err.Error(), "loops") {
+		t.Errorf("object map at the bound, self-linked vertex: %v, want ErrFormat for the loop", err)
 	}
 }

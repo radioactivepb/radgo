@@ -100,8 +100,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // Style.LineWidth (cad/dxf does not store it). Bytes outside ASCII,
 // which Write never stores, are read as Windows-1252. Escapes have four
 // hex digits, with characters beyond U+FFFF as surrogate pairs, as
-// cad/dxf writes them; Write's five- and six-digit escapes for those
-// characters do not read back.
+// cad/dxf and Write store them.
 //
 // Two values read without an error although cad/dxf's Read keeps them:
 // an entity colour index outside 0 to 256 reads as ByLayer, and a

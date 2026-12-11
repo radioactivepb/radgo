@@ -13,6 +13,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"math"
 	"net"
 	"sync"
@@ -28,7 +29,8 @@ type Config struct {
 	// unidirectional streams. Default 100.
 	MaxIncomingUniStreams uint64
 	// MaxIncomingStreams limits concurrent peer-initiated bidirectional
-	// streams. Default 0.
+	// streams. Default 0. Conn has no way to accept such streams yet and
+	// treats one as a STREAM_STATE_ERROR, so leave it 0.
 	MaxIncomingStreams uint64
 }
 
@@ -88,7 +90,8 @@ type peerCID struct {
 	token []byte
 }
 
-// Conn is a client QUIC connection.
+// Conn is a client QUIC connection. Its methods are safe for concurrent
+// use; each Stream follows its own rules (see Stream).
 type Conn struct {
 	mu  sync.Mutex
 	pc  net.Conn
@@ -167,6 +170,12 @@ type Conn struct {
 // Dial performs a QUIC handshake over pc, a connected UDP socket, and
 // returns once the handshake is complete. tlsConf must set ServerName (or
 // InsecureSkipVerify) and NextProtos.
+//
+// Dial takes ownership of pc: the returned Conn closes it, and Dial
+// closes it itself when it returns an error. If ctx's deadline passes
+// first, the error matches both ErrHandshakeTimeout and
+// context.DeadlineExceeded; if ctx is cancelled, it matches
+// context.Canceled.
 func Dial(ctx context.Context, pc net.Conn, tlsConf *tls.Config, cfg *Config) (*Conn, error) {
 	c := &Conn{pc: pc, handshakeCh: make(chan struct{}), closed: make(chan struct{}),
 		wake: make(chan struct{}, 1), rcv: make(chan []byte, 128), loopDone: make(chan struct{}),
@@ -221,6 +230,7 @@ func Dial(ctx context.Context, pc net.Conn, tlsConf *tls.Config, cfg *Config) (*
 	c.mu.Unlock()
 	if err != nil {
 		c.tls.Close()
+		pc.Close()
 		return nil, err
 	}
 	go c.readLoop()
@@ -236,7 +246,7 @@ func Dial(ctx context.Context, pc net.Conn, tlsConf *tls.Config, cfg *Config) (*
 	case <-ctx.Done():
 		err := ctx.Err()
 		if errors.Is(err, context.DeadlineExceeded) {
-			err = ErrHandshakeTimeout
+			err = fmt.Errorf("%w: %w", ErrHandshakeTimeout, err)
 		}
 		c.CloseWithError(0, "")
 		return nil, err
@@ -459,6 +469,10 @@ func (c *Conn) closeWithTransportError(e *TransportError) {
 	c.closeFrame = f
 	c.closeLocked(e, true)
 }
+
+// Close closes the connection with no error (CloseWithError(NoError, "")).
+// It makes Conn an io.Closer.
+func (c *Conn) Close() error { return c.CloseWithError(NoError, "") }
 
 // CloseWithError closes the connection with an application error code.
 func (c *Conn) CloseWithError(code uint64, reason string) error {

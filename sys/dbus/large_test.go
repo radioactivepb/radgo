@@ -1,9 +1,12 @@
 package dbus
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -118,8 +121,9 @@ func TestReadSkipsOversized(t *testing.T) {
 		{"default, body at the limit", 0, fields, DefaultMaxMessage, false, true},
 		{"default, body over", 0, fields, DefaultMaxMessage + 1, true, true},
 		{"default, fields over", 0, append(fields, make([]byte, DefaultMaxMessage)...), 0, true, false},
-		{"small limit", 100, fields, 101, true, true},
-		{"small limit, fields over", 16, fields, 0, true, false},
+		{"small limit counts as 4096", 100, fields, 4096, false, true},
+		{"small limit", 100, fields, 4097, true, true},
+		{"small limit, fields over", 16, append(fields, make([]byte, 4096)...), 0, true, false},
 		{"no limit", -1, fields, 4 << 20, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -154,4 +158,75 @@ func TestReadSkipsOversized(t *testing.T) {
 	if _, err := c.Read(); err == nil || errors.Is(err, ErrTooLarge) {
 		t.Fatalf("over the protocol's limit: %v", err)
 	}
+}
+
+// TestSkippedBodyNotReserved is a #109 review nit (comment 2495): Read
+// reserved room for min(body, MaxMessage) bytes even for a body it was
+// going to skip, so each skipped message cost an unused 1 MiB.
+func TestSkippedBodyNotReserved(t *testing.T) {
+	msg := message(binary.LittleEndian, Signal, 1, nil, make([]byte, DefaultMaxMessage+1))
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	for range 4 {
+		c := reader(msg)
+		if _, err := c.Read(); !errors.Is(err, ErrTooLarge) {
+			t.Fatalf("Read: %v", err)
+		}
+	}
+	runtime.ReadMemStats(&after)
+	// The bufio buffer and io.Discard's copy buffer, but not 1 MiB.
+	if n := (after.TotalAlloc - before.TotalAlloc) / 4; n > 64<<10 {
+		t.Errorf("skipping a %d-byte body allocated %d bytes", DefaultMaxMessage+1, n)
+	}
+}
+
+// FuzzReadSkip reads hostile streams with MaxMessage taken from the
+// input (zero, below the 4096 floor and above it), going on after each
+// TooLargeError as Client does: nothing may panic, a skipped message
+// must be over the limit, and a message read must be within it. A
+// negative MaxMessage skips nothing, and Read allocates up to the 128
+// MiB a header claims, so it is left to FuzzRead's 1 MiB default and
+// TestReadSkipsOversized.
+func FuzzReadSkip(f *testing.F) {
+	fields := []byte{5, 1, 'u', 0, 9, 0, 0, 0}
+	fields = append(fields, 7, 1, 's', 0, 4, 0, 0, 0, ':', '1', '.', '5', 0)
+	small := message(binary.LittleEndian, Signal, 2, []byte{8, 1, 'g', 0, 1, 's', 0}, []byte{2, 0, 0, 0, 'h', 'i', 0})
+	f.Add(int16(16), append(message(binary.LittleEndian, MethodReturn, 1, fields, make([]byte, 5000)), small...))
+	f.Add(int16(5000), append(message(binary.BigEndian, MethodReturn, 1, append(fields, make([]byte, 6000)...), nil), small...))
+	f.Add(int16(0), append(small, small...))
+	f.Add(int16(4095), small)
+	f.Fuzz(func(t *testing.T, max int16, b []byte) {
+		if max < 0 {
+			max = -(max + 1)
+		}
+		limit := int(max)
+		switch {
+		case limit == 0:
+			limit = DefaultMaxMessage
+		case limit < 0:
+			limit = ProtocolMaxMessage
+		case limit < 4096:
+			limit = 4096
+		}
+		c := &Conn{r: bufio.NewReader(bytes.NewReader(b)), fds: &fdQueue{}, MaxMessage: int(max)}
+		for {
+			m, err := c.Read()
+			var e *TooLargeError
+			if errors.As(err, &e) {
+				if m != nil || e.Header == nil || e.Size <= int64(limit) || e.Size > int64(len(b)) {
+					t.Fatalf("skipped %+v (limit %d, input %d bytes)", e, limit, len(b))
+				}
+				continue
+			}
+			if err != nil {
+				return
+			}
+			if len(m.Body) > limit {
+				t.Fatalf("read a %d-byte body with limit %d", len(m.Body), limit)
+			}
+			m.Values()
+			m.Decoder().Str()
+		}
+	})
 }

@@ -269,3 +269,25 @@ func FuzzDecoder(f *testing.F) {
 		}
 	})
 }
+
+// TestLineLimitZeroMeansDefault is issue #103: SetMaxLineLength with zero
+// or less means DefaultMaxLineLength, not "refuse every line".
+func TestLineLimitZeroMeansDefault(t *testing.T) {
+	if DefaultMaxLineLength != 1<<20 {
+		t.Fatalf("DefaultMaxLineLength = %d, want 1 MiB", DefaultMaxLineLength)
+	}
+	for _, n := range []int{0, -1} {
+		d := NewDecoder(strings.NewReader("data: hello\n\n"))
+		d.SetMaxLineLength(n)
+		ev, err := d.Next()
+		if err != nil || ev.Data != "hello" {
+			t.Errorf("SetMaxLineLength(%d): %+v, %v", n, ev, err)
+		}
+		// The default still applies.
+		d = NewDecoder(strings.NewReader("data: " + strings.Repeat("x", DefaultMaxLineLength) + "\n\n"))
+		d.SetMaxLineLength(n)
+		if _, err := d.Next(); err != ErrLineTooLong {
+			t.Errorf("SetMaxLineLength(%d), line over the default: %v", n, err)
+		}
+	}
+}

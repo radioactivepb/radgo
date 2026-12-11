@@ -91,14 +91,16 @@ func (d *Decoder) SetLastEventID(id string) { d.idBuf, d.lastID = id, id }
 func (d *Decoder) LastEventID() string { return d.lastID }
 
 // DefaultMaxLineLength is the line length limit, in bytes, of a new
-// Decoder and of SetMaxLineLength with zero or less (1 MiB).
+// Decoder and of SetMaxLineLength(0) (1 MiB).
 const DefaultMaxLineLength = 1 << 20
 
 // SetMaxLineLength bounds a single line, in bytes. A longer line is
 // ErrLineTooLong, so a hostile server cannot grow one line without limit.
-// Zero or less means DefaultMaxLineLength.
+// Zero means DefaultMaxLineLength. A negative value means no limit, for
+// trusted servers only: a server can then make the Decoder buffer one
+// line until memory runs out.
 func (d *Decoder) SetMaxLineLength(n int) {
-	if n <= 0 {
+	if n == 0 {
 		n = DefaultMaxLineLength
 	}
 	d.maxLine = n
@@ -131,7 +133,7 @@ func (d *Decoder) readLine() (string, error) {
 			return d.decode(), nil
 		}
 		d.lineBuf = append(d.lineBuf, b)
-		if len(d.lineBuf) > d.maxLine {
+		if d.maxLine >= 0 && len(d.lineBuf) > d.maxLine {
 			return "", ErrLineTooLong
 		}
 	}

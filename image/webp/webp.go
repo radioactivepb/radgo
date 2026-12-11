@@ -13,13 +13,15 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"math"
 	"time"
 
 	"git.radon.win/radon/radlib-go/image/anim"
 )
 
-// DefaultMaxPixels bounds the canvas and every frame when a Decoder sets
-// no limit: 2^26 pixels (8192 x 8192 fits), 256 MiB as NRGBA.
+// DefaultMaxPixels bounds the canvas and every frame. It applies when
+// Decoder.MaxPixels is zero: 2^26 pixels (8192 x 8192 fits), 256 MiB as
+// NRGBA.
 const DefaultMaxPixels = 1 << 26
 
 // DefaultMaxTotalBytes bounds the decoded bytes of all frames DecodeAll
@@ -57,31 +59,48 @@ type Info struct {
 // Decoder holds decoding options. The zero value is ready to use.
 type Decoder struct {
 	// MaxPixels bounds width*height of the canvas and of every frame.
-	// Zero or negative means DefaultMaxPixels.
+	// Zero means DefaultMaxPixels. A negative value means no limit
+	// (beyond the pixels whose NRGBA bytes an int can count), for
+	// trusted input only: a file of a few hundred bytes can then declare
+	// a canvas or frames large enough to exhaust memory.
 	MaxPixels int
 	// MaxTotalBytes bounds the decoded bytes of all frames DecodeAll
-	// returns together, at 4 bytes per pixel. Zero or negative means
-	// 4*MaxPixels when MaxPixels is set (the frames' areas added together
-	// stay within MaxPixels, as before v0.5.1; no total limit when
-	// 4*MaxPixels overflows an int64), else DefaultMaxTotalBytes.
+	// returns together, at 4 bytes per pixel. Zero means 4*MaxPixels
+	// when MaxPixels is positive (the frames' areas added together stay
+	// within MaxPixels, as before v0.5.1; no total limit when
+	// 4*MaxPixels overflows an int64), no total limit when MaxPixels is
+	// negative, else DefaultMaxTotalBytes. A negative value means no
+	// total limit, for trusted input only: frames that compress to a few
+	// bytes each can then add up to more memory than the machine has.
 	MaxTotalBytes int64
 }
 
+// noLimitPixels is the pixel limit for a negative MaxPixels: the most
+// pixels whose NRGBA bytes an int can count.
+const noLimitPixels = math.MaxInt / 4
+
 func (d *Decoder) max() int {
-	if d == nil || d.MaxPixels <= 0 {
+	switch {
+	case d == nil || d.MaxPixels == 0:
 		return DefaultMaxPixels
+	case d.MaxPixels < 0:
+		return noLimitPixels
 	}
 	return d.MaxPixels
 }
 
 func (d *Decoder) maxTotal() int64 {
 	switch {
-	case d != nil && d.MaxTotalBytes > 0:
+	case d == nil:
+		return DefaultMaxTotalBytes
+	case d.MaxTotalBytes > 0:
 		return d.MaxTotalBytes
-	case d != nil && d.MaxPixels > 0 && int64(d.MaxPixels) <= 1<<61:
+	case d.MaxTotalBytes < 0 || d.MaxPixels < 0:
+		return math.MaxInt64 // no total limit
+	case d.MaxPixels > 0 && int64(d.MaxPixels) <= 1<<61:
 		return 4 * int64(d.MaxPixels)
-	case d != nil && d.MaxPixels > 0:
-		return 1<<63 - 1 // 4*MaxPixels would overflow: no total limit
+	case d.MaxPixels > 0:
+		return math.MaxInt64 // 4*MaxPixels would overflow: no total limit
 	}
 	return DefaultMaxTotalBytes
 }

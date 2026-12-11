@@ -47,6 +47,6 @@
 // Zero values fail closed. A zero [Document], [Element] or [Node] (one
 // not made by a factory) is invalid: getters return zero values and
 // every mutator returns an [*Error] with code [InvalidState]. A zero
-// [Limits] means the defaults, never "unlimited". A zero [Agent] is a
-// valid agent with no microtask hook.
+// [Limits] means the defaults; only a negative field means no limit. A
+// zero [Agent] is a valid agent with no microtask hook.
 package dom

@@ -172,3 +172,30 @@ func TestMaxPixelsNoLimit(t *testing.T) {
 		t.Fatalf("MaxPixels math.MaxInt: animated %v, %v", info != nil && info.Animated, err)
 	}
 }
+
+// Issue #108 (DECISIONS.md, 2026-12-09): zero means the default and a
+// negative value means no limit, for MaxPixels and MaxTotalBytes.
+func TestNegativeLimitsUnlimited(t *testing.T) {
+	big := bombFile(t, 1, 8192)
+	binary.BigEndian.PutUint32(big[len(signature)+8+4:], 8193) // IHDR height; CRC is not checked here
+	if _, err := (&Decoder{MaxPixels: 0}).Parse(big); err != ErrTooLarge {
+		t.Fatalf("MaxPixels 0, 8192 x 8193: %v, want ErrTooLarge", err)
+	}
+	if _, err := (&Decoder{MaxPixels: -1}).Parse(big); err != nil {
+		t.Fatalf("MaxPixels -1, 8192 x 8193: %v", err)
+	}
+	if _, err := (&Decoder{MaxTotalBytes: -1}).Parse(big); err != ErrTooLarge {
+		t.Fatalf("MaxTotalBytes -1, 8192 x 8193: %v, want ErrTooLarge", err)
+	}
+	// Three 64 x 64 frames: over 4*MaxPixels, the total MaxPixels alone
+	// sets, but not over a negative MaxTotalBytes.
+	small := bombFile(t, 3, 64)
+	if _, _, err := (&Decoder{MaxPixels: 64 * 64}).DecodeAll(small); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("MaxPixels 64*64: %v, want ErrTooLarge", err)
+	}
+	for _, d := range []*Decoder{{MaxPixels: 64 * 64, MaxTotalBytes: -1}, {MaxPixels: -1}, {MaxPixels: -1, MaxTotalBytes: -1}} {
+		if a, info, err := d.DecodeAll(small); err != nil || !info.Animated || len(a.Frames) != 3 {
+			t.Fatalf("%+v: %v", *d, err)
+		}
+	}
+}

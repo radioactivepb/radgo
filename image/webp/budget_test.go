@@ -93,3 +93,31 @@ func TestMaxPixelsNoLimit(t *testing.T) {
 		t.Fatalf("MaxPixels math.MaxInt: %v", err)
 	}
 }
+
+// Issue #108 (DECISIONS.md, 2026-12-09): zero means the default and a
+// negative value means no limit, for MaxPixels and MaxTotalBytes.
+func TestNegativeLimitsUnlimited(t *testing.T) {
+	big := riffFile(vp8xChunk(0x02, 8192, 8193), chunkBytes("ANIM", make([]byte, 6)),
+		anmfChunk(0, 0, 1, 1, 0, chunkBytes("VP8L", vp8lSolid(1, 1, 0xff000000))))
+	if _, err := (&Decoder{MaxPixels: 0}).Parse(big); err != ErrTooLarge {
+		t.Fatalf("MaxPixels 0, 8192 x 8193: %v, want ErrTooLarge", err)
+	}
+	if _, err := (&Decoder{MaxPixels: -1}).Parse(big); err != nil {
+		t.Fatalf("MaxPixels -1, 8192 x 8193: %v", err)
+	}
+	// Three 64 x 64 frames: over 4*MaxPixels, the total MaxPixels alone
+	// sets, but not over a negative MaxTotalBytes.
+	data := bombFile(3, 64)
+	if _, _, err := (&Decoder{MaxPixels: 64 * 64}).DecodeAll(data); err != ErrTooLarge {
+		t.Fatalf("MaxPixels 64*64: %v, want ErrTooLarge", err)
+	}
+	for _, d := range []*Decoder{{MaxPixels: 64 * 64, MaxTotalBytes: -1}, {MaxPixels: -1}, {MaxPixels: -1, MaxTotalBytes: -1}} {
+		if a, _, err := d.DecodeAll(data); err != nil || len(a.Frames) != 3 {
+			t.Fatalf("%+v: %v", *d, err)
+		}
+	}
+	// MaxTotalBytes -1 alone keeps the default MaxPixels for each frame.
+	if _, err := (&Decoder{MaxTotalBytes: -1}).Parse(big); err != ErrTooLarge {
+		t.Fatalf("MaxTotalBytes -1, 8192 x 8193: %v, want ErrTooLarge", err)
+	}
+}

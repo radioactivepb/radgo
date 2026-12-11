@@ -22,6 +22,8 @@ import (
 // menu) are methods of a per-action-set subclass implemented by ffi.Stub:
 // they answer YES and are recorded, and the window package hands the
 // recorded calls to the adapter (darwin.HandleRecorded) when it polls.
+// A tree item's Expand and Collapse come the same way, as VoiceOver
+// setting its disclosed attribute (setAccessibilityDisclosed:).
 //
 // Nodes with RoleNone are not exposed: their children take their place.
 // The window node is the content view itself, which AppKit leaves out of
@@ -63,14 +65,6 @@ type axElem struct {
 	props  axProps
 }
 
-// Action bits, one subclass per combination.
-const (
-	axPress uint8 = 1 << iota
-	axIncrement
-	axDecrement
-	axShowMenu
-)
-
 var axActions = []struct {
 	bit    uint8
 	sel    string
@@ -81,6 +75,17 @@ var axActions = []struct {
 	{axDecrement, "accessibilityPerformDecrement", Decrement},
 	{axShowMenu, "accessibilityPerformShowMenu", ShowMenu},
 }
+
+// discloseSel is the setter VoiceOver's disclosure command (VO-\) sends
+// to an outline row: YES to expand it, NO to collapse it. Elements with
+// axDisclose implement it by ffi.Stub, which records the call; the
+// adapter's own updates go to NSAccessibilityElement's setter instead
+// (setDisclosed), so they are not taken for requests.
+const discloseSel = "setAccessibilityDisclosed:"
+
+// boolType is BOOL's Objective-C type encoding: bool on arm64, signed
+// char on amd64.
+var boolType = map[bool]string{true: "B", false: "c"}[runtime.GOARCH == "arm64"]
 
 // Open returns an adapter. It does not touch AppKit, so it may run on
 // any goroutine; see the package documentation for the rest.
@@ -263,6 +268,7 @@ func (a *Adapter) install(view darwin.ID) {
 		for _, act := range axActions {
 			darwin.SetReply(act.sel, darwin.Reply{R0: 1, Record: true})
 		}
+		darwin.SetReply(discloseSel, darwin.Reply{Record: true})
 	}
 	// A nil answer would mean nothing has focus, so the answer is set
 	// before the method can be called.
@@ -334,6 +340,16 @@ func (a *Adapter) handle(c darwin.Call) bool {
 	ref, ok := a.elems[c.Self]
 	if !ok {
 		return false
+	}
+	if c.Sel == darwin.Sel(discloseSel) {
+		var n *Node
+		if w := a.windows[ref.win]; w != nil && w.tree != nil {
+			n = w.tree.Nodes[ref.id]
+		}
+		if act, ok := discloseAction(n, c.Ints[2]); ok && a.o.OnRequest != nil {
+			a.o.OnRequest(Request{Window: ref.win, Node: ref.id, Kind: DoAction, Action: act})
+		}
+		return true
 	}
 	for _, act := range axActions {
 		if c.Sel == darwin.Sel(act.sel) {
@@ -429,29 +445,15 @@ func (a *Adapter) class(mask uint8) darwin.ID {
 			methods = append(methods, darwin.Method{Sel: act.sel, Types: "B@:"})
 		}
 	}
+	if mask&axDisclose != 0 {
+		methods = append(methods, darwin.Method{Sel: discloseSel, Types: "v@:" + boolType})
+	}
 	c, err := darwin.DefineClass(fmt.Sprintf("RaduiAXElement%d", mask), "NSAccessibilityElement", nil, methods)
 	if err != nil {
 		c = darwin.Class("NSAccessibilityElement")
 	}
 	a.classes[mask] = c
 	return c
-}
-
-func actionMask(n *Node) uint8 {
-	var m uint8
-	for _, act := range n.Actions {
-		switch act {
-		case Click:
-			m |= axPress
-		case Increment:
-			m |= axIncrement
-		case Decrement:
-			m |= axDecrement
-		case ShowMenu:
-			m |= axShowMenu
-		}
-	}
-	return m
 }
 
 // axProps are the properties set on an element.
@@ -684,7 +686,7 @@ func applyProps(obj darwin.ID, old, p *axProps) {
 	if p.expanded != old.expanded || p.expandable != old.expandable {
 		obj.Send("setAccessibilityExpanded:", p.expanded)
 		if p.level >= 0 {
-			obj.Send("setAccessibilityDisclosed:", p.expanded)
+			setDisclosed(obj, p.expanded)
 		}
 	}
 	if p.level != old.level && p.level >= 0 {
@@ -728,6 +730,20 @@ func applyProps(obj darwin.ID, old, p *axProps) {
 			}
 		}
 	}
+}
+
+// setDisclosed sets obj's disclosed attribute through
+// NSAccessibilityElement's own setter: obj's class may implement
+// setAccessibilityDisclosed: by ffi.Stub to hear VoiceOver ask (see
+// discloseSel), and sending it there would only record the call.
+func setDisclosed(obj darwin.ID, on bool) {
+	sel := uintptr(darwin.Sel(discloseSel))
+	imp := ffi.Call(darwin.Func("class_getMethodImplementation"), uintptr(darwin.Class("NSAccessibilityElement")), sel)
+	var b uintptr
+	if on {
+		b = 1
+	}
+	ffi.Call(imp, uintptr(obj), sel, b)
 }
 
 // announcement is what VoiceOver should say for an element given props

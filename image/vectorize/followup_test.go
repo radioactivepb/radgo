@@ -4,6 +4,8 @@ import (
 	"math"
 	"math/rand"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // unstairPasses is the staircase pass as it was before issue #89: whole
@@ -142,4 +144,105 @@ func TestTouchIndexMatchesScan(t *testing.T) {
 	if ix.touches(Point{math.NaN(), 1}, shapes, -1, reach) != touches(Point{math.NaN(), 1}, shapes, -1, reach) {
 		t.Fatal("NaN point differs")
 	}
+	// Every indexed shape is in exactly the cells of its bounding box
+	// whose centre is near it, as the old bounding-box walk entered them.
+	in := map[int32]map[[2]int32]bool{}
+	for k, list := range ix.cells {
+		for _, j := range list {
+			if in[j] == nil {
+				in[j] = map[[2]int32]bool{}
+			}
+			in[j][k] = true
+		}
+	}
+	global := map[int32]bool{}
+	for _, j := range ix.global {
+		global[j] = true
+	}
+	r := reach + ix.cell*math.Sqrt2/2
+	for j := range shapes {
+		s := &shapes[j]
+		if global[int32(j)] {
+			if j < 600 && s.Kind == Line {
+				t.Errorf("shape %d (%v) fell back to checking every point", j, *s)
+			}
+			continue
+		}
+		var x0, y0, x1, y1 float64
+		if s.Kind == Line {
+			x0, x1 = math.Min(s.P0.X, s.P1.X)-r, math.Max(s.P0.X, s.P1.X)+r
+			y0, y1 = math.Min(s.P0.Y, s.P1.Y)-r, math.Max(s.P0.Y, s.P1.Y)+r
+		} else {
+			x0, x1, y0, y1 = s.Center.X-s.Radius-r, s.Center.X+s.Radius+r, s.Center.Y-s.Radius-r, s.Center.Y+s.Radius+r
+		}
+		cx0, cy0, _ := ix.key(Point{x0, y0})
+		cx1, cy1, _ := ix.key(Point{x1, y1})
+		n := 0
+		for cy := cy0; cy <= cy1; cy++ {
+			for cx := cx0; cx <= cx1; cx++ {
+				c := Point{(float64(cx) + 0.5) * ix.cell, (float64(cy) + 0.5) * ix.cell}
+				var want bool
+				if s.Kind == Line {
+					want = segDist(c, s.P0, s.P1) <= r
+				} else {
+					d := dist(c, s.Center)
+					want = d <= s.Radius+r && (s.Kind == Dot || d >= s.Radius-r)
+				}
+				if got := in[int32(j)][[2]int32{cx, cy}]; got != want {
+					t.Fatalf("shape %d (%v): cell %d,%d entered %v, want %v", j, *s, cx, cy, got, want)
+				}
+				if want {
+					n++
+				}
+			}
+		}
+		if n != len(in[int32(j)]) {
+			t.Fatalf("shape %d: entered %d cells, %d near it", j, len(in[int32(j)]), n)
+		}
+	}
+}
+
+// diagonalLines is n parallel 45 degree lines, each 2000 px across and
+// down, 30 px apart.
+func diagonalLines(n int) []Shape {
+	shapes := make([]Shape, n)
+	for i := range shapes {
+		x := float64(i) * 30
+		shapes[i] = Shape{Kind: Line, P0: Point{x, 0}, P1: Point{x + 2000, 2000}}
+	}
+	return shapes
+}
+
+// Issue #92: a long diagonal line covers few grid cells but a large
+// bounding box, and choosing the all-pairs fallback by bounding-box area
+// made indexing and querying N such lines quadratic. Each line now
+// enters only the cells along it.
+func TestTouchIndexDiagonalGrowth(t *testing.T) {
+	const reach = 6.0
+	shapes := diagonalLines(200)
+	ix := newTouchIndex(shapes, reach)
+	if len(ix.global) != 0 {
+		t.Fatalf("%d of %d diagonal lines fell back to checking every point", len(ix.global), len(shapes))
+	}
+	for i, s := range shapes {
+		for _, p := range []Point{s.P0, s.P1, {(s.P0.X + s.P1.X) / 2, (s.P0.Y + s.P1.Y) / 2}} {
+			if got, want := ix.touches(p, shapes, i, reach), touches(p, shapes, i, reach); got != want {
+				t.Fatalf("touches(%v, skip %d) = %v, scan says %v", p, i, got, want)
+			}
+		}
+	}
+	large := 4000
+	if testutil.RaceEnabled {
+		large = 2000
+	}
+	testutil.CheckGrowth(t, large/8, large, 1.6, func(n int) func() {
+		shapes := diagonalLines(n)
+		return func() {
+			ix := newTouchIndex(shapes, reach)
+			for i, s := range shapes {
+				ix.touches(s.P0, shapes, i, reach)
+				ix.touches(s.P1, shapes, i, reach)
+			}
+		}
+	})
 }

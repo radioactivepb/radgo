@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -161,4 +162,23 @@ func FuzzPatch(f *testing.F) {
 		}
 		Patch(old, patch)
 	})
+}
+
+// TestOldSizeLimit checks the old-file size limit at its boundary, and
+// that the error says what the check does. The suffix array has
+// len(old)+1 int32 entries indexed by int32, so 2^31-2 bytes is the
+// largest old file; the patch format itself has 63-bit sizes.
+func TestOldSizeLimit(t *testing.T) {
+	if err := checkOldSize(1<<31 - 2); err != nil {
+		t.Errorf("2^31-2 bytes: %v", err)
+	}
+	for _, n := range []int64{1<<31 - 1, 1 << 31, 1 << 40} {
+		err := checkOldSize(n)
+		if err == nil {
+			t.Fatalf("%d bytes: accepted", n)
+		}
+		if !strings.Contains(err.Error(), "2^31-1 bytes or more") {
+			t.Errorf("%d bytes: error %q does not match the check (2^31-1 bytes or more)", n, err)
+		}
+	}
 }

@@ -10,10 +10,10 @@ import (
 // 2²⁷ pixels (a 134-megapixel photo).
 const DefaultMaxPixels = 1 << 27
 
-// noLimitPixels is the size limit for a negative MaxPixels: page
-// detection labels regions with int32 ids, and the largest working
-// buffers (an int a pixel) must stay countable by an int on 32-bit
-// platforms.
+// noLimitPixels is the size limit for a negative MaxPixels. It keeps the
+// largest working buffers (an int a pixel) countable by an int. Page
+// detection labels regions with int32 ids, but only on a copy downscaled
+// to at most 800 pixels, so that is not the constraint.
 const noLimitPixels = min(math.MaxInt32, math.MaxInt/4)
 
 // DefaultFocalLength35mm is the 35 mm-equivalent focal length, in

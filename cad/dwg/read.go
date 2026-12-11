@@ -125,8 +125,18 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // wrapping ErrFormat for a malformed file (including a NaN or infinite
 // coordinate, size, angle, knot or dash, which cad/dxf's Read refuses
 // too), one wrapping ErrTooLarge past a limit, or the error from r.
-// Read never panics on bad input, and the memory it uses is bounded by
-// a small multiple of the file size and the ReadOptions limits.
+// Read never panics on bad input. The memory it uses is bounded by a
+// multiple of the file size and the ReadOptions limits: for a file
+// Write wrote (20,000 circles, or lines, text and circles), Read
+// allocates in total about 12 times the file size at the default
+// limits when r's size is known (a regular *os.File, *bytes.Reader,
+// *strings.Reader or *bytes.Buffer) and about 15
+// to 17 times when it is not, and the heap peaks at about 5 to 9
+// times it. Those are measured figures, and an entity mix with more
+// small objects can cost more (up to about 23 times in total). A
+// crafted object map adds no more than an honest file of the same
+// size costs (about 9 times the file size; see
+// TestReadHostileObjectMap and TestReadObjectMapAtCapAlloc).
 //
 // The header, entity and object CRCs are checked (the spec gives their
 // seeds); the object map and class section CRCs are not, because the
@@ -146,7 +156,8 @@ func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
 	if err := checkVersion(head[:]); err != nil {
 		return nil, err
 	}
-	b, err := readAll(append(make([]byte, 0, 512), head[:]...), io.LimitReader(r, lim.MaxFileSize-int64(len(head))+1))
+	buf := make([]byte, 0, initialCap(r, int64(len(head)), lim.MaxFileSize))
+	b, err := readAll(append(buf, head[:]...), io.LimitReader(r, lim.MaxFileSize-int64(len(head))+1))
 	if err != nil {
 		return nil, err
 	}
@@ -158,6 +169,48 @@ func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
 		return nil, err
 	}
 	return f.toDrawing()
+}
+
+// initialCap is the capacity to allocate for the file's bytes, given r
+// after its first n bytes were read. The size is taken only from types
+// whose reported size is the data itself: a regular *os.File (Stat,
+// less the bytes before its current offset), *bytes.Reader,
+// *strings.Reader and *bytes.Buffer (Len, the unread bytes, which are
+// already in memory). Any other reader starts small and readAll grows
+// the buffer, so a Len or Size method that lies costs nothing; that
+// includes *io.SectionReader, whose Size is only the bound it was built
+// with, not the data under it. A known size gets a
+// byte over, for the read that finds the end of the file, and at most
+// one byte past maxSize, the largest Read accepts.
+func initialCap(r io.Reader, n, maxSize int64) int {
+	const small = 512
+	var total int64
+	switch v := r.(type) {
+	case *os.File:
+		if fi, err := v.Stat(); err == nil && fi.Mode().IsRegular() {
+			total = fi.Size()
+			if off, err := v.Seek(0, io.SeekCurrent); err == nil && off >= n {
+				total -= off - n // a file not read from its start
+			}
+		}
+	case *bytes.Reader:
+		total = n + int64(v.Len())
+	case *strings.Reader:
+		total = n + int64(v.Len())
+	case *bytes.Buffer:
+		total = n + int64(v.Len())
+	}
+	if total <= 0 {
+		return small
+	}
+	total++
+	if total > maxSize+1 {
+		total = maxSize + 1
+	}
+	if total < small {
+		return small
+	}
+	return int(total)
 }
 
 // readAll appends r to b until EOF, as io.ReadAll does. Unlike
@@ -407,13 +460,15 @@ func parseFile(b []byte, lim ReadOptions, strict bool) (*rdFile, error) {
 
 // minObjectBytes is the fewest bytes of a file an object of a
 // well-formed file takes: its object map entry (an MC handle offset and
-// an MC location offset, a byte each at least), its MS size (1), its
-// data and its CRC (2). The data holds at least a BS type (2 bits), an
+// an MC location offset, a byte each at least), its MS size (read in
+// 2-byte units, so 2 bytes at least, as readMS does), its data and its
+// CRC (2). The data holds at least a BS type (2 bits), an
 // RL size (32), a nonzero handle (16: code and length, then a byte) and
-// a BS extended data size (2), so 7 bytes. A map with more entries than
-// len(b)/minObjectBytes cannot be well formed; refusing it keeps the
-// memory a hostile map costs (about 40 bytes an entry) within a small
-// multiple of the file size.
+// a BS extended data size (2), so 7 bytes. The true minimum is
+// therefore 2 + 2 + 7 + 2 = 13; the cap stays at 12, which is safely
+// below it. A map with more entries than len(b)/minObjectBytes cannot
+// be well formed; refusing it keeps the memory a hostile map costs
+// (about 40 bytes an entry) within about 9 times the file size.
 const minObjectBytes = 2 + 1 + 7 + 2
 
 // objectMap reads the object map sections in om (§23.1) and returns the

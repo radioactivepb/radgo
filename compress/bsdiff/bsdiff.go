@@ -170,8 +170,7 @@ func offtout(b []byte, n int64) {
 	binary.LittleEndian.PutUint64(b, v)
 }
 
-// Diff returns a BSDIFF40 patch that turns old into new. The old file
-// must be smaller than 2^31-1 bytes (at most 2 GiB less 2 bytes).
+// Diff returns a BSDIFF40 patch that turns old into new.
 func Diff(old, new []byte) ([]byte, error) {
 	var b bytes.Buffer
 	if err := DiffTo(&b, old, new); err != nil {

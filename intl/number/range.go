@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	"git.radon.win/radon/radlib-go/intl/plural"
 )
 
 // RangePart is a part of a formatted range. Source is "startRange" or
@@ -209,7 +207,7 @@ func (f *Formatter) rangeParts(x, y decimal, equalBefore bool) []RangePart {
 	}
 	if a.outer {
 		const mark = "\x00"
-		w := f.outer(plural.Range(f.loc, a.cat, b.cat), []Part{{"literal", mark}})
+		w := f.outer(icuRange(f.loc, a.cat, b.cat), []Part{{"literal", mark}})
 		for i, p := range w {
 			if p.Value == mark {
 				op, os = w[:i], w[i+1:]

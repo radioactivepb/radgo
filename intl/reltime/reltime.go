@@ -2,10 +2,13 @@
 // Intl.RelativeTimeFormat does ("in 3 days", "yesterday"), from CLDR
 // 48.2 dateFields.
 //
-// A locale CLDR has no data for ("zz-QQ", "und") formats as "en-US" and
-// drops its -u- keywords, as Intl does when it falls back to its default
-// locale (en-US in Node with no LANG set); a partial match ("fr-QQ")
-// uses its language's data as before.
+// A locale is available when ICU ships it, as V8 decides for
+// Intl.RelativeTimeFormat (it takes DateTimeFormat's locales). Any other
+// locale formats as "en-US" and drops its -u- keywords, as Intl does when
+// it falls back to its default locale (en-US in Node with no LANG set):
+// one CLDR does not know ("zz-QQ", "und") or one ICU does not ship
+// ("jbo", "la"). A partial match ("fr-QQ", or "az-Arab" for "az") uses its
+// language's data.
 package reltime
 
 import (
@@ -15,6 +18,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radlib-go/intl/internal/cldrdata"
+	"git.radon.win/radon/radlib-go/intl/internal/icuhook"
 	"git.radon.win/radon/radlib-go/intl/locale"
 	"git.radon.win/radon/radlib-go/intl/number"
 	"git.radon.win/radon/radlib-go/intl/plural"
@@ -25,7 +29,7 @@ import (
 //go:embed data/reltime.txt.gz
 var reltimeGz []byte
 
-var data = cldrdata.New(reltimeGz)
+var data = cldrdata.NewService(reltimeGz, cldrdata.AnyService)
 
 // Options mirror Intl.RelativeTimeFormat's.
 type Options struct {
@@ -79,7 +83,13 @@ func New(tag string, o Options) (*Formatter, error) {
 	if f.nf, err = number.New(tag, number.Options{NumberingSystem: o.NumberingSystem}); err != nil {
 		return nil, err
 	}
-	f.rules = plural.Cardinal(f.loc)
+	// ICU's RelativeTimeFormat uses root's rules ("other" only) for a
+	// locale without CLDR plural rules (yrl), not en's as
+	// plural.Cardinal gives (#104).
+	f.rules = &plural.Rules{}
+	if icuhook.HasPluralRules(f.loc) {
+		f.rules = plural.Cardinal(f.loc)
+	}
 	return f, nil
 }
 

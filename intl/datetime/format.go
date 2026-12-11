@@ -12,10 +12,14 @@
 // Time zones come from the Go time package, so the system tzdata (or an
 // embedded time/tzdata) must know the zone.
 //
-// A locale CLDR has no data for ("zz-QQ", "und") formats as "en-US" and
-// drops its -u- keywords, as Intl does when it falls back to its default
-// locale (en-US in Node with no LANG set); a partial match ("fr-QQ")
-// uses its language's data as before.
+// A locale is available when ICU ships it, as V8 decides for
+// Intl.DateTimeFormat. Any other locale formats as "en-US" and drops its
+// -u- keywords, as Intl does when it falls back to its default locale
+// (en-US in Node with no LANG set): one CLDR does not know ("zz-QQ",
+// "und") or one ICU does not ship ("jbo", "la", even "gn", for which CLDR
+// has month names). A partial match ("fr-QQ", or "az-Arab" for "az") uses
+// its language's data and keeps its own tag, and so its region's hour
+// cycle: "az-Arab-IQ" gives h12 where Node, which reports "az", gives h23.
 package datetime
 
 import (
@@ -79,7 +83,8 @@ func Bool(b bool) *bool { return &b }
 type Part struct{ Type, Value string }
 
 // Resolved reports the options in effect, as resolvedOptions() does.
-// Locale is "en-US" for a locale CLDR has no data for.
+// Locale is "en-US" for a locale that is not available (see the package
+// doc).
 type Resolved struct {
 	Locale, Calendar, NumberingSystem, TimeZone string
 	HourCycle                                   string // "" when the format has no hour

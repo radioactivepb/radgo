@@ -52,10 +52,11 @@
 // # Limits
 //
 // Keys are 1 to PageSize/8 bytes (512 by default). Values are up to 2 GiB;
-// those over PageSize/4 bytes go to overflow pages. Bucket names are up to
-// 255 bytes and one level deep; there are no nested buckets. Values and keys
-// returned by Get, Cursor and Scan are copies. A Tx and the objects made from
-// it are for one goroutine; the DB is safe for concurrent use.
+// those over PageSize/4 bytes go to overflow pages. Bucket names are 1 to
+// 255 bytes and no longer than a key (64 bytes with 512-byte pages). They
+// are one level deep; there are no nested buckets. Values and keys
+// returned by Get, Cursor and Scan are copies. A Tx and the objects made
+// from it are for one goroutine; the DB is safe for concurrent use.
 //
 // # Cost
 //

@@ -599,7 +599,6 @@ func TestReadAllocatesOnceForSizedReader(t *testing.T) {
 		{"bytes.Reader", func() io.Reader { return bytes.NewReader(b) }},
 		{"strings.Reader", func() io.Reader { return strings.NewReader(string(b)) }},
 		{"bytes.Buffer", func() io.Reader { return bytes.NewBuffer(b) }},
-		{"io.SectionReader", func() io.Reader { return io.NewSectionReader(bytes.NewReader(b), 0, int64(len(b))) }},
 	} {
 		r := c.r() // built outside the measurement (strings.NewReader copies b)
 		sized := measure(r)
@@ -640,10 +639,15 @@ func TestReadLyingLen(t *testing.T) {
 	}
 	plain := measure(io.MultiReader(bytes.NewReader(b)), nil)
 	for _, opt := range []*ReadOptions{nil, {MaxFileSize: math.MaxInt64}} {
-		lying := measure(lyingLen{bytes.NewReader(b)}, opt)
-		t.Logf("file %d bytes: plain reader allocated %d, lying Len %d (opt %+v)", len(b), plain, lying, opt)
-		if lim := plain + plain/4 + 1<<16; lying > lim {
-			t.Errorf("lying Len allocated %d bytes, want about the %d of a plain reader (at most %d)", lying, plain, lim)
+		for name, r := range map[string]io.Reader{
+			"lying Len":           lyingLen{bytes.NewReader(b)},
+			"section 1<<40 bound": io.NewSectionReader(bytes.NewReader(b), 0, 1<<40),
+		} {
+			got := measure(r, opt)
+			t.Logf("file %d bytes: plain reader allocated %d, %s %d (opt %+v)", len(b), plain, name, got, opt)
+			if lim := plain + plain/4 + 1<<16; got > lim {
+				t.Errorf("%s allocated %d bytes, want about the %d of a plain reader (at most %d)", name, got, plain, lim)
+			}
 		}
 	}
 }

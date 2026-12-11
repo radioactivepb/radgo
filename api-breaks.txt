@@ -4,40 +4,9 @@
 # PACKAGE is the import path below the module root, IDENTIFIER the
 # exported name (Type.Method for methods), VERSION the first release
 # with the break. Lines starting with # and blank lines are ignored.
-# Breaks listed here are against v0.4.0.
-app/build: Task: interface removed; steps are *Step everywhere — v0.5.0 — one Step type replaces the Task/Step/Exe split
-app/build: Exe: type removed with its methods Describe, DependOn, Inputs, Key, Targets and Path (use Step.Describe, Step.DependOn, Step.Inputs, Step.Key, Step.Targets, Step.Binary) — v0.5.0 — one Step type
-app/build: Builder.Exe: returns *Step instead of *Exe — v0.5.0 — one Step type
-app/build: Builder.AppImage: exe parameter is *Step instead of *Exe — v0.5.0 — one Step type
-app/build: Builder.Flatpak: exe parameter is *Step instead of *Exe — v0.5.0 — one Step type
-app/build: Builder.MacApp: exe parameter is *Step instead of *Exe — v0.5.0 — one Step type
-app/build: Builder.Archive: exe parameter is *Step instead of *Exe — v0.5.0 — one Step type
-app/build: Builder.Default: takes ...*Step instead of ...Task — v0.5.0 — Task removed
-app/build: Builder.Group: takes ...*Step instead of ...Task — v0.5.0 — Task removed
-app/build: Builder.Checksums: takes ...*Step instead of ...Task — v0.5.0 — Task removed
-app/build: Builder.Sign: takes ...*Step instead of ...Task — v0.5.0 — Task removed
-app/build: Builder.Publish: takes ...*Step instead of ...Task — v0.5.0 — Task removed
-app/build: Step.DependOn: takes ...*Step instead of ...Task — v0.5.0 — Task removed
-app/build: Builder.Default: replaces the defaults of earlier calls instead of appending to them — v0.5.0 — so a build.go can change the defaults Builder.App sets
-app/build: Builder.String: "version" is a built-in option; declaring it with String, Bool or Int panics — v0.5.0 — Builder.Version reads -Dversion for every step
-app/build: Builder.Run: step output is hidden unless the step fails or -v is given — v0.5.0 — quiet output with live progress
-app/build: ArchiveOptions.Version: empty means Builder.Version (git describe) instead of no version in the names — v0.5.0 — archives are named by version without extra code
-app/build: ArchiveOptions.ModTime: zero means the last commit's time when SOURCE_DATE_EPOCH is unset, instead of each file's own time (SOURCE_DATE_EPOCH was already honoured in v0.4.0) — v0.5.0 — reproducible archives by default
-app/build: AppImage: the image's inner file times are Builder.SourceDate instead of each file's own time — v0.5.0 — reproducible images
-app/build: ArchiveOptions.Version and pack.App.Version: a version the caller sets with characters outside [0-9A-Za-z.+-] (for example "1.0 beta") makes Run fail instead of being used in file names — v0.5.0 — versions go into file and release names
-app/build: SOURCE_DATE_EPOCH: a malformed value makes Run fail with ErrUsage before any step runs instead of failing the archive step — v0.5.0 — the date is used by more steps than Archive
-app/build: pack.App.Version and pack.App.ReleaseDate: empty values given to AppImage, Flatpak, MacApp and App are filled from Builder.Version and Builder.SourceDate (git) — v0.5.0 — packages carry the real version and a reproducible date
-archive/extract: Options.MaxBytes: zero now means DefaultMaxBytes (4 GiB) instead of no limit; a negative value means no limit — v0.5.0 — zero limits failed open on untrusted archives (DECISIONS 2e358a7)
-archive/extract: Options.MaxFiles: zero now means DefaultMaxFiles (65,536 entries) instead of no limit; a negative value means no limit — v0.5.0 — zero limits failed open on untrusted archives (DECISIONS 2e358a7)
-auth/webauthn: Session.Expires: zero means already expired (rejected with ErrSessionExpired) instead of never expiring — v0.5.0 — a stored or hand-made session without an expiry failed open
-crypto/pkcs12: Decode: a file with no MAC (no MacData) is rejected with an error wrapping ErrNoMAC instead of being decoded without an integrity check (DecodeChainWith with DecodeOptions.AllowNoMAC accepts it) — v0.5.0 — fail closed, like x/crypto "no MAC in data"
-crypto/pkcs12: Decode: an iteration count over 10,000,000 returns an error wrapping ErrTooLarge instead of "bad MAC iteration count", "bad iteration count" or (in a shrouded key bag) ErrIncorrectPassword; files whose key derivations total over 2,000,000 iterations (DefaultMaxTotalIterations; this also caps one derivation at 2,000,000 unless MaxTotalIterations is raised) or that hold over 1024 bags (DefaultMaxBags) are rejected the same way — v0.5.0 — total work budget (API.md Limits), branchable sentinel
-crypto/pkcs12: Decode: an unsupported MAC algorithm (PBMAC1 among them) returns an error wrapping ErrUnsupported instead of a plain "unsupported MAC algorithm" error — v0.5.0 — branchable sentinel
-text/regex: Regexp.BacktrackLimit and Regexp.SearchLimit: zero means a default budget (DefaultBacktrackLimit and DefaultSearchLimit plus k steps per input code unit, k = the pattern's instruction count clamped to 64..1024) instead of no limit, so matching can now return ErrBacktrackLimit (the *String helpers: no match) where it ran unbounded; a negative value still means no limit, so set both negative for the old behaviour — v0.5.0 — DECISIONS 2026-12-09: zero values that fail open change to fail closed; zero means the default, negative means unlimited
-text/regex: Regexp.FindAllStringSubmatchIndex: the searches of one call share one SearchLimit budget instead of each getting a fresh one — v0.5.0 — the call is bounded as one ExecUTF16 call is
-image/webp: DefaultMaxPixels: constant value changed from 1<<28 to 1<<26 (8192 x 8192); it now bounds the canvas and each frame, and the new DefaultMaxTotalBytes (512 MiB) bounds all frames of DecodeAll — v1.0.0 — a sub-KB animation held 1 GiB under the old default (issue #30, security F2/F5)
-image/apng: DefaultMaxPixels: constant value changed from 1<<28 to 1<<26 (8192 x 8192); it now bounds the canvas and each frame, and the new DefaultMaxTotalBytes (512 MiB) bounds all frames of DecodeAll — v1.0.0 — a sub-KB animation held 1 GiB under the old default (issue #30, security F2/F5)
-image/gifanim: DefaultMaxPixels: constant value changed from 1<<28 to 1<<26 (8192 x 8192); it now bounds the canvas and each frame, and the new DefaultMaxTotalBytes (512 MiB) bounds all frames of DecodeAll — v1.0.0 — a sub-KB animation held 1 GiB under the old default (issue #30, security F2/F5)
+# Breaks listed here are against v0.5.1 (the latest tag; apicompat
+# compares against it when no -old is given). Breaks shipped in v0.5.0
+# and v0.5.1 are in their release notes and this file's git history.
 doc/pdf: UnsupportedFilterError.Error: receiver became *UnsupportedFilterError and the error is returned as a pointer, so errors.As needs a *UnsupportedFilterError target and value type switches no longer match — v1.0.0 — API.md: typed errors are pointers, like *dxf.SyntaxError (issue #34)
 compress/brotli: NewReader: returns *Reader (still an io.ReadCloser) instead of io.ReadCloser; the decoder goroutine is documented — v1.0.0 — an interface result can never gain Reset or other methods without a break (issue #35, api-review/radlib.md)
 compress/bzip2: NewWriter: takes opt *WriterOptions (nil or Level 0 means level 9) instead of level int — v1.0.0 — options struct as in every sibling writer and API.md (issue #36, api-review/radlib.md)

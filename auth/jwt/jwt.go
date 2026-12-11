@@ -20,6 +20,11 @@
 // that hold two names differing only in case, or a name that differs
 // from a registered claim (iss, sub, aud, exp, nbf, iat, jti) only in
 // case, as they reject duplicate names.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package jwt
 
 import (

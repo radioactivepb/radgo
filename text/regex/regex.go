@@ -41,6 +41,11 @@
 //
 // CompileOniguruma accepts Oniguruma's syntax instead, as TextMate grammars
 // and Ruby write it, and compiles it to the same matcher.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package regex
 
 import (

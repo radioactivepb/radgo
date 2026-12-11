@@ -1,6 +1,11 @@
 // Package mimesniff implements the WHATWG MIME Sniffing Standard: parsing
 // and serializing MIME types, and determining the computed MIME type of a
 // resource from its supplied Content-Type and its first bytes.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package mimesniff
 
 import "strings"

@@ -56,4 +56,9 @@
 // has since replaced are listed in the tests with the reason. Inputs of
 // any size parse in linear time, and functions and blocks nested deeper
 // than [MaxNesting] are kept as plain tokens.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package css

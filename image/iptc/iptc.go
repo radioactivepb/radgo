@@ -13,6 +13,11 @@
 //
 // Newer software writes the same fields as XMP (image/xmp, the
 // Iptc4xmpCore and dc schemas); image/meta merges the two.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package iptc
 
 import (

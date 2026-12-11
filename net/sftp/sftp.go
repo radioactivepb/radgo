@@ -1,6 +1,11 @@
 // Package sftp is an SFTP version 3 client (draft-ietf-secsh-filexfer-02),
 // the version OpenSSH implements, over any byte stream such as an SSH
 // "sftp" subsystem channel.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package sftp
 
 import (

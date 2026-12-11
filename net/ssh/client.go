@@ -1,5 +1,10 @@
 // Package ssh is an SSH-2 client (RFC 4251-4254) with the algorithms
 // current OpenSSH servers use, built only on the standard library.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package ssh
 
 import (

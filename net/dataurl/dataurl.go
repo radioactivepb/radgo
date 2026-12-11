@@ -1,6 +1,11 @@
 // Package dataurl decodes data: URLs with the Fetch Standard's data: URL
 // processor, and implements forgiving-base64 (the Infra Standard's
 // base64 used by data: URLs and atob).
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package dataurl
 
 import (

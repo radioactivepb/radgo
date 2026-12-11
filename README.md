@@ -47,7 +47,9 @@ Packages are grouped by domain. Nothing lives at the top level.
 `Experimental:` in its package doc) is outside the v1 compatibility
 promise. Experimental: may change in any release; packages graduate one at
 a time in a minor release (see [API.md](API.md), "Stability and
-experimental packages").
+experimental packages"). Every other package is **Stable**: inside the v1
+compatibility promise, so from v1.0.0 it changes only in compatible ways
+until v2. Each package doc says which in its `# Status` section.
 
 **API sketches** (designs with no working implementation) are not public
 packages. They live under `internal/sketch/`, at the path they will take

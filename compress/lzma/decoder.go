@@ -6,6 +6,11 @@
 // The decoder's dictionary grows with the output, up to the dictionary size
 // the stream declares, so a header that claims a huge dictionary costs
 // nothing until that much data has been produced.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package lzma
 
 import (

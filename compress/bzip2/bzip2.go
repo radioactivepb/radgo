@@ -14,6 +14,11 @@
 // A Writer is for use by one goroutine at a time. It compresses blocks on
 // goroutines of its own, up to GOMAXPROCS at once; each ends when its
 // block is done.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package bzip2
 
 import (

@@ -4,6 +4,11 @@
 // The page layer (Page, PageReader, PageWriter) works with any Ogg
 // stream; Reader and Writer add packets, codec headers and timestamps
 // on top and implement media.Demuxer and media.Muxer.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package ogg
 
 import (

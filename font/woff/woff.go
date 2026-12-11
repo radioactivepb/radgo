@@ -6,6 +6,11 @@
 // Decode reverses the way the reference decoder (google/woff2) does, so the
 // rebuilt glyf, loca and hmtx tables are byte-for-byte what it produces.
 // Font collections (ttcf flavor) come back as a TrueType collection.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package woff
 
 import (

@@ -13,6 +13,11 @@
 // is a limit hit, not a broken file, so DecodeAll returns ErrTooLarge (as
 // image/webp and image/gifanim do) and a caller can tell it from a still
 // PNG.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package apng
 
 import (

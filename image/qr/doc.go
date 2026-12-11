@@ -31,4 +31,9 @@
 // one at a time; joining them is up to the caller), finding more than
 // one code per image, and Kanji mode when encoding (byte mode with
 // UTF-8 is used instead; decoding reads Kanji segments).
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package qr

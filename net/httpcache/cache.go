@@ -68,6 +68,11 @@
 // Transport's member as part of that string, so a caller could neither see
 // nor remove it. That value is dropped and the Transport's member is the
 // whole field.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package httpcache
 
 import (

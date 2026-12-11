@@ -48,6 +48,11 @@
 //
 // The EBML layer (ElementReader, ElementWriter) is exported for other
 // EBML-based formats.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package matroska
 
 import (

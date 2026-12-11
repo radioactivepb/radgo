@@ -26,6 +26,11 @@
 // On Windows only Open works (through the shell, as a double click in
 // Explorer does); RegisterContext, UnregisterContext, Default and
 // IsDefault return ErrUnsupported there for now.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package assoc
 
 import (

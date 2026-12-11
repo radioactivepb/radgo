@@ -18,6 +18,11 @@
 // PBMAC1 integrity (RFC 9579, written by OpenSSL 3.4 and later with
 // -pbmac1_pbkdf2) is not supported: such files are rejected with an error
 // wrapping ErrUnsupported, as are other unknown MAC algorithms.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package pkcs12
 
 import (

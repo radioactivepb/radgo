@@ -36,4 +36,9 @@
 //
 // Not supported: media overlays, fixed-layout properties and page lists
 // on write; rendering (pair the chapters with an HTML/CSS engine).
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package epub

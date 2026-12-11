@@ -46,4 +46,9 @@
 // document.write. A template with shadowrootmode is parsed as an
 // ordinary template, which is what browsers do when declarative shadow
 // roots are not allowed.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package html

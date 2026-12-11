@@ -56,6 +56,11 @@
 // (91,707 cases) of that version with no failures. Rules L3 (combining
 // marks) and L4 (mirroring) are left to the caller: [Mirror] gives the
 // glyph to use for L4.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package bidi
 
 import (

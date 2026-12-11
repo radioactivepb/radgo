@@ -44,6 +44,11 @@
 // of that version's EastAsianWidth.txt (Wide and Fullwidth are 2 except
 // seven nonspacing marks, the rest at most 1). Grapheme clusters come from
 // unicode/segment at the same version.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package width
 
 import (

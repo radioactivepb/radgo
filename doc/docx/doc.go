@@ -51,4 +51,9 @@
 // Not supported: headers and footers, comments, text boxes, shapes,
 // charts, equations (their text is skipped), embedded objects, page
 // layout, the binary .doc format and encrypted files.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package docx

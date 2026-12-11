@@ -24,6 +24,11 @@
 // Attestation trust is optional: set RelyingParty.AttestationRoots to
 // require that attestation certificates chain to known roots. The FIDO
 // Metadata Service is not consulted.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package webauthn
 
 import (

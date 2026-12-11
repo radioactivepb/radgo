@@ -1,5 +1,10 @@
 // Package punycode implements Punycode (RFC 3492), the encoding used for
 // internationalized domain name labels.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package punycode
 
 import (

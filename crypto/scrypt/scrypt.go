@@ -4,6 +4,11 @@
 // crypto_pwhash_scryptsalsa208sha256_ll. Memory use is 128·N·r bytes
 // plus 128·r·p; N = 1<<15, r = 8, p = 1 (32 MiB) is the usual interactive
 // choice, and minisign keys use N = 1<<20 (1 GiB).
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package scrypt
 
 import (

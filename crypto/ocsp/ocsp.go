@@ -1,5 +1,10 @@
 // Package ocsp parses and verifies OCSP responses (RFC 6960), such as the
 // ones a TLS server staples to its handshake.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package ocsp
 
 import (

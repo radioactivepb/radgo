@@ -7,6 +7,11 @@
 // stable constants (see NewTable), and grows as new names are interned.
 // For canonical strings without integer ids, the standard library's
 // unique package is the simpler choice.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package atom
 
 import "sync"

@@ -4,6 +4,11 @@
 // name composition ("Chinese (Traditional, Hong Kong SAR China)"), its
 // dialect names ("Canadian French"), short forms and substitution, over
 // CLDR 48.2 data.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package displaynames
 
 import (

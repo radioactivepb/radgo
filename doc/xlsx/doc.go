@@ -39,4 +39,9 @@
 // Not supported: charts, pivot tables, images, comments, conditional
 // formatting, data validation, encryption and the binary .xls and .xlsb
 // formats. CSV is the standard library's encoding/csv.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package xlsx

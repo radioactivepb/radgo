@@ -1239,3 +1239,9 @@ the painter only the columns inside the clip. A prototype of that
 ClipPath rasterizing the full width) passes radlib's image/gfx tests
 and makes every radui repaint test pass with no radui change. Once a
 radlib release has it, stripCanvas and stripAlign can go.
+
+## Release notes pending
+
+Additions and behaviour changes on main to fold into the next release notes. Add a line when a merge changes what a caller sees.
+
+- a11y (#36), addition: `RoleTerminal`, a terminal emulator's screen as one node with a Text. AT-SPI role terminal (60); macOS AXTextArea (unverified on a Mac); no Windows backend yet. Added after `RoleToolBar`, so existing Role values are unchanged.

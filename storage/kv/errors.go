@@ -7,7 +7,7 @@ import (
 
 // Errors returned by the database, possibly wrapped; test with errors.Is.
 var (
-	ErrLocked         = errors.New("kv: database is locked by another process")
+	ErrLocked         = errors.New("kv: database is locked: it is already open, in this process or another")
 	ErrClosed         = errors.New("kv: database or transaction is closed")
 	ErrReadOnly       = errors.New("kv: transaction is read-only")
 	ErrKeyTooLarge    = errors.New("kv: key is too large")

@@ -16,12 +16,20 @@ const (
 type NodeType uint8
 
 const (
+	// DocumentNode is a document. The zero NodeType is not a valid type.
 	DocumentNode NodeType = iota + 1
+	// DocumentFragmentNode is a document fragment, such as the result of
+	// parsing a fragment.
 	DocumentFragmentNode
+	// DoctypeNode is a document type declaration.
 	DoctypeNode
+	// ElementNode is an element.
 	ElementNode
+	// TextNode is a run of text.
 	TextNode
+	// CommentNode is a comment.
 	CommentNode
+	// ProcessingInstructionNode is a processing instruction.
 	ProcessingInstructionNode
 )
 
@@ -30,8 +38,11 @@ const (
 type QuirksMode uint8
 
 const (
+	// NoQuirks is standards mode, the zero value.
 	NoQuirks QuirksMode = iota
+	// LimitedQuirks is limited-quirks (almost standards) mode.
 	LimitedQuirks
+	// Quirks is quirks mode.
 	Quirks
 )
 

@@ -49,6 +49,7 @@ var (
 type HeaderKind uint8
 
 const (
+	// HeaderInvalid is the zero value: no recognised header.
 	HeaderInvalid HeaderKind = iota
 	HeaderOS2V1              // 12 bytes: BITMAPCOREHEADER, OS21XBITMAPHEADER; 16-bit width and height
 	HeaderOS2V2              // 16 to 64 bytes, a multiple of 4 or 42 or 46 (not 40, 52, 56): OS22XBITMAPHEADER

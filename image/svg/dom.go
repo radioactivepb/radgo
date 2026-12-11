@@ -55,7 +55,7 @@ func (e *Element) Attrib(space, name string) (string, bool) {
 // attr returns an unnamespaced attribute.
 func (e *Element) attr(name string) (string, bool) { return e.Attrib("", name) }
 
-// Parent returns the parent element, or nil.
+// ParentElement returns the parent element, or nil.
 func (e *Element) ParentElement() *Element { return e.parent }
 
 // ID returns the id attribute.

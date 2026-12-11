@@ -9,6 +9,10 @@ import "git.radon.win/radon/radui-go/gfx"
 // default). Hidden children take no cell.
 //
 // The zero Grid is usable: one column, with the theme's spacing.
+//
+// In a right-to-left subtree (see Base.SetDirection) the layout is the
+// mirror image of the left-to-right one: the first column is at the
+// right, so a Form shows its labels on the right of their fields.
 type Grid struct {
 	Base
 	// Cols is the number of columns; less than 1 means 1.
@@ -149,6 +153,7 @@ func (g *Grid) Arrange() {
 			}
 		}
 	}
+	rtl := len(cells) > 0 && g.rtl()
 	y := inner.Y
 	for r, rh := range g.rowH {
 		x := inner.X
@@ -170,7 +175,11 @@ func (g *Grid) Arrange() {
 			case AlignStretch:
 				off, h = 0, rh
 			}
-			b.SetRect(b.Margin.Shrink(gfx.Rect{X: cell.X, Y: cell.Y + off, W: cell.W, H: h}))
+			cr := b.Margin.Shrink(gfx.Rect{X: cell.X, Y: cell.Y + off, W: cell.W, H: h})
+			if rtl {
+				cr = mirrorX(cr, g.rect.W)
+			}
+			b.SetRect(cr)
 			x += g.colW[c] + cg
 		}
 		y += rh + rg

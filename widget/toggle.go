@@ -293,11 +293,13 @@ func (g *RadioGroup) NewRadio(label string) *Radio {
 // Checked reports whether this radio is the selected one.
 func (r *Radio) Checked() bool { return r.checked }
 
-// Event adds arrow keys, which move the selection within the group.
+// Event adds arrow keys, which move the selection within the group:
+// Down and Right to the next radio, Up and Left to the previous. In a
+// right-to-left subtree Left and Right swap, following the mirrored row.
 func (r *Radio) Event(e Event) bool {
 	if k, ok := e.(*KeyEvent); ok && k.Pressed && !commandMods(k) {
 		d := 0
-		switch k.Key {
+		switch r.visualKey(k.Key) {
 		case window.KeyDown, window.KeyRight:
 			d = 1
 		case window.KeyUp, window.KeyLeft:

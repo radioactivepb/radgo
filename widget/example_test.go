@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"git.radon.win/radon/radlib-go/intl/locale"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/widget"
 	"git.radon.win/radon/radui-go/widget/icon"
@@ -36,6 +37,23 @@ func ExampleNewToolbar() {
 	status := widget.NewStatusBar(widget.NewLabel("Ln 1, Col 1"))
 	status.SetText("Saved")
 	_ = widget.Column(toolbar, widget.Grow(widget.NewTextArea(), 1), status).WithGap(0)
+}
+
+// A window mirrored for a right-to-left language, with a phone number
+// kept left to right.
+func ExampleLocaleDirection() {
+	ar, _ := locale.Parse("ar-EG")
+	fmt.Println(widget.LocaleDirection(ar))
+
+	var root *widget.Root // the window's root
+	phone := widget.Row(widget.NewLabel("+20"), widget.NewLabel("2 1234 5678"))
+	phone.SetDirection(widget.DirLTR)
+	form := widget.Form("Name", widget.NewTextField(""), "Phone", phone)
+	if root != nil {
+		root.SetDirection(widget.LocaleDirection(ar))
+		root.SetContent(form)
+	}
+	// Output: rtl
 }
 
 // A toast with an Undo action, shown after deleting something.

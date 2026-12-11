@@ -7,9 +7,11 @@ import (
 	"math"
 )
 
-// bitReader is the test-only reader of the bit codes in ODA spec §2,
-// written from the spec independently of bitWriter. It records the first
-// error and returns zero values after it.
+// bitReader reads the bit codes of ODA spec §2 (cited per code in
+// PROVENANCE.md). It records the first error and returns zero values
+// after it, so a decoder can read a run of fields and check once. Every
+// read is bounded by the data: a short stream fails, it never panics or
+// allocates more than the bytes left.
 type bitReader struct {
 	b   []byte
 	p   int // bit position
@@ -23,6 +25,9 @@ func (r *bitReader) fail(err error) {
 		r.err = err
 	}
 }
+
+// left returns the number of unread bits.
+func (r *bitReader) left() int { return len(r.b)*8 - r.p }
 
 func (r *bitReader) bit() bool {
 	if r.err != nil {
@@ -48,14 +53,41 @@ func (r *bitReader) bits(n int) uint64 {
 	return v
 }
 
-func (r *bitReader) bb() int    { return int(r.bits(2)) }
-func (r *bitReader) rc() byte   { return byte(r.bits(8)) }
+func (r *bitReader) bb() int { return int(r.bits(2)) }
+
+// rc reads a raw char: eight bits, MSB first, from any bit position.
+func (r *bitReader) rc() byte {
+	if r.err != nil {
+		return 0
+	}
+	if r.left() < 8 {
+		r.fail(errShort)
+		return 0
+	}
+	i, s := r.p>>3, uint(r.p&7)
+	v := r.b[i] << s
+	if s > 0 {
+		v |= r.b[i+1] >> (8 - s)
+	}
+	r.p += 8
+	return v
+}
+
 func (r *bitReader) rs() uint16 { return uint16(r.rc()) | uint16(r.rc())<<8 }
 func (r *bitReader) rl() uint32 {
 	return uint32(r.rs()) | uint32(r.rs())<<16
 }
 
+// raw reads n raw chars. It returns nil, and fails, when fewer than n
+// bytes are left, before allocating.
 func (r *bitReader) raw(n int) []byte {
+	if r.err != nil {
+		return nil
+	}
+	if n < 0 || n > r.left()/8 {
+		r.fail(errShort)
+		return nil
+	}
 	p := make([]byte, n)
 	for i := range p {
 		p[i] = r.rc()
@@ -63,8 +95,30 @@ func (r *bitReader) raw(n int) []byte {
 	return p
 }
 
+// skip skips n raw chars without allocating, and fails when fewer
+// than n bytes are left.
+func (r *bitReader) skip(n int) {
+	if r.err != nil {
+		return
+	}
+	if n < 0 || n > r.left()/8 {
+		r.fail(errShort)
+		return
+	}
+	r.p += 8 * n
+}
+
+// rd reads a raw double, without allocating.
 func (r *bitReader) rd() float64 {
-	return math.Float64frombits(binary.LittleEndian.Uint64(r.raw(8)))
+	if r.left() < 64 {
+		r.fail(errShort)
+		return 0
+	}
+	var v uint64
+	for i := 0; i < 8; i++ {
+		v |= uint64(r.rc()) << (8 * i)
+	}
+	return math.Float64frombits(v)
 }
 
 // bs reads a BITSHORT (§2.2).
@@ -111,6 +165,8 @@ func (r *bitReader) bd() float64 {
 	}
 }
 
+func (r *bitReader) bd3r() [3]float64 { return [3]float64{r.bd(), r.bd(), r.bd()} }
+
 // dd reads a BitDouble With Default (§2.9).
 func (r *bitReader) dd(def float64) float64 {
 	var b [8]byte
@@ -118,11 +174,22 @@ func (r *bitReader) dd(def float64) float64 {
 	switch r.bb() {
 	case 0:
 	case 1:
-		copy(b[0:4], r.raw(4))
+		if r.left() < 32 {
+			r.fail(errShort)
+			return 0
+		}
+		for i := 0; i < 4; i++ {
+			b[i] = r.rc()
+		}
 	case 2:
-		p := r.raw(6)
-		b[4], b[5] = p[0], p[1]
-		copy(b[0:4], p[2:6])
+		if r.left() < 48 {
+			r.fail(errShort)
+			return 0
+		}
+		b[4], b[5] = r.rc(), r.rc()
+		for i := 0; i < 4; i++ {
+			b[i] = r.rc()
+		}
 	default:
 		return r.rd()
 	}
@@ -142,7 +209,7 @@ func (r *bitReader) be() [3]float64 {
 	if r.bit() {
 		return [3]float64{0, 0, 1}
 	}
-	return [3]float64{r.bd(), r.bd(), r.bd()}
+	return r.bd3r()
 }
 
 type href struct {
@@ -150,10 +217,16 @@ type href struct {
 	h    uint64
 }
 
-// handle reads a handle reference (§2.13).
+// handle reads a handle reference (§2.13): CODE(4) COUNTER(4) then
+// COUNTER bytes, most significant first. A counter over 8 fails: the
+// handle would not fit 64 bits.
 func (r *bitReader) handle() href {
 	code := int(r.bits(4))
 	n := int(r.bits(4))
+	if n > 8 {
+		r.fail(fmt.Errorf("handle of %d bytes", n))
+		return href{}
+	}
 	var h uint64
 	for i := 0; i < n; i++ {
 		h = h<<8 | uint64(r.rc())
@@ -164,7 +237,7 @@ func (r *bitReader) handle() href {
 // text reads a T string: BS length and bytes.
 func (r *bitReader) text() string {
 	n := int(r.bs())
-	if n < 0 || r.p/8+n > len(r.b) {
+	if n < 0 || n > r.left()/8 {
 		r.fail(fmt.Errorf("bad text length %d", n))
 		return ""
 	}

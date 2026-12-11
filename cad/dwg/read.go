@@ -1,0 +1,1657 @@
+package dwg
+
+import (
+	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/text/textenc"
+)
+
+// Default limits for [Read].
+const (
+	// DefaultMaxFileSize is the default limit on the file size, in
+	// bytes. Read holds the whole file in memory.
+	DefaultMaxFileSize = 256 << 20
+	// DefaultMaxObjects is the default limit on the entries of the
+	// file's object map (every object, not only entities).
+	DefaultMaxObjects = 1 << 22
+	// DefaultMaxEntities is the default limit on entities kept.
+	DefaultMaxEntities = 1 << 20
+	// DefaultMaxVertices is the default limit on polyline and hatch
+	// vertices, hatch paths, spline control points and knots and
+	// linetype dashes, summed over the file.
+	DefaultMaxVertices = 1 << 24
+)
+
+var (
+	// ErrTooLarge is returned, wrapped, when a file goes over a
+	// [ReadOptions] limit, or when its objects overlap so much that
+	// decoding them would take far more work than the file's size
+	// warrants.
+	ErrTooLarge = errors.New("dwg: file too large")
+	// ErrFormat is returned, wrapped with details, for a file that is
+	// not a well-formed DWG file: a bad sentinel or CRC, a section or
+	// object outside the file, a dangling handle, a truncated object.
+	ErrFormat = errors.New("dwg: malformed file")
+)
+
+// ReadOptions are options for [Read]. The zero value and nil are the
+// defaults, which are safe for untrusted input.
+type ReadOptions struct {
+	// MaxFileSize limits the file size, in bytes. Zero means
+	// DefaultMaxFileSize; a value above math.MaxInt-1 means
+	// math.MaxInt-1. Read holds the file in memory, so a limit beyond
+	// what the platform can allocate (on 386, for example) can fail
+	// as the Go runtime does when out of memory.
+	MaxFileSize int64
+	// MaxObjects limits the object map entries. Zero means
+	// DefaultMaxObjects.
+	MaxObjects int
+	// MaxEntities limits the entities kept. Zero means
+	// DefaultMaxEntities.
+	MaxEntities int
+	// MaxVertices limits the vertices, control points, knots and
+	// linetype dashes kept, summed over the file; each hatch path
+	// counts as one more. Zero means DefaultMaxVertices.
+	MaxVertices int
+}
+
+// ReadFile reads the DWG file at path, as [Read] does.
+func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return Read(f, opt)
+}
+
+// Read reads an R2000 (AC1015) DWG file into a drawing. It is meant
+// for checking files that [Write] produced, for example against the
+// DXF of the same drawing, and reads back what Write stores: the model
+// space LINE, CIRCLE, ARC, 2D POLYLINE (with its VERTEX and SEQEND
+// entities), ELLIPSE, SPLINE, TEXT and solid HATCH entities, the LAYER,
+// LTYPE and STYLE tables, and the INSUNITS, EXTMIN and EXTMAX header
+// variables. Paper space and the other objects of the file (block
+// records, layouts, dictionaries, the dimension and multiline styles)
+// are skipped.
+//
+// The result follows what cad/dxf's Read returns for the same drawing
+// written as DXF, so the two can be compared: Style.Layer is empty for
+// layer "0", Style.Color is the palette colour of an ACI from 1 to 255,
+// a TEXT that names the Standard style has an empty TextStyle, the
+// Standard style and the ByLayer, ByBlock and Continuous linetypes are
+// left out of the tables, units other than inches (INSUNITS 1) and
+// unitless (0) read as millimetres, \U+XXXX escapes are expanded, the
+// TEXT control codes %%d, %%p, %%c and %%% become °, ±, Ø and %, and a
+// TEXT of height 0 takes its style's fixed height. Arc angles, stored
+// in radians, read in degrees (so they can differ from the DXF values
+// in the last bits), and a TEXT width factor of 0, which Write stores
+// as 1, reads as 1. A polyline's constant width is kept in
+// Style.LineWidth (cad/dxf does not store it). Bytes outside ASCII,
+// which Write never stores, are read as Windows-1252. Escapes have four
+// hex digits, with characters beyond U+FFFF as surrogate pairs, as
+// cad/dxf writes them; Write's five- and six-digit escapes for those
+// characters do not read back.
+//
+// Two values read without an error although cad/dxf's Read keeps them:
+// an entity colour index outside 0 to 256 reads as ByLayer, and a
+// lineweight code that is not one of the standard lineweights or
+// ByLayer, ByBlock or Default reads as the default lineweight (the
+// zero Style.Lineweight).
+//
+// Read returns an error wrapping ErrUnsupported for another DWG
+// version, and for any entity or field in model space that Write does
+// not produce and the drawing model cannot hold, such as an INSERT,
+// MTEXT or a 3D entity, a pattern-filled or associative hatch, a
+// rational spline, a curve-fit polyline, an entity with thickness or
+// a non-default extrusion, or relative handle references. Files from
+// other programs commonly hold some of these. It returns an error
+// wrapping ErrFormat for a malformed file (including a NaN or infinite
+// coordinate, size, angle, knot or dash, which cad/dxf's Read refuses
+// too), one wrapping ErrTooLarge past a limit, or the error from r.
+// Read never panics on bad input, and the memory it uses is bounded by
+// a small multiple of the file size and the ReadOptions limits.
+//
+// The header, entity and object CRCs are checked (the spec gives their
+// seeds); the object map and class section CRCs are not, because the
+// seeds Write uses for them are unverified (see PROVENANCE.md).
+//
+// Read reads all of r into memory first. It is safe for concurrent
+// use.
+func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
+	lim := readLimits(opt)
+	var head [6]byte
+	if _, err := io.ReadFull(r, head[:]); err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, fmt.Errorf("%w: file too short", ErrFormat)
+		}
+		return nil, err
+	}
+	if err := checkVersion(head[:]); err != nil {
+		return nil, err
+	}
+	b, err := readAll(append(make([]byte, 0, 512), head[:]...), io.LimitReader(r, lim.MaxFileSize-int64(len(head))+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > lim.MaxFileSize {
+		return nil, fmt.Errorf("%w: more than %d bytes", ErrTooLarge, lim.MaxFileSize)
+	}
+	f, err := parseFile(b, lim, false)
+	if err != nil {
+		return nil, err
+	}
+	return f.toDrawing()
+}
+
+// readAll appends r to b until EOF, as io.ReadAll does. Unlike
+// bytes.Buffer, which panics past about half of math.MaxInt, it only
+// grows by append, so a MaxFileSize the platform cannot address fails
+// as an allocation, not as a panic in Read.
+func readAll(b []byte, r io.Reader) ([]byte, error) {
+	for {
+		n, err := r.Read(b[len(b):cap(b)])
+		b = b[:len(b)+n]
+		if err != nil {
+			if err == io.EOF {
+				return b, nil
+			}
+			return nil, err
+		}
+		if len(b) == cap(b) {
+			b = append(b, 0)[:len(b)]
+		}
+	}
+}
+
+func readLimits(opt *ReadOptions) ReadOptions {
+	var o ReadOptions
+	if opt != nil {
+		o = *opt
+	}
+	if o.MaxFileSize <= 0 {
+		o.MaxFileSize = DefaultMaxFileSize
+	}
+	if o.MaxFileSize > math.MaxInt-1 {
+		// The file must fit in a []byte, with the byte past the
+		// limit that shows a file is too large.
+		o.MaxFileSize = math.MaxInt - 1
+	}
+	if o.MaxObjects <= 0 {
+		o.MaxObjects = DefaultMaxObjects
+	}
+	if o.MaxEntities <= 0 {
+		o.MaxEntities = DefaultMaxEntities
+	}
+	if o.MaxVertices <= 0 {
+		o.MaxVertices = DefaultMaxVertices
+	}
+	return o
+}
+
+// checkVersion checks the version ID (§3.2.1 p. 19).
+func checkVersion(b []byte) error {
+	switch v := string(b[:6]); {
+	case v == string(R2000):
+		return nil
+	case strings.HasPrefix(v, "AC1") && len(strings.Trim(v[3:], "0123456789")) == 0:
+		return fmt.Errorf("%w: version %s (only %s is read)", ErrUnsupported, v, R2000)
+	}
+	return fmt.Errorf("%w: not a DWG file", ErrFormat)
+}
+
+// rdObj is one decoded object: its framing and, for entities, the
+// common entity data (§20.1, §20.2, §20.4.1-2).
+type rdObj struct {
+	typ    int
+	handle uint64
+	at     int
+	main   *bitReader // positioned after the common data
+	hs     *bitReader // handle stream, positioned after the common handles
+	end    int        // bit position where the handle stream starts
+	size   int        // bytes after the MS size, before the CRC
+	// Values Read does not use, kept for the strict test reader.
+	reactors int
+	xdic     uint64
+	ltscale  float64
+	invis    int
+	// entity common data
+	entity  bool
+	mode    int
+	owner   uint64
+	prev    uint64
+	next    uint64
+	nolinks bool
+	color   int
+	ltflags int
+	ltype   uint64
+	layer   uint64
+	lweight int
+	eedAt   int // bit position of the extended data in main
+	f       *rdFile
+}
+
+type rdClass struct {
+	dxf    string
+	entity bool
+}
+
+// strictChecks are the strict test reader's checks of values Write
+// fixes, run when set (never by Read).
+type strictChecks struct {
+	file       func(f *rdFile, d *drawing.Drawing) error
+	layer      func(f *rdFile, name string, flags int, plotStyle, ltype uint64) error
+	modelSpace func(f *rdFile, name string, blk, endblk, layout uint64) error
+}
+
+// objInfo is what the strict test reader's index keeps of each object.
+type objInfo struct {
+	typ    int
+	at     int
+	owner  uint64
+	entity bool
+}
+
+type rdFile struct {
+	b       []byte
+	lim     ReadOptions
+	strict  bool // the test reader: check every value Write fixes
+	chk     *strictChecks
+	hdr     map[string]any
+	classes map[int]rdClass
+	omap    map[uint64]int
+	recs    map[int][2]int // section locators: number -> offset, size
+	imageAt int
+	work    int64 // bytes left in the decode budget
+	verts   int   // vertices left
+	// Filled by the strict test reader only.
+	objs map[uint64]objInfo
+	refs []href // every handle reference seen
+}
+
+// formatErr wraps ErrFormat.
+func formatErr(format string, a ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{ErrFormat}, a...)...)
+}
+
+// unsupported wraps ErrUnsupported.
+func unsupported(format string, a ...any) error {
+	return fmt.Errorf("%w: "+format, append([]any{ErrUnsupported}, a...)...)
+}
+
+func le32(b []byte) uint32 { return binary.LittleEndian.Uint32(b) }
+
+// parseFile reads the file header, the header variables, the classes
+// and the object map of an R2000 file. Objects are decoded when they
+// are looked up.
+func parseFile(b []byte, lim ReadOptions, strict bool) (*rdFile, error) {
+	f := &rdFile{
+		b: b, lim: lim, strict: strict,
+		classes: map[int]rdClass{}, omap: map[uint64]int{}, recs: map[int][2]int{},
+		// Each object is decoded about twice (looked up from its
+		// table or list, and from its parent); overlapping objects
+		// could make that quadratic, so the work is capped.
+		work:  4*int64(len(b)) + 1<<20,
+		verts: lim.MaxVertices,
+	}
+	if len(b) < 0x19 {
+		return nil, formatErr("file too short")
+	}
+	if err := checkVersion(b); err != nil {
+		return nil, err
+	}
+	// §3.2.1: six zeros and a one after the version ID.
+	if strict && !bytes.Equal(b[6:13], []byte{0, 0, 0, 0, 0, 0, 1}) {
+		return nil, formatErr("bytes 6-12 % x", b[6:13])
+	}
+	f.imageAt = int(le32(b[0x0D:]))
+	// §3.2.6: section locator records of RC number, RL seeker, RL size.
+	n := int(le32(b[0x15:]))
+	if n < 3 || n > 6 || strict && n != 5 {
+		return nil, formatErr("%d section locators", n)
+	}
+	p := 0x19
+	if p+9*n+18 > len(b) {
+		return nil, formatErr("file too short")
+	}
+	for i := 0; i < n; i++ {
+		at, size := int64(le32(b[p+1:])), int64(le32(b[p+5:]))
+		if at+size > int64(len(b)) {
+			return nil, formatErr("section %d outside the file", b[p])
+		}
+		f.recs[int(b[p])] = [2]int{int(at), int(size)}
+		p += 9
+	}
+	// §3.2.6: CRC from the start of the file, seed 0, XOR 0x3CC4 for
+	// five records.
+	crc := crc8(0, b[:p])
+	if n == 5 {
+		crc ^= crcXor5
+	}
+	if strict || n == 5 {
+		if crc != binary.LittleEndian.Uint16(b[p:]) {
+			return nil, formatErr("file header CRC")
+		}
+	}
+	if !bytes.Equal(b[p+2:p+18], sentFileHeader[:]) {
+		return nil, formatErr("file header sentinel")
+	}
+	for i := 0; i < 3; i++ {
+		if _, ok := f.recs[i]; !ok {
+			return nil, formatErr("no section locator %d", i)
+		}
+	}
+
+	// §9: the header variables section.
+	hd, err := f.sentinelSection(0, sentHeaderStart, sentHeaderEnd, true)
+	if err != nil {
+		return nil, fmt.Errorf("header: %w", err)
+	}
+	if f.hdr, err = f.readHeaderVars(hd); err != nil {
+		return nil, err
+	}
+
+	// §10.1: classes.
+	cd, err := f.sentinelSection(1, sentClassesStart, sentClassesEnd, strict)
+	if err != nil {
+		return nil, fmt.Errorf("classes: %w", err)
+	}
+	cr := &bitReader{b: cd}
+	for cr.left() >= 8*8 && cr.err == nil {
+		num := int(cr.bs())
+		cr.bs() // version
+		cr.text()
+		cr.text()
+		dxf := cr.text()
+		cr.bit()
+		id := cr.bs()
+		if cr.err == nil && id != 0x1F2 && id != 0x1F3 {
+			return nil, formatErr("class %d item class id %#x", num, id)
+		}
+		f.classes[num] = rdClass{dxf: dxf, entity: id == 0x1F2}
+	}
+	if cr.err != nil {
+		return nil, formatErr("classes: %v", cr.err)
+	}
+
+	// §23.1: object map.
+	r := f.recs[2]
+	om := b[r[0] : r[0]+r[1]]
+	var lastH uint64
+	lastLoc := int64(0)
+	for {
+		if len(om) < 4 {
+			return nil, formatErr("object map truncated")
+		}
+		size := int(om[0])<<8 | int(om[1])
+		if size < 2 || size > 2032 || size+2 > len(om) {
+			return nil, formatErr("object map section size %d", size)
+		}
+		if strict && crc8(crcSeedSection, om[:size]) != uint16(om[size])<<8|uint16(om[size+1]) {
+			return nil, formatErr("object map CRC")
+		}
+		data := om[2:size]
+		for len(data) > 0 {
+			dh, k, err := readMC(data)
+			if err != nil || dh <= 0 {
+				return nil, formatErr("object map handle offset %d", dh)
+			}
+			data = data[k:]
+			dl, k, err := readMC(data)
+			if err != nil {
+				return nil, formatErr("object map location: %v", err)
+			}
+			data = data[k:]
+			lastH += uint64(dh)
+			if dl < -int64(len(b)) || dl > int64(len(b)) {
+				return nil, formatErr("object map location offset %d", dl)
+			}
+			lastLoc += dl
+			if lastLoc < 0 || lastLoc >= int64(len(b)) {
+				return nil, formatErr("object %X at %d, outside the file", lastH, lastLoc)
+			}
+			if len(f.omap) >= lim.MaxObjects {
+				return nil, fmt.Errorf("%w: more than %d objects", ErrTooLarge, lim.MaxObjects)
+			}
+			f.omap[lastH] = int(lastLoc)
+		}
+		om = om[size+2:]
+		if size == 2 {
+			break
+		}
+	}
+	if strict && len(om) != 0 {
+		return nil, formatErr("%d bytes after the object map", len(om))
+	}
+	return f, nil
+}
+
+// sentinelSection checks a section framed by sentinels with an RL size
+// and a CRC seeded 0xC0C1 over size and data (§9 pp. 70, 80; §10.1
+// p. 84), and returns the data. The CRC is checked when checkCRC is set.
+func (f *rdFile) sentinelSection(rec int, start, end [16]byte, checkCRC bool) ([]byte, error) {
+	r := f.recs[rec]
+	s := f.b[r[0] : r[0]+r[1]]
+	if len(s) < 38 || !bytes.Equal(s[:16], start[:]) {
+		return nil, formatErr("start sentinel")
+	}
+	n := int64(le32(s[16:]))
+	if 16+4+n+2+16 > int64(len(s)) || f.strict && 16+4+n+2+16 != int64(len(s)) {
+		return nil, formatErr("size %d does not fit locator size %d", n, len(s))
+	}
+	if checkCRC && crc8(crcSeedSection, s[16:20+n]) != binary.LittleEndian.Uint16(s[20+n:]) {
+		return nil, formatErr("CRC")
+	}
+	if !bytes.Equal(s[22+n:38+n], end[:]) {
+		return nil, formatErr("end sentinel")
+	}
+	return s[20 : 20+n], nil
+}
+
+// readObject decodes the framing and common data of the object at file
+// offset at (§20.1 pp. 100-101, §20.2 pp. 101-103, §20.4.1-2
+// pp. 106-108).
+func (f *rdFile) readObject(at int) (*rdObj, error) {
+	b := f.b
+	if at < 0 || at >= len(b) {
+		return nil, formatErr("object offset %d out of range", at)
+	}
+	size, k, err := readMS(b[at:])
+	if err != nil {
+		return nil, formatErr("object size: %v", err)
+	}
+	start := at + k
+	if int64(size) > int64(len(b)-start-2) {
+		return nil, formatErr("object size %d past the end", size)
+	}
+	f.work -= int64(size)
+	if f.work < 0 {
+		return nil, fmt.Errorf("%w: objects overlap", ErrTooLarge)
+	}
+	end := start + int(size)
+	if crc8(crcSeedSection, b[at:end]) != binary.LittleEndian.Uint16(b[end:]) {
+		return nil, formatErr("object CRC")
+	}
+	data := b[start:end]
+	r := &bitReader{b: data}
+	o := &rdObj{at: at, size: int(size), main: r, f: f}
+	o.typ = int(r.bs())
+	o.end = int(r.rl())
+	h := r.handle()
+	if r.err == nil && h.code != 0 {
+		return nil, formatErr("object handle code %d", h.code)
+	}
+	o.handle = h.h
+	// Extended data (§28 p. 261): skipped here without allocating;
+	// styleEED reads it again for a STYLE.
+	o.eedAt = r.p
+	for r.err == nil {
+		n := int(r.bs())
+		if n == 0 {
+			break
+		}
+		f.note(r.handle())
+		r.skip(n)
+	}
+	if r.err != nil {
+		return nil, formatErr("object: %v", r.err)
+	}
+	if o.end > len(data)*8 || o.end < r.p {
+		return nil, formatErr("object handle stream at bit %d, outside %d..%d", o.end, r.p, len(data)*8)
+	}
+	o.hs = &bitReader{b: data, p: o.end}
+	o.entity = f.isEntity(o.typ)
+	if o.entity {
+		if r.bit() {
+			return nil, unsupported("entity %X has a graphic image", o.handle)
+		}
+		o.mode = r.bb()
+		o.reactors = int(r.bl())
+		o.nolinks = r.bit()
+		o.color = int(r.bs())
+		o.ltscale = r.bd()
+		o.ltflags = r.bb()
+		if ps := r.bb(); ps == 3 {
+			return nil, unsupported("entity %X has a plot style handle", o.handle)
+		}
+		o.invis = int(r.bs())
+		o.lweight = int(r.rc())
+		if o.nolinks && o.mode != 0 {
+			return nil, unsupported("entity %X has implicit links", o.handle)
+		}
+		if err := o.common(); err != nil {
+			return nil, err
+		}
+		if !o.nolinks {
+			o.prev = o.ref(4).h
+			o.next = o.ref(4).h
+		}
+		o.layer = o.ref(5).h
+		if o.ltflags == 3 {
+			o.ltype = o.ref(5).h
+		}
+	} else {
+		o.reactors = int(r.bl())
+		if err := o.common(); err != nil {
+			return nil, err
+		}
+	}
+	if r.err != nil || o.hs.err != nil {
+		return nil, formatErr("object %X: %v", o.handle, errors.Join(r.err, o.hs.err))
+	}
+	if f.strict {
+		if err := o.strictCommon(); err != nil {
+			return nil, formatErr("object %X: %v", o.handle, err)
+		}
+	}
+	return o, nil
+}
+
+// common reads the owner, reactor and extension dictionary handles that
+// start the handle stream (§20.1 p. 101, §20.4.2 pp. 107-108).
+func (o *rdObj) common() error {
+	if o.reactors < 0 || o.reactors > o.hs.left()/8 {
+		return formatErr("object %X: %d reactors", o.handle, o.reactors)
+	}
+	if !o.entity || o.mode == 0 {
+		o.owner = o.ref(4).h
+	}
+	for i := 0; i < o.reactors; i++ {
+		o.ref(4)
+	}
+	o.xdic = o.ref(3).h
+	return nil
+}
+
+// strictCommon checks the common values Write fixes.
+func (o *rdObj) strictCommon() error {
+	switch {
+	case o.reactors != 0:
+		return fmt.Errorf("%d reactors", o.reactors)
+	case o.xdic != 0:
+		return fmt.Errorf("xdictionary %X", o.xdic)
+	case o.entity && o.ltscale != 1:
+		return fmt.Errorf("linetype scale %v", o.ltscale)
+	case o.entity && o.invis != 0:
+		return fmt.Errorf("invisible %d", o.invis)
+	}
+	return nil
+}
+
+// isEntity reports whether objects of type typ carry the common entity
+// data: the fixed entity types of §20.3 pp. 104-105 and classes marked
+// as entities (item class ID 0x1F2, §10.1 p. 84).
+func (f *rdFile) isEntity(typ int) bool {
+	switch {
+	case typ >= 500:
+		return f.classes[typ].entity
+	case typ > 0 && typ < 0x2A:
+		return true
+	}
+	switch typ {
+	case 0x2C, 0x2D, 0x2E, 0x2F, 0x4D, 0x4E:
+		return true
+	}
+	return false
+}
+
+// note records a handle reference for the strict test reader.
+func (f *rdFile) note(h href) {
+	if f.strict {
+		f.refs = append(f.refs, h)
+	}
+}
+
+// ref reads a handle reference with the expected code. Read takes the
+// absolute codes 0 and 2-5, whatever the code (they only say how the
+// handle owns or points); the strict test reader wants the code Write
+// uses. Relative codes (above 5) fail as unsupported.
+func (o *rdObj) ref(code int) href {
+	r := o.hs
+	h := r.handle()
+	switch {
+	case r.err != nil:
+	case h.code > 5:
+		r.fail(unsupported("relative handle reference (code %d)", h.code))
+	case o.f.strict && h.code != code:
+		r.fail(fmt.Errorf("handle code %d, want %d", h.code, code))
+	}
+	o.f.note(h)
+	return h
+}
+
+// done checks that the object decoded cleanly. The strict test reader
+// also checks that the main stream ended at the handle stream and the
+// handle stream in the last byte.
+func (o *rdObj) done() error {
+	if err := errors.Join(o.main.err, o.hs.err); err != nil {
+		if errors.Is(err, ErrUnsupported) {
+			return err
+		}
+		return formatErr("object %X type %#x: %v", o.handle, o.typ, err)
+	}
+	if !o.f.strict {
+		return nil
+	}
+	if o.main.p != o.end {
+		return formatErr("type %#x: data ends at bit %d, RL says %d", o.typ, o.main.p, o.end)
+	}
+	if pad := o.size*8 - o.hs.p; pad < 0 || pad > 7 {
+		return formatErr("type %#x: %d bits after the handles", o.typ, pad)
+	}
+	return nil
+}
+
+// obj decodes the object with handle h, which must have type typ (any
+// type if typ < 0).
+func (f *rdFile) obj(h uint64, typ int) (*rdObj, error) {
+	at, ok := f.omap[h]
+	if !ok {
+		return nil, formatErr("no object %X", h)
+	}
+	o, err := f.readObject(at)
+	if err != nil {
+		return nil, err
+	}
+	if o.handle != h {
+		return nil, formatErr("object at %#x has handle %X, map says %X", at, o.handle, h)
+	}
+	if typ >= 0 && o.typ != typ {
+		return nil, formatErr("object %X has type %#x, want %#x", h, o.typ, typ)
+	}
+	return o, nil
+}
+
+// take counts n vertices against the limit.
+func (f *rdFile) take(n int) error {
+	f.verts -= n
+	if n < 0 || f.verts < 0 {
+		return fmt.Errorf("%w: more than %d vertices", ErrTooLarge, f.lim.MaxVertices)
+	}
+	return nil
+}
+
+// readHeaderVars reads the R2000 header variables (§9 pp. 70-80),
+// keeping the few Read uses and the handles the strict test reader
+// checks.
+func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
+	r := &bitReader{b: d}
+	v := map[string]any{}
+	if x := r.bd(); f.strict && x != 412148564080.0 {
+		return nil, formatErr("header unknown 1: %v", x)
+	}
+	r.bd()
+	r.bd()
+	r.bd()
+	for i := 0; i < 4; i++ {
+		r.text()
+	}
+	r.bl()
+	r.bl()
+	r.handle() // current viewport entity header
+	for i := 0; i < 20; i++ {
+		r.bit() // DIMASO .. PELLIPSE
+	}
+	for i := 0; i < 27; i++ {
+		r.bs() // PROXYGRAPHICS .. TEXTQLTY
+	}
+	for i := 0; i < 21; i++ {
+		r.bd() // LTSCALE .. CELTSCALE
+	}
+	r.text() // MENUNAME
+	for i := 0; i < 8; i++ {
+		r.bl() // dates
+	}
+	v["CECOLOR"] = int(r.bs())
+	v["HANDSEED"] = r.handle().h
+	for _, n := range []string{"CLAYER", "TEXTSTYLE", "CELTYPE", "DIMSTYLE", "CMLSTYLE"} {
+		v[n] = r.handle().h
+	}
+	r.bd() // PSVPSCALE
+	space := func(prefix string) {
+		r.bd3r() // INSBASE
+		v[prefix+"EXTMIN"] = r.bd3r()
+		v[prefix+"EXTMAX"] = r.bd3r()
+		for i := 0; i < 4; i++ {
+			r.rd() // LIMMIN, LIMMAX
+		}
+		r.bd()
+		r.bd3r()
+		r.bd3r()
+		r.bd3r()
+		r.handle()
+		r.handle()
+		r.bs()
+		r.handle()
+		for i := 0; i < 6; i++ {
+			r.bd3r()
+		}
+	}
+	space("P")
+	space("")
+	r.text() // DIMPOST
+	r.text() // DIMAPOST
+	for i := 0; i < 9; i++ {
+		r.bd()
+	}
+	for i := 0; i < 6; i++ {
+		r.bit()
+	}
+	for i := 0; i < 3; i++ {
+		r.bs()
+	}
+	for i := 0; i < 8; i++ {
+		r.bd()
+	}
+	r.bd()  // DIMALTRND
+	r.bit() // DIMALT
+	r.bs()  // DIMALTD
+	for i := 0; i < 4; i++ {
+		r.bit()
+	}
+	for i := 0; i < 3; i++ {
+		r.bs() // DIMCLRD/E/T
+	}
+	for i := 0; i < 11; i++ {
+		r.bs() // DIMADEC .. DIMJUST
+	}
+	r.bit()
+	r.bit()
+	for i := 0; i < 4; i++ {
+		r.bs()
+	}
+	r.bit()
+	r.bs() // DIMATFIT
+	v["DIMTXSTY"] = r.handle().h
+	for i := 0; i < 4; i++ {
+		r.handle()
+	}
+	r.bs()
+	r.bs() // DIMLWD, DIMLWE
+	for _, n := range []string{"BLOCK_CONTROL", "LAYER_CONTROL", "STYLE_CONTROL", "LTYPE_CONTROL", "VIEW_CONTROL", "UCS_CONTROL", "VPORT_CONTROL", "APPID_CONTROL", "DIMSTYLE_CONTROL", "VPENT_CONTROL", "DICT_GROUP", "DICT_MLINESTYLE", "DICT_NAMED"} {
+		v[n] = r.handle().h
+	}
+	r.bs()
+	r.bs()
+	r.text()
+	r.text()
+	for _, n := range []string{"DICT_LAYOUTS", "DICT_PLOTSETTINGS", "DICT_PLOTSTYLES"} {
+		v[n] = r.handle().h
+	}
+	v["FLAGS"] = int(r.bl())
+	v["INSUNITS"] = int(r.bs())
+	if r.bs() == 3 {
+		r.handle()
+	}
+	v["FINGERPRINTGUID"] = r.text()
+	v["VERSIONGUID"] = r.text()
+	for _, n := range []string{"BR_PAPER", "BR_MODEL", "LT_BYLAYER", "LT_BYBLOCK", "LT_CONTINUOUS"} {
+		v[n] = r.handle().h
+	}
+	for i := 0; i < 4; i++ {
+		r.bs()
+	}
+	if r.err != nil {
+		return nil, formatErr("header variables: %v", r.err)
+	}
+	if left := r.left(); f.strict && (left < 0 || left > 7) {
+		return nil, formatErr("header variables: %d bits left over", left)
+	}
+	return v, nil
+}
+
+func (f *rdFile) hv(name string) uint64 { return f.hdr[name].(uint64) }
+
+// control reads a table control object (§20.4.51 and the other
+// controls): the counted entries (soft owner) and extra hard-owned
+// entries.
+func (f *rdFile) control(h uint64, typ, extra int) (entries, hard []uint64, err error) {
+	o, err := f.obj(h, typ)
+	if err != nil {
+		return nil, nil, err
+	}
+	if f.strict && o.owner != 0 {
+		return nil, nil, formatErr("control %X owner %X", h, o.owner)
+	}
+	n := int(o.main.bl())
+	// A table cannot have more entries than the file has objects.
+	if n < 0 || n > o.hs.left()/8 || n > len(f.omap) {
+		return nil, nil, formatErr("control %X: %d entries", h, n)
+	}
+	entries = make([]uint64, 0, n)
+	for i := 0; i < n; i++ {
+		entries = append(entries, o.ref(2).h)
+	}
+	for i := 0; i < extra; i++ {
+		hard = append(hard, o.ref(3).h)
+	}
+	return entries, hard, o.done()
+}
+
+// tableEntry reads the common table entry fields (§20.4.54 p. 161).
+func (o *rdObj) tableEntry(owner uint64) string {
+	m := o.main
+	name := decodeString(m.text())
+	m.bit()
+	x := m.bs()
+	m.bit()
+	if o.f.strict {
+		if x != 0 {
+			m.fail(fmt.Errorf("xrefindex+1 %d", x))
+		}
+		if o.owner != owner {
+			m.fail(fmt.Errorf("entry %q owner %X, want %X", name, o.owner, owner))
+		}
+	}
+	return name
+}
+
+// tables holds the table entries entities refer to, by handle.
+type tables struct {
+	layers      map[uint64]string
+	ltypes      map[uint64]string
+	styles      map[uint64]string
+	styleHeight map[uint64]float64
+}
+
+// toDrawing decodes the header values, the tables and the model space
+// entities.
+func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
+	d := &drawing.Drawing{}
+	switch f.hdr["INSUNITS"].(int) {
+	case 1:
+		d.Units = drawing.Inches
+	case 0:
+		d.Units = drawing.Points
+	}
+	mn, mx := f.hdr["EXTMIN"].([3]float64), f.hdr["EXTMAX"].([3]float64)
+	d.Min, d.Max = drawing.Point{X: mn[0], Y: mn[1]}, drawing.Point{X: mx[0], Y: mx[1]}
+	if !finitePts(d.Min, d.Max) {
+		return nil, formatErr("non-finite extents")
+	}
+	if f.chk != nil {
+		if err := f.chk.file(f, d); err != nil {
+			return nil, err
+		}
+	}
+	t := &tables{layers: map[uint64]string{}, ltypes: map[uint64]string{}, styles: map[uint64]string{}, styleHeight: map[uint64]float64{}}
+	seen := map[string]bool{}
+	entry := func(kind, name string) (bool, error) {
+		k := kind + strings.ToUpper(name)
+		if seen[k] {
+			return false, nil
+		}
+		if len(seen) >= f.lim.MaxEntities {
+			return false, fmt.Errorf("%w: more than %d table entries", ErrTooLarge, f.lim.MaxEntities)
+		}
+		seen[k] = true
+		return true, nil
+	}
+
+	// Layers (§20.4.54 pp. 161-162).
+	lc := f.hv("LAYER_CONTROL")
+	ents, _, err := f.control(lc, typeLayerControl, 0)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range ents {
+		o, err := f.obj(h, typeLayer)
+		if err != nil {
+			return nil, err
+		}
+		name := o.tableEntry(lc)
+		flags := int(o.main.bs())
+		aci := int(o.main.bs())
+		o.ref(5) // xref block
+		ps := o.ref(5)
+		lt := o.ref(5)
+		if err := o.done(); err != nil {
+			return nil, fmt.Errorf("layer %q: %w", name, err)
+		}
+		if f.chk != nil {
+			if err := f.chk.layer(f, name, flags, ps.h, lt.h); err != nil {
+				return nil, err
+			}
+		}
+		if aci < 0 {
+			aci = -aci // a negative colour means the layer is off
+		}
+		t.layers[h] = name
+		if name == "" {
+			continue
+		}
+		if ok, err := entry("L", name); err != nil {
+			return nil, err
+		} else if ok {
+			d.Layers = append(d.Layers, drawing.Layer{Name: name, Color: drawing.ACIColor(aci)})
+		}
+	}
+
+	// Text styles (§20.4.56 pp. 163-164).
+	sc := f.hv("STYLE_CONTROL")
+	ents, _, err = f.control(sc, typeStyleControl, 0)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range ents {
+		o, err := f.obj(h, typeStyle)
+		if err != nil {
+			return nil, err
+		}
+		ts := drawing.TextStyle{Name: o.tableEntry(sc)}
+		m := o.main
+		m.bit() // vertical
+		shape := m.bit()
+		height := m.bd()
+		m.bd() // width factor
+		m.bd() // oblique
+		m.rc() // generation
+		m.bd() // last height
+		ts.FontFile = decodeString(m.text())
+		m.text() // big font
+		o.ref(5) // xref block
+		if err := o.done(); err != nil {
+			return nil, fmt.Errorf("style %q: %w", ts.Name, err)
+		}
+		if err := f.styleEED(o, &ts); err != nil {
+			return nil, err
+		}
+		t.styles[h] = ts.Name
+		if !shape {
+			t.styleHeight[h] = height
+		}
+		if ts.Name == "" || shape || strings.EqualFold(ts.Name, "Standard") {
+			continue
+		}
+		if ok, err := entry("S", ts.Name); err != nil {
+			return nil, err
+		} else if ok {
+			d.TextStyles = append(d.TextStyles, ts)
+		}
+	}
+
+	// Linetypes (§20.4.58 pp. 165-166): the counted entries, then
+	// BYBLOCK and BYLAYER (§20.4.57 p. 165).
+	ltc := f.hv("LTYPE_CONTROL")
+	ents, hard, err := f.control(ltc, typeLtypeControl, 2)
+	if err != nil {
+		return nil, err
+	}
+	if f.strict && (hard[0] != f.hv("LT_BYBLOCK") || hard[1] != f.hv("LT_BYLAYER")) {
+		return nil, formatErr("ltype control hard entries %X", hard)
+	}
+	for _, h := range append(ents, hard...) {
+		o, err := f.obj(h, typeLtype)
+		if err != nil {
+			return nil, err
+		}
+		lt := drawing.Linetype{Name: o.tableEntry(ltc)}
+		m := o.main
+		lt.Description = decodeString(m.text())
+		total := m.bd()
+		align := m.rc()
+		nd := int(m.rc())
+		if err := f.take(nd); err != nil {
+			return nil, err
+		}
+		sum := 0.0
+		for i := 0; i < nd && m.err == nil; i++ {
+			v := m.bd()
+			lt.Pattern = append(lt.Pattern, v)
+			sum += math.Abs(v)
+			m.bs() // shape number
+			m.rd() // x offset
+			m.rd() // y offset
+			m.bd() // scale
+			m.bd() // rotation
+			m.bs() // shape flag
+		}
+		m.raw(256) // strings area
+		o.ref(5)   // xref block
+		for i := 0; i < nd; i++ {
+			o.ref(5) // shape file
+		}
+		if err := o.done(); err != nil {
+			return nil, fmt.Errorf("ltype %q: %w", lt.Name, err)
+		}
+		if !finite(lt.Pattern...) {
+			return nil, formatErr("ltype %q: non-finite dash", lt.Name)
+		}
+		if f.strict && (align != 'A' || math.Abs(sum-total) > 1e-9*math.Max(1, sum)) {
+			return nil, formatErr("ltype %q pattern length %v, dashes sum %v", lt.Name, total, sum)
+		}
+		t.ltypes[h] = lt.Name
+		switch strings.ToUpper(lt.Name) {
+		case "", "BYLAYER", "BYBLOCK", "CONTINUOUS":
+			continue
+		}
+		if ok, err := entry("T", lt.Name); err != nil {
+			return nil, err
+		} else if ok {
+			d.Linetypes = append(d.Linetypes, lt)
+		}
+	}
+
+	first, last, err := f.modelSpace()
+	if err != nil {
+		return nil, err
+	}
+
+	// Model space entities, linked by their previous and next handles
+	// (§20.4.2 p. 108).
+	var prev uint64
+	steps := 0
+	for h := first; h != 0; {
+		if steps++; steps > len(f.omap) {
+			return nil, formatErr("entity list loops")
+		}
+		o, err := f.obj(h, -1)
+		if err != nil {
+			return nil, err
+		}
+		if !o.entity || o.mode != 2 {
+			return nil, formatErr("model space object %X: type %#x, mode %d", h, o.typ, o.mode)
+		}
+		if f.strict && o.prev != prev {
+			return nil, formatErr("entity %X: prev %X, want %X", h, o.prev, prev)
+		}
+		if len(d.Entities) >= f.lim.MaxEntities {
+			return nil, fmt.Errorf("%w: more than %d entities", ErrTooLarge, f.lim.MaxEntities)
+		}
+		e, err := f.entity(o, t)
+		if err != nil {
+			return nil, fmt.Errorf("entity %X: %w", h, err)
+		}
+		if !finiteEntity(e) {
+			// cad/dxf's Read refuses these too.
+			return nil, formatErr("entity %X: non-finite number", h)
+		}
+		d.Entities = append(d.Entities, e)
+		if h == last {
+			if f.strict && o.next != 0 {
+				return nil, formatErr("last entity has next %X", o.next)
+			}
+			break
+		}
+		prev, h = h, o.next
+	}
+	if f.strict && (first == 0 && last != 0 || first != 0 && len(d.Entities) == 0) {
+		return nil, formatErr("first/last %X/%X", first, last)
+	}
+	return d, nil
+}
+
+// styleEED reads the TrueType descriptor of a text style from its
+// extended data: a 1000 string (code 0, RC length, RS code page, bytes)
+// holding the family, then a 1071 long (code 71, four bytes) holding
+// the bold and italic flags (§28 p. 261, §20.4.56 p. 163). Other data
+// is ignored; the strict test reader requires this form. The items are
+// read into one reused buffer, so a STYLE with many items costs no more
+// memory than its largest item.
+func (f *rdFile) styleEED(o *rdObj, ts *drawing.TextStyle) error {
+	r := &bitReader{b: o.main.b, p: o.eedAt}
+	var p []byte
+	for r.err == nil {
+		n := int(r.bs())
+		if n == 0 {
+			break
+		}
+		r.handle()
+		if n > r.left()/8 {
+			r.fail(errShort)
+			break
+		}
+		p = p[:0]
+		for i := 0; i < n; i++ {
+			p = append(p, r.rc())
+		}
+		if len(p) >= 4 && p[0] == 0 && len(p) >= 4+int(p[1])+5 && p[4+int(p[1])] == 71 {
+			ts.Family = decodeString(string(p[4 : 4+int(p[1])]))
+			fl := le32(p[5+int(p[1]):])
+			ts.Bold = fl&0x2000000 != 0
+			ts.Italic = fl&0x1000000 != 0
+		} else if f.strict {
+			return formatErr("style %q EED % x", ts.Name, p)
+		}
+	}
+	if r.err != nil {
+		return formatErr("style %q EED: %v", ts.Name, r.err) // readObject read it once
+	}
+	return nil
+}
+
+// modelSpace returns the first and last entity of the model space
+// block record (§20.4.52 pp. 158-160).
+func (f *rdFile) modelSpace() (first, last uint64, err error) {
+	ms := f.hv("BR_MODEL")
+	bc := f.hv("BLOCK_CONTROL")
+	ents, hard, err := f.control(bc, typeBlockControl, 2)
+	if err != nil {
+		return 0, 0, err
+	}
+	if f.strict && (len(ents) != 0 || hard[0] != ms || hard[1] != f.hv("BR_PAPER")) {
+		return 0, 0, formatErr("block control entries %X %X", ents, hard)
+	}
+	br, err := f.obj(ms, typeBlockHeader)
+	if err != nil {
+		return 0, 0, err
+	}
+	m := br.main
+	name := br.tableEntry(bc)
+	for i := 0; i < 5; i++ {
+		m.bit()
+	}
+	m.bd3r() // base point
+	m.text() // xref path
+	inserts := 0
+	for m.rc() != 0 && m.err == nil {
+		inserts++
+	}
+	m.text() // description
+	m.raw(int(m.bl()))
+	if inserts != 0 && m.err == nil {
+		return 0, 0, unsupported("model space record with insert count")
+	}
+	br.ref(5) // NULL
+	blk := br.ref(3).h
+	first = br.ref(4).h
+	last = br.ref(4).h
+	endblk := br.ref(3).h
+	layout := br.ref(5).h
+	if err := br.done(); err != nil {
+		return 0, 0, fmt.Errorf("model space record: %w", err)
+	}
+	if f.chk != nil {
+		if err := f.chk.modelSpace(f, name, blk, endblk, layout); err != nil {
+			return 0, 0, err
+		}
+	}
+	return first, last, nil
+}
+
+// style fills a drawing.Style from the common entity data, as cad/dxf
+// reads the DXF groups 8, 6, 62 and 370.
+func (f *rdFile) style(o *rdObj, t *tables) (drawing.Style, error) {
+	st := drawing.Style{ACI: drawing.ACIByLayer}
+	name, ok := t.layers[o.layer]
+	if !ok {
+		return st, formatErr("layer %X not in the layer table", o.layer)
+	}
+	if name != "0" {
+		st.Layer = name
+	}
+	switch n := o.color; {
+	case n == 0:
+		st.ACI = drawing.ACIByBlock
+	case n > 0 && n <= 256:
+		st.ACI = n
+		if n < 256 {
+			st.Color = drawing.ACIColor(n)
+		}
+	}
+	switch o.ltflags {
+	case 1:
+		st.Linetype = "ByBlock"
+	case 2:
+		st.Linetype = "Continuous"
+	case 3:
+		lt, ok := t.ltypes[o.ltype]
+		if !ok {
+			return st, formatErr("linetype %X not in the table", o.ltype)
+		}
+		if !strings.EqualFold(lt, "BYLAYER") {
+			st.Linetype = lt
+		}
+	}
+	switch w := drawing.Lineweights(); {
+	case o.lweight == lwCodeByLayer:
+		st.Lineweight = drawing.LineweightByLayer
+	case o.lweight == lwCodeByBlock:
+		st.Lineweight = drawing.LineweightByBlock
+	case o.lweight == 0:
+		st.Hairline = true
+	case o.lweight < len(w):
+		st.Lineweight = w[o.lweight]
+	case f.strict && o.lweight != lwCodeDefault:
+		return st, formatErr("lineweight code %d", o.lweight)
+	}
+	return st, nil
+}
+
+func deg(r float64) float64 { return r * 180 / math.Pi }
+
+// planar checks that an entity lies in the XY plane as Write stores it.
+func planar(thickness float64, ext [3]float64) error {
+	if thickness != 0 || ext != [3]float64{0, 0, 1} {
+		return unsupported("thickness or extrusion")
+	}
+	return nil
+}
+
+// entity decodes one model space entity.
+func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
+	st, err := f.style(o, t)
+	if err != nil {
+		return nil, err
+	}
+	m := o.main
+	var e drawing.Entity
+	switch {
+	case o.typ == typeLine:
+		// §20.4.21 p. 120.
+		if zIsZero := m.bit(); !zIsZero && m.err == nil {
+			return nil, unsupported("LINE with Z")
+		}
+		x1 := m.rd()
+		x2 := m.dd(x1)
+		y1 := m.rd()
+		y2 := m.dd(y1)
+		if err := planar(m.bt(), m.be()); err != nil && m.err == nil {
+			return nil, err
+		}
+		e = &drawing.Line{Style: st, P1: drawing.Point{X: x1, Y: y1}, P2: drawing.Point{X: x2, Y: y2}}
+	case o.typ == typeCircle, o.typ == typeArc:
+		// §20.4.20 pp. 119-120, §20.4.18 p. 118.
+		c := m.bd3r()
+		r := m.bd()
+		if err := planar(m.bt(), m.be()); err != nil && m.err == nil {
+			return nil, err
+		}
+		if c[2] != 0 && m.err == nil {
+			return nil, unsupported("circle with Z")
+		}
+		if o.typ == typeCircle {
+			e = &drawing.Circle{Style: st, Center: drawing.Point{X: c[0], Y: c[1]}, Radius: r}
+		} else {
+			a1, a2 := m.bd(), m.bd()
+			if f.strict && (a1 < 0 || a1 >= 2*math.Pi || a2 < 0 || a2 >= 2*math.Pi) {
+				return nil, formatErr("arc angles %v %v", a1, a2)
+			}
+			e = &drawing.Arc{Style: st, Center: drawing.Point{X: c[0], Y: c[1]}, Radius: r, StartAngle: deg(a1), EndAngle: deg(a2)}
+		}
+	case o.typ == typeEllipse:
+		// §20.4.39 p. 136.
+		c, ax, ex := m.bd3r(), m.bd3r(), m.bd3r()
+		if (ex != [3]float64{0, 0, 1} || c[2] != 0 || ax[2] != 0) && m.err == nil {
+			return nil, unsupported("ELLIPSE out of the XY plane")
+		}
+		e = &drawing.Ellipse{Style: st, Center: drawing.Point{X: c[0], Y: c[1]}, MajorAxis: drawing.Point{X: ax[0], Y: ax[1]}, Ratio: m.bd(), StartParam: m.bd(), EndParam: m.bd()}
+	case o.typ == typeSpline:
+		// §20.4.40 pp. 136-138, scenario 1.
+		if sc := m.bl(); sc != 1 && m.err == nil {
+			return nil, unsupported("SPLINE scenario %d", sc)
+		}
+		s := &drawing.Spline{Style: st, Degree: int(m.bl())}
+		rational := m.bit()
+		s.Closed = m.bit()
+		m.bit() // periodic
+		m.bd()  // knot tolerance
+		m.bd()  // control point tolerance
+		nk, nc := int(m.bl()), int(m.bl())
+		weights := m.bit()
+		if m.err != nil {
+			break
+		}
+		if rational || weights {
+			return nil, unsupported("rational SPLINE")
+		}
+		if nk < 0 || nc < 0 || nk > m.left()/2 || nc > m.left()/6 {
+			return nil, formatErr("spline counts %d %d", nk, nc)
+		}
+		if err := f.take(nk + nc); err != nil {
+			return nil, err
+		}
+		s.Knots = make([]float64, 0, nk)
+		for i := 0; i < nk; i++ {
+			s.Knots = append(s.Knots, m.bd())
+		}
+		s.ControlPoints = make([]drawing.Point, 0, nc)
+		for i := 0; i < nc; i++ {
+			p := m.bd3r()
+			if p[2] != 0 && m.err == nil {
+				return nil, unsupported("SPLINE out of the XY plane")
+			}
+			s.ControlPoints = append(s.ControlPoints, drawing.Point{X: p[0], Y: p[1]})
+		}
+		e = s
+	case o.typ == typeText:
+		te, err := f.text(o, st, t)
+		if err != nil {
+			return nil, err
+		}
+		e = te
+	case o.typ == typePolyline2D:
+		p, err := f.polyline(o, st)
+		if err != nil {
+			return nil, err
+		}
+		e = p
+	case o.typ >= 500 && f.classes[o.typ].dxf == "HATCH":
+		h, err := f.hatch(o, st)
+		if err != nil {
+			return nil, err
+		}
+		e = h
+	default:
+		return nil, unsupported("entity type %#x %s", o.typ, f.classes[o.typ].dxf)
+	}
+	if err := o.done(); err != nil {
+		return nil, err
+	}
+	return e, nil
+}
+
+// text decodes a TEXT (§20.4.3 pp. 108-109, R2000+ form).
+func (f *rdFile) text(o *rdObj, st drawing.Style, t *tables) (*drawing.Text, error) {
+	m := o.main
+	te := &drawing.Text{Style: st}
+	fl := m.rc()
+	elev := 0.0
+	if fl&1 == 0 {
+		elev = m.rd()
+	}
+	te.Insert = drawing.Point{X: m.rd(), Y: m.rd()}
+	if fl&2 == 0 {
+		te.Align.X = m.dd(te.Insert.X)
+		te.Align.Y = m.dd(te.Insert.Y)
+	}
+	ext := m.be()
+	if err := planar(m.bt(), ext); err != nil && m.err == nil {
+		return nil, err
+	}
+	if elev != 0 && m.err == nil {
+		return nil, unsupported("TEXT with elevation")
+	}
+	if fl&4 == 0 {
+		te.Oblique = deg(m.rd())
+	}
+	if fl&8 == 0 {
+		te.Rotation = deg(m.rd())
+	}
+	te.Height = m.rd()
+	te.WidthScale = 1
+	if fl&0x10 == 0 {
+		te.WidthScale = m.rd()
+	}
+	te.Value = controlCodes(decodeString(m.text()))
+	gen := 0
+	if fl&0x20 == 0 {
+		gen = int(m.bs())
+	}
+	if fl&0x40 == 0 {
+		te.HAlign = drawing.HAlign(m.bs())
+	}
+	if fl&0x80 == 0 {
+		te.VAlign = drawing.VAlign(m.bs())
+	}
+	if m.err != nil {
+		return te, nil // done reports it
+	}
+	if gen != 0 {
+		return nil, unsupported("mirrored TEXT")
+	}
+	sh := o.ref(5).h
+	name, ok := t.styles[sh]
+	if !ok && o.hs.err == nil {
+		return nil, formatErr("text style %X not in the table", sh)
+	}
+	if !strings.EqualFold(name, "Standard") {
+		te.TextStyle = name
+	}
+	if te.Height == 0 && t.styleHeight[sh] > 0 {
+		te.Height = t.styleHeight[sh]
+	}
+	return te, nil
+}
+
+// polyline decodes a 2D POLYLINE (§20.4.16 pp. 116-117) with its VERTEX
+// (2D) entities (§20.4.11 p. 114) and SEQEND (§20.4.8 p. 112).
+func (f *rdFile) polyline(o *rdObj, st drawing.Style) (*drawing.Polyline, error) {
+	m := o.main
+	p := &drawing.Polyline{Style: st}
+	fl := m.bs()
+	curve := m.bs()
+	w1, w2 := m.bd(), m.bd()
+	thickness := m.bt()
+	elev := m.bd()
+	ext := m.be()
+	if m.err != nil {
+		return p, nil // done reports it
+	}
+	if planar(thickness, ext) != nil || elev != 0 {
+		return nil, unsupported("POLYLINE out of the XY plane")
+	}
+	if fl&^(1|128) != 0 || curve != 0 {
+		return nil, unsupported("curve-fit or 3D POLYLINE (flags %#x, curve %d)", fl, curve)
+	}
+	if w1 != w2 {
+		return nil, unsupported("POLYLINE with start width %v and end width %v", w1, w2)
+	}
+	p.Closed = fl&1 != 0
+	p.LineWidth = w1
+	firstV, lastV := o.ref(4).h, o.ref(4).h
+	seq := o.ref(3).h
+	if o.hs.err != nil {
+		return p, nil
+	}
+	var prev uint64
+	for h := firstV; ; {
+		if len(p.Vertices) >= len(f.omap) {
+			return nil, formatErr("vertex list loops")
+		}
+		if err := f.take(1); err != nil {
+			return nil, err
+		}
+		v, err := f.obj(h, typeVertex2D)
+		if err != nil {
+			return nil, err
+		}
+		if v.mode != 0 || v.owner != o.handle || f.strict && (v.prev != prev || v.layer != o.layer || v.color != o.color) {
+			return nil, formatErr("vertex %X links", h)
+		}
+		vm := v.main
+		vfl := vm.rc()
+		pt := vm.bd3r()
+		sw := vm.bd()
+		ew := sw
+		if sw < 0 {
+			sw = -sw // start = end = |w| (p. 114)
+			ew = sw
+		} else {
+			ew = vm.bd()
+		}
+		bulge := vm.bd()
+		vm.bd() // tangent direction
+		if err := v.done(); err != nil {
+			return nil, err
+		}
+		if vfl != 0 || pt[2] != 0 {
+			return nil, unsupported("VERTEX flags %#x or Z", vfl)
+		}
+		if sw != w1 || ew != w1 {
+			return nil, unsupported("VERTEX widths %v %v in a polyline of width %v", sw, ew, w1)
+		}
+		p.Vertices = append(p.Vertices, drawing.Vertex{P: drawing.Point{X: pt[0], Y: pt[1]}, Bulge: bulge})
+		if h == lastV {
+			if f.strict && v.next != 0 {
+				return nil, formatErr("last vertex next %X", v.next)
+			}
+			break
+		}
+		prev, h = h, v.next
+	}
+	so, err := f.obj(seq, typeSeqend)
+	if err != nil {
+		return nil, err
+	}
+	if so.mode != 0 || so.owner != o.handle {
+		return nil, formatErr("seqend owner")
+	}
+	if err := so.done(); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// hatch decodes a solid HATCH with polyline boundary paths (§20.4.75
+// pp. 188-191).
+func (f *rdFile) hatch(o *rdObj, st drawing.Style) (*drawing.Hatch, error) {
+	m := o.main
+	h := &drawing.Hatch{Style: st}
+	m.bd() // Z
+	ext := m.bd3r()
+	name := m.text()
+	solid := m.bit()
+	assoc := m.bit()
+	np := int(m.bl())
+	if m.err != nil {
+		return h, nil
+	}
+	if ext != [3]float64{0, 0, 1} {
+		return nil, unsupported("HATCH out of the XY plane")
+	}
+	if !solid || assoc {
+		return nil, unsupported("pattern-filled or associative HATCH")
+	}
+	if f.strict && name != "SOLID" {
+		return nil, formatErr("hatch name %q", name)
+	}
+	// A path takes at least 16 bits: flags, two bits, the segment count
+	// and the boundary object count.
+	if np < 0 || np > m.left()/16 || f.strict && np < 1 {
+		return nil, formatErr("hatch paths %d", np)
+	}
+	for i := 0; i < np && m.err == nil; i++ {
+		fl := m.bl()
+		bulges := m.bit()
+		closed := m.bit()
+		ns := int(m.bl())
+		if m.err != nil {
+			break
+		}
+		if fl&2 == 0 {
+			return nil, unsupported("HATCH path with edges")
+		}
+		if f.strict && !closed {
+			return nil, formatErr("open hatch path")
+		}
+		// Each vertex is two RDs, 128 bits.
+		if ns < 0 || ns > m.left()/128 {
+			return nil, formatErr("hatch path segments %d", ns)
+		}
+		if ns < 2 {
+			// Write never stores one; refusing it also keeps the
+			// path count from costing memory the data does not.
+			return nil, unsupported("HATCH path with %d vertices", ns)
+		}
+		// The path counts as one more, so the count of paths is
+		// limited too.
+		if err := f.take(ns + 1); err != nil {
+			return nil, err
+		}
+		loop := make([]drawing.Vertex, 0, ns)
+		for k := 0; k < ns; k++ {
+			v := drawing.Vertex{P: drawing.Point{X: m.rd(), Y: m.rd()}}
+			if bulges {
+				v.Bulge = m.bd()
+			}
+			loop = append(loop, v)
+		}
+		if nb := m.bl(); nb != 0 && m.err == nil {
+			return nil, unsupported("HATCH with boundary objects")
+		}
+		h.Loops = append(h.Loops, loop)
+	}
+	style, pattern, seeds := m.bs(), m.bs(), m.bl()
+	if f.strict && m.err == nil && (style != 0 || pattern != 1 || seeds != 0) {
+		return nil, formatErr("hatch style/pattern/seeds")
+	}
+	if seeds != 0 && m.err == nil {
+		return nil, unsupported("HATCH with seed points")
+	}
+	return h, nil
+}
+
+// cp1252 decodes the bytes outside ASCII; Write never stores any.
+var cp1252 = textenc.Lookup("windows-1252")
+
+// decodeString decodes a stored string: bytes outside ASCII as
+// Windows-1252, then \U+XXXX escapes (four hex digits, with surrogate
+// pairs joined), as cad/dxf reads R2000 strings.
+func decodeString(v string) string {
+	ascii := true
+	for i := 0; i < len(v); i++ {
+		if v[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if !ascii {
+		if cp1252 != nil {
+			v = cp1252.DecodeString([]byte(v))
+		} else {
+			v = strings.ToValidUTF8(v, "�")
+		}
+	}
+	if !strings.Contains(v, `\U+`) {
+		return v
+	}
+	var b strings.Builder
+	for i := 0; i < len(v); {
+		if strings.HasPrefix(v[i:], `\U+`) && i+7 <= len(v) {
+			if n, err := strconv.ParseUint(v[i+3:i+7], 16, 32); err == nil {
+				i += 7
+				if n >= 0xD800 && n < 0xDC00 && strings.HasPrefix(v[i:], `\U+`) && i+7 <= len(v) {
+					if lo, err := strconv.ParseUint(v[i+3:i+7], 16, 32); err == nil && lo >= 0xDC00 && lo < 0xE000 {
+						n = 0x10000 + (n-0xD800)<<10 + (lo - 0xDC00)
+						i += 7
+					}
+				}
+				b.WriteRune(rune(n))
+				continue
+			}
+		}
+		b.WriteByte(v[i])
+		i++
+	}
+	return b.String()
+}
+
+// controlCodes expands the TEXT %% codes, as cad/dxf's Read does.
+func controlCodes(s string) string {
+	if !strings.Contains(s, "%%") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) && s[i+1] == '%' {
+			switch s[i+2] {
+			case 'd', 'D':
+				b.WriteRune('°')
+			case 'p', 'P':
+				b.WriteRune('±')
+			case 'c', 'C':
+				b.WriteRune('Ø')
+			case '%':
+				b.WriteByte('%')
+			case 'u', 'U', 'o', 'O': // underline and overline toggles
+			default:
+				b.WriteString(s[i : i+3])
+			}
+			i += 2
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}

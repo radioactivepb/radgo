@@ -25,3 +25,19 @@ func ExampleEncoding_EncodeFile() {
 	fmt.Printf("% x %v\n", b, err)
 	// Output: ff fe 68 00 69 00 <nil>
 }
+
+// Streaming fatal decoding: Err tells malformed input from the end of
+// the input.
+func ExampleDecoder_Err() {
+	d := textenc.UTF8.NewDecoder()
+	d.Fatal = true
+	var out []byte
+	for _, chunk := range []string{"caf\xc3", "\xa9 ok", " \xff bad"} {
+		out = d.Decode(out, []byte(chunk), false)
+		if err := d.Err(); err != nil {
+			fmt.Printf("%q: %v\n", out, err)
+			return
+		}
+	}
+	// Output: "café ok ": textenc: malformed input
+}

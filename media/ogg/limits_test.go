@@ -62,3 +62,60 @@ func TestMaxPacketLimit(t *testing.T) {
 	}
 }
 
+// pageCount writes n 20 ms Opus packets of size bytes with the given
+// Writer settings and returns the number of audio pages written.
+func pageCount(t *testing.T, size, n int, set func(*Writer)) int {
+	t.Helper()
+	var buf bytes.Buffer
+	w := NewWriter(&buf)
+	set(w)
+	w.AddTrack(media.Track{Codec: media.CodecOpus, Channels: 2})
+	for i := 0; i < n; i++ {
+		p := make([]byte, size)
+		p[0] = 0xfc
+		if err := w.WritePacket(media.Packet{Track: 1, PTS: int64(i) * 960, Data: p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pr := NewPageReader(&buf)
+	pages := 0
+	for {
+		pg, err := pr.ReadPage()
+		if err != nil {
+			break
+		}
+		if pg.Granule > 0 {
+			pages++
+		}
+	}
+	return pages
+}
+
+// TestWriterZeroPageSettings is the Writer half of issue #103: zero or
+// negative PageSize and PageDuration mean DefaultPageSize and
+// DefaultPageDuration, not a page per packet.
+func TestWriterZeroPageSettings(t *testing.T) {
+	if DefaultPageSize != 4096 || DefaultPageDuration != 1 {
+		t.Fatalf("defaults %d, %v", DefaultPageSize, DefaultPageDuration)
+	}
+	// 100 packets of 100 bytes (2 s, 10 KB) take a few pages by default.
+	want := pageCount(t, 100, 100, func(*Writer) {})
+	if want < 2 || want > 5 {
+		t.Fatalf("default settings: %d pages", want)
+	}
+	for _, v := range []int{0, -1} {
+		if got := pageCount(t, 100, 100, func(w *Writer) { w.PageSize = v }); got != want {
+			t.Errorf("PageSize %d: %d pages, default gives %d", v, got, want)
+		}
+		if got := pageCount(t, 100, 100, func(w *Writer) { w.PageDuration = float64(v) }); got != want {
+			t.Errorf("PageDuration %d: %d pages, default gives %d", v, got, want)
+		}
+	}
+	// A page per packet is still available with PageSize 1.
+	if got := pageCount(t, 100, 100, func(w *Writer) { w.PageSize = 1 }); got < 100 {
+		t.Errorf("PageSize 1: %d pages, want at least 100", got)
+	}
+}

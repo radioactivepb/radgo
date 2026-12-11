@@ -1043,8 +1043,10 @@ package stops and returns an error instead.
   linking them. Total size and entry count are limited by default
   (`DefaultMaxBytes` 4 GiB, `DefaultMaxFiles` 65,536); zero options mean
   the defaults and only a negative value turns a limit off.
-- **`sys/dbus`** reads messages up to 1 MB and nests arrays, structs and
-  variants at most 64 deep together; at most 253 descriptors per message.
+- **`sys/dbus`** reads messages whose body and header fields are each up
+  to 1 MiB (`Conn.MaxMessage`; a larger one is skipped and the
+  connection stays usable) and nests arrays, structs and variants at
+  most 64 deep together; at most 253 descriptors per message.
 - **`encoding/plist`** nests at most 512 deep, rejects reference cycles,
   and stops binary lists that expand to more than 64 objects per input
   byte (shared references).

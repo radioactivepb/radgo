@@ -55,24 +55,33 @@ var (
 // file can still make Read allocate 20 MiB or more (a 0.6 MB file of
 // 20,000 circles allocates about 13 MB). Lower MaxEntities and
 // MaxVertices too to bound memory more tightly.
+//
+// A negative limit means no limit, for trusted files only: a hostile
+// file can then make Read use up memory. With no MaxFileSize, Read
+// reads the whole stream into memory, however long it is; with no
+// MaxObjects, MaxEntities or MaxVertices, a small file can still
+// decode into far more memory than its size. Read's cap on decoding
+// work for overlapping objects, which grows with the file size, applies
+// whatever the limits.
 type ReadOptions struct {
 	// MaxFileSize limits the file size, in bytes. Zero means
-	// DefaultMaxFileSize; a value above math.MaxInt-1 means
-	// math.MaxInt-1. Read holds the file in memory, so a limit beyond
-	// what the platform can allocate (on 386, for example) can fail
-	// as the Go runtime does when out of memory.
+	// DefaultMaxFileSize; a negative value means no limit, which is
+	// math.MaxInt-1, as is any value above it. Read holds the file in
+	// memory, so a limit beyond what the machine can allocate can
+	// fail as the Go runtime does when out of memory.
 	MaxFileSize int64
 	// MaxObjects limits the object map entries. Zero means
-	// DefaultMaxObjects.
+	// DefaultMaxObjects; a negative value means no limit.
 	MaxObjects int
 	// MaxEntities limits the entities kept, and separately the layer,
 	// linetype and text style table entries, counted together across
-	// the three tables. Zero means
-	// DefaultMaxEntities.
+	// the three tables. Zero means DefaultMaxEntities; a negative
+	// value means no limit.
 	MaxEntities int
 	// MaxVertices limits the vertices, control points, knots and
 	// linetype dashes kept, summed over the file; each hatch path
-	// counts as one more. Zero means DefaultMaxVertices.
+	// counts as one more. Zero means DefaultMaxVertices; a negative
+	// value means no limit.
 	MaxVertices int
 }
 
@@ -242,24 +251,30 @@ func readLimits(opt *ReadOptions) ReadOptions {
 	if opt != nil {
 		o = *opt
 	}
-	if o.MaxFileSize <= 0 {
+	switch {
+	case o.MaxFileSize == 0:
 		o.MaxFileSize = DefaultMaxFileSize
-	}
-	if o.MaxFileSize > math.MaxInt-1 {
-		// The file must fit in a []byte, with the byte past the
-		// limit that shows a file is too large.
+	case o.MaxFileSize < 0 || o.MaxFileSize > math.MaxInt-1:
+		// No limit. The file must fit in a []byte, with the byte
+		// past the limit that shows a file is too large.
 		o.MaxFileSize = math.MaxInt - 1
 	}
-	if o.MaxObjects <= 0 {
-		o.MaxObjects = DefaultMaxObjects
-	}
-	if o.MaxEntities <= 0 {
-		o.MaxEntities = DefaultMaxEntities
-	}
-	if o.MaxVertices <= 0 {
-		o.MaxVertices = DefaultMaxVertices
-	}
+	o.MaxObjects = limit(o.MaxObjects, DefaultMaxObjects)
+	o.MaxEntities = limit(o.MaxEntities, DefaultMaxEntities)
+	o.MaxVertices = limit(o.MaxVertices, DefaultMaxVertices)
 	return o
+}
+
+// limit resolves a count limit: zero is def and a negative value is no
+// limit.
+func limit(v, def int) int {
+	switch {
+	case v == 0:
+		return def
+	case v < 0:
+		return math.MaxInt
+	}
+	return v
 }
 
 // checkVersion checks the version ID (§3.2.1 p. 19).

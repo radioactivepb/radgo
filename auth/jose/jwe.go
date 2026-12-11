@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"math"
 	"strings"
 )
 
@@ -58,11 +59,13 @@ const (
 // does not give one.
 const DefaultPBES2Count = 600000
 
-// DefaultMaxPBES2Count is the largest "p2c" Decrypt accepts by default, so
-// a token cannot make the receiver spend unbounded time.
+// DefaultMaxPBES2Count is the largest "p2c" Decrypt accepts when
+// DecryptOptions.MaxPBES2Count is zero, so a token cannot make the
+// receiver spend unbounded time.
 const DefaultMaxPBES2Count = 1200000
 
-// DefaultMaxDecompressed limits the size of "zip": "DEF" plaintext.
+// DefaultMaxDecompressed limits the size of "zip": "DEF" plaintext, in
+// bytes, when DecryptOptions.MaxDecompressed is zero.
 const DefaultMaxDecompressed = 16 << 20
 
 type contentAlg struct {
@@ -958,10 +961,21 @@ type DecryptOptions struct {
 	ContentEncryption []string
 	// Critical lists understood "crit" extensions.
 	Critical []string
-	// MaxPBES2Count caps "p2c" (default DefaultMaxPBES2Count).
+	// MaxPBES2Count caps "p2c", the PBES2 iteration count. Zero means
+	// DefaultMaxPBES2Count. A negative value means no cap, for trusted
+	// senders only: the key is derived before the token can be
+	// authenticated, so anyone can send a token whose "p2c" (up to
+	// math.MaxInt) makes Decrypt run PBKDF2 for hours or longer, and
+	// Decrypt cannot be cancelled. That is a denial of service on the
+	// CPU, without knowing the password.
 	MaxPBES2Count int
-	// MaxDecompressed caps the plaintext size of compressed content
-	// (default DefaultMaxDecompressed).
+	// MaxDecompressed caps the plaintext size of compressed ("zip":
+	// "DEF") content, in bytes. Zero means DefaultMaxDecompressed. A
+	// negative value means no limit, for trusted senders only:
+	// decompression runs after the content is authenticated, but anyone
+	// who has the public key of an asymmetric recipient can make a valid
+	// token, and a token of a few kilobytes can then inflate to
+	// gigabytes and use up memory.
 	MaxDecompressed int64
 }
 
@@ -1021,8 +1035,11 @@ func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error) {
 			}
 			if h.Compression == "DEF" {
 				limit := opts.MaxDecompressed
-				if limit == 0 {
+				switch {
+				case limit == 0:
 					limit = DefaultMaxDecompressed
+				case limit < 0 || limit == math.MaxInt64:
+					limit = math.MaxInt64 - 1 // no limit; one byte more is read
 				}
 				r := flate.NewReader(bytes.NewReader(pt))
 				out, err := io.ReadAll(io.LimitReader(r, limit+1))
@@ -1106,8 +1123,11 @@ func (j *JWE) unwrapCEK(h *Header, ca contentAlg, key any, ek []byte, opts *Decr
 	case "pbes2":
 		pw, _ := symKey(key)
 		max := opts.MaxPBES2Count
-		if max == 0 {
+		switch {
+		case max == 0:
 			max = DefaultMaxPBES2Count
+		case max < 0:
+			max = math.MaxInt // no cap
 		}
 		if h.P2C < 1 || h.P2C > max {
 			return nil, fmt.Errorf("jose: PBES2 count %d outside 1..%d", h.P2C, max)

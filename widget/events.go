@@ -66,8 +66,8 @@ func (*TextEvent) isEvent()    {}
 func (*FocusEvent) isEvent()   {}
 
 // Shortcut reports whether e is a press (or repeat) of key with exactly
-// the modifiers mods, ignoring Caps Lock and Num Lock. Use ModCommand for
-// the platform's primary shortcut modifier.
+// the modifiers mods, ignoring Caps Lock and Num Lock. Use window.ModPrimary for
+// the platform's primary shortcut modifier (ModCommand is deprecated).
 func (e *KeyEvent) Shortcut(mods window.Mods, key window.Key) bool {
 	const ignore = window.ModCapsLock | window.ModNumLock
 	return e.Pressed && e.Key == key && e.Mods&^ignore == mods

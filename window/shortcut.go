@@ -35,9 +35,12 @@ type Shortcut struct {
 // Super, Cmd, Command, Win or Meta (ModSuper). The macOS glyphs ⌃ ⇧ ⌥ ⌘
 // may come first, with no "+" after them. Ctrl always means the Control
 // key, also on macOS; write Primary for "Command on a Mac, Control
-// elsewhere". Naming one modifier twice ("Ctrl+Control+S") is an error.
+// elsewhere". Primary and Ctrl name the same key on Linux and Windows,
+// so "Primary+Ctrl+F" collapses to Ctrl+F there (and is Ctrl+Command+F on
+// macOS). Naming one modifier twice ("Ctrl+Control+S") is an error.
 //
-// The key is any name ParseKey takes, so "Page Down", "Esc", "KP+" and
+// The key is any name ParseKey takes or one of the Apple key glyphs
+// String writes on macOS (⌫ ⌦ ⎋ ↩ ⌤ ⇥ ⇞ ⇟ ↖ ↘ ← → ↑ ↓), so "Page Down", "Esc", "KP+" and
 // "Num+" work. "+" and "Plus" ("Ctrl++", "Ctrl+Plus") give KeyEqual with
 // Plus set; "KP+" is the keypad plus alone, "Ctrl+=" the Equal key alone.
 //
@@ -128,7 +131,10 @@ names:
 			if p == "+" {
 				p = "Plus"
 			}
-			k, ok := ParseKey(p)
+			k, ok := parseGlyphKey(p)
+			if !ok {
+				k, ok = ParseKey(p)
+			}
 			if !ok {
 				return Shortcut{}, false
 			}
@@ -180,7 +186,9 @@ func (sc Shortcut) Match(e KeyEvent) bool {
 // String formats sc for this platform's menus and help text: "⇧⌘S" on
 // macOS (the glyphs in Apple's ⌃⌥⇧⌘ order, no separators) and
 // "Ctrl+Shift+S" on Linux and Windows (order Ctrl, Alt, Shift, Super;
-// Super reads "Win" on Windows). A Plus shortcut's key is written "+".
+// Super reads "Win" on Windows). On macOS keys such as Backspace, Escape,
+// Return and the arrows are written as Apple glyphs (⌘⌫, ⇧⌘↩). A Plus
+// shortcut's key is written "+".
 // The zero Shortcut formats as "". ParseShortcut(sc.String()) gives sc
 // back on the same platform.
 func (sc Shortcut) String() string { return sc.format(runtime.GOOS) }
@@ -191,6 +199,11 @@ func (sc Shortcut) format(goos string) string {
 		return ""
 	}
 	key := keyLabel(sc.Key)
+	if goos == "darwin" {
+		if g, ok := keyGlyphs[sc.Key]; ok {
+			key = g
+		}
+	}
 	if sc.Plus && sc.Key == KeyEqual {
 		key = "+"
 	}
@@ -222,6 +235,24 @@ func (sc Shortcut) format(goos string) string {
 	}
 	b.WriteString(key)
 	return b.String()
+}
+
+// keyGlyphs are the Apple glyphs menus on macOS use for these keys.
+// Return is KeyEnter and Enter is the keypad's (KeyKPEnter), as on a Mac.
+var keyGlyphs = map[Key]string{
+	KeyBackspace: "⌫", KeyDelete: "⌦", KeyEscape: "⎋", KeyEnter: "↩",
+	KeyKPEnter: "⌤", KeyTab: "⇥", KeyPageUp: "⇞", KeyPageDown: "⇟",
+	KeyHome: "↖", KeyEnd: "↘", KeyLeft: "←", KeyRight: "→", KeyUp: "↑", KeyDown: "↓",
+}
+
+// parseGlyphKey reads one of keyGlyphs' glyphs, on any platform.
+func parseGlyphKey(s string) (Key, bool) {
+	for k, g := range keyGlyphs {
+		if g == s {
+			return k, true
+		}
+	}
+	return KeyUnknown, false
 }
 
 // keyLabel is the name of k in a shortcut: Key.String with spaces where

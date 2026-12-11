@@ -214,12 +214,12 @@ func (w *writer) reconstructGlyf(src []byte, glyf, loca *table2, info *glyfInfo)
 	var streams [7]*reader
 	off := 36
 	for i := range streams {
-		n := int(r.u32())
-		if r.bad || n > len(src)-off {
+		n := r.u32()
+		if r.bad || off > len(src) || uint64(n) > uint64(len(src)-off) {
 			return ErrCorrupt
 		}
-		streams[i] = &reader{b: src[off : off+n]}
-		off += n
+		streams[i] = &reader{b: src[off : off+int(n)]}
+		off += int(n)
 	}
 	nContours, nPoints, flagS, glyphS, compS, bboxS, instrS := streams[0], streams[1], streams[2], streams[3], streams[4], streams[5], streams[6]
 	var overlap []byte
@@ -274,7 +274,9 @@ func (w *writer) reconstructGlyf(src []byte, glyf, loca *table2, info *glyfInfo)
 		case nc > 0:
 			counts = counts[:0]
 			total := 0
-			for j := 0; j < nc; j++ {
+			for j := 0; j < nc && total < 1<<27; j++ {
+				// Checked each time: 0xFFFE counts of 65535 sum past
+				// 2^31 and wrap a 32-bit int.
 				n := nPoints.u255()
 				counts = append(counts, n)
 				total += n
@@ -358,7 +360,7 @@ func (w *writer) reconstructGlyf(src []byte, glyf, loca *table2, info *glyfInfo)
 			lb = put16(lb, v>>1)
 		}
 	}
-	if loca.origLen != len(lb) {
+	if loca.origLen != int64(len(lb)) {
 		return ErrCorrupt
 	}
 	loca.dstOff = w.write(lb)

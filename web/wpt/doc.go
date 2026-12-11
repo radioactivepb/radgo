@@ -66,7 +66,6 @@
 //
 // Experimental: an API sketch. Most functions panic with "unimplemented";
 // Fuzzy, Range, Expect.Matches, Timeout.Duration and the String methods
-// work. The API will
-// change as web/fetch, web/csp, web/dom, web/layout and the JavaScript
-// engine start to use it.
+// work. The API will change as web/fetch, web/csp, web/dom, web/layout and
+// the JavaScript engine start to use it.
 package wpt

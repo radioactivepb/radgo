@@ -335,7 +335,7 @@ func writeHexEscape(b *strings.Builder, r rune) {
 
 // FormatNumber formats a number the way browsers serialize CSS numbers:
 // six significant digits, trailing zeros dropped, and an exponent when
-// the magnitude rounds to 1e6 or more or is under 1e-4 ("0.5", "123457",
+// the magnitude rounds to 1e6 or more or rounds to under 1e-4 ("0.5", "123457",
 // "1.23457e+08", "1e-07"), like C's %.6g. Negative zero prints as "0".
 func FormatNumber(f float64) string {
 	if f == 0 || math.IsNaN(f) {

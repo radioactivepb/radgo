@@ -7,6 +7,9 @@
 // functions are unimplemented: they panic with "btree: unimplemented"
 // (see Status below). Do not use it yet.
 //
+// Map.Update and DeleteRange, mentioned below, are not in the API yet; see
+// Status.
+//
 // # When to use it
 //
 // Use a [Map] or [Set] when keys must stay sorted while they change: you

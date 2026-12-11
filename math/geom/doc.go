@@ -4,7 +4,8 @@
 // algorithms built on them (exact orientation and in-circle predicates,
 // segment intersection, point-in-polygon, area and centroid, convex hull,
 // simplification, polygon boolean operations, offsetting and
-// triangulation).
+// triangulation). Boolean operations, offsetting and triangulation are
+// planned and not in the API yet (see Status below).
 //
 // EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
 // functions are unimplemented: they panic or return an "unimplemented"
@@ -14,7 +15,8 @@
 //
 // Use geom when you need answers about shapes: does this point lie inside
 // that outline, where do these two curves cross, what is the union of
-// these two regions, what is the outline 2 mm outside this part, how do I
+// these two regions (planned), what is the outline 2 mm outside this part
+// (planned), how do I
 // turn this Bézier into line segments no further than 0.01 from the curve.
 // Typical callers convert vector drawings (PDF, SVG, DXF, font outlines),
 // clean up CAD geometry or prepare shapes for a mesh.

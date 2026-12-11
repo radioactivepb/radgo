@@ -591,13 +591,59 @@ func TestReadAllocatesOnceForSizedReader(t *testing.T) {
 		}
 		return m1.TotalAlloc - m0.TotalAlloc
 	}
-	sized := measure(bytes.NewReader(b))
 	unsized := measure(io.MultiReader(bytes.NewReader(b)))
-	t.Logf("file %d bytes: sized reader allocated %d, unsized %d", len(b), sized, unsized)
-	if lim := uint64(len(b)) + uint64(len(b))/8 + 1<<16; sized > lim {
-		t.Errorf("sized reader allocated %d bytes, want about 1 x the file size (at most %d)", sized, lim)
+	for _, c := range []struct {
+		name string
+		r    func() io.Reader
+	}{
+		{"bytes.Reader", func() io.Reader { return bytes.NewReader(b) }},
+		{"strings.Reader", func() io.Reader { return strings.NewReader(string(b)) }},
+		{"bytes.Buffer", func() io.Reader { return bytes.NewBuffer(b) }},
+		{"io.SectionReader", func() io.Reader { return io.NewSectionReader(bytes.NewReader(b), 0, int64(len(b))) }},
+	} {
+		r := c.r() // built outside the measurement (strings.NewReader copies b)
+		sized := measure(r)
+		t.Logf("file %d bytes: %s allocated %d, unsized %d", len(b), c.name, sized, unsized)
+		if lim := uint64(len(b)) + uint64(len(b))/8 + 1<<16; sized > lim {
+			t.Errorf("%s allocated %d bytes, want about 1 x the file size (at most %d)", c.name, sized, lim)
+		}
+		if unsized <= sized {
+			t.Errorf("unsized reader allocated %d, not more than %s's %d", unsized, c.name, sized)
+		}
 	}
-	if unsized <= sized {
-		t.Errorf("unsized reader allocated %d, not more than the sized %d", unsized, sized)
+}
+
+// lyingLen is a reader whose Len and Size report far more than it
+// holds (1<<40, or math.MaxInt where int is 32 bits). Its size must not
+// be trusted: only the standard in-memory readers and regular files
+// give initialCap a size.
+type lyingLen struct{ io.Reader }
+
+func (lyingLen) Len() int    { return int(min(1<<40, math.MaxInt)) }
+func (lyingLen) Size() int64 { return 1 << 40 }
+
+// A reader with a lying Len or Size allocates about as much as a reader
+// with no size (issue #95 review comment 2207: it allocated 256 MiB for
+// a 5 KB file, and with MaxFileSize at its largest ran out of memory).
+func TestReadLyingLen(t *testing.T) {
+	b := mustWrite(t, sample())
+	measure := func(r io.Reader, opt *ReadOptions) uint64 {
+		runtime.GC()
+		var m0, m1 runtime.MemStats
+		runtime.ReadMemStats(&m0)
+		_, err := Read(r, opt)
+		runtime.ReadMemStats(&m1)
+		if err != nil {
+			t.Fatalf("Read: %v", err)
+		}
+		return m1.TotalAlloc - m0.TotalAlloc
+	}
+	plain := measure(io.MultiReader(bytes.NewReader(b)), nil)
+	for _, opt := range []*ReadOptions{nil, {MaxFileSize: math.MaxInt64}} {
+		lying := measure(lyingLen{bytes.NewReader(b)}, opt)
+		t.Logf("file %d bytes: plain reader allocated %d, lying Len %d (opt %+v)", len(b), plain, lying, opt)
+		if lim := plain + plain/4 + 1<<16; lying > lim {
+			t.Errorf("lying Len allocated %d bytes, want about the %d of a plain reader (at most %d)", lying, plain, lim)
+		}
 	}
 }

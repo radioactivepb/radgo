@@ -23,11 +23,18 @@ var dataGz []byte
 type Category uint8
 
 const (
+	// Other is the general category, used when no other rule matches. It
+	// is the zero value.
 	Other Category = iota
+	// Zero is the CLDR category "zero".
 	Zero
+	// One is the CLDR category "one".
 	One
+	// Two is the CLDR category "two".
 	Two
+	// Few is the CLDR category "few".
 	Few
+	// Many is the CLDR category "many".
 	Many
 )
 

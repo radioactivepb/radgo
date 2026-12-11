@@ -731,7 +731,10 @@ useful under a headless compositor.
   themselves again, and the adapter compares only the nodes that changed
   (a one-label change in a 3,000-node tree costs a seventh of a full
   rebuild). A widget whose `Label` or `Tooltip` changes after it is
-  shown should call `Invalidate`.
+  shown should call `Invalidate`. On macOS, Expand and Collapse reach
+  tree rows only, through VoiceOver's disclosure command (VO-\, which
+  sets the row's AXDisclosing); an expander's header is pressed. Not
+  yet tried with VoiceOver on a Mac (issue #9).
 - **Desktop portal.** File dialogs and appearance need
   xdg-desktop-portal on the session bus (standard on KDE and GNOME).
   Without it, dialogs answer `ErrNoFileDialogs` and the theme stays as

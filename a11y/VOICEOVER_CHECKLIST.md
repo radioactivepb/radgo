@@ -176,9 +176,11 @@ is that the role, name, value and state are all there and right.
     "docs" collapsed (disclosure level 0). With keyboard focus on the
     tree, Right expands "src". Expected: "expanded" spoken or the
     children "main.go", "widget" appear with level 1.
-48. Known gap check: on a collapsed tree row, VoiceOver's own expand
-    command (VO-\) may not work (AT cannot set AXDisclosing). Record
-    what happens; it must not crash.
+48. On a collapsed tree row, VoiceOver's disclosure command (VO-\)
+    sets AXDisclosing (issue #9). Expected: the row expands and
+    "expanded" is spoken; VO-\ again collapses it. Accessibility
+    Inspector shows AXDisclosing as settable on the row. Also run
+    `RADUI_E2E=1 go test -run TestTreeRowDisclose ./a11y/`.
 49. The reorder list: rows "1. Write the plan" ... reachable.
 
 ## H. Data tab

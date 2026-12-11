@@ -23,8 +23,10 @@ func TestNonBMPEscape(t *testing.T) {
 		Entities: []drawing.Entity{&drawing.Text{Style: drawing.Style{Layer: "L😀"}, Height: 1, Value: s}},
 	}
 	got, _ := roundTrip(t, d)
+	// The test reader returns the stored escapes; once it decodes them
+	// as cad/dxf does (issue #72), it returns s.
 	te := got.Entities[0].(*drawing.Text)
-	if te.Value != want {
+	if te.Value != want && te.Value != s {
 		t.Fatalf("stored TEXT %q, want %q", te.Value, want)
 	}
 	// cad/dxf writes the same bytes for R2000 and reads them back as s.

@@ -12,20 +12,34 @@ package deflate64
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
 )
 
-// Errors returned by the decoder.
+// Errors returned by the decoder. Every corrupt-stream error wraps
+// ErrCorrupt, so errors.Is(err, ErrCorrupt) is true for all of them, and
+// ErrUnexpectedEOF also matches io.ErrUnexpectedEOF, as the errors of
+// compress/flate and radlib's other decoders do.
 var (
-	ErrCorrupt           = errors.New("deflate64: corrupt stream")
-	ErrUnexpectedEOF     = errors.New("deflate64: unexpected end of stream")
-	errDistanceTooFar    = errors.New("deflate64: corrupt stream: distance too far back")
-	errBadStoredLength   = errors.New("deflate64: corrupt stream: stored block length mismatch")
-	errBadBlockType      = errors.New("deflate64: corrupt stream: reserved block type")
-	errBadHuffmanCodes   = errors.New("deflate64: corrupt stream: invalid Huffman code lengths")
-	errInvalidSymbol     = errors.New("deflate64: corrupt stream: invalid symbol")
-	errMissingEndOfBlock = errors.New("deflate64: corrupt stream: code has no end-of-block symbol")
+	ErrCorrupt                 = errors.New("deflate64: corrupt stream")
+	ErrUnexpectedEOF     error = unexpectedEOF{}
+	errDistanceTooFar          = corrupt("distance too far back")
+	errBadStoredLength         = corrupt("stored block length mismatch")
+	errBadBlockType            = corrupt("reserved block type")
+	errBadHuffmanCodes         = corrupt("invalid Huffman code lengths")
+	errInvalidSymbol           = corrupt("invalid symbol")
+	errMissingEndOfBlock       = corrupt("code has no end-of-block symbol")
 )
+
+// corrupt returns an error wrapping ErrCorrupt, reading
+// "deflate64: corrupt stream: msg".
+func corrupt(msg string) error { return fmt.Errorf("%w: %s", ErrCorrupt, msg) }
+
+// unexpectedEOF is ErrUnexpectedEOF's type: it matches io.ErrUnexpectedEOF.
+type unexpectedEOF struct{}
+
+func (unexpectedEOF) Error() string        { return "deflate64: unexpected end of stream" }
+func (unexpectedEOF) Is(target error) bool { return target == io.ErrUnexpectedEOF }
 
 const (
 	maxMatch      = 258

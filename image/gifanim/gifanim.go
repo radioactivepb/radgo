@@ -28,6 +28,7 @@ import (
 	"image/draw"
 	"image/gif"
 	"io"
+	"math"
 	"time"
 
 	"git.radon.win/radon/radlib-go/image/anim"
@@ -67,14 +68,19 @@ type Info struct {
 // DefaultMaxTotalBytes.
 type Decoder struct {
 	// MaxPixels bounds the area of the canvas and of every frame (a GIF
-	// frame may be larger than the canvas). Zero or negative means
-	// DefaultMaxPixels.
+	// frame may be larger than the canvas). Zero means DefaultMaxPixels.
+	// A negative value means no limit
+	// (beyond the pixels whose NRGBA bytes an int can count), for trusted
+	// input only: a file of a few hundred bytes can then declare a screen or frames
+	// large enough to exhaust memory.
 	MaxPixels int64
 	// MaxTotalBytes bounds the decoded bytes of the canvas plus all
-	// frames, at 4 bytes per pixel. Zero or negative means 4*MaxPixels
-	// when MaxPixels is set (canvas plus frame areas stay within
-	// MaxPixels, as before v0.5.1; no total limit when 4*MaxPixels
-	// overflows an int64), else DefaultMaxTotalBytes.
+	// frames, at 4 bytes per pixel. Zero means 4*MaxPixels when MaxPixels is positive (canvas plus frame areas
+	// stay within MaxPixels, as before v0.5.1; no total limit when
+	// 4*MaxPixels overflows an int64), no total limit when MaxPixels is
+	// negative, else DefaultMaxTotalBytes. A negative value means no
+	// total limit, for trusted input only: frames that compress to a few
+	// bytes each can then add up to more memory than the machine has.
 	MaxTotalBytes int64
 }
 
@@ -82,12 +88,26 @@ func (d *Decoder) maxTotal() int64 {
 	switch {
 	case d.MaxTotalBytes > 0:
 		return d.MaxTotalBytes
+	case d.MaxTotalBytes < 0 || d.MaxPixels < 0:
+		return math.MaxInt64 // no total limit
 	case d.MaxPixels > 0 && d.MaxPixels <= 1<<61:
 		return 4 * d.MaxPixels
 	case d.MaxPixels > 0:
-		return 1<<63 - 1
+		return math.MaxInt64 // 4*MaxPixels would overflow: no total limit
 	}
 	return DefaultMaxTotalBytes
+}
+
+// maxPixels returns MaxPixels, DefaultMaxPixels when it is zero, or the
+// most pixels whose NRGBA bytes an int can count when it is negative.
+func (d *Decoder) maxPixels() int64 {
+	switch {
+	case d.MaxPixels == 0:
+		return DefaultMaxPixels
+	case d.MaxPixels < 0:
+		return math.MaxInt / 4
+	}
+	return d.MaxPixels
 }
 
 type frameBlock struct {
@@ -279,10 +299,7 @@ func (d *Decoder) DecodeAll(b []byte) (*anim.Animation, *Info, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	maxPix := d.MaxPixels
-	if maxPix <= 0 {
-		maxPix = DefaultMaxPixels
-	}
+	maxPix := d.maxPixels()
 	area := int64(p.info.Width) * int64(p.info.Height)
 	if area > maxPix {
 		return nil, &p.info, ErrTooBig

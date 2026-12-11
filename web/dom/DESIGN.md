@@ -477,8 +477,9 @@ results (below). Browsers don't index classes either.
 
 ## 10. Limits for untrusted input
 
-[limits.go](limits.go). A zero field means the default, never
-unlimited.
+[limits.go](limits.go). A zero field means the default; a negative
+field means no limit (trusted input only), as DECISIONS.md (2026-12-09)
+rules for size and count limits (#108).
 
 | Limit | Default | Parser | Script / Go API |
 |---|---|---|---|

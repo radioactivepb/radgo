@@ -29,14 +29,17 @@ type Reader struct {
 	queue  []media.Packet
 	eof    bool
 	// MaxPacket bounds the size of one packet, in bytes; a larger one
-	// fails ReadPacket. Zero or negative means DefaultMaxPacket.
-	// NewReader sets it to DefaultMaxPacket and reads the stream headers
-	// under that limit, so a change applies only to later packets.
+	// fails ReadPacket. Zero means DefaultMaxPacket. A negative value
+	// means no limit, for trusted input only: a packet may continue
+	// over any number of pages, so a hostile stream can then make the
+	// Reader hold a packet as large as the stream. NewReader sets it to
+	// DefaultMaxPacket and reads the stream headers under that limit, so
+	// a change applies only to later packets.
 	MaxPacket int
 }
 
 // DefaultMaxPacket is the packet size limit, in bytes, used when
-// Reader.MaxPacket is zero or negative (16 MiB).
+// Reader.MaxPacket is zero (16 MiB).
 const DefaultMaxPacket = 16 << 20
 
 type stream struct {
@@ -60,11 +63,14 @@ type stream struct {
 	resume    bool // after a seek: drop complete packets on the first page
 }
 
-// maxPacket returns MaxPacket, or DefaultMaxPacket when it is zero or
-// negative.
+// maxPacket returns MaxPacket, DefaultMaxPacket when it is zero, or -1
+// (no limit) when it is negative.
 func (rd *Reader) maxPacket() int {
-	if rd.MaxPacket <= 0 {
+	switch {
+	case rd.MaxPacket == 0:
 		return DefaultMaxPacket
+	case rd.MaxPacket < 0:
+		return -1
 	}
 	return rd.MaxPacket
 }
@@ -208,7 +214,7 @@ func (rd *Reader) readPage() error {
 			s.skipCont = false
 			pkt = part
 		}
-		if limit := rd.maxPacket(); len(pkt) > limit {
+		if limit := rd.maxPacket(); limit >= 0 && len(pkt) > limit {
 			return fmt.Errorf("ogg: packet larger than %d bytes", limit)
 		}
 		if i == len(parts)-1 && !lastComplete {

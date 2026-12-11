@@ -89,8 +89,8 @@
 // Every body is bounded by [Limits]: at most 1 GiB decoded per stage by
 // default, at most 1000 decoded bytes per wire byte after the first
 // 64 MiB, and at most [MaxChainWindow] bytes of decoder windows per body.
-// The zero Limits are these safe defaults, never "unlimited"; to allow
-// more, set a larger value.
+// The zero Limits are these safe defaults. To allow more, set a larger
+// value; a negative value means no limit, for trusted servers only.
 //
 // # Concurrency
 //

@@ -13,7 +13,12 @@ import (
 // Options adjusts the engines. The zero value (or nil) gives the
 // defaults.
 type Options struct {
-	// MaxPixels limits the input size. Zero means DefaultMaxPixels.
+	// MaxPixels limits the input size, in pixels. Zero means
+	// DefaultMaxPixels. A negative value means no limit beyond the most
+	// pixels the engines' buffers can index (2^31 - 1; 2^29 - 1 on
+	// 32-bit platforms), for trusted images only: an image with huge
+	// bounds, such as one that draws its pixels on demand, then makes the
+	// engine allocate several bytes per pixel and work through them all.
 	MaxPixels int
 	// MinHeight and MaxHeight bound the cap height of text to read, in
 	// pixels. Zero means 6 and 200.
@@ -27,7 +32,9 @@ type Options struct {
 	// MaxWork limits the work of finding the text layout, counted in
 	// comparisons between ink shapes and between lines; past it
 	// FindText and Builtin.Recognize return ErrWorkBudget. Zero means
-	// DefaultMaxWork. Windows ignores it.
+	// DefaultMaxWork. A negative value means no limit, for trusted images
+	// only: a page crowded with small shapes can then keep a call busy for
+	// minutes, stopped only by its context. Windows ignores it.
 	MaxWork int
 }
 

@@ -3,6 +3,7 @@ package highlight
 import (
 	"html"
 	"io"
+	"math"
 	"slices"
 	"strings"
 
@@ -118,7 +119,11 @@ const DefaultMaxLineLength = 20000
 // A Highlighter watches its buffer and must be used from the buffer's
 // goroutine.
 type Highlighter struct {
-	// MaxLineLength overrides DefaultMaxLineLength when positive.
+	// MaxLineLength is the line length, in bytes, past which a line is
+	// not tokenized. Zero means DefaultMaxLineLength. A negative value
+	// means no limit, for trusted text only: one long line, such as
+	// minified code, can then take seconds or more to tokenize on the
+	// buffer's goroutine.
 	MaxLineLength int
 
 	g       *Grammar
@@ -194,8 +199,11 @@ func (h *Highlighter) ValidLines() int { return h.validTo }
 
 func (h *Highlighter) advanceTo(n int) {
 	maxLen := h.MaxLineLength
-	if maxLen <= 0 {
+	switch {
+	case maxLen == 0:
 		maxLen = DefaultMaxLineLength
+	case maxLen < 0:
+		maxLen = math.MaxInt // no limit
 	}
 	for h.validTo < n {
 		i := h.validTo

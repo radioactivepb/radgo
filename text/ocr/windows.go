@@ -175,9 +175,7 @@ func NewWindows(opt *Options) (*Windows, error) {
 	if opt != nil {
 		o = *opt
 	}
-	if o.MaxPixels <= 0 {
-		o.MaxPixels = DefaultMaxPixels
-	}
+	o.MaxPixels = maxPixels(o.MaxPixels)
 	e := &Windows{o: o, lang: o.Language, sem: make(chan struct{}, 1)}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

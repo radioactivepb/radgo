@@ -31,6 +31,26 @@
 //
 // Positions are in pixels of the input image.
 //
+// # Finding text
+//
+// FindText finds the blocks and lines of text in a drawing, horizontal
+// and vertical, without reading them, so they can be cropped for any
+// Engine (the Windows one included):
+//
+//	blocks, err := ocr.FindText(ctx, img, nil)
+//	sub := img.(interface { // *image.Gray, *image.RGBA and most others
+//		SubImage(image.Rectangle) image.Image
+//	})
+//	for _, b := range blocks {
+//		crop := sub.SubImage(b.Bounds) // turn Vertical crops upright first
+//		lines, err := eng.Recognize(ctx, crop)
+//		...
+//	}
+//
+// Line finding is bounded: Options.MaxWork (DefaultMaxWork) caps the
+// comparisons between ink shapes and lines, and FindText and
+// Builtin.Recognize return ErrWorkBudget past it.
+//
 // # Status
 //
 // Experimental: EXPERIMENTAL, WORK IN PROGRESS. Builtin has no trained
@@ -41,16 +61,19 @@
 // run on Windows yet. Its tests cover the error paths, the no-model
 // state, and the Builtin pipeline run with an untrained all-zero
 // stand-in network (so they check that it runs safely, not what it
-// reads).
+// reads). FindText has been tested on synthetic drawings only.
 //
 // # Known issues
 //
 //   - Builtin is unreachable today: NewBuiltin returns ErrModel until a
 //     trained model is added.
-//   - Builtin.Recognize checks ctx only between text lines, not inside
-//     line finding or within a line.
-//   - findLines can be quadratic in the number of components; a budget
-//     must be added before a model lands.
+//   - Builtin.Recognize checks ctx during line finding and between
+//     text lines, not within a line.
+//   - FindText cannot tell which way vertical text reads (up or down).
+//     A shape that fits a horizontal and a vertical line goes with the
+//     line whose shapes are taller across it (median), so text set in
+//     characters as wide as they are tall or wider (a column of W, M or
+//     wide symbols) can come out in the wrong direction.
 //   - The Windows engine has never been run on Windows.
 //   - The licences of the fonts used for training are an open question
 //     to settle before any model is merged.

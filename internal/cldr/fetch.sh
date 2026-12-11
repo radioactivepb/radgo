@@ -54,3 +54,11 @@ print("\n".join(sorted(c)))
 PY
 xargs -P 16 -I{} sh -c 'l=$(echo {} | tr - _); b=$(curl -s --retry 3 -w "\n%{http_code}" https://raw.githubusercontent.com/unicode-org/icu/release-78.1/icu4c/source/data/locales/$l.txt); case "$b" in *"%%ALIAS"*) ;; *"
 200") echo {};; esac' < "$dir/icuCandidates.txt" | sort > "$dir/icuLocales.txt"
+# Which of those bundles hold listPattern and NumberElements themselves
+# (not inherited): V8 makes a locale available to Intl.ListFormat and
+# Intl.NumberFormat only then (ValidateResource in intl-objects.cc). Lines
+# are "locale<TAB>keys", keys from "L" (listPattern) and "N"
+# (NumberElements); intl/internal/cldrdata/gen.go reads them.
+xargs -P 16 -I{} sh -c 'l=$(echo {} | tr - _); b=$(curl -fsS --retry 3 https://raw.githubusercontent.com/unicode-org/icu/release-78.1/icu4c/source/data/locales/$l.txt) || exit 1; k=; case "$b" in *"
+    listPattern{"*) k=L;; esac; case "$b" in *"
+    NumberElements{"*) k=${k}N;; esac; printf "%s\t%s\n" {} "$k"' < "$dir/icuLocales.txt" | sort > "$dir/icuKeys.txt"

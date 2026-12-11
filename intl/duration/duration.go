@@ -7,10 +7,13 @@
 // friends). Like V8 and JavaScriptCore, digital hours are never padded to
 // two digits, whatever the locale's hours pattern says.
 //
-// A locale CLDR has no data for ("zz-QQ", "und") formats as "en-US" and
-// drops its -u- keywords, as Intl does when it falls back to its default
-// locale (en-US in Node with no LANG set); a partial match ("fr-QQ")
-// uses its language's data as before.
+// A locale is available when Intl.NumberFormat's is (see intl/number), as
+// V8 decides for Intl.DurationFormat. Any other locale formats as "en-US"
+// and drops its -u- keywords, as Intl does when it falls back to its
+// default locale (en-US in Node with no LANG set): "zz-QQ", "und", "jbo",
+// "lag". A partial match ("fr-QQ") uses its language's data. Unit lists
+// use the resolved locale's ICU list patterns, or root's where ICU has
+// none ("bo"), as ICU's ListFormatter does, not Intl.ListFormat's en-US.
 package duration
 
 import (
@@ -23,7 +26,8 @@ import (
 	"sync"
 
 	"git.radon.win/radon/radlib-go/intl/internal/cldrdata"
-	"git.radon.win/radon/radlib-go/intl/list"
+	"git.radon.win/radon/radlib-go/intl/internal/icuhook"
+	_ "git.radon.win/radon/radlib-go/intl/list" // sets icuhook.NewList
 	"git.radon.win/radon/radlib-go/intl/locale"
 	"git.radon.win/radon/radlib-go/intl/number"
 )
@@ -33,7 +37,7 @@ import (
 //go:embed data/sep.txt.gz
 var sepGz []byte
 
-var sepData = cldrdata.New(sepGz)
+var sepData = cldrdata.NewService(sepGz, cldrdata.NumberElements)
 
 // Errors. ErrOption and ErrDuration correspond to JavaScript RangeErrors.
 var (
@@ -117,7 +121,7 @@ type Formatter struct {
 	fracDigits     int // -1 unset
 	sep            string
 	nfs            sync.Map // string -> *number.Formatter
-	lf             *list.Formatter
+	lf             func([]string) []icuhook.Part
 }
 
 func pick(name, v, def string, allowed ...string) (string, error) {
@@ -138,6 +142,10 @@ func New(tag string, o Options) (*Formatter, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The fallback is decided here from sepData, but f.loc below comes
+	// from number.New's own fallback. They agree because both stores
+	// hold the same CLDR locales and both take NumberFormat's available
+	// locales (cldrdata.NumberElements); keep them in step.
 	t, ok := sepData.Fallback(t)
 	if !ok {
 		tag = cldrdata.DefaultLocale
@@ -226,7 +234,10 @@ func New(tag string, o Options) (*Formatter, error) {
 	if ls == "digital" {
 		ls = "short"
 	}
-	if f.lf, err = list.New(tag, list.Options{Type: "unit", Style: ls}); err != nil {
+	// ICU's ListFormatter for the locale DurationFormat resolved, not
+	// list.New: bo has no ICU list patterns, and its durations join with
+	// root's rather than en-US's (#107).
+	if f.lf, err = icuhook.NewList(tag, "unit", ls); err != nil {
 		return nil, err
 	}
 	return f, nil
@@ -247,8 +258,8 @@ func (f *Formatter) Resolved() Resolved {
 	return r
 }
 
-// Locale returns the resolved locale: "en-US" for a locale CLDR has no
-// data for.
+// Locale returns the resolved locale: "en-US" for a locale that is not
+// available (see the package doc).
 func (f *Formatter) Locale() string { return f.loc }
 
 // rec is a validated duration: exact field values.
@@ -515,7 +526,7 @@ func (f *Formatter) listParts(items [][]Part) []Part {
 	}
 	var out []Part
 	n := 0
-	for _, lp := range f.lf.FormatToParts(strs) {
+	for _, lp := range f.lf(strs) {
 		if lp.Type == "element" {
 			out = append(out, items[n]...)
 			n++

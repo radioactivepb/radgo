@@ -149,18 +149,21 @@ func TestRangeAndCategories(t *testing.T) {
 	if Range("en", One, Other) != Other || Range("fr", One, One) != One {
 		t.Error("ranges")
 	}
-	if Cardinal("en-GB").SelectString("1") != One || Cardinal("xx-unknown").SelectString("1") != Other {
+	// A locale without rules gets en's (#104).
+	if Cardinal("en-GB").SelectString("1") != One || Cardinal("xx-unknown").SelectString("1") != One {
 		t.Error("fallback")
 	}
 }
 
 // TestLocaleForms checks that case and deprecated language codes find the
-// rules of the canonical locale, as Intl.PluralRules does.
+// rules of the canonical locale, as Intl.PluralRules does. Strings that
+// are not locales get en's rules, as any locale without rules does (#104;
+// Intl.PluralRules throws a RangeError for them).
 func TestLocaleForms(t *testing.T) {
 	for _, tc := range []struct{ loc, num, want string }{
 		{"EN", "1", "one"}, {"En-US", "1", "one"}, {"en_us", "1", "one"},
 		{"iw", "2", "two"}, {"ji", "1", "one"}, {"mo", "2", "few"}, {"sh", "2", "few"},
-		{"x-foo", "1", "other"}, {"", "1", "other"}, {"!!", "1", "other"},
+		{"x-foo", "1", "one"}, {"", "1", "one"}, {"!!", "1", "one"},
 	} {
 		if got := Cardinal(tc.loc).SelectString(tc.num).String(); got != tc.want {
 			t.Errorf("Cardinal(%q) %s = %s, want %s", tc.loc, tc.num, got, tc.want)

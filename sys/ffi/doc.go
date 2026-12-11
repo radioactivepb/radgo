@@ -8,10 +8,20 @@
 // argument registers (8 integer and 8 floating-point on arm64; 6 and 8 on
 // amd64) plus stack slots, and captures integer and floating-point results.
 //
-// Limitations: stack arguments occupy 8-byte slots. Apple's arm64 ABI packs
-// stack arguments smaller than 8 bytes, so a function that takes more than
-// eight integer arguments, some of them narrower than 64 bits, needs those
-// packed by hand with Frame.Stack.
+// 32-bit arguments and results: a C float parameter takes Frame.Float32,
+// not Frame.Float (the callee reads only the low 32 bits, so a double
+// there is a different number), and a C float result is
+// Frame.ResultFloat32. Frame.Int32 and Frame.Uint32 add int and unsigned
+// int arguments sign- or zero-extended, and Frame.ResultInt32 and
+// Frame.ResultUint32 read int results, whose upper register bits the
+// callee may leave undefined.
+//
+// Limitations: Int, Bool and Stack arguments occupy 8-byte stack slots.
+// Apple's arm64 ABI packs stack arguments smaller than 8 bytes: Float32,
+// Int32 and Uint32 follow that rule (two in a row share a slot), but an
+// 8- or 16-bit argument on the stack (char, short, bool) must be packed
+// by hand with Frame.Stack. Variadic float arguments are promoted to
+// double by C, so they take Frame.Float.
 //
 // C must not call back into Go. For the common case of Objective-C asking
 // an object questions and telling it things, Stub is a C function that

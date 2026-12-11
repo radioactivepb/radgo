@@ -53,6 +53,37 @@ func TestLiveFloatCall(t *testing.T) {
 	}
 }
 
+// C float arguments and results (radlib-go#118). Not yet run on a Mac.
+func TestLiveFloat32Call(t *testing.T) {
+	l := libSystem(t)
+	var f Frame
+	f.Float32(2).Float32(10)
+	if err := f.Call(l.MustSym("powf")); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.ResultFloat32(0); got != 1024 {
+		t.Fatalf("powf(2, 10) = %v", got)
+	}
+	f.Reset()
+	f.Float32(-3.5).Float32(1.25)
+	f.Call(l.MustSym("fmaxf"))
+	if got := f.ResultFloat32(0); got != 1.25 {
+		t.Fatalf("fmaxf(-3.5, 1.25) = %v", got)
+	}
+	f.Reset()
+	f.Float32(48).Int32(-4)
+	f.Call(l.MustSym("ldexpf"))
+	if got := f.ResultFloat32(0); got != 3 {
+		t.Fatalf("ldexpf(48, -4) = %v", got)
+	}
+	f.Reset()
+	f.Float32(0.125)
+	f.Call(l.MustSym("ilogbf"))
+	if got := f.ResultInt32(); got != -3 {
+		t.Fatalf("ilogbf(0.125) = %d", got)
+	}
+}
+
 func TestLiveStructHFA(t *testing.T) {
 	cg, err := Open("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_NOW)
 	if err != nil {

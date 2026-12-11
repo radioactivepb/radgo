@@ -1,6 +1,11 @@
 // Package hpack implements HPACK header compression for HTTP/2 (RFC 7541),
 // plus the prefixed-integer and Huffman primitives that QPACK (RFC 9204)
 // shares with it.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package hpack
 
 import (

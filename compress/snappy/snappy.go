@@ -5,6 +5,11 @@
 // Encode and Decode handle single blocks, as used inside other formats
 // (Parquet, LevelDB, Cassandra). NewReader and NewWriter handle the framing
 // format ("sNaPpY" streams, the .sz files the snzip tool writes).
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package snappy
 
 import (

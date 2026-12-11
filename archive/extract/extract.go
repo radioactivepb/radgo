@@ -10,6 +10,11 @@
 // that stay inside are created. Limits on total size and file count stop
 // decompression bombs; they are on by default (DefaultMaxBytes,
 // DefaultMaxFiles), and only a negative Options value turns one off.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package extract
 
 import (

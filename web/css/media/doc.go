@@ -25,4 +25,9 @@
 // prefers-reduced-transparency, prefers-reduced-data,
 // video-dynamic-range, environment-blending, nav-controls) are
 // supported here.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package media

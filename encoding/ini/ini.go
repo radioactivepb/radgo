@@ -12,6 +12,11 @@
 // Parse returns the ordered tree; Unmarshal and Marshal map files to Go
 // structs and maps. The default dialect agrees with configparser on a
 // corpus of mutated files (see TestDiffConfigparser).
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package ini
 
 import (

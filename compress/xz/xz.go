@@ -2,6 +2,11 @@
 // (https://tukaani.org/xz/xz-file-format.txt): LZMA2 compression with
 // optional BCJ and Delta filters, CRC32, CRC64 or SHA-256 integrity
 // checks, multiple blocks and concatenated streams.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package xz
 
 import (

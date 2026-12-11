@@ -1,5 +1,10 @@
 // Package md4 implements MD4 (RFC 1320). MD4 is broken; it exists here only
 // for protocols that still require it, such as NTLM.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package md4
 
 import (

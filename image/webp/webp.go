@@ -5,6 +5,11 @@
 // upsampling, so pixels are what Chrome shows. Decode registers with the
 // standard image package, so image.Decode handles "webp" once this package
 // is imported.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package webp
 
 import (

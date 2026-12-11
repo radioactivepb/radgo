@@ -2,6 +2,11 @@
 // "blob:<origin>/<uuid>" URLs for in-memory or file-backed data, resolves
 // them, and revokes them. A browser keeps one Store per agent cluster;
 // other programs can use it to hand out opaque, revocable URLs.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package bloburl
 
 import (

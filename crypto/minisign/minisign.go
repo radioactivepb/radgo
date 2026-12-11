@@ -15,6 +15,11 @@
 //	priv, _ := minisign.GenerateKey(nil)
 //	sig, _ := minisign.Sign(priv, data, "version 1.2.0")
 //	comment, err := priv.Public().Verify(data, sig)
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package minisign
 
 import (

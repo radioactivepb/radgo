@@ -14,6 +14,11 @@
 // For large inputs a Zstandard patch (compress/zstd with the old file as
 // a raw dictionary, as `zstd --patch-from` makes) is much faster to
 // create; bsdiff patches are usually smaller.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package bsdiff
 
 import (

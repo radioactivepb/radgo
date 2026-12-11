@@ -5,6 +5,11 @@
 // A decoder returns each frame as it is stored: a rectangle of pixels at an
 // offset on the canvas, with a disposal and blend rule. Compositor applies
 // those rules in order and yields what a viewer should show at each step.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package anim
 
 import (

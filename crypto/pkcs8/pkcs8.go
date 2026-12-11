@@ -1,6 +1,11 @@
 // Package pkcs8 decrypts password-protected private keys: PKCS#8
 // "ENCRYPTED PRIVATE KEY" (PBES2 with PBKDF2 and AES-CBC or 3DES-CBC) and
 // legacy OpenSSL PEM encryption (Proc-Type: 4,ENCRYPTED).
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package pkcs8
 
 import (

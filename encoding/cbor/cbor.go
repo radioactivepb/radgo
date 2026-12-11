@@ -42,6 +42,11 @@
 // decoding into a Go map, a key whose decoded value cannot be a Go map
 // key (such as a byte string, or a Tag holding one, for map[any]any) is
 // refused the same way.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package cbor
 
 import (

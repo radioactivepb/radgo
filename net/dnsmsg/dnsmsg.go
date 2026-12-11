@@ -1,5 +1,10 @@
 // Package dnsmsg builds DNS queries and parses answers in the RFC 1035
 // wire format, enough for a stub resolver such as DNS-over-HTTPS (RFC 8484).
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package dnsmsg
 
 import (

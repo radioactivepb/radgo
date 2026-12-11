@@ -21,4 +21,9 @@
 // cycle.
 // Input size is not limited; callers reading untrusted input should limit
 // it.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package toml

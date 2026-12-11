@@ -10,6 +10,11 @@
 // Unlike the standard library's net/http/cookiejar, it applies SameSite
 // and cookie prefixes, keeps partitioned cookies apart, lets callers list
 // and delete cookies, and can be saved and loaded.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package cookiejar
 
 import (

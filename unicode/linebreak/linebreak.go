@@ -50,6 +50,11 @@
 //
 // [Segments], [Breaks] and [Class] are safe for concurrent use. A [Breaker]
 // holds scanning state and must be used by one goroutine at a time.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package linebreak
 
 import (

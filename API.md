@@ -206,6 +206,18 @@ For v0.1, a gap in an API is acceptable; incorrect behaviour is not.
   reference (a specification's test suite, another implementation, or
   recorded vectors) and it has had a review pass. The README's testing
   table says what it was checked against.
+- Every public library package states its status in its package doc
+  (radlib #97), under a `# Status` heading, as one of
+
+      # Status
+
+      Stable: inside the v1 compatibility promise (API.md, "Stability and
+      experimental packages").
+
+  or the `Experimental:` section below. A line starting `Stable:` or
+  `Experimental:` is the status line; a package has exactly one kind.
+  `TestPackageStatus` in internal/apicompat fails for a package without
+  one. Internal packages and commands are exempt.
 - A package that is incomplete, or whose behaviour has not been checked
   that way, is **experimental**. Its package doc carries a section
 

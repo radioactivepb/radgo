@@ -7,6 +7,11 @@
 //	th, err := themes.Get("github-light")
 //
 // Each call parses the theme afresh, so the result is yours to change.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package themes
 
 import (

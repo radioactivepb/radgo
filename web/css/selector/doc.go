@@ -50,4 +50,9 @@
 // specifications this package follows the specifications: it accepts
 // the s attribute flag, :lang() lists and wildcard ranges, and it matches
 // SVG element and attribute names case-sensitively in HTML documents.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package selector

@@ -38,4 +38,9 @@
 // only: a break that libhyphen allows closer to the end of a two-letter
 // word than the right minimum is dropped, and work on deeply compounded
 // words is bounded.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package hyphen

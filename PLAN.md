@@ -202,11 +202,7 @@ The proposed list of v0.5.0 breaks goes to Josh before any of them are made.
 
 **Known issues, exp/scan-2 (engineer-senior, 2026-12-09, after the final review's blockers were fixed):** `text/ocr`: `Builtin` is unreachable today (`NewBuiltin` returns `ErrModel`); `Recognize` checks ctx only between lines; `findLines` can be quadratic, so add a budget before a model lands; the Windows engine has never been run on Windows; the training-font licence question must be settled before any model merges. `image/docscan`: `Process` has no ctx, and peak memory is several times the pixel count (about 7 B/pixel measured, roughly 1 GB at the default 2²⁷-pixel limit). `image/vectorize`: `Trace` has no ctx (none added); `Options.MaxShapes` (`DefaultMaxShapes` 10000) refuses noise and halftones with `ErrTooLarge`, and arc and line joining stops after 4·MaxShapes² pairwise comparisons, leaving the rest unjoined (a 9,996-arc sheet that took 7m53s now takes about 1.5 s); arcs drawn 1 px wide trace to no shapes; small thick arcs (r ≤ 11 px, 3 px wide) come out as lines with spur fragments; `Line` shapes carry `Center` {-0.5, -0.5}. Also in each package doc and README row.
 
-**Stable/experimental list:** this starts empty. A package is moved to stable when it passes the review, the documentation gate, tests and fuzzing. Used packages are done first.
-
-| Package | Status | Date | Notes |
-|---|---|---|---|
-| (none yet) | | | |
+**Stable/experimental list (#97, 2026-12-11):** every public library package states its status in its package doc (`# Status` with a `Stable:` or `Experimental:` line); `TestPackageStatus` in internal/apicompat fails for one that does not. The package docs are the list. The 132 packages that carried no `Experimental:` line were marked Stable: each had an API review verdict of keep or fix before stable (api-review/radlib.md; its breaks were #34-#45, all closed, and its add-only fixes were spot-checked, e.g. textenc `Decoder.Err`, not re-audited package by package), except `media`, which was not in the review (shared types only). The 35 packages with an `Experimental:` line stay Experimental and outside the v1 promise (#33); one graduates by dropping that line in a minor release. Sketches are under internal/sketch and have no status requirement.
 
 ### radlib v0.4.1 candidates
 

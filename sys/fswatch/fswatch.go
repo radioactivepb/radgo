@@ -49,6 +49,11 @@
 //
 // The kqueue backend passes the full test suite on macOS 27 (arm64); on
 // the BSDs it compiles but has not been run.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package fswatch
 
 import (

@@ -32,6 +32,11 @@
 // Nothing here touches the disk except reading user-dirs.dirs; directories
 // are not created. Use Ensure (permissions 0700, as the specification asks)
 // when an application needs one to exist.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package dirs
 
 import (

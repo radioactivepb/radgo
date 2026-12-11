@@ -32,6 +32,11 @@
 // Responses from [Transport] are ordinary *http.Response values: Body
 // must be closed, Trailer is filled after Body returns io.EOF, and TLS
 // holds the connection's TLS state.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package http3
 
 import (

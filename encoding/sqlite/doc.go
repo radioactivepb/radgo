@@ -42,4 +42,9 @@
 // the tree depth is bounded.
 //
 // A DB is safe for concurrent use.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package sqlite

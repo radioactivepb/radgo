@@ -70,4 +70,9 @@
 // (they are reported by [Cascade.AtRules] but not applied), shadow DOM
 // scoping (:host, ::slotted), and revert or revert-layer produced by
 // var() substitution, which act as unset.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package cascade

@@ -5,6 +5,11 @@
 // A Profile selects the UTS #46 options. Lookup suits general use and
 // WHATWG matches the URL Standard's "domain to ASCII" and "domain to
 // Unicode" operations.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package idna
 
 import (

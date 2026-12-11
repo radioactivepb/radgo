@@ -2,6 +2,11 @@
 // segment, a PNG eXIf chunk or a WebP EXIF chunk) and applies the
 // Orientation tag to an image, as browsers do for image-orientation:
 // from-image.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package exif
 
 import (

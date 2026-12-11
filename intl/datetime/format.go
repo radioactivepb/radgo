@@ -22,6 +22,11 @@
 // likely region's) hour cycle: "az-Arab-IQ" gives h12 where Node, which
 // reports "az", gives h23, and "en-Shaw" gives h23 (from GB) where Node,
 // which reports "en", gives h12.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package datetime
 
 import (

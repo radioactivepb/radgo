@@ -14,6 +14,11 @@
 // progressive file (mdat, then moov); with Fragmented set, or given a
 // plain io.Writer, it writes a fragmented file whose fragments can be
 // sent as they are produced.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package mp4
 
 import (

@@ -27,4 +27,9 @@
 // kept), the Symbol font's private characters, and DIB/bitmap pictures.
 // WMF pictures are standard metafiles without the placeable header.
 // Writing RTF is not supported: write DOCX with doc/docx instead.
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package rtf

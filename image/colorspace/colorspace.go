@@ -8,6 +8,11 @@
 // RGB channels are gamma-encoded sRGB in [0, 1]; conversions to RGB may
 // fall outside that range for colours sRGB cannot show, and Clip brings
 // them back. Hues are in degrees, [0, 360).
+//
+// # Status
+//
+// Stable: inside the v1 compatibility promise (API.md, "Stability and
+// experimental packages").
 package colorspace
 
 import (

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"sync/atomic"
 )
 
 // file is what the database needs from its storage; tests replace it to
@@ -101,8 +102,11 @@ type DB struct {
 
 	writer sync.Mutex // held by the write transaction
 
+	// closed is set by Close. It is atomic so that transactions can check
+	// it without taking mu; it is only set with mu held.
+	closed atomic.Bool
+
 	mu      sync.Mutex
-	closed  bool
 	m       meta              // the last committed meta
 	readers map[uint64]int    // snapshot txid -> open read transactions
 	free    []pgid            // pages free for reuse, ascending
@@ -139,6 +143,9 @@ func Open(path string, o *Options) (*DB, error) {
 	}
 	st, err := f.Stat()
 	if err != nil {
+		// Unlock before closing: on Windows a closed handle's locks are
+		// released asynchronously, so a quick re-Open could see ErrLocked.
+		unlockFile(f)
 		f.Close()
 		return nil, err
 	}
@@ -250,20 +257,21 @@ func (db *DB) sync() error {
 	return db.f.Sync()
 }
 
-// Close waits for an open write transaction to end, then closes the
-// file. It does not wait for read transactions. After Close, their reads
-// may still succeed from the page cache, or fail with the file's error
-// (not ErrClosed) when they need a page from the file. A second Close
-// returns ErrClosed.
+// Close waits for an open write transaction to end, then closes the file.
+// It does not wait for read transactions. After Close, every call on the DB
+// or on its transactions, buckets and cursors that reads or changes data
+// returns ErrClosed (Rollback too, though it still ends the transaction), as
+// does a second Close. A read running in another goroutine when Close is
+// called either completes normally or returns ErrClosed.
 func (db *DB) Close() error {
 	db.writer.Lock()
 	defer db.writer.Unlock()
 	db.mu.Lock()
-	if db.closed {
+	if db.closed.Load() {
 		db.mu.Unlock()
 		return ErrClosed
 	}
-	db.closed = true
+	db.closed.Store(true)
 	db.mu.Unlock()
 	if db.closer != nil {
 		return db.closer.Close()
@@ -277,6 +285,9 @@ func (db *DB) readPage(id pgid, high pgid) ([]byte, error) {
 	}
 	buf := make([]byte, db.ps)
 	n, err := db.f.ReadAt(buf, int64(id)*int64(db.ps))
+	if err != nil && db.closed.Load() {
+		return nil, ErrClosed // the file was closed under a read transaction
+	}
 	if n < len(buf) {
 		if err == nil || err == io.EOF {
 			return nil, corruptf("page %d is cut off by the end of the file", id)

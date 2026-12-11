@@ -17,8 +17,11 @@ type Bucket struct {
 	deleted bool
 }
 
+// check reports whether the transaction can still be used: not ended, and
+// its DB not closed. A write transaction never sees a closed DB, since Close
+// waits for it.
 func (tx *Tx) check() error {
-	if tx.done {
+	if tx.done || tx.db.closed.Load() {
 		return ErrClosed
 	}
 	return nil
@@ -305,6 +308,9 @@ func (c *Cursor) descend(id pgid, mode int, key []byte) error {
 
 // First moves to the first key.
 func (c *Cursor) First() (key, value []byte, ok bool, err error) {
+	if err := c.tx.check(); err != nil {
+		return nil, nil, false, err
+	}
 	c.stack, c.state = c.stack[:0], 0
 	if c.rootID() == 0 {
 		return nil, nil, false, nil
@@ -317,6 +323,9 @@ func (c *Cursor) First() (key, value []byte, ok bool, err error) {
 
 // Last moves to the last key.
 func (c *Cursor) Last() (key, value []byte, ok bool, err error) {
+	if err := c.tx.check(); err != nil {
+		return nil, nil, false, err
+	}
 	c.stack, c.state = c.stack[:0], 0
 	if c.rootID() == 0 {
 		return nil, nil, false, nil
@@ -329,6 +338,9 @@ func (c *Cursor) Last() (key, value []byte, ok bool, err error) {
 
 // Seek moves to the first key at or after key.
 func (c *Cursor) Seek(key []byte) ([]byte, []byte, bool, error) {
+	if err := c.tx.check(); err != nil {
+		return nil, nil, false, err
+	}
 	c.stack, c.state = c.stack[:0], 0
 	if c.rootID() == 0 {
 		return nil, nil, false, nil
@@ -354,6 +366,9 @@ func (c *Cursor) settle(forward bool) ([]byte, []byte, bool, error) {
 
 // Next moves to the following key.
 func (c *Cursor) Next() ([]byte, []byte, bool, error) {
+	if err := c.tx.check(); err != nil {
+		return nil, nil, false, err
+	}
 	if len(c.stack) == 0 {
 		if c.state == 1 {
 			return nil, nil, false, nil
@@ -387,6 +402,9 @@ func (c *Cursor) Next() ([]byte, []byte, bool, error) {
 
 // Prev moves to the preceding key.
 func (c *Cursor) Prev() ([]byte, []byte, bool, error) {
+	if err := c.tx.check(); err != nil {
+		return nil, nil, false, err
+	}
 	if len(c.stack) == 0 {
 		if c.state == -1 {
 			return nil, nil, false, nil

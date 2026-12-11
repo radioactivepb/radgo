@@ -37,7 +37,7 @@ func (db *DB) Begin(writable bool) (*Tx, error) {
 		db.writer.Lock()
 	}
 	db.mu.Lock()
-	if db.closed {
+	if db.closed.Load() {
 		db.mu.Unlock()
 		if writable {
 			db.writer.Unlock()
@@ -95,12 +95,17 @@ func (tx *Tx) ID() uint64 { return tx.m.txid }
 // Writable reports whether the transaction can modify the database.
 func (tx *Tx) Writable() bool { return tx.writable }
 
-// Rollback ends the transaction, discarding its changes.
+// Rollback ends the transaction, discarding its changes. It returns
+// ErrClosed if the transaction has already ended or the DB is closed (the
+// transaction ends either way).
 func (tx *Tx) Rollback() error {
 	if tx.done {
 		return ErrClosed
 	}
 	tx.finish()
+	if tx.db.closed.Load() {
+		return ErrClosed
+	}
 	return nil
 }
 

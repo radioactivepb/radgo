@@ -1,7 +1,6 @@
 package message
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -25,7 +24,7 @@ func numberOptions(style string) (number.Options, error) {
 		o.Style = "percent"
 		return o, nil
 	case "currency":
-		return o, fmt.Errorf("number style currency needs a code: use ::currency/EUR")
+		return o, unsupportedf("number style currency needs a code: use ::currency/EUR")
 	}
 	if rest, ok := strings.CutPrefix(style, "::"); ok {
 		return numberSkeleton(rest, o)
@@ -36,7 +35,7 @@ func numberOptions(style string) (number.Options, error) {
 // numberSkeleton reads ICU number skeleton tokens (the common ones).
 func numberSkeleton(s string, o number.Options) (number.Options, error) {
 	bad := func(tok string) (number.Options, error) {
-		return o, fmt.Errorf("unsupported number skeleton token %q", tok)
+		return o, unsupportedf("unsupported number skeleton token %q", tok)
 	}
 	var minInt int
 	for _, tok := range strings.Fields(s) {
@@ -219,14 +218,14 @@ func decimalPattern(p string, o number.Options) (number.Options, error) {
 	ip, fp, _ := strings.Cut(p, ".")
 	for _, r := range ip + fp {
 		if r != '#' && r != '0' && r != ',' {
-			return o, fmt.Errorf("unsupported number style %q", p)
+			return o, unsupportedf("unsupported number style %q", p)
 		}
 	}
 	if ip == "" && fp == "" {
-		return o, fmt.Errorf("unsupported number style %q", p)
+		return o, unsupportedf("unsupported number style %q", p)
 	}
 	if strings.Contains(fp, ",") {
-		return o, fmt.Errorf("unsupported number style %q", p)
+		return o, unsupportedf("unsupported number style %q", p)
 	}
 	if pct {
 		o.Style = "percent"
@@ -257,7 +256,7 @@ func dateOptions(kind, style string) (datetime.Options, error) {
 		if sk, ok := strings.CutPrefix(style, "::"); ok {
 			return dateSkeleton(sk)
 		}
-		return o, fmt.Errorf("unsupported %s style %q", kind, style)
+		return o, unsupportedf("unsupported %s style %q", kind, style)
 	}
 	if kind == "date" {
 		o.DateStyle = style
@@ -312,7 +311,7 @@ func dateSkeleton(sk string) (datetime.Options, error) {
 			o.Second = numeric(n)
 		case 'S':
 			if n > 3 {
-				return o, fmt.Errorf("unsupported date skeleton %q", sk)
+				return o, unsupportedf("unsupported date skeleton %q", sk)
 			}
 			o.FractionalSecondDigits = n
 		case 'a':
@@ -335,7 +334,7 @@ func dateSkeleton(sk string) (datetime.Options, error) {
 				o.TimeZoneName = "longGeneric"
 			}
 		default:
-			return o, fmt.Errorf("unsupported date skeleton letter %q in %q", string(c), sk)
+			return o, unsupportedf("unsupported date skeleton letter %q in %q", string(c), sk)
 		}
 	}
 	return o, nil

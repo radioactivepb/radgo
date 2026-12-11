@@ -53,7 +53,7 @@ func (c *Catalog) Add(tag string, messages map[string]string) error {
 	for _, k := range keys {
 		m, err := Parse(messages[k])
 		if err != nil {
-			return fmt.Errorf("%s: message %q: %w", tag, k, err)
+			return fmt.Errorf("message: %s: message %q: %w", tag, k, err)
 		}
 		parsed[k] = m
 	}
@@ -76,7 +76,7 @@ func (c *Catalog) Add(tag string, messages map[string]string) error {
 func (c *Catalog) AddJSON(tag string, data []byte) error {
 	var raw map[string]any
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return fmt.Errorf("%s: %w", tag, err)
+		return fmt.Errorf("message: %s: %w", tag, err)
 	}
 	flat := map[string]string{}
 	var walk func(prefix string, m map[string]any) error
@@ -90,7 +90,7 @@ func (c *Catalog) AddJSON(tag string, data []byte) error {
 					return err
 				}
 			default:
-				return fmt.Errorf("%s: %s%s is a %T, not a string", tag, prefix, k, v)
+				return fmt.Errorf("message: %s: %s%s is a %T, not a string", tag, prefix, k, v)
 			}
 		}
 		return nil
@@ -276,11 +276,7 @@ func (c *Catalog) cached(tag string, lenient bool) (*Formatter, error) {
 	if f != nil {
 		return f, nil
 	}
-	var opts []Option
-	if lenient {
-		opts = append(opts, Lenient())
-	}
-	f, err := New(tag, opts...)
+	f, err := New(tag, Options{Lenient: lenient})
 	if err != nil {
 		return nil, err
 	}

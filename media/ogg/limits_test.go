@@ -2,6 +2,7 @@ package ogg
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 
@@ -27,21 +28,58 @@ func limitFile(t *testing.T, sizes ...int) []byte {
 	return buf.Bytes()
 }
 
-// TestMaxPacketZeroMeansDefault is issue #103: zero or negative MaxPacket
-// means DefaultMaxPacket, not "refuse every packet".
+// TestMaxPacketZeroMeansDefault is issue #103: zero MaxPacket means
+// DefaultMaxPacket, not "refuse every packet".
 func TestMaxPacketZeroMeansDefault(t *testing.T) {
 	if DefaultMaxPacket != 16<<20 {
 		t.Fatalf("DefaultMaxPacket = %d, want 16 MiB", DefaultMaxPacket)
 	}
 	b := limitFile(t, 100, 70000, 3)
-	for _, max := range []int{0, -1} {
+	r, err := NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.MaxPacket = 0
+	if ps := readAll(t, r); len(ps) != 3 || len(ps[1].Data) != 70000 {
+		t.Errorf("MaxPacket 0: %d packets", len(ps))
+	}
+}
+
+// TestMaxPacketNegativeUnlimited is issue #108 (DECISIONS.md, 2026-12-09):
+// zero MaxPacket still means DefaultMaxPacket, and a negative MaxPacket
+// means no limit, so a packet over DefaultMaxPacket is read.
+func TestMaxPacketNegativeUnlimited(t *testing.T) {
+	if testing.Short() {
+		t.Skip("writes a 16 MiB packet")
+	}
+	// 4000 bytes over the default, not 1: the Writer drops the continued
+	// flag when a packet's last page is shorter than PageSize and waits
+	// for the next packet (a separate bug), and the Reader then drops the
+	// start of the packet.
+	const size = DefaultMaxPacket + 4000
+	b := limitFile(t, 100, size, 3)
+	for _, tc := range []struct {
+		max  int
+		want bool // the big packet is read
+	}{{0, false}, {-1, true}} {
 		r, err := NewReader(bytes.NewReader(b))
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.MaxPacket = max
-		if ps := readAll(t, r); len(ps) != 3 || len(ps[1].Data) != 70000 {
-			t.Errorf("MaxPacket %d: %d packets", max, len(ps))
+		r.MaxPacket = tc.max
+		var big bool
+		for {
+			p, err := r.ReadPacket()
+			if err != nil {
+				if err != io.EOF && tc.want {
+					t.Errorf("MaxPacket %d: %v", tc.max, err)
+				}
+				break
+			}
+			big = big || len(p.Data) == size
+		}
+		if big != tc.want {
+			t.Errorf("MaxPacket %d: packet of DefaultMaxPacket+4000 bytes read = %v, want %v", tc.max, big, tc.want)
 		}
 	}
 }

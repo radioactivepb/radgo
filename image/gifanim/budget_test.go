@@ -119,3 +119,29 @@ func TestMaxPixelsNoLimit(t *testing.T) {
 		t.Fatalf("MaxPixels math.MaxInt64: %v", err)
 	}
 }
+
+// Issue #108 (DECISIONS.md, 2026-12-09): zero means the default and a
+// negative value means no limit, for MaxPixels and MaxTotalBytes.
+func TestNegativeLimitsUnlimited(t *testing.T) {
+	big := []byte("GIF89a\x00\x20\x01\x20\x00\x00\x00;") // 8192 x 8193, no frames
+	if _, _, err := (&Decoder{MaxPixels: 0}).DecodeAll(big); err != ErrTooLarge {
+		t.Fatalf("MaxPixels 0, 8192 x 8193: %v, want ErrTooLarge", err)
+	}
+	if _, _, err := (&Decoder{MaxPixels: -1}).DecodeAll(big); err == ErrTooLarge {
+		t.Fatalf("MaxPixels -1, 8192 x 8193 refused as too large")
+	}
+	if _, _, err := (&Decoder{MaxTotalBytes: -1}).DecodeAll(big); err != ErrTooLarge {
+		t.Fatalf("MaxTotalBytes -1, 8192 x 8193: %v, want ErrTooLarge", err)
+	}
+	// Canvas plus three 64 x 64 frames: over 4*MaxPixels, the total
+	// MaxPixels alone sets, but not over a negative MaxTotalBytes.
+	small := bombFile(t, 3, 64)
+	if _, _, err := (&Decoder{MaxPixels: 64 * 64}).DecodeAll(small); err != ErrTooLarge {
+		t.Fatalf("MaxPixels 64*64: %v, want ErrTooLarge", err)
+	}
+	for _, d := range []*Decoder{{MaxPixels: 64 * 64, MaxTotalBytes: -1}, {MaxPixels: -1}, {MaxPixels: -1, MaxTotalBytes: -1}} {
+		if a, _, err := d.DecodeAll(small); err != nil || len(a.Frames) != 3 {
+			t.Fatalf("%+v: %v", *d, err)
+		}
+	}
+}

@@ -271,23 +271,67 @@ func FuzzDecoder(f *testing.F) {
 }
 
 // TestLineLimitZeroMeansDefault is issue #103: SetMaxLineLength with zero
-// or less means DefaultMaxLineLength, not "refuse every line".
+// means DefaultMaxLineLength, not "refuse every line".
 func TestLineLimitZeroMeansDefault(t *testing.T) {
 	if DefaultMaxLineLength != 1<<20 {
 		t.Fatalf("DefaultMaxLineLength = %d, want 1 MiB", DefaultMaxLineLength)
 	}
-	for _, n := range []int{0, -1} {
-		d := NewDecoder(strings.NewReader("data: hello\n\n"))
-		d.SetMaxLineLength(n)
-		ev, err := d.Next()
-		if err != nil || ev.Data != "hello" {
-			t.Errorf("SetMaxLineLength(%d): %+v, %v", n, ev, err)
+	d := NewDecoder(strings.NewReader("data: hello\n\n"))
+	d.SetMaxLineLength(0)
+	ev, err := d.Next()
+	if err != nil || ev.Data != "hello" {
+		t.Errorf("SetMaxLineLength(0): %+v, %v", ev, err)
+	}
+	// The default still applies.
+	d = NewDecoder(strings.NewReader("data: " + strings.Repeat("x", DefaultMaxLineLength) + "\n\n"))
+	d.SetMaxLineLength(0)
+	if _, err := d.Next(); err != ErrLineTooLong {
+		t.Errorf("SetMaxLineLength(0), line over the default: %v", err)
+	}
+}
+
+// TestLineLimitNegativeUnlimited is issue #108 (DECISIONS.md, 2026-12-09):
+// a negative line limit means no limit, for both Decoder.SetMaxLineLength
+// and Client.MaxLineLength.
+func TestLineLimitNegativeUnlimited(t *testing.T) {
+	long := strings.Repeat("x", DefaultMaxLineLength+10)
+	d := NewDecoder(strings.NewReader("data: " + long + "\n\n"))
+	d.SetMaxLineLength(-1)
+	if ev, err := d.Next(); err != nil || ev.Data != long {
+		t.Errorf("SetMaxLineLength(-1), line over the default: %d bytes, %v", len(ev.Data), err)
+	}
+
+	var conns atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if conns.Add(1) > 1 {
+			w.WriteHeader(http.StatusNoContent)
+			return
 		}
-		// The default still applies.
-		d = NewDecoder(strings.NewReader("data: " + strings.Repeat("x", DefaultMaxLineLength) + "\n\n"))
-		d.SetMaxLineLength(n)
-		if _, err := d.Next(); err != ErrLineTooLong {
-			t.Errorf("SetMaxLineLength(%d), line over the default: %v", n, err)
+		sw, err := NewWriter(w)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		sw.Send(Event{Data: long, Retry: time.Millisecond})
+	}))
+	defer srv.Close()
+	for _, tc := range []struct {
+		max  int
+		want bool // the long event arrives
+	}{{0, false}, {-1, true}} {
+		conns.Store(0)
+		var got bool
+		c := &Client{MaxLineLength: tc.max}
+		err := c.Stream(context.Background(), srv.URL, func(ev Event) error {
+			got = got || ev.Data == long
+			return nil
+		})
+		var re *ResponseError
+		if !errors.As(err, &re) || re.StatusCode != 204 {
+			t.Errorf("Client.MaxLineLength %d: %v", tc.max, err)
+		}
+		if got != tc.want {
+			t.Errorf("Client.MaxLineLength %d: long event received = %v, want %v", tc.max, got, tc.want)
 		}
 	}
 }

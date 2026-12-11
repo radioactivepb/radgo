@@ -315,3 +315,88 @@ func TestCloseReleasesViews(t *testing.T) {
 		released("Close", views[1])
 	})
 }
+
+// TestTreeRowDisclose checks that VoiceOver's disclosure command on an
+// outline row (setting its disclosed attribute) comes back as Expand or
+// Collapse, and that the adapter's own updates of the attribute do not
+// (issue #9).
+func TestTreeRowDisclose(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "a11y", Width: 200, Height: 100})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.Close()
+		pump(app, 200*time.Millisecond)
+		var reqs []a11y.Request
+		ad, err := a11y.Open(a11y.Options{
+			OnRequest: func(r a11y.Request) { reqs = append(reqs, r) },
+			Native:    func(uint32) uintptr { return w.Native() },
+		})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+
+		row := func(expanded bool) *a11y.Tree {
+			n := &a11y.Node{ID: 3, Role: a11y.RoleTreeItem, Name: "src", Level: 1, States: a11y.Expandable,
+				Bounds: gfx.Rect{W: 200, H: 20}, Actions: []a11y.Action{a11y.Click, a11y.Expand}}
+			if expanded {
+				n.States |= a11y.Expanded
+				n.Actions[1] = a11y.Collapse
+			}
+			return &a11y.Tree{Root: 1, Nodes: map[uint64]*a11y.Node{
+				1: {ID: 1, Role: a11y.RoleWindow, Name: "a11y", Children: []uint64{2}},
+				2: {ID: 2, Role: a11y.RoleTree, Children: []uint64{3}, Bounds: gfx.Rect{W: 200, H: 100}},
+				3: n,
+			}}
+		}
+		ad.Update(1, row(false))
+		elem := darwin.ID(w.Native()).Send("accessibilityChildren").Send("objectAtIndex:", 0).
+			Send("accessibilityChildren").Send("objectAtIndex:", 0)
+		if r := elem.Send("accessibilityRole").GoString(); r != "AXRow" {
+			t.Errorf("row role %q", r)
+		}
+		if elem.SendBool("isAccessibilityDisclosed") {
+			t.Error("collapsed row says disclosed")
+		}
+		if !elem.SendBool("isAccessibilitySelectorAllowed:", darwin.Sel("setAccessibilityDisclosed:")) {
+			t.Log("setAccessibilityDisclosed: is not allowed: VoiceOver may not offer it")
+		}
+		elem.Send("setAccessibilityDisclosed:", true)
+		pump(app, 50*time.Millisecond)
+		if len(reqs) != 1 || reqs[0] != (a11y.Request{Window: 1, Node: 3, Kind: a11y.DoAction, Action: a11y.Expand}) {
+			t.Errorf("after disclose: requests %+v, want one Expand", reqs)
+		}
+		// The app expands the row; the adapter's update sets the
+		// attribute without a request of its own.
+		reqs = nil
+		ad.Update(1, row(true))
+		pump(app, 50*time.Millisecond)
+		if !elem.SendBool("isAccessibilityDisclosed") {
+			t.Error("expanded row does not say disclosed")
+		}
+		if len(reqs) != 0 {
+			t.Errorf("update made requests %+v", reqs)
+		}
+		elem.Send("setAccessibilityDisclosed:", false)
+		pump(app, 50*time.Millisecond)
+		if len(reqs) != 1 || reqs[0].Action != a11y.Collapse {
+			t.Errorf("after undisclose: requests %+v, want one Collapse", reqs)
+		}
+		ad.Remove(1)
+	})
+}

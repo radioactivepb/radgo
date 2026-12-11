@@ -27,10 +27,12 @@
 // window (VoiceOver's cursor and keyboard navigation reach everything),
 // text has no per-line or per-character geometry, and assistive
 // technologies cannot set values, text or focus directly; they press,
-// increment and decrement. The Expand and Collapse actions are not
-// offered either (Linux has them): a tree item reports whether it is
-// expanded, but VoiceOver cannot expand or collapse it; an expander's
-// header is a disclosure triangle, which VoiceOver presses (issue #9).
+// increment and decrement. Expand and Collapse have no NSAccessibility
+// action of their own: a tree item that offers them takes VoiceOver's
+// disclosure command (VO-\), which sets the row's disclosed attribute,
+// and an expander's header is a disclosure triangle, which VoiceOver
+// presses. Other nodes' Expand and Collapse are not offered on macOS.
+// The disclosure command is untested on a Mac with VoiceOver (issue #9).
 //
 // # When to use it
 //

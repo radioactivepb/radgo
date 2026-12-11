@@ -47,7 +47,7 @@ type Page struct {
 
 // Packets splits the page body by its lacing table. The last element is
 // incomplete (continued on the next page) when the final lacing value is
-// 255; complete reports whether it ended on this page.
+// 255; lastComplete reports whether it ended on this page.
 func (p *Page) Packets() (parts [][]byte, lastComplete bool) {
 	off, start := 0, 0
 	lastComplete = true

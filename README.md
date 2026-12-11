@@ -993,9 +993,11 @@ package stops and returns an error instead.
   covered by tests.
 - **`net/hpack`** and **`net/qpack`** take a maximum string or table size
   from the caller. **`image/sixel`** takes a maximum side. **`image/webp`**
-  refuses canvases or frames over `Decoder.MaxPixels` (default 2^28) and
-  checks that a lossless stream can hold the prefix-code groups it declares
-  before allocating them.
+  refuses canvases or frames over `Decoder.MaxPixels` (default 2^26), and
+  `DecodeAll` refuses frames whose decoded bytes together exceed
+  `Decoder.MaxTotalBytes` (default 512 MiB), with `ErrTooLarge`; it checks
+  that a lossless stream can hold the prefix-code groups it declares before
+  allocating them.
 - **`image/apng`** and **`image/gifanim`** refuse canvases and frames over
   `Decoder.MaxPixels` (default 2^26), and `DecodeAll` refuses frames whose
   decoded bytes together exceed `Decoder.MaxTotalBytes` (default 512 MiB)

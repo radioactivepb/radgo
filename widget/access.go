@@ -771,13 +771,12 @@ func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool {
 // Access describes the Tabs to assistive technology (Accessible).
 func (t *Tabs) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleTabList
-	hh := t.headerH()
 	for i, title := range t.titles {
-		var x0, x1 float64
+		b := gfx.Rect{H: t.headerH()} // not laid out yet
 		if i+1 < len(t.tabX) {
-			x0, x1 = t.tabX[i], t.tabX[i+1]
+			b = t.tabHitRect(i)
 		}
-		n := c.Virtual(i, gfx.Rect{X: x0, W: x1 - x0, H: hh})
+		n := c.Virtual(i, b)
 		n.Role = a11y.RoleTab
 		n.Name = title
 		n.States |= a11y.Selectable

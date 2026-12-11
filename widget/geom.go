@@ -9,7 +9,10 @@ import (
 // Size is a width and height in logical pixels.
 type Size struct{ W, H float64 }
 
-// Insets are distances from the four edges of a rectangle.
+// Insets are distances from the four edges of a rectangle. Where a
+// right-to-left Flex, Grid, Stack, Padding or Base's default Arrange
+// applies them (a padding or Base.Margin), Left is the start side and
+// is kept on the right, and Right on the left; see Base.SetDirection.
 type Insets struct{ Top, Right, Bottom, Left float64 }
 
 // Pad returns equal insets on every side.

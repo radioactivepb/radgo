@@ -28,8 +28,10 @@ type Client struct {
 	// OnReconnect, if set, is called with the error that ended the
 	// connection and the delay before the next attempt.
 	OnReconnect func(err error, delay time.Duration)
-	// MaxLineLength bounds one line of the stream, in bytes. Zero or less
-	// means DefaultMaxLineLength.
+	// MaxLineLength bounds one line of the stream, in bytes. Zero means
+	// DefaultMaxLineLength. A negative value means no limit, for trusted
+	// servers only: a server can then make the client buffer one line
+	// until memory runs out.
 	MaxLineLength int
 }
 
@@ -115,9 +117,7 @@ func (c *Client) once(ctx context.Context, hc *http.Client, url string, fn func(
 		return &ResponseError{StatusCode: resp.StatusCode, ContentType: ct}, true
 	}
 	d := NewDecoder(resp.Body)
-	if c.MaxLineLength > 0 {
-		d.SetMaxLineLength(c.MaxLineLength)
-	}
+	d.SetMaxLineLength(c.MaxLineLength)
 	d.SetLastEventID(c.LastEventID)
 	for {
 		ev, err := d.Next()

@@ -49,6 +49,22 @@
 // Nothing in the package is global: two Roots, or two apps, never share
 // state.
 //
+// # Right-to-left layout
+//
+// Root.SetDirection(DirRTL) mirrors the layout for Arabic, Hebrew and
+// other right-to-left languages; LocaleDirection gives the direction
+// for a locale. The Root never mirrors by itself, so an app that is
+// not translated keeps its layout. Base.SetDirection sets a subtree's
+// direction, which its descendants and the popups it opens inherit: pin
+// a block of numbers or media controls to DirLTR inside a mirrored
+// window. Rows, Forms, Tabs, Stacks and Padding are laid out as the
+// mirror image of their left-to-right layout (Margin.Left and
+// Padding.Left act as the start side), labels align to the right, and
+// Left and Right in Tabs, Toolbars and radio groups follow what is on
+// screen. Tab keeps moving focus in tree order, which is reading order.
+// Text is not mirrored: the order of characters within a string comes
+// from the Unicode bidirectional algorithm.
+//
 // # Threading
 //
 // Widgets, Roots and Themes are not safe for concurrent use. Create,

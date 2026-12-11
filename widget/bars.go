@@ -82,7 +82,8 @@ func (t *Toolbar) Paint(p *Painter) {
 }
 
 // Event moves focus between the toolbar's focusable items with Left and
-// Right, wrapping at the ends.
+// Right, wrapping at the ends. In a right-to-left toolbar Left moves to
+// the next item, which is the one on the left.
 func (t *Toolbar) Event(e Event) bool {
 	k, ok := e.(*KeyEvent)
 	if !ok || !k.Pressed || k.Mods&^(window.ModCapsLock|window.ModNumLock) != 0 ||
@@ -111,7 +112,7 @@ func (t *Toolbar) Event(e Event) bool {
 	if cur < 0 || len(items) < 2 {
 		return false
 	}
-	if k.Key == window.KeyRight {
+	if t.visualKey(k.Key) == window.KeyRight {
 		cur = (cur + 1) % len(items)
 	} else {
 		cur = (cur - 1 + len(items)) % len(items)

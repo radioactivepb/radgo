@@ -31,9 +31,9 @@ type Align uint8
 
 const (
 	AlignAuto    Align = iota // the container's default (Stretch for Flex cross axes)
-	AlignStart                // top or left
+	AlignStart                // top, or left (right in a right-to-left subtree)
 	AlignCenter               // centered
-	AlignEnd                  // bottom or right
+	AlignEnd                  // bottom, or right (left in a right-to-left subtree)
 	AlignStretch              // fill the available space
 )
 
@@ -52,7 +52,10 @@ type Base struct {
 	// MinW, MinH, MaxW and MaxH bound the measured size. Zero Max
 	// values mean unbounded.
 	MinW, MinH, MaxW, MaxH float64
-	// Margin is space kept around the widget by its container.
+	// Margin is space kept around the widget by its container. In a
+	// right-to-left container (Flex, Grid, Stack, Padding or Base's
+	// default Arrange) Left is the start side, so it is kept on the
+	// right; see SetDirection.
 	Margin Insets
 	// Tooltip is shown after the pointer rests over the widget.
 	Tooltip string
@@ -80,6 +83,8 @@ type Base struct {
 	clip             bool
 	hovered, pressed bool
 	focused          bool
+
+	dir Direction // DirInherit: the parent's
 
 	aid uint32 // accessibility id, from the root
 	// formLabel is the text Form put beside the widget, which names it
@@ -180,8 +185,10 @@ func (b *Base) SetThemeFunc(f func(inherited *Theme) *Theme) {
 // ThemeChanger is implemented by widgets that cache things derived from
 // their theme or locale, such as text layouts. ThemeChanged is called
 // when the theme the widget sees may have changed: when it is attached
-// to a Root, on Root.SetTheme and Root.SetLocale, and on SetTheme or
-// SetThemeFunc on it or an ancestor. The widget's measured size is discarded at the same time.
+// to a Root, on Root.SetTheme, Root.SetLocale and Root.SetDirection, on
+// SetTheme, SetThemeFunc or SetDirection on it or an ancestor, and on
+// SetDirection on the Owner of its layer (or an ancestor of the Owner).
+// The widget's measured size is discarded at the same time.
 type ThemeChanger interface {
 	ThemeChanged()
 }
@@ -532,11 +539,17 @@ func (b *Base) Measure(c Constraints) Size {
 	return c.Clamp(s)
 }
 
-// Arrange makes every child fill the widget, less its margin.
+// Arrange makes every child fill the widget, less its margin (mirrored
+// in a right-to-left subtree, so Margin.Left is kept on the right).
 func (b *Base) Arrange() {
+	rtl := len(b.children) > 0 && b.rtl()
 	for _, ch := range b.children {
 		cb := ch.WidgetBase()
-		cb.SetRect(cb.Margin.Shrink(b.Bounds()))
+		r := cb.Margin.Shrink(b.Bounds())
+		if rtl {
+			r = mirrorX(r, b.rect.W)
+		}
+		cb.SetRect(r)
 	}
 }
 

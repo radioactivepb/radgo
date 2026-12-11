@@ -29,8 +29,8 @@ const (
 	R2018 Version = "AC1032"
 )
 
-// DefaultVersion is the version [Write] produces when Options.Version is
-// empty.
+// DefaultVersion is the version [Write] produces when
+// WriteOptions.Version is empty.
 const DefaultVersion = R2013
 
 // Errors returned by this package.
@@ -59,9 +59,9 @@ func ParseVersion(name string) (Version, error) {
 	return "", fmt.Errorf("%w: version %q", ErrUnsupported, name)
 }
 
-// Options are options for [Write]. The zero value and nil are the
-// defaults.
-type Options struct {
+// WriteOptions are options for [Write] and [WriteFile]. The zero value
+// and nil are the defaults. They pair with [ReadOptions] for [Read].
+type WriteOptions struct {
 	// Version is the file version. Empty means DefaultVersion.
 	Version Version
 	// TextHeight is the height, in drawing units, written for TEXT whose
@@ -72,8 +72,13 @@ type Options struct {
 	TextHeight float64
 }
 
+// Options is the old name of [WriteOptions].
+//
+// Deprecated: use WriteOptions instead.
+type Options = WriteOptions
+
 // textHeight returns the height Write gives TEXT of height 0 (see
-// Options.TextHeight).
+// WriteOptions.TextHeight).
 func textHeight(u drawing.Units, opt float64) float64 {
 	if opt > 0 {
 		return opt
@@ -92,7 +97,7 @@ func textHeight(u drawing.Units, opt float64) float64 {
 // The drawing is checked before the file is created, so an invalid
 // drawing leaves an existing file alone; a file left incomplete by a
 // failed write is removed.
-func WriteFile(path string, d *drawing.Drawing, opt *Options) error {
+func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error {
 	w, err := newWriter(io.Discard, d, opt)
 	if err != nil {
 		return err
@@ -143,13 +148,13 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) error {
 // splines whose degree, point count or knots do not fit, and text with
 // no characters or a negative height. TEXT with height 0 (the text
 // style's height; [Read] gives it the style's fixed height where the
-// file has one) is written at [Options.TextHeight], since the styles
+// file has one) is written at [WriteOptions.TextHeight], since the styles
 // Write emits have no fixed height.
 //
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a non-finite
 // number, or the error from out.
-func Write(out io.Writer, d *drawing.Drawing, opt *Options) error {
+func Write(out io.Writer, d *drawing.Drawing, opt *WriteOptions) error {
 	w, err := newWriter(out, d, opt)
 	if err != nil {
 		return err
@@ -158,7 +163,7 @@ func Write(out io.Writer, d *drawing.Drawing, opt *Options) error {
 }
 
 // newWriter validates d and prepares the tables; it writes nothing.
-func newWriter(out io.Writer, d *drawing.Drawing, opt *Options) (*writer, error) {
+func newWriter(out io.Writer, d *drawing.Drawing, opt *WriteOptions) (*writer, error) {
 	ver := DefaultVersion
 	if opt != nil && opt.Version != "" {
 		ver = opt.Version
@@ -1061,7 +1066,7 @@ func (w *writer) entities() {
 // with no usable loop, circles and arcs with no positive radius, arcs
 // that sweep nothing, ellipses and splines that are not well formed, and
 // text with no characters or a negative height (height 0 is written at
-// Options.TextHeight).
+// WriteOptions.TextHeight).
 func writable(e drawing.Entity) bool {
 	switch v := e.(type) {
 	case *drawing.Line:

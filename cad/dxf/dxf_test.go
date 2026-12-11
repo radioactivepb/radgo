@@ -68,7 +68,7 @@ func TestRoundTrip(t *testing.T) {
 	for _, v := range []Version{R2000, R2004, R2007, R2010, R2013, R2018} {
 		d := sample()
 		var buf bytes.Buffer
-		if err := Write(&buf, d, &Options{Version: v}); err != nil {
+		if err := Write(&buf, d, &WriteOptions{Version: v}); err != nil {
 			t.Fatal(v, err)
 		}
 		got, err := Read(&buf, nil)
@@ -107,7 +107,7 @@ func TestWriteErrors(t *testing.T) {
 	if err := Write(&bytes.Buffer{}, d, nil); !errors.Is(err, ErrInvalid) {
 		t.Errorf("NaN: %v", err)
 	}
-	if err := Write(&bytes.Buffer{}, &drawing.Drawing{}, &Options{Version: "AC1009"}); !errors.Is(err, ErrUnsupported) {
+	if err := Write(&bytes.Buffer{}, &drawing.Drawing{}, &WriteOptions{Version: "AC1009"}); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("version: %v", err)
 	}
 	if err := Write(&bytes.Buffer{}, &drawing.Drawing{Entities: []drawing.Entity{nil}}, nil); !errors.Is(err, ErrInvalid) {
@@ -174,7 +174,7 @@ func TestEzdxfAudit(t *testing.T) {
 	dir := t.TempDir()
 	for _, v := range []Version{R2000, R2004, R2007, R2010, R2013, R2018} {
 		p := filepath.Join(dir, string(v)+".dxf")
-		if err := WriteFile(p, sample(), &Options{Version: v}); err != nil {
+		if err := WriteFile(p, sample(), &WriteOptions{Version: v}); err != nil {
 			t.Fatal(err)
 		}
 		out, err := exec.Command(py, "-I", "-c", `
@@ -193,7 +193,7 @@ sys.exit(1 if a.errors or a.fixes else 0)`, p).CombinedOutput()
 
 func FuzzRead(f *testing.F) {
 	var buf bytes.Buffer
-	Write(&buf, sample(), &Options{Version: R2000})
+	Write(&buf, sample(), &WriteOptions{Version: R2000})
 	f.Add(buf.Bytes())
 	f.Add([]byte("  0\nSECTION\n  2\nENTITIES\n  0\nHATCH\n 91\n2\n 92\n2\n 93\n5\n  0\nEOF\n"))
 	f.Add([]byte("  0\nSECTION\n  2\nENTITIES\n  0\nARC\n 10\n1\n 40\n2\n 50\n30\n 51\n10\n210\n0.3\n220\n-0.2\n230\n0.9\n  0\nELLIPSE\n 11\n4\n 40\n0.5\n 42\n1\n230\n-1\n  0\nEOF\n"))

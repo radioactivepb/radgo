@@ -21,7 +21,7 @@ Checker: `.docgate/main.go` in the clone (untracked, uses go/parser and go/doc; 
 | Packages without a package doc | 0 | 0 |
 | Packages not in README | 0 | 0 |
 | Packages with a flagged doc gap | 16 | 4 (all false positives, listed below) |
-| Flagged identifiers (missing or misnamed) | 196 | 22 (all false positives) |
+| Flagged identifiers (missing or misnamed) | 196 | 33 (all false positives) |
 | Packages of real size with no Example | 14 | 14 (needs judgement) |
 
 ## Mechanical gaps fixed (docs only, no code change)

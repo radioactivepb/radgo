@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -75,8 +76,17 @@ func (e *CloseError) Error() string {
 	return "websocket: closed: " + strconv.Itoa(e.Code) + " " + e.Reason
 }
 
-// ErrClosed is returned when writing after Close.
-var ErrClosed = errors.New("websocket: connection closed")
+// ErrClosed is returned when writing after Close, and when reading after
+// the connection was closed locally. It also matches net.ErrClosed, so
+// errors.Is(err, net.ErrClosed) works as it does for a net.Conn.
+var ErrClosed error = closedError{}
+
+// closedError is ErrClosed's type. It keeps ErrClosed's message and
+// identity (err == ErrClosed still holds) while matching net.ErrClosed.
+type closedError struct{}
+
+func (closedError) Error() string        { return "websocket: connection closed" }
+func (closedError) Is(target error) bool { return target == net.ErrClosed }
 
 // ErrBadHandshake is wrapped by Dial when the server's response is not a
 // valid WebSocket handshake; the response is returned alongside.

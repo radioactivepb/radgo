@@ -8,7 +8,7 @@
 // Most programs use a Client, which owns a connection and runs a reader
 // goroutine:
 //
-//	bus, err := dbus.SessionClient() // or dbus.SystemClient()
+//	bus, err := dbus.SessionClientContext(ctx) // or dbus.SystemClientContext(ctx)
 //	vs, err := bus.Call(ctx, dest, path, iface, "Method", "su", "arg", uint32(1))
 //	stop, err := bus.Subscribe(ctx, dbus.Match{Sender: dest, Member: "Changed"}, handler)
 //	bus.Export("/my/object", "my.Interface", &dbus.Interface{...})
@@ -23,6 +23,7 @@ package dbus
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -115,12 +116,71 @@ func Dial() (*Conn, error) {
 }
 
 // DialAddr connects to the bus at addr (see ParseAddress) and says Hello.
+// Connecting and the handshake together are bounded by 2 seconds; use
+// DialContext to choose the bound or to cancel.
 func DialAddr(network, addr string) (*Conn, error) {
-	conn, err := net.DialTimeout(network, addr, 2*time.Second)
+	return DialContext(context.Background(), network, addr)
+}
+
+// defaultDialTimeout bounds the connect and handshake when the context
+// has no deadline.
+const defaultDialTimeout = 2 * time.Second
+
+// DialContext connects to the bus at addr (see ParseAddress) and says
+// Hello. ctx bounds connecting and the handshake: when it is cancelled or
+// its deadline passes, DialContext returns an error wrapping ctx.Err().
+// If ctx has no deadline, the 2 second default of DialAddr applies. Once
+// DialContext returns, ctx no longer affects the connection.
+func DialContext(ctx context.Context, network, addr string) (*Conn, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, defaultDialTimeout)
+		defer cancel()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("dbus: dial: %w", err)
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, network, addr)
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil && !errors.Is(err, cerr) {
+			return nil, fmt.Errorf("dbus: dial: %w: %w", cerr, err)
+		}
 		return nil, err
 	}
-	conn.SetDeadline(time.Now().Add(2 * time.Second))
+	deadline, _ := ctx.Deadline()
+	conn.SetDeadline(deadline)
+	// Cancelling ctx interrupts a handshake blocked in a read or write.
+	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
+	c, err := handshake(conn)
+	if !stop() && err == nil {
+		// ctx ended as the handshake finished: the socket's deadline may
+		// have been moved into the past, so the connection is unusable.
+		c.Close()
+		err = ctx.Err()
+	}
+	if err != nil {
+		cerr := ctx.Err()
+		if cerr == nil && errors.Is(err, os.ErrDeadlineExceeded) {
+			// The socket's deadline is ctx's, and can fire just before
+			// ctx records it.
+			cerr = context.DeadlineExceeded
+		}
+		if cerr != nil {
+			if errors.Is(err, cerr) {
+				return nil, fmt.Errorf("dbus: dial: %w", cerr)
+			}
+			return nil, fmt.Errorf("dbus: dial: %w: %w", cerr, err)
+		}
+		return nil, err
+	}
+	conn.SetDeadline(time.Time{})
+	return c, nil
+}
+
+// handshake authenticates on conn and says Hello. On error it has closed
+// conn. It leaves conn's deadline as it found it.
+func handshake(conn net.Conn) (*Conn, error) {
 	uid := hex.EncodeToString([]byte(strconv.Itoa(os.Getuid())))
 	if _, err := conn.Write([]byte("\x00AUTH EXTERNAL " + uid + "\r\n")); err != nil {
 		conn.Close()
@@ -129,9 +189,13 @@ func DialAddr(network, addr string) (*Conn, error) {
 	q := &fdQueue{}
 	r := bufio.NewReader(newFDReader(conn, q))
 	line, err := r.ReadString('\n')
-	if err != nil || !strings.HasPrefix(line, "OK ") {
+	if err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("dbus: authentication failed: %q %v", strings.TrimSpace(line), err)
+		return nil, fmt.Errorf("dbus: authentication failed: %q %w", strings.TrimSpace(line), err)
+	}
+	if !strings.HasPrefix(line, "OK ") {
+		conn.Close()
+		return nil, fmt.Errorf("dbus: authentication failed: %q", strings.TrimSpace(line))
 	}
 	c := &Conn{conn: conn, r: r, fds: q}
 	if canPassFDs(conn) {
@@ -169,7 +233,6 @@ func DialAddr(network, addr string) (*Conn, error) {
 			}
 		}
 	}
-	conn.SetDeadline(time.Time{})
 	return c, nil
 }
 

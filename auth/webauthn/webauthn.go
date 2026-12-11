@@ -351,7 +351,7 @@ func (rp *RelyingParty) checkClientData(s *Session, raw []byte, typ string) erro
 	}
 	if cd.CrossOrigin || cd.TopOrigin != "" {
 		if !rp.AllowCrossOrigin {
-			return errors.New("webauthn: cross-origin ceremony not allowed")
+			return fmt.Errorf("%w: cross-origin ceremony", ErrOrigin)
 		}
 		if cd.TopOrigin != "" && len(rp.TopOrigins) > 0 && !contains(rp.TopOrigins, cd.TopOrigin) {
 			return fmt.Errorf("%w: top origin %q", ErrOrigin, cd.TopOrigin)
@@ -570,7 +570,9 @@ var ErrSessionExpired = errors.New("webauthn: ceremony timed out")
 var ErrChallenge = errors.New("webauthn: challenge mismatch")
 
 // ErrOrigin is wrapped by the Finish and Verify methods when the
-// response's origin (or top origin) is not one the RelyingParty allows.
+// response's origin (or top origin) is not one the RelyingParty allows,
+// or when it comes from a cross-origin ceremony and AllowCrossOrigin is
+// false.
 var ErrOrigin = errors.New("webauthn: origin not allowed")
 
 // ErrUnknownCredential is wrapped by FinishLogin and VerifyAssertion when

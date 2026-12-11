@@ -29,3 +29,23 @@ func TestClientDataErrors(t *testing.T) {
 		t.Errorf("wrong origin: %v, want ErrOrigin", err)
 	}
 }
+
+// A cross-origin ceremony the RelyingParty does not allow wraps ErrOrigin
+// too (#97 comment 4238, nit 4).
+func TestCrossOriginErrOrigin(t *testing.T) {
+	rp := &RelyingParty{ID: "example.com", Origins: []string{"https://example.com"}}
+	s := &Session{Challenge: make([]byte, 16), Ceremony: "get", Expires: time.Now().Add(time.Minute)}
+	for _, extra := range []map[string]any{
+		{"crossOrigin": true},
+		{"topOrigin": "https://top.example"},
+	} {
+		m := map[string]any{"type": "webauthn.get", "challenge": base64.RawURLEncoding.EncodeToString(s.Challenge), "origin": "https://example.com"}
+		for k, v := range extra {
+			m[k] = v
+		}
+		b, _ := json.Marshal(m)
+		if err := rp.checkClientData(s, b, "get"); !errors.Is(err, ErrOrigin) {
+			t.Errorf("%v without AllowCrossOrigin: %v, want ErrOrigin", extra, err)
+		}
+	}
+}

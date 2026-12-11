@@ -18,21 +18,22 @@ const defaultMaxDepth = 512
 
 // noLimitDepth is the nesting limit for a negative MaxDepth. The decoder
 // is recursive, and a goroutine that outgrows Go's maximum stack size
-// (1 GB on 64-bit platforms, 250 MB on 32-bit) crashes the program
-// rather than panicking. 10,000 levels, encoding/json's own nesting
-// limit, need a few MB of stack.
+// (1 GB on 64-bit platforms) crashes the program rather than panicking.
+// 10,000 levels, encoding/json's own nesting limit, need about 2 to 4 MB
+// of stack when decoding into any and about 8 to 16 MB into a recursive
+// struct (measured on amd64).
 const noLimitDepth = 10_000
 
 // DecOptions configure decoding. The zero value is the default used by
 // Unmarshal.
 type DecOptions struct {
 	// MaxDepth limits nesting of arrays, maps and tags. Zero means 512.
-	// A negative value means as deep as the recursive decoder can go
-	// safely, 10,000 levels, for trusted input only: each item can then
-	// cost a few MB of goroutine stack. A positive value far above
-	// 10,000 can let nested input exhaust the goroutine stack (from about
-	// a million levels on 64-bit platforms, fewer on 32-bit), which
-	// crashes the program.
+	// A negative value means 10,000 levels, encoding/json's limit, not
+	// unlimited: the decoder is recursive, and 10,000 levels can use up
+	// to about 16 MB of goroutine stack. For deeper trusted input, set a
+	// larger positive value. A positive value far above 10,000 can let
+	// nested input exhaust the goroutine stack (from about a million
+	// levels on 64-bit platforms), which crashes the program.
 	MaxDepth int
 	// AllowDuplicateKeys keeps the last value for a repeated map key
 	// instead of failing.

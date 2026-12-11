@@ -66,3 +66,51 @@ func TestEEDCutSurrogatePair(t *testing.T) {
 		}
 	}
 }
+
+// dxfTextValue returns the value (group 1) of the first TEXT entity in
+// R2000 DXF output.
+func dxfTextValue(t *testing.T, out string) string {
+	t.Helper()
+	lines := strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n")
+	inText := false
+	for i := 0; i+1 < len(lines); i += 2 {
+		code, v := strings.TrimSpace(lines[i]), lines[i+1]
+		if code == "0" {
+			inText = v == "TEXT"
+		} else if inText && code == "1" {
+			return v
+		}
+	}
+	t.Fatal("no TEXT value in the DXF output")
+	return ""
+}
+
+// U+FFFD, and bytes that are not UTF-8 (which read as U+FFFD), are
+// stored as \U+FFFD, byte for byte as cad/dxf writes them for R2000,
+// and both readers read them back as U+FFFD (issue #94).
+func TestReplacementCharEscape(t *testing.T) {
+	for _, s := range []string{"�", "a�b", "a\xffb", "\xc3", "é�😀"} {
+		d := &drawing.Drawing{Entities: []drawing.Entity{&drawing.Text{Height: 1, Value: s}}}
+		var buf bytes.Buffer
+		if err := dxf.Write(&buf, d, &dxf.Options{Version: dxf.R2000}); err != nil {
+			t.Fatal(err)
+		}
+		want := dxfTextValue(t, buf.String())
+		if got := string(escape(s)); got != want {
+			t.Errorf("escape(%q) = %q, cad/dxf R2000 writes %q", s, got, want)
+		}
+		fromDXF, err := dxf.Read(&buf, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fromDWG, err := Read(bytes.NewReader(mustWrite(t, d)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dv := fromDXF.Entities[0].(*drawing.Text).Value
+		gv := fromDWG.Entities[0].(*drawing.Text).Value
+		if gv != dv || !strings.Contains(gv, "�") {
+			t.Errorf("%q: cad/dwg reads %q, cad/dxf %q", s, gv, dv)
+		}
+	}
+}

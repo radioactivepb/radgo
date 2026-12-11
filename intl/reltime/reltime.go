@@ -1,6 +1,11 @@
 // Package reltime formats relative times for a locale as ECMA-402
 // Intl.RelativeTimeFormat does ("in 3 days", "yesterday"), from CLDR
 // 48.2 dateFields.
+//
+// A locale CLDR has no data for ("zz-QQ", "und") formats as "en-US" and
+// drops its -u- keywords, as Intl does when it falls back to its default
+// locale (en-US in Node with no LANG set); a partial match ("fr-QQ")
+// uses its language's data as before.
 package reltime
 
 import (
@@ -51,6 +56,10 @@ func New(tag string, o Options) (*Formatter, error) {
 	t, err := locale.Parse(tag)
 	if err != nil {
 		return nil, err
+	}
+	t, ok := data.Fallback(t)
+	if !ok {
+		tag = cldrdata.DefaultLocale
 	}
 	f := &Formatter{loc: data.Resolve(t)}
 	switch o.Style {

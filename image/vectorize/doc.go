@@ -61,14 +61,14 @@
 // less, 3 px wide) come out as one line, or nothing at radius 5; arcs
 // 1 px wide that turn less than a quarter turn may come out as one line,
 // or with the radius several pixels off; 1 px strokes are traced only
-// when the measured stroke width is under 1.5 px (most of the ink is
-// 1 px): in a drawing of mostly wider strokes they are lost with no
-// error, as the filter that removes 1 px hairs and salt from wide
-// strokes removes them too;
-// corners of a rectangle drawn as one closed loop come out cut by a
-// short diagonal; and Line shapes
-// carry Center {-0.5, -0.5} instead of a zero Center (only P0 and P1
-// mean anything for a Line).
+// when the stroke width (measured, or Options.StrokeWidth when set) is
+// under 1.5 px: in a drawing of mostly wider strokes they are lost with
+// no error, as the filter that removes 1 px hairs and salt from wide
+// strokes removes them too (setting Options.StrokeWidth below 1.5 keeps
+// them, but also turns that hair and salt filtering off); corners of a
+// rectangle drawn as one closed loop come out cut by a short diagonal;
+// and Line shapes carry Center {-0.5, -0.5} instead of a zero Center
+// (only P0 and P1 mean anything for a Line).
 //
 // Accuracy on clean binary ink (accuracy_test.go): the measured stroke
 // width is within 0.5 px of the drawn width for lines at any angle;

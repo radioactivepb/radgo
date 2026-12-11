@@ -51,6 +51,13 @@ type Conn struct {
 	serial uint32
 	// Name is the connection's unique bus name, as Hello gave it.
 	Name string
+	// MaxMessage bounds, in bytes, the body and the header-field array
+	// of a message Read accepts; Read skips a larger message (see
+	// TooLargeError). Zero means DefaultMaxMessage (1 MiB); a negative
+	// value means no limit but the protocol's (ProtocolMaxMessage, 128
+	// MiB for the whole message). Set it before the first Read, or
+	// before NewClient.
+	MaxMessage int
 }
 
 // SessionBusAddress returns where the session bus listens.
@@ -475,12 +482,53 @@ type Message struct {
 	// files themselves. The receiver owns them and should close them.
 	Files     []*os.File
 	bigEndian bool
+	err       error // for a reply too large to read, given to its call
 }
 
-// maxMessage bounds what Read accepts (the protocol's own limit is 128 MB).
-const maxMessage = 1 << 20
+// Limits on the messages Read accepts, in bytes.
+const (
+	// DefaultMaxMessage is the default Conn.MaxMessage: 1 MiB.
+	DefaultMaxMessage = 1 << 20
+	// ProtocolMaxMessage is the D-Bus specification's limit on a whole
+	// message (header, header fields, padding and body): 128 MiB.
+	ProtocolMaxMessage = 1 << 27
+	// maxFields is the specification's limit on an array, here the
+	// header fields: 64 MiB.
+	maxFields = 1 << 26
+)
 
-// Read reads the next message.
+// ErrTooLarge is wrapped by the error Read returns for a message over
+// Conn.MaxMessage (a *TooLargeError), and so by the error a Client call
+// returns when its reply is over that limit.
+var ErrTooLarge = errors.New("dbus: message too large")
+
+// TooLargeError reports a message that Read read and dropped because its
+// body or its header fields are over Conn.MaxMessage. The connection is
+// still usable: Read may be called again. It wraps ErrTooLarge.
+type TooLargeError struct {
+	// Header is the skipped message without its body: Type, Flags and
+	// Serial, and, when the header fields were within the limit, the
+	// fields (Path, Member, ReplySerial, Sender and the others). Files
+	// that came with the message have been closed.
+	Header *Message
+	// Size is the message's length in bytes, as its header gave it.
+	Size int64
+	// fields reports whether Header has the header fields.
+	fields bool
+}
+
+func (e *TooLargeError) Error() string {
+	return fmt.Sprintf("dbus: message too large (%d bytes)", e.Size)
+}
+
+func (e *TooLargeError) Unwrap() error { return ErrTooLarge }
+
+// Read reads the next message. A message whose body or header fields
+// are over Conn.MaxMessage (1 MiB by default) is read and dropped, and
+// Read returns a *TooLargeError; the connection can still be read. Treat
+// any other error, such as a message over the protocol's own limit of
+// 128 MiB or a malformed one, as the end of the connection, as Client
+// does.
 func (c *Conn) Read() (*Message, error) {
 	var fixed [16]byte
 	if _, err := io.ReadFull(c.r, fixed[:]); err != nil {
@@ -494,19 +542,71 @@ func (c *Conn) Read() (*Message, error) {
 	default:
 		return nil, fmt.Errorf("dbus: bad endianness %q", fixed[0])
 	}
-	bodyLen, fieldsLen := bo.Uint32(fixed[4:]), bo.Uint32(fixed[12:])
-	if bodyLen > maxMessage || fieldsLen > maxMessage {
-		return nil, errors.New("dbus: message too big")
-	}
+	bodyLen, fieldsLen := int64(bo.Uint32(fixed[4:])), int64(bo.Uint32(fixed[12:]))
 	pad := (8 - (16+fieldsLen)%8) % 8
-	rest := make([]byte, fieldsLen+pad+bodyLen)
-	if _, err := io.ReadFull(c.r, rest); err != nil {
-		return nil, err
+	size := 16 + fieldsLen + pad + bodyLen
+	if size > ProtocolMaxMessage || fieldsLen > maxFields {
+		return nil, fmt.Errorf("dbus: message too big for the protocol (%d bytes)", size)
+	}
+	limit := int64(c.MaxMessage)
+	switch {
+	case limit == 0:
+		limit = DefaultMaxMessage
+	case limit < 0:
+		limit = ProtocolMaxMessage
 	}
 	m := &Message{Type: fixed[1], Flags: fixed[2], Serial: bo.Uint32(fixed[8:]), bigEndian: fixed[0] == 'B'}
-	// The fields: an array of (byte code, variant value), with offsets
-	// counted from the message start (16 bytes before them).
-	d := &Decoder{b: append(fixed[:], rest[:fieldsLen]...), pos: 16, bo: bo}
+	if fieldsLen > limit {
+		// Without the fields the number of descriptors sent with the
+		// message is unknown. They came with its first bytes, so all
+		// that are queued are closed. Only when MaxMessage is below
+		// the 4 KiB read buffer can the next message's be among them.
+		if c.fds != nil {
+			c.fds.closeAll()
+		}
+		if _, err := io.CopyN(io.Discard, c.r, size-16); err != nil {
+			return nil, noEOF(err)
+		}
+		return nil, &TooLargeError{Header: m, Size: size}
+	}
+	fields := make([]byte, 16+fieldsLen+pad, 16+fieldsLen+pad+min(bodyLen, limit))
+	copy(fields, fixed[:])
+	if _, err := io.ReadFull(c.r, fields[16:]); err != nil {
+		return nil, err
+	}
+	if err := c.readFields(m, &Decoder{b: fields[:16+fieldsLen], pos: 16, bo: bo}); err != nil {
+		return nil, err
+	}
+	if bodyLen > limit {
+		m.closeFiles()
+		m.Files = nil
+		if _, err := io.CopyN(io.Discard, c.r, bodyLen); err != nil {
+			return nil, noEOF(err)
+		}
+		return nil, &TooLargeError{Header: m, Size: size, fields: true}
+	}
+	// The body is read into the same buffer's spare capacity.
+	body := fields[len(fields) : len(fields)+int(bodyLen)]
+	if _, err := io.ReadFull(c.r, body); err != nil {
+		m.closeFiles() // taken with the fields
+		return nil, err
+	}
+	m.Body = body
+	return m, nil
+}
+
+// noEOF turns a clean end of stream inside a message into
+// io.ErrUnexpectedEOF, as io.ReadFull does.
+func noEOF(err error) error {
+	if err == io.EOF {
+		return io.ErrUnexpectedEOF
+	}
+	return err
+}
+
+// readFields reads the header fields in d, an array of (byte code,
+// variant value) with offsets counted from the message start, into m.
+func (c *Conn) readFields(m *Message, d *Decoder) error {
 	for d.pos < len(d.b) {
 		d.align(8)
 		if d.pos >= len(d.b) {
@@ -515,7 +615,7 @@ func (c *Conn) Read() (*Message, error) {
 		code := d.byte()
 		v, err := d.Variant()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		switch code {
 		case 1:
@@ -535,13 +635,12 @@ func (c *Conn) Read() (*Message, error) {
 		case 9:
 			n, _ := v.(uint32)
 			if n > 253 {
-				return nil, errors.New("dbus: too many file descriptors")
+				return errors.New("dbus: too many file descriptors")
 			}
 			m.Files = c.fds.take(int(n))
 		}
 	}
-	m.Body = rest[fieldsLen+pad:]
-	return m, nil
+	return nil
 }
 
 // Decoder reads a message body.

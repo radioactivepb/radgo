@@ -23,3 +23,23 @@ func ExampleCompileOniguruma() {
 	// 0 4
 	// naïve
 }
+
+func ExampleRegexp_AppendExecUTF16() {
+	re := regex.MustCompile(`(\w+)=(\w+)`, "g")
+	in := utf16.Encode([]rune("a=1 b=2 c=3"))
+	var groups []int // reused for every match
+	var err error
+	for at := 0; ; {
+		groups, err = re.AppendExecUTF16(groups[:0], in, at)
+		if err != nil || len(groups) == 0 {
+			break
+		}
+		k, v := groups[2:4], groups[4:6]
+		fmt.Println(string(utf16.Decode(in[k[0]:k[1]])), string(utf16.Decode(in[v[0]:v[1]])))
+		at = max(groups[1], at+1)
+	}
+	// Output:
+	// a 1
+	// b 2
+	// c 3
+}

@@ -62,10 +62,12 @@ func (r *Root) Direction() Direction {
 
 // SetDirection sets the layout direction of the whole window; widgets
 // with a direction of their own (Base.SetDirection) keep it. DirInherit
-// means DirLTR here. It lays everything out again.
+// means DirLTR here. When the resulting direction changes it lays
+// everything out again.
 func (r *Root) SetDirection(d Direction) {
-	if d != r.dir {
-		r.dir = d
+	before := r.Direction()
+	r.dir = d
+	if r.Direction() != before {
 		r.relayoutAll()
 	}
 }
@@ -97,7 +99,8 @@ func (b *Base) Direction() Direction {
 // SetDirection gives the widget and its descendants a layout direction
 // of their own, such as a left-to-right block of numbers or a media
 // player bar inside a right-to-left window. DirInherit goes back to the
-// inherited direction. It lays the subtree out again.
+// inherited direction. When the resulting direction changes it lays the
+// subtree out again, with the open layers whose Owner is in it.
 //
 // In a right-to-left subtree the containers (Flex and so Row, Column,
 // Toolbar and StatusBar, Grid and so Form, Stack, Padding) and Tabs
@@ -114,11 +117,51 @@ func (b *Base) SetDirection(d Direction) {
 	if d == b.dir {
 		return
 	}
+	before := b.Direction()
 	b.dir = d
-	if b.self != nil {
-		themeChanged(b.self)
+	if b.Direction() == before {
+		return // the subtree's layout is unchanged
 	}
+	if b.self == nil {
+		b.Relayout()
+		return
+	}
+	themeChanged(b.self)
 	b.Relayout()
+	if b.root != nil {
+		b.root.ownedLayersChanged(b.self)
+	}
+}
+
+// ownedLayersChanged tells the open layers that inherit their direction
+// from top's subtree (through Layer.Owner, also through a layer
+// opened from such a layer, like a submenu) that it changed, and repaints
+// them: a popup label whose alignment flips without a rect change would
+// otherwise not be repainted.
+func (r *Root) ownedLayersChanged(top Widget) {
+	changed := []Widget{top}
+	for _, l := range r.layers {
+		if l.Owner == nil || l.Widget == nil || !underAny(l.Owner, changed) {
+			continue
+		}
+		lb := l.Widget.WidgetBase()
+		if lb.dir != DirInherit {
+			continue // a direction of its own: neither it nor its subtree changes
+		}
+		themeChanged(l.Widget)
+		lb.Relayout()
+		changed = append(changed, l.Widget)
+	}
+}
+
+// underAny reports whether w is one of tops or a descendant of one.
+func underAny(w Widget, tops []Widget) bool {
+	for ; w != nil; w = w.WidgetBase().parent {
+		if containsWidget(tops, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // rtl reports whether b lays out right to left.

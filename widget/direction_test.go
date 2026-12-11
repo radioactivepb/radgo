@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/intl/locale"
+	"git.radon.win/radon/radui-go/a11y"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/text"
 	"git.radon.win/radon/radui-go/window"
@@ -232,6 +233,31 @@ func TestTabsRTL(t *testing.T) {
 		t.Errorf("click in the gap left of tab 1 selected %d", tabs.Selected())
 	}
 
+	// Each tab's accessibility node covers its painted rectangle and is
+	// the area that hit testing gives to the tab.
+	tr2 := r.AccessTree("rtl")
+	tl := find(tr2, a11y.RoleTabList, "")
+	if tl == nil || len(tl.Children) < 3 {
+		t.Fatalf("tab list %+v\n%s", tl, dump(tr2))
+	}
+	org := tabs.WindowRect()
+	for i := range 3 {
+		n := tr2.Nodes[tl.Children[i]]
+		paint := tabs.tabRect(i)
+		paint.X += org.X
+		paint.Y += org.Y
+		if n.Role != a11y.RoleTab || !rectContains(n.Bounds, paint) {
+			t.Errorf("rtl tab %d a11y bounds %+v do not contain painted %+v", i, n.Bounds, paint)
+		}
+		if want := tabs.tabHitRect(i); n.Bounds != want {
+			t.Errorf("rtl tab %d a11y bounds %+v, want hit rect %+v", i, n.Bounds, want)
+		}
+		c := n.Bounds
+		if got := tabs.tabAt(gfx.Point{X: c.X + c.W/2 - org.X, Y: c.Y + c.H/2 - org.Y}); got != i {
+			t.Errorf("rtl tab %d a11y centre hits tab %d", i, got)
+		}
+	}
+
 	tabs.Select(0)
 	tabs.Focus()
 	press(r, window.KeyLeft, 0)
@@ -394,5 +420,152 @@ func TestRTLKeyboard(t *testing.T) {
 	press(root, window.KeyRight, 0)
 	if g.Selected() != 1 {
 		t.Errorf("ltr radio Right from 0: %d, want 1", g.Selected())
+	}
+}
+
+// rectContains reports whether inner lies inside outer.
+func rectContains(outer, inner gfx.Rect) bool {
+	return inner.X >= outer.X && inner.Y >= outer.Y &&
+		inner.X+inner.W <= outer.X+outer.W && inner.Y+inner.H <= outer.Y+outer.H
+}
+
+// TestRTLAccessBounds checks that the accessibility nodes of mirrored
+// widgets (Toolbar items, radios, Form labels and fields, Labels) carry
+// their mirrored window rectangles, not the left-to-right ones.
+func TestRTLAccessBounds(t *testing.T) {
+	a, b := NewButton("A", nil), NewButton("B", nil)
+	g := NewRadioGroup(nil)
+	r1, r2 := g.NewRadio("r1"), g.NewRadio("r2")
+	field := NewTextField("")
+	form := Form("Name", field)
+	title := NewLabel("Title")
+	tree := Column(NewToolbar(a, b), Row(r1, r2), form, title).WithPadding(Insets{Left: 20})
+	root, _ := newTestRoot(t, 400, 300, tree)
+	type item struct {
+		role a11y.Role
+		name string
+		w    Widget
+	}
+	items := []item{
+		{a11y.RoleButton, "A", a},
+		{a11y.RoleButton, "B", b},
+		{a11y.RoleRadioButton, "r1", r1},
+		{a11y.RoleRadioButton, "r2", r2},
+		{a11y.RoleLabel, "Name", form.Children()[0]},
+		{a11y.RoleTextField, "Name", field},
+		{a11y.RoleLabel, "Title", title},
+	}
+	bounds := func(dir string) []gfx.Rect {
+		tr := root.AccessTree(dir)
+		var out []gfx.Rect
+		for _, it := range items {
+			n := find(tr, it.role, it.name)
+			if n == nil {
+				t.Fatalf("%s: no %v %q\n%s", dir, it.role, it.name, dump(tr))
+			}
+			if want := it.w.WidgetBase().WindowRect(); n.Bounds != want {
+				t.Errorf("%s: %q a11y bounds %+v, want window rect %+v", dir, it.name, n.Bounds, want)
+			}
+			out = append(out, n.Bounds)
+		}
+		return out
+	}
+	ltr := bounds("ltr")
+	root.SetDirection(DirRTL)
+	root.Layout()
+	rtl := bounds("rtl")
+	for i, it := range items {
+		if want := mirrorX(ltr[i], 400); rtl[i] != want {
+			t.Errorf("%q rtl a11y bounds %+v, want mirror %+v", it.name, rtl[i], want)
+		}
+	}
+}
+
+// themeCount counts ThemeChanged calls.
+type themeCount struct {
+	Spacer
+	n int
+}
+
+func (w *themeCount) ThemeChanged() { w.n++ }
+
+// TestSetDirectionNoChange checks that a SetDirection which leaves the
+// resolved direction as it was does not lay anything out again.
+func TestSetDirectionNoChange(t *testing.T) {
+	leaf := &themeCount{}
+	WithSize(leaf, 10, 10)
+	sub := Row(leaf)
+	r, _ := newTestRoot(t, 100, 50, Column(sub))
+	r.Layout()
+	r.Frame()
+	n := leaf.n
+	r.SetDirection(DirLTR) // DirInherit to DirLTR: still left to right
+	sub.SetDirection(DirLTR)
+	sub.SetDirection(DirInherit)
+	if leaf.n != n || r.needLayout || r.dirty {
+		t.Errorf("unchanged direction: ThemeChanged %d times, needLayout %v, dirty %v", leaf.n-n, r.needLayout, r.dirty)
+	}
+	r.SetDirection(DirInherit)
+	if leaf.n != n || r.needLayout {
+		t.Errorf("root DirLTR to DirInherit relaid out")
+	}
+	sub.SetDirection(DirRTL)
+	if leaf.n != n+1 || !r.needLayout {
+		t.Errorf("rtl subtree: ThemeChanged %d times, needLayout %v", leaf.n-n, r.needLayout)
+	}
+	r.Layout()
+	r.Frame()
+	r.SetDirection(DirRTL) // the subtree was already right to left
+	if leaf.n != n+2 {
+		t.Errorf("root rtl: ThemeChanged %d times, want 2", leaf.n-n)
+	}
+}
+
+// TestSetDirectionOwnedLayer checks that Base.SetDirection repaints and
+// refreshes an open layer owned by a widget in the subtree, and a layer
+// opened from that layer, but not a layer pinned to a direction.
+func TestSetDirectionOwnedLayer(t *testing.T) {
+	opener := box(10, 10)
+	sub := Row(opener)
+	other := box(10, 10)
+	r, _ := newTestRoot(t, 300, 200, Column(sub, other))
+	pop, sub2, pinned, unrelated := &themeCount{}, &themeCount{}, &themeCount{}, &themeCount{}
+	for _, w := range []*themeCount{pop, sub2, pinned, unrelated} {
+		WithSize(w, 40, 20)
+	}
+	pinned.SetDirection(DirLTR)
+	r.Push(&Layer{Widget: pop, Owner: opener, Pos: gfx.Point{X: 100, Y: 100}})
+	r.Push(&Layer{Widget: sub2, Owner: pop, Pos: gfx.Point{X: 200, Y: 100}})
+	r.Push(&Layer{Widget: pinned, Owner: opener, Pos: gfx.Point{X: 10, Y: 150}})
+	r.Push(&Layer{Widget: unrelated, Owner: other, Pos: gfx.Point{X: 100, Y: 150}})
+	r.Layout()
+	if err := r.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	counts := func() [4]int { return [4]int{pop.n, sub2.n, pinned.n, unrelated.n} }
+	before := counts()
+	sub.SetDirection(DirRTL)
+	got := counts()
+	if want := [4]int{before[0] + 1, before[1] + 1, before[2], before[3]}; got != want {
+		t.Errorf("ThemeChanged counts %v, want %v", got, want)
+	}
+	if pop.Direction() != DirRTL || sub2.Direction() != DirRTL || pinned.Direction() != DirLTR {
+		t.Errorf("directions %v %v %v", pop.Direction(), sub2.Direction(), pinned.Direction())
+	}
+	damaged := func(wr gfx.Rect) bool {
+		for _, d := range r.damaged {
+			if rectContains(d, wr) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, w := range []*themeCount{pop, sub2} {
+		if wr := w.WindowRect(); !damaged(wr) {
+			t.Errorf("layer at %+v not damaged: %+v", wr, r.damaged)
+		}
+	}
+	if wr := unrelated.WindowRect(); !r.damaged.clip(wr).bounds().Empty() {
+		t.Errorf("unrelated layer at %+v damaged: %+v", wr, r.damaged)
 	}
 }

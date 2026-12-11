@@ -116,23 +116,25 @@ func (t *Tabs) Arrange() {
 }
 
 func (t *Tabs) tabAt(p gfx.Point) int {
-	if p.Y < 0 || p.Y >= t.headerH() {
-		return -1
-	}
-	rtl := t.rtl()
 	for i := 0; i+1 < len(t.tabX); i++ {
-		// A tab owns the 4 pixel gap after it: to its right, or to its
-		// left when mirrored.
-		r := t.tabRect(i)
-		r.W += 4
-		if rtl {
-			r.X -= 4
-		}
-		if p.X >= r.X && p.X < r.X+r.W {
+		r := t.tabHitRect(i)
+		if p.Y >= r.Y && p.Y < r.Y+r.H && p.X >= r.X && p.X < r.X+r.W {
 			return i
 		}
 	}
 	return -1
+}
+
+// tabHitRect returns the part of the header that belongs to tab i: the
+// full header height, and the tab plus the 4 pixel gap after it (to its
+// right, or to its left when mirrored in a right-to-left subtree). Hit
+// testing and the tab's accessibility node both use it.
+func (t *Tabs) tabHitRect(i int) gfx.Rect {
+	r := gfx.Rect{X: t.tabX[i], W: t.tabX[i+1] - t.tabX[i], H: t.headerH()}
+	if t.rtl() {
+		r = mirrorX(r, t.rect.W)
+	}
+	return r
 }
 
 // tabRect returns tab i's header rectangle, mirrored in a right-to-left

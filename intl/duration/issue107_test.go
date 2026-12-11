@@ -84,3 +84,31 @@ func TestFallbackAgreesWithNumberIssue107(t *testing.T) {
 		}
 	}
 }
+
+// TestScriptVariantListIssue107: a CLDR-only script variant (ku-Arab,
+// which ICU does not ship) joins with its language's ICU list patterns:
+// V8 hands ICU's ListFormatter the resolved locale (ku), so CLDR's own
+// ku-Arab data is never seen (Bun 1.4.4; review comment 2398).
+func TestScriptVariantListIssue107(t *testing.T) {
+	d := Duration{Hours: 1, Minutes: 2, Seconds: 3}
+	for _, c := range []struct{ tag, want string }{
+		{"ku-Arab", "1 st, 2 d û 3 sn"},
+		{"ms-Arab", "1 j, 2 min dan 3 saat"},
+		{"mn-Mong", "1 цаг 2 мин 3 сек"},
+		{"zh-Latn", "1小时2分钟3秒"},
+		{"en-Shaw", "1 hr, 2 min, 3 sec"},
+		{"mni-Mtei", "১ h, ২ min অমসুং ৩ s"},
+	} {
+		f, err := New(c.tag, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.Format(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want {
+			t.Errorf("%s: Format = %q, want %q", c.tag, got, c.want)
+		}
+	}
+}

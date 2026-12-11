@@ -10,7 +10,9 @@
 // Plural categories come from intl/plural, and numbers and dates are
 // formatted by intl/number and intl/datetime, so the output follows the
 // formatter's locale. Apostrophes quote syntax characters as in ICU's
-// default (DOUBLE_OPTIONAL) mode.
+// default (DOUBLE_OPTIONAL) mode. Each part falls back as its package
+// does: a locale without CLDR plural rules ("zz", "agq") selects plural
+// forms by en's rules (see intl/plural).
 //
 // A Formatter formats patterns for one locale and caches the parsed form:
 //

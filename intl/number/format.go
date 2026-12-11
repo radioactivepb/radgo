@@ -7,10 +7,14 @@
 // decimal, as JavaScript does), integers, big.Int or exact decimal
 // strings. Output was checked against Node 22 (ICU 78.3, CLDR 48.2).
 //
-// A locale CLDR has no data for ("zz-QQ", "und") formats as "en-US" and
-// drops its -u- keywords, as Intl does when it falls back to its default
-// locale (en-US in Node with no LANG set); a partial match ("fr-QQ")
-// uses its language's data as before.
+// A locale is available only when ICU ships it and has number data
+// (NumberElements) for it, as V8 decides for Intl.NumberFormat. Any other
+// locale formats as "en-US" and drops its -u- keywords, as Intl does when
+// it falls back to its default locale (en-US in Node with no LANG set):
+// one CLDR does not know ("zz-QQ", "und"), one ICU does not ship ("jbo",
+// "la"), and one ICU ships without number data ("lag", "za"). A partial
+// match ("fr-QQ", or "az-Arab", which ICU does not ship, for "az") uses
+// its language's data and keeps its own tag.
 package number
 
 import (
@@ -26,6 +30,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radlib-go/intl/internal/cldrdata"
+	"git.radon.win/radon/radlib-go/intl/internal/icuhook"
 	"git.radon.win/radon/radlib-go/intl/locale"
 	"git.radon.win/radon/radlib-go/intl/plural"
 )
@@ -45,7 +50,7 @@ var unitsGz []byte
 var supplementalGz []byte
 
 var (
-	numbersData  = cldrdata.New(numbersGz)
+	numbersData  = cldrdata.NewService(numbersGz, cldrdata.NumberElements)
 	currencyData = cldrdata.New(currenciesGz)
 	unitData     = cldrdata.New(unitsGz)
 	suppData     = cldrdata.New(supplementalGz)
@@ -124,7 +129,7 @@ func New(tag string, o Options) (*Formatter, error) {
 	}
 	t, _ = numbersData.Fallback(t)
 	f.loc = numbersData.Resolve(t)
-	f.rules = plural.Cardinal(f.loc)
+	f.rules = icuRules(f.loc)
 
 	f.nu, _ = numbersData.Get(f.loc, "ns")
 	resolvedTag := locale.Tag{Language: t.Language, Script: t.Script, Region: t.Region, Variants: t.Variants}
@@ -954,4 +959,23 @@ func (f *Formatter) unitPattern(cat plural.Category) string {
 		comp = "{0}/{1}"
 	}
 	return strings.Replace(strings.Replace(comp, "{1}", dp, 1), "{0}", np, 1)
+}
+
+// icuRules returns the cardinal rules ICU's NumberFormat uses for loc: its
+// CLDR rules, or root's ("other" only) for a locale without any (agq,
+// yrl), not the en rules plural.Cardinal gives such a locale (#104).
+func icuRules(loc string) *plural.Rules {
+	if !icuhook.HasPluralRules(loc) {
+		return &plural.Rules{}
+	}
+	return plural.Cardinal(loc)
+}
+
+// icuRange is plural.Range for loc as ICU's NumberRangeFormatter does it:
+// Other for a locale without CLDR plural rules, as in icuRules.
+func icuRange(loc string, start, end plural.Category) plural.Category {
+	if !icuhook.HasPluralRules(loc) {
+		return plural.Other
+	}
+	return plural.Range(loc, start, end)
 }

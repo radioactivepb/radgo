@@ -169,9 +169,12 @@ Copyright notices from the AFM Notice fields:
 ----------------------------------------------------------------------
 font/shape/tables.go, unicode/{bidi,linebreak,norm,segment,width}/tables.go
 and intl/* are generated from the Unicode Character Database (UCD 18.0.0,
-via internal/ucd/fetch.sh) and from CLDR. The tables are derived data
-(property values re-encoded into Go tables). Both are covered by the Unicode
-License V3, which requires this notice with all copies. The text below is
+via internal/ucd/fetch.sh) and from CLDR; the lists of locales ICU ships
+and which of them hold list and number data (intl/displaynames,
+intl/internal/cldrdata/data/icu.txt) come from ICU 78.1's locale sources
+(internal/cldr/fetch.sh). The tables are derived data (property values
+re-encoded into Go tables). All are covered by the Unicode License V3,
+which requires this notice with all copies. The text below is
 quoted verbatim from HarfBuzz's COPYING.unicode
 (https://github.com/harfbuzz/harfbuzz/blob/main/COPYING.unicode).
 

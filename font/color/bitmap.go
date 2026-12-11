@@ -182,9 +182,9 @@ func (f *Font) cbdtPNG(g uint32, ppem int) (pg pngGlyph, hasExt bool) {
 	if length < head {
 		return pngGlyph{}, false
 	}
-	n := int(img.u32(head - 4))
+	n := img.u32(head - 4)
 	png := img[head:]
-	if n < len(png) {
+	if uint64(n) < uint64(len(png)) { // not int(n): negative on 32-bit
 		png = png[:n]
 	}
 	pg.png, pg.ppemX, pg.ppemY = png, int(strike.u8(44)), int(strike.u8(45))

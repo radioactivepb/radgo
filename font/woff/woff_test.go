@@ -166,8 +166,8 @@ func FuzzGlyf(f *testing.F) {
 		}
 		ver := flag >> 6
 		t.transformed = (t.tag == tagGlyf || t.tag == tagLoca) == (ver == 0)
-		t.origLen = int(r.base128())
-		t.srcLen = t.origLen
+		t.origLen = int64(r.base128())
+		t.srcLen = int(t.origLen)
 		if t.transformed {
 			t.srcLen = int(r.base128())
 		}
@@ -187,6 +187,6 @@ func FuzzGlyf(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte, locaLen int) {
 		w := &writer{max: 1 << 22}
 		var info glyfInfo
-		w.reconstructGlyf(b, &table2{}, &table2{origLen: locaLen}, &info)
+		w.reconstructGlyf(b, &table2{}, &table2{origLen: int64(locaLen)}, &info)
 	})
 }

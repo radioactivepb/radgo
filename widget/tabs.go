@@ -9,14 +9,16 @@ import (
 // Tabs shows one of several pages, chosen by a row of tabs. Ctrl+Tab and
 // Ctrl+Shift+Tab, or Ctrl+Page Down and Ctrl+Page Up, switch to the next
 // and previous page from anywhere inside (Control on every platform);
-// Left and Right do while the tab row has focus. Make one with NewTabs.
+// Left and Right do while the tab row has focus. In a right-to-left
+// subtree (Base.SetDirection) the first tab is at the right and Left
+// moves to the next one. Make one with NewTabs.
 type Tabs struct {
 	Base
 	titles   []string
 	sel      int
 	OnChange func(index int) // the user switched to page index, if set
 	lays     []*text.Layout
-	tabX     []float64 // left edge of each tab, plus the right edge of the last
+	tabX     []float64 // start edge of each tab, plus the end edge of the last, as laid out left to right
 	hoverTab int
 }
 
@@ -114,15 +116,35 @@ func (t *Tabs) Arrange() {
 }
 
 func (t *Tabs) tabAt(p gfx.Point) int {
-	if p.Y < 0 || p.Y >= t.headerH() {
-		return -1
-	}
 	for i := 0; i+1 < len(t.tabX); i++ {
-		if p.X >= t.tabX[i] && p.X < t.tabX[i+1] {
+		r := t.tabHitRect(i)
+		if p.Y >= r.Y && p.Y < r.Y+r.H && p.X >= r.X && p.X < r.X+r.W {
 			return i
 		}
 	}
 	return -1
+}
+
+// tabHitRect returns the part of the header that belongs to tab i: the
+// full header height, and the tab plus the 4 pixel gap after it (to its
+// right, or to its left when mirrored in a right-to-left subtree). Hit
+// testing and the tab's accessibility node both use it.
+func (t *Tabs) tabHitRect(i int) gfx.Rect {
+	r := gfx.Rect{X: t.tabX[i], W: t.tabX[i+1] - t.tabX[i], H: t.headerH()}
+	if t.rtl() {
+		r = mirrorX(r, t.rect.W)
+	}
+	return r
+}
+
+// tabRect returns tab i's header rectangle, mirrored in a right-to-left
+// subtree. The 4 pixel gap before the next tab is not part of it.
+func (t *Tabs) tabRect(i int) gfx.Rect {
+	r := gfx.Rect{X: t.tabX[i], Y: 2, W: t.tabX[i+1] - t.tabX[i] - 4, H: t.headerH() - 3}
+	if t.rtl() {
+		r = mirrorX(r, t.rect.W)
+	}
+	return r
 }
 
 // Overflows reports that the Tabs draws outside its rectangle (Overflower).
@@ -135,7 +157,7 @@ func (t *Tabs) Paint(p *Painter) {
 	p.Fill(gfx.Rect{Y: h - 1, W: t.rect.W, H: 1}, th.Border)
 	lays := t.layouts()
 	for i := 0; i < len(lays) && i+1 < len(t.tabX); i++ {
-		r := gfx.Rect{X: t.tabX[i], Y: 2, W: t.tabX[i+1] - t.tabX[i] - 4, H: h - 3}
+		r := t.tabRect(i)
 		col := th.TextMuted
 		switch {
 		case i == t.sel:
@@ -193,14 +215,14 @@ func (t *Tabs) Event(e Event) bool {
 		if n == 0 {
 			return false
 		}
-		switch {
+		switch key := t.visualKey(e.Key); {
 		case e.Key == window.KeyTab && m == window.ModCtrl, e.Key == window.KeyPageDown && m == window.ModCtrl:
 			t.change((t.sel + 1) % n)
 		case e.Key == window.KeyTab && m == window.ModCtrl|window.ModShift, e.Key == window.KeyPageUp && m == window.ModCtrl:
 			t.change((t.sel - 1 + n) % n)
-		case e.Key == window.KeyRight && m == 0 && t.focused:
+		case key == window.KeyRight && m == 0 && t.focused:
 			t.change(min(t.sel+1, n-1))
-		case e.Key == window.KeyLeft && m == 0 && t.focused:
+		case key == window.KeyLeft && m == 0 && t.focused:
 			t.change(max(t.sel-1, 0))
 		default:
 			return false

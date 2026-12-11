@@ -24,7 +24,9 @@ type Label struct {
 	Muted bool
 	// Wrap breaks lines at the available width; otherwise a label too
 	// wide for its space is truncated with an ellipsis.
-	// Align aligns the lines within the label's width.
+	// Align aligns the lines within the label's width. In a
+	// right-to-left subtree (Base.SetDirection) AlignStart means the
+	// right and AlignEnd the left, whatever the text's own direction.
 	Wrap  bool
 	Align text.Align
 
@@ -77,7 +79,7 @@ func (l *Label) layoutFor(w float64) *text.Layout {
 	if l.layoutOK && l.layoutW == w && l.layout != nil {
 		return l.layout
 	}
-	o := text.Options{Align: l.Align}
+	o := text.Options{Align: l.align()}
 	if w < Inf {
 		o.MaxWidth = w
 		o.Truncate = !l.Wrap
@@ -109,7 +111,8 @@ func (l *Label) Paint(p *Painter) {
 	t := p.Theme
 	w := l.rect.W
 	lay := l.layoutFor(Inf)
-	if lay.Width > w || l.Wrap || l.Align != text.AlignStart {
+	a := l.align()
+	if lay.Width > w || l.Wrap || a != text.AlignStart {
 		lay = l.layoutFor(w)
 	}
 	col := t.Text
@@ -123,7 +126,7 @@ func (l *Label) Paint(p *Painter) {
 	}
 	x := 0.0
 	if lay.Width < w && !l.Wrap {
-		switch l.Align {
+		switch a {
 		case text.AlignCenter:
 			x = (w - lay.Width) / 2
 		case text.AlignEnd, text.AlignRight:
@@ -132,6 +135,21 @@ func (l *Label) Paint(p *Painter) {
 	}
 	y := max(0, (l.rect.H-lay.Height)/2)
 	p.DrawLayout(lay, x, y, col)
+}
+
+// align is Align with start and end resolved to the right and left in a
+// right-to-left subtree. Left to right it is Align unchanged, so a
+// right-to-left paragraph there still aligns by its own direction.
+func (l *Label) align() text.Align {
+	if l.rtl() {
+		switch l.Align {
+		case text.AlignStart:
+			return text.AlignRight
+		case text.AlignEnd:
+			return text.AlignLeft
+		}
+	}
+	return l.Align
 }
 
 // ThemeChanged drops the cached text layout.

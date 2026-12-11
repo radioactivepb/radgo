@@ -27,9 +27,9 @@ func ParseDCZHeader(b []byte) (hash [32]byte, ok bool) {
 	return hash, true
 }
 
-// DCZMaxDict is the largest dictionary, in bytes, [EncodeDCZ] accepts:
-// 128 MiB, the largest window a dcz client must accept (RFC 9842) and
-// the most [DefaultMaxWindow] allows. No dcz decoder can reach bytes of
+// DCZMaxDict is the largest dictionary, in bytes, [EncodeDCZ] and
+// [DecodeDCZ] accept: 128 MiB, the largest window a dcz client must
+// accept (RFC 9842) and the most [DefaultMaxWindow] allows. No dcz decoder can reach bytes of
 // a larger dictionary, so indexing them would only cost memory.
 const DCZMaxDict = 128 << 20
 

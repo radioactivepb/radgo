@@ -39,8 +39,9 @@ import (
 	"time"
 )
 
-// Conn is a connection to the session bus. Calls and reads may happen on
-// different goroutines, but each on one at a time.
+// Conn is a connection to a bus: the session or system bus, or any
+// address DialAddr takes. Calls and reads may happen on different
+// goroutines, but each on one at a time.
 type Conn struct {
 	conn   net.Conn
 	r      *bufio.Reader

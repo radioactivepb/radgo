@@ -1,6 +1,7 @@
 package toml_test
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -65,4 +66,16 @@ func ExampleMarshal() {
 	//
 	// [owner]
 	// email = "dev@example.org"
+}
+
+func ExampleDecodeError() {
+	err := toml.Unmarshal([]byte("[[server]]\nhost = \"alpha\"\nport = \"80\""), new(Config))
+	var de *toml.DecodeError
+	if errors.As(err, &de) {
+		fmt.Println(de.Key, de.Line, de.Column)
+		fmt.Println(err)
+	}
+	// Output:
+	// server.0.port 3 8
+	// toml: line 3, column 8: server.0.port: cannot decode string into Go value of type int
 }

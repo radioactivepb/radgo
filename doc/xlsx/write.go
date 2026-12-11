@@ -116,8 +116,9 @@ type sheetLink struct {
 	url      string
 }
 
-// NewSheet adds a sheet. Names are at most 31 characters, cannot contain
-// : \ / ? * [ ] and must be unique (ignoring case).
+// NewSheet adds a sheet. Names are 1 to 31 characters, cannot contain
+// : \ / ? * [ ] or start or end with an apostrophe, and must be unique
+// (ignoring case). After Close it returns ErrClosed.
 func (w *Writer) NewSheet(name string) (*SheetWriter, error) {
 	if w.closed {
 		return nil, ErrClosed

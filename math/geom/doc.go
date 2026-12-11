@@ -16,8 +16,8 @@
 // Use geom when you need answers about shapes: does this point lie inside
 // that outline, where do these two curves cross, what is the union of
 // these two regions (planned), what is the outline 2 mm outside this part
-// (planned), how do I
-// turn this Bézier into line segments no further than 0.01 from the curve.
+// (planned), how do I turn this Bézier into line segments no further than
+// 0.01 from the curve.
 // Typical callers convert vector drawings (PDF, SVG, DXF, font outlines),
 // clean up CAD geometry or prepare shapes for a mesh.
 //

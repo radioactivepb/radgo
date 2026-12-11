@@ -633,7 +633,7 @@ Findings that apply to every package here:
 | media | keep | Small shared model (Track, Packet, Demuxer/Muxer/Seeker). Doc gaps: no container ever returns `ErrUnsupported` (media.go:157), even though its doc says it is returned. There is no shared `media.ErrTooLarge` for the containers' sentinels to wrap. `Track.SeekPreroll` is an `int64` in nanoseconds (media.go:97) where API.md wants `time.Duration`. Its unit is documented, so leave it. The doc does not say whether `Packet.Data` aliases reader buffers. |
 | media/matroska | fix before stable | Limits are hidden and cannot be overridden. A bug: compressed or encrypted tracks are passed through silently. Some errors do not wrap the sentinels. `ClusterDuration` is in int64 milliseconds. |
 | media/mp4 | fix before stable | Limits are hidden and cannot be overridden (reader.go:15-18). Some errors do not wrap the sentinels. |
-| media/ogg | fix before stable | There is no `ErrTooLarge`: the packet-size error is a bare string (reader.go:196). `MaxPacket` can only be set after `NewReader` has already read the headers. `PageDuration` is a float64 in seconds. |
+| media/ogg | fix before stable | There is no `ErrTooLarge`: the packet-size error is a bare string (reader.go:218). `MaxPacket` can only be set after `NewReader` has already read the headers. `PageDuration` is a float64 in seconds. |
 | video/av1 | fix before stable | Field-name typos (`TransferCharacteris`, `ReducedStillPict`). No exported errors: the unsupported, invalid and pixel-limit errors are all unexported (header.go:11-12, 876). `FrameType` is a bare int. |
 
 **Shared across media/matroska, media/mp4 and media/ogg**
@@ -662,8 +662,8 @@ Findings that apply to every package here:
 - Plain `errors.New` structural errors such as "no moov box" (reader.go:96, 156), "moof before moov" (reader.go:123) and "no tracks" (reader.go:305) should wrap `ErrFormat`. This is a behaviour fix with no signature change.
 
 **media/ogg (fix before stable)**
-- `MaxPacket` (reader.go:32) is set at reader.go:59, but `NewReader` has already read the BOS and header packets with the default by the time a caller can change the field. Fix: use `ReaderOptions.MaxPacket` via `NewReaderOptions` as above, and keep the field as a setting for later packets. Over the limit, return `fmt.Errorf("ogg: packet larger than %d bytes: %w", n, ErrTooLarge)` instead of the bare error at reader.go:196.
-- `Writer.PageDuration float64 // seconds` (writer.go:33): API.md says to use `time.Duration` for times. Add `PageInterval time.Duration` and deprecate `PageDuration`, for the same untyped-constant reason as matroska. Route: add-only; optional.
+- `MaxPacket` (reader.go:38) is set at reader.go:81, but `NewReader` has already read the BOS and header packets with the default by the time a caller can change the field. Fix: use `ReaderOptions.MaxPacket` via `NewReaderOptions` as above, and keep the field as a setting for later packets. Over the limit, return `fmt.Errorf("ogg: packet larger than %d bytes: %w", n, ErrTooLarge)` instead of the bare error at reader.go:218.
+- `Writer.PageDuration float64 // seconds` (writer.go:34): API.md says to use `time.Duration` for times. Add `PageInterval time.Duration` and deprecate `PageDuration`, for the same untyped-constant reason as matroska. Route: add-only; optional.
 - Doc gap: `Comments(t, header)` says "only available for tracks whose headers were read by this Reader", but it is a package function. Reword it.
 
 **video/av1 (fix before stable)**
@@ -764,7 +764,7 @@ Cross-cutting (applies to several rows; not repeated per package):
 | net/psl | keep | Clean. Inherits the punycode quadratic: `RegistrableDomain` on a 240 KB CJK label takes 3.8 s. |
 | net/punycode | fix before stable | Untrusted-input quadratic: Encode of an 80k-rune label takes 6.3 s. Through idna this reaches `url.Parse` (3.5 s for a 240 KB host) and psl. No length limit and no ErrTooLarge. |
 | net/qpack | keep | Only used by http3, under a 1 MiB frame cap. Doc that `DecodeFieldSection(p, maxString)` treats 0 as unlimited, and that the field count is bounded only by len(p) (1-byte static refs give about 32x amplification). Possible add-only list limit later. |
-| net/sse | fix before stable | Event data has no limit across lines (sse.go:192-196), so the "cannot grow memory without limit" doc (sse.go:93) is wrong. `SetMaxLineLength(0)` rejects every line (fixed by #103: zero or less now means the default). |
+| net/sse | fix before stable | Event data has no limit across lines (sse.go:203-206), so the "cannot grow memory without limit" doc (sse.go:98) is wrong. `SetMaxLineLength(0)` rejected every line (fixed by #103: zero now means the default; since #108 a negative value means no limit). |
 | net/url | keep | WHATWG API mirrors the spec. Doc gaps: a zero `URL{}` has Port 0, not null (-1), so say "use Parse". The exported `*EncodeSet` vars are shared. The quadratic host case is fixed in punycode. |
 | net/websocket | fix before stable | "message too large" is the unexported `errTooBig` (websocket.go:737), so callers cannot branch on it. `ErrClosed` does not match `net.ErrClosed`. The package doc says "client" but the package also has Upgrader. |
 
@@ -785,7 +785,7 @@ Cross-cutting (applies to several rows; not repeated per package):
 
 **net/sse (fix before stable)**
 - Add `const DefaultMaxLineLength = 1 << 20`, `const DefaultMaxEventSize = 16 << 20`, `var ErrTooLarge = errors.New("sse: event too large")`, `func (d *Decoder) SetMaxEventSize(n int)` (n <= 0 means DefaultMaxEventSize) and `Client.MaxEventSize int // Zero means DefaultMaxEventSize`. Re-declare `ErrLineTooLong` to wrap ErrTooLarge. Release note: "sse bounds one event's data to 16 MiB by default". Route: add-only plus a tightened default.
-- `SetMaxLineLength(n)` with n <= 0 should mean the default. Fixed by #103 (it used to fail every non-empty line). Route: bug fix.
+- `SetMaxLineLength(n)` with n <= 0 should mean the default. Fixed by #103 (it used to fail every non-empty line); #108 then made a negative value mean no limit, so only zero means the default. Route: bug fix.
 - Doc on Client that Stream updates `LastEventID`, so one Client must not run concurrent Streams.
 
 **net/websocket (fix before stable)**

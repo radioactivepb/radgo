@@ -43,9 +43,10 @@ func ReadFile(name string, opt *Options) (*docx.Document, error) {
 // be turned into text (Document.Text), Markdown (Document.Markdown) or a
 // Word file (Document.Write). It reads paragraphs with character
 // formatting, headings (from heading styles and outline levels), lists,
-// tables with merged cells, hyperlinks, PNG and JPEG pictures, footnotes
-// and endnotes, document information, and text in any of the Windows
-// and East Asian code pages RTF uses, as well as \u Unicode escapes.
+// tables with merged cells, hyperlinks, PNG, JPEG, EMF and WMF pictures,
+// footnotes and endnotes, document information, and text in any of the
+// Windows and East Asian code pages RTF uses, as well as \u Unicode
+// escapes.
 // Headers, footers, comments, hidden text and drawing objects are left
 // out.
 func Read(r io.Reader, opt *Options) (*docx.Document, error) {

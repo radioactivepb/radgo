@@ -480,7 +480,9 @@ type Message struct {
 // maxMessage bounds what Read accepts (the protocol's own limit is 128 MB).
 const maxMessage = 1 << 20
 
-// Read reads the next message.
+// Read reads the next message. It refuses a message whose header fields
+// or body are over 1 MiB (the protocol allows 128 MiB) with an error,
+// after which the connection cannot be read.
 func (c *Conn) Read() (*Message, error) {
 	var fixed [16]byte
 	if _, err := io.ReadFull(c.r, fixed[:]); err != nil {

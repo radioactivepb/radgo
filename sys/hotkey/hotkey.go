@@ -17,8 +17,9 @@
 //
 // Keys are written as modifiers and a key joined by "+": modifiers are
 // Ctrl, Alt (Option on a Mac), Shift and Super (the Windows/Command
-// key; Cmd and Meta mean the same); keys are letters, digits, F1 to F24,
-// and Space, Tab, Return, Escape, Backspace, Delete, Insert, Home, End,
+// key; Cmd and Meta mean the same); keys are letters, digits, F1 to F24
+// (F20 on a Mac, where F21 to F24 give ErrBadKeys), and Space, Tab,
+// Return, Escape, Backspace, Delete, Insert, Home, End,
 // PageUp, PageDown, Up, Down, Left, Right, and punctuation such as
 // Minus, Equal, Comma, Period, Slash.
 //

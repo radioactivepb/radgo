@@ -1,7 +1,7 @@
 package dom
 
-// Limits bound a document built from untrusted input. A zero field
-// means its default; there is no "unlimited". Limits are fixed when the
+// Limits bound a document built from untrusted input. A zero (or
+// negative) field means its default; there is no "unlimited". Limits are fixed when the
 // document is created (template contents owner documents share their
 // document's limits and node budget).
 //

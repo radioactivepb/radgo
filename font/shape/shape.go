@@ -184,7 +184,7 @@ type Options struct {
 type Glyph struct {
 	// ID is the glyph. As in HarfBuzz, a malformed font's substitutions
 	// can name a glyph past its NumGlyphs; that glyph has no advance, and
-	// sfnt.Font.LoadGlyph reports ErrNoGlyph for it.
+	// sfnt.Font.LoadGlyph reports sfnt.ErrNoGlyph for it.
 	ID sfnt.GlyphID
 	// Cluster is the index of the first input character (Shape) or byte
 	// (ShapeString) that the glyph belongs to.

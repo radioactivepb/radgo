@@ -584,7 +584,9 @@ func ParseRule(src string) (*Rule, error) {
 }
 
 // ParseDeclaration parses a single declaration ("parse a declaration"),
-// as @supports conditions do.
+// as @supports conditions do. It returns ErrEmpty for blank input,
+// ErrInvalid when no declaration could be parsed and ErrExtraInput when
+// something follows it.
 func ParseDeclaration(src string) (Declaration, error) {
 	src = Preprocess(src)
 	p := &parser{src: src}
@@ -640,7 +642,8 @@ func ParseBlockContents(src string) ([]Declaration, []*Rule) {
 }
 
 // ParseComponentValue parses exactly one component value, surrounded by
-// optional whitespace ("parse a component value").
+// optional whitespace ("parse a component value"). It returns ErrEmpty
+// for blank input and ErrExtraInput when more than one value follows.
 func ParseComponentValue(src string) (Value, error) {
 	s := &stream{v: group(Preprocess(src), false)}
 	s.skipWhitespace()

@@ -165,9 +165,10 @@ func LocateRings(p Point, rings []Ring, rule FillRule) Location { panic(unimplem
 // self-intersections; vertices may repeat consecutively); Outer turns
 // counter-clockwise and holes clockwise; every hole lies inside Outer;
 // holes do not overlap each other; rings touch each other at most at
-// isolated points. Results of [Boolean], [Resolve] and [Offset] are
-// always valid. Methods document what they do with an invalid polygon;
-// [Polygon.Validate] checks.
+// isolated points. Results of the planned stage-2 boolean and offset
+// functions (not in this sketch's API yet) will always be valid. Methods
+// document what they do with an invalid polygon; [Polygon.Validate]
+// checks.
 //
 // The zero value is the empty polygon.
 type Polygon struct {
@@ -209,7 +210,8 @@ func (p Polygon) Transform(m Affine) Polygon { panic(unimplemented) }
 
 // Normalize returns a copy of p with Outer counter-clockwise and holes
 // clockwise, consecutive duplicate points removed and rings with no area
-// dropped. It does not repair self-intersections; use [Resolve] for that.
+// dropped. It does not repair self-intersections (the planned stage-2
+// boolean operations will).
 //
 // Not implemented yet: it panics with "geom: unimplemented".
 func (p Polygon) Normalize() Polygon { panic(unimplemented) }

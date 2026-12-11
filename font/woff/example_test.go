@@ -1,6 +1,7 @@
 package woff_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -25,4 +26,20 @@ func Example() {
 	// Output:
 	// true
 	// true <nil>
+}
+
+// DecodeOptions sets the limit with Options and also returns the
+// metadata blocks.
+func ExampleDecodeOptions() {
+	b, err := os.ReadFile("testdata/sub.woff")
+	if err != nil {
+		panic(err)
+	}
+	_, _, err = woff.DecodeOptions(b, &woff.Options{MaxSize: 1 << 10})
+	fmt.Println(errors.Is(err, woff.ErrTooLarge))
+	ttf, md, err := woff.DecodeOptions(b, nil)
+	fmt.Println(len(ttf) > 0, md != nil, err)
+	// Output:
+	// true
+	// true true <nil>
 }

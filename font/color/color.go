@@ -181,11 +181,12 @@ func parseCPAL(b []byte) cpalTable {
 		return cpalTable{}
 	}
 	t := cpalTable{d: d, version: d.u16(0), numColors: d.u16(2), numPalettes: d.u16(4), numColorRecords: d.u16(6)}
-	off := int(d.u32(8))
-	if off > len(d) || len(d)-off < 4*int(t.numColorRecords) || 12+2*int(t.numPalettes) > len(d) {
+	// Added in uint64: int(uint32) is negative on 32-bit platforms.
+	off := d.u32(8)
+	if uint64(off)+4*uint64(t.numColorRecords) > uint64(len(d)) || 12+2*int(t.numPalettes) > len(d) {
 		return cpalTable{} // HarfBuzz's sanitizer rejects the table
 	}
-	t.records = d[off : off+4*int(t.numColorRecords)]
+	t.records = d[off : int(off)+4*int(t.numColorRecords)]
 	if t.version >= 1 {
 		v1 := 12 + 2*int(t.numPalettes)
 		if v1+12 > len(d) {

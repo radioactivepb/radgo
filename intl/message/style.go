@@ -24,7 +24,11 @@ func numberOptions(style string) (number.Options, error) {
 		o.Style = "percent"
 		return o, nil
 	case "currency":
-		return o, unsupportedf("number style currency needs a code: use ::currency/EUR")
+		// Valid ICU, not a pattern mistake: ICU's MessageFormat formats it
+		// with NumberFormat.getCurrencyInstance(locale), the locale's own
+		// currency. This package has no locale-currency lookup, so it is
+		// ErrUnsupported, like any other valid style it cannot format.
+		return o, unsupportedf("number style currency (the locale's currency) is not supported: name a code, as in ::currency/EUR")
 	}
 	if rest, ok := strings.CutPrefix(style, "::"); ok {
 		return numberSkeleton(rest, o)

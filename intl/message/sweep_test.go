@@ -79,3 +79,41 @@ func TestFormatterCacheBound(t *testing.T) {
 		t.Errorf("number cache holds %d formatters, want at most %d", len(f.nums), maxCached)
 	}
 }
+
+// Catalog.Add names the package once, and the *SyntaxError is still
+// reachable with errors.As (#97 comment 4238, nit 5).
+func TestCatalogAddSinglePrefix(t *testing.T) {
+	c, err := NewCatalog("en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, err := range []error{
+		c.Add("fr", map[string]string{"a": "{x"}),
+		c.AddJSON("fr", []byte(`{"a": "{x"}`)),
+	} {
+		if err == nil {
+			t.Fatal("bad pattern added")
+		}
+		if n := strings.Count(err.Error(), "message: "); n != 1 {
+			t.Errorf("%q names the package %d times, want once", err, n)
+		}
+		if !strings.HasPrefix(err.Error(), `message: fr: message "a": `) {
+			t.Errorf("%q does not start with the locale and key", err)
+		}
+		var se *SyntaxError
+		if !errors.As(err, &se) || se.Pattern != "{x" {
+			t.Errorf("%v: errors.As *SyntaxError = %v", err, se)
+		}
+	}
+}
+
+// {n, number, currency} is valid ICU (the locale's own currency), so it
+// stays ErrUnsupported and the message says what to use instead.
+func TestNumberCurrencyStyle(t *testing.T) {
+	f, _ := New("en-US", Options{})
+	_, err := f.Format("{n, number, currency}", Args{"n": 3})
+	var fe *FormatError
+	if !errors.Is(err, ErrUnsupported) || !errors.As(err, &fe) || !strings.Contains(err.Error(), "::currency/") {
+		t.Errorf("got %v, want a *FormatError wrapping ErrUnsupported that names ::currency/", err)
+	}
+}

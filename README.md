@@ -1105,10 +1105,10 @@ package stops and returns an error instead.
 
 ```
 go test ./...
-go vet ./... && GOARCH=386 go vet ./... && GOOS=darwin go vet ./...
+go vet ./... && GOARCH=arm64 go vet ./... && GOOS=darwin go vet ./...
 ```
 
-Everything is checked on linux/amd64 and vetted for 386, arm64 and darwin.
+Everything is checked on linux/amd64 and vetted for arm64 and darwin. Only 64-bit targets are supported.
 `-race` needs cgo and is not used.
 
 How each area was verified beyond its unit tests:
@@ -1262,7 +1262,7 @@ Each `intl` package with a `gen.go` takes the same flag. The Node scripts in
   its `testdata` and passes all of it.
 - Anything that reads untrusted bytes gets a fuzz target and a look at how
   it behaves on a megabyte of the worst input you can think of.
-- Before pushing: `gofmt`, `go vet ./...`, `GOARCH=386 go vet ./...`,
+- Before pushing: `gofmt`, `go vet ./...`, `GOARCH=arm64 go vet ./...`,
   `GOOS=darwin go vet ./...` and `go test ./...`. Work goes straight to
   `main`; `git pull --rebase` first.
 

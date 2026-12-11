@@ -406,7 +406,7 @@ Building blocks for desktop applications.
 | Package | What it does |
 |---|---|
 | `storage/lru` | **Experimental.** EXPERIMENTAL, WORK IN PROGRESS. API sketch only, not implemented yet: bounded in-memory caches (LRU and others). |
-| `storage/kv` | Embedded single-file key-value store. Named buckets of ordered keys in copy-on-write B+trees, snapshot read transactions alongside one write transaction, atomic and durable commits through two checksummed meta pages, overflow pages for large values, cursors and range scans, flock locking, `Check` for the whole file. |
+| `storage/kv` | Embedded single-file key-value store. Named buckets of ordered keys in copy-on-write B+trees, snapshot read transactions alongside one write transaction, atomic and durable commits through two checksummed meta pages, overflow pages for large values, cursors and range scans, file locking (flock on Unix, LockFileEx on Windows), `Check` for the whole file. |
 
 ### internal
 
@@ -1043,8 +1043,10 @@ package stops and returns an error instead.
   linking them. Total size and entry count are limited by default
   (`DefaultMaxBytes` 4 GiB, `DefaultMaxFiles` 65,536); zero options mean
   the defaults and only a negative value turns a limit off.
-- **`sys/dbus`** reads messages up to 1 MB and nests arrays, structs and
-  variants at most 64 deep together; at most 253 descriptors per message.
+- **`sys/dbus`** reads messages whose body and header fields are each up
+  to 1 MiB (`Conn.MaxMessage`; a larger one is skipped and the
+  connection stays usable) and nests arrays, structs and variants at
+  most 64 deep together; at most 253 descriptors per message.
 - **`encoding/plist`** nests at most 512 deep, rejects reference cycles,
   and stops binary lists that expand to more than 64 objects per input
   byte (shared references).
@@ -1103,10 +1105,10 @@ package stops and returns an error instead.
 
 ```
 go test ./...
-go vet ./... && GOARCH=386 go vet ./... && GOOS=darwin go vet ./...
+go vet ./... && GOARCH=arm64 go vet ./... && GOOS=darwin go vet ./...
 ```
 
-Everything is checked on linux/amd64 and vetted for 386, arm64 and darwin.
+Everything is checked on linux/amd64 and vetted for arm64 and darwin. Only 64-bit targets are supported.
 `-race` needs cgo and is not used.
 
 How each area was verified beyond its unit tests:
@@ -1260,7 +1262,7 @@ Each `intl` package with a `gen.go` takes the same flag. The Node scripts in
   its `testdata` and passes all of it.
 - Anything that reads untrusted bytes gets a fuzz target and a look at how
   it behaves on a megabyte of the worst input you can think of.
-- Before pushing: `gofmt`, `go vet ./...`, `GOARCH=386 go vet ./...`,
+- Before pushing: `gofmt`, `go vet ./...`, `GOARCH=arm64 go vet ./...`,
   `GOOS=darwin go vet ./...` and `go test ./...`. Work goes straight to
   `main`; `git pull --rebase` first.
 

@@ -119,9 +119,9 @@
 //
 // Experimental: an API sketch. Nothing is implemented beyond the pieces
 // the STATUS line at the top names, PanicError.Error and Unwrap, and the
-// String methods of ReadyState and LifecycleEvent: a Loop cannot run yet. Worker and
-// worklet loops, bfcache, session history, parser-blocking scripts and
-// the JavaScript engine glue are later work.
+// String methods of ReadyState and LifecycleEvent: a Loop cannot run
+// yet. Worker and worklet loops, bfcache, session history,
+// parser-blocking scripts and the JavaScript engine glue are later work.
 package eventloop
 
 import (

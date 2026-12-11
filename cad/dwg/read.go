@@ -130,7 +130,7 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // Write wrote (20,000 circles, or lines, text and circles), Read
 // allocates in total about 12 times the file size at the default
 // limits when r's size is known (a regular *os.File, *bytes.Reader,
-// *strings.Reader, *bytes.Buffer or *io.SectionReader) and about 15
+// *strings.Reader or *bytes.Buffer) and about 15
 // to 17 times when it is not, and the heap peaks at about 5 to 9
 // times it. Those are measured figures, and an entity mix with more
 // small objects can cost more (up to about 23 times in total). A
@@ -176,9 +176,10 @@ func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
 // whose reported size is the data itself: a regular *os.File (Stat,
 // less the bytes before its current offset), *bytes.Reader,
 // *strings.Reader and *bytes.Buffer (Len, the unread bytes, which are
-// already in memory) and *io.SectionReader (Size less its current
-// offset). Any other reader starts small and readAll grows the buffer,
-// so a Len or Size method that lies costs nothing. A known size gets a
+// already in memory). Any other reader starts small and readAll grows
+// the buffer, so a Len or Size method that lies costs nothing; that
+// includes *io.SectionReader, whose Size is only the bound it was built
+// with, not the data under it. A known size gets a
 // byte over, for the read that finds the end of the file, and at most
 // one byte past maxSize, the largest Read accepts.
 func initialCap(r io.Reader, n, maxSize int64) int {
@@ -198,10 +199,6 @@ func initialCap(r io.Reader, n, maxSize int64) int {
 		total = n + int64(v.Len())
 	case *bytes.Buffer:
 		total = n + int64(v.Len())
-	case *io.SectionReader:
-		if off, err := v.Seek(0, io.SeekCurrent); err == nil {
-			total = n + v.Size() - off
-		}
 	}
 	if total <= 0 {
 		return small

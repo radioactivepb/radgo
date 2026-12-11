@@ -80,7 +80,7 @@ func New(tag string, o Options) (*Formatter, error) {
 	default:
 		return nil, fmt.Errorf("reltime: invalid numeric %q", o.Numeric)
 	}
-	if f.nf, err = number.New(tag, number.Options{NumberingSystem: o.NumberingSystem}); err != nil {
+	if f.nf, err = icuNumber(tag, number.Options{NumberingSystem: o.NumberingSystem}); err != nil {
 		return nil, err
 	}
 	// ICU's RelativeTimeFormat uses root's rules ("other" only) for a
@@ -175,4 +175,16 @@ func (f *Formatter) get(field, key string) (string, bool) {
 			return "", false
 		}
 	}
+}
+
+// icuNumber is icuhook.NewNumber with number's types: the digits ICU's
+// NumberFormat gives for the locale, not number.New's, which falls back
+// to en-US for a locale without ICU number data (lag) and so would drop
+// its -u-nu- keyword (#107, review comment 2398).
+func icuNumber(tag string, o number.Options) (*number.Formatter, error) {
+	nf, err := icuhook.NewNumber(tag, o)
+	if err != nil {
+		return nil, err
+	}
+	return nf.(*number.Formatter), nil
 }

@@ -3,6 +3,7 @@ package html
 import (
 	"errors"
 	"io"
+	"math"
 	"strings"
 	"testing"
 )
@@ -49,4 +50,21 @@ func TestMaxBytes(t *testing.T) {
 		t.Fatalf("read %d bytes for a 1 MiB limit", e.n)
 	}
 	var _ io.Reader = e
+}
+
+// TestMaxBytesMaxInt64: MaxBytes of math.MaxInt64, the usual way to write
+// "no limit", reads the whole input (it used to overflow max+1 and parse
+// an empty document with a nil error; #97 comment 4237).
+func TestMaxBytesMaxInt64(t *testing.T) {
+	for _, max := range []int64{math.MaxInt64, math.MaxInt64 - 1, 12} {
+		p := Parser{MaxBytes: max}
+		n, err := p.Parse(strings.NewReader("<p>hello</p>"))
+		if err != nil || n == nil || n.Text() != "hello" {
+			var txt string
+			if n != nil {
+				txt = n.Text()
+			}
+			t.Errorf("MaxBytes %d: text %q, err %v; want \"hello\"", max, txt, err)
+		}
+	}
 }

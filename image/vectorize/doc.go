@@ -51,6 +51,8 @@
 // takes no context and cannot be cancelled; near the default shape
 // limit (a 5160×5280 sheet of 9,996 arcs, 2,499 pairs of them joining
 // into circles) it took about 1.5 s when measured (December 2026).
+// A negative MaxPixels or MaxShapes removes that limit, for trusted
+// input only (see Options).
 //
 // # Status
 //

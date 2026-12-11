@@ -16,10 +16,24 @@ import (
 
 const defaultMaxDepth = 512
 
+// noLimitDepth is the nesting limit for a negative MaxDepth. The decoder
+// is recursive, and a goroutine that outgrows Go's maximum stack size
+// (1 GB on 64-bit platforms) crashes the program rather than panicking.
+// 10,000 levels, encoding/json's own nesting limit, need about 2 to 4 MB
+// of stack when decoding into any and about 8 to 16 MB into a recursive
+// struct (measured on amd64).
+const noLimitDepth = 10_000
+
 // DecOptions configure decoding. The zero value is the default used by
 // Unmarshal.
 type DecOptions struct {
-	// MaxDepth limits nesting of arrays, maps and tags (default 512).
+	// MaxDepth limits nesting of arrays, maps and tags. Zero means 512.
+	// A negative value means 10,000 levels, encoding/json's limit, not
+	// unlimited: the decoder is recursive, and 10,000 levels can use up
+	// to about 16 MB of goroutine stack. For deeper trusted input, set a
+	// larger positive value. A positive value far above 10,000 can let
+	// nested input exhaust the goroutine stack (from about a million
+	// levels on 64-bit platforms), which crashes the program.
 	MaxDepth int
 	// AllowDuplicateKeys keeps the last value for a repeated map key
 	// instead of failing.
@@ -58,8 +72,11 @@ func (o DecOptions) UnmarshalFirst(data []byte, v any) (rest []byte, err error) 
 }
 
 func (o DecOptions) maxDepth() int {
-	if o.MaxDepth <= 0 {
+	switch {
+	case o.MaxDepth == 0:
 		return defaultMaxDepth
+	case o.MaxDepth < 0:
+		return noLimitDepth
 	}
 	return o.MaxDepth
 }
@@ -952,7 +969,10 @@ type Decoder struct {
 	buf  []byte
 	err  error
 	opts DecOptions
-	// MaxItemSize bounds the bytes buffered for one item (default 64 MiB).
+	// MaxItemSize bounds the bytes buffered for one item. Zero means
+	// 64 MiB. A negative value means no limit, for trusted input only: a
+	// hostile stream can then make the Decoder buffer an item until
+	// memory runs out, rescanning the buffer each time more arrives.
 	MaxItemSize int
 }
 
@@ -974,8 +994,11 @@ func (dec *Decoder) Decode(v any) error {
 
 func (dec *Decoder) next() ([]byte, error) {
 	max := dec.MaxItemSize
-	if max <= 0 {
+	switch {
+	case max == 0:
 		max = 64 << 20
+	case max < 0:
+		max = math.MaxInt
 	}
 	for {
 		if len(dec.buf) > 0 {

@@ -19,6 +19,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"sort"
 
 	"git.radon.win/radon/radlib-go/compress/brotli"
@@ -41,16 +42,25 @@ var (
 
 // Options limit decoding. Nil or the zero value means the defaults.
 type Options struct {
-	// MaxSize is the largest decoded font, in bytes. Zero or less means
+	// MaxSize is the largest decoded font, in bytes. Zero means
 	// DefaultMaxSize. The decoded metadata XML is limited to MaxSize on
 	// its own (a larger one is ErrCorrupt), so the total memory returned
-	// can reach about twice MaxSize.
+	// can reach about twice MaxSize. A negative value means no limit
+	// (beyond math.MaxInt/2 bytes), for trusted input only: a WOFF file
+	// of a few hundred bytes can then declare tables and metadata of up
+	// to 4 GiB each, which are allocated before they are decompressed.
 	MaxSize int
 }
 
 // DefaultMaxSize is the largest decoded font Decode produces when no limit
 // is given: 256 MiB.
 const DefaultMaxSize = 256 << 20
+
+// noLimitSize is the size limit for a negative MaxSize. It leaves room
+// above it, so that on 64-bit platforms adding one more table length (a
+// uint32) to a running total at or under the limit cannot overflow an
+// int.
+const noLimitSize = math.MaxInt / 2
 
 // Metadata holds the optional extended metadata (decompressed XML) and
 // private data blocks.
@@ -68,8 +78,9 @@ func IsWOFF(b []byte) bool {
 }
 
 // Decode returns the sfnt bytes of a WOFF or WOFF2 font, refusing output
-// larger than maxSize (DefaultMaxSize if maxSize <= 0). It is the short
-// form of DecodeOptions; its errors are the same.
+// larger than maxSize (DefaultMaxSize if maxSize is zero, no limit if it
+// is negative, as for Options.MaxSize). It is the short form of
+// DecodeOptions; its errors are the same.
 func Decode(b []byte, maxSize int) ([]byte, error) {
 	out, _, err := DecodeOptions(b, &Options{MaxSize: maxSize})
 	return out, err
@@ -97,8 +108,11 @@ func DecodeOptions(b []byte, opt *Options) ([]byte, *Metadata, error) {
 	if opt != nil {
 		maxSize = opt.MaxSize
 	}
-	if maxSize <= 0 {
+	switch {
+	case maxSize == 0:
 		maxSize = DefaultMaxSize
+	case maxSize < 0:
+		maxSize = noLimitSize
 	}
 	if len(b) < 4 {
 		return nil, nil, ErrFormat

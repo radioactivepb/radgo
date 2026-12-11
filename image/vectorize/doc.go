@@ -60,8 +60,13 @@
 // Known issues: small thick arcs (a quarter turn of radius 9 px or
 // less, 3 px wide) come out as one line, or nothing at radius 5; arcs
 // 1 px wide that turn less than a quarter turn may come out as one line,
-// or with the radius several pixels off; corners of a rectangle drawn
-// as one closed loop come out cut by a short diagonal; and Line shapes
+// or with the radius several pixels off; 1 px strokes are traced only
+// when the measured stroke width is under 1.5 px (most of the ink is
+// 1 px): in a drawing of mostly wider strokes they are lost with no
+// error, as the filter that removes 1 px hairs and salt from wide
+// strokes removes them too;
+// corners of a rectangle drawn as one closed loop come out cut by a
+// short diagonal; and Line shapes
 // carry Center {-0.5, -0.5} instead of a zero Center (only P0 and P1
 // mean anything for a Line).
 //

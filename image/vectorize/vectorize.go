@@ -191,7 +191,7 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 		o.MinLength = 2 * sw
 	}
 	ink0 := append([]uint8(nil), bm...)
-	smooth(bm, W, H)
+	smooth(bm, W, H, sw < thinStroke)
 	dt := distance(bm, W, H)
 	dots := findDots(bm, dt, W, H, sw)
 	rings := findRings(bm, W, H, sw)
@@ -452,22 +452,31 @@ func strokeWidth(bm []uint8, w, h int) float64 {
 	return max(1, med)
 }
 
+// thinStroke is the stroke width under which smooth keeps the pixels
+// that bridge two runs of ink (see smooth).
+const thinStroke = 1.5
+
 // smooth applies one pass of a 3x3 majority filter, which removes the
-// single-pixel bumps that would become spurs after thinning, except that
-// it keeps an ink pixel whose ink neighbours fall into two or more
-// separate runs around it: removing that pixel could cut the ink in
-// two. Every pixel of a stroke 1 px wide is such a pixel (it has only
-// two ink neighbours, so the plain filter erased 1 px strokes entirely,
-// issue #100), while a bump on a wider stroke has its neighbours in one
-// run and still goes. A 1 px stroke's end pixels still go, one per
-// end; extendEnds carries the traced ends back to the ink.
-func smooth(bm []uint8, w, h int) {
+// single-pixel bumps, hairs and salt that would become spurs after
+// thinning. When keepBridges is set (the drawing's stroke width is
+// under thinStroke) it also keeps an ink pixel whose ink neighbours
+// fall into two or more separate runs around it: removing that pixel
+// could cut the ink in two. Every pixel of a stroke 1 px wide is such a
+// pixel (it has only two ink neighbours, so the plain filter erased
+// 1 px strokes entirely, issue #100). On wider strokes the exemption
+// stays off, because the middle pixels of a 1 px noise hair bridge too:
+// kept, the hair becomes a spur whose junction cuts the stroke, and
+// salt touching a stroke becomes short lines (review of #100). So a
+// drawing that mixes 1 px strokes with wider ones still loses its 1 px
+// strokes. A 1 px stroke's end pixels still go, one per end; extendEnds
+// carries the traced ends back to the ink.
+func smooth(bm []uint8, w, h int, keepBridges bool) {
 	out := make([]uint8, len(bm))
 	for y := 1; y < h-1; y++ {
 		for x := 1; x < w-1; x++ {
 			i := y*w + x
 			n := bm[i-w-1] + bm[i-w] + bm[i-w+1] + bm[i-1] + bm[i] + bm[i+1] + bm[i+w-1] + bm[i+w] + bm[i+w+1]
-			if n >= 5 || bm[i] != 0 && bridges(bm, w, i) {
+			if n >= 5 || keepBridges && bm[i] != 0 && bridges(bm, w, i) {
 				out[i] = 1
 			}
 		}

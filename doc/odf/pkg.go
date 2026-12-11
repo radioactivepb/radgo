@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path"
 	"strings"
@@ -19,7 +20,10 @@ var ErrFormat = errors.New("odf: not a valid OpenDocument file")
 // Options configure reading.
 type Options struct {
 	// MaxPartSize limits the decompressed size of each part (content,
-	// styles, images); 0 means 256 MiB.
+	// styles, images), and of a flat XML file, in bytes; 0 means 256 MiB.
+	// A negative value means no limit, for trusted files only: a zip
+	// entry of a few KiB can then decompress to more bytes than memory
+	// holds.
 	MaxPartSize int64
 	// NoImages skips loading image data.
 	NoImages bool
@@ -56,9 +60,7 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 	if opt != nil {
 		p.opt = *opt
 	}
-	if p.opt.MaxPartSize <= 0 {
-		p.opt.MaxPartSize = 256 << 20
-	}
+	p.opt.MaxPartSize = maxPartSize(&p.opt)
 	var head [4]byte
 	r.ReadAt(head[:], 0)
 	if string(head[:2]) != "PK" {
@@ -193,4 +195,16 @@ func length(s string) float64 {
 		}
 	}
 	return 0
+}
+
+// maxPartSize returns the part limit in effect: math.MaxInt64-1 for no
+// limit, so that a part can be read with one byte more.
+func maxPartSize(o *Options) int64 {
+	switch {
+	case o.MaxPartSize == 0:
+		return 256 << 20
+	case o.MaxPartSize < 0:
+		return math.MaxInt64 - 1 // no limit
+	}
+	return o.MaxPartSize
 }

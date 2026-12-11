@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"path"
 	"sort"
 	"strconv"
@@ -64,14 +65,18 @@ type contentTypes struct {
 }
 
 // NewReader opens a package. maxPart limits the decompressed size of any
-// part read (0 means 512 MiB), which guards against ZIP bombs.
+// part read (0 means 512 MiB, a negative value means no limit), which
+// guards against ZIP bombs.
 func NewReader(ra io.ReaderAt, size int64, maxPart int64) (*Reader, error) {
 	zr, err := zip.NewReader(ra, size)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
-	if maxPart <= 0 {
+	switch {
+	case maxPart == 0:
 		maxPart = 512 << 20
+	case maxPart < 0:
+		maxPart = math.MaxInt64 // no limit
 	}
 	r := &Reader{zr: zr, files: map[string]*zip.File{}, max: maxPart}
 	for _, f := range zr.File {

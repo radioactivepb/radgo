@@ -10,6 +10,12 @@ import (
 // 2²⁷ pixels (a 134-megapixel photo).
 const DefaultMaxPixels = 1 << 27
 
+// noLimitPixels is the size limit for a negative MaxPixels. It keeps the
+// largest working buffers (an int a pixel) countable by an int. Page
+// detection labels regions with int32 ids, but only on a copy downscaled
+// to at most 800 pixels, so that is not the constraint.
+const noLimitPixels = min(math.MaxInt32, math.MaxInt/4)
+
 // DefaultFocalLength35mm is the 35 mm-equivalent focal length, in
 // millimetres, assumed when Options.FocalLength35mm is zero: a typical
 // phone's main camera.
@@ -30,7 +36,12 @@ type Point struct{ X, Y float64 }
 type Options struct {
 	// MaxPixels limits the input size and the output size (Result.Gray
 	// and Result.Ink never have more pixels than this; a larger sheet is
-	// scaled down). Zero means DefaultMaxPixels.
+	// scaled down). Zero means DefaultMaxPixels. A negative value means
+	// no limit (beyond 2^31-1 pixels; 2^29-1 on 32-bit platforms), and
+	// the output then keeps the sheet's own size, for trusted input only:
+	// peak memory is several times the input's pixel count, and Corners
+	// far outside the image can then ask for an output of any size up to
+	// that cap.
 	MaxPixels int
 
 	// Corners, when set, gives the sheet's corners in the input image
@@ -120,8 +131,11 @@ func Process(img image.Image, opt *Options) (*Result, error) {
 	if opt != nil {
 		o = *opt
 	}
-	if o.MaxPixels <= 0 {
+	switch {
+	case o.MaxPixels == 0:
 		o.MaxPixels = DefaultMaxPixels
+	case o.MaxPixels < 0:
+		o.MaxPixels = noLimitPixels
 	}
 	if !(o.MaxSkew > 0) {
 		o.MaxSkew = 5

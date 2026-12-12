@@ -61,8 +61,26 @@ type x11Dnd struct {
 	pressWin               *x11Window
 
 	// escKey is the key code of the Escape press that cancelled a drag,
-	// whose release is not reported either; 0 when none.
+	// whose auto-repeat presses and release are not reported either; 0
+	// when none. See escFocusIn.
 	escKey uint8
+}
+
+// escFocusIn runs at every FocusIn on the app's windows. The release of
+// the Escape that cancelled a drag may have gone to another client with
+// the focus, and without it the next Escape would be taken for it and
+// swallowed (N10 of #47 comment 6430). The key may also still be held,
+// with the focus moved to another of the app's windows, and then its
+// auto-repeat presses must still be swallowed (N16 of #47 comment 6444).
+// So escKey is cleared only when the server says the key is up.
+func (b *x11Backend) escFocusIn() {
+	kc := b.dnd.escKey
+	if kc == 0 {
+		return
+	}
+	if keys, err := b.c.QueryKeymap(); err != nil || keys[kc/8]&(1<<(kc%8)) == 0 {
+		b.dnd.escKey = 0
+	}
 }
 
 // x11DropIn is a drag from any client over one of the app's windows.

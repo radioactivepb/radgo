@@ -544,6 +544,59 @@ func TestX11DragEscapeFocusE2E(t *testing.T) {
 	}
 }
 
+// TestX11DragEscapeRepeatE2E (N16 of #47 comment 6444): while the
+// Escape that cancelled a drag is held, the focus moves to another of
+// the app's windows. The key's auto-repeat presses there are not a new
+// Escape; its release ends the swallowing, and the next Escape is
+// reported.
+func TestX11DragEscapeRepeatE2E(t *testing.T) {
+	var w2 *Window
+	r := newDragRig(t, func(a *App, w *Window, ctl *x11.Conn) {
+		var err error
+		w2, err = a.NewWindow(Options{Title: "x11 e2e second", Width: 200, Height: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctl.ConfigureWindow(uint32(w2.Native()), x11.Values{{Bit: x11.ConfigX, Val: 100}, {Bit: x11.ConfigY, Val: 500}})
+		ctl.Sync()
+		for range a.PollTimeout(200 * time.Millisecond) {
+		}
+	})
+	esc := x11FindKey(r.a.be.(*x11Backend), 0xff1b)
+	t.Cleanup(func() { r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0); r.ctl.Sync() })
+	r.overTarget(t)
+	r.ctl.SetInputFocus(r.id)
+	r.ctl.FakeInput(x11.EvKeyPress, esc, 0, 0)
+	r.ctl.Sync()
+	if e := r.app.dragEnd(t); e.Action != DragNone {
+		t.Errorf("Escape: %v", e.Action)
+	}
+	r.release()
+	r.ctl.SetInputFocus(uint32(w2.Native()))
+	r.ctl.Sync()
+	time.Sleep(100 * time.Millisecond)
+	// The server's auto-repeat (660 ms delay by default) sends presses.
+	time.Sleep(900 * time.Millisecond)
+	r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0)
+	r.ctl.Sync()
+	r.app.none(t, "Escape key event while the cancelling Escape is held", func(e Event) bool {
+		k, ok := e.(KeyEvent)
+		return ok && k.Key == KeyEscape
+	})
+	r.ctl.FakeInput(x11.EvKeyPress, esc, 0, 0)
+	r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0)
+	r.ctl.Sync()
+	for _, pressed := range []bool{true, false} {
+		k := r.app.next(t, "Escape key event after the release", func(e Event) bool {
+			k, ok := e.(KeyEvent)
+			return ok && k.Key == KeyEscape && k.Pressed == pressed
+		}).(KeyEvent)
+		if k.Window != w2 || k.Repeat {
+			t.Errorf("Escape %+v: want a new press on the second window", k)
+		}
+	}
+}
+
 // TestX11DragStatusTimeoutE2E (S3): the target never answers the last
 // position: the drag ends with DragNone after x11DndStatusWait and
 // leaves the target.

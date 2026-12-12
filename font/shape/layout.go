@@ -1,6 +1,10 @@
 package shape
 
-import "sync/atomic"
+import (
+	"sync/atomic"
+
+	"git.radon.win/radon/radlib-go/font/internal/varstore"
+)
 
 // Lookup flags.
 const (
@@ -47,6 +51,9 @@ type layoutTable struct {
 	cache    []atomic.Pointer[lookup]
 	synth    []lookup // synthesized lookups (Arabic fallback); replaces ll
 	isGPOS   bool
+	// fvSubst is the FeatureTableSubstitution table that FeatureVariations
+	// selects at the font's instance, or nil (see selectVariations).
+	fvSubst data
 	// budget bounds the subtable references parsed over all lookups, as
 	// HarfBuzz's sanitizer bounds its work to 8 operations per table byte:
 	// lookups may share one long subtable array.
@@ -238,12 +245,17 @@ func (t *layoutTable) featureTag(i int) uint32 {
 	return t.features.u32(2 + 6*i)
 }
 
-// featureLookups returns the lookup indices of feature i.
+// featureLookups returns the lookup indices of feature i, with the
+// feature table that FeatureVariations substitutes at the font's
+// instance, if any.
 func (t *layoutTable) featureLookups(i int) []int {
 	if i < 0 || i >= t.featureCount() {
 		return nil
 	}
-	f := t.features.off16(2 + 6*i + 4)
+	f, ok := t.substituteFeature(i)
+	if !ok {
+		f = t.features.off16(2 + 6*i + 4)
+	}
 	n := int(f.u16(2))
 	out := make([]int, 0, n)
 	for j := 0; j < n; j++ {
@@ -307,6 +319,7 @@ type gdefTable struct {
 	hasClasses   bool
 	markSetCount int
 	propsCache   dmCache
+	store        *varstore.Store // the item variation store (version 1.3); nil without
 }
 
 func parseGDEF(d data) *gdefTable {
@@ -322,6 +335,9 @@ func parseGDEF(d data) *gdefTable {
 		if g.markSets.u16(0) == 1 {
 			g.markSetCount = int(g.markSets.u16(2))
 		}
+	}
+	if d.u16(2) >= 3 && len(d) >= 18 {
+		g.store = varstore.Parse(d.off32(14))
 	}
 	return g
 }

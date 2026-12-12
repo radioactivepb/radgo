@@ -4,6 +4,7 @@ package window
 
 import (
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -101,6 +102,22 @@ func TestX11ClipFallback(t *testing.T) {
 		})
 	}
 
+	// The owner query fails in set while we still own the selection
+	// from an earlier Set (with older text). Once the query works again
+	// it names our own selection window, which is no other client: the
+	// new text holds (#69 N1).
+	t.Run("owner query fails while we own it", func(t *testing.T) {
+		var c x11Clip
+		f := &fakeSel{}
+		c.set(f, false, "old")
+		f.setErr, f.ownerErr = fail, fail
+		c.set(f, false, "new")
+		f.ownerErr = nil
+		if got := get(&c, f); got != "new" || f.gets != 0 {
+			t.Fatalf("got %q after %d reads, want the new text", got, f.gets)
+		}
+	})
+
 	t.Run("no selections", func(t *testing.T) {
 		var c x11Clip
 		c.set(nil, true, "mine")
@@ -111,4 +128,32 @@ func TestX11ClipFallback(t *testing.T) {
 			t.Fatal("the clipboard has the primary selection's text")
 		}
 	})
+}
+
+// TestX11ParentsFirst: the scale order puts every popup after its
+// parent, from a slice in the wrong order. The sub-popup's id is lower
+// than its parent's, so an order by id alone fails (#69 S2).
+func TestX11ParentsFirst(t *testing.T) {
+	top := &x11Window{id: 30}
+	other := &x11Window{id: 40}
+	pop := &x11Window{id: 20, pop: &x11Popup{parent: top}}
+	sub := &x11Window{id: 10, pop: &x11Popup{parent: pop}}
+	subsub := &x11Window{id: 5, pop: &x11Popup{parent: sub}}
+	name := map[*x11Window]string{top: "top", other: "other", pop: "pop", sub: "sub", subsub: "subsub"}
+	want := []string{"top", "other", "pop", "sub", "subsub"}
+	for _, in := range [][]*x11Window{
+		{subsub, sub, pop, other, top},
+		{sub, top, subsub, other, pop},
+		{pop, subsub, top, sub, other},
+	} {
+		wins := slices.Clone(in)
+		x11ParentsFirst(wins)
+		var got []string
+		for _, w := range wins {
+			got = append(got, name[w])
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("order %v, want %v", got, want)
+		}
+	}
 }

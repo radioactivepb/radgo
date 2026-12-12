@@ -96,11 +96,10 @@ type x11Drag struct {
 	rootX, rootY int16
 	time         uint32
 	state        uint16
-	button       uint8 // the button of the press the drag started from
-	byButton     bool  // button is 1 to 3: its state bit tells whether it is down
-	moved        bool  // the pointer moved since the target was looked up
-	posDue       bool  // a position is to be sent
-	waiting      bool  // a position is out without its XdndStatus
+	byButton     bool // the drag's press was of button 1 to 3: the state bits tell whether it is up
+	moved        bool // the pointer moved since the target was looked up
+	posDue       bool // a position is to be sent
+	waiting      bool // a position is out without its XdndStatus
 	accept       bool
 	action       uint32
 
@@ -456,7 +455,7 @@ func (ww *x11Window) startDrag(data map[string][]byte) bool {
 		b.ptrFocus = nil
 	}
 	d.out = &x11Drag{win: ww, types: types, rootX: rx, rootY: ry, time: d.pressTime,
-		state: state, button: d.pressButton, byButton: d.pressButton >= 1 && d.pressButton <= 3, moved: true, inside: ww.inside}
+		state: state, byButton: d.pressButton >= 1 && d.pressButton <= 3, moved: true, inside: ww.inside}
 	ww.inside = false
 	b.dragUpdate()
 	return true
@@ -468,8 +467,12 @@ func (ww *x11Window) fromRoot(rx, ry int16) (float64, float64) {
 	return ww.pos(x11.InputEvent{X: int16(int(rx) - ww.orgX), Y: int16(int(ry) - ww.orgY)})
 }
 
-// x11ButtonMask is the state bits of buttons 1 to 5.
-const x11ButtonMask = 0x1f00
+const (
+	// x11ButtonMask is the state bits of buttons 1 to 5.
+	x11ButtonMask = 0x1f00
+	// x11Buttons123 is the state bits of buttons 1 to 3.
+	x11Buttons123 = 0x700
+)
 
 // dndPointer handles what drag and drop does with a pointer event that
 // reached ww, and reports whether the event is done with. It runs before
@@ -532,8 +535,12 @@ func (b *x11Backend) dragging(ww *x11Window, code uint8, ie x11.InputEvent) bool
 		if ie.Detail >= 4 && ie.Detail <= 7 {
 			break
 		}
-		if d.byButton && ie.Detail != d.button && ie.State&(0x80<<d.button) != 0 {
-			break // another button's release while the drag's is still down
+		if ie.State&^(0x80<<ie.Detail)&x11Buttons123 != 0 {
+			// Another of buttons 1 to 3 is still down, so the implicit
+			// grab goes on. This does not use the drag's own button,
+			// which is the latest press and may be one released before
+			// the drag started (N15 of #47 comment 6444).
+			break
 		}
 		d.ungrabDue = !d.inside
 		// The drop is where the last motion said: motion comes before

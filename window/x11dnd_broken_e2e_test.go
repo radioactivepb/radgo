@@ -460,6 +460,57 @@ func TestX11DragOtherButtonE2E(t *testing.T) {
 	}
 }
 
+// TestX11DragStalePressE2E (N15 of #47 comment 6444): button 1 is
+// pressed, then button 3 is pressed and released, and the drag starts on
+// a motion, so the latest press (3) is not a button still held. The
+// release of an unrelated button 2 during the drag does not drop while
+// button 1 is down; the release of button 1 does.
+func TestX11DragStalePressE2E(t *testing.T) {
+	r := newDragRig(t, nil)
+	t.Cleanup(func() {
+		r.ctl.FakeInput(x11.EvButtonRelease, 2, 0, 0)
+		r.ctl.FakeInput(x11.EvButtonRelease, 3, 0, 0)
+		r.ctl.Sync()
+	})
+	r.app.set("", nil) // no drag on the presses
+	r.ctl.FakeInput(x11.EvMotionNotify, 0, 150, 150)
+	r.ctl.FakeInput(x11.EvButtonPress, 1, 0, 0)
+	r.ctl.FakeInput(x11.EvButtonPress, 3, 0, 0)
+	r.ctl.FakeInput(x11.EvButtonRelease, 3, 0, 0)
+	r.ctl.Sync()
+	r.app.next(t, "release of button 3", func(e Event) bool {
+		be, ok := e.(ButtonEvent)
+		return ok && be.Button == ButtonRight && !be.Pressed
+	})
+	r.app.set("", map[string][]byte{x11MimeUTF8: []byte("dragged")})
+	r.app.dragOnMove()
+	r.moveTo(160, 160)
+	select {
+	case ok := <-r.app.started:
+		if !ok {
+			t.Fatal("StartDrag returned false")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no motion to start the drag")
+	}
+	r.moveTo(650, 160)
+	enter := r.p.msg(t, x11.DndEnter)
+	r.p.msg(t, x11.DndPosition)
+	src := enter.From
+	r.p.send(src, r.p.as.StatusMsg(src, r.tgt, true, r.p.as.ActionCopy))
+	time.Sleep(100 * time.Millisecond)
+	r.ctl.FakeInput(x11.EvButtonPress, 2, 0, 0)
+	r.ctl.FakeInput(x11.EvButtonRelease, 2, 0, 0)
+	r.ctl.Sync()
+	r.p.none(t, x11.DndDrop, 300*time.Millisecond)
+	r.release()
+	r.p.msg(t, x11.DndDrop)
+	r.p.send(src, r.p.as.FinishedMsg(src, r.tgt, true, r.p.as.ActionCopy))
+	if e := r.app.dragEnd(t); e.Action != DragCopy {
+		t.Errorf("DragEnd %v, want DragCopy", e.Action)
+	}
+}
+
 // TestX11DragEscapeFocusE2E (N10 of #47 comment 6430): the focus moves
 // away while the Escape that cancelled a drag is still held, so its
 // release goes elsewhere. The next Escape is reported.

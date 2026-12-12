@@ -259,18 +259,3 @@ func (b *cocoaBackend) imeCalls(cw *cocoaWindow, calls []darwin.Call) (composing
 	b.app.push(IMEEvent{Window: cw.w, Preedit: marked, CursorBegin: curBegin, CursorEnd: curEnd, Commit: commit})
 	return true, ""
 }
-
-// utf16ToByte converts a UTF-16 offset into s to a byte offset.
-func utf16ToByte(s string, u int) int {
-	if u <= 0 {
-		return 0
-	}
-	n := 0
-	for i, r := range s {
-		if n >= u {
-			return i
-		}
-		n += utf16.RuneLen(r)
-	}
-	return len(s)
-}

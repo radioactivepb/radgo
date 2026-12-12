@@ -105,6 +105,7 @@ func (b *winBackend) newPopup(w *Window, pw *winWindow, o PopupOptions) (*winWin
 		return nil, fmt.Errorf("window: popup CreateWindowEx: %w", err)
 	}
 	ww.hwnd = h
+	ww.detachIME() // until EnableTextInput
 	b.windows = append(b.windows, ww)
 	ww.apply(o, pl)
 	w.frameReady = true

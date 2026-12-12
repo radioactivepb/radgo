@@ -796,8 +796,8 @@ Next, in order:
 2. Native popups: built on desk/win-popups (issue #49,
    window/popup_windows.go), untested on real Windows; see "Popups"
    below for what was built.
-3. IMM32 inline preedit (design below); now the IME shows its own
-   composition window and commits arrive as WM_CHAR text.
+3. IMM32 inline preedit: built on desk/win-ime (issue #50,
+   window/ime_windows.go), untested on real Windows; see "IME" below.
 4. A Windows stand-in for sys/portal so apps/notes builds.
 5. OLE drag and drop and IFileDialog via a `sys/com`, UIA later.
 
@@ -842,12 +842,22 @@ Design notes (from the first pass; popups and IME not built yet):
   swallowed (except Alt+Space). Mouse: TrackMouseEvent for leave,
   SetCapture while buttons are held, X buttons, wheel delta/120 lines
   (Precise when not a multiple of 120), wheel coords via ScreenToClient.
-- IME (IMM32): ImmAssociateContextEx off unless EnableTextInput;
-  WM_IME_SETCONTEXT clears ISC_SHOWUICOMPOSITIONWINDOW;
-  WM_IME_COMPOSITION GCS_RESULTSTR -> Commit, GCS_COMPSTR +
-  GCS_CURSORPOS -> Preedit (UTF-16 to byte offsets), not passed to
-  DefWindowProc (no duplicate WM_CHAR); candidate window placed with
-  ImmSetCandidateWindow CFS_EXCLUDE at the caret.
+- IME (IMM32, built, issue #50): the context is detached
+  (ImmAssociateContextEx with none) from window creation and after
+  DisableTextInput, attached (IACE_DEFAULT) by EnableTextInput; while
+  on, WM_IME_SETCONTEXT clears ISC_SHOWUICOMPOSITIONWINDOW and
+  WM_IME_STARTCOMPOSITION/COMPOSITION/ENDCOMPOSITION are handled and
+  not passed to DefWindowProc (no default composition window, no
+  WM_IME_CHAR); WM_IME_COMPOSITION GCS_RESULTSTR -> Commit,
+  GCS_COMPSTR + GCS_CURSORPOS -> Preedit (UTF-16 to byte offsets),
+  lParam 0 -> cancel (imeCompEvent in window/ime_win.go, tested on
+  Linux). Composition window CFS_POINT and candidate window
+  CFS_EXCLUDE at the caret in client device pixels (scale from
+  WM_DPICHANGED), re-placed on each EnableTextInput, at composition
+  start, on focus and on a DPI change; a hidden system caret
+  (CreateCaret, user32 procs declared locally) follows it for input
+  methods that read the caret. DisableTextInput cancels a composition
+  (CPS_CANCEL) without an IMEEvent, as on macOS.
 - Popups (built, issue #49): WS_POPUP + WS_EX_LAYERED|NOACTIVATE|
   TOOLWINDOW (TRANSPARENT when Passive), not TOPMOST, owned by the
   parent window (top-level or popup), UpdateLayeredWindow from the

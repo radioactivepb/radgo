@@ -3,6 +3,7 @@ package fuzzy
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -421,6 +422,53 @@ func TestComposesBackward(t *testing.T) {
 			if i > 0 && norm.CombiningClass(x) == 0 && !composesBackward(x) {
 				t.Errorf("U+%04X (in the decomposition of U+%04X) is missing", x, r)
 			}
+		}
+	}
+}
+
+// TestNegativeLimits checks the project rule for limits: zero means the
+// default and a negative value means no limit (issue #179 W2).
+func TestNegativeLimits(t *testing.T) {
+	long := strings.Repeat("a", DefaultMaxPatternRunes+1)
+	if _, err := Compile(long, &Options{MaxPatternRunes: -1}); err != nil {
+		t.Errorf("MaxPatternRunes -1: %v", err)
+	}
+	if _, err := Compile(long, &Options{MaxPatternRunes: 0}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("MaxPatternRunes 0: %v, want ErrTooLarge", err)
+	}
+	cand := strings.Repeat("x", DefaultMaxCandidateBytes) + "abc"
+	if _, ok := mustCompile(t, "abc", nil).Match(cand); ok {
+		t.Error("default MaxCandidateBytes: matched past the limit")
+	}
+	r, ok := mustCompile(t, "abc", &Options{MaxCandidateBytes: -1, MaxCells: -1}).Match(cand)
+	if !ok || r.Truncated || r.Greedy {
+		t.Errorf("no limits: %+v %v, want an untruncated table match", r, ok)
+	}
+	r, ok = mustCompile(t, "abc", &Options{MaxCandidateBytes: -1}).Match(cand)
+	if !ok || r.Truncated || !r.Greedy {
+		t.Errorf("default MaxCells: %+v %v, want a greedy match", r, ok)
+	}
+}
+
+// TestCellsOverflow is issue #179 W4: with MaxCandidateBytes raised,
+// term runes × candidate runes passed 2^31 and wrapped on 32-bit
+// systems, so the table algorithm ran and its table size wrapped too
+// and panicked. Run it with GOARCH=386.
+func TestCellsOverflow(t *testing.T) {
+	if testing.Short() {
+		t.Skip("5 MiB candidate")
+	}
+	cellLimits := []int{0}
+	if strconv.IntSize == 32 {
+		// No limit still cannot address a table over MaxInt cells.
+		// (On 64-bit systems it would build a 2.7-gigacell table.)
+		cellLimits = append(cellLimits, -1)
+	}
+	for _, cells := range cellLimits {
+		p := mustCompile(t, strings.Repeat("a", 512), &Options{MaxCandidateBytes: 5 << 20, MaxCells: cells})
+		r, ok := p.Match(strings.Repeat("a", 5<<20))
+		if !ok || !r.Greedy {
+			t.Errorf("MaxCells %d: %+v %v, want a greedy match", cells, r, ok)
 		}
 	}
 }

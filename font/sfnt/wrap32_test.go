@@ -28,3 +28,18 @@ func TestEncodingLenWrap(t *testing.T) {
 		}
 	}
 }
+
+// TestNegativeTableOffset: a negative FDSelect or charset offset (a DICT
+// operand such as 29 ff ff ff ff) indexed d[-1] and panicked on every
+// platform (review of #165, comment 5070).
+func TestNegativeTableOffset(t *testing.T) {
+	d := make([]byte, 64)
+	for _, off := range []int{-1, math.MinInt32} {
+		if _, err := fdSelectLen(d, off, 4); err == nil {
+			t.Errorf("fdSelectLen off %d: accepted", off)
+		}
+		if _, err := charsetLen(d, off, 4); err == nil {
+			t.Errorf("charsetLen off %d: accepted", off)
+		}
+	}
+}

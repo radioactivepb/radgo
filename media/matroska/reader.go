@@ -953,7 +953,7 @@ func unlace(p []byte, lacing byte) ([][]byte, error) {
 			}
 			p = p[l:]
 			s := int64(sizes[i-1]) + d
-			if s < 0 || s > int64(len(p)) {
+			if s < 0 || s > int64(len(p)-total) { // also keeps the sum from wrapping on 32-bit
 				return nil, ErrFormat
 			}
 			sizes[i] = int(s)

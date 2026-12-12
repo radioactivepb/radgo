@@ -166,10 +166,10 @@ type Updater struct {
 	// runtime.GOARCH.
 	OS, Arch string
 	// MaxManifest caps the manifest size, in bytes; 0 means 1 MiB. A
-	// negative value means no limit, for a trusted server only: Check
-	// reads the whole manifest into memory before it checks the
-	// signature, so any server or proxy on the path can then send a
-	// response that uses up memory.
+	// negative value or math.MaxInt64 means no limit, for a trusted
+	// server only: Check reads the whole manifest into memory before it
+	// checks the signature, so any server or proxy on the path can then
+	// send a response that uses up memory.
 	MaxManifest int64
 	// AllowLegacySignature accepts manifests signed in minisign's legacy
 	// form (Ed25519 over the whole file, `minisign -S -l`; algorithm

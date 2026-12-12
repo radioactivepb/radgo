@@ -28,10 +28,11 @@ type Options struct {
 	// against decompression bombs. Zero means DefaultMaxStreamSize
 	// (512 MiB). The same number bounds the total a page decodes: its
 	// content streams together, and the forms and glyph procedures it
-	// invokes, however often it invokes them. A negative value means no limit (MaxDecodeTotal still
-	// applies), for trusted files only: a stream of a few KiB can then
-	// decode to more bytes than memory holds, and a page can invoke one
-	// form until the CPU has decoded gigabytes.
+	// invokes, however often it invokes them. A negative value, or one
+	// above math.MaxInt64/4 (above math.MaxInt on 32-bit), means no limit
+	// (MaxDecodeTotal still applies), for trusted files only: a stream of
+	// a few KiB can then decode to more bytes than memory holds, and a
+	// page can invoke one form until the CPU has decoded gigabytes.
 	MaxStreamSize int64
 
 	// MaxDecodeTotal bounds the bytes one pass over the whole document

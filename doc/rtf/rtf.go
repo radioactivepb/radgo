@@ -25,9 +25,9 @@ var ErrTooLarge = errors.New("rtf: document too large")
 // Options configure reading.
 type Options struct {
 	// MaxSize limits the input size, in bytes; 0 means 256 MiB. A
-	// negative value means no limit, for trusted input only: Read holds
-	// the whole input in memory, so an endless or huge stream can then
-	// use up memory.
+	// negative value or math.MaxInt64 means no limit, for trusted input
+	// only: Read holds the whole input in memory, so an endless or huge
+	// stream can then use up memory.
 	MaxSize int64
 	// NoImages skips pictures.
 	NoImages bool

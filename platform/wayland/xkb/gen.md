@@ -9,4 +9,6 @@ comment gives its Unicode character. Codes written in parentheses,
 `/*(U+XXXX ...)*/`, which keysymdef.h calls approximate, are kept too,
 because libxkbcommon's xkb_keysym_to_utf32 maps them; `runeOverride` in
 gen_keysyms.go lists the two keysyms where libxkbcommon picks a different
-character than the header.
+character than the header. The parenthesised keysyms are also listed in
+`keysymApprox`, and `KeysymFromRune` never returns them, as libxkbcommon's
+xkb_utf32_to_keysym skips the entries keysym-utf.c marks deprecated.

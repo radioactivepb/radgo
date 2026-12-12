@@ -27,7 +27,9 @@ import (
 // server is local and supports it (SHM 1.2, AttachFd), and with core
 // PutImage requests otherwise. The clipboard and primary selection are
 // ICCCM selections (internal/x11.Selections); popups are
-// override-redirect windows (x11popup_linux.go). Not yet done on X11:
+// override-redirect windows (x11popup_linux.go); pointer buttons, motion
+// and smooth scrolling come from XInput 2 when the server has it
+// (x11input_linux.go). Not yet done on X11:
 // input methods, drag and drop.
 
 // x11FrameInterval paces frames when nothing better is known: X11 core
@@ -63,9 +65,21 @@ type x11Backend struct {
 
 	// Pointer.
 	ptrFocus *x11Window
+	// xi is XInput 2.1 or later, for smooth scrolling; nil without it,
+	// and then the wheel is buttons 4 to 7 (x11input_linux.go).
+	xi      *x11.XInput
+	xiPtr   uint16 // the client pointer, which popups grab by default
+	xiPress uint16 // the master of the latest XI2 button press, or 0
+	xiGrab  uint16 // the master grabbed for a popup
+	scroll  x11.Scroller
+	// xiQuery is xi.QueryDevice; tests replace it, since Xvfb's devices
+	// have no scroll valuators.
+	xiQuery func(id uint16) ([]x11.DeviceInfo, error)
 
-	cursorFont uint32
-	cursors    map[Cursor]uint32
+	cursorFont     uint32
+	cursorFontName string // "cursor"; tests set a missing one
+	noCursorFont   bool   // OpenFont of the cursor font failed
+	cursors        map[Cursor]uint32
 
 	// Popups, in the order they were opened.
 	popups   []*x11Window
@@ -78,12 +92,8 @@ type x11Backend struct {
 
 	// sel serves and reads the clipboard and primary selection; without
 	// it (it could not be set up) they stay inside the app.
-	sel     *x11.Selections
-	clip    [2]string
-	hasClip [2]bool
-	// clipOwner is the selection's owner when the app fell back to
-	// keeping clip itself; another owner since then makes it stale.
-	clipOwner [2]uint32
+	sel  *x11.Selections
+	clip x11Clip
 }
 
 type x11Window struct {
@@ -144,7 +154,7 @@ func newX11(a *App) (*x11Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &x11Backend{app: a, c: c, scr: c.Screen(), windows: map[uint32]*x11Window{}, cursors: map[Cursor]uint32{}, scale: 1}
+	b := &x11Backend{app: a, c: c, scr: c.Screen(), windows: map[uint32]*x11Window{}, cursors: map[Cursor]uint32{}, cursorFontName: "cursor", scale: 1}
 	if err := b.init(); err != nil {
 		c.Close()
 		return nil, err
@@ -214,7 +224,10 @@ func (b *x11Backend) init() error {
 		return err
 	}
 	b.scale = b.readScale()
+	b.initXI()
 	if sel, err := x11.NewSelections(c); err == nil {
+		// A transfer to the root window must not touch the mask above.
+		sel.Watch(b.scr.Root, x11.PropertyChangeMask)
 		b.sel = sel
 	}
 	return c.Sync()
@@ -348,42 +361,93 @@ func (b *x11Backend) close() {
 	b.c.Close()
 }
 
+// selections returns b.sel as an x11Selection, or nil without one.
+func (b *x11Backend) selections() x11Selection {
+	if b.sel == nil {
+		return nil
+	}
+	return b.sel
+}
+
 // setClipboard takes the clipboard or the primary selection; like the
 // Wayland backend, it keeps the text inside the app when it can't.
 func (b *x11Backend) setClipboard(primary bool, text string) {
-	i := 0
-	if primary {
-		i = 1
-	}
-	if b.sel != nil && b.sel.Set(primary, text) == nil {
-		b.clip[i], b.hasClip[i] = "", false
-		return
-	}
-	b.clip[i], b.hasClip[i], b.clipOwner[i] = text, true, 0
-	if b.sel != nil {
-		b.clipOwner[i], _ = b.sel.Owner(primary)
-	}
+	b.clip.set(b.selections(), primary, text)
 }
 
-// clipboard returns the app's own text, or reads another app's, waiting
-// for it for at most a couple of seconds per step.
+// clipboard returns the app's own text, or reads another app's.
 func (b *x11Backend) clipboard(primary bool) (string, bool) {
+	return b.clip.get(b.selections(), primary)
+}
+
+// x11Selection is the part of *x11.Selections the clipboard uses.
+type x11Selection interface {
+	Set(primary bool, text string) error
+	Get(primary bool) (string, error)
+	Owner(primary bool) (uint32, error)
+	Window() uint32
+}
+
+// x11Clip keeps the clipboard (index 0) and primary selection (1) text
+// inside the app when this client could not take the selection.
+type x11Clip struct {
+	text [2]string
+	has  [2]bool
+	// owner is the selection's owner when the app fell back to keeping
+	// text itself (0, or our own selection window); another owner
+	// since then makes it stale.
+	owner [2]uint32
+}
+
+func (c *x11Clip) set(sel x11Selection, primary bool, text string) {
 	i := 0
 	if primary {
 		i = 1
 	}
-	if b.sel == nil {
-		return b.clip[i], b.hasClip[i]
-	}
-	if b.hasClip[i] {
-		// The text kept in the app holds until another client takes
-		// the selection.
-		if owner, err := b.sel.Owner(primary); err != nil || owner == b.clipOwner[i] {
-			return b.clip[i], true
+	c.text[i], c.has[i], c.owner[i] = "", false, 0
+	if sel != nil {
+		if sel.Set(primary, text) == nil {
+			return
 		}
-		b.clip[i], b.hasClip[i] = "", false
+		// Set failed. With another client owning the selection, the
+		// user's copy goes nowhere: reading the clipboard reads that
+		// owner, as every other app does. Keep the text only when
+		// nobody else owns it (or the owner can't be asked).
+		owner, err := sel.Owner(primary)
+		if err == nil && owner != 0 && owner != sel.Window() {
+			return
+		}
+		if err == nil {
+			c.owner[i] = owner
+		}
 	}
-	text, err := b.sel.Get(primary)
+	c.text[i], c.has[i] = text, true
+}
+
+// get returns the app's own text, or reads another app's. Reading
+// blocks the caller: for each target tried (UTF8_STRING, then STRING
+// when that is refused) up to Selections.Timeout (2 s) for the server
+// time stamp and 2 s for the owner's answer, and a large (INCR)
+// transfer at most Selections.Limit (10 s) more.
+func (c *x11Clip) get(sel x11Selection, primary bool) (string, bool) {
+	i := 0
+	if primary {
+		i = 1
+	}
+	if sel == nil {
+		return c.text[i], c.has[i]
+	}
+	if c.has[i] {
+		// The text kept in the app holds until another client takes
+		// the selection. Our own selection window counts as no other
+		// client: when the owner query failed in set, c.owner is 0 even
+		// though we may still own the selection with older text.
+		if owner, err := sel.Owner(primary); err != nil || owner == c.owner[i] || owner == sel.Window() {
+			return c.text[i], true
+		}
+		c.text[i], c.has[i] = "", false
+	}
+	text, err := sel.Get(primary)
 	return text, err == nil
 }
 
@@ -421,6 +485,7 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if err := c.CreateGC(gc, id); err != nil {
 		return nil, err
 	}
+	b.selectXI(id)
 	ww.setTitle(o.Title)
 	class := o.AppID
 	if class == "" {
@@ -805,7 +870,10 @@ func (ww *x11Window) setCursor(c Cursor) {
 	ww.b.applyCursor(ww)
 }
 
-// The glyphs of the core "cursor" font for each Cursor.
+// The glyphs of the core "cursor" font for each Cursor: the XC_ names
+// of X11/cursorfont.h are in x11cursor_linux_test.go. CursorNotAllowed is
+// XC_circle, the font having no crossed circle. Cursor themes (Xcursor)
+// are issue #35.
 var x11CursorGlyphs = [...]uint16{
 	CursorDefault: 68, CursorText: 152, CursorPointer: 60, CursorCrosshair: 34,
 	CursorMove: 52, CursorWait: 150, CursorNotAllowed: 24, CursorResizeEW: 108,
@@ -824,11 +892,11 @@ func (b *x11Backend) applyCursor(ww *x11Window) {
 // makeCursor makes a cursor from the core cursor font, or an empty one
 // for CursorHidden. 0 (the parent's cursor) is the fallback.
 func (b *x11Backend) makeCursor(c Cursor) uint32 {
-	id, err := b.c.NewID()
-	if err != nil {
-		return 0
-	}
 	if c == CursorHidden {
+		id, err := b.c.NewID()
+		if err != nil {
+			return 0
+		}
 		pix, err1 := b.c.NewID()
 		gc, err2 := b.c.NewID()
 		if err1 != nil || err2 != nil {
@@ -842,7 +910,7 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 		b.c.FreePixmap(pix)
 		return id
 	}
-	if int(c) >= len(x11CursorGlyphs) {
+	if int(c) >= len(x11CursorGlyphs) || b.noCursorFont {
 		return 0
 	}
 	if b.cursorFont == 0 {
@@ -850,8 +918,18 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 		if err != nil {
 			return 0
 		}
-		b.c.OpenFont(f, "cursor")
+		// Without the font (a server with no core fonts) every glyph
+		// cursor would be a BadFont error: keep the parent's cursor, and
+		// do not ask again.
+		if b.c.OpenFont(f, b.cursorFontName) != nil {
+			b.noCursorFont = true
+			return 0
+		}
 		b.cursorFont = f
+	}
+	id, err := b.c.NewID()
+	if err != nil {
+		return 0
 	}
 	b.c.CreateGlyphCursor(id, b.cursorFont, x11CursorGlyphs[c])
 	return id
@@ -920,6 +998,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				continue
 			}
 		}
+		if b.xiEvent(ev) {
+			continue
+		}
 		ww := b.windows[x11.EventWindow(ev)]
 		if ww == nil {
 			continue
@@ -961,6 +1042,11 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			ww.inside = true
 			b.ptrFocus = ww
 			b.applyCursor(ww)
+			// The pointer was elsewhere, or another client's grab (a
+			// menu of another app) had its events: the scroll valuators
+			// moved without us. Whatever the mode, since the app's own
+			// grab transitions were dropped by skipPointer above.
+			b.xiBaselines()
 			x, y := ww.pos(ie)
 			b.app.push(PointerEvent{ww.w, PointerEnter, x, y, b.keys.mods(ie.State)})
 		case x11.EvLeaveNotify:
@@ -1068,19 +1154,7 @@ func (b *x11Backend) setScale(s float64) {
 	for _, ww := range b.windows {
 		wins = append(wins, ww)
 	}
-	depth := func(ww *x11Window) int {
-		d := 0
-		for ; ww.pop != nil && ww.pop.parent != nil; ww = ww.pop.parent {
-			d++
-		}
-		return d
-	}
-	slices.SortFunc(wins, func(a, b *x11Window) int {
-		if c := cmp.Compare(depth(a), depth(b)); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.id, b.id)
-	})
+	x11ParentsFirst(wins)
 	for _, ww := range wins {
 		w := ww.w
 		w.scale = s
@@ -1095,6 +1169,26 @@ func (b *x11Backend) setScale(s float64) {
 		w.frameReady = true
 		ww.sendSizeHints()
 	}
+}
+
+// x11ParentsFirst sorts windows so that each popup comes after its
+// parent: by popup depth (top-levels first), then by id for a stable
+// order. Ids rise with creation today, so they would put parents first
+// too; depth keeps the order right whatever way ids are given out.
+func x11ParentsFirst(wins []*x11Window) {
+	depth := func(ww *x11Window) int {
+		d := 0
+		for ; ww.pop != nil && ww.pop.parent != nil; ww = ww.pop.parent {
+			d++
+		}
+		return d
+	}
+	slices.SortFunc(wins, func(a, b *x11Window) int {
+		if c := cmp.Compare(depth(a), depth(b)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.id, b.id)
+	})
 }
 
 func (ww *x11Window) pos(ie x11.InputEvent) (float64, float64) {

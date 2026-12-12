@@ -54,8 +54,9 @@ type cocoaBackend struct {
 	primary      string
 	desk         *cocoaDesktop
 	dnd          dndState
-	lastMouse    darwin.ID // retained: the last press or drag, for StartDrag
-	wakeEv       darwin.ID // retained: the wake event the stub posts
+	lastMouse    darwin.ID   // retained: the last press or drag, for StartDrag
+	wakeEv       darwin.ID   // retained: the wake event the stub posts
+	secure       secureInput // secure event input for password fields (ime_darwin.go)
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -75,6 +76,7 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 		b.mode = darwin.String("kCFRunLoopDefaultMode").Retain()
 	}
 	b.actions = darwin.Alloc("NSMutableArray")
+	b.secure = newSecureEventInput()
 	b.buildMenu()
 	// AppKit calls the content view's stub methods (drag and drop, text
 	// from the Character Viewer) from inside nextEventMatchingMask, which
@@ -160,6 +162,7 @@ func (b *cocoaBackend) wakeEvent() darwin.ID {
 }
 
 func (b *cocoaBackend) close() {
+	b.secure.set(false)
 	darwin.NotifyRecorded(0, "", 0)
 	if b.wakeEv != 0 {
 		b.wakeEv.Release()
@@ -275,6 +278,7 @@ func (b *cocoaBackend) pollState() {
 			b.app.push(FocusEvent{key.w, true})
 		}
 	}
+	b.updateSecureInput()
 	b.checkGrab()
 	b.drainStub()
 	n := int(b.actions.SendUint("count"))
@@ -340,7 +344,9 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		}
 		code := uint16(ev.SendUint("keyCode"))
 		repeat := typ == evKeyDown && ev.SendBool("isARepeat")
-		if typ == evKeyDown && cw.text != nil && b.flags&darwin.FlagCommand == 0 {
+		// Password fields bypass the input method (as NSSecureTextField
+		// does): the press is typed with the keyboard layout below.
+		if typ == evKeyDown && cw.text != nil && !cw.text.Password && b.flags&darwin.FlagCommand == 0 {
 			// The input method sees the press first. While it composes,
 			// the press is its own and the app gets IMEEvents instead.
 			composing, typed := b.imeKeyDown(cw, ev)
@@ -975,6 +981,8 @@ func (cw *cocoaWindow) close() {
 		b.kbFocus = nil
 		b.keysDown = b.keysDown[:0]
 	}
+	cw.text = nil
+	b.updateSecureInput()
 	if cw.cur != nil {
 		cw.cur.Unlock()
 		cw.cur = nil

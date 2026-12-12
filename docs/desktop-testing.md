@@ -30,6 +30,8 @@ GOOS=linux   GOARCH=amd64 go build -o ~/radui-smoke/desktop-smoke-linux   ./exam
 # For the VoiceOver checks (issues #19, #21) and the Mac a11y tests (#7, #9):
 GOOS=darwin GOARCH=arm64 go build  -o ~/radui-smoke/widgets-mac       ./examples/widgets
 GOOS=darwin GOARCH=arm64 go test -c -o ~/radui-smoke/a11y-mac.test    ./a11y
+# For the Mac password field checks (issue #61):
+GOOS=darwin GOARCH=arm64 go test -c -o ~/radui-smoke/window-mac.test  ./window
 ```
 
 For a Windows on ARM PC, use `GOARCH=arm64` and name it `desktop-smoke-arm64.exe`. For an
@@ -214,6 +216,58 @@ Run all of section 4 with `~/desktop-smoke-mac`, then:
     Windows flash open and closed. Expected: `PASS` for each. Paste the output.
 39. `sw_vers` and the Mac model (Apple menu > About This Mac) go in the report.
 
+**Password fields** (issue #61). A password field keeps the input method out, as a
+native NSSecureTextField does: no composition, only Roman (ABC/U.S.-style) input
+sources while it has focus, and secure keyboard entry (other apps can't read the keys)
+only while it has focus and the app is in front. Add Japanese (Romaji) or Pinyin -
+Simplified in System Settings > Keyboard > Input Sources, also Korean 2-Set and Russian
+for checks 85 and 86, and show the input menu in the menu bar. Use `~/widgets-mac`
+(its Password field is on the first tab). "The ioreg check" means running
+`ioreg -l -w 0 | grep -i SecureInput` in Terminal and reading `kCGSSessionSecureInputPID`;
+get the app's PID with `pgrep widgets-mac`.
+
+77. In Terminal: `RADUI_E2E=1 ~/window-mac.test -test.run 'TestCocoa(Password|IME)E2E' -test.v`.
+    Keep Terminal in front of other apps while it runs. Expected: `PASS` for both, with no
+    "window did not become key" skip.
+78. Start `~/widgets-mac`, switch to Japanese or Pinyin, click a normal text field and
+    type `nihon` (or `nihao`). Expected: an underlined composition and a candidate window;
+    Return commits it.
+79. Click the Password field and type `nihon`. Expected: five dots, no underline, no
+    candidate window. The input menu switches to a Roman source (ABC/U.S.).
+80. Still in the Password field: in Terminal run `sleep 6; ioreg -l -w 0 | grep -i SecureInput`,
+    and within the 6 seconds click back into the widgets app's Password field. Expected,
+    when it prints: `kCGSSessionSecureInputPID` is the widgets app's PID. Type a key: it
+    still types.
+81. Command-Tab to another app and type there, then do the ioreg check. Expected: no PID
+    for the widgets app, and Terminal's Secure Keyboard Entry warning doesn't name it.
+82. Command-Tab back. Expected: the Password field has focus and secure input is on again
+    (check 80's sleep trick). Click a normal field: secure input goes off, the input menu
+    goes back to Japanese or Pinyin, and `nihon` composes again.
+83. Start composing `nihon` in a normal field (candidate window open), then press Tab or
+    click into the Password field. Expected: the composition is committed into the
+    normal field as it was shown (the underlined text stays there, no longer underlined),
+    the candidate window closes, and the Password field stays empty (no dots).
+84. Optional: in the Password field press Option-E then E. Expected: `é` is typed (one
+    dot), as in a native password field on a Roman layout.
+85. Check 83 with Korean 2-Set: type `gks` in a normal field (한 underlined), then click
+    the Password field. Expected: 한 is committed into the normal field and the
+    Password field stays empty (no dots).
+86. Switch to the Russian layout and click the Password field. Expected (by decision, as
+    NSSecureTextField and Firefox do): the input menu switches to ABC and Russian can't be
+    chosen while the field has focus, so non-Latin layouts can't type passwords there.
+    Note whether a native password field (the unlock prompt in System Settings) does the
+    same.
+87. Focus the Password field, press Command-O (the Open dialog), Command-Tab to Terminal
+    and do the ioreg check. Expected: no PID for the widgets app. Cancel the dialog and
+    click the Password field: secure input comes back (check 80's sleep trick).
+88. Focus the Password field, press Command-H, do the ioreg check. Expected: no PID for
+    the widgets app.
+89. With the Password field focused, close the window (Command-W or the red button), do
+    the ioreg check: no PID for the app. Start it again, focus the Password field, press
+    Command-Q, and check again.
+
+If anything looks wrong, run it again with `RADUI_COCOA_DEBUG=1` and send the log.
+
 ## 6. Windows 10 and 11
 
 Run all of section 4 with `desktop-smoke.exe` (issue #18). These are known gaps on
@@ -222,7 +276,8 @@ Windows; check them, note what you see, but they already have issues:
 - Menus, dropdowns and tooltips are drawn inside the window and are cut off at its edge
   (#49; the branch is in the optional section 7). Check 18's "past the window edge" does
   not apply.
-- Drag and drop does not work yet (#52): check 25 is expected to do nothing.
+- Drag and drop does not work yet (#52; the branch is in section 7): check 25 is
+  expected to do nothing.
 - Narrator reads nothing (#51): skip screen-reader checks.
 - The IME candidate window may not sit at the caret (#50; the branch is in section 7):
   note where it appears.
@@ -264,26 +319,29 @@ should now redraw all the time:
 
 ## 7. Pre-merge Windows branches (optional)
 
-Native popups (#49) and the Windows IME (#50) are not on `main` yet. The branch
-`desk/win-ime` contains both (it includes the popups work). If you have time on the
-Windows PC, build it as well and run these extra checks. Nothing here has run on real
-Windows yet, so every result is new information.
+Native popups (#49), the Windows IME (#50) and drag and drop (#52) are not on `main` yet.
+The branch `desk/win-dnd` contains all three, with `main` merged in (so it also has the
+#62 commit-on-focus-change rule for compositions). If you have time on the Windows PC,
+build it as well and run these extra checks. Nothing here has run on real Windows yet, so
+every result is new information. (The UI Automation gate A0 for #51 is on
+`desk/uia-3-win`, which is built on top of `desk/win-dnd`; its steps are on #51.)
 
 ```sh
 cd ~/src/radui-go
 git fetch
-git checkout desk/win-ime
+git checkout desk/win-dnd
+git pull --ff-only    # if you had the branch checked out before
 export GOPRIVATE=git.radon.win CGO_ENABLED=0 GOTOOLCHAIN=go1.26.12
-GOOS=windows GOARCH=amd64 go build -o ~/radui-smoke/widgets-winime.exe ./examples/widgets
-GOOS=windows GOARCH=amd64 go build -o ~/radui-smoke/desktop-smoke-winime.exe ./examples/desktop-smoke
+GOOS=windows GOARCH=amd64 go build -o ~/radui-smoke/widgets-win.exe ./examples/widgets
+GOOS=windows GOARCH=amd64 go build -o ~/radui-smoke/desktop-smoke-win.exe ./examples/desktop-smoke
 git checkout main     # go back when done
 ```
 
-Use `widgets-winime.exe` for the popup and IME checks below (also run check 18 on
-`desktop-smoke-winime.exe`). Report these results on #49 and #50, with the commit
-(`git rev-parse --short desk/win-ime`).
+Use `widgets-win.exe` for the popup, IME and drag-and-drop checks below (also run
+checks 18 and 25 on `desktop-smoke-win.exe`). Report these results on #49, #50 and #52,
+with the commit (`git rev-parse --short desk/win-dnd`).
 
-Native popups (#49). Run `widgets-winime.exe` in a small window and open a menu or
+Native popups (#49). Run `widgets-win.exe` in a small window and open a menu or
 dropdown near the bottom edge:
 
 51. The menu extends past the window's edge and is not clipped.
@@ -301,7 +359,7 @@ dropdown near the bottom edge:
     not reappear.
 
 IME (#50), Windows 11 with the Microsoft Japanese IME and Microsoft Pinyin, in
-`widgets-winime.exe`:
+`widgets-win.exe`:
 
 59. Click a text field and type `nihongo`. Expected: hiragana shows inline in the field,
     the candidate list (Space) opens right below the caret, not at the window corner, and
@@ -323,7 +381,30 @@ IME (#50), Windows 11 with the Microsoft Japanese IME and Microsoft Pinyin, in
     field gets `abc` as dots, with no composition, no candidate list and no IME window.
     Tab back to a normal field: composition works again. Click from a composing field
     into the password field: the composition is committed in the old field and the
-    password field gets nothing.
+    password field gets nothing. (The same on macOS: the composition is committed into
+    the old field and the password field stays empty: see check 83.)
+
+Drag and drop (#52), in `widgets-win.exe`, Controls page, scrolled to "Drag and drop"
+(numbered after the X11 checks 90 and 91):
+
+92. Drag one file, then several, from Explorer onto the drop zone. Expected: the zone
+    highlights while you are over it and then shows `N file(s)` and the `file:///C:/...`
+    URIs. Drop a file onto the Text page's text field: its path is inserted.
+93. Select text in Notepad and in a browser and drag it onto the drop zone and onto a text
+    field. Expected: the text arrives, and Notepad keeps its text (a copy).
+94. Drag something that is neither files nor text (an image from a browser, if it does not
+    also carry text) onto the window, and drag a file over the parts of the window outside
+    the zone. Expected: the no-drop cursor both times.
+95. Drag "Drag text out" into Notepad or WordPad. Drag "Drag a file out" onto the desktop
+    or an Explorer folder. Expected: the text arrives; `radui-drag.txt` is copied (from
+    %TEMP%), never moved. Press Esc during a drag: it is cancelled. Drop a chip onto the
+    app's own drop zone: it arrives.
+96. Repeat 92 and 95 at 150% scaling, and with the window on a second monitor at a
+    different scale. Expected: the highlight follows the real pointer position.
+97. Open the Popover (More page) and drag a file from Explorer over it (menus close when
+    Explorer becomes active, so use the Popover). Expected: no crash or hang.
+98. Close the window (Alt+F4 with the other hand) while dragging a file over it. Expected:
+    no hang, no crash.
 
 ## 8. Linux Wayland: GNOME and KDE
 
@@ -350,7 +431,7 @@ Plasma Wayland session.
 ## 9. Linux X11
 
 Linux uses Wayland first and falls back to X11 when only `DISPLAY` is set (issue #47,
-slices 1 and 2). Test it on a real X11 login ("GNOME on Xorg" or "Plasma (X11)"). To test
+slices 1 to 3). Test it on a real X11 login ("GNOME on Xorg" or "Plasma (X11)"). To test
 without logging out, run under XWayland with `RADUI_BACKEND=x11` (a test switch that
 forces the X11 backend; apps do not need it):
 
@@ -372,15 +453,24 @@ RADUI_BACKEND=x11 ~/radui-smoke/desktop-smoke-linux 2>&1 | tee ~/smoke-linux-x11
     tooltips are separate windows that may extend past the window's edge, flip near the
     screen edge, scroll if taller than the screen, and close when you click outside the
     app or press Esc. Expected: the same as on Wayland.
+90. Scrolling and cursors (check 32; numbered after the Mac checks 77–89): scroll the
+    event log with a touchpad (two fingers) and with a mouse wheel, also while a menu is
+    open. Expected: the touchpad scrolls smoothly in small steps, one wheel notch scrolls
+    one step, never two; a wheel with high-resolution scrolling may scroll in smaller
+    steps. Then open a menu in another app, scroll a few notches inside that menu, move
+    the pointer over the radui window, click, and scroll one notch: the log moves one
+    step, not a jump for the notches scrolled in the other app's menu. Hover a text field, a link
+    and a resize edge: the pointer becomes an I-beam, a hand and a double arrow (the X
+    core cursor shapes, not the desktop's cursor theme: that is #35). Note the X server
+    (`xdpyinfo | grep -i 'vendor string'`) and whether `xinput list` shows your touchpad.
 
 Known gaps on X11 (issue #47, later slices). Check them, note what you see, but they are
 not failures:
 
 - IME (check 13) does not work yet: no composition, no candidate window.
 - Drag and drop (check 25) does nothing.
-- Scrolling is not smooth (no XInput2 yet): the wheel and touchpad scroll in steps (check 32).
 
-76. Anything else that differs from Wayland, with the log (`xdpyinfo | head` and
+91. Anything else that differs from Wayland, with the log (`xdpyinfo | head` and
     `echo $XDG_SESSION_TYPE $DISPLAY`) in the report.
 
 ## 10. How to report
@@ -392,11 +482,13 @@ Comment on the issue the check belongs to; anything else goes on #54.
 | Windows results (all of section 6, including live resize, checks 46–50) | #18 |
 | Pre-merge Windows popups (checks 51–58) | #49 |
 | Pre-merge Windows IME (checks 59–65) | #50 |
+| Pre-merge Windows drag and drop (checks 92–98) | #52 |
 | Mac menus, submenu click, Command-W on the last tab (checks 9, 10, 29, 33) | #19 |
 | HiDPI and keyboard at 125%/150% and on Mac/Windows (checks 8, 15, 31, 35, 40–42, 67, 68) | #20 |
 | VoiceOver announcement and spin button value (checks 36, 37) | #21 |
 | Mac a11y tests (check 38) | #7 and #9 |
-| X11 (checks 72–76) | #47 |
+| Mac password fields (checks 77–89) | #61 |
+| X11 (checks 72–75, 90, 91) | #47 |
 | Everything else | #54 |
 
 Paste, in this order:

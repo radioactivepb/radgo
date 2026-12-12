@@ -25,7 +25,8 @@ import (
 //
 // Drop target: each window (popups too) registers an IDropTarget. A drag
 // is offered as text/uri-list (CF_HDROP, files) and
-// text/plain;charset=utf-8 (CF_UNICODETEXT); a drag with neither never
+// text/plain;charset=utf-8 (CF_UNICODETEXT, or CF_TEXT from sources
+// that offer only ANSI text); a drag with neither never
 // reaches the app and shows the no-drop cursor. OLE wants the effect
 // from DragEnter and DragOver at once, while the app says what it takes
 // in AcceptDrop after it has seen the event, so the target pushes the
@@ -33,7 +34,8 @@ import (
 // until it polls again (uiThread.yield) before answering: the answer is
 // the app's answer for this position, not the previous one. When the app
 // is not waiting (a file dialog's loop is running), the answer is the
-// last one. The effect is a copy where the source allows one (dropEffect);
+// last one. The effect is a copy where the source allows one, and never
+// a move of files (dropEffect);
 // the data is read in Drop, before Drop returns, as OLE requires.
 //
 // Drag source: StartDrag builds a shell data object (SHCreateDataObject,
@@ -173,7 +175,9 @@ func comQueryInterface(this, riid, ppv uintptr, iid comGUID) uintptr {
 	if g := *win32.FromLParam[comGUID](riid); g != iidIUnknown && g != iid {
 		return hrNoInterface
 	}
-	comAddRef(this)
+	if comAddRef(this) == 0 { // not one of our live objects
+		return hrNoInterface
+	}
 	*out = this
 	return hrOK
 }
@@ -207,12 +211,20 @@ func oleUninit() { procOleUninitialize.Call() }
 
 // oleEnter and oleExit bracket code during which OLE must stay
 // initialised although the app may close (DoDragDrop, and yields inside
-// OLE's calls into the drop target); close leaves OLE to oleExit then.
+// OLE's calls into the drop target). oleExit never uninitialises: when
+// it runs inside one of OLE's calls into the drop target, OLE is still
+// on the stack. close leaves OLE to oleDone then, which pump calls when
+// it returns on quit, after OLE's call has returned.
 func (b *winBackend) oleEnter() { b.oleDepth++ }
 
-func (b *winBackend) oleExit() {
-	b.oleDepth--
-	if b.oleDepth == 0 && b.closed && b.ole {
+func (b *winBackend) oleExit() { b.oleDepth-- }
+
+// oleDone uninitialises OLE once the backend is closed and no OLE code
+// is on the UI thread's stack. Call it only where the UI thread is at
+// its top level: close (outside any OLE bracket) and pump's return on
+// quit.
+func (b *winBackend) oleDone() {
+	if b.closed && b.ole && b.oleDepth == 0 {
 		b.ole = false
 		oleUninit()
 	}
@@ -280,7 +292,7 @@ func (t *dropTarget) effect(allowed uint32) uint32 {
 	if !t.active {
 		return dropEffectNone
 	}
-	return dropEffect(t.accepted != "", allowed)
+	return dropEffect(t.accepted, allowed)
 }
 
 // letAppAnswer lets a waiting app take the events just pushed, so that
@@ -306,7 +318,8 @@ func targetEnter(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uint
 		return hrOK
 	}
 	ww := t.ww
-	t.mimes = dropMimes(dataHas(data, win32.CF_HDROP), dataHas(data, win32.CF_UNICODETEXT))
+	t.mimes = dropMimes(dataHas(data, win32.CF_HDROP),
+		dataHas(data, win32.CF_UNICODETEXT) || dataHas(data, win32.CF_TEXT))
 	t.accepted = ""
 	t.active = len(t.mimes) > 0
 	if !t.active {
@@ -315,8 +328,13 @@ func targetEnter(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uint
 	}
 	t.x, t.y = t.at(x, y)
 	ww.b.app.push(DropEvent{Window: ww.w, Kind: DropEnter, X: t.x, Y: t.y, Mimes: append([]string(nil), t.mimes...)})
+	// Hold the object across the yield: the app may close the window
+	// there, and revokeDrop drops both references we know of.
+	comAddRef(this)
 	ww.b.letAppAnswer()
-	if targetOf(this) != t { // the app closed the window
+	gone := targetOf(this) != t // the app closed the window
+	comRelease(this)
+	if gone {
 		*eff = dropEffectNone
 		return hrOK
 	}
@@ -337,8 +355,11 @@ func targetOver(this uintptr, _ uint32, x, y int32, pEffect uintptr) uintptr {
 	if nx, ny := t.at(x, y); nx != t.x || ny != t.y {
 		t.x, t.y = nx, ny
 		t.ww.b.app.push(DropEvent{Window: t.ww.w, Kind: DropMove, X: nx, Y: ny})
+		comAddRef(this) // as in targetEnter
 		t.ww.b.letAppAnswer()
-		if targetOf(this) != t {
+		gone := targetOf(this) != t
+		comRelease(this)
+		if gone {
 			*eff = dropEffectNone
 			return hrOK
 		}
@@ -404,12 +425,36 @@ func dataHas(data uintptr, cf uint16) bool {
 	return comCall(data, dataObjQueryGetData, uintptr(unsafe.Pointer(&fe))) == hrOK
 }
 
-// readDrop reads the accepted type from a dropped data object.
+// readDrop reads the accepted type from a dropped data object. Text is
+// CF_UNICODETEXT, or CF_TEXT (ANSI code page) from sources that offer
+// only that.
 func readDrop(data uintptr, mime string) ([]byte, bool) {
-	cf := uint16(win32.CF_UNICODETEXT)
 	if mime == mimeURIList {
-		cf = win32.CF_HDROP
+		return readHGlobal(data, win32.CF_HDROP, func(mem []byte) ([]byte, bool) {
+			names, err := parseDropFiles(mem, ansiString)
+			if err != nil || len(names) == 0 {
+				return nil, false
+			}
+			uris := make([]string, len(names))
+			for i, n := range names {
+				uris[i] = pathFileURI(n)
+			}
+			return []byte(uriList(uris)), true
+		})
 	}
+	if b, ok := readHGlobal(data, win32.CF_UNICODETEXT, func(mem []byte) ([]byte, bool) {
+		return []byte(utf16Text(mem)), true
+	}); ok {
+		return b, true
+	}
+	return readHGlobal(data, win32.CF_TEXT, func(mem []byte) ([]byte, bool) {
+		return []byte(ansiString(cString(mem))), true
+	})
+}
+
+// readHGlobal gets format cf from a data object in global memory and
+// hands the locked memory to parse.
+func readHGlobal(data uintptr, cf uint16, parse func([]byte) ([]byte, bool)) ([]byte, bool) {
 	fe := hglobalFormat(cf)
 	m := new(stgMedium)
 	if hr := comCall(data, dataObjGetData, uintptr(unsafe.Pointer(&fe)), uintptr(unsafe.Pointer(m))); int32(hr) < 0 {
@@ -420,24 +465,16 @@ func readDrop(data uintptr, mime string) ([]byte, bool) {
 		return nil, false
 	}
 	h := win32.Handle(m.handle)
+	n, ok := dropMemLen(win32.GlobalSize(h))
+	if !ok {
+		return nil, false // a panic in unsafe.Slice would end the process
+	}
 	p, err := win32.GlobalLock(h)
 	if err != nil {
 		return nil, false
 	}
 	defer win32.GlobalUnlock(h)
-	mem := unsafe.Slice((*byte)(p), win32.GlobalSize(h))
-	if cf == win32.CF_HDROP {
-		names, err := parseDropFiles(mem, ansiString)
-		if err != nil || len(names) == 0 {
-			return nil, false
-		}
-		uris := make([]string, len(names))
-		for i, n := range names {
-			uris[i] = pathFileURI(n)
-		}
-		return []byte(uriList(uris)), true
-	}
-	return []byte(utf16Text(mem)), true
+	return parse(unsafe.Slice((*byte)(p), n))
 }
 
 // ansiString decodes text in the ANSI code page (CP_ACP).
@@ -562,9 +599,10 @@ func (b *winBackend) runDrag() {
 	b.dragging = false
 	comRelease(src)
 	comCall(d.data, dataObjRelease)
-	b.oleExit() // after the releases: it may uninitialise OLE
+	b.oleExit()
 	if !b.closed && !d.ww.destroyed {
-		b.app.push(DragEndEvent{Window: d.ww.w, Action: dragAction(uint32(hr), effect)})
+		// Some targets report effects that were not offered.
+		b.app.push(DragEndEvent{Window: d.ww.w, Action: dragAction(uint32(hr), effect&d.allowed)})
 	}
 }
 

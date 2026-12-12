@@ -370,6 +370,7 @@ func (ww *x11Window) topMoved() {
 	if err == nil {
 		// findMonitor, at the end of this batch, can use this position.
 		ww.rootX, ww.rootY, ww.rootFresh = int(x), int(y), true
+		ww.geomDirty = true // so updateMonitors uses and clears rootFresh
 	}
 	if err == nil && (int(x) != ww.orgX || int(y) != ww.orgY) {
 		b.dismissAll(ww)

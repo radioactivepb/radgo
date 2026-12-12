@@ -59,6 +59,12 @@ type x11Dnd struct {
 	pressButton            uint8
 	pressRootX, pressRootY int16
 	pressWin               *x11Window
+	// pressGrabbed: an active pointer grab (a popup's) was held when
+	// the implicit grab of the buttons now down would have begun, or was
+	// taken since. The server then has no implicit grab to end at the
+	// release, even once the popup's grab is gone (N20 of #76 comment
+	// 6486).
+	pressGrabbed bool
 
 	// escKey is the key code of the Escape press that cancelled a drag,
 	// whose auto-repeat presses and release are not reported either; 0
@@ -177,6 +183,13 @@ func (b *x11Backend) dndPress(ww *x11Window, ie x11.InputEvent) {
 	d := &b.dnd
 	d.pressTime, d.pressButton, d.pressRootX, d.pressRootY = ie.Time, ie.Detail, ie.RootX, ie.RootY
 	d.pressWin = ww
+	if ie.State&x11ButtonMask == 0 {
+		// No button was down before this one: its implicit grab begins
+		// now, unless the app holds the pointer.
+		d.pressGrabbed = b.ptrGrab
+	} else if b.ptrGrab {
+		d.pressGrabbed = true
+	}
 }
 
 // dndMessage handles ev if it is an XDND message to one of the app's
@@ -566,8 +579,11 @@ func (b *x11Backend) dragging(ww *x11Window, code uint8, ie x11.InputEvent) bool
 		}
 		// A popup's pointer grab (an active grab) leaves no implicit
 		// grab to end, so no ungrab crossing comes for the release
-		// (N17 of #47 comment 6444).
-		d.ungrabDue = !d.inside && !b.ptrGrab
+		// (N17 of #47 comment 6444). Nor does one that was held at the
+		// press or taken since and has ended during the drag (a popup
+		// dismissed on a FocusOut): the server does not give the
+		// implicit grab back (N20 of #76 comment 6486).
+		d.ungrabDue = !d.inside && !b.ptrGrab && !b.dnd.pressGrabbed
 		// The drop is where the last motion said: motion comes before
 		// the release, and none after it moves the drag (dragging no
 		// longer takes it).

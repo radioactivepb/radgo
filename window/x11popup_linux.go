@@ -206,15 +206,23 @@ func (ww *x11Window) place(o PopupOptions) (x, y int) {
 // point anchor are rounded first, so PlacePopup returns whole numbers
 // (away from slides) and Above and Left, which subtract the popup size
 // from the point, round a negative half as axisSpan does on Wayland.
+// The spans of a rect anchor are widened outward, as anchorRect does.
 func x11PopupPos(anchor gfx.Rect, side PopupSide, w, h float64, screen gfx.Rect, m float64) (x, y float64) {
-	if anchor.W <= 0 {
-		anchor.X = math.Round(anchor.X)
-	}
-	if anchor.H <= 0 {
-		anchor.Y = math.Round(anchor.Y)
-	}
+	anchor.X, anchor.W = x11AnchorAxis(anchor.X, anchor.W)
+	anchor.Y, anchor.H = x11AnchorAxis(anchor.Y, anchor.H)
 	x, y = PlacePopup(anchor, side, w, h, screen)
 	return popupOrigin(x, m), popupOrigin(y, m)
+}
+
+// x11AnchorAxis snaps one anchor axis as axisSpan does on Wayland: a
+// point is rounded, a span is widened outward (floor the start, ceil
+// the end), so a rect with fractional edges lands on the same unit.
+func x11AnchorAxis(pos, size float64) (float64, float64) {
+	if size <= 0 {
+		return math.Round(pos), size
+	}
+	lo := math.Floor(pos)
+	return lo, math.Ceil(pos+size) - lo
 }
 
 // popupOrigin returns the window position, in logical units, of a popup

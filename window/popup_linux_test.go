@@ -114,3 +114,42 @@ func TestX11PopupOriginMatchesWayland(t *testing.T) {
 		}
 	}
 }
+
+// TestX11PopupRectAnchorMatchesWayland checks rect anchors with
+// fractional edges on all four sides: X11 widens the anchor outward
+// (floor, ceil) as anchorRect does, so the popup lands on the same unit
+// (issue #74). The screen is large and starts below zero so nothing
+// flips or slides, and the anchors stay clear of the Wayland clamp edges.
+func TestX11PopupRectAnchorMatchesWayland(t *testing.T) {
+	const gw, gh, size = 400, 500, 50
+	screen := gfx.Rect{X: -300, Y: -300, W: 1000, H: 1000}
+	anchors := []gfx.Rect{
+		{X: 10.3, Y: 10.3, W: 20, H: 20},
+		{X: 100.6, Y: 120.7, W: 30.2, H: 15.5},
+		{X: 100.5, Y: 200.5, W: 0.2, H: 0.2},
+		{X: 150.9, Y: 150.1, W: 40, H: 8.9},
+	}
+	for _, m := range []float64{0, 4} {
+		for _, a := range anchors {
+			for _, side := range []PopupSide{PopupBelow, PopupAbove, PopupRight, PopupLeft} {
+				wx, wy, ww, wh := anchorRect(a, side, 0, 0, gw, gh)
+				gx, gy := x11PopupPos(a, side, size, size, screen, m)
+				gx, gy = gx+m, gy+m
+				var wantX, wantY float64
+				switch side {
+				case PopupBelow:
+					wantX, wantY = float64(wx), float64(wy+wh)
+				case PopupAbove:
+					wantX, wantY = float64(wx), float64(wy)-size
+				case PopupRight:
+					wantX, wantY = float64(wx+ww), float64(wy)
+				case PopupLeft:
+					wantX, wantY = float64(wx)-size, float64(wy)
+				}
+				if gx != wantX || gy != wantY {
+					t.Errorf("anchor %v side %v m=%v: X11 (%v,%v), Wayland (%v,%v)", a, side, m, gx, gy, wantX, wantY)
+				}
+			}
+		}
+	}
+}

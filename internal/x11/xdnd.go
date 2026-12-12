@@ -26,6 +26,7 @@ const (
 const (
 	opGetAtomName  = 17
 	opQueryPointer = 38
+	opQueryKeymap  = 44
 )
 
 // DndAtoms are the atoms of the XDND protocol.
@@ -306,6 +307,25 @@ func (c *Conn) QueryPointer(win uint32) (rootX, rootY int16, state uint16, err e
 		return 0, 0, 0, errors.New("x11: short QueryPointer reply")
 	}
 	return int16(le.Uint16(r[16:])), int16(le.Uint16(r[18:])), le.Uint16(r[24:]), nil
+}
+
+// QueryKeymap returns which keys are down: bit kc%8 of byte kc/8 is
+// set for key code kc.
+func (c *Conn) QueryKeymap() ([32]byte, error) {
+	var keys [32]byte
+	ck, err := c.sendReply(opQueryKeymap, 0, nil)
+	if err != nil {
+		return keys, err
+	}
+	r, err := c.reply(ck)
+	if err != nil {
+		return keys, err
+	}
+	if len(r) < 40 {
+		return keys, errors.New("x11: short QueryKeymap reply")
+	}
+	copy(keys[:], r[8:40])
+	return keys, nil
 }
 
 // TranslateChild is TranslateCoordinates that also returns the child of

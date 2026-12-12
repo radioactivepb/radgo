@@ -14,8 +14,17 @@
 //
 // The COLR, CPAL, CBDT and sbix code is a port of HarfBuzz (MIT licence;
 // Copyright © 2018 Ebrahim Byagowi, © 2020 Google, Inc., © 2022 Matthias
-// Clasen and the other HarfBuzz authors). Font variations are not
-// supported: variable COLR paints are drawn at the default instance.
+// Clasen and the other HarfBuzz authors).
+//
+// # Variable fonts
+//
+// New(sf.Instance(...)) paints that instance of a variable font: the
+// PaintVar* formats, VarColorStop and variable clip boxes (ClipBox format
+// 2) take their deltas from COLR's item variation store, through its
+// DeltaSetIndexMap, as HarfBuzz does, and PaintGlyph outlines and the
+// extents of painted areas come from the instance's varied outlines.
+// Results match HarfBuzz's. A Font from New(sf) with sf from sfnt.Parse
+// is the default instance.
 //
 // All tables come from untrusted files. Reads are bounds checked, the
 // paint graph is walked with HarfBuzz's limits on depth, edges, cycles and
@@ -29,6 +38,7 @@ package color
 
 import (
 	stdcolor "image/color"
+	"math"
 
 	"git.radon.win/radon/radlib-go/font/sfnt"
 )
@@ -47,11 +57,19 @@ type Font struct {
 }
 
 // New reads the colour tables of f. Missing or malformed tables are
-// treated as absent.
+// treated as absent. For an instance of a variable font
+// (sfnt.Font.Instance), COLR paints are drawn at that instance.
 func New(f *sfnt.Font) *Font {
 	c := &Font{sf: f, upem: f.UnitsPerEm()}
 	c.cpal = parseCPAL(f.Table("CPAL"))
 	c.colr = parseCOLR(f.Table("COLR"))
+	if nc := f.NormalizedCoords(); nc != nil {
+		coords := make([]int16, len(nc))
+		for i, x := range nc {
+			coords[i] = int16(math.Round(x * 16384)) // exact: multiples of 1/16384
+		}
+		c.colr.setCoords(coords)
+	}
 	if cbdt := data(f.Table("CBDT")); len(cbdt) >= 4 && (cbdt.u16(0) == 2 || cbdt.u16(0) == 3) {
 		c.cbdt = cbdt
 		c.cblc = data(f.Table("CBLC"))

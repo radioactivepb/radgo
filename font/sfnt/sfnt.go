@@ -15,10 +15,10 @@
 // points), whose advances have the HVAR deltas (or the phantom points'
 // when there is no HVAR) and whose Metrics have the MVAR deltas. The
 // results match HarfBuzz's. A Font from Parse is the default instance.
-// font/shape varies GDEF, GPOS and GSUB when given an instance. Not
-// covered: CFF2 outlines (Parse refuses CFF2-only fonts), variations of
-// Kern and of COLR (font/color), vertical metrics (VVAR) and Subset,
-// which always writes the default instance.
+// font/shape (GDEF, GPOS, GSUB) and font/color (COLR) vary when given an
+// instance. Not covered: CFF2 outlines (Parse refuses CFF2-only fonts),
+// variations of Kern, vertical metrics (VVAR) and Subset, which always
+// writes the default instance.
 //
 // # Status
 //

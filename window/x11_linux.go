@@ -117,14 +117,17 @@ type x11Window struct {
 	pop   *x11Popup // nil for a top-level window
 	// orgX and orgY are the window's root position, as last seen.
 	orgX, orgY int
-	// rootX and rootY are a top-level's root position as of its last
-	// ConfigureNotify, and mon the monitor it is on; geomDirty means it
-	// was configured since (x11monitor_linux.go).
+	// rootX and rootY are a top-level's root position as read in the
+	// batch of its last ConfigureNotify, and mon the monitor it is on;
+	// geomDirty means it was configured since (x11monitor_linux.go).
 	rootX, rootY int
 	mon          x11.Monitor
 	geomDirty    bool
 	// rootFresh means topMoved has just read rootX and rootY, so the
-	// next findMonitor need not ask the server again.
+	// next findMonitor need not ask the server again. It is always used
+	// by the updateMonitors at the end of the same dispatch. The read is
+	// at least as new as every event in the batch, because the server
+	// answers requests in order.
 	rootFresh bool
 
 	pxW, pxH   int // window size in device pixels

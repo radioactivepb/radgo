@@ -221,11 +221,29 @@ const maxOutgoing = 16
 // not own (such as a root window, for Xft.dpi). An INCR transfer to win
 // then adds PropertyChangeMask to mask while it runs and puts mask back
 // when it ends, instead of replacing the mask and clearing it.
+//
+// Call Watch again whenever the client changes its mask on win, and
+// call it from the goroutine that calls Handle. A transfer running on
+// win at that moment gets PropertyChangeMask added back at once if mask
+// lacks it, and its end restores the new mask, not the old one.
 func (s *Selections) Watch(win, mask uint32) {
 	if s.watched == nil {
 		s.watched = map[uint32]uint32{}
 	}
 	s.watched[win] = mask
+	if s.sending(win) {
+		s.listen(win)
+	}
+}
+
+// sending reports whether an outgoing transfer to win is running.
+func (s *Selections) sending(win uint32) bool {
+	for _, x := range s.out {
+		if x.win == win {
+			return true
+		}
+	}
+	return false
 }
 
 // isRoot reports whether win is a root window of the server.
@@ -239,7 +257,8 @@ func (s *Selections) isRoot(win uint32) bool {
 }
 
 // listen selects PropertyChangeMask on the requestor of a transfer, on
-// top of any mask the rest of the client relies on.
+// top of any mask the rest of the client relies on. serve calls it only
+// for the first transfer to a window; later ones share that mask.
 func (s *Selections) listen(win uint32) {
 	if win == s.win {
 		return
@@ -596,12 +615,9 @@ func (s *Selections) remove(x *incrOut) {
 // window once no transfer to it is left.
 func (s *Selections) drop(x *incrOut) {
 	s.remove(x)
-	for _, y := range s.out {
-		if y.win == x.win {
-			return
-		}
+	if !s.sending(x.win) {
+		s.unlisten(x.win)
 	}
-	s.unlisten(x.win)
 }
 
 // endOn ends the outgoing transfer on win and prop, if one is running.
@@ -691,39 +707,66 @@ func (s *Selections) serve(r SelectionRequestEvent) {
 		return
 	}
 	incr := len(data) > s.Chunk && format == 8
+	// listening: our mask on the requestor already has PropertyChangeMask
+	// in it, from a transfer to it that is still running or that the new
+	// one replaces.
+	listening := s.sending(r.Requestor)
 	if x := s.outgoing(r.Requestor, prop); x != nil {
 		// One transfer per window and property: a new request means the
 		// requestor gave up on the old one, so it ends, whatever the
 		// new answer's size. Left running, its next chunk would land on
 		// the new answer's property once the requestor deletes that.
 		if incr {
-			s.remove(x) // the new transfer selects the same events again
+			s.remove(x) // the new transfer keeps the same mask
 		} else {
 			s.drop(x)
 		}
 	}
 	if incr {
 		if len(s.out) >= maxOutgoing {
-			// Make room by ending the transfer that has gone longest
-			// without progress: it is the likeliest to be abandoned,
-			// while the new request is likely the user's paste.
-			// Refusing the new one instead would let stalled requestors
-			// block every paste until Expire.
-			old := s.out[0]
-			for _, y := range s.out[1:] {
-				if y.last.Before(old.last) {
-					old = y
+			if old := s.victim(); old != nil {
+				s.drop(old)
+				if old.win == r.Requestor && !s.sending(r.Requestor) {
+					listening = false // drop put the old mask back
 				}
 			}
-			s.drop(old)
 		}
-		s.listen(r.Requestor)
+		if !listening {
+			s.listen(r.Requestor)
+		}
 		s.c.ChangeProperty32(r.Requestor, prop, s.atoms.incr, uint32(min(len(data), 1<<31-1)))
 		s.out = append(s.out, &incrOut{win: r.Requestor, prop: prop, typ: typ, data: data, last: time.Now()})
 	} else {
 		s.c.ChangeProperty(r.Requestor, prop, typ, format, data)
 	}
 	n.Property = prop
+}
+
+// victim picks the outgoing transfer to end when a new one would pass
+// maxOutgoing: among the transfers to the requestor window that has the
+// most of them, the one that has gone longest without progress. A
+// client flooding requests from one window thus ends only its own
+// transfers, not another app's paste that is making progress, while a
+// stalled transfer is still the first to go among equals. Refusing the
+// new request instead would let stalled requestors block every paste
+// until Expire.
+//
+// This does not stop a client that spreads its requests over 16 or more
+// windows, or names other clients' windows: X11 lets any client do that
+// (or simply take the selection), so it is not defended here.
+func (s *Selections) victim() *incrOut {
+	count := map[uint32]int{}
+	for _, x := range s.out {
+		count[x.win]++
+	}
+	var old *incrOut
+	for _, x := range s.out {
+		if old == nil || count[x.win] > count[old.win] ||
+			(count[x.win] == count[old.win] && x.last.Before(old.last)) {
+			old = x
+		}
+	}
+	return old
 }
 
 // Close destroys the selection window, which gives up the selections.

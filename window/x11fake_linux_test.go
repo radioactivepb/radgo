@@ -389,3 +389,49 @@ func TestX11FakeShmCompletionQueuedNotFull(t *testing.T) {
 		t.Fatalf("damage put sent %dx%d, want 4x4", pw, ph)
 	}
 }
+
+// A failed AttachFd switches MIT-SHM off for new buffers only: a window
+// that already has a shared buffer keeps using ShmPutImage, and its
+// completions must still be recognised, or each put is taken for a failed
+// one and every later present sends the whole window (#73, review 6378 S1).
+func TestX11FakeShmOffKeepsDamage(t *testing.T) {
+	var mu sync.Mutex
+	attaches := 0
+	s, a, xb := x11Fake(t, x11test.Options{Shm: true, Handle: func(r *x11test.Request) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Major == x11test.ShmMajor && r.Minor == x11test.ShmAttachFd {
+			attaches++
+			if attaches == 2 {
+				r.C.Error(r.Seq, x11test.BadAccess, x11test.ShmMajor, x11test.ShmAttachFd, 0)
+				return true
+			}
+		}
+		return false
+	}})
+	w, ww := x11FakeWindow(t, a)
+	small := gfx.Rect{X: 8, Y: 8, W: 4, H: 4}
+	x11FakeFrame(t, s, a, w, gfx.RGB(255, 0, 0))
+	w2, ww2 := x11FakeWindow(t, a)
+	x11FakeFrame(t, s, a, w2, gfx.RGB(255, 0, 0)) // its AttachFd fails
+	if xb.shm != nil || ww2.buf.shared || !ww.buf.shared {
+		t.Fatalf("setup: shm on %v, second shared %v, first shared %v; want false, false, true",
+			xb.shm != nil, ww2.buf.shared, ww.buf.shared)
+	}
+
+	x11FakeDamage(t, s, a, w, gfx.RGB(0, 0, 255), small)
+	if ww.full {
+		t.Fatal("first window wants a full present after a completed damage put")
+	}
+	x11FakeDamage(t, s, a, w, gfx.RGB(0, 255, 0), small)
+	puts := shmPuts(s)
+	if len(puts) != 3 {
+		t.Fatalf("%d ShmPutImage requests, want 3", len(puts))
+	}
+	want := [][2]int{{64, 48}, {4, 4}, {4, 4}}
+	for i, p := range puts {
+		if pw, ph := putSize(p); pw != want[i][0] || ph != want[i][1] {
+			t.Fatalf("put %d sent %dx%d, want %dx%d", i, pw, ph, want[i][0], want[i][1])
+		}
+	}
+}

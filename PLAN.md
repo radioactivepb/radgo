@@ -783,7 +783,12 @@ surrogates, mouse/capture/leave/X buttons/wheel, per-monitor DPI v2 with
 WM_DPICHANGED, min/max size, maximize/minimize/fullscreen, cursors,
 clipboard, DIB-section present with damage, dark title bar and
 appearance/accent from the registry, file dialogs (comdlg32, modal),
-`Window.Native` = HWND.
+`Window.Native` = HWND. Live resize and move (#48, branch
+desk/win-live-resize): the windows run on a UI thread of their own
+(window/uithread.go) that hands control back and forth with the app's
+goroutine, so during Windows' size/move modal loop a timer and WM_SIZE
+answer the app's Poll and the app draws from inside the loop; not yet
+run on real Windows.
 
 Next, in order:
 1. Josh runs `examples/widgets` on real Windows (GOOS=windows go build
@@ -808,7 +813,8 @@ Design notes (from the first pass; popups and IME not built yet):
 - One process-wide window class and one NewCallback wndproc (callbacks
   are never freed), dispatching through an HWND table; windows created
   mid-CreateWindowEx are found by an id passed as lpParam
-  (WM_NCCREATE). NewApp locks its goroutine to the OS thread.
+  (WM_NCCREATE). NewApp does not lock its goroutine to an OS thread; the
+  windows live on a UI thread of their own (window/uithread.go).
 - wait: PeekMessage/TranslateMessage/DispatchMessage drain, then
   MsgWaitForMultipleObjectsEx(QS_ALLINPUT, MWMO_INPUTAVAILABLE) bounded
   by the timeout and frame timers; wake = PostMessage to a
@@ -852,9 +858,9 @@ Design notes (from the first pass; popups and IME not built yet):
 - Desktop: appearance from HKCU ...\Themes\Personalize
   AppsUseLightTheme, accent from DWM, refresh on WM_SETTINGCHANGE
   "ImmersiveColorSet"; dark title bar via DWMWA_USE_IMMERSIVE_DARK_MODE.
-- Known limit (same as macOS): no redraw during the modal move/resize
-  loop; WM_PAINT re-blits the last frame. Live resize would need the
-  message pump on its own thread.
+- Live resize and move: the message pump runs on its own UI thread, so
+  the app keeps drawing during the modal move/resize loop (macOS still
+  does not). Not yet run on real Windows.
 
 Order: finish sys/win32 (+ struct size tests, Example) -> window
 backend (window, loop, input, DPI, clipboard, cursor, present) ->

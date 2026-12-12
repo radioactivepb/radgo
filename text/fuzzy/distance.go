@@ -24,7 +24,8 @@ const DefaultMaxDistanceCells = 16 << 20
 // DefaultMaxDistanceCells it returns false and a *LimitError wrapping
 // ErrTooLarge. It is safe for concurrent use and retains nothing.
 //
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
+// Not implemented yet: it returns false and an error matching
+// errors.ErrUnsupported.
 func WithinDistance(a, b string, k int, transpositions bool) (bool, error) {
 	_, _, _, _ = a, b, k, transpositions
 	return false, errUnimplemented

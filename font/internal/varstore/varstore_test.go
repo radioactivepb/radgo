@@ -1,0 +1,159 @@
+package varstore
+
+import (
+	"encoding/binary"
+	"testing"
+)
+
+// store builds an item variation store with one axis, two regions (peak
+// -1 and peak +1) and one item variation data subtable of the given
+// word count and rows.
+func store(wordCount uint16, rows [][]int32) []byte {
+	be := binary.BigEndian
+	var b []byte
+	u16 := func(v int) { b = be.AppendUint16(b, uint16(v)) }
+	u32 := func(v int) { b = be.AppendUint32(b, uint32(v)) }
+	u16(1)  // format
+	u32(12) // region list
+	u16(1)  // one data subtable
+	u32(12 + 4 + 12)
+	// Region list at 12: 1 axis, 2 regions.
+	u16(1)
+	u16(2)
+	u16(-0x4000 & 0xFFFF)
+	u16(-0x4000 & 0xFFFF)
+	u16(0)
+	u16(0)
+	u16(0x4000)
+	u16(0x4000)
+	// Item variation data.
+	u16(len(rows))
+	u16(int(wordCount))
+	u16(2)
+	u16(0)
+	u16(1)
+	long := wordCount&0x8000 != 0
+	wc := int(wordCount & 0x7FFF)
+	for _, r := range rows {
+		for i, v := range r {
+			switch {
+			case i < wc && long:
+				u32(int(v))
+			case i < wc || long:
+				u16(int(v))
+			default:
+				b = append(b, byte(int8(v)))
+			}
+		}
+	}
+	return b
+}
+
+func TestDelta(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		wc   uint16
+		rows [][]int32
+	}{
+		{"bytes", 0, [][]int32{{10, -20}, {-7, 100}}},
+		{"words", 2, [][]int32{{1000, -2000}, {-7, 30000}}},
+		{"mixed", 1, [][]int32{{1000, -20}, {-7000, 100}}},
+		{"long", 0x8002, [][]int32{{100000, -20}, {-7, -70000}}},
+		{"long mixed", 0x8001, [][]int32{{100000, -20}, {-7, 30000}}},
+	} {
+		rows := tc.rows
+		s := Parse(store(tc.wc, rows))
+		if s == nil {
+			t.Fatalf("%s: Parse failed", tc.name)
+		}
+		for _, c := range []int16{-0x4000, -0x2000, 0, 0x2000, 0x4000} {
+			sc := s.Scalars([]int16{c})
+			for item, r := range rows {
+				var want float32
+				switch {
+				case c < 0:
+					want = float32(r[0]) * float32(-c) / 0x4000
+				case c > 0:
+					want = float32(r[1]) * float32(c) / 0x4000
+				}
+				if got := s.Delta(0, item, sc); got != want {
+					t.Errorf("%s: coord %d item %d: delta %v, want %v", tc.name, c, item, got, want)
+				}
+			}
+		}
+		sc := s.Scalars([]int16{0x4000})
+		if s.Delta(0, 2, sc) != 0 || s.Delta(1, 0, sc) != 0 || s.DeltaIndex(0xFFFFFFFF, sc) != 0 || s.Delta(-1, 0, sc) != 0 {
+			t.Errorf("%s: missing items have deltas", tc.name)
+		}
+		if s.DeltaIndex(1, sc) != s.Delta(0, 1, sc) {
+			t.Errorf("%s: DeltaIndex disagrees with Delta", tc.name)
+		}
+	}
+}
+
+func TestRegionAxisScalar(t *testing.T) {
+	for _, tc := range []struct {
+		coord, start, peak, end int
+		want                    float32
+	}{
+		{0, 0, 0, 0, 1},
+		{100, 0, 0x4000, 0x4000, 100.0 / 0x4000},
+		{0, 0, 0x4000, 0x4000, 0},
+		{-100, 0, 0x4000, 0x4000, 0},
+		{0x3000, 0x1000, 0x2000, 0x3000, 0},
+		{0x2800, 0x1000, 0x2000, 0x3000, 0.5},
+		{0x1800, 0x1000, 0x2000, 0x3000, 0.5},
+		{0x1800, 0x2000, 0x1000, 0x3000, 1},  // start > peak: invalid, 1
+		{0x1800, -0x1000, 0x2000, 0x3000, 1}, // crosses zero: invalid, 1
+	} {
+		if got := RegionAxisScalar(tc.coord, tc.start, tc.peak, tc.end); got != tc.want {
+			t.Errorf("RegionAxisScalar(%#x, %#x, %#x, %#x) = %v, want %v", tc.coord, tc.start, tc.peak, tc.end, got, tc.want)
+		}
+	}
+}
+
+func TestDeltaSetMap(t *testing.T) {
+	// Format 0, 2-byte entries with 4 inner bits: (1, 2), (3, 15).
+	m := ParseDeltaSetMap([]byte{0, 0x13, 0, 2, 0x00, 0x12, 0x00, 0x3F})
+	if m == nil {
+		t.Fatal("ParseDeltaSetMap failed")
+	}
+	for _, tc := range []struct{ i, outer, inner int }{{0, 1, 2}, {1, 3, 15}, {5, 3, 15}, {-1, 1, 2}} {
+		if o, in := m.Lookup(tc.i); o != tc.outer || in != tc.inner {
+			t.Errorf("Lookup(%d) = (%d, %d), want (%d, %d)", tc.i, o, in, tc.outer, tc.inner)
+		}
+	}
+	var nilMap *DeltaSetMap
+	if o, in := nilMap.Lookup(0x30005); o != 3 || in != 5 {
+		t.Errorf("identity Lookup = (%d, %d)", o, in)
+	}
+	if ParseDeltaSetMap([]byte{0, 0x13, 0, 3, 0, 0}) != nil {
+		t.Error("a map longer than its data parsed")
+	}
+	if ParseDeltaSetMap([]byte{2, 0, 0, 0}) != nil {
+		t.Error("format 2 parsed")
+	}
+}
+
+// FuzzStore checks that hostile stores and maps never panic and that
+// every delta is finite.
+func FuzzStore(f *testing.F) {
+	f.Add(store(1, [][]int32{{10, -20}, {-7, 100}}), []byte{0, 0x13, 0, 2, 0x00, 0x12, 0x00, 0x3F})
+	f.Add(store(0x8001, [][]int32{{100000, -20}}), []byte{1, 0x3F, 0, 0, 0, 1, 0, 0, 0, 1})
+	f.Fuzz(func(t *testing.T, b, m []byte) {
+		s := Parse(b)
+		dm := ParseDeltaSetMap(m)
+		for _, c := range [][]int16{{-0x4000}, {0x2000, -0x1000}, {0x4000, 0x4000, 0x4000}} {
+			sc := s.Scalars(c)
+			if len(sc) != s.NumRegions() {
+				t.Fatalf("%d scalars for %d regions", len(sc), s.NumRegions())
+			}
+			for i := range 8 {
+				o, in := dm.Lookup(i)
+				if d := s.Delta(o, in, sc); d != d {
+					t.Fatal("NaN delta")
+				}
+			}
+		}
+	})
+}

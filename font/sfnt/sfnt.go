@@ -15,10 +15,10 @@
 // points), whose advances have the HVAR deltas (or the phantom points'
 // when there is no HVAR) and whose Metrics have the MVAR deltas. The
 // results match HarfBuzz's. A Font from Parse is the default instance.
-// Not covered: CFF2 outlines (Parse refuses CFF2-only fonts), variations
-// of kerning and of the GDEF, GPOS, GSUB and COLR tables (font/shape and
-// font/color read those), vertical metrics (VVAR) and Subset, which
-// always writes the default instance.
+// font/shape varies GDEF, GPOS and GSUB when given an instance. Not
+// covered: CFF2 outlines (Parse refuses CFF2-only fonts), variations of
+// Kern and of COLR (font/color), vertical metrics (VVAR) and Subset,
+// which always writes the default instance.
 //
 // # Status
 //
@@ -361,7 +361,7 @@ func (f *Font) Metrics() Metrics {
 	}
 	if f.varied() && f.vf.mvar != nil {
 		add := func(v *int, t string) {
-			*v = int(math.Round(float64(*v) + float64(f.vf.mvar.delta(tag(t), f.inst.mvar))))
+			*v = int(roundf(float32(*v) + f.vf.mvar.delta(tag(t), f.inst.mvar)))
 		}
 		add(&m.Ascent, "hasc")
 		add(&m.Descent, "hdsc")
@@ -428,8 +428,8 @@ func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int) {
 	advance = f.AdvanceWidth(g)
 	_, lsb = f.hmtxMetrics(g)
 	if h := f.vf.hvar; h != nil && h.lsbMap != nil {
-		o, i := h.lsbMap.lookup(int(g))
-		return advance, lsb + int(math.Round(float64(h.store.delta(o, i, f.inst.hvar))))
+		o, i := h.lsbMap.Lookup(int(g))
+		return advance, lsb + int(roundf(h.store.Delta(o, i, f.inst.hvar)))
 	}
 	if f.glyf == nil || f.vf.gvar == nil {
 		return advance, lsb
@@ -438,7 +438,7 @@ func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int) {
 	defer outlinePool.Put(o)
 	if err := f.LoadGlyph(g, o); err == nil && len(o.Segments) > 0 {
 		xMin, _, _, _ := o.Bounds()
-		lsb = int(math.Round(float64(xMin)))
+		lsb = int(roundf(xMin))
 	}
 	return advance, lsb
 }
@@ -454,8 +454,8 @@ func (f *Font) AdvanceWidth(g GlyphID) int {
 		return adv
 	}
 	if h := f.vf.hvar; h != nil {
-		o, i := h.advMap.lookup(int(g))
-		return max(0, adv+int(math.Round(float64(h.store.delta(o, i, f.inst.hvar)))))
+		o, i := h.advMap.Lookup(int(g))
+		return max(0, adv+int(roundf(h.store.Delta(o, i, f.inst.hvar))))
 	}
 	if f.glyf == nil || f.vf.gvar == nil {
 		return adv
@@ -468,7 +468,7 @@ func (f *Font) AdvanceWidth(g GlyphID) int {
 	if err != nil {
 		return adv
 	}
-	return max(0, int(math.Round(float64(ph[1]-ph[0]))))
+	return max(0, int(roundf(ph[1]-ph[0])))
 }
 
 // hmtxMetrics returns the default instance's advance and left side

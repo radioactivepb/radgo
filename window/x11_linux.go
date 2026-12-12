@@ -329,6 +329,9 @@ func (b *x11Backend) wait(timeout time.Duration) error {
 			return err
 		}
 		b.dispatch(b.c.Events())
+		// After the dispatch: when the wait ran out, the timeout above
+		// was 0 and the source's messages queued meanwhile were read.
+		b.dropExpired()
 		b.pace()
 		b.app.takePosted()
 		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {
@@ -515,7 +518,8 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		{Bit: x11.CWBitGravity, Val: 1}, // NorthWest: keep the pixels on resize
 		{Bit: x11.CWEventMask, Val: x11.KeyPressMask | x11.KeyReleaseMask | x11.ButtonPressMask |
 			x11.ButtonReleaseMask | x11.EnterWindowMask | x11.LeaveWindowMask | x11.PointerMotionMask |
-			x11.ExposureMask | x11.StructureNotifyMask | x11.FocusChangeMask | x11.PropertyChangeMask},
+			x11.ExposureMask | x11.StructureNotifyMask | x11.FocusChangeMask | x11.PropertyChangeMask |
+			x11.KeymapStateMask},
 	}
 	if b.cmap != 0 {
 		vals = append(vals, struct{ Bit, Val uint32 }{x11.CWColormap, b.cmap})
@@ -1045,6 +1049,10 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			b.shmCompletion(ev)
 			continue
 		}
+		if code == x11.EvKeymapNotify { // it has no window field
+			b.escKeymap(x11.DecodeKeymap(ev))
+			continue
+		}
 		if code == x11.EvMappingNotify {
 			if ev[4] != 2 { // keyboard or modifier mapping, not the pointer's
 				b.loadKeymap()
@@ -1146,10 +1154,6 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 {
 				continue
 			}
-			// The release of the Escape that cancelled a drag goes with
-			// the focus; without this the next Escape would be taken
-			// for it and swallowed.
-			b.dnd.escKey = 0
 			if b.kbFocus == ww {
 				for _, kc := range append([]uint8(nil), b.keysDown...) {
 					b.key(ww, kc, b.state, false, false)

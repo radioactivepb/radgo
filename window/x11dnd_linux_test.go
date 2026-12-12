@@ -149,3 +149,44 @@ func TestX11DropFakeLimits(t *testing.T) {
 		t.Error("a position from another source was reported")
 	}
 }
+
+// TestX11DragUngrabWithPopupGrab (N17 of #47 comment 6444): a drag's
+// release outside its window ends the press's implicit grab, and the
+// one ungrab crossing that follows is not the app's. While a popup
+// holds the app's pointer grab there is no implicit grab to end, so no
+// crossing is to be dropped: a later ungrab crossing (the popup's own)
+// is the app's. Nor is there one when the popup's grab was held at the
+// press and ended during the drag with the button still down (N20 of
+// #76 comment 6486).
+func TestX11DragUngrabWithPopupGrab(t *testing.T) {
+	s, a, xb := x11Fake(t, x11test.Options{})
+	_, ww := x11FakeWindow(t, a)
+	for _, tc := range []struct {
+		name               string
+		atPress, atRelease bool // the popup holds the pointer grab
+		drop               bool // the ungrab crossing is the drag's
+	}{
+		{"no grab", false, false, true},
+		{"grab held", true, true, false},
+		{"grab ended during the drag", true, false, false},
+	} {
+		var dropped bool
+		x11Watchdog(t, s, func() {
+			defer func() { xb.ptrGrab = false }()
+			xb.ptrGrab = tc.atPress
+			xb.dndPress(ww, x11.InputEvent{Detail: 1, RootX: 150, RootY: 150, X: 50, Y: 50})
+			xb.dnd.out = &x11Drag{win: ww, byButton: true}
+			defer func() { xb.dnd.out = nil }()
+			xb.ptrGrab = tc.atRelease
+			rel := x11.InputEvent{Detail: 1, State: 0x100, RootX: 500, RootY: 500, X: 400, Y: 400}
+			if !xb.dragging(ww, x11.EvButtonRelease, rel) {
+				t.Fatal("release not taken by the drag")
+			}
+			ungrab := x11.InputEvent{Mode: 2, RootX: 500, RootY: 500, X: 400, Y: 400}
+			dropped = xb.dragging(ww, x11.EvEnterNotify, ungrab)
+		})
+		if dropped != tc.drop {
+			t.Errorf("%s: ungrab crossing dropped %v, want %v", tc.name, dropped, tc.drop)
+		}
+	}
+}

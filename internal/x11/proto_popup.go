@@ -103,21 +103,28 @@ func (c *Conn) UngrabKeyboard() error { return c.oneID(opUngrabKeyboard, 0) }
 // ClearInputShape makes win's input region empty with the SHAPE
 // extension (1.1 or later), so pointer input falls through it. It
 // reports whether the server could do it.
+//
+// The version is asked once per connection; a failed query is asked
+// again next time.
 func (c *Conn) ClearInputShape(win uint32) bool {
 	x, err := c.QueryExtension("SHAPE")
-	if err != nil || !x.Present {
+	if err != nil || !x.Present || c.shapeInput < 0 {
 		return false
 	}
-	ck, err := c.sendReply(x.MajorOpcode, 0, nil) // ShapeQueryVersion
-	if err != nil {
-		return false
-	}
-	r, err := c.reply(ck)
-	if err != nil {
-		return false
-	}
-	if major, minor := le.Uint16(r[8:]), le.Uint16(r[10:]); major < 1 || (major == 1 && minor < 1) {
-		return false
+	if c.shapeInput == 0 {
+		ck, err := c.sendReply(x.MajorOpcode, 0, nil) // ShapeQueryVersion
+		if err != nil {
+			return false
+		}
+		r, err := c.reply(ck)
+		if err != nil {
+			return false
+		}
+		c.shapeInput = 1
+		if major, minor := le.Uint16(r[8:]), le.Uint16(r[10:]); major < 1 || (major == 1 && minor < 1) {
+			c.shapeInput = -1
+			return false
+		}
 	}
 	var e enc
 	e.u8(0) // ShapeSet

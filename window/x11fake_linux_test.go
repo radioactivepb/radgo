@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -448,9 +449,14 @@ func TestX11FakeShmOffKeepsDamage(t *testing.T) {
 // With a popup open, a ConfigureNotify on its top-level costs one
 // TranslateCoordinates round trip, not two: topMoved's reply also serves
 // findMonitor (#47 N3).
+//
+// The position is answered only once the setup is done (#60 comment 6428
+// N1), so the check of rootX and rootY fails when topMoved does not store
+// what it read.
 func TestX11FakeConfigureOneTranslate(t *testing.T) {
+	var live atomic.Bool
 	s, a, xb := x11Fake(t, x11test.Options{Handle: func(r *x11test.Request) bool {
-		if r.Major != 40 {
+		if r.Major != 40 || !live.Load() {
 			return false
 		}
 		// TranslateCoordinates: the window is at 100,200 on the root.
@@ -474,12 +480,16 @@ func TestX11FakeConfigureOneTranslate(t *testing.T) {
 		return n
 	}
 	before := translates()
+	if ww.rootX == 100 && ww.rootY == 200 {
+		t.Fatal("rootX, rootY already 100, 200 before the ConfigureNotify")
+	}
 	ev := make([]byte, 32)
 	ev[0] = 22 // ConfigureNotify
 	binary.LittleEndian.PutUint32(ev[4:], uint32(ww.id))
 	binary.LittleEndian.PutUint32(ev[8:], uint32(ww.id))
 	binary.LittleEndian.PutUint16(ev[20:], 64)
 	binary.LittleEndian.PutUint16(ev[22:], 48)
+	live.Store(true)
 	x11Watchdog(t, s, func() { xb.dispatch([][]byte{ev}) })
 	if got := translates() - before; got != 1 {
 		t.Fatalf("%d TranslateCoordinates for one ConfigureNotify, want 1", got)

@@ -370,3 +370,74 @@ func TestParseProperty(t *testing.T) {
 		t.Error("short reply parsed")
 	}
 }
+
+// markServer answers InternAtom and GetInputFocus and ignores every other
+// request, for tests that walk the sequence number to the sync mark.
+func markServer(t *testing.T) *Conn {
+	return fakeServer(t, func(req []byte, seq uint16, w io.Writer) {
+		r := make([]byte, 32)
+		le.PutUint16(r[2:], seq)
+		switch req[0] {
+		case opInternAtom, opGetInputFocus:
+			r[0] = 1
+			le.PutUint32(r[8:], 42)
+			w.Write(r)
+		}
+	})
+}
+
+// toMark sends void requests until the next request is number 0xff00,
+// where the connection syncs to keep 16-bit sequence numbers widenable.
+func toMark(t *testing.T, c *Conn) {
+	t.Helper()
+	const opNoOperation = 127
+	for c.seq+1 < 0xff00 {
+		if _, err := c.send(opNoOperation, 0, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// withTimeout fails the test if f does not return in time.
+func withTimeout(t *testing.T, f func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { f(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out")
+	}
+}
+
+// A request with a reply that lands on the sync mark must get its reply.
+func TestReplyOnSyncMark(t *testing.T) {
+	c := markServer(t)
+	toMark(t, c)
+	var a uint32
+	var err error
+	withTimeout(t, func() { a, err = c.InternAtom("X", false) })
+	if err != nil || a != 42 {
+		t.Fatalf("atom %d %v", a, err)
+	}
+}
+
+// A fence that lands on the sync mark must still report done.
+func TestFenceOnSyncMark(t *testing.T) {
+	c := markServer(t)
+	toMark(t, c)
+	f, err := c.NewFence()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := false
+	withTimeout(t, func() {
+		for i := 0; i < 200 && !done; i++ {
+			c.Wait(10 * time.Millisecond)
+			done = c.Done(f)
+		}
+	})
+	if !done {
+		t.Fatal("fence on the sync mark never done")
+	}
+}

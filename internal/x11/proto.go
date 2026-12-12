@@ -373,6 +373,9 @@ func (c *Conn) PutImageFunc(drawable, gc uint32, w, h uint16, x, y int16, depth 
 	if c.err != nil {
 		return c.err
 	}
+	if err := c.syncMark(); err != nil {
+		return err
+	}
 	c.out = append(c.out, hdr...)
 	c.out = append(c.out, e...)
 	start := len(c.out)

@@ -4,7 +4,8 @@ Design for radui issue #51. Status: design only, nothing built. Written
 2026-12-12 against main 02f5569 and the pending API of radui #5
 (`origin/feat/5-a11y-open-ctx`, `a11y.Open(ctx, *Options)`). Revised the
 same day for the review in #51 comment 5807 and the lead's decisions in
-#51 comment 5775; section 16 lists what changed.
+#51 comment 5775, and again for the re-review in #51 comment 5826;
+section 16 lists what changed.
 
 Today `a11y.Open` returns `ErrUnsupported` on Windows (`open_other.go`), so
 Narrator and NVDA read nothing in a radui window. This document says how to
@@ -203,12 +204,16 @@ window until a UIA client appears or `RADUI_A11Y` forces the adapter on;
 that is no worse than the `DefWindowProc` answer it gets today.
 
 On `WM_DESTROY`: under `rootsMu`, remove the root from `roots` and mark
-it dead (every method then returns `UIA_E_ELEMENTNOTAVAILABLE`); unlock;
-then call `UiaReturnRawElementProvider(hwnd, 0, 0, 0)`. The map's
-reference to the root is handed to the adapter thread, which disconnects
-the provider and releases it (section 8.4). That does not happen here,
-because `UiaDisconnectProvider` can block and fails inside a sent
-message.
+it dead (it then answers only the identity calls of section 8.4; every
+other method returns `UIA_E_ELEMENTNOTAVAILABLE`); unlock; then call
+`UiaReturnRawElementProvider(hwnd, 0, 0, 0)`. That call is the
+documented cleanup for a window's providers, and it is the whole
+cleanup of the root: the root is never passed to
+`UiaDisconnectProvider` (section 8.4 says why). The map's reference to
+the root and the window's cached elements are handed to the adapter
+thread, which disconnects the elements and releases them and the root.
+That does not happen here, because `UiaDisconnectProvider` can block
+and fails inside a sent message.
 
 `Update(win, t)` calls `Options.Native(win)` (as on macOS), finds or
 creates the root for that HWND and binds it to `(adapter, win)` under
@@ -275,8 +280,16 @@ Behaviour:
   order (one shared `exposedChildren` helper, also used by events).
   Children whose ID is missing from `Nodes` are skipped, as on Linux.
 - `GetRuntimeId`: NULL for the root; `{UiaAppendRuntimeId (3), high 32
-  bits of Node.ID, low 32 bits}` for others. Widget IDs use all 64 bits,
-  so two ints are needed.
+  bits of Node.ID, low 32 bits, Role}` for others. Widget IDs use all 64
+  bits, so two ints are needed. The role is part of the ID because it is
+  part of the element cache's key (section 8.3): a node whose role
+  changes gets a new object, and the page below requires an ID that is
+  unique within the fragment, so the old object and the new one must not
+  share one. A runtime ID may have any length. The value is fixed when
+  the object is created and is answered for the object's whole life,
+  also after it is dead (section 8.4). `AutomationId` stays the bare
+  node ID (section 5.2), so an automated test finds the element by the
+  same ID before and after a role change.
   https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/nf-uiautomationcore-irawelementproviderfragment-getruntimeid
 - `get_BoundingRectangle`: screen rectangle in physical pixels
   (`UiaRect`, four doubles, through the out pointer:
@@ -290,8 +303,13 @@ Behaviour:
   for the root itself. Reuse the hit-testing rule of
   `atspi_linux.go` (`hit`), moved to an untagged file.
 - `GetFocus`: the provider of `Tree.Focus`, or NULL.
-- A node that is gone from the latest tree: every method returns
-  `UIA_E_ELEMENTNOTAVAILABLE` (0x80040201). Error codes:
+- A node that is gone from the latest tree (its object is "dead"):
+  `QueryInterface`, `AddRef`, `Release`, `get_ProviderOptions` and
+  `GetRuntimeId` go on answering as before, from values fixed when the
+  object was created; every other method returns
+  `UIA_E_ELEMENTNOTAVAILABLE` (0x80040201). The identity calls must
+  survive because `UiaDisconnectProvider` needs them (section 8.4).
+  Error codes:
   https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-error-codes
 
 `IRawElementProviderAdviseEvents` is not implemented;
@@ -313,8 +331,12 @@ Two different questions are kept apart:
   to the role table in 5.1). COM requires that the set of interfaces an
   object answers for stays the same for its whole life, and UIA keeps
   the pattern pointer it was given. A node whose role changes between
-  trees gets a new object (the cache key includes the role), and the old
-  one answers `UIA_E_ELEMENTNOTAVAILABLE`.
+  trees gets a new object with a new runtime ID (the cache key and the
+  runtime ID both include the role, sections 4.1 and 8.3). The old one
+  is dead: it keeps its own runtime ID, answers
+  `UIA_E_ELEMENTNOTAVAILABLE` for everything but the identity calls,
+  and is disconnected (section 8.4). Clients are told as for a removed
+  and an added child (section 7).
 - **`GetPatternProvider` does the state checks**: the "Served when"
   column below is evaluated against the latest tree on every call.
 - A pattern method called while its pattern does not apply (a client
@@ -659,7 +681,10 @@ Functions:
 when the tree was made from the previous one (`Prev`), over all nodes
 otherwise. The result is a list of plain event records; the adapter
 thread turns records into calls, each with no lock held and each
-borrowing the provider pointer for the call (section 8.3).
+borrowing the provider pointer for the call (section 8.3). A record for
+a removed child carries the runtime ID that the removed object reported
+(with its old role), copied when the record is made, so it never names
+an ID that a live object has.
 
 Today's `diff` is not reusable as it stands: it is a method on the Linux
 adapter (`func (a *Adapter) diff`, `atspi_linux.go` line 365) that emits
@@ -686,6 +711,7 @@ any UIA code uses the shared part.
 | `Text.Caret`, `SelStart`, `SelEnd` | `UIA_Text_TextSelectionChangedEventId` (20014) |
 | one child added under a parent | StructureChanged `ChildAdded` on the child |
 | one child removed | StructureChanged `ChildRemoved` on the parent, with the child's runtime ID |
+| a node's `Role` changed (same `Node.ID`) | treated as that child removed plus a child added: `ChildRemoved` on the parent with the **old** runtime ID (old role), then `ChildAdded` on the new object. It counts as two changes under the parent, so together with any other change there it becomes the one `ChildrenInvalidated` of the next row. No property events are raised for the node in that update: the new object is read afresh |
 | several children added, removed or reordered under one parent | one StructureChanged `ChildrenInvalidated` on the parent |
 | a `RoleAlert` appears (not `Offscreen`) | `UiaRaiseNotificationEvent` with its name (kind Other, processing All, activity ID "radui.alert"); where that export is missing, `UIA_LiveRegionChangedEventId` (20024) |
 | a `RoleTooltip` appears | `UIA_ToolTipOpenedEventId` (20000) |
@@ -775,6 +801,16 @@ reference.
   role) owns one reference per cached element, so the same node always
   yields the same object, and events have a provider to name. `roots`
   owns one reference per root in the same way.
+- **Identity rule: an element's runtime ID is its cache key.** Within a
+  window the key is (node ID, role) and the runtime ID is
+  `{3, hi(ID), lo(ID), role}` (section 4.1), both set when the object
+  is created and never changed. So no two objects of a window, live or
+  dead, ever report the same runtime ID. This matters beyond tidiness:
+  a UIA core may disconnect by runtime ID. Wine's
+  `UiaDisconnectProvider` looks up its map by the provider's runtime ID
+  and disconnects every node filed under it, so if the old object of a
+  role change shared its ID with the new one, disconnecting the old one
+  would also cut off the object clients were just given.
 - **Out: a new reference.** Every interface pointer written through an
   out-parameter is `AddRef`'d before the method returns, and the caller
   releases it: `QueryInterface`, `GetPatternProvider`, `Navigate`,
@@ -831,9 +867,11 @@ its own reference. In both runs the root's count is the same after as
 before, and after teardown `live` is empty.
 
 After `Close`, or after a node disappears, UIA and its clients may still
-hold objects. Those objects stay pinned and valid and answer
-`UIA_E_ELEMENTNOTAVAILABLE`. They are freed when the last holder
-releases. A call can never land in freed memory, because neither the
+hold objects. Those objects stay pinned and valid. They are dead: they
+answer `IUnknown`, `get_ProviderOptions` and `GetRuntimeId` as before
+and `UIA_E_ELEMENTNOTAVAILABLE` for everything else (section 8.4). They
+are freed when the last holder releases. A call can never land in
+freed memory, because neither the
 object (pinned until zero) nor the vtable (global) goes away first.
 
 ### 8.4 Disconnecting
@@ -847,6 +885,43 @@ https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiaut
 `UiaDisconnectAllProviders` is **not** used: it acts on every provider in
 the process, including ones the app or a second Adapter owns.
 https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiautomationcoreapi-uiadisconnectallproviders
+
+**What a dead object still answers.** An object is marked dead (one
+atomic flag) before it is disconnected. A dead object keeps answering
+exactly three things, from values frozen when it was created, with no
+lock and no look at any tree:
+
+- `IUnknown`: `QueryInterface` (the same fixed set as ever), `AddRef`,
+  `Release`;
+- `get_ProviderOptions`: `ProviderOptions_ServerSideProvider`;
+- `GetRuntimeId`: the element's `{3, hi, lo, role}`, or NULL for a root.
+
+Every other method returns `UIA_E_ELEMENTNOTAVAILABLE`. The first draft
+and the first revision had a dead object refuse everything, and that
+would have made every disconnect a silent no-op: a UIA core has to
+identify a provider before it can disconnect it. Wine's
+`UiaDisconnectProvider` first builds a node from the provider, which
+fails at once if `get_ProviderOptions` fails, then asks for the runtime
+ID and returns `E_INVALIDARG` when there is none. Nothing is lost by
+answering: Microsoft's Remarks for `UiaDisconnectProvider` say that
+after it returns, UIA itself answers clients of that provider with
+`UIA_E_ELEMENTNOTAVAILABLE`.
+
+**Roots are not disconnected with `UiaDisconnectProvider`.** A root's
+own `GetRuntimeId` is NULL by contract (UIA derives the ID of a window's
+root from the HWND through the host provider), a dead root no longer
+names its host, and at `WM_DESTROY` the HWND is going away. Under Wine
+the call would return `E_INVALIDARG`. The root's cleanup is the
+documented one instead: `UiaReturnRawElementProvider(hwnd, 0, 0, NULL)`
+from `WM_DESTROY` (section 3.3), after which the adapter thread only
+releases the map's reference. For `Remove(win)` and `Close` with the
+window still open, the root is marked dead, its elements are
+disconnected, and the map's reference is released; whatever UIA still
+holds of the root stays pinned, answers the identity calls, and goes
+when UIA lets go. That is one small object per window. Whether the real
+core lets go before the window is destroyed is not known; gate A0
+records the root's count after the test's teardown (section 13.1) and
+it is listed under Risks.
 
 `Close` unregisters the hook, marks every root and element of this
 adapter dead, hands the list of objects to disconnect to the adapter
@@ -865,8 +940,9 @@ returns, and every close with a screen reader running would cost the
 full two seconds. If the process exits before the adapter thread is
 done, nothing is lost: the providers die with the process. If the app
 goes on (it closed the adapter, not itself), the disconnects finish at
-its next `Poll`, and until then the objects answer
-`UIA_E_ELEMENTNOTAVAILABLE`. A test with a fake UIA whose calls block
+its next `Poll`, and until then the objects answer as dead objects do
+(identity calls, otherwise `UIA_E_ELEMENTNOTAVAILABLE`). A test with a
+fake UIA whose calls block
 checks that `Close` still returns at once.
 
 ### 8.5 Panics
@@ -972,11 +1048,18 @@ objects, with any of our locks held.**
   host provider), and `Release` of our own objects by any route.
   `AddRef` of our own object is an atomic add and is allowed under a
   lock; the temporary-reference pattern in 8.3 depends on that.
-- No two of our locks are ever held at once. `liveMu` is a leaf by
-  construction (8.2); the others are taken one after another, never
+- `liveMu` is the only lock ever taken while another is held, and it
+  is a leaf. Creating an object inserts it into `live`, and objects are
+  created under `rootsMu` (the hook's "find or create", section 3.3) or
+  under the adapter mutex (a cache fill in `Navigate`, `GetFocus` and
+  the like). That nesting is safe by construction: while `liveMu` is
+  held the code only touches the map, calls nothing and takes no other
+  lock (8.2). All the other locks are taken one after another, never
   nested (`Update` locks `rootsMu`, unlocks, then locks the adapter
   mutex; a text range copies its offsets under its own mutex, unlocks,
-  then reads the snapshot). So there is no lock order to get wrong.
+  then reads the snapshot). So the only lock order is "anything, then
+  `liveMu`", and it cannot be got wrong. What the rule forbids is not
+  nesting as such: **no lock is held while calling out of Go.**
 
 Why the rule has to be this wide. Go's `sync.Mutex` is not reentrant: a
 thread that locks it twice deadlocks against itself. And UIA and OLE
@@ -1282,6 +1365,14 @@ Tests on Linux:
    where it started and `live` is empty after teardown. The same check
    runs for a `UiaRaise...` fake, for `UiaDisconnectProvider`, and for a
    `VT_UNKNOWN` array built with the fake `SafeArrayPutElement`.
+   The fake `UiaDisconnectProvider`, here and in item 10, behaves as a
+   real core does: it calls `get_ProviderOptions`, queries for the
+   fragment interface and calls `GetRuntimeId` on the provider it is
+   given, fails (and fails the test) when either call fails or the ID
+   is NULL, and then cuts off every provider it has filed under that
+   runtime ID. Every provider handed to it is already marked dead, so
+   this is the test that a dead object still identifies itself. The
+   test also asserts that no root is ever passed to it.
 10. **The lock rule.** Every call out of Go goes through one wrapper.
     In these tests its fake side re-enters the provider on the calling
     goroutine during every call out (reads a property, takes and drops a
@@ -1299,6 +1390,15 @@ Tests on Linux:
     or off; `GetPatternProvider` follows the state; a kept pattern
     pointer returns `UIA_E_INVALIDOPERATION` once the pattern no longer
     applies. Password: `get_Value` returns the error and writes NULL.
+    **Role change:** a node keeps its ID and changes role between two
+    trees. The old and the new object differ, their runtime IDs differ
+    (same first three ints, different role), the records are
+    `ChildRemoved` with the old ID then `ChildAdded` (or one
+    `ChildrenInvalidated` on the parent), and after the fake core
+    disconnects the old object by its runtime ID the new one still
+    answers every call while the old one answers only the identity
+    calls. A walk over each tree finds no two objects with the same
+    runtime ID.
 13. **Per-architecture bookkeeping** (section 10.1a): the method
     table's word counts and trampoline marks for 386, amd64 and arm64
     against the golden table.
@@ -1425,18 +1525,36 @@ only, built from slices 1 to 3 and nothing else.
   `RangeValue.SetValue(0.375)` and `ElementFromPoint` with known
   coordinates, and lets go of everything.
 - The provider records what arrived and on which thread. The test
-  asserts the exact double in `SetValue`, the exact `x` and `y` in
-  `ElementProviderFromPoint`, that navigation and pattern calls arrived
-  off the UI thread (calls made from inside
-  `UiaReturnRawElementProvider` are on it, as expected), and that all
-  reference counts are back at their start (which also checks the
-  borrowed-reference rule against the real core). On arm64 the
-  `SetValue` call comes from Inspect instead (section 12.2).
+  asserts the exact double in `SetValue` and the exact `x` and `y` in
+  `ElementProviderFromPoint`. On arm64 the `SetValue` call comes from
+  Inspect instead (section 12.2).
+- The thread of each call is **recorded, not asserted**: the log says
+  which calls arrived on the UI thread and which did not, and goes into
+  the DECISIONS.md entry. Nothing depends on the answer, because the
+  lock rule covers both cases, and how an in-process client's calls are
+  routed is UIA's choice.
+- References, against the real core (this also checks the
+  borrowed-reference rule). The real core may keep the root until the
+  `WM_DESTROY` call `(hwnd, 0, 0, NULL)`, and releases from another
+  apartment can land late, so "every count back at its start right
+  after the walk" could fail with no leak. The test asserts two things
+  instead: the client's walk is repeated 20 times and no object's count
+  grows from one repetition to the next; and after the window is
+  destroyed, plus a short wait with the message loop running (up to two
+  seconds, polling), the child's count is back at what the provider
+  itself holds. The root's count at that point is recorded as well.
+- Removal: the provider drops its child (marks it dead, raises
+  `ChildRemoved`, and the adapter-thread path calls
+  `UiaDisconnectProvider` on it). The test asserts the disconnect
+  returned `S_OK`, and that the client's kept pointer to the child, and
+  a fresh walk from the root, then give "not available" or no child.
 - Then by hand, about 15 minutes on Josh's PC: open the same test
   window in Inspect or Accessibility Insights (a separate process, so
   the cross-process path is exercised), see the root and the child with
   their properties, hover the child (hit testing through the
-  trampoline), set the range value from the tool. Run it as
+  trampoline), set the range value from the tool, then trigger the
+  removal and see the child gone or shown as not available in the tool.
+  Run it as
   `windows/amd64` and again as `windows/386` on the same PC (WOW64); on
   arm64 if a machine exists.
 
@@ -1572,6 +1690,14 @@ same way:
    Supported but untested by widget, which opens one.
 9. **Free-threaded is the road less travelled** (section 9.2). If gate
    A0 fails on it, the fallback costs responsiveness, not a redesign.
+10. **A root outlives `Close` or `Remove` while its window stays open.**
+    Roots are not passed to `UiaDisconnectProvider` (section 8.4), so
+    UIA may hold the dead root until the window is destroyed or the
+    client lets go. It is one pinned object per window that answers
+    only the identity calls. Gate A0 records the root's count after
+    teardown; if the real core turns out to hold roots for good, the
+    fix is to keep the hook's `WM_DESTROY` cleanup alive after
+    `Close`.
 
 ## 15. Sources
 
@@ -1650,7 +1776,7 @@ comment's number (#51 comment 5807) or the lead's answer (comment 5775).
 | Where | Change | From |
 |---|---|---|
 | 8.3, 3.3, 4.1, 4.3, 11 | Only out-parameters carry a new reference. `UiaReturnRawElementProvider`, all `Uia...` calls and `SafeArrayPutElement` borrow. Test over 100 `WM_GETOBJECT`s | review 1 |
-| 9.2, 3.3, 8.2, 8.3, 8.4, 9.1 | Lock rule widened to every lock and every call out, `Release` included; `live` has its own leaf mutex; no nested locks; collect under the lock, release after | review 2 |
+| 9.2, 3.3, 8.2, 8.3, 8.4, 9.1 | Lock rule widened to every lock and every call out, `Release` included; `live` has its own leaf mutex, the only one taken under another; collect under the lock, release after | review 2 |
 | 8.5 | `E_FAIL`, not `E_UNEXPECTED` | lead 5 |
 | 10.1a, 12.1 | Per-architecture trampoline files and tests; what CI proves | lead 4, review 3 |
 | 14 | Questions rewritten as decisions; DECISIONS.md lines added now, not in slice 10 | lead 1 to 8, review 3 |
@@ -1667,3 +1793,13 @@ comment's number (#51 comment 5807) or the lead's answer (comment 5775).
 | 12.2, 10.1a | CI statement kept and sourced: main's `desktop` job does vet all three Windows targets | nit 14: checked against main, the sentence was right |
 | 7, 13 | `diff` is a method that emits; slice 5 splits it under the Linux tests | nit 15: taken |
 | throughout | "(from memory)" markers removed | nit 16: taken |
+
+Second revision, for the re-review in #51 comment 5826 (against a5ed3b7):
+
+| Where | Change | From |
+|---|---|---|
+| 8.4, 3.3, 4.1, 8.3, 12.1 items 9 and 10, 13.1 | A dead object still answers `IUnknown`, `get_ProviderOptions` and `GetRuntimeId` from values frozen at creation, so `UiaDisconnectProvider` can identify it; everything else is `UIA_E_ELEMENTNOTAVAILABLE`. Roots are not passed to `UiaDisconnectProvider`; their cleanup is the `WM_DESTROY` call. The fake disconnect calls the identity methods; gate A0 removes the child | 5826 A |
+| 4.1, 4.2, 8.3, 7, 12.1 item 12 | Runtime ID is `{3, hi, lo, role}`, equal to the cache key; a role change is `ChildRemoved` (old ID) plus `ChildAdded`; fake-client test for it | 5826 B |
+| 9.2 | `liveMu` is the only lock taken under another, and a leaf; the rule is "no lock is held while calling out of Go" | 5826 nit 1 |
+| 13.1 | Call threads recorded, not asserted; reference check is "no growth over 20 repetitions" and "back after destroy plus a short wait" | 5826 nit 2 |
+| DECISIONS.md | Borrowing rule reworded to pointers passed in; identity rule added | 5826 nit 3 |

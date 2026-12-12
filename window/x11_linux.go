@@ -46,10 +46,15 @@ type x11Backend struct {
 	c      *x11.Conn
 	scr    *x11.Screen
 	visual x11.Visual
-	cmap   uint32 // colormap for a non-default visual, or 0
-	shm    *x11.Shm
+	cmap   uint32   // colormap for a non-default visual, or 0
+	shm    *x11.Shm // nil once MIT-SHM is off for new buffers
 	atoms  x11Atoms
 	scale  float64 // from Xft.dpi
+
+	// shmDone is MIT-SHM's ShmCompletion event code, or 0 when the
+	// extension was never used. It stays set after b.shm goes nil, since
+	// buffers attached before then keep sending ShmPutImage.
+	shmDone uint8
 
 	windows map[uint32]*x11Window
 
@@ -216,6 +221,9 @@ func (b *x11Backend) init() error {
 	if os.Getenv("RADUI_X11_NOSHM") != "" {
 		b.shm = nil
 	}
+	if b.shm != nil {
+		b.shmDone = b.shm.CompletionCode()
+	}
 	as, err := c.InternAtoms("WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_PING", "_NET_WM_NAME", "UTF8_STRING",
 		"_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_FULLSCREEN",
 		"_NET_WM_STATE_HIDDEN", "WM_CHANGE_STATE", "_NET_WM_PID")
@@ -336,7 +344,7 @@ func (b *x11Backend) pace() {
 		b.sel.Expire(now)
 	}
 	for _, ww := range b.windows {
-		if buf := ww.buf; buf != nil && buf.busy && buf.checkIdle(b.c) {
+		if buf := ww.buf; buf != nil && buf.busy && ww.checkIdle() {
 			ww.flushExposed()
 		}
 		if !ww.frameWait {
@@ -648,7 +656,7 @@ func (ww *x11Window) framebuffer() (*gfx.Surface, error) {
 
 // waitIdle waits until the server has read the shared buffer.
 func (ww *x11Window) waitIdle() error {
-	for ww.buf != nil && ww.buf.busy && !ww.buf.checkIdle(ww.b.c) {
+	for !ww.checkIdle() {
 		if err := ww.b.c.Wait(time.Second); err != nil {
 			return err
 		}
@@ -659,11 +667,32 @@ func (ww *x11Window) waitIdle() error {
 
 // checkIdle clears busy once the server is past the last put, and
 // reports whether the buffer is idle.
-func (buf *x11Buffer) checkIdle(c *x11.Conn) bool {
-	if buf.busy && c.Done(buf.idle) {
-		buf.busy = false
+//
+// A put the server refused sends an error and no completion event, so
+// its pixels never reached the window and the next present must send
+// the whole buffer (#73). The completion event comes before the fence's
+// reply, so once the fence is done the event, if any, has been read; it
+// may still be queued, though, so queued events are dispatched first
+// (#58 N1), and only a put still busy after that counts as failed.
+func (ww *x11Window) checkIdle() bool {
+	buf := ww.buf
+	if buf == nil || !buf.busy {
+		return true
 	}
-	return !buf.busy
+	c := ww.b.c
+	if !c.Done(buf.idle) {
+		return false
+	}
+	if c.Pending() {
+		ww.b.dispatch(c.Events())
+	}
+	if buf.busy {
+		buf.busy = false
+		if ww.buf == buf {
+			ww.full = true
+		}
+	}
+	return true
 }
 
 // setIdle marks the buffer idle on its completion event.
@@ -994,7 +1023,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 		if b.sel != nil && b.sel.Handle(ev) {
 			continue
 		}
-		if b.shm != nil && code == b.shm.CompletionCode() {
+		if b.shmDone != 0 && code == b.shmDone {
 			sc := x11.DecodeShmCompletion(ev)
 			if ww := b.windows[sc.Drawable]; ww != nil && ww.buf != nil && ww.buf.seg == sc.Seg && b.c.EventSeq(ev) == ww.buf.putSeq {
 				ww.buf.setIdle(b.c)

@@ -1,5 +1,7 @@
 package fuzzy
 
+import "math"
+
 // The algorithms below follow fzf v0.65.0 src/algo/algo.go (MIT
 // licence; read for the algorithm and constants, see DESIGN.md). They
 // work on a folded text, so case and diacritics are already handled,
@@ -52,7 +54,15 @@ func matchFuzzy(t *text, sc *scheme, pat []rune, maxCells int, s *scratch, pos *
 		n = t.srcRunes
 	}
 	m := len(pat)
-	if m > maxTermRunesV2 || n*m > maxCells {
+	// Compare in int64: n*m can pass 2^31 on 32-bit systems when
+	// MaxCandidateBytes is raised. A negative maxCells means no limit,
+	// but the table must still fit in an int, which also keeps
+	// matchV2's width*M (width <= n) from wrapping.
+	cellLimit := int64(maxCells)
+	if maxCells < 0 {
+		cellLimit = math.MaxInt
+	}
+	if m > maxTermRunesV2 || int64(n)*int64(m) > cellLimit {
 		r, ok := matchGreedy(t, sc, pat, pos, forward)
 		r.greedy = true
 		return r, ok
@@ -133,6 +143,8 @@ func matchV2(t *text, sc *scheme, pat []rune, s *scratch, pos *[]int, forward bo
 	}
 
 	f0 := int(F[0])
+	// width*M cannot wrap: width <= n, and matchFuzzy chose this
+	// algorithm only when n*M fits in an int.
 	width := lastIdx - f0 + 1
 	s.h = grow16(s.h, width*M)
 	s.c = grow16(s.c, width*M)

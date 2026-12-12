@@ -15,7 +15,8 @@ package fuzzy
 // per distinct (case, diacritics) mode among the terms, at most four
 // times. Memory is bounded by the limits: at most about
 // 50 × MaxCandidateBytes + 4 × MaxCells bytes (about 3.6 MB with the
-// defaults), kept until the Matcher is garbage collected.
+// defaults), kept until the Matcher is garbage collected. A negative
+// MaxCandidateBytes or MaxCells lifts that bound.
 type Matcher struct {
 	p   *Pattern
 	f   folder

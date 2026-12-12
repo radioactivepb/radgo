@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radui-go/internal/x11/x11test"
 )
 
 func TestParseDisplay(t *testing.T) {
@@ -168,64 +170,6 @@ func TestWidenSeq(t *testing.T) {
 	}
 }
 
-// setupReply builds a minimal success setup: one screen with one 24-bit
-// TrueColor visual.
-func setupReply() []byte {
-	var b enc
-	b.u32(11)         // release
-	b.u32(0x00400000) // id base
-	b.u32(0x001fffff) // id mask
-	b.u32(0)          // motion buffer
-	vendor := "Test"
-	b.u16(uint16(len(vendor)))
-	b.u16(0xffff) // max request length
-	b.u8(1)       // screens
-	b.u8(1)       // formats
-	b.u8(0)       // LSBFirst
-	b.u8(0)
-	b.u8(32)
-	b.u8(32)
-	b.u8(8)   // min keycode
-	b.u8(255) // max keycode
-	b.pad(4)
-	b.bytes([]byte(vendor))
-	b.u8(24) // format: depth 24, 32 bpp, pad 32
-	b.u8(32)
-	b.u8(32)
-	b.pad(5)
-	b.u32(0x100) // root
-	b.u32(0x20)  // colormap
-	b.u32(0xffffff)
-	b.u32(0)
-	b.u32(0)
-	b.u16(1024)
-	b.u16(768)
-	b.u16(270)
-	b.u16(203)
-	b.u16(1)
-	b.u16(1)
-	b.u32(0x21) // root visual
-	b.u8(0)
-	b.u8(0)
-	b.u8(24) // root depth
-	b.u8(1)  // depths
-	b.u8(24)
-	b.u8(0)
-	b.u16(1) // visuals
-	b.pad(4)
-	b.u32(0x21)
-	b.u8(4)
-	b.u8(8)
-	b.u16(256)
-	b.u32(0xff0000)
-	b.u32(0xff00)
-	b.u32(0xff)
-	b.pad(4)
-	hdr := []byte{1, 0, 11, 0, 0, 0, 0, 0}
-	le.PutUint16(hdr[6:], uint16(len(b)/4))
-	return append(hdr, b...)
-}
-
 // fakeServer answers the setup, then hands requests to serve.
 func fakeServer(t *testing.T, serve func(req []byte, seq uint16, w io.Writer)) *Conn {
 	t.Helper()
@@ -243,17 +187,11 @@ func fakeServer(t *testing.T, serve func(req []byte, seq uint16, w io.Writer)) *
 			sv.Write([]byte{0, 3, 11, 0, 0, 0, 1, 0, 'b', 'a', 'd', 0})
 			return
 		}
-		sv.Write(setupReply())
+		sv.Write(x11test.SetupReply())
 		var seq uint16
 		for {
-			h := make([]byte, 4)
-			if _, err := io.ReadFull(sv, h); err != nil {
-				return
-			}
-			units := int(le.Uint16(h[2:]))
-			req := make([]byte, 4*units)
-			copy(req, h)
-			if _, err := io.ReadFull(sv, req[4:]); err != nil {
+			req, err := x11test.ReadRequest(sv)
+			if err != nil {
 				return
 			}
 			seq++

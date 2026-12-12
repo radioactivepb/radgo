@@ -200,8 +200,8 @@ func (s *Server) intern(name string) uint32 {
 	return a
 }
 
-// Read implements io.Reader, keeping the descriptors that come along.
-func (c *Client) Read(p []byte) (int, error) {
+// read implements io.Reader for the serve loop alone, keeping the descriptors that come along.
+func (c *Client) read(p []byte) (int, error) {
 	oob := make([]byte, 256)
 	n, oobn, _, _, err := c.c.ReadMsgUnix(p, oob)
 	if oobn > 0 {
@@ -210,19 +210,26 @@ func (c *Client) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// clientReader lets the serve loop use io.ReadFull without exporting a
+// Read method that a Handle could call and so race the loop for the
+// request bytes and descriptors.
+type clientReader struct{ c *Client }
+
+func (r clientReader) Read(p []byte) (int, error) { return r.c.read(p) }
+
 func (c *Client) serve() {
 	hdr := make([]byte, 12)
-	if _, err := io.ReadFull(c, hdr); err != nil {
+	if _, err := io.ReadFull(clientReader{c}, hdr); err != nil {
 		return
 	}
 	n, d := int(le.Uint16(hdr[6:])), int(le.Uint16(hdr[8:]))
-	if _, err := io.ReadFull(c, make([]byte, n+pad4(n)+d+pad4(d))); err != nil {
+	if _, err := io.ReadFull(clientReader{c}, make([]byte, n+pad4(n)+d+pad4(d))); err != nil {
 		return
 	}
 	c.Write(SetupReply())
 	var seq uint16
 	for {
-		data, err := ReadRequest(c)
+		data, err := ReadRequest(clientReader{c})
 		if err != nil {
 			return
 		}

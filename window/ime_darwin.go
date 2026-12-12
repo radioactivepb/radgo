@@ -101,7 +101,9 @@ func setMarked(s string) {
 // textInput turns input method support on (spec non-nil) or off.
 //
 // A Password spec keeps the input method out of the field, as
-// NSSecureTextField does (and WebKit and Chromium for password inputs):
+// NSSecureTextField does (WebKit and Chromium take the same approach for
+// password inputs, though they limit the sources with
+// TSMSetDocumentProperty and an ASCII-capable source list):
 // key presses skip -[NSTextInputContext handleEvent:] and are typed with
 // the keyboard layout (handle in cocoa_darwin.go), marked text from the
 // context is ignored (imeCalls), the context only allows Roman (ASCII-
@@ -115,7 +117,16 @@ func (cw *cocoaWindow) textInput(spec *TextInputSpec) {
 	password := spec != nil && spec.Password
 	if (spec == nil || password) && cw.text != nil && cw.marked != "" {
 		if ctx := cw.view.Send("inputContext"); ctx != 0 {
+			// Calls recorded before this one belong to the old spec.
+			cw.b.drainStub()
 			ctx.Send("discardMarkedText")
+			// An input method may answer discardMarkedText with
+			// insertText: (committing instead of dropping, as Korean
+			// ones are known to). Nothing it sends now may be typed into
+			// the password field (or into a field enabled before the
+			// next poll), so only drag and drop is kept.
+			calls, _ := darwin.Recorded()
+			releaseCallObjects(cw.b.splitDnD(darwin.Dispatch(calls)))
 		}
 		cw.marked = ""
 		setMarked("")
@@ -142,7 +153,9 @@ func (cw *cocoaWindow) textInput(spec *TextInputSpec) {
 // (on) or lifts the limit, like -[NSTextInputContext
 // setAllowedInputSourceLocales:] in NSSecureTextField's field editor.
 // While the context is active the system switches the keyboard to an
-// allowed source and back when the limit goes.
+// allowed source and back when the limit goes. This also shuts out
+// non-Latin keyboard layouts (Russian, Greek, Hebrew), as in
+// NSSecureTextField and Firefox; kept on purpose (DECISIONS.md, #61).
 func (cw *cocoaWindow) romanInputOnly(on bool) {
 	ctx := cw.view.Send("inputContext")
 	if ctx == 0 {
@@ -172,7 +185,16 @@ func newSecureEventInput() secureInput {
 		return secureInput{}
 	}
 	return secureInput{
-		enable:  func() { ffi.Call(on) },
+		// EnableSecureEventInput returns an OSStatus. On failure the
+		// system count did not go up, so it is not treated as held and
+		// no Disable is owed; the next check tries again.
+		enable: func() bool {
+			st := int32(ffi.Call(on))
+			if st != 0 && cocoaDebug {
+				println("radui: EnableSecureEventInput failed:", st)
+			}
+			return st == 0
+		},
 		disable: func() { ffi.Call(off) },
 	}
 }
@@ -180,6 +202,11 @@ func newSecureEventInput() secureInput {
 // updateSecureInput turns secure event input on while a password field
 // has the keyboard and the app is active, and off otherwise. It runs
 // after every focus check (pollState), spec change and window close.
+//
+// pollState doesn't run while AppKit runs a loop of its own, so code
+// that blocks in one (runModal, as the file dialog in desktop_darwin.go
+// does) must call b.secure.set(false) before it; the next pollState
+// turns it back on if a password field still has the keyboard.
 func (b *cocoaBackend) updateSecureInput() {
 	cw := b.kbFocus
 	var text *TextInputSpec

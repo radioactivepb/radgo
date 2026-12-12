@@ -10,23 +10,25 @@ package window
 //
 // It holds no platform code so the balance is tested on every platform.
 type secureInput struct {
-	on      bool
-	enable  func()
+	on      bool        // the request is held: one enable not yet matched by disable
+	enable  func() bool // reports whether the request is now held
 	disable func()
 }
 
-// set asks for the request to be held (want) or released.
+// set asks for the request to be held (want) or released. When enable
+// fails the request is not held, so no disable is owed for it; the next
+// set(true) tries again.
 func (s *secureInput) set(want bool) {
 	if want == s.on {
 		return
 	}
-	s.on = want
 	if want {
-		if s.enable != nil {
-			s.enable()
+		s.on = s.enable != nil && s.enable()
+	} else {
+		s.on = false
+		if s.disable != nil {
+			s.disable()
 		}
-	} else if s.disable != nil {
-		s.disable()
 	}
 }
 

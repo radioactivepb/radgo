@@ -108,7 +108,7 @@ func (ww *wlWindow) positioner(o PopupOptions) (*wayland.Positioner, error) {
 	}
 	ox, oy := ww.parent.geomOrigin()
 	gw, gh := ww.parent.geomSize()
-	ax, ay, aw, ah := anchorRect(o.Anchor, ox, oy, gw, gh)
+	ax, ay, aw, ah := anchorRect(o.Anchor, o.Side, ox, oy, gw, gh)
 	pos.SetSize(int32(o.Width), int32(o.Height))
 	pos.SetAnchorRect(ax, ay, aw, ah)
 	anchor, gravity, adjust := uint32(wayland.AnchorBottomLeft), uint32(wayland.AnchorBottomRight),
@@ -144,15 +144,31 @@ func (ww *wlWindow) positioner(o PopupOptions) (*wayland.Positioner, error) {
 // rectangle to lie inside the parent's geometry and to be at least 1x1:
 // compositors reject a zero width or height (invalid_positioner) and
 // disconnect the client (issue #55). So a point anchor, or one clipped
-// to nothing at the parent's edge, becomes a 1x1 rectangle at the point,
-// pulled inside the geometry.
-func anchorRect(a gfx.Rect, ox, oy, gw, gh int) (x, y, w, h int32) {
+// to nothing at the parent's edge, becomes a 1x1 rectangle pulled
+// inside the geometry. An axis that was empty grows away from the
+// popup, so the edge the popup attaches to stays on the point and a
+// point popup lands where PlacePopup (X11, macOS, in-window) puts it
+// (issue #70). Only at the parent's own edge can the clamp move it by
+// one unit.
+func anchorRect(a gfx.Rect, side PopupSide, ox, oy, gw, gh int) (x, y, w, h int32) {
 	gw, gh = max(gw, 1), max(gh, 1)
-	x0 := clampInt(int(math.Floor(a.X))-ox, 0, gw-1)
-	y0 := clampInt(int(math.Floor(a.Y))-oy, 0, gh-1)
-	x1 := clampInt(int(math.Ceil(a.X+a.W))-ox, x0+1, gw)
-	y1 := clampInt(int(math.Ceil(a.Y+a.H))-oy, y0+1, gh)
+	x0, x1 := anchorSpan(int(math.Floor(a.X))-ox, int(math.Ceil(a.X+a.W))-ox, gw, side == PopupRight)
+	y0, y1 := anchorSpan(int(math.Floor(a.Y))-oy, int(math.Ceil(a.Y+a.H))-oy, gh, side == PopupBelow)
 	return int32(x0), int32(y0), int32(x1 - x0), int32(y1 - y0)
+}
+
+// anchorSpan returns lo..hi clamped to 0..size and at least one long.
+// When lo..hi is empty, the unit added goes before lo if back (the
+// popup attaches to the span's far edge) and after it otherwise.
+func anchorSpan(lo, hi, size int, back bool) (int, int) {
+	if hi <= lo {
+		hi = lo + 1
+		if back {
+			lo, hi = lo-1, lo
+		}
+	}
+	lo = clampInt(lo, 0, size-1)
+	return lo, clampInt(hi, lo+1, size)
 }
 
 func clampInt(v, lo, hi int) int { return max(lo, min(v, hi)) }

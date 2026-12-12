@@ -19,7 +19,7 @@ import (
 // has xdg-foreign, as sway does).
 func TestDesktopE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" {
-		t.Skip("set RADUI_E2E=1 and WAYLAND_DISPLAY")
+		t.Skip("set RADUI_E2E=1 and WAYLAND_DISPLAY (Wayland) or DISPLAY (X11)")
 	}
 	if _, err := exec.LookPath("dbus-daemon"); err != nil {
 		t.Skip("no dbus-daemon")

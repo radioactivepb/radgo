@@ -196,7 +196,8 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 // Remove forgets window win and releases its elements. If the window is
 // still open (Options.Native still gives its view), its view stops
 // answering with them; a view that is gone is not touched. Call it on
-// the main thread.
+// the main thread, and not from OnRequest or OnActive (see
+// Options.OnRequest).
 func (a *Adapter) Remove(win uint32) {
 	w := a.windows[win]
 	if w == nil {
@@ -209,7 +210,8 @@ func (a *Adapter) Remove(win uint32) {
 }
 
 // Close releases every element and, for each window still open, takes
-// them off its view, as Remove does. Call it on the main thread.
+// them off its view, as Remove does. Call it on the main thread, and
+// not from OnRequest or OnActive (see Options.OnRequest).
 func (a *Adapter) Close() {
 	if a.closed {
 		return

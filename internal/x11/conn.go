@@ -77,6 +77,7 @@ type Conn struct {
 	maxUnits uint32
 	big      bool
 	nextID   uint32
+	syncing  bool // syncMark is syncing
 
 	pkts    chan []byte
 	readErr error // set by the reader before it closes pkts
@@ -344,25 +345,37 @@ func (c *Conn) send(op, data byte, body []byte) (uint64, error) {
 	if !ok {
 		return 0, fmt.Errorf("x11: request %d of %d bytes is too long", op, len(body)+4)
 	}
+	if err := c.syncMark(); err != nil {
+		return 0, err
+	}
 	c.out = append(c.out, req...)
 	return c.sent()
+}
+
+// syncMark is called before a request is queued. Every 64k requests it
+// syncs, so that 16-bit sequence numbers from the server can still be
+// widened unambiguously. The sync's own request takes the mark number
+// (0xff00 mod 65536), so the caller's request never does: if it did and
+// had a reply, the sync would read that reply before the caller had
+// marked it as wanted, and drop it.
+func (c *Conn) syncMark() error {
+	if c.syncing || (c.seq+1)&0xffff != 0xff00 {
+		return nil
+	}
+	c.syncing = true
+	defer func() { c.syncing = false }()
+	return c.Sync()
 }
 
 // sent counts a request queued in c.out.
 func (c *Conn) sent() (uint64, error) {
 	c.seq++
-	seq := c.seq
 	if len(c.out) > 1<<16 {
 		if err := c.Flush(); err != nil {
 			return 0, err
 		}
 	}
-	// Every 64k requests, sync so that 16-bit sequence numbers from the
-	// server can still be widened unambiguously.
-	if seq&0xffff == 0xff00 {
-		return seq, c.Sync()
-	}
-	return seq, nil
+	return c.seq, nil
 }
 
 // Flush writes queued requests.

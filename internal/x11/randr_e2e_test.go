@@ -8,13 +8,10 @@ import (
 	"time"
 )
 
-// mode75 is VESA 1280x1024 at 75 Hz.
-var mode75 = ModeInfo{Width: 1280, Height: 1024, DotClock: 135000000, HSyncStart: 1296, HSyncEnd: 1440, HTotal: 1688,
-	VSyncStart: 1025, VSyncEnd: 1028, VTotal: 1066, Flags: 5, Name: "radui-e2e-75"}
-
 // TestRandRE2E reads the monitors of a real X server (Xvfb, with
 // RADUI_E2E=1 and DISPLAY set), adds one with RRSetMonitor, and gives the
 // CRTC a mode with timings, checking what Monitors reports each time.
+// It first removes what a killed run may have left on the server.
 func TestRandRE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
 		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
@@ -28,6 +25,9 @@ func TestRandRE2E(t *testing.T) {
 	if err != nil {
 		t.Skipf("no RandR 1.2: %v", err)
 	}
+	if err := rr.RemoveE2ELeftovers(); err != nil {
+		t.Fatalf("removing a killed run's leftovers: %v", err)
+	}
 	ms, err := rr.Monitors()
 	if err != nil {
 		t.Fatal(err)
@@ -38,15 +38,17 @@ func TestRandRE2E(t *testing.T) {
 	start := len(ms)
 
 	// A mode with timings gives a refresh rate (Xvfb's own have none).
-	outs, restore, err := rr.SwapCrtcMode(mode75)
+	outs, want, restore, err := rr.SwapCrtcMode(E2EModeX11, 75)
 	if err != nil {
-		t.Skipf("can't set a mode: %v", err)
+		t.Fatalf("setting a mode: %v", err)
 	}
 	ms, err = rr.Monitors()
 	if rerr := restore(); rerr != nil {
 		t.Errorf("restoring the mode: %v", rerr)
 	}
-	want := ModeRefresh(135000000, 1688, 1066, 0)
+	if math.Abs(want-75) > 0.01 {
+		t.Errorf("test mode at %v Hz, want 75", want)
+	}
 	i := slices.IndexFunc(ms, func(m Monitor) bool { return slices.Contains(m.Outputs, outs[0]) })
 	if err != nil || i < 0 || math.Abs(ms[i].Refresh-want) > 1e-9 {
 		t.Fatalf("monitors with a 75 Hz mode: %+v %v", ms, err)
@@ -58,7 +60,7 @@ func TestRandRE2E(t *testing.T) {
 	if !rr.atLeast(5) {
 		t.Skip("RandR older than 1.5: no RRSetMonitor")
 	}
-	name, err := c.InternAtom("RADUI-RANDR-E2E", false)
+	name, err := c.InternAtom(E2EMonitorX11, false)
 	if err != nil {
 		t.Fatal(err)
 	}

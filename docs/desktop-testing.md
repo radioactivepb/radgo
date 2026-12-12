@@ -437,7 +437,7 @@ RADUI_BACKEND=x11 ~/radui-smoke/desktop-smoke-linux 2>&1 | tee ~/smoke-linux-x11
     and a resize edge: the pointer becomes an I-beam, a hand and a double arrow (the X
     core cursor shapes, not the desktop's cursor theme: that is #35). Note the X server
     (`xdpyinfo | grep -i 'vendor string'`) and whether `xinput list` shows your touchpad.
-92. Monitors and refresh rate (numbered after check 91): best with two monitors, one of
+99. Monitors and refresh rate (numbered after the Windows checks 92–98): best with two monitors, one of
     them faster than 60 Hz (`xrandr | grep '\*'` shows each monitor's rate, the one with
     `*`). Drag the window from one monitor to the other and back, scrolling the event log
     and hovering buttons on each. Expected: scrolling and hover feedback are as smooth as
@@ -472,7 +472,7 @@ Comment on the issue the check belongs to; anything else goes on #54.
 | VoiceOver announcement and spin button value (checks 36, 37) | #21 |
 | Mac a11y tests (check 38) | #7 and #9 |
 | Mac password fields (checks 77–89) | #61 |
-| X11 (checks 72–75, 90–92) | #47 |
+| X11 (checks 72–75, 90, 91, 99) | #47 |
 | Everything else | #54 |
 
 Paste, in this order:

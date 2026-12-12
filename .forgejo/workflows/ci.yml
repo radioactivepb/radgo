@@ -1,7 +1,8 @@
 # Release gates on every push to main and every pull request (issue #15):
 # gofmt, CGO_ENABLED=0 build, cross-platform vet, go test -race, the API
 # compatibility check (radlib-go's internal/apicompat run with -dir) against
-# the last v* tag, and govulncheck. govulncheck also runs weekly, alone, so
+# the last v* tag, and govulncheck. The desktop job builds and vets all eight
+# desktop targets (issue #53). govulncheck also runs weekly, alone, so
 # new advisories show up between pushes.
 #
 # Needs a repository secret RADON_GIT_TOKEN (a git.radon.win token with read
@@ -106,6 +107,43 @@ jobs:
           go mod download
       - name: go test -race
         run: CGO_ENABLED=1 go test -race -timeout 45m ./...
+
+  desktop:
+    # Issue #53: every desktop target builds and vets on every push.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: fetch (code, module download; the only step with the token)
+        env:
+          RADON_GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+        run: |
+          if [ -z "$RADON_GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
+          git config --global --add safe.directory '*'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: token $RADON_GIT_TOKEN"
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+          go mod download
+      - name: build + vet every desktop target (CGO_ENABLED=0)
+        # go vet type-checks test files too, so tests are covered everywhere;
+        # test binaries are compiled (not run) only for the runner's own
+        # GOOS/GOARCH.
+        run: |
+          fail=0
+          for p in linux/amd64 linux/arm64 linux/386 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 windows/386; do
+            export GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0
+            for step in "go build ./..." "go vet ./..."; do
+              if $step; then echo "OK   $p $step"; else echo "FAIL $p $step"; fail=1; fi
+            done
+          done
+          unset GOOS GOARCH
+          if CGO_ENABLED=0 go test -run XXX_NONE -count=1 ./...; then echo "OK   native go test compile"; else echo "FAIL native go test compile"; fail=1; fi
+          exit $fail
 
   govulncheck:
     runs-on: ubuntu-latest

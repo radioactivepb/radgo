@@ -31,10 +31,8 @@ import (
 // Known limits: while the user drags a window edge or the title bar,
 // Windows runs its own modal loop inside DispatchMessage, so the app
 // does not draw until the mouse is released (WM_PAINT shows the last
-// frame). Popups are not native windows yet (NewPopup returns
-// ErrNoPopups, so widget draws menus inside the window), input methods
-// use the system's default composition window, and drag and drop is not
-// supported.
+// frame). Input methods use the system's default composition window,
+// and drag and drop is not supported. Popups are in popup_windows.go.
 
 func newBackend(a *App) (backend, error) { return newWin32(a) }
 
@@ -66,6 +64,7 @@ func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 		hwndTable.Store(h, mh)
 	}
 	if mh != nil {
+		watchPopups(mh, msg) // popup_windows.go
 		if r, done := mh.handle(h, msg, wp, lp); done {
 			return r
 		}
@@ -243,6 +242,8 @@ type winWindow struct {
 	savedStyle uint32
 	savedPlace win32.WindowPlacement
 	destroyed  bool
+
+	popup *popupState // nil for a top-level window (popup_windows.go)
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (windowBackend, error) {
@@ -677,6 +678,9 @@ func (ww *winWindow) previousFrame() *gfx.Surface {
 }
 
 func (ww *winWindow) present(damage []gfx.Rect) error {
+	if ww.popup != nil {
+		return ww.presentPopup()
+	}
 	if _, err := ww.framebuffer(); err != nil {
 		return err
 	}
@@ -734,19 +738,14 @@ func (ww *winWindow) close() {
 	}
 }
 
-func (ww *winWindow) reposition(PopupOptions) bool { return false }
-func (ww *winWindow) acceptDrop(string)            {}
-func (ww *winWindow) textInput(*TextInputSpec)     {}
+func (ww *winWindow) acceptDrop(string)        {}
+func (ww *winWindow) textInput(*TextInputSpec) {}
 func (ww *winWindow) startDrag(map[string][]byte) bool {
 	return false
 }
 func (ww *winWindow) exportHandle() string { return "" }
 
 func (ww *winWindow) native() uintptr { return uintptr(ww.hwnd) }
-
-func (b *winBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
-	return nil, ErrNoPopups
-}
 
 // --- keyboard ---
 

@@ -788,8 +788,9 @@ appearance/accent from the registry, file dialogs (comdlg32, modal),
 Next, in order:
 1. Josh runs `examples/widgets` on real Windows (GOOS=windows go build
    ./examples/widgets) and reports what breaks.
-2. Native popups (layered WS_POPUP windows, design below); NewPopup
-   returns ErrNoPopups now, so menus draw inside the window.
+2. Native popups: built on desk/win-popups (issue #49,
+   window/popup_windows.go), untested on real Windows; see "Popups"
+   below for what was built.
 3. IMM32 inline preedit (design below); now the IME shows its own
    composition window and commits arrive as WM_CHAR text.
 4. A Windows stand-in for sys/portal so apps/notes builds.
@@ -841,12 +842,19 @@ Design notes (from the first pass; popups and IME not built yet):
   GCS_CURSORPOS -> Preedit (UTF-16 to byte offsets), not passed to
   DefWindowProc (no duplicate WM_CHAR); candidate window placed with
   ImmSetCandidateWindow CFS_EXCLUDE at the caret.
-- Popups: WS_POPUP + WS_EX_LAYERED|NOACTIVATE|TOOLWINDOW (TRANSPARENT
-  when Passive), owned by the top-level, UpdateLayeredWindow with
-  per-pixel alpha, placed with PlacePopup in the monitor work area.
-  Keyboard stays with the top-level (as on macOS). Grab popups close
-  on a click in another app window (click consumed) or WM_ACTIVATEAPP
-  false.
+- Popups (built, issue #49): WS_POPUP + WS_EX_LAYERED|NOACTIVATE|
+  TOOLWINDOW (TRANSPARENT when Passive), not TOPMOST, owned by the
+  parent window (top-level or popup), UpdateLayeredWindow from the
+  same DIB with per-pixel alpha, placed by placeDevice (PlacePopup in
+  screen pixels) in the work area of the monitor under the anchor, at
+  that monitor's DPI (shcore GetDpiForMonitor). Keyboard stays with the
+  top-level (WM_MOUSEACTIVATE MA_NOACTIVATE, as on macOS). Grab popups
+  close on WM_ACTIVATEAPP false (a click in another app, the desktop or
+  the task bar; the click is not consumed); all popups close when the
+  top-level moves, resizes or gets a non-client click. Rejected: a
+  WH_MOUSE_LL hook (Windows drops it silently when the app is slow, and
+  it sees every click on the desktop) and SetCapture on the popup
+  (breaks hover between menu and window and the per-button capture).
 - State: SIZE_MAXIMIZED/MINIMIZED from WM_SIZE; fullscreen by switching
   to WS_POPUP over the monitor rect and restoring the saved placement.
 - Desktop: appearance from HKCU ...\Themes\Personalize

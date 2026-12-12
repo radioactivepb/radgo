@@ -5,6 +5,7 @@ package window
 import (
 	"encoding/binary"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -222,6 +223,67 @@ func x11ScrollE2E(t *testing.T, wantXI bool) {
 			t.Errorf("smooth scroll %d = %+v, want %+v", i, s, wantS[i])
 		}
 	}
+
+	// Another client's grab (a menu of another app) had the pointer
+	// while five notches were scrolled; it ends over our window with an
+	// EnterNotify of mode Ungrab. The baseline must be read again then,
+	// or the next notch counts six. XIQueryDevice answers as a real
+	// server would, with the valuator at 375 after the unseen notches.
+	queries := 0
+	xb.xiQuery = func(uint16) ([]x11.DeviceInfo, error) {
+		queries++
+		q := slices.Clone(dc[:32])
+		q = append(q, valuator(2, 375)...)
+		q = append(q, scroll(2, x11.XIScrollVertical, 15)...)
+		le.PutUint16(q[16:], 2)
+		le.PutUint32(q[4:], uint32((len(q)-32)/4))
+		d, err := x11.DecodeDeviceChanged(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []x11.DeviceInfo{{ID: dev, Use: x11.XIMasterPointer, DeviceClasses: d.DeviceClasses}}, nil
+	}
+	enter := func(mode uint8) []byte {
+		ev := make([]byte, 32)
+		ev[0] = x11.EvEnterNotify
+		le.PutUint32(ev[8:], xb.scr.Root)
+		le.PutUint32(ev[12:], id)
+		le.PutUint16(ev[20:], 50)
+		le.PutUint16(ev[22:], 35)
+		le.PutUint16(ev[24:], 50)
+		le.PutUint16(ev[26:], 35)
+		ev[30], ev[31] = mode, 3 // same screen, focus
+		return ev
+	}
+	xb.dispatch([][]byte{
+		dc, // baseline 300, increment 15
+		enter(2),
+		xiTestEvent(op, x11.XIMotion, dev, 0, id, 50, 35, 0, map[uint16]int64{2: 390 * unit}),
+	})
+	poll(100 * time.Millisecond)
+	if queries != 1 {
+		t.Errorf("EnterNotify of mode Ungrab: %d device queries, want 1", queries)
+	}
+	if ss = scrolls(); len(ss) != 1 || ss[0].DX != 0 || ss[0].DY != 1 {
+		t.Errorf("after another client's grab: %+v, want one notch down", ss)
+	}
+
+	// Emulated buttons are the scroll when the Scroller knows no scroll
+	// valuator for the master: a master it was never told about, and one
+	// whose XIQueryDevice answer has none (Xvfb's real one).
+	xb.xiQuery = xb.xi.QueryDevice
+	xb.dispatch([][]byte{
+		xiTestEvent(op, x11.XIButtonPress, dev+100, 5, id, 50, 35, x11.XIPointerEmulated, nil),
+		xiTestEvent(op, x11.XIButtonRelease, dev+100, 5, id, 50, 35, x11.XIPointerEmulated, nil),
+		enter(0),
+		xiTestEvent(op, x11.XIButtonPress, dev, 4, id, 50, 35, x11.XIPointerEmulated, nil),
+		xiTestEvent(op, x11.XIButtonRelease, dev, 4, id, 50, 35, x11.XIPointerEmulated, nil),
+	})
+	poll(100 * time.Millisecond)
+	ss = scrolls()
+	if len(ss) != 2 || ss[0].DY != 1 || ss[1].DY != -1 || ss[0].DX != 0 || ss[1].DX != 0 || ss[0].Precise || ss[1].Precise {
+		t.Errorf("emulated buttons without scroll valuators: %+v, want one notch down, one up", ss)
+	}
 	if xb.c.AsyncErrors != 0 {
 		t.Fatalf("%d X errors, last %v", xb.c.AsyncErrors, xb.c.LastAsync)
 	}
@@ -272,5 +334,52 @@ func TestX11CursorE2E(t *testing.T) {
 	xb.c.Sync()
 	if xb.c.AsyncErrors != 0 {
 		t.Fatalf("%d X errors, last %v", xb.c.AsyncErrors, xb.c.LastAsync)
+	}
+}
+
+// TestX11CursorNoFontE2E checks that a server without the cursor font
+// leaves the parent's cursor for the glyph shapes, with no X errors, and
+// that the font is asked for once.
+func TestX11CursorNoFontE2E(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
+		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	}
+	t.Setenv("RADUI_BACKEND", "x11")
+	a := NewApp()
+	if a.Err() != nil {
+		t.Fatal(a.Err())
+	}
+	defer a.Close()
+	xb := a.be.(*x11Backend)
+	xb.cursorFontName = "radui-no-such-cursor-font"
+	w, err := a.NewWindow(Options{Title: "radui x11 no cursor font", Width: 100, Height: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for c := CursorDefault; c <= CursorHidden; c++ {
+		w.SetCursor(c)
+		if c == CursorDefault {
+			if !xb.noCursorFont {
+				t.Fatal("the missing font was not noted")
+			}
+			xb.cursorFontName = "cursor" // asked again, the font would open
+		}
+	}
+	if err := xb.c.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if xb.c.AsyncErrors != 0 {
+		t.Fatalf("%d X errors, last %v", xb.c.AsyncErrors, xb.c.LastAsync)
+	}
+	if xb.cursorFont != 0 {
+		t.Errorf("cursor font %#x opened", xb.cursorFont)
+	}
+	for c := CursorDefault; c < CursorHidden; c++ {
+		if id, ok := xb.cursors[c]; !ok || id != 0 {
+			t.Errorf("cursor %d: %#x %v, want the parent's (0)", c, id, ok)
+		}
+	}
+	if xb.cursors[CursorHidden] == 0 {
+		t.Error("the hidden cursor needs no font but was not made")
 	}
 }

@@ -813,7 +813,8 @@ Design notes (from the first pass; popups and IME not built yet):
 - One process-wide window class and one NewCallback wndproc (callbacks
   are never freed), dispatching through an HWND table; windows created
   mid-CreateWindowEx are found by an id passed as lpParam
-  (WM_NCCREATE). NewApp locks its goroutine to the OS thread.
+  (WM_NCCREATE). NewApp does not lock its goroutine to an OS thread; the
+  windows live on a UI thread of their own (window/uithread.go).
 - wait: PeekMessage/TranslateMessage/DispatchMessage drain, then
   MsgWaitForMultipleObjectsEx(QS_ALLINPUT, MWMO_INPUTAVAILABLE) bounded
   by the timeout and frame timers; wake = PostMessage to a
@@ -857,9 +858,9 @@ Design notes (from the first pass; popups and IME not built yet):
 - Desktop: appearance from HKCU ...\Themes\Personalize
   AppsUseLightTheme, accent from DWM, refresh on WM_SETTINGCHANGE
   "ImmersiveColorSet"; dark title bar via DWMWA_USE_IMMERSIVE_DARK_MODE.
-- Known limit (same as macOS): no redraw during the modal move/resize
-  loop; WM_PAINT re-blits the last frame. Live resize would need the
-  message pump on its own thread.
+- Live resize and move: the message pump runs on its own UI thread, so
+  the app keeps drawing during the modal move/resize loop (macOS still
+  does not). Not yet run on real Windows.
 
 Order: finish sys/win32 (+ struct size tests, Example) -> window
 backend (window, loop, input, DPI, clipboard, cursor, present) ->

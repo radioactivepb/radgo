@@ -371,3 +371,41 @@ func TestSelectionConvertAt(t *testing.T) {
 		t.Errorf("refused: %v", err)
 	}
 }
+
+func TestDecodeKeymap(t *testing.T) {
+	ev := make([]byte, 32)
+	ev[0] = EvKeymapNotify
+	ev[9/8] |= 1 << (9 % 8) // key code 9
+	ev[255/8] |= 1 << (255 % 8)
+	var want [32]byte
+	want[1], want[31] = 0x02, 0x80
+	if keys := DecodeKeymap(ev); keys != want {
+		t.Errorf("keys % x, want % x", keys, want)
+	}
+}
+
+func TestGetKeyboardControl(t *testing.T) {
+	for _, global := range []bool{true, false} {
+		c := fakeServer(t, func(req []byte, seq uint16, w io.Writer) {
+			if req[0] != opGetKeyboardControl {
+				return
+			}
+			r := make([]byte, 52)
+			r[0] = 1
+			if global {
+				r[1] = 1
+			}
+			le.PutUint16(r[2:], seq)
+			le.PutUint32(r[4:], 5)
+			r[20+9/8] |= 1 << (9 % 8) // key code 9 repeats
+			w.Write(r)
+		})
+		k, err := c.GetKeyboardControl()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if k.GlobalAutoRepeat != global || k.Repeats(9) != global || k.Repeats(10) {
+			t.Errorf("global %v: %+v, Repeats(9) %v, Repeats(10) %v", global, k, k.Repeats(9), k.Repeats(10))
+		}
+	}
+}

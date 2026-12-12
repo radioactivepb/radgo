@@ -30,6 +30,7 @@ const (
 	opFreeCursor             = 95
 	opQueryExtension         = 98
 	opGetKeyboardMapping     = 101
+	opGetKeyboardControl     = 103
 	opGetModifierMapping     = 119
 )
 
@@ -56,6 +57,7 @@ const (
 	EnterWindowMask      = 1 << 4
 	LeaveWindowMask      = 1 << 5
 	PointerMotionMask    = 1 << 6
+	KeymapStateMask      = 1 << 14
 	ExposureMask         = 1 << 15
 	StructureNotifyMask  = 1 << 17
 	SubstructureNotify   = 1 << 19
@@ -530,6 +532,37 @@ func (c *Conn) GetKeyboardMapping() (*KeyboardMapping, error) {
 		km.Syms[i] = le.Uint32(r[32+4*i:])
 	}
 	return km, nil
+}
+
+// KeyboardControl is the part of the core keyboard control state that
+// the backend's tests read.
+type KeyboardControl struct {
+	GlobalAutoRepeat bool
+	AutoRepeats      [32]byte // bit kc%8 of byte kc/8: key code kc repeats
+}
+
+// Repeats reports whether the server auto-repeats key code kc.
+func (k KeyboardControl) Repeats(kc uint8) bool {
+	return k.GlobalAutoRepeat && k.AutoRepeats[kc/8]&(1<<(kc%8)) != 0
+}
+
+// GetKeyboardControl reads the keyboard's auto-repeat settings.
+func (c *Conn) GetKeyboardControl() (KeyboardControl, error) {
+	var k KeyboardControl
+	ck, err := c.sendReply(opGetKeyboardControl, 0, nil)
+	if err != nil {
+		return k, err
+	}
+	r, err := c.reply(ck)
+	if err != nil {
+		return k, err
+	}
+	if len(r) < 52 {
+		return k, errors.New("x11: short GetKeyboardControl reply")
+	}
+	k.GlobalAutoRepeat = r[1] == 1
+	copy(k.AutoRepeats[:], r[20:52])
+	return k, nil
 }
 
 // GetModifierMapping returns, for each of the eight modifiers (Shift,

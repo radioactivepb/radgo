@@ -1090,9 +1090,10 @@ package stops and returns an error instead.
 ```
 go test ./...
 go vet ./... && GOARCH=arm64 go vet ./... && GOOS=darwin go vet ./...
+GOARCH=386 go test -short ./...
 ```
 
-Everything is checked on linux/amd64 and vetted for arm64 and darwin. Only 64-bit targets are supported.
+Everything is checked on linux/amd64, tested with `GOARCH=386 go test -short`, and vetted for arm64 and darwin. 32-bit and 64-bit targets are supported.
 `-race` needs cgo and is not used.
 
 How each area was verified beyond its unit tests:

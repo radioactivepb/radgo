@@ -44,13 +44,15 @@ jobs:
           if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
       - name: build (CGO_ENABLED=0)
         run: CGO_ENABLED=0 go build ./...
-      - name: vet (linux/amd64, linux/arm64, darwin/arm64, windows/amd64)
+      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64)
         run: |
           set -e
-          for p in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
+          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 windows/amd64; do
             echo "== go vet $p"
             GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./...
           done
+      - name: go test -short (linux/386; 32-bit is required for 1.0)
+        run: GOARCH=386 CGO_ENABLED=0 go test -short -timeout 30m ./...
       - name: apicompat (against the last v* tag)
         run: go run ./internal/apicompat -only-breaks
 

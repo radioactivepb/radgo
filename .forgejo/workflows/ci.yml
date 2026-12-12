@@ -9,9 +9,47 @@
 # label; change `runs-on` if the runner uses another label.
 name: ci
 on:
+  # Changes that touch only documentation do not run the gates (#143: the
+  # shared runners are the bottleneck, and a docs fix should not queue
+  # behind 25 minutes of -race). Each pattern is prose that no build or
+  # test reads. Deliberately not ignored: api-breaks.txt (read by
+  # internal/apicompat) and every .md under a testdata directory (golden
+  # files such as doc/docx/testdata/*.md), which is why there is no plain
+  # "**.md". Do not add a "!pattern": in paths-ignore, Forgejo treats
+  # "!x" as "ignore every file that does not match x", which would skip
+  # CI for code changes. Keep the push and pull_request lists the same
+  # (no YAML anchors: not every Actions parser resolves them). The
+  # DESIGN*/PROVENANCE/SOURCES/PICKUP patterns match under testdata too,
+  # so do not give a golden file one of those names.
   push:
     branches: [main]
+    paths-ignore:
+      - "*.md"
+      - "release/**.md"
+      - "team/**.md"
+      - "api-review/**"
+      - "**/DESIGN*.md"
+      - "**/PROVENANCE.md"
+      - "**/SOURCES.md"
+      - "**/PICKUP.md"
+      - "internal/interop/README.md"
+      - LICENSE
+      - "LICENSES/**"
+      - NOTICE
   pull_request:
+    paths-ignore:
+      - "*.md"
+      - "release/**.md"
+      - "team/**.md"
+      - "api-review/**"
+      - "**/DESIGN*.md"
+      - "**/PROVENANCE.md"
+      - "**/SOURCES.md"
+      - "**/PICKUP.md"
+      - "internal/interop/README.md"
+      - LICENSE
+      - "LICENSES/**"
+      - NOTICE
   schedule:
     - cron: "17 6 * * 1" # Mondays 06:17 UTC: govulncheck only
   workflow_dispatch:
@@ -25,7 +63,8 @@ jobs:
   checks:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The 386 tests stop at 20 minutes and the job at 25 (#143).
+    timeout-minutes: 25
     container:
       image: golang:1.26.12-bookworm
     steps:
@@ -52,7 +91,7 @@ jobs:
             GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./...
           done
       - name: go test -short (linux/386; 32-bit is required for 1.0)
-        run: GOARCH=386 CGO_ENABLED=0 go test -short -timeout 30m ./...
+        run: GOARCH=386 CGO_ENABLED=0 go test -short -timeout 20m ./...
       - name: apicompat (against the last v* tag)
         run: go run ./internal/apicompat -only-breaks
 
@@ -60,8 +99,15 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     # With four -race jobs running at once on the runners, one run took 57
-    # minutes and compress/lzma alone hit the 45-minute limit (#143).
-    timeout-minutes: 120
+    # minutes and compress/lzma alone hit the 45-minute limit (#143). The
+    # heaviest tests now use smaller inputs under -race (testutil.RaceEnabled),
+    # so the job is held to 25 minutes. go test's 20-minute -timeout is per
+    # package binary: when one package hangs or is far slower than the rest,
+    # it fires first, fails that package and prints every goroutine's stack.
+    # When the whole run is uniformly slow (an overloaded runner host), the
+    # 25-minute job kill can fire first instead, with no stacks. These limits
+    # assume at most one or two -race jobs on a runner host at a time.
+    timeout-minutes: 25
     container:
       image: golang:1.26.12-bookworm # has gcc, which -race needs
     steps:
@@ -73,9 +119,10 @@ jobs:
           git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
           git checkout -q FETCH_HEAD
       - name: go test -race
-        # compress/lzma alone takes about 12 minutes under -race on an
-        # idle runner and over 45 on a loaded one (#143).
-        run: CGO_ENABLED=1 go test -race -timeout 90m ./...
+        # -timeout is per package binary. A package past it is a hang or a
+        # test that needs a smaller race input (#143), not a reason to
+        # raise the limit.
+        run: CGO_ENABLED=1 go test -race -timeout 20m ./...
 
   govulncheck:
     runs-on: ubuntu-latest

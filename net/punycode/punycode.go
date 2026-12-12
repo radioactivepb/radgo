@@ -1,6 +1,13 @@
 // Package punycode implements Punycode (RFC 3492), the encoding used for
 // internationalized domain name labels.
 //
+//	enc, err := punycode.Encode("münchen") // "mnchen-3ya"
+//	dec, err := punycode.Decode("mnchen-3ya")
+//
+// Encoding and decoding take time quadratic in a label's length, so
+// labels are limited to DefaultMaxLength code points; Options sets
+// another limit. The functions are safe for concurrent use.
+//
 // # Status
 //
 // Stable: inside the v1 compatibility promise (API.md, "Stability and
@@ -29,6 +36,38 @@ var ErrInvalid = errors.New("punycode: invalid input")
 // ErrOverflow is returned when decoding or encoding would overflow.
 var ErrOverflow = errors.New("punycode: overflow")
 
+// ErrTooLarge is returned when Encode's input or Decode's output has more
+// code points than the limit (DefaultMaxLength unless Options sets one).
+var ErrTooLarge = errors.New("punycode: input too large")
+
+// DefaultMaxLength is the most code points Encode accepts and Decode
+// produces, used when Options.MaxLength is zero. A DNS label is at most
+// 63 bytes; the limit leaves room for longer non-DNS uses (UTS #46 with
+// VerifyDNSLength off) while keeping the quadratic work small.
+const DefaultMaxLength = 4096
+
+// Options sets limits for Encode and Decode; the zero Options means the
+// defaults:
+//
+//	s, err := punycode.Options{MaxLength: 63}.Encode(label)
+type Options struct {
+	// MaxLength bounds Encode's input and Decode's output, in code
+	// points. Zero means DefaultMaxLength; a negative value means no
+	// limit, for trusted input only: both directions take time quadratic
+	// in the length (an 80,000 code point label takes seconds).
+	MaxLength int
+}
+
+func (o Options) maxLength() int {
+	switch {
+	case o.MaxLength == 0:
+		return DefaultMaxLength
+	case o.MaxLength < 0:
+		return maxInt
+	}
+	return o.MaxLength
+}
+
 func adapt(delta, numPoints int, first bool) int {
 	if first {
 		delta /= damp
@@ -53,8 +92,22 @@ func digit(d int) byte {
 
 const maxInt = 1<<31 - 1
 
+// Encode returns the Punycode encoding of s (without any "xn--" prefix),
+// with the default limits. Input over DefaultMaxLength code points gives
+// ErrTooLarge.
+func Encode(s string) (string, error) { return Options{}.Encode(s) }
+
+// Decode decodes a Punycode string (without any "xn--" prefix), with the
+// default limits. Output over DefaultMaxLength code points gives
+// ErrTooLarge.
+func Decode(s string) (string, error) { return Options{}.Decode(s) }
+
 // Encode returns the Punycode encoding of s (without any "xn--" prefix).
-func Encode(s string) (string, error) {
+// Input over o's MaxLength code points gives ErrTooLarge.
+func (o Options) Encode(s string) (string, error) {
+	if utf8.RuneCountInString(s) > o.maxLength() {
+		return "", ErrTooLarge
+	}
 	rs := []rune(s)
 	var out strings.Builder
 	for _, r := range rs {
@@ -115,8 +168,10 @@ func Encode(s string) (string, error) {
 	return out.String(), nil
 }
 
-// Decode decodes a Punycode string (without any "xn--" prefix).
-func Decode(s string) (string, error) {
+// Decode decodes a Punycode string (without any "xn--" prefix). Output
+// over o's MaxLength code points gives ErrTooLarge.
+func (o Options) Decode(s string) (string, error) {
+	max := o.maxLength()
 	var out []rune
 	b := strings.LastIndexByte(s, '-')
 	if b < 0 {
@@ -129,6 +184,9 @@ func Decode(s string) (string, error) {
 			out = append(out, rune(s[i]))
 		}
 		b++
+	}
+	if len(out) > max {
+		return "", ErrTooLarge
 	}
 	n, i, bias := initialN, 0, initialBias
 	for in := b; in < len(s); {
@@ -169,6 +227,9 @@ func Decode(s string) (string, error) {
 			w *= base - t
 		}
 		l := len(out) + 1
+		if l > max {
+			return "", ErrTooLarge
+		}
 		bias = adapt(i-oldi, l, oldi == 0)
 		if i/l > maxInt-n {
 			return "", ErrOverflow

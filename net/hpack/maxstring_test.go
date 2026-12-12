@@ -1,6 +1,7 @@
 package hpack
 
 import (
+	"errors"
 	"math"
 	"strings"
 	"testing"
@@ -28,12 +29,13 @@ func TestMaxString(t *testing.T) {
 		ok := tc.n <= tc.max || tc.max < 0 || (tc.max == 0 && tc.n <= def)
 		d := NewDecoder(4096)
 		d.MaxString = tc.max
+		d.MaxListSize = -1 // the 16 MiB values are over DefaultMaxListSize
 		fs, err := d.Decode(literalBlock(tc.n))
 		if ok && (err != nil || len(fs) != 1 || len(fs[0].Value) != tc.n) {
 			t.Errorf("MaxString %d, %d-byte value: %d fields, %v", tc.max, tc.n, len(fs), err)
 		}
-		if !ok && err == nil {
-			t.Errorf("MaxString %d, %d-byte value: no error", tc.max, tc.n)
+		if !ok && !errors.Is(err, ErrStringTooLarge) {
+			t.Errorf("MaxString %d, %d-byte value: %v, want ErrStringTooLarge", tc.max, tc.n, err)
 		}
 	}
 }

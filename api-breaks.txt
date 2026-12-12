@@ -36,3 +36,5 @@ intl/plural: Rules.Samples: exported field removed; use the new method Rules.Sam
 intl/message: New: takes (tag string, o Options) instead of (tag string, opts ...Option); New("en") becomes New("en", message.Options{}) and New("en", Lenient()) becomes New("en", message.Options{Lenient: true}) — v1.0.0 — API.md forbids functional options, and number, list, datetime and reltime all take New(tag, Options) (api-review/radlib.md; stable sweep, #97)
 intl/message: Option: type removed (use Options) — v1.0.0 — functional options replaced by the Options struct (see New)
 intl/message: Lenient: function removed (use Options.Lenient) — v1.0.0 — functional options replaced by the Options struct (see New)
+video/av1: SequenceHeader.TransferCharacteris: field renamed to TransferCharacteristics (same type, int), the name Frame already uses — v1.0.0 — a truncated name would be frozen by the v1 promise (#97 sweep, api-review/radlib.md)
+video/av1: SequenceHeader.ReducedStillPict: field renamed to ReducedStillPicture (same type, bool) — v1.0.0 — a truncated name would be frozen by the v1 promise (#97 sweep, api-review/radlib.md)

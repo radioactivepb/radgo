@@ -26,6 +26,9 @@ func TestX11E2E(t *testing.T) {
 	}
 	for _, mode := range []string{"shm", "putimage"} {
 		t.Run(mode, func(t *testing.T) {
+			if mode == "shm" && os.Getenv("RADUI_X11_NOSHM") != "" {
+				t.Skip("RADUI_X11_NOSHM is set")
+			}
 			if mode == "putimage" {
 				t.Setenv("RADUI_X11_NOSHM", "1")
 			}

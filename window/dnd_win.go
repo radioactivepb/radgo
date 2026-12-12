@@ -1,8 +1,10 @@
 package window
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
+	"math"
 	"net/url"
 	"strings"
 	"unicode/utf16"
@@ -31,12 +33,9 @@ const (
 // are uint32 so that the negative ones read as written.
 const (
 	hrOK                      = 0
-	hrFalse                   = 1
 	hrNoInterface             = 0x80004002
 	hrPointer                 = 0x80004003
-	hrNotImpl                 = 0x80004001
 	hrUnexpected              = 0x8000FFFF
-	hrChangedMode             = 0x80010106 // RPC_E_CHANGED_MODE
 	hrDragDropSDrop           = 0x00040100 // DRAGDROP_S_DROP
 	hrDragDropSCancel         = 0x00040101 // DRAGDROP_S_CANCEL
 	hrDragDropSDefaultCursors = 0x00040102 // DRAGDROP_S_USEDEFAULTCURSORS
@@ -203,6 +202,28 @@ func utf16Text(b []byte) string {
 	return string(utf16.Decode(u))
 }
 
+// cString is b up to its first NUL: CF_TEXT's memory.
+func cString(b []byte) []byte {
+	if i := bytes.IndexByte(b, 0); i >= 0 {
+		return b[:i]
+	}
+	return b
+}
+
+// maxDropMem is the largest global memory block a drop is read from: a
+// slice over more would panic on 32-bit Windows (len is an int), and a
+// panic in an OLE callback ends the process.
+const maxDropMem = math.MaxInt32
+
+// dropMemLen is the slice length for a global memory block of size
+// bytes, and false when it is too large to read.
+func dropMemLen(size uintptr) (int, bool) {
+	if uint64(size) > maxDropMem {
+		return 0, false
+	}
+	return int(size), true
+}
+
 // utf16Bytes encodes s as NUL-terminated UTF-16LE for CF_UNICODETEXT.
 // A NUL in s ends the text there, as it would for any reader.
 func utf16Bytes(s string) []byte {
@@ -273,15 +294,24 @@ func uriListPaths(list string) []string {
 }
 
 // fileURIPath turns a file URI into a Windows path (pathFileURI's
-// inverse): file:///C:/x → C:\x, file://host/s/x → \\host\s\x.
+// inverse): file:///C:/x → C:\x, file://host/s/x → \\host\s\x. The
+// common malformed file://C:/x is read as the drive C:, not a host. A
+// path with a NUL is refused: Windows would end the name there (a
+// CF_HDROP list would read it as two names).
 func fileURIPath(uri string) (string, bool) {
 	u, err := url.Parse(uri)
 	if err != nil || !strings.EqualFold(u.Scheme, "file") || u.Path == "" {
 		return "", false
 	}
 	p := u.Path
-	if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
-		return `\\` + u.Host + strings.ReplaceAll(p, "/", `\`), true
+	if strings.IndexByte(p, 0) >= 0 || strings.IndexByte(u.Host, 0) >= 0 {
+		return "", false
+	}
+	switch h := u.Host; {
+	case len(h) == 2 && isASCIILetter(h[0]) && (h[1] == ':' || h[1] == '|'):
+		p = "/" + h + p // file://C:/x: a drive, not a host
+	case h != "" && !strings.EqualFold(h, "localhost"):
+		return `\\` + h + strings.ReplaceAll(p, "/", `\`), true
 	}
 	if len(p) >= 3 && p[0] == '/' && isASCIILetter(p[1]) && (p[2] == ':' || p[2] == '|') {
 		p = p[1:2] + ":" + p[3:]
@@ -305,18 +335,26 @@ func dropMimes(files, text bool) []string {
 	return m
 }
 
-// dropEffect is the DROPEFFECT a target answers when the app accepted a
-// type (or not) and the source allows the effects in allowed: copy
-// where allowed, else move when that is all the source offers. Never
-// link, and never a move the source did not ask for: the app is not told
-// which effect it got, so a move it could not know about (Shift over a
-// file from Explorer) would have the source delete the original.
-func dropEffect(accepted bool, allowed uint32) uint32 {
+// dropEffect is the DROPEFFECT a target answers when the app accepted
+// the type mime ("" for nothing) and the source allows the effects in
+// allowed. The app is not told which effect it got, so it must never be
+// a move of files: the source would delete the originals once Drop
+// returns, before the app has used the paths it was given (Shift over a
+// file from Explorer, or a source that offers only a move). Files are a
+// copy where allowed, else a link (the app gets a reference to the
+// path), else nothing. Text is a copy where allowed, else a move when
+// that is all the source offers: the text is read in Drop, before the
+// source removes it.
+func dropEffect(mime string, allowed uint32) uint32 {
 	switch {
-	case !accepted:
+	case mime == "":
 		return dropEffectNone
 	case allowed&dropEffectCopy != 0:
 		return dropEffectCopy
+	case mime == mimeURIList:
+		if allowed&dropEffectLink != 0 {
+			return dropEffectLink
+		}
 	case allowed&dropEffectMove != 0:
 		return dropEffectMove
 	}

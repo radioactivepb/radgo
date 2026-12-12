@@ -2,6 +2,7 @@ package window
 
 import (
 	"encoding/binary"
+	"math"
 	"net/url"
 	"reflect"
 	"slices"
@@ -142,6 +143,11 @@ func TestFileURIPath(t *testing.T) {
 		{"file://localhost/C:/x", `C:\x`, true},
 		{"FILE:///C:/x", `C:\x`, true},
 		{"file:///home/josh/x", "", false}, // no drive
+		{"file://C:/x/y", `C:\x\y`, true},  // malformed, but a drive
+		{"file://c:/", `c:\`, true},
+		{"file:///C:/a%00C:/Windows/x", "", false}, // NUL would split a CF_HDROP name
+		{"file://srv/a%00b", "", false},
+		{"file://srv%00x/a", "", false},
 		{"https://example.com/a", "", false},
 		{"file://", "", false},
 		{"%zz", "", false},
@@ -176,20 +182,27 @@ func TestDropMimes(t *testing.T) {
 func TestDropEffect(t *testing.T) {
 	const c, m, l = dropEffectCopy, dropEffectMove, dropEffectLink
 	for _, x := range []struct {
-		accepted bool
-		allowed  uint32
-		want     uint32
+		mime    string
+		allowed uint32
+		want    uint32
 	}{
-		{false, c | m | l, dropEffectNone},
-		{true, c | m | l, c},
-		{true, c, c},
-		{true, m, m},
-		{true, m | l, m},
-		{true, l, dropEffectNone},
-		{true, 0, dropEffectNone},
+		{"", c | m | l, dropEffectNone},
+		{mimeUTF8, c | m | l, c},
+		{mimeUTF8, c, c},
+		{mimeUTF8, m, m}, // text is read in Drop, before the source removes it
+		{mimeUTF8, m | l, m},
+		{mimeUTF8, l, dropEffectNone},
+		{mimeUTF8, 0, dropEffectNone},
+		// Files are never moved: the app only has their paths.
+		{mimeURIList, c | m | l, c},
+		{mimeURIList, c | m, c},
+		{mimeURIList, m | l, l},
+		{mimeURIList, m, dropEffectNone},
+		{mimeURIList, l, l},
+		{mimeURIList, 0, dropEffectNone},
 	} {
-		if got := dropEffect(x.accepted, x.allowed); got != x.want {
-			t.Errorf("dropEffect(%v, %#x) = %#x, want %#x", x.accepted, x.allowed, got, x.want)
+		if got := dropEffect(x.mime, x.allowed); got != x.want {
+			t.Errorf("dropEffect(%q, %#x) = %#x, want %#x", x.mime, x.allowed, got, x.want)
 		}
 	}
 }
@@ -300,5 +313,38 @@ func TestCOMLayout(t *testing.T) {
 	}
 	if f := hglobalFormat(13); !reflect.DeepEqual(f, formatEtc{cfFormat: 13, aspect: 1, lindex: -1, tymed: 1}) {
 		t.Errorf("hglobalFormat: %+v", f)
+	}
+}
+
+func TestCString(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"abc\x00def", "abc"},
+		{"abc", "abc"},
+		{"\x00", ""},
+		{"", ""},
+	} {
+		if got := string(cString([]byte(c.in))); got != c.want {
+			t.Errorf("cString(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestDropMemLen(t *testing.T) {
+	if n, ok := dropMemLen(0); !ok || n != 0 {
+		t.Errorf("0: %d, %v", n, ok)
+	}
+	if n, ok := dropMemLen(math.MaxInt32); !ok || n != math.MaxInt32 {
+		t.Errorf("MaxInt32: %d, %v", n, ok)
+	}
+	if _, ok := dropMemLen(uintptr(math.MaxInt32) + 1); ok {
+		t.Error("MaxInt32+1 accepted")
+	}
+}
+
+func TestURIListPathsNUL(t *testing.T) {
+	// The reviewer's case: one URI must not become two CF_HDROP names.
+	list := "file:///C:/a%00C:/Windows/x\r\nfile:///C:/ok\r\n"
+	if got := uriListPaths(list); !slices.Equal(got, []string{`C:\ok`}) {
+		t.Errorf("got %q", got)
 	}
 }

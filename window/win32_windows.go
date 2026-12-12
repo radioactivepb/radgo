@@ -206,11 +206,9 @@ func (b *winBackend) close() {
 	b.cancelDrag()
 	win32.DestroyWindow(b.msgWin)
 	// Inside DoDragDrop or an OLE callback (the app closed from a yield
-	// there) OLE is still in use; oleExit uninitialises it at the end.
-	if b.ole && b.oleDepth == 0 {
-		b.ole = false
-		oleUninit()
-	}
+	// there) OLE is still in use; pump uninitialises it when it returns
+	// on quit, back at the top level (oleDone).
+	b.oleDone()
 }
 
 // pump runs on the UI thread for the app's wait (b.ui.wait): it drains
@@ -232,6 +230,7 @@ func (b *winBackend) pump() error {
 			win32.DispatchMessage(&m)
 		}
 		if b.ui.quit {
+			b.oleDone() // OLE's calls into us have all returned
 			return nil
 		}
 		next, ok := b.ready()

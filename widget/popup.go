@@ -134,6 +134,14 @@ func (r *Root) layoutPopup(l *Layer, s Size) bool {
 	x, y := l.win.Position()
 	m := float64(l.win.Margin())
 	l.origin = gfx.Point{X: float64(x), Y: float64(y)}
+	// The desktop may make the popup smaller than asked, to fit it on
+	// the screen (Wayland's resize constraint adjustment, the screen cap
+	// on macOS). The widget then gets the smaller size; a menu scrolls
+	// (issue #56).
+	if pw, ph := l.win.Size(); pw > 0 && ph > 0 {
+		s.W = min(s.W, max(1, float64(pw)-2*m))
+		s.H = min(s.H, max(1, float64(ph)-2*m))
+	}
 	l.Widget.WidgetBase().SetRect(gfx.Rect{X: l.origin.X + m, Y: l.origin.Y + m, W: s.W, H: s.H})
 	return true
 }

@@ -41,8 +41,16 @@ const (
 // darkened.
 //
 // The work per destination pixel grows with the area of source it
-// covers (up to the whole source image), so shrinking an image to a
-// small fraction of its size costs about as much as reading it once.
+// covers, so shrinking an image to a small fraction of its size costs
+// about as much as reading it once. For a rotated or skewed draw the
+// filter reads at most 64 source pixels along each axis of the bounding
+// box for each destination pixel. A footprint wider or taller than that
+// (a strong shrink combined with rotation, or a nearly singular
+// transform, whose bounding box can span the whole source) is sampled
+// at 64 evenly spaced pixels per axis instead of read in full: the cost
+// stays bounded, but fine detail in the source can alias where an
+// exact filter would have averaged it out. Axis-aligned draws are
+// always filtered in full.
 func (s *Surface) DrawImageResampled(src *Surface, dst Rect, r Resample) {
 	s.drawImage(src, dst, r)
 }
@@ -95,12 +103,29 @@ func catmullRom(t float64) float64 {
 	return 0
 }
 
+// maxTaps2D caps the source pixels per axis that span2D reads for one
+// device pixel. Its footprint is the source-space bounding box, which a
+// near-singular transform stretches across the whole source even though
+// the pixel covers almost none of it; without a cap each pixel of such
+// a draw would read the whole image (issue #179). Footprints up to this
+// size are filtered exactly; larger ones are sampled at this many evenly
+// spaced pixels. The axis-aligned path needs no cap: there the
+// footprints of the pixels drawn tile the source, so the whole draw
+// reads it about once.
+const maxTaps2D = 64
+
 // weights appends to w the normalised filter weights for sampling an
 // axis of n pixels at u (pixel centres at i+0.5) with a footprint of f
-// pixels, and returns the extended slice and the first source index.
-// Pixels outside [0, n) are left out; if none is left the nearest edge
-// pixel gets the whole weight.
-func (p *resamplePainter) weights(w []float32, u, f float64, n int) ([]float32, int) {
+// pixels, and returns the extended slice, the first source index and the
+// distance between the source pixels the weights apply to. Pixels
+// outside [0, n) are left out; if none is left the nearest edge pixel
+// gets the whole weight.
+//
+// When maxTaps > 0 and the footprint spans more than maxTaps pixels, it
+// is cut into at most maxTaps cells of step pixels each; each cell is
+// represented by its middle pixel, weighted by the filter's weight over
+// the whole cell.
+func (p *resamplePainter) weights(w []float32, u, f float64, n, maxTaps int) ([]float32, int, int) {
 	s := math.Max(f, 1)
 	if math.IsNaN(s) || math.IsInf(s, 0) {
 		s = float64(n)
@@ -114,27 +139,36 @@ func (p *resamplePainter) weights(w []float32, u, f float64, n int) ([]float32, 
 		lo, hi = toInt(math.Ceil(u-2*s-0.5)), toInt(math.Floor(u+2*s-0.5))+1
 	}
 	lo, hi = max(lo, 0), min(hi, n)
+	step := 1
+	if maxTaps > 0 && hi-lo > maxTaps {
+		step = (hi - lo + maxTaps - 1) / maxTaps
+	}
+	off := (step - 1) / 2 // representative pixel within its cell
 	start := len(w)
 	var sum float64
-	for i := lo; i < hi; i++ {
+	for c := lo; c+off < hi; c += step {
+		e := min(c+step, hi) // cell is [c, e)
+		if c+off+step >= hi {
+			e = hi // the last cell takes in the remainder
+		}
 		var k float64
 		if p.r == ResampleArea {
-			k = math.Min(b, float64(i+1)) - math.Max(a, float64(i))
+			k = math.Max(math.Min(b, float64(e))-math.Max(a, float64(c)), 0)
 		} else {
-			k = catmullRom((float64(i) + 0.5 - u) / s)
+			k = catmullRom((float64(c+off)+0.5-u)/s) * float64(e-c)
 		}
 		w = append(w, float32(k))
 		sum += k
 	}
 	if !(sum > 1e-9) || math.IsInf(sum, 0) {
 		w = append(w[:start], 1)
-		return w, clampInt(toInt(math.Floor(u)), 0, n-1)
+		return w, clampInt(toInt(math.Floor(u)), 0, n-1), 1
 	}
 	inv := float32(1 / sum)
 	for i := start; i < len(w); i++ {
 		w[i] *= inv
 	}
-	return w, lo
+	return w, lo + off, step
 }
 
 func (p *resamplePainter) span(s *Surface, x, y int, cov []uint8) {
@@ -145,7 +179,7 @@ func (p *resamplePainter) span(s *Surface, x, y int, cov []uint8) {
 	src := p.src
 	cy := float64(y) + 0.5
 	var y0 int
-	p.yw, y0 = p.weights(p.yw[:0], p.m.D*cy+p.m.F, p.fy, src.H)
+	p.yw, y0, _ = p.weights(p.yw[:0], p.m.D*cy+p.m.F, p.fy, src.H, 0)
 
 	// Horizontal taps for every pixel of the span, and the source
 	// columns they reach.
@@ -155,7 +189,7 @@ func (p *resamplePainter) span(s *Surface, x, y int, cov []uint8) {
 		cx := float64(x+j) + 0.5
 		o := len(p.xw)
 		var x0 int
-		p.xw, x0 = p.weights(p.xw, p.m.A*cx+p.m.E, p.fx, src.W)
+		p.xw, x0, _ = p.weights(p.xw, p.m.A*cx+p.m.E, p.fx, src.W, 0)
 		p.xi = append(p.xi, int32(x0))
 		p.xo = append(p.xo, int32(o))
 		cmin = min(cmin, x0)
@@ -215,19 +249,40 @@ func (p *resamplePainter) span2D(s *Surface, x, y int, cov []uint8) {
 			continue
 		}
 		cx := float64(x+j) + 0.5
-		var x0, y0 int
-		p.xw, x0 = p.weights(p.xw[:0], p.m.A*cx+p.m.C*cy+p.m.E, p.fx, src.W)
-		p.yw, y0 = p.weights(p.yw[:0], p.m.B*cx+p.m.D*cy+p.m.F, p.fy, src.H)
+		var x0, y0, xs, ys int
+		p.xw, x0, xs = p.weights(p.xw[:0], p.m.A*cx+p.m.C*cy+p.m.E, p.fx, src.W, maxTaps2D)
+		p.yw, y0, ys = p.weights(p.yw[:0], p.m.B*cx+p.m.D*cy+p.m.F, p.fy, src.H, maxTaps2D)
 		var acc [4]float32
 		for t, wy := range p.yw {
-			row := src.Pix[(y0+t)*src.Stride+x0*4:]
 			var ra [4]float32
-			for i, wx := range p.xw {
-				q := row[i*4 : i*4+4 : i*4+4]
-				ra[0] += wx * float32(q[0])
-				ra[1] += wx * float32(q[1])
-				ra[2] += wx * float32(q[2])
-				ra[3] += wx * float32(q[3])
+			if xs == 1 {
+				row := src.Pix[(y0+t*ys)*src.Stride+x0*4:]
+				for i, wx := range p.xw {
+					q := row[i*4 : i*4+4 : i*4+4]
+					ra[0] += wx * float32(q[0])
+					ra[1] += wx * float32(q[1])
+					ra[2] += wx * float32(q[2])
+					ra[3] += wx * float32(q[3])
+				}
+			} else {
+				// Above the cap, move each row's samples along by one
+				// more pixel within their cells than the last row's, so
+				// that the samples form a slanted lattice rather than a
+				// grid that fine regular patterns (such as a 1 px
+				// checkerboard) alias against. The shift is at least
+				// -off, so it stays at or after the footprint's first
+				// pixel; clamping keeps the last cell's sample inside
+				// the image.
+				row := src.Pix[(y0+t*ys)*src.Stride:][:src.W*4]
+				xb := x0 + t%xs - (xs-1)/2
+				for i, wx := range p.xw {
+					c := min(xb+i*xs, src.W-1) * 4
+					q := row[c : c+4 : c+4]
+					ra[0] += wx * float32(q[0])
+					ra[1] += wx * float32(q[1])
+					ra[2] += wx * float32(q[2])
+					ra[3] += wx * float32(q[3])
+				}
 			}
 			acc[0] += wy * ra[0]
 			acc[1] += wy * ra[1]

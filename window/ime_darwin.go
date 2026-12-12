@@ -6,6 +6,7 @@ import (
 	"os"
 	"unicode/utf16"
 
+	"git.radon.win/radon/radlib-go/sys/ffi"
 	"git.radon.win/radon/radui-go/platform/darwin"
 )
 
@@ -98,21 +99,95 @@ func setMarked(s string) {
 }
 
 // textInput turns input method support on (spec non-nil) or off.
+//
+// A Password spec keeps the input method out of the field, as
+// NSSecureTextField does (and WebKit and Chromium for password inputs):
+// key presses skip -[NSTextInputContext handleEvent:] and are typed with
+// the keyboard layout (handle in cocoa_darwin.go), marked text from the
+// context is ignored (imeCalls), the context only allows Roman (ASCII-
+// capable) input sources, and secure event input is on while the field
+// has the keyboard and the app is active (updateSecureInput), so other
+// processes can't read the keys. The view still has an input context:
+// its replies are shared by every view, so it can't answer nil for one
+// field only, and the context isn't given the presses anyway.
 func (cw *cocoaWindow) textInput(spec *TextInputSpec) {
-	if spec == nil {
-		if cw.text != nil && cw.marked != "" {
-			if ctx := cw.view.Send("inputContext"); ctx != 0 {
-				ctx.Send("discardMarkedText")
-			}
-			cw.marked = ""
-			setMarked("")
+	wasPassword := cw.text != nil && cw.text.Password
+	password := spec != nil && spec.Password
+	if (spec == nil || password) && cw.text != nil && cw.marked != "" {
+		if ctx := cw.view.Send("inputContext"); ctx != 0 {
+			ctx.Send("discardMarkedText")
 		}
+		cw.marked = ""
+		setMarked("")
+		if spec != nil {
+			// A composition carried into the password field is dropped,
+			// not typed into it.
+			cw.b.app.push(IMEEvent{Window: cw.w, CursorBegin: -1, CursorEnd: -1})
+		}
+	}
+	if spec == nil {
 		cw.text = nil
+	} else {
+		s := *spec
+		cw.text = &s
+	}
+	if password != wasPassword {
+		cw.romanInputOnly(password)
+	}
+	cw.b.updateSecureInput()
+	cw.updateCaret()
+}
+
+// romanInputOnly limits the view's input context to Roman input sources
+// (on) or lifts the limit, like -[NSTextInputContext
+// setAllowedInputSourceLocales:] in NSSecureTextField's field editor.
+// While the context is active the system switches the keyboard to an
+// allowed source and back when the limit goes.
+func (cw *cocoaWindow) romanInputOnly(on bool) {
+	ctx := cw.view.Send("inputContext")
+	if ctx == 0 {
 		return
 	}
-	s := *spec
-	cw.text = &s
-	cw.updateCaret()
+	var locales darwin.ID
+	if on {
+		roman := darwin.Global("NSAllRomanInputSourcesLocaleIdentifier")
+		if roman == 0 {
+			return
+		}
+		locales = darwin.Class("NSArray").Send("arrayWithObject:", roman)
+	}
+	ctx.Send("setAllowedInputSourceLocales:", locales)
+}
+
+// newSecureEventInput returns the secure event input switch: Carbon's
+// EnableSecureEventInput and DisableSecureEventInput, which hide key
+// events from other processes (event taps and keyloggers) and show the
+// secure input state to the user, as NSSecureTextField does while it
+// edits. The system keeps a count per process, so every call is made
+// through secureInput, which keeps it balanced. A process that exits
+// drops its count.
+func newSecureEventInput() secureInput {
+	on, off := darwin.Func("EnableSecureEventInput"), darwin.Func("DisableSecureEventInput")
+	if on == 0 || off == 0 {
+		return secureInput{}
+	}
+	return secureInput{
+		enable:  func() { ffi.Call(on) },
+		disable: func() { ffi.Call(off) },
+	}
+}
+
+// updateSecureInput turns secure event input on while a password field
+// has the keyboard and the app is active, and off otherwise. It runs
+// after every focus check (pollState), spec change and window close.
+func (b *cocoaBackend) updateSecureInput() {
+	cw := b.kbFocus
+	var text *TextInputSpec
+	if cw != nil {
+		text = cw.text
+	}
+	active := cw != nil && b.nsapp.SendBool("isActive")
+	b.secure.set(wantSecureInput(active, cw != nil, text))
 }
 
 // updateCaret points firstRectForCharacterRange: at the caret, in screen
@@ -216,6 +291,7 @@ func (b *cocoaBackend) imeCalls(cw *cocoaWindow, calls []darwin.Call) (composing
 			println("radui ime:", darwin.SelName(c.Sel), txt, c.Ints[3], c.Ints[4])
 		}
 	}
+	password := cw.text != nil && cw.text.Password
 	wasMarked := cw.marked != ""
 	var commit string
 	marked, markedChanged := cw.marked, false
@@ -237,12 +313,19 @@ func (b *cocoaBackend) imeCalls(cw *cocoaWindow, calls []darwin.Call) (composing
 			}
 		case darwin.Sel("setMarkedText:selectedRange:replacementRange:"):
 			t := c.Arg(2)
+			if password {
+				t.Release() // no composing in a password field
+				continue
+			}
 			marked, markedChanged = t.Text(), true
 			t.Release()
 			loc, n := c.Ints[3], c.Ints[4]
 			curBegin = utf16ToByte(marked, int(loc))
 			curEnd = utf16ToByte(marked, int(loc+n))
 		case darwin.Sel("unmarkText"):
+			if password {
+				continue
+			}
 			// The marked text becomes final as it is.
 			commit += marked
 			marked, markedChanged = "", true

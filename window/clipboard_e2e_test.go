@@ -3,7 +3,6 @@
 package window
 
 import (
-	"os"
 	"testing"
 	"time"
 
@@ -18,9 +17,7 @@ import (
 //
 // and RADUI_E2E=1 with WAYLAND_DISPLAY pointing at it.
 func TestClipboardE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("WAYLAND_DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and WAYLAND_DISPLAY to a sway headless session")
-	}
+	needWaylandE2E(t, "a sway headless session")
 	a := NewApp()
 	if a.Err() != nil {
 		t.Fatal(a.Err())

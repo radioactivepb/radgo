@@ -22,7 +22,7 @@ import (
 // resizes and closes the window, and types and clicks through XTEST.
 func TestX11E2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY")
+		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server (the supported target; Xwayland under a tiling compositor fails the resize step)")
 	}
 	for _, mode := range []string{"shm", "putimage"} {
 		t.Run(mode, func(t *testing.T) {

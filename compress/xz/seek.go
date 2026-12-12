@@ -6,6 +6,8 @@ import (
 	"encoding/binary"
 	"hash/crc32"
 	"io"
+	"math"
+	"slices"
 
 	"git.radon.win/radon/radlib-go/compress/internal/seekable"
 )
@@ -89,9 +91,9 @@ func NewSeekableReader(ra io.ReaderAt, size int64) (*SeekableReader, error) {
 		if indexStart < 12 {
 			return nil, ErrCorrupt
 		}
-		idx := make([]byte, indexSize)
-		if _, err := ra.ReadAt(idx, indexStart); err != nil {
-			return nil, unexpected(err)
+		idx, err := readIndex(ra, indexStart, indexSize)
+		if err != nil {
+			return nil, err
 		}
 		recs, err := parseIndex(idx)
 		if err != nil {
@@ -151,6 +153,28 @@ func NewSeekableReader(ra io.ReaderAt, size int64) (*SeekableReader, error) {
 }
 
 // parseIndex parses a complete index, including its CRC32.
+// readIndex reads the n-byte index at off. The footer can claim up to
+// 2^34 bytes; the caller has checked that they fit in the file, and the
+// index is read in chunks so that a source that does not hold them (a
+// lying size) costs one chunk, not the claimed size. An index larger than
+// an int can address (on 32-bit) is refused before anything is allocated.
+func readIndex(ra io.ReaderAt, off, n int64) ([]byte, error) {
+	if n < 0 || n > math.MaxInt {
+		return nil, ErrCorrupt
+	}
+	const chunk = 1 << 20
+	var b []byte
+	for int64(len(b)) < n {
+		k := int(min(n-int64(len(b)), chunk))
+		b = slices.Grow(b, k)
+		if _, err := ra.ReadAt(b[len(b):len(b)+k], off+int64(len(b))); err != nil {
+			return nil, unexpected(err)
+		}
+		b = b[:len(b)+k]
+	}
+	return b, nil
+}
+
 func parseIndex(b []byte) ([]record, error) {
 	if len(b) < 8 || b[0] != 0 {
 		return nil, ErrCorrupt

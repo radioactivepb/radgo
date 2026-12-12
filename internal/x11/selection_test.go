@@ -564,6 +564,48 @@ func TestSelectionIncrRetry(t *testing.T) {
 	}
 }
 
+// TestSelectionIncrAbandonedSmall: a small request (TARGETS) on the
+// window and property of an abandoned INCR transfer ends that transfer,
+// so deleting the TARGETS answer gets no stale chunk written onto it.
+func TestSelectionIncrAbandonedSmall(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Chunk = 1000
+	if err := s.Set(false, strings.Repeat("y", 2500)); err != nil {
+		t.Fatal(err)
+	}
+	const requestor, prop = 0x600001, 0x77
+	clip, utf, targets := f.A("CLIPBOARD"), f.A("UTF8_STRING"), f.A("TARGETS")
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, requestor, clip, utf, prop))
+	s.Handle(propertyNotify(0, requestor, prop, 0, true)) // first chunk sent, then abandoned
+	f.requests(t, s)
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, requestor, clip, targets, prop))
+	var answer uint32
+	var unselected bool
+	for _, r := range f.requests(t, s) {
+		switch r[0] {
+		case opChangeProperty:
+			answer = le.Uint32(r[12:])
+		case opChangeWindowAttributes:
+			unselected = le.Uint32(r[4:]) == requestor && le.Uint32(r[12:]) == 0
+		}
+	}
+	if answer != AtomAtom {
+		t.Fatalf("TARGETS answered with type %d", answer)
+	}
+	if len(s.out) != 0 || !unselected {
+		t.Errorf("old transfer still open: %d transfers, events unselected %v", len(s.out), unselected)
+	}
+	// The requestor reads and deletes the TARGETS answer.
+	if s.Handle(propertyNotify(0, requestor, prop, 0, true)) {
+		t.Error("delete of the TARGETS answer taken as a transfer step")
+	}
+	for _, r := range f.requests(t, s) {
+		if r[0] == opChangeProperty {
+			t.Fatalf("stale chunk of %d bytes written", le.Uint32(r[20:]))
+		}
+	}
+}
+
 // TestSelectionIncrGhost: an owner that announces a new value after every
 // delete but leaves none must not keep Get waiting.
 func TestSelectionIncrGhost(t *testing.T) {
@@ -630,6 +672,18 @@ func TestSelectionNotifyMatch(t *testing.T) {
 	})
 	if got, err := s.Get(false); err != nil || got != "fresh" {
 		t.Fatalf("Get = %q %v", got, err)
+	}
+
+	// An owner that answers with CurrentTime (0), against the ICCCM, is
+	// still heard; the answer must match on target and property.
+	f.setAnswer(func(f *selServer, w io.Writer, seq uint16, requestor, sel, target, prop uint32) {
+		f.props[[2]uint32{requestor, prop}] = Property{Type: f.atom("UTF8_STRING"), Format: 8, Value: []byte("time 0")}
+		w.Write(event(EvSelectionNotify, seq, 0, requestor, sel, f.atom("STRING"), prop))
+		w.Write(event(EvSelectionNotify, seq, 0, requestor, sel, target, f.atom("OTHER")))
+		w.Write(event(EvSelectionNotify, seq, 0, requestor, sel, target, prop))
+	})
+	if got, err := s.Get(false); err != nil || got != "time 0" {
+		t.Fatalf("Get with a time-0 answer = %q %v", got, err)
 	}
 }
 

@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // statusHandler serves a cacheable ETag'd body with the given Cache-Status
@@ -228,7 +230,7 @@ func FuzzCutCacheStatusLines(f *testing.F) {
 func TestCacheStatusMembers(t *testing.T) {
 	up := "Up; fwd=miss"
 	waitConds := func(e *env) {
-		deadline := time.Now().Add(2 * time.Second)
+		deadline := time.Now().Add(testutil.Scale(2 * time.Second))
 		for e.conds.Load() == 0 && time.Now().Before(deadline) {
 			time.Sleep(5 * time.Millisecond)
 		}

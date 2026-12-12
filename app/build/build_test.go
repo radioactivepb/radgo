@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // newTest returns a Builder over a temporary directory with args.
@@ -115,7 +117,7 @@ func TestFailureCancelsOthers(t *testing.T) {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(5 * time.Second):
+		case <-time.After(testutil.Scale(5 * time.Second)):
 			return errors.New("not cancelled")
 		}
 	})
@@ -126,7 +128,7 @@ func TestFailureCancelsOthers(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "bad: boom") || strings.Contains(err.Error(), "slow") {
 		t.Fatalf("got %v", err)
 	}
-	if time.Since(start) > 3*time.Second {
+	if time.Since(start) > testutil.Scale(3*time.Second) {
 		t.Error("slow step was not cancelled")
 	}
 }

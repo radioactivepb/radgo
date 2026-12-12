@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
@@ -71,7 +72,7 @@ func (r *recorder) want(t *testing.T, s string) {
 		if got != s {
 			t.Fatalf("callback %q, want %q", got, s)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatalf("no callback, want %q", s)
 	}
 }
@@ -343,7 +344,7 @@ func TestSignals(t *testing.T) {
 				t.Fatal(err)
 			}
 			return m.Member, vs
-		case <-time.After(5 * time.Second):
+		case <-time.After(testutil.Scale(5 * time.Second)):
 			t.Fatal("no signal")
 		}
 		return "", nil

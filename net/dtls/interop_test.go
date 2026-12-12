@@ -108,7 +108,7 @@ func (p *proc) line(t *testing.T, prefix string) string {
 			t.Fatalf("no %q line", prefix)
 		}
 		return l
-	case <-time.After(20 * time.Second):
+	case <-time.After(testutil.Scale(20 * time.Second)):
 		t.Fatalf("timeout waiting for %q", prefix)
 	}
 	return ""

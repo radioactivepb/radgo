@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func TestLockAndCall(t *testing.T) {
@@ -86,7 +88,7 @@ func TestNoReply(t *testing.T) {
 		if err != nil {
 			t.Error(err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("caller still waiting")
 	}
 }
@@ -120,7 +122,7 @@ func TestStartProcesses(t *testing.T) {
 			t.Errorf("message %+v", m)
 		}
 		m.Reply(nil)
-	case <-time.After(10 * time.Second):
+	case <-time.After(testutil.Scale(10 * time.Second)):
 		t.Fatal("no message")
 	}
 	err = <-exited
@@ -180,7 +182,7 @@ func TestCloseWithIdlePeer(t *testing.T) {
 	go func() { inst.Close(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testutil.Scale(3 * time.Second)):
 		t.Fatal("Close waits for idle peers")
 	}
 	if inst2, err := Lock("org.example.Idle", o); err != nil {

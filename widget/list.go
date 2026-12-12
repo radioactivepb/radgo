@@ -49,6 +49,7 @@ type List struct {
 	PaintRow func(p *Painter, i int, r gfx.Rect, st RowState)
 	// Row, if set, returns the widget for row i. reuse is a widget made
 	// earlier for another row (or nil): update and return it to recycle.
+	// The row that holds the keyboard focus is never passed as reuse.
 	Row func(i int, reuse Widget) Widget
 	// Multi allows selecting several rows.
 	Multi bool
@@ -217,8 +218,9 @@ func (l *List) visible() (first, last int) {
 // would leave the focus, and the composition of an input method, on a
 // field that now shows another row (#62 review 6157 S2). That row stays
 // spare, so it is detached like any row that leaves; the Root then
-// clears the focus and ends the composition, and its commit goes to the
-// row the field was bound to.
+// moves the focus to the list (or clears it when the list can't take it)
+// and ends the composition, and its commit goes to the row the field was
+// bound to.
 func (l *List) takeSpare() Widget {
 	for k := len(l.spare) - 1; k >= 0; k-- {
 		w := l.spare[k]
@@ -259,6 +261,17 @@ func (l *List) syncRows() {
 			l.rows[i] = w
 		}
 		kids = append(kids, w)
+	}
+	// The row that holds the focus has scrolled out of view (takeSpare
+	// kept it unbound): the list takes the focus, so its arrow keys keep working. The composition
+	// is committed into the row's field first (setFocus queues it).
+	if r != nil && canFocus(l, r) {
+		for _, w := range l.spare {
+			if r.focusWithin(w) {
+				r.setFocus(l)
+				break
+			}
+		}
 	}
 	changed := len(kids) != len(l.children)
 	for k := 0; !changed && k < len(kids); k++ {

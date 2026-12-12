@@ -53,7 +53,7 @@ func (c *Catalog) Add(tag string, messages map[string]string) error {
 	for _, k := range keys {
 		m, err := Parse(messages[k])
 		if err != nil {
-			return fmt.Errorf("%s: message %q: %w", tag, k, err)
+			return &addError{prefix: fmt.Sprintf("message: %s: message %q: ", tag, k), err: err}
 		}
 		parsed[k] = m
 	}
@@ -71,12 +71,26 @@ func (c *Catalog) Add(tag string, messages map[string]string) error {
 	return nil
 }
 
+// addError is a bad pattern given to Add: its text names the package
+// once, then the locale and key, then the parse error without its own
+// "message: " prefix. It unwraps to the *SyntaxError.
+type addError struct {
+	prefix string
+	err    error
+}
+
+func (e *addError) Error() string {
+	return e.prefix + strings.TrimPrefix(e.err.Error(), "message: ")
+}
+
+func (e *addError) Unwrap() error { return e.err }
+
 // AddJSON adds a JSON object for a locale. Values are patterns; nested
 // objects give dotted keys ({"menu": {"open": "Open"}} adds "menu.open").
 func (c *Catalog) AddJSON(tag string, data []byte) error {
 	var raw map[string]any
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return fmt.Errorf("%s: %w", tag, err)
+		return fmt.Errorf("message: %s: %w", tag, err)
 	}
 	flat := map[string]string{}
 	var walk func(prefix string, m map[string]any) error
@@ -90,7 +104,7 @@ func (c *Catalog) AddJSON(tag string, data []byte) error {
 					return err
 				}
 			default:
-				return fmt.Errorf("%s: %s%s is a %T, not a string", tag, prefix, k, v)
+				return fmt.Errorf("message: %s: %s%s is a %T, not a string", tag, prefix, k, v)
 			}
 		}
 		return nil
@@ -276,11 +290,7 @@ func (c *Catalog) cached(tag string, lenient bool) (*Formatter, error) {
 	if f != nil {
 		return f, nil
 	}
-	var opts []Option
-	if lenient {
-		opts = append(opts, Lenient())
-	}
-	f, err := New(tag, opts...)
+	f, err := New(tag, Options{Lenient: lenient})
 	if err != nil {
 		return nil, err
 	}

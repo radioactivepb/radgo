@@ -38,7 +38,8 @@ const (
 
 // Font is a font for drawing text on a Writer's pages: one of the
 // standard fonts, or a TrueType or OpenType font that is embedded as a
-// subset of the glyphs the document uses.
+// subset of the glyphs the document uses. A Font belongs to its Writer
+// and is used from the Writer's goroutine.
 type Font struct {
 	w     *Writer
 	index int

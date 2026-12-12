@@ -3,6 +3,7 @@ package jose
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -233,5 +234,30 @@ func TestPBES2BudgetDefaultCounts(t *testing.T) {
 	}
 	if pt, _, err := j.Decrypt("two", &DecryptOptions{KeyAlgorithms: []string{PBES2_HS256_A128}}); err != nil || string(pt) != "hey" {
 		t.Errorf("%q, %v", pt, err)
+	}
+}
+
+// TestPBES2LimitsErrTooLarge checks that every limit error from Decrypt
+// matches ErrTooLarge: the recipient-count refusal, the spent PBES2
+// total and a PBES2 count over MaxPBES2Count (#114 comment 4161).
+func TestPBES2LimitsErrTooLarge(t *testing.T) {
+	countPBES2(t)
+	opts := &DecryptOptions{KeyAlgorithms: []string{PBES2_HS256_A128}}
+	for _, tc := range []struct {
+		name string
+		j    *JWE
+		opts *DecryptOptions
+	}{
+		{"recipients", hostilePBES2(t, DefaultMaxRecipients+1, 1000), opts},
+		{"total", hostilePBES2(t, 3, 1000), &DecryptOptions{KeyAlgorithms: opts.KeyAlgorithms, MaxPBES2Total: 1500}},
+		{"count", hostilePBES2(t, 1, 2000), &DecryptOptions{KeyAlgorithms: opts.KeyAlgorithms, MaxPBES2Count: 1000}},
+	} {
+		if _, _, err := tc.j.Decrypt("wrong", tc.opts); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("%s: %v, want ErrTooLarge", tc.name, err)
+		}
+	}
+	// A wrong password within every limit is not ErrTooLarge.
+	if _, _, err := hostilePBES2(t, 2, 1000).Decrypt("wrong", opts); err == nil || errors.Is(err, ErrTooLarge) {
+		t.Errorf("wrong password within the limits: %v", err)
 	}
 }

@@ -1,7 +1,8 @@
 # Release gates on every push to main and every pull request (issue #15):
 # gofmt, CGO_ENABLED=0 build, cross-platform vet, go test -race, the API
 # compatibility check (radlib-go's internal/apicompat run with -dir) against
-# the last v* tag, and govulncheck. govulncheck also runs weekly, alone, so
+# the last v* tag, and govulncheck. The desktop job builds and vets all eight
+# desktop targets (issue #53). govulncheck also runs weekly, alone, so
 # new advisories show up between pushes.
 #
 # Needs a repository secret RADON_GIT_TOKEN (a git.radon.win token with read
@@ -22,9 +23,43 @@
 # with the ubuntu-latest label; change `runs-on` if it uses another label.
 name: ci
 on:
+  # Changes that touch only documentation do not run the gates (radlib-go
+  # #143: the shared runners are the bottleneck, and a docs fix should not
+  # queue behind the -race job). Each pattern is prose or a picture that no
+  # build or test reads (no go:embed in this repository; tests read only
+  # files under testdata/ and gfx/alias.go). apps/notes/README.md and
+  # apps/notes/docs/ are packaged by build.go, which CI does not run.
+  # Deliberately not ignored: api-breaks.txt (read by apicompat) and every
+  # file under a testdata directory (platform/wayland/xkb's fuzz test reads
+  # all of its testdata/), which is why there is no plain "**.md". Do not
+  # add a "!pattern": in paths-ignore, Forgejo treats "!x" as "ignore every
+  # file that does not match x", which would skip CI for code changes. Keep
+  # the push and pull_request lists the same (no YAML anchors: not every
+  # Actions parser resolves them). The DESIGN*/*_SKETCH patterns match under
+  # testdata too, so do not give a test file one of those names.
   push:
     branches: [main]
+    paths-ignore:
+      - "*.md"
+      - "release/**.md"
+      - "**/DESIGN*.md"
+      - "**/*_SKETCH.md"
+      - "a11y/VOICEOVER_CHECKLIST.md"
+      - "platform/wayland/xkb/gen.md"
+      - "apps/notes/README.md"
+      - "apps/notes/docs/**"
+      - LICENSE
   pull_request:
+    paths-ignore:
+      - "*.md"
+      - "release/**.md"
+      - "**/DESIGN*.md"
+      - "**/*_SKETCH.md"
+      - "a11y/VOICEOVER_CHECKLIST.md"
+      - "platform/wayland/xkb/gen.md"
+      - "apps/notes/README.md"
+      - "apps/notes/docs/**"
+      - LICENSE
   schedule:
     - cron: "37 6 * * 1" # Mondays 06:37 UTC: govulncheck only
   workflow_dispatch:
@@ -41,7 +76,8 @@ jobs:
   checks:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The 386 tests stop at 20 minutes and the job at 25 (radlib-go #143).
+    timeout-minutes: 25
     container:
       image: golang:1.26.12-bookworm
     steps:
@@ -72,14 +108,17 @@ jobs:
       - name: build (CGO_ENABLED=0)
         working-directory: radui-go
         run: CGO_ENABLED=0 go build ./...
-      - name: vet (linux/amd64, linux/arm64, darwin/arm64, windows/amd64)
+      - name: vet (linux/amd64, linux/386, linux/arm64, darwin/arm64, windows/amd64)
         working-directory: radui-go
         run: |
           set -e
-          for p in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
+          for p in linux/amd64 linux/386 linux/arm64 darwin/arm64 windows/amd64; do
             echo "== go vet $p"
             GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go vet ./...
           done
+      - name: go test -short (linux/386; 32-bit is required for 1.0)
+        working-directory: radui-go
+        run: GOARCH=386 CGO_ENABLED=0 go test -short -timeout 20m ./...
       - name: apicompat (against the last v* tag)
         working-directory: radlib-go
         run: go run ./internal/apicompat -dir ../radui-go -only-breaks
@@ -87,7 +126,12 @@ jobs:
   test:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Same limits as radlib-go (#143). go test's 20-minute -timeout is per
+    # package binary: when one package hangs or is far slower than the rest,
+    # it fires first, fails that package and prints every goroutine's stack.
+    # When the whole run is uniformly slow (an overloaded runner host), the
+    # 25-minute job kill can fire first instead, with no stacks.
+    timeout-minutes: 25
     container:
       image: golang:1.26.12-bookworm # has gcc, which -race needs
     steps:
@@ -105,7 +149,44 @@ jobs:
           git checkout -q FETCH_HEAD
           go mod download
       - name: go test -race
-        run: CGO_ENABLED=1 go test -race -timeout 45m ./...
+        # -timeout is per package binary. A package past it is a hang or a
+        # test that needs a smaller race input, not a reason to raise the
+        # limit.
+        run: CGO_ENABLED=1 go test -race -timeout 20m ./...
+
+  desktop:
+    # Issue #53: every desktop target builds and vets on every push.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: golang:1.26.12-bookworm
+    steps:
+      - name: fetch (code, module download; the only step with the token)
+        env:
+          RADON_GIT_TOKEN: ${{ secrets.RADON_GIT_TOKEN }}
+        run: |
+          if [ -z "$RADON_GIT_TOKEN" ]; then echo "the RADON_GIT_TOKEN secret is not set on this repository"; exit 1; fi
+          git config --global --add safe.directory '*'
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://git.radon.win/.extraHeader
+          export GIT_CONFIG_VALUE_0="Authorization: token $RADON_GIT_TOKEN"
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+          go mod download
+      - name: build + vet every desktop target (CGO_ENABLED=0)
+        # go vet type-checks test files too, so tests are covered on every
+        # target; the test job runs them natively.
+        run: |
+          fail=0
+          for p in linux/amd64 linux/arm64 linux/386 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 windows/386; do
+            export GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0
+            for step in "go build ./..." "go vet ./..."; do
+              if $step; then echo "OK   $p $step"; else echo "FAIL $p $step"; fail=1; fi
+            done
+          done
+          exit $fail
 
   govulncheck:
     runs-on: ubuntu-latest

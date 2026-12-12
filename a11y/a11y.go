@@ -305,9 +305,20 @@ type Options struct {
 	Toolkit string // default "radui"
 	Version string
 	// OnRequest receives requests, on the adapter's goroutine.
+	//
+	// On every platform, OnRequest and OnActive must not call the
+	// adapter's Close or Remove, and must not block waiting for the
+	// goroutine that calls Close or Remove: on some platforms those
+	// wait for a callback that is running, so either would deadlock.
+	// This is a portability rule; the Linux adapter tolerates Remove
+	// from a callback today, but a portable app must not rely on it.
+	// Hand the request to the UI goroutine and return, for example
+	// with window.App.Post, which does not block.
 	OnRequest func(Request)
 	// OnActive, if set, is called (on the adapter's goroutine) when
-	// assistive technologies start or stop listening.
+	// assistive technologies start or stop listening. The rule for
+	// OnRequest applies: do not call Close or Remove from it, and do
+	// not block waiting for the goroutine that calls them.
 	OnActive func(active bool)
 	// Native returns the platform's handle for window win, as
 	// window.Window.Native does, or 0 if there is none. macOS needs it

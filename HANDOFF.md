@@ -15,24 +15,63 @@ Both repos carry the same file. It holds a short "Start here", the work that sto
 
 Milestones: [radlib-go](https://git.radon.win/radon/radlib-go/milestones) (v0.5.1, v1.0.0, v1.1.0), [radui-go](https://git.radon.win/radon/radui-go/milestones) (v0.5.1, v1.0.0, v1.1.0). Tags (v0.5.1, v1.0.0) need Josh's explicit yes. Josh wants radlib and radui 1.0 together; the plan is in `release/v1.0.0-plan.md` (same file in both repos).
 
-**State (project lead, 2026-12-10 about 10:45 PM CT, end of day):** v0.5.1 is tagged and released in both repos. radlib main is 34e7c3a, radui main is 59fe84d; CI should be checked at the start of the next session. Merged today on radlib: #100, #102-#107, #108 slices 1-2, #109 (dbus large messages), #110 (kv Windows lock), #112, an ogg Writer FlagContinued fix (found in #108 review, no issue), and doc slices 1-4 of #98 with Examples for #96. radui: #27 core RTL layout (issue stays open for the remaining widgets). Behaviour changes for the 1.0 notes are in release/v1.0.0-plan.md and PLAN.md "Release notes pending". Josh decided #33, #48, #15 and radui #5 on 2026-12-11 (DECISIONS.md); #33, #97 and radui #5 are now workable. Waiting on Josh: #15 calibration run (#51), real-machine checks (radui #7 #9 #18-#21, radlib #49 #50 #51), #52. Open and workable after the parked branches below: #108 remaining fields (cad/dwg, dxf, cleanup, web/wpt, crypto/pkcs12 with a security review) and its convention questions (comment 2450), #98 remaining domains (comment 2514), #54, radui #27 later slices, #28, #29.
+**State (project lead, 2026-12-12 about 10 AM CT):** CI freeze lifted (Josh, 9:29 AM CT) after main went green. Keep `-race` jobs to one or two per runner host, and batch merges into one push so runs don't stack.
+- **Cancelling a run:** `POST /api/v1/repos/radon/<repo>/actions/runs/{id}/cancel` with header `Authorization: token $RADON_GIT_TOKEN` returns 204. `{id}` is the run's `id` from `GET /actions/runs` (for example 1101), not its `index_in_repo`/web number (67), which gives 404; task (job) ids are a third, separate number space. Forgejo does not record who cancelled. Job logs: `GET /actions/runs/{id}/jobs`, then `GET /actions/jobs/{job_id}/logs`.
+- **CI hang (#143):** nothing deadlocked. Four `-race` jobs on one host made packages 8-16x slower and `go test` prints a package only when it ends. Fix c6276b1: jobs 25 min, `go test -race -timeout 20m`, 386 `-short -timeout 20m`, heaviest tests use smaller inputs under `testutil.RaceEnabled` (race run reaches the same blocks as the normal run), docs-only `paths-ignore` (narrow patterns; testdata .md goldens and api-breaks.txt still trigger CI). Run 1160 green in 11m53s. radui got the same change (ci/timeouts, merged 57c830b). radui PR 39 (xkb keysym runes, #38) merged 2026-12-12 for the v0.5.2 tag RadTerm needs; desk/* merges follow, run by the desktop thread.
+- **No leftover test files (#172, Josh, standing, all repos):** tests use `t.TempDir()`/cleanup that runs on failure, write nothing outside their temp dir, and redirect HOME/XDG_* for tools they start. Fixed in dc89211.
+
+**Merged 2026-12-12:** #167 (sfnt directory), #168 (xz index size), #165 (32-bit length wraps, incl. ogg XiphUnlace) with review nits applied. Follow-ups filed: mp4 pasp int overflow on 32-bit, xz large-index memory.
+
+**radlib 1.0 status (tracker #143, milestone v1.0.0):**
+- The API is locked: the #97 sweep, #108, #111, #114, #33, and #15 frozen.
+- The security pass is merged (Addendum 20 in release/sec-v050-audit.md). #164 is merged.
+- govulncheck is clean: use `GOPROXY=https://proxy.golang.org`, since direct fails on go.googlesource.com.
+- The QA full gate passed apart from the flake fixed in fix/143-ci-green.
+- **Remaining for the tag:**
+  - CI green on the tag commit;
+  - release notes (release/v1.0.0-plan.md and PLAN.md; mark anything never run on real Mac or Windows);
+  - the tag plan to Josh.
+- **Decided:** #161 (no 386 FFI backend) moves to v1.1 (Josh, ~8:30 PM CT). Josh also said to make calls like that without asking.
+
+**App PRs** (the #52 thread reviews the Experimental ones; this lead reviewed the Stable ones; labels are "review: ready to merge" or "review: changes requested"):
+- Merged to main by the #52 thread with Josh's yes: #130, #131, #134, #135, #137.
+- **Held:** #133 (fileop, waiting on its author).
+- **Ready, held until after the 1.0 tag:** #138 and #139 (resolve the docs conflicts) and #140 (milestone v1.1.0).
+- **Changes requested:**
+  - #129 (rebase, plus the doc.go Status line) and #132 (rebase, the IsDefined nil guard, the DecodeError copy). These two are 1.0 candidates on v1.0.0.
+  - #136 (GraphemeState should become uint32).
+  - #141: blocker comment 4873; it also needs a lead call on its API against fontset P1.
+  - #142: the "may be used by applications" wording **needs Josh's yes**.
+  - #162: gvar budget blocker, comment 4888. Before it freezes, decide `NormalizedCoords` and `Style().Italic`.
+- Release-note bullets for PRs on v1.1 must move out of release/v1.0.0-plan.md if they merge after the tag.
+
+**radui:** main is be6952f. The desktop thread ("Make RadUI work on all desktops") has reviewed desk/* branches ready (ci-matrix, win-live-resize, fix-55, fix-56, smoke, x11-core). They are held by the freeze, then merge with Josh's yes. Still to do:
+- Fable API review of feat/5-a11y-open-ctx @ c946b14.
+- RadTerm PRs #39 and #41-#46.
+- Copy radlib API.md's intl by-value Options sentence.
+- Pin radlib v1.0.0, run the gates, write the notes, and bring the tag plan.
+
+**Other new issues:** v1.1 #144-#160, #169, #170; #161 moved to v1.1.
 
 **Long-term direction (Josh, 2026-12-11):** desktop only until 2.0. A far-off stretch goal is a Go application framework built on radlib + radui, in the spirit of Laravel. Don't build toward it now. Where it costs nothing, prefer API choices that keep that option open (DECISIONS.md, 2026-12-11).
 
-**64-bit only (Josh, 2026-12-11):** 32-bit is not supported. 32-bit-only failures block nothing, 1.0 included, and there is no 32-bit step in the gates or CI (PROJECT.md, DECISIONS.md 2026-12-11).
+**32-bit is required (Josh, 2026-12-11 5:43 PM CT):** this reverses the 64-bit-only rule from earlier that day. `GOARCH=386` build, vet and `go test -short` are in CI and the release gate, and must pass for 1.0. Note: sys/ffi has no 386 backend yet (only darwin and linux/amd64).
 
-**How the lead works:** workers build on short-lived branches; a reviewer who is not the author gates (QA for behaviour changes, the security auditor for security fixes); the lead merges with `git merge --no-ff` after the gates (`CGO_ENABLED=0 go build ./...`, vet and `go test -race` on touched packages, `go run ./internal/apicompat -only-breaks` 0 failing and no unused-line warnings; with no -old it compares against the latest v* tag reachable from HEAD, now v0.5.1), deletes the branch and closes the issue. Every role loads its `rad-engineering-team:engineer-<role>` skill.
+**Doc-only changes need no CI (Josh, 2026-12-11 ~8:22 PM CT).** Code changes still go through CI.
 
-**Halt (Josh, 2026-12-11 9:15 AM CT, then "wind down" at 11:34 AM CT):** no work and no workers until Josh says go. Nothing was running when the halt came. When he says go, start with radlib #33 (delete or move to internal/ the panic-only sketch packages, write the Experimental rule in README and API.md), #97, and radui #5 (a11y.Open(ctx, *Options), RunWith, Root.Step; record the break in api-breaks.txt), then the parked branches below.
+**Delete merged branches (Josh, 2026-12-11 about 6 PM CT):** server storage is low. Delete each branch on the server right after it merges, app-team PR branches included.
+
+**Issues and milestones are the tracker (Josh, 2026-12-11 about 6:10 PM CT, firmly):** every piece of work, by every lead and worker, has an issue or a milestone item that is kept current, so Josh can check progress there without asking. Reviews set the labels "review: ready to merge" or "review: changes requested" on PRs.
+
+**App projects contribute by PR (Josh, 2026-12-11 5:20 PM CT):** RadTerm and other app projects (gurl, radlux, radlink, icloud-mount, RadMusic) send library pieces as PRs to radlib/radui. Never copy code from app repos; wait for the PR and review it. Work closely with the RadTerm lead through PRs and issues in each other's repos. #52 is a candidate list only.
+
+**How the lead works:** workers build on short-lived branches; a reviewer who is not the author gates (QA for behaviour changes, the security auditor for security fixes); the lead merges with `git merge --no-ff` after the gates (`CGO_ENABLED=0 go build ./...`, vet and `go test -race` on touched packages, `GOARCH=386 go test -short`, `go run ./internal/apicompat -only-breaks` 0 failing and no unused-line warnings; with no -old it compares against the latest v* tag reachable from HEAD, now v0.5.1), deletes the branch and closes the issue. Every role loads its `rad-engineering-team:engineer-<role>` skill.
+
+**1.0 push (Josh, 2026-12-11 about 4:04 PM CT):** Josh wants radlib shored up and ready for 1.0 first, then radui. #15 is deferred to v1.1.0, and its API is frozen with the codes marked provisional. No tag without Josh's yes.
 
 ## Halted work
 
-Parked at the end of 2026-12-10 for Josh's day-end stop. Each branch is pushed; none is merged.
-
-- **fix/108-negative-limits-3 @ c056a2c (#108 slice 3):** review comment 2526 asked for two doc fixes: the woff release-note wording (Options did not exist in v0.5.1; DecodeMetadata also changed) and the cbor MaxDepth wording (10,000 levels is encoding/json's limit, not "as deep as safe"), plus a DECISIONS line recording cbor as an exception to line 78. Next: author fixes, reviewer re-checks that diff, lead merges (release-plan conflict next to the dbus bullet: keep both).
-- **fix/111-kv-closed @ 66eba77 (#111):** ErrClosed after Close everywhere, solaris/aix build tags, ErrLocked text, unlock before close on Stat failure. main is already merged in. Next: first review, then merge.
-- **fix/109-dbus-followups @ 6214561 (#109 review 2495):** MaxMessage floor of 4096, no body reserve for skipped messages, FuzzReadSkip. Next: review (reviewer plus security auditor), then merge.
-- **fix/woff-386-panic @ cf3fe0e (no issue):** fixes 32-bit-only panics on hostile WOFF/WOFF2 (woff.Decode, DecodeOptions, DecodeMetadata) and font/color (color.New CPAL, Font.PNG CBDT). Rated medium DoS by the author, but 32-bit is unsupported since 2026-12-11, so it blocks nothing and merging it is optional. A worker's attempt to open an issue was refused by the session's permission check, so no issue exists; Josh decides whether to file one. Next: security review, then merge.
+None. Every parked branch from 2026-12-10 has merged.
 
 ## Git access (read first)
 

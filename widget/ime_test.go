@@ -77,10 +77,15 @@ func TestIME(t *testing.T) {
 		t.Errorf("undo: %q", f.Text())
 	}
 
-	// Passwords never expose their text.
+	// Passwords never expose their text. Moving the focus turns text
+	// input off once before it is enabled for the new field (#62).
 	pw.Focus()
 	pw.SetText("secret")
 	r.Frame()
+	if host.disabled != 1 {
+		t.Errorf("focus move disabled %d times", host.disabled)
+	}
+	host.disabled = 0
 	s = host.specs[len(host.specs)-1]
 	if !s.Password || s.Surrounding != "" {
 		t.Errorf("password spec %+v", s)

@@ -32,6 +32,14 @@ type dragRig struct {
 func newDragRig(t *testing.T, before func(a *App, w *Window, ctl *x11.Conn)) *dragRig {
 	t.Helper()
 	a, w, ctl, _ := x11E2EWindow(t)
+	// A run killed while a button was held (a timeout, a panic) leaves
+	// it down on a -noreset server, and this test's press would be lost
+	// (N18 of #47 comment 6444). A release of a button that is up does
+	// nothing.
+	for btn := uint8(1); btn <= 3; btn++ {
+		ctl.FakeInput(x11.EvButtonRelease, btn, 0, 0)
+	}
+	ctl.Sync()
 	p := newDndPeer(t, ctl)
 	tgt, err := ctl.NewID()
 	if err != nil {
@@ -104,6 +112,31 @@ func shorten(t *testing.T, v *time.Duration, d time.Duration) {
 	old := *v
 	*v = d
 	t.Cleanup(func() { *v = old })
+}
+
+// TestX11DragRigStuckButtonE2E (N18 of #47 comment 6444): buttons 1 to
+// 3 are left down on the server, as a killed run leaves them; a drag
+// rig still works.
+func TestX11DragRigStuckButtonE2E(t *testing.T) {
+	needX11E2E(t)
+	c, err := x11.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for btn := uint8(1); btn <= 3; btn++ {
+		c.FakeInput(x11.EvButtonPress, btn, 0, 0)
+	}
+	c.Sync()
+	c.Close()
+	r := newDragRig(t, nil)
+	src := r.overTarget(t)
+	r.p.send(src, r.p.as.StatusMsg(src, r.tgt, true, r.p.as.ActionCopy))
+	r.release()
+	r.p.msg(t, x11.DndDrop)
+	r.p.send(src, r.p.as.FinishedMsg(src, r.tgt, true, r.p.as.ActionCopy))
+	if e := r.app.dragEnd(t); e.Action != DragCopy {
+		t.Errorf("DragEnd %v, want DragCopy", e.Action)
+	}
 }
 
 // TestX11DragUnmappedE2E (B1): the window is unmapped while the button
@@ -351,7 +384,24 @@ func TestX11DropMotionAtReleaseE2E(t *testing.T) {
 // drags with only the implicit grab of a press on its own window. After
 // the release the pointer moves over the app, and the XdndDrop comes
 // 30 ms later. The drop must arrive and be finished as accepted.
-func TestX11DropImplicitGrabE2E(t *testing.T) {
+func TestX11DropImplicitGrabE2E(t *testing.T) { dropImplicitGrab(t, 0) }
+
+// TestX11DropStalledE2E (S4 of #47 comment 6444): as
+// TestX11DropImplicitGrabE2E, but the app's handler of the pointer event
+// after the release takes 1.3 s, longer than x11DropGoneWait. The
+// source's XdndDrop is queued in the socket by then; it must be read
+// before the source is taken as gone.
+func TestX11DropStalledE2E(t *testing.T) {
+	if x11DropGoneWait != time.Second {
+		t.Fatalf("x11DropGoneWait %v: the stall below assumes 1s", x11DropGoneWait)
+	}
+	dropImplicitGrab(t, 1300*time.Millisecond)
+}
+
+// dropImplicitGrab runs the implicit-grab drop; stall, when not 0, is
+// how long the app's handler of the pointer event after the release
+// takes.
+func dropImplicitGrab(t *testing.T, stall time.Duration) {
 	r := newDragRig(t, nil)
 	r.app.set(x11MimeUTF8, nil)
 	sc, err := x11.Dial()
@@ -400,6 +450,7 @@ func TestX11DropImplicitGrabE2E(t *testing.T) {
 		return ok
 	})
 
+	r.app.stallNext(stall)
 	r.ctl.FakeInput(x11.EvButtonRelease, 1, 0, 0)
 	r.ctl.FakeInput(x11.EvMotionNotify, 0, 152, 130)
 	r.ctl.Sync()
@@ -442,6 +493,57 @@ func TestX11DragOtherButtonE2E(t *testing.T) {
 	}
 }
 
+// TestX11DragStalePressE2E (N15 of #47 comment 6444): button 1 is
+// pressed, then button 3 is pressed and released, and the drag starts on
+// a motion, so the latest press (3) is not a button still held. The
+// release of an unrelated button 2 during the drag does not drop while
+// button 1 is down; the release of button 1 does.
+func TestX11DragStalePressE2E(t *testing.T) {
+	r := newDragRig(t, nil)
+	t.Cleanup(func() {
+		r.ctl.FakeInput(x11.EvButtonRelease, 2, 0, 0)
+		r.ctl.FakeInput(x11.EvButtonRelease, 3, 0, 0)
+		r.ctl.Sync()
+	})
+	r.app.set("", nil) // no drag on the presses
+	r.ctl.FakeInput(x11.EvMotionNotify, 0, 150, 150)
+	r.ctl.FakeInput(x11.EvButtonPress, 1, 0, 0)
+	r.ctl.FakeInput(x11.EvButtonPress, 3, 0, 0)
+	r.ctl.FakeInput(x11.EvButtonRelease, 3, 0, 0)
+	r.ctl.Sync()
+	r.app.next(t, "release of button 3", func(e Event) bool {
+		be, ok := e.(ButtonEvent)
+		return ok && be.Button == ButtonRight && !be.Pressed
+	})
+	r.app.set("", map[string][]byte{x11MimeUTF8: []byte("dragged")})
+	r.app.dragOnMove()
+	r.moveTo(160, 160)
+	select {
+	case ok := <-r.app.started:
+		if !ok {
+			t.Fatal("StartDrag returned false")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no motion to start the drag")
+	}
+	r.moveTo(650, 160)
+	enter := r.p.msg(t, x11.DndEnter)
+	r.p.msg(t, x11.DndPosition)
+	src := enter.From
+	r.p.send(src, r.p.as.StatusMsg(src, r.tgt, true, r.p.as.ActionCopy))
+	time.Sleep(100 * time.Millisecond)
+	r.ctl.FakeInput(x11.EvButtonPress, 2, 0, 0)
+	r.ctl.FakeInput(x11.EvButtonRelease, 2, 0, 0)
+	r.ctl.Sync()
+	r.p.none(t, x11.DndDrop, 300*time.Millisecond)
+	r.release()
+	r.p.msg(t, x11.DndDrop)
+	r.p.send(src, r.p.as.FinishedMsg(src, r.tgt, true, r.p.as.ActionCopy))
+	if e := r.app.dragEnd(t); e.Action != DragCopy {
+		t.Errorf("DragEnd %v, want DragCopy", e.Action)
+	}
+}
+
 // TestX11DragEscapeFocusE2E (N10 of #47 comment 6430): the focus moves
 // away while the Escape that cancelled a drag is still held, so its
 // release goes elsewhere. The next Escape is reported.
@@ -472,6 +574,59 @@ func TestX11DragEscapeFocusE2E(t *testing.T) {
 			k, ok := e.(KeyEvent)
 			return ok && k.Key == KeyEscape && k.Pressed == pressed
 		})
+	}
+}
+
+// TestX11DragEscapeRepeatE2E (N16 of #47 comment 6444): while the
+// Escape that cancelled a drag is held, the focus moves to another of
+// the app's windows. The key's auto-repeat presses there are not a new
+// Escape; its release ends the swallowing, and the next Escape is
+// reported.
+func TestX11DragEscapeRepeatE2E(t *testing.T) {
+	var w2 *Window
+	r := newDragRig(t, func(a *App, w *Window, ctl *x11.Conn) {
+		var err error
+		w2, err = a.NewWindow(Options{Title: "x11 e2e second", Width: 200, Height: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctl.ConfigureWindow(uint32(w2.Native()), x11.Values{{Bit: x11.ConfigX, Val: 100}, {Bit: x11.ConfigY, Val: 500}})
+		ctl.Sync()
+		for range a.PollTimeout(200 * time.Millisecond) {
+		}
+	})
+	esc := x11FindKey(r.a.be.(*x11Backend), 0xff1b)
+	t.Cleanup(func() { r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0); r.ctl.Sync() })
+	r.overTarget(t)
+	r.ctl.SetInputFocus(r.id)
+	r.ctl.FakeInput(x11.EvKeyPress, esc, 0, 0)
+	r.ctl.Sync()
+	if e := r.app.dragEnd(t); e.Action != DragNone {
+		t.Errorf("Escape: %v", e.Action)
+	}
+	r.release()
+	r.ctl.SetInputFocus(uint32(w2.Native()))
+	r.ctl.Sync()
+	time.Sleep(100 * time.Millisecond)
+	// The server's auto-repeat (660 ms delay by default) sends presses.
+	time.Sleep(900 * time.Millisecond)
+	r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0)
+	r.ctl.Sync()
+	r.app.none(t, "Escape key event while the cancelling Escape is held", func(e Event) bool {
+		k, ok := e.(KeyEvent)
+		return ok && k.Key == KeyEscape
+	})
+	r.ctl.FakeInput(x11.EvKeyPress, esc, 0, 0)
+	r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0)
+	r.ctl.Sync()
+	for _, pressed := range []bool{true, false} {
+		k := r.app.next(t, "Escape key event after the release", func(e Event) bool {
+			k, ok := e.(KeyEvent)
+			return ok && k.Key == KeyEscape && k.Pressed == pressed
+		}).(KeyEvent)
+		if k.Window != w2 || k.Repeat {
+			t.Errorf("Escape %+v: want a new press on the second window", k)
+		}
 	}
 }
 

@@ -61,8 +61,26 @@ type x11Dnd struct {
 	pressWin               *x11Window
 
 	// escKey is the key code of the Escape press that cancelled a drag,
-	// whose release is not reported either; 0 when none.
+	// whose auto-repeat presses and release are not reported either; 0
+	// when none. See escFocusIn.
 	escKey uint8
+}
+
+// escFocusIn runs at every FocusIn on the app's windows. The release of
+// the Escape that cancelled a drag may have gone to another client with
+// the focus, and without it the next Escape would be taken for it and
+// swallowed (N10 of #47 comment 6430). The key may also still be held,
+// with the focus moved to another of the app's windows, and then its
+// auto-repeat presses must still be swallowed (N16 of #47 comment 6444).
+// So escKey is cleared only when the server says the key is up.
+func (b *x11Backend) escFocusIn() {
+	kc := b.dnd.escKey
+	if kc == 0 {
+		return
+	}
+	if keys, err := b.c.QueryKeymap(); err != nil || keys[kc/8]&(1<<(kc%8)) == 0 {
+		b.dnd.escKey = 0
+	}
 }
 
 // x11DropIn is a drag from any client over one of the app's windows.
@@ -96,11 +114,10 @@ type x11Drag struct {
 	rootX, rootY int16
 	time         uint32
 	state        uint16
-	button       uint8 // the button of the press the drag started from
-	byButton     bool  // button is 1 to 3: its state bit tells whether it is down
-	moved        bool  // the pointer moved since the target was looked up
-	posDue       bool  // a position is to be sent
-	waiting      bool  // a position is out without its XdndStatus
+	byButton     bool // the drag's press was of button 1 to 3: the state bits tell whether it is up
+	moved        bool // the pointer moved since the target was looked up
+	posDue       bool // a position is to be sent
+	waiting      bool // a position is out without its XdndStatus
 	accept       bool
 	action       uint32
 
@@ -110,9 +127,10 @@ type x11Drag struct {
 	relTime  uint32
 	dropped  bool
 	deadline time.Time
-	// ungrabDue: the button went up outside win, so the server sends
-	// win one LeaveNotify for the end of the press's grab; it is not
-	// the app's (it had its PointerLeave at the start).
+	// ungrabDue: the button went up outside win with no popup grab
+	// held, so the server sends win one LeaveNotify for the end of the
+	// press's implicit grab; it is not the app's (it had its
+	// PointerLeave at the start).
 	ungrabDue bool
 	inside    bool // the pointer is in win, from its crossing events
 }
@@ -275,7 +293,7 @@ func (b *x11Backend) dropPosition(ww *x11Window, m x11.DndMessage) {
 // and motion reaches the window under the pointer before the source has
 // read its release and sent XdndDrop (B3 of #47 comment 6430). So the
 // event only starts a wait of x11DropGoneWait, which any XdndPosition,
-// XdndDrop, XdndLeave or XdndEnter from the source ends; dndIdle ends
+// XdndDrop, XdndLeave or XdndEnter from the source ends; dropExpired ends
 // the drag with a DropLeave when the wait runs out. Later pointer events
 // do not push the deadline back. Crossing events that come with a grab
 // or an ungrab are not taken as a sign at all.
@@ -456,7 +474,7 @@ func (ww *x11Window) startDrag(data map[string][]byte) bool {
 		b.ptrFocus = nil
 	}
 	d.out = &x11Drag{win: ww, types: types, rootX: rx, rootY: ry, time: d.pressTime,
-		state: state, button: d.pressButton, byButton: d.pressButton >= 1 && d.pressButton <= 3, moved: true, inside: ww.inside}
+		state: state, byButton: d.pressButton >= 1 && d.pressButton <= 3, moved: true, inside: ww.inside}
 	ww.inside = false
 	b.dragUpdate()
 	return true
@@ -468,8 +486,12 @@ func (ww *x11Window) fromRoot(rx, ry int16) (float64, float64) {
 	return ww.pos(x11.InputEvent{X: int16(int(rx) - ww.orgX), Y: int16(int(ry) - ww.orgY)})
 }
 
-// x11ButtonMask is the state bits of buttons 1 to 5.
-const x11ButtonMask = 0x1f00
+const (
+	// x11ButtonMask is the state bits of buttons 1 to 5.
+	x11ButtonMask = 0x1f00
+	// x11Buttons123 is the state bits of buttons 1 to 3.
+	x11Buttons123 = 0x700
+)
 
 // dndPointer handles what drag and drop does with a pointer event that
 // reached ww, and reports whether the event is done with. It runs before
@@ -532,10 +554,17 @@ func (b *x11Backend) dragging(ww *x11Window, code uint8, ie x11.InputEvent) bool
 		if ie.Detail >= 4 && ie.Detail <= 7 {
 			break
 		}
-		if d.byButton && ie.Detail != d.button && ie.State&(0x80<<d.button) != 0 {
-			break // another button's release while the drag's is still down
+		if ie.State&^(0x80<<ie.Detail)&x11Buttons123 != 0 {
+			// Another of buttons 1 to 3 is still down, so the implicit
+			// grab goes on. This does not use the drag's own button,
+			// which is the latest press and may be one released before
+			// the drag started (N15 of #47 comment 6444).
+			break
 		}
-		d.ungrabDue = !d.inside
+		// A popup's pointer grab (an active grab) leaves no implicit
+		// grab to end, so no ungrab crossing comes for the release
+		// (N17 of #47 comment 6444).
+		d.ungrabDue = !d.inside && !b.ptrGrab
 		// The drop is where the last motion said: motion comes before
 		// the release, and none after it moves the drag (dragging no
 		// longer takes it).
@@ -706,14 +735,11 @@ func (b *x11Backend) dragEnd(a DragAction, keep bool) {
 
 // dndIdle does what waits for the app or for time: the status of a
 // drop the app has now seen, the next step of the app's drag, and the
-// ends of a drag whose target stopped answering and of another client's
-// drag whose source stopped sending.
+// end of a drag whose target stopped answering. The end of another
+// client's drag whose source stopped sending is dropExpired.
 func (b *x11Backend) dndIdle() {
 	if !b.dnd.ok {
 		return
-	}
-	if in := &b.dnd.in; in.win != nil && !in.goneAt.IsZero() && !time.Now().Before(in.goneAt) {
-		b.dropGone() // no word from the source since a pointer event got through
 	}
 	if b.dnd.in.statusDue {
 		b.sendStatus()
@@ -732,6 +758,18 @@ func (b *x11Backend) dndIdle() {
 		} else {
 			b.dragCancel()
 		}
+	}
+}
+
+// dropExpired ends another client's drag over the app when no XDND
+// message came from its source within x11DropGoneWait of a pointer
+// event (dropPointer). The backend calls it only after it has read and
+// dispatched what is queued in the socket, so a source message that
+// came in while the app was busy for longer than the wait (a slow event
+// handler or frame) still counts (S4 of #47 comment 6444).
+func (b *x11Backend) dropExpired() {
+	if in := &b.dnd.in; in.win != nil && !in.goneAt.IsZero() && !time.Now().Before(in.goneAt) {
+		b.dropGone()
 	}
 }
 

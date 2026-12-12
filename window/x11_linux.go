@@ -329,6 +329,9 @@ func (b *x11Backend) wait(timeout time.Duration) error {
 			return err
 		}
 		b.dispatch(b.c.Events())
+		// After the dispatch: when the wait ran out, the timeout above
+		// was 0 and the source's messages queued meanwhile were read.
+		b.dropExpired()
 		b.pace()
 		b.app.takePosted()
 		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {
@@ -1132,6 +1135,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 		case x11.EvUnmapNotify:
 			b.dndUnmapped(ww)
 		case x11.EvFocusIn:
+			b.escFocusIn()
 			fe := x11.DecodeFocus(ev)
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 { // grabs, pointer and none details
 				continue
@@ -1146,10 +1150,6 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 {
 				continue
 			}
-			// The release of the Escape that cancelled a drag goes with
-			// the focus; without this the next Escape would be taken
-			// for it and swallowed.
-			b.dnd.escKey = 0
 			if b.kbFocus == ww {
 				for _, kc := range append([]uint8(nil), b.keysDown...) {
 					b.key(ww, kc, b.state, false, false)

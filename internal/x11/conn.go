@@ -93,8 +93,11 @@ type Conn struct {
 	AsyncErrors int
 	LastAsync   *Error
 
-	exts     map[string]Extension
-	closeOne sync.Once
+	exts map[string]Extension
+	// shapeInput: SHAPE 1.1 or later (input shapes) is there: 0 not
+	// asked yet, 1 yes, -1 no (ClearInputShape).
+	shapeInput int8
+	closeOne   sync.Once
 }
 
 // Extension is a QueryExtension answer.

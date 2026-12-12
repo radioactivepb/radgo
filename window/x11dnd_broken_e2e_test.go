@@ -13,7 +13,7 @@ import (
 
 // The app's drags with lost releases, late or missing answers and
 // targets or sources that go away (#47 comment 6411 B1, B2, S1, S2, S3,
-// N3, N5). Run with
+// N3, N5; comment 6430 B3, N10, N12). Run with
 //
 //	Xvfb :99 -noreset & RADUI_E2E=1 DISPLAY=:99 go test -run X11Drag ./window
 
@@ -237,16 +237,20 @@ func TestX11DragPointerBackE2E(t *testing.T) {
 	}
 }
 
-// TestX11DropSourceGoneE2E (S2): a source sends XdndEnter and
-// XdndPosition and then dies. The next pointer event over the app ends
-// the drag with a DropLeave; a drop for it is refused.
+// TestX11DropSourceGoneE2E (S2, and B3 of #47 comment 6430): a source
+// sends XdndEnter and XdndPosition. A pointer event over the app does
+// not end the drag while the source keeps sending; once the source has
+// died, a pointer event ends it with a DropLeave after x11DropGoneWait.
+// A drop for a drag the app is not following is refused.
 func TestX11DropSourceGoneE2E(t *testing.T) {
+	shorten(t, &x11DropGoneWait, 300*time.Millisecond)
 	r := newDragRig(t, nil)
 	r.app.set(x11MimeUTF8, nil)
 	sc, err := x11.Dial()
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer sc.Close()
 	as, err := sc.InternDndAtoms()
 	if err != nil {
 		t.Fatal(err)
@@ -258,15 +262,216 @@ func TestX11DropSourceGoneE2E(t *testing.T) {
 	sc.SendEvent(false, r.id, 0, as.PositionMsg(r.id, src, 150, 130, 0, as.ActionCopy))
 	sc.Sync()
 	r.app.drop(t, DropEnter)
-	sc.Close()
+
+	// The source is alive: its next position ends the wait a pointer
+	// event started.
+	leave := func(e Event) bool { de, ok := e.(DropEvent); return ok && de.Kind == DropLeave }
 	r.moveTo(200, 200)
+	time.Sleep(100 * time.Millisecond)
+	sc.SendEvent(false, r.id, 0, as.PositionMsg(r.id, src, 160, 140, 0, as.ActionCopy))
+	sc.Sync()
+	time.Sleep(500 * time.Millisecond)
+	r.app.none(t, "DropLeave from a live source", leave)
+
+	sc.Close()
+	time.Sleep(100 * time.Millisecond)
+	r.app.none(t, "DropLeave before any pointer event", leave)
+	start := time.Now()
+	r.moveTo(210, 210)
 	r.app.drop(t, DropLeave)
+	if d := time.Since(start); d < 250*time.Millisecond || d > 2*time.Second {
+		t.Errorf("DropLeave %v after the pointer event, want about 300ms", d)
+	}
 
 	// The peer's drop of a drag the app is not following is refused.
 	ps := r.p.sel.Window()
 	r.p.send(r.id, r.p.as.DropMsg(r.id, ps, 0))
 	if fin := r.p.msg(t, x11.DndFinished); fin.Accept {
 		t.Errorf("finished %+v: want refused", fin)
+	}
+}
+
+// TestX11DropMotionAtReleaseE2E (B3 of #47 comment 6430): one radui App
+// drags text to another. The source rides the implicit grab of its
+// press, so motion right after the release reaches the target before
+// the source's XdndDrop. The drop must still arrive.
+func TestX11DropMotionAtReleaseE2E(t *testing.T) {
+	r := newDragRig(t, nil)
+	b := NewApp()
+	if b.Err() != nil {
+		t.Fatal(b.Err())
+	}
+	t.Cleanup(b.Close)
+	wb, err := b.NewWindow(Options{Title: "x11 e2e drop target", Width: 300, Height: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.ctl.ConfigureWindow(uint32(wb.Native()), x11.Values{{Bit: x11.ConfigX, Val: 900}, {Bit: x11.ConfigY, Val: 100}})
+	r.ctl.Sync()
+	for range b.PollTimeout(200 * time.Millisecond) {
+	}
+	tb := startDndApp(t, b, wb)
+	tb.set(x11MimeUTF8, nil)
+
+	for i := range 3 {
+		r.press(t, 150, 150)
+		r.moveTo(950, 150)
+		tb.drop(t, DropEnter)
+		r.moveTo(960, 160)
+		tb.drop(t, DropMove)
+		time.Sleep(150 * time.Millisecond) // the status reaches the source
+		// The release and a motion of 2 pixels in one burst.
+		r.ctl.FakeInput(x11.EvButtonRelease, 1, 0, 0)
+		r.ctl.FakeInput(x11.EvMotionNotify, 0, 962, 160)
+		r.ctl.Sync()
+		e := tb.next(t, "DropDrop", func(e Event) bool {
+			de, ok := e.(DropEvent)
+			if ok && de.Kind == DropLeave {
+				t.Fatalf("round %d: DropLeave instead of the drop", i)
+			}
+			return ok && de.Kind == DropDrop
+		}).(DropEvent)
+		if e.Mime != x11MimeUTF8 || string(e.Data) != "dragged" {
+			t.Errorf("round %d: DropDrop %q %q", i, e.Mime, e.Data)
+		}
+		if e := r.app.dragEnd(t); e.Action != DragCopy {
+			t.Errorf("round %d: DragEnd %v, want DragCopy", i, e.Action)
+		}
+		// No late DropLeave from the wait the motion started.
+		time.Sleep(x11DropGoneWait + 200*time.Millisecond)
+		tb.none(t, "DropLeave after the drop", func(e Event) bool {
+			de, ok := e.(DropEvent)
+			return ok && de.Kind == DropLeave
+		})
+		r.moveTo(150, 150)
+	}
+}
+
+// TestX11DropImplicitGrabE2E (B3 of #47 comment 6430): a raw client
+// drags with only the implicit grab of a press on its own window. After
+// the release the pointer moves over the app, and the XdndDrop comes
+// 30 ms later. The drop must arrive and be finished as accepted.
+func TestX11DropImplicitGrabE2E(t *testing.T) {
+	r := newDragRig(t, nil)
+	r.app.set(x11MimeUTF8, nil)
+	sc, err := x11.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sc.Close() })
+	p := newDndPeer(t, sc)
+	gw, err := sc.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc.CreateWindow(gw, sc.Screen().Root, 600, 400, 100, 100, 0, 0,
+		x11.Values{{Bit: x11.CWEventMask, Val: x11.ButtonPressMask | x11.ButtonReleaseMask}})
+	sc.MapWindow(gw)
+	sc.Sync()
+	src := p.sel.Window()
+	utf8 := p.atom(t, "UTF8_STRING")
+	if err := p.sel.Offer(p.as.Selection, 0, map[uint32][]byte{utf8: []byte("grabbed")}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The press on the client's window gives it the implicit grab.
+	r.ctl.FakeInput(x11.EvMotionNotify, 0, 620, 420)
+	r.ctl.FakeInput(x11.EvButtonPress, 1, 0, 0)
+	r.ctl.Sync()
+	pressed := false
+	for end := time.Now().Add(5 * time.Second); !pressed && time.Now().Before(end); {
+		sc.Wait(20 * time.Millisecond)
+		for _, ev := range sc.Events() {
+			pressed = pressed || x11.Code(ev) == x11.EvButtonPress
+		}
+	}
+	if !pressed {
+		t.Fatal("the source got no button press")
+	}
+	r.moveTo(150, 130)
+	p.send(r.id, p.as.EnterMsg(r.id, src, 5, []uint32{utf8}))
+	p.send(r.id, p.as.PositionMsg(r.id, src, 150, 130, 0, p.as.ActionCopy))
+	r.app.drop(t, DropEnter)
+	if st := p.msg(t, x11.DndStatus); !st.Accept {
+		t.Fatalf("status %+v: want accepted", st)
+	}
+	r.app.none(t, "pointer event under the source's grab", func(e Event) bool {
+		_, ok := e.(PointerEvent)
+		return ok
+	})
+
+	r.ctl.FakeInput(x11.EvButtonRelease, 1, 0, 0)
+	r.ctl.FakeInput(x11.EvMotionNotify, 0, 152, 130)
+	r.ctl.Sync()
+	// The motion reached the app: the grab is over.
+	r.pointerIn(t, "pointer event after the source's release")
+	time.Sleep(30 * time.Millisecond)
+	p.send(r.id, p.as.DropMsg(r.id, src, 0))
+	if fin := p.msg(t, x11.DndFinished); !fin.Accept || fin.Action != p.as.ActionCopy {
+		t.Errorf("finished %+v: want an accepted copy", fin)
+	}
+	e := r.app.next(t, "DropDrop", func(e Event) bool {
+		de, ok := e.(DropEvent)
+		if ok && de.Kind == DropLeave {
+			t.Fatal("DropLeave instead of the drop")
+		}
+		return ok && de.Kind == DropDrop
+	}).(DropEvent)
+	if string(e.Data) != "grabbed" {
+		t.Errorf("DropDrop %q", e.Data)
+	}
+}
+
+// TestX11DragOtherButtonE2E (N12 of #47 comment 6430): the release of
+// another button during the drag does not drop; the release of the
+// drag's button does.
+func TestX11DragOtherButtonE2E(t *testing.T) {
+	r := newDragRig(t, nil)
+	t.Cleanup(func() { r.ctl.FakeInput(x11.EvButtonRelease, 3, 0, 0); r.ctl.Sync() })
+	src := r.overTarget(t)
+	r.p.send(src, r.p.as.StatusMsg(src, r.tgt, true, r.p.as.ActionCopy))
+	r.ctl.FakeInput(x11.EvButtonPress, 3, 0, 0)
+	r.ctl.FakeInput(x11.EvButtonRelease, 3, 0, 0)
+	r.ctl.Sync()
+	r.p.none(t, x11.DndDrop, 300*time.Millisecond)
+	r.release()
+	r.p.msg(t, x11.DndDrop)
+	r.p.send(src, r.p.as.FinishedMsg(src, r.tgt, true, r.p.as.ActionCopy))
+	if e := r.app.dragEnd(t); e.Action != DragCopy {
+		t.Errorf("DragEnd %v, want DragCopy", e.Action)
+	}
+}
+
+// TestX11DragEscapeFocusE2E (N10 of #47 comment 6430): the focus moves
+// away while the Escape that cancelled a drag is still held, so its
+// release goes elsewhere. The next Escape is reported.
+func TestX11DragEscapeFocusE2E(t *testing.T) {
+	r := newDragRig(t, nil)
+	esc := x11FindKey(r.a.be.(*x11Backend), 0xff1b)
+	t.Cleanup(func() { r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0); r.ctl.Sync() })
+	r.overTarget(t)
+	r.ctl.SetInputFocus(r.id)
+	r.ctl.FakeInput(x11.EvKeyPress, esc, 0, 0)
+	r.ctl.Sync()
+	if e := r.app.dragEnd(t); e.Action != DragNone {
+		t.Errorf("Escape: %v", e.Action)
+	}
+	r.release()
+	r.ctl.SetInputFocus(r.tgt)
+	r.ctl.Sync()
+	time.Sleep(100 * time.Millisecond)
+	r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0)
+	r.ctl.SetInputFocus(r.id)
+	r.ctl.Sync()
+	r.app.drain()
+	r.ctl.FakeInput(x11.EvKeyPress, esc, 0, 0)
+	r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0)
+	r.ctl.Sync()
+	for _, pressed := range []bool{true, false} {
+		r.app.next(t, "Escape key event after the focus came back", func(e Event) bool {
+			k, ok := e.(KeyEvent)
+			return ok && k.Key == KeyEscape && k.Pressed == pressed
+		})
 	}
 }
 

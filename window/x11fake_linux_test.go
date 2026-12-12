@@ -449,7 +449,17 @@ func TestX11FakeShmOffKeepsDamage(t *testing.T) {
 // TranslateCoordinates round trip, not two: topMoved's reply also serves
 // findMonitor (#47 N3).
 func TestX11FakeConfigureOneTranslate(t *testing.T) {
-	s, a, xb := x11Fake(t, x11test.Options{})
+	s, a, xb := x11Fake(t, x11test.Options{Handle: func(r *x11test.Request) bool {
+		if r.Major != 40 {
+			return false
+		}
+		// TranslateCoordinates: the window is at 100,200 on the root.
+		body := make([]byte, 24)
+		binary.LittleEndian.PutUint16(body[4:], 100)
+		binary.LittleEndian.PutUint16(body[6:], 200)
+		r.C.Reply(r.Seq, 1, body)
+		return true
+	}})
 	w, ww := x11FakeWindow(t, a)
 	if _, err := w.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 10, Y: 10, W: 20, H: 10}, Width: 30, Height: 30}); err != nil {
 		t.Fatal(err)
@@ -473,6 +483,9 @@ func TestX11FakeConfigureOneTranslate(t *testing.T) {
 	x11Watchdog(t, s, func() { xb.dispatch([][]byte{ev}) })
 	if got := translates() - before; got != 1 {
 		t.Fatalf("%d TranslateCoordinates for one ConfigureNotify, want 1", got)
+	}
+	if ww.rootX != 100 || ww.rootY != 200 {
+		t.Fatalf("rootX, rootY = %d, %d, want 100, 200 from the one reply", ww.rootX, ww.rootY)
 	}
 	if ww.rootFresh || ww.geomDirty {
 		t.Fatalf("rootFresh %v geomDirty %v after the batch", ww.rootFresh, ww.geomDirty)

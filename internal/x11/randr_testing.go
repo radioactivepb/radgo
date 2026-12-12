@@ -99,11 +99,11 @@ func LockE2E(timeout time.Duration) (release func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	release = func() { c.Close() }
+	// Not via release: a named result, it is already nil here when an
+	// error is returned.
 	defer func() {
 		if err != nil {
-			release()
-			release = nil
+			c.Close()
 		}
 	}()
 	sel, err := c.InternAtom(E2ELock, false)
@@ -123,7 +123,7 @@ func LockE2E(timeout time.Duration) (release func(), err error) {
 			return nil, err
 		}
 		if got {
-			return release, nil
+			return func() { c.Close() }, nil
 		}
 		if time.Now().After(end) {
 			return nil, fmt.Errorf("x11: %s still held after %v", E2ELock, timeout)

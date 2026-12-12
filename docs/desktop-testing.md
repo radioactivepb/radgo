@@ -137,16 +137,17 @@ add.
 17. Copy some text in the other app (with an accent or emoji), then **Read clipboard**.
     Expected: the log shows it exactly. Also paste it into the Source field with Primary+V.
 18. Click **Long menu below this button**. Expected: a 30-item menu. Where native popups
-    exist (macOS, Linux Wayland) it may extend past the window's edge. Make the window
-    small, move it near the bottom of the screen and open it again: the menu must flip
-    or slide to stay on the screen. Known bug: a menu taller than the screen is cut off
-    and its last items cannot be reached (#56); note how many items you can see.
+    exist (macOS, Linux Wayland and X11) it may extend past the window's edge. Make the
+    window small, move it near the bottom of the screen and open it again: the menu must
+    flip or slide to stay on the screen. If the menu is taller than the screen it must
+    scroll (mouse wheel, or hover at its top and bottom edge) so that the last item can
+    be reached.
 19. Open the **Dropdown**, pick Option 20 with the mouse, then with the keyboard
     (focus it, Alt+Down or Space, arrows, Enter). Expected: `dropdown: Option 20` each time.
 20. Right-click on an empty part of a page, and again near the bottom-right corner of the
     window. Expected: a context menu with "Context menu: first", "Context menu: second"
-    and a "More" submenu; choosing an item logs it. On Linux, known bug #55: the app
-    may quit at once with `broken pipe` in the terminal; if it does, note it and restart.
+    and a "More" submenu; choosing an item logs it. The app must not quit (on Wayland it
+    once died with `broken pipe` in the terminal).
 21. Open a menu and click outside the app. Expected: the menu closes, the click is not
     lost or sent twice.
 
@@ -219,12 +220,12 @@ Run all of section 4 with `desktop-smoke.exe` (issue #18). These are known gaps 
 Windows; check them, note what you see, but they already have issues:
 
 - Menus, dropdowns and tooltips are drawn inside the window and are cut off at its edge
-  (#49). Check 18's "past the window edge" does not apply.
+  (#49; the branch is in the optional section 7). Check 18's "past the window edge" does
+  not apply.
 - Drag and drop does not work yet (#52): check 25 is expected to do nothing.
 - Narrator reads nothing (#51): skip screen-reader checks.
-- The IME candidate window may not sit at the caret (#50): note where it appears.
-- The window does not redraw while you drag its edge or title bar (#48): content
-  catches up when you let go. Note if it never catches up.
+- The IME candidate window may not sit at the caret (#50; the branch is in section 7):
+  note where it appears.
 
 Windows-only checks:
 
@@ -242,51 +243,160 @@ Windows-only checks:
 44. Alt+F4 closes the app (`close requested` in the log, then `closed cleanly`).
 45. Windows 10 and 11 both if you have them; note `winver` in the report.
 
-## 7. Linux Wayland: GNOME and KDE
+Live resize and move (issue #48). The window used to freeze while you dragged it. It
+should now redraw all the time:
+
+46. Drag each edge and each corner slowly, then fast. Expected: the content follows the
+    edge while the mouse button is still down, with no frozen picture and no flicker; the
+    `size:` lines in the log appear during the drag, not only at the end.
+47. Drag the title bar around the screen and across the edge to snap it. Expected: the
+    window keeps drawing (the Window tab's clock and the log keep moving) while you hold
+    it; no freeze, no black window.
+48. Start a drag of an edge or the title bar and press Esc before letting go. Expected:
+    the window goes back to where it was, still drawn, and the app keeps working.
+49. Grow the window very fast with a corner (flick it to a much larger size). Expected:
+    the new area shows the window's background colour until the next frame arrives, never
+    black.
+50. With two monitors at different scales, drag the window across by the title bar and
+    by an edge, in both directions. Expected: no freeze, no black flash, `scale:` changes
+    as in check 42, text stays sharp. Also open **Open file…** (check 22), cancel it, then
+    resize the window: it must still redraw.
+
+## 7. Pre-merge Windows branches (optional)
+
+Native popups (#49) and the Windows IME (#50) are not on `main` yet. The branch
+`desk/win-ime` contains both (it includes the popups work). If you have time on the
+Windows PC, build it as well and run these extra checks. Nothing here has run on real
+Windows yet, so every result is new information.
+
+```sh
+cd ~/src/radui-go
+git fetch
+git checkout desk/win-ime
+export GOPRIVATE=git.radon.win CGO_ENABLED=0 GOTOOLCHAIN=go1.26.12
+GOOS=windows GOARCH=amd64 go build -o ~/radui-smoke/widgets-winime.exe ./examples/widgets
+GOOS=windows GOARCH=amd64 go build -o ~/radui-smoke/desktop-smoke-winime.exe ./examples/desktop-smoke
+git checkout main     # go back when done
+```
+
+Use `widgets-winime.exe` for the popup and IME checks below (also run check 18 on
+`desktop-smoke-winime.exe`). Report these results on #49 and #50, with the commit
+(`git rev-parse --short desk/win-ime`).
+
+Native popups (#49). Run `widgets-winime.exe` in a small window and open a menu or
+dropdown near the bottom edge:
+
+51. The menu extends past the window's edge and is not clipped.
+52. Typing still goes to the app while the menu is open.
+53. Clicking another app closes the menu.
+54. Dragging the title bar closes the menu.
+55. Near the taskbar, the menu flips above the anchor.
+56. On a second monitor with a different scale, the menu looks sharp and sits in the
+    right place.
+57. Open a submenu (for example File > Recent) while the window straddles two monitors
+    with different scaling, with the submenu opening on the other monitor. Expected: the
+    submenu sits right next to its parent item, not shifted up or down.
+58. Open a menu, then minimize the window (or let the menu be dismissed by dragging the
+    title bar first), then restore it from the taskbar. Expected: the dismissed menu does
+    not reappear.
+
+IME (#50), Windows 11 with the Microsoft Japanese IME and Microsoft Pinyin, in
+`widgets-winime.exe`:
+
+59. Click a text field and type `nihongo`. Expected: hiragana shows inline in the field,
+    the candidate list (Space) opens right below the caret, not at the window corner, and
+    Enter commits `日本語` once, with no doubled text.
+60. Type again, then press Esc repeatedly while composing. Expected: the composition
+    disappears and nothing is inserted.
+61. Pinyin: type `nihao`. Expected: the candidate list opens at the caret; pick `你好` with
+    Space or a digit; it is committed once.
+62. While composing in field A, click field B. Expected: the composition is committed
+    into A exactly once (no second copy later), B gets the focus with nothing inserted,
+    and the next composition opens its candidate list at B's caret. Clicking inside A
+    itself while composing commits it in place. Then Tab or click to a button and type
+    letters: no composition starts there, and shortcuts still work.
+63. At 150% scaling (and dragging the window between monitors of different scales, if you
+    have them), repeat 59 and 61. Expected: the candidate list stays at the caret.
+64. In the multi-line text area compose on the 2nd or 3rd line. Expected: the candidate
+    list opens under the caret's line.
+65. Password field, with the Japanese IME in Hiragana mode: type `abc`. Expected: the
+    field gets `abc` as dots, with no composition, no candidate list and no IME window.
+    Tab back to a normal field: composition works again. Click from a composing field
+    into the password field: the composition is committed in the old field and the
+    password field gets nothing.
+
+## 8. Linux Wayland: GNOME and KDE
 
 Run all of section 4 with `desktop-smoke-linux` on a GNOME Wayland session and on a KDE
 Plasma Wayland session.
 
-46. GNOME draws no title bars for apps, so radui draws its own: close, maximize and
+66. GNOME draws no title bars for apps, so radui draws its own: close, maximize and
     minimize buttons, drag to move, double-click to maximize, right-click for the
     window menu, and resize from every edge. Expected: all of them work. On KDE the
     title bar is KDE's own.
-47. KDE: System Settings > Display & Monitor > Scale: 125% and 150% (issue #20).
+67. KDE: System Settings > Display & Monitor > Scale: 125% and 150% (issue #20).
     Expected: as check 31; the window is not blurry (no resampling).
-48. GNOME: Settings > Displays > Scale 200% (and 125%/150% if fractional scaling is on).
+68. GNOME: Settings > Displays > Scale 200% (and 125%/150% if fractional scaling is on).
     Same expected result.
-49. Primary selection: select text in another app (do not copy), then **Read primary
+69. Primary selection: select text in another app (do not copy), then **Read primary
     selection**. Expected: the log shows the selected text. Select text in the Source
     field and middle-click in another app's text box: it pastes.
-50. Screen reader: turn on Orca (GNOME: Super+Alt+S; KDE: install `orca` and run it).
+70. Screen reader: turn on Orca (GNOME: Super+Alt+S; KDE: install `orca` and run it).
     Tab through tab 5. Expected: each control read with its name, role and value (as in
     check 37); the toast is announced.
-51. If the app does not start at all, run `echo $XDG_SESSION_TYPE $WAYLAND_DISPLAY`
+71. If the app does not start at all, run `echo $XDG_SESSION_TYPE $WAYLAND_DISPLAY`
     and put the output in the report.
 
-## 8. Linux X11
+## 9. Linux X11
 
-X11 support is being built (issue #47) and may not work yet. If your login screen offers
-an X11 session ("GNOME on Xorg" or "Plasma (X11)"), log in to it and start the app.
+Linux uses Wayland first and falls back to X11 when only `DISPLAY` is set (issue #47,
+slices 1 and 2). Test it on a real X11 login ("GNOME on Xorg" or "Plasma (X11)"). To test
+without logging out, run under XWayland with `RADUI_BACKEND=x11` (a test switch that
+forces the X11 backend; apps do not need it):
 
-52. Expected today: the app exits at once with `desktop-smoke: no window system: ...`.
-    Once #47 lands: the window opens and checks 1–17 work; popups, IME and drag and drop
-    come in later #47 slices. Paste whatever the terminal says.
+```sh
+RADUI_BACKEND=x11 ~/radui-smoke/desktop-smoke-linux 2>&1 | tee ~/smoke-linux-x11.log
+```
 
-## 9. How to report
+72. The app starts and the window opens. Expected: no `no window system` error; checks
+    1–12 and 14–24 behave as in section 4, including title, resize, maximize, full
+    screen, minimize, focus and the keyboard.
+73. Clipboard across apps (checks 16 and 17): copy from the app and paste into another X11
+    app, and the other way round. Expected: the text matches exactly, accents and emoji
+    included. Quit the app and paste again: the text is gone (X11 clipboards belong to the
+    running app); note whether that happens.
+74. Primary selection (check 69 of section 8): select text in another app and click **Read
+    primary selection**; select text in the Source field and middle-click in another app.
+    Expected: both work.
+75. Native popup menus (checks 18–21): menus, dropdowns, context menus, submenus and
+    tooltips are separate windows that may extend past the window's edge, flip near the
+    screen edge, scroll if taller than the screen, and close when you click outside the
+    app or press Esc. Expected: the same as on Wayland.
+
+Known gaps on X11 (issue #47, later slices). Check them, note what you see, but they are
+not failures:
+
+- IME (check 13) does not work yet: no composition, no candidate window.
+- Drag and drop (check 25) does nothing.
+- Scrolling is not smooth (no XInput2 yet): the wheel and touchpad scroll in steps (check 32).
+
+76. Anything else that differs from Wayland, with the log (`xdpyinfo | head` and
+    `echo $XDG_SESSION_TYPE $DISPLAY`) in the report.
+
+## 10. How to report
 
 Comment on the issue the check belongs to; anything else goes on #54.
 
 | What | Issue |
 |---|---|
-| Windows results (all of section 6) | #18 |
+| Windows results (all of section 6, including live resize, checks 46–50) | #18 |
+| Pre-merge Windows popups (checks 51–58) | #49 |
+| Pre-merge Windows IME (checks 59–65) | #50 |
 | Mac menus, submenu click, Command-W on the last tab (checks 9, 10, 29, 33) | #19 |
-| HiDPI and keyboard at 125%/150% and on Mac/Windows (checks 8, 15, 31, 35, 40–42, 47, 48) | #20 |
+| HiDPI and keyboard at 125%/150% and on Mac/Windows (checks 8, 15, 31, 35, 40–42, 67, 68) | #20 |
 | VoiceOver announcement and spin button value (checks 36, 37) | #21 |
 | Mac a11y tests (check 38) | #7 and #9 |
-| Context menu crash on Linux (check 20) | #55 |
-| Long menu cut off (check 18) | #56 |
-| X11 (check 52) | #47 |
+| X11 (checks 72–76) | #47 |
 | Everything else | #54 |
 
 Paste, in this order:

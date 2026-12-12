@@ -131,6 +131,7 @@ func (b *x11Backend) newPopup(w, parent *Window, o PopupOptions) (windowBackend,
 		return nil, err
 	}
 	b.selectXI(id)
+	b.dndAware(id)
 	if at := b.popupAtoms(); at.ok {
 		typ := at.popupMenu
 		switch {

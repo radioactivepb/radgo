@@ -33,6 +33,9 @@ type selServer struct {
 	trickle      uint32
 	trickleDelay time.Duration
 	convTime     uint32 // the time of the last ConvertSelection
+	// children maps a window to its child under any point, for
+	// TranslateCoordinates (xdnd_test.go).
+	children map[uint32]uint32
 }
 
 func (f *selServer) atom(name string) uint32 {
@@ -93,6 +96,22 @@ func (f *selServer) serve(req []byte, seq uint16, w io.Writer) {
 		le.PutUint32(r[8:], f.atom(string(req[8:8+n])))
 		w.Write(r)
 	case opGetInputFocus:
+		w.Write(r)
+	case opGetAtomName:
+		a := le.Uint32(req[4:])
+		for name, x := range f.atoms {
+			if x == a {
+				le.PutUint16(r[8:], uint16(len(name)))
+				le.PutUint32(r[4:], uint32((len(name)+3)/4))
+				r = append(r, name...)
+				r = append(r, make([]byte, pad4(len(name)))...)
+				break
+			}
+		}
+		w.Write(r)
+	case opTranslateCoordinates:
+		r[1] = 1 // same screen
+		le.PutUint32(r[8:], f.children[le.Uint32(req[8:])])
 		w.Write(r)
 	case opChangeProperty:
 		win, prop, typ, format := le.Uint32(req[4:]), le.Uint32(req[8:]), le.Uint32(req[12:]), req[16]

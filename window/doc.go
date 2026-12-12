@@ -1,8 +1,8 @@
 // Package window opens native windows and delivers their input events
 // through one API on every supported platform (Wayland on Linux, macOS,
 // and experimentally Windows). Linux sessions without a Wayland
-// compositor fall back to X11 when DISPLAY is set; input methods and
-// drag and drop are not yet done there, and popups show their shadow
+// compositor fall back to X11 when DISPLAY is set; input methods are not
+// yet done there (drag and drop is XDND), and popups show their shadow
 // margin only under a compositing manager.
 // Apps never import the platform packages.
 //

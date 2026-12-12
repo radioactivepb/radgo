@@ -448,12 +448,27 @@ RADUI_BACKEND=x11 ~/radui-smoke/desktop-smoke-linux 2>&1 | tee ~/smoke-linux-x11
     open: nothing breaks and menus still open on the remaining monitor. The scale stays
     the one from `Xft.dpi` on every monitor (X11 has no per-monitor scale). Note
     `xrandr --listmonitors` in the report.
+100. Drag and drop, XDND (check 25; numbered after the RandR check 99): run check 25
+    with a file manager (Files/Nautilus, Dolphin, Thunar, Nemo or Caja: one or several
+    files) and with text selected in Firefox or Chromium and in a text editor (gedit,
+    Kate or Mousepad), onto the drop zone and onto a text field. Expected: the zone
+    highlights only while the pointer is over it, exactly under the pointer (also at a
+    scale other than 1: set `Xft.dpi` to 192 with `xrdb -merge`, or use the desktop's
+    scale setting, and restart the app), the log shows `dropped text/uri-list` with
+    `file://` URIs and `dropped text/plain;charset=utf-8` (or `UTF8_STRING`) with the
+    text, and the file manager and editor keep their files and text (a copy). Drag over
+    the zone and away again without dropping, and press Esc during a drag: nothing is
+    dropped. Drop the file on a text field: its path is inserted. If the build has a drag
+    source (the widgets example's "Drag text out" once `desk/win-dnd` is on `main`),
+    drag text out into the editor and a browser text box, drop it on the desktop or
+    nowhere, and press Esc during a drag. Expected: the text arrives where it is
+    dropped; nothing happens for the desktop, nowhere and Esc; the app works normally
+    afterwards (clicks and hover). Note the file manager and browser versions.
 
 Known gaps on X11 (issue #47, later slices). Check them, note what you see, but they are
 not failures:
 
 - IME (check 13) does not work yet: no composition, no candidate window.
-- Drag and drop (check 25) does nothing.
 
 91. Anything else that differs from Wayland, with the log (`xdpyinfo | head` and
     `echo $XDG_SESSION_TYPE $DISPLAY`) in the report.
@@ -472,7 +487,7 @@ Comment on the issue the check belongs to; anything else goes on #54.
 | VoiceOver announcement and spin button value (checks 36, 37) | #21 |
 | Mac a11y tests (check 38) | #7 and #9 |
 | Mac password fields (checks 77–89) | #61 |
-| X11 (checks 72–75, 90, 91, 99) | #47 |
+| X11 (checks 72–75, 90, 91, 99, 100) | #47 |
 | Everything else | #54 |
 
 Paste, in this order:

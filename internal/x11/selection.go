@@ -1,0 +1,582 @@
+package x11
+
+import (
+	"errors"
+	"time"
+	"unicode/utf8"
+)
+
+// Selections (the clipboard and the primary selection) after the ICCCM,
+// chapter 2: an unmapped window owns them and receives what other
+// clients convert. Text is offered as UTF8_STRING, the
+// text/plain;charset=utf-8 and text/plain MIME types, TEXT (as
+// UTF8_STRING) and STRING (ISO 8859-1), and read as UTF8_STRING, falling
+// back to STRING. Transfers larger than a chunk go incrementally (INCR)
+// both ways. MULTIPLE is not supported: such requests are refused.
+
+const (
+	opSetSelectionOwner = 22
+	opGetSelectionOwner = 23
+	opConvertSelection  = 24
+)
+
+// Selection event codes.
+const (
+	EvSelectionClear   = 29
+	EvSelectionRequest = 30
+	EvSelectionNotify  = 31
+)
+
+// SetSelectionOwner makes win (0: nobody) the owner of a selection from
+// time t on.
+func (c *Conn) SetSelectionOwner(win, sel, t uint32) error {
+	var e enc
+	e.u32(win)
+	e.u32(sel)
+	e.u32(t)
+	_, err := c.send(opSetSelectionOwner, 0, e)
+	return err
+}
+
+// GetSelectionOwner returns a selection's owner window, or 0.
+func (c *Conn) GetSelectionOwner(sel uint32) (uint32, error) {
+	var e enc
+	e.u32(sel)
+	ck, err := c.sendReply(opGetSelectionOwner, 0, e)
+	if err != nil {
+		return 0, err
+	}
+	r, err := c.reply(ck)
+	if err != nil {
+		return 0, err
+	}
+	return le.Uint32(r[8:]), nil
+}
+
+// ConvertSelection asks the owner of sel to store it as target in prop
+// on requestor. It returns the request's sequence number.
+func (c *Conn) convertSelection(requestor, sel, target, prop, t uint32) (uint64, error) {
+	var e enc
+	e.u32(requestor)
+	e.u32(sel)
+	e.u32(target)
+	e.u32(prop)
+	e.u32(t)
+	return c.send(opConvertSelection, 0, e)
+}
+
+// changeProperty is ChangeProperty with a mode: 0 Replace, 2 Append. It
+// returns the request's sequence number.
+func (c *Conn) changeProperty(mode uint8, win, prop, typ uint32, format uint8, data []byte) (uint64, error) {
+	var e enc
+	e.u32(win)
+	e.u32(prop)
+	e.u32(typ)
+	e.u8(format)
+	e.pad(3)
+	e.u32(uint32(len(data) / int(format/8)))
+	e.bytes(data)
+	return c.send(opChangeProperty, mode, e)
+}
+
+// getPropertyAt reads up to n bytes of a property from byte offset off
+// (a multiple of 4), and returns how many bytes follow.
+func (c *Conn) getPropertyAt(win, prop uint32, off, n int) (Property, int, error) {
+	var e enc
+	e.u32(win)
+	e.u32(prop)
+	e.u32(0) // AnyPropertyType
+	e.u32(uint32(off / 4))
+	e.u32(uint32((n + 3) / 4))
+	ck, err := c.sendReply(opGetProperty, 0, e)
+	if err != nil {
+		return Property{}, 0, err
+	}
+	r, err := c.reply(ck)
+	if err != nil {
+		return Property{}, 0, err
+	}
+	p, err := parseProperty(r)
+	return p, int(min(le.Uint32(r[12:]), 1<<30)), err
+}
+
+// SelectionRequestEvent is a SelectionRequest.
+type SelectionRequestEvent struct {
+	Time, Owner, Requestor, Selection, Target, Property uint32
+}
+
+// DecodeSelectionRequest decodes a SelectionRequest.
+func DecodeSelectionRequest(ev []byte) SelectionRequestEvent {
+	return SelectionRequestEvent{le.Uint32(ev[4:]), le.Uint32(ev[8:]), le.Uint32(ev[12:]),
+		le.Uint32(ev[16:]), le.Uint32(ev[20:]), le.Uint32(ev[24:])}
+}
+
+// SelectionNotifyEvent is a SelectionNotify.
+type SelectionNotifyEvent struct {
+	Time, Requestor, Selection, Target, Property uint32
+}
+
+// DecodeSelectionNotify decodes a SelectionNotify.
+func DecodeSelectionNotify(ev []byte) SelectionNotifyEvent {
+	return SelectionNotifyEvent{le.Uint32(ev[4:]), le.Uint32(ev[8:]), le.Uint32(ev[12:]), le.Uint32(ev[16:]), le.Uint32(ev[20:])}
+}
+
+func selectionNotify(n SelectionNotifyEvent) [32]byte {
+	var ev [32]byte
+	ev[0] = EvSelectionNotify
+	le.PutUint32(ev[4:], n.Time)
+	le.PutUint32(ev[8:], n.Requestor)
+	le.PutUint32(ev[12:], n.Selection)
+	le.PutUint32(ev[16:], n.Target)
+	le.PutUint32(ev[20:], n.Property)
+	return ev
+}
+
+// ErrNoSelection means nobody owns the selection, or its owner could not
+// give it as text.
+var ErrNoSelection = errors.New("x11: no text selection")
+
+// MaxSelection bounds the size of a selection read from another client.
+const MaxSelection = 64 << 20
+
+type selAtoms struct {
+	clipboard, targets, timestamp, multiple, utf8, text, mimeUTF8, mimeText, incr, prop, stamp uint32
+}
+
+type ownedSel struct {
+	text string
+	time uint32 // when it was acquired
+	ok   bool
+}
+
+// incrOut is an incremental transfer to another client.
+type incrOut struct {
+	win, prop, typ uint32
+	data           []byte
+	off            int
+	last           time.Time // last progress
+	finished       bool      // the closing empty chunk is written
+}
+
+// Selections owns and reads the CLIPBOARD and PRIMARY selections. Feed
+// it every event with Handle, and call Expire now and then.
+type Selections struct {
+	c     *Conn
+	win   uint32
+	atoms selAtoms
+	own   [2]ownedSel // CLIPBOARD, PRIMARY
+	out   []*incrOut
+
+	// Chunk is the largest property written at once; larger text goes
+	// with INCR.
+	Chunk int
+	// Timeout is how long a reader waits for each step of the owner's
+	// answer, and how long an outgoing INCR transfer may stall.
+	Timeout time.Duration
+}
+
+// NewSelections makes the selection window.
+func NewSelections(c *Conn) (*Selections, error) {
+	as, err := c.InternAtoms("CLIPBOARD", "TARGETS", "TIMESTAMP", "MULTIPLE", "UTF8_STRING", "TEXT",
+		"text/plain;charset=utf-8", "text/plain", "INCR", "_RADUI_SELECTION", "_RADUI_TIMESTAMP")
+	if err != nil {
+		return nil, err
+	}
+	id, err := c.NewID()
+	if err != nil {
+		return nil, err
+	}
+	if err := c.CreateWindow(id, c.Screen().Root, -10, -10, 1, 1, 0, 0,
+		Values{{Bit: CWOverrideRedirect, Val: 1}, {Bit: CWEventMask, Val: PropertyChangeMask}}); err != nil {
+		return nil, err
+	}
+	s := &Selections{c: c, win: id, Timeout: 2 * time.Second,
+		Chunk: min(256<<10, c.MaxRequestBytes()-64)}
+	s.atoms = selAtoms{as[0], as[1], as[2], as[3], as[4], as[5], as[6], as[7], as[8], as[9], as[10]}
+	return s, nil
+}
+
+// Window returns the window that owns and receives selections.
+func (s *Selections) Window() uint32 { return s.win }
+
+func (s *Selections) atom(primary bool) (uint32, int) {
+	if primary {
+		return AtomPrimary, 1
+	}
+	return s.atoms.clipboard, 0
+}
+
+// Set makes this client the owner of the clipboard (or the primary
+// selection) holding text.
+func (s *Selections) Set(primary bool, text string) error {
+	sel, i := s.atom(primary)
+	t, err := s.serverTime()
+	if err != nil {
+		return err
+	}
+	if err := s.c.SetSelectionOwner(s.win, sel, t); err != nil {
+		return err
+	}
+	owner, err := s.c.GetSelectionOwner(sel)
+	if err != nil {
+		return err
+	}
+	if owner != s.win {
+		return errors.New("x11: could not take the selection")
+	}
+	s.own[i] = ownedSel{text, t, true}
+	return nil
+}
+
+// Owned returns the text of a selection this client owns.
+func (s *Selections) Owned(primary bool) (string, bool) {
+	_, i := s.atom(primary)
+	return s.own[i].text, s.own[i].ok
+}
+
+// serverTime gets a current server time stamp from a PropertyNotify, as
+// the ICCCM suggests, by appending nothing to a property.
+func (s *Selections) serverTime() (uint32, error) {
+	seq, err := s.c.changeProperty(2, s.win, s.atoms.stamp, AtomInteger, 8, nil)
+	if err != nil {
+		return 0, err
+	}
+	var t uint32
+	err = s.wait(func(ev []byte) bool {
+		if Code(ev) != EvPropertyNotify || s.c.EventSeq(ev) < seq {
+			return false
+		}
+		pe := DecodeProperty(ev)
+		if pe.Window != s.win || pe.Atom != s.atoms.stamp {
+			return false
+		}
+		t = pe.Time
+		return true
+	})
+	return t, err
+}
+
+// wait waits up to Timeout for an event match accepts, serving other
+// clients' selection requests meanwhile, so two clients reading each
+// other's selections do not stall.
+func (s *Selections) wait(match func(ev []byte) bool) error {
+	return s.c.WaitEvent(time.Now().Add(s.Timeout), func(ev []byte) (take, stop bool) {
+		if match(ev) {
+			return true, true
+		}
+		return s.Handle(ev), false
+	})
+}
+
+// Get returns the text of the clipboard (or the primary selection),
+// whoever owns it. It returns ErrNoSelection when nobody does or the
+// owner refuses to give text, and ErrTimeout when the owner does not
+// answer.
+func (s *Selections) Get(primary bool) (string, error) {
+	sel, i := s.atom(primary)
+	if s.own[i].ok {
+		return s.own[i].text, nil
+	}
+	for _, target := range []uint32{s.atoms.utf8, AtomString} {
+		typ, data, err := s.convert(sel, target)
+		if errors.Is(err, ErrNoSelection) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if text, ok := s.decode(typ, data); ok {
+			return text, nil
+		}
+	}
+	return "", ErrNoSelection
+}
+
+// decode turns property data of type typ into text.
+func (s *Selections) decode(typ uint32, data []byte) (string, bool) {
+	switch typ {
+	case s.atoms.utf8, s.atoms.mimeUTF8, s.atoms.mimeText, s.atoms.text:
+		return string(data), true
+	case AtomString:
+		return fromLatin1(data), true
+	}
+	return "", false
+}
+
+func fromLatin1(b []byte) string {
+	out := make([]byte, 0, len(b))
+	for _, c := range b {
+		out = utf8.AppendRune(out, rune(c))
+	}
+	return string(out)
+}
+
+func toLatin1(s string) []byte {
+	b := make([]byte, 0, len(s))
+	for _, r := range s {
+		if r > 0xff {
+			r = '?'
+		}
+		b = append(b, byte(r))
+	}
+	return b
+}
+
+// convert has sel's owner store it as target on our window and reads it,
+// incrementally if the owner wants.
+func (s *Selections) convert(sel, target uint32) (uint32, []byte, error) {
+	c, prop := s.c, s.atoms.prop
+	seq, err := c.convertSelection(s.win, sel, target, prop, 0)
+	if err != nil {
+		return 0, nil, err
+	}
+	var n SelectionNotifyEvent
+	err = s.wait(func(ev []byte) bool {
+		if Code(ev) != EvSelectionNotify || c.EventSeq(ev) < seq {
+			return false
+		}
+		n = DecodeSelectionNotify(ev)
+		return n.Requestor == s.win && n.Selection == sel
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	if n.Property == 0 {
+		return 0, nil, ErrNoSelection
+	}
+	p, delSeq, err := s.take(n.Property)
+	if err != nil {
+		return 0, nil, err
+	}
+	if p.Type != s.atoms.incr {
+		return p.Type, p.Value, nil
+	}
+	// INCR: deleting the property asked for the first chunk; each chunk
+	// comes as a new value, and an empty one ends the transfer.
+	var data []byte
+	typ := uint32(0)
+	for {
+		err := s.wait(func(ev []byte) bool {
+			if Code(ev) != EvPropertyNotify || c.EventSeq(ev) < delSeq {
+				return false
+			}
+			pe := DecodeProperty(ev)
+			return pe.Window == s.win && pe.Atom == n.Property && !pe.Deleted
+		})
+		if err != nil {
+			return 0, nil, err
+		}
+		p, delSeq, err = s.take(n.Property)
+		if err != nil {
+			return 0, nil, err
+		}
+		if p.Type == 0 {
+			continue // already deleted again; wait for the next value
+		}
+		if len(p.Value) == 0 {
+			return typ, data, nil
+		}
+		if len(data)+len(p.Value) > MaxSelection {
+			return 0, nil, errors.New("x11: selection too large")
+		}
+		typ = p.Type
+		data = append(data, p.Value...)
+	}
+}
+
+// take reads a property of our window whole and deletes it. It returns
+// the sequence number of the delete.
+func (s *Selections) take(prop uint32) (Property, uint64, error) {
+	var out Property
+	for off := 0; ; {
+		p, after, err := s.c.getPropertyAt(s.win, prop, off, 4<<20)
+		if err != nil {
+			return out, 0, err
+		}
+		if off == 0 {
+			out.Type, out.Format = p.Type, p.Format
+		}
+		out.Value = append(out.Value, p.Value...)
+		if after == 0 || len(p.Value) == 0 {
+			break
+		}
+		if len(out.Value)+after > MaxSelection {
+			return out, 0, errors.New("x11: selection too large")
+		}
+		off += len(p.Value)
+	}
+	var e enc
+	e.u32(s.win)
+	e.u32(prop)
+	seq, err := s.c.send(opDeleteProperty, 0, e)
+	if err == nil {
+		err = s.c.Flush()
+	}
+	return out, seq, err
+}
+
+// Handle handles selection events: requests from other clients, the
+// loss of a selection, and progress of incremental transfers to other
+// clients. It reports whether ev was one of those.
+func (s *Selections) Handle(ev []byte) bool {
+	switch Code(ev) {
+	case EvSelectionRequest:
+		s.serve(DecodeSelectionRequest(ev))
+		return true
+	case EvSelectionClear:
+		owner, sel, t := le.Uint32(ev[8:]), le.Uint32(ev[12:]), le.Uint32(ev[4:])
+		if owner != s.win {
+			return true
+		}
+		for i, a := range []uint32{s.atoms.clipboard, AtomPrimary} {
+			// A clear from before we took the selection again is stale.
+			if a == sel && s.own[i].ok && t >= s.own[i].time {
+				s.own[i] = ownedSel{}
+			}
+		}
+		return true
+	case EvPropertyNotify:
+		pe := DecodeProperty(ev)
+		if !pe.Deleted {
+			return s.outgoing(pe.Window, pe.Atom) != nil
+		}
+		x := s.outgoing(pe.Window, pe.Atom)
+		if x == nil {
+			return false
+		}
+		s.sendChunk(x)
+		return true
+	}
+	return false
+}
+
+func (s *Selections) outgoing(win, prop uint32) *incrOut {
+	for _, x := range s.out {
+		if x.win == win && x.prop == prop {
+			return x
+		}
+	}
+	return nil
+}
+
+// sendChunk writes the next chunk of an incremental transfer, after the
+// requestor deleted the last one.
+func (s *Selections) sendChunk(x *incrOut) {
+	if x.finished {
+		s.drop(x)
+		return
+	}
+	n := min(len(x.data)-x.off, s.Chunk)
+	s.c.ChangeProperty(x.win, x.prop, x.typ, 8, x.data[x.off:x.off+n])
+	x.off += n
+	x.last = time.Now()
+	x.finished = n == 0
+	if x.finished {
+		s.drop(x) // the requestor deletes the empty chunk; nothing more to do
+	}
+}
+
+// drop ends an outgoing transfer, and stops listening to the requestor
+// window once no transfer to it is left.
+func (s *Selections) drop(x *incrOut) {
+	for i, y := range s.out {
+		if y == x {
+			s.out = append(s.out[:i], s.out[i+1:]...)
+			break
+		}
+	}
+	for _, y := range s.out {
+		if y.win == x.win {
+			return
+		}
+	}
+	if x.win != s.win {
+		s.c.ChangeWindowAttributes(x.win, Values{{Bit: CWEventMask, Val: 0}})
+	}
+}
+
+// Expire drops outgoing transfers that have stalled for five times
+// Timeout, as when
+// the requestor quit. It returns how many are still going.
+func (s *Selections) Expire(now time.Time) int {
+	for i := 0; i < len(s.out); {
+		if x := s.out[i]; now.Sub(x.last) > 5*s.Timeout {
+			s.drop(x)
+			continue
+		}
+		i++
+	}
+	return len(s.out)
+}
+
+// targets lists what an owned selection can be converted to.
+func (s *Selections) targets() []uint32 {
+	a := &s.atoms
+	return []uint32{a.targets, a.timestamp, a.utf8, a.mimeUTF8, a.mimeText, a.text, AtomString}
+}
+
+// convertOwned returns the property type, format and data for the owned
+// text converted to target, or false if it can't be.
+func (s *Selections) convertOwned(o ownedSel, target uint32) (typ uint32, format uint8, data []byte, ok bool) {
+	a := &s.atoms
+	switch target {
+	case a.targets:
+		var b []byte
+		for _, t := range s.targets() {
+			b = le.AppendUint32(b, t)
+		}
+		return AtomAtom, 32, b, true
+	case a.timestamp:
+		return AtomInteger, 32, le.AppendUint32(nil, o.time), true
+	case a.utf8, a.text:
+		return a.utf8, 8, []byte(o.text), true
+	case a.mimeUTF8, a.mimeText:
+		return target, 8, []byte(o.text), true
+	case AtomString:
+		return AtomString, 8, toLatin1(o.text), true
+	}
+	return 0, 0, nil, false
+}
+
+// serve answers another client's SelectionRequest.
+func (s *Selections) serve(r SelectionRequestEvent) {
+	prop := r.Property
+	if prop == 0 { // an obsolete client: use the target as the property
+		prop = r.Target
+	}
+	n := SelectionNotifyEvent{Time: r.Time, Requestor: r.Requestor, Selection: r.Selection, Target: r.Target}
+	defer func() { s.c.SendEvent(false, r.Requestor, 0, selectionNotify(n)) }()
+	var o ownedSel
+	switch r.Selection {
+	case s.atoms.clipboard:
+		o = s.own[0]
+	case AtomPrimary:
+		o = s.own[1]
+	}
+	if !o.ok || r.Owner != s.win || (r.Time != 0 && r.Time < o.time) {
+		return // refused: Property stays None
+	}
+	typ, format, data, ok := s.convertOwned(o, r.Target)
+	if !ok {
+		return
+	}
+	if len(data) > s.Chunk && format == 8 {
+		if s.outgoing(r.Requestor, prop) != nil {
+			return // one transfer per window and property at a time
+		}
+		if r.Requestor != s.win {
+			s.c.ChangeWindowAttributes(r.Requestor, Values{{Bit: CWEventMask, Val: PropertyChangeMask}})
+		}
+		s.c.ChangeProperty32(r.Requestor, prop, s.atoms.incr, uint32(min(len(data), 1<<31-1)))
+		s.out = append(s.out, &incrOut{win: r.Requestor, prop: prop, typ: typ, data: data, last: time.Now()})
+	} else {
+		s.c.ChangeProperty(r.Requestor, prop, typ, format, data)
+	}
+	n.Property = prop
+}
+
+// Close destroys the selection window, which gives up the selections.
+func (s *Selections) Close() {
+	s.c.DestroyWindow(s.win)
+	s.out = nil
+}

@@ -592,6 +592,57 @@ func (c *Conn) Wait(timeout time.Duration) error {
 	}
 }
 
+// ErrTimeout is returned by WaitEvent when its deadline passes.
+var ErrTimeout = errors.New("x11: timed out waiting for an event")
+
+// WaitEvent flushes, then offers each queued event, oldest first, to f,
+// reading more from the server until f says stop or the deadline
+// passes (ErrTimeout). Events f takes leave the queue; the others stay,
+// in order, for Events. f may send requests but must not wait for
+// replies or events. An event f did not take is offered again by the
+// next WaitEvent.
+func (c *Conn) WaitEvent(deadline time.Time, f func(ev []byte) (take, stop bool)) error {
+	i := 0
+	for {
+		for i < len(c.events) {
+			take, stop := f(c.events[i])
+			if take {
+				c.events = append(c.events[:i], c.events[i+1:]...)
+			} else {
+				i++
+			}
+			if stop {
+				return c.Flush()
+			}
+		}
+		if err := c.Flush(); err != nil {
+			return err
+		}
+		d := time.Until(deadline)
+		if d <= 0 {
+			return ErrTimeout
+		}
+		t := time.NewTimer(d)
+		select {
+		case p, ok := <-c.pkts:
+			t.Stop()
+			if !ok {
+				return c.lost()
+			}
+			c.handle(p)
+		case <-t.C:
+			return ErrTimeout
+		}
+	}
+}
+
+// EventSeq returns the full sequence number of an event: that of the
+// last request the server had handled when it generated it.
+func (c *Conn) EventSeq(ev []byte) uint64 { return widenSeq(c.seq, le.Uint16(ev[2:])) }
+
+// LastSeq returns the sequence number of the last request queued.
+func (c *Conn) LastSeq() uint64 { return c.seq }
+
 // Wake ends a Wait early. It may be called from any goroutine.
 func (c *Conn) Wake() {
 	select {

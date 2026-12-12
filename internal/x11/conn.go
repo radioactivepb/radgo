@@ -599,8 +599,10 @@ var ErrTimeout = errors.New("x11: timed out waiting for an event")
 // reading more from the server until f says stop or the deadline
 // passes (ErrTimeout). Events f takes leave the queue; the others stay,
 // in order, for Events. f may send requests but must not wait for
-// replies or events. An event f did not take is offered again by the
-// next WaitEvent.
+// replies or events. A request f sends may still run a Sync (every 64k
+// requests); that is safe, because a reply wait only appends to c.events
+// and WaitEvent reads the slice again after each call to f. An event f
+// did not take is offered again by the next WaitEvent.
 func (c *Conn) WaitEvent(deadline time.Time, f func(ev []byte) (take, stop bool)) error {
 	i := 0
 	for {

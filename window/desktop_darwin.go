@@ -112,6 +112,10 @@ func (d *cocoaDesktop) fileDialog(w *Window, id int, fd FileDialog) {
 	}
 	ev := FileDialogEvent{Window: w, ID: id, Filter: -1, Err: ErrDialogCancelled}
 	const modalOK = 1
+	// pollState doesn't run during the panel's own loop, so secure input
+	// for a focused password field would stay on even after the user
+	// switches to another app. The next pollState turns it back on.
+	d.b.secure.set(false)
 	if panel.SendUint("runModal") == modalOK {
 		ev.Err = nil
 		if fd.Mode == SaveFile {

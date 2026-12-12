@@ -30,6 +30,8 @@ GOOS=linux   GOARCH=amd64 go build -o ~/radui-smoke/desktop-smoke-linux   ./exam
 # For the VoiceOver checks (issues #19, #21) and the Mac a11y tests (#7, #9):
 GOOS=darwin GOARCH=arm64 go build  -o ~/radui-smoke/widgets-mac       ./examples/widgets
 GOOS=darwin GOARCH=arm64 go test -c -o ~/radui-smoke/a11y-mac.test    ./a11y
+# For the Mac password field checks (issue #61):
+GOOS=darwin GOARCH=arm64 go test -c -o ~/radui-smoke/window-mac.test  ./window
 ```
 
 For a Windows on ARM PC, use `GOARCH=arm64` and name it `desktop-smoke-arm64.exe`. For an
@@ -214,6 +216,56 @@ Run all of section 4 with `~/desktop-smoke-mac`, then:
     Windows flash open and closed. Expected: `PASS` for each. Paste the output.
 39. `sw_vers` and the Mac model (Apple menu > About This Mac) go in the report.
 
+**Password fields** (issue #61). A password field keeps the input method out, as a
+native NSSecureTextField does: no composition, only Roman (ABC/U.S.-style) input
+sources while it has focus, and secure keyboard entry (other apps can't read the keys)
+only while it has focus and the app is in front. Add Japanese (Romaji) or Pinyin -
+Simplified in System Settings > Keyboard > Input Sources, also Korean 2-Set and Russian
+for checks 85 and 86, and show the input menu in the menu bar. Use `~/widgets-mac`
+(its Password field is on the first tab). "The ioreg check" means running
+`ioreg -l -w 0 | grep -i SecureInput` in Terminal and reading `kCGSSessionSecureInputPID`;
+get the app's PID with `pgrep widgets-mac`.
+
+77. In Terminal: `RADUI_E2E=1 ~/window-mac.test -test.run 'TestCocoa(Password|IME)E2E' -test.v`.
+    Keep Terminal in front of other apps while it runs. Expected: `PASS` for both, with no
+    "window did not become key" skip.
+78. Start `~/widgets-mac`, switch to Japanese or Pinyin, click a normal text field and
+    type `nihon` (or `nihao`). Expected: an underlined composition and a candidate window;
+    Return commits it.
+79. Click the Password field and type `nihon`. Expected: five dots, no underline, no
+    candidate window. The input menu switches to a Roman source (ABC/U.S.).
+80. Still in the Password field: in Terminal run `sleep 6; ioreg -l -w 0 | grep -i SecureInput`,
+    and within the 6 seconds click back into the widgets app's Password field. Expected,
+    when it prints: `kCGSSessionSecureInputPID` is the widgets app's PID. Type a key: it
+    still types.
+81. Command-Tab to another app and type there, then do the ioreg check. Expected: no PID
+    for the widgets app, and Terminal's Secure Keyboard Entry warning doesn't name it.
+82. Command-Tab back. Expected: the Password field has focus and secure input is on again
+    (check 80's sleep trick). Click a normal field: secure input goes off, the input menu
+    goes back to Japanese or Pinyin, and `nihon` composes again.
+83. Start composing `nihon` in a normal field (candidate window open), then press Tab or
+    click into the Password field. Expected: the composition vanishes, nothing is typed
+    into the normal field or the password.
+84. Optional: in the Password field press Option-E then E. Expected: `é` is typed (one
+    dot), as in a native password field on a Roman layout.
+85. Check 83 with Korean 2-Set: type `gks` in a normal field (한 underlined), then click
+    the Password field. Expected: the password stays empty.
+86. Switch to the Russian layout and click the Password field. Expected (by decision, as
+    NSSecureTextField and Firefox do): the input menu switches to ABC and Russian can't be
+    chosen while the field has focus, so non-Latin layouts can't type passwords there.
+    Note whether a native password field (the unlock prompt in System Settings) does the
+    same.
+87. Focus the Password field, press Command-O (the Open dialog), Command-Tab to Terminal
+    and do the ioreg check. Expected: no PID for the widgets app. Cancel the dialog and
+    click the Password field: secure input comes back (check 80's sleep trick).
+88. Focus the Password field, press Command-H, do the ioreg check. Expected: no PID for
+    the widgets app.
+89. With the Password field focused, close the window (Command-W or the red button), do
+    the ioreg check: no PID for the app. Start it again, focus the Password field, press
+    Command-Q, and check again.
+
+If anything looks wrong, run it again with `RADUI_COCOA_DEBUG=1` and send the log.
+
 ## 6. Windows 10 and 11
 
 Run all of section 4 with `desktop-smoke.exe` (issue #18). These are known gaps on
@@ -323,7 +375,8 @@ IME (#50), Windows 11 with the Microsoft Japanese IME and Microsoft Pinyin, in
     field gets `abc` as dots, with no composition, no candidate list and no IME window.
     Tab back to a normal field: composition works again. Click from a composing field
     into the password field: the composition is committed in the old field and the
-    password field gets nothing.
+    password field gets nothing. (On macOS the composition is discarded instead, and
+    neither field gets it: see check 83.)
 
 ## 8. Linux Wayland: GNOME and KDE
 
@@ -396,6 +449,7 @@ Comment on the issue the check belongs to; anything else goes on #54.
 | HiDPI and keyboard at 125%/150% and on Mac/Windows (checks 8, 15, 31, 35, 40–42, 67, 68) | #20 |
 | VoiceOver announcement and spin button value (checks 36, 37) | #21 |
 | Mac a11y tests (check 38) | #7 and #9 |
+| Mac password fields (checks 77–89) | #61 |
 | X11 (checks 72–76) | #47 |
 | Everything else | #54 |
 

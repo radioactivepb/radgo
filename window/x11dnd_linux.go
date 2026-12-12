@@ -275,7 +275,7 @@ func (b *x11Backend) dropPosition(ww *x11Window, m x11.DndMessage) {
 // and motion reaches the window under the pointer before the source has
 // read its release and sent XdndDrop (B3 of #47 comment 6430). So the
 // event only starts a wait of x11DropGoneWait, which any XdndPosition,
-// XdndDrop, XdndLeave or XdndEnter from the source ends; dndIdle ends
+// XdndDrop, XdndLeave or XdndEnter from the source ends; dropExpired ends
 // the drag with a DropLeave when the wait runs out. Later pointer events
 // do not push the deadline back. Crossing events that come with a grab
 // or an ungrab are not taken as a sign at all.
@@ -706,14 +706,11 @@ func (b *x11Backend) dragEnd(a DragAction, keep bool) {
 
 // dndIdle does what waits for the app or for time: the status of a
 // drop the app has now seen, the next step of the app's drag, and the
-// ends of a drag whose target stopped answering and of another client's
-// drag whose source stopped sending.
+// end of a drag whose target stopped answering. The end of another
+// client's drag whose source stopped sending is dropExpired.
 func (b *x11Backend) dndIdle() {
 	if !b.dnd.ok {
 		return
-	}
-	if in := &b.dnd.in; in.win != nil && !in.goneAt.IsZero() && !time.Now().Before(in.goneAt) {
-		b.dropGone() // no word from the source since a pointer event got through
 	}
 	if b.dnd.in.statusDue {
 		b.sendStatus()
@@ -732,6 +729,18 @@ func (b *x11Backend) dndIdle() {
 		} else {
 			b.dragCancel()
 		}
+	}
+}
+
+// dropExpired ends another client's drag over the app when no XDND
+// message came from its source within x11DropGoneWait of a pointer
+// event (dropPointer). The backend calls it only after it has read and
+// dispatched what is queued in the socket, so a source message that
+// came in while the app was busy for longer than the wait (a slow event
+// handler or frame) still counts (S4 of #47 comment 6444).
+func (b *x11Backend) dropExpired() {
+	if in := &b.dnd.in; in.win != nil && !in.goneAt.IsZero() && !time.Now().Before(in.goneAt) {
+		b.dropGone()
 	}
 }
 

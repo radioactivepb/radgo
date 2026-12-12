@@ -329,6 +329,9 @@ func (b *x11Backend) wait(timeout time.Duration) error {
 			return err
 		}
 		b.dispatch(b.c.Events())
+		// After the dispatch: when the wait ran out, the timeout above
+		// was 0 and the source's messages queued meanwhile were read.
+		b.dropExpired()
 		b.pace()
 		b.app.takePosted()
 		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {

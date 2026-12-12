@@ -351,7 +351,24 @@ func TestX11DropMotionAtReleaseE2E(t *testing.T) {
 // drags with only the implicit grab of a press on its own window. After
 // the release the pointer moves over the app, and the XdndDrop comes
 // 30 ms later. The drop must arrive and be finished as accepted.
-func TestX11DropImplicitGrabE2E(t *testing.T) {
+func TestX11DropImplicitGrabE2E(t *testing.T) { dropImplicitGrab(t, 0) }
+
+// TestX11DropStalledE2E (S4 of #47 comment 6444): as
+// TestX11DropImplicitGrabE2E, but the app's handler of the pointer event
+// after the release takes 1.3 s, longer than x11DropGoneWait. The
+// source's XdndDrop is queued in the socket by then; it must be read
+// before the source is taken as gone.
+func TestX11DropStalledE2E(t *testing.T) {
+	if x11DropGoneWait != time.Second {
+		t.Fatalf("x11DropGoneWait %v: the stall below assumes 1s", x11DropGoneWait)
+	}
+	dropImplicitGrab(t, 1300*time.Millisecond)
+}
+
+// dropImplicitGrab runs the implicit-grab drop; stall, when not 0, is
+// how long the app's handler of the pointer event after the release
+// takes.
+func dropImplicitGrab(t *testing.T, stall time.Duration) {
 	r := newDragRig(t, nil)
 	r.app.set(x11MimeUTF8, nil)
 	sc, err := x11.Dial()
@@ -400,6 +417,7 @@ func TestX11DropImplicitGrabE2E(t *testing.T) {
 		return ok
 	})
 
+	r.app.stallNext(stall)
 	r.ctl.FakeInput(x11.EvButtonRelease, 1, 0, 0)
 	r.ctl.FakeInput(x11.EvMotionNotify, 0, 152, 130)
 	r.ctl.Sync()

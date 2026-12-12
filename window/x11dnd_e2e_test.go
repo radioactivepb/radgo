@@ -24,6 +24,9 @@ type dndApp struct {
 	accept  string
 	drag    map[string][]byte
 	started chan bool
+	// stall, when set, is how long the loop sleeps in its handler of
+	// the next pointer event (a slow handler); it is used once.
+	stall time.Duration
 
 	stop, done chan struct{}
 }
@@ -41,7 +44,12 @@ func startDndApp(t *testing.T, a *App, w *Window) *dndApp {
 			}
 			for e := range a.PollTimeout(10 * time.Millisecond) {
 				d.mu.Lock()
-				accept, drag := d.accept, d.drag
+				accept, drag, stall := d.accept, d.drag, d.stall
+				if _, ok := e.(PointerEvent); ok {
+					d.stall = 0
+				} else {
+					stall = 0
+				}
 				d.mu.Unlock()
 				switch e := e.(type) {
 				case DropEvent:
@@ -57,6 +65,7 @@ func startDndApp(t *testing.T, a *App, w *Window) *dndApp {
 				case DropEvent, DragEndEvent, ButtonEvent, PointerEvent, ScaleEvent, KeyEvent:
 					d.evs <- e
 				}
+				time.Sleep(stall) // after the test has the event
 			}
 		}
 	}()
@@ -71,6 +80,13 @@ func (d *dndApp) close() {
 		close(d.stop)
 		<-d.done
 	}
+}
+
+// stallNext makes the loop's handler of the next pointer event take dt.
+func (d *dndApp) stallNext(dt time.Duration) {
+	d.mu.Lock()
+	d.stall = dt
+	d.mu.Unlock()
 }
 
 func (d *dndApp) set(accept string, drag map[string][]byte) {

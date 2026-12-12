@@ -195,7 +195,7 @@ type DragEndEvent struct {
 }
 
 // IMEEvent is an update from an input method (IBus, Fcitx, the macOS
-// text system): delete DeleteBefore and DeleteAfter bytes around the
+// text system, IMM32 on Windows): delete DeleteBefore and DeleteAfter bytes around the
 // caret, insert Commit at it, then show Preedit, uncommitted, at the
 // caret. Only windows that called EnableTextInput get them; typed text
 // the input method does not handle still arrives as TextEvent.

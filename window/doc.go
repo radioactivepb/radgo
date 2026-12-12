@@ -64,9 +64,10 @@
 // are layered windows owned by their parent that never take the
 // keyboard; a grabbing popup is dismissed when another app becomes
 // active, and every popup when its top-level window moves or resizes.
-// Not yet: drag and drop (StartDrag reports false
-// and nothing is dropped), inline input method composition (the input
-// method shows its own composition window and commits arrive as
-// TextEvents), and a primary selection (it is kept inside the app).
+// Input methods compose inline at the caret, as on Wayland and macOS,
+// in windows that called EnableTextInput (ime_windows.go; untested on
+// real Windows). Not yet: drag and drop (StartDrag reports false and
+// nothing is dropped) and a primary selection (it is kept inside the
+// app).
 // PLAN.md "Windows backend" has the details.
 package window

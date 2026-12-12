@@ -45,9 +45,9 @@ import (
 // timer rate (the monitor's refresh rate, at most about 100 Hz), and the
 // app's code runs while Windows is inside the drag, so an app that takes
 // long over a frame makes the drag stutter. Other modal loops (the
-// system menu, window menus) still stop drawing until they end. Input
-// methods use the system's default composition window, and drag and
-// drop is not supported. Popups are in popup_windows.go.
+// system menu, window menus) still stop drawing until they end. Drag
+// and drop is not supported. Popups are in popup_windows.go, input
+// methods in ime_windows.go.
 
 func newBackend(a *App) (backend, error) {
 	b, err := newWin32(a)
@@ -109,6 +109,9 @@ type winBackend struct {
 	keysDown []keyDown
 	surr     uint16 // pending high surrogate of WM_CHAR
 	closed   bool
+
+	caretOwner     *winWindow // has the hidden system caret (ime_windows.go)
+	caretW, caretH int32
 
 	ui    *uiThread
 	modal int // windows inside a size/move modal loop
@@ -296,6 +299,11 @@ type winWindow struct {
 	sizeMove   bool // inside a size/move modal loop
 
 	popup *popupState // nil for a top-level window (popup_windows.go)
+
+	// Input methods (ime_windows.go).
+	text    *TextInputSpec // nil: text input off
+	preedit string         // the preedit last sent
+	imeOff  bool           // the input method context is detached
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
@@ -311,6 +319,7 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 		return nil, fmt.Errorf("window: CreateWindowEx: %w", err)
 	}
 	ww.hwnd = h
+	ww.detachIME() // until EnableTextInput
 	b.windows = append(b.windows, ww)
 	w.scale = float64(win32.GetDpiForWindow(h)) / 96
 	if w.scale != scale { // created on a monitor with another DPI
@@ -377,6 +386,9 @@ func (ww *winWindow) pos(x, y int32) (float64, float64) {
 
 func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, bool) {
 	b, w := ww.b, ww.w
+	if r, done := ww.imeMessage(h, msg, wp, lp); done {
+		return r, true
+	}
 	switch msg {
 	case win32.WM_CLOSE:
 		b.app.push(CloseEvent{w})
@@ -428,14 +440,17 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		win32.SetWindowPos(h, 0, r.Left, r.Top, r.Width(), r.Height(), win32.SWP_NOZORDER|win32.SWP_NOACTIVATE)
 		ww.sync()
 		ww.refreshRate()
+		ww.placeIME()
 		return 0, true
 	case win32.WM_SETFOCUS:
 		b.focus = ww
+		ww.placeIME() // takes the system caret
 		w.focused = true
 		b.app.push(FocusEvent{w, true})
 		return 0, true
 	case win32.WM_KILLFOCUS:
 		b.releaseKeys(ww)
+		b.dropCaret(ww)
 		if b.focus == ww {
 			b.focus = nil
 		}
@@ -819,6 +834,7 @@ func (ww *winWindow) pending() bool { return ww.frameWait }
 
 func (ww *winWindow) close() {
 	b := ww.b
+	b.dropCaret(ww)
 	if b.focus == ww {
 		b.focus = nil
 		b.keysDown = b.keysDown[:0]
@@ -841,8 +857,7 @@ func (ww *winWindow) close() {
 	}
 }
 
-func (ww *winWindow) acceptDrop(string)        {}
-func (ww *winWindow) textInput(*TextInputSpec) {}
+func (ww *winWindow) acceptDrop(string) {}
 func (ww *winWindow) startDrag(map[string][]byte) bool {
 	return false
 }

@@ -16,3 +16,15 @@ func TestPrivateRegionWrap(t *testing.T) {
 		}
 	}
 }
+
+// TestEncodingLenWrap is from the #165 pattern sweep: a CFF Encoding
+// offset (a Top DICT operand, up to 2^31-1) near the int limit made off+2
+// wrap negative on 32-bit targets, pass the bounds check and panic.
+func TestEncodingLenWrap(t *testing.T) {
+	d := make([]byte, 64)
+	for _, off := range []int{math.MaxInt32 - 1, math.MaxInt32, math.MaxInt} {
+		if _, err := encodingLen(d, off); err == nil {
+			t.Errorf("offset %d: accepted", off)
+		}
+	}
+}

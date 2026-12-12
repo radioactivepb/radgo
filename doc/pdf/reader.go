@@ -52,9 +52,10 @@ type Options struct {
 	MaxDecodeTotal int64
 }
 
-// noLimitStream is MaxStreamSize for a negative option: far above any
-// real file, small enough that limit+1 and a page's running total plus
-// the limit cannot overflow an int64, and no more than an int can count.
+// noLimitStream is MaxStreamSize for a negative option, or one above it:
+// far above any real file, small enough that limit+1 and a page's running
+// total plus the limit cannot overflow an int64, and no more than an int
+// can count.
 const noLimitStream = min(math.MaxInt64/4, math.MaxInt)
 
 // ErrPassword is returned by Open when the file is encrypted and the
@@ -168,7 +169,9 @@ func (r *Reader) applyDefaults(opt *Options) {
 	switch {
 	case r.opt.MaxStreamSize == 0:
 		r.opt.MaxStreamSize = DefaultMaxStreamSize
-	case r.opt.MaxStreamSize < 0:
+	case r.opt.MaxStreamSize < 0, r.opt.MaxStreamSize > noLimitStream:
+		// Above noLimitStream (math.MaxInt64, or past an int on 32-bit)
+		// is no limit too: limit+1 and the int conversions would wrap.
 		r.opt.MaxStreamSize = noLimitStream
 	}
 	if r.opt.MaxDecodeTotal == 0 {

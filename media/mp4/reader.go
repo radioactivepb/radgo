@@ -570,7 +570,7 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 	r := bits{b: sc}
 	r.fullBox()
 	n := int(r.u32())
-	if n > r.left()/12 {
+	if n < 0 || n > r.left()/12 {
 		return ErrFormat
 	}
 	type run struct{ first, per uint32 }

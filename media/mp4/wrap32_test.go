@@ -27,8 +27,9 @@ func TestStcoCountWrap(t *testing.T) {
 	}
 }
 
-// TestSampleTableCountWrap covers the stz2, stco and co64 counts directly
-// (small.mp4 has neither stz2 nor co64).
+// TestSampleTableCountWrap covers the stz2, stco, co64 and (found in the
+// #165 pattern sweep) stsc counts directly; small.mp4 has neither stz2 nor
+// co64.
 func TestSampleTableCountWrap(t *testing.T) {
 	full := func(fields ...uint32) []byte {
 		b := []byte{0, 0, 0, 0} // version and flags
@@ -43,6 +44,11 @@ func TestSampleTableCountWrap(t *testing.T) {
 			if err := ts.parseStbl([]child{{typ: "stz2", data: full(field, n)}}, 1<<20); err == nil {
 				t.Errorf("stz2 count %#x field %d: no error", n, field)
 			}
+		}
+		var ts trackState
+		ss := []child{{typ: "stsz", data: full(1, 1)}, {typ: "stco", data: full(1, 0)}, {typ: "stsc", data: full(n)}}
+		if err := ts.parseStbl(ss, 1<<20); err == nil {
+			t.Errorf("stsc count %#x: no error", n)
 		}
 		for _, typ := range []string{"stco", "co64"} {
 			var ts trackState

@@ -12,6 +12,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -117,8 +118,7 @@ func (s *smoke) logf(format string, args ...any) {
 	}
 }
 
-// label makes a label that is also the accessible name of the widget
-// beside it.
+// named sets the accessible name of w and returns it.
 func named[W widget.Widget](w W, name string) W {
 	w.WidgetBase().Label = name
 	return w
@@ -395,7 +395,7 @@ func (s *smoke) fileDialog(mode window.FileDialogMode) {
 	s.logf("file dialog (%s) shown", names[mode])
 	s.root.ShowFileDialog(d, func(e window.FileDialogEvent) {
 		switch {
-		case e.Err == window.ErrDialogCancelled:
+		case errors.Is(e.Err, window.ErrDialogCancelled):
 			s.logf("file dialog (%s): cancelled", names[mode])
 		case e.Err != nil:
 			s.logf("file dialog (%s): error: %v", names[mode], e.Err)
@@ -495,6 +495,10 @@ type keyPad struct {
 	widget.Base
 	s    *smoke
 	last string
+	// refused is the offer last logged as refused. AcceptDrop runs on every
+	// mouse move, so a refused offer is logged once, until something is
+	// accepted or dropped.
+	refused string
 }
 
 func (k *keyPad) Measure(c widget.Constraints) widget.Size {
@@ -551,21 +555,30 @@ type dropZone struct {
 	widget.Base
 	s    *smoke
 	last string
+	// refused is the offer last logged as refused. AcceptDrop runs on every
+	// mouse move, so a refused offer is logged once, until something is
+	// accepted or dropped.
+	refused string
 }
 
 func (d *dropZone) AcceptDrop(mimes []string, _ gfx.Point) string {
 	for _, want := range []string{"text/uri-list", "text/plain;charset=utf-8", "text/plain", "UTF8_STRING"} {
 		for _, m := range mimes {
 			if m == want {
+				d.refused = ""
 				return m
 			}
 		}
 	}
-	d.s.logf("drop zone: nothing it takes in %q", mimes)
+	if offer := strings.Join(mimes, "\x00"); offer != d.refused {
+		d.refused = offer
+		d.s.logf("drop zone: nothing it takes in %q", mimes)
+	}
 	return ""
 }
 
 func (d *dropZone) Drop(mime string, data []byte, _ gfx.Point) {
+	d.refused = ""
 	text := string(data)
 	if len(text) > 200 {
 		text = text[:200] + "…"

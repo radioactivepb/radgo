@@ -93,7 +93,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 				break
 			}
 			if err == io.EOF {
-				return nil, errors.New("mp4: no moov box")
+				return nil, fmt.Errorf("%w: no moov box", ErrFormat)
 			}
 			return nil, fmt.Errorf("mp4: %w", err)
 		}
@@ -120,7 +120,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 			haveMoov = true
 		case "moof":
 			if !haveMoov {
-				return nil, errors.New("mp4: moof before moov")
+				return nil, fmt.Errorf("%w: moof before moov", ErrFormat)
 			}
 			rd.fragmented = true
 			if rd.rs == nil {
@@ -135,7 +135,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 		case "mdat":
 			mdat = append(mdat, b)
 			if rd.rs == nil && !haveMoov {
-				return nil, errors.New("mp4: moov after mdat needs an io.ReadSeeker")
+				return nil, fmt.Errorf("mp4: moov after mdat needs an io.ReadSeeker: %w", media.ErrUnsupported)
 			}
 		}
 		if b.size < 0 {
@@ -153,7 +153,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 		}
 	}
 	if !haveMoov {
-		return nil, errors.New("mp4: no moov box")
+		return nil, fmt.Errorf("%w: no moov box", ErrFormat)
 	}
 	if rd.rs != nil {
 		// Look for fragments after the moov.
@@ -302,7 +302,7 @@ func (rd *Reader) parseMoov(p []byte) error {
 		rd.byID[ts.id] = ts
 	}
 	if len(rd.tracks) == 0 {
-		return errors.New("mp4: no tracks")
+		return fmt.Errorf("%w: no tracks", ErrFormat)
 	}
 	return nil
 }

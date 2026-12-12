@@ -356,7 +356,8 @@ func TestX11PopupDismissE2E(t *testing.T) {
 
 // TestX11ScaleOrderE2E: a new Xft.dpi scale reaches a window before its
 // popup and the popup before its own popup, so each popup is placed
-// against its parent's new size.
+// against its parent's new size. With three windows map order can pass
+// by chance; TestX11ParentsFirst checks the ordering itself.
 func TestX11ScaleOrderE2E(t *testing.T) {
 	a, w, _, poll := x11E2EWindow(t)
 	xb := a.be.(*x11Backend)

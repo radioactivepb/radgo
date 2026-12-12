@@ -188,6 +188,12 @@ func isLetter(c byte) bool { return 'a' <= c|0x20 && c|0x20 <= 'z' }
 // SMB server gives a UNC path ("file://server/share/f" is
 // \\server\share\f); hosts that would make another kind of path, such
 // as "." and "?" (device paths), a port or an IPv6 literal, are refused.
+//
+// Security: on Windows, opening or even stat-ing a UNC path makes the
+// system connect to that host and offer the user's NTLM credentials. The
+// host comes from whoever supplied the URI, and a drag source is not
+// trusted, so callers handling untrusted URIs should refuse paths that
+// start with \\ or use ParseClipboard, which skips non-local hosts.
 func FilePath(uri string) (string, error) {
 	return filePath(uri, windows, true)
 }

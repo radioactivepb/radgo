@@ -183,7 +183,14 @@ func (a *App) SetClipboard(text string) {
 
 // Clipboard returns the clipboard's text, waiting briefly for the
 // application that owns it to send it. ok is false when the clipboard
-// holds no text.
+// holds no text, or the owner did not send it in time.
+//
+// The wait blocks the caller. On Wayland it lasts at most 2 seconds. On
+// X11 it ends 2 seconds after the owner's last answer and lasts at most
+// 10 seconds in all (only an owner that keeps sending reaches that);
+// meanwhile the backend keeps repainting exposed parts of the windows
+// from their last frames and answering the window manager's pings, and
+// input waits for the next Poll. PrimarySelection waits the same way.
 func (a *App) Clipboard() (text string, ok bool) {
 	if a.be == nil || a.err != nil {
 		return "", false

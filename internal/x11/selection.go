@@ -173,6 +173,9 @@ type Selections struct {
 	atoms selAtoms
 	own   [2]ownedSel // CLIPBOARD, PRIMARY
 	out   []*incrOut
+	// watched holds the event masks this client selects on windows it
+	// does not own (see Watch).
+	watched map[uint32]uint32
 
 	// Chunk is the largest property written at once; larger text goes
 	// with INCR.
@@ -208,6 +211,76 @@ func NewSelections(c *Conn) (*Selections, error) {
 
 // Window returns the window that owns and receives selections.
 func (s *Selections) Window() uint32 { return s.win }
+
+// maxOutgoing bounds the outgoing INCR transfers running at once. Each
+// holds its own copy of the text, so without a bound one client asking
+// on many properties would cost that many copies until Expire.
+const maxOutgoing = 16
+
+// Watch records that this client selects mask on win, a window it does
+// not own (such as a root window, for Xft.dpi). An INCR transfer to win
+// then adds PropertyChangeMask to mask while it runs and puts mask back
+// when it ends, instead of replacing the mask and clearing it.
+//
+// Call Watch again whenever the client changes its mask on win, and
+// call it from the goroutine that calls Handle. A transfer running on
+// win at that moment gets PropertyChangeMask added back at once if mask
+// lacks it, and its end restores the new mask, not the old one.
+func (s *Selections) Watch(win, mask uint32) {
+	if s.watched == nil {
+		s.watched = map[uint32]uint32{}
+	}
+	s.watched[win] = mask
+	if s.sending(win) {
+		s.listen(win)
+	}
+}
+
+// sending reports whether an outgoing transfer to win is running.
+func (s *Selections) sending(win uint32) bool {
+	for _, x := range s.out {
+		if x.win == win {
+			return true
+		}
+	}
+	return false
+}
+
+// isRoot reports whether win is a root window of the server.
+func (s *Selections) isRoot(win uint32) bool {
+	for _, sc := range s.c.Setup.Screens {
+		if sc.Root == win {
+			return true
+		}
+	}
+	return false
+}
+
+// listen selects PropertyChangeMask on the requestor of a transfer, on
+// top of any mask the rest of the client relies on. serve calls it only
+// for the first transfer to a window; later ones share that mask.
+func (s *Selections) listen(win uint32) {
+	if win == s.win {
+		return
+	}
+	m, ok := s.watched[win]
+	if ok && m&PropertyChangeMask != 0 {
+		return // already selected; leave the mask alone
+	}
+	s.c.ChangeWindowAttributes(win, Values{{Bit: CWEventMask, Val: m | PropertyChangeMask}})
+}
+
+// unlisten undoes listen once no transfer to win is left.
+func (s *Selections) unlisten(win uint32) {
+	if win == s.win {
+		return
+	}
+	m, ok := s.watched[win]
+	if ok && m&PropertyChangeMask != 0 {
+		return
+	}
+	s.c.ChangeWindowAttributes(win, Values{{Bit: CWEventMask, Val: m}})
+}
 
 func (s *Selections) atom(primary bool) (uint32, int) {
 	if primary {
@@ -542,13 +615,15 @@ func (s *Selections) remove(x *incrOut) {
 // window once no transfer to it is left.
 func (s *Selections) drop(x *incrOut) {
 	s.remove(x)
-	for _, y := range s.out {
-		if y.win == x.win {
-			return
-		}
+	if !s.sending(x.win) {
+		s.unlisten(x.win)
 	}
-	if x.win != s.win {
-		s.c.ChangeWindowAttributes(x.win, Values{{Bit: CWEventMask, Val: 0}})
+}
+
+// endOn ends the outgoing transfer on win and prop, if one is running.
+func (s *Selections) endOn(win, prop uint32) {
+	if x := s.outgoing(win, prop); x != nil {
+		s.drop(x)
 	}
 }
 
@@ -610,29 +685,54 @@ func (s *Selections) serve(r SelectionRequestEvent) {
 	case AtomPrimary:
 		o = s.own[1]
 	}
-	if !o.ok || r.Owner != s.win || (r.Time != 0 && r.Time < o.time) {
-		return // refused: Property stays None
-	}
 	// The requestor id comes from the other client. Serving it may write
 	// a property and, for INCR, set and later clear our event mask on
 	// it; on a window of this client that would replace the window's
 	// own mask (keys, pointer, exposure) and then switch it off. Our own
-	// reader uses s.win; any other window of ours is refused.
-	if r.Requestor != s.win && r.Requestor&^s.c.Setup.ResourceMask == s.c.Setup.ResourceIDBase {
+	// reader uses s.win; any other window of ours is refused. So is a
+	// root window: we watch it for Xft.dpi, and no real client reads a
+	// selection into it.
+	if r.Requestor != s.win && (r.Requestor&^s.c.Setup.ResourceMask == s.c.Setup.ResourceIDBase || s.isRoot(r.Requestor)) {
 		return
+	}
+	if !o.ok || r.Owner != s.win || (r.Time != 0 && r.Time < o.time) {
+		s.endOn(r.Requestor, prop)
+		return // refused: Property stays None
 	}
 	typ, format, data, ok := s.convertOwned(o, r.Target)
 	if !ok {
+		// A new request on the property means the requestor gave up on
+		// any transfer there, as below.
+		s.endOn(r.Requestor, prop)
 		return
 	}
-	if len(data) > s.Chunk && format == 8 {
-		if x := s.outgoing(r.Requestor, prop); x != nil {
-			// One transfer per window and property: a new request means
-			// the requestor gave up on the old one, so it replaces it.
-			s.remove(x)
+	incr := len(data) > s.Chunk && format == 8
+	// listening: our mask on the requestor already has PropertyChangeMask
+	// in it, from a transfer to it that is still running or that the new
+	// one replaces.
+	listening := s.sending(r.Requestor)
+	if x := s.outgoing(r.Requestor, prop); x != nil {
+		// One transfer per window and property: a new request means the
+		// requestor gave up on the old one, so it ends, whatever the
+		// new answer's size. Left running, its next chunk would land on
+		// the new answer's property once the requestor deletes that.
+		if incr {
+			s.remove(x) // the new transfer keeps the same mask
+		} else {
+			s.drop(x)
 		}
-		if r.Requestor != s.win {
-			s.c.ChangeWindowAttributes(r.Requestor, Values{{Bit: CWEventMask, Val: PropertyChangeMask}})
+	}
+	if incr {
+		if len(s.out) >= maxOutgoing {
+			if old := s.victim(); old != nil {
+				s.drop(old)
+				if old.win == r.Requestor && !s.sending(r.Requestor) {
+					listening = false // drop put the old mask back
+				}
+			}
+		}
+		if !listening {
+			s.listen(r.Requestor)
 		}
 		s.c.ChangeProperty32(r.Requestor, prop, s.atoms.incr, uint32(min(len(data), 1<<31-1)))
 		s.out = append(s.out, &incrOut{win: r.Requestor, prop: prop, typ: typ, data: data, last: time.Now()})
@@ -640,6 +740,33 @@ func (s *Selections) serve(r SelectionRequestEvent) {
 		s.c.ChangeProperty(r.Requestor, prop, typ, format, data)
 	}
 	n.Property = prop
+}
+
+// victim picks the outgoing transfer to end when a new one would pass
+// maxOutgoing: among the transfers to the requestor window that has the
+// most of them, the one that has gone longest without progress. A
+// client flooding requests from one window thus ends only its own
+// transfers, not another app's paste that is making progress, while a
+// stalled transfer is still the first to go among equals. Refusing the
+// new request instead would let stalled requestors block every paste
+// until Expire.
+//
+// This does not stop a client that spreads its requests over 16 or more
+// windows, or names other clients' windows: X11 lets any client do that
+// (or simply take the selection), so it is not defended here.
+func (s *Selections) victim() *incrOut {
+	count := map[uint32]int{}
+	for _, x := range s.out {
+		count[x.win]++
+	}
+	var old *incrOut
+	for _, x := range s.out {
+		if old == nil || count[x.win] > count[old.win] ||
+			(count[x.win] == count[old.win] && x.last.Before(old.last)) {
+			old = x
+		}
+	}
+	return old
 }
 
 // Close destroys the selection window, which gives up the selections.

@@ -130,6 +130,7 @@ func (b *x11Backend) newPopup(w, parent *Window, o PopupOptions) (windowBackend,
 	if err := c.CreateGC(gc, id); err != nil {
 		return nil, err
 	}
+	b.selectXI(id)
 	if at := b.popupAtoms(); at.ok {
 		typ := at.popupMenu
 		switch {
@@ -257,10 +258,8 @@ func (ww *x11Window) reposition(o PopupOptions) bool {
 
 // takeGrab grabs the pointer and the keyboard for a popup.
 func (b *x11Backend) takeGrab(ww *x11Window) {
-	const mask = x11.ButtonPressMask | x11.ButtonReleaseMask | x11.EnterWindowMask | x11.LeaveWindowMask | x11.PointerMotionMask
-	st, err := b.c.GrabPointer(ww.id, mask)
-	b.ptrGrab = err == nil && st == x11.GrabSuccess
-	st, err = b.c.GrabKeyboard(ww.id)
+	b.ptrGrab = b.grabPointer(ww.id)
+	st, err := b.c.GrabKeyboard(ww.id)
 	b.kbGrab = err == nil && st == x11.GrabSuccess
 	b.grabber = nil
 	if b.ptrGrab || b.kbGrab {
@@ -281,7 +280,7 @@ func (b *x11Backend) releaseGrab(ww *x11Window) {
 		}
 	}
 	if b.ptrGrab {
-		b.c.UngrabPointer()
+		b.ungrabPointer()
 	}
 	if b.kbGrab {
 		b.c.UngrabKeyboard()

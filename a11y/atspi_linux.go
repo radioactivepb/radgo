@@ -235,8 +235,9 @@ func (a *Adapter) sessionMessage(m *dbus.Message) {
 // Close unregisters the application and closes its bus connections.
 // Only the first call does anything; later and concurrent calls return
 // once it is done. Do not call it from OnRequest or OnActive, which run
-// on the bus goroutine that Close waits for. Do not use the adapter
-// afterwards.
+// on the bus goroutine that Close waits for, and do not block those
+// callbacks waiting for the goroutine that calls Close (see
+// Options.OnRequest). Do not use the adapter afterwards.
 func (a *Adapter) Close() {
 	a.closeOnce.Do(func() {
 		if a.bus != nil {
@@ -307,6 +308,9 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 
 // Remove forgets window win and, while assistive technologies listen,
 // tells them the window is gone. A win that is not known is ignored.
+// Do not call it from OnRequest or OnActive: this adapter tolerates
+// that, but others wait in Remove for a running callback, so portable
+// apps must not (see Options.OnRequest).
 func (a *Adapter) Remove(win uint32) {
 	a.mu.Lock()
 	w := a.windows[win]

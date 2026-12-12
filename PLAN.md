@@ -879,12 +879,14 @@ Design notes (from the first pass; popups and IME not built yet):
   in CoTaskMemAlloc memory holding only the vtable pointer, state and
   reference counts in a Go map keyed by the object). Every window and
   popup is a drop target; CF_HDROP is offered as text/uri-list (file
-  URIs, DROPFILES parsed in window/dnd_win.go) and CF_UNICODETEXT as
+  URIs, DROPFILES parsed in window/dnd_win.go) and CF_UNICODETEXT (or
+  CF_TEXT, ANSI, when that is all a source offers) as
   text/plain;charset=utf-8. DragEnter/DragOver push the DropEvent and,
   when the app waits in Poll, yield to it so AcceptDrop answers this
-  position; the effect is copy where allowed, else move (never a move
-  the source did not offer alone: the app is not told the effect). The
-  data is read in Drop. StartDrag fills a shell data object
+  position; the effect is copy where allowed; else link for files and
+  move for text (files are never moved: the app is not told the effect).
+  The data is read in Drop. OleUninitialize waits until pump returns on
+  quit when the app closes inside an OLE call. StartDrag fills a shell data object
   (SHCreateDataObject + SetData) with CF_UNICODETEXT and CF_HDROP and
   DoDragDrop runs from pump at the app's next wait, with a timer so the
   app draws during the drag; effects offered: copy for files (Explorer

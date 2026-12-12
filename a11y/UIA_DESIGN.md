@@ -223,8 +223,9 @@ dead; section 8.4 says why that is accepted. The disconnects do not happen here,
 and fails inside a sent message.
 
 `Update(win, t)` calls `Options.Native(win)` (as on macOS), finds or
-creates the root for that HWND and binds it to `(adapter, win)` under
-`rootsMu`, unlocks, and then swaps the tree under the adapter mutex.
+creates the root for that HWND and binds it to the adapter's window
+record for `win` (made on the first `Update` for `win`, and again after
+`Remove(win)`; section 8.4) under `rootsMu`, unlocks, and then swaps the tree under the adapter mutex.
 Objects that the new tree makes unreachable are collected while the lock
 is held and disconnected and released after it is dropped, on the adapter
 thread (sections 8.3 and 8.4). A pending root that gets its first tree
@@ -655,13 +656,18 @@ widget's sliders already handle `SetValue`.
 rule is set where requests enter and where they leave, not by marking
 objects dead: every action method (`Invoke`, `SetFocus`, `SetValue`,
 `Toggle`, `Select`, `Expand`, and the rest that queue a `Request`)
-checks the adapter's closed flag, and the window's removed flag, first,
-before it looks at the tree or the queue, and returns
-`UIA_E_ELEMENTNOTAVAILABLE` when either is set; reads may go on
-answering from the last tree. The adapter goroutine drops whatever is
-still queued once the flag is set, so `OnRequest` and `OnActive` never
-run after `Close` has returned, and never with a window that
-`Remove(win)` has returned for. Section 8.4 gives the order.
+checks the adapter's closed flag, and the removed flag of the window
+record the object belongs to, first, before it looks at the tree or the
+queue, and returns `UIA_E_ELEMENTNOTAVAILABLE` when either is set;
+reads may go on answering from the last tree. Each queued `Request`
+carries its window record, and the adapter goroutine checks the flags
+again before delivery: it drops whatever is still queued once the
+closed flag is set, and every request whose record is removed, so
+`OnRequest` and `OnActive` never run after `Close` has returned, and
+never for a window record that `Remove(win)` has returned for. The
+removed flag lives on the record, not on the `win` number, and is never
+cleared: a later `Update` for the same `win` makes a new record (section
+8.4). Section 8.4 gives the order.
 
 ### 6.3 Scroll: not served, and why
 
@@ -1020,9 +1026,8 @@ for UIA:
    method checks it first and returns `UIA_E_ELEMENTNOTAVAILABLE`
    without queueing a `Request` (section 6.2); reads may go on
    answering from the last tree until the object is retired.
-2. Under `rootsMu`, it unbinds every root bound to this adapter (removes
-   it from `roots`, or clears its binding), so no new `WM_GETOBJECT`
-   reaches this adapter's roots, also while a second adapter keeps the
+2. Under `rootsMu`, it deletes every root bound to this adapter from
+   `roots`, so no new `WM_GETOBJECT` reaches this adapter's roots, also while a second adapter keeps the
    hook in full mode. The root objects themselves go to the adapter
    thread with the rest, as above.
 3. It waits for an `OnRequest` or `OnActive` call that is already
@@ -1034,19 +1039,33 @@ for UIA:
    goroutine. From then on the goroutine drops what is still queued and
    never calls `OnRequest` or `OnActive` again. A callback must
    therefore not call `Close` or `Remove` itself (it would wait for
-   itself); the package doc already tells apps to forward requests to
-   the UI goroutine, and slice 4's doc comment says so for Windows.
+   itself), nor block waiting for the goroutine that calls them. The
+   shared doc comments on `Options.OnRequest` and `Options.OnActive` in
+   `a11y.go` state this rule for every platform (a portability rule:
+   Linux tolerates `Remove` from a callback today, Windows would
+   deadlock) and name `window.App.Post`, which does not block, as the
+   safe pattern; each platform's `Remove` and `Close` comments point
+   to it.
 
-`Remove(win)` does the same for one window: it sets the window's
-removed flag (action methods on its objects return
-`UIA_E_ELEMENTNOTAVAILABLE` without queueing), unbinds its root under
-`rootsMu`, and takes and drops the delivery mutex before it returns; the
-callback goroutine drops every queued request that names that window.
-So no `OnRequest` for a window starts after `Remove` for it has
-returned, even when a request was queued just before. The window's
-objects are then retired on the adapter thread as above. A later
-`Update(win, t)` for the same `win` clears the flag and binds a new
-root.
+`Remove(win)` does the same for one window. The adapter keeps one
+**window record** per `win` it has a tree for; the window's root and
+every element provider made for it point at that record, and every
+queued `Request` carries it. `Remove(win)` takes the record out of the
+adapter's map and sets the record's removed flag (an atomic store;
+action methods on the window's objects then return
+`UIA_E_ELEMENTNOTAVAILABLE` without queueing), deletes the window's
+root from `roots` under `rootsMu`, and takes and drops the delivery
+mutex before it returns; the callback goroutine checks the record each
+request carries and drops every request whose record is removed. So no
+`OnRequest` for that record starts after `Remove` has returned, even
+when a request was queued just before. The window's objects are then
+retired on the adapter thread as above. The removed flag is on the
+record, not on the `win` number, and is **never cleared**: a later
+`Update(win, t)` for the same `win` finds no root in `roots` and no
+record in the adapter's map, so it creates a new window record and a
+new root. The old record stays removed, so the old objects, until they
+are retired, and any request they queued stay refused and are never
+delivered against the new tree.
 
 Why no wait (the first draft had a bounded wait of two seconds): while
 the app's goroutine is inside `Close` it is not in `Poll`, so the UI
@@ -1066,6 +1085,10 @@ the closing rule above: after `Close` (and after `Remove(win)`), an
 action method on a still-live object returns `UIA_E_ELEMENTNOTAVAILABLE`
 and queues nothing, a request queued just before is dropped, and
 `OnRequest` and `OnActive` are never called after the method returns.
+It also calls `Update(win, t)` again after `Remove(win)` and checks that
+the old objects still refuse actions, that a request they queued before
+`Remove` is never delivered, and that the new root is a different,
+live object.
 
 ### 8.5 Panics
 
@@ -1996,3 +2019,11 @@ Fifth revision, for re-review 6037 (Opus, 2026-12-12):
 | 8.4 | "(a root)" bracket | 6037 N1 |
 | 4.1 | Role change: disconnected, then dead (`retire`) | 6037 N2 |
 | DECISIONS.md | Line correcting the variant field name to `data`; the line of 5919/5920 stays as history | 6037 N3 |
+
+Sixth revision, for review 6115 (Opus, 2026-12-12):
+
+| Where | Change | From |
+|---|---|---|
+| 6.2, 8.4 | The removed flag lives on a window record, not on the `win` number, and is never cleared; objects and queued requests carry their record and delivery checks it; `Remove` and `Close` delete roots from `roots` (the "or clears its binding" option is dropped); `Update` after `Remove` makes a new record and a new root | 6115 S1 |
+| 8.4 | The callback rule (no `Close` or `Remove` from `OnRequest`/`OnActive`, no blocking on the goroutine that calls them; `App.Post` is safe) is in the shared `Options` doc comments in `a11y.go` for every platform, as a portability rule; each platform's `Remove` and `Close` point to it | 6115 S2 |
+| DECISIONS.md | The deadlock-rule line says accepted by the desktop lead | 6115 N1 |

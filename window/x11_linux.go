@@ -1135,6 +1135,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 		case x11.EvUnmapNotify:
 			b.dndUnmapped(ww)
 		case x11.EvFocusIn:
+			b.escFocusIn()
 			fe := x11.DecodeFocus(ev)
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 { // grabs, pointer and none details
 				continue
@@ -1149,10 +1150,6 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 {
 				continue
 			}
-			// The release of the Escape that cancelled a drag goes with
-			// the focus; without this the next Escape would be taken
-			// for it and swallowed.
-			b.dnd.escKey = 0
 			if b.kbFocus == ww {
 				for _, kc := range append([]uint8(nil), b.keysDown...) {
 					b.key(ww, kc, b.state, false, false)

@@ -176,6 +176,11 @@ func parseAt(src data, off int) (*Font, error) {
 	for i := 0; i < n; i++ {
 		rec := off + 12 + 16*i
 		t := src.u32(rec)
+		// The directory is sorted by tag, so a tag appears once; a
+		// repeat is malformed (as golang.org/x/image/font/sfnt has it).
+		if _, dup := f.tables[t]; dup {
+			return nil, fmt.Errorf("%w: duplicate table %q", ErrMalformed, tagString(t))
+		}
 		toff, tlen := int(src.u32(rec+8)), int(src.u32(rec+12))
 		td := src.slice(toff, tlen)
 		if td == nil {

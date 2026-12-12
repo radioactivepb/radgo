@@ -49,7 +49,8 @@ import (
 // system menu, window menus) still stop drawing until they end. Popups
 // are not native windows yet (NewPopup returns ErrNoPopups, so widget
 // draws menus inside the window), input methods use the system's
-// default composition window, and drag and drop is not supported.
+// default composition window, and drag and drop is not supported. The UI
+// Automation hook is in uiahook_win.go.
 
 func newBackend(a *App) (backend, error) {
 	b, err := newWin32(a)
@@ -113,6 +114,12 @@ func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 		}
 	}
 	if mh != nil {
+		if _, ok := mh.(*winWindow); ok {
+			// Top-level windows only: UI Automation (uiahook_win.go).
+			if r, done := uiaHook(uintptr(h), msg, wp, lp); done {
+				return r
+			}
+		}
 		if r, done := mh.handle(h, msg, wp, lp); done {
 			return r
 		}

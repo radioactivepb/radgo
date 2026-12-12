@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"time"
 
 	"git.radon.win/radon/radlib-go/sys/memfd"
@@ -98,12 +99,12 @@ type x11Window struct {
 }
 
 type x11Buffer struct {
-	w, h int
-	data []byte
-	file *memfd.File // nil without MIT-SHM
-	shm  *x11.Shm
-	seg  uint32
-	busy bool // the server may still read it (MIT-SHM)
+	w, h   int
+	data   []byte
+	shared bool // data is a shared mapping attached with MIT-SHM
+	shm    *x11.Shm
+	seg    uint32
+	busy   bool // the server may still read it (MIT-SHM)
 	// idle is a fence sent after the last ShmPutImage: once it is done
 	// the server is past that request, whether it sent a completion
 	// event or (after an error) never will.
@@ -127,15 +128,17 @@ func newX11(a *App) (*x11Backend, error) {
 
 func (b *x11Backend) init() error {
 	c := b.c
-	// A 24- or 32-bit TrueColor visual with the usual masks matches the
-	// framebuffer's BGRA bytes; prefer the root visual.
+	// A depth-24 TrueColor visual with the usual masks, whose pixmaps
+	// have 32 bits per pixel, matches the framebuffer's BGRX bytes;
+	// prefer the root visual. Depth 32 is not taken: under a compositor
+	// it would show the framebuffer's alpha.
 	ok := false
 	if v, found := b.scr.FindVisual(b.scr.RootVisual); found && x11VisualFits(v) {
 		b.visual, ok = v, true
 	}
 	if !ok {
 		for _, v := range b.scr.Visuals {
-			if v.Depth == 24 && x11VisualFits(v) {
+			if x11VisualFits(v) {
 				b.visual, ok = v, true
 				break
 			}
@@ -143,6 +146,9 @@ func (b *x11Backend) init() error {
 	}
 	if !ok {
 		return errors.New("window: X server has no 24-bit TrueColor visual")
+	}
+	if !x11Has32bpp(c.Setup.Formats, b.visual.Depth) {
+		return errors.New("window: X server does not store depth-24 pixels in 32 bits")
 	}
 	if b.visual.ID != b.scr.RootVisual {
 		id, err := c.NewID()
@@ -186,8 +192,19 @@ func (b *x11Backend) init() error {
 }
 
 func x11VisualFits(v x11.Visual) bool {
-	return v.Class == 4 && (v.Depth == 24 || v.Depth == 32) &&
+	return v.Class == 4 && v.Depth == 24 &&
 		v.RedMask == 0xff0000 && v.GreenMask == 0xff00 && v.BlueMask == 0xff
+}
+
+// x11Has32bpp reports whether pixmaps of that depth use 32 bits per
+// pixel, as the framebuffer does.
+func x11Has32bpp(fs []x11.Format, depth uint8) bool {
+	for _, f := range fs {
+		if f.Depth == depth {
+			return f.BitsPerPixel == 32
+		}
+	}
+	return false
 }
 
 // readScale returns the scale the Xft.dpi resource asks for, or 1.
@@ -533,7 +550,10 @@ func (b *x11Backend) newBuffer(w, h int) (*x11Buffer, error) {
 				err2 = b.shm.AttachFd(seg, f.FD)
 			}
 			if err2 == nil {
-				buf.file, buf.seg, buf.data, buf.shm = f, seg, f.Data, b.shm
+				// The server has its own mapping now; keep ours and
+				// close the descriptor, to hold one fd less per window.
+				buf.shared, buf.seg, buf.data, buf.shm = true, seg, f.Data, b.shm
+				syscall.Close(f.FD)
 			} else {
 				f.Close()
 				b.shm = nil // fall back to PutImage from now on
@@ -552,9 +572,9 @@ func (ww *x11Window) freeBuffer() {
 		return
 	}
 	ww.buf.setIdle(ww.b.c)
-	if ww.buf.file != nil {
+	if ww.buf.shared {
 		ww.buf.shm.Detach(ww.buf.seg)
-		ww.buf.file.Close()
+		syscall.Munmap(ww.buf.data)
 	}
 	ww.buf = nil
 }
@@ -639,7 +659,7 @@ func (ww *x11Window) put(rs []x11Rect) error {
 		}
 	}
 	rs = clipped
-	if buf.file != nil {
+	if buf.shared {
 		for i, r := range rs {
 			last := i == len(rs)-1
 			if err := buf.shm.PutImage(ww.id, ww.gc, uint16(buf.w), uint16(buf.h), uint16(r.x), uint16(r.y),
@@ -840,7 +860,11 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			repeat := false
 			if !pressed && !b.detectable && i+1 < len(evs) && x11.Code(evs[i+1]) == x11.EvKeyPress {
 				// Without XKB's detectable auto-repeat, a repeat comes as a
-				// release and a press with the same time stamp.
+				// release and a press with the same time stamp. Only a pair
+				// in the same batch from Events is recognised; split across
+				// two reads it is reported as a real release and press.
+				// Every XKB server (Xorg, Xwayland, Xvfb) grants detectable
+				// auto-repeat, so this path is a fallback only.
 				next := x11.DecodeInput(evs[i+1])
 				if next.Detail == ie.Detail && next.Time == ie.Time {
 					i++
@@ -1061,7 +1085,11 @@ func (b *x11Backend) key(ww *x11Window, kc uint8, state uint16, pressed, repeat 
 	}
 	base := b.keys.base(kc, state)
 	mods := b.keys.mods(state)
-	b.app.push(KeyEvent{Window: ww.w, Key: keyFromKeysym(base), Code: uint32(kc) - 8, Pressed: pressed, Repeat: repeat, Mods: mods})
+	var code uint32 // X keycodes are evdev codes plus 8; below 8 is junk
+	if kc >= 8 {
+		code = uint32(kc) - 8
+	}
+	b.app.push(KeyEvent{Window: ww.w, Key: keyFromKeysym(base), Code: code, Pressed: pressed, Repeat: repeat, Mods: mods})
 	if !pressed || xkb.IsModifier(base) {
 		return
 	}

@@ -135,7 +135,12 @@ func (k *x11Keymap) group(state uint16) int {
 func (k *x11Keymap) levels(kc uint8, state uint16) (uint32, uint32) {
 	col := k.column(kc)
 	// Columns as XKB lays out the core mapping: G1L1 G1L2 G2L1 G2L2
-	// G1L3 G1L4 G2L3 G2L4, then groups three and four.
+	// G1L3 G1L4 G2L3 G2L4, then groups three and four. This is a
+	// heuristic: it is what Xorg's XKB writes when groups one and two
+	// both have four levels (the common case with AltGr layouts). A key
+	// whose first group has two levels and second has four shifts the
+	// columns, and its level-three symbols can come out wrong; reading
+	// the real layout needs the XKB extension, which this slice skips.
 	starts := [4]int{0, 2, 8, 10}
 	g := k.group(state)
 	i := starts[g]

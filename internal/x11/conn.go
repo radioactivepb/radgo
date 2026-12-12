@@ -383,6 +383,11 @@ func (c *Conn) sent() (uint64, error) {
 }
 
 // Flush writes queued requests.
+//
+// The write has no deadline. The reader goroutine keeps draining the
+// socket into a 512-packet channel, so a server that is flooding events
+// and has stopped reading could stall both sides once that channel is
+// full; Xorg and Xwayland always read, so this is left as is.
 func (c *Conn) Flush() error {
 	if c.err != nil {
 		return c.err

@@ -109,11 +109,6 @@ func (s *smoke) logf(format string, args ...any) {
 	}
 	if s.logList != nil {
 		s.logList.SetCount(len(s.lines))
-		// ScrollToRow right after SetCount does not reach the new rows
-		// until the list is laid out again (issue #57), so lay out first.
-		if s.logList.Root() != nil {
-			s.root.Layout()
-		}
 		s.logList.ScrollToRow(len(s.lines) - 1)
 	}
 }

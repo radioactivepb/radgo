@@ -23,13 +23,20 @@ import (
 // UTF8_STRING), and the app's own drag of text/plain;charset=utf-8 is
 // offered as UTF8_STRING too. text/uri-list is the same on both.
 
-const (
+// The waits of the app's drags; variables so that tests can shorten
+// them.
+var (
 	// x11DndStatusWait is how long a drag waits after the button is
 	// released for the target's answer to its last position.
 	x11DndStatusWait = 2 * time.Second
 	// x11DndFinishWait is how long a drag waits for XdndFinished after
-	// the drop.
+	// the drop before it ends for the app with DragNone. The offer
+	// stays served after that, until the next drag, for a target still
+	// reading a large transfer or asking the user.
 	x11DndFinishWait = 10 * time.Second
+)
+
+const (
 	// x11MaxAtomNames bounds the atom name cache.
 	x11MaxAtomNames = 4096
 	x11MimeUTF8     = "text/plain;charset=utf-8"
@@ -44,17 +51,20 @@ type x11Dnd struct {
 	out   *x11Drag
 
 	// The latest button press: drags start from it.
-	pressTime            uint32
-	pressRootX, pressRoY int16
-	pressX, pressY       float64 // logical, in pressWin
-	pressWin             *x11Window
+	pressTime              uint32
+	pressButton            uint8
+	pressRootX, pressRootY int16
+	pressWin               *x11Window
+
+	// escKey is the key code of the Escape press that cancelled a drag,
+	// whose release is not reported either; 0 when none.
+	escKey uint8
 }
 
 // x11DropIn is a drag from any client over one of the app's windows.
 type x11DropIn struct {
 	win      *x11Window // nil when no drag is over the app
 	src      uint32
-	version  uint8
 	mimes    []string
 	conv     map[string]uint32 // MIME type to the target to ask for
 	entered  bool              // DropEnter was pushed
@@ -78,12 +88,15 @@ type x11Drag struct {
 	rootX, rootY int16
 	time         uint32
 	state        uint16
+	byButton     bool // a core button (1 to 3) is held: its state bit ends the drag
 	moved        bool // the pointer moved since the target was looked up
 	posDue       bool // a position is to be sent
 	waiting      bool // a position is out without its XdndStatus
 	accept       bool
 	action       uint32
 
+	// released: the button is up. From then on the pointer is the
+	// app's again and the drag only waits for the target.
 	released bool
 	relTime  uint32
 	dropped  bool
@@ -126,10 +139,10 @@ func (b *x11Backend) atomName(a uint32) string {
 }
 
 // dndPress records a button press that a drag may start from.
-func (b *x11Backend) dndPress(ww *x11Window, ie x11.InputEvent, x, y float64) {
+func (b *x11Backend) dndPress(ww *x11Window, ie x11.InputEvent) {
 	d := &b.dnd
-	d.pressTime, d.pressRootX, d.pressRoY = ie.Time, ie.RootX, ie.RootY
-	d.pressWin, d.pressX, d.pressY = ww, x, y
+	d.pressTime, d.pressButton, d.pressRootX, d.pressRootY = ie.Time, ie.Detail, ie.RootX, ie.RootY
+	d.pressWin = ww
 }
 
 // dndMessage handles ev if it is an XDND message to one of the app's
@@ -208,7 +221,7 @@ func (b *x11Backend) dropEnter(ww *x11Window, m x11.DndMessage) {
 		}
 	}
 	mimes, conv := b.dropMimes(types)
-	b.dnd.in = x11DropIn{win: ww, src: m.From, version: min(m.Version, x11.DndVersion), mimes: mimes, conv: conv}
+	b.dnd.in = x11DropIn{win: ww, src: m.From, mimes: mimes, conv: conv}
 }
 
 func (b *x11Backend) dropPosition(ww *x11Window, m x11.DndMessage) {
@@ -236,6 +249,29 @@ func (b *x11Backend) dropPosition(ww *x11Window, m x11.DndMessage) {
 	} else {
 		b.app.push(DropEvent{Window: ww.w, Kind: DropMove, X: in.x, Y: in.y})
 	}
+}
+
+// dropPointer ends another client's drag over the app when a pointer
+// event reaches one of the app's windows: a source holds a pointer grab
+// for the whole drag, so the event means the source let it go without
+// an XdndLeave (it died, or lost the grab). Crossing events that come
+// with a grab or an ungrab are not taken as a sign: the source's own
+// ungrab may come before its XdndDrop or XdndLeave.
+func (b *x11Backend) dropPointer(code uint8, ie x11.InputEvent) {
+	in := &b.dnd.in
+	if in.win == nil || in.src == b.sel.Window() {
+		return // none, or the app's own drag, which has the pointer
+	}
+	switch code {
+	case x11.EvMotionNotify, x11.EvButtonPress:
+	case x11.EvEnterNotify:
+		if ie.Mode != 0 {
+			return
+		}
+	default:
+		return
+	}
+	b.dropGone()
 }
 
 // dropGone ends the drag over the app, if any, with a DropLeave.
@@ -281,14 +317,17 @@ func (b *x11Backend) sendStatus() {
 
 func (b *x11Backend) dropDrop(ww *x11Window, m x11.DndMessage) {
 	in := b.dnd.in
+	finish := func(ok bool, action uint32) {
+		b.c.SendEvent(false, m.From, 0, b.dnd.atoms.FinishedMsg(m.From, ww.id, ok, action))
+		b.c.Flush()
+	}
 	if in.win != ww || in.src != m.From {
+		// A drop of a drag the app is not following (it ended it, see
+		// dropPointer): refuse it, so the source does not wait.
+		finish(false, 0)
 		return
 	}
 	b.dnd.in = x11DropIn{}
-	finish := func(ok bool, action uint32) {
-		b.c.SendEvent(false, in.src, 0, b.dnd.atoms.FinishedMsg(in.src, ww.id, ok, action))
-		b.c.Flush()
-	}
 	target, offered := in.conv[in.accepted]
 	if !in.entered {
 		finish(false, 0)
@@ -299,8 +338,12 @@ func (b *x11Backend) dropDrop(ww *x11Window, m x11.DndMessage) {
 		finish(false, 0)
 		return
 	}
-	// This blocks the UI thread like reading the clipboard: Timeout
-	// (2 s) for the answer, and Limit (10 s) for a large transfer.
+	// This waits on the UI thread like reading the clipboard, under one
+	// clock: Timeout (2 s) after the source's last answer, Limit (10 s)
+	// in all. Meanwhile x11.Selections serves selection requests (the
+	// app's own drag, when it drops on itself) and pumpWaiting answers
+	// pings and repaints; everything else, input and XDND messages too,
+	// stays queued in order for the next dispatch.
 	_, data, err := b.sel.ConvertAt(b.dnd.atoms.Selection, target, m.Time)
 	if err != nil {
 		b.app.push(DropEvent{Window: ww.w, Kind: DropLeave, X: in.x, Y: in.y})
@@ -368,48 +411,130 @@ func (ww *x11Window) startDrag(data map[string][]byte) bool {
 	} else {
 		b.c.DeleteProperty(src, d.atoms.TypeList)
 	}
+	// The drag starts where the pointer is now, which may be past the
+	// press (N4 of #47 comment 6411); the press is the fallback.
+	rx, ry, state := d.pressRootX, d.pressRootY, b.state
+	if qx, qy, qs, err := b.c.QueryPointer(b.scr.Root); err == nil {
+		rx, ry, state = qx, qy, qs
+	}
 	// The drag takes the pointer: what the app thought was held is
 	// released, and the pointer leaves, as on Wayland.
-	mods := b.keys.mods(b.state)
+	x, y := ww.fromRoot(rx, ry)
+	mods := b.keys.mods(state)
 	for j := len(ww.held) - 1; j >= 0; j-- {
-		b.app.push(ButtonEvent{ww.w, ww.held[j], false, d.pressX, d.pressY, mods})
+		b.app.push(ButtonEvent{ww.w, ww.held[j], false, x, y, mods})
 	}
 	ww.held = ww.held[:0]
-	b.app.push(PointerEvent{ww.w, PointerLeave, d.pressX, d.pressY, mods})
+	b.app.push(PointerEvent{ww.w, PointerLeave, x, y, mods})
 	if b.ptrFocus == ww {
 		b.ptrFocus = nil
 	}
-	d.out = &x11Drag{win: ww, types: types, rootX: d.pressRootX, rootY: d.pressRoY, time: d.pressTime,
-		state: b.state, moved: true, inside: ww.inside}
+	d.out = &x11Drag{win: ww, types: types, rootX: rx, rootY: ry, time: d.pressTime,
+		state: state, byButton: d.pressButton >= 1 && d.pressButton <= 3, moved: true, inside: ww.inside}
 	ww.inside = false
 	b.dragUpdate()
 	return true
 }
 
-// dragging handles a pointer event for the window a drag started from,
-// and reports whether it did.
+// fromRoot turns a root position into the window's logical position,
+// from the window's root origin as last seen.
+func (ww *x11Window) fromRoot(rx, ry int16) (float64, float64) {
+	return ww.pos(x11.InputEvent{X: int16(int(rx) - ww.orgX), Y: int16(int(ry) - ww.orgY)})
+}
+
+// x11ButtonMask is the state bits of buttons 1 to 5.
+const x11ButtonMask = 0x1f00
+
+// dndPointer handles what drag and drop does with a pointer event that
+// reached ww, and reports whether the event is done with. It runs before
+// the popup grab's rules (skipPointer), so a drag started in a popup
+// that holds the pointer grab sees the motion outside the popup too.
+func (b *x11Backend) dndPointer(ww *x11Window, code uint8, ie x11.InputEvent) bool {
+	if !b.dnd.ok {
+		return false
+	}
+	b.dropPointer(code, ie)
+	return b.dragging(ww, code, ie)
+}
+
+// dragging handles a pointer event during the app's drag, and reports
+// whether it did. Until the button is up, the drag takes the motion and
+// the release from any of the app's windows (the source window has the
+// pointer through the press's implicit grab, a grabbing popup through
+// its own grab) and the source window's crossing events. After the
+// release, the pointer is the app's again; only the crossing events of
+// the implicit grab's end are dropped.
 func (b *x11Backend) dragging(ww *x11Window, code uint8, ie x11.InputEvent) bool {
 	d := b.dnd.out
-	if d == nil || d.win != ww {
+	if d == nil {
+		return false
+	}
+	ww.orgX, ww.orgY = int(ie.RootX)-int(ie.X), int(ie.RootY)-int(ie.Y)
+	crossing := code == x11.EvEnterNotify || code == x11.EvLeaveNotify
+	if d.released {
+		// The end of the press's grab, when the button went up outside
+		// the window: the app already had a PointerLeave at the start.
+		return ww == d.win && crossing && ie.Mode == 2
+	}
+	if crossing && ww != d.win {
 		return false
 	}
 	switch code {
-	case x11.EvMotionNotify:
-		d.rootX, d.rootY, d.time, d.state, d.moved = ie.RootX, ie.RootY, ie.Time, ie.State, true
+	case x11.EvMotionNotify, x11.EvEnterNotify, x11.EvLeaveNotify:
+		if code == x11.EvEnterNotify {
+			d.inside = true
+		} else if code == x11.EvLeaveNotify {
+			d.inside = false
+		}
+		if d.byButton && ie.State&x11ButtonMask == 0 {
+			// The button is up, yet no release came: the grab ended
+			// without one (a VT switch, or the window was unmapped for
+			// a moment). Take it as the release.
+			b.dragReleased(ie)
+			break
+		}
+		if code == x11.EvMotionNotify {
+			d.rootX, d.rootY, d.time, d.state, d.moved = ie.RootX, ie.RootY, ie.Time, ie.State, true
+		}
 	case x11.EvButtonRelease:
 		if ie.Detail >= 4 && ie.Detail <= 7 {
 			break
 		}
-		// The drop is where the last position said: motion comes before
-		// the release, and a new position now would only wait for
-		// another status.
-		d.released, d.relTime = true, ie.Time
-	case x11.EvEnterNotify:
-		d.inside = true
-	case x11.EvLeaveNotify:
-		d.inside = false
+		// The drop is where the last motion said: motion comes before
+		// the release, and none after it moves the drag (dragging no
+		// longer takes it).
+		b.dragReleased(ie)
+	case x11.EvButtonPress:
+		// Another button while dragging: not the app's.
 	}
 	return true
+}
+
+// dragReleased ends the pointer's part of the drag: the app gets the
+// pointer back now, as on Wayland, and the drag goes on only to wait for
+// the target (dragUpdate, dragReply).
+func (b *x11Backend) dragReleased(ie x11.InputEvent) {
+	d := b.dnd.out
+	d.released, d.relTime = true, ie.Time
+	ww := d.win
+	if !d.inside || b.windows[ww.id] != ww {
+		return
+	}
+	x, y := ww.fromRoot(ie.RootX, ie.RootY)
+	ww.inside = true
+	b.ptrFocus = ww
+	b.applyCursor(ww)
+	b.app.push(PointerEvent{ww.w, PointerEnter, x, y, b.keys.mods(ie.State)})
+}
+
+// dndUnmapped cancels the app's drag when the window it started from is
+// unmapped before the button is up: the press's grab ends with it, and
+// the release goes to another client.
+func (b *x11Backend) dndUnmapped(ww *x11Window) {
+	if d := b.dnd.out; d != nil && d.win == ww && !d.released {
+		d.inside = false
+		b.dragCancel()
+	}
 }
 
 // dragUpdate moves the drag along: it finds the target under the
@@ -454,7 +579,7 @@ func (b *x11Backend) dragUpdate() {
 	if d.released {
 		switch {
 		case d.tgt.Window == 0:
-			b.dragEnd(DragNone)
+			b.dragEnd(DragNone, false)
 			return
 		case d.waiting || d.posDue:
 			if d.deadline.IsZero() {
@@ -466,7 +591,7 @@ func (b *x11Backend) dragUpdate() {
 			d.deadline = time.Now().Add(x11DndFinishWait)
 		default:
 			b.c.SendEvent(false, d.tgt.Dest, 0, a.LeaveMsg(d.tgt.Window, src))
-			b.dragEnd(DragNone)
+			b.dragEnd(DragNone, false)
 			return
 		}
 	}
@@ -496,11 +621,11 @@ func (b *x11Backend) dragReply(m x11.DndMessage) {
 	}
 	switch {
 	case !ok:
-		b.dragEnd(DragNone)
+		b.dragEnd(DragNone, false)
 	case action == b.dnd.atoms.ActionMove:
-		b.dragEnd(DragMove)
+		b.dragEnd(DragMove, false)
 	default:
-		b.dragEnd(DragCopy)
+		b.dragEnd(DragCopy, false)
 	}
 }
 
@@ -514,26 +639,29 @@ func (b *x11Backend) dragCancel() {
 		b.c.SendEvent(false, d.tgt.Dest, 0, b.dnd.atoms.LeaveMsg(d.tgt.Window, b.sel.Window()))
 		b.c.Flush()
 	}
-	b.dragEnd(DragNone)
+	b.dragEnd(DragNone, false)
 }
 
-// dragEnd ends the app's drag and reports how.
-func (b *x11Backend) dragEnd(a DragAction) {
+// dragEnd ends the app's drag and reports how. The offer is withdrawn
+// unless keep is set.
+func (b *x11Backend) dragEnd(a DragAction, keep bool) {
 	d := b.dnd.out
 	if d == nil {
 		return
 	}
 	b.dnd.out = nil
-	b.sel.Withdraw()
+	if !keep {
+		b.sel.Withdraw()
+	}
 	ww := d.win
 	if b.windows[ww.id] != ww {
 		return // closed meanwhile
 	}
 	b.app.push(DragEndEvent{Window: ww.w, Action: a})
-	if d.inside {
-		// The pointer is back over the window it left at the start.
-		s := ww.w.scale
-		x, y := float64(int(d.rootX)-ww.orgX)/s, float64(int(d.rootY)-ww.orgY)/s
+	if d.inside && !d.released {
+		// Cancelled with the button still held, over the window it left
+		// at the start.
+		x, y := ww.fromRoot(d.rootX, d.rootY)
 		ww.inside = true
 		b.ptrFocus = ww
 		b.app.push(PointerEvent{ww.w, PointerEnter, x, y, b.keys.mods(d.state)})
@@ -557,7 +685,10 @@ func (b *x11Backend) dndIdle() {
 	b.dragUpdate()
 	if d = b.dnd.out; d != nil && !d.deadline.IsZero() && !time.Now().Before(d.deadline) {
 		if d.dropped {
-			b.dragEnd(DragNone)
+			// The target may still be reading a large transfer or
+			// asking the user: it can go on reading until the next drag
+			// (N5 of #47 comment 6411).
+			b.dragEnd(DragNone, true)
 		} else {
 			b.dragCancel()
 		}

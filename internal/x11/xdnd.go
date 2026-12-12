@@ -23,7 +23,10 @@ const (
 	maxDndDepth = 16
 )
 
-const opGetAtomName = 17
+const (
+	opGetAtomName  = 17
+	opQueryPointer = 38
+)
 
 // DndAtoms are the atoms of the XDND protocol.
 type DndAtoms struct {
@@ -240,27 +243,34 @@ func dndTypes(p Property) []uint32 {
 
 // DndAware reports whether win takes XDND drops, the version it speaks,
 // and the window XDND messages for it go to: its XdndProxy when that
-// proxy names itself as the spec asks, else win.
+// proxy names itself as the spec asks, else win. As GDK and Qt do,
+// XdndAware and the version are read from the proxy when there is one,
+// so a window that only has an XdndProxy is a target too.
 func (c *Conn) DndAware(win uint32, a *DndAtoms) (version uint8, dest uint32, ok bool, err error) {
-	p, err := c.GetProperty(win, a.Aware, 4)
+	dest = win
+	px, err := c.GetProperty(win, a.Proxy, 4)
 	if err != nil {
 		return 0, 0, false, err
+	}
+	if proxy, ok := windowValue(px); ok && proxy != 0 && proxy != win {
+		// A proxy left behind by a dead client would swallow the
+		// messages, so it must name itself.
+		if self, err := c.GetProperty(proxy, a.Proxy, 4); err == nil {
+			if v, ok := windowValue(self); ok && v == proxy {
+				dest = proxy
+			}
+		}
+	}
+	p, err := c.GetProperty(dest, a.Aware, 4)
+	if err != nil {
+		if dest == win {
+			return 0, 0, false, err
+		}
+		return 0, 0, false, nil // the proxy went away meanwhile
 	}
 	version, ok = awareVersion(p)
 	if !ok {
 		return 0, 0, false, nil
-	}
-	dest = win
-	if px, err := c.GetProperty(win, a.Proxy, 4); err == nil {
-		if proxy, ok := windowValue(px); ok && proxy != 0 {
-			// A proxy left behind by a dead client would swallow the
-			// messages, so it must name itself.
-			if self, err := c.GetProperty(proxy, a.Proxy, 4); err == nil {
-				if v, ok := windowValue(self); ok && v == proxy {
-					dest = proxy
-				}
-			}
-		}
 	}
 	return version, dest, true, nil
 }
@@ -277,6 +287,25 @@ func windowValue(p Property) (uint32, bool) {
 		return 0, false
 	}
 	return le.Uint32(p.Value), true
+}
+
+// QueryPointer returns the core pointer's root position and the state of
+// its buttons and modifiers (the same bits as InputEvent.State).
+func (c *Conn) QueryPointer(win uint32) (rootX, rootY int16, state uint16, err error) {
+	var e enc
+	e.u32(win)
+	ck, err := c.sendReply(opQueryPointer, 0, e)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	r, err := c.reply(ck)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	if len(r) < 26 {
+		return 0, 0, 0, errors.New("x11: short QueryPointer reply")
+	}
+	return int16(le.Uint16(r[16:])), int16(le.Uint16(r[18:])), le.Uint16(r[24:]), nil
 }
 
 // TranslateChild is TranslateCoordinates that also returns the child of

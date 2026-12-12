@@ -19,12 +19,20 @@ import (
 // sets), and with the screen split into two RandR 1.5 monitors
 // (RRSetMonitor) the window's monitor follows it as it moves. It first
 // removes what a killed run may have left on the server, and the mode it
-// sets has the CRTC's size, so a leak changes only the refresh rate.
+// sets has the CRTC's size, so a leak changes only the refresh rate. It
+// holds x11.LockE2E throughout, so it can run in parallel with
+// internal/x11's TestRandRE2E on one server.
 func TestX11MonitorE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
 		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
 	}
 	t.Setenv("RADUI_BACKEND", "x11")
+	// Released last: internal/x11's TestRandRE2E changes the same CRTC.
+	release, err := x11.LockE2E(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(release)
 	ctl, err := x11.Dial()
 	if err != nil {
 		t.Fatal(err)

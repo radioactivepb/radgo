@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"time"
 )
 
 // Tests only. Everything in this file changes the server's RandR
@@ -75,17 +76,97 @@ const (
 	E2EMonitorRight = "RADUI-E2E-RIGHT"
 )
 
+// E2ELock is the selection whose owner holds the lock LockE2E takes.
+const E2ELock = "RADUI_E2E_RANDR_LOCK"
+
+const (
+	opGrabServer   = 36
+	opUngrabServer = 37
+)
+
+// LockE2E takes a lock on the X server that the RandR end-to-end tests
+// of this package and of window hold from before RemoveE2ELeftovers to
+// their end, so that two packages run in parallel by go test on one
+// server do not change the same CRTC or delete each other's live modes.
+// The lock is the ownership of the selection E2ELock by a window on a
+// connection of its own: under a server grab, a free selection is taken;
+// a held one is tried again every 50 ms until timeout. release closes
+// the connection, which frees the selection; so does the server when a
+// killed run's connection goes away, so no lock can be left behind and
+// nothing is written to disk. Tests only.
+func LockE2E(timeout time.Duration) (release func(), err error) {
+	c, err := Dial()
+	if err != nil {
+		return nil, err
+	}
+	// Not via release: a named result, it is already nil here when an
+	// error is returned.
+	defer func() {
+		if err != nil {
+			c.Close()
+		}
+	}()
+	sel, err := c.InternAtom(E2ELock, false)
+	if err != nil {
+		return nil, err
+	}
+	win, err := c.NewID()
+	if err != nil {
+		return nil, err
+	}
+	if err := c.CreateWindow(win, c.Screen().Root, -1, -1, 1, 1, 0, 0, nil); err != nil {
+		return nil, err
+	}
+	for end := time.Now().Add(timeout); ; {
+		got, err := c.tryOwn(win, sel)
+		if err != nil {
+			return nil, err
+		}
+		if got {
+			return func() { c.Close() }, nil
+		}
+		if time.Now().After(end) {
+			return nil, fmt.Errorf("x11: %s still held after %v", E2ELock, timeout)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// tryOwn makes win the owner of sel if the selection has no owner,
+// atomically under a server grab, and reports whether win owns it.
+func (c *Conn) tryOwn(win, sel uint32) (bool, error) {
+	if _, err := c.send(opGrabServer, 0, nil); err != nil {
+		return false, err
+	}
+	owner, err := c.GetSelectionOwner(sel)
+	if err == nil && owner == 0 {
+		err = c.SetSelectionOwner(win, sel, 0) // CurrentTime
+	}
+	_, uerr := c.send(opUngrabServer, 0, nil)
+	if err = errors.Join(err, uerr); err != nil {
+		return false, err
+	}
+	if owner != 0 {
+		return false, c.Sync() // sends the ungrab now
+	}
+	owner, err = c.GetSelectionOwner(sel)
+	return owner == win, err
+}
+
 // RemoveE2ELeftovers undoes what an end-to-end test run of this package
 // or of window that was killed before its cleanups may have left on the
-// server (RemoveLeftovers with the E2E names). Tests only.
+// server (RemoveLeftovers with the E2E names). Call it with the LockE2E
+// lock held. Tests only.
 func (rr *RandR) RemoveE2ELeftovers() error {
 	return rr.RemoveLeftovers([]string{E2EModeX11, E2EModeWindow}, []string{E2EMonitorX11, E2EMonitorLeft, E2EMonitorRight})
 }
 
 // RemoveLeftovers deletes the RandR 1.5 monitors with the given names,
 // and the modes with the given names, first putting any CRTC showing one
-// back on another mode of its output (the preferred one if there is
-// one). Tests only.
+// back on another mode of its output: the first (preferred first) with
+// the CRTC's current size, which is the size of the mode a killed test
+// replaced since SwapCrtcMode keeps it, or else the first one. Tests
+// only.
 func (rr *RandR) RemoveLeftovers(modes, monitors []string) error {
 	if rr.atLeast(5) && len(monitors) > 0 {
 		ms, err := rr.getMonitors()
@@ -108,7 +189,7 @@ func (rr *RandR) RemoveLeftovers(modes, monitors []string) error {
 	if err != nil {
 		return err
 	}
-	ids, outputs, err := modesNamed(r, modes)
+	ids, outputs, sizes, err := modesNamed(r, modes)
 	if err != nil || len(ids) == 0 {
 		return err
 	}
@@ -129,11 +210,11 @@ func (rr *RandR) RemoveLeftovers(modes, monitors []string) error {
 			if err != nil {
 				return err
 			}
-			j := slices.IndexFunc(modes, func(m uint32) bool { return !slices.Contains(ids, m) })
-			if j < 0 {
+			m, ok := backMode(modes, ids, sizes, ci.w, ci.h)
+			if !ok {
 				return fmt.Errorf("x11: no mode to put CRTC %d back on", res.crtcs[i])
 			}
-			if err := rr.setCrtc(res.crtcs[i], ci, modes[j]); err != nil {
+			if err := rr.setCrtc(res.crtcs[i], ci, m); err != nil {
 				return err
 			}
 		}
@@ -155,35 +236,54 @@ func (rr *RandR) RemoveLeftovers(modes, monitors []string) error {
 	return nil
 }
 
+// backMode picks the mode of an output (modes, preferred first) to put a
+// w by h CRTC showing a test mode back on: the first that is not a test
+// mode (ids) and is w by h (sizes), else the first that is not a test
+// mode.
+func backMode(modes, ids []uint32, sizes map[uint32][2]uint16, w, h uint16) (uint32, bool) {
+	other := func(m uint32) bool { return !slices.Contains(ids, m) }
+	j := slices.IndexFunc(modes, func(m uint32) bool { return other(m) && sizes[m] == [2]uint16{w, h} })
+	if j < 0 {
+		j = slices.IndexFunc(modes, other)
+	}
+	if j < 0 {
+		return 0, false
+	}
+	return modes[j], true
+}
+
 // modesNamed returns the ids of the modes with one of the names in an
-// RRGetScreenResources reply, and the reply's outputs.
-func modesNamed(r []byte, names []string) (ids, outputs []uint32, err error) {
+// RRGetScreenResources reply, the reply's outputs, and the width and
+// height of every mode in it.
+func modesNamed(r []byte, names []string) (ids, outputs []uint32, sizes map[uint32][2]uint16, err error) {
 	short := errors.New("x11: short RRGetScreenResources reply")
 	if len(r) < 32 {
-		return nil, nil, short
+		return nil, nil, nil, short
 	}
 	nc, no, nm, nb := int(le.Uint16(r[16:])), int(le.Uint16(r[18:])), int(le.Uint16(r[20:])), int(le.Uint16(r[22:]))
 	b := r[32:]
 	if len(b) < 4*nc+4*no+32*nm+nb {
-		return nil, nil, short
+		return nil, nil, nil, short
 	}
 	for i := range no {
 		outputs = append(outputs, le.Uint32(b[4*nc+4*i:]))
 	}
 	modes := b[4*nc+4*no:]
 	nameBytes := modes[32*nm : 32*nm+nb]
+	sizes = make(map[uint32][2]uint16, nm)
 	for i := range nm {
 		m := modes[32*i:]
+		sizes[le.Uint32(m)] = [2]uint16{le.Uint16(m[4:]), le.Uint16(m[6:])}
 		l := int(le.Uint16(m[26:]))
 		if l > len(nameBytes) {
-			return nil, nil, short
+			return nil, nil, nil, short
 		}
 		if slices.Contains(names, string(nameBytes[:l])) {
 			ids = append(ids, le.Uint32(m))
 		}
 		nameBytes = nameBytes[l:]
 	}
-	return ids, outputs, nil
+	return ids, outputs, sizes, nil
 }
 
 // outputModes returns the modes of an output, the preferred ones first.

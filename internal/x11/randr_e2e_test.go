@@ -11,11 +11,19 @@ import (
 // TestRandRE2E reads the monitors of a real X server (Xvfb, with
 // RADUI_E2E=1 and DISPLAY set), adds one with RRSetMonitor, and gives the
 // CRTC a mode with timings, checking what Monitors reports each time.
-// It first removes what a killed run may have left on the server.
+// It first removes what a killed run may have left on the server, and
+// holds LockE2E throughout, so it can run in parallel with window's
+// TestX11MonitorE2E on one server.
 func TestRandRE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
 		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
 	}
+	// Held to the end: window's TestX11MonitorE2E changes the same CRTC.
+	release, err := LockE2E(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
 	c, err := Dial()
 	if err != nil {
 		t.Fatal(err)
@@ -97,4 +105,56 @@ func TestRandRE2E(t *testing.T) {
 	if ms, _ = rr.Monitors(); len(ms) != start {
 		t.Fatalf("monitors after RRDeleteMonitor: %+v", ms)
 	}
+}
+
+// TestLockE2EHeld checks LockE2E while the lock is held: a second
+// LockE2E gives up with an error after its timeout, leaves the server
+// ungrabbed, and the lock can be taken again once released (twice).
+func TestLockE2EHeld(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
+		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	}
+	release, err := LockE2E(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+
+	start := time.Now()
+	r2, err := LockE2E(200 * time.Millisecond)
+	if err == nil {
+		r2()
+		t.Fatal("second LockE2E took the held lock")
+	}
+	if r2 != nil {
+		t.Errorf("second LockE2E returned a release func with error %v", err)
+	}
+	if d := time.Since(start); d < 200*time.Millisecond || d > 5*time.Second {
+		t.Errorf("second LockE2E gave up after %v, want about 200ms", d)
+	}
+
+	// A third connection gets a round trip: the server is not grabbed.
+	c, err := Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	done := make(chan error, 1)
+	go func() { done <- c.Sync() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("round trip on a third connection: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no round trip on a third connection: server left grabbed")
+	}
+
+	release()
+	release() // idempotent
+	r3, err := LockE2E(5 * time.Second)
+	if err != nil {
+		t.Fatalf("taking the lock after release: %v", err)
+	}
+	r3()
 }

@@ -471,3 +471,23 @@ func FuzzRandRDecode(f *testing.F) {
 		}
 	})
 }
+
+func TestBackMode(t *testing.T) {
+	sizes := map[uint32][2]uint16{1: {1024, 768}, 2: {1920, 1080}, 3: {1920, 1080}, 9: {1920, 1080}}
+	for _, tc := range []struct {
+		modes, ids []uint32
+		want       uint32
+		ok         bool
+	}{
+		{[]uint32{1, 2, 9}, []uint32{9}, 2, true}, // same size, not the first
+		{[]uint32{9, 3, 2}, []uint32{9}, 3, true}, // test mode skipped
+		{[]uint32{1, 9}, []uint32{9}, 1, true},    // no mode of that size: the first
+		{[]uint32{2, 3}, []uint32{2, 3}, 0, false},
+		{nil, nil, 0, false},
+	} {
+		got, ok := backMode(tc.modes, tc.ids, sizes, 1920, 1080)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("backMode(%v, %v) = %d, %v, want %d, %v", tc.modes, tc.ids, got, ok, tc.want, tc.ok)
+		}
+	}
+}

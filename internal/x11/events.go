@@ -87,12 +87,13 @@ func DecodeConfigure(ev []byte) ConfigureEvent {
 // PropertyEvent is a PropertyNotify.
 type PropertyEvent struct {
 	Window, Atom uint32
+	Time         uint32
 	Deleted      bool
 }
 
 // DecodeProperty decodes a PropertyNotify.
 func DecodeProperty(ev []byte) PropertyEvent {
-	return PropertyEvent{le.Uint32(ev[4:]), le.Uint32(ev[8:]), ev[16] == 1}
+	return PropertyEvent{le.Uint32(ev[4:]), le.Uint32(ev[8:]), le.Uint32(ev[12:]), ev[16] == 1}
 }
 
 // ClientMessageEvent is a ClientMessage.

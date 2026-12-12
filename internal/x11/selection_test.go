@@ -931,3 +931,99 @@ func TestSelectionWatchAgain(t *testing.T) {
 		t.Errorf("end: masks %x, want %x", got, want)
 	}
 }
+
+// TestSelectionGetOneDeadline: an owner that answers each step just in
+// time (a refusal of UTF8_STRING, then INCR for STRING, then a byte
+// per step) is cut off at Limit from the start of Get, not at Timeout
+// per target plus Limit from the start of the INCR transfer (#60 item
+// 6).
+func TestSelectionGetOneDeadline(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Limit = 2 * s.Timeout
+	f.set(func() { f.owner[f.atom("CLIPBOARD")] = 0x700001 })
+	delay := s.Timeout * 3 / 4
+	f.setAnswer(func(f *selServer, w io.Writer, seq uint16, requestor, sel, target, prop uint32) {
+		time.Sleep(delay)
+		if target != AtomString {
+			w.Write(event(EvSelectionNotify, seq, f.convTime, requestor, sel, target, 0))
+			return
+		}
+		f.props[[2]uint32{requestor, prop}] = Property{Type: f.atom("INCR"), Format: 32, Value: []byte{0, 0, 1, 0}}
+		f.trickle = prop
+		f.trickleDelay = s.Timeout / 3
+		w.Write(event(EvSelectionNotify, seq, f.convTime, requestor, sel, target, prop))
+	})
+	incrBounded(t, s, s.Limit+s.Timeout/2)
+}
+
+// TestSelectionPump: while Get waits for an owner that never answers,
+// events other than selection business go to Pump; those it takes leave
+// the queue, the others stay for the app, in order.
+func TestSelectionPump(t *testing.T) {
+	f, s := newSelServer(t)
+	f.set(func() { f.owner[f.atom("CLIPBOARD")] = 0x700001 })
+	f.setAnswer(func(f *selServer, w io.Writer, seq uint16, requestor, sel, target, prop uint32) {
+		w.Write(event(EvKeyPress, seq))
+		w.Write(event(EvExpose, seq, 0x400009))
+		w.Write(event(EvSelectionClear, seq, 0, 0x123, f.atom("CLIPBOARD"))) // Handle's
+		w.Write(event(EvButtonPress, seq))
+	})
+	var pumped []uint8
+	s.Pump = func(ev []byte) bool {
+		pumped = append(pumped, Code(ev))
+		return Code(ev) == EvExpose
+	}
+	start := time.Now()
+	if _, err := s.Get(false); !errors.Is(err, ErrTimeout) {
+		t.Fatalf("Get: %v, want ErrTimeout", err)
+	}
+	if d := time.Since(start); d > s.Timeout+s.Timeout/2 {
+		t.Errorf("Get took %v with Timeout %v", d, s.Timeout)
+	}
+	if !slices.Contains(pumped, EvExpose) || slices.Contains(pumped, EvSelectionClear) {
+		t.Errorf("pumped %v: want the Expose, and not the SelectionClear", pumped)
+	}
+	var left []uint8
+	for _, ev := range s.c.Events() {
+		left = append(left, Code(ev))
+	}
+	if !slices.Equal(left, []uint8{EvKeyPress, EvButtonPress}) {
+		t.Errorf("left queued %v, want KeyPress, ButtonPress", left)
+	}
+}
+
+// TestSelectionSharedText: answers and INCR transfers share the owned
+// text's bytes instead of copying it for each request (#60 item 5).
+func TestSelectionSharedText(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Chunk = 1000
+	if err := s.Set(false, strings.Repeat("ü", 1500)); err != nil {
+		t.Fatal(err)
+	}
+	clip, utf, mime := f.A("CLIPBOARD"), f.A("UTF8_STRING"), f.A("text/plain;charset=utf-8")
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, 0x600001, clip, utf, 0x77))
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, 0x600002, clip, mime, 0x77))
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, 0x600003, clip, AtomString, 0x77))
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, 0x600004, clip, AtomString, 0x77))
+	if len(s.out) != 4 {
+		t.Fatalf("%d transfers, want 4", len(s.out))
+	}
+	own := &s.own[0]
+	if &s.out[0].data[0] != &own.data[0] || &s.out[1].data[0] != &own.data[0] {
+		t.Error("UTF-8 transfers copied the text")
+	}
+	if &s.out[2].data[0] != &s.out[3].data[0] || &s.out[2].data[0] != &own.latin1[0] {
+		t.Error("STRING transfers did not share one Latin-1 copy")
+	}
+	if string(s.out[2].data) != strings.Repeat("\xfc", 1500) {
+		t.Error("wrong Latin-1 text")
+	}
+	// A new Set leaves running transfers with the old text.
+	if err := s.Set(false, "new"); err != nil {
+		t.Fatal(err)
+	}
+	if string(s.out[0].data) != strings.Repeat("ü", 1500) {
+		t.Error("running transfer changed by Set")
+	}
+	f.requests(t, s)
+}

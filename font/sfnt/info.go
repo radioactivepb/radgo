@@ -43,7 +43,8 @@ var infoTables = map[uint32]int64{
 // file. This is much cheaper than Parse for scanning many fonts. It
 // refuses what Parse refuses for missing or unsupported tables, such as a
 // CFF2-only font, so that a font it accepts can be opened (a font whose
-// glyph data is corrupt can still fail Parse).
+// glyph data is corrupt can still fail Parse). If r has a Size() int64
+// method, its result is taken as the file size.
 func ReadInfo(r io.ReaderAt, i int) (Info, int, error) {
 	hdr, err := readAt(r, 0, 12)
 	if err != nil {
@@ -186,6 +187,11 @@ func readTable(r io.ReaderAt, off, n, size int64) (data, error) {
 		}
 		if err != nil {
 			return nil, err
+		}
+		if m == 0 {
+			// A reader that breaks the io.ReaderAt contract by
+			// returning 0, nil would otherwise loop forever.
+			break
 		}
 	}
 	if b == nil {

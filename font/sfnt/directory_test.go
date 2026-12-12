@@ -95,7 +95,8 @@ func TestReadTableBoundedByFile(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%T readTable(%d, %d): %v", r, tc.off, tc.n, err)
 			}
-			if len(d) != tc.want || cap(d) > 1<<16 {
+			// One 64 KiB chunk, with room for the runtime's size class.
+			if len(d) != tc.want || cap(d) > 1<<17 {
 				t.Errorf("%T readTable(%d, %d): len %d cap %d, want len %d", r, tc.off, tc.n, len(d), cap(d), tc.want)
 			}
 		}
@@ -120,5 +121,18 @@ func TestCmap12GlyphWrap(t *testing.T) {
 		if got := c.lookup(r); got != 0 {
 			t.Errorf("U+%04X = %d, want 0", r, got)
 		}
+	}
+}
+
+// zeroReaderAt breaks the io.ReaderAt contract by returning 0, nil.
+type zeroReaderAt struct{}
+
+func (zeroReaderAt) ReadAt(p []byte, off int64) (int, error) { return 0, nil }
+
+// readTable must not loop forever on a reader that returns 0, nil.
+func TestReadTableZeroRead(t *testing.T) {
+	d, err := readTable(zeroReaderAt{}, 0, 1<<20, -1)
+	if err != nil || len(d) != 0 {
+		t.Errorf("readTable = len %d, %v; want len 0, nil", len(d), err)
 	}
 }

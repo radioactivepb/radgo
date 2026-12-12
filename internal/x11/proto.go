@@ -289,14 +289,20 @@ func (c *Conn) GetProperty(win, prop uint32, maxLen int) (Property, error) {
 
 func parseProperty(r []byte) (Property, error) {
 	p := Property{Format: r[1], Type: le.Uint32(r[8:])}
-	n := int(le.Uint32(r[16:]))
-	if p.Format != 0 {
-		n *= int(p.Format) / 8
+	// Lengths are compared in uint64 so that a server's value can't
+	// overflow int on 32-bit.
+	n := uint64(le.Uint32(r[16:]))
+	switch p.Format {
+	case 0, 8:
+	case 16, 32:
+		n *= uint64(p.Format) / 8
+	default:
+		return p, fmt.Errorf("x11: GetProperty reply has format %d", p.Format)
 	}
-	if 32+n > len(r) {
+	if n > uint64(len(r)-32) {
 		return p, errors.New("x11: short GetProperty reply")
 	}
-	p.Value = r[32 : 32+n]
+	p.Value = r[32 : 32+int(n)]
 	return p, nil
 }
 
@@ -515,8 +521,8 @@ func (c *Conn) GetKeyboardMapping() (*KeyboardMapping, error) {
 		return nil, err
 	}
 	km := &KeyboardMapping{MinKeycode: lo, PerCode: int(r[1])}
-	n := int(le.Uint32(r[4:]))
-	if 32+4*n > len(r) {
+	n := uint64(le.Uint32(r[4:]))
+	if n > uint64(len(r)-32)/4 {
 		return nil, errors.New("x11: short GetKeyboardMapping reply")
 	}
 	km.Syms = make([]uint32, n)

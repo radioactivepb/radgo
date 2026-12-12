@@ -37,9 +37,16 @@ const (
 	rrDoubleScan = 1 << 5
 )
 
-// maxCrtcs is the most CRTCs Monitors asks about; a server with more is
-// broken or hostile (real ones have a handful).
-const maxCrtcs = 256
+// Limits on what a RandR reply may list. Real servers have a handful of
+// each; a reply past them is from a broken or hostile server and is
+// refused (errRandRTooMany), so the work Monitors does stays bounded.
+const (
+	maxCrtcs    = 256 // CRTCs in RRGetScreenResources
+	maxMonitors = 256 // monitors in RRGetMonitors
+	maxOutputs  = 64  // outputs of one monitor or one CRTC
+)
+
+var errRandRTooMany = errors.New("x11: RandR reply lists too many CRTCs, monitors or outputs")
 
 var errConfigChanged = errors.New("x11: RandR configuration changed")
 
@@ -125,7 +132,9 @@ func (rr *RandR) Monitors() ([]Monitor, error) {
 		}
 	}
 	// A CRTC query fails when the configuration changed since the
-	// resources were read; read them again.
+	// resources were read; read them again. Any other X error (say a
+	// CRTC removed between the two requests) is not retried: the RandR
+	// event that comes with such a change makes the backend ask again.
 	var res screenResources
 	var crtcs []crtcInfo
 	var err error
@@ -188,6 +197,14 @@ func (rr *RandR) outputPrimary() (uint32, error) {
 // screenResources reads the current configuration (without probing the
 // hardware, from RandR 1.3).
 func (rr *RandR) screenResources() (screenResources, error) {
+	r, err := rr.screenResourcesReply()
+	if err != nil {
+		return screenResources{}, err
+	}
+	return parseScreenResources(r)
+}
+
+func (rr *RandR) screenResourcesReply() ([]byte, error) {
 	op := byte(rrGetScreenResources)
 	if rr.atLeast(3) {
 		op = rrGetScreenResourcesCurrent
@@ -196,19 +213,15 @@ func (rr *RandR) screenResources() (screenResources, error) {
 	e.u32(rr.c.Screen().Root)
 	ck, err := rr.c.sendReply(rr.ext.MajorOpcode, op, e)
 	if err != nil {
-		return screenResources{}, err
+		return nil, err
 	}
-	r, err := rr.c.reply(ck)
-	if err != nil {
-		return screenResources{}, err
-	}
-	return parseScreenResources(r)
+	return rr.c.reply(ck)
 }
 
 // crtcInfos asks about every CRTC at once and reads the answers.
 func (rr *RandR) crtcInfos(res screenResources) ([]crtcInfo, error) {
 	if len(res.crtcs) > maxCrtcs {
-		return nil, errors.New("x11: too many RandR CRTCs")
+		return nil, errRandRTooMany
 	}
 	cks := make([]cookie, len(res.crtcs))
 	for i, id := range res.crtcs {
@@ -251,6 +264,9 @@ func parseScreenResources(r []byte) (screenResources, error) {
 		return screenResources{}, short
 	}
 	nc, no, nm := int(le.Uint16(r[16:])), int(le.Uint16(r[18:])), int(le.Uint16(r[20:]))
+	if nc > maxCrtcs {
+		return screenResources{}, errRandRTooMany
+	}
 	b := r[32:]
 	if len(b) < 4*nc+4*no+32*nm {
 		return screenResources{}, short
@@ -269,9 +285,10 @@ func parseScreenResources(r []byte) (screenResources, error) {
 
 // ModeRefresh returns a mode's refresh rate in Hz from its pixel clock
 // (Hz), total width and height (pixels and lines, blanking included) and
-// mode flags, as xrandr computes it: a double-scan mode shows each line
-// twice and an interlaced one half the lines per field. It returns 0
-// when the mode doesn't say.
+// mode flags: a double-scan mode shows each line twice and an interlaced
+// one half the lines per field. xrandr halves an interlaced vTotal as an
+// integer; this halves it exactly, so 1080i (vTotal 1125) gives 60.00 Hz
+// here and 60.05 Hz in xrandr. It returns 0 when the mode doesn't say.
 func ModeRefresh(dotClock uint32, hTotal, vTotal uint16, flags uint32) float64 {
 	v := float64(vTotal)
 	if flags&rrDoubleScan != 0 {
@@ -303,6 +320,9 @@ func parseCrtcInfo(r []byte) (crtcInfo, error) {
 		return crtcInfo{}, errConfigChanged
 	}
 	n := int(le.Uint16(r[28:]))
+	if n > maxOutputs {
+		return crtcInfo{}, errRandRTooMany
+	}
 	if len(r) < 32+4*n {
 		return crtcInfo{}, errors.New("x11: short RRGetCrtcInfo reply")
 	}
@@ -325,6 +345,9 @@ func parseMonitors(r []byte) ([]Monitor, error) {
 	if uint64(n) > uint64(len(r)-32)/24 {
 		return nil, short
 	}
+	if n > maxMonitors {
+		return nil, errRandRTooMany
+	}
 	out := make([]Monitor, 0, n)
 	b := r[32:]
 	for i := uint32(0); i < n; i++ {
@@ -332,6 +355,9 @@ func parseMonitors(r []byte) ([]Monitor, error) {
 			return nil, short
 		}
 		outs := int(le.Uint16(b[6:]))
+		if outs > maxOutputs {
+			return nil, errRandRTooMany
+		}
 		if len(b) < 24+4*outs {
 			return nil, short
 		}
@@ -360,64 +386,27 @@ func crtcMonitors(crtcs []crtcInfo, rates map[uint32]float64, primary uint32) []
 }
 
 // setRefresh gives each monitor the rate of the CRTC of its first output
-// that has one.
+// that has one. An output on several CRTCs takes the first one's rate.
+// The work is linear in the CRTCs' outputs plus the monitors' outputs.
 func setRefresh(ms []Monitor, crtcs []crtcInfo, rates map[uint32]float64) {
+	byOutput := make(map[uint32]float64)
+	for _, ci := range crtcs {
+		r := rates[ci.mode]
+		if ci.mode == 0 || r <= 0 {
+			continue
+		}
+		for _, o := range ci.outputs {
+			if _, ok := byOutput[o]; !ok {
+				byOutput[o] = r
+			}
+		}
+	}
 	for i := range ms {
 		for _, o := range ms[i].Outputs {
-			for _, ci := range crtcs {
-				if ci.mode != 0 && slices.Contains(ci.outputs, o) && rates[ci.mode] > 0 {
-					ms[i].Refresh = rates[ci.mode]
-					break
-				}
-			}
-			if ms[i].Refresh > 0 {
+			if r := byOutput[o]; r > 0 {
+				ms[i].Refresh = r
 				break
 			}
 		}
 	}
-}
-
-const (
-	rrSetMonitor    = 43
-	rrDeleteMonitor = 44
-)
-
-// SetMonitor adds or replaces (by name) a RandR 1.5 monitor on the
-// screen, with no outputs: a client-defined area, as xrandr --setmonitor
-// makes. The backend doesn't use it; tests do.
-func (rr *RandR) SetMonitor(m Monitor) error {
-	if !rr.atLeast(5) {
-		return errors.New("x11: RandR older than 1.5")
-	}
-	var e enc
-	e.u32(rr.c.Screen().Root)
-	e.u32(m.Name)
-	var primary uint8
-	if m.Primary {
-		primary = 1
-	}
-	e.u8(primary)
-	e.u8(0) // not automatic
-	e.u16(uint16(len(m.Outputs)))
-	e.i16(m.X)
-	e.i16(m.Y)
-	e.u16(m.W)
-	e.u16(m.H)
-	e.u32(0) // width in mm
-	e.u32(0) // height in mm
-	for _, o := range m.Outputs {
-		e.u32(o)
-	}
-	return rr.c.checked(rr.c.send(rr.ext.MajorOpcode, rrSetMonitor, e))
-}
-
-// DeleteMonitor removes the RandR 1.5 monitor with the name atom name.
-func (rr *RandR) DeleteMonitor(name uint32) error {
-	if !rr.atLeast(5) {
-		return errors.New("x11: RandR older than 1.5")
-	}
-	var e enc
-	e.u32(rr.c.Screen().Root)
-	e.u32(name)
-	return rr.c.checked(rr.c.send(rr.ext.MajorOpcode, rrDeleteMonitor, e))
 }

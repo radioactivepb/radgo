@@ -17,7 +17,9 @@ import (
 // Xvfb: the pacing follows the refresh rate of the CRTC's mode (60 Hz
 // for Xvfb's own mode, which has no timings, then a 75 Hz mode the test
 // sets), and with the screen split into two RandR 1.5 monitors
-// (RRSetMonitor) the window's monitor follows it as it moves.
+// (RRSetMonitor) the window's monitor follows it as it moves. It first
+// removes what a killed run may have left on the server, and the mode it
+// sets has the CRTC's size, so a leak changes only the refresh rate.
 func TestX11MonitorE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
 		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
@@ -31,6 +33,9 @@ func TestX11MonitorE2E(t *testing.T) {
 	rr, err := ctl.NewRandR()
 	if err != nil {
 		t.Skipf("no RandR 1.2: %v", err)
+	}
+	if err := rr.RemoveE2ELeftovers(); err != nil {
+		t.Fatalf("removing a killed run's leftovers: %v", err)
 	}
 	a := NewApp()
 	if a.Err() != nil {
@@ -89,17 +94,15 @@ func TestX11MonitorE2E(t *testing.T) {
 	pacing(x11DefaultRefresh) // Xvfb's mode has no timings
 
 	// A 75 Hz mode on the CRTC: RRNotify tells the backend.
-	outs, restore, err := rr.SwapCrtcMode(x11.ModeInfo{Width: 1280, Height: 1024, DotClock: 135000000,
-		HSyncStart: 1296, HSyncEnd: 1440, HTotal: 1688, VSyncStart: 1025, VSyncEnd: 1028, VTotal: 1066, Flags: 5, Name: "radui-e2e-75"})
+	outs, hz75, restore, err := rr.SwapCrtcMode(x11.E2EModeWindow, 75)
 	if err != nil {
-		t.Skipf("can't set a mode with a refresh rate: %v", err)
+		t.Fatalf("setting a mode with a refresh rate: %v", err)
 	}
 	t.Cleanup(func() {
 		if err := restore(); err != nil {
 			t.Errorf("restoring the mode: %v", err)
 		}
 	})
-	hz75 := x11.ModeRefresh(135000000, 1688, 1066, 0)
 	waitUntil("75 Hz mode seen", func() bool { return ww.mon.Refresh == hz75 })
 	pacing(hz75)
 
@@ -107,8 +110,8 @@ func TestX11MonitorE2E(t *testing.T) {
 		t.Skip("RandR older than 1.5: no RRSetMonitor for a second monitor")
 	}
 	sw, sh := uint16(xb.rootW), uint16(xb.rootH)
-	left, _ := ctl.InternAtom("RADUI-E2E-LEFT", false)
-	right, _ := ctl.InternAtom("RADUI-E2E-RIGHT", false)
+	left, _ := ctl.InternAtom(x11.E2EMonitorLeft, false)
+	right, _ := ctl.InternAtom(x11.E2EMonitorRight, false)
 	// The left half takes the output, which replaces the automatic
 	// monitor; the right half has none, so no refresh rate.
 	if err := rr.SetMonitor(x11.Monitor{Name: left, W: sw / 2, H: sh, Outputs: outs}); err != nil {

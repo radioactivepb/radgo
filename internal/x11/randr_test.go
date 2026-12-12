@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestModeRefresh(t *testing.T) {
@@ -337,6 +338,84 @@ func TestRandRParseTruncated(t *testing.T) {
 	le.PutUint32(r[12:], 0xffffffff)
 	if _, err := parseMonitors(r); err == nil {
 		t.Error("huge monitor count accepted")
+	}
+}
+
+// TestRandRLimits checks that replies listing more monitors, CRTCs or
+// outputs than the limits are refused, and that the limits themselves
+// are accepted.
+func TestRandRLimits(t *testing.T) {
+	outs := func(n int) []uint32 {
+		o := make([]uint32, n)
+		for i := range o {
+			o[i] = uint32(i + 1)
+		}
+		return o
+	}
+	mons := func(n, outputs int) []fakeMon {
+		ms := make([]fakeMon, n)
+		for i := range ms {
+			ms[i] = fakeMon{name: uint32(i + 1), w: 1, h: 1, outputs: outs(outputs)}
+		}
+		return ms
+	}
+	for _, c := range []struct {
+		what    string
+		ms      []fakeMon
+		tooMany bool
+	}{
+		{"256 monitors", mons(maxMonitors, 1), false},
+		{"257 monitors", mons(maxMonitors+1, 0), true},
+		{"64 outputs", mons(1, maxOutputs), false},
+		{"65 outputs", mons(1, maxOutputs+1), true},
+		{"65535 outputs", mons(1, 65535), true},
+	} {
+		ms, err := parseMonitors(monitorsReply(1, c.ms...))
+		if c.tooMany != errors.Is(err, errRandRTooMany) || !c.tooMany && (err != nil || len(ms) != len(c.ms)) {
+			t.Errorf("%s: %d monitors, %v", c.what, len(ms), err)
+		}
+	}
+	for _, n := range []int{maxOutputs, maxOutputs + 1, 65535} {
+		_, err := parseCrtcInfo(crtcReply(1, fakeCrtc{w: 1, h: 1, mode: 1, outputs: outs(n)}))
+		if (n > maxOutputs) != errors.Is(err, errRandRTooMany) || n <= maxOutputs && err != nil {
+			t.Errorf("CRTC with %d outputs: %v", n, err)
+		}
+	}
+	for _, n := range []int{maxCrtcs, maxCrtcs + 1, 65535} {
+		res, err := parseScreenResources(resourcesReply(1, 1, outs(n), nil))
+		if (n > maxCrtcs) != errors.Is(err, errRandRTooMany) || n <= maxCrtcs && (err != nil || len(res.crtcs) != n) {
+			t.Errorf("%d CRTCs: %v", n, err)
+		}
+	}
+}
+
+// TestSetRefreshBounded runs setRefresh at the limits (256 monitors of 64
+// outputs, 256 CRTCs of 64 outputs, none matching), which took longer
+// than a minute when it searched every CRTC for every output.
+func TestSetRefreshBounded(t *testing.T) {
+	ms := make([]Monitor, maxMonitors)
+	for i := range ms {
+		for j := range maxOutputs {
+			ms[i].Outputs = append(ms[i].Outputs, uint32(1_000_000+i*maxOutputs+j))
+		}
+	}
+	crtcs := make([]crtcInfo, maxCrtcs)
+	for i := range crtcs {
+		crtcs[i].mode = 1
+		for j := range maxOutputs {
+			crtcs[i].outputs = append(crtcs[i].outputs, uint32(i*maxOutputs+j))
+		}
+	}
+	ms[7].Outputs[63] = crtcs[200].outputs[5]
+	start := time.Now()
+	setRefresh(ms, crtcs, map[uint32]float64{1: 144})
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("setRefresh took %v", d)
+	}
+	for i, m := range ms {
+		if want := map[bool]float64{true: 144}[i == 7]; m.Refresh != want {
+			t.Fatalf("monitor %d at %v Hz, want %v", i, m.Refresh, want)
+		}
 	}
 }
 

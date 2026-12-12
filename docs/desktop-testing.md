@@ -17,9 +17,10 @@ From the radui-go checkout:
 ```sh
 cd ~/src/radui-go                  # wherever the checkout is
 git fetch origin
-git checkout desk/smoke            # or main, once desk/smoke is merged
+git checkout main
 git pull
 export GOPRIVATE=git.radon.win CGO_ENABLED=0
+export GOTOOLCHAIN=go1.26.12      # makes sure Go 1.26.12 is used, even if the packaged Go is older or pinned to local
 mkdir -p ~/radui-smoke
 
 GOOS=darwin  GOARCH=arm64 go build -o ~/radui-smoke/desktop-smoke-mac     ./examples/desktop-smoke
@@ -34,7 +35,7 @@ GOOS=darwin GOARCH=arm64 go test -c -o ~/radui-smoke/a11y-mac.test    ./a11y
 For a Windows on ARM PC, use `GOARCH=arm64` and name it `desktop-smoke-arm64.exe`. For an
 Intel Mac, use `GOARCH=amd64`.
 
-`go` downloads the Go 1.26.12 toolchain by itself the first time if Fedora's Go is older.
+With `GOTOOLCHAIN=go1.26.12` set, `go` downloads that toolchain the first time it runs.
 If `go build` cannot fetch `git.radon.win/radon/radlib-go`, check that git can reach
 git.radon.win (`git ls-remote https://git.radon.win/radon/radlib-go.git main`).
 
@@ -94,7 +95,8 @@ add.
    garbage strips, `size:` lines in the log, and it will not go smaller than 520 × 400.
 4. **Maximize / restore**, then the title bar's own maximize button, then double-click
    the title bar. Expected: the `State` row says `maximized`, then `normal` again.
-5. **Full screen / leave (F11)**, then F11 again. Expected: fills the screen, then comes
+5. **Full screen / leave** (the button or menu; F11 also works on Windows and Linux, but on
+   a Mac F11 is Show Desktop unless you press Fn+F11), then leave it the same way. Expected: fills the screen, then comes
    back to the same size and place.
 6. **Minimize**, then bring it back from the Dock/taskbar. Expected: it comes back
    drawn, not blank.
@@ -105,7 +107,9 @@ add.
 8. Click outside any text field (on a heading), then press Primary+S, Primary+O
    (cancel the dialog), Primary+Shift+S (cancel), Primary+Shift+Z, Primary+F,
    Primary+Plus (the = key with Primary, with and without Shift), Alt+1.
-   Expected: one `shortcut/menu:` line per press, with the right name.
+   Expected: one `shortcut/menu:` line per press, with the right name, except Primary+O
+   and Primary+Shift+S: they log `file dialog (open files) shown` and
+   `file dialog (save) shown` (Open lets you pick several files), then `cancelled`.
 9. Open each menu (File, Edit, Window) with the mouse. Expected: shortcuts shown in the
    platform's form: `⌘S`, `⇧⌘S` on macOS; `Ctrl+S`, `Ctrl+Shift+S` elsewhere.
 10. File > Recent > **second.txt** (click the submenu item). Expected: log
@@ -117,7 +121,7 @@ add.
     (Option-e e on macOS; AltGr or a dead-key layout elsewhere). Expected: the text
     appears as typed; the log shows each change.
 13. Turn on an input method (macOS: Japanese Romaji or Pinyin; Windows: Microsoft IME
-    Japanese; Linux: IBus or Fcitx with Japanese/Pinyin). Type `nihon`, then
+    Japanese; Linux: IBus or Fcitx with Japanese/Pinyin). Clear the field first (Primary+A, Delete). Type `nihon`, then
     Space to convert, Enter to commit. Expected: the uncommitted text shows underlined in
     the field, the candidate window sits next to the caret (not at a screen corner),
     and after Enter the field holds `日本` and the log says `(2 characters)`.
@@ -166,7 +170,7 @@ add.
 27. **Dark**, **Light**, then **Follow desktop**. Expected: the app switches by hand,
     then goes back to the desktop's choice on the next desktop change.
 28. **Show a toast**. Expected: a toast appears and goes away by itself.
-29. Close document tabs with their × and with Primary+W. When none is left, Primary+W
+29. Scroll down to Documents, then close document tabs with their × and with Primary+W. When none is left, Primary+W
     once more. Expected: each close is logged, and the last Primary+W closes the window
     (issue #19, "Cmd+W on the last tab").
 30. Start the app again and quit with Primary+Q, and once more closing with the title

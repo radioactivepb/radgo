@@ -650,6 +650,7 @@ go run ./examples/demo                 # window, events and drawing
 go run ./examples/gfxdemo -o demo.png  # headless drawing sample
 go run ./examples/wlinfo               # list Wayland globals, outputs and seats
 go run ./examples/wlsolid              # bare Wayland window without the window package
+go run ./examples/desktop-smoke        # desktop hand-test app; steps in docs/desktop-testing.md
 ```
 
 `demo` and `wlsolid` take `-frames N` to exit after N frames, which is

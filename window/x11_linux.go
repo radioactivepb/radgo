@@ -29,13 +29,11 @@ import (
 // ICCCM selections (internal/x11.Selections); popups are
 // override-redirect windows (x11popup_linux.go); pointer buttons, motion
 // and smooth scrolling come from XInput 2 when the server has it
-// (x11input_linux.go). Not yet done on X11:
+// (x11input_linux.go). X11 core has no frame callback, so a window
+// becomes ready again one refresh period of its monitor after its last
+// frame was presented, once the server has taken the pixels
+// (x11monitor_linux.go). Not yet done on X11:
 // input methods, drag and drop.
-
-// x11FrameInterval paces frames when nothing better is known: X11 core
-// has no frame callback, so a window becomes ready again this long after
-// its last frame was presented, once the server has taken the pixels.
-const x11FrameInterval = time.Second / 60
 
 type x11Atoms struct {
 	wmProtocols, wmDeleteWindow, netWMPing, netWMName, utf8String,
@@ -85,10 +83,17 @@ type x11Backend struct {
 	popups   []*x11Window
 	patoms   x11PopupAtoms
 	argbCmap uint32
-	noRandR  bool
 	grabber  *x11Window // the popup holding the grab
 	ptrGrab  bool       // it holds the pointer
 	kbGrab   bool       // it holds the keyboard
+
+	// Monitors (x11monitor_linux.go). rr is nil without RandR 1.2;
+	// monitors is never empty; rootW and rootH are the root window's
+	// size; monDirty means the monitors must be read again.
+	rr           *x11.RandR
+	monitors     []x11.Monitor
+	rootW, rootH int
+	monDirty     bool
 
 	// sel serves and reads the clipboard and primary selection; without
 	// it (it could not be set up) they stay inside the app.
@@ -105,6 +110,12 @@ type x11Window struct {
 	pop   *x11Popup // nil for a top-level window
 	// orgX and orgY are the window's root position, as last seen.
 	orgX, orgY int
+	// rootX and rootY are a top-level's root position as of its last
+	// ConfigureNotify, and mon the monitor it is on; geomDirty means it
+	// was configured since (x11monitor_linux.go).
+	rootX, rootY int
+	mon          x11.Monitor
+	geomDirty    bool
 
 	pxW, pxH   int // window size in device pixels
 	minW, minH int // logical
@@ -219,15 +230,19 @@ func (b *x11Backend) init() error {
 	if t, err := compose.Load(); err == nil {
 		b.compose = t.NewState()
 	}
-	// Xft.dpi lives on the root window; watch it for changes.
-	if err := c.ChangeWindowAttributes(b.scr.Root, x11.Values{{Bit: x11.CWEventMask, Val: x11.PropertyChangeMask}}); err != nil {
+	// Xft.dpi lives on the root window; watch it for changes, and the
+	// root's size and RRSetMonitor (a root ConfigureNotify) for the
+	// monitors.
+	const rootMask = x11.PropertyChangeMask | x11.StructureNotifyMask
+	if err := c.ChangeWindowAttributes(b.scr.Root, x11.Values{{Bit: x11.CWEventMask, Val: rootMask}}); err != nil {
 		return err
 	}
 	b.scale = b.readScale()
+	b.initRandR()
 	b.initXI()
 	if sel, err := x11.NewSelections(c); err == nil {
 		// A transfer to the root window must not touch the mask above.
-		sel.Watch(b.scr.Root, x11.PropertyChangeMask)
+		sel.Watch(b.scr.Root, rootMask)
 		b.sel = sel
 	}
 	return c.Sync()
@@ -505,6 +520,7 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		return nil, err
 	}
 	b.windows[id] = ww
+	ww.findMonitor()
 	w.frameReady = true
 	fw, fh := w.FramebufferSize()
 	b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
@@ -748,7 +764,7 @@ func (ww *x11Window) present(damage []gfx.Rect) error {
 		}
 	}
 	ww.fence, ww.fenceDone, ww.frameWait = f, false, true
-	ww.readyAt = time.Now().Add(x11FrameInterval)
+	ww.readyAt = time.Now().Add(ww.frameInterval())
 	return ww.b.c.Flush()
 }
 
@@ -971,6 +987,7 @@ func (ww *x11Window) close() {
 // --- events ---
 
 func (b *x11Backend) dispatch(evs [][]byte) {
+	defer b.updateMonitors()
 	for i := 0; i < len(evs); i++ {
 		ev := evs[i]
 		code := x11.Code(ev)
@@ -998,7 +1015,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				continue
 			}
 		}
-		if b.xiEvent(ev) {
+		if b.xiEvent(ev) || b.monitorEvent(ev) {
 			continue
 		}
 		ww := b.windows[x11.EventWindow(ev)]
@@ -1105,6 +1122,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			}
 			ce := x11.DecodeConfigure(ev)
 			ww.resized(int(ce.W), int(ce.H))
+			ww.geomDirty = true
 			ww.topMoved()
 		case x11.EvPropertyNotify:
 			if x11.DecodeProperty(ev).Atom == b.atoms.netWMState {

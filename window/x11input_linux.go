@@ -47,7 +47,16 @@ import (
 // at start. The client pointer is not re-read: XISetClientPointer sends
 // no event, and XI_HierarchyChanged (masters added or removed) does not
 // say which master the user is on; a grab of a master that is gone fails
-// and is retried on the client pointer.
+// and is retried on the client pointer, also when the grab is handed back
+// to a parent popup (the master went away while a submenu was open).
+//
+// The keyboard grab stays a core GrabKeyboard, which takes the master
+// keyboard paired with the client pointer. With several masters (MPX)
+// and a press on another one, the pointer grab is on that seat and the
+// keyboard grab on the client pointer's. An XI2 grab of the pressing
+// master's paired keyboard (its Attachment in XIQueryDevice) would fix
+// that, but keys would then come only as XI2 key events, which this
+// backend does not decode; MPX setups are rare, so it is left as is.
 //
 // Without XInput 2.1 (or with RADUI_X11_NOXI2 set, a testing switch) the
 // wheel is core buttons 4 to 7.
@@ -87,7 +96,7 @@ func (b *x11Backend) grabPointer(win uint32) bool {
 			dev = b.xiPress
 		}
 		st, err := b.xi.GrabDevice(win, dev, mask)
-		if err != nil && dev != b.xiPtr && !b.ptrGrab { // the pressing master is gone
+		if err != nil && dev != b.xiPtr { // that master is gone
 			dev = b.xiPtr
 			st, err = b.xi.GrabDevice(win, dev, mask)
 		}

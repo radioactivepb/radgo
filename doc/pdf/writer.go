@@ -74,7 +74,9 @@ type Writer struct {
 	closed   bool
 }
 
-// NewWriter returns a Writer that writes a PDF file to w.
+// NewWriter returns a Writer that writes a PDF file to w. Errors writing
+// to w are sticky: after the first, nothing more is written, and Close
+// returns it.
 func NewWriter(w io.Writer, opt *WriterOptions) *Writer {
 	pw := &Writer{w: bufio.NewWriterSize(w, 64<<10), under: w, offsets: []int64{0}, alphas: map[[2]float64]Name{}}
 	if opt != nil {

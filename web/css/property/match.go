@@ -27,10 +27,10 @@ type matcher struct {
 // (<'margin-top'>) in a grammar matched the tokens [Start, End) of the
 // whitespace-free value. Depth counts the references it is nested in.
 type Capture struct {
-	Name       string
-	Property   bool
-	Start, End int
-	Depth      int
+	Name       string // the type or property name, without <> or quotes
+	Property   bool   // a property reference (<'name'>), not a type
+	Start, End int    // the matched tokens, as indexes into the values
+	Depth      int    // the number of references this one is nested in
 }
 
 // Captures matches like [Registry.Match] and also reports which type
@@ -74,7 +74,9 @@ func (m *matcher) record(name string, prop bool, i int, k func(int) bool) func(i
 // Match reports whether the component values match the syntax, with
 // types and property references resolved in r. Whitespace between
 // values is insignificant; CSS-wide keywords and var() are not handled
-// here (see [Registry.Valid]).
+// here (see [Registry.Valid]). A match that takes more than 100,000
+// steps (an ambiguous grammar against a pathological value) reports
+// false.
 func (r *Registry) Match(s *Syntax, vs []css.Value) bool {
 	ts := nonWS(vs)
 	m := &matcher{reg: r}

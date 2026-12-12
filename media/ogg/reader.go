@@ -3,7 +3,6 @@ package ogg
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -100,7 +99,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 		if err := rd.readPage(); err != nil {
 			if err == io.EOF {
 				if len(rd.order) == 0 {
-					return nil, errors.New("ogg: no streams")
+					return nil, fmt.Errorf("%w: no streams", ErrFormat)
 				}
 				break
 			}
@@ -215,7 +214,7 @@ func (rd *Reader) readPage() error {
 			pkt = part
 		}
 		if limit := rd.maxPacket(); limit >= 0 && len(pkt) > limit {
-			return fmt.Errorf("ogg: packet larger than %d bytes", limit)
+			return fmt.Errorf("%w: larger than %d bytes", ErrTooLarge, limit)
 		}
 		if i == len(parts)-1 && !lastComplete {
 			s.partial = append([]byte(nil), pkt...)
@@ -402,8 +401,9 @@ func vorbisComments(p []byte, magic string) []string {
 }
 
 // Comments returns the Vorbis comments (KEY=value) of an Opus or Vorbis
-// track, parsed from its comment header. It is only available for tracks
-// whose headers were read by this Reader.
+// track, parsed from commentHeader, the track's comment header packet
+// (for Opus "OpusTags", for Vorbis the second header). It returns nil for
+// other codecs or a header of the wrong kind.
 func Comments(t media.Track, commentHeader []byte) []string {
 	switch t.Codec {
 	case media.CodecOpus:

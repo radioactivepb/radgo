@@ -47,7 +47,9 @@ const (
 )
 
 // Node is a node of a parsed document. The tree is a plain linked
-// structure that callers may read and modify directly.
+// structure that callers may read and modify directly. It has no lock:
+// several goroutines may read a tree at once, but not while one
+// modifies it.
 type Node struct {
 	Type NodeType
 

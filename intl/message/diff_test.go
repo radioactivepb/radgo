@@ -51,7 +51,7 @@ func TestDiffMessageFormat(t *testing.T) {
 		}
 		f := fmts[c.Loc]
 		if f == nil {
-			if f, err = New(c.Loc); err != nil {
+			if f, err = New(c.Loc, Options{}); err != nil {
 				t.Fatal(err)
 			}
 			fmts[c.Loc] = f

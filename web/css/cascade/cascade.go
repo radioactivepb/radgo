@@ -37,8 +37,16 @@ type Cascade struct {
 	// :focus). Its Scope is ignored.
 	Context selector.Context
 	// Loader fetches the sheets that @import rules name. When nil,
-	// @import rules are ignored.
+	// @import rules are ignored. It is called while the Cascade compiles
+	// an added sheet, on the first Style (or other query) after Add, with
+	// the Cascade's lock held.
 	Loader Loader
+	// MaxImports bounds the @import rules loaded for one added sheet,
+	// counting nested imports; the rest are ignored. Zero means
+	// DefaultMaxImports; a negative value means no limit, for trusted
+	// sheets only: sheets that each import a few new URLs then make
+	// Loader calls exponential in the import depth (up to 16 levels).
+	MaxImports int
 	// Supports answers the font-tech() and font-format() functions of
 	// @supports conditions; when nil they are false.
 	Supports func(fn string, args []css.Value) bool

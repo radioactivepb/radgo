@@ -16,7 +16,7 @@ func FuzzParse(f *testing.F) {
 	}
 	f.Add([]byte("BEGIN:VCARD\nVERSION:2.1\nNOTE;QUOTED-PRINTABLE:a=\n=\n"))
 	f.Add([]byte("BEGIN:VCARD\nVERSION:4.0\nX;P=\"a:b\";Q=^^^n:v\nEND:VCARD"))
-	opt := &Options{MaxLineLength: 4096, MaxCardSize: 1 << 16, MaxProperties: 200, MaxCards: 50}
+	opt := &Options{MaxLineLength: 4096, MaxCardSize: 1 << 16, MaxProperties: 200, MaxParams: 400, MaxCards: 50}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		cards, err := Parse(b, opt)
 		if err != nil {

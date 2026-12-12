@@ -512,6 +512,105 @@ func TestCocoaIMEE2E(t *testing.T) {
 	})
 }
 
+// TestCocoaPasswordE2E checks that a Password spec keeps the input
+// method out (issue #61): marked text is ignored, keys are typed with the
+// layout, the context allows only Roman sources, and secure event input
+// is held only while the field has the keyboard.
+func TestCocoaPasswordE2E(t *testing.T) {
+	needE2E(t)
+	onMain(func() {
+		a := NewApp()
+		if a.Err() != nil {
+			t.Error(a.Err())
+			return
+		}
+		defer a.Close()
+		w, err := a.NewWindow(Options{Title: "password", Width: 300, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.Framebuffer().Clear(gfx.RGBA(255, 255, 255, 255))
+		w.Present()
+		pump(a, 300*time.Millisecond)
+		if !w.Focused() {
+			t.Log("window did not become key; skipping")
+			return
+		}
+		cw := w.be.(*cocoaWindow)
+		b := cw.b
+		secureOn := func() bool { return ffi.Call(darwin.Func("IsSecureEventInputEnabled"))&0xff != 0 }
+		pw := TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16, Password: true}
+
+		// A composition carried into the password field is dropped.
+		w.EnableTextInput(TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16})
+		cw.view.Send("setMarkedText:selectedRange:replacementRange:", darwin.String("にほ"), uint64(2), uint64(0), uint64(nsNotFound), uint64(0))
+		pump(a, 100*time.Millisecond)
+		w.EnableTextInput(pw)
+		if cw.view.SendBool("hasMarkedText") {
+			t.Error("marked text survived the switch to a password field")
+		}
+		if im, ok := find[IMEEvent](pump(a, 100*time.Millisecond)); !ok || im.Preedit != "" || im.Commit != "" {
+			t.Errorf("switch to password: IME event %+v, %v", im, ok)
+		}
+		if !b.secure.on || !secureOn() {
+			t.Errorf("secure input: held %v, system %v; want both on", b.secure.on, secureOn())
+		}
+		locales := cw.view.Send("inputContext").Send("allowedInputSourceLocales")
+		if locales == 0 || locales.SendUint("count") != 1 {
+			t.Errorf("allowed input source locales %v", locales)
+		}
+
+		// Typing gives KeyEvent and TextEvent without the input method.
+		num := int(cw.win.SendUint("windowNumber"))
+		postKey(num, true, 0, 0, "a")
+		postKey(num, false, 0, 0, "a")
+		evs := pump(a, 200*time.Millisecond)
+		if te, ok := find[TextEvent](evs); !ok || te.Text != "a" {
+			t.Errorf("password key: text %+v, %v (events %v)", te, ok, evs)
+		}
+		// An input method's marked text is ignored; inserted text is typed.
+		cw.view.Send("setMarkedText:selectedRange:replacementRange:", darwin.String("x"), uint64(1), uint64(0), uint64(nsNotFound), uint64(0))
+		evs = pump(a, 100*time.Millisecond)
+		if im, ok := find[IMEEvent](evs); ok {
+			t.Errorf("marked text in a password field sent %+v", im)
+		}
+		if cw.view.SendBool("hasMarkedText") {
+			t.Error("hasMarkedText is YES in a password field")
+		}
+		cw.view.Send("insertText:replacementRange:", darwin.String("b"), uint64(nsNotFound), uint64(0))
+		if te, ok := find[TextEvent](pump(a, 100*time.Millisecond)); !ok || te.Text != "b" {
+			t.Errorf("inserted text: %+v, %v", te, ok)
+		}
+
+		// Caret updates resend the spec without a second Enable.
+		pw.CaretX = 20
+		w.EnableTextInput(pw)
+		// A plain spec releases secure input and the locale limit.
+		w.EnableTextInput(TextInputSpec{CaretX: 10, CaretY: 20, CaretW: 1, CaretH: 16})
+		if b.secure.on {
+			t.Error("secure input held after the spec lost Password")
+		}
+		if l := cw.view.Send("inputContext").Send("allowedInputSourceLocales"); l != 0 {
+			t.Errorf("allowed input source locales still %v", l)
+		}
+		w.EnableTextInput(pw)
+		w.DisableTextInput()
+		if b.secure.on {
+			t.Error("secure input held after DisableTextInput")
+		}
+		w.EnableTextInput(pw)
+		w.Close()
+		if b.secure.on {
+			t.Error("secure input held after the window closed")
+		}
+		pump(a, 100*time.Millisecond)
+		if secureOn() {
+			t.Log("IsSecureEventInputEnabled still reports on: another process may hold it")
+		}
+	})
+}
+
 // TestCocoaDropE2E drives the content view's NSDraggingDestination
 // methods with a stand-in for AppKit's NSDraggingInfo, as AppKit does
 // during a drag from another app.

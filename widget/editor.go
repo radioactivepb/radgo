@@ -27,6 +27,10 @@ type editor struct {
 	// IME composition shown at the caret, not yet part of the text.
 	preedit       string
 	preeditCursor int
+	// held is the preedit Root took when the composition ended (see
+	// holdPreedit), until Root delivers it as a commit. Replacing the
+	// text (SetText) clears it, so the commit is dropped.
+	held string
 
 	undo, redo []edit
 	coalesce   time.Time // typing within a moment merges into one undo step
@@ -343,7 +347,7 @@ func (ed *editor) setText(s string) {
 	ed.textChanged(0, old, s)
 	ed.caret, ed.anchor = len(s), len(s)
 	ed.undo, ed.redo = nil, nil
-	ed.preedit = ""
+	ed.preedit, ed.held = "", ""
 	ed.changed()
 }
 
@@ -687,7 +691,7 @@ func (ed *editor) typed(s string) bool {
 	if !ed.multiline && strings.ContainsAny(s, "\r\n") {
 		return false
 	}
-	ed.preedit = ""
+	ed.preedit, ed.held = "", ""
 	ed.insert(s, kindType)
 	return true
 }
@@ -978,4 +982,30 @@ func (ed *editor) tabKey(outdent bool) {
 	if n := len(ed.undo); n > 0 {
 		ed.undo[n-1].after = [2]int{ed.caret, ed.anchor}
 	}
+}
+
+// holdPreedit returns the preedit the editor shows and remembers it as
+// held, for Root.endComposition. The preedit stays on screen. With no
+// preedit shown it keeps the held one: a TextField clears its preedit
+// when it loses the focus, so a second focus loss in the same event
+// must not forget the commit still queued from the first (#62 review
+// 6157 S1).
+func (ed *editor) holdPreedit() string {
+	if ed.preedit != "" {
+		ed.held = ed.preedit
+	}
+	return ed.preedit
+}
+
+// heldIs reports whether pre is still the held preedit, and forgets it
+// if so. It is false once the text was replaced (SetText: a List row
+// bound to another row, a form cleared) or the user typed since the
+// composition ended: the field no longer shows that composition, so
+// committing it would insert text the user does not see there.
+func (ed *editor) heldIs(pre string) bool {
+	if pre == "" || ed.held != pre {
+		return false
+	}
+	ed.held = ""
+	return true
 }

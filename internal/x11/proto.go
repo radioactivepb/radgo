@@ -603,7 +603,7 @@ type Shm struct {
 	ext Extension
 }
 
-// ShmCompletion is the code of MIT-SHM's completion event.
+// CompletionCode returns the code of MIT-SHM's completion event.
 func (s *Shm) CompletionCode() uint8 { return s.ext.FirstEvent }
 
 // NewShm returns MIT-SHM if the server has version 1.2 or later (for
@@ -690,12 +690,16 @@ func (c *Conn) CreateColormap(id, window, visual uint32) error {
 	return err
 }
 
+// GetImage, SetInputFocus and FakeInput below are test helpers: only
+// window's e2e tests (another package, so they can't live in a _test
+// file here) use them, to read pixels back and to play the user.
+
 const (
 	opSetInputFocus = 42
 	opGetImage      = 73
 )
 
-// GetImage reads a rectangle of a drawable as a ZPixmap.
+// GetImage reads a rectangle of a drawable as a ZPixmap. Test helper.
 func (c *Conn) GetImage(drawable uint32, x, y int16, w, h uint16) ([]byte, error) {
 	var e enc
 	e.u32(drawable)
@@ -716,6 +720,7 @@ func (c *Conn) GetImage(drawable uint32, x, y int16, w, h uint16) ([]byte, error
 }
 
 // SetInputFocus gives a window the keyboard focus (revert to parent).
+// Test helper.
 func (c *Conn) SetInputFocus(win uint32) error {
 	var e enc
 	e.u32(win)
@@ -727,6 +732,7 @@ func (c *Conn) SetInputFocus(win uint32) error {
 // FakeInput sends a synthetic device event with the XTEST extension:
 // typ is an event code (KeyPress, KeyRelease, ButtonPress,
 // ButtonRelease, MotionNotify); for motion, x and y are root coordinates.
+// Test helper.
 func (c *Conn) FakeInput(typ, detail uint8, x, y int16) error {
 	ext, err := c.QueryExtension("XTEST")
 	if err != nil {

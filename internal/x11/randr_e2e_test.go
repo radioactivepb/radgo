@@ -11,11 +11,19 @@ import (
 // TestRandRE2E reads the monitors of a real X server (Xvfb, with
 // RADUI_E2E=1 and DISPLAY set), adds one with RRSetMonitor, and gives the
 // CRTC a mode with timings, checking what Monitors reports each time.
-// It first removes what a killed run may have left on the server.
+// It first removes what a killed run may have left on the server, and
+// holds LockE2E throughout, so it can run in parallel with window's
+// TestX11MonitorE2E on one server.
 func TestRandRE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
 		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
 	}
+	// Held to the end: window's TestX11MonitorE2E changes the same CRTC.
+	release, err := LockE2E(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
 	c, err := Dial()
 	if err != nil {
 		t.Fatal(err)

@@ -799,7 +799,15 @@ func (c *Client) EmitPropertiesChanged(path, iface string, changed map[string]an
 // serve answers a method call on an exported object.
 func (c *Client) serve(m *Message) {
 	c.mu.Lock()
-	ifaces := c.objects[m.Path]
+	// Copy the path's interfaces: Export may change the map while the
+	// call is served.
+	var ifaces map[string]*Interface
+	if objs := c.objects[m.Path]; objs != nil {
+		ifaces = make(map[string]*Interface, len(objs))
+		for k, v := range objs {
+			ifaces[k] = v
+		}
+	}
 	var in *Interface
 	if ifaces != nil {
 		in = ifaces[m.Iface]

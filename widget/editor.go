@@ -985,10 +985,16 @@ func (ed *editor) tabKey(outdent bool) {
 }
 
 // holdPreedit returns the preedit the editor shows and remembers it as
-// held, for Root.endComposition. The preedit stays on screen.
+// held, for Root.endComposition. The preedit stays on screen. With no
+// preedit shown it keeps the held one: a TextField clears its preedit
+// when it loses the focus, so a second focus loss in the same event
+// must not forget the commit still queued from the first (#62 review
+// 6157 S1).
 func (ed *editor) holdPreedit() string {
-	ed.held = ed.preedit
-	return ed.held
+	if ed.preedit != "" {
+		ed.held = ed.preedit
+	}
+	return ed.preedit
 }
 
 // heldIs reports whether pre is still the held preedit, and forgets it

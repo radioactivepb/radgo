@@ -3,6 +3,7 @@ package widget
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radui-go/window"
@@ -361,19 +362,33 @@ func (il *imeList) check(t *testing.T, want string) {
 // Outside an event the commit is delivered when the List call that
 // dropped the row returns, so it reaches row 2's own field while it is
 // still bound to row 2, as a native control commits on losing the focus.
+//
+// Rows are as tall as the List, so row 2's field is the only spare and
+// is always the one rebound to row 0 (review 6157 N2: with ten spares
+// the test depended on map order).
 func TestIMEListRecycledRow(t *testing.T) {
 	host := &imeLogHost{testHost: newTestHost(400, 300)}
 	r := NewRoot(host, testTheme(t, Light))
 	il := newIMEList()
+	il.l.RowHeight = 300
 	r.SetContent(il.l)
 	r.Frame()
-	composeIn(t, r, host, il.field(t, 2))
+	il.l.ScrollToRow(2)
+	r.Frame()
+	if len(il.l.rows) != 1 {
+		t.Fatalf("%d rows shown, want 1", len(il.l.rows))
+	}
+	f := il.field(t, 2)
+	composeIn(t, r, host, f)
 
 	il.l.SetCount(0)
 	il.l.ScrollToRow(0)
 	il.l.SetCount(20)
 	il.l.ScrollToRow(0)
 	r.Frame()
+	if il.l.rows[0] != f {
+		t.Fatal("row 0 does not reuse row 2's field")
+	}
 	il.check(t, "row2にほん")
 	if len(r.commits) != 0 {
 		t.Errorf("%d commits still queued", len(r.commits))
@@ -384,33 +399,192 @@ func TestIMEListRecycledRow(t *testing.T) {
 }
 
 // TestIMEListRecycledRowInEvent is the same inside an event handler (a
-// search box's callback, here a button's OnClick): user code can't run
-// until the handler returns, and by then the field shows another row's
-// text, so the commit is dropped. No row gets it.
+// search box's callback, here Root.OnEvent called from a real Handle):
+// user code can't run until the handler returns, and by then the field
+// shows another row's text, so the commit is dropped. No row gets it.
 func TestIMEListRecycledRowInEvent(t *testing.T) {
 	host := &imeLogHost{testHost: newTestHost(400, 300)}
 	r := NewRoot(host, testTheme(t, Light))
 	il := newIMEList()
-	btn := NewButton("reload", nil)
-	btn.OnClick = func() {
-		il.l.SetCount(0)
-		il.l.ScrollToRow(0)
-		il.l.SetCount(20)
-		il.l.ScrollToRow(0)
-	}
-	r.SetContent(Column(btn, il.l))
+	r.SetContent(il.l)
 	r.Frame()
 	composeIn(t, r, host, il.field(t, 2))
 
 	// Not a click: that would move the focus and commit into row 2
-	// before OnClick runs.
-	r.hold()
-	btn.OnClick()
-	r.release()
+	// before the handler runs.
+	r.OnEvent = func(window.Event) {
+		il.l.SetCount(0)
+		il.l.ScrollToRow(0)
+		il.l.SetCount(20)
+		il.l.ScrollToRow(0)
+		if il.data[2] != "row2" {
+			t.Errorf("data[2] = %q inside the handler", il.data[2])
+		}
+	}
+	r.Handle(window.StateEvent{})
 	r.Frame()
 	il.check(t, "row2")
 	if len(r.commits) != 0 {
 		t.Errorf("%d commits still queued", len(r.commits))
+	}
+}
+
+// TestIMEListScrollWhileComposing checks review 6157 S2: scrolling the
+// composing row out of view in one step, so that every shown row
+// changes in one syncRows pass, must not rebind its field to another
+// row while it keeps the focus and the composition. The field leaves
+// the tree, the input method is reset, and the commit goes to row 2.
+func TestIMEListScrollWhileComposing(t *testing.T) {
+	for _, inEvent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("inEvent=%v", inEvent), func(t *testing.T) {
+			host := &imeLogHost{testHost: newTestHost(400, 300)}
+			r := NewRoot(host, testTheme(t, Light))
+			il := newIMEList()
+			r.SetContent(il.l)
+			r.Frame()
+			f := il.field(t, 2)
+			composeIn(t, r, host, f)
+
+			if inEvent {
+				r.OnEvent = func(window.Event) { il.l.ScrollToRow(19) }
+				r.Handle(window.StateEvent{})
+			} else {
+				il.l.ScrollToRow(19)
+			}
+			r.Frame()
+			if _, ok := il.l.rows[19]; !ok {
+				t.Fatal("row 19 not shown")
+			}
+			for i, w := range il.l.rows {
+				if w == f {
+					t.Errorf("row 2's field is bound to row %d", i)
+				}
+			}
+			if r.Focus() == f {
+				t.Error("the field out of view keeps the focus")
+			}
+			// The input method's own commit, sent before it saw the
+			// reset, must reach no field.
+			r.Handle(window.IMEEvent{Commit: "にほん", CursorBegin: -1, CursorEnd: -1})
+			r.Frame()
+			il.check(t, "row2にほん")
+			if !slices.Contains(host.log, "disable") {
+				t.Errorf("host calls %q, want a disable", host.log)
+			}
+			if len(r.commits) != 0 {
+				t.Errorf("%d commits still queued", len(r.commits))
+			}
+		})
+	}
+}
+
+// TestIMEFocusTwiceInEvent checks review 6157 S1: a field that loses the
+// focus twice in one event (the user clicks B, a handler sends the
+// focus back to A and then opens something that takes it) keeps the
+// commit queued at the first loss.
+func TestIMEFocusTwiceInEvent(t *testing.T) {
+	host := &imeLogHost{testHost: newTestHost(400, 200)}
+	r := NewRoot(host, testTheme(t, Light))
+	a, b := NewTextField(""), NewTextField("")
+	a.SetText("a")
+	b.SetText("b")
+	var changes []string
+	a.OnChange = func(s string) { changes = append(changes, s) }
+	r.SetContent(Column(a, b).WithPadding(Pad(10)))
+	r.Frame()
+	composeIn(t, r, host, a)
+
+	r.OnEvent = func(window.Event) {
+		b.Focus()
+		a.Focus()
+		b.Focus()
+		if a.Text() != "a" {
+			t.Errorf("old field %q inside the handler, want the commit held", a.Text())
+		}
+	}
+	r.Handle(window.StateEvent{})
+	if a.Text() != "aにほん" {
+		t.Errorf("old field %q, want the preedit committed into it", a.Text())
+	}
+	if want := []string{"aにほん"}; !slices.Equal(changes, want) {
+		t.Errorf("OnChange calls %q, want %q", changes, want)
+	}
+	if r.Focus() != b {
+		t.Errorf("focus %v, want b", r.Focus())
+	}
+	if b.Text() != "b" {
+		t.Errorf("new field %q, want it untouched", b.Text())
+	}
+}
+
+// TestIMEFocusTwiceInEventArea is TestIMEFocusTwiceInEvent for a
+// TextArea, which keeps showing its preedit after losing the focus: the
+// second loss must not commit it twice.
+func TestIMEFocusTwiceInEventArea(t *testing.T) {
+	host := &imeLogHost{testHost: newTestHost(400, 300)}
+	r := NewRoot(host, testTheme(t, Light))
+	a, b := NewTextArea(), NewTextField("")
+	a.SetText("a")
+	b.SetText("b")
+	r.SetContent(Column(a, b).WithPadding(Pad(10)))
+	r.Frame()
+	a.Focus()
+	r.Frame()
+	r.Handle(window.IMEEvent{Preedit: "にほん", CursorBegin: -1, CursorEnd: -1})
+
+	r.OnEvent = func(window.Event) {
+		b.Focus()
+		a.Focus()
+		b.Focus()
+	}
+	r.Handle(window.StateEvent{})
+	if n := strings.Count(a.Text(), "にほん"); n != 1 || len(a.Text()) != len("aにほん") {
+		t.Errorf("area %q, want the preedit committed once", a.Text())
+	}
+}
+
+// TestIMEMoveToOtherRoot checks review 6157 N1: a composing field moved
+// by Add into a parent under another Root (or in no window) gets its
+// commit, and OnChange, once the Add has finished, not while the field
+// is already among the new parent's children without a parent or Root.
+func TestIMEMoveToOtherRoot(t *testing.T) {
+	for _, toWindow := range []bool{true, false} {
+		t.Run(fmt.Sprintf("toWindow=%v", toWindow), func(t *testing.T) {
+			host := &imeLogHost{testHost: newTestHost(400, 200)}
+			r := NewRoot(host, testTheme(t, Light))
+			f, g := textFieldWith("a"), NewLabel("g")
+			r.SetContent(Column(f, NewLabel("x")))
+			r.Frame()
+			composeIn(t, r, host, f)
+
+			p := Column()
+			var r2 *Root
+			if toWindow {
+				r2 = NewRoot(newTestHost(400, 200), testTheme(t, Light))
+				r2.SetContent(p)
+				r2.Frame()
+			}
+			calls := 0
+			f.OnChange = func(string) {
+				calls++
+				if f.WidgetBase().root != r2 {
+					t.Errorf("OnChange with root %p, want %p", f.WidgetBase().root, r2)
+				}
+				if !containsWidget(p.Children(), g) || g.WidgetBase().root != r2 {
+					t.Error("OnChange before the Add finished")
+				}
+			}
+			p.Add(f, g)
+			if calls != 1 {
+				t.Errorf("OnChange called %d times, want 1", calls)
+			}
+			if f.Text() != "aにほん" {
+				t.Errorf("field %q, want the preedit committed into it", f.Text())
+			}
+			if len(r.commits) != 0 || r.batch != 0 {
+				t.Errorf("old root: %d commits queued, batch %d", len(r.commits), r.batch)
+			}
+		})
 	}
 }
 

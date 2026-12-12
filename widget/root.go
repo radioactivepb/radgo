@@ -515,9 +515,12 @@ func (r *Root) Layers() []*Layer { return r.layers }
 // Focus returns the focused widget, or nil.
 func (r *Root) Focus() Widget { return r.focus }
 
-// SetFocus moves keyboard focus to w (nil clears it). Clearing it while
-// a layer has the keyboard is on purpose: Pop of that layer then leaves
-// the focus cleared.
+// SetFocus moves keyboard focus to w (nil clears it). If the field that
+// had the focus was composing with an input method, the composed text is
+// committed into it and its OnChange is called before SetFocus returns;
+// inside an event handler (see Handle) that happens when the handler
+// returns instead. Clearing the focus while a layer has the keyboard is
+// on purpose: Pop of that layer then leaves the focus cleared.
 func (r *Root) SetFocus(w Widget) {
 	if l := r.keyLayer(); l != nil {
 		l.cleared = w == nil
@@ -717,6 +720,20 @@ func radioStops(order []Widget, focus Widget) []Widget {
 		out = append(out, w)
 	}
 	return out
+}
+
+// focusWithin reports whether the focused widget is w or one of its
+// descendants. A nil Root has no focus.
+func (r *Root) focusWithin(w Widget) bool {
+	if r == nil {
+		return false
+	}
+	for x := r.focus; x != nil; x = x.WidgetBase().parent {
+		if x == w {
+			return true
+		}
+	}
+	return false
 }
 
 // forget drops references to a widget leaving the tree.
@@ -1489,6 +1506,12 @@ const overflowMargin = 32 // a dialog shadow (blur 18, dropped 6) fades out by 3
 
 // Handle feeds a window event to the tree. Events for other windows are
 // ignored.
+//
+// If a field that was composing with an input method loses the focus
+// while the event is handled (a click, Tab, or a Focus or SetFocus call
+// from a handler), the composed text is committed into it and its
+// OnChange is called when Handle is about to return, after the
+// handler, not inside it. Outside Handle the commit is immediate.
 func (r *Root) Handle(ev window.Event) {
 	// A focus move during the event (a click, Tab) queues the old
 	// field's commit; it is delivered when the event has been handled,

@@ -189,7 +189,7 @@ func (ww *x11Window) place(o PopupOptions) (x, y int) {
 	screen := gfx.Rect{X: (mon.X - float64(ox)) / s, Y: (mon.Y - float64(oy)) / s, W: mon.W / s, H: mon.H / s}
 	m := float64(o.Margin)
 	lx, ly := PlacePopup(anchor, o.Side, float64(o.Width), float64(o.Height), screen)
-	lx, ly = math.Round(lx-m), math.Round(ly-m)
+	lx, ly = popupOrigin(lx, m), popupOrigin(ly, m)
 	w.width, w.height = o.Width+2*o.Margin, o.Height+2*o.Margin
 	w.setPosition(int(lx), int(ly))
 	fw, fh := w.FramebufferSize()
@@ -201,6 +201,13 @@ func (ww *x11Window) place(o PopupOptions) (x, y int) {
 	p.winW, p.winH = clampPx(fw-2*off), clampPx(fh-2*off)
 	return ox + int(math.Round(lx*s)) + off, oy + int(math.Round(ly*s)) + off
 }
+
+// popupOrigin returns the window position, in logical units, of a popup
+// whose content is placed at v with a margin m around it. v is rounded
+// before the margin is subtracted, as axisSpan rounds a point on
+// Wayland: rounding v-m would round a negative half away from zero and
+// land one unit before Wayland (v=0.5, m=4).
+func popupOrigin(v, m float64) float64 { return math.Round(v) - m }
 
 // clipRect clips r to c; an r outside c becomes a point on c's edge.
 func clipRect(r, c gfx.Rect) gfx.Rect {

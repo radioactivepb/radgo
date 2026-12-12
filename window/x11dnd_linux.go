@@ -767,8 +767,27 @@ func (b *x11Backend) dndIdle() {
 // dispatched what is queued in the socket, so a source message that
 // came in while the app was busy for longer than the wait (a slow event
 // handler or frame) still counts (S4 of #47 comment 6444).
+//
+// What was read is not always all that is queued: Conn.Wait stops once
+// its packet channel is empty for a moment, and after a backlog larger
+// than the channel (a fast mouse's motion during a stall) the reader
+// refills it one packet at a time, so the source's message may still be
+// in the socket. So once the deadline has passed, a round trip reads
+// every event the server sent before its reply, they are dispatched,
+// and only then is the deadline checked again (S5 of #76 comment 6486).
+// It costs one round trip, only when the deadline has run out.
 func (b *x11Backend) dropExpired() {
-	if in := &b.dnd.in; in.win != nil && !in.goneAt.IsZero() && !time.Now().Before(in.goneAt) {
+	expired := func() bool {
+		in := &b.dnd.in
+		return in.win != nil && !in.goneAt.IsZero() && !time.Now().Before(in.goneAt)
+	}
+	if !expired() {
+		return
+	}
+	if b.c.Sync() == nil && b.c.Pending() {
+		b.dispatch(b.c.Events())
+	}
+	if expired() {
 		b.dropGone()
 	}
 }

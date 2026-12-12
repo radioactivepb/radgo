@@ -384,24 +384,29 @@ func TestX11DropMotionAtReleaseE2E(t *testing.T) {
 // drags with only the implicit grab of a press on its own window. After
 // the release the pointer moves over the app, and the XdndDrop comes
 // 30 ms later. The drop must arrive and be finished as accepted.
-func TestX11DropImplicitGrabE2E(t *testing.T) { dropImplicitGrab(t, 0) }
+func TestX11DropImplicitGrabE2E(t *testing.T) { dropImplicitGrab(t, 0, 0) }
 
 // TestX11DropStalledE2E (S4 of #47 comment 6444): as
 // TestX11DropImplicitGrabE2E, but the app's handler of the pointer event
 // after the release takes 1.3 s, longer than x11DropGoneWait. The
 // source's XdndDrop is queued in the socket by then; it must be read
-// before the source is taken as gone.
+// before the source is taken as gone. The flood case (S5 of #76 comment
+// 6486) queues 2000 ignored XdndPositions from another window before the
+// XdndDrop, more than the connection's 512-packet channel holds, as a
+// fast mouse's motion would during the stall.
 func TestX11DropStalledE2E(t *testing.T) {
 	if x11DropGoneWait != time.Second {
 		t.Fatalf("x11DropGoneWait %v: the stall below assumes 1s", x11DropGoneWait)
 	}
-	dropImplicitGrab(t, 1300*time.Millisecond)
+	t.Run("plain", func(t *testing.T) { dropImplicitGrab(t, 1300*time.Millisecond, 0) })
+	t.Run("flood", func(t *testing.T) { dropImplicitGrab(t, 1300*time.Millisecond, 2000) })
 }
 
 // dropImplicitGrab runs the implicit-grab drop; stall, when not 0, is
 // how long the app's handler of the pointer event after the release
-// takes.
-func dropImplicitGrab(t *testing.T, stall time.Duration) {
+// takes, and flood is how many XdndPositions from a window that is not
+// the drag's source are queued for the app before the XdndDrop.
+func dropImplicitGrab(t *testing.T, stall time.Duration, flood int) {
 	r := newDragRig(t, nil)
 	r.app.set(x11MimeUTF8, nil)
 	sc, err := x11.Dial()
@@ -457,6 +462,11 @@ func dropImplicitGrab(t *testing.T, stall time.Duration) {
 	// The motion reached the app: the grab is over.
 	r.pointerIn(t, "pointer event after the source's release")
 	time.Sleep(30 * time.Millisecond)
+	for range flood {
+		// Another source's positions: ignored, and they do not show
+		// that the drag's source is alive.
+		sc.SendEvent(false, r.id, 0, p.as.PositionMsg(r.id, gw, 152, 130, 0, p.as.ActionCopy))
+	}
 	p.send(r.id, p.as.DropMsg(r.id, src, 0))
 	if fin := p.msg(t, x11.DndFinished); !fin.Accept || fin.Action != p.as.ActionCopy {
 		t.Errorf("finished %+v: want an accepted copy", fin)

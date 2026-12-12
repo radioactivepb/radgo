@@ -153,8 +153,13 @@ type selAtoms struct {
 
 type ownedSel struct {
 	text string
-	time uint32 // when it was acquired
-	ok   bool
+	// data is text as bytes, made once by Set and never written to:
+	// every answer and every outgoing INCR transfer shares it instead of
+	// copying the text per request. latin1 is the STRING form, made on
+	// the first request for it.
+	data, latin1 []byte
+	time         uint32 // when it was acquired
+	ok           bool
 }
 
 // incrOut is an incremental transfer to another client.
@@ -183,9 +188,21 @@ type Selections struct {
 	// Timeout is how long a reader waits for each step of the owner's
 	// answer, and how long an outgoing INCR transfer may stall.
 	Timeout time.Duration
-	// Limit bounds the time a whole incremental read may take, however
-	// steadily the owner sends.
+	// Limit bounds the time a whole read (Get) may take, however
+	// steadily the owner answers.
 	Limit time.Duration
+
+	// Pump, if set, is offered every event that arrives while Set or
+	// Get waits for the server or the selection's owner and that is not
+	// selection business (Handle takes that). It returns true if it
+	// handled the event, which then leaves the queue; the others stay
+	// queued, in order, for the caller's next Events. Pump runs on the
+	// goroutine that called Set or Get, inside Conn.WaitEvent: it may
+	// send requests but must not wait for replies or events, and must
+	// not call Set or Get. The window backend uses it to answer
+	// _NET_WM_PING and repaint exposed areas while a slow owner keeps
+	// the app's goroutine in Get.
+	Pump func(ev []byte) bool
 }
 
 // NewSelections makes the selection window.
@@ -212,9 +229,10 @@ func NewSelections(c *Conn) (*Selections, error) {
 // Window returns the window that owns and receives selections.
 func (s *Selections) Window() uint32 { return s.win }
 
-// maxOutgoing bounds the outgoing INCR transfers running at once. Each
-// holds its own copy of the text, so without a bound one client asking
-// on many properties would cost that many copies until Expire.
+// maxOutgoing bounds the outgoing INCR transfers running at once. They
+// share the owned text, but each keeps the text of the selection it was
+// asked for alive (an older copy after a new Set) and costs the
+// requestor's event mask, until it ends or Expire drops it.
 const maxOutgoing = 16
 
 // Watch records that this client selects mask on win, a window it does
@@ -307,7 +325,7 @@ func (s *Selections) Set(primary bool, text string) error {
 	if owner != s.win {
 		return errors.New("x11: could not take the selection")
 	}
-	s.own[i] = ownedSel{text, t, true}
+	s.own[i] = ownedSel{text: text, data: []byte(text), time: t, ok: true}
 	return nil
 }
 
@@ -327,12 +345,16 @@ func (s *Selections) Owned(primary bool) (string, bool) {
 // serverTime gets a current server time stamp from a PropertyNotify, as
 // the ICCCM suggests, by appending nothing to a property.
 func (s *Selections) serverTime() (uint32, error) {
+	return s.serverTimeBy(time.Now().Add(s.Timeout))
+}
+
+func (s *Selections) serverTimeBy(deadline time.Time) (uint32, error) {
 	seq, err := s.c.changeProperty(2, s.win, s.atoms.stamp, AtomInteger, 8, nil)
 	if err != nil {
 		return 0, err
 	}
 	var t uint32
-	err = s.wait(func(ev []byte) bool {
+	err = s.waitUntil(deadline, func(ev []byte) bool {
 		if Code(ev) != EvPropertyNotify || s.c.EventSeq(ev) < seq {
 			return false
 		}
@@ -346,33 +368,62 @@ func (s *Selections) serverTime() (uint32, error) {
 	return t, err
 }
 
-// wait waits up to Timeout for an event match accepts, serving other
-// clients' selection requests meanwhile, so two clients reading each
-// other's selections do not stall.
-func (s *Selections) wait(match func(ev []byte) bool) error {
-	return s.waitUntil(time.Now().Add(s.Timeout), match)
-}
-
+// waitUntil waits until deadline for an event match accepts. Meanwhile
+// it serves other clients' selection requests, so two clients reading
+// each other's selections do not stall, and offers every other event
+// to Pump.
 func (s *Selections) waitUntil(deadline time.Time, match func(ev []byte) bool) error {
 	return s.c.WaitEvent(deadline, func(ev []byte) (take, stop bool) {
 		if match(ev) {
 			return true, true
 		}
-		return s.Handle(ev), false
+		if s.Handle(ev) {
+			return true, false
+		}
+		return s.Pump != nil && s.Pump(ev), false
 	})
 }
+
+// readClock is the deadline of one Get: Timeout after the last step
+// the server or the owner answered, and never past Limit from the
+// start, whatever the number of targets tried and INCR chunks read.
+type readClock struct {
+	timeout time.Duration
+	last    time.Time // the start, or the last answer that counted
+	end     time.Time // start + Limit
+}
+
+func (r *readClock) deadline() time.Time { return minTime(r.last.Add(r.timeout), r.end) }
+
+// progress pushes the deadline out after an answer.
+func (r *readClock) progress() { r.last = time.Now() }
 
 // Get returns the text of the clipboard (or the primary selection),
 // whoever owns it. It returns ErrNoSelection when nobody does or the
 // owner refuses to give text, and ErrTimeout when the owner does not
 // answer.
+//
+// Get waits on the caller's goroutine, serving selection requests and
+// offering other events to Pump. It returns within Limit of its start,
+// and within Timeout of the last answer from the server or the owner
+// (the time stamp, the answer to a conversion, an INCR chunk that adds
+// data), so an owner that never answers costs Timeout.
 func (s *Selections) Get(primary bool) (string, error) {
 	sel, i := s.atom(primary)
 	if s.own[i].ok {
 		return s.own[i].text, nil
 	}
+	now := time.Now()
+	clock := &readClock{timeout: s.Timeout, last: now, end: now.Add(s.Limit)}
+	// One time stamp serves every target: an answer is matched on the
+	// target too.
+	t, err := s.serverTimeBy(clock.deadline())
+	if err != nil {
+		return "", err
+	}
+	clock.progress()
 	for _, target := range []uint32{s.atoms.utf8, AtomString} {
-		typ, data, err := s.convert(sel, target)
+		typ, data, err := s.convert(clock, sel, target, t)
 		if errors.Is(err, ErrNoSelection) {
 			continue
 		}
@@ -418,24 +469,20 @@ func toLatin1(s string) []byte {
 }
 
 // convert has sel's owner store it as target on our window and reads it,
-// incrementally if the owner wants.
+// incrementally if the owner wants, by clock's deadline.
 //
-// The request carries a real time stamp, and only the answer to it is
-// taken: same selection, target and time (owners that answer with
+// The request carries the real time stamp t, and only the answer to it
+// is taken: same selection, target and time (owners that answer with
 // CurrentTime are let through), and the property asked for or None. A
 // late answer to an earlier request that timed out is left alone.
-func (s *Selections) convert(sel, target uint32) (uint32, []byte, error) {
+func (s *Selections) convert(clock *readClock, sel, target, t uint32) (uint32, []byte, error) {
 	c, prop := s.c, s.atoms.prop
-	t, err := s.serverTime()
-	if err != nil {
-		return 0, nil, err
-	}
 	seq, err := c.convertSelection(s.win, sel, target, prop, t)
 	if err != nil {
 		return 0, nil, err
 	}
 	var n SelectionNotifyEvent
-	err = s.wait(func(ev []byte) bool {
+	err = s.waitUntil(clock.deadline(), func(ev []byte) bool {
 		if Code(ev) != EvSelectionNotify || c.EventSeq(ev) < seq {
 			return false
 		}
@@ -446,6 +493,7 @@ func (s *Selections) convert(sel, target uint32) (uint32, []byte, error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	clock.progress()
 	if n.Property == 0 {
 		return 0, nil, ErrNoSelection
 	}
@@ -459,17 +507,14 @@ func (s *Selections) convert(sel, target uint32) (uint32, []byte, error) {
 	// INCR: deleting the property asked for the first chunk; each chunk
 	// comes as a new value, and an empty one ends the transfer.
 	//
-	// This runs on the UI thread, so the whole transfer has one deadline:
-	// Timeout from the last chunk that added data, and never more than
-	// Limit from the start. A new value that is gone again when read, or
-	// that adds nothing, does not push the deadline out.
-	start := time.Now()
-	limit := start.Add(s.Limit)
-	deadline := minTime(start.Add(s.Timeout), limit)
+	// This runs on the UI thread, so the transfer is under the Get's
+	// clock: Timeout from the last chunk that added data, and never past
+	// Limit from the start of the Get. A new value that is gone again
+	// when read, or that adds nothing, does not push the deadline out.
 	var data []byte
 	typ := uint32(0)
 	for {
-		err := s.waitUntil(deadline, func(ev []byte) bool {
+		err := s.waitUntil(clock.deadline(), func(ev []byte) bool {
 			if Code(ev) != EvPropertyNotify || c.EventSeq(ev) < delSeq {
 				return false
 			}
@@ -495,7 +540,7 @@ func (s *Selections) convert(sel, target uint32) (uint32, []byte, error) {
 		}
 		typ = p.Type
 		data = append(data, p.Value...)
-		deadline = minTime(time.Now().Add(s.Timeout), limit)
+		clock.progress()
 	}
 }
 
@@ -648,8 +693,9 @@ func (s *Selections) targets() []uint32 {
 }
 
 // convertOwned returns the property type, format and data for the owned
-// text converted to target, or false if it can't be.
-func (s *Selections) convertOwned(o ownedSel, target uint32) (typ uint32, format uint8, data []byte, ok bool) {
+// text converted to target, or false if it can't be. Text answers share
+// o's bytes; the caller must not write to them.
+func (s *Selections) convertOwned(o *ownedSel, target uint32) (typ uint32, format uint8, data []byte, ok bool) {
 	a := &s.atoms
 	switch target {
 	case a.targets:
@@ -661,11 +707,14 @@ func (s *Selections) convertOwned(o ownedSel, target uint32) (typ uint32, format
 	case a.timestamp:
 		return AtomInteger, 32, le.AppendUint32(nil, o.time), true
 	case a.utf8, a.text:
-		return a.utf8, 8, []byte(o.text), true
+		return a.utf8, 8, o.data, true
 	case a.mimeUTF8, a.mimeText:
-		return target, 8, []byte(o.text), true
+		return target, 8, o.data, true
 	case AtomString:
-		return AtomString, 8, toLatin1(o.text), true
+		if o.latin1 == nil {
+			o.latin1 = toLatin1(o.text)
+		}
+		return AtomString, 8, o.latin1, true
 	}
 	return 0, 0, nil, false
 }
@@ -678,12 +727,12 @@ func (s *Selections) serve(r SelectionRequestEvent) {
 	}
 	n := SelectionNotifyEvent{Time: r.Time, Requestor: r.Requestor, Selection: r.Selection, Target: r.Target}
 	defer func() { s.c.SendEvent(false, r.Requestor, 0, selectionNotify(n)) }()
-	var o ownedSel
+	o := &ownedSel{}
 	switch r.Selection {
 	case s.atoms.clipboard:
-		o = s.own[0]
+		o = &s.own[0]
 	case AtomPrimary:
-		o = s.own[1]
+		o = &s.own[1]
 	}
 	// The requestor id comes from the other client. Serving it may write
 	// a property and, for INCR, set and later clear our event mask on

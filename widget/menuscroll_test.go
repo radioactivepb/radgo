@@ -2,9 +2,11 @@ package widget
 
 import (
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radui-go/a11y"
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/window"
 )
@@ -265,5 +267,199 @@ func TestDropdownTallScrolls(t *testing.T) {
 	press(r, window.KeyEnter, 0)
 	if got != 24 {
 		t.Fatalf("picked %d, want 24", got)
+	}
+}
+
+// tallMenuWithSub is a 30-item menu whose item i opens a submenu.
+func tallMenuWithSub(i int, picked *string) []*MenuItem {
+	items := tallMenu(30, picked)
+	items[i].Action = nil
+	items[i].Submenu = []*MenuItem{{Label: "Sub A"}, {Label: "Sub B"}}
+	return items
+}
+
+// Scrolling a menu closes its open submenu, which would otherwise stay
+// beside rows it no longer belongs to (review of #56, finding 1).
+func TestMenuScrollClosesSubmenu(t *testing.T) {
+	cases := []struct {
+		name   string
+		scroll func(r *Root, m *menu)
+	}{
+		{"wheel", func(r *Root, m *menu) {
+			wr := m.WindowRect()
+			// A small touchpad scroll over the submenu's own row: the
+			// row stays under the pointer, which kept the child open.
+			y := wr.Y + (m.rowY[3]+m.rowY[4])/2
+			r.Handle(window.ScrollEvent{X: wr.X + wr.W/2, Y: y, DY: 0.2, Precise: true})
+		}},
+		{"arrow", func(r *Root, m *menu) {
+			now := time.Unix(1000, 0)
+			r.clock = func() time.Time { return now }
+			wr := m.WindowRect()
+			move(r, wr.X+wr.W/2, wr.Y+wr.H-menuPad-menuArrowH/2)
+			for k := 0; k < 5; k++ {
+				now = now.Add(50 * time.Millisecond)
+				r.Frame()
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			host := newTestHost(400, 220)
+			host.scale = 1.5
+			r := NewRoot(host, testTheme(t, Light))
+			r.SetContent(NewLabel("content"))
+			r.Frame()
+			picked := new(string)
+			r.PopupMenu(tallMenuWithSub(3, picked), gfx.Point{X: 10, Y: 0}, nil)
+			r.Frame()
+			m := r.Focus().(*menu)
+			if !m.scrolling {
+				t.Fatal("menu does not scroll")
+			}
+			wr := m.WindowRect()
+			move(r, wr.X+wr.W/2, wr.Y+(m.rowY[3]+m.rowY[4])/2)
+			r.Frame()
+			if m.child == nil {
+				t.Fatal("submenu did not open on hover")
+			}
+			before := m.scroll
+			tc.scroll(r, m)
+			r.Frame()
+			if m.scroll == before {
+				t.Fatal("menu did not scroll")
+			}
+			if m.child != nil {
+				t.Fatalf("submenu still open after the menu scrolled %v px", m.scroll-before)
+			}
+		})
+	}
+}
+
+// At a fractional scale every scroll offset is whole device pixels, as
+// scrollState keeps them (commit 950f822; review of #56, finding 2).
+func TestMenuScrollDevicePixels(t *testing.T) {
+	r, m, _ := openTallMenu(t)
+	const sc = 1.5
+	whole := func(what string) {
+		t.Helper()
+		if v := m.scroll * sc; math.Abs(v-math.Round(v)) > 1e-9 {
+			t.Fatalf("%s: scroll %v is %v device px", what, m.scroll, v)
+		}
+		if v := m.maxScroll() * sc; math.Abs(v-math.Round(v)) > 1e-9 {
+			t.Fatalf("%s: max scroll %v is %v device px", what, m.maxScroll(), v)
+		}
+	}
+	wr := m.WindowRect()
+	cx, cy := wr.X+wr.W/2, wr.Y+wr.H/2
+	move(r, cx, cy)
+	for k := 0; k < 5; k++ {
+		r.Handle(window.ScrollEvent{X: cx, Y: cy, DY: 0.37, Precise: true})
+		if m.scroll == 0 {
+			t.Fatal("precise scroll did not move the menu")
+		}
+		whole("precise scroll")
+	}
+	// The arrow steps half a row: 13 px, 19.5 device px.
+	if v := m.rowStep() / 2 * sc; v == math.Round(v) {
+		t.Logf("arrow step %v device px is whole; the arrow case checks nothing new", v)
+	}
+	press(r, window.KeyHome, 0)
+	now := time.Unix(1000, 0)
+	r.clock = func() time.Time { return now }
+	move(r, cx, wr.Y+wr.H-menuPad-menuArrowH/2)
+	for k := 0; k < 500 && m.scroll < m.maxScroll(); k++ {
+		now = now.Add(50 * time.Millisecond)
+		r.Frame()
+		whole("arrow step")
+	}
+	if m.scroll != m.maxScroll() {
+		t.Fatalf("arrow stopped at %v of %v", m.scroll, m.maxScroll())
+	}
+	// Keyboard: every row it reveals is wholly in view and on the grid.
+	move(r, cx, cy)
+	press(r, window.KeyHome, 0)
+	for i := 1; i < 30; i++ {
+		press(r, window.KeyDown, 0)
+		whole("Down")
+		if !menuRowVisible(m, i) {
+			t.Fatalf("Down %d: row not wholly visible", i)
+		}
+	}
+}
+
+// Up with nothing highlighted goes to the last enabled item, and Page
+// Up to the last too (review of #56, finding 3).
+func TestMenuUpFromNothing(t *testing.T) {
+	for _, key := range []window.Key{window.KeyUp, window.KeyPageUp} {
+		for _, disabled := range []int{-1, 4, 3} {
+			r, _ := newTestRoot(t, 400, 300, NewLabel("x"))
+			picked := ""
+			items := tallMenu(5, &picked)
+			want := 4
+			if disabled == 4 {
+				items[4].Disabled = true
+				want = 3
+			} else if disabled == 3 {
+				items[3].Separator = true
+			}
+			r.PopupMenu(items, gfx.Point{X: 10, Y: 10}, nil)
+			r.Frame()
+			m := r.Focus().(*menu)
+			if m.hover != -1 {
+				t.Fatalf("menu opened with hover %d", m.hover)
+			}
+			press(r, key, 0)
+			if m.hover != want {
+				t.Errorf("key %v from nothing (item %d off): hover %d, want %d (the last enabled)", key, disabled, m.hover, want)
+			}
+		}
+	}
+	r, _ := newTestRoot(t, 400, 300, NewLabel("x"))
+	picked := ""
+	r.PopupMenu(tallMenu(5, &picked), gfx.Point{X: 10, Y: 10}, nil)
+	r.Frame()
+	m := r.Focus().(*menu)
+	press(r, window.KeyDown, 0)
+	if m.hover != 0 {
+		t.Errorf("Down from nothing: hover %d, want 0", m.hover)
+	}
+}
+
+// Accessibility: rows scrolled out of the view band are offscreen, and
+// a row partly under an arrow band reports only its shown part.
+func TestMenuScrollAccessBounds(t *testing.T) {
+	r, m, _ := openTallMenu(t)
+	wr := m.WindowRect()
+	cx, cy := wr.X+wr.W/2, wr.Y+wr.H/2
+	move(r, cx, cy)
+	r.Handle(window.ScrollEvent{X: cx, Y: cy, DY: 0.5, Precise: true})
+	r.Frame()
+	top, vh := m.view()
+	tr := r.AccessTree("M")
+	mn := find(tr, a11y.RoleMenu, "")
+	if mn == nil || len(mn.Children) != 30 {
+		t.Fatalf("menu node %v", mn)
+	}
+	partial := 0
+	for i, id := range mn.Children {
+		n := tr.Nodes[id]
+		shown := m.rowY[i+1] > top && m.rowY[i] < top+vh
+		if off := n.States&a11y.Offscreen != 0; off == shown {
+			t.Errorf("row %d: offscreen %v, shown %v", i, off, shown)
+		}
+		if !shown {
+			continue
+		}
+		y0, y1 := n.Bounds.Y-wr.Y, n.Bounds.Y+n.Bounds.H-wr.Y
+		if y0 < top-1e-9 || y1 > top+vh+1e-9 {
+			t.Errorf("row %d bounds %v..%v outside the view %v..%v", i, y0, y1, top, top+vh)
+		}
+		if y1-y0 < m.rowY[i+1]-m.rowY[i]-1e-9 {
+			partial++
+		}
+	}
+	if partial == 0 {
+		t.Error("no row partly under an arrow band; scroll the test further")
 	}
 }

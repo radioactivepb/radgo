@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"math"
 	"time"
 
 	"git.radon.win/radon/radui-go/gfx"
@@ -131,13 +132,35 @@ func (m *menu) view() (top, h float64) {
 	return menuPad + menuArrowH, max(0, m.rect.H-2*menuPad-2*menuArrowH)
 }
 
-// maxScroll is the furthest the rows can scroll.
+// scale is the device pixels per logical pixel the menu is drawn at:
+// its native popup's, else the root's, else 1.
+func (m *menu) scale() float64 {
+	if m.layer != nil && m.layer.win != nil {
+		if v := m.layer.win.Scale(); v > 0 {
+			return v
+		}
+	}
+	if r := m.Root(); r != nil {
+		if v := r.host.Scale(); v > 0 {
+			return v
+		}
+	}
+	return 1
+}
+
+// maxScroll is the furthest the rows can scroll, on whole device pixels
+// like every other offset (scrollState.max). Unlike scrollState it
+// rounds up: a menu's height is whole logical pixels, so at a
+// fractional scale its view band can end on half a device pixel, and
+// rounding down would leave the last item that much cut off. Rounding
+// up shows it whole, with under one device pixel of space below it.
 func (m *menu) maxScroll() float64 {
 	if !m.scrolling {
 		return 0
 	}
 	_, vh := m.view()
-	return max(0, m.contentH()-vh)
+	sc := m.scale()
+	return max(0, math.Ceil((m.contentH()-vh)*sc-1e-6)/sc)
 }
 
 // layoutRows places the rows for the menu's height and scroll offset.
@@ -146,7 +169,7 @@ func (m *menu) layoutRows() {
 	// Half a pixel of slack: a menu given its measured height, rounded,
 	// does not scroll.
 	m.scrolling = total > m.rect.H-2*menuPad+0.5
-	m.scroll = clamp(m.scroll, 0, m.maxScroll())
+	m.scroll = m.snapScroll(m.scroll)
 	top, _ := m.view()
 	y := top - m.scroll
 	m.rowY = m.rowY[:0]
@@ -157,12 +180,23 @@ func (m *menu) layoutRows() {
 	m.rowY = append(m.rowY, y)
 }
 
+// snapScroll returns offset y rounded to whole device pixels and
+// clamped to the scrollable range, as scrollState.snap does: the rows
+// and their text stay on the pixel grid at fractional scales.
+func (m *menu) snapScroll(y float64) float64 {
+	sc := m.scale()
+	return clamp(math.Round(y*sc)/sc, 0, m.maxScroll())
+}
+
 // scrollTo scrolls the rows to offset y and reports whether they moved.
+// An open submenu is closed when they do, as GTK and Qt do: it would
+// otherwise stay beside rows it does not belong to.
 func (m *menu) scrollTo(y float64) bool {
-	y = clamp(y, 0, m.maxScroll())
+	y = m.snapScroll(y)
 	if y == m.scroll {
 		return false
 	}
+	m.closeChild()
 	m.scroll = y
 	m.layoutRows()
 	m.Invalidate()
@@ -177,10 +211,13 @@ func (m *menu) ensureVisible(i int) {
 		return
 	}
 	top, vh := m.view()
+	// Round away from the row, so that snapping to device pixels never
+	// leaves part of it hidden.
+	sc := m.scale()
 	if y := m.rowY[i]; y < top {
-		m.scrollTo(m.scroll - (top - y))
+		m.scrollTo(math.Floor((m.scroll-(top-y))*sc+1e-6) / sc)
 	} else if y1 := m.rowY[i+1]; y1 > top+vh {
-		m.scrollTo(m.scroll + y1 - (top + vh))
+		m.scrollTo(math.Ceil((m.scroll+y1-(top+vh))*sc-1e-6) / sc)
 	}
 }
 
@@ -379,6 +416,9 @@ func (m *menu) activate(i int) {
 func (m *menu) move(d int) {
 	n := len(m.items)
 	i := m.hover
+	if i < 0 && d < 0 {
+		i = n // nothing highlighted: Up starts at the last item
+	}
 	for k := 0; k < n; k++ {
 		i = (i + d + n) % n
 		if m.enabled(i) {
@@ -418,7 +458,7 @@ func (m *menu) jump(i, d int) {
 // page moves the hover about one view height in direction d.
 func (m *menu) page(d int) {
 	_, vh := m.view()
-	if m.hover < 0 { // nothing highlighted: start at the end, as Up and Down do
+	if m.hover < 0 { // nothing highlighted: Page Down starts at the first item, Page Up at the last, as Down and Up do
 		if d > 0 {
 			m.jump(0, 1)
 		} else {

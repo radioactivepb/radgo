@@ -20,16 +20,19 @@ type winDesktop struct {
 }
 
 func newDesktop(a *App) desktop {
-	b, ok := a.be.(*winBackend)
+	wa, ok := a.be.(winApp)
 	if !ok {
 		return nil
 	}
+	b := wa.b
 	d := &winDesktop{b: b}
-	b.desk = d
-	d.look = readAppearance()
-	for _, ww := range b.windows {
-		d.styleWindow(ww)
-	}
+	b.ui.call(func() {
+		b.desk = d
+		d.look = readAppearance()
+		for _, ww := range b.windows {
+			d.styleWindow(ww)
+		}
+	})
 	a.push(d.look)
 	return d
 }
@@ -97,14 +100,18 @@ func (d *winDesktop) appearance() AppearanceEvent { return d.look }
 func (d *winDesktop) windowClosed(*Window) {}
 func (d *winDesktop) close()               {}
 
-// fileDialog runs the common dialog modally; it pumps messages for the
-// app's windows until the user answers.
+// fileDialog runs the common dialog modally on the UI thread; it pumps
+// messages for the app's windows until the user answers.
 func (d *winDesktop) fileDialog(w *Window, id int, fd FileDialog) {
-	ev := FileDialogEvent{Window: w, ID: id, Filter: -1}
 	var owner win32.HWND
-	if ww, ok := w.be.(*winWindow); ok {
-		owner = ww.hwnd
+	if h, ok := w.be.(winWin); ok {
+		owner = h.ww.hwnd
 	}
+	d.b.ui.call(func() { d.runFileDialog(w, owner, id, fd) })
+}
+
+func (d *winDesktop) runFileDialog(w *Window, owner win32.HWND, id int, fd FileDialog) {
+	ev := FileDialogEvent{Window: w, ID: id, Filter: -1}
 	var err error
 	if fd.Mode == OpenFolder {
 		var p string

@@ -685,6 +685,9 @@ func (f *TextField) TextInputSpec() window.TextInputSpec {
 	return f.ed.spec(w.X+x, w.Y+y)
 }
 
+// preeditText returns the preedit the field shows, for Root.endComposition.
+func (f *TextField) preeditText() string { return f.ed.preedit }
+
 // IME applies an input method update.
 func (f *TextField) IME(e window.IMEEvent) {
 	f.ed.ime(e)
@@ -697,6 +700,9 @@ func (a *TextArea) TextInputSpec() window.TextInputSpec {
 	x, y := a.textOrigin()
 	return a.ed.spec(w.X+x, w.Y+y)
 }
+
+// preeditText returns the preedit the area shows, for Root.endComposition.
+func (a *TextArea) preeditText() string { return a.ed.preedit }
 
 // IME applies an input method update.
 func (a *TextArea) IME(e window.IMEEvent) {

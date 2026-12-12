@@ -188,8 +188,7 @@ func (ww *x11Window) place(o PopupOptions) (x, y int) {
 	mon := b.monitorAt(int(ax), int(ay))
 	screen := gfx.Rect{X: (mon.X - float64(ox)) / s, Y: (mon.Y - float64(oy)) / s, W: mon.W / s, H: mon.H / s}
 	m := float64(o.Margin)
-	lx, ly := PlacePopup(anchor, o.Side, float64(o.Width), float64(o.Height), screen)
-	lx, ly = popupOrigin(lx, m), popupOrigin(ly, m)
+	lx, ly := x11PopupPos(anchor, o.Side, float64(o.Width), float64(o.Height), screen, m)
 	w.width, w.height = o.Width+2*o.Margin, o.Height+2*o.Margin
 	w.setPosition(int(lx), int(ly))
 	fw, fh := w.FramebufferSize()
@@ -200,6 +199,22 @@ func (ww *x11Window) place(o PopupOptions) (x, y int) {
 	p.offX, p.offY = off, off
 	p.winW, p.winH = clampPx(fw-2*off), clampPx(fh-2*off)
 	return ox + int(math.Round(lx*s)) + off, oy + int(math.Round(ly*s)) + off
+}
+
+// x11PopupPos returns the window position, in logical units, of a popup
+// of content size w by h with a margin m around it. The empty axes of a
+// point anchor are rounded first, so PlacePopup returns whole numbers
+// (away from slides) and Above and Left, which subtract the popup size
+// from the point, round a negative half as axisSpan does on Wayland.
+func x11PopupPos(anchor gfx.Rect, side PopupSide, w, h float64, screen gfx.Rect, m float64) (x, y float64) {
+	if anchor.W <= 0 {
+		anchor.X = math.Round(anchor.X)
+	}
+	if anchor.H <= 0 {
+		anchor.Y = math.Round(anchor.Y)
+	}
+	x, y = PlacePopup(anchor, side, w, h, screen)
+	return popupOrigin(x, m), popupOrigin(y, m)
 }
 
 // popupOrigin returns the window position, in logical units, of a popup

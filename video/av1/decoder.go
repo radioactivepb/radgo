@@ -361,15 +361,17 @@ func (d *Decoder) tileGroup(data []byte) error {
 			if pos+h.tileSizeBytes > len(data) {
 				return errTruncated
 			}
-			size = 0
+			// In uint64: four size bytes overflow an int on 32-bit targets.
+			var sz uint64
 			for i := 0; i < h.tileSizeBytes; i++ {
-				size |= int(data[pos+i]) << (8 * i)
+				sz |= uint64(data[pos+i]) << (8 * i)
 			}
-			size++
+			sz++
 			pos += h.tileSizeBytes
-			if size > len(data)-pos {
+			if sz > uint64(len(data)-pos) {
 				return errTruncated
 			}
+			size = int(sz)
 		}
 		t := d.cur
 		t.miRowStart = h.miRowStarts[tileRow]

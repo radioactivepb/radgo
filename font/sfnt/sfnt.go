@@ -5,7 +5,20 @@
 //
 // Coordinates are in font units (see UnitsPerEm) with y pointing up, as in
 // the font file. WOFF and WOFF2 must be unwrapped to plain sfnt bytes first.
-// CFF2 (variable OpenType) outlines and font variations are not supported.
+//
+// # Variable fonts
+//
+// Variable TrueType fonts are supported: Axes and NamedInstances read
+// fvar, and Instance returns the font at chosen axis values (normalized
+// through avar, versions 1 and 2), whose outlines have the gvar deltas
+// applied (with interpolation of untouched points and the phantom
+// points), whose advances have the HVAR deltas (or the phantom points'
+// when there is no HVAR) and whose Metrics have the MVAR deltas. The
+// results match HarfBuzz's. A Font from Parse is the default instance.
+// Not covered: CFF2 outlines (Parse refuses CFF2-only fonts), variations
+// of kerning and of the GDEF, GPOS, GSUB and COLR tables (font/shape and
+// font/color read those), vertical metrics (VVAR) and Subset, which
+// always writes the default instance.
 //
 // # Status
 //
@@ -16,6 +29,8 @@ package sfnt
 import (
 	"errors"
 	"fmt"
+	"math"
+	"sync"
 
 	"git.radon.win/radon/radlib-go/internal/errs"
 )
@@ -106,6 +121,9 @@ type Font struct {
 	cff                   *cffFont
 	kern                  data
 	gpos                  *gposKern
+
+	vf   *varFont  // variation tables, nil for a static font
+	inst *instance // nil for a Font from Parse
 }
 
 // Collection is a TrueType/OpenType collection (.ttc or .otc).
@@ -265,6 +283,7 @@ func (f *Font) parseTables() error {
 	if g := f.tables[tag("GPOS")]; g != nil {
 		f.gpos = parseGPOSKern(g)
 	}
+	f.vf = parseVariations(f)
 	return nil
 }
 
@@ -322,6 +341,9 @@ type Metrics struct {
 
 // Metrics returns the font's vertical metrics. It uses the OS/2 typographic
 // values when the font asks for them (USE_TYPO_METRICS), otherwise hhea.
+// At an instance of a variable font the MVAR deltas for the ascender,
+// descender, line gap, cap height and x-height are added, as HarfBuzz
+// adds them; Bounds stays the default instance's head table box.
 func (f *Font) Metrics() Metrics {
 	m := Metrics{
 		Ascent:  int(f.hhea.i16(4)),
@@ -337,6 +359,20 @@ func (f *Font) Metrics() Metrics {
 			m.XHeight, m.CapHeight = int(f.os2.i16(86)), int(f.os2.i16(88))
 		}
 	}
+	if f.varied() && f.vf.mvar != nil {
+		add := func(v *int, t string) {
+			*v = int(math.Round(float64(*v) + float64(f.vf.mvar.delta(tag(t), f.inst.mvar))))
+		}
+		add(&m.Ascent, "hasc")
+		add(&m.Descent, "hdsc")
+		add(&m.LineGap, "hlgp")
+		if m.XHeight != 0 {
+			add(&m.XHeight, "xhgt")
+		}
+		if m.CapHeight != 0 {
+			add(&m.CapHeight, "cpht")
+		}
+	}
 	return m
 }
 
@@ -350,7 +386,10 @@ type Style struct {
 	ItalicAngle float64
 }
 
-// Style returns the font's style flags.
+// Style returns the font's style flags. At an instance of a variable font
+// (see Instance), Weight is the "wght" axis value and ItalicAngle the
+// "slnt" one, when the font has those axes, as fontTools' instancer
+// writes them into a static instance.
 func (f *Font) Style() Style {
 	s := Style{Weight: 400, Italic: f.macStyle&2 != 0}
 	if len(f.os2) >= 64 {
@@ -363,12 +402,78 @@ func (f *Font) Style() Style {
 		s.ItalicAngle = float64(int32(f.post.u32(4))) / 65536
 		s.FixedPitch = f.post.u32(12) != 0
 	}
+	if f.inst != nil {
+		for i, a := range f.vf.axes {
+			switch a.Tag {
+			case "wght":
+				s.Weight = int(math.Round(min(max(f.inst.user[i], 1), 1000)))
+			case "slnt":
+				s.ItalicAngle = min(max(f.inst.user[i], -90), 90)
+			}
+		}
+	}
 	return s
 }
 
 // GlyphAdvance returns the horizontal advance width and left side bearing
-// of a glyph.
+// of a glyph. At an instance of a variable font (see Instance) the
+// advance has the HVAR delta added or, without HVAR, comes from the gvar
+// phantom points, and the left side bearing is the varied outline's
+// xMin unless HVAR has a left side bearing map; that costs a glyph load,
+// so call AdvanceWidth when only the advance is needed.
 func (f *Font) GlyphAdvance(g GlyphID) (advance, lsb int) {
+	if !f.varied() || int(g) >= f.numGlyphs {
+		return f.hmtxMetrics(g)
+	}
+	advance = f.AdvanceWidth(g)
+	_, lsb = f.hmtxMetrics(g)
+	if h := f.vf.hvar; h != nil && h.lsbMap != nil {
+		o, i := h.lsbMap.lookup(int(g))
+		return advance, lsb + int(math.Round(float64(h.store.delta(o, i, f.inst.hvar))))
+	}
+	if f.glyf == nil || f.vf.gvar == nil {
+		return advance, lsb
+	}
+	o := outlinePool.Get().(*Outline)
+	defer outlinePool.Put(o)
+	if err := f.LoadGlyph(g, o); err == nil && len(o.Segments) > 0 {
+		xMin, _, _, _ := o.Bounds()
+		lsb = int(math.Round(float64(xMin)))
+	}
+	return advance, lsb
+}
+
+var outlinePool = sync.Pool{New: func() any { return new(Outline) }}
+
+// AdvanceWidth returns the horizontal advance width of a glyph, the first
+// result of GlyphAdvance, without the cost of a left side bearing that
+// GlyphAdvance has at some instances of variable fonts.
+func (f *Font) AdvanceWidth(g GlyphID) int {
+	adv, _ := f.hmtxMetrics(g)
+	if !f.varied() || int(g) >= f.numGlyphs {
+		return adv
+	}
+	if h := f.vf.hvar; h != nil {
+		o, i := h.advMap.lookup(int(g))
+		return max(0, adv+int(math.Round(float64(h.store.delta(o, i, f.inst.hvar)))))
+	}
+	if f.glyf == nil || f.vf.gvar == nil {
+		return adv
+	}
+	// No HVAR: the advance is the distance between the varied phantom
+	// points, as HarfBuzz takes it.
+	o := outlinePool.Get().(*Outline)
+	defer outlinePool.Put(o)
+	ph, err := f.loadGlyf(g, o)
+	if err != nil {
+		return adv
+	}
+	return max(0, int(math.Round(float64(ph[1]-ph[0]))))
+}
+
+// hmtxMetrics returns the default instance's advance and left side
+// bearing from hmtx.
+func (f *Font) hmtxMetrics(g GlyphID) (advance, lsb int) {
 	i := int(g)
 	if i >= f.numGlyphs || f.numHMetrics == 0 {
 		return 0, 0

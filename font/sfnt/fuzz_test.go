@@ -70,6 +70,44 @@ func checkFont(t *testing.T, b []byte) {
 			t.Fatalf("GlyphIndex(%U) = %d of %d glyphs", r, g, f.NumGlyphs())
 		}
 	}
+	checkGlyphs(t, f)
+	if f.IsVariable() {
+		checkInstances(t, f)
+	}
+}
+
+// checkInstances exercises a variable font at its axis extremes and its
+// named instances.
+func checkInstances(t *testing.T, f *Font) {
+	axes := f.Axes()
+	var lo, hi []Variation
+	for _, a := range axes {
+		if math.IsNaN(a.Min) || a.Min > a.Default || a.Default > a.Max {
+			t.Fatalf("axis %+v", a)
+		}
+		lo = append(lo, Variation{a.Tag, a.Min})
+		hi = append(hi, Variation{a.Tag, a.Max})
+	}
+	insts := [][]Variation{lo, hi}
+	for i, ni := range f.NamedInstances() {
+		if i < 4 {
+			insts = append(insts, ni.Variations)
+		}
+	}
+	for _, vs := range insts {
+		v := f.Instance(vs...)
+		for _, c := range v.NormalizedCoords() {
+			if c < -1 || c > 1 {
+				t.Fatalf("coordinate %v", c)
+			}
+		}
+		v.Variations()
+		checkGlyphs(t, v)
+	}
+}
+
+// checkGlyphs loads the first glyphs of f and checks their outlines.
+func checkGlyphs(t *testing.T, f *Font) {
 	var o Outline
 	n := min(f.NumGlyphs(), 64)
 	for g := range n {
@@ -92,10 +130,14 @@ func checkFont(t *testing.T, b []byte) {
 		}
 		o.Area()
 		o.Bounds()
-		f.GlyphAdvance(GlyphID(g))
+		if adv, _ := f.GlyphAdvance(GlyphID(g)); adv < 0 || adv != f.AdvanceWidth(GlyphID(g)) {
+			t.Fatalf("glyph %d: advance %d, AdvanceWidth %d", g, adv, f.AdvanceWidth(GlyphID(g)))
+		}
 		f.Kern(GlyphID(g), GlyphID(n-1-g))
 		f.GlyphCID(GlyphID(g))
 	}
+	f.Metrics()
+	f.Style()
 	if n > 0 {
 		f.Subset([]GlyphID{0, GlyphID(n - 1)})
 		f.SubsetRenumbered([]GlyphID{0, GlyphID(n / 2)})
@@ -131,3 +173,17 @@ func FuzzPost(f *testing.F) { fuzzTable(f, "post", "dejavu-subset.ttf") }
 // FuzzComposite fuzzes the glyf table of composite.ttf, whose glyphs are
 // all composites of the kinds that are easy to get wrong.
 func FuzzComposite(f *testing.F) { fuzzTable(f, "glyf", "composite.ttf") }
+
+// The variation tables, each replaced in both variable test fonts' seed
+// font (Noto Sans Mono, two axes, with avar, HVAR and MVAR).
+func FuzzFvar(f *testing.F) { fuzzTable(f, "fvar", varSeeds...) }
+
+func FuzzAvar(f *testing.F) { fuzzTable(f, "avar", varSeeds...) }
+
+func FuzzGvar(f *testing.F) { fuzzTable(f, "gvar", varSeeds...) }
+
+func FuzzHVAR(f *testing.F) { fuzzTable(f, "HVAR", varSeeds...) }
+
+func FuzzMVAR(f *testing.F) { fuzzTable(f, "MVAR", varSeeds...) }
+
+var varSeeds = []string{"notosansmono-vf-subset.ttf", "jetbrainsmono-vf-subset.ttf"}

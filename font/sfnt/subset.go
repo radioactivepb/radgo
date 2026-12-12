@@ -17,7 +17,7 @@ import (
 // The result keeps the tables that rendering needs (outlines, metrics and
 // hinting programs, plus OS/2, post and name) and drops character maps,
 // layout features, kerning and variations; a variable font becomes its
-// default instance.
+// default instance, also when f is another instance (see Instance).
 func (f *Font) Subset(glyphs []GlyphID) ([]byte, error) {
 	keep := make([]bool, f.numGlyphs)
 	if f.numGlyphs > 0 {
@@ -113,7 +113,7 @@ func (f *Font) subset(keep []bool, order []int) ([]byte, error) {
 		// Long metrics for every glyph, in the new order.
 		hmtx := make([]byte, 0, 4*len(order))
 		for _, g := range order {
-			adv, lsb := f.GlyphAdvance(GlyphID(g))
+			adv, lsb := f.hmtxMetrics(GlyphID(g))
 			hmtx = binary.BigEndian.AppendUint16(hmtx, uint16(adv))
 			hmtx = binary.BigEndian.AppendUint16(hmtx, uint16(int16(lsb)))
 		}

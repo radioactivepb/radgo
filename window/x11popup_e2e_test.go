@@ -199,6 +199,17 @@ func TestX11PopupE2E(t *testing.T) {
 	if xb.grabber != m.be.(*x11Window) || !xb.ptrGrab {
 		t.Fatal("the grab did not go back to the menu")
 	}
+	if xb.xi != nil {
+		// The master holding the grab went away while the submenu was
+		// open (MPX, #47 review 6166 N8): handing the grab back retries
+		// on the client pointer.
+		sub, _ = m.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 20, Y: 40, W: 100, H: 20}, Side: PopupRight, Width: 60, Height: 50, Grab: true})
+		xb.xiGrab = 0x7ff0 // no such device
+		sub.Close()
+		if xb.grabber != m.be.(*x11Window) || !xb.ptrGrab || xb.xiGrab != xb.xiPtr {
+			t.Fatalf("grab not handed back on the client pointer: pointer %v, master %d, client pointer %d", xb.ptrGrab, xb.xiGrab, xb.xiPtr)
+		}
+	}
 	sub, _ = m.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 20, Y: 40, W: 100, H: 20}, Side: PopupRight, Width: 60, Height: 50, Grab: true})
 	paint(sub, gfx.RGB(0, 0, 255))
 	ctl.FakeInput(x11.EvMotionNotify, 0, int16(sw-5), int16(sh-5)) // outside the app

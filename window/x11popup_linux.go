@@ -12,9 +12,9 @@ import (
 )
 
 // X11 popups are override-redirect windows, which the window manager
-// leaves alone, placed by PlacePopup against the RandR monitor under the
-// anchor (the root window when there is no RandR 1.5), in the root
-// coordinates of the top-level window's content.
+// leaves alone, placed by PlacePopup against the monitor under the
+// anchor (x11monitor_linux.go: RandR monitors, else the root window), in
+// the root coordinates of the top-level window's content.
 //
 // Under a compositing manager (one owns _NET_WM_CM_Sn) and with a
 // depth-32 visual, a popup is an ARGB window covering its margin too, so
@@ -229,30 +229,6 @@ func clipRect(r, c gfx.Rect) gfx.Rect {
 	x0, y0 := max(c.X, min(r.X, c.X+c.W)), max(c.Y, min(r.Y, c.Y+c.H))
 	x1, y1 := max(x0, min(r.X+r.W, c.X+c.W)), max(y0, min(r.Y+r.H, c.Y+c.H))
 	return gfx.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
-}
-
-// monitorAt returns the RandR monitor holding the root point (x, y), or
-// the nearest one, or the whole root window.
-func (b *x11Backend) monitorAt(x, y int) gfx.Rect {
-	root := gfx.Rect{W: float64(b.scr.WidthPx), H: float64(b.scr.HeightPx)}
-	if b.noRandR {
-		return root
-	}
-	ms, err := b.c.Monitors()
-	if err != nil || len(ms) == 0 {
-		b.noRandR = true
-		return root
-	}
-	best, bestD := root, math.MaxFloat64
-	for _, m := range ms {
-		r := gfx.Rect{X: float64(m.X), Y: float64(m.Y), W: float64(m.W), H: float64(m.H)}
-		dx := max(r.X-float64(x), 0, float64(x)-(r.X+r.W-1))
-		dy := max(r.Y-float64(y), 0, float64(y)-(r.Y+r.H-1))
-		if d := dx*dx + dy*dy; d < bestD {
-			best, bestD = r, d
-		}
-	}
-	return best
 }
 
 func (ww *x11Window) reposition(o PopupOptions) bool {

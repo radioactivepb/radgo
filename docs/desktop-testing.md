@@ -405,7 +405,7 @@ Plasma Wayland session.
 ## 9. Linux X11
 
 Linux uses Wayland first and falls back to X11 when only `DISPLAY` is set (issue #47,
-slices 1 to 3). Test it on a real X11 login ("GNOME on Xorg" or "Plasma (X11)"). To test
+slices 1 to 4). Test it on a real X11 login ("GNOME on Xorg" or "Plasma (X11)"). To test
 without logging out, run under XWayland with `RADUI_BACKEND=x11` (a test switch that
 forces the X11 backend; apps do not need it):
 
@@ -437,6 +437,17 @@ RADUI_BACKEND=x11 ~/radui-smoke/desktop-smoke-linux 2>&1 | tee ~/smoke-linux-x11
     and a resize edge: the pointer becomes an I-beam, a hand and a double arrow (the X
     core cursor shapes, not the desktop's cursor theme: that is #35). Note the X server
     (`xdpyinfo | grep -i 'vendor string'`) and whether `xinput list` shows your touchpad.
+99. Monitors and refresh rate (numbered after the Windows checks 92–98): best with two monitors, one of
+    them faster than 60 Hz (`xrandr | grep '\*'` shows each monitor's rate, the one with
+    `*`). Drag the window from one monitor to the other and back, scrolling the event log
+    and hovering buttons on each. Expected: scrolling and hover feedback are as smooth as
+    other apps on the fast monitor (not held to 60 Hz) and normal on the other. Open a
+    dropdown near the bottom edge of each monitor, also with the window across the gap
+    between them: the menu flips or shifts to stay on the monitor under it, not on the
+    other one. Unplug or turn off a monitor (or `xrandr --output NAME --off`) with the app
+    open: nothing breaks and menus still open on the remaining monitor. The scale stays
+    the one from `Xft.dpi` on every monitor (X11 has no per-monitor scale). Note
+    `xrandr --listmonitors` in the report.
 
 Known gaps on X11 (issue #47, later slices). Check them, note what you see, but they are
 not failures:
@@ -461,7 +472,7 @@ Comment on the issue the check belongs to; anything else goes on #54.
 | VoiceOver announcement and spin button value (checks 36, 37) | #21 |
 | Mac a11y tests (check 38) | #7 and #9 |
 | Mac password fields (checks 77–89) | #61 |
-| X11 (checks 72–75, 90, 91) | #47 |
+| X11 (checks 72–75, 90, 91, 99) | #47 |
 | Everything else | #54 |
 
 Paste, in this order:

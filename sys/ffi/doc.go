@@ -53,8 +53,13 @@
 //
 // # Linux
 //
-// EXPERIMENTAL, WORK IN PROGRESS: the Linux backend is not ready for use in
-// applications.
+// The linux/amd64 backend may be used by applications within the support
+// policy in package sys/ffi/dynlink (linux/amd64, glibc 2.34 or later,
+// the Go releases in dynlink.Verified). It stays Experimental: the
+// fake-cgo loader relies on Go runtime internals that Go does not
+// support, and it has been live-tested only with Mesa's software drivers
+// (llvmpipe EGL/GLES and lavapipe Vulkan), not on GPU hardware. Other
+// Linux architectures have no backend yet (linux/arm64: radlib-go#120).
 //
 // On Linux (amd64) the package has the darwin API plus Frame.Errno, but it
 // needs a dynamic loader, which a static Go binary does not have: a
@@ -71,7 +76,10 @@
 //
 // Experimental: a low-level binding for the packages built on it. Live
 // tests (live_darwin_test.go) pass on macOS 27 on darwin/arm64 and on
-// darwin/amd64 under Rosetta. The Linux backend (linux/amd64) is
-// experimental and has no live tests of its own beyond sys/ffi/dynlink's.
+// darwin/amd64 under Rosetta. The Linux backend (linux/amd64) is live-tested
+// by sys/ffi/dynlink's tests: libc, libm float functions, a hand-assembled
+// register recorder, Vulkan on lavapipe, and EGL with GLES 2 on llvmpipe
+// (surfaceless platform, pbuffer, glClearColor, glUniform4f, glReadPixels),
+// with fake cgo and real cgo, under each Go release in dynlink.Verified.
 // On other systems the package is empty, so nothing runs there.
 package ffi

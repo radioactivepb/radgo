@@ -4,7 +4,10 @@
 //
 //	import _ "git.radon.win/radon/radlib-go/sys/ffi/dynlink"
 //
-// EXPERIMENTAL, WORK IN PROGRESS: the loader hook is experimental and not ready for use in applications.
+// Applications may link it within the support policy below (RadTerm's GPU
+// renderer is the first). It stays Experimental, outside the v1
+// compatibility promise, because the fake-cgo shim relies on Go runtime
+// internals that Go does not support.
 //
 // Status: experimental, linux/amd64. Accepted by the lead PM on
 // 2026-12-08 on four conditions (radlib PLAN.md, Browser readiness 7):
@@ -46,5 +49,34 @@
 // Packages that do not link dynlink stay static and cgo-free; deps_test.go
 // checks that nothing else in radlib-go imports it.
 //
-// Experimental: the dynamic loader hook for GPU code on Linux; live tests need a Vulkan driver.
+// # Support policy
+//
+//   - Platform: linux/amd64 with glibc 2.34 or later. Not musl, and no
+//     other architecture yet (linux/arm64 is radlib-go#120); on other
+//     systems the package is empty and sys/ffi has no Linux backend.
+//   - Go releases: those in Verified, by major.minor (any patch release),
+//     each checked with rc-check.sh: the sys/ffi tests with fake cgo and
+//     real cgo, including the live libc, libm, Vulkan (lavapipe) and
+//     EGL/GLES 2 (llvmpipe, surfaceless) tests. go.mod's minimum is
+//     go1.24, the first verified release.
+//   - A new Go release is checked with rc-check.sh when its first release
+//     candidate lands, then added to Verified and the compile guard moved
+//     to the release after it, before applications move to it.
+//   - On an unverified release the failure is loud and early. With
+//     CGO_ENABLED=0, Go 1.28 or later does not compile: the build stops at
+//     guard_go1.28.go with "undefined:
+//     fake_cgo_not_verified_for_this_Go_release_see_rc_check_sh", unless
+//     built with -tags ffi_unverified_go (for rc-check.sh only). With
+//     either setting, TestGoVersion fails for a release not in Verified.
+//   - With CGO_ENABLED=1 the package uses runtime/cgo, which depends on no
+//     runtime internals; it builds on any Go release and is the fallback
+//     if a release breaks the shim (it needs a C toolchain).
+//   - A program that uses sys/ffi without linking dynlink builds on every
+//     release and stays static; Open and Call return ffi.ErrNoLoader.
+//
+// Live tests skip when their library is missing; set RADLIB_FFI_LIVE=require
+// to make the EGL test fail instead (CI does, with Mesa installed).
+//
+// Experimental: the dynamic loader hook for GPU code on Linux; live tests
+// need Mesa (libEGL, libGLESv2 and lavapipe Vulkan).
 package dynlink

@@ -154,6 +154,24 @@ var (
 	compMap  map[uint64]rune
 )
 
+// Compose returns the primary composite of the pair a, b: the single code
+// point canonically equivalent to a followed by b that form NFC writes in
+// their place. "e" and U+0301 COMBINING ACUTE ACCENT give U+00E9 "é"; a
+// Hangul leading consonant and vowel give an LV syllable, and an LV
+// syllable and a trailing consonant give an LVT syllable. ok is false when
+// the pair has no primary composite, which includes the composites that
+// NFC never produces (Full_Composition_Exclusion, such as U+0958 DEVANAGARI
+// LETTER QA from U+0915 U+093C). Invalid code points never compose.
+//
+// Compose is one step of composition, for callers that build text a code
+// point at a time (a terminal joining a combining mark to the character
+// before it). It does not normalize: NFC also decomposes, puts marks into
+// canonical order and composes a starter with a mark that follows marks
+// of other classes. So "e", U+0302, U+0323 normalizes to U+1EC7 "ệ",
+// while Compose('e', 0x0302) gives U+00EA "ê" and Compose(0x00EA, 0x0323)
+// finds nothing. Use [Form.String] to normalize text.
+func Compose(a, b rune) (composite rune, ok bool) { return composePair(a, b) }
+
 func composePair(a, b rune) (rune, bool) {
 	// Hangul LV and LVT.
 	if li := a - lBase; li >= 0 && li < lCount {

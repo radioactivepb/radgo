@@ -922,6 +922,9 @@ func unlace(p []byte, lacing byte) ([][]byte, error) {
 				v := int(p[0])
 				p = p[1:]
 				sizes[i] += v
+				if sizes[i] > len(p)-total { // also keeps the sum from wrapping on 32-bit
+					return nil, ErrFormat
+				}
 				if v != 255 {
 					break
 				}

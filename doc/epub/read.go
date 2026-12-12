@@ -513,7 +513,7 @@ func maxItemSize(o *Options) int64 {
 	switch {
 	case o.MaxItemSize == 0:
 		return 256 << 20
-	case o.MaxItemSize < 0:
+	case o.MaxItemSize < 0, o.MaxItemSize == math.MaxInt64: // MaxInt64: +1 would wrap
 		return math.MaxInt64 - 1 // no limit
 	}
 	return o.MaxItemSize

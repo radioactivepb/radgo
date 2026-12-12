@@ -244,12 +244,14 @@ get the app's PID with `pgrep widgets-mac`.
     (check 80's sleep trick). Click a normal field: secure input goes off, the input menu
     goes back to Japanese or Pinyin, and `nihon` composes again.
 83. Start composing `nihon` in a normal field (candidate window open), then press Tab or
-    click into the Password field. Expected: the composition vanishes, nothing is typed
-    into the normal field or the password.
+    click into the Password field. Expected: the composition is committed into the
+    normal field as it was shown (the underlined text stays there, no longer underlined),
+    the candidate window closes, and the Password field stays empty (no dots).
 84. Optional: in the Password field press Option-E then E. Expected: `é` is typed (one
     dot), as in a native password field on a Roman layout.
 85. Check 83 with Korean 2-Set: type `gks` in a normal field (한 underlined), then click
-    the Password field. Expected: the password stays empty.
+    the Password field. Expected: 한 is committed into the normal field and the
+    Password field stays empty (no dots).
 86. Switch to the Russian layout and click the Password field. Expected (by decision, as
     NSSecureTextField and Firefox do): the input menu switches to ABC and Russian can't be
     chosen while the field has focus, so non-Latin layouts can't type passwords there.
@@ -375,8 +377,8 @@ IME (#50), Windows 11 with the Microsoft Japanese IME and Microsoft Pinyin, in
     field gets `abc` as dots, with no composition, no candidate list and no IME window.
     Tab back to a normal field: composition works again. Click from a composing field
     into the password field: the composition is committed in the old field and the
-    password field gets nothing. (On macOS the composition is discarded instead, and
-    neither field gets it: see check 83.)
+    password field gets nothing. (The same on macOS: the composition is committed into
+    the old field and the password field stays empty: see check 83.)
 
 ## 8. Linux Wayland: GNOME and KDE
 

@@ -11,6 +11,7 @@ const (
 	EvLeaveNotify     = 8
 	EvFocusIn         = 9
 	EvFocusOut        = 10
+	EvKeymapNotify    = 11
 	EvExpose          = 12
 	EvUnmapNotify     = 18
 	EvMapNotify       = 19
@@ -52,6 +53,18 @@ type FocusEvent struct {
 	Detail uint8
 	Window uint32
 	Mode   uint8 // 0 Normal, 1 Grab, 2 Ungrab, 3 WhileGrabbed
+}
+
+// DecodeKeymap returns the keys a KeymapNotify says are down, laid out
+// as QueryKeymap's: bit kc%8 of byte kc/8 is set for key code kc. The
+// event leaves out key codes 0 to 7, which are never used, so byte 0 is
+// always 0. The server sends the event right after each FocusIn and
+// EnterNotify on a window that selects KeymapStateMask, with the key
+// state of that moment.
+func DecodeKeymap(ev []byte) [32]byte {
+	var keys [32]byte
+	copy(keys[1:], ev[1:32])
+	return keys
 }
 
 // DecodeFocus decodes FocusIn and FocusOut.

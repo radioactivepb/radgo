@@ -518,7 +518,8 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		{Bit: x11.CWBitGravity, Val: 1}, // NorthWest: keep the pixels on resize
 		{Bit: x11.CWEventMask, Val: x11.KeyPressMask | x11.KeyReleaseMask | x11.ButtonPressMask |
 			x11.ButtonReleaseMask | x11.EnterWindowMask | x11.LeaveWindowMask | x11.PointerMotionMask |
-			x11.ExposureMask | x11.StructureNotifyMask | x11.FocusChangeMask | x11.PropertyChangeMask},
+			x11.ExposureMask | x11.StructureNotifyMask | x11.FocusChangeMask | x11.PropertyChangeMask |
+			x11.KeymapStateMask},
 	}
 	if b.cmap != 0 {
 		vals = append(vals, struct{ Bit, Val uint32 }{x11.CWColormap, b.cmap})
@@ -1048,6 +1049,10 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			b.shmCompletion(ev)
 			continue
 		}
+		if code == x11.EvKeymapNotify { // it has no window field
+			b.escKeymap(x11.DecodeKeymap(ev))
+			continue
+		}
 		if code == x11.EvMappingNotify {
 			if ev[4] != 2 { // keyboard or modifier mapping, not the pointer's
 				b.loadKeymap()
@@ -1135,7 +1140,6 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 		case x11.EvUnmapNotify:
 			b.dndUnmapped(ww)
 		case x11.EvFocusIn:
-			b.escFocusIn()
 			fe := x11.DecodeFocus(ev)
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 { // grabs, pointer and none details
 				continue

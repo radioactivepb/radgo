@@ -726,3 +726,51 @@ func TestIMECommitSurvivesFocusPanic(t *testing.T) {
 		t.Errorf("batch %d, %d commits queued after the panic", r.batch, len(r.commits))
 	}
 }
+
+// TestListFocusMovesToListOnScroll checks #71 N1: a focused row scrolled
+// out of view hands the focus to the List, so its arrow keys work.
+func TestListFocusMovesToListOnScroll(t *testing.T) {
+	host := &imeLogHost{testHost: newTestHost(400, 300)}
+	r := NewRoot(host, testTheme(t, Light))
+	il := newIMEList()
+	r.SetContent(il.l)
+	r.Frame()
+	f := il.field(t, 2)
+	f.Focus()
+	if r.Focus() != Widget(f) {
+		t.Fatalf("focus on %v, want the row field", r.Focus())
+	}
+	il.l.ScrollToRow(19)
+	r.Frame()
+	if r.Focus() != Widget(il.l) {
+		t.Fatalf("focus on %v, want the List", r.Focus())
+	}
+	if f.WidgetBase().focused || !il.l.focused {
+		t.Error("focused flags wrong after the move")
+	}
+	before := il.l.SelectedIndex()
+	keyDown(r, window.KeyDown, 0, false)
+	r.Frame()
+	if il.l.SelectedIndex() == before {
+		t.Errorf("selection stayed at %d after Down", before)
+	}
+}
+
+// TestHoldOtherRootsPanic checks #71 N3: a nil widget after one from
+// another Root must not leave that Root holding.
+func TestHoldOtherRootsPanic(t *testing.T) {
+	host := newTestHost(400, 300)
+	r1 := NewRoot(host, testTheme(t, Light))
+	r2 := NewRoot(newTestHost(400, 300), testTheme(t, Light))
+	other := NewTextField("")
+	r2.SetContent(Column(other))
+	mine := Column()
+	r1.SetContent(mine)
+	func() {
+		defer func() { recover() }()
+		mine.Add(other, nil)
+	}()
+	if r1.batch != 0 || r2.batch != 0 {
+		t.Errorf("holds left: r1 %d, r2 %d, want 0", r1.batch, r2.batch)
+	}
+}

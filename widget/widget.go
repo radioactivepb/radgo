@@ -269,12 +269,20 @@ func (b *Base) SetChildren(ws ...Widget) {
 // (#62 review 6157 N1). releaseRoots releases them.
 func holdOtherRoots(r *Root, ws []Widget) []*Root {
 	var held []*Root
+	// A panic below (a nil widget) must not leak the holds taken so far.
+	ok := false
+	defer func() {
+		if !ok {
+			releaseRoots(held)
+		}
+	}()
 	for _, c := range ws {
 		if o := c.WidgetBase().root; o != nil && o != r && !slices.Contains(held, o) {
 			o.hold()
 			held = append(held, o)
 		}
 	}
+	ok = true
 	return held
 }
 

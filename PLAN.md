@@ -3919,6 +3919,7 @@ Behaviour changes that landed on main while the open branches were merged. Fold 
 - archive/sevenzip: `DefaultMaxFiles` lowered to 262,144; one shared header memory budget; at most 32 coders per folder; `ErrTooManyEntries`. See DECISIONS.md, 2026-12-09.
 - unicode/bidi: "\r\n" is one paragraph separator (was two); the zero `Result` behaves like `Resolve("")`.
 - doc/markdown: a footnote that refers to itself no longer overflows the stack.
+- image/xcursor (new, Experimental; radui #35): XCursor file decoder and cursor theme lookup (XCURSOR_PATH, XDG icon dirs, index.theme Inherits, `default` fallback), checked against libXcursor 1.2.0 on the Adwaita theme. Decode rejects a file with any damaged image, where libXcursor still loads the undamaged best size.
 - media/matroska: zlib and header-stripping ContentEncodings are decoded; tracks with other encodings return a `*TrackError` instead of encoded bytes; `Reader.TrackErr` is new.
 - compress/zstd: offset code 31 and dictionary repeat offsets of 2 GiB or more are refused on 32-bit platforms (was a panic).
 - doc/pdf: `Page.Contents`, `Chars`, `Text` and `Reader.Text` now return partial content with an error (wrapping `ErrTooLarge`) instead of silently dropping over-budget streams; `Reader.Text` continues past incomplete pages and joins their errors. See #16.

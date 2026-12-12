@@ -3,6 +3,7 @@
 package window
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -350,5 +351,35 @@ func TestX11PopupDismissE2E(t *testing.T) {
 	poll(100 * time.Millisecond)
 	if xb.c.AsyncErrors != 0 {
 		t.Errorf("%d X errors, last %v", xb.c.AsyncErrors, xb.c.LastAsync)
+	}
+}
+
+// TestX11ScaleOrderE2E: a new Xft.dpi scale reaches a window before its
+// popup and the popup before its own popup, so each popup is placed
+// against its parent's new size.
+func TestX11ScaleOrderE2E(t *testing.T) {
+	a, w, _, poll := x11E2EWindow(t)
+	xb := a.be.(*x11Backend)
+	p, err := w.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 20, Y: 20, W: 40, H: 20}, Width: 100, Height: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := p.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 10, Y: 10, W: 40, H: 20}, Side: PopupRight, Width: 60, Height: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	poll(100 * time.Millisecond)
+	names := map[*Window]string{w: "window", p: "popup", q: "sub-popup"}
+	for _, s := range []float64{2, 1.5, 1, 1.25} {
+		xb.setScale(s)
+		var order []string
+		for _, e := range poll(50 * time.Millisecond) {
+			if se, ok := e.(ScaleEvent); ok && se.Scale == s {
+				order = append(order, names[se.Window])
+			}
+		}
+		if got := strings.Join(order, ","); got != "window,popup,sub-popup" {
+			t.Fatalf("scale %v: ScaleEvent order %s", s, got)
+		}
 	}
 }

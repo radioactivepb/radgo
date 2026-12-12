@@ -625,12 +625,19 @@ func (s *Selections) serve(r SelectionRequestEvent) {
 	if !ok {
 		return
 	}
-	if len(data) > s.Chunk && format == 8 {
-		if x := s.outgoing(r.Requestor, prop); x != nil {
-			// One transfer per window and property: a new request means
-			// the requestor gave up on the old one, so it replaces it.
-			s.remove(x)
+	incr := len(data) > s.Chunk && format == 8
+	if x := s.outgoing(r.Requestor, prop); x != nil {
+		// One transfer per window and property: a new request means the
+		// requestor gave up on the old one, so it ends, whatever the
+		// new answer's size. Left running, its next chunk would land on
+		// the new answer's property once the requestor deletes that.
+		if incr {
+			s.remove(x) // the new transfer selects the same events again
+		} else {
+			s.drop(x)
 		}
+	}
+	if incr {
 		if r.Requestor != s.win {
 			s.c.ChangeWindowAttributes(r.Requestor, Values{{Bit: CWEventMask, Val: PropertyChangeMask}})
 		}

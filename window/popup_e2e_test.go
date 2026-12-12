@@ -14,7 +14,7 @@ import (
 // that must flip above its anchor, and a nested one. It runs under
 // headless Weston or sway with RADUI_E2E=1.
 func TestPopupE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" {
+	if os.Getenv("RADUI_E2E") == "" || os.Getenv("WAYLAND_DISPLAY") == "" {
 		t.Skip("set RADUI_E2E=1 and WAYLAND_DISPLAY")
 	}
 	a := NewApp()

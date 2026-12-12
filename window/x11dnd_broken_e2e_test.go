@@ -32,6 +32,14 @@ type dragRig struct {
 func newDragRig(t *testing.T, before func(a *App, w *Window, ctl *x11.Conn)) *dragRig {
 	t.Helper()
 	a, w, ctl, _ := x11E2EWindow(t)
+	// A run killed while a button was held (a timeout, a panic) leaves
+	// it down on a -noreset server, and this test's press would be lost
+	// (N18 of #47 comment 6444). A release of a button that is up does
+	// nothing.
+	for btn := uint8(1); btn <= 3; btn++ {
+		ctl.FakeInput(x11.EvButtonRelease, btn, 0, 0)
+	}
+	ctl.Sync()
 	p := newDndPeer(t, ctl)
 	tgt, err := ctl.NewID()
 	if err != nil {
@@ -104,6 +112,31 @@ func shorten(t *testing.T, v *time.Duration, d time.Duration) {
 	old := *v
 	*v = d
 	t.Cleanup(func() { *v = old })
+}
+
+// TestX11DragRigStuckButtonE2E (N18 of #47 comment 6444): buttons 1 to
+// 3 are left down on the server, as a killed run leaves them; a drag
+// rig still works.
+func TestX11DragRigStuckButtonE2E(t *testing.T) {
+	needX11E2E(t)
+	c, err := x11.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for btn := uint8(1); btn <= 3; btn++ {
+		c.FakeInput(x11.EvButtonPress, btn, 0, 0)
+	}
+	c.Sync()
+	c.Close()
+	r := newDragRig(t, nil)
+	src := r.overTarget(t)
+	r.p.send(src, r.p.as.StatusMsg(src, r.tgt, true, r.p.as.ActionCopy))
+	r.release()
+	r.p.msg(t, x11.DndDrop)
+	r.p.send(src, r.p.as.FinishedMsg(src, r.tgt, true, r.p.as.ActionCopy))
+	if e := r.app.dragEnd(t); e.Action != DragCopy {
+		t.Errorf("DragEnd %v, want DragCopy", e.Action)
+	}
 }
 
 // TestX11DragUnmappedE2E (B1): the window is unmapped while the button

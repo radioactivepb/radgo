@@ -1,6 +1,7 @@
 // Package sysfont finds the fonts installed on the system: it scans the
 // platform's font directories, reads each font's names and style without
 // loading its glyphs, and matches requests by family, weight and slant.
+// Coverage finds the fonts that contain a character, for fallback.
 //
 // It does not read fontconfig configuration; it looks in the directories
 // fontconfig and macOS use by default.
@@ -248,30 +249,41 @@ func Families(fonts []Font) []string {
 // installed, choosing the face closest to weight (400 is regular, 700
 // bold) and italic. Family names compare case-insensitively.
 func Match(fonts []Font, families []string, weight int, italic bool) (Font, bool) {
+	var cand []int
 	for _, fam := range families {
-		best, bestScore := -1, 0
+		cand = cand[:0]
 		for i, f := range fonts {
-			if !strings.EqualFold(f.Family, fam) {
-				continue
-			}
-			score := abs(f.Style.Weight - weight)
-			if f.Style.Italic != italic {
-				score += 10000
-			}
-			// Prefer glyf outlines and regular widths when otherwise tied.
-			if strings.Contains(strings.ToLower(f.Subfamily), "condensed") ||
-				strings.Contains(strings.ToLower(f.Subfamily), "expanded") {
-				score += 500
-			}
-			if best < 0 || score < bestScore {
-				best, bestScore = i, score
+			if strings.EqualFold(f.Family, fam) {
+				cand = append(cand, i)
 			}
 		}
-		if best >= 0 {
-			return fonts[best], true
+		if i := closest(fonts, cand, weight, italic); i >= 0 {
+			return fonts[i], true
 		}
 	}
 	return Font{}, false
+}
+
+// closest returns the index, from cand, of the font closest to weight
+// and italic (the first of equally close ones), or -1 if cand is empty.
+func closest(fonts []Font, cand []int, weight int, italic bool) int {
+	best, bestScore := -1, 0
+	for _, i := range cand {
+		f := fonts[i]
+		score := abs(f.Style.Weight - weight)
+		if f.Style.Italic != italic {
+			score += 10000
+		}
+		// Prefer glyf outlines and regular widths when otherwise tied.
+		if strings.Contains(strings.ToLower(f.Subfamily), "condensed") ||
+			strings.Contains(strings.ToLower(f.Subfamily), "expanded") {
+			score += 500
+		}
+		if best < 0 || score < bestScore {
+			best, bestScore = i, score
+		}
+	}
+	return best
 }
 
 func abs(v int) int {

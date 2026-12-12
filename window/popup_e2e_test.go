@@ -97,3 +97,52 @@ func TestPopupE2E(t *testing.T) {
 	}
 	w.Close()
 }
+
+// TestPopupPointAnchorE2E opens popups anchored at a point, as context
+// menus are, and at the window's far corner, where the anchor clips to
+// nothing. Compositors disconnect a client that sends an empty anchor
+// rectangle (issue #55). Run like TestPopupE2E.
+func TestPopupPointAnchorE2E(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 and WAYLAND_DISPLAY")
+	}
+	a := NewApp()
+	if a.Err() != nil {
+		t.Fatal(a.Err())
+	}
+	defer a.Close()
+	w, err := a.NewWindow(Options{Title: "point popups", Width: 400, Height: 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	w.Framebuffer().Clear(gfxWhite)
+	w.Present()
+	for range a.PollTimeout(100 * time.Millisecond) {
+	}
+	for _, anchor := range []gfx.Rect{
+		{X: 120, Y: 80},               // a point
+		{X: 400, Y: 300},              // a point on the far corner
+		{X: 390, Y: 290, W: 50, H: 0}, // clipped, zero height
+	} {
+		p, err := w.NewPopup(PopupOptions{Anchor: anchor, Width: 150, Height: 100})
+		if err != nil {
+			t.Fatalf("anchor %v: %v", anchor, err)
+		}
+		p.Framebuffer().Clear(gfx.RGBA(0, 0, 255, 255))
+		p.Present()
+		for range a.PollTimeout(50 * time.Millisecond) {
+		}
+		if a.Err() != nil {
+			t.Fatalf("anchor %v: app error %v", anchor, a.Err())
+		}
+		x, y := p.Position()
+		t.Logf("anchor %v: popup at %d,%d", anchor, x, y)
+		if anchor == (gfx.Rect{X: 120, Y: 80}) && (x != 120 || y != 81) {
+			t.Errorf("point popup at %d,%d, want 120,81", x, y)
+		}
+		p.Close()
+		for range a.PollTimeout(20 * time.Millisecond) {
+		}
+	}
+}

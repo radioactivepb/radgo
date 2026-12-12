@@ -172,7 +172,8 @@
 // first Options.MaxCandidateBytes of a candidate are searched, and
 // fuzzy terms whose table would exceed Options.MaxCells use the greedy
 // algorithm. So each match takes bounded time and memory whatever the
-// input; the bound is given on Matcher.
+// input; the bound is given on Matcher. A zero limit means its default
+// and a negative one means no limit, which gives up that bound.
 //
 // # Concurrency
 //

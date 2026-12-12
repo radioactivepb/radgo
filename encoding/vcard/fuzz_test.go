@@ -31,7 +31,7 @@ func FuzzParse(f *testing.F) {
 				p.Text()
 				p.Components()
 				p.Types()
-				p.Bytes()
+				p.Data()
 			}
 			c.FormattedName()
 			out, err := c.Bytes()

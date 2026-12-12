@@ -98,12 +98,16 @@ type x11Window struct {
 }
 
 type x11Buffer struct {
-	w, h  int
-	data  []byte
-	file  *memfd.File // nil without MIT-SHM
-	shm   *x11.Shm
-	seg   uint32
-	busy  bool // the server may still read it (MIT-SHM)
+	w, h int
+	data []byte
+	file *memfd.File // nil without MIT-SHM
+	shm  *x11.Shm
+	seg  uint32
+	busy bool // the server may still read it (MIT-SHM)
+	// idle is a fence sent after the last ShmPutImage: once it is done
+	// the server is past that request, whether it sent a completion
+	// event or (after an error) never will.
+	idle  x11.Fence
 	surf  *gfx.Surface
 	shown uint64 // present count when last shown
 }
@@ -255,6 +259,9 @@ func (b *x11Backend) nextReady() (time.Time, bool) {
 func (b *x11Backend) pace() {
 	now := time.Now()
 	for _, ww := range b.windows {
+		if buf := ww.buf; buf != nil && buf.busy && buf.checkIdle(b.c) {
+			ww.flushExposed()
+		}
 		if !ww.frameWait {
 			continue
 		}
@@ -489,13 +496,30 @@ func (ww *x11Window) framebuffer() (*gfx.Surface, error) {
 
 // waitIdle waits until the server has read the shared buffer.
 func (ww *x11Window) waitIdle() error {
-	for ww.buf != nil && ww.buf.busy {
+	for ww.buf != nil && ww.buf.busy && !ww.buf.checkIdle(ww.b.c) {
 		if err := ww.b.c.Wait(time.Second); err != nil {
 			return err
 		}
 		ww.b.dispatch(ww.b.c.Events())
 	}
 	return nil
+}
+
+// checkIdle clears busy once the server is past the last put, and
+// reports whether the buffer is idle.
+func (buf *x11Buffer) checkIdle(c *x11.Conn) bool {
+	if buf.busy && c.Done(buf.idle) {
+		buf.busy = false
+	}
+	return !buf.busy
+}
+
+// setIdle marks the buffer idle on its completion event.
+func (buf *x11Buffer) setIdle(c *x11.Conn) {
+	if buf.busy {
+		c.Forget(buf.idle)
+		buf.busy = false
+	}
 }
 
 func (b *x11Backend) newBuffer(w, h int) (*x11Buffer, error) {
@@ -527,6 +551,7 @@ func (ww *x11Window) freeBuffer() {
 	if ww.buf == nil {
 		return
 	}
+	ww.buf.setIdle(ww.b.c)
 	if ww.buf.file != nil {
 		ww.buf.shm.Detach(ww.buf.seg)
 		ww.buf.file.Close()
@@ -622,7 +647,11 @@ func (ww *x11Window) put(rs []x11Rect) error {
 				return err
 			}
 			if last {
-				buf.busy = true
+				f, err := b.c.NewFence()
+				if err != nil {
+					return err
+				}
+				buf.busy, buf.idle = true, f
 			}
 		}
 		return nil
@@ -781,7 +810,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 		if b.shm != nil && code == b.shm.CompletionCode() {
 			sc := x11.DecodeShmCompletion(ev)
 			if ww := b.windows[sc.Drawable]; ww != nil && ww.buf != nil && ww.buf.seg == sc.Seg {
-				ww.buf.busy = false
+				ww.buf.setIdle(b.c)
 				ww.flushExposed()
 			}
 			continue

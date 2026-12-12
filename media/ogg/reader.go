@@ -382,7 +382,7 @@ func vorbisComments(p []byte, magic string) []string {
 	}
 	p = p[len(magic):]
 	vl := int(binary.LittleEndian.Uint32(p))
-	if vl < 0 || 4+vl+4 > len(p) {
+	if vl < 0 || vl > len(p)-8 { // no 4+vl+4: it wraps on 32-bit
 		return nil
 	}
 	p = p[4+vl:]
@@ -391,7 +391,7 @@ func vorbisComments(p []byte, magic string) []string {
 	var out []string
 	for i := 0; i < n && len(p) >= 4; i++ {
 		l := int(binary.LittleEndian.Uint32(p))
-		if l < 0 || 4+l > len(p) {
+		if l < 0 || l > len(p)-4 {
 			break
 		}
 		out = append(out, string(p[4:4+l]))
@@ -555,6 +555,11 @@ func XiphUnlace(b []byte) ([][]byte, error) {
 			}
 			v := int(b[0])
 			b = b[1:]
+			// Bound each step by the bytes left so sizes[i] and
+			// total cannot wrap int on 32-bit targets (#165).
+			if v > len(b)-total-sizes[i] {
+				return nil, ErrFormat
+			}
 			sizes[i] += v
 			if v < 255 {
 				break

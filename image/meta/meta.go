@@ -227,6 +227,8 @@ func readJPEG(br *bufio.Reader) (*Metadata, error) {
 				if buf == nil {
 					buf = make([]byte, full)
 					ext[guid] = buf
+				} else if uint64(len(buf)) != uint64(full) {
+					continue // inconsistent with the first segment for this GUID
 				}
 				copy(buf[off:], chunk)
 			}

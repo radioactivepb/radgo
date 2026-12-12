@@ -650,6 +650,13 @@ func TestX11DragEscapeRepeatE2E(t *testing.T) {
 		}
 	})
 	esc := x11FindKey(r.a.be.(*x11Backend), 0xff1b)
+	// Without the server's auto-repeat the test would pass without
+	// testing the repeats (N21 of #76 comment 6486).
+	if kc, err := r.ctl.GetKeyboardControl(); err != nil {
+		t.Fatal(err)
+	} else if !kc.Repeats(esc) {
+		t.Skip("the server does not auto-repeat Escape (xset r on)")
+	}
 	t.Cleanup(func() { r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0); r.ctl.Sync() })
 	r.overTarget(t)
 	r.ctl.SetInputFocus(r.id)

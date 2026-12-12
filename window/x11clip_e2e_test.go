@@ -277,3 +277,37 @@ func TestX11SelectionRetryE2E(t *testing.T) {
 	ask("first request")
 	ask("retry on the same window and property") // the first is abandoned
 }
+
+// TestX11SelectionRootE2E: another client names the root window as the
+// requestor of an INCR-sized conversion, then asks for TARGETS on the
+// same property (which ended a running transfer and cleared its mask).
+// The app must refuse both and keep getting Xft.dpi changes (#69).
+func TestX11SelectionRootE2E(t *testing.T) {
+	a, w, ctl, poll := x11E2EWindow(t)
+	root := ctl.Screen().Root
+	a.SetClipboard(strings.Repeat("x", 600000))
+	clip, _ := ctl.InternAtom("CLIPBOARD", false)
+	utf8, _ := ctl.InternAtom("UTF8_STRING", false)
+	targets, _ := ctl.InternAtom("TARGETS", false)
+	prop, _ := ctl.InternAtom("_RADUI_E2E_PROP", false)
+	for _, target := range []uint32{utf8, targets} {
+		if err := ctl.ConvertSelection(root, clip, target, prop, 0); err != nil {
+			t.Fatal(err)
+		}
+		ctl.Sync()
+		poll(200 * time.Millisecond)
+	}
+	if p, err := ctl.GetProperty(root, prop, 16); err == nil && p.Type != 0 {
+		t.Errorf("property written on the root window (type %d)", p.Type)
+	}
+	ctl.DeleteProperty(root, prop)
+	ctl.ChangeProperty(root, x11.AtomResourceManager, x11.AtomString, 8, []byte("Xft.dpi:\t192\n"))
+	ctl.Sync()
+	defer func() { ctl.DeleteProperty(root, x11.AtomResourceManager); ctl.Sync() }()
+	for _, e := range poll(500 * time.Millisecond) {
+		if s, ok := e.(ScaleEvent); ok && s.Window == w && s.Scale == 2 {
+			return
+		}
+	}
+	t.Fatal("no ScaleEvent after Xft.dpi 192: the root window's event mask was changed")
+}

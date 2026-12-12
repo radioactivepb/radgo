@@ -516,7 +516,7 @@ func charsetLen(d []byte, off, n int) (int, error) {
 
 // encodingLen returns the length of a custom Encoding at off.
 func encodingLen(d []byte, off int) (int, error) {
-	if off+2 > len(d) {
+	if off < 0 || off > len(d)-2 { // no off+2: off is a DICT operand and wraps
 		return 0, fmt.Errorf("%w: CFF Encoding", ErrMalformed)
 	}
 	f, n := d[off], int(d[off+1])

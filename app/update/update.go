@@ -210,7 +210,7 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 	switch {
 	case limit == 0:
 		limit = 1 << 20
-	case limit < 0:
+	case limit < 0, limit == math.MaxInt64:
 		limit = math.MaxInt64 - 1 // no limit; get adds one
 	}
 	body, err := u.get(ctx, u.ManifestURL, limit)

@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"time"
+
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/text"
 	"git.radon.win/radon/radui-go/window"
@@ -47,13 +49,24 @@ type menu struct {
 	layer  *Layer
 	parent *menu
 	child  *menu
-	onDone func() // closes the whole menu tree
-	rowY   []float64
+	onDone func()    // closes the whole menu tree
+	rowY   []float64 // row tops as shown, scroll applied; one more for the end
 	lays   []*text.Layout
 	keys   []*text.Layout
+
+	// A menu taller than the room it is given scrolls (issue #56).
+	scroll     float64 // how far the rows are scrolled up
+	scrolling  bool    // the rows do not fit; the scroll arrows show
+	reveal     bool    // bring the hover into view at the next layout
+	autoDir    int     // the pointer rests on the up (-1) or down (1) arrow
+	autoCancel func()  // stops the arrow's repeating scroll
 }
 
 const menuPad = 4
+
+// menuArrowH is the height of the scroll arrow bands at the top and
+// bottom of a menu that scrolls.
+const menuArrowH = 16
 
 func (m *menu) itemH(it *MenuItem) float64 {
 	if it.Separator {
@@ -89,15 +102,132 @@ func (m *menu) Measure(c Constraints) Size {
 	return c.Clamp(Size{w, h})
 }
 
-// Arrange computes the vertical position of each row.
+// Arrange computes the vertical position of each row. A menu given less
+// height than it measured (a long menu on a short screen or window)
+// scrolls: arrows at its top and bottom show there is more, and the
+// rows scroll between them.
 func (m *menu) Arrange() {
+	m.layoutRows()
+	if m.reveal && m.hover >= 0 {
+		m.reveal = false
+		m.ensureVisible(m.hover)
+	}
+}
+
+// contentH is the height of all rows.
+func (m *menu) contentH() float64 {
+	h := 0.0
+	for _, it := range m.items {
+		h += m.itemH(it)
+	}
+	return h
+}
+
+// view returns the band the rows show in, in the menu's coordinates.
+func (m *menu) view() (top, h float64) {
+	if !m.scrolling {
+		return menuPad, max(0, m.rect.H-2*menuPad)
+	}
+	return menuPad + menuArrowH, max(0, m.rect.H-2*menuPad-2*menuArrowH)
+}
+
+// maxScroll is the furthest the rows can scroll.
+func (m *menu) maxScroll() float64 {
+	if !m.scrolling {
+		return 0
+	}
+	_, vh := m.view()
+	return max(0, m.contentH()-vh)
+}
+
+// layoutRows places the rows for the menu's height and scroll offset.
+func (m *menu) layoutRows() {
+	total := m.contentH()
+	// Half a pixel of slack: a menu given its measured height, rounded,
+	// does not scroll.
+	m.scrolling = total > m.rect.H-2*menuPad+0.5
+	m.scroll = clamp(m.scroll, 0, m.maxScroll())
+	top, _ := m.view()
+	y := top - m.scroll
 	m.rowY = m.rowY[:0]
-	y := float64(menuPad)
 	for _, it := range m.items {
 		m.rowY = append(m.rowY, y)
 		y += m.itemH(it)
 	}
 	m.rowY = append(m.rowY, y)
+}
+
+// scrollTo scrolls the rows to offset y and reports whether they moved.
+func (m *menu) scrollTo(y float64) bool {
+	y = clamp(y, 0, m.maxScroll())
+	if y == m.scroll {
+		return false
+	}
+	m.scroll = y
+	m.layoutRows()
+	m.Invalidate()
+	return true
+}
+
+// ensureVisible scrolls row i fully into view. Before the menu's first
+// layout it asks Arrange to do it.
+func (m *menu) ensureVisible(i int) {
+	if i < 0 || i+1 >= len(m.rowY) || len(m.rowY) != len(m.items)+1 {
+		m.reveal = true
+		return
+	}
+	top, vh := m.view()
+	if y := m.rowY[i]; y < top {
+		m.scrollTo(m.scroll - (top - y))
+	} else if y1 := m.rowY[i+1]; y1 > top+vh {
+		m.scrollTo(m.scroll + y1 - (top + vh))
+	}
+}
+
+// arrowAt returns -1 or 1 when p is on the up or down scroll arrow.
+func (m *menu) arrowAt(p gfx.Point) int {
+	if !m.scrolling || p.X < 0 || p.X >= m.rect.W {
+		return 0
+	}
+	top, vh := m.view()
+	switch {
+	case p.Y >= 0 && p.Y < top:
+		return -1
+	case p.Y >= top+vh && p.Y < m.rect.H:
+		return 1
+	}
+	return 0
+}
+
+// rowStep is how far one wheel notch or arrow step scrolls: one row.
+func (m *menu) rowStep() float64 { return m.Theme().ControlHeight - 4 }
+
+// setAuto starts or stops scrolling while the pointer rests on an arrow,
+// as GTK, Qt and macOS menus do.
+func (m *menu) setAuto(dir int) {
+	if dir == m.autoDir {
+		return
+	}
+	m.autoDir = dir
+	if m.autoCancel != nil {
+		m.autoCancel()
+		m.autoCancel = nil
+	}
+	if dir != 0 && m.Root() != nil {
+		m.autoTick()
+	}
+}
+
+func (m *menu) autoTick() {
+	r := m.Root()
+	if r == nil || m.autoDir == 0 {
+		m.autoDir, m.autoCancel = 0, nil
+		return
+	}
+	if !m.scrollTo(m.scroll + float64(m.autoDir)*m.rowStep()/2) {
+		return // at the end; a move off the arrow and back starts again
+	}
+	m.autoCancel = r.After(40*time.Millisecond, m.autoTick)
 }
 
 // Overflows reports true: the shadow is drawn past the menu's bounds.
@@ -111,9 +241,27 @@ func (m *menu) Paint(p *Painter) {
 	p.Shadow(r, th.Radius*1.4, 10, th.Shadow)
 	p.FillRound(r, th.Radius*1.4, th.Surface)
 	p.StrokeRound(r, th.Radius*1.4, 1, th.Border)
+	top, vh := m.view()
+	if m.scrolling {
+		up, down := th.TextMuted, th.TextMuted
+		if m.scroll <= 0 {
+			up = th.TextDisabled
+		}
+		if m.scroll >= m.maxScroll() {
+			down = th.TextDisabled
+		}
+		p.Chevron(r.W/2, menuPad+menuArrowH/2, 8, 3, 1.5, up)
+		p.Chevron(r.W/2, top+vh+menuArrowH/2, 8, 1, 1.5, down)
+		p.Save()
+		defer p.Restore()
+		p.Clip(gfx.Rect{Y: top, W: r.W, H: vh})
+	}
 	for i, it := range m.items {
 		if i+1 >= len(m.rowY) || i >= len(m.lays) {
 			break
+		}
+		if m.rowY[i+1] <= top || m.rowY[i] >= top+vh {
+			continue // scrolled out of view
 		}
 		row := gfx.Rect{X: menuPad, Y: m.rowY[i], W: r.W - 2*menuPad, H: m.rowY[i+1] - m.rowY[i]}
 		if it.Separator {
@@ -148,6 +296,9 @@ func (m *menu) Paint(p *Painter) {
 }
 
 func (m *menu) itemAt(p gfx.Point) int {
+	if top, vh := m.view(); m.scrolling && (p.Y < top || p.Y >= top+vh) {
+		return -1 // on a scroll arrow
+	}
 	for i := 0; i+1 < len(m.rowY); i++ {
 		if p.Y >= m.rowY[i] && p.Y < m.rowY[i+1] && p.X >= 0 && p.X < m.rect.W {
 			if m.items[i].Separator {
@@ -173,6 +324,7 @@ func (m *menu) setHover(i int) {
 func (m *menu) closeChild() {
 	if c := m.child; c != nil {
 		c.closeChild()
+		c.setAuto(0)
 		m.Root().Pop(c.layer)
 		m.child = nil
 	}
@@ -222,17 +374,60 @@ func (m *menu) activate(i int) {
 	}
 }
 
-// move moves the hover to the next enabled item in direction d.
+// move moves the hover to the next enabled item in direction d,
+// wrapping around, and scrolls it into view.
 func (m *menu) move(d int) {
 	n := len(m.items)
 	i := m.hover
 	for k := 0; k < n; k++ {
 		i = (i + d + n) % n
-		if it := m.items[i]; !it.Separator && !it.Disabled {
-			m.setHover(i)
+		if m.enabled(i) {
+			m.hoverTo(i)
 			return
 		}
 	}
+}
+
+func (m *menu) enabled(i int) bool {
+	it := m.items[i]
+	return !it.Separator && !it.Disabled
+}
+
+// hoverTo highlights item i and scrolls it into view.
+func (m *menu) hoverTo(i int) {
+	m.setHover(i)
+	m.ensureVisible(i)
+}
+
+// jump highlights the enabled item nearest to index i without wrapping:
+// at i or past it in direction d, else back the other way. Home, End,
+// Page Up and Page Down use it.
+func (m *menu) jump(i, d int) {
+	n := len(m.items)
+	i = max(0, min(i, n-1))
+	for _, dir := range []int{d, -d} {
+		for j := i; j >= 0 && j < n; j += dir {
+			if m.enabled(j) {
+				m.hoverTo(j)
+				return
+			}
+		}
+	}
+}
+
+// page moves the hover about one view height in direction d.
+func (m *menu) page(d int) {
+	_, vh := m.view()
+	if m.hover < 0 { // nothing highlighted: start at the end, as Up and Down do
+		if d > 0 {
+			m.jump(0, 1)
+		} else {
+			m.jump(len(m.items)-1, -1)
+		}
+		return
+	}
+	k := max(1, int(vh/m.rowStep())-1)
+	m.jump(m.hover+d*k, d)
 }
 
 // Event handles hover, clicks and keyboard navigation of the menu, and opens
@@ -242,6 +437,7 @@ func (m *menu) Event(e Event) bool {
 	case *PointerEvent:
 		switch e.Kind {
 		case PointerMove, PointerEnter:
+			m.setAuto(m.arrowAt(e.Pos))
 			i := m.itemAt(e.Pos)
 			if i >= 0 || m.child == nil {
 				m.setHover(i)
@@ -250,10 +446,24 @@ func (m *menu) Event(e Event) bool {
 				m.openSub(i, false)
 			}
 		case PointerLeave:
+			m.setAuto(0)
 			if m.child == nil {
 				m.setHover(-1)
 			}
+		case PointerScroll:
+			step := m.rowStep()
+			if e.Precise {
+				step = 10 // touchpad pixels / 10, as scrollState
+			}
+			if m.scrollTo(m.scroll + e.Scroll.Y*step) {
+				if i := m.itemAt(e.Pos); i >= 0 || m.child == nil {
+					m.setHover(i)
+				}
+			}
 		case PointerDown:
+			if d := m.arrowAt(e.Pos); d != 0 {
+				m.scrollTo(m.scroll + float64(d)*m.rowStep())
+			}
 			return true
 		case PointerUp:
 			if contains(m.Bounds(), e.Pos) {
@@ -271,6 +481,14 @@ func (m *menu) Event(e Event) bool {
 			m.move(1)
 		case window.KeyUp:
 			m.move(-1)
+		case window.KeyHome:
+			m.jump(0, 1)
+		case window.KeyEnd:
+			m.jump(len(m.items)-1, -1)
+		case window.KeyPageDown:
+			m.page(1)
+		case window.KeyPageUp:
+			m.page(-1)
 		case window.KeyRight:
 			if m.hover >= 0 && m.items[m.hover].Submenu != nil && !m.items[m.hover].Disabled {
 				m.openSub(m.hover, true)
@@ -356,6 +574,7 @@ func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side 
 			return
 		}
 		closed = true
+		m.setAuto(0)
 		// Pop puts the focus back where it was when the menu opened,
 		// if that widget can still take it and the user has not moved
 		// it (issue #23).

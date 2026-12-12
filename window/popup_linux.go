@@ -129,6 +129,15 @@ func (ww *wlWindow) positioner(o PopupOptions) (*wayland.Positioner, error) {
 	}
 	pos.SetAnchor(anchor)
 	pos.SetGravity(gravity)
+	// When flipping and sliding still leave the popup off screen (a menu
+	// taller than the screen), let the compositor shrink it along the
+	// axis it opens on (submenus: across too). applyPopupConfigure takes
+	// the smaller size and reports it in a ResizeEvent; menus then scroll
+	// (issue #56).
+	adjust |= wayland.AdjustResizeY
+	if o.Side == PopupRight || o.Side == PopupLeft {
+		adjust |= wayland.AdjustResizeX
+	}
 	pos.SetConstraintAdjustment(adjust)
 	return pos, nil
 }

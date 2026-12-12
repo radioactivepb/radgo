@@ -20,7 +20,7 @@ Milestones: [radlib-go](https://git.radon.win/radon/radlib-go/milestones) (v0.5.
 - **CI hang (#143):** nothing deadlocked. Four `-race` jobs on one host made packages 8-16x slower and `go test` prints a package only when it ends. Fix c6276b1: jobs 25 min, `go test -race -timeout 20m`, 386 `-short -timeout 20m`, heaviest tests use smaller inputs under `testutil.RaceEnabled` (race run reaches the same blocks as the normal run), docs-only `paths-ignore` (narrow patterns; testdata .md goldens and api-breaks.txt still trigger CI). Run 1160 green in 11m53s. radui got the same change (ci/timeouts).
 - **No leftover test files (#172, Josh, standing, all repos):** tests use `t.TempDir()`/cleanup that runs on failure, write nothing outside their temp dir, and redirect HOME/XDG_* for tools they start. Fixed in dc89211.
 
-**Merged 2026-12-12:** #167 (sfnt directory), #168 (xz index size), #165 (32-bit length wraps, incl. ogg XiphUnlace) with review nits applied. Follow-ups filed: mp4 pasp int overflow on 32-bit, xz large-index memory.
+**Merged 2026-12-12:** #167 (sfnt directory), #168 (xz index size), #165 (32-bit length wraps, incl. ogg XiphUnlace) with review nits applied. Follow-ups filed: mp4 pasp int overflow on 32-bit, xz large-index memory. Also merged: fix/143-timing-bounds (af71bb8; no fixed wall-clock bounds in tests, follow-up #175) and app PRs #138, #139, #140 (main d2064c9, CI run 1226 green). App teams were told on each open PR and radterm#32 that the freeze is lifted; #129/#132/#133/#136/#141/#142/#162 wait on author pushes, #163/#166 are stacked on #162 and unreviewed.
 
 **radlib 1.0 status (tracker #143, milestone v1.0.0):**
 - The API is locked: the #97 sweep, #108, #111, #114, #33, and #15 frozen.

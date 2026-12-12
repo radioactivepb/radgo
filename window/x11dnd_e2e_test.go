@@ -350,6 +350,9 @@ func TestX11DragE2E(t *testing.T) {
 	ctl.MapWindow(tgt)
 	ctl.Sync()
 	defer func() { ctl.DestroyWindow(tgt); ctl.Sync() }()
+	// The button stays down on the server if the test fails while it is
+	// held, and every later test's press would be lost.
+	t.Cleanup(func() { ctl.FakeInput(x11.EvButtonRelease, 1, 0, 0); ctl.Sync() })
 
 	esc := x11FindKey(a.be.(*x11Backend), 0xff1b)
 	app := startDndApp(t, a, w)

@@ -34,6 +34,10 @@ var (
 	// stays served after that, until the next drag, for a target still
 	// reading a large transfer or asking the user.
 	x11DndFinishWait = 10 * time.Second
+	// x11DropGoneWait is how long another client's drag over the app
+	// lives after a pointer event reached one of the app's windows
+	// without any XDND message from the source since (dropPointer).
+	x11DropGoneWait = time.Second
 )
 
 const (
@@ -76,6 +80,10 @@ type x11DropIn struct {
 	sent       bool // a status was sent for this drag
 	sentAccept bool
 	sentAction uint32
+
+	// goneAt, when set, is when the drag ends unless its source sends
+	// an XDND message first (dropPointer).
+	goneAt time.Time
 }
 
 // x11Drag is a drag the app started.
@@ -88,10 +96,11 @@ type x11Drag struct {
 	rootX, rootY int16
 	time         uint32
 	state        uint16
-	byButton     bool // a core button (1 to 3) is held: its state bit ends the drag
-	moved        bool // the pointer moved since the target was looked up
-	posDue       bool // a position is to be sent
-	waiting      bool // a position is out without its XdndStatus
+	button       uint8 // the button of the press the drag started from
+	byButton     bool  // button is 1 to 3: its state bit tells whether it is down
+	moved        bool  // the pointer moved since the target was looked up
+	posDue       bool  // a position is to be sent
+	waiting      bool  // a position is out without its XdndStatus
 	accept       bool
 	action       uint32
 
@@ -101,7 +110,11 @@ type x11Drag struct {
 	relTime  uint32
 	dropped  bool
 	deadline time.Time
-	inside   bool // the pointer is in win, from its crossing events
+	// ungrabDue: the button went up outside win, so the server sends
+	// win one LeaveNotify for the end of the press's grab; it is not
+	// the app's (it had its PointerLeave at the start).
+	ungrabDue bool
+	inside    bool // the pointer is in win, from its crossing events
 }
 
 func (b *x11Backend) initDnd() {
@@ -243,6 +256,7 @@ func (b *x11Backend) dropPosition(ww *x11Window, m x11.DndMessage) {
 	in.x, in.y = float64(x)/s, float64(y)/s
 	in.action = m.Action
 	in.statusDue = true
+	in.goneAt = time.Time{} // the source is alive
 	if !in.entered {
 		in.entered = true
 		b.app.push(DropEvent{Window: ww.w, Kind: DropEnter, X: in.x, Y: in.y, Mimes: slices.Clone(in.mimes)})
@@ -251,16 +265,28 @@ func (b *x11Backend) dropPosition(ww *x11Window, m x11.DndMessage) {
 	}
 }
 
-// dropPointer ends another client's drag over the app when a pointer
-// event reaches one of the app's windows: a source holds a pointer grab
-// for the whole drag, so the event means the source let it go without
-// an XdndLeave (it died, or lost the grab). Crossing events that come
-// with a grab or an ungrab are not taken as a sign: the source's own
-// ungrab may come before its XdndDrop or XdndLeave.
+// dropPointer notes a pointer event that reached one of the app's
+// windows while another client's drag is over the app. A source that
+// holds an explicit pointer grab for the whole drag (GTK, Qt) lets none
+// through, so the event may mean the source is gone without an
+// XdndLeave (it died, or lost its grab). It is no proof, though: a
+// source that rides the implicit grab of its press (the app's own
+// StartDrag does) loses the grab in the server when the button goes up,
+// and motion reaches the window under the pointer before the source has
+// read its release and sent XdndDrop (B3 of #47 comment 6430). So the
+// event only starts a wait of x11DropGoneWait, which any XdndPosition,
+// XdndDrop, XdndLeave or XdndEnter from the source ends; dndIdle ends
+// the drag with a DropLeave when the wait runs out. Later pointer events
+// do not push the deadline back. Crossing events that come with a grab
+// or an ungrab are not taken as a sign at all.
+//
+// The source window's DestroyNotify is not used: selecting it would
+// replace the event mask the selection code may hold on that same
+// window (PropertyChange on a requestor during an INCR transfer).
 func (b *x11Backend) dropPointer(code uint8, ie x11.InputEvent) {
 	in := &b.dnd.in
-	if in.win == nil || in.src == b.sel.Window() {
-		return // none, or the app's own drag, which has the pointer
+	if in.win == nil || in.src == b.sel.Window() || !in.goneAt.IsZero() {
+		return // none, the app's own drag (which has the pointer), or waiting already
 	}
 	switch code {
 	case x11.EvMotionNotify, x11.EvButtonPress:
@@ -271,7 +297,7 @@ func (b *x11Backend) dropPointer(code uint8, ie x11.InputEvent) {
 	default:
 		return
 	}
-	b.dropGone()
+	in.goneAt = time.Now().Add(x11DropGoneWait)
 }
 
 // dropGone ends the drag over the app, if any, with a DropLeave.
@@ -322,7 +348,7 @@ func (b *x11Backend) dropDrop(ww *x11Window, m x11.DndMessage) {
 		b.c.Flush()
 	}
 	if in.win != ww || in.src != m.From {
-		// A drop of a drag the app is not following (it ended it, see
+		// A drop of a drag the app is not following (it gave it up, see
 		// dropPointer): refuse it, so the source does not wait.
 		finish(false, 0)
 		return
@@ -430,7 +456,7 @@ func (ww *x11Window) startDrag(data map[string][]byte) bool {
 		b.ptrFocus = nil
 	}
 	d.out = &x11Drag{win: ww, types: types, rootX: rx, rootY: ry, time: d.pressTime,
-		state: state, byButton: d.pressButton >= 1 && d.pressButton <= 3, moved: true, inside: ww.inside}
+		state: state, button: d.pressButton, byButton: d.pressButton >= 1 && d.pressButton <= 3, moved: true, inside: ww.inside}
 	ww.inside = false
 	b.dragUpdate()
 	return true
@@ -474,7 +500,13 @@ func (b *x11Backend) dragging(ww *x11Window, code uint8, ie x11.InputEvent) bool
 	if d.released {
 		// The end of the press's grab, when the button went up outside
 		// the window: the app already had a PointerLeave at the start.
-		return ww == d.win && crossing && ie.Mode == 2
+		// Only that one event: a later ungrab crossing (one of the
+		// app's popups closing) is the app's.
+		if d.ungrabDue && ww == d.win && crossing && ie.Mode == 2 {
+			d.ungrabDue = false
+			return true
+		}
+		return false
 	}
 	if crossing && ww != d.win {
 		return false
@@ -500,6 +532,10 @@ func (b *x11Backend) dragging(ww *x11Window, code uint8, ie x11.InputEvent) bool
 		if ie.Detail >= 4 && ie.Detail <= 7 {
 			break
 		}
+		if d.byButton && ie.Detail != d.button && ie.State&(0x80<<d.button) != 0 {
+			break // another button's release while the drag's is still down
+		}
+		d.ungrabDue = !d.inside
 		// The drop is where the last motion said: motion comes before
 		// the release, and none after it moves the drag (dragging no
 		// longer takes it).
@@ -670,10 +706,14 @@ func (b *x11Backend) dragEnd(a DragAction, keep bool) {
 
 // dndIdle does what waits for the app or for time: the status of a
 // drop the app has now seen, the next step of the app's drag, and the
-// end of a drag whose target stopped answering.
+// ends of a drag whose target stopped answering and of another client's
+// drag whose source stopped sending.
 func (b *x11Backend) dndIdle() {
 	if !b.dnd.ok {
 		return
+	}
+	if in := &b.dnd.in; in.win != nil && !in.goneAt.IsZero() && !time.Now().Before(in.goneAt) {
+		b.dropGone() // no word from the source since a pointer event got through
 	}
 	if b.dnd.in.statusDue {
 		b.sendStatus()
@@ -695,12 +735,17 @@ func (b *x11Backend) dndIdle() {
 	}
 }
 
-// dndDeadline is when dndIdle must run next for the app's drag.
+// dndDeadline is when dndIdle must run next: for the app's drag, or for
+// another client's drag whose source may be gone.
 func (b *x11Backend) dndDeadline() (time.Time, bool) {
-	if d := b.dnd.out; d != nil && !d.deadline.IsZero() {
-		return d.deadline, true
+	var t time.Time
+	if d := b.dnd.out; d != nil {
+		t = d.deadline
 	}
-	return time.Time{}, false
+	if in := &b.dnd.in; in.win != nil && !in.goneAt.IsZero() && (t.IsZero() || in.goneAt.Before(t)) {
+		t = in.goneAt
+	}
+	return t, !t.IsZero()
 }
 
 // dndClosed forgets drags that involve a window being closed.

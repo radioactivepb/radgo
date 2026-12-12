@@ -1146,6 +1146,10 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 {
 				continue
 			}
+			// The release of the Escape that cancelled a drag goes with
+			// the focus; without this the next Escape would be taken
+			// for it and swallowed.
+			b.dnd.escKey = 0
 			if b.kbFocus == ww {
 				for _, kc := range append([]uint8(nil), b.keysDown...) {
 					b.key(ww, kc, b.state, false, false)
@@ -1212,19 +1216,20 @@ func (b *x11Backend) pong(cm x11.ClientMessageEvent) {
 	b.c.SendEvent(false, b.scr.Root, x11.SubstructureNotify|x11.SubstructureRedirect, reply)
 }
 
-// pumpWaiting handles, while a clipboard Set or Get waits for another
-// client (x11.Selections.Pump), the events that keep the app looking
-// alive and that need nothing from the app: Expose (the last frame is
-// put back from the buffer), MIT-SHM completions (which let a deferred
-// Expose through) and _NET_WM_PING (without an answer the window
-// manager marks the window as not responding). It reports whether it
-// took ev.
+// pumpWaiting handles, while a clipboard Set or Get or the read of a
+// drop waits for another client (x11.Selections.Pump), the events that
+// keep the app looking alive and that need nothing from the app: Expose
+// (the last frame is put back from the buffer), MIT-SHM completions
+// (which let a deferred Expose through) and _NET_WM_PING (without an
+// answer the window manager marks the window as not responding). It
+// reports whether it took ev.
 //
 // It runs on the app's goroutine, inside App.Clipboard,
 // PrimarySelection, SetClipboard or SetPrimarySelection, possibly
-// between the app's Framebuffer and Present: it only sends requests
-// (no replies are awaited, as Conn.WaitEvent requires), pushes no
-// events, runs no app code and never reaches the selections again.
+// between the app's Framebuffer and Present, and inside dispatch (a
+// Poll or Wait) while dropDrop reads a drop's data: it only sends
+// requests (no replies are awaited, as Conn.WaitEvent requires), pushes
+// no events, runs no app code and never reaches the selections again.
 // Everything else (input, ConfigureNotify, focus, properties, RandR)
 // stays queued in order and is dispatched by the next Poll, so the
 // app's view of its windows does not change under it while it waits.

@@ -441,7 +441,7 @@ func TestSeamHolesBounded(t *testing.T) {
 		rings := diamondChain(k, 1)
 		start := time.Now()
 		_, cut := seamHoles(rings)
-		if d := time.Since(start); d > 50*time.Millisecond {
+		if d := time.Since(start); d > testutil.Scale(50*time.Millisecond) {
 			t.Errorf("%d diamonds: seamHoles took %v", k, d)
 		}
 		if k >= 1000 && cut {
@@ -461,7 +461,7 @@ func TestSeamHolesBounded(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	rz.RecognizeContext(ctx, []Poly{{Rings: rings, Key: "k"}})
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > testutil.Scale(2*time.Second) {
 		t.Errorf("RecognizeContext with a 200 ms deadline took %v", d)
 	}
 }

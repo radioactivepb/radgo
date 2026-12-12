@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // buildManyTracks assembles a file whose segment holds one Tracks
@@ -57,7 +59,7 @@ func TestMaxTracks(t *testing.T) {
 	if !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("200000 tracks: err = %v, want ErrTooLarge", err)
 	}
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > testutil.Scale(2*time.Second) {
 		t.Errorf("200000 tracks took %v", d)
 	}
 }

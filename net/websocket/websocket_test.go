@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // server upgrades a request and runs fn on a server-side Conn. If raw is
@@ -151,7 +153,7 @@ func TestPingPongAndClose(t *testing.T) {
 		if string(p) != "are you there" {
 			t.Fatalf("pong %q", p)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.Scale(2 * time.Second)):
 		t.Fatal("no pong")
 	}
 	if err := c.WriteMessage(Text, []byte("x")); err == nil {
@@ -401,7 +403,7 @@ func TestCloseWithDataMessageInFlight(t *testing.T) {
 		nc.Write(frame(opText, true, []byte("late data"), 0))
 		nc.Write(frame(opBinary, true, payload, 0))
 		// Wait for the client's close frame, then answer it.
-		nc.SetReadDeadline(time.Now().Add(2 * time.Second))
+		nc.SetReadDeadline(time.Now().Add(testutil.Scale(2 * time.Second)))
 		buf := make([]byte, 64)
 		nc.Read(buf)
 		nc.Write(frame(opClose, true, []byte{0x03, 0xe8}, 0))
@@ -409,10 +411,10 @@ func TestCloseWithDataMessageInFlight(t *testing.T) {
 	})
 	c := dialT(t, &Dialer{}, url)
 	start := time.Now()
-	if err := c.CloseTimeout(StatusNormal, "", 3*time.Second); err != nil {
+	if err := c.CloseTimeout(StatusNormal, "", testutil.Scale(3*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > testutil.Scale(2*time.Second) {
 		t.Fatalf("Close took %v: the close frame was not found after the data", d)
 	}
 	c.readMu.Lock() // the reading goroutine has left
@@ -458,7 +460,7 @@ func TestCloseTimeoutSilentPeer(t *testing.T) {
 	go func() { c.readMu.Lock(); c.readMu.Unlock(); close(locked) }()
 	select {
 	case <-locked:
-	case <-time.After(time.Second):
+	case <-time.After(testutil.Scale(time.Second)):
 		t.Fatal("readMu still held after CloseTimeout")
 	}
 	if _, _, err := c.ReadMessage(); err == nil {
@@ -484,7 +486,7 @@ func TestCloseTimeoutUninterruptibleRead(t *testing.T) {
 	c := newConn(sc, true, "", nil, 0, 0)
 	start := time.Now()
 	c.CloseTimeout(StatusNormal, "", 50*time.Millisecond)
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > testutil.Scale(2*time.Second) {
 		t.Fatalf("CloseTimeout took %v", d)
 	}
 	close(sc.release)
@@ -492,7 +494,7 @@ func TestCloseTimeoutUninterruptibleRead(t *testing.T) {
 	go func() { c.readMu.Lock(); c.readMu.Unlock(); close(locked) }()
 	select {
 	case <-locked:
-	case <-time.After(time.Second):
+	case <-time.After(testutil.Scale(time.Second)):
 		t.Fatal("the draining goroutine never released readMu")
 	}
 }

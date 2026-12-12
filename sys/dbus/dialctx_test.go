@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // silentServer accepts connections and reads the AUTH line, then never
@@ -52,7 +54,7 @@ func TestDialContextCancel(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("error %v does not wrap context.Canceled", err)
 	}
-	if d := time.Since(start); d > time.Second {
+	if d := time.Since(start); d > testutil.Scale(time.Second) {
 		t.Errorf("took %v", d)
 	}
 }
@@ -72,7 +74,7 @@ func TestDialContextDeadline(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("error %v does not wrap context.DeadlineExceeded", err)
 	}
-	if d := time.Since(start); d > time.Second {
+	if d := time.Since(start); d > testutil.Scale(time.Second) {
 		t.Errorf("took %v", d)
 	}
 }

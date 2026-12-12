@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
@@ -119,7 +120,7 @@ func TestLogind(t *testing.T) {
 	go func() { io.ReadAll(r); done <- true }()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("inhibitor still held")
 	}
 
@@ -136,7 +137,7 @@ func TestLogind(t *testing.T) {
 			if ev.Kind != want {
 				t.Errorf("event %v, want %v", ev.Kind, want)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(testutil.Scale(5 * time.Second)):
 			t.Fatal("no event")
 		}
 	}

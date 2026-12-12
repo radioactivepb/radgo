@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // startBus runs a private session bus for the test and points
@@ -133,7 +135,7 @@ func TestDialRejected(t *testing.T) {
 				c.Close()
 				t.Error("DialAddr succeeded")
 			}
-			if d := time.Since(start); d > 3*time.Second {
+			if d := time.Since(start); d > testutil.Scale(3*time.Second) {
 				t.Errorf("took %v", d)
 			}
 		})
@@ -280,7 +282,7 @@ func TestDrainAndClose(t *testing.T) {
 	c.Close()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("Drain didn't end with the connection")
 	}
 	if _, err := c.Call("org.freedesktop.DBus", "/", "org.freedesktop.DBus", "GetId", "", nil, false); err == nil {

@@ -24,6 +24,14 @@ type selServer struct {
 	incrProp uint32
 	chunks   [][]byte
 	incrType uint32
+	// ghost: on each delete of this property the owner announces a new
+	// value that is gone again by the time it is read.
+	ghost uint32
+	// trickle: on each delete of this property the owner writes one more
+	// byte after trickleDelay.
+	trickle      uint32
+	trickleDelay time.Duration
+	convTime     uint32 // the time of the last ConvertSelection
 }
 
 func (f *selServer) atom(name string) uint32 {
@@ -106,6 +114,14 @@ func (f *selServer) serve(req []byte, seq uint16, w io.Writer) {
 			f.chunks = f.chunks[1:]
 			w.Write(propertyNotify(seq, win, prop, f.time, false))
 		}
+		if f.ghost == prop {
+			w.Write(propertyNotify(seq, win, prop, f.time, false))
+		}
+		if f.trickle == prop {
+			time.Sleep(f.trickleDelay)
+			f.props[[2]uint32{win, prop}] = Property{Type: f.atom("UTF8_STRING"), Format: 8, Value: []byte("x")}
+			w.Write(propertyNotify(seq, win, prop, f.time, false))
+		}
 	case opGetProperty:
 		win, prop, off, n := le.Uint32(req[4:]), le.Uint32(req[8:]), int(le.Uint32(req[16:]))*4, int(le.Uint32(req[20:]))*4
 		p, ok := f.props[[2]uint32{win, prop}]
@@ -134,6 +150,7 @@ func (f *selServer) serve(req []byte, seq uint16, w io.Writer) {
 		w.Write(r)
 	case opConvertSelection:
 		requestor, sel, target, prop := le.Uint32(req[4:]), le.Uint32(req[8:]), le.Uint32(req[12:]), le.Uint32(req[16:])
+		f.convTime = le.Uint32(req[20:])
 		if f.answer != nil {
 			f.answer(f, w, seq, requestor, sel, target, prop)
 		}
@@ -464,5 +481,163 @@ func TestSelectionLargeProperty(t *testing.T) {
 	f.set(func() { f.answer = answerWith(map[string]bool{"UTF8_STRING": true}, "UTF8_STRING", []byte(want)) })
 	if got, err := s.Get(false); err != nil || got != want {
 		t.Fatalf("large read: %d bytes, %v", len(got), err)
+	}
+}
+
+// TestSelectionRefusesOwnWindows: another client may name any window as
+// the requestor. Serving one of ours would set, and later clear, our
+// event mask on it, cutting the window off from input.
+func TestSelectionRefusesOwnWindows(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Chunk = 1000
+	if err := s.Set(false, strings.Repeat("x", 2500)); err != nil {
+		t.Fatal(err)
+	}
+	f.requests(t, s)
+	clip, utf := f.A("CLIPBOARD"), f.A("UTF8_STRING")
+	const prop = 0x77
+	own := s.c.Setup.ResourceIDBase | 5 // a top-level of this client
+	for _, text := range []string{strings.Repeat("x", 2500), "short"} {
+		s.own[0].text = text
+		s.Handle(event(EvSelectionRequest, 0, 0, s.win, own, clip, utf, prop))
+		var notified bool
+		for _, r := range f.requests(t, s) {
+			switch r[0] {
+			case opChangeWindowAttributes, opChangeProperty:
+				t.Errorf("%d bytes: request %d on our own window %#x", len(text), r[0], le.Uint32(r[4:]))
+			case opSendEvent:
+				notified = true
+				if p := le.Uint32(r[12+20:]); p != 0 {
+					t.Errorf("%d bytes: notify property %d, want None", len(text), p)
+				}
+			}
+		}
+		if !notified {
+			t.Errorf("%d bytes: no SelectionNotify", len(text))
+		}
+	}
+	if len(s.out) != 0 {
+		t.Fatal("transfer started to our own window")
+	}
+	// Our selection window is the one exception: our own reader uses it.
+	s.own[0].text = strings.Repeat("x", 2500)
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, s.win, clip, utf, prop))
+	if len(s.out) != 1 {
+		t.Fatal("request on the selection window refused")
+	}
+	for _, r := range f.requests(t, s) {
+		if r[0] == opChangeWindowAttributes {
+			t.Error("event mask of the selection window changed")
+		}
+	}
+}
+
+// TestSelectionIncrRetry: a requestor that gave up on an INCR transfer
+// and asks again with the same window and property gets a fresh one.
+func TestSelectionIncrRetry(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Chunk = 1000
+	if err := s.Set(false, strings.Repeat("y", 2500)); err != nil {
+		t.Fatal(err)
+	}
+	const requestor, prop = 0x600001, 0x77
+	clip, utf := f.A("CLIPBOARD"), f.A("UTF8_STRING")
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, requestor, clip, utf, prop))
+	s.Handle(propertyNotify(0, requestor, prop, 0, true)) // first chunk sent
+	f.requests(t, s)
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, requestor, clip, utf, prop))
+	var incr bool
+	var notify uint32
+	for _, r := range f.requests(t, s) {
+		switch r[0] {
+		case opChangeProperty:
+			incr = le.Uint32(r[12:]) == f.A("INCR")
+		case opSendEvent:
+			notify = le.Uint32(r[12+20:])
+		}
+	}
+	if !incr || notify != prop {
+		t.Fatalf("retry: INCR %v, notify property %d", incr, notify)
+	}
+	if len(s.out) != 1 || s.out[0].off != 0 {
+		t.Fatalf("retry: %d transfers, the new one at %d", len(s.out), s.out[0].off)
+	}
+}
+
+// TestSelectionIncrGhost: an owner that announces a new value after every
+// delete but leaves none must not keep Get waiting.
+func TestSelectionIncrGhost(t *testing.T) {
+	f, s := newSelServer(t)
+	f.set(func() { f.owner[f.atom("CLIPBOARD")] = 0x700001 })
+	f.setAnswer(func(f *selServer, w io.Writer, seq uint16, requestor, sel, target, prop uint32) {
+		f.props[[2]uint32{requestor, prop}] = Property{Type: f.atom("INCR"), Format: 32, Value: []byte{0, 0, 1, 0}}
+		f.ghost = prop
+		w.Write(event(EvSelectionNotify, seq, f.convTime, requestor, sel, target, prop))
+	})
+	incrBounded(t, s, 2*s.Timeout+time.Second)
+}
+
+// TestSelectionIncrTrickle: an owner sending one byte per step, each in
+// time, is cut off at Limit.
+func TestSelectionIncrTrickle(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Limit = 3 * s.Timeout
+	f.set(func() { f.owner[f.atom("CLIPBOARD")] = 0x700001 })
+	f.setAnswer(func(f *selServer, w io.Writer, seq uint16, requestor, sel, target, prop uint32) {
+		f.props[[2]uint32{requestor, prop}] = Property{Type: f.atom("INCR"), Format: 32, Value: []byte{0, 0, 1, 0}}
+		f.trickle = prop
+		f.trickleDelay = s.Timeout / 3
+		w.Write(event(EvSelectionNotify, seq, f.convTime, requestor, sel, target, prop))
+	})
+	incrBounded(t, s, s.Timeout+s.Limit+time.Second)
+}
+
+func incrBounded(t *testing.T, s *Selections, bound time.Duration) {
+	t.Helper()
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() { _, err := s.Get(false); done <- err }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, ErrTimeout) {
+			t.Errorf("Get: %v, want ErrTimeout", err)
+		}
+		if d := time.Since(start); d > bound {
+			t.Errorf("Get took %v, bound %v", d, bound)
+		}
+	case <-time.After(20 * s.Timeout):
+		t.Fatalf("Get still blocked after %v", time.Since(start))
+	}
+}
+
+// TestSelectionNotifyMatch: only the answer to this request is taken; a
+// late answer to an earlier one, or one naming another target or
+// property, is left alone.
+func TestSelectionNotifyMatch(t *testing.T) {
+	f, s := newSelServer(t)
+	f.set(func() { f.owner[f.atom("CLIPBOARD")] = 0x700001 })
+	f.setAnswer(func(f *selServer, w io.Writer, seq uint16, requestor, sel, target, prop uint32) {
+		if f.convTime == 0 {
+			return // the request must carry a real time
+		}
+		other := f.atom("OTHER")
+		f.props[[2]uint32{requestor, other}] = Property{Type: f.atom("UTF8_STRING"), Format: 8, Value: []byte("stale")}
+		f.props[[2]uint32{requestor, prop}] = Property{Type: f.atom("UTF8_STRING"), Format: 8, Value: []byte("fresh")}
+		w.Write(event(EvSelectionNotify, seq, f.convTime-1, requestor, sel, target, prop)) // an earlier request's
+		w.Write(event(EvSelectionNotify, seq, f.convTime, requestor, sel, f.atom("STRING"), prop))
+		w.Write(event(EvSelectionNotify, seq, f.convTime, requestor, sel, target, other))
+		w.Write(event(EvSelectionNotify, seq, f.convTime, requestor, sel, target, prop))
+	})
+	if got, err := s.Get(false); err != nil || got != "fresh" {
+		t.Fatalf("Get = %q %v", got, err)
+	}
+}
+
+func TestSelectionInvalidUTF8(t *testing.T) {
+	f, s := newSelServer(t)
+	f.set(func() { f.owner[f.atom("CLIPBOARD")] = 0x700001 })
+	f.set(func() { f.answer = answerWith(map[string]bool{"UTF8_STRING": true}, "UTF8_STRING", []byte("a\xffb")) })
+	if got, err := s.Get(false); err != nil || got != "a\uFFFDb" {
+		t.Fatalf("Get = %q %v", got, err)
 	}
 }

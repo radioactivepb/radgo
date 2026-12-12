@@ -2,6 +2,7 @@ package x11
 
 import (
 	"errors"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -63,6 +64,13 @@ func (c *Conn) convertSelection(requestor, sel, target, prop, t uint32) (uint64,
 	e.u32(prop)
 	e.u32(t)
 	return c.send(opConvertSelection, 0, e)
+}
+
+// ConvertSelection asks the owner of sel to store it as target in prop
+// on requestor at time t, as another client would.
+func (c *Conn) ConvertSelection(requestor, sel, target, prop, t uint32) error {
+	_, err := c.convertSelection(requestor, sel, target, prop, t)
+	return err
 }
 
 // changeProperty is ChangeProperty with a mode: 0 Replace, 2 Append. It
@@ -155,7 +163,6 @@ type incrOut struct {
 	data           []byte
 	off            int
 	last           time.Time // last progress
-	finished       bool      // the closing empty chunk is written
 }
 
 // Selections owns and reads the CLIPBOARD and PRIMARY selections. Feed
@@ -173,6 +180,9 @@ type Selections struct {
 	// Timeout is how long a reader waits for each step of the owner's
 	// answer, and how long an outgoing INCR transfer may stall.
 	Timeout time.Duration
+	// Limit bounds the time a whole incremental read may take, however
+	// steadily the owner sends.
+	Limit time.Duration
 }
 
 // NewSelections makes the selection window.
@@ -190,7 +200,7 @@ func NewSelections(c *Conn) (*Selections, error) {
 		Values{{Bit: CWOverrideRedirect, Val: 1}, {Bit: CWEventMask, Val: PropertyChangeMask}}); err != nil {
 		return nil, err
 	}
-	s := &Selections{c: c, win: id, Timeout: 2 * time.Second,
+	s := &Selections{c: c, win: id, Timeout: 2 * time.Second, Limit: 10 * time.Second,
 		Chunk: min(256<<10, c.MaxRequestBytes()-64)}
 	s.atoms = selAtoms{as[0], as[1], as[2], as[3], as[4], as[5], as[6], as[7], as[8], as[9], as[10]}
 	return s, nil
@@ -228,6 +238,13 @@ func (s *Selections) Set(primary bool, text string) error {
 	return nil
 }
 
+// Owner returns the window that owns the clipboard (or the primary
+// selection), or 0.
+func (s *Selections) Owner(primary bool) (uint32, error) {
+	sel, _ := s.atom(primary)
+	return s.c.GetSelectionOwner(sel)
+}
+
 // Owned returns the text of a selection this client owns.
 func (s *Selections) Owned(primary bool) (string, bool) {
 	_, i := s.atom(primary)
@@ -260,7 +277,11 @@ func (s *Selections) serverTime() (uint32, error) {
 // clients' selection requests meanwhile, so two clients reading each
 // other's selections do not stall.
 func (s *Selections) wait(match func(ev []byte) bool) error {
-	return s.c.WaitEvent(time.Now().Add(s.Timeout), func(ev []byte) (take, stop bool) {
+	return s.waitUntil(time.Now().Add(s.Timeout), match)
+}
+
+func (s *Selections) waitUntil(deadline time.Time, match func(ev []byte) bool) error {
+	return s.c.WaitEvent(deadline, func(ev []byte) (take, stop bool) {
 		if match(ev) {
 			return true, true
 		}
@@ -292,11 +313,12 @@ func (s *Selections) Get(primary bool) (string, error) {
 	return "", ErrNoSelection
 }
 
-// decode turns property data of type typ into text.
+// decode turns property data of type typ into text. Invalid UTF-8 from
+// another client becomes U+FFFD.
 func (s *Selections) decode(typ uint32, data []byte) (string, bool) {
 	switch typ {
 	case s.atoms.utf8, s.atoms.mimeUTF8, s.atoms.mimeText, s.atoms.text:
-		return string(data), true
+		return strings.ToValidUTF8(string(data), "\uFFFD"), true
 	case AtomString:
 		return fromLatin1(data), true
 	}
@@ -324,9 +346,18 @@ func toLatin1(s string) []byte {
 
 // convert has sel's owner store it as target on our window and reads it,
 // incrementally if the owner wants.
+//
+// The request carries a real time stamp, and only the answer to it is
+// taken: same selection, target and time (owners that answer with
+// CurrentTime are let through), and the property asked for or None. A
+// late answer to an earlier request that timed out is left alone.
 func (s *Selections) convert(sel, target uint32) (uint32, []byte, error) {
 	c, prop := s.c, s.atoms.prop
-	seq, err := c.convertSelection(s.win, sel, target, prop, 0)
+	t, err := s.serverTime()
+	if err != nil {
+		return 0, nil, err
+	}
+	seq, err := c.convertSelection(s.win, sel, target, prop, t)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -336,7 +367,8 @@ func (s *Selections) convert(sel, target uint32) (uint32, []byte, error) {
 			return false
 		}
 		n = DecodeSelectionNotify(ev)
-		return n.Requestor == s.win && n.Selection == sel
+		return n.Requestor == s.win && n.Selection == sel && n.Target == target &&
+			(n.Time == t || n.Time == 0) && (n.Property == 0 || n.Property == prop)
 	})
 	if err != nil {
 		return 0, nil, err
@@ -353,10 +385,18 @@ func (s *Selections) convert(sel, target uint32) (uint32, []byte, error) {
 	}
 	// INCR: deleting the property asked for the first chunk; each chunk
 	// comes as a new value, and an empty one ends the transfer.
+	//
+	// This runs on the UI thread, so the whole transfer has one deadline:
+	// Timeout from the last chunk that added data, and never more than
+	// Limit from the start. A new value that is gone again when read, or
+	// that adds nothing, does not push the deadline out.
+	start := time.Now()
+	limit := start.Add(s.Limit)
+	deadline := minTime(start.Add(s.Timeout), limit)
 	var data []byte
 	typ := uint32(0)
 	for {
-		err := s.wait(func(ev []byte) bool {
+		err := s.waitUntil(deadline, func(ev []byte) bool {
 			if Code(ev) != EvPropertyNotify || c.EventSeq(ev) < delSeq {
 				return false
 			}
@@ -364,6 +404,7 @@ func (s *Selections) convert(sel, target uint32) (uint32, []byte, error) {
 			return pe.Window == s.win && pe.Atom == n.Property && !pe.Deleted
 		})
 		if err != nil {
+			s.deleteProperty(n.Property) // a chunk may have come since: don't leave it
 			return 0, nil, err
 		}
 		p, delSeq, err = s.take(n.Property)
@@ -381,7 +422,23 @@ func (s *Selections) convert(sel, target uint32) (uint32, []byte, error) {
 		}
 		typ = p.Type
 		data = append(data, p.Value...)
+		deadline = minTime(time.Now().Add(s.Timeout), limit)
 	}
+}
+
+func minTime(a, b time.Time) time.Time {
+	if a.Before(b) {
+		return a
+	}
+	return b
+}
+
+func (s *Selections) deleteProperty(prop uint32) {
+	var e enc
+	e.u32(s.win)
+	e.u32(prop)
+	s.c.send(opDeleteProperty, 0, e)
+	s.c.Flush()
 }
 
 // take reads a property of our window whole and deletes it. It returns
@@ -462,29 +519,29 @@ func (s *Selections) outgoing(win, prop uint32) *incrOut {
 // sendChunk writes the next chunk of an incremental transfer, after the
 // requestor deleted the last one.
 func (s *Selections) sendChunk(x *incrOut) {
-	if x.finished {
-		s.drop(x)
-		return
-	}
 	n := min(len(x.data)-x.off, s.Chunk)
 	s.c.ChangeProperty(x.win, x.prop, x.typ, 8, x.data[x.off:x.off+n])
 	x.off += n
 	x.last = time.Now()
-	x.finished = n == 0
-	if x.finished {
+	if n == 0 {
 		s.drop(x) // the requestor deletes the empty chunk; nothing more to do
+	}
+}
+
+// remove takes an outgoing transfer off the list.
+func (s *Selections) remove(x *incrOut) {
+	for i, y := range s.out {
+		if y == x {
+			s.out = append(s.out[:i], s.out[i+1:]...)
+			return
+		}
 	}
 }
 
 // drop ends an outgoing transfer, and stops listening to the requestor
 // window once no transfer to it is left.
 func (s *Selections) drop(x *incrOut) {
-	for i, y := range s.out {
-		if y == x {
-			s.out = append(s.out[:i], s.out[i+1:]...)
-			break
-		}
-	}
+	s.remove(x)
 	for _, y := range s.out {
 		if y.win == x.win {
 			return
@@ -556,13 +613,23 @@ func (s *Selections) serve(r SelectionRequestEvent) {
 	if !o.ok || r.Owner != s.win || (r.Time != 0 && r.Time < o.time) {
 		return // refused: Property stays None
 	}
+	// The requestor id comes from the other client. Serving it may write
+	// a property and, for INCR, set and later clear our event mask on
+	// it; on a window of this client that would replace the window's
+	// own mask (keys, pointer, exposure) and then switch it off. Our own
+	// reader uses s.win; any other window of ours is refused.
+	if r.Requestor != s.win && r.Requestor&^s.c.Setup.ResourceMask == s.c.Setup.ResourceIDBase {
+		return
+	}
 	typ, format, data, ok := s.convertOwned(o, r.Target)
 	if !ok {
 		return
 	}
 	if len(data) > s.Chunk && format == 8 {
-		if s.outgoing(r.Requestor, prop) != nil {
-			return // one transfer per window and property at a time
+		if x := s.outgoing(r.Requestor, prop); x != nil {
+			// One transfer per window and property: a new request means
+			// the requestor gave up on the old one, so it replaces it.
+			s.remove(x)
 		}
 		if r.Requestor != s.win {
 			s.c.ChangeWindowAttributes(r.Requestor, Values{{Bit: CWEventMask, Val: PropertyChangeMask}})

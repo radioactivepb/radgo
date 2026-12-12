@@ -99,6 +99,14 @@ func (s *DataSource) Dispatch(op uint16, m *Decoder) error {
 	return nil
 }
 
+// eventFDs: send (1) carries an fd.
+func (*DataSource) eventFDs(op uint16) int {
+	if op == 1 {
+		return 1
+	}
+	return 0
+}
+
 // Offer adds a mime type the source can provide.
 func (s *DataSource) Offer(mime string) error {
 	return s.Send(0, func(e *Encoder) { e.String(mime) })
@@ -312,6 +320,14 @@ func (s *PrimarySource) Dispatch(op uint16, m *Decoder) error {
 		}
 	}
 	return nil
+}
+
+// eventFDs: send (0) carries an fd.
+func (*PrimarySource) eventFDs(op uint16) int {
+	if op == 0 {
+		return 1
+	}
+	return 0
 }
 
 // Offer adds a mime type.

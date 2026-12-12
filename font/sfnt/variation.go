@@ -1,6 +1,10 @@
 package sfnt
 
-import "math"
+import (
+	"math"
+
+	"git.radon.win/radon/radlib-go/font/internal/varstore"
+)
 
 // Font variations: the fvar, avar, gvar, HVAR and MVAR tables of variable
 // TrueType fonts. A Font from Parse is the default instance; Instance
@@ -196,10 +200,10 @@ func (f *Font) Instance(vs ...Variation) *Font {
 		}
 	}
 	if !zero && v.hvar != nil {
-		in.hvar = v.hvar.store.scalars(in.coords)
+		in.hvar = v.hvar.store.Scalars(in.coords)
 	}
 	if !zero && v.mvar != nil {
-		in.mvar = v.mvar.store.scalars(in.coords)
+		in.mvar = v.mvar.store.Scalars(in.coords)
 	}
 	if zero {
 		// The default instance draws exactly as the font does
@@ -265,8 +269,10 @@ func normalizeAxis(a Axis, x float64) int32 {
 	return int32(roundf(n * 65536))
 }
 
-// roundf rounds half away from zero, as C's roundf.
-func roundf(x float32) float32 { return float32(math.Round(float64(x))) }
+// roundf rounds as HarfBuzz's roundf does: half toward +infinity
+// (floor(x + 0.5) in float64; hb-algs.hh replaces C's roundf with it), so
+// that a delta of exactly -22.5 rounds to -22 as in HarfBuzz, not -23.
+func roundf(x float32) float32 { return float32(math.Floor(float64(x) + 0.5)) }
 
 // applyAvar maps 16.16 normalized coordinates through avar's segment
 // maps and, for avar version 2, its variation deltas, as HarfBuzz's
@@ -297,22 +303,22 @@ func (v *varFont) applyAvar(c []int32) {
 	if a.u16(0) != 2 || off+8 > len(a) || a.u32(off+4) == 0 {
 		return
 	}
-	store := parseIVS(a.from(int(a.u32(off + 4))))
+	store := varstore.Parse(a.from(int(a.u32(off + 4))))
 	if store == nil {
 		return
 	}
-	var m *deltaSetMap
+	var m *varstore.DeltaSetMap
 	if o := int(a.u32(off)); o != 0 {
-		m = parseDeltaSetMap(a.from(o))
+		m = varstore.ParseDeltaSetMap(a.from(o))
 	}
 	c214 := make([]int16, len(c))
 	for i, x := range c {
 		c214[i] = int16(roundf(float32(x) / 4))
 	}
-	sc := store.scalars(c214)
+	sc := store.Scalars(c214)
 	for i := range c {
-		outer, inner := m.lookup(i)
-		d := min(max(store.delta(outer, inner, sc)*4, -1<<17), 1<<17)
+		outer, inner := m.Lookup(i)
+		d := min(max(store.Delta(outer, inner, sc)*4, -1<<17), 1<<17)
 		c[i] = min(max(c[i]+int32(roundf(d)), -1<<16), 1<<16)
 	}
 }

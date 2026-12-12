@@ -33,7 +33,9 @@ func TestSmokeOffscreen(t *testing.T) {
 	root := widget.NewRoot(h, th)
 	s := &smoke{root: root}
 	root.SetContent(s.build())
-	s.logf("test line")
+	for i := 0; i < 60; i++ { // more rows than the log shows
+		s.logf("test line %d", i)
+	}
 	interactive := map[a11y.Role]bool{
 		a11y.RoleButton: true, a11y.RoleToggleButton: true, a11y.RoleCheckBox: true,
 		a11y.RoleTextField: true, a11y.RoleTextArea: true, a11y.RoleComboBox: true,
@@ -61,6 +63,21 @@ func TestSmokeOffscreen(t *testing.T) {
 				f.Close()
 			}
 		}
+	}
+	// The log follows the last line (#57): its row is in the access tree.
+	s.tabs.Select(0)
+	if err := root.Frame(); err != nil {
+		t.Fatal(err)
+	}
+	last := s.lines[len(s.lines)-1]
+	found := false
+	for _, n := range root.AccessTree("smoke").Nodes {
+		if strings.Contains(n.Name, last) {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("log does not show the last line %q", last)
 	}
 	if len(s.lines) == 0 || s.logList.Count() != len(s.lines) {
 		t.Errorf("log list has %d rows for %d lines", s.logList.Count(), len(s.lines))

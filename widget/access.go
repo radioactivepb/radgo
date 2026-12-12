@@ -801,12 +801,25 @@ func (t *Tabs) AccessRequest(key int, r a11y.Request) bool {
 // technology (Accessible).
 func (m *menu) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleMenu
+	top, vh := m.view()
 	for i, it := range m.items {
 		var y0, y1 float64
 		if i+1 < len(m.rowY) {
 			y0, y1 = m.rowY[i], m.rowY[i+1]
 		}
+		// A scrolling menu shows its rows only between the arrow bands:
+		// report the part of a row shown there, and a row scrolled
+		// wholly out of it as offscreen (issue #56).
+		hidden := false
+		if v0, v1 := max(y0, top), min(y1, top+vh); m.scrolling && v1 > v0 {
+			y0, y1 = v0, v1
+		} else if m.scrolling {
+			hidden = true
+		}
 		n := c.Virtual(i, gfx.Rect{Y: y0, W: m.rect.W, H: y1 - y0})
+		if hidden {
+			n.States |= a11y.Offscreen
+		}
 		switch {
 		case it.Separator:
 			n.Role = a11y.RoleSeparator

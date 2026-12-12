@@ -384,24 +384,29 @@ func TestX11DropMotionAtReleaseE2E(t *testing.T) {
 // drags with only the implicit grab of a press on its own window. After
 // the release the pointer moves over the app, and the XdndDrop comes
 // 30 ms later. The drop must arrive and be finished as accepted.
-func TestX11DropImplicitGrabE2E(t *testing.T) { dropImplicitGrab(t, 0) }
+func TestX11DropImplicitGrabE2E(t *testing.T) { dropImplicitGrab(t, 0, 0) }
 
 // TestX11DropStalledE2E (S4 of #47 comment 6444): as
 // TestX11DropImplicitGrabE2E, but the app's handler of the pointer event
 // after the release takes 1.3 s, longer than x11DropGoneWait. The
 // source's XdndDrop is queued in the socket by then; it must be read
-// before the source is taken as gone.
+// before the source is taken as gone. The flood case (S5 of #76 comment
+// 6486) queues 2000 ignored XdndPositions from another window before the
+// XdndDrop, more than the connection's 512-packet channel holds, as a
+// fast mouse's motion would during the stall.
 func TestX11DropStalledE2E(t *testing.T) {
 	if x11DropGoneWait != time.Second {
 		t.Fatalf("x11DropGoneWait %v: the stall below assumes 1s", x11DropGoneWait)
 	}
-	dropImplicitGrab(t, 1300*time.Millisecond)
+	t.Run("plain", func(t *testing.T) { dropImplicitGrab(t, 1300*time.Millisecond, 0) })
+	t.Run("flood", func(t *testing.T) { dropImplicitGrab(t, 1300*time.Millisecond, 2000) })
 }
 
 // dropImplicitGrab runs the implicit-grab drop; stall, when not 0, is
 // how long the app's handler of the pointer event after the release
-// takes.
-func dropImplicitGrab(t *testing.T, stall time.Duration) {
+// takes, and flood is how many XdndPositions from a window that is not
+// the drag's source are queued for the app before the XdndDrop.
+func dropImplicitGrab(t *testing.T, stall time.Duration, flood int) {
 	r := newDragRig(t, nil)
 	r.app.set(x11MimeUTF8, nil)
 	sc, err := x11.Dial()
@@ -457,6 +462,11 @@ func dropImplicitGrab(t *testing.T, stall time.Duration) {
 	// The motion reached the app: the grab is over.
 	r.pointerIn(t, "pointer event after the source's release")
 	time.Sleep(30 * time.Millisecond)
+	for range flood {
+		// Another source's positions: ignored, and they do not show
+		// that the drag's source is alive.
+		sc.SendEvent(false, r.id, 0, p.as.PositionMsg(r.id, gw, 152, 130, 0, p.as.ActionCopy))
+	}
 	p.send(r.id, p.as.DropMsg(r.id, src, 0))
 	if fin := p.msg(t, x11.DndFinished); !fin.Accept || fin.Action != p.as.ActionCopy {
 		t.Errorf("finished %+v: want an accepted copy", fin)
@@ -577,6 +587,50 @@ func TestX11DragEscapeFocusE2E(t *testing.T) {
 	}
 }
 
+// TestX11DragEscapeBusyFocusE2E (N19 of #76 comment 6486): as
+// TestX11DragEscapeFocusE2E, but the app is busy when the focus comes
+// back and a new Escape is pressed, so it reads the FocusIn only while
+// that new Escape is held. The key state that counts is the one when the
+// focus came back, so the new Escape is reported.
+func TestX11DragEscapeBusyFocusE2E(t *testing.T) {
+	r := newDragRig(t, nil)
+	esc := x11FindKey(r.a.be.(*x11Backend), 0xff1b)
+	t.Cleanup(func() { r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0); r.ctl.Sync() })
+	r.overTarget(t)
+	r.ctl.SetInputFocus(r.id)
+	r.ctl.FakeInput(x11.EvKeyPress, esc, 0, 0)
+	r.ctl.Sync()
+	if e := r.app.dragEnd(t); e.Action != DragNone {
+		t.Errorf("Escape: %v", e.Action)
+	}
+	r.release()
+	r.ctl.SetInputFocus(r.tgt)
+	r.ctl.Sync()
+	time.Sleep(100 * time.Millisecond)
+	r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0)
+	r.ctl.Sync()
+	r.app.drain()
+	// The app's handler of the pointer event takes 400 ms. Meanwhile
+	// the focus comes back and Escape is pressed again; it is released
+	// after the app has read the FocusIn, within the 660 ms before the
+	// server's auto-repeat.
+	r.app.stallNext(400 * time.Millisecond)
+	r.moveTo(150, 150)
+	r.pointerIn(t, "pointer event to stall on")
+	r.ctl.SetInputFocus(r.id)
+	r.ctl.FakeInput(x11.EvKeyPress, esc, 0, 0)
+	r.ctl.Sync()
+	time.Sleep(500 * time.Millisecond)
+	r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0)
+	r.ctl.Sync()
+	for _, pressed := range []bool{true, false} {
+		r.app.next(t, "Escape key event pressed while the app was busy", func(e Event) bool {
+			k, ok := e.(KeyEvent)
+			return ok && k.Key == KeyEscape && k.Pressed == pressed && !k.Repeat
+		})
+	}
+}
+
 // TestX11DragEscapeRepeatE2E (N16 of #47 comment 6444): while the
 // Escape that cancelled a drag is held, the focus moves to another of
 // the app's windows. The key's auto-repeat presses there are not a new
@@ -596,6 +650,13 @@ func TestX11DragEscapeRepeatE2E(t *testing.T) {
 		}
 	})
 	esc := x11FindKey(r.a.be.(*x11Backend), 0xff1b)
+	// Without the server's auto-repeat the test would pass without
+	// testing the repeats (N21 of #76 comment 6486).
+	if kc, err := r.ctl.GetKeyboardControl(); err != nil {
+		t.Fatal(err)
+	} else if !kc.Repeats(esc) {
+		t.Skip("the server does not auto-repeat Escape (xset r on)")
+	}
 	t.Cleanup(func() { r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0); r.ctl.Sync() })
 	r.overTarget(t)
 	r.ctl.SetInputFocus(r.id)

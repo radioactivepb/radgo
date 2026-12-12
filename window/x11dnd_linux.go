@@ -59,26 +59,35 @@ type x11Dnd struct {
 	pressButton            uint8
 	pressRootX, pressRootY int16
 	pressWin               *x11Window
+	// pressGrabbed: an active pointer grab (a popup's) was held when
+	// the implicit grab of the buttons now down would have begun, or was
+	// taken since. The server then has no implicit grab to end at the
+	// release, even once the popup's grab is gone (N20 of #76 comment
+	// 6486).
+	pressGrabbed bool
 
 	// escKey is the key code of the Escape press that cancelled a drag,
 	// whose auto-repeat presses and release are not reported either; 0
-	// when none. See escFocusIn.
+	// when none. See escKeymap.
 	escKey uint8
 }
 
-// escFocusIn runs at every FocusIn on the app's windows. The release of
-// the Escape that cancelled a drag may have gone to another client with
-// the focus, and without it the next Escape would be taken for it and
-// swallowed (N10 of #47 comment 6430). The key may also still be held,
-// with the focus moved to another of the app's windows, and then its
-// auto-repeat presses must still be swallowed (N16 of #47 comment 6444).
-// So escKey is cleared only when the server says the key is up.
-func (b *x11Backend) escFocusIn() {
-	kc := b.dnd.escKey
-	if kc == 0 {
-		return
-	}
-	if keys, err := b.c.QueryKeymap(); err != nil || keys[kc/8]&(1<<(kc%8)) == 0 {
+// escKeymap runs at every KeymapNotify, which the server sends right
+// after each FocusIn (and EnterNotify) on the app's top-level windows.
+// The release of the Escape that cancelled a drag may have gone to
+// another client with the focus, and without it the next Escape would be
+// taken for it and swallowed (N10 of #47 comment 6430). The key may also
+// still be held, with the focus moved to another of the app's windows,
+// and then its auto-repeat presses must still be swallowed (N16 of #47
+// comment 6444). So escKey is cleared only when the server says the key
+// is up. The KeymapNotify holds the key state of when the focus came,
+// not of when the app gets to the event: a QueryKeymap then, as before,
+// saw a new Escape pressed while the app was busy as the old one still
+// held, and swallowed it (N19 of #76 comment 6486). If the key was up
+// then, its release came before, so it was either reported to the app
+// (which cleared escKey) or went elsewhere.
+func (b *x11Backend) escKeymap(keys [32]byte) {
+	if kc := b.dnd.escKey; kc != 0 && keys[kc/8]&(1<<(kc%8)) == 0 {
 		b.dnd.escKey = 0
 	}
 }
@@ -174,6 +183,13 @@ func (b *x11Backend) dndPress(ww *x11Window, ie x11.InputEvent) {
 	d := &b.dnd
 	d.pressTime, d.pressButton, d.pressRootX, d.pressRootY = ie.Time, ie.Detail, ie.RootX, ie.RootY
 	d.pressWin = ww
+	if ie.State&x11ButtonMask == 0 {
+		// No button was down before this one: its implicit grab begins
+		// now, unless the app holds the pointer.
+		d.pressGrabbed = b.ptrGrab
+	} else if b.ptrGrab {
+		d.pressGrabbed = true
+	}
 }
 
 // dndMessage handles ev if it is an XDND message to one of the app's
@@ -563,8 +579,11 @@ func (b *x11Backend) dragging(ww *x11Window, code uint8, ie x11.InputEvent) bool
 		}
 		// A popup's pointer grab (an active grab) leaves no implicit
 		// grab to end, so no ungrab crossing comes for the release
-		// (N17 of #47 comment 6444).
-		d.ungrabDue = !d.inside && !b.ptrGrab
+		// (N17 of #47 comment 6444). Nor does one that was held at the
+		// press or taken since and has ended during the drag (a popup
+		// dismissed on a FocusOut): the server does not give the
+		// implicit grab back (N20 of #76 comment 6486).
+		d.ungrabDue = !d.inside && !b.ptrGrab && !b.dnd.pressGrabbed
 		// The drop is where the last motion said: motion comes before
 		// the release, and none after it moves the drag (dragging no
 		// longer takes it).
@@ -767,8 +786,27 @@ func (b *x11Backend) dndIdle() {
 // dispatched what is queued in the socket, so a source message that
 // came in while the app was busy for longer than the wait (a slow event
 // handler or frame) still counts (S4 of #47 comment 6444).
+//
+// What was read is not always all that is queued: Conn.Wait stops once
+// its packet channel is empty for a moment, and after a backlog larger
+// than the channel (a fast mouse's motion during a stall) the reader
+// refills it one packet at a time, so the source's message may still be
+// in the socket. So once the deadline has passed, a round trip reads
+// every event the server sent before its reply, they are dispatched,
+// and only then is the deadline checked again (S5 of #76 comment 6486).
+// It costs one round trip, only when the deadline has run out.
 func (b *x11Backend) dropExpired() {
-	if in := &b.dnd.in; in.win != nil && !in.goneAt.IsZero() && !time.Now().Before(in.goneAt) {
+	expired := func() bool {
+		in := &b.dnd.in
+		return in.win != nil && !in.goneAt.IsZero() && !time.Now().Before(in.goneAt)
+	}
+	if !expired() {
+		return
+	}
+	if b.c.Sync() == nil && b.c.Pending() {
+		b.dispatch(b.c.Events())
+	}
+	if expired() {
 		b.dropGone()
 	}
 }

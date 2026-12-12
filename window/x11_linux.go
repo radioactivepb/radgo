@@ -67,12 +67,19 @@ type x11Backend struct {
 	ptrFocus *x11Window
 	// xi is XInput 2.1 or later, for smooth scrolling; nil without it,
 	// and then the wheel is buttons 4 to 7 (x11input_linux.go).
-	xi     *x11.XInput
-	xiPtr  uint16 // the master pointer that popups grab
-	scroll x11.Scroller
+	xi      *x11.XInput
+	xiPtr   uint16 // the client pointer, which popups grab by default
+	xiPress uint16 // the master of the latest XI2 button press, or 0
+	xiGrab  uint16 // the master grabbed for a popup
+	scroll  x11.Scroller
+	// xiQuery is xi.QueryDevice; tests replace it, since Xvfb's devices
+	// have no scroll valuators.
+	xiQuery func(id uint16) ([]x11.DeviceInfo, error)
 
-	cursorFont uint32
-	cursors    map[Cursor]uint32
+	cursorFont     uint32
+	cursorFontName string // "cursor"; tests set a missing one
+	noCursorFont   bool   // OpenFont of the cursor font failed
+	cursors        map[Cursor]uint32
 
 	// Popups, in the order they were opened.
 	popups   []*x11Window
@@ -147,7 +154,7 @@ func newX11(a *App) (*x11Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &x11Backend{app: a, c: c, scr: c.Screen(), windows: map[uint32]*x11Window{}, cursors: map[Cursor]uint32{}, scale: 1}
+	b := &x11Backend{app: a, c: c, scr: c.Screen(), windows: map[uint32]*x11Window{}, cursors: map[Cursor]uint32{}, cursorFontName: "cursor", scale: 1}
 	if err := b.init(); err != nil {
 		c.Close()
 		return nil, err
@@ -885,11 +892,11 @@ func (b *x11Backend) applyCursor(ww *x11Window) {
 // makeCursor makes a cursor from the core cursor font, or an empty one
 // for CursorHidden. 0 (the parent's cursor) is the fallback.
 func (b *x11Backend) makeCursor(c Cursor) uint32 {
-	id, err := b.c.NewID()
-	if err != nil {
-		return 0
-	}
 	if c == CursorHidden {
+		id, err := b.c.NewID()
+		if err != nil {
+			return 0
+		}
 		pix, err1 := b.c.NewID()
 		gc, err2 := b.c.NewID()
 		if err1 != nil || err2 != nil {
@@ -903,7 +910,7 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 		b.c.FreePixmap(pix)
 		return id
 	}
-	if int(c) >= len(x11CursorGlyphs) {
+	if int(c) >= len(x11CursorGlyphs) || b.noCursorFont {
 		return 0
 	}
 	if b.cursorFont == 0 {
@@ -912,13 +919,17 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 			return 0
 		}
 		// Without the font (a server with no core fonts) every glyph
-		// cursor would be a BadFont error: keep the parent's cursor.
-		// The failure is cached with the shape, so it is asked once per
-		// shape.
-		if b.c.OpenFont(f, "cursor") != nil {
+		// cursor would be a BadFont error: keep the parent's cursor, and
+		// do not ask again.
+		if b.c.OpenFont(f, b.cursorFontName) != nil {
+			b.noCursorFont = true
 			return 0
 		}
 		b.cursorFont = f
+	}
+	id, err := b.c.NewID()
+	if err != nil {
+		return 0
 	}
 	b.c.CreateGlyphCursor(id, b.cursorFont, x11CursorGlyphs[c])
 	return id
@@ -1031,9 +1042,11 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			ww.inside = true
 			b.ptrFocus = ww
 			b.applyCursor(ww)
-			if ie.Mode == 0 {
-				b.xiBaselines()
-			}
+			// The pointer was elsewhere, or another client's grab (a
+			// menu of another app) had its events: the scroll valuators
+			// moved without us. Whatever the mode, since the app's own
+			// grab transitions were dropped by skipPointer above.
+			b.xiBaselines()
 			x, y := ww.pos(ie)
 			b.app.push(PointerEvent{ww.w, PointerEnter, x, y, b.keys.mods(ie.State)})
 		case x11.EvLeaveNotify:

@@ -491,14 +491,11 @@ func (s *Scroller) Reset() {
 	}
 }
 
-// Active reports whether any device has a scroll valuator.
-func (s *Scroller) Active() bool {
-	for _, d := range s.devs {
-		if len(d.axes) > 0 {
-			return true
-		}
-	}
-	return false
+// Active reports whether device id has a scroll valuator, so that its
+// scrolls come as valuator changes.
+func (s *Scroller) Active(id uint16) bool {
+	d := s.devs[id]
+	return d != nil && len(d.axes) > 0
 }
 
 // Scroll returns the scroll in ev, in scroll units (wheel notches),

@@ -15,25 +15,39 @@ import (
 // for the master pointers, so the server sends those instead of the core
 // events (it delivers the first of XI2, XI1 and core that a window
 // selects). They are turned into core InputEvents and go through the same
-// code as core events; core events still come for a popup's pointer grab
-// from outside the app's windows.
+// code as core events. A popup's pointer grab is an XI2 grab too, so
+// events from outside the app's windows also come as XI2 events, on the
+// grabbing popup; only the core fallback (no XI2) gets core events there.
 //
 // Scrolling: a scroll valuator holds an absolute position, and its scroll
 // class gives the change for one wheel notch (the increment), so a delta
 // is (value - previous value) / increment in notches, the unit of
 // ScrollEvent. The previous value (the baseline) comes from XIQueryDevice
-// at start and on entering a window (the pointer was elsewhere, so the
-// values moved), and from XI_DeviceChanged, which replaces a master's
-// classes when another slave device drives it. Without a baseline an
-// event only sets one.
+// at start and on every EnterNotify (the pointer was elsewhere, or another
+// client's grab had the events, so the values moved), and from
+// XI_DeviceChanged, which replaces a master's classes when another slave
+// device drives it. Without a baseline an event only sets one.
+// XIQueryDevice on Enter is a round trip: a valuator event already queued
+// behind the Enter is older than the new baseline and gives a step back,
+// then the same step forward with the next event (net zero; rare).
 //
 // For every smooth change the server also sends legacy button 4 to 7
-// presses marked XIPointerEmulated, which are dropped; for a real button
+// presses marked XIPointerEmulated. They are dropped when the Scroller
+// knows a scroll valuator of that master; otherwise (XIQueryDevice
+// failed, or a master added later) the emulated button is the scroll, as
+// on the core path. For a real button
 // 4 to 7 (a plain wheel, or XTEST) it sends a valuator change marked
 // emulated, which only moves the baseline, and the button is the scroll.
 // So each scroll is reported once. Precise is set when a delta is not a
 // whole number of notches (touchpads, high-resolution wheels): XI2 does
 // not say what kind of device scrolled.
+//
+// Popup grabs take the master of the latest XI2 button press in the
+// app's windows (the pointer that clicked), else the client pointer read
+// at start. The client pointer is not re-read: XISetClientPointer sends
+// no event, and XI_HierarchyChanged (masters added or removed) does not
+// say which master the user is on; a grab of a master that is gone fails
+// and is retried on the client pointer.
 //
 // Without XInput 2.1 (or with RADUI_X11_NOXI2 set, a testing switch) the
 // wheel is core buttons 4 to 7.
@@ -54,7 +68,7 @@ func (b *x11Backend) initXI() {
 	if err != nil || ptr == 0 {
 		return
 	}
-	b.xi, b.xiPtr = xi, ptr
+	b.xi, b.xiPtr, b.xiQuery = xi, ptr, xi.QueryDevice
 	b.xiBaselines()
 }
 
@@ -64,7 +78,20 @@ func (b *x11Backend) initXI() {
 // the XI2 implicit grab (a menu opened on a press).
 func (b *x11Backend) grabPointer(win uint32) bool {
 	if b.xi != nil {
-		st, err := b.xi.GrabDevice(win, b.xiPtr, x11.XIMask(x11.XIButtonPress, x11.XIButtonRelease, x11.XIMotion))
+		mask := x11.XIMask(x11.XIButtonPress, x11.XIButtonRelease, x11.XIMotion)
+		dev := b.xiPtr
+		switch {
+		case b.ptrGrab && b.xiGrab != 0:
+			dev = b.xiGrab // a submenu, or handing the grab back: same master
+		case b.xiPress != 0:
+			dev = b.xiPress
+		}
+		st, err := b.xi.GrabDevice(win, dev, mask)
+		if err != nil && dev != b.xiPtr && !b.ptrGrab { // the pressing master is gone
+			dev = b.xiPtr
+			st, err = b.xi.GrabDevice(win, dev, mask)
+		}
+		b.xiGrab = dev
 		return err == nil && st == x11.GrabSuccess
 	}
 	const mask = x11.ButtonPressMask | x11.ButtonReleaseMask | x11.EnterWindowMask | x11.LeaveWindowMask | x11.PointerMotionMask
@@ -75,7 +102,7 @@ func (b *x11Backend) grabPointer(win uint32) bool {
 // ungrabPointer releases grabPointer's grab.
 func (b *x11Backend) ungrabPointer() {
 	if b.xi != nil {
-		b.xi.UngrabDevice(b.xiPtr)
+		b.xi.UngrabDevice(b.xiGrab)
 		return
 	}
 	b.c.UngrabPointer()
@@ -94,7 +121,7 @@ func (b *x11Backend) xiBaselines() {
 	if b.xi == nil {
 		return
 	}
-	devs, err := b.xi.QueryDevice(x11.XIAllMasterDevices)
+	devs, err := b.xiQuery(x11.XIAllMasterDevices)
 	if err != nil {
 		b.scroll.Reset()
 		return
@@ -146,8 +173,11 @@ func (b *x11Backend) xiPointer(ww *x11Window, de *x11.DeviceEvent) {
 	case x11.XIButtonRelease:
 		code = x11.EvButtonRelease
 	}
-	if code != x11.EvMotionNotify && de.Detail >= 4 && de.Detail <= 7 && de.Flags&x11.XIPointerEmulated != 0 {
+	if code != x11.EvMotionNotify && de.Detail >= 4 && de.Detail <= 7 && de.Flags&x11.XIPointerEmulated != 0 && b.scroll.Active(de.Device) {
 		return // emulated from a smooth scroll, which was reported
+	}
+	if code == x11.EvButtonPress && (de.Detail < 4 || de.Detail > 7) {
+		b.xiPress = de.Device
 	}
 	var dx, dy float64
 	scrolled := false

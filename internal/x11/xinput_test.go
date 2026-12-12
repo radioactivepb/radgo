@@ -194,15 +194,47 @@ func TestDecodeDeviceChanged(t *testing.T) {
 	}
 }
 
+// FuzzXIDecode decodes ev and cl as device events, device-changed events
+// and XIQueryDevice replies, and drives a Scroller with what decodes: the
+// classes of cl, then the events of ev (for their own device and for the
+// devices that have classes).
 func FuzzXIDecode(f *testing.F) {
-	f.Add(xiDeviceEvent(131, XIMotion, 2, 6, 0, 1, 1, 1, 0, 0, 0, xiVal{2, 15 << 32}))
-	f.Add(xiDeviceChanged(131, 2, valuatorClass(2, 0), scrollClass(2, XIScrollVertical, 15)))
-	f.Fuzz(func(t *testing.T, b []byte) {
-		DecodeDeviceEvent(b)
-		DecodeDeviceChanged(b)
-		r := make([]byte, 32, 32+len(b))
-		le.PutUint16(r[8:], 3)
-		parseQueryDevice(append(r, b...))
+	ev := xiDeviceEvent(131, XIMotion, 2, 6, 0, 1, 1, 1, 0, 0, 0, xiVal{2, 15 << 32})
+	dc := xiDeviceChanged(131, 2, valuatorClass(2, 0), scrollClass(2, XIScrollVertical, 15))
+	f.Add(ev, dc)
+	f.Add(dc, ev)
+	f.Fuzz(func(t *testing.T, ev, cl []byte) {
+		s := scroller()
+		devs := []uint16{2}
+		for _, b := range [][]byte{cl, ev} {
+			if d, err := DecodeDeviceChanged(b); err == nil {
+				s.SetDevice(d.Device, d.DeviceClasses)
+				devs = append(devs, d.Device)
+			}
+			r := make([]byte, 32, 32+len(b))
+			le.PutUint16(r[8:], 3)
+			if ds, err := parseQueryDevice(append(r, b...)); err == nil {
+				for _, d := range ds {
+					s.SetDevice(d.ID, d.DeviceClasses)
+					devs = append(devs, d.ID)
+				}
+			}
+		}
+		for _, b := range [][]byte{ev, cl} {
+			de, err := DecodeDeviceEvent(b)
+			if err != nil {
+				continue
+			}
+			for _, id := range append([]uint16{de.Device}, devs...) {
+				de.Device = id
+				for range 2 { // the first may only set baselines
+					dx, dy, ok := s.Scroll(&de)
+					if math.IsNaN(dx) || math.IsNaN(dy) || math.IsInf(dx, 0) || math.IsInf(dy, 0) || !ok && (dx != 0 || dy != 0) {
+						t.Fatalf("device %d: %v %v %v", id, dx, dy, ok)
+					}
+				}
+			}
+		}
 	})
 }
 
@@ -227,8 +259,8 @@ func motion(dev uint16, flags uint32, vals ...xiVal) *DeviceEvent {
 
 func TestScroller(t *testing.T) {
 	s := scroller()
-	if !s.Active() {
-		t.Fatal("not active")
+	if !s.Active(2) || s.Active(9) {
+		t.Fatal("Active(2) false or Active(9) true")
 	}
 	type step struct {
 		ev     *DeviceEvent
@@ -292,7 +324,7 @@ func TestScrollerDeviceChanged(t *testing.T) {
 	}
 	// No scroll classes at all.
 	s.SetDevice(2, DeviceClasses{})
-	if s.Active() {
+	if s.Active(2) {
 		t.Error("active without scroll classes")
 	}
 }

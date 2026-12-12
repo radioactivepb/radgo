@@ -219,6 +219,8 @@ func (b *x11Backend) init() error {
 	b.scale = b.readScale()
 	b.initXI()
 	if sel, err := x11.NewSelections(c); err == nil {
+		// A transfer to the root window must not touch the mask above.
+		sel.Watch(b.scr.Root, x11.PropertyChangeMask)
 		b.sel = sel
 	}
 	return c.Sync()
@@ -430,8 +432,10 @@ func (c *x11Clip) get(sel x11Selection, primary bool) (string, bool) {
 	}
 	if c.has[i] {
 		// The text kept in the app holds until another client takes
-		// the selection.
-		if owner, err := sel.Owner(primary); err != nil || owner == c.owner[i] {
+		// the selection. Our own selection window counts as no other
+		// client: when the owner query failed in set, c.owner is 0 even
+		// though we may still own the selection with older text.
+		if owner, err := sel.Owner(primary); err != nil || owner == c.owner[i] || owner == sel.Window() {
 			return c.text[i], true
 		}
 		c.text[i], c.has[i] = "", false
@@ -1137,19 +1141,7 @@ func (b *x11Backend) setScale(s float64) {
 	for _, ww := range b.windows {
 		wins = append(wins, ww)
 	}
-	depth := func(ww *x11Window) int {
-		d := 0
-		for ; ww.pop != nil && ww.pop.parent != nil; ww = ww.pop.parent {
-			d++
-		}
-		return d
-	}
-	slices.SortFunc(wins, func(a, b *x11Window) int {
-		if c := cmp.Compare(depth(a), depth(b)); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.id, b.id)
-	})
+	x11ParentsFirst(wins)
 	for _, ww := range wins {
 		w := ww.w
 		w.scale = s
@@ -1164,6 +1156,26 @@ func (b *x11Backend) setScale(s float64) {
 		w.frameReady = true
 		ww.sendSizeHints()
 	}
+}
+
+// x11ParentsFirst sorts windows so that each popup comes after its
+// parent: by popup depth (top-levels first), then by id for a stable
+// order. Ids rise with creation today, so they would put parents first
+// too; depth keeps the order right whatever way ids are given out.
+func x11ParentsFirst(wins []*x11Window) {
+	depth := func(ww *x11Window) int {
+		d := 0
+		for ; ww.pop != nil && ww.pop.parent != nil; ww = ww.pop.parent {
+			d++
+		}
+		return d
+	}
+	slices.SortFunc(wins, func(a, b *x11Window) int {
+		if c := cmp.Compare(depth(a), depth(b)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.id, b.id)
+	})
 }
 
 func (ww *x11Window) pos(ie x11.InputEvent) (float64, float64) {

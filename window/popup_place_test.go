@@ -34,7 +34,10 @@ func TestPlaceDevice(t *testing.T) {
 		origin          gfx.Point
 		topScale, scale float64
 		work            gfx.Rect
-		want            devicePopup
+		// via is the parent popup's frame for a submenu; nil maps the
+		// anchor through the top-level window.
+		via  *popupFrame
+		want devicePopup
 	}{
 		{
 			// The e2e test's first popup, at scale 1: the same Position
@@ -102,6 +105,19 @@ func TestPlaceDevice(t *testing.T) {
 			want: devicePopup{X: -1400, Y: 120, W: 200, H: 100, LX: 100, LY: 120},
 		},
 		{
+			// A top-level window at 100 % straddles into a 200 % monitor
+			// at x 1920. Its menu (anchor x 1000 = 2000 px) went on that
+			// monitor at 2000,40 with Position 1000,40, so it draws at
+			// 2x. A submenu for the item 100 units down that menu is
+			// 200 px down on the screen, not 100: the anchor goes
+			// through the parent popup's frame, not the top-level's.
+			name:   "submenu on a 2x monitor under a 1x top-level",
+			anchor: gfx.Rect{X: 1000, Y: 140, W: 100, H: 20}, o: PopupOptions{Side: PopupRight, Width: 50, Height: 40},
+			origin: gfx.Point{X: 1000, Y: 0}, topScale: 1, scale: 2, work: gfx.Rect{X: 1920, Y: 0, W: 2560, H: 1400},
+			via:  &popupFrame{pos: gfx.Point{X: 1000, Y: 40}, dev: gfx.Point{X: 2000, Y: 40}, scale: 2},
+			want: devicePopup{X: 2200, Y: 240, W: 100, H: 80, LX: 1200, LY: 240},
+		},
+		{
 			// A task bar on the left: the work area starts at x 60.
 			name:   "task bar left",
 			anchor: gfx.Rect{X: -40, Y: 10, W: 20, H: 20}, o: PopupOptions{Width: 100, Height: 50},
@@ -118,6 +134,9 @@ func TestPlaceDevice(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			a := anchorToDevice(c.anchor, c.origin, c.topScale)
+			if c.via != nil {
+				a = anchorThroughPopup(c.anchor, c.via.pos, c.via.dev, c.via.scale)
+			}
 			got := placeDevice(a, c.o, c.scale, c.work, c.origin, c.topScale)
 			if got != c.want {
 				t.Errorf("got %+v\nwant %+v", got, c.want)
@@ -134,4 +153,11 @@ func TestPlaceDevice(t *testing.T) {
 			}
 		})
 	}
+}
+
+// popupFrame is a parent popup's place: its Position, the screen pixel
+// of its top left and its scale.
+type popupFrame struct {
+	pos, dev gfx.Point
+	scale    float64
 }

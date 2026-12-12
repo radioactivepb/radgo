@@ -27,7 +27,17 @@ func (a winApp) newWindow(w *Window, o Options) (windowBackend, error) {
 }
 
 func (a winApp) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
-	return a.b.newPopup(w, parent, o)
+	pw, ok := popupParent(parent)
+	if !ok {
+		return nil, ErrNoPopups
+	}
+	var ww *winWindow
+	var err error
+	a.b.ui.call(func() { ww, err = a.b.newPopup(w, pw, o) })
+	if err != nil {
+		return nil, err
+	}
+	return winWin{ww}, nil
 }
 
 func (a winApp) setClipboard(primary bool, text string) {
@@ -69,8 +79,11 @@ func (h winWin) setMaximized(on bool) { h.call(func() { h.ww.setMaximized(on) })
 func (h winWin) setFullscreen(on bool) {
 	h.call(func() { h.ww.setFullscreen(on) })
 }
-func (h winWin) minimize()                          { h.call(h.ww.minimize) }
-func (h winWin) reposition(o PopupOptions) bool     { return h.ww.reposition(o) }
+func (h winWin) minimize() { h.call(h.ww.minimize) }
+func (h winWin) reposition(o PopupOptions) (ok bool) {
+	h.call(func() { ok = h.ww.reposition(o) })
+	return ok
+}
 func (h winWin) pending() bool                      { return h.ww.pending() }
 func (h winWin) acceptDrop(mime string)             { h.ww.acceptDrop(mime) }
 func (h winWin) textInput(spec *TextInputSpec)      { h.ww.textInput(spec) }

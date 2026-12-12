@@ -56,3 +56,15 @@ func placeDevice(anchor gfx.Rect, o PopupOptions, scale float64, work gfx.Rect, 
 func anchorToDevice(a gfx.Rect, origin gfx.Point, topScale float64) gfx.Rect {
 	return gfx.Rect{X: origin.X + a.X*topScale, Y: origin.Y + a.Y*topScale, W: a.W * topScale, H: a.H * topScale}
 }
+
+// anchorThroughPopup converts a submenu's anchor, in top-level content
+// coordinates, to screen pixels through its parent popup's own frame.
+// widget gives the anchor as the parent's Position plus an offset in the
+// parent's logical units, and the parent draws those at its own scale,
+// which differs from the top-level's when the two are on monitors with
+// different scales. parentPos is the parent's Position, parentDev the
+// screen pixel of its top left (both margin included) and parentScale
+// its scale.
+func anchorThroughPopup(a gfx.Rect, parentPos, parentDev gfx.Point, parentScale float64) gfx.Rect {
+	return anchorToDevice(gfx.Rect{X: a.X - parentPos.X, Y: a.Y - parentPos.Y, W: a.W, H: a.H}, parentDev, parentScale)
+}

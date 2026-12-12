@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 type clock struct {
@@ -218,7 +220,7 @@ func TestStaleWhileRevalidate(t *testing.T) {
 	if b != "body-1" || resp.Header.Get("Cache-Status") != "radlib; hit; detail=stale-while-revalidate" {
 		t.Fatalf("%q %q", b, resp.Header.Get("Cache-Status"))
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(testutil.Scale(2 * time.Second))
 	for e.conds.Load() == 0 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}

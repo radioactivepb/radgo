@@ -14,6 +14,7 @@ import (
 	"time"
 	"unsafe"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/ffi"
 	_ "git.radon.win/radon/radlib-go/sys/ffi/dynlink"
 	"git.radon.win/radon/radlib-go/sys/ffi/internal/dl"
@@ -163,11 +164,12 @@ func TestThreadsAndGC(t *testing.T) {
 func TestBlockingCallReleasesP(t *testing.T) {
 	usleep := libc(t).MustSym("usleep")
 	done := make(chan struct{})
-	go func() { ffi.Call(usleep, 500_000); close(done) }()
+	// The call outlasts the bound, so a GC that waits for it fails.
+	go func() { ffi.Call(usleep, uintptr(testutil.Scale(500*time.Millisecond).Microseconds())); close(done) }()
 	time.Sleep(20 * time.Millisecond)
 	start := time.Now()
 	runtime.GC()
-	if d := time.Since(start); d > 300*time.Millisecond {
+	if d := time.Since(start); d > testutil.Scale(300*time.Millisecond) {
 		t.Fatalf("GC took %v while a goroutine was in C", d)
 	}
 	<-done
@@ -259,7 +261,7 @@ func TestSignalOnCThread(t *testing.T) {
 	}
 	select {
 	case <-ch:
-	case <-time.After(2 * time.Second):
+	case <-time.After(testutil.Scale(2 * time.Second)):
 		t.Fatal("signal to a C thread not delivered")
 	}
 }

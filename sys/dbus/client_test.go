@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func client(t *testing.T) *Client {
@@ -125,7 +127,7 @@ func TestClient(t *testing.T) {
 		if s != "hello" {
 			t.Errorf("signal %q", s)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("no signal")
 	}
 	pc := make(chan map[string]any, 1)
@@ -139,7 +141,7 @@ func TestClient(t *testing.T) {
 		if m["Volume"] != int32(3) {
 			t.Errorf("PropertiesChanged %v", m)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("no PropertiesChanged")
 	}
 	stop()
@@ -389,7 +391,7 @@ func TestCallWriteDoesNotStallReader(t *testing.T) {
 	go peer.Emit("/", "test.Iface", "Tick", "", nil)
 	select {
 	case <-got:
-	case <-time.After(3 * time.Second):
+	case <-time.After(testutil.Scale(3 * time.Second)):
 		t.Fatal("a blocked write kept the reader from delivering a signal")
 	}
 }

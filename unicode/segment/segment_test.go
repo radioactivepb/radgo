@@ -7,7 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 type breakCase struct {
@@ -164,11 +165,13 @@ func BenchmarkWords(b *testing.B) {
 
 // TestSentenceLinear guards SB8's lookahead: after an ATerm, Close and Sp
 // characters followed by one lowercase letter used to rescan the rest of the
-// text at every position (quadratic: minutes for this input).
+// text at every position (quadratic: minutes for this input). The time
+// is checked to grow at most as n^1.6 from an eighth of the size
+// (testutil.CheckGrowth), not bounded absolutely.
 func TestSentenceLinear(t *testing.T) {
+	const reps = 200000
 	for _, tail := range []string{")", " ", ")  "} {
-		s := "a." + strings.Repeat(tail, 200000) + "a"
-		start := time.Now()
+		s := "a." + strings.Repeat(tail, reps) + "a"
 		n, total := 0, 0
 		for x := range Sentences(s) {
 			n++
@@ -177,8 +180,12 @@ func TestSentenceLinear(t *testing.T) {
 		if total != len(s) || n != 1 {
 			t.Errorf("tail %q: %d sentences, %d bytes of %d", tail, n, total, len(s))
 		}
-		if d := time.Since(start); d > 5*time.Second {
-			t.Errorf("tail %q: %v", tail, d)
-		}
+		testutil.CheckGrowth(t, reps/8, reps, 1.6, func(n int) func() {
+			s := "a." + strings.Repeat(tail, n) + "a"
+			return func() {
+				for range Sentences(s) {
+				}
+			}
+		})
 	}
 }

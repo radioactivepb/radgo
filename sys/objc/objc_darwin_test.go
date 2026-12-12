@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/ffi"
 )
 
@@ -128,7 +129,7 @@ func TestPoolStaysOnItsThread(t *testing.T) {
 	release := make(chan struct{})
 	defer close(release)
 	captured := false
-	for deadline := time.Now().Add(time.Second); !captured && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(testutil.Scale(time.Second)); !captured && time.Now().Before(deadline); {
 		const batch = 32
 		hit := make(chan bool, batch)
 		for range batch {

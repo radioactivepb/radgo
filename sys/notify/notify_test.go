@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
@@ -108,7 +109,7 @@ func next(t *testing.T, n *Notifier) Event {
 	select {
 	case e := <-n.Events():
 		return e
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("no event")
 	}
 	return Event{}

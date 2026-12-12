@@ -128,6 +128,11 @@ func TestX11PopupRectAnchorMatchesWayland(t *testing.T) {
 		{X: 100.6, Y: 120.7, W: 30.2, H: 15.5},
 		{X: 100.5, Y: 200.5, W: 0.2, H: 0.2},
 		{X: 150.9, Y: 150.1, W: 40, H: 8.9},
+		// Whole-number edges pass through unchanged.
+		{X: 100, Y: 120, W: 30, H: 15},
+		// One span axis and one point axis, and the other way round.
+		{X: 100.6, Y: 120, W: 30.2},
+		{X: 100, Y: 120.5, W: 0, H: 15.5},
 	}
 	for _, m := range []float64{0, 4} {
 		for _, a := range anchors {

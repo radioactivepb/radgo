@@ -123,6 +123,9 @@ type x11Window struct {
 	rootX, rootY int
 	mon          x11.Monitor
 	geomDirty    bool
+	// rootFresh means topMoved has just read rootX and rootY, so the
+	// next findMonitor need not ask the server again.
+	rootFresh bool
 
 	pxW, pxH   int // window size in device pixels
 	minW, minH int // logical
@@ -253,6 +256,7 @@ func (b *x11Backend) init() error {
 	if sel, err := x11.NewSelections(c); err == nil {
 		// A transfer to the root window must not touch the mask above.
 		sel.Watch(b.scr.Root, rootMask)
+		sel.Pump = b.pumpWaiting
 		b.sel = sel
 	}
 	b.initDnd()
@@ -457,10 +461,13 @@ func (c *x11Clip) set(sel x11Selection, primary bool, text string) {
 }
 
 // get returns the app's own text, or reads another app's. Reading
-// blocks the caller: for each target tried (UTF8_STRING, then STRING
-// when that is refused) up to Selections.Timeout (2 s) for the server
-// time stamp and 2 s for the owner's answer, and a large (INCR)
-// transfer at most Selections.Limit (10 s) more.
+// blocks the caller (x11.Selections.Get): at most Selections.Limit
+// (10 s) in all, reached only by an owner that keeps answering, and
+// Selections.Timeout (2 s) after the owner's last answer, so an owner
+// that never answers costs 2 s. Meanwhile the backend keeps answering
+// _NET_WM_PING, repainting exposed areas from the last frame and
+// serving other clients' selection requests (pumpWaiting); input and
+// other events wait for the next Poll.
 func (c *x11Clip) get(sel x11Selection, primary bool) (string, bool) {
 	i := 0
 	if primary {
@@ -1032,11 +1039,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			continue
 		}
 		if b.shmDone != 0 && code == b.shmDone {
-			sc := x11.DecodeShmCompletion(ev)
-			if ww := b.windows[sc.Drawable]; ww != nil && ww.buf != nil && ww.buf.seg == sc.Seg && b.c.EventSeq(ev) == ww.buf.putSeq {
-				ww.buf.setIdle(b.c)
-				ww.flushExposed()
-			}
+			b.shmCompletion(ev)
 			continue
 		}
 		if code == x11.EvMappingNotify {
@@ -1150,12 +1153,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				b.dismissGrabbing() // the app lost the keyboard
 			}
 		case x11.EvExpose:
-			xe := x11.DecodeExpose(ev)
-			r := x11Rect{int(xe.X), int(xe.Y), int(xe.W), int(xe.H)}
-			if p := ww.pop; p != nil {
-				r.x, r.y = r.x+p.offX, r.y+p.offY
-			}
-			ww.expose(r)
+			ww.exposeEvent(ev)
 		case x11.EvConfigureNotify:
 			if ww.pop != nil {
 				continue // the app sizes its popups
@@ -1177,11 +1175,74 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			case b.atoms.wmDeleteWindow:
 				b.app.push(CloseEvent{ww.w})
 			case b.atoms.netWMPing:
-				reply := x11.ClientMessage(b.scr.Root, cm.Type, cm.Data[:]...)
-				b.c.SendEvent(false, b.scr.Root, x11.SubstructureNotify|x11.SubstructureRedirect, reply)
+				b.pong(cm)
 			}
 		}
 	}
+}
+
+// shmCompletion handles MIT-SHM's completion event: the server is done
+// reading a buffer, so exposed areas waiting for it can be put back.
+func (b *x11Backend) shmCompletion(ev []byte) {
+	sc := x11.DecodeShmCompletion(ev)
+	if ww := b.windows[sc.Drawable]; ww != nil && ww.buf != nil && ww.buf.seg == sc.Seg && b.c.EventSeq(ev) == ww.buf.putSeq {
+		ww.buf.setIdle(b.c)
+		ww.flushExposed()
+	}
+}
+
+// exposeEvent puts back the area an Expose event names.
+func (ww *x11Window) exposeEvent(ev []byte) {
+	xe := x11.DecodeExpose(ev)
+	r := x11Rect{int(xe.X), int(xe.Y), int(xe.W), int(xe.H)}
+	if p := ww.pop; p != nil {
+		r.x, r.y = r.x+p.offX, r.y+p.offY
+	}
+	ww.expose(r)
+}
+
+// pong answers the window manager's _NET_WM_PING.
+func (b *x11Backend) pong(cm x11.ClientMessageEvent) {
+	reply := x11.ClientMessage(b.scr.Root, cm.Type, cm.Data[:]...)
+	b.c.SendEvent(false, b.scr.Root, x11.SubstructureNotify|x11.SubstructureRedirect, reply)
+}
+
+// pumpWaiting handles, while a clipboard Set or Get waits for another
+// client (x11.Selections.Pump), the events that keep the app looking
+// alive and that need nothing from the app: Expose (the last frame is
+// put back from the buffer), MIT-SHM completions (which let a deferred
+// Expose through) and _NET_WM_PING (without an answer the window
+// manager marks the window as not responding). It reports whether it
+// took ev.
+//
+// It runs on the app's goroutine, inside App.Clipboard,
+// PrimarySelection, SetClipboard or SetPrimarySelection, possibly
+// between the app's Framebuffer and Present: it only sends requests
+// (no replies are awaited, as Conn.WaitEvent requires), pushes no
+// events, runs no app code and never reaches the selections again.
+// Everything else (input, ConfigureNotify, focus, properties, RandR)
+// stays queued in order and is dispatched by the next Poll, so the
+// app's view of its windows does not change under it while it waits.
+func (b *x11Backend) pumpWaiting(ev []byte) bool {
+	code := x11.Code(ev)
+	if b.shmDone != 0 && code == b.shmDone {
+		b.shmCompletion(ev)
+		return true
+	}
+	switch code {
+	case x11.EvExpose:
+		if ww := b.windows[x11.EventWindow(ev)]; ww != nil {
+			ww.exposeEvent(ev)
+			return true
+		}
+	case x11.EvClientMessage:
+		cm := x11.DecodeClientMessage(ev)
+		if b.windows[cm.Window] != nil && cm.Type == b.atoms.wmProtocols && cm.Format == 32 && cm.Data[0] == b.atoms.netWMPing {
+			b.pong(cm)
+			return true
+		}
+	}
+	return false
 }
 
 // resized handles a new window size in device pixels.

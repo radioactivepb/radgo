@@ -2,6 +2,8 @@ package x11
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -162,6 +164,15 @@ type ownedSel struct {
 	ok           bool
 }
 
+// offered is a selection this client owns holding data by target, as
+// for drag and drop (Offer).
+type offered struct {
+	sel  uint32
+	time uint32
+	data map[uint32][]byte
+	ok   bool
+}
+
 // incrOut is an incremental transfer to another client.
 type incrOut struct {
 	win, prop, typ uint32
@@ -177,6 +188,7 @@ type Selections struct {
 	win   uint32
 	atoms selAtoms
 	own   [2]ownedSel // CLIPBOARD, PRIMARY
+	offer offered     // another selection, served by target (Offer)
 	out   []*incrOut
 	// watched holds the event masks this client selects on windows it
 	// does not own (see Watch).
@@ -398,6 +410,24 @@ func (r *readClock) deadline() time.Time { return minTime(r.last.Add(r.timeout),
 // progress pushes the deadline out after an answer.
 func (r *readClock) progress() { r.last = time.Now() }
 
+// ConvertAt reads selection sel as target, as of server time t (0 takes
+// the current server time), and returns the data's type and bytes, by
+// the same rules as Get: up to MaxSelection bytes, within Limit of the
+// start and Timeout of the last answer. It returns ErrNoSelection when
+// the owner refuses and ErrTimeout when it does not answer.
+func (s *Selections) ConvertAt(sel, target, t uint32) (uint32, []byte, error) {
+	now := time.Now()
+	clock := &readClock{timeout: s.Timeout, last: now, end: now.Add(s.Limit)}
+	if t == 0 {
+		var err error
+		if t, err = s.serverTimeBy(clock.deadline()); err != nil {
+			return 0, nil, err
+		}
+		clock.progress()
+	}
+	return s.convert(clock, sel, target, t)
+}
+
 // Get returns the text of the clipboard (or the primary selection),
 // whoever owns it. It returns ErrNoSelection when nobody does or the
 // owner refuses to give text, and ErrTimeout when the owner does not
@@ -609,6 +639,9 @@ func (s *Selections) Handle(ev []byte) bool {
 				s.own[i] = ownedSel{}
 			}
 		}
+		if s.offer.ok && s.offer.sel == sel && t >= s.offer.time {
+			s.offer = offered{}
+		}
 		return true
 	case EvPropertyNotify:
 		pe := DecodeProperty(ev)
@@ -719,6 +752,56 @@ func (s *Selections) convertOwned(o *ownedSel, target uint32) (typ uint32, forma
 	return 0, 0, nil, false
 }
 
+// Offer makes this client the owner of selection sel, taken at server
+// time t, holding data by target atom, as XdndSelection does for a drag.
+// It answers TARGETS and TIMESTAMP too. It does not apply to CLIPBOARD
+// or PRIMARY, which Set owns. One selection is offered at a time; a new
+// Offer replaces the last.
+func (s *Selections) Offer(sel, t uint32, data map[uint32][]byte) error {
+	if sel == s.atoms.clipboard || sel == AtomPrimary {
+		return errors.New("x11: Offer of the clipboard or primary selection")
+	}
+	s.offer = offered{}
+	if err := s.c.SetSelectionOwner(s.win, sel, t); err != nil {
+		return err
+	}
+	owner, err := s.c.GetSelectionOwner(sel)
+	if err != nil {
+		return err
+	}
+	if owner != s.win {
+		return errors.New("x11: could not take the selection")
+	}
+	s.offer = offered{sel, t, data, true}
+	return nil
+}
+
+// Withdraw stops serving the selection Offer took. The client stays its
+// owner, but requests are refused.
+func (s *Selections) Withdraw() { s.offer = offered{} }
+
+// convertOffer is convertOwned for the offered selection.
+func (s *Selections) convertOffer(target uint32) (typ uint32, format uint8, data []byte, ok bool) {
+	a := &s.atoms
+	switch target {
+	case a.targets:
+		b := le.AppendUint32(nil, a.targets)
+		b = le.AppendUint32(b, a.timestamp)
+		for _, t := range slices.Sorted(maps.Keys(s.offer.data)) {
+			if t != a.targets && t != a.timestamp {
+				b = le.AppendUint32(b, t)
+			}
+		}
+		return AtomAtom, 32, b, true
+	case a.timestamp:
+		return AtomInteger, 32, le.AppendUint32(nil, s.offer.time), true
+	}
+	if d, ok := s.offer.data[target]; ok {
+		return target, 8, d, true
+	}
+	return 0, 0, nil, false
+}
+
 // serve answers another client's SelectionRequest.
 func (s *Selections) serve(r SelectionRequestEvent) {
 	prop := r.Property
@@ -734,6 +817,11 @@ func (s *Selections) serve(r SelectionRequestEvent) {
 	case AtomPrimary:
 		o = &s.own[1]
 	}
+	conv := func(target uint32) (uint32, uint8, []byte, bool) { return s.convertOwned(o, target) }
+	if !o.ok && s.offer.ok && r.Selection == s.offer.sel {
+		o = &ownedSel{time: s.offer.time, ok: true}
+		conv = s.convertOffer
+	}
 	// The requestor id comes from the other client. Serving it may write
 	// a property and, for INCR, set and later clear our event mask on
 	// it; on a window of this client that would replace the window's
@@ -748,7 +836,7 @@ func (s *Selections) serve(r SelectionRequestEvent) {
 		s.endOn(r.Requestor, prop)
 		return // refused: Property stays None
 	}
-	typ, format, data, ok := s.convertOwned(o, r.Target)
+	typ, format, data, ok := conv(r.Target)
 	if !ok {
 		// A new request on the property means the requestor gave up on
 		// any transfer there, as below.
@@ -822,4 +910,5 @@ func (s *Selections) victim() *incrOut {
 func (s *Selections) Close() {
 	s.c.DestroyWindow(s.win)
 	s.out = nil
+	s.offer = offered{}
 }

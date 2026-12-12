@@ -193,7 +193,7 @@ func (b *x11Backend) xiPointer(ww *x11Window, de *x11.DeviceEvent) {
 	if code == x11.EvMotionNotify {
 		dx, dy, scrolled = b.scroll.Scroll(de)
 	}
-	if b.skipPointer(ww, code, ie) {
+	if b.dndPointer(ww, code, ie) || b.skipPointer(ww, code, ie) {
 		return
 	}
 	b.state = ie.State

@@ -32,8 +32,8 @@ import (
 // (x11input_linux.go). X11 core has no frame callback, so a window
 // becomes ready again one refresh period of its monitor after its last
 // frame was presented, once the server has taken the pixels
-// (x11monitor_linux.go). Not yet done on X11:
-// input methods, drag and drop.
+// (x11monitor_linux.go). Drag and drop is XDND (x11dnd_linux.go). Not
+// yet done on X11: input methods.
 
 type x11Atoms struct {
 	wmProtocols, wmDeleteWindow, netWMPing, netWMName, utf8String,
@@ -104,6 +104,8 @@ type x11Backend struct {
 	// it (it could not be set up) they stay inside the app.
 	sel  *x11.Selections
 	clip x11Clip
+	// dnd is XDND drag and drop (x11dnd_linux.go); off without sel.
+	dnd x11Dnd
 }
 
 type x11Window struct {
@@ -260,6 +262,7 @@ func (b *x11Backend) init() error {
 		sel.Pump = b.pumpWaiting
 		b.sel = sel
 	}
+	b.initDnd()
 	return c.Sync()
 }
 
@@ -307,11 +310,17 @@ func (b *x11Backend) wait(timeout time.Duration) error {
 		deadline = time.Now().Add(timeout)
 	}
 	for {
+		b.dndIdle()
 		t := timeout
 		if timeout > 0 {
 			t = max(time.Until(deadline), 0)
 		}
 		if next, ok := b.nextReady(); ok {
+			if until := max(time.Until(next), 0); t < 0 || until < t {
+				t = until
+			}
+		}
+		if next, ok := b.dndDeadline(); ok {
 			if until := max(time.Until(next), 0); t < 0 || until < t {
 				t = until
 			}
@@ -519,6 +528,7 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		return nil, err
 	}
 	b.selectXI(id)
+	b.dndAware(id)
 	ww.setTitle(o.Title)
 	class := o.AppID
 	if class == "" {
@@ -991,11 +1001,7 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 }
 
 func (ww *x11Window) pending() bool            { return ww.frameWait }
-func (ww *x11Window) acceptDrop(string)        {}
 func (ww *x11Window) textInput(*TextInputSpec) {}
-func (ww *x11Window) startDrag(map[string][]byte) bool {
-	return false
-}
 
 // exportHandle names the window to the desktop portal.
 func (ww *x11Window) exportHandle() string { return "x11:" + strconv.FormatUint(uint64(ww.id), 16) }
@@ -1020,6 +1026,7 @@ func (ww *x11Window) close() {
 	b.c.FreeGC(ww.gc)
 	b.c.DestroyWindow(ww.id)
 	delete(b.windows, ww.id)
+	b.dndClosed(ww)
 	b.c.Sync()
 }
 
@@ -1027,6 +1034,7 @@ func (ww *x11Window) close() {
 
 func (b *x11Backend) dispatch(evs [][]byte) {
 	defer b.updateMonitors()
+	defer b.dragUpdate() // once per batch, for the latest pointer position
 	for i := 0; i < len(evs); i++ {
 		ev := evs[i]
 		code := x11.Code(ev)
@@ -1050,15 +1058,18 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				continue
 			}
 		}
-		if b.xiEvent(ev) || b.monitorEvent(ev) {
+		if b.xiEvent(ev) || b.monitorEvent(ev) || b.dndMessage(ev) {
 			continue
 		}
 		ww := b.windows[x11.EventWindow(ev)]
 		if ww == nil {
 			continue
 		}
-		if code >= x11.EvButtonPress && code <= x11.EvLeaveNotify && b.skipPointer(ww, code, x11.DecodeInput(ev)) {
-			continue
+		if code >= x11.EvButtonPress && code <= x11.EvLeaveNotify {
+			ie := x11.DecodeInput(ev)
+			if b.dndPointer(ww, code, ie) || b.skipPointer(ww, code, ie) {
+				continue
+			}
 		}
 		switch code {
 		case x11.EvKeyPress, x11.EvKeyRelease:
@@ -1118,6 +1129,8 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 					b.ptrFocus = nil
 				}
 			}
+		case x11.EvUnmapNotify:
+			b.dndUnmapped(ww)
 		case x11.EvFocusIn:
 			fe := x11.DecodeFocus(ev)
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 { // grabs, pointer and none details
@@ -1133,6 +1146,10 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 {
 				continue
 			}
+			// The release of the Escape that cancelled a drag goes with
+			// the focus; without this the next Escape would be taken
+			// for it and swallowed.
+			b.dnd.escKey = 0
 			if b.kbFocus == ww {
 				for _, kc := range append([]uint8(nil), b.keysDown...) {
 					b.key(ww, kc, b.state, false, false)
@@ -1199,19 +1216,20 @@ func (b *x11Backend) pong(cm x11.ClientMessageEvent) {
 	b.c.SendEvent(false, b.scr.Root, x11.SubstructureNotify|x11.SubstructureRedirect, reply)
 }
 
-// pumpWaiting handles, while a clipboard Set or Get waits for another
-// client (x11.Selections.Pump), the events that keep the app looking
-// alive and that need nothing from the app: Expose (the last frame is
-// put back from the buffer), MIT-SHM completions (which let a deferred
-// Expose through) and _NET_WM_PING (without an answer the window
-// manager marks the window as not responding). It reports whether it
-// took ev.
+// pumpWaiting handles, while a clipboard Set or Get or the read of a
+// drop waits for another client (x11.Selections.Pump), the events that
+// keep the app looking alive and that need nothing from the app: Expose
+// (the last frame is put back from the buffer), MIT-SHM completions
+// (which let a deferred Expose through) and _NET_WM_PING (without an
+// answer the window manager marks the window as not responding). It
+// reports whether it took ev.
 //
 // It runs on the app's goroutine, inside App.Clipboard,
 // PrimarySelection, SetClipboard or SetPrimarySelection, possibly
-// between the app's Framebuffer and Present: it only sends requests
-// (no replies are awaited, as Conn.WaitEvent requires), pushes no
-// events, runs no app code and never reaches the selections again.
+// between the app's Framebuffer and Present, and inside dispatch (a
+// Poll or Wait) while dropDrop reads a drop's data: it only sends
+// requests (no replies are awaited, as Conn.WaitEvent requires), pushes
+// no events, runs no app code and never reaches the selections again.
 // Everything else (input, ConfigureNotify, focus, properties, RandR)
 // stays queued in order and is dispatched by the next Poll, so the
 // app's view of its windows does not change under it while it waits.
@@ -1353,6 +1371,7 @@ func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 	}
 	if pressed {
 		ww.held = append(ww.held, btn)
+		b.dndPress(ww, ie)
 	} else {
 		found := false
 		for i, h := range ww.held {
@@ -1424,6 +1443,20 @@ func (b *x11Backend) routeRelease(from *x11Window, ie x11.InputEvent, btn Button
 
 // key reports a key and, for presses, the text it types.
 func (b *x11Backend) key(ww *x11Window, kc uint8, state uint16, pressed, repeat bool) {
+	if d := b.dnd.out; pressed && d != nil && !d.released && b.keys.base(kc, state) == 0xff1b {
+		b.dragCancel() // Escape ends the app's drag; the key is not reported
+		b.dnd.escKey = kc
+		return
+	}
+	if kc == b.dnd.escKey && kc != 0 {
+		// That Escape's auto-repeat presses and its release are not
+		// reported either (the press never got into keysDown, so a
+		// repeat would look like a new press).
+		if !pressed {
+			b.dnd.escKey = 0
+		}
+		return
+	}
 	if !repeat {
 		down := false
 		for i, k := range b.keysDown {

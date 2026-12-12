@@ -413,3 +413,170 @@ func TestX11ClipboardHungOwnerE2E(t *testing.T) {
 		t.Errorf("uncovered area not repainted while Clipboard waited: pixel %v", pixel())
 	}
 }
+
+// hungClipboardOwner makes another client the owner of the clipboard
+// that never answers. waiting waits until the app has asked it, which
+// means the app is inside Clipboard.
+func hungClipboardOwner(t *testing.T, ctl *x11.Conn) (waiting func() bool) {
+	t.Helper()
+	clip, _ := ctl.InternAtom("CLIPBOARD", false)
+	owner, _ := ctl.NewID()
+	ctl.CreateWindow(owner, ctl.Screen().Root, 0, 0, 1, 1, 0, 0, nil)
+	ctl.SetSelectionOwner(owner, clip, 0)
+	ctl.Sync()
+	ctl.Events()
+	t.Cleanup(func() { ctl.DestroyWindow(owner); ctl.Sync() })
+	return func() bool {
+		return ctl.WaitEvent(time.Now().Add(time.Second), func(ev []byte) (bool, bool) {
+			return true, x11.Code(ev) == x11.EvSelectionRequest
+		}) == nil
+	}
+}
+
+// TestX11ClipboardMidFrameE2E (#60 comment 6412 N3): Clipboard is
+// called between Framebuffer and Present, while another client covers
+// and uncovers the window. The pump inside Clipboard must not send the
+// half-drawn frame, and Present must show all of it afterwards.
+func TestX11ClipboardMidFrameE2E(t *testing.T) {
+	a, w, ctl, poll := x11E2EWindow(t)
+	id := uint32(w.Native())
+	a.be.(*x11Backend).sel.Timeout = 700 * time.Millisecond
+	w.Framebuffer().Clear(gfx.RGB(255, 0, 0))
+	if err := w.Present(); err != nil {
+		t.Fatal(err)
+	}
+	poll(200 * time.Millisecond)
+	pixel := func(x, y int16) [3]byte {
+		b, err := ctl.GetImage(id, x, y, 1, 1)
+		if err != nil || len(b) < 3 {
+			return [3]byte{}
+		}
+		return [3]byte{b[2], b[1], b[0]}
+	}
+	red, blue := [3]byte{255, 0, 0}, [3]byte{0, 0, 255}
+	if p := pixel(150, 100); p != red {
+		t.Fatalf("pixel before = %v, want red", p)
+	}
+	waiting := hungClipboardOwner(t, ctl)
+	cover, _ := ctl.NewID()
+	ctl.CreateWindow(cover, ctl.Screen().Root, 0, 0, 600, 500, 0, 0,
+		x11.Values{{Bit: x11.CWBackPixel, Val: 0}, {Bit: x11.CWOverrideRedirect, Val: 1}})
+	t.Cleanup(func() { ctl.DestroyWindow(cover); ctl.Sync() })
+	ctl.Sync()
+
+	fb := w.Framebuffer()
+	fb.Clear(gfx.RGB(0, 0, 255))
+	type result struct {
+		asked    bool
+		midFrame [3]byte // a blue pixel here was sent before Present
+	}
+	res := make(chan result, 1)
+	go func() {
+		var r result
+		defer func() { res <- r }()
+		if r.asked = waiting(); !r.asked {
+			return
+		}
+		ctl.MapWindow(cover)
+		ctl.Sync()
+		ctl.UnmapWindow(cover)
+		ctl.Sync()
+		for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if p := pixel(150, 100); p == blue {
+				r.midFrame = p
+				return
+			}
+		}
+	}()
+	if text, ok := a.Clipboard(); ok {
+		t.Errorf("Clipboard = %q, true from an owner that never answers", text)
+	}
+	r := <-res
+	if !r.asked {
+		t.Fatal("the owner got no SelectionRequest")
+	}
+	if r.midFrame == blue {
+		t.Error("the frame being drawn was shown before Present")
+	}
+	if err := w.Present(); err != nil {
+		t.Fatal(err)
+	}
+	poll(200 * time.Millisecond)
+	for _, xy := range [][2]int16{{5, 5}, {150, 100}, {290, 190}} {
+		if p := pixel(xy[0], xy[1]); p != blue {
+			t.Errorf("pixel %v after Present = %v, want blue", xy, p)
+		}
+	}
+}
+
+// TestX11ClipboardQueuedOrderE2E (#60 comment 6412 N3): another client
+// resizes the window 20 times, with exposures between, during one
+// Clipboard call. The window's size must not change inside Clipboard;
+// the next Poll gives the 20 ResizeEvents in order, and the next frame
+// has the last size.
+func TestX11ClipboardQueuedOrderE2E(t *testing.T) {
+	a, w, ctl, poll := x11E2EWindow(t)
+	id := uint32(w.Native())
+	a.be.(*x11Backend).sel.Timeout = 700 * time.Millisecond
+	waiting := hungClipboardOwner(t, ctl)
+	cover, _ := ctl.NewID()
+	ctl.CreateWindow(cover, ctl.Screen().Root, 0, 0, 700, 600, 0, 0,
+		x11.Values{{Bit: x11.CWBackPixel, Val: 0}, {Bit: x11.CWOverrideRedirect, Val: 1}})
+	t.Cleanup(func() { ctl.DestroyWindow(cover); ctl.Sync() })
+	ctl.Sync()
+	scale := w.Scale()
+	w0, h0 := w.Size()
+
+	asked := make(chan bool, 1)
+	go func() {
+		ok := waiting()
+		defer func() { asked <- ok }()
+		if !ok {
+			return
+		}
+		for i := 1; i <= 20; i++ {
+			ctl.ConfigureWindow(id, x11.Values{{Bit: x11.ConfigWidth, Val: uint32(300 + 10*i)}, {Bit: x11.ConfigHeight, Val: uint32(200 + 10*i)}})
+			ctl.MapWindow(cover)
+			ctl.UnmapWindow(cover)
+			ctl.Sync()
+		}
+	}()
+	if text, ok := a.Clipboard(); ok {
+		t.Errorf("Clipboard = %q, true from an owner that never answers", text)
+	}
+	if !<-asked {
+		t.Fatal("the owner got no SelectionRequest")
+	}
+	if gw, gh := w.Size(); gw != w0 || gh != h0 {
+		t.Errorf("Size() = %dx%d when Clipboard returned, want %dx%d", gw, gh, w0, h0)
+	}
+	var sizes [][2]int
+	for _, e := range poll(300 * time.Millisecond) {
+		if re, ok := e.(ResizeEvent); ok && re.Window == w {
+			sizes = append(sizes, [2]int{re.FramebufferWidth, re.FramebufferHeight})
+		}
+	}
+	if len(sizes) != 20 {
+		t.Fatalf("%d ResizeEvents, want 20: %v", len(sizes), sizes)
+	}
+	for i, s := range sizes {
+		if want := [2]int{300 + 10*(i+1), 200 + 10*(i+1)}; s != want {
+			t.Errorf("ResizeEvent %d: framebuffer %v, want %v (scale %v)", i, s, want, scale)
+		}
+	}
+	fb := w.Framebuffer()
+	if fb.W != 500 || fb.H != 400 {
+		t.Fatalf("framebuffer %dx%d after the resizes, want 500x400", fb.W, fb.H)
+	}
+	fb.Clear(gfx.RGB(0, 255, 0))
+	if err := w.Present(); err != nil {
+		t.Fatal(err)
+	}
+	poll(200 * time.Millisecond)
+	for _, xy := range [][2]int16{{5, 5}, {495, 395}} {
+		b, err := ctl.GetImage(id, xy[0], xy[1], 1, 1)
+		if err != nil || len(b) < 3 || b[2] != 0 || b[1] != 255 || b[0] != 0 {
+			t.Errorf("pixel %v after the frame = % x, %v, want green", xy, b, err)
+		}
+	}
+}

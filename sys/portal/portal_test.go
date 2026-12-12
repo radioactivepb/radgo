@@ -22,7 +22,12 @@ func startBus(t *testing.T) {
 	if _, err := exec.LookPath("dbus-daemon"); err != nil {
 		t.Skip("no dbus-daemon")
 	}
-	sock := filepath.Join(t.TempDir(), "bus")
+	// The stock session configuration creates $XDG_RUNTIME_DIR/dbus-1, and
+	// GLib tools on the bus may create $XDG_RUNTIME_DIR/dconf: keep both in
+	// the test's own directory (#172).
+	rt := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", rt)
+	sock := filepath.Join(rt, "bus")
 	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
 	if err := daemon.Start(); err != nil {
 		t.Fatal(err)

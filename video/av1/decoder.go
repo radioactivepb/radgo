@@ -44,13 +44,25 @@ type Frame struct {
 	FullRange               bool
 	ChromaSamplePosition    int
 
-	FrameType int  // 0 key, 1 inter, 2 intra-only, 3 switch
+	FrameType int  // KeyFrame, InterFrame, IntraOnlyFrame or SwitchFrame
 	Existing  bool // output by show_existing_frame
 }
 
-// Decoder decodes an AV1 stream. The zero value is ready to use.
+// Frame types, the values of Frame.FrameType (frame_type in the
+// specification).
+const (
+	KeyFrame       = 0
+	InterFrame     = 1
+	IntraOnlyFrame = 2
+	SwitchFrame    = 3
+)
+
+// Decoder decodes an AV1 stream. The zero value is ready to use. A
+// Decoder is for one goroutine at a time; the Frames Decode returns do
+// not share memory with it or with each other's later results.
 type Decoder struct {
-	// MaxPixels bounds the area of a frame. Zero means 1<<28. A negative
+	// MaxPixels bounds the area of a frame; a larger frame gives an error
+	// wrapping ErrTooLarge. Zero means DefaultMaxPixels (1<<28). A negative
 	// value means no limit (beyond the pixels whose padded planes an int
 	// can count; on 64-bit platforms every frame AV1 can code fits), for
 	// trusted input only: a few bytes of sequence and frame header can
@@ -307,7 +319,7 @@ func (d *Decoder) obu(data []byte) (int, error) {
 			return 0, err
 		}
 	case obuTileList:
-		return 0, fmt.Errorf("%w: large scale tile", errUnsupported)
+		return 0, fmt.Errorf("%w: large scale tile", ErrUnsupported)
 	default:
 		// Metadata, padding and reserved OBUs are ignored.
 	}
@@ -317,7 +329,7 @@ func (d *Decoder) obu(data []byte) (int, error) {
 func sameSequence(a, b *SequenceHeader) bool {
 	return a.Profile == b.Profile && a.MaxWidth == b.MaxWidth && a.MaxHeight == b.MaxHeight &&
 		a.BitDepth == b.BitDepth && a.SubsamplingX == b.SubsamplingX && a.SubsamplingY == b.SubsamplingY &&
-		a.Monochrome == b.Monochrome && a.use128 == b.use128 && a.ReducedStillPict == b.ReducedStillPict
+		a.Monochrome == b.Monochrome && a.use128 == b.use128 && a.ReducedStillPicture == b.ReducedStillPicture
 }
 
 // tileGroup is tile_group_obu.
@@ -482,7 +494,7 @@ func (d *Decoder) output(pic *picture, w, h, rw, rh, frameType int, existing boo
 		SubsamplingY:            pic.subY,
 		Monochrome:              pic.nplanes == 1,
 		ColorPrimaries:          s.ColorPrimaries,
-		TransferCharacteristics: s.TransferCharacteris,
+		TransferCharacteristics: s.TransferCharacteristics,
 		MatrixCoefficients:      s.MatrixCoefficients,
 		FullRange:               s.FullRange,
 		ChromaSamplePosition:    s.ChromaSamplePosition,

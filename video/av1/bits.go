@@ -1,8 +1,8 @@
 package av1
 
-import "errors"
+import "fmt"
 
-var errTruncated = errors.New("av1: truncated data")
+var errTruncated = fmt.Errorf("%w: truncated data", ErrInvalid)
 
 // bitReader reads the uncompressed parts of the bitstream (f(n), uvlc,
 // leb128, su, ns, le). Reading past the end yields zero bits and sets err.

@@ -464,7 +464,8 @@ func (m *Msg) Array(elemAlign int, f func()) {
 	binary.LittleEndian.PutUint32(m.b[at:], uint32(len(m.b)-start))
 }
 
-// Message types.
+// Message types, the values of Message.Type. Error is the type of an
+// error reply message, not a Go error.
 const (
 	MethodCall   = 1
 	MethodReturn = 2

@@ -214,10 +214,12 @@ type Tokenizer struct {
 }
 
 // NewTokenizer returns a tokenizer for UTF-8 input read from r (a BOM is
-// stripped; invalid bytes become U+FFFD). Use Decode or Parse for input
-// in other encodings.
+// stripped; invalid bytes become U+FFFD). It reads all of r into memory;
+// input over DefaultMaxBytes gives ErrTooLarge (read larger input
+// yourself and use NewTokenizerString). Use Decode or Parse for input in
+// other encodings.
 func NewTokenizer(r io.Reader) (*Tokenizer, error) {
-	b, err := io.ReadAll(r)
+	b, err := readAll(r, DefaultMaxBytes)
 	if err != nil {
 		return nil, err
 	}

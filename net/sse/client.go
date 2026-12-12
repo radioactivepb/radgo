@@ -12,7 +12,8 @@ import (
 
 // Client is an EventSource: it opens an event stream and keeps it open,
 // reconnecting after network errors as the HTML Standard describes. The
-// zero value is usable.
+// zero value is usable. Stream updates LastEventID, so a Client runs one
+// Stream at a time; set its other fields before the first Stream.
 type Client struct {
 	// HTTPClient sends the requests. Default http.DefaultClient. Redirects
 	// are followed as the client's CheckRedirect allows.
@@ -33,6 +34,10 @@ type Client struct {
 	// servers only: a server can then make the client buffer one line
 	// until memory runs out.
 	MaxLineLength int
+	// MaxEventSize bounds one event's data, in bytes (see
+	// Decoder.SetMaxEventSize). Zero means DefaultMaxEventSize. A
+	// negative value means no limit, for trusted servers only.
+	MaxEventSize int
 }
 
 // ResponseError is returned when the server answers with something other
@@ -118,6 +123,7 @@ func (c *Client) once(ctx context.Context, hc *http.Client, url string, fn func(
 	}
 	d := NewDecoder(resp.Body)
 	d.SetMaxLineLength(c.MaxLineLength)
+	d.SetMaxEventSize(c.MaxEventSize)
 	d.SetLastEventID(c.LastEventID)
 	for {
 		ev, err := d.Next()

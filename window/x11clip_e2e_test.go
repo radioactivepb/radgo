@@ -361,7 +361,7 @@ func TestX11ClipboardHungOwnerE2E(t *testing.T) {
 	go func() {
 		var r result
 		defer func() { res <- r }()
-		if ctl.WaitEvent(time.Now().Add(time.Second), func(ev []byte) (bool, bool) {
+		if ctl.WaitEvent(time.Now().Add(500*time.Millisecond), func(ev []byte) (bool, bool) {
 			return true, x11.Code(ev) == x11.EvSelectionRequest
 		}) != nil {
 			return
@@ -371,7 +371,7 @@ func TestX11ClipboardHungOwnerE2E(t *testing.T) {
 		ctl.Sync()
 		ctl.UnmapWindow(cover) // exposes the app's window
 		ctl.SendEvent(false, id, 0, x11.ClientMessage(id, protocols, ping, 0, id))
-		r.ping = ctl.WaitEvent(time.Now().Add(time.Second), func(ev []byte) (bool, bool) {
+		r.ping = ctl.WaitEvent(time.Now().Add(500*time.Millisecond), func(ev []byte) (bool, bool) {
 			if x11.Code(ev) != x11.EvClientMessage {
 				return true, false
 			}

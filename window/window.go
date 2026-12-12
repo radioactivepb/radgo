@@ -187,7 +187,8 @@ func (a *App) SetClipboard(text string) {
 //
 // The wait blocks the caller. On Wayland it lasts at most 2 seconds. On
 // X11 it ends 2 seconds after the owner's last answer and lasts at most
-// 10 seconds in all (only an owner that keeps sending reaches that);
+// 10 seconds in all (only an owner that keeps sending reaches that; the
+// total leaves out waits for the X server's own replies);
 // meanwhile the backend keeps repainting exposed parts of the windows
 // from their last frames and answering the window manager's pings, and
 // input waits for the next Poll. PrimarySelection waits the same way.

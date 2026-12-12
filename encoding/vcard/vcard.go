@@ -5,7 +5,7 @@
 // A Card keeps its properties in file order with their groups and
 // parameters, so reading a card and writing it back keeps what the
 // package does not interpret. Property has helpers for the common value
-// shapes (Text, Components, Values, Bytes) and for TYPE parameters,
+// shapes (Text, Components, Values, Data) and for TYPE parameters,
 // including vCard 2.1's bare ones such as TEL;CELL.
 //
 //	dec := vcard.NewDecoder(r, nil)
@@ -33,11 +33,11 @@
 // (any label the WHATWG Encoding Standard knows, through text/textenc),
 // so Property.Value is always UTF-8. Backslash escapes are left in
 // Value; Text, Components and Values remove them. BASE64 and ENCODING=b
-// values stay encoded in Value; Bytes decodes them.
+// values stay encoded in Value; Data decodes them.
 //
 // Not supported: vCard 2.1 nested cards (AGENT with an embedded
 // BEGIN:VCARD), whose lines are skipped; data: URIs are returned as text,
-// not decoded by Bytes; xCard and jCard. Lines outside BEGIN:VCARD and
+// not decoded by Data; xCard and jCard. Lines outside BEGIN:VCARD and
 // END:VCARD are ignored.
 //
 // Every limit on untrusted input has a DefaultMax constant and an
@@ -62,7 +62,7 @@ import (
 var (
 	// ErrTooLarge means the input went over one of the Options limits.
 	ErrTooLarge = errors.New("vcard: input too large")
-	// ErrNotBase64 means Bytes was called on a property whose value is
+	// ErrNotBase64 means Data was called on a property whose value is
 	// not marked as base64 (ENCODING=b or ENCODING=BASE64).
 	ErrNotBase64 = errors.New("vcard: value is not base64 encoded")
 )
@@ -147,10 +147,10 @@ func (p *Property) HasType(t string) bool {
 	return false
 }
 
-// Bytes decodes a base64 value (ENCODING=b in vCard 3.0, ENCODING=BASE64
+// Data decodes a base64 value (ENCODING=b in vCard 3.0, ENCODING=BASE64
 // in vCard 2.1), such as an embedded PHOTO. It returns ErrNotBase64 for
 // any other value, including vCard 4.0 data: URIs.
-func (p *Property) Bytes() ([]byte, error) {
+func (p *Property) Data() ([]byte, error) {
 	switch strings.ToUpper(p.Params.Get("ENCODING")) {
 	case "B", "BASE64":
 	default:

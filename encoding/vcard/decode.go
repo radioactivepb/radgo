@@ -23,8 +23,9 @@ const (
 	DefaultMaxProperties = 10000
 	// DefaultMaxCards is the most cards Parse returns.
 	DefaultMaxCards = 100000
-	// DefaultMaxDepth is how deeply vCard 2.1 nested cards (AGENT) may
-	// nest before the input is rejected. Nested cards are skipped.
+	// DefaultMaxDepth is how many BEGIN:VCARD lines may be open at once,
+	// the outer card included, before the input is rejected. Nested
+	// cards (vCard 2.1 AGENT) are skipped.
 	DefaultMaxDepth = 8
 )
 
@@ -43,8 +44,8 @@ type Options struct {
 	// MaxCards is the most cards Parse accepts; the Decoder does not use
 	// it. Zero means DefaultMaxCards.
 	MaxCards int
-	// MaxDepth is the deepest nesting of BEGIN:VCARD allowed. Zero means
-	// DefaultMaxDepth.
+	// MaxDepth is how many BEGIN:VCARD lines may be open at once, the
+	// outer card included. Zero means DefaultMaxDepth.
 	MaxDepth int
 }
 
@@ -136,6 +137,11 @@ func (d *Decoder) Decode() (*Card, error) {
 	version := ""
 	var synErr *SyntaxError
 	depth := 0 // nested BEGIN:VCARD being skipped
+	type early struct {
+		i int
+		s string
+	}
+	var beforeVersion []early // lines read before VERSION, re-read for 4.0
 	for {
 		s, ln, err := d.logical(version != "" && version != "2.1")
 		if err == io.EOF {
@@ -162,6 +168,13 @@ func (d *Decoder) Decode() (*Card, error) {
 			if synErr != nil {
 				return nil, synErr
 			}
+			if version == "4.0" {
+				// RFC 6868 escapes apply to the whole card, also to
+				// lines that came before VERSION.
+				for _, e := range beforeVersion {
+					c.Properties[e.i], _ = parseLine(e.s, true)
+				}
+			}
 			return c, nil
 		}
 		if depth > 0 || synErr != nil {
@@ -182,8 +195,12 @@ func (d *Decoder) Decode() (*Card, error) {
 			synErr = &SyntaxError{Line: ln, Msg: msg}
 			continue
 		}
-		if p.Name == "VERSION" && version == "" {
-			version = strings.TrimSpace(p.Text())
+		if version == "" {
+			if p.Name == "VERSION" {
+				version = strings.TrimSpace(p.Text())
+			} else {
+				beforeVersion = append(beforeVersion, early{len(c.Properties), s})
+			}
 		}
 		c.Properties = append(c.Properties, p)
 	}
@@ -267,15 +284,14 @@ func (d *Decoder) logical(noQP bool) (string, int, error) {
 		if err != nil {
 			return "", 0, err
 		}
+		softBreak := qp && bytes.HasSuffix(buf, []byte("=")) && !isCardBoundary(next)
 		switch {
-		case len(next) > 0 && (next[0] == ' ' || next[0] == '\t'):
-			if qp && bytes.HasSuffix(buf, []byte("=")) {
-				buf = append(buf[:len(buf)-1], bytes.TrimLeft(next, " \t")...)
-			} else {
-				buf = append(buf, next[1:]...)
-			}
-		case qp && bytes.HasSuffix(buf, []byte("=")):
+		case softBreak:
+			// The next line is content as it stands, leading
+			// whitespace included.
 			buf = append(buf[:len(buf)-1], next...)
+		case len(next) > 0 && (next[0] == ' ' || next[0] == '\t'):
+			buf = append(buf, next[1:]...)
 		default:
 			d.unread(next, nln)
 			return string(buf), ln, nil
@@ -285,6 +301,14 @@ func (d *Decoder) logical(noQP bool) (string, int, error) {
 		}
 	}
 	return string(buf), ln, nil
+}
+
+// isCardBoundary reports whether a physical line is BEGIN:VCARD or
+// END:VCARD, which a quoted-printable soft break never swallows: some
+// phones end a value with a stray "=".
+func isCardBoundary(b []byte) bool {
+	name, val, ok := beginEnd(string(b))
+	return ok && strings.EqualFold(val, "VCARD") && (name == "BEGIN" || name == "END")
 }
 
 // isQP reports whether the line's parameters mark it quoted-printable.

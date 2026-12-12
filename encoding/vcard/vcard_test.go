@@ -85,12 +85,12 @@ func TestApple30(t *testing.T) {
 	if got := c.Text("NOTE"); got != "Line one\nLine two, with comma" {
 		t.Errorf("NOTE = %q", got)
 	}
-	img, err := c.Get("PHOTO").Bytes()
+	img, err := c.Get("PHOTO").Data()
 	if err != nil || !bytes.HasPrefix(img, []byte("\x89PNG")) {
 		t.Errorf("PHOTO: %v %q", err, img)
 	}
-	if _, err := c.Get("FN").Bytes(); !errors.Is(err, ErrNotBase64) {
-		t.Errorf("FN.Bytes err = %v", err)
+	if _, err := c.Get("FN").Data(); !errors.Is(err, ErrNotBase64) {
+		t.Errorf("FN.Data err = %v", err)
 	}
 }
 
@@ -246,6 +246,40 @@ func TestLimits(t *testing.T) {
 		if _, err := Parse(tc.in, nil); err != nil {
 			t.Errorf("%s: default limits: %v", tc.name, err)
 		}
+	}
+}
+
+func TestQPSoftBreaks(t *testing.T) {
+	// A dangling "=" must not swallow END:VCARD and the cards after it.
+	in := "BEGIN:VCARD\r\nVERSION:2.1\r\nNOTE;QUOTED-PRINTABLE:abc=\r\nEND:VCARD\r\n" +
+		"BEGIN:VCARD\r\nVERSION:2.1\r\nFN:next\r\nEND:VCARD\r\n"
+	cs, err := Parse([]byte(in), nil)
+	if err != nil || len(cs) != 2 {
+		t.Fatalf("got %d cards, %v", len(cs), err)
+	}
+	if got := cs[0].Text("NOTE"); got != "abc=" {
+		t.Errorf("NOTE = %q", got)
+	}
+	if got := cs[1].FormattedName(); got != "next" {
+		t.Errorf("second card = %q", got)
+	}
+	// A soft break keeps the next line's leading whitespace.
+	in = "BEGIN:VCARD\r\nVERSION:2.1\r\nNOTE;QUOTED-PRINTABLE:one=\r\n two\r\nEND:VCARD\r\n"
+	cs, err = Parse([]byte(in), nil)
+	if err != nil || cs[0].Text("NOTE") != "one two" {
+		t.Errorf("NOTE = %q, %v", cs[0].Text("NOTE"), err)
+	}
+}
+
+func TestMaxDepth(t *testing.T) {
+	nest := func(n int) []byte {
+		return []byte(strings.Repeat("BEGIN:VCARD\r\n", n) + "FN:x\r\n" + strings.Repeat("END:VCARD\r\n", n))
+	}
+	if _, err := Parse(nest(3), &Options{MaxDepth: 3}); err != nil {
+		t.Errorf("3 open cards with MaxDepth 3: %v", err)
+	}
+	if _, err := Parse(nest(4), &Options{MaxDepth: 3}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("4 open cards with MaxDepth 3: %v", err)
 	}
 }
 

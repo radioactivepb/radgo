@@ -211,11 +211,38 @@ func (l *List) visible() (first, last int) {
 	return
 }
 
+// takeSpare returns a spare row widget for Row to rebind, or nil. It
+// never returns the row that holds the keyboard focus (a row that just
+// left the visible range in this pass, not yet detached): rebinding it
+// would leave the focus, and the composition of an input method, on a
+// field that now shows another row (#62 review 6157 S2). That row stays
+// spare, so it is detached like any row that leaves; the Root then
+// clears the focus and ends the composition, and its commit goes to the
+// row the field was bound to.
+func (l *List) takeSpare() Widget {
+	for k := len(l.spare) - 1; k >= 0; k-- {
+		w := l.spare[k]
+		if l.root.focusWithin(w) {
+			continue
+		}
+		l.spare = append(l.spare[:k], l.spare[k+1:]...)
+		return w
+	}
+	return nil
+}
+
 // syncRows builds, recycles and places row widgets for the visible rows.
 func (l *List) syncRows() {
 	if l.Row == nil {
 		return
 	}
+	// A row dropped while its field is composing queues a commit (see
+	// Root.endComposition). Outside an event or layout pass it is
+	// delivered when this call returns, before a later call can bind
+	// the spare field to another row.
+	r := l.root
+	r.hold()
+	defer r.release()
 	first, last := l.visible()
 	for i, w := range l.rows {
 		if i < first || i >= last {
@@ -228,12 +255,7 @@ func (l *List) syncRows() {
 	for i := first; i < last; i++ {
 		w, ok := l.rows[i]
 		if !ok {
-			var reuse Widget
-			if n := len(l.spare); n > 0 {
-				reuse = l.spare[n-1]
-				l.spare = l.spare[:n-1]
-			}
-			w = l.Row(i, reuse)
+			w = l.Row(i, l.takeSpare())
 			l.rows[i] = w
 		}
 		kids = append(kids, w)

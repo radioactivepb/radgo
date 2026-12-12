@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/web/html"
 )
 
@@ -18,7 +19,7 @@ func TestHasSiblingChainLinear(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if d := time.Since(t0); d > 3*time.Second {
+		if d := time.Since(t0); d > testutil.Scale(3*time.Second) {
 			t.Errorf("%s took %v", sel, d)
 		}
 		want := 30000 - 1
@@ -40,7 +41,7 @@ func TestHostileSelectorParse(t *testing.T) {
 	} {
 		t0 := time.Now()
 		Parse(s, nil)
-		if d := time.Since(t0); d > 3*time.Second {
+		if d := time.Since(t0); d > testutil.Scale(3*time.Second) {
 			t.Errorf("%s took %v", name, d)
 		}
 	}

@@ -246,8 +246,9 @@ type Root struct {
 	clipboard string // used when the host has no clipboard
 	primary   string
 
-	tiSent bool
-	tiLast window.TextInputSpec
+	tiSent    bool
+	tiLast    window.TextInputSpec
+	tiPreedit string // the preedit last sent to the focused client
 
 	dialogs map[int]func(window.FileDialogEvent)
 
@@ -531,6 +532,7 @@ func (r *Root) setFocus(w Widget) {
 		return
 	}
 	if old := r.focus; old != nil {
+		r.endComposition(old)
 		r.focus = nil
 		old.WidgetBase().focused = false
 		old.Event(&FocusEvent{false})
@@ -702,6 +704,7 @@ func radioStops(order []Widget, focus Widget) []Widget {
 // forget drops references to a widget leaving the tree.
 func (r *Root) forget(w Widget) {
 	if r.focus == w {
+		r.endComposition(w)
 		r.focus = nil
 	}
 	if r.capture == w {
@@ -853,6 +856,37 @@ func (r *Root) setDropTarget(w Widget, mime string) {
 		if d, ok := r.host.(Dragger); ok {
 			d.AcceptDrop(mime)
 		}
+	}
+}
+
+// preediter is implemented by the package's text fields, which know the
+// preedit they show; endComposition falls back to the one the Root last
+// sent for other TextInputClients.
+type preediter interface{ preeditText() string }
+
+// endComposition runs when w, the focused widget, loses the focus or
+// leaves the tree (#62). As a native edit control does, the composition
+// the field shows is committed into it, and the host is told to turn
+// text input off at once, which cancels the input method's composition
+// (macOS discardMarkedText, IMM32 CPS_CANCEL, text-input-v3 disable), so
+// the input method can't commit it again into the next field. The next
+// Frame enables text input for the new field.
+func (r *Root) endComposition(w Widget) {
+	c, ok := w.(TextInputClient)
+	if !ok {
+		return
+	}
+	pre := r.tiPreedit
+	if p, ok := w.(preediter); ok {
+		pre = p.preeditText()
+	}
+	r.tiPreedit = ""
+	if pre != "" {
+		c.IME(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1})
+	}
+	if h, ok := r.host.(TextInputHost); ok && r.tiSent {
+		h.DisableTextInput()
+		r.tiSent = false
 	}
 }
 
@@ -1427,7 +1461,14 @@ func (r *Root) Handle(ev window.Event) {
 	case window.DropEvent:
 		r.drop(e)
 	case window.IMEEvent:
+		// While text input is off (after endComposition, until the next
+		// Frame enables it for the new field) an update can only belong
+		// to a composition already ended, so it is dropped.
+		if _, ok := r.host.(TextInputHost); ok && !r.tiSent {
+			break
+		}
 		if c, ok := r.focus.(TextInputClient); ok {
+			r.tiPreedit = e.Preedit
 			c.IME(e)
 		}
 	case window.AppearanceEvent:

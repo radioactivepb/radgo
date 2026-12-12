@@ -198,11 +198,23 @@ func TestDndTargetLookup(t *testing.T) {
 		f.props[[2]uint32{client, as.Proxy}] = win(proxy)
 		f.props[[2]uint32{proxy, as.Proxy}] = win(proxy)
 	})
-	if got, _ := c.FindDndTarget(10, 10, &as); got.Dest != proxy || got.Window != client {
+	// XdndAware and the version are read from the proxy (#47 comment
+	// 6411 N1), as GDK and Qt do: a proxy that is not aware is no target.
+	if got, _ := c.FindDndTarget(10, 10, &as); got.Window != 0 {
+		t.Errorf("proxy without XdndAware: %+v", got)
+	}
+	aware(proxy, 5)
+	if got, _ := c.FindDndTarget(10, 10, &as); got != (DndTarget{client, proxy, 5}) {
 		t.Errorf("proxy: %+v", got)
 	}
+	// A window with a proxy and no XdndAware of its own is a target.
+	f.set(func() { delete(f.props, [2]uint32{client, as.Aware}) })
+	if got, _ := c.FindDndTarget(10, 10, &as); got != (DndTarget{client, proxy, 5}) {
+		t.Errorf("proxy, client not aware: %+v", got)
+	}
+	aware(client, 4)
 	f.set(func() { f.props[[2]uint32{client, as.Proxy}] = win(stale) })
-	if got, _ := c.FindDndTarget(10, 10, &as); got.Dest != client {
+	if got, _ := c.FindDndTarget(10, 10, &as); got != (DndTarget{client, client, 4}) {
 		t.Errorf("stale proxy: %+v", got)
 	}
 	// Nothing under the point.

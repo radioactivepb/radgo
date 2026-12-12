@@ -1064,7 +1064,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 		}
 		if code >= x11.EvButtonPress && code <= x11.EvLeaveNotify {
 			ie := x11.DecodeInput(ev)
-			if b.skipPointer(ww, code, ie) || b.dragging(ww, code, ie) {
+			if b.dndPointer(ww, code, ie) || b.skipPointer(ww, code, ie) {
 				continue
 			}
 		}
@@ -1126,6 +1126,8 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 					b.ptrFocus = nil
 				}
 			}
+		case x11.EvUnmapNotify:
+			b.dndUnmapped(ww)
 		case x11.EvFocusIn:
 			fe := x11.DecodeFocus(ev)
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 { // grabs, pointer and none details
@@ -1361,7 +1363,7 @@ func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 	}
 	if pressed {
 		ww.held = append(ww.held, btn)
-		b.dndPress(ww, ie, x, y)
+		b.dndPress(ww, ie)
 	} else {
 		found := false
 		for i, h := range ww.held {
@@ -1433,8 +1435,18 @@ func (b *x11Backend) routeRelease(from *x11Window, ie x11.InputEvent, btn Button
 
 // key reports a key and, for presses, the text it types.
 func (b *x11Backend) key(ww *x11Window, kc uint8, state uint16, pressed, repeat bool) {
-	if pressed && b.dnd.out != nil && b.keys.base(kc, state) == 0xff1b {
+	if d := b.dnd.out; pressed && d != nil && !d.released && b.keys.base(kc, state) == 0xff1b {
 		b.dragCancel() // Escape ends the app's drag; the key is not reported
+		b.dnd.escKey = kc
+		return
+	}
+	if kc == b.dnd.escKey && kc != 0 {
+		// That Escape's auto-repeat presses and its release are not
+		// reported either (the press never got into keysDown, so a
+		// repeat would look like a new press).
+		if !pressed {
+			b.dnd.escKey = 0
+		}
 		return
 	}
 	if !repeat {

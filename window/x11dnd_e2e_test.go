@@ -54,7 +54,7 @@ func startDndApp(t *testing.T, a *App, w *Window) *dndApp {
 					}
 				}
 				switch e.(type) {
-				case DropEvent, DragEndEvent, ButtonEvent, PointerEvent, ScaleEvent:
+				case DropEvent, DragEndEvent, ButtonEvent, PointerEvent, ScaleEvent, KeyEvent:
 					d.evs <- e
 				}
 			}
@@ -93,6 +93,34 @@ func (d *dndApp) next(t *testing.T, what string, ok func(Event) bool) Event {
 		case <-tm.C:
 			t.Fatalf("no %s", what)
 			return nil
+		}
+	}
+}
+
+// drain drops the events queued now.
+func (d *dndApp) drain() {
+	time.Sleep(100 * time.Millisecond)
+	for {
+		select {
+		case <-d.evs:
+		default:
+			return
+		}
+	}
+}
+
+// none checks that no event that bad takes is among those queued now.
+func (d *dndApp) none(t *testing.T, what string, bad func(Event) bool) {
+	t.Helper()
+	time.Sleep(100 * time.Millisecond)
+	for {
+		select {
+		case e := <-d.evs:
+			if bad(e) {
+				t.Errorf("unexpected %s: %#v", what, e)
+			}
+		default:
+			return
 		}
 	}
 }
@@ -423,6 +451,8 @@ func TestX11DragE2E(t *testing.T) {
 	p.send(src, p.as.StatusMsg(src, tgt, true, p.as.ActionCopy))
 	ctl.SetInputFocus(uint32(w.Native()))
 	ctl.FakeInput(x11.EvKeyPress, esc, 0, 0)
+	ctl.Sync()
+	time.Sleep(800 * time.Millisecond) // held past the auto-repeat delay
 	ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0)
 	ctl.Sync()
 	p.msg(t, x11.DndLeave)
@@ -431,6 +461,12 @@ func TestX11DragE2E(t *testing.T) {
 	}
 	release()
 	p.none(t, x11.DndDrop, 200*time.Millisecond)
+	// Neither the Escape press nor its auto-repeat presses nor its
+	// release is reported (N2 of #47 comment 6411).
+	app.none(t, "Escape key event", func(e Event) bool {
+		k, ok := e.(KeyEvent)
+		return ok && k.Key == KeyEscape
+	})
 
 	// Onto the app's own window: both ends are the app.
 	app.set(x11MimeUTF8, data)

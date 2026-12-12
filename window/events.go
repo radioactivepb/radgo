@@ -187,6 +187,9 @@ const (
 )
 
 // DragEndEvent reports the end of a drag started with Window.StartDrag.
+// Action is what the receiver chose. On Wayland a drag offers both a
+// copy and a move, and on X11 a target may answer a copy request with
+// a move, so a DragMove can come where the user did not ask for one.
 type DragEndEvent struct {
 	// Window is the window the drag started from; Action is what the
 	// receiver did with the data.

@@ -342,9 +342,9 @@ Two different questions are kept apart:
   the pattern pointer it was given. A node whose role changes between
   trees gets a new object with a new runtime ID (the cache key and the
   runtime ID both include the role, sections 4.1 and 8.3). The old one
-  is dead: it keeps its own runtime ID, answers
-  `UIA_E_ELEMENTNOTAVAILABLE` for everything but the identity calls,
-  and is disconnected (section 8.4). Clients are told as for a removed
+  is disconnected and then dead (`retire`, section 8.4): it keeps its
+  own runtime ID and answers `UIA_E_ELEMENTNOTAVAILABLE` for everything
+  but the identity calls. Clients are told as for a removed
   and an added child (section 7).
 - **`GetPatternProvider` does the state checks**: the "Served when"
   column below is evaluated against the latest tree on every call.
@@ -650,6 +650,19 @@ than blocking a UIA thread. `Increment` and `Decrement`
 have no UIA pattern of their own: `RangeValue.SetValue` covers them, and
 widget's sliders already handle `SetValue`.
 
+**No request after `Close` or `Remove(win)`.** Objects stay live after
+`Close` until the adapter thread retires them (section 8.4), so the
+rule is set where requests enter and where they leave, not by marking
+objects dead: every action method (`Invoke`, `SetFocus`, `SetValue`,
+`Toggle`, `Select`, `Expand`, and the rest that queue a `Request`)
+checks the adapter's closed flag, and the window's removed flag, first,
+before it looks at the tree or the queue, and returns
+`UIA_E_ELEMENTNOTAVAILABLE` when either is set; reads may go on
+answering from the last tree. The adapter goroutine drops whatever is
+still queued once the flag is set, so `OnRequest` and `OnActive` never
+run after `Close` has returned, and never with a window that
+`Remove(win)` has returned for. Section 8.4 gives the order.
+
 ### 6.3 Scroll: not served, and why
 
 `IScrollProvider` reports scroll percent and view size on both axes and
@@ -897,7 +910,7 @@ https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiaut
 
 **What a dead object still answers.** An object is marked dead (one
 atomic flag) after its disconnect has been issued, or without one when
-there is nothing to disconnect (a root, a window that is gone). A dead
+there is nothing to disconnect (a root). A dead
 object keeps answering exactly four things, from values frozen when it
 was created, with no lock and no look at any tree:
 
@@ -991,11 +1004,49 @@ teardown, as information only (section 13.1).
 roots (the hook goes to cleanup-only mode once no adapter is open),
 hands every window of this adapter, with its root and cached elements,
 to the adapter thread, and returns. The adapter thread disconnects and
-marks dead in the order above. **It does not wait for UIA.** The only thing it
-waits for is the hand-off itself, which is an append to the adapter
-thread's queue and cannot block on a client. The adapter thread then
+marks dead in the order above. **It does not wait for UIA.** The only things it
+waits for are the hand-off itself, which is an append to the adapter
+thread's queue and cannot block on a client, and an app callback that
+is already running (step 3 below). The adapter thread then
 works through the list, releases the cache references, uninitializes COM
 and ends on its own. `Close` is safe to call twice.
+
+**After `Close` returns, no app callback runs and no action is queued.**
+Because objects stay live until the adapter thread reaches them, `Close`
+does three things before it returns, in this order, none of which waits
+for UIA:
+
+1. It sets the adapter's closed flag (an atomic store). Every action
+   method checks it first and returns `UIA_E_ELEMENTNOTAVAILABLE`
+   without queueing a `Request` (section 6.2); reads may go on
+   answering from the last tree until the object is retired.
+2. Under `rootsMu`, it unbinds every root bound to this adapter (removes
+   it from `roots`, or clears its binding), so no new `WM_GETOBJECT`
+   reaches this adapter's roots, also while a second adapter keeps the
+   hook in full mode. The root objects themselves go to the adapter
+   thread with the rest, as above.
+3. It waits for an `OnRequest` or `OnActive` call that is already
+   running to return. The callback goroutine checks the flags and calls
+   the app under one delivery mutex (app code, not a call out of Go, so
+   section 9.2 allows it), and `Close` takes and drops that mutex after
+   setting the flag. This waits on the app's own callback, never on UIA
+   or a client, as the Linux adapter's `Close` waits for its bus
+   goroutine. From then on the goroutine drops what is still queued and
+   never calls `OnRequest` or `OnActive` again. A callback must
+   therefore not call `Close` or `Remove` itself (it would wait for
+   itself); the package doc already tells apps to forward requests to
+   the UI goroutine, and slice 4's doc comment says so for Windows.
+
+`Remove(win)` does the same for one window: it sets the window's
+removed flag (action methods on its objects return
+`UIA_E_ELEMENTNOTAVAILABLE` without queueing), unbinds its root under
+`rootsMu`, and takes and drops the delivery mutex before it returns; the
+callback goroutine drops every queued request that names that window.
+So no `OnRequest` for a window starts after `Remove` for it has
+returned, even when a request was queued just before. The window's
+objects are then retired on the adapter thread as above. A later
+`Update(win, t)` for the same `win` clears the flag and binds a new
+root.
 
 Why no wait (the first draft had a bounded wait of two seconds): while
 the app's goroutine is inside `Close` it is not in `Poll`, so the UI
@@ -1010,7 +1061,11 @@ its next `Poll`; until then an object answers from the last tree it was
 given, and once retired it answers as dead objects do (identity calls,
 otherwise `UIA_E_ELEMENTNOTAVAILABLE`). A test with a
 fake UIA whose calls block
-checks that `Close` still returns at once.
+checks that `Close` still returns at once, and the same fake checks
+the closing rule above: after `Close` (and after `Remove(win)`), an
+action method on a still-live object returns `UIA_E_ELEMENTNOTAVAILABLE`
+and queues nothing, a request queued just before is dropped, and
+`OnRequest` and `OnActive` are never called after the method returns.
 
 ### 8.5 Panics
 
@@ -1463,10 +1518,17 @@ Tests on Linux:
    runtime ID. A provider handed to it by `retire` is still live (the
    adapter disconnects before it marks dead), so the fake also asks one
    non-identity method, `get_HostRawElementProvider`, and counts the
-   disconnects where it was refused; that count must stay zero. Only a
-   late disconnect (after `WM_DESTROY`, section 8.4) reaches it with a
-   dead object, which must still identify itself through the identity
-   calls. The test also asserts that no root is ever passed to it.
+   disconnects where it was refused; that count must stay zero. That
+   holds after `WM_DESTROY` too (section 8.4): the element is still live
+   when `retire` disconnects it, and only its root is dead. The fake
+   asks `get_HostRawElementProvider` of the provider itself and does not
+   follow `get_FragmentRoot` to the root, so it does **not** model
+   Wine's `E_FAIL` on that path (no HWND found through a dead root);
+   gate A0 is where that shows. A provider that is already dead when it
+   is disconnected (tested directly, by calling `disconnect` on an
+   element already marked dead) must still identify itself through the
+   identity calls. The test also asserts that no root is ever passed to
+   it.
 10. **The lock rule.** Every call out of Go goes through one wrapper.
     In these tests its fake side re-enters the provider on the calling
     goroutine during every call out (reads a property, takes and drops a
@@ -1924,3 +1986,13 @@ Fourth revision, for review 6015 (Fable, 2026-12-12):
 | 8.4 | Stale "the list shows three" bracket dropped | 6015 N1 |
 | 10.3, 14 (Decision 14) | Field is `data` with `val()`/`set()` accessors, as in `a11y/uiavariant.go`; note on 386 alignment (Go 4, C 8) | 6015 N2 |
 | 14 (Decision 13) | The root "is expected to be" released at `WM_DESTROY`; the reference page promises only the raised-event map | 6015 N3 |
+
+Fifth revision, for re-review 6037 (Opus, 2026-12-12):
+
+| Where | Change | From |
+|---|---|---|
+| 6.2, 8.4 | After `Close` (and `Remove(win)`) no action method queues work and no `OnRequest`/`OnActive` starts: a closed (removed) flag checked first by action methods, which return `UIA_E_ELEMENTNOTAVAILABLE`; the callback goroutine drops queued requests; `Close`/`Remove` unbind their roots under `rootsMu` and wait for a running callback before returning; test named | 6037 S1 |
+| 12.1 item 9 | After `WM_DESTROY` the element is live and only its root is dead; the fake does not model Wine's `E_FAIL` there, gate A0 does; a dead-at-disconnect provider is the direct test | 6037 S2 |
+| 8.4 | "(a root)" bracket | 6037 N1 |
+| 4.1 | Role change: disconnected, then dead (`retire`) | 6037 N2 |
+| DECISIONS.md | Line correcting the variant field name to `data`; the line of 5919/5920 stays as history | 6037 N3 |

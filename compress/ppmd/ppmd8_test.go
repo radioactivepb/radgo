@@ -9,7 +9,10 @@ import (
 )
 
 func TestRoundTripI(t *testing.T) {
-	text, _ := os.ReadFile("../lzma/testdata/text.raw")
+	text, err := os.ReadFile("../lzma/testdata/text.raw")
+	if err != nil {
+		t.Fatal(err)
+	}
 	inputs := [][]byte{nil, []byte("a"), []byte("hello hello hello"), text, bytes.Repeat([]byte{0}, 100000)}
 	for _, in := range inputs {
 		for _, o := range []WriterIOptions{{}, {Order: 2, MemSize: 1 << 12}, {Order: 16, MemSize: 1 << 16, Restore: RestoreCutOff}, {Order: 16, MemSize: 1 << 16}, {Level: 9}} {

@@ -80,9 +80,12 @@ func TestDCZLargeDict(t *testing.T) {
 		old := dczText(int64(n), n)
 		cur := dczEdit(old)
 		for _, lv := range levels {
-			// -race skips the same cases as -short (#143): the 1 MiB
-			// levels above 3 took most of this test's 18 s there.
-			if (testing.Short() || testutil.RaceEnabled) && n > 200<<10 && lv > 3 {
+			// -short skips the 1 MiB levels above 3. -race skips 5, 9
+			// and 13 there (#143: the 1 MiB levels above 3 took most of
+			// this test's 18 s) but keeps 19: only the optimal parser on
+			// a large dictionary finds a match of nice length mid-series
+			// (enc_opt.go's early break).
+			if n > 200<<10 && lv > 3 && (testing.Short() || (testutil.RaceEnabled && lv != 19)) {
 				continue
 			}
 			name := fmt.Sprintf("%dK-level%d", n>>10, lv)

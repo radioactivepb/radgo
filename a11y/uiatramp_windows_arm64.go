@@ -8,7 +8,7 @@ package a11y
 var trampThunks [3]uintptr
 
 // trampAddrs stores the code addresses of the trampolines, in the order
-// of trampSlots[abiAMD64]. It is assembly, because the address of an
+// of trampSlots[abiARM64]. It is assembly, because the address of an
 // assembly function is not available from Go (a Go func value of one
 // points at an ABI wrapper, not at the code).
 //

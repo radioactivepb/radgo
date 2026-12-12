@@ -45,9 +45,9 @@ import (
 // timer rate (the monitor's refresh rate, at most about 100 Hz), and the
 // app's code runs while Windows is inside the drag, so an app that takes
 // long over a frame makes the drag stutter. Other modal loops (the
-// system menu, window menus) still stop drawing until they end. Drag
-// and drop is not supported. Popups are in popup_windows.go, input
-// methods in ime_windows.go.
+// system menu, window menus) still stop drawing until they end. Popups
+// are in popup_windows.go, input methods in ime_windows.go, OLE drag and
+// drop in dnd_windows.go.
 
 func newBackend(a *App) (backend, error) {
 	b, err := newWin32(a)
@@ -114,7 +114,13 @@ type winBackend struct {
 	caretW, caretH int32
 
 	ui    *uiThread
-	modal int // windows inside a size/move modal loop
+	modal int // windows inside a size/move modal loop, or a drag of ours
+
+	// Drag and drop (dnd_windows.go).
+	ole      bool     // OLE is initialised on the UI thread
+	oleDepth int      // inside DoDragDrop or an OLE callback that yields
+	drag     *winDrag // a drag StartDrag prepared, for pump to run
+	dragging bool     // DoDragDrop is running
 }
 
 type keyDown struct {
@@ -170,6 +176,7 @@ func setupWin32(a *App, ui *uiThread) (*winBackend, error) {
 		return nil, fmt.Errorf("window: message window: %w", err)
 	}
 	b.msgWin = h
+	b.ole = oleInit() // drag and drop; off if the thread has another apartment
 	return b, nil
 }
 
@@ -196,7 +203,14 @@ func (b *winBackend) close() {
 	for len(b.windows) > 0 {
 		b.windows[0].close()
 	}
+	b.cancelDrag()
 	win32.DestroyWindow(b.msgWin)
+	// Inside DoDragDrop or an OLE callback (the app closed from a yield
+	// there) OLE is still in use; oleExit uninitialises it at the end.
+	if b.ole && b.oleDepth == 0 {
+		b.ole = false
+		oleUninit()
+	}
 }
 
 // pump runs on the UI thread for the app's wait (b.ui.wait): it drains
@@ -207,6 +221,9 @@ func (b *winBackend) close() {
 func (b *winBackend) pump() error {
 	var m win32.Msg
 	for {
+		if b.drag != nil && !b.ui.quit {
+			b.runDrag() // dnd_windows.go: DoDragDrop's modal loop
+		}
 		for !b.ui.quit && win32.PeekMessage(&m, 0, 0, 0, win32.PM_REMOVE) {
 			if m.Message == win32.WM_QUIT {
 				continue
@@ -299,6 +316,7 @@ type winWindow struct {
 	sizeMove   bool // inside a size/move modal loop
 
 	popup *popupState // nil for a top-level window (popup_windows.go)
+	drop  *dropTarget // its IDropTarget, nil without OLE (dnd_windows.go)
 
 	// Input methods (ime_windows.go).
 	text    *TextInputSpec // nil: text input off
@@ -320,6 +338,7 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	}
 	ww.hwnd = h
 	ww.detachIME() // until EnableTextInput
+	ww.registerDrop()
 	b.windows = append(b.windows, ww)
 	w.scale = float64(win32.GetDpiForWindow(h)) / 96
 	if w.scale != scale { // created on a monitor with another DPI
@@ -395,6 +414,7 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		return 0, true
 	case win32.WM_DESTROY:
 		ww.endSizeMove()
+		ww.revokeDrop() // also for windows Windows destroys with their owner
 		ww.destroyed = true
 		return 0, true
 	case win32.WM_ERASEBKGND:
@@ -422,7 +442,7 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		ww.endSizeMove()
 		return 0, true
 	case win32.WM_TIMER:
-		if wp == modalTimer {
+		if wp == modalTimer || wp == dragTimer {
 			b.modalTick()
 			return 0, true
 		}
@@ -840,12 +860,16 @@ func (ww *winWindow) close() {
 		b.focus = nil
 		b.keysDown = b.keysDown[:0]
 	}
+	if d := b.drag; d != nil && d.ww == ww {
+		b.cancelDrag()
+	}
 	ww.freeDIB()
 	if ww.memDC != 0 {
 		win32.DeleteDC(ww.memDC)
 		ww.memDC = 0
 	}
 	if !ww.destroyed {
+		ww.revokeDrop()
 		ww.destroyed = true
 		win32.DestroyWindow(ww.hwnd)
 	}
@@ -858,10 +882,6 @@ func (ww *winWindow) close() {
 	}
 }
 
-func (ww *winWindow) acceptDrop(string) {}
-func (ww *winWindow) startDrag(map[string][]byte) bool {
-	return false
-}
 func (ww *winWindow) exportHandle() string { return "" }
 
 func (ww *winWindow) native() uintptr { return uintptr(ww.hwnd) }

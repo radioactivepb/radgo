@@ -799,7 +799,9 @@ Next, in order:
 3. IMM32 inline preedit: built on desk/win-ime (issue #50,
    window/ime_windows.go), untested on real Windows; see "IME" below.
 4. A Windows stand-in for sys/portal so apps/notes builds.
-5. OLE drag and drop and IFileDialog via a `sys/com`, UIA later.
+5. OLE drag and drop: built on desk/win-dnd (issue #52,
+   window/dnd_windows.go), untested on real Windows; see "Drag and
+   drop" below. IFileDialog via a `sys/com`, UIA later.
 
 Design notes (from the first pass; popups and IME not built yet):
 - radlib `sys/win32`: own lazy DLL loader (LoadLibraryExW with
@@ -871,6 +873,24 @@ Design notes (from the first pass; popups and IME not built yet):
   WH_MOUSE_LL hook (Windows drops it silently when the app is slow, and
   it sees every click on the desktop) and SetCapture on the popup
   (breaks hover between menu and window and the per-button capture).
+- Drag and drop (OLE, built, issue #52): OleInitialize on the UI thread
+  (an STA; RPC_E_CHANGED_MODE turns DnD off for the App), IDropTarget
+  and IDropSource in pure Go (vtables from syscall.NewCallback, objects
+  in CoTaskMemAlloc memory holding only the vtable pointer, state and
+  reference counts in a Go map keyed by the object). Every window and
+  popup is a drop target; CF_HDROP is offered as text/uri-list (file
+  URIs, DROPFILES parsed in window/dnd_win.go) and CF_UNICODETEXT as
+  text/plain;charset=utf-8. DragEnter/DragOver push the DropEvent and,
+  when the app waits in Poll, yield to it so AcceptDrop answers this
+  position; the effect is copy where allowed, else move (never a move
+  the source did not offer alone: the app is not told the effect). The
+  data is read in Drop. StartDrag fills a shell data object
+  (SHCreateDataObject + SetData) with CF_UNICODETEXT and CF_HDROP and
+  DoDragDrop runs from pump at the app's next wait, with a timer so the
+  app draws during the drag; effects offered: copy for files (Explorer
+  would move them on the same drive), copy or move for text. POINTL by
+  value: one register on amd64 and arm64, two stack slots on 386
+  (dnd_cb_*.go).
 - State: SIZE_MAXIMIZED/MINIMIZED from WM_SIZE; fullscreen by switching
   to WS_POPUP over the monitor rect and restoring the saved placement.
 - Desktop: appearance from HKCU ...\Themes\Personalize

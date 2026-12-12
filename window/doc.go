@@ -66,8 +66,9 @@
 // active, and every popup when its top-level window moves or resizes.
 // Input methods compose inline at the caret, as on Wayland and macOS,
 // in windows that called EnableTextInput (ime_windows.go; untested on
-// real Windows). Not yet: drag and drop (StartDrag reports false and
-// nothing is dropped) and a primary selection (it is kept inside the
-// app).
+// real Windows). Drag and drop uses OLE (dnd_windows.go; untested on
+// real Windows): files arrive as text/uri-list and text as
+// text/plain;charset=utf-8, and StartDrag drags text and files out.
+// Not yet: a primary selection (it is kept inside the app).
 // PLAN.md "Windows backend" has the details.
 package window

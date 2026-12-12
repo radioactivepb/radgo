@@ -22,7 +22,7 @@ type secureModel struct {
 
 func newSecureModel(t *testing.T) *secureModel {
 	m := &secureModel{t: t, active: true, key: -1, specs: map[int]*TextInputSpec{}}
-	m.s.enable = func() { m.count++; m.calls++ }
+	m.s.enable = func() bool { m.count++; m.calls++; return true }
 	m.s.disable = func() { m.count--; m.calls++ }
 	return m
 }
@@ -167,7 +167,7 @@ func TestSecureInputRandomBalanced(t *testing.T) {
 
 func TestSecureInputSetIdempotent(t *testing.T) {
 	n := 0
-	s := secureInput{enable: func() { n++ }, disable: func() { n-- }}
+	s := secureInput{enable: func() bool { n++; return true }, disable: func() { n-- }}
 	s.set(false) // releasing what was never held does nothing
 	if n != 0 {
 		t.Fatalf("count %d after set(false) with nothing held", n)
@@ -185,4 +185,114 @@ func TestSecureInputSetIdempotent(t *testing.T) {
 	var nilFuncs secureInput // missing symbols: no calls, no panic
 	nilFuncs.set(true)
 	nilFuncs.set(false)
+}
+
+// TestSecureInputSecondWindow moves the keyboard between two windows
+// that both have a password field, and to a third with a plain one.
+func TestSecureInputSecondWindow(t *testing.T) {
+	m := newSecureModel(t)
+	a, b, c := m.open(), m.open(), m.open()
+	m.spec(a, pwSpec)
+	m.spec(b, pwSpec)
+	m.spec(c, plainSpec)
+	m.focus(a)
+	m.focus(b) // password to password: held throughout, no new call
+	m.focus(a)
+	if m.calls != 1 {
+		t.Fatalf("%d calls moving between two password windows, want 1", m.calls)
+	}
+	m.focus(c)
+	m.focus(b)
+	if m.calls != 3 {
+		t.Fatalf("%d calls after plain window and back, want 3", m.calls)
+	}
+	m.closeWin(a) // a window without the keyboard closes: no change
+	if m.count != 1 || m.calls != 3 {
+		t.Fatalf("count %d, calls %d after closing a background window", m.count, m.calls)
+	}
+	m.closeWin(b)
+	m.closeApp()
+}
+
+// TestSecureInputDeactivate covers Cmd-Tab, Cmd-H and the app changing
+// the spec while it is in the background.
+func TestSecureInputDeactivate(t *testing.T) {
+	m := newSecureModel(t)
+	a, b := m.open(), m.open()
+	m.spec(a, pwSpec)
+	m.focus(a)
+	m.setActive(false) // Cmd-Tab or Cmd-H
+	// The app keeps updating the caret while inactive: still off.
+	m.spec(a, &TextInputSpec{Password: true, CaretX: 5})
+	if m.count != 0 {
+		t.Fatal("secure input turned on in the background")
+	}
+	// Even if the backend still had a key window while inactive.
+	m.active, m.key = false, a
+	m.update()
+	m.setActive(true)
+	m.focus(a)
+	if m.count != 1 {
+		t.Fatal("secure input not back on after reactivation")
+	}
+	// Reactivated into the other window: stays off.
+	m.setActive(false)
+	m.setActive(true)
+	m.focus(b)
+	if m.count != 0 {
+		t.Fatal("secure input on with a window without a password field key")
+	}
+	m.closeApp()
+}
+
+// TestSecureInputModalLoop is the file dialog: the request is released
+// before AppKit's own loop runs (no checks happen during it) and taken
+// again by the first check after it.
+func TestSecureInputModalLoop(t *testing.T) {
+	m := newSecureModel(t)
+	a := m.open()
+	m.spec(a, pwSpec)
+	m.focus(a)
+	m.s.set(false) // before runModal
+	if m.count != 0 {
+		t.Fatal("secure input held during the modal loop")
+	}
+	m.update() // first pollState after the panel closes
+	if m.count != 1 {
+		t.Fatal("secure input not back on after the modal loop")
+	}
+	m.closeApp()
+}
+
+// TestSecureInputEnableFails: a failed Enable is not counted, so no
+// Disable is sent for it, and the next check tries again.
+func TestSecureInputEnableFails(t *testing.T) {
+	n, ok := 0, false
+	s := secureInput{
+		enable: func() bool {
+			if ok {
+				n++
+			}
+			return ok
+		},
+		disable: func() { n-- },
+	}
+	s.set(true)
+	if s.on {
+		t.Fatal("failed enable treated as held")
+	}
+	s.set(false)
+	if n != 0 {
+		t.Fatalf("count %d after releasing a failed enable, want 0", n)
+	}
+	s.set(true)
+	ok = true
+	s.set(true) // retried
+	if !s.on || n != 1 {
+		t.Fatalf("retry: on %v, count %d", s.on, n)
+	}
+	s.set(false)
+	if n != 0 {
+		t.Fatalf("count %d after release, want 0", n)
+	}
 }

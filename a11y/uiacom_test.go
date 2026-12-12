@@ -43,7 +43,13 @@ func TestUIAQueryInterfaceSets(t *testing.T) {
 	checkLive(t)
 	for r := RoleNone; r <= RoleToolBar+1; r++ {
 		for _, root := range []bool{false, true} {
-			o := newElement(elemKey{hwnd: 1, id: 9, role: r}, root, nil)
+			k := elemKey{hwnd: 1, id: 9, role: r}
+			var o *comObject
+			if root {
+				o = newRoot(k, nil)
+			} else {
+				o = newElement(k, nil, nil)
+			}
 			want := ifacesOf(r, root)
 			for pass := range 2 {
 				for from := range nIfaces {
@@ -93,7 +99,7 @@ func TestUIAQueryInterfaceSets(t *testing.T) {
 func TestUIARefcount(t *testing.T) {
 	checkLive(t)
 	start := liveCount()
-	o := newElement(elemKey{hwnd: 1, id: 2, role: RoleButton}, false, nil)
+	o := newElement(elemKey{hwnd: 1, id: 2, role: RoleButton}, nil, nil)
 	if liveCount() != start+1 {
 		t.Fatalf("new object not in live")
 	}
@@ -134,7 +140,8 @@ func TestUIADeadIdentity(t *testing.T) {
 	u := newFakeUIA(true)
 	useFake(t, u)
 	const id = 0xFFFF_FFFE_0000_0003
-	o := newElement(elemKey{hwnd: 1, id: id, role: RoleCheckBox}, false, nil)
+	root := newRoot(elemKey{hwnd: 1, id: 1, role: RoleWindow}, nil)
+	o := newElement(elemKey{hwnd: 1, id: id, role: RoleCheckBox}, root, nil)
 	wantRID := []int32{3, -2, 3, int32(RoleCheckBox)}
 	for _, dead := range []bool{false, true} {
 		if dead {
@@ -145,6 +152,14 @@ func TestUIADeadIdentity(t *testing.T) {
 		}
 		if rid, hr := clientRuntimeID(o.ptr(uiToggle)); hr != sOK || !slices.Equal(rid, wantRID) {
 			t.Errorf("dead %v: runtime ID %v %#x, want %v", dead, rid, hr, wantRID)
+		}
+		// get_FragmentRoot is an identity call too: the root captured at
+		// creation, with a new reference.
+		before := root.refs.Load()
+		if r, hr := clientFragmentRoot(o.ptr(uiSimple)); hr != sOK || r != root.ptr(uiFragmentRoot) || root.refs.Load() != before+1 {
+			t.Errorf("dead %v: get_FragmentRoot = %#x %#x, refs %d; want %#x and one more reference", dead, r, hr, root.refs.Load(), root.ptr(uiFragmentRoot))
+		} else {
+			clientRelease(r)
 		}
 		// GetPropertyValue(Name, out VARIANT), with garbage in the out.
 		out := testMem.alloc(unsafe.Sizeof(variant{}))
@@ -165,7 +180,10 @@ func TestUIADeadIdentity(t *testing.T) {
 			t.Errorf("dead %v: Navigate = %#x, out %#x", dead, hr, readWord(nav))
 		}
 	}
-	// The core can identify and disconnect the dead object.
+	// The core can identify and disconnect the dead object, following
+	// get_FragmentRoot as Wine does. (The adapter disconnects before it
+	// marks dead, see retire; a dead object must still be identifiable
+	// because UIA can be asked about it at any later time.)
 	if hr := raiseEvent(o, uiaAutomationFocusChangedEventID); hr != sOK {
 		t.Fatalf("raise on dead object: %#x", hr)
 	}
@@ -173,14 +191,30 @@ func TestUIADeadIdentity(t *testing.T) {
 		t.Errorf("disconnect of a dead object: %#x, still kept %d", hr, u.keptCount(fmt.Sprint(wantRID)))
 	}
 	o.release()
+	if n := root.refs.Load(); n != 1 {
+		t.Errorf("root holds %d references after its element was freed, want 1", n)
+	}
 
-	// A root has no runtime ID (NULL, S_OK), dead or not.
-	root := newElement(elemKey{hwnd: 1, id: 1, role: RoleWindow}, true, nil)
+	// A root has no runtime ID (NULL, S_OK), dead or not, and is its own
+	// fragment root.
 	root.markDead()
 	if rid, hr := clientRuntimeID(root.ptr(uiFragmentRoot)); hr != sOK || rid != nil {
 		t.Errorf("root runtime ID %v %#x, want NULL", rid, hr)
 	}
+	if r, hr := clientFragmentRoot(root.ptr(uiSimple)); hr != sOK || r != root.ptr(uiFragmentRoot) {
+		t.Errorf("root's get_FragmentRoot = %#x %#x", r, hr)
+	} else {
+		clientRelease(r)
+	}
 	root.release()
+
+	// An element with no fragment root cannot be disconnected: the fake
+	// fails as Wine does, so a missing root is caught here.
+	lone := newElement(elemKey{hwnd: 1, id: 8, role: RoleButton}, nil, nil)
+	if hr := retire(lone); hr != eFail {
+		t.Errorf("disconnect without a fragment root = %#x, want E_FAIL", hr)
+	}
+	lone.release()
 	if n := u.outstanding(); n != 0 || u.misfree != 0 {
 		t.Errorf("fake allocator: %d outstanding, %d bad frees", n, u.misfree)
 	}
@@ -193,8 +227,10 @@ func TestUIARoleChange(t *testing.T) {
 	checkLive(t)
 	u := newFakeUIA(true)
 	useFake(t, u)
-	old := newElement(elemKey{hwnd: 1, id: 7, role: RoleButton}, false, nil)
-	nu := newElement(elemKey{hwnd: 1, id: 7, role: RoleToggleButton}, false, nil)
+	root := newRoot(elemKey{hwnd: 1, id: 1, role: RoleWindow}, nil)
+	old := newElement(elemKey{hwnd: 1, id: 7, role: RoleButton}, root, nil)
+	nu := newElement(elemKey{hwnd: 1, id: 7, role: RoleToggleButton}, root, nil)
+	root.release() // the elements keep it
 	oldRID, _ := clientRuntimeID(old.ptr(uiSimple))
 	newRID, _ := clientRuntimeID(nu.ptr(uiSimple))
 	if slices.Equal(oldRID, newRID) {
@@ -202,9 +238,8 @@ func TestUIARoleChange(t *testing.T) {
 	}
 	raiseEvent(old, uiaAutomationFocusChangedEventID)
 	raiseEvent(nu, uiaAutomationFocusChangedEventID)
-	old.markDead()
-	if hr := disconnect(old); hr != sOK {
-		t.Fatalf("disconnect old: %#x", hr)
+	if hr := retire(old); hr != sOK || !old.dead.Load() {
+		t.Fatalf("retire old: %#x, dead %v", hr, old.dead.Load())
 	}
 	if u.keptCount(fmt.Sprint(oldRID)) != 0 || u.keptCount(fmt.Sprint(newRID)) != 1 {
 		t.Errorf("after disconnecting the old object the core keeps old %d, new %d; want 0, 1",
@@ -219,8 +254,7 @@ func TestUIARoleChange(t *testing.T) {
 		clientRelease(nu.ptr(uiToggle))
 	}
 	old.release()
-	nu.markDead()
-	disconnect(nu)
+	retire(nu)
 	nu.release()
 }
 
@@ -236,7 +270,7 @@ func TestUIABorrowedReferences(t *testing.T) {
 			var rootsMu sync.Mutex // stands in for the hook's map lock
 			roots := map[uintptr]*comObject{}
 			const hwnd = 0x20
-			roots[hwnd] = newElement(elemKey{hwnd: hwnd, id: 1, role: RoleWindow}, true, nil)
+			roots[hwnd] = newRoot(elemKey{hwnd: hwnd, id: 1, role: RoleWindow}, nil)
 			root := roots[hwnd]
 			start := root.refs.Load()
 
@@ -269,7 +303,7 @@ func TestUIABorrowedReferences(t *testing.T) {
 			}
 
 			// Events and disconnect borrow too.
-			el := newElement(elemKey{hwnd: hwnd, id: 5, role: RoleButton}, false, nil)
+			el := newElement(elemKey{hwnd: hwnd, id: 5, role: RoleButton}, root, nil)
 			for range 100 {
 				if hr := raiseEvent(el, uiaMenuOpenedEventID); hr != sOK {
 					t.Fatalf("raise: %#x", hr)
@@ -278,8 +312,7 @@ func TestUIABorrowedReferences(t *testing.T) {
 			if n, w := el.refs.Load(), int32(1); keep && n != w+100 || !keep && n != w {
 				t.Errorf("after 100 events: %d references (keep %v)", n, keep)
 			}
-			el.markDead()
-			if hr := disconnect(el); hr != sOK {
+			if hr := retire(el); hr != sOK {
 				t.Errorf("disconnect: %#x", hr)
 			}
 			if n := el.refs.Load(); n != 1 {
@@ -288,7 +321,7 @@ func TestUIABorrowedReferences(t *testing.T) {
 
 			// A VT_UNKNOWN array takes its own references; destroying it
 			// drops them.
-			objs := []*comObject{el, root, newElement(elemKey{hwnd: hwnd, id: 6, role: RoleLink}, false, nil)}
+			objs := []*comObject{el, root, newElement(elemKey{hwnd: hwnd, id: 6, role: RoleLink}, root, nil)}
 			before := []int32{objs[0].refs.Load(), objs[1].refs.Load(), objs[2].refs.Load()}
 			sa := newUnknownArray(objs)
 			for k, o := range objs {
@@ -324,11 +357,11 @@ func TestUIALockRule(t *testing.T) {
 	u := newFakeUIA(true)
 	useFake(t, u)
 	base := liveCount()
-	probe := newElement(elemKey{hwnd: 3, id: 99, role: RoleButton}, false, nil)
+	probe := newElement(elemKey{hwnd: 3, id: 99, role: RoleButton}, nil, nil)
 	defer probe.release()
 	c := installLockCheck(t, probe.ptr(uiSimple))
 
-	root := newElement(elemKey{hwnd: 3, id: 1, role: RoleWindow}, true, nil)
+	root := newRoot(elemKey{hwnd: 3, id: 1, role: RoleWindow}, nil)
 	root.addRef()
 	provideRoot(3, 0, lParamRoot(), root)
 	root.release()
@@ -336,27 +369,35 @@ func TestUIALockRule(t *testing.T) {
 	provideRoot(3, 0, 0, nil)
 	root.release()
 
-	el := newElement(elemKey{hwnd: 3, id: 4, role: RoleSlider}, false, nil)
+	root2 := newRoot(elemKey{hwnd: 4, id: 1, role: RoleWindow}, nil)
+	provideRoot(4, 0, lParamRoot(), root2)                                                   // the core keeps root2 until WM_DESTROY
+	if out := testMem.alloc(ptrSize); hresult(comCall(root2.ptr(uiSimple), 6, out)) != sOK { // get_HostRawElementProvider
+		t.Error("get_HostRawElementProvider failed")
+	}
+	el := newElement(elemKey{hwnd: 4, id: 4, role: RoleSlider}, root2, nil)
+	root2.release() // el keeps it until el is freed
 	raiseEvent(el, uiaAutomationFocusChangedEventID)
+	raiseStructureChanged(root2, structureChangeChildRemoved, el.rid)
 	clientRuntimeID(el.ptr(uiRangeValue)) // SafeArrayCreateVector from inside a method
 	sa := newUnknownArray([]*comObject{el})
 	outside.destroyArray(sa)
-	el.markDead()
-	disconnect(el)
+	retire(el)
 
 	var v variant
 	v.setPtr(vtBSTR, newBSTR("x"))
 	clearVariant(&v)
 	v.setUnknown(el)
-	el.release()     // the VARIANT now holds the last reference
-	clearVariant(&v) // and VariantClear releases it
+	el.release()              // the VARIANT now holds the last reference
+	clearVariant(&v)          // and VariantClear releases it
+	provideRoot(4, 0, 0, nil) // WM_DESTROY: the core lets go of root2
 	if n := liveCount() - base; n != 1 {
-		t.Errorf("live holds %d new objects, want only the probe", n)
+		t.Errorf("live holds %d new objects, want only the probe (the element's root went with it)", n)
 	}
 	sa = newFloat64Array([]float64{1, 2})
 	outside.destroyArray(sa)
 
 	for _, name := range []string{"UiaReturnRawElementProvider", "UiaRaiseAutomationEvent", "UiaDisconnectProvider",
+		"UiaHostProviderFromHwnd", "UiaRaiseStructureChangedEvent",
 		"SafeArrayCreateVector(VT_I4)", "SafeArrayCreateVector(VT_R8)", "SafeArrayCreateVector(VT_UNKNOWN)",
 		"SysAllocStringLen", "VariantClear", "Release"} {
 		if c.calls[name] == 0 {
@@ -435,7 +476,7 @@ func TestUIAVariantRoundTrip(t *testing.T) {
 	}
 
 	// VT_UNKNOWN holds a new reference, which VariantClear drops.
-	o := newElement(elemKey{hwnd: 1, id: 3, role: RoleLink}, false, nil)
+	o := newElement(elemKey{hwnd: 1, id: 3, role: RoleLink}, nil, nil)
 	vp.setUnknown(o)
 	if vt, val := raw(); vt != vtUnknown || uintptr(val) != o.unknown() || o.refs.Load() != 2 {
 		t.Errorf("VT_UNKNOWN: vt %d val %#x refs %d", vt, val, o.refs.Load())
@@ -468,7 +509,7 @@ func TestUIAVariantRoundTrip(t *testing.T) {
 // a wrong number of argument words fails without reading them.
 func TestUIAOutParams(t *testing.T) {
 	checkLive(t)
-	o := newElement(elemKey{hwnd: 1, id: 3, role: RoleButton}, false, nil)
+	o := newElement(elemKey{hwnd: 1, id: 3, role: RoleButton}, nil, nil)
 	defer o.release()
 	if hr := hresult(comCall(o.ptr(uiSimple), 3, 0)); hr != eInvalidArg {
 		t.Errorf("get_ProviderOptions(NULL) = %#x", hr)
@@ -499,7 +540,7 @@ func TestUIAPanicInCallback(t *testing.T) {
 	var got any
 	callbackPanic = func(v any, stack []byte) { got = v }
 
-	o := newElement(elemKey{hwnd: 1, id: 3, role: RoleCheckBox}, false, nil)
+	o := newElement(elemKey{hwnd: 1, id: 3, role: RoleCheckBox}, nil, nil)
 	defer o.release()
 	out := testMem.alloc(4)
 	*(*int32)(ptrAt(out)) = 55
@@ -519,8 +560,8 @@ func TestUIAPanicInCallback(t *testing.T) {
 func TestUIAConcurrentRefs(t *testing.T) {
 	checkLive(t)
 	shared := []*comObject{
-		newElement(elemKey{hwnd: 1, id: 1, role: RoleWindow}, true, nil),
-		newElement(elemKey{hwnd: 1, id: 2, role: RoleTreeItem}, false, nil),
+		newRoot(elemKey{hwnd: 1, id: 1, role: RoleWindow}, nil),
+		newElement(elemKey{hwnd: 1, id: 2, role: RoleTreeItem}, nil, nil),
 	}
 	var wg sync.WaitGroup
 	for g := range 8 {
@@ -529,7 +570,7 @@ func TestUIAConcurrentRefs(t *testing.T) {
 			defer wg.Done()
 			for k := range 200 {
 				if g%2 == 0 {
-					o := newElement(elemKey{hwnd: 2, id: uint64(k), role: RoleButton}, false, nil)
+					o := newElement(elemKey{hwnd: 2, id: uint64(k), role: RoleButton}, nil, nil)
 					o.addRef()
 					o.release()
 					o.release()
@@ -554,4 +595,123 @@ func TestUIAConcurrentRefs(t *testing.T) {
 		}
 		o.release()
 	}
+}
+
+// TestUIARefFromZero: #51 review 5920, finding 2. An AddRef that lands
+// after the count reached zero (between decRef and free, or on a stale
+// Go pointer) is refused and counted, and a second free of the same
+// object, or a free of a stale copy after its block was reused, does
+// nothing: no block is freed twice, no live object loses its block.
+func TestUIARefFromZero(t *testing.T) {
+	checkLive(t)
+	o := newElement(elemKey{hwnd: 1, id: 2, role: RoleButton}, nil, nil)
+	p := o.ptr(uiSimple)
+
+	// The window between decRef reaching zero and free.
+	o.refs.Store(0)
+	z := refFromZero.Load()
+	if n := clientAddRef(p); n != 0 || o.refs.Load() != 0 {
+		t.Errorf("AddRef at zero = %d, count %d; want 0 and 0", n, o.refs.Load())
+	}
+	if q, hr := clientQI(p, &iidIUnknown); hr != uiaEElementNotAvailable || q != 0 {
+		t.Errorf("QueryInterface at zero = %#x %#x; want UIA_E_ELEMENTNOTAVAILABLE and NULL", q, hr)
+	}
+	if o.addRef() {
+		t.Error("addRef at zero succeeded")
+	}
+	var v variant
+	if v.setUnknown(o) || v != (variant{}) {
+		t.Errorf("setUnknown at zero stored %+v", v)
+	}
+	if got := refFromZero.Load() - z; got != 4 {
+		t.Errorf("refused AddRefs counted %d, want 4", got)
+	}
+	o.free()
+	base := o.base
+	liveMu.Lock()
+	onList := 0
+	for _, b := range freeBlocks {
+		if b == base {
+			onList++
+		}
+	}
+	liveMu.Unlock()
+	if onList != 1 {
+		t.Fatalf("block on the free list %d times, want once", onList)
+	}
+
+	// The same block, reused by a new object; the stale object is freed
+	// again and released again.
+	o2 := newElement(elemKey{hwnd: 1, id: 3, role: RoleLink}, nil, nil)
+	if o2.base != base {
+		t.Fatalf("new object did not reuse the freed block (%#x, %#x)", o2.base, base)
+	}
+	sf, uf := staleFrees.Load(), refUnderflows.Load()
+	o.free()
+	if n := o.decRef(); n != 0 {
+		t.Errorf("stale Release = %d", n)
+	}
+	if staleFrees.Load() != sf+1 || refUnderflows.Load() != uf+1 {
+		t.Errorf("stale free counted %d, underflow %d; want 1 and 1", staleFrees.Load()-sf, refUnderflows.Load()-uf)
+	}
+	if lookup(o2.ptr(uiInvoke), uiInvoke) != o2 {
+		t.Fatal("the stale free removed the block's new owner from live")
+	}
+	if opts, hr := clientOptions(o2.ptr(uiSimple)); hr != sOK || opts != providerOptionsServerSide {
+		t.Errorf("new owner's vtable damaged: %#x %#x", opts, hr)
+	}
+	o2.release()
+}
+
+// TestUIAElementHoldsRoot: an element keeps a reference on its root
+// from creation until it is freed, so its frozen get_FragmentRoot stays
+// valid; the root goes when the last element and its own reference go.
+func TestUIAElementHoldsRoot(t *testing.T) {
+	checkLive(t)
+	root := newRoot(elemKey{hwnd: 7, id: 1, role: RoleWindow}, nil)
+	a := newElement(elemKey{hwnd: 7, id: 2, role: RoleButton}, root, nil)
+	b := newElement(elemKey{hwnd: 7, id: 3, role: RoleLabel}, root, nil)
+	if n := root.refs.Load(); n != 3 {
+		t.Fatalf("root has %d references with two elements, want 3", n)
+	}
+	start := liveCount()
+	root.release()
+	a.release()
+	if liveCount() != start-1 {
+		t.Fatalf("live %d, want %d: only the first element should be gone", liveCount(), start-1)
+	}
+	if r, hr := clientFragmentRoot(b.ptr(uiFragment)); hr != sOK || r != root.ptr(uiFragmentRoot) {
+		t.Errorf("get_FragmentRoot after the owner let go = %#x %#x", r, hr)
+	} else {
+		clientRelease(r)
+	}
+	b.release()
+	if liveCount() != start-3 {
+		t.Errorf("live %d after the last element, want %d: the root should be gone too", liveCount(), start-3)
+	}
+}
+
+// TestUIAHostProvider: a root answers get_HostRawElementProvider from
+// UiaHostProviderFromHwnd for its own window; an element answers NULL;
+// a dead root answers UIA_E_ELEMENTNOTAVAILABLE.
+func TestUIAHostProvider(t *testing.T) {
+	checkLive(t)
+	u := newFakeUIA(false)
+	useFake(t, u)
+	root := newRoot(elemKey{hwnd: 0x42, id: 1, role: RoleWindow}, nil)
+	el := newElement(elemKey{hwnd: 0x42, id: 2, role: RoleButton}, root, nil)
+	out := testMem.alloc(ptrSize)
+	if hr := hresult(comCall(root.ptr(uiSimple), 6, out)); hr != sOK || u.calls["UiaHostProviderFromHwnd"] != 1 {
+		t.Errorf("root: %#x, %d host calls", hr, u.calls["UiaHostProviderFromHwnd"])
+	}
+	writeWord(out, 0x5555)
+	if hr := hresult(comCall(el.ptr(uiSimple), 6, out)); hr != sOK || readWord(out) != 0 || u.calls["UiaHostProviderFromHwnd"] != 1 {
+		t.Errorf("element: %#x out %#x", hr, readWord(out))
+	}
+	root.markDead()
+	if hr := hresult(comCall(root.ptr(uiSimple), 6, out)); hr != uiaEElementNotAvailable {
+		t.Errorf("dead root: %#x", hr)
+	}
+	el.release()
+	root.release()
 }

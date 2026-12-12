@@ -27,10 +27,16 @@ package a11y
 // adapter mutex inserts it into live).
 //
 // Dead objects. A node gone from the tree, a destroyed window's root and
-// everything after Close are marked dead. A dead object still answers
-// IUnknown, get_ProviderOptions and GetRuntimeId from values frozen when
-// it was created, because a UIA core must identify a provider to
-// disconnect it; every other method returns UIA_E_ELEMENTNOTAVAILABLE.
+// everything after Close are marked dead. An element is disconnected
+// first and marked dead after (retire), so a core that looks at more
+// than the identity calls while it disconnects still finds it alive.
+// A dead object still answers IUnknown, get_ProviderOptions,
+// GetRuntimeId and get_FragmentRoot from values frozen when it was
+// created, because a UIA core must identify a provider to disconnect
+// it (Wine also follows get_FragmentRoot for an ID that starts with
+// UiaAppendRuntimeId); every other method returns
+// UIA_E_ELEMENTNOTAVAILABLE. An element holds a reference on its root
+// from creation until it is freed, so the frozen root stays valid.
 // The runtime ID is {UiaAppendRuntimeId, high 32 bits of the node ID,
 // low 32 bits, role}: it equals the element cache's key, so an element
 // whose role changed (a new object with a new interface set) never
@@ -105,7 +111,7 @@ func init() {
 		comMethod{"get_ProviderOptions", []param{oI4}, true, providerOptions},
 		m("GetPatternProvider", pWord, oPtr),
 		m("GetPropertyValue", pWord, oVariant),
-		m("get_HostRawElementProvider", oPtr),
+		comMethod{"get_HostRawElementProvider", []param{oPtr}, false, hostRawElementProvider},
 	)
 	def(uiFragment, "IRawElementProviderFragment", &iidIRawElementProviderFragment,
 		m("Navigate", pWord, oPtr),
@@ -113,7 +119,7 @@ func init() {
 		m("get_BoundingRectangle", oRect),
 		m("GetEmbeddedFragmentRoots", oPtr),
 		m("SetFocus"),
-		m("get_FragmentRoot", oPtr),
+		comMethod{"get_FragmentRoot", []param{oPtr}, true, fragmentRoot},
 	)
 	def(uiFragmentRoot, "IRawElementProviderFragmentRoot", &iidIRawElementProviderFragmentRoot,
 		m("ElementProviderFromPoint", pF64, pF64, oPtr),
@@ -208,8 +214,9 @@ type comObject struct {
 
 	// Frozen at creation, answered even when dead.
 	opts int32
-	rid  []int32 // runtime ID; nil for a window's root
-	key  elemKey
+	rid  []int32    // runtime ID; nil for a window's root
+	key  elemKey    // for a root, hwnd is its window
+	root *comObject // an element's fragment root, with a reference; nil for a root
 
 	impl any // the element or text range behind the object (slice 4 on)
 }
@@ -236,9 +243,18 @@ var (
 	vtablesOnce sync.Once
 
 	// Counters for tests: calls on an address that is no live object of
-	// ours, and Release calls that would take a count below zero.
+	// ours, Release calls that would take a count below zero, AddRef
+	// calls on an object already at zero, and frees of an object that is
+	// not (or no longer) the one live holds for its block.
 	badThisCalls  atomic.Int64
 	refUnderflows atomic.Int64
+	refFromZero   atomic.Int64
+	staleFrees    atomic.Int64
+
+	// callTrace, if set, is told of every call that reaches dispatch,
+	// before anything else happens. Gate A0 records the calling thread
+	// with it (UIA_DESIGN.md section 13.1).
+	callTrace atomic.Pointer[func(i ifaceIndex, slot int)]
 )
 
 const (
@@ -295,14 +311,31 @@ func newObject(o *comObject) *comObject {
 	return o
 }
 
-// newElement makes the provider object of an element. root marks a
-// window's root, which also serves FragmentRoot and has no runtime ID.
-func newElement(k elemKey, root bool, impl any) *comObject {
-	o := &comObject{ifaces: ifacesOf(k.role, root), primary: uiSimple, key: k, impl: impl}
-	if !root {
-		o.rid = []int32{uiaAppendRuntimeID, int32(uint32(k.id >> 32)), int32(uint32(k.id)), int32(k.role)}
+// newRoot makes the provider object of a window's root, which also
+// serves FragmentRoot and has no runtime ID. k.hwnd is its window.
+func newRoot(k elemKey, impl any) *comObject {
+	return newObject(&comObject{ifaces: ifacesOf(k.role, true), primary: uiSimple, key: k, impl: impl})
+}
+
+// newElement makes the provider object of an element under root, the
+// window's root object. The element takes a reference on root and keeps
+// it until the element is freed, so get_FragmentRoot can answer from a
+// frozen value even when the element is dead. root may be nil only in
+// tests of the core itself; get_FragmentRoot then answers NULL.
+func newElement(k elemKey, root *comObject, impl any) *comObject {
+	o := &comObject{ifaces: ifacesOf(k.role, false), primary: uiSimple, key: k, impl: impl}
+	o.rid = []int32{uiaAppendRuntimeID, int32(uint32(k.id >> 32)), int32(uint32(k.id)), int32(k.role)}
+	if root != nil && !root.addRef() {
+		return nil // root already at zero: a caller's bug, counted by addRef
 	}
-	return newObject(o)
+	o.root = root
+	if newObject(o) == nil {
+		if root != nil {
+			root.release()
+		}
+		return nil
+	}
+	return o
 }
 
 // newTextRange makes a text range object (slice 8 fills in its methods).
@@ -316,10 +349,26 @@ func (o *comObject) ptr(i ifaceIndex) uintptr { return o.base + uintptr(i)*ptrSi
 // unknown is the object's IUnknown pointer, the same for every query.
 func (o *comObject) unknown() uintptr { return o.ptr(o.primary) }
 
-// addRef takes a reference. It is an atomic add, not a call out, and so
-// is allowed under any lock: the temporary-reference pattern of section
-// 8.3 depends on that.
-func (o *comObject) addRef() { o.refs.Add(1) }
+// addRef takes a reference. It is an atomic operation, not a call out,
+// and so is allowed under any lock: the temporary-reference pattern of
+// section 8.3 depends on that. An object whose count is already zero is
+// being freed: addRef refuses, counts it, and reports false. Only a
+// caller holding no reference can get there, which is a bug in that
+// caller; refusing keeps it from freeing the block a second time.
+func (o *comObject) addRef() bool { return o.incRef() != 0 }
+
+func (o *comObject) incRef() int32 {
+	for {
+		r := o.refs.Load()
+		if r <= 0 {
+			refFromZero.Add(1)
+			return 0
+		}
+		if o.refs.CompareAndSwap(r, r+1) {
+			return r + 1
+		}
+	}
+}
 
 // release drops a reference held by our own code. It counts as a call
 // out (it may be the last reference, and then takes liveMu), so it goes
@@ -329,8 +378,23 @@ func (o *comObject) release() {
 }
 
 // markDead makes every non-identity method return
-// UIA_E_ELEMENTNOTAVAILABLE from now on.
+// UIA_E_ELEMENTNOTAVAILABLE from now on. An element that UIA may know is
+// retired instead, which disconnects it first.
 func (o *comObject) markDead() { o.dead.Store(true) }
+
+// retire disconnects an element from UIA and then marks it dead, in that
+// order (the lead's decision for slice 3, #51): while UiaDisconnectProvider
+// runs, the element and its root still answer every call, so a core
+// that checks more than the identity calls can still identify it. A
+// window's root is never retired: roots are not passed to
+// UiaDisconnectProvider (UIA_DESIGN.md section 8.4). Like every call
+// out, it runs with no lock of ours held; the caller still owns its
+// reference and drops it afterwards.
+func retire(o *comObject) hresult {
+	hr := disconnect(o)
+	o.markDead()
+	return hr
+}
 
 func (o *comObject) decRef() uintptr {
 	for {
@@ -348,12 +412,27 @@ func (o *comObject) decRef() uintptr {
 	}
 }
 
+// free returns the block of an object whose count reached zero. It does
+// nothing, and counts it, unless live still holds o for its block: a
+// second free of the same object (or of a stale copy after the block was
+// reused) must not put the block on the free list twice or remove the
+// object that now owns it. It then drops the element's reference on its
+// root, with liveMu released: the caller holds none of our locks
+// (Release reaches here from a client, release through callOut).
 func (o *comObject) free() {
 	liveMu.Lock()
+	if live[o.base] != o {
+		liveMu.Unlock()
+		staleFrees.Add(1)
+		return
+	}
 	delete(live, o.base)
 	clear(unsafe.Slice((*uintptr)(ptrAt(o.base)), nIfaces))
 	freeBlocks = append(freeBlocks, o.base)
 	liveMu.Unlock()
+	if r := o.root; r != nil {
+		r.decRef()
+	}
 }
 
 // liveCount is the number of objects not yet released to zero.
@@ -413,6 +492,9 @@ func dispatch(i ifaceIndex, slot int, this uintptr, words []uintptr) (r uintptr)
 			callbackPanic(v, debug.Stack())
 		}
 	}()
+	if f := callTrace.Load(); f != nil {
+		(*f)(i, slot)
+	}
 	o := lookup(this, i)
 	if o == nil {
 		badThisCalls.Add(1)
@@ -459,12 +541,14 @@ func queryInterface(o *comObject, a *callArgs) uintptr {
 			return uintptr(eNoInterface)
 		}
 	}
-	o.addRef()
+	if !o.addRef() {
+		return uintptr(uiaEElementNotAvailable) // the caller holds no reference
+	}
 	writeWord(a.out(1), o.ptr(i))
 	return uintptr(sOK)
 }
 
-func addRef(o *comObject, _ *callArgs) uintptr { return uintptr(o.refs.Add(1)) }
+func addRef(o *comObject, _ *callArgs) uintptr { return uintptr(o.incRef()) }
 
 func release(o *comObject, _ *callArgs) uintptr { return o.decRef() }
 
@@ -487,6 +571,39 @@ func runtimeID(o *comObject, a *callArgs) uintptr {
 	return uintptr(sOK)
 }
 
+// fragmentRoot answers get_FragmentRoot from the frozen root: the root
+// itself for a root, the root captured at creation for an element. It
+// is an identity method (dead objects answer it too), because Wine's
+// UiaDisconnectProvider follows it for a runtime ID that starts with
+// UiaAppendRuntimeId (#51 review 5920, finding 1).
+func fragmentRoot(o *comObject, a *callArgs) uintptr {
+	r := o.root
+	if o.ifaces.has(uiFragmentRoot) {
+		r = o
+	}
+	if r == nil || !r.addRef() {
+		return uintptr(sOK)
+	}
+	writeWord(a.out(0), r.ptr(uiFragmentRoot))
+	return uintptr(sOK)
+}
+
+// hostRawElementProvider answers get_HostRawElementProvider: a root
+// returns UiaHostProviderFromHwnd for its window, whose one reference
+// moves to our caller unchanged (section 8.3); every other element
+// returns NULL, as the provider overview requires.
+func hostRawElementProvider(o *comObject, a *callArgs) uintptr {
+	if !o.ifaces.has(uiFragmentRoot) {
+		return uintptr(sOK)
+	}
+	p, hr := hostProvider(o.key.hwnd)
+	if hr != sOK {
+		return uintptr(hr)
+	}
+	writeWord(a.out(0), p)
+	return uintptr(sOK)
+}
+
 // oleAlloc is OLE Automation's allocator (section 11): memory that UIA
 // frees must come from it. The real one (slice 3) calls oleaut32.dll; the
 // tests use a counting fake.
@@ -506,8 +623,10 @@ type oleAlloc interface {
 type uiaOS interface {
 	oleAlloc
 	returnRawElementProvider(hwnd, wp, lp, p uintptr) uintptr
+	hostProviderFromHwnd(hwnd uintptr) (p uintptr, hr hresult) // p carries one reference
 	disconnectProvider(p uintptr) hresult
 	raiseAutomationEvent(p uintptr, id int32) hresult
+	raiseStructureChangedEvent(p uintptr, kind int32, rid []int32) hresult
 }
 
 // outside is the system the provider calls. Slice 3 sets the real one on
@@ -559,10 +678,15 @@ func clearVariant(v *variant) {
 }
 
 // setUnknown moves one new reference to o into v: the caller of the COM
-// method that receives v releases it.
-func (v *variant) setUnknown(o *comObject) {
-	o.addRef()
+// method that receives v releases it. It reports false, and leaves v
+// empty, when o is already at zero (a caller's bug, see addRef).
+func (v *variant) setUnknown(o *comObject) bool {
+	if !o.addRef() {
+		v.setEmpty()
+		return false
+	}
 	v.setPtr(vtUnknown, o.unknown())
+	return true
 }
 
 // provideRoot answers WM_GETOBJECT with UiaReturnRawElementProvider. The
@@ -586,6 +710,28 @@ func provideRoot(hwnd, wp, lp uintptr, root *comObject) uintptr {
 func disconnect(o *comObject) hresult {
 	p := o.ptr(uiSimple)
 	return callOut("UiaDisconnectProvider", func(s uiaOS) hresult { return s.disconnectProvider(p) })
+}
+
+// hostProvider gets the host provider of a window
+// (UiaHostProviderFromHwnd) with one reference for the caller.
+func hostProvider(hwnd uintptr) (uintptr, hresult) {
+	type res struct {
+		p  uintptr
+		hr hresult
+	}
+	r := callOut("UiaHostProviderFromHwnd", func(s uiaOS) res {
+		p, hr := s.hostProviderFromHwnd(hwnd)
+		return res{p, hr}
+	})
+	return r.p, r.hr
+}
+
+// raiseStructureChanged raises a structure-changed event on o
+// (UiaRaiseStructureChangedEvent), which borrows o and the runtime ID.
+// For ChildRemoved, o is the parent and rid the removed child's ID.
+func raiseStructureChanged(o *comObject, kind int32, rid []int32) hresult {
+	p := o.ptr(uiSimple)
+	return callOut("UiaRaiseStructureChangedEvent", func(s uiaOS) hresult { return s.raiseStructureChangedEvent(p, kind, rid) })
 }
 
 // raiseEvent raises an automation event on o (UiaRaiseAutomationEvent),

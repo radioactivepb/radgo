@@ -32,8 +32,8 @@ import (
 // (x11input_linux.go). X11 core has no frame callback, so a window
 // becomes ready again one refresh period of its monitor after its last
 // frame was presented, once the server has taken the pixels
-// (x11monitor_linux.go). Not yet done on X11:
-// input methods, drag and drop.
+// (x11monitor_linux.go). Drag and drop is XDND (x11dnd_linux.go). Not
+// yet done on X11: input methods.
 
 type x11Atoms struct {
 	wmProtocols, wmDeleteWindow, netWMPing, netWMName, utf8String,
@@ -104,6 +104,8 @@ type x11Backend struct {
 	// it (it could not be set up) they stay inside the app.
 	sel  *x11.Selections
 	clip x11Clip
+	// dnd is XDND drag and drop (x11dnd_linux.go); off without sel.
+	dnd x11Dnd
 }
 
 type x11Window struct {
@@ -253,6 +255,7 @@ func (b *x11Backend) init() error {
 		sel.Watch(b.scr.Root, rootMask)
 		b.sel = sel
 	}
+	b.initDnd()
 	return c.Sync()
 }
 
@@ -300,11 +303,17 @@ func (b *x11Backend) wait(timeout time.Duration) error {
 		deadline = time.Now().Add(timeout)
 	}
 	for {
+		b.dndIdle()
 		t := timeout
 		if timeout > 0 {
 			t = max(time.Until(deadline), 0)
 		}
 		if next, ok := b.nextReady(); ok {
+			if until := max(time.Until(next), 0); t < 0 || until < t {
+				t = until
+			}
+		}
+		if next, ok := b.dndDeadline(); ok {
 			if until := max(time.Until(next), 0); t < 0 || until < t {
 				t = until
 			}
@@ -509,6 +518,7 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		return nil, err
 	}
 	b.selectXI(id)
+	b.dndAware(id)
 	ww.setTitle(o.Title)
 	class := o.AppID
 	if class == "" {
@@ -981,11 +991,7 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 }
 
 func (ww *x11Window) pending() bool            { return ww.frameWait }
-func (ww *x11Window) acceptDrop(string)        {}
 func (ww *x11Window) textInput(*TextInputSpec) {}
-func (ww *x11Window) startDrag(map[string][]byte) bool {
-	return false
-}
 
 // exportHandle names the window to the desktop portal.
 func (ww *x11Window) exportHandle() string { return "x11:" + strconv.FormatUint(uint64(ww.id), 16) }
@@ -1010,6 +1016,7 @@ func (ww *x11Window) close() {
 	b.c.FreeGC(ww.gc)
 	b.c.DestroyWindow(ww.id)
 	delete(b.windows, ww.id)
+	b.dndClosed(ww)
 	b.c.Sync()
 }
 
@@ -1017,6 +1024,7 @@ func (ww *x11Window) close() {
 
 func (b *x11Backend) dispatch(evs [][]byte) {
 	defer b.updateMonitors()
+	defer b.dragUpdate() // once per batch, for the latest pointer position
 	for i := 0; i < len(evs); i++ {
 		ev := evs[i]
 		code := x11.Code(ev)
@@ -1044,15 +1052,18 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				continue
 			}
 		}
-		if b.xiEvent(ev) || b.monitorEvent(ev) {
+		if b.xiEvent(ev) || b.monitorEvent(ev) || b.dndMessage(ev) {
 			continue
 		}
 		ww := b.windows[x11.EventWindow(ev)]
 		if ww == nil {
 			continue
 		}
-		if code >= x11.EvButtonPress && code <= x11.EvLeaveNotify && b.skipPointer(ww, code, x11.DecodeInput(ev)) {
-			continue
+		if code >= x11.EvButtonPress && code <= x11.EvLeaveNotify {
+			ie := x11.DecodeInput(ev)
+			if b.skipPointer(ww, code, ie) || b.dragging(ww, code, ie) {
+				continue
+			}
 		}
 		switch code {
 		case x11.EvKeyPress, x11.EvKeyRelease:
@@ -1289,6 +1300,7 @@ func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 	}
 	if pressed {
 		ww.held = append(ww.held, btn)
+		b.dndPress(ww, ie, x, y)
 	} else {
 		found := false
 		for i, h := range ww.held {
@@ -1360,6 +1372,10 @@ func (b *x11Backend) routeRelease(from *x11Window, ie x11.InputEvent, btn Button
 
 // key reports a key and, for presses, the text it types.
 func (b *x11Backend) key(ww *x11Window, kc uint8, state uint16, pressed, repeat bool) {
+	if pressed && b.dnd.out != nil && b.keys.base(kc, state) == 0xff1b {
+		b.dragCancel() // Escape ends the app's drag; the key is not reported
+		return
+	}
 	if !repeat {
 		down := false
 		for i, k := range b.keysDown {

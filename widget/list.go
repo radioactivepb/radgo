@@ -246,8 +246,12 @@ func (l *List) syncRows() {
 	r.hold()
 	defer r.release()
 	first, last := l.visible()
+	focusRow := -1 // the row that holds the focus and scrolls out
 	for i, w := range l.rows {
 		if i < first || i >= last {
+			if r != nil && r.focusWithin(w) {
+				focusRow = i
+			}
 			delete(l.rows, i)
 			l.spare = append(l.spare, w)
 		}
@@ -263,15 +267,14 @@ func (l *List) syncRows() {
 		kids = append(kids, w)
 	}
 	// The row that holds the focus has scrolled out of view (takeSpare
-	// kept it unbound): the list takes the focus, so its arrow keys keep working. The composition
-	// is committed into the row's field first (setFocus queues it).
-	if r != nil && canFocus(l, r) {
-		for _, w := range l.spare {
-			if r.focusWithin(w) {
-				r.setFocus(l)
-				break
-			}
-		}
+	// kept it unbound): the list takes the focus, so its arrow keys
+	// keep working, and its cursor goes to that row. The composition is
+	// committed into the row's field first (setFocus queues it). The
+	// outer widget takes it (a Tree embeds the List), and no ancestor
+	// scrolls: the user scrolled the list, not them.
+	if me := l.self; focusRow >= 0 && me != nil && canFocus(me, r) {
+		l.cursor, l.anchor = focusRow, focusRow
+		r.setFocusReveal(me, false)
 	}
 	changed := len(kids) != len(l.children)
 	for k := 0; !changed && k < len(kids); k++ {

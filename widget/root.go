@@ -540,7 +540,12 @@ func (r *Root) keyLayer() *Layer {
 
 // setFocus is SetFocus for the Root's own moves, which say nothing about
 // what the user wants.
-func (r *Root) setFocus(w Widget) {
+func (r *Root) setFocus(w Widget) { r.setFocusReveal(w, true) }
+
+// setFocusReveal is setFocus; reveal says whether the scrolling ancestors
+// scroll to show w. A focus move the user did not ask for (a List
+// taking it from a row that scrolled away) passes false.
+func (r *Root) setFocusReveal(w Widget, reveal bool) {
 	if w == r.focus {
 		return
 	}
@@ -566,7 +571,7 @@ func (r *Root) setFocus(w Widget) {
 		w.WidgetBase().Invalidate()
 		// Every scrolling ancestor, innermost first, so a field in a
 		// view nested in another shows.
-		for p := w.WidgetBase().parent; p != nil; p = p.WidgetBase().parent {
+		for p := w.WidgetBase().parent; reveal && p != nil; p = p.WidgetBase().parent {
 			if s, ok := p.(scroller); ok {
 				s.ScrollIntoView(w)
 			}

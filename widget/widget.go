@@ -234,6 +234,9 @@ func (b *Base) SetRect(r gfx.Rect) {
 // removed from it first, so a widget never has two parents. It
 // relayouts.
 func (b *Base) SetChildren(ws ...Widget) {
+	r := b.root
+	r.hold()
+	defer r.release()
 	var keep map[Widget]bool
 	if len(ws) > 16 && len(b.children) > 16 {
 		keep = make(map[Widget]bool, len(ws))
@@ -265,6 +268,9 @@ func containsWidget(ws []Widget, w Widget) bool {
 // Add appends ws as the last children and relayouts. A widget that has
 // another parent is removed from it first.
 func (b *Base) Add(ws ...Widget) {
+	r := b.root
+	r.hold()
+	defer r.release()
 	for _, c := range ws {
 		b.children = append(b.children, c)
 		b.attachChild(c)
@@ -276,6 +282,9 @@ func (b *Base) Add(ws ...Widget) {
 // [0, len(Children())] is moved to the nearest end. A widget that has
 // another parent is removed from it first.
 func (b *Base) Insert(i int, w Widget) {
+	r := b.root
+	r.hold()
+	defer r.release()
 	i = max(0, min(i, len(b.children)))
 	b.children = append(b.children, nil)
 	copy(b.children[i+1:], b.children[i:])
@@ -289,6 +298,9 @@ func (b *Base) Insert(i int, w Widget) {
 func (b *Base) Remove(w Widget) {
 	for i, c := range b.children {
 		if c == w {
+			r := b.root
+			r.hold()
+			defer r.release()
 			b.Invalidate()
 			b.children = append(b.children[:i], b.children[i+1:]...)
 			b.detachChild(c)

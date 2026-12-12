@@ -11,7 +11,7 @@ func testInputs() map[string][]byte {
 	rng := rand.New(rand.NewSource(1))
 	rnd := make([]byte, 200000)
 	rng.Read(rnd)
-	text, _ := os.ReadFile("../../README.md")
+	text, _ := os.ReadFile("../lzma/testdata/text.raw")
 	var words bytes.Buffer
 	vocab := []string{"alpha", "beta", "gamma", "delta", "zstd", "window", "offset", "the", "a", "of"}
 	for words.Len() < 500000 {

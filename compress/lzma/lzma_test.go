@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func rawFor(t *testing.T, f string) []byte {
@@ -77,7 +79,16 @@ func corpus() map[string][]byte {
 
 func TestRoundTrip(t *testing.T) {
 	for name, data := range corpus() {
-		for _, o := range []WriterOptions{{Level: 1}, {}, {Level: 9}, {Level: 3, DictSize: 4096}, {SetLCLPPB: true, LC: 0, LP: 2, PB: 0}} {
+		opts := []WriterOptions{{Level: 1}, {}, {Level: 9}, {Level: 3, DictSize: 4096}, {SetLCLPPB: true, LC: 0, LP: 2, PB: 0}}
+		if testutil.RaceEnabled && len(data) > 1<<20 {
+			// Under -race the 3 MiB inputs at levels above 1 took over 6 of
+			// this package's 7 minutes (#143). Level 1 still splits LZMA2
+			// chunks at both the 2 MiB unpacked and the 64 KiB packed
+			// limit; every option set still runs on text, mixed and rnd,
+			// which are larger than the 4 KiB window.
+			opts = opts[:1]
+		}
+		for _, o := range opts {
 			for _, kind := range []string{"lzma", "lzma2", "sized"} {
 				var buf bytes.Buffer
 				var w *Writer

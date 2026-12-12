@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // junkPolys returns n random filled polygons of 3 to 9 corners, 2 to 8
@@ -41,13 +42,19 @@ func TestJunkShapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runs, err := rz.Recognize(junkPolys(1, 2000))
+	n := 2000
+	if testutil.RaceEnabled {
+		// The checks-off pass below took over 100 s under -race at
+		// 2,000 polygons (#143). At 400 (seed 1): 18 runs on, 334 off.
+		n = 400
+	}
+	runs, err := rz.Recognize(junkPolys(1, n))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("2,000 junk polygons: %d runs", len(runs))
-	if len(runs) > 150 {
-		t.Errorf("2,000 junk polygons read as %d runs, want at most 150", len(runs))
+	t.Logf("%d junk polygons: %d runs", n, len(runs))
+	if limit := 150 * n / 2000; len(runs) > limit {
+		t.Errorf("%d junk polygons read as %d runs, want at most %d", n, len(runs), limit)
 	}
 	if testing.Short() {
 		return
@@ -57,7 +64,7 @@ func TestJunkShapes(t *testing.T) {
 	off := junkOpts
 	off.ShapeTol, off.MaxPairSolidity, off.NoHoleMatch = -1, 1, true
 	rz0, _ := New(&off)
-	runs0, _ := rz0.Recognize(junkPolys(1, 2000))
+	runs0, _ := rz0.Recognize(junkPolys(1, n))
 	t.Logf("checks off: %d runs", len(runs0))
 	if len(runs0) <= 3*len(runs) {
 		t.Errorf("checks off %d runs, on %d: expected the checks to remove most", len(runs0), len(runs))

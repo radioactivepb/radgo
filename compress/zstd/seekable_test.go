@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func seekInput() []byte {
@@ -87,7 +89,11 @@ func TestSeekableRoundTrip(t *testing.T) {
 func TestSeekableCorrupt(t *testing.T) {
 	want := seekInput()[:200000]
 	comp := writeSeekable(t, want, 20000, &WriterOptions{Level: 1, NoChecksum: true})
-	for i := 0; i < len(comp); i += 1 + len(comp)/700 {
+	flips := 700
+	if testutil.RaceEnabled {
+		flips = 200 // #143: 700 took 15 s under -race
+	}
+	for i := 0; i < len(comp); i += 1 + len(comp)/flips {
 		c := append([]byte{}, comp...)
 		c[i] ^= 0x55
 		r, err := NewSeekableReader(bytes.NewReader(c), int64(len(c)))

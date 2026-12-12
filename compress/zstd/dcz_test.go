@@ -7,6 +7,8 @@ import (
 	"math/rand"
 	"os"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // dczText returns n bytes of deterministic pseudo-text: words from a
@@ -78,7 +80,9 @@ func TestDCZLargeDict(t *testing.T) {
 		old := dczText(int64(n), n)
 		cur := dczEdit(old)
 		for _, lv := range levels {
-			if testing.Short() && n > 200<<10 && lv > 3 {
+			// -race skips the same cases as -short (#143): the 1 MiB
+			// levels above 3 took most of this test's 18 s there.
+			if (testing.Short() || testutil.RaceEnabled) && n > 200<<10 && lv > 3 {
 				continue
 			}
 			name := fmt.Sprintf("%dK-level%d", n>>10, lv)

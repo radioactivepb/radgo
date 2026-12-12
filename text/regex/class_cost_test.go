@@ -139,6 +139,9 @@ func TestStepCostNonASCII(t *testing.T) {
 	ascii, e, cjk := in("a"), in("é"), in("一")
 	run := func(re *Regexp, in []uint16) func() {
 		re.BacktrackLimit, re.SearchLimit = 1<<20, 1<<20
+		if testutil.RaceEnabled {
+			re.BacktrackLimit, re.SearchLimit = 1<<19, 1<<19 // #143
+		}
 		return func() {
 			if _, err := re.ExecUTF16(in, 0); !errors.Is(err, ErrBacktrackLimit) {
 				t.Fatalf("/%.20s.../: err = %v, want ErrBacktrackLimit", re.Source(), err)

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // testdata/*.7z were made by 7-Zip 23 from testdata/src with each method
@@ -127,6 +129,12 @@ func TestCorruptNoPanic(t *testing.T) {
 	for _, f := range files {
 		c, _ := os.ReadFile(f)
 		step := 1 + len(c)/300
+		if testutil.RaceEnabled {
+			// 100 flips a file instead of 300, spread over the whole
+			// file as before: the full run took over 100 s under -race
+			// (#143).
+			step = 1 + len(c)/100
+		}
 		if strings.Contains(f, "aes") {
 			step = 1 + len(c)/20 // key derivation is slow on purpose
 		}

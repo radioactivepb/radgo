@@ -27,8 +27,12 @@ func privateBus(t *testing.T) string {
 	if _, err := exec.LookPath("dbus-daemon"); err != nil {
 		t.Skip("no dbus-daemon")
 	}
-	sock := filepath.Join(t.TempDir(), "bus")
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "bus")
 	d := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
+	// Keep anything the daemon or the services it starts write (dconf
+	// cache, ...) out of the real home directory.
+	d.Env = append(os.Environ(), "HOME="+dir, "XDG_CACHE_HOME="+filepath.Join(dir, "cache"), "XDG_CONFIG_HOME="+filepath.Join(dir, "config"))
 	if err := d.Start(); err != nil {
 		t.Fatal(err)
 	}

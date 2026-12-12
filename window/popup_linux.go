@@ -108,13 +108,9 @@ func (ww *wlWindow) positioner(o PopupOptions) (*wayland.Positioner, error) {
 	}
 	ox, oy := ww.parent.geomOrigin()
 	gw, gh := ww.parent.geomSize()
-	// The anchor must lie inside the parent's geometry.
-	x0 := clampInt(int(math.Floor(o.Anchor.X))-ox, 0, gw)
-	y0 := clampInt(int(math.Floor(o.Anchor.Y))-oy, 0, gh)
-	x1 := clampInt(int(math.Ceil(o.Anchor.X+o.Anchor.W))-ox, x0, gw)
-	y1 := clampInt(int(math.Ceil(o.Anchor.Y+o.Anchor.H))-oy, y0, gh)
+	ax, ay, aw, ah := anchorRect(o.Anchor, ox, oy, gw, gh)
 	pos.SetSize(int32(o.Width), int32(o.Height))
-	pos.SetAnchorRect(int32(x0), int32(y0), int32(x1-x0), int32(y1-y0))
+	pos.SetAnchorRect(ax, ay, aw, ah)
 	anchor, gravity, adjust := uint32(wayland.AnchorBottomLeft), uint32(wayland.AnchorBottomRight),
 		uint32(wayland.AdjustFlipY|wayland.AdjustSlideX|wayland.AdjustSlideY)
 	switch o.Side {
@@ -129,8 +125,34 @@ func (ww *wlWindow) positioner(o PopupOptions) (*wayland.Positioner, error) {
 	}
 	pos.SetAnchor(anchor)
 	pos.SetGravity(gravity)
+	// When flipping and sliding still leave the popup off screen (a menu
+	// taller than the screen), let the compositor shrink it along the
+	// axis it opens on (submenus: across too). applyPopupConfigure takes
+	// the smaller size and reports it in a ResizeEvent; menus then scroll
+	// (issue #56).
+	adjust |= wayland.AdjustResizeY
+	if o.Side == PopupRight || o.Side == PopupLeft {
+		adjust |= wayland.AdjustResizeX
+	}
 	pos.SetConstraintAdjustment(adjust)
 	return pos, nil
+}
+
+// anchorRect converts a popup anchor in top-level content coordinates
+// to the xdg_positioner anchor rectangle, relative to the parent's
+// geometry at (ox, oy) with size gw x gh. The protocol requires the
+// rectangle to lie inside the parent's geometry and to be at least 1x1:
+// compositors reject a zero width or height (invalid_positioner) and
+// disconnect the client (issue #55). So a point anchor, or one clipped
+// to nothing at the parent's edge, becomes a 1x1 rectangle at the point,
+// pulled inside the geometry.
+func anchorRect(a gfx.Rect, ox, oy, gw, gh int) (x, y, w, h int32) {
+	gw, gh = max(gw, 1), max(gh, 1)
+	x0 := clampInt(int(math.Floor(a.X))-ox, 0, gw-1)
+	y0 := clampInt(int(math.Floor(a.Y))-oy, 0, gh-1)
+	x1 := clampInt(int(math.Ceil(a.X+a.W))-ox, x0+1, gw)
+	y1 := clampInt(int(math.Ceil(a.Y+a.H))-oy, y0+1, gh)
+	return int32(x0), int32(y0), int32(x1 - x0), int32(y1 - y0)
 }
 
 func clampInt(v, lo, hi int) int { return max(lo, min(v, hi)) }

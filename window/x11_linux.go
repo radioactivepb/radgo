@@ -27,7 +27,9 @@ import (
 // server is local and supports it (SHM 1.2, AttachFd), and with core
 // PutImage requests otherwise. The clipboard and primary selection are
 // ICCCM selections (internal/x11.Selections); popups are
-// override-redirect windows (x11popup_linux.go). Not yet done on X11:
+// override-redirect windows (x11popup_linux.go); pointer buttons, motion
+// and smooth scrolling come from XInput 2 when the server has it
+// (x11input_linux.go). Not yet done on X11:
 // input methods, drag and drop.
 
 // x11FrameInterval paces frames when nothing better is known: X11 core
@@ -63,6 +65,11 @@ type x11Backend struct {
 
 	// Pointer.
 	ptrFocus *x11Window
+	// xi is XInput 2.1 or later, for smooth scrolling; nil without it,
+	// and then the wheel is buttons 4 to 7 (x11input_linux.go).
+	xi     *x11.XInput
+	xiPtr  uint16 // the master pointer that popups grab
+	scroll x11.Scroller
 
 	cursorFont uint32
 	cursors    map[Cursor]uint32
@@ -210,6 +217,7 @@ func (b *x11Backend) init() error {
 		return err
 	}
 	b.scale = b.readScale()
+	b.initXI()
 	if sel, err := x11.NewSelections(c); err == nil {
 		b.sel = sel
 	}
@@ -466,6 +474,7 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if err := c.CreateGC(gc, id); err != nil {
 		return nil, err
 	}
+	b.selectXI(id)
 	ww.setTitle(o.Title)
 	class := o.AppID
 	if class == "" {
@@ -850,7 +859,10 @@ func (ww *x11Window) setCursor(c Cursor) {
 	ww.b.applyCursor(ww)
 }
 
-// The glyphs of the core "cursor" font for each Cursor.
+// The glyphs of the core "cursor" font for each Cursor: the XC_ names
+// of X11/cursorfont.h are in x11cursor_linux_test.go. CursorNotAllowed is
+// XC_circle, the font having no crossed circle. Cursor themes (Xcursor)
+// are issue #35.
 var x11CursorGlyphs = [...]uint16{
 	CursorDefault: 68, CursorText: 152, CursorPointer: 60, CursorCrosshair: 34,
 	CursorMove: 52, CursorWait: 150, CursorNotAllowed: 24, CursorResizeEW: 108,
@@ -895,7 +907,13 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 		if err != nil {
 			return 0
 		}
-		b.c.OpenFont(f, "cursor")
+		// Without the font (a server with no core fonts) every glyph
+		// cursor would be a BadFont error: keep the parent's cursor.
+		// The failure is cached with the shape, so it is asked once per
+		// shape.
+		if b.c.OpenFont(f, "cursor") != nil {
+			return 0
+		}
 		b.cursorFont = f
 	}
 	b.c.CreateGlyphCursor(id, b.cursorFont, x11CursorGlyphs[c])
@@ -965,6 +983,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				continue
 			}
 		}
+		if b.xiEvent(ev) {
+			continue
+		}
 		ww := b.windows[x11.EventWindow(ev)]
 		if ww == nil {
 			continue
@@ -1006,6 +1027,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			ww.inside = true
 			b.ptrFocus = ww
 			b.applyCursor(ww)
+			if ie.Mode == 0 {
+				b.xiBaselines()
+			}
 			x, y := ww.pos(ie)
 			b.app.push(PointerEvent{ww.w, PointerEnter, x, y, b.keys.mods(ie.State)})
 		case x11.EvLeaveNotify:

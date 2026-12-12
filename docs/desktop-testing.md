@@ -350,7 +350,7 @@ Plasma Wayland session.
 ## 9. Linux X11
 
 Linux uses Wayland first and falls back to X11 when only `DISPLAY` is set (issue #47,
-slices 1 and 2). Test it on a real X11 login ("GNOME on Xorg" or "Plasma (X11)"). To test
+slices 1 to 3). Test it on a real X11 login ("GNOME on Xorg" or "Plasma (X11)"). To test
 without logging out, run under XWayland with `RADUI_BACKEND=x11` (a test switch that
 forces the X11 backend; apps do not need it):
 
@@ -372,15 +372,21 @@ RADUI_BACKEND=x11 ~/radui-smoke/desktop-smoke-linux 2>&1 | tee ~/smoke-linux-x11
     tooltips are separate windows that may extend past the window's edge, flip near the
     screen edge, scroll if taller than the screen, and close when you click outside the
     app or press Esc. Expected: the same as on Wayland.
+76. Scrolling and cursors (check 32): scroll the event log with a touchpad (two
+    fingers) and with a mouse wheel, also while a menu is open. Expected: the touchpad
+    scrolls smoothly in small steps, one wheel notch scrolls one step, never two; a wheel
+    with high-resolution scrolling may scroll in smaller steps. Hover a text field, a link
+    and a resize edge: the pointer becomes an I-beam, a hand and a double arrow (the X
+    core cursor shapes, not the desktop's cursor theme: that is #35). Note the X server
+    (`xdpyinfo | grep -i 'vendor string'`) and whether `xinput list` shows your touchpad.
 
 Known gaps on X11 (issue #47, later slices). Check them, note what you see, but they are
 not failures:
 
 - IME (check 13) does not work yet: no composition, no candidate window.
 - Drag and drop (check 25) does nothing.
-- Scrolling is not smooth (no XInput2 yet): the wheel and touchpad scroll in steps (check 32).
 
-76. Anything else that differs from Wayland, with the log (`xdpyinfo | head` and
+77. Anything else that differs from Wayland, with the log (`xdpyinfo | head` and
     `echo $XDG_SESSION_TYPE $DISPLAY`) in the report.
 
 ## 10. How to report
@@ -396,7 +402,7 @@ Comment on the issue the check belongs to; anything else goes on #54.
 | HiDPI and keyboard at 125%/150% and on Mac/Windows (checks 8, 15, 31, 35, 40–42, 67, 68) | #20 |
 | VoiceOver announcement and spin button value (checks 36, 37) | #21 |
 | Mac a11y tests (check 38) | #7 and #9 |
-| X11 (checks 72–76) | #47 |
+| X11 (checks 72–77) | #47 |
 | Everything else | #54 |
 
 Paste, in this order:

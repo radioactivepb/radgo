@@ -114,7 +114,9 @@ func (b *x11Backend) updateMonitors() {
 func (ww *x11Window) findMonitor() {
 	b := ww.b
 	ww.geomDirty = false
-	if x, y, err := b.c.TranslateCoordinates(ww.id, b.scr.Root, 0, 0); err == nil {
+	if ww.rootFresh {
+		ww.rootFresh = false // topMoved read it in this batch
+	} else if x, y, err := b.c.TranslateCoordinates(ww.id, b.scr.Root, 0, 0); err == nil {
 		ww.rootX, ww.rootY = int(x), int(y)
 	}
 	r := gfx.Rect{X: float64(ww.rootX), Y: float64(ww.rootY), W: float64(ww.pxW), H: float64(ww.pxH)}

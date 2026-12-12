@@ -52,8 +52,10 @@ func x11Watchdog(t *testing.T, s *x11test.Server, f func()) {
 			hung <- true
 		}
 	}()
-	f()
-	close(done)
+	func() {
+		defer close(done) // also when f ends the test with t.Fatal
+		f()
+	}()
 	if <-hung {
 		t.Fatal("hung waiting on the X server")
 	}
@@ -192,6 +194,13 @@ func TestX11FakeAttachFdFails(t *testing.T) {
 // sends it once the second put arrives, as when the client reads the
 // fence reply while the event is still queued; it then holds the second
 // put's completion and fence until the test lets them go.
+//
+// The late event goes out after a reply with a higher sequence number,
+// which a real server could not do. The test still matches the real
+// ordering only because Conn.EventSeq widens an event's sequence number
+// against the last request queued, not the last reply read. If that
+// widening changes, this test may turn into a no-op or fail for the
+// wrong reason.
 func TestX11FakeStaleShmCompletion(t *testing.T) {
 	var (
 		mu      sync.Mutex
@@ -433,5 +442,39 @@ func TestX11FakeShmOffKeepsDamage(t *testing.T) {
 		if pw, ph := putSize(p); pw != want[i][0] || ph != want[i][1] {
 			t.Fatalf("put %d sent %dx%d, want %dx%d", i, pw, ph, want[i][0], want[i][1])
 		}
+	}
+}
+
+// With a popup open, a ConfigureNotify on its top-level costs one
+// TranslateCoordinates round trip, not two: topMoved's reply also serves
+// findMonitor (#47 N3).
+func TestX11FakeConfigureOneTranslate(t *testing.T) {
+	s, a, xb := x11Fake(t, x11test.Options{})
+	w, ww := x11FakeWindow(t, a)
+	if _, err := w.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 10, Y: 10, W: 20, H: 10}, Width: 30, Height: 30}); err != nil {
+		t.Fatal(err)
+	}
+	translates := func() int {
+		n := 0
+		for _, r := range s.Requests() {
+			if r.Major == 40 {
+				n++
+			}
+		}
+		return n
+	}
+	before := translates()
+	ev := make([]byte, 32)
+	ev[0] = 22 // ConfigureNotify
+	binary.LittleEndian.PutUint32(ev[4:], uint32(ww.id))
+	binary.LittleEndian.PutUint32(ev[8:], uint32(ww.id))
+	binary.LittleEndian.PutUint16(ev[20:], 64)
+	binary.LittleEndian.PutUint16(ev[22:], 48)
+	x11Watchdog(t, s, func() { xb.dispatch([][]byte{ev}) })
+	if got := translates() - before; got != 1 {
+		t.Fatalf("%d TranslateCoordinates for one ConfigureNotify, want 1", got)
+	}
+	if ww.rootFresh || ww.geomDirty {
+		t.Fatalf("rootFresh %v geomDirty %v after the batch", ww.rootFresh, ww.geomDirty)
 	}
 }

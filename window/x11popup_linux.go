@@ -368,6 +368,10 @@ func (ww *x11Window) topMoved() {
 		return
 	}
 	x, y, err := b.c.TranslateCoordinates(ww.id, b.scr.Root, 0, 0)
+	if err == nil {
+		// findMonitor, at the end of this batch, can use this position.
+		ww.rootX, ww.rootY, ww.rootFresh = int(x), int(y), true
+	}
 	if err == nil && (int(x) != ww.orgX || int(y) != ww.orgY) {
 		b.dismissAll(ww)
 	}

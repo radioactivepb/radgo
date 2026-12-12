@@ -1,7 +1,8 @@
-// Package websocket is a WebSocket client (RFC 6455) with permessage-deflate
-// compression (RFC 7692). The opening handshake goes through a net/http
-// RoundTripper, so proxies, TLS and dialing are whatever that transport
-// does.
+// Package websocket implements WebSocket (RFC 6455) with permessage-deflate
+// compression (RFC 7692): a client (Dialer) and a server side (Upgrader,
+// for net/http handlers). The client's opening handshake goes through a
+// net/http RoundTripper, so proxies, TLS and dialing are whatever that
+// transport does.
 //
 // A Conn supports one concurrent reader and any number of concurrent
 // writers. Pings are answered automatically while reading.
@@ -125,7 +126,7 @@ type Dialer struct {
 	// Default flate.BestSpeed.
 	CompressionLevel int
 	// MaxMessageSize bounds a received message after decompression, in
-	// bytes. Zero means 32 MiB. A negative value means no limit, for a
+	// bytes; a larger one gives ErrTooLarge. Zero means 32 MiB. A negative value means no limit, for a
 	// trusted peer only: a peer can then send one message, or a
 	// compressed message of a few KiB, that ReadMessage holds in memory
 	// until the process runs out.
@@ -320,7 +321,8 @@ func parseExtensions(vs []string, offered bool) (*deflateParams, error) {
 	return p, nil
 }
 
-// Conn is a WebSocket connection.
+// Conn is a WebSocket connection. Close takes a status code and reason,
+// so Conn is not an io.Closer; use CloseNow where one is needed.
 type Conn struct {
 	rwc      io.ReadWriteCloser
 	br       *bufio.Reader
@@ -756,7 +758,10 @@ type payloadError string
 
 func (e payloadError) Error() string { return "websocket: invalid payload: " + string(e) }
 
-var errTooBig = errors.New("websocket: message too large")
+// ErrTooLarge is returned by ReadMessage and NextReader's reader for a
+// message over the Dialer's or Upgrader's MaxMessageSize. The connection
+// is closed with StatusTooBig.
+var ErrTooLarge = errors.New("websocket: message too large")
 
 func (c *Conn) readHeader() (frameHeader, error) {
 	var h frameHeader
@@ -911,7 +916,7 @@ func (c *Conn) failRead(err error) error {
 		code = StatusProtocolError
 	case errors.As(err, &ye):
 		code = StatusInvalidPayload
-	case err == errTooBig:
+	case err == ErrTooLarge:
 		code = StatusTooBig
 	}
 	if code != 0 {
@@ -1018,7 +1023,7 @@ func (mr *messageReader) Read(p []byte) (int, error) {
 	}
 	mr.total += int64(n)
 	if mr.total > mr.c.maxMsg {
-		mr.err = mr.c.failRead(errTooBig)
+		mr.err = mr.c.failRead(ErrTooLarge)
 		return 0, mr.err
 	}
 	if mr.utf8 && n > 0 {

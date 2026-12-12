@@ -47,7 +47,8 @@ var (
 	ErrClosed = errors.New("dbus: connection closed")
 )
 
-// Standard error names.
+// Standard error names. They are strings, not Go errors: compare them
+// with CallError.Name, or pass one to Conn.ReplyErrorMessage.
 const (
 	ErrNameUnknownMethod    = "org.freedesktop.DBus.Error.UnknownMethod"
 	ErrNameUnknownObject    = "org.freedesktop.DBus.Error.UnknownObject"

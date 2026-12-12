@@ -2,7 +2,9 @@ package pdf
 
 // OutlineItem is an entry in a document's outline (the bookmarks a
 // viewer shows beside the pages), usually one per heading. Make
-// top-level entries with Writer.AddOutline and nested ones with Add.
+// top-level entries with Writer.AddOutline and nested ones with Add. An
+// OutlineItem belongs to its Writer and is used from the Writer's
+// goroutine.
 type OutlineItem struct {
 	// Title is the text shown for the entry.
 	Title string

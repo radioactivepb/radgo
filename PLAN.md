@@ -1239,3 +1239,7 @@ the painter only the columns inside the clip. A prototype of that
 ClipPath rasterizing the full width) passes radlib's image/gfx tests
 and makes every radui repaint test pass with no radui change. Once a
 radlib release has it, stripCanvas and stripAlign can go.
+
+## Release notes pending
+
+- platform/wayland (Linux): `NewShmImage` copies an `*image.RGBA` into a wl_shm buffer of its own, and `Pointer.SetCursorImage` shows it as the cursor with buffer scale and hotspot (#35). With radlib's new `image/xcursor` this is the XCursor theme fallback for compositors without cursor-shape-v1. Wire-tested; not yet run against a compositor.

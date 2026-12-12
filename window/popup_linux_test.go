@@ -3,6 +3,7 @@
 package window
 
 import (
+	"math"
 	"testing"
 
 	"git.radon.win/radon/radui-go/gfx"
@@ -56,6 +57,40 @@ func TestAnchorRect(t *testing.T) {
 		}
 		if gw, gh := max(c.gw, 1), max(c.gh, 1); x < 0 || y < 0 || int(x+w) > gw || int(y+h) > gh {
 			t.Errorf("%s: anchor %v outside %dx%d", c.name, [4]int32{x, y, w, h}, gw, gh)
+		}
+	}
+}
+
+// TestX11PopupOriginMatchesWayland checks that the X11 popup position
+// (popupOrigin plus the margin) is the point the Wayland anchor
+// rectangle puts the popup on, for fractional, negative and near-far-edge
+// points (issue #72). Points that round to 0 or to gw or gh are left out: the
+// Wayland clamp moves those by one unit (issue #70).
+func TestX11PopupOriginMatchesWayland(t *testing.T) {
+	const gw, gh = 400, 500
+	for _, m := range []float64{0, 4, 12} {
+		for _, p := range []float64{-10.5, -3.5, -0.5, 0, 0.4, 0.5, 0.6, 1.5, 2.5, 3.5, 120, 120.5, 398.5, 399, 399.4} {
+			if p < 0 {
+				continue // the Wayland clamp pulls the anchor inside the parent
+			}
+			// Below: x is the anchor's left edge, y the bottom of the 1-high anchor.
+			x, _, _, _ := anchorRect(gfx.Rect{X: p, Y: 10}, PopupBelow, 0, 0, gw, gh)
+			if got := popupOrigin(p, m) + m; got != float64(x) {
+				t.Errorf("x p=%v m=%v: X11 %v, Wayland %v", p, m, got, x)
+			}
+			if math.Round(p) < 1 {
+				continue // Below at y=0 is shifted by the Wayland clamp (issue #70)
+			}
+			_, y, _, h := anchorRect(gfx.Rect{X: 10, Y: p}, PopupBelow, 0, 0, gw, gh)
+			if got := popupOrigin(p, m) + m; got != float64(y+h) {
+				t.Errorf("y p=%v m=%v: X11 %v, Wayland %v", p, m, got, y+h)
+			}
+		}
+	}
+	// Negative points: X11 rounds the point itself, half away from zero.
+	for _, c := range []struct{ p, m, want float64 }{{-0.5, 4, -5}, {-3.5, 4, -8}, {0.5, 4, -3}, {-10.5, 0, -11}} {
+		if got := popupOrigin(c.p, c.m); got != c.want {
+			t.Errorf("popupOrigin(%v, %v) = %v, want %v", c.p, c.m, got, c.want)
 		}
 	}
 }

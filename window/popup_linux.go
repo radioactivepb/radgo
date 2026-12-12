@@ -153,7 +153,8 @@ func (ww *wlWindow) positioner(o PopupOptions) (*wayland.Positioner, error) {
 // the popup, it is one unit off (Below flipped above has its bottom at
 // y-1, Right flipped left its right edge at x-1). The clamp also moves
 // the popup by one unit at any parent edge it attaches past (Below at
-// y=0, Above at y=gh, Right at x=0, Left at x=gw).
+// y=0, Above at y=gh, Right at x=0, Left at x=gw), and so does the cross
+// axis at the far edge (Below and Above at x=gw, Right and Left at y=gh).
 func anchorRect(a gfx.Rect, side PopupSide, ox, oy, gw, gh int) (x, y, w, h int32) {
 	gw, gh = max(gw, 1), max(gh, 1)
 	xl, xh := axisSpan(a.X, a.W, ox)

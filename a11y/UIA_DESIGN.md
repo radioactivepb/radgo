@@ -2,7 +2,9 @@
 
 Design for radui issue #51. Status: design only, nothing built. Written
 2026-12-12 against main 02f5569 and the pending API of radui #5
-(`origin/feat/5-a11y-open-ctx`, `a11y.Open(ctx, *Options)`).
+(`origin/feat/5-a11y-open-ctx`, `a11y.Open(ctx, *Options)`). Revised the
+same day for the review in #51 comment 5807 and the lead's decisions in
+#51 comment 5775; section 16 lists what changed.
 
 Today `a11y.Open` returns `ErrUnsupported` on Windows (`open_other.go`), so
 Narrator and NVDA read nothing in a radui window. This document says how to
@@ -20,9 +22,13 @@ How sure each statement is:
 - **Not checked**: anything that needs a Windows machine. No Windows code
   was run. Section 12 lists what the first run on real Windows must
   answer; the design names a fallback for each.
-- Numeric identifiers in the tables that were written from memory are
-  marked "(from memory)". The implementing slice pins every identifier in
-  a test against the Windows SDK headers.
+- The first draft marked some identifiers "(from memory)". The review
+  (#51 comment 5807) checked every interface ID, vtable order, enum
+  value, pattern, control type, property and event ID and error code in
+  this document against a published IDL and header of
+  `uiautomationcore` and found them all correct, so the markers are
+  gone. The implementing slice still pins every identifier in a test
+  against the Windows SDK headers.
 
 ## 1. Summary of the decisions
 
@@ -34,18 +40,25 @@ How sure each statement is:
    platform. Only doc comments change.
 3. **Threading:** providers are free-threaded. They answer on whatever
    thread UIA calls them, from an immutable snapshot of the latest tree.
-   `ProviderOptions_UseComThreading` is not set. Nothing is marshalled to
-   the UI thread (section 9).
+   `ProviderOptions_UseComThreading` is not set. This is a documented
+   model, but the providers we could read (Chromium, Wine's own) all set
+   the flag, so radui is the outlier and gate A0 must prove it;
+   `UseComThreading` stays the written fallback (section 9.2).
 4. **Events** are raised from one adapter thread, never from the app's
-   goroutine and never with a lock held.
+   goroutine.
+   **Locks:** nothing calls out of Go, including `Release` of our own
+   objects, with any of our locks held (section 9.2).
+   **References:** only out-parameters carry a new reference; every
+   pointer we pass in to a `Uia...` or OLE Automation function is
+   borrowed (section 8.3).
 5. **Calling convention:** three methods take `double` or small-struct
    arguments that Go callbacks cannot receive on amd64 and arm64. Two
    small Go assembly trampolines per 64-bit architecture fix that
    (section 10). Go assembly is not cgo; radlib's `sys/ffi` already ships
    `.s` files.
-6. **Scope cut:** the Scroll pattern is not served, because `a11y.Node`
-   carries no scroll position (section 6.3). Everything else in the task
-   is in scope.
+6. **Scope cut:** the Scroll pattern is not served in 1.0, because
+   `a11y.Node` carries no scroll position (section 6.3; decided by the
+   lead, section 14). Everything else in the task is in scope.
 7. **Marking:** the Windows adapter is Experimental in the package doc and
    release notes until the hand tests in section 13 pass.
 
@@ -133,8 +146,9 @@ Why this and not the alternatives:
   widget sends no tree until `Active()` is true, so the first
   `WM_GETOBJECT` would go unanswered; it replaces the procedure from
   another thread while messages are being dispatched; and undoing it in
-  `Close` is order-sensitive if anything else subclassed later. It stays
-  the fallback if the lead does not want `window` touched.
+  `Close` is order-sensitive if anything else subclassed later. The lead
+  chose the hook; subclassing stays the fallback (section 14, decision
+  6).
 - **An exported hook on `window.Window`** would be an exported API change
   for a need that only `a11y` has.
 
@@ -146,33 +160,64 @@ gfx").
 ### 3.3 What the hook does
 
 State is process-wide, keyed by HWND, because a window can be asked before
-any adapter knows it: `roots map[HWND]*root`, under one mutex.
+any adapter knows it: `roots map[HWND]*root`, under its own mutex
+`rootsMu`. That mutex guards the map and each root's binding and nothing
+else, and like every lock here it is never held across a call out of Go
+(section 9.2).
 
-On `WM_GETOBJECT` with `int32(lp) == UiaRootObjectId`:
+On `WM_GETOBJECT`:
 
-1. Find or create the root provider for the HWND. A root with no tree yet
-   answers as an empty window (no children) and is "pending".
-2. Mark the adapter active and queue `OnActive(true)` for the adapter
-   goroutine. The hook never calls app code: it runs on the UI thread.
-3. Return `UiaReturnRawElementProvider(hwnd, wp, lp, root)`, handled.
+1. Lock `rootsMu`; find or create the root provider for the HWND; take a
+   temporary reference on it (`AddRef` is an atomic add, not a call
+   out); unlock. A root with no tree yet answers as an empty window (no
+   children) and is "pending".
+2. If `int32(lp) == UiaRootObjectId`: mark the adapter active (an atomic
+   flag) and queue `OnActive(true)` for the adapter goroutine. The hook
+   never calls app code: it runs on the UI thread.
+3. With no lock held, call
+   `UiaReturnRawElementProvider(hwnd, wp, lp, root)`. The provider is an
+   in-parameter and is **borrowed**: no `AddRef` for UIA's sake (section
+   8.3). UIA calls back into the root on this same thread before the
+   function returns (it reads at least the provider options), which is
+   why no lock may be held here.
+4. Release the temporary reference and return the function's result,
+   handled.
 
-Any other `lParam` is not handled, so `DefWindowProc` gives the default
-MSAA answer. (The Remarks of `UiaReturnRawElementProvider` say to pass the
-parameters on "without filtering", which suggests UIA can also answer MSAA
-requests from a UIA provider. The sample filters. Start with the sample's
-behaviour; try unfiltered forwarding in the first hand test and record
-the result in DECISIONS.md.)
+`wParam` and `lParam` are passed on **without filtering**: the hook
+forwards every `WM_GETOBJECT` of a top-level window, not only the ones
+with `UiaRootObjectId`. The function's reference page says so in its
+Remarks, and it is the authoritative text: the control "should pass the
+wParam and lParam parameters to the UiaReturnRawElementProvider function
+without filtering them first, because filtering can cause problems with
+Microsoft Active Accessibility clients". Microsoft's how-to sample does
+filter on `UiaRootObjectId`; that is kept as the fallback (the hook then
+leaves other requests to `DefWindowProc`), to be used if the first hand
+test shows a problem with unfiltered forwarding. Table 12.3 item 4
+records which one ships.
 
-On `WM_DESTROY`: call `UiaReturnRawElementProvider(hwnd, 0, 0, 0)`, mark
-the root dead (every method then returns `UIA_E_ELEMENTNOTAVAILABLE`), and
-remove it from `roots`. Provider disconnection happens on the adapter
-thread (section 8.4), not here, because it can block.
+Only a request for `UiaRootObjectId` marks the adapter active. Windows
+and other programs send `WM_GETOBJECT` with other object IDs for reasons
+that have nothing to do with a screen reader, and they must not make the
+app build trees. A client that only speaks MSAA therefore sees an empty
+window until a UIA client appears or `RADUI_A11Y` forces the adapter on;
+that is no worse than the `DefWindowProc` answer it gets today.
+
+On `WM_DESTROY`: under `rootsMu`, remove the root from `roots` and mark
+it dead (every method then returns `UIA_E_ELEMENTNOTAVAILABLE`); unlock;
+then call `UiaReturnRawElementProvider(hwnd, 0, 0, 0)`. The map's
+reference to the root is handed to the adapter thread, which disconnects
+the provider and releases it (section 8.4). That does not happen here,
+because `UiaDisconnectProvider` can block and fails inside a sent
+message.
 
 `Update(win, t)` calls `Options.Native(win)` (as on macOS), finds or
-creates the root for that HWND, binds it to `(adapter, win)`, and swaps
-the tree. A pending root that gets its first tree raises
-`StructureChangeType_ChildrenInvalidated` on itself, so a client that
-already walked the empty window walks it again.
+creates the root for that HWND and binds it to `(adapter, win)` under
+`rootsMu`, unlocks, and then swaps the tree under the adapter mutex.
+Objects that the new tree makes unreachable are collected while the lock
+is held and disconnected and released after it is dropped, on the adapter
+thread (sections 8.3 and 8.4). A pending root that gets its first tree
+raises `StructureChangeType_ChildrenInvalidated` on itself, so a client
+that already walked the empty window walks it again.
 
 `Active()` is true when a root was asked for since `Open`, or
 `UiaClientsAreListening()` is true
@@ -181,10 +226,10 @@ or `RADUI_A11Y` forces it, as on the other platforms.
 
 `Open(ctx, opt)`: returns the `cancelled(ctx)` error if ctx is done;
 returns an error wrapping `ErrUnsupported` if `opt.Native` is nil (same
-rule as macOS) or `UIAutomationCore.dll` or a required export is missing
-(`win32.DLL.Find`); otherwise builds the vtables once (`sync.Once`), sets
-the hook, starts the adapter thread. Nothing in `Open` blocks, so ctx only
-needs the entry check.
+rule as macOS; section 14, decision 1) or `UIAutomationCore.dll` or a
+required export is missing (`win32.DLL.Find`); otherwise builds the
+vtables once (`sync.Once`), sets the hook, starts the adapter thread.
+Nothing in `Open` blocks, so ctx only needs the entry check.
 
 ## 4. COM interfaces to implement
 
@@ -216,7 +261,11 @@ Behaviour:
   (https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiautomationcoreapi-uiahostproviderfromhwnd);
   every other element returns NULL, as the provider overview requires.
   The host provider supplies the window's own properties and the
-  navigation to and from the window.
+  navigation to and from the window. `UiaHostProviderFromHwnd` hands us
+  a reference through its out-parameter; that reference is passed on to
+  our caller as it is, with no further `AddRef`. The host provider reads
+  the HWND, partly with window messages, so its answers are only prompt
+  while the app is in `Poll` (section 9.2).
 - `Navigate`
   (https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/ne-uiautomationcore-navigatedirection:
   Parent 0, NextSibling 1, PreviousSibling 2, FirstChild 3, LastChild 4):
@@ -251,20 +300,39 @@ whether to raise events.
 
 ### 4.2 Control patterns
 
-`GetPatternProvider(id)` returns the element's own interface pointer for a
-supported pattern and NULL (with `S_OK`) otherwise. Pattern IDs:
+`GetPatternProvider(id)` returns the element's own interface pointer
+(with a new reference, as for every out-parameter) for a pattern the node
+supports **now**, and NULL (with `S_OK`) otherwise. Pattern IDs:
 https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-controlpattern-ids
+
+Two different questions are kept apart:
+
+- **`QueryInterface` answers a fixed set per role**, decided when the
+  object is created and never changed: the superset of pattern
+  interfaces that role can ever serve (one table, `ifacesOf(role)`, next
+  to the role table in 5.1). COM requires that the set of interfaces an
+  object answers for stays the same for its whole life, and UIA keeps
+  the pattern pointer it was given. A node whose role changes between
+  trees gets a new object (the cache key includes the role), and the old
+  one answers `UIA_E_ELEMENTNOTAVAILABLE`.
+- **`GetPatternProvider` does the state checks**: the "Served when"
+  column below is evaluated against the latest tree on every call.
+- A pattern method called while its pattern does not apply (a client
+  kept the pointer and the state changed: a progress bar that became
+  `Busy`, a combo box that lost its `Text`) returns
+  `UIA_E_INVALIDOPERATION` (0x80131509). `Disabled` and "node gone" keep
+  their own codes, below.
 
 | Pattern (ID) | Interface, IID | Methods in vtable order | Served when | Maps to |
 |---|---|---|---|---|
 | Invoke (10000) | `IInvokeProvider` `54fcb24b-e18e-47a2-b4d3-eccbe77599a2` | `Invoke()` | node offers `Click` and the role is not served by Toggle or SelectionItem instead (see 6.1) | `DoAction Click`. Returns at once, as the method's contract requires. |
 | Toggle (10015) | `IToggleProvider` `56d00bd0-c4f4-433c-a836-1a52a57e0892` | `Toggle()`, `get_ToggleState(ToggleState*)` | `Checkable`, or role CheckBox, CheckMenuItem, ToggleButton | `DoAction Click`; state On for `Checked` or `Pressed`, Indeterminate for `Mixed`, else Off |
-| Value (10002) | `IValueProvider` `c7935180-6fb3-4201-b174-7df73adbf64a` | `SetValue(LPCWSTR)`, `get_Value(BSTR*)`, `get_IsReadOnly(BOOL*)` | `Text != nil` (not Password) | `SetText`; value is `Text.Value`; read-only unless `Editable` and not `ReadOnly` |
+| Value (10002) | `IValueProvider` `c7935180-6fb3-4201-b174-7df73adbf64a` | `SetValue(LPCWSTR)`, `get_Value(BSTR*)`, `get_IsReadOnly(BOOL*)` | `Text != nil`, and always for `RolePassword` | `SetText`; value is `Text.Value`; read-only unless `Editable` and not `ReadOnly`. Password: see below |
 | RangeValue (10003) | `IRangeValueProvider` `36dc7aef-33e6-4691-afe1-2be7274b3d33` | `SetValue(double)`, `get_Value(double*)`, `get_IsReadOnly(BOOL*)`, `get_Maximum(double*)`, `get_Minimum(double*)`, `get_LargeChange(double*)`, `get_SmallChange(double*)` | `Value != nil` and not `Busy` | `SetValue`; SmallChange is `Step`, LargeChange is `max(Step, (Max-Min)/10)`; read-only for ProgressBar or `ReadOnly` or `Disabled` |
 | ExpandCollapse (10005) | `IExpandCollapseProvider` `d847d3a5-cab0-4a98-8c32-ecb45c59ad24` | `Expand()`, `Collapse()`, `get_ExpandCollapseState(ExpandCollapseState*)` | `Expandable` or `Expanded` or `HasPopup` | `DoAction Expand`/`Collapse` when offered; else `Click` when the state must flip (expander header, combo box, color button); else `ShowMenu` for `HasPopup` |
 | SelectionItem (10010) | `ISelectionItemProvider` `2acad808-b2d4-452d-a407-91ff1ad167b2` | `Select()`, `AddToSelection()`, `RemoveFromSelection()`, `get_IsSelected(BOOL*)`, `get_SelectionContainer(IRawElementProviderSimple**)` | `Selectable`, or role RadioButton, Tab | `Select`: `DoAction Click` when not selected. `AddToSelection`/`RemoveFromSelection`: `Click` when the state differs and the container is `MultiSelect`, else `UIA_E_INVALIDOPERATION`. Radio: selected is `Checked`. Container: nearest ancestor that serves Selection. |
 | Selection (10001) | `ISelectionProvider` `fb8b03af-3bdf-48d4-bd36-1a65793be168` | `GetSelection(SAFEARRAY**)`, `get_CanSelectMultiple(BOOL*)`, `get_IsSelectionRequired(BOOL*)` | role List, Tree, TabList, Table | selected descendants that name this node as container; `MultiSelect`; required is true for TabList only |
-| Text (10014) | `ITextProvider` `3589c92c-63f3-4367-99bb-ada653b77cf2` | `GetSelection(SAFEARRAY**)`, `GetVisibleRanges(SAFEARRAY**)`, `RangeFromChild(IRawElementProviderSimple*, ITextRangeProvider**)`, `RangeFromPoint(UiaPoint, ITextRangeProvider**)`, `get_DocumentRange(ITextRangeProvider**)`, `get_SupportedTextSelection(SupportedTextSelection*)` | `Text != nil` (not Password) | section 4.3 |
+| Text (10014) | `ITextProvider` `3589c92c-63f3-4367-99bb-ada653b77cf2` | `GetSelection(SAFEARRAY**)`, `GetVisibleRanges(SAFEARRAY**)`, `RangeFromChild(IRawElementProviderSimple*, ITextRangeProvider**)`, `RangeFromPoint(UiaPoint, ITextRangeProvider**)`, `get_DocumentRange(ITextRangeProvider**)`, `get_SupportedTextSelection(SupportedTextSelection*)` | `Text != nil`, never for `RolePassword` (a deliberate gap, see below) | section 4.3 |
 | Scroll (10004) | `IScrollProvider` | | **not served**, section 6.3 | |
 
 Interface pages:
@@ -282,6 +350,35 @@ Enums:
 [ToggleState](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/ne-uiautomationcore-togglestate) (Off 0, On 1, Indeterminate 2),
 [ExpandCollapseState](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/ne-uiautomationcore-expandcollapsestate) (Collapsed 0, Expanded 1, PartiallyExpanded 2, LeafNode 3),
 [SupportedTextSelection](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/ne-uiautomationcore-supportedtextselection) (None 0, Single 1, Multiple 2).
+
+**Password fields.** Microsoft's page for the Edit control type says
+"All edit controls that take a string must expose the Value control
+pattern", and of the Value property: "If the UIA_IsPasswordPropertyId
+property is set to TRUE, querying the Value property must return an
+error."
+(https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-supporteditcontroltype)
+So `RolePassword` serves Value:
+
+- `get_Value` stores NULL and returns `UIA_E_NOTSUPPORTED` (0x80040204).
+  The page asks for "an error" and names no code; this one says what is
+  true (reading is not supported) and is a UIA code clients already
+  handle. If a screen reader reacts badly to it at gate B, `E_ACCESSDENIED`
+  is the alternative; record the outcome in DECISIONS.md.
+- `get_IsReadOnly` follows the node's state like any other field.
+- `SetValue` maps to `SetText`, so a password manager or a test can fill
+  the field.
+
+The same page marks the Text pattern as required for every edit control.
+Two gaps against it are deliberate and recorded here:
+
+- `RolePassword` never serves Text. The model does not carry the content
+  (`a11y.Node.Text` is "never set for RolePassword's content"), and a
+  text range would exist only to leak length and caret position.
+  Typing is still announced by the screen reader's own key echo, which
+  `IsPassword` tells it to mask.
+- Between slice 4 and slice 8 (section 13) `RoleTextField` and
+  `RoleTextArea` serve Value but not yet Text. The adapter is marked
+  Experimental for that whole time.
 
 Every action method checks `Disabled` first and returns
 `UIA_E_ELEMENTNOTENABLED` (0x80040200). Action methods queue a `Request`
@@ -309,9 +406,9 @@ announce row and column positions.
   is empty.
 - `get_SupportedTextSelection`: Single.
 
-`ITextRangeProvider` (IID `5347ad7b-c355-46f8-aff5-909033582f63`, from
-memory; 18 methods, order from memory and to be pinned from the SDK
-header: `Clone`, `Compare`, `CompareEndpoints`, `ExpandToEnclosingUnit`,
+`ITextRangeProvider` (IID `5347ad7b-c355-46f8-aff5-909033582f63`; 18
+methods in this vtable order, checked against the IDL in the review:
+`Clone`, `Compare`, `CompareEndpoints`, `ExpandToEnclosingUnit`,
 `FindAttribute`, `FindText`, `GetAttributeValue`, `GetBoundingRectangles`,
 `GetEnclosingElement`, `GetText`, `Move`, `MoveEndpointByUnit`,
 `MoveEndpointByRange`, `Select`, `AddToSelection`, `RemoveFromSelection`,
@@ -339,6 +436,11 @@ valid.
 - `GetAttributeValue`: the not-supported value from
   `UiaGetReservedNotSupportedValue`
   (https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiautomationcoreapi-uiagetreservednotsupportedvalue).
+  The function returns the object through an out-parameter, so we
+  receive one reference. That reference is moved into the out VARIANT
+  (`VT_UNKNOWN`) with no further `AddRef`; the caller's `VariantClear`
+  releases it. If writing the VARIANT fails after the call, we release
+  it ourselves.
 - `AddToSelection`, `RemoveFromSelection`: `UIA_E_INVALIDOPERATION`.
   `ScrollIntoView`: `S_OK`, no effect. `GetChildren`: empty array.
 
@@ -357,8 +459,10 @@ Narrator's caret tracking needs it.
 
 Control type IDs:
 https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-controltype-ids
-(IDs from memory; each control type's expected patterns:
+(each control type's expected patterns:
 https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-supportinguiautocontroltypes).
+The patterns column is what `GetPatternProvider` can serve, depending on
+state; `QueryInterface` answers the fixed superset for the role (4.2).
 
 | Role | Control type (ID) | Patterns and extra properties |
 |---|---|---|
@@ -371,9 +475,9 @@ https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-supportinguiautoc
 | `RoleToggleButton` | Button (50000) | Toggle (`Pressed`) |
 | `RoleCheckBox` | CheckBox (50002) | Toggle |
 | `RoleRadioButton` | RadioButton (50013) | SelectionItem |
-| `RoleTextField` | Edit (50004) | Value, Text |
+| `RoleTextField` | Edit (50004) | Value, Text (Text from slice 8) |
 | `RoleTextArea` | Edit (50004) | Value, Text. Edit, not Document, so that NVDA treats it as a field to type in; confirm in the hand test |
-| `RolePassword` | Edit (50004) | `IsPassword` true; no Value, no Text (the model never carries the content) |
+| `RolePassword` | Edit (50004) | `IsPassword` true; Value with `get_Value` returning an error; no Text, deliberately (4.2) |
 | `RoleSlider` | Slider (50015) | RangeValue, `Orientation` |
 | `RoleProgressBar` | ProgressBar (50012) | RangeValue read-only; none when `Busy` (indeterminate) |
 | `RoleList` | List (50008) | Selection |
@@ -388,7 +492,7 @@ https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-supportinguiautoc
 | `RoleMenuItem` | MenuItem (50011) | Invoke; ExpandCollapse when it opens a submenu |
 | `RoleCheckMenuItem` | MenuItem (50011) | Toggle |
 | `RoleSeparator` | Separator (50038) | `Orientation` |
-| `RoleDialog` | Window (50032) | `IsDialog` true |
+| `RoleDialog` | Window (50032) | `IsDialog` true. No Window or Transform pattern: a recorded deviation, see below |
 | `RoleAlert` | Group (50026) | `LiveSetting` Assertive; announced by event (section 7) |
 | `RoleComboBox` | ComboBox (50003) | ExpandCollapse; Value when it has `Text` |
 | `RoleScrollView` | Pane (50033) | no Scroll pattern (section 6.3) |
@@ -410,12 +514,25 @@ The table rows (Row, Cell, ColumnHeader), Alert and SplitPane are
 judgment calls with no single documented answer. They are the first
 things to adjust from what Narrator and NVDA actually say.
 
+**`RoleDialog` as Window, a recorded deviation.** Microsoft's page for
+the Window control type lists `IWindowProvider` and `ITransformProvider`
+as required
+(https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-supportwindowcontroltype).
+An in-window dialog node serves neither. `IWindowProvider` has methods
+the model cannot honour (`SetVisualState`, `Close`, `WaitForInputIdle`,
+the interaction state), and Transform would need move and resize
+requests that `a11y.Request` does not have; serving stubs that fail is
+worse than not claiming the pattern. Chromium maps its dialog role to
+the Window control type as well, so screen readers already meet this
+shape. Cost: `Modal` has no UIA property (5.2). If gate B shows a screen
+reader needs `IsModal` to keep its cursor inside a dialog, serving a
+read-only `IWindowProvider` on `RoleDialog` is the additive fix.
+
 ### 5.2 Property IDs served by `GetPropertyValue`
 
 Any other ID returns `VT_EMPTY` with `S_OK`, which tells UIA to use its
 default or ask the host provider. Element property IDs:
 https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-automation-element-propids
-(IDs from memory).
 
 | Property (ID) | VARIANT type | Source |
 |---|---|---|
@@ -450,8 +567,16 @@ pattern interface. They only appear in this design as IDs of
 property-changed events.
 
 States with no UIA property in this design: `Multiline`, `Modal` (would
-need `IWindowProvider` on a non-window element), `Default`, `Active` (the
-host knows). Listed so the gap is deliberate.
+need `IWindowProvider` on a non-window element; see the dialog note in
+5.1), `Default`, `Active` (the host knows). Listed so the gap is
+deliberate.
+
+`Description` goes to `UIA_HelpTextPropertyId` only. Chromium also
+answers `UIA_FullDescriptionPropertyId` (30159) with its description.
+Not done for 1.0: it is unknown whether Narrator or NVDA would then
+speak the same sentence twice, and nothing here can test that. Try it at
+gate B if a screen reader does not read `Description` from HelpText; it
+is one more row in this table.
 
 ### 5.3 Geometry
 
@@ -489,8 +614,8 @@ table-tested for every role and the state combinations widget produces.
 
 All requests go through one buffered channel to the adapter goroutine,
 which calls `Options.OnRequest`. If the channel is full (the app is not
-draining) the COM method returns `UIA_E_TIMEOUT` (0x80131505, from
-memory) rather than blocking a UIA thread. `Increment` and `Decrement`
+draining) the COM method returns `UIA_E_TIMEOUT` (0x80131505) rather
+than blocking a UIA thread. `Increment` and `Decrement`
 have no UIA pattern of their own: `RangeValue.SetValue` covers them, and
 widget's sliders already handle `SetValue`.
 
@@ -500,10 +625,11 @@ widget's sliders already handle `SetValue`.
 scrolls by amount or to a percent. `a11y.Node` has no scroll position, no
 extent and no scroll action, and neither existing adapter serves
 scrolling. Serving it would need new exported fields on `Node` and a new
-`RequestKind`, which is an exported API change (additive). That is a
-question for the lead (section 14, question 3), not part of #51. Without
-it a screen-reader user still scrolls by moving focus, which widget
-already scrolls into view. `IScrollItemProvider` is left out for the same
+`RequestKind`, which is an exported API change (additive). The lead
+decided (section 14, decision 3): Scroll is out of 1.0, and the fields
+can be added in a minor release because they are additive. Until then a
+screen-reader user still scrolls by moving focus, which widget already
+scrolls into view. `IScrollItemProvider` is left out for the same
 reason.
 
 ## 7. Events
@@ -512,7 +638,6 @@ Events are raised only while `UiaClientsAreListening()` is true, checked
 once per `Update`. Guide:
 https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-eventsforproviders
 Event IDs: https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-event-ids
-(IDs from memory).
 
 Functions:
 
@@ -530,11 +655,20 @@ Functions:
   missing
   https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiautomationcoreapi-uiaraisenotificationevent
 
-`Update` computes the same diff as `atspi_linux.go` (`diff`): over
-`Changed` when the tree was made from the previous one (`Prev`), over all
-nodes otherwise. The diff produces a list of plain event records; the
-adapter thread turns records into calls. The diff function is pure and
-lives in an untagged file, so it is tested on Linux.
+`Update` finds the same changes as `atspi_linux.go` does: over `Changed`
+when the tree was made from the previous one (`Prev`), over all nodes
+otherwise. The result is a list of plain event records; the adapter
+thread turns records into calls, each with no lock held and each
+borrowing the provider pointer for the call (section 8.3).
+
+Today's `diff` is not reusable as it stands: it is a method on the Linux
+adapter (`func (a *Adapter) diff`, `atspi_linux.go` line 365) that emits
+D-Bus signals as it goes. Slice 5 splits it into a pure comparison in an
+untagged file (old node, new node to a list of platform-neutral change
+records) and two emitters, AT-SPI signals and UIA records. That edit
+touches the Linux adapter, so slice 5's guard is the existing Linux
+tests (`atspi_linux_test.go`) passing unchanged, with `-race`, before
+any UIA code uses the shared part.
 
 | Change between trees | UIA event |
 |---|---|
@@ -592,16 +726,20 @@ type comObject struct {
 }
 ```
 
-`QueryInterface` compares the IID with the table of the interfaces this
-object serves now (the root adds FragmentRoot; patterns depend on the
-node), stores `&obj.ifaces[i]` and adds a reference. `IUnknown` maps to
+`QueryInterface` compares the IID with the object's interface set,
+which is fixed when the object is created and never changes: Simple and
+Fragment for every element, FragmentRoot for a root, and the pattern
+interfaces its role can ever serve (`ifacesOf(role)`, section 4.2). It
+does not look at the node's current state; `GetPatternProvider` does
+that. On a match it stores `&obj.ifaces[i]` and adds a reference. `IUnknown` maps to
 the Simple interface's slot, so COM identity holds. An unknown IID stores
 NULL and returns `E_NOINTERFACE`.
 
 Vtables are package-level arrays filled once with `syscall.NewCallback`
 thunks. A thunk is per method slot, not per object: about 75 in total
 (three shared `IUnknown` thunks plus one per method), far below the
-runtime's limit of 2000 (`runtime/wincallback.go`), and never freed, which
+runtime's limit of 2000 (`cb_max` in `runtime/zcallback_windows.go`,
+generated by `runtime/wincallback.go`), and never freed, which
 is what makes late calls safe (8.3).
 
 Each thunk receives `this` as a `uintptr`. It is turned back into
@@ -615,9 +753,11 @@ not see those, and Go does not promise that heap objects never move. So:
 
 - Each object is pinned with `runtime.Pinner` from creation until its
   last `Release` (the module's `go 1.24` allows it; Pinner is Go 1.21).
-- Each live object is also in `live map[*comObject]struct{}` under the
-  adapter mutex, so it stays reachable. The map doubles as the leak
-  counter in tests.
+- Each live object is also in `live map[*comObject]struct{}`, so it
+  stays reachable. `live` has its own mutex, `liveMu`, which is a leaf:
+  while it is held the code only touches the map, calls nothing and
+  takes no other lock. That is what lets `Release` run from any context
+  (8.3). The map doubles as the leak counter in tests.
 - Vtables are globals; they never move and are never freed.
 - Nothing allocated by Go is ever freed by Windows, and the reverse:
   strings and arrays handed to UIA are allocated with OLE Automation's
@@ -625,19 +765,70 @@ not see those, and Go does not promise that heap objects never move. So:
 
 ### 8.3 Reference counting
 
-- A new object starts with one reference, owned by whoever asked for it.
-- The element cache (`map[key]*comObject`, key = window and node ID) owns
-  one reference per cached element, so the same node always yields the
-  same object, and events have a provider to name.
-- Every pointer returned through an out parameter or passed to
-  `UiaReturnRawElementProvider` carries its own reference (`AddRef`
-  before returning). Pointers passed to `UiaRaise...` are borrowed for the
-  call.
-- `Release` reaching zero: remove from `live`, unpin. The count is
-  atomic; `AddRef`/`Release` take no lock.
+The rule is COM's own: **only an out-parameter carries a new reference.**
+A pointer passed *in* to a function is borrowed by that function for the
+length of the call; a callee that wants to keep it takes its own
+reference.
+
+- A new object starts with one reference, owned by whoever created it.
+- The element cache (`map[key]*comObject`, key = window, node ID and
+  role) owns one reference per cached element, so the same node always
+  yields the same object, and events have a provider to name. `roots`
+  owns one reference per root in the same way.
+- **Out: a new reference.** Every interface pointer written through an
+  out-parameter is `AddRef`'d before the method returns, and the caller
+  releases it: `QueryInterface`, `GetPatternProvider`, `Navigate`,
+  `get_FragmentRoot`, `GetFocus`, `ElementProviderFromPoint`,
+  `get_SelectionContainer`, every method that returns a text range, and
+  an interface stored in an out VARIANT. Where we pass on a pointer that
+  a system function gave us through *its* out-parameter
+  (`UiaHostProviderFromHwnd`, `UiaGetReservedNotSupportedValue`), that
+  one reference moves to our caller and nothing is added.
+- **In: borrowed.** `UiaReturnRawElementProvider`, every `UiaRaise...`
+  function, `UiaDisconnectProvider` and `SafeArrayPutElement` borrow the
+  pointer. We do not `AddRef` before these calls and do not `Release`
+  after them on the callee's behalf.
+  - `UiaReturnRawElementProvider`'s provider is an `[in]` parameter.
+    Microsoft's `WM_GETOBJECT` sample passes the pointer the control
+    owns, with no `AddRef`, and a UIA core that keeps the provider takes
+    its own reference (Wine's implementation does exactly that, which
+    the review confirmed by reading it). The first draft of this
+    document said to `AddRef` first. That would leak one reference per
+    `WM_GETOBJECT`; screen readers send that message often, so the root
+    would never reach zero and never be unpinned.
+  - `SafeArrayPutElement` takes its own reference on an interface
+    element and `SafeArrayDestroy` releases it (the documented behaviour
+    of a `VT_UNKNOWN` array; its page was not re-read in this sitting,
+    so the fake-client test and gate A0 both count references across a
+    `GetSelection` array). The references we held while filling the
+    array are ours to drop, after the array is built.
+- **Keeping an object alive across a call out.** Code that picks an
+  object out of a map under a lock and then calls out with it takes a
+  temporary reference under the lock (`AddRef` is an atomic add) and
+  releases it after the call, with no lock held. Net change: zero.
+- `Release` reaching zero: lock `liveMu`, delete from `live`, unlock,
+  unpin. The count itself is atomic. `Release` takes no other lock, and
+  because of the rule in 9.2 it is never called with one of our locks
+  held.
+- An object can only reach zero after it has left the cache: the cache
+  (or `roots`) holds a reference for as long as the object can be looked
+  up, and the entry is removed, under the lock, before that reference is
+  released, after the lock. So a lookup never returns an object whose
+  count is zero.
+- **Dropping cache references.** `Update`, `Remove`, cache eviction,
+  `WM_DESTROY` and `Close` do not release anything while they hold a
+  lock. They collect the objects that go away into a slice under the
+  lock, unlock, and hand the slice to the adapter thread, which
+  disconnects and releases each one (8.4).
 - A reference count that would go below zero is a bug in the caller or in
   us: the method returns 0 and does nothing else, and a test hook counts
   it.
+
+Tests that pin this (section 12.1, item 9): a fake
+`UiaReturnRawElementProvider` is called for 100 `WM_GETOBJECT`s, once as
+a core that only borrows and once as a core that takes and later drops
+its own reference. In both runs the root's count is the same after as
+before, and after teardown `live` is empty.
 
 After `Close`, or after a node disappears, UIA and its clients may still
 hold objects. Those objects stay pinned and valid and answer
@@ -650,26 +841,46 @@ object (pinned until zero) nor the vtable (global) goes away first.
 When nodes are removed, a window is removed, or the adapter closes, the
 adapter thread calls `UiaDisconnectProvider(provider)` for each cached
 element that goes away (Windows 8 and later, looked up with `Find`), then
-drops the cache's reference.
+drops the cache's reference. Both happen with no lock held; the
+disconnect borrows the pointer.
 https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiautomationcoreapi-uiadisconnectprovider
 `UiaDisconnectAllProviders` is **not** used: it acts on every provider in
 the process, including ones the app or a second Adapter owns.
 https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiautomationcoreapi-uiadisconnectallproviders
 
-`Close` unregisters the hook, queues the disconnects, stops the adapter
-thread after it drains (bounded wait of two seconds, then it is
-abandoned: a hung client must not hang the app's exit), and is safe to
-call twice.
+`Close` unregisters the hook, marks every root and element of this
+adapter dead, hands the list of objects to disconnect to the adapter
+thread, and returns. **It does not wait for UIA.** The only thing it
+waits for is the hand-off itself, which is an append to the adapter
+thread's queue and cannot block on a client. The adapter thread then
+works through the list, releases the cache references, uninitializes COM
+and ends on its own. `Close` is safe to call twice.
+
+Why no wait (the first draft had a bounded wait of two seconds): while
+the app's goroutine is inside `Close` it is not in `Poll`, so the UI
+thread serves no messages. `UiaDisconnectProvider` and the `UiaRaise...`
+functions may need the window's thread to finish. Waiting for them from
+`Close` would then wait for something that cannot happen until `Close`
+returns, and every close with a screen reader running would cost the
+full two seconds. If the process exits before the adapter thread is
+done, nothing is lost: the providers die with the process. If the app
+goes on (it closed the adapter, not itself), the disconnects finish at
+its next `Poll`, and until then the objects answer
+`UIA_E_ELEMENTNOTAVAILABLE`. A test with a fake UIA whose calls block
+checks that `Close` still returns at once.
 
 ### 8.5 Panics
 
 A Go panic that unwinds through a callback frame into Windows code kills
 the process without a usable message. Every thunk therefore recovers,
-returns `E_UNEXPECTED`, and hands the panic value and stack to the adapter
-goroutine, which panics with it. A bug still stops the program, as any Go
-panic does, but with the original stack. This mirrors `uiThread.serve`,
-which passes a UI-thread panic to the app's goroutine. Question 5 asks
-the lead to confirm.
+returns `E_FAIL` (0x80004005) to UIA, and hands the panic value and
+stack to the adapter goroutine, which panics with it. A bug still stops
+the program, as any Go panic does, but with the original stack. This
+mirrors `uiThread.serve`, which passes a UI-thread panic to the app's
+goroutine. Decided by the lead (section 14, decision 5): recover, return
+`E_FAIL`, re-raise on the adapter goroutine. The recover is the last
+deferred call of the thunk, after out-parameters were set to their empty
+values, so UIA never reads garbage next to the error.
 
 ## 9. Threading
 
@@ -677,28 +888,38 @@ the lead to confirm.
 
 | Thread | What runs there |
 |---|---|
-| App goroutine | `Open`, `Update`, `Remove`, `Close`, `Active`. `Update` swaps the snapshot under the mutex, computes event records, sends them to the adapter thread. It makes no UIA call. |
-| Window UI thread | the hook: `WM_GETOBJECT` (calls `UiaReturnRawElementProvider`) and `WM_DESTROY`. Short, no app code, no waiting on the app goroutine. |
-| UIA's threads (not created by Go) | every provider method. Reads the snapshot under the mutex, copies what it needs, unlocks, then allocates and writes results. |
-| Adapter thread (a goroutine locked to one OS thread) | every `UiaRaise...` and `UiaDisconnectProvider` call. |
+| App goroutine | `Open`, `Update`, `Remove`, `Close`, `Active`. `Update` swaps the snapshot under the adapter mutex, computes event records, collects the objects that go away, unlocks, and sends both to the adapter thread. It makes no UIA call and releases nothing itself. `Close` hands off and returns without waiting for UIA (8.4). |
+| Window UI thread | the hook: `WM_GETOBJECT` (calls `UiaReturnRawElementProvider`, with no lock held) and `WM_DESTROY`. Short, no app code, no waiting on the app goroutine. Runs only while the app is in `Poll`. UIA calls provider methods on this thread too, from inside `UiaReturnRawElementProvider`. |
+| UIA's threads (not created by Go) | every provider method. Reads the snapshot under the adapter mutex, copies what it needs, unlocks, then allocates and writes results. |
+| Adapter thread (a goroutine locked to one OS thread) | every `UiaRaise...` and `UiaDisconnectProvider` call, and the release of every reference the cache or `roots` gives up. Holds no lock while it does any of them. |
 | Adapter callback goroutine | `OnRequest`, `OnActive`, re-raised panics. Separate from the adapter thread so a slow UIA call cannot delay a request. |
 
 ### 9.2 Why free-threaded and not `ProviderOptions_UseComThreading`
 
-The enum's page says of `UseComThreading`: with it, "STA-based provider
-implementations will be called back on their own STA thread, and
-therefore do not need extra synchronization". Without it, calls arrive on
-threads UIA chooses, and the provider must synchronize.
+The enum's page says of `UseComThreading` (0x20): with it, "STA-based
+provider implementations will be called back on their own STA thread, and
+therefore do not need extra synchronization to safely access resources
+that belong to that STA. MTA-based provider implementations will be
+called back on some other thread in the MTA, and will require appropriate
+synchronization to be added, as is usual for MTA code." Without the
+flag, calls arrive on threads UIA chooses and the provider synchronizes
+for itself. Answering from an immutable snapshot on UIA's threads is
+therefore a supported model.
+
+**It is also the outlier, and this document says so plainly.** The
+providers the review could read all set `UseComThreading`: Chromium's
+(`ui/accessibility/platform/ax_platform_node_win.cc`, in
+`get_ProviderOptions`) and the providers Wine ships itself. No shipping
+provider without the flag was found to point at. So the choice is not
+taken on trust: gate A0 (section 13) runs a free-threaded provider
+against the real UIA core before anything is built on it, and
+`UseComThreading` is the fallback, written out below.
 
 radui's case for free-threaded:
 
 - The model is already built for it. Trees are immutable; a provider call
   needs one pointer read under a mutex. The Linux adapter works the same
   way.
-- The UI thread dispatches messages only while the app waits in `Poll`.
-  With COM threading every provider call would wait for that, so a busy
-  app would stall the screen reader. Free-threaded calls are answered
-  while the app draws.
 - COM threading needs the UI thread to be a COM single-threaded apartment
   (`CoInitializeEx`,
   https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-coinitializeex),
@@ -706,19 +927,91 @@ radui's case for free-threaded:
 - Nothing a provider method does needs the UI thread: no Win32 window
   call except `ClientToScreen` and `GetDpiForWindow`, which are safe
   anywhere, and no app code.
+- With COM threading and a single-threaded UI thread, **every** provider
+  call would wait for `Poll`. Free-threaded, our own element methods do
+  not.
 
-The lock rule that makes this safe: **no UIA function is ever called with
-the adapter mutex held.** UIA may call back into a provider, on another
-thread, while a `UiaRaise...` or `UiaReturnRawElementProvider` call is in
-progress; with the mutex held that would deadlock. All such calls happen
-after unlock, and the code is laid out so that every provider method is
-"lock, copy, unlock, then work".
+**What it does not buy: calls are only reliably handled while the app is
+in `Poll`.** The first draft said free-threaded calls "are answered while
+the app draws". That is true of our own methods and of nothing else. The
+window's UI thread waits on a Go channel between `Poll`s
+(`window/uithread.go`, the receives in `run` and in the wait loop), not
+in a message wait, so it serves messages sent from other threads only
+while the app is in `Poll` (or inside a Win32 call that pumps sent
+messages). Three things therefore wait for `Poll` whatever our threading
+model is:
 
-Fallback, if the first run on Windows shows free-threaded calls
+1. `WM_GETOBJECT` itself. It is a sent message, so a client's first
+   contact with a window, and any later request for its root, is
+   answered at the next `Poll`.
+2. The host provider (`UiaHostProviderFromHwnd`), which supplies the
+   root's window properties and the navigation around the window. It
+   reads the HWND, and a cross-thread read such as the window text is a
+   sent message.
+3. `UiaRaise...` and `UiaDisconnectProvider`, which may block on the
+   window's thread. That is why they run on the adapter thread and why
+   `Close` does not wait for them (8.4).
+
+So the promise is: while the app is in `Poll`, everything is answered;
+while it is busy, a client may be held at any of the three points above,
+and only calls that stay inside our element objects get through. A
+screen reader talking to an app that blocks its loop for a second is
+delayed by about that second, as it would be with any toolkit that owns
+one UI thread. Table 12.3 item 7 measures it.
+
+**The lock rule: nothing calls out of Go, including `Release` of our own
+objects, with any of our locks held.**
+
+- "Our locks" are all of them: `rootsMu` (the `roots` map and each
+  root's binding), the adapter mutex (the snapshot pointer and the
+  element cache), `liveMu` (the `live` map), each text range's mutex,
+  and the event queue's.
+- "Calling out" is every `Uia...` function, every OLE Automation
+  function (`SysAllocStringLen`, `SysFreeString`, `SafeArray...`,
+  `VariantClear`), every method of a COM object that is not ours (the
+  host provider), and `Release` of our own objects by any route.
+  `AddRef` of our own object is an atomic add and is allowed under a
+  lock; the temporary-reference pattern in 8.3 depends on that.
+- No two of our locks are ever held at once. `liveMu` is a leaf by
+  construction (8.2); the others are taken one after another, never
+  nested (`Update` locks `rootsMu`, unlocks, then locks the adapter
+  mutex; a text range copies its offsets under its own mutex, unlocks,
+  then reads the snapshot). So there is no lock order to get wrong.
+
+Why the rule has to be this wide. Go's `sync.Mutex` is not reentrant: a
+thread that locks it twice deadlocks against itself. And UIA and OLE
+re-enter us on the **same** thread, not only on others:
+
+- Inside `UiaReturnRawElementProvider`, on the UI thread, UIA calls
+  methods of the root before returning (it reads the provider options
+  while it builds its own node for the provider). A hook that held
+  `rootsMu` or the adapter mutex there would deadlock on the first
+  `WM_GETOBJECT`.
+- `VariantClear` and `SafeArrayDestroy` release the interface pointers
+  they hold, UIA may release a provider during a `UiaRaise...` call, and
+  cache eviction drops references. Any of these can be the last
+  reference, and `Release` at zero locks `liveMu`.
+- While a `UiaRaise...` call is in progress, UIA may call a provider on
+  another thread and wait for the answer.
+
+How the code keeps the rule: every provider method is "lock, copy,
+unlock, then work"; `Update`, eviction, `WM_DESTROY` and `Close` collect
+what must be released and release after unlocking (8.3); and every call
+out of Go goes through one small wrapper, so there is one place to check.
+In tests the wrapper's fake side calls back into the provider (reads a
+property, takes and drops a reference) during **every** call out, on the
+calling goroutine, so a lock held across any call out deadlocks the test
+at once instead of once in a thousand runs on a user's machine (section
+12.1, item 10).
+
+Fallback, if gate A0 or a later run on Windows shows free-threaded calls
 misbehaving: set `UseComThreading` and call `CoInitializeEx` with
 `COINIT_APARTMENTTHREADED` from the hook the first time it runs (it runs
-on the UI thread). The providers keep their locking, so this is a small
-change, not a redesign.
+on the UI thread). The providers keep their locking, and the lock rule
+above already covers calls that arrive on the UI thread, so this is a
+small change, not a redesign. Its cost is the one named above: every
+provider call, not only the three cases, then waits for `Poll`. The
+first-run check that decides is table 12.3 item 2.
 
 ### 9.3 Go specifics
 
@@ -729,9 +1022,10 @@ change, not a redesign.
 - The adapter thread calls `runtime.LockOSThread` and
   `CoInitializeEx(COINIT_MULTITHREADED)` once, so every event comes from
   one thread with a defined COM state, whatever goroutine `Update` ran
-  on. The Microsoft pages read for this design do not say which threads
-  may raise events; this arrangement is the conservative reading and is
-  item 3 of the first-run checklist.
+  on. The Microsoft pages for the `UiaRaise...` functions put no
+  restriction on the calling thread (the review read them too); this
+  arrangement is the conservative reading and is item 3 of the first-run
+  checklist.
 - `Update` never blocks on UIA: it only appends to a bounded queue.
 - `-race` runs of the package tests on Linux cover the snapshot and queue
   logic, which is where the concurrency is.
@@ -786,9 +1080,48 @@ because a Go func value of an assembly function points at an ABI wrapper,
 not at the code. On 386 there is no trampoline; the callback takes the
 two halves of each double as separate words and joins them.
 
-The method table generator (section 12.1) declares, per method and per
+The method table (section 12.1) declares, per method and per
 architecture, the number of words and which slots use a trampoline. One
 table, three columns, one test.
+
+### 10.1a Trampoline files and what checks them on each architecture
+
+The lead allowed the assembly on the condition that it stays minimal
+and has tests that compile on every architecture (section 14, decision
+4). The files:
+
+| File | Contents |
+|---|---|
+| `uiatramp_windows_amd64.s`, `uiatramp_windows_arm64.s` | the two trampolines and the data words that publish their addresses. Nothing else. |
+| `uiatramp_windows_amd64.go`, `uiatramp_windows_arm64.go` | the Go side of exactly those symbols: body-less `func` declarations for the two trampolines, `var` declarations for the entry words and for the `thunk` words the assembly jumps through, and `trampEntry(slot) uintptr` |
+| `uiatramp_windows_386.go` | the stub: the same `trampEntry` name, returning the plain `NewCallback` address, because 386 needs no trampoline |
+| `uiatramp_windows_test.go` (no architecture tag) | refers to `trampEntry` for every slot the method table marks as a trampoline on the current `GOARCH`, and fails if the table and the files disagree (a slot marked with no entry, or an entry no slot uses) |
+| `uiacom_test.go` (no tag at all, runs on Linux) | for each of 386, amd64, arm64: the method table's word counts and trampoline marks equal the golden table. This one needs no Windows and no assembler |
+
+What proves what:
+
+- **Assembles and links on every architecture: CI, on every push.** The
+  `desktop` job in `.forgejo/workflows/ci.yml` on main (02f5569, the
+  step "build + vet every desktop target") runs `go build ./...` and
+  `go vet ./...` with `CGO_ENABLED=0` for eight targets, among them
+  `windows/amd64`, `windows/arm64` and `windows/386`. The build
+  assembles each `.s` file and resolves its symbols against the Go
+  declarations; vet's `asmdecl` check compares the assembly with those
+  declarations, and vet type-checks the test files, so
+  `uiatramp_windows_test.go` is compiled for all three. (The review's
+  note that CI vets only `windows/amd64` describes the vet step of the
+  `test` job, which lists five targets; the `desktop` job, added by
+  issue #53, covers the rest.) An architecture whose file is missing or
+  has a misspelled symbol fails that job.
+- **The 386 word forms: a native test.** Joining two words into a
+  double and four into a `UiaPoint` is plain Go and runs on linux/386
+  in the existing 386 test step.
+- **That the register moves are right: only real Windows, at gate A0.**
+  No build, vet or Linux test can show that `x` really arrives in XMM1.
+  Section 13 says why a Go self-call cannot show it either.
+
+Slice 3's own gate adds the three Windows `go vet` runs locally, so a
+failure is seen before the push, not after.
 
 ### 10.2 Outgoing
 
@@ -869,7 +1202,9 @@ type oleAlloc interface {
   `VT_EMPTY` 0, `VT_I4` 3, `VT_R8` 5, `VT_BSTR` 8, `VT_BOOL` 11,
   `VT_UNKNOWN` 13. Write the whole structure, zeroing first.
 - VARIANTs we pass to `UiaRaiseAutomationPropertyChangedEvent` stay ours:
-  `VariantClear` both after the call.
+  `VariantClear` both after the call. `VariantClear` and
+  `SafeArrayDestroy` can release interface pointers, so like every call
+  out they are made with no lock held (section 9.2).
   https://learn.microsoft.com/en-us/windows/win32/api/oleauto/nf-oleauto-variantclear
 - Every out pointer is checked for NULL (`E_INVALIDARG`) before writing,
   and set to its empty value before any work, so an early error return
@@ -877,8 +1212,9 @@ type oleAlloc interface {
 
 The DLLs (`UIAutomationCore.dll`, `oleaut32.dll`, `ole32.dll`) are loaded
 with radlib's `win32.NewDLL`/`Proc`/`Find`, which load from the system
-directory. These procs stay unexported in `a11y` for now; question 2 asks
-where they should live in the long run.
+directory. These procs stay unexported in `a11y` for now. They move to
+radlib's `sys/com` when that package exists, through a radlib PR
+(section 14, decision 2).
 
 ## 12. Testing
 
@@ -940,14 +1276,50 @@ Tests on Linux:
    the library rules require for input that arrives from outside the
    process.
 8. `internal/winhook`: set, call, remove, on any platform.
+9. **Borrowed references.** The fake `UiaReturnRawElementProvider` is
+   driven through 100 `WM_GETOBJECT`s, once borrowing only and once
+   taking and later dropping its own reference: the root's count ends
+   where it started and `live` is empty after teardown. The same check
+   runs for a `UiaRaise...` fake, for `UiaDisconnectProvider`, and for a
+   `VT_UNKNOWN` array built with the fake `SafeArrayPutElement`.
+10. **The lock rule.** Every call out of Go goes through one wrapper.
+    In these tests its fake side re-enters the provider on the calling
+    goroutine during every call out (reads a property, takes and drops a
+    reference, sometimes the last one). A lock held across any call out
+    deadlocks, and the test's deadline turns that into a failure that
+    names the call. Covered paths: the hook for `WM_GETOBJECT` and
+    `WM_DESTROY`, `Update` with nodes removed, cache eviction, `Remove`,
+    `Close`, each event kind, and `VariantClear` of a VARIANT holding
+    our object.
+11. **`Close` does not wait.** With a fake UIA whose calls block until
+    the test lets them go, `Close` returns at once and a second `Close`
+    is harmless.
+12. **Fixed interface set.** For every role, `QueryInterface` gives the
+    same answers before and after state changes that turn a pattern on
+    or off; `GetPatternProvider` follows the state; a kept pattern
+    pointer returns `UIA_E_INVALIDOPERATION` once the pattern no longer
+    applies. Password: `get_Value` returns the error and writes NULL.
+13. **Per-architecture bookkeeping** (section 10.1a): the method
+    table's word counts and trampoline marks for 386, amd64 and arm64
+    against the golden table.
 
 ### 12.2 On Windows, automated (not in CI: there is no Windows runner)
 
-CI builds and vets `windows/amd64`, `windows/386` and `windows/arm64` but
-runs nothing there. An in-process end-to-end test, behind `RADUI_E2E=1`
-like the macOS one, runs on Josh's PC:
+CI builds and vets `windows/amd64`, `windows/386` and `windows/arm64`
+(the `desktop` job, section 10.1a) but runs nothing there. An in-process
+end-to-end test, behind `RADUI_E2E=1` like the macOS one, runs on Josh's
+PC. A first, smaller version of it with a hard-coded provider is gate A0
+(section 13); the full one comes with slice 4:
 
 - make a window with package `window`, open the adapter, send a tree;
+- **keep the app goroutine in `Poll` for as long as the client works.**
+  `ElementFromHandle` sends `WM_GETOBJECT`, and the host provider reads
+  the window with sent messages; both are served only while the app is
+  in `Poll` (section 9.2). A test that starts the client and then waits
+  for it on a channel hangs. So the test's main goroutine runs the
+  `Poll` loop, the client runs on its own goroutine and thread and
+  reports back by posting to the app queue (`App.Post`), and a deadline
+  fails the test instead of letting it hang;
 - on a separate OS thread initialized as a multithreaded apartment (the
   client threading page says a client must not call UIA from the UI
   thread of the window it inspects:
@@ -956,10 +1328,25 @@ like the macOS one, runs on Josh's PC:
   window handle, walk it, read properties, invoke a button, set a slider
   (exercises the amd64 trampoline), hit-test a point (the other
   trampoline), listen for a focus event;
-- assert the same things as the fake client.
+- assert the same things as the fake client, and that every reference
+  count is back at its start after the client lets go.
+
+The test client is client-side COM written in Go and needs care of its
+own: calling `IUIAutomationRangeValuePattern::SetValue(double)` through
+`syscall.SyscallN` passes the double correctly on 386 (two stack words)
+and on amd64 (the runtime copies the first four arguments into the XMM
+registers as well), but not on arm64, where `SyscallN` loads no
+floating-point register. On arm64 the client either gets a small
+test-only assembly helper or leaves that call to the hand check in
+Inspect. `ElementFromPoint` takes a `POINT` of two integers on the
+client side, so it needs nothing special; the UIA core turns it into
+the two doubles our provider receives.
 
 This is the test that proves the thunks, trampolines, allocator and
-threading. It is also the first thing to try under Wine, which has a
+threading, with two limits. It is in-process, and UIA may then take a
+shorter path than the cross-process one Narrator and NVDA use, so
+Inspect or Accessibility Insights, which are separate processes, stay
+part of gates A0 and A. And it cannot replace a screen reader. It is also the first thing to try under Wine, which has a
 partial `uiautomationcore`; a Wine pass would be evidence, not proof.
 
 ### 12.3 First run on real Windows: the open facts and their fallbacks
@@ -967,11 +1354,13 @@ partial `uiautomationcore`; a Wine pass would be evidence, not proof.
 | # | Question | Fallback if the answer is no |
 |---|---|---|
 | 1 | Does `UiaReturnRawElementProvider` work when the UI thread never initialized COM? | `CoInitializeEx` in the hook's first call |
-| 2 | Do free-threaded provider calls arrive and return correctly on UIA's threads, with Go callbacks? | `UseComThreading` (section 9.2) |
+| 2 | Do free-threaded provider calls arrive and return correctly on UIA's threads, with Go callbacks? (radui is the outlier here, section 9.2. Answered at gate A0.) | `UseComThreading` and a single-threaded apartment on the UI thread (section 9.2); every provider call then waits for `Poll` |
 | 3 | Do events raised from the adapter thread reach Narrator and NVDA? | raise from the UI thread: the hook also handles a private posted message and drains the queue there |
-| 4 | Does NVDA choose UIA for the window class `RaduiWindow`, and Narrator read it? | try answering every `WM_GETOBJECT` unfiltered (section 3.3) |
-| 5 | Do the trampolines work on amd64? on arm64 if a machine exists? | arm64 stays Experimental and says so |
-| 6 | Does `UiaDisconnectProvider` return promptly from the adapter thread? | skip disconnect, rely on `UIA_E_ELEMENTNOTAVAILABLE` |
+| 4 | Does NVDA choose UIA for the window class `RaduiWindow`, and Narrator read it, with every `WM_GETOBJECT` forwarded unfiltered (section 3.3)? | answer only `UiaRootObjectId`, as Microsoft's sample does, and leave the rest to `DefWindowProc` |
+| 5 | Do the trampolines deliver the exact doubles on amd64? on 386 under WOW64 (no trampoline, word forms)? on arm64 if a machine exists? (Answered at gate A0.) | arm64 stays Experimental and says so |
+| 6 | Does `UiaDisconnectProvider` return promptly from the adapter thread while the app is in `Poll`? | skip disconnect, rely on `UIA_E_ELEMENTNOTAVAILABLE` |
+| 7 | How long does Narrator wait when the app is busy (not in `Poll`) for 1 s: about 1 s, or does it give up on the window? Measure with a test app that sleeps in its loop. | none needed if it is about 1 s. If Narrator drops the window, document that apps must not block their loop, and consider waking the UI thread's message pump from the adapter |
+| 8 | Does closing the adapter with Narrator running return at once, and does the app exit cleanly (section 8.4)? | none: `Close` already does not wait; a failure here is a bug to fix |
 
 Tools for looking at the provider without a screen reader:
 Accessibility Insights for Windows
@@ -984,78 +1373,181 @@ and Inspect
 Sizes: S is up to half a day, M one to two days, L three to five days,
 for the role named. "Hand test" means Josh on a real Windows PC with
 Narrator and NVDA. Hand tests are batched into four sessions (gates A to
-D), not one per slice, because one person does them all.
+D), not one per slice, because one person does them all. Before them
+comes gate A0, which needs no screen reader.
 
 | # | Slice | Role, size | Depends on | Tests | Narrator/NVDA hand test |
 |---|---|---|---|---|---|
 | 1 | `internal/winhook` and the calls in `window.globalProc` | senior, S | none | unit test on Linux; window tests unchanged | No. Automated only. |
-| 2 | COM core, no tag: `variant`, GUIDs, `comObject`, method table, `oleAlloc` with fake, fake client harness, golden vtable table | senior, M. Junior: type the golden table and identifier constants from the SDK header, with the layout test | none | 12.1 items 1, 2 (IUnknown only), 3 | No |
-| 3 | Windows binding: DLL procs, real `oleAlloc`, `NewCallback` wrapping, trampolines for amd64 and arm64, 386 word forms | senior, M | 2 | cross-builds and vet for the three Windows targets; Linux tests of decoding | No screen reader. Needs the E2E run of slice 4. |
-| 4 | Adapter skeleton: `Open(ctx, *Options)`, `Update`, `Remove`, `Close`, `Active`; root and element providers (Simple, Fragment, FragmentRoot); role and property tables; geometry and hit test; `open_other.go` tag becomes `!linux && !darwin && !windows`; E2E test | senior, L. Junior: role-table test | 1, 3, and #5 merged (see question 7) | 12.1 items 2, 4, 6; 12.2 | **Yes, gate A.** First contact: table 12.3, then "Narrator and NVDA can move through examples/widgets and say each control's name and type". Short, about 30 minutes. This is the gate that can still change the design. |
-| 5 | Events: diff, adapter thread, focus, property and structure changes, disconnect | senior, M | 4 | 12.1 item 5; E2E focus event | **Yes, gate B** (with 6 and 7) |
+| 2 | COM core, no tag: `variant`, GUIDs, `comObject` with the fixed interface set per role, borrowed-reference and lock rules (sections 8.3, 9.2) with the call-out wrapper, method table, `oleAlloc` with fake, fake client harness, golden vtable table | senior, M. Junior: type the golden table and identifier constants from the SDK header, with the layout test | none | 12.1 items 1, 2 (IUnknown only), 3, 9, 10, 13 | No |
+| 3 | Windows binding: DLL procs, real `oleAlloc`, `NewCallback` wrapping, trampolines for amd64 and arm64 with their per-architecture files (section 10.1a), 386 word forms; the gate A0 smoke test | senior, M | 1 (for A0), 2 | cross-builds and `go vet` for the three Windows targets; Linux tests of decoding; the A0 test compiles on all three | **Gate A0** (no screen reader): the `RADUI_E2E=1` smoke test and a look in Inspect, see below |
+| 4 | Adapter skeleton: `Open(ctx, *Options)`, `Update`, `Remove`, `Close`, `Active`; root and element providers (Simple, Fragment, FragmentRoot); role and property tables; geometry and hit test; `open_other.go` tag becomes `!linux && !darwin && !windows`; full E2E test | senior, L. Junior: role-table test | 1, 3, gate A0 passed, and #5 merged (section 14, decision 7) | 12.1 items 2, 4, 6, 11; 12.2 | **Yes, gate A.** First contact: the rest of table 12.3, then "Narrator and NVDA can move through examples/widgets and say each control's name and type", and the same tree in Inspect or Accessibility Insights. Short, about 30 minutes. |
+| 5 | Events: split the Linux adapter's `diff` into a pure comparison plus emitters (section 7; the Linux tests are the guard and must pass unchanged), adapter thread, focus, property and structure changes, disconnect | senior, M | 4 | 12.1 item 5; `go test -race ./a11y` on Linux before and after the split; E2E focus event | **Yes, gate B** (with 6 and 7) |
 | 6 | Patterns A: Invoke, Toggle, ExpandCollapse, SelectionItem, Selection | senior, M. Junior: `patternsOf` table test | 4 | fake client per pattern | **Yes, gate B** |
-| 7 | Patterns B: Value, RangeValue | senior, S | 4 | fake client; E2E slider | **Yes, gate B**: one session for 5, 6, 7: focus is followed with Tab, state changes are spoken, buttons, checkboxes, radios, tabs, lists, trees, sliders and combo boxes can be operated from the screen reader |
+| 7 | Patterns B: Value (including the password rule, section 4.2), RangeValue | senior, S | 4 | fake client, 12.1 item 12; E2E slider | **Yes, gate B**: one session for 5, 6, 7: focus is followed with Tab, state changes are spoken, buttons, checkboxes, radios, tabs, lists, trees, sliders and combo boxes can be operated from the screen reader; a password field is announced as one and its content is not read |
 | 8 | Text: move the shared text helpers out of `atspi_linux.go` and `nsax_darwin.go` into an untagged file (no behaviour change, Linux and macOS tests are the guard), then `ITextProvider`, `ITextRangeProvider`, text events | senior, L | 7 | 12.1 items 2, 7 | **Yes, gate C.** The longest session: reading by character, word and line in a text field and a text area, selection, typing echo, in both screen readers. |
 | 9 | Tables: Grid, Table, GridItem, TableItem | senior, M | 6 | fake client | Yes, folded into gate D |
-| 10 | Announcements (alerts, tooltips, menus), package doc, `Options` doc comments, `docs/desktop-testing.md` Windows section (remove "Narrator reads nothing (#51)"), a `NARRATOR_CHECKLIST.md` modelled on `VOICEOVER_CHECKLIST.md`, DECISIONS.md lines, release notes | senior S for code; junior M for the checklist and docs | 5 | diff tests | **Yes, gate D:** the full numbered checklist. Passing it is what removes "Experimental". |
+| 10 | Announcements (alerts, tooltips, menus), package doc, `Options` doc comments, `docs/desktop-testing.md` Windows section (remove "Narrator reads nothing (#51)"), a `NARRATOR_CHECKLIST.md` modelled on `VOICEOVER_CHECKLIST.md`, DECISIONS.md lines for what the gates found, release notes | senior S for code; junior M for the checklist and docs | 5 | diff tests | **Yes, gate D:** the full numbered checklist. Passing it is what removes "Experimental". |
 
 Parallel work: 1 and 2 at once. After 4: slices 5, 6 and 7 touch
 different functions and can run side by side if each keeps to its own
-file (`uiaevents.go`, `uiapatterns.go`). 9 is independent of 8.
+file (`uiaevents.go`, `uiapatterns.go`); slice 5 alone touches
+`atspi_linux.go`. 9 is independent of 8. Slices 1 to 3 start now; slice
+4 waits for #5 (section 14, decision 7).
 
-Each slice builds for all seven targets and leaves Windows behaviour
+Each slice builds for every desktop target and leaves Windows behaviour
 unchanged until slice 4 switches `Open` over, so slices 1 to 3 are safe
-to merge before any hand test.
+to merge before any hand test: nothing reaches their code in a shipped
+build.
 
-## 14. Open questions and risks
+### 13.1 Gate A0: the riskiest unknowns, at the end of slice 3
 
-### Questions for the lead
+The first draft had its first contact with real Windows at gate A, after
+slice 4: about a week of work, and blocked on #5 as well. But three of
+the open facts in table 12.3 need neither `Open` nor #5: whether
+`UiaReturnRawElementProvider` works on a UI thread that never
+initialized COM (item 1), whether free-threaded Go callbacks work at all
+(item 2, where radui is the outlier), and whether the trampolines
+deliver their doubles (item 5). Gate A0 answers those three as soon as
+the code that they could break exists.
 
-1. **Exported API: none needed.** Confirm these doc-only changes:
-   `Options.Native` is "required on macOS and Windows" (today: "ignored
-   elsewhere"); on Windows `OnRequest` and `OnActive` run on the
-   adapter's goroutine, `Update`/`Remove`/`Close` may be called from any
-   one goroutine; the package doc lists Windows. `Open` on Windows fails
-   with an error wrapping `ErrUnsupported` when `Native` is nil, as on
-   macOS. `go run ./internal/apicompat -only-breaks` should stay at 0.
-2. **Where the COM and DLL code lives.** PLAN.md plans a `sys/com` in
-   radlib for OLE drag and drop and `IFileDialog`. That is client-side
-   COM (calling objects); this is server-side (being called). Proposal:
-   keep everything unexported in `a11y` now, and move the shared parts
-   (`variant`, GUID, BSTR, vtable building) to `sys/com` when that
-   package is designed, with this code as its second user.
-3. **Scroll pattern.** Needs additive exported fields on `a11y.Node` and
-   a request kind. In or out of 1.0? This design leaves it out.
-4. **Go assembly in radui.** Two small `.s` files (amd64, arm64) would be
-   the first in radui-go; radlib's `sys/ffi` has them already. Without
-   them, hit testing and `RangeValue.SetValue` cannot work on 64-bit
-   Windows, so the alternative is to ship without mouse and touch
-   exploration and without setting sliders from the screen reader.
-5. **Panics in callbacks**: re-raise on the adapter goroutine (proposed),
-   or swallow and return an error to UIA?
-6. **`window` change**: about six lines in `globalProc` plus the
-   internal package (proposed), or subclassing from `a11y` with no
-   change to `window`?
-7. **Order against radui #5.** Slices 1 to 3 do not touch `Open`. Slice 4
-   should start after `feat/5-a11y-open-ctx` merges, so it is written
-   once against `Open(ctx, *Options)`.
-8. **32-bit.** DECISIONS.md has "64-bit only" at 2026-12-11 8:45 AM and
-   its reversal at 5:43 PM the same day; PROJECT.md says 32-bit is
-   supported. This design follows PROJECT.md and covers 386. Nobody may
-   have a 32-bit Windows with a screen reader to test on; windows/386 on
-   64-bit Windows (WOW64) is the realistic test.
+What it is: a test in package `a11y`, behind `RADUI_E2E=1`, Windows
+only, built from slices 1 to 3 and nothing else.
+
+- A window from package `window`, and a **hard-coded provider**: a root
+  and one child that serves RangeValue, written directly on the COM
+  core (no `Tree`, no `Open`, no adapter), returned from the
+  `internal/winhook` hook.
+- A real UIA client (`CUIAutomation`) on its own multithreaded-apartment
+  thread, while the test's main goroutine stays in `Poll` (section
+  12.2). It gets the element from the window handle, walks to the
+  child, reads its name and control type, calls
+  `RangeValue.SetValue(0.375)` and `ElementFromPoint` with known
+  coordinates, and lets go of everything.
+- The provider records what arrived and on which thread. The test
+  asserts the exact double in `SetValue`, the exact `x` and `y` in
+  `ElementProviderFromPoint`, that navigation and pattern calls arrived
+  off the UI thread (calls made from inside
+  `UiaReturnRawElementProvider` are on it, as expected), and that all
+  reference counts are back at their start (which also checks the
+  borrowed-reference rule against the real core). On arm64 the
+  `SetValue` call comes from Inspect instead (section 12.2).
+- Then by hand, about 15 minutes on Josh's PC: open the same test
+  window in Inspect or Accessibility Insights (a separate process, so
+  the cross-process path is exercised), see the root and the child with
+  their properties, hover the child (hit testing through the
+  trampoline), set the range value from the tool. Run it as
+  `windows/amd64` and again as `windows/386` on the same PC (WOW64); on
+  arm64 if a machine exists.
+
+It costs no calendar time: slice 4 is waiting for #5 anyway. Its result
+goes into DECISIONS.md (which of items 1, 2 and 5 held, which fallback
+was taken), and slice 4 does not start on top of slice 3 until it has
+passed or the fallback is in.
+
+**Why a Go self-call is not a substitute.** It is tempting to test a
+trampoline without Windows' help by calling the vtable slot from Go with
+`syscall.SyscallN` and checking what the callback received. That test
+proves nothing:
+
+- On amd64, `SyscallN` copies each of the first four arguments into the
+  integer register **and** into the matching XMM register
+  (`internal/runtime/syscall/windows/asm_windows_amd64.s` in go1.26.12:
+  "Floating point arguments are passed in the XMM registers. Set them
+  here in case any of the arguments are floating point values"). So the
+  bits of `x` are already in RDX when the trampoline runs, its move
+  from XMM1 changes nothing, and the test passes with the trampoline
+  deleted. A real caller compiled for the platform convention puts a
+  double argument in XMM1 only, and leaves RDX holding whatever it held
+  before.
+- On arm64, `SyscallN` loads no floating-point register at all, so a
+  self-call cannot put a double where the trampoline looks for it. The
+  test would fail with a correct trampoline, or pass by accident on
+  stale register contents.
+- And it could only ever run on Windows, so it would not be in CI
+  either.
+
+Only a caller that follows the C calling convention shows that the
+moves are right, and the UIA core is such a caller. That is why the
+trampolines are proved at gate A0, on real Windows, and why CI's part is
+limited to "assembles, links and matches its declarations" (section
+10.1a).
+
+## 14. Decisions and risks
+
+### Decisions
+
+The first draft asked the lead eight questions. They were answered in
+issue #51, comment 5775 (2026-12-12), and are decisions now. Do not
+reopen one without new evidence. The matching lines are in DECISIONS.md.
+
+1. **Exported API: none changes; documentation only.** `Options.Native`
+   is required on Windows as on macOS, and `Open` returns an error
+   wrapping `ErrUnsupported` when it is nil. The doc comments change:
+   `Native` is "required on macOS and Windows"; on Windows `OnRequest`
+   and `OnActive` run on the adapter's goroutine and
+   `Update`/`Remove`/`Close` may be called from any one goroutine; the
+   package doc lists Windows. `go run ./internal/apicompat -only-breaks`
+   stays at 0.
+2. **Where the COM code lives.** It stays unexported in `a11y` for now.
+   When radlib has a `sys/com` package (PLAN.md plans one for OLE drag
+   and drop and `IFileDialog`), the shared parts (`variant`, GUID, BSTR,
+   vtable building) move there **through a radlib PR**, and `a11y`
+   imports them. Nothing is copied between the repositories outside that
+   PR.
+3. **Scroll pattern: out of 1.0.** `IScrollProvider` needs new fields on
+   `a11y.Node` and a request kind. Those are additive, so they can come
+   in a minor release after 1.0 without breaking anything (section 6.3).
+4. **Go assembly is allowed.** The trampolines are pure Go toolchain
+   input with no cgo, and radlib's `sys/ffi` already ships `.s` files.
+   Conditions: keep them minimal, and have tests that compile on every
+   architecture. Section 10.1a is the plan for that: one small `.s` file
+   per 64-bit architecture, Go declarations beside each, a 386 stub, an
+   untagged test, and CI's `desktop` job building and vetting
+   `windows/amd64`, `windows/386` and `windows/arm64` on every push.
+5. **Panics inside COM callbacks:** recover, return `E_FAIL` to UIA, and
+   re-raise on the adapter goroutine (section 8.5).
+6. **The `window` hook.** `window.globalProc` calls into the internal
+   package (section 3.2). Subclassing the HWND from `a11y` stays the
+   fallback.
+7. **Order.** Slices 1 to 3 start now. Slice 4 waits for #5 (owned by
+   the 1.0 lead) to merge, so it is written once against
+   `Open(ctx, *Options)`.
+8. **32-bit is supported and required for 1.0** (PROJECT.md on main).
+   `windows/386` is covered throughout: the stdcall word counts in
+   section 10, the layout tests, the native linux/386 test step, CI's
+   build and vet, and the WOW64 run at gate A0. A 32-bit Windows
+   installation with a screen reader may not be available to anyone;
+   the 386 build on 64-bit Windows is the test that will actually be
+   run, and the release notes say so.
+
+Decided in review (#51 comment 5807) and binding on the slices in the
+same way:
+
+9. **References:** only out-parameters carry a new reference;
+   `UiaReturnRawElementProvider`, every other `Uia...` call and
+   `SafeArrayPutElement` borrow (section 8.3).
+10. **Locks:** nothing calls out of Go, including `Release` of our own
+    objects, with any of our locks held; `live` has its own leaf mutex
+    (sections 8.2, 9.2).
+11. **`QueryInterface`** answers a fixed set per role;
+    `GetPatternProvider` checks state (section 4.2).
+12. **Gate A0** at the end of slice 3 comes before anything is built on
+    the Windows binding (section 13.1).
 
 ### Risks
 
 1. **Nothing here has run on Windows.** Table 12.3 is the list of facts
-   that could force a change. Gate A exists to find out early, after
-   about a week of work rather than at the end.
+   that could force a change. Gate A0 finds out about the three riskiest
+   (COM on the UI thread, free-threaded callbacks, trampolines) at the
+   end of slice 3; gate A covers the rest after slice 4.
 2. **A wrong vtable slot or 386 word count crashes the process, or the
    screen reader's view of it.** Mitigation: the golden table test, and
    the E2E client before any screen reader.
-3. **windows/arm64 may never be hand-tested.** It builds and its
-   trampoline is four instructions, but it stays Experimental until
-   someone runs it.
+3. **windows/arm64 may never be hand-tested.** It builds, is vetted in
+   CI, and its trampoline is four instructions, but whether the moves
+   are right is unproved until someone runs gate A0 on an arm64 machine.
+   It stays Experimental until then.
 4. **Native popups** (`desk/win-popups`, not merged) put menus in their
    own HWNDs while their nodes stay in the parent window's tree. Keyboard
    use works (focus events name the element). Mouse and touch exploration
@@ -1063,18 +1555,23 @@ to merge before any hand test.
    item under the pointer is not read. Fix later by having the popup's
    HWND answer with a root that delegates to the owning tree.
 5. **NVDA and MSAA.** NVDA uses UIA for a window when it finds a
-   server-side provider; some older tools use only MSAA and will see the
-   default window. Question 4 of table 12.3.
-6. **A slow or hung client** can delay the adapter thread. The queue is
-   bounded and `Close` gives up after two seconds, so the app is not
-   held; events may be dropped to a full re-read.
-7. **A second Adapter in one process** shares the hook and the per-HWND
+   server-side provider; some older tools use only MSAA. With unfiltered
+   forwarding (section 3.3) UIA can answer them from our provider, but
+   they do not make the adapter active by themselves. Item 4 of table
+   12.3.
+6. **A busy app delays the screen reader.** Requests for the root, the
+   host provider's window reads and event delivery are handled only
+   while the app is in `Poll` (section 9.2). An app that blocks its loop
+   blocks its screen-reader users for as long. Item 7 of table 12.3
+   measures it.
+7. **A slow or hung client** can delay the adapter thread. The queue is
+   bounded and `Close` does not wait for UIA (section 8.4), so the app
+   is not held; events may be dropped to a full re-read.
+8. **A second Adapter in one process** shares the hook and the per-HWND
    roots; each window belongs to the adapter that last sent it a tree.
    Supported but untested by widget, which opens one.
-8. **Identifier tables written from memory** (control types, property and
-   event IDs, the `ITextRangeProvider` IID and method order). Slice 2's
-   junior task replaces every one from the SDK header before any code
-   uses it.
+9. **Free-threaded is the road less travelled** (section 9.2). If gate
+   A0 fails on it, the fallback costs responsiveness, not a redesign.
 
 ## 15. Sources
 
@@ -1104,14 +1601,69 @@ Read in this sitting (2026-12-12):
   taken from it, and the implementation must be written from the
   Microsoft documentation and SDK header):
   https://mingw.googlesource.com/mingw-w64/+/refs/heads/v14.x/mingw-w64-headers/include/uiautomationcore.idl
-- Go: `runtime/syscall_windows.go` and `runtime/wincallback.go` of
-  go1.26.12 (callback argument rules, the limit of 2000 callbacks).
+- Go: `runtime/syscall_windows.go`, `runtime/wincallback.go` and
+  `runtime/zcallback_windows.go` of go1.26.12 (callback argument rules,
+  the limit of 2000 callbacks), and
+  `internal/runtime/syscall/windows/asm_windows_amd64.s` and
+  `asm_windows_arm64.s` (what `SyscallN` loads into which registers,
+  section 13.1).
+
+Added in the revision, from the review (#51 comment 5807). The reviewer
+could not reach learn.microsoft.com either and read Microsoft's own
+documentation sources instead; the passages quoted in this document were
+re-read from those copies in this sitting:
+
+- Microsoft's documentation sources on GitHub, `MicrosoftDocs/sdk-api`
+  (`ProviderOptions`, `UiaReturnRawElementProvider` and its Remarks on
+  filtering, `UiaDisconnectProvider`, `UiaRaiseAutomationEvent`,
+  `UiaRaiseStructureChangedEvent`, `GetRuntimeId`,
+  `get_BoundingRectangle`) and `MicrosoftDocs/win32` (the `WM_GETOBJECT`
+  how-to sample, the control type pages for Edit and Window, the
+  threading page).
+- Chromium, `ui/accessibility/platform/ax_platform_node_win.cc`: sets
+  `ProviderOptions_UseComThreading`, maps its dialog role to the Window
+  control type, answers `UIA_FullDescriptionPropertyId`. Facts about
+  what a shipping provider does; no code taken.
+- Wine's `uiautomationcore` (IDL, header and implementation): that a
+  UIA core takes its own reference on the provider it is handed, calls
+  the provider during `UiaReturnRawElementProvider`, and honours
+  `UseComThreading`; and the value of `UIA_E_NOTSUPPORTED`. **Facts
+  only.** Wine is LGPL. Nothing from it is copied or adapted into this
+  document or may be into the code, and the implementation is written
+  from Microsoft's documentation and the SDK header.
+- `.forgejo/workflows/ci.yml` on main 02f5569 (the `desktop` job).
 
 Cited but not opened in this sitting (addresses follow the same scheme as
 the pages above and were not fetched; the sandbox blocks direct access to
 learn.microsoft.com, and only the pages listed above were read through
 the search tool): the per-interface pages in section 4, the identifier
 pages in sections 5 and 7, the OLE Automation function pages in section
-11, the three calling-convention pages in section 10, and the
-`winuser.h` pages. Slice 2 should open each one while typing the
-constants and fix any address that has moved.
+11 (including `SafeArrayPutElement`), the three calling-convention pages
+in section 10, and the `winuser.h` pages. Slice 2 should open each one
+while typing the constants and fix any address that has moved.
+
+## 16. What the revision changed
+
+For readers of the first draft (43770f8). Each item names the review
+comment's number (#51 comment 5807) or the lead's answer (comment 5775).
+
+| Where | Change | From |
+|---|---|---|
+| 8.3, 3.3, 4.1, 4.3, 11 | Only out-parameters carry a new reference. `UiaReturnRawElementProvider`, all `Uia...` calls and `SafeArrayPutElement` borrow. Test over 100 `WM_GETOBJECT`s | review 1 |
+| 9.2, 3.3, 8.2, 8.3, 8.4, 9.1 | Lock rule widened to every lock and every call out, `Release` included; `live` has its own leaf mutex; no nested locks; collect under the lock, release after | review 2 |
+| 8.5 | `E_FAIL`, not `E_UNEXPECTED` | lead 5 |
+| 10.1a, 12.1 | Per-architecture trampoline files and tests; what CI proves | lead 4, review 3 |
+| 14 | Questions rewritten as decisions; DECISIONS.md lines added now, not in slice 10 | lead 1 to 8, review 3 |
+| 9.2, 8.4, 12.3 | Calls are reliably handled only while the app is in `Poll`; `Close` does not wait for UIA; latency row | review 4 |
+| 9.2, 1 | Free-threaded is stated as the outlier; `UseComThreading` fallback and its cost | review 5 |
+| 4.2, 8.1, 5.1 | Fixed `QueryInterface` set per role; `GetPatternProvider` checks state | review 6 |
+| 4.2, 5.1 | Password serves Value with `get_Value` returning an error; Text gaps recorded | review 7 |
+| 13, 13.1 | Gate A0 at the end of slice 3; why a Go self-call cannot prove a trampoline | review 8 |
+| 12.2 | E2E keeps the app goroutine in `Poll`; in-process limits; arm64 client note | review 9 |
+| 3.3, 12.3 | Unfiltered `WM_GETOBJECT` forwarding is the default, filtered the fallback | nit 10: taken |
+| 5.1, 5.2 | `RoleDialog` as Window without Window/Transform patterns recorded as a deviation, with the additive fix named | nit 11: deviation recorded; `IWindowProvider` not served, reasons in 5.1 |
+| 4.3 | Reference on the reserved not-supported value | nit 12: taken |
+| 5.2 | `UIA_FullDescriptionPropertyId` | nit 13: not for 1.0, reason in 5.2 |
+| 12.2, 10.1a | CI statement kept and sourced: main's `desktop` job does vet all three Windows targets | nit 14: checked against main, the sentence was right |
+| 7, 13 | `diff` is a method that emits; slice 5 splits it under the Linux tests | nit 15: taken |
+| throughout | "(from memory)" markers removed | nit 16: taken |

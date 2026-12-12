@@ -62,23 +62,26 @@ type x11Dnd struct {
 
 	// escKey is the key code of the Escape press that cancelled a drag,
 	// whose auto-repeat presses and release are not reported either; 0
-	// when none. See escFocusIn.
+	// when none. See escKeymap.
 	escKey uint8
 }
 
-// escFocusIn runs at every FocusIn on the app's windows. The release of
-// the Escape that cancelled a drag may have gone to another client with
-// the focus, and without it the next Escape would be taken for it and
-// swallowed (N10 of #47 comment 6430). The key may also still be held,
-// with the focus moved to another of the app's windows, and then its
-// auto-repeat presses must still be swallowed (N16 of #47 comment 6444).
-// So escKey is cleared only when the server says the key is up.
-func (b *x11Backend) escFocusIn() {
-	kc := b.dnd.escKey
-	if kc == 0 {
-		return
-	}
-	if keys, err := b.c.QueryKeymap(); err != nil || keys[kc/8]&(1<<(kc%8)) == 0 {
+// escKeymap runs at every KeymapNotify, which the server sends right
+// after each FocusIn (and EnterNotify) on the app's top-level windows.
+// The release of the Escape that cancelled a drag may have gone to
+// another client with the focus, and without it the next Escape would be
+// taken for it and swallowed (N10 of #47 comment 6430). The key may also
+// still be held, with the focus moved to another of the app's windows,
+// and then its auto-repeat presses must still be swallowed (N16 of #47
+// comment 6444). So escKey is cleared only when the server says the key
+// is up. The KeymapNotify holds the key state of when the focus came,
+// not of when the app gets to the event: a QueryKeymap then, as before,
+// saw a new Escape pressed while the app was busy as the old one still
+// held, and swallowed it (N19 of #76 comment 6486). If the key was up
+// then, its release came before, so it was either reported to the app
+// (which cleared escKey) or went elsewhere.
+func (b *x11Backend) escKeymap(keys [32]byte) {
+	if kc := b.dnd.escKey; kc != 0 && keys[kc/8]&(1<<(kc%8)) == 0 {
 		b.dnd.escKey = 0
 	}
 }

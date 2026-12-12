@@ -587,6 +587,50 @@ func TestX11DragEscapeFocusE2E(t *testing.T) {
 	}
 }
 
+// TestX11DragEscapeBusyFocusE2E (N19 of #76 comment 6486): as
+// TestX11DragEscapeFocusE2E, but the app is busy when the focus comes
+// back and a new Escape is pressed, so it reads the FocusIn only while
+// that new Escape is held. The key state that counts is the one when the
+// focus came back, so the new Escape is reported.
+func TestX11DragEscapeBusyFocusE2E(t *testing.T) {
+	r := newDragRig(t, nil)
+	esc := x11FindKey(r.a.be.(*x11Backend), 0xff1b)
+	t.Cleanup(func() { r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0); r.ctl.Sync() })
+	r.overTarget(t)
+	r.ctl.SetInputFocus(r.id)
+	r.ctl.FakeInput(x11.EvKeyPress, esc, 0, 0)
+	r.ctl.Sync()
+	if e := r.app.dragEnd(t); e.Action != DragNone {
+		t.Errorf("Escape: %v", e.Action)
+	}
+	r.release()
+	r.ctl.SetInputFocus(r.tgt)
+	r.ctl.Sync()
+	time.Sleep(100 * time.Millisecond)
+	r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0)
+	r.ctl.Sync()
+	r.app.drain()
+	// The app's handler of the pointer event takes 400 ms. Meanwhile
+	// the focus comes back and Escape is pressed again; it is released
+	// after the app has read the FocusIn, within the 660 ms before the
+	// server's auto-repeat.
+	r.app.stallNext(400 * time.Millisecond)
+	r.moveTo(150, 150)
+	r.pointerIn(t, "pointer event to stall on")
+	r.ctl.SetInputFocus(r.id)
+	r.ctl.FakeInput(x11.EvKeyPress, esc, 0, 0)
+	r.ctl.Sync()
+	time.Sleep(500 * time.Millisecond)
+	r.ctl.FakeInput(x11.EvKeyRelease, esc, 0, 0)
+	r.ctl.Sync()
+	for _, pressed := range []bool{true, false} {
+		r.app.next(t, "Escape key event pressed while the app was busy", func(e Event) bool {
+			k, ok := e.(KeyEvent)
+			return ok && k.Key == KeyEscape && k.Pressed == pressed && !k.Repeat
+		})
+	}
+}
+
 // TestX11DragEscapeRepeatE2E (N16 of #47 comment 6444): while the
 // Escape that cancelled a drag is held, the focus moves to another of
 // the app's windows. The key's auto-repeat presses there are not a new

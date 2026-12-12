@@ -56,6 +56,7 @@ const (
 	EnterWindowMask      = 1 << 4
 	LeaveWindowMask      = 1 << 5
 	PointerMotionMask    = 1 << 6
+	KeymapStateMask      = 1 << 14
 	ExposureMask         = 1 << 15
 	StructureNotifyMask  = 1 << 17
 	SubstructureNotify   = 1 << 19

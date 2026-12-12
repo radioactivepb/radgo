@@ -372,26 +372,14 @@ func TestSelectionConvertAt(t *testing.T) {
 	}
 }
 
-func TestQueryKeymap(t *testing.T) {
-	c := fakeServer(t, func(req []byte, seq uint16, w io.Writer) {
-		if req[0] != opQueryKeymap {
-			return
-		}
-		r := make([]byte, 40)
-		r[0] = 1
-		le.PutUint16(r[2:], seq)
-		le.PutUint32(r[4:], 2)
-		r[8+9/8] |= 1 << (9 % 8) // key code 9
-		r[8+255/8] |= 1 << (255 % 8)
-		w.Write(r)
-	})
-	keys, err := c.QueryKeymap()
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestDecodeKeymap(t *testing.T) {
+	ev := make([]byte, 32)
+	ev[0] = EvKeymapNotify
+	ev[9/8] |= 1 << (9 % 8) // key code 9
+	ev[255/8] |= 1 << (255 % 8)
 	var want [32]byte
 	want[1], want[31] = 0x02, 0x80
-	if keys != want {
+	if keys := DecodeKeymap(ev); keys != want {
 		t.Errorf("keys % x, want % x", keys, want)
 	}
 }

@@ -210,3 +210,66 @@ func multiple2(g uint32) []byte {
 	u16(int(g))
 	return l
 }
+
+var (
+	fuzzVarOnce sync.Once
+	fuzzVarSF   *sfnt.Font
+)
+
+// fuzzVarBase is the FeatureVariations test font at an instance where
+// GPOS anchors vary and a FeatureVariations record is chosen.
+func fuzzVarBase(t testing.TB) *sfnt.Font {
+	fuzzVarOnce.Do(func() {
+		b, err := os.ReadFile("testdata/notosansmono-vf-featvar.ttf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sf, err := sfnt.Parse(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fuzzVarSF = sf.Instance(sfnt.Variation{Tag: "wght", Value: 900}, sfnt.Variation{Tag: "wdth", Value: 75})
+	})
+	return fuzzVarSF
+}
+
+// fuzzVarLayout is fuzzLayout on the variable font: set replaces a table,
+// then FeatureVariations are chosen again as NewFont does.
+func fuzzVarLayout(f *testing.F, set func(*Font, data), seeds ...[]byte) {
+	for _, s := range seeds {
+		if s != nil {
+			f.Add(s)
+		}
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		font := NewFont(fuzzVarBase(t))
+		set(font, data(b))
+		font.gsub.selectVariations(font)
+		font.gpos.selectVariations(font)
+		checkShape(t, font)
+	})
+}
+
+// FuzzVariableGSUB fuzzes GSUB with its FeatureVariations and condition
+// sets, evaluated at an instance.
+func FuzzVariableGSUB(f *testing.F) {
+	sf := fuzzVarBase(f)
+	fuzzVarLayout(f, func(font *Font, b data) { font.gsub = parseLayout(b, false) }, sf.Table("GSUB"))
+}
+
+// FuzzVariableGPOS fuzzes GPOS at an instance: device and VariationIndex
+// tables in value records and anchors.
+func FuzzVariableGPOS(f *testing.F) {
+	sf := fuzzVarBase(f)
+	fuzzVarLayout(f, func(font *Font, b data) { font.gpos = parseLayout(b, true) }, sf.Table("GPOS"))
+}
+
+// FuzzVariableGDEF fuzzes GDEF, including its item variation store, at an
+// instance.
+func FuzzVariableGDEF(f *testing.F) {
+	sf := fuzzVarBase(f)
+	fuzzVarLayout(f, func(font *Font, b data) {
+		font.gdef = parseGDEF(b)
+		font.scalars = font.gdef.store.Scalars(font.coords)
+	}, sf.Table("GDEF"))
+}

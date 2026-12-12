@@ -296,3 +296,259 @@ func textFieldWith(s string) *TextField {
 	f.SetText(s)
 	return f
 }
+
+// imeList is a List of 20 TextField rows bound to data, as an app would
+// write it: Row rebinds a recycled field with SetText, and OnChange
+// writes the row the field is bound to.
+type imeList struct {
+	l    *List
+	data []string
+	row  map[*TextField]int
+}
+
+func newIMEList() *imeList {
+	il := &imeList{row: map[*TextField]int{}}
+	for i := 0; i < 20; i++ {
+		il.data = append(il.data, fmt.Sprintf("row%d", i))
+	}
+	il.l = NewList(20, nil)
+	il.l.RowHeight = 30
+	il.l.Row = func(i int, reuse Widget) Widget {
+		f, ok := reuse.(*TextField)
+		if !ok {
+			f = NewTextField("")
+			f.OnChange = func(s string) { il.data[il.row[f]] = s }
+		}
+		il.row[f] = i
+		f.SetText(il.data[i])
+		return f
+	}
+	return il
+}
+
+// field returns the field showing row i.
+func (il *imeList) field(t *testing.T, i int) *TextField {
+	t.Helper()
+	f, ok := il.l.rows[i].(*TextField)
+	if !ok {
+		t.Fatalf("row %d has no field", i)
+	}
+	return f
+}
+
+// check fails unless every row but 2 holds its first text, in the data
+// and in the fields shown, and row 2 holds want.
+func (il *imeList) check(t *testing.T, want string) {
+	t.Helper()
+	for i, s := range il.data {
+		w := fmt.Sprintf("row%d", i)
+		if i == 2 {
+			w = want
+		}
+		if s != w {
+			t.Errorf("data[%d] = %q, want %q", i, s, w)
+		}
+		if f, ok := il.l.rows[i].(*TextField); ok && f.Text() != w {
+			t.Errorf("field of row %d shows %q, want %q", i, f.Text(), w)
+		}
+	}
+}
+
+// TestIMEListRecycledRow checks review 6089 B1: a List row dropped while
+// its field is composing must not hand the composed text to the row the
+// recycled field is bound to next.
+//
+// Outside an event the commit is delivered when the List call that
+// dropped the row returns, so it reaches row 2's own field while it is
+// still bound to row 2, as a native control commits on losing the focus.
+func TestIMEListRecycledRow(t *testing.T) {
+	host := &imeLogHost{testHost: newTestHost(400, 300)}
+	r := NewRoot(host, testTheme(t, Light))
+	il := newIMEList()
+	r.SetContent(il.l)
+	r.Frame()
+	composeIn(t, r, host, il.field(t, 2))
+
+	il.l.SetCount(0)
+	il.l.ScrollToRow(0)
+	il.l.SetCount(20)
+	il.l.ScrollToRow(0)
+	r.Frame()
+	il.check(t, "row2にほん")
+	if len(r.commits) != 0 {
+		t.Errorf("%d commits still queued", len(r.commits))
+	}
+	if len(host.log) == 0 || host.log[0] != "disable" {
+		t.Errorf("host calls %q, want a disable first", host.log)
+	}
+}
+
+// TestIMEListRecycledRowInEvent is the same inside an event handler (a
+// search box's callback, here a button's OnClick): user code can't run
+// until the handler returns, and by then the field shows another row's
+// text, so the commit is dropped. No row gets it.
+func TestIMEListRecycledRowInEvent(t *testing.T) {
+	host := &imeLogHost{testHost: newTestHost(400, 300)}
+	r := NewRoot(host, testTheme(t, Light))
+	il := newIMEList()
+	btn := NewButton("reload", nil)
+	btn.OnClick = func() {
+		il.l.SetCount(0)
+		il.l.ScrollToRow(0)
+		il.l.SetCount(20)
+		il.l.ScrollToRow(0)
+	}
+	r.SetContent(Column(btn, il.l))
+	r.Frame()
+	composeIn(t, r, host, il.field(t, 2))
+
+	// Not a click: that would move the focus and commit into row 2
+	// before OnClick runs.
+	r.hold()
+	btn.OnClick()
+	r.release()
+	r.Frame()
+	il.check(t, "row2")
+	if len(r.commits) != 0 {
+		t.Errorf("%d commits still queued", len(r.commits))
+	}
+}
+
+// TestIMEListRowDroppedInLayout checks review 6089 S1: a row dropped by
+// the layout pass of a Frame gets its commit in that Frame, not at the
+// next input event.
+func TestIMEListRowDroppedInLayout(t *testing.T) {
+	host := &imeLogHost{testHost: newTestHost(400, 300)}
+	r := NewRoot(host, testTheme(t, Light))
+	il := newIMEList()
+	r.SetContent(il.l)
+	r.Frame()
+	f := il.field(t, 2)
+	composeIn(t, r, host, f)
+
+	il.l.SetCount(1) // row 2 leaves in the next layout
+	r.Frame()
+	if len(r.commits) != 0 {
+		t.Errorf("%d commits still queued after Frame", len(r.commits))
+	}
+	if il.data[2] != "row2にほん" {
+		t.Errorf("data[2] = %q, want the commit delivered in the Frame", il.data[2])
+	}
+	if f.ed.preedit != "" {
+		t.Errorf("dropped field still shows preedit %q", f.ed.preedit)
+	}
+	if d := r.Deadline(); d == 0 {
+		r.Frame()
+		if d = r.Deadline(); d == 0 {
+			t.Error("Root never settles after the commit")
+		}
+	}
+}
+
+// TestIMEDeadlineWithQueuedCommit checks the safety net of S1: a commit
+// in the queue makes Deadline ask for a Frame, and Frame delivers it.
+func TestIMEDeadlineWithQueuedCommit(t *testing.T) {
+	host := &imeLogHost{testHost: newTestHost(400, 200)}
+	r := NewRoot(host, testTheme(t, Light))
+	r.SetContent(NewLabel("x"))
+	r.Frame()
+	if d := r.Deadline(); d == 0 {
+		t.Fatalf("Deadline %v before the test", d)
+	}
+	ran := false
+	r.commits = append(r.commits, func() { ran = true })
+	if d := r.Deadline(); d != 0 {
+		t.Errorf("Deadline %v with a commit queued, want 0", d)
+	}
+	r.Frame()
+	if !ran {
+		t.Error("Frame did not deliver the queued commit")
+	}
+}
+
+// TestIMEClickRemovedByCommit checks review 6089 B2: composing in a
+// search box whose OnChange filters the rows, a click on a field in a
+// row must not reach a widget the commit's OnChange removed.
+func TestIMEClickRemovedByCommit(t *testing.T) {
+	for _, target := range []string{"field", "button"} {
+		t.Run(target, func(t *testing.T) {
+			host := &imeLogHost{testHost: newTestHost(400, 300)}
+			r := NewRoot(host, testTheme(t, Light))
+			q := NewTextField("")
+			var hit Widget = textFieldWith("result")
+			if target == "button" {
+				hit = NewButton("result", nil)
+			}
+			rows := Column(hit)
+			changes := 0
+			q.OnChange = func(string) {
+				changes++
+				rows.SetChildren() // the filter leaves no row
+			}
+			r.SetContent(Column(q, rows).WithPadding(Pad(10)))
+			r.Frame()
+			composeIn(t, r, host, q)
+
+			c := hit.WidgetBase().WindowRect()
+			click(r, c.X+c.W/2, c.Y+c.H/2) // panicked in TextField.inner
+			r.Frame()
+			if q.Text() != "にほん" || changes != 1 {
+				t.Errorf("search box %q after %d changes, want the preedit committed once", q.Text(), changes)
+			}
+			if hit.WidgetBase().Root() != nil {
+				t.Error("the removed row still has the root")
+			}
+			if f := r.Focus(); f != nil {
+				t.Errorf("focus on %T, want none: the clicked widget is gone", f)
+			}
+			if hit.WidgetBase().focused || q.focused {
+				t.Error("a widget still paints as focused")
+			}
+			if r.capture != nil {
+				t.Errorf("capture left on %T", r.capture)
+			}
+			// The search box works again.
+			q.Focus()
+			r.Frame()
+			r.Handle(window.IMEEvent{Commit: "x", CursorBegin: -1, CursorEnd: -1})
+			if q.Text() != "にほんx" {
+				t.Errorf("search box %q after typing again", q.Text())
+			}
+		})
+	}
+}
+
+// TestIMECommitSurvivesFocusPanic checks review 6089 N1: when the new
+// widget's FocusEvent handler panics, the old field still gets the text
+// it showed, and the Root is not left holding.
+func TestIMECommitSurvivesFocusPanic(t *testing.T) {
+	host := &imeLogHost{testHost: newTestHost(400, 200)}
+	r := NewRoot(host, testTheme(t, Light))
+	a := textFieldWith("a")
+	p := NewTextField("")
+	p.focusHook = func(focused bool) {
+		if focused {
+			panic("focus handler")
+		}
+	}
+	r.SetContent(Column(a, NewLabel("x")).WithPadding(Pad(10)))
+	r.Frame()
+	composeIn(t, r, host, a)
+	// Attached after composing: SetContent of a new tree would end it.
+	r.Content().WidgetBase().Add(p)
+
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("no panic from the focus handler")
+			}
+		}()
+		r.SetFocus(p)
+	}()
+	if a.Text() != "aにほん" {
+		t.Errorf("old field %q, want the preedit committed despite the panic", a.Text())
+	}
+	if r.batch != 0 || len(r.commits) != 0 {
+		t.Errorf("batch %d, %d commits queued after the panic", r.batch, len(r.commits))
+	}
+}

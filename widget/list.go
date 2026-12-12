@@ -216,6 +216,13 @@ func (l *List) syncRows() {
 	if l.Row == nil {
 		return
 	}
+	// A row dropped while its field is composing queues a commit (see
+	// Root.endComposition). Outside an event or layout pass it is
+	// delivered when this call returns, before a later call can bind
+	// the spare field to another row.
+	r := l.root
+	r.hold()
+	defer r.release()
 	first, last := l.visible()
 	for i, w := range l.rows {
 		if i < first || i >= last {

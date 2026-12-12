@@ -52,13 +52,25 @@ func frameHeader(op, data byte, n int, maxUnits uint32, big bool) ([]byte, bool)
 	return le.AppendUint32([]byte{op, data, 0, 0}, uint32(units+1)), true
 }
 
+// maxPacket is the longest reply or event accepted from the server.
+// Nothing this package asks for comes near it (the largest are a 1 MiB
+// property and the keymap); a longer length means a broken or hostile
+// server, and trusting it would allocate gigabytes or, on 32-bit,
+// overflow int.
+const maxPacket = 64 << 20
+
 // packetLen returns the full length of the packet whose first 32 bytes
-// are hdr: replies and GenericEvents carry extra 4-byte units.
-func packetLen(hdr []byte) int {
+// are hdr: replies and GenericEvents carry extra 4-byte units. It
+// returns false if the length is past maxPacket.
+func packetLen(hdr []byte) (int, bool) {
 	if hdr[0] == 1 || hdr[0]&0x7f == GenericEvent {
-		return 32 + 4*int(le.Uint32(hdr[4:]))
+		units := le.Uint32(hdr[4:])
+		if units > (maxPacket-32)/4 {
+			return 0, false
+		}
+		return 32 + 4*int(units), true
 	}
-	return 32
+	return 32, true
 }
 
 // widenSeq turns a 16-bit sequence number from the server into the full

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -153,11 +154,17 @@ func TestWidenSeq(t *testing.T) {
 	reply := make([]byte, 32)
 	reply[0] = 1
 	le.PutUint32(reply[4:], 3)
-	if packetLen(reply) != 44 {
+	if n, ok := packetLen(reply); n != 44 || !ok {
 		t.Error("reply length")
 	}
-	if packetLen([]byte{EvExpose, 31: 0}) != 32 {
+	if n, ok := packetLen([]byte{EvExpose, 31: 0}); n != 32 || !ok {
 		t.Error("event length")
+	}
+	for _, units := range []uint32{(maxPacket-32)/4 + 1, 0x7fffffff, 0xffffffff} {
+		le.PutUint32(reply[4:], units)
+		if _, ok := packetLen(reply); ok {
+			t.Errorf("length of %#x units accepted", units)
+		}
 	}
 }
 
@@ -365,9 +372,33 @@ func TestParseProperty(t *testing.T) {
 	if err != nil || p.Type != AtomAtom || len(p.Uint32s()) != 2 || p.Uint32s()[1] != 9 {
 		t.Fatalf("%+v %v", p, err)
 	}
-	le.PutUint32(r[16:], 3)
+	for _, n := range []uint32{3, 0x40000000, 0xffffffff} {
+		le.PutUint32(r[16:], n)
+		if _, err := parseProperty(r); err == nil {
+			t.Errorf("length %#x parsed", n)
+		}
+	}
+	le.PutUint32(r[16:], 1)
+	r[1] = 12
 	if _, err := parseProperty(r); err == nil {
-		t.Error("short reply parsed")
+		t.Error("format 12 parsed")
+	}
+}
+
+// A reply whose length is past maxPacket ends the connection instead of
+// being allocated.
+func TestHugeReply(t *testing.T) {
+	c := fakeServer(t, func(req []byte, seq uint16, w io.Writer) {
+		r := make([]byte, 32)
+		r[0] = 1
+		le.PutUint16(r[2:], seq)
+		le.PutUint32(r[4:], 0xfffffff0)
+		w.Write(r)
+	})
+	var err error
+	withTimeout(t, func() { _, err = c.InternAtom("X", false) })
+	if err == nil || !strings.Contains(err.Error(), "limit") || c.Err() == nil {
+		t.Fatalf("err = %v", err)
 	}
 }
 

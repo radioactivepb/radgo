@@ -292,7 +292,11 @@ func (c *Conn) read() {
 			c.readErr = err
 			return
 		}
-		n := packetLen(hdr)
+		n, ok := packetLen(hdr)
+		if !ok {
+			c.readErr = fmt.Errorf("server sent a packet of %d units, past the %d-byte limit", le.Uint32(hdr[4:]), maxPacket)
+			return
+		}
 		pkt := hdr
 		if n > 32 {
 			pkt = make([]byte, n)

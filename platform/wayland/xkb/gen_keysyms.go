@@ -25,10 +25,23 @@ var (
 	prefixes = map[string]string{"XF86XK_": "XF86", "SunXK_": "Sun", "hpXK_": "hp", "osfXK_": "osf", "DXK_": "D", "XK_": ""}
 )
 
+// runeOverride replaces the character keysymdef.h gives for a keysym with
+// the one libxkbcommon's keysym-utf.c gives (checked against xkbcommon-1.6.0
+// and master, 2026-12-11), so Rune agrees with xkb_keysym_to_utf32.
+// keysymdef.h names U+2329 and U+232A, which Unicode deprecates (they
+// normalize to the CJK brackets U+3008 and U+3009); libxkbcommon uses the
+// mathematical angle brackets instead.
+var runeOverride = map[uint32]int32{
+	0x0abc: 0x27e8, // leftanglebracket
+	0x0abe: 0x27e9, // rightanglebracket
+}
+
 type entry struct {
 	name string
 	sym  uint32
 	ucs  int32 // 0 if none
+	// approx is set when the header writes the U+ code in parentheses.
+	approx bool
 }
 
 func main() {
@@ -69,10 +82,17 @@ func main() {
 				log.Fatal(err)
 			}
 			e := entry{name: name, sym: uint32(v)}
-			// A U+ code in parentheses marks an approximate mapping; skip it.
-			if m[5] != "" && m[4][0] != '(' {
+			// A U+ code in parentheses marks a mapping keysymdef.h calls
+			// approximate. libxkbcommon's xkb_keysym_to_utf32 (keysym-utf.c)
+			// still maps those keysyms, so keep them; runeOverride holds the
+			// few where libxkbcommon picks a different character.
+			if m[5] != "" {
 				u, _ := strconv.ParseUint(m[5], 16, 32)
 				e.ucs = int32(u)
+				e.approx = strings.HasPrefix(m[4], "(")
+			}
+			if r, ok := runeOverride[e.sym]; ok && e.ucs != 0 {
+				e.ucs = r
 			}
 			all = append(all, e)
 		}
@@ -95,12 +115,25 @@ func main() {
 	// type a character; the first mapping listed for a value wins.
 	b.WriteString("// keysymRune maps legacy keysyms to the character they type.\nvar keysymRune = map[uint32]rune{\n")
 	done := map[uint32]bool{}
+	var approx []uint32
 	for _, e := range all {
 		if e.ucs == 0 || done[e.sym] || (e.sym >= 0x20 && e.sym <= 0x7e) || (e.sym >= 0xa0 && e.sym <= 0xff) || e.sym >= 0x01000100 {
 			continue
 		}
 		done[e.sym] = true
 		fmt.Fprintf(&b, "\t%#x: %#x,\n", e.sym, e.ucs)
+		if e.approx {
+			approx = append(approx, e.sym)
+		}
+	}
+	b.WriteString("}\n\n")
+	// keysymApprox lists the keysymRune entries keysymdef.h calls
+	// approximate. libxkbcommon (master) marks them deprecated in
+	// keysym-utf.c and skips them in xkb_utf32_to_keysym; KeysymFromRune
+	// does the same.
+	b.WriteString("// keysymApprox holds the keysymRune entries whose character keysymdef.h\n// writes in parentheses (an approximate mapping). KeysymFromRune skips them.\nvar keysymApprox = map[uint32]bool{\n")
+	for _, sym := range approx {
+		fmt.Fprintf(&b, "\t%#x: true,\n", sym)
 	}
 	b.WriteString("}\n")
 	fmt.Fprintf(&b, "\n// %d names.\n", len(all))

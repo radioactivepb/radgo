@@ -20,7 +20,8 @@ How sure each statement is:
   Microsoft pages and interface definitions cited (interface IDs, method
   order and enum values were read from a published IDL of
   `uiautomationcore`, see section 15).
-- **Not checked**: anything that needs a Windows machine. No Windows code
+- **Not checked** (the six `VT_` values used are checked, see section 11):
+  anything that needs a Windows machine. No Windows code
   was run. Section 12 lists what the first run on real Windows must
   answer; the design names a fallback for each.
 - The first draft marked some identifiers "(from memory)". The review
@@ -166,6 +167,9 @@ any adapter knows it: `roots map[HWND]*root`, under its own mutex
 else, and like every lock here it is never held across a call out of Go
 (section 9.2).
 
+With no adapter open the hook is in cleanup-only mode (section 8.4):
+`WM_GETOBJECT` returns not handled and nothing below happens.
+
 On `WM_GETOBJECT`:
 
 1. Lock `rootsMu`; find or create the root provider for the HWND; take a
@@ -203,10 +207,12 @@ app build trees. A client that only speaks MSAA therefore sees an empty
 window until a UIA client appears or `RADUI_A11Y` forces the adapter on;
 that is no worse than the `DefWindowProc` answer it gets today.
 
-On `WM_DESTROY`: under `rootsMu`, remove the root from `roots` and mark
-it dead (it then answers only the identity calls of section 8.4; every
+On `WM_DESTROY`: under `rootsMu`, remove the root from `roots` (if there
+is one) and mark it dead (it then answers only the identity calls of section 8.4; every
 other method returns `UIA_E_ELEMENTNOTAVAILABLE`); unlock; then call
-`UiaReturnRawElementProvider(hwnd, 0, 0, 0)`. That call is the
+`UiaReturnRawElementProvider(hwnd, 0, 0, 0)`; this call is made for every
+top-level window once the UIA DLL is loaded, with or without a root
+(section 8.4). That call is the
 documented cleanup for a window's providers, and it is the whole
 cleanup of the root: the root is never passed to
 `UiaDisconnectProvider` (section 8.4 says why). The map's reference to
@@ -304,11 +310,13 @@ Behaviour:
   `atspi_linux.go` (`hit`), moved to an untagged file.
 - `GetFocus`: the provider of `Tree.Focus`, or NULL.
 - A node that is gone from the latest tree (its object is "dead"):
-  `QueryInterface`, `AddRef`, `Release`, `get_ProviderOptions` and
-  `GetRuntimeId` go on answering as before, from values fixed when the
-  object was created; every other method returns
+  `QueryInterface`, `AddRef`, `Release`, `get_ProviderOptions`,
+  `GetRuntimeId` and `get_FragmentRoot` go on answering as before, from
+  values fixed when the object was created (`get_FragmentRoot` answers
+  the root captured then); every other method returns
   `UIA_E_ELEMENTNOTAVAILABLE` (0x80040201). The identity calls must
-  survive because `UiaDisconnectProvider` needs them (section 8.4).
+  survive because `UiaDisconnectProvider` needs them, and the adapter
+  calls it before marking the object dead (section 8.4).
   Error codes:
   https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-error-codes
 
@@ -887,14 +895,17 @@ the process, including ones the app or a second Adapter owns.
 https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcoreapi/nf-uiautomationcoreapi-uiadisconnectallproviders
 
 **What a dead object still answers.** An object is marked dead (one
-atomic flag) before it is disconnected. A dead object keeps answering
-exactly three things, from values frozen when it was created, with no
+atomic flag) after its disconnect has been issued, or without one when
+there is nothing to disconnect (a root, a window that is gone). A dead
+object keeps answering exactly four things (the list shows three, and
+`get_FragmentRoot`, described under the order below, is the fourth), from values frozen when it was created, with no
 lock and no look at any tree:
 
 - `IUnknown`: `QueryInterface` (the same fixed set as ever), `AddRef`,
   `Release`;
 - `get_ProviderOptions`: `ProviderOptions_ServerSideProvider`;
-- `GetRuntimeId`: the element's `{3, hi, lo, role}`, or NULL for a root.
+- `GetRuntimeId`: the element's `{3, hi, lo, role}`, or NULL for a root;
+- `get_FragmentRoot`: the root captured at creation.
 
 Every other method returns `UIA_E_ELEMENTNOTAVAILABLE`. The first draft
 and the first revision had a dead object refuse everything, and that
@@ -907,6 +918,22 @@ answering: Microsoft's Remarks for `UiaDisconnectProvider` say that
 after it returns, UIA itself answers clients of that provider with
 `UIA_E_ELEMENTNOTAVAILABLE`.
 
+**Order: disconnect first, then mark dead.** Wine's
+`UiaDisconnectProvider` does one more thing when the runtime ID starts
+with `UiaAppendRuntimeId` (3): it calls `get_FragmentRoot` on the
+element and needs a live HWND from that root; if that fails it returns
+`E_FAIL` and nothing is disconnected (#51 comment 5920, finding 1).
+Decided by the lead (2026-12-12): the adapter thread calls
+`UiaDisconnectProvider` on an element **before** it marks the object
+dead, so the element still answers everything while the core inspects
+it; and `get_FragmentRoot` joins the dead object's frozen identity set:
+it answers the root captured when the element was created, so a late
+disconnect (after `Close`, or of an element that was already dead) still
+identifies itself. A dead object therefore answers four things:
+`IUnknown`, `get_ProviderOptions`, `GetRuntimeId` and `get_FragmentRoot`.
+The captured root is held by a counted reference for the element's life.
+The root itself still names its host window while that window exists.
+
 **Roots are not disconnected with `UiaDisconnectProvider`.** A root's
 own `GetRuntimeId` is NULL by contract (UIA derives the ID of a window's
 root from the HWND through the host provider), a dead root no longer
@@ -918,13 +945,23 @@ releases the map's reference. For `Remove(win)` and `Close` with the
 window still open, the root is marked dead, its elements are
 disconnected, and the map's reference is released; whatever UIA still
 holds of the root stays pinned, answers the identity calls, and goes
-when UIA lets go. That is one small object per window. Whether the real
-core lets go before the window is destroyed is not known; gate A0
-records the root's count after the test's teardown (section 13.1) and
-it is listed under Risks.
+when UIA lets go. That is one small object per window.
 
-`Close` unregisters the hook, marks every root and element of this
-adapter dead, hands the list of objects to disconnect to the adapter
+**The hook stays installed after `Close`** (decided by the lead,
+2026-12-12, #51 comment 5919). It is installed once per process, never
+removed by `a11y`, and runs in cleanup-only mode when no adapter is
+open: `WM_GETOBJECT` returns not handled, so no root is created or
+served, and `WM_DESTROY` still calls
+`UiaReturnRawElementProvider(hwnd, 0, 0, NULL)` for **every** top-level
+window once `UIAutomationCore.dll` is loaded, whether or not `roots` still
+holds a root for it (the cleanup must not depend on finding the root in
+the map after `Remove`; the call is cheap and harmless for a window with
+no provider). A later `Open` takes the same hook back to full mode and
+does not call `Set` again. Gate A0 still records the root's count after
+teardown, as information only (section 13.1).
+
+`Close` does not unregister the hook (section 3.3). It marks every root
+and element of this adapter dead, hands the list of objects to disconnect to the adapter
 thread, and returns. **It does not wait for UIA.** The only thing it
 waits for is the hand-off itself, which is an append to the adapter
 thread's queue and cannot block on a client. The adapter thread then
@@ -1233,10 +1270,21 @@ Go definition that is right on all three:
 type variant struct {
 	vt  uint16
 	_   [3]uint16
-	val uint64                              // I4, BOOL, R8, or a pointer in the low bytes
-	_   [2*unsafe.Sizeof(uintptr(0)) - 8]byte // 0 bytes on 386, 8 on 64-bit
+	val [2]uintptr // I4, BOOL, R8, or a pointer, in the low 8 bytes
 }
 ```
+
+The first draft ended the struct with a padding array of
+`2*unsafe.Sizeof(uintptr(0)) - 8` bytes after a `uint64`. On 386 that
+array has size zero, and Go pads a struct that ends in a zero-size field
+(so that the address of the field cannot point past the object), which
+made the struct 20 bytes there (24 on amd64). No zero-size field may be
+last. Two words give 16 bytes on 386 and 24 on 64-bit, with `val` at
+offset 8 in both. The code reads the value through accessors:
+`val[0]`, plus `val[1]` on 386 for an R8, as one 64-bit read of the
+two words. The implementation is `variant` in `a11y/uiavariant.go` on
+main, and `TestUIALayout` pins the sizes and offsets, which is what
+caught this.
 
 A test asserts `unsafe.Sizeof` and `unsafe.Offsetof` for each type and
 runs under `GOARCH=386` and `amd64` on Linux.
@@ -1283,7 +1331,8 @@ type oleAlloc interface {
   https://learn.microsoft.com/en-us/windows/win32/api/oaidl/ns-oaidl-safearray
 - VARIANT out parameters: the caller owns what we write. Types used:
   `VT_EMPTY` 0, `VT_I4` 3, `VT_R8` 5, `VT_BSTR` 8, `VT_BOOL` 11,
-  `VT_UNKNOWN` 13. Write the whole structure, zeroing first.
+  `VT_UNKNOWN` 13 (all six checked against `wtypes.idl` in the review,
+  #51 comment 5920). Write the whole structure, zeroing first.
 - VARIANTs we pass to `UiaRaiseAutomationPropertyChangedEvent` stay ours:
   `VariantClear` both after the call. `VariantClear` and
   `SafeArrayDestroy` can release interface pointers, so like every call
@@ -1368,7 +1417,8 @@ Tests on Linux:
    The fake `UiaDisconnectProvider`, here and in item 10, behaves as a
    real core does: it calls `get_ProviderOptions`, queries for the
    fragment interface and calls `GetRuntimeId` on the provider it is
-   given, fails (and fails the test) when either call fails or the ID
+   given, calls `get_FragmentRoot` as well when the ID starts with 3
+   (as Wine does) and requires an answer, fails (and fails the test) when either call fails or the ID
    is NULL, and then cuts off every provider it has filed under that
    runtime ID. Every provider handed to it is already marked dead, so
    this is the test that a dead object still identifies itself. The
@@ -1653,6 +1703,19 @@ same way:
 12. **Gate A0** at the end of slice 3 comes before anything is built on
     the Windows binding (section 13.1).
 
+Decided by the lead after the slice reviews (#51 comments 5919 and 5920,
+2026-12-12):
+
+13. **The hook stays installed after `Close`** (was Risk 10). Cleanup-only
+    mode: `WM_GETOBJECT` not handled, `WM_DESTROY` still returns the
+    window's providers for every top-level window (section 8.4). A root
+    that UIA holds after `Close` is therefore released when its window is
+    destroyed. Gate A0 records the root's count as information only.
+14. **`variant` is `vt uint16; _ [3]uint16; val [2]uintptr`** (section
+    10.3): 16 bytes on 386, 24 on 64-bit.
+15. **Disconnect before marking dead, and `get_FragmentRoot` is in the
+    dead object's identity set** (sections 4.1, 8.4).
+
 ### Risks
 
 1. **Nothing here has run on Windows.** Table 12.3 is the list of facts
@@ -1690,14 +1753,6 @@ same way:
    Supported but untested by widget, which opens one.
 9. **Free-threaded is the road less travelled** (section 9.2). If gate
    A0 fails on it, the fallback costs responsiveness, not a redesign.
-10. **A root outlives `Close` or `Remove` while its window stays open.**
-    Roots are not passed to `UiaDisconnectProvider` (section 8.4), so
-    UIA may hold the dead root until the window is destroyed or the
-    client lets go. It is one pinned object per window that answers
-    only the identity calls. Gate A0 records the root's count after
-    teardown; if the real core turns out to hold roots for good, the
-    fix is to keep the hook's `WM_DESTROY` cleanup alive after
-    `Close`.
 
 ## 15. Sources
 
@@ -1803,3 +1858,13 @@ Second revision, for the re-review in #51 comment 5826 (against a5ed3b7):
 | 9.2 | `liveMu` is the only lock taken under another, and a leaf; the rule is "no lock is held while calling out of Go" | 5826 nit 1 |
 | 13.1 | Call threads recorded, not asserted; reference check is "no growth over 20 repetitions" and "back after destroy plus a short wait" | 5826 nit 2 |
 | DECISIONS.md | Borrowing rule reworded to pointers passed in; identity rule added | 5826 nit 3 |
+
+Third revision, for the follow-ups in #51 comments 5919 and 5920
+(lead decisions of 2026-12-12):
+
+| Where | Change | From |
+|---|---|---|
+| 10.3 | `variant` is `vt; _ [3]uint16; val [2]uintptr`: 16 bytes on 386, 24 on 64-bit; why the old form was 20 | 5919 follow-up 1, 5920 |
+| 3.3, 8.4, 14 | Hook stays installed after `Close` (cleanup-only mode); `WM_DESTROY` cleanup for every top-level window; Risk 10 moved to Decisions | 5919 follow-up 2 |
+| 4.1, 8.4, 12.1 item 9 | Disconnect before marking dead; `get_FragmentRoot` in the dead identity set; the fake calls it for IDs starting with 3 | 5920 finding 1 |
+| top, 11 | The six `VT_` values are checked against `wtypes.idl` | 5920 |

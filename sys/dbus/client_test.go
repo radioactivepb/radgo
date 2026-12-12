@@ -496,3 +496,28 @@ func TestUnreferencedFilesClosed(t *testing.T) {
 		t.Fatalf("%d descriptors open before, %d after", before, after)
 	}
 }
+
+// TestExportWhileServing changes a path's interfaces while calls on it
+// are served; run with -race (the served path's map was read unlocked).
+func TestExportWhileServing(t *testing.T) {
+	startBus(t)
+	srv, cli := client(t), client(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ping := &Interface{Methods: map[string]Method{"Ping": {Call: func(*Message, []any) ([]any, error) { return nil, nil }}}}
+	srv.Export("/obj", "a.A", ping)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			srv.Export("/obj", "b.B", ping)
+			srv.Export("/obj", "b.B", nil)
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		if _, err := cli.Call(ctx, srv.Name(), "/obj", "org.freedesktop.DBus.Introspectable", "Introspect", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-done
+}

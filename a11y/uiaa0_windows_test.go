@@ -182,9 +182,26 @@ func give(a *callArgs, k int, o *comObject, i ifaceIndex) {
 	}
 }
 
-// a0Methods puts the hard-coded provider's methods into the method table
-// for the length of the test. Identity methods stay the core's own.
+// a0Methods puts the hard-coded provider's methods into the method table,
+// once per test binary, and leaves them there. Each answers for the A0
+// provider while a0Current is set and is the core's own method
+// otherwise, so the other tests see the table as it was. The entries are
+// never written back: UIA may still call a root it holds on its own
+// threads after a test ends (review 5992, nit 5). Identity methods stay
+// the core's own.
 func a0Methods(t testing.TB) {
+	a0MethodsOnce.Do(func() { a0MethodsErr = installA0Methods() })
+	if a0MethodsErr != nil {
+		t.Fatal(a0MethodsErr)
+	}
+}
+
+var (
+	a0MethodsOnce sync.Once
+	a0MethodsErr  error
+)
+
+func installA0Methods() (err error) {
 	set := func(i ifaceIndex, name string, fn func(p *a0Provider, o *comObject, a *callArgs) uintptr) {
 		for s := range comIfaces[i].methods {
 			m := &comIfaces[i].methods[s]
@@ -195,14 +212,15 @@ func a0Methods(t testing.TB) {
 			m.fn = func(o *comObject, a *callArgs) uintptr {
 				p := a0Current.Load()
 				if p == nil {
-					return uintptr(uiaEElementNotAvailable)
+					return old(o, a)
 				}
 				return fn(p, o, a)
 			}
-			t.Cleanup(func() { m.fn = old })
 			return
 		}
-		t.Fatalf("no method %s in %s", name, comIfaces[i].name)
+		if err == nil {
+			err = fmt.Errorf("no method %s in %s", name, comIfaces[i].name)
+		}
 	}
 	set(uiSimple, "GetPatternProvider", func(p *a0Provider, o *comObject, a *callArgs) uintptr {
 		if o == p.child && a.i32(0) == uiaRangeValuePatternID && p.childPresent() {
@@ -308,6 +326,7 @@ func a0Methods(t testing.TB) {
 	set(uiRangeValue, "get_LargeChange", f64(func(*a0Provider) float64 { return 0.1 }))
 	set(uiRangeValue, "get_SmallChange", f64(func(*a0Provider) float64 { return 0.01 }))
 	set(uiRangeValue, "get_IsReadOnly", func(*a0Provider, *comObject, *callArgs) uintptr { return uintptr(sOK) }) // FALSE
+	return err
 }
 
 // a0Env is the window, the provider and the hook.
@@ -316,6 +335,9 @@ type a0Env struct {
 	win  *window.Window
 	p    *a0Provider
 	live int // liveCount before the provider's objects
+	// quit is set when pump sees a close or Escape, which it does not
+	// handle itself, so a loop that called it can still end on them.
+	quit bool
 }
 
 func needA0(t *testing.T) {
@@ -372,13 +394,16 @@ func setupA0(t *testing.T) *a0Env {
 		},
 	}))
 	t.Cleanup(func() {
+		// Close the app first, with the hook still installed, so that the
+		// window's WM_DESTROY reaches UIA on a failed run too (review
+		// 5992, nit 5). Then the hook goes, and the provider after it.
+		app.Close()
 		remove()
 		callTrace.Store(nil)
 		a0Current.Store(nil)
 		callbackPanic = func(v any, stack []byte) {
 			go panic(fmt.Sprintf("a11y: panic in a UI Automation callback: %v\n\n%s", v, stack))
 		}
-		app.Close()
 	})
 	t.Logf("window %#x, UI thread %d, test goroutine's thread %d, DPI %d", hwnd, p.uiThread, threadID(), win32.GetDpiForWindow(win32.HWND(hwnd)))
 	e.paint()
@@ -399,7 +424,8 @@ func (e *a0Env) paint() {
 	e.win.Present()
 }
 
-// pump keeps this goroutine in Poll until done is true or d passes.
+// pump keeps this goroutine in Poll until done is true or d passes. It
+// repaints on resizes and notes a close or Escape in e.quit.
 func (e *a0Env) pump(d time.Duration, done func() bool) bool {
 	end := time.Now().Add(d)
 	for !done() {
@@ -407,8 +433,15 @@ func (e *a0Env) pump(d time.Duration, done func() bool) bool {
 			return false
 		}
 		for ev := range e.app.PollTimeout(10 * time.Millisecond) {
-			if _, ok := ev.(window.ResizeEvent); ok {
+			switch ev := ev.(type) {
+			case window.ResizeEvent:
 				e.paint()
+			case window.CloseEvent:
+				e.quit = true
+			case window.KeyEvent:
+				if ev.Pressed && ev.Key == window.KeyEscape {
+					e.quit = true
+				}
 			}
 		}
 	}
@@ -636,9 +669,18 @@ func TestUIAGateA0(t *testing.T) {
 		t.Error("the client never reached the removal")
 	}
 	t.Logf("references after each of the %d walks (child, root): %v", len(reps), reps)
-	for k := 2; k < len(reps); k++ {
-		if reps[k].child > reps[k-1].child || reps[k].root > reps[k-1].root {
-			t.Errorf("references grew from walk %d to walk %d: %v to %v", k, k+1, reps[k-1], reps[k])
+	// A leak grows with every walk; a core that releases late moves the
+	// counts up and down (3, 4, 3). So the last walk is compared with the
+	// highest of walks 2 to 4 (walk 1 warms the core's caches), not each
+	// walk with the one before (review 5992, nit 4). Every count is
+	// logged above for a person to judge.
+	if len(reps) >= 3 {
+		base := reps[1]
+		for _, r := range reps[2:min(4, len(reps))] {
+			base.child, base.root = max(base.child, r.child), max(base.root, r.root)
+		}
+		if last := reps[len(reps)-1]; last.child > base.child || last.root > base.root {
+			t.Errorf("references grew over the walks: the last walk has %v, walks 2 to 4 at most %v", last, base)
 		}
 	}
 	e.report(t)
@@ -800,7 +842,8 @@ func TestUIAGateA0Inspect(t *testing.T) {
 	nextReport := time.Now().Add(10 * time.Second)
 	removed := false
 loop:
-	for time.Now().Before(end) {
+	for time.Now().Before(end) && !e.quit {
+		remove := false
 		for ev := range e.app.PollTimeout(50 * time.Millisecond) {
 			switch ev := ev.(type) {
 			case window.CloseEvent:
@@ -815,12 +858,17 @@ loop:
 				case ev.Key == window.KeyEscape:
 					break loop
 				case ev.Key == window.KeyR && !removed:
-					removed = true
-					raise, disc := e.removeChild(t)
-					fmt.Fprintf(os.Stderr, "A0: child removed: ChildRemoved %#x, UiaDisconnectProvider %#x\n", raise, disc)
-					t.Logf("removal: UiaRaiseStructureChangedEvent(ChildRemoved) = %#x, UiaDisconnectProvider = %#x", raise, disc)
+					remove = true
 				}
 			}
+		}
+		// Outside the Poll loop: removeChild pumps, and pump notes a close
+		// or Escape that comes meanwhile in e.quit (review 5992, nit 6).
+		if remove {
+			removed = true
+			raise, disc := e.removeChild(t)
+			fmt.Fprintf(os.Stderr, "A0: child removed: ChildRemoved %#x, UiaDisconnectProvider %#x\n", raise, disc)
+			t.Logf("removal: UiaRaiseStructureChangedEvent(ChildRemoved) = %#x, UiaDisconnectProvider = %#x", raise, disc)
 		}
 		if time.Now().After(nextReport) {
 			nextReport = time.Now().Add(10 * time.Second)

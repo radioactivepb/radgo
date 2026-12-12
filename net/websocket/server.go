@@ -29,7 +29,7 @@ type Upgrader struct {
 	// Default flate.BestSpeed.
 	CompressionLevel int
 	// MaxMessageSize bounds a received message after decompression, in
-	// bytes. Zero means 32 MiB. A negative value means no limit, for a
+	// bytes; a larger one gives ErrTooLarge. Zero means 32 MiB. A negative value means no limit, for a
 	// trusted peer only: a peer can then send one message, or a
 	// compressed message of a few KiB, that ReadMessage holds in memory
 	// until the process runs out.

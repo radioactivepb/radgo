@@ -109,7 +109,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 		return nil, pkgError(unexpected(err))
 	}
 	if e.ID != idEBML {
-		return nil, errors.New("matroska: not an EBML file")
+		return nil, fmt.Errorf("%w: not an EBML file", ErrFormat)
 	}
 	hdr, err := er.Payload(e, 4096)
 	if err != nil {
@@ -123,7 +123,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 		return nil
 	})
 	if rd.DocType != "matroska" && rd.DocType != "webm" {
-		return nil, fmt.Errorf("matroska: unsupported DocType %q", rd.DocType)
+		return nil, fmt.Errorf("matroska: unsupported DocType %q: %w", rd.DocType, media.ErrUnsupported)
 	}
 	// Find the Segment.
 	for {
@@ -209,7 +209,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 		}
 	}
 	if !haveTracks {
-		return nil, errors.New("matroska: no Tracks element before the first Cluster")
+		return nil, fmt.Errorf("%w: no Tracks element before the first Cluster", ErrFormat)
 	}
 	// Sorted once here, not per Cues element: a file may hold many.
 	rd.sortCues()

@@ -1,6 +1,7 @@
 package quic
 
 import (
+	"context"
 	"errors"
 	"fmt"
 )
@@ -94,8 +95,18 @@ func (e *StreamError) Error() string {
 // ErrIdleTimeout means the connection was idle for longer than the idle timeout.
 var ErrIdleTimeout = errors.New("quic: idle timeout")
 
-// ErrHandshakeTimeout means the handshake did not complete in time.
-var ErrHandshakeTimeout = errors.New("quic: handshake timeout")
+// ErrHandshakeTimeout means the handshake did not complete in time. Dial
+// returns it itself when ctx's deadline passes first, so err ==
+// ErrHandshakeTimeout holds; errors.Is(err, context.DeadlineExceeded)
+// also holds for it.
+var ErrHandshakeTimeout error = handshakeTimeout{}
+
+type handshakeTimeout struct{}
+
+func (handshakeTimeout) Error() string { return "quic: handshake timeout" }
+
+// Is makes ErrHandshakeTimeout match context.DeadlineExceeded too.
+func (handshakeTimeout) Is(target error) bool { return target == context.DeadlineExceeded }
 
 // ErrVersionNegotiation means the server does not support QUIC version 1.
 var ErrVersionNegotiation = errors.New("quic: server does not support QUIC version 1")

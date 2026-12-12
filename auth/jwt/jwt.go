@@ -167,7 +167,8 @@ func Sign(claims any, alg string, key any, opts *SignOptions) (string, error) {
 }
 
 // EncryptOptions describe the outer JWE of a nested (signed, then
-// encrypted) JWT.
+// encrypted) JWT. Every field is required, so SignAndEncrypt takes it by
+// value: it is a group of parameters, not optional settings.
 type EncryptOptions struct {
 	Algorithm  string // key management "alg", such as RSA-OAEP-256
 	Encryption string // content encryption "enc", such as A256GCM
@@ -207,8 +208,8 @@ type Parser struct {
 	// or without the "application/" prefix).
 	Type string
 
-	// Leeway is the allowed clock skew for exp, nbf and iat. RFC 8725 does
-	// not fix a value; a minute is common.
+	// Leeway is the allowed clock skew for exp, nbf and iat. Zero allows
+	// no skew. RFC 8725 does not fix a value; a minute is common.
 	Leeway time.Duration
 	// Now returns the current time; nil means time.Now.
 	Now func() time.Time
@@ -248,6 +249,15 @@ type Token struct {
 
 // Parse verifies token, checks its claims and, when dst is not nil,
 // unmarshals the claims into dst.
+//
+// A signature or authentication tag that does not verify gives an error
+// matching jose.ErrVerification; a claim that fails a check, one of the
+// Err values of this package (ErrExpired, ErrAudience and the others);
+// a token over a jose limit, jose.ErrTooLarge. Other errors (a malformed
+// token, an algorithm not in Algorithms) have no sentinel. A Key that is
+// a jose.KeyFunc runs inside Parse with no context: bound its own I/O.
+// A Parser may be used by several goroutines at once if none changes it
+// and its Key (a KeyFunc, for example) is safe for concurrent use.
 func (p *Parser) Parse(token string, dst any) (*Token, error) {
 	if len(p.Algorithms) == 0 {
 		return nil, errors.New("jwt: Parser.Algorithms is required")

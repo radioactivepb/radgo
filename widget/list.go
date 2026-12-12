@@ -109,6 +109,9 @@ func (l *List) SetCount(n int) {
 		}
 	}
 	l.cursor = min(l.cursor, max(0, l.count-1))
+	// Keep the scroll content in step so ScrollToRow before the next
+	// layout reveals against the new height (Arrange sets it again).
+	l.s.content.H = float64(l.count) * l.rowH()
 	l.Refresh()
 }
 

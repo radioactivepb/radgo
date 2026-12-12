@@ -196,6 +196,39 @@ func TestWrite21(t *testing.T) {
 	}
 }
 
+// TestWriteBinaryLineBreaks is issue #179 W7: vCard 2.1 binary values
+// were written as they stood, so a CR or LF in one ended the line and
+// the rest was read back as a property of its own.
+func TestWriteBinaryLineBreaks(t *testing.T) {
+	for _, tc := range []struct{ version, enc, val string }{
+		{"2.1", "BASE64", "AAAA\rX-EVIL:1"},
+		{"2.1", "BASE64", "AAAA\nX-EVIL:1"},
+		{"2.1", "b", "AAAA\r\nX-EVIL:1"},
+		{"3.0", "b", "AAAA\r\nX-EVIL:1"},
+		{"4.0", "B", "AAAA\nX-EVIL:1"},
+	} {
+		c := New(tc.version)
+		c.Add(&Property{Name: "PHOTO", Params: Params{"ENCODING": {tc.enc}}, Value: tc.val})
+		b, err := c.Bytes()
+		if err != nil {
+			t.Fatalf("%s %q: %v", tc.version, tc.val, err)
+		}
+		if bytes.Contains(b, []byte("\r\nX-EVIL")) || bytes.Count(b, []byte("\r")) != bytes.Count(b, []byte("\r\n")) || bytes.Count(b, []byte("\n")) != bytes.Count(b, []byte("\r\n")) {
+			t.Errorf("%s %q: written as %q", tc.version, tc.val, b)
+		}
+		cs, err := Parse(b, nil)
+		if err != nil || len(cs) != 1 {
+			t.Fatalf("%s %q: re-read: %v", tc.version, tc.val, err)
+		}
+		if cs[0].Get("X-EVIL") != nil {
+			t.Errorf("%s %q: X-EVIL injected: %q", tc.version, tc.val, b)
+		}
+		if got := cs[0].Get("PHOTO"); got == nil || strings.ContainsAny(got.Value, "\r\n\\") {
+			t.Errorf("%s %q: PHOTO read back as %+v", tc.version, tc.val, got)
+		}
+	}
+}
+
 func TestDecoderRecovers(t *testing.T) {
 	in := "junk before\nBEGIN:VCARD\nVERSION:3.0\nFN:One\nEND:VCARD\n" +
 		"BEGIN:VCARD\nVERSION:3.0\nthis line has no colon\nFN:Bad\nEND:VCARD\n" +

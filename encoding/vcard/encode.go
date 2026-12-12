@@ -19,7 +19,9 @@ const maxLineOctets = 75
 // values get CHARSET=UTF-8, and lines are not folded. For other
 // versions, line breaks in Value are written as \n, parameter values
 // are quoted where needed (with RFC 6868 escapes for "4.0"), and lines
-// are folded at 75 octets without splitting a UTF-8 sequence.
+// are folded at 75 octets without splitting a UTF-8 sequence. Binary
+// values (ENCODING=B or BASE64) are written without their CR and LF
+// characters, which base64 decoders skip, in every version.
 //
 // WriteTo returns an error, and writes nothing, if a property name or
 // group is not made of letters, digits, '-' and '_', or a parameter
@@ -58,6 +60,11 @@ func writeProp(b *strings.Builder, p *Property, version string) error {
 	params := p.Params
 	enc := strings.ToUpper(params.Get("ENCODING"))
 	binary := enc == "B" || enc == "BASE64"
+	if binary {
+		// Base64 ignores line breaks, and a raw one would end the line
+		// and let the rest of the value pass as a new property.
+		val = strings.NewReplacer("\r", "", "\n", "").Replace(val)
+	}
 	if v21 && !binary {
 		extra := Params{}
 		if strings.ContainsAny(val, "\r\n") || enc == "QUOTED-PRINTABLE" {

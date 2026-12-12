@@ -46,10 +46,15 @@ type x11Backend struct {
 	c      *x11.Conn
 	scr    *x11.Screen
 	visual x11.Visual
-	cmap   uint32 // colormap for a non-default visual, or 0
-	shm    *x11.Shm
+	cmap   uint32   // colormap for a non-default visual, or 0
+	shm    *x11.Shm // nil once MIT-SHM is off for new buffers
 	atoms  x11Atoms
 	scale  float64 // from Xft.dpi
+
+	// shmDone is MIT-SHM's ShmCompletion event code, or 0 when the
+	// extension was never used. It stays set after b.shm goes nil, since
+	// buffers attached before then keep sending ShmPutImage.
+	shmDone uint8
 
 	windows map[uint32]*x11Window
 
@@ -215,6 +220,9 @@ func (b *x11Backend) init() error {
 	}
 	if os.Getenv("RADUI_X11_NOSHM") != "" {
 		b.shm = nil
+	}
+	if b.shm != nil {
+		b.shmDone = b.shm.CompletionCode()
 	}
 	as, err := c.InternAtoms("WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_PING", "_NET_WM_NAME", "UTF8_STRING",
 		"_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_FULLSCREEN",
@@ -1015,7 +1023,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 		if b.sel != nil && b.sel.Handle(ev) {
 			continue
 		}
-		if b.shm != nil && code == b.shm.CompletionCode() {
+		if b.shmDone != 0 && code == b.shmDone {
 			sc := x11.DecodeShmCompletion(ev)
 			if ww := b.windows[sc.Drawable]; ww != nil && ww.buf != nil && ww.buf.seg == sc.Seg && b.c.EventSeq(ev) == ww.buf.putSeq {
 				ww.buf.setIdle(b.c)

@@ -77,3 +77,34 @@ func TestRuneRadTermSubset(t *testing.T) {
 		t.Errorf("read %d mappings, want 762", n)
 	}
 }
+
+// TestKeysymFromRuneSkipsApprox checks that KeysymFromRune never returns a
+// keysym whose character keysymdef.h calls approximate, as libxkbcommon's
+// xkb_utf32_to_keysym skips them (PR #39 review, nit 1).
+func TestKeysymFromRuneSkipsApprox(t *testing.T) {
+	for r, want := range map[rune]uint32{
+		'─': 0x9f1,     // horizlinescan5, not 0x8a3
+		'│': 0x9f8,     // vertbar, not 0x8a6
+		'┌': 0x9ec,     // upleftcorner, not 0x8a2
+		'○': 0xbcf,     // circle, not 0xace
+		'•': 0x1002022, // not 0xae6
+		'⟨': 0x10027e8, // not 0xabc
+		'₩': 0x10020a9, // WonSign, not Korean_Won 0xeff
+		'<': '<',
+	} {
+		if got := KeysymFromRune(r); got != want {
+			t.Errorf("KeysymFromRune(%q) = %#x, want %#x", r, got, want)
+		}
+	}
+	if len(keysymApprox) != 40 {
+		t.Errorf("keysymApprox has %d entries, want the 40 of TestRuneParenthesised", len(keysymApprox))
+	}
+	for sym := range keysymApprox {
+		if Rune(sym) == 0 {
+			t.Errorf("approximate keysym %#x has no Rune", sym)
+		}
+		if got := KeysymFromRune(Rune(sym)); got == sym {
+			t.Errorf("KeysymFromRune(Rune(%#x)) returned the approximate keysym", sym)
+		}
+	}
+}

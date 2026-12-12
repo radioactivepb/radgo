@@ -2,6 +2,7 @@ package zstd
 
 import (
 	"bytes"
+	"encoding/binary"
 	"io"
 	"math/rand"
 	"os"
@@ -89,15 +90,31 @@ func TestSeekableRoundTrip(t *testing.T) {
 func TestSeekableCorrupt(t *testing.T) {
 	want := seekInput()[:200000]
 	comp := writeSeekable(t, want, 20000, &WriterOptions{Level: 1, NoChecksum: true})
-	flips := 700
-	if testutil.RaceEnabled {
-		flips = 200 // #143: 700 took 15 s under -race
-	}
-	for i := 0; i < len(comp); i += 1 + len(comp)/flips {
+	frames := seekFrames(t, comp, len(want))
+	tableStart := frames[len(frames)-1].off + frames[len(frames)-1].clen
+	for i := 0; i < len(comp); i += 1 + len(comp)/700 {
 		c := append([]byte{}, comp...)
 		c[i] ^= 0x55
 		r, err := NewSeekableReader(bytes.NewReader(c), int64(len(c)))
 		if err != nil {
+			continue
+		}
+		if testutil.RaceEnabled && i < tableStart {
+			// The same flips, but only the frame holding the flipped
+			// byte is decoded, not all ten (#143: 15 s under -race).
+			// Frames decode independently, so the flip is found, or
+			// not, exactly as by a full read.
+			f := frames[0]
+			for _, g := range frames {
+				if i >= g.off {
+					f = g
+				}
+			}
+			got := make([]byte, f.ulen)
+			n, err := r.ReadAt(got, int64(f.uoff))
+			if (err == nil || err == io.EOF && n == len(got)) && !bytes.Equal(got[:n], want[f.uoff:f.uoff+f.ulen]) {
+				t.Fatalf("flip at %d: wrong data without an error", i)
+			}
 			continue
 		}
 		got, err := io.ReadAll(r)
@@ -105,6 +122,30 @@ func TestSeekableCorrupt(t *testing.T) {
 			t.Fatalf("flip at %d: wrong data without an error", i)
 		}
 	}
+}
+
+type seekFrame struct{ off, clen, uoff, ulen int }
+
+// seekFrames returns where each frame of a seekable file written by
+// SeekableWriter (12-byte entries) starts, from its seek table.
+func seekFrames(t *testing.T, comp []byte, size int) []seekFrame {
+	t.Helper()
+	foot := comp[len(comp)-seekFooterSize:]
+	n := int(binary.LittleEndian.Uint32(foot))
+	tab := comp[len(comp)-seekFooterSize-12*n:]
+	var fs []seekFrame
+	off, uoff := 0, 0
+	for i := 0; i < n; i++ {
+		c := int(binary.LittleEndian.Uint32(tab[12*i:]))
+		u := int(binary.LittleEndian.Uint32(tab[12*i+4:]))
+		fs = append(fs, seekFrame{off, c, uoff, u})
+		off += c
+		uoff += u
+	}
+	if n == 0 || uoff != size {
+		t.Fatalf("seek table: %d frames, %d bytes", n, uoff)
+	}
+	return fs
 }
 
 // TestSeekablePyzstd checks interoperability with pyzstd's

@@ -14,11 +14,14 @@ import (
 // junkPolys returns n random filled polygons of 3 to 9 corners, 2 to 8
 // units across, scattered over an A3-sized page: hatch dots, arrowheads
 // and pieces of symbols rather than text.
-func junkPolys(seed int64, n int) []Poly {
+func junkPolys(seed int64, n int) []Poly { return junkPolysOn(seed, n, 1150, 800) }
+
+// junkPolysOn is junkPolys on a w by h page.
+func junkPolysOn(seed int64, n int, w, h float64) []Poly {
 	rnd := rand.New(rand.NewSource(seed))
 	var polys []Poly
 	for i := 0; i < n; i++ {
-		x, y, s := rnd.Float64()*1150+20, rnd.Float64()*800+20, 2+rnd.Float64()*6
+		x, y, s := rnd.Float64()*w+20, rnd.Float64()*h+20, 2+rnd.Float64()*6
 		k := 3 + rnd.Intn(7)
 		var q []drawing.Point
 		for j := 0; j < k; j++ {
@@ -32,6 +35,27 @@ func junkPolys(seed int64, n int) []Poly {
 }
 
 var junkOpts = Options{NoSystemFonts: true, MaxCapH: 40, MinCapH: 1, TouchEps: 0.03}
+
+// TestJunkDense reads 400 junk polygons at the density of 2,000 on A3
+// (a page a fifth the area). It is cheap enough for every run, including
+// -race and -short, and its crowded lines have overlapping blobs that
+// recognizeLine must merge into one character, which TestJunkShapes's
+// smaller -race page does not reach (#143).
+func TestJunkDense(t *testing.T) {
+	rz, err := New(&junkOpts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := math.Sqrt(5)
+	runs, err := rz.Recognize(junkPolysOn(1, 400, 1150/k, 800/k))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("400 dense junk polygons: %d runs", len(runs))
+	if len(runs) > 30 {
+		t.Errorf("400 dense junk polygons read as %d runs, want at most 30", len(runs))
+	}
+}
 
 // Random filled polygons are mostly not read as text. Measured over seeds
 // 1-3 (6,000 polygons): 3,342 runs without the hole and shape checks, 341

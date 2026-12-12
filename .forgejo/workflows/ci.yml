@@ -72,6 +72,35 @@ jobs:
         # compress/lzma alone takes about 12 minutes under -race.
         run: CGO_ENABLED=1 go test -race -timeout 45m ./...
 
+  # Live sys/ffi tests on linux/amd64 with Mesa's software drivers
+  # (radlib-go#119): libc, libm, lavapipe Vulkan and llvmpipe EGL/GLES 2,
+  # with fake cgo and real cgo. RADLIB_FFI_LIVE=require turns a missing
+  # EGL into a failure instead of a skip.
+  ffi-live:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: golang:1.26.12-bookworm
+    env:
+      RADLIB_FFI_LIVE: require
+    steps:
+      - name: checkout
+        run: |
+          git config --global --add safe.directory '*'
+          git init -q .
+          git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+      - name: install Mesa (EGL, GLES 2, lavapipe)
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends libegl1 libgles2 libegl-mesa0 mesa-vulkan-drivers
+      - name: sys/ffi live tests (fake cgo)
+        run: CGO_ENABLED=0 go test -count=1 -v ./sys/ffi/...
+      - name: sys/ffi live tests (real cgo)
+        run: CGO_ENABLED=1 go test -count=1 ./sys/ffi/...
+
   govulncheck:
     runs-on: ubuntu-latest
     timeout-minutes: 15

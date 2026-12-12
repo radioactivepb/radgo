@@ -117,6 +117,18 @@ func FuzzDraw(f *testing.F) {
 			s.DrawMask(m, int(int8(sel>>24)), int(int8(sel>>32)), c)
 			s.DrawMask(m, math.MaxInt32, math.MinInt32, c)
 		}
+		// A Rasterizer reused within the input: the first mask's buffers
+		// must not leak into the clipped one.
+		var z Rasterizer
+		var buf Mask
+		z.Rasterize(&buf, &p, s.Transform(), num())
+		clip := image.Rect(int(int8(sel>>8)), int(int8(sel>>16)), int(int8(sel>>24)), int(int8(sel>>32)))
+		if m := z.RasterizeClip(&buf, &p, s.Transform(), num(), clip); m != nil {
+			if !image.Rect(m.X, m.Y, m.X+m.W, m.Y+m.H).In(clip) || len(m.Pix) != m.W*m.H {
+				t.Fatalf("clipped mask %dx%d at (%d,%d) outside clip %v", m.W, m.H, m.X, m.Y, clip)
+			}
+			s.DrawMask(m, 0, 0, c)
+		}
 		s.DrawShadow(&p, Pt(num(), num()), num(), RGBA(1, 2, 3, uint8(sel)))
 		s.Blur(image.Rect(int(int8(sel>>8)), int(int8(sel>>16)), int(int8(sel>>24)), int(int8(sel>>32))), num())
 		s.BackdropFilter(&p, Filter{Saturate(num()), Blur(num()), DropShadow(Pt(num(), num()), num(), RGBA(1, 2, 3, uint8(sel)))})

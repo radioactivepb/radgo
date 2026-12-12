@@ -505,7 +505,7 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 		r.fullBox()
 		field := r.u32() & 0xff
 		count = int(r.u32())
-		if count > maxSamples || (field != 4 && field != 8 && field != 16) || r.left()*8 < count*int(field) {
+		if count < 0 || count > maxSamples || (field != 4 && field != 8 && field != 16) || int64(r.left())*8 < int64(count)*int64(field) {
 			return ErrFormat
 		}
 		sizes = make([]uint32, count)
@@ -543,7 +543,7 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 		r := bits{b: co}
 		r.fullBox()
 		n := int(r.u32())
-		if n > r.left()/4 {
+		if n < 0 || n > r.left()/4 { // n < 0: a count of 2^31 or more on 32-bit
 			return ErrFormat
 		}
 		chunks = make([]int64, n)
@@ -554,7 +554,7 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 		r := bits{b: co}
 		r.fullBox()
 		n := int(r.u32())
-		if n > r.left()/8 {
+		if n < 0 || n > r.left()/8 {
 			return ErrFormat
 		}
 		chunks = make([]int64, n)

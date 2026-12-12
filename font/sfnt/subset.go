@@ -559,7 +559,7 @@ func fdSelectLen(d []byte, off, n int) (int, error) {
 // privateRegion returns the bytes of a Private DICT and the local Subrs
 // INDEX after it, which must stay at the same relative offset.
 func privateRegion(d []byte, size, off int, noSubrs bool) ([]byte, error) {
-	if off < 0 || size < 0 || off+size > len(d) {
+	if off < 0 || size < 0 || off > len(d) || size > len(d)-off { // no off+size: it wraps
 		return nil, fmt.Errorf("%w: CFF Private DICT", ErrMalformed)
 	}
 	end := off + size

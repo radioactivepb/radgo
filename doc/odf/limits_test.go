@@ -15,3 +15,20 @@ func TestMaxPartSizeNegativeUnlimited(t *testing.T) {
 		}
 	}
 }
+
+// TestMaxPartSizeMaxInt64 is issue #165 (Addendum 20, V3): MaxPartSize
+// math.MaxInt64 made the read limit MaxPartSize+1 wrap negative, so every
+// part read as empty. It now means no limit, as a negative value does.
+func TestMaxPartSizeMaxInt64(t *testing.T) {
+	if got := maxPartSize(&Options{MaxPartSize: math.MaxInt64}); got != math.MaxInt64-1 {
+		t.Errorf("limit %d, want %d", got, int64(math.MaxInt64-1))
+	}
+	want, err := ReadTextFile("testdata/sample.odt", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := ReadTextFile("testdata/sample.odt", &Options{MaxPartSize: math.MaxInt64})
+	if err != nil || d.Text() != want.Text() {
+		t.Errorf("MaxPartSize MaxInt64: %v", err)
+	}
+}

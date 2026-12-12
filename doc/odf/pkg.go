@@ -203,7 +203,7 @@ func maxPartSize(o *Options) int64 {
 	switch {
 	case o.MaxPartSize == 0:
 		return 256 << 20
-	case o.MaxPartSize < 0:
+	case o.MaxPartSize < 0, o.MaxPartSize == math.MaxInt64: // MaxInt64: +1 would wrap
 		return math.MaxInt64 - 1 // no limit
 	}
 	return o.MaxPartSize

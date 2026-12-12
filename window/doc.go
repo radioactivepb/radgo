@@ -55,8 +55,9 @@
 // phase 4 lists what the macOS backend does and doesn't do yet.
 //
 // The Windows backend is experimental and has had little time on real
-// Windows. NewApp locks its goroutine to the OS thread, since Windows
-// delivers a window's messages to the thread that created it. Windows,
+// Windows. Each App's windows live on an OS thread of their own, which
+// runs only while the app's goroutine waits for it, so the app keeps
+// drawing while the user resizes or moves a window. Windows,
 // keyboard and text input, the mouse and wheel, per-monitor DPI,
 // cursors, the clipboard, maximize, minimize and fullscreen, the
 // desktop's dark mode and accent colour, and file dialogs work. Not yet:
@@ -64,7 +65,6 @@
 // tooltips inside the window), drag and drop (StartDrag reports false
 // and nothing is dropped), inline input method composition (the input
 // method shows its own composition window and commits arrive as
-// TextEvents), a primary selection (it is kept inside the app), and
-// drawing during a live resize or move. PLAN.md "Windows backend" has
-// the details.
+// TextEvents), and a primary selection (it is kept inside the app).
+// PLAN.md "Windows backend" has the details.
 package window

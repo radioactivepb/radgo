@@ -72,7 +72,8 @@
 // window's App, which is the goroutine running Run (or your own loop of
 // Root.Handle and Root.Frame). On macOS that is the main goroutine, since
 // window.NewApp must be called from main; on Windows it is the goroutine
-// that called window.NewApp, which NewApp locks to its OS thread.
+// that called window.NewApp. NewApp does not lock that goroutine to an OS
+// thread: the windows live on a UI thread of their own.
 //
 // Every callback the package makes runs on that goroutine, from Handle
 // or Frame: the On... fields, hooks such as List.Text or DocView.Custom,

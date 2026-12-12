@@ -283,3 +283,155 @@ func TestX11FakeStaleShmCompletion(t *testing.T) {
 		t.Fatalf("after the second put completed: pending %v, busy %v", w.FramePending(), ww.buf.busy)
 	}
 }
+
+// x11FakeDamage draws a frame in c and presents only r, then polls until
+// the frame is paced out.
+func x11FakeDamage(t *testing.T, s *x11test.Server, a *App, w *Window, c gfx.Color, r gfx.Rect) {
+	t.Helper()
+	x11Watchdog(t, s, func() {
+		w.Framebuffer().Clear(c)
+		if err := w.PresentDamage(r); err != nil {
+			t.Error(err)
+			return
+		}
+		for end := time.Now().Add(3 * time.Second); w.FramePending() && time.Now().Before(end); {
+			for range a.PollTimeout(20 * time.Millisecond) {
+			}
+		}
+	})
+	if w.FramePending() {
+		t.Fatal("frame never completed")
+	}
+}
+
+// putSize returns the source width and height of a ShmPutImage request.
+func putSize(r x11test.Request) (int, int) {
+	return int(binary.LittleEndian.Uint16(r.Data[20:])), int(binary.LittleEndian.Uint16(r.Data[22:]))
+}
+
+// A failed ShmPutImage's pixels never reach the window, so the next
+// present must send the whole buffer, not only its own damage (#73).
+func TestX11FakeShmPutImageFailsResendsAll(t *testing.T) {
+	var mu sync.Mutex
+	failed := false
+	s, a, _ := x11Fake(t, x11test.Options{Shm: true, Handle: func(r *x11test.Request) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Major == x11test.ShmMajor && r.Minor == x11test.ShmPutImage && !failed {
+			failed = true
+			r.C.Error(r.Seq, x11test.BadDrawable, x11test.ShmMajor, x11test.ShmPutImage, 0)
+			return true
+		}
+		return false
+	}})
+	w, ww := x11FakeWindow(t, a)
+	small := gfx.Rect{X: 8, Y: 8, W: 4, H: 4}
+
+	x11FakeFrame(t, s, a, w, gfx.RGB(255, 0, 0)) // the put fails
+	if ww.buf.busy {
+		t.Fatal("buffer still busy after the failed put's fence")
+	}
+	x11FakeDamage(t, s, a, w, gfx.RGB(0, 0, 255), small)
+	puts := shmPuts(s)
+	if len(puts) != 2 {
+		t.Fatalf("%d ShmPutImage requests, want 2", len(puts))
+	}
+	if pw, ph := putSize(puts[1]); pw != 64 || ph != 48 {
+		t.Fatalf("put after the failed one sent %dx%d, want the whole 64x48 window", pw, ph)
+	}
+
+	// That put completed, so the next one sends its damage only.
+	x11FakeDamage(t, s, a, w, gfx.RGB(0, 255, 0), small)
+	puts = shmPuts(s)
+	if len(puts) != 3 {
+		t.Fatalf("%d ShmPutImage requests, want 3", len(puts))
+	}
+	if pw, ph := putSize(puts[2]); pw != 4 || ph != 4 {
+		t.Fatalf("damage put sent %dx%d, want 4x4", pw, ph)
+	}
+}
+
+// A put whose completion event has been read but not yet dispatched when
+// its idle fence is checked succeeded: it must not be taken for a failed
+// put and force a full present (#73, the #58 N1 ordering).
+func TestX11FakeShmCompletionQueuedNotFull(t *testing.T) {
+	s, a, xb := x11Fake(t, x11test.Options{Shm: true})
+	w, ww := x11FakeWindow(t, a)
+	small := gfx.Rect{X: 8, Y: 8, W: 4, H: 4}
+	x11FakeFrame(t, s, a, w, gfx.RGB(255, 0, 0))
+
+	x11Watchdog(t, s, func() {
+		w.Framebuffer().Clear(gfx.RGB(0, 0, 255))
+		if err := w.PresentDamage(small); err != nil {
+			t.Error(err)
+			return
+		}
+		// A round trip reads the put's completion event and its fence's
+		// reply, which come before the Sync reply, and dispatches nothing.
+		if err := xb.c.Sync(); err != nil {
+			t.Error(err)
+		}
+	})
+	if !ww.buf.busy || !xb.c.Pending() {
+		t.Fatalf("after Sync: busy %v, events queued %v; want the completion queued", ww.buf.busy, xb.c.Pending())
+	}
+	xb.pace() // the idle fence is done; the event is still queued
+	if ww.buf.busy || ww.full {
+		t.Fatalf("after pace: busy %v, full %v; want idle and no full present", ww.buf.busy, ww.full)
+	}
+
+	x11FakeDamage(t, s, a, w, gfx.RGB(0, 255, 0), small)
+	puts := shmPuts(s)
+	if len(puts) != 3 {
+		t.Fatalf("%d ShmPutImage requests, want 3", len(puts))
+	}
+	if pw, ph := putSize(puts[2]); pw != 4 || ph != 4 {
+		t.Fatalf("damage put sent %dx%d, want 4x4", pw, ph)
+	}
+}
+
+// A failed AttachFd switches MIT-SHM off for new buffers only: a window
+// that already has a shared buffer keeps using ShmPutImage, and its
+// completions must still be recognised, or each put is taken for a failed
+// one and every later present sends the whole window (#73, review 6378 S1).
+func TestX11FakeShmOffKeepsDamage(t *testing.T) {
+	var mu sync.Mutex
+	attaches := 0
+	s, a, xb := x11Fake(t, x11test.Options{Shm: true, Handle: func(r *x11test.Request) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Major == x11test.ShmMajor && r.Minor == x11test.ShmAttachFd {
+			attaches++
+			if attaches == 2 {
+				r.C.Error(r.Seq, x11test.BadAccess, x11test.ShmMajor, x11test.ShmAttachFd, 0)
+				return true
+			}
+		}
+		return false
+	}})
+	w, ww := x11FakeWindow(t, a)
+	small := gfx.Rect{X: 8, Y: 8, W: 4, H: 4}
+	x11FakeFrame(t, s, a, w, gfx.RGB(255, 0, 0))
+	w2, ww2 := x11FakeWindow(t, a)
+	x11FakeFrame(t, s, a, w2, gfx.RGB(255, 0, 0)) // its AttachFd fails
+	if xb.shm != nil || ww2.buf.shared || !ww.buf.shared {
+		t.Fatalf("setup: shm on %v, second shared %v, first shared %v; want false, false, true",
+			xb.shm != nil, ww2.buf.shared, ww.buf.shared)
+	}
+
+	x11FakeDamage(t, s, a, w, gfx.RGB(0, 0, 255), small)
+	if ww.full {
+		t.Fatal("first window wants a full present after a completed damage put")
+	}
+	x11FakeDamage(t, s, a, w, gfx.RGB(0, 255, 0), small)
+	puts := shmPuts(s)
+	if len(puts) != 3 {
+		t.Fatalf("%d ShmPutImage requests, want 3", len(puts))
+	}
+	want := [][2]int{{64, 48}, {4, 4}, {4, 4}}
+	for i, p := range puts {
+		if pw, ph := putSize(p); pw != want[i][0] || ph != want[i][1] {
+			t.Fatalf("put %d sent %dx%d, want %dx%d", i, pw, ph, want[i][0], want[i][1])
+		}
+	}
+}

@@ -121,6 +121,9 @@ type x11Window struct {
 	rootX, rootY int
 	mon          x11.Monitor
 	geomDirty    bool
+	// rootFresh means topMoved has just read rootX and rootY, so the
+	// next findMonitor need not ask the server again.
+	rootFresh bool
 
 	pxW, pxH   int // window size in device pixels
 	minW, minH int // logical

@@ -202,6 +202,8 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		}), widget.NewLabel("Colour:"), colorButton(say)).WithAlign(widget.AlignCenter),
 		widget.NewSeparator(),
 		moreSection(say),
+		widget.NewSeparator(),
+		dndSection(say),
 	).WithPadding(widget.Pad(16)).WithAlign(widget.AlignStart)
 	setFlat(controls)
 

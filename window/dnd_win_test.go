@@ -10,7 +10,9 @@ import (
 	"unsafe"
 )
 
-func latin1(b []byte) string {
+// latin1Decode reads ISO 8859-1 bytes, the ANSI form a DROPFILES may hold
+// in tests. (Not latin1: x11_linux.go has that name for the other direction.)
+func latin1Decode(b []byte) string {
 	r := make([]rune, len(b))
 	for i, c := range b {
 		r[i] = rune(c)
@@ -25,7 +27,7 @@ func TestDropFilesRoundTrip(t *testing.T) {
 		nil,
 	} {
 		b := buildDropFiles(paths)
-		got, err := parseDropFiles(b, latin1)
+		got, err := parseDropFiles(b, latin1Decode)
 		if err != nil || !slices.Equal(got, paths) {
 			t.Errorf("%q: got %q, %v", paths, got, err)
 		}
@@ -36,7 +38,7 @@ func TestParseDropFilesANSI(t *testing.T) {
 	b := make([]byte, dropFilesSize)
 	binary.LittleEndian.PutUint32(b, dropFilesSize) // fWide stays 0
 	b = append(b, "C:\\a.txt\x00C:\\caf\xe9\x00\x00"...)
-	got, err := parseDropFiles(b, latin1)
+	got, err := parseDropFiles(b, latin1Decode)
 	if want := []string{`C:\a.txt`, `C:\café`}; err != nil || !slices.Equal(got, want) {
 		t.Fatalf("got %q, %v; want %q", got, err, want)
 	}
@@ -48,7 +50,7 @@ func TestParseDropFilesOffset(t *testing.T) {
 	pad := append(append([]byte{}, b[:dropFilesSize]...), make([]byte, 12)...)
 	binary.LittleEndian.PutUint32(pad, dropFilesSize+12)
 	pad = append(pad, b[dropFilesSize:]...)
-	got, err := parseDropFiles(pad, latin1)
+	got, err := parseDropFiles(pad, latin1Decode)
 	if err != nil || !slices.Equal(got, []string{`C:\x`}) {
 		t.Fatalf("got %q, %v", got, err)
 	}
@@ -68,17 +70,17 @@ func TestParseDropFilesMalformed(t *testing.T) {
 		"name not ended":   good[:dropFilesSize+4], // "C:" and no NUL
 		"odd byte only":    append(slices.Clone(good[:dropFilesSize+12]), 'x'),
 	} {
-		if got, err := parseDropFiles(b, latin1); err == nil {
+		if got, err := parseDropFiles(b, latin1Decode); err == nil {
 			t.Errorf("%s: got %q, want an error", name, got)
 		}
 	}
 	// A list that ends right after a name (no final empty name) is taken.
 	cut := good[:len(good)-2]
-	if got, err := parseDropFiles(cut, latin1); err != nil || !slices.Equal(got, []string{`C:\abc`}) {
+	if got, err := parseDropFiles(cut, latin1Decode); err != nil || !slices.Equal(got, []string{`C:\abc`}) {
 		t.Errorf("cut list: got %q, %v", got, err)
 	}
 	// Offset at the end: no names.
-	if got, err := parseDropFiles(off(uint32(len(good))), latin1); err != nil || len(got) != 0 {
+	if got, err := parseDropFiles(off(uint32(len(good))), latin1Decode); err != nil || len(got) != 0 {
 		t.Errorf("empty: got %q, %v", got, err)
 	}
 }

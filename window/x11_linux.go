@@ -336,7 +336,7 @@ func (b *x11Backend) pace() {
 		b.sel.Expire(now)
 	}
 	for _, ww := range b.windows {
-		if buf := ww.buf; buf != nil && buf.busy && buf.checkIdle(b.c) {
+		if buf := ww.buf; buf != nil && buf.busy && ww.checkIdle() {
 			ww.flushExposed()
 		}
 		if !ww.frameWait {
@@ -648,7 +648,7 @@ func (ww *x11Window) framebuffer() (*gfx.Surface, error) {
 
 // waitIdle waits until the server has read the shared buffer.
 func (ww *x11Window) waitIdle() error {
-	for ww.buf != nil && ww.buf.busy && !ww.buf.checkIdle(ww.b.c) {
+	for !ww.checkIdle() {
 		if err := ww.b.c.Wait(time.Second); err != nil {
 			return err
 		}
@@ -659,11 +659,32 @@ func (ww *x11Window) waitIdle() error {
 
 // checkIdle clears busy once the server is past the last put, and
 // reports whether the buffer is idle.
-func (buf *x11Buffer) checkIdle(c *x11.Conn) bool {
-	if buf.busy && c.Done(buf.idle) {
-		buf.busy = false
+//
+// A put the server refused sends an error and no completion event, so
+// its pixels never reached the window and the next present must send
+// the whole buffer (#73). The completion event comes before the fence's
+// reply, so once the fence is done the event, if any, has been read; it
+// may still be queued, though, so queued events are dispatched first
+// (#58 N1), and only a put still busy after that counts as failed.
+func (ww *x11Window) checkIdle() bool {
+	buf := ww.buf
+	if buf == nil || !buf.busy {
+		return true
 	}
-	return !buf.busy
+	c := ww.b.c
+	if !c.Done(buf.idle) {
+		return false
+	}
+	if c.Pending() {
+		ww.b.dispatch(c.Events())
+	}
+	if buf.busy {
+		buf.busy = false
+		if ww.buf == buf {
+			ww.full = true
+		}
+	}
+	return true
 }
 
 // setIdle marks the buffer idle on its completion event.

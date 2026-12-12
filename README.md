@@ -686,8 +686,9 @@ useful under a headless compositor.
   `ErrNoPopups`, so menus, dropdown lists and tooltips draw inside the
   window), there is no drag and drop, the input method shows its own
   composition window instead of inline preedit, there is no primary
-  selection outside the app and no accessibility, and content is not
-  redrawn during a live resize or move. PLAN.md "Windows backend" has
+  selection outside the app and no accessibility. Content is redrawn during a live resize or move
+  (the windows run on their own UI thread); this has not yet been run on
+  real Windows. PLAN.md "Windows backend" has
   the plan.
 - **Shaping.** Text is shaped with `radlib-go/font/shape`, a HarfBuzz
   port that covers the complex scripts too (Arabic, Indic, Khmer,

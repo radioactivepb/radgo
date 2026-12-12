@@ -47,7 +47,7 @@ import (
 // long over a frame makes the drag stutter. Other modal loops (the
 // system menu, window menus) still stop drawing until they end. Popups
 // are in popup_windows.go, input methods in ime_windows.go, OLE drag and
-// drop in dnd_windows.go.
+// drop in dnd_windows.go, the UI Automation hook in uiahook_win.go.
 
 func newBackend(a *App) (backend, error) {
 	b, err := newWin32(a)
@@ -86,6 +86,12 @@ func globalProc(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
 	}
 	if mh != nil {
 		watchPopups(mh, msg) // popup_windows.go
+		if ww, ok := mh.(*winWindow); ok && ww.popup == nil {
+			// Top-level windows only: UI Automation (uiahook_win.go).
+			if r, done := uiaHook(uintptr(h), msg, wp, lp); done {
+				return r
+			}
+		}
 		if r, done := mh.handle(h, msg, wp, lp); done {
 			return r
 		}

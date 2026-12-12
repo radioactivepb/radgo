@@ -127,9 +127,10 @@ type x11Drag struct {
 	relTime  uint32
 	dropped  bool
 	deadline time.Time
-	// ungrabDue: the button went up outside win, so the server sends
-	// win one LeaveNotify for the end of the press's grab; it is not
-	// the app's (it had its PointerLeave at the start).
+	// ungrabDue: the button went up outside win with no popup grab
+	// held, so the server sends win one LeaveNotify for the end of the
+	// press's implicit grab; it is not the app's (it had its
+	// PointerLeave at the start).
 	ungrabDue bool
 	inside    bool // the pointer is in win, from its crossing events
 }
@@ -560,7 +561,10 @@ func (b *x11Backend) dragging(ww *x11Window, code uint8, ie x11.InputEvent) bool
 			// the drag started (N15 of #47 comment 6444).
 			break
 		}
-		d.ungrabDue = !d.inside
+		// A popup's pointer grab (an active grab) leaves no implicit
+		// grab to end, so no ungrab crossing comes for the release
+		// (N17 of #47 comment 6444).
+		d.ungrabDue = !d.inside && !b.ptrGrab
 		// The drop is where the last motion said: motion comes before
 		// the release, and none after it moves the drag (dragging no
 		// longer takes it).

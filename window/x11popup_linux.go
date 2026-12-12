@@ -266,6 +266,9 @@ func (ww *x11Window) reposition(o PopupOptions) bool {
 // takeGrab grabs the pointer and the keyboard for a popup.
 func (b *x11Backend) takeGrab(ww *x11Window) {
 	b.ptrGrab = b.grabPointer(ww.id)
+	if b.ptrGrab {
+		b.dnd.pressGrabbed = true // a held button's implicit grab is over
+	}
 	st, err := b.c.GrabKeyboard(ww.id)
 	b.kbGrab = err == nil && st == x11.GrabSuccess
 	b.grabber = nil

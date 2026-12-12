@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/internal/x11"
 )
 
@@ -310,4 +311,105 @@ func TestX11SelectionRootE2E(t *testing.T) {
 		}
 	}
 	t.Fatal("no ScaleEvent after Xft.dpi 192: the root window's event mask was changed")
+}
+
+// TestX11ClipboardHungOwnerE2E: another client owns the clipboard and
+// never answers. While App.Clipboard waits for it, the backend must keep
+// answering the window manager's _NET_WM_PING and repaint an uncovered
+// part of the window from the last frame, and Clipboard must give up
+// within Selections.Timeout (#60 item 6).
+func TestX11ClipboardHungOwnerE2E(t *testing.T) {
+	a, w, ctl, poll := x11E2EWindow(t)
+	id := uint32(w.Native())
+	w.Framebuffer().Clear(gfx.RGB(255, 0, 0))
+	if err := w.Present(); err != nil {
+		t.Fatal(err)
+	}
+	poll(200 * time.Millisecond)
+	red := [3]byte{255, 0, 0}
+	pixel := func() [3]byte {
+		b, err := ctl.GetImage(id, 150, 100, 1, 1)
+		if err != nil || len(b) < 3 {
+			return [3]byte{}
+		}
+		return [3]byte{b[2], b[1], b[0]}
+	}
+	if p := pixel(); p != red {
+		t.Fatalf("pixel before = %v, want red", p)
+	}
+
+	root := ctl.Screen().Root
+	clip, _ := ctl.InternAtom("CLIPBOARD", false)
+	protocols, _ := ctl.InternAtom("WM_PROTOCOLS", false)
+	ping, _ := ctl.InternAtom("_NET_WM_PING", false)
+	owner, _ := ctl.NewID()
+	cover, _ := ctl.NewID()
+	ctl.CreateWindow(owner, root, 0, 0, 1, 1, 0, 0, nil)
+	ctl.CreateWindow(cover, root, 0, 0, 600, 500, 0, 0,
+		x11.Values{{Bit: x11.CWBackPixel, Val: 0}, {Bit: x11.CWOverrideRedirect, Val: 1}})
+	ctl.SetSelectionOwner(owner, clip, 0) // and never answer
+	// The ping reply goes to the root window.
+	ctl.ChangeWindowAttributes(root, x11.Values{{Bit: x11.CWEventMask, Val: x11.SubstructureNotify}})
+	ctl.Sync()
+	ctl.Events()
+
+	type result struct {
+		request, ping, repainted, early bool
+	}
+	res := make(chan result, 1)
+	returned := make(chan struct{})
+	go func() {
+		var r result
+		defer func() { res <- r }()
+		if ctl.WaitEvent(time.Now().Add(time.Second), func(ev []byte) (bool, bool) {
+			return true, x11.Code(ev) == x11.EvSelectionRequest
+		}) != nil {
+			return
+		}
+		r.request = true // the app is waiting in Clipboard now
+		ctl.MapWindow(cover)
+		ctl.Sync()
+		ctl.UnmapWindow(cover) // exposes the app's window
+		ctl.SendEvent(false, id, 0, x11.ClientMessage(id, protocols, ping, 0, id))
+		r.ping = ctl.WaitEvent(time.Now().Add(time.Second), func(ev []byte) (bool, bool) {
+			if x11.Code(ev) != x11.EvClientMessage {
+				return true, false
+			}
+			cm := x11.DecodeClientMessage(ev)
+			return true, cm.Window == root && cm.Data[0] == ping && cm.Data[2] == id
+		}) == nil
+		for end := time.Now().Add(500 * time.Millisecond); time.Now().Before(end) && !r.repainted; {
+			r.repainted = pixel() == red
+			time.Sleep(10 * time.Millisecond)
+		}
+		select {
+		case <-returned:
+			r.early = true
+		default:
+		}
+	}()
+	start := time.Now()
+	text, ok := a.Clipboard()
+	took := time.Since(start)
+	close(returned)
+	r := <-res
+	if ok {
+		t.Errorf("Clipboard = %q, true from an owner that never answers", text)
+	}
+	timeout := a.be.(*x11Backend).sel.Timeout
+	if took > timeout+time.Second {
+		t.Errorf("Clipboard took %v, want at most about %v", took, timeout)
+	}
+	switch {
+	case !r.request:
+		t.Fatal("the owner got no SelectionRequest")
+	case r.early:
+		t.Fatalf("Clipboard returned after %v, before the checks ended", took)
+	}
+	if !r.ping {
+		t.Error("_NET_WM_PING not answered while Clipboard waited")
+	}
+	if !r.repainted {
+		t.Errorf("uncovered area not repainted while Clipboard waited: pixel %v", pixel())
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/window"
 )
 
@@ -772,5 +773,99 @@ func TestHoldOtherRootsPanic(t *testing.T) {
 	}()
 	if r1.batch != 0 || r2.batch != 0 {
 		t.Errorf("holds left: r1 %d, r2 %d, want 0", r1.batch, r2.batch)
+	}
+}
+
+// TestListFocusMoveSetsCursor checks #71 N2: the cursor goes to the row
+// that had the focus, so Down continues from there.
+func TestListFocusMoveSetsCursor(t *testing.T) {
+	r := NewRoot(&imeLogHost{testHost: newTestHost(400, 300)}, testTheme(t, Light))
+	il := newIMEList()
+	r.SetContent(il.l)
+	r.Frame()
+	il.field(t, 2).Focus()
+	il.l.ScrollToRow(19)
+	r.Frame()
+	keyDown(r, window.KeyDown, 0, false)
+	r.Frame()
+	if got := il.l.SelectedIndex(); got != 3 {
+		t.Errorf("Down selected row %d, want 3", got)
+	}
+}
+
+// TestListFocusMoveKeepsOuterScroll checks #71 S1: the List taking the
+// focus does not scroll an enclosing ScrollView.
+func TestListFocusMoveKeepsOuterScroll(t *testing.T) {
+	r := NewRoot(&imeLogHost{testHost: newTestHost(400, 200)}, testTheme(t, Light))
+	il := newIMEList()
+	il.l.SetRect(gfx.Rect{H: 300})
+	var items []Widget
+	for i := 0; i < 8; i++ {
+		items = append(items, NewLabel(fmt.Sprintf("label %d", i)))
+	}
+	items = append(items, il.l)
+	sv := NewScrollView(Column(items...))
+	r.SetContent(sv)
+	r.Frame()
+	il.field(t, 2).Focus()
+	r.Frame()
+	sv.ScrollTo(gfx.Point{Y: 48})
+	r.Frame()
+	before := sv.Offset()
+	il.l.ScrollToRow(19)
+	r.Frame()
+	if r.Focus() != Widget(il.l) {
+		t.Fatalf("focus on %v, want the List", r.Focus())
+	}
+	if got := sv.Offset(); got != before {
+		t.Errorf("outer offset %v, want %v", got, before)
+	}
+}
+
+// TestTreeRowFocusMovesToTree checks #71 B1: a Tree with row widgets
+// gets the focus as the *Tree, not its embedded List.
+func TestTreeRowFocusMovesToTree(t *testing.T) {
+	r := NewRoot(&imeLogHost{testHost: newTestHost(400, 300)}, testTheme(t, Light))
+	var roots []int
+	for i := 0; i < 40; i++ {
+		roots = append(roots, i*10)
+	}
+	tree := NewTree(roots, func(n int) []int {
+		if n%10 == 0 {
+			return []int{n + 1}
+		}
+		return nil
+	}, nil)
+	tree.RowHeight = 30
+	tree.Row = func(i int, reuse Widget) Widget {
+		f, ok := reuse.(*TextField)
+		if !ok {
+			f = NewTextField("")
+		}
+		return f
+	}
+	col := Column(tree)
+	r.SetContent(col)
+	r.Frame()
+	f, ok := tree.rows[2].(*TextField)
+	if !ok {
+		t.Fatal("row 2 has no field")
+	}
+	f.Focus()
+	tree.ScrollToRow(39)
+	r.Frame()
+	if r.Focus() != Widget(tree) {
+		t.Fatalf("focus on %T, want the *Tree", r.Focus())
+	}
+	n := len(tree.flat)
+	keyDown(r, window.KeyRight, 0, false)
+	r.Frame()
+	if len(tree.flat) != n+1 || !tree.Expanded(tree.Node(2)) {
+		t.Errorf("Right did not expand row 2: %d rows, was %d", len(tree.flat), n)
+	}
+	col.Remove(tree)
+	r.Frame()
+	if r.Focus() != nil {
+		t.Errorf("focus on %T after Remove, want nil", r.Focus())
 	}
 }

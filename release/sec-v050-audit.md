@@ -756,7 +756,7 @@ Recommendation: fix V1 and V2 (or record them as accepted in DECISIONS.md and th
 
 #### V1 (Medium): encoding/cbor stream Decoder rescans the whole buffer on every 4 KiB read
 
-- Where: `encoding/cbor/decode.go:997-1024` (`Decoder.next`): each loop reads at most 4096 bytes and then calls `wellFormed(dec.buf, 0, ...)` from offset 0. In v0.5.1 too (e0b54e2).
+- Where: `encoding/cbor/decode.go:995-1026` (`Decoder.next`): each loop reads at most 4096 bytes and then calls `wellFormed(dec.buf, 0, ...)` from offset 0. In v0.5.1 too (e0b54e2).
 - What happens: an item made of many small elements that never completes (an indefinite-length array of one-byte integers) is re-validated from the start after every read, so the work is quadratic in the bytes sent. The default `MaxItemSize` is 64 MiB. The new doc comment mentions the rescanning only for a negative (no-limit) value; it applies at the default too.
 - Measured (amd64, this machine under load): 1 / 2 / 4 / 8 MiB of input take 0.77 / 2.8 / 9.2 / 35 s of CPU before `Decode` returns. At that growth the default 64 MiB limit is about 64 times the 8 MiB figure: roughly 35 to 40 minutes of one core for 64 MiB sent by one peer. `Unmarshal` on a byte slice is not affected.
 - Repro (package `cbor`):
@@ -787,7 +787,7 @@ A 32-bit length or offset from the input is converted to `int` and added to some
 | b | `media/ogg/reader.go:385` and `:394` (`4+vl+4`, `4+l`) | `Comments`, and `parseOpusTags` while a `Reader` reads the comment header | `slice bounds out of range [2147483644:12]` |
 | c | `image/meta/rewrite.go:302` (`p+12+n > len(b)`) | `Strip` and `Rewrite` on a 20-byte PNG | `slice bounds out of range [:-2147483648]` |
 | d | `media/mp4/reader.go:507-511`, `:545-549`, `:556-560` (stz2, stco, co64 counts: no `< 0` check before `make`) | `NewReader` | `makeslice: len out of range` |
-| e | `media/matroska/reader.go:916-933` (`unlace`, Xiph lacing: a size of 255 x 8,421,505 is over 2^31) | a laced block of 8.1 MB or more (the block limit is 256 MiB) | `slice bounds out of range [:-2147483521]` |
+| e | `media/matroska/reader.go:916-933` (`unlace`, Xiph lacing: a size of 255 x 8,421,505 is over 2^31) | a laced block of about 8.4 MB or more (the block limit is 256 MiB) | `slice bounds out of range [:-2147483521]` |
 | f | `font/sfnt/subset.go:562` (`privateRegion`: `off+size > len(d)`) | `Font.Subset` / `SubsetRenumbered` on a CFF font whose Private DICT operands are near 2^31 (shown by calling `privateRegion` directly; no whole font was built) | `slice bounds out of range [:-2]` |
 
 Repros (each in its own package, as an internal test):
@@ -844,12 +844,12 @@ func TestPrivateRegion32(t *testing.T) {
 
 - Where: `doc/rtf/rtf.go:62`, `doc/odf/pkg.go:123`, `doc/epub/read.go:241` (`io.LimitReader(r, max+1)`).
 - The negative-means-no-limit change maps a negative value to `math.MaxInt64-1`, which is right, but a caller who writes `MaxSize: math.MaxInt64` gets `max+1` wrapped to a negative count, so the reader returns no bytes and the document is reported as empty or malformed. It fails closed. `web/html` (`readAll`) and `auth/jose` handle this value; these three do not.
-- By reading, not by test. Suggested fix: treat `math.MaxInt64` like a negative value, as `web/html/api.go:60` does.
+- By reading, not by test. Suggested fix: treat `math.MaxInt64` like a negative value, as `web/html/api.go:61` does.
 
 #### V4 (Informational): sys/dbus header-field edge cases
 
 - `sys/dbus/dbus.go:660-665` (`readFields`): a message that carries header field 9 (UNIX_FDS) twice takes descriptors from the queue twice and keeps only the second set, and a field that fails to decode after field 9 returns the error without closing the descriptors already taken. The `*os.File` finalizers close them at a later garbage collection, and `Read` documents such errors as the end of the connection, so nothing leaks for long. A bus daemon rejects such messages; a peer-to-peer connection does not. By reading.
-- With `Conn.MaxMessage` negative, `Read` allocates the size the 16-byte header claims (up to 128 MiB) before the bytes arrive (`dbus.go:596`). The field is documented as for trusted peers.
+- With `Conn.MaxMessage` negative, `Read` allocates the size the 16-byte header claims (up to 128 MiB) before the bytes arrive (`dbus.go:597`). The field is documented as for trusted peers.
 
 #### V5 (Informational): default limits are sized for 64-bit
 
@@ -863,7 +863,7 @@ On 386 a process has 2 to 3 GiB of address space, and running out of memory is f
 | #114 auth/jose PBES2 budget and `MaxRecipients` (`jwe.go:1035-1153`, `:1218-1232`) | The recipient count is refused before any key work; each derivation is charged before it runs, per candidate key; the total defaults to twice the per-derivation cap and cannot wrap; `p2c` is checked against the cap before the budget. `FuzzParseJWE` 20 s clean. |
 | crypto/pkcs12 (`Decode` now refuses extra certificates; `DecodeChain`) | Budget charged for the MAC and every bag before the derivations run; MAC still required by default. `FuzzDecode` 20 s clean. |
 | auth/jwt, auth/webauthn, crypto/blake2b, crypto/minisign | Error sentinels and constructor signatures only; challenge comparison is still constant time; unkeyed blake2b constructors cannot fail. |
-| #109 sys/dbus `MaxMessage`, `TooLargeError`, `DialContext` | Lengths are held as int64 and checked against the 128 MiB protocol limit before use; a skipped message closes its descriptors; the minimum of 4096 holds the invariant the comment gives; an oversized reply fails only its own call. `FuzzRead` and `FuzzReadSkip` 20 s each clean. |
+| #109 sys/dbus `MaxMessage`, `TooLargeError`, `DialContext` | Lengths are held as int64 and checked against the 128 MiB protocol limit before use; a skipped message closes its descriptors; an oversized reply fails only its own call. `FuzzRead` and `FuzzReadSkip` 20 s each clean. |
 | #97 sweep: web/html `MaxBytes`, net/sse `MaxEventSize`, net/hpack `DefaultMaxListSize` and `ErrStringTooLarge`, net/qpack, net/punycode `MaxLength`, web/css/cascade `MaxImports`, net/httpcache `ErrNoDir` | Limits are applied before the allocation or the quadratic work they guard; the sse event size counts the joining newlines; an empty `DiskStore.Dir` fails closed in every method. Fuzz (sse, hpack) 20 s each clean. |
 | storage/kv | Closed-database checks, the Windows `LockFileEx` lock and the unlock on a failed `Stat`; meta page validation bounds page size, high-water mark and free-list length. |
 | archive/sevenzip `MaxPPMdMemory`, compress/ppmd | The model size is checked before `ppmd.NewReaderProps` allocates; ppmd refuses models over 1 GiB on 32-bit. `FuzzHeader` 20 s clean. |
@@ -878,7 +878,7 @@ On 386 a process has 2 to 3 GiB of address space, and running out of memory is f
 
 - `go run golang.org/x/vuln/cmd/govulncheck@latest ./...` (govulncheck v1.11.0, go1.26.12): "No vulnerabilities found."
 - `go vet ./...`: clean. `GOARCH=386 go vet ./...`: clean.
-- `GOARCH=386 go test -short -count=1 ./...`: every package passes (197 packages with tests).
+- `GOARCH=386 go test -short -count=1 ./...`: 196 packages pass; encoding/cbor failed to build in that run only because a local harness file of this audit was removed while it ran, and passes when run again alone (`GOARCH=386 go test -short -count=1 ./encoding/cbor`).
 - `CGO_ENABLED=1 go test -race -count=1` on auth/jose, auth/jwt, auth/webauthn, crypto/pkcs12, crypto/blake2b, sys/dbus, storage/kv, net/sse, net/hpack, net/qpack, net/punycode, net/websocket, net/httpcache, web/html, web/css/cascade, encoding/cbor: all pass.
 - `go test -run '^$' -fuzz <target> -fuzztime 20s` (25 s for the re-runs), no failures: cad/dwg FuzzRead (44,944 execs) and FuzzReadObject (99,591), cad/dxf FuzzRead (36,432), sys/dbus FuzzRead (620,191) and FuzzReadSkip (661,404), archive/sevenzip FuzzHeader (84,999), crypto/pkcs12 FuzzDecode (730,691), auth/jose FuzzParseJWE (404,881), net/sse FuzzDecoder (353,363), net/hpack FuzzDecode (259,047), text/ocr FuzzLoadNet (648,179), net/websocket FuzzRead (277,979), encoding/cbor FuzzRoundTrip (163,025), font/woff FuzzDecode (16,276), media/ogg FuzzReader (76,207). Two targets ran too few inputs to count as fuzzed: storage/kv FuzzOpen (9 execs in 26 s) and media/mp4 FuzzReader (147).
 

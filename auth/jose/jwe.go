@@ -74,6 +74,12 @@ const DefaultMaxPBES2Total = 2 * DefaultMaxPBES2Count
 // Decrypt when DecryptOptions.MaxRecipients is zero.
 const DefaultMaxRecipients = 16
 
+// ErrTooLarge is wrapped by the error Decrypt returns when a token goes
+// over one of the limits in DecryptOptions: a PBES2 count over
+// MaxPBES2Count, PBES2 iterations over MaxPBES2Total, more recipients
+// than MaxRecipients, or a decompressed plaintext over MaxDecompressed.
+var ErrTooLarge = errors.New("jose: too large")
+
 // DefaultMaxDecompressed limits the size of "zip": "DEF" plaintext, in
 // bytes, when DecryptOptions.MaxDecompressed is zero.
 const DefaultMaxDecompressed = 16 << 20
@@ -993,9 +999,9 @@ type DecryptOptions struct {
 	// limit when it is negative. A negative value means no limit, for
 	// trusted senders only, with the same denial-of-service risk as a
 	// negative MaxPBES2Count, multiplied by the number of recipients.
-	// When the total is spent, Decrypt skips the remaining PBES2
-	// recipients, still tries the others, and fails with a PBES2 limit
-	// error if none of them opens the token.
+	// When the total is spent, Decrypt skips each further PBES2
+	// recipient whose count no longer fits, still tries the others, and
+	// fails with a PBES2 limit error if none of them opens the token.
 	MaxPBES2Total int
 	// MaxRecipients caps the number of recipients a JWE may have. Zero
 	// means DefaultMaxRecipients. Decrypt refuses a JWE with more, before
@@ -1031,7 +1037,7 @@ func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error) {
 			max = DefaultMaxRecipients
 		}
 		if len(j.Recipients) > max {
-			return nil, nil, fmt.Errorf("jose: JWE has %d recipients, more than %d", len(j.Recipients), max)
+			return nil, nil, fmt.Errorf("%w: JWE has %d recipients, more than %d", ErrTooLarge, len(j.Recipients), max)
 		}
 	}
 	budget := newPBES2Budget(opts)
@@ -1090,10 +1096,10 @@ func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error) {
 				r := flate.NewReader(bytes.NewReader(pt))
 				out, err := io.ReadAll(io.LimitReader(r, limit+1))
 				if err != nil {
-					return nil, nil, fmt.Errorf("jose: decompressing: %v", err)
+					return nil, nil, fmt.Errorf("jose: decompressing: %w", err)
 				}
 				if int64(len(out)) > limit {
-					return nil, nil, errors.New("jose: decompressed plaintext too large")
+					return nil, nil, fmt.Errorf("%w: decompressed plaintext over %d bytes", ErrTooLarge, limit)
 				}
 				pt = out
 			}
@@ -1101,7 +1107,7 @@ func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error) {
 		}
 	}
 	if budget.spent {
-		return nil, nil, fmt.Errorf("jose: PBES2 iterations over the limit of %d for one Decrypt", budget.total)
+		return nil, nil, fmt.Errorf("%w: PBES2 iterations over the limit of %d for one Decrypt", ErrTooLarge, budget.total)
 	}
 	return nil, nil, lastErr
 }
@@ -1211,14 +1217,17 @@ func (j *JWE) unwrapCEK(h *Header, ca contentAlg, key any, ek []byte, budget *pb
 		return contentAlg{len(kek), false, 0}.open(kek, h.IV, ek, h.Tag, nil)
 	case "pbes2":
 		pw, _ := symKey(key)
-		if h.P2C < 1 || h.P2C > budget.per {
+		if h.P2C > budget.per {
+			return nil, fmt.Errorf("%w: PBES2 count %d over %d", ErrTooLarge, h.P2C, budget.per)
+		}
+		if h.P2C < 1 {
 			return nil, fmt.Errorf("jose: PBES2 count %d outside 1..%d", h.P2C, budget.per)
 		}
 		if len(h.P2S) < 8 {
 			return nil, errors.New("jose: PBES2 salt must be at least 8 bytes")
 		}
 		if !budget.charge(h.P2C) {
-			return nil, fmt.Errorf("jose: PBES2 iterations over the limit of %d for one Decrypt", budget.total)
+			return nil, fmt.Errorf("%w: PBES2 iterations over the limit of %d for one Decrypt", ErrTooLarge, budget.total)
 		}
 		kek, err := pbes2Derive(h.Algorithm, ka, pw, h.P2S, h.P2C)
 		if err != nil {

@@ -54,7 +54,7 @@ func TestSamples(t *testing.T) {
 	n := 0
 	for kind, m := range map[string]map[string]*Rules{"cardinal": db.cardinal, "ordinal": db.ordinal} {
 		for loc, rs := range m {
-			for cat, samples := range rs.Samples {
+			for cat, samples := range rs.samples {
 				for _, s := range expandSamples(samples) {
 					n++
 					if got := rs.SelectString(s); got != cat {

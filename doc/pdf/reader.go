@@ -25,10 +25,10 @@ type Options struct {
 	Password string
 
 	// MaxStreamSize bounds the decoded size of one stream, in bytes,
-	// against decompression bombs. Zero means 512 MiB. The same number
-	// bounds the total a page decodes: its content streams together, and
-	// the forms and glyph procedures it invokes, however often it invokes
-	// them. A negative value means no limit (MaxDecodeTotal still
+	// against decompression bombs. Zero means DefaultMaxStreamSize
+	// (512 MiB). The same number bounds the total a page decodes: its
+	// content streams together, and the forms and glyph procedures it
+	// invokes, however often it invokes them. A negative value means no limit (MaxDecodeTotal still
 	// applies), for trusted files only: a stream of a few KiB can then
 	// decode to more bytes than memory holds, and a page can invoke one
 	// form until the CPU has decoded gigabytes.
@@ -47,7 +47,8 @@ type Options struct {
 	// ParseContent) are charged on every ReadStream, and an object
 	// stream decoded again after its data was dropped from memory is
 	// charged again. Once it is spent, further decoding fails with
-	// ErrDecodeBudget. Zero means 16 GiB; a negative value means no limit.
+	// ErrDecodeBudget. Zero means DefaultMaxDecodeTotal (16 GiB); a negative
+	// value means no limit.
 	MaxDecodeTotal int64
 }
 
@@ -152,6 +153,29 @@ func (r *Reader) Close() error {
 	return nil
 }
 
+// Default limits, used when the Options field is zero (or the Options
+// pointer is nil).
+const (
+	DefaultMaxStreamSize  int64 = 512 << 20 // Options.MaxStreamSize: 512 MiB
+	DefaultMaxDecodeTotal int64 = 16 << 30  // Options.MaxDecodeTotal: 16 GiB
+)
+
+// applyDefaults copies opt into r.opt with the zero limits replaced.
+func (r *Reader) applyDefaults(opt *Options) {
+	if opt != nil {
+		r.opt = *opt
+	}
+	switch {
+	case r.opt.MaxStreamSize == 0:
+		r.opt.MaxStreamSize = DefaultMaxStreamSize
+	case r.opt.MaxStreamSize < 0:
+		r.opt.MaxStreamSize = noLimitStream
+	}
+	if r.opt.MaxDecodeTotal == 0 {
+		r.opt.MaxDecodeTotal = DefaultMaxDecodeTotal
+	}
+}
+
 // Open reads the cross-reference data of a PDF of size bytes held in ra
 // and authenticates the password of an encrypted file. Broken
 // cross-reference tables are repaired by scanning the file for objects, as
@@ -177,18 +201,7 @@ func Open(ra io.ReaderAt, size int64, opt *Options) (*Reader, error) {
 		objstms:   map[uint32]*objStream{},
 		resolving: map[uint32]bool{},
 	}
-	if opt != nil {
-		r.opt = *opt
-	}
-	switch {
-	case r.opt.MaxStreamSize == 0:
-		r.opt.MaxStreamSize = 512 << 20
-	case r.opt.MaxStreamSize < 0:
-		r.opt.MaxStreamSize = noLimitStream
-	}
-	if r.opt.MaxDecodeTotal == 0 {
-		r.opt.MaxDecodeTotal = 16 << 30
-	}
+	r.applyDefaults(opt)
 	head := make([]byte, min(size, 1024))
 	n, _ := ra.ReadAt(head, 0)
 	head = head[:n]

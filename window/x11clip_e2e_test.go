@@ -161,3 +161,119 @@ func TestX11ClipboardE2E(t *testing.T) {
 		cmd.Wait()
 	}
 }
+
+// x11E2EWindow opens an App with one window at (100, 100) and a second
+// connection to play other clients. poll gathers the App's events for d.
+func x11E2EWindow(t *testing.T) (a *App, w *Window, ctl *x11.Conn, poll func(d time.Duration) []Event) {
+	t.Helper()
+	needX11E2E(t)
+	a = NewApp()
+	if a.Err() != nil {
+		t.Fatal(a.Err())
+	}
+	t.Cleanup(a.Close)
+	ctl, err := x11.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ctl.Close() })
+	poll = func(d time.Duration) []Event {
+		var got []Event
+		for end := time.Now().Add(d); time.Now().Before(end); {
+			for e := range a.PollTimeout(10 * time.Millisecond) {
+				got = append(got, e)
+			}
+		}
+		return got
+	}
+	w, err = a.NewWindow(Options{Title: "x11 e2e", Width: 300, Height: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctl.ConfigureWindow(uint32(w.Native()), x11.Values{{Bit: x11.ConfigX, Val: 100}, {Bit: x11.ConfigY, Val: 100}})
+	ctl.Sync()
+	poll(200 * time.Millisecond)
+	return a, w, ctl, poll
+}
+
+// clicks counts the button presses w got.
+func clicks(evs []Event, w *Window) int {
+	n := 0
+	for _, e := range evs {
+		if b, ok := e.(ButtonEvent); ok && b.Window == w && b.Pressed {
+			n++
+		}
+	}
+	return n
+}
+
+// TestX11SelectionRequestorE2E: another client names the app's own
+// top-level as the requestor of an INCR-sized conversion. The app must
+// refuse, and the window must keep getting input.
+func TestX11SelectionRequestorE2E(t *testing.T) {
+	a, w, ctl, poll := x11E2EWindow(t)
+	id := uint32(w.Native())
+	click := func() int {
+		ctl.FakeInput(x11.EvButtonPress, 1, 0, 0)
+		ctl.FakeInput(x11.EvButtonRelease, 1, 0, 0)
+		ctl.Sync()
+		return clicks(poll(300*time.Millisecond), w)
+	}
+	ctl.FakeInput(x11.EvMotionNotify, 0, 150, 150)
+	if n := click(); n != 1 {
+		t.Fatalf("before: %d clicks", n)
+	}
+	a.SetClipboard(strings.Repeat("x", 600000))
+	clip, _ := ctl.InternAtom("CLIPBOARD", false)
+	utf8, _ := ctl.InternAtom("UTF8_STRING", false)
+	prop, _ := ctl.InternAtom("_RADUI_E2E_PROP", false)
+	if err := ctl.ConvertSelection(id, clip, utf8, prop, 0); err != nil {
+		t.Fatal(err)
+	}
+	ctl.Sync()
+	poll(300 * time.Millisecond)
+	if n := click(); n != 1 {
+		t.Errorf("after a ConvertSelection naming the top-level: %d clicks, want 1", n)
+	}
+}
+
+// TestX11SelectionRetryE2E: a requestor that abandons an INCR transfer
+// and asks again on the same window and property is served again.
+func TestX11SelectionRetryE2E(t *testing.T) {
+	a, _, ctl, poll := x11E2EWindow(t)
+	a.SetClipboard(strings.Repeat("x", 600000))
+	clip, _ := ctl.InternAtom("CLIPBOARD", false)
+	utf8, _ := ctl.InternAtom("UTF8_STRING", false)
+	incr, _ := ctl.InternAtom("INCR", false)
+	prop, _ := ctl.InternAtom("_RADUI_E2E_PROP", false)
+	win, err := ctl.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctl.CreateWindow(win, ctl.Screen().Root, 0, 0, 1, 1, 0, 0, nil)
+	ask := func(what string) {
+		t.Helper()
+		ctl.DeleteProperty(win, prop)
+		ctl.ConvertSelection(win, clip, utf8, prop, 0)
+		for end := time.Now().Add(2 * time.Second); time.Now().Before(end); {
+			poll(50 * time.Millisecond)
+			ctl.Sync()
+			for _, ev := range ctl.Events() {
+				if x11.Code(ev) != x11.EvSelectionNotify {
+					continue
+				}
+				if n := x11.DecodeSelectionNotify(ev); n.Property != prop {
+					t.Fatalf("%s: refused (%+v)", what, n)
+				}
+				p, err := ctl.GetProperty(win, prop, 16)
+				if err != nil || p.Type != incr {
+					t.Fatalf("%s: property type %d, %v; want INCR", what, p.Type, err)
+				}
+				return
+			}
+		}
+		t.Fatalf("%s: no SelectionNotify", what)
+	}
+	ask("first request")
+	ask("retry on the same window and property") // the first is abandoned
+}

@@ -272,3 +272,83 @@ func TestX11PopupE2E(t *testing.T) {
 		t.Fatalf("%d X errors, last %v", xb.c.AsyncErrors, xb.c.LastAsync)
 	}
 }
+
+func closed(evs []Event, w *Window) bool {
+	for _, e := range evs {
+		if c, ok := e.(CloseEvent); ok && c.Window == w {
+			return true
+		}
+	}
+	return false
+}
+
+// TestX11PopupDismissE2E: a grabbing popup is dismissed when the app
+// loses the focus or its top-level moves; when another client holds the
+// grab, the popup still opens, without grab state, and stays open.
+func TestX11PopupDismissE2E(t *testing.T) {
+	a, w, ctl, poll := x11E2EWindow(t)
+	xb := a.be.(*x11Backend)
+	id := uint32(w.Native())
+	open := func() *Window {
+		t.Helper()
+		m, err := w.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 20, Y: 20}, Width: 100, Height: 80, Grab: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if closed(poll(200*time.Millisecond), m) {
+			t.Fatal("popup dismissed on opening")
+		}
+		return m
+	}
+
+	// Focus loss.
+	ctl.SetInputFocus(id)
+	ctl.Sync()
+	poll(200 * time.Millisecond)
+	m := open()
+	other, err := ctl.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctl.CreateWindow(other, ctl.Screen().Root, 600, 400, 50, 50, 0, 0, nil)
+	ctl.MapWindow(other)
+	ctl.Sync()
+	ctl.SetInputFocus(other)
+	ctl.Sync()
+	if !closed(poll(300*time.Millisecond), m) {
+		t.Error("focus loss did not dismiss the popup")
+	}
+	if xb.grabber != nil {
+		t.Error("grab kept after focus loss")
+	}
+	m.Close()
+
+	// The top-level moves.
+	m = open()
+	ctl.ConfigureWindow(id, x11.Values{{Bit: x11.ConfigX, Val: 180}, {Bit: x11.ConfigY, Val: 130}})
+	ctl.Sync()
+	if !closed(poll(300*time.Millisecond), m) {
+		t.Error("moving the top-level did not dismiss the popup")
+	}
+	m.Close()
+
+	// Another client holds the pointer and the keyboard.
+	if st, err := ctl.GrabPointer(other, x11.ButtonPressMask); err != nil || st != x11.GrabSuccess {
+		t.Fatalf("GrabPointer: %d %v", st, err)
+	}
+	if st, err := ctl.GrabKeyboard(other); err != nil || st != x11.GrabSuccess {
+		t.Fatalf("GrabKeyboard: %d %v", st, err)
+	}
+	m = open()
+	if xb.grabber != nil || xb.ptrGrab || xb.kbGrab {
+		t.Errorf("grab state after a failed grab: grabber %v pointer %v keyboard %v", xb.grabber != nil, xb.ptrGrab, xb.kbGrab)
+	}
+	ctl.UngrabPointer()
+	ctl.UngrabKeyboard()
+	ctl.Sync()
+	m.Close()
+	poll(100 * time.Millisecond)
+	if xb.c.AsyncErrors != 0 {
+		t.Errorf("%d X errors, last %v", xb.c.AsyncErrors, xb.c.LastAsync)
+	}
+}

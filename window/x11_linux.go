@@ -78,12 +78,8 @@ type x11Backend struct {
 
 	// sel serves and reads the clipboard and primary selection; without
 	// it (it could not be set up) they stay inside the app.
-	sel     *x11.Selections
-	clip    [2]string
-	hasClip [2]bool
-	// clipOwner is the selection's owner when the app fell back to
-	// keeping clip itself; another owner since then makes it stale.
-	clipOwner [2]uint32
+	sel  *x11.Selections
+	clip x11Clip
 }
 
 type x11Window struct {
@@ -348,42 +344,91 @@ func (b *x11Backend) close() {
 	b.c.Close()
 }
 
+// selections returns b.sel as an x11Selection, or nil without one.
+func (b *x11Backend) selections() x11Selection {
+	if b.sel == nil {
+		return nil
+	}
+	return b.sel
+}
+
 // setClipboard takes the clipboard or the primary selection; like the
 // Wayland backend, it keeps the text inside the app when it can't.
 func (b *x11Backend) setClipboard(primary bool, text string) {
-	i := 0
-	if primary {
-		i = 1
-	}
-	if b.sel != nil && b.sel.Set(primary, text) == nil {
-		b.clip[i], b.hasClip[i] = "", false
-		return
-	}
-	b.clip[i], b.hasClip[i], b.clipOwner[i] = text, true, 0
-	if b.sel != nil {
-		b.clipOwner[i], _ = b.sel.Owner(primary)
-	}
+	b.clip.set(b.selections(), primary, text)
 }
 
-// clipboard returns the app's own text, or reads another app's, waiting
-// for it for at most a couple of seconds per step.
+// clipboard returns the app's own text, or reads another app's.
 func (b *x11Backend) clipboard(primary bool) (string, bool) {
+	return b.clip.get(b.selections(), primary)
+}
+
+// x11Selection is the part of *x11.Selections the clipboard uses.
+type x11Selection interface {
+	Set(primary bool, text string) error
+	Get(primary bool) (string, error)
+	Owner(primary bool) (uint32, error)
+	Window() uint32
+}
+
+// x11Clip keeps the clipboard (index 0) and primary selection (1) text
+// inside the app when this client could not take the selection.
+type x11Clip struct {
+	text [2]string
+	has  [2]bool
+	// owner is the selection's owner when the app fell back to keeping
+	// text itself (0, or our own selection window); another owner
+	// since then makes it stale.
+	owner [2]uint32
+}
+
+func (c *x11Clip) set(sel x11Selection, primary bool, text string) {
 	i := 0
 	if primary {
 		i = 1
 	}
-	if b.sel == nil {
-		return b.clip[i], b.hasClip[i]
+	c.text[i], c.has[i], c.owner[i] = "", false, 0
+	if sel != nil {
+		if sel.Set(primary, text) == nil {
+			return
+		}
+		// Set failed. With another client owning the selection, the
+		// user's copy goes nowhere: reading the clipboard reads that
+		// owner, as every other app does. Keep the text only when
+		// nobody else owns it (or the owner can't be asked).
+		owner, err := sel.Owner(primary)
+		if err == nil && owner != 0 && owner != sel.Window() {
+			return
+		}
+		if err == nil {
+			c.owner[i] = owner
+		}
 	}
-	if b.hasClip[i] {
+	c.text[i], c.has[i] = text, true
+}
+
+// get returns the app's own text, or reads another app's. Reading
+// blocks the caller: for each target tried (UTF8_STRING, then STRING
+// when that is refused) up to Selections.Timeout (2 s) for the server
+// time stamp and 2 s for the owner's answer, and a large (INCR)
+// transfer at most Selections.Limit (10 s) more.
+func (c *x11Clip) get(sel x11Selection, primary bool) (string, bool) {
+	i := 0
+	if primary {
+		i = 1
+	}
+	if sel == nil {
+		return c.text[i], c.has[i]
+	}
+	if c.has[i] {
 		// The text kept in the app holds until another client takes
 		// the selection.
-		if owner, err := b.sel.Owner(primary); err != nil || owner == b.clipOwner[i] {
-			return b.clip[i], true
+		if owner, err := sel.Owner(primary); err != nil || owner == c.owner[i] {
+			return c.text[i], true
 		}
-		b.clip[i], b.hasClip[i] = "", false
+		c.text[i], c.has[i] = "", false
 	}
-	text, err := b.sel.Get(primary)
+	text, err := sel.Get(primary)
 	return text, err == nil
 }
 

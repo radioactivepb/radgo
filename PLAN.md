@@ -783,7 +783,12 @@ surrogates, mouse/capture/leave/X buttons/wheel, per-monitor DPI v2 with
 WM_DPICHANGED, min/max size, maximize/minimize/fullscreen, cursors,
 clipboard, DIB-section present with damage, dark title bar and
 appearance/accent from the registry, file dialogs (comdlg32, modal),
-`Window.Native` = HWND.
+`Window.Native` = HWND. Live resize and move (#48, branch
+desk/win-live-resize): the windows run on a UI thread of their own
+(window/uithread.go) that hands control back and forth with the app's
+goroutine, so during Windows' size/move modal loop a timer and WM_SIZE
+answer the app's Poll and the app draws from inside the loop; not yet
+run on real Windows.
 
 Next, in order:
 1. Josh runs `examples/widgets` on real Windows (GOOS=windows go build

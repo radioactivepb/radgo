@@ -453,6 +453,12 @@ func lookup(this uintptr, i ifaceIndex) *comObject {
 	return o
 }
 
+// uiaLoadError is the error of a failed UIA load: it wraps ErrUnsupported
+// (and so matches errors.ErrUnsupported too), like Open's errors on
+// Linux and macOS, with the cause in the text. No build tag, so its
+// shape is tested on every platform.
+func uiaLoadError(cause error) error { return fmt.Errorf("%w: %v", ErrUnsupported, cause) }
+
 // callbackPanic receives a panic recovered in a callback (section 8.5).
 // The adapter (slice 4) re-raises it on its own goroutine; until one is
 // open, it is re-raised on a new goroutine, which stops the program with

@@ -189,6 +189,10 @@ type fakeUIA struct {
 	structs  []string // "kind rid" of each structure-changed event
 	calls    map[string]int
 	disconns int
+	// deadDisconns counts disconnects of a provider that was already dead
+	// (it refused a non-identity method during the call). retire must
+	// never cause one.
+	deadDisconns int
 }
 
 type keptRef struct {
@@ -321,6 +325,15 @@ func (u *fakeUIA) disconnectProvider(p uintptr) hresult {
 	if hr != sOK {
 		return hr
 	}
+	// A core may check more than the identity calls (retire's reason for
+	// disconnecting before it marks dead): ask one non-identity method
+	// too and count the disconnects where it was refused. The fake itself
+	// goes on like Wine, which needs only the identity calls.
+	if clientHost(p) == uiaEElementNotAvailable {
+		u.mu.Lock()
+		u.deadDisconns++
+		u.mu.Unlock()
+	}
 	if rid == "[]" {
 		return eInvalidArg // a NULL runtime ID cannot be disconnected
 	}
@@ -401,6 +414,17 @@ func clientFragmentRoot(p uintptr) (uintptr, hresult) {
 	return readWord(out), hr
 }
 func clientRelease(p uintptr) uint32 { return uint32(comCall(p, 2)) }
+
+// clientHost calls get_HostRawElementProvider, a non-identity method, on
+// a Simple pointer, and releases what it gets.
+func clientHost(p uintptr) hresult {
+	out := testMem.alloc(ptrSize)
+	hr := hresult(comCall(p, 6, out))
+	if h := readWord(out); hr == sOK && h != 0 {
+		clientRelease(h)
+	}
+	return hr
+}
 
 // clientOptions calls get_ProviderOptions on a Simple pointer.
 func clientOptions(p uintptr) (int32, hresult) {

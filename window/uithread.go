@@ -112,7 +112,9 @@ func (t *uiThread) serve(f func()) {
 	t.done <- d
 }
 
-// yield is called on the UI thread from inside a modal loop. When a wait
+// yield is called on the UI thread from inside a modal loop, or from an
+// OLE drop target callback that needs the app's answer at once
+// (dnd_windows.go). When a wait
 // is outstanding it answers it, so the app's Poll returns and the app
 // draws, then runs the app's calls (Framebuffer, Present and so on)
 // until the app waits again or stops, and returns true; the caller then

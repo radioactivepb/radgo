@@ -85,11 +85,14 @@ func (h winWin) reposition(o PopupOptions) (ok bool) {
 	return ok
 }
 func (h winWin) pending() bool          { return h.ww.pending() }
-func (h winWin) acceptDrop(mime string) { h.ww.acceptDrop(mime) }
+func (h winWin) acceptDrop(mime string) { h.call(func() { h.ww.acceptDrop(mime) }) }
 func (h winWin) textInput(spec *TextInputSpec) {
 	h.call(func() { h.ww.textInput(spec) })
 }
-func (h winWin) startDrag(d map[string][]byte) bool { return h.ww.startDrag(d) }
-func (h winWin) exportHandle() string               { return h.ww.exportHandle() }
-func (h winWin) native() uintptr                    { return h.ww.native() }
-func (h winWin) close()                             { h.call(h.ww.close) }
+func (h winWin) startDrag(d map[string][]byte) (ok bool) {
+	h.call(func() { ok = h.ww.startDrag(d) })
+	return ok
+}
+func (h winWin) exportHandle() string { return h.ww.exportHandle() }
+func (h winWin) native() uintptr      { return h.ww.native() }
+func (h winWin) close()               { h.call(h.ww.close) }

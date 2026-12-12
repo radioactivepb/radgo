@@ -1,0 +1,304 @@
+package window
+
+import (
+	"encoding/binary"
+	"net/url"
+	"reflect"
+	"slices"
+	"testing"
+	"unsafe"
+)
+
+func latin1(b []byte) string {
+	r := make([]rune, len(b))
+	for i, c := range b {
+		r[i] = rune(c)
+	}
+	return string(r)
+}
+
+func TestDropFilesRoundTrip(t *testing.T) {
+	for _, paths := range [][]string{
+		{`C:\Users\Anna\a.txt`},
+		{`C:\a b\c#d.txt`, `\\server\share\x y`, `D:\ünïcödé\日本語\😀.png`},
+		nil,
+	} {
+		b := buildDropFiles(paths)
+		got, err := parseDropFiles(b, latin1)
+		if err != nil || !slices.Equal(got, paths) {
+			t.Errorf("%q: got %q, %v", paths, got, err)
+		}
+	}
+}
+
+func TestParseDropFilesANSI(t *testing.T) {
+	b := make([]byte, dropFilesSize)
+	binary.LittleEndian.PutUint32(b, dropFilesSize) // fWide stays 0
+	b = append(b, "C:\\a.txt\x00C:\\caf\xe9\x00\x00"...)
+	got, err := parseDropFiles(b, latin1)
+	if want := []string{`C:\a.txt`, `C:\café`}; err != nil || !slices.Equal(got, want) {
+		t.Fatalf("got %q, %v; want %q", got, err, want)
+	}
+}
+
+func TestParseDropFilesOffset(t *testing.T) {
+	// pFiles may point past a bigger header, as some sources write.
+	b := buildDropFiles([]string{`C:\x`})
+	pad := append(append([]byte{}, b[:dropFilesSize]...), make([]byte, 12)...)
+	binary.LittleEndian.PutUint32(pad, dropFilesSize+12)
+	pad = append(pad, b[dropFilesSize:]...)
+	got, err := parseDropFiles(pad, latin1)
+	if err != nil || !slices.Equal(got, []string{`C:\x`}) {
+		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+func TestParseDropFilesMalformed(t *testing.T) {
+	good := buildDropFiles([]string{`C:\abc`})
+	off := func(n uint32) []byte {
+		b := slices.Clone(good)
+		binary.LittleEndian.PutUint32(b, n)
+		return b
+	}
+	for name, b := range map[string][]byte{
+		"short":            good[:dropFilesSize-1],
+		"offset in header": off(4),
+		"offset past end":  off(uint32(len(good) + 1)),
+		"name not ended":   good[:dropFilesSize+4], // "C:" and no NUL
+		"odd byte only":    append(slices.Clone(good[:dropFilesSize+12]), 'x'),
+	} {
+		if got, err := parseDropFiles(b, latin1); err == nil {
+			t.Errorf("%s: got %q, want an error", name, got)
+		}
+	}
+	// A list that ends right after a name (no final empty name) is taken.
+	cut := good[:len(good)-2]
+	if got, err := parseDropFiles(cut, latin1); err != nil || !slices.Equal(got, []string{`C:\abc`}) {
+		t.Errorf("cut list: got %q, %v", got, err)
+	}
+	// Offset at the end: no names.
+	if got, err := parseDropFiles(off(uint32(len(good))), latin1); err != nil || len(got) != 0 {
+		t.Errorf("empty: got %q, %v", got, err)
+	}
+}
+
+func TestUTF16Text(t *testing.T) {
+	for _, s := range []string{"", "hello", "line\r\nline", "日本語 😀"} {
+		if got := utf16Text(utf16Bytes(s)); got != s {
+			t.Errorf("%q: got %q", s, got)
+		}
+	}
+	// Stops at NUL, ignores a trailing odd byte and what follows the NUL.
+	b := append(utf16Bytes("ab"), 'c', 0, 'x')
+	if got := utf16Text(b); got != "ab" {
+		t.Errorf("got %q", got)
+	}
+	if got := utf16Text([]byte{'a', 0, 'b'}); got != "a" {
+		t.Errorf("no NUL: got %q", got)
+	}
+	if got := utf16Text(utf16Bytes("a\x00b")); got != "a" {
+		t.Errorf("embedded NUL: got %q", got)
+	}
+}
+
+func TestPathFileURI(t *testing.T) {
+	for _, c := range []struct{ path, uri string }{
+		{`C:\Users\Anna\a.txt`, "file:///C:/Users/Anna/a.txt"},
+		{`C:\a b\c#d%e?.txt`, "file:///C:/a%20b/c%23d%25e%3F.txt"},
+		{`D:\ünï\😀`, "file:///D:/%C3%BCn%C3%AF/%F0%9F%98%80"},
+		{`\\server\share\x y`, "file://server/share/x%20y"},
+		{`\\?\C:\long\path`, "file:///C:/long/path"},
+		{`\\?\UNC\server\share\f`, "file://server/share/f"},
+	} {
+		got := pathFileURI(c.path)
+		if got != c.uri {
+			t.Errorf("%q: got %q, want %q", c.path, got, c.uri)
+			continue
+		}
+		if _, err := url.Parse(got); err != nil {
+			t.Errorf("%q: %v", got, err)
+		}
+		back, ok := fileURIPath(got)
+		want := c.path
+		switch want {
+		case `\\?\C:\long\path`:
+			want = `C:\long\path`
+		case `\\?\UNC\server\share\f`:
+			want = `\\server\share\f`
+		}
+		if !ok || back != want {
+			t.Errorf("%q back: got %q, %v; want %q", got, back, ok, want)
+		}
+	}
+}
+
+func TestFileURIPath(t *testing.T) {
+	for _, c := range []struct {
+		uri, path string
+		ok        bool
+	}{
+		{"file:///c:/x", `c:\x`, true},
+		{"file:///C|/x", `C:\x`, true},
+		{"file://localhost/C:/x", `C:\x`, true},
+		{"FILE:///C:/x", `C:\x`, true},
+		{"file:///home/josh/x", "", false}, // no drive
+		{"https://example.com/a", "", false},
+		{"file://", "", false},
+		{"%zz", "", false},
+	} {
+		got, ok := fileURIPath(c.uri)
+		if got != c.path || ok != c.ok {
+			t.Errorf("%q: got %q, %v", c.uri, got, ok)
+		}
+	}
+}
+
+func TestURIListPaths(t *testing.T) {
+	list := "# comment\r\nfile:///C:/a%20b.txt\r\nhttps://example.com/\r\n\r\nfile://srv/s/f\n"
+	want := []string{`C:\a b.txt`, `\\srv\s\f`}
+	if got := uriListPaths(list); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := uriList([]string{"a", "b"}); got != "a\r\nb\r\n" {
+		t.Errorf("uriList: %q", got)
+	}
+}
+
+func TestDropMimes(t *testing.T) {
+	if got := dropMimes(true, true); !slices.Equal(got, []string{mimeURIList, mimeUTF8}) {
+		t.Errorf("both: %q", got)
+	}
+	if got := dropMimes(false, false); got != nil {
+		t.Errorf("none: %q", got)
+	}
+}
+
+func TestDropEffect(t *testing.T) {
+	const c, m, l = dropEffectCopy, dropEffectMove, dropEffectLink
+	for _, x := range []struct {
+		accepted bool
+		allowed  uint32
+		want     uint32
+	}{
+		{false, c | m | l, dropEffectNone},
+		{true, c | m | l, c},
+		{true, c, c},
+		{true, m, m},
+		{true, m | l, m},
+		{true, l, dropEffectNone},
+		{true, 0, dropEffectNone},
+	} {
+		if got := dropEffect(x.accepted, x.allowed); got != x.want {
+			t.Errorf("dropEffect(%v, %#x) = %#x, want %#x", x.accepted, x.allowed, got, x.want)
+		}
+	}
+}
+
+func TestDragAction(t *testing.T) {
+	for _, x := range []struct {
+		hr, effect uint32
+		want       DragAction
+	}{
+		{hrDragDropSDrop, dropEffectCopy, DragCopy},
+		{hrDragDropSDrop, dropEffectMove, DragMove},
+		{hrDragDropSDrop, dropEffectLink, DragCopy},
+		{hrDragDropSDrop, dropEffectNone, DragNone},
+		{hrDragDropSCancel, dropEffectCopy, DragNone},
+		{hrUnexpected, dropEffectMove, DragNone},
+	} {
+		if got := dragAction(x.hr, x.effect); got != x.want {
+			t.Errorf("dragAction(%#x, %d) = %d, want %d", x.hr, x.effect, got, x.want)
+		}
+	}
+}
+
+func TestQueryContinue(t *testing.T) {
+	if got := queryContinue(true, mkLButton, mkLButton); got != hrDragDropSCancel {
+		t.Errorf("escape: %#x", got)
+	}
+	if got := queryContinue(false, mkLButton|0x4, mkLButton); got != hrOK {
+		t.Errorf("held: %#x", got)
+	}
+	if got := queryContinue(false, mkRButton, mkLButton); got != hrDragDropSDrop {
+		t.Errorf("released: %#x", got)
+	}
+	if got := dragButtons([]Button{ButtonLeft, ButtonMiddle, ButtonBack}); got != mkLButton|mkMButton {
+		t.Errorf("dragButtons: %#x", got)
+	}
+}
+
+func TestDragSourceData(t *testing.T) {
+	text, hasText, paths, allowed := dragSourceData(map[string][]byte{
+		"text/plain":           []byte("plain"),
+		mimeUTF8:               []byte("utf8"),
+		mimeURIList:            []byte("file:///C:/a\r\nhttps://x/\r\n"),
+		"application/x-whatev": []byte("?"),
+	})
+	if text != "utf8" || !hasText || !slices.Equal(paths, []string{`C:\a`}) || allowed != dropEffectCopy {
+		t.Errorf("files and text: %q %v %q %#x", text, hasText, paths, allowed)
+	}
+	text, hasText, paths, allowed = dragSourceData(map[string][]byte{"UTF8_STRING": []byte("")})
+	if text != "" || !hasText || paths != nil || allowed != dropEffectCopy|dropEffectMove {
+		t.Errorf("empty text: %q %v %q %#x", text, hasText, paths, allowed)
+	}
+	if _, _, _, allowed = dragSourceData(map[string][]byte{"image/png": {1}, mimeURIList: []byte("https://x/")}); allowed != 0 {
+		t.Errorf("nothing Windows takes: %#x", allowed)
+	}
+}
+
+func TestPointLParts(t *testing.T) {
+	neg := func(v int32) uint64 { return uint64(uint32(v)) }
+	for _, c := range []struct{ x, y int32 }{{0, 0}, {100, 200}, {-1920, -5}, {-1, 2160}, {1 << 30, -(1 << 30)}} {
+		x, y := pointLParts(neg(c.x) | neg(c.y)<<32)
+		if x != c.x || y != c.y {
+			t.Errorf("%d,%d: got %d,%d", c.x, c.y, x, y)
+		}
+	}
+}
+
+// The COM structures must have the Windows SDK's layout for the
+// pointer size: FORMATETC is 32 bytes on 64-bit and 20 on 32-bit
+// Windows, STGMEDIUM 24 and 12, GUID 16. Run with GOARCH=386 too.
+func TestCOMLayout(t *testing.T) {
+	ptr := unsafe.Sizeof(uintptr(0))
+	wantFE, wantSM := uintptr(32), uintptr(24)
+	if ptr == 4 {
+		wantFE, wantSM = 20, 12
+	}
+	var fe formatEtc
+	if s := unsafe.Sizeof(fe); s != wantFE {
+		t.Errorf("FORMATETC %d bytes, want %d", s, wantFE)
+	}
+	if o := unsafe.Offsetof(fe.ptd); o != ptr {
+		t.Errorf("FORMATETC.ptd at %d, want %d", o, ptr)
+	}
+	if o := unsafe.Offsetof(fe.tymed); o != 2*ptr+8 {
+		t.Errorf("FORMATETC.tymed at %d", o)
+	}
+	var sm stgMedium
+	if s := unsafe.Sizeof(sm); s != wantSM {
+		t.Errorf("STGMEDIUM %d bytes, want %d", s, wantSM)
+	}
+	if o := unsafe.Offsetof(sm.handle); o != ptr {
+		t.Errorf("STGMEDIUM union at %d, want %d", o, ptr)
+	}
+	if s := unsafe.Sizeof(comGUID{}); s != 16 {
+		t.Errorf("GUID %d bytes", s)
+	}
+	if dropTargetMethods != 7 || dropSourceMethods != 5 {
+		t.Errorf("vtable sizes %d %d", dropTargetMethods, dropSourceMethods)
+	}
+	// IDataObject: IUnknown (3), GetData, GetDataHere, QueryGetData,
+	// GetCanonicalFormatEtc, SetData.
+	if dataObjGetData != 3 || dataObjQueryGetData != 5 || dataObjSetData != 7 || dataObjRelease != 2 {
+		t.Error("IDataObject slots")
+	}
+	// The GUIDs' byte layout as in the SDK: {00000122-0000-0000-C000-000000000046}.
+	b := (*[16]byte)(unsafe.Pointer(&iidIDropTarget))
+	if want := [16]byte{0x22, 0x01, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46}; *b != want {
+		t.Errorf("IID_IDropTarget bytes %x", *b)
+	}
+	if f := hglobalFormat(13); !reflect.DeepEqual(f, formatEtc{cfFormat: 13, aspect: 1, lindex: -1, tymed: 1}) {
+		t.Errorf("hglobalFormat: %+v", f)
+	}
+}

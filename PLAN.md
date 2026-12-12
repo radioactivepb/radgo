@@ -3501,7 +3501,7 @@ browser parts live in "Browser readiness".
 - doc/email: RFC 5322 and MIME parse and build (multipart, encoded words, attachments). M.
 
 **Text**
-- text/fuzzy: fuzzy matching and ranking for pickers (radlux fold-in). S.
+- text/fuzzy: fuzzy matching and ranking for pickers (radlux fold-in). S. Core done (experimental); left: extended syntax, `WithinDistance`.
 - text/diff: Myers and patience diff, unified patches, apply. M.
 - text/calc: expression evaluator with units and big decimals (radlux fold-in). M.
 - text/glob: gitignore and doublestar path matching. S.
@@ -3916,6 +3916,7 @@ Estimates from memory, unverified:
 
 Behaviour changes that landed on main while the open branches were merged. Fold these into the next release notes. Kept by the reviewer; add a line when a merge changes what a caller sees.
 
+- text/fuzzy: implemented (experimental) and back at its public path from `internal/sketch/text/fuzzy`: matching, ranking, positions and spans, checked against fzf v0.65.0. Extended syntax and `WithinDistance` still return an error matching `errors.ErrUnsupported`. Contributed by radlux (radlux#3, radlib #52).
 - archive/sevenzip: `DefaultMaxFiles` lowered to 262,144; one shared header memory budget; at most 32 coders per folder; `ErrTooManyEntries`. See DECISIONS.md, 2026-12-09.
 - unicode/bidi: "\r\n" is one paragraph separator (was two); the zero `Result` behaves like `Resolve("")`.
 - doc/markdown: a footnote that refers to itself no longer overflows the stack.

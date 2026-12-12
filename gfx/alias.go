@@ -135,6 +135,12 @@ type RadialGradient = gfx.RadialGradient
 // It is an alias of [gfx.Rect].
 type Rect = gfx.Rect
 
+// Resample selects the filter DrawImageResampled and Resize use to
+// sample an image.
+//
+// It is an alias of [gfx.Resample].
+type Resample = gfx.Resample
+
 // Spread says what a gradient paints beyond its first and last stop.
 //
 // It is an alias of [gfx.Spread].
@@ -211,6 +217,28 @@ const (
 	PathQuadTo  = gfx.PathQuadTo
 	PathCubicTo = gfx.PathCubicTo
 	PathClose   = gfx.PathClose
+)
+
+// Constants from [gfx].
+const (
+	// ResampleBilinear interpolates between the four nearest source
+	// pixels, as DrawImage does. It is the fastest, but when an image is
+	// shrunk to less than about half its size it skips source pixels
+	// and aliases (thin lines break up, fine patterns turn into moiré).
+	ResampleBilinear = gfx.ResampleBilinear
+	// ResampleArea averages the source pixels under each destination
+	// pixel, each weighted by how much of it the destination pixel
+	// covers (a box filter over the pixel's footprint). Shrinking by a
+	// whole factor gives the exact mean of each block of source pixels.
+	// When enlarging, the footprint is widened to one source pixel,
+	// which makes it the same as bilinear filtering. Use it to shrink
+	// bitmaps such as emoji strikes and icons.
+	ResampleArea = gfx.ResampleArea
+	// ResampleCatmullRom uses the Catmull-Rom cubic (Keys, a = -0.5),
+	// widened by the shrink factor when shrinking. It is sharper than
+	// ResampleArea and also suits enlarging, at the cost of slight
+	// ringing next to hard edges, and is the slowest of the three.
+	ResampleCatmullRom = gfx.ResampleCatmullRom
 )
 
 // Constants from [gfx].
@@ -382,6 +410,14 @@ func RasterizeMask(p *Path, m Affine, tol float64) *Mask { return gfx.RasterizeM
 //
 // It calls [gfx.RectFrom].
 func RectFrom(r image.Rectangle) Rect { return gfx.RectFrom(r) }
+
+// Resize returns a new w×h surface holding all of src scaled with
+// filter r. It returns an empty surface when w or h is 0 and panics, as
+// NewSurface does, when either is negative. A nil or empty src gives a
+// transparent result.
+//
+// It calls [gfx.Resize].
+func Resize(src *Surface, w, h int, r Resample) *Surface { return gfx.Resize(src, w, h, r) }
 
 // Rotate returns a rotation by rad radians; positive angles turn clockwise
 // on screen because y points down.

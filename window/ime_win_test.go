@@ -91,3 +91,10 @@ func TestIMECompEvent(t *testing.T) {
 		}
 	}
 }
+
+func TestIMECommitEvent(t *testing.T) {
+	ev := imeCommitEvent(nil, "日本語")
+	if ev.Commit != "日本語" || ev.Preedit != "" || ev.CursorBegin != -1 || ev.CursorEnd != -1 {
+		t.Errorf("got %+v", ev)
+	}
+}

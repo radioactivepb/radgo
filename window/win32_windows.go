@@ -593,6 +593,7 @@ func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {
 	x, y := ww.pos(win32.XLParam(lp), win32.YLParam(lp))
 	ww.lastX, ww.lastY = x, y
 	if pressed {
+		ww.completeIME() // the commit goes to the field before the click moves the focus
 		if len(ww.held) == 0 {
 			win32.SetCapture(ww.hwnd)
 		}
@@ -900,7 +901,7 @@ func (b *winBackend) keyMessage(ww *winWindow, wp, lp uintptr, pressed bool) {
 		code |= 0x100
 	}
 	if vk == win32.VK_PROCESSKEY || vk == win32.VK_PACKET {
-		return // the input method has the key; text follows as WM_CHAR
+		return // the input method has the key; its text follows as IMEEvents
 	}
 	key := winKey(vk, scan, ext)
 	repeat := pressed && lp&(1<<30) != 0

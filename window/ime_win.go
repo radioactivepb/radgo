@@ -68,6 +68,12 @@ func imeCompEvent(w *Window, c imeComp) IMEEvent {
 	return ev
 }
 
+// imeCommitEvent commits preedit, the composition the app shows, and
+// ends the composition.
+func imeCommitEvent(w *Window, preedit string) IMEEvent {
+	return IMEEvent{Window: w, Commit: preedit, CursorBegin: -1, CursorEnd: -1}
+}
+
 // utf16ToByte converts a UTF-16 offset into s to a byte offset.
 func utf16ToByte(s string, u int) int {
 	if u <= 0 {

@@ -410,3 +410,42 @@ func TestFenceOnSyncMark(t *testing.T) {
 		t.Fatal("fence on the sync mark never done")
 	}
 }
+
+// TestClearInputShapeOnce: the SHAPE version is asked once per
+// connection (#60 item 5), also when it is too old.
+func TestClearInputShapeOnce(t *testing.T) {
+	for _, minor := range []uint16{1, 0} {
+		var versions, sets int
+		c := fakeServer(t, func(req []byte, seq uint16, w io.Writer) {
+			r := make([]byte, 32)
+			r[0] = 1
+			le.PutUint16(r[2:], seq)
+			switch {
+			case req[0] == opQueryExtension:
+				r[8], r[9] = 1, 129 // present, major opcode 129
+				w.Write(r)
+			case req[0] == 129 && req[1] == 0: // ShapeQueryVersion
+				versions++
+				le.PutUint16(r[8:], 1)
+				le.PutUint16(r[10:], minor)
+				w.Write(r)
+			case req[0] == 129 && req[1] == 1: // ShapeRectangles
+				sets++
+			case req[0] == opGetInputFocus:
+				w.Write(r)
+			}
+		})
+		for range 3 {
+			if got := c.ClearInputShape(0x400001); got != (minor == 1) {
+				t.Errorf("SHAPE 1.%d: ClearInputShape = %v", minor, got)
+			}
+		}
+		c.Sync()
+		if versions != 1 {
+			t.Errorf("SHAPE 1.%d: %d ShapeQueryVersion requests, want 1", minor, versions)
+		}
+		if want := map[uint16]int{1: 3, 0: 0}[minor]; sets != want {
+			t.Errorf("SHAPE 1.%d: %d ShapeRectangles, want %d", minor, sets, want)
+		}
+	}
+}

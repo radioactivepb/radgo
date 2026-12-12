@@ -652,8 +652,9 @@ func (s *Shm) Detach(seg uint32) error {
 // PutImage copies a rectangle of a 32-bpp ZPixmap image of totalW by
 // totalH pixels at offset in segment seg to the drawable. With
 // sendEvent the server sends a completion event once it has read the
-// memory.
-func (s *Shm) PutImage(drawable, gc uint32, totalW, totalH, srcX, srcY, w, h uint16, dstX, dstY int16, depth uint8, seg, offset uint32, sendEvent bool) error {
+// memory; the event's sequence number (Conn.EventSeq) is the returned
+// sequence number of the request.
+func (s *Shm) PutImage(drawable, gc uint32, totalW, totalH, srcX, srcY, w, h uint16, dstX, dstY int16, depth uint8, seg, offset uint32, sendEvent bool) (uint64, error) {
 	var e enc
 	e.u32(drawable)
 	e.u32(gc)
@@ -671,8 +672,7 @@ func (s *Shm) PutImage(drawable, gc uint32, totalW, totalH, srcX, srcY, w, h uin
 	e.u8(0)
 	e.u32(seg)
 	e.u32(offset)
-	_, err := s.c.send(s.ext.MajorOpcode, 3, e)
-	return err
+	return s.c.send(s.ext.MajorOpcode, 3, e)
 }
 
 // AtomWMClientMachine is the predefined WM_CLIENT_MACHINE atom.

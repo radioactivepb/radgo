@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -65,6 +66,15 @@ type x11Backend struct {
 	cursorFont uint32
 	cursors    map[Cursor]uint32
 
+	// Popups, in the order they were opened.
+	popups   []*x11Window
+	patoms   x11PopupAtoms
+	argbCmap uint32
+	noRandR  bool
+	grabber  *x11Window // the popup holding the grab
+	ptrGrab  bool       // it holds the pointer
+	kbGrab   bool       // it holds the keyboard
+
 	// sel serves and reads the clipboard and primary selection; without
 	// it (it could not be set up) they stay inside the app.
 	sel     *x11.Selections
@@ -73,10 +83,14 @@ type x11Backend struct {
 }
 
 type x11Window struct {
-	b  *x11Backend
-	w  *Window
-	id uint32
-	gc uint32
+	b     *x11Backend
+	w     *Window
+	id    uint32
+	gc    uint32
+	depth uint8
+	pop   *x11Popup // nil for a top-level window
+	// orgX and orgY are the window's root position, as last seen.
+	orgX, orgY int
 
 	pxW, pxH   int // window size in device pixels
 	minW, minH int // logical
@@ -109,6 +123,10 @@ type x11Buffer struct {
 	shm    *x11.Shm
 	seg    uint32
 	busy   bool // the server may still read it (MIT-SHM)
+	// putSeq is the sequence number of the last ShmPutImage, whose
+	// completion event alone marks the buffer idle: an older put's
+	// late event must not.
+	putSeq uint64
 	// idle is a fence sent after the last ShmPutImage: once it is done
 	// the server is past that request, whether it sent a completion
 	// event or (after an error) never will.
@@ -326,10 +344,6 @@ func (b *x11Backend) close() {
 	b.c.Close()
 }
 
-func (b *x11Backend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
-	return nil, ErrNoPopups
-}
-
 // setClipboard takes the clipboard or the primary selection; like the
 // Wayland backend, it keeps the text inside the app when it can't.
 func (b *x11Backend) setClipboard(primary bool, text string) {
@@ -371,7 +385,7 @@ func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
 		return nil, err
 	}
 	w.scale = b.scale
-	ww := &x11Window{b: b, w: w, id: id, gc: gc,
+	ww := &x11Window{b: b, w: w, id: id, gc: gc, depth: b.visual.Depth,
 		minW: o.MinWidth, minH: o.MinHeight, maxW: o.MaxWidth, maxH: o.MaxHeight}
 	ww.pxW, ww.pxH = w.FramebufferSize()
 	vals := x11.Values{
@@ -644,9 +658,14 @@ func (ww *x11Window) present(damage []gfx.Rect) error {
 	}
 	ww.presents++
 	buf.shown = ww.presents
-	f, err := ww.b.c.NewFence()
-	if err != nil {
-		return err
+	// After a ShmPutImage the buffer's idle fence also tells when the
+	// server has handled the frame; core PutImage needs its own.
+	f := buf.idle
+	if !buf.shared || !buf.busy {
+		var err error
+		if f, err = ww.b.c.NewFence(); err != nil {
+			return err
+		}
 	}
 	ww.fence, ww.fenceDone, ww.frameWait = f, false, true
 	ww.readyAt = time.Now().Add(x11FrameInterval)
@@ -674,11 +693,18 @@ func x11DamageRects(damage []gfx.Rect, s float64, bw, bh int) []x11Rect {
 // put sends rectangles of the buffer to the window.
 func (ww *x11Window) put(rs []x11Rect) error {
 	b, buf := ww.b, ww.buf
-	depth := b.visual.Depth
+	depth := ww.depth
+	// The window shows the buffer from (ox, oy) on: a popup without an
+	// alpha visual leaves its margin out.
+	ox, oy, x1max, y1max := 0, 0, buf.w, buf.h
+	if p := ww.pop; p != nil {
+		ox, oy = p.offX, p.offY
+		x1max, y1max = min(buf.w, ox+p.winW), min(buf.h, oy+p.winH)
+	}
 	clipped := rs[:0:0]
 	for _, r := range rs {
-		x0, y0 := max(r.x, 0), max(r.y, 0)
-		x1, y1 := min(r.x+r.w, buf.w), min(r.y+r.h, buf.h)
+		x0, y0 := max(r.x, ox), max(r.y, oy)
+		x1, y1 := min(r.x+r.w, x1max), min(r.y+r.h, y1max)
 		if x1 > x0 && y1 > y0 {
 			clipped = append(clipped, x11Rect{x0, y0, x1 - x0, y1 - y0})
 		}
@@ -687,8 +713,9 @@ func (ww *x11Window) put(rs []x11Rect) error {
 	if buf.shared {
 		for i, r := range rs {
 			last := i == len(rs)-1
-			if err := buf.shm.PutImage(ww.id, ww.gc, uint16(buf.w), uint16(buf.h), uint16(r.x), uint16(r.y),
-				uint16(r.w), uint16(r.h), int16(r.x), int16(r.y), depth, buf.seg, 0, last); err != nil {
+			seq, err := buf.shm.PutImage(ww.id, ww.gc, uint16(buf.w), uint16(buf.h), uint16(r.x), uint16(r.y),
+				uint16(r.w), uint16(r.h), int16(r.x-ox), int16(r.y-oy), depth, buf.seg, 0, last)
+			if err != nil {
 				return err
 			}
 			if last {
@@ -696,7 +723,7 @@ func (ww *x11Window) put(rs []x11Rect) error {
 				if err != nil {
 					return err
 				}
-				buf.busy, buf.idle = true, f
+				buf.busy, buf.idle, buf.putSeq = true, f, seq
 			}
 		}
 		return nil
@@ -710,7 +737,7 @@ func (ww *x11Window) put(rs []x11Rect) error {
 		for y := r.y; y < r.y+r.h; y += rows {
 			n := min(rows, r.y+r.h-y)
 			fill := func(dst []byte) { x11Rows(dst, buf.data, buf.w*4, r.x, y, r.w, n, swap) }
-			if err := b.c.PutImageFunc(ww.id, ww.gc, uint16(r.w), uint16(n), int16(r.x), int16(y), depth, r.w*n*4, fill); err != nil {
+			if err := b.c.PutImageFunc(ww.id, ww.gc, uint16(r.w), uint16(n), int16(r.x-ox), int16(y-oy), depth, r.w*n*4, fill); err != nil {
 				return err
 			}
 		}
@@ -815,10 +842,9 @@ func (b *x11Backend) makeCursor(c Cursor) uint32 {
 	return id
 }
 
-func (ww *x11Window) reposition(PopupOptions) bool { return false }
-func (ww *x11Window) pending() bool                { return ww.frameWait }
-func (ww *x11Window) acceptDrop(string)            {}
-func (ww *x11Window) textInput(*TextInputSpec)     {}
+func (ww *x11Window) pending() bool            { return ww.frameWait }
+func (ww *x11Window) acceptDrop(string)        {}
+func (ww *x11Window) textInput(*TextInputSpec) {}
 func (ww *x11Window) startDrag(map[string][]byte) bool {
 	return false
 }
@@ -835,6 +861,9 @@ func (ww *x11Window) close() {
 	}
 	if b.ptrFocus == ww {
 		b.ptrFocus = nil
+	}
+	if ww.pop != nil {
+		ww.closePopup()
 	}
 	if ww.frameWait && !ww.fenceDone {
 		b.c.Forget(ww.fence)
@@ -857,7 +886,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 		}
 		if b.shm != nil && code == b.shm.CompletionCode() {
 			sc := x11.DecodeShmCompletion(ev)
-			if ww := b.windows[sc.Drawable]; ww != nil && ww.buf != nil && ww.buf.seg == sc.Seg {
+			if ww := b.windows[sc.Drawable]; ww != nil && ww.buf != nil && ww.buf.seg == sc.Seg && b.c.EventSeq(ev) == ww.buf.putSeq {
 				ww.buf.setIdle(b.c)
 				ww.flushExposed()
 			}
@@ -878,6 +907,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 		}
 		ww := b.windows[x11.EventWindow(ev)]
 		if ww == nil {
+			continue
+		}
+		if code >= x11.EvButtonPress && code <= x11.EvLeaveNotify && b.skipPointer(ww, code, x11.DecodeInput(ev)) {
 			continue
 		}
 		switch code {
@@ -957,13 +989,22 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 				b.kbFocus = nil
 				ww.w.focused = false
 				b.app.push(FocusEvent{ww.w, false})
+				b.dismissGrabbing() // the app lost the keyboard
 			}
 		case x11.EvExpose:
 			xe := x11.DecodeExpose(ev)
-			ww.expose(x11Rect{int(xe.X), int(xe.Y), int(xe.W), int(xe.H)})
+			r := x11Rect{int(xe.X), int(xe.Y), int(xe.W), int(xe.H)}
+			if p := ww.pop; p != nil {
+				r.x, r.y = r.x+p.offX, r.y+p.offY
+			}
+			ww.expose(r)
 		case x11.EvConfigureNotify:
+			if ww.pop != nil {
+				continue // the app sizes its popups
+			}
 			ce := x11.DecodeConfigure(ev)
 			ww.resized(int(ce.W), int(ce.H))
+			ww.topMoved()
 		case x11.EvPropertyNotify:
 			if x11.DecodeProperty(ev).Atom == b.atoms.netWMState {
 				ww.readState()
@@ -1011,6 +1052,10 @@ func (b *x11Backend) setScale(s float64) {
 		w := ww.w
 		w.scale = s
 		b.app.push(ScaleEvent{w, s})
+		if ww.pop != nil {
+			ww.reposition(ww.pop.o)
+			continue
+		}
 		w.width, w.height = logicalSize(ww.pxW, s), logicalSize(ww.pxH, s)
 		fw, fh := w.FramebufferSize()
 		b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
@@ -1021,7 +1066,11 @@ func (b *x11Backend) setScale(s float64) {
 
 func (ww *x11Window) pos(ie x11.InputEvent) (float64, float64) {
 	s := ww.w.scale
-	return float64(ie.X) / s, float64(ie.Y) / s
+	x, y := int(ie.X), int(ie.Y)
+	if p := ww.pop; p != nil {
+		x, y = x+p.offX, y+p.offY
+	}
+	return float64(x) / s, float64(y) / s
 }
 
 func (ww *x11Window) motion(ie x11.InputEvent) {
@@ -1076,7 +1125,11 @@ func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 			}
 		}
 		if !found {
-			return // its press went elsewhere, or was already released for it
+			// Its press went to another of the app's windows, which
+			// gets the release (a grab moved the pointer to a popup),
+			// or it was already released for it.
+			b.routeRelease(ww, ie, btn)
+			return
 		}
 	}
 	b.app.push(ButtonEvent{ww.w, btn, pressed, x, y, mods})
@@ -1086,6 +1139,48 @@ func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 		if b.ptrFocus == ww {
 			b.ptrFocus = nil
 		}
+	}
+}
+
+// skipPointer handles what a popup grab changes about a pointer event:
+// it records the window's root position, ignores the crossing events of
+// the app's own grab, and, for events from outside the app's windows
+// that the grab sends to the popup, dismisses the grabbing popups on a
+// button press and drops motion unless a button held in the popup is
+// being dragged. It reports whether the event is done with.
+func (b *x11Backend) skipPointer(ww *x11Window, code uint8, ie x11.InputEvent) bool {
+	ww.orgX, ww.orgY = int(ie.RootX)-int(ie.X), int(ie.RootY)-int(ie.Y)
+	if b.grabber == nil || !b.ptrGrab {
+		return false
+	}
+	if (code == x11.EvEnterNotify || code == x11.EvLeaveNotify) && ie.Mode != 0 {
+		return true // the grab moving the pointer to the popup, or back
+	}
+	if b.grabber != ww || !ww.outside(ie) {
+		return false
+	}
+	switch code {
+	case x11.EvButtonPress:
+		if ie.Detail < 4 || ie.Detail > 7 { // not the wheel
+			b.dismissGrabbing()
+		}
+		return true
+	case x11.EvMotionNotify, x11.EvEnterNotify, x11.EvLeaveNotify:
+		return len(ww.held) == 0
+	}
+	return false
+}
+
+// routeRelease gives a button release to the app's window that holds
+// the button, in its coordinates.
+func (b *x11Backend) routeRelease(from *x11Window, ie x11.InputEvent, btn Button) {
+	for _, ow := range b.windows {
+		if ow == from || !slices.Contains(ow.held, btn) {
+			continue
+		}
+		ie.X, ie.Y = int16(int(ie.RootX)-ow.orgX), int16(int(ie.RootY)-ow.orgY)
+		ow.button(ie, false)
+		return
 	}
 }
 

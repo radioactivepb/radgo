@@ -15,30 +15,19 @@ Both repos carry the same file. It holds a short "Start here", the work that sto
 
 Milestones: [radlib-go](https://git.radon.win/radon/radlib-go/milestones) (v0.5.1, v1.0.0, v1.1.0), [radui-go](https://git.radon.win/radon/radui-go/milestones) (v0.5.1, v1.0.0, v1.1.0). Tags (v0.5.1, v1.0.0) need Josh's explicit yes. Josh wants radlib and radui 1.0 together; the plan is in `release/v1.0.0-plan.md` (same file in both repos).
 
-**State (outgoing project lead, 2026-12-11 about 8:45 PM CT; Josh replaced this lead, handoff on his order):**
+**State (project lead, 2026-12-12 about 10 AM CT):** CI freeze lifted (Josh, 9:29 AM CT) after main went green. Keep `-race` jobs to one or two per runner host, and batch merges into one push so runs don't stack.
+- **Cancelling a run:** `POST /api/v1/repos/radon/<repo>/actions/runs/{id}/cancel` with header `Authorization: token $RADON_GIT_TOKEN` returns 204. `{id}` is the run's `id` from `GET /actions/runs` (for example 1101), not its `index_in_repo`/web number (67), which gives 404; task (job) ids are a third, separate number space. Forgejo does not record who cancelled. Job logs: `GET /actions/runs/{id}/jobs`, then `GET /actions/jobs/{job_id}/logs`.
+- **CI hang (#143):** nothing deadlocked. Four `-race` jobs on one host made packages 8-16x slower and `go test` prints a package only when it ends. Fix c6276b1: jobs 25 min, `go test -race -timeout 20m`, 386 `-short -timeout 20m`, heaviest tests use smaller inputs under `testutil.RaceEnabled` (race run reaches the same blocks as the normal run), docs-only `paths-ignore` (narrow patterns; testdata .md goldens and api-breaks.txt still trigger CI). Run 1160 green in 11m53s. radui got the same change (ci/timeouts).
+- **No leftover test files (#172, Josh, standing, all repos):** tests use `t.TempDir()`/cleanup that runs on failure, write nothing outside their temp dir, and redirect HOME/XDG_* for tools they start. Fixed in dc89211.
 
-**CI FREEZE IS ON (Josh, 2026-12-11 ~8:26 PM CT).** Start no CI test runs on the shared runners, push nothing to main, and open or update no PRs (main pushes and PRs trigger CI; plain branch pushes do not) until Josh's main-channel supervisor clears it. Report to the coordinator, then wait.
-- Cancelled at freeze, all with `POST /api/v1/repos/radon/radlib-go/actions/runs/{id}/cancel` and header `Authorization: token $RADON_GIT_TOKEN`, each returning 204: runs 1101 (queued push to main) and 1076, 1077, 1082, 1084, 1085 (PRs). `{id}` is the run's `id` from `GET /actions/runs`, not its `index_in_repo` (for example 1101, not 67); using the index number gives 404. radui-go had nothing running. Job logs: `GET /actions/runs/{id}/jobs`, then `GET /actions/jobs/{job_id}/logs`.
-- **Cause (#143 comment 5350):** nothing deadlocks. The `-race` suite is CPU-bound, and four `-race` jobs on one runner host made every package 8 to 16 times slower. `go test` prints a package only when it ends, so the logs went silent; compress/lzma TestRoundTrip hit the 45m limit in run 1076. Locally the whole radlib `-race` suite passes in 11m27s on 4 idle cores. Earlier failures were a full runner disk (f88654f) and all runners dropping at 6:06 PM CT.
-- **Fix, pushed, not reviewed, not merged:** `fix/ci-hang` in radlib (463f9c5) and radui (07ff031).
-  - Josh's numbers: test job `timeout-minutes: 25`, `go test -race -timeout 20m`, 386 `-short` step bounded.
-  - Lighter lzma, ppmd and sevenzip under `-race`, with coverage kept.
-  - `paths-ignore` for doc-only changes (Josh: doc-only changes need no CI).
-  - Next: a reviewer, then send the cause and the fix to Josh, and wait for his OK before opening PRs or merging. If 25 min overruns under load, the options are in the 5350 handoff (one test job per host, or split the six slowest packages out of `-race`).
-- main has its own fix from earlier (`fix/143-ci-green`, merged, timeouts 120/90). The `fix/ci-hang` numbers replace it.
+**Merged 2026-12-12:** #167 (sfnt directory), #168 (xz index size), #165 (32-bit length wraps, incl. ogg XiphUnlace) with review nits applied. Follow-ups filed: mp4 pasp int overflow on 32-bit, xz large-index memory.
 
-**Waiting to merge once CI is cleared** (each reviewed; merge `--no-ff`, run the gates on the result including `GOARCH=386 go test -short ./...`, delete the branch, close the issue):
-- `fix/167-sfnt-directory` @ ff06469: approved with nits (#167 comment 5118). Take the `m == 0` guard first.
-- `fix/168-xz-index-size` @ 2d79d95: approved with nits (#168 comment 5119). The parseIndex comment got misplaced.
-- `fix/165-32bit-length-wraps` @ 7bd86ba: round 2 pushed (#165 comment 5117) and **needs a re-review** against comment 5070.
-
-**radlib 1.0 status (tracker #143, milestone v1.0.0):** main is 6241bf1.
+**radlib 1.0 status (tracker #143, milestone v1.0.0):**
 - The API is locked: the #97 sweep, #108, #111, #114, #33, and #15 frozen.
 - The security pass is merged (Addendum 20 in release/sec-v050-audit.md). #164 is merged.
 - govulncheck is clean: use `GOPROXY=https://proxy.golang.org`, since direct fails on go.googlesource.com.
 - The QA full gate passed apart from the flake fixed in fix/143-ci-green.
 - **Remaining for the tag:**
-  - merge #165, #167, #168 and fix/ci-hang;
   - CI green on the tag commit;
   - release notes (release/v1.0.0-plan.md and PLAN.md; mark anything never run on real Mac or Windows);
   - the tag plan to Josh.

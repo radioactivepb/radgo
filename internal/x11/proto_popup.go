@@ -208,3 +208,8 @@ func (s *Screen) FindVisualDepth(depth uint8) (Visual, bool) {
 	}
 	return Visual{}, false
 }
+
+const opUnmapWindow = 10
+
+// UnmapWindow unmaps a window.
+func (c *Conn) UnmapWindow(id uint32) error { return c.oneID(opUnmapWindow, id) }

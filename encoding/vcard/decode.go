@@ -11,7 +11,8 @@ import (
 	"git.radon.win/radon/radlib-go/text/textenc"
 )
 
-// Default limits used when the matching Options field is zero.
+// Default limits used when the matching Options field is zero. A
+// negative field means no limit.
 const (
 	// DefaultMaxLineLength is the longest logical (unfolded) line, in
 	// bytes: 8 MiB, room for a large embedded photo.
@@ -21,6 +22,9 @@ const (
 	DefaultMaxCardSize = 16 << 20
 	// DefaultMaxProperties is the most properties one card may hold.
 	DefaultMaxProperties = 10000
+	// DefaultMaxParams is the most parameters one card may hold, all
+	// its properties together.
+	DefaultMaxParams = 10000
 	// DefaultMaxCards is the most cards Parse returns.
 	DefaultMaxCards = 100000
 	// DefaultMaxDepth is how many BEGIN:VCARD lines may be open at once,
@@ -30,7 +34,8 @@ const (
 )
 
 // Options sets the limits for reading untrusted input. A nil *Options
-// means all defaults.
+// means all defaults. In every field zero means the default and a
+// negative value means no limit.
 type Options struct {
 	// MaxLineLength is the longest logical line in bytes, after
 	// unfolding. Zero means DefaultMaxLineLength.
@@ -41,6 +46,10 @@ type Options struct {
 	// MaxProperties is the most properties per card. Zero means
 	// DefaultMaxProperties.
 	MaxProperties int
+	// MaxParams is the most parameters per card, counting those of all
+	// its properties: each non-empty ';'-separated field after the
+	// property name counts once. Zero means DefaultMaxParams.
+	MaxParams int
 	// MaxCards is the most cards Parse accepts; the Decoder does not use
 	// it. Zero means DefaultMaxCards.
 	MaxCards int
@@ -49,28 +58,32 @@ type Options struct {
 	MaxDepth int
 }
 
+// limits returns o with zero fields set to their defaults and negative
+// ones to -1 (no limit).
 func (o *Options) limits() Options {
 	var l Options
 	if o != nil {
 		l = *o
 	}
-	if l.MaxLineLength <= 0 {
-		l.MaxLineLength = DefaultMaxLineLength
+	set := func(v *int, def int) {
+		switch {
+		case *v == 0:
+			*v = def
+		case *v < 0:
+			*v = -1
+		}
 	}
-	if l.MaxCardSize <= 0 {
-		l.MaxCardSize = DefaultMaxCardSize
-	}
-	if l.MaxProperties <= 0 {
-		l.MaxProperties = DefaultMaxProperties
-	}
-	if l.MaxCards <= 0 {
-		l.MaxCards = DefaultMaxCards
-	}
-	if l.MaxDepth <= 0 {
-		l.MaxDepth = DefaultMaxDepth
-	}
+	set(&l.MaxLineLength, DefaultMaxLineLength)
+	set(&l.MaxCardSize, DefaultMaxCardSize)
+	set(&l.MaxProperties, DefaultMaxProperties)
+	set(&l.MaxParams, DefaultMaxParams)
+	set(&l.MaxCards, DefaultMaxCards)
+	set(&l.MaxDepth, DefaultMaxDepth)
 	return l
 }
+
+// over reports whether n is over the limit max, where -1 is no limit.
+func over(n, max int) bool { return max >= 0 && n > max }
 
 // Parse reads every card in b. It stops at the first error and returns
 // it with no cards. It does not retain b.
@@ -86,7 +99,7 @@ func Parse(b []byte, opt *Options) ([]*Card, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(cards) == l.MaxCards {
+		if over(len(cards)+1, l.MaxCards) {
 			return nil, fmt.Errorf("vcard: more than %d cards: %w", l.MaxCards, ErrTooLarge)
 		}
 		cards = append(cards, c)
@@ -134,6 +147,7 @@ func (d *Decoder) Decode() (*Card, error) {
 	}
 	c := &Card{}
 	size := 0
+	params := 0 // parameters in c so far
 	version := ""
 	var synErr *SyntaxError
 	depth := 0 // nested BEGIN:VCARD being skipped
@@ -156,7 +170,7 @@ func (d *Decoder) Decode() (*Card, error) {
 		if name, val, ok := beginEnd(s); ok && strings.EqualFold(val, "VCARD") {
 			if name == "BEGIN" {
 				depth++
-				if depth >= d.lim.MaxDepth {
+				if over(depth+1, d.lim.MaxDepth) {
 					return nil, d.fail(fmt.Errorf("vcard: line %d: cards nested more than %d deep: %w", ln, d.lim.MaxDepth, ErrTooLarge))
 				}
 				continue
@@ -172,7 +186,7 @@ func (d *Decoder) Decode() (*Card, error) {
 				// RFC 6868 escapes apply to the whole card, also to
 				// lines that came before VERSION.
 				for _, e := range beforeVersion {
-					c.Properties[e.i], _ = parseLine(e.s, true)
+					c.Properties[e.i], _, _ = parseLine(e.s, true, -1)
 				}
 			}
 			return c, nil
@@ -184,13 +198,21 @@ func (d *Decoder) Decode() (*Card, error) {
 			continue
 		}
 		size += len(s)
-		if size > d.lim.MaxCardSize {
+		if over(size, d.lim.MaxCardSize) {
 			return nil, d.fail(fmt.Errorf("vcard: line %d: card larger than %d bytes: %w", ln, d.lim.MaxCardSize, ErrTooLarge))
 		}
-		if len(c.Properties) == d.lim.MaxProperties {
+		if over(len(c.Properties)+1, d.lim.MaxProperties) {
 			return nil, d.fail(fmt.Errorf("vcard: line %d: card has more than %d properties: %w", ln, d.lim.MaxProperties, ErrTooLarge))
 		}
-		p, msg := parseLine(s, version == "4.0")
+		left := -1
+		if d.lim.MaxParams >= 0 {
+			left = d.lim.MaxParams - params
+		}
+		p, msg, n := parseLine(s, version == "4.0", left)
+		if over(n, left) {
+			return nil, d.fail(fmt.Errorf("vcard: line %d: card has more than %d parameters: %w", ln, d.lim.MaxParams, ErrTooLarge))
+		}
+		params += n
 		if p == nil {
 			synErr = &SyntaxError{Line: ln, Msg: msg}
 			continue
@@ -218,7 +240,11 @@ func beginEnd(s string) (string, string, bool) {
 	if i < 0 {
 		return "", "", false
 	}
-	name := strings.ToUpper(strings.TrimSpace(s[:i]))
+	name := strings.TrimSpace(s[:i])
+	if len(name) > len("BEGIN") { // no upper-case copy of a long head
+		return "", "", false
+	}
+	name = strings.ToUpper(name)
 	if name != "BEGIN" && name != "END" {
 		return "", "", false
 	}
@@ -234,7 +260,9 @@ func (d *Decoder) physical() ([]byte, int, error) {
 	var line []byte
 	for {
 		chunk, err := d.r.ReadSlice('\n')
-		if len(line)+len(chunk) > d.lim.MaxLineLength+2 {
+		// The line may carry a CRLF beyond the limit. Subtract rather
+		// than add, so a limit near MaxInt cannot wrap.
+		if over(len(line)+len(chunk)-2, d.lim.MaxLineLength) {
 			return nil, 0, fmt.Errorf("vcard: line %d: longer than %d bytes: %w", d.line+1, d.lim.MaxLineLength, ErrTooLarge)
 		}
 		line = append(line, chunk...)
@@ -296,7 +324,7 @@ func (d *Decoder) logical(noQP bool) (string, int, error) {
 			d.unread(next, nln)
 			return string(buf), ln, nil
 		}
-		if len(buf) > d.lim.MaxLineLength {
+		if over(len(buf), d.lim.MaxLineLength) {
 			return "", 0, fmt.Errorf("vcard: line %d: unfolded line longer than %d bytes: %w", ln, d.lim.MaxLineLength, ErrTooLarge)
 		}
 	}
@@ -317,12 +345,20 @@ func isQP(b []byte) bool {
 	if i < 0 {
 		return false
 	}
-	return bytes.Contains(bytes.ToUpper(b[:i]), []byte("QUOTED-PRINTABLE"))
+	const qp = "QUOTED-PRINTABLE"
+	for j := 0; j+len(qp) <= i; j++ {
+		if (b[j] == 'Q' || b[j] == 'q') && strings.EqualFold(string(b[j:j+len(qp)]), qp) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseLine parses one unfolded content line. It returns nil and a
-// message if the line is malformed.
-func parseLine(s string, v4 bool) (*Property, string) {
+// message if the line is malformed. n counts the parameters read; when
+// there are more than maxParams (unless it is -1) parsing stops there,
+// returning nil and n = maxParams+1, before the rest are split or kept.
+func parseLine(s string, v4 bool, maxParams int) (p *Property, msg string, n int) {
 	// Find the colon that ends the name and parameters, outside quotes.
 	colon := -1
 	inQ := false
@@ -337,24 +373,33 @@ func parseLine(s string, v4 bool) (*Property, string) {
 		}
 	}
 	if colon < 0 {
-		return nil, "no colon in content line"
+		return nil, "no colon in content line", 0
 	}
 	head, val := s[:colon], s[colon+1:]
-	fields := splitQuoted(head, ';')
-	name := strings.TrimSpace(fields[0])
-	p := &Property{}
+	// Fields are cut one at a time, not split into a slice up front, so
+	// a line of many empty or excess parameters allocates nothing for
+	// them.
+	rawName, rest, more := cutQuoted(head, ';')
+	name := strings.TrimSpace(rawName)
+	p = &Property{}
 	if i := strings.LastIndexByte(name, '.'); i >= 0 {
 		p.Group, name = name[:i], name[i+1:]
 	}
 	if !validName(name) || (p.Group != "" && !validName(p.Group)) {
-		return nil, fmt.Sprintf("bad property name %q", truncate(fields[0]))
+		return nil, fmt.Sprintf("bad property name %q", truncate(rawName)), 0
 	}
 	p.Name = strings.ToUpper(name)
-	for _, f := range fields[1:] {
+	for more {
+		var f string
+		f, rest, more = cutQuoted(rest, ';')
 		f = strings.TrimSpace(f)
 		if f == "" {
 			continue
 		}
+		if n == maxParams {
+			return nil, "", n + 1
+		}
+		n++
 		k, v, ok := strings.Cut(f, "=")
 		k = strings.ToUpper(strings.TrimSpace(k))
 		if !ok {
@@ -368,7 +413,7 @@ func parseLine(s string, v4 bool) (*Property, string) {
 			continue
 		}
 		if k == "" {
-			return nil, "empty parameter name"
+			return nil, "empty parameter name", n
 		}
 		v = strings.TrimSpace(v)
 		if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
@@ -396,7 +441,7 @@ func parseLine(s string, v4 bool) (*Property, string) {
 	} else {
 		p.Value = textenc.Lookup("windows-1252").DecodeString(raw)
 	}
-	return p, ""
+	return p, "", n
 }
 
 func (p *Property) addParam(k, v string) {
@@ -433,23 +478,21 @@ func truncate(s string) string {
 	return s
 }
 
-// splitQuoted splits s on sep outside double quotes.
-func splitQuoted(s string, sep byte) []string {
-	var out []string
+// cutQuoted cuts s at the first sep outside double quotes, returning
+// the text before and after it and whether sep was found.
+func cutQuoted(s string, sep byte) (before, after string, found bool) {
 	inQ := false
-	start := 0
 	for i := 0; i < len(s); i++ {
 		switch s[i] {
 		case '"':
 			inQ = !inQ
 		case sep:
 			if !inQ {
-				out = append(out, s[start:i])
-				start = i + 1
+				return s[:i], s[i+1:], true
 			}
 		}
 	}
-	return append(out, s[start:])
+	return s, "", false
 }
 
 // caretDecode undoes RFC 6868 parameter value escapes.

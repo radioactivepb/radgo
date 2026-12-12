@@ -1038,8 +1038,10 @@ package stops and returns an error instead.
 
 ## Known gaps
 
-- `font/sfnt`: no CFF2 outlines, no font variations. WOFF and WOFF2 are
-  unwrapped with `font/woff`.
+- `font/sfnt`: no CFF2 outlines. Variable TrueType fonts work through
+  `Font.Instance` (fvar, avar, gvar, HVAR, MVAR), but kerning, VVAR and
+  `Subset` stay at the default instance. WOFF and WOFF2 are unwrapped with
+  `font/woff`.
 - `font/shape`: no AAT tables (`morx`, `kerx`, `trak`), no font
   variations, no unsafe-to-break flags. Cross-stream `kern` subtables are
   ignored, and the PUA remapping for old Windows Arabic fonts (Simplified and

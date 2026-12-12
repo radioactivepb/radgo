@@ -92,8 +92,15 @@ type Client struct {
 }
 
 // NewClient performs the handshake and authentication over conn. addr is
-// the host name used for host key checking.
+// the host name used for host key checking. cfg and its HostKeyCallback
+// are required; without them NewClient returns an error before any I/O.
 func NewClient(conn net.Conn, addr string, cfg *ClientConfig) (*Client, error) {
+	if cfg == nil {
+		return nil, errors.New("ssh: nil ClientConfig")
+	}
+	if cfg.HostKeyCallback == nil {
+		return nil, errors.New("ssh: ClientConfig.HostKeyCallback is required")
+	}
 	t := &transport{conn: conn, br: bufio.NewReaderSize(conn, 64<<10), cfg: cfg, host: addr, remote: conn.RemoteAddr()}
 	if err := t.handshake(); err != nil {
 		return nil, err

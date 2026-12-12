@@ -74,6 +74,10 @@ type Loader func(url string) (*Sheet, error)
 // maxImportDepth bounds chains of @import.
 const maxImportDepth = 16
 
+// DefaultMaxImports is the limit on @import rules loaded for one added
+// sheet when Cascade.MaxImports is zero.
+const DefaultMaxImports = 1000
+
 // nodeKind tells compiled rules apart.
 type nodeKind uint8
 
@@ -128,11 +132,15 @@ type compiler struct {
 	defaultNS  string
 	depth      int
 	seen       []string // import chain, for cycle detection
+	imports    int      // imports left to load; negative: no limit
 }
 
 // compileSheet compiles a sheet's rules into nodes.
 func (c *Cascade) compileSheet(s *Sheet) []*node {
-	k := &compiler{c: c, reg: c.reg}
+	k := &compiler{c: c, reg: c.reg, imports: c.MaxImports}
+	if k.imports == 0 {
+		k.imports = DefaultMaxImports
+	}
 	if s.URL != "" {
 		k.seen = []string{s.URL}
 	}
@@ -240,6 +248,12 @@ func (k *compiler) importRule(r *css.Rule, owner *Sheet, base string) *node {
 		if s == abs {
 			return nil
 		}
+	}
+	if k.imports == 0 {
+		return nil
+	}
+	if k.imports > 0 {
+		k.imports--
 	}
 	imp, err := k.c.Loader(abs)
 	if err != nil || imp == nil {

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"sync"
 )
 
@@ -84,6 +85,21 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("sftp: status %d", e.Code)
 }
 
+// Is reports whether the status matches target: StatusNoSuchFile matches
+// fs.ErrNotExist, StatusPermissionDenied fs.ErrPermission and
+// StatusOpUnsupported errors.ErrUnsupported.
+func (e *StatusError) Is(target error) bool {
+	switch e.Code {
+	case StatusNoSuchFile:
+		return target == fs.ErrNotExist
+	case StatusPermissionDenied:
+		return target == fs.ErrPermission
+	case StatusOpUnsupported:
+		return target == errors.ErrUnsupported
+	}
+	return false
+}
+
 // Attribute flags.
 const (
 	AttrSize        = 0x1
@@ -117,7 +133,9 @@ type DirEntry struct {
 	Attrs    Attrs
 }
 
-// Client is an SFTP session.
+// Client is an SFTP session. Its methods may be called from several
+// goroutines at once (requests are pipelined); Close fails every pending
+// request. Version and Ext are set by NewClient and are read-only.
 type Client struct {
 	rw      io.ReadWriteCloser
 	wmu     sync.Mutex

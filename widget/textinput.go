@@ -685,8 +685,16 @@ func (f *TextField) TextInputSpec() window.TextInputSpec {
 	return f.ed.spec(w.X+x, w.Y+y)
 }
 
-// preeditText returns the preedit the field shows, for Root.endComposition.
-func (f *TextField) preeditText() string { return f.ed.preedit }
+// holdPreedit and commitHeld are the two halves of Root.endComposition
+// (preediter): the first returns the preedit the field shows, the second
+// commits it unless the field's text was replaced in between.
+func (f *TextField) holdPreedit() string { return f.ed.holdPreedit() }
+
+func (f *TextField) commitHeld(pre string) {
+	if f.ed.heldIs(pre) {
+		f.IME(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1})
+	}
+}
 
 // IME applies an input method update.
 func (f *TextField) IME(e window.IMEEvent) {
@@ -701,8 +709,14 @@ func (a *TextArea) TextInputSpec() window.TextInputSpec {
 	return a.ed.spec(w.X+x, w.Y+y)
 }
 
-// preeditText returns the preedit the area shows, for Root.endComposition.
-func (a *TextArea) preeditText() string { return a.ed.preedit }
+// holdPreedit and commitHeld: see TextField.
+func (a *TextArea) holdPreedit() string { return a.ed.holdPreedit() }
+
+func (a *TextArea) commitHeld(pre string) {
+	if a.ed.heldIs(pre) {
+		a.IME(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1})
+	}
+}
 
 // IME applies an input method update.
 func (a *TextArea) IME(e window.IMEEvent) {

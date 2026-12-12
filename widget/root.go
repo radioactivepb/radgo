@@ -250,10 +250,10 @@ type Root struct {
 	tiLast    window.TextInputSpec
 	tiPreedit string // the preedit last sent to the focused client
 
-	// commits holds compositions ended by a focused client leaving the
-	// tree, delivered once the tree change is over (see endComposition);
-	// batch counts the tree changes in progress.
-	commits []pendingCommit
+	// commits holds the commits of compositions ended by a focus move or
+	// by the focused client leaving the tree, delivered when the
+	// outermost hold ends (see endComposition); batch counts the holds.
+	commits []func()
 	batch   int
 
 	dialogs map[int]func(window.FileDialogEvent)
@@ -541,9 +541,16 @@ func (r *Root) setFocus(w Widget) {
 	if w == r.focus {
 		return
 	}
-	var commit func()
+	// The commit of old's composition runs user code (OnChange), so it
+	// is queued and delivered by release: once the focus has fully
+	// moved, and after the event or tree change this move is part of. A
+	// Focus call from OnChange is then an ordinary focus move. The
+	// deferred release also delivers it when a FocusEvent handler
+	// panics, so the text the user saw is not lost.
+	r.hold()
+	defer r.release()
 	if old := r.focus; old != nil {
-		commit = r.endComposition(old)
+		r.endComposition(old)
 		r.focus = nil
 		old.WidgetBase().focused = false
 		old.Event(&FocusEvent{false})
@@ -561,13 +568,6 @@ func (r *Root) setFocus(w Widget) {
 				s.ScrollIntoView(w)
 			}
 		}
-	}
-	// Only now, with the focus fully moved, may user code (OnChange)
-	// run; a Focus call from it is an ordinary focus move. Inside a tree
-	// change (Pop, a hide walk) it waits for the change to end.
-	if commit != nil {
-		r.commits = append(r.commits, pendingCommit{commit})
-		r.flushCommits()
 	}
 }
 
@@ -722,9 +722,7 @@ func radioStops(order []Widget, focus Widget) []Widget {
 // forget drops references to a widget leaving the tree.
 func (r *Root) forget(w Widget) {
 	if r.focus == w {
-		if commit := r.endComposition(w); commit != nil {
-			r.commits = append(r.commits, pendingCommit{commit})
-		}
+		r.endComposition(w)
 		r.focus = nil
 	}
 	if r.capture == w {
@@ -882,9 +880,14 @@ func (r *Root) setDropTarget(w Widget, mime string) {
 }
 
 // preediter is implemented by the package's text fields, which know the
-// preedit they show; endComposition falls back to the one the Root last
+// preedit they show. holdPreedit returns it and marks it as held;
+// commitHeld(pre) commits it into the field unless the field's text was
+// replaced since. endComposition falls back to the preedit the Root last
 // sent for other TextInputClients.
-type preediter interface{ preeditText() string }
+type preediter interface {
+	holdPreedit() string
+	commitHeld(pre string)
+}
 
 // endComposition runs when w, the focused widget, loses the focus or
 // leaves the tree (#62). As a native edit control does, the composition
@@ -894,23 +897,32 @@ type preediter interface{ preeditText() string }
 // the input method can't commit it again into the next field. The next
 // Frame enables text input for the new field.
 //
-// The commit runs user code (OnChange), so endComposition only reads the
-// preedit and returns a func that delivers it, or nil, which the caller
-// queues (see hold): setFocus delivers it once the focus has moved, and
-// forget once the tree change is over. TextField and TextArea commit the preedit they show, which a
-// SetText may have cleared since the last IMEEvent.
+// The commit runs user code (OnChange), which may move the focus or
+// change the tree, so it never runs here, where the Root is half
+// updated: endComposition only reads the preedit, turns text input off
+// and queues the commit. release delivers the queue when the outermost
+// hold ends: after the event being handled, the tree change, the layout
+// pass or the focus move.
+//
+// A queued commit is for the text the field showed when the composition
+// ended. If the field's text is replaced before delivery (SetText: a
+// recycled List row bound to another row inside the same event), the
+// commit is dropped rather than inserted into text it does not belong
+// to; TextField and TextArea check that in commitHeld. An outside
+// TextInputClient gets IME(IMEEvent{Commit: preedit}) unchecked.
 //
 // When the window loses the focus, syncTextInput turns text input off
 // but the field keeps showing its preedit; it is committed here at the
 // next focus change, as that is the text the user sees.
-func (r *Root) endComposition(w Widget) func() {
+func (r *Root) endComposition(w Widget) {
 	c, ok := w.(TextInputClient)
 	if !ok {
-		return nil
+		return
 	}
 	pre := r.tiPreedit
-	if p, ok := w.(preediter); ok {
-		pre = p.preeditText()
+	p, held := w.(preediter)
+	if held {
+		pre = p.holdPreedit()
 	}
 	r.tiPreedit = ""
 	if h, ok := r.host.(TextInputHost); ok && r.tiSent {
@@ -918,18 +930,24 @@ func (r *Root) endComposition(w Widget) func() {
 		r.tiSent = false
 	}
 	if pre == "" {
-		return nil
+		return
 	}
-	return func() { c.IME(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1}) }
+	if held {
+		r.commits = append(r.commits, func() { p.commitHeld(pre) })
+	} else {
+		r.commits = append(r.commits, func() { c.IME(window.IMEEvent{Commit: pre, CursorBegin: -1, CursorEnd: -1}) })
+	}
+	// Every caller holds. Should one not, Deadline asks for a Frame
+	// while the queue is not empty, and Frame delivers it.
 }
 
-// pendingCommit is a commit queued by forget.
-type pendingCommit struct{ deliver func() }
-
-// hold marks the start of a tree change; release its end. The commits
-// queued meanwhile are delivered when the outermost change ends, so user
-// code never runs while a detach walk or SetContent is half done. A nil
-// Root (a subtree not in a window) does nothing.
+// hold marks the start of something during which user code must not run
+// from a composition commit: an event dispatch (Handle), a tree change
+// (SetContent, Pop, Add, Remove, a List swapping its rows), a layout
+// pass or a focus move. release marks its end, and delivers the commits
+// queued meanwhile when the outermost one ends. They nest, and release
+// is always deferred, so a panic leaves the count right. A nil Root (a
+// subtree not in a window) does nothing.
 func (r *Root) hold() {
 	if r != nil {
 		r.batch++
@@ -944,17 +962,17 @@ func (r *Root) release() {
 	r.flushCommits()
 }
 
-// flushCommits delivers the queued commits unless a tree change is in
-// progress. Frame and Handle call it too, for widgets dropped outside a
-// hold (a List recycling its rows in layout).
+// flushCommits delivers the queued commits, oldest first, unless a hold
+// is in progress. Each is removed before it runs, so a panic in OnChange
+// can't deliver it twice. Frame calls it too, as a safety net.
 func (r *Root) flushCommits() {
 	for r.batch == 0 && len(r.commits) > 0 {
-		p := r.commits[0]
+		deliver := r.commits[0]
 		r.commits = r.commits[1:]
 		if len(r.commits) == 0 {
 			r.commits = nil
 		}
-		p.deliver()
+		deliver()
 	}
 }
 
@@ -1045,7 +1063,7 @@ func (r *Root) Animate(fn func(now time.Time) bool) (stop func()) {
 // Frame again: 0 when there is work now, -1 when only input can create
 // work.
 func (r *Root) Deadline() time.Duration {
-	if (r.dirty || r.needLayout || len(r.anims) > 0) && !r.host.FramePending() || r.popupWork() {
+	if (r.dirty || r.needLayout || len(r.anims) > 0 || len(r.commits) > 0) && !r.host.FramePending() || r.popupWork() {
 		return 0
 	}
 	d := time.Duration(-1)
@@ -1114,6 +1132,10 @@ func (r *Root) runAnims(now time.Time) {
 // Layout measures and arranges the tree now if anything asked for it.
 // Frame calls it; call it yourself to read sizes before painting.
 func (r *Root) Layout() {
+	// A List that drops its focused row while arranging ends that row's
+	// composition; the commit (OnChange) waits until the pass is over.
+	r.hold()
+	defer r.release()
 	w, h := r.host.Size()
 	if w != r.lastW || h != r.lastH {
 		r.lastW, r.lastH = w, h
@@ -1197,7 +1219,16 @@ func (r *Root) Frame() error {
 	if !pending {
 		r.runAnims(now)
 	}
-	r.Layout()
+	// Layout delivers the commit of a composition it ended (a List row
+	// dropped while composing) when it returns. Its OnChange may ask for
+	// another layout, done here so this frame paints the result; what
+	// is still asked for after that goes to the next Frame (Deadline).
+	for i := 0; i < 3; i++ {
+		r.Layout()
+		if !r.needLayout {
+			break
+		}
+	}
 	r.syncTextInput()
 	if err := r.framePopups(); err != nil {
 		return err
@@ -1459,7 +1490,13 @@ const overflowMargin = 32 // a dialog shadow (blur 18, dropped 6) fades out by 3
 // Handle feeds a window event to the tree. Events for other windows are
 // ignored.
 func (r *Root) Handle(ev window.Event) {
+	// A focus move during the event (a click, Tab) queues the old
+	// field's commit; it is delivered when the event has been handled,
+	// so its OnChange can't remove a widget the event is still on its
+	// way to (#62 review 6089 B2).
 	r.flushCommits()
+	r.hold()
+	defer r.release()
 	// Events from the root's popups are handled like the window's own,
 	// with positions moved into window coordinates.
 	var from *Layer

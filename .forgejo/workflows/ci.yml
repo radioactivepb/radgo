@@ -18,7 +18,9 @@ on:
   # "**.md". Do not add a "!pattern": in paths-ignore, Forgejo treats
   # "!x" as "ignore every file that does not match x", which would skip
   # CI for code changes. Keep the push and pull_request lists the same
-  # (no YAML anchors: not every Actions parser resolves them).
+  # (no YAML anchors: not every Actions parser resolves them). The
+  # DESIGN*/PROVENANCE/SOURCES/PICKUP patterns match under testdata too,
+  # so do not give a golden file one of those names.
   push:
     branches: [main]
     paths-ignore:
@@ -99,9 +101,12 @@ jobs:
     # With four -race jobs running at once on the runners, one run took 57
     # minutes and compress/lzma alone hit the 45-minute limit (#143). The
     # heaviest tests now use smaller inputs under -race (testutil.RaceEnabled),
-    # so the job is held to 25 minutes, and go test's own 20-minute timeout
-    # fires first: it fails the slow package and prints every goroutine's
-    # stack, which a killed job would not.
+    # so the job is held to 25 minutes. go test's 20-minute -timeout is per
+    # package binary: when one package hangs or is far slower than the rest,
+    # it fires first, fails that package and prints every goroutine's stack.
+    # When the whole run is uniformly slow (an overloaded runner host), the
+    # 25-minute job kill can fire first instead, with no stacks. These limits
+    # assume at most one or two -race jobs on a runner host at a time.
     timeout-minutes: 25
     container:
       image: golang:1.26.12-bookworm # has gcc, which -race needs

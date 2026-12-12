@@ -45,6 +45,8 @@ const (
 	wmNCLButtonDown = 0x00A1
 	wmNCRButtonDown = 0x00A4
 	wmNCMButtonDown = 0x00A7
+
+	swParentOpening = 3 // WM_SHOWWINDOW's lParam: the owner is restored
 )
 
 // popupState is a popup window's part of a winWindow.
@@ -63,9 +65,25 @@ type popupState struct {
 // popupProc handles a popup's own messages before the window's.
 type popupProc struct{ ww *winWindow }
 
-func (b *winBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
-	pw, ok := parent.be.(*winWindow)
-	if !ok || pw.destroyed {
+// popupParent returns the backend window of a popup's parent. Window.be
+// holds the winWin handle (winapp_windows.go), not the *winWindow, so
+// asserting *winWindow would never match and every NewPopup would fall
+// back to ErrNoPopups without a word (TestPopupParent guards this).
+func popupParent(parent *Window) (*winWindow, bool) {
+	if parent == nil {
+		return nil, false
+	}
+	h, ok := parent.be.(winWin)
+	if !ok || h.ww == nil {
+		return nil, false
+	}
+	return h.ww, true
+}
+
+// newPopup runs on the UI thread (winApp.newPopup): the popup is owned
+// by pw, and Windows requires an owned window on its owner's thread.
+func (b *winBackend) newPopup(w *Window, pw *winWindow, o PopupOptions) (*winWindow, error) {
+	if pw.destroyed {
 		return nil, ErrNoPopups
 	}
 	top := pw
@@ -106,7 +124,18 @@ func (ww *winWindow) placement(o PopupOptions) devicePopup {
 		parent = gfx.Rect{X: float64(px) + m, Y: float64(py) + m,
 			W: float64(ps.parent.w.width) - 2*m, H: float64(ps.parent.w.height) - 2*m}
 	}
-	anchor := anchorToDevice(clipAnchor(o.Anchor, parent), org, topW.scale)
+	a := clipAnchor(o.Anchor, parent)
+	var anchor gfx.Rect
+	if pp := ps.parent.popup; pp != nil {
+		// A submenu: widget gives its anchor as the parent popup's
+		// Position plus an offset in the parent's own units, which the
+		// parent draws at its monitor's scale, not the top-level's.
+		px, py := ps.parent.w.Position()
+		anchor = anchorThroughPopup(a, gfx.Point{X: float64(px), Y: float64(py)},
+			gfx.Point{X: float64(pp.x), Y: float64(pp.y)}, ps.parent.w.scale)
+	} else {
+		anchor = anchorToDevice(a, org, topW.scale)
+	}
 	// The monitor under the anchor's middle decides the work area and
 	// the scale; MonitorFromWindow (the top-level's) when that fails.
 	mon := win32.MonitorFromPoint(win32.Point{X: int32(anchor.X + anchor.W/2), Y: int32(anchor.Y + anchor.H/2)},
@@ -162,10 +191,11 @@ func (ww *winWindow) reposition(o PopupOptions) bool {
 // presentPopup shows the framebuffer, with its alpha, at the popup's
 // place.
 func (ww *winWindow) presentPopup() error {
+	// framebuffer flushes GDI when it reuses the DIB; a new DIB has
+	// nothing pending.
 	if _, err := ww.framebuffer(); err != nil {
 		return err
 	}
-	win32.GdiFlush()
 	ps := ww.popup
 	if !ps.hidden {
 		sdc := win32.GetDC(0)
@@ -234,6 +264,12 @@ func (p *popupProc) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, b
 			ww.dismiss()
 		}
 		return 0, true
+	case win32.WM_SHOWWINDOW:
+		// When the owner is restored, Windows re-shows the popups it
+		// hid on minimize; a dismissed popup must stay hidden.
+		if ww.popup.hidden && lp == swParentOpening {
+			return 0, true
+		}
 	case win32.WM_SIZE, win32.WM_DPICHANGED, win32.WM_GETMINMAXINFO:
 		// The popup's size and scale come from placement, not from the
 		// window: keep the top-level window's handling away.
@@ -249,10 +285,10 @@ var procGetDpiForMonitor = win32.NewDLL("shcore.dll").Proc("GetDpiForMonitor")
 func monitorScale(m win32.HMONITOR) (float64, bool) {
 	const mdtEffectiveDPI = 0
 	var x, y uint32
-	// r is an HRESULT, 0 on success; a missing proc leaves x at 0.
+	// r is an HRESULT, negative on failure; a missing proc leaves x at 0.
 	r, _, _ := procGetDpiForMonitor.Call(uintptr(m), mdtEffectiveDPI,
 		uintptr(unsafe.Pointer(&x)), uintptr(unsafe.Pointer(&y)))
-	if r != 0 || x == 0 {
+	if int32(r) < 0 || x == 0 {
 		return 0, false
 	}
 	return float64(x) / 96, true

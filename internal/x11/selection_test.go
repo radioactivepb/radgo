@@ -853,3 +853,81 @@ func TestSelectionOutgoingCap(t *testing.T) {
 		}
 	}
 }
+
+// TestSelectionCapFairness: a burst of requests from one window ends
+// only that window's transfers, never another app's paste that is
+// making progress (#69 review 6067 S1). The burst window's mask is set
+// once, not once per transfer (N2).
+func TestSelectionCapFairness(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Chunk = 1000
+	text := strings.Repeat("0123456789", 1000) // ten chunks
+	if err := s.Set(false, text); err != nil {
+		t.Fatal(err)
+	}
+	f.requests(t, s)
+	clip, utf := f.A("CLIPBOARD"), f.A("UTF8_STRING")
+	const legit, flood, prop = 0x600001, 0x700001, 0x77
+	var got []byte
+	step := func() {
+		t.Helper()
+		if !s.Handle(propertyNotify(0, legit, prop, 0, true)) {
+			t.Fatal("the legitimate transfer was ended")
+		}
+		for _, r := range f.requests(t, s) {
+			if r[0] == opChangeProperty && le.Uint32(r[4:]) == legit {
+				got = append(got, r[24:24+le.Uint32(r[20:])]...)
+			}
+		}
+	}
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, legit, clip, utf, prop))
+	f.requests(t, s) // the INCR marker
+	for range 5 {
+		step()
+	}
+	for i := range 2 * maxOutgoing {
+		s.Handle(event(EvSelectionRequest, 0, 0, s.win, flood, clip, utf, uint32(0x100+i)))
+	}
+	if len(s.out) != maxOutgoing {
+		t.Fatalf("%d transfers, want %d", len(s.out), maxOutgoing)
+	}
+	if s.outgoing(flood, 0x100+2*maxOutgoing-1) == nil {
+		t.Error("the newest request did not start")
+	}
+	if got := masks(f.requests(t, s)); !slices.Equal(got, [][2]uint32{{flood, PropertyChangeMask}}) {
+		t.Errorf("burst masks %x, want one for the flooding window", got)
+	}
+	for len(got) < len(text) {
+		step()
+	}
+	step() // the empty end
+	if string(got) != text {
+		t.Fatalf("pasted %d bytes, want %d", len(got), len(text))
+	}
+}
+
+// TestSelectionWatchAgain: a Watch call during a transfer with a mask
+// that lacks PropertyChangeMask adds it back, and the end of the
+// transfer restores the new mask (#69 review 6067 N1).
+func TestSelectionWatchAgain(t *testing.T) {
+	f, s := newSelServer(t)
+	s.Chunk = 1000
+	const win, prop = 0x600001, 0x77
+	s.Watch(win, StructureNotifyMask)
+	if err := s.Set(false, strings.Repeat("x", 2500)); err != nil {
+		t.Fatal(err)
+	}
+	clip, utf := f.A("CLIPBOARD"), f.A("UTF8_STRING")
+	s.Handle(event(EvSelectionRequest, 0, 0, s.win, win, clip, utf, prop))
+	f.requests(t, s)
+	s.Watch(win, ExposureMask)
+	if got, want := masks(f.requests(t, s)), [][2]uint32{{win, ExposureMask | PropertyChangeMask}}; !slices.Equal(got, want) {
+		t.Errorf("watch: masks %x, want %x", got, want)
+	}
+	for range 4 {
+		s.Handle(propertyNotify(0, win, prop, 0, true))
+	}
+	if got, want := masks(f.requests(t, s)), [][2]uint32{{win, ExposureMask}}; !slices.Equal(got, want) {
+		t.Errorf("end: masks %x, want %x", got, want)
+	}
+}

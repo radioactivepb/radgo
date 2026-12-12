@@ -16,8 +16,10 @@ func (a *Adapter) Active() bool { return false }
 // Update does nothing on this platform.
 func (a *Adapter) Update(uint32, *Tree) {}
 
-// Remove does nothing on this platform.
+// Remove does nothing on this platform. Do not call it from OnRequest
+// or OnActive (see Options.OnRequest).
 func (a *Adapter) Remove(uint32) {}
 
-// Close does nothing on this platform.
+// Close does nothing on this platform. Do not call it from OnRequest
+// or OnActive (see Options.OnRequest).
 func (a *Adapter) Close() {}

@@ -9,7 +9,9 @@
 // Drawing covers filled, stroked and dashed paths made of lines,
 // quadratic and cubic Béziers and arcs, with analytic anti-aliasing, the
 // non-zero and even-odd fill rules, rectangular and anti-aliased path
-// clips, affine transforms and image drawing with bilinear filtering.
+// clips, affine transforms and image drawing with bilinear filtering
+// (or, through DrawImageResampled and Resize, area-average and
+// Catmull-Rom filtering for clean downscaling).
 // Shapes are painted with a Color, a LinearGradient, RadialGradient
 // (the canvas's two-circle model), ConicGradient, or an image Pattern,
 // with a global alpha and any of the W3C blend modes. SaveLayer groups

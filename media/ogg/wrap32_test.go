@@ -26,3 +26,22 @@ func TestVorbisCommentsWrap(t *testing.T) {
 		}
 	}
 }
+
+// TestXiphUnlaceWrap is issue #165: on 32-bit targets lace sizes whose
+// sum passes 2^31 wrapped the int total negative, passed the bounds
+// check and panicked in the slicing loop.
+func TestXiphUnlaceWrap(t *testing.T) {
+	const run = 4210753 // 4210753*255 > 2^30, two of them > 2^31
+	b := make([]byte, 0, 2+2*(run+1))
+	b = append(b, 2)
+	for range 2 {
+		for range run {
+			b = append(b, 0xFF)
+		}
+		b = append(b, 0)
+	}
+	b = append(b, 'x')
+	if _, err := XiphUnlace(b); err == nil {
+		t.Fatal("oversized lace sizes accepted")
+	}
+}

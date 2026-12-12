@@ -555,6 +555,11 @@ func XiphUnlace(b []byte) ([][]byte, error) {
 			}
 			v := int(b[0])
 			b = b[1:]
+			// Bound each step by the bytes left so sizes[i] and
+			// total cannot wrap int on 32-bit targets (#165).
+			if v > len(b)-total-sizes[i] {
+				return nil, ErrFormat
+			}
 			sizes[i] += v
 			if v < 255 {
 				break

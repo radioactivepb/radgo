@@ -5,13 +5,15 @@ import (
 	"math/rand"
 	"os"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func encInputs() map[string][]byte {
 	rng := rand.New(rand.NewSource(1))
 	rnd := make([]byte, 100000)
 	rng.Read(rnd)
-	text, _ := os.ReadFile("../../README.md")
+	text, _ := os.ReadFile("../lzma/testdata/text.raw")
 	var words bytes.Buffer
 	vocab := []string{"alpha", "beta", "gamma", "delta", "brotli", "window", "offset", "the", "a", "of"}
 	for words.Len() < 400000 {
@@ -22,6 +24,9 @@ func encInputs() map[string][]byte {
 	for i := range small {
 		small[i] = byte(rng.Intn(4))
 	}
+	// "tail" ends with a dictionary prefix (" the ") followed by fewer
+	// than 4 bytes, which findDict skips; README.md, the text input
+	// before #143 pinned it to a testdata file, reached that by chance.
 	return map[string][]byte{
 		"empty":  nil,
 		"one":    {'x'},
@@ -31,12 +36,19 @@ func encInputs() map[string][]byte {
 		"text":   text,
 		"words":  words.Bytes(),
 		"small4": small,
+		"tail":   []byte("hello hello the ab"),
 	}
 }
 
 func TestEncodeRoundTrip(t *testing.T) {
 	for name, in := range encInputs() {
 		for q := 1; q <= 11; q++ {
+			if testutil.RaceEnabled && q >= 10 && len(in) > 64<<10 {
+				// Quality 10 and 11 on the 100-400 KB inputs took 30 of
+				// this test's 45 s under -race (#143); 64 KiB of each
+				// still spans several metablocks.
+				in = in[:64<<10]
+			}
 			c, err := Encode(in, &WriterOptions{Quality: q})
 			if err != nil {
 				t.Fatal(err)
@@ -83,7 +95,7 @@ func TestEncodeDump(t *testing.T) {
 // 11 use several block types, context maps and distance parameters.
 func mixedInput(seed int64, n int) []byte {
 	rng := rand.New(rand.NewSource(seed))
-	text, _ := os.ReadFile("../../README.md")
+	text, _ := os.ReadFile("../lzma/testdata/text.raw")
 	var b []byte
 	for len(b) < n {
 		switch rng.Intn(4) {
@@ -114,7 +126,11 @@ func mixedInput(seed int64, n int) []byte {
 
 func TestEncodeSplitRoundTrip(t *testing.T) {
 	for seed := int64(1); seed <= 2; seed++ {
-		in := mixedInput(seed, 200000+int(seed)*50000)
+		n := 200000 + int(seed)*50000
+		if testutil.RaceEnabled {
+			n /= 2 // #143: 49 s under -race at full size
+		}
+		in := mixedInput(seed, n)
 		for _, q := range []int{10, 11} {
 			for _, lg := range []int{0, 16} {
 				c, err := Encode(in, &WriterOptions{Quality: q, LGWin: lg})

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // bridge joins every counter of rings to the ring around it with a
@@ -254,10 +255,14 @@ func TestBridgedLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	angles := []float64{0, 90, 180, 270}
+	if testutil.RaceEnabled {
+		angles = angles[:2] // #143: 48 s under -race with all four
+	}
 	reads, right, same := 0, 0, 0
 	for _, f := range []*face{rz.faces[0], rz.faces[1]} {
 		for _, s := range labels {
-			for _, deg := range []float64{0, 90, 180, 270} {
+			for _, deg := range angles {
 				sep := readLabel(t, rz, f, s, 5, deg, 0, 0, false)
 				br := readLabel(t, rz, f, s, 5, deg, 0, 0, true)
 				reads++

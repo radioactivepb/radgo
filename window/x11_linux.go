@@ -23,8 +23,10 @@ import (
 // manager draws the decorations, so the framebuffer is the whole window.
 // Frames are copied to the window with MIT-SHM from a memfd when the
 // server is local and supports it (SHM 1.2, AttachFd), and with core
-// PutImage requests otherwise. Not yet done on X11: popups, clipboard and
-// primary selection beyond the app itself, input methods, drag and drop.
+// PutImage requests otherwise. The clipboard and primary selection are
+// ICCCM selections (internal/x11.Selections); popups are
+// override-redirect windows (x11popup_linux.go). Not yet done on X11:
+// input methods, drag and drop.
 
 // x11FrameInterval paces frames when nothing better is known: X11 core
 // has no frame callback, so a window becomes ready again this long after
@@ -63,7 +65,9 @@ type x11Backend struct {
 	cursorFont uint32
 	cursors    map[Cursor]uint32
 
-	// The clipboard and primary selection stay inside the app for now.
+	// sel serves and reads the clipboard and primary selection; without
+	// it (it could not be set up) they stay inside the app.
+	sel     *x11.Selections
 	clip    [2]string
 	hasClip [2]bool
 }
@@ -188,6 +192,9 @@ func (b *x11Backend) init() error {
 		return err
 	}
 	b.scale = b.readScale()
+	if sel, err := x11.NewSelections(c); err == nil {
+		b.sel = sel
+	}
 	return c.Sync()
 }
 
@@ -275,6 +282,9 @@ func (b *x11Backend) nextReady() (time.Time, bool) {
 // handled the last one and the frame interval has passed.
 func (b *x11Backend) pace() {
 	now := time.Now()
+	if b.sel != nil {
+		b.sel.Expire(now)
+	}
 	for _, ww := range b.windows {
 		if buf := ww.buf; buf != nil && buf.busy && buf.checkIdle(b.c) {
 			ww.flushExposed()
@@ -309,6 +319,9 @@ func (b *x11Backend) close() {
 	if b.cursorFont != 0 {
 		b.c.CloseFont(b.cursorFont)
 	}
+	if b.sel != nil {
+		b.sel.Close()
+	}
 	b.c.Sync()
 	b.c.Close()
 }
@@ -317,20 +330,32 @@ func (b *x11Backend) newPopup(w, parent *Window, o PopupOptions) (windowBackend,
 	return nil, ErrNoPopups
 }
 
+// setClipboard takes the clipboard or the primary selection; like the
+// Wayland backend, it keeps the text inside the app when it can't.
 func (b *x11Backend) setClipboard(primary bool, text string) {
 	i := 0
 	if primary {
 		i = 1
 	}
+	if b.sel != nil && b.sel.Set(primary, text) == nil {
+		b.clip[i], b.hasClip[i] = "", false
+		return
+	}
 	b.clip[i], b.hasClip[i] = text, true
 }
 
+// clipboard returns the app's own text, or reads another app's, waiting
+// for it for at most a couple of seconds per step.
 func (b *x11Backend) clipboard(primary bool) (string, bool) {
 	i := 0
 	if primary {
 		i = 1
 	}
-	return b.clip[i], b.hasClip[i]
+	if b.sel == nil || b.hasClip[i] {
+		return b.clip[i], b.hasClip[i]
+	}
+	text, err := b.sel.Get(primary)
+	return text, err == nil
 }
 
 // --- windows ---
@@ -827,6 +852,9 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 	for i := 0; i < len(evs); i++ {
 		ev := evs[i]
 		code := x11.Code(ev)
+		if b.sel != nil && b.sel.Handle(ev) {
+			continue
+		}
 		if b.shm != nil && code == b.shm.CompletionCode() {
 			sc := x11.DecodeShmCompletion(ev)
 			if ww := b.windows[sc.Drawable]; ww != nil && ww.buf != nil && ww.buf.seg == sc.Seg {

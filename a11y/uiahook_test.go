@@ -100,3 +100,57 @@ func TestUIAHookUnloaded(t *testing.T) {
 	}
 	h(1, winhook.WM_DESTROY, 0, 0) // would panic on a nil outside if it called out
 }
+
+// TestUIAHookPanic: a panic in the hook or below it (review 5992,
+// finding 2) is reported through callbackPanic and leaves the message to
+// DefWindowProc; the root's temporary reference is still dropped, and
+// UIA's WM_DESTROY cleanup still runs after the owner's panics.
+func TestUIAHookPanic(t *testing.T) {
+	checkLive(t)
+	u := newFakeUIA(false)
+	useFake(t, u)
+	oldSink := callbackPanic
+	t.Cleanup(func() { callbackPanic = oldSink })
+	var got []any
+	callbackPanic = func(v any, stack []byte) { got = append(got, v) }
+
+	const hwnd = 0x40
+	root := newRoot(elemKey{hwnd: hwnd, id: 1, role: RoleWindow}, nil)
+	defer root.release()
+	withRef := func(uintptr) *comObject { root.addRef(); return root }
+	boom := func(uintptr) { panic("boom") }
+
+	for _, c := range []struct {
+		name string
+		f    hookFuncs
+		msg  uint32
+		out  string // panic in the call out to UIA, by name
+	}{
+		{name: "root", f: hookFuncs{root: func(uintptr) *comObject { panic("boom") }}, msg: winhook.WM_GETOBJECT},
+		{name: "asked", f: hookFuncs{root: withRef, asked: boom}, msg: winhook.WM_GETOBJECT},
+		{name: "provide", f: hookFuncs{root: withRef}, msg: winhook.WM_GETOBJECT, out: "UiaReturnRawElementProvider"},
+		{name: "destroyed", f: hookFuncs{root: withRef, destroyed: boom}, msg: winhook.WM_DESTROY},
+	} {
+		got = nil
+		n := u.calls["UiaReturnRawElementProvider"]
+		callOutHook = func(name string) {
+			if name == c.out {
+				panic("boom")
+			}
+		}
+		res, ok := uiaHook(c.f)(hwnd, c.msg, 0, lParamRoot())
+		callOutHook = nil
+		if res != 0 || ok {
+			t.Errorf("%s: hook returned %d %v after a panic, want 0 false", c.name, res, ok)
+		}
+		if len(got) != 1 || got[0] != "boom" {
+			t.Errorf("%s: callbackPanic got %v, want one boom", c.name, got)
+		}
+		if r := root.refs.Load(); r != 1 {
+			t.Errorf("%s: root has %d references, want 1 (the temporary one dropped)", c.name, r)
+		}
+		if c.msg == winhook.WM_DESTROY && u.calls["UiaReturnRawElementProvider"]-n != 1 {
+			t.Errorf("%s: UIA's WM_DESTROY cleanup did not run", c.name)
+		}
+	}
+}

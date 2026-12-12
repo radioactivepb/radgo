@@ -1,10 +1,34 @@
 package a11y
 
 import (
+	"errors"
 	"slices"
 	"testing"
 	"unsafe"
+
+	"git.radon.win/radon/radlib-go/sys/win32"
 )
+
+// TestUIAFindProcsMissing: a missing function or DLL gives an error that
+// matches a11y.ErrUnsupported and errors.ErrUnsupported (review 5992,
+// finding 1), as Open's errors do on Linux and macOS.
+func TestUIAFindProcsMissing(t *testing.T) {
+	for name, p := range map[string]*win32.Proc{
+		"function": oleAutDLL.Proc("RaduiNoSuchFunction"),
+		"DLL":      win32.NewDLL("radui-no-such-dll.dll").Proc("F"),
+	} {
+		err := findProcs([]*win32.Proc{procSysFreeString, p})
+		if err == nil {
+			t.Fatalf("missing %s: no error", name)
+		}
+		if !errors.Is(err, ErrUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
+			t.Errorf("missing %s: %v does not match a11y.ErrUnsupported and errors.ErrUnsupported", name, err)
+		}
+	}
+	if err := findProcs([]*win32.Proc{procSysFreeString}); err != nil {
+		t.Errorf("present function: %v", err)
+	}
+}
 
 // TestUIAWindowsAlloc runs the real OLE Automation allocator and the
 // UIA functions that need no window: loading, BSTR and SAFEARRAY round

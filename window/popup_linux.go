@@ -146,15 +146,32 @@ func (ww *wlWindow) positioner(o PopupOptions) (*wayland.Positioner, error) {
 // disconnect the client (issue #55). So a point anchor, or one clipped
 // to nothing at the parent's edge, becomes a 1x1 rectangle pulled
 // inside the geometry. An axis that was empty grows away from the
-// popup, so the edge the popup attaches to stays on the point and a
-// point popup lands where PlacePopup (X11, macOS, in-window) puts it
-// (issue #70). Only at the parent's own edge can the clamp move it by
-// one unit.
+// popup, so the edge the popup attaches to stays on the point and,
+// when the compositor does not flip it, a point popup lands where
+// PlacePopup (X11, macOS, in-window) puts it (issue #70). With a 1x1
+// anchor one direction has to be off by one: if the compositor flips
+// the popup, it is one unit off (Below flipped above has its bottom at
+// y-1, Right flipped left its right edge at x-1). The clamp also moves
+// the popup by one unit at any parent edge it attaches past (Below at
+// y=0, Above at y=gh, Right at x=0, Left at x=gw).
 func anchorRect(a gfx.Rect, side PopupSide, ox, oy, gw, gh int) (x, y, w, h int32) {
 	gw, gh = max(gw, 1), max(gh, 1)
-	x0, x1 := anchorSpan(int(math.Floor(a.X))-ox, int(math.Ceil(a.X+a.W))-ox, gw, side == PopupRight)
-	y0, y1 := anchorSpan(int(math.Floor(a.Y))-oy, int(math.Ceil(a.Y+a.H))-oy, gh, side == PopupBelow)
+	xl, xh := axisSpan(a.X, a.W, ox)
+	yl, yh := axisSpan(a.Y, a.H, oy)
+	x0, x1 := anchorSpan(xl, xh, gw, side == PopupRight)
+	y0, y1 := anchorSpan(yl, yh, gh, side == PopupBelow)
 	return int32(x0), int32(y0), int32(x1 - x0), int32(y1 - y0)
+}
+
+// axisSpan returns the anchor's extent on one axis relative to the
+// parent origin o. An empty axis (a point) is rounded to the nearest
+// unit, as PlacePopup does, instead of widened to the unit around it.
+func axisSpan(pos, size float64, o int) (int, int) {
+	if size <= 0 {
+		p := int(math.Round(pos)) - o
+		return p, p
+	}
+	return int(math.Floor(pos)) - o, int(math.Ceil(pos+size)) - o
 }
 
 // anchorSpan returns lo..hi clamped to 0..size and at least one long.

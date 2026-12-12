@@ -3,6 +3,10 @@ package fuzzy
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"sync"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Limits used when the corresponding [Options] field is zero (or
@@ -55,12 +59,10 @@ func (e *LimitError) Error() string {
 // Unwrap returns ErrTooLarge.
 func (e *LimitError) Unwrap() error { return ErrTooLarge }
 
-// errUnimplemented is returned by the sketch's stubs that have an error
-// result. It wraps errors.ErrUnsupported.
-var errUnimplemented = fmt.Errorf("fuzzy: not implemented: %w", errors.ErrUnsupported)
-
-// unimplemented is the panic value of the stubs that have no error result.
-const unimplemented = "fuzzy: unimplemented"
+// errUnimplemented is returned for the parts of the design that are not
+// written yet (Options.Extended, WithinDistance). It wraps
+// errors.ErrUnsupported.
+var errUnimplemented = fmt.Errorf("fuzzy: not implemented yet: %w", errors.ErrUnsupported)
 
 // Case says how letter case is compared.
 type Case int
@@ -189,6 +191,9 @@ type Options struct {
 	//
 	// When Extended is false the whole pattern, spaces included, is one
 	// fuzzy term (or exact, with Exact).
+	//
+	// Not implemented yet: Compile returns an error matching
+	// errors.ErrUnsupported when Extended is true.
 	Extended bool
 
 	// Exact swaps the meaning of plain and quoted terms: "abc" is an
@@ -227,8 +232,30 @@ type Options struct {
 // never changes after Compile and is safe for concurrent use by any
 // number of goroutines.
 type Pattern struct {
-	src string
-	opt Options
+	src   string
+	opt   Options
+	sc    *scheme
+	empty bool
+	// forward is the search direction of Match and MatchPositions,
+	// from the pattern's tie-breaks (see direction).
+	forward bool
+	term    term
+	pool    sync.Pool // of *Matcher, for Pattern.Match
+}
+
+// termKind is the kind of a term.
+type termKind uint8
+
+const (
+	termFuzzy termKind = iota
+	termExact
+)
+
+// term is one compiled term: its folded runes and resolved mode.
+type term struct {
+	kind  termKind
+	runes []rune
+	mode  mode
 }
 
 // Compile parses pattern and prepares it for matching. opt may be nil
@@ -239,14 +266,128 @@ type Pattern struct {
 // MaxPatternRunes runes (checked before any normalization, so a huge
 // pattern costs no folding work) or more than MaxTerms terms; an error
 // wrapping ErrInvalidOption for an unknown Case, Diacritics or Scheme
-// value or a Tiebreak list that breaks its rules. The pattern text itself never causes an error: every string is
-// a valid pattern, and invalid UTF-8 bytes match only the same bytes.
+// value or a Tiebreak list that breaks its rules. The pattern text
+// itself never causes an error: every string is a valid pattern, and
+// invalid UTF-8 bytes match only the same bytes.
 //
-// Not implemented yet: it returns an error matching errors.ErrUnsupported.
+// Not implemented yet: with Options.Extended set, Compile returns an
+// error matching errors.ErrUnsupported.
 func Compile(pattern string, opt *Options) (*Pattern, error) {
-	_ = pattern
-	_ = opt
-	return nil, errUnimplemented
+	var o Options
+	if opt != nil {
+		o = *opt
+		o.Tiebreak = slices.Clone(opt.Tiebreak)
+	}
+	if o.Case < CaseSmart || o.Case > CaseRespect {
+		return nil, fmt.Errorf("fuzzy: Case(%d): %w", o.Case, ErrInvalidOption)
+	}
+	if o.Diacritics < DiacriticsSmart || o.Diacritics > DiacriticsRespect {
+		return nil, fmt.Errorf("fuzzy: Diacritics(%d): %w", o.Diacritics, ErrInvalidOption)
+	}
+	if o.Scheme < SchemeDefault || o.Scheme > SchemeHistory {
+		return nil, fmt.Errorf("fuzzy: Scheme(%d): %w", o.Scheme, ErrInvalidOption)
+	}
+	if err := checkTiebreak(o.Tiebreak); err != nil {
+		return nil, err
+	}
+	if o.MaxPatternRunes <= 0 {
+		o.MaxPatternRunes = DefaultMaxPatternRunes
+	}
+	if o.MaxTerms <= 0 {
+		o.MaxTerms = DefaultMaxTerms
+	}
+	if o.MaxCandidateBytes <= 0 {
+		o.MaxCandidateBytes = DefaultMaxCandidateBytes
+	}
+	if o.MaxCells <= 0 {
+		o.MaxCells = DefaultMaxCells
+	}
+	n := 0
+	for i := 0; i < len(pattern); n++ {
+		if n == o.MaxPatternRunes {
+			return nil, &LimitError{Limit: "MaxPatternRunes", Max: o.MaxPatternRunes, Got: n + 1}
+		}
+		_, size := utf8.DecodeRuneInString(pattern[i:])
+		i += size
+	}
+	if o.Extended {
+		return nil, fmt.Errorf("fuzzy: Options.Extended: %w", errUnimplemented)
+	}
+	p := &Pattern{src: pattern, opt: o, sc: schemes[o.Scheme]}
+	tb := o.Tiebreak
+	if len(tb) == 0 {
+		tb = p.sc.tiebreak
+	}
+	p.forward, _ = direction(tb)
+	if pattern == "" {
+		p.empty = true
+		return p, nil
+	}
+	t := term{kind: termFuzzy, mode: resolveMode(pattern, o.Case, o.Diacritics)}
+	if o.Exact {
+		t.kind = termExact
+	}
+	var f folder
+	var tx text
+	f.build(&tx, pattern, t.mode, nil, 1<<30)
+	t.runes = tx.r
+	if len(t.runes) == 0 {
+		p.empty = true
+	}
+	p.term = t
+	return p, nil
+}
+
+// resolveMode applies the smart rules to one term.
+func resolveMode(s string, c Case, d Diacritics) mode {
+	var m mode
+	switch c {
+	case CaseIgnore:
+		m.ignoreCase = true
+	case CaseSmart:
+		m.ignoreCase = true
+		for _, r := range s {
+			if r != unicode.ToLower(r) {
+				m.ignoreCase = false
+				break
+			}
+		}
+	}
+	switch d {
+	case DiacriticsFold:
+		m.fold = true
+	case DiacriticsSmart:
+		// Fold unless folding changes the lower-cased term.
+		var lower []rune
+		for i := 0; i < len(s); {
+			r, n := decodeAt(s, i)
+			if r < invalidBase {
+				r = unicode.ToLower(r)
+			}
+			lower = append(lower, r)
+			i += n
+		}
+		var f folder
+		var t text
+		var b []byte
+		for _, r := range lower {
+			if r >= invalidBase {
+				b = append(b, byte(r-invalidBase))
+			} else {
+				b = utf8.AppendRune(b, r)
+			}
+		}
+		f.build(&t, string(b), mode{fold: true}, nil, 1<<30)
+		// Final sigma folds to σ, but typing it is no sign of wanting
+		// accents respected.
+		for i, r := range lower {
+			if r == 'ς' {
+				lower[i] = 'σ'
+			}
+		}
+		m.fold = slices.Equal(t.r, lower)
+	}
+	return m
 }
 
 // String returns the pattern text exactly as given to Compile.
@@ -256,9 +397,7 @@ func (p *Pattern) String() string { return p.src }
 // Extended) only spaces and dropped operators. An empty pattern matches
 // every candidate with score 0 and no positions, and Rank returns
 // candidates in input order.
-//
-// Not implemented yet: it panics with "fuzzy: unimplemented".
-func (p *Pattern) Empty() bool { panic(unimplemented) }
+func (p *Pattern) Empty() bool { return p.empty }
 
 // Refines reports whether every candidate that p matches is certain to
 // be matched by prev, so a picker can filter prev's hits instead of the
@@ -275,18 +414,42 @@ func (p *Pattern) Empty() bool { panic(unimplemented) }
 //
 // Suffix, equal, boundary and negated terms, and OR groups, never
 // extend; they must be identical. It returns false for a nil prev and
-// may return false where refining would in fact be safe.
-//
-// Not implemented yet: it panics with "fuzzy: unimplemented".
-func (p *Pattern) Refines(prev *Pattern) bool { panic(unimplemented) }
+// may return false where refining would in fact be safe. Texts are
+// compared after case and diacritic folding.
+func (p *Pattern) Refines(prev *Pattern) bool {
+	if prev == nil || !sameOptions(&p.opt, &prev.opt) {
+		return false
+	}
+	if prev.empty {
+		return true
+	}
+	if p.empty || p.term.kind != prev.term.kind || p.term.mode != prev.term.mode {
+		return false
+	}
+	a, b := prev.term.runes, p.term.runes
+	return len(a) <= len(b) && slices.Equal(a, b[:len(a)])
+}
+
+func sameOptions(a, b *Options) bool {
+	return a.Case == b.Case && a.Diacritics == b.Diacritics && a.Scheme == b.Scheme &&
+		slices.Equal(a.Tiebreak, b.Tiebreak) && a.Extended == b.Extended && a.Exact == b.Exact &&
+		a.MaxPatternRunes == b.MaxPatternRunes && a.MaxTerms == b.MaxTerms &&
+		a.MaxCandidateBytes == b.MaxCandidateBytes && a.MaxCells == b.MaxCells
+}
 
 // Match reports whether candidate matches p and with what score. It
 // uses an internal pool of Matchers, so it is safe for concurrent use,
 // but in a loop over many candidates a Matcher (or Rank) is faster.
 // candidate is not retained.
-//
-// Not implemented yet: it panics with "fuzzy: unimplemented".
-func (p *Pattern) Match(candidate string) (Result, bool) { panic(unimplemented) }
+func (p *Pattern) Match(candidate string) (Result, bool) {
+	m, _ := p.pool.Get().(*Matcher)
+	if m == nil {
+		m = p.NewMatcher()
+	}
+	r, ok := m.Match(candidate)
+	p.pool.Put(m)
+	return r, ok
+}
 
 // Result describes one match.
 type Result struct {

@@ -4,10 +4,6 @@
 // "src/foo_bar.go", the best matches come first, and the matched
 // characters can be highlighted.
 //
-// EXPERIMENTAL, WORK IN PROGRESS: this package is an API sketch. Its
-// functions are unimplemented: they panic or return an "unimplemented"
-// error (see Status below). Do not use it yet.
-//
 // A candidate matches when the pattern's characters appear in it in
 // order, not necessarily next to each other (the pattern is a
 // subsequence of the candidate). Each match gets a score: characters
@@ -25,7 +21,7 @@
 //		return err // only for over-long patterns or bad options
 //	}
 //	m := p.NewMatcher()
-//	hits := m.Rank(names, &fuzzy.RankOptions{Limit: 20})
+//	hits, _ := m.Rank(names, &fuzzy.RankOptions{Limit: 20})
 //	for _, h := range hits {
 //		name := names[h.Index]
 //		_, pos, _ := m.MatchPositions(name, nil)
@@ -128,6 +124,17 @@
 // that window with the rules above. It finds a match exactly when the
 // table does, but may score and place it differently.
 //
+// The search direction follows fzf: when the effective tie-breaks put
+// ByEnd or ByPathname before ByBegin (SchemePath's default does), ties
+// go to the latest end instead of the earliest, the greedy algorithm
+// searches from the end, and an exact term takes the last occurrence
+// that qualifies. With ByChunk or ByPathname, the match start used for
+// tie-breaking is that of the traced alignment rather than the first
+// occurrence of the first rune. Match and MatchPositions use the
+// Pattern's tie-breaks (Options.Tiebreak or the scheme's); Rank uses
+// RankOptions.Tiebreak when given, so its scores can then differ from
+// Match's.
+//
 // Other term kinds (Options.Extended) score as follows. An exact term
 // takes the first occurrence whose first rune's bonus is 8 or more, or
 // failing that the earliest occurrence with the highest first-rune bonus
@@ -175,15 +182,10 @@
 //
 // # Status
 //
-// Experimental: sketch approved by review; waiting for Library Manager
-// approval. Not implemented yet, and not yet compared with fzf. No stub
-// silently does nothing:
-//
-//   - Panic with "fuzzy: unimplemented" (no error result): Pattern.Empty,
-//     Pattern.Refines, Pattern.Match, Matcher.Match,
-//     Matcher.MatchPositions and AppendSpans.
-//   - Return an error matching errors.ErrUnsupported: Compile,
-//     WithinDistance, Matcher.Rank and Matcher.RankFunc.
-//   - Implemented: Pattern.String, NewMatcher, Matcher.Pattern,
-//     Matcher.Reset and the LimitError methods.
+// Experimental: the core is implemented and checked against fzf
+// v0.65.0 (plain fuzzy and exact patterns, the three schemes, case and
+// diacritic modes, Rank and its tie-breaks, positions and spans). Not
+// implemented yet: Options.Extended (Compile returns an error matching
+// errors.ErrUnsupported) and WithinDistance (returns such an error).
+// Differences from fzf are listed in DESIGN.md.
 package fuzzy

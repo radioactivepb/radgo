@@ -1,7 +1,9 @@
 # text/fuzzy: design sketch
 
-Status (2026-12-09): stage 1 sketch, revision 2 after the independent
-review. Stub API builds; nothing is implemented. Branch `sketch/fuzzy`.
+Status (2026-12-11): core implemented (experimental), see
+"Implementation (2026-12-11)" at the end. Extended syntax and
+WithinDistance are still to do. Earlier: stage 1 sketch, revision 2
+after the independent review (branch `sketch/fuzzy`).
 The package doc (`doc.go`) is the planned user documentation in full,
 including the exact scoring model; this file records the reasoning,
 the reference, the test plans and the decisions.
@@ -398,3 +400,67 @@ Refines examples fixed; no reference to this file from the docs.
 ## Pick-up notes (paused 2026-12-09 5:50 AM CST)
 
 Josh paused new toolkit packages and asked to save tokens. The builder was stopped mid-revision; its uncommitted work is committed as is (builds, vets). The full list of review findings to finish is in the foreman session; the revision applies the latest review (see the findings section above if present).
+
+## Implementation (2026-12-11)
+
+Contributed from radlux (radon/radlux#3, radlib #52) as the core
+slice Josh picked: everything except `Options.Extended` and
+`WithinDistance`, which return an error matching
+`errors.ErrUnsupported` until a second change adds them. The package
+moved back from `internal/sketch/text/fuzzy` to `text/fuzzy`.
+
+What is done: Compile with limits and option checks; folding (case,
+diacritics, NFC in respect mode, invalid bytes); v2 table, greedy v1
+and exact terms; Match, MatchPositions, Pattern.Match (pooled
+Matchers); Rank and RankFunc with top-K; Refines for plain patterns;
+AppendSpans.
+
+Conformance (`conformance_test.go`, data from `testdata/fzfgen`, fzf
+licence in `testdata/fzf/LICENSE`): 294 synthetic corpus lines and 203
+patterns (123 written, 80 random subsequences of corpus lines). Per
+term, v2 score, end and positions, v1 and exact score, start and end
+equal fzf's `algo` package on 164,552 pairs in each scheme set;
+14,494 pairs are skipped because the folding differs (the known
+differences below). `fzf --filter` order equals Rank on 2,886
+pattern, scheme and tie-break combinations; 171 are skipped for
+folding differences.
+
+Findings while implementing, beyond the known differences above:
+
+1. **Search direction.** fzf runs its algorithms backward when the
+   tie-breaks name `end` or `pathname` before `begin` (core.go: the
+   earliest of those decides), and computes positions (so the start
+   used for tie-breaks is the traced one) for `chunk` and `pathname`.
+   The sketch said starts are always the first occurrence; that holds
+   only without those tie-breaks. Implemented as fzf: Match uses the
+   pattern's tie-breaks (SchemePath's default searches backward), Rank
+   its effective list. Documented under "Scoring".
+2. **Stale table memory in fzf.** FuzzyMatchV2's backtrace reads run
+   lengths of cells left of a row's first possible match, which it
+   never writes; with fzf's reused slab they hold values from earlier
+   candidates, so fzf's positions and (with `pathname` or `chunk`)
+   ordering can depend on the previous line. We zero the table, which
+   equals fzf with fresh memory; the generator calls FuzzyMatchV2
+   without a slab for the same reason. One ranking ("og", path
+   scheme) differs from the fzf binary because of this and is listed
+   in `knownRankDiffs`.
+3. **Smart diacritics and final sigma.** ς folds to σ, but typing it
+   should not switch accent folding off, so the smart check ignores
+   that mapping ("σισυφος" matches "ΣΊΣΥΦΟΣ").
+4. **Stroke letters.** fzf's table lists mostly small letters; the
+   generated table adds the missing capitals (Ł → L) so folding does
+   not depend on case.
+5. **ByPathname** counts the last separator's position in runes (fzf
+   mixes a byte index with rune offsets; equal for ASCII).
+6. **Truncated candidates**: lengths for tie-breaks are counted over
+   the searched part.
+7. **NFC segments** in respect mode: a starter and the runes that may
+   compose with it (non-zero combining class, Hangul V/T jamo and the
+   35 starters that appear second in a canonical decomposition,
+   checked against all of Unicode by `TestComposesBackward`) are
+   composed together; their folded runes share the segment's offset.
+
+Measured: ranking 1,000 short paths with Limit 20 takes about 0.9 ms;
+the worst case at the default limits (64 KiB candidate, 512-rune
+pattern, greedy) about 3 ms per candidate with no allocation.
+

@@ -1,0 +1,1059 @@
+//go:build linux
+
+package window
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"git.radon.win/radon/radlib-go/sys/memfd"
+	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/internal/x11"
+	"git.radon.win/radon/radui-go/platform/wayland/xkb"
+	"git.radon.win/radon/radui-go/platform/wayland/xkb/compose"
+)
+
+// The X11 backend, used where there is no Wayland compositor. The window
+// manager draws the decorations, so the framebuffer is the whole window.
+// Frames are copied to the window with MIT-SHM from a memfd when the
+// server is local and supports it (SHM 1.2, AttachFd), and with core
+// PutImage requests otherwise. Not yet done on X11: popups, clipboard and
+// primary selection beyond the app itself, input methods, drag and drop.
+
+// x11FrameInterval paces frames when nothing better is known: X11 core
+// has no frame callback, so a window becomes ready again this long after
+// its last frame was presented, once the server has taken the pixels.
+const x11FrameInterval = time.Second / 60
+
+type x11Atoms struct {
+	wmProtocols, wmDeleteWindow, netWMPing, netWMName, utf8String,
+	netWMState, netWMStateMaxH, netWMStateMaxV, netWMStateFullscreen,
+	netWMStateHidden, wmChangeState, netWMPid uint32
+}
+
+type x11Backend struct {
+	app    *App
+	c      *x11.Conn
+	scr    *x11.Screen
+	visual x11.Visual
+	cmap   uint32 // colormap for a non-default visual, or 0
+	shm    *x11.Shm
+	atoms  x11Atoms
+	scale  float64 // from Xft.dpi
+
+	windows map[uint32]*x11Window
+
+	// Keyboard.
+	keys       x11Keymap
+	compose    *compose.State
+	detectable bool // XKB sends repeats without fake releases
+	kbFocus    *x11Window
+	keysDown   []uint8 // keycodes pressed while focused
+	state      uint16  // modifier state of the latest input event
+
+	// Pointer.
+	ptrFocus *x11Window
+
+	cursorFont uint32
+	cursors    map[Cursor]uint32
+
+	// The clipboard and primary selection stay inside the app for now.
+	clip    [2]string
+	hasClip [2]bool
+}
+
+type x11Window struct {
+	b  *x11Backend
+	w  *Window
+	id uint32
+	gc uint32
+
+	pxW, pxH   int // window size in device pixels
+	minW, minH int // logical
+	maxW, maxH int
+
+	buf      *x11Buffer
+	drawing  bool // framebuffer handed out, not yet presented
+	presents uint64
+	age      int
+	full     bool      // the next present must send everything
+	exposed  []x11Rect // lost areas not yet put back
+
+	frameWait bool      // a frame is presented and not yet paced out
+	fence     x11.Fence // the server has handled the frame once this is done
+	fenceDone bool
+	readyAt   time.Time
+
+	cursor    Cursor
+	inside    bool
+	held      []Button
+	maximized bool
+	fullscr   bool
+	hidden    bool
+}
+
+type x11Buffer struct {
+	w, h  int
+	data  []byte
+	file  *memfd.File // nil without MIT-SHM
+	shm   *x11.Shm
+	seg   uint32
+	busy  bool // the server may still read it (MIT-SHM)
+	surf  *gfx.Surface
+	shown uint64 // present count when last shown
+}
+
+func newX11(a *App) (*x11Backend, error) {
+	c, err := x11.Dial()
+	if err != nil {
+		return nil, err
+	}
+	b := &x11Backend{app: a, c: c, scr: c.Screen(), windows: map[uint32]*x11Window{}, cursors: map[Cursor]uint32{}, scale: 1}
+	if err := b.init(); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return b, nil
+}
+
+func (b *x11Backend) init() error {
+	c := b.c
+	// A 24- or 32-bit TrueColor visual with the usual masks matches the
+	// framebuffer's BGRA bytes; prefer the root visual.
+	ok := false
+	if v, found := b.scr.FindVisual(b.scr.RootVisual); found && x11VisualFits(v) {
+		b.visual, ok = v, true
+	}
+	if !ok {
+		for _, v := range b.scr.Visuals {
+			if v.Depth == 24 && x11VisualFits(v) {
+				b.visual, ok = v, true
+				break
+			}
+		}
+	}
+	if !ok {
+		return errors.New("window: X server has no 24-bit TrueColor visual")
+	}
+	if b.visual.ID != b.scr.RootVisual {
+		id, err := c.NewID()
+		if err != nil {
+			return err
+		}
+		if err := c.CreateColormap(id, b.scr.Root, b.visual.ID); err != nil {
+			return err
+		}
+		b.cmap = id
+	}
+	if err := c.EnableBigRequests(); err != nil {
+		return err
+	}
+	if c.Setup.ImageByteOrder == 0 { // MIT-SHM images are sent as they are
+		b.shm = c.NewShm()
+	}
+	if os.Getenv("RADUI_X11_NOSHM") != "" {
+		b.shm = nil
+	}
+	as, err := c.InternAtoms("WM_PROTOCOLS", "WM_DELETE_WINDOW", "_NET_WM_PING", "_NET_WM_NAME", "UTF8_STRING",
+		"_NET_WM_STATE", "_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_FULLSCREEN",
+		"_NET_WM_STATE_HIDDEN", "WM_CHANGE_STATE", "_NET_WM_PID")
+	if err != nil {
+		return err
+	}
+	b.atoms = x11Atoms{as[0], as[1], as[2], as[3], as[4], as[5], as[6], as[7], as[8], as[9], as[10], as[11]}
+	b.detectable = c.EnableDetectableAutoRepeat()
+	if err := b.loadKeymap(); err != nil {
+		return err
+	}
+	if t, err := compose.Load(); err == nil {
+		b.compose = t.NewState()
+	}
+	// Xft.dpi lives on the root window; watch it for changes.
+	if err := c.ChangeWindowAttributes(b.scr.Root, x11.Values{{Bit: x11.CWEventMask, Val: x11.PropertyChangeMask}}); err != nil {
+		return err
+	}
+	b.scale = b.readScale()
+	return c.Sync()
+}
+
+func x11VisualFits(v x11.Visual) bool {
+	return v.Class == 4 && (v.Depth == 24 || v.Depth == 32) &&
+		v.RedMask == 0xff0000 && v.GreenMask == 0xff00 && v.BlueMask == 0xff
+}
+
+// readScale returns the scale the Xft.dpi resource asks for, or 1.
+func (b *x11Backend) readScale() float64 {
+	p, err := b.c.GetProperty(b.scr.Root, x11.AtomResourceManager, 1<<20)
+	if err != nil || p.Format != 8 {
+		return 1
+	}
+	return x11ScaleFromResources(string(p.Value))
+}
+
+func (b *x11Backend) loadKeymap() error {
+	km, err := b.c.GetKeyboardMapping()
+	if err != nil {
+		return err
+	}
+	mm, err := b.c.GetModifierMapping()
+	if err != nil {
+		return err
+	}
+	b.keys = newX11Keymap(km.MinKeycode, km.PerCode, km.Syms, mm)
+	return nil
+}
+
+func (b *x11Backend) wait(timeout time.Duration) error {
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	for {
+		t := timeout
+		if timeout > 0 {
+			t = max(time.Until(deadline), 0)
+		}
+		if next, ok := b.nextReady(); ok {
+			if until := max(time.Until(next), 0); t < 0 || until < t {
+				t = until
+			}
+		}
+		if err := b.c.Wait(t); err != nil {
+			return err
+		}
+		b.dispatch(b.c.Events())
+		b.pace()
+		b.app.takePosted()
+		if timeout == 0 || len(b.app.queue) > 0 || b.app.frameDue() || len(b.app.windows) == 0 {
+			return nil
+		}
+		if timeout > 0 && !time.Now().Before(deadline) {
+			return nil
+		}
+	}
+}
+
+// nextReady is the earliest time a presented frame's window becomes ready.
+func (b *x11Backend) nextReady() (time.Time, bool) {
+	var t time.Time
+	ok := false
+	for _, ww := range b.windows {
+		if ww.frameWait && ww.fenceDone && (!ok || ww.readyAt.Before(t)) {
+			t, ok = ww.readyAt, true
+		}
+	}
+	return t, ok
+}
+
+// pace marks windows ready for their next frame once the server has
+// handled the last one and the frame interval has passed.
+func (b *x11Backend) pace() {
+	now := time.Now()
+	for _, ww := range b.windows {
+		if !ww.frameWait {
+			continue
+		}
+		if !ww.fenceDone && b.c.Done(ww.fence) {
+			ww.fenceDone = true
+			ww.readyAt = max64t(ww.readyAt, now)
+		}
+		if ww.fenceDone && !now.Before(ww.readyAt) {
+			ww.frameWait = false
+			ww.w.frameReady = true
+		}
+	}
+}
+
+func max64t(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+func (b *x11Backend) wake() { b.c.Wake() }
+
+func (b *x11Backend) close() {
+	for _, cur := range b.cursors {
+		b.c.FreeCursor(cur)
+	}
+	if b.cursorFont != 0 {
+		b.c.CloseFont(b.cursorFont)
+	}
+	b.c.Sync()
+	b.c.Close()
+}
+
+func (b *x11Backend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, error) {
+	return nil, ErrNoPopups
+}
+
+func (b *x11Backend) setClipboard(primary bool, text string) {
+	i := 0
+	if primary {
+		i = 1
+	}
+	b.clip[i], b.hasClip[i] = text, true
+}
+
+func (b *x11Backend) clipboard(primary bool) (string, bool) {
+	i := 0
+	if primary {
+		i = 1
+	}
+	return b.clip[i], b.hasClip[i]
+}
+
+// --- windows ---
+
+func (b *x11Backend) newWindow(w *Window, o Options) (windowBackend, error) {
+	c := b.c
+	id, err := c.NewID()
+	if err != nil {
+		return nil, err
+	}
+	gc, err := c.NewID()
+	if err != nil {
+		return nil, err
+	}
+	w.scale = b.scale
+	ww := &x11Window{b: b, w: w, id: id, gc: gc,
+		minW: o.MinWidth, minH: o.MinHeight, maxW: o.MaxWidth, maxH: o.MaxHeight}
+	ww.pxW, ww.pxH = w.FramebufferSize()
+	vals := x11.Values{
+		{Bit: x11.CWBackPixel, Val: 0xffffff},
+		{Bit: x11.CWBorderPixel, Val: 0},
+		{Bit: x11.CWBitGravity, Val: 1}, // NorthWest: keep the pixels on resize
+		{Bit: x11.CWEventMask, Val: x11.KeyPressMask | x11.KeyReleaseMask | x11.ButtonPressMask |
+			x11.ButtonReleaseMask | x11.EnterWindowMask | x11.LeaveWindowMask | x11.PointerMotionMask |
+			x11.ExposureMask | x11.StructureNotifyMask | x11.FocusChangeMask | x11.PropertyChangeMask},
+	}
+	if b.cmap != 0 {
+		vals = append(vals, struct{ Bit, Val uint32 }{x11.CWColormap, b.cmap})
+	}
+	if err := c.CreateWindow(id, b.scr.Root, 0, 0, uint16(clampPx(ww.pxW)), uint16(clampPx(ww.pxH)),
+		b.visual.Depth, b.visual.ID, vals); err != nil {
+		return nil, err
+	}
+	if err := c.CreateGC(gc, id); err != nil {
+		return nil, err
+	}
+	ww.setTitle(o.Title)
+	class := o.AppID
+	if class == "" {
+		class = filepath.Base(os.Args[0])
+	}
+	c.ChangeProperty(id, x11.AtomWMClass, x11.AtomString, 8, []byte(class+"\x00"+class+"\x00"))
+	c.ChangeProperty32(id, b.atoms.wmProtocols, x11.AtomAtom, b.atoms.wmDeleteWindow, b.atoms.netWMPing)
+	c.ChangeProperty32(id, b.atoms.netWMPid, x11.AtomCardinal, uint32(os.Getpid()))
+	if h, err := os.Hostname(); err == nil {
+		c.ChangeProperty(id, x11.AtomWMClientMachine, x11.AtomString, 8, []byte(h))
+	}
+	ww.sendSizeHints()
+	if err := c.MapWindow(id); err != nil {
+		return nil, err
+	}
+	if err := c.Sync(); err != nil {
+		return nil, err
+	}
+	b.windows[id] = ww
+	w.frameReady = true
+	fw, fh := w.FramebufferSize()
+	b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
+	return ww, nil
+}
+
+func clampPx(v int) int { return min(max(v, 1), 32767) }
+
+// sendSizeHints sets WM_NORMAL_HINTS from the logical limits.
+func (ww *x11Window) sendSizeHints() {
+	var h [18]uint32
+	s := ww.w.scale
+	if ww.minW > 0 || ww.minH > 0 {
+		h[0] |= 16 // PMinSize
+		h[5], h[6] = uint32(scaled(max(ww.minW, 1), s)), uint32(scaled(max(ww.minH, 1), s))
+	}
+	if ww.maxW > 0 || ww.maxH > 0 {
+		h[0] |= 32 // PMaxSize
+		mw, mh := 32767, 32767
+		if ww.maxW > 0 {
+			mw = scaled(ww.maxW, s)
+		}
+		if ww.maxH > 0 {
+			mh = scaled(ww.maxH, s)
+		}
+		h[7], h[8] = uint32(mw), uint32(mh)
+	}
+	ww.b.c.ChangeProperty32(ww.id, x11.AtomWMNormalHints, x11.AtomWMSizeHints, h[:]...)
+}
+
+func (ww *x11Window) setTitle(t string) {
+	c := ww.b.c
+	c.ChangeProperty(ww.id, ww.b.atoms.netWMName, ww.b.atoms.utf8String, 8, []byte(t))
+	c.ChangeProperty(ww.id, x11.AtomWMName, x11.AtomString, 8, latin1(t))
+}
+
+// latin1 converts to ISO 8859-1, the encoding of STRING properties.
+func latin1(s string) []byte {
+	b := make([]byte, 0, len(s))
+	for _, r := range s {
+		if r > 0xff {
+			r = '?'
+		}
+		b = append(b, byte(r))
+	}
+	return b
+}
+
+func (ww *x11Window) sendState(on bool, a1, a2 uint32) {
+	b := ww.b
+	action := uint32(0)
+	if on {
+		action = 1
+	}
+	ev := x11.ClientMessage(ww.id, b.atoms.netWMState, action, a1, a2, 1)
+	b.c.SendEvent(false, b.scr.Root, x11.SubstructureNotify|x11.SubstructureRedirect, ev)
+}
+
+func (ww *x11Window) setMaximized(on bool) {
+	ww.sendState(on, ww.b.atoms.netWMStateMaxH, ww.b.atoms.netWMStateMaxV)
+}
+
+func (ww *x11Window) setFullscreen(on bool) {
+	ww.sendState(on, ww.b.atoms.netWMStateFullscreen, 0)
+}
+
+func (ww *x11Window) minimize() {
+	b := ww.b
+	ev := x11.ClientMessage(ww.id, b.atoms.wmChangeState, 3) // IconicState
+	b.c.SendEvent(false, b.scr.Root, x11.SubstructureNotify|x11.SubstructureRedirect, ev)
+}
+
+func (ww *x11Window) readState() {
+	b := ww.b
+	p, err := b.c.GetProperty(ww.id, b.atoms.netWMState, 4096)
+	if err != nil {
+		return
+	}
+	var mh, mv bool
+	ww.fullscr, ww.hidden = false, false
+	for _, a := range p.Uint32s() {
+		switch a {
+		case b.atoms.netWMStateMaxH:
+			mh = true
+		case b.atoms.netWMStateMaxV:
+			mv = true
+		case b.atoms.netWMStateFullscreen:
+			ww.fullscr = true
+		case b.atoms.netWMStateHidden:
+			ww.hidden = true
+		}
+	}
+	ww.maximized = mh && mv
+	ww.w.setState(WindowState{Maximized: ww.maximized, Fullscreen: ww.fullscr})
+}
+
+func (ww *x11Window) framebuffer() (*gfx.Surface, error) {
+	fw, fh := ww.w.FramebufferSize()
+	fw, fh = max(fw, 1), max(fh, 1)
+	if ww.buf != nil && (ww.buf.w != fw || ww.buf.h != fh) {
+		if err := ww.waitIdle(); err != nil {
+			return nil, err
+		}
+		ww.freeBuffer()
+	}
+	if ww.buf == nil {
+		buf, err := ww.b.newBuffer(fw, fh)
+		if err != nil {
+			return nil, err
+		}
+		ww.buf = buf
+	}
+	// The server may still be reading the last frame from shared memory.
+	if err := ww.waitIdle(); err != nil {
+		return nil, err
+	}
+	ww.age = 0
+	if ww.buf.shown != 0 {
+		ww.age = int(ww.presents + 1 - ww.buf.shown)
+	}
+	ww.drawing = true
+	ww.buf.surf.ResetState()
+	return ww.buf.surf, nil
+}
+
+// waitIdle waits until the server has read the shared buffer.
+func (ww *x11Window) waitIdle() error {
+	for ww.buf != nil && ww.buf.busy {
+		if err := ww.b.c.Wait(time.Second); err != nil {
+			return err
+		}
+		ww.b.dispatch(ww.b.c.Events())
+	}
+	return nil
+}
+
+func (b *x11Backend) newBuffer(w, h int) (*x11Buffer, error) {
+	size := w * h * 4
+	buf := &x11Buffer{w: w, h: h}
+	if b.shm != nil {
+		f, err := memfd.Create("radui-x11", size)
+		if err == nil {
+			seg, err2 := b.c.NewID()
+			if err2 == nil {
+				err2 = b.shm.AttachFd(seg, f.FD)
+			}
+			if err2 == nil {
+				buf.file, buf.seg, buf.data, buf.shm = f, seg, f.Data, b.shm
+			} else {
+				f.Close()
+				b.shm = nil // fall back to PutImage from now on
+			}
+		}
+	}
+	if buf.data == nil {
+		buf.data = make([]byte, size)
+	}
+	buf.surf = gfx.NewSurfaceFrom(buf.data, w, h, w*4)
+	return buf, nil
+}
+
+func (ww *x11Window) freeBuffer() {
+	if ww.buf == nil {
+		return
+	}
+	if ww.buf.file != nil {
+		ww.buf.shm.Detach(ww.buf.seg)
+		ww.buf.file.Close()
+	}
+	ww.buf = nil
+}
+
+func (ww *x11Window) framebufferAge() int {
+	if !ww.drawing {
+		return 0
+	}
+	return ww.age
+}
+
+func (ww *x11Window) previousFrame() *gfx.Surface {
+	if ww.buf == nil || ww.presents == 0 || ww.buf.shown != ww.presents {
+		return nil
+	}
+	fw, fh := ww.w.FramebufferSize()
+	if ww.buf.w != max(fw, 1) || ww.buf.h != max(fh, 1) {
+		return nil
+	}
+	return ww.buf.surf
+}
+
+// present copies the damaged parts of the framebuffer to the window.
+func (ww *x11Window) present(damage []gfx.Rect) error {
+	if _, err := ww.framebuffer(); err != nil {
+		return err
+	}
+	ww.drawing = false
+	buf := ww.buf
+	if ww.full || buf.shown == 0 { // a new buffer has never been sent
+		damage, ww.full = nil, false
+	}
+	var rs []x11Rect
+	if damage == nil {
+		rs = []x11Rect{{0, 0, buf.w, buf.h}}
+	} else {
+		rs = append(x11DamageRects(damage, ww.w.scale, buf.w, buf.h), ww.exposed...)
+	}
+	ww.exposed = nil
+	if err := ww.put(rs); err != nil {
+		return err
+	}
+	ww.presents++
+	buf.shown = ww.presents
+	f, err := ww.b.c.NewFence()
+	if err != nil {
+		return err
+	}
+	ww.fence, ww.fenceDone, ww.frameWait = f, false, true
+	ww.readyAt = time.Now().Add(x11FrameInterval)
+	return ww.b.c.Flush()
+}
+
+type x11Rect struct{ x, y, w, h int }
+
+// x11DamageRects converts logical damage rectangles to device pixels,
+// rounded outwards and clipped to the buffer.
+func x11DamageRects(damage []gfx.Rect, s float64, bw, bh int) []x11Rect {
+	var out []x11Rect
+	for _, d := range damage {
+		x0 := max(0, int(math.Floor(d.X*s)))
+		y0 := max(0, int(math.Floor(d.Y*s)))
+		x1 := min(bw, int(math.Ceil((d.X+d.W)*s)))
+		y1 := min(bh, int(math.Ceil((d.Y+d.H)*s)))
+		if x1 > x0 && y1 > y0 {
+			out = append(out, x11Rect{x0, y0, x1 - x0, y1 - y0})
+		}
+	}
+	return out
+}
+
+// put sends rectangles of the buffer to the window.
+func (ww *x11Window) put(rs []x11Rect) error {
+	b, buf := ww.b, ww.buf
+	depth := b.visual.Depth
+	clipped := rs[:0:0]
+	for _, r := range rs {
+		x0, y0 := max(r.x, 0), max(r.y, 0)
+		x1, y1 := min(r.x+r.w, buf.w), min(r.y+r.h, buf.h)
+		if x1 > x0 && y1 > y0 {
+			clipped = append(clipped, x11Rect{x0, y0, x1 - x0, y1 - y0})
+		}
+	}
+	rs = clipped
+	if buf.file != nil {
+		for i, r := range rs {
+			last := i == len(rs)-1
+			if err := buf.shm.PutImage(ww.id, ww.gc, uint16(buf.w), uint16(buf.h), uint16(r.x), uint16(r.y),
+				uint16(r.w), uint16(r.h), int16(r.x), int16(r.y), depth, buf.seg, 0, last); err != nil {
+				return err
+			}
+			if last {
+				buf.busy = true
+			}
+		}
+		return nil
+	}
+	swap := b.c.Setup.ImageByteOrder != 0
+	for _, r := range rs {
+		rows := b.c.PutImageRows(r.w)
+		if rows <= 0 {
+			return fmt.Errorf("window: X server request limit too small for a %d pixel row", r.w)
+		}
+		for y := r.y; y < r.y+r.h; y += rows {
+			n := min(rows, r.y+r.h-y)
+			fill := func(dst []byte) { x11Rows(dst, buf.data, buf.w*4, r.x, y, r.w, n, swap) }
+			if err := b.c.PutImageFunc(ww.id, ww.gc, uint16(r.w), uint16(n), int16(r.x), int16(y), depth, r.w*n*4, fill); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// x11Rows copies a w by h rectangle at (x, y) out of pixels with the
+// given stride into dst, swapping each pixel's bytes for an MSBFirst
+// server.
+func x11Rows(dst, pix []byte, stride, x, y, w, h int, swap bool) {
+	o := 0
+	for row := y; row < y+h; row++ {
+		s := row*stride + x*4
+		o += copy(dst[o:], pix[s:s+w*4])
+	}
+	if swap {
+		for i := 0; i+3 < o; i += 4 {
+			dst[i], dst[i+1], dst[i+2], dst[i+3] = dst[i+3], dst[i+2], dst[i+1], dst[i]
+		}
+	}
+}
+
+// expose repaints part of the window that the server lost. The last
+// frame is put back from the buffer when it is still there and the server
+// is done with it; otherwise the area waits for that, or for the next
+// present, which then sends it too.
+func (ww *x11Window) expose(r x11Rect) {
+	if ww.buf == nil || ww.presents == 0 {
+		ww.full = true
+		ww.w.frameReady = true
+		return
+	}
+	ww.exposed = append(ww.exposed, r)
+	ww.flushExposed()
+}
+
+func (ww *x11Window) flushExposed() {
+	buf := ww.buf
+	if len(ww.exposed) == 0 || ww.drawing || buf == nil || buf.busy || buf.shown != ww.presents {
+		return
+	}
+	rs := ww.exposed
+	ww.exposed = nil
+	ww.put(rs)
+}
+
+func (ww *x11Window) setCursor(c Cursor) {
+	ww.cursor = c
+	ww.b.applyCursor(ww)
+}
+
+// The glyphs of the core "cursor" font for each Cursor.
+var x11CursorGlyphs = [...]uint16{
+	CursorDefault: 68, CursorText: 152, CursorPointer: 60, CursorCrosshair: 34,
+	CursorMove: 52, CursorWait: 150, CursorNotAllowed: 24, CursorResizeEW: 108,
+	CursorResizeNS: 116, CursorResizeNESW: 12, CursorResizeNWSE: 14,
+}
+
+func (b *x11Backend) applyCursor(ww *x11Window) {
+	cur, ok := b.cursors[ww.cursor]
+	if !ok {
+		cur = b.makeCursor(ww.cursor)
+		b.cursors[ww.cursor] = cur
+	}
+	b.c.ChangeWindowAttributes(ww.id, x11.Values{{Bit: x11.CWCursor, Val: cur}})
+}
+
+// makeCursor makes a cursor from the core cursor font, or an empty one
+// for CursorHidden. 0 (the parent's cursor) is the fallback.
+func (b *x11Backend) makeCursor(c Cursor) uint32 {
+	id, err := b.c.NewID()
+	if err != nil {
+		return 0
+	}
+	if c == CursorHidden {
+		pix, err1 := b.c.NewID()
+		gc, err2 := b.c.NewID()
+		if err1 != nil || err2 != nil {
+			return 0
+		}
+		b.c.CreatePixmap(pix, b.scr.Root, 1, 1, 1)
+		b.c.CreateGC(gc, pix)
+		b.c.PutImage(pix, gc, 1, 1, 0, 0, 1, make([]byte, 4)) // a cleared bitmap
+		b.c.CreateCursor(id, pix, pix)
+		b.c.FreeGC(gc)
+		b.c.FreePixmap(pix)
+		return id
+	}
+	if int(c) >= len(x11CursorGlyphs) {
+		return 0
+	}
+	if b.cursorFont == 0 {
+		f, err := b.c.NewID()
+		if err != nil {
+			return 0
+		}
+		b.c.OpenFont(f, "cursor")
+		b.cursorFont = f
+	}
+	b.c.CreateGlyphCursor(id, b.cursorFont, x11CursorGlyphs[c])
+	return id
+}
+
+func (ww *x11Window) reposition(PopupOptions) bool { return false }
+func (ww *x11Window) pending() bool                { return ww.frameWait }
+func (ww *x11Window) acceptDrop(string)            {}
+func (ww *x11Window) textInput(*TextInputSpec)     {}
+func (ww *x11Window) startDrag(map[string][]byte) bool {
+	return false
+}
+
+// exportHandle names the window to the desktop portal.
+func (ww *x11Window) exportHandle() string { return "x11:" + strconv.FormatUint(uint64(ww.id), 16) }
+
+func (ww *x11Window) native() uintptr { return uintptr(ww.id) }
+
+func (ww *x11Window) close() {
+	b := ww.b
+	if b.kbFocus == ww {
+		b.kbFocus, b.keysDown = nil, b.keysDown[:0]
+	}
+	if b.ptrFocus == ww {
+		b.ptrFocus = nil
+	}
+	if ww.frameWait && !ww.fenceDone {
+		b.c.Forget(ww.fence)
+	}
+	ww.freeBuffer()
+	b.c.FreeGC(ww.gc)
+	b.c.DestroyWindow(ww.id)
+	delete(b.windows, ww.id)
+	b.c.Sync()
+}
+
+// --- events ---
+
+func (b *x11Backend) dispatch(evs [][]byte) {
+	for i := 0; i < len(evs); i++ {
+		ev := evs[i]
+		code := x11.Code(ev)
+		if b.shm != nil && code == b.shm.CompletionCode() {
+			sc := x11.DecodeShmCompletion(ev)
+			if ww := b.windows[sc.Drawable]; ww != nil && ww.buf != nil && ww.buf.seg == sc.Seg {
+				ww.buf.busy = false
+				ww.flushExposed()
+			}
+			continue
+		}
+		if code == x11.EvMappingNotify {
+			if ev[4] != 2 { // keyboard or modifier mapping, not the pointer's
+				b.loadKeymap()
+			}
+			continue
+		}
+		if code == x11.EvPropertyNotify {
+			pe := x11.DecodeProperty(ev)
+			if pe.Window == b.scr.Root && pe.Atom == x11.AtomResourceManager {
+				b.setScale(b.readScale())
+				continue
+			}
+		}
+		ww := b.windows[x11.EventWindow(ev)]
+		if ww == nil {
+			continue
+		}
+		switch code {
+		case x11.EvKeyPress, x11.EvKeyRelease:
+			ie := x11.DecodeInput(ev)
+			b.state = ie.State
+			pressed := code == x11.EvKeyPress
+			repeat := false
+			if !pressed && !b.detectable && i+1 < len(evs) && x11.Code(evs[i+1]) == x11.EvKeyPress {
+				// Without XKB's detectable auto-repeat, a repeat comes as a
+				// release and a press with the same time stamp.
+				next := x11.DecodeInput(evs[i+1])
+				if next.Detail == ie.Detail && next.Time == ie.Time {
+					i++
+					pressed, repeat = true, true
+				}
+			}
+			b.key(ww, ie.Detail, ie.State, pressed, repeat)
+		case x11.EvButtonPress, x11.EvButtonRelease:
+			ie := x11.DecodeInput(ev)
+			b.state = ie.State
+			ww.button(ie, code == x11.EvButtonPress)
+		case x11.EvMotionNotify:
+			ie := x11.DecodeInput(ev)
+			b.state = ie.State
+			ww.motion(ie)
+		case x11.EvEnterNotify:
+			ie := x11.DecodeInput(ev)
+			b.state = ie.State
+			ww.inside = true
+			b.ptrFocus = ww
+			b.applyCursor(ww)
+			x, y := ww.pos(ie)
+			b.app.push(PointerEvent{ww.w, PointerEnter, x, y, b.keys.mods(ie.State)})
+		case x11.EvLeaveNotify:
+			ie := x11.DecodeInput(ev)
+			ww.inside = false
+			x, y := ww.pos(ie)
+			mods := b.keys.mods(ie.State)
+			if ie.Mode == 1 { // another client grabbed the pointer: end the drag
+				for j := len(ww.held) - 1; j >= 0; j-- {
+					b.app.push(ButtonEvent{ww.w, ww.held[j], false, x, y, mods})
+				}
+				ww.held = ww.held[:0]
+			}
+			if len(ww.held) == 0 {
+				b.app.push(PointerEvent{ww.w, PointerLeave, x, y, mods})
+				if b.ptrFocus == ww {
+					b.ptrFocus = nil
+				}
+			}
+		case x11.EvFocusIn:
+			fe := x11.DecodeFocus(ev)
+			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 { // grabs, pointer and none details
+				continue
+			}
+			if b.kbFocus != ww {
+				b.kbFocus = ww
+				ww.w.focused = true
+				b.app.push(FocusEvent{ww.w, true})
+			}
+		case x11.EvFocusOut:
+			fe := x11.DecodeFocus(ev)
+			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 {
+				continue
+			}
+			if b.kbFocus == ww {
+				for _, kc := range append([]uint8(nil), b.keysDown...) {
+					b.key(ww, kc, b.state, false, false)
+				}
+				b.keysDown = b.keysDown[:0]
+				b.compose.Reset()
+				b.kbFocus = nil
+				ww.w.focused = false
+				b.app.push(FocusEvent{ww.w, false})
+			}
+		case x11.EvExpose:
+			xe := x11.DecodeExpose(ev)
+			ww.expose(x11Rect{int(xe.X), int(xe.Y), int(xe.W), int(xe.H)})
+		case x11.EvConfigureNotify:
+			ce := x11.DecodeConfigure(ev)
+			ww.resized(int(ce.W), int(ce.H))
+		case x11.EvPropertyNotify:
+			if x11.DecodeProperty(ev).Atom == b.atoms.netWMState {
+				ww.readState()
+			}
+		case x11.EvClientMessage:
+			cm := x11.DecodeClientMessage(ev)
+			if cm.Type != b.atoms.wmProtocols || cm.Format != 32 {
+				continue
+			}
+			switch cm.Data[0] {
+			case b.atoms.wmDeleteWindow:
+				b.app.push(CloseEvent{ww.w})
+			case b.atoms.netWMPing:
+				reply := x11.ClientMessage(b.scr.Root, cm.Type, cm.Data[:]...)
+				b.c.SendEvent(false, b.scr.Root, x11.SubstructureNotify|x11.SubstructureRedirect, reply)
+			}
+		}
+	}
+}
+
+// resized handles a new window size in device pixels.
+func (ww *x11Window) resized(pw, ph int) {
+	if pw == ww.pxW && ph == ww.pxH {
+		return
+	}
+	ww.pxW, ww.pxH = pw, ph
+	w := ww.w
+	nw, nh := logicalSize(pw, w.scale), logicalSize(ph, w.scale)
+	if nw != w.width || nh != w.height {
+		w.width, w.height = nw, nh
+		fw, fh := w.FramebufferSize()
+		ww.b.app.push(ResizeEvent{w, nw, nh, fw, fh})
+	}
+	w.frameReady = true
+}
+
+// setScale applies a new Xft.dpi scale to every window; the windows
+// keep their pixel size and get a new logical size.
+func (b *x11Backend) setScale(s float64) {
+	if s == b.scale {
+		return
+	}
+	b.scale = s
+	for _, ww := range b.windows {
+		w := ww.w
+		w.scale = s
+		b.app.push(ScaleEvent{w, s})
+		w.width, w.height = logicalSize(ww.pxW, s), logicalSize(ww.pxH, s)
+		fw, fh := w.FramebufferSize()
+		b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
+		w.frameReady = true
+		ww.sendSizeHints()
+	}
+}
+
+func (ww *x11Window) pos(ie x11.InputEvent) (float64, float64) {
+	s := ww.w.scale
+	return float64(ie.X) / s, float64(ie.Y) / s
+}
+
+func (ww *x11Window) motion(ie x11.InputEvent) {
+	x, y := ww.pos(ie)
+	ww.b.app.push(PointerEvent{ww.w, PointerMove, x, y, ww.b.keys.mods(ie.State)})
+}
+
+func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
+	b := ww.b
+	x, y := ww.pos(ie)
+	mods := b.keys.mods(ie.State)
+	var btn Button
+	switch ie.Detail {
+	case 1:
+		btn = ButtonLeft
+	case 2:
+		btn = ButtonMiddle
+	case 3:
+		btn = ButtonRight
+	case 4, 5, 6, 7: // wheel notches come as presses of buttons 4 to 7
+		if pressed {
+			dx, dy := 0.0, 0.0
+			switch ie.Detail {
+			case 4:
+				dy = -1
+			case 5:
+				dy = 1
+			case 6:
+				dx = -1
+			case 7:
+				dx = 1
+			}
+			b.app.push(ScrollEvent{ww.w, dx, dy, false, x, y, mods})
+		}
+		return
+	case 8:
+		btn = ButtonBack
+	case 9:
+		btn = ButtonForward
+	default:
+		btn = ButtonOther
+	}
+	if pressed {
+		ww.held = append(ww.held, btn)
+	} else {
+		found := false
+		for i, h := range ww.held {
+			if h == btn {
+				ww.held = append(ww.held[:i], ww.held[i+1:]...)
+				found = true
+				break
+			}
+		}
+		if !found {
+			return // its press went elsewhere, or was already released for it
+		}
+	}
+	b.app.push(ButtonEvent{ww.w, btn, pressed, x, y, mods})
+	if !pressed && len(ww.held) == 0 && !ww.inside {
+		// The drag ended outside the window.
+		b.app.push(PointerEvent{ww.w, PointerLeave, x, y, mods})
+		if b.ptrFocus == ww {
+			b.ptrFocus = nil
+		}
+	}
+}
+
+// key reports a key and, for presses, the text it types.
+func (b *x11Backend) key(ww *x11Window, kc uint8, state uint16, pressed, repeat bool) {
+	if !repeat {
+		down := false
+		for i, k := range b.keysDown {
+			if k == kc {
+				down = true
+				if !pressed {
+					b.keysDown = append(b.keysDown[:i], b.keysDown[i+1:]...)
+				}
+				break
+			}
+		}
+		switch {
+		case pressed && down:
+			repeat = true // detectable auto-repeat
+		case pressed:
+			b.keysDown = append(b.keysDown, kc)
+		case !down:
+			return // pressed before the window had focus
+		}
+	}
+	base := b.keys.base(kc, state)
+	mods := b.keys.mods(state)
+	b.app.push(KeyEvent{Window: ww.w, Key: keyFromKeysym(base), Code: uint32(kc) - 8, Pressed: pressed, Repeat: repeat, Mods: mods})
+	if !pressed || xkb.IsModifier(base) {
+		return
+	}
+	if mods&(ModCtrl|ModAlt|ModSuper) != 0 {
+		return // a shortcut, not text
+	}
+	sym := b.keys.lookup(kc, state)
+	text := ""
+	if !repeat || !b.compose.Active() {
+		switch res, s := b.compose.Feed(sym); res {
+		case compose.Composing, compose.Cancelled:
+			return
+		case compose.Composed:
+			text = s
+		default:
+			if r := xkb.Rune(sym); r != 0 {
+				text = string(r)
+			}
+		}
+	}
+	if text != "" && printable(text) {
+		b.app.push(TextEvent{ww.w, text})
+	}
+}

@@ -152,7 +152,6 @@ func NewSeekableReader(ra io.ReaderAt, size int64) (*SeekableReader, error) {
 	return &SeekableReader{r: r}, nil
 }
 
-// parseIndex parses a complete index, including its CRC32.
 // readIndex reads the n-byte index at off. The footer can claim up to
 // 2^34 bytes; the caller has checked that they fit in the file, and the
 // index is read in chunks so that a source that does not hold them (a
@@ -175,6 +174,7 @@ func readIndex(ra io.ReaderAt, off, n int64) ([]byte, error) {
 	return b, nil
 }
 
+// parseIndex parses a complete index, including its CRC32.
 func parseIndex(b []byte) ([]record, error) {
 	if len(b) < 8 || b[0] != 0 {
 		return nil, ErrCorrupt

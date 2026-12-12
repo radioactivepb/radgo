@@ -3,9 +3,9 @@ package cleanup
 import (
 	"math"
 	"testing"
-	"time"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func circlePts(c drawing.Point, r float64, n int, a0, sweep float64) []drawing.Point {
@@ -106,29 +106,59 @@ func TestFits(t *testing.T) {
 }
 
 // Non-finite coordinates or tolerance once made MergeCollinear quadratic:
-// 100,000 lines with a NaN took minutes.
+// 100,000 lines with a NaN took minutes. The time is compared with
+// MergeCollinear on the same number of finite lines in the same process
+// (testutil.CheckRatio), not with a wall-clock bound, which failed under
+// -race on a loaded machine (#143). Linear code stays near or under a
+// ratio of 1; the quadratic code measured 124 (non-finite coordinates)
+// and 100 (NaN tolerance) at 10,000 lines.
 func TestMergeCollinearNonFinite(t *testing.T) {
-	var lines []Piece
-	for i := 0; i < 100000; i++ {
-		lines = append(lines, Piece{Kind: KindLine, P0: drawing.Point{X: math.NaN(), Y: float64(i)}, P1: drawing.Point{X: math.Inf(1), Y: float64(i + 1)}})
+	nonFinite := func(n int) []Piece {
+		lines := make([]Piece, 0, n)
+		for i := 0; i < n; i++ {
+			lines = append(lines, Piece{Kind: KindLine, P0: drawing.Point{X: math.NaN(), Y: float64(i)}, P1: drawing.Point{X: math.Inf(1), Y: float64(i + 1)}})
+		}
+		return lines
 	}
-	for _, tol := range []float64{0.01, math.NaN(), math.Inf(1), -1} {
-		t0 := time.Now()
+	// Two lines that join, then n parallel lines on separate carriers.
+	finiteLines := func(n int) []Piece {
+		fin := []Piece{{Kind: KindLine, P1: drawing.Point{X: 1}}, {Kind: KindLine, P0: drawing.Point{X: 1}, P1: drawing.Point{X: 2}}}
+		for i := 0; i < n; i++ {
+			fin = append(fin, Piece{Kind: KindLine, P0: drawing.Point{Y: float64(i + 1)}, P1: drawing.Point{X: 1, Y: float64(i + 1)}})
+		}
+		return fin
+	}
+	tols := []float64{0.01, math.NaN(), math.Inf(1), -1}
+
+	const n = 10000
+	fin := finiteLines(n)
+	nf := nonFinite(n)
+	// Non-finite coordinates at each tolerance, against as many calls on
+	// finite lines at a finite tolerance.
+	testutil.CheckRatio(t, 3, func() {
+		for range tols {
+			MergeCollinear(fin, 0.01)
+		}
+	}, func() {
+		for _, tol := range tols {
+			MergeCollinear(nf, tol)
+		}
+	})
+	// A NaN tolerance on finite lines against tolerance 0, which it means.
+	testutil.CheckRatio(t, 3, func() { MergeCollinear(fin, 0) }, func() { MergeCollinear(fin, math.NaN()) })
+	if t.Failed() {
+		return // quadratic: 100,000 lines below would take minutes
+	}
+
+	lines := nonFinite(100000)
+	for _, tol := range tols {
 		if got := MergeCollinear(lines, tol); len(got) != len(lines) {
 			t.Errorf("tol %v: %d pieces, want %d unchanged", tol, len(got), len(lines))
 		}
-		if d := time.Since(t0); d > 5*time.Second {
-			t.Errorf("tol %v: took %v", tol, d)
-		}
 	}
-	fin := []Piece{{Kind: KindLine, P1: drawing.Point{X: 1}}, {Kind: KindLine, P0: drawing.Point{X: 1}, P1: drawing.Point{X: 2}}}
-	for i := 0; i < 50000; i++ {
-		fin = append(fin, Piece{Kind: KindLine, P0: drawing.Point{Y: float64(i + 1)}, P1: drawing.Point{X: 1, Y: float64(i + 1)}})
-	}
-	t0 := time.Now()
-	MergeCollinear(fin, math.NaN())
-	if d := time.Since(t0); d > 5*time.Second {
-		t.Errorf("NaN tolerance on finite lines took %v", d)
+	fin = finiteLines(50000)
+	if got := MergeCollinear(fin, math.NaN()); len(got) != len(fin)-1 {
+		t.Errorf("NaN tolerance on finite lines: %d pieces, want %d", len(got), len(fin)-1)
 	}
 }
 

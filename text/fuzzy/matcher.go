@@ -2,10 +2,12 @@ package fuzzy
 
 // Matcher matches a Pattern against many candidates, reusing scratch
 // buffers (the folded candidate, its byte-offset map and the score
-// table) so that, once warmed up, a match allocates nothing. Create one
-// with Pattern.NewMatcher; the zero Matcher is not usable. A Matcher
-// must be used by one goroutine at a time; to match in parallel, give
-// each goroutine its own Matcher for the same Pattern.
+// table) so that, once warmed up, a match usually allocates nothing
+// (decompositions of the first few thousand distinct non-ASCII runes
+// are cached). Create one with Pattern.NewMatcher; the zero Matcher is
+// not usable. A Matcher must be used by one goroutine at a time; to
+// match in parallel, give each goroutine its own Matcher for the same
+// Pattern.
 //
 // Work per candidate is linear in the searched candidate per term, plus
 // at most min(Σ m·n, terms × MaxCells) score cells, where m is a fuzzy
@@ -15,7 +17,15 @@ package fuzzy
 // 50 × MaxCandidateBytes + 4 × MaxCells bytes (about 3.6 MB with the
 // defaults), kept until the Matcher is garbage collected.
 type Matcher struct {
-	p *Pattern
+	p   *Pattern
+	f   folder
+	t   text
+	s   scratch
+	kmp []int32
+	pos []int
+
+	// The last match's term result, in folded-rune indexes, for Rank.
+	last termResult
 }
 
 // NewMatcher returns a new Matcher for p. It panics if p is nil.
@@ -39,13 +49,11 @@ func (m *Matcher) Reset(p *Pattern) {
 }
 
 // Match reports whether candidate matches and its Result. It computes
-// no positions, which keeps only one row of the score table and is the
-// fast path for ranking. candidate is not retained.
-//
-// Not implemented yet: it panics with "fuzzy: unimplemented".
+// no positions, which is the fast path for ranking. candidate is not
+// retained.
 func (m *Matcher) Match(candidate string) (Result, bool) {
-	_ = candidate
-	panic(unimplemented)
+	r, _, ok := m.match(candidate, nil, m.p.forward)
+	return r, ok
 }
 
 // MatchPositions is Match that also reports which characters matched,
@@ -62,9 +70,44 @@ func (m *Matcher) Match(candidate string) (Result, bool) {
 // fuzzy term, the table is traced back from the earliest best-scoring
 // end, preferring to continue a consecutive run when two choices score
 // the same.
-//
-// Not implemented yet: it panics with "fuzzy: unimplemented".
 func (m *Matcher) MatchPositions(candidate string, pos []int) (r Result, out []int, ok bool) {
-	_ = candidate
-	panic(unimplemented)
+	m.pos = m.pos[:0]
+	r, _, ok = m.match(candidate, &m.pos, m.p.forward)
+	if !ok {
+		return r, pos, false
+	}
+	n := len(pos)
+	for _, i := range m.pos {
+		o := int(m.t.off[i])
+		if len(pos) > n && pos[len(pos)-1] >= o {
+			continue
+		}
+		pos = append(pos, o)
+	}
+	return r, pos, true
+}
+
+// match runs the pattern over candidate. fpos, when non-nil, receives
+// folded-rune positions. forward selects fzf's search direction.
+func (m *Matcher) match(candidate string, fpos *[]int, forward bool) (Result, termResult, bool) {
+	p := m.p
+	m.last = termResult{}
+	if p.empty {
+		m.t.reset()
+		return Result{}, termResult{}, true
+	}
+	m.f.build(&m.t, candidate, p.term.mode, p.sc, p.opt.MaxCandidateBytes)
+	var tr termResult
+	var ok bool
+	switch p.term.kind {
+	case termExact:
+		tr, ok = matchExact(&m.t, p.sc, p.term.runes, &m.kmp, fpos, forward)
+	default:
+		tr, ok = matchFuzzy(&m.t, p.sc, p.term.runes, p.opt.MaxCells, &m.s, fpos, forward)
+	}
+	if !ok {
+		return Result{}, termResult{}, false
+	}
+	m.last = tr
+	return Result{Score: min(max(tr.score, 0), 65535), Truncated: m.t.truncated, Greedy: tr.greedy}, tr, true
 }

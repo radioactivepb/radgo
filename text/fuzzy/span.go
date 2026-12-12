@@ -1,5 +1,11 @@
 package fuzzy
 
+import (
+	"unicode/utf8"
+
+	"git.radon.win/radon/radlib-go/unicode/segment"
+)
+
 // Span is a byte range [Start, End) of a candidate, for highlighting.
 // The zero Span is empty.
 type Span struct {
@@ -18,9 +24,42 @@ type Span struct {
 // Positions outside s, not at the start of a rune, or not greater than
 // the previous position are skipped. Neither s nor pos is retained or
 // modified. It is safe for concurrent use.
-//
-// Not implemented yet: it panics with "fuzzy: unimplemented".
 func AppendSpans(dst []Span, s string, pos []int) []Span {
-	_, _ = s, pos
-	panic(unimplemented)
+	if len(pos) == 0 {
+		return dst
+	}
+	n0 := len(dst)
+	pi := 0
+	prev := -1
+	// Walk grapheme clusters; inside each, walk runes so that only
+	// positions at rune starts count.
+	off := 0
+	for g := range segment.Graphemes(s) {
+		end := off + len(g)
+		hit := false
+		for i := off; i < end && pi < len(pos); {
+			for pi < len(pos) && (pos[pi] < i || pos[pi] <= prev) {
+				pi++ // not a rune start, or not increasing
+			}
+			if pi < len(pos) && pos[pi] == i {
+				hit = true
+				prev = pos[pi]
+				pi++
+			}
+			_, size := utf8.DecodeRuneInString(s[i:])
+			i += size
+		}
+		if hit {
+			if len(dst) > n0 && dst[len(dst)-1].End == off {
+				dst[len(dst)-1].End = end
+			} else {
+				dst = append(dst, Span{Start: off, End: end})
+			}
+		}
+		off = end
+		if pi == len(pos) {
+			break
+		}
+	}
+	return dst
 }

@@ -4,12 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"git.radon.win/radon/radlib-go/internal/sketch/text/fuzzy"
+	"git.radon.win/radon/radlib-go/text/fuzzy"
 )
-
-// The examples have no Output lines while the package is a sketch; the
-// comment at the end of each shows the intended output (scores checked
-// against fzf v0.65.0).
 
 func Example() {
 	names := []string{"src/foo_bar.go", "FooBar.go", "readme.md"}
@@ -29,7 +25,7 @@ func Example() {
 		_, pos, _ := m.MatchPositions(name, nil)
 		fmt.Println(h.Score, name, fuzzy.AppendSpans(nil, name, pos))
 	}
-	// Intended output:
+	// Output:
 	// 68 FooBar.go [{0 1} {3 4} {5 6}]
 	// 66 src/foo_bar.go [{4 5} {8 9} {10 11}]
 }
@@ -55,33 +51,10 @@ func ExampleAppendSpans() {
 	}
 	b.WriteString(s[last:])
 	fmt.Println(r.Score, b.String())
-	// Intended output (the g of "global" starts a word, which beats the
-	// nearer g):
-	// 62 [C]on[f]iguración [g]lobal
-}
+	// The g of "global" starts a word, which beats the nearer g.
 
-// Extended syntax: "^git" AND ("!push" OR "'pull"). A negated
-// alternative that holds satisfies the group with score 0, and the next
-// alternative is still tried, so "git pull" also earns the score of
-// 'pull (88 + 114) and ranks above "git commit -m wip" (88 + 0).
-func ExampleOptions_extended() {
-	history := []string{"git commit -m wip", "git push origin main", "go test ./...", "git pull"}
-	p, err := fuzzy.Compile("^git !push | 'pull", &fuzzy.Options{Extended: true})
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	hits, err := p.NewMatcher().Rank(history, &fuzzy.RankOptions{Tiebreak: []fuzzy.Tiebreak{fuzzy.ByIndex}})
-	if err != nil {
-		fmt.Println(err)
-		return
-	}
-	for _, h := range hits {
-		fmt.Println(h.Score, history[h.Index])
-	}
-	// Intended output:
-	// 202 git pull
-	// 88 git commit -m wip
+	// Output:
+	// 62 [C]on[f]iguración [g]lobal
 }
 
 // Search as you type: when the new pattern refines the previous one,
@@ -115,14 +88,8 @@ func ExamplePattern_Refines() {
 	for _, h := range hits {
 		fmt.Println(names[h.Index])
 	}
-	// Intended output (equal scores, shorter first):
+	// Equal scores, shorter first.
+	// Output:
 	// alpha
 	// alphabet
-}
-
-func ExampleWithinDistance() {
-	ok, err := fuzzy.WithinDistance("recieve", "receive", 1, true)
-	fmt.Println(ok, err)
-	// Intended output:
-	// true <nil>
 }

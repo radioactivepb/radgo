@@ -21,3 +21,15 @@ func TestUnlaceXiphWrap(t *testing.T) {
 		t.Error("oversized laces accepted")
 	}
 }
+
+// TestUnlaceEBMLWrap: 255 laces of 8,500,000 bytes each (first size, then
+// 254 zero deltas) sum past 2^31; on 32-bit the running total wrapped and
+// the slicing loop panicked.
+func TestUnlaceEBMLWrap(t *testing.T) {
+	p := []byte{255, 0x10, 0x81, 0xB3, 0x20} // 256 frames, first size 8,500,000
+	p = append(p, bytes.Repeat([]byte{0xBF}, 254)...)
+	p = append(p, make([]byte, 8500000)...)
+	if _, err := unlace(p, 3); err == nil {
+		t.Error("oversized EBML laces accepted")
+	}
+}

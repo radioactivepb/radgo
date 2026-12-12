@@ -59,3 +59,30 @@ func TestSampleTableCountWrap(t *testing.T) {
 		}
 	}
 }
+
+// TestStz2LargeBox: a valid stz2 box with 2^28 bytes after its header. Their bit length
+// (left*8) is 2^31, which is negative as a 32-bit int, so without the
+// int64 product the box was refused on 32-bit targets. The buffer is
+// never written, so its pages stay untouched.
+func TestStz2LargeBox(t *testing.T) {
+	b := []byte{0, 0, 0, 0}
+	b = binary.BigEndian.AppendUint32(b, 4) // field size
+	b = binary.BigEndian.AppendUint32(b, 1) // sample count
+	stz2 := make([]byte, 12+1<<28)          // 1<<28 bytes after the header
+	copy(stz2, b)
+	u32s := func(v ...uint32) []byte {
+		b := []byte{0, 0, 0, 0}
+		for _, x := range v {
+			b = binary.BigEndian.AppendUint32(b, x)
+		}
+		return b
+	}
+	ss := []child{{typ: "stz2", data: stz2}, {typ: "stco", data: u32s(1, 0)}, {typ: "stsc", data: u32s(1, 1, 1, 1)}}
+	var ts trackState
+	if err := ts.parseStbl(ss, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if len(ts.samples) != 1 {
+		t.Errorf("%d samples, want 1", len(ts.samples))
+	}
+}

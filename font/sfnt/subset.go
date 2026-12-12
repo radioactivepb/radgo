@@ -486,7 +486,7 @@ func buildIndex(items [][]byte) []byte {
 
 // charsetLen returns the length of a charset at off for n glyphs.
 func charsetLen(d []byte, off, n int) (int, error) {
-	if off >= len(d) {
+	if off < 0 || off >= len(d) {
 		return 0, fmt.Errorf("%w: CFF charset", ErrMalformed)
 	}
 	switch d[off] {
@@ -540,7 +540,7 @@ func encodingLen(d []byte, off int) (int, error) {
 
 // fdSelectLen returns the length of an FDSelect at off for n glyphs.
 func fdSelectLen(d []byte, off, n int) (int, error) {
-	if off >= len(d) {
+	if off < 0 || off >= len(d) { // off is a DICT operand and may be negative
 		return 0, fmt.Errorf("%w: FDSelect", ErrMalformed)
 	}
 	switch d[off] {

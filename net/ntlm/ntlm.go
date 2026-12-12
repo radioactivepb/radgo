@@ -62,7 +62,7 @@ func secBuf(msg []byte, off int) ([]byte, error) {
 	if l == 0 {
 		return nil, nil
 	}
-	if o < 0 || o > len(msg) || l > len(msg)-o { // no o+l: it wraps on 32-bit
+	if o < 0 || l > len(msg)-o { // no o+l: it wraps on 32-bit
 		return nil, errors.New("ntlm: buffer out of range")
 	}
 	return msg[o : o+l], nil

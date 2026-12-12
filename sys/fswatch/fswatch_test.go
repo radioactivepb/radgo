@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 var backends = map[string]*Options{
@@ -41,7 +43,7 @@ func drain(t *testing.T, w *Watcher, quiet time.Duration) []Event {
 func waitFor(t *testing.T, w *Watcher, match func(Event) bool) []Event {
 	t.Helper()
 	var seen []Event
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(testutil.Scale(3 * time.Second))
 	for {
 		select {
 		case ev := <-w.Events:
@@ -331,7 +333,7 @@ func TestOverflow(t *testing.T) {
 	for i := 0; i < limit+2000; i++ {
 		os.WriteFile(filepath.Join(dir, fmt.Sprint("f", i)), nil, 0o644)
 	}
-	deadline := time.After(10 * time.Second)
+	deadline := time.After(testutil.Scale(10 * time.Second))
 	for {
 		select {
 		case <-w.Events:

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/cad/drawing"
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // hostile returns n glyph-sized random polygons that are not glyphs.
@@ -44,7 +45,7 @@ func TestRecognizeContext(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) || runs != nil {
 		t.Fatalf("deadline: %d runs, %v", len(runs), err)
 	}
-	if d := time.Since(t0); d > 2*time.Second {
+	if d := time.Since(t0); d > testutil.Scale(2*time.Second) {
 		t.Errorf("stopped %v after a 100 ms deadline", d)
 	}
 	// Without a deadline the same call still works.

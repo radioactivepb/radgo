@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
@@ -75,7 +76,7 @@ func next(t *testing.T, m *Monitor) Status {
 	select {
 	case st := <-m.Changes():
 		return st
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("no change")
 	}
 	return Status{}

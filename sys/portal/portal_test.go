@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
@@ -78,7 +79,7 @@ func newFakePortal(t *testing.T) *fakePortal {
 	go f.serve(owned)
 	select {
 	case <-owned:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("fake portal never owned its name")
 	}
 	t.Cleanup(func() { bus.Close() })
@@ -229,7 +230,7 @@ func TestSettings(t *testing.T) {
 		if c != Light {
 			t.Errorf("changed to %v", c)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("no SettingChanged")
 	}
 	stop()
@@ -331,7 +332,7 @@ func TestCancelDuringCall(t *testing.T) {
 	if _, err := p.OpenFile(ctx, FileOptions{Title: "slow"}, false); err != context.DeadlineExceeded {
 		t.Fatalf("slow: %v", err)
 	}
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(testutil.Scale(3 * time.Second))
 	for {
 		f.mu.Lock()
 		closed := append([]string(nil), f.closed...)
@@ -359,7 +360,7 @@ func TestInhibitClose(t *testing.T) {
 	defer p.Close()
 	waitClosed := func(n int) []string {
 		t.Helper()
-		deadline := time.Now().Add(3 * time.Second)
+		deadline := time.Now().Add(testutil.Scale(3 * time.Second))
 		for {
 			f.mu.Lock()
 			closed := append([]string(nil), f.closed...)

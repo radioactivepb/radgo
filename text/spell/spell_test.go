@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func loadTest(t testing.TB, name string) *Dictionary {
@@ -249,7 +251,7 @@ func TestSuggestLongNonWord(t *testing.T) {
 	} {
 		start := time.Now()
 		got := d.Suggest(w)
-		if el := time.Since(start); el > 2*time.Second {
+		if el := time.Since(start); el > testutil.Scale(2*time.Second) {
 			t.Errorf("Suggest(%q) took %v", w, el)
 		}
 		if len(got) > 20 {

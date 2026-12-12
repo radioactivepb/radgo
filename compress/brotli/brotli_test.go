@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func TestVectors(t *testing.T) {
@@ -73,7 +75,7 @@ func TestReaderCloseStopsDecoder(t *testing.T) {
 	if _, err := z.Read(buf[:]); err != io.ErrClosedPipe {
 		t.Fatalf("Read after Close: %v, want io.ErrClosedPipe", err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(testutil.Scale(5 * time.Second))
 	for runtime.NumGoroutine() > before {
 		if time.Now().After(deadline) {
 			t.Fatalf("decoder goroutine still running after Close")

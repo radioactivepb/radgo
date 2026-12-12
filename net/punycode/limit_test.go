@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 func encodeNoLimit(t *testing.T, s string) string {
@@ -66,7 +68,7 @@ func TestHostileLabelFast(t *testing.T) {
 	if _, err := Encode(s); !errors.Is(err, ErrTooLarge) {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > time.Second {
+	if d := time.Since(start); d > testutil.Scale(time.Second) {
 		t.Fatalf("took %v", d)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
@@ -75,7 +76,7 @@ func TestScreenSaver(t *testing.T) {
 			if ev.Idle != want.Idle || ev.Locked != want.Locked {
 				t.Errorf("event %+v, want %+v", ev, want)
 			}
-		case <-time.After(8 * time.Second):
+		case <-time.After(testutil.Scale(8 * time.Second)):
 			t.Fatalf("no event, want %+v", want)
 		}
 	}

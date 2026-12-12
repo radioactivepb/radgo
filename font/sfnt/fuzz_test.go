@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // Table-level fuzz targets. FuzzParse mutates whole fonts, so most of its
@@ -77,7 +79,7 @@ func checkFont(t *testing.T, b []byte) {
 		if err := f.LoadGlyph(GlyphID(g), &o); err != nil && len(o.Segments) != 0 {
 			t.Fatalf("glyph %d: error %v with %d segments", g, err, len(o.Segments))
 		}
-		if d := time.Since(start); d > 2*time.Second {
+		if d := time.Since(start); d > testutil.Scale(2*time.Second) {
 			t.Fatalf("glyph %d took %v", g, d)
 		}
 		if len(o.Segments) > maxGlyfSegments+1<<16 {

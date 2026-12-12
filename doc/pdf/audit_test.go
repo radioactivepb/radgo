@@ -166,7 +166,7 @@ func TestRepairLinearWork(t *testing.T) {
 	if c.n > 12000*64<<10 {
 		t.Errorf("read %d bytes of a %d byte file", c.n, len(c.b))
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > testutil.Scale(5*time.Second) {
 		t.Errorf("took %v", d)
 	}
 }
@@ -342,7 +342,7 @@ func TestObjStmThrash(t *testing.T) {
 	}
 	// Before the fix every lookup decoded 140 MB again: 40 times the
 	// first two lookups' work.
-	if took > 3*first+2*time.Second {
+	if took > 3*first+testutil.Scale(2*time.Second) {
 		t.Errorf("took %v, the first two lookups %v", took, first)
 	}
 }

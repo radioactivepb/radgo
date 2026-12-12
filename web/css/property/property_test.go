@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/web/css"
 )
 
@@ -136,12 +137,12 @@ func TestBudget(t *testing.T) {
 	long := css.ParseComponentValues(strings.Repeat("a b c ", 200) + "e")
 	start := time.Now()
 	r.Match(s, long)
-	if d := time.Since(start); d > 2*time.Second*raceTimeScale {
+	if d := time.Since(start); d > testutil.Scale(2*time.Second) {
 		t.Errorf("took %v", d)
 	}
 	start = time.Now()
 	r.Valid("grid-template", css.ParseComponentValues(strings.Repeat("[a] 1fr ", 300)))
-	if d := time.Since(start); d > 2*time.Second*raceTimeScale {
+	if d := time.Since(start); d > testutil.Scale(2*time.Second) {
 		t.Errorf("grid-template took %v", d)
 	}
 }

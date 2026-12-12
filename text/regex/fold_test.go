@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // The first-character set of a literal under i must hold exactly the
@@ -54,7 +56,7 @@ func TestCompileIgnoreCaseScales(t *testing.T) {
 	if _, err := Compile(pat, "i"); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 10*plain+200*time.Millisecond {
+	if d := time.Since(start); d > 10*plain+testutil.Scale(200*time.Millisecond) {
 		t.Errorf("with i %v, without %v", d, plain)
 	}
 }

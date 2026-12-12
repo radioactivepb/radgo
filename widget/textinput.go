@@ -20,7 +20,11 @@ type TextField struct {
 	Placeholder string // shown, muted, while the field is empty
 	// OnChange, if set, is called after every change to the text,
 	// SetText and Replace included; OnSubmit, if set, when Enter is
-	// pressed.
+	// pressed. If the field was composing with an input method when it
+	// lost the focus or left the tree, the composed text is committed
+	// into it and OnChange is called when the event being handled
+	// returns, not inside the handler; outside an event it is immediate
+	// (see Root.Handle).
 	OnChange func(string)
 	OnSubmit func(string)
 	// OnKey, if set, sees every key event before the field does;
@@ -245,8 +249,14 @@ type TextArea struct {
 	Base
 	ed          editor
 	s           scrollState
-	Placeholder string       // shown, muted, while the area is empty
-	OnChange    func(string) // after every change to the text, if set
+	Placeholder string // shown, muted, while the area is empty
+	// OnChange, if set, is called after every change to the text. If
+	// the area was composing with an input method when it lost the
+	// focus or left the tree, the composed text is committed into it
+	// and OnChange is called when the event being handled returns, not
+	// inside the handler; outside an event it is immediate (see
+	// Root.Handle).
+	OnChange func(string)
 	// OnScroll, if set, is called with the new offset whenever the text
 	// scrolls, for keeping another view (a preview) in step.
 	OnScroll func(offset gfx.Point)

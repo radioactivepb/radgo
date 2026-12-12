@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"slices"
+
 	"git.radon.win/radon/radui-go/gfx"
 	"git.radon.win/radon/radui-go/window"
 )
@@ -237,6 +239,7 @@ func (b *Base) SetChildren(ws ...Widget) {
 	r := b.root
 	r.hold()
 	defer r.release()
+	defer releaseRoots(holdOtherRoots(r, ws))
 	var keep map[Widget]bool
 	if len(ws) > 16 && len(b.children) > 16 {
 		keep = make(map[Widget]bool, len(ws))
@@ -256,6 +259,33 @@ func (b *Base) SetChildren(ws ...Widget) {
 	b.Relayout()
 }
 
+// holdOtherRoots holds the Roots other than r that widgets of ws are in
+// now. A widget moved from another window's tree leaves it when it is
+// attached here; if its field was composing, the commit (and OnChange)
+// is queued on its old Root and would be delivered when the old
+// parent's Remove returns, in the middle of this Add, with the widget
+// in our children but without a parent or Root. Holding the old Root
+// until the Add, Insert or SetChildren has finished delivers it after
+// (#62 review 6157 N1). releaseRoots releases them.
+func holdOtherRoots(r *Root, ws []Widget) []*Root {
+	var held []*Root
+	for _, c := range ws {
+		if o := c.WidgetBase().root; o != nil && o != r && !slices.Contains(held, o) {
+			o.hold()
+			held = append(held, o)
+		}
+	}
+	return held
+}
+
+// releaseRoots releases each Root of rs, in reverse order, even if the
+// delivery of an earlier one panics.
+func releaseRoots(rs []*Root) {
+	for _, o := range rs {
+		defer o.release()
+	}
+}
+
 func containsWidget(ws []Widget, w Widget) bool {
 	for _, x := range ws {
 		if x == w {
@@ -271,6 +301,7 @@ func (b *Base) Add(ws ...Widget) {
 	r := b.root
 	r.hold()
 	defer r.release()
+	defer releaseRoots(holdOtherRoots(r, ws))
 	for _, c := range ws {
 		b.children = append(b.children, c)
 		b.attachChild(c)
@@ -285,6 +316,7 @@ func (b *Base) Insert(i int, w Widget) {
 	r := b.root
 	r.hold()
 	defer r.release()
+	defer releaseRoots(holdOtherRoots(r, []Widget{w}))
 	i = max(0, min(i, len(b.children)))
 	b.children = append(b.children, nil)
 	copy(b.children[i+1:], b.children[i:])

@@ -46,6 +46,21 @@
 // container around it, moves the focus to the nearest ancestor that
 // can take it (a Tabs whose page was hidden), or clears it.
 //
+// Input methods: a TextField or TextArea that is composing (an
+// underlined preedit from an input method) when it loses the focus or
+// leaves the tree keeps the composed text, as a native control does: it
+// is committed into that field and the input method is reset. Inside an
+// event handler (an OnClick, OnChange or OnEvent called from
+// Root.Handle) the commit and its OnChange arrive when the handler
+// returns, not inside it, so right after b.Focus() the old field's Text
+// does not include the composed text yet. Outside an event (a timer, a
+// Post) they arrive before the call that moved the focus or changed the
+// tree returns. A List row that scrolls out of view while its field
+// holds the focus is never rebound to another row in the same pass: it
+// loses the focus and its composition goes to the row it showed. An app
+// that runs a nested event loop inside a handler gets no commit until
+// the handler returns.
+//
 // Nothing in the package is global: two Roots, or two apps, never share
 // state.
 //

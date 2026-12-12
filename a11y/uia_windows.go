@@ -11,7 +11,6 @@ package a11y
 // when that package exists (section 14, decision 2).
 
 import (
-	"errors"
 	"sync"
 	"unicode/utf16"
 	"unsafe"
@@ -55,18 +54,23 @@ var (
 // that can reach outside sees it set.
 func loadUIA() error {
 	loadOnce.Do(func() {
-		for _, p := range requiredUIAProcs {
-			if err := p.Find(); err != nil {
-				loadErr = errors.Join(errUnsupportedUIA, err)
-				return
-			}
+		if loadErr = findProcs(requiredUIAProcs); loadErr == nil {
+			outside = winUIA{}
 		}
-		outside = winUIA{}
 	})
 	return loadErr
 }
 
-var errUnsupportedUIA = unsupportedError("a11y: UI Automation is not available")
+// findProcs finds every proc in ps. The first that is missing, or whose
+// DLL is, gives an error wrapping ErrUnsupported (uiaLoadError).
+func findProcs(ps []*win32.Proc) error {
+	for _, p := range ps {
+		if err := p.Find(); err != nil {
+			return uiaLoadError(err)
+		}
+	}
+	return nil
+}
 
 // winUIA is uiaOS on Windows. Every pointer it passes in is borrowed by
 // the callee for the length of the call (section 8.3). Go memory passed
@@ -74,7 +78,7 @@ var errUnsupportedUIA = unsupportedError("a11y: UI Automation is not available")
 // itself, so it stays alive and in place until the call returns.
 type winUIA struct{}
 
-// hr turns a function's return register into an HRESULT: only the low 32
+// hresultOf turns a function's return register into an HRESULT: only the low 32
 // bits are defined on 64-bit Windows (section 10.2).
 func hresultOf(r uintptr) hresult { return hresult(uint32(r)) }
 

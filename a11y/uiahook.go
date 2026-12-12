@@ -5,7 +5,11 @@ package a11y
 // internal/winhook on Windows only, and the tests drive it on every
 // platform with the fake UIA.
 
-import "git.radon.win/radon/radui-go/internal/winhook"
+import (
+	"runtime/debug"
+
+	"git.radon.win/radon/radui-go/internal/winhook"
+)
 
 // hookFuncs is what the hook needs from its owner (the adapter in slice
 // 4, the gate A0 test before that). Each runs on the window's UI thread
@@ -37,8 +41,21 @@ type hookFuncs struct {
 // (section 3.3), with no lock held, because UIA calls the root back on
 // this thread before UiaReturnRawElementProvider returns. Without a
 // root, the message is left to DefWindowProc.
+//
+// A panic in the hook or in what it calls (the owner's funcs, the call
+// out to UIA) must not unwind through DispatchMessage (internal/winhook):
+// it is recovered, reported through callbackPanic, and the message is
+// left to DefWindowProc (0, false). The root's temporary reference is
+// still dropped, and on WM_DESTROY UIA's cleanup still runs after the
+// owner's destroyed panics.
 func uiaHook(f hookFuncs) winhook.Hook {
-	return func(hwnd uintptr, msg uint32, wp, lp uintptr) (uintptr, bool) {
+	return func(hwnd uintptr, msg uint32, wp, lp uintptr) (res uintptr, handled bool) {
+		defer func() {
+			if v := recover(); v != nil {
+				res, handled = 0, false
+				callbackPanic(v, debug.Stack())
+			}
+		}()
 		switch msg {
 		case winhook.WM_GETOBJECT:
 			if outside == nil || f.root == nil {
@@ -48,18 +65,17 @@ func uiaHook(f hookFuncs) winhook.Hook {
 			if r == nil {
 				return 0, false
 			}
+			defer r.release()
 			if int32(lp) == uiaRootObjectID && f.asked != nil {
 				f.asked(hwnd)
 			}
-			res := provideRoot(hwnd, wp, lp, r)
-			r.release()
-			return res, true
+			return provideRoot(hwnd, wp, lp, r), true
 		case winhook.WM_DESTROY:
+			if outside != nil {
+				defer provideRoot(hwnd, 0, 0, nil)
+			}
 			if f.destroyed != nil {
 				f.destroyed(hwnd)
-			}
-			if outside != nil {
-				provideRoot(hwnd, 0, 0, nil)
 			}
 		}
 		return 0, false

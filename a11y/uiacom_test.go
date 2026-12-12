@@ -1,6 +1,7 @@
 package a11y
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -190,6 +191,9 @@ func TestUIADeadIdentity(t *testing.T) {
 	if hr := disconnect(o); hr != sOK || u.keptCount(fmt.Sprint(wantRID)) != 0 {
 		t.Errorf("disconnect of a dead object: %#x, still kept %d", hr, u.keptCount(fmt.Sprint(wantRID)))
 	}
+	if u.deadDisconns != 1 {
+		t.Errorf("the fake counted %d disconnects of a dead object, want 1", u.deadDisconns)
+	}
 	o.release()
 	if n := root.refs.Load(); n != 1 {
 		t.Errorf("root holds %d references after its element was freed, want 1", n)
@@ -240,6 +244,11 @@ func TestUIARoleChange(t *testing.T) {
 	raiseEvent(nu, uiaAutomationFocusChangedEventID)
 	if hr := retire(old); hr != sOK || !old.dead.Load() {
 		t.Fatalf("retire old: %#x, dead %v", hr, old.dead.Load())
+	}
+	// retire disconnects first: the core still got answers from the
+	// element's non-identity methods (review 5992, finding 3).
+	if u.deadDisconns != 0 {
+		t.Errorf("retire marked the element dead before disconnecting it (%d dead disconnects)", u.deadDisconns)
 	}
 	if u.keptCount(fmt.Sprint(oldRID)) != 0 || u.keptCount(fmt.Sprint(newRID)) != 1 {
 		t.Errorf("after disconnecting the old object the core keeps old %d, new %d; want 0, 1",
@@ -312,8 +321,8 @@ func TestUIABorrowedReferences(t *testing.T) {
 			if n, w := el.refs.Load(), int32(1); keep && n != w+100 || !keep && n != w {
 				t.Errorf("after 100 events: %d references (keep %v)", n, keep)
 			}
-			if hr := retire(el); hr != sOK {
-				t.Errorf("disconnect: %#x", hr)
+			if hr := retire(el); hr != sOK || u.deadDisconns != 0 {
+				t.Errorf("disconnect: %#x, %d of a dead element (retire must disconnect first)", hr, u.deadDisconns)
 			}
 			if n := el.refs.Load(); n != 1 {
 				t.Errorf("after disconnect: %d references, want 1", n)
@@ -714,4 +723,21 @@ func TestUIAHostProvider(t *testing.T) {
 	}
 	el.release()
 	root.release()
+}
+
+// TestUIALoadError: a failed load matches both a11y.ErrUnsupported and
+// errors.ErrUnsupported, keeps its cause in one line of text, and does
+// not wrap the cause (it is not part of the contract).
+func TestUIALoadError(t *testing.T) {
+	err := uiaLoadError(errors.New("win32: UIAutomationCore.dll!UiaDisconnectProvider not found"))
+	if !errors.Is(err, ErrUnsupported) {
+		t.Errorf("errors.Is(%v, a11y.ErrUnsupported) = false", err)
+	}
+	if !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("errors.Is(%v, errors.ErrUnsupported) = false", err)
+	}
+	want := "a11y: no accessibility service: win32: UIAutomationCore.dll!UiaDisconnectProvider not found"
+	if err.Error() != want {
+		t.Errorf("text %q, want %q", err.Error(), want)
+	}
 }

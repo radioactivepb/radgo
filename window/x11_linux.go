@@ -3,6 +3,7 @@
 package window
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -80,6 +81,9 @@ type x11Backend struct {
 	sel     *x11.Selections
 	clip    [2]string
 	hasClip [2]bool
+	// clipOwner is the selection's owner when the app fell back to
+	// keeping clip itself; another owner since then makes it stale.
+	clipOwner [2]uint32
 }
 
 type x11Window struct {
@@ -355,7 +359,10 @@ func (b *x11Backend) setClipboard(primary bool, text string) {
 		b.clip[i], b.hasClip[i] = "", false
 		return
 	}
-	b.clip[i], b.hasClip[i] = text, true
+	b.clip[i], b.hasClip[i], b.clipOwner[i] = text, true, 0
+	if b.sel != nil {
+		b.clipOwner[i], _ = b.sel.Owner(primary)
+	}
 }
 
 // clipboard returns the app's own text, or reads another app's, waiting
@@ -365,8 +372,16 @@ func (b *x11Backend) clipboard(primary bool) (string, bool) {
 	if primary {
 		i = 1
 	}
-	if b.sel == nil || b.hasClip[i] {
+	if b.sel == nil {
 		return b.clip[i], b.hasClip[i]
+	}
+	if b.hasClip[i] {
+		// The text kept in the app holds until another client takes
+		// the selection.
+		if owner, err := b.sel.Owner(primary); err != nil || owner == b.clipOwner[i] {
+			return b.clip[i], true
+		}
+		b.clip[i], b.hasClip[i] = "", false
 	}
 	text, err := b.sel.Get(primary)
 	return text, err == nil
@@ -1042,13 +1057,31 @@ func (ww *x11Window) resized(pw, ph int) {
 }
 
 // setScale applies a new Xft.dpi scale to every window; the windows
-// keep their pixel size and get a new logical size.
+// keep their pixel size and get a new logical size. Parents go before
+// their popups, so each popup is placed against its parent's new size.
 func (b *x11Backend) setScale(s float64) {
 	if s == b.scale {
 		return
 	}
 	b.scale = s
+	wins := make([]*x11Window, 0, len(b.windows))
 	for _, ww := range b.windows {
+		wins = append(wins, ww)
+	}
+	depth := func(ww *x11Window) int {
+		d := 0
+		for ; ww.pop != nil && ww.pop.parent != nil; ww = ww.pop.parent {
+			d++
+		}
+		return d
+	}
+	slices.SortFunc(wins, func(a, b *x11Window) int {
+		if c := cmp.Compare(depth(a), depth(b)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.id, b.id)
+	})
+	for _, ww := range wins {
 		w := ww.w
 		w.scale = s
 		b.app.push(ScaleEvent{w, s})

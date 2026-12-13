@@ -32,11 +32,33 @@ func Example() {
 	}
 }
 
-// Ask the compositor to draw attention to a surface with
-// xdg-activation-v1: a token made without an input serial cannot steal
-// focus, so compositors flag the window (its taskbar entry lights up).
-// A real app passes its window's surface instead of a new one.
-func ExampleActivation() {
+// TokenManager binds a protocol this package has no bindings for,
+// here xdg_activation_v1, with the raw layer.
+type TokenManager struct{ wayland.Proxy }
+
+// Dispatch handles the manager's events; it has none.
+func (*TokenManager) Dispatch(uint16, *wayland.Decoder) error { return nil }
+
+// Token is xdg_activation_token_v1.
+type Token struct {
+	wayland.Proxy
+	OnDone func(token string)
+}
+
+// Dispatch handles the token's events: 0 is done(token).
+func (t *Token) Dispatch(op uint16, d *wayland.Decoder) error {
+	if op == 0 {
+		if s := d.String(); d.Err == nil && t.OnDone != nil {
+			t.OnDone(s)
+		}
+	}
+	return nil
+}
+
+// Bindings for other protocols create objects with Proxy.NewChild, so
+// they speak their parent's version, and end them with
+// Proxy.SendDestructor, so events still on their way are dropped.
+func ExampleProxy_SendDestructor() {
 	d, err := wayland.Dial()
 	if err != nil {
 		fmt.Println("no compositor:", err)
@@ -50,34 +72,39 @@ func ExampleActivation() {
 	if err := d.Conn().Roundtrip(); err != nil {
 		panic(err)
 	}
-	ga, ok := reg.Find("xdg_activation_v1")
-	gc, ok2 := reg.Find("wl_compositor")
-	if !ok || !ok2 {
-		fmt.Println("no xdg-activation")
+	g, ok := reg.Find("xdg_activation_v1")
+	if !ok {
 		return
 	}
-	a, comp := &wayland.Activation{}, &wayland.Compositor{}
-	if err := reg.Bind(ga, 1, &a.Proxy, a); err != nil {
+	m := &TokenManager{}
+	if err := reg.Bind(g, 1, &m.Proxy, m); err != nil {
 		panic(err)
 	}
-	if err := reg.Bind(gc, 4, &comp.Proxy, comp); err != nil {
+	tok := &Token{OnDone: func(s string) { fmt.Println("token", s) }}
+	m.NewChild(&tok.Proxy, tok)                                           // version 1, like m
+	m.Send(1, func(e *wayland.Encoder) { e.Uint(tok.ID()) })              // get_activation_token
+	tok.Send(1, func(e *wayland.Encoder) { e.String("org.example.App") }) // set_app_id
+	tok.Send(3, nil)                                                      // commit
+	if err := d.Conn().Roundtrip(); err != nil {
 		panic(err)
 	}
-	surface, err := comp.CreateSurface()
-	if err != nil {
-		panic(err)
+	tok.SendDestructor(4, nil) // destroy
+}
+
+// A string argument marked allow-null="true" is sent as null with
+// NullString, here session_id in xdg_session_manager_v1.get_session
+// (opcode 1), where null asks for a new session.
+func ExampleEncoder_NullString() {
+	getSession := func(m, session *wayland.Proxy, reason uint32, id string) error {
+		return m.Send(1, func(e *wayland.Encoder) {
+			e.Uint(session.ID())
+			e.Uint(reason)
+			if id == "" {
+				e.NullString()
+			} else {
+				e.String(id)
+			}
+		})
 	}
-	tok, err := a.GetActivationToken()
-	if err != nil {
-		panic(err)
-	}
-	tok.OnDone = func(token string) {
-		a.Activate(token, surface)
-		tok.Destroy()
-	}
-	tok.SetSurface(surface)
-	tok.Commit()
-	if err := d.Conn().Roundtrip(); err != nil { // the token arrives
-		panic(err)
-	}
+	_ = getSession
 }

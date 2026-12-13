@@ -50,6 +50,18 @@
 // units, or buffer pixels where the request says so), and Fixed is 24.8
 // fixed point (FixedFrom, Fixed.Float).
 //
+// # Other protocols
+//
+// A protocol this package has no bindings for can be bound with the wire
+// layer: a struct that embeds Proxy and has a Dispatch method, bound with
+// Registry.Bind. Requests are Proxy.Send with the protocol's opcode and an
+// Encoder for the arguments (Encoder.NullString for a null string);
+// events are decoded with the Decoder passed to Dispatch. Register an
+// object a request creates with Proxy.NewChild, so it gets its parent's
+// version, and send a destructor request with Proxy.SendDestructor, so
+// events that cross it on the wire are dropped. ExampleProxy_SendDestructor
+// shows a whole binding.
+//
 // # Errors and concurrency
 //
 // A request returns an error only when it could not be written (a closed or

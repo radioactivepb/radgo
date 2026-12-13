@@ -17,7 +17,7 @@ func (f *FractionalScaleManager) Destroy() error { return f.destroy(0) }
 // GetFractionalScale creates the scale object for a surface.
 func (f *FractionalScaleManager) GetFractionalScale(s *Surface) (*FractionalScale, error) {
 	o := &FractionalScale{}
-	f.newChild(&o.Proxy, o)
+	f.NewChild(&o.Proxy, o)
 	return o, f.Send(1, func(e *Encoder) { e.Uint(o.id); e.Uint(s.id) })
 }
 
@@ -53,7 +53,7 @@ func (v *Viewporter) Destroy() error { return v.destroy(0) }
 // GetViewport creates the viewport object for a surface.
 func (v *Viewporter) GetViewport(s *Surface) (*Viewport, error) {
 	o := &Viewport{}
-	v.newChild(&o.Proxy, o)
+	v.NewChild(&o.Proxy, o)
 	return o, v.Send(1, func(e *Encoder) { e.Uint(o.id); e.Uint(s.id) })
 }
 
@@ -97,7 +97,7 @@ func (d *DecorationManager) Destroy() error { return d.destroy(0) }
 // must be called before the toplevel's surface has a buffer attached.
 func (d *DecorationManager) GetToplevelDecoration(t *Toplevel) (*ToplevelDecoration, error) {
 	o := &ToplevelDecoration{}
-	d.newChild(&o.Proxy, o)
+	d.NewChild(&o.Proxy, o)
 	return o, d.Send(1, func(e *Encoder) { e.Uint(o.id); e.Uint(t.id) })
 }
 
@@ -184,7 +184,7 @@ func (c *CursorShapeManager) Destroy() error { return c.destroy(0) }
 // GetPointer creates a cursor shape device for a pointer.
 func (c *CursorShapeManager) GetPointer(p *Pointer) (*CursorShapeDevice, error) {
 	o := &CursorShapeDevice{}
-	c.newChild(&o.Proxy, o)
+	c.NewChild(&o.Proxy, o)
 	return o, c.Send(1, func(e *Encoder) { e.Uint(o.id); e.Uint(p.id) })
 }
 
@@ -217,7 +217,7 @@ func (x *Exporter) Destroy() error { return x.destroy(0) }
 // arrives in Exported.OnHandle.
 func (x *Exporter) ExportToplevel(s *Surface) (*Exported, error) {
 	o := &Exported{}
-	x.newChild(&o.Proxy, o)
+	x.NewChild(&o.Proxy, o)
 	return o, x.Send(1, func(e *Encoder) { e.Uint(o.id); e.Uint(s.id) })
 }
 

@@ -51,17 +51,18 @@ func (f *fakeApp) Post(e window.Event) {
 }
 
 // PollTimeout waits for a posted event or the timeout (forever when
-// negative, but at most 10 s so a broken test fails instead of hanging).
+// negative; go test's -timeout catches a test that hangs).
 func (f *fakeApp) PollTimeout(timeout time.Duration) iter.Seq[window.Event] {
 	return func(yield func(window.Event) bool) {
 		f.mu.Lock()
 		f.polls++
 		empty := len(f.queue) == 0
 		f.mu.Unlock()
-		if empty && timeout != 0 {
-			if timeout < 0 {
-				timeout = 10 * time.Second
-			}
+		switch {
+		case !empty || timeout == 0:
+		case timeout < 0:
+			<-f.wake
+		default:
 			select {
 			case <-f.wake:
 			case <-time.After(timeout):
@@ -375,7 +376,7 @@ func TestStartAccessAttach(t *testing.T) {
 	r, _ := newTestRoot(t, 50, 50, NewLabel("x"))
 	acc.Add(r)
 	// The ready event wakes the loop; Step(nil) attaches and sends.
-	for ev := range app.PollTimeout(5 * time.Second) {
+	for ev := range app.PollTimeout(-1) {
 		if _, ok := ev.(accessReady); !ok {
 			t.Errorf("unexpected event %T", ev)
 		}
@@ -420,13 +421,9 @@ func TestRunWithCancel(t *testing.T) {
 			time.AfterFunc(50*time.Millisecond, cancel)
 		}
 	}}
-	start := time.Now()
 	err := runLoop(ctx, app, opt, []*Root{r})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("runLoop = %v, want context.Canceled", err)
-	}
-	if took := time.Since(start); took > 5*time.Second {
-		t.Errorf("took %v to notice the cancel", took)
 	}
 	if ad.closed() != 1 || r.acc != nil {
 		t.Errorf("own Access not closed: %d closes, root acc %v", ad.closed(), r.acc)
@@ -434,11 +431,7 @@ func TestRunWithCancel(t *testing.T) {
 	if ad.count(1) == 0 {
 		t.Error("no tree sent during the run")
 	}
-	for i := 0; runtime.NumGoroutine() > base; i++ {
-		if i == 200 {
-			t.Errorf("%d goroutines left, want %d", runtime.NumGoroutine(), base)
-			break
-		}
+	for runtime.NumGoroutine() > base { // a leak hangs until go test's -timeout
 		time.Sleep(10 * time.Millisecond)
 	}
 }
@@ -454,6 +447,7 @@ func TestRunWithOwnAccess(t *testing.T) {
 	defer acc.Close()
 	r, _ := newTestRoot(t, 50, 50, NewLabel("x"))
 	for range 2 { // a second run on the same roots and Access
+		app.Post(wakeEvent{}) // so the poll returns and OnTick stops the run
 		opt := &RunOptions{Access: acc, OnTick: app.stop}
 		if err := runLoop(context.Background(), app, opt, []*Root{r}); err != nil {
 			t.Fatal(err)

@@ -136,7 +136,7 @@ func (k *conn) callCtx(ctx context.Context, dest, path, iface, member, sig strin
 		delete(k.replies, serial)
 		k.mu.Unlock()
 		return nil, ctx.Err()
-	case <-time.After(5 * time.Second):
+	case <-time.After(callTimeout):
 		k.mu.Lock()
 		delete(k.replies, serial)
 		k.mu.Unlock()
@@ -144,12 +144,18 @@ func (k *conn) callCtx(ctx context.Context, dest, path, iface, member, sig strin
 	}
 }
 
+// callTimeout bounds the wait for each method call's reply. It is a
+// variable so tests can raise it.
+var callTimeout = 5 * time.Second
+
 // dialTimeout bounds each bus dial (connect and handshake together),
 // as radlib's dbus.DialAddr does when the context has no deadline.
 const dialTimeout = 2 * time.Second
 
 // dial connects to the bus at network, addr and says Hello, giving up
-// when ctx is done or after dialTimeout. Nothing it starts outlives it.
+// when ctx is done or after dialTimeout. The connection and its reader
+// are closed before it returns on failure; radlib's context watch may
+// still be finishing for a moment after.
 func dial(ctx context.Context, network, addr string) (*dbus.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
@@ -175,7 +181,9 @@ func (k *conn) close() {
 // already taken it, closes the connections it opened (their reader
 // goroutines end before Open returns, and a bus dial under way is
 // interrupted) and returns an error wrapping ctx.Err() and not
-// ErrUnsupported; nothing Open started outlives it. Cancelling ctx
+// ErrUnsupported; nothing Open started outlives it, except that
+// radlib's watch on ctx during a dial may finish a moment later.
+// Cancelling ctx
 // after Open returned has no effect.
 //
 // The adapter runs its own goroutines until Close, one reading each
@@ -196,6 +204,13 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 	fail := func(close func(), err error) (*Adapter, error) {
 		if close != nil {
 			close()
+		}
+		// A socket deadline taken from ctx's deadline can fire
+		// before ctx's own timer marks it done; once the deadline has
+		// passed, wait for ctx so the error is ctx's, not "no
+		// service".
+		if d, ok := ctx.Deadline(); ok && !time.Now().Before(d) {
+			<-ctx.Done()
 		}
 		if ctx.Err() != nil {
 			return nil, cancelled(ctx)

@@ -103,7 +103,12 @@ func TestStartProcesses(t *testing.T) {
 		}
 		os.Exit(1)
 	}
-	dir := t.TempDir()
+	// The helper's working directory is reported by os.Getwd, which resolves
+	// links: on macOS t.TempDir is under /var, a link to /private/var.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("XDG_RUNTIME_DIR", dir)
 	t.Setenv("XDG_ACTIVATION_TOKEN", "tok")
 	inst, err := Start("org.example.Proc", nil)
@@ -118,7 +123,7 @@ func TestStartProcesses(t *testing.T) {
 	go func() { exited <- cmd.Run() }()
 	select {
 	case m := <-inst.Messages():
-		if len(m.Args) != 1 || m.Args[0] != "file.txt" || m.Dir != dir || m.ActivationToken != "tok" {
+		if len(m.Args) != 1 || m.Args[0] != "file.txt" || !sameDir(m.Dir, dir) || m.ActivationToken != "tok" {
 			t.Errorf("message %+v", m)
 		}
 		m.Reply(nil)
@@ -255,5 +260,55 @@ func TestReplyBeforeClose(t *testing.T) {
 		if err != nil || string(reply) != "answer" {
 			t.Fatalf("round %d: reply %q, %v", i, reply, err)
 		}
+	}
+}
+
+func sameDir(a, b string) bool {
+	ra, err1 := filepath.EvalSymlinks(a)
+	rb, err2 := filepath.EvalSymlinks(b)
+	return err1 == nil && err2 == nil && ra == rb
+}
+
+// A directory so long that no socket path fits (macOS TMPDIR plus a test
+// name does that at 104 bytes) moves the lock and socket to the short
+// private directory, and a second launch still finds the first.
+func TestLongDirFallsBackToShortDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no short directory on Windows")
+	}
+	short, err := os.MkdirTemp("/tmp", "ri")
+	if err != nil {
+		t.Skip("no /tmp:", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(short) })
+	old := shortDir
+	shortDir = func() string { return filepath.Join(short, "run") }
+	t.Cleanup(func() { shortDir = old })
+
+	long := filepath.Join(t.TempDir(), strings.Repeat("d", 60), strings.Repeat("e", 60))
+	if err := os.MkdirAll(long, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	o := &Options{Dir: long}
+	lock, sock, err := paths("org.example.LongDir", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sock) > maxSockPath || filepath.Dir(sock) != filepath.Join(short, "run") || filepath.Dir(lock) != filepath.Dir(sock) {
+		t.Fatalf("lock %q sock %q", lock, sock)
+	}
+	if fi, err := os.Stat(filepath.Dir(sock)); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("short dir: %v %v", fi, err)
+	}
+	if _, s2, _ := paths("org.example.LongDir", &Options{Dir: long + "x"}); s2 == sock {
+		t.Error("two directories share a socket")
+	}
+	inst, err := Lock("org.example.LongDir", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close()
+	if _, err := Lock("org.example.LongDir", o); !errors.Is(err, ErrRunning) {
+		t.Fatalf("second Lock: %v", err)
 	}
 }

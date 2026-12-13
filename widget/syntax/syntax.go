@@ -3,9 +3,11 @@
 // grammars and themes VS Code, Sublime Text and GitHub use, so any
 // language with a grammar can be highlighted.
 //
-// Highlighter is a widget.TextStyler for TextArea: it keeps a
-// text/buffer copy of the text and a text/highlight Highlighter over
-// it, so an edit re-tokenizes only the lines it affects.
+// Highlighter is a widget.TextStyler for TextArea and CodeEditor: it
+// keeps a text/buffer copy of the text and a text/highlight Highlighter
+// over it, so an edit re-tokenizes only the lines it affects. It is also
+// a widget.LazyStyler, so a CodeEditor tokenizes only up to the lines in
+// view and does the rest between frames.
 //
 // Grammars for common languages come with radlib-go's
 // text/highlight/grammars, and VS Code's and other themes with
@@ -34,9 +36,10 @@ import (
 	"git.radon.win/radon/radui-go/widget"
 )
 
-// Highlighter colours a TextArea's text with a grammar and a theme. It
-// implements widget.TextStyler; give it to TextArea.SetStyler. Use one
-// Highlighter per TextArea, from the UI goroutine (it is not safe for
+// Highlighter colours a TextArea's or CodeEditor's text with a grammar
+// and a theme. It implements widget.TextStyler and widget.LazyStyler;
+// give it to TextArea.SetStyler or CodeEditor.SetStyler. Use one
+// Highlighter per editor, from the UI goroutine (it is not safe for
 // concurrent use). Make one with New; the zero Highlighter is not
 // usable.
 type Highlighter struct {
@@ -87,6 +90,15 @@ func (h *Highlighter) ResetText(text string) {
 	h.buf.ReplaceString(0, h.buf.Len(), text)
 	h.buf.ClearHistory()
 }
+
+// StyledLines returns how many leading lines are tokenized and up to
+// date (widget.LazyStyler).
+func (h *Highlighter) StyledLines() int { return h.hl.ValidLines() }
+
+// Advance tokenizes up to n more lines and reports whether every line
+// is now up to date (widget.LazyStyler). A CodeEditor calls it between
+// frames.
+func (h *Highlighter) Advance(n int) bool { return h.hl.Advance(n) }
 
 // StyleLine returns the theme's styles for line i; the TextArea calls
 // it. The theme's default text and background colours are left to the

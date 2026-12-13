@@ -22,6 +22,19 @@ checks), #85 (Windows 386 crash, unproven fix), #36 and #64 (RadTerm PRs #45 and
 #42, #44, #46; they move to v1.2.0 if not approved before the tag). Before the tag: re-pin go.mod to radlib-go v1.1.0.
 Draft notes: `release/v1.1.0-notes.md`. The tag needs Josh's yes.
 
+## v1.2.0
+
+- Code editor widget (#28, `feat/28-code-editor`): `widget.CodeEditor` on radlib-go `text/buffer` (piece table, undo,
+  marks for caret and anchor, `Watch` for every change including direct `Buffer()` edits). Lines are laid out one at a
+  time in the mono face, cached by content and only for the lines in view; tabs are expanded to real tab stops for
+  display. Gutter, current-line highlight, Tab/Shift+Tab (selected lines together, one undo step), auto-indent with an
+  extra level after `{ ( [`, soft-tab Backspace, smart Home, CRLF kept, selection/clipboard/primary/drop/IME/a11y as
+  TextArea. `widget.LazyStyler` (`StyledLines`, `Advance`; `syntax.Highlighter` implements it) lets the editor style
+  only up to the lines in view and the rest between frames. Not in scope: folding, minimap, LSP, multiple cursors
+  (the issue text asked for multiple cursors; the lead's brief excluded them), soft wrap. Known gaps: the
+  highlighter keeps its own text copy (share the buffer later), a multi-megabyte single line is laid out whole, the
+  a11y node carries the whole text.
+
 ## Team and order of work (set 2026-12-09, lead; no library work starts until Josh says go)
 
 **Team.** The project runs on the Rad Engineering Team plugin. Every worker loads its matching `engineer-` skill, replies in the shared handoff format, and never merges its own work.

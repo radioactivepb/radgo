@@ -278,12 +278,14 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		widget.Column(widget.NewHeading("Options"), form).WithPadding(widget.Pad(12))))
 
 	more, moreTheme := morePage(root, say)
+	code, codeTheme := codePage(say)
 	tabs := widget.NewTabs().
 		AddTab("Controls", widget.NewScrollView(controls)).
 		AddTab("Text", textPage).
 		AddTab("Lists", listsPage).
 		AddTab("Data", dataPage).
 		AddTab("Markdown", markdownPage(say)).
+		AddTab("Code", code).
 		AddTab("More", more).
 		AddTab("Theme", themePage(lk, say))
 	lk.onChange = append(lk.onChange, func() { darkMode = lk.scheme == widget.Dark })
@@ -291,6 +293,7 @@ func build(root *widget.Root, light *widget.Theme) widget.Widget {
 		lk.scheme = t.Scheme
 		darkMode = t.Scheme == widget.Dark
 		moreTheme(t)
+		codeTheme(t)
 	}
 
 	content := widget.Column(

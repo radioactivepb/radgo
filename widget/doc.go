@@ -22,6 +22,18 @@
 //	))
 //	widget.Run(app, root)
 //
+// RunApp does those steps in one call for the common one-window app,
+// and returns their first error:
+//
+//	err := widget.RunApp(ctx, &widget.AppOptions{
+//		Window: window.Options{Title: "hello"},
+//	}, func(root *widget.Root) widget.Widget {
+//		return widget.Column(
+//			widget.NewLabel("Hello"),
+//			widget.NewButton("Quit", root.Close),
+//		)
+//	})
+//
 // Widgets embed Base, which holds the tree links, the widget's rectangle
 // and its layout hints, and supplies defaults for the Widget methods. A
 // custom widget embeds Base and overrides what it needs: Measure and
@@ -146,7 +158,8 @@
 //
 // # Errors
 //
-// Few calls return errors. NewTheme fails when no UI font is installed.
+// Few calls return errors. NewTheme fails when no UI font is installed
+// (MustTheme panics then).
 // Root.Frame, and so Root.Step(nil), Run and RunWith, return the error
 // of presenting a frame; with a
 // window.Window host that error is fatal (the connection to the display

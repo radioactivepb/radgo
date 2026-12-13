@@ -10,16 +10,14 @@ import (
 	"os"
 	"syscall"
 	"testing"
-	"time"
 )
 
-// readReq reads one request from the server end of the socket, with any
+// readShmReq reads one request from the server end of the socket, with any
 // file descriptors sent alongside it.
-func readReq(t *testing.T, srv *net.UnixConn, buf *[]byte, fds *[]int) (id uint32, op uint16, body []byte) {
+func readShmReq(t *testing.T, srv *net.UnixConn, buf *[]byte, fds *[]int) (id uint32, op uint16, body []byte) {
 	t.Helper()
 	for len(*buf) < 8 || len(*buf) < int(binary.LittleEndian.Uint32((*buf)[4:])>>16) {
 		b, oob := make([]byte, 4096), make([]byte, 256)
-		srv.SetReadDeadline(time.Now().Add(5 * time.Second))
 		n, oobn, _, _, err := srv.ReadMsgUnix(b, oob)
 		if err != nil {
 			t.Fatalf("read: %v", err)
@@ -83,7 +81,7 @@ func TestShmImageAndCursor(t *testing.T) {
 	}
 	var buf []byte
 	var rfds []int
-	id, op, body := readReq(t, srv, &buf, &rfds)
+	id, op, body := readShmReq(t, srv, &buf, &rfds)
 	w := words(body)
 	if id != shm.id || op != 0 || len(w) != 2 || w[1] != 3*4*2 || len(rfds) != 1 {
 		t.Fatalf("create_pool: id %d op %d args %v fds %v", id, op, w, rfds)
@@ -104,16 +102,25 @@ func TestShmImageAndCursor(t *testing.T) {
 			}
 		}
 	}
-	id, op, body = readReq(t, srv, &buf, &rfds)
+	id, op, body = readShmReq(t, srv, &buf, &rfds)
 	if w := words(body); id != pool || op != 0 || len(w) != 6 || w[0] != si.Buffer.id ||
 		w[1] != 0 || w[2] != 3 || w[3] != 2 || w[4] != 12 || w[5] != FormatARGB8888 {
 		t.Fatalf("create_buffer: id %d op %d args %v", id, op, w)
 	}
-	if id, op, _ = readReq(t, srv, &buf, &rfds); id != pool || op != 1 {
+	if id, op, _ = readShmReq(t, srv, &buf, &rfds); id != pool || op != 1 {
 		t.Fatalf("pool destroy: id %d op %d", id, op)
 	}
 	if si.Width != 3 || si.Height != 2 {
 		t.Errorf("size %dx%d", si.Width, si.Height)
+	}
+
+	// SetCursorImage cases use a 4x2 image, a multiple of scale 2.
+	img4, err := NewShmImage(shm, image.NewRGBA(image.Rect(0, 0, 4, 2)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 { // create_pool, create_buffer, pool destroy
+		readShmReq(t, srv, &buf, &rfds)
 	}
 
 	type req struct {
@@ -124,7 +131,7 @@ func TestShmImageAndCursor(t *testing.T) {
 	expect := func(name string, want ...req) {
 		t.Helper()
 		for _, r := range want {
-			id, op, body := readReq(t, srv, &buf, &rfds)
+			id, op, body := readShmReq(t, srv, &buf, &rfds)
 			if w := words(body); id != r.id || op != r.op || !equalWords(w, r.args) {
 				t.Errorf("%s: got %d/%d %v, want %d/%d %v", name, id, op, w, r.id, r.op, r.args)
 			}
@@ -137,27 +144,54 @@ func TestShmImageAndCursor(t *testing.T) {
 		want  func(s uint32) []req
 	}{
 		{4, 2, image.Pt(5, 3), func(s uint32) []req {
-			return []req{{s, 8, []uint32{2}}, {s, 1, []uint32{si.Buffer.id, 0, 0}}, {s, 9, []uint32{0, 0, 3, 2}},
+			return []req{{s, 8, []uint32{2}}, {s, 1, []uint32{img4.Buffer.id, 0, 0}}, {s, 9, []uint32{0, 0, 4, 2}},
 				{s, 6, nil}, {ptr.id, 0, []uint32{77, s, 2, 1}}}
 		}},
+		{3, 2, image.Pt(1, 1), func(s uint32) []req { // damage in surface units
+			return []req{{s, 8, []uint32{2}}, {s, 1, []uint32{img4.Buffer.id, 0, 0}}, {s, 2, []uint32{0, 0, 2, 1}},
+				{s, 6, nil}, {ptr.id, 0, []uint32{77, s, 0, 0}}}
+		}},
 		{3, 1, image.Pt(1, 1), func(s uint32) []req {
-			return []req{{s, 8, []uint32{1}}, {s, 1, []uint32{si.Buffer.id, 0, 0}}, {s, 2, []uint32{0, 0, 3, 2}},
+			return []req{{s, 8, []uint32{1}}, {s, 1, []uint32{img4.Buffer.id, 0, 0}}, {s, 2, []uint32{0, 0, 4, 2}},
 				{s, 6, nil}, {ptr.id, 0, []uint32{77, s, 1, 1}}}
 		}},
 		{1, 2, image.Pt(2, 2), func(s uint32) []req { // no buffer scale: shown at 1
-			return []req{{s, 1, []uint32{si.Buffer.id, 0, 0}}, {s, 2, []uint32{0, 0, 3, 2}},
+			return []req{{s, 1, []uint32{img4.Buffer.id, 0, 0}}, {s, 2, []uint32{0, 0, 4, 2}},
 				{s, 6, nil}, {ptr.id, 0, []uint32{77, s, 2, 2}}}
 		}},
 	} {
 		s := &Surface{}
 		c.Register(&s.Proxy, s)
 		s.ver = c2.ver
-		if err := ptr.SetCursorImage(77, s, si, c2.scale, c2.hot); err != nil {
+		if err := ptr.SetCursorImage(77, s, img4, c2.scale, c2.hot); err != nil {
 			t.Fatal(err)
 		}
 		expect("SetCursorImage", c2.want(s.id)...)
 	}
 
+	// A 3x2 image at scale 2 would be invalid_size: refused, nothing sent.
+	// At scale 1, or on a v1 surface (no buffer scale), it is fine.
+	for _, ver := range []uint32{3, 4, 6} {
+		s := &Surface{}
+		c.Register(&s.Proxy, s)
+		s.ver = ver
+		if err := ptr.SetCursorImage(77, s, si, 2, image.Pt(0, 0)); err == nil {
+			t.Errorf("v%d: 3x2 image at scale 2 accepted", ver)
+		}
+	}
+	s1 := &Surface{}
+	c.Register(&s1.Proxy, s1)
+	s1.ver = 1
+	if err := ptr.SetCursorImage(77, s1, si, 2, image.Pt(0, 0)); err != nil {
+		t.Errorf("v1 surface, scale 2: %v", err)
+	}
+	expect("SetCursorImage v1 3x2", req{s1.id, 1, []uint32{si.Buffer.id, 0, 0}}, req{s1.id, 2, []uint32{0, 0, 3, 2}},
+		req{s1.id, 6, nil}, req{ptr.id, 0, []uint32{77, s1.id, 0, 0}})
+
+	if err := img4.Destroy(); err != nil {
+		t.Fatal(err)
+	}
+	expect("buffer destroy", req{img4.Buffer.id, 0, nil})
 	if err := si.Destroy(); err != nil {
 		t.Fatal(err)
 	}

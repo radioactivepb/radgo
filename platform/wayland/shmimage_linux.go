@@ -87,6 +87,10 @@ func (s *ShmImage) Destroy() error {
 // wl_surface v3 and later), attaches, damages and commits s, then calls
 // SetCursor.
 //
+// It returns an error, and sends nothing, when the image's width or
+// height is not a multiple of scale (on wl_surface v3 and later), since
+// the compositor would treat that as a protocol error.
+//
 // To animate a cursor, call it again with the next frame's image; keep
 // each image until the next one is shown.
 //
@@ -108,12 +112,17 @@ func (p *Pointer) SetCursorImage(serial uint32, s *Surface, img *ShmImage, scale
 	if scale < 1 {
 		scale = 1
 	}
+	if s.Version() < 3 {
+		scale = 1 // no set_buffer_scale: the compositor shows the image at scale 1
+	}
+	if img.Width%int(scale) != 0 || img.Height%int(scale) != 0 {
+		// The compositor would end the connection with invalid_size.
+		return fmt.Errorf("wayland: cursor image %dx%d is not a multiple of scale %d", img.Width, img.Height, scale)
+	}
 	if s.Version() >= 3 {
 		if err := s.SetBufferScale(scale); err != nil {
 			return err
 		}
-	} else {
-		scale = 1 // the compositor shows the image at scale 1
 	}
 	if err := s.Attach(img.Buffer, 0, 0); err != nil {
 		return err

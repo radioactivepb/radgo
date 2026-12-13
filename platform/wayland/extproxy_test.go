@@ -7,7 +7,6 @@ import (
 	"net"
 	"syscall"
 	"testing"
-	"time"
 )
 
 // extObject is a binding written the way code outside the package
@@ -38,7 +37,6 @@ func pipeConn(t *testing.T) (*Conn, *net.UnixConn) {
 // readRequest reads one request from the server end of the socket.
 func readRequest(t *testing.T, server *net.UnixConn) (id uint32, op uint16, body []byte) {
 	t.Helper()
-	server.SetReadDeadline(time.Now().Add(5 * time.Second))
 	h := make([]byte, headerSize)
 	if _, err := io.ReadFull(server, h); err != nil {
 		t.Fatal(err)

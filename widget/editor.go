@@ -171,7 +171,17 @@ func (ed *editor) layout(w float64) *paraLayout {
 	if ed.layOK && ed.lay != nil && ed.layText == s && ed.layW == w && ed.layRTL == rtl {
 		return ed.lay
 	}
-	ed.pcache.neutralRTL = rtl
+	ed.pcache.neutral = neutralLTR
+	if rtl {
+		// A field holds one value, often a number ("-5", a phone
+		// number): keep text with no letters left to right, as HTML's
+		// dir=auto does. A text area is running text whose number or
+		// empty lines belong to the right-to-left document.
+		ed.pcache.neutral = neutralRTLEmpty
+		if ed.multiline {
+			ed.pcache.neutral = neutralRTLAll
+		}
+	}
 	o := text.Options{Align: text.AlignLeft}
 	if ed.multiline && w < Inf {
 		o.MaxWidth = w

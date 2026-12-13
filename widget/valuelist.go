@@ -22,8 +22,8 @@ type Choice[T comparable] struct {
 // the chosen option's label). SelectedItem, SelectItem and OnChange
 // work in values, with the same names as ListOf's; the embedded
 // Dropdown's index forms (Selected, Select and d.Dropdown.OnChange,
-// which is also called, with the index) still work. T has the same run-time limits as for Choice. Make one
-// with NewDropdownOf.
+// which is also called, with the index) still work. T has the same
+// run-time limits as for Choice. Make one with NewDropdownOf.
 type DropdownOf[T comparable] struct {
 	*Dropdown
 	// OnChange is called with the new value when the user picks another

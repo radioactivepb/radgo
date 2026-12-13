@@ -235,7 +235,9 @@ func toAny(s []string) []any {
 }
 
 // Bundle writes Name.app into dir, replacing an existing one, and returns
-// its path.
+// its path. On Windows, whose files have no executable bit, the program in
+// the bundle is not executable once the folder is copied to a Mac; build
+// bundles on macOS or Linux, or set the mode when archiving the folder.
 func (a *App) Bundle(dir string) (string, error) {
 	if err := a.check(); err != nil {
 		return "", err

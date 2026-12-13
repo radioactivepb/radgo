@@ -148,7 +148,8 @@ func TestBundle(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if st, _ := os.Stat(filepath.Join(c, "MacOS/notes")); st.Mode().Perm() != 0o755 {
+	// Windows files have no executable bit (#185): Bundle documents that.
+	if st, _ := os.Stat(filepath.Join(c, "MacOS/notes")); runtime.GOOS != "windows" && st.Mode().Perm() != 0o755 {
 		t.Error("executable not executable")
 	}
 	raw, _ := os.ReadFile(filepath.Join(c, "Info.plist"))

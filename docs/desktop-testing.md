@@ -171,7 +171,9 @@ add.
     desktop has one) while the app runs. Expected: the app follows within a second;
     `appearance:` and `theme changed:` lines in the log; "Desktop says" matches.
 27. **Dark**, **Light**, then **Follow desktop**. Expected: the app switches by hand,
-    then goes back to the desktop's choice on the next desktop change.
+    and Follow desktop at once goes back to what the desktop says (light or dark and
+    its accent; a `theme changed:` line when that differs), then keeps following
+    desktop changes (issue #83).
 28. **Show a toast**. Expected: a toast appears and goes away by itself.
 29. Scroll down to Documents, then close document tabs with their × and with Primary+W. When none is left, Primary+W
     once more. Expected: each close is logged, and the last Primary+W closes the window

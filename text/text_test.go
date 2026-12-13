@@ -308,3 +308,56 @@ func BenchmarkLayoutWrap(b *testing.B) {
 		face.Layout(txt, Options{MaxWidth: 300})
 	}
 }
+
+// A caret after trailing white space (a space or tab just typed at the
+// end of a line) stands past it, not at the end of the ink: radui-go
+// issue #83, where the caret did not move until the next character.
+func TestCaretTrailingSpace(t *testing.T) {
+	dv, _ := testFonts(t)
+	face := NewFace(16, dv)
+	for _, o := range []Options{{}, {MaxWidth: 300}} {
+		for _, s := range []string{"ab", "ab ", "ab  ", "ab \t", "ab\t", "ab \nc", " ", "\t", "a\n ", "a\n\t"} {
+			l := face.Layout(s, o)
+			end := trimNewline(s, 0, len(s))
+			if i := strings.IndexByte(s, '\n'); i >= 0 && i < end {
+				end = i
+			}
+			// Every caret on the line, up to its end, is right of the last.
+			prev := math.Inf(-1)
+			start := l.lineAt(end).Start
+			for i := start; i <= end; i++ {
+				x, _, _ := l.Caret(i)
+				if x <= prev {
+					t.Errorf("%q %+v: caret %d at %v, not right of %v", s, o, i, x, prev)
+				}
+				prev = x
+			}
+			ln := l.lineAt(end)
+			want := ln.X + face.Advance(s[ln.Start:end])
+			if x, _, _ := l.Caret(end); math.Abs(x-want) > 1e-6 {
+				t.Errorf("%q %+v: end caret %v, want %v", s, o, x, want)
+			}
+			if xs := l.LineCarets(0); s[0] != '\n' && len(xs) > 0 && l.Lines[0].End > 0 {
+				if x, _, _ := l.Caret(trimNewline(s, 0, l.Lines[0].End)); xs[len(xs)-1] != x {
+					t.Errorf("%q: LineCarets end %v, Caret %v", s, xs[len(xs)-1], x)
+				}
+			}
+			// Index finds the end again from its caret.
+			x, top, bot := l.Caret(end)
+			if got := l.Index(x, (top+bot)/2); got != end {
+				t.Errorf("%q %+v: Index(Caret(%d)) = %d", s, o, end, got)
+			}
+		}
+	}
+	// Width still leaves the trailing space out, so alignment is by ink.
+	if a, b := face.Layout("ab", Options{}), face.Layout("ab  ", Options{}); a.Lines[0].Width != b.Lines[0].Width {
+		t.Errorf("Width with trailing space %v, without %v", b.Lines[0].Width, a.Lines[0].Width)
+	}
+	// Right to left: trailing space hangs at the visual left, and the
+	// caret after it goes there.
+	l := face.Layout("אבג  ", Options{MaxWidth: 300})
+	ink, _, _ := face.Layout("אבג", Options{MaxWidth: 300}).Caret(len("אבג"))
+	if x, _, _ := l.Caret(len("אבג  ")); !(x < ink-1) {
+		t.Errorf("rtl: caret after trailing space %v, ink edge %v", x, ink)
+	}
+}

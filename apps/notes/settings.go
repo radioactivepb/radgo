@@ -6,7 +6,7 @@ import (
 
 	"git.radon.win/radon/radlib-go/encoding/toml"
 	"git.radon.win/radon/radlib-go/sys/dirs"
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 // Settings are the app's preferences, kept in settings.toml in the

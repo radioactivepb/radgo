@@ -6,9 +6,9 @@ import (
 
 	"git.radon.win/radon/radlib-go/text/highlight/grammars"
 	"git.radon.win/radon/radlib-go/text/highlight/themes"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/widget/syntax"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/syntax"
 )
 
 // A Markdown editor with highlighting, and a preview whose code blocks

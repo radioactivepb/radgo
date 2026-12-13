@@ -5,9 +5,9 @@ import (
 	"sort"
 	"time"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/text"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // RowState describes a row for painting.

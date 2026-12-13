@@ -1,9 +1,9 @@
 package widget
 
 import (
-	"git.radon.win/radon/radui-go/a11y"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // NewIconButton returns a flat, square button that shows only an icon,

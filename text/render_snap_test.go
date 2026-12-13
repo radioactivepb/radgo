@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // Glyph positions that are mathematically a tie for the pixel snap (a

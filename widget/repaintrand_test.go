@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 var repaintScales = []float64{1, 1.25, 1.5, 1.75, 2}

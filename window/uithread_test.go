@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // fakeWS stands in for a window system on the UI thread: msgs are its

@@ -9,9 +9,9 @@ import (
 	"git.radon.win/radon/radlib-go/intl/locale"
 	"git.radon.win/radon/radlib-go/sys/dirs"
 	"git.radon.win/radon/radlib-go/text/spell"
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/widget/icon"
-	"git.radon.win/radon/radui-go/widget/spellcheck"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/icon"
+	"git.radon.win/radon/radui-go/v2/widget/spellcheck"
 )
 
 // spelling is the editor's spell checker and the user's own words.

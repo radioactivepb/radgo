@@ -2,8 +2,8 @@ package widget
 
 import (
 	"git.radon.win/radon/radlib-go/intl/locale"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // Direction is the horizontal layout direction of a widget subtree:

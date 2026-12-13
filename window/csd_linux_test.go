@@ -7,8 +7,8 @@ import (
 	"os"
 	"testing"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/platform/wayland"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/platform/wayland"
 )
 
 func testCSDWindow() *wlWindow {

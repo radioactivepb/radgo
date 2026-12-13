@@ -1,9 +1,9 @@
 package widget
 
 import (
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/text"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // Tabs shows one of several pages, chosen by a row of tabs. Ctrl+Tab and

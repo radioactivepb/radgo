@@ -8,7 +8,7 @@ import (
 	"net/url"
 
 	"git.radon.win/radon/radlib-go/web/html"
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 // HTMLBlocks shows a feed item's HTML; pictures load in the background

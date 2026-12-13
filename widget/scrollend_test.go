@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // wholeDevice reports whether v logical pixels is a whole number of

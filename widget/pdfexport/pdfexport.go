@@ -34,10 +34,10 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radlib-go/doc/pdf"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/gfx/pdfcanvas"
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx/pdfcanvas"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // Options configure Write. The zero value prints on A4 with 54 pt

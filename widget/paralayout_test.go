@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radui-go/internal/testfont"
-	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/v2/internal/testfont"
+	"git.radon.win/radon/radui-go/v2/text"
 )
 
 // TestParaLayoutMatchesLayout checks that laying text out a paragraph

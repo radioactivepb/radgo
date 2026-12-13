@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radui-go/internal/ibus"
-	"git.radon.win/radon/radui-go/platform/wayland/xkb"
+	"git.radon.win/radon/radui-go/v2/internal/ibus"
+	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
 )
 
 // Input methods on X11 (issue #47, docs/x11/IME_DESIGN.md section 5):

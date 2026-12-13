@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/platform/darwin"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/platform/darwin"
 )
 
 // cocoaDesktop reads appearance from AppKit and shows NSOpenPanel and

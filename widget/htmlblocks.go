@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"git.radon.win/radon/radlib-go/web/html"
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // ErrTooLarge is wrapped by the error HTMLBlocks returns when one of

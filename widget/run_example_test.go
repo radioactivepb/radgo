@@ -7,9 +7,9 @@ import (
 	"os"
 	"os/signal"
 
-	"git.radon.win/radon/radui-go/a11y"
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/a11y"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // RunApp opens one window and runs it: the whole startup in one call.

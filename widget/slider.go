@@ -4,8 +4,8 @@ import (
 	"math"
 	"time"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // Slider picks a number in [Min, Max] by dragging a knob along a track,

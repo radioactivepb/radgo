@@ -19,7 +19,7 @@ import (
 	"git.radon.win/radon/radlib-go/app/pack"
 	"git.radon.win/radon/radlib-go/sys/assoc"
 
-	"git.radon.win/radon/radui-go/apps/notes/brand"
+	"git.radon.win/radon/radui-go/v2/apps/notes/brand"
 )
 
 func main() {
@@ -41,7 +41,7 @@ It is built on radui-go and radlib-go, in pure Go.`,
 			Category:   "public.app-category.productivity",
 			Copyright:  "radon.win",
 			Developer:  "radon.win",
-			Homepage:   "https://git.radon.win/radon/radui-go",
+			Homepage:   "https://git.radon.win/radon/radui-go/v2",
 		},
 		Main:  "./apps/notes",
 		Icon:  brand.Icon,

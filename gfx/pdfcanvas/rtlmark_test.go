@@ -7,8 +7,8 @@ import (
 	"unicode"
 
 	"git.radon.win/radon/radlib-go/doc/pdf"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
 )
 
 // TestDrawGlyphsRTLMarks draws Hebrew with vowel points and checks every

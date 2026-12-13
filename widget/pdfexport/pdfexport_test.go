@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/doc/pdf"
-	"git.radon.win/radon/radui-go/internal/testfont/testtheme"
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/internal/testfont/testtheme"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 func longMarkdown() string {

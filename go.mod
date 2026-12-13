@@ -1,4 +1,4 @@
-module git.radon.win/radon/radui-go
+module git.radon.win/radon/radui-go/v2
 
 go 1.24
 

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/internal/wltest"
+	"git.radon.win/radon/radui-go/v2/internal/wltest"
 )
 
 // TestIMEE2E drives text-input-v3 through a fake input method on a

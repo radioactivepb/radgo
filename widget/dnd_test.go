@@ -3,7 +3,7 @@ package widget
 import (
 	"testing"
 
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 type dragHost struct {

@@ -3,7 +3,7 @@ package darwin_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/platform/darwin"
+	"git.radon.win/radon/radui-go/v2/platform/darwin"
 )
 
 // Talk to AppKit from pure Go. Apps use package window; this is for

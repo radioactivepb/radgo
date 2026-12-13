@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/internal/x11"
-	"git.radon.win/radon/radui-go/internal/x11/x11test"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/internal/x11"
+	"git.radon.win/radon/radui-go/v2/internal/x11/x11test"
 )
 
 // These tests run the X11 backend against the fake server in

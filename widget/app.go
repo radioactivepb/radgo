@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // errNilBuild is RunApp's error for a nil build function. It is not

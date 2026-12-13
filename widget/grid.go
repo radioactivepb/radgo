@@ -1,6 +1,6 @@
 package widget
 
-import "git.radon.win/radon/radui-go/gfx"
+import "git.radon.win/radon/radui-go/v2/gfx"
 
 // Grid lays its children out in rows of Cols cells, filled row by row.
 // Each column is as wide as its widest child and each row as tall as its

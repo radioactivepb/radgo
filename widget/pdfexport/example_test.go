@@ -5,8 +5,8 @@ import (
 	"image/color"
 
 	"git.radon.win/radon/radlib-go/doc/pdf"
-	"git.radon.win/radon/radui-go/widget"
-	"git.radon.win/radon/radui-go/widget/pdfexport"
+	"git.radon.win/radon/radui-go/v2/widget"
+	"git.radon.win/radon/radui-go/v2/widget/pdfexport"
 )
 
 // Print a Markdown note to a PDF with page numbers and a header line on

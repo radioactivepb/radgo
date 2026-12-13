@@ -4,8 +4,8 @@ import (
 	"sort"
 	"strings"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
 )
 
 // paraLayout is an editor's text laid out one paragraph (line of

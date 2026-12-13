@@ -30,8 +30,8 @@ import (
 	"git.radon.win/radon/radlib-go/text/buffer"
 	"git.radon.win/radon/radlib-go/text/highlight"
 	"git.radon.win/radon/radlib-go/text/highlight/grammars"
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 // Highlighter colours a TextArea's text with a grammar and a theme. It

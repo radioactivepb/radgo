@@ -3,7 +3,7 @@ package widget
 import (
 	"math"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // Scrolling moves pixels instead of repainting: when a scrolled view's

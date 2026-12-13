@@ -6,8 +6,8 @@ import (
 	"runtime"
 	"strings"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // TextField is a one-line text input with selection, clipboard, undo

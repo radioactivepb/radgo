@@ -1,7 +1,7 @@
 package widget
 
 import (
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // Axis is a layout direction.

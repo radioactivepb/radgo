@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"git.radon.win/radon/radui-go/widget"
+	"git.radon.win/radon/radui-go/v2/widget"
 )
 
 // A settings dropdown and a list read and set by value, with no

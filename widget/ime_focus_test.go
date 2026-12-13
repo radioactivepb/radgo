@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // imeLogHost records the order of the root's calls to the input method.

@@ -4,8 +4,8 @@ import (
 	"sort"
 	"strconv"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
 )
 
 // TextStyle is how a range of one line of a TextArea's text looks: the

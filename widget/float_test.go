@@ -3,7 +3,7 @@ package widget
 import (
 	"math"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // near reports whether a and b are equal up to float rounding: for

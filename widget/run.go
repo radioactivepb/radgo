@@ -5,7 +5,7 @@ import (
 	"iter"
 	"time"
 
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 // Run drives roots until the app has no windows left: it polls events,

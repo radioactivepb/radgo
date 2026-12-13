@@ -6,8 +6,8 @@ import (
 	"math"
 	"time"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/internal/x11"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/internal/x11"
 )
 
 // Monitors on X11, from RandR (internal/x11.RandR): RRGetMonitors with

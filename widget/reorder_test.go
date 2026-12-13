@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func TestMoveRows(t *testing.T) {

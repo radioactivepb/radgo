@@ -21,7 +21,7 @@ drop and accessibility are missing there (see Known gaps).
 [DECISIONS.md](DECISIONS.md) records the decisions made and why.
 
 ```
-go get git.radon.win/radon/radui-go
+go get git.radon.win/radon/radui-go/v2
 ```
 
 Both repositories are private, so the Go tool has to be told not to use the
@@ -114,8 +114,8 @@ package main
 import (
 	"log"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/window"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/window"
 )
 
 func main() {

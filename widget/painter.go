@@ -3,8 +3,8 @@ package widget
 import (
 	"math"
 
-	"git.radon.win/radon/radui-go/gfx"
-	"git.radon.win/radon/radui-go/text"
+	"git.radon.win/radon/radui-go/v2/gfx"
+	"git.radon.win/radon/radui-go/v2/text"
 )
 
 // Painter draws widgets. Coordinates are logical pixels in the widget's

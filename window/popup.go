@@ -3,7 +3,7 @@ package window
 import (
 	"errors"
 
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // PopupSide says where a popup goes next to its anchor, and so which

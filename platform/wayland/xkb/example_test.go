@@ -3,7 +3,7 @@ package xkb_test
 import (
 	"fmt"
 
-	"git.radon.win/radon/radui-go/platform/wayland/xkb"
+	"git.radon.win/radon/radui-go/v2/platform/wayland/xkb"
 )
 
 // A compositor sends the keymap as text when the keyboard appears. Parse it

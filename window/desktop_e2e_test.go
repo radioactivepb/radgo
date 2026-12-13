@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/sys/dbus"
-	"git.radon.win/radon/radui-go/internal/testutil"
+	"git.radon.win/radon/radui-go/v2/internal/testutil"
 )
 
 // TestDesktopE2E runs the app against a fake desktop portal on a private

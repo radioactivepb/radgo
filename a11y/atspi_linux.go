@@ -19,7 +19,7 @@ import (
 
 	"git.radon.win/radon/radlib-go/sys/dbus"
 	"git.radon.win/radon/radlib-go/unicode/segment"
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 const (

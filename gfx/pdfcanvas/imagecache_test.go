@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radlib-go/doc/pdf"
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // rgbImages returns the decoded pixels of every RGB image object in the

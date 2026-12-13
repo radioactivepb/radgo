@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radlib-go/sys/portal"
-	"git.radon.win/radon/radui-go/gfx"
+	"git.radon.win/radon/radui-go/v2/gfx"
 )
 
 // portalDesktop gets settings and dialogs from the XDG desktop portal,

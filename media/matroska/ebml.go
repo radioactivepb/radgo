@@ -16,6 +16,10 @@
 // Reader.TrackErr reports it up front. Encoded bytes are never returned
 // as frames.
 //
+// The limits below are the defaults; NewReaderOptions changes them
+// (ReaderOptions), and every limit error matches media.ErrTooLarge as
+// well as ErrTooLarge.
+//
 // NewReader accepts at most DefaultMaxTracks (1024) TrackEntry elements,
 // counted across all Tracks elements; more fails NewReader with
 // ErrTooLarge. The reader keeps at most DefaultMaxCues (2,097,152) cue
@@ -61,6 +65,9 @@ import (
 	"errors"
 	"io"
 	"math"
+
+	"git.radon.win/radon/radlib-go/internal/errs"
+	"git.radon.win/radon/radlib-go/media"
 )
 
 // Element IDs used by this package (RFC 9559).
@@ -162,7 +169,8 @@ const (
 const UnknownSize = -1
 
 // Errors the reader returns (possibly wrapped): ErrFormat for malformed
-// data, ErrTooLarge for anything over one of the reader's limits, for
+// data, ErrTooLarge (which matches media.ErrTooLarge) for anything over
+// one of the reader's limits, by default (see ReaderOptions) for
 // example an element over its size limit (4 KiB for the EBML header,
 // 64 MiB for an Info, Tracks, SeekHead or Cues element, 256 MiB for a
 // SimpleBlock or BlockGroup), more than DefaultMaxTracks tracks or
@@ -173,7 +181,7 @@ const UnknownSize = -1
 // when its header was parsed.
 var (
 	ErrFormat   = errors.New("matroska: malformed file")
-	ErrTooLarge = errors.New("matroska: element too large")
+	ErrTooLarge = errs.Kind("matroska: element too large", media.ErrTooLarge)
 )
 
 // Element is the header of one EBML element.

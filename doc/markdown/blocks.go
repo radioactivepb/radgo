@@ -26,9 +26,10 @@ type Options struct {
 
 	// MaxPaddedCells bounds the empty cells Parse adds to pad short
 	// table rows to their table's column count, summed over the whole
-	// document. Zero or less means DefaultMaxPaddedCells. A row whose
-	// padding would go over the bound ends its table and starts a
-	// paragraph instead, as cmark-gfm does past its own limit; cells
+	// document. Zero means DefaultMaxPaddedCells; a negative value means
+	// no limit. A row whose padding would go over the bound ends its
+	// table and starts a paragraph instead, similar to cmark-gfm's
+	// per-table limit (which is per table and overshoots by one row); cells
 	// written in the source are not counted, so tables without short
 	// rows are never affected.
 	MaxPaddedCells int
@@ -146,9 +147,14 @@ func Parse(src []byte, opt *Options) *Node {
 		}
 		src = out
 	}
-	p := &blockParser{opt: o, src: src, refs: map[string]linkRef{}, footnotes: map[string]*Node{}, maxPadded: o.MaxPaddedCells}
-	if p.maxPadded <= 0 {
+	p := &blockParser{opt: o, src: src, refs: map[string]linkRef{}, footnotes: map[string]*Node{}}
+	switch {
+	case o.MaxPaddedCells < 0:
+		p.maxPadded = math.MaxInt
+	case o.MaxPaddedCells == 0:
 		p.maxPadded = DefaultMaxPaddedCells
+	default:
+		p.maxPadded = o.MaxPaddedCells
 	}
 	p.doc = &Node{Kind: Document, open: true, Line: 1}
 	p.tip = p.doc

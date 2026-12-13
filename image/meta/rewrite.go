@@ -299,7 +299,7 @@ func rewritePNG(b []byte, e Edit) ([]byte, error) {
 	p := 8
 	for p+12 <= len(b) {
 		n := int(binary.BigEndian.Uint32(b[p:]))
-		if n < 0 || p+12+n > len(b) {
+		if n < 0 || n > len(b)-p-12 { // no p+12+n: it wraps on 32-bit
 			break
 		}
 		typ := string(b[p+4 : p+8])

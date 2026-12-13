@@ -11,7 +11,9 @@ import (
 // top-left corner, x to the right and y down. Paths are built with
 // MoveTo, LineTo, CurveTo, Rect and the like, then painted with Fill,
 // Stroke or used with Clip. Save and Restore bracket changes to colours,
-// line style, transforms and clipping.
+// line style, transforms and clipping. A Canvas belongs to its Writer and
+// is not safe for concurrent use. Drawing methods return no error: a
+// failure to write is kept by the Writer and returned by Close.
 type Canvas struct {
 	w          *Writer
 	ref        Ref

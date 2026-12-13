@@ -486,7 +486,7 @@ func buildIndex(items [][]byte) []byte {
 
 // charsetLen returns the length of a charset at off for n glyphs.
 func charsetLen(d []byte, off, n int) (int, error) {
-	if off >= len(d) {
+	if off < 0 || off >= len(d) {
 		return 0, fmt.Errorf("%w: CFF charset", ErrMalformed)
 	}
 	switch d[off] {
@@ -516,7 +516,7 @@ func charsetLen(d []byte, off, n int) (int, error) {
 
 // encodingLen returns the length of a custom Encoding at off.
 func encodingLen(d []byte, off int) (int, error) {
-	if off+2 > len(d) {
+	if off < 0 || off > len(d)-2 { // no off+2: off is a DICT operand and wraps
 		return 0, fmt.Errorf("%w: CFF Encoding", ErrMalformed)
 	}
 	f, n := d[off], int(d[off+1])
@@ -540,7 +540,7 @@ func encodingLen(d []byte, off int) (int, error) {
 
 // fdSelectLen returns the length of an FDSelect at off for n glyphs.
 func fdSelectLen(d []byte, off, n int) (int, error) {
-	if off >= len(d) {
+	if off < 0 || off >= len(d) { // off is a DICT operand and may be negative
 		return 0, fmt.Errorf("%w: FDSelect", ErrMalformed)
 	}
 	switch d[off] {
@@ -559,7 +559,7 @@ func fdSelectLen(d []byte, off, n int) (int, error) {
 // privateRegion returns the bytes of a Private DICT and the local Subrs
 // INDEX after it, which must stay at the same relative offset.
 func privateRegion(d []byte, size, off int, noSubrs bool) ([]byte, error) {
-	if off < 0 || size < 0 || off+size > len(d) {
+	if off < 0 || size < 0 || off > len(d) || size > len(d)-off { // no off+size: it wraps
 		return nil, fmt.Errorf("%w: CFF Private DICT", ErrMalformed)
 	}
 	end := off + size

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
@@ -19,7 +20,12 @@ func startBus(t *testing.T) {
 	if _, err := exec.LookPath("dbus-daemon"); err != nil {
 		t.Skip("no dbus-daemon")
 	}
-	sock := filepath.Join(t.TempDir(), "bus")
+	// The stock session configuration creates $XDG_RUNTIME_DIR/dbus-1, and
+	// GLib tools on the bus may create $XDG_RUNTIME_DIR/dconf: keep both in
+	// the test's own directory (#172).
+	rt := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", rt)
+	sock := filepath.Join(rt, "bus")
 	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
 	if err := daemon.Start(); err != nil {
 		t.Fatal(err)
@@ -152,7 +158,7 @@ func TestPortal(t *testing.T) {
 			if ev.ID != want.ID || ev.Pressed != want.Pressed || ev.ActivationToken != want.ActivationToken {
 				t.Errorf("event %d: %+v", i, ev)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(testutil.Scale(5 * time.Second)):
 			t.Fatal("no event")
 		}
 	}
@@ -162,7 +168,7 @@ func TestPortal(t *testing.T) {
 		if s != f.getSession() {
 			t.Error(s)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("session not closed")
 	}
 	if _, ok := <-m.Events(); ok {

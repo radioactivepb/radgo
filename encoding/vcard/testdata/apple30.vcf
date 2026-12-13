@@ -1,0 +1,14 @@
+BEGIN:VCARD
+VERSION:3.0
+PRODID:-//Apple Inc.//iPhone OS 26.1//EN
+N:Lovelace;Ada;;Countess of;
+FN:Ada Lovelace
+ORG:Analytical Engines\, Ltd.;Research;
+item1.TEL;type=pref:+44 20 7946 0000
+item1.X-ABLabel:_$!<Mobile>!$_
+EMAIL;type=INTERNET;type=HOME;type=pref:ada@example.com
+ADR;TYPE=home:;;12 St James's Sq;London;;SW1Y 4JH;UK
+NOTE:Line one\nLine two\, with comma
+PHOTO;ENCODING=b;TYPE=PNG:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUl
+ EQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==
+END:VCARD

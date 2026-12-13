@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radlib-go/internal/testutil"
 	"git.radon.win/radon/radlib-go/sys/dbus"
 )
 
@@ -59,7 +60,12 @@ func startBus(t *testing.T, env string) {
 	if _, err := exec.LookPath("dbus-daemon"); err != nil {
 		t.Skip("no dbus-daemon")
 	}
-	sock := filepath.Join(t.TempDir(), "bus")
+	// The stock session configuration creates $XDG_RUNTIME_DIR/dbus-1, and
+	// GLib tools on the bus may create $XDG_RUNTIME_DIR/dconf: keep both in
+	// the test's own directory (#172).
+	rt := t.TempDir()
+	t.Setenv("XDG_RUNTIME_DIR", rt)
+	sock := filepath.Join(rt, "bus")
 	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--address=unix:path="+sock)
 	if err := daemon.Start(); err != nil {
 		t.Fatal(err)
@@ -114,7 +120,7 @@ func TestLogind(t *testing.T) {
 	go func() { io.ReadAll(r); done <- true }()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(testutil.Scale(5 * time.Second)):
 		t.Fatal("inhibitor still held")
 	}
 
@@ -131,7 +137,7 @@ func TestLogind(t *testing.T) {
 			if ev.Kind != want {
 				t.Errorf("event %v, want %v", ev.Kind, want)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(testutil.Scale(5 * time.Second)):
 			t.Fatal("no event")
 		}
 	}

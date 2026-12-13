@@ -344,17 +344,17 @@ func (rp *RelyingParty) checkClientData(s *Session, raw []byte, typ string) erro
 	}
 	ch, err := base64.RawURLEncoding.DecodeString(cd.Challenge)
 	if err != nil || subtle.ConstantTimeCompare(ch, s.Challenge) != 1 {
-		return errors.New("webauthn: challenge mismatch")
+		return ErrChallenge
 	}
 	if !contains(rp.Origins, cd.Origin) {
-		return fmt.Errorf("webauthn: origin %q is not allowed", cd.Origin)
+		return fmt.Errorf("%w: %q", ErrOrigin, cd.Origin)
 	}
 	if cd.CrossOrigin || cd.TopOrigin != "" {
 		if !rp.AllowCrossOrigin {
-			return errors.New("webauthn: cross-origin ceremony not allowed")
+			return fmt.Errorf("%w: cross-origin ceremony", ErrOrigin)
 		}
 		if cd.TopOrigin != "" && len(rp.TopOrigins) > 0 && !contains(rp.TopOrigins, cd.TopOrigin) {
-			return fmt.Errorf("webauthn: top origin %q is not allowed", cd.TopOrigin)
+			return fmt.Errorf("%w: top origin %q", ErrOrigin, cd.TopOrigin)
 		}
 	}
 	if cd.TokenBinding != nil && cd.TokenBinding.Status == "present" {
@@ -563,6 +563,17 @@ var ErrPossibleClone = errors.New("webauthn: signature counter did not increase 
 // Session's Expires has passed or is zero. The ceremony must be started
 // again with Begin…; the response itself may be fine.
 var ErrSessionExpired = errors.New("webauthn: ceremony timed out")
+
+// ErrChallenge is returned by the Finish and Verify methods when the
+// response's challenge is not the Session's: a stale or replayed
+// response, or one for another session.
+var ErrChallenge = errors.New("webauthn: challenge mismatch")
+
+// ErrOrigin is wrapped by the Finish and Verify methods when the
+// response's origin (or top origin) is not one the RelyingParty allows,
+// or when it comes from a cross-origin ceremony and AllowCrossOrigin is
+// false.
+var ErrOrigin = errors.New("webauthn: origin not allowed")
 
 // ErrUnknownCredential is wrapped by FinishLogin and VerifyAssertion when
 // the credential is not one the session allows (it is not in

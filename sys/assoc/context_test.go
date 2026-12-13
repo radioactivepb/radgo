@@ -5,10 +5,13 @@ package assoc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // A cancelled context is refused before anything is written.
@@ -34,7 +37,7 @@ func TestRegisterContextRefresh(t *testing.T) {
 	home := sandbox(t)
 	bin := t.TempDir()
 	for _, name := range []string{"update-desktop-database", "update-mime-database"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(fmt.Sprintf("#!/bin/sh\nexec sleep %d\n", int(testutil.Scale(30*time.Second).Seconds()))), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -47,7 +50,7 @@ func TestRegisterContextRefresh(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("RegisterContext: %v, want context.DeadlineExceeded", err)
 	}
-	if d := time.Since(start); d > 10*time.Second {
+	if d := time.Since(start); d > testutil.Scale(10*time.Second) {
 		t.Errorf("took %v", d)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".local/share/applications/org.example.App.desktop")); err != nil {

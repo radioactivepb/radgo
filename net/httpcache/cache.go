@@ -230,6 +230,16 @@ func PartitionKey(p string, u *url.URL) string {
 // HTTP cache would answer 504).
 var ErrOnlyIfCached = errors.New("httpcache: only-if-cached and nothing stored")
 
+// CloseIdleConnections calls Base's CloseIdleConnections method, if it
+// has one, so that http.Client.CloseIdleConnections reaches the network
+// transport through the cache.
+func (t *Transport) CloseIdleConnections() {
+	t.init()
+	if c, ok := t.Base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
+
 // RoundTrip implements http.RoundTripper. It answers req from the Store
 // when it may, and otherwise sends it, or a conditional request built from
 // it, with Base.

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // testdata/*.7z were made by 7-Zip 23 from testdata/src with each method
@@ -127,15 +129,49 @@ func TestCorruptNoPanic(t *testing.T) {
 	for _, f := range files {
 		c, _ := os.ReadFile(f)
 		step := 1 + len(c)/300
+		var meta []bool // nil: every flip runs
 		if strings.Contains(f, "aes") {
 			step = 1 + len(c)/20 // key derivation is slow on purpose
+		} else if testutil.RaceEnabled {
+			meta = headerBytes(t, c)
 		}
-		for i := 0; i < len(c); i += step {
+		for k, i := 0, 0; i < len(c); k, i = k+1, i+step {
+			if meta != nil && !meta[i] && k%3 != 0 {
+				// Under -race, a third of the flips in packed data:
+				// the full run took over 100 s there (#143). Every flip
+				// in the bytes NewReader reads (start header, packed
+				// and plain headers) still runs.
+				continue
+			}
 			m := append([]byte(nil), c...)
 			m[i] ^= 0x55
 			readAllEntries(m)
 		}
 	}
+}
+
+// headerBytes marks the bytes of archive c that NewReader reads: the
+// start header and the (packed) headers, not the entries' data.
+func headerBytes(t *testing.T, c []byte) []bool {
+	t.Helper()
+	ra := &readRecorder{r: bytes.NewReader(c), seen: make([]bool, len(c))}
+	if _, err := NewReader(ra, int64(len(c)), "Secret1"); err != nil {
+		t.Fatal(err)
+	}
+	return ra.seen
+}
+
+type readRecorder struct {
+	r    io.ReaderAt
+	seen []bool
+}
+
+func (r *readRecorder) ReadAt(p []byte, off int64) (int, error) {
+	n, err := r.r.ReadAt(p, off)
+	for i := off; i < off+int64(n); i++ {
+		r.seen[i] = true
+	}
+	return n, err
 }
 
 func readAllEntries(b []byte) {

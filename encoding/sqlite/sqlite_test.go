@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 // TestFixtures compares small databases made by SQLite (UTF-8 and UTF-16,
@@ -346,7 +348,7 @@ func TestCorruptTrees(t *testing.T) {
 			if err == nil {
 				t.Errorf("%s: scanned without an error", name)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(testutil.Scale(5 * time.Second)):
 			t.Errorf("%s: scan did not finish", name)
 		}
 	}

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radlib-go/internal/testutil"
 )
 
 const sample = `; global comment
@@ -220,7 +222,7 @@ func TestQuotedQuadratic(t *testing.T) {
 	if _, err := Parse([]byte(src), Options{Quotes: true}); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("took %v", d)
+	if d, limit := time.Since(start), testutil.Scale(5*time.Second); d > limit {
+		t.Errorf("took %v, want at most %v", d, limit)
 	}
 }

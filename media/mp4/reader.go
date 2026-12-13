@@ -93,7 +93,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 				break
 			}
 			if err == io.EOF {
-				return nil, errors.New("mp4: no moov box")
+				return nil, fmt.Errorf("%w: no moov box", ErrFormat)
 			}
 			return nil, fmt.Errorf("mp4: %w", err)
 		}
@@ -120,7 +120,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 			haveMoov = true
 		case "moof":
 			if !haveMoov {
-				return nil, errors.New("mp4: moof before moov")
+				return nil, fmt.Errorf("%w: moof before moov", ErrFormat)
 			}
 			rd.fragmented = true
 			if rd.rs == nil {
@@ -135,7 +135,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 		case "mdat":
 			mdat = append(mdat, b)
 			if rd.rs == nil && !haveMoov {
-				return nil, errors.New("mp4: moov after mdat needs an io.ReadSeeker")
+				return nil, fmt.Errorf("mp4: moov after mdat needs an io.ReadSeeker: %w", media.ErrUnsupported)
 			}
 		}
 		if b.size < 0 {
@@ -153,7 +153,7 @@ func NewReader(r io.Reader) (*Reader, error) {
 		}
 	}
 	if !haveMoov {
-		return nil, errors.New("mp4: no moov box")
+		return nil, fmt.Errorf("%w: no moov box", ErrFormat)
 	}
 	if rd.rs != nil {
 		// Look for fragments after the moov.
@@ -302,7 +302,7 @@ func (rd *Reader) parseMoov(p []byte) error {
 		rd.byID[ts.id] = ts
 	}
 	if len(rd.tracks) == 0 {
-		return errors.New("mp4: no tracks")
+		return fmt.Errorf("%w: no tracks", ErrFormat)
 	}
 	return nil
 }
@@ -505,7 +505,7 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 		r.fullBox()
 		field := r.u32() & 0xff
 		count = int(r.u32())
-		if count > maxSamples || (field != 4 && field != 8 && field != 16) || r.left()*8 < count*int(field) {
+		if count < 0 || count > maxSamples || (field != 4 && field != 8 && field != 16) || int64(r.left())*8 < int64(count)*int64(field) {
 			return ErrFormat
 		}
 		sizes = make([]uint32, count)
@@ -543,7 +543,7 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 		r := bits{b: co}
 		r.fullBox()
 		n := int(r.u32())
-		if n > r.left()/4 {
+		if n < 0 || n > r.left()/4 { // n < 0: a count of 2^31 or more on 32-bit
 			return ErrFormat
 		}
 		chunks = make([]int64, n)
@@ -554,7 +554,7 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 		r := bits{b: co}
 		r.fullBox()
 		n := int(r.u32())
-		if n > r.left()/8 {
+		if n < 0 || n > r.left()/8 {
 			return ErrFormat
 		}
 		chunks = make([]int64, n)
@@ -570,7 +570,7 @@ func (ts *trackState) parseStbl(ss []child, limit int) error {
 	r := bits{b: sc}
 	r.fullBox()
 	n := int(r.u32())
-	if n > r.left()/12 {
+	if n < 0 || n > r.left()/12 {
 		return ErrFormat
 	}
 	type run struct{ first, per uint32 }

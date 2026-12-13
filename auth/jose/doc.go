@@ -31,9 +31,10 @@
 // private-key operation and a pass over the ciphertext), and
 // MaxCandidateKeys caps how many keys of a key set Decrypt tries for one
 // recipient, which matters for a header with no "kid", where every key of
-// the right type is a candidate. Zero means the default. A negative value removes a limit, which is safe only for
-// tokens from trusted senders: a hostile JSON JWE can then keep Decrypt
-// busy for minutes or hours, and one key derivation cannot be cancelled.
+// the right type is a candidate. Zero means the default. A negative value
+// removes a limit, which is safe only for tokens from trusted senders: a
+// hostile JSON JWE can then keep Decrypt busy for minutes or hours, and
+// one key derivation cannot be cancelled.
 //
 // Verify likewise refuses a JWS with more signatures than
 // VerifyOptions.MaxSignatures (DefaultMaxSignatures when zero), before any
